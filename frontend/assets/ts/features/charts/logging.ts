@@ -1,8 +1,7 @@
 /* SoAI - Charts feature logging [frontend/assets/ts/features/charts/logging.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { errorHandler } from '@core/errorHandler.ts';
-import { createModuleLogger, ensureDiagnostics } from '@core/runtime/runtimeContext.ts';
+import { createModuleLogger } from '@core/runtime/runtimeContext.ts';
 import type { TelemetryValue } from '@core/telemetry/contracts.ts';
 import { isFunction } from '@core/typeGuards.ts';
 
@@ -59,11 +58,6 @@ const createChartLogger = (scopeName: string, options: LoggerOptions = {}): Char
 };
 
 type DiagnosticsOptions = import('@core/runtime/runtimeContext.ts').DiagnosticsOptions;
-type DiagnosticsResult = import('@core/moduleContext.ts').DiagnosticsResult;
 
-const createChartDiagnostics = (name: string, options: DiagnosticsOptions = {}): DiagnosticsResult => ensureDiagnostics(name, options);
-
-const getChartErrorHandler = (): typeof errorHandler => errorHandler;
-
-export { createChartDiagnostics, createChartLogger, getChartErrorHandler };
+export { createChartLogger };
 export type { ChartLogger, LoggerOptions, DiagnosticsOptions };

@@ -4,8 +4,15 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Generator
+from contextlib import contextmanager
+
+from core.errors.messages import resolve_error_message
+from core.math.expression_limits import MAX_ERROR_DETAIL_CHARS
+from core.security.public_text_redaction import bound_public_text
 
 __all__ = (
+    "statement_errors",
     "UNSUPPORTED_COMPARISON_MESSAGE",
     "MathExpressionError",
     "MathDomainError",
@@ -58,8 +65,11 @@ class MathExpressionError(Exception):
     message: str
 
     def __init__(self, message: str) -> None:
-        super().__init__(message)
-        self.message = str(message)
+        self.message = bound_public_text(
+            resolve_error_message(message, default_message="Invalid math expression"),
+            max_length=MAX_ERROR_DETAIL_CHARS,
+        )
+        super().__init__(self.message)
 
 
 class MathDomainError(MathExpressionError): ...
@@ -85,3 +95,15 @@ def build_unsupported_element_error(node: ast.AST) -> MathExpressionError:
         if isinstance(node, node_types):
             return MathExpressionError(f"Unsupported expression element: {description}")
     return MathExpressionError(f"Unsupported expression element: {type(node).__name__}")
+
+
+@contextmanager
+def statement_errors(index: int, total: int) -> Generator[None]:
+    try:
+        yield
+    except MathExpressionError as exception:
+        if total == 1:
+            raise
+        raise MathExpressionError(
+            f"Statement {index} of {total} failed, so no results were returned: {exception.message}"
+        ) from exception

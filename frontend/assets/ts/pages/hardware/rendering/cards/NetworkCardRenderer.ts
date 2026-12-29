@@ -3,7 +3,7 @@
 
 import { reconcileHardwareRows } from '@pages/hardware/rendering/cards/effects.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { buildNetworkEmptyText, buildNetworkInterfaceModels, buildNetworkSummaryText, syncNetworkSummaryPresentation, createNetworkInterfaceRow, syncNetworkObservationPresentation, DEFAULT_IGNORED_NETWORK_PREFIXES, getWindowsNetworkInventoryStatus, type NetworkCardLabelSet } from '@features/hardware/public.ts';
+import { getNetworkLabels, buildNetworkEmptyText, buildNetworkInterfaceModels, buildNetworkSummaryText, syncNetworkSummaryPresentation, createNetworkInterfaceRow, syncNetworkObservationPresentation, DEFAULT_IGNORED_NETWORK_PREFIXES, getWindowsNetworkInventoryStatus } from '@features/hardware/public.ts';
 import { BaseHardwareCardRenderer, type BaseHardwareCardRendererHost } from '@pages/hardware/rendering/cards/BaseHardwareCardRenderer.ts';
 import type { HardwarePageSnapshot } from '@pages/hardware/types.ts';
 
@@ -15,14 +15,6 @@ interface NetworkCardRendererHost extends BaseHardwareCardRendererHost {
 interface NetworkRendererOptions {
     host: NetworkCardRendererHost;
 }
-
-const getNetworkLabels = (): NetworkCardLabelSet => ({
-    ipv4: i18n.t('hardware.cards.network.labels.ipv4'),
-    ipv6: i18n.t('hardware.cards.network.labels.ipv6'),
-    mac: i18n.t('hardware.cards.network.labels.mac'),
-    download: i18n.t('hardware.cards.network.labels.download'),
-    upload: i18n.t('hardware.cards.network.labels.upload')
-});
 
 class NetworkCardRenderer extends BaseHardwareCardRenderer<NetworkCardRendererHost> {
     constructor({ host }: NetworkRendererOptions) {
@@ -40,7 +32,7 @@ class NetworkCardRenderer extends BaseHardwareCardRenderer<NetworkCardRendererHo
         if (!snapshot) {
             host.renderCachedContent(container, 'network-empty', () => {
                 const emptyElement = host.createElement('div', {
-                    className: 'hardware-network-empty u-text-muted'
+                    className: 'hardware-network-empty u-text-tertiary'
                 });
                 host.updateText(emptyElement, i18n.t('hardware.cards.network.empty'));
                 return emptyElement;
@@ -63,7 +55,7 @@ class NetworkCardRenderer extends BaseHardwareCardRenderer<NetworkCardRendererHo
             const windowsInventoryStatus = getWindowsNetworkInventoryStatus(snapshot);
             host.renderCachedContent(container, windowsInventoryStatus === 'unavailable' ? 'network-unavailable' : 'network-empty', () => {
                 const emptyElement = host.createElement('div', {
-                    className: 'hardware-network-empty u-text-muted'
+                    className: 'hardware-network-empty u-text-tertiary'
                 });
                 host.updateText(emptyElement, buildNetworkEmptyText(windowsInventoryStatus));
                 return emptyElement;

@@ -22,5 +22,6 @@ def clone_plugin_state(state: PluginState) -> PluginState:
         active_tasks=set(active_tasks),
         avg_processing_time_ema=state.avg_processing_time_ema,
         model_load_time=state.model_load_time,
+        served_since_model_load=state.served_since_model_load,
         finalize_pending=state.finalize_pending,
     )

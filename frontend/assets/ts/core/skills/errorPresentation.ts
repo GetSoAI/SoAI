@@ -54,6 +54,8 @@ const resolveSkillErrorMessage = <T>(code: string | null | undefined, failure?: 
         if (reason === 'tool_restricted') return i18n.t('chat.configuration.skills.errors.toolRestricted');
         if (reason === 'argument_conflict') return i18n.t('chat.configuration.skills.errors.argumentConflict');
         if (reason === 'alias_ambiguous') return i18n.t('chat.configuration.skills.errors.aliasAmbiguous');
+        const skillName = readApiErrorDetail(failure, 'skill_name');
+        if (typeof skillName === 'string') return i18n.t('chat.configuration.skills.errors.invocationNotEnabled', { mention: `$${skillName}`, text: `\\$${skillName}` });
     }
     if (code === 'skill_invalid_package' && readApiErrorDetail(failure, 'reason') === 'wrapper_name_mismatch') return i18n.t('chat.configuration.skills.errors.wrapperNameMismatch');
     return code && isSkillErrorCode(code) ? messages[code]() : null;

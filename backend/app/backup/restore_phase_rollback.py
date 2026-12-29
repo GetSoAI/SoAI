@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from typing import TYPE_CHECKING
 
 from app.backup.restore_task_recovery import handle_restore_failure
@@ -25,10 +26,12 @@ async def handle_cancelled_phase_rollback(
     *,
     context: RestoreTaskRunnerContext,
     project_root: str,
+    database_gate: sqlite3.Connection | None,
 ) -> None:
     logger = get_logger(LOGGER_NAME)
     rollback_result = await attempt_restore_rollback_from_journal(
         project_root=project_root,
+        database_gate=database_gate,
         logger=logger,
     )
     restart_reason = (
@@ -52,6 +55,7 @@ async def handle_phase_rollback(
     registry: TaskRegistryProtocol,
     progress_percent: int,
     error_message: str,
+    database_gate: sqlite3.Connection | None,
 ) -> None:
     logger = get_logger(LOGGER_NAME)
     await update_progress_noncritical(
@@ -80,4 +84,5 @@ async def handle_phase_rollback(
         finalize_restored_db=finalize_restored_db,
         restore_destinations=restore_destinations,
         db_path=rollback_db_path,
+        database_gate=database_gate,
     )

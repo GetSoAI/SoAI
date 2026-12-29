@@ -56,22 +56,21 @@
         border-radius: var(--border-radius);
         color: var(--filter-control-color);
         background-color: var(--filter-control-bg);
-        background-image: var(--control-select-arrow-image);
+        background-image: var(--control-select-arrow-image), var(--control-button-raised-surface);
         background-repeat: no-repeat;
-        background-position: var(--inline-end-edge) var(--space-15) center;
-        background-size: var(--control-icon-size-compact);
+        background-position:
+            var(--inline-end-edge) var(--space-15) center,
+            var(--control-button-raised-surface-position);
+        background-size: var(--control-icon-size-compact), var(--control-button-raised-surface-size);
         box-shadow: none;
         font: inherit;
         font-size: var(--font-size-compact);
         line-height: 1.2;
-        transition:
-            border-color var(--transition-fast),
-            background-color var(--transition-fast),
-            color var(--transition-fast);
+        transition: var(--transition-control-surface);
     }
 
     .chart-filter > .dropdown-select > .chart-filter-select {
-        background-image: none;
+        --control-select-arrow-image: none;
     }
 
     .chart-filter-select:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) {
@@ -199,6 +198,15 @@
     }
 
     @container ui-viewport (width <= 900px) {
+        .chart-filters-bar[data-chart-filters-layout='titlebar-inline'] :is(.chart-filters-panel, .chart-filter-buttons) {
+            flex-wrap: wrap;
+            min-width: 0;
+        }
+
+        .section-controls.card-title-controls:has(> .chart-filters-bar[data-chart-filters-layout='titlebar-inline']) {
+            min-width: 0;
+        }
+
         .chart-filter-fullscreen {
             margin-inline-start: 0;
             order: 10;

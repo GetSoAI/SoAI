@@ -3,20 +3,24 @@
 
 @layer components {
     :is(button, .dropdown-item, .ui-button, .ui-icon-button, .ui-round-button, select:not([multiple]), .page-header-filter-input, [role='tab']):is(:hover, :focus-visible):not(:disabled, [aria-disabled='true'], [data-toggle-disabled='true']),
+    .sidebar-link:is(:hover, :focus-visible) .sidebar-icon-button:not(:disabled, [aria-disabled='true'], [data-toggle-disabled='true']),
+    :where(.chat-container) .inline-activity:has(> .inline-activity-header[aria-disabled='false']:is(:hover, :focus-visible, [data-loading-toggle-hover='true'])),
+    :where(.chat-container) .inline-activity.message-role-activity[data-action]:is(:hover, :focus-within),
     .dropdown-select:has(> select:not(:disabled, [aria-disabled='true'])):hover,
     .dropdown-select:has(> select:focus-visible:not(:disabled, [aria-disabled='true'])),
-    .searchbar-container:not(:has(.searchbar-input:is(:disabled, [aria-disabled='true']))):hover,
+    .searchbar-container:not(:has(.searchbar-input:is(:disabled, [aria-disabled='true']), .header-search__dropdown:hover)):hover,
     .chat-page-mode-indicator:has(select:not(:disabled, [aria-disabled='true'])):hover,
     .chat-page-mode-indicator:has(select:focus-visible:not(:disabled, [aria-disabled='true'])) {
         --control-button-border-strength: var(--control-button-border-hover-strength);
     }
 
-    :is(.ui-button, .ui-icon-button) {
+    :is(.ui-button, .ui-icon-button, .tabs-tab, .tabs-nav-button) {
+        --control-button-border-strength: var(--control-button-border-idle-strength);
         --ui-control-opacity: var(--ui-button-emphasis-opacity);
         --ui-button-border: var(--ui-button-neutral-color);
         --ui-button-border-hover: var(--ui-button-neutral-color-hover);
-        --ui-button-color: var(--ui-button-neutral-color);
-        --ui-button-color-hover: var(--ui-button-neutral-color-hover);
+        --ui-button-color: var(--ui-button-neutral-text-color);
+        --ui-button-color-hover: var(--ui-button-neutral-text-color);
         --ui-button-focus-ring: var(--ui-button-neutral-focus-ring);
         --ui-button-bg: var(--ui-button-neutral-bg);
         --ui-button-bg-hover: var(--ui-button-neutral-bg-hover);
@@ -25,15 +29,14 @@
         align-items: center;
         justify-content: center;
         background-color: var(--ui-button-bg);
+        background-image: var(--control-button-raised-surface);
+        background-clip: padding-box;
         border: var(--border-width-1) solid color-mix(in srgb, var(--ui-button-border) var(--control-button-border-strength), transparent);
         box-shadow: var(--control-button-shadow);
         color: var(--ui-button-color);
         cursor: pointer;
         transition:
-            background-color var(--transition-fast),
-            border-color var(--transition-fast),
-            color var(--transition-fast),
-            filter var(--transition-fast),
+            var(--transition-control-surface),
             opacity var(--transition-fast);
     }
 
@@ -51,22 +54,30 @@
     }
 
     .ui-button:focus-visible,
-    .ui-icon-button:focus-visible {
+    .ui-icon-button:focus-visible,
+    .tabs-nav-button:focus-visible {
         border-color: color-mix(in srgb, var(--ui-button-border-hover) var(--control-button-border-strength), transparent);
         box-shadow: 0 0 0 var(--control-focus-ring-width) var(--ui-button-focus-ring);
     }
 
     .ui-button:not(.ui-icon-button, .ui-button--sm, .ui-button-xs, .ui-button--titlebar, .ui-button-block) {
-        min-width: 85px;
+        min-width: var(--control-button-min-width);
         flex: none;
         width: auto;
         max-width: none;
         height: var(--control-height);
         padding: var(--control-padding-block) var(--control-padding-inline);
+        gap: var(--control-button-gap);
+        font-size: var(--control-font-size);
+        line-height: var(--control-button-line-height);
+
+        --button-icon-size: var(--control-button-icon-size);
     }
 
-    .ui-button:hover:not(:disabled, [aria-disabled='true'], [data-toggle-disabled='true']),
-    .ui-icon-button:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true'], [data-toggle-disabled='true']) {
+    :is(.ui-button, .ui-icon-button).ui-variant-neutral:is(.is-active, .ui-choice-chip--neutral:where([aria-checked='true'])),
+    :is(.ui-button, .tabs-tab, .tabs-nav-button):hover:not(:disabled, [aria-disabled='true'], [data-toggle-disabled='true']),
+    .ui-icon-button:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true'], [data-toggle-disabled='true']),
+    .sidebar-link:not(.main-state-indicator):is(:hover, :focus-visible) .sidebar-icon-button:not(:disabled, [aria-disabled='true'], [data-toggle-disabled='true']) {
         background-color: var(--ui-button-bg-hover);
         border-color: color-mix(in srgb, var(--ui-button-border-hover) var(--control-button-border-strength), transparent);
         color: var(--ui-button-color-hover);
@@ -93,7 +104,7 @@
     }
 
     .ui-icon-button--chromeless:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) {
-        background: transparent;
+        background-color: transparent;
         border-color: transparent;
     }
 
@@ -111,21 +122,18 @@
     .ui-icon-button.ui-icon-button--titlebar,
     .ui-icon-button.ui-icon-button--titlebar:is(:hover, :focus-visible, .is-active, [data-hover-carried]) {
         background-color: transparent;
-        border-color: currentColor;
+        border-color: var(--ui-button-border);
     }
 
-    .provider-logo,
-    .global-plugin-logo {
+    .ui-icon-button.ui-icon-button--titlebar:is(:hover, :focus-visible, .is-active, [data-hover-carried]):not(:disabled, [aria-disabled='true'], [data-toggle-disabled='true']) {
+        border-color: var(--ui-button-border-hover);
+    }
+
+    .provider-logo {
         width: 30px;
         height: 30px;
         border-radius: var(--border-radius);
         object-fit: contain;
-    }
-
-    .provider-icon-svg,
-    .global-plugin-icon-svg {
-        color: var(--text-secondary);
-        transition: color var(--transition-fast);
     }
 
     .logo {
@@ -143,12 +151,6 @@
         aspect-ratio: 2.353;
         max-width: 100%;
         height: auto;
-    }
-
-    .logo-small-about {
-        height: 64px;
-        width: 64px;
-        margin: 0 auto;
     }
 
     .logo-ui-help {
@@ -197,8 +199,8 @@
 
     :where(.ui-button:not(.ui-icon-button)) :is(svg, .ui-icon) {
         flex-shrink: 0;
-        width: calc(1em + (var(--button-icon-scale) * 1rem));
-        height: calc(1em + (var(--button-icon-scale) * 1rem));
+        width: var(--button-icon-size);
+        height: var(--button-icon-size);
     }
 
     :is(.ui-icon-button, .header-right .ui-icon-button) > :is(.ui-icon, .sidebar-icon, svg):not(.sidebar-version-small, .sidebar-version-large, .hamburger-icon, .close-icon, .header-badge, .header-clock, .status-indicator) {
@@ -210,16 +212,6 @@
         width: var(--icon-size);
         height: var(--icon-size);
         flex-shrink: 0;
-    }
-
-    :is(.ui-button, .ui-icon-button).ui-color-button {
-        --ui-button-border: color-mix(in srgb, var(--variant-color) 58%, var(--ui-button-border-strong));
-        --ui-button-border-hover: color-mix(in srgb, var(--variant-color) 68%, var(--ui-button-border-strong));
-        --ui-button-bg: color-mix(in srgb, var(--variant-color) 15%, var(--ui-button-inherited-underlay));
-        --ui-button-bg-hover: color-mix(in srgb, var(--ui-button-bg) var(--hover-layer-moderate-base), var(--hover-layer-mix-base) var(--hover-layer-moderate));
-        --ui-button-color: var(--variant-color);
-        --ui-button-color-hover: var(--variant-color-hover);
-        box-shadow: var(--glass-shadow-base);
     }
 
     .ui-icon-button--xs {

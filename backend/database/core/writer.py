@@ -14,6 +14,7 @@ from core.config.protocols import ConfigProtocol
 from core.database.protocols import DatabaseMetricsRecorderProtocol
 from core.database.write_storage import DatabaseWriteStorage
 from core.di.validation import require_dependencies
+from core.errors.exceptions import DatabaseQuiescenceError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.logging.trace import get_logger
 from core.sqlite.policy import build_sqlite_write_pragmas
@@ -46,6 +47,7 @@ class DatabaseWriterDependencies:
     settings: DatabaseManagerSettings
     task_catalog: TaskTypeCatalog
     metrics_recorder: DatabaseMetricsRecorderProtocol | None = None
+    full_durability: bool = False
 
     def __post_init__(self) -> None:
         require_dependencies(
@@ -54,6 +56,7 @@ class DatabaseWriterDependencies:
             paths=self.paths,
             settings=self.settings,
             task_catalog=self.task_catalog,
+            full_durability=self.full_durability,
         )
 
 
@@ -83,7 +86,9 @@ class DatabaseWriter:
             init_timeout=self._settings.writer_init_timeout,
             shutdown_timeout=self._settings.writer_shutdown_timeout,
             connect_timeout=self._settings.sqlite_connect_timeout,
-            write_pragmas=build_sqlite_write_pragmas(self._settings.write_mmap_size_mb),
+            write_pragmas=build_sqlite_write_pragmas(
+                self._settings.write_mmap_size_mb, full_durability=deps.full_durability
+            ),
             io_sample_interval=self._settings.writer_sample_interval,
             operation_timeout=self._settings.writer_operation_timeout,
             task_catalog=deps.task_catalog,
@@ -118,6 +123,7 @@ class DatabaseWriter:
             except asyncio.CancelledError as exception:
                 await uncancel_then_cleanup(
                     self._cleanup_failed_initialize(exception),
+                    retain_resources_until_complete=True,
                 )
                 raise
             except HANDLED_RUNTIME_EXCEPTIONS as exception:
@@ -139,6 +145,9 @@ class DatabaseWriter:
         try:
             await self._io_controller.shutdown()
         except HANDLED_RUNTIME_EXCEPTIONS as shutdown_exception:
+            if isinstance(shutdown_exception, DatabaseQuiescenceError):
+                shutdown_exception.__cause__ = exception
+                raise
             exception.add_note(
                 f"Database writer shutdown after initialization failure failed: {shutdown_exception}",
             )
@@ -157,6 +166,8 @@ class DatabaseWriter:
         enqueue_timeout: float | None = None,
         operation_timeout: float | None = None,
         storage: DatabaseWriteStorage | None = None,
+        retain_resources_until_complete: bool = False,
+        return_committed_result: bool = False,
         **named_args: JSONValue,
     ) -> T:
         if self.is_faulted:
@@ -173,7 +184,13 @@ class DatabaseWriter:
         def target_func(connection: sqlite3.Connection, *inner_args: *Ts) -> T:
             return func(connection, *inner_args, **named_args)
 
-        if enqueue_timeout is None and operation_timeout is None and storage is None:
+        if (
+            enqueue_timeout is None
+            and operation_timeout is None
+            and storage is None
+            and not retain_resources_until_complete
+            and not return_committed_result
+        ):
             return await self._io_controller.operations.queue_write_operation(
                 target_func,
                 *args,
@@ -184,6 +201,8 @@ class DatabaseWriter:
             enqueue_timeout=enqueue_timeout,
             operation_timeout=operation_timeout,
             storage=storage,
+            retain_resources_until_complete=retain_resources_until_complete,
+            return_committed_result=return_committed_result,
         )
 
     def process_single_operation[*Ts, T](

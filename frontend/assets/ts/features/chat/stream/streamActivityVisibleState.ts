@@ -3,7 +3,7 @@
 
 import { isArray, isObject, isPositiveInteger, isString } from '@core/typeGuards.ts';
 import type { ChatContentSegment, ChatMessage } from '@features/chat/ChatTypes.ts';
-import { resolveToolProjectionVisibleStreamingSignature } from '@features/chat/toolactivity/toolProjectionStreamingSignature.ts';
+import { joinToolProjectionStreamingSignatures } from '@features/chat/toolactivity/toolProjectionStreamingSignature.ts';
 
 type StreamActivityVisibleState = {
     textLength: number;
@@ -71,18 +71,10 @@ const resolveStreamStatusPreviewCooldownMs = (message: ChatMessage): number => {
     return candidate;
 };
 
-const resolveStreamActivityProjectionFingerprint = (message: ChatMessage): string => {
-    const projections = message.toolCallProjections;
-    if (!isArray(projections) || projections.length === 0) {
-        return '';
-    }
-    return projections.map((projection) => resolveToolProjectionVisibleStreamingSignature(projection)).join('|');
-};
-
 const resolveStreamActivityVisibleState = (message: ChatMessage): StreamActivityVisibleState => ({
     textLength: resolveStreamMessageTextLength(message),
     timelineLength: resolveStreamTimelineLength(message),
-    projectionFingerprint: resolveStreamActivityProjectionFingerprint(message)
+    projectionFingerprint: (message.streamWaitTimingRecovery === undefined ? '' : 'wait-recovering|') + joinToolProjectionStreamingSignatures(message.toolCallProjections, 'visible')
 });
 
 const streamActivityVisibleStatesMatch = (left: StreamActivityVisibleState | null, right: StreamActivityVisibleState): boolean => {

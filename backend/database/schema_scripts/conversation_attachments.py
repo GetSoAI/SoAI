@@ -10,12 +10,22 @@ from database.sql.script import execute_sql_script
 
 __all__ = (
     "ATTACHMENT_MISSING_CAPABILITIES_COLUMN_SQL",
+    "ATTACHMENT_UPLOAD_ORIGIN_COLUMN_SQL",
+    "ATTACHMENT_VISION_POLICY_COLUMN_SQL",
+    "apply_conversation_attachment_withdrawals_schema",
     "apply_conversation_attachments_schema",
 )
 
 ATTACHMENT_MISSING_CAPABILITIES_COLUMN_SQL = (
     "missing_capabilities TEXT CHECK(missing_capabilities IS NULL OR "
     "(json_valid(missing_capabilities) AND json_type(missing_capabilities) = 'array'))"
+)
+ATTACHMENT_UPLOAD_ORIGIN_COLUMN_SQL = (
+    "upload_origin TEXT CHECK(upload_origin IS NULL OR "
+    "upload_origin IN ('direct', 'legacy_composer', 'composer_picker', 'composer_camera'))"
+)
+ATTACHMENT_VISION_POLICY_COLUMN_SQL = (
+    "vision_input_allowed INTEGER NOT NULL DEFAULT 1 CHECK(vision_input_allowed IN (0, 1))"
 )
 
 
@@ -45,6 +55,8 @@ def _build_conversation_attachments_schema_sql() -> str:
             updated_at_ms INTEGER NOT NULL CHECK(updated_at_ms >= {EPOCH_MS_MIN}),
             expires_at_ms INTEGER NOT NULL CHECK(expires_at_ms >= {EPOCH_MS_MIN}),
             {ATTACHMENT_MISSING_CAPABILITIES_COLUMN_SQL},
+            {ATTACHMENT_UPLOAD_ORIGIN_COLUMN_SQL},
+            {ATTACHMENT_VISION_POLICY_COLUMN_SQL},
             FOREIGN KEY(conv_id) REFERENCES webui_conversations(id) ON DELETE CASCADE,
             FOREIGN KEY(user_id) REFERENCES webui_users(id) ON DELETE CASCADE,
             FOREIGN KEY(file_id) REFERENCES files_catalog(id) ON DELETE CASCADE,
@@ -143,3 +155,23 @@ def _build_conversation_attachments_schema_sql() -> str:
 
 def apply_conversation_attachments_schema(conn: sqlite3.Connection) -> None:
     execute_sql_script(conn, _build_conversation_attachments_schema_sql())
+    apply_conversation_attachment_withdrawals_schema(conn)
+
+
+def apply_conversation_attachment_withdrawals_schema(conn: sqlite3.Connection) -> None:
+    execute_sql_script(
+        conn,
+        f"""
+        CREATE TABLE IF NOT EXISTS webui_conversation_attachment_upload_withdrawals (
+            conv_id TEXT NOT NULL REFERENCES webui_conversations(id) ON DELETE CASCADE,
+            user_id INTEGER NOT NULL REFERENCES webui_users(id) ON DELETE CASCADE,
+            client_attachment_id TEXT NOT NULL CHECK(length(trim(client_attachment_id)) > 0),
+            expires_at_ms INTEGER NOT NULL CHECK(expires_at_ms >= {EPOCH_MS_MIN}),
+            expires_at_monotonic_ms INTEGER NOT NULL CHECK(expires_at_monotonic_ms >= 0),
+            server_boot_id TEXT NOT NULL CHECK(length(trim(server_boot_id)) > 0),
+            PRIMARY KEY (conv_id, user_id, client_attachment_id)
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS idx_attachment_upload_withdrawals_expiry
+            ON webui_conversation_attachment_upload_withdrawals(expires_at_ms);
+        """,
+    )

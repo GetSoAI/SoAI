@@ -12,19 +12,22 @@ from core.notifications.admin_alert_identity import (
     normalize_admin_alert_label,
 )
 from core.notifications.notification_contracts import (
+    NotificationTemplateId,
+    NotificationType,
+)
+from core.notifications.notification_source_visibility import (
     API_RATE_LIMIT_NOTIFICATION_SOURCE,
     BACKUP_NOTIFICATION_SOURCE,
     LOW_DISK_SPACE_NOTIFICATION_SOURCE,
     OPENAI_QUOTA_NOTIFICATION_SOURCE,
     PLUGIN_BACKEND_UPDATE_NOTIFICATION_SOURCE,
-    NotificationTemplateId,
-    NotificationType,
 )
 
 if TYPE_CHECKING:
     from core.notifications.protocols_database import DatabaseNotificationsProtocol
 
 __all__ = (
+    "DEFAULT_ADMIN_ALERT_COOLDOWN_SECONDS",
     "create_api_rate_limit_admin_alert",
     "create_backup_failure_admin_alert",
     "create_low_disk_space_admin_alert",
@@ -39,6 +42,7 @@ async def create_backup_failure_admin_alert(
     database_notifications: DatabaseNotificationsProtocol,
     *,
     operation_label: str,
+    cooldown_seconds: int = DEFAULT_ADMIN_ALERT_COOLDOWN_SECONDS,
 ) -> int:
     label = normalize_admin_alert_label(operation_label, "Backup operation")
     return await database_notifications.create_template_admin_alert_if_due(
@@ -50,7 +54,7 @@ async def create_backup_failure_admin_alert(
         message_params={"operationLabel": label},
         aggregate_param_name="failureCount",
         source=BACKUP_NOTIFICATION_SOURCE,
-        cooldown_seconds=DEFAULT_ADMIN_ALERT_COOLDOWN_SECONDS,
+        cooldown_seconds=cooldown_seconds,
     )
 
 
@@ -58,14 +62,11 @@ async def create_low_disk_space_admin_alert(
     database_notifications: DatabaseNotificationsProtocol,
     *,
     exception: InsufficientDiskSpaceError,
-    fallback_operation_label: str,
+    operation_label: str = "",
+    cooldown_seconds: int = DEFAULT_ADMIN_ALERT_COOLDOWN_SECONDS,
 ) -> int:
     details = exception.details if isinstance(exception.details, dict) else {}
-    operation_value = details.get("operation")
-    operation_label = (
-        operation_value if isinstance(operation_value, str) else fallback_operation_label
-    )
-    label = normalize_admin_alert_label(operation_label, "Disk space operation")
+    label = normalize_admin_alert_label(operation_label, "Storage operation")
     deficit_value = details.get("deficit_bytes")
     deficit = format_bytes(deficit_value) if isinstance(deficit_value, int) else "unknown"
     path_value = details.get("disk_usage_path")
@@ -82,7 +83,7 @@ async def create_low_disk_space_admin_alert(
         message_params={"operationLabel": label, "deficit": deficit},
         aggregate_param_name=None,
         source=LOW_DISK_SPACE_NOTIFICATION_SOURCE,
-        cooldown_seconds=DEFAULT_ADMIN_ALERT_COOLDOWN_SECONDS,
+        cooldown_seconds=cooldown_seconds,
     )
 
 

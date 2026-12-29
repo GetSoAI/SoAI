@@ -28,14 +28,12 @@ class DeferredNvApiSupport:
         "_lock",
         "_native_query_interface",
         "_logger",
-        "_runtime_platform",
         "_status_message",
     )
 
     def __init__(self, *, logger: TraceLogger, runtime_platform: RuntimePlatform) -> None:
         self._lock = threading.Lock()
         self._logger = logger
-        self._runtime_platform = runtime_platform
         self._library: ctypes.CDLL | None = None
         self._native_query_interface: Callable[[int], int | None] | None = None
         self._initialized = self._available = False

@@ -11,6 +11,7 @@ import type { ClientDataHubDependencies, CollectionChannelDefinition, ResourceLi
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import type { ResourceReconciliationSnapshot } from '@core/realtime/streammanager/resources/resourceReconciliationTypes.ts';
+import { hasCommittedResourceValue } from '@core/realtime/streammanager/resources/resourceSnapshotProjection.ts';
 import { isArray } from '@core/typeGuards.ts';
 
 interface CollectionListenerRegistration {
@@ -137,12 +138,13 @@ class CollectionResourceChannel {
 
     #applyResourceSnapshot(snapshot: ResourceReconciliationSnapshot): void {
         const committedAt = snapshot.authoritativeUpdatedAtMonotonicMs ?? snapshot.staleSinceMonotonicMs ?? performance.now();
-        if (snapshot.status === 'ready' && !isArray(snapshot.value)) {
+        const hasCommittedValue = hasCommittedResourceValue(snapshot);
+        if (hasCommittedValue && !isArray(snapshot.value)) {
             this.#rejectProtocolValue(snapshot, committedAt, new Error('Ready collection value is not an array'));
             return;
         }
         try {
-            const value = snapshot.status === 'ready' ? normalizeResourceItemList(snapshot.value, `${this.#definition.resource} resource`) : null;
+            const value = hasCommittedValue ? normalizeResourceItemList(snapshot.value, `${this.#definition.resource} resource`) : null;
             const next = this.#store.applyResourceState({
                 status: snapshot.status,
                 value,

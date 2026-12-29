@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { requireTrimmedDataAttribute } from '@core/dom/attributes.ts';
-import { narrowButton, narrowSelect } from '@core/dom/narrowElement.ts';
+import { narrowButton } from '@core/dom/narrowElement.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { isUsersActionId, isUsersRoleSelectActionId, USERS_ACTION_ADD_USER, USERS_ACTION_CHANGE_PASSWORD, USERS_ACTION_CHANGE_WORKSPACE_PATH, USERS_ACTION_DELETE_USER, USERS_ACTION_LOGOUT_USER, USERS_ACTION_REFRESH, USERS_ACTION_RENAME, USERS_ACTION_SELECT_ROLE, type UsersActionId, type UsersRoleSelectActionId } from '@pages/settings/controllers/usersmanager/constants.ts';
-import { performChangeUserPasswordAction, performChangeUserWorkspacePathAction, performChangeUserRoleAction, performDeleteUserAction, performLogoutUserAction, performRenameUserAction } from '@pages/settings/controllers/usersmanager/controller.ts';
+import { isUsersActionId, USERS_ACTION_ADD_USER, USERS_ACTION_CHANGE_PASSWORD, USERS_ACTION_CHANGE_WORKSPACE_PATH, USERS_ACTION_DELETE_USER, USERS_ACTION_LOGOUT_USER, USERS_ACTION_REFRESH, USERS_ACTION_RENAME, type UsersActionId } from '@pages/settings/controllers/usersmanager/constants.ts';
+import { performChangeUserPasswordAction, performChangeUserWorkspacePathAction, performDeleteUserAction, performLogoutUserAction, performRenameUserAction } from '@pages/settings/controllers/usersmanager/controller.ts';
 import { performAddUserAction } from '@pages/settings/controllers/usersmanager/userCreationController.ts';
 import type { UsersManagerInteractionContext } from '@pages/settings/controllers/usersmanager/types.ts';
 
 type UsersManagerClickContext = UsersManagerInteractionContext & {
-    reloadUsers: () => Promise<void>;
+    refresh: () => Promise<boolean>;
 };
 
 const executeUsersManagerAction = async (action: UsersActionId, actionElement: HTMLElement, context: UsersManagerClickContext): Promise<void> => {
@@ -21,7 +21,7 @@ const executeUsersManagerAction = async (action: UsersActionId, actionElement: H
             return;
         }
         case USERS_ACTION_REFRESH: {
-            await context.reloadUsers();
+            if (!(await context.refresh())) return;
             context.host.notifications.feedback.show(i18n.t('common.notifications.refreshCompleted'), 'refresh');
             return;
         }
@@ -71,25 +71,4 @@ const executeUsersManagerAction = async (action: UsersActionId, actionElement: H
     }
 };
 
-const executeUsersRoleSelectAction = async (action: UsersRoleSelectActionId, actionElement: HTMLElement, context: UsersManagerClickContext): Promise<void> => {
-    const select = narrowSelect(actionElement, 'Users role select');
-    switch (action) {
-        case USERS_ACTION_SELECT_ROLE: {
-            const userId = requireTrimmedDataAttribute(select, 'user-id', 'Users role select');
-            const targetRole = select.value;
-            select.value = '';
-            await performChangeUserRoleAction({
-                ...context,
-                userId,
-                targetRole
-            });
-            return;
-        }
-        default: {
-            const exhaustive: never = action;
-            throw new Error(`Unhandled users role select action: ${exhaustive}`);
-        }
-    }
-};
-
-export { executeUsersManagerAction, executeUsersRoleSelectAction, isUsersActionId, isUsersRoleSelectActionId };
+export { executeUsersManagerAction, isUsersActionId, type UsersManagerClickContext };

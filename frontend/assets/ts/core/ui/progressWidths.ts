@@ -7,10 +7,12 @@ import { clampPercent } from '@core/primitives/clampNumber.ts';
 import { resolveProgressColor } from '@core/ui/progressColors.ts';
 
 const PROGRESS_WIDTH_ATTRIBUTE = 'data-soai-progress-width';
+const COLLECTION_CARD_PROGRESS_PROPERTY = '--ui-collection-card-progress';
 
 interface DeterminateProgressSyncOptions {
     fillElement: Element;
     progress: number;
+    widthProperty?: string;
     progressbarElement?: Element | null | undefined;
     valueElement?: Element | null | undefined;
     colorize?: boolean | undefined;
@@ -25,7 +27,7 @@ const syncDeterminateProgress = (options: DeterminateProgressSyncOptions): numbe
     const setStyle = options.setStyle ?? ((element: Element, property: string, value: string): void => dom.setStyle(element, property, value));
     const setText = options.setText ?? ((element: Element, value: string): void => dom.setText(element, value));
     const setAttribute = options.setAttribute ?? ((element: Element, name: string, value: string): void => dom.setAttribute(element, name, value));
-    setStyle(options.fillElement, 'width', `${progress}%`);
+    setStyle(options.fillElement, options.widthProperty ?? 'width', `${progress}%`);
     if (options.colorize === true) {
         setStyle(options.fillElement, '--soai-progress-color', resolveProgressColor(progress));
     }
@@ -66,4 +68,4 @@ const applyProgressWidths = (root: DOMQueryRoot, updateStyle: (element: Element,
     }
 };
 
-export { applyProgressWidths, PROGRESS_WIDTH_ATTRIBUTE, syncDeterminateProgress };
+export { applyProgressWidths, COLLECTION_CARD_PROGRESS_PROPERTY, PROGRESS_WIDTH_ATTRIBUTE, syncDeterminateProgress };

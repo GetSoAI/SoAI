@@ -5,9 +5,13 @@
     .searchbar-input,
     .searchbar-input.form-input {
         width: 100%;
+        min-width: 0;
         height: var(--searchbar-height);
-        padding-block: var(--searchbar-padding-block) var(--searchbar-padding-block);
-        padding-inline: var(--searchbar-padding-inline) var(--searchbar-padding-inline-end);
+        padding-block: var(--searchbar-padding-block);
+        padding-inline: var(--searchbar-padding-inline) max(var(--searchbar-padding-inline-end), calc(var(--control-padding-inline) + var(--control-icon-size) + var(--space-2)));
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
         font-size: var(--searchbar-font-size);
         border: var(--border-width-1) solid var(--searchbar-stroke-color);
         border-radius: var(--border-radius);
@@ -22,8 +26,8 @@
     }
 
     .header-search--expanded .header-search__button {
-        --ui-button-color: var(--searchbar-icon-color);
-        --ui-button-color-hover: var(--searchbar-icon-color);
+        --ui-button-color: var(--ui-button-neutral-text-color);
+        --ui-button-color-hover: var(--ui-button-neutral-text-color);
         --ui-button-bg-hover: var(--ui-button-bg);
     }
 
@@ -31,15 +35,16 @@
         background-color: var(--ui-button-bg);
     }
 
-    .searchbar-input:autofill,
-    .searchbar-input:-webkit-autofill {
+    .searchbar-input:where(:autofill, :-webkit-autofill) {
         -webkit-text-fill-color: var(--searchbar-color);
         box-shadow:
             0 0 0 1000px var(--searchbar-bg) inset,
             var(--searchbar-shadow);
     }
 
-    .searchbar-input:focus {
+    .searchbar-input:where(:focus),
+    :where(.searchbar-container:focus-within) .searchbar-input,
+    :where(.searchbar-container.is-focused) .searchbar-input {
         background-color: var(--searchbar-bg-focus);
         border-color: var(--searchbar-stroke-color);
         box-shadow: var(--searchbar-shadow-focus);
@@ -55,19 +60,6 @@
 
     .chat-sidebar .searchbar-input {
         height: var(--icon-button-size);
-    }
-
-    .chat-sidebar .searchbar-input:focus {
-        background: var(--searchbar-bg-focus);
-        -webkit-backdrop-filter: var(--glass-blur-base);
-        backdrop-filter: var(--glass-blur-base);
-        box-shadow: var(--searchbar-shadow-focus);
-    }
-
-    .searchbar-input:-webkit-autofill:hover,
-    .searchbar-input:-webkit-autofill:focus,
-    .searchbar-input:-webkit-autofill:focus-visible {
-        -webkit-text-fill-color: var(--searchbar-color);
     }
 
     @container ui-viewport (width >= 900px) and (height >= 640px) {
@@ -117,19 +109,6 @@
         .searchbar-container.header-search.header-search--expanded .searchbar-input {
             padding-inline-end: calc(var(--icon-button-size) + var(--searchbar-padding-inline));
         }
-    }
-
-    .searchbar-container:focus-within .searchbar-input,
-    .searchbar-container.is-focused .searchbar-input {
-        background-color: var(--searchbar-bg-focus);
-        border-color: var(--searchbar-stroke-color);
-        box-shadow: var(--searchbar-shadow-focus);
-    }
-
-    .searchbar-input::placeholder {
-        font-size: var(--control-dropdown-font-size);
-        color: var(--searchbar-color);
-        opacity: 1;
     }
 
     .searchbar-icon {
@@ -191,12 +170,7 @@
         display: block;
     }
 
-    .searchbar-container.compact .searchbar-icon {
-        inset-inline-end: 0.75rem;
-        width: var(--control-icon-size-compact);
-        height: var(--control-icon-size-compact);
-    }
-
+    .searchbar-container.compact .searchbar-icon,
     .searchbar-container.compact .searchbar-clear {
         inset-inline-end: 0.75rem;
         width: var(--control-icon-size-compact);
@@ -224,17 +198,17 @@
         height: 100%;
     }
 
-    .searchbar-container:not([aria-busy='true']) .searchbar-spinner,
-    .searchbar-container:not([aria-busy='true']) .searchbar-spinner::before {
-        animation: none;
-    }
-
-    .searchbar-container:not(.header-search) > .searchbar-clear > .searchbar-spinner {
+    :is(.searchbar-container:not(.header-search), .header-search__bar) > .searchbar-clear > .searchbar-spinner {
         --soai-spinner-active-color: var(--searchbar-icon-color);
         position: absolute;
         inset: var(--border-width-1);
         width: calc(100% - var(--border-width-2));
         height: calc(100% - var(--border-width-2));
+    }
+
+    .searchbar-container:not([aria-busy='true']) > .searchbar-clear > .searchbar-spinner,
+    .searchbar-container:not([aria-busy='true']) > .searchbar-clear > .searchbar-spinner::before {
+        animation: none;
     }
 
     .searchbar-container:not(.header-search, [aria-busy='true']):has(.searchbar-input:placeholder-shown) > .searchbar-icon,
@@ -244,10 +218,6 @@
         opacity: 1;
         visibility: visible;
         transition-delay: var(--duration-100);
-    }
-
-    .searchbar-input:disabled::placeholder {
-        color: var(--text-disabled);
     }
 
     @media (prefers-contrast: more) {

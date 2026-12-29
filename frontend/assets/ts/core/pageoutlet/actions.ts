@@ -4,12 +4,13 @@
 import { errorHandler } from '@core/errorHandler.ts';
 import { getWindow } from '@core/environment/public.ts';
 import { dom } from '@core/dom/dom.ts';
+import { isEditableKeyboardTarget } from '@core/dom/editableTargets.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { getLayoutHeaderOptional } from '@core/layout/runtime.ts';
 import { windowIdentity } from '@core/runtime/windowIdentity.ts';
 import { isHTMLElement } from '@core/typeGuards.ts';
 import { createTimeoutError, isTimeoutError } from '@core/pageoutlet/state.ts';
-import type { PageOutletErrorState, PageOutletStateOptions } from '@core/pageoutlet/types.ts';
+import type { PageOutletErrorState } from '@core/pageoutlet/types.ts';
 import { ensureError, extractErrorCode } from '@core/errors/coerce.ts';
 import { createAbortError, isAbortError, raceWithAbortSignal } from '@core/errors/abort.ts';
 import { PAGE_OUTLET_RENDER_STAGES } from '@core/pageoutlet/constants.ts';
@@ -40,12 +41,16 @@ const clearSelection = (previousContainer: HTMLElement | null): void => {
     }
 };
 
-const blurActiveElement = (previousContainer: HTMLElement | null): void => {
+const blurActiveElement = (previousContainer: HTMLElement | null): HTMLElement | null => {
     const doc = dom.getDocument();
     const active = doc.activeElement;
-    if (isHTMLElement(active) && previousContainer?.contains(active)) {
-        active.blur();
-    }
+    if (!isHTMLElement(active) || !previousContainer?.contains(active)) return null;
+    active.blur();
+    return active;
+};
+
+const commitFocusedEdit = (container: HTMLElement): void => {
+    if (isEditableKeyboardTarget(dom.getActiveElement())) blurActiveElement(container)?.focus({ preventScroll: true });
 };
 
 const runCommittedNavigationCleanup = (previousContainer: HTMLElement | null): void => {
@@ -193,9 +198,4 @@ const resolveErrorState = (error: Error): PageOutletErrorState => {
     };
 };
 
-const applyPageOutletErrorState = (error: Error, setState: (state: string, options?: PageOutletStateOptions) => void): void => {
-    const { label, detail } = resolveErrorState(error);
-    setState('error', { label, detail });
-};
-
-export { applyPageOutletErrorState, awaitCommitWindow, awaitStageWithTimeout, runPageOutletRenderHook, runCommittedNavigationCleanup, resolveErrorState };
+export { awaitCommitWindow, awaitStageWithTimeout, commitFocusedEdit, runPageOutletRenderHook, runCommittedNavigationCleanup, resolveErrorState };

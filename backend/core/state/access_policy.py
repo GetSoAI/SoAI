@@ -8,8 +8,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel, Field
-
 from core.errors.exceptions import SecurityError, ValidationError
 from core.logging.trace import get_logger
 from core.runtime.protocols import RequestProtocol
@@ -22,7 +20,6 @@ if TYPE_CHECKING:
 __all__ = (
     "AccessPolicyCache",
     "AccessPolicyOverrideError",
-    "AccessPolicyUpdate",
     "extract_granted_actions",
     "parse_actions",
 )
@@ -40,12 +37,6 @@ class AccessPolicyCache:
 
 
 class AccessPolicyOverrideError(SecurityError): ...
-
-
-class AccessPolicyUpdate(BaseModel):
-    overrides: dict[AccessState, list[AccessAction]] = Field(
-        default_factory=dict[AccessState, list[AccessAction]],
-    )
 
 
 def _coerce_access_action_value(value: JSONValue) -> AccessAction:

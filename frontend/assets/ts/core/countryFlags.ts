@@ -14,7 +14,7 @@ const requireFlagCountryCode = (value: string): string => {
 
 const flagAssetUrl = (countryCode: string): string => {
     const code = requireFlagCountryCode(countryCode);
-    const path = resolveAssetPath(`img/flags/${code}.webp`);
+    const path = resolveAssetPath(`img/country-flags/${code}.webp`);
     if (!path) throw new Error('Flag asset path resolution failed.');
     return path;
 };

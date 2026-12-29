@@ -9,6 +9,7 @@ from urllib.parse import ParseResult, urlparse
 
 from core.errors.exceptions import ValidationError
 from core.network.policy import enforce_url_network_policy
+from core.network.urls import require_absolute_http_url
 from core.runtime.network_policy import (
     get_dns_validation_timeout_sec,
     is_block_private_network_egress_enabled,
@@ -53,6 +54,15 @@ async def prepare_plugin_download(
     *,
     enforce_initial_network_policy: bool,
 ) -> PluginDownloadPreparation | PluginActionResponse:
+    try:
+        url = require_absolute_http_url(url, infer_https=False)
+    except ValidationError:
+        return PluginActionResponse(
+            success=False,
+            status_code=400,
+            error_type="invalid_url",
+            error_message="Enter a complete HTTP or HTTPS plugin URL.",
+        )
     parsed_url = urlparse(url)
     scheme = parsed_url.scheme.lower()
     if scheme not in {"http", "https"}:

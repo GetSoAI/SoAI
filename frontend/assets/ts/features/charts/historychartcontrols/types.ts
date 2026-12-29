@@ -1,7 +1,7 @@
 /* SoAI - Charts feature history chart controls contracts [frontend/assets/ts/features/charts/historychartcontrols/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { CandlestickSelection, ChartDataTransformsApi, TimeRangeSelection } from '@features/charts/controlsTypes.ts';
+import type { CandlestickSelection, TimeRangeSelection } from '@features/charts/controlsTypes.ts';
 import type { HistoryChartRuntimeContract } from '@features/charts/historyChartContracts.ts';
 
 interface HistoryChartControlsManagerConfig {
@@ -61,4 +61,4 @@ interface ResolveCandlestickIntervalMsResolverOptions extends ResolveCandlestick
     chartRuntime: HistoryChartRuntimeContract;
 }
 
-export type { CandlestickSelectionOptions, ChartDataTransformsApi, HistoryChartControlsManagerConfig, HistoryChartRuntimeContract, ResolveCandlestickIntervalMsOptions, ResolveCandlestickIntervalMsResolverOptions, ResolveCandlestickSelectionOptions, ResolveTimeRangeSelectionOptions, SyncCandlestickControlsOptions, SyncTimeRangeControlsOptions, TimeRangeOptions };
+export type { CandlestickSelectionOptions, HistoryChartControlsManagerConfig, HistoryChartRuntimeContract, ResolveCandlestickIntervalMsOptions, ResolveCandlestickIntervalMsResolverOptions, ResolveCandlestickSelectionOptions, ResolveTimeRangeSelectionOptions, SyncCandlestickControlsOptions, SyncTimeRangeControlsOptions, TimeRangeOptions };

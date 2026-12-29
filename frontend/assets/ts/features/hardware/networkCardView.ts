@@ -9,7 +9,7 @@ import { resolveCheckerboardClass } from '@core/dom/checkerboardAssignment.ts';
 import { narrowHTMLElement } from '@core/dom/narrowElement.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { isolateLtrText } from '@core/localization/public.ts';
-import { clampPercent } from '@core/primitives/clampNumber.ts';
+import { resolveHardwareFillStep } from '@features/hardware/cardProgress.ts';
 import { isFiniteNumber } from '@core/typeGuards.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
 import { formatSpeedValue, netmaskToCidr } from '@features/hardware/Formatters.ts';
@@ -34,8 +34,6 @@ interface NetworkRowOptions {
     labels: NetworkCardLabelSet;
 }
 
-const FILL_STEP_SIZE = 5;
-
 const formatNetworkInterfaceAddress = (address: NetworkInterfaceModel['primaryAddr'] | null): string => {
     if (!address?.address) {
         return '—';
@@ -44,13 +42,13 @@ const formatNetworkInterfaceAddress = (address: NetworkInterfaceModel['primaryAd
     return `${address.address}${cidr}`;
 };
 
-const resolveFillStep = (value: number): string => {
-    const percent = clampPercent(value);
-    if (percent === 0) {
-        return '0';
-    }
-    return String(Math.max(FILL_STEP_SIZE, Math.round(percent / FILL_STEP_SIZE) * FILL_STEP_SIZE));
-};
+const getNetworkLabels = (): NetworkCardLabelSet => ({
+    ipv4: i18n.t('hardware.cards.network.labels.ipv4'),
+    ipv6: i18n.t('hardware.cards.network.labels.ipv6'),
+    mac: i18n.t('hardware.cards.network.labels.mac'),
+    download: i18n.t('hardware.cards.network.labels.download'),
+    upload: i18n.t('hardware.cards.network.labels.upload')
+});
 
 const syncNetworkBarFillData = (fill: HTMLElement, downloadMbps: number | undefined, uploadMbps: number | undefined): void => {
     if (!isFiniteNumber(downloadMbps) || !isFiniteNumber(uploadMbps)) {
@@ -75,7 +73,7 @@ const syncNetworkBarFillData = (fill: HTMLElement, downloadMbps: number | undefi
     }
     const downloadPercent = (downloadMbps / total) * 100;
     fill.dataset['networkFlow'] = 'mixed';
-    fill.dataset['networkMix'] = resolveFillStep(downloadPercent);
+    fill.dataset['networkMix'] = resolveHardwareFillStep(downloadPercent);
 };
 
 const createNetworkSpeedSeparator = (host: NetworkCardViewHost): HTMLElement => {
@@ -219,5 +217,5 @@ const syncNetworkSummaryPresentation = (target: Element, rows: readonly NetworkI
     reconcileChildNodes(target, [content]);
 };
 
-export { buildNetworkEmptyText, buildNetworkSummaryText, createNetworkInterfaceRow, syncNetworkObservationPresentation, syncNetworkSummaryPresentation };
+export { getNetworkLabels, buildNetworkEmptyText, buildNetworkSummaryText, createNetworkInterfaceRow, syncNetworkObservationPresentation, syncNetworkSummaryPresentation };
 export type { NetworkCardLabelSet, NetworkCardViewHost };

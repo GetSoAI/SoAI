@@ -251,6 +251,10 @@ async def _cleanup_interrupted_backend_installations(manager: PluginManagerRunti
                     PLUGIN_STATE_UPDATE_ERROR,
                 }:
                     continue
+                if current.get("state") == PLUGIN_STATE_INSTALL_ERROR:
+                    database = manager.dependencies.infrastructure.task_registry.database_tasks
+                    if await database.get_plugin_install_suspension(plugin_name) is not None:
+                        continue
                 instance = await manager.require_loaded_plugin(plugin_name, auto_load=True)
                 async with asyncio.timeout(SETUP_TIMEOUT_SEC):
                     await instance.cleanup_partial_installation()

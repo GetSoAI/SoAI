@@ -8,6 +8,10 @@ from typing import TYPE_CHECKING
 from core.mcp.schema import build_tool_annotation_flags, build_tool_icon_entry
 from core.skills.limits import MAX_ENTRIES, MAX_INVOCATION_ARGUMENT_CHARACTERS, MAX_PATH_BYTES
 from mcp.tools.icons import ICON_SKILLS
+from mcp.tools.utility_tool_definitions.read_file import (
+    build_character_paging_properties,
+    build_line_read_output_properties,
+)
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -35,9 +39,8 @@ def build_skill_tool_definitions() -> dict[str, JSONDict]:
         "skill_read": {
             "title": "Read Skill",
             "description": (
-                "Skills give the assistant instructions for specific tasks. "
-                "Load a skill's instructions or read its supporting files. "
-                "Loading a skill does not grant permissions or run its files."
+                "Activate a skill’s instructions or read its supporting files. Activation "
+                "grants no additional permissions and executes no files."
             ),
             "icons": [build_tool_icon_entry(ICON_SKILLS)],
             "input_schema": {
@@ -69,6 +72,7 @@ def build_skill_tool_definitions() -> dict[str, JSONDict]:
                             "file information only."
                         ),
                     },
+                    **build_character_paging_properties(),
                     "offset": {
                         "type": "integer",
                         "minimum": 1,
@@ -81,7 +85,7 @@ def build_skill_tool_definitions() -> dict[str, JSONDict]:
                         "minimum": 1,
                         "maximum": 2000,
                         "default": 200,
-                        "description": "Maximum text lines to read. Requires path.",
+                        "description": "Maximum text lines to read. Paging requires path. Use limit=1 for character paging.",
                     },
                 },
                 "required": ["skill_id"],
@@ -102,20 +106,7 @@ def build_skill_tool_definitions() -> dict[str, JSONDict]:
                     "binary": {"type": "boolean"},
                     "content_omitted": {"type": "boolean"},
                     "materialize_hint": {"type": "string"},
-                    "mode": {"type": "string"},
-                    "offset": {"type": "integer"},
-                    "limit": {"type": "integer"},
-                    "total_lines": {"type": "integer"},
-                    "returned_lines": {"type": "integer"},
-                    "start_line": {"type": ["integer", "null"]},
-                    "end_line": {"type": ["integer", "null"]},
-                    "next_offset": {"type": ["integer", "null"]},
-                    "truncated": {"type": "boolean"},
-                    "truncation_reason": {"type": ["string", "null"]},
-                    "content_truncated": {"type": "boolean"},
-                    "serialized_response_chars": {"type": "integer"},
-                    "max_serialized_response_chars": {"type": ["integer", "null"]},
-                    "content": {"type": "string"},
+                    **build_line_read_output_properties(),
                 },
                 "required": ["skill_id"],
             },
@@ -125,7 +116,11 @@ def build_skill_tool_definitions() -> dict[str, JSONDict]:
         },
         "skill_materialize": {
             "title": "Materialize Skill",
-            "description": "Copy an active skill's complete files into a new private directory in the conversation workspace. Requires execute mode and the selected write tool's approval. Does not run files or install dependencies. Repeated calls for the same admitted execution return the original durable result; changed or missing output is never overwritten or recreated.",
+            "description": (
+                "Copy an active skill into a private workspace directory in execute mode with write "
+                "approval. Use the path only when status=completed. Files are copied without "
+                "execution."
+            ),
             "icons": [build_tool_icon_entry(ICON_SKILLS)],
             "input_schema": {
                 "type": "object",

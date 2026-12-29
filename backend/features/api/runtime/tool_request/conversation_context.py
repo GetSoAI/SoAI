@@ -16,12 +16,13 @@ from core.conversations.conversation_model_settings_resolution import (
     resolve_conversation_model_settings,
 )
 from core.errors.exceptions import ValidationError
+from core.mcp.agent_config_availability import filter_normalized_mcp_to_available_tools
 from core.mcp.agent_config_normalization import (
     NormalizedAgentMCPConfig,
     build_normalized_agent_mcp_config_payload,
 )
 from core.mcp.tool_catalog_scope import (
-    PUBLIC_MCP_TOOL_CATALOG_SCOPE,
+    AUTOMATION_MCP_TOOL_CATALOG_SCOPE,
     MCPToolCatalogScope,
     resolve_conversation_tool_catalog_scope,
 )
@@ -81,7 +82,7 @@ async def resolve_tool_request_conversation_context(
         user_is_admin=user_is_admin,
     )
     request_model = resolve_optional_model_name(request_json)
-    state, _tool_map = await load_conversation_mcp_catalog_state(
+    state, tool_map = await load_conversation_mcp_catalog_state(
         request=request,
         api_context=api_context,
         conv_id=normalized_conv_id,
@@ -90,7 +91,7 @@ async def resolve_tool_request_conversation_context(
         model_id_override=request_model,
     )
     if state.is_automation:
-        local_tool_catalog_scope = PUBLIC_MCP_TOOL_CATALOG_SCOPE
+        local_tool_catalog_scope = AUTOMATION_MCP_TOOL_CATALOG_SCOPE
     settings = dict(state.settings)
     if request_model is not None:
         settings["model"] = request_model
@@ -121,13 +122,11 @@ async def resolve_tool_request_conversation_context(
                 merged_mcp_config_payload,
                 allow_extensions=False,
             )
-        normalized_mcp = apply_knowledge_managed_mcp_overlay(
-            normalized_mcp,
-            state.knowledge_state,
+        normalized_mcp = filter_normalized_mcp_to_available_tools(
+            apply_knowledge_managed_mcp_overlay(normalized_mcp, state.knowledge_state),
+            set(tool_map),
         )
-        settings["mcp"] = build_normalized_agent_mcp_config_payload(normalized_mcp)
-    else:
-        settings["mcp"] = build_normalized_agent_mcp_config_payload(normalized_mcp)
+    settings["mcp"] = build_normalized_agent_mcp_config_payload(normalized_mcp)
     requested_model, _, agent_settings = await resolve_agent_request_settings(
         request=request,
         api_dependencies=api_context.dependencies,

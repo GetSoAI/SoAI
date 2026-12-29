@@ -16,6 +16,10 @@
         --automation-hour-height: 64px;
         --automation-calendar-viewport-height: 100%;
         --automation-time-grid-gutter-width: 64px;
+        --automation-calendar-border: color-mix(in srgb, var(--border-color) 75%, var(--surface-card-border));
+        --automation-zone-chip-padding-y: var(--space-1);
+        --automation-zone-chip-padding-x: var(--space-15);
+        --automation-zone-chip-font-size: var(--font-size-body-xs);
         --automation-status-overlay-strong: 14%;
         --automation-status-overlay-soft: 6%;
         --automation-status-outline-strong: 55%;
@@ -29,14 +33,11 @@
         --automation-status-outline-soft: 16%;
     }
 
-    body.page-automation [data-page-outlet-root='true'] > .automation-container:where([data-section='automation'], [data-page-scope='automation']) {
+    [data-page-outlet-root='true'] > .automation-container:where([data-section='automation'], [data-page-scope='automation']) {
         display: flex;
         flex-direction: column;
-        padding: 0;
-        height: 100%;
         min-height: 0;
         overflow: hidden;
-        position: relative;
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-content-wrapper {
@@ -45,11 +46,15 @@
         gap: var(--layout-container-padding);
         position: absolute;
         top: calc(var(--layout-top-offset) + var(--layout-container-padding));
-        inset-inline-end: var(--layout-container-padding);
+        inset-inline-end: 0;
         bottom: var(--layout-bottom-safe-padding);
-        inset-inline-start: var(--layout-container-padding);
+        inset-inline-start: 0;
         overflow: hidden;
         min-height: 0;
+    }
+
+    :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-toolbar, .automation-split) {
+        margin-inline: var(--layout-container-padding);
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-split {
@@ -58,14 +63,6 @@
         gap: 0;
         flex: 1 1 auto;
         min-height: 0;
-    }
-
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-pane {
-        min-width: 0;
-        min-height: 0;
-        display: flex;
-        flex-direction: column;
-        overflow: hidden;
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-splitter {
@@ -99,45 +96,40 @@
         box-shadow: 0 0 0 var(--control-focus-ring-width) var(--ui-button-focus-ring);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-surface {
-        display: flex;
-        flex-direction: column;
-        min-height: 0;
-        flex: 1 1 auto;
-        overflow: hidden;
-    }
-
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-surface-body {
+    :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-calendar-root, .automation-registry-root, .automation-calendar-stream, .automation-month, .automation-week, .automation-time-grid, .automation-window-runs-root, [data-automation-calendar-stage='true']) {
         flex: 1 1 auto;
         min-height: 0;
-        overflow: hidden;
-        position: relative;
         display: flex;
         flex-direction: column;
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-calendar-root {
         --automation-calendar-transition-duration: calc(var(--effect-page-enter-duration) * 0.7);
-        flex: 1 1 auto;
-        min-height: 0;
         position: relative;
-        display: flex;
-        flex-direction: column;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-month-day, .automation-automation-row, .automation-window-run-item) {
+    :where([data-section='automation'], [data-page-scope='automation']) .automation-surface.surface-card::after {
+        background-image: var(--surface-raised-background);
+    }
+
+    :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-month-day, .automation-week-column, .automation-time-grid-canvas--day, .automation-automation-row, .automation-window-run-item) {
         --automation-item-surface: var(--surface-card);
         --automation-item-status-overlay: none;
-        --automation-item-surface-background: linear-gradient(180deg, color-mix(in srgb, var(--automation-item-surface) 96%, var(--color-white) 4%) 0%, color-mix(in srgb, var(--automation-item-surface) 98%, var(--color-white) 2%) 52%, var(--automation-item-surface) 100%);
         border-color: var(--glass-border-strong);
         background-color: var(--automation-item-surface);
-        background-image: var(--automation-item-status-overlay), var(--automation-item-surface-background);
+        background-image: var(--automation-item-status-overlay), var(--surface-raised-background);
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
         box-shadow: var(--surface-card-shadow);
     }
 
+    :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-month-day, .automation-week-column) {
+        border: var(--border-width-1) solid var(--automation-calendar-border);
+    }
+
     :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-automation-row, .automation-window-run-item):is(.status-success, .status-warning, .status-error, .status-neutral) {
+        --surface-lighting-color: var(--status-color);
+        --surface-lighting-tint-strength: 65%;
         --automation-item-status-overlay: linear-gradient(135deg, color-mix(in srgb, var(--status-color) var(--automation-status-overlay-strong), transparent), color-mix(in srgb, var(--status-color) var(--automation-status-overlay-soft), transparent));
     }
 }

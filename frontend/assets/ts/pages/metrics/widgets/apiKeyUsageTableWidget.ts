@@ -1,19 +1,17 @@
 /* SoAI - Metrics page API key usage table widget [frontend/assets/ts/pages/metrics/widgets/apiKeyUsageTableWidget.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { toTrustedTableBodyHtml, type TrustedHtml } from '@core/security/public.ts';
+import { securityApi, toTrustedTableBodyHtml } from '@core/security/public.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { getCurrentLocale } from '@core/languageservice/service.ts';
 import { getCollator } from '@core/localization/intlCache.ts';
 import { formatPositiveEpochMsWithFallback } from '@core/primitives/dateTime.ts';
-import { formatCompactNumber } from '@core/primitives/compactNumber.ts';
 import { serverEpochMs } from '@core/time/clock.ts';
 import { normalizeApiKeyUsageSnapshot } from '@core/settings/apiKeyPayloads.ts';
-import { applyAdaptiveNumbers, renderAdaptiveNumber } from '@core/ui/adaptiveNumber.ts';
-import { renderMetricsTableStateRow } from '@pages/metrics/rendering/layout/service.ts';
+import { renderMetricsTableNumber, renderMetricsTableStateRow } from '@pages/metrics/rendering/layout/service.ts';
 import type { ApiKeyUsageRow } from '@pages/metrics/types.ts';
-import { updateApiKeyUsageSortIndicators, updateDistributionChart } from '@pages/metrics/widgets/effects.ts';
+import { updateApiKeyUsageSortIndicators, updateDistributionChart, updateMetricsTableRows } from '@pages/metrics/widgets/effects.ts';
 import { API_KEY_USAGE_SORT_COLUMNS, API_KEY_USAGE_SORT_DEFAULT_DIRECTIONS, resolveMetricsNextSortState } from '@pages/metrics/widgets/MetricsSortDefinitionsWidget.ts';
 import type { MetricsPageWidgetHost } from '@pages/metrics/widgets/types.ts';
 
@@ -74,17 +72,9 @@ const compareApiKeyUsageRows = (host: MetricsPageWidgetHost, left: ApiKeyUsageRo
     return tieBreak;
 };
 
-const updateApiKeyUsageHtmlIfChanged = (host: MetricsPageWidgetHost, element: HTMLElement, html: TrustedHtml): void => {
-    if (element.innerHTML === html.html) {
-        return;
-    }
-    host.owners.pageDom.updateHtml(element, html);
-    host.owners.pageDom.flush();
-};
-
 const renderApiKeyUsageRows = (host: MetricsPageWidgetHost, bodyElement: HTMLElement, rows: ApiKeyUsageRow[]): void => {
     if (!rows.length) {
-        updateApiKeyUsageHtmlIfChanged(host, bodyElement, renderMetricsTableStateRow(i18n.t('metrics.cards.apiKeyUsage.noData'), 6));
+        updateMetricsTableRows(host, bodyElement, renderMetricsTableStateRow(i18n.t('metrics.cards.apiKeyUsage.noData'), 6));
         return;
     }
     const sortedRows = [...rows].sort((left, right) => compareApiKeyUsageRows(host, left, right));
@@ -97,12 +87,11 @@ const renderApiKeyUsageRows = (host: MetricsPageWidgetHost, bodyElement: HTMLEle
                 const requestsLabel = host.metricsServices.metricsFormatter.number(row.requestCount);
                 const rateLimitedLabel = host.metricsServices.metricsFormatter.number(row.rateLimitedCount);
                 const lastUsedLabel = formatPositiveEpochMsWithFallback(row.lastUsedAtMs, i18n.t('metrics.cards.apiKeyUsage.neverUsed'));
-                return `<tr><td dir="auto">${label}</td><td><code>${prefix}</code></td><td>${statusLabel}</td><td>${renderAdaptiveNumber(requestsLabel, formatCompactNumber(row.requestCount), 'ui-adaptive-number metrics-adaptive-number')}</td><td>${renderAdaptiveNumber(rateLimitedLabel, formatCompactNumber(row.rateLimitedCount), 'ui-adaptive-number metrics-adaptive-number')}</td><td>${lastUsedLabel}</td></tr>`;
+                return `<tr data-metrics-row-key="${securityApi.escapeAttribute(row.keyId)}"><td dir="auto">${label}</td><td><code>${prefix}</code></td><td>${statusLabel}</td><td>${renderMetricsTableNumber(requestsLabel).html}</td><td>${renderMetricsTableNumber(rateLimitedLabel).html}</td><td>${lastUsedLabel}</td></tr>`;
             })
             .join('')
     );
-    updateApiKeyUsageHtmlIfChanged(host, bodyElement, markup);
-    applyAdaptiveNumbers(bodyElement);
+    updateMetricsTableRows(host, bodyElement, markup);
 };
 
 const updateApiKeyUsageTable = (host: MetricsPageWidgetHost): void => {

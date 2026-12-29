@@ -30,7 +30,11 @@ if TYPE_CHECKING:
         NvmlNativeFunctionSymbol,
     )
 
-__all__ = ("read_modern_clock_offset", "set_modern_clock_offset")
+__all__ = (
+    "nvml_controls_fans_and_clocks",
+    "read_modern_clock_offset",
+    "set_modern_clock_offset",
+)
 
 OPERATION_READ_MODERN_CLOCK_OFFSET = (
     "hardware.vendors.nvidia.nvml_modern_clock_offsets.read_modern_clock_offset"
@@ -70,6 +74,12 @@ def _resolve_sdk_native_function(
 
 @overload
 def _resolve_sdk_native_function(
+    name: Literal["nvmlDeviceResetApplicationsClocks"], /
+) -> Callable[[NvmlDeviceHandle], int]: ...
+
+
+@overload
+def _resolve_sdk_native_function(
     name: Literal["nvmlDeviceSetFanSpeed_v2"], /
 ) -> Callable[[NvmlDeviceHandle, int, int], int]: ...
 
@@ -87,6 +97,7 @@ def _resolve_sdk_native_function(
     | Callable[[NvmlDeviceHandle, ctypes.c_uint], int]
     | Callable[[NvmlDeviceHandle, ctypes.c_int32], int]
     | Callable[[NvmlDeviceHandle, ctypes.c_uint, ctypes.c_uint], int]
+    | Callable[[NvmlDeviceHandle], int]
     | Callable[[NvmlDeviceHandle, int, int], int]
     | Callable[[NvmlDeviceHandle, int], int]
 ):
@@ -111,6 +122,8 @@ def _resolve_sdk_native_function(
             return ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint)(
                 ("nvmlDeviceSetApplicationsClocks", library)
             )
+        if name == "nvmlDeviceResetApplicationsClocks":
+            return ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p)((name, library))
         if name == "nvmlDeviceSetFanSpeed_v2":
             return ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint)(
                 ("nvmlDeviceSetFanSpeed_v2", library)
@@ -126,6 +139,19 @@ def _resolve_sdk_native_function(
 
 if pynvml_module is not None:
     native_function_resolver = _resolve_sdk_native_function
+
+
+def nvml_controls_fans_and_clocks() -> bool:
+    active_module = pynvml_module
+    resolver = native_function_resolver
+    if active_module is None or resolver is None:
+        return False
+    try:
+        resolver("nvmlDeviceSetFanSpeed_v2")
+        resolver("nvmlDeviceSetGpcClkVfOffset")
+    except (active_module.NVMLError, NvmlClockOffsetError):
+        return False
+    return True
 
 
 def read_modern_clock_offset(

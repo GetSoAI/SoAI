@@ -8,15 +8,30 @@ import { i18n } from '@core/i18n/index.ts';
 import { getCurrentLocale } from '@core/languageservice/service.ts';
 import { isChatSelectableModel } from '@core/models/chatModelAvailability.ts';
 import { readDecodedModelCollection } from '@core/models/decodedModelCollection.ts';
-import { resolveModelIdentityCandidates } from '@core/models/modelIdentity.ts';
+import { resolveModelIdentityCandidates, resolveModelSelectionId } from '@core/models/modelIdentity.ts';
 import { resolveModelDisplayName } from '@core/models/modelRecordNormalization.ts';
+import { deepEqual } from '@core/primitives/equality.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
 import { createDeferred, type Deferred } from '@core/runtime/deferred.ts';
 import { isFunction, isNullOrUndefined } from '@core/typeGuards.ts';
-import { isJsonValue, type JsonValue } from '@core/types/jsonValues.ts';
+import { isJsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import type { ModelData } from '@core/types/modelTypes.ts';
 import { conversationRequiresAssistantLabelRerender, resolveModelKeyFromCandidate, resolveNextModelKey } from '@pages/chat/controllers/chatmodelscontroller/mappers.ts';
 import type { ModelsCallbacks, ModelsConversationHost, ModelsStateAccess, ModelsStreamConfig, ModelsStreamHost, ModelStreamReadiness } from '@pages/chat/controllers/chatmodelscontroller/types.ts';
+
+const countInputsChanged = (previous: ModelData | undefined, current: ModelData | undefined): boolean => previous?.loaded !== current?.loaded || previous?.available !== current?.available || previous?.parameterVersion !== current?.parameterVersion || previous?.contextWindowTokens !== current?.contextWindowTokens || previous?.isEnabled !== current?.isEnabled;
+
+const selectedCountInputsChanged = (selection: string, previous: Map<string, ModelData>, current: Map<string, ModelData>): boolean => {
+    const before = previous.get(selection);
+    const after = current.get(selection);
+    if (countInputsChanged(before, after) || !deepEqual(before?.models, after?.models)) return true;
+    return (
+        after?.models?.some((member) => {
+            const identity = isJsonObject(member) ? member['universalId'] : null;
+            return typeof identity === 'string' && countInputsChanged(previous.get(identity), current.get(identity));
+        }) ?? false
+    );
+};
 
 class ChatModelsController {
     #streamHost: ModelsStreamHost;
@@ -28,7 +43,6 @@ class ChatModelsController {
     #modelStreamReadyPromise: Promise<void> | null = null;
     #payloadReady: Deferred<void> | null = null;
     #ambiguousModelKeysNotified: Set<string> = new Set();
-    #modelIndexCollisionKeysNotified: Set<string> = new Set();
 
     constructor(options: { streamHost: ModelsStreamHost; streamConfig: ModelsStreamConfig; state: ModelsStateAccess; conversationHost: ModelsConversationHost; callbacks: ModelsCallbacks }) {
         this.#streamHost = options.streamHost;
@@ -43,37 +57,6 @@ class ChatModelsController {
             this.#payloadReady = createDeferred<void>();
         }
         return this.#payloadReady.promise;
-    }
-
-    #indexModel(modelIndex: Map<string, ModelData>, key: string, model: ModelData): void {
-        const normalizedKey = key.trim();
-        if (!normalizedKey) {
-            return;
-        }
-        const existing = modelIndex.get(normalizedKey);
-        if (!existing) {
-            modelIndex.set(normalizedKey, model);
-            return;
-        }
-        if (existing.id === model.id) {
-            return;
-        }
-        if (this.#modelIndexCollisionKeysNotified.has(normalizedKey)) {
-            return;
-        }
-        this.#modelIndexCollisionKeysNotified.add(normalizedKey);
-        this.#streamHost.logWarn('Model index collision ignored', {
-            key: normalizedKey,
-            existingId: existing.id,
-            incomingId: model.id
-        });
-    }
-
-    #indexModelIdentifiers(modelIndex: Map<string, ModelData>, model: ModelData): void {
-        const identifiers = resolveModelIdentityCandidates(model);
-        for (const identifier of identifiers) {
-            this.#indexModel(modelIndex, identifier, model);
-        }
     }
 
     #markPayloadReady(): void {
@@ -151,12 +134,6 @@ class ChatModelsController {
     }
 
     applyModelsPayload(payload: JsonValue): void {
-        if (!isJsonValue(payload)) {
-            if (!isNullOrUndefined(payload)) {
-                errorHandler.warn('ChatPage', 'Model stream payload invalid', payload);
-            }
-            return;
-        }
         const models = readDecodedModelCollection(payload);
         if (!models) {
             if (!isNullOrUndefined(payload)) {
@@ -171,22 +148,34 @@ class ChatModelsController {
         const previousCurrentModel = this.#state.getCurrentModel();
         models.sort((firstValue, secondValue) => firstValue.id.localeCompare(secondValue.id, getCurrentLocale()));
         const modelIndex = new Map<string, ModelData>();
+        for (const model of models) modelIndex.set(resolveModelSelectionId(model), model);
+        const identityOwners = new Map<string, ModelData[]>();
         for (const model of models) {
-            this.#indexModelIdentifiers(modelIndex, model);
+            for (const identity of resolveModelIdentityCandidates(model)) {
+                const owners = identityOwners.get(identity) ?? [];
+                owners.push(model);
+                identityOwners.set(identity, owners);
+            }
+        }
+        for (const [identity, owners] of identityOwners) {
+            if (modelIndex.has(identity)) continue;
+            const uniqueOwners = new Set(owners.map(resolveModelSelectionId));
+            if (uniqueOwners.size === 1 && owners[0]) modelIndex.set(identity, owners[0]);
         }
         this.#state.setModels(models);
         this.#state.setModelIndex(modelIndex);
 
-        const normalizedPreviousModel = previousCurrentModel && previousCurrentModel.trim() ? previousCurrentModel.trim() : null;
+        const previousSelection = previousCurrentModel ? previousModelIndex.get(previousCurrentModel) : null;
+        const normalizedPreviousModel = previousSelection ? resolveModelSelectionId(previousSelection) : previousCurrentModel?.trim() || null;
         const hasSelectableModels = models.some((model) => isChatSelectableModel(model));
         const resolvedKey = normalizedPreviousModel ? this.resolveModelKey(normalizedPreviousModel) : null;
         const preferredKeyCandidate = normalizedPreviousModel ? (resolvedKey ?? normalizedPreviousModel) : null;
         const preferredModel = preferredKeyCandidate ? (modelIndex.get(preferredKeyCandidate) ?? null) : null;
         const preferredIsSelectable = preferredModel ? isChatSelectableModel(preferredModel) : preferredKeyCandidate !== null;
         const nextModelKey = hasSelectableModels ? (normalizedPreviousModel ? (preferredIsSelectable ? preferredKeyCandidate : resolveNextModelKey(models, null)) : resolveNextModelKey(models, null)) : null;
-        this.#state.setCurrentModel(nextModelKey);
+        if (nextModelKey !== previousCurrentModel) this.#state.setCurrentModel(nextModelKey);
         this.#callbacks.updateModelUI();
-        this.#callbacks.notifyModelStreamUpdate(models);
+        this.#callbacks.notifyModelStreamUpdate(models, nextModelKey !== null && nextModelKey === previousCurrentModel && selectedCountInputsChanged(nextModelKey, previousModelIndex, modelIndex));
 
         const conversation = this.#conversationHost.getCurrentConversation();
         if (!conversation) {

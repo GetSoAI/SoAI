@@ -6,6 +6,7 @@ import { toJsonCompatibleValue } from '@core/primitives/clone.ts';
 import { renderCollectionGroupEntry } from '@core/collectionpage/collectionGroupEntry.ts';
 import type { RefreshSummary } from '@core/collectionpage/publicContracts.ts';
 import { i18n } from '@core/i18n/index.ts';
+import { updateAdaptiveCount, updateAdaptiveNumber } from '@core/ui/adaptiveNumber.ts';
 import { setHeaderStatCardSuppressed } from '@core/routing/pages/basepagelayout/headerStats.ts';
 import { isArray, isString } from '@core/typeGuards.ts';
 import { DEFAULT_GROUP_KEY, PROMPTS_CARD_IDENTITY_ATTRIBUTE } from '@pages/prompts/contracts/constants.ts';
@@ -145,17 +146,13 @@ const updateStats = (host: PromptsPageViewHost): void => {
         return;
     }
     const stats = host.operations.ensureDataAdapter().computeStats(getAllPrompts(host), host.components.selectionController.size());
-    host.owners.pageDom.updateText(ui.totalPromptsValue, String(stats.total));
-    host.owners.pageDom.updateText(ui.selectedPromptsValue, String(stats.selectionSize));
+    updateAdaptiveCount(ui.totalPromptsValue, stats.total);
+    updateAdaptiveCount(ui.selectedPromptsValue, stats.selectionSize);
     setHeaderStatCardSuppressed({ pageDom: host.owners.pageDom }, ui.selectedPromptsCard, stats.selectionSize <= 0);
-    host.owners.pageDom.updateText(ui.totalCharactersValue, i18n.formatNumber(stats.totalCharacters));
-    host.owners.pageDom.updateText(ui.specialPromptsValue, String(stats.specialCount));
-    host.owners.pageDom.updateText(ui.lastCreatedValue, stats.lastCreatedLabel);
-    host.owners.pageDom.updateAttribute(ui.lastCreatedValue, 'data-full-value', stats.lastCreatedLabel);
-    host.owners.pageDom.updateAttribute(ui.lastCreatedValue, 'data-compact-value', stats.lastCreatedCompactLabel);
-    host.owners.pageDom.updateText(ui.lastModifiedValue, stats.lastModifiedLabel);
-    host.owners.pageDom.updateAttribute(ui.lastModifiedValue, 'data-full-value', stats.lastModifiedLabel);
-    host.owners.pageDom.updateAttribute(ui.lastModifiedValue, 'data-compact-value', stats.lastModifiedCompactLabel);
+    updateAdaptiveCount(ui.totalCharactersValue, stats.totalCharacters, i18n.formatNumber(stats.totalCharacters));
+    updateAdaptiveCount(ui.specialPromptsValue, stats.specialCount);
+    updateAdaptiveNumber(host.owners, ui.lastCreatedValue, stats.lastCreatedLabel, stats.lastCreatedCompactLabel);
+    updateAdaptiveNumber(host.owners, ui.lastModifiedValue, stats.lastModifiedLabel, stats.lastModifiedCompactLabel);
     host.owners.layout.applyHeaderStats();
 };
 

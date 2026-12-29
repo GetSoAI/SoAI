@@ -61,9 +61,4 @@ interface SubscriptionHandle {
     ready?: Promise<void> | undefined;
 }
 
-interface CatalogSubscription {
-    plugins: (value: PluginEntry[] | { value: PluginEntry[] }) => void;
-    onError: (error: Error | JsonValue | null) => void;
-}
-
-export type { CatalogSubscription, OperationDefinition, OperationEntry, OperationEvent, OperationMeta, PluginEntry, SubscriptionHandle };
+export type { OperationDefinition, OperationEntry, OperationEvent, OperationMeta, PluginEntry, SubscriptionHandle };

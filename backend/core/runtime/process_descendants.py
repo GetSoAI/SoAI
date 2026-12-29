@@ -6,14 +6,14 @@ from __future__ import annotations
 import os
 import threading
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import psutil
 
-from core.filesystem.open_files import open_binary, open_text
+from core.filesystem.open_files import open_text
 from core.platform.os import is_linux, is_windows
 from core.runtime.process_identity_signals import read_process_create_time_ms
+from core.system.process_birth import LinuxProcessStat, read_linux_process_stat
 
 if TYPE_CHECKING:
     type ProcessDescendantObservation = list[tuple[psutil.Process, int]] | psutil.Error | OSError
@@ -25,13 +25,6 @@ __all__ = (
 )
 
 PROCESS_OBSERVATION_FAILURES: tuple[type[psutil.Error], type[OSError]] = (psutil.Error, OSError)
-LINUX_PROCESS_STAT_MAX_BYTES = 8192
-
-
-@dataclass(frozen=True, slots=True)
-class LinuxProcessStat:
-    parent_pid: int
-    start_token: int
 
 
 def list_process_descendants(process: psutil.Process) -> list[tuple[psutil.Process, int]]:
@@ -91,7 +84,7 @@ def _observe_linux_process_census(
             if not candidate.isdecimal():
                 continue
             candidate_pid = int(candidate)
-            process_stat = _read_linux_process_stat(candidate_pid)
+            process_stat = read_linux_process_stat(candidate_pid)
             if process_stat is None:
                 continue
             process_stats[candidate_pid] = process_stat
@@ -110,31 +103,6 @@ def _observe_linux_process_census(
     return observations
 
 
-def _read_linux_process_stat(pid: int) -> LinuxProcessStat | None:
-    try:
-        with open_binary(f"/proc/{pid}/stat", mode="rb", buffering=0) as stat_file:
-            raw_stat = stat_file.read(LINUX_PROCESS_STAT_MAX_BYTES + 1).decode(
-                "ascii", errors="surrogateescape"
-            )
-    except (FileNotFoundError, ProcessLookupError):
-        return None
-    command_end = raw_stat.rfind(")")
-    raw_pid, separator, _command = raw_stat[:command_end].partition(" (")
-    fields = raw_stat[command_end + 1 :].split()
-    structure_valid = bool(separator) and raw_pid == str(pid) and len(fields) >= 20
-    if len(raw_stat) > LINUX_PROCESS_STAT_MAX_BYTES or command_end < 0 or not structure_valid:
-        raise OSError(f"Process {pid} returned an invalid bounded stat observation.")
-    if (
-        len(fields[0]) != 1
-        or not fields[1].isdecimal()
-        or not fields[19].isdecimal()
-        or len(fields[1]) > 20
-        or len(fields[19]) > 20
-    ):
-        raise OSError(f"Process {pid} returned an invalid bounded stat observation.")
-    return LinuxProcessStat(int(fields[1]), int(fields[19]))
-
-
 def _list_linux_census_descendants(
     process: psutil.Process,
     process_stats: dict[int, LinuxProcessStat],
@@ -148,7 +116,7 @@ def _list_linux_census_descendants(
     pending = [(process, root_create_time_ms)]
     while pending:
         parent, parent_create_time_ms = pending.pop()
-        observed_parent = _read_linux_process_stat(parent.pid)
+        observed_parent = read_linux_process_stat(parent.pid)
         if (
             not parent.is_running()
             or observed_parent is None
@@ -168,7 +136,7 @@ def _list_linux_census_descendants(
             try:
                 child = psutil.Process(child_pid)
                 child_create_time_ms = read_process_create_time_ms(child)
-                observed_child = _read_linux_process_stat(child_pid)
+                observed_child = read_linux_process_stat(child_pid)
                 if (
                     observed_child != process_stats[child_pid]
                     or not child.is_running()

@@ -1,16 +1,11 @@
 /* SoAI - Runtime guards for nested chat message values [frontend/assets/ts/features/chat/message/chatMessageNestedGuards.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isFiniteNumber, isOptionalFiniteNumber, isOptionalString, isOptionalNullableString, isOptionalBoolean } from '@core/typeGuards.ts';
 import { isJsonArray, isJsonObject, isJsonValue, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import { normalizeSoaiFileContentPart } from '@features/chat/attachments/soaiFileContentPart.ts';
 import { normalizeSoaiPathContentPart } from '@features/chat/attachments/soaiPathContentPart.ts';
 import { normalizeSoaiUnavailableFileContentPart, normalizeSoaiUnavailableKnowledgeContentPart } from '@features/chat/attachments/soaiUnavailableContentPart.ts';
-
-const isFiniteNumber = (value: JsonValue | undefined): value is number => typeof value === 'number' && Number.isFinite(value);
-const isOptionalFiniteNumber = (value: JsonValue | undefined): boolean => value === undefined || isFiniteNumber(value);
-const isOptionalString = (value: JsonValue | undefined): boolean => value === undefined || typeof value === 'string';
-const isOptionalNullableString = (value: JsonValue | undefined): boolean => value === undefined || value === null || typeof value === 'string';
-const isOptionalBoolean = (value: JsonValue | undefined): boolean => value === undefined || typeof value === 'boolean';
 
 const isToolFunctionCall = (value: JsonValue | undefined): boolean => {
     if (!isJsonObject(value)) {

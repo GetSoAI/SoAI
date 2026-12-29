@@ -2,16 +2,13 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    :where(input:not([type='button'], [type='submit'], [type='reset'], [type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='image'], [type='hidden']), textarea:not(.chat-input), [contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only']) {
+    :where(input:not([type='button'], [type='submit'], [type='reset'], [type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='image'], [type='hidden']), textarea:not(.people-text, .chat-input), [contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only'], .file-explorer-breadcrumb) {
         transition: var(--text-field-transition);
     }
 
-    :where(input, textarea).form-input {
-        width: 100%;
-        height: var(--control-height);
+    .form-input:where(input, textarea, .form-input--static) {
         padding: var(--control-padding-block) var(--control-padding-inline);
-        font-size: var(--font-size-body-md);
-        line-height: 1.4;
+        font-size: var(--control-font-size);
         border-radius: var(--border-radius);
         border: var(--border-width-1) solid var(--text-field-border);
         background-color: var(--text-field-bg);
@@ -21,31 +18,62 @@
         color: var(--text-field-color);
     }
 
+    :where(input, textarea).form-input {
+        width: 100%;
+        height: var(--control-height);
+        line-height: 1.4;
+    }
+
+    .form-input--static {
+        min-height: var(--control-height);
+        overflow-wrap: anywhere;
+    }
+
+    :is(input.setting-input:not([type='color']), textarea.setting-textarea) {
+        background: var(--text-field-bg);
+        -webkit-backdrop-filter: var(--glass-blur-base);
+        backdrop-filter: var(--glass-blur-base);
+        border: var(--border-width-1) solid var(--text-field-border);
+        border-radius: var(--border-radius);
+        box-shadow: var(--text-field-shadow);
+        padding: var(--space-15) var(--space-3);
+        font-size: var(--control-font-size);
+        color: var(--text-field-color);
+    }
+
     :where(input, textarea).form-input:disabled {
         background-color: var(--text-field-bg-disabled);
     }
 
-    :where(input, textarea).form-input:autofill,
-    :where(input, textarea).form-input:-webkit-autofill {
+    :where(input, textarea).form-input:is(:autofill, :-webkit-autofill) {
         -webkit-text-fill-color: var(--text-field-color);
         box-shadow:
             0 0 0 1000px var(--text-field-bg) inset,
             var(--text-field-shadow);
     }
 
-    :where(input, textarea).form-input::placeholder {
-        color: var(--text-field-color);
-    }
     :where(input, textarea):is(.form-input, .setting-input, .setting-textarea, .wizard-form-input, .glass-input, .ui-inline-text-edit__input, .page-header-filter-input, .model-parameter-input, .model-parameter-textarea, .conversation-item-title-input, .archived-conversation-title-input):not(.searchbar-input, [type='color'], [type='range'], [type='checkbox'], [type='radio']):focus:not(:disabled, [aria-disabled='true']) {
         --text-field-border: var(--text-field-border-active);
-        --text-field-color: var(--ui-button-neutral-color-hover);
-        --text-field-shadow: var(--text-field-shadow-focus);
         border-color: var(--text-field-border-active);
-        box-shadow: var(--text-field-shadow-focus);
+        box-shadow: var(--text-field-shadow);
     }
 
-    :where(input, textarea):not([type='checkbox'], [type='radio'], [type='range'], [type='color'], :disabled, [aria-disabled='true']):is(:hover, :focus) {
+    :where(input, textarea):not([type='checkbox'], [type='radio'], [type='range'], [type='color'], :disabled, [aria-disabled='true']):hover {
         --text-field-color: var(--ui-button-neutral-color-hover);
+    }
+
+    :where(.mcp-tools-scope) .configuration-section-header,
+    .configuration-modal .configuration-section-header {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: var(--space-2);
+        margin: var(--space-8) 0 var(--space-4);
+    }
+
+    :where(.mcp-tools-scope) .configuration-section-header:first-child,
+    .configuration-modal .configuration-section-header:first-child {
+        margin-top: 0;
     }
 
     .ui-required-marker {
@@ -57,7 +85,7 @@
         min-height: var(--control-height);
         resize: vertical;
     }
-    .secret-input {
+    .secret-input:not([type='password']) {
         -webkit-text-security: disc;
     }
     .secret-input.secret-input--visible {
@@ -65,6 +93,9 @@
     }
     .secret-input-container {
         width: 100%;
+    }
+    .secret-input-container.ui-inline-action-field > input.secret-input {
+        appearance: textfield;
     }
     .secret-input-container.ui-inline-action-field > :where(.form-input, .setting-input).secret-input {
         padding-inline-end: calc(var(--control-padding-inline) + var(--inline-action-field-width));

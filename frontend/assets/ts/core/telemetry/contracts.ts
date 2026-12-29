@@ -75,10 +75,7 @@ interface TelemetryStatus {
 
 interface TelemetryService {
     emit: (input: TelemetryEventInput | string) => TelemetryEvent;
-    registerSink: (name: string, handler: (batch: TelemetryBatch, state: TelemetryFields) => void, options?: SinkOptions) => () => boolean;
-    unregisterSink: (name: string) => boolean;
     subscribe: (listener: EventListener) => () => void;
-    setThrottle: (value: number) => number;
     publishMetric: (name: string, value: TelemetryValue, meta?: TelemetryFields) => TelemetryMetric;
     observeMetric: (name: string | null, listener: MetricListener) => () => void;
     getMetric: (name: string) => TelemetryMetric | null;

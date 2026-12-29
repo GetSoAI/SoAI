@@ -1,9 +1,11 @@
 /* SoAI - Search result navigation resolution [frontend/assets/ts/core/search/searchResultActivation.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { encodeSegment } from '@core/identifiers.ts';
-import { buildFileExplorerDeepLinkQuery } from '@core/fileexplorerbrowser/deepLinks.ts';
-import { basenameVirtualPath, parentVirtualPath, toVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
+import { buildChatConversationRoute } from '@core/chat/chatRoutes.ts';
+import { MODELS_ACTION_MANAGE_VIRTUAL_MODELS } from '@core/models/pageActions.ts';
+import { buildModelDetailRoute } from '@core/models/modelDetailRoute.ts';
+import { buildFileExplorerDeepLinkQuery, fileExplorerRevealTarget } from '@core/fileexplorerbrowser/deepLinks.ts';
+import { encodeVirtualPathAttribute, decodeVirtualPathAttribute, toVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
 import { normalizeSearchCategory } from '@core/search/searchCategory.ts';
 import { buildSettingsConfigPathDeepLinkQuery } from '@core/settings/configPathDeepLink.ts';
 import type { SearchItem } from '@core/search/searchTypes.ts';
@@ -81,7 +83,7 @@ const readSearchResultDataset = (dataset: DOMStringMap): SearchItemDataset => {
     const metricValue = dataset['metric'];
     if (metricValue) result.metric = metricValue;
     const filePathValue = dataset['filePath'];
-    if (filePathValue) result.filePath = filePathValue;
+    if (filePathValue) result.filePath = decodeVirtualPathAttribute(filePathValue);
     const fileEntryTypeValue = dataset['fileEntryType'];
     if (fileEntryTypeValue) result.fileEntryType = fileEntryTypeValue;
     const configPathValue = dataset['configPath'];
@@ -110,8 +112,7 @@ const buildSearchResultDataset = (item: SearchItem): SearchItemDataset => {
     if (identifier) dataset.identifier = identifier;
     const metric = readDatasetText(item.metric);
     if (metric) dataset.metric = metric;
-    const filePath = readDatasetText(item.filePath);
-    if (filePath) dataset.filePath = filePath;
+    if (item.filePath?.trim()) dataset.filePath = encodeVirtualPathAttribute(item.filePath);
     const fileEntryType = readDatasetText(item.fileEntryType);
     if (fileEntryType) dataset.fileEntryType = fileEntryType;
     const configPath = readDatasetText(item.configPath);
@@ -131,7 +132,7 @@ const resolveSearchResultNavigation = (dataset: SearchItemDataset): SearchResult
         if (!id) {
             throw new Error('Search model result requires an id');
         }
-        return { route: `model/${encodeSegment(id)}` };
+        return normalized === 'virtual' ? { route: 'models', query: { action: MODELS_ACTION_MANAGE_VIRTUAL_MODELS, vm: id } } : { route: buildModelDetailRoute(id) };
     }
     if (normalized === 'plugin') {
         return { route: 'plugins' };
@@ -193,7 +194,12 @@ const resolveSearchResultNavigation = (dataset: SearchItemDataset): SearchResult
         if (!id) {
             throw new Error('Search conversation result requires an id');
         }
-        return { route: `chat/conversation/${encodeSegment(id)}` };
+        return { route: buildChatConversationRoute(id) };
+    }
+    if (normalized === 'studio') {
+        const task = readDatasetText(dataset.id);
+        if (!task) throw new Error('Studio search result requires a task ID');
+        return { route: 'studio', query: { task } };
     }
     if (normalized === 'prompt') {
         const id = readDatasetText(dataset.id);
@@ -203,35 +209,14 @@ const resolveSearchResultNavigation = (dataset: SearchItemDataset): SearchResult
         return { route: 'prompts', query: { prompt: id } };
     }
     if (normalized === 'files') {
-        const filePathRaw = readDatasetText(dataset.filePath);
-        if (!filePathRaw) {
+        const filePathRaw = dataset.filePath;
+        if (!filePathRaw?.trim()) {
             throw new Error('Search file result requires a file path');
         }
         const filePath = toVirtualPath(filePathRaw);
         const fileEntryType = readDatasetText(dataset.fileEntryType);
-        const directoryPath = parentVirtualPath(filePath);
-        const search = basenameVirtualPath(filePath);
-        if (fileEntryType === 'file') {
-            return {
-                route: 'fileExplorer',
-                query: buildFileExplorerDeepLinkQuery({
-                    directoryPath,
-                    highlightPath: filePath,
-                    search,
-                    previewPath: filePath
-                })
-            };
-        } else if (fileEntryType !== 'directory') {
-            throw new Error('Search file result requires a supported file entry type');
-        }
-        return {
-            route: 'fileExplorer',
-            query: buildFileExplorerDeepLinkQuery({
-                directoryPath,
-                highlightPath: filePath,
-                search
-            })
-        };
+        if (fileEntryType !== 'file' && fileEntryType !== 'directory') throw new Error('Search file result requires a supported file entry type');
+        return { route: 'fileExplorer', query: buildFileExplorerDeepLinkQuery(fileExplorerRevealTarget(filePath, fileEntryType === 'file')) };
     }
     throw new Error(`Unsupported search result type "${normalized}"`);
 };

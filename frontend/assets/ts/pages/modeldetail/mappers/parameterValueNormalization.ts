@@ -1,11 +1,11 @@
 /* SoAI - Model detail page mappers parameter value normalization [frontend/assets/ts/pages/modeldetail/mappers/parameterValueNormalization.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { JsonArray, JsonValue } from '@core/types/jsonValues.ts';
+import type { JsonValue } from '@core/types/jsonValues.ts';
 import { deepClone } from '@core/primitives/clone.ts';
 import { deepEqual } from '@core/primitives/equality.ts';
 import { hasOwn, isArray, isBoolean, isNullOrUndefined, isNumber, isObject, isString } from '@core/typeGuards.ts';
-import type { Parameter, ParameterValue } from '@pages/modeldetail/contracts/parameterTypes.ts';
+import type { Parameter, ParameterValue } from '@core/models/modelParameterTypes.ts';
 
 interface SanitizeOptions {
     treatDefaultAsNull?: boolean | undefined;
@@ -53,11 +53,9 @@ const areValuesEqual = (firstValue: JsonValue | null | undefined, secondValue: J
             const normalizedB = filterEmpty(secondValue);
             return normalizedA.length === normalizedB.length && normalizedA.every((value, index) => areValuesEqual(value, normalizedB[index]));
         }
-        return filterEmpty(firstValue).length === 0 && isNullOrUndefined(secondValue);
+        return false;
     }
-    if (isArray(secondValue)) {
-        return filterEmpty(secondValue).length === 0 && isNullOrUndefined(firstValue);
-    }
+
     if (!isNullOrUndefined(firstValue) && !isNullOrUndefined(secondValue) && isObject(firstValue) && isObject(secondValue)) {
         return deepEqual(firstValue, secondValue);
     }
@@ -91,17 +89,20 @@ const sanitizeParameterValue = (parameter: Parameter | null | undefined, value: 
     }
     const definition = parameter.definition && isObject(parameter.definition) ? parameter.definition : {};
     const hasDefault = parameter.hasDefault ?? definition.hasDefault ?? hasOwn(definition, 'default');
-    let sanitized: JsonValue | JsonArray | null | undefined = value;
-    if (definition.type === 'array') {
+    let sanitized: JsonValue | undefined = value;
+    if (definition.type === 'array' && !isNullOrUndefined(sanitized)) {
         const arrayValue = isArray(sanitized) ? sanitized : [];
-        sanitized = preserveEmptyArrayItems ? arrayValue : arrayValue.filter((item) => item !== '' && !isNullOrUndefined(item));
+        sanitized = preserveEmptyArrayItems ? arrayValue : filterEmpty(arrayValue);
     } else if (definition.type === 'object') {
         sanitized = !isNullOrUndefined(sanitized) && isObject(sanitized) ? deepClone(sanitized) : null;
     }
     if (isNullOrUndefined(sanitized) || (isNumber(sanitized) && Number.isNaN(sanitized))) {
         sanitized = null;
     }
-    if (treatDefaultAsNull && hasDefault && areValuesEqual(sanitized, definition.default)) {
+    if (treatDefaultAsNull && !definition.requestDefaults && hasDefault && areValuesEqual(sanitized, definition.default)) {
+        return null;
+    }
+    if (treatDefaultAsNull && !definition.requestDefaults && isArray(sanitized) && sanitized.length === 0 && (!hasDefault || (isArray(definition.default) && filterEmpty(definition.default).length === 0))) {
         return null;
     }
     if (definition.type === 'array' && !isNullOrUndefined(sanitized)) {
@@ -113,4 +114,9 @@ const sanitizeParameterValue = (parameter: Parameter | null | undefined, value: 
     return isParameterValue(sanitized) ? sanitized : null;
 };
 
-export { sanitizeParameterValue, areValuesEqual };
+const resolveParameterValue = (parameter: Parameter): ParameterValue | null => {
+    if (parameter.definition?.requestDefaults) return parameter.currentValue ?? null;
+    return parameter.currentValue ?? parameter.definition?.default ?? null;
+};
+
+export { sanitizeParameterValue, areValuesEqual, resolveParameterValue };

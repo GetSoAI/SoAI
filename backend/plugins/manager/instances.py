@@ -28,6 +28,7 @@ async def clear_loaded_plugin_state(
     plugin_name: str,
     *,
     expected_instance: PluginInstanceProtocol | None = None,
+    retain_during_operation: bool = False,
 ) -> None:
     async with manager.state.locks.load_lock:
         current_instance = manager.state.catalog.loaded_plugin_instances.get(plugin_name)
@@ -38,6 +39,8 @@ async def clear_loaded_plugin_state(
             and readers is not None
             and readers.users > 0
         ):
+            return
+        if retain_during_operation and manager.lifecycle.is_plugin_locked(plugin_name):
             return
         owns_catalog = expected_instance is None or current_instance is expected_instance
         loaded_surface = (

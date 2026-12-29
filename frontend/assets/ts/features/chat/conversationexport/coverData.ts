@@ -12,7 +12,7 @@ import { resolveConversationExportUserSenderLabel } from '@features/chat/message
 
 type ConversationExportOutlineEntry = {
     index: number;
-    kind: ExportCoverTurnKind;
+    kind: ExportCoverTurnKind | 'peer';
     role: string;
     preview: string;
 };
@@ -38,7 +38,7 @@ const outlineRoleLabel = (conversation: ConversationContract, turn: Conversation
         case 'tool':
             return i18n.t('chat.export.pdf.outline.role.tool');
         case 'other':
-            return i18n.t('chat.export.pdf.outline.role.other');
+            return i18n.t('chat.message.label');
     }
 };
 
@@ -76,7 +76,7 @@ const buildOutline = (conversation: ConversationContract, turns: readonly Conver
         }
         outline.push({
             index: index + 1,
-            kind: turn.kind,
+            kind: turn.previewMessage?.participant?.own === false ? 'peer' : turn.kind,
             role: clampCoverFieldText(outlineRoleLabel(conversation, turn), COVER_OUTLINE_ROLE_MAX_LENGTH),
             preview: outlinePreview(turn)
         });
@@ -107,4 +107,4 @@ const buildConversationExportCoverData = (conversation: ConversationContract, op
 
 export { buildConversationExportCoverData };
 export type { ConversationExportCoverData, ConversationExportOutlineEntry, ConversationExportSummaryItem };
-export type { ConversationExportModelCategory, ConversationExportModelDescriptor, ConversationExportModelResolver } from '@features/chat/conversationexport/coverMetrics.ts';
+export type { ConversationExportModelCategory, ConversationExportModelDescriptor } from '@features/chat/conversationexport/coverMetrics.ts';

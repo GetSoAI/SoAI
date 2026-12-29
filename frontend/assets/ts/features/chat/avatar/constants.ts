@@ -3,4 +3,3 @@
 
 export const AVATAR_MAX_FILE_BYTES = 2 * 1024 * 1024;
 export const AVATAR_TARGET_SIZE = 128;
-export const AVATAR_ACCEPTED_TYPES = 'image/*';

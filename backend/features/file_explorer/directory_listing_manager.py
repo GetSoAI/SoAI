@@ -8,15 +8,15 @@ import os
 from collections.abc import Coroutine, Sequence
 
 from core.concurrency.cancellation_cleanup import (
+    current_task_has_pending_cancellation,
     uncancel_then_cleanup,
-    wait_for_task_completion,
 )
-from core.concurrency.ephemeral_tasks import create_ephemeral_task
 from core.errors.exceptions import ConflictError, NotFoundError, StateError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.files.directory_listing_errors import DirectoryListingExpiredError
 from core.files.directory_listing_models import (
     DirectoryListingAdmission,
+    DirectoryListingAuthorityDomain,
     DirectoryListingEntryType,
     DirectoryListingLocateResult,
     DirectoryListingPage,
@@ -71,14 +71,17 @@ class DirectoryListingManager:
         user_id: int,
         root_scope: FileSystemRootScopeProtocol,
         virtual_path: str,
+        authority_domain: DirectoryListingAuthorityDomain,
     ) -> DirectoryListingAdmission:
         await self._reap_expired_records(user_id)
         virtual_path = canonicalize_virtual_path(root_scope, virtual_path)
         admission = await self._registry.admit(
             listing_id=listing_id,
             user_id=user_id,
-            workspace_path=root_scope.root_path,
+            authority_domain=authority_domain,
+            root_path=root_scope.root_path,
             virtual_path=virtual_path,
+            allow_symlinks=root_scope.allow_symlinks,
         )
         try:
             await self._release_records(admission.reclaimed_records)
@@ -86,50 +89,49 @@ class DirectoryListingManager:
             if admission.record.should_start:
                 await uncancel_then_cleanup(
                     self._registry.release(
-                        listing_id, user_id=user_id, expected_record=admission.record
+                        listing_id,
+                        user_id=user_id,
+                        authority_domain=authority_domain,
+                        expected_record=admission.record,
                     )
                 )
             raise
         if not admission.record.should_start:
-            task_id = await self._registry.wait_for_task_id(listing_id, user_id=user_id)
-            return DirectoryListingAdmission(
-                listing_id=listing_id,
-                task_id=task_id,
-                path=virtual_path,
-            )
-        try:
-            task_id = await start_file_explorer_background_task(
-                cancellation_binder=self._cancellation_binder,
-                task_registry=self._task_registry,
-                track_task=self._track_task,
-                task_type=TASK_TYPE_BACKGROUND_JOB,
+            task_id = await self._registry.wait_for_task_id(
+                listing_id,
                 user_id=user_id,
-                owner_id=f"file_explorer_listing:{listing_id}",
-                status_message=f"Indexing {virtual_path}...",
-                task_name_prefix="file-explorer-listing-",
-                metadata_operation="directory_listing",
-                launch_message="Failed to launch directory listing task worker.",
-                error_operation="file_explorer.directory_listing.start",
-                error_message="Failed to start directory listing.",
-                details={"listing_id": listing_id, "path": virtual_path},
-                build_worker=lambda worker_task_id: self._builder.build_listing_task(
-                    listing_id=listing_id,
-                    user_id=user_id,
-                    workspace_path=root_scope.root_path,
-                    virtual_path=virtual_path,
-                    task_id=worker_task_id,
-                ),
-                on_task_created=lambda created_task_id: self._registry.attach_task(
-                    listing_id,
-                    task_id=created_task_id,
-                ),
+                authority_domain=authority_domain,
             )
-        except asyncio.CancelledError:
-            await uncancel_then_cleanup(self._registry.mark_failed(listing_id))
-            raise
-        except HANDLED_RUNTIME_EXCEPTIONS:
-            await uncancel_then_cleanup(self._registry.mark_failed(listing_id))
-            raise
+        else:
+            try:
+                task_id = await start_file_explorer_background_task(
+                    cancellation_binder=self._cancellation_binder,
+                    task_registry=self._task_registry,
+                    track_task=self._track_task,
+                    task_type=TASK_TYPE_BACKGROUND_JOB,
+                    user_id=user_id,
+                    owner_id=f"file_explorer_listing:{listing_id}",
+                    status_message=f"Indexing {virtual_path}...",
+                    task_name_prefix="file-explorer-listing-",
+                    metadata_operation="directory_listing",
+                    launch_message="Failed to launch directory listing task worker.",
+                    error_operation="file_explorer.directory_listing.start",
+                    error_message="Failed to start directory listing.",
+                    details={"listing_id": listing_id, "path": virtual_path},
+                    build_worker=lambda worker_task_id: self._builder.build_listing_task(
+                        listing_id=listing_id,
+                        user_id=user_id,
+                        authority_domain=authority_domain,
+                        task_id=worker_task_id,
+                    ),
+                    on_task_created=lambda created_task_id: self._registry.attach_task(
+                        listing_id,
+                        task_id=created_task_id,
+                    ),
+                )
+            except ADMISSION_CLEANUP_EXCEPTIONS:
+                await uncancel_then_cleanup(self._registry.mark_failed(listing_id))
+                raise
         return DirectoryListingAdmission(
             listing_id=listing_id,
             task_id=task_id,
@@ -147,17 +149,17 @@ class DirectoryListingManager:
         sort_column: DirectoryListingSortColumn,
         sort_direction: DirectoryListingSortDirection,
         entry_type: DirectoryListingEntryType,
+        authority_domain: DirectoryListingAuthorityDomain,
     ) -> DirectoryListingPage:
         await self._reap_expired_records(user_id, listing_id=listing_id)
         record = await self._require_ready_record(
             listing_id=listing_id,
             user_id=user_id,
             root_scope=root_scope,
+            authority_domain=authority_domain,
         )
         async with record.io_lock:
-            if await self._registry.get(listing_id, user_id=user_id) is None:
-                raise DirectoryListingExpiredError("Directory listing is no longer available.")
-            snapshot_path = self._require_snapshot_path(record)
+            snapshot_path = await self._require_snapshot_path(record)
             page = await self._await_snapshot_io(
                 asyncio.to_thread(
                     read_directory_listing_page,
@@ -192,22 +194,22 @@ class DirectoryListingManager:
         sort_column: DirectoryListingSortColumn,
         sort_direction: DirectoryListingSortDirection,
         entry_type: DirectoryListingEntryType,
+        authority_domain: DirectoryListingAuthorityDomain,
     ) -> DirectoryListingLocateResult:
         await self._reap_expired_records(user_id, listing_id=listing_id)
         record = await self._require_ready_record(
             listing_id=listing_id,
             user_id=user_id,
             root_scope=root_scope,
+            authority_domain=authority_domain,
         )
         try:
             async with record.io_lock:
-                if await self._registry.get(listing_id, user_id=user_id) is None:
-                    raise DirectoryListingExpiredError("Directory listing is no longer available.")
                 offset = await self._await_snapshot_io(
                     asyncio.to_thread(
                         locate_directory_listing_entry,
                         DirectoryListingQuery(
-                            snapshot_path=self._require_snapshot_path(record),
+                            snapshot_path=await self._require_snapshot_path(record),
                             offset=0,
                             limit=1,
                             sort_column=sort_column,
@@ -221,29 +223,31 @@ class DirectoryListingManager:
             raise NotFoundError("Directory entry was not found in the listing.") from exception
         return DirectoryListingLocateResult(offset=offset)
 
-    async def release(self, *, listing_id: str, user_id: int) -> None:
-        await self._reap_expired_records(user_id, listing_id=listing_id)
-        record = await self._registry.get(listing_id, user_id=user_id)
-        if record is None:
-            await uncancel_then_cleanup(
-                self._registry.release(listing_id, user_id=user_id),
-            )
-            return
-        await uncancel_then_cleanup(
-            self._release_record(
-                record,
-                listing_id=listing_id,
-                user_id=user_id,
-            ),
-        )
-
-    async def _release_record(
+    async def release(
         self,
-        record: DirectoryListingRecord,
         *,
         listing_id: str,
         user_id: int,
+        authority_domain: DirectoryListingAuthorityDomain,
     ) -> None:
+        await self._reap_expired_records(user_id, listing_id=listing_id)
+        record = await self._registry.get(
+            listing_id,
+            user_id=user_id,
+            authority_domain=authority_domain,
+        )
+        if record is None:
+            await uncancel_then_cleanup(
+                self._registry.release(
+                    listing_id,
+                    user_id=user_id,
+                    authority_domain=authority_domain,
+                ),
+            )
+            return
+        await uncancel_then_cleanup(self._release_record(record))
+
+    async def _release_record(self, record: DirectoryListingRecord) -> None:
         async with record.io_lock:
             if record.snapshot_path is not None:
                 try:
@@ -256,7 +260,12 @@ class DirectoryListingManager:
                     raise build_filesystem_operation_error(exception) from exception
                 if not removed and await asyncio.to_thread(os.path.exists, record.snapshot_path):
                     raise StateError("Directory listing snapshot could not be removed.")
-            await self._registry.release(listing_id, user_id=user_id, expected_record=record)
+            await self._registry.release(
+                record.listing_id,
+                user_id=record.user_id,
+                authority_domain=record.authority_domain,
+                expected_record=record,
+            )
 
     async def _reap_expired_records(self, user_id: int, *, listing_id: str | None = None) -> None:
         await self._release_records(
@@ -265,11 +274,7 @@ class DirectoryListingManager:
 
     async def _release_records(self, records: Sequence[DirectoryListingRecord]) -> None:
         for record in records:
-            await self._release_record(
-                record,
-                listing_id=record.listing_id,
-                user_id=record.user_id,
-            )
+            await self._release_record(record)
 
     async def _require_ready_record(
         self,
@@ -277,16 +282,31 @@ class DirectoryListingManager:
         listing_id: str,
         user_id: int,
         root_scope: FileSystemRootScopeProtocol,
+        authority_domain: DirectoryListingAuthorityDomain,
     ) -> DirectoryListingRecord:
-        record = await self._registry.get(listing_id, user_id=user_id)
-        if record is None or record.workspace_path != root_scope.root_path:
+        record = await self._registry.get(
+            listing_id,
+            user_id=user_id,
+            authority_domain=authority_domain,
+        )
+        if (
+            record is None
+            or record.root_path != root_scope.root_path
+            or record.allow_symlinks != root_scope.allow_symlinks
+        ):
             raise DirectoryListingExpiredError("Directory listing is no longer available.")
         if record.status != "ready":
             raise ConflictError("Directory listing is not ready.")
         return record
 
-    @staticmethod
-    def _require_snapshot_path(record: DirectoryListingRecord) -> str:
+    async def _require_snapshot_path(self, record: DirectoryListingRecord) -> str:
+        current = await self._registry.get(
+            record.listing_id,
+            user_id=record.user_id,
+            authority_domain=record.authority_domain,
+        )
+        if current is not record:
+            raise DirectoryListingExpiredError("Directory listing is no longer available.")
         if record.snapshot_path is None:
             raise StateError("Ready directory listing is missing its snapshot.")
         return record.snapshot_path
@@ -299,19 +319,13 @@ class DirectoryListingManager:
     async def _await_snapshot_io[Result](
         operation: Coroutine[None, None, Result],
     ) -> Result:
-        worker = create_ephemeral_task(
-            operation,
-            name="file-explorer-listing-snapshot-io",
-            log_exceptions=False,
-        )
         try:
-            return await asyncio.shield(worker)
-        except asyncio.CancelledError as cancellation_exception:
-            await wait_for_task_completion(worker)
-            if not worker.cancelled():
-                worker_exception = worker.exception()
-                if worker_exception is not None:
-                    cancellation_exception.add_note(
-                        f"Directory listing snapshot I/O stopped with: {worker_exception}",
-                    )
+            return await uncancel_then_cleanup(
+                operation,
+                retain_resources_until_complete=True,
+                propagate_cancellation=True,
+            )
+        except HANDLED_RUNTIME_EXCEPTIONS as exception:
+            if current_task_has_pending_cancellation():
+                raise asyncio.CancelledError() from exception
             raise

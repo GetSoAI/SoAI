@@ -12,7 +12,9 @@ from core.errors.exceptions import NotFoundError, StateError, ValidationError
 from core.media.tesseract_data import tesseract_model_available
 from core.media.tesseract_languages import get_tesseract_catalog
 from core.state.access import AccessAction
+from core.studio.configuration_preferences import STUDIO_CONFIGURATION_FIELD
 from core.types.json import JSONDict
+from core.users.preferences import STUDIO_NOTIFICATIONS_ENABLED
 from features.api.routes.webui.user_identity_validation import require_username
 from features.api.routes.webui.user_password_changes import change_webui_user_password
 from features.api.routes.webui.users_common import serialize_user_response
@@ -114,10 +116,18 @@ def register_routes(routers: ApiRouters) -> None:
         api_context: ApiContext = Depends(resolve_api_context),
     ) -> Response:
         settings = payload.preferences.get("settings")
-        if isinstance(settings, dict) and "ocr_language" in settings:
-            if payload.intended_user_id != current_user["id"]:
+        if isinstance(settings, dict) and payload.intended_user_id != current_user["id"]:
+            if STUDIO_CONFIGURATION_FIELD in settings:
+                raise ValidationError(
+                    "Studio configuration requires the authenticated intended user."
+                )
+            if "ocr_language" in settings:
                 raise ValidationError(
                     "OCR preference mutation requires the authenticated intended user."
+                )
+            if STUDIO_NOTIFICATIONS_ENABLED in settings:
+                raise ValidationError(
+                    "Studio notification preference requires the authenticated intended user."
                 )
         username = require_username(request, current_user)
         log_audit_event(request, "UPDATE_PREFERENCES", f"user:{username}")

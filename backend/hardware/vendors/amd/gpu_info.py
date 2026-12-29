@@ -9,12 +9,12 @@ from typing import TYPE_CHECKING
 from core.errors.exception_logging import log_exception, log_handled_exception
 from core.errors.exceptions import StateError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.hardware.device_identity import create_device_id
 from core.hardware.gpu_identity_normalization import normalize_observed_full_pci_bdf
 from core.logging.trace import get_logger
 from core.validation.coercion import coerce_non_negative_int_from_numberish
 from hardware.gpu_inventory.entries import apply_gpu_clock_metrics, build_gpu_entry
 from hardware.gpu_inventory.memory_metrics import memory_percent_used
-from hardware.operations import create_device_id
 from hardware.vendors.amd.amd_smi_parsing import (
     extract_amd_smi_numeric,
     extract_amd_smi_processes,

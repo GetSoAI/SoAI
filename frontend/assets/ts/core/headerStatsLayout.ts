@@ -1,12 +1,15 @@
 /* SoAI - Shared frontend header stats layout [frontend/assets/ts/core/headerStatsLayout.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
-import { dom } from '@core/dom/dom.ts';
+import { measureElementBorderBoxDimensions, measureLayoutBox, measureUiViewport } from '@core/layout/elementGeometry.ts';
+import { applyCheckerboardClasses, resolveCheckerboardClass } from '@core/dom/checkerboardAssignment.ts';
+import { dom, optionalHTMLElement } from '@core/dom/dom.ts';
 import { getComputedStyleStrict } from '@core/environment/public.ts';
 import { clampNumber } from '@core/primitives/clampNumber.ts';
+import { syncAttributeValue, syncStyleProperty } from '@core/dom/patching.ts';
+import { applyAdaptiveNumbers } from '@core/ui/adaptiveNumber.ts';
 
-const DEFAULT_MIN_WIDTH = 240;
+const DEFAULT_MIN_WIDTH = 160;
 const ADAPTIVE_STAT_VALUE_SELECTOR = '[data-full-value][data-compact-value]';
 
 const toNumber = (value: string | undefined): number | null => {
@@ -28,6 +31,21 @@ const resolveGap = (container: HTMLElement): number => {
     return gap > 0 ? gap : 0;
 };
 
+const measureSummaryCardWidths = (container: HTMLElement, cards: HTMLElement[]): number[] => {
+    const maxWidths = cards.map((card) => ({ value: card.style.getPropertyValue('max-width'), priority: card.style.getPropertyPriority('max-width') }));
+    try {
+        cards.forEach((card) => card.style.setProperty('max-width', 'none', 'important'));
+        applyAdaptiveNumbers(container, ADAPTIVE_STAT_VALUE_SELECTOR);
+        return cards.map((card) => measureElementBorderBoxDimensions(card).width);
+    } finally {
+        cards.forEach((card, index) => {
+            const maxWidth = maxWidths[index];
+            if (!maxWidth || !maxWidth.value) card.style.removeProperty('max-width');
+            else card.style.setProperty('max-width', maxWidth.value, maxWidth.priority);
+        });
+    }
+};
+
 interface CalculateVisibleStatsParameters {
     availableWidth: number;
     minWidth: number;
@@ -46,53 +64,78 @@ const calculateVisibleStats = ({ availableWidth, minWidth, gap, totalCards }: Ca
     return visible;
 };
 
-const applyAdaptiveStatValues = (container: HTMLElement): void => {
-    dom.resolveAll(ADAPTIVE_STAT_VALUE_SELECTOR, container).forEach((element) => {
-        if (!(element instanceof HTMLElement)) {
-            throw new TypeError('Adaptive header stat value must be an HTML element');
-        }
-        const fullValue = element.dataset['fullValue'];
-        const compactValue = element.dataset['compactValue'];
-        if (fullValue === undefined || compactValue === undefined) {
-            throw new Error('Adaptive header stat value requires full and compact text');
-        }
-        element.textContent = fullValue;
-        if (element.scrollWidth > element.clientWidth) {
-            element.textContent = compactValue;
-        }
-    });
-};
-
 const applyHeaderStatsLayout = (container: HTMLElement | null): number => {
-    const cards = container ? dom.resolveAll('.ui-page-header-stats__card:not(.ui-page-header-stats__card--suppressed)', container) : [];
+    if (!container) return 0;
+    const candidates = dom.resolveAll('.ui-page-header-stats__card:not(.ui-page-header-stats__card--suppressed)', container).map((card) => {
+        if (!(card instanceof HTMLElement)) throw new TypeError('Header stat card must be an HTML element');
+        return card;
+    });
+    const cards = candidates.filter((card) => {
+        const minimum = card.dataset['statMinViewportWidth'];
+        if (!minimum || measureUiViewport(container).width >= Number(minimum)) return true;
+        if (!card.classList.contains('ui-page-header-stats__card--hidden')) card.classList.add('ui-page-header-stats__card--hidden');
+        syncAttributeValue(card, 'aria-hidden', 'true');
+        return false;
+    });
     if (!cards.length) return 0;
-    const containerRef = container;
-    if (!containerRef) {
-        return 0;
+    if (!container.classList.contains('ui-page-header-stats--compact')) container.classList.add('ui-page-header-stats--compact');
+    if (container.dataset['statsSummary'] === 'true') {
+        const summary = container.closest('.page-header-stats-summary');
+        summary?.classList.remove('page-header-stats-summary--chevron');
+        const availableWidth = container.clientWidth;
+        if (availableWidth <= 0 && !summary?.getClientRects().length) return cards.filter((card) => !card.classList.contains('ui-page-header-stats__card--hidden')).length;
+        const chevron = optionalHTMLElement(dom.resolve(':scope > .page-header-stats-chevron', container), 'Header statistics chevron');
+        for (const card of cards) {
+            if (card.classList.contains('ui-page-header-stats__card--hidden')) card.classList.remove('ui-page-header-stats__card--hidden');
+        }
+        const gap = resolveGap(container);
+        const chevronWidth = chevron ? measureElementBorderBoxDimensions(chevron).width : 0;
+        const contentWidth = availableWidth - (chevron ? chevronWidth + gap : 0);
+        const widths = measureSummaryCardWidths(container, cards);
+        let usedWidth = 0;
+        let visible = 0;
+        for (const width of widths) {
+            const nextWidth = usedWidth + (visible > 0 ? gap : 0) + width;
+            if (width <= 0 || nextWidth > contentWidth) break;
+            usedWidth = nextWidth;
+            visible += 1;
+        }
+        cards.forEach((card, index) => {
+            const hidden = index >= visible;
+            card.classList.toggle('ui-page-header-stats__card--hidden', hidden);
+            syncAttributeValue(card, 'aria-hidden', hidden ? 'true' : 'false');
+        });
+        summary?.classList.toggle('page-header-stats-summary--chevron', visible === 0);
+        return visible;
     }
-    const firstCard = cards[0];
-    const sample = firstCard instanceof HTMLElement ? firstCard : null;
-    const minWidth = resolveMinWidth(containerRef, sample);
-    const gap = resolveGap(containerRef);
-    const availableWidth = containerRef.clientWidth || measureLayoutBox(containerRef).width || 0;
+    const minWidth = resolveMinWidth(container, cards[0] ?? null);
+    const gap = resolveGap(container);
+    const availableWidth = container.clientWidth || measureLayoutBox(container).width || 0;
     if (availableWidth <= 0) {
         return cards.filter((card) => !card.classList.contains('ui-page-header-stats__card--hidden')).length;
     }
 
-    containerRef.classList.add('ui-page-header-stats--compact');
     const visible = calculateVisibleStats({
         availableWidth,
         minWidth,
         gap,
         totalCards: cards.length
     });
-    containerRef.style.setProperty('--header-stats-columns', `${visible}`);
-    cards.forEach((card: Element, index: number) => {
+    syncStyleProperty(container, '--header-stats-columns', `${visible}`);
+    cards.forEach((card, index) => {
         const hidden = index >= visible;
         card.classList.toggle('ui-page-header-stats__card--hidden', hidden);
-        card.setAttribute('aria-hidden', hidden ? 'true' : 'false');
+        syncAttributeValue(card, 'aria-hidden', hidden ? 'true' : 'false');
     });
-    applyAdaptiveStatValues(containerRef);
+    const visibleCards = cards.slice(0, visible);
+    applyCheckerboardClasses(
+        visibleCards,
+        visibleCards.map((_card, index) => resolveCheckerboardClass(index))
+    );
+    for (const element of dom.resolveAll(ADAPTIVE_STAT_VALUE_SELECTOR, container)) {
+        if (!(element instanceof HTMLElement)) throw new TypeError('Adaptive header stat value must be an HTML element');
+    }
+    applyAdaptiveNumbers(container, ADAPTIVE_STAT_VALUE_SELECTOR);
     return visible;
 };
 

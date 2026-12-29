@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { ModelCatalogSubscriber } from '@core/models/modelCatalogObservation.ts';
-import type { TrustedHtml } from '@core/security/public.ts';
 import type { RestartOverlayService, SettingsPageState } from '@pages/settings/controllers/page/state.ts';
 import type { ConfirmationOptions } from '@core/ui/modals/dialogs/types.ts';
 import type { PageLayoutOwnerHost } from '@core/routing/pages/basepagelayout/PageLayout.ts';
@@ -28,7 +27,6 @@ interface SettingsPageDependencies {
     subscribeModelCatalog: ModelCatalogSubscriber;
     restartOverlay: RestartOverlayService;
     product: SettingsEditionContribution | null;
-    dashboardTitle: (() => string) | null;
 }
 
 interface SettingsRuntimeOwners extends PageLayoutOwnerHost, PageStreamingOwnerHost, PageServicesOwnerHost, PageUiOwnerHost, PageLifecycleOwnerHost, PageDomOwnerHost, PageResourcesOwnerHost, PageFeedbackOwnerHost {
@@ -46,7 +44,6 @@ interface SettingsRuntimeContext {
     owners: SettingsRuntimeOwners;
     edition: {
         product: SettingsEditionContribution | null;
-        dashboardTitle: (() => string) | null;
         normalTabs: readonly NormalTabDefinition[];
     };
     controls: {
@@ -73,10 +70,6 @@ interface SettingsManagerCallbacks {
     clearManualDirtyField: (key: string) => void;
 }
 
-interface SettingsMarkupHost {
-    renderMarkup: (element: Element, html: TrustedHtml) => void;
-}
-
 interface SettingsUiPreferenceHost {
     owners: {
         storage: SettingsRuntimeOwners['storage'];
@@ -84,4 +77,4 @@ interface SettingsUiPreferenceHost {
     };
 }
 
-export type { SettingsManagerCallbacks, SettingsMarkupHost, SettingsPageDependencies, SettingsRuntimeContext, SettingsPageState, SettingsRuntimeOwners, SettingsUiPreferenceHost, SettingsPreferenceResetType };
+export type { SettingsManagerCallbacks, SettingsPageDependencies, SettingsRuntimeContext, SettingsPageState, SettingsRuntimeOwners, SettingsUiPreferenceHost, SettingsPreferenceResetType };

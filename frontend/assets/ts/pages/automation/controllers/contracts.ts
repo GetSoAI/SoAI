@@ -1,6 +1,7 @@
 /* SoAI - Automation page controllers contracts [frontend/assets/ts/pages/automation/controllers/contracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { FileBrowserTaskObserver } from '@core/fileexplorerbrowser/types.ts';
 import type { ModalPresenterApi } from '@core/modals/modalPresenter.ts';
 import type { PageLifecycle } from '@core/routing/pages/basepage/PageLifecycle.ts';
 import type { PageDom } from '@core/routing/pages/basepagecore/PageDom.ts';
@@ -38,6 +39,7 @@ interface ControllerRuntimeDependencies {
 }
 
 interface ControllerDependencies extends Pick<ControllerRuntimeDependencies, 'owner' | 'dataService' | 'initialSelection' | 'modalPresenter' | 'runActivity' | 'storage' | 'ui'> {
+    awaitListingTask: FileBrowserTaskObserver;
     feedback: PageFeedback;
     pageDom: PageDom;
     pageLifecycle: PageLifecycle;

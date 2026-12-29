@@ -13,6 +13,7 @@ __all__ = (
     "BatchOperationResult",
     "FileEntryInfo",
     "FileMetadata",
+    "FileTextPreview",
     "ListDirectoryResult",
     "SearchResult",
     "SearchResultEntry",
@@ -135,3 +136,12 @@ class SearchResult:
     limit: int
     truncated: bool = False
     scanned_entries: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class FileTextPreview:
+    content: str
+    encoding: str
+    size_bytes: int
+    truncated: bool
+    sha256: str | None

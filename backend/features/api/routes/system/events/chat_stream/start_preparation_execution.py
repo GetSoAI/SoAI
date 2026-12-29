@@ -98,11 +98,7 @@ async def prepare_registered_ws_chat_stream_runtime(
     try:
         if runtime.cancellation_requested:
             raise CancelledError
-        if agentic_message_source is not None:
-            request_json["messages"] = await agentic_message_source.build_provider_messages(
-                canonical_history,
-            )
-        else:
+        if agentic_message_source is None:
             request_json["messages"] = canonical_history
         if runtime.cancellation_requested:
             raise CancelledError

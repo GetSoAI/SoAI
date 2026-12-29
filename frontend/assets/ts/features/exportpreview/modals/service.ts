@@ -1,16 +1,19 @@
 /* SoAI - Shared export preview modal service [frontend/assets/ts/features/exportpreview/modals/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { downloadFileUrl } from '@core/api/fileUrlDownload.ts';
 import { SequenceToken } from '@core/concurrency/sequenceToken.ts';
 import { decodeExportPreviewSnapshot } from '@core/api/contracts/exportPreviewContracts.ts';
 import { createActionIdSet } from '@core/dom/actions/actionIdGuard.ts';
 import { shouldPreventDefaultForActionElement } from '@core/dom/dataAction.ts';
 import { bindDataActionListener } from '@core/dom/dataActionBinding.ts';
 import { getDocument } from '@core/environment/public.ts';
+import { isAbortError } from '@core/errors/abort.ts';
+import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { triggerDownloadLink } from '@core/primitives/download.ts';
 import { requireSyntaxHighlighter } from '@core/syntaxhighlighter/public.ts';
 import { isHTMLElement, isNode } from '@core/typeGuards.ts';
+import { showOperationFailureNotification } from '@core/ui/notifications/operationFailure.ts';
 import { requestWebSocketSnapshot } from '@core/websocketclient/service.ts';
 import { EXPORT_PREVIEW_ACTION_DOWNLOAD, EXPORT_PREVIEW_MODAL_ID } from '@features/exportpreview/modals/constants.ts';
 import { requireContentElement, requireTitleElement, setDownloadDisabled, setLoadingVisible } from '@features/exportpreview/modals/dom.ts';
@@ -26,6 +29,7 @@ class ExportPreviewModal {
     readonly #openToken = new SequenceToken();
     #state: ExportPreviewModalState;
     #snapshotAbortController: AbortController | null = null;
+    #downloadAbortController: AbortController | null = null;
 
     constructor({ host }: ExportPreviewModalDependencies) {
         if (!host) {
@@ -68,12 +72,14 @@ class ExportPreviewModal {
 
     handleModalClosed(): void {
         this.#openToken.invalidate();
+        this.#abortDownload();
         this.#abortSnapshot();
         this.#state = createExportPreviewModalState();
     }
 
     disposeForPageLifecycle(reason: string): void {
         this.#openToken.invalidate();
+        this.#abortDownload();
         this.#abortSnapshot();
         this.#state = createExportPreviewModalState();
         if (this.host.modals.isOpen(this.modalId)) {
@@ -85,6 +91,7 @@ class ExportPreviewModal {
         return this.host.runWithBoundary(request.boundaryName, async () => {
             const modalRoot = this.host.modals.requireElement(this.modalId);
             const openToken = this.#openToken.next();
+            this.#abortDownload();
             this.#abortSnapshot();
             const abortController = new AbortController();
             this.#snapshotAbortController = abortController;
@@ -129,15 +136,28 @@ class ExportPreviewModal {
     }
 
     async download(): Promise<void> {
-        const boundaryName = this.#state.downloadBoundaryName || EXPORT_PREVIEW_DOWNLOAD_BOUNDARY;
-        return this.host.runWithBoundary(boundaryName, async () => {
-            const previewDownloadUrl = this.#state.downloadUrl;
-            if (!previewDownloadUrl) {
-                throw new Error('Export preview download requested before preview is ready');
-            }
-            triggerDownloadLink({ href: previewDownloadUrl, forceDownload: true });
-            this.host.showNotification(i18n.t('common.notifications.downloadStarted'), 'download');
-        });
+        const { downloadUrl, filename, downloadBoundaryName } = this.#state;
+        if (this.#downloadAbortController) return;
+        const controller = new AbortController();
+        this.#downloadAbortController = controller;
+        try {
+            await this.host.runWithBoundary(downloadBoundaryName || EXPORT_PREVIEW_DOWNLOAD_BOUNDARY, async () => {
+                if (!downloadUrl) {
+                    throw new Error('Export preview download requested before preview is ready');
+                }
+                await downloadFileUrl(downloadUrl, { filename, signal: controller.signal });
+            });
+            if (!controller.signal.aborted) this.host.showNotification(i18n.t('common.notifications.downloadStarted'), 'download');
+        } catch (error) {
+            if (isAbortError(error) || controller.signal.aborted) return;
+            showOperationFailureNotification({
+                error: ensureError(error),
+                notificationMessage: i18n.t('common.errors.operationFailed'),
+                showNotification: (message, type) => this.host.showNotification(message, type)
+            });
+        } finally {
+            if (this.#downloadAbortController === controller) this.#downloadAbortController = null;
+        }
     }
 
     async #loadPayload(request: ExportPreviewModalOpenRequest, signal: AbortSignal): Promise<ExportPreviewSnapshotPayload> {
@@ -166,6 +186,12 @@ class ExportPreviewModal {
         this.#state.content = finalPreview;
         setLoadingVisible(this.host, modalRoot, false);
         setDownloadDisabled(this.host, modalRoot, false);
+    }
+
+    #abortDownload(): void {
+        const controller = this.#downloadAbortController;
+        this.#downloadAbortController = null;
+        controller?.abort();
     }
 
     #abortSnapshot(): void {

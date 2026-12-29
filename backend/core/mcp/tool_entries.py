@@ -35,6 +35,7 @@ def build_tool_entry(
             "outputSchema": definition.get("output_schema"),
             "annotations": definition.get("annotations"),
             "icons": definition.get("icons"),
+            "execution": definition.get("execution"),
         }.items()
         if value is not None
     }

@@ -10,12 +10,16 @@ from core.errors.exceptions import StateError, ValidationError
 from core.notifications.notification_record_models import (
     NotificationRecord,
     NotificationsListCursor,
-    NotificationsListPage,
+    NotificationsListResponse,
 )
 from core.notifications.notification_source_visibility import (
+    PEOPLE_NOTIFICATION_SOURCE,
     normalize_notification_excluded_sources,
 )
+from core.people_chat.identity import PeopleSession
 from database.core.query_execution import query_to_dicts
+from database.core.read_transaction import run_read_transaction
+from database.repositories.users.notification_visibility import notification_read_filter
 from database.repositories.users.notifications_row_normalization import (
     normalize_notification_row,
 )
@@ -41,7 +45,8 @@ async def list_notifications_query(
     before_id: str | None,
     unread_only: bool,
     excluded_sources: frozenset[str],
-) -> NotificationsListPage:
+    people_session: PeopleSession | None = None,
+) -> NotificationsListResponse:
     resolved_user_id = require_notification_user_id(user_id)
     resolved_limit = require_notification_list_limit(limit)
     resolved_before_created_at_ms = normalize_notification_cursor_created_at(before_created_at_ms)
@@ -52,9 +57,10 @@ async def list_notifications_query(
         )
     normalized_excluded_sources = normalize_notification_excluded_sources(excluded_sources)
 
-    async def _query(database: aiosqlite.Connection) -> NotificationsListPage:
-        query_suffix = ""
-        params: list[int | str] = [resolved_user_id]
+    async def _query(database: aiosqlite.Connection) -> NotificationsListResponse:
+        visibility = await notification_read_filter(database, resolved_user_id, people_session)
+        query_suffix = visibility
+        params: list[int | str] = [resolved_user_id, PEOPLE_NOTIFICATION_SOURCE]
         if unread_only:
             query_suffix += " AND read_at_ms IS NULL"
         if normalized_excluded_sources:
@@ -98,12 +104,20 @@ async def list_notifications_query(
                 created_at_ms=last_visible.created_at_ms,
                 id=last_visible.id,
             )
-        return NotificationsListPage(
+        total_count, unread_count = await _read_notification_counts(
+            database, resolved_user_id, normalized_excluded_sources, visibility
+        )
+        return NotificationsListResponse(
             notifications=visible_results,
             next_cursor=next_cursor,
+            total_count=total_count,
+            unread_count=unread_count,
         )
 
-    return await reader.execute_read(_query)
+    async def _snapshot(database: aiosqlite.Connection) -> NotificationsListResponse:
+        return await run_read_transaction(database, _query)
+
+    return await reader.execute_read(_snapshot)
 
 
 async def get_notification_counts_query(
@@ -111,32 +125,48 @@ async def get_notification_counts_query(
     user_id: int,
     *,
     excluded_sources: frozenset[str],
+    people_session: PeopleSession | None = None,
 ) -> tuple[int, int]:
     resolved_user_id = require_notification_user_id(user_id)
     normalized_excluded_sources = normalize_notification_excluded_sources(excluded_sources)
 
     async def _query(database: aiosqlite.Connection) -> tuple[int, int]:
-        query_suffix = ""
-        params: list[int | str] = [resolved_user_id]
-        if normalized_excluded_sources:
-            placeholders = ", ".join("?" for _ in normalized_excluded_sources)
-            query_suffix = f" AND (source IS NULL OR source NOT IN ({placeholders}))"
-            params.extend(normalized_excluded_sources)
-        rows = await query_to_dicts(
-            database,
-            f"""
-            SELECT
-                COUNT(*) AS total_count,
-                COUNT(CASE WHEN read_at_ms IS NULL THEN 1 END) AS unread_count
-            FROM webui_notifications
-            WHERE user_id = ?{query_suffix}
-            """,
-            tuple(params),
+        visibility = await notification_read_filter(database, resolved_user_id, people_session)
+        return await _read_notification_counts(
+            database, resolved_user_id, normalized_excluded_sources, visibility
         )
-        if not rows:
-            return (0, 0)
-        total_count = coerce_notification_count(rows[0].get("total_count"))
-        unread_count = coerce_notification_count(rows[0].get("unread_count"))
-        return (total_count, unread_count)
 
-    return await reader.execute_read(_query)
+    async def _snapshot(database: aiosqlite.Connection) -> tuple[int, int]:
+        return await run_read_transaction(database, _query)
+
+    return await reader.execute_read(_snapshot)
+
+
+async def _read_notification_counts(
+    database: aiosqlite.Connection,
+    resolved_user_id: int,
+    normalized_excluded_sources: tuple[str, ...],
+    visibility: str,
+) -> tuple[int, int]:
+    query_suffix = visibility
+    params: list[int | str] = [resolved_user_id, PEOPLE_NOTIFICATION_SOURCE]
+    if normalized_excluded_sources:
+        placeholders = ", ".join("?" for _ in normalized_excluded_sources)
+        query_suffix += f" AND (source IS NULL OR source NOT IN ({placeholders}))"
+        params.extend(normalized_excluded_sources)
+    rows = await query_to_dicts(
+        database,
+        f"""
+        SELECT
+            COUNT(*) AS total_count,
+            COUNT(CASE WHEN read_at_ms IS NULL THEN 1 END) AS unread_count
+        FROM webui_notifications
+        WHERE user_id = ?{query_suffix}
+        """,
+        tuple(params),
+    )
+    if not rows:
+        return (0, 0)
+    total_count = coerce_notification_count(rows[0].get("total_count"))
+    unread_count = coerce_notification_count(rows[0].get("unread_count"))
+    return (total_count, unread_count)

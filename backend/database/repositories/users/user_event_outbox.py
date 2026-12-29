@@ -9,7 +9,9 @@ from core.errors.exceptions import StateError, ValidationError
 from core.events.domain_event_payload import build_domain_event_payload
 from core.users.user_id import is_strict_user_id
 from core.users.username import require_canonical_username
+from database.core.query_execution import sync_fetch_one_scalar
 from database.repositories.event_outbox.sync_ops import sync_enqueue_domain_event_payload
+from database.repositories.people_chat.realtime import advance_directory
 
 __all__ = ("sync_enqueue_user_domain_event",)
 
@@ -96,6 +98,17 @@ def sync_enqueue_user_domain_event(
         )
     ):
         raise StateError("Mutation correlation is invalid for this user event.")
+    if event_type in {"UserRoleChangedEvent", "UserDeletedEvent", "UserUsernameChangedEvent"} or (
+        event_type == "UserCreatedEvent"
+        and sync_fetch_one_scalar(
+            conn.execute(
+                "SELECT 1 FROM webui_users WHERE account_type = 'human' AND id != ? LIMIT 1",
+                (user_id,),
+            )
+        )
+        is not None
+    ):
+        advance_directory(conn)
     sync_enqueue_domain_event_payload(
         conn,
         event_type=event_type,

@@ -8,6 +8,8 @@ import hashlib
 import io
 import os
 import uuid
+from contextlib import nullcontext
+from functools import partial
 from typing import TYPE_CHECKING
 
 from core.attachments.direct_upload_persistence import (
@@ -15,26 +17,27 @@ from core.attachments.direct_upload_persistence import (
     build_stored_direct_attachment_upload,
     move_direct_attachment_to_storage,
 )
+from core.concurrency.deadlines import deadline_after
+from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.config.byte_sizes import MIB_BYTES
 from core.errors.exception_coercion import coerce_to_soai_error
-from core.errors.exception_logging import log_exception
 from core.errors.exceptions import ValidationError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
+from core.files.file_mime_metadata import read_descriptor_content_type
 from core.files.generated_names import generated_upload_filename, normalize_upload_suffix
 from core.files.move_errors import MoveFileCommittedError
 from core.files.move_with_cancellation import MoveFileCommittedAfterCancellationError
-from core.files.operations import secure_filename
 from core.files.temp_files import create_secure_temp_binary_handle
 from core.files.upload_cleanup import cleanup_upload_artifacts
 from core.filesystem.file_sync import flush_and_fsync_file
-from core.filesystem.path_coercion import normalize_filesystem_path
+from core.filesystem.open_files import open_binary
 from core.hardware.reservation_claims import claim_reserved_write
-from core.logging.trace import get_logger
 from core.timing.constants import CONTROL_TIMEOUT_SEC
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
+    from core.concurrency.bounded_blocking import BoundedBlockingPool
     from core.hardware.protocols_storage import (
         DiskSpaceReservationLeaseProtocol,
         StorageManagerProtocol,
@@ -51,8 +54,36 @@ __all__ = (
 )
 
 _UPLOAD_CHUNK_BYTES = MIB_BYTES
-LOGGER_NAME = "SoAI.core.attachments.direct_upload_storage"
 OPERATION_DIRECT_ATTACHMENT_UPLOAD_FAILURE = "chat.direct_attachment_upload.failure"
+
+
+def _write_temp_upload_chunk(
+    handle: io.BufferedRandom,
+    chunk: bytes,
+    *,
+    temp_path: str,
+    storage_manager: StorageManagerProtocol,
+    declared_reservation: DiskSpaceReservationLeaseProtocol | None,
+) -> None:
+    chunk_length = len(chunk)
+    with (
+        nullcontext(declared_reservation)
+        if declared_reservation is not None
+        else storage_manager.reserve_disk_space(
+            path=temp_path,
+            required_bytes=chunk_length,
+            operation="chat.direct_attachment_upload.temp",
+            details={
+                "purpose": "chat_direct_attachment_temp_chunk",
+                "temp_path": temp_path,
+                "chunk_bytes": chunk_length,
+            },
+        )
+    ) as reservation:
+        with claim_reserved_write(reservation, size_bytes=chunk_length):
+            if handle.write(chunk) != chunk_length:
+                raise OSError("Attachment upload chunk was not fully written.")
+            flush_and_fsync_file(handle)
 
 
 async def _stream_bytes_to_temp_path(
@@ -63,48 +94,43 @@ async def _stream_bytes_to_temp_path(
     handle: io.BufferedRandom,
     storage_manager: StorageManagerProtocol,
     declared_reservation: DiskSpaceReservationLeaseProtocol | None,
+    file_content_pool: BoundedBlockingPool,
 ) -> tuple[int, str]:
     total = 0
     digest = hashlib.sha256()
-    with handle:
-        while True:
-            try:
-                chunk = await asyncio.wait_for(
-                    read_chunk(_UPLOAD_CHUNK_BYTES),
-                    timeout=float(CONTROL_TIMEOUT_SEC),
-                )
-            except TimeoutError as exception:
-                raise ValidationError("Attachment upload stream read timed out.") from exception
-            if not chunk:
-                break
-            total += len(chunk)
-            if total > max_bytes:
-                raise ValidationError(
-                    f"Uploaded file exceeds the configured limit of {max_bytes} bytes.",
-                )
-            digest.update(chunk)
-            chunk_length = len(chunk)
-            if declared_reservation is not None:
-                with claim_reserved_write(declared_reservation, size_bytes=chunk_length):
-                    handle.write(chunk)
-                    flush_and_fsync_file(handle)
-                continue
-            with storage_manager.reserve_disk_space(
-                path=temp_path,
-                required_bytes=chunk_length,
-                operation="chat.direct_attachment_upload.temp",
-                details={
-                    "purpose": "chat_direct_attachment_temp_chunk",
-                    "temp_path": temp_path,
-                    "chunk_bytes": chunk_length,
-                },
-            ) as reservation:
-                with claim_reserved_write(reservation, size_bytes=chunk_length):
-                    handle.write(chunk)
-                    flush_and_fsync_file(handle)
+    while True:
+        try:
+            chunk = await asyncio.wait_for(
+                read_chunk(_UPLOAD_CHUNK_BYTES),
+                timeout=float(CONTROL_TIMEOUT_SEC),
+            )
+        except TimeoutError as exception:
+            raise ValidationError("Attachment upload stream read timed out.") from exception
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise ValidationError(
+                f"Uploaded file exceeds the configured limit of {max_bytes} bytes.",
+            )
+        await run_joined_thread_call(
+            partial(
+                _write_temp_upload_chunk,
+                handle,
+                chunk,
+                temp_path=temp_path,
+                storage_manager=storage_manager,
+                declared_reservation=declared_reservation,
+            ),
+            task_name="attachment-upload-write-chunk",
+            pool=file_content_pool,
+            admission_deadline=deadline_after(float(CONTROL_TIMEOUT_SEC)),
+            retain_resources_until_complete=True,
+        )
+        digest.update(chunk)
     if total <= 0:
         raise ValidationError("Uploaded file is empty.")
-    return (total, digest.hexdigest().lower())
+    return total, digest.hexdigest()
 
 
 def _validate_declared_size(declared_size: int | None, *, max_bytes: int) -> int | None:
@@ -128,95 +154,73 @@ async def store_direct_attachment_upload(
     cancellation_history: CancellationHistoryProtocol,
     cancellation_event_bus: CancellationEventBusProtocol,
     cancellation_id: str,
+    file_content_pool: BoundedBlockingPool,
 ) -> StoredDirectAttachmentUpload:
-    safe_filename = secure_filename(display_name)
-    if not safe_filename:
-        raise ValidationError("display_name is invalid.")
-    file_id = f"file-{uuid.uuid4().hex}"
-    permanent_filename = generated_upload_filename(file_id, safe_filename, storage_root)
-    permanent_path = os.path.join(storage_root, permanent_filename)
     handle, temp_path = create_secure_temp_binary_handle(
         directory=None,
         prefix=".soai-chat-attachment-",
-        suffix=normalize_upload_suffix(safe_filename),
+        suffix=normalize_upload_suffix(display_name),
     )
-    declared_reservation: DiskSpaceReservationLeaseProtocol | None = None
-    published = False
+    staged = False
     try:
-        validated_size = _validate_declared_size(declared_size, max_bytes=max_bytes)
-        if validated_size is not None:
-            declared_reservation = storage_manager.reserve_disk_space(
-                path=temp_path,
-                required_bytes=validated_size,
-                operation="chat.direct_attachment_upload.temp_declared",
-                details={
-                    "purpose": "chat_direct_attachment_temp_stream",
-                    "temp_path": temp_path,
-                    "declared_size_bytes": validated_size,
-                },
-            )
-        size_bytes, content_sha256 = await _stream_bytes_to_temp_path(
-            read_chunk=read_chunk,
-            max_bytes=max_bytes,
-            temp_path=temp_path,
-            handle=handle,
-            storage_manager=storage_manager,
-            declared_reservation=declared_reservation,
-        )
-        await move_direct_attachment_to_storage(
-            temp_path=temp_path,
-            permanent_path=permanent_path,
-            size_bytes=size_bytes,
-            storage_manager=storage_manager,
-            token_collection=token_collection,
-            cancellation_history=cancellation_history,
-            cancellation_event_bus=cancellation_event_bus,
-            cancellation_id=cancellation_id,
-        )
-        published = True
-        return build_stored_direct_attachment_upload(
-            file_id=file_id,
-            permanent_path=permanent_path,
-            safe_filename=safe_filename,
-            declared_content_type=declared_content_type,
-            size_bytes=size_bytes,
-            content_sha256=content_sha256,
-        )
-    except asyncio.CancelledError:
-        handle.close()
-        await cleanup_upload_artifacts(
-            temp_path=temp_path, permanent_path=permanent_path if published else None
-        )
-        raise
-    except HANDLED_RUNTIME_EXCEPTIONS as exception:
-        handle.close()
-        coerced = coerce_to_soai_error(
-            exception,
-            operation=OPERATION_DIRECT_ATTACHMENT_UPLOAD_FAILURE,
-        )
-        log_exception(
-            get_logger(LOGGER_NAME),
-            coerced,
-            message="Attachment upload failed before staging.",
-            operation=OPERATION_DIRECT_ATTACHMENT_UPLOAD_FAILURE,
-            details={"temp_path": temp_path, "permanent_path": permanent_path},
-        )
-        await cleanup_upload_artifacts(
-            temp_path=temp_path,
-            permanent_path=(
-                permanent_path
-                if published
-                or isinstance(
-                    exception, MoveFileCommittedError | MoveFileCommittedAfterCancellationError
+        with handle:
+            validated_size = _validate_declared_size(declared_size, max_bytes=max_bytes)
+            with (
+                storage_manager.reserve_disk_space(
+                    path=temp_path,
+                    required_bytes=validated_size,
+                    operation="chat.direct_attachment_upload.temp_declared",
+                    details={
+                        "purpose": "chat_direct_attachment_temp_stream",
+                        "temp_path": temp_path,
+                        "declared_size_bytes": validated_size,
+                    },
                 )
-                else None
-            ),
-        )
-        raise coerced from exception
+                if validated_size is not None
+                else nullcontext()
+            ) as reservation:
+                size_bytes, content_sha256 = await _stream_bytes_to_temp_path(
+                    read_chunk=read_chunk,
+                    max_bytes=max_bytes,
+                    temp_path=temp_path,
+                    handle=handle,
+                    storage_manager=storage_manager,
+                    declared_reservation=reservation,
+                    file_content_pool=file_content_pool,
+                )
+        staged = True
+    except HANDLED_RUNTIME_EXCEPTIONS as exception:
+        raise coerce_to_soai_error(
+            exception, operation=OPERATION_DIRECT_ATTACHMENT_UPLOAD_FAILURE
+        ) from exception
     finally:
-        handle.close()
-        if declared_reservation is not None:
-            declared_reservation.release()
+        if not staged:
+            await cleanup_upload_artifacts(temp_path=temp_path, permanent_path=None)
+    return await store_staged_direct_attachment_upload(
+        staged_path=temp_path,
+        staged_size=size_bytes,
+        staged_sha256=content_sha256,
+        declared_content_type=declared_content_type,
+        display_name=display_name,
+        storage_root=storage_root,
+        max_bytes=max_bytes,
+        storage_manager=storage_manager,
+        token_collection=token_collection,
+        cancellation_history=cancellation_history,
+        cancellation_event_bus=cancellation_event_bus,
+        cancellation_id=cancellation_id,
+        file_content_pool=file_content_pool,
+    )
+
+
+def _read_staged_content_type(
+    path: str, expected_size: int, filename: str, declared_content_type: str | None
+) -> str:
+    with open_binary(path, mode="rb") as handle:
+        descriptor = handle.fileno()
+        if os.fstat(descriptor).st_size != expected_size:
+            raise ValidationError("Staged attachment size changed before storage.")
+        return read_descriptor_content_type(descriptor, filename, declared_content_type)
 
 
 async def store_staged_direct_attachment_upload(
@@ -233,26 +237,30 @@ async def store_staged_direct_attachment_upload(
     cancellation_history: CancellationHistoryProtocol,
     cancellation_event_bus: CancellationEventBusProtocol,
     cancellation_id: str,
+    file_content_pool: BoundedBlockingPool,
 ) -> StoredDirectAttachmentUpload:
-    safe_filename = secure_filename(display_name)
-    if not safe_filename:
-        await cleanup_upload_artifacts(temp_path=staged_path, permanent_path=None)
-        raise ValidationError("display_name is invalid.")
+    suffix = normalize_upload_suffix(display_name)
     file_id = f"file-{uuid.uuid4().hex}"
     permanent_path: str | None = None
     published = False
     try:
         permanent_path = os.path.join(
-            storage_root, generated_upload_filename(file_id, safe_filename, storage_root)
+            storage_root, generated_upload_filename(file_id, f"attachment{suffix}", storage_root)
         )
         validated_size = _validate_declared_size(staged_size, max_bytes=max_bytes)
         if validated_size is None or validated_size != staged_size:
             raise ValidationError("Staged attachment size is invalid.")
-        actual_size = await asyncio.to_thread(
-            os.path.getsize, normalize_filesystem_path(staged_path)
+        effective_content_type = await run_joined_thread_call(
+            _read_staged_content_type,
+            staged_path,
+            staged_size,
+            display_name,
+            declared_content_type,
+            task_name="attachment-upload-mime",
+            pool=file_content_pool,
+            admission_deadline=deadline_after(float(CONTROL_TIMEOUT_SEC)),
+            retain_resources_until_complete=True,
         )
-        if actual_size != staged_size:
-            raise ValidationError("Staged attachment size changed before storage.")
         await move_direct_attachment_to_storage(
             temp_path=staged_path,
             permanent_path=permanent_path,
@@ -267,8 +275,8 @@ async def store_staged_direct_attachment_upload(
         return build_stored_direct_attachment_upload(
             file_id=file_id,
             permanent_path=permanent_path,
-            safe_filename=safe_filename,
-            declared_content_type=declared_content_type,
+            display_name=display_name,
+            declared_content_type=effective_content_type,
             size_bytes=staged_size,
             content_sha256=staged_sha256,
         )

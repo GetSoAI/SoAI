@@ -13,6 +13,7 @@
         margin-bottom: var(--space-4);
         padding: var(--space-4);
         background: var(--surface-card);
+        background-image: var(--surface-raised-background);
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
         box-shadow: var(--surface-card-shadow);
@@ -90,6 +91,19 @@
         text-align: end;
         white-space: nowrap;
         flex-shrink: 0;
+        transition: opacity var(--transition-normal);
+    }
+
+    .ui-operation-progress [data-operation-progress-action='cancel'] {
+        transition:
+            --ui-round-button-lit var(--transition-fast),
+            color var(--transition-fast),
+            opacity var(--transition-normal);
+    }
+
+    .ui-operation-progress[data-operation-progress-reserved] :is(.ui-operation-progress__percentage, [data-operation-progress-action='cancel']) {
+        visibility: hidden;
+        opacity: 0;
     }
 
     .ui-operation-progress .ui-operation-progress__bar {

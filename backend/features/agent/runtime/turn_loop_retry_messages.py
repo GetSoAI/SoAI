@@ -4,11 +4,9 @@
 from __future__ import annotations
 
 from core.errors.exceptions import StateError
+from core.openai.internal_message_metadata import is_tool_image_relay_message
 from core.openai.internal_retry_prompt import is_internal_retry_message
 from core.types.json import JSONDict
-from features.agent.runtime.tool_image_relay_messages import (
-    is_tool_image_relay_message,
-)
 
 __all__ = ("build_turn_retry_messages",)
 

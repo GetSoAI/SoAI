@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from core.concurrency.bounded_blocking import BoundedBlockingPool
 from core.events.types_files import FileRetrieveQuery
 from core.events.types_models_streaming import InferenceResultEvent
 from core.files.protocols import DatabaseFilesProtocol
@@ -23,21 +24,22 @@ async def handle_file_retrieve(
     *,
     database_files: DatabaseFilesProtocol,
     task_registry: TaskRegistryProtocol,
+    protected_paths: tuple[str, ...] = (),
+    pool: BoundedBlockingPool | None = None,
 ) -> None:
     async def _action() -> None:
-        logger = get_logger(LOGGER_NAME)
         file_info = await get_file_info_or_fail(
             database_files,
-            command.file_id,
-            enforce_owner=True,
-            user_id=command.user_id,
-            api_key_id=command.api_key_id,
+            command,
+            with_path=True,
+            protected_paths=protected_paths,
+            pool=pool,
         )
         response_payload = format_openai_file_object(file_info)
         deliver_reply_event_or_raise(
             command.reply_channel,
             InferenceResultEvent(payload=response_payload),
-            logger,
+            get_logger(LOGGER_NAME),
             operation=f"file retrieve response for '{command.file_id}'",
             overwrite_attempts=2,
         )

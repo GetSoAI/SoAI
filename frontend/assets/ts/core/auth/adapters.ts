@@ -1,24 +1,11 @@
 /* SoAI - Shared auth adapters [frontend/assets/ts/core/auth/adapters.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { requireLayoutShell } from '@core/layoutShellRuntime.ts';
-import { requireRouter } from '@core/routing/router/routerRuntime.ts';
-import type { ApiInterface, LayoutShellInterface, RouterInterface, StateManager, StorageInterface } from '@core/auth/types.ts';
-
-let routerModuleCache: RouterInterface | null = null;
-let layoutShellModuleCache: LayoutShellInterface | null = null;
+import type { ApiInterface, StateManager, StorageInterface } from '@core/auth/types.ts';
 
 interface StateManagerCandidate {
     subscribeTabState?: (callback: StateManager['subscribeTabState']) => () => void;
     setTabState?: StateManager['setTabState'];
-}
-
-interface RouterCandidate {
-    navigate?: RouterInterface['navigate'];
-}
-
-interface LayoutShellCandidate {
-    teardown?: LayoutShellInterface['teardown'];
 }
 
 interface StorageCandidate {
@@ -48,10 +35,6 @@ const isFunctionValue = <T>(value: T): boolean => typeof value === 'function';
 
 const isStateManagerCandidate = <T>(value: T): value is T & StateManagerCandidate => isObjectValue(value);
 
-const isRouterCandidate = <T>(value: T): value is T & RouterCandidate => isObjectValue(value);
-
-const isLayoutShellCandidate = <T>(value: T): value is T & LayoutShellCandidate => isObjectValue(value);
-
 const isStorageCandidate = <T>(value: T): value is T & StorageCandidate => isObjectValue(value);
 
 const isApiCandidate = <T>(value: T): value is T & ApiCandidate => isObjectValue(value);
@@ -61,20 +44,6 @@ const hasStateInterface = <T>(candidate: T): candidate is T & StateManager => {
         return false;
     }
     return isFunctionValue(candidate.subscribeTabState) && isFunctionValue(candidate.setTabState);
-};
-
-const isRouterInterface = <T>(value: T): value is T & RouterInterface => {
-    if (!isRouterCandidate(value)) {
-        return false;
-    }
-    return isFunctionValue(value.navigate);
-};
-
-const isLayoutShellInterface = <T>(value: T): value is T & LayoutShellInterface => {
-    if (!isLayoutShellCandidate(value)) {
-        return false;
-    }
-    return isFunctionValue(value.teardown);
 };
 
 const isStorageInterface = <T>(value: T): value is T & StorageInterface => {
@@ -114,24 +83,4 @@ const isApiInterface = <T>(value: T): value is T & ApiInterface => {
     return true;
 };
 
-const resolveRouter = async (): Promise<RouterInterface> => {
-    if (routerModuleCache) return routerModuleCache;
-    const module = requireRouter();
-    if (!isRouterInterface(module)) {
-        throw new Error('Router resolution failed');
-    }
-    routerModuleCache = module;
-    return routerModuleCache;
-};
-
-const resolveLayoutShell = async (): Promise<LayoutShellInterface> => {
-    if (layoutShellModuleCache) return layoutShellModuleCache;
-    const module = requireLayoutShell();
-    if (!isLayoutShellInterface(module)) {
-        throw new Error('Layout shell resolution failed');
-    }
-    layoutShellModuleCache = module;
-    return layoutShellModuleCache;
-};
-
-export { hasStateInterface, isApiInterface, isLayoutShellInterface, isRouterInterface, isStorageInterface, resolveLayoutShell, resolveRouter };
+export { hasStateInterface, isApiInterface, isStorageInterface };

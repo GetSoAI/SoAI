@@ -18,10 +18,12 @@ from core.errors.exceptions import PayloadTooLargeError, SoAIError, ValidationEr
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.files.anchored_directory import (
     open_anchored_workspace,
+    read_finalized_file_receipt,
     require_anchored_directory_identity,
 )
-from core.files.commit_receipt import FileCleanupIncompleteError
+from core.files.commit_receipt import FileCleanupIncompleteError, FileCommitReceipt
 from core.files.content_hashing import ContentHashResult
+from core.files.file_identity import FileIdentity
 from core.files.temp_files import create_secure_temp_binary_handle
 from core.files.windows_handle_operations import mark_windows_file_descriptor_for_deletion
 from core.filesystem.descriptor_io import write_all_descriptor_bytes
@@ -128,6 +130,7 @@ def write_chunks_to_descriptor(
     expected_size: int | None = None,
     expected_sha256: str | None = None,
     on_progress: Callable[[int], None] | None = None,
+    build_content_mismatch_error: Callable[[str], SoAIError] = ValidationError,
 ) -> ContentHashResult:
     if max_bytes is not None:
         require_non_negative_int_strict(max_bytes, error_message="max_bytes must be nonnegative.")
@@ -163,7 +166,7 @@ def write_chunks_to_descriptor(
     if expected_size is not None and total_bytes != expected_size:
         raise ValidationError("Transfer size mismatch.")
     if expected_sha256 is not None and digest.hexdigest() != expected_sha256:
-        raise ValidationError("Transfer content does not match its expected SHA-256.")
+        raise build_content_mismatch_error("Transfer content does not match its expected SHA-256.")
     return ContentHashResult(size_bytes=total_bytes, sha256_hex=digest.hexdigest())
 
 
@@ -181,6 +184,9 @@ def stage_chunks_to_temp_file(
     durability: Literal["temporary", "file", "directory"] = "temporary",
     directory_authority: AnchoredDirectoryProtocol | None = None,
     verify_source_content: Callable[[ContentHashResult], None] | None = None,
+    build_content_mismatch_error: Callable[[str], SoAIError] = ValidationError,
+    on_created: Callable[[str, FileIdentity], None] | None = None,
+    on_committed: Callable[[FileCommitReceipt], None] | None = None,
 ) -> StagedTransferResult:
     if max_bytes is not None:
         require_non_negative_int_strict(max_bytes, error_message="max_bytes must be nonnegative.")
@@ -201,6 +207,7 @@ def stage_chunks_to_temp_file(
         else nullcontext(directory_authority)
     ) as anchored:
         directory_identity = anchored.identity
+        written_identity: FileIdentity | None = None
         try:
             temp_file, temp_file_path = create_secure_temp_binary_handle(
                 directory=staging_directory,
@@ -209,6 +216,9 @@ def stage_chunks_to_temp_file(
                 directory_authority=anchored,
                 delete_access=is_windows(),
             )
+            name = os.path.basename(temp_file_path)
+            if on_created is not None:
+                on_created(name, FileIdentity.from_stat(os.fstat(temp_file.fileno())))
             content = write_chunks_to_descriptor(
                 temp_file.fileno(),
                 chunks,
@@ -218,6 +228,7 @@ def stage_chunks_to_temp_file(
                 expected_size=expected_size,
                 expected_sha256=expected_sha256,
                 on_progress=on_progress,
+                build_content_mismatch_error=build_content_mismatch_error,
             )
             temp_file.flush()
             if durability != "temporary":
@@ -227,11 +238,9 @@ def stage_chunks_to_temp_file(
             require_anchored_directory_identity(staging_directory, directory_identity)
             if durability == "directory":
                 anchored.flush()
-            return StagedTransferResult(
-                file_path=temp_file_path,
-                size_bytes=content.size_bytes,
-                sha256_hex=content.sha256_hex,
-            )
+            if on_committed is not None:
+                written_identity = FileIdentity.from_stat(os.fstat(temp_file.fileno()))
+            result = StagedTransferResult(temp_file_path, content.size_bytes, content.sha256_hex)
         finally:
             primary = sys.exception()
             cleanup_failure: FileCleanupIncompleteError | None = None
@@ -299,6 +308,14 @@ def stage_chunks_to_temp_file(
                     details=cleanup_failure.details,
                     level="warning",
                 )
+        if on_committed is not None and written_identity is not None:
+            require_anchored_directory_identity(staging_directory, directory_identity)
+            on_committed(
+                read_finalized_file_receipt(
+                    anchored, staging_directory, name, written_identity, content.sha256_hex
+                )
+            )
+        return result
 
 
 def compute_file_sha256(

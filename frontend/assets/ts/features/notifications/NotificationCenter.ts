@@ -11,8 +11,8 @@ import { NOTIFICATIONS_CENTER_SERVICE_ID } from '@core/notifications/protocols.t
 import type { NotificationsListResponse } from '@core/notifications/types.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
 import { NotificationCenterActions } from '@features/notifications/NotificationCenterActions.ts';
-import { validateNotificationCenterDependencies, type NotificationCenterDependencies, type NotificationCenterHeaderApi } from '@features/notifications/NotificationCenterContracts.ts';
-import { NotificationCenterDataController, type NotificationCenterSnapshotState, type NotificationCenterStreamManager } from '@features/notifications/NotificationCenterDataController.ts';
+import { validateNotificationCenterDependencies, type NotificationCenterDependencies } from '@features/notifications/NotificationCenterContracts.ts';
+import { NotificationCenterDataController, type NotificationCenterSnapshotState } from '@features/notifications/NotificationCenterDataController.ts';
 import { toggleExpandedNotificationItem } from '@features/notifications/notificationCenterExpandedDom.ts';
 import { bindNotificationCenterWebSocketToasts } from '@features/notifications/notificationCenterWebSocketToasts.ts';
 import { NotificationCenterView } from '@features/notifications/NotificationCenterView.ts';
@@ -26,6 +26,7 @@ import { countBackgroundActivityOperations, createBackgroundActivityOperationFil
 
 class NotificationCenter extends LifecycleModel {
     readonly #dependencies: NotificationCenterDependencies;
+    readonly #logPreview;
     readonly #actions: NotificationCenterActions;
     readonly #dataController: NotificationCenterDataController;
     readonly #readSynchronizer: NotificationCenterReadSynchronizer;
@@ -45,13 +46,16 @@ class NotificationCenter extends LifecycleModel {
     readonly #websocketSubscriptions = new ResourceTracker();
 
     badgeCount = 0;
-    isVisible = false;
+    get isVisible(): boolean {
+        return this.#dropdownController.isOpen();
+    }
     isExpanded = true;
 
     constructor(dependencies: NotificationCenterDependencies) {
         super({ moduleId: NOTIFICATIONS_CENTER_SERVICE_ID, name: 'NotificationCenter', type: 'component' });
         validateNotificationCenterDependencies(dependencies);
         this.#dependencies = dependencies;
+        this.#logPreview = dependencies.createLogPreview?.(() => this.#hide());
         this.#actions = new NotificationCenterActions(dependencies.apiClient);
         this.#dataController = new NotificationCenterDataController({
             apiClient: dependencies.apiClient,
@@ -83,6 +87,10 @@ class NotificationCenter extends LifecycleModel {
         });
         this.#dropdownController = new HeaderDropdownController({
             dropdownId: 'notifications',
+            onOpenChange: (open) => {
+                this.#logPreview?.setMenuOpen(open);
+                if (!open) this.#expandedNotificationIds.clear();
+            },
             host: {
                 on: (target, event, handler) => this.lifecycleResources.addEventListener(target, event, handler)
             }
@@ -100,6 +108,7 @@ class NotificationCenter extends LifecycleModel {
     override async onInitialize(): Promise<void> {
         const elements = this.#view.resolveElements();
         this.#elements = elements;
+        this.#logPreview?.initialize();
         this.#dropdownController.attach(elements.button, elements.center);
         this.#view.applyAria(elements, this.isVisible);
         this.isExpanded = true;
@@ -159,6 +168,7 @@ class NotificationCenter extends LifecycleModel {
         if (this.isExpanded && this.#elements) {
             this.collapse();
         }
+        this.#logPreview?.destroy();
         this.#readSynchronizer.destroy();
         this.#operationController.destroy();
         this.#dataController.destroy();
@@ -183,10 +193,8 @@ class NotificationCenter extends LifecycleModel {
     show(): void {
         const elements = this.#requireElements();
         this.#dependencies.header.closeDropdowns({ except: 'notifications' });
-        this.#view.applyAria(elements, true);
         this.#renderSnapshot(elements);
         this.#dropdownController.show();
-        this.isVisible = true;
         this.#presentationFlow.syncExpandButtons(elements);
         this.#syncVisibleNotifications();
     }
@@ -196,11 +204,8 @@ class NotificationCenter extends LifecycleModel {
     }
 
     #hide(): void {
-        const elements = this.#requireElements();
+        this.#requireElements();
         this.#dropdownController.hide();
-        this.isVisible = false;
-        this.#view.applyAria(elements, false);
-        this.#expandedNotificationIds.clear();
     }
 
     toggleExpanded(): void {
@@ -237,6 +242,7 @@ class NotificationCenter extends LifecycleModel {
         const elements = this.#requireElements();
         this.#view.applyAria(elements, this.isVisible);
         this.#view.applyLocalization(elements, this.isExpanded);
+        this.#logPreview?.localize();
         this.#syncBadge();
         this.#renderSnapshot(elements);
         this.#syncVisibleNotifications();
@@ -296,4 +302,4 @@ class NotificationCenter extends LifecycleModel {
 }
 
 export { NotificationCenter };
-export type { NotificationCenterDependencies, NotificationCenterHeaderApi, NotificationCenterStreamManager };
+export type { NotificationCenterDependencies };

@@ -1,13 +1,20 @@
 /* SoAI - MCP settings feature manager [frontend/assets/ts/features/settings/mcp/McpManager.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { SaveUnitResult } from '@core/save/public.ts';
 import { toTrustedUiHtml, type TrustedHtml } from '@core/security/public.ts';
 import { requireNonNegativeIntegerDataAttribute, requireTrimmedDataAttribute } from '@core/dom/attributes.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
-import { renderSettingsSection } from '@core/settings/settingsSectionRuntime.ts';
+import { requireButtonElement, requireSelectElement } from '@core/dom/typedElements.ts';
+import { UI_IDS } from '@features/settings/contracts/SettingsPageSupport.ts';
+import { deepEqual } from '@core/primitives/equality.ts';
+import { getCurrentLocale } from '@core/languageservice/service.ts';
+import { getResolvedLocalizationLocale } from '@core/localization/public.ts';
+import type { McpDataBundle } from '@core/mcp/contracts.ts';
+import { dom } from '@core/dom/dom.ts';
 import { SettingsSectionLifecycle } from '@features/settings/sectionLifecycle.ts';
 import { createSettingsCapabilityAvailability, markSettingsCapabilityFailed, markSettingsCapabilityReady, renderSettingsCapabilityNotice, settleSettingsCapability, type SettingsCapabilityAvailability } from '@features/settings/capabilityAvailability.ts';
 import { McpAccessTokensManager } from '@features/settings/mcp/mcpAccessTokens.ts';
@@ -24,14 +31,20 @@ import { createMcpSectionExpansionState, type McpSectionExpansionState } from '@
 import { McpServersManager } from '@features/settings/mcp/mcpServers.ts';
 import { renderMcpConfigSubgroup } from '@features/settings/mcp/renderConfigSection.ts';
 import { renderMcpConnectionsSubgroup } from '@features/settings/mcp/renderConnectionsSection.ts';
-import { renderMcpPromptsSubgroup, renderMcpResourcesSubgroup, renderMcpToolsSubgroup } from '@features/settings/mcp/renderResourcesToolsPromptsSections.ts';
+import { renderMcpCatalogSubgroup } from '@features/settings/mcp/renderResourcesToolsPromptsSections.ts';
 import { renderMcpServersSubgroup } from '@features/settings/mcp/renderServersSection.ts';
 import { renderMcpStatusSubgroup } from '@features/settings/mcp/renderStatusSection.ts';
 import { applyMcpManagerData, collectMcpManagerFailures, countMcpManagerSuccesses, fetchMcpManagerData } from '@features/settings/mcp/service.ts';
 
+type McpSectionMarkup = Record<'status' | 'tokens' | 'config' | 'servers' | 'connections' | 'interactions' | 'resources' | 'prompts' | 'tools' | 'search' | 'roots-form' | 'roots-list', string | null>;
+
+interface McpPresentation extends McpDataBundle {
+    tokens: string;
+    rootIndex: number | null;
+    locale: string;
+}
+
 const MCP_CONTAINER_ID = 'mcp-content';
-const MCP_CONTAINER_CLEANUP_GROUP = 'mcp-container-listeners';
-const MCP_CONTAINER_CLEANUP_ERROR = 'MCP container listener cleanup failed';
 class McpManager {
     readonly #host: McpManagerHost;
     readonly #servers: McpServersManager;
@@ -47,8 +60,7 @@ class McpManager {
     #sectionActive = false;
     #activityRefreshesStarted = false;
     #hasLoaded = false;
-    #reloadInProgress = false;
-    #reloadSequence = 0;
+    #rendered: McpPresentation | null = null;
     #realtimeRefreshPending = false;
     constructor({ host }: McpManagerDependencies) {
         if (!host) {
@@ -77,22 +89,68 @@ class McpManager {
         return this.#saveCoordinator.arePendingChangesValid();
     }
 
-    async savePendingChanges(): Promise<void> {
-        await this.#saveCoordinator.savePendingChanges();
+    savePendingChanges(): Promise<SaveUnitResult> {
+        return this.#saveCoordinator.savePendingChanges();
     }
     async openCreateServerModal(): Promise<void> {
         await this.#servers.openCreateModal();
     }
-    render(): TrustedHtml {
+    #snapshot(): McpPresentation {
+        return {
+            ...this.#host.data.getMcpData(),
+            tokens: this.#accessTokens.renderSubgroup(this.#sectionExpansion.resolve),
+            rootIndex: this.#host.editing.getMcpRootEditIndex(),
+            locale: getCurrentLocale() + '|' + getResolvedLocalizationLocale()
+        };
+    }
+
+    #sections(next: McpPresentation, previous: McpPresentation | null): McpSectionMarkup {
         const resolveExpanded = this.#sectionExpansion.resolve;
-        const configSection = this.#host.data.canPatchCoreConfig() ? renderMcpConfigSubgroup(this.#host, resolveExpanded) : '';
-        const sections = renderMcpStatusSubgroup(this.#host) + this.#accessTokens.renderSubgroup(resolveExpanded) + configSection + renderMcpServersSubgroup(this.#host, resolveExpanded) + renderMcpConnectionsSubgroup(this.#host, resolveExpanded) + this.#interactions.renderSubgroup(resolveExpanded) + renderMcpResourcesSubgroup(this.#host, resolveExpanded) + renderMcpPromptsSubgroup(this.#host, resolveExpanded) + renderMcpToolsSubgroup(this.#host, resolveExpanded) + this.#searchKeys.renderSubgroup(resolveExpanded) + this.#roots.renderSubgroup(resolveExpanded);
-        return toTrustedUiHtml(`${renderSettingsCapabilityNotice(this.#availability, { showPending: true })}<div class="settings-mcp-grid mcp-tools-scope">${sections}</div>`);
+        const changed = (key: keyof McpPresentation): boolean => !previous || previous.locale !== next.locale || !deepEqual(previous[key], next[key], { nullishEqual: false });
+        const serversChanged = changed('servers') || this.#host.view.pageDom.query('.mcp-server-enabled-toggle', this.#requireContainer()).some((toggle, index) => toggle.getAttribute('data-enabled') !== String(next.servers[index]?.enabled));
+        return {
+            status: changed('status') ? renderMcpStatusSubgroup(this.#host) : null,
+            tokens: changed('tokens') ? next.tokens : null,
+            config: !previous && this.#host.data.canPatchCoreConfig() ? renderMcpConfigSubgroup(this.#host, resolveExpanded) : null,
+            servers: serversChanged ? renderMcpServersSubgroup(this.#host, resolveExpanded) : null,
+            connections: changed('connections') ? renderMcpConnectionsSubgroup(this.#host, resolveExpanded) : null,
+            interactions: changed('interactions') ? this.#interactions.renderSubgroup(resolveExpanded) : null,
+            resources: changed('resources') ? renderMcpCatalogSubgroup(this.#host, 'resources', resolveExpanded) : null,
+            prompts: changed('prompts') ? renderMcpCatalogSubgroup(this.#host, 'prompts', resolveExpanded) : null,
+            tools: changed('tools') ? renderMcpCatalogSubgroup(this.#host, 'tools', resolveExpanded) : null,
+            search: changed('searchKeys') || changed('searchProviders') ? this.#searchKeys.renderSubgroup(resolveExpanded) : null,
+            'roots-form': changed('rootIndex') || (next.rootIndex !== null && changed('roots')) ? this.#roots.renderFormSection(resolveExpanded) : null,
+            'roots-list': changed('roots') ? this.#roots.renderListSection(resolveExpanded) : null
+        };
+    }
+
+    render(): TrustedHtml {
+        this.#rendered = this.#snapshot();
+        const sections = this.#sections(this.#rendered, null);
+        return toTrustedUiHtml(`${renderSettingsCapabilityNotice(this.#availability)}<div class="settings-mcp-grid mcp-tools-scope">${Object.values(sections).join('')}</div>`);
     }
     setupEventListeners(): void {
         this.dispose();
         this.#lifecycle.mount();
-        this.#bindContainerHandlers();
+        const container = this.#requireContainer();
+        this.#syncControls(container, true);
+        this.#host.execution.notifySaveChanged();
+        bindMcpContainerHandlers({
+            signal: this.#lifecycle.createAbortSignal('mcp-dispose'),
+            host: this.#host,
+            container,
+            isAdmin: this.#host.services.isAdmin(),
+            reload: async () => this.reload(),
+            accessTokens: this.#accessTokens,
+            servers: this.#servers,
+            connections: this.#connections,
+            searchKeys: this.#searchKeys,
+            roots: this.#roots,
+            interactions: this.#interactions,
+            persistSectionExpansion: (sectionId, expanded) => this.#sectionExpansion.set(sectionId, expanded),
+            requireDataValue: (element: Element, key: string) => this.#requireDataValue(element, key),
+            requireNonNegativeIndex: (element: Element, key: string) => this.#requireNonNegativeIndex(element, key)
+        });
         if (this.#host.services.isAdmin()) {
             this.#lifecycle.addCleanup(bindMcpRealtime(this.#host, async () => this.#handleRealtimeRefresh()));
         }
@@ -102,9 +160,6 @@ class McpManager {
         if (reloadRun === null) {
             return false;
         }
-        this.#reloadSequence += 1;
-        const reloadSequence = this.#reloadSequence;
-        this.#reloadInProgress = true;
         try {
             const accessTokensResult = settleSettingsCapability(() => this.#accessTokens.reload(reloadRun.signal));
             let successfulCapabilities = 0;
@@ -147,8 +202,8 @@ class McpManager {
             this.#host.execution.feedback.show(i18n.t('settings.mcp.errors.reloadFailed'), 'error');
             return false;
         } finally {
-            if (this.#reloadSequence === reloadSequence) {
-                this.#reloadInProgress = false;
+            if (this.#lifecycle.isCurrent(reloadRun)) {
+                this.#lifecycle.completeReload(reloadRun);
                 this.#schedulePendingRealtimeRefresh();
             }
         }
@@ -160,6 +215,7 @@ class McpManager {
         }
         this.#sectionActive = active;
         if (!active) {
+            if (this.#lifecycle.hasActiveReload) this.#hasLoaded = false;
             this.#lifecycle.abortReload('mcp-section-hidden');
             return;
         }
@@ -182,53 +238,50 @@ class McpManager {
 
     dispose(): void {
         this.#lifecycle.dispose('mcp-dispose');
-        this.#reloadInProgress = false;
     }
     #renderIntoContainer(): void {
         if (!this.#lifecycle.isMounted) {
             return;
         }
-        renderSettingsSection({
-            container: this.#requireContainer(),
-            render: () => this.render(),
-            renderMarkup: (container, markup): void => this.#host.view.pageDom.updateHtml(container, markup),
-            afterRender: (): void => this.#host.editing.rebindConfigForm(),
-            bind: (): void => this.#bindContainerHandlers(),
-            filter: (): void => this.#host.services.filterSettings(),
-            hasSearchQuery: (): boolean => this.#host.services.hasSearchQuery()
-        });
-    }
-    #bindContainerHandlers(): void {
         const container = this.#requireContainer();
-        this.#lifecycle.replaceCleanupGroup(
-            MCP_CONTAINER_CLEANUP_GROUP,
-            () =>
-                bindMcpContainerHandlers({
-                    host: this.#host,
-                    container,
-                    isAdmin: this.#host.services.isAdmin(),
-                    reload: async () => this.reload(),
-                    accessTokens: this.#accessTokens,
-                    servers: this.#servers,
-                    connections: this.#connections,
-                    searchKeys: this.#searchKeys,
-                    roots: this.#roots,
-                    interactions: this.#interactions,
-                    persistSectionExpansion: (sectionId, expanded) => this.#sectionExpansion.set(sectionId, expanded),
-                    requireDataValue: (element: Element, key: string) => this.#requireDataValue(element, key),
-                    requireNonNegativeIndex: (element: Element, key: string) => this.#requireNonNegativeIndex(element, key)
-                }),
-            MCP_CONTAINER_CLEANUP_ERROR
-        );
-        syncMcpFormDefaultsToCurrent(container);
+        const hadPendingChanges = this.hasPendingChanges();
+        const grid = this.#host.view.pageDom.requireHTMLElement('.settings-mcp-grid', container);
+        const next = this.#snapshot();
+        const sections = this.#sections(next, this.#rendered);
+        const changes = Object.entries(sections).flatMap(([name, markup]) => {
+            if (markup === null) return [];
+            const section = this.#host.view.pageDom.requireHTMLElement(`.settings-section--mcp-${name}`, grid);
+            return [{ section, replacement: dom.createFragment(toTrustedUiHtml(markup)) }];
+        });
+        const notice = dom.createFragment(toTrustedUiHtml(renderSettingsCapabilityNotice(this.#availability)));
+        const previous = this.#host.view.pageDom.optional('.settings-capability-notice', container);
+        if (previous) previous.replaceWith(notice);
+        else grid.before(notice);
+        for (const { section, replacement } of changes) section.replaceWith(replacement);
+        this.#rendered = next;
+        this.#syncControls(container, sections.search !== null);
+        if (hadPendingChanges || this.hasPendingChanges()) this.#host.execution.notifySaveChanged();
+        this.#host.services.filterSettings();
+    }
+    #syncControls(container: HTMLElement, searchReplaced: boolean): void {
+        requireButtonElement(this.#host.view.pageDom, UI_IDS.MCP_ACCESS_TOKEN_CREATE, 'MCP control', container);
+
         if (this.#host.services.isAdmin()) {
-            this.#searchKeys.syncPendingFieldStates();
+            requireButtonElement(this.#host.view.pageDom, UI_IDS.MCP_REFRESH, 'MCP control', container);
+            requireButtonElement(this.#host.view.pageDom, UI_IDS.MCP_SERVER_ADD, 'MCP control', container);
+            requireButtonElement(this.#host.view.pageDom, UI_IDS.MCP_ROOT_CANCEL, 'MCP control', container);
+
+            const searchProviderSelect = requireSelectElement(this.#host.view.pageDom, UI_IDS.MCP_SEARCH_PROVIDER_SELECT, 'MCP control', container);
+            if (searchReplaced) {
+                this.#searchKeys.syncSearchProviderFields(searchProviderSelect);
+                syncMcpFormDefaultsToCurrent(this.#host.view.pageDom.requireHTMLElement('.settings-section--mcp-search', container));
+                this.#searchKeys.syncPendingFieldStates();
+            }
             this.#roots.syncPendingFieldStates();
         }
-        this.#host.execution.notifySaveChanged();
     }
     async #handleRealtimeRefresh(): Promise<boolean> {
-        if (!this.#sectionActive || this.#reloadInProgress) {
+        if (!this.#sectionActive || this.#lifecycle.hasActiveReload) {
             this.#realtimeRefreshPending = true;
             return false;
         }

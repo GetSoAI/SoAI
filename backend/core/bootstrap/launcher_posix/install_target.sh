@@ -2,9 +2,41 @@
 # SoAI - POSIX launcher installation target resolution [backend/core/bootstrap/launcher_posix/install_target.sh]
 # SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+soai_install__macos_system_parent_trusted() {
+    local directory="$1"
+    local identity
+    [ -d "$directory" ] && [ ! -L "$directory" ] || return 1
+    identity="$(stat -f '%u:%g:%Lp' "$directory")" || return 1
+    [[ "$identity" =~ ^0:([0-9]+):([0-7]{3,4})$ ]] || return 1
+    local group="${BASH_REMATCH[1]}"
+    local mode=$((8#${BASH_REMATCH[2]}))
+    [ "$((mode & 0002))" = 0 ] && { [ "$group" = 0 ] || [ "$((mode & 0020))" = 0 ]; }
+}
+
+soai_install__macos_default_target() {
+    local applications="$1"
+    local library="$2"
+    local parent="$applications"
+    if [ -L "$applications/SoAI" ] || [ -L "$library/SoAI" ]; then
+        soai_managed_runtime__die "A system SoAI target is a symbolic link. Choose a trusted installation directory with --target." || return 1
+    fi
+    if [ -e "$library/SoAI" ]; then
+        if [ -e "$applications/SoAI" ]; then
+            soai_managed_runtime__die "Two SoAI system targets exist. Use --target to select the installation to update." || return 1
+        fi
+        parent="$library"
+    elif [ ! -e "$applications/SoAI" ] && ! soai_install__macos_system_parent_trusted "$applications"; then
+        parent="$library"
+    fi
+    if ! soai_install__macos_system_parent_trusted "$parent"; then
+        soai_managed_runtime__die "SoAI requires a trusted system directory. Verify ownership and permissions for ${parent} before retrying." || return 1
+    fi
+    printf '%s/SoAI' "$parent"
+}
+
 soai_install__default_target() {
     case "$(uname -s 2>/dev/null || true)" in
-        Darwin) printf "/Applications/SoAI" ;;
+        Darwin) soai_install__macos_default_target /Applications /Library ;;
         *) printf "/opt/soai" ;;
     esac
 }
@@ -42,6 +74,10 @@ soai_install__validate_target_path() {
     fi
     if [ ! -d "$parent_dir" ]; then
         soai_managed_runtime__die "Install target parent directory does not exist: ${parent_dir}" || return 1
+    fi
+    if { [ "$target" = /Applications/SoAI ] || [ "$target" = /Library/SoAI ]; } \
+        && [ "$(uname -s)" = Darwin ] && ! soai_install__macos_system_parent_trusted "$parent_dir"; then
+        soai_managed_runtime__die "SoAI cannot use the untrusted system directory ${parent_dir}. Verify the installation location and permissions before retrying." || return 1
     fi
     if [ -e "$target" ]; then
         if [ ! -w "$target" ]; then
@@ -147,7 +183,7 @@ soai_install__acquire_install_lock() {
         soai_managed_runtime__die "Failed to create install lock directory: ${lock_base}" || return 1
     fi
     SOAI_INSTALL_LOCK_DIR="${lock_base}/soai.install.lock.d"
-    soai_managed_runtime__acquire_lock_dir "$SOAI_INSTALL_LOCK_DIR"
+    soai_managed_runtime__acquire_lock_dir "$SOAI_INSTALL_LOCK_DIR" "$target"
 }
 
 soai_install__release_install_lock() {

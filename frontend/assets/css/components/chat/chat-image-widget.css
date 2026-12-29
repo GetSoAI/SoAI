@@ -3,65 +3,45 @@
 
 @layer components {
     :where(.chat-container) .assistant-image-widget {
-        display: flex;
-        flex-direction: column;
-        border: var(--border-width-1) solid var(--glass-border-medium);
-        background: var(--glass-surface-strong);
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+        margin-block: var(--chat-widget-gap);
     }
 
-    :where(.chat-container) .assistant-image-widget__header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--space-2);
-        min-inline-size: 0;
-    }
-
-    :where(.chat-container) .assistant-image-widget__title {
-        display: flex;
-        align-items: center;
-        gap: var(--space-2);
-        font-weight: 600;
-        min-inline-size: 0;
-        overflow-wrap: anywhere;
-    }
-
-    :where(.chat-container) .assistant-image-widget__duration {
-        color: var(--text-tertiary);
-        font-size: var(--font-size-sm);
-        font-variant-numeric: tabular-nums;
-        white-space: nowrap;
+    :where(.chat-container) .assistant-image-widget > * {
+        grid-column: 1 / -1;
     }
 
     :where(.chat-container) .assistant-image-widget__prompt {
+        display: -webkit-box;
         margin: 0;
-        font-size: var(--font-size-sm);
+        overflow: hidden;
+        font-size: var(--chat-widget-text-small);
         color: var(--text-secondary);
         overflow-wrap: anywhere;
-        max-block-size: 6lh;
-        overflow: auto;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
     }
 
     :where(.chat-container) .assistant-image-widget__stage {
         --assistant-image-aspect: 1;
-        --assistant-image-ratio: 1;
 
         position: relative;
-        display: grid;
-        place-items: center;
-        inline-size: min(100%, calc(26rem * var(--assistant-image-ratio)));
-        align-self: center;
-        aspect-ratio: var(--assistant-image-aspect);
-        max-block-size: 26rem;
+        grid-row: 2;
+        justify-self: center;
+        block-size: 100%;
         min-block-size: 0;
-        border-radius: var(--border-radius);
+        max-inline-size: 100%;
+        aspect-ratio: var(--assistant-image-aspect);
+        border-radius: var(--border-radius-inset);
         overflow: hidden;
         isolation: isolate;
-        background: var(--glass-surface-medium);
+        background: var(--assistant-activity-widget-inset-surface);
     }
 
-    :where(.chat-container) .assistant-image-widget:is([data-image-widget-status='completed'], [data-image-widget-status='error'], [data-image-widget-status='cancelled']) .assistant-image-widget__stage:has(> .assistant-image-widget__placeholder) {
-        min-block-size: min-content;
+    :where(.chat-container) .assistant-image-widget__stage[data-media-load-state='error'] {
+        background: none;
     }
 
     :where(.chat-container) .assistant-image-widget__backdrop {
@@ -71,62 +51,80 @@
         block-size: 100%;
         object-fit: cover;
         filter: var(--glass-blur-base);
-        opacity: var(--chat-generated-image-backdrop-opacity);
+        opacity: var(--media-blurred-backdrop-opacity);
         pointer-events: none;
     }
 
     :where(.chat-container) .assistant-image-widget__preview {
-        position: relative;
-        display: block;
-        inline-size: 100%;
-        block-size: 100%;
-        min-block-size: 0;
+        position: absolute;
+        inset: 0;
+        display: grid;
+        grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+        place-items: center;
         padding: 0;
         border: none;
         background: transparent;
-        cursor: pointer;
+        cursor: zoom-in;
     }
 
     :where(.chat-container) .assistant-image-widget__image {
         display: block;
-        inline-size: 100%;
-        block-size: 100%;
+        min-inline-size: 0;
+        min-block-size: 0;
+        max-inline-size: 100%;
+        max-block-size: 100%;
         object-fit: contain;
     }
 
-    :where(.chat-container) :is(.assistant-image-widget__placeholder, .assistant-image-widget__load-error) {
-        position: relative;
+    :where(.chat-container) .assistant-image-widget__stage .assistant-image-widget__load-error {
+        position: absolute;
+        inset: 0;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-2);
+        margin: 0;
         padding: var(--space-4);
+        font-size: var(--chat-widget-text);
         color: var(--text-secondary);
         text-align: center;
-        overflow-wrap: anywhere;
-        max-inline-size: 100%;
-        max-block-size: 26rem;
         overflow: auto;
+        overflow-wrap: anywhere;
     }
 
-    :where(.chat-container) .assistant-image-widget__load-error {
-        display: none;
-    }
-
-    :where(.chat-container) .assistant-image-widget__stage[data-media-load-state='error'] :is(.assistant-image-widget__preview, .assistant-image-widget__backdrop) {
-        visibility: hidden;
-    }
-
-    :where(.chat-container) .assistant-image-widget__stage[data-media-load-state='error'] .assistant-image-widget__load-error {
-        display: block;
-        position: absolute;
-        inset-inline: 0;
-    }
-
-    :where(.chat-container) .assistant-image-widget__actions {
+    :where(.chat-container) :is(.assistant-image-widget__stage .assistant-image-widget__load-error, .assistant-image-widget__actions):not([hidden]) {
         display: flex;
-        flex-wrap: wrap;
-        gap: var(--space-2);
+    }
+
+    :where(.chat-container) .assistant-image-widget__stage .assistant-image-widget__load-error::before {
+        content: '';
+        flex-shrink: 0;
+        inline-size: var(--space-10);
+        block-size: var(--space-10);
+        background-color: currentColor;
+        opacity: 0.7;
+        mask: url('../../../img/icons/warning.svg') center / contain no-repeat;
+    }
+
+    :where(.chat-container) .assistant-image-widget__stage:not([data-media-load-state='loaded']) :is(.assistant-image-widget__preview, .assistant-image-widget__backdrop) {
+        visibility: hidden;
     }
 
     :where(.chat-container) :is(.assistant-image-widget__preview, .assistant-image-widget__actions > a):focus-visible {
         outline: var(--border-width-2) solid var(--control-focus-ring-color);
-        outline-offset: var(--space-1);
+        outline-offset: var(--chat-widget-gap-sm);
+    }
+
+    @container assistant-activity-widgets (width >= 640px) {
+        :where(.chat-container) .assistant-image-widget > .assistant-image-widget__prompt {
+            grid-area: 3 / 2;
+            align-self: center;
+        }
+
+        :where(.chat-container) .assistant-image-widget > .assistant-image-widget__actions {
+            grid-area: 3 / 1;
+            align-self: center;
+            margin-inline-end: var(--chat-widget-padding);
+        }
     }
 }

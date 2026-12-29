@@ -20,6 +20,7 @@ from core.events.types_plugins import (
 )
 from core.events.types_skills import MaterializeSkillCommand
 from core.mutations.edition_composition import DurableMutationComposition
+from core.plugins.backend_install_reboot import BackendInstallReboot
 from core.plugins.portable_identifiers import require_portable_plugin_identifier
 from core.runtime.request_context import RequestContext
 from core.security.encryption import decrypt_data
@@ -75,7 +76,21 @@ def _decode_backend_command(
     _require_exact_keys(payload, frozenset(("backend_variant_id", "plugin_name")))
     backend_variant_id = _decode_backend_variant(payload)
     if claim.operation_type == "plugin_backend_install":
+        if claim.execution_phase in {"resume_after_host_reboot", "preparing_windows_guest"}:
+            try:
+                BackendInstallReboot.from_continuation(claim)
+            except ValidationError as exception:
+                raise StateError("Invalid backend installation continuation.") from exception
+            if (
+                claim.target_identity != plugin_name
+                or context.task_id != claim.task_id
+                or context.mutation_fencing_token != claim.fencing_token
+            ):
+                raise StateError("Backend installation continuation ownership changed.")
+        elif claim.execution_phase != "accepted" or claim.execution_state != "{}":
+            raise StateError("Invalid backend installation checkpoint.")
         return InstallPluginBackendCommand(
+            mutation_claim=claim,
             reply_channel=reply_queue,
             context=context,
             plugin_name=plugin_name,

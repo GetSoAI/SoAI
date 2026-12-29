@@ -80,6 +80,8 @@ class DatabaseWriterProtocol(Protocol):
         enqueue_timeout: float | None = None,
         operation_timeout: float | None = None,
         storage: DatabaseWriteStorage | None = None,
+        retain_resources_until_complete: bool = False,
+        return_committed_result: bool = False,
         **named_args: JSONValue,
     ) -> TCo_co: ...
 

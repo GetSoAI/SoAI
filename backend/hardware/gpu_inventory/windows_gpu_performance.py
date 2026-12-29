@@ -25,7 +25,12 @@ from core.hardware.windows_performance_counters import (
 )
 from core.logging.trace import get_logger
 from core.types.json import JSONDict
+from core.validation.strings import coerce_optional_trimmed_str
 from hardware.gpu_inventory.memory_metrics import bytes_to_mebibytes, memory_percent_used
+from hardware.gpu_inventory.windows_adapter_metrics import enrich_windows_adapter_metrics
+from hardware.vendors.intel.igcl_frequency import read_igcl_core_clock
+from hardware.vendors.intel.igcl_lifetime import IgclLifetime
+from hardware.vendors.intel.igcl_telemetry import IgclTelemetrySample, read_igcl_telemetry
 
 __all__ = ("WindowsGpuPerformance", "WindowsGpuPerformanceDependencies")
 
@@ -34,11 +39,20 @@ OPERATION_HARDWARE_WINDOWS_GPU_PERFORMANCE_ACQUIRE = "hardware.windows_gpu_perfo
 ENGINE_PATH = r"\GPU Engine(*)\Running Time"
 DEDICATED_PATH = r"\GPU Adapter Memory(*)\Dedicated Usage"
 SHARED_PATH = r"\GPU Adapter Memory(*)\Shared Usage"
-INSTANCE_PATTERN = r"(?:pid_[0-9]+_)?luid_0x([0-9a-fA-F]{8})_0x([0-9a-fA-F]{8})_phys_([0-9]+)(?:_eng_([0-9]+)_engtype_[^\x00]+)?"
+INSTANCE_PATTERN = r"(?:pid_[0-9]+_)?luid_0x([0-9a-fA-F]{8})_0x([0-9a-fA-F]{8})_phys_([0-9]+)(?:_eng_([0-9]+)_engtype_[^\x00]*)?"
+NATIVE_FAILURES: tuple[type[Exception], ...] = (
+    StateError,
+    ValidationError,
+    OSError,
+    AttributeError,
+    ctypes.ArgumentError,
+    *RECOVERABLE_EXCEPTIONS,
+)
 
 
 @dataclass(frozen=True, slots=True)
 class WindowsGpuPerformanceDependencies:
+    igcl_lifetime: IgclLifetime
     counter_reader: Callable[[tuple[str, ...]], dict[str, tuple[WindowsRawCounter, ...]]] = (
         read_windows_performance_counters
     )
@@ -47,6 +61,7 @@ class WindowsGpuPerformanceDependencies:
     def __post_init__(self) -> None:
         require_dependencies(
             owner="WindowsGpuPerformanceDependencies",
+            igcl_lifetime=self.igcl_lifetime,
             counter_reader=self.counter_reader,
             adapter_library_loader=self.adapter_library_loader,
         )
@@ -57,39 +72,32 @@ class WindowsGpuPerformance:
         require_dependencies(owner="WindowsGpuPerformance", dependencies=dependencies)
         self.dependencies = dependencies
         self._previous: dict[str, WindowsRawCounter] = {}
+        self._previous_intel: dict[tuple[str, str], IgclTelemetrySample] = {}
         self._lock = RLock()
 
     def enrich(self, gpus: list[JSONDict]) -> None:
         if not gpus:
+            with self._lock:
+                self._previous = {}
+                self._previous_intel = {}
             return
-        failures: tuple[type[Exception], ...] = (
-            StateError,
-            ValidationError,
-            OSError,
-            AttributeError,
-            ctypes.ArgumentError,
-            *RECOVERABLE_EXCEPTIONS,
-        )
         with self._lock:
+            adapters = _physical_adapter_index(gpus)
+            self._enrich_intel(adapters)
+            _enrich_intel_core_clocks(adapters)
             try:
-                counters = self.dependencies.counter_reader(
-                    (ENGINE_PATH, DEDICATED_PATH, SHARED_PATH)
-                )
                 library = self.dependencies.adapter_library_loader()
                 if library is None:
                     self._previous = {}
                     return
+                enrich_windows_adapter_metrics(adapters, library)
+                counters = self.dependencies.counter_reader(
+                    (ENGINE_PATH, DEDICATED_PATH, SHARED_PATH)
+                )
                 engines = counters.get(ENGINE_PATH, ())
                 observations = self._physical_observations(counters, library)
                 for address, values in observations.items():
-                    candidates: list[JSONDict] = []
-                    for gpu in gpus:
-                        pci = gpu.get("pci_bdf_full")
-                        components = (
-                            observed_pci_bdf_components(pci) if isinstance(pci, str) else None
-                        )
-                        if components is not None and components[1:] == address:
-                            candidates.append(gpu)
+                    candidates = adapters.get(address, [])
                     if len(candidates) != 1:
                         continue
                     gpu = candidates[0]
@@ -116,7 +124,7 @@ class WindowsGpuPerformance:
                     if isinstance(shared, int):
                         gpu["memory_shared_used_mb"] = bytes_to_mebibytes(shared)
                 self._previous = {counter.name: counter for counter in engines}
-            except failures as exception:
+            except NATIVE_FAILURES as exception:
                 self._previous = {}
                 log_handled_exception(
                     get_logger(LOGGER_NAME),
@@ -125,6 +133,52 @@ class WindowsGpuPerformance:
                     operation=OPERATION_HARDWARE_WINDOWS_GPU_PERFORMANCE_ACQUIRE,
                     level="trace",
                 )
+
+    def _enrich_intel(self, adapters: dict[tuple[int, int, int], list[JSONDict]]) -> None:
+        current: dict[tuple[str, str], IgclTelemetrySample] = {}
+        for candidates in adapters.values():
+            if len(candidates) != 1:
+                continue
+            gpu = candidates[0]
+            pci_bdf = gpu.get("pci_bdf_full")
+            if gpu.get("type") != "intel" or not isinstance(pci_bdf, str):
+                continue
+            try:
+                self.dependencies.igcl_lifetime.retain(pci_bdf)
+                sample = read_igcl_telemetry(pci_bdf)
+                device_id = coerce_optional_trimmed_str(gpu.get("device_id"))
+                previous = (
+                    self._previous_intel.get((device_id, pci_bdf))
+                    if device_id is not None
+                    else None
+                )
+                metrics = sample.observed_metrics(previous)
+                if device_id is not None:
+                    current[(device_id, pci_bdf)] = sample
+                for field, value in metrics.items():
+                    if gpu.get(field) is None:
+                        gpu[field] = value
+                        gpu["telemetry_available"] = True
+                        gpu["telemetry_unavailable_reason"] = None
+            except NATIVE_FAILURES as exception:
+                log_handled_exception(
+                    get_logger(LOGGER_NAME),
+                    exception,
+                    message="Optional Intel Windows sensor snapshot is unavailable.",
+                    operation=OPERATION_HARDWARE_WINDOWS_GPU_PERFORMANCE_ACQUIRE,
+                    level="trace",
+                )
+        self._previous_intel = current
+
+    def shutdown(self) -> None:
+        with self._lock:
+            self.dependencies.igcl_lifetime.shutdown()
+            self._previous_intel = {}
+            self._previous = {}
+
+    def start(self) -> None:
+        with self._lock:
+            self.dependencies.igcl_lifetime.start()
 
     def _physical_observations(
         self, counters: dict[str, tuple[WindowsRawCounter, ...]], library: ctypes.CDLL
@@ -150,9 +204,7 @@ class WindowsGpuPerformance:
             if luid in excluded:
                 continue
             address = read_windows_adapter_address(library, luid)
-            if address is None or not (
-                0 <= address[0] <= 255 and 0 <= address[1] <= 31 and 0 <= address[2] <= 7
-            ):
+            if address is None:
                 continue
             if address in addresses:
                 raise ValidationError("Windows GPU counter LUIDs map to an ambiguous PCI address.")
@@ -191,3 +243,45 @@ class WindowsGpuPerformance:
                 return None
             engines[match[4]] = engines.get(match[4], 0.0) + 100.0 * running / elapsed
         return min(100.0, max(engines.values())) if engines else None
+
+
+def _physical_adapter_index(gpus: list[JSONDict]) -> dict[tuple[int, int, int], list[JSONDict]]:
+    by_address: dict[tuple[int, int, int], list[JSONDict]] = {}
+    for gpu in gpus:
+        pci = gpu.get("pci_bdf_full")
+        components = observed_pci_bdf_components(pci) if isinstance(pci, str) else None
+        if components is not None and components[3] is not None:
+            address = (components[1], components[2], components[3])
+            if address not in by_address:
+                by_address[address] = []
+            by_address[address].append(gpu)
+    return by_address
+
+
+def _enrich_intel_core_clocks(adapters: dict[tuple[int, int, int], list[JSONDict]]) -> None:
+    for candidates in adapters.values():
+        if len(candidates) != 1:
+            continue
+        gpu = candidates[0]
+        pci_bdf = gpu.get("pci_bdf_full")
+        if (
+            gpu.get("type") != "intel"
+            or gpu.get("core_clock_mhz") is not None
+            or not isinstance(pci_bdf, str)
+        ):
+            continue
+        try:
+            clock = read_igcl_core_clock(pci_bdf)
+        except NATIVE_FAILURES as exception:
+            log_handled_exception(
+                get_logger(LOGGER_NAME),
+                exception,
+                message="Optional Intel Windows core clock is unavailable.",
+                operation=OPERATION_HARDWARE_WINDOWS_GPU_PERFORMANCE_ACQUIRE,
+                level="trace",
+            )
+        else:
+            if clock is not None:
+                gpu["core_clock_mhz"] = clock
+                gpu["telemetry_available"] = True
+                gpu["telemetry_unavailable_reason"] = None

@@ -1,14 +1,15 @@
 /* SoAI - Shared rich text renderer adapters [frontend/assets/ts/core/richtextrenderer/adapters.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { resolveRichTextBlockDirection } from '@core/richtextrenderer/blockDirection.ts';
 import type { FootnoteDefinition } from '@core/richtextrenderer/types.ts';
-import { isHorizontalRuleLine, matchBlockquoteLine, matchHeadingLine, matchOrderedListLine, matchTaskListLine, matchUnorderedListLine } from '@core/richtextrenderer/richTextBlockSyntax.ts';
+import { normalizeListIndentation, isHorizontalRuleLine, matchBlockquoteLine, matchHeadingLine, matchOrderedListLine, matchTaskListLine, matchUnorderedListLine } from '@core/richtextrenderer/richTextBlockSyntax.ts';
 import { TABLE_END_TOKEN, TABLE_START_TOKEN } from '@core/richtextrenderer/tableRendering.ts';
 
 const buildList = (type: 'ul' | 'ol', items: string[], start: number | null = null): string => {
-    const listItems = items.map((item) => `<li dir="auto">${item}</li>`).join('');
+    const listItems = items.map((item) => `<li dir="${resolveRichTextBlockDirection(item)}">${item}</li>`).join('');
     const startAttribute = type === 'ol' && start !== null && start !== 1 ? ` start="${String(start)}"` : '';
-    return `<${type} dir="auto"${startAttribute}>${listItems}</${type}>`;
+    return `<${type} dir="${resolveRichTextBlockDirection(listItems)}"${startAttribute}>${listItems}</${type}>`;
 };
 
 const buildTaskList = (items: Array<{ content: string; checked?: boolean }>): string => {
@@ -19,7 +20,7 @@ const buildTaskList = (items: Array<{ content: string; checked?: boolean }>): st
             return `<li dir="auto" class="task-list-item${checkedClass}"><input type="checkbox" class="task-list-checkbox" disabled${checkedAttribute}>${item.content}</li>`;
         })
         .join('');
-    return `<ul dir="auto" class="task-list">${listItems}</ul>`;
+    return `<ul dir="${resolveRichTextBlockDirection(listItems)}" class="task-list">${listItems}</ul>`;
 };
 
 export const processTextLines = (text: string, footnotes: Map<string, FootnoteDefinition> = new Map(), renderInlineText: (value: string, footnotesMap: Map<string, FootnoteDefinition>) => string): string => {
@@ -57,7 +58,7 @@ export const processTextLines = (text: string, footnotes: Map<string, FootnoteDe
             return;
         }
         const content = blockquoteLines.map((line) => renderInlineText(line, footnotes)).join('<br>');
-        html += `<blockquote dir="auto">${content}</blockquote>`;
+        html += `<blockquote dir="${resolveRichTextBlockDirection(content)}">${content}</blockquote>`;
         blockquoteLines = [];
     };
 
@@ -67,7 +68,8 @@ export const processTextLines = (text: string, footnotes: Map<string, FootnoteDe
         }
         const content = paragraphBuffer.join('\n');
         if (content.trim()) {
-            html += `<p dir="auto">${renderInlineText(content, footnotes)}</p>`;
+            const renderedContent = renderInlineText(content, footnotes);
+            html += `<p dir="${resolveRichTextBlockDirection(renderedContent)}">${renderedContent}</p>`;
         }
         paragraphBuffer = [];
     };
@@ -79,7 +81,7 @@ export const processTextLines = (text: string, footnotes: Map<string, FootnoteDe
     };
 
     for (const rawLine of lines) {
-        const line = rawLine.replace(/^\s+(?=(?:\d+\.\s+|[*\-+]\s+))/u, '');
+        const line = normalizeListIndentation(rawLine);
 
         if (line.includes(TABLE_START_TOKEN)) {
             flushAll();

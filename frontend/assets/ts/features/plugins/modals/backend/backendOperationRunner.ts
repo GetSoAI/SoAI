@@ -4,15 +4,17 @@
 import type { StreamActionHandle } from '@core/routing/pages/pagetypes/public.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
+import { normalizeOperationError } from '@core/errors/operationFailure.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { executeMutationWithClockRecovery } from '@core/mutations/mutationExecution.ts';
+import { resolveBackendInstallationError } from '@core/plugins/backendLifecycleErrors.ts';
 import { serializeBackendWebSocketCommand, type BackendWebSocketCommandType } from '@core/plugins/pluginMutationContracts.ts';
 import { settleTrackedTaskStream } from '@core/tasks/trackedTaskStream.ts';
 import { showOperationFailureNotification } from '@core/ui/notifications/operationFailure.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import type { BackendOperationHost } from '@features/plugins/modals/backend/backendTypes.ts';
-import { PLUGIN_STATUS_BACKEND_NOT_INSTALLED, PLUGIN_STATUS_STOPPED } from '@core/state/pluginStatus.ts';
+import { PLUGIN_STATUS_BACKEND_NOT_INSTALLED } from '@core/state/pluginStatus.ts';
 
 interface ExecuteBackendOperationConfig {
     commandType: BackendWebSocketCommandType;
@@ -95,9 +97,7 @@ const executeBackendOperation = async (host: BackendOperationHost, plugin: Plugi
         host.beginOptimisticOperation({
             operationId: taskId,
             itemId: pluginName,
-            desiredItem: {
-                state: config.commandType === 'plugin_backend_remove' ? PLUGIN_STATUS_BACKEND_NOT_INSTALLED : PLUGIN_STATUS_STOPPED
-            },
+            desiredItem: config.commandType === 'plugin_backend_remove' ? { state: PLUGIN_STATUS_BACKEND_NOT_INSTALLED } : { installed: true },
             acceptedTaskId: taskId
         });
         config.onAccepted?.(taskId);
@@ -125,9 +125,10 @@ const runBackendOperation = async (host: BackendOperationHost, plugin: PluginRec
         if (config.onBefore) config.onBefore();
         outcome = await executeBackendOperation(host, plugin, config);
         if (outcome.status === 'failed' && outcome.error !== null) {
+            const installationMessage = config.commandType === 'plugin_backend_remove' ? null : resolveBackendInstallationError(normalizeOperationError(outcome.error)?.code ?? null);
             showOperationFailureNotification({
                 error: outcome.error,
-                fallbackMessage: toTrimmedString(config.failMessage) || i18n.t('common.errors.unknownError'),
+                fallbackMessage: installationMessage || toTrimmedString(config.failMessage) || i18n.t('common.errors.unknownError'),
                 rawMessage: true,
                 showNotification: (message, level): void => host.showNotification(message, level)
             });
@@ -142,7 +143,7 @@ const runBackendOperation = async (host: BackendOperationHost, plugin: PluginRec
     }
 
     const defaultOk = toTrimmedString(config.okMessage);
-    const okMessage = outcome.message || defaultOk;
+    const okMessage = outcome.isCompleteEvent ? defaultOk : outcome.message || defaultOk;
     host.showNotification(okMessage, outcome.isCompleteEvent ? 'success' : 'info');
     if (outcome.isCompleteEvent && config.onSuccess) config.onSuccess();
 };

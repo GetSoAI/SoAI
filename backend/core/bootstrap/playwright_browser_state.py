@@ -38,6 +38,7 @@ _EXECUTABLE_SEARCH_MAX_DEPTH = 4
 class BrowserPruneOutcome:
     removed_directories: tuple[str, ...]
     failed_directories: tuple[str, ...]
+    retained_directories: tuple[str, ...] = ()
 
 
 def _resolve_browsers_manifest_path() -> str | None:
@@ -113,13 +114,34 @@ def _readiness_expectations() -> tuple[tuple[str, str], ...]:
     return tuple(expectations)
 
 
-def _executable_basenames_for_browser(browser_name: str) -> frozenset[str]:
-    system_name = platform.system()
+def _darwin_browser_present(revision_path: str, browser_name: str) -> bool:
+    architecture = {"arm64": "arm64", "x86_64": "x64"}.get(platform.machine())
+    if architecture is None:
+        return False
+    if browser_name == "chromium":
+        executable = os.path.join(
+            revision_path,
+            f"chrome-mac-{architecture}",
+            "Google Chrome for Testing.app",
+            "Contents",
+            "MacOS",
+            "Google Chrome for Testing",
+        )
+    elif browser_name == "chromium-headless-shell":
+        executable = os.path.join(
+            revision_path,
+            f"chrome-headless-shell-mac-{architecture}",
+            "chrome-headless-shell",
+        )
+    else:
+        return False
+    return os.path.isfile(executable) and os.access(executable, os.X_OK)
+
+
+def _executable_basenames_for_browser(browser_name: str, system_name: str) -> frozenset[str]:
     if browser_name == "chromium":
         if system_name == "Windows":
             return frozenset({"chrome.exe"})
-        if system_name == "Darwin":
-            return frozenset({"Chromium"})
         return frozenset({"chrome"})
     if browser_name == "chromium-headless-shell":
         if system_name == "Windows":
@@ -149,13 +171,18 @@ def _expected_chromium_installation_present(browsers_path: str) -> bool:
     expectations = _readiness_expectations()
     if not expectations:
         return False
+    system_name = platform.system()
     for browser_name, directory_name in expectations:
         revision_path = os.path.join(browsers_path, directory_name)
         if not os.path.isdir(revision_path):
             return False
         if not os.path.isfile(os.path.join(revision_path, _INSTALLATION_MARKER_NAME)):
             return False
-        executable_basenames = _executable_basenames_for_browser(browser_name)
+        if system_name == "Darwin":
+            if not _darwin_browser_present(revision_path, browser_name):
+                return False
+            continue
+        executable_basenames = _executable_basenames_for_browser(browser_name, system_name)
         if not _directory_contains_executable(revision_path, executable_basenames):
             return False
     return True
@@ -200,6 +227,7 @@ def prune_stale_browser_directories(*, browsers_path: str) -> BrowserPruneOutcom
         entry_names = []
     removed_directories: list[str] = []
     failed_directories: list[str] = []
+    retained_directories: list[str] = []
     for entry_name in entry_names:
         if not entry_name.startswith(_PRUNE_PREFIXES):
             continue
@@ -207,6 +235,9 @@ def prune_stale_browser_directories(*, browsers_path: str) -> BrowserPruneOutcom
             continue
         entry_path = os.path.join(resolved_root, entry_name)
         if os.path.islink(entry_path) or not os.path.isdir(entry_path):
+            continue
+        if platform.system() == "Windows":
+            retained_directories.append(entry_name)
             continue
         try:
             shutil.rmtree(entry_path)
@@ -216,4 +247,5 @@ def prune_stale_browser_directories(*, browsers_path: str) -> BrowserPruneOutcom
     return BrowserPruneOutcome(
         removed_directories=tuple(removed_directories),
         failed_directories=tuple(failed_directories),
+        retained_directories=tuple(retained_directories),
     )

@@ -3,8 +3,8 @@
 
 @layer pages {
     :where([data-section='modelDetail'], [data-page-scope='modelDetail']).model-detail-container {
-        --model-parameter-sticky-top: calc(var(--page-header-sticky-offset) - var(--layout-section-padding) + var(--space-4));
         --model-parameter-control-width: 12rem;
+        --model-parameter-rail-bleed: var(--layout-container-padding);
 
         .model-parameter-doc-callout {
             display: flex;
@@ -49,16 +49,21 @@
         }
 
         .model-parameter-rail {
-            position: sticky;
-            top: var(--model-parameter-sticky-top);
             display: flex;
             flex-direction: column;
             gap: var(--space-2);
-            max-height: calc(var(--layout-content-height) - var(--model-parameter-sticky-top) - var(--space-8));
+            max-height: calc(var(--layout-content-height) - var(--model-detail-sticky-top) - var(--space-8));
             padding: 0;
             overflow-y: auto;
             overscroll-behavior: contain;
-            transition: top var(--header-fold-duration) var(--header-fold-easing);
+            box-shadow: none;
+            transition: var(--model-detail-sticky-transition), var(--transition-scrollbar-track);
+        }
+
+        @container ui-viewport (width > 1024px) {
+            .model-parameter-rail {
+                max-height: calc(var(--layout-content-height) - var(--page-header-sticky-offset) - var(--space-4) - var(--space-8));
+            }
         }
 
         :is(.model-parameter-rail-views, .model-parameter-rail-groups, .model-parameter-rail-categories) {
@@ -79,6 +84,7 @@
             padding-inline: var(--space-35);
             border-width: 0;
             border-radius: 0;
+            background-image: none;
             text-align: start;
         }
 
@@ -91,7 +97,7 @@
             --ui-button-bg-hover: color-mix(in srgb, var(--sidebar-viewing-bg), var(--glass-surface-interactive-hover));
             --ui-button-border: var(--sidebar-viewing-border-color);
             --ui-button-border-hover: var(--sidebar-viewing-border-color);
-            --ui-button-color: var(--sidebar-viewing-icon-color);
+            --ui-button-color: var(--ui-button-neutral-text-color);
         }
 
         .model-parameter-rail-label {
@@ -117,7 +123,7 @@
 
         .model-parameter-section {
             overflow: hidden;
-            scroll-margin-top: var(--model-parameter-sticky-top);
+            scroll-margin-top: var(--model-detail-sticky-top);
         }
 
         .modeldetail-category-header {
@@ -145,10 +151,15 @@
 
         .model-parameter-item.full-width {
             flex-basis: 100%;
+            flex-wrap: wrap;
         }
 
         .model-parameter-item > .setting-info {
             min-width: 0;
+        }
+
+        .model-parameter-item.full-width > .setting-info {
+            flex: 9999 1 18rem;
         }
 
         .model-parameter-item .setting-label {
@@ -186,7 +197,7 @@
         }
 
         .model-parameter-item.full-width .setting-control {
-            flex: 0 1 28rem;
+            flex: 1 1 28rem;
             align-items: flex-start;
             min-width: 0;
         }
@@ -199,13 +210,9 @@
         :is(input.model-parameter-input, textarea.model-parameter-textarea) {
             background: var(--text-field-bg);
             padding: var(--space-15) var(--space-3);
-            font-size: var(--font-size-sm);
+            font-size: var(--control-font-size);
             color: var(--text-field-color);
             border-color: var(--text-field-border);
-        }
-
-        :is(input.model-parameter-input, textarea.model-parameter-textarea)::placeholder {
-            color: var(--text-field-color);
         }
 
         .model-parameter-textarea {

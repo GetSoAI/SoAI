@@ -52,7 +52,7 @@ def _raise_cancellation_effect_failure(
             raise result
 
 
-async def _cancel_automation_scope(
+async def _cancel_scope(
     *,
     api_dependencies: ApiDependencies,
     context: RequestContext,
@@ -67,8 +67,8 @@ async def _cancel_automation_scope(
         reason=reason,
         cancellation_id=cancellation_id,
         logger=get_logger(LOGGER_NAME),
-        publish_message="Failed to publish automation cancellation.",
-        verify_message="Failed to verify automation cancellation.",
+        publish_message="Failed to publish accepted cancellation scope.",
+        verify_message="Failed to verify accepted cancellation scope.",
         level="warning",
         details={"conv_id": conv_id, "request_id": request_id},
     )
@@ -98,7 +98,6 @@ async def schedule_runtime_cancellation(
     context: RequestContext,
     runtime: AssistantTimelineRuntime,
     automation_run_ids: tuple[str, ...],
-    shell_sessions: tuple[tuple[int, str], ...],
     reason: str,
 ) -> None:
     existing_task = await api_dependencies.chat_stream_registry.cancellation_task_for(
@@ -124,7 +123,7 @@ async def schedule_runtime_cancellation(
         effects.extend(
             _run_cancellation_effect(
                 "chat.stream_cancellation.automation",
-                _cancel_automation_scope(
+                _cancel_scope(
                     api_dependencies=api_dependencies,
                     context=context,
                     cancellation_id=build_automation_run_cancellation_id(run_id),
@@ -134,16 +133,6 @@ async def schedule_runtime_cancellation(
                 ),
             )
             for run_id in automation_run_ids
-        )
-        effects.append(
-            _run_cancellation_effect(
-                "chat.stream_cancellation.shell_cleanup",
-                api_dependencies.mcp_server.cancel_captured_openai_shell_sessions(
-                    user_id=runtime.user_id,
-                    conv_id=runtime.conv_id,
-                    sessions=shell_sessions,
-                ),
-            ),
         )
         results = await asyncio.gather(*effects, return_exceptions=True)
         _raise_cancellation_effect_failure(results)
@@ -169,8 +158,8 @@ async def schedule_captured_cancellation_cleanup(
     conv_id: str,
     request_id: str,
     automation_run_ids: tuple[str, ...],
-    shell_sessions: tuple[tuple[int, str], ...],
     reason: str,
+    agent_cancellation_ids: tuple[str, ...] = (),
 ) -> None:
     existing_task = await api_dependencies.chat_stream_registry.cancellation_task_for(
         user_id=user_id,
@@ -183,28 +172,21 @@ async def schedule_captured_cancellation_cleanup(
     async def cleanup() -> None:
         effects: list[Awaitable[None]] = [
             _run_cancellation_effect(
-                "chat.stream_cancellation.automation_cleanup",
-                _cancel_automation_scope(
+                "chat.stream_cancellation.captured_scope",
+                _cancel_scope(
                     api_dependencies=api_dependencies,
                     context=context,
-                    cancellation_id=build_automation_run_cancellation_id(run_id),
+                    cancellation_id=cancellation_id,
                     reason=reason,
                     conv_id=conv_id,
                     request_id=request_id,
                 ),
             )
-            for run_id in automation_run_ids
+            for cancellation_id in (
+                *agent_cancellation_ids,
+                *(build_automation_run_cancellation_id(run_id) for run_id in automation_run_ids),
+            )
         ]
-        effects.append(
-            _run_cancellation_effect(
-                "chat.stream_cancellation.shell_cleanup",
-                api_dependencies.mcp_server.cancel_captured_openai_shell_sessions(
-                    user_id=user_id,
-                    conv_id=conv_id,
-                    sessions=shell_sessions,
-                ),
-            ),
-        )
         results = await asyncio.gather(*effects, return_exceptions=True)
         _raise_cancellation_effect_failure(results)
 

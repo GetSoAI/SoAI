@@ -1,6 +1,8 @@
 /* SoAI - Selected chat presentation session [frontend/assets/ts/features/chat/chatstreamservice/presentationSession.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isActiveStreamingSession } from '@features/chat/chatstreamservice/activeStreamingSession.ts';
+import { dispatchChatStreamTokenRate, invalidateSessionTokenRates, type TokenRateRecovery } from '@features/chat/chatstreamservice/streamTokenRateState.ts';
 import { WEBSOCKET_EVENT_CONTRACTS } from '@core/realtime/eventcontracts/registry.ts';
 import type { ChatStreamEventEnvelope } from '@core/realtime/eventcontracts/chatStreamEnvelope.ts';
 import { createWebSocketContractBinding, subscribeManagedWebSocketContracts } from '@core/realtime/websocketBatchSubscription.ts';
@@ -54,6 +56,7 @@ class ChatStreamPresentationSession {
     #selectedConversationId: string | null = null;
     #presentationVisible = false;
     #syncGeneration: number = 0;
+    readonly #tokenRateRecovery: TokenRateRecovery = { pending: null, nextAllowedAtMs: 0 };
 
     constructor(options: ChatStreamPresentationSessionOptions) {
         this.#apiClient = options.apiClient;
@@ -86,6 +89,14 @@ class ChatStreamPresentationSession {
             this.#presentationUnsubscribe = subscribeManagedWebSocketContracts({
                 label: 'ChatStreamPresentationSession',
                 events: [
+                    createWebSocketContractBinding({ contract: WEBSOCKET_EVENT_CONTRACTS.lifecycle.disconnected, handler: () => this.#handleDisconnected() }),
+                    createWebSocketContractBinding({
+                        contract: WEBSOCKET_EVENT_CONTRACTS.chatStream.tokenRate,
+                        handler: (envelope) => {
+                            if (this.#presentationInterestToken === null || envelope.convId !== this.#selectedConversationId) return;
+                            dispatchChatStreamTokenRate({ envelope, sessions: this.#sessions, runtime: this.#runtime, requestDispositions: this.#requestDispositions, recovery: this.#tokenRateRecovery, sync: () => this.#syncSelectedConversation() });
+                        }
+                    }),
                     createWebSocketContractBinding({
                         contract: WEBSOCKET_EVENT_CONTRACTS.chatStream.timeline,
                         handler: (envelope) => this.#handleTimelineEvent(envelope)
@@ -129,6 +140,10 @@ class ChatStreamPresentationSession {
         this.#presentationVisible = presentationVisible;
         this.#syncGeneration += 1;
         this.#activeStatusReconciliation.stop(selectionChanged ? 'chat-stream-presentation-selection-changed' : 'chat-stream-presentation-visibility-changed');
+        if (selectionChanged) {
+            this.#tokenRateRecovery.pending = null;
+            this.#tokenRateRecovery.nextAllowedAtMs = 0;
+        }
         if (selectionChanged && previousConversationId !== null) {
             this.#activeStatusSyncRunner.cancelPresentationSync(previousConversationId);
             this.#followerCoordinator?.disposeConversation(previousConversationId);
@@ -160,7 +175,7 @@ class ChatStreamPresentationSession {
             this.#presentationInterests.updateChatPresentationInterest(this.#presentationInterestToken, normalizedConversationId);
         }
         const session = this.#sessions.get(normalizedConversationId);
-        if (session?.active && session.status === 'streaming' && session.countsAsStreaming) {
+        if (session && isActiveStreamingSession(session)) {
             this.#runtime.notify(session, { type: 'replay' });
         }
         terminateHandledPromise(this.handleConnected());
@@ -184,6 +199,17 @@ class ChatStreamPresentationSession {
 
     syncActiveStatusReconciliation(): void {
         this.#activeStatusReconciliation.sync();
+    }
+
+    #handleDisconnected(): void {
+        this.#syncGeneration += 1;
+        this.#activeStatusReconciliation.stop('chat-stream-disconnected');
+        for (const session of this.#sessions.values()) {
+            if (!session.active || session.status !== 'streaming') continue;
+            session.assistantMessage.streamWaitTimingRecovery = this.#syncGeneration;
+            this.#runtime.notify(session, { type: 'timeline-event' });
+        }
+        invalidateSessionTokenRates(this.#sessions, this.#runtime);
     }
 
     async handleConnected(): Promise<void> {

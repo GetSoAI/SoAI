@@ -1,7 +1,7 @@
 /* SoAI - Metrics page controls controller [frontend/assets/ts/pages/metrics/controllers/page/metricsPageControlsController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { RequestDistributionStorage } from '@core/models/requestDistributionRendering.ts';
+import type { SelectionStorage } from '@core/storage/storedCycle.ts';
 import { requirePageControlsStorage, type PageControlsStorage, type PageControlsStorageInput } from '@core/pagecontrols/storageController.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { MetricsPageControlState } from '@core/storage/types.ts';
@@ -15,7 +15,7 @@ interface MetricsPageControlsStorageCandidate {
     setPageControlState?: CallableFunction;
 }
 
-type MetricsPageControlsStorage = RequestDistributionStorage | MetricsPageControlsStorageCandidate | PageControlsStorageInput;
+type MetricsPageControlsStorage = SelectionStorage | MetricsPageControlsStorageCandidate | PageControlsStorageInput;
 
 interface MetricsPageControlHost {
     storage: MetricsPageControlsStorage;

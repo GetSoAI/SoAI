@@ -9,7 +9,6 @@ import { readNullableTrimmedStringValue, readRequiredBooleanValue } from '@core/
 interface BackendUpdateAccess {
     canAdminister: boolean;
     online: boolean;
-    restartPending: boolean;
     catalogFresh: boolean;
     operationActive: boolean;
 }
@@ -38,7 +37,7 @@ const decodePluginBackendUpdate = <T>(value: T): PluginBackendUpdateAdvisory => 
 
 const hasPluginBackendUpdate = (plugin: PluginRecord): boolean => plugin.backendUpdate?.status === 'update_available';
 
-const canCheckPluginBackend = (access: BackendUpdateAccess): boolean => access.canAdminister && access.online && !access.restartPending && access.catalogFresh && !access.operationActive;
+const canCheckPluginBackend = (access: BackendUpdateAccess): boolean => access.canAdminister && access.online && access.catalogFresh && !access.operationActive;
 
 const canUpdatePluginBackend = (plugin: PluginRecord, access: BackendUpdateAccess): boolean => (plugin.backendUpdate === undefined ? plugin.capabilities?.supportsBackendInstallation === true : plugin.backendUpdate.canUpdate) && canCheckPluginBackend(access);
 

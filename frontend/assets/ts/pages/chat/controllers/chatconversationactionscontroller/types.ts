@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { PresentationOwner } from '@core/routing/router/types.ts';
-import type { ChatParameters, ComposerDraftTransferMode, Conversation, LoadConversationMessagesOptions, MessageCursor } from '@features/chat/public.ts';
-import type { ChatConcurrencyController } from '@pages/chat/controllers/page/concurrency/ChatConcurrencyController.ts';
+import type { ChatParameters, ChatUIManager, ComposerDraftTransferMode, Conversation, LoadConversationMessagesOptions, MessageCursor } from '@features/chat/public.ts';
+import type { ChatConcurrencyController, ConversationActivationSnapshot } from '@pages/chat/controllers/page/concurrency/ChatConcurrencyController.ts';
 import type { ChatConversationSettingsManagerContract, ConversationDeleteFallbackSnapshot } from '@pages/chat/controllers/chatconversationactionscontroller/contracts.ts';
+import type { ChatConversationRenderOptions } from '@pages/chat/controllers/chatpage/conversations/contracts.ts';
 import type { SelectedConversationHydrationState } from '@pages/chat/state/chatConversationHydrationState.ts';
-import type { ChatConversationRenameState } from '@pages/chat/state/chatConversationRenameState.ts';
+import type { ChatConversationRenameState, ParticipantTitle } from '@pages/chat/state/chatConversationRenameState.ts';
 import type { PageFeedbackOwnerHost } from '@core/routing/pages/basepagecore/PageFeedback.ts';
 
 interface ConversationManager {
@@ -38,6 +39,7 @@ interface StorageManager {
 
 interface UiManager {
     beginConversationTransition: (transitionId: number) => void;
+    setConversationTransitionContentPhase: ChatUIManager['setConversationTransitionContentPhase'];
     completeConversationTransition: (transitionId: number) => void;
     isConversationTransitionActive: () => boolean;
     setAutoScrollEnabled: (enabled: boolean) => void;
@@ -57,6 +59,7 @@ interface ComposerDraftManager {
 
 interface MessageDeleteManager {
     resumePausedDeletesForConversation(conversation: Conversation): void;
+    forgetConversationRendering(conversationId: string): void;
 }
 
 interface ConversationActionsStateAccess {
@@ -75,6 +78,7 @@ interface ConversationActionsStateAccess {
     getSidebarOpen: () => boolean;
     setSidebarOpen: (open: boolean) => void;
     getViewportWidth: () => number;
+    participantTitle?(key?: string): ParticipantTitle | null;
     getConversationRenameState: () => ChatConversationRenameState | null;
     setConversationRenameState: (renameState: ChatConversationRenameState | null) => void;
 }
@@ -96,7 +100,7 @@ interface ConversationActionsRenderPort {
     refreshConversationListAndHeader: () => Promise<void>;
     renderConversationList: () => Promise<void>;
     revealConversationInList: (conversationId: string) => Promise<boolean>;
-    renderCurrentConversation: () => Promise<void>;
+    renderCurrentConversation: (options?: ChatConversationRenderOptions) => Promise<void>;
     flushDOMUpdates: () => void;
     invalidateChatMarkup: (scope: 'current' | 'list' | 'both') => void;
     updateModelUI: () => void;
@@ -107,6 +111,9 @@ interface ConversationActionsRenderPort {
 }
 
 interface ConversationActionsNavigationPort {
+    openRecipient?(key: string): Promise<void> | undefined;
+    canLeaveRecipient?(): Promise<boolean> | undefined;
+    leaveRecipient?(signal: AbortSignal): Promise<void> | undefined;
     replaceConversationRoute: (conversationId: string | null, options?: { signal?: AbortSignal | null }) => Promise<void>;
     captureConversationDeleteFallbackSnapshot: (activeConversationId: string | null) => ConversationDeleteFallbackSnapshot;
     resolveConversationDeleteFallbackId: (snapshot: ConversationDeleteFallbackSnapshot, deletedConversationIds: ReadonlySet<string>) => string | null;
@@ -130,6 +137,7 @@ interface ChatConversationActionsControllerRuntime {
     getComposerDraftManager(): ComposerDraftManager | null;
     getMessageDeleteManager(): MessageDeleteManager | null;
     concurrencyScope: ChatConcurrencyController;
+    pendingConversationExit: { activation: ConversationActivationSnapshot; destinationId: string | null } | null;
 }
 
 export type { ChatConversationActionsControllerRuntime, ChatConversationSettingsManager, ChatStreamingController, ComposerDraftManager, ConversationActionsHost, ConversationActionsStateAccess, ConversationManager, MessageDeleteManager, StorageManager, UiManager };

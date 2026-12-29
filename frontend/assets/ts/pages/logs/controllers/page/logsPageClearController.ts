@@ -16,7 +16,7 @@ export type LogsPageClearControllerDependencies = {
 };
 
 export const clearLogsPage = (dependencies: LogsPageClearControllerDependencies): void => {
-    dependencies.logView.reset();
+    dependencies.logView.clear();
     if (dependencies.output) {
         dependencies.replaceElementContent(dependencies.output, dependencies.doc.createDocumentFragment(), { escape: false });
     }

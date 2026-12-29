@@ -1,18 +1,27 @@
 /* SoAI - Chat page current conversation state controller [frontend/assets/ts/pages/chat/controllers/page/renderer/currentConversationStateController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { syncHeaderSearchVisibility } from '@pages/chat/controllers/chatUiBehaviors.ts';
+import { focusComposerBeforeRemovingDeleteControl } from '@pages/chat/controllers/page/renderer/ConversationMessageDomReconcileController.ts';
+import { setConversationRenderCacheSignature } from '@pages/chat/state/ChatViewStateManager.ts';
+import { requireClosestElement } from '@core/dom/attributes.ts';
 import { i18n } from '@core/i18n/index.ts';
+import { EMPTY_UI_HTML } from '@core/security/uiHtml.ts';
 import { requestPresenceEnter } from '@core/animations/presence/public.ts';
+import { renderContentImmediately, transitionContentElements } from '@core/animations/contentFadeTransition.ts';
+import { isReducedAnimationScope } from '@core/animations/speed.ts';
 import { normalizeColor } from '@core/ui/colorToolkitBase.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import { CHAT_SELECTORS, normalizeConversationId, normalizeMessageDomId, requireConversationId, resolveConversationDisplayTitleFromConversation, type Conversation } from '@features/chat/public.ts';
 import type { ChatCurrentConversationRenderDependencies, ConversationRenderCache } from '@pages/chat/controllers/page/renderer/contracts.ts';
 import { getEmptyStateHTML, initializeEmptyStateNav } from '@pages/chat/controllers/page/renderer/emptyState.ts';
-import { getSelectedConversationErrorStateHTML, getSelectedConversationLoadingStateHTML } from '@pages/chat/controllers/page/renderer/selectedConversationState.ts';
+import { getSelectedConversationErrorStateHTML } from '@pages/chat/controllers/page/renderer/selectedConversationState.ts';
 
 type ConversationRenderViewState = ConversationRenderCache['viewState'];
+type ConversationTitleRenderDependencies = Pick<ChatCurrentConversationRenderDependencies, 'conversationState' | 'viewState' | 'pageDom' | 'presentation'>;
+const conversationTitleStates = new WeakMap<HTMLElement, { signature: string; rendered: boolean }>();
 
-const resolveCurrentConversationKey = (host: ChatCurrentConversationRenderDependencies, conversation: Conversation | null): string => {
+const resolveCurrentConversationKey = (host: Pick<ChatCurrentConversationRenderDependencies, 'conversationState'>, conversation: Conversation | null): string => {
     if (conversation) {
         return requireConversationId(conversation.id, 'Conversation');
     }
@@ -24,7 +33,7 @@ const resolveCurrentConversationKey = (host: ChatCurrentConversationRenderDepend
     return normalizedConversationId ? normalizedConversationId : '';
 };
 
-const syncConversationTitleIndicator = (host: ChatCurrentConversationRenderDependencies, inputArguments: { titleElement: HTMLElement; selector: string; visible: boolean; iconName: IconName }): void => {
+const syncConversationTitleIndicator = (host: ConversationTitleRenderDependencies, inputArguments: { titleElement: HTMLElement; selector: string; visible: boolean; iconName: IconName }): void => {
     const indicator = host.pageDom.optional(inputArguments.selector, inputArguments.titleElement);
     if (!(indicator instanceof HTMLElement)) {
         return;
@@ -35,16 +44,17 @@ const syncConversationTitleIndicator = (host: ChatCurrentConversationRenderDepen
     }
 };
 
-const syncCurrentConversationTitleUi = (host: ChatCurrentConversationRenderDependencies, conversation: Conversation | null): void => {
+const syncCurrentConversationTitleUi = (host: ConversationTitleRenderDependencies, conversation: Conversation | null): void => {
     const titleElement = host.pageDom.optional(CHAT_SELECTORS.CONVERSATION_TITLE);
     const titleInputElement = host.pageDom.optional(CHAT_SELECTORS.CONVERSATION_TITLE_INPUT);
     const saveButton = host.pageDom.optional('.conversation-title-save-btn');
     const cancelButton = host.pageDom.optional('.conversation-title-cancel-btn');
-    const pageHeaderActions = host.pageDom.optional('.page-actions__menu');
+    const pageHeaderActions = host.pageDom.optional('.chat-header-overflow .page-actions__menu');
     const pageHeaderOverflowTrigger = host.pageDom.optional('.chat-header-overflow > .page-actions__trigger');
     const renameState = host.conversationState.conversationRenameState;
-    const isEditing = Boolean(renameState && renameState.scope === 'header' && renameState.conversationId === host.conversationState.currentConversationId);
-    const canFind = conversation !== null && host.viewState.conversationRenderCache?.viewState === 'messages' && host.viewState.conversationRenderCache.conversationKey === conversation.id;
+    const person = host.conversationState.peopleSession?.transcript.thread;
+    const isEditing = Boolean(renameState && renameState.scope === 'header' && renameState.conversationId === (person ? 'people:' + person.id : host.conversationState.currentConversationId));
+    const canFind = Boolean(person) || (conversation !== null && host.viewState.conversationRenderCache?.viewState === 'messages' && host.viewState.conversationRenderCache.conversationKey === conversation.id);
     const isFinding = canFind && !isEditing && host.viewState.conversationFindOpen;
     const findSlot = host.pageDom.optional('.conversation-find');
     const wasFinding = findSlot !== null && !findSlot.classList.contains('u-hidden');
@@ -53,14 +63,21 @@ const syncCurrentConversationTitleUi = (host: ChatCurrentConversationRenderDepen
         button.setAttribute('aria-pressed', isFinding ? 'true' : 'false');
     }
     findSlot?.classList.toggle('u-hidden', !isFinding);
-    const titleValue = conversation ? resolveConversationDisplayTitleFromConversation(conversation, i18n.t('chat.conversation.untitled')) : i18n.t('chat.conversation.newTitle');
+    syncHeaderSearchVisibility(host.pageDom);
+    for (const control of host.pageDom.query('.chat-header-actions .page-actions__item:not(.configuration-toggle-btn, .export-btn, .chat-composer-overflow-action)')) {
+        control.toggleAttribute('hidden', host.conversationState.peopleThreadId !== null);
+    }
+    const titleValue = person ? (person.title ?? person.username ?? i18n.t('chat.people.deletedAccount')) : conversation ? resolveConversationDisplayTitleFromConversation(conversation, i18n.t('chat.conversation.untitled')) : i18n.t('chat.conversation.newTitle');
 
     if (titleElement instanceof HTMLElement) {
         if (!isEditing && !isFinding && !wasFinding && titleElement.classList.contains('u-hidden')) {
             requestPresenceEnter(titleElement, false);
         }
         titleElement.classList.toggle('u-hidden', isEditing || isFinding);
-        if (!isEditing) {
+        const titleSignature = JSON.stringify([resolveCurrentConversationKey(host, conversation), titleValue, conversation?.isAutomation === true, conversation?.isMessaging === true, conversation?.isArchived === true]);
+        const previousTitleState = conversationTitleStates.get(titleElement);
+        const titleState = { signature: titleSignature, rendered: false };
+        const renderTitle = (): void => {
             const titleText = host.pageDom.optional('.conversation-title-text', titleElement);
             syncConversationTitleIndicator(host, { titleElement, selector: '.conversation-title-automation-indicator', visible: conversation?.isAutomation === true, iconName: 'clock' });
             syncConversationTitleIndicator(host, { titleElement, selector: '.conversation-title-messaging-indicator', visible: conversation?.isMessaging === true && conversation?.isAutomation !== true, iconName: 'send' });
@@ -69,6 +86,20 @@ const syncCurrentConversationTitleUi = (host: ChatCurrentConversationRenderDepen
                 host.pageDom.updateText(titleText, titleValue);
             } else {
                 host.pageDom.updateText(titleElement, titleValue);
+            }
+            titleState.rendered = true;
+        };
+        if (previousTitleState?.signature !== titleSignature || isEditing || isFinding) {
+            conversationTitleStates.set(titleElement, titleState);
+            const transition = { elements: [titleElement], render: renderTitle, subtree: false, holdEmptyFrame: true };
+            if (previousTitleState === undefined || isEditing || isFinding || isReducedAnimationScope(titleElement)) renderContentImmediately(transition);
+            else transitionContentElements(transition);
+        } else if (previousTitleState.rendered) {
+            for (const indicator of host.pageDom.query('.conversation-title-automation-indicator, .conversation-title-messaging-indicator, .conversation-title-archive-indicator', titleElement)) {
+                if (indicator.childNodes.length === 0) {
+                    renderTitle();
+                    break;
+                }
             }
         }
     }
@@ -110,26 +141,6 @@ const getOrCreateConversationRenderCache = (host: ChatCurrentConversationRenderD
     return next;
 };
 
-const setConversationRenderCacheSignature = (inputArguments: { cache: ConversationRenderCache; domId: string; signature: string | null }): void => {
-    if (inputArguments.signature !== null) {
-        inputArguments.cache.renderSignatureByDomId.set(inputArguments.domId, inputArguments.signature);
-        return;
-    }
-    inputArguments.cache.renderSignatureByDomId.delete(inputArguments.domId);
-};
-
-const deleteConversationRenderCacheSignature = (cache: ConversationRenderCache, domId: string): void => {
-    cache.renderSignatureByDomId.delete(domId);
-};
-
-const migrateConversationRenderCacheSignature = (inputArguments: { cache: ConversationRenderCache; previousDomId: string; nextDomId: string }): void => {
-    const signature = inputArguments.cache.renderSignatureByDomId.get(inputArguments.previousDomId) ?? null;
-    deleteConversationRenderCacheSignature(inputArguments.cache, inputArguments.previousDomId);
-    if (signature !== null) {
-        inputArguments.cache.renderSignatureByDomId.set(inputArguments.nextDomId, signature);
-    }
-};
-
 const replaceConversationRenderCacheIndex = (inputArguments: { cache: ConversationRenderCache; domIdsInOrder: string[]; signatures: ReadonlyMap<string, string> }): void => {
     inputArguments.cache.domIdsInOrder = [...inputArguments.domIdsInOrder];
     inputArguments.cache.renderSignatureByDomId.clear();
@@ -151,22 +162,10 @@ const updateConversationRenderCacheEntry = (inputArguments: { cache: Conversatio
     });
 };
 
-const clearStaleCurrentConversationStatusNodes = (container: Element): boolean => {
-    let removed = false;
-    for (const child of Array.from(container.children)) {
-        if (!(child instanceof HTMLElement)) {
-            continue;
-        }
-        if (!child.classList.contains('chat-page-empty-state')) {
-            continue;
-        }
-        child.remove();
-        removed = true;
-    }
-    return removed;
-};
-
 const resolveRenderedCurrentConversationStatus = (container: Element): 'empty' | 'loading' | 'error' | null => {
+    if (container.children.length === 0) {
+        return 'loading';
+    }
     if (container.children.length !== 1) {
         return null;
     }
@@ -174,14 +173,7 @@ const resolveRenderedCurrentConversationStatus = (container: Element): 'empty' |
     if (!(child instanceof HTMLElement) || !child.classList.contains('chat-page-empty-state')) {
         return null;
     }
-    const state = child.getAttribute('data-state');
-    if (state === 'loading') {
-        return 'loading';
-    }
-    if (state === 'error') {
-        return 'error';
-    }
-    return 'empty';
+    return child.getAttribute('data-state') === 'error' ? 'error' : 'empty';
 };
 
 const renderCurrentConversationStatusState = (host: ChatCurrentConversationRenderDependencies, inputArguments: { container: Element; previousCache: ConversationRenderCache | null; selectedConversationState: 'empty' | 'loading' | 'error'; conversationKey: string }): boolean => {
@@ -198,12 +190,13 @@ const renderCurrentConversationStatusState = (host: ChatCurrentConversationRende
         return false;
     }
 
+    if (inputArguments.selectedConversationState === 'empty' && inputArguments.previousCache?.conversationKey === inputArguments.conversationKey) focusComposerBeforeRemovingDeleteControl(inputArguments.container);
     host.emptyState.dispose();
     host.viewState.conversationRenderCache = createConversationRenderCache({
         conversationKey: inputArguments.conversationKey,
         viewState: inputArguments.selectedConversationState
     });
-    host.pageDom.updateHtml(inputArguments.container, inputArguments.selectedConversationState === 'empty' ? getEmptyStateHTML(host) : inputArguments.selectedConversationState === 'loading' ? getSelectedConversationLoadingStateHTML(host) : getSelectedConversationErrorStateHTML(host), { escape: false });
+    host.pageDom.updateHtml(inputArguments.container, inputArguments.selectedConversationState === 'empty' ? getEmptyStateHTML(host) : inputArguments.selectedConversationState === 'loading' ? EMPTY_UI_HTML : getSelectedConversationErrorStateHTML(host), { escape: false });
     if (inputArguments.selectedConversationState === 'empty') {
         initializeEmptyStateNav(host, inputArguments.container);
     }
@@ -235,7 +228,7 @@ const finalizeCurrentConversationUi = (
 };
 
 const syncCurrentConversationColorAttribute = (host: ChatCurrentConversationRenderDependencies, container: Element, conversation: Conversation | null): void => {
-    host.pageDom.setDataAttribute(container, 'conversationColor', conversation ? normalizeColor(conversation.color) : null);
+    host.pageDom.setDataAttribute(requireClosestElement(container, '.chat-messages-area-shell', 'Conversation color'), 'conversationColor', conversation ? normalizeColor(conversation.color) : null);
 };
 
-export { clearStaleCurrentConversationStatusNodes, createConversationRenderCache, deleteConversationRenderCacheSignature, finalizeCurrentConversationUi, getOrCreateConversationRenderCache, migrateConversationRenderCacheSignature, renderCurrentConversationStatusState, replaceConversationRenderCacheIndex, resolveCurrentConversationKey, setConversationRenderCacheSignature, syncCurrentConversationColorAttribute, syncCurrentConversationTitleUi, updateConversationRenderCacheEntry };
+export { createConversationRenderCache, finalizeCurrentConversationUi, getOrCreateConversationRenderCache, renderCurrentConversationStatusState, replaceConversationRenderCacheIndex, resolveCurrentConversationKey, syncCurrentConversationColorAttribute, syncCurrentConversationTitleUi, updateConversationRenderCacheEntry };

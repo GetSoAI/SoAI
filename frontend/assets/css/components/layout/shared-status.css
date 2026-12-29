@@ -52,8 +52,10 @@
             background-color var(--transition-slow);
     }
 
-    .progress-bar--continuous .progress-fill:not(.hardware-network-bar-fill),
+    .progress-bar .progress-fill:not(.hardware-network-bar-fill),
+    .rag-document-progress-bar,
     .ui-collection-card__status-line:not(.ui-collection-card__status-line--progress),
+    .ui-collection-card__status-line--slide::after,
     .ui-collection-card__status-line--progress::after,
     .hardware-widget__bottom-bar,
     .section-status-line {
@@ -68,13 +70,6 @@
         transition:
             transform var(--transition-fast),
             filter var(--transition-fast);
-    }
-    .loading-safe {
-        transform: scale(1.02);
-        box-shadow: 0 0 8px color-mix(in srgb, var(--feedback-success-highlight) 30%, transparent);
-        transition:
-            transform var(--duration-800) var(--ease-in-out),
-            box-shadow var(--duration-800) var(--ease-in-out);
     }
     .error {
         border-color: var(--status-red);

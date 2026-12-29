@@ -22,6 +22,7 @@ from features.agent.runtime.streaming_inference_runner import (
     INFERENCE_ADMISSION_UNAVAILABLE_ERROR_TYPE,
 )
 from features.agent.runtime.tool_image_relay_messages import (
+    has_tool_image_relay_message,
     is_tool_image_relay_message,
 )
 from features.agent.runtime.turn_loop_models import TurnLoopInferenceResult
@@ -207,14 +208,33 @@ def _has_trailing_tool_image_relay_message(
 ) -> bool:
     if not message_history:
         return False
-    return is_tool_image_relay_message(message_history[-1])
+    return has_tool_image_relay_message(message_history[-1:])
 
 
 def _drop_trailing_tool_image_relay_message(
     message_history: list[JSONDict],
 ) -> int:
-    removed = 0
-    while message_history and is_tool_image_relay_message(message_history[-1]):
-        message_history.pop()
-        removed += 1
-    return removed
+    replaced = 0
+    for index in range(len(message_history) - 1, -1, -1):
+        original = message_history[index]
+        if not is_tool_image_relay_message(original):
+            break
+        if not has_tool_image_relay_message([original]):
+            continue
+        content = original.get("content")
+        if not isinstance(content, list):
+            continue
+        message = dict(original)
+        preserved = [
+            part for part in content if isinstance(part, dict) and part.get("type") != "image_url"
+        ]
+        preserved.append(
+            {
+                "type": "text",
+                "text": "Visual inspection was unavailable because the selected model rejected image input. Tool results remain available. For a saved Studio image, use read_image with its studio_task identity and a vision-capable model.",
+            }
+        )
+        message["content"] = preserved
+        message_history[index] = message
+        replaced += 1
+    return replaced

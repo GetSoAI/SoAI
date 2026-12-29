@@ -136,11 +136,13 @@
 
     :where(.chat-container) .chat-search-container {
         display: flex;
+        position: relative;
+        z-index: var(--z-above-sibling);
         flex-direction: row;
         align-items: center;
-        gap: var(--space-3);
-        padding: 0 var(--space-4);
-        min-height: calc(1rem + var(--control-height) + 0.75rem);
+        gap: var(--control-action-gap);
+        padding: var(--layout-chat-header-padding);
+        min-height: var(--chat-sidebar-header-height);
         flex-shrink: 0;
         background: var(--chat-sidebar-strip-background);
         border-bottom: var(--border-width-1) solid var(--glass-border-strong);
@@ -159,6 +161,8 @@
 
     :where(.chat-container) .favorite-toggle-btn.is-active,
     :where(.chat-container) .header-favorite-btn.is-active {
+        --surface-lighting-color: var(--status-red);
+        --surface-lighting-tint-strength: 65%;
         --ui-button-border: var(--status-red);
         --ui-button-border-hover: var(--status-red-hover);
         --ui-button-color: var(--status-red);
@@ -182,37 +186,35 @@
     }
 
     .agent-mode-cycle-btn[data-agent-mode='chat'] {
-        border-color: color-mix(in srgb, var(--ui-button-border) var(--control-button-border-strength), transparent);
         background-color: var(--ui-button-bg);
     }
 
     .agent-mode-cycle-btn[data-agent-mode='chat']:is(:hover, :focus-visible) {
-        border-color: color-mix(in srgb, var(--ui-button-border-hover) var(--control-button-border-strength), transparent);
         background-color: var(--ui-button-bg-hover);
+    }
+
+    .agent-mode-cycle-btn:is([data-agent-mode='plan'], [data-agent-mode='execute']) {
+        --surface-lighting-color: var(--agent-mode-color);
+        --surface-lighting-tint-strength: 65%;
+        --ui-button-border: var(--agent-mode-color);
+        --ui-button-border-hover: var(--agent-mode-color);
+        --control-button-border-hover-strength: var(--control-button-border-tinted-hover-strength);
+
+        color: color-mix(in srgb, var(--agent-mode-color) 80%, var(--text-primary) 20%);
+        background-color: color-mix(in srgb, var(--agent-mode-color) 10%, var(--ui-button-surface-strong));
     }
 
     .agent-mode-cycle-btn[data-agent-mode='plan'] {
         --agent-mode-color: var(--accent-purple);
-        color: color-mix(in srgb, var(--agent-mode-color) 80%, var(--text-primary) 20%);
-        border-color: color-mix(in srgb, var(--agent-mode-color) 45%, var(--glass-border-strong));
-        background-color: color-mix(in srgb, var(--agent-mode-color) 10%, var(--ui-button-surface-strong));
     }
 
     .agent-mode-cycle-btn[data-agent-mode='execute'] {
         --agent-mode-color: var(--status-orange);
-        color: color-mix(in srgb, var(--agent-mode-color) 80%, var(--text-primary) 20%);
-        border-color: color-mix(in srgb, var(--agent-mode-color) 45%, var(--glass-border-strong));
-        background-color: color-mix(in srgb, var(--agent-mode-color) 10%, var(--ui-button-surface-strong));
     }
 
     .agent-mode-cycle-btn:is([data-agent-mode='plan'], [data-agent-mode='execute']):is(:hover, :focus-visible) {
         color: color-mix(in srgb, var(--agent-mode-color) 92%, var(--text-primary) 8%);
-        border-color: color-mix(in srgb, var(--agent-mode-color) 65%, var(--glass-border-strong));
         background-color: color-mix(in srgb, var(--agent-mode-color) 16%, var(--ui-button-surface-strong));
-    }
-
-    :where(.chat-container) .chat-header-overflow:not(.page-actions--dropdown) .page-actions__menu {
-        gap: var(--header-button-gap);
     }
 
     :where(.chat-container) .chat-header-overflow:not(.page-actions--dropdown) .configuration-toggle-btn--dropdown {
@@ -245,16 +247,16 @@
         display: none;
     }
 
-    :where(.chat-container) .chat-header-overflow.page-actions--dropdown .page-actions__menu--open .chat-action-label {
-        display: inline-flex;
-        flex: 1;
-        min-width: 0;
-        font-size: var(--font-size-sm);
-        font-weight: 500;
-        line-height: 1.2;
-        margin-inline-start: var(--space-2);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+    .configuration-toggle-btn.is-active {
+        --ui-button-border: var(--glass-border-strong);
+        --ui-button-color: var(--ui-button-color-hover);
+        --ui-button-bg: var(--glass-surface-hover);
+
+        border-color: color-mix(in srgb, var(--ui-button-border) var(--control-button-border-strength), transparent);
+        background-color: var(--ui-button-bg);
+        -webkit-backdrop-filter: var(--glass-blur-base);
+
+        backdrop-filter: var(--glass-blur-base);
+        box-shadow: var(--glass-shadow-base);
     }
 }

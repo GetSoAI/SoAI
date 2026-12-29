@@ -22,6 +22,31 @@
             "npm": "10.9.8"
         },
         "regression_source": "frontend_check/verification_tests/dependency_patch_evidence.mjs",
-        "regression_sha256": "58ff3d28934e058d834023a1221eebad3353e11688828eff7b29d278ed55a001"
+        "regression_sha256": "95a42bde01c10fa1828dd570c4117b19e85139105d4d1e6ded4a87a95d2c3c7e"
+    },
+    {
+        "name": "picomatch",
+        "ecosystem": "npm",
+        "upstream_version": "4.0.7",
+        "version": "4.0.8+soai.1",
+        "source_url": "https://registry.npmjs.org/picomatch/-/picomatch-4.0.7.tgz",
+        "source_filename": "picomatch-4.0.7.tgz",
+        "source_sha256": "697b463be3cdbd9ffc8f4194fd5019a69ddf95875fb703d78b2b115cc9e740a8",
+        "patch": "frontend/vendor/security/picomatch-4.0.7.diff",
+        "patch_sha256": "b735b33454cefed83296bc2a469b972f8d4b60dd7d082bc8aca4bd562cb270e0",
+        "artifact_filename": "picomatch-4.0.8+soai.1.tgz",
+        "artifact_sha256": "82ada0ec4ca2595aa66e28d3dd69fcb94a3b3acd92f8d9339e05efd46ce519ea",
+        "files": {
+            "lib/parse.js": "9bd315f0306e4c0caeb271b0419bb72605b03cd013c1793b1c9941b62d4736db",
+            "package.json": "cf8948673a784c1a7126f4040e3c20574cab3c2c9ed1bfc37f6f14c3112d8ff4"
+        },
+        "corrected_advisories": ["GHSA-fc5q-39xc-vjpf"],
+        "builder_sha256": "2ab1d4b8878d10cdf25b40ee1f04c361065a9abdc9215374d9a77999cec9fb75",
+        "build_tools": {
+            "python": "3.13.12",
+            "npm": "10.9.8"
+        },
+        "regression_source": "frontend_check/verification_tests/dependency_patch_evidence.mjs",
+        "regression_sha256": "95a42bde01c10fa1828dd570c4117b19e85139105d4d1e6ded4a87a95d2c3c7e"
     }
 ]

@@ -1,12 +1,14 @@
 /* SoAI - Chat feature render image figure [frontend/assets/ts/features/chat/message/messageview/renderImageFigure.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { ContentPreviewShareSource } from '@core/ui/modals/contentpreview/types.ts';
 import { i18n } from '@core/i18n/index.ts';
 import type { InlineMediaOpenAction } from '@features/chat/message/enhancers/inlineMultimediaCardTypes.ts';
 import { renderChatMultimediaPreviewActionAttributes, resolveChatMultimediaPreviewSourceReferenceForUrl } from '@features/chat/message/multimediaPreviewDataset.ts';
 import type { ChatMessageRenderHost } from '@features/chat/message/messageview/types.ts';
 
 interface ImageFigureRenderInput {
+    shareSource?: ContentPreviewShareSource | null;
     allowEmptyLabel?: boolean;
     className?: string;
     contentLength?: number | null;
@@ -41,6 +43,7 @@ const renderImageFigure = (host: ChatMessageRenderHost, input: ImageFigureRender
         contentType: input.contentType ?? null,
         contentLength: input.contentLength ?? null,
         sourceReference: resolveChatMultimediaPreviewSourceReferenceForUrl(sanitizedUrl),
+        shareSource: input.shareSource ?? null,
         requireMetadata: false
     };
     const actionAttributes = renderChatMultimediaPreviewActionAttributes(openAction);

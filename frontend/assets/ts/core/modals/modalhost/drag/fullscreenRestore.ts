@@ -1,8 +1,8 @@
 /* SoAI - Shared modals fullscreen restore [frontend/assets/ts/core/modals/modalhost/drag/fullscreenRestore.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
 import { dom } from '@core/dom/dom.ts';
+import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
 import { MODAL_HEADER_FULLSCREEN_SELECTOR } from '@core/modals/headerButtons.ts';
 import type { ModalHostState } from '@core/modals/modalhost/contracts.ts';
 import { clampPosition } from '@core/modals/modalhost/effects.ts';
@@ -28,11 +28,9 @@ const startRestoreFromFullscreen = (state: ModalHostState, id: string, dragState
 
     const restoredWidth = Math.max(fullscreenState.previousSize.width, MIN_MODAL_SIZE);
     const restoredHeight = Math.max(fullscreenState.previousSize.height, MIN_MODAL_SIZE);
-    const fullscreenRect = measureLayoutBox(dragState.modalContent);
-    const fullscreenWidth = Math.max(fullscreenRect.width, MIN_MODAL_SIZE);
-    const fullscreenHeight = Math.max(fullscreenRect.height, MIN_MODAL_SIZE);
-    const mappedOffsetX = clampNumber((pointerOffset(point.clientX, fullscreenRect.left, fullscreenWidth) * restoredWidth) / fullscreenWidth, 0, restoredWidth);
-    const mappedOffsetY = clampNumber((pointerOffset(point.clientY, fullscreenRect.top, fullscreenHeight) * restoredHeight) / fullscreenHeight, 0, restoredHeight);
+    const paintedFullscreenRect = measureLayoutBox(dragState.modalContent);
+    const mappedOffsetX = clampNumber((pointerOffset(point.clientX, paintedFullscreenRect.left, paintedFullscreenRect.width) * restoredWidth) / Math.max(paintedFullscreenRect.width, MIN_MODAL_SIZE), 0, restoredWidth);
+    const mappedOffsetY = clampNumber((pointerOffset(point.clientY, paintedFullscreenRect.top, paintedFullscreenRect.height) * restoredHeight) / Math.max(paintedFullscreenRect.height, MIN_MODAL_SIZE), 0, restoredHeight);
     const targetPosition = calculateModalPositionFromClientRect({
         content: dragState.modalContent,
         left: point.clientX - mappedOffsetX,

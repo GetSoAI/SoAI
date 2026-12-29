@@ -15,5 +15,3 @@ export const SETTINGS_SYSTEM_RESET_TOOL_APPROVAL_PERMISSIONS_ACTION = 'settings.
 export const SETTINGS_SYSTEM_RESET_PASSWORD_MANAGER_ACTION = 'settings.system.resetPasswordManager';
 export const SETTINGS_SYSTEM_RESET_CONFIGURATION_ACTION = 'settings.system.resetConfiguration';
 export const SETTINGS_SYSTEM_FACTORY_RESET_ACTION = 'settings.system.factoryReset';
-
-export const FACTORY_RESET_RELOAD_DELAY_MS = 2000;

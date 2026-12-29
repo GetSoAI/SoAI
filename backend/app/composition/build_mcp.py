@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+from functools import partial
 from typing import TYPE_CHECKING
 
 import httpx2
@@ -22,7 +23,8 @@ from core.automation.protocols_database import (
 )
 from core.browser.playwright_session_resources import PlaywrightSessionResources
 from core.calendar.protocols import CalendarServiceProtocol
-from core.concurrency.bounded_blocking import create_bounded_thread_pool
+from core.concurrency.bounded_blocking import BoundedBlockingPool, create_bounded_thread_pool
+from core.concurrency.path_tree_lock import AsyncPathTreeLock
 from core.config.protocols import ConfigProtocol
 from core.conversations.protocols_database_agents import (
     DatabaseAgentEventSequencesProtocol,
@@ -53,6 +55,7 @@ from core.hardware.protocols_soaibench import SoAIBenchServiceProtocol
 from core.hardware.protocols_storage import StorageManagerProtocol
 from core.licensing.protocols import LicensingStatusProtocol
 from core.mail.protocols import MailServiceProtocol
+from core.math.expression_limits import SYMBOLIC_MAX_CONCURRENT_EVALUATIONS
 from core.mcp.protocols_storage import DatabaseMCPProtocol, DatabaseMemoryProtocol
 from core.metrics.protocols import MetricsManagerProtocol
 from core.models.protocols import (
@@ -106,6 +109,7 @@ __all__ = ("build_mcp_services_coordinator",)
 
 def build_mcp_services_coordinator(
     *,
+    protected_paths: tuple[str, ...],
     playwright_sessions: PlaywrightSessionResources,
     config: ConfigProtocol,
     runtime_flags: RuntimeFlagsViewProtocol,
@@ -163,6 +167,9 @@ def build_mcp_services_coordinator(
     startup_timings: StartupTimingsRecorder,
     media_parsing: MediaParsingServices,
     licensing_status: LicensingStatusProtocol,
+    file_content_pool: BoundedBlockingPool,
+    database_path: str,
+    mutation_locks: AsyncPathTreeLock,
 ) -> MCPServicesCoordinator:
     active_client_context: contextvars.ContextVar[str | None] = contextvars.ContextVar(
         "mcp_active_client_context",
@@ -209,11 +216,36 @@ def build_mcp_services_coordinator(
     )
 
     mcp_server_dependencies = MCPServerDependencies(
+        file_content_pool=file_content_pool,
+        vision_preparation=media_parsing.vision_preparation,
+        database_path=database_path,
+        mutation_locks=mutation_locks,
+        protected_paths=protected_paths,
         numeric_math_pool=create_bounded_thread_pool(
             label="numeric calculator",
             thread_name_prefix="soai-calculator",
             max_workers=2,
             max_in_flight=2,
+        ),
+        random_generation_pool=create_bounded_thread_pool(
+            label="random generation",
+            thread_name_prefix="soai-random-generation",
+            max_workers=1,
+            max_in_flight=1,
+        ),
+        ripgrep_setup_pool_factory=partial(
+            create_bounded_thread_pool,
+            label="ripgrep-setup",
+            thread_name_prefix="soai-ripgrep-setup",
+            max_workers=2,
+            max_in_flight=2,
+        ),
+        symbolic_preparation_pool_factory=partial(
+            create_bounded_thread_pool,
+            label="symbolic_preparation",
+            thread_name_prefix="soai-symbolic-preparation",
+            max_workers=SYMBOLIC_MAX_CONCURRENT_EVALUATIONS,
+            max_in_flight=SYMBOLIC_MAX_CONCURRENT_EVALUATIONS,
         ),
         playwright_sessions=playwright_sessions,
         config=config,

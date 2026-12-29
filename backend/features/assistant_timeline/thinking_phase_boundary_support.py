@@ -61,14 +61,12 @@ async def emit_tool_boundary_thinking_phase(
     phase_text_for_emit: str,
     status: str,
 ) -> None:
-    thinking_text = stream_transcript.get_thinking_text()
     start_cursor = max(0, runtime.thinking_phase_cursor)
     active = ensure_active_thinking_phase(
         runtime=runtime,
         stream_transcript=stream_transcript,
         thinking_phases=thinking_phases,
         thinking_state=thinking_state,
-        thinking_text=thinking_text,
         end_cursor=boundary,
     )
     if active is None:

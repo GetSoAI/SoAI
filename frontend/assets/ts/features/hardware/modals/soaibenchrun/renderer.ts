@@ -6,8 +6,9 @@ import { AnimationFrameRenderQueue } from '@core/animations/renderQueue.ts';
 import { dom } from '@core/dom/dom.ts';
 import { scrollElementIntoView } from '@core/scroll.ts';
 import { toggleHidden } from '@core/ui/visibility.ts';
-import { requireComposerElement, requireModalBody, requireRunList, requireToolbar, resolveComposerFocusTarget } from '@features/hardware/modals/soaibenchrun/dom.ts';
+import { requireComposerActions, requireComposerElement, requireModalBody, requireResultActions, requireRunList, requireToolbar, resolveComposerFocusTarget } from '@features/hardware/modals/soaibenchrun/dom.ts';
 import type { SoAIBenchResultActions } from '@features/hardware/modals/soaibenchrun/resultActions.ts';
+import { resolveSoAIBenchRunPhase } from '@features/hardware/modals/soaibenchrun/runPhase.ts';
 import { SoAIBenchRunSectionView } from '@features/hardware/modals/soaibenchrun/sectionRenderer.ts';
 import type { SoAIBenchGpuSelection } from '@features/hardware/modals/soaibenchrun/selection.ts';
 import type { SoAIBenchRunSessionState } from '@features/hardware/modals/soaibenchrun/sessionState.ts';
@@ -27,6 +28,7 @@ class SoAIBenchRunModalRenderer {
     readonly #sections = new Map<string, SoAIBenchRunSectionView>();
     readonly #queue: AnimationFrameRenderQueue<true>;
     #composerMarkup = '';
+    #footerMarkup = '';
     #visible = false;
     #scrollTop = 0;
 
@@ -67,6 +69,7 @@ class SoAIBenchRunModalRenderer {
         toggleHidden(requireToolbar(this.#dependencies.host, modalRoot), !hasSections || this.#dependencies.selection.composer.type !== 'closed');
         this.#renderComposer(modalRoot, hasSections);
         this.#syncSections(modalRoot);
+        this.#placeSectionActions(modalRoot);
     }
 
     revealSection(sectionId: string): void {
@@ -81,7 +84,7 @@ class SoAIBenchRunModalRenderer {
     revealComposer(): void {
         const composer = requireComposerElement(this.#dependencies.host, this.#modalRoot());
         scrollElementIntoView(composer, { block: 'start' });
-        resolveComposerFocusTarget(composer)?.focus({ preventScroll: true });
+        resolveComposerFocusTarget(this.#modalRoot())?.focus({ preventScroll: true });
     }
 
     focusNewBenchmark(): void {
@@ -104,7 +107,7 @@ class SoAIBenchRunModalRenderer {
     resolveActionButton(runId: string, action: string): HTMLButtonElement | null {
         const entry = this.#dependencies.state.entries().find((candidate) => candidate.runId === runId);
         const view = entry === undefined ? undefined : this.#sections.get(entry.sectionId);
-        const button = view === undefined ? null : dom.resolve(`[data-action="${action}"]`, view.root);
+        const button = view === undefined ? null : dom.resolve(`[data-action="${action}"]`, view.actions);
         return button instanceof HTMLButtonElement ? button : null;
     }
 
@@ -112,9 +115,11 @@ class SoAIBenchRunModalRenderer {
         this.hide();
         for (const view of this.#sections.values()) {
             view.destroy();
+            removeWithPresence(view.actions);
             removeWithPresence(view.root);
         }
         this.#sections.clear();
+        toggleHidden(requireResultActions(this.#dependencies.host, this.#modalRoot()), true);
         this.#scrollTop = 0;
     }
 
@@ -122,15 +127,23 @@ class SoAIBenchRunModalRenderer {
         const composer = requireComposerElement(this.#dependencies.host, modalRoot);
         const selection = this.#dependencies.selection;
         toggleHidden(composer, selection.composer.type === 'closed');
-        const markup = selection.render({ modalId: this.#dependencies.modalId, hasSections, isBusy: (deviceId) => this.#dependencies.isDeviceBusy(deviceId), hasHistory: (deviceId) => this.#dependencies.state.hasHistory(deviceId) });
-        if (markup.html === this.#composerMarkup) {
-            return;
+        const markup = selection.render({ modalId: this.#dependencies.modalId, hasSections, singleGpu: this.#dependencies.state.gpuOptions.length === 1, isBusy: (deviceId) => this.#dependencies.isDeviceBusy(deviceId), hasHistory: (deviceId) => this.#dependencies.state.hasHistory(deviceId) });
+        const footer = requireComposerActions(this.#dependencies.host, modalRoot);
+        const hadFocus = composer.contains(modalRoot.ownerDocument.activeElement) || footer.contains(modalRoot.ownerDocument.activeElement);
+        let changed = false;
+        if (markup.body.html !== this.#composerMarkup) {
+            this.#composerMarkup = markup.body.html;
+            this.#dependencies.host.setHTML(composer, markup.body);
+            changed = true;
         }
-        const hadFocus = composer.contains(composer.ownerDocument.activeElement);
-        this.#composerMarkup = markup.html;
-        this.#dependencies.host.setHTML(composer, markup);
-        if (hadFocus) {
-            resolveComposerFocusTarget(composer)?.focus({ preventScroll: true });
+        if (markup.footer.html !== this.#footerMarkup) {
+            this.#footerMarkup = markup.footer.html;
+            this.#dependencies.host.setHTML(footer, markup.footer);
+            changed = true;
+        }
+        toggleHidden(footer, markup.footer.html === '');
+        if (hadFocus && changed) {
+            resolveComposerFocusTarget(modalRoot)?.focus({ preventScroll: true });
         }
     }
 
@@ -142,6 +155,7 @@ class SoAIBenchRunModalRenderer {
             if (!current.has(sectionId)) {
                 view.destroy();
                 this.#sections.delete(sectionId);
+                removeWithPresence(view.actions);
                 removeWithPresence(view.root);
             }
         }
@@ -156,6 +170,27 @@ class SoAIBenchRunModalRenderer {
             view.render(entry, context);
             this.#sections.set(entry.sectionId, view);
             insertWithPresence(list, view.root, null);
+        }
+    }
+
+    #placeSectionActions(modalRoot: HTMLElement): void {
+        const footer = requireResultActions(this.#dependencies.host, modalRoot);
+        const options = this.#dependencies.state.gpuOptions;
+        const onlyGpu = options.length === 1 ? options[0] : undefined;
+        const latest = this.#dependencies.state.entries().at(-1);
+        const footerSectionId = onlyGpu !== undefined && latest !== undefined && latest.request.deviceId === onlyGpu.deviceId && resolveSoAIBenchRunPhase(latest) === 'terminal' && this.#dependencies.selection.composer.type === 'closed' ? latest.sectionId : null;
+        const focused = modalRoot.ownerDocument.activeElement;
+        let focusedActionMoved = false;
+        for (const [sectionId, view] of this.#sections) {
+            const target = sectionId === footerSectionId ? footer : view.root;
+            if (view.actions.parentElement !== target) {
+                focusedActionMoved ||= focused instanceof HTMLElement && view.actions.contains(focused);
+                insertWithPresence(target, view.actions, null);
+            }
+        }
+        toggleHidden(footer, footerSectionId === null);
+        if (focusedActionMoved && focused instanceof HTMLElement) {
+            focused.focus({ preventScroll: true });
         }
     }
 

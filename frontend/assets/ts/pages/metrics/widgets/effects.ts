@@ -1,22 +1,20 @@
 /* SoAI - Metrics page widgets effects [frontend/assets/ts/pages/metrics/widgets/effects.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { reconcileChildNodes, reconcileRepeatedElementChildrenFromTrustedHtml, reconcileElementChildrenFromTrustedHtml } from '@core/dom/childNodeReconciliation.ts';
 import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
-import { toTrustedUiHtml } from '@core/security/public.ts';
-import type { JsonValue } from '@core/types/jsonValues.ts';
+import { toTrustedUiHtml, type TrustedHtml } from '@core/security/public.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { renderContentImmediately, transitionContentElements } from '@core/animations/contentFadeTransition.ts';
 import { buildModelRequestDistributionDataset, buildModelTokenDistributionDataset, buildPluginRequestDistributionDataset, buildRequestDistributionDatasetFromInputs, type RequestDistributionDataset, type RequestDistributionSource } from '@core/models/requestDistribution.ts';
-import { renderRequestDistributionChartMarkup, renderRequestDistributionEmptyStateMarkup } from '@core/models/requestdistributionglass/chartMarkup.ts';
-import { EMPTY_REQUEST_DISTRIBUTION_SIGNATURE, claimRequestDistributionRender, computeRequestDistributionChartSignature, computeRequestDistributionLegendSignature } from '@core/models/requestDistributionRenderState.ts';
-import { METRICS_REQUEST_DISTRIBUTION_SOURCE_STORAGE_KEY, buildRequestDistributionPresentation, createRequestDistributionViewState, resolveRequestDistributionEmptyStateText, resolveRequestDistributionOthersColor, resolveRequestDistributionPalette, resolveRequestDistributionSourceToggleLabel, resolveRequestDistributionTitle, type RequestDistributionViewState } from '@core/models/requestDistributionRendering.ts';
-import { formatCompactNumber } from '@core/primitives/compactNumber.ts';
+import { renderRequestDistributionChart, renderRequestDistributionEmptyState } from '@core/models/requestdistributionglass/chartMarkup.ts';
+import { EMPTY_REQUEST_DISTRIBUTION_SIGNATURE, claimRequestDistributionRender, computeRequestDistributionLegendSignature } from '@core/models/requestDistributionRenderState.ts';
+import { buildRequestDistributionPresentation, createRequestDistributionViewState, resolveRequestDistributionEmptyStateText, resolveRequestDistributionOthersColor, resolveRequestDistributionPalette, resolveRequestDistributionSourceToggleLabel, resolveRequestDistributionTitle, type RequestDistributionViewState } from '@core/models/requestDistributionRendering.ts';
 import { isFiniteNumber } from '@core/typeGuards.ts';
 import { requireSortableHeaders, updateSortableTableIndicators } from '@core/ui/tables/sortableTable.ts';
 import { SYSTEM_STATS_CONFIG } from '@features/metrics/public.ts';
 import { METRICS_REQUEST_DISTRIBUTION_SOURCE_TOGGLE_ID, METRICS_REQUEST_DISTRIBUTION_TITLE_ID } from '@pages/metrics/actions.ts';
-import { updateAdaptiveNumber } from '@core/ui/adaptiveNumber.ts';
 import type { MetricsPageWidgetHost } from '@pages/metrics/widgets/types.ts';
 
 const updateSortIndicatorsForTable = (host: MetricsPageWidgetHost, tableId: string, activeColumn: string, activeDirection: string): void => {
@@ -55,18 +53,11 @@ const updateSystemStatsSortIndicators = (host: MetricsPageWidgetHost): void => {
     }
     const headers = requireSortableHeaders(table, 'Sortable header in systemStatsTable');
     const activeColumn = host.state.systemStatsSortColumn || '';
-    if (activeColumn !== 'metric' && activeColumn !== 'value') {
-        for (const header of headers) {
-            header.header.classList.remove('is-active');
-            header.indicator.replaceChildren();
-            header.header.setAttribute('aria-sort', 'none');
-        }
-        return;
-    }
+    const hasActiveColumn = activeColumn === 'metric' || activeColumn === 'value';
     updateSortableTableIndicators({
         headers,
-        activeColumn,
-        activeDirection: host.state.systemStatsSortDirection || 'asc',
+        activeColumn: hasActiveColumn ? activeColumn : null,
+        activeDirection: hasActiveColumn ? host.state.systemStatsSortDirection || 'asc' : null,
         host: { getIconSync: (name, options) => host.owners.services.getIconSync(name, options) }
     });
 };
@@ -85,13 +76,8 @@ const getDistributionViewState = (host: MetricsPageWidgetHost): RequestDistribut
     }
     const created = createRequestDistributionViewState({
         includeApiKeys: host.owners.auth.isAdmin(),
-        storageKey: METRICS_REQUEST_DISTRIBUTION_SOURCE_STORAGE_KEY,
-        storage: {
-            get: (key, defaultValue): JsonValue => host.state.storage.get(key, defaultValue ?? null) ?? null,
-            set: (key, value): void => {
-                host.state.storage.set(key, value);
-            }
-        }
+        page: 'metrics',
+        storage: host.state.storage
     });
     distributionViewStates.set(host, created);
     return created;
@@ -150,10 +136,7 @@ const updateDistributionChart = (host: MetricsPageWidgetHost, options: UpdateDis
     };
     const renderEmptyChart = (): void => {
         setEmptyChartLayout(true);
-        if (!claimRequestDistributionRender(mount, EMPTY_REQUEST_DISTRIBUTION_SIGNATURE)) {
-            return;
-        }
-        host.owners.pageDom.updateHtml(mount, renderRequestDistributionEmptyStateMarkup(resolveRequestDistributionEmptyStateText()));
+        renderRequestDistributionEmptyState(mount, resolveRequestDistributionEmptyStateText());
     };
     const renderLegend = (items: Array<{ label: string; value: string; swatchStyle: string; separatorBefore?: boolean }>, signature: string): void => {
         if (!legendContentElement) {
@@ -163,7 +146,7 @@ const updateDistributionChart = (host: MetricsPageWidgetHost, options: UpdateDis
             return;
         }
         if (!items.length) {
-            host.owners.pageDom.updateHtml(legendContentElement, '');
+            reconcileChildNodes(legendContentElement, []);
             return;
         }
         const markup = items
@@ -174,7 +157,7 @@ const updateDistributionChart = (host: MetricsPageWidgetHost, options: UpdateDis
                 return `<li class="${itemClass}"><span class="distribution-legend__swatch" style="${item.swatchStyle}"></span><div class="distribution-legend__text"><span dir="auto" class="distribution-legend__label">${label}</span><span class="distribution-legend__value">${value}</span></div></li>`;
             })
             .join('');
-        host.owners.pageDom.updateHtml(legendContentElement, toTrustedUiHtml(`<ul class="distribution-legend">${markup}</ul>`));
+        reconcileElementChildrenFromTrustedHtml({ target: legendContentElement, html: toTrustedUiHtml(`<ul class="distribution-legend">${markup}</ul>`) });
     };
     const commitDistributionSurfaces = (renderChart: () => void, renderLegendContent: () => void, nextEmpty: boolean): void => {
         const previousEmpty = mount.getAttribute('data-request-distribution-chart-active') !== 'true';
@@ -250,11 +233,8 @@ const updateDistributionChart = (host: MetricsPageWidgetHost, options: UpdateDis
     }));
     const renderChart = (): void => {
         setEmptyChartLayout(false);
-        if (!claimRequestDistributionRender(mount, computeRequestDistributionChartSignature({ kind, width, height, colors, dataset: presentation.chartDataset }))) {
-            return;
-        }
         try {
-            host.owners.pageDom.updateHtml(mount, renderRequestDistributionChartMarkup({ width, height, dataset: presentation.chartDataset, colors, kind }));
+            renderRequestDistributionChart(mount, { width, height, dataset: presentation.chartDataset, colors, kind, animateValueChanges: options.transition !== true });
         } catch (error) {
             errorHandler.warn('MetricsPage', 'Request distribution chart render failed', ensureError(error));
             renderEmptyChart();
@@ -283,12 +263,18 @@ const updateSystemStats = (host: MetricsPageWidgetHost): void => {
         const value = isFiniteNumber(raw) ? Number(raw) : 0;
         const normalizedValue = field.unit === 'percent' ? Math.round(value * 100) / 100 : value;
         const displayValue = field.unit === 'percent' ? `${host.metricsServices.metricsFormatter.number(normalizedValue, '0')}%` : host.metricsServices.metricsFormatter.number(normalizedValue, '0');
-        const compactValue = field.unit === 'percent' ? `${formatCompactNumber(normalizedValue)}%` : formatCompactNumber(normalizedValue);
         const element = host.operations.getCachedUI(field.id);
         if (element) {
-            updateAdaptiveNumber({ pageDom: host.owners.pageDom }, element, displayValue, compactValue, 'ui-adaptive-number metrics-adaptive-number');
+            host.owners.pageDom.updateText(element, displayValue);
         }
     }
+    host.owners.pageDom.flush();
 };
 
-export { toggleMetricsRequestDistributionSource, updateApiKeyUsageSortIndicators, updateDistributionChart, updateFrontendTelemetrySortIndicators, updateModelTableSortIndicators, updatePluginHealthSortIndicators, updateSystemStats, updateSystemStatsSortIndicators };
+const updateMetricsTableRows = (host: MetricsPageWidgetHost, element: HTMLElement, html: TrustedHtml): void => {
+    if (element.innerHTML === html.html) return;
+    reconcileRepeatedElementChildrenFromTrustedHtml({ target: element, html, options: { childKeyAttribute: 'data-metrics-row-key' } });
+    host.owners.pageDom.flush();
+};
+
+export { updateMetricsTableRows, toggleMetricsRequestDistributionSource, updateApiKeyUsageSortIndicators, updateDistributionChart, updateFrontendTelemetrySortIndicators, updateModelTableSortIndicators, updatePluginHealthSortIndicators, updateSystemStats, updateSystemStatsSortIndicators };

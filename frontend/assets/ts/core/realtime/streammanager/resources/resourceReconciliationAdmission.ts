@@ -20,6 +20,7 @@ interface ResourceReconciliationAdmission {
     isDisposed: () => boolean;
     isInMaintenance: () => boolean;
     acceptRevision: () => number;
+    requireReadinessRevision: (revision: number) => void;
     setRecoveryTemplate: (template: Omit<QueuedResourceAttempt, 'targetReconciliationRevision'>) => void;
     startAttempt: (attempt: QueuedResourceAttempt) => void;
 }
@@ -68,6 +69,7 @@ const admitResourceReconciliation = (admission: ResourceReconciliationAdmission)
         acceptRevision: admission.acceptRevision
     });
     const targetRevision = selection.targetReconciliationRevision;
+    if (admission.options.force) admission.requireReadinessRevision(targetRevision);
     const waiter = admission.waiters.create(targetRevision, admission.options.signal ?? null);
     if (admission.isDisposed()) {
         admission.waiters.reject(new Error(`Resource ${admission.name} disposed`), targetRevision);

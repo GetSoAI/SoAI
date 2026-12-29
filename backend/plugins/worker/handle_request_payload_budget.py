@@ -6,11 +6,12 @@ from __future__ import annotations
 from core.errors.exceptions import PayloadTooLargeError
 from core.ipc.message_encoding import encode_ipc_message_bytes
 from core.ipc.multiplexed_requests import build_ipc_request_message
+from core.serialization.json_parsing import parse_json_value_or_none
 from core.tool_calls.tool_result_omission import build_tool_result_omission_stub_json
 from core.types.json import JSONDict
 from core.types.json_value import copy_json_dict, copy_json_dict_list
 
-__all__ = ("fit_handle_request_payload_to_ipc_budget",)
+__all__ = ("fit_handle_request_payload_to_ipc_budget", "require_handle_request_payload_fits")
 
 
 def _resolve_tool_names_by_call_id(messages: list[JSONDict]) -> dict[str, str]:
@@ -38,20 +39,14 @@ def _resolve_tool_names_by_call_id(messages: list[JSONDict]) -> dict[str, str]:
     return tool_names_by_call_id
 
 
-def _build_request_message(
-    *,
-    request_id: str,
-    payload: JSONDict,
-) -> JSONDict:
-    return build_ipc_request_message(
+def require_handle_request_payload_fits(
+    *, request_id: str, payload: JSONDict, max_bytes: int
+) -> None:
+    request_message = build_ipc_request_message(
         method="call.handle_request",
         request_id=request_id,
         payload=payload,
     )
-
-
-def _assert_fits_budget(*, request_id: str, payload: JSONDict, max_bytes: int) -> None:
-    request_message = _build_request_message(request_id=request_id, payload=payload)
     encode_ipc_message_bytes(
         request_message,
         max_bytes=max_bytes,
@@ -69,9 +64,15 @@ def _replace_tool_message_with_omission_stub(
     message = messages[message_index]
     call_id_value = message.get("tool_call_id")
     tool_call_id = call_id_value.strip() if isinstance(call_id_value, str) else ""
+    tool_name = tool_names_by_call_id.get(tool_call_id, "unknown")
+    content = message.get("content")
+    result = None
+    if tool_name == "shell_output_read" and isinstance(content, str):
+        result = parse_json_value_or_none(content, field="shell_output_read result")
     message["content"] = build_tool_result_omission_stub_json(
         tool_call_id=tool_call_id,
-        tool_name=tool_names_by_call_id.get(tool_call_id, "unknown"),
+        tool_name=tool_name,
+        result=result,
     )
     message.pop("tool_call_projections", None)
 
@@ -93,7 +94,7 @@ def fit_handle_request_payload_to_ipc_budget(
 ) -> JSONDict:
     candidate_payload = copy_json_dict(payload)
     try:
-        _assert_fits_budget(
+        require_handle_request_payload_fits(
             request_id=request_id,
             payload=candidate_payload,
             max_bytes=max_bytes,
@@ -125,7 +126,7 @@ def fit_handle_request_payload_to_ipc_budget(
         compacted_request_json["messages"] = compacted_messages
         candidate_payload["request_json"] = compacted_request_json
         try:
-            _assert_fits_budget(
+            require_handle_request_payload_fits(
                 request_id=request_id,
                 payload=candidate_payload,
                 max_bytes=max_bytes,

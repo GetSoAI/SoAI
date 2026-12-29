@@ -29,7 +29,7 @@
         border-end-end-radius: var(--border-radius);
         border-end-start-radius: 0;
         background: transparent;
-        color: var(--ui-button-neutral-color);
+        color: var(--ui-button-neutral-text-color);
         cursor: pointer;
         transition:
             background-color var(--transition-fast),
@@ -42,7 +42,7 @@
     }
 
     .ui-inline-action-field__button:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) {
-        color: var(--ui-button-neutral-color-hover);
+        color: var(--ui-button-neutral-text-color);
         background: var(--ui-button-neutral-bg-hover);
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);

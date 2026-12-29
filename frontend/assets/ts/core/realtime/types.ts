@@ -25,8 +25,6 @@ interface SubscriptionOptions {
     resource?: string;
     endpoint?: string;
     handlers?: SubscriptionHandlers;
-    wrapHandlers?: (handlers: SubscriptionHandlers) => SubscriptionHandlers | undefined;
-    decorate?: (handlers: SubscriptionHandlers) => SubscriptionHandlers | undefined;
     subscribe?: (handlers: SubscriptionHandlers, options?: SubscriptionOptions) => SubscriptionHandle;
     immediate?: boolean;
     streamManager?: StreamManagerInterface | null;
@@ -49,8 +47,6 @@ interface SubscriptionController {
     stop(): void;
     restart(extraOptions?: Partial<SubscriptionOptions>): SubscriptionController;
     isActive(): boolean;
-    getOptions(): SubscriptionOptions;
-    getHandlers(): SubscriptionHandlers;
 }
 
 interface OwnerState {

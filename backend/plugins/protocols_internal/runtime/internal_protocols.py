@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from core.state.compatibility import CompatibilityInfo
     from core.state.protocols import AuthoritativePluginStateTransitionReceipt
     from core.state.state_names import PluginRuntimeStateName
+    from core.studio.runtime_ownership import ImageRuntimeOwnership
     from core.tasks.protocols import TaskRegistryProtocol
     from core.types.json import JSONDict, JSONValue
     from core.types.protocols import HttpClientProtocol
@@ -86,6 +87,14 @@ class PluginWorkerControllerProtocol(Protocol):
         expected_instance: PluginInstanceProtocol | None = None,
         expected_worker_id: int | None = None,
     ) -> None: ...
+
+    async def acquire_image_runtime_ownership(
+        self,
+        plugin_name: str,
+        *,
+        expected_instance: PluginInstanceProtocol,
+        expected_worker_generation: int,
+    ) -> ImageRuntimeOwnership: ...
 
     async def delete_plugin_environment(self, plugin_name: str) -> None: ...
 
@@ -175,6 +184,8 @@ class PluginManagerRuntimeProtocol(Protocol):
         discover_installed_variant: bool = True,
     ) -> JSONDict: ...
 
+    async def get_installed_backend_variant(self, plugin_name: str) -> JSONDict: ...
+
     async def save_backend_variant_selection(
         self,
         plugin_name: str,
@@ -244,6 +255,7 @@ class PluginManagerRuntimeProtocol(Protocol):
         plugin_name: str,
         *,
         expected_instance: PluginInstanceProtocol | None = None,
+        retain_during_operation: bool = False,
     ) -> None: ...
 
     async def check_backend_update(self, plugin_name: str) -> JSONDict: ...

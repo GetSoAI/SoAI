@@ -35,11 +35,3 @@ export const requireSettingsUi = (dependencies: { requireHTMLElement: (selector:
         advancedModeToggleButton
     };
 };
-
-export const optionalSettingsRoot = (dependencies: { optionalHTMLElement: (selector: string, context?: ParentNode) => HTMLElement | null }): HTMLElement | null => {
-    const root = dependencies.optionalHTMLElement('[data-section="settings"]');
-    if (!root) {
-        return null;
-    }
-    return root;
-};

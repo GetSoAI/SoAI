@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from fastapi import APIRouter, Depends, Query, Request
 from starlette.responses import JSONResponse, Response
 
@@ -19,6 +21,9 @@ from features.api.runtime.current_user import CurrentUser, get_current_user
 from features.api.runtime.errors import raise_conflict, raise_invalid_request
 from features.api.schemas.conversation_draft import ConversationDraftSaveRequest
 
+if TYPE_CHECKING:
+    from core.conversations.conversation_draft_state import ConversationDraftState
+
 __all__ = (
     "delete_conversation_draft",
     "get_conversation_draft",
@@ -28,6 +33,43 @@ __all__ = (
 )
 
 LOGGER_NAME = "SoAI.features.api.conversation_draft_routes"
+
+
+def _draft_response(
+    state: ConversationDraftState, *, include_unready_attachments: bool
+) -> JSONResponse:
+    draft = state.draft
+    if draft is not None and not include_unready_attachments:
+        attachments = draft.get("attachments")
+        entries = draft.get("attachment_content")
+        if isinstance(attachments, list) and isinstance(entries, list):
+            ready = [
+                row
+                for row in attachments
+                if isinstance(row, dict) and row.get("parse_state") == "ready"
+            ]
+            ready_ids = {
+                attachment_id
+                for row in ready
+                if isinstance(attachment_id := row.get("attachment_id"), str)
+            }
+            draft = {
+                **draft,
+                "attachments": ready,
+                "attachment_content": [
+                    entry
+                    for entry in entries
+                    if isinstance(entry, dict)
+                    and (
+                        entry.get("type") != "soai_file"
+                        or (
+                            isinstance(attachment_id := entry.get("attachment_id"), str)
+                            and attachment_id in ready_ids
+                        )
+                    )
+                ],
+            }
+    return JSONResponse(content={"draft": draft, "revision": state.revision})
 
 
 def _log_dropped_draft_attachments(conv_id: str, dropped_count: int) -> None:
@@ -44,6 +86,7 @@ async def get_conversation_draft(
     conv_id: str,
     current_user: CurrentUser = Depends(get_current_user),
     api_context: ApiContext = Depends(resolve_api_context),
+    include_unready_attachments: bool = False,
 ) -> Response:
     conversation_context = await require_conversation_access_context(
         request,
@@ -59,7 +102,7 @@ async def get_conversation_draft(
         dropped_count = state.draft.get("dropped_attachment_count")
         if isinstance(dropped_count, int):
             _log_dropped_draft_attachments(conversation_context.resolved_conv_id, dropped_count)
-    return JSONResponse(content={"draft": state.draft, "revision": state.revision})
+    return _draft_response(state, include_unready_attachments=include_unready_attachments)
 
 
 async def put_conversation_draft(
@@ -68,6 +111,7 @@ async def put_conversation_draft(
     payload: ConversationDraftSaveRequest,
     current_user: CurrentUser = Depends(get_current_user),
     api_context: ApiContext = Depends(resolve_api_context),
+    include_unready_attachments: bool = False,
 ) -> Response:
     conversation_context = await require_conversation_access_context(
         request,
@@ -109,7 +153,7 @@ async def put_conversation_draft(
             deleted=False,
             revision=result.state.revision,
         )
-    return JSONResponse(content={"draft": draft, "revision": result.state.revision})
+    return _draft_response(result.state, include_unready_attachments=include_unready_attachments)
 
 
 async def delete_conversation_draft(
@@ -120,6 +164,7 @@ async def delete_conversation_draft(
     base_revision: int = Query(..., ge=0),
     current_user: CurrentUser = Depends(get_current_user),
     api_context: ApiContext = Depends(resolve_api_context),
+    include_unready_attachments: bool = False,
 ) -> Response:
     conversation_context = await require_conversation_access_context(
         request,
@@ -151,10 +196,10 @@ async def delete_conversation_draft(
             conv_id=conversation_context.resolved_conv_id,
             client_id=client_id,
             updated_at_ms=epoch_ms(),
-            deleted=True,
+            deleted=result.state.draft is None,
             revision=result.state.revision,
         )
-    return JSONResponse(content={"draft": result.state.draft, "revision": result.state.revision})
+    return _draft_response(result.state, include_unready_attachments=include_unready_attachments)
 
 
 def register_endpoints(router: APIRouter) -> None:

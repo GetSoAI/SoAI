@@ -58,16 +58,8 @@ const subscribe = (eventNames: readonly string[], handler: NavigationEventHandle
     return () => releases.forEach((release) => release());
 };
 
-const onNavigationStart = (handler: NavigationEventHandler, options: SubscribeOptions = {}): (() => void) => {
-    return subscribe([NAVIGATION_EVENTS.START], handler, options);
-};
-
 const onNavigationComplete = (handler: NavigationEventHandler, options: SubscribeOptions = {}): (() => void) => {
     return subscribe([NAVIGATION_EVENTS.COMPLETE], handler, options);
-};
-
-const onNavigationError = (handler: NavigationEventHandler, options: SubscribeOptions = {}): (() => void) => {
-    return subscribe([NAVIGATION_EVENTS.ERROR], handler, options);
 };
 
 const onFocusedNavigation = (handler: NavigationEventHandler, { phase = 'complete', ...options }: SubscribeOptions & { phase?: 'start' | 'complete' | 'error' } = {}): (() => void) => {
@@ -75,6 +67,6 @@ const onFocusedNavigation = (handler: NavigationEventHandler, { phase = 'complet
     return subscribe(eventNames, handler, options, true);
 };
 
-export { NAVIGATION_EVENTS, emitNavigationEvent, onNavigationStart, onNavigationComplete, onNavigationError, onFocusedNavigation };
+export { NAVIGATION_EVENTS, emitNavigationEvent, onNavigationComplete, onFocusedNavigation };
 
 export type { NavigationEventDetail, NavigationEventHandler, NavigationPresentation, SubscribeOptions };

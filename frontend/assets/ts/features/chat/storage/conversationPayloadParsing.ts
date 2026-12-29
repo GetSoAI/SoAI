@@ -210,4 +210,4 @@ const parseArchivedConversationSearchResponse = (value: readonly ArchivedConvers
     return value.map((entry, index) => parseArchivedConversationSummary(entry, `${context} conversations[${String(index)}]`));
 };
 
-export { parseArchivedConversationSearchResponse, parseArchivedConversationsPage, parseBackendConversationList, parseBackendConversationRecord, parseBackendConversationUpdateEvent, requireConversationBoolean, requireConversationColor, requireConversationModelSettings, requireConversationTitle, requireEpochMs, parseRequiredModelSettings, requirePersistableConversation };
+export { parseArchivedConversationSearchResponse, parseArchivedConversationsPage, parseBackendConversationList, parseBackendConversationRecord, parseBackendConversationUpdateEvent, requireConversationBoolean, requireConversationColor, requireConversationModelSettings, requireConversationTitle, requireEpochMs, requirePersistableConversation };

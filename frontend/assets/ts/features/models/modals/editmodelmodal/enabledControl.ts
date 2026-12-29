@@ -80,9 +80,8 @@ const populateEditModelEnabledControl = (host: EditModelEnabledControlHost, mode
     checkbox.setAttribute('aria-label', enabledLabel);
     toggle.classList.toggle('toggle-switch--checked', state.currentEnabled);
     host.updateText(toggleLabel, enabledLabel);
-    stateLabel.className = ['model-edit-enabled-state', 'ui-metric-badge', 'status-full', statusBadgeClass].filter(Boolean).join(' ');
+    stateLabel.className = ['model-edit-enabled-state', 'ui-status-badge', statusBadgeClass].filter(Boolean).join(' ');
     host.updateText(stateLabel, host.resolveModelStatusLabel(model));
-    host.toggleClassName(stateLabel, 'model-edit-enabled-state--disabled', !state.currentEnabled, modalRoot);
     host.toggleClassName(field, 'u-hidden', false, modalRoot);
 };
 

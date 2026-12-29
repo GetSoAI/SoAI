@@ -5,7 +5,7 @@ import type { RouterDependencies } from '@core/routing/router/routerDependencies
 import { isFunction, isMap, isObject } from '@core/typeGuards.ts';
 
 const assertRouterDependencies = (dependencies: RouterDependencies): void => {
-    const { dom, storage, auth, api, streamManager, state, cleanupManager, errorHandler, componentRegistry, pageRegistry, getSidebarService } = dependencies;
+    const { dom, storage, auth, api, streamManager, state, errorHandler, componentRegistry, pageRegistry, getSidebarService } = dependencies;
 
     if (!isObject(errorHandler)) {
         throw new Error('Error handler must be ready before router');
@@ -51,12 +51,6 @@ const assertRouterDependencies = (dependencies: RouterDependencies): void => {
     }
     if (!isFunction(state.setTabState)) {
         throw new Error('Router requires stateManager.setTabState');
-    }
-    if (!isObject(cleanupManager)) {
-        throw new Error('Cleanup manager must be ready before router');
-    }
-    if (!isFunction(cleanupManager.cleanupAll)) {
-        throw new Error('Router requires cleanupManager.cleanupAll');
     }
     if (!isMap(componentRegistry)) {
         throw new TypeError('Router requires a componentRegistry map');

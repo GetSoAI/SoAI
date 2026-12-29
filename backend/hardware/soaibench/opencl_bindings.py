@@ -41,6 +41,7 @@ __all__ = (
     "OpenCLUnsignedLong",
     "OpenCLBindings",
     "check_opencl_result",
+    "create_opencl_context",
     "query_opencl_device_scalar",
 )
 
@@ -232,6 +233,23 @@ class OpenCLBindings:
                 reason="opencl_symbol_missing",
                 message=str(exception),
             ) from exception
+
+
+def create_opencl_context(bindings: OpenCLBindings, device_handle: int) -> int:
+    devices = (ctypes.c_void_p * 1)(ctypes.c_void_p(device_handle))
+    error_code = ctypes.c_int()
+    context = bindings.library.clCreateContext(
+        None, 1, devices, None, None, ctypes.byref(error_code)
+    )
+    check_opencl_result(
+        int(error_code.value), "opencl_context_create_failed", "OpenCL context creation failed."
+    )
+    if not context:
+        raise SoAIBenchUnsupported(
+            reason="opencl_context_create_failed",
+            message="OpenCL returned an empty context handle.",
+        )
+    return int(context)
 
 
 def query_opencl_device_scalar(

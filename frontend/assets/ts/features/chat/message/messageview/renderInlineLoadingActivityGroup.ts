@@ -7,7 +7,6 @@ import { isString } from '@core/typeGuards.ts';
 import { resolveChatStreamServerErrorMessage } from '@features/chat/chatstreamservice/streamErrorPresentation.ts';
 import { resolveCancellationCodeNotice } from '@features/chat/message/assistantOutputNotice.ts';
 import type { InlineLoadingActivitySegment } from '@features/chat/message/messageSegments.ts';
-import { compactQueryWhitespace } from '@features/chat/toolactivity/payloadTextParsing.ts';
 import { renderInlineStatusActivityLifecycleKeyAttribute } from '@features/chat/message/inlineStatusActivityIdentity.ts';
 import { renderInlineActivityDuration, resolveInlineActivityDurationArguments } from '@features/chat/message/messageview/inlineActivityDuration.ts';
 import { renderInlineStatusDot, renderInlineStatusIcon } from '@features/chat/message/messageview/inlineActivityStatusRendering.ts';
@@ -16,6 +15,7 @@ import { resolveInlineActivityName } from '@features/chat/message/messageview/in
 import { clampInlineLabel } from '@features/chat/message/messageview/inlineActivityText.ts';
 import type { ChatMessageRenderHost } from '@features/chat/message/messageview/types.ts';
 import { renderSettledActivityDurationAttribute, shouldAnimateSettledActivityDuration, shouldRenderActivityDuration } from '@features/chat/message/messageview/activityDurationDisplay.ts';
+import { collapseWhitespace } from '@core/primitives/text.ts';
 
 interface RenderInlineLoadingActivityGroupArguments {
     segment: InlineLoadingActivitySegment;
@@ -24,17 +24,22 @@ interface RenderInlineLoadingActivityGroupArguments {
     toggleEnabled: boolean;
     latestActivityName: string | null;
     statusText?: string | null;
+    activityCount?: number;
 }
 
 const renderInlineLoadingPreview = (host: ChatMessageRenderHost, inputArguments: RenderInlineLoadingActivityGroupArguments): string => {
+    if (inputArguments.displayStatus === 'completed') {
+        const previewText = i18n.t('chat.toolActivity.status.completed');
+        return renderInlineActivityStreamedPreview(host, { status: inputArguments.displayStatus, visible: previewText, latest: previewText });
+    }
     const segment = inputArguments.segment;
-    const technicalReason = isString(segment.reason) ? compactQueryWhitespace(segment.reason) : '';
-    const errorType = isString(segment.errorType) ? compactQueryWhitespace(segment.errorType) : '';
+    const technicalReason = isString(segment.reason) ? collapseWhitespace(segment.reason) : '';
+    const errorType = isString(segment.errorType) ? collapseWhitespace(segment.errorType) : '';
     const showError = inputArguments.displayStatus === 'error';
     const cancellationNotice = inputArguments.displayStatus === 'cancelled' ? resolveCancellationCodeNotice(errorType) : null;
     const reason = inputArguments.statusText ?? cancellationNotice ?? (showError && errorType ? resolveChatStreamServerErrorMessage(technicalReason, errorType) : technicalReason);
-    const detailText = [reason, showError ? errorType : ''].filter((value) => value.length > 0).join(' · ');
-    const previewText = detailText ? clampInlineLabel(detailText, 120) : (inputArguments.latestActivityName ?? i18n.t('chat.loading.modelPreview'));
+    const fallbackText = showError ? i18n.t('chat.toolActivity.status.error') : inputArguments.displayStatus === 'cancelled' ? i18n.t('common.cancellation.cancelled') : (inputArguments.latestActivityName ?? i18n.t('chat.loading.modelPreview'));
+    const previewText = reason.trim() ? clampInlineLabel(reason, 120) : fallbackText;
     return renderInlineActivityStreamedPreview(host, { status: inputArguments.displayStatus, visible: previewText, latest: previewText });
 };
 
@@ -61,7 +66,7 @@ const renderInlineLoadingActivityGroup = (host: ChatMessageRenderHost, inputArgu
         leadingIconHtml,
         statusLedHtml: statusDotHtml,
         mainIconHtml: statusIconHtml,
-        name: resolveInlineActivityName(inputArguments.segment),
+        name: inputArguments.activityCount ? `${i18n.formatNumber(inputArguments.activityCount)} ${inputArguments.activityCount === 1 ? i18n.t('chat.toolActivity.subagentStream') : i18n.t('chat.export.pdf.messageMetadata.activities')}` : resolveInlineActivityName(inputArguments.segment),
         previewHtml,
         durationHtml,
         actionId: inputArguments.toggleEnabled ? 'chat:toggle-loading-activity-item' : undefined,

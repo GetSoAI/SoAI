@@ -3,29 +3,21 @@
 
 import { narrowHTMLElement } from '@core/dom/narrowElement.ts';
 import { applyTextContent } from '@core/dom/textContent.ts';
-import type { DashboardHost, DashboardTimerControl } from '@core/edition/dashboardContribution.ts';
+import type { DashboardHost } from '@core/edition/dashboardContribution.ts';
 
 interface DashboardClockDigitalDisplayWidgetDependencies {
     host: DashboardHost;
-    timers: DashboardTimerControl;
-    isDestroyed: () => boolean;
 }
 
 type FlipCardUnit = 'hours' | 'minutes';
 
-const CLOCK_FLIP_DURATION_MS = 460;
 const formatClockDigits = (value: number): string => String(value).padStart(2, '0');
 
 class DashboardClockDigitalDisplayWidget {
     readonly #host: DashboardHost;
-    readonly #timers: DashboardTimerControl;
-    readonly #isDestroyed: () => boolean;
-    readonly #flipTimerIds: Record<FlipCardUnit, number | null> = { hours: null, minutes: null };
 
     constructor(dependencies: DashboardClockDigitalDisplayWidgetDependencies) {
         this.#host = dependencies.host;
-        this.#timers = dependencies.timers;
-        this.#isDestroyed = dependencies.isDestroyed;
     }
 
     buildFace(actionId: string): HTMLElement {
@@ -39,13 +31,6 @@ class DashboardClockDigitalDisplayWidget {
     update(content: Element, now: Date): void {
         this.#updateCard(content, 'hours', formatClockDigits(now.getHours()));
         this.#updateCard(content, 'minutes', formatClockDigits(now.getMinutes()));
-    }
-
-    clearPendingAnimations(): void {
-        this.#timers.clearTimer(this.#flipTimerIds['hours']);
-        this.#timers.clearTimer(this.#flipTimerIds['minutes']);
-        this.#flipTimerIds['hours'] = null;
-        this.#flipTimerIds['minutes'] = null;
     }
 
     #buildCard(unit: FlipCardUnit): HTMLElement {
@@ -74,23 +59,13 @@ class DashboardClockDigitalDisplayWidget {
             return;
         }
         card.dataset['clockValue'] = nextValue;
-        this.#setLayerText(card, '.dashboard-clock-flip-current-top', currentValue);
+        this.#setLayerText(card, '.dashboard-clock-flip-current-top', nextValue);
         this.#setLayerText(card, '.dashboard-clock-flip-current-bottom', currentValue);
         this.#setLayerText(card, '.dashboard-clock-flip-overlay-top', currentValue);
         this.#setLayerText(card, '.dashboard-clock-flip-overlay-bottom', nextValue);
-        this.#timers.clearTimer(this.#flipTimerIds[unit]);
-        this.#flipTimerIds[unit] = null;
         card.classList.remove('dashboard-clock-flip-card-flipping');
         void card.offsetWidth;
         card.classList.add('dashboard-clock-flip-card-flipping');
-        this.#flipTimerIds[unit] = this.#timers.setTimer((): void => {
-            this.#flipTimerIds[unit] = null;
-            if (this.#isDestroyed() || !card.isConnected) {
-                return;
-            }
-            card.classList.remove('dashboard-clock-flip-card-flipping');
-            this.#fillCard(card, nextValue);
-        }, CLOCK_FLIP_DURATION_MS);
     }
 
     #fillCard(card: HTMLElement, value: string): void {

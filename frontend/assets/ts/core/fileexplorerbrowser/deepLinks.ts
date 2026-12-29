@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { toTrimmedString } from '@core/normalize.ts';
-import { toVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
+import { parentVirtualPath, toVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
 
 interface FileExplorerDeepLinkOptions {
     directoryPath: string;
@@ -34,6 +34,11 @@ const buildFileExplorerDeepLink = (options: FileExplorerDeepLinkOptions): string
     return searchParameters ? `#fileExplorer?${searchParameters}` : '#fileExplorer';
 };
 
+const fileExplorerRevealTarget = (path: string, preview = false): FileExplorerDeepLinkOptions => {
+    const highlightPath = toVirtualPath(path);
+    return { directoryPath: parentVirtualPath(highlightPath), highlightPath, search: null, previewPath: preview ? highlightPath : null };
+};
+
 const resolveFileExplorerDeepLinkPath = (href: string | null): string | null => {
     const trimmed = toTrimmedString(href ?? '');
     if (!trimmed.startsWith('#fileExplorer?')) {
@@ -53,5 +58,5 @@ const buildFileExplorerSearchLink = (query: string): string => {
     return `#fileExplorer?${searchParameters}`;
 };
 
-export { buildFileExplorerDeepLink, buildFileExplorerDeepLinkQuery, buildFileExplorerSearchLink, resolveFileExplorerDeepLinkPath };
+export { fileExplorerRevealTarget, buildFileExplorerDeepLink, buildFileExplorerDeepLinkQuery, buildFileExplorerSearchLink, resolveFileExplorerDeepLinkPath };
 export type { FileExplorerDeepLinkOptions };

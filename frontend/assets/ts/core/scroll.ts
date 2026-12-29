@@ -33,6 +33,8 @@ const resolveScrollBehavior = (behavior?: ScrollBehavior): ScrollBehavior => {
     return query.matches ? 'auto' : (behavior ?? 'smooth');
 };
 
+const SCROLL_END_POSITION = Number.MAX_SAFE_INTEGER;
+
 const scrollElementIntoView = (target: Element, options: ScrollIntoViewOptions = {}): void => {
     if (!target || !isFunction(target.scrollIntoView)) {
         throw new Error('scrollElementIntoView target must provide scrollIntoView');
@@ -325,4 +327,4 @@ const getScrollModule = (readContentRoot: () => Element | null): ScrollToTop => 
     return scrollModuleInstance;
 };
 
-export { ScrollToTop, calculateScrollTopForBand, getScrollModule, scrollElementIntoView, scrollElementTo, scrollElementToScrollerCenter };
+export { SCROLL_END_POSITION, ScrollToTop, calculateScrollTopForBand, getScrollModule, scrollElementIntoView, scrollElementTo, scrollElementToScrollerCenter };

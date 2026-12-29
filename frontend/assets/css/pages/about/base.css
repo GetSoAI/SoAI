@@ -3,6 +3,7 @@
 
 @layer pages {
     .about-container:where([data-section='about'], [data-page-scope='about']) {
+        background-color: var(--auth-page-bg-solid);
         min-height: 0;
         height: 100%;
         padding: var(--layout-top-offset) 0 0;
@@ -21,7 +22,7 @@
     :where([data-section='about'], [data-page-scope='about']) .about-pattern {
         position: absolute;
         inset: 0;
-        background-image: radial-gradient(circle at 20% 50%, color-mix(in srgb, var(--accent-green) 12%, transparent) 0%, transparent 50%), radial-gradient(circle at 80% 80%, color-mix(in srgb, var(--accent-green) 8%, transparent) 0%, transparent 50%), radial-gradient(circle at 40% 20%, color-mix(in srgb, var(--accent-green) 8%, transparent) 0%, transparent 50%);
+        background-image: radial-gradient(circle at 20% 50%, color-mix(in srgb, var(--accent-green-default) 12%, transparent) 0%, transparent 50%), radial-gradient(circle at 80% 80%, color-mix(in srgb, var(--accent-green-default) 8%, transparent) 0%, transparent 50%), radial-gradient(circle at 40% 20%, color-mix(in srgb, var(--accent-green-default) 8%, transparent) 0%, transparent 50%);
         pointer-events: none;
     }
 
@@ -60,7 +61,7 @@
         transform: translate(-50%, -50%);
         width: 585px;
         height: 248px;
-        background: radial-gradient(circle, color-mix(in srgb, var(--accent-green) 20%, transparent) 0%, transparent 70%);
+        background: radial-gradient(circle, color-mix(in srgb, var(--accent-green-default) 20%, transparent) 0%, transparent 70%);
         filter: blur(60px);
         pointer-events: none;
     }
@@ -122,11 +123,6 @@
             font-size: var(--font-size-heading-xs);
         }
 
-        :where([data-section='about'], [data-page-scope='about']) .meta-info {
-            flex-direction: column;
-            gap: var(--space-6);
-        }
-
         :where([data-section='about'], [data-page-scope='about']) .about-description {
             padding: var(--space-6);
         }
@@ -164,7 +160,7 @@
         inset-inline-start: 0;
         inset-inline-end: 0;
         height: 1px;
-        background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent-green) 30%, transparent), transparent);
+        background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent-green-default) 30%, transparent), transparent);
     }
 
     .about-container:where([data-section='about'], [data-page-scope='about']) .about-description p {
@@ -184,7 +180,8 @@
 
     .about-container:where([data-section='about'], [data-page-scope='about']) .meta-info {
         display: flex;
-        gap: var(--space-12);
+        flex-wrap: wrap;
+        gap: var(--space-5) clamp(var(--space-3), 5%, var(--space-12));
         justify-content: center;
         padding: var(--space-6) 0 0;
         margin-top: var(--space-6);
@@ -195,6 +192,8 @@
         display: flex;
         flex-direction: column;
         align-items: center;
+        max-width: 100%;
+        overflow-wrap: anywhere;
         gap: var(--space-2);
     }
 
@@ -218,11 +217,6 @@
         font-weight: 500;
         height: auto;
         min-height: auto;
-    }
-
-    .about-container:where([data-section='about'], [data-page-scope='about']) .license-label {
-        font-size: var(--font-size-body-md);
-        color: var(--text-secondary);
     }
 
     @container ui-viewport (width <= 480px) {
@@ -290,6 +284,6 @@
     }
 
     .theme-dark .about-container:where([data-section='about'], [data-page-scope='about']) .about-pattern {
-        background-image: radial-gradient(circle at 20% 50%, color-mix(in srgb, var(--accent-green-light) 5%, transparent) 0%, transparent 50%), radial-gradient(circle at 80% 80%, color-mix(in srgb, var(--accent-green-light) 3%, transparent) 0%, transparent 50%), radial-gradient(circle at 40% 20%, color-mix(in srgb, var(--accent-green-light) 3%, transparent) 0%, transparent 50%);
+        background-image: radial-gradient(circle at 20% 50%, color-mix(in srgb, var(--accent-green-light-default) 5%, transparent) 0%, transparent 50%), radial-gradient(circle at 80% 80%, color-mix(in srgb, var(--accent-green-light-default) 3%, transparent) 0%, transparent 50%), radial-gradient(circle at 40% 20%, color-mix(in srgb, var(--accent-green-light-default) 3%, transparent) 0%, transparent 50%);
     }
 }

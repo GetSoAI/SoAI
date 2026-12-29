@@ -6,20 +6,23 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
+from core.media.image_contracts import image_runtime_extension_fields
 from core.openai.image_model_validation import (
-    is_gpt_image_model,
     validate_image_background,
     validate_image_count,
     validate_image_edit_quality,
-    validate_image_edit_response_format_model,
     validate_image_input_fidelity,
     validate_image_output_compression,
     validate_image_output_format,
     validate_image_partial_images,
     validate_image_response_format,
 )
+from core.openai.image_request_support import build_image_request_requirements
+from core.validation.javascript_integer import JAVASCRIPT_SAFE_INTEGER_MAX
+from core.validation.strict_numbers import require_int_in_range_strict
 from features.api.routes.multipart_field_values import (
     field_optional_bool,
+    field_optional_float,
     field_optional_int,
     field_optional_str,
     field_required_str,
@@ -47,15 +50,6 @@ __all__ = (
     "build_openai_image_variation_upload_payloads",
 )
 
-_GPT_IMAGE_EDIT_ONLY_FIELDS: tuple[str, ...] = (
-    "background",
-    "input_fidelity",
-    "output_compression",
-    "output_format",
-    "partial_images",
-    "stream",
-)
-
 
 async def build_openai_image_variation_upload_payloads(
     *,
@@ -63,13 +57,7 @@ async def build_openai_image_variation_upload_payloads(
     parsed: StreamingMultipartResult,
     max_upload_bytes: int,
 ) -> tuple[JSONDict, JSONDict]:
-    model = await require_openai_default_model_id(
-        api_context=api_context,
-        explicit_model=field_optional_str(parsed.fields, "model"),
-        required_openai_capability="image_variations",
-        trace_id=None,
-        config_default_dotted_key="API.OPENAI.DEFAULT_IMAGE_MODEL_DALLE",
-    )
+    model = field_optional_str(parsed.fields, "model") or ""
     image_count = field_optional_int(parsed.fields, "n")
     validate_image_count(image_count)
     size = field_optional_str(parsed.fields, "size")
@@ -95,6 +83,17 @@ async def build_openai_image_variation_upload_payloads(
         response_format=response_format,
         user=user,
     )
+    command_fields["model"] = await require_openai_default_model_id(
+        api_context=api_context,
+        explicit_model=model,
+        required_openai_capability="image_variations",
+        trace_id=None,
+        config_default_dotted_key="API.OPENAI.DEFAULT_IMAGE_MODEL_DALLE",
+        image_request=build_image_request_requirements(
+            {**command_fields, "_request_type": "image_variation"}
+        ),
+    )
+    request_json["model"] = command_fields["model"]
     return command_fields, request_json
 
 
@@ -105,30 +104,24 @@ async def build_openai_image_edit_upload_payloads(
     max_upload_bytes: int,
 ) -> tuple[JSONDict, JSONDict]:
     prompt = field_required_str(parsed.fields, "prompt")
-    explicit_model = field_optional_str(parsed.fields, "model")
-    requested_quality = field_optional_str(parsed.fields, "quality")
-    image_file_count = sum(
-        1 for part in parsed.files if part.field_name in ("image", "image[]") and part.temp_path
-    )
-    requires_gpt_image = explicit_model is None and (
-        any(field in parsed.fields for field in _GPT_IMAGE_EDIT_ONLY_FIELDS)
-        or requested_quality in ("low", "medium", "high", "auto")
-        or image_file_count > 1
-    )
-    model = await require_openai_default_model_id(
-        api_context=api_context,
-        explicit_model=explicit_model,
-        required_openai_capability="image_edits",
-        trace_id=None,
-        config_default_dotted_key="API.OPENAI.DEFAULT_IMAGE_MODEL_GPT",
-        model_id_predicate=is_gpt_image_model if requires_gpt_image else None,
-    )
+    model = field_optional_str(parsed.fields, "model") or ""
     command_fields = _build_image_edit_command_fields(
         parsed=parsed,
         model=model,
         prompt=prompt,
         max_upload_bytes=max_upload_bytes,
     )
+    model = await require_openai_default_model_id(
+        api_context=api_context,
+        explicit_model=model,
+        required_openai_capability="image_edits",
+        trace_id=None,
+        config_default_dotted_key="API.OPENAI.DEFAULT_IMAGE_MODEL_GPT",
+        image_request=build_image_request_requirements(
+            {**command_fields, "_request_type": "image_edit"}
+        ),
+    )
+    command_fields["model"] = model
     return command_fields, {"prompt": prompt, "model": model}
 
 
@@ -143,7 +136,6 @@ def _build_image_edit_command_fields(
     validate_image_count(image_count)
     response_format = field_optional_str(parsed.fields, "response_format")
     validate_image_response_format(response_format)
-    validate_image_edit_response_format_model(model, response_format)
     output_format = field_optional_str(parsed.fields, "output_format")
     validate_image_output_format(output_format)
     output_compression = field_optional_int(parsed.fields, "output_compression")
@@ -191,6 +183,27 @@ def _build_image_edit_command_fields(
         partial_images=partial_images,
         quality=quality,
     )
+    for field in image_runtime_extension_fields():
+        if field not in parsed.fields:
+            continue
+        if field == "negative_prompt":
+            entries = parsed.fields[field]
+            if len(entries) != 1 or len(entries[0]) > 32000:
+                raise ValidationError("Image negative prompt must be a single bounded field.")
+            command_fields[field] = entries[0]
+        elif field in ("seed", "num_inference_steps"):
+            value = field_optional_int(parsed.fields, field)
+            command_fields[field] = require_int_in_range_strict(
+                value,
+                minimum=0 if field == "seed" else 1,
+                maximum=JAVASCRIPT_SAFE_INTEGER_MAX,
+                error_message=f"Image {field} must be an exact bounded integer.",
+            )
+        else:
+            value_float = field_optional_float(parsed.fields, field)
+            if value_float is None or value_float < 0 or (field == "strength" and value_float > 1):
+                raise ValidationError(f"Image {field} is outside its supported numeric range.")
+            command_fields[field] = value_float
     return command_fields
 
 

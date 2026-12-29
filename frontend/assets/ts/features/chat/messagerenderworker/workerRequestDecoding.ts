@@ -138,6 +138,7 @@ const decodeRenderMessageRequestFields = (request: JsonObject, context: string):
 const decodeRenderAssistantBodyRequest = (request: JsonObject, requestId: string): RenderAssistantBodyFromMessageRequest => {
     const context = 'Chat render worker renderAssistantBodyFromMessage';
     const fields = decodeRenderMessageRequestFields(request, context);
+    const groupSimilarActivities = requireBoolean(request['groupSimilarActivities'], `${context}.groupSimilarActivities`);
     const suppressAssistantActivityWidgets = requireBoolean(request['suppressAssistantActivityWidgets'], `${context}.suppressAssistantActivityWidgets`);
     const nowMs = Math.floor(requireNumber(request['nowMs'], `${context}.nowMs`));
     const message = requireChatMessage(request['message'], `${context}.message`);
@@ -145,6 +146,7 @@ const decodeRenderAssistantBodyRequest = (request: JsonObject, requestId: string
         type: 'renderAssistantBodyFromMessage',
         requestId,
         ...fields,
+        groupSimilarActivities,
         suppressAssistantActivityWidgets,
         nowMs,
         message
@@ -206,6 +208,9 @@ const decodeWorkerRequest = (request: JsonValue | null | undefined): DecodedWork
 
     if (type === 'initResources') {
         return decodeInitializeResourcesRequest(request, requestId);
+    }
+    if (type === 'forgetConversation') {
+        return { type, requestId, conversationId: requireString(request['conversationId'], 'Conversation id') };
     }
     if (type === 'renderAssistantBodyFromMessage') {
         return decodeRenderAssistantBodyRequest(request, requestId);

@@ -7,6 +7,7 @@ import asyncio
 import time
 from itertools import islice
 
+from core.concurrency.cancellation_cleanup import cancellation_cleanup
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
@@ -48,11 +49,15 @@ async def cleanup_expired(
     *,
     logger: StandardLogger,
 ) -> int:
-    count = await registry.database_tasks.cleanup_expired_unified_tasks()
-    if not registry.tasks:
-        if count > 0:
-            logger.debug("Cleaned up %d expired tasks from DB, 0 from memory", count)
-        return count
+    async def delete_and_invalidate() -> int:
+        deleted_ids = await registry.database_tasks.cleanup_expired_unified_tasks()
+        if deleted_ids:
+            await registry.clear_tasks_from_caches(deleted_ids)
+        return len(deleted_ids)
+
+    count = await cancellation_cleanup(
+        delete_and_invalidate(), propagate_cancellation=True, retain_resources_until_complete=True
+    )
     expired_ids: list[str] = []
     async with registry.tasks_lock:
         candidate_task_ids = tuple(islice(registry.tasks.keys(), batch_size * 2))

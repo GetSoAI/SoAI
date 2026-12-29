@@ -1,19 +1,22 @@
 /* SoAI - Chat page create action handlers [frontend/assets/ts/pages/chat/controllers/chatpage/construction/createActionHandlers.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { toggleUserMessage } from '@pages/chat/controllers/userMessagePreviewController.ts';
+import { createDirectoryListingTaskObserver } from '@core/fileexplorerbrowser/directoryListingTask.ts';
 import { createChatAttachModalController } from '@pages/chat/controllers/modals/chatattach/chatAttachModal.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { windowIdentity } from '@core/runtime/windowIdentity.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { isString, isThenable } from '@core/typeGuards.ts';
-import { knowledgeSummaryMatchesIngestion, resolveChatAttachmentDraftSource, type ChatActionId, type ChatInputActionName } from '@features/chat/public.ts';
+import { currentDraftAttachments, removeDraftAttachments, resolveChatAttachDraftCounts } from '@pages/chat/controllers/modals/chatattach/chatDraftActionController.ts';
+import { CHAT_ACTIONS, type ChatActionId, type ChatInputActionName } from '@features/chat/public.ts';
 import { createChatActionHandlers } from '@pages/chat/controllers/actionhandlers/chatActionHandlers.ts';
-import type { ChatActionHandlersHost, ChatAttachDraftCounts } from '@pages/chat/controllers/actionhandlers/core/contracts.ts';
+import type { ChatActionHandlersHost } from '@pages/chat/controllers/actionhandlers/core/contracts.ts';
 import { toggleFavoritesAtTop } from '@pages/chat/controllers/chatUiBehaviors.ts';
 import type { ChatActionHandlerDependencies } from '@pages/chat/controllers/chatpage/construction/contracts.ts';
 import { startAgentPlanExecution, type AgentPlanExecutionHost } from '@pages/chat/controllers/page/actions/agentPlanExecutionController.ts';
 import { copyCodeBlock, type CopyCodeBlockHost } from '@pages/chat/controllers/page/actions/copyCodeBlock.ts';
-import { copyInlineMediaReference, type CopyInlineMediaReferenceHost } from '@pages/chat/controllers/page/actions/inlineMediaReferenceCopyController.ts';
+import { copyInlineMediaReference } from '@pages/chat/controllers/page/actions/inlineMediaReferenceCopyController.ts';
 import { openInlineMediaLocalFolder, type OpenInlineMediaLocalFolderHost } from '@pages/chat/controllers/page/actions/openInlineMediaLocalFolderController.ts';
 
 const runNavigationOperation = (operationId: string, operation: () => void | Promise<void>): void => {
@@ -30,8 +33,7 @@ const runNavigationOperation = (operationId: string, operation: () => void | Pro
             }
         );
     } catch (error) {
-        const runtimeError = ensureError(error);
-        errorHandler.warn('ChatPage', `Chat navigation failed: ${operationId}`, runtimeError);
+        errorHandler.warn('ChatPage', `Chat navigation failed: ${operationId}`, ensureError(error));
     }
 };
 
@@ -57,15 +59,7 @@ const requireInputActionEnabled = (action: ChatInputActionName, enabled: boolean
     }
 };
 
-const createCopyCodeBlockHost = (page: ChatActionHandlerDependencies): CopyCodeBlockHost => {
-    return {
-        feedback: page.page.feedback,
-        hasClipboardSupport: () => page.page.services.hasClipboardSupport(),
-        copyToClipboard: (text, copyOptions) => page.page.services.copyToClipboard(text, copyOptions)
-    };
-};
-
-const createCopyInlineMediaReferenceHost = (page: ChatActionHandlerDependencies): CopyInlineMediaReferenceHost => {
+const createClipboardHost = (page: ChatActionHandlerDependencies): CopyCodeBlockHost => {
     return {
         feedback: page.page.feedback,
         hasClipboardSupport: () => page.page.services.hasClipboardSupport(),
@@ -92,21 +86,6 @@ const createOpenInlineMediaLocalFolderHost = (page: ChatActionHandlerDependencie
     };
 };
 
-const resolveChatAttachDraftCounts = (page: ChatActionHandlerDependencies): ChatAttachDraftCounts => {
-    const counts: ChatAttachDraftCounts = { upload: 0, camera: 0, browse: 0, soaiLink: 0, knowledge: 0 };
-    for (const attachment of page.runtime.composerSurface.requireAttachments().getAttachments()) {
-        counts[resolveChatAttachmentDraftSource(attachment)] += 1;
-    }
-    const knowledgeDrafts = page.sessions.messageSending.rag.currentKnowledgeDrafts();
-    counts.knowledge = knowledgeDrafts.length;
-    const ingestion = page.sessions.messageSending.rag.currentStatus();
-    const ingestionIsVisible = ingestion !== null && (ingestion.state === 'running' || ingestion.state === 'paused' || ingestion.state === 'submitted');
-    if (ingestionIsVisible && !knowledgeDrafts.some((summary) => knowledgeSummaryMatchesIngestion(summary, ingestion))) {
-        counts.knowledge += 1;
-    }
-    return counts;
-};
-
 const composeChatActionHandlerRuntime = (page: ChatActionHandlerDependencies): ChatActionHandlersHost => {
     return {
         shared: {
@@ -114,24 +93,34 @@ const composeChatActionHandlerRuntime = (page: ChatActionHandlerDependencies): C
             signal: () => page.page.pageLifecycle.signal(),
             pageResources: page.page.pageResources,
             feedback: page.page.feedback,
-            api: page.platform.api
+            api: page.platform.api,
+            awaitListingTask: createDirectoryListingTaskObserver(async () => await page.page.streaming.ensureRuntime())
         },
         navigation: {
             navigate: (targetPage) => runNavigationOperation(`chat:navigate:${targetPage}`, () => page.platform.router.navigate(targetPage)),
             navigateWithQuery: (targetPage, query) => runNavigationOperation(`chat:navigateWithQuery:${targetPage}`, () => page.platform.router.navigateWithQuery(targetPage, query))
         },
         conversation: {
+            submitPrivate: () => page.state.conversationState.peopleSession?.submit(),
+            privateThreadId: () => page.state.conversationState.peopleThreadId,
             actions: page.sessions.conversationActions,
-            currentModel: () => page.state.conversationState.currentModel,
             current: () => page.state.conversationView.current(),
             currentId: () => page.state.conversationState.currentConversationId,
-            export: (conversationId) => page.sessions.messageSending.exportConversation(conversationId),
+            export: (conversationId) => {
+                const toolbar = page.sessions.conversationToolbarSession;
+                const thread = page.state.conversationState.peopleThreadId;
+                const selected = conversationId !== null ? undefined : toolbar.isSelectionActive() ? toolbar.selectedIds() : thread ? ['people:' + thread] : undefined;
+                if (selected?.length === 0) return;
+                page.sessions.messageSending.exportConversation(conversationId, selected);
+            },
+            captureWorkspaceUpdate: (conversationId) => page.state.preferences.captureWorkspaceUpdate(conversationId),
             updateWorkspacePath: (conversationId, config) => page.state.preferences.updateWorkspacePath(conversationId, config),
             isStreaming: (conversationId) => page.state.conversationView.isStreaming(conversationId),
-            isExecuting: (conversationId) => page.state.conversationView.isExecuting(conversationId),
+            isExecuting: (conversationId) => !conversationId.startsWith('people:') && page.state.conversationView.isExecuting(conversationId),
             requireId: (actionElement, ancestorSelector) => page.callbacks.requireConversationIdFromElement(actionElement, ancestorSelector),
             openEnsuringLoaded: (conversationId) => page.state.conversationView.openEnsuringLoaded(conversationId),
-            refreshSidebar: () => page.state.conversationView.refreshSidebar()
+            refreshSidebar: () => page.state.conversationView.refreshSidebar(),
+            reportFailure: (error) => page.state.conversationView.reportFailure(error)
         },
         execution: {
             canQueue: (conversationId) => page.runtime.turnRuntime.requireStreaming().canQueueConversationInput(conversationId),
@@ -141,8 +130,27 @@ const composeChatActionHandlerRuntime = (page: ChatActionHandlerDependencies): C
             run: (operationId, task) => page.sessions.taskScope.run(operationId, task),
             boundary: <T>(name: string, functionValue: () => Promise<T>) => page.page.pageLifecycle.run(name, functionValue),
             send: (options) => page.sessions.messageSending.sendMessage(options),
-            steer: () => page.sessions.messageSending.steerActiveStream(),
-            queue: (intent) => page.sessions.messageSending.queueConversationInputFromComposer(intent)
+            loadOlderInputFailures: (conversationId) => page.runtime.turnRuntime.requireConversationInputs().loadOlderFailures(conversationId),
+            captureComposerSendScope: (conversationId) => {
+                const activation = page.sessions.taskScope.captureConversationActivation();
+                const draft = page.sessions.composer.captureDraftSurface();
+                const isCurrent = (adoptedConversationId?: string): boolean => {
+                    if (adoptedConversationId !== undefined) {
+                        return conversationId === null && page.state.conversationState.currentConversationId === adoptedConversationId && page.sessions.taskScope.captureConversationActivation().sequence === activation.sequence + 1;
+                    }
+                    return !activation.signal.aborted && page.state.conversationState.currentConversationId === conversationId;
+                };
+                return {
+                    isCurrent,
+                    isDraftCurrent: (adoptedConversationId) => isCurrent(adoptedConversationId) && page.sessions.composer.matchesDraftSurface(draft, adoptedConversationId),
+                    captureDraftGuard: () => {
+                        const snapshot = page.sessions.composer.captureDraftSurface();
+                        return () => page.sessions.composer.matchesDraftSurface(snapshot);
+                    }
+                };
+            },
+            steer: (options) => page.sessions.messageSending.steerActiveStream(options),
+            queue: (intent, options) => page.sessions.messageSending.queueConversationInputFromComposer(intent, options)
         },
         composer: {
             cycleTokenCounter: () => page.sessions.composer.cycleTokenCounter(),
@@ -176,15 +184,15 @@ const composeChatActionHandlerRuntime = (page: ChatActionHandlerDependencies): C
             noteUserStop: (conversationId, requestId) => page.runtime.composerSurface.optionalUi()?.noteUserStop(conversationId, requestId)
         },
         attachments: {
+            reviewDraftItems: () => page.runtime.composerSurface.requireUi().openDraftPreview(),
             openDialog: (options) => page.runtime.composerSurface.requireAttachModal().open(options),
             captureIntake: () => page.runtime.composerSurface.requireAttachments().captureIntake(),
             fileUploadEnabled: () => page.state.settings.parameters.inputActionFileUploadEnabled === true,
             cameraEnabled: () => page.state.settings.parameters.inputActionCameraEnabled === true,
             sketchEnabled: () => page.state.settings.parameters.inputActionSketchEnabled === true,
-            drafts: () => page.runtime.composerSurface.requireAttachments().getAttachments(),
+            drafts: () => currentDraftAttachments(page),
             draftCounts: () => resolveChatAttachDraftCounts(page),
-            draftCommitEpoch: () => page.runtime.composerSurface.requireAttachments().getDraftCommitEpoch(),
-            subscribeDrafts: (handler) => page.runtime.composerSurface.requireAttachments().subscribeDraftChanges(handler),
+            subscribeDrafts: (handler) => page.state.conversationState.peopleSession?.composer.filesChanged.subscribe(handler) ?? page.runtime.composerSurface.requireAttachments().subscribeDraftChanges(handler),
             requireFileInput: () => requireUploadInput(page, '.file-upload-input', 'Chat file upload input'),
             requireFolderInput: () => requireUploadInput(page, '.folder-upload-input', 'Chat folder upload input'),
             uploadFiles: (files, intake) => {
@@ -204,35 +212,9 @@ const composeChatActionHandlerRuntime = (page: ChatActionHandlerDependencies): C
                 return page.sessions.messageSending.handleSelectedUploadFiles([file], intake);
             },
             addSoaiPaths: (records, source) => page.runtime.composerSurface.requireAttachments().addResolvedSoaiPathRecords(records, source),
-            removeFile: (fileId) => page.sessions.messageSending.removeAttachedFile(fileId),
+            removeFile: (fileId) => page.state.conversationState.peopleSession?.composer.transfer([], fileId) ?? page.sessions.messageSending.removeAttachedFile(fileId),
             removeKnowledge: (knowledgeAttachmentId) => page.sessions.messageSending.removeDraftKnowledgeAttachment(knowledgeAttachmentId),
-            removeAll: async (source) => {
-                const attachmentIds = page.runtime.composerSurface
-                    .requireAttachments()
-                    .getAttachments()
-                    .filter((attachment) => source !== 'knowledge' && resolveChatAttachmentDraftSource(attachment) === source)
-                    .map((attachment) => attachment.id);
-                const knowledgeAttachmentIds = new Set(source === 'knowledge' ? page.sessions.messageSending.rag.currentKnowledgeDrafts().map((summary) => summary.knowledgeAttachmentId) : []);
-                const ingestion = source === 'knowledge' ? page.sessions.messageSending.rag.currentStatus() : null;
-                const failures: Error[] = [];
-                if (ingestion !== null && (ingestion.state === 'running' || ingestion.state === 'paused' || ingestion.state === 'submitted')) {
-                    try {
-                        await page.sessions.messageSending.rag.cancelCurrent();
-                        const cancelledSummary = page.sessions.messageSending.rag.currentKnowledgeDrafts().find((summary) => knowledgeSummaryMatchesIngestion(summary, ingestion));
-                        if (cancelledSummary !== undefined) knowledgeAttachmentIds.add(cancelledSummary.knowledgeAttachmentId);
-                    } catch (error) {
-                        failures.push(ensureError(error));
-                    }
-                }
-                const operations: Promise<void>[] = [...attachmentIds.map((attachmentId) => page.sessions.messageSending.removeAttachedFile(attachmentId)), ...Array.from(knowledgeAttachmentIds, (knowledgeAttachmentId) => page.sessions.messageSending.removeDraftKnowledgeAttachment(knowledgeAttachmentId))];
-                const results = await Promise.allSettled(operations);
-                for (const result of results) {
-                    if (result.status === 'rejected') failures.push(ensureError(result.reason));
-                }
-                if (failures.length > 0) {
-                    throw new AggregateError(failures, 'One or more draft attachments could not be removed.');
-                }
-            }
+            removeAll: (source) => removeDraftAttachments(page, source)
         },
         audio: {
             toggleRecording: () => {
@@ -242,6 +224,7 @@ const composeChatActionHandlerRuntime = (page: ChatActionHandlerDependencies): C
             cancelRecording: () => page.sessions.voiceSession.cancelRecording()
         },
         configuration: {
+            modelDetailId: () => page.runtime.configurationRuntime.requireConfiguration().model.modelDetailId(),
             toggle: () => page.runtime.composerSurface.requireUi().toggleConfiguration(),
             openTab: (tabId) => page.sessions.configurationSession.openTab(tabId),
             openMemoryProfile: () => page.sessions.configurationSession.openMemoryProfile(),
@@ -273,10 +256,13 @@ const composeChatActionHandlerRuntime = (page: ChatActionHandlerDependencies): C
             hideColorPicker: () => page.sessions.presentation.hideConversationColorPicker(),
             hasClipboardSupport: () => page.page.services.hasClipboardSupport(),
             copyToClipboard: (text, options) => page.page.services.copyToClipboard(text, options),
-            copyCodeBlock: (actionElement) => copyCodeBlock(createCopyCodeBlockHost(page), actionElement),
-            copyInlineMediaReference: (actionElement) => copyInlineMediaReference(createCopyInlineMediaReferenceHost(page), actionElement),
+            copyCodeBlock: (actionElement) => copyCodeBlock(createClipboardHost(page), actionElement),
+            copyInlineMediaReference: (actionElement) => copyInlineMediaReference(createClipboardHost(page), actionElement),
             openInlineMediaLocalFolder: (actionElement) => openInlineMediaLocalFolder(createOpenInlineMediaLocalFolderHost(page), actionElement),
-            dispatchMessageAction: (actionElement, action, event) => page.callbacks.dispatchMessageAction(actionElement, action, event),
+            dispatchMessageAction: (actionElement, action, event) => {
+                if (action === CHAT_ACTIONS.TOGGLE_USER_MESSAGE) toggleUserMessage(actionElement, event, () => page.runtime.composerSurface.requireUi().prepareUserScrollReveal());
+                else page.callbacks.dispatchMessageAction(actionElement, action, event);
+            },
             handleComparisonNavigation: (actionElement) => page.state.modelSession.handleComparisonNavigation(actionElement),
             handleModelControlAction: (actionElement) => page.state.modelSession.handleControlAction(actionElement),
             uploadAssistantAvatar: () => page.sessions.avatar.uploadAssistant(),
@@ -288,7 +274,6 @@ const composeChatActionHandlerRuntime = (page: ChatActionHandlerDependencies): C
         agent: {
             cycleMode: () => page.runtime.turnRuntime.requireAgent().handleModeCycle(),
             compact: () => page.runtime.turnRuntime.requireAgent().handleCompact(),
-            toggleTodoPanel: () => page.runtime.turnRuntime.requireAgent().handleToggleTodoPanel(),
             togglePlanBar: () => page.runtime.turnRuntime.requireAgent().handleTogglePlanBar(),
             viewPlan: () => page.runtime.turnRuntime.requireAgent().handleViewAgentPlan(),
             executePlan: () => startAgentPlanExecution(createAgentPlanExecutionHost(page))
@@ -299,10 +284,13 @@ const composeChatActionHandlerRuntime = (page: ChatActionHandlerDependencies): C
             exitSelectMode: () => page.sessions.conversationToolbarSession.exitSelectMode(),
             deleteSelected: () => page.sessions.conversationToolbarSession.executeBatchDelete(),
             cloneSelected: () => page.sessions.conversationToolbarSession.executeBatchClone(),
+            cloneConversation: (conversationId) => page.sessions.conversationToolbarSession.cloneConversation(conversationId),
+            selectConversation: (conversationId) => page.sessions.conversationToolbarSession.selectConversation(conversationId),
             archiveSelected: () => page.sessions.conversationToolbarSession.executeBatchArchive(),
             openArchived: () => page.sessions.conversationToolbarSession.openArchivedConversations(),
             openPrompts: () => page.sessions.promptPickerSession.open(),
             selectionActive: () => page.sessions.conversationToolbarSession.isSelectionActive(),
+            isConversationSelected: (conversationId) => page.sessions.conversationToolbarSession.isConversationSelected(conversationId),
             toggleSelection: (conversationId) => page.sessions.conversationToolbarSession.toggleConversationSelection(conversationId)
         },
         rag: {
@@ -310,8 +298,7 @@ const composeChatActionHandlerRuntime = (page: ChatActionHandlerDependencies): C
             status: (conversationId) => page.sessions.messageSending.rag.statusForConversation(conversationId),
             subscribe: (handler) => page.sessions.messageSending.rag.subscribeStatus(handler),
             start: (inputArguments) => page.sessions.messageSending.rag.start(inputArguments),
-            handleKnowledgeChanged: (summary) => page.sessions.messageSending.rag.handleKnowledgeChanged(summary),
-            cancelForConversation: (conversationId) => page.sessions.messageSending.rag.cancel(conversationId)
+            handleKnowledgeChanged: (summary) => page.sessions.messageSending.rag.handleKnowledgeChanged(summary)
         }
     };
 };

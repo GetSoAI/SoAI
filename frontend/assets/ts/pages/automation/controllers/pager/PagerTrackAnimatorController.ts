@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { createDeferred } from '@core/runtime/deferred.ts';
+import { isReducedAnimationScope } from '@core/animations/speed.ts';
+import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
 
 interface PagerTrackAnimatorControllerDependencies {
     resolveTrack: () => HTMLElement | null;
@@ -18,8 +20,6 @@ interface ActiveTrackAnimation {
 }
 
 const ANIMATION_SAFETY_TIMEOUT_MS = 360;
-
-const isReducedMotion = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const buildTransform = (targetOffsetPx: number, viewportHeight: number): string => `translate3d(0, ${-viewportHeight + targetOffsetPx}px, 0)`;
 
@@ -43,14 +43,14 @@ class PagerTrackAnimatorController {
         this.#currentOffsetPx = 0;
     }
 
-    beginDrag(): void {
-        this.#cancelActiveAnimation();
-        const track = this.#dependencies.resolveTrack();
+    beginDrag(viewportHeight: number): number {
+        const track = this.#interruptAnimation(viewportHeight);
         if (!track) {
-            return;
+            return 0;
         }
         track.classList.remove('is-animating');
         track.classList.add('is-dragging');
+        return this.#currentOffsetPx;
     }
 
     updateDrag(deltaPx: number, viewportHeight: number): void {
@@ -77,19 +77,19 @@ class PagerTrackAnimatorController {
     }
 
     animateTo(targetOffsetPx: number, viewportHeight: number): Promise<boolean> {
-        this.#cancelActiveAnimation();
+        const track = this.#interruptAnimation(viewportHeight);
         const deferred = createDeferred<boolean>();
-        const track = this.#dependencies.resolveTrack();
         if (!track) {
             this.#currentOffsetPx = targetOffsetPx;
             deferred.resolve(true);
             return deferred.promise;
         }
         const applyFinal = (): void => {
-            track.style.setProperty('transform', buildTransform(targetOffsetPx, viewportHeight));
+            if (targetOffsetPx === 0) track.style.removeProperty('transform');
+            else track.style.setProperty('transform', buildTransform(targetOffsetPx, viewportHeight));
             this.#currentOffsetPx = targetOffsetPx;
         };
-        if (isReducedMotion()) {
+        if (isReducedAnimationScope(track)) {
             track.classList.remove('is-animating');
             track.classList.remove('is-dragging');
             applyFinal();
@@ -97,6 +97,8 @@ class PagerTrackAnimatorController {
             return deferred.promise;
         }
         if (this.#currentOffsetPx === targetOffsetPx) {
+            track.classList.remove('is-animating', 'is-dragging');
+            applyFinal();
             deferred.resolve(true);
             return deferred.promise;
         }
@@ -131,6 +133,18 @@ class PagerTrackAnimatorController {
         });
         animation.timerId = this.#dependencies.setTimeout(done, ANIMATION_SAFETY_TIMEOUT_MS);
         return deferred.promise;
+    }
+
+    #interruptAnimation(viewportHeight: number): HTMLElement | null {
+        const track = this.#dependencies.resolveTrack();
+        const parent = track?.parentElement;
+        const offset = this.#activeAnimation && track?.isConnected && parent ? measureLayoutBox(track).top - measureLayoutBox(parent).top + viewportHeight : null;
+        this.#cancelActiveAnimation();
+        if (offset !== null && track) {
+            this.#currentOffsetPx = offset;
+            track.style.setProperty('transform', buildTransform(offset, viewportHeight));
+        }
+        return track;
     }
 
     #cancelActiveAnimation(): void {

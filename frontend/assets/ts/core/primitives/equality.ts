@@ -25,13 +25,13 @@ export const deepEqual = <TLeft, TRight>(firstValue: TLeft, secondValue: TRight,
             return true;
         }
         if (isComparableRecord(xCoordinate) && isComparableRecord(yCoordinate)) {
-            const entriesA = Object.entries(xCoordinate);
-            const entriesB = Object.entries(yCoordinate);
-            if (entriesA.length !== entriesB.length) return false;
-            for (const [key, entryValue] of entriesA) {
-                const matchingEntry = entriesB.find(([candidateKey]) => candidateKey === key);
-                if (matchingEntry === undefined) return false;
-                if (!visit(entryValue, matchingEntry[1])) return false;
+            const firstEntries = Object.entries(xCoordinate);
+            const secondEntries = Object.entries(yCoordinate);
+            if (firstEntries.length !== secondEntries.length) return false;
+            const secondEntriesByKey = new Map(secondEntries);
+            for (const [key, entryValue] of firstEntries) {
+                if (!secondEntriesByKey.has(key)) return false;
+                if (!visit(entryValue, secondEntriesByKey.get(key))) return false;
             }
             return true;
         }

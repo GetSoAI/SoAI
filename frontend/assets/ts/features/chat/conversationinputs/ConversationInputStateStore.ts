@@ -1,7 +1,7 @@
 /* SoAI - Durable conversation input preview state [frontend/assets/ts/features/chat/conversationinputs/ConversationInputStateStore.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { ConversationInput } from '@features/chat/conversationinputs/ConversationInputTypes.ts';
+import type { ConversationInput, ConversationInputQueueRead } from '@features/chat/conversationinputs/ConversationInputTypes.ts';
 import { normalizeConversationId } from '@features/chat/validation/ids.ts';
 
 interface SettlementObservation {
@@ -11,32 +11,33 @@ interface SettlementObservation {
     reconciled: boolean;
 }
 
+type ConversationInputQueueSnapshot = ConversationInputQueueRead & { loadedOlderFailures: boolean; failureHistoryRevision: number };
+
 class ConversationInputStateStore {
     readonly #inputsByConversationId = new Map<string, ConversationInput[]>();
-    readonly #activeInputIdsByConversationId = new Map<string, Set<string>>();
     readonly #settlementObservationsByConversationId = new Map<string, Map<string, SettlementObservation>>();
     readonly #syncVersionByConversationId = new Map<string, number>();
     readonly #headInputIdByConversationId = new Map<string, string>();
-    readonly #unconfirmedHeadConversationIds = new Set<string>();
     readonly #steerFollowsConversationIds = new Set<string>();
     readonly #pendingAdmissionsByConversationId = new Map<string, number>();
+    readonly #queueReads = new Map<string, ConversationInputQueueSnapshot>();
+    #queueDisconnected = false;
     #lastRenderedConversationId: string | null = null;
 
     reset(): void {
         this.#inputsByConversationId.clear();
-        this.#activeInputIdsByConversationId.clear();
         this.#settlementObservationsByConversationId.clear();
         this.#syncVersionByConversationId.clear();
         this.#headInputIdByConversationId.clear();
-        this.#unconfirmedHeadConversationIds.clear();
         this.#steerFollowsConversationIds.clear();
         this.#pendingAdmissionsByConversationId.clear();
+        this.#queueReads.clear();
         this.#lastRenderedConversationId = null;
     }
 
     getQueuedInputs(conversationId: string): ConversationInput[] {
         const stored = this.#inputsByConversationId.get(conversationId);
-        const headInputId = this.#unconfirmedHeadConversationIds.has(conversationId) ? undefined : this.#headInputIdByConversationId.get(conversationId);
+        const headInputId = this.#headInputIdByConversationId.get(conversationId);
         return stored ? stored.filter((input) => input.inputId !== headInputId && !input.isRegeneration) : [];
     }
 
@@ -50,7 +51,11 @@ class ConversationInputStateStore {
     }
 
     hasActiveInputs(conversationId: string): boolean {
-        return (this.#activeInputIdsByConversationId.get(normalizeConversationId(conversationId))?.size ?? 0) > 0;
+        return (this.#inputsByConversationId.get(normalizeConversationId(conversationId))?.length ?? 0) > 0;
+    }
+
+    hasActiveMessageInput(conversationId: string, messageId: number): boolean {
+        return this.#inputsByConversationId.get(conversationId)?.some((input) => input.materializedMessageId === messageId) ?? false;
     }
 
     upsertAdmittedInput(conversationId: string, input: ConversationInput, isDispatchableHead: boolean): boolean {
@@ -61,13 +66,9 @@ class ConversationInputStateStore {
         const stored = this.#inputsByConversationId.get(identity.conversationId) ?? [];
         if (!stored.some((entry) => entry.inputId === identity.inputId)) {
             this.#invalidateSync(identity.conversationId);
-            const activeInputIds = this.#activeInputIdsByConversationId.get(identity.conversationId) ?? new Set<string>();
-            activeInputIds.add(identity.inputId);
-            this.#activeInputIdsByConversationId.set(identity.conversationId, activeInputIds);
             this.#inputsByConversationId.set(identity.conversationId, [...stored, input]);
             if (isDispatchableHead && !input.isHeld && !this.#headInputIdByConversationId.has(identity.conversationId)) {
                 this.#headInputIdByConversationId.set(identity.conversationId, identity.inputId);
-                this.#unconfirmedHeadConversationIds.delete(identity.conversationId);
             }
         }
         return this.#headInputIdByConversationId.get(identity.conversationId) === identity.inputId;
@@ -104,62 +105,31 @@ class ConversationInputStateStore {
         this.#removeCompletedObservation(identity.conversationId, identity.inputId);
     }
 
-    recordTerminalInput(conversationId: string, inputId: string, options: { cancelled?: boolean; steerFollows?: boolean } = {}): void {
+    recordTerminalInput(conversationId: string, inputId: string, options: { steerFollows?: boolean } = {}): void {
         const identity = this.#normalizeIdentity(conversationId, inputId);
         if (!identity) {
             return;
         }
-        const previousHeadInputId = this.#headInputIdByConversationId.get(identity.conversationId);
         this.#invalidateSync(identity.conversationId);
         const observations = this.#settlementObservationsByConversationId.get(identity.conversationId);
         const existing = observations?.get(identity.inputId);
         const observation = this.#observeSettlement(identity.conversationId, identity.inputId, 'event');
         if (!existing) observation.pending = true;
         this.#removeActiveInput(identity.conversationId, identity.inputId);
-        this.#assignDispatchableHead(identity.conversationId);
-        const nextHeadInputId = this.#headInputIdByConversationId.get(identity.conversationId);
-        if (options.cancelled === true && previousHeadInputId === identity.inputId && nextHeadInputId !== undefined) {
-            this.#unconfirmedHeadConversationIds.add(identity.conversationId);
-        }
         if (options.steerFollows === true) {
             this.#steerFollowsConversationIds.add(identity.conversationId);
         }
         this.#removeCompletedObservation(identity.conversationId, identity.inputId);
     }
 
-    #removeVisibleInput(conversationId: string, inputId: string): void {
-        const stored = this.#inputsByConversationId.get(conversationId);
-        const normalizedInputId = inputId.trim();
-        if (!stored || !normalizedInputId) {
-            return;
-        }
-        const next = stored.filter((entry) => entry.inputId !== normalizedInputId);
-        if (next.length > 0) {
-            this.#inputsByConversationId.set(conversationId, next);
-            return;
-        }
-        this.#inputsByConversationId.delete(conversationId);
-    }
-
     #removeActiveInput(conversationId: string, inputId: string): void {
-        const activeInputIds = this.#activeInputIdsByConversationId.get(conversationId);
-        activeInputIds?.delete(inputId);
-        if (activeInputIds?.size === 0) {
-            this.#activeInputIdsByConversationId.delete(conversationId);
-        }
-        this.#removeVisibleInput(conversationId, inputId);
+        const stored = this.#inputsByConversationId.get(conversationId);
+        if (!stored) return;
+        const next = stored.filter((entry) => entry.inputId !== inputId);
+        if (next.length > 0) this.#inputsByConversationId.set(conversationId, next);
+        else this.#inputsByConversationId.delete(conversationId);
         if (this.#headInputIdByConversationId.get(conversationId) === inputId) {
-            this.#assignDispatchableHead(conversationId);
-        }
-    }
-
-    #assignDispatchableHead(conversationId: string): void {
-        const nextHead = this.#inputsByConversationId.get(conversationId)?.find((input) => !input.isHeld);
-        if (nextHead) {
-            this.#headInputIdByConversationId.set(conversationId, nextHead.inputId);
-        } else {
             this.#headInputIdByConversationId.delete(conversationId);
-            this.#unconfirmedHeadConversationIds.delete(conversationId);
         }
     }
 
@@ -176,6 +146,40 @@ class ConversationInputStateStore {
         return normalizedConversationId;
     }
 
+    getQueueRead(conversationId: string): ConversationInputQueueSnapshot | null {
+        return this.#queueReads.get(conversationId) ?? null;
+    }
+
+    supersedeMessageFailure(conversationId: string, materializedMessageId: number, inputId?: string): void {
+        this.#invalidateSync(conversationId);
+        const snapshot = this.#queueReads.get(conversationId);
+        if (!snapshot?.failures) return;
+        snapshot.failureHistoryRevision += 1;
+        snapshot.failures = snapshot.failures.filter((failure) => failure.materializedMessageId !== materializedMessageId || failure.inputId === inputId);
+    }
+
+    invalidateQueueReads(disconnected?: boolean): void {
+        if (disconnected !== undefined) this.#queueDisconnected = disconnected;
+        for (const conversationId of this.#syncVersionByConversationId.keys()) this.#invalidateSync(conversationId);
+        for (const read of this.#queueReads.values()) read.stale = true;
+    }
+
+    markQueueReadStale(conversationId: string): boolean {
+        const read = this.#queueReads.get(conversationId);
+        if (!read || read.stale) return false;
+        read.stale = true;
+        return true;
+    }
+
+    recordQueueRead(conversationId: string, history: Omit<ConversationInputQueueSnapshot, 'updatedAt' | 'stale' | 'failureHistoryRevision'>, updatedAt: number): void {
+        this.#queueReads.set(conversationId, {
+            ...history,
+            failureHistoryRevision: this.#queueReads.get(conversationId)?.failureHistoryRevision ?? 0,
+            updatedAt,
+            stale: this.#queueDisconnected
+        });
+    }
+
     beginSync(conversationId: string): number {
         const version = (this.#syncVersionByConversationId.get(conversationId) ?? 0) + 1;
         this.#syncVersionByConversationId.set(conversationId, version);
@@ -186,41 +190,25 @@ class ConversationInputStateStore {
         return this.#syncVersionByConversationId.get(conversationId) === version;
     }
 
-    applySyncResult(conversationId: string, inputs: ConversationInput[]): void {
-        this.#unconfirmedHeadConversationIds.delete(conversationId);
+    applySyncResult(conversationId: string, inputs: ConversationInput[], headInputId?: string | null): void {
         this.#steerFollowsConversationIds.delete(conversationId);
-        const incomingActiveInputIds = new Set(inputs.map((input) => input.inputId.trim()).filter(Boolean));
-        const previousActiveInputIds = this.#activeInputIdsByConversationId.get(conversationId);
-        if (previousActiveInputIds) {
-            for (const inputId of previousActiveInputIds) {
-                if (!incomingActiveInputIds.has(inputId)) {
-                    this.#observeListSettlement(conversationId, inputId);
-                }
-            }
+        const incomingIds = new Set(inputs.map((input) => input.inputId));
+        for (const input of this.#inputsByConversationId.get(conversationId) ?? []) {
+            if (!incomingIds.has(input.inputId)) this.#observeListSettlement(conversationId, input.inputId);
         }
         const observations = this.#settlementObservationsByConversationId.get(conversationId);
-        if (observations) {
-            for (const [inputId] of observations) {
-                if (!incomingActiveInputIds.has(inputId)) {
-                    this.#observeSettlement(conversationId, inputId, 'list');
-                    this.#removeCompletedObservation(conversationId, inputId);
-                }
+        for (const inputId of observations?.keys() ?? []) {
+            if (!incomingIds.has(inputId)) {
+                this.#observeSettlement(conversationId, inputId, 'list');
+                this.#removeCompletedObservation(conversationId, inputId);
             }
         }
-        const activeInputs = observations ? inputs.filter((input) => !observations.has(input.inputId.trim())) : inputs;
-        const activeInputIds = new Set(activeInputs.map((input) => input.inputId.trim()).filter(Boolean));
-        if (activeInputIds.size > 0) {
-            this.#activeInputIdsByConversationId.set(conversationId, activeInputIds);
-        } else {
-            this.#activeInputIdsByConversationId.delete(conversationId);
-        }
-        if (activeInputs.length === 0) {
-            this.#inputsByConversationId.delete(conversationId);
-            this.#headInputIdByConversationId.delete(conversationId);
-            return;
-        }
-        this.#inputsByConversationId.set(conversationId, activeInputs);
-        this.#assignDispatchableHead(conversationId);
+        const activeInputs = observations ? inputs.filter((input) => !observations.has(input.inputId)) : inputs;
+        if (activeInputs.length > 0) this.#inputsByConversationId.set(conversationId, activeInputs);
+        else this.#inputsByConversationId.delete(conversationId);
+        const head = headInputId === undefined ? activeInputs.find((input) => !input.isHeld)?.inputId : headInputId;
+        if (head && activeInputs.some((input) => input.inputId === head)) this.#headInputIdByConversationId.set(conversationId, head);
+        else this.#headInputIdByConversationId.delete(conversationId);
     }
 
     takePendingSettlements(conversationId: string): string[] {
@@ -303,3 +291,4 @@ class ConversationInputStateStore {
 }
 
 export { ConversationInputStateStore };
+export type { ConversationInputQueueSnapshot };

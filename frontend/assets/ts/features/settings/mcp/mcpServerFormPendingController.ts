@@ -1,11 +1,10 @@
 /* SoAI - Settings feature MCP server form pending controller [frontend/assets/ts/features/settings/mcp/mcpServerFormPendingController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { readBoundedCeiledIntegerInputValueOrNull } from '@core/dom/formValues.ts';
 import { isMcpServerAuthCompatibleWithTransport, isMcpServerAuthType, isMcpServerTransportType, type McpServerAuthType } from '@core/mcp/serverValues.ts';
 import { hasMcpServerFormFieldChanges, readMcpServerFormTextSnapshot, resolveOptionalMcpServerFormFields, type McpServerFormFields, type McpServerFormHost } from '@features/settings/mcp/mcpServerFormSnapshot.ts';
 import { isMcpServerArgumentsTextValid, isMcpServerScalarRecordTextValid } from '@features/settings/mcp/mcpServerJsonFields.ts';
-import { MCP_SERVER_TIMEOUT_MAX_SECONDS, MCP_SERVER_TIMEOUT_MIN_SECONDS, hasMcpServerNoneAuthApiKeyConflict, isMcpServerApiKeyRequired, isMcpServerOauthAuth } from '@features/settings/mcp/mcpServerFormRules.ts';
+import { isMcpServerNameValid, parseMcpServerTimeoutMs, hasMcpServerNoneAuthApiKeyConflict, isMcpServerApiKeyRequired, isMcpServerOauthAuth } from '@features/settings/mcp/mcpServerFormRules.ts';
 
 const resolveCompleteMcpServerFormFields = (host: McpServerFormHost, modalId: string): McpServerFormFields | null => {
     const fields = resolveOptionalMcpServerFormFields(host, modalId);
@@ -49,7 +48,7 @@ const isMcpServerFormPendingChangesValid = (host: McpServerFormHost, modalId: st
     const snapshot = readMcpServerFormTextSnapshot(fields);
     const transport = snapshot.transportType;
     const auth = snapshot.authType;
-    if (!snapshot.name) {
+    if (!isMcpServerNameValid(snapshot.name)) {
         return false;
     }
     if (!isMcpServerTransportType(transport)) {
@@ -79,7 +78,7 @@ const isMcpServerFormPendingChangesValid = (host: McpServerFormHost, modalId: st
     if (!snapshot.endpoint) {
         return false;
     }
-    if (snapshot.timeoutText && readBoundedCeiledIntegerInputValueOrNull(fields.timeoutInput, MCP_SERVER_TIMEOUT_MIN_SECONDS, MCP_SERVER_TIMEOUT_MAX_SECONDS) === null) {
+    if (fields.timeoutInput.validity.badInput || parseMcpServerTimeoutMs(snapshot.timeoutText) === null) {
         return false;
     }
     if (!isMcpServerArgumentsTextValid(snapshot.argumentsText)) {

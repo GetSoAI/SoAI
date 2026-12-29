@@ -28,6 +28,7 @@ from hardware.gpu_inventory.physical_binding import (
     resolve_gpu_physical_binding,
 )
 from hardware.gpu_tuning.control_recovery_records import recovery_member_key
+from hardware.vendors.intel.capability_parsing import parse_frequency_options
 from hardware.vendors.intel.physical_binding import acquire_intel_discovery_observations
 
 __all__ = (
@@ -103,7 +104,7 @@ def acquire_intel_control_state(
     if len(selected) != 1:
         raise StateError("Intel configured query has no unique actual native locator.")
     device = selected[0]
-    if device.device_state is not None or device.recovery_action is not None:
+    if device.requires_recovery:
         raise StateError("Intel configured device reports an unresolved recovery state.")
     result = executor.execute(
         [executable.path, "config", "-d", str(device.native_device_id), "-j"],
@@ -192,14 +193,9 @@ def _frequency_domains(payload: JSONDict, native_id: int) -> tuple[IntelFrequenc
         if tile in tile_ids:
             raise ValidationError("Intel configured tile is duplicated.")
         tile_ids.add(tile)
-        options_text = row.get("gpu_frequency_valid_options")
-        if not isinstance(options_text, str) or not re.fullmatch(
-            r"[0-9]+(?:,[0-9]+)+", options_text
-        ):
+        options = parse_frequency_options(row.get("gpu_frequency_valid_options"))
+        if len(options) < 2:
             raise ValidationError("Intel configured frequency options are invalid.")
-        options = tuple(int(value) for value in options_text.split(","))
-        if len(set(options)) != len(options) or any(value < 0 for value in options):
-            raise ValidationError("Intel configured frequency options are duplicated or invalid.")
         minimum = require_non_negative_int_strict(
             row.get("min_frequency"), error_message="Intel configured minimum is invalid."
         )

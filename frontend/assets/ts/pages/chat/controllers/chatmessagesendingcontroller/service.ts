@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isAbortError, runWithAbortSignalScope, throwIfAborted } from '@core/errors/abort.ts';
+import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { ChatExecutionModelPreflightBlockedError, applyChatExecutionModelStateToConversation, captureConversationMutationSnapshot, captureSoaiLinkWorkspaceSnapshot, isChatConversationSettingsWritable, matchesSoaiLinkWorkspaceSnapshot, mountOptimisticInputUserMessage, resolveOptimisticInputOrderingAnchor, restoreConversationMutationSnapshot, showChatExecutionModelPreflightBlockedError } from '@features/chat/public.ts';
 import { capturePayloadAttachmentSnapshot, matchesPayloadAttachmentSnapshot } from '@pages/chat/controllers/chatmessagesendingcontroller/chatAttachmentPayloadRevisionController.ts';
-import { getChatSyncErrorTitle, refreshComposerState, refreshConversationListAfterSharedSync, requireCurrentConversationForSend, type ComposerPayload } from '@pages/chat/controllers/chatmessagesendingcontroller/effects.ts';
+import { getChatSyncErrorTitle, refreshComposerState, refreshConversationListAfterSharedSync, resolveCurrentConversationForSend, type ComposerPayload } from '@pages/chat/controllers/chatmessagesendingcontroller/effects.ts';
 import { applyLockedUserInstructionForSend } from '@pages/chat/controllers/chatmessagesendingcontroller/userInstructionLockSendController.ts';
 import { commitEffectiveSendVisualState } from '@pages/chat/controllers/chatmessagesendingcontroller/effectiveSendVisualCommitController.ts';
 import { resolveSelectedModelPreflight, resolveSendExecutionModelPreflight } from '@pages/chat/controllers/chatmessagesendingcontroller/executionModelPreflightController.ts';
@@ -15,7 +16,7 @@ import { resolveComposerSoaiLinks, resolvePayloadSoaiLinks } from '@pages/chat/c
 import { QUEUED_SEND_ABORTED, QUEUED_SEND_SENT, blockQueuedSend } from '@pages/chat/controllers/chatmessagesendingcontroller/constants.ts';
 import { runQueuedSendGuard } from '@pages/chat/controllers/chatmessagesendingcontroller/sendFlowGuardController.ts';
 import { blockSendForConversationMismatch, isWorkspaceScopeChangedError, recoverFailedSendSurface } from '@pages/chat/controllers/chatmessagesendingcontroller/sendFlowRecoveryController.ts';
-import type { AcceptedConversationInput, Conversation, MessageSendingHost, QueuedSendGuard, QueuedSendOutcome, SendMessageOptions } from '@pages/chat/controllers/chatmessagesendingcontroller/types.ts';
+import type { AcceptedConversationInput, ComposerSendScope, Conversation, MessageSendingHost, QueuedSendGuard, QueuedSendOutcome, SendMessageOptions } from '@pages/chat/controllers/chatmessagesendingcontroller/types.ts';
 
 import type { ConversationActivationSnapshot } from '@pages/chat/controllers/page/concurrency/ChatConcurrencyController.ts';
 
@@ -30,10 +31,13 @@ const runPostAdmissionHook = (host: MessageSendingHost, conversationId: string, 
     }
 };
 
-const presentAcceptedSend = async (inputArguments: { host: MessageSendingHost; runtimeSignal: AbortSignal | null; activation: ConversationActivationSnapshot; conversation: Conversation; payload: ComposerPayload; enqueuedInput: AcceptedConversationInput; optimisticInputOrderingAnchor: number; composerTextForClearing: string; applyComposerSideEffects: boolean; scrollToBottomOnSend: boolean; onEffectiveSendCommitted?: (() => void) | undefined; afterAdmission?: PostAdmissionHook | null | undefined }): Promise<void> => {
+const presentAcceptedSend = async (inputArguments: { host: MessageSendingHost; runtimeSignal: AbortSignal | null; activation: ConversationActivationSnapshot; composerScope?: ComposerSendScope | undefined; adoptedConversationId?: string | undefined; conversation: Conversation; payload: ComposerPayload; enqueuedInput: AcceptedConversationInput; optimisticInputOrderingAnchor: number; composerTextForClearing: string; applyComposerSideEffects: boolean; scrollToBottomOnSend: boolean; onEffectiveSendCommitted?: (() => void) | undefined; afterAdmission?: PostAdmissionHook | null | undefined }): Promise<void> => {
     const { host, runtimeSignal, conversation, payload, enqueuedInput } = inputArguments;
     try {
-        if (inputArguments.applyComposerSideEffects) host.services.getAttachmentManager().checkoutAttachments(payload.attachments);
+        const ownsComposer = inputArguments.applyComposerSideEffects && host.conversation.isConversationActivationCurrent(inputArguments.activation, conversation.id) && inputArguments.composerScope?.isCurrent(inputArguments.adoptedConversationId) !== false;
+        const canClearComposer = ownsComposer && inputArguments.composerScope?.isDraftCurrent(inputArguments.adoptedConversationId) !== false;
+        if (ownsComposer) host.services.getAttachmentManager().checkoutAttachments(payload.attachments);
+        const isDraftCurrent = canClearComposer ? inputArguments.composerScope?.captureDraftGuard() : undefined;
         throwIfAborted(runtimeSignal, 'Accepted chat send presentation was aborted.');
         if (enqueuedInput.isDispatchableHead) {
             mountOptimisticInputUserMessage({
@@ -50,10 +54,21 @@ const presentAcceptedSend = async (inputArguments: { host: MessageSendingHost; r
             await runWithAbortSignalScope([runtimeSignal, inputArguments.activation.signal], (signal) =>
                 commitEffectiveSendVisualState(host, {
                     scrollToBottomOnSend: inputArguments.scrollToBottomOnSend && enqueuedInput.inputType === 'prompt' && enqueuedInput.isDispatchableHead,
-                    composerTextForClearing: inputArguments.applyComposerSideEffects ? inputArguments.composerTextForClearing : null,
+                    composerTextForClearing: canClearComposer ? inputArguments.composerTextForClearing : null,
+                    isDraftCurrent,
+                    onComposerCleared:
+                        enqueuedInput.settleDraft === undefined
+                            ? undefined
+                            : (): void => {
+                                  terminateHandledPromise(
+                                      host.composer.settleEmptyDraft().then((settled) => {
+                                          if (settled) enqueuedInput.settleDraft?.();
+                                      })
+                                  );
+                              },
                     abortSignal: signal,
                     renderCurrentConversation: () => host.presentation.renderCurrentConversation(),
-                    prepareComposerSurfaceForEffectiveSend: inputArguments.applyComposerSideEffects && hasAttachmentSurface ? (): void => host.presentation.renderAttachedFilesPreview() : undefined
+                    prepareComposerSurfaceForEffectiveSend: ownsComposer && hasAttachmentSurface ? (): void => host.presentation.renderAttachedFilesPreview() : undefined
                 })
             );
             if (!runtimeSignal?.aborted && host.conversation.isConversationActivationCurrent(inputArguments.activation, conversation.id)) inputArguments.onEffectiveSendCommitted?.();
@@ -75,6 +90,7 @@ const sendMessageWithResolvedPayload = async (inputArguments: { host: MessageSen
     const inputIntent = inputArguments.inputIntent ?? 'prompt';
     let payload = inputArguments.payload;
     const composerTextForClearing = payload.messageText;
+    if (inputArguments.composerScope?.isDraftCurrent() === false) return blockQueuedSend('conversation-mismatch');
     const attachmentManager = host.services.getAttachmentManager();
     if (resolveSendLockKey(host.conversation.getCurrentConversation()?.id) !== inputArguments.initialSendLockKey) return blockQueuedSend('conversation-mismatch');
     throwIfAborted(inputArguments.abortSignal, 'Queued chat send was aborted.');
@@ -84,9 +100,13 @@ const sendMessageWithResolvedPayload = async (inputArguments: { host: MessageSen
         const selectedModelPreflight = resolveSelectedModelPreflight(host, selectedModelId);
         if (selectedModelPreflight !== null) return selectedModelPreflight;
     }
-    const currentConversationResolution = await requireCurrentConversationForSend(host);
+    const currentConversationResolution = await resolveCurrentConversationForSend(host);
+    if (currentConversationResolution === null) return blockQueuedSend('conversation-mismatch');
     const conversation = currentConversationResolution.conversation;
     const conversationId = conversation.id;
+    const adoptedConversationId = currentConversationResolution.createdForSend ? conversationId : undefined;
+    if (inputArguments.composerScope?.isCurrent(adoptedConversationId) === false) return blockQueuedSend('conversation-mismatch');
+    const activation = host.conversation.captureConversationActivation();
     if (!inputArguments.lockLease.addKey(resolveSendLockKey(conversationId))) return blockQueuedSend('stale');
     const workspaceSnapshot = captureSoaiLinkWorkspaceSnapshot(conversation);
     const isFirstMessage = (conversation.history?.totalCount ?? conversation.messageCount ?? conversation.messages.length) === 0;
@@ -101,6 +121,7 @@ const sendMessageWithResolvedPayload = async (inputArguments: { host: MessageSen
         });
     const revalidateSend = (): QueuedSendOutcome => {
         throwIfAborted(inputArguments.abortSignal, 'Queued chat send was aborted.');
+        if (inputArguments.composerScope?.isCurrent(adoptedConversationId) === false || !host.conversation.isConversationActivationCurrent(activation, conversationId)) return blockQueuedSend('conversation-mismatch');
         return runSendGuard();
     };
     let guardOutcome = revalidateSend();
@@ -119,6 +140,7 @@ const sendMessageWithResolvedPayload = async (inputArguments: { host: MessageSen
     if (!host.conversation.getConversationById(conversationId)) return blockQueuedSend('conversation-mismatch');
     const mutationSnapshot = captureConversationMutationSnapshot(conversation);
     let didPersistConversation = false;
+    let didStartAdmission = false;
     try {
         if (isChatConversationSettingsWritable(conversation)) {
             applyChatExecutionModelStateToConversation(conversation, {
@@ -158,7 +180,7 @@ const sendMessageWithResolvedPayload = async (inputArguments: { host: MessageSen
         if (payload.draftRevision !== null && attachmentManager.getDraftRevision() !== payload.draftRevision) {
             restoreConversationMutationSnapshot(conversation, mutationSnapshot);
             refreshComposerState(host);
-            return blockQueuedSend('stale');
+            return blockQueuedSend('conversation-mismatch');
         }
         guardOutcome = revalidateSend();
         if (guardOutcome.status !== 'sent') {
@@ -167,6 +189,11 @@ const sendMessageWithResolvedPayload = async (inputArguments: { host: MessageSen
         }
         const conversationManager = host.services.getConversationManager();
         await conversationManager.ensureConversationPersisted(conversation);
+        guardOutcome = revalidateSend();
+        if (guardOutcome.status !== 'sent') {
+            restoreConversationMutationSnapshot(conversation, mutationSnapshot);
+            return guardOutcome;
+        }
         if (isChatConversationSettingsWritable(conversation)) {
             await conversationManager.updateConversationSettings(conversationId, {
                 model: modelPreflight.primaryModelId,
@@ -179,21 +206,37 @@ const sendMessageWithResolvedPayload = async (inputArguments: { host: MessageSen
             refreshComposerState(host);
             return guardOutcome;
         }
+        if (inputArguments.composerScope?.isDraftCurrent(adoptedConversationId) === false) return blockQueuedSend('conversation-mismatch');
+        const draftSubmission = inputArguments.applyComposerSideEffects ? await host.composer.prepareDraftSubmission() : undefined;
+        if (draftSubmission !== undefined) {
+            guardOutcome = revalidateSend();
+            if (guardOutcome.status !== 'sent') return guardOutcome;
+            if (inputArguments.composerScope?.isDraftCurrent(adoptedConversationId) === false) return blockQueuedSend('conversation-mismatch');
+        }
+        didStartAdmission = true;
         inputArguments.onAdmissionStarted?.();
         attachmentManager.markDraftCommitStarted();
         const optimisticInputOrderingAnchor = resolveOptimisticInputOrderingAnchor(conversation);
         const runtimeSignal = host.platform.getRuntimeAbortSignal();
-        const activation = host.conversation.captureConversationActivation();
-        const enqueuedInput = await host.services.getConversationInputsManager().enqueue(conversationId, {
-            intent: inputIntent === 'steer' ? 'steer' : 'queued',
-            text: payload.messageText || null,
-            sourceText: payload.sourceText || null,
-            attachmentContent: payload.attachmentContent
-        });
+        const enqueuedInput = await host.services.getConversationInputsManager().enqueue(
+            conversationId,
+            {
+                intent: inputIntent === 'steer' ? 'steer' : 'queued',
+                text: payload.messageText || null,
+                sourceText: payload.sourceText || null,
+                attachmentContent: payload.attachmentContent,
+                retainUntilDraftSettlement: inputArguments.applyComposerSideEffects,
+                ...(draftSubmission === undefined ? {} : { draftSubmission }),
+                ...(typeof inputArguments.steeringTargetRequestId === 'string' ? { steeringTargetRequestId: inputArguments.steeringTargetRequestId } : {})
+            },
+            conversation
+        );
         await presentAcceptedSend({
             host,
             runtimeSignal,
             activation,
+            composerScope: inputArguments.composerScope,
+            adoptedConversationId,
             conversation,
             payload,
             enqueuedInput,
@@ -209,7 +252,7 @@ const sendMessageWithResolvedPayload = async (inputArguments: { host: MessageSen
         const coercedError = ensureError(error);
         if (isAbortError(coercedError)) {
             await recoverFailedSendSurface({ host, conversation, conversationId, mutationSnapshot, restoreConversation: !didPersistConversation });
-            return QUEUED_SEND_ABORTED;
+            return !didStartAdmission && inputArguments.composerScope?.isDraftCurrent(adoptedConversationId) === false ? blockQueuedSend('conversation-mismatch') : QUEUED_SEND_ABORTED;
         }
         if (coercedError instanceof ChatExecutionModelPreflightBlockedError) {
             showChatExecutionModelPreflightBlockedError(coercedError.reason);

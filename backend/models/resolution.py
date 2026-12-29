@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from core.concurrency.ttl_cache import TTLCache
 from core.di.validation import require_dependencies
+from core.media.built_in_speech_catalog import find_built_in_speech_model
 from core.models.external_provider_record import normalize_external_provider_name
 from core.models.model_info_fields import is_model_info_active_and_enabled
 from core.models.protocols_database import DatabaseModelsProtocol
@@ -49,18 +50,20 @@ class ModelResolutionService:
         normalized_name = name_or_alias.strip()
         if not normalized_name:
             return None
-        async with self._deps.resolution_cache_lock:
-            cached_universal_id = self._deps.resolution_cache.get(normalized_name)
-            if isinstance(cached_universal_id, str) and cached_universal_id:
-                return cached_universal_id
+        is_alias = "/" in normalized_name
+        if not is_alias:
+            async with self._deps.resolution_cache_lock:
+                cached_universal_id = self._deps.resolution_cache.get(normalized_name)
+                if isinstance(cached_universal_id, str) and cached_universal_id:
+                    return cached_universal_id
         resolved_universal_id: str | None = None
         if is_universal_id(normalized_name):
             model_info = await self._deps.database_models.get_model_info(normalized_name)
             if model_info and model_info.get("status") == "active":
                 resolved_universal_id = normalized_name
-        if not resolved_universal_id and "/" in normalized_name:
+        if not resolved_universal_id and is_alias:
             resolved_universal_id = await self._resolve_slashed_name(normalized_name)
-        if resolved_universal_id:
+        if resolved_universal_id and not is_alias:
             async with self._deps.resolution_cache_lock:
                 self._deps.resolution_cache.put(normalized_name, resolved_universal_id)
         return resolved_universal_id
@@ -84,10 +87,13 @@ class ModelResolutionService:
         provider_canonical_name = normalize_external_provider_name(name_prefix)
         if provider_canonical_name is None:
             return None
-        return await self._deps.database_models.resolve_by_provider_and_source_model_id(
-            provider_canonical_name,
-            normalized_suffix,
+        provider_model = await self._deps.database_models.resolve_by_provider_and_source_model_id(
+            provider_canonical_name, normalized_suffix
         )
+        if provider_model is not None:
+            return provider_model
+        speech = find_built_in_speech_model(name_or_alias, allow_public_id=True)
+        return speech.universal_id if speech is not None else None
 
     async def model_check_exists(self, universal_id: str) -> bool:
         if not is_universal_id(universal_id):

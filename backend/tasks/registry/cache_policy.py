@@ -19,10 +19,31 @@ if TYPE_CHECKING:
 
 __all__ = (
     "prune_terminal_cache_entries",
-    "resolve_cached_task_locked",
-    "store_persisted_task",
+    "resolve_incoming_task",
+    "store_resolved_task",
     "update_cache_with_incoming_task",
 )
+
+
+def resolve_incoming_task(
+    registry: TaskRegistryLifecycleView, incoming: Task, now: float
+) -> tuple[Task, bool]:
+    cached = resolve_cached_task_locked(registry, incoming.task_id, now=now)
+    resolved = merge_task_state(cached=cached, incoming=incoming)
+    if cached is not None and resolved is cached:
+        return resolved, False
+    if resolved.status.is_terminal() and not resolved.execution_timeout_pending:
+        resolved, _ = resolved.without_reply_queue()
+    return resolved, True
+
+
+def store_resolved_task(registry: TaskRegistryLifecycleView, task: Task, now: float) -> None:
+    if task.status.is_terminal():
+        registry.tasks.pop(task.task_id, None)
+        registry.terminal_cache[task.task_id] = (task, now)
+    else:
+        registry.terminal_cache.pop(task.task_id, None)
+        registry.tasks[task.task_id] = task
 
 
 async def update_cache_with_incoming_task(
@@ -30,51 +51,32 @@ async def update_cache_with_incoming_task(
     incoming: Task,
     *,
     ensure_completion_event_fn: Callable[[str, bool], Coroutine[None, None, asyncio.Event]],
-) -> Task:
+    admitted_generation: int | None = None,
+) -> Task | None:
     now = time.monotonic()
-    task_id = incoming.task_id
     evicted_ids: list[str] = []
-    resolved: Task
-    should_return_early = False
     async with registry.tasks_lock:
-        cached = resolve_cached_task_locked(registry, task_id, now=now)
-        resolved = merge_task_state(cached=cached, incoming=incoming)
-        if cached is not None and resolved is cached:
-            should_return_early = True
-        if not should_return_early:
-            if resolved.status.is_terminal():
-                terminal_task = resolved
-                if not resolved.execution_timeout_pending:
-                    terminal_task, _ = resolved.without_reply_queue()
-                registry.tasks.pop(task_id, None)
-                registry.terminal_cache[task_id] = (terminal_task, now)
-                resolved = terminal_task
-            else:
-                registry.terminal_cache.pop(task_id, None)
-                registry.tasks[task_id] = resolved
+        if (
+            admitted_generation is not None
+            and registry.cache_purge_generation() != admitted_generation
+        ):
+            return None
+        if admitted_generation is not None:
+            current = resolve_cached_task_locked(registry, incoming.task_id, now=now)
+            if current is not None and (
+                current.status.is_terminal() or current.cancellation_requested_at_ms is not None
+            ):
+                return current
+        resolved, changed = resolve_incoming_task(registry, incoming, now)
+        if changed:
+            store_resolved_task(registry, resolved, now)
+            if not resolved.status.is_terminal():
                 evicted_ids = evict_if_needed(registry)
-    if should_return_early:
-        if resolved.status.is_terminal():
-            await ensure_completion_event_fn(task_id, True)
-        return resolved
     if evicted_ids:
         await cleanup_evicted_events(registry, evicted_ids)
     if resolved.status.is_terminal():
-        await ensure_completion_event_fn(task_id, True)
+        await ensure_completion_event_fn(resolved.task_id, True)
     return resolved
-
-
-async def store_persisted_task(
-    registry: TaskRegistryLifecycleView,
-    persisted: Task,
-    *,
-    ensure_completion_event_fn: Callable[[str, bool], Coroutine[None, None, asyncio.Event]],
-) -> Task:
-    return await update_cache_with_incoming_task(
-        registry,
-        persisted,
-        ensure_completion_event_fn=ensure_completion_event_fn,
-    )
 
 
 def prune_terminal_cache_entries(

@@ -28,9 +28,11 @@ def select_eviction_candidate(
     idle_plugins_snapshot: list[str],
     plugin_states_snapshot: Mapping[str, PluginStateProtocol],
     queue_empty_snapshot: Mapping[str, bool],
+    pending_universal_ids_snapshot: Mapping[str, set[str]] | None = None,
     current_time: float | None = None,
 ) -> str | None:
     exclude_set = exclude or set()
+    pending_ids = pending_universal_ids_snapshot or {}
     time_now = current_time if current_time is not None else time.monotonic()
 
     for plugin_name, state_data in all_states.items():
@@ -45,39 +47,24 @@ def select_eviction_candidate(
         if plugin_name in exclude_set:
             continue
         state = plugin_states_snapshot.get(plugin_name)
-        if state is None:
-            continue
-        loaded_model_universal_id = state.loaded_model_universal_id
-        if not loaded_model_universal_id:
-            continue
-        model_load_time = state.model_load_time
-        if model_load_time is not None and time_now - model_load_time < EVICTION_HYSTERESIS_SEC:
+        if state is None or not _holds_evictable_idle_model(
+            state, time_now, pending_ids.get(plugin_name, set())
+        ):
             continue
         plugin_status = (all_states.get(plugin_name) or {}).get("status")
         if plugin_status in SCHEDULER_INACTIVE_STATES:
             continue
-        is_busy = bool(state.is_busy)
-        active_tasks = state.active_tasks
-        if (
-            (not is_busy)
-            and (not active_tasks)
-            and (plugin_status in INTERRUPTIBLE_IDLE_STATES)
-            and queue_empty_snapshot.get(plugin_name, True)
+        if plugin_status in INTERRUPTIBLE_IDLE_STATES and queue_empty_snapshot.get(
+            plugin_name, True
         ):
             return plugin_name
 
     for plugin_name, state in plugin_states_snapshot.items():
         if plugin_name in exclude_set or plugin_persistence.get(plugin_name):
             continue
-        if state is None:
-            continue
-        is_busy = bool(state.is_busy)
-        active_tasks = state.active_tasks
-        loaded_model_universal_id = state.loaded_model_universal_id
-        if is_busy or active_tasks or (not loaded_model_universal_id):
-            continue
-        model_load_time = state.model_load_time
-        if model_load_time is not None and time_now - model_load_time < EVICTION_HYSTERESIS_SEC:
+        if state is None or not _holds_evictable_idle_model(
+            state, time_now, pending_ids.get(plugin_name, set())
+        ):
             continue
         plugin_status = (all_states.get(plugin_name) or {}).get("status")
         if (
@@ -90,3 +77,22 @@ def select_eviction_candidate(
         return plugin_name
 
     return None
+
+
+def _holds_evictable_idle_model(
+    state: PluginStateProtocol, time_now: float, pending_universal_ids: set[str]
+) -> bool:
+    if (
+        not state.loaded_model_universal_id
+        or state.is_busy
+        or state.active_tasks
+        or state.finalize_pending
+    ):
+        return False
+    if (
+        state.served_since_model_load
+        and state.loaded_model_universal_id not in pending_universal_ids
+    ):
+        return True
+    model_load_time = state.model_load_time
+    return model_load_time is None or time_now - model_load_time >= EVICTION_HYSTERESIS_SEC

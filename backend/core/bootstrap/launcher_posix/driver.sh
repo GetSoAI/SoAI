@@ -34,6 +34,10 @@ export PYTHONPATH
 SOAI_LAUNCHER_MODULE_DIR="${SCRIPT_DIR}/backend/core/bootstrap/launcher_posix"
 source "${SOAI_LAUNCHER_MODULE_DIR}/logging.sh"
 source "${SOAI_LAUNCHER_MODULE_DIR}/runtime_locks.sh"
+source "${SOAI_LAUNCHER_MODULE_DIR}/cli_information.sh"
+if soai_launcher__emit_information_if_requested "$@"; then
+    exit 0
+fi
 
 SOAI_LAUNCHER_FAST_MANAGEMENT=0
 soai_launcher_expected_install_lock_dir="${SCRIPT_DIR}/data/state/locks/soai.install.lock.d"
@@ -78,7 +82,6 @@ for soai_launcher_module in \
     install_presentation.sh \
     install_status.sh \
     install_target.sh \
-    cli_information.sh \
     command_arguments.sh \
     opencl_provisioning.sh \
     install_payload.sh \
@@ -108,10 +111,35 @@ soai_launcher__configure_paths() {
     export PIP_RESUME_RETRIES="${PIP_RESUME_RETRIES-10}"
     export MAMBA_REMOTE_MAX_RETRIES="${MAMBA_REMOTE_MAX_RETRIES-8}"
     CONFIG_PATH="${SOAI_CONFIG_PATH:-${SCRIPT_DIR}/data/config/config.yaml}"
-    OFFLINE_MODE_ENABLED="$(soai_managed_runtime__read_stay_offline "$CONFIG_PATH")"
+    OFFLINE_MODE_ENABLED=0
+    if [ "$SOAI_LAUNCHER_FAST_MANAGEMENT" != "1" ]; then
+        OFFLINE_MODE_ENABLED="$(soai_managed_runtime__read_stay_offline "$CONFIG_PATH")" || return 1
+    fi
 }
 
 soai_launcher__prepare_runtime() {
+    local runtime_scope=full
+    local python_executable="${SOAI_VENV_PATH}/bin/python"
+    if [ ! -x "$python_executable" ]; then
+        local transaction_path=""
+        for transaction_path in "${SCRIPT_DIR}"/.soai_update_transaction_* "${SCRIPT_DIR}"/.soai_update_cleanup_*; do
+            if [ -e "$transaction_path" ] || [ -L "$transaction_path" ]; then
+                python_executable="$(soai_managed_runtime__recovery_python "$SCRIPT_DIR" "${SOAI_INSTALL_CONTROL_PYTHON:-}")" || return 1
+                break
+            fi
+        done
+    fi
+    if [ -x "$python_executable" ]; then
+        runtime_scope="$(PYTHONPATH="${SCRIPT_DIR}/backend" "$python_executable" -B -S -c 'import sys
+from app.updater.installation_runtime_protection import inspect_installation_runtime_protection
+print(inspect_installation_runtime_protection(sys.argv[1]).value)
+' "$SCRIPT_DIR")" || return 1
+    fi
+    case "$runtime_scope" in
+        full) ;;
+        certificates|none) export PYTHONDONTWRITEBYTECODE=1 ;;
+        *) soai_managed_runtime__die "Managed runtime protection returned an invalid mutation scope." || return 1 ;;
+    esac
     soai_launcher__ensure_linux_host_dependencies || return 1
     soai_managed_runtime_ensure_env \
         "$SOAI_VENV_PATH" \
@@ -119,7 +147,8 @@ soai_launcher__prepare_runtime() {
         "$SOAI_STATE_DIR" \
         "$SOAI_LOCKS_PATH" \
         "$SOAI_MICROMAMBA_VERSION" \
-        "$OFFLINE_MODE_ENABLED" || return 1
+        "$OFFLINE_MODE_ENABLED" \
+        "$runtime_scope" || return 1
 }
 
 soai_launcher__run_start() {
@@ -167,9 +196,6 @@ soai_launcher__run_management() {
 
 
 [ -f "$MAIN_PY_PATH" ] || { echo "ERROR: Missing backend entrypoint: ${MAIN_PY_PATH}" >&2; exit 1; }
-if soai_launcher__emit_information_if_requested "$@"; then
-    exit 0
-fi
 soai_launcher__elevate_for_installed_state "$@" || exit 1
 soai_launcher__recover_update_transactions "$@" || exit 1
 

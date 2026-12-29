@@ -26,6 +26,7 @@ __all__ = (
     "UserRoleChangedEvent",
     "UserSessionInvalidatedEvent",
     "UserUsernameChangedEvent",
+    "UserWorkspaceChangedEvent",
     "WallpaperChangedEvent",
 )
 
@@ -132,6 +133,12 @@ class UserRoleChangedEvent(Event):
     user_id: int
     username: str
     is_admin: bool
+    identity_revision: int
+
+
+@dataclass(slots=True)
+class UserWorkspaceChangedEvent(Event):
+    user_id: int
     identity_revision: int
 
 

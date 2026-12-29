@@ -1,0 +1,27 @@
+/* SoAI - Shared responsive modal grids [frontend/assets/css/components/modals/modal-grids.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    .ui-modal-grid:not([hidden]) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    @container (width >= 640px) {
+        .ui-modal-grid:not([hidden]) {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    @container (width >= 960px) {
+        .ui-modal-grid:not([hidden]) {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+    }
+
+    @container (width >= 1280px) {
+        .ui-modal-grid:not([hidden]) {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+    }
+}

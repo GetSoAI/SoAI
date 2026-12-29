@@ -12,7 +12,7 @@ import { isArray, isFiniteNumber, isObject, isString } from '@core/typeGuards.ts
 import { isNamedPluginRecord } from '@core/types/pluginRecordGuards.ts';
 import { isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
-import { getCapabilityDescriptors, getPluginFallbackLogoPath, getPluginLogoPath, isHardwareCompatibilityAcknowledged, PROVIDER_MODE, resolveProviderMode, type CatalogStore, type CircuitBreakerInfo, type CompatibilityInfo } from '@features/catalog/public.ts';
+import { getCapabilityDescriptors, getPluginLogoPath, isHardwareCompatibilityAcknowledged, PROVIDER_MODE, resolveProviderMode, type CatalogStore, type CircuitBreakerInfo, type CompatibilityInfo } from '@features/catalog/public.ts';
 import { PLUGIN_FILTER_ACTIVE } from '@features/plugins/public.ts';
 
 interface PluginsDataControllerDependencies {
@@ -38,17 +38,6 @@ class PluginsDataController {
         const stored = store.getPlugin(name);
         if (isNamedPluginRecord(stored)) return stored;
         return null;
-    }
-
-    applyCatalogSnapshot(plugins: JsonValue, reapply: boolean): void {
-        if (isArray(plugins)) {
-            const items: ResourceItem[] = [];
-            for (const plugin of plugins) {
-                if (isObject(plugin)) items.push(plugin);
-            }
-            this.#dependencies.setItemsFromList(items);
-        }
-        if (reapply) this.#dependencies.reapplyCollection();
     }
 
     getPluginCompatibility(plugin: PluginRecord | string | null | undefined): CompatibilityInfo {
@@ -186,6 +175,11 @@ class PluginsDataController {
         return String(raw).trim().toUpperCase() || PLUGIN_STATUS_DISABLED;
     }
 
+    isPluginActive(plugin: PluginRecord): boolean {
+        const status = this.getPluginStatus(plugin);
+        return plugin.isPersistent === true ? status === 'PROCESSING' : PLUGIN_ACTIVE_STATUSES.has(status);
+    }
+
     isPluginStoppable(plugin: PluginRecord | string | null | undefined): boolean {
         const record = this.resolvePluginRecord(plugin);
         if (!record || this.isPluginPermanentlyDisabled(record)) return false;
@@ -196,10 +190,6 @@ class PluginsDataController {
 
     getPluginLogo(plugin: PluginRecord | null | undefined): string {
         return getPluginLogoPath(plugin);
-    }
-
-    getPluginLogoFallback(plugin: PluginRecord | null | undefined): string {
-        return getPluginFallbackLogoPath(plugin);
     }
 
     getItemCardId(item: PluginRecord | ResourceIncomingValue | null | undefined): string | null {
@@ -235,9 +225,8 @@ class PluginsDataController {
     applyCustomFilters(plugin: PluginRecord | ResourceIncomingValue, { filterProvider, filterStatus }: { filterProvider: string; filterStatus: string }): boolean {
         const record = this.resolvePluginRecord(plugin);
         if (!record) return false;
-        const status = this.getPluginStatus(record);
-        if (filterProvider === PLUGIN_FILTER_ACTIVE && !PLUGIN_ACTIVE_STATUSES.has(status)) return false;
-        if (filterProvider === 'inactive' && PLUGIN_ACTIVE_STATUSES.has(status)) return false;
+        if (filterProvider === PLUGIN_FILTER_ACTIVE && !this.isPluginActive(record)) return false;
+        if (filterProvider === 'inactive' && this.isPluginActive(record)) return false;
         if (filterStatus === 'all') return true;
         if (filterStatus === 'builtin') return Boolean(record.isBuiltin);
         return filterStatus !== 'thirdparty' || !record.isBuiltin;

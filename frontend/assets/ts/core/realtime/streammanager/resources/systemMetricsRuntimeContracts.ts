@@ -139,7 +139,7 @@ const decodeDatabaseMetrics = (root: JsonObject): JsonObject | undefined => {
     if (!source) return undefined;
     const decoded: JsonObject = {};
     const gauges = optionalMetricsObject(source, 'gauges', 'system.metrics.database');
-    if (gauges) decoded['gauges'] = decodeFiniteNumberFields(gauges, { 'db_read_kbps': 'databaseReadKbps', 'db_write_kbps': 'databaseWriteKbps', 'write_queue_depth': 'writeQueueDepth', 'process_read_kbps': 'processReadKbps', 'process_write_kbps': 'processWriteKbps', 'db_file_write_kbps': 'databaseFileWriteKbps', 'db_file_truncate_kbps': 'databaseFileTruncateKbps', 'db_file_size_kb': 'databaseFileSizeKb' }, 'system.metrics.database.gauges');
+    if (gauges) decoded['gauges'] = decodeFiniteNumberFields(gauges, { 'db_read_kbps': 'databaseReadKbps', 'db_write_kbps': 'databaseWriteKbps', 'write_queue_depth': 'writeQueueDepth', 'process_io_available': 'processIoAvailable', 'process_io_last_sample_ms': 'processIoLastSampleMs', 'process_read_kbps': 'processReadKbps', 'process_write_kbps': 'processWriteKbps', 'db_file_write_kbps': 'databaseFileWriteKbps', 'db_file_truncate_kbps': 'databaseFileTruncateKbps', 'db_file_size_kb': 'databaseFileSizeKb' }, 'system.metrics.database.gauges');
     assignOptionalSection(decoded, 'timings', decodeSystemMetricsTimings(source, 'system.metrics.database', { 'write_op_duration_ms': 'writeOperationDurationMs' }));
     return decoded;
 };

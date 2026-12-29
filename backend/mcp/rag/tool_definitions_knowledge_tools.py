@@ -29,17 +29,20 @@ def build_knowledge_search_tool(*, rag_search_output_schema: JSONDict) -> JSONDi
     return build_tool(
         title="Search Knowledge",
         icon_src=ICON_SEARCH,
-        description="Perform semantic search across all items in the conversation's knowledge base (includes both local files and web content). Supports 'similarity', 'mmr' (diverse results), and 'hybrid' (dense + BM25) retrieval strategies.",
+        description=(
+            "Search the conversation’s indexed files, web content, and linked documents by "
+            "similarity, diverse results (MMR), or hybrid keyword and vector retrieval."
+        ),
         input_properties={
             "conv_id": prop_conv_id(),
             "query": {"type": "string", "description": "Search query text"},
             "top_k": {
                 "type": "integer",
-                "description": "Number of top results to return (default 5)",
+                "description": "Maximum results to return. Defaults to the conversation’s configured top_k.",
             },
             "similarity_threshold": {
                 "type": "number",
-                "description": "Minimum similarity score (0.0-1.0, default 0.3)",
+                "description": "Minimum retrieval score (0.0–1.0). When omitted, uses the configured hybrid threshold for hybrid retrieval, or the conversation’s similarity threshold otherwise.",
             },
             "retrieval_strategy": build_retrieval_strategy_property(),
         },
@@ -53,7 +56,7 @@ def build_knowledge_list_tool() -> JSONDict:
     return build_tool(
         title="List Knowledge",
         icon_src=ICON_LIST,
-        description="List all items in the conversation's knowledge base with their processing status.",
+        description="List a page of items in the conversation’s knowledge base with their processing status.",
         input_properties={
             "conv_id": prop_conv_id(),
             "limit": {
@@ -134,7 +137,11 @@ def build_knowledge_reindex_tool() -> JSONDict:
     return build_tool(
         title="Reindex Knowledge",
         icon_src=ICON_REFRESH,
-        description="Reindex a conversation's knowledge base with a new embedding model. Requires confirm=true. Queues a background task.",
+        description=(
+            "Queue a background reindex of the conversation’s knowledge base with an explicit "
+            "embedding model and confirm=true. The queued response returns a task_id to track "
+            "the eventual outcome."
+        ),
         input_properties={
             "conv_id": prop_conv_id(),
             "new_embedding_model": {

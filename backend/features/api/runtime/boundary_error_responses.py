@@ -37,6 +37,7 @@ from features.api.runtime.openai_error_conversion import (
 )
 from features.api.runtime.request_validation_errors import (
     extract_request_validation_message_and_param,
+    project_request_validation_errors,
 )
 from features.api.runtime.response_body import create_json_body_response
 
@@ -191,40 +192,26 @@ def build_boundary_request_validation_json_response(
         return build_openai_error_json_response_for_status(
             status_code=400,
             message=message,
-            soai_code=None,
+            soai_code="invalid_request_error",
             param=param,
             trace_id=trace_id,
             headers=None,
         )
+    message = "The request is invalid. Check its fields and retry."
+    if isinstance(exception, RequestValidationError):
+        message, _param = extract_request_validation_message_and_param(exception)
     details = (
-        {"validation_errors": _sanitize_validation_errors(exception)}
+        {"validation_errors": project_request_validation_errors(exception)}
         if isinstance(exception, RequestValidationError)
         else None
     )
     return build_soai_error_json_response_for_status(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-        message="Request validation failed.",
+        message=message,
         soai_code="invalid_request_error",
         details=details,
         trace_id=trace_id,
     )
-
-
-def _sanitize_validation_errors(exception: RequestValidationError) -> list[JSONValue]:
-    sanitized: list[JSONValue] = []
-    for error in exception.errors():
-        entry: dict[str, JSONValue] = {}
-        error_type = error.get("type")
-        location = error.get("loc")
-        message = error.get("msg")
-        if isinstance(error_type, str):
-            entry["type"] = error_type
-        if isinstance(location, tuple | list):
-            entry["loc"] = [str(segment) for segment in location]
-        if isinstance(message, str):
-            entry["msg"] = message
-        sanitized.append(entry)
-    return sanitized
 
 
 def build_soai_error_json_response_for_status(

@@ -64,12 +64,14 @@ LOGGER_NAME = "SoAI.features.api.command_dispatcher"
 class CommandDispatcherDependencies:
     event_bus: EventBusProtocol
     task_registry: TaskRegistryProtocol
+    settle_discovery_dispatch_failure: Callable[[str, Exception], Awaitable[None]]
 
     def __post_init__(self) -> None:
         require_dependencies(
             owner="CommandDispatcherDependencies",
             event_bus=self.event_bus,
             task_registry=self.task_registry,
+            settle_discovery_dispatch_failure=self.settle_discovery_dispatch_failure,
         )
 
 
@@ -77,6 +79,7 @@ class CommandDispatcher(CommandDispatcherProtocol[Event]):
     def __init__(self, deps: CommandDispatcherDependencies) -> None:
         self._event_bus = deps.event_bus
         self._task_registry = deps.task_registry
+        self._settle_discovery_dispatch_failure = deps.settle_discovery_dispatch_failure
 
     def _require_response_type(self, response_type: str) -> Literal["final", "accepted"]:
         if response_type == "final":
@@ -99,6 +102,7 @@ class CommandDispatcher(CommandDispatcherProtocol[Event]):
         response_timeout: JSONValue | None = None,
         mutation_admission: MutationAdmissionDraft | None = None,
         sensitive_command_fields: frozenset[str] = frozenset(),
+        accepted_response_extra: Mapping[str, JSONValue] | None = None,
     ) -> Response:
         if not isinstance(command_class, type):
             raise StateError("command_class must be a class type.")
@@ -165,6 +169,9 @@ class CommandDispatcher(CommandDispatcherProtocol[Event]):
             return create_task_accepted_response(
                 task_id=task.task_id,
                 commit_deadline_ts_ms=None,
+                extra=(
+                    dict(accepted_response_extra) if accepted_response_extra is not None else None
+                ),
             )
         cmd, reply_channel = await construct_and_publish_command(
             request,
@@ -174,6 +181,7 @@ class CommandDispatcher(CommandDispatcherProtocol[Event]):
             task.task_id,
             reply_queue,
             resolved_command_fields,
+            settle_discovery_dispatch_failure=self._settle_discovery_dispatch_failure,
         )
         get_logger(LOGGER_NAME).trace(
             "Command %s delivery completed in %sms task=%s",
@@ -189,6 +197,7 @@ class CommandDispatcher(CommandDispatcherProtocol[Event]):
             cmd,
             resolved_command_fields,
             resolved_response_timeout,
+            accepted_response_extra,
         )
 
     async def _handle_response(
@@ -200,6 +209,7 @@ class CommandDispatcher(CommandDispatcherProtocol[Event]):
         cmd: Event,
         command_fields: dict[str, JSONValue],
         response_timeout: float | None,
+        accepted_response_extra: Mapping[str, JSONValue] | None = None,
     ) -> Response:
         normalized_response_type = self._require_response_type(response_type)
         context = request.state.context
@@ -207,6 +217,9 @@ class CommandDispatcher(CommandDispatcherProtocol[Event]):
             return create_task_accepted_response(
                 task_id=task_id,
                 commit_deadline_ts_ms=None,
+                extra=(
+                    dict(accepted_response_extra) if accepted_response_extra is not None else None
+                ),
             )
         timeout_value = (
             response_timeout

@@ -7,7 +7,7 @@ import { createUiPrefsSnapshot } from '@pages/settings/controllers/page/loadData
 import { isHexColorString } from '@core/theme/hexColor.ts';
 import type { SettingsUiPreferenceHost } from '@pages/settings/controllers/page/contracts.ts';
 import type { SettingsPageState } from '@pages/settings/controllers/page/state.ts';
-import { requireUiPrefsAnimation, requireUiPrefsAnimationSpeed, requireUiPrefsBoolean, requireUiPrefsChartColorMode, requireUiPrefsClockFormat, requireUiPrefsDateFormat, requireUiPrefsInterfaceScale, requireUiPrefsLanguage, requireUiPrefsMeasurementUnits, requireUiPrefsNonEmptyString, requireUiPrefsNotificationDuration, requireUiPrefsNullableString, requireUiPrefsRegionalLocale, requireUiPrefsTheme, requireUiPrefsWallpaperOverlay } from '@pages/settings/controllers/uiprefs/guards.ts';
+import { requireFirstDayOfWeek, requireNotificationVolume, requireUiPrefsAnimation, requireUiPrefsAnimationSpeed, requireUiPrefsBoolean, requireUiPrefsChartColorMode, requireUiPrefsClockFormat, requireUiPrefsDateFormat, requireUiPrefsInterfaceFont, requireUiPrefsInterfaceScale, requireUiPrefsLanguage, requireUiPrefsMeasurementUnits, requireUiPrefsNonEmptyString, requireUiPrefsNotificationDuration, requireUiPrefsNullableString, requireUiPrefsRegionalLocale, requireUiPrefsTheme, requireUiPrefsWallpaperOverlay } from '@pages/settings/controllers/uiprefs/guards.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 import type { SaveUnitResult } from '@core/save/public.ts';
 import { normalizeClockPreferenceState } from '@core/storage/clockPreferences.ts';
@@ -27,6 +27,10 @@ const readUiPreferencesForCommit = (current: Record<string, JsonValue | null | u
     regionalLocale: requireUiPrefsRegionalLocale(current['regionalLocale']),
     dateFormat: requireUiPrefsDateFormat(current['dateFormat']),
     measurementUnits: requireUiPrefsMeasurementUnits(current['measurementUnits']),
+    notificationVolume: requireNotificationVolume(current['notificationVolume']),
+    firstDayOfWeek: requireFirstDayOfWeek(current['firstDayOfWeek']),
+    desktopNotificationsEnabled: requireUiPrefsBoolean(current['desktopNotificationsEnabled'], 'uiPrefs.desktopNotificationsEnabled'),
+    keepScreenAwakeEnabled: requireUiPrefsBoolean(current['keepScreenAwakeEnabled'], 'uiPrefs.keepScreenAwakeEnabled'),
     notificationDuration: requireUiPrefsNotificationDuration(current['notificationDuration']),
     codeRecognitionEnabled: requireUiPrefsBoolean(current['codeRecognitionEnabled'], 'uiPrefs.codeRecognitionEnabled'),
     headerClockEnabled: requireUiPrefsBoolean(current['headerClockEnabled'], 'uiPrefs.headerClockEnabled'),
@@ -38,11 +42,13 @@ const readUiPreferencesForCommit = (current: Record<string, JsonValue | null | u
     surfaceColor: requireHexColor(current['surfaceColor'], 'uiPrefs.surfaceColor', true),
     reduceMotions: requireUiPrefsBoolean(current['reduceMotions'], 'uiPrefs.reduceMotions'),
     glassEnabled: requireUiPrefsBoolean(current['glassEnabled'], 'uiPrefs.glassEnabled'),
+    transparencyEnabled: requireUiPrefsBoolean(current['transparencyEnabled'], 'uiPrefs.transparencyEnabled'),
     pageAnimation: requireUiPrefsAnimation(current['pageAnimation'], 'uiPrefs.pageAnimation'),
     modalAnimation: requireUiPrefsAnimation(current['modalAnimation'], 'uiPrefs.modalAnimation'),
     notificationAnimation: requireUiPrefsAnimation(current['notificationAnimation'], 'uiPrefs.notificationAnimation'),
     animationSpeed: requireUiPrefsAnimationSpeed(current['animationSpeed']),
     interfaceScale: requireUiPrefsInterfaceScale(current['interfaceScale']),
+    interfaceFont: requireUiPrefsInterfaceFont(current['interfaceFont']),
     wallpaperOverlay: requireUiPrefsWallpaperOverlay(current['wallpaperOverlay']),
     headerAutoHide: requireUiPrefsBoolean(current['headerAutoHide'], 'uiPrefs.headerAutoHide'),
     showScrollToTopButton: requireUiPrefsBoolean(current['showScrollToTopButton'], 'uiPrefs.showScrollToTopButton'),
@@ -82,6 +88,10 @@ const prepareUiPreferences = (state: Pick<SettingsPageState, 'uiPrefsManager'>, 
     capture('regionalLocale');
     capture('dateFormat');
     capture('measurementUnits');
+    capture('firstDayOfWeek');
+    capture('notificationVolume');
+    capture('desktopNotificationsEnabled');
+    capture('keepScreenAwakeEnabled');
     capture('notificationDuration');
     capture('codeRecognitionEnabled');
     capture('headerClockEnabled');
@@ -93,11 +103,13 @@ const prepareUiPreferences = (state: Pick<SettingsPageState, 'uiPrefsManager'>, 
     capture('surfaceColor');
     capture('reduceMotions');
     capture('glassEnabled');
+    capture('transparencyEnabled');
     capture('pageAnimation');
     capture('modalAnimation');
     capture('notificationAnimation');
     capture('animationSpeed');
     capture('interfaceScale');
+    capture('interfaceFont');
     capture('wallpaperOverlay');
     capture('headerAutoHide');
     capture('showScrollToTopButton');
@@ -115,6 +127,7 @@ const commitUiPreferences = async (page: SettingsUiPreferenceHost, state: Pick<S
     const { preferences, edited, isCurrent } = prepared;
     if (!isCurrent()) return { type: 'stop' };
     const storage = page.owners.storage;
+    const unconfirmed = manager.originalData;
     const appliedFields: UiPreferenceKey[] = [];
     try {
         if (edited.has('language')) {
@@ -131,6 +144,8 @@ const commitUiPreferences = async (page: SettingsUiPreferenceHost, state: Pick<S
             ['regionalLocale', () => storage.setRegionalLocale(preferences.regionalLocale)],
             ['dateFormat', () => storage.setDateFormat(preferences.dateFormat)],
             ['measurementUnits', () => storage.setMeasurementUnits(preferences.measurementUnits)],
+            ['firstDayOfWeek', () => storage.setFirstDayOfWeek(preferences.firstDayOfWeek)],
+            ['notificationVolume', () => storage.setNotificationVolume(preferences.notificationVolume)],
             ['notificationDuration', () => storage.setNotificationDuration(preferences.notificationDuration)],
             ['codeRecognitionEnabled', () => storage.setCodeRecognitionEnabled(preferences.codeRecognitionEnabled)],
             ['soundEffects', () => storage.setSoundEffects(preferences.soundEffects)],
@@ -140,11 +155,13 @@ const commitUiPreferences = async (page: SettingsUiPreferenceHost, state: Pick<S
             ['surfaceColor', () => storage.setSurfaceColor(preferences.surfaceColor)],
             ['reduceMotions', () => storage.setReduceMotions(preferences.reduceMotions)],
             ['glassEnabled', () => storage.setGlassEnabled(preferences.glassEnabled)],
+            ['transparencyEnabled', () => storage.setTransparencyEnabled(preferences.transparencyEnabled)],
             ['pageAnimation', () => storage.setPageAnimation(preferences.pageAnimation)],
             ['modalAnimation', () => storage.setModalAnimation(preferences.modalAnimation)],
             ['notificationAnimation', () => storage.setNotificationAnimation(preferences.notificationAnimation)],
             ['animationSpeed', () => storage.setAnimationSpeed(preferences.animationSpeed)],
             ['interfaceScale', () => storage.setInterfaceScale(preferences.interfaceScale)],
+            ['interfaceFont', () => storage.setInterfaceFont(preferences.interfaceFont)],
             ['wallpaperOverlay', () => storage.setWallpaperOverlay(preferences.wallpaperOverlay)],
             ['headerAutoHide', () => storage.setHeaderAutoHide(preferences.headerAutoHide)],
             ['showScrollToTopButton', () => storage.setShowScrollToTopButton(preferences.showScrollToTopButton)],
@@ -152,6 +169,8 @@ const commitUiPreferences = async (page: SettingsUiPreferenceHost, state: Pick<S
             ['dashboardLocked', () => storage.setDashboardLocked(preferences.dashboardLocked)],
             ['defaultPage', () => storage.setDefaultPage(preferences.defaultPage)],
             ['chartColorMode', () => storage.setChartColorMode(preferences.chartColorMode)],
+            ['desktopNotificationsEnabled', () => storage.browserPreferences.set('desktopNotificationsEnabled', preferences.desktopNotificationsEnabled)],
+            ['keepScreenAwakeEnabled', () => storage.browserPreferences.set('keepScreenAwakeEnabled', preferences.keepScreenAwakeEnabled)],
             ['chartStaticColor', () => storage.setChartStaticColor(preferences.chartStaticColor)]
         ];
         for (const [field, persist] of operations) {
@@ -181,6 +200,14 @@ const commitUiPreferences = async (page: SettingsUiPreferenceHost, state: Pick<S
         if (appliedFields.length === 0) throw failure;
         return { type: 'partial', appliedFields, pendingFields: Array.from(edited).filter((field) => !appliedFields.includes(field)), error: failure };
     }
+    try {
+        await storage.flushPending();
+    } catch (error) {
+        if (!isCurrent()) return { type: 'stop' };
+        manager.commitBaselinePatch(Object.fromEntries(appliedFields.map((field) => [field, unconfirmed[field] ?? null])));
+        throw ensureError(error);
+    }
+    if (!isCurrent()) return { type: 'stop' };
 };
 
 export { commitUiPreferences, prepareUiPreferences };

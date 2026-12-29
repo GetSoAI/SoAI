@@ -70,7 +70,7 @@ class NotificationCenterView {
             manager,
             toggle: requireHeaderDropdownElement('.header-notification-manager-toggle', 'notification list toggle'),
             panel: requireHeaderDropdownElement('#header-notification-list-panel', 'notification list panel'),
-            chevron: requireHeaderDropdownElement('.notifications-chevron', 'notification list chevron icon', manager),
+            chevron: requireHeaderDropdownElement('.ui-raised-header__chevron', 'notification list chevron icon', manager),
             title: requireHeaderDropdownElement('#header-notification-title', 'notification title'),
             list: requireHeaderDropdownElement('#notification-list', 'notification list'),
             clearAllButton: requireHeaderDropdownButton('#clear-all-notifications', 'clear-all'),
@@ -129,7 +129,7 @@ class NotificationCenterView {
         }
 
         const emptyMessage = options.state.status === 'unavailable' ? i18n.t('header.notificationCenter.messages.unavailable') : i18n.t('header.notificationCenter.messages.noNotifications');
-        const emptyStateHtml = uiHtml`<div class="task-list-empty notification-list-empty"><p>${emptyMessage}</p></div>`;
+        const emptyStateHtml = uiHtml`<div class="task-list-empty notification-list-empty" data-presence data-presence-atomic><p>${emptyMessage}</p></div>`;
         if (notifications.length === 0) {
             reconcilePresenceList({ list: elements.list, rowsHtml: EMPTY_UI_HTML, emptyStateHtml, resolveRowKey: resolveNotificationRowKey });
             return;
@@ -148,7 +148,7 @@ class NotificationCenterView {
             const title = resolveNotificationText(notification.title);
             const message = resolveNotificationText(notification.message);
             const tooltipText = !isExpanded ? message : '';
-            return uiHtml`<div class="${uiAttr(classes)}" data-notification-id="${uiAttr(notification.id)}" data-presence-atomic data-tooltip="${uiAttr(tooltipText)}"><div class="notification-item-body"><div class="notification-item-title-row"><span class="notification-item-title">${title}</span><span class="notification-item-time">${createdLabel}</span></div><div class="notification-item-message"><div class="notification-item-message-content">${message}</div></div></div><div class="notification-item-actions"><button class="ui-icon-button ui-icon-button--chromeless notification-delete-btn" type="button" data-notification-id="${uiAttr(notification.id)}" data-tooltip="${uiAttr(deleteLabel)}" aria-label="${uiAttr(deleteLabel)}">${deleteIcon}</button><button class="ui-icon-button ui-icon-button--chromeless notification-expand-btn u-hidden" type="button" data-notification-id="${uiAttr(notification.id)}" data-tooltip="${uiAttr(expandLabel)}" aria-label="${uiAttr(expandLabel)}" aria-hidden="true" disabled>${expandIcon}</button></div></div>`;
+            return uiHtml`<div class="${uiAttr(classes)}" data-notification-id="${uiAttr(notification.id)}" data-presence data-presence-atomic data-tooltip="${uiAttr(tooltipText)}"><div class="notification-item-body"><div class="notification-item-title-row"><span class="notification-item-title">${title}</span><span class="notification-item-time">${createdLabel}</span></div><div class="notification-item-message"><div class="notification-item-message-content">${message}</div></div></div><div class="notification-item-actions"><button class="ui-icon-button ui-icon-button--chromeless notification-delete-btn" type="button" data-notification-id="${uiAttr(notification.id)}" data-tooltip="${uiAttr(deleteLabel)}" aria-label="${uiAttr(deleteLabel)}">${deleteIcon}</button><button class="ui-icon-button ui-icon-button--chromeless notification-expand-btn u-hidden" type="button" data-notification-id="${uiAttr(notification.id)}" data-tooltip="${uiAttr(expandLabel)}" aria-label="${uiAttr(expandLabel)}" aria-hidden="true" disabled>${expandIcon}</button></div></div>`;
         });
 
         const rowsHtml = toTrustedUiHtml(entries.map((entry) => entry.html).join(''));

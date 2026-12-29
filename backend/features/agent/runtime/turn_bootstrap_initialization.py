@@ -136,6 +136,11 @@ async def initialize_agent_turn(
             if context.agent_prompt_replay_snapshot is not None
             else ""
         ),
+        latest_provider_replay=(
+            context.agent_prompt_replay_snapshot.pending_provider_replay
+            if context.agent_prompt_replay_snapshot is not None
+            else None
+        ),
         latest_tool_calls=[dict(entry) for entry in turn_state_tool_calls],
         latest_tool_results=list(turn_state_tool_results),
         latest_activities=[dict(entry) for entry in turn_state_activities],

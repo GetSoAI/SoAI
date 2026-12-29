@@ -8,10 +8,10 @@ import sqlite3
 from core.validation.epoch import EPOCH_MS_MIN
 from database.sql.script import execute_sql_script
 
-__all__ = ("apply_models_schema",)
+__all__ = ("apply_models_schema", "external_providers_schema_sql")
 
 
-def _build_models_schema_sql() -> str:
+def external_providers_schema_sql() -> str:
     return f"""
         CREATE TABLE IF NOT EXISTS models_external_providers (
             id TEXT PRIMARY KEY, plugin_name TEXT NOT NULL, name TEXT, canonical_name TEXT, api_url TEXT NOT NULL, api_key TEXT,
@@ -25,12 +25,16 @@ def _build_models_schema_sql() -> str:
             created_at_ms INTEGER NOT NULL CHECK(created_at_ms >= {EPOCH_MS_MIN}),
             revision INTEGER NOT NULL DEFAULT 0 CHECK(revision >= 0),
             CHECK((name IS NULL) = (canonical_name IS NULL)),
-            UNIQUE (plugin_name, api_url),
             FOREIGN KEY(plugin_name) REFERENCES plugins_catalog(plugin_name) ON DELETE CASCADE
         ) STRICT;
         CREATE UNIQUE INDEX IF NOT EXISTS uidx_external_provider_canonical_name
         ON models_external_providers(plugin_name, canonical_name)
         WHERE canonical_name IS NOT NULL;
+"""
+
+
+def _build_models_schema_sql() -> str:
+    return external_providers_schema_sql() + f"""
         CREATE TABLE IF NOT EXISTS models_catalog (
             universal_id TEXT PRIMARY KEY,
             plugin_name TEXT NOT NULL,

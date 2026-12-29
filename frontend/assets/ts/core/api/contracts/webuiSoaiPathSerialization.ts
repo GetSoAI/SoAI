@@ -29,6 +29,6 @@ const serializeSoaiPathOperationRequest = (request: SoaiPathOperationRequest): J
 
 const serializeSoaiLinkResolveRequest = (request: SoaiLinkResolveRequest): JsonObject => ({ 'raw_text': request.rawText });
 
-const serializeSoaiPathBrowseRequest = (request: SoaiPathBrowseRequest): JsonObject => ({ query: request.query, limit: request.limit });
+const serializeSoaiPathBrowseRequest = (request: SoaiPathBrowseRequest): JsonObject => ({ ...(request.path === undefined ? {} : { path: request.path }), query: request.query, limit: request.limit });
 
 export { serializeSoaiLinkResolveRequest, serializeSoaiPathBrowseRequest, serializeSoaiPathContentPart, serializeSoaiPathOperationRequest };

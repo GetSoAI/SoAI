@@ -161,7 +161,8 @@ const createModelsPageRuntimeBindings = (
     });
     runtime.catalog.attachUi({
         updateProviderButtonVisibility: () => managerBundle.providersManager.updateProviderButtonVisibility(),
-        updateVirtualModelsButtonVisibility: () => controllerBundle.statsController.updateVirtualModelsButtonVisibility()
+        updateVirtualModelsButtonVisibility: () => controllerBundle.statsController.updateVirtualModelsButtonVisibility(),
+        refreshDownloadModalPlugins: () => managerBundle.downloadModalManager.refreshPlugins()
     });
     const actionDependencies: ModelsActionClickDependencies = {
         cardSelector: `${modelsPageConfig.grid.cardSelector}, .models-list-row`,

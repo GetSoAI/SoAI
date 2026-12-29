@@ -157,7 +157,7 @@ def _read_display_device(library: ctypes.CDLL, handle: int, device: WindowsDevic
     friendly_name = _read_property(library, handle, device, DEVICE_PROPERTIES, 14, 18)
     description = _read_property(library, handle, device, DEVICE_PROPERTIES, 2, 18)
     problem = _read_property(library, handle, device, DEVICE_STATUS_PROPERTIES, 3, 7)
-    if problem is None:
+    if problem is None and identity.upper().startswith("PCI\\"):
         raise ValidationError("Windows display device problem state is unavailable.")
     return {
         "PNPDeviceID": identity,

@@ -6,11 +6,6 @@ import { daysToMs, hoursToMs } from '@core/time/durations.ts';
 
 type DashboardClockDisplayMode = 'analog' | 'digital';
 
-const CLOCK_TICK_COUNT = 12;
-const CLOCK_MAJOR_TICK_EVERY = 3;
-const CLOCK_DEGREES_PER_SECOND = 6;
-const CLOCK_DEGREES_PER_MINUTE = 6;
-const CLOCK_DEGREES_PER_HOUR = 30;
 const CLOCK_DATE_OPTIONS: Intl.DateTimeFormatOptions = { weekday: 'long', day: 'numeric', month: 'short' };
 const CLOCK_TIME_WITH_SECONDS_OPTIONS: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', second: '2-digit' };
 const CLOCK_TIME_WITHOUT_SECONDS_OPTIONS: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
@@ -21,8 +16,6 @@ const SWATCH_BIEL_MEAN_TIME_OFFSET_MS = hoursToMs(1);
 const SWATCH_BEAT_DURATION_MS = 86_400;
 
 const resolveClockTimeOptions = (clockSecondsEnabled: boolean): Intl.DateTimeFormatOptions => (clockSecondsEnabled ? CLOCK_TIME_WITH_SECONDS_OPTIONS : CLOCK_TIME_WITHOUT_SECONDS_OPTIONS);
-
-const nextClockDisplayMode = (mode: DashboardClockDisplayMode): DashboardClockDisplayMode => (mode === 'analog' ? 'digital' : 'analog');
 
 const buildDashboardClockClassName = (mode: DashboardClockDisplayMode, clockSecondsEnabled: boolean): string => {
     const secondsClassName = clockSecondsEnabled ? '' : ' dashboard-clock--seconds-disabled';
@@ -71,5 +64,5 @@ const formatModifiedJulianDate = (date: Date): string => {
     return modifiedJulianDate.toFixed(2);
 };
 
-export { CLOCK_DATE_OPTIONS, CLOCK_DEGREES_PER_HOUR, CLOCK_DEGREES_PER_MINUTE, CLOCK_DEGREES_PER_SECOND, CLOCK_MAJOR_TICK_EVERY, CLOCK_TICK_COUNT, CLOCK_WEEK_DAYS, CLOCK_WEEKDAY_OPTIONS, buildDashboardClockClassName, formatDayOfYearCounter, formatModifiedJulianDate, formatSwatchInternetTime, formatTimeZoneOffset, nextClockDisplayMode, resolveClockTimeOptions };
+export { CLOCK_DATE_OPTIONS, CLOCK_WEEK_DAYS, CLOCK_WEEKDAY_OPTIONS, buildDashboardClockClassName, formatDayOfYearCounter, formatModifiedJulianDate, formatSwatchInternetTime, formatTimeZoneOffset, resolveClockTimeOptions };
 export type { DashboardClockDisplayMode };

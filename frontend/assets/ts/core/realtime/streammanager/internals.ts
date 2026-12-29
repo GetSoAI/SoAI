@@ -1,13 +1,11 @@
 /* SoAI - Shared realtime internals [frontend/assets/ts/core/realtime/streammanager/internals.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { requirePerformanceNow } from '@core/environment/public.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import type { ApiServiceInterface, BundleDefinition, ResourceConfig, ResourceSnapshot, ResourceStatus, StateServiceInterface, StreamManagerDependencies } from '@core/realtime/streammanager/types.ts';
 import { telemetry } from '@core/telemetry/service.ts';
 import { isJsonValue, type JsonValue } from '@core/types/jsonValues.ts';
 import { hasOwn, isArray, isFiniteNumber, isFunction, isObject, isString } from '@core/typeGuards.ts';
-import type { FulfilledResult } from '@core/types/streamTypes.ts';
 
 const emitStreamEvent = (stage: string, data: Record<string, JsonValue | null> = {}, severity: 'info' | 'warn' | 'error' = 'info'): void => {
     telemetry.emit({ module: 'StreamManager', stage, severity, message: stage, data });
@@ -115,22 +113,10 @@ const cloneSnapshot = (snapshot: JsonValue | ResourceSnapshot | null | undefined
     };
 };
 
-const getNow = requirePerformanceNow();
-
-const resolveDeferredInitializationTimeoutMs = (options: { deferTimeoutMs?: number } | undefined): number | null => {
-    const raw = options?.deferTimeoutMs;
-    if (!isFiniteNumber(raw) || raw <= 0) {
-        return null;
-    }
-    return Math.floor(raw);
-};
-
 const toBundleList = (bundle: BundleDefinition | null): string[] => (bundle?.resources ? Object.values(bundle.resources) : []);
 
 const normalizeMaintenanceReason = (reason: string | null | undefined): string | null => toTrimmedString(reason) || null;
 
-const filterFulfilled = (results: Array<PromiseSettledResult<JsonValue | null>>): Array<JsonValue | null> => results.filter((entry): entry is FulfilledResult<JsonValue | null> => entry.status === 'fulfilled').map((entry) => entry.value);
+const RESOURCE_CONFIG_KEYS: Array<keyof ResourceConfig> = ['autoStart', 'fetch', 'normalize', 'transform', 'skipUnchangedTransform', 'websocketOnly', 'snapshotParameters'];
 
-const RESOURCE_CONFIG_KEYS: Array<keyof ResourceConfig> = ['autoStart', 'fetch', 'normalize', 'transform', 'skipUnchangedTransform', 'websocketOnly'];
-
-export { RESOURCE_CONFIG_KEYS, RESOURCE_STATUS_SET, cloneSnapshot, emitStreamEvent, filterFulfilled, getNow, identity, isApiServiceInterface, isResourceSnapshot, isResourceStatusValue, isStateServiceInterface, isStreamManagerDependencies, normalizeMaintenanceReason, resolveDeferredInitializationTimeoutMs, toBundleList };
+export { RESOURCE_CONFIG_KEYS, RESOURCE_STATUS_SET, cloneSnapshot, emitStreamEvent, identity, isApiServiceInterface, isResourceSnapshot, isResourceStatusValue, isStateServiceInterface, isStreamManagerDependencies, normalizeMaintenanceReason, toBundleList };

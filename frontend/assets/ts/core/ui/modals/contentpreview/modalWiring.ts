@@ -1,13 +1,17 @@
 /* SoAI - Shared UI modal wiring [frontend/assets/ts/core/ui/modals/contentpreview/modalWiring.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { resolveApiErrorMessage } from '@core/api/errorPayloads.ts';
+import { isAbortError } from '@core/errors/abort.ts';
 import { resolveInlineArrowStep } from '@core/layout/direction.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
+import { dom } from '@core/dom/dom.ts';
 import { isEditableKeyboardTarget } from '@core/dom/editableTargets.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
-import { CONTENT_PREVIEW_ACTION_ATTR, CONTENT_PREVIEW_ACTIONS } from '@core/ui/modals/contentpreview/constants.ts';
+import { CONTENT_PREVIEW_ACTION_ATTR, CONTENT_PREVIEW_ACTIONS, CONTENT_PREVIEW_IMAGE_ACTION_ATTR } from '@core/ui/modals/contentpreview/constants.ts';
+import { MODE_ACTION } from '@core/ui/modals/contentpreview/imageComparison.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { showNotification } from '@core/ui/notifications/notifications.ts';
 
@@ -22,8 +26,11 @@ type ContentPreviewModalWiringArguments = Readonly<{
     handleAttach: () => Promise<void>;
     handleOpenSource: () => Promise<void>;
     enterEditMode: () => void;
+    handleEditInStudio: () => Promise<void>;
+    handleDrawOnImage: () => Promise<void>;
     requestSave: () => Promise<void>;
     handleEnhance: () => Promise<void>;
+    handleImageAction: (id: string | null) => Promise<void>;
     canNavigateImage: () => boolean;
     handleImagePrevious: () => Promise<void>;
     handleImageNext: () => Promise<void>;
@@ -37,9 +44,10 @@ const runContentPreviewAsyncAction = (actionName: string, action: ContentPreview
             try {
                 await action();
             } catch (error) {
+                if (isAbortError(error)) return;
                 const runtimeError = ensureError(error);
                 errorHandler.error('ContentPreviewModal', `Action failed: ${actionName}`, runtimeError);
-                showNotification(i18n.t('contentPreview.errors.actionFailed'), 'error');
+                showNotification(resolveApiErrorMessage(error) ?? i18n.t('contentPreview.errors.actionFailed'), 'error');
             }
         })()
     );
@@ -49,7 +57,9 @@ const isPlainImageNavigationKey = (event: KeyboardEvent): boolean => {
     return (event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
 };
 
-const wireContentPreviewModalEvents = ({ resources, modalRoot, handleClose, handleDownload, handleCopy, handleAttach, handleOpenSource, enterEditMode, requestSave, handleEnhance, canNavigateImage, handleImagePrevious, handleImageNext, shouldHandleInput, handleInput }: ContentPreviewModalWiringArguments): void => {
+const hasOpenActionMenu = (modalRoot: HTMLElement): boolean => dom.resolve('[data-round-action-trigger][aria-expanded="true"]', modalRoot) !== null;
+
+const wireContentPreviewModalEvents = ({ resources, modalRoot, handleClose, handleDownload, handleCopy, handleAttach, handleOpenSource, enterEditMode, handleEditInStudio, handleDrawOnImage, requestSave, handleEnhance, handleImageAction, canNavigateImage, handleImagePrevious, handleImageNext, shouldHandleInput, handleInput }: ContentPreviewModalWiringArguments): void => {
     resources.addEventListener(modalRoot, 'click', (event: Event) => {
         if (event.defaultPrevented) {
             return;
@@ -93,12 +103,24 @@ const wireContentPreviewModalEvents = ({ resources, modalRoot, handleClose, hand
             enterEditMode();
             return;
         }
+        if (action === CONTENT_PREVIEW_ACTIONS.EDIT_IN_STUDIO) {
+            runContentPreviewAsyncAction(action, handleEditInStudio);
+            return;
+        }
+        if (action === CONTENT_PREVIEW_ACTIONS.DRAW_ON_IMAGE) {
+            runContentPreviewAsyncAction(action, handleDrawOnImage);
+            return;
+        }
         if (action === CONTENT_PREVIEW_ACTIONS.SAVE) {
             runContentPreviewAsyncAction(action, requestSave);
             return;
         }
         if (action === CONTENT_PREVIEW_ACTIONS.ENHANCE) {
             runContentPreviewAsyncAction(action, handleEnhance);
+            return;
+        }
+        if (action === CONTENT_PREVIEW_ACTIONS.IMAGE_ACTION) {
+            runContentPreviewAsyncAction(action, () => handleImageAction(actionElement.getAttribute(CONTENT_PREVIEW_IMAGE_ACTION_ATTR)));
             return;
         }
         if (action === CONTENT_PREVIEW_ACTIONS.IMAGE_PREVIOUS) {
@@ -123,6 +145,8 @@ const wireContentPreviewModalEvents = ({ resources, modalRoot, handleClose, hand
             if (event.defaultPrevented || event.isComposing) {
                 return;
             }
+            if (event.target instanceof HTMLButtonElement && event.target.dataset['action'] === MODE_ACTION) return;
+            if (hasOpenActionMenu(modalRoot)) return;
             if (isPlainImageNavigationKey(event) && canNavigateImage() && !isEditableKeyboardTarget(event.target)) {
                 event.preventDefault();
                 event.stopPropagation();

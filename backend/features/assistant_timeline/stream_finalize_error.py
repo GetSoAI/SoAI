@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from core.errors.payload import ErrorPublicPayload
 from core.logging.trace import get_logger
 from features.assistant_timeline.stream_finalize_context import (
@@ -20,6 +22,9 @@ from features.assistant_timeline.stream_terminal_executor import (
 
 __all__ = ("finalize_chat_stream_error",)
 
+if TYPE_CHECKING:
+    from core.types.json import JSONDict
+
 LOGGER_NAME = "SoAI.features.assistant_timeline.stream_finalize_error"
 OPERATION_ERROR = "webui_ws_chat_stream.finalize.error"
 
@@ -31,6 +36,7 @@ async def finalize_chat_stream_error(
     code: str,
     public_error: ErrorPublicPayload | None = None,
     flush_deferred_visible_text: bool = True,
+    preview_contract: JSONDict | None = None,
 ) -> bool:
     async def finalize_claimed() -> None:
         normalized_message = message.strip() if message.strip() else "Chat stream failed."
@@ -50,6 +56,7 @@ async def finalize_chat_stream_error(
             code=normalized_code,
             flush_deferred_visible_text=flush_deferred_visible_text,
             public_error=public_error,
+            preview_contract=preview_contract,
         )
 
     return await run_chat_stream_terminal_finalization(

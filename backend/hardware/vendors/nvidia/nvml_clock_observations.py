@@ -9,8 +9,16 @@ from core.errors.exceptions import StateError, ValidationError
 from core.hardware.gpu_control_operation_types import GPUClockConversionUnavailableError
 from core.validation.strict_integer import is_strict_int
 from core.validation.strict_numbers import require_int_in_range_strict, require_positive_int_strict
-from hardware.vendors.nvidia.internal_protocols import NvmlControlObservation
+from hardware.vendors.nvidia.internal_protocols import (
+    NvmlApplicationClockModuleProtocol,
+    NvmlControlObservation,
+)
 from hardware.vendors.nvidia.nvml_clock_offset_abi import NvmlClockOffsetError, read_clock_offset
+from hardware.vendors.nvidia.nvml_clock_offset_sanitize import (
+    nvml_clock_offset_scale,
+    resolve_nvml_clock_baseline,
+)
+from hardware.vendors.nvidia.nvml_metric_reading import is_nvml_error_not_supported
 
 if TYPE_CHECKING:
     from core.hardware.gpu_recovery_records import GPURecoveryMember, GPURecoveryRecord
@@ -18,6 +26,7 @@ if TYPE_CHECKING:
         NvmlControlModuleProtocol,
         NvmlDeviceHandle,
         NvmlNativeFunctionResolverProtocol,
+        NvmlP0ClockModuleProtocol,
     )
 
 __all__ = (
@@ -27,6 +36,7 @@ __all__ = (
     "read_nvml_clock_relation",
     "read_nvml_clock_member",
     "read_nvml_original_clock_member",
+    "require_nvml_clock_roster",
 )
 
 
@@ -35,7 +45,7 @@ class NvmlClockFacilityUnavailable(GPUClockConversionUnavailableError):
 
 
 def read_nvml_clock_baseline(
-    module: NvmlControlModuleProtocol, handle: NvmlDeviceHandle, domain: int
+    module: NvmlP0ClockModuleProtocol, handle: NvmlDeviceHandle, domain: int
 ) -> int:
     if domain not in (0, 2) or not is_strict_int(domain):
         raise ValidationError("NVML P0 clock domain is invalid.")
@@ -48,7 +58,35 @@ def read_nvml_clock_baseline(
     minimum, baseline = _clock_range(getter(handle, domain, 0))
     if minimum <= 0:
         raise ValidationError("NVML actual P0 clock range is invalid.")
-    return baseline
+    supported_maximum = _read_supported_core_maximum(module, handle) if domain == 0 else None
+    return baseline if supported_maximum is None else supported_maximum
+
+
+def _read_supported_core_maximum(
+    module: NvmlP0ClockModuleProtocol, handle: NvmlDeviceHandle
+) -> int | None:
+    if not isinstance(module, NvmlApplicationClockModuleProtocol):
+        return None
+    try:
+        memory_clocks = module.nvmlDeviceGetSupportedMemoryClocks(handle)
+        require_nvml_clock_roster(memory_clocks)
+        core_clocks = module.nvmlDeviceGetSupportedGraphicsClocks(handle, max(memory_clocks))
+        require_nvml_clock_roster(core_clocks)
+    except module.NVMLError as exception:
+        if not is_nvml_error_not_supported(exception):
+            raise
+        return None
+    return max(core_clocks)
+
+
+def require_nvml_clock_roster(values: list[int]) -> None:
+    if (
+        not isinstance(values, list)
+        or not values
+        or any(not is_strict_int(value) or not 0 < value < 2**32 for value in values)
+        or len(set(values)) != len(values)
+    ):
+        raise ValidationError("NVML actual application-clock roster is invalid.")
 
 
 def read_nvml_clock_relation(
@@ -114,6 +152,8 @@ def read_coherent_nvml_clock_baseline(
     domain: int,
     observed_relation: tuple[int, int, int, str],
     resolver: NvmlNativeFunctionResolverProtocol | None,
+    *,
+    automatic: bool = False,
 ) -> int:
     baseline = read_nvml_clock_baseline(module, handle, domain)
     repeated_relation = read_nvml_clock_relation(
@@ -124,7 +164,7 @@ def read_coherent_nvml_clock_baseline(
             "NVML clock offset or constraints changed during P0 observation.",
             details={"reason": "clock_observation_changed"},
         )
-    return baseline
+    return resolve_nvml_clock_baseline(domain, baseline, observed_relation[0], automatic=automatic)
 
 
 def _read_nvml_member_clock_relation(
@@ -192,7 +232,8 @@ def read_nvml_clock_member(
     if member.member_id != f"vf_offset:{route}":
         raise StateError("NVML native clock relation changed.")
     automatic = record.requested_modes[member.field] == "auto"
-    meaning = minimum <= requested <= maximum and (automatic or domain != 2)
+    scale = nvml_clock_offset_scale(domain)
+    meaning = minimum <= requested <= maximum and requested % scale == 0
     original_restorable = (
         is_strict_int(member.original_value) and minimum <= member.original_value <= maximum
     )
@@ -208,7 +249,7 @@ def read_nvml_clock_member(
                 "NVML P0 conversion authority could not be revalidated.", cause=exception
             )
         else:
-            meaning = meaning and actual_baseline == user_value - requested
+            meaning = meaning and actual_baseline == user_value - requested // scale
     return NvmlControlObservation(value, None, meaning, original_restorable, failure)
 
 

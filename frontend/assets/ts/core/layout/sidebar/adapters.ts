@@ -2,15 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { getAdminOnlySidebarPages, getSidebarBlocklist, getSidebarComponentTargets, getSidebarNavigationBlueprint } from '@core/routeregistry/service.ts';
-import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
-import type { TrustedHtml } from '@core/security/public.ts';
 import { MAIN_STATE_SERVICE_ID } from '@core/indicators/protocols.ts';
-import { SidebarBusyIndicatorRegistry } from '@core/layout/sidebar/busyIndicatorRegistry.ts';
+import { SidebarBusyIndicatorRegistry, type SidebarBusyPageId } from '@core/layout/sidebar/busyIndicatorRegistry.ts';
 import { requireStringRecord, requireStringSet } from '@core/layout/sidebar/foundation.ts';
 import { SidebarLinkIndicatorController } from '@core/layout/sidebar/linkIndicator.ts';
 import { SidebarPluginIndicatorController, type SidebarStoragePluginIndicatorContract } from '@core/layout/sidebar/pluginIndicator.ts';
 import { SidebarVersionController, type SidebarVersionDomRefKey } from '@core/layout/sidebar/version.ts';
-import { requireSidebarConfigEntries, type SidebarComponentInstance, type SidebarConfigEntry, type SidebarViewHost } from '@core/layout/sidebar/view.ts';
+import { requireSidebarConfigEntries, type SidebarConfigEntry } from '@core/layout/sidebar/view.ts';
 
 interface SidebarStaticConfig {
     routeComponentMap: Record<string, string>;
@@ -19,21 +17,9 @@ interface SidebarStaticConfig {
     defaultSidebarConfig: ReadonlyArray<SidebarConfigEntry>;
 }
 
-interface SidebarRendererHostFactory {
-    getMenuElement: () => HTMLElement | null;
-    resolveLabel: (cfg: SidebarConfigEntry) => string;
-    resolveIconMarkup: (icon: IconName | null | undefined) => Promise<TrustedHtml>;
-    waitForComponent: (name: string | null) => Promise<SidebarComponentInstance>;
-    updateMainStateIndicator: () => void;
-}
-
 interface SidebarAuxControllerFactory {
     canManagePlugins(): boolean;
-    getPluginsLink: () => HTMLElement | null;
-    getChatLink: () => HTMLElement | null;
-    getModelsLink: () => HTMLElement | null;
-    getFileExplorerLink: () => HTMLElement | null;
-    getAutomationLink: () => HTMLElement | null;
+    getPageLink: (pageId: string) => HTMLElement | null;
     resolveStorage: () => Promise<SidebarStoragePluginIndicatorContract | null>;
     isCollapsed: () => boolean;
     getDomRef: (key: SidebarVersionDomRefKey) => HTMLElement | null;
@@ -64,56 +50,17 @@ const createSidebarStaticConfig = (): SidebarStaticConfig => {
     };
 };
 
-const cloneSidebarConfigEntries = (entries: ReadonlyArray<SidebarConfigEntry>): SidebarConfigEntry[] => {
-    return entries.map((item) => ({ ...item }));
-};
-
-const createSidebarRendererHost = (factory: SidebarRendererHostFactory): SidebarViewHost => {
-    return {
-        getMenuElement: () => factory.getMenuElement(),
-        resolveLabel: (cfg: SidebarConfigEntry) => factory.resolveLabel(cfg),
-        resolveIconMarkup: (icon: IconName | null | undefined) => factory.resolveIconMarkup(icon),
-        waitForComponent: (name: string | null) => factory.waitForComponent(name),
-        updateMainStateIndicator: () => factory.updateMainStateIndicator()
-    };
-};
-
 const createSidebarAuxControllers = (factory: SidebarAuxControllerFactory): SidebarAuxControllers => {
+    const createLinkIndicator = (pageId: string, indicatorClassName: string): SidebarLinkIndicatorController => new SidebarLinkIndicatorController({ host: { getLink: () => factory.getPageLink(pageId) }, indicatorClassName });
     const pluginIndicator = new SidebarPluginIndicatorController({
         canManagePlugins: factory.canManagePlugins,
-        getPluginsLink: () => factory.getPluginsLink(),
+        getPluginsLink: () => factory.getPageLink('plugins'),
         resolveStorage: () => factory.resolveStorage()
     });
-    const chatIndicator = new SidebarLinkIndicatorController({
-        host: { getLink: () => factory.getChatLink() },
-        indicatorClassName: 'sidebar-chat-indicator'
-    });
-    const chatBusyIndicator = new SidebarLinkIndicatorController({
-        host: { getLink: () => factory.getChatLink() },
-        indicatorClassName: 'sidebar-busy-indicator'
-    });
-    const pluginsBusyIndicator = new SidebarLinkIndicatorController({
-        host: { getLink: () => factory.getPluginsLink() },
-        indicatorClassName: 'sidebar-busy-indicator'
-    });
-    const modelsBusyIndicator = new SidebarLinkIndicatorController({
-        host: { getLink: () => factory.getModelsLink() },
-        indicatorClassName: 'sidebar-busy-indicator'
-    });
-    const fileExplorerBusyIndicator = new SidebarLinkIndicatorController({
-        host: { getLink: () => factory.getFileExplorerLink() },
-        indicatorClassName: 'sidebar-busy-indicator'
-    });
-    const busyIndicatorRegistry = new SidebarBusyIndicatorRegistry([
-        { pageId: 'chat', controller: chatBusyIndicator },
-        { pageId: 'plugins', controller: pluginsBusyIndicator },
-        { pageId: 'models', controller: modelsBusyIndicator },
-        { pageId: 'fileExplorer', controller: fileExplorerBusyIndicator }
-    ]);
-    const automationRunningIndicator = new SidebarLinkIndicatorController({
-        host: { getLink: () => factory.getAutomationLink() },
-        indicatorClassName: 'sidebar-busy-indicator'
-    });
+    const chatIndicator = createLinkIndicator('chat', 'sidebar-chat-indicator');
+    const busyPages: readonly SidebarBusyPageId[] = ['chat', 'plugins', 'models', 'fileExplorer'];
+    const busyIndicatorRegistry = new SidebarBusyIndicatorRegistry(busyPages.map((pageId) => ({ pageId, controller: createLinkIndicator(pageId, 'sidebar-busy-indicator') })));
+    const automationRunningIndicator = createLinkIndicator('automation', 'sidebar-busy-indicator');
     const versionController = new SidebarVersionController({
         isCollapsed: () => factory.isCollapsed(),
         getDomRef: (key) => factory.getDomRef(key)
@@ -121,5 +68,5 @@ const createSidebarAuxControllers = (factory: SidebarAuxControllerFactory): Side
     return { pluginIndicator, chatIndicator, busyIndicatorRegistry, automationRunningIndicator, versionController };
 };
 
-export { cloneSidebarConfigEntries, createSidebarAuxControllers, createSidebarRendererHost, createSidebarStaticConfig };
-export type { SidebarAuxControllers, SidebarAuxControllerFactory, SidebarRendererHostFactory, SidebarStaticConfig };
+export { createSidebarAuxControllers, createSidebarStaticConfig };
+export type { SidebarAuxControllers };

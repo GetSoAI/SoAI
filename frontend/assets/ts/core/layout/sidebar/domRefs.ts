@@ -3,6 +3,7 @@
 
 import { dom } from '@core/dom/dom.ts';
 import { ARIA_HIDDEN_ATTR, resolveHTMLElement, SIDEBAR_DOM_SELECTORS, SIDEBAR_MENU_SELECTOR, VERSION_LARGE_ID, VERSION_SMALL_ID } from '@core/layout/sidebar/dom.ts';
+import { clearSidebarNavigation } from '@core/layout/sidebar/navigation.ts';
 
 const ensureSidebarVersionElements = (domRefs: Map<string, HTMLElement | null>): void => {
     const container = domRefs.get('versionContainer') || domRefs.get('logoWrapper') || domRefs.get('sidebar');
@@ -54,28 +55,12 @@ const getSidebarMenuElement = (domRefs: Map<string, HTMLElement | null>): HTMLEl
     return getSidebarDomRef(domRefs, 'menu');
 };
 
-const getSidebarPageLink = (domRefs: Map<string, HTMLElement | null>, pageId: string): HTMLElement | null => {
-    const menu = getSidebarMenuElement(domRefs);
-    return menu ? resolveHTMLElement(`.sidebar-link[data-page="${pageId}"]`, menu) : null;
-};
-
-const getSidebarPluginsLink = (domRefs: Map<string, HTMLElement | null>): HTMLElement | null => {
-    return getSidebarPageLink(domRefs, 'plugins');
-};
-
-const getSidebarChatLink = (domRefs: Map<string, HTMLElement | null>): HTMLElement | null => {
-    return getSidebarPageLink(domRefs, 'chat');
-};
-
-const getSidebarAutomationLink = (domRefs: Map<string, HTMLElement | null>): HTMLElement | null => {
-    return getSidebarPageLink(domRefs, 'automation');
-};
-
 const clearSidebarMenu = (domRefs: Map<string, HTMLElement | null>): void => {
     const menu = getSidebarMenuElement(domRefs);
     if (menu) {
+        clearSidebarNavigation(menu);
         dom.replaceContent(menu, '');
     }
 };
 
-export { cacheSidebarDomRefs, clearSidebarMenu, getSidebarAutomationLink, getSidebarChatLink, getSidebarDomRef, getSidebarMenuElement, getSidebarPageLink, getSidebarPluginsLink };
+export { cacheSidebarDomRefs, clearSidebarMenu, getSidebarDomRef, getSidebarMenuElement };

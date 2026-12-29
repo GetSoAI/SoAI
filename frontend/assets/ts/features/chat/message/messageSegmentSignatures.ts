@@ -1,12 +1,15 @@
 /* SoAI - Message segment render signatures [frontend/assets/ts/features/chat/message/messageSegmentSignatures.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isJsonObject } from '@core/types/jsonValues.ts';
 import { isArray, isNumber, isPlainObject, isString } from '@core/typeGuards.ts';
 import { serializeSoaiPathContentPart } from '@core/api/contracts/webuiSoaiPathSerialization.ts';
 import { stableJsonStringify } from '@core/serialization/json.ts';
+import { computeHash } from '@core/primitives/hash.ts';
+import { getLocalizationSnapshot } from '@core/localization/public.ts';
 import type { InlineLoadingActivitySegment, InlineProcessingActivitySegment, InlineThinkingActivitySegment, InlineToolActivitySegment, InlineWaitForUserActivitySegment, MessageSegment } from '@features/chat/message/messageSegments.ts';
 import { resolveInlineActivityDisplayDurationMs, resolveInlineActivityDurationArguments } from '@features/chat/message/messageview/inlineActivityDuration.ts';
-import { resolveInlineToolHeaderQueryText } from '@features/chat/message/messageview/inlineToolActivityPayloadParsing.ts';
+import { resolveInlineToolHeaderPreview } from '@features/chat/message/messageview/inlineToolActivityPayloadParsing.ts';
 import { resolveSubagentLatestActivityName, resolveSubagentToolResultModel } from '@features/chat/message/messageview/subagentStreamSegments.ts';
 import { resolvePayloadRecord } from '@features/chat/toolactivity/payloadReaders.ts';
 import { resolveToolImageDescriptor } from '@features/chat/toolactivity/toolImagePayload.ts';
@@ -15,6 +18,8 @@ import { resolveToolResultMediaStateSignature } from '@features/chat/toolactivit
 import { toolRunningResultIsDetailHydrated } from '@features/chat/toolactivity/toolLiveResultPolicy.ts';
 import { resolveToolResultPresentation } from '@features/chat/toolactivity/toolOutputPresentation.ts';
 import { resolveAssistantVariantIdentity } from '@core/chat/assistantIdentity.ts';
+
+import { resolveSettledWaitLabel, resolveWaitActivity } from '@features/chat/toolactivity/waitPresentation.ts';
 
 type DurationSignatureSegment = InlineToolActivitySegment | InlineThinkingActivitySegment | InlineLoadingActivitySegment | InlineProcessingActivitySegment | InlineWaitForUserActivitySegment;
 
@@ -48,7 +53,11 @@ const resolveStringContentSignature = (value: string): string => {
 };
 
 const resolveInlineToolActivityHeaderPreviewSignature = (segment: InlineToolActivitySegment): string => {
-    const querySignature = resolveStringContentSignature(resolveInlineToolHeaderQueryText(segment));
+    const preview = resolveInlineToolHeaderPreview(segment);
+    if (segment.toolName === 'wait') {
+        return stableJsonStringify([resolveWaitActivity(segment), resolveSettledWaitLabel(segment), preview.text]);
+    }
+    const querySignature = resolveStringContentSignature(preview.text) + (preview.fileDetail ? ':file' : '');
     const subagentActivityName = resolveSubagentLatestActivityName(segment);
     return subagentActivityName === null ? querySignature : `${querySignature}:${subagentActivityName}`;
 };
@@ -56,7 +65,7 @@ const resolveInlineToolActivityHeaderPreviewSignature = (segment: InlineToolActi
 const resolveSubagentSegmentsSignature = (segments: MessageSegment[], nowMs: number): string => {
     const signatures: string[] = [];
     for (const segment of segments) {
-        signatures.push(resolveSegmentSignature(segment, nowMs));
+        signatures.push(resolveTimelineBaseSegmentSignature(segment, nowMs));
     }
     return signatures.join(',');
 };
@@ -141,6 +150,7 @@ const resolveRunningInlineActivitySignature = (segment: DurationSignatureSegment
 const resolveTimelineBaseSegmentSignature = (segment: MessageSegment, nowMs: number): string => (isRunningInlineActivitySegment(segment) ? resolveRunningInlineActivitySignature(segment) : resolveSegmentSignature(segment, nowMs));
 
 const resolveInlineActivityDetailsSignature = (segment: MessageSegment, nowMs: number): string => {
+    let signature: string;
     if (segment.type === 'inline_tool_activity') {
         const signatureSequence = requireSignatureSequence(segment, 'inline_tool_activity details');
         const callId = segment.callId;
@@ -152,7 +162,8 @@ const resolveInlineActivityDetailsSignature = (segment: MessageSegment, nowMs: n
         let resultTag = 'none';
         const toolLeafName = normalizeToolLeafName(segment.toolName);
         const result = segment.result;
-        if (toolLeafName === 'subagent_spawn' && (segment.status === 'completed' || segment.status === 'running') && result !== undefined && result !== null) {
+        const hasTerminalSubagentStream = (segment.status === 'cancelled' || segment.status === 'error') && isJsonObject(result) && isJsonObject(result['subagent']) && isJsonObject(result['subagentStream']);
+        if (toolLeafName === 'subagent_spawn' && (segment.status === 'completed' || segment.status === 'running' || hasTerminalSubagentStream) && result !== undefined && result !== null) {
             const assistantIdentity = resolveAssistantVariantIdentity({
                 assistantTurnTimestamp: segment.assistantTurnAtMs,
                 modelVariantIndex: segment.modelVariantIndex
@@ -166,7 +177,7 @@ const resolveInlineActivityDetailsSignature = (segment: MessageSegment, nowMs: n
             });
             const subagentStatus = isString(parsed.statusRecord['status']) ? parsed.statusRecord['status'] : '';
             const contentSignature = resolveSubagentSegmentsSignature(parsed.streamSegments, nowMs);
-            resultTag = ['subagent', subagentStatus, resolveStringContentSignature(parsed.resultText), String(parsed.streamSegments.length), contentSignature].join('|');
+            resultTag = ['subagent', parsed.isPreview ? 'preview' : 'full', subagentStatus, resolveStringContentSignature(parsed.resultText), String(parsed.streamSegments.length), contentSignature].join('|');
         }
         if (resultTag === 'none' && isString(result)) {
             resultTag = `str:${resolveStringContentSignature(result)}`;
@@ -190,19 +201,20 @@ const resolveInlineActivityDetailsSignature = (segment: MessageSegment, nowMs: n
         }
 
         const signatureTag = segment.status === 'running' && !toolRunningResultIsDetailHydrated(segment.toolName) ? '' : `sig:${String(signatureSequence)}`;
-        return ['inline_tool_activity_details', callId, String(segment.status), String(segment.collapsed ? 1 : 0), String(startedAt ?? ''), signatureTag, hasArguments ? 'args:1' : 'args:0', `diffs:${String(codeDiffCount)}`, `err:${String(errorLen)}`, resultTag].filter((value) => value.length > 0).join('|');
-    }
-    if (segment.type === 'inline_thinking_activity') {
+        signature = ['inline_tool_activity_details', callId, String(segment.status), String(segment.collapsed ? 1 : 0), String(startedAt ?? ''), signatureTag, hasArguments ? 'args:1' : 'args:0', `diffs:${String(codeDiffCount)}`, `err:${String(errorLen)}`, resultTag].filter((value) => value.length > 0).join('|');
+    } else if (segment.type === 'inline_thinking_activity') {
         const callId = segment.callId;
         const startedAt = segment.startedAtMs ?? null;
         const textSignature = isString(segment.text) ? resolveStringContentSignature(segment.text) : 'text:0';
-        return ['inline_thinking_activity_details', callId, String(segment.timelineSequenceIndex), String(segment.contentIndexBefore), String(segment.status), String(segment.collapsed ? 1 : 0), String(startedAt ?? ''), textSignature].join('|');
-    }
-    if (segment.type === 'inline_action_update') {
+        signature = ['inline_thinking_activity_details', callId, String(segment.timelineSequenceIndex), String(segment.contentIndexBefore), String(segment.status), String(segment.collapsed ? 1 : 0), String(startedAt ?? ''), textSignature].join('|');
+    } else if (segment.type === 'inline_action_update') {
         const signatureSequence = requireSignatureSequence(segment, 'inline_action_update details');
-        return ['inline_action_update_details', segment.callId, String(segment.timelineSequenceIndex), String(segment.contentIndexBefore), String(signatureSequence), segment.text].join('|');
+        signature = ['inline_action_update_details', segment.callId, String(segment.timelineSequenceIndex), String(segment.contentIndexBefore), String(signatureSequence), segment.text].join('|');
+    } else {
+        signature = resolveSegmentSignature(segment, nowMs);
     }
-    return resolveSegmentSignature(segment, nowMs);
+    signature = `${String(getLocalizationSnapshot().version)}|${signature}`;
+    return `${String(signature.length)}:${computeHash(signature).toString(36)}`;
 };
 
 export { resolveInlineActivityDetailsSignature, resolveInlineToolActivityHeaderPreviewSignature, resolveSegmentSignature, resolveTimelineBaseSegmentSignature };

@@ -6,11 +6,12 @@ import { APIError } from '@core/apiError.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
+import type { ConfirmationOptions } from '@core/ui/modals/dialogs/types.ts';
 import type { ExecutionHost } from '@core/ui/controllerHosts.ts';
 import { DeferredButtonLoading } from '@core/ui/loadingbuttons/deferredLoadingButton.ts';
 import { showOperationFailureNotification } from '@core/ui/notifications/operationFailure.ts';
 import type { BackupOperationState } from '@core/settings/contracts.ts';
-import { resolveBackupFailureNotification, resolveBackupProgressLabel } from '@pages/settings/controllers/backupmanager/backupOperationMessagesController.ts';
+import { requestBackupReload, resolveBackupFailureNotification, resolveBackupProgressLabel } from '@pages/settings/controllers/backupmanager/backupOperationMessagesController.ts';
 import type { PageFeedbackOwnerHost } from '@core/routing/pages/basepagecore/PageFeedback.ts';
 import type { BackupTaskAcceptedResponse } from '@core/api/contracts/adminContracts.ts';
 
@@ -68,6 +69,7 @@ class BackupActionController {
         return this.#executeBackupTask('restore', () => this.#host.restoreBackup(backupId), backupId, actionElement, {
             title: i18n.t('settings.backup.confirmRestore.title'),
             message: i18n.t('settings.backup.confirmRestore.message'),
+            irreversible: true,
             confirmText: i18n.t('settings.backup.actions.restore'),
             cancelText: i18n.t('common.cancel'),
             variant: 'danger'
@@ -82,9 +84,10 @@ class BackupActionController {
         return this.#executeBackupTask('delete', () => this.#host.deleteBackup(backupId), backupId, actionElement, {
             title: i18n.t('settings.backup.confirmDelete.title'),
             message: i18n.t('settings.backup.confirmDelete.message'),
+            irreversible: true,
             confirmText: i18n.t('settings.backup.actions.delete'),
             cancelText: i18n.t('common.cancel'),
-            variant: 'danger'
+            variant: 'delete'
         });
     }
 
@@ -117,19 +120,7 @@ class BackupActionController {
         }
     }
 
-    async #executeBackupTask(
-        taskType: BackupOperationState['type'],
-        apiCall: () => Promise<BackupTaskAcceptedResponse>,
-        backupId: string | undefined,
-        actionElement: HTMLElement | null,
-        confirmOptions?: {
-            title: string;
-            message: string;
-            confirmText?: string;
-            cancelText?: string;
-            variant?: string;
-        } | null
-    ): Promise<void> {
+    async #executeBackupTask(taskType: BackupOperationState['type'], apiCall: () => Promise<BackupTaskAcceptedResponse>, backupId: string | undefined, actionElement: HTMLElement | null, confirmOptions?: Omit<ConfirmationOptions, 'owner'> | null): Promise<void> {
         if (this.#isExecuting) {
             return;
         }
@@ -167,20 +158,13 @@ class BackupActionController {
                 notificationMessage: resolveBackupFailureNotification(taskType),
                 showNotification: (message): void => this.#host.feedback.show(message, 'error')
             });
-            this.#requestReloadSafely();
+            requestBackupReload(this.#requestReload);
             errorHandler.handleError(runtimeError, { context: `settings:${taskType}Backup` });
         } finally {
             this.#isExecuting = false;
             this.#buttonLoading.settle();
             this.#syncBackupActions();
         }
-    }
-
-    #requestReloadSafely(): void {
-        void this.#requestReload().catch((error) => {
-            const runtimeError = ensureError(error);
-            errorHandler.warn('Settings', 'Backup manager reload failed', runtimeError);
-        });
     }
 }
 

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from dataclasses import dataclass
 
@@ -21,7 +22,10 @@ from core.concurrency.task_groups import (
 from core.di.validation import require_dependencies
 from core.errors.exception_logging import log_exception, log_handled_exception
 from core.errors.exceptions import StateError, ValidationError
+from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.logging.colors import get_log_level_colors
 from core.logging.protocols import LoggerProtocol
+from core.logging.trace import get_logger
 from core.timing.constants import STANDARD_DELAY_SEC, TIGHT_POLL_INTERVAL_SEC
 
 __all__ = (
@@ -29,7 +33,11 @@ __all__ = (
     "LifecycleCoordinatorDependencies",
 )
 
+LOGGER_NAME = "SoAI.app.lifecycle.coordinator"
 OPERATION_APPLICATION_LIFECYCLE_SHUTDOWN_SERVERS = "application_lifecycle.shutdown_servers"
+OPERATION_APPLICATION_LIFECYCLE_SHUTDOWN_SERVERS_BANNER = (
+    "application_lifecycle.shutdown_servers.banner"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +62,7 @@ class LifecycleCoordinator:
 
     def __init__(self, deps: LifecycleCoordinatorDependencies) -> None:
         self._logger = deps.logger
+        self._module_dependencies = deps.module_dependencies
         self._actors: list[LifecycleActorProtocol] = []
         self._servers: list[UvicornServerProtocol] = []
         self._server_tasks: list[asyncio.Task[None]] = []
@@ -99,7 +108,23 @@ class LifecycleCoordinator:
                 failures=failures,
             )
         if pending:
-            self._logger.info("Forcing shutdown of %s API server(s).", len(pending))
+            try:
+                banner = self._module_dependencies.log_banner_system_factory(
+                    get_logger(LOGGER_NAME), self._module_dependencies.banner_width
+                )
+                banner.emit_custom(
+                    color=get_log_level_colors()["CRITICAL"],
+                    message="Forcing SoAI shutdown!",
+                    level=logging.CRITICAL,
+                )
+            except RECOVERABLE_EXCEPTIONS as banner_error:
+                log_handled_exception(
+                    self._logger,
+                    banner_error,
+                    message="Could not render the forced-shutdown banner.",
+                    operation=OPERATION_APPLICATION_LIFECYCLE_SHUTDOWN_SERVERS_BANNER,
+                    level="warning",
+                )
             for server in self._pending_servers(pending):
                 server.force_exit = True
             for task in pending:

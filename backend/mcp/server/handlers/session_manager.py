@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from core.concurrency.cleanup_guards import cleanup_no_raise
 from core.concurrency.queue_ops import put_nowait_with_overwrite
 from core.di.validation import require_dependencies
+from core.errors.exceptions import SecurityError
 from core.logging.trace import get_logger
 from core.mcp.protocol_versions import validate_protocol_version
 from mcp.protocol.types import MCPClientSession, MCPJSONRPCError
@@ -77,10 +78,12 @@ class MCPSessionManager:
                 )
             else:
                 session = session_state.client_sessions[session_id]
+                if user_id != 0 and session.user_id not in (0, user_id):
+                    raise SecurityError("MCP session is owned by a different user.")
                 session.protocol_version = negotiated
                 if user_id != 0 and session.user_id == 0:
                     session.user_id = user_id
-        await touch_session_last_activity(session_state, session_id)
+                session.last_activity = time.monotonic()
         return negotiated
 
     async def has_client_session(self, session_id: str) -> bool:

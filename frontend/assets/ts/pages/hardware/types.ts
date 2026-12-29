@@ -42,6 +42,7 @@ interface HistoryMetadata {
     aggregation?: string | undefined;
     intervalMs: number;
     monitoringIntervalMs?: number | undefined;
+    offlineGapsMs?: number[][] | undefined;
     maxPoints?: number | undefined;
     effectivePoints?: number | undefined;
     points?: number | undefined;
@@ -99,13 +100,6 @@ type MetricOption = FilterOption & {
     selected?: boolean | undefined;
 };
 
-type ApplyDeviceSelectionOptions = {
-    restart?: boolean | undefined;
-    updateSelector?: boolean | undefined;
-    preferredMetric?: string | null | undefined;
-    skipRender?: boolean | undefined;
-};
-
 type ChartDefaultsInput = {
     timeRanges?: number[] | undefined;
     candleIntervals?: number[] | undefined;
@@ -115,12 +109,7 @@ type HardwareLogFields = Record<string, JsonValue | Error | undefined>;
 type ModuleLoggerPayload = JsonValue | Error | HardwareLogFields | null;
 type ModuleLoggerFunctionValue = (level: LogLevel, message: string, data?: ModuleLoggerPayload) => void;
 
-interface DiskSpeedData {
-    status: string;
-    observedAtMs?: number | undefined;
-}
-
-export type { ApplyDeviceSelectionOptions, ChartColorContext, ChartDefaultsInput, DeviceSelection, HistoryRequestParameters, HistorySeriesResult, MetricConfigEntry, QuerySelection, CandlestickPoint, CategoryOption, MetricOption, DiskSpeedData };
+export type { ChartColorContext, ChartDefaultsInput, DeviceSelection, HistoryRequestParameters, HistorySeriesResult, MetricConfigEntry, QuerySelection, CandlestickPoint, CategoryOption, MetricOption };
 
 export type { HardwareCapabilities, HardwarePageSnapshot, HistoryConfig, HistoryDataPoint, HistoryMetadata, MetricsData };
 

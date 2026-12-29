@@ -4,7 +4,7 @@
 import type { OpaqueJsonObject } from '@core/api/contracts/opaquePayload.ts';
 import { decodeMessage, type WebuiConversationMessageResponse } from '@core/api/contracts/webuiMessageContracts.ts';
 import { defineWebSocketEventContract } from '@core/realtime/eventcontracts/contracts.ts';
-import { hasOwn, isBoolean, isString } from '@core/typeGuards.ts';
+import { hasOwn, isBoolean } from '@core/typeGuards.ts';
 import { readRequiredFiniteNumberValue, readRequiredNonNegativeIntegerValue, readRequiredPositiveIntegerValue } from '@core/types/payloadNumberReaders.ts';
 import { requireRecord } from '@core/types/payloadRecordReaders.ts';
 import { readNullableTrimmedStringValue, readRequiredBooleanValue, readRequiredTrimmedStringValue } from '@core/types/payloadValueReaders.ts';
@@ -84,11 +84,7 @@ const decodeUpdated = (payload: JsonValue): ConversationUpdatedEvent => {
     if (record['title'] !== null && record['title'] !== undefined) decoded.title = readRequiredTrimmedStringValue(record['title'], 'Conversation updated event.title');
     if (hasOwn(record, 'title_auto_update_allowed')) decoded.titleAutoUpdateAllowed = readRequiredBooleanValue(record['title_auto_update_allowed'], 'Conversation updated event.title_auto_update_allowed');
     if (isBoolean(record['is_favorite'])) decoded.isFavorite = record['is_favorite'];
-    if (record['color_present'] === true) {
-        const color = record['color'];
-        if (color !== null && !isString(color)) throw new TypeError('Conversation updated event.color must be a string or null');
-        decoded.color = color === null ? null : color.trim();
-    }
+    if (hasOwn(record, 'color')) decoded.color = readNullableTrimmedStringValue(record['color'], 'Conversation updated event.color');
     if (record['model_settings'] !== null && record['model_settings'] !== undefined) decoded.modelSettings = requireRecord(record['model_settings'], 'Conversation updated event.model_settings');
     if (isBoolean(record['is_archived'])) decoded.isArchived = record['is_archived'];
     if (hasOwn(record, 'message_count')) decoded.messageCount = readRequiredNonNegativeIntegerValue(record['message_count'], 'Conversation updated event.message_count');

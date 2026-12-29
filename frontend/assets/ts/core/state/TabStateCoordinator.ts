@@ -122,5 +122,4 @@ class TabStateCoordinator {
     }
 }
 export { TabStateCoordinator };
-export type TabStateErrorHandler = ErrorHandler;
 export type { TabStatePayload, TabStateHandler };

@@ -6,15 +6,16 @@ import { resolveLatestLoadingActivityFromMessage, resolveLatestThinkingPhaseById
 import { resolveLoadingActivityErrorText } from '@features/chat/assistanteventtimeline/loadingActivityErrorText.ts';
 import { resolveTimelineSegmentKey } from '@features/chat/message/messageTimelineSegmentKeys.ts';
 import type { ChatMessage } from '@features/chat/ChatTypes.ts';
-import { hasTerminalAssistantState } from '@features/chat/message/assistantTerminalState.ts';
+import { hasTerminalAssistantState, resolveDurableAssistantTerminalState } from '@features/chat/message/assistantTerminalState.ts';
 import { resolveAssistantCancellationReason } from '@features/chat/message/assistantOutputNotice.ts';
 import { resolveLoadingActivityToggleEnabled } from '@features/chat/message/messageview/loadingActivityToggleEnabled.ts';
 import { COLLAPSED_LOADING_CONTENT_WRAPPER_ATTRIBUTE } from '@features/chat/message/messageview/loadingActivityCollapsePolicy.ts';
 import { resolveLatestInlineActivityName } from '@features/chat/message/messageview/inlineActivityName.ts';
 import type { RenderInlineLoadingActivityGroupArguments } from '@features/chat/message/messageview/renderInlineLoadingActivityGroup.ts';
-import { isInlineRefreshActivitySegment, isInlineTimelineSequenceSegment, type InlineRefreshActivitySegment } from '@features/chat/message/messageSegmentTypes.ts';
+import { isInlineRefreshActivitySegment, type InlineRefreshActivitySegment } from '@features/chat/message/messageSegmentTypes.ts';
 import type { InlineLoadingActivitySegment, MessageSegment } from '@features/chat/message/messageSegments.ts';
 import type { ChatMessageRenderPresentation } from '@features/chat/message/messageRenderPresentation.ts';
+import { isCollapsedActivitySegment } from '@features/chat/message/messageTimelineRenderItems.ts';
 import { hasRunningBackgroundWork } from '@features/chat/toolactivity/runningActivitySummaryCounting.ts';
 
 type InlineLoadingActivityStatus = InlineLoadingActivitySegment['status'];
@@ -26,15 +27,11 @@ type CollapsedActivityTiming = Pick<InlineRefreshActivitySegment, 'status' | 'du
 
 interface CollapsedLoadingSummaryDependencies {
     nowMs: () => number;
-    renderTimelineSegmentsMarkup: (segments: MessageSegment[]) => string;
+    renderTimelineSegmentsMarkup: (segments: MessageSegment[], collapseActivities?: boolean) => string;
     renderAssistantBodyItem: (markup: string, key: string, signature: string) => string;
     resolveRenderableSegments: (segments: MessageSegment[]) => MessageSegment[];
     renderLoadingActivityGroup: (segment: InlineLoadingActivitySegment, inputArguments: Omit<RenderInlineLoadingActivityGroupArguments, 'segment'>) => string;
 }
-
-const isCollapsedActivitySegment = (segment: MessageSegment): boolean => {
-    return isInlineRefreshActivitySegment(segment) || isInlineTimelineSequenceSegment(segment);
-};
 
 const resolveNonNegativeDurationMs = (value: number | undefined): number | null => {
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
@@ -63,7 +60,7 @@ const resolveCollapsedLoadingStreamingPhase = (segments: MessageSegment[]): Coll
         }
         if (segment.type === 'text' && segment.isStreamingActive === true) {
             return {
-                displayStatus: 'completed',
+                displayStatus: 'running',
                 includeRunningLiveDuration: false
             };
         }
@@ -80,8 +77,11 @@ const resolveCollapsedLoadingStreamingPhase = (segments: MessageSegment[]): Coll
     };
 };
 
-const resolveSettledCollapsedLoadingDisplayStatus = (segments: MessageSegment[], loadingSegment: InlineLoadingActivitySegment): InlineLoadingActivityStatus => {
-    return segments.some((segment) => segment.type === 'inline_tool_activity' && hasRunningBackgroundWork(segment)) ? 'running' : loadingSegment.status;
+const resolveSettledCollapsedLoadingDisplayStatus = (message: ChatMessage, segments: MessageSegment[], loadingSegment: InlineLoadingActivitySegment): InlineLoadingActivityStatus => {
+    const terminalState = resolveDurableAssistantTerminalState(message);
+    if (terminalState === 'error' || terminalState === 'cancelled') return terminalState;
+    if (segments.some((segment) => segment.type === 'inline_tool_activity' && hasRunningBackgroundWork(segment))) return 'running';
+    return terminalState === 'complete' ? 'completed' : loadingSegment.status;
 };
 
 const resolveCollapsedActivityTiming = (segment: MessageSegment, thinkingPhaseById: ReadonlyMap<string, AssistantThinkingPhase>): CollapsedActivityTiming | null => {
@@ -178,50 +178,31 @@ const resolveCollapsedLoadingSummarySegment = (message: ChatMessage, segments: M
     };
 };
 
-const resolveCollapsedLoadingContentSegments = (segments: MessageSegment[]): MessageSegment[] => {
-    const contentSegments: MessageSegment[] = [];
-    let skippedLoadingSegment = false;
-    for (const segment of segments) {
-        if (!segment) {
-            continue;
-        }
-        if (segment.type === 'inline_loading_activity' && skippedLoadingSegment === false) {
-            skippedLoadingSegment = true;
-            continue;
-        }
-        if (isCollapsedActivitySegment(segment)) {
-            continue;
-        }
-        contentSegments.push(segment);
-    }
-    return contentSegments;
-};
-
 const renderCollapsedLoadingSummary = (dependencies: CollapsedLoadingSummaryDependencies, message: ChatMessage, segments: MessageSegment[], presentation: ChatMessageRenderPresentation): string => {
     const streamingPhase = presentation.isActiveStreamingAssistant && !hasTerminalAssistantState(message) ? resolveCollapsedLoadingStreamingPhase(segments) : null;
     const nowMs = dependencies.nowMs();
     const loadingSegment = resolveCollapsedLoadingSummarySegment(message, segments, streamingPhase?.includeRunningLiveDuration ?? false, nowMs);
     if (loadingSegment === null) {
-        return dependencies.renderTimelineSegmentsMarkup(segments.filter((segment) => !isCollapsedActivitySegment(segment)));
+        return dependencies.renderTimelineSegmentsMarkup(segments, true);
     }
     const originalLoading = resolveLoadingSegment(segments);
     const loadingKey = resolveTimelineSegmentKey(originalLoading.segment ?? loadingSegment, Math.max(originalLoading.index, 0), new Map<string, number>());
-    const displayStatus = streamingPhase?.displayStatus ?? resolveSettledCollapsedLoadingDisplayStatus(segments, loadingSegment);
+    const displayStatus = streamingPhase?.displayStatus ?? resolveSettledCollapsedLoadingDisplayStatus(message, segments, loadingSegment);
     const durationStatus = streamingPhase === null ? loadingSegment.status : displayStatus;
     const displaySegment = applyCollapsedLoadingPresentationTiming(loadingSegment, durationStatus, nowMs);
     const loadingMarkup = dependencies.renderLoadingActivityGroup(displaySegment, {
         statusText: displayStatus === 'error' ? resolveLoadingActivityErrorText(message) : displayStatus === 'cancelled' ? resolveAssistantCancellationReason(message) : null,
+        activityCount: dependencies.resolveRenderableSegments(segments).filter((segment) => isInlineRefreshActivitySegment(segment) && segment.type !== 'inline_loading_activity').length,
         displayStatus,
         durationStatus,
         toggleEnabled: resolveLoadingActivityToggleEnabled(segments),
         latestActivityName: streamingPhase === null ? null : resolveLatestInlineActivityName(dependencies.resolveRenderableSegments(segments))
     });
-    const contentSegments = resolveCollapsedLoadingContentSegments(segments);
     const loadingHtml = dependencies.renderAssistantBodyItem(loadingMarkup, loadingKey, loadingMarkup);
-    const contentHtml = dependencies.renderTimelineSegmentsMarkup(contentSegments);
+    const contentHtml = dependencies.renderTimelineSegmentsMarkup(segments, true);
     const collapsedContent = dependencies.renderAssistantBodyItem(`<div ${COLLAPSED_LOADING_CONTENT_WRAPPER_ATTRIBUTE}>${contentHtml}</div>`, 'collapsed_loading_content:1', contentHtml);
     return `${loadingHtml}${collapsedContent}`;
 };
 
-export { renderCollapsedLoadingSummary, resolveCollapsedLoadingContentSegments };
+export { renderCollapsedLoadingSummary };
 export type { CollapsedLoadingSummaryDependencies };

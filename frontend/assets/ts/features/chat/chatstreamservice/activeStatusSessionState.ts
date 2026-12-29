@@ -1,6 +1,7 @@
 /* SoAI - Active chat stream session state coordination [frontend/assets/ts/features/chat/chatstreamservice/activeStatusSessionState.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { applySessionTokenRate } from '@features/chat/chatstreamservice/streamTokenRateState.ts';
 import type { ChatMessage } from '@features/chat/ChatTypes.ts';
 import { updateAssistantTimelineIndexState } from '@features/chat/assistanteventtimeline/timelineIndexUpdate.ts';
 import { createAssistantTimelineIndexState } from '@features/chat/assistanteventtimeline/timelineIndexState.ts';
@@ -63,6 +64,7 @@ const createActiveFollowerSession = (status: ActiveChatStreamStatus, assistantMe
         lastError: null,
         promise: Promise.resolve()
     };
+    applySessionTokenRate(session, status.tokenRate, true);
     updateAssistantTimelineIndexState(session.assistantTimelineIndexState, session.assistantMessage);
     return session;
 };

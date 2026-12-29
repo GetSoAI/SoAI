@@ -9,7 +9,7 @@ import { i18n } from '@core/i18n/index.ts';
 import { createModalElementResolver } from '@core/modals/modalElementResolver.ts';
 import { modalUiSelector } from '@core/modals/uiIds.ts';
 import { toTrimmedString } from '@core/normalize.ts';
-import { MODEL_SEARCH_MIN_QUERY } from '@features/models/modals/downloadmodal/downloadModalConfig.ts';
+import { isModelSearchQuery } from '@core/search/searchQuery.ts';
 import type { DownloadModalManagerRuntime } from '@features/models/modals/downloadmodal/manager/contracts.ts';
 import { getModelSearchInputValue, getModelSearchState } from '@features/models/modals/downloadmodal/manager/state.ts';
 
@@ -93,7 +93,7 @@ const updateModelSearchButtonState = (runtime: DownloadModalManagerRuntime): voi
     const button = runtime.host.session.requireHTMLElement(modalUiSelector(modalId, 'model-search-button'), modalRoot);
     const resolver = createModalElementResolver(modalRoot, 'Download modal');
     const hasPlugin = Boolean(toTrimmedString(requireSelectElement(resolver, modalUiSelector(modalId, 'download-plugin-select'), 'Download modal download-plugin-select', modalRoot).value));
-    const canSearch = hasPlugin && getModelSearchInputValue(runtime).length >= MODEL_SEARCH_MIN_QUERY && !getModelSearchState(runtime).loading;
+    const canSearch = hasPlugin && isModelSearchQuery(getModelSearchInputValue(runtime)) && !getModelSearchState(runtime).loading;
     runtime.host.view.updateProperty(button, 'disabled', !canSearch);
 };
 

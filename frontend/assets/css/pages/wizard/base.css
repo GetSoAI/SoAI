@@ -60,7 +60,21 @@
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
         overflow: hidden;
+        transition:
+            opacity var(--transition-fast),
+            transform var(--transition-fast);
         animation: wizard-card-enter var(--duration-250) var(--ease-out);
+    }
+
+    :where([data-section='wizard'], [data-page-scope='wizard'])[data-page-handoff-presentation] .wizard-card {
+        animation-name: none;
+    }
+
+    :where([data-section='wizard'], [data-page-scope='wizard'])[data-wizard-language-pending] .wizard-card {
+        opacity: 0;
+        transform: translateY(-8px);
+        pointer-events: none;
+        animation-name: none;
     }
 
     :where([data-section='wizard'], [data-page-scope='wizard']) .wizard-header {
@@ -68,7 +82,7 @@
         align-items: center;
         gap: var(--space-6);
         padding: var(--space-7);
-        background: var(--glass-surface-medium);
+        background: var(--surface-header-background);
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
         box-shadow: var(--glass-shadow-base);
@@ -149,6 +163,11 @@
         margin: 0 auto;
         padding-bottom: var(--space-2);
         animation: wizard-step-enter var(--duration-200) var(--ease-out);
+    }
+
+    :where([data-section='wizard'], [data-page-scope='wizard']) .wizard-step[data-wizard-step-exiting] {
+        pointer-events: none;
+        animation: wizard-step-exit var(--duration-150) var(--ease-in) forwards;
     }
 
     :where([data-section='wizard'], [data-page-scope='wizard']) .wizard-step--account.wizard-step {

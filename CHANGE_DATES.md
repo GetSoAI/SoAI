@@ -19,6 +19,7 @@ This schedule applies only to Official Releases of SoAI Core governed by
 | 1.4.0 | 28 October 2026 | 28 October 2030 | MIT |
 | 1.4.1 | 30 October 2026 | 30 October 2030 | MIT |
 | 1.4.2 | 2 November 2026 | 2 November 2030 | MIT |
+| 2.0.0 | 28 December 2026 | 28 December 2030 | MIT |
 
 Each Change Date is exactly four years after that version's first official
 public distribution and may not be postponed. Later versions receive independent

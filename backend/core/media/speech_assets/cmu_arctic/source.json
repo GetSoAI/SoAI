@@ -1,0 +1,19 @@
+{
+  "alignment_tool": "PocketSphinx 5.1.1, used to prepare the bundled timestamps.",
+  "authors": [
+    "John Kominek",
+    "Alan W Black"
+  ],
+  "checksums": "checksums.sha256",
+  "copyright": "Carnegie Mellon University, 2003",
+  "license": "COPYING",
+  "modifications": "SoAI selected and normalized the source audio, aligned speech sounds, refined word boundaries in both voices, indexed word recordings, and encoded separate Opus recordings for the two voices.",
+  "recordings": {
+    "bdl": {
+      "archive": "http://www.festvox.org/cmu_arctic/cmu_arctic/packed/cmu_us_bdl_arctic-0.95-release.tar.bz2"
+    },
+    "slt": {
+      "archive": "http://www.festvox.org/cmu_arctic/cmu_arctic/packed/cmu_us_slt_arctic-0.95-release.tar.bz2"
+    }
+  }
+}

@@ -45,9 +45,5 @@ const claimRequestDistributionRender = (surface: HTMLElement, signature: string,
     return true;
 };
 
-const releaseRequestDistributionRender = (surface: HTMLElement): void => {
-    renderedSignatures.delete(surface);
-};
-
-export { EMPTY_REQUEST_DISTRIBUTION_SIGNATURE, claimRequestDistributionRender, computeRequestDistributionChartSignature, computeRequestDistributionLegendSignature, releaseRequestDistributionRender };
+export { EMPTY_REQUEST_DISTRIBUTION_SIGNATURE, claimRequestDistributionRender, computeRequestDistributionChartSignature, computeRequestDistributionLegendSignature };
 export type { RequestDistributionChartRenderInput };

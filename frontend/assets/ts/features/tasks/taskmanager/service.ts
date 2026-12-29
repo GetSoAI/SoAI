@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { resolveTaskOperationDetailText, resolveTaskOperationLabelText, resolveTaskOperationMeta } from '@core/tasks/operationText.ts';
-import { securityApi } from '@core/security/public.ts';
+import type { TrustedHtml } from '@core/security/public.ts';
+import { EMPTY_UI_HTML, uiHtml } from '@core/security/uiHtml.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { readRequiredTrimmedStringMessageValue } from '@core/types/payloadValueReaders.ts';
 import type { OperationEntry, OperationMeta, PluginEntry } from '@features/tasks/taskmanager/taskManagerModels.ts';
@@ -60,18 +61,32 @@ const buildOperationSignature = (op: OperationEntry): string => {
     return `${id}:${type}:${cancelable}:${op.meta?.['indeterminate'] === true}`;
 };
 
-const renderOperationRow = (op: OperationEntry, dependencies: OperationLabelDependencies): string => {
-    const progress = dependencies.store.normalizeProgress(op.progress);
+interface OperationRowState {
+    id: string;
+    progress: number;
+    indeterminate: boolean;
+    label: string;
+    detail: string;
+    signature: string;
+}
+
+const resolveOperationRowState = (op: OperationEntry, dependencies: OperationLabelDependencies): OperationRowState => {
     const id = readRequiredTrimmedStringMessageValue(op.id, 'TaskManager operation requires an identifier to render');
-    const escapedId = securityApi.escapeHtml(id);
+    const progress = dependencies.store.normalizeProgress(op.progress);
+    const indeterminate = op.meta?.['indeterminate'] === true;
     const label = resolveTaskOperationLabelText(op);
     const detail = resolveTaskOperationDetailText(op);
+    return { id, progress, indeterminate, label, detail, signature: JSON.stringify([indeterminate ? null : progress, label, detail]) };
+};
 
-    return `<div class="task-operation-row task-operation-row--inline" data-operation="${escapedId}" data-presence data-presence-atomic>
-        <div class="task-operation-label">${securityApi.escapeHtml(label)}</div>
-        <div class="task-operation-detail">${securityApi.escapeHtml(detail)}</div>
-        <div class="task-progress task-progress--operation ${op.meta?.['indeterminate'] === true ? 'task-progress--indeterminate' : ''}" role="progressbar" ${op.meta?.['indeterminate'] === true ? '' : `aria-valuenow="${progress}"`} aria-valuemin="0" aria-valuemax="100">
-        <span class="task-progress-bar ${op.meta?.['indeterminate'] === true ? '' : 'task-progress-bar--determinate'}" ${op.meta?.['indeterminate'] === true ? '' : `data-progress="${progress}"`}></span>
+const renderOperationRow = (op: OperationEntry, dependencies: OperationLabelDependencies): TrustedHtml => {
+    const { id, progress, indeterminate, label, detail, signature } = resolveOperationRowState(op, dependencies);
+
+    return uiHtml`<div class="task-operation-row task-operation-row--inline" data-operation="${id}" data-presence-signature="${signature}" data-presence-key="${id}" data-presence data-presence-atomic>
+        <div data-tooltip-overflow="text" class="task-operation-label">${label}</div>
+        <div data-tooltip-overflow="text" class="task-operation-detail">${detail}</div>
+        <div class="task-progress task-progress--operation ${indeterminate ? 'task-progress--indeterminate' : ''}" role="progressbar" ${indeterminate ? EMPTY_UI_HTML : uiHtml`aria-valuenow="${progress}"`} aria-valuemin="0" aria-valuemax="100">
+        <span class="task-progress-bar ${indeterminate ? '' : 'task-progress-bar--determinate'}" ${indeterminate ? EMPTY_UI_HTML : uiHtml`data-progress="${progress}"`}></span>
         </div>
         </div>`;
 };
@@ -84,4 +99,4 @@ const resolveTaskStopButton = (target: EventTarget | null): HTMLElement | null =
     return stopButton instanceof HTMLElement ? stopButton : null;
 };
 
-export { buildOperationSignature, renderOperationRow, resolveOperationContext, resolveStopAllTargets, resolveTaskStopButton };
+export { buildOperationSignature, renderOperationRow, resolveOperationContext, resolveOperationRowState, resolveStopAllTargets, resolveTaskStopButton };

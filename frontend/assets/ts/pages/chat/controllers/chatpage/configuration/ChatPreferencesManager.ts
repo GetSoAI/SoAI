@@ -1,7 +1,7 @@
 /* SoAI - Chat preference persistence and conversation configuration ownership [frontend/assets/ts/pages/chat/controllers/chatpage/configuration/ChatPreferencesManager.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { projectBackendConversationDefaults, projectBackendMcpDefaults, projectBackendRagDefaults, type ConversationWorkspacePathConfig, type McpConfig } from '@features/chat/public.ts';
+import { projectBackendConversationDefaults, projectBackendMcpDefaults, projectBackendRagDefaults, type Conversation, type ConversationWorkspacePathConfig, type McpConfig } from '@features/chat/public.ts';
 import { loadBackendChatPreferences, persistBackendChatPreferencePatch, persistBackendChatPreferences } from '@pages/chat/controllers/chatpage/lifecycle/backendChatPreferencesManager.ts';
 import { cloneChatParameters, resolveStoredParameters } from '@core/chat/parameters/chatParameterDefaults.ts';
 import { LOCAL_ONLY_CHAT_PARAMETER_KEYS } from '@core/chat/parameters/chatParameterKeySets.ts';
@@ -27,6 +27,8 @@ interface ChatPreferencesDependencies extends ChatComposerSurfaceRuntimeOwner, C
 
 class ChatPreferencesManager {
     readonly #page: ChatPreferencesDependencies;
+    #accountWorkspaceGeneration = 0;
+    readonly #workspaceRevision = new WeakMap<Conversation, symbol>();
 
     constructor(page: ChatPreferencesDependencies) {
         this.#page = page;
@@ -37,7 +39,25 @@ class ChatPreferencesManager {
         applyConversationMcpConfig(this.#page, conversationId, config);
     }
 
+    captureWorkspaceUpdate(conversationId: string): () => boolean {
+        const conversation = this.#page.conversationState.conversations.get(conversationId);
+        const revision = conversation === undefined ? undefined : this.#workspaceRevision.get(conversation);
+        const generation = this.#accountWorkspaceGeneration;
+        return () => generation === this.#accountWorkspaceGeneration && conversation !== undefined && this.#page.conversationState.conversations.get(conversationId) === conversation && this.#workspaceRevision.get(conversation) === revision;
+    }
+
+    invalidateAccountWorkspaceReads(): number {
+        this.#accountWorkspaceGeneration += 1;
+        return this.#accountWorkspaceGeneration;
+    }
+
+    invalidateWorkspaceUpdate(conversationId: string): void {
+        const conversation = this.#page.conversationState.conversations.get(conversationId);
+        if (conversation !== undefined) this.#workspaceRevision.set(conversation, Symbol());
+    }
+
     updateWorkspacePath(conversationId: string, config: ConversationWorkspacePathConfig): void {
+        this.invalidateWorkspaceUpdate(conversationId);
         applyConversationWorkspacePathConfig(this.#page, conversationId, config);
     }
 

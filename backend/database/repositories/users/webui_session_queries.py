@@ -19,6 +19,17 @@ from database.core.sqlite_numbers import (
 from database.repositories.row_formatting import format_row
 from database.repositories.users.user_row_normalization import normalize_user_row
 
+ACTIVE_SESSION_SQL = """
+        SELECT webui_users.*
+        FROM webui_device_sessions
+        JOIN webui_users ON webui_users.id = webui_device_sessions.user_id
+        WHERE webui_device_sessions.jti = ? AND webui_users.id = ?
+          AND webui_users.username = ? AND webui_users.account_type = 'human'
+          AND webui_device_sessions.revoked_at_ms IS NULL
+          AND webui_device_sessions.expires_at_ms > ?
+          AND webui_device_sessions.password_revision = webui_users.password_revision
+        """
+
 
 async def query_active_admin_session_device_count(
     database: aiosqlite.Connection,
@@ -62,16 +73,7 @@ async def query_token_auth_state(
         return TokenAuthReadState(status="session_revoked", user=None)
     user_row = await query_one_to_dict(
         database,
-        """
-        SELECT webui_users.*
-        FROM webui_device_sessions
-        JOIN webui_users ON webui_users.id = webui_device_sessions.user_id
-        WHERE webui_device_sessions.jti = ? AND webui_users.id = ?
-          AND webui_users.username = ? AND webui_users.account_type = 'human'
-          AND webui_device_sessions.revoked_at_ms IS NULL
-          AND webui_device_sessions.expires_at_ms > ?
-          AND webui_device_sessions.password_revision = webui_users.password_revision
-        """,
+        ACTIVE_SESSION_SQL,
         (jti, user_id, username, observed_at_ms),
     )
     user = normalize_user_row(user_row)
@@ -199,6 +201,7 @@ async def query_active_session_descriptor(
 
 
 __all__ = (
+    "ACTIVE_SESSION_SQL",
     "query_active_admin_session_device_count",
     "query_active_session_descriptor",
     "query_active_sessions",

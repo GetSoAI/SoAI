@@ -1,7 +1,7 @@
 /* SoAI - Shared layout responsive manager [frontend/assets/ts/core/layout/header/ResponsiveManager.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { measureLayoutBox, measureScrollbarInlineSize } from '@core/layout/elementGeometry.ts';
+import { measureLayoutBox, measureScaledPixelGrid, measureScrollbarMetrics } from '@core/layout/elementGeometry.ts';
 import { INTERFACE_SCALE_CHANGED_EVENT } from '@core/layout/interfaceScale.ts';
 import { dom } from '@core/dom/dom.ts';
 import { getLayoutRuntimeManager } from '@core/runtime/LayoutManager.ts';
@@ -56,6 +56,10 @@ export class ResponsiveManager {
         if (headerNode) {
             this.resizeObserver = new ResizeObserver(this.boundUpdate);
             this.resizeObserver.observe(headerNode);
+            const hamburger = this.header.getDom('hamburger');
+            if (hamburger) {
+                this.resizeObserver.observe(hamburger);
+            }
         }
         this.queueUpdate();
     }
@@ -104,6 +108,15 @@ export class ResponsiveManager {
         if (this.#destroyed) {
             return;
         }
+        const root = getLayoutRuntimeManager().getRootElement();
+        if (!root) {
+            return;
+        }
+        const scrollbar = measureScrollbarMetrics(root);
+        dom.setStyle(root, '--ui-scrollbar-inline-size', `${scrollbar.inlineSize}px`);
+        dom.setData(root, 'scrollbar-type', scrollbar.type);
+        dom.setStyle(root, '--ui-scaled-pixel-grid', `${measureScaledPixelGrid(root)}px`);
+
         const headerNode = this.header.getDom('header');
         if (!headerNode) {
             return;
@@ -111,21 +124,9 @@ export class ResponsiveManager {
 
         const rect = measureLayoutBox(headerNode);
         const computed = getComputedStyle(headerNode);
-        const hidden = computed.display === 'none' || computed.visibility === 'hidden' || rect.height <= 0;
+        const rendered = computed.display !== 'none' && rect.height > 0;
 
-        const root = getLayoutRuntimeManager().getRootElement();
-        if (!root) {
-            return;
-        }
-
-        dom.setStyle(root, '--ui-scrollbar-inline-size', `${measureScrollbarInlineSize(root)}px`);
-
-        if (hidden) {
-            return;
-        }
-
-        const measured = rect.height;
-        if (!Number.isFinite(measured) || measured <= 0) {
+        if (!rendered) {
             return;
         }
 
@@ -141,6 +142,12 @@ export class ResponsiveManager {
                 });
             }
         }
+
+        const measured = rect.height;
+        if (computed.visibility === 'hidden' || !Number.isFinite(measured)) {
+            return;
+        }
+
         const currentOffset = parseFloat(rootStyle.getPropertyValue('--layout-top-offset')) || 0;
         const currentHeaderHeight = parseFloat(rootStyle.getPropertyValue('--header-height')) || 0;
         const targetHeaderHeight = measured;

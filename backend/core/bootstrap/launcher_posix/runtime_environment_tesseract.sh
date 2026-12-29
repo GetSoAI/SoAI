@@ -50,7 +50,7 @@ soai_managed_runtime__ensure_tesseract() {
         soai_managed_runtime__warn "Managed Tesseract OCR storage could not be prepared. Raster-only document OCR will report unavailable."
         return 0
     fi
-    if ! soai_install__run_noisy_command "$micromamba_bin" install -y -p "$env_dir" \
+    if ! soai_managed_runtime__run_conda_package_command "$env_dir" "$mamba_root" "$micromamba_bin" install -y -p "$env_dir" \
             --root-prefix "$mamba_root" \
             --no-rc \
             --override-channels \

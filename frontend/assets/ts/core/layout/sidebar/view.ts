@@ -4,9 +4,11 @@
 import { renderReloadFailure, bindReloadFailure } from '@core/ui/reloadFailure.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { insertWithPresence, isPresenceExiting, removeWithPresence, requestPresenceEnter } from '@core/animations/presence/public.ts';
-import { resolveHTMLElement, SIDEBAR_ACTIVE_LINK_SELECTOR, SIDEBAR_LINK_SELECTOR } from '@core/layout/sidebar/dom.ts';
-import { followSidebarActiveRail } from '@core/layout/sidebar/navigation.ts';
-import { syncElementShell } from '@core/dom/patching.ts';
+import { captureReorderMotion } from '@core/animations/reorderMotion.ts';
+import { resolveHTMLElement, SIDEBAR_LINK_SELECTOR } from '@core/layout/sidebar/dom.ts';
+import { followSidebarActiveRail } from '@core/layout/sidebar/activeRail.ts';
+import { syncAttribute, syncElementShell, syncTextContent } from '@core/dom/patching.ts';
+import { patchOrderedChildren } from '@core/dom/orderedChildPatching.ts';
 import { dom } from '@core/dom/dom.ts';
 import type { ElementOptions } from '@core/dom/types.ts';
 import { errorHandler } from '@core/errorHandler.ts';
@@ -73,7 +75,7 @@ class SidebarRenderer {
         const nodes: HTMLElement[] = [];
         for (const entry of entries) {
             try {
-                const node = await this.build(entry);
+                const node = await this.#build(menu, entry);
                 if (node) {
                     nodes.push(node);
                 } else {
@@ -96,50 +98,69 @@ class SidebarRenderer {
 
     #reconcile(menu: HTMLElement, nodes: HTMLElement[]): void {
         const currentChildren = Array.from(menu.children).filter((child): child is HTMLElement => child instanceof HTMLLIElement);
-        const currentKeys = resolveSidebarNodeKeys(currentChildren);
-        const current = new Map(currentChildren.map((child, index) => [currentKeys[index] ?? '', child]));
-        const animate = current.size > 0;
-        const nextKeys = resolveSidebarNodeKeys(nodes);
-        let previous: HTMLElement | null = null;
-        nodes.forEach((node, index) => {
-            const key = nextKeys[index] ?? '';
-            const existing = current.get(key);
-            current.delete(key);
-            const before = previous ? previous.nextSibling : menu.firstChild;
-            if (existing && isPresenceExiting(existing)) {
-                carrySidebarActiveState(existing, node);
-                for (const child of node.children) requestPresenceEnter(child, false);
-                existing.replaceChildren(...node.childNodes);
-                insertWithPresence(menu, existing, before);
-                syncElementShell({ target: existing, source: node });
-                if (existing !== before) menu.insertBefore(existing, before);
-                previous = existing;
-                return;
-            }
-            if (existing) {
-                carrySidebarActiveState(existing, node);
-                insertWithPresence(menu, node, before, false);
-                existing.remove();
-            } else if (animate) {
-                insertWithPresence(menu, node, before);
-            } else {
-                insertWithPresence(menu, node, before, false);
-            }
-            previous = node;
-        });
-        current.forEach((stale) => {
-            if (animate) {
-                removeWithPresence(stale);
-            } else {
-                stale.remove();
+        const current = resolveSidebarNodeKeys(currentChildren);
+        const next = resolveSidebarNodeKeys(nodes);
+        const currentKeys = new Set(current.values());
+        const nextKeys = new Set(next.values());
+        const retainedKeys = Array.from(currentKeys).filter((key) => nextKeys.has(key));
+        const reordered = Array.from(nextKeys)
+            .filter((key) => currentKeys.has(key))
+            .some((key, index) => key !== retainedKeys[index]);
+        const reorderMotion = reordered ? captureReorderMotion(menu, null, [], ':scope > li') : null;
+        const focused = menu.ownerDocument.activeElement;
+        const changed = patchOrderedChildren({
+            existingParent: menu,
+            desiredChildren: nodes,
+            resolveChildKey: (child) => next.get(child) ?? current.get(child) ?? null,
+            isChildDetaching: (child) => !(child instanceof HTMLLIElement) || (isPresenceExiting(child) && !nextKeys.has(current.get(child) ?? '')),
+            insertChild: (parent, node, anchor) => {
+                insertWithPresence(parent, node, anchor, currentChildren.length > 0);
+                return node;
+            },
+            patchChild: (existing, node) => this.#patchRow(menu, existing, node),
+            removeChild: removeWithPresence,
+            replaceUnsupportedChildren: () => {
+                throw new Error('Sidebar menu requires unique navigation rows');
             }
         });
-        if (animate) {
-            followSidebarActiveRail(menu);
-        }
+        if (focused instanceof HTMLElement && menu.contains(focused) && !focused.closest('[inert]') && menu.ownerDocument.activeElement !== focused) focused.focus({ preventScroll: true });
+        reorderMotion?.play();
+        if (changed && currentChildren.length > 0) followSidebarActiveRail(menu);
     }
 
-    async build(entry: SidebarConfigEntry): Promise<HTMLElement | null> {
+    #patchRow(menu: HTMLElement, existing: HTMLElement, node: HTMLElement): boolean {
+        const reviving = isPresenceExiting(existing);
+        if (existing === node) {
+            if (reviving) insertWithPresence(menu, existing);
+            return reviving;
+        }
+
+        const currentLink = resolveHTMLElement('.sidebar-link[data-page]', existing);
+        const nextLink = resolveHTMLElement('.sidebar-link[data-page]', node);
+        if (currentLink && nextLink && currentLink.dataset['page'] === nextLink.dataset['page']) {
+            if (reviving) insertWithPresence(menu, existing);
+            let changed = reviving;
+            for (const name of ['href', 'aria-label', 'data-tooltip']) changed = syncAttribute({ target: currentLink, source: nextLink, name }) || changed;
+            const currentLabel = resolveHTMLElement('.sidebar-label', currentLink);
+            const nextLabel = resolveHTMLElement('.sidebar-label', nextLink);
+            if (currentLabel && nextLabel) changed = syncTextContent(currentLabel, nextLabel.textContent ?? '') || changed;
+            const currentIcon = this.#dom.resolve('.sidebar-icon-button > .ui-icon', currentLink);
+            const nextIcon = this.#dom.resolve('.sidebar-icon-button > .ui-icon', nextLink);
+            if (currentIcon && nextIcon && !currentIcon.isEqualNode(nextIcon)) {
+                currentIcon.replaceWith(nextIcon);
+                changed = true;
+            }
+            return changed;
+        }
+        carrySidebarActiveState(existing, node);
+        for (const child of node.children) requestPresenceEnter(child, false);
+        const replaceChildren = existing.hasChildNodes() || node.hasChildNodes();
+        if (replaceChildren) existing.replaceChildren(...node.childNodes);
+        if (reviving) insertWithPresence(menu, existing);
+        return syncElementShell({ target: existing, source: node }) || replaceChildren || reviving;
+    }
+
+    async #build(menu: HTMLElement, entry: SidebarConfigEntry): Promise<HTMLElement | null> {
         if (!entry) return null;
         if (entry.type === 'separator') return this.#dom.create('li', { className: 'sidebar-separator' });
 
@@ -159,10 +180,13 @@ class SidebarRenderer {
                 if (!(element instanceof HTMLElement)) {
                     throw new Error(`Sidebar component "${componentName ?? '<unknown>'}" initialize() must return an HTMLElement`);
                 }
-                this.#dom.appendChild(li, element);
+                const row = element.parentElement;
+                const retainedRow = row instanceof HTMLLIElement && row.parentElement === menu && row.dataset['entry'] === li.dataset['entry'] ? row : null;
+                if (!retainedRow) this.#dom.appendChild(li, element);
                 if (entry.component === MAIN_STATE_SERVICE_ID) {
                     this.#sidebar.updateMainStateIndicator();
                 }
+                return retainedRow ?? li;
             } catch (error) {
                 const runtimeError = ensureError(error);
                 errorHandler.error('Sidebar', 'Sidebar component initialization failed', {
@@ -171,7 +195,6 @@ class SidebarRenderer {
                 });
                 throw runtimeError;
             }
-            return li;
         }
 
         if (entry.type !== 'page') {
@@ -218,24 +241,28 @@ class SidebarRenderer {
 }
 
 const carrySidebarActiveState = (from: HTMLElement, to: HTMLElement): void => {
-    if (resolveHTMLElement(SIDEBAR_ACTIVE_LINK_SELECTOR, from)) {
-        resolveHTMLElement(SIDEBAR_LINK_SELECTOR, to)?.setAttribute('data-active', 'true');
-    }
+    const currentLink = resolveHTMLElement(SIDEBAR_LINK_SELECTOR, from);
+    const nextLink = resolveHTMLElement(SIDEBAR_LINK_SELECTOR, to);
+    if (!currentLink || !nextLink) return;
+    for (const name of ['data-active', 'data-pane-visible']) syncAttribute({ target: nextLink, source: currentLink, name });
 };
 
-const resolveSidebarNodeKeys = (nodes: readonly HTMLElement[]): string[] => {
+const resolveSidebarNodeKeys = (nodes: readonly HTMLElement[]): Map<HTMLElement, string> => {
     let previousKey = '';
     let separatorRun = 0;
-    return nodes.map((node) => {
+    const keys = new Map<HTMLElement, string>();
+    for (const node of nodes) {
         const entryKey = node.dataset['entry'];
         if (entryKey) {
             previousKey = `entry:${entryKey}`;
             separatorRun = 0;
-            return previousKey;
+            keys.set(node, previousKey);
+        } else {
+            separatorRun += 1;
+            keys.set(node, `separator:${previousKey}:${separatorRun}`);
         }
-        separatorRun += 1;
-        return `separator:${previousKey}:${separatorRun}`;
-    });
+    }
+    return keys;
 };
 
 const isSidebarConfigEntry = (value: SidebarConfigEntryCandidate | null | undefined): value is SidebarConfigEntry => {

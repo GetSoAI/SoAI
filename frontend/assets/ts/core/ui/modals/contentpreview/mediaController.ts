@@ -2,13 +2,17 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { ImageViewerGestureActions } from '@core/ui/modals/contentpreview/imageViewerPaging.ts';
+import { isAvailableFocusTarget } from '@core/dom/focusTarget.ts';
+import { setControlDisabledState } from '@core/ui/controls/disabledState.ts';
 import { dom } from '@core/dom/dom.ts';
 import { isEditableKeyboardTarget } from '@core/dom/editableTargets.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
-import { requireContentPreviewMediaHost, requireContentPreviewTextHost, requireContentPreviewTextStatsHost, requireContentPreviewTitleHost } from '@core/ui/modals/contentpreview/dom.ts';
+import { requireContentPreviewEditButton, requireContentPreviewMediaHost, requireContentPreviewTextHost, requireContentPreviewTextStatsHost, requireContentPreviewTitleHost } from '@core/ui/modals/contentpreview/dom.ts';
+import { mountImageComparison } from '@core/ui/modals/contentpreview/imageComparison.ts';
 import { mountContentPreviewImageViewer, type ContentPreviewImageViewerController } from '@core/ui/modals/contentpreview/imageViewer.ts';
-import { createMediaErrorBanner, hideMediaError, showMediaError, wireMediaErrorBannerForIframe, wireMediaErrorBannerForMediaElement } from '@core/ui/modals/contentpreview/mediaErrorBanner.ts';
+import { mountFramedMedia } from '@core/ui/modals/contentpreview/framedMediaViewer.ts';
+import { createMediaErrorBanner, wireMediaErrorBannerForMediaElement } from '@core/ui/modals/contentpreview/mediaErrorBanner.ts';
 import { createContentPreviewSourceReferenceStrip } from '@core/ui/modals/contentpreview/sourceReference.ts';
 import { hideContentPreviewTextStats } from '@core/ui/modals/contentpreview/textStats.ts';
 import { createContentPreviewAudioViewer } from '@core/ui/modals/contentpreview/audioViewer.ts';
@@ -20,6 +24,8 @@ type ContentPreviewMediaController = {
     beginImageNavigation: (direction: ContentPreviewImageNavigationDirection, loadingLabel: string) => void;
     completeImageNavigation: (modalRoot: HTMLElement, request: ContentPreviewMediaRequest, direction: ContentPreviewImageNavigationDirection) => Promise<boolean>;
     cancelImageNavigation: () => void;
+    getImageViewer: () => ContentPreviewImageViewerController | null;
+    focusImageEditWhenReady: () => void;
     reset: (modalRoot: HTMLElement) => void;
     dispose: () => void;
 };
@@ -88,7 +94,9 @@ const renderDocumentPlaceholder = (host: HTMLElement, request: ContentPreviewDoc
 const createContentPreviewMediaController = (resources: ResourceTracker, imageActions: Pick<ImageViewerGestureActions, 'requestNavigation' | 'requestClose'>): ContentPreviewMediaController => {
     let activeCleanup: (() => void) | null = null;
     let activeImageViewer: ContentPreviewImageViewerController | null = null;
+    let comparison: ReturnType<typeof mountImageComparison> | null = null;
     let activeImageRequest: ContentPreviewMediaRequest | null = null;
+    let restoreImageEditFocus: (() => void) | null = null;
 
     const disposeActive = (): void => {
         if (!activeCleanup) {
@@ -97,6 +105,7 @@ const createContentPreviewMediaController = (resources: ResourceTracker, imageAc
         const cleanup = activeCleanup;
         activeCleanup = null;
         activeImageViewer = null;
+        restoreImageEditFocus = null;
         cleanup();
         activeImageRequest = null;
     };
@@ -169,35 +178,53 @@ const createContentPreviewMediaController = (resources: ResourceTracker, imageAc
 
         const mediaRequest: ContentPreviewMediaRequest = request;
         const sourceUrl = coerceNonEmpty(mediaRequest.sourceUrl, 'sourceUrl');
-        const errorBanner = createMediaErrorBanner(dom.getDocument());
-        hideMediaError(errorBanner);
-        mediaHost.appendChild(errorBanner);
-
         try {
             if (mediaRequest.type === 'image') {
+                const edit = requireContentPreviewEditButton(modalRoot);
+                let pendingFocus: (() => void) | null = null;
+                setControlDisabledState(edit, true);
+                restoreImageEditFocus = () => {
+                    const previousFocus = modalRoot.ownerDocument.activeElement;
+                    const restore = (): void => {
+                        if (modalRoot.ownerDocument.activeElement === previousFocus && isAvailableFocusTarget(edit)) edit.focus({ preventScroll: true });
+                    };
+                    if (edit.disabled) pendingFocus = restore;
+                    else restore();
+                };
                 const imageViewer = mountContentPreviewImageViewer({
                     actions: imageActions,
-                    onImageStatus: (status) => (status === 'failed' ? showMediaError(errorBanner) : hideMediaError(errorBanner)),
+                    onEditorAvailabilityChange: (available) => {
+                        setControlDisabledState(edit, !available);
+                        if (available) {
+                            pendingFocus?.();
+                            pendingFocus = null;
+                        }
+                    },
                     container: mediaHost,
                     title: mediaRequest.title,
                     sourceUrl,
                     imageMetadata: mediaRequest.imageMetadata,
                     imageNavigation: mediaRequest.imageNavigation ?? null,
+                    initialTransform: mediaRequest.imageViewportTransform,
                     sourceReference: mediaRequest.sourceReference
                 });
                 activeImageViewer = imageViewer;
                 activeImageRequest = mediaRequest;
                 activeCleanup = (): void => {
+                    comparison?.dispose();
+                    comparison = null;
                     imageViewer.dispose();
                     mediaHost.textContent = '';
                     if (activeImageRequest) {
                         releaseMediaSourceUrl(activeImageRequest);
                     }
                 };
+                if (mediaRequest.imageComparison) comparison = mountImageComparison(mediaHost, mediaRequest, imageViewer.setComparisonActive);
                 return;
             }
             if (mediaRequest.type === 'audio') {
                 const audioViewer = createContentPreviewAudioViewer(mediaRequest, sourceUrl);
+                const errorBanner = createMediaErrorBanner(audioViewer.visualizer);
                 const disposeErrorBanner = wireMediaErrorBannerForMediaElement(audioViewer.audio, errorBanner);
                 const disposePlaybackShortcut = bindPlaybackShortcut(modalRoot, audioViewer.audio);
                 mediaHost.appendChild(audioViewer.viewer);
@@ -212,6 +239,7 @@ const createContentPreviewMediaController = (resources: ResourceTracker, imageAc
             }
             if (mediaRequest.type === 'video') {
                 const videoViewer = createContentPreviewVideoViewer(mediaRequest, sourceUrl);
+                const errorBanner = createMediaErrorBanner(videoViewer.surface);
                 const disposeErrorBanner = wireMediaErrorBannerForMediaElement(videoViewer.video, errorBanner);
                 const disposePlaybackShortcut = bindPlaybackShortcut(modalRoot, videoViewer.video);
                 mediaHost.appendChild(videoViewer.viewer);
@@ -224,26 +252,18 @@ const createContentPreviewMediaController = (resources: ResourceTracker, imageAc
                 };
                 return;
             }
-            if (mediaRequest.type === 'embed') {
-                const wrapper = dom.getDocument().createElement('div');
-                wrapper.className = 'content-preview-embed';
-                const iframe = dom.getDocument().createElement('iframe');
-                iframe.src = sourceUrl;
+            if (mediaRequest.type === 'embed' || mediaRequest.type === 'pdf') {
+                const iframe = mediaHost.ownerDocument.createElement('iframe');
                 iframe.title = mediaRequest.title;
-                iframe.setAttribute('sandbox', 'allow-forms allow-popups allow-scripts');
-                iframe.allow = 'encrypted-media; picture-in-picture';
-                iframe.allowFullscreen = true;
                 iframe.referrerPolicy = 'no-referrer';
-                wrapper.appendChild(iframe);
-                const sourceStrip = createContentPreviewSourceReferenceStrip(dom.getDocument(), mediaRequest.sourceReference);
-                if (sourceStrip) {
-                    wrapper.appendChild(sourceStrip);
+                if (mediaRequest.type === 'embed') {
+                    iframe.setAttribute('sandbox', 'allow-forms allow-popups allow-scripts');
+                    iframe.allow = 'encrypted-media; picture-in-picture';
+                    iframe.allowFullscreen = true;
                 }
-                mediaHost.appendChild(wrapper);
-                const disposeErrorBanner = wireMediaErrorBannerForIframe(iframe, errorBanner);
+                const unmount = mountFramedMedia(mediaHost, iframe, mediaRequest.sourceReference, sourceUrl, mediaRequest.type);
                 activeCleanup = (): void => {
-                    disposeErrorBanner();
-                    mediaHost.textContent = '';
+                    unmount();
                     releaseMediaSourceUrl(mediaRequest);
                 };
                 return;
@@ -252,7 +272,8 @@ const createContentPreviewMediaController = (resources: ResourceTracker, imageAc
             const exhaustiveCheck: never = mediaRequest.type;
             throw new Error(`Unhandled content preview media type: ${String(exhaustiveCheck)}`);
         } catch (error) {
-            releaseMediaSourceUrl(mediaRequest);
+            if (activeCleanup !== null) disposeActive();
+            else releaseMediaSourceUrl(mediaRequest);
             throw error;
         }
     };
@@ -265,13 +286,16 @@ const createContentPreviewMediaController = (resources: ResourceTracker, imageAc
             if (!activeImageViewer) {
                 throw new Error('Content preview image viewer is unavailable');
             }
+            comparison?.beginNavigation();
             activeImageViewer.beginNavigation(direction, loadingLabel);
         },
         completeImageNavigation: async (modalRoot: HTMLElement, request: ContentPreviewMediaRequest, direction: ContentPreviewImageNavigationDirection): Promise<boolean> => {
             if (request.type !== 'image' || !activeImageViewer) {
                 throw new Error('Content preview image navigation requires an active image viewer');
             }
-            const committed = await activeImageViewer.completeNavigation(
+            const viewer = activeImageViewer;
+            const previousRequest = activeImageRequest;
+            const committed = await viewer.completeNavigation(
                 {
                     sourceUrl: coerceNonEmpty(request.sourceUrl, 'sourceUrl'),
                     title: request.title,
@@ -281,18 +305,24 @@ const createContentPreviewMediaController = (resources: ResourceTracker, imageAc
                 },
                 direction
             );
-            if (!committed) {
+            if (!committed || activeImageViewer !== viewer || activeImageRequest !== previousRequest) {
                 return false;
             }
-            const previousRequest = activeImageRequest;
             activeImageRequest = request;
+            if (comparison !== null) comparison.setRequest(request);
+            else if (request.imageComparison) comparison = mountImageComparison(requireContentPreviewMediaHost(modalRoot), request, viewer.setComparisonActive);
             if (previousRequest && previousRequest.sourceUrl !== request.sourceUrl) {
                 releaseMediaSourceUrl(previousRequest);
             }
             requireContentPreviewTitleHost(modalRoot).textContent = request.title;
             return true;
         },
-        cancelImageNavigation: (): void => activeImageViewer?.cancelNavigation(),
+        getImageViewer: () => activeImageViewer,
+        focusImageEditWhenReady: () => restoreImageEditFocus?.(),
+        cancelImageNavigation: (): void => {
+            comparison?.cancelNavigation();
+            activeImageViewer?.cancelNavigation();
+        },
         reset,
         dispose: () => disposeActive()
     };

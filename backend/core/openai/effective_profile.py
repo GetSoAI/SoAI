@@ -19,10 +19,12 @@ from core.openai.capability_taxonomy import (
 from core.openai.compatibility import normalize_openai_modalities_strict
 
 if TYPE_CHECKING:
+    from core.media.image_contracts import ImageModelDescriptor
     from core.types.json import JSONDict, JSONValue
 
 __all__ = (
     "OPENAI_MODALITY_CHAT_FEATURE_LINKS",
+    "OPENAI_MODALITY_MEDIA_CAPABILITY_LINKS",
     "build_openai_capability_overrides_payload",
     "compute_effective_openai_model_profile",
     "is_openai_capability_enabled",
@@ -44,6 +46,14 @@ _IMAGE_FEATURE_TOKENS: tuple[str, ...] = (
 OPENAI_MODALITY_CHAT_FEATURE_LINKS: tuple[tuple[str, str], ...] = (
     (OpenAIModality.VISION.value, _VISION_CHAT_FEATURE_TOKEN),
     (OpenAIModality.AUDIO.value, _AUDIO_CHAT_FEATURE_TOKEN),
+)
+OPENAI_MODALITY_MEDIA_CAPABILITY_LINKS: tuple[tuple[str, str, str], ...] = (
+    ("endpoints", OpenAIModality.AUDIO.value, OpenAIEndpoint.AUDIO_TRANSCRIPTIONS.value),
+    ("endpoints", OpenAIModality.AUDIO.value, OpenAIEndpoint.AUDIO_TRANSLATIONS.value),
+    ("endpoints", OpenAIModality.AUDIO.value, OpenAIEndpoint.AUDIO_SPEECH.value),
+    ("endpoints", OpenAIModality.VISION.value, OpenAIEndpoint.IMAGES.value),
+    ("image_features", OpenAIModality.VISION.value, OpenAIImageFeature.IMAGE_EDITS.value),
+    ("image_features", OpenAIModality.VISION.value, OpenAIImageFeature.IMAGE_VARIATIONS.value),
 )
 
 
@@ -128,6 +138,7 @@ def compute_effective_openai_model_profile(
     base_modalities: JSONValue,
     base_openai_capabilities: JSONValue,
     overrides: JSONValue,
+    image_descriptors: tuple[ImageModelDescriptor, ...] = (),
 ) -> tuple[list[str], JSONDict]:
     normalized_base_modalities = normalize_openai_base_modalities(
         base_modalities,
@@ -174,9 +185,26 @@ def compute_effective_openai_model_profile(
     for modality, feature in OPENAI_MODALITY_CHAT_FEATURE_LINKS:
         if modality not in effective_modalities:
             _force_disable_capability(effective_caps, "chat_features", feature)
+    for category, modality, feature in OPENAI_MODALITY_MEDIA_CAPABILITY_LINKS:
+        if (category, feature) != (
+            "endpoints",
+            _IMAGES_ENDPOINT_TOKEN,
+        ) and modality not in effective_modalities:
+            _force_disable_capability(effective_caps, category, feature)
     if not is_openai_capability_enabled(effective_caps, "endpoints", _IMAGES_ENDPOINT_TOKEN):
+        declared_edit = any(
+            operation.operation == "image_edit"
+            for descriptor in image_descriptors
+            for operation in descriptor.operations
+        )
+        image_master_disabled = _IMAGES_ENDPOINT_TOKEN in disabled.get("endpoints", set())
         for token in _IMAGE_FEATURE_TOKENS:
-            _force_disable_capability(effective_caps, "image_features", token)
+            if (
+                token != OpenAIImageFeature.IMAGE_EDITS.value
+                or not declared_edit
+                or image_master_disabled
+            ):
+                _force_disable_capability(effective_caps, "image_features", token)
     return (list(effective_modalities), effective_caps)
 
 

@@ -1,6 +1,7 @@
 /* SoAI - Frontend WebUI conversation message response contracts [frontend/assets/ts/core/api/contracts/webuiMessageContracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { ensureError } from '@core/errors/coerce.ts';
 import { readTrimmedStringArrayOrEmptyValue } from '@core/types/payloadArrayReaders.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
 import { decodeWebuiMessageContentPart, type WebuiMessageContent } from '@core/api/contracts/webuiMessageContentPartContract.ts';
@@ -35,6 +36,7 @@ interface WebuiMessageToolCall {
 }
 
 interface WebuiConversationMessageResponse {
+    hydrationFailure?: string;
     attachmentMissingCapabilities?: Record<string, string[]>;
     id?: number | undefined;
     conversationInputId?: string | undefined;
@@ -117,10 +119,24 @@ const optionalFiniteNumber = (value: JsonValue | undefined, label: string): numb
 const optionalEpochMs = (value: JsonValue | undefined, label: string): number | null | undefined => (value === undefined ? undefined : value === null ? null : readRequiredEpochMsValue(value, label));
 const optionalString = (value: JsonValue | undefined, label: string): string | undefined => (value === undefined ? undefined : readRequiredStringValue(value, label));
 
+type MessageContentReadOutcome = { type: 'decoded'; content: WebuiMessageContent | undefined } | { type: 'failed'; error: Error };
+type MessageReadOutcome = { type: 'decoded'; message: WebuiConversationMessageResponse } | { type: 'failed'; message: WebuiConversationMessageResponse; error: Error };
+
+const readMessageContent = (content: JsonValue | undefined, label: string): MessageContentReadOutcome => {
+    try {
+        if (content === undefined || content === null || typeof content === 'string') return { type: 'decoded', content };
+        if (isJsonArray(content)) return { type: 'decoded', content: content.map((entry, index) => decodeWebuiMessageContentPart(entry, `${label}.content[${String(index)}]`)) };
+        throw new TypeError(`${label}.content must be a string, null, or content-part array.`);
+    } catch (error) {
+        return { type: 'failed', error: ensureError(error) };
+    }
+};
+
 const decodeMessage = (value: JsonValue, label: string): WebuiConversationMessageResponse => {
     const record = requireRecord(value, label);
     assertKnownMessageFields(record, label);
-    const content = record['content'];
+    const content = readMessageContent(record['content'], label);
+    if (content.type === 'failed') throw content.error;
     const toolCalls = record['tool_calls'];
     const toolCallProjections = record['tool_call_projections'];
     const assistantEventTimeline = record['assistant_event_timeline'];
@@ -143,14 +159,7 @@ const decodeMessage = (value: JsonValue, label: string): WebuiConversationMessag
         timestamp: readRequiredEpochMsValue(record['timestamp'], `${label}.timestamp`),
         assistantTurnAtMs: optionalEpochMs(record['assistant_turn_at_ms'], `${label}.assistant_turn_at_ms`),
         modelVariantIndex: record['model_variant_index'] === null ? null : optionalNonNegativeInteger(record['model_variant_index'], `${label}.model_variant_index`),
-        content:
-            content === undefined || content === null || typeof content === 'string'
-                ? content
-                : isJsonArray(content)
-                  ? content.map((entry, index) => decodeWebuiMessageContentPart(entry, `${label}.content[${String(index)}]`))
-                  : (() => {
-                        throw new TypeError(`${label}.content must be a string, null, or content-part array.`);
-                    })(),
+        content: content.content,
         name: optionalString(record['name'], `${label}.name`),
         toolCallId: optionalString(record['tool_call_id'], `${label}.tool_call_id`),
         toolCalls:
@@ -187,9 +196,32 @@ const decodeMessage = (value: JsonValue, label: string): WebuiConversationMessag
     };
 };
 
-const decodeMessageArray = (value: JsonValue | undefined, label: string): WebuiConversationMessageResponse[] => {
+const readMessage = (entry: JsonValue, label: string): MessageReadOutcome => {
+    try {
+        return { type: 'decoded', message: decodeMessage(entry, label) };
+    } catch (error) {
+        const failure = ensureError(error);
+        const record = requireRecord(entry, label);
+        const isolatedRecord = { ...record };
+        delete isolatedRecord['assistant_event_timeline'];
+        delete isolatedRecord['assistant_event_timeline_projection'];
+        delete isolatedRecord['tool_call_projections'];
+        delete isolatedRecord['tool_calls'];
+        const content = readMessageContent(record['content'], label);
+        if (content.type === 'failed') isolatedRecord['content'] = null;
+        if (record['role'] === 'assistant') isolatedRecord['assistant_event_timeline'] = [];
+        return { type: 'failed', message: decodeMessage(isolatedRecord, label), error: failure };
+    }
+};
+
+const decodeMessageArray = (value: JsonValue | undefined, label: string, options: { isolateFailures?: boolean } = {}): WebuiConversationMessageResponse[] => {
     if (!isJsonArray(value)) throw new TypeError(`${label} must be an array.`);
-    return value.map((entry, index) => decodeMessage(entry, `${label}[${String(index)}]`));
+    return value.map((entry, index) => {
+        const messageLabel = `${label}[${String(index)}]`;
+        if (!options.isolateFailures) return decodeMessage(entry, messageLabel);
+        const outcome = readMessage(entry, messageLabel);
+        return outcome.type === 'failed' ? { ...outcome.message, hydrationFailure: outcome.error.message } : outcome.message;
+    });
 };
 
 const decodeMessageResponse = (value: ApiResponsePayload, label: string): WebuiConversationMessageResponse => decodeMessage(requireRecord(value, label), label);

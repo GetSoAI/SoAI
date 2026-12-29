@@ -13,13 +13,8 @@ from core.models.provider_backing import get_model_provider_id
 from core.openai.streaming_usage import StreamingUsageCollector
 from core.openai.token_counter import PromptTokenCounter
 from core.orchestrator.protocols_queue import OrchestratorQueueProtocol
+from core.studio.task_metadata import resolve_image_task_type
 from core.tasks.task import Task
-from core.tasks.type_catalog import (
-    TASK_TYPE_IMAGE_EDIT,
-    TASK_TYPE_IMAGE_GENERATION,
-    TASK_TYPE_IMAGE_VARIATION,
-    TaskTypeId,
-)
 from orchestrator.execution.billing import requires_api_key_token_accounting
 from orchestrator.execution.image_sse_transcript import ImageSSETranscript
 from orchestrator.execution.internal_protocols import ActiveInferenceRegistryProtocol
@@ -41,13 +36,6 @@ __all__ = (
 )
 
 LOGGER_NAME = "SoAI.orchestrator.execution.streaming_result_handling"
-_IMAGE_STREAMING_TASK_TYPES: frozenset[TaskTypeId] = frozenset(
-    {
-        TASK_TYPE_IMAGE_GENERATION,
-        TASK_TYPE_IMAGE_EDIT,
-        TASK_TYPE_IMAGE_VARIATION,
-    },
-)
 
 
 async def handle_streaming_lightweight(
@@ -68,7 +56,9 @@ async def handle_streaming_lightweight(
 ) -> StreamingCompletion:
     logger = get_logger(LOGGER_NAME)
     image_transcript = (
-        ImageSSETranscript() if task.task_type in _IMAGE_STREAMING_TASK_TYPES else None
+        ImageSSETranscript()
+        if resolve_image_task_type(task.task_type, task.metadata) is not None
+        else None
     )
     flow_result = await process_streaming_sse_flow(
         queue=queue,
@@ -119,7 +109,9 @@ async def handle_streaming_with_usage_parsing(
 ) -> StreamingCompletion:
     logger = get_logger(LOGGER_NAME)
     image_transcript = (
-        ImageSSETranscript() if task.task_type in _IMAGE_STREAMING_TASK_TYPES else None
+        ImageSSETranscript()
+        if resolve_image_task_type(task.task_type, task.metadata) is not None
+        else None
     )
     usage_collector = StreamingUsageCollector()
     flow_result = await process_streaming_sse_flow(

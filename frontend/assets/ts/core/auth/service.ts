@@ -25,9 +25,10 @@ import { errorHandler } from '@core/errorHandler.ts';
 import { runProtectedReadGate } from '@core/auth/protectedReadGate.ts';
 import { reconcileAuthSession } from '@core/auth/sessionReconciliation.ts';
 import { createAbortError } from '@core/errors/abort.ts';
+import { beginAuthenticationAttempt } from '@core/auth/authenticationAdmission.ts';
 
 class AuthManager {
-    #state: AuthManagerStateHandle;
+    readonly #state: AuthManagerStateHandle = createAuthManagerState(STATE_KEY);
     #api: ApiInterface | null = null;
     #storage: StorageInterface | null = null;
     #resolverApi: (() => Promise<ApiInterface>) | null = null;
@@ -36,10 +37,6 @@ class AuthManager {
     #terminalTask: { epoch: number; task: Promise<SessionInvalidationResult> } | null = null;
     #recoveryAbortController = new AbortController();
     readonly #recovery = new AuthRecoverySupervisor();
-
-    constructor() {
-        this.#state = createAuthManagerState(STATE_KEY);
-    }
 
     get user(): WebuiUser | null {
         return this.#state.user;
@@ -52,6 +49,8 @@ class AuthManager {
     get authEpoch(): number {
         return this.#state.authEpoch;
     }
+
+    readonly getSessionReadGeneration = (): number => this.#state.sessionReadGeneration.value;
 
     get loginCallbacks(): LoginCallback[] {
         return this.#state.loginCallbacks;
@@ -134,10 +133,10 @@ class AuthManager {
         const [resolveApi, resolveStorage] = this.#createAuthResolvers();
         try {
             return await this.#transitions.runCookieMutation(async (): Promise<LoginResult> => {
-                const epoch = beginAuthenticatedEpoch(this.#state);
+                const attempt = beginAuthenticationAttempt(this.#state);
                 this.#recoveryAbortController.abort();
                 this.#recoveryAbortController = new AbortController();
-                const result = await loginAuthManager(this.#state, username, password, resolveApi, resolveStorage, epoch);
+                const result = await loginAuthManager(this.#state, username, password, resolveApi, resolveStorage, attempt);
                 if (result.status === 'authenticated') this.#recovery.reset();
                 return result;
             });
@@ -175,10 +174,10 @@ class AuthManager {
         const [resolveApi, resolveStorage] = this.#createAuthResolvers();
         try {
             return await this.#transitions.runCookieMutation(async (): Promise<WizardCompletionResult> => {
-                const epoch = beginAuthenticatedEpoch(this.#state);
+                const attempt = beginAuthenticationAttempt(this.#state);
                 this.#recoveryAbortController.abort();
                 this.#recoveryAbortController = new AbortController();
-                const result = await reconcileWizardCompletion(this.#state, username, password, getLanguageService().getLanguage(), resolveApi, resolveStorage, async (state: AuthManagerStateHandle, loginUsername: string, loginPassword: string, apiResolver: () => Promise<ApiInterface>, storageResolver: () => Promise<StorageInterface>, expectedEpoch: number): Promise<LoginResult> => loginAuthManager(state, loginUsername, loginPassword, apiResolver, storageResolver, expectedEpoch), epoch);
+                const result = await reconcileWizardCompletion(this.#state, username, password, getLanguageService().getLanguage(), resolveApi, resolveStorage, loginAuthManager, attempt);
                 if (result.status === 'authenticated') this.#recovery.reset();
                 return result;
             });

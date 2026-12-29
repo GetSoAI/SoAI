@@ -23,10 +23,6 @@ class PtyConnectHandshake {
         return deferred;
     }
 
-    waitForPending(): Promise<string> | null {
-        return this.#deferred ? this.#deferred.promise : null;
-    }
-
     resolve(sessionId: string): void {
         this.#deferred?.resolve(sessionId);
     }

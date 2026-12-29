@@ -7,6 +7,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.chat.execution_identity import resolve_conversation_input_request_id
 from core.errors.exceptions import StateError, ValidationError
 from database.core.query_execution import sync_fetch_one_as_dict
 from database.repositories.users.conversation_input_row_mapping import (
@@ -20,6 +21,8 @@ if TYPE_CHECKING:
 __all__ = (
     "ConversationInputTransitionState",
     "read_conversation_input_by_input_id",
+    "read_executing_conversation_input",
+    "read_executing_conversation_input_request_id",
     "read_conversation_input_by_source_key",
     "resolve_conversation_input_transition_state",
 )
@@ -69,6 +72,32 @@ def read_conversation_input_by_input_id(
         (conv_id, user_id, input_id),
     )
     return sync_fetch_one_as_dict(cursor)
+
+
+def read_executing_conversation_input(
+    sqlite_conn: sqlite3.Connection, *, conv_id: str, user_id: int
+) -> SQLiteRowDict | None:
+    return sync_fetch_one_as_dict(
+        sqlite_conn.execute(
+            """
+            SELECT * FROM webui_conversation_inputs
+            WHERE conv_id = ? AND user_id = ?
+              AND state IN ('materializing', 'running', 'input_required')
+            LIMIT 1
+            """,
+            (conv_id, user_id),
+        )
+    )
+
+
+def read_executing_conversation_input_request_id(row: SQLiteRowDict) -> str:
+    input_id = row.get("input_id")
+    request_id = row.get("request_id")
+    if not isinstance(input_id, str) or not input_id:
+        raise StateError("Executing conversation input is missing its identity.")
+    return resolve_conversation_input_request_id(
+        input_id, request_id if isinstance(request_id, str) else None
+    )
 
 
 def _build_transition_state(

@@ -171,7 +171,7 @@ class VoiceCallController {
             this.#uiState.reset();
             this.#uiState.open();
             this.#uiState.setStatus('connecting', null);
-            await this.#wakeLock.start();
+            this.#wakeLock.start();
             if (!this.#runtimeState.isStartCurrent(token)) {
                 return;
             }

@@ -13,7 +13,6 @@ function createElementSelectors(): Record<ElementSelectorKey, string> {
         attachBtn: CHAT_SELECTORS.ATTACH_BTN,
         messagesArea: CHAT_SELECTORS.MESSAGES_AREA,
         preview: CHAT_SELECTORS.PREVIEW,
-        inputQueuePreview: CHAT_SELECTORS.INPUT_QUEUE_PREVIEW,
         toolApprovalPreview: CHAT_SELECTORS.TOOL_APPROVAL_PREVIEW,
         askUserPreview: CHAT_SELECTORS.ASK_USER_PREVIEW,
         secretPromptPreview: CHAT_SELECTORS.SECRET_PROMPT_PREVIEW,
@@ -23,10 +22,15 @@ function createElementSelectors(): Record<ElementSelectorKey, string> {
 
 function createChatUIManagerState(): ChatUIManagerState {
     return {
+        draftPreviewConversationId: null,
+        draftAttachmentEntries: [],
+        draftPromptEntries: [],
+        draftPreviewModal: null,
         speechSetupAbortController: null,
         speechSetupSelection: null,
         autoScrollEnabled: true,
         autoScrollUserIntentActive: false,
+        autoScrollRevealPendingDeparture: false,
         autoScrollIntentDisposers: [],
         elementCache: {},
         scrollTimer: null,
@@ -49,6 +53,7 @@ function createChatUIManagerState(): ChatUIManagerState {
         advancedScrollPreviewVisibilityController: null,
         activeConversationTransitionId: null,
         messagesAreaInsetsDisposer: null,
+        generatedImageRecoveryDisposer: null,
         chatChromeVisibilityRuntime: null,
         conversationInputModal: null,
         modalPresenter: null

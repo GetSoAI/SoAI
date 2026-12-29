@@ -16,7 +16,7 @@ const buildVoiceTabMarkup = (context: ChatPageMarkupContext): string => {
 
     return `
 <div id="${uiIdAttr('voice-content')}" class="tab-content">
-  <div class="chat-config-grid">
+  <div class="configuration-grid ui-modal-grid">
     <div class="form-group setting-change-surface">
       <label for="${uiIdAttr('voice-tts-model-select')}" data-modal-localize="text">${strings.voiceTtsModel}</label>
       ${renderSpeechModelControl(
@@ -25,8 +25,13 @@ const buildVoiceTabMarkup = (context: ChatPageMarkupContext): string => {
       </select>`,
           'synthesis'
       )}
-      <span class="chat-configuration-hint" data-modal-localize="text">${strings.voiceTtsModelHint}</span>
+      <span class="configuration-hint" data-modal-localize="text">${strings.voiceTtsModelHint}</span>
       <div class="speech-setup-note u-hidden" data-speech-setup="synthesis" role="status"></div>
+    </div>
+    <div class="form-group setting-change-surface">
+      <label for="${uiIdAttr('voice-tts-voice-input')}" data-modal-localize="text">${strings.voiceTtsVoice}</label>
+      <input id="${uiIdAttr('voice-tts-voice-input')}" type="text" class="form-input" data-param="voice_tts_voice" placeholder="${strings.voiceTtsVoicePlaceholder}" data-modal-localize="placeholder" aria-describedby="${uiIdAttr('voice-tts-voice-hint')}">
+      <span id="${uiIdAttr('voice-tts-voice-hint')}" class="configuration-hint" data-modal-localize="text">${strings.voiceTtsVoiceHint}</span>
     </div>
     <div class="form-group setting-change-surface">
       <label for="${uiIdAttr('voice-stt-model-select')}" data-modal-localize="text">${strings.voiceSttModel}</label>
@@ -36,7 +41,7 @@ const buildVoiceTabMarkup = (context: ChatPageMarkupContext): string => {
       </select>`,
           'voice'
       )}
-      <span class="chat-configuration-hint" data-modal-localize="text">${strings.voiceSttModelHint}</span>
+      <span class="configuration-hint" data-modal-localize="text">${strings.voiceSttModelHint}</span>
       <div class="speech-setup-note u-hidden" data-voice-speech-status data-speech-setup="voice" role="status"></div>
     </div>
   </div>

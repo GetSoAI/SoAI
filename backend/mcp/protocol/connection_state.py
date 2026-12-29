@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from core.types.json import JSONDict
 from mcp.protocol.connection_request_state import MCPConnectionRequestState
 from mcp.protocol.connection_task_state import MCPConnectionTaskState
-from mcp.protocol.types import MCPServerConfig, MCPServerStatus
+from mcp.protocol.types import MCPConnectionFailure, MCPServerConfig, MCPServerStatus
 
 __all__ = ("MCPServerConnection",)
 
@@ -28,6 +28,7 @@ class MCPServerConnection:
     resources: list[JSONDict] = field(default_factory=list[JSONDict])
     prompts: list[JSONDict] = field(default_factory=list[JSONDict])
     last_error: str | None = None
+    failure: MCPConnectionFailure | None = None
     connected_at: float | None = None
     reconnect_attempts: int = 0
     request_state: MCPConnectionRequestState = field(default_factory=MCPConnectionRequestState)

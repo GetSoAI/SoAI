@@ -26,6 +26,11 @@ __all__ = (
     "sync_update_genesis_uptime",
 )
 
+_UPSERT_SETTING = (
+    "INSERT INTO webui_system_settings (key, value) VALUES (?, ?) "
+    "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+)
+
 GENESIS_KEYS: tuple[str, ...] = (
     "genesis.uptime_ms",
     "genesis.requests_total",
@@ -67,22 +72,16 @@ def sync_update_genesis_uptime(
     conn: sqlite3.Connection,
     delta_ms: int,
 ) -> None:
+    _increment_genesis_value(conn, "genesis.uptime_ms", int(delta_ms))
+
+
+def _increment_genesis_value(conn: sqlite3.Connection, key: str, delta: int) -> None:
     row = sync_fetch_one_as_dict(
-        conn.execute(
-            "SELECT value FROM webui_system_settings WHERE key = ?",
-            ("genesis.uptime_ms",),
-        ),
+        conn.execute("SELECT value FROM webui_system_settings WHERE key = ?", (key,)),
     )
-    current_uptime = 0
     value = row.get("value") if row else None
-    if value is not None:
-        parsed_value = safe_json_deserialize(value, 0)
-        current_uptime = coerce_int_strict(parsed_value)
-    new_uptime = current_uptime + int(delta_ms)
-    conn.execute(
-        "INSERT INTO webui_system_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        ("genesis.uptime_ms", serialize_json_compact_stable_strict(new_uptime)),
-    )
+    current = coerce_int_strict(safe_json_deserialize(value, 0)) if value is not None else 0
+    conn.execute(_UPSERT_SETTING, (key, serialize_json_compact_stable_strict(current + delta)))
 
 
 def sync_increment_genesis_counters(
@@ -94,26 +93,13 @@ def sync_increment_genesis_counters(
         ("genesis.requests_total", requests_delta),
         ("genesis.tokens_total", tokens_delta),
     ):
-        if delta <= 0:
-            continue
-        row = sync_fetch_one_as_dict(
-            conn.execute("SELECT value FROM webui_system_settings WHERE key = ?", (key,)),
-        )
-        current_value = 0
-        value = row.get("value") if row else None
-        if value is not None:
-            parsed_value = safe_json_deserialize(value, 0)
-            current_value = coerce_int_strict(parsed_value)
-        new_value = current_value + delta
-        conn.execute(
-            "INSERT INTO webui_system_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (key, serialize_json_compact_stable_strict(new_value)),
-        )
+        if delta > 0:
+            _increment_genesis_value(conn, key, delta)
 
 
 def sync_reset_genesis_counters(conn: sqlite3.Connection) -> None:
     conn.executemany(
-        "INSERT INTO webui_system_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        _UPSERT_SETTING,
         [
             ("genesis.requests_total", serialize_json_compact_stable_strict(0)),
             ("genesis.tokens_total", serialize_json_compact_stable_strict(0)),
@@ -124,7 +110,7 @@ def sync_reset_genesis_counters(conn: sqlite3.Connection) -> None:
 def sync_reset_genesis_uptime(conn: sqlite3.Connection) -> None:
     now = epoch_ms()
     conn.executemany(
-        "INSERT INTO webui_system_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        _UPSERT_SETTING,
         [
             ("genesis.uptime_ms", serialize_json_compact_stable_strict(0)),
             ("genesis.first_startup_ts_ms", serialize_json_compact_stable_strict(now)),

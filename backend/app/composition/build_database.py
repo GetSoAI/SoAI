@@ -15,12 +15,14 @@ from app.lifecycle.database_shutdown_entries import (
     report_database_build_failure,
 )
 from app.types_services_database import DatabaseServices
+from core.chat_presets.catalog import chat_preset_catalog
 from core.config.protocols import ConfigProtocol
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.events.protocols import EventBusProtocol
 from core.logging.trace import get_logger
 from core.mutations.storage_composition import MutationStorageComposition
 from core.plugins.protocols_instance import FilesProtocol
+from core.studio_presets.catalog import studio_preset_catalog
 from core.tasks.protocols import (
     TaskCancellationBinderProtocol,
     TaskFinalizerTrackerProtocol,
@@ -42,6 +44,7 @@ from database.repositories.openai_conversations.service import (
     DatabaseOpenAIConversations,
 )
 from database.repositories.openai_responses.service import DatabaseOpenAIResponses
+from database.repositories.people_chat.repository import DatabasePeopleChat
 from database.repositories.plugins.service import DatabasePlugins
 from database.repositories.rag_knowledge_prompt_state import (
     DatabaseKnowledgePromptState,
@@ -53,6 +56,8 @@ from database.repositories.system.database_operations import (
 from database.repositories.system.power_operations import DatabasePowerOperations
 from database.repositories.tasks.query_service import DatabaseTaskQueries
 from database.repositories.tasks.service import DatabaseTasks
+from database.repositories.tasks.studio_deletions import DatabaseStudioDeletions
+from database.repositories.users.account_change_notifications import AccountChangeNotifier
 from database.repositories.users.agent_event_sequences import (
     DatabaseAgentEventSequences,
 )
@@ -78,7 +83,6 @@ from database.repositories.users.chat_identity_defaults import (
     DatabaseChatIdentityDefaults,
 )
 from database.repositories.users.chat_model_defaults import DatabaseChatModelDefaults
-from database.repositories.users.chat_presets import DatabaseChatPresets
 from database.repositories.users.chat_prompt_history import DatabaseChatPromptHistory
 from database.repositories.users.conversation_attachments import (
     DatabaseConversationAttachments,
@@ -115,6 +119,7 @@ from database.repositories.users.messaging_deliveries import DatabaseMessagingDe
 from database.repositories.users.messaging_ingress import DatabaseMessagingIngress
 from database.repositories.users.notifications import DatabaseNotifications
 from database.repositories.users.password_vault_writes import DatabasePasswordVault
+from database.repositories.users.presets import DatabasePresets
 from database.repositories.users.prompts import DatabasePrompts
 from database.repositories.users.read_video_repository import DatabaseReadVideoJobs
 from database.repositories.users.tokens import DatabaseTokens
@@ -123,6 +128,8 @@ from database.repositories.users.users import DatabaseUsers
 
 if TYPE_CHECKING:
     from cryptography.fernet import Fernet
+
+    from core.hardware.protocols_storage import StorageManagerProtocol
 
 __all__ = ("build_database_services",)
 
@@ -140,6 +147,7 @@ async def build_database_services(
     finalizer_tracker: TaskFinalizerTrackerProtocol,
     mutation_storage: MutationStorageComposition,
     task_catalog: TaskTypeCatalog,
+    vacuum_reservation_provider: StorageManagerProtocol,
 ) -> DatabaseServices:
     logger = get_logger(LOGGER_NAME)
     database_core = await create_configured_database_core(
@@ -149,6 +157,7 @@ async def build_database_services(
         cancellation_binder=cancellation_binder,
         finalizer_tracker=finalizer_tracker,
         task_catalog=task_catalog,
+        vacuum_reservation_provider=vacuum_reservation_provider,
     )
     try:
         await database_core.vacuum.run_startup_maintenance()
@@ -159,6 +168,7 @@ async def build_database_services(
             event_bus=event_bus,
             files=files,
             mutation_storage=mutation_storage,
+            storage_manager=vacuum_reservation_provider,
         )
         lifecycle_coordinator.register_actor(database_core.writer)
         database_models = DatabaseModels(repository_dependencies)
@@ -174,6 +184,7 @@ async def build_database_services(
             fernet=encryption_key_tuple,
             event_bus=event_bus,
             files=files,
+            account_change_notifier=AccountChangeNotifier(config),
         )
         database_users = DatabaseUsers(user_repos_deps)
         database_user_mutations = DatabaseUserMutations(user_repos_deps)
@@ -189,20 +200,15 @@ async def build_database_services(
         database_conversations = DatabaseConversations(user_repos_deps)
         database_automations = DatabaseAutomations(user_repos_deps)
         database_notifications = DatabaseNotifications(user_repos_deps)
-        database_automation_runs = DatabaseAutomationRuns(
-            user_repos_deps,
-            database_notifications,
-        )
+        database_automation_runs = DatabaseAutomationRuns(user_repos_deps)
         database_automation_occurrence_deletions = DatabaseAutomationOccurrenceDeletions(
             user_repos_deps,
         )
-        database_automation_run_scheduler = DatabaseAutomationRunScheduler(
-            user_repos_deps,
-            database_notifications,
-        )
+        database_automation_run_scheduler = DatabaseAutomationRunScheduler(user_repos_deps)
         database_chat_identity_defaults = DatabaseChatIdentityDefaults(user_repos_deps)
         database_chat_model_defaults = DatabaseChatModelDefaults(user_repos_deps)
-        database_chat_presets = DatabaseChatPresets(user_repos_deps)
+        database_chat_presets = DatabasePresets(user_repos_deps, chat_preset_catalog())
+        database_studio_presets = DatabasePresets(user_repos_deps, studio_preset_catalog())
         database_skills = DatabaseSkills(user_repos_deps)
         database_external_accounts = DatabaseExternalAccounts(user_repos_deps)
         database_mail = DatabaseMail(user_repos_deps)
@@ -222,6 +228,7 @@ async def build_database_services(
         database_conversation_regenerations = DatabaseConversationRegenerations(user_repos_deps)
         database_stream_cancellations = DatabaseConversationStreamCancellations(user_repos_deps)
         database_chat_prompt_history = DatabaseChatPromptHistory(user_repos_deps)
+        database_people_chat = DatabasePeopleChat(user_repos_deps)
         database_conversation_drafts = DatabaseConversationDrafts(user_repos_deps)
         database_password_vault = DatabasePasswordVault(user_repos_deps)
         database_messages = DatabaseMessages(user_repos_deps)
@@ -240,6 +247,7 @@ async def build_database_services(
         database_memory = DatabaseMemory(repository_dependencies)
         database_task_queries = DatabaseTaskQueries(repository_dependencies)
         database_tasks = DatabaseTasks(repository_dependencies)
+        database_studio_deletions = DatabaseStudioDeletions(repository_dependencies)
         database_operation_status = DatabaseOperationStatusRepository(database_core)
         database_power_operations = DatabasePowerOperations(database_core)
         return DatabaseServices(
@@ -265,6 +273,7 @@ async def build_database_services(
             chat_identity_defaults=database_chat_identity_defaults,
             chat_model_defaults=database_chat_model_defaults,
             chat_presets=database_chat_presets,
+            studio_presets=database_studio_presets,
             skills=database_skills,
             external_accounts=database_external_accounts,
             mail=database_mail,
@@ -282,6 +291,7 @@ async def build_database_services(
             regenerations=database_conversation_regenerations,
             stream_cancellations=database_stream_cancellations,
             chat_prompt_history=database_chat_prompt_history,
+            people_chat=database_people_chat,
             conversation_drafts=database_conversation_drafts,
             password_vault=database_password_vault,
             agent_turns=database_agent_turns,
@@ -299,6 +309,12 @@ async def build_database_services(
             memory=database_memory,
             task_queries=database_task_queries,
             tasks=database_tasks,
+            studio_catalog=database_tasks,
+            studio_artifact_records=database_tasks,
+            studio_workflow=database_tasks,
+            studio_deletions=database_studio_deletions,
+            studio_admissions=database_tasks,
+            image_execution=database_tasks,
             operation_status=database_operation_status,
             power_operations=database_power_operations,
         )

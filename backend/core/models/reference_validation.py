@@ -13,7 +13,7 @@ from core.models.reference_resolution import (
     load_model_info_records,
     resolve_model_reference,
 )
-from core.openai.capability_checks import is_openai_model_capability_supported
+from core.openai.text_generation_eligibility import is_openai_execution_capability_permitted
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -59,7 +59,7 @@ def _supports_required_capability(
 ) -> bool:
     if required_capability is None:
         return True
-    return is_openai_model_capability_supported(model_info, required_capability.token)
+    return is_openai_execution_capability_permitted(model_info, required_capability.token)
 
 
 async def validate_active_model_reference(
@@ -111,7 +111,7 @@ async def validate_active_model_reference(
     model_info = model_infos[0]
     if not is_model_info_active_and_enabled(model_info):
         raise ValidationError(disabled_message, details=details)
-    if required_capability is not None and not is_openai_model_capability_supported(
+    if required_capability is not None and not is_openai_execution_capability_permitted(
         model_info,
         required_capability.token,
     ):

@@ -3,7 +3,13 @@
 
 import { measureLayoutBox, measureLayoutPoint } from '@core/layout/elementGeometry.ts';
 import { bindDataActionListener } from '@core/dom/dataActionBinding.ts';
+import { dom } from '@core/dom/dom.ts';
+import { scaleAnimationDurationMs } from '@core/animations/speed.ts';
+import { easeOutCubic } from '@core/animations/chartMotion.ts';
+import { parseMaxCssDurationMs } from '@core/animations/parseMaxCssDurationMs.ts';
+import { scheduleRequiredRender, type PresentationFrameOutcome } from '@core/runtime/animationFrames.ts';
 import { clampNumber } from '@core/primitives/clampNumber.ts';
+import { calculateScrollTopForBand, scrollElementTo } from '@core/scroll.ts';
 import { requireIsoDateToUtcMs } from '@core/time/localCalendar.ts';
 import { isFiniteNumber } from '@core/typeGuards.ts';
 import { AUTOMATION_ACTION_TIME_GRID_CREATE_AT } from '@features/automation/public.ts';
@@ -42,8 +48,12 @@ const readKeyboardMinutes = (button: HTMLButtonElement): number => clampNumber(N
 
 class AutomationTimeGridInteractionController {
     readonly #dependencies: InteractionDependencies;
-    #hoverCanvas: HTMLElement | null = null;
-    #hoverTopPx: number | null = null;
+    #highlightedSlot: HTMLElement | null = null;
+    #cancelKeyboardScrollFrame: (() => void) | null = null;
+    readonly #cancelPendingKeyboardScroll = (): void => {
+        this.#cancelKeyboardScrollFrame?.();
+        this.#cancelKeyboardScrollFrame = null;
+    };
 
     constructor(dependencies: InteractionDependencies) {
         if (!isFiniteNumber(dependencies.hourHeightPx) || dependencies.hourHeightPx <= 0) {
@@ -56,18 +66,17 @@ class AutomationTimeGridInteractionController {
         const root = this.#dependencies.ui.calendarRoot;
         bindDataActionListener({ root, eventType: 'click', signal, isAction: isTimeGridCreateAction, preventDefault: 'never', onAction: ({ event, actionElement }): void => this.onCalendarCreateClick(event, actionElement) });
         bindDataActionListener({ root, eventType: 'keydown', signal, isAction: isTimeGridCreateAction, preventDefault: 'never', onAction: ({ event, actionElement }): void => this.onCalendarCreateKeydown(event, actionElement) });
-        const handlePointerMove = (event: PointerEvent): void => this.onPointerHover(event);
-        root.addEventListener('pointermove', handlePointerMove, { signal });
-        const handlePointerLeave = (): void => this.clearHover();
-        root.addEventListener('pointerleave', handlePointerLeave, { signal });
-        const handleFocusIn = (event: FocusEvent): void => this.#onFocusIn(event);
-        root.addEventListener('focusin', handleFocusIn, { signal });
-        const handleFocusOut = (event: FocusEvent): void => this.#onFocusOut(event);
-        root.addEventListener('focusout', handleFocusOut, { signal });
+        root.addEventListener('pointermove', this.#onPointerHover, { signal });
+        root.addEventListener('pointerleave', this.#onPointerHover, { signal });
+        root.addEventListener('focusin', this.#onFocusIn, { signal });
+        root.addEventListener('focusout', this.#onFocusOut, { signal });
+        root.addEventListener('pointerdown', this.#cancelPendingKeyboardScroll, { signal });
+        root.addEventListener('wheel', this.#cancelPendingKeyboardScroll, { signal, passive: true });
     }
 
     destroy(): void {
-        this.clearHover();
+        this.#cancelPendingKeyboardScroll();
+        this.#clearHighlight();
     }
 
     onCalendarCreateClick(event: Event, actionElement: HTMLElement): void {
@@ -101,29 +110,42 @@ class AutomationTimeGridInteractionController {
         this.#showKeyboardSlot(actionElement);
     }
 
-    #onFocusIn(event: FocusEvent): void {
-        if (isKeyboardCreateButton(event.target instanceof Element ? event.target : null) && event.target instanceof HTMLButtonElement) {
-            this.#showKeyboardSlot(event.target);
-        }
-    }
+    readonly #onFocusIn = (event: FocusEvent): void => {
+        if (event.target instanceof HTMLButtonElement && isKeyboardCreateButton(event.target)) this.#showKeyboardSlot(event.target);
+    };
 
-    #onFocusOut(event: FocusEvent): void {
-        if (isKeyboardCreateButton(event.target instanceof Element ? event.target : null)) {
-            this.clearHover();
-        }
-    }
+    readonly #onFocusOut = (event: FocusEvent): void => {
+        if (!(event.target instanceof HTMLButtonElement) || !isKeyboardCreateButton(event.target)) return;
+        this.#cancelPendingKeyboardScroll();
+        if (this.#highlightedSlot?.classList.contains('is-keyboard-slot')) this.#clearHighlight();
+    };
 
     #showKeyboardSlot(button: HTMLButtonElement): void {
         const container = button.parentElement;
         if (!container) return;
         const canvasInner = requireAutomationTimeGridCanvasInner(resolveAutomationTimeGridCanvas(container));
-        if (this.#hoverCanvas !== canvasInner) {
-            this.clearHover();
-            this.#hoverCanvas = canvasInner;
+        const topPx = (readKeyboardMinutes(button) / 60) * this.#dependencies.hourHeightPx;
+        canvasInner.style.setProperty('--automation-keyboard-top', `${topPx}px`);
+        this.#highlightSlot(canvasInner, 'is-keyboard-slot');
+        const period = button.closest('.automation-calendar-period');
+        if (period instanceof HTMLElement) {
+            const periodBounds = measureLayoutBox(period);
+            const header = dom.resolve('.automation-week-header', period);
+            const topInset = header && getComputedStyle(header).position === 'sticky' ? measureLayoutBox(header).height : 0;
+            const top = calculateScrollTopForBand({ viewportTop: periodBounds.top, viewportHeight: period.clientHeight, scrollTop: period.scrollTop, scrollHeight: period.scrollHeight }, { top: measureLayoutBox(canvasInner).top + topPx, height: this.#dependencies.hourHeightPx / 4 }, { onlyIfOutside: true, topInset });
+            this.#cancelPendingKeyboardScroll();
+            const startTop = period.scrollTop;
+            const duration = Math.abs(top - startTop) <= 0.5 ? 0 : scaleAnimationDurationMs(parseMaxCssDurationMs(getComputedStyle(period).getPropertyValue('--duration-240')), period);
+            const startedAt = performance.now();
+            const animate = (outcome: PresentationFrameOutcome): void => {
+                this.#cancelKeyboardScrollFrame = null;
+                if (!period.isConnected || period.dataset['automationCenterPeriod'] !== 'true') return;
+                const progress = outcome === 'hidden' || duration === 0 ? 1 : clampNumber((performance.now() - startedAt) / duration, 0, 1);
+                scrollElementTo(period, { top: startTop + (top - startTop) * easeOutCubic(progress), behavior: 'instant' });
+                if (progress < 1) this.#cancelKeyboardScrollFrame = scheduleRequiredRender(animate);
+            };
+            this.#cancelKeyboardScrollFrame = scheduleRequiredRender(animate);
         }
-        this.#hoverTopPx = (readKeyboardMinutes(button) / 60) * this.#dependencies.hourHeightPx;
-        canvasInner.style.setProperty('--automation-hover-top', `${this.#hoverTopPx}px`);
-        canvasInner.classList.add('is-hovering', 'is-keyboard-slot');
     }
 
     #openCreateAtCanvasPoint(canvas: HTMLElement, isoDate: string, clientY: number): void {
@@ -138,52 +160,26 @@ class AutomationTimeGridInteractionController {
         this.#dependencies.openCreateModalAt(date.getTime());
     }
 
-    onPointerHover(event: PointerEvent): void {
-        if (event.pointerType && event.pointerType !== 'mouse') {
-            return;
+    readonly #onPointerHover = (event: PointerEvent): void => {
+        if (event.pointerType && event.pointerType !== 'mouse') return;
+        const slot = event.target;
+        if (slot instanceof HTMLElement && slot.classList.contains('automation-time-grid-slot')) {
+            this.#highlightSlot(slot, 'is-hovering');
+        } else if (this.#highlightedSlot?.classList.contains('is-hovering')) {
+            this.#clearHighlight();
         }
-        const target = event.target;
-        if (!(target instanceof Element)) {
-            return;
-        }
-        if (target.closest('.automation-zone-block')) {
-            this.clearHover();
-            return;
-        }
-        const canvas = target.closest('.automation-time-grid-canvas');
-        if (!(canvas instanceof HTMLElement)) {
-            this.clearHover();
-            return;
-        }
+    };
 
-        const inner = requireAutomationTimeGridCanvasInner(canvas);
-        const minutes = resolveMinutesFromPointer(inner, measureLayoutPoint(event, inner).y, this.#dependencies.hourHeightPx);
-        const hourIndex = Math.floor(minutes / 60);
-        const topPx = hourIndex * this.#dependencies.hourHeightPx;
-
-        if (this.#hoverCanvas !== inner) {
-            this.clearHover();
-            this.#hoverCanvas = inner;
-            this.#hoverTopPx = null;
-        }
-
-        if (this.#hoverTopPx !== topPx) {
-            inner.style.setProperty('--automation-hover-top', `${topPx}px`);
-            this.#hoverTopPx = topPx;
-        }
-        inner.classList.remove('is-keyboard-slot');
-        inner.classList.add('is-hovering');
-        inner.classList.toggle('is-hovering-start', hourIndex === 0);
-        inner.classList.toggle('is-hovering-end', hourIndex === 23);
+    #highlightSlot(slot: HTMLElement, state: 'is-keyboard-slot' | 'is-hovering'): void {
+        if (this.#highlightedSlot === slot) return;
+        this.#clearHighlight();
+        this.#highlightedSlot = slot;
+        slot.classList.add(state);
     }
 
-    clearHover(): void {
-        if (this.#hoverCanvas) {
-            this.#hoverCanvas.classList.remove('is-hovering', 'is-hovering-start', 'is-hovering-end', 'is-keyboard-slot');
-            this.#hoverCanvas.style.removeProperty('--automation-hover-top');
-        }
-        this.#hoverCanvas = null;
-        this.#hoverTopPx = null;
+    #clearHighlight(): void {
+        this.#highlightedSlot?.classList.remove('is-hovering', 'is-keyboard-slot');
+        this.#highlightedSlot = null;
     }
 }
 

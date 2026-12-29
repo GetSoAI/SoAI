@@ -180,6 +180,8 @@ class ApplicationServerCoordinator:
         if logging_manager_instance is None:
             raise StateError("Logging manager must be initialized before starting servers.")
         database_services = application_instance.services.databases
+        hardware_services = application_instance.services.infrastructure.hardware
+        webui_manager = application_instance.services.plugins.webui_manager
         hardening_deps = SecurityHardeningCollectionDependencies(
             base_dir=self._deps.base_dir,
             files=self._deps.files,
@@ -187,6 +189,9 @@ class ApplicationServerCoordinator:
             database_tokens=database_services.tokens,
             database_api_keys=database_services.api_keys,
             database_mcp_access_tokens=database_services.mcp_access_tokens,
+            get_openai_api_protection_state=webui_manager.get_openai_api_protection_state,
+            hardware_manager=hardware_services.manager,
+            storage_manager=hardware_services.storage,
         )
         issues = await collect_complete_security_hardening_issues(
             configuration,

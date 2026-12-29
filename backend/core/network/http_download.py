@@ -46,6 +46,8 @@ if TYPE_CHECKING:
     )
     from core.types.json import JSONValue
 
+    type URLAddressValidator = Callable[[str], Awaitable[tuple[str, ...]]]
+
 __all__ = ("HTTPDownloadResult", "download_http_stream_to_file")
 
 HTTP_DOWNLOAD_FLUSH_THRESHOLD_BYTES = MIB_BYTES
@@ -68,12 +70,15 @@ async def download_http_stream_to_file(
     retry_policy: HTTPTransferRetryPolicy,
     max_bytes: int | None,
     reservation_provider: StorageManagerProtocol,
+    expected_sha256: str | None = None,
+    expected_size: int | None = None,
+    reservation: DiskSpaceReservationLeaseProtocol | None = None,
     max_redirects: int = 10,
     allow_http_scheme: bool = False,
     timeout_seconds: float = 300.0,
     flush_threshold: int = HTTP_DOWNLOAD_FLUSH_THRESHOLD_BYTES,
     request_headers: dict[str, str] | None = None,
-    url_validator: Callable[[str], Awaitable[str | None]] | None = None,
+    url_validator: URLAddressValidator | None = None,
     on_progress: Callable[[int, int | None, float, float], Awaitable[None] | None] | None = None,
     reservation_path: str | None = None,
     reservation_operation: str = "core.network.http_download",
@@ -88,6 +93,8 @@ async def download_http_stream_to_file(
         policy=retry_policy,
         timeout=timeout_seconds,
         max_bytes=max_bytes,
+        expected_sha256=expected_sha256,
+        expected_size=expected_size,
     )
     opener = partial(
         _open_download_response,
@@ -102,7 +109,7 @@ async def download_http_stream_to_file(
         async with ResumableHTTPStream(
             opener, state=state, interruption=cancellation_token
         ) as stream:
-            owned_reservation_lease: DiskSpaceReservationLeaseProtocol | None = None
+            lease = reservation
             details: dict[str, JSONValue] = {
                 "url": state.final_url,
                 "destination_path": destination_path,
@@ -110,16 +117,16 @@ async def download_http_stream_to_file(
                 "declared_content_length": state.total_length,
                 "context": dict(reservation_details or {}),
             }
-            if state.total_length is not None and state.total_length > 0:
-                owned_reservation_lease = reservation_provider.reserve_disk_space(
+            if lease is None and state.total_length is not None and state.total_length > 0:
+                lease = reservation_provider.reserve_disk_space(
                     path=reservation_path or destination_path,
                     required_bytes=state.total_length,
                     operation=reservation_operation,
                     details=details,
                 )
-                reservations.callback(owned_reservation_lease.release)
+                reservations.callback(lease.release)
             plan = DownloadReservationPlan(
-                lease=owned_reservation_lease,
+                lease=lease,
                 provider=reservation_provider,
                 path=reservation_path or destination_path,
                 operation=reservation_operation,
@@ -192,7 +199,7 @@ async def _open_download_response(
     cancellation_token: CancellationTokenProtocol,
     max_redirects: int,
     allow_http_scheme: bool,
-    url_validator: Callable[[str], Awaitable[str | None]] | None,
+    url_validator: URLAddressValidator | None,
 ) -> AsyncGenerator[httpx2.Response]:
     current_url = url
     active_headers: dict[str, str] | None = dict(headers)
@@ -210,12 +217,12 @@ async def _open_download_response(
             )
         request_extensions: dict[str, str] | None = None
         if url_validator is not None:
-            pinned_host = await url_validator(current_url)
-            if pinned_host:
+            addresses = await url_validator(current_url)
+            if addresses:
                 original_host = parsed_url.hostname
                 if not original_host:
                     raise ValidationError("URL must include a hostname.")
-                request_extensions = build_pinned_host_extensions(pinned_host, original_host)
+                request_extensions = build_pinned_host_extensions(addresses, original_host)
         async with http_client.stream(
             "GET",
             current_url,

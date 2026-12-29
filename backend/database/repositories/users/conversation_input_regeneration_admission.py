@@ -7,6 +7,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.chat.execution_identity import resolve_conversation_input_request_id
 from core.serialization.json import serialize_json_compact_stable
 from core.validation.strings import coerce_required_non_empty_str
 from database.repositories.users.conversation_input_validation import (
@@ -54,7 +55,7 @@ def normalize_conversation_regeneration_admission(
     input_id = f"cinput_{uuid.uuid4().hex[:16]}"
     return ConversationRegenerationAdmission(
         input_id=input_id,
-        request_id=f"chat_{input_id}",
+        request_id=resolve_conversation_input_request_id(input_id),
         source_key=require_source_key(
             f"regenerate:{conv_id}:{normalized_client_id}:{normalized_request_id}",
         ),

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from core.errors.exceptions import StateError
 from core.types.json_value import require_json_dict
 from core.validation.requirements import require_float, require_nonempty_str
+from mcp.storage.identifier_ranking import identifier_match
 from mcp.storage.search_result_parsing import (
     chunk_metadata_fields,
     distance_to_similarity,
@@ -58,6 +59,7 @@ def combine_semantic_and_bm25(
 
 def build_final_results(
     *,
+    query: str,
     combined_scores: dict[str, JSONDict],
     semantic_weight: float,
     bm25_weight: float,
@@ -89,8 +91,12 @@ def build_final_results(
                     },
                 },
             )
+    matches = identifier_match(query)
     final_results.sort(
-        key=lambda item: require_float(item.get("similarity"), field="final_result.similarity"),
+        key=lambda item: (
+            matches is not None and matches(item.get("content")),
+            require_float(item.get("similarity"), field="final_result.similarity"),
+        ),
         reverse=True,
     )
     return final_results[:top_k]

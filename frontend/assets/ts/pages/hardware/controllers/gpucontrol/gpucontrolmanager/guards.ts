@@ -3,7 +3,7 @@
 
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import { isObject } from '@core/typeGuards.ts';
-import { GPU_CONTROLS_CONFIG } from '@pages/hardware/controllers/gpucontrol/gpuControlConfig.ts';
+import { GPU_CONTROLS_CONFIG, GPU_SLIDER_CONFIG } from '@pages/hardware/controllers/gpucontrol/gpuControlConfig.ts';
 import { resolveClockDomain } from '@pages/hardware/controllers/gpucontrol/gpuClockDomain.ts';
 import type { GpuCapabilities, GpuCapabilitiesByIndex, GpuCapabilityControlInfo, GpuClockCapabilityInfo } from '@core/realtime/streammanager/resources/gpuCapabilitiesContracts.ts';
 import type { GpuControlType, GpuSettingKey } from '@pages/hardware/controllers/gpucontrol/gpuControlTypes.ts';
@@ -21,7 +21,7 @@ export const isGpuControlType = (value: JsonValue): value is GpuControlType => {
     return value === 'power' || value === 'core' || value === 'memory' || value === 'fan';
 };
 
-export const isGpuCapabilityActionable = (value: GpuCapabilityActionableCandidate | null | undefined, mode?: 'auto' | 'manual'): boolean => {
+export const isGpuCapabilityActionable = (value: GpuCapabilityActionableCandidate | null | undefined, type: GpuControlType, mode?: 'auto' | 'manual'): boolean => {
     if (!isObject(value)) {
         return false;
     }
@@ -29,15 +29,11 @@ export const isGpuCapabilityActionable = (value: GpuCapabilityActionableCandidat
     const numericSupported = value.numericSupported !== false;
     const autoSupported = value.autoSupported !== false;
     const modeSupported = mode === 'manual' ? numericSupported : mode === 'auto' ? autoSupported : numericSupported || autoSupported;
-    return value.supported === true && typeof controlBackend === 'string' && controlBackend.trim().length > 0 && modeSupported && resolveClockDomain(value).type !== 'invalid';
+    return value.supported === true && typeof controlBackend === 'string' && controlBackend.trim().length > 0 && modeSupported && ((type !== 'core' && type !== 'memory') || resolveClockDomain(value).type !== 'invalid');
 };
 
 export const hasActionableGpuControls = (capabilities: GpuCapabilities | null | undefined): boolean => {
-    return !!capabilities && (isGpuCapabilityActionable(capabilities.powerLimitWatts) || isGpuCapabilityActionable(capabilities.coreClockMhz) || isGpuCapabilityActionable(capabilities.memClockMhz) || isGpuCapabilityActionable(capabilities.fanSpeedPercent));
-};
-
-export const hasAnyActionableGpuControls = (capabilitiesByIndex: GpuCapabilitiesByIndex | null): boolean => {
-    return !!capabilitiesByIndex && Object.values(capabilitiesByIndex).some((capabilities) => hasActionableGpuControls(capabilities));
+    return !!capabilities && GPU_SLIDER_CONFIG.some(({ capabilityKey, type }) => isGpuCapabilityActionable(capabilities[capabilityKey], type));
 };
 
 export const isControlSupported = (capabilitiesByIndex: GpuCapabilitiesByIndex | null, index: string | number, type: string, mode?: 'auto' | 'manual'): boolean => {
@@ -56,7 +52,7 @@ export const isControlSupported = (capabilitiesByIndex: GpuCapabilitiesByIndex |
         return false;
     }
 
-    return isGpuCapabilityActionable(info, mode);
+    return isGpuCapabilityActionable(info, type, mode);
 };
 
 export const isGpuSettingSupported = (capabilitiesByIndex: GpuCapabilitiesByIndex | null, index: string | number, key: GpuSettingKey, mode?: 'auto' | 'manual'): boolean => {

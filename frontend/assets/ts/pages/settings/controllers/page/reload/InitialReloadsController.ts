@@ -16,20 +16,15 @@ interface InitialSettingsReload {
 const createInitialManagerReloads = (page: SettingsRuntimeContext, state: SettingsPageState, signal: AbortSignal): InitialSettingsReload[] => {
     const themeManager = state.themeManager;
     const externalAccountsManager = state.externalAccountsManager;
-    const preferencesManager = state.preferencesManager;
     if (!themeManager) {
         throw new Error('ThemeManager not initialized');
     }
     if (!externalAccountsManager) {
         throw new Error('ExternalAccountsManager not initialized');
     }
-    if (!preferencesManager) {
-        throw new Error('PreferencesManager not initialized');
-    }
     const initialReloads: InitialSettingsReload[] = [
         { label: 'Settings theme reload', task: themeManager.reload() },
-        { label: 'Settings external accounts reload', task: externalAccountsManager.reload() },
-        { label: 'Settings OCR preference reload', task: preferencesManager.refreshOcrPreference() }
+        { label: 'Settings external accounts reload', task: externalAccountsManager.reload() }
     ];
     if (isSettingsNormalTabVisibleById(page, state, 'messaging')) {
         if (!state.messagingManager) throw new Error('MessagingManager not initialized');

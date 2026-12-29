@@ -25,7 +25,6 @@ export type ChatSketchTranslationKey =
     | 'chat.sketch.draftChangedConfirm'
     | 'chat.sketch.exportFailed'
     | 'chat.sketch.mobileOption'
-    | 'chat.sketch.open'
     | 'chat.sketch.preference'
     | 'chat.sketch.preferenceHint'
     | 'chat.sketch.redo'

@@ -18,12 +18,15 @@ from core.state.state_names import (
 from core.validation.boolean_coercion import coerce_payload_bool
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from core.plugins.protocols_instance import PluginInstanceProtocol
     from core.state.state_names import PluginRuntimeStateName
     from core.types.json import JSONDict
 
 __all__ = (
     "get_plugin_status_payload",
+    "invoke_plugin_start",
     "plugin_status_reports_installed",
     "resolve_persistent_runtime_state",
 )
@@ -116,10 +119,7 @@ async def _attempt_plugin_start(
     logger: LoggerProtocol,
 ) -> bool:
     try:
-        start_result = instance.start()
-        if inspect.isawaitable(start_result):
-            return bool(await start_result)
-        return bool(start_result)
+        return bool(await invoke_plugin_start(instance.start))
     except RECOVERABLE_EXCEPTIONS as exception:
         log_exception(
             logger,
@@ -130,6 +130,11 @@ async def _attempt_plugin_start(
             level="warning",
         )
         return False
+
+
+async def invoke_plugin_start(start: Callable[[], bool | Awaitable[bool]]) -> bool:
+    result = start()
+    return await result if inspect.isawaitable(result) else result
 
 
 async def resolve_persistent_runtime_state(

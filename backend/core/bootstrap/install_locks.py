@@ -12,19 +12,19 @@ from contextlib import contextmanager
 from ctypes import wintypes
 from dataclasses import dataclass
 
-import psutil
-
-from core.bootstrap.install_filesystem import rmdir_if_exists, unlink_if_exists
-from core.errors.exceptions import ConflictError, SoAITimeoutError, StateError
+from core.bootstrap.install_filesystem import unlink_if_exists
+from core.errors.exceptions import ConflictError, SoAIError, SoAITimeoutError, StateError
 from core.files.windows_handle_operations import close_windows_handle
-from core.filesystem.open_files import create_binary_owner_only
+from core.filesystem.atomic_writes import atomic_write_text_content
+from core.filesystem.open_files import create_binary_owner_only, read_regular_file_no_symlink
 from core.filesystem.path_coercion import normalize_filesystem_path
-from core.runtime.process_identity_signals import read_process_create_time_ms
 from core.system.pid_liveness import pid_is_running
+from core.system.process_birth import read_process_ancestor_birth, read_process_birth
 from core.system.windows_ctypes import last_windows_error, load_kernel32
 from core.timing.sleep import sleep_seconds
 
 __all__ = (
+    "FRESH_INSTALLATION_TARGET_ENV",
     "INSTALL_LOCK_ENV",
     "INSTALL_LOCK_TOKEN_ENV",
     "INSTALL_LOCK_OWNER_START_ENV",
@@ -36,12 +36,15 @@ __all__ = (
     "acquire_lock_dir",
     "lock_dir_has_live_owner",
     "read_lock_pid",
+    "require_lock_owner_identity",
+    "publish_lock_owner",
     "read_lock_token",
     "release_lock_dir",
     "wait_for_lock_dir_clear",
 )
 
 INSTALL_LOCK_ENV = "SOAI_INSTALL_LOCK_HELD_PATH"
+FRESH_INSTALLATION_TARGET_ENV = "SOAI_INSTALL_FRESH_TARGET"
 INSTALL_LOCK_TOKEN_ENV = "SOAI_INSTALL_LOCK_HELD_TOKEN"
 INSTALL_LOCK_OWNER_START_ENV = "SOAI_INSTALL_LOCK_OWNER_START_MS"
 LOCK_TIMEOUT_SECONDS = 1200.0
@@ -61,8 +64,8 @@ def acquire_lock_dir(
 ) -> InstallDirectoryLock:
     resolved_lock_dir = os.path.abspath(lock_dir)
     try:
-        owner_start_ms = read_process_create_time_ms(psutil.Process())
-    except psutil.Error as exception:
+        owner_start_ms = read_process_birth(os.getpid()).created_at_ms
+    except (OSError, SoAIError) as exception:
         raise StateError(
             "Cannot verify installation process ownership before creating its lock."
         ) from exception
@@ -87,7 +90,7 @@ def acquire_lock_dir(
                     normalize_filesystem_path(resolved_lock_dir), follow_symlinks=False
                 )
                 if (current.st_dev, current.st_ino) == (identity.st_dev, identity.st_ino):
-                    _remove_stale_lock(resolved_lock_dir)
+                    _remove_owned_lock_files(resolved_lock_dir)
                 raise
             token = read_lock_token(resolved_lock_dir)
             if token is None:
@@ -115,12 +118,10 @@ def release_lock_dir(lock: InstallDirectoryLock) -> None:
         lock_dir
     ) != lock.token:
         raise StateError("Install lock ownership changed; foreign lock evidence has been retained.")
-    pid_file = os.path.join(lock_dir, "pid")
-    token_file = os.path.join(lock_dir, "token")
-    unlink_if_exists(os.path.join(lock_dir, "owner-start-ms"))
-    unlink_if_exists(token_file)
-    unlink_if_exists(pid_file)
-    rmdir_if_exists(lock_dir)
+    _remove_owned_lock_files(lock_dir)
+    if os.environ.get(INSTALL_LOCK_TOKEN_ENV, "") == lock.token:
+        for name in (INSTALL_LOCK_ENV, INSTALL_LOCK_TOKEN_ENV, INSTALL_LOCK_OWNER_START_ENV):
+            os.environ.pop(name, None)
 
 
 def lock_dir_has_live_owner(lock_dir: str) -> bool:
@@ -181,49 +182,72 @@ def _clear_stale_lock(lock_dir: str, *, missing_pid_started: float | None) -> fl
     return missing_pid_started
 
 
-def _remove_stale_lock(lock_dir: str) -> None:
+def _remove_owned_lock_files(lock_dir: str) -> None:
+    if set(os.listdir(lock_dir)) - {"pid", "token", "owner-start-ms"}:
+        raise StateError("Unrecognized ownership evidence has been retained for repair.")
     unlink_if_exists(os.path.join(lock_dir, "owner-start-ms"))
     unlink_if_exists(os.path.join(lock_dir, "token"))
     unlink_if_exists(os.path.join(lock_dir, "pid"))
-    rmdir_if_exists(lock_dir)
+    os.rmdir(normalize_filesystem_path(lock_dir))
+
+
+def _read_lock_evidence(lock_dir: str, name: str, maximum_bytes: int) -> str | None:
+    try:
+        evidence = (
+            read_regular_file_no_symlink(os.path.join(lock_dir, name), max_bytes=maximum_bytes)
+            .decode("ascii")
+            .strip()
+        )
+    except (OSError, UnicodeError, SoAIError):
+        evidence = None
+
+    return evidence
 
 
 def read_lock_pid(lock_dir: str) -> int | None:
-    pid_file = os.path.join(lock_dir, "pid")
-    text = ""
-    read_succeeded = False
-    try:
-        with open(normalize_filesystem_path(pid_file), encoding="utf-8", errors="strict") as handle:
-            text = handle.read().strip()
-        read_succeeded = True
-    except (OSError, UnicodeError):
-        read_succeeded = False
-    if not read_succeeded:
+    text = _read_lock_evidence(lock_dir, "pid", 64)
+    if text is None or not text.isdigit():
         return None
-    if not text.isdigit() or int(text) <= 0:
-        return None
-    return int(text)
+    pid = int(text)
+    return pid if 0 < pid <= 2**31 - 1 else None
 
 
 def read_lock_token(lock_dir: str) -> str | None:
-    token_file = os.path.join(lock_dir, "token")
-    token = ""
-    read_succeeded = False
-    try:
-        with open(
-            normalize_filesystem_path(token_file), encoding="utf-8", errors="strict"
-        ) as handle:
-            token = handle.readline().strip()
-        read_succeeded = True
-    except (OSError, UnicodeError):
-        read_succeeded = False
-    if not read_succeeded:
+    token = _read_lock_evidence(lock_dir, "token", LOCK_TOKEN_HEX_LENGTH + 2)
+    if token is None:
         return None
     if len(token) != LOCK_TOKEN_HEX_LENGTH:
         return None
     if any(character not in "0123456789abcdef" for character in token):
         return None
     return token
+
+
+def require_lock_owner_identity(directory: str, owner_pid: int) -> None:
+    start_path = os.path.join(directory, "owner-start-ms")
+    if not os.path.lexists(start_path):
+        if read_lock_token(directory) is not None:
+            raise StateError("Reservation publication is incomplete; preserve it for repair.")
+        return
+    stored = read_regular_file_no_symlink(start_path, max_bytes=64).strip()
+    if stored != str(read_process_birth(owner_pid).created_at_ms).encode(
+        "ascii"
+    ) or not pid_is_running(owner_pid, raise_on_access_denied=True):
+        raise StateError("Reservation process identity changed; preserve it for repair.")
+
+
+def publish_lock_owner(directory: str, owner_pid: int) -> None:
+    start_path = os.path.join(directory, "owner-start-ms")
+    if os.path.lexists(start_path) or read_lock_token(directory) is not None:
+        atomic_write_text_content(
+            start_path,
+            f"{read_process_birth(owner_pid).created_at_ms}\n",
+            file_mode=0o600,
+            fsync=True,
+        )
+    atomic_write_text_content(
+        os.path.join(directory, "pid"), f"{owner_pid}\n", file_mode=0o600, fsync=True
+    )
 
 
 def inherited_install_lock_is_valid(lock_dir: str) -> bool:
@@ -244,27 +268,23 @@ def inherited_install_lock_is_valid(lock_dir: str) -> bool:
     inherited_token = os.environ.get(INSTALL_LOCK_TOKEN_ENV, "")
     token = read_lock_token(lock_dir)
     owner_pid = read_lock_pid(lock_dir)
-    if os.name != "nt" and not inherited_token and token is None:
-        valid_parent = False
-        try:
-            valid_parent = owner_pid is not None and any(
-                parent.pid == owner_pid for parent in psutil.Process().parents()
-            )
-        except psutil.Error:
-            valid_parent = False
-        return valid_parent
+    if owner_pid is None:
+        return False
     start_value = os.environ.get(INSTALL_LOCK_OWNER_START_ENV, "")
-    if not inherited_token or token is None or owner_pid is None or not start_value.isdigit():
+    legacy_owner = os.name != "nt" and not inherited_token and token is None
+    if not legacy_owner and (not inherited_token or token is None or not start_value.isdigit()):
         return False
-    if not secrets.compare_digest(inherited_token, token):
+    if not legacy_owner and not secrets.compare_digest(inherited_token, token or ""):
         return False
-    valid_parent = False
+    stored_start = _read_lock_evidence(lock_dir, "owner-start-ms", 32)
+    if not legacy_owner and stored_start != start_value:
+        return False
     try:
-        valid_parent = any(
-            parent.pid == owner_pid and read_process_create_time_ms(parent) == int(start_value)
-            for parent in psutil.Process().parents()
+        parent = read_process_ancestor_birth(os.getpid(), owner_pid)
+        valid_parent = parent is not None and (
+            legacy_owner or parent.created_at_ms == int(start_value)
         )
-    except psutil.Error:
+    except (OSError, SoAIError):
         valid_parent = False
     return valid_parent
 
@@ -280,12 +300,21 @@ def build_install_lock_environment(lock_dir: str) -> dict[str, str]:
     return {
         INSTALL_LOCK_ENV: lock_dir,
         INSTALL_LOCK_TOKEN_ENV: token,
-        INSTALL_LOCK_OWNER_START_ENV: str(read_process_create_time_ms(psutil.Process())),
+        INSTALL_LOCK_OWNER_START_ENV: str(read_process_birth(os.getpid()).created_at_ms),
     }
 
 
 @contextmanager
 def guard_windows_installer_gate(*, inherited: bool = False) -> Generator[None]:
+    if (
+        os.name == "nt"
+        and not inherited
+        and any(
+            os.environ.get(name, "")
+            for name in (INSTALL_LOCK_ENV, INSTALL_LOCK_TOKEN_ENV, INSTALL_LOCK_OWNER_START_ENV)
+        )
+    ):
+        raise StateError("Installation ownership inheritance is invalid; retry from its owner.")
     mutex_handle: int | None = None
     if os.name == "nt":
         kernel = load_kernel32()

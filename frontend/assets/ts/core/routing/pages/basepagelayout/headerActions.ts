@@ -6,6 +6,7 @@ import { queueHeaderActionsLayoutUpdate, shouldUpdateHeaderActionLayout } from '
 import type { HeaderActionMenuCallbacks } from '@core/routing/pages/basepagelayout/effects.ts';
 import type { BasePageLayoutState } from '@core/routing/pages/basepagelayout/state.ts';
 import { isElementNode } from '@core/typeGuards.ts';
+import { PAGE_TOOLBAR_MENU_SELECTOR } from '@core/routing/pages/pageActions.ts';
 
 interface ResolveLayoutHeaderActionContextDependencies {
     resolveDomContextForHeaderActions?: (context?: Element | null) => Element | null;
@@ -17,7 +18,6 @@ interface HeaderActionMenuCallbacksDependencies {
     getActionsMenuBreakpoint?: () => number;
     getActionsMenuSidebarState?: () => boolean;
     onActionsMenuCollapsedChange?: (collapsed: boolean) => void;
-    collapseActionsMenuToFit?: boolean;
 }
 
 const resolveLayoutHeaderActionContext = (context: Element | null | undefined, dependencies: ResolveLayoutHeaderActionContextDependencies): Element | null => {
@@ -35,26 +35,23 @@ const resolveLayoutHeaderActionContext = (context: Element | null | undefined, d
 const resolveLayoutHeaderActionsRoot = (resolveContext: (context?: Element | null) => Element | null): HTMLElement | null => {
     const context = resolveContext();
     if (!context) return null;
-    const headerActions = dom.resolve('.page-actions__menu', context);
+    const headerActions = dom.resolve(PAGE_TOOLBAR_MENU_SELECTOR, context);
     return headerActions instanceof HTMLElement ? headerActions : null;
 };
 
 const createLayoutHeaderActionMenuCallbacks = (dependencies: HeaderActionMenuCallbacksDependencies): HeaderActionMenuCallbacks => {
     const callbacks: HeaderActionMenuCallbacks = {};
-    if (dependencies.collapseActionsMenuToFit === true) {
-        callbacks.collapseToFit = true;
-    }
     const getActionsMenuBreakpoint = dependencies.getActionsMenuBreakpoint;
     if (typeof getActionsMenuBreakpoint === 'function') {
-        callbacks.getBreakpoint = (): number => getActionsMenuBreakpoint();
+        callbacks.getBreakpoint = getActionsMenuBreakpoint;
     }
     const getActionsMenuSidebarState = dependencies.getActionsMenuSidebarState;
     if (typeof getActionsMenuSidebarState === 'function') {
-        callbacks.getSidebarState = (): boolean => getActionsMenuSidebarState();
+        callbacks.getSidebarState = getActionsMenuSidebarState;
     }
     const onActionsMenuCollapsedChange = dependencies.onActionsMenuCollapsedChange;
     if (typeof onActionsMenuCollapsedChange === 'function') {
-        callbacks.onCollapsedChange = (collapsed: boolean): void => onActionsMenuCollapsedChange(collapsed);
+        callbacks.onCollapsedChange = onActionsMenuCollapsedChange;
     }
     return callbacks;
 };

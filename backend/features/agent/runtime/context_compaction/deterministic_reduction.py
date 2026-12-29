@@ -55,6 +55,7 @@ def reduce_history_deterministically(
     prompt_token_counter: PromptTokenCounter,
     base_request_payload: JSONDict,
     max_prompt_tokens: int,
+    maximum_prompt_tokens: int,
     token_estimation_profile: TokenEstimationProfile | None = None,
 ) -> DeterministicReductionOutcome:
     compacted_history = list(history_without_summary)
@@ -65,7 +66,7 @@ def reduce_history_deterministically(
         pinned_prefix, before_anchor, anchor_message, after_anchor = split_compaction_buckets(
             compacted_history,
         )
-        if count_materialized_history_tokens(
+        prompt_tokens = count_materialized_history_tokens(
             prompt_token_counter=prompt_token_counter,
             base_request_payload=base_request_payload,
             pinned_prefix=pinned_prefix,
@@ -74,7 +75,8 @@ def reduce_history_deterministically(
             after_anchor=after_anchor,
             summary_text=summary_text,
             token_estimation_profile=token_estimation_profile,
-        ) <= int(max_prompt_tokens):
+        )
+        if prompt_tokens <= int(max_prompt_tokens):
             break
         safety_iterations += 1
         if safety_iterations > _COMPACTION_SAFETY_ITERATION_LIMIT:
@@ -94,6 +96,20 @@ def reduce_history_deterministically(
                 after_anchor,
             )
             continue
+        if prompt_tokens <= maximum_prompt_tokens:
+            protected_tokens = count_materialized_history_tokens(
+                prompt_token_counter=prompt_token_counter,
+                base_request_payload=base_request_payload,
+                pinned_prefix=pinned_prefix,
+                before_anchor=[],
+                anchor_message=anchor_message,
+                after_anchor=[],
+                summary_text=None,
+                token_estimation_profile=token_estimation_profile,
+            )
+            if protected_tokens >= max_prompt_tokens:
+                protected_floor_reached = True
+                break
         compactable_after_anchor, preserved_after_anchor = split_after_anchor_for_compaction(
             after_anchor,
             preserve_tool_blocks=preserved_after_anchor_tool_blocks,

@@ -15,17 +15,16 @@ from core.concurrency.task_groups import (
     cancel_and_await,
 )
 from core.errors.exception_coercion import coerce_to_soai_error
-from core.errors.exception_logging import log_exception
-from core.errors.exceptions import ValidationError
+from core.errors.exception_logging import log_exception, resolve_failure_log_level
+from core.errors.exceptions import SoAIError, SoAITimeoutError, ValidationError
 from core.errors.external_service_exception import MCPError
+from core.errors.payload import ErrorPublicPayload
+from core.errors.public_projection import apply_public_error_payload
 from core.timing.constants import SETUP_TIMEOUT_SEC
 from core.types.json_value import is_json_value
 from mcp.protocol.types import MCPJSONRPCError
-from mcp.shared.exception_boundary import (
-    build_jsonrpc_error_from_mcp_error,
-    resolve_mcp_boundary_rpc_code,
-    resolve_mcp_boundary_rpc_data,
-)
+from mcp.shared.exception_boundary import build_jsonrpc_error_from_mcp_error
+from mcp.tools.error import tool_error_from_soai_error
 
 if TYPE_CHECKING:
     from core.logging.protocols import LoggerProtocol
@@ -33,6 +32,7 @@ if TYPE_CHECKING:
     from mcp.protocol.types import ToolHandler
 
 __all__ = (
+    "build_tool_timeout_error",
     "format_tool_timeout_message",
     "invoke_tool_handler_with_timeout",
     "resolve_tool_timeout_sec",
@@ -57,15 +57,31 @@ def format_tool_timeout_message(tool_name: str, timeout_sec: float) -> str:
     )
 
 
+def build_tool_timeout_error(
+    tool_name: str, *, timeout_sec: float | None = None
+) -> MCPJSONRPCError:
+    message = (
+        format_tool_timeout_message(tool_name, timeout_sec)
+        if timeout_sec is not None
+        else f"Tool '{tool_name}' timed out before completion."
+    )
+    failure = SoAITimeoutError(message)
+    apply_public_error_payload(
+        failure,
+        ErrorPublicPayload(code=failure.code, message=message, http_status=failure.http_status),
+    )
+    return build_jsonrpc_error_from_mcp_error(tool_error_from_soai_error(failure))
+
+
 async def invoke_tool_handler_with_timeout(
     *,
     handler: ToolHandler,
     arguments: JSONDict,
     tool_name: str,
-    timeout_sec: float,
+    timeout_sec: float | None,
     logger: LoggerProtocol,
 ) -> JSONValue:
-    effective_timeout_sec = resolve_tool_timeout_sec(timeout_sec)
+    effective_timeout_sec = None if timeout_sec is None else resolve_tool_timeout_sec(timeout_sec)
     handler_task: asyncio.Task[JSONValue] | None = None
 
     async def invoke_handler() -> JSONValue:
@@ -88,7 +104,7 @@ async def invoke_tool_handler_with_timeout(
                 log_level=logging.DEBUG,
                 timeout_sec=DEFAULT_CANCELLATION_TIMEOUT_SEC,
             )
-            raise TimeoutError
+            raise build_tool_timeout_error(tool_name, timeout_sec=effective_timeout_sec)
         result_payload = handler_task.result()
         if not is_json_value(result_payload):
             raise MCPJSONRPCError(
@@ -108,8 +124,8 @@ async def invoke_tool_handler_with_timeout(
                 ),
             )
         raise
-    except TimeoutError:
-        raise
+    except TimeoutError as exception:
+        raise build_tool_timeout_error(tool_name) from exception
     except MCPJSONRPCError:
         raise
     except MCPError as exception:
@@ -125,11 +141,12 @@ async def invoke_tool_handler_with_timeout(
             operation=OPERATION_MCP_REGISTRY_TOOL_HANDLER_EXECUTION,
             message="MCP registered tool handler failed.",
             details={"tool_name": tool_name},
+            level=resolve_failure_log_level(coerced),
         )
-        raise MCPJSONRPCError(
-            resolve_mcp_boundary_rpc_code(exception),
-            coerced.message,
-            resolve_mcp_boundary_rpc_data(exception),
+        raise build_jsonrpc_error_from_mcp_error(
+            tool_error_from_soai_error(
+                coerced, redact_unclassified=not isinstance(exception, SoAIError)
+            )
         ) from exception
     finally:
         if handler_task is not None and handler_task.done() and not handler_task.cancelled():

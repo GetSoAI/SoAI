@@ -70,10 +70,7 @@ async def get_historical_data(
         ),
     )
     component_normalized = (component or "").strip().lower()
-    expected_timestamps, resolved_interval_ms = (
-        history_request.resolution.generate_timestamps_ms(),
-        history_request.resolution.interval_ms,
-    )
+    resolved_interval_ms = history_request.resolution.interval_ms
     resolved_identifier = identifier.strip() if isinstance(identifier, str) else None
     identity_observation: JSONDict | None = None
     if component_normalized == "gpu":
@@ -137,7 +134,9 @@ async def get_historical_data(
                 continue
     history_data["timestamps_ms"] = raw_timestamps
     if history_request.aggregation == "ohlc":
-        history_data = post_process_ohlc_data(history_data, expected_timestamps)
+        history_data = post_process_ohlc_data(
+            history_data, history_request.resolution.generate_timestamps_ms()
+        )
         metadata_value = history_data.get("metadata")
         metadata = metadata_value if isinstance(metadata_value, dict) else {}
     gap_count_value = metadata.get("bucket_gap_count")

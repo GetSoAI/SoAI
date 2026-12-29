@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from core.logging.protocols import TraceLogger
 from core.logging.trace import get_logger
-from orchestrator.state.search import perform_search, prepare_search_inputs
+from orchestrator.state.search import perform_search
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -30,16 +30,11 @@ class SearchDataStore:
         hardware_data: JSONDict | None,
         limit: int = 5,
     ) -> dict[str, list[JSONDict]]:
-        processed_plugins, processed_models, processed_hardware = prepare_search_inputs(
-            plugin_data=plugin_data,
-            model_data=model_data,
-            hardware_data=hardware_data,
-        )
         return perform_search(
             logger=self._logger,
             query=query,
-            plugin_data=processed_plugins,
-            model_data=processed_models,
-            hardware_data=processed_hardware,
+            plugin_data=plugin_data,
+            model_data=model_data,
+            hardware_data=hardware_data,
             limit=limit,
         )

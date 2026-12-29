@@ -32,6 +32,9 @@ LOGGER_NAME = "SoAI.core.bootstrap.runtime_directory_publication"
 def recover_runtime_directory_publication(
     install_directory: str,
     validate_directory: RuntimeDirectoryValidator,
+    *,
+    validate_retained_directory: RuntimeDirectoryValidator,
+    retain_backup: bool = False,
 ) -> None:
     backups = _owned_directories(install_directory, purpose="backup")
     failed_directories = _owned_directories(install_directory, purpose="failed")
@@ -43,57 +46,58 @@ def recover_runtime_directory_publication(
         try:
             validate_directory(install_directory)
         except (OSError, StateError, ValueError) as validation_exception:
-            if len(backups) == 1:
-                _restore_retained_backup(
-                    install_directory,
-                    backups[0],
-                )
-            elif len(backups) > 1:
+            if len(backups) > 1:
                 raise StateError(
                     "Managed runtime recovery has ambiguous retained backups."
                 ) from validation_exception
-            _remove_retained_directories(
-                install_directory,
-                failed_directories,
-                purpose="failed",
-            )
-            return
-        _remove_retained_directories(install_directory, backups, purpose="backup")
-        _remove_retained_directories(
-            install_directory,
-            failed_directories,
-            purpose="failed",
-        )
+            if not backups:
+                raise StateError(
+                    "Managed runtime recovery has no verified retained generation; repair is required."
+                ) from validation_exception
+            _restore_retained_backup(install_directory, backups[0], validate_retained_directory)
+        else:
+            if not retain_backup:
+                _remove_retained_directories(install_directory, backups, purpose="backup")
+        _remove_retained_directories(install_directory, failed_directories, purpose="failed")
         return
     if len(backups) > 1:
         raise StateError("Managed runtime recovery has ambiguous retained backups.")
     if not backups:
-        _remove_retained_directories(
-            install_directory,
-            failed_directories,
-            purpose="failed",
-        )
+        if failed_directories:
+            raise StateError(
+                "Managed runtime recovery has no verified generation; preserve it for repair."
+            )
         return
     backup_directory = backups[0]
+    _require_retained_generation(backup_directory, validate_retained_directory)
     try:
         replace_with_sharing_retry(backup_directory, install_directory)
     except (OSError, StateError) as exception:
         raise StateError("Managed runtime backup restoration failed.") from exception
-    _remove_retained_directories(
-        install_directory,
-        failed_directories,
-        purpose="failed",
-    )
+    _require_retained_generation(install_directory, validate_retained_directory)
+    _remove_retained_directories(install_directory, failed_directories, purpose="failed")
 
 
 def publish_runtime_directory(
     staging_directory: str,
     install_directory: str,
     validate_directory: RuntimeDirectoryValidator,
+    *,
+    validate_retained_directory: RuntimeDirectoryValidator,
+    retain_backup: bool = False,
 ) -> None:
     _require_directory(staging_directory, "Managed runtime staging directory")
     validate_directory(staging_directory)
-    recover_runtime_directory_publication(install_directory, validate_directory)
+    recover_runtime_directory_publication(
+        install_directory,
+        validate_directory,
+        validate_retained_directory=validate_retained_directory,
+        retain_backup=retain_backup,
+    )
+    if retain_backup and _owned_directories(install_directory, purpose="backup"):
+        raise StateError(
+            "An outer operation retains the previous runtime; reconcile it before publication."
+        )
     backup_directory = _new_owned_directory(install_directory, purpose="backup")
     failed_directory = _new_owned_directory(install_directory, purpose="failed")
     moved_existing = False
@@ -107,6 +111,8 @@ def publish_runtime_directory(
         promoted = True
         validate_directory(install_directory)
     except (OSError, StateError, ValueError) as exception:
+        if moved_existing:
+            _require_retained_generation(backup_directory, validate_retained_directory)
         if promoted and os.path.lexists(install_directory):
             try:
                 replace_with_sharing_retry(install_directory, failed_directory)
@@ -119,12 +125,18 @@ def publish_runtime_directory(
                 replace_with_sharing_retry(backup_directory, install_directory)
             except (OSError, StateError) as restoration_exception:
                 raise StateError(
-                    "Managed runtime promotion failed and its backup was retained."
+                    "Managed runtime promotion failed and its backup was retained for repair."
                 ) from restoration_exception
-        if os.path.lexists(failed_directory):
-            _remove_owned_directory(install_directory, failed_directory, purpose="failed")
+            try:
+                _require_retained_generation(install_directory, validate_retained_directory)
+            except StateError as validation_exception:
+                raise StateError(
+                    "Managed runtime promotion failed and the restored generation could not be verified; preserve all generations for repair."
+                ) from validation_exception
+            if os.path.lexists(failed_directory):
+                _remove_owned_directory(install_directory, failed_directory, purpose="failed")
         raise StateError("Managed runtime directory publication failed.") from exception
-    if moved_existing:
+    if moved_existing and not retain_backup:
         try:
             _remove_owned_directory(install_directory, backup_directory, purpose="backup")
         except StateError as exception:
@@ -133,10 +145,24 @@ def publish_runtime_directory(
             )
 
 
+def _require_retained_generation(
+    directory: str, validate_retained_directory: RuntimeDirectoryValidator
+) -> None:
+    _require_directory(directory, "Managed runtime retained generation")
+    try:
+        validate_retained_directory(directory)
+    except (OSError, StateError, ValueError) as exception:
+        raise StateError(
+            "The retained runtime generation could not be verified; preserve all generations for repair."
+        ) from exception
+
+
 def _restore_retained_backup(
     install_directory: str,
     backup_directory: str,
+    validate_retained_directory: RuntimeDirectoryValidator,
 ) -> None:
+    _require_retained_generation(backup_directory, validate_retained_directory)
     failed_directory = _new_owned_directory(install_directory, purpose="failed")
     try:
         replace_with_sharing_retry(install_directory, failed_directory)
@@ -145,9 +171,10 @@ def _restore_retained_backup(
         except (OSError, StateError):
             replace_with_sharing_retry(failed_directory, install_directory)
             raise
+        _require_retained_generation(install_directory, validate_retained_directory)
     except (OSError, StateError) as exception:
         raise StateError(
-            "Managed runtime recovery could not restore its retained backup."
+            "Managed runtime recovery could not verify restoration; preserve all generations for repair."
         ) from exception
     _remove_owned_directory(install_directory, failed_directory, purpose="failed")
 

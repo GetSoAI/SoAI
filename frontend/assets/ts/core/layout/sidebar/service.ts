@@ -40,7 +40,7 @@ const requireSidebarStorageConfig = (): SidebarStorageConfigContract => {
     return storage;
 };
 
-const getVisibleSidebarConfig = (sidebarConfig: SidebarConfigEntry[], adminOnlyItems: Set<string>, user: UserInfo | null, grantedActions: ReadonlySet<string>): SidebarConfigEntry[] => {
+const getVisibleSidebarConfig = (sidebarConfig: readonly SidebarConfigEntry[], adminOnlyItems: Set<string>, user: UserInfo | null, grantedActions: ReadonlySet<string>): SidebarConfigEntry[] => {
     const storage = requireSidebarStorageConfig();
     const hiddenPages = storage.getHiddenSidebarPages();
     if (!isStringArray(hiddenPages)) {
@@ -151,7 +151,7 @@ const waitForSidebarComponent = async (componentRegistry: ComponentRegistryContr
 const resolveSidebarExpandedWidth = (sidebar: HTMLElement): number | null => {
     const sidebarStyles = window.getComputedStyle(sidebar);
     const minimumWidth = parsePositiveCssPixelValue(sidebarStyles.getPropertyValue(SIDEBAR_BASE_WIDTH_PROPERTY), 0);
-    const maxViewportWidth = Math.max(minimumWidth, measureLayoutViewport(sidebar).width - 24);
+    const maxViewportWidth = Math.max(0, measureLayoutViewport(sidebar).width - 24);
     let requiredWidth = minimumWidth;
     const borderInlineStart = parsePositiveCssPixelValue(sidebarStyles.borderInlineStartWidth, 0);
     const borderInlineEnd = parsePositiveCssPixelValue(sidebarStyles.borderInlineEndWidth, 0);
@@ -190,7 +190,9 @@ const syncSidebarExpandedWidth = (sidebar: HTMLElement | null): void => {
     if (expandedWidth === null) {
         return;
     }
-    sidebar.style.setProperty(SIDEBAR_EXPANDED_WIDTH_PROPERTY, `${expandedWidth}px`);
+    const shell = sidebar.closest('.app-container');
+    const widthOwner = shell instanceof HTMLElement ? shell : sidebar;
+    widthOwner.style.setProperty(SIDEBAR_EXPANDED_WIDTH_PROPERTY, `${expandedWidth}px`);
 };
 
 const updateSidebarMainStateIndicator = (componentRegistry: ComponentRegistryContract | null, state: SidebarState): void => {
@@ -207,6 +209,4 @@ const loadSidebarGrantedActions = async (user: UserInfo | null, signal?: AbortSi
     return (await loadWebuiPermissionsSnapshot({ signal })).grantedActions;
 };
 
-const captureSidebarAuthSnapshot = (user: UserInfo | null | undefined): UserInfo | null => user || null;
-
-export { captureSidebarAuthSnapshot, getSidebarComponentByPath, getVisibleSidebarConfig, loadSidebarGrantedActions, resolveSidebarIconMarkup, resolveSidebarLabel, resolveSidebarStorage, syncSidebarExpandedWidth, updateSidebarMainStateIndicator, waitForSidebarComponent };
+export { getVisibleSidebarConfig, loadSidebarGrantedActions, resolveSidebarIconMarkup, resolveSidebarLabel, resolveSidebarStorage, syncSidebarExpandedWidth, updateSidebarMainStateIndicator, waitForSidebarComponent };

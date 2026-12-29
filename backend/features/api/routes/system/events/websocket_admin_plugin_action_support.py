@@ -175,6 +175,7 @@ async def dispatch_plugin_admin_command_accepted(
     task_id: str | None,
     requires_mutation_id: bool,
     admission: MutationAdmissionDraft | None = None,
+    correlation_run_id: str | None = None,
 ) -> str | None:
     action_allowed = await ensure_plugin_admin_action_allowed(
         request=request,
@@ -207,6 +208,7 @@ async def dispatch_plugin_admin_command_accepted(
         admission=admission,
         run_id=run_id,
         command_fields=command_fields,
+        correlation_run_id=correlation_run_id,
     )
 
 
@@ -222,6 +224,7 @@ class PluginAdminDispatchContext:
     task_id: str | None = None
     requires_mutation_id: bool = False
     admission: MutationAdmissionDraft | None = None
+    correlation_run_id: str | None = None
 
 
 async def dispatch_plugin_admin_command_accepted_for_context(
@@ -259,4 +262,5 @@ async def dispatch_plugin_admin_command_accepted_for_context(
         task_id=context.task_id,
         requires_mutation_id=context.requires_mutation_id,
         admission=context.admission,
+        correlation_run_id=context.correlation_run_id,
     )

@@ -1,6 +1,7 @@
 /* SoAI - Content preview source reference rendering [frontend/assets/ts/core/ui/modals/contentpreview/sourceReference.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { basenameVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
 import { resolvePathLeaf } from '@core/filePathResolution.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { toTrimmedString } from '@core/normalize.ts';
@@ -22,8 +23,8 @@ const normalizeContentPreviewSourceReference = (sourceReference: ContentPreviewS
     if (!sourceReference) {
         return null;
     }
-    const value = sourceReference.value.trim();
-    if (!value) {
+    const value = sourceReference.type === 'url' ? sourceReference.value.trim() : sourceReference.value;
+    if (!value.trim()) {
         return null;
     }
     if (sourceReference.type === 'url') {
@@ -84,6 +85,7 @@ const resolvePathDisplayTitle = (value: string): string => {
 };
 
 const resolveContentPreviewDisplayTitle = (title: string, sourceReference: ContentPreviewSourceReference | null): string => {
+    if (sourceReference?.type === 'path' && title === basenameVirtualPath(sourceReference.value)) return title;
     const normalizedTitle = toTrimmedString(title);
     if (!sourceReference) {
         return normalizedTitle;

@@ -6,13 +6,14 @@ import { APIError } from '@core/apiError.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { emitAcceptedTaskOperation, type TaskOperationEmitter } from '@core/realtime/streammanager/actions/acceptedTaskOperation.ts';
-import { buildTerminalTaskPayload, finalizeTrackedTask } from '@core/realtime/streammanager/actions/completion.ts';
+import { finalizeTrackedTask } from '@core/realtime/streammanager/actions/completion.ts';
 import type { StreamTaskRuntimeState } from '@core/realtime/streammanager/actions/internalContracts.ts';
 import { watchTask, type SnapshotChecker } from '@core/realtime/streammanager/actions/taskWatching.ts';
 import type { StreamTaskDebugLogger, StreamTaskSafeInvoker } from '@core/realtime/streammanager/actions/types.ts';
 import type { OperationMetadata, StreamActionResult } from '@core/realtime/streammanager/types.ts';
 import type { StreamActionHandlers } from '@core/types/streamTypes.ts';
-import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
+import { isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
+import { isTerminalTaskStatus } from '@core/tasks/operationPayloads.ts';
 import { isObject } from '@core/typeGuards.ts';
 import { createDeferred } from '@core/runtime/deferred.ts';
 import type { TaskCancellationResponse } from '@core/api/contracts/systemContracts.ts';
@@ -200,7 +201,7 @@ const runAcceptedTaskLifecycle = (options: AcceptedTaskLifecycleOptions): Stream
             const result = await watchResult.finished;
             performance.mark(`soai-audit:watcher-finished:${acceptedTask.taskId}`);
             const trackedTaskMeta = options.state.trackedTasks.get(acceptedTask.taskId) ?? null;
-            const terminalPayload = trackedTaskMeta ? buildTerminalTaskPayload(acceptedTask.taskId, result) : null;
+            const terminalPayload = isJsonObject(result) && isTerminalTaskStatus(toTrimmedString(result['status'])) ? result : null;
             if (trackedTaskMeta && terminalPayload) {
                 finalizeTrackedTask({
                     taskId: acceptedTask.taskId,

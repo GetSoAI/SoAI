@@ -4,13 +4,14 @@
 from __future__ import annotations
 
 import asyncio
-from collections import defaultdict
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import asdict
 from operator import itemgetter
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import StateError
+from core.media.built_in_speech_catalog import BUILT_IN_SPEECH_RUNTIME, find_built_in_speech_model
+from core.models.model_info_fields import is_model_orphaned
 from core.models.protocols import ParameterManagerProtocol
 from core.models.protocols_database import DatabaseModelsProtocol
 from core.models.provider_backing import is_provider_backed_model
@@ -28,13 +29,10 @@ from core.types.json_value import coerce_json_dict
 from core.validation.strings import coerce_optional_trimmed_str
 from models.capabilities.openai_profile_resolution import build_virtual_openai_profile
 from models.catalog import CatalogSnapshot
-from models.context_window_resolution import (
-    resolve_context_windows_for_catalog_snapshot,
-)
+from models.context_window_resolution import resolve_context_windows_for_models
 from models.list_formatting_single_model import (
     format_single_model_for_list,
     get_model_display_name,
-    is_model_orphaned,
 )
 from models.list_formatting_status import get_model_status_message
 
@@ -55,7 +53,11 @@ async def build_formatted_model_list(
     param_manager: ParameterManagerProtocol,
     get_plugin_info_cached: Callable[[str], Awaitable[JSONDict | None]],
 ) -> dict[str, list[JSONDict]]:
-    models_by_plugin: dict[str, list[JSONDict]] = defaultdict(list)
+    model_plugin_names = {
+        plugin_name
+        for model in catalog_snapshot.database_models
+        if (plugin_name := coerce_optional_trimmed_str(model.get("plugin")))
+    }
     runtime_model_map: dict[str, str] = {}
     runtime_identity_state_set = {
         ORCH_STATE_STARTING,
@@ -64,11 +66,7 @@ async def build_formatted_model_list(
         PLUGIN_STATE_PERSISTENT_READY,
         *LOADED_ORCHESTRATOR_STATES,
     }
-    for model in catalog_snapshot.database_models:
-        plugin_name = coerce_optional_trimmed_str(model.get("plugin"))
-        if plugin_name:
-            models_by_plugin[plugin_name].append(model)
-    for plugin_name in models_by_plugin:
+    for plugin_name in model_plugin_names:
         plugin_state_info = catalog_snapshot.plugin_states.get(plugin_name) or {}
         plugin_status = plugin_state_info.get("status")
         details = plugin_state_info.get("details")
@@ -101,7 +99,8 @@ async def build_formatted_model_list(
     hidden_plugins = {
         plugin_name
         for plugin_name in installed_plugin_names
-        if not plugin_state_is_available(
+        if plugin_name != BUILT_IN_SPEECH_RUNTIME
+        and not plugin_state_is_available(
             catalog_snapshot.plugin_states.get(plugin_name) or {},
             provider_backed=False,
         )
@@ -122,20 +121,33 @@ async def build_formatted_model_list(
         if (plugin_name := coerce_optional_trimmed_str(model.get("plugin")))
         and not is_model_orphaned(model)
     }
-    has_custom_map: dict[str, bool] = {}
-    universal_ids: list[str] = []
-    for model in catalog_snapshot.database_models:
-        universal_id_value = model.get("universal_id")
-        if isinstance(universal_id_value, str) and universal_id_value:
-            universal_ids.append(universal_id_value)
-    if universal_ids:
-        with_custom = await database_models.get_universal_ids_with_custom_parameters(universal_ids)
-        custom_set = set(with_custom)
-        has_custom_map = {
-            universal_id: (universal_id in custom_set) for universal_id in universal_ids
-        }
-    context_by_universal_id = await resolve_context_windows_for_catalog_snapshot(
-        catalog_snapshot,
+    visible_models: list[tuple[str, JSONDict]] = []
+    for record in catalog_snapshot.database_models:
+        universal_id_value = record.get("universal_id")
+        if not isinstance(universal_id_value, str) or not universal_id_value:
+            continue
+        plugin_name = coerce_optional_trimmed_str(record.get("plugin"))
+        if (
+            plugin_name
+            and not is_model_orphaned(record)
+            and not plugin_state_is_available(
+                catalog_snapshot.plugin_states.get(plugin_name) or {},
+                provider_backed=is_provider_backed_model(record),
+            )
+            and find_built_in_speech_model(universal_id_value) is None
+        ):
+            continue
+        visible_models.append((universal_id_value, record))
+    custom_model_ids: set[str] = set()
+    if visible_models:
+        custom_model_ids = set(
+            await database_models.get_universal_ids_with_custom_parameters(
+                [universal_id for universal_id, _ in visible_models]
+            )
+        )
+    context_by_universal_id = await resolve_context_windows_for_models(
+        model_rows=[record for _, record in visible_models],
+        provider_map=catalog_snapshot.providers_map,
         database_models=database_models,
         param_manager=param_manager,
     )
@@ -146,21 +158,7 @@ async def build_formatted_model_list(
     }
     grouped_models.update({"virtual": [], "orphaned": []})
     formatted_models_by_universal_id: dict[str, JSONDict] = {}
-    for model_data in catalog_snapshot.database_models:
-        universal_id_value = model_data.get("universal_id")
-        universal_id = universal_id_value if isinstance(universal_id_value, str) else None
-        plugin_name = coerce_optional_trimmed_str(model_data.get("plugin"))
-        provider_backed = is_provider_backed_model(model_data)
-        orphaned = is_model_orphaned(model_data)
-        if not universal_id or (
-            plugin_name
-            and not orphaned
-            and not plugin_state_is_available(
-                catalog_snapshot.plugin_states.get(plugin_name) or {},
-                provider_backed=provider_backed,
-            )
-        ):
-            continue
+    for universal_id, model_data in visible_models:
         formatted_model = format_single_model_for_list(
             model_data,
             catalog_snapshot.plugin_states,
@@ -168,7 +166,7 @@ async def build_formatted_model_list(
             backend_status_map,
             plugin_info_map,
             runtime_model_map,
-            has_custom_map.get(universal_id, False),
+            universal_id in custom_model_ids,
             catalog_snapshot.display_name_map,
         )
         if context_tokens := context_by_universal_id.get(universal_id):

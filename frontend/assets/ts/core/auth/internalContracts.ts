@@ -3,6 +3,8 @@
 
 import type { ApiInterface, AuthCallback, AuthEpochIntentCallback, LoginCallback, SessionInvalidationResult, StateManager, StorageInterface, WebuiUser, WizardStatus } from '@core/auth/types.ts';
 import type { CrossTabRevision } from '@core/crosstab/revision.ts';
+import type { LifecycleScope } from '@core/lifecycle/lifecycleScope.ts';
+import type { SequenceToken } from '@core/concurrency/sequenceToken.ts';
 
 interface AuthManagerStateHandle {
     user: WebuiUser | null;
@@ -10,6 +12,8 @@ interface AuthManagerStateHandle {
     loginCallbacks: LoginCallback[];
     logoutCallbacks: AuthCallback[];
     epochIntentCallbacks: AuthEpochIntentCallback[];
+    authenticationAttempts: LifecycleScope;
+    sessionReadGeneration: SequenceToken;
     stateKey: string;
     stateManager: StateManager | null;
     stateSubscription: (() => void) | null;

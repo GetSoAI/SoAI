@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isObject, isString } from '@core/typeGuards.ts';
-import type { CollectionConfig, HostInterface, LayoutElements, ResolvedCollectionLayout } from '@core/routing/pages/collections/resource/types.ts';
+import type { CollectionConfig, HostInterface, ResolvedCollectionLayout } from '@core/routing/pages/collections/resource/types.ts';
 import { resolveCollectionConfig } from '@core/routing/pages/collections/resource/state.ts';
 
 const getCollectionConfigOrNull = (host: HostInterface): CollectionConfig | null => {
@@ -69,20 +69,6 @@ const getLoadingTargetElement = (pageId: string, host: HostInterface): HTMLEleme
     return element;
 };
 
-const ensureGridElement = (pageId: string, host: HostInterface): HTMLElement => {
-    const grid = getGridElement(pageId, host);
-    if (!grid) {
-        const gridId = resolveGridId(pageId, host) || 'collection grid';
-        throw new Error(`${pageId} requires ${gridId} to be present before continuing`);
-    }
-    return grid;
-};
-
-const resolveLayoutElements = (pageId: string, host: HostInterface): LayoutElements => ({
-    grid: ensureGridElement(pageId, host),
-    emptyState: getEmptyStateElement(pageId, host)
-});
-
 const getFilterBindings = (layout: ResolvedCollectionLayout): Record<string, string> | null => {
     const filters = layout.filters;
     if (!isObject(filters)) {
@@ -98,4 +84,4 @@ const getFilterBindings = (layout: ResolvedCollectionLayout): Record<string, str
     return result;
 };
 
-export { getEmptyStateElement, getFilterBindings, getGridElement, getLoadingTargetElement, resolveGridId, resolveLoadingElement, resolveEmptyStateId, resolveLayoutElements, ensureGridElement };
+export { getEmptyStateElement, getFilterBindings, getGridElement, getLoadingTargetElement, resolveGridId, resolveLoadingElement, resolveEmptyStateId };

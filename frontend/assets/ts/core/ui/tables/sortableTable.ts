@@ -100,12 +100,28 @@ const requireSortableHeaders = (table: Element, contextLabel: string, headerSele
     });
 };
 
+const renderedIndicatorIcons = new WeakMap<HTMLElement, IconName>();
+
+const syncSortableHeaderIndicator = (header: SortableHeaderRef, direction: SortDirection | null, host: SortableIndicatorHost): void => {
+    header.header.classList.toggle('is-active', direction !== null);
+    if (direction === null) {
+        renderedIndicatorIcons.delete(header.indicator);
+        if (header.indicator.hasChildNodes()) header.indicator.replaceChildren();
+    } else {
+        const iconName: IconName = direction === 'asc' ? 'chevron-up' : 'chevron-down';
+        if (renderedIndicatorIcons.get(header.indicator) !== iconName || !header.indicator.hasChildNodes()) {
+            dom.setHTML(header.indicator, host.getIconSync(iconName, { size: 14, strokeWidth: 2.5 }), { escape: false });
+            renderedIndicatorIcons.set(header.indicator, iconName);
+        }
+    }
+    const ariaSort = resolveSortableAriaSortValue(direction ?? 'none');
+    if (header.header.getAttribute('aria-sort') !== ariaSort) header.header.setAttribute('aria-sort', ariaSort);
+};
+
 const updateSortableTableIndicators = (inputArguments: UpdateSortableIndicatorsArguments): void => {
     if (inputArguments.activeColumn === null || inputArguments.activeDirection === null) {
         for (const header of inputArguments.headers) {
-            header.header.classList.remove('is-active');
-            header.indicator.replaceChildren();
-            header.header.setAttribute('aria-sort', 'none');
+            syncSortableHeaderIndicator(header, null, inputArguments.host);
         }
         return;
     }
@@ -121,16 +137,7 @@ const updateSortableTableIndicators = (inputArguments: UpdateSortableIndicatorsA
         throw new Error(`Sortable table is missing active sort column header: ${inputArguments.activeColumn}`);
     }
     for (const header of inputArguments.headers) {
-        const isActive = header.sortKey === inputArguments.activeColumn;
-        header.header.classList.toggle('is-active', isActive);
-        if (isActive) {
-            const iconName: IconName = direction === 'asc' ? 'chevron-up' : 'chevron-down';
-            dom.setHTML(header.indicator, inputArguments.host.getIconSync(iconName, { size: 14, strokeWidth: 2.5 }), { escape: false });
-            header.header.setAttribute('aria-sort', resolveSortableAriaSortValue(direction));
-        } else {
-            header.indicator.replaceChildren();
-            header.header.setAttribute('aria-sort', 'none');
-        }
+        syncSortableHeaderIndicator(header, header.sortKey === inputArguments.activeColumn ? direction : null, inputArguments.host);
     }
 };
 

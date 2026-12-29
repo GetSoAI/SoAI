@@ -4,7 +4,7 @@
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import { isArray } from '@core/typeGuards.ts';
 import { tryParseShellSessionToolResult } from '@features/chat/agent/agentShellSessionResultParsing.ts';
-import { applyWriteStdinResultToShellSession } from '@features/chat/agent/agentShellSessionProjection.ts';
+import { applyWriteStdinResultToShellSession, isShellSessionFollowUpToolName } from '@features/chat/agent/agentShellSessionProjection.ts';
 import { buildAcceptedParentToolCallResult } from '@features/chat/agent/agentSubagentToolResult.ts';
 import { getOrCreateIteration, resolveStartedState, resolveSubagentSpawnProjection } from '@features/chat/agent/agentIterationStateManager.ts';
 import { countAgentTextCodePoints } from '@features/chat/agent/agentTextMetrics.ts';
@@ -132,7 +132,7 @@ const applyToolCallCompleted = (turnState: AgentTurnState, iterationIndex: numbe
             startedAtMs: resolvedStartedAtMs,
             durationMs: treatShellSessionAsRunning ? null : durationMs
         };
-        if (toolName === 'shell_write_stdin' && completionStatus === 'completed') {
+        if (isShellSessionFollowUpToolName(toolName) && completionStatus === 'completed') {
             applyWriteStdinResultToShellSession(turnState, {
                 writeResult: result,
                 sequence,
@@ -157,7 +157,7 @@ const applyToolCallCompleted = (turnState: AgentTurnState, iterationIndex: numbe
         startedAtMs: startedAtMs,
         durationMs: treatShellSessionAsRunning ? null : durationMs
     });
-    if (toolName === 'shell_write_stdin' && completionStatus === 'completed') {
+    if (isShellSessionFollowUpToolName(toolName) && completionStatus === 'completed') {
         applyWriteStdinResultToShellSession(turnState, {
             writeResult: result,
             sequence,
@@ -168,39 +168,4 @@ const applyToolCallCompleted = (turnState: AgentTurnState, iterationIndex: numbe
     return true;
 };
 
-const applyToolCallRunning = (turnState: AgentTurnState, iterationIndex: number, toolCallId: string, sequence: number, startedAtMs: number, durationMs: number): boolean => {
-    const iteration = getOrCreateIteration(turnState, iterationIndex);
-    const existingIndex = iteration.toolCalls.findIndex((entry) => entry.toolCallId === toolCallId);
-    if (existingIndex < 0) {
-        return false;
-    }
-    const existing = iteration.toolCalls[existingIndex];
-    if (!existing) {
-        return false;
-    }
-    if (existing.status !== 'running') {
-        return false;
-    }
-    if (!Number.isFinite(durationMs) || durationMs < 0) {
-        return false;
-    }
-    if (!Number.isFinite(startedAtMs) || startedAtMs < 0) {
-        return false;
-    }
-    const normalizedDurationMs = Math.floor(durationMs);
-    const normalizedStartedAtMs = Math.floor(startedAtMs);
-    let updatedStartedAtMs = false;
-    if (existing.startedAtMs === null) {
-        existing.startedAtMs = normalizedStartedAtMs;
-        updatedStartedAtMs = true;
-    }
-    const previousDurationMs = existing.durationMs;
-    if (previousDurationMs !== null && previousDurationMs >= normalizedDurationMs) {
-        return updatedStartedAtMs;
-    }
-    existing.durationMs = normalizedDurationMs;
-    existing.lastSequence = Math.max(existing.lastSequence, sequence);
-    return true;
-};
-
-export { applyToolCallCompleted, applyToolCallCreated, applyToolCallRunning, applyToolCallStarted };
+export { applyToolCallCompleted, applyToolCallCreated, applyToolCallStarted };

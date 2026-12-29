@@ -13,6 +13,8 @@ import { ensureError } from '@core/errors/coerce.ts';
 import type { CatalogStore } from '@features/catalog/catalogSubscriptionManager.ts';
 
 interface AuthenticatedSessionPresentation {
+    observeWork: (signal: AbortSignal) => void;
+    initializeBrowserPreferences: (signal: AbortSignal) => void;
     resources: Pick<StreamResourceLoader, 'subscribeAutoState'>;
     catalog: Pick<CatalogStore, 'subscribe' | 'isFresh'>;
     updateBackendBadge: (available: boolean) => void;
@@ -65,8 +67,10 @@ const initializeAuthenticatedSessionServices = async (): Promise<void> => {
             )
         );
         if (controller.signal.aborted) return;
+        dependencies.initializeBrowserPreferences(controller.signal);
         requireChatStreamServiceLifecycle().initialize();
         if (controller.signal.aborted) return;
+        dependencies.observeWork(controller.signal);
         await requireChatConversationAttention().initialize();
         if (controller.signal.aborted) return;
         await requireAutomationRunActivityLifecycle().initialize();

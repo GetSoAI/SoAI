@@ -1,11 +1,11 @@
 /* SoAI - Shared realtime handle resource WebSocket event [frontend/assets/ts/core/realtime/streammanager/transport/handleResourceWebSocketEvent.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { CHAT_LIBRARY_EVENT_CONTRACTS } from '@core/realtime/eventcontracts/chatLibraryContracts.ts';
+import { resolveLibraryEventContract } from '@core/realtime/eventcontracts/libraryContracts.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { isLifecycleCancellationError } from '@core/errors/lifecycleCancellation.ts';
-import { HARDWARE, HARDWARE_GPU_CAPABILITIES, HARDWARE_GPU_SLOTS, HARDWARE_GPU_SOAIBENCH_RUNS, HARDWARE_PROCESSES, METRICS, MODELS_LAST_USED, PLUGINS_LAST_USED, POWER_OPERATIONS, PROMPTS, ROUTING, VIRTUAL, WEBUI_CHAT_ACTIVITY } from '@core/realtime/streammanager/resources/ids.ts';
+import { HARDWARE, HARDWARE_GPU_CAPABILITIES, HARDWARE_GPU_SLOTS, HARDWARE_GPU_SOAIBENCH_RUNS, HARDWARE_PROCESSES, METRICS, MODELS_DISCOVERY, MODELS_LAST_USED, PLUGINS_LAST_USED, POWER_OPERATIONS, PROMPTS, ROUTING, VIRTUAL, WEBUI_CHAT_ACTIVITY, WEBUI_MODEL_SETUP } from '@core/realtime/streammanager/resources/ids.ts';
 import type { ResourceEntry, ResourceUpdateOutcome } from '@core/realtime/streammanager/types.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 import { hasOwn, isArray, isObject } from '@core/typeGuards.ts';
@@ -29,6 +29,7 @@ interface RecoverResourceWebSocketEventOptions {
     raw: JsonValue;
     resourcesForEventType: readonly string[];
     handledResources: ReadonlySet<string>;
+    interruptActiveAttempt?: boolean;
     getResource: HandleResourceWebSocketEventOptions['getResource'];
     notifyResource?: HandleResourceWebSocketEventOptions['notifyResource'];
     startResource: HandleResourceWebSocketEventOptions['startResource'];
@@ -65,7 +66,7 @@ const recoverUnappliedResources = (options: RecoverResourceWebSocketEventOptions
             });
             continue;
         }
-        resource.reconciler.invalidate('websocket-recovery');
+        resource.reconciler.invalidate('websocket-recovery', { interruptActiveAttempt: options.interruptActiveAttempt !== false });
         options.notifyResource?.(resourceName, 'websocket-recovery', options.raw);
         const hasRecoveryTransport = resource.config.websocketOnly || resource.config.fetch !== null;
         if (!hasRecoveryTransport) {
@@ -91,14 +92,14 @@ const handleResourceWebSocketEvent = (options: HandleResourceWebSocketEventOptio
     const { module, eventType, payload, resourcesForEventType, getResource, updateResource, notifyResource, startResource } = options;
 
     const updatedResources = new Set<string>();
-    if (eventType === WEBSOCKET_EVENT_TYPES.MEMORY_LIBRARY_CHANGED || eventType === WEBSOCKET_EVENT_TYPES.CHAT_PRESET_LIBRARY_CHANGED) {
-        const contract = eventType === WEBSOCKET_EVENT_TYPES.MEMORY_LIBRARY_CHANGED ? CHAT_LIBRARY_EVENT_CONTRACTS.memoryChanged : CHAT_LIBRARY_EVENT_CONTRACTS.presetsChanged;
+    const libraryContract = resolveLibraryEventContract(eventType);
+    if (libraryContract !== null) {
         try {
-            contract.decode(payload);
+            libraryContract.decode(payload);
         } catch (error) {
-            errorHandler.warn(module, 'Rejected malformed chat library invalidation', ensureError(error));
+            errorHandler.warn(module, 'Rejected malformed library invalidation', ensureError(error));
         }
-        recoverUnappliedResources({ module, raw: payload, resourcesForEventType, handledResources: updatedResources, getResource, notifyResource, startResource });
+        recoverUnappliedResources({ module, raw: payload, resourcesForEventType, handledResources: updatedResources, interruptActiveAttempt: false, getResource, notifyResource, startResource });
         return;
     }
 
@@ -158,6 +159,20 @@ const handleResourceWebSocketEvent = (options: HandleResourceWebSocketEventOptio
         applyPushedResource({ name: WEBUI_CHAT_ACTIVITY, payload, raw: payload, updatedResources, updateResource });
     }
 
+    if (eventType === WEBSOCKET_EVENT_TYPES.INITIAL_MODEL_SETUP_COMPLETED) {
+        applyPushedResource({ name: WEBUI_MODEL_SETUP, payload, raw: payload, updatedResources, updateResource });
+    }
+
+    if (eventType === WEBSOCKET_EVENT_TYPES.MODEL_DISCOVERY_CHANGED) {
+        const discovery = getResource(MODELS_DISCOVERY);
+        if (!discovery || !hasResourceDemand(discovery)) return;
+        if (discovery.reconciler.snapshot.authoritativeSource === null) {
+            discovery.reconciler.invalidate('discovery-before-snapshot', { interruptActiveAttempt: false });
+            return;
+        }
+        applyPushedResource({ name: MODELS_DISCOVERY, payload: payload['payload'] ?? null, raw: payload, updatedResources, updateResource });
+    }
+
     if (eventType === WEBSOCKET_EVENT_TYPES.MODEL_LAST_USED_CHANGED) {
         applyPushedResource({
             name: MODELS_LAST_USED,
@@ -186,7 +201,7 @@ const handleResourceWebSocketEvent = (options: HandleResourceWebSocketEventOptio
         });
     }
 
-    recoverUnappliedResources({ module, raw: payload, resourcesForEventType, handledResources: updatedResources, getResource, notifyResource, startResource });
+    recoverUnappliedResources({ module, raw: payload, resourcesForEventType, handledResources: updatedResources, interruptActiveAttempt: false, getResource, notifyResource, startResource });
 };
 
 export { handleResourceWebSocketEvent, recoverMalformedResourceWebSocketEvent };

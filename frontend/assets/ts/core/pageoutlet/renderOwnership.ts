@@ -93,6 +93,10 @@ class PageOutletRenderOwnership {
         this.#superseded = { page, settle };
     }
 
+    retainMounted(page: PageInstance | null, host: Pick<PageHostInstance, 'getCurrent'>): void {
+        if (page !== null && host.getCurrent()?.instance === page) this.retainSuperseded(page);
+    }
+
     clearSuperseded(): void {
         this.#superseded = null;
     }
@@ -235,7 +239,7 @@ class PageOutletRenderOwnership {
         if (active) this.cancel(active.token, reason);
     }
 
-    cancelRender(reason: string, host: PageHostInstance | null, visual: { cancel(): void } | null): void {
+    cancelRender(reason: string, host: PageHostInstance | null, visual: { cancel(token: symbol | null, hasCurrentPage: boolean): void } | null): void {
         if (this.isCommitting()) return;
         const active = this.#active;
         const prepared = host?.captureCancellation(reason, 'prepared');
@@ -244,9 +248,10 @@ class PageOutletRenderOwnership {
         if (!this.#active) {
             const superseded = this.#superseded;
             this.#superseded = null;
-            const settled = superseded !== null && superseded.page === host?.getCurrent()?.instance;
+            const currentPage = host?.getCurrent()?.instance ?? null;
+            const settled = superseded !== null && superseded.page === currentPage;
             if (settled) runCleanupStepCollectingFailure(() => superseded.settle?.(), failures);
-            if (!this.#active) runCleanupStepCollectingFailure(() => visual?.cancel(), failures);
+            if (!this.#active) runCleanupStepCollectingFailure(() => visual?.cancel(null, currentPage !== null), failures);
             if (settled && !this.#active) runCleanupStepCollectingFailure(() => host?.allowReveal(), failures);
         }
         runCleanupStepCollectingFailure(() => prepared?.cancel(), failures);

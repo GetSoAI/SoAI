@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { getWindow } from '@core/environment/public.ts';
+import { INTERFACE_SCALE_CHANGED_EVENT } from '@core/layout/interfaceScale.ts';
+import { observeTextFitSizes } from '@core/layout/textFitting.ts';
 import { applyAdaptiveNumbers } from '@core/ui/adaptiveNumber.ts';
 import { openMetricsAdvancedModal } from '@features/metrics/public.ts';
 import { METRICS_ACTION_EXPORT, METRICS_ACTION_HISTORY_RETRY, METRICS_ACTION_MORE, METRICS_ACTION_REQUEST_DISTRIBUTION_SOURCE_TOGGLE, METRICS_ACTION_SORT, type MetricsActionId } from '@pages/metrics/actions.ts';
@@ -74,6 +76,11 @@ const setupMetricsPageUiEffects = (host: MetricsPageEventHost, signal: AbortSign
     };
 
     win.addEventListener('resize', scheduleAdaptiveNumbers, { signal });
+    win.addEventListener(INTERFACE_SCALE_CHANGED_EVENT, scheduleAdaptiveNumbers, { signal });
+    win.addEventListener('soai:localization:changed', scheduleAdaptiveNumbers, { signal });
+    win.addEventListener('themeChanged', scheduleAdaptiveNumbers, { signal });
+    ui.root.ownerDocument.fonts?.addEventListener('loadingdone', scheduleAdaptiveNumbers, { signal });
+    observeTextFitSizes(ui.root, '.ui-adaptive-number', () => applyAdaptiveNumbers(ui.root), signal);
     signal.addEventListener(
         'abort',
         () => {

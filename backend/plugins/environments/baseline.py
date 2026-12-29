@@ -18,15 +18,19 @@ __all__ = (
 )
 
 WORKER_BASELINE_PACKAGE_NAMES_RAW: tuple[str, ...] = (
+    "beautifulsoup4",
     "dnspython",
     "filelock",
     "httpx",
     "httpx2",
+    "markdown-it-py",
+    "mdurl",
     "psutil",
     "pydantic",
+    "soupsieve",
     "typing-extensions",
-    "zstandard",
 )
+SDK_RUNTIME_PACKAGE_NAMES = ("backports-zstd",)
 
 
 def read_plugin_worker_baseline_package_names() -> tuple[str, ...]:
@@ -35,7 +39,7 @@ def read_plugin_worker_baseline_package_names() -> tuple[str, ...]:
 
 def read_plugin_worker_baseline_requirements() -> tuple[str, ...]:
     requirements_path = os.path.join(get_repo_root(), "requirements.txt")
-    baseline_names = read_plugin_worker_baseline_package_names()
+    baseline_names = (*read_plugin_worker_baseline_package_names(), *SDK_RUNTIME_PACKAGE_NAMES)
     selected: dict[str, str] = {}
     with open_text(requirements_path, encoding="utf-8") as handle:
         for line in handle:

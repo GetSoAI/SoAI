@@ -2,10 +2,28 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer foundations {
+    @property --page-header-anchor-offset {
+        syntax: '<length>';
+        inherits: false;
+        initial-value: 0;
+    }
+
+    @property --page-header-content-gap {
+        syntax: '<length>';
+        inherits: false;
+        initial-value: 0;
+    }
+
     @property --page-header-sticky-offset {
         syntax: '<length>';
         inherits: false;
         initial-value: 0;
+    }
+
+    @property --header-height {
+        syntax: '<length>';
+        inherits: true;
+        initial-value: 59px;
     }
 
     @property --layout-top-offset {
@@ -20,9 +38,46 @@
         initial-value: 0;
     }
 
+    @property --layout-section-room {
+        syntax: '<length>';
+        inherits: true;
+        initial-value: 0;
+    }
+
+    @property --ui-viewport-width-unit {
+        syntax: '<length>';
+        inherits: true;
+        initial-value: 0;
+    }
+
+    @property --ui-viewport-height-unit {
+        syntax: '<length>';
+        inherits: true;
+        initial-value: 0;
+    }
+
+    @property --ui-viewport-small-height-unit {
+        syntax: '<length>';
+        inherits: true;
+        initial-value: 0;
+    }
+
+    @property --ui-viewport-dynamic-height-unit {
+        syntax: '<length>';
+        inherits: true;
+        initial-value: 0;
+    }
+
     :root {
+        --layout-tool-output-max-height: 120px;
+        --layout-hardware-widget-width: 250px;
+        --layout-hardware-widget-height: 250px;
+        --layout-chat-plan-menu-width: 28rem;
+        --layout-chat-plan-menu-max-height: 20rem;
+        --layout-chat-header-padding: 10px;
         --ui-scale: 1;
         --ui-scale-inverse: 1;
+        --ui-scaled-pixel-grid: 1px;
         --ui-viewport-width-unit: calc(1vw / var(--ui-scale));
         --ui-viewport-height-unit: calc(1vh / var(--ui-scale));
         --ui-viewport-small-height-unit: calc(1svh / var(--ui-scale));
@@ -31,7 +86,9 @@
         --ui-safe-area-inset-right: calc(env(safe-area-inset-right, 0) / var(--ui-scale));
         --ui-safe-area-inset-bottom: calc(env(safe-area-inset-bottom, 0) / var(--ui-scale));
         --ui-safe-area-inset-left: calc(env(safe-area-inset-left, 0) / var(--ui-scale));
-        --header-height: 60px;
+        --header-height: round(59px, var(--ui-scaled-pixel-grid));
+        --layout-header-padding-block: 11px;
+        --layout-header-action-inset: var(--space-6);
         --header-menu-gap: 3px;
         --header-menu-inset-inline-start: calc(var(--space-2) + var(--sidebar-collapsed-icon-button-margin-inline-start));
         --header-menu-inset-block-start: calc((var(--header-height) - var(--border-width-1) - var(--icon-button-size)) / 2);
@@ -45,14 +102,21 @@
         --layout-bottom-safe-padding-extended: calc(var(--layout-bottom-safe-padding) + var(--space-5));
         --content-overlay: 0;
         --grid-columns: 1;
-        --cell-height: 533px;
         --header-stats-columns: 1;
         --collection-enter-delay: 0ms;
         --chat-text-scale: 1;
         --chat-widescreen-backdrop-filter: brightness(0.8);
         --chat-assistant-activity-leading-index-font-size: 10px;
         --logs-font-size: 0.75rem;
+        --layout-pane-divider-hit-width: var(--space-5);
+        --layout-pane-divider-coarse-hit-width: max(var(--space-6), var(--layout-pane-divider-hit-width));
+        --layout-header-separator-opacity: 1;
+        --page-pane-header-separator-opacity: 1;
         --sidebar-width: 180px;
+        --search-landing-viewport-inset: 0;
+        --search-landing-viewport-height: 100%;
+        --sidebar-compact-width: 240px;
+        --sidebar-width-expanded: var(--sidebar-width);
         --sidebar-collapsed-width: 60px;
         --sidebar-border-inline-start-width: 1px;
         --sidebar-border-inline-end-width: 1px;
@@ -68,9 +132,14 @@
         --header-fold-duration: 280ms;
         --header-fold-easing: cubic-bezier(0.32, 0, 0.23, 1);
         --page-header-sticky-offset: 0;
-        --sidebar-viewing-icon-color: var(--text-primary);
         --sidebar-viewing-border-color: var(--ui-button-border-hover);
         --sidebar-viewing-bg: color-mix(in srgb, var(--accent-primary) 12%, var(--glass-underlay-surface));
+    }
+
+    @container ui-viewport (width <= 768px) {
+        :is(.app-container, [data-section], [data-page-scope]) {
+            --layout-header-action-inset: var(--space-5);
+        }
     }
 
     :root[data-interface-scale='50'] {

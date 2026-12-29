@@ -3,6 +3,7 @@
 
 import type { LogEntry } from '@core/logvalidation/types.ts';
 import { dom } from '@core/dom/dom.ts';
+import { getComputedStyleStrict } from '@core/environment/public.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { formatUtcLogTimestamp } from '@core/localization/public.ts';
 import type { NotificationType } from '@core/ui/notifications/types.ts';
@@ -46,6 +47,7 @@ const resolveSelectedLogRows = (root: Element, selection: Selection): HTMLElemen
         if (!(candidate instanceof HTMLElement)) {
             continue;
         }
+        if (getComputedStyleStrict(candidate).display === 'none') continue;
         for (let rangeIndex = 0; rangeIndex < selection.rangeCount; rangeIndex += 1) {
             if (selection.getRangeAt(rangeIndex).intersectsNode(candidate)) {
                 selectedRows.push(candidate);

@@ -3,7 +3,8 @@
 
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import { resolve, resolveAll } from '@core/dom/dom.ts';
-import { syncAttributeValue, syncTextContent } from '@core/dom/patching.ts';
+import { setPresenceHidden } from '@core/animations/presence/public.ts';
+import { syncTextContent } from '@core/dom/patching.ts';
 import { resolveModelTypeLabel } from '@core/models/modelTypeLabel.ts';
 import { isHTMLElement } from '@core/typeGuards.ts';
 import type { ModelData } from '@core/types/modelTypes.ts';
@@ -26,11 +27,9 @@ const applyActivityModeLabel = (activity: HTMLElement, model: ModelData | null):
     }
     const separatorDot = resolve(ACTIVITY_SEPARATOR_DOT_SELECTOR, activity);
     const label = resolveModelTypeLabel(model);
-    syncTextContent(modeText, label ?? '');
-    syncAttributeValue(modeRoot, 'hidden', label === null ? '' : null);
-    if (isHTMLElement(separatorDot)) {
-        syncAttributeValue(separatorDot, 'hidden', label === null ? '' : null);
-    }
+    if (label !== null) syncTextContent(modeText, label);
+    setPresenceHidden(modeRoot, label === null);
+    if (isHTMLElement(separatorDot)) setPresenceHidden(separatorDot, label === null);
 };
 
 const applyActivityStatusLed = (activity: HTMLElement, model: ModelData | null, statusManager: { normalizeStatus(status: JsonValue): string }): void => {

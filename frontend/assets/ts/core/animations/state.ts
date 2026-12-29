@@ -4,9 +4,9 @@
 import { HeaderScrollInput, type HeaderScrollInputDirection } from '@core/animations/headerScrollInput.ts';
 import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
 import { dom } from '@core/dom/dom.ts';
-import { dispatchCustomEvent, getCancelAnimationFrame, getRequestAnimationFrame } from '@core/environment/public.ts';
+import { dispatchCustomEvent, getCancelAnimationFrame, getComputedStyleStrict, getRequestAnimationFrame } from '@core/environment/public.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
-import { HYSTERESIS_BUFFER, PAGE_HEADER_STATE_CHANGED_EVENT, PAGE_HEADER_STICKY_OFFSET_PROPERTY, SCROLL_THRESHOLD } from '@core/animations/constants.ts';
+import { HYSTERESIS_BUFFER, PAGE_HEADER_STATE_CHANGED_EVENT, PAGE_HEADER_STICKY_OFFSET_CONSUMER_SELECTOR, PAGE_HEADER_STICKY_OFFSET_PROPERTY, SCROLL_THRESHOLD } from '@core/animations/constants.ts';
 import { type HeaderState } from '@core/animations/types.ts';
 
 class HeaderAnimator {
@@ -61,6 +61,13 @@ class HeaderAnimator {
 
                 const delta = scrollTop - this.lastScroll;
 
+                if (scrollTop <= 0) {
+                    this.reveal();
+                    this.lastScroll = scrollTop;
+                    this.rafId = null;
+                    return;
+                }
+
                 if (this.#scrollDirection === null || (this.#scrollDirection === 'up' && delta >= 0) || (this.#scrollDirection === 'down' && delta <= 0)) {
                     this.lastScroll = scrollTop;
                     this.rafId = null;
@@ -93,6 +100,7 @@ class HeaderAnimator {
         this.resources.addEventListener(this.container, 'scroll', this.handleScroll, { passive: true });
         this.resources.addEventListener(this.header, 'focusin', () => this.reveal());
         this.observer?.observe(this.header, { box: 'border-box' });
+        this.observer?.observe(this.container, { box: 'border-box' });
 
         if (this.autoHideEnabled) {
             this.applyState('EXTENDED', true);
@@ -134,11 +142,11 @@ class HeaderAnimator {
         }
     }
 
-    reveal(): void {
+    readonly reveal = (): void => {
         this.#scrollInput?.clearScrollDirection();
         this.#scrollDirection = null;
         if (this.autoHideEnabled) this.applyState('EXTENDED');
-    }
+    };
 
     setScrollTopWithoutReaction(scrollTop: number): void {
         if (!Number.isFinite(scrollTop)) {
@@ -179,11 +187,11 @@ class HeaderAnimator {
 
     #syncStickyOffset(): void {
         if (!this.container || !this.header) return;
-        const headerCoversContent = this.header.classList.contains('is-floating') && this.state !== 'FOLDED';
+        const headerCoversContent = getComputedStyleStrict(this.header).position === 'sticky' && this.state !== 'FOLDED';
         const stickyOffset = headerCoversContent ? this.headerHeight : 0;
         if (stickyOffset === this.#stickyOffset) return;
         this.#stickyOffset = stickyOffset;
-        dom.setStyle(this.container, PAGE_HEADER_STICKY_OFFSET_PROPERTY, `${stickyOffset}px`);
+        if (this.container.matches(PAGE_HEADER_STICKY_OFFSET_CONSUMER_SELECTOR)) dom.setStyle(this.container, PAGE_HEADER_STICKY_OFFSET_PROPERTY, `${stickyOffset}px`);
     }
 
     #removeStateClasses(): void {
@@ -215,6 +223,7 @@ class HeaderAnimator {
             dom.setStyle(this.header, 'transform', null);
         }
         if (this.container) {
+            this.observer?.unobserve(this.container);
             dom.setStyle(this.container, PAGE_HEADER_STICKY_OFFSET_PROPERTY, null);
         }
         this.#stickyOffset = null;

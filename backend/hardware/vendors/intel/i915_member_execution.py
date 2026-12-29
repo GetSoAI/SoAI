@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import os
 from dataclasses import replace
 from typing import Literal
 
@@ -26,9 +25,10 @@ from hardware.gpu_tuning.native_control_results import (
     build_native_member_result,
     build_native_query_failure_invocation,
 )
-from hardware.vendors.intel.i915_frequency import (
-    I915FrequencyState,
-    read_i915_frequency_pair,
+from hardware.vendors.intel.i915_controls import (
+    I915Control,
+    i915_control_members,
+    read_i915_control,
 )
 
 __all__ = (
@@ -45,29 +45,16 @@ def preflight_i915_control_record(
 ) -> tuple[GPUControlPreflightRejection | None, tuple[Exception, ...]]:
     try:
         members = tuple(member for member in record.members if member.backend == "intel_i915")
-        if len(members) != 2:
-            raise ValidationError(
-                "i915 preflight requires its complete configured GT0 frequency footprint."
-            )
-        maximum = tuple(item for item in members if item.member_id == "frequency:max")
-        if len(maximum) != 1:
-            raise ValidationError("i915 preflight requires its actual maximum endpoint.")
-        member = maximum[0]
-        state, _, observations = read_i915_frequency_pair(
-            record, prepared.target, member, goal=goal
-        )
-        _require_i915_goal(state, member, goal)
-        if not observations[1].target_matched and not state.writable:
-            raise PermissionError("i915 configured maximum is not writable.")
-        if goal == "requested" and (
-            not observations[0].target_matched
-            or state.maximum_mhz
-            not in (
-                member.original_value,
-                member.requested_value,
-            )
-        ):
-            raise StateError("i915 configured maximum changed before its prepared request.")
+        footprints = {member.field: i915_control_members(record, member) for member in members}
+        if not footprints or sum(map(len, footprints.values())) != len(members):
+            raise ValidationError("i915 preflight requires its complete configured footprint.")
+        for footprint in footprints.values():
+            member = footprint[-1]
+            control, _, observations = read_i915_control(record, prepared.target, member, goal=goal)
+            _require_i915_goal(control, member, goal)
+            if not observations[-1].target_matched and not control.writable:
+                raise PermissionError("i915 configured limit is not writable.")
+            _require_unchanged_request(control, member, observations, goal)
     except HANDLED_RUNTIME_EXCEPTIONS as exception:
         return GPUControlPreflightRejection(
             "native_state_changed", "i915 configured physical goal is unavailable."
@@ -76,14 +63,31 @@ def preflight_i915_control_record(
 
 
 def _require_i915_goal(
-    state: I915FrequencyState,
+    control: I915Control,
     member: GPURecoveryMember,
     goal: Literal["requested", "original"],
 ) -> int:
     desired = member.original_value if goal == "original" else member.requested_value
-    if not is_strict_int(desired) or not state.minimum_mhz <= desired <= state.upper_bound_mhz:
+    if (
+        not is_strict_int(desired)
+        or desired < control.minimum
+        or (control.maximum is not None and desired > control.maximum)
+    ):
         raise ValidationError("i915 configured goal conflicts with its actual native bounds.")
     return desired
+
+
+def _require_unchanged_request(
+    control: I915Control,
+    member: GPURecoveryMember,
+    observations: tuple[NativeMemberObservation, ...],
+    goal: Literal["requested", "original"],
+) -> None:
+    if goal == "requested" and (
+        any(not preserved.target_matched for preserved in observations[:-1])
+        or control.configured[-1] not in (member.original_value, member.requested_value)
+    ):
+        raise StateError("i915 configured limit changed before its prepared request.")
 
 
 def invoke_i915_prepared_member(
@@ -95,15 +99,8 @@ def invoke_i915_prepared_member(
     *,
     goal: Literal["requested", "original"],
 ) -> GPUControlMemberInvocation:
-    footprint = tuple(
-        item
-        for endpoint in ("frequency:min", "frequency:max")
-        for item in record.members
-        if item.backend == "intel_i915" and item.member_id == endpoint
-    )
-    if len(footprint) != 2 or member not in footprint:
-        raise ValidationError("i915 invocation requires its exact complete GT0 footprint.")
-    maximum_member = footprint[1]
+    footprint = i915_control_members(record, member)
+    actuated = footprint[-1]
     unattempted = GPUControlMemberInvocation(
         prepared,
         tuple(GPUControlMemberResult(item, None, None, None) for item in footprint),
@@ -113,17 +110,10 @@ def invoke_i915_prepared_member(
     if token.thread_event.is_set():
         return unattempted
     try:
-        before, _, observations = read_i915_frequency_pair(
-            record, prepared.target, member, goal=goal
-        )
-        desired = _require_i915_goal(before, maximum_member, goal)
-        if goal == "requested" and (
-            not observations[0].target_matched
-            or before.maximum_mhz
-            not in (maximum_member.original_value, maximum_member.requested_value)
-        ):
-            raise StateError("i915 configured frequency changed before its prepared request.")
-        if observations[1].target_matched:
+        before, _, observations = read_i915_control(record, prepared.target, member, goal=goal)
+        desired = _require_i915_goal(before, actuated, goal)
+        _require_unchanged_request(before, actuated, observations, goal)
+        if observations[-1].target_matched:
             outcomes = tuple(
                 build_native_member_result(
                     item,
@@ -136,7 +126,7 @@ def invoke_i915_prepared_member(
             )
             return GPUControlMemberInvocation(prepared, outcomes, (), False)
         if not before.writable:
-            raise PermissionError("i915 configured maximum is not writable.")
+            raise PermissionError("i915 configured limit is not writable.")
     except HANDLED_RUNTIME_EXCEPTIONS as exception:
         return build_native_query_failure_invocation(prepared, footprint, exception, goal)
     if token.thread_event.is_set():
@@ -144,25 +134,11 @@ def invoke_i915_prepared_member(
     for item in footprint:
         prepared = recovery.before_effect(prepared, recovery_member_key(item))
     try:
-        state, _, _ = read_i915_frequency_pair(record, prepared.target, member, goal=goal)
-        _require_i915_goal(state, maximum_member, goal)
-        if not state.writable:
-            raise PermissionError("i915 configured maximum became unwritable before effect.")
-        if (
-            state.card_directory,
-            state.device_directory,
-            state.gt_directory,
-            state.minimum_mhz,
-            state.maximum_mhz,
-            state.upper_bound_mhz,
-        ) != (
-            before.card_directory,
-            before.device_directory,
-            before.gt_directory,
-            before.minimum_mhz,
-            before.maximum_mhz,
-            before.upper_bound_mhz,
-        ):
+        control, _, _ = read_i915_control(record, prepared.target, member, goal=goal)
+        _require_i915_goal(control, actuated, goal)
+        if not control.writable:
+            raise PermissionError("i915 configured limit became unwritable before effect.")
+        if control != before:
             raise StateError("i915 physical mapping or configured bounds changed before effect.")
     except HANDLED_RUNTIME_EXCEPTIONS as exception:
         return GPUControlMemberInvocation(
@@ -179,19 +155,17 @@ def invoke_i915_prepared_member(
     failures: list[Exception] = []
     failure: str | None = None
     try:
-        with open_text(
-            os.path.join(state.gt_directory, "rps_max_freq_mhz"), mode="w", encoding="utf-8"
-        ) as handle:
+        with open_text(control.path, mode="w", encoding="utf-8") as handle:
             text = f"{desired}\n"
             if handle.write(text) != len(text):
-                raise StateError("i915 maximum write did not consume its complete requested value.")
+                raise StateError("i915 limit write did not consume its complete requested value.")
             handle.flush()
     except HANDLED_RUNTIME_EXCEPTIONS as exception:
         failures.append(exception)
         failure = "native_control_failed"
     readback: tuple[NativeMemberObservation, ...] = ()
     try:
-        _, _, readback = read_i915_frequency_pair(record, prepared.target, member, goal=goal)
+        _, _, readback = read_i915_control(record, prepared.target, member, goal=goal)
     except HANDLED_RUNTIME_EXCEPTIONS as exception:
         failures.append(exception)
         failure = "native_query_failed"
@@ -208,10 +182,11 @@ def invoke_i915_prepared_member(
     outcomes = tuple(completed)
     if goal == "requested" and failure is None and readback and readback[0].target_matched:
         outcomes = (
-            replace(
-                outcomes[0], recovery_member=replace(outcomes[0].recovery_member, changed=False)
+            *(
+                replace(item, recovery_member=replace(item.recovery_member, changed=False))
+                for item in outcomes[:-1]
             ),
-            outcomes[1],
+            outcomes[-1],
         )
     return GPUControlMemberInvocation(
         prepared, outcomes, tuple(failures), token.thread_event.is_set()

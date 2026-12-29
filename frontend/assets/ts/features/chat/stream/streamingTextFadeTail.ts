@@ -1,21 +1,9 @@
 /* SoAI - Diff-aware streaming text fade tail wrapping [frontend/assets/ts/features/chat/stream/streamingTextFadeTail.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { collectTextNodes } from '@core/dom/textNodes.ts';
 import { createHtmlFragment } from '@core/dom/html.ts';
-import { appendWordGroupNode, isInsideSkippedAncestor, splitTextIntoWordGroups } from '@features/chat/stream/streamingTextFadeWrap.ts';
-
-const collectFadeTailTextNodes = (root: ParentNode, doc: Document): Text[] => {
-    const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    const nodes: Text[] = [];
-    let currentNode: Node | null = walker.nextNode();
-    while (currentNode !== null) {
-        if (currentNode instanceof Text) {
-            nodes.push(currentNode);
-        }
-        currentNode = walker.nextNode();
-    }
-    return nodes;
-};
+import { appendRevealRunNodes, isInsideSkippedAncestor } from '@features/chat/stream/streamingTextFadeWrap.ts';
 
 const resolveCommonWordBoundary = (existingText: string, nextText: string): number => {
     const limit = Math.min(existingText.length, nextText.length);
@@ -35,8 +23,7 @@ const resolveCommonWordBoundary = (existingText: string, nextText: string): numb
 
 const wrapTextNodeTailRange = (textNode: Text, localBoundary: number, doc: Document): void => {
     const data = textNode.data;
-    const groups = splitTextIntoWordGroups(data.slice(localBoundary));
-    if (groups.length === 0) {
+    if (localBoundary >= data.length) {
         return;
     }
     const fragment = doc.createDocumentFragment();
@@ -44,15 +31,13 @@ const wrapTextNodeTailRange = (textNode: Text, localBoundary: number, doc: Docum
     if (prefix.length > 0) {
         fragment.appendChild(doc.createTextNode(prefix));
     }
-    for (const group of groups) {
-        appendWordGroupNode(fragment, doc, group);
-    }
+    appendRevealRunNodes(fragment, doc, data.slice(localBoundary));
     textNode.replaceWith(fragment);
 };
 
-const wrapFragmentTailFromBoundary = (root: ParentNode, doc: Document, boundary: number): void => {
+const wrapFragmentTailFromBoundary = (root: HTMLElement, doc: Document, boundary: number): void => {
     let offset = 0;
-    for (const textNode of collectFadeTailTextNodes(root, doc)) {
+    for (const textNode of collectTextNodes(root)) {
         const start = offset;
         offset += textNode.data.length;
         if (offset <= boundary) {

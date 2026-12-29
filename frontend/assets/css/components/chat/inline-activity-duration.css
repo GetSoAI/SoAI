@@ -7,7 +7,7 @@
             opacity: 0;
             max-inline-size: 0;
             min-inline-size: 0;
-            margin-inline-start: calc(-1 * var(--space-2));
+            margin-inline-end: calc(-1 * var(--space-2));
             transform: translateX(calc((-0.45rem) * var(--dir-sign)));
         }
 
@@ -15,7 +15,7 @@
             opacity: 1;
             max-inline-size: calc(var(--inline-activity-duration-reserve) * 1ch);
             min-inline-size: calc(var(--inline-activity-duration-reserve) * 1ch);
-            margin-inline-start: 0;
+            margin-inline-end: 0;
             transform: translateX(0);
         }
     }
@@ -29,6 +29,7 @@
         font-variant-numeric: tabular-nums;
         flex-shrink: 0;
         align-self: center;
+        margin-inline-start: auto;
         line-height: var(--line-height-compact);
         text-align: end;
         white-space: nowrap;

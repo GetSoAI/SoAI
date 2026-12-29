@@ -37,24 +37,6 @@
         flex-wrap: wrap;
     }
 
-    :where([data-section='plugins'], [data-page-scope='plugins']) .plugins-list-title {
-        display: block;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']) .plugins-list-description {
-        display: block;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        color: var(--text-secondary);
-        font-size: var(--font-size-caption-plus);
-    }
-
     :where([data-section='plugins'], [data-page-scope='plugins']) .plugins-list-status .ui-collection-card__toggle {
         width: auto;
     }
@@ -71,39 +53,6 @@
 
     :where([data-section='plugins'], [data-page-scope='plugins']) .plugins-list-row:is(.is-disabled, [data-circuit-breaker='active'], [data-status='BACKEND_NOT_INSTALLED'], [data-status='BACKEND_INSTALLING'], [data-status='BACKEND_UPDATING'], [data-status='INSTALL_ERROR'], [data-status='LOAD_ERROR'], [data-status='UPDATE_ERROR'], [data-status='BACKEND_UNINSTALL_ERROR'], [data-status='DELETE_ERROR'], [data-status='NOT_DETECTED'], [data-status='ABSENT'], [data-status='REMOVING_BACKEND'], [data-status='DELETING'], [data-status='INCOMPATIBLE']) :is(.plugins-list-cell-main, .plugins-list-title-row, .plugins-list-title, .plugins-list-status, .ui-collection-card__toggle, .plugin-enable-label, .ui-collection-list__status, .ui-collection-list__actions) {
         visibility: visible;
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']).page-scrollable[data-view-mode='list']:has(.ui-collection-list) {
-        min-height: calc(var(--layout-content-height) + var(--layout-top-offset));
-        height: calc(var(--layout-content-height) + var(--layout-top-offset));
-        overflow: hidden;
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']).page-scrollable[data-view-mode='list']:has(.ui-collection-list) .page-content-area--card-grid {
-        flex: 1 1 auto;
-        min-height: 0;
-        overflow: hidden;
-        padding-bottom: calc(var(--layout-container-padding) + var(--ui-safe-area-inset-bottom));
-        scroll-padding-bottom: calc(var(--layout-container-padding) + var(--ui-safe-area-inset-bottom));
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']).page-scrollable[data-view-mode='list']:has(.ui-collection-list) .page-content-area--card-grid > .ui-collection-grid {
-        display: none;
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']).page-scrollable[data-view-mode='list']:has(.ui-collection-list) .page-content-area--card-grid > .ui-collection-list {
-        display: flex;
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']).page-scrollable[data-view-mode='list'] .ui-collection-list .ui-collection-list__table tbody tr {
-        position: static;
-        min-height: 0;
-        background: var(--surface-collection-row-background);
-        box-shadow: none;
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']).page-scrollable[data-view-mode='list'] .ui-collection-list .ui-collection-list__table tbody tr[data-action] {
-        cursor: pointer;
     }
 
     :where([data-section='plugins'], [data-page-scope='plugins']).page-scrollable[data-view-mode='list']:has(.ui-collection-list) .ui-collection-list__state .toggle-switch {

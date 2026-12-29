@@ -10,8 +10,9 @@ interface OpenAICapabilityRequirement {
     reason: string;
 }
 
-const resolveOpenAICapabilityRequirement = (category: OpenAICapabilityOverrideCategory, token: string): OpenAICapabilityRequirement | null => {
+const resolveOpenAICapabilityRequirement = (category: OpenAICapabilityOverrideCategory, token: string, declaredImageEdit: boolean = false): OpenAICapabilityRequirement | null => {
     if (category === 'responses_features') return { category: 'endpoints', token: 'responses', reason: i18n.t('modelDetail.cards.capabilities.lockedReasons.requiresResponses') };
+    if (category === 'image_features' && token === 'image_edits' && declaredImageEdit) return { category: 'modalities', token: 'vision', reason: i18n.t('modelDetail.cards.capabilities.lockedReasons.requiresVision') };
     if (category === 'image_features') return { category: 'endpoints', token: 'images', reason: i18n.t('modelDetail.cards.capabilities.lockedReasons.requiresImages') };
     if (category === 'chat_features' && token === 'vision') return { category: 'modalities', token: 'vision', reason: i18n.t('modelDetail.cards.capabilities.lockedReasons.requiresVision') };
     if (category === 'chat_features' && token === 'input_audio') return { category: 'modalities', token: 'audio', reason: i18n.t('modelDetail.cards.capabilities.lockedReasons.requiresAudio') };

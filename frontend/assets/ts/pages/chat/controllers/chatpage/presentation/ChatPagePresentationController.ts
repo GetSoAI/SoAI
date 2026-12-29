@@ -18,6 +18,7 @@ import type { PageFeedbackOwnerHost } from '@core/routing/pages/basepagecore/Pag
 import { ChatColorToolkit, resolveConversationExecutionState, type Conversation } from '@features/chat/public.ts';
 
 interface ChatPagePresentationDependencies extends ChatPageDomHost, ChatTurnRuntimeOwner, ChatConversationStateHost, ChatSettingsStateHost, ChatViewStateHost, ChatUiTaskScopeHost, PageFeedbackOwnerHost {
+    conversationSelection: import('@core/selection/state.ts').SelectionState;
     dom: ChatPageDomHost['dom'] & { getDocument(): Document };
 }
 
@@ -48,7 +49,11 @@ class ChatPagePresentationController implements ChatPagePresentationContract {
     }
 
     updateExportButtonVisibility(): void {
+        const { conversationSelection, conversationState } = this.#page;
+        const thread = conversationState.peopleSession?.transcript.thread;
+        const exportCount = conversationSelection.isActive() ? conversationSelection.size() : conversationState.peopleThreadId ? (thread ? thread.tail - thread.clearedThrough : 0) : undefined;
         updateExportButtonVisibility({
+            ...(exportCount === undefined ? {} : { exportCount }),
             pageDom: this.#page.pageDom,
             currentConversation: () => this.#currentConversation(),
             isConversationExecuting: (conversationId) => this.#isConversationExecuting(conversationId)
@@ -60,7 +65,7 @@ class ChatPagePresentationController implements ChatPagePresentationContract {
     }
 
     showConversationColorPicker(conversationItem: HTMLElement, conversationId: string): void {
-        showConversationColorPicker({ ...this.#page, isConversationExecuting: (id) => this.#isConversationExecuting(id) }, this.#colors, conversationItem, conversationId, (name, options) => this.cachedIcon(name, options));
+        showConversationColorPicker({ ...this.#page, isConversationExecuting: (id) => this.#isConversationExecuting(id) }, this.#colors, conversationItem, conversationId);
     }
 
     hideConversationColorPicker(): void {
@@ -79,6 +84,7 @@ class ChatPagePresentationController implements ChatPagePresentationContract {
     #isConversationExecuting(conversationId: string): boolean {
         return resolveConversationExecutionState({
             activeChatConversationIds: this.#page.conversationState.activeChatConversationIds,
+            backgroundConversationIds: this.#page.conversationState.backgroundConversationIds,
             conversationId,
             isStreamingConversation: (candidateConversationId) => this.#page.turnRuntime.requireStreaming().isStreamingConversation(candidateConversationId),
             isAgentRenderingActive: (candidateConversationId) => this.#page.turnRuntime.requireAgent().isRenderingActive(candidateConversationId)
@@ -88,4 +94,3 @@ class ChatPagePresentationController implements ChatPagePresentationContract {
 
 export { ChatPagePresentationController };
 export type { ChatPagePresentationContract, ChatPagePresentationDependencies };
-export type { ChatPagePresentationHost } from '@pages/chat/controllers/chatpage/presentation/contracts.ts';

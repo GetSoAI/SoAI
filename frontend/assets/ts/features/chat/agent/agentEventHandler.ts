@@ -4,7 +4,7 @@
 import { applyAgentParentTurnEvent, applyAgentTurnEvent, isCurrentAgentEventConversation, resolveMatchingTurnState } from '@features/chat/agent/agentEventTurnGate.ts';
 import { applySubagentEvent } from '@features/chat/agent/agentSubagentStateManager.ts';
 import { applyItemCompleted, applyItemDelta, applyItemStarted } from '@features/chat/agent/agentIterationStateManager.ts';
-import { applyToolCallCompleted, applyToolCallCreated, applyToolCallRunning, applyToolCallStarted } from '@features/chat/agent/agentIterationToolCallStateManager.ts';
+import { applyToolCallCompleted, applyToolCallCreated, applyToolCallStarted } from '@features/chat/agent/agentIterationToolCallStateManager.ts';
 import { applyTodoUpdated, applyTurnCompleted, applyTurnError, createAgentTurnStateMap, getOrCreateTurnState, type AgentTurnStateMap } from '@features/chat/agent/agentTurnStateManager.ts';
 import { subscribeToAgentEvents } from '@features/chat/agent/agentEventSubscriptions.ts';
 import type { WebSocketEventBatchSubscribe } from '@core/realtime/websocketBatchSubscription.ts';
@@ -102,16 +102,6 @@ const createAgentEventHandler = (callbacks: AgentEventHandlerCallbacks, subscrib
                     scope: callbacks,
                     apply: (turnState) => applyToolCallCompleted(turnState, payload.iterationIndex, payload.messageIndex, payload.toolCallId, payload.toolName, payload.toolArguments, payload.result, payload.codeDiffs, payload.sequence, payload.status, payload.startedAtMs, payload.durationMs),
                     render: (convId) => callbacks.onToolCallRenderNeeded(convId, payload.iterationIndex)
-                });
-            },
-
-            onToolCallRunning(payload): void {
-                applyAgentTurnEvent({
-                    turnStateMap,
-                    payload,
-                    scope: callbacks,
-                    apply: (turnState) => applyToolCallRunning(turnState, payload.iterationIndex, payload.toolCallId, payload.sequence, payload.startedAtMs, payload.durationMs),
-                    render: (convId) => callbacks.onToolCallDurationUpdated(convId, payload.toolCallId, payload.toolName, payload.startedAtMs, payload.durationMs)
                 });
             },
 

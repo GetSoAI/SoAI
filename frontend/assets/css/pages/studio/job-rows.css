@@ -1,0 +1,201 @@
+/* SoAI - Studio job rows, titles and row menu [frontend/assets/css/pages/studio/job-rows.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer pages {
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-row {
+        --presence-morph-duration: var(--reorder-motion-duration);
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-3);
+        padding: var(--space-3);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-row[data-run-active='true'] {
+        border-color: color-mix(in srgb, var(--status-orange) 40%, var(--glass-border-strong));
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-row-header {
+        display: flex;
+        align-items: flex-start;
+        gap: var(--space-3);
+        min-width: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-row-main {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-row-title {
+        font-size: var(--font-size-sm);
+        font-weight: var(--font-weight-semibold);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-row-title.is-placeholder {
+        flex: 1 1 auto;
+        align-self: stretch;
+        inline-size: 100%;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-row-title.is-placeholder .studio-skeleton-line {
+        inline-size: min(18rem, 70%);
+        margin-block: var(--space-1);
+        background: color-mix(in srgb, var(--text-secondary) 22%, transparent);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-job-row-meta, .studio-history-details) {
+        font-size: var(--font-size-body-xs);
+        color: var(--text-tertiary);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-status .status-led + span {
+        margin-inline-start: var(--space-1);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-row-main > .studio-job-row-meta {
+        margin-top: var(--space-05);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-title-slot {
+        display: block;
+        min-inline-size: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-title-slot:has(> .studio-title-input) {
+        position: relative;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-title-slot[data-editing='true'] > [inert] {
+        visibility: hidden;
+        opacity: 0;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        :where(body:not(.reduce-motions)) :where([data-section='studio'], [data-page-scope='studio']) .studio-title-slot > :not(input) {
+            transition:
+                opacity var(--transition-fast),
+                visibility var(--transition-fast);
+        }
+
+        :where(body:not(.reduce-motions)) :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-job-row, .studio-history-item):focus-within .ui-round-button {
+            transition:
+                --ui-round-button-lit var(--transition-fast),
+                color var(--transition-fast),
+                opacity var(--transition-fast);
+        }
+
+        @starting-style {
+            :where(body:not(.reduce-motions)) :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-job-row, .studio-history-item):focus-within .ui-round-button {
+                opacity: 0;
+            }
+        }
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .ui-inline-text-edit__input.studio-title-input {
+        position: absolute;
+        inset: 0;
+        z-index: calc(var(--z-above-sibling) + 1);
+        inline-size: 100%;
+        min-inline-size: 0;
+        max-inline-size: none;
+        block-size: 100%;
+        min-block-size: 0;
+        padding: 0 var(--space-1);
+        font-size: var(--font-size-sm);
+        font-weight: var(--font-weight-semibold);
+        line-height: inherit;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .ui-inline-text-edit__input.studio-title-input[aria-invalid='true'] {
+        border-color: var(--status-red);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-job-row-buttons.ui-collection-list__actions, .studio-history-actions) {
+        gap: var(--control-round-button-gap);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-row-buttons.ui-collection-list__actions {
+        flex: 0 0 auto;
+        flex-direction: column;
+        flex-wrap: nowrap;
+        align-items: center;
+        align-self: flex-start;
+        justify-content: flex-start;
+        inline-size: var(--control-round-button-size);
+        min-inline-size: var(--control-round-button-size);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-job-row-notices, .studio-job-notices) {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-row-notices:not(:has(> .studio-job-notices:not(:empty))) {
+        display: none;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-recovery {
+        margin-block: var(--space-2);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-output-navigation {
+        flex: 0 0 auto;
+        margin-inline-start: auto;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-disclosure {
+        font-size: var(--font-size-sm);
+        color: var(--text-secondary);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-disclosure summary {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-1);
+        cursor: pointer;
+        list-style: none;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-disclosure p {
+        margin: var(--space-1) 0 0;
+        color: var(--text-primary);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-issues > :not(summary) {
+        margin-block: var(--space-2) 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-issue-actions {
+        display: grid;
+        gap: var(--space-2);
+        padding: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-issue-action {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-2);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-more[aria-expanded='true'] {
+        background-color: var(--button-surface-hover);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-menu-host.page-actions--dropdown {
+        position: fixed;
+        inset: 0 auto auto 0;
+        inline-size: 0;
+        block-size: 0;
+        margin: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-menu-host:not(.page-actions--dropdown) > .page-actions__menu {
+        display: none;
+    }
+}

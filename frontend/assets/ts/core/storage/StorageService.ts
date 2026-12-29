@@ -1,8 +1,11 @@
 /* SoAI - Shared storage service [frontend/assets/ts/core/storage/StorageService.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { createBrowserPreferences } from '@core/storage/browserPreferences.ts';
+import { enqueuePreferenceOperation } from '@core/storage/chatpreferences/preferenceOperationQueue.ts';
+import { throwIfAborted, createAbortError } from '@core/errors/abort.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
-import { normalizeStringArray } from '@core/storage/normalization.ts';
+import { normalizeRecentSearches } from '@core/storage/normalization.ts';
 import { toJsonCompatibleValue } from '@core/primitives/clone.ts';
 import { createStorageRuntime } from '@core/storage/service/runtime.ts';
 import { resetUiPreferences, type ResetOptions } from '@core/storage/service/preferences/preferenceReset.ts';
@@ -17,8 +20,7 @@ import { createStorageStateReaders } from '@core/storage/service/state.ts';
 import { serializeChatPreferences } from '@core/storage/persistence/chatPreferenceSerialization.ts';
 import { serializeHardwareCache, serializePageControlStates } from '@core/storage/persistence/operationalPreferenceSerialization.ts';
 import { parseSettingsBackup, serializeSettingsBackup, type ExportedSettings } from '@core/storage/persistence/settingsBackupSerialization.ts';
-import { applyUiPatch } from '@core/storage/persistence/mergeremotepreferences/mappers.ts';
-import type { StorageApiClientContract, StorageRuntimeDependencies } from '@core/storage/service/types.ts';
+import type { StorageRuntimeDependencies } from '@core/storage/service/types.ts';
 import type { SessionData } from '@core/storage/types.ts';
 import { isNumber, isString } from '@core/typeGuards.ts';
 import { isJsonValue, type JsonValue } from '@core/types/jsonValues.ts';
@@ -42,6 +44,8 @@ const createStorageService = (dependencies: StorageRuntimeDependencies) => {
         setRegionalLocale: localizationPreferences.setRegionalLocale,
         setDateFormat: localizationPreferences.setDateFormat,
         setMeasurementUnits: localizationPreferences.setMeasurementUnits,
+        setFirstDayOfWeek: localizationPreferences.setFirstDayOfWeek,
+        setNotificationVolume: presentationPreferences.setNotificationVolume,
         setNotificationDuration: presentationPreferences.setNotificationDuration,
         setCodeRecognitionEnabled: presentationPreferences.setCodeRecognitionEnabled,
         setClockPreferences: presentationPreferences.setClockPreferences,
@@ -54,6 +58,7 @@ const createStorageService = (dependencies: StorageRuntimeDependencies) => {
         setSolidBackground: presentationPreferences.setSolidBackground,
         setDefaultWallpaper: presentationPreferences.setDefaultWallpaper,
         setGlassEnabled: presentationPreferences.setGlassEnabled,
+        setTransparencyEnabled: presentationPreferences.setTransparencyEnabled,
         setHiddenSidebarPages: storageState.setHiddenSidebarPages,
         setShowMainStatusIndicator: storageState.setShowMainStatusIndicator,
         setHiddenDashboardElements: storageState.setHiddenDashboardElements,
@@ -71,6 +76,7 @@ const createStorageService = (dependencies: StorageRuntimeDependencies) => {
         setNotificationAnimation: presentationPreferences.setNotificationAnimation,
         setAnimationSpeed: presentationPreferences.setAnimationSpeed,
         setInterfaceScale: presentationPreferences.setInterfaceScale,
+        setInterfaceFont: presentationPreferences.setInterfaceFont,
         setPromptEnhancerModel: storageState.setPromptEnhancerModel
     };
     const preferences = createStoragePreferenceMethods(runtime, dependencies.apiClient, preferenceDelegates);
@@ -118,7 +124,7 @@ const createStorageService = (dependencies: StorageRuntimeDependencies) => {
         'soai_recent_searches': {
             get: () => storageState.getRecentSearches(),
             set: (value) => {
-                runtime.state.cache.search.recent = normalizeStringArray(value ?? null, 50);
+                runtime.state.cache.search.recent = normalizeRecentSearches(value ?? null, 50);
                 terminateHandledPromise(runtime.queuePersist('search'));
             }
         },
@@ -176,11 +182,7 @@ const createStorageService = (dependencies: StorageRuntimeDependencies) => {
     const importSettings = (settings: JsonValue | null | undefined): void => {
         const parsed = parseSettingsBackup(settings);
         if (parsed.ui) {
-            const importedUiPreferences = runtime.clone(runtime.state.cache.ui);
-            applyUiPatch(parsed.ui, importedUiPreferences);
             preferences.setPreferences(parsed.ui);
-            presentationPreferences.setCodeRecognitionEnabled(importedUiPreferences.codeRecognitionEnabled);
-            presentationPreferences.setInterfaceScale(importedUiPreferences.interfaceScale);
         }
         if (parsed.chatPreferences) {
             storageState.setChatPreferences(parsed.chatPreferences);
@@ -200,8 +202,23 @@ const createStorageService = (dependencies: StorageRuntimeDependencies) => {
     };
     const service = {
         ready: runtime.ready,
+        browserPreferences: createBrowserPreferences(runtime),
         subscribeUiPreferenceChanges: runtime.subscribeUiPreferenceChanges,
         optionalRecords: { readOptionalRecord: runtime.readOptionalRecord, writeOptionalRecord: runtime.writeOptionalRecord, removeOptionalRecord: runtime.removeOptionalRecord },
+        readStudioConfiguration: (): JsonValue | undefined => runtime.clone(runtime.state.studioConfiguration),
+        saveStudioConfiguration: async (signal: AbortSignal, write: (userId: number) => Promise<JsonValue>): Promise<JsonValue> => {
+            const identity = readPreferenceRequestIdentity(runtime.state);
+            const userId = Number(identity?.userId);
+            if (identity === null || !Number.isSafeInteger(userId) || userId <= 0) throw createAbortError('Studio configuration requires an authenticated user.');
+            return await enqueuePreferenceOperation(runtime.state, async () => {
+                throwIfAborted(signal);
+                if (!preferenceRequestIdentityIsCurrent(runtime.state, identity)) throw createAbortError('Studio configuration owner changed.');
+                const result = await write(userId);
+                if (!preferenceRequestIdentityIsCurrent(runtime.state, identity)) throw createAbortError('Studio configuration owner changed.');
+                runtime.state.studioConfiguration = runtime.clone(result);
+                return result;
+            });
+        },
         getAuthenticatedIdentity: () => {
             const identity = readPreferenceRequestIdentity(runtime.state);
             return identity && preferenceRequestIdentityIsCurrent(runtime.state, identity) ? identity : null;
@@ -241,5 +258,5 @@ const createStorageService = (dependencies: StorageRuntimeDependencies) => {
     return service;
 };
 export { createStorageService };
-export type { ExportedSettings, ResetOptions, StorageApiClientContract, StorageRuntimeDependencies };
+export type { ExportedSettings, StorageRuntimeDependencies };
 export type StorageService = ReturnType<typeof createStorageService>;

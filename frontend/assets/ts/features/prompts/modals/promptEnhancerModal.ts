@@ -22,7 +22,6 @@ const createPromptEnhancerModalElement = (): HTMLElement => {
     const modelSelectId = modalUiId(modalId, 'model-select');
     const modelHelpId = modalUiId(modalId, 'model-help');
     const statusBadgeId = modalUiId(modalId, 'status-badge');
-    const statusLedId = modalUiId(modalId, 'status-led');
     const statusValueId = modalUiId(modalId, 'status-value');
     const errorId = modalUiId(modalId, 'error');
     const panesId = modalUiId(modalId, 'panes');
@@ -69,7 +68,6 @@ const createPromptEnhancerModalElement = (): HTMLElement => {
                 <div class="prompt-enhancer-meta-row">
                     <span class="prompt-enhancer-meta-label" data-modal-localize="text">${i18n.t('prompts.enhancer.status.label')}</span>
                     <span class="ui-status-badge neutral" id="${statusBadgeId}">
-                        <span class="status-indicator grey" id="${statusLedId}"></span>
                         <span id="${statusValueId}"></span>
                     </span>
                 </div>

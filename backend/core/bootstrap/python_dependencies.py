@@ -18,7 +18,10 @@ from core.bootstrap.files import (
 )
 from core.bootstrap.install_diagnostics import InstallDiagnostics
 from core.bootstrap.lock import acquire_interprocess_lock
-from core.bootstrap.python_dependency_installation import install_python_dependencies
+from core.bootstrap.python_dependency_installation import (
+    install_python_dependencies,
+    remove_retired_ocr_dependencies,
+)
 from core.bootstrap.runtime_directories import (
     LOCKS_PATH_ENV,
     ensure_runtime_directory_environment,
@@ -52,27 +55,22 @@ __all__ = (
 REQUIREMENTS_FILENAME = "requirements.txt"
 PYTHON_DEPS_LOCK_FILENAME = "soai.python_deps.lock"
 DEPENDENCY_PROBE_IMPORTS: tuple[str, ...] = (
+    "backports.zstd",
     "fastapi",
     "httpx2",
     "numpy",
     "pydantic",
     "playwright",
-    "rerankers",
-    "tika",
     "uvicorn",
 )
-X64_NATIVE_DEPENDENCY_PROBE_IMPORTS: tuple[str, ...] = (
-    "cv2",
-    "onnxruntime",
-    "rapidocr_onnxruntime",
-)
+X64_NATIVE_DEPENDENCY_PROBE_IMPORTS: tuple[str, ...] = ("onnxruntime",)
 
 
 def ensure_pip_ready(
     python_executable: str, *, diagnostics: InstallDiagnostics | None = None
 ) -> None:
     pip_probe = run_native_probe(
-        [python_executable, "-m", "pip", "--version"],
+        [python_executable, "-B", "-m", "pip", "--version"],
         budget=interpreter_probe_budget(
             python_executable, ordinary_seconds=30, probe_count=1, environment=False
         ),
@@ -112,6 +110,9 @@ def bootstrap_python_dependencies_if_needed(
     python_executable: str | None = None,
     offline_mode: bool | None = None,
     diagnostics: InstallDiagnostics | None = None,
+    environment_is_mutable: bool = True,
+    protected_runtime: str | None = None,
+    verify_environment: bool = False,
 ) -> bool:
     repo_root = os.path.abspath(repo_root_path)
     venv_path = get_venv_path(repo_root)
@@ -133,7 +134,9 @@ def bootstrap_python_dependencies_if_needed(
             requirements_path=requirements_path,
         )
         if (
-            diagnostics is None
+            not verify_environment
+            and diagnostics is None
+            and protected_runtime is None
             and _dependency_markers_match(venv_path, requirements_hash)
             and verified_environment_is_current(venv_path, requirements_hash)
         ):
@@ -142,55 +145,50 @@ def bootstrap_python_dependencies_if_needed(
             ensure_pip_ready(resolved_python)
         else:
             ensure_pip_ready(resolved_python, diagnostics=diagnostics)
-        if diagnostics is None:
-            needs_install = _python_dependencies_need_install(
-                venv_path=venv_path,
-                python_executable=resolved_python,
-                requirements_hash=requirements_hash,
-            )
-        else:
-            needs_install = _python_dependencies_need_install(
-                venv_path=venv_path,
-                python_executable=resolved_python,
-                requirements_hash=requirements_hash,
-                diagnostics=diagnostics,
-            )
-        if not needs_install:
-            record_verified_environment(venv_path, requirements_hash)
+        needs_install = _python_dependencies_need_install(
+            venv_path=venv_path,
+            python_executable=resolved_python,
+            requirements_hash=requirements_hash,
+            diagnostics=diagnostics,
+        )
+        if not environment_is_mutable:
+            if needs_install:
+                raise StateError(
+                    "Managed Python dependencies require repair outside the protected update state. Restore this update and rerun the installer to protect the complete runtime before repairing it."
+                )
             return False
-        resolved_offline_mode = (
-            is_stage0_offline_mode_enabled(repo_root)
-            if offline_mode is None
-            else bool(offline_mode)
-        )
-        if resolved_offline_mode:
-            raise StateError(
-                "SYSTEM.RUNTIME.STAY_OFFLINE is enabled but required Python dependencies are missing or out of date. Disable SYSTEM.RUNTIME.STAY_OFFLINE and run once online.",
+        if needs_install:
+            resolved_offline_mode = (
+                is_stage0_offline_mode_enabled(repo_root)
+                if offline_mode is None
+                else bool(offline_mode)
             )
-        if diagnostics is None:
-            install_python_dependencies(
-                repo_root_path=repo_root,
-                python_executable=resolved_python,
-                requirements_path=requirements_path,
-            )
-        else:
+            if resolved_offline_mode:
+                raise StateError(
+                    "SYSTEM.RUNTIME.STAY_OFFLINE is enabled but required Python dependencies are missing or out of date. Disable SYSTEM.RUNTIME.STAY_OFFLINE and run once online.",
+                )
             install_python_dependencies(
                 repo_root_path=repo_root,
                 python_executable=resolved_python,
                 requirements_path=requirements_path,
                 diagnostics=diagnostics,
             )
-        dependency_probe_failure = (
-            _runtime_dependency_probe_failure(resolved_python)
-            if diagnostics is None
-            else _runtime_dependency_probe_failure(resolved_python, diagnostics=diagnostics)
+        removed = protected_runtime is not None and remove_retired_ocr_dependencies(
+            venv_path, resolved_python, protected_runtime, diagnostics=diagnostics
         )
-        if dependency_probe_failure is not None:
-            raise StateError(
-                f"Managed Python dependency preparation failed its runtime validation: {dependency_probe_failure}"
+        if needs_install or removed:
+            dependency_probe_failure = _runtime_dependency_probe_failure(
+                resolved_python, diagnostics=diagnostics
             )
-        _write_dependency_markers(venv_path=venv_path, requirements_hash=requirements_hash)
-        return True
+            if dependency_probe_failure is not None:
+                raise StateError(
+                    f"Managed Python dependency preparation failed its runtime validation: {dependency_probe_failure}"
+                )
+        if needs_install:
+            _write_dependency_markers(venv_path=venv_path, requirements_hash=requirements_hash)
+        else:
+            record_verified_environment(venv_path, requirements_hash)
+        return needs_install or removed
 
 
 def _python_dependencies_need_install(
@@ -240,6 +238,7 @@ def _runtime_dependency_probe_failure(
             import_probe = run_native_probe(
                 [
                     python_executable,
+                    "-B",
                     "-c",
                     _build_dependency_probe_script(module_name, x64_only=x64_only),
                 ],
@@ -256,7 +255,7 @@ def _runtime_dependency_probe_failure(
                     budget,
                 )
     pip_check = run_native_probe(
-        [python_executable, "-m", "pip", "check"],
+        [python_executable, "-B", "-m", "pip", "check"],
         budget=budget,
         encoding="utf-8",
         errors="replace",

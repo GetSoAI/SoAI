@@ -5,6 +5,8 @@
     :where([data-page-scope='modelDetail'], [data-section='modelDetail']):is(.model-detail-container) {
         @media screen {
             @container ui-viewport (width <= 900px) {
+                --model-detail-sticky-top: calc(var(--page-header-sticky-offset) - var(--layout-section-padding));
+
                 .model-parameter-layout {
                     grid-template-columns: minmax(0, 1fr);
                     gap: var(--space-3);
@@ -16,8 +18,24 @@
                     align-items: center;
                     gap: var(--space-1);
                     max-height: none;
-                    padding: var(--space-1);
+                    margin-block-start: calc(-1 * var(--model-parameter-rail-bleed));
+                    margin-inline: calc(-1 * var(--model-parameter-rail-bleed));
+                    background-color: var(--glass-surface-darker);
+                    -webkit-backdrop-filter: var(--glass-blur-base);
+                    backdrop-filter: var(--glass-blur-base);
+                    border: none;
+                    border-block-end: var(--border-width-1) solid var(--glass-border-strong);
+                    border-radius: 0;
+                    padding: var(--space-1) var(--model-parameter-rail-bleed);
                     overflow: auto hidden;
+                }
+
+                :where(body.glass-disabled) & .model-parameter-rail {
+                    background-image: linear-gradient(var(--glass-surface-darker), var(--glass-surface-darker));
+                }
+
+                .model-parameter-section {
+                    scroll-margin-top: calc(var(--model-detail-sticky-top) + var(--space-3));
                 }
 
                 :is(.model-parameter-rail-views, .model-parameter-rail-groups, .model-parameter-rail-categories) {
@@ -42,6 +60,10 @@
                 .model-parameter-rail-label {
                     overflow: visible;
                 }
+            }
+
+            @container ui-viewport (width <= 768px) {
+                --model-parameter-rail-bleed: var(--space-3);
             }
 
             @container ui-viewport (width <= 1100px) {
@@ -75,8 +97,12 @@
                     justify-content: flex-start;
                 }
 
+                .model-parameter-item.full-width > .setting-info {
+                    flex: none;
+                }
+
                 .model-parameter-item.full-width .setting-control {
-                    flex-basis: auto;
+                    flex: none;
                 }
 
                 .model-parameter-item .setting-control > :is(input, .dropdown-select) {

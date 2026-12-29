@@ -29,24 +29,23 @@ async def wait_for_task_completion(
     if task.status.is_terminal():
         return task
     event = await ensure_completion_event_fn(task_id, False)
-    refreshed = await get_task_fn(task_id)
-    if refreshed is not None and refreshed.status.is_terminal():
-        await ensure_completion_event_fn(task_id, True)
-        return refreshed
-    effective_timeout: float | None
-    if timeout is None or timeout <= 0:
-        effective_timeout = None
-    else:
-        effective_timeout = float(timeout)
     try:
-        if effective_timeout is None:
+        refreshed = await get_task_fn(task_id)
+        if refreshed is None:
+            return None
+        if refreshed.status.is_terminal():
+            await ensure_completion_event_fn(task_id, True)
+            return refreshed
+        if timeout is None or timeout <= 0:
             await event.wait()
         else:
-            await asyncio.wait_for(event.wait(), timeout=effective_timeout)
-    except TimeoutError as exception:
-        raise SoAITimeoutError(
-            f"Task '{task_id}' did not reach a terminal state within {effective_timeout} seconds.",
-        ) from exception
+            effective_timeout = float(timeout)
+            try:
+                await asyncio.wait_for(event.wait(), timeout=effective_timeout)
+            except TimeoutError as exception:
+                raise SoAITimeoutError(
+                    f"Task '{task_id}' did not reach a terminal state within {effective_timeout} seconds.",
+                ) from exception
     finally:
         if not event.is_set():
             await release_completion_event_fn(task_id)

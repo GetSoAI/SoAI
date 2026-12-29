@@ -41,8 +41,12 @@ class OpenAIChunkUsageWithholding:
 
 
 def parse_sse_frame_for_usage(frame: bytes | str) -> JSONDict | None:
+    return _usage_from_payloads(parse_openai_sse_frame_payloads(frame))
+
+
+def _usage_from_payloads(payloads: tuple[JSONDict, ...]) -> JSONDict | None:
     usage_value: JSONDict | None = None
-    for payload in parse_openai_sse_frame_payloads(frame):
+    for payload in payloads:
         response = payload.get("response")
         payload_usage = (
             response.get("usage") if isinstance(response, dict) else payload.get("usage")
@@ -175,8 +179,8 @@ class StreamingUsageCollector:
     def __init__(self) -> None:
         self._usage_value: JSONDict | None = None
 
-    def consume_frame(self, frame: bytes | str) -> None:
-        parsed_usage = parse_sse_frame_for_usage(frame)
+    def consume_payloads(self, payloads: tuple[JSONDict, ...]) -> None:
+        parsed_usage = _usage_from_payloads(payloads)
         if parsed_usage is not None:
             self._usage_value = parsed_usage
 

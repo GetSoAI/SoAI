@@ -22,7 +22,6 @@ from core.runtime.protocols import RequestProtocol
 from core.runtime.request_context import RequestContext
 from core.tasks.task_cancellation import cancel
 from features.api.routes.openai.non_streaming_errors import (
-    raise_malformed_stream_chunk_error,
     raise_task_completed_without_result,
     raise_task_succeeded_without_payload,
     raise_task_timeout_error,
@@ -101,25 +100,23 @@ async def await_agent_inference_payload(
             await _cancel_task_noncritical(
                 "Malformed OpenAI SSE frame in non-streaming agent loop.",
             )
-            logger = get_logger(LOGGER_NAME)
-            logger.warning(
-                "[%s] Malformed OpenAI SSE frame in agent non-streaming buffering: %s",
-                context.trace_id,
-                exception.frame_preview,
-            )
-            raise_malformed_stream_chunk_error(request)
+            raise ModelOutputContractError(
+                "Provider returned a malformed OpenAI SSE frame.",
+                details={"failure_type": "malformed_provider_stream"},
+                cause=exception,
+            ) from exception
         except ModelOutputContractError:
             await _cancel_task_noncritical(
                 "Invalid OpenAI SSE byte stream in non-streaming agent loop.",
             )
-            raise_malformed_stream_chunk_error(request)
+            raise
 
     async def _finalize_reconstructor(reason: str) -> JSONDict | None:
         try:
             return reconstructor.finalize()
-        except (ModelOutputContractError, NonStreamingSSEMalformedFrameError):
+        except ModelOutputContractError:
             await _cancel_task_noncritical(reason)
-            raise_malformed_stream_chunk_error(request)
+            raise
 
     async def _on_stream_end(_result_event: StreamEndEvent) -> JSONDict:
         result_payload = await _finalize_reconstructor(

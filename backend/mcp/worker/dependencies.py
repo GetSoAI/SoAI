@@ -10,6 +10,8 @@ from core.di.validation import require_dependencies
 from mcp.shared.worker_dependencies_base import MCPWorkerCoreDependencies
 
 if TYPE_CHECKING:
+    import httpx2
+
     from mcp.storage.internal_protocols import MCPStorageProtocol
 
 __all__ = ("MCPWorkerDependencies",)
@@ -18,6 +20,7 @@ __all__ = ("MCPWorkerDependencies",)
 @dataclass(frozen=True, slots=True)
 class MCPWorkerDependencies(MCPWorkerCoreDependencies):
     storage: MCPStorageProtocol
+    http_client: httpx2.AsyncClient
 
     @override
     def __post_init__(self) -> None:
@@ -25,4 +28,5 @@ class MCPWorkerDependencies(MCPWorkerCoreDependencies):
         require_dependencies(
             owner="MCPWorkerDependencies",
             storage=self.storage,
+            http_client=self.http_client,
         )

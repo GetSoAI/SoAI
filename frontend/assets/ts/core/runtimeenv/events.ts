@@ -4,7 +4,7 @@
 import { isFunction, isObject } from '@core/typeGuards.ts';
 import { isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import type { TelemetryValue } from '@core/telemetry/contracts.ts';
-import { collectDetachedContext, prepareDetachedContextForPage, safeReleaseWindowRecord, takePendingWindowMetadata } from '@core/runtimeenv/actions.ts';
+import { collectDetachedContext, safeReleaseWindowRecord, takePendingWindowMetadata } from '@core/runtimeenv/actions.ts';
 import type { DetachedWindowCoordinator } from '@core/runtimeenv/coordinator.ts';
 import type { RuntimeWindowServiceState, StateManagerInterface } from '@core/runtimeenv/internalContracts.ts';
 import { isValidRuntimeString, parseDetachedContextPayload, serializeDetachedContext, trimRuntimeString, validateWindowIdentifier } from '@core/runtimeenv/mappers.ts';
@@ -23,7 +23,6 @@ interface WindowServiceEventDependencies extends RuntimeEnvLogger {
     ensureStateManager: () => StateManagerInterface;
     trackAsyncTask: (task: Promise<void> | undefined, contextMessage: string) => void;
     warmDetachedBundle: () => Promise<void>;
-    warmLogBundle: () => Promise<void>;
     clearInterval: (id: number) => void;
 }
 
@@ -146,11 +145,6 @@ const handleDetachedReadyEvent = (source: string, payload: JsonObject | undefine
         });
     }
 
-    prepareDetachedContextForPage(metadata.pageId, {
-        logDetachedWarning: dependencies.logDetachedWarning,
-        trackAsyncTask: dependencies.trackAsyncTask,
-        warmLogBundle: dependencies.warmLogBundle
-    });
     dependencies.trackAsyncTask(dependencies.warmDetachedBundle(), 'Detached bundle warmup failed');
 
     const context = collectDetachedContext(windowId, metadata, {

@@ -78,18 +78,14 @@ interface WebuiConversationPaths {
     knowledgeAttachmentsClaim(id: string): string;
     knowledgeAttachment(id: string, knowledgeAttachmentId: string): string;
     knowledgeAttachmentCancel(id: string, knowledgeAttachmentId: string): string;
-    knowledgeAttachmentItems(id: string, knowledgeAttachmentId: string): string;
     knowledgeAttachmentItemsQuery(id: string, knowledgeAttachmentId: string): string;
     knowledgeAttachmentItemPreview(id: string, knowledgeAttachmentId: string, itemId: string): string;
     knowledgeAttachmentsUse(id: string): string;
-    absolutePathsResolve(id: string): string;
     soaiLinksResolve(id: string): string;
     soaiPathsPreview(id: string): string;
     soaiPathsBrowse(id: string): string;
     soaiPathsRead(id: string): string;
     soaiPathsDownload(id: string): string;
-    soaiPathContent(id: string, contentPart: SoaiPathContentPart, download: boolean): string;
-    soaiPathThumbnail(id: string, contentPart: SoaiPathContentPart): string;
     soaiPathsOpen(id: string): string;
     soaiPathsToken(id: string): string;
     searchConfig(id: string): string;
@@ -158,18 +154,14 @@ const createWebuiConversationPaths = (api: ApiClientContext): WebuiConversationP
         knowledgeAttachmentsClaim: (id): string => `${base(id)}/knowledge-attachments/claim`,
         knowledgeAttachment: buildWebuiConversationKnowledgeAttachmentPath,
         knowledgeAttachmentCancel: (id, knowledgeAttachmentId): string => `${buildWebuiConversationKnowledgeAttachmentPath(id, knowledgeAttachmentId)}/cancel`,
-        knowledgeAttachmentItems: buildWebuiConversationKnowledgeAttachmentItemsPath,
         knowledgeAttachmentItemsQuery: buildWebuiConversationKnowledgeAttachmentItemsQueryPath,
         knowledgeAttachmentItemPreview: buildWebuiConversationKnowledgeAttachmentItemPreviewPath,
         knowledgeAttachmentsUse: (id): string => `${base(id)}/knowledge-attachments/use`,
-        absolutePathsResolve: buildWebuiConversationAbsolutePathsResolvePath,
         soaiLinksResolve: buildWebuiConversationSoaiLinksResolvePath,
         soaiPathsBrowse: (id): string => buildWebuiConversationSoaiPathsOperationPath(id, 'browse'),
         soaiPathsPreview: (id): string => buildWebuiConversationSoaiPathsOperationPath(id, 'preview'),
         soaiPathsRead: (id): string => buildWebuiConversationSoaiPathsOperationPath(id, 'read'),
         soaiPathsDownload: (id): string => buildWebuiConversationSoaiPathsOperationPath(id, 'download'),
-        soaiPathContent: buildWebuiConversationSoaiPathContentPath,
-        soaiPathThumbnail: buildWebuiConversationSoaiPathThumbnailPath,
         soaiPathsOpen: (id): string => buildWebuiConversationSoaiPathsOperationPath(id, 'open'),
         soaiPathsToken: (id): string => buildWebuiConversationSoaiPathsOperationPath(id, 'token'),
         searchConfig: (id): string => `${base(id)}/search/config`,

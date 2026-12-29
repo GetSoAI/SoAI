@@ -15,6 +15,7 @@ from core.preview_contract.preview_contract_renderable_text import (
 __all__ = (
     "PREVIEW_CONTRACT_VIOLATION_CODE",
     "PREVIEW_CONTRACT_VIOLATION_PUBLIC_MESSAGE",
+    "PreviewContractOutputValidationResult",
     "PreviewContractSyntaxAnalysis",
     "PreviewReference",
     "PreviewReferenceType",
@@ -57,6 +58,16 @@ class PreviewContractSyntaxAnalysis:
     compliant: bool
     references: tuple[PreviewReference, ...]
     reason_code: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class PreviewContractOutputValidationResult:
+    compliant: bool
+    resolved_text: str
+    retry_detail: str | None
+    reason_code: str | None
+    repair_attempted: bool
+    repair_succeeded: bool
 
 
 def allowed_preview_reference_types() -> tuple[PreviewReferenceType, ...]:
@@ -169,7 +180,9 @@ def build_preview_reference(
     return f"[[preview:{reference_type}:{normalized_target}]]"
 
 
-def analyze_preview_contract_syntax(assistant_text: str) -> PreviewContractSyntaxAnalysis:
+def analyze_preview_contract_syntax(
+    assistant_text: str, *, allow_plain_urls: bool = False
+) -> PreviewContractSyntaxAnalysis:
     text_without_fences = coerce_preview_contract_text_without_fenced_code_blocks(assistant_text)
     renderable_text = coerce_renderable_preview_contract_text(assistant_text)
     references = parse_preview_references(renderable_text)
@@ -186,7 +199,7 @@ def analyze_preview_contract_syntax(assistant_text: str) -> PreviewContractSynta
             reason_code="noncanonical_reference_syntax",
         )
     text_without_preview_tokens = text_without_fences
-    for reference in references:
+    for reference in parse_preview_references(text_without_fences):
         text_without_preview_tokens = text_without_preview_tokens.replace(reference.raw, " ")
     if _noncanonical_inline_reference_pattern().search(text_without_preview_tokens):
         return PreviewContractSyntaxAnalysis(
@@ -206,7 +219,7 @@ def analyze_preview_contract_syntax(assistant_text: str) -> PreviewContractSynta
             references=references,
             reason_code="noncanonical_reference_syntax",
         )
-    if _raw_remote_url_pattern().search(text_without_preview_tokens) is not None:
+    if not allow_plain_urls and _raw_remote_url_pattern().search(text_without_preview_tokens):
         return PreviewContractSyntaxAnalysis(
             compliant=False,
             references=references,

@@ -1,6 +1,7 @@
 /* SoAI - Automation page interaction controller [frontend/assets/ts/pages/automation/controllers/AutomationPageInteractionController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { FileBrowserTaskObserver } from '@core/fileexplorerbrowser/types.ts';
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
@@ -19,13 +20,14 @@ import { AutomationOccurrenceModalController } from '@pages/automation/controlle
 import { AutomationPageUiConnectionsController } from '@pages/automation/controllers/AutomationPageUiConnectionsController.ts';
 import { persistAutomationPagePreferences } from '@pages/automation/state/preferences.ts';
 import type { AutomationDataService } from '@features/automation/public.ts';
-import type { AutomationPageState, AutomationUiRefs } from '@pages/automation/types.ts';
+import type { AutomationCalendarSettings, AutomationPageState, AutomationUiRefs } from '@pages/automation/types.ts';
 
 interface AutomationPageInteractionInitializationDependencies {
     readonly owner: PresentationOwner;
     requireHTMLElement: (selector: string, context?: Element | Document | null) => HTMLElement;
     modalPresenter: ModalPresenterApi;
     dataService: AutomationDataService;
+    awaitListingTask: FileBrowserTaskObserver;
     getIconSync: (icon: IconName, options?: IconOptions) => TrustedHtml;
     getState: () => AutomationPageState;
     setState: (next: AutomationPageState) => void;
@@ -90,6 +92,7 @@ class AutomationPageInteractionController {
                 requireHTMLElement: initialization.requireHTMLElement,
                 modalPresenter: initialization.modalPresenter,
                 dataService: initialization.dataService,
+                awaitListingTask: initialization.awaitListingTask,
                 storage: initialization.storage,
                 getIconSync: initialization.getIconSync,
                 getSelectedDateUtcMs: () => initialization.getState().selectedDateUtcMs,
@@ -111,11 +114,21 @@ class AutomationPageInteractionController {
                 requireHTMLElement: initialization.requireHTMLElement,
                 modalPresenter: initialization.modalPresenter,
                 getSettings: () => initialization.getState().calendarSettings,
-                saveSettings: (settings) => {
-                    const nextState = { ...initialization.getState(), calendarSettings: settings };
-                    persistAutomationPagePreferences(initialization.storage, nextState, initialization.isPreferencesCorrupt());
-                    initialization.setState(nextState);
-                    this.#dependencies.queueRender();
+                saveSettings: async (settings) => {
+                    const previousSettings = initialization.getState().calendarSettings;
+                    const apply = (nextSettings: AutomationCalendarSettings): void => {
+                        const nextState = { ...initialization.getState(), calendarSettings: nextSettings };
+                        persistAutomationPagePreferences(initialization.storage, nextState, initialization.isPreferencesCorrupt());
+                        initialization.setState(nextState);
+                        this.#dependencies.queueRender();
+                    };
+                    apply(settings);
+                    try {
+                        await initialization.storage.flushPending();
+                    } catch (error) {
+                        apply(previousSettings);
+                        throw ensureError(error);
+                    }
                 },
                 refreshData: initialization.refreshData,
                 showNotification: initialization.showNotification

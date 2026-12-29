@@ -5,7 +5,7 @@ import { dom } from '@core/dom/dom.ts';
 import { isEditableInteractionTarget } from '@core/dom/editableTargets.ts';
 import { applyPosition, clampPosition } from '@core/modals/modalhost/effects.ts';
 import { calculateModalPositionFromClientRect } from '@core/modals/modalhost/geometry.ts';
-import { getClientPoint } from '@core/modals/modalhost/guards.ts';
+import { getClientPoint, resolveModalGestureTarget } from '@core/modals/modalhost/guards.ts';
 import type { ModalHostState } from '@core/modals/modalhost/contracts.ts';
 import { toggleFullscreen } from '@core/modals/modalhost/eventsFullscreen.ts';
 import { hideDockHint, shouldShowDockHint, showDockHint } from '@core/modals/modalhost/drag/dockHint.ts';
@@ -32,16 +32,11 @@ const handleDragStart = (state: ModalHostState, event: Event): void => {
         return;
     }
 
-    const targetElement = target instanceof Element ? target : null;
-    const handleCandidate = targetElement?.closest?.('.modal-header-top');
-    const handle = handleCandidate instanceof HTMLElement ? handleCandidate : null;
-    const modalCandidate = handle?.closest('.ui-modal');
-    const modal = modalCandidate instanceof HTMLElement ? modalCandidate : null;
-    const contentCandidate = modal ? dom.resolve('.modal-content', modal) : null;
-    const content = contentCandidate instanceof HTMLElement ? contentCandidate : null;
-    if (!content || !modal) {
+    const gestureTarget = resolveModalGestureTarget(target, '.modal-header-top');
+    if (!gestureTarget) {
         return;
     }
+    const { handle, modal, content } = gestureTarget;
 
     if (state.registry.getConfig(modal.id).presentation === 'viewport') return;
     const existingDrag = state.dragState.get(modal.id);

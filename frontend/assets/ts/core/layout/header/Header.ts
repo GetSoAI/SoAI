@@ -100,14 +100,8 @@ class LayoutHeader extends LifecycleModel {
     get layoutFrameManager(): LayoutFrameManager | null {
         return this.#layoutFrameManager;
     }
-    async initialize(): Promise<void> {
-        if (this.isInitialized || this.isDestroyed) {
-            if (!this.isDestroyed) {
-                await this.destroy();
-            }
-            this.resetLifecycleState();
-        }
-        await this.initializeLifecycle();
+    initialize(): Promise<void> {
+        return this.restartLifecycle();
     }
     override async onInitialize(): Promise<void> {
         await this.lifecycleResources.cleanup();
@@ -125,7 +119,7 @@ class LayoutHeader extends LifecycleModel {
         this.#hamburgerDispose = bindHeaderHamburgerMenu(this.#hamburgerDispose, { getDom: (key) => this.getDom(key), on: (target, event, handler) => this.lifecycleResources.addEventListener(target, event, handler), handleClick: async (event) => await this.handleHamburgerClick(event) });
         bindHeaderSidebarCollapse({ getDom: (key) => this.getDom(key), resolveSidebar: () => this.resolveService('core.layout.sidebar', isSidebarService, 'Sidebar service'), isMobilePortrait: () => this.isMobilePortrait(), on: (target, event, handler, options) => this.lifecycleResources.addEventListener(target, event, handler, options) });
         applyHeaderLocalization({ controllers: this.controllers, controllerOrder: this.#controllerOrder, getDom: (key) => this.getDom(key) });
-        setupHeaderGlobalClickHandler({ getDomMany: (keys) => this.getDomMany(keys), closeDropdowns: this.closeDropdowns, on: (target, event, handler) => this.lifecycleResources.addEventListener(target, event, handler) });
+        setupHeaderGlobalClickHandler({ getDomMany: (keys) => this.getDomMany(keys), closeDropdowns: this.closeDropdowns, addCleanup: (cleanup) => this.lifecycleResources.track(cleanup) });
         bindHeaderGlobalEvents({
             on: (target, event, handler) => this.lifecycleResources.addEventListener(target, event, handler),
             getEventHubTarget: () => this.getEventHubTarget(),

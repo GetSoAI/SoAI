@@ -1,29 +1,26 @@
 /* SoAI - Settings page users manager rendering [frontend/assets/ts/pages/settings/controllers/usersmanager/view.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { LOGOUT_ICON } from '@core/headeractions/constants.ts';
+import { renderSettingsRecordActions } from '@core/settings/recordActions.ts';
+import { createSearchTextIndex } from '@core/search/searchQuery.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { renderLabelAttributes } from '@core/security/public.ts';
+import { toTrustedUiHtml } from '@core/security/public.ts';
 import { escapeAttribute } from '@core/security/textSanitizer.ts';
 import { renderSection, renderSettingsRecordList, renderSettingsSubgroup } from '@core/settings/settingsMarkup.ts';
 import { renderSettingsTitlebarAddButton, renderSettingsTitlebarRefreshButton } from '@core/settings/titlebarActions.ts';
 import type { WebuiUser } from '@core/api/contracts/webuiUserContracts.ts';
-import { renderControlDisabledAttributes } from '@core/ui/controls/disabledState.ts';
-import { renderDropdownSelectControl } from '@core/ui/dropdown/selectControl.ts';
+import { buildFilterMarkup } from '@core/routing/pages/basepagelayout/view.ts';
+import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import { renderEmptyState } from '@core/ui/emptyState.ts';
 import { renderSettingsCapabilityNotice, type SettingsCapabilityAvailability } from '@features/settings/public.ts';
 
-import { USERS_ACTION_ADD_USER, USERS_ACTION_CHANGE_PASSWORD, USERS_ACTION_CHANGE_WORKSPACE_PATH, USERS_ACTION_DELETE_USER, USERS_ACTION_LOGOUT_USER, USERS_ACTION_REFRESH, USERS_ACTION_RENAME, USERS_ACTION_SELECT_ROLE } from '@pages/settings/controllers/usersmanager/constants.ts';
+import { type UsersActionId, USERS_ACTION_ADD_USER, USERS_ACTION_CHANGE_PASSWORD, USERS_ACTION_CHANGE_WORKSPACE_PATH, USERS_ACTION_DELETE_USER, USERS_ACTION_LOGOUT_USER, USERS_ACTION_REFRESH, USERS_ACTION_RENAME, USERS_ACTION_SELECT_ROLE } from '@pages/settings/controllers/usersmanager/constants.ts';
 import { renderSessionsContent } from '@pages/settings/controllers/usersmanager/WebuiSessions.ts';
 
 interface UsersManagerRenderContext {
-    users: readonly WebuiUser[];
     availability: SettingsCapabilityAvailability;
-    sanitizeHtml: (value: string) => string;
-    isCurrentUser: (userId: string) => boolean;
     canAdministerUsers: boolean;
-    canChangePassword: (userId: string) => boolean;
-    shouldDisableChangeRole: (userId: string) => boolean;
-    shouldDisableDelete: (userId: string) => boolean;
     productSection: string;
 }
 
@@ -36,88 +33,93 @@ const buildUserRoleBadgeText = (isAdmin: boolean): string => {
     return i18n.t('settings.users.roles.userBadge');
 };
 
-const buildRoleSelect = (context: { userId: string; role: 'admin' | 'user'; shouldDisableUserRole: boolean; disableRoleSelect: boolean; disabledTitle: string; sanitizeHtml: (value: string) => string }): string => {
-    const { userId, role, shouldDisableUserRole, disableRoleSelect } = context;
-    const userIdAttr = escapeAttribute(userId);
-    const roleLabel = i18n.t('settings.users.roleButton');
-    const adminLabel = i18n.t('settings.users.roleOptions.admin');
-    const userLabel = i18n.t('settings.users.roleOptions.user');
-    const userTitle = disableRoleSelect ? context.disabledTitle : roleLabel;
-    const title = role === 'admin' ? userTitle : roleLabel;
-    const disabledAttrs = renderControlDisabledAttributes(disableRoleSelect);
-    return renderDropdownSelectControl({ shellClassName: 'dropdown-select--sm', selectMarkup: `<select class="user-role-select" data-action="${USERS_ACTION_SELECT_ROLE}" data-user-id="${userIdAttr}" aria-label="${escapeAttribute(roleLabel)}" data-tooltip="${escapeAttribute(title)}"${disabledAttrs}><option value="" selected disabled hidden>${context.sanitizeHtml(roleLabel)}</option><option value="admin"${role === 'admin' ? ' disabled' : ''}>${context.sanitizeHtml(adminLabel)}</option><option value="user"${role === 'user' || shouldDisableUserRole ? ' disabled' : ''}>${context.sanitizeHtml(userLabel)}</option></select>` });
-};
-
-const buildUserItem = (context: { user: WebuiUser; sanitizeHtml: (value: string) => string; isCurrentUser: (userId: string) => boolean; canChangePassword: (userId: string) => boolean; shouldDisableChangeRole: (userId: string) => boolean; shouldDisableDelete: (userId: string) => boolean; showAdminActions: boolean; showRoleSelect: boolean }): string => {
-    const { user, sanitizeHtml, isCurrentUser, shouldDisableChangeRole, shouldDisableDelete } = context;
+type UserItemContext = { user: WebuiUser; sanitizeHtml: (value: string) => string; isCurrentUser: (userId: string) => boolean; canChangePassword: (userId: string) => boolean; shouldDisableChangeRole: (userId: string) => boolean; shouldDisableDelete: (userId: string) => boolean; showAdminActions: boolean; showRoleChange: boolean };
+const userPresentation = (context: UserItemContext) => {
+    const { user, isCurrentUser, shouldDisableDelete } = context;
+    const userId = String(user.id);
     const isAdmin = user.isAdmin;
-    const role = isAdmin ? 'admin' : 'user';
+    const isDefaultWorkspacePath = user.workspacePath === user.defaultWorkspacePath;
+    const actions: { action: UsersActionId; label: string; icon: IconName; disabled: boolean }[] = [];
+    const addCommand = (action: UsersActionId, label: string, icon: IconName, disabled = false): void => {
+        actions.push({ action, label, icon, disabled });
+    };
+    if (context.showAdminActions) addCommand(USERS_ACTION_CHANGE_WORKSPACE_PATH, i18n.t('settings.users.changeWorkspacePath'), 'folder');
+    if (isCurrentUser(userId) || context.showAdminActions) addCommand(USERS_ACTION_RENAME, i18n.t('settings.users.rename.button'), 'rename');
+    if (context.canChangePassword(userId)) addCommand(USERS_ACTION_CHANGE_PASSWORD, i18n.t('settings.users.passwordButton'), 'key');
+    if (isCurrentUser(userId)) addCommand(USERS_ACTION_LOGOUT_USER, i18n.t('header.menu.logout'), LOGOUT_ICON);
+    if (context.showAdminActions) addCommand(USERS_ACTION_DELETE_USER, i18n.t('settings.users.deleteButton'), 'delete', shouldDisableDelete(userId));
+    const roleBadgeText = buildUserRoleBadgeText(isAdmin);
+    const idLabel = i18n.t('settings.users.labels.idValue', { id: userId });
+    const workspacePathLabel = i18n.t('settings.users.labels.workspacePathValue', {
+        folder: user.workspacePathResolved,
+        default: isDefaultWorkspacePath ? i18n.t('settings.users.labels.defaultSuffix') : ''
+    });
+
+    return { actions, idLabel, roleBadgeText, workspacePathLabel, role: context.showRoleChange ? { label: i18n.t('settings.users.roleButton'), admin: i18n.t('settings.users.roleOptions.admin'), user: i18n.t('settings.users.roleOptions.user') } : null };
+};
+const createUserSearchIndex = (context: UserItemContext): string => {
+    const presentation = userPresentation(context);
+    return createSearchTextIndex([context.user.username, presentation.idLabel, presentation.roleBadgeText, presentation.workspacePathLabel, presentation.role?.label ?? '', presentation.role?.admin ?? '', presentation.role?.user ?? '', ...presentation.actions.map((command) => command.label)]);
+};
+const buildUserItem = (context: UserItemContext): string => {
+    const presentation = userPresentation(context);
+    const { idLabel, roleBadgeText, workspacePathLabel, role } = presentation;
+    const { user, sanitizeHtml, shouldDisableChangeRole, shouldDisableDelete } = context;
+    const isAdmin = user.isAdmin;
     const userId = String(user.id);
     const userIdAttr = escapeAttribute(userId);
     const sanitizedUsername = sanitizeHtml(user.username);
-    const usernameAttr = escapeAttribute(user.username);
-    const isDefaultWorkspacePath = user.workspacePath === user.defaultWorkspacePath;
-    const logoutLabel = i18n.t('header.menu.logout');
-    const logoutButton = isCurrentUser(userId) ? `<button type="button" class="ui-button ui-button--sm ui-variant-neutral logout-user-btn" data-action="${USERS_ACTION_LOGOUT_USER}" data-user-id="${userIdAttr}" ${renderLabelAttributes(logoutLabel)}>${logoutLabel}</button>` : '';
-    const passwordLabel = i18n.t('settings.users.passwordButton');
-    const passwordButton = context.canChangePassword(userId) ? `<button type="button" class="ui-button ui-button--sm ui-variant-neutral" data-action="${USERS_ACTION_CHANGE_PASSWORD}" data-user-id="${userIdAttr}" ${renderLabelAttributes(passwordLabel)}>${passwordLabel}</button>` : '';
-    const renameLabel = i18n.t('settings.users.rename.button');
-    const renameButton = isCurrentUser(userId) || context.showAdminActions ? `<button type="button" class="ui-button ui-button--sm ui-variant-neutral" data-action="${USERS_ACTION_RENAME}" data-user-id="${userIdAttr}" ${renderLabelAttributes(renameLabel)}>${renameLabel}</button>` : '';
-    const changeWorkspacePathLabel = i18n.t('settings.users.changeWorkspacePath');
-    const workspaceButton = context.showAdminActions ? `<button type="button" class="ui-button ui-button--sm ui-variant-neutral" data-action="${USERS_ACTION_CHANGE_WORKSPACE_PATH}" data-user-id="${userIdAttr}" ${renderLabelAttributes(changeWorkspacePathLabel)}>${changeWorkspacePathLabel}</button>` : '';
-    const deleteLabel = i18n.t('settings.users.deleteButton');
 
-    const changeRoleDisabled = shouldDisableChangeRole(userId);
-
-    const deleteDisabled = shouldDisableDelete(userId);
-    const deleteTitle = deleteDisabled ? i18n.t('settings.users.lastUserWarning') : deleteLabel;
-    const deleteLabelAttr = escapeAttribute(deleteLabel);
-    const deleteTitleAttr = escapeAttribute(deleteTitle);
-    const deleteAttrs = renderControlDisabledAttributes(deleteDisabled);
-
+    const roleControl = role
+        ? buildFilterMarkup({
+              type: 'select',
+              id: `settings-user-role-${userId}`,
+              selectionPrefix: role.label,
+              attributes: { 'aria-label': role.label, 'data-action': USERS_ACTION_SELECT_ROLE, 'data-user-id': userId, 'data-command-menu-icon': 'user', 'data-page-actions-menu-close-on-change': 'true', disabled: shouldDisableDelete(userId) },
+              options: [
+                  { value: 'admin', label: role.admin, selected: isAdmin, disabled: isAdmin },
+                  { value: 'user', label: role.user, selected: !isAdmin, disabled: !isAdmin || shouldDisableChangeRole(userId) }
+              ]
+          })
+        : undefined;
+    const actions = renderSettingsRecordActions(
+        presentation.actions.map((command) => {
+            const deleting = command.action === USERS_ACTION_DELETE_USER;
+            return { ...command, variant: deleting ? 'ui-variant-danger' : 'ui-variant-neutral', disabledLabel: deleting ? i18n.t('settings.users.lastUserWarning') : command.label, attributes: { 'data-user-id': userId, 'data-username': deleting ? user.username : null } };
+        }),
+        roleControl
+    ).html;
     const roleBadgeClass = buildRoleBadgeClass(isAdmin);
-    const roleBadgeText = buildUserRoleBadgeText(isAdmin);
-    const idLabel = sanitizeHtml(i18n.t('settings.users.labels.idValue', { id: userId }));
-    const workspacePathLabel = sanitizeHtml(
-        i18n.t('settings.users.labels.workspacePathValue', {
-            folder: user.workspacePathResolved,
-            default: isDefaultWorkspacePath ? i18n.t('settings.users.labels.defaultSuffix') : ''
-        })
-    );
-    const roleSelect = context.showRoleSelect ? buildRoleSelect({ userId, role, shouldDisableUserRole: changeRoleDisabled, disableRoleSelect: deleteDisabled, disabledTitle: deleteTitle, sanitizeHtml }) : '';
-
-    const deleteButton = context.showAdminActions ? `<button type="button" class="ui-button ui-button--sm ui-variant-danger delete-user-btn" data-action="${USERS_ACTION_DELETE_USER}" data-user-id="${userIdAttr}" data-username="${usernameAttr}" aria-label="${deleteLabelAttr}" data-tooltip="${deleteTitleAttr}"${deleteAttrs}>${deleteLabel}</button>` : '';
-    return `<div class="settings-record-item settings-record-item--user" data-user-id="${userIdAttr}"><div class="settings-record-info"><div class="settings-record-header"><span class="settings-record-label">${sanitizedUsername}</span><span class="settings-record-id-label">${idLabel}</span><span class="settings-record-badge user-role-badge ${roleBadgeClass}">${roleBadgeText}</span></div><div class="settings-record-meta"><span>${workspacePathLabel}</span></div></div><div class="settings-record-actions">${roleSelect}${workspaceButton}${renameButton}${passwordButton}${logoutButton}${deleteButton}</div></div>`;
+    return `<div class="settings-record-item settings-record-item--user" data-user-id="${userIdAttr}"><div class="settings-record-info"><div class="settings-record-header"><span class="settings-record-label">${sanitizedUsername}</span><span class="settings-record-id-label">${sanitizeHtml(idLabel)}</span><span class="settings-record-badge user-role-badge ${roleBadgeClass}">${roleBadgeText}</span></div><div class="settings-record-meta"><span>${sanitizeHtml(workspacePathLabel)}</span></div></div>${actions}</div>`;
 };
 
 const renderUsersSection = (context: UsersManagerRenderContext): string => {
     const addUserLabel = i18n.t('settings.users.addUserButton');
     const addUserBtn = context.canAdministerUsers ? renderSettingsTitlebarAddButton({ id: 'add-user-btn', action: USERS_ACTION_ADD_USER, label: addUserLabel }) : '';
     const refreshBtn = renderSettingsTitlebarRefreshButton({ id: 'users-refresh-btn', action: USERS_ACTION_REFRESH, label: i18n.t('settings.users.refreshButton') });
-    const showRoleSelect = context.canAdministerUsers && context.users.length > 1;
-    const userItems = context.users.map((user) => buildUserItem({ user, sanitizeHtml: context.sanitizeHtml, isCurrentUser: context.isCurrentUser, canChangePassword: context.canChangePassword, shouldDisableChangeRole: context.shouldDisableChangeRole, shouldDisableDelete: context.shouldDisableDelete, showAdminActions: context.canAdministerUsers, showRoleSelect }));
-
     return renderSection({
         title: i18n.t('settings.users.sectionTitle'),
         description: i18n.t('settings.users.sectionDescription'),
         className: 'settings-section--users',
         trailing: `${refreshBtn}${addUserBtn}`,
-        content: `${renderSettingsCapabilityNotice(context.availability)}${renderSettingsSubgroup({
+        content: `<div class="settings-record-status" id="users-notice">${renderSettingsCapabilityNotice(context.availability)}</div>${renderSettingsSubgroup({
             title: i18n.t('settings.users.list.title'),
             description: i18n.t('settings.users.list.description'),
             content: renderSettingsRecordList({
                 id: 'users-list',
-                items: userItems,
-                empty: renderEmptyState({ title: i18n.t('settings.users.list.empty'), className: 'ui-empty-state--simple' }).html,
-                className: 'settings-record-list--users'
+                empty: '',
+                items: ['<div class="settings-record-rows"></div><div class="settings-record-status" id="users-empty"></div>'],
+                className: 'settings-record-list--users settings-record-list--bounded'
             })
         })}${renderSettingsSubgroup({
             title: i18n.t('settings.users.sessions.title'),
             description: i18n.t('settings.users.sessions.description'),
             attributes: { id: 'webui-sessions-subgroup' },
-            content: renderSettingsRecordList({ id: 'webui-sessions-list', items: [], empty: renderSessionsContent(null).html, className: 'settings-record-list--sessions' })
+            content: renderSettingsRecordList({ id: 'webui-sessions-list', items: [], empty: renderSessionsContent(true).html, className: 'settings-record-list--sessions' })
         })}${context.productSection}`
     });
 };
 
-export { renderUsersSection };
+const renderUserEmpty = (empty: boolean) => toTrustedUiHtml(empty ? renderEmptyState({ title: i18n.t('settings.users.list.empty'), className: 'ui-empty-state--simple' }).html : '');
+export type { UserItemContext };
+export { createUserSearchIndex, renderUsersSection, buildUserItem, renderUserEmpty };

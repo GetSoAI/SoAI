@@ -1,331 +1,324 @@
 /* SoAI - Shared frontend page actions menu [frontend/assets/ts/core/pageActionsMenu.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { exitWithPresence, isPresenceExiting, prepareEnterWithPresence } from '@core/animations/presence/public.ts';
+import { setBackDismissal } from '@core/backDismissal.ts';
+import { exitWithPresence, prepareEnterWithPresence } from '@core/animations/presence/public.ts';
 import { dom } from '@core/dom/dom.ts';
-import { getComputedStyleStrict, getDocument, getWindow } from '@core/environment/public.ts';
-import { measureLayoutViewport } from '@core/layout/elementGeometry.ts';
-import { INTERFACE_SCALE_CHANGED_EVENT } from '@core/layout/interfaceScale.ts';
-import { clearPageActionsMenuPosition, syncPageActionsMenuPosition } from '@core/pageActionsMenuPosition.ts';
-import { isHTMLElement, isInstanceOf, isNumber } from '@core/typeGuards.ts';
+import { ensureError } from '@core/errors/coerce.ts';
+import { measureUiViewport, measureViewportBox } from '@core/layout/elementGeometry.ts';
+import { isPagePaneHeaderResizing } from '@core/layout/paneRelayout.ts';
+import { runCleanupStepCollectingFailure, throwCollectedCleanupFailures } from '@core/lifecycle/cleanup.ts';
+import { bindPageActionsMenuInteraction, canFocusPageActionsControl, focusFirstPageActionsControl, type PageActionsMenuHost } from '@core/pageActionsMenuInteraction.ts';
+import { orderPageActionsMenu, reorderPageActionsMenuChildren } from '@core/pageActionsMenuOrder.ts';
+import { measureOpenToolbarWidth, requiredToolbarWidth } from '@core/pageActionsToolbarFit.ts';
+import { clearCommandMenuHeadings } from '@core/ui/commandMenuGroups.ts';
+import { hideCommandMenuPopover, observeCommandMenuViewport, positionCommandMenu, showCommandMenuPopover } from '@core/ui/commandMenuViewport.ts';
+import { bindCommandMenuSelects, resolveInlineCommandMenuFocus } from '@core/ui/dropdown/commandMenuSelect.ts';
+import { isHTMLElement, isNumber } from '@core/typeGuards.ts';
 
 const DEFAULT_BREAKPOINT = 1024;
+const INLINE_HEADER_MIN_WIDTH = 640;
 const EXTENDED_BREAKPOINT = 1400;
 const FIT_RECOVERY_ROOM_PX = 24;
 const CLASS_OPEN = 'page-actions__menu--open';
 const CLASS_DROPDOWN = 'page-actions--dropdown';
 
-interface PageActionsMenuHost {
-    on: (target: EventTarget, event: string, handler: EventListener) => (() => void) | void;
-}
-
 interface PageActionsMenuOptions {
     host: PageActionsMenuHost;
     breakpoint?: number;
     sidebarStateProvider?: () => boolean;
-    selectors?: Partial<{
-        wrapper: string;
-        trigger: string;
-        menu: string;
-    }>;
+    selectors?: Partial<{ wrapper: string; trigger: string; menu: string }>;
     alwaysDropdown?: boolean;
-    collapseToFit?: boolean;
     onCollapsedChange?: (collapsed: boolean) => void;
+    onBeforeShow?: (menuManager: PageActionsMenuManager) => void;
+    onHide?: (menuManager: PageActionsMenuManager) => void;
 }
 
 export class PageActionsMenuManager {
-    #host: PageActionsMenuHost;
-    #wrapper: HTMLElement | null;
-    #trigger: HTMLElement | null;
-    #menu: HTMLElement | null;
-    #isOpen: boolean;
-    #viewportResizeCleanup: (() => void) | null;
-    #viewportScaleCleanup: (() => void) | null;
-    #breakpoint: number;
-    #sidebarStateProvider: (() => boolean) | null;
-    #selectors: { wrapper: string; trigger: string; menu: string };
-    #alwaysDropdown: boolean;
-    #collapseToFit: boolean;
-    #positionAbortController: AbortController | null;
-    #positionScaleCleanup: (() => void) | null;
-    #onCollapsedChange: ((collapsed: boolean) => void) | null;
-    #collapsed: boolean | null;
+    readonly #options: PageActionsMenuOptions;
+    readonly #breakpoint: number;
+    readonly #selectors: { wrapper: string; trigger: string; menu: string };
+    #wrapper: HTMLElement | null = null;
+    #menu: HTMLElement | null = null;
+    #menuHost: HTMLElement | null = null;
+    #isOpen = false;
+    #openGeneration = 0;
+    #collapsed: boolean | null = null;
+    #pendingCollapsed: boolean | null = null;
+    #modeGeneration = 0;
+    #modeExit: HTMLElement | null = null;
+    #interactionCleanup: (() => void) | null = null;
+    #positionCleanup: (() => void) | null = null;
+    #selectCleanup: (() => void) | null = null;
+    #openHeaderWidth: number | null = null;
+    #toolbarChildren: Element[] | null = null;
 
-    constructor({ host, breakpoint, sidebarStateProvider, selectors, alwaysDropdown, collapseToFit, onCollapsedChange }: PageActionsMenuOptions) {
-        this.#host = host;
-        this.#breakpoint = isNumber(breakpoint) && breakpoint > 0 ? breakpoint : DEFAULT_BREAKPOINT;
-        this.#sidebarStateProvider = sidebarStateProvider || null;
-        this.#wrapper = null;
-        this.#trigger = null;
-        this.#menu = null;
-        this.#isOpen = false;
-        this.#viewportResizeCleanup = null;
-        this.#viewportScaleCleanup = null;
-        this.#selectors = {
-            wrapper: selectors?.wrapper ?? '.page-actions',
-            trigger: selectors?.trigger ?? '.page-actions__trigger',
-            menu: selectors?.menu ?? '.page-actions__menu'
-        };
-        this.#alwaysDropdown = alwaysDropdown === true;
-        this.#collapseToFit = collapseToFit === true;
-        this.#positionAbortController = null;
-        this.#positionScaleCleanup = null;
-        this.#onCollapsedChange = onCollapsedChange ?? null;
-        this.#collapsed = null;
+    constructor(options: PageActionsMenuOptions) {
+        this.#options = options;
+        this.#breakpoint = isNumber(options.breakpoint) && options.breakpoint > 0 ? options.breakpoint : DEFAULT_BREAKPOINT;
+        this.#selectors = { wrapper: options.selectors?.wrapper ?? '.page-actions', trigger: options.selectors?.trigger ?? '.page-actions__trigger', menu: options.selectors?.menu ?? '.page-actions__menu' };
     }
 
-    initialize(container: HTMLElement | null): boolean {
+    initialize(container: HTMLElement | null, menuHost: HTMLElement | null = null): boolean {
         if (!isHTMLElement(container)) return false;
-
         const wrapper = dom.resolve(this.#selectors.wrapper, container);
         if (!isHTMLElement(wrapper)) return false;
-
         const trigger = dom.resolve(this.#selectors.trigger, wrapper);
-        const menu = dom.resolve(this.#selectors.menu, wrapper);
+        const menu = dom.resolve(this.#selectors.menu, menuHost ?? wrapper);
         if (!(isHTMLElement(trigger) && isHTMLElement(menu))) return false;
-
-        this.#wrapper = wrapper;
-        this.#trigger = trigger;
-        this.#menu = menu;
-        menu.setAttribute('data-presence-visual-only', '');
-        const resolvedMenu = menu;
-        const documentTarget = getDocument();
-
-        this.#host.on(wrapper, 'click', (error: Event) => {
-            const target = error.target;
-            if (!isInstanceOf(target, Element)) return;
-            const currentTrigger = target.closest(this.#selectors.trigger);
-            if (isHTMLElement(currentTrigger) && wrapper.contains(currentTrigger)) {
-                this.#trigger = currentTrigger;
-                error.preventDefault();
-                error.stopPropagation();
-                this.toggle();
-                return;
-            }
-            if (!this.#isOpen) return;
-            if (target.matches('input, textarea, select, [contenteditable]')) return;
-            if (target.closest('input, textarea, select, [contenteditable]')) return;
-            if (target.closest('.searchbar-container, [class*="search"]')) return;
-            const clickable = target.matches('button, .ui-button, .ui-icon-button, [role="button"]') ? target : target.closest('button, .ui-button, .ui-icon-button, [role="button"]');
-            if (!(isHTMLElement(clickable) && resolvedMenu.contains(clickable))) return;
-            if (clickable.getAttribute('aria-disabled') === 'true' || clickable.getAttribute('data-toggle-disabled') === 'true') return;
-            if (clickable instanceof HTMLButtonElement && clickable.disabled) return;
-            if (clickable.closest('[data-page-actions-menu-keep-open="true"]')) return;
-            this.hide();
-        });
-
-        this.#host.on(documentTarget, 'click', (error: Event) => {
-            const target = error.target;
-            const wrapperRef = this.#wrapper;
-            if (this.#isOpen && wrapperRef && isInstanceOf(target, Node) && !wrapperRef.contains(target)) {
-                this.hide();
-            }
-        });
-
-        this.#host.on(documentTarget, 'keydown', (error: Event) => {
-            if (!(error instanceof KeyboardEvent)) {
-                return;
-            }
-            if (error.key === 'Escape' && this.#isOpen) {
-                error.stopPropagation();
-                this.hide();
-                const triggerRef = this.#trigger;
-                if (triggerRef) {
-                    triggerRef.focus();
-                }
-            }
-        });
-
-        if (this.#alwaysDropdown) {
-            this.#commitDropdownState(true);
-        } else {
-            this.#commitDropdownState(this.#shouldShowDropdown());
-            const windowRef = wrapper.ownerDocument.defaultView;
-            if (!windowRef) {
-                throw new Error('Page actions menu requires a document window');
-            }
-            const resizeCleanup = this.#host.on(windowRef, 'resize', () => this.updateDropdownState());
-            this.#viewportResizeCleanup = typeof resizeCleanup === 'function' ? resizeCleanup : null;
-            const scaleCleanup = this.#host.on(windowRef, INTERFACE_SCALE_CHANGED_EVENT, () => this.updateDropdownState());
-            this.#viewportScaleCleanup = typeof scaleCleanup === 'function' ? scaleCleanup : null;
+        if (this.#wrapper === wrapper && this.#menu === menu && wrapper.classList.contains(CLASS_DROPDOWN) === this.#collapsed) {
+            trigger.setAttribute('aria-expanded', String(this.#isOpen));
+            return true;
         }
-
-        this.#host.on(resolvedMenu, 'change', (error: Event) => {
-            const target = error.target;
-            if (!isInstanceOf(target, Element)) return;
-            const closesMenu = target.matches('input[type="checkbox"], [data-page-actions-menu-close-on-change="true"]');
-            if (closesMenu && this.#isOpen) {
-                this.hide();
-            }
-        });
-
+        this.dispose();
+        this.#wrapper = wrapper;
+        this.#menu = menu;
+        this.#menuHost = menuHost;
+        menu.setAttribute('data-presence-visual-only', '');
+        trigger.setAttribute('data-presence-visual-only', '');
+        try {
+            this.#interactionCleanup = bindPageActionsMenuInteraction({
+                host: this.#options.host,
+                wrapper,
+                menu,
+                triggerSelector: this.#selectors.trigger,
+                isOpen: () => this.#isOpen,
+                openGeneration: () => this.#openGeneration,
+                toggle: () => this.toggle(),
+                dismiss: (restoreFocus, immediate = false) => {
+                    const active = wrapper.ownerDocument.activeElement;
+                    const ownedFocus = active instanceof Node && (menu.contains(active) || active === this.#resolveTrigger());
+                    this.hide(!immediate);
+                    if (restoreFocus && ownedFocus) this.#focusTrigger();
+                }
+            });
+            this.#commitDropdownState(this.#options.alwaysDropdown === true || this.#shouldShowDropdown());
+        } catch (error) {
+            const failures = [ensureError(error)];
+            runCleanupStepCollectingFailure(() => this.dispose(), failures);
+            throwCollectedCleanupFailures(failures);
+        }
         return true;
     }
 
     #shouldShowDropdown(): boolean {
         const wrapper = this.#wrapper;
         if (!wrapper) return false;
-        const width = measureLayoutViewport(wrapper).width;
-        if (width <= this.#breakpoint) return true;
-        if (width <= EXTENDED_BREAKPOINT && this.#sidebarStateProvider) {
-            return this.#sidebarStateProvider();
+        const controls = Array.from(this.#menu?.children ?? []).filter((control) => !control.matches('.u-hidden, .u-invisible, [hidden]'));
+        if (controls.length === 0) return false;
+        const width = measureUiViewport(wrapper).width;
+        if (wrapper.closest('.page-header')) {
+            if (width < INLINE_HEADER_MIN_WIDTH && controls.some((control) => !control.matches('.page-header-search'))) return true;
+            return this.#expandedMenuDoesNotFit();
         }
-        return this.#collapseToFit && this.#expandedMenuDoesNotFit();
+        if (width <= this.#breakpoint) return true;
+        if (width <= EXTENDED_BREAKPOINT && this.#options.sidebarStateProvider) {
+            return this.#options.sidebarStateProvider();
+        }
+        return false;
+    }
+
+    #resolveTitleSection(): HTMLElement | null {
+        const pageHeader = this.#wrapper?.closest('.page-header');
+        const titleSection = pageHeader ? dom.resolve('.page-header-title-section', pageHeader) : null;
+        return titleSection instanceof HTMLElement ? titleSection : null;
+    }
+
+    #toolbarWrapsBelowTitle(): boolean {
+        const titleSection = this.#resolveTitleSection();
+        if (!this.#wrapper || !titleSection) return false;
+        const title = measureViewportBox(titleSection);
+        return title.height > 0 && measureViewportBox(this.#wrapper).top >= title.bottom;
     }
 
     #expandedMenuDoesNotFit(): boolean {
         const wrapper = this.#wrapper;
         const menu = this.#menu;
         const pageHeader = wrapper?.closest('.page-header');
-        const titleSection = pageHeader ? dom.resolve('.page-header-title-section', pageHeader) : null;
-        if (!(wrapper && menu && pageHeader instanceof HTMLElement && titleSection instanceof HTMLElement)) {
+        const titleSection = this.#resolveTitleSection();
+        if (!(wrapper && menu && pageHeader instanceof HTMLElement && titleSection)) {
             return false;
         }
         const wasCollapsed = wrapper.classList.contains(CLASS_DROPDOWN);
-        if (wasCollapsed) {
-            dom.removeClass(wrapper, CLASS_DROPDOWN);
+        const availableWidth = Math.floor(pageHeader.clientWidth);
+        if (menu.matches(':popover-open')) {
+            if (this.#openHeaderWidth === availableWidth) return true;
+            this.#openHeaderWidth = availableWidth;
+            return measureOpenToolbarWidth(pageHeader) + FIT_RECOVERY_ROOM_PX > availableWidth;
         }
+        if (wasCollapsed) wrapper.classList.remove(CLASS_DROPDOWN);
         try {
-            const headerStyle = getComputedStyleStrict(pageHeader);
-            const gap = parseFloat(headerStyle.columnGap || headerStyle.gap) || 0;
             const recoveryRoom = wasCollapsed ? FIT_RECOVERY_ROOM_PX : 0;
-            const requiredWidth = Math.ceil(titleSection.scrollWidth + menu.scrollWidth + gap + recoveryRoom);
-            const availableWidth = Math.floor(pageHeader.clientWidth);
-            return requiredWidth > availableWidth;
+            return requiredToolbarWidth(pageHeader, titleSection, menu) + recoveryRoom > availableWidth;
         } finally {
-            if (wasCollapsed) {
-                dom.addClass(wrapper, CLASS_DROPDOWN);
-            }
+            if (wasCollapsed) wrapper.classList.add(CLASS_DROPDOWN);
         }
     }
 
     updateDropdownState(): void {
-        if (!this.#wrapper || this.#alwaysDropdown) return;
-        this.#commitDropdownState(this.#shouldShowDropdown());
+        if (!this.#wrapper) return;
+        if (this.#modeExit && (this.#wrapper.closest('[data-presence-suspended]') || isPagePaneHeaderResizing(this.#wrapper))) this.#cancelModeTransition(false);
+        if (this.#options.alwaysDropdown !== true) this.#commitDropdownState(this.#shouldShowDropdown());
+        this.#syncMenuPosition();
     }
 
-    #commitDropdownState(shouldShowDropdown: boolean): void {
+    #cancelModeTransition(animate: boolean): void {
+        this.#modeGeneration += 1;
+        const outgoing = this.#modeExit;
+        this.#modeExit = null;
+        this.#pendingCollapsed = null;
+        if (outgoing) prepareEnterWithPresence(outgoing, animate, true)();
+        this.#menu?.removeAttribute('data-presence-atomic');
+    }
+
+    #commitDropdownState(collapsed: boolean): void {
         const wrapper = this.#wrapper;
-        if (!wrapper) return;
-        if (shouldShowDropdown) {
-            dom.addClass(wrapper, CLASS_DROPDOWN);
-        } else {
-            if (this.#menu) prepareEnterWithPresence(this.#menu, false)();
-            dom.removeClass(wrapper, CLASS_DROPDOWN);
-            if (this.#isOpen) this.hide();
-            if (this.#menu) {
-                dom.removeClass(this.#menu, CLASS_OPEN);
-                this.#menu.removeAttribute('data-presence-atomic');
-                this.#clearMenuPosition();
-            }
+        const menu = this.#menu;
+        if (!wrapper || !menu || this.#pendingCollapsed === collapsed) return;
+        if (this.#collapsed === collapsed) {
+            if (this.#modeExit) this.#cancelModeTransition(true);
+            return;
         }
-        if (this.#collapsed === shouldShowDropdown) return;
-        this.#collapsed = shouldShowDropdown;
-        this.#onCollapsedChange?.(shouldShowDropdown);
+        this.#cancelModeTransition(false);
+        const generation = this.#modeGeneration;
+        const initialized = this.#collapsed !== null;
+        const animate = initialized && !isPagePaneHeaderResizing(wrapper);
+        const trigger = this.#resolveTrigger();
+        const active = wrapper.ownerDocument.activeElement;
+        const activeInActions = active instanceof HTMLElement && (menu.contains(active) || active === trigger);
+        const inlineFocus = !collapsed && activeInActions ? resolveInlineCommandMenuFocus(menu, active) : null;
+        const wasOpen = this.#isOpen;
+        this.#pendingCollapsed = collapsed;
+        if (!collapsed) this.hide(false);
+        const complete = (): void => {
+            if (generation !== this.#modeGeneration || this.#wrapper !== wrapper) return;
+            this.#modeExit = null;
+            this.#pendingCollapsed = null;
+            this.#collapsed = collapsed;
+            const focusedControl = menu.contains(menu.ownerDocument.activeElement) ? menu.ownerDocument.activeElement : null;
+            if (collapsed) this.#toolbarChildren = Array.from(menu.children);
+            else this.#restoreToolbarOrder();
+            menu.removeAttribute('data-presence-atomic');
+            wrapper.classList.toggle(CLASS_DROPDOWN, collapsed);
+            this.#menuHost?.classList.toggle(CLASS_DROPDOWN, collapsed);
+            const incoming = collapsed ? trigger : menu;
+            if (animate && incoming) prepareEnterWithPresence(incoming, true, true)();
+            this.#options.onCollapsedChange?.(collapsed);
+            if (collapsed) orderPageActionsMenu(menu);
+            if (focusedControl instanceof HTMLElement && focusedControl !== wrapper.ownerDocument.activeElement && canFocusPageActionsControl(focusedControl)) focusedControl.focus({ preventScroll: true });
+            if (inlineFocus && canFocusPageActionsControl(inlineFocus)) inlineFocus.focus({ preventScroll: true });
+            else if (activeInActions && !canFocusPageActionsControl(active)) {
+                if (collapsed) this.#focusTrigger();
+                else focusFirstPageActionsControl(menu);
+            }
+        };
+        const outgoing = this.#collapsed ? trigger : menu;
+        if (animate && !wasOpen && outgoing && outgoing.getClientRects().length > 0 && !(outgoing === menu && this.#toolbarWrapsBelowTitle())) {
+            this.#modeExit = outgoing;
+            if (outgoing === menu) menu.setAttribute('data-presence-atomic', '');
+            exitWithPresence(outgoing, null, complete);
+        } else complete();
     }
 
     show(): void {
-        if (!this.#menu || !this.#trigger) return;
-        prepareEnterWithPresence(this.#menu, isPresenceExiting(this.#menu), true)();
-        this.#menu.removeAttribute('data-presence-atomic');
-        dom.addClass(this.#menu, CLASS_OPEN);
-        dom.setAttribute(this.#trigger, 'aria-expanded', 'true');
+        const menu = this.#menu;
+        const trigger = this.#resolveTrigger();
+        if (!menu || !trigger || !this.#wrapper?.classList.contains(CLASS_DROPDOWN) || this.#isOpen) return;
+        this.#options.onBeforeShow?.(this);
+        clearCommandMenuHeadings(menu);
+        orderPageActionsMenu(menu);
         this.#isOpen = true;
-        this.#syncMenuPosition();
-        this.#bindPositionUpdates();
+        this.#openHeaderWidth = this.#wrapper.closest('.page-header')?.clientWidth ?? null;
+        this.#openGeneration += 1;
+        try {
+            menu.classList.add('command-menu', CLASS_OPEN);
+            showCommandMenuPopover(menu);
+            trigger.setAttribute('aria-expanded', 'true');
+            this.#selectCleanup?.();
+            this.#selectCleanup = bindCommandMenuSelects(menu, () => this.#syncMenuPosition(true));
+            this.#syncMenuPosition();
+            if (!this.#isOpen) return;
+            menu.setAttribute('data-presence-atomic', '');
+            prepareEnterWithPresence(menu, true, true)();
+            menu.removeAttribute('data-presence-atomic');
+            this.#positionCleanup = observeCommandMenuViewport(menu, this.#syncMenuPosition);
+            setBackDismissal(menu, () => {
+                this.hide();
+                this.#focusTrigger();
+            });
+            if (this.#menuHost !== null) focusFirstPageActionsControl(menu);
+            else if (menu.ownerDocument.activeElement === menu.ownerDocument.body) this.#focusTrigger();
+        } catch (error) {
+            const failures = [ensureError(error)];
+            runCleanupStepCollectingFailure(() => this.hide(false), failures);
+            throwCollectedCleanupFailures(failures);
+        }
     }
 
-    hide(): void {
-        if (!this.#menu || !this.#trigger || !this.#isOpen) return;
+    hide(animate = true): void {
         const menu = this.#menu;
-        const complete = (): void => {
-            dom.removeClass(menu, CLASS_OPEN);
-            menu.removeAttribute('data-presence-atomic');
-            clearPageActionsMenuPosition(menu);
-        };
-        if (this.#wrapper?.classList.contains(CLASS_DROPDOWN)) {
-            menu.setAttribute('data-presence-atomic', '');
-            exitWithPresence(menu, null, complete);
-        } else complete();
-        dom.setAttribute(this.#trigger, 'aria-expanded', 'false');
-        this.#unbindPositionUpdates();
+        if (!menu) return;
+        const wasOpen = this.#isOpen;
         this.#isOpen = false;
+        setBackDismissal(menu, null);
+        this.#openHeaderWidth = null;
+        this.#resolveTrigger()?.setAttribute('aria-expanded', 'false');
+        const releasePosition = this.#positionCleanup;
+        this.#positionCleanup = null;
+        releasePosition?.();
+        if (animate && !wasOpen) return;
+        hideCommandMenuPopover(menu, animate, () => {
+            const visible = menu.classList.contains(CLASS_OPEN);
+            menu.classList.remove('command-menu', CLASS_OPEN);
+            this.#selectCleanup?.();
+            this.#selectCleanup = null;
+            clearCommandMenuHeadings(menu);
+            menu.removeAttribute('data-presence-atomic');
+            if (visible) this.#options.onHide?.(this);
+        });
     }
 
     toggle(): void {
-        if (this.#isOpen) {
-            this.hide();
-        } else {
-            this.show();
-        }
+        if (this.#isOpen) this.hide();
+        else this.show();
     }
 
     dispose(): void {
-        this.#onCollapsedChange = null;
-        this.#collapsed = null;
-        if (this.#viewportResizeCleanup) {
-            this.#viewportResizeCleanup();
-            this.#viewportResizeCleanup = null;
-        }
-        if (this.#viewportScaleCleanup) {
-            this.#viewportScaleCleanup();
-            this.#viewportScaleCleanup = null;
-        }
-        if (this.#wrapper) {
-            dom.removeClass(this.#wrapper, CLASS_DROPDOWN);
-        }
-        if (this.#menu) {
-            prepareEnterWithPresence(this.#menu, false)();
-            dom.removeClass(this.#menu, CLASS_OPEN);
-            this.#menu.removeAttribute('data-presence-atomic');
-        }
-        if (this.#trigger) {
-            dom.setAttribute(this.#trigger, 'aria-expanded', 'false');
-        }
-        this.#unbindPositionUpdates();
-        this.#clearMenuPosition();
+        const release = this.#interactionCleanup;
+        this.#interactionCleanup = null;
+        const failures: Error[] = [];
+        runCleanupStepCollectingFailure(() => this.#cancelModeTransition(false), failures);
+        runCleanupStepCollectingFailure(() => this.hide(false), failures);
+        runCleanupStepCollectingFailure(() => release?.(), failures);
+        this.#restoreToolbarOrder();
+        this.#wrapper?.classList.remove(CLASS_DROPDOWN);
+        this.#menuHost?.classList.remove(CLASS_DROPDOWN);
         this.#wrapper = null;
-        this.#trigger = null;
         this.#menu = null;
-        this.#isOpen = false;
-        this.#sidebarStateProvider = null;
-        this.#alwaysDropdown = false;
-        this.#collapseToFit = false;
+        this.#menuHost = null;
+        this.#collapsed = null;
+        throwCollectedCleanupFailures(failures);
     }
 
-    #bindPositionUpdates(): void {
-        if (this.#positionAbortController) {
-            return;
-        }
-        const controller = new AbortController();
-        const sync = (): void => this.#syncMenuPosition();
-        getWindow().addEventListener('resize', sync, { signal: controller.signal });
-        this.#positionScaleCleanup = this.#host.on(getWindow(), INTERFACE_SCALE_CHANGED_EVENT, sync) ?? null;
-        getDocument().addEventListener('scroll', sync, { capture: true, signal: controller.signal });
-        this.#positionAbortController = controller;
-    }
-
-    #unbindPositionUpdates(): void {
-        this.#positionAbortController?.abort();
-        this.#positionAbortController = null;
-        this.#positionScaleCleanup?.();
-        this.#positionScaleCleanup = null;
-    }
-
-    #clearMenuPosition(): void {
+    #restoreToolbarOrder(): void {
         const menu = this.#menu;
-        if (!menu) {
-            return;
-        }
-        clearPageActionsMenuPosition(menu);
+        if (menu && this.#toolbarChildren) reorderPageActionsMenuChildren(menu, this.#toolbarChildren);
+        this.#toolbarChildren = null;
     }
 
-    #syncMenuPosition(): void {
-        const menu = this.#menu;
-        const trigger = this.#trigger;
-        if (!menu || !trigger || !this.#isOpen) {
-            return;
-        }
-        syncPageActionsMenuPosition(menu, trigger);
+    #resolveTrigger(): HTMLElement | null {
+        const candidate = this.#wrapper ? dom.resolve(this.#selectors.trigger, this.#wrapper) : null;
+        return candidate instanceof HTMLElement ? candidate : null;
     }
+
+    #focusTrigger(): void {
+        const trigger = this.#resolveTrigger();
+        if (trigger && canFocusPageActionsControl(trigger)) trigger.focus({ preventScroll: true });
+    }
+
+    readonly #syncMenuPosition = (preservePlacement = false): void => {
+        const menu = this.#menu;
+        const trigger = this.#resolveTrigger();
+        if (menu && trigger && this.#isOpen && !positionCommandMenu(menu, trigger, { preservePlacement })) this.hide(false);
+    };
 }

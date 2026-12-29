@@ -17,6 +17,7 @@ from mcp.tools.browser.action_result_payloads import (
 from mcp.tools.browser.argument_validation import (
     parse_inline_snapshot_request,
 )
+from mcp.tools.browser.dialog_interruption import run_until_dialog
 from mcp.tools.browser.interaction_failures import (
     raise_if_dialog_pending,
     raise_rewritten_interaction_exception,
@@ -90,6 +91,15 @@ async def tool_browser_select_option(
                 )
             locator = locator_by_ref(state, page, ref)
             action_timeout_sec = resolve_action_timeout_sec(utility_tools)
+
+        async def select_option() -> None:
+            await locator.select_option(
+                label=[str(label) for label in values_raw],
+                timeout=int(action_timeout_sec) * 1000,
+            )
+            if stabilize_ms:
+                await page.wait_for_timeout(stabilize_ms)
+
         try:
             async with action_timeout_scope(utility_tools, stabilize_ms=stabilize_ms):
                 tag_name_raw = await locator.evaluate("element => element.tagName.toLowerCase()")
@@ -99,12 +109,7 @@ async def tool_browser_select_option(
                         -32602,
                         "browser_select_option only supports native <select> controls. Use browser_click or browser_type for custom combobox widgets.",
                     )
-                await locator.select_option(
-                    label=[str(label) for label in values_raw],
-                    timeout=int(action_timeout_sec) * 1000,
-                )
-                if stabilize_ms:
-                    await page.wait_for_timeout(stabilize_ms)
+                await run_until_dialog(page, select_option())
         except (TimeoutError, Error) as exception:
             raise_rewritten_interaction_exception(exception, tool_name="browser_select_option")
         async with state.lock:

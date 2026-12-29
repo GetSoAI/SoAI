@@ -57,7 +57,20 @@ def opencl_candidates_share_physical_identity(candidates: list[OpenCLGpuDevice])
     ]
     if opencl_candidate_evidence_conflicts(candidates):
         return False
-    return len(uuids) == len(candidates) or len(full_addresses) == len(candidates)
+    if len(uuids) == len(candidates) or len(full_addresses) == len(candidates):
+        return True
+    return (
+        len(addresses) == len(candidates)
+        and all(addresses)
+        and _each_runtime_lists_the_model_once(candidates)
+    )
+
+
+def _each_runtime_lists_the_model_once(candidates: list[OpenCLGpuDevice]) -> bool:
+    return (
+        len({candidate.platform_handle for candidate in candidates}) == len(candidates)
+        and len({(candidate.device_name, candidate.device_vendor) for candidate in candidates}) == 1
+    )
 
 
 def opencl_candidate_evidence_conflicts(candidates: list[OpenCLGpuDevice]) -> bool:

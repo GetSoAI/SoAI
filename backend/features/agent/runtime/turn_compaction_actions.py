@@ -5,15 +5,18 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
+from functools import partial
 from typing import TYPE_CHECKING
 
 from core.agent.turn_state_writer import TurnStateWriter
 from core.errors.exceptions import SoAIError, ValidationError
 from core.events.types_base import Event
+from core.mcp.tool_schema_search import TOOL_SCHEMA_SEARCH_NAME, TOOL_SCHEMA_SEARCH_PERMITTED_FIELD
 from core.openai.context_overflow_validation import extract_context_overflow_validation
 from core.openai.tool_message_sequence_repair import (
     repair_openai_tool_message_sequence_for_internal_contracts,
 )
+from core.skills.execution_policy import skill_tool_is_permitted
 from core.tool_calls.context_compaction_boundary_state import (
     build_context_compaction_boundary_state,
 )
@@ -26,6 +29,10 @@ from features.agent.runtime.context_compaction.activity_result import (
     build_auto_compaction_output_text,
 )
 from features.agent.runtime.context_compaction.candidates import has_compactable_history
+from features.agent.runtime.context_compaction.history import (
+    combine_compaction_buckets,
+    split_compaction_buckets,
+)
 from features.agent.runtime.context_compaction.message_counts import (
     resolve_auto_compaction_message_counts,
 )
@@ -109,16 +116,24 @@ async def try_compact_message_history(
         | None
     ) = None,
 ) -> list[JSONDict]:
+    if request_context is not None:
+        base_request_payload = dict(base_request_payload)
+        base_request_payload[TOOL_SCHEMA_SEARCH_PERMITTED_FIELD] = skill_tool_is_permitted(
+            request_context.skill_execution_context, TOOL_SCHEMA_SEARCH_NAME
+        )
     repaired_history, _changed = repair_openai_tool_message_sequence_for_internal_contracts(
         messages=list(message_history),
     )
     if compaction_budget is None:
         return repaired_history
-    occupancy_before = count_compaction_history_occupancy(
-        prompt_token_counter=prompt_token_counter,
-        base_request_payload=base_request_payload,
-        message_history=repaired_history,
-        token_estimation_profile=token_estimation_profile,
+    occupancy_before = await prompt_token_counter.run_blocking(
+        partial(
+            count_compaction_history_occupancy,
+            prompt_token_counter=prompt_token_counter,
+            base_request_payload=base_request_payload,
+            message_history=repaired_history,
+            token_estimation_profile=token_estimation_profile,
+        ),
     )
     prompt_tokens_before = occupancy_before.prompt_tokens
     if (
@@ -130,6 +145,40 @@ async def try_compact_message_history(
         int(prompt_tokens_before) <= compaction_budget.maximum_prompt_tokens
     ):
         return repaired_history
+    compact = partial(
+        compact_message_history_with_outcome_if_needed,
+        message_history=repaired_history,
+        base_request_payload=base_request_payload,
+        prompt_token_counter=prompt_token_counter,
+        max_prompt_tokens=compaction_budget.target_prompt_tokens,
+        maximum_prompt_tokens=compaction_budget.maximum_prompt_tokens,
+        token_estimation_profile=token_estimation_profile,
+    )
+    compaction_outcome = None
+    pinned_prefix, before_anchor, anchor_message, _ = split_compaction_buckets(repaired_history)
+    if not occupancy_before.capped and (
+        int(prompt_tokens_before) <= compaction_budget.maximum_prompt_tokens
+    ):
+        protected_occupancy = await prompt_token_counter.run_blocking(
+            partial(
+                count_compaction_history_occupancy,
+                prompt_token_counter=prompt_token_counter,
+                base_request_payload=base_request_payload,
+                message_history=combine_compaction_buckets(pinned_prefix, [], anchor_message, []),
+                token_estimation_profile=token_estimation_profile,
+            ),
+        )
+        if not protected_occupancy.capped and (
+            protected_occupancy.prompt_tokens >= compaction_budget.target_prompt_tokens
+        ):
+            if not before_anchor:
+                return repaired_history
+            compaction_outcome = await compact(summarize_messages=None)
+            if (
+                compaction_outcome.compacted_messages == repaired_history
+                or compaction_outcome.prompt_occupancy.prompt_tokens >= prompt_tokens_before
+            ):
+                return repaired_history
     if on_pre_compaction_prompt_occupancy is not None:
         on_pre_compaction_prompt_occupancy(occupancy_before)
     model = resolve_compaction_model(base_request_payload)
@@ -172,15 +221,8 @@ async def try_compact_message_history(
         if on_tool_sequence_indexes_reserved is not None:
             on_tool_sequence_indexes_reserved(build_incremental_tool_sequence_reservation(count=1))
     try:
-        compaction_outcome = await compact_message_history_with_outcome_if_needed(
-            message_history=repaired_history,
-            base_request_payload=base_request_payload,
-            prompt_token_counter=prompt_token_counter,
-            max_prompt_tokens=compaction_budget.target_prompt_tokens,
-            maximum_prompt_tokens=compaction_budget.maximum_prompt_tokens,
-            summarize_messages=summarize_messages,
-            token_estimation_profile=token_estimation_profile,
-        )
+        if compaction_outcome is None:
+            compaction_outcome = await compact(summarize_messages=summarize_messages)
         compacted = list(compaction_outcome.compacted_messages)
         prompt_tokens_after = compaction_outcome.prompt_occupancy.prompt_tokens
         if compacted == repaired_history or int(prompt_tokens_after) >= int(prompt_tokens_before):

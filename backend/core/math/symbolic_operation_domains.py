@@ -7,27 +7,24 @@ import ast
 from typing import TYPE_CHECKING
 
 from sympy import (
-    Abs,
+    AccumBounds,
+    And,
     Contains,
+    Eq,
     Expr,
+    Float,
     Gt,
     ImmutableMatrix,
     Integer,
     Lt,
-    Max,
-    Min,
-    Mod,
     Ne,
     Not,
-    Piecewise,
-    Pow,
     Rel,
     S,
     Symbol,
     atan,
     atan2,
     atanh,
-    ceiling,
     cos,
     cosh,
     factorial,
@@ -37,22 +34,31 @@ from sympy import (
     im,
     log,
     oo,
-    sign,
+    re,
     tan,
     tanh,
     true,
 )
-from sympy.logic.boolalg import And, Boolean
+from sympy.logic.boolalg import Boolean
 
 from core.math.errors import MathDomainError
+from core.math.symbolic_bindings import combine_deferred
 from core.math.symbolic_domain import (
-    extend_restrictions,
     record_restriction,
     region_restriction,
 )
-from core.math.symbolic_piecewise_forms import polynomial_combinatorics, real_piecewise
-from core.math.symbolic_undefined import finite_complex_condition
-from core.math.symbolic_values import DomainRestriction, require_expression, require_matrix
+from core.math.symbolic_matrix_algebra import (
+    is_triangular_matrix,
+    matrix_determinant,
+)
+from core.math.symbolic_power_admission import ensure_symbolic_power_within_budget, symbolic_power
+from core.math.symbolic_undefined import finite_complex_condition, undefined_branches
+from core.math.symbolic_values import (
+    UNEVALUATED_SYMBOLIC_TYPES,
+    DomainRestriction,
+    require_expression,
+    require_matrix,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -62,11 +68,9 @@ if TYPE_CHECKING:
 __all__ = (
     "BOUNDED_BODY_FUNCTIONS",
     "bound_body_reachability",
-    "record_calculus_restrictions",
     "record_comparison_restrictions",
     "record_function_restriction",
     "record_operator_restriction",
-    "record_generated_restrictions",
 )
 
 _LOGARITHMS = frozenset({"ln", "log", "log10", "log2"})
@@ -87,26 +91,44 @@ def record_operator_restriction(
     left: SymbolicValue,
     right: SymbolicValue,
 ) -> None:
+    if isinstance(right, ImmutableMatrix):
+        return
     if isinstance(operator, ast.Div | ast.FloorDiv | ast.Mod) and isinstance(right, Expr):
-        record_restriction(restrictions, DomainRestriction(term=1 / right, zero=right))
+        term = combine_deferred((right,), lambda values: 1 / values[0])
+        record_restriction(restrictions, DomainRestriction(term=term, zero=right))
         return
     if not isinstance(operator, ast.Pow) or not isinstance(right, Expr):
         return
+    if isinstance(left, Expr):
+        ensure_symbolic_power_within_budget(left, right)
     if (
         isinstance(left, ImmutableMatrix)
         and isinstance(right, Integer)
         and right.is_negative is True
     ):
         _record_inverse(restrictions, left)
-    elif isinstance(left, Expr) and right.is_nonnegative is not True:
+    elif isinstance(left, Expr) and (
+        right.has(*UNEVALUATED_SYMBOLIC_TYPES) or right.is_nonnegative is not True
+    ):
         try:
-            negative = true if right.is_negative is True else Lt(right, Integer(0))
+            negative = (
+                Lt(right, Integer(0), evaluate=False)
+                if right.has(*UNEVALUATED_SYMBOLIC_TYPES)
+                else true if right.is_negative is True else Lt(right, Integer(0))
+            )
         except TypeError:
             negative = true
         if isinstance(negative, Rel):
             negative = negative.canonical
         record_restriction(
-            restrictions, DomainRestriction(term=left**right, zero=left, condition=negative)
+            restrictions,
+            DomainRestriction(
+                term=combine_deferred(
+                    (left, right), lambda values: symbolic_power(values[0], values[1])
+                ),
+                zero=left,
+                condition=negative,
+            ),
         )
 
 
@@ -130,10 +152,16 @@ def record_function_restriction(
     if name in ("comb", "perm"):
         for value in arguments:
             if isinstance(value, Expr) and value.free_symbols:
-                pole_marker = 1 / gamma(value + 1)
                 record_restriction(
                     restrictions,
-                    DomainRestriction(term=pole_marker, zero=pole_marker),
+                    region_restriction(
+                        And(
+                            Eq(im(value), Integer(0)),
+                            Lt(-oo, re(value)),
+                            Lt(re(value), 0),
+                            Eq(re(value), floor(re(value))),
+                        )
+                    ),
                 )
     argument = arguments[0] if arguments else None
     if isinstance(argument, ImmutableMatrix):
@@ -157,10 +185,14 @@ def record_function_restriction(
                 restrictions, DomainRestriction(term=1 / log(second), zero=log(second))
             )
     elif name == "tan":
-        record_restriction(restrictions, DomainRestriction(term=tan(argument), zero=cos(argument)))
+        record_restriction(
+            restrictions,
+            DomainRestriction(term=tan(argument, evaluate=False), zero=cos(argument)),
+        )
     elif name == "tanh":
         record_restriction(
-            restrictions, DomainRestriction(term=tanh(argument), zero=cosh(argument))
+            restrictions,
+            DomainRestriction(term=tanh(argument, evaluate=False), zero=cosh(argument)),
         )
     elif name == "atan":
         record_restriction(
@@ -173,7 +205,9 @@ def record_function_restriction(
     elif name == "atan2" and isinstance(second, Expr):
         record_restriction(
             restrictions,
-            DomainRestriction(term=atan2(argument, second), zero=argument**2 + second**2),
+            DomainRestriction(
+                term=atan2(argument, second, evaluate=False), zero=argument**2 + second**2
+            ),
         )
     elif name == "gamma" and argument.free_symbols:
         record_restriction(
@@ -205,11 +239,16 @@ def _record_inverse(restrictions: list[DomainRestriction], matrix: ImmutableMatr
     require_matrix(matrix, position=1, square=True)
     _record_matrix_field(restrictions, matrix)
     if matrix.free_symbols:
-        determinant = matrix.det()
-        record_restriction(
-            restrictions,
-            DomainRestriction(term=Pow(determinant, Integer(-1), evaluate=False), zero=determinant),
+        determinants = (
+            tuple(
+                matrix_determinant(ImmutableMatrix([[matrix[index, index]]]), certify_floats=True)
+                for index in range(matrix.rows)
+            )
+            if matrix.has(Float) and is_triangular_matrix(matrix)
+            else (matrix_determinant(matrix, certify_floats=True),)
         )
+        for determinant in determinants:
+            record_restriction(restrictions, region_restriction(Eq(determinant, Integer(0))))
 
 
 def _record_matrix_field(restrictions: list[DomainRestriction], values: Iterable[Expr]) -> None:
@@ -222,64 +261,66 @@ def _record_matrix_field(restrictions: list[DomainRestriction], values: Iterable
         record_restriction(restrictions, region_restriction(Not(membership)))
 
 
-def record_calculus_restrictions(
-    restrictions: list[DomainRestriction], arguments: Sequence[SymbolicValue], result: SymbolicValue
-) -> None:
-    expression, variable = arguments[:2]
-    if (
-        not isinstance(expression, Expr)
-        or not isinstance(variable, Symbol)
-        or not isinstance(result, Expr)
-    ):
-        return
-    nonanalytic = expression.atoms(Abs, sign, Min, Max, floor, ceiling, Mod)
-    prepared = polynomial_combinatorics(expression)
-    ordered_branches = any(
-        variable in branch.cond.free_symbols
-        and any(relation.rel_op not in ("==", "!=") for relation in branch.cond.atoms(Rel))
-        for piece in expression.atoms(Piecewise)
-        for branch in piece.args
-    )
-    if (
-        any(variable in term.free_symbols for term in nonanalytic)
-        or ordered_branches
-        or real_piecewise(prepared, variable) != prepared
-    ):
-        record_restriction(restrictions, region_restriction(Not(Contains(variable, S.Reals))))
-    record_generated_restrictions(restrictions, result)
-
-
-def record_generated_restrictions(restrictions: list[DomainRestriction], value: Expr) -> None:
-    if isinstance(value, Piecewise):
-        reached: Boolean = true
-        for branch in value.args:
-            branch_domains: list[DomainRestriction] = []
-            record_generated_restrictions(branch_domains, branch.expr)
-            extend_restrictions(restrictions, branch_domains, condition=And(reached, branch.cond))
-            reached = And(reached, Not(branch.cond))
-        return
-    if isinstance(value, Pow):
-        record_operator_restriction(restrictions, ast.Pow(), value.base, value.exp)
-    elif isinstance(value, log):
-        record_function_restriction(restrictions, "ln", list(value.args))
-    for argument in value.args:
-        if isinstance(argument, Expr):
-            record_generated_restrictions(restrictions, argument)
-
-
 def record_comparison_restrictions(
     restrictions: list[DomainRestriction],
     operator: ast.cmpop,
     left: Expr | ImmutableMatrix,
     right: Expr | ImmutableMatrix,
 ) -> None:
+    for operand in (left, right):
+        if operand.has(AccumBounds):
+            record_restriction(restrictions, region_restriction(undefined_branches(operand)))
+    if left.has(*UNEVALUATED_SYMBOLIC_TYPES) or right.has(*UNEVALUATED_SYMBOLIC_TYPES):
+        raise MathDomainError(
+            "Comparisons with unevaluated symbolic operations require a completed value"
+        )
     if isinstance(operator, ast.Eq | ast.NotEq):
+        _record_equality_domains(restrictions, left, right)
         return
     if isinstance(left, ImmutableMatrix) or isinstance(right, ImmutableMatrix):
         return
     if left.is_extended_real is False or right.is_extended_real is False:
         raise MathDomainError("Invalid comparison: ordered comparisons require real values")
     _record_real_arguments(restrictions, (left, right))
+
+
+def _record_equality_domains(
+    restrictions: list[DomainRestriction],
+    left: Expr | ImmutableMatrix,
+    right: Expr | ImmutableMatrix,
+) -> None:
+    for operand in (left, right):
+        entries = tuple(operand) if isinstance(operand, ImmutableMatrix) else (operand,)
+        for entry in entries:
+            for symbol in entry.free_symbols:
+                record_restriction(
+                    restrictions,
+                    DomainRestriction(
+                        term=entry,
+                        zero=symbol,
+                        condition=Not(Contains(symbol, S.Complexes)),
+                        nonfinite_bindings=(),
+                    ),
+                )
+    if Eq(left, right) != false:
+        return
+    pairs: list[tuple[Expr, Expr]]
+    if isinstance(left, ImmutableMatrix) and isinstance(right, ImmutableMatrix):
+        if left.shape != right.shape:
+            return
+        pairs = list(zip(left, right, strict=True))
+    elif isinstance(left, Expr) and isinstance(right, Expr):
+        pairs = [(left, right)]
+    else:
+        return
+    disproved = [(first, second) for first, second in pairs if Eq(first, second) == false]
+    if any(not (first.free_symbols | second.free_symbols) for first, second in disproved):
+        return
+    prerequisites: set[Symbol] = {
+        symbol for first, second in disproved for symbol in first.free_symbols | second.free_symbols
+    }
+    for symbol in prerequisites:
+        record_restriction(restrictions, region_restriction(Not(finite_complex_condition(symbol))))
 
 
 def _record_real_arguments(

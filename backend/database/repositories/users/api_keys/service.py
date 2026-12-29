@@ -268,14 +268,12 @@ class DatabaseAPIKeys:
 
     async def finalize_quota_reservation(
         self,
-        key_id: str,
         reservation: JSONDict,
         actual_units: int,
         now_ts: int,
     ) -> None:
         await finalize_quota_reservation_method(
             self,
-            key_id,
             reservation,
             actual_units,
             now_ts,

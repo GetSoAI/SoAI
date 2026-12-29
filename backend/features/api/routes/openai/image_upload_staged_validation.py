@@ -5,7 +5,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from core.files.image_upload_validation import validate_staged_image_upload
+from core.files.image_upload_validation import image_upload_policy
+from core.files.staged_media_validation import validate_staged_media_upload
 
 if TYPE_CHECKING:
     from features.api.routes.upload_streaming_multipart_models import (
@@ -21,7 +22,8 @@ def validate_staged_image_parts(
     max_upload_bytes: int,
 ) -> None:
     for part in parts:
-        validate_staged_image_upload(
+        validate_staged_media_upload(
+            policy=image_upload_policy(),
             staged_file_path=part.temp_path,
             original_filename=part.original_filename,
             content_type=None,

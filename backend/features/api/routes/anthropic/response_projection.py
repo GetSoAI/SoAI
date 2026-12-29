@@ -81,6 +81,7 @@ def _tool_block(tool_call: JSONDict) -> JSONDict:
         raise StateError("OpenAI tool call identity is incomplete.")
     arguments, _arguments_json, arguments_error = normalize_openai_tool_call_arguments(
         function.get("arguments"),
+        tool_name=name,
     )
     if arguments is None or arguments_error is not None:
         raise StateError("OpenAI tool call arguments are invalid.")

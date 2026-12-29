@@ -3,33 +3,25 @@
 
 import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
 import { INTERFACE_SCALE_CHANGED_EVENT } from '@core/layout/interfaceScale.ts';
-import { dom } from '@core/dom/dom.ts';
 import { parsePositiveCssPixelValue } from '@core/dom/attributes.ts';
 import { clampNumber } from '@core/primitives/clampNumber.ts';
 import { CHAT_SELECTORS } from '@features/chat/chatConstants.ts';
+import { requestAnimatedAutoScrollFollow } from '@features/chat/chatuimanager/autoScrollLockRuntime.ts';
 import type { ChatUIManagerContext } from '@features/chat/chatuimanager/types.ts';
 import { acquireMainTimelineCoordinator } from '@features/chat/mainTimelineCoordinator.ts';
-import { writeMainTimelineScrollOffset } from '@features/chat/mainTimelineScroll.ts';
+import { resolveMainTimelineBottom, writeMainTimelineScrollOffset } from '@features/chat/mainTimelineScroll.ts';
 import { isConversationScrollRestoreActive } from '@features/chat/chatuimanager/conversationScrollRestoration.ts';
+import { measureRestingPreviewEdges } from '@features/chat/chatuimanager/previewLayout.ts';
 
 const CSS_VAR_MESSAGES_PADDING_BOTTOM = '--chat-messages-padding-bottom';
 const CSS_VAR_MESSAGES_PADDING_TOP = '--chat-messages-padding-top';
 const CSS_VAR_FLOATING_INPUT_INSET = '--chat-floating-input-inset';
 const CSS_VAR_PLAN_OVERLAY_HEIGHT = '--chat-plan-overlay-height';
-const CSS_VAR_PLAN_HEADER_HEIGHT = '--chat-plan-header-height';
-const CSS_VAR_PLAN_DIVIDER_HEIGHT = '--chat-plan-divider-height';
-const CSS_VAR_NATIVE_SCROLLBAR_GUTTER = '--chat-native-scrollbar-gutter-width';
-const CSS_VAR_AVATAR_TOP_INSET = '--chat-messages-avatar-top-inset';
 const INPUT_WRAPPER_SELECTOR = '.chat-input-wrapper';
 const CONVERSATION_HEADER_SELECTOR = '.chat-conversation-header';
 const PLAN_OVERLAY_SELECTOR = '.agent-todo-panel-container';
-const PLAN_HEADER_SELECTOR = '.agent-todo-panel-header';
-const PLAN_PANEL_SELECTOR = '.agent-todo-panel';
-const PLAN_BODY_SELECTOR = '.agent-todo-panel-body';
-const PLAN_COLLAPSED_CLASS = 'agent-todo-panel--collapsed';
 const PLAN_VISIBILITY_ATTRIBUTE = 'data-agent-todo-panel-visibility';
 const PREVIEWS_CONTAINER_SELECTOR = '.chat-previews-container';
-const OVERLAY_SCROLLBAR_GUTTER_FALLBACK_PX = 8;
 
 const readMessagesAreaVisibleInsets = (messagesArea: HTMLElement): { top: number; bottom: number } => {
     const windowRef = messagesArea.ownerDocument.defaultView;
@@ -51,6 +43,15 @@ export const setupMessagesAreaInsets = (context: ChatUIManagerContext): (() => v
         return null;
     }
     const messagesRoot = messagesRootCandidate;
+    const transcriptContent = messagesRoot.parentElement;
+    if (!(transcriptContent instanceof HTMLElement)) {
+        return null;
+    }
+
+    const insetSurface = messagesArea.parentElement;
+    if (insetSurface === null) {
+        return null;
+    }
 
     const inputWrapperCandidate = context.dependencies.optionalUI(INPUT_WRAPPER_SELECTOR);
     if (!(inputWrapperCandidate instanceof HTMLElement)) {
@@ -60,7 +61,8 @@ export const setupMessagesAreaInsets = (context: ChatUIManagerContext): (() => v
 
     const conversationHeaderCandidate = context.dependencies.optionalUI(CONVERSATION_HEADER_SELECTOR);
     const conversationHeader = conversationHeaderCandidate instanceof HTMLElement ? conversationHeaderCandidate : null;
-    const headerStyleTarget = conversationHeader?.parentElement instanceof HTMLElement ? conversationHeader.parentElement : messagesArea;
+    const headerContainer = conversationHeader?.closest('.chat-main-container');
+    const headerStyleTarget = headerContainer instanceof HTMLElement ? headerContainer : messagesArea;
 
     const planOverlayCandidate = context.dependencies.optionalUI(PLAN_OVERLAY_SELECTOR);
     const planOverlay = planOverlayCandidate instanceof HTMLElement ? planOverlayCandidate : null;
@@ -77,7 +79,7 @@ export const setupMessagesAreaInsets = (context: ChatUIManagerContext): (() => v
     }
     const coordinator = acquireMainTimelineCoordinator(messagesArea, messagesRoot, context.dependencies.owner);
 
-    const baselinePaddingBottomPx = parsePositiveCssPixelValue(win.getComputedStyle(messagesArea).paddingBottom, 0);
+    const baselinePaddingBottomPx = parsePositiveCssPixelValue(win.getComputedStyle(transcriptContent).paddingBottom, 0);
     const messageGapPx = (() => {
         if (!messagesRoot.isConnected) {
             return 0;
@@ -87,51 +89,45 @@ export const setupMessagesAreaInsets = (context: ChatUIManagerContext): (() => v
     })();
 
     const clearInsetStyles = (): void => {
-        context.dependencies.dom.setStyle(messagesArea, CSS_VAR_MESSAGES_PADDING_BOTTOM, null);
+        context.dependencies.dom.setStyle(transcriptContent, CSS_VAR_MESSAGES_PADDING_BOTTOM, null);
         context.dependencies.dom.setStyle(messagesArea, CSS_VAR_MESSAGES_PADDING_TOP, null);
-        context.dependencies.dom.setStyle(messagesArea, CSS_VAR_FLOATING_INPUT_INSET, null);
-        context.dependencies.dom.setStyle(messagesArea, CSS_VAR_AVATAR_TOP_INSET, null);
+        context.dependencies.dom.setStyle(insetSurface, CSS_VAR_FLOATING_INPUT_INSET, null);
         context.dependencies.dom.setStyle(headerStyleTarget, CSS_VAR_PLAN_OVERLAY_HEIGHT, null);
-        context.dependencies.dom.setStyle(headerStyleTarget, CSS_VAR_PLAN_HEADER_HEIGHT, null);
-        context.dependencies.dom.setStyle(headerStyleTarget, CSS_VAR_PLAN_DIVIDER_HEIGHT, null);
-        context.dependencies.dom.setStyle(headerStyleTarget, CSS_VAR_NATIVE_SCROLLBAR_GUTTER, null);
     };
+
+    const insetValues = new Map<string, string | null>();
+    const readContentPaddingTop = (): number => parsePositiveCssPixelValue(win.getComputedStyle(transcriptContent).paddingTop, 0) - parsePositiveCssPixelValue(win.getComputedStyle(messagesArea).getPropertyValue('--chat-global-header-overlap'), 0);
+    let previousContentPaddingTopPx = readContentPaddingTop();
 
     const apply = (): void => {
         if (!messagesArea.isConnected || !inputWrapper.isConnected) {
+            insetValues.clear();
             clearInsetStyles();
             return;
         }
+        let insetChanged = false;
+        const setInset = (element: HTMLElement, property: string, value: string | null): void => {
+            if (insetValues.get(property) === value) return;
+            context.dependencies.dom.setStyle(element, property, value);
+            insetValues.set(property, value);
+            insetChanged = true;
+        };
         const scrollTopBeforeInsets = messagesArea.scrollTop;
-        const paddingTopBeforeInsets = parsePositiveCssPixelValue(win.getComputedStyle(messagesArea).paddingTop, 0);
-        const preservesNativeGesture = coordinator.isNativeGestureActive() && !context.state.autoScrollEnabled && scrollTopBeforeInsets > 0;
-        context.dependencies.dom.setStyle(messagesArea, CSS_VAR_MESSAGES_PADDING_TOP, preservesNativeGesture ? `${paddingTopBeforeInsets}px` : null);
-        const measuredScrollbarGutterPx = Math.max(0, Math.round(messagesArea.offsetWidth - messagesArea.clientWidth));
-        const nativeScrollbarGutterPx = measuredScrollbarGutterPx > 0 ? measuredScrollbarGutterPx : OVERLAY_SCROLLBAR_GUTTER_FALLBACK_PX;
-        context.dependencies.dom.setStyle(headerStyleTarget, CSS_VAR_NATIVE_SCROLLBAR_GUTTER, `${nativeScrollbarGutterPx}px`);
+        const preserveReadingPosition = !context.state.autoScrollEnabled && scrollTopBeforeInsets > 0;
+        const preservesNativeGesture = preserveReadingPosition && coordinator.isNativeGestureActive();
+        const contentPaddingTopBeforeInsets = preserveReadingPosition ? readContentPaddingTop() : 0;
+        setInset(messagesArea, CSS_VAR_MESSAGES_PADDING_TOP, preservesNativeGesture ? `calc(var(--chat-global-header-overlap) + ${contentPaddingTopBeforeInsets}px)` : null);
         let panelHeightPx = 0;
-        let planHeaderHeightPx = 0;
-        let planDividerHeight = '0px';
         if (planOverlay && planOverlay.isConnected) {
             const planRect = measureLayoutBox(planOverlay);
             panelHeightPx = Math.max(0, planRect.height);
-            const planHeaderCandidate = dom.resolve(PLAN_HEADER_SELECTOR, planOverlay);
-            planHeaderHeightPx = planHeaderCandidate instanceof HTMLElement ? measureLayoutBox(planHeaderCandidate).height : 0;
-            const planPanel = dom.resolve(PLAN_PANEL_SELECTOR, planOverlay);
-            const isCollapsed = planPanel instanceof HTMLElement && planPanel.classList.contains(PLAN_COLLAPSED_CLASS);
-            const hasBody = dom.resolve(PLAN_BODY_SELECTOR, planOverlay) instanceof HTMLElement;
-            if (panelHeightPx > 0 && hasBody && !isCollapsed && planHeaderHeightPx > 0) {
-                planDividerHeight = 'var(--border-width-1)';
-            }
         }
         const areaRect = measureLayoutBox(messagesArea);
-        const sidebarToggle = conversationHeader === null ? null : dom.resolve(CHAT_SELECTORS.SIDEBAR_TOGGLE, conversationHeader);
-        const avatarTopInset = sidebarToggle instanceof HTMLElement && sidebarToggle.isConnected ? Math.max(0, measureLayoutBox(sidebarToggle).top - areaRect.top) : null;
         const overlayTops: number[] = [];
         const inputRect = measureLayoutBox(inputWrapper);
         overlayTops.push(inputRect.top);
         if (previewsContainer && previewsContainer.isConnected && !previewsContainer.classList.contains('u-hidden')) {
-            const previewsRect = measureLayoutBox(previewsContainer);
+            const previewsRect = measureRestingPreviewEdges(previewsContainer);
             if (previewsRect.height > 0) {
                 overlayTops.push(previewsRect.top);
             }
@@ -139,17 +135,18 @@ export const setupMessagesAreaInsets = (context: ChatUIManagerContext): (() => v
         const overlapPx = areaRect.bottom - Math.min(...overlayTops);
         const clampedOverlapPx = clampNumber(overlapPx, 0, areaRect.height);
         const padded = Math.max(baselinePaddingBottomPx, clampedOverlapPx + messageGapPx);
-        context.dependencies.dom.setStyle(headerStyleTarget, CSS_VAR_PLAN_OVERLAY_HEIGHT, `${Math.round(panelHeightPx)}px`);
-        if (planHeaderHeightPx > 0) context.dependencies.dom.setStyle(headerStyleTarget, CSS_VAR_PLAN_HEADER_HEIGHT, `${Math.round(planHeaderHeightPx)}px`);
-        context.dependencies.dom.setStyle(headerStyleTarget, CSS_VAR_PLAN_DIVIDER_HEIGHT, planDividerHeight);
-        context.dependencies.dom.setStyle(messagesArea, CSS_VAR_AVATAR_TOP_INSET, avatarTopInset === null ? null : `${avatarTopInset}px`);
-        context.dependencies.dom.setStyle(messagesArea, CSS_VAR_FLOATING_INPUT_INSET, `${Math.round(clampedOverlapPx)}px`);
-        context.dependencies.dom.setStyle(messagesArea, CSS_VAR_MESSAGES_PADDING_BOTTOM, `${Math.round(padded)}px`);
-        const maximumScrollTop = Math.max(0, messagesArea.scrollHeight - messagesArea.clientHeight);
-        const paddingTopAfterInsets = parsePositiveCssPixelValue(win.getComputedStyle(messagesArea).paddingTop, 0);
-        const readingScrollTop = scrollTopBeforeInsets <= 0 ? 0 : scrollTopBeforeInsets + paddingTopAfterInsets - paddingTopBeforeInsets;
+        setInset(headerStyleTarget, CSS_VAR_PLAN_OVERLAY_HEIGHT, `${Math.round(panelHeightPx)}px`);
+        setInset(insetSurface, CSS_VAR_FLOATING_INPUT_INSET, `${Math.round(clampedOverlapPx)}px`);
+        setInset(transcriptContent, CSS_VAR_MESSAGES_PADDING_BOTTOM, `${Math.round(padded)}px`);
+        const contentPaddingTopPx = readContentPaddingTop();
+        const paddingTopDelta = contentPaddingTopPx - previousContentPaddingTopPx;
+        previousContentPaddingTopPx = contentPaddingTopPx;
+        if ((!insetChanged && paddingTopDelta === 0 && !context.state.autoScrollEnabled) || isConversationScrollRestoreActive(context)) return;
+        if (context.state.autoScrollEnabled && requestAnimatedAutoScrollFollow(messagesArea)) return;
+        const maximumScrollTop = resolveMainTimelineBottom(messagesArea);
+        const readingScrollTop = preserveReadingPosition ? scrollTopBeforeInsets + paddingTopDelta : 0;
         const targetScrollTop = context.state.autoScrollEnabled ? maximumScrollTop : clampNumber(readingScrollTop, 0, maximumScrollTop);
-        if (!isConversationScrollRestoreActive(context)) writeMainTimelineScrollOffset(messagesArea, targetScrollTop - messagesArea.scrollTop, scrollTopBeforeInsets);
+        writeMainTimelineScrollOffset(messagesArea, targetScrollTop - messagesArea.scrollTop, scrollTopBeforeInsets);
     };
 
     const scheduleApply = (): void => {
@@ -157,9 +154,6 @@ export const setupMessagesAreaInsets = (context: ChatUIManagerContext): (() => v
     };
 
     const resizeTargets = new Set<Element>([messagesArea, inputWrapper]);
-    if (conversationHeader) {
-        resizeTargets.add(conversationHeader);
-    }
     if (planOverlay) {
         resizeTargets.add(planOverlay);
     }
@@ -180,7 +174,14 @@ export const setupMessagesAreaInsets = (context: ChatUIManagerContext): (() => v
 
     const windowDisposer = context.dependencies.runtime.on(win, 'resize', () => scheduleApply());
     const scaleDisposer = context.dependencies.runtime.on(win, INTERFACE_SCALE_CHANGED_EVENT, () => scheduleApply());
-    const scrollDisposer = context.dependencies.runtime.on(messagesArea, 'scroll', scheduleApply, { passive: true });
+    const scrollDisposer = context.dependencies.runtime.on(
+        messagesArea,
+        'scroll',
+        () => {
+            if (!context.state.autoScrollEnabled) scheduleApply();
+        },
+        { passive: true }
+    );
     const gestureSettledDisposer = coordinator.subscribeNativeGestureSettled(scheduleApply);
 
     apply();

@@ -14,7 +14,6 @@ export const createInitialState = (): TestModalState => {
         active: false,
         completed: false,
         hasPluginError: false,
-        errorMessage: null,
         logStartedAt: null,
         abortController: null,
         logEntries: [],
@@ -37,7 +36,6 @@ export const resetSession = (context: TestModalRuntimeContext): void => {
     context.state.active = false;
     context.state.completed = false;
     context.state.hasPluginError = false;
-    context.state.errorMessage = null;
     context.state.logStartedAt = null;
     context.state.abortController?.abort();
     context.state.abortController = null;

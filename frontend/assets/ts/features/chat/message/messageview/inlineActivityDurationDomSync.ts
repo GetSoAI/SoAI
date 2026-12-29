@@ -1,13 +1,13 @@
 /* SoAI - Chat feature inline activity duration DOM sync [frontend/assets/ts/features/chat/message/messageview/inlineActivityDurationDomSync.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { readWaitActivity, resolveWaitRowTiming } from '@features/chat/toolactivity/waitPresentation.ts';
+import { syncTextContent } from '@core/dom/patching.ts';
 import { isEpochMsNumber } from '@core/time/epochMs.ts';
-import { resolveInlineActivityDurationLabel, type InlineActivityDurationArguments } from '@features/chat/message/messageview/inlineActivityDuration.ts';
+import { INLINE_ACTIVITY_DURATION_COUNTING_ATTRIBUTE, resolveInlineActivityDurationLabel, type InlineActivityDurationArguments } from '@features/chat/message/messageview/inlineActivityDuration.ts';
 import { syncInlineActivityDurationReserveStyle } from '@features/chat/message/messageview/inlineActivityDurationReserveStyle.ts';
 import { insertBeforeHeaderActions, isHeaderOwnedDurationNode, resolveHeaderChildren, resolveInlineActivityHeader } from '@features/chat/message/messageview/inlineActivityHeaderChildrenDomOps.ts';
-import { resolveInlineToolActivityDurationLabel } from '@features/chat/message/messageview/inlineToolDurationLabel.ts';
 
-const INLINE_TOOL_ACTIVITY_CLASS = 'inline-activity-type-tool';
 type InlineActivityDomCacheEntry = {
     header: HTMLElement;
     durationNode: HTMLElement | null;
@@ -17,6 +17,7 @@ type InlineActivityDomCacheEntry = {
 type InlineActivityDurationSyncResult = {
     hasDuration: boolean;
     updated: boolean;
+    nextWaitDelayMs?: number | null;
 };
 
 const inlineActivityDomCache = new WeakMap<HTMLElement, InlineActivityDomCacheEntry>();
@@ -70,54 +71,20 @@ const resolveInlineActivityDomCacheEntry = (activity: HTMLElement): InlineActivi
     return nextEntry;
 };
 
-const syncRunningInlineActivityDurationsForActivities = (activities: readonly HTMLElement[], nowMs: number): InlineActivityDurationSyncResult => {
-    if (activities.length === 0) {
-        return {
-            hasDuration: false,
-            updated: false
-        };
-    }
-    let hasDuration = false;
-    let updated = false;
-    for (const activity of activities) {
-        const startedAtMs = resolveStartedAtMs(activity);
-        if (startedAtMs === null) {
-            continue;
-        }
-        const cacheEntry = resolveInlineActivityDomCacheEntry(activity);
-        if (cacheEntry === null) {
-            continue;
-        }
-        const durationArguments = {
-            status: 'running',
-            startedAtMs,
-            nowMs
-        };
-        const result = syncInlineActivityDurationForArguments(activity, cacheEntry, durationArguments);
-        hasDuration ||= result.hasDuration;
-        updated ||= result.updated;
-    }
-    return {
-        hasDuration,
-        updated
-    };
-};
-
 const syncInlineActivityDurationForArguments = (activity: HTMLElement, cacheEntry: InlineActivityDomCacheEntry, durationArguments: InlineActivityDurationArguments): InlineActivityDurationSyncResult => {
-    const nextLabel = activity.classList.contains(INLINE_TOOL_ACTIVITY_CLASS)
-        ? resolveInlineToolActivityDurationLabel({
-              status: durationArguments.status === 'running' ? 'running' : 'completed',
-              durationMs: durationArguments.durationMs,
-              startedAtMs: durationArguments.startedAtMs,
-              nowMs: durationArguments.nowMs
-          })
-        : resolveInlineActivityDurationLabel(durationArguments);
+    const wait = durationArguments.status === 'running' && durationArguments.nowMs !== undefined ? readWaitActivity(activity) : null;
+    const timing = wait === null || durationArguments.nowMs === undefined ? null : resolveWaitRowTiming(wait, durationArguments.nowMs);
+    const nextLabel = timing === null ? resolveInlineActivityDurationLabel(durationArguments) : timing.text;
     if (nextLabel === null) {
-        return { hasDuration: false, updated: false };
+        return timing === null ? { hasDuration: false, updated: false } : { hasDuration: false, updated: removeInlineActivityDuration(activity), nextWaitDelayMs: null };
     }
     const header = cacheEntry.header;
     const durationNode = cacheEntry.durationNode && cacheEntry.durationNode.isConnected ? cacheEntry.durationNode : resolveOrCreateDurationNode(header);
     cacheEntry.durationNode = durationNode;
+    if (durationNode.hasAttribute(INLINE_ACTIVITY_DURATION_COUNTING_ATTRIBUTE)) {
+        if (durationArguments.status === 'running') return { hasDuration: true, updated: false };
+        durationNode.removeAttribute(INLINE_ACTIVITY_DURATION_COUNTING_ATTRIBUTE);
+    }
     let updated = false;
     if (cacheEntry.actionButton && cacheEntry.actionButton.isConnected && durationNode.nextSibling !== cacheEntry.actionButton) {
         header.insertBefore(durationNode, cacheEntry.actionButton);
@@ -126,15 +93,15 @@ const syncInlineActivityDurationForArguments = (activity: HTMLElement, cacheEntr
     if (syncInlineActivityDurationReserveStyle(durationNode, durationArguments)) {
         updated = true;
     }
-    if (durationNode.textContent !== nextLabel) {
-        durationNode.textContent = nextLabel;
-        updated = true;
-    }
-    return { hasDuration: true, updated };
+    updated = syncTextContent(durationNode, nextLabel) || updated;
+    return timing === null ? { hasDuration: true, updated } : { hasDuration: true, updated, nextWaitDelayMs: timing.delay };
 };
 
 const syncRunningInlineActivityDuration = (activity: HTMLElement, nowMs: number): InlineActivityDurationSyncResult => {
-    return syncRunningInlineActivityDurationsForActivities([activity], nowMs);
+    const startedAtMs = resolveStartedAtMs(activity);
+    const cacheEntry = resolveInlineActivityDomCacheEntry(activity);
+    if (startedAtMs === null || cacheEntry === null) return { hasDuration: false, updated: false };
+    return syncInlineActivityDurationForArguments(activity, cacheEntry, { status: 'running', startedAtMs, nowMs });
 };
 
 const syncSettledInlineActivityDuration = (activity: HTMLElement, durationMs: number, animateEntrance = false): InlineActivityDurationSyncResult => {
@@ -167,5 +134,5 @@ const removeInlineActivityDuration = (activity: HTMLElement): boolean => {
     return true;
 };
 
-export { removeInlineActivityDuration, syncRunningInlineActivityDuration, syncSettledInlineActivityDuration };
+export { removeInlineActivityDuration, resolveStartedAtMs, syncRunningInlineActivityDuration, syncSettledInlineActivityDuration };
 export type { InlineActivityDurationSyncResult };

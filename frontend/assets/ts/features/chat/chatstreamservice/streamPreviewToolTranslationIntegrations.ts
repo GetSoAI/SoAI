@@ -24,10 +24,6 @@ const translateChatStreamIntegrationToolPreviewKey = (previewKey: string, previe
             return i18n.t('chat.stream.preview.tools.calendar_window_sync.1', previewArguments).trim();
         case 'chat.stream.preview.tools.knowledge_config_get.1':
             return i18n.t('chat.stream.preview.tools.knowledge_config_get.1', previewArguments).trim();
-        case 'chat.stream.preview.tools.knowledge_ingest.1':
-            return i18n.t('chat.stream.preview.tools.knowledge_ingest.1', previewArguments).trim();
-        case 'chat.stream.preview.tools.knowledge_ingest.detail.1':
-            return i18n.t('chat.stream.preview.tools.knowledge_ingest.detail.1', previewArguments).trim();
         case 'chat.stream.preview.tools.knowledge_list.1':
             return i18n.t('chat.stream.preview.tools.knowledge_list.1', previewArguments).trim();
         case 'chat.stream.preview.tools.knowledge_reindex.1':

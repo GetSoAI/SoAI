@@ -14,11 +14,16 @@ from starlette.responses import Response
 from core.errors.exceptions import SoAIError, ValidationError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.events.types_base import Event
-from core.events.types_models_requests import AudioTranscriptionRequestReceived
+from core.events.types_models_requests import (
+    AudioTranscriptionRequestReceived,
+    ImageEditRequestReceived,
+)
 from core.files.upload_staging import cleanup_temp_file
+from core.studio.operation_policy import resolve_image_response_timeout_seconds
 from features.api.routes.openai.audio_transcription_responses import (
     negotiate_audio_transcription_response,
 )
+from features.api.routes.openai.image_model_records import load_openai_image_model_records
 from features.api.runtime.command_publishing import construct_and_publish_command
 from features.api.runtime.response_cleanup import (
     handle_dispatch_cancellation,
@@ -51,6 +56,18 @@ async def dispatch_openai_command_with_precreated_task(
     registry: TaskRegistryProtocol = api_context.dependencies.task_registry
     transcription_response_owns_cleanup = False
     try:
+        image_timeout: float | None = None
+        if command_type is ImageEditRequestReceived and response_timeout is None:
+            model = command_fields.get("model")
+            records = (
+                (await load_openai_image_model_records(api_context, [model])).get(model, ())
+                if isinstance(model, str)
+                else ()
+            )
+            if any("local_image_execution" in record for record in records):
+                image_timeout = resolve_image_response_timeout_seconds(
+                    api_context.dependencies.config
+                )
         cmd, reply_channel = await construct_and_publish_command(
             request,
             api_context.dependencies.event_bus,
@@ -68,6 +85,8 @@ async def dispatch_openai_command_with_precreated_task(
             candidate = float(timeout_raw)
             if math.isfinite(candidate):
                 timeout_value = candidate
+        if image_timeout is not None:
+            timeout_value = max(timeout_value, image_timeout)
         if command_type is AudioTranscriptionRequestReceived:
             transcription_response_owns_cleanup = True
             return await negotiate_audio_transcription_response(

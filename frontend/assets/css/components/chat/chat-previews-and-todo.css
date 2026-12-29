@@ -1,0 +1,297 @@
+/* SoAI - Chat previews and todo component styles [frontend/assets/css/components/chat/chat-previews-and-todo.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    :where(.chat-container) .chat-previews-container {
+        position: absolute;
+
+        --chat-previews-max-block-size: var(--chat-attached-files-max-height);
+        --chat-draft-card-size: 11.25rem;
+        --chat-draft-overflow-size: var(--control-height);
+        --chat-draft-gap: var(--space-2);
+        --chat-draft-inset: calc(var(--space-2) + var(--border-width-1));
+        --chat-draft-available-card-size: min(var(--chat-draft-card-size), calc(100cqi - 2 * var(--chat-draft-inset) - var(--chat-draft-overflow-size) - var(--chat-draft-gap)));
+        --presence-scale-from: 1;
+        --presence-translate-from: 0 var(--space-2);
+        --presence-blur-from: 0;
+        --chat-previews-container-bottom: calc(80px + var(--ui-safe-area-inset-bottom));
+        --chat-previews-container-gap: var(--space-2);
+        --chat-previews-container-inline-start: var(--space-14);
+        --chat-previews-container-focus-inline-start: var(--chat-previews-container-inline-start);
+        bottom: var(--chat-previews-container-bottom);
+        inset-inline-start: var(--chat-previews-container-inline-start);
+        inset-inline-end: var(--chat-previews-container-inline-end);
+        margin-inline-start: var(--chat-sidebar-dock-offset);
+        max-block-size: min(var(--chat-previews-max-block-size), calc(100% - var(--chat-previews-container-bottom) - var(--chat-conversation-header-offset)));
+        overflow-x: hidden;
+        overflow-y: auto;
+        z-index: var(--z-dropdown);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: var(--space-2);
+        container-type: inline-size;
+        pointer-events: none;
+        transition:
+            bottom var(--duration-300) var(--ease-smooth),
+            inset-inline-start var(--duration-300) var(--ease-smooth),
+            margin-inline-start var(--chat-sidebar-dock-motion),
+            var(--chat-composer-fold-transition),
+            var(--transition-scrollbar-track);
+    }
+
+    :where(.chat-container) .chat-previews-container:has(> :is(.ask-user-preview, .secret-prompt-preview, .tool-approval-preview):is(:not(.u-hidden), [data-presence-state='exiting'])) {
+        --chat-previews-max-block-size: max(var(--chat-attached-files-max-height), calc(54 * var(--ui-viewport-height-unit)));
+    }
+
+    :where(.chat-container) .chat-input-area > .chat-previews-container:has(~ :where(.input-container) > :where(.chat-input-wrapper) > .chat-input:focus) {
+        inset-inline-start: var(--chat-previews-container-focus-inline-start);
+    }
+
+    :where(.chat-container) .chat-previews-container > :is(.chat-draft-tray, .ask-user-preview, .secret-prompt-preview, .tool-approval-preview, .voice-recording-preview) {
+        --presence-collapse-block: 1;
+
+        inline-size: max-content;
+        max-inline-size: 100%;
+        pointer-events: auto;
+    }
+
+    :where(.chat-container) .chat-previews-container > :is(.chat-draft-tray, .voice-recording-preview) {
+        flex: 0 0 auto;
+    }
+
+    :where(.chat-container) .chat-draft-tray {
+        flex-direction: column;
+        flex-wrap: nowrap;
+        min-inline-size: 0;
+    }
+
+    :where(.chat-container) :is(.chat-draft-items, .chat-draft-sizing) {
+        display: flex;
+        gap: var(--chat-draft-gap);
+        justify-content: flex-end;
+    }
+
+    :where(.chat-container) .chat-draft-sizing {
+        position: absolute;
+        inset-inline: var(--chat-draft-inset);
+        visibility: hidden;
+    }
+
+    :where(.chat-container) :is(.chat-draft-items > :not(.chat-draft-overflow-trigger), .chat-draft-sizing > :first-child) {
+        flex: 0 0 auto;
+        inline-size: var(--chat-draft-available-card-size);
+        min-inline-size: 0;
+    }
+
+    :where(.chat-container) :is(.chat-draft-items > .chat-draft-overflow-trigger, .chat-draft-sizing > :last-child) {
+        flex: 0 0 auto;
+        inline-size: min(var(--chat-draft-overflow-size), calc(100cqi - 2 * var(--chat-draft-inset)));
+        min-inline-size: 0;
+    }
+
+    :where(.chat-container) .chat-draft-items > .chat-draft-overflow-trigger {
+        align-self: stretch;
+        height: auto;
+        padding-inline: var(--space-1);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .chat-draft-modal-items {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+        gap: var(--space-2);
+    }
+
+    .chat-draft-modal-items > .file-preview-item.document {
+        min-inline-size: 0;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        :where(.chat-container) .chat-previews-container {
+            transition: none;
+        }
+    }
+
+    :where(.chat-container) .agent-todo-panel-container {
+        position: absolute;
+        top: var(--chat-conversation-header-offset);
+        inset-inline: 0 var(--ui-scrollbar-inline-size);
+        z-index: var(--z-raised);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        max-height: 0;
+        opacity: 0;
+        transform: translateY(-2px);
+        transition:
+            max-height var(--duration-220) var(--ease-default),
+            opacity var(--duration-220) var(--ease-default),
+            transform var(--duration-220) var(--ease-default);
+    }
+
+    :where(.chat-container) .agent-todo-panel-container[data-agent-todo-panel-visibility='visible'] {
+        max-height: min(calc(var(--chat-conversation-header-height) + var(--chat-conversation-item-height)), calc(100% - var(--chat-conversation-header-extent)));
+        opacity: 1;
+        transform: translateY(0);
+    }
+
+    :where(.chat-container) .agent-todo-panel {
+        display: flex;
+        flex-direction: column;
+        max-height: inherit;
+        min-height: 0;
+        background: transparent;
+        flex: 1 1 auto;
+        overflow: hidden;
+    }
+
+    :where(.chat-container) .agent-todo-panel:not(.agent-todo-panel--menu) > .agent-todo-panel-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: var(--space-2);
+        width: 100%;
+        min-height: calc(1rem + var(--control-height) + 0.75rem);
+        padding: 0 var(--space-4);
+        background: transparent;
+        flex-wrap: wrap;
+        row-gap: var(--space-2);
+        position: relative;
+        z-index: var(--z-raised);
+        isolation: isolate;
+        overflow: hidden;
+        flex: 0 0 auto;
+        user-select: none;
+    }
+
+    :where(.chat-container) .agent-todo-panel-view-plan {
+        flex-shrink: 0;
+        white-space: nowrap;
+        position: relative;
+        overflow: visible;
+    }
+
+    :where(.chat-container) .agent-todo-panel-title {
+        display: block;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    :where(.chat-container) .agent-todo-panel:not(.agent-todo-panel--menu) .agent-todo-panel-title {
+        color: var(--text-secondary);
+        font-size: calc(var(--font-size-sm) * var(--chat-text-scale));
+        font-weight: 600;
+        line-height: 1.3;
+    }
+
+    :where(.chat-container) .agent-todo-panel-view-plan-icon-wrapper {
+        position: static;
+    }
+
+    :where(.chat-container) .agent-todo-panel-view-plan-icon-wrapper.agent-todo-panel-view-plan-icon-wrapper > .ui-icon {
+        pointer-events: none;
+    }
+
+    :where(.chat-container) .agent-todo-plan-update-count {
+        --status-led-color: var(--status-red);
+        position: absolute;
+        top: -4px;
+        inset-inline-end: -4px;
+        color: var(--color-white);
+        padding: 0;
+        z-index: var(--z-raised);
+        pointer-events: none;
+    }
+
+    :where(.chat-container) .agent-todo-panel-header-label {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        min-width: 0;
+        border: none;
+        background: transparent;
+        padding: 0;
+        color: var(--text-secondary);
+        cursor: pointer;
+        flex: 1;
+        justify-content: flex-start;
+    }
+
+    :where(.chat-container) .agent-todo-panel-body {
+        display: grid;
+        grid-template-rows: 1fr;
+        min-height: 0;
+        height: var(--chat-conversation-item-height);
+        overflow: hidden;
+        flex: 0 0 var(--chat-conversation-item-height);
+        opacity: 1;
+        border-end-start-radius: var(--border-radius-inset);
+        border-end-end-radius: var(--border-radius-inset);
+        border-top: var(--border-width-1) solid var(--glass-border-strong);
+        border-bottom: var(--border-width-1) solid var(--glass-border-strong);
+        transform: translateY(0);
+        transition:
+            grid-template-rows var(--transition-panel),
+            opacity var(--transition-panel),
+            transform var(--transition-panel),
+            height var(--transition-panel),
+            flex-basis var(--transition-panel),
+            border-top-width var(--duration-220) var(--ease-default),
+            border-bottom-width var(--duration-220) var(--ease-default),
+            var(--transition-scrollbar-track);
+    }
+
+    :where(.chat-container) .agent-todo-panel-body-inner {
+        min-height: 0;
+        overflow: auto;
+        scrollbar-gutter: stable;
+        padding: var(--space-3) var(--space-4) var(--space-4);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        :where(.chat-container) :is(.agent-todo-panel-container, .agent-todo-panel-body) {
+            transition: none;
+        }
+    }
+
+    :where(.chat-container) .agent-todo-items {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-15);
+    }
+
+    :where(.chat-container) .agent-todo-item {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        align-items: center;
+        gap: var(--space-2);
+        color: var(--text-secondary);
+        font-size: calc(var(--font-size-sm) * var(--chat-text-scale));
+    }
+
+    :where(.chat-container) .agent-todo-item-led {
+        --status-led-color: var(--status-grey);
+    }
+
+    :where(.chat-container) .agent-todo-item--pending .agent-todo-item-led {
+        --status-led-color: var(--status-grey);
+    }
+
+    :where(.chat-container) .agent-todo-item--in-progress .agent-todo-item-led {
+        --status-led-color: var(--status-orange);
+    }
+
+    :where(.chat-container) .agent-todo-item--completed .agent-todo-item-led {
+        --status-led-color: var(--status-green);
+    }
+
+    :where(.chat-container) :is(.inline-activity-leading-icon, .inline-activity-icon) {
+        flex-shrink: 0;
+    }
+}

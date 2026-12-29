@@ -10,6 +10,13 @@ import { isFiniteNumber } from '@core/typeGuards.ts';
 
 const GRID_METRIC_TOLERANCE_PX = 0.01;
 
+const resolveMovableSectionElement = (gridElement: HTMLElement, sectionIdAttribute: string, id: string): HTMLElement | null => {
+    const element = dom.resolve(`[${sectionIdAttribute}="${CSS.escape(id)}"]`, gridElement);
+    return element instanceof HTMLElement ? element : null;
+};
+
+const resolveMovableSectionElements = (gridElement: HTMLElement, sectionSelector: string): HTMLElement[] => Array.from(dom.resolveAll(sectionSelector, gridElement)).filter((section: Element): section is HTMLElement => section instanceof HTMLElement);
+
 const applyMovableGridLayout = <TSectionId extends MovableSectionId>(
     gridElement: HTMLElement,
     layout: Map<TSectionId, GridPosition>,
@@ -22,13 +29,14 @@ const applyMovableGridLayout = <TSectionId extends MovableSectionId>(
 ): void => {
     const collapsed = gridElement.classList.contains(options.collapsedClassName);
     for (const [id, position] of layout.entries()) {
-        const element = dom.resolve(`[${options.sectionIdAttribute}="${CSS.escape(id)}"]`, gridElement);
+        const element = resolveMovableSectionElement(gridElement, options.sectionIdAttribute, id);
         if (!element) {
             continue;
         }
         if (collapsed) {
             options.updateStyle(element, 'gridColumn', '');
             options.updateStyle(element, 'gridRow', '');
+            options.updateStyle(element, 'order', String(position.y));
             continue;
         }
         options.applyGridPosition(element, position);
@@ -45,16 +53,15 @@ const toggleMovableGridMode = (
     }
 ): void => {
     gridElement.classList.toggle(options.collapsedClassName, collapsed);
-    const sections = dom.resolveAll(options.sectionSelector, gridElement);
-    Array.from(sections).forEach((section: Element): void => {
-        if (section instanceof HTMLElement) {
-            section.classList.toggle(options.collapsedClassName, collapsed);
-            if (collapsed) {
-                options.updateStyle(section, 'gridColumn', '');
-                options.updateStyle(section, 'gridRow', '');
-            }
+    for (const section of resolveMovableSectionElements(gridElement, options.sectionSelector)) {
+        section.classList.toggle(options.collapsedClassName, collapsed);
+        if (collapsed) {
+            options.updateStyle(section, 'gridColumn', '');
+            options.updateStyle(section, 'gridRow', '');
+        } else {
+            options.updateStyle(section, 'order', '');
         }
-    });
+    }
 };
 
 const measureMovableGridSpace = (grid: HTMLElement): MovableGridSpace => {
@@ -100,4 +107,4 @@ const readMovableGridStyleNumber = (styles: CSSStyleDeclaration, property: strin
     return isFiniteNumber(value) ? value : 0;
 };
 
-export { applyMovableGridLayout, applyMovableGridMetrics, measureMovableGridSpace, movableGridMetricsEqual, resolveMovableGridCellWidth, toggleMovableGridMode };
+export { applyMovableGridLayout, applyMovableGridMetrics, measureMovableGridSpace, movableGridMetricsEqual, resolveMovableGridCellWidth, resolveMovableSectionElement, resolveMovableSectionElements, toggleMovableGridMode };

@@ -41,6 +41,7 @@ interface NotificationInteractionLifecycle {
 }
 
 interface NotificationTimerControls {
+    resetPaused: () => void;
     clear: () => void;
     pause: () => void;
     resume: () => void;

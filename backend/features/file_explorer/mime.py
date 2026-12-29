@@ -59,6 +59,8 @@ def _is_native_preview_content_type(content_type: str) -> bool:
 def detect_mime_type(name: str, is_directory: bool) -> str:
     if is_directory:
         return "inode/directory"
+    if os.path.splitext(name)[1].lower() == ".skill":
+        return "application/zip"
     guessed, _ = mimetypes.guess_type(name)
     text_content_type = resolve_text_file_content_type_from_name(name)
     if text_content_type is not None:

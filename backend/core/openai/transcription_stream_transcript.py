@@ -7,17 +7,14 @@ from typing import TYPE_CHECKING, Never
 
 from core.errors.exceptions import ModelOutputContractError
 from core.openai.payload_validation import decode_streaming_text_chunk
-from core.openai.sse_block_decoder import decode_openai_sse_block
+from core.openai.sse_block_decoder import decode_openai_sse_block, is_transcription_event_type
 
 if TYPE_CHECKING:
+    from core.openai.sse_block_decoder import DecodedSSEBlock
     from core.streaming.stream_chunk import StreamChunk
     from core.types.json import JSONDict, JSONValue
 
 __all__ = ("OpenAITranscriptionStreamTranscript",)
-
-_TRANSCRIPTION_EVENT_TYPES: frozenset[str] = frozenset(
-    {"transcript.text.delta", "transcript.text.done"},
-)
 
 
 class OpenAITranscriptionStreamTranscript:
@@ -35,12 +32,14 @@ class OpenAITranscriptionStreamTranscript:
         return self._terminal_observed
 
     def feed(self, frame: StreamChunk) -> None:
-        if self._finalized:
-            self._raise_contract_error("Provider emitted transcription data after finalization.")
         frame_text = decode_streaming_text_chunk(frame)
         if frame_text is None:
             self._raise_contract_error("Provider returned invalid transcription stream bytes.")
-        decoded = decode_openai_sse_block(frame_text)
+        self.consume_decoded_frame(decode_openai_sse_block(frame_text))
+
+    def consume_decoded_frame(self, decoded: DecodedSSEBlock) -> None:
+        if self._finalized:
+            self._raise_contract_error("Provider emitted transcription data after finalization.")
         if not decoded.is_terminated or not decoded.is_well_formed:
             self._raise_contract_error("Provider returned a malformed transcription SSE frame.")
         for data_event in decoded.data_events:
@@ -81,6 +80,9 @@ class OpenAITranscriptionStreamTranscript:
     def get_thinking_text(self) -> str:
         return ""
 
+    def get_separate_commentary_text(self) -> str:
+        return ""
+
     def get_tool_calls(self) -> list[JSONDict]:
         return []
 
@@ -94,10 +96,7 @@ class OpenAITranscriptionStreamTranscript:
 
     def _consume_payload(self, payload: JSONDict) -> None:
         event_type_value = payload.get("type")
-        if (
-            not isinstance(event_type_value, str)
-            or event_type_value not in _TRANSCRIPTION_EVENT_TYPES
-        ):
+        if not is_transcription_event_type(event_type_value):
             self._raise_contract_error("Provider returned an unsupported transcription event.")
         if self._terminal_observed:
             self._raise_contract_error(

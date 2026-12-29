@@ -1,6 +1,7 @@
 /* SoAI - Settings page control layer manager hosts adapters [frontend/assets/ts/pages/settings/controllers/page/managerhosts/adapters.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { createDirectoryListingTaskObserver } from '@core/fileexplorerbrowser/directoryListingTask.ts';
 import { dispatchCustomEvent } from '@core/environment/public.ts';
 import { decodeWallpaperInfoResponse } from '@core/api/contracts/wallpaperContracts.ts';
 import type { WebuiUser } from '@core/api/contracts/webuiUserContracts.ts';
@@ -9,6 +10,7 @@ import { createAbortError } from '@core/errors/abort.ts';
 import { isPresentationOwnerCurrent, isPresentationOwnerMutationAllowed } from '@core/presentationOwner.ts';
 import { createStorageDefaults } from '@core/storage/defaults.ts';
 import { isJsonValue, type JsonValue } from '@core/types/jsonValues.ts';
+import type { ConfigurationManager } from '@core/configurationManager.ts';
 import { requestWebSocketSnapshotRecord } from '@core/websocketclient/snapshotPayload.ts';
 import type { SettingsManagerCallbacks, SettingsRuntimeContext, SettingsPageState } from '@pages/settings/controllers/page/contracts.ts';
 import { buildBaseHostBindings } from '@pages/settings/controllers/page/hostBindings.ts';
@@ -16,35 +18,36 @@ import { canManageWallpaper, hasSettingsAction } from '@pages/settings/controlle
 import { SETTINGS_SYSTEM_FACTORY_RESET_ACTION, SETTINGS_SYSTEM_RESET_CONFIGURATION_ACTION, SETTINGS_SYSTEM_RESET_HARDWARE_HISTORY_ACTION, SETTINGS_SYSTEM_RESET_METRICS_ACTION } from '@pages/settings/controllers/systemmanager/constants.ts';
 import type { UiPreferenceKey } from '@core/settings/settingsFieldKeys.ts';
 import type { SystemManagerActionId, SystemManagerHost } from '@pages/settings/controllers/systemmanager/contracts.ts';
-import type { CurrentWallpaper, ThemeManagerHost } from '@pages/settings/controllers/thememanager/contracts.ts';
+import type { CurrentWallpaper, ThemeManagerHost, UiPreferenceDraftPort } from '@pages/settings/controllers/thememanager/contracts.ts';
 import type { WallpaperPresence } from '@pages/settings/controllers/thememanager/wallpaperPresenceState.ts';
 import { selectAppearanceUiPreferences } from '@pages/settings/controllers/uiprefs/appearancePreferencesDomain.ts';
 import type { PreferencesManagerHost } from '@pages/settings/controllers/preferences/types.ts';
 import type { UsersManagerHost } from '@pages/settings/controllers/usersmanager/types.ts';
 
-const createUiPreferenceBindings = (
-    state: SettingsPageState
-): {
-    getUiPrefValue: (key: UiPreferenceKey) => JsonValue | null | undefined;
-    setUiPrefValue: (key: UiPreferenceKey, value: JsonValue | null | undefined) => void;
-} => {
+const createUiPreferenceDraftPort = (state: SettingsPageState, callbacks: Pick<SettingsManagerCallbacks, 'notifySaveChanged'>): UiPreferenceDraftPort => {
+    const requireManager = (): ConfigurationManager => {
+        if (!state.uiPrefsManager) {
+            throw new Error('uiPrefsManager not initialized');
+        }
+        return state.uiPrefsManager;
+    };
     return {
-        getUiPrefValue: (key: UiPreferenceKey): JsonValue | null | undefined => {
-            if (!state.uiPrefsManager) {
-                throw new Error('uiPrefsManager not initialized');
-            }
-            return state.uiPrefsManager.getValue(key);
-        },
-        setUiPrefValue: (key: UiPreferenceKey, value: JsonValue | null | undefined): void => {
-            if (!state.uiPrefsManager) {
-                throw new Error('uiPrefsManager not initialized');
-            }
+        get: (key: UiPreferenceKey): JsonValue | null | undefined => requireManager().getValue(key),
+        set: (key: UiPreferenceKey, value: JsonValue | null | undefined): void => {
+            const manager = requireManager();
             if (!isJsonValue(value)) {
                 throw new Error('UI preference value must be JSON-compatible');
             }
-            state.uiPrefsManager.updateValue(key, value);
+            manager.updateValue(key, value);
             state.dirtyStateManager?.syncUiPreferenceField(key);
-        }
+        },
+        commit: (key: UiPreferenceKey, value: JsonValue): void => {
+            if (!state.uiPrefsManager) return;
+            state.uiPrefsManager.applyCommittedPatch({ [key]: value });
+            state.dirtyStateManager?.syncUiPreferenceField(key);
+            callbacks.notifySaveChanged();
+        },
+        onChange: (listener: () => void): (() => void) => requireManager().onChange(() => listener())
     };
 };
 
@@ -52,6 +55,7 @@ const createPreferencesManagerHost = (page: SettingsRuntimeContext, state: Setti
     const epoch = page.owners.auth.authEpoch;
     const uiPrefsManager = state.uiPrefsManager;
     const owner = page.owners.pageContext.presentationOwner;
+    const uiPrefs = createUiPreferenceDraftPort(state, callbacks);
     return {
         ...buildBaseHostBindings(page, callbacks),
         createConfigurationManager: () => page.owners.services.createConfigurationManager(),
@@ -63,8 +67,8 @@ const createPreferencesManagerHost = (page: SettingsRuntimeContext, state: Setti
         syncManualDirtyField: callbacks.syncManualDirtyField,
         notifySaveChanged: callbacks.notifySaveChanged,
         languageService: page.owners.languageService,
-        storage: page.owners.storage,
-        ...createUiPreferenceBindings(state)
+        getUiPrefValue: uiPrefs.get,
+        setUiPrefValue: uiPrefs.set
     };
 };
 
@@ -82,7 +86,7 @@ const createThemeManagerHost = (page: SettingsRuntimeContext, state: SettingsPag
     deleteWallpaper: () => page.owners.api.webui.wallpaper.delete(),
     getWallpaperStatus: async (signal) => decodeWallpaperInfoResponse(await requestWebSocketSnapshotRecord('webui.wallpaper.status', null, { signal })),
     storage: page.owners.storage,
-    ...createUiPreferenceBindings(state),
+    uiPrefs: createUiPreferenceDraftPort(state, callbacks),
     getCurrentWallpaper: (): CurrentWallpaper | null => (state.currentWallpaperUrl === null ? null : { url: state.currentWallpaperUrl, metadata: state.currentWallpaperMetadata }),
     getWallpaperPresence: (): WallpaperPresence => state.wallpaperPresence,
     setCurrentWallpaper: (wallpaper: CurrentWallpaper | null): void => {
@@ -99,7 +103,7 @@ const createThemeManagerHost = (page: SettingsRuntimeContext, state: SettingsPag
 const createUsersManagerHost = (page: SettingsRuntimeContext, state: SettingsPageState, callbacks: SettingsManagerCallbacks): UsersManagerHost => ({
     owner: page.owners.pageContext.presentationOwner,
     api: {
-        listUsers: async (): Promise<WebuiUser[]> => (page.owners.auth.isAdmin() && hasSettingsAction(state, 'USER_ADMIN') ? await page.owners.api.webui.users.list() : [await page.owners.api.webui.users.current()]),
+        listUsers: async (options): Promise<WebuiUser[]> => (page.owners.auth.isAdmin() && hasSettingsAction(state, 'USER_ADMIN') ? await page.owners.api.webui.users.list(options) : [await page.owners.api.webui.users.current(options)]),
         createUser: (username: string, password: string, isAdmin: boolean) => page.owners.api.webui.users.create(username, password, isAdmin),
         updateUser: (userId: number, isAdmin: boolean) => page.owners.api.webui.users.update(userId, isAdmin),
         changeOwnPassword: async (operationId: string, current: string, newPassword: string) => {
@@ -156,21 +160,26 @@ const createUsersManagerHost = (page: SettingsRuntimeContext, state: SettingsPag
                 }
             });
         },
-        listWorkspaceBrowserRoots: (options) => page.owners.api.webui.users.workspaceBrowser.roots(options),
-        locateWorkspaceBrowserPath: (path, options) => page.owners.api.webui.users.workspaceBrowser.locate(path, options),
-        listWorkspaceBrowser: (options) => page.owners.api.webui.users.workspaceBrowser.list(options),
-        searchWorkspaceBrowser: (options) => page.owners.api.webui.users.workspaceBrowser.search(options),
-        updateUserWorkspacePath: (userId: number, workspacePath: string | null) => page.owners.api.webui.users.updateWorkspacePath(userId, workspacePath),
+        updateUserWorkspacePath: (userId: number, workspacePath: string | null, expectedIdentityRevision: number) => page.owners.api.webui.users.updateWorkspacePath(userId, workspacePath, expectedIdentityRevision),
         deleteUser: (userId: number) => page.owners.api.webui.users.delete(userId),
         logout: async (): Promise<void> => {
             await page.owners.auth.logout();
         },
+        getAuthEpoch: () => page.owners.auth.authEpoch,
         invalidateSession: async (): Promise<void> => {
             await page.owners.auth.invalidateSession();
         },
         listSessions: (options) => page.owners.api.webui.sessions.list(options),
         revokeSession: (jti: string) => page.owners.api.webui.sessions.revoke(jti),
         revokeAllSessions: () => page.owners.api.webui.sessions.revokeAll()
+    },
+    workspaceBrowser: {
+        listWorkspaceBrowserRoots: (options) => page.owners.api.webui.users.workspaceBrowser.roots(options),
+        locateWorkspaceBrowserPath: (path, options) => page.owners.api.webui.users.workspaceBrowser.locate(path, options),
+        listWorkspaceBrowser: (options) => page.owners.api.webui.users.workspaceBrowser.list(options),
+        searchWorkspaceBrowser: (options) => page.owners.api.webui.users.workspaceBrowser.search(options),
+        workspaceBrowserListings: (rootPath) => page.owners.api.webui.users.workspaceBrowser.listings(rootPath),
+        awaitWorkspaceBrowserTask: createDirectoryListingTaskObserver(async () => await page.owners.streaming.ensureRuntime())
     },
     view: {
         pageDom: page.owners.pageDom,
@@ -186,9 +195,10 @@ const createUsersManagerHost = (page: SettingsRuntimeContext, state: SettingsPag
     },
     notifications: { feedback: page.owners.feedback },
     state: {
-        getUsers: (): WebuiUser[] => state.users,
-        setUsers: (users: WebuiUser[]): void => {
-            state.users = users;
+        getUsers: (): WebuiUser[] => state.userSnapshot.users,
+        getSnapshot: () => state.userSnapshot,
+        setSnapshot: (snapshot): void => {
+            state.userSnapshot = snapshot;
         },
         getUsersAvailability: () => state.usersAvailability,
         setUsersAvailability: (availability): void => {
@@ -227,7 +237,21 @@ const createSystemManagerHost = (page: SettingsRuntimeContext, state: SettingsPa
                     requireCurrent();
                     applyCurrentWallpaper(state, null);
                 }
-                const operations: readonly (() => void)[] = [() => page.owners.storage.setAccentColor(appearance.accentColor), () => page.owners.storage.setSurfaceColor(appearance.surfaceColor), () => page.owners.storage.setReduceMotions(appearance.reduceMotions), () => page.owners.storage.setGlassEnabled(appearance.glassEnabled), () => page.owners.storage.setPageAnimation(appearance.pageAnimation), () => page.owners.storage.setModalAnimation(appearance.modalAnimation), () => page.owners.storage.setNotificationAnimation(appearance.notificationAnimation), () => page.owners.storage.setAnimationSpeed(appearance.animationSpeed), () => page.owners.storage.setWallpaperOverlay(appearance.wallpaperOverlay), () => page.owners.storage.setSolidBackground(defaults.solidBackground), () => page.owners.storage.setDefaultWallpaper(defaults.defaultWallpaper)];
+                const operations: readonly (() => void)[] = [
+                    () => page.owners.storage.setAccentColor(appearance.accentColor),
+                    () => page.owners.storage.setSurfaceColor(appearance.surfaceColor),
+                    () => page.owners.storage.setReduceMotions(appearance.reduceMotions),
+                    () => page.owners.storage.setGlassEnabled(appearance.glassEnabled),
+                    () => page.owners.storage.setTransparencyEnabled(appearance.transparencyEnabled),
+                    () => page.owners.storage.setPageAnimation(appearance.pageAnimation),
+                    () => page.owners.storage.setModalAnimation(appearance.modalAnimation),
+                    () => page.owners.storage.setNotificationAnimation(appearance.notificationAnimation),
+                    () => page.owners.storage.setAnimationSpeed(appearance.animationSpeed),
+                    () => page.owners.storage.setInterfaceFont(appearance.interfaceFont),
+                    () => page.owners.storage.setWallpaperOverlay(appearance.wallpaperOverlay),
+                    () => page.owners.storage.setSolidBackground(defaults.solidBackground),
+                    () => page.owners.storage.setDefaultWallpaper(defaults.defaultWallpaper)
+                ];
                 for (const operation of operations) {
                     requireCurrent();
                     operation();
@@ -247,6 +271,7 @@ const createSystemManagerHost = (page: SettingsRuntimeContext, state: SettingsPa
                 page.owners.storage.saveDashboardLayout(null);
                 page.owners.storage.remove('metrics_layout');
                 page.owners.storage.remove('hardware_layout');
+                page.owners.storage.setHiddenDashboardElements([]);
             },
             resetChatPresets: () => page.owners.api.webui.chat.presets.reset(),
             resetRecentSearches: (): void => page.owners.storage.clearRecentSearches(),
@@ -313,11 +338,8 @@ const createSystemManagerHost = (page: SettingsRuntimeContext, state: SettingsPa
                 requireCurrent();
                 return callbacks.preparePreferencesResetRefresh(type);
             },
-            navigate: (route: string, options?: Record<string, JsonValue | null | undefined>): void => {
-                page.owners.router.navigate(route, options);
-            },
             filterSettings: buildBaseHostBindings(page, callbacks).filterSettings,
-            showRestartOverlay: (value: string): void => state.restartOverlay.show(value)
+            showRestartOverlay: (value: string): void => state.restartOverlay.show(value, { observeTransition: true })
         }
     };
 };

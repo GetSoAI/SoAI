@@ -1,6 +1,7 @@
 /* SoAI - Shared storage contracts [frontend/assets/ts/core/storage/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { FirstDayOfWeek } from '@core/time/localCalendar.ts';
 import type { AnimationSpeed } from '@core/animations/speed.ts';
 import type { InterfaceScalePercent } from '@core/layout/interfaceScale.ts';
 import type { DateFormatPreference, MeasurementUnitsPreference, RegionalLocalePreference } from '@core/localization/public.ts';
@@ -8,6 +9,7 @@ import type { AiSetupState } from '@core/storage/aisetup/aiSetupTypes.ts';
 import type { JsonObject, JsonRecord } from '@core/types/jsonValues.ts';
 import type { ChatUiParameters } from '@core/types/chatParameters.ts';
 import type { DefaultWallpaperId } from '@core/theme/defaultWallpapers.ts';
+import type { InterfaceFontId } from '@core/theme/interfaceFont.ts';
 
 type AnimationType = 'fade' | 'slide' | 'scale' | 'zoom' | 'lateral';
 type SyncGroup = 'ui' | 'chat' | 'logs' | 'terminal' | 'search' | 'hardware' | 'filters' | 'wizard' | 'settings';
@@ -35,6 +37,7 @@ interface UiPreferences {
     promptEnhancerModel: string | null;
     dashboardLayout: JsonObject | null;
     interfaceScale: InterfaceScalePercent;
+    interfaceFont: InterfaceFontId;
     language: string;
     clockFormat: ClockFormatType;
     headerClockEnabled: boolean;
@@ -42,6 +45,8 @@ interface UiPreferences {
     regionalLocale: RegionalLocalePreference;
     dateFormat: DateFormatPreference;
     measurementUnits: MeasurementUnitsPreference;
+    firstDayOfWeek: FirstDayOfWeek;
+    notificationVolume: number;
     notificationDuration: number;
     codeRecognitionEnabled: boolean;
     reduceMotions: boolean;
@@ -52,6 +57,7 @@ interface UiPreferences {
     solidBackground: string | null;
     defaultWallpaper: DefaultWallpaperId | null;
     glassEnabled: boolean;
+    transparencyEnabled: boolean;
     hiddenSidebarPages: string[];
     showMainStatusIndicator: boolean;
     mainStatePreferenceVersion: number;
@@ -206,43 +212,6 @@ interface StorageCache {
 
 type SessionData = JsonObject;
 
-interface StorageManagerState {
-    ready: boolean;
-    preferSession: boolean;
-}
+type DocumentModeClass = 'glass-disabled' | 'transparency-disabled';
 
-interface StorageCacheSnapshot {
-    cache: StorageCache;
-    version: number;
-}
-
-interface ThemeSurfaceConfig {
-    id: string;
-    className: string;
-    theme: ThemeType;
-    style?: string;
-}
-
-interface NotificationSettings {
-    duration: number;
-    animation: AnimationType;
-}
-
-interface ThemeState {
-    theme: ThemeType;
-    time: number;
-}
-
-interface ThemeModeState {
-    theme: ThemeType;
-    next: ThemeType;
-    interval: number;
-}
-
-interface StorageManagerOptions {
-    useSession?: boolean;
-    cache?: StorageCache;
-    defaults?: StorageCache;
-}
-
-export type { AnimationSpeed, AnimationType, ChartColorModeType, ChartPageControlState, ChatCache, ChatPreferencesManager, ClockFormatType, FileExplorerPageControlState, FiltersCache, HardwareCache, HardwarePageControlState, ImageFitType, LogsCache, LogsPageControlState, MetricsPageControlState, ModalState, ModelDetailPageControlState, ModelsPageControlState, NotificationSettings, PageControlPageId, PageControlState, PageControlStates, PageSortState, PluginsPageControlState, PromptsPageControlState, SearchCache, SessionData, SettingsCache, StorageCache, StorageCacheSnapshot, StorageManagerOptions, StorageManagerState, StorageType, SyncGroup, SortOrderType, TerminalCache, ThemeModeState, ThemeState, ThemeSurfaceConfig, ThemeType, UiPreferences, VirtualModelStrategy, WizardCache };
+export type { AnimationSpeed, AnimationType, ChartColorModeType, ChartPageControlState, ChatCache, ChatPreferencesManager, ClockFormatType, DocumentModeClass, FileExplorerPageControlState, FiltersCache, HardwareCache, HardwarePageControlState, ImageFitType, LogsCache, LogsPageControlState, MetricsPageControlState, ModalState, ModelDetailPageControlState, ModelsPageControlState, PageControlPageId, PageControlState, PageControlStates, PageSortState, PluginsPageControlState, PromptsPageControlState, SearchCache, SessionData, SettingsCache, StorageCache, StorageType, SyncGroup, SortOrderType, TerminalCache, ThemeType, UiPreferences, VirtualModelStrategy, WizardCache };

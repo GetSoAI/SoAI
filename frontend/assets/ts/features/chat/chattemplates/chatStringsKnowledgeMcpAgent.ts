@@ -57,7 +57,6 @@ type KnowledgeMcpAgent = Pick<
     | 'mcpResetToolsDescription'
     | 'mcpResetToolsLabel'
     | 'mcpResetToolsTitle'
-    | 'modelSettingsTitle'
     | 'modelContextWindowTokensLabel'
     | 'modelContextWindowTokensHint'
     | 'agentModeChat'
@@ -124,7 +123,6 @@ const resolveKnowledgeMcpAgentTemplateStrings = (sanitizer: SanitizerApi): Knowl
         mcpResetToolsDescription: i18n.html(sanitizer, 'chat.configuration.mcp.resetToolsDescription', { mode: '{mode}' }),
         mcpResetToolsLabel: i18n.html(sanitizer, 'chat.configuration.mcp.resetToolsLabel'),
         mcpResetToolsTitle: i18n.html(sanitizer, 'chat.configuration.mcp.resetToolsTitle'),
-        modelSettingsTitle: i18n.html(sanitizer, 'chat.configuration.model_settings.title'),
         modelContextWindowTokensLabel: i18n.html(sanitizer, 'chat.configuration.model_settings.contextWindowTokensLabel'),
         modelContextWindowTokensHint: i18n.html(sanitizer, 'chat.configuration.model_settings.contextWindowTokensHint'),
         agentModeChat: i18n.html(sanitizer, 'chat.agent.mode.chat'),

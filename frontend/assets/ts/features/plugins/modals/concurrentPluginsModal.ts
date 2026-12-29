@@ -47,7 +47,7 @@ const createConcurrentPluginsModalElement = (): HTMLElement => {
                 max="${MAX_LIMIT}"
                 step="1"
             />
-            <div class="form-error u-hidden" id="${modalUiId(modalId, 'error')}" data-modal-localize="text">${i18n.t('plugins.modal.concurrentPlugins.validationError')}</div>
+            <div class="form-error u-hidden" data-presence data-presence-atomic id="${modalUiId(modalId, 'error')}" data-modal-localize="text">${i18n.t('plugins.modal.concurrentPlugins.validationError')}</div>
         </div>
     `
     );

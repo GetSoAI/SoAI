@@ -26,6 +26,7 @@ from app.lifecycle.port_discovery_handler import (
 )
 from core.bootstrap.discovery_ports import DISCOVERY_PORTS
 from core.concurrency.cancellation import CancellationToken
+from core.concurrency.cancellation_cleanup import cancellation_cleanup
 from core.concurrency.ephemeral_tasks import create_ephemeral_task
 from core.concurrency.protocols import CancellationTokenProtocol
 from core.concurrency.task_finalization import cancel_and_await_task
@@ -81,23 +82,25 @@ class DiscoveryServer:
     async def _rollback_failed_start(
         self,
         *,
-        server: DiscoveryHTTPServer | None,
+        server: DiscoveryHTTPServer,
         task: asyncio.Task[None] | None,
         server_thread_state: DiscoveryServerThreadState | None,
         release_token_callback: Callable[[asyncio.Task[None]], None] | None,
         token: CancellationTokenProtocol | None,
         cancellation_id: str,
     ) -> None:
-        if server is not None and server_thread_state is not None:
-            await shutdown_discovery_server(server, server_thread_state)
-        if task is not None:
-            if release_token_callback is not None:
-                task.remove_done_callback(release_token_callback)
+        if task is not None and release_token_callback is not None:
+            task.remove_done_callback(release_token_callback)
+        try:
+            if server_thread_state is not None:
+                await shutdown_discovery_server(server, server_thread_state)
             await cancel_and_await_task(task)
-        if server is not None:
-            await asyncio.to_thread(server.server_close)
-        if token is not None:
-            await self._release_token(token, cancellation_id)
+        finally:
+            try:
+                await asyncio.to_thread(server.server_close)
+            finally:
+                if token is not None:
+                    await self._release_token(token, cancellation_id)
 
     async def start(
         self,
@@ -186,7 +189,6 @@ class DiscoveryServer:
                 task.add_done_callback(release_token_callback)
                 if existing_reason:
                     token.cancel(existing_reason)
-                self._set_state(server, task, server_thread_state)
                 if occupied_ports:
                     logger.warning(
                         "Discovery ports %s were already in use; discovery server fell back to port %s.",
@@ -202,19 +204,12 @@ class DiscoveryServer:
                     host,
                     main_api_port,
                 )
+                self._set_state(server, task, server_thread_state)
                 return True
             except OSError as error:
                 if error.errno in [98, 48, 10048]:
                     occupied_ports.append(port)
                     continue
-                await self._rollback_failed_start(
-                    server=server,
-                    task=task,
-                    server_thread_state=server_thread_state,
-                    release_token_callback=release_token_callback,
-                    token=token,
-                    cancellation_id=cancellation_id,
-                )
                 log_exception(
                     logger,
                     error,
@@ -227,14 +222,6 @@ class DiscoveryServer:
                 ValueError,
                 ValidationError,
             ) as exception:
-                await self._rollback_failed_start(
-                    server=server,
-                    task=task,
-                    server_thread_state=server_thread_state,
-                    release_token_callback=release_token_callback,
-                    token=token,
-                    cancellation_id=cancellation_id,
-                )
                 log_exception(
                     logger,
                     exception,
@@ -242,6 +229,20 @@ class DiscoveryServer:
                     operation=OPERATION_APPLICATION_LIFECYCLE_DISCOVERY_SERVER_START,
                 )
                 break
+            finally:
+                if server is not None and self._server is not server:
+                    await cancellation_cleanup(
+                        self._rollback_failed_start(
+                            server=server,
+                            task=task,
+                            server_thread_state=server_thread_state,
+                            release_token_callback=release_token_callback,
+                            token=token,
+                            cancellation_id=cancellation_id,
+                        ),
+                        retain_resources_until_complete=True,
+                        propagate_cancellation=True,
+                    )
         logger.critical(
             "Could not start the port discovery server on any port in the 7950-7960 range (occupied ports: %s). The WebUI may fail to connect if the main API port is changed.",
             ", ".join(str(occupied_port) for occupied_port in occupied_ports) or "none",
@@ -271,11 +272,8 @@ class DiscoveryServer:
         if not self._task.done():
             if server_thread_state is not None:
                 await shutdown_discovery_server(server, server_thread_state)
-            self._task.cancel()
         try:
-            await self._task
-        except asyncio.CancelledError:
-            logger.debug("Port discovery server has been shut down.")
+            await cancel_and_await_task(self._task)
         finally:
             await asyncio.to_thread(server.server_close)
             self._set_state(None, None, None)

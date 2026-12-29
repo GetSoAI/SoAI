@@ -30,11 +30,11 @@ type WorkspaceFolderFieldMarkupArguments = {
 const buildWorkspaceFolderFieldMarkup = (inputArguments: WorkspaceFolderFieldMarkupArguments): TrustedHtml => {
     const actionAttribute = inputArguments.action ? uiHtml` data-action="${uiAttr(inputArguments.action)}"` : uiHtml``;
     const changeSurfaceClassName = inputArguments.changeSurface === false ? '' : ' setting-change-surface';
-    const fieldClassName = inputArguments.fieldClassName ? `form-group${changeSurfaceClassName} chat-config-span-2 ${inputArguments.fieldClassName}` : `form-group${changeSurfaceClassName} chat-config-span-2`;
-    const statusMarkup = inputArguments.status === false ? uiHtml`` : uiHtml`<div id="${uiAttr(inputArguments.statusId)}" class="chat-configuration-hint" data-modal-localize="text">${inputArguments.description}</div>`;
-    const rowClassName = inputArguments.rowClassName ? `form-row-split form-row-split--with-action ${inputArguments.rowClassName}` : 'form-row-split form-row-split--with-action';
-    const mainClassName = inputArguments.mainClassName ? `form-col-main ${inputArguments.mainClassName}` : 'form-col-main';
-    const actionClassName = inputArguments.actionClassName ? `form-col-action ${inputArguments.actionClassName}` : 'form-col-action';
+    const fieldClassName = `form-group${changeSurfaceClassName} configuration-span-full${inputArguments.fieldClassName ? ` ${inputArguments.fieldClassName}` : ''}`;
+    const statusMarkup = inputArguments.status === false ? uiHtml`` : uiHtml`<div id="${uiAttr(inputArguments.statusId)}" class="configuration-hint" data-modal-localize="text">${inputArguments.description}</div>`;
+    const rowClassName = `form-row-split form-row-split--with-action${inputArguments.rowClassName ? ` ${inputArguments.rowClassName}` : ''}`;
+    const mainClassName = `form-col-main${inputArguments.mainClassName ? ` ${inputArguments.mainClassName}` : ''}`;
+    const actionClassName = `form-col-action${inputArguments.actionClassName ? ` ${inputArguments.actionClassName}` : ''}`;
     const fieldAttributes = inputArguments.fieldAttributes ?? uiHtml``;
     return uiHtml`<div class="${uiAttr(fieldClassName)}"${fieldAttributes}>
       <label for="${uiAttr(inputArguments.pathInputId)}" data-modal-localize="text">${inputArguments.label}</label>

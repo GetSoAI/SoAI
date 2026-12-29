@@ -3,11 +3,6 @@
 
 import type { TimeAxisFrame } from '@features/charts/viewport/timeViewport.ts';
 
-interface AxisBreakpoint {
-    width: number;
-    labels: number;
-}
-
 interface ChartDimensions {
     top: number;
     left: number;
@@ -16,11 +11,6 @@ interface ChartDimensions {
     width: number;
     height: number;
     right: number;
-}
-
-interface CanvasSize {
-    width: number;
-    height: number;
 }
 
 interface RenderGeometry extends TimeAxisFrame {
@@ -62,4 +52,4 @@ interface CornerRadii {
     bl: number;
 }
 
-export type { AxisBreakpoint, ChartDimensions, CanvasSize, RenderGeometry, ValueViewport, YAxisTick, XAxisTick, AxisCache, CornerRadii };
+export type { ChartDimensions, RenderGeometry, ValueViewport, YAxisTick, XAxisTick, AxisCache, CornerRadii };

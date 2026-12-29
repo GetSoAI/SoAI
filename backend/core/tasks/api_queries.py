@@ -7,8 +7,11 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, TypedDict
 
 from core.errors.exceptions import ValidationError
+from core.studio.task_metadata import project_public_task_type
+from core.studio.tool_intent import project_public_tool_intent_metadata
 from core.tasks.api_models import TaskQueryResponse
 from core.tasks.identity import build_task_identity_payload
+from core.tasks.owned_task_projection import project_owned_task
 from core.tasks.protocols_query import TaskRegistryQueryView
 from core.tasks.task import Task
 from core.tasks.task_public_fields import resolve_public_task_terminal_fields
@@ -30,11 +33,12 @@ class TaskVisibilityUserPayload(TypedDict):
 
 def task_to_response(task: Task) -> TaskQueryResponse:
     public_terminal_fields = resolve_public_task_terminal_fields(task)
+    owned_projection = project_owned_task(task)
+    if owned_projection is not None:
+        public_terminal_fields = owned_projection.terminal_fields
     identity_payload = build_task_identity_payload(task)
     task_id_value = identity_payload.get("task_id")
     task_id = task_id_value if isinstance(task_id_value, str) else task.task_id
-    task_type_value = identity_payload.get("task_type")
-    task_type = task_type_value if isinstance(task_type_value, str) else task.task_type
     status_value = identity_payload.get("status")
     status = status_value if isinstance(status_value, str) else task.status.value
     user_id_value = identity_payload.get("user_id")
@@ -43,23 +47,29 @@ def task_to_response(task: Task) -> TaskQueryResponse:
     owner_id = owner_id_value if isinstance(owner_id_value, str) else task.owner_id
     owner_type_value = identity_payload.get("owner_type")
     owner_type = owner_type_value if isinstance(owner_type_value, str) else task.owner_type
+    metadata_source: Mapping[str, JSONValue] = (
+        project_public_tool_intent_metadata(task.metadata)
+        if owned_projection is None
+        else owned_projection.metadata
+    )
+    result_source = task.result if owned_projection is None else owned_projection.result
     metadata = (
         coerce_to_pydantic_json_dict(
-            {key: copy_json_value(value) for key, value in task.metadata.items()},
+            {key: copy_json_value(value) for key, value in metadata_source.items()},
         )
-        if task.metadata
+        if metadata_source
         else {}
     )
     result = (
         coerce_to_pydantic_json_dict(
-            {key: copy_json_value(value) for key, value in task.result.items()},
+            {key: copy_json_value(value) for key, value in result_source.items()},
         )
-        if task.result is not None
+        if result_source is not None
         else None
     )
     return TaskQueryResponse(
         task_id=task_id,
-        task_type=task_type,
+        task_type=project_public_task_type(task.task_type, task.metadata),
         status=status,
         user_id=user_id,
         owner_id=owner_id,

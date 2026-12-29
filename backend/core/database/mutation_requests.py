@@ -70,6 +70,7 @@ class MutationClaim:
     attempt_count: int
     execution_phase: str = "accepted"
     execution_state: str = "{}"
+    claim_owner: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

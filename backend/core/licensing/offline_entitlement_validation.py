@@ -240,7 +240,7 @@ def _validate_allocation_authorization(
         entitlement_type="offline_allocation_request",
         licensed_product_scope=payload.licensed_product_scope,
         issued_at=payload.issued_at,
-        allowed_personal_deployments=_personal_allowance(payload),
+        allowed_personal_deployments=payload.allowed_personal_deployments,
     )
     return snapshot
 
@@ -301,11 +301,6 @@ def _require_object(value: JSONValue, label: str) -> JSONDict:
     if not isinstance(value, dict) or any(not isinstance(key, str) for key in value):
         raise ValidationError(f"Offline entitlement {label} must be an object.")
     return value
-
-
-def _personal_allowance(payload: ParsedEntitlementPayload) -> int | None:
-    value = payload.values.get("allowed_personal_deployments")
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 __all__ = (

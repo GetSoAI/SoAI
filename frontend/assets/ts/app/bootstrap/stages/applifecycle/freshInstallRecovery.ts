@@ -1,82 +1,46 @@
 /* SoAI - Frontend application fresh install recovery [frontend/assets/ts/app/bootstrap/stages/applifecycle/freshInstallRecovery.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { toggleMainUIVisibility } from '@app/bootstrap/stages/applifecycle/dom.ts';
-import { ensureRouteRendered } from '@app/bootstrap/stages/applifecycle/routing.ts';
-import type { AppLifecycleDependencies } from '@app/bootstrap/stages/applifecycle/types.ts';
-import type { WizardStatus } from '@core/auth/public.ts';
+import type { AuthManager } from '@core/auth/public.ts';
 import { isFreshInstallWizardStatus } from '@core/auth/wizardStatus.ts';
 import { errorHandler } from '@core/errorHandler.ts';
+import { isAbortError } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
-import { AUTH_ROUTE_WIZARD } from '@core/routing/router/authRouteTarget.ts';
 
 type FreshInstallRecovery = () => Promise<boolean>;
+type RecoveryAuth = Pick<AuthManager, 'authEpoch' | 'isAuthenticated' | 'checkWizardStatus' | 'getWizardStatusSnapshot' | 'invalidateSession'>;
 
 interface FreshInstallRecoveryState {
+    readonly epoch: number;
     task: Promise<boolean> | null;
 }
 
-const recoveryStates: WeakMap<AppLifecycleDependencies, FreshInstallRecoveryState> = new WeakMap();
+const recoveryStates: WeakMap<RecoveryAuth, FreshInstallRecoveryState> = new WeakMap();
 
-const resolveWizardStatus = async (dependencies: AppLifecycleDependencies): Promise<WizardStatus | null> => {
+const runFreshInstallRecovery = async (auth: RecoveryAuth, epoch: number): Promise<boolean> => {
     try {
-        await dependencies.auth.checkWizardStatus();
-        return dependencies.auth.getWizardStatusSnapshot();
+        await auth.checkWizardStatus();
     } catch (error) {
-        errorHandler.warn('AppLifecycle', 'Fresh install wizard status probe failed', ensureError(error));
-        return null;
-    }
-};
-
-const clearFreshInstallSession = async (dependencies: AppLifecycleDependencies, status: WizardStatus): Promise<void> => {
-    await dependencies.auth.initialize({
-        wizardState: status,
-        skipSessionProbe: true
-    });
-    dependencies.storage.clearRedirectAfterLogin();
-    dependencies.soaiOsCapabilities.clearAccess();
-};
-
-const navigateFreshInstallWizard = async (dependencies: AppLifecycleDependencies): Promise<void> => {
-    toggleMainUIVisibility(false, dependencies.state);
-    await dependencies.router.navigate(AUTH_ROUTE_WIZARD, { force: true, replace: true });
-    await ensureRouteRendered({
-        route: AUTH_ROUTE_WIZARD,
-        router: dependencies.router
-    });
-};
-
-const runFreshInstallRecovery = async (dependencies: AppLifecycleDependencies): Promise<boolean> => {
-    const status = await resolveWizardStatus(dependencies);
-    if (!isFreshInstallWizardStatus(status)) {
+        if (auth.authEpoch === epoch && !isAbortError(error)) errorHandler.warn('AppLifecycle', 'Fresh install wizard status probe failed', ensureError(error));
         return false;
     }
-    await clearFreshInstallSession(dependencies, status);
-    await navigateFreshInstallWizard(dependencies);
+    if (auth.authEpoch !== epoch || !auth.isAuthenticated || !isFreshInstallWizardStatus(auth.getWizardStatusSnapshot())) return false;
+    await auth.invalidateSession();
     return true;
 };
 
-const createFreshInstallRecovery = (dependencies: AppLifecycleDependencies, state: FreshInstallRecoveryState): FreshInstallRecovery => {
+const getFreshInstallRecovery = ({ auth }: { auth: RecoveryAuth }): FreshInstallRecovery => {
+    const epoch = auth.authEpoch;
+    const existing = recoveryStates.get(auth);
+    const state = existing?.epoch === epoch ? existing : { epoch, task: null };
+    recoveryStates.set(auth, state);
     return async (): Promise<boolean> => {
-        if (state.task) {
-            return state.task;
-        }
-        state.task = runFreshInstallRecovery(dependencies).finally(() => {
+        if (auth.authEpoch !== epoch || !auth.isAuthenticated) return false;
+        state.task ??= runFreshInstallRecovery(auth, epoch).finally(() => {
             state.task = null;
         });
         return state.task;
     };
-};
-
-const getFreshInstallRecovery = (dependencies: AppLifecycleDependencies): FreshInstallRecovery => {
-    let state = recoveryStates.get(dependencies);
-    if (!state) {
-        state = {
-            task: null
-        };
-        recoveryStates.set(dependencies, state);
-    }
-    return createFreshInstallRecovery(dependencies, state);
 };
 
 export { getFreshInstallRecovery };

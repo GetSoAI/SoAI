@@ -9,6 +9,10 @@ from typing import TYPE_CHECKING
 from core.errors.exceptions import ValidationError
 from core.files.protocols import FileExplorerCoreProtocol
 from core.files.protocols_explorer import FileSystemRootScopeProtocol
+from core.licensing.access_policy import apply_licensing_action_policy
+from core.state.access import AccessAction, AccessState
+from core.state.access_policy_overrides import get_effective_access_policy
+from core.users.bootstrap_state import BootstrapState
 from core.workspaces.user_workspace_path import resolve_user_record_workspace_access
 from features.file_explorer.conversation_workspace_path import (
     inspect_conversation_workspace_path_config,
@@ -19,6 +23,7 @@ if TYPE_CHECKING:
 
 __all__ = (
     "ConversationPreviewScope",
+    "conversation_owner_can_preview_remote_links",
     "load_conversation_preview_scope",
 )
 
@@ -76,3 +81,20 @@ async def load_conversation_preview_scope(
         user_root_scope=user_root_scope,
         effective_root_real=effective_root_real,
     )
+
+
+async def conversation_owner_can_preview_remote_links(
+    api_dependencies: ApiDependencies, user_id: int
+) -> bool:
+    user = await api_dependencies.database_users.get_human_user_by_id(user_id)
+    if user is None or not isinstance(user.get("is_admin"), bool):
+        return False
+    if await api_dependencies.webui_manager.get_bootstrap_state() is not BootstrapState.COMPLETE:
+        return False
+    policy = await get_effective_access_policy(
+        api_dependencies.access_policy_cache, api_dependencies.database_plugins
+    )
+    role = AccessState.ADMIN if user["is_admin"] else AccessState.STANDARD
+    actions = policy.get(role, frozenset())
+    licensing_status = await api_dependencies.licensing_service.resolved_status()
+    return AccessAction.WEB_SEARCH in apply_licensing_action_policy(actions, licensing_status)

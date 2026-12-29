@@ -20,6 +20,7 @@ from plugins.hash_blocklist import (
     build_blocked_plugin_hash_error,
     get_blocked_plugin_hash_compatibility,
 )
+from plugins.managed_runtime_imports import audit_python_import_domains
 from plugins.manifest.ast_contracts import (
     eval_required_literal,
     extract_class_assignments,
@@ -27,13 +28,11 @@ from plugins.manifest.ast_contracts import (
 )
 from plugins.manifest.class_field_contract import PLUGIN_FIELD_PACKAGE_DEPENDENCIES
 from plugins.package_content import PluginPackageContent
-from plugins.package_dependency_validation import ensure_declared_package_dependencies
 from plugins.package_inspection import (
     PluginPackageSnapshot,
     inspect_plugin_package_stream,
 )
 from plugins.path_safety import get_plugin_file_path
-from plugins.security import ensure_import_tree_has_no_forbidden_imports
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -102,16 +101,7 @@ def _audit_snapshot(
         raise ValidationError("Plugin PACKAGE_DEPENDENCIES must be a list of strings.")
     package_names = list(packages)
     if enforce_import_scan:
-        for python_member in snapshot.content.python_members:
-            ensure_import_tree_has_no_forbidden_imports(
-                plugin_name,
-                python_member.parsed_source,
-            )
-            ensure_declared_package_dependencies(
-                plugin_name,
-                python_member.parsed_source,
-                package_names,
-            )
+        audit_python_import_domains(plugin_name, snapshot.content, package_names)
     logo = sanitize_plugin_logo(snapshot.logo_source)
     if logo.status == "invalid":
         get_logger(LOGGER_NAME).warning(

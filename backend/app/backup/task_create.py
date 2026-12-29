@@ -6,9 +6,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from app.backup.backup_failure_notifications import (
+    BACKUP_CREATION_ALERT_LABEL,
+    SCHEDULED_BACKUP_ALERT_LABEL,
     notify_backup_failure_noncritical,
     notify_backup_low_disk_noncritical,
 )
+from app.backup.task_failure_coercion import coerce_backup_task_failure
 from app.backup.task_outcome_lifecycle import (
     complete_backup_task_failure,
     complete_backup_task_success,
@@ -17,7 +20,8 @@ from app.backup.task_outcome_lifecycle import (
 from app.backup.task_result_validation import require_backup_bool_field
 from core.errors.exception_logging import log_exception, log_handled_exception
 from core.errors.exceptions import InsufficientDiskSpaceError, ValidationError
-from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.errors.public_projection import project_public_error
+from core.errors.unexpected_exceptions import TERMINAL_RUNTIME_EXCEPTIONS
 from core.logging.trace import get_logger
 from core.serialization.json import normalize_for_json
 from core.types.json_value import coerce_json_dict
@@ -44,7 +48,9 @@ async def run_create_backup_task(
     event_bus = context.runtime_dependencies.event_bus
     operation_name = str(operation).strip() or "create_backup"
     alert_operation_label = (
-        "Scheduled backup" if operation_name == "scheduled_backup" else "Backup creation"
+        SCHEDULED_BACKUP_ALERT_LABEL
+        if operation_name == "scheduled_backup"
+        else BACKUP_CREATION_ALERT_LABEL
     )
     try:
         await start_backup_task_lifecycle(
@@ -74,6 +80,9 @@ async def run_create_backup_task(
             error_message="Backup create result success must be a bool.",
         )
         if not success:
+            failure = coerce_json_dict(result.get("failure"))
+            failure_code = failure.get("code") if failure is not None else None
+            failure_message = failure.get("message") if failure is not None else None
             await complete_backup_task_failure(
                 log=logger,
                 result=None,
@@ -83,7 +92,12 @@ async def run_create_backup_task(
                 operation=OPERATION,
                 event_bus=event_bus,
                 error_code=500,
-                error_message="Backup creation failed",
+                error_type=failure_code if isinstance(failure_code, str) else None,
+                error_message=(
+                    failure_message
+                    if isinstance(failure_message, str)
+                    else "Backup creation failed"
+                ),
                 publish_operation=OPERATION_PUBLISH,
                 progress_message="Backup creation failed",
                 progress_details=str(operation_name),
@@ -137,6 +151,7 @@ async def run_create_backup_task(
             operation=OPERATION,
             event_bus=event_bus,
             error_code=507,
+            error_type=str(exception.code),
             error_message=error_message,
             publish_operation=OPERATION_PUBLISH,
             progress_message="Insufficient disk space",
@@ -149,7 +164,7 @@ async def run_create_backup_task(
         await notify_backup_low_disk_noncritical(
             runtime_dependencies=context.runtime_dependencies,
             exception=exception,
-            fallback_operation_label=alert_operation_label,
+            operation_label=alert_operation_label,
             task_id=task_id,
             log=logger,
         )
@@ -160,7 +175,9 @@ async def run_create_backup_task(
             log=logger,
         )
         return False
-    except RECOVERABLE_EXCEPTIONS as exception:
+    except TERMINAL_RUNTIME_EXCEPTIONS as exception:
+        error = coerce_backup_task_failure(exception)
+        public_error = project_public_error(error)
         log_exception(
             logger,
             exception,
@@ -181,11 +198,12 @@ async def run_create_backup_task(
             user_id=user_id,
             operation=OPERATION,
             event_bus=event_bus,
-            error_code=500,
-            error_message=str(exception),
+            error_code=error.http_status,
+            error_type=str(public_error.code),
+            error_message=public_error.message,
             publish_operation=OPERATION_PUBLISH,
             progress_message="Backup failed",
-            progress_details=str(exception),
+            progress_details=public_error.message,
             finalize_failure_message="Failed to finalize backup creation task.",
             completion_fallback_failure_message="Failed to publish backup creation completion fallback event.",
             progress_failure_message="Failed to publish backup failure event.",

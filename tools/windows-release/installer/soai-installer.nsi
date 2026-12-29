@@ -3,7 +3,7 @@ XPStyle on
 ManifestSupportedOS all
 ManifestLongPathAware true
 RequestExecutionLevel admin
-SetCompressor /SOLID lzma
+SetCompressor lzma
 SetCompressorDictSize 64
 
 !include "MUI2.nsh"
@@ -93,7 +93,6 @@ Var RuntimePageDialog
 Var RuntimePageStatusLabel
 Var RuntimePageProgress
 Var RuntimePageDetailLabel
-Var UpgradeBackupRoot
 Var UpgradePrepared
 Var InstallerMutexHandle
 Var InstallMutationStarted
@@ -215,6 +214,8 @@ Section "SoAI" SEC_SOAI
     Call BeginInstallation
     Call AdmitInstallerTarget
     StrCmp $InstallFailed 1 install_failed
+    Call PrepareRuntimeDiagnosticRoot
+    StrCmp $InstallFailed 1 install_failed
     Call PrepareInstallerTransactionTools
     StrCmp $InstallFailed 1 install_failed
     Call StopExistingSoAI
@@ -223,15 +224,17 @@ Section "SoAI" SEC_SOAI
     StrCmp $InstallFailed 1 install_failed
 
     StrCpy $InstallMutationStarted 1
-    ClearErrors
-    FileOpen $0 "$InstallerFilesystemRoot\.soai-install-root" w
-    FileWrite $0 "SoAI Windows Installer Root$\r$\n"
-    FileWrite $0 "Version=${PRODUCT_VERSION}$\r$\n"
-    FileClose $0
-    ${If} ${Errors}
-      Push "Setup could not write to the installation folder $INSTDIR."
-      Call RecordInstallFailure
-      Goto install_failed
+    ${If} $InstallerTargetClassification != "retained-data"
+      ClearErrors
+      FileOpen $0 "$InstallerFilesystemRoot\.soai-install-root" w
+      FileWrite $0 "SoAI Windows Installer Root$\r$\n"
+      FileWrite $0 "Version=${PRODUCT_VERSION}$\r$\n"
+      FileClose $0
+      ${If} ${Errors}
+        Push "Setup could not write to the installation folder $INSTDIR."
+        Call RecordInstallFailure
+        Goto install_failed
+      ${EndIf}
     ${EndIf}
   ${Else}
     Call ValidateUpdateStageRoot

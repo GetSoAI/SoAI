@@ -6,7 +6,9 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from typing import override
 
+from core.errors.error_types import ErrorType
 from core.errors.exceptions import StateError
+from core.errors.public_projection import project_public_exception
 from core.events.subscriptions import subscribe_many
 from core.events.types_base import Event
 from core.events.types_files import (
@@ -16,10 +18,12 @@ from core.events.types_files import (
     FileUploadCommand,
 )
 from core.events.types_tasks import CancelTaskCommand
+from core.files.protected_subtrees import ProtectedFileAccessError, check_file_access
 from core.filesystem.async_queries import async_isdir
 from core.lifecycle.protocols import Shutdownable
 from core.logging.trace import get_logger
 from core.tasks.cancellation_commands import cancel_via_registry
+from core.tasks.failure_events import send_error_event_and_finalize
 from files.dependencies import FileManagerDependencies
 from files.handlers.content import handle_file_content
 from files.handlers.delete import handle_file_delete
@@ -45,6 +49,12 @@ class FileManager(Shutdownable):
         storage_path = self._storage_root
         if not storage_path:
             raise StateError("FileManager storage path is not configured.")
+        await check_file_access(
+            storage_path,
+            self._deps.protected_paths,
+            pool=self._deps.file_content_pool,
+            operation="files.initialize",
+        )
         if not await async_isdir(self._storage_root):
             raise StateError(
                 f"FileManager storage path is not configured or does not exist: {storage_path}",
@@ -55,6 +65,8 @@ class FileManager(Shutdownable):
                 self._storage_root,
                 self._reconciliation_concurrency,
                 self._directory_scan_timeout_seconds,
+                protected_paths=self._deps.protected_paths,
+                pool=self._deps.file_content_pool,
             )
         else:
             logger.info("Startup file storage reconciliation is disabled via configuration.")
@@ -77,6 +89,29 @@ class FileManager(Shutdownable):
     async def _on_file_upload(self, command: Event) -> None:
         if not isinstance(command, FileUploadCommand):
             return
+        try:
+            await check_file_access(
+                command.temp_file_path,
+                self._deps.protected_paths,
+                pool=self._deps.file_content_pool,
+                operation="files.upload_source",
+            )
+            await check_file_access(
+                self._storage_root,
+                self._deps.protected_paths,
+                pool=self._deps.file_content_pool,
+                operation="files.upload_destination",
+            )
+        except ProtectedFileAccessError as exception:
+            public = project_public_exception(exception)
+            await send_error_event_and_finalize(
+                command.reply_channel,
+                public.message,
+                ErrorType.FORBIDDEN,
+                registry=self._deps.task_registry,
+                public_error=public,
+            )
+            return
         await handle_file_upload(
             command,
             storage_root=self._storage_root,
@@ -94,6 +129,8 @@ class FileManager(Shutdownable):
             return
         await handle_file_retrieve(
             command,
+            protected_paths=self._deps.protected_paths,
+            pool=self._deps.file_content_pool,
             database_files=self._deps.database_files,
             task_registry=self._deps.task_registry,
         )
@@ -103,6 +140,8 @@ class FileManager(Shutdownable):
             return
         await handle_file_delete(
             command,
+            protected_paths=self._deps.protected_paths,
+            pool=self._deps.file_content_pool,
             storage_root=self._storage_root,
             database_files=self._deps.database_files,
             task_registry=self._deps.task_registry,
@@ -113,6 +152,8 @@ class FileManager(Shutdownable):
             return
         await handle_file_content(
             command,
+            protected_paths=self._deps.protected_paths,
+            pool=self._deps.file_content_pool,
             storage_root=self._storage_root,
             database_files=self._deps.database_files,
             cancellation_binder=self._deps.cancellation_binder,

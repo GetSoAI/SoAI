@@ -1,8 +1,12 @@
 /* SoAI - Content preview modal runtime actions [frontend/assets/ts/core/ui/modals/contentpreview/runtimeActions.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { getLocation, getWindowOpen } from '@core/environment/public.ts';
+import { createBusyDisabledToken, setBusyDisabledState } from '@core/ui/controls/busyDisabledState.ts';
+import { throwIfAborted } from '@core/errors/abort.ts';
+import { requireContentPreviewAttachButton, requireContentPreviewDownloadButton, requireContentPreviewEditButton } from '@core/ui/modals/contentpreview/dom.ts';
+import { getWindowOpen } from '@core/environment/public.ts';
 import { i18n } from '@core/i18n/index.ts';
+import { openAppRoute } from '@core/routing/router/openAppRoute.ts';
 import { showNotification } from '@core/ui/notifications/notifications.ts';
 import { maybeConfirmExternalOpen } from '@core/ui/modals/contentpreview/externalOpen.ts';
 import type { ContentPreviewTextController } from '@core/ui/modals/contentpreview/textController.ts';
@@ -23,23 +27,55 @@ type ContentPreviewRuntimeActions = Readonly<{
     handleCopy: () => Promise<void>;
     handleAttach: () => Promise<void>;
     handleEnhance: () => Promise<void>;
+    handleImageAction: (id: string | null) => Promise<void>;
     handleOpenSource: () => Promise<void>;
+    prepareImageEdit: <Result>(prepare: (signal: AbortSignal) => Promise<Result>) => Promise<Result | null>;
     handleImagePrevious: () => Promise<void>;
     handleImageNext: () => Promise<void>;
     resetImageNavigation: () => void;
 }>;
 
 const createContentPreviewRuntimeActions = (dependencies: ContentPreviewRuntimeActionDependencies): ContentPreviewRuntimeActions => {
+    type FileAction = 'attach' | 'download' | 'edit';
+    type FileOperation = { controller: AbortController; button: HTMLButtonElement; token: string };
+    const pending = new Map<FileAction, FileOperation>();
+    const cancelFileActions = (): void => {
+        for (const [action, operation] of pending) {
+            pending.delete(action);
+            operation.controller.abort();
+            setBusyDisabledState(operation.button, { isBusy: false, token: operation.token });
+        }
+    };
     const windowOpen = getWindowOpen();
-    const location = getLocation();
+    let activeNavigation: AbortController | null = null;
+
+    const runFileAction = async <Result>(action: FileAction, button: HTMLButtonElement, callback: (signal: AbortSignal) => Promise<Result> | Result): Promise<Result | null> => {
+        if (activeNavigation !== null || pending.has(action)) return null;
+        const controller = new AbortController();
+        const token = setBusyDisabledState(button, { isBusy: true, createToken: createBusyDisabledToken });
+        const operation = { controller, button, token };
+        pending.set(action, operation);
+        try {
+            const result = await callback(controller.signal);
+            return controller.signal.aborted ? null : result;
+        } catch (error) {
+            throwIfAborted(controller.signal);
+            throw error;
+        } finally {
+            if (pending.get(action) === operation) {
+                pending.delete(action);
+                setBusyDisabledState(button, { isBusy: false, token });
+            }
+        }
+    };
 
     const handleDownload = async (): Promise<void> => {
-        const request = dependencies.getCurrentRequest();
-        if (!request || !request.onRequestDownload) {
-            return;
-        }
-        await request.onRequestDownload();
-        showNotification(i18n.t('common.notifications.downloadStarted'), 'download');
+        const download = dependencies.getCurrentRequest()?.onRequestDownload;
+        if (!download) return;
+        await runFileAction('download', requireContentPreviewDownloadButton(dependencies.requireModalRoot()), async (signal) => {
+            await download(signal);
+            if (!signal.aborted) showNotification(i18n.t('common.notifications.downloadStarted'), 'download');
+        });
     };
 
     const handleCopy = async (): Promise<void> => {
@@ -53,11 +89,16 @@ const createContentPreviewRuntimeActions = (dependencies: ContentPreviewRuntimeA
     };
 
     const handleAttach = async (): Promise<void> => {
+        const attach = dependencies.getCurrentRequest()?.onRequestAttach;
+        if (attach) await runFileAction('attach', requireContentPreviewAttachButton(dependencies.requireModalRoot()), attach);
+    };
+
+    const prepareImageEdit = async <Result>(prepare: (signal: AbortSignal) => Promise<Result>): Promise<Result | null> => await runFileAction('edit', requireContentPreviewEditButton(dependencies.requireModalRoot()), prepare);
+
+    const handleImageAction = async (id: string | null): Promise<void> => {
         const request = dependencies.getCurrentRequest();
-        if (!request || !request.onRequestAttach) {
-            return;
-        }
-        await request.onRequestAttach();
+        const action = request?.type === 'image' ? request.imageActions?.find((candidate) => candidate.id === id) : undefined;
+        if (action !== undefined) await action.onRequest();
     };
 
     const handleEnhance = async (): Promise<void> => {
@@ -82,19 +123,18 @@ const createContentPreviewRuntimeActions = (dependencies: ContentPreviewRuntimeA
             return;
         }
         if (url.startsWith('#')) {
-            location.assign(url);
+            openAppRoute(url);
             return;
         }
         windowOpen(url, '_blank', 'noopener,noreferrer');
     };
 
-    let navigationPending = false;
     let queuedDirection: ContentPreviewImageNavigationDirection | null = null;
-    let navigationSequence = 0;
 
     const resetImageNavigation = (): void => {
-        navigationSequence += 1;
-        navigationPending = false;
+        cancelFileActions();
+        activeNavigation?.abort();
+        activeNavigation = null;
         queuedDirection = null;
     };
 
@@ -102,15 +142,16 @@ const createContentPreviewRuntimeActions = (dependencies: ContentPreviewRuntimeA
         if (!dependencies.getCurrentImageNavigation()) {
             return;
         }
-        if (navigationPending) {
+        if (activeNavigation !== null) {
             queuedDirection = direction;
             return;
         }
-        navigationPending = true;
-        const sequence = navigationSequence;
+        cancelFileActions();
+        const controller = new AbortController();
+        activeNavigation = controller;
         let nextDirection: ContentPreviewImageNavigationDirection | null = direction;
         try {
-            while (nextDirection !== null && sequence === navigationSequence) {
+            while (nextDirection !== null && activeNavigation === controller) {
                 const navigation = dependencies.getCurrentImageNavigation();
                 if (!navigation) {
                     break;
@@ -118,11 +159,11 @@ const createContentPreviewRuntimeActions = (dependencies: ContentPreviewRuntimeA
                 const previousRequest = dependencies.getCurrentRequest();
                 dependencies.beginImageNavigation(nextDirection, nextDirection === 'previous' ? navigation.previousLoadingPath : navigation.nextLoadingPath);
                 if (nextDirection === 'previous') {
-                    await navigation.onRequestPrevious();
+                    await navigation.onRequestPrevious(controller.signal);
                 } else {
-                    await navigation.onRequestNext();
+                    await navigation.onRequestNext(controller.signal);
                 }
-                if (sequence !== navigationSequence) {
+                if (activeNavigation !== controller) {
                     return;
                 }
                 if (previousRequest === dependencies.getCurrentRequest()) {
@@ -133,13 +174,13 @@ const createContentPreviewRuntimeActions = (dependencies: ContentPreviewRuntimeA
                 queuedDirection = null;
             }
         } catch (error) {
-            if (sequence === navigationSequence) {
+            if (activeNavigation === controller) {
                 dependencies.cancelImageNavigation();
                 throw error;
             }
         } finally {
-            if (sequence === navigationSequence) {
-                navigationPending = false;
+            if (activeNavigation === controller) {
+                activeNavigation = null;
                 queuedDirection = null;
             }
         }
@@ -154,7 +195,9 @@ const createContentPreviewRuntimeActions = (dependencies: ContentPreviewRuntimeA
         handleCopy,
         handleAttach,
         handleEnhance,
+        handleImageAction,
         handleOpenSource,
+        prepareImageEdit,
         handleImagePrevious,
         handleImageNext,
         resetImageNavigation

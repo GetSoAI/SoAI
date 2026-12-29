@@ -8,6 +8,9 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
+from core.terminal.output_buffer import TerminalOutputBuffer
+from core.timing.monotonic import monotonic_ms
+
 __all__ = (
     "ShellSession",
     "FileReadStamp",
@@ -28,6 +31,7 @@ class ShellSession:
     stdin_buffer: str = ""
     stdin_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     created_at: float = field(default_factory=time.time)
+    started_monotonic_ms: int = field(default_factory=monotonic_ms)
     last_touched_monotonic: float = field(default_factory=time.monotonic)
     exit_code: int | None = None
     output: deque[bytes] = field(default_factory=deque[bytes])
@@ -35,6 +39,10 @@ class ShellSession:
     output_start_sequence: int = 0
     output_next_sequence: int = 0
     output_drain_sequence: int = 0
+    output_drain_offset_chars: int = 0
+    output_start_offset_chars: int = 0
+    output_delivery_stale: bool = False
+    output_text: TerminalOutputBuffer = field(default_factory=TerminalOutputBuffer)
 
 
 @dataclass(frozen=True, slots=True)

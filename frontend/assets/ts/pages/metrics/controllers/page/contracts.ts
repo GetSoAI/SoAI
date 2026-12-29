@@ -81,8 +81,7 @@ type MetricsPageAdaptersHost = MetricsRuntimeContext;
 type MetricsPageBudgetHost = MetricsRuntimeContext;
 type MetricsPageEffectsHost = MetricsRuntimeContext;
 type MetricsPageEventHost = MetricsRuntimeContext;
-type MetricsPageEventsHost = Pick<MetricsRuntimeContext, 'state' | 'owners'>;
 type MetricsPageServiceHost = MetricsRuntimeContext;
 type MetricsPageStateHost = MetricsRuntimeContext;
 
-export type { MetricsPageActionsHost, MetricsPageAdaptersHost, MetricsPageBudgetHost, MetricsPageEffectsHost, MetricsPageEventHost, MetricsPageEventsHost, MetricsPageServiceHost, MetricsPageStateHost, MetricsRuntimeContext, MetricsRuntimeOperations, MetricsRuntimeOwners, MetricsRuntimeServices };
+export type { MetricsPageActionsHost, MetricsPageAdaptersHost, MetricsPageBudgetHost, MetricsPageEffectsHost, MetricsPageEventHost, MetricsPageServiceHost, MetricsPageStateHost, MetricsRuntimeContext, MetricsRuntimeOperations, MetricsRuntimeOwners, MetricsRuntimeServices };

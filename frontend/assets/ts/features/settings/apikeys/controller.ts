@@ -58,6 +58,7 @@ const runApiKeyAction = async (host: ApiKeysManagerHost, action: ApiKeyOperation
                     confirmOptions: {
                         title: i18n.t('settings.apiKeys.confirmRevoke.title'),
                         message: i18n.t('settings.apiKeys.confirmRevoke.message'),
+                        irreversible: true,
                         confirmText: i18n.t('settings.apiKeys.actions.revoke'),
                         cancelText: i18n.t('common.cancel'),
                         variant: 'warning'
@@ -73,6 +74,7 @@ const runApiKeyAction = async (host: ApiKeysManagerHost, action: ApiKeyOperation
                     confirmOptions: {
                         title: i18n.t('settings.apiKeys.confirmRotate.title'),
                         message: i18n.t('settings.apiKeys.confirmRotate.message'),
+                        irreversible: true,
                         confirmText: i18n.t('settings.apiKeys.actions.rotate'),
                         cancelText: i18n.t('common.cancel'),
                         variant: 'warning'
@@ -91,9 +93,10 @@ const runApiKeyAction = async (host: ApiKeysManagerHost, action: ApiKeyOperation
                     confirmOptions: {
                         title: i18n.t('settings.apiKeys.confirmDelete.title'),
                         message: i18n.t('settings.apiKeys.confirmDelete.message'),
+                        irreversible: true,
                         confirmText: i18n.t('settings.apiKeys.actions.delete'),
                         cancelText: i18n.t('common.cancel'),
-                        variant: 'danger'
+                        variant: 'delete'
                     },
                     apiCall: async (): Promise<void> => {
                         await host.api.deleteApiKey(keyId);

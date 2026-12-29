@@ -11,6 +11,8 @@ from core.runtime.startup_status import StartupPhaseResult
 from core.types.json import JSONDict
 from plugins.action_response import PluginActionResponse
 from plugins.protocols_internal.state.catalog_reads import PluginCatalogReadState
+from plugins.protocols_internal.state.installed_backend_truth import InstalledBackendTruth
+from plugins.protocols_internal.task_progress.internal_protocols import TaskProgressSenderProtocol
 
 if TYPE_CHECKING:
     from core.concurrency.lock_registry import TTLAsyncLockRegistry
@@ -61,6 +63,8 @@ class PluginDownloadAgentProtocol(Protocol):
         url: str,
         context: RequestContext | None,
         http_client: HttpClientProtocol,
+        *,
+        progress: TaskProgressSenderProtocol | None = None,
     ) -> PluginActionResponse: ...
 
 
@@ -109,6 +113,7 @@ class PluginCatalogStateProtocol(PluginBackendUpdateStateProtocol, Protocol):
     alias_map: dict[str, str]
     known_plugins: set[str]
     backend_variant_count_locks: TTLAsyncLockRegistry[str]
+    installed_backends: InstalledBackendTruth
 
 
 class PluginValidationStateProtocol(Protocol):

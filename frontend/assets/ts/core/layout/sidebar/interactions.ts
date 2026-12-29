@@ -63,8 +63,8 @@ const bindSidebarNavigation = (host: SidebarInteractionsHost): void => {
         const intent = resolveSidebarNavigationIntent(event, pageId);
         if (intent === null) return;
         event.preventDefault();
-        host.compactSidebar();
         host.navigateTo(pageId, intent);
+        host.compactSidebar();
     };
     host.addSessionDisposer(host.on(menu, 'click', navigate));
     host.addSessionDisposer(host.on(menu, 'auxclick', navigate));

@@ -9,7 +9,7 @@ import { ChatMessageRenderWorkerPool } from '@features/chat/messagerenderworker/
 import { buildIconKey, type IconKey, type RenderAssistantBodyFromMessageInput, type RenderInlineDetailsFromMessageInput, type RenderSearchTextInput, type WorkerResources } from '@features/chat/messagerenderworker/protocol.ts';
 import { NEWS_HEADER_ICON_OPTIONS, NEWS_LINK_ICON_OPTIONS, NEWS_PLACEHOLDER_ICON_OPTIONS } from '@features/chat/message/messageview/assistantNewsIcons.ts';
 import { PLAN_WIDGET_ACTION_ICON_OPTIONS, PLAN_WIDGET_HEADER_ICON_OPTIONS } from '@features/chat/message/messageview/assistantPlanWidgetIcons.ts';
-import { WEATHER_FORECAST_ICON_OPTIONS, WEATHER_HEADER_ICON_OPTIONS, WEATHER_ICON_OPTIONS } from '@features/chat/message/messageview/weatherWidgetIcons.ts';
+import { WEATHER_HEADER_ICON_OPTIONS, WEATHER_WIND_ICON_OPTIONS } from '@features/chat/message/messageview/weatherWidgetIcons.ts';
 
 interface ChatMessageRenderWorkerClientDependencies {
     getIconHtml: (name: IconName, options?: IconOptions) => string;
@@ -42,6 +42,10 @@ class ChatMessageRenderWorkerClient {
         this.#renderWorkers.updateResources(nextResources);
     }
 
+    forgetConversation(conversationId: string): Promise<void> {
+        return this.#renderWorkers.forgetConversation(conversationId);
+    }
+
     renderInlineDetailsFromMessage(inputArguments: RenderInlineDetailsFromMessageInput): Promise<{ html: string; context: RenderInlineDetailsFromMessageInput['context'] }> {
         return this.#renderWorkers.renderInlineDetailsFromMessage(inputArguments);
     }
@@ -63,8 +67,11 @@ class ChatMessageRenderWorkerClient {
             { name: 'copy', options: { size: 14, strokeWidth: 1.5 } },
             { name: 'external-link', options: { size: 14, strokeWidth: 1.5 } },
             { name: 'warning', options: { size: 14, strokeWidth: 1.5 } },
+            { name: 'error', options: { size: 16, strokeWidth: 1.5 } },
+            { name: 'info', options: { size: 16, strokeWidth: 1.5 } },
             { name: 'refresh', options: { size: 14 } },
             { name: 'close', options: { size: 14, strokeWidth: 1.5 } },
+            { name: 'stop', options: { size: 14, strokeWidth: 1.5 } },
             { name: 'close', options: { size: 16, strokeWidth: 1.7 } },
             { name: 'clock', options: { size: 16, strokeWidth: 1.7 } },
             { name: 'hardware', options: { size: 16, strokeWidth: 1.7 } },
@@ -80,6 +87,7 @@ class ChatMessageRenderWorkerClient {
             { name: 'file-audio', options: { size: 16, strokeWidth: 1.5 } },
             { name: 'file-document', options: { size: 16, strokeWidth: 1.5 } },
             { name: 'file-generic', options: { size: 16, strokeWidth: 1.5 } },
+            { name: 'folder', options: { size: 16, strokeWidth: 1.5 } },
             { name: 'file-image', options: { size: 16, strokeWidth: 1.5 } },
             { name: 'download', options: { size: 16, strokeWidth: 1.5 } },
             { name: 'file-text', options: { size: 16, strokeWidth: 1.5 } },
@@ -91,19 +99,7 @@ class ChatMessageRenderWorkerClient {
             { name: 'plan', options: PLAN_WIDGET_ACTION_ICON_OPTIONS },
             { name: 'play', options: PLAN_WIDGET_ACTION_ICON_OPTIONS },
             { name: 'weather-cloud', options: WEATHER_HEADER_ICON_OPTIONS },
-            { name: 'weather-cloud', options: WEATHER_ICON_OPTIONS },
-            { name: 'weather-fog', options: WEATHER_ICON_OPTIONS },
-            { name: 'weather-moon', options: WEATHER_ICON_OPTIONS },
-            { name: 'weather-rain', options: WEATHER_ICON_OPTIONS },
-            { name: 'weather-snow', options: WEATHER_ICON_OPTIONS },
-            { name: 'weather-sun', options: WEATHER_ICON_OPTIONS },
-            { name: 'weather-thunder', options: WEATHER_ICON_OPTIONS },
-            { name: 'weather-cloud', options: WEATHER_FORECAST_ICON_OPTIONS },
-            { name: 'weather-fog', options: WEATHER_FORECAST_ICON_OPTIONS },
-            { name: 'weather-rain', options: WEATHER_FORECAST_ICON_OPTIONS },
-            { name: 'weather-snow', options: WEATHER_FORECAST_ICON_OPTIONS },
-            { name: 'weather-sun', options: WEATHER_FORECAST_ICON_OPTIONS },
-            { name: 'weather-thunder', options: WEATHER_FORECAST_ICON_OPTIONS }
+            { name: 'arrow-up', options: WEATHER_WIND_ICON_OPTIONS }
         ];
         const mapped: Record<IconKey, string> = {};
         for (const entry of entries) {

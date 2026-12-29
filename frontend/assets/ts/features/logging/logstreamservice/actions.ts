@@ -1,7 +1,6 @@
 /* SoAI - Logging feature log stream service actions [frontend/assets/ts/features/logging/logstreamservice/actions.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { coerceErrorMessage, ensureError } from '@core/errors/coerce.ts';
 import type { TelemetryFields, TelemetryValue } from '@core/telemetry/contracts.ts';
 import type { LogDataValidator } from '@core/logvalidation/public.ts';
@@ -9,15 +8,15 @@ import type { LogEntry } from '@core/logNormalization.ts';
 import { clampNumber } from '@core/primitives/clampNumber.ts';
 import { isArray, isFunction, isNullOrUndefined } from '@core/typeGuards.ts';
 import { DEFAULT_REPLAY_LIMIT, MAX_BUFFER_SIZE } from '@features/logging/logstreamservice/constants.ts';
-import type { LogEvent, LogStreamEvent, LogStreamListener, SnapshotMeta, SnapshotPayload } from '@features/logging/logstreamservice/types.ts';
+import type { LogEvent, LogStreamEvent, LogStreamListener, LogSubscriber, SnapshotMeta, SnapshotPayload } from '@features/logging/logstreamservice/types.ts';
 
 interface LogStreamSubscriberState {
-    subscribers: Map<LogStreamListener, number>;
+    subscribers: Map<LogStreamListener, LogSubscriber>;
     replayedSubscribers: Set<LogStreamListener>;
     logBuffer: LogEntry[];
-    sharedSnapshotEntries: LogEntry[];
     snapshotMeta: SnapshotMeta;
     currentBufferSize: number;
+    fulfilledHistoryLimit: number;
 }
 
 interface LogStreamLogger {
@@ -41,8 +40,7 @@ const cloneLogStreamEvent = (event: LogStreamEvent, source: string): LogStreamEv
 };
 
 const updateBufferFromResolved = (state: LogStreamSubscriberState, resolved: SnapshotPayload): void => {
-    state.logBuffer = resolved.entries.slice(-MAX_BUFFER_SIZE);
-    state.sharedSnapshotEntries = state.logBuffer.map((entry) => cloneLogEntry(entry));
+    state.logBuffer = resolved.entries.slice(-MAX_BUFFER_SIZE).map(cloneLogEntry);
     const size = Math.min(resolved.entries.length, MAX_BUFFER_SIZE);
     if (size > state.currentBufferSize) {
         state.currentBufferSize = size;
@@ -61,7 +59,8 @@ const safeNotifySubscriber = (callback: LogStreamListener, event: LogStreamEvent
 };
 
 const notifySubscribers = (state: LogStreamSubscriberState, event: LogStreamEvent, logger: LogStreamLogger, publishMetric: (metric: string, value: number, tags: TelemetryFields) => void): void => {
-    state.subscribers.forEach((_unusedValue, callback) => {
+    state.subscribers.forEach((subscriber, callback) => {
+        if (event.type === 'history' && state.fulfilledHistoryLimit < subscriber.replayLimit) return;
         const source = event.source ?? state.snapshotMeta.source;
         const payload = cloneLogStreamEvent(event, source);
         safeNotifySubscriber(callback, payload, logger, publishMetric, state.snapshotMeta.source);
@@ -101,9 +100,7 @@ const replayBufferToSubscriber = (state: Pick<LogStreamSubscriberState, 'logBuff
     const validatedLimit = clampNumber(limit, 1, MAX_BUFFER_SIZE);
     const start = Math.max(0, state.logBuffer.length - validatedLimit);
     const slice = state.logBuffer.slice(start);
-    slice.forEach((entry) => {
-        callback({ type: 'log', entry: { ...entry }, source: state.snapshotMeta.source, mode: 'replay' });
-    });
+    callback({ type: 'history', entries: slice.map((entry) => ({ ...entry })), source: state.snapshotMeta.source, limit: validatedLimit });
     callback({
         type: 'snapshot',
         status: 'replay-complete',
@@ -113,43 +110,50 @@ const replayBufferToSubscriber = (state: Pick<LogStreamSubscriberState, 'logBuff
     });
 };
 
-const addEntryToBuffer = (state: Pick<LogStreamSubscriberState, 'logBuffer' | 'sharedSnapshotEntries' | 'currentBufferSize'>, entry: LogEntry | null | undefined, validator: LogDataValidator, logger: Pick<LogStreamLogger, 'logError'>, onBufferChanged: () => void): void => {
-    if (!entry) {
-        logger.logError('Cannot add null or undefined to buffer');
-        return;
-    }
-    const validation = validator.validateLogEntry(entry);
-    if (!validation.valid) {
-        logger.logError(`Invalid log entry: ${validation.errors.join(', ')}`);
-        return;
-    }
-    state.logBuffer.push(entry);
-    state.sharedSnapshotEntries.push(cloneLogEntry(entry));
+const trimLogBuffers = (state: Pick<LogStreamSubscriberState, 'logBuffer' | 'currentBufferSize'>): void => {
     if (state.logBuffer.length > state.currentBufferSize) {
         const excess = state.logBuffer.length - state.currentBufferSize;
         state.logBuffer.splice(0, excess);
-        state.sharedSnapshotEntries.splice(0, excess);
     }
-    onBufferChanged();
 };
 
-const updateCurrentBufferSize = (state: Pick<LogStreamSubscriberState, 'subscribers' | 'currentBufferSize' | 'logBuffer' | 'sharedSnapshotEntries'>, ensureHistoricalCoverage: (targetLimit: number) => Promise<void>, onBufferChanged: () => void): void => {
-    if (state.subscribers.size === 0) {
-        state.currentBufferSize = DEFAULT_REPLAY_LIMIT;
-        return;
+const addEntriesToBuffer = (state: Pick<LogStreamSubscriberState, 'logBuffer' | 'currentBufferSize'>, entries: readonly (LogEntry | null | undefined)[], validator: LogDataValidator, logger: Pick<LogStreamLogger, 'logError'>, scheduleBufferSync: () => void): void => {
+    let bufferChanged = false;
+    const identities = new Set(state.logBuffer.flatMap((entry) => (entry.recordId ? [entry.recordId] : [])));
+    try {
+        for (const entry of entries) {
+            if (!entry) {
+                if (bufferChanged) trimLogBuffers(state);
+                logger.logError('Cannot add null or undefined to buffer');
+                continue;
+            }
+            const validation = validator.validateLogEntry(entry);
+            if (!validation.valid) {
+                if (bufferChanged) trimLogBuffers(state);
+                logger.logError(`Invalid log entry: ${validation.errors.join(', ')}`);
+                continue;
+            }
+            if (entry.recordId && identities.has(entry.recordId)) continue;
+            if (entry.recordId) identities.add(entry.recordId);
+            state.logBuffer.push(cloneLogEntry(entry));
+            const compactionThreshold = Math.min(MAX_BUFFER_SIZE, Math.max(1, state.currentBufferSize * 2));
+            if (!bufferChanged || state.logBuffer.length >= compactionThreshold) {
+                trimLogBuffers(state);
+                bufferChanged = true;
+            }
+            scheduleBufferSync();
+        }
+    } finally {
+        if (bufferChanged) trimLogBuffers(state);
     }
-    const maxLimit = Math.max(...Array.from(state.subscribers.values()));
-    state.currentBufferSize = Math.min(maxLimit, MAX_BUFFER_SIZE);
+};
 
-    if (state.logBuffer.length > state.currentBufferSize) {
-        const excess = state.logBuffer.length - state.currentBufferSize;
-        state.logBuffer.splice(0, excess);
-        state.sharedSnapshotEntries.splice(0, excess);
-    }
-    if (state.logBuffer.length < state.currentBufferSize) {
-        terminateHandledPromise(ensureHistoricalCoverage(state.currentBufferSize));
-    }
-    onBufferChanged();
+const updateCurrentBufferSize = (state: Pick<LogStreamSubscriberState, 'subscribers' | 'currentBufferSize' | 'logBuffer' | 'fulfilledHistoryLimit'>): void => {
+    if (state.subscribers.size === 0) return;
+    const maximum = Math.max(...Array.from(state.subscribers.values(), (subscriber) => subscriber.replayLimit));
+    state.currentBufferSize = Math.min(maximum, MAX_BUFFER_SIZE);
+    state.fulfilledHistoryLimit = Math.min(state.fulfilledHistoryLimit, state.currentBufferSize);
+    trimLogBuffers(state);
 };
 
 const toLogEvent = (entry: LogEntry, source: string, mode: string | null): LogEvent => {
@@ -160,5 +164,5 @@ const toLogEvent = (entry: LogEntry, source: string, mode: string | null): LogEv
     return event;
 };
 
-export { addEntryToBuffer, cloneLogEntry, notifySubscribers, notifySubscribersBatch, replayBufferToSubscriber, toLogEvent, updateBufferFromResolved, updateCurrentBufferSize, validateReplayLimit };
+export { addEntriesToBuffer, cloneLogEntry, notifySubscribers, notifySubscribersBatch, replayBufferToSubscriber, toLogEvent, updateBufferFromResolved, updateCurrentBufferSize, validateReplayLimit };
 export type { LogStreamLogger, LogStreamSubscriberState };

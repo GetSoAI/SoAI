@@ -7,8 +7,8 @@ from fastapi import status
 
 from core.auth.auth_decisions import AuthenticationDecision
 from core.auth.auth_guard_throttling import register_auth_guard_failure
+from core.auth.protocols import AuthGuardProtocol
 from core.runtime.protocols import RequestProtocol
-from core.wallpaper.protocols import AuthGuardProtocol
 from webui.manager.internal_protocols import AuthFailureLoggerProtocol
 
 __all__ = ("register_failure_and_build_decision",)

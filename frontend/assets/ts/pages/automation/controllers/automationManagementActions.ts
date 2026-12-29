@@ -38,7 +38,7 @@ const confirmDeleteAutomation = async (automation: { id: string; title: string }
         message: i18n.t('automation.confirmations.deleteMessage', { title: automation.title }),
         confirmText: i18n.t('common.delete'),
         cancelText: i18n.t('common.cancel'),
-        variant: 'danger'
+        variant: 'delete'
     });
 };
 

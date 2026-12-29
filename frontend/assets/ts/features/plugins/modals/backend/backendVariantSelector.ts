@@ -1,6 +1,7 @@
 /* SoAI - Frontend backend variant selector [frontend/assets/ts/features/plugins/modals/backend/backendVariantSelector.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { updateCallout } from '@core/ui/callout.ts';
 import type { PageDom } from '@core/routing/pages/basepagecore/PageDom.ts';
 import { toTrustedUiHtml, type TrustedHtml } from '@core/security/public.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
@@ -68,14 +69,14 @@ const resolveSelectorPresentation = (payload: BackendVariantsResponse) => {
     return {
         ...normalized,
         displayedSelection: normalized.selected === 'auto' && normalized.installed !== null ? normalized.installed : normalized.selected,
-        guidance: !hasResolvedBackendInstallation(payload) ? i18n.t('plugins.modal.backendVariants.loadFailed') : payload.installedVariantId === null ? resolveBackendVariantGuidance(payload) : null
+        guidance: !hasResolvedBackendInstallation(payload) ? i18n.t('plugins.modal.backendVariants.loadFailed') : normalized.backendInstalled ? null : resolveBackendVariantGuidance(payload)
     };
 };
 
 const renderSelector = (dependencies: BackendVariantSelectorDependencies, target: HTMLElement, payload: BackendVariantsResponse, disabled: boolean): void => {
     const presentation = resolveSelectorPresentation(payload);
     const unresolved = !hasResolvedBackendInstallation(payload);
-    const disabledAttr = disabled || unresolved || payload.installedVariantId !== null ? ' disabled' : '';
+    const disabledAttr = disabled || unresolved || presentation.backendInstalled ? ' disabled' : '';
     const selectorHtml = toTrustedUiHtml(`
         <span class="plugin-info-details backend-variant-selector">
         <span class="dropdown-select backend-variant-select-shell">
@@ -103,9 +104,10 @@ const loadBackendVariantSelector = async (dependencies: BackendVariantSelectorDe
         if (!(select instanceof HTMLSelectElement)) {
             throw new Error('Backend variant selector did not render a select element');
         }
-        select.dataset['backendInstalled'] = payload.installedVariantId !== null ? 'true' : 'false';
+        const normalized = normalizeBackendVariantOptions(payload);
+        select.dataset['backendInstalled'] = String(normalized.backendInstalled);
         select.dataset['installationUnresolved'] = String(!hasResolvedBackendInstallation(payload));
-        select.dataset['selectedVariant'] = normalizeBackendVariantOptions(payload).selected;
+        select.dataset['selectedVariant'] = normalized.selected;
         select.dataset['previousValue'] = select.value;
         select.dataset['operationDisabled'] = options.disabled ? 'true' : 'false';
         select.dataset['saving'] = 'false';
@@ -118,7 +120,7 @@ const loadBackendVariantSelector = async (dependencies: BackendVariantSelectorDe
             return null;
         }
         errorHandler.error('BackendVariantSelector', 'Failed to load backend variants', ensureError(error));
-        const errorHtml = toTrustedUiHtml(`<div class="form-disclaimer">${i18n.t('plugins.modal.backendVariants.loadFailed')}</div>`);
+        const errorHtml = toTrustedUiHtml(`<div class="form-disclaimer form-disclaimer-error" data-presence data-presence-atomic role="alert">${i18n.t('plugins.modal.backendVariants.loadFailed')}</div>`);
         dependencies.host.view.updateHTML(target, errorHtml, { escape: false });
         return null;
     }
@@ -136,14 +138,17 @@ const saveBackendVariantSelection = async (dependencies: BackendVariantSelectorD
         options.onSavingChange(true, false);
         const payload = await dependencies.host.operations.saveBackendVariantSelection(pluginName, nextValue);
         if (isCurrent()) {
-            select.dataset['backendInstalled'] = payload.installedVariantId !== null ? 'true' : 'false';
-            select.dataset['installationUnresolved'] = String(!hasResolvedBackendInstallation(payload));
             const presentation = resolveSelectorPresentation(payload);
+            select.dataset['backendInstalled'] = String(presentation.backendInstalled);
+            select.dataset['installationUnresolved'] = String(!hasResolvedBackendInstallation(payload));
             select.value = presentation.displayedSelection;
             select.dataset['selectedVariant'] = presentation.selected;
             select.dataset['previousValue'] = select.value;
             const hint = dependencies.host.view.optionalHTMLElement('.backend-variant-compatibility', select.parentElement?.parentElement ?? select);
-            if (hint) hint.textContent = presentation.guidance ?? '';
+            if (hint)
+                updateCallout(hint, Boolean(presentation.guidance), () => {
+                    hint.textContent = presentation.guidance ?? '';
+                });
         }
     } catch (error) {
         errorHandler.error('BackendVariantSelector', 'Failed to save backend variant', ensureError(error));

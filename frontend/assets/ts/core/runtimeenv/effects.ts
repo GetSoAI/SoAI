@@ -6,7 +6,7 @@ import { getWindowOpen } from '@core/environment/public.ts';
 import { encodeSegment } from '@core/identifiers.ts';
 import { windowIdentity } from '@core/runtime/windowIdentity.ts';
 import { isFunction, isObject } from '@core/typeGuards.ts';
-import { collectDetachedContext, getWindowRecordForAction, prepareDetachedContextForPage, safeReleaseWindowRecord, storeWindowMetadata } from '@core/runtimeenv/actions.ts';
+import { collectDetachedContext, getWindowRecordForAction, safeReleaseWindowRecord, storeWindowMetadata } from '@core/runtimeenv/actions.ts';
 import type { DetachedWindowCoordinator } from '@core/runtimeenv/coordinator.ts';
 import type { OpenDetachedOptions, OpenDetachedResult, StateManagerInterface, WindowMetadata, WindowRecord } from '@core/runtimeenv/internalContracts.ts';
 import { isValidRuntimeString, sanitizeDetachedParameters, sanitizeDetachedWindowUrl, serializeDetachedContext, trimRuntimeString } from '@core/runtimeenv/mappers.ts';
@@ -29,7 +29,6 @@ interface WindowEffectsDependencies extends RuntimeEnvLogger {
     isPrimaryWindow: boolean;
     trackAsyncTask: (task: Promise<void> | undefined, contextMessage: string) => void;
     warmDetachedBundle: () => Promise<void>;
-    warmLogBundle: () => Promise<void>;
     ensureStateManager: () => StateManagerInterface;
     clearInterval: (id: number) => void;
 }
@@ -73,11 +72,6 @@ const openDetachedWindow = (pageId: string, options: OpenDetachedOptions, depend
     const url = `detached.html?page=${encodeSegment(trimmedPageId)}` + `&windowId=${encodeSegment(windowId)}` + `&hostId=${encodeSegment(dependencies.state.windowId)}`;
     const sanitizedUrl = sanitizeDetachedWindowUrl(url, dependencies);
 
-    prepareDetachedContextForPage(metadata.pageId, {
-        logDetachedWarning: dependencies.logDetachedWarning,
-        trackAsyncTask: dependencies.trackAsyncTask,
-        warmLogBundle: dependencies.warmLogBundle
-    });
     dependencies.trackAsyncTask(dependencies.warmDetachedBundle(), 'Detached bundle warmup failed');
 
     storeWindowMetadata(dependencies.state, windowId, metadata, dependencies);
@@ -129,38 +123,6 @@ const openDetachedWindow = (pageId: string, options: OpenDetachedOptions, depend
     };
 };
 
-const focusDetachedWindowByPage = (pageId: string, dependencies: WindowEffectsDependencies): boolean => {
-    if (!isValidRuntimeString(pageId)) {
-        dependencies.logDetachedWarning('Detached focus requires a pageId', { pageId });
-        return false;
-    }
-    const targetPageId = trimRuntimeString(pageId);
-    const releaseDependencies = createReleaseDependencies(dependencies);
-    for (const [windowId, entry] of dependencies.state.openWindows.entries()) {
-        if (!isObject(entry)) {
-            dependencies.logDetachedWarning('Detached window record is invalid during focus', { windowId });
-            continue;
-        }
-        if (!entry.window) {
-            continue;
-        }
-        if (entry.window.closed) {
-            safeReleaseWindowRecord(dependencies.state, windowId, releaseDependencies);
-            continue;
-        }
-        if (entry.pageId !== targetPageId) {
-            continue;
-        }
-        if (!isFunction(entry.window.focus)) {
-            dependencies.logDetachedWarning('Detached window handle must expose focus', { windowId });
-            return false;
-        }
-        entry.window.focus();
-        return true;
-    }
-    return false;
-};
-
 const closeDetachedWindowById = (windowId: string, dependencies: WindowEffectsDependencies): boolean => {
     const result = getWindowRecordForAction(dependencies.state, windowId, 'Detached window close', dependencies, {
         requireHandle: false
@@ -203,15 +165,5 @@ const cleanupClosedDetachedWindows = (dependencies: WindowEffectsDependencies): 
     }
 };
 
-const isDetachedWindowOpen = (windowId: string, dependencies: WindowEffectsDependencies): boolean => {
-    const result = getWindowRecordForAction(dependencies.state, windowId, 'Detached window query', dependencies, {
-        requireHandle: false
-    });
-    if (!result) {
-        return false;
-    }
-    return result.record.window ? result.record.window.closed === false : true;
-};
-
-export { cleanupClosedDetachedWindows, closeDetachedWindowById, focusDetachedWindowByPage, isDetachedWindowOpen, openDetachedWindow };
+export { cleanupClosedDetachedWindows, closeDetachedWindowById, openDetachedWindow };
 export type { WindowEffectsDependencies, WindowEffectsState };

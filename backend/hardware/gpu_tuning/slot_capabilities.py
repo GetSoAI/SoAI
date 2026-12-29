@@ -3,11 +3,13 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 from hardware.gpu_tuning.service_dependencies import GpuServiceDependencies
 from hardware.presets.inventory_snapshot import snapshot_gpu_inventory
 from hardware.probe import async_get_raw_capabilities, sync_get_raw_capabilities
+from hardware.vendors.intel.i915_power import complete_i915_power_capabilities
 
 if TYPE_CHECKING:
     from core.logging.protocols import TraceLogger
@@ -44,7 +46,7 @@ def get_tuning_capabilities_for_services(
     gpu_services: GpuServiceDependencies,
     logger: TraceLogger,
 ) -> JSONDict:
-    return sync_get_raw_capabilities(
+    capabilities = sync_get_raw_capabilities(
         executor,
         gpu_info_cache_service=gpu_services.gpu_info_cache_service,
         gpu_vendor_detection_service=gpu_services.gpu_vendor_detection_service,
@@ -54,6 +56,8 @@ def get_tuning_capabilities_for_services(
         nvidia_settings_controller=gpu_services.nvidia_settings_controller,
         adl_runtime=gpu_services.adl_runtime,
     )
+    complete_i915_power_capabilities(capabilities, gpu_services.remember_until_restart, logger)
+    return capabilities
 
 
 async def async_get_tuning_capabilities(
@@ -62,7 +66,7 @@ async def async_get_tuning_capabilities(
     gpu_services: GpuServiceDependencies,
     logger: TraceLogger,
 ) -> JSONDict:
-    return await async_get_raw_capabilities(
+    capabilities = await async_get_raw_capabilities(
         executor,
         gpu_info_cache_service=gpu_services.gpu_info_cache_service,
         gpu_vendor_detection_service=gpu_services.gpu_vendor_detection_service,
@@ -72,3 +76,10 @@ async def async_get_tuning_capabilities(
         nvidia_settings_controller=gpu_services.nvidia_settings_controller,
         adl_runtime=gpu_services.adl_runtime,
     )
+    await asyncio.to_thread(
+        complete_i915_power_capabilities,
+        capabilities,
+        gpu_services.remember_until_restart,
+        logger,
+    )
+    return capabilities

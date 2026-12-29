@@ -5,8 +5,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from core.database.requests import CreateToolCallRequest, RecordToolCallLiveEventRequest
-from core.tool_calls.tool_call_identity import ToolCallIdentity
+from core.database.requests import (
+    CreateToolCallRequest,
+    RecordToolCallLiveEventRequest,
+)
+from core.errors.exceptions import ValidationError
 from database.core.flags import FEATURE_PROMPTS
 from database.repositories.users.tool_call_insert_transactions import (
     sync_create_tool_call,
@@ -33,12 +36,16 @@ from database.repositories.users.tool_call_state_transactions import (
     sync_finalize_tool_call_if_unfinished_by_identity,
     sync_update_tool_call,
 )
+from database.repositories.users.tool_call_subagent_child_updates import (
+    sync_update_subagent_child_tool_call,
+)
 from database.repositories.users.tool_call_subagent_parent_finalization import (
+    sync_fail_running_subagent_background_children,
     sync_finalize_subagent_parent_tool_call_if_unfinished,
 )
 
 if TYPE_CHECKING:
-    from core.database.requests import CreateToolCallResult
+    from core.database.requests import CreateToolCallResult, UpdateSubagentChildToolCallRequest
     from core.types.json import JSONDict
     from database.repositories.dependencies import DatabaseRepositoryDependencies
 
@@ -51,6 +58,10 @@ class DatabaseToolCalls:
 
     async def create_tool_call(self, request: CreateToolCallRequest) -> CreateToolCallResult:
         self.core.features.ensure_feature_enabled(FEATURE_PROMPTS)
+        if request.return_committed_claim:
+            return await self.core.writer.queue_write_operation(
+                sync_create_tool_call, request, return_committed_result=True
+            )
         return await self.core.writer.queue_write_operation(
             sync_create_tool_call,
             request,
@@ -66,6 +77,7 @@ class DatabaseToolCalls:
         started_at_ms: int | None = None,
         completed_at_ms: int | None = None,
         owner_task_id: str | None = None,
+        retain_active_owner: bool = False,
     ) -> JSONDict | None:
         self.core.features.ensure_feature_enabled(FEATURE_PROMPTS)
         return await self.core.writer.queue_write_operation(
@@ -78,12 +90,13 @@ class DatabaseToolCalls:
             started_at_ms,
             completed_at_ms,
             owner_task_id,
+            retain_active_owner,
         )
 
     async def record_tool_call_live_event(
         self,
         request: RecordToolCallLiveEventRequest,
-    ) -> JSONDict:
+    ) -> JSONDict | None:
         self.core.features.ensure_feature_enabled(FEATURE_PROMPTS)
         return await self.core.writer.queue_write_operation(
             sync_record_tool_call_live_event,
@@ -172,7 +185,7 @@ class DatabaseToolCalls:
         completed_at_ms: int,
     ) -> JSONDict | None:
         self.core.features.ensure_feature_enabled(FEATURE_PROMPTS)
-        return await self.core.writer.queue_write_operation(
+        result = await self.core.writer.queue_write_operation(
             sync_finalize_subagent_parent_tool_call_if_unfinished,
             conv_id,
             parent_tool_call_id,
@@ -183,6 +196,32 @@ class DatabaseToolCalls:
             tool_result,
             duration_ms,
             completed_at_ms,
+        )
+        if result.corruption_message is not None:
+            raise ValidationError(result.corruption_message)
+        return result.row
+
+    async def fail_running_subagent_background_children(
+        self,
+        *,
+        completed_at_ms: int,
+        limit: int,
+    ) -> int:
+        self.core.features.ensure_feature_enabled(FEATURE_PROMPTS)
+        return await self.core.writer.queue_write_operation(
+            sync_fail_running_subagent_background_children,
+            completed_at_ms,
+            limit,
+        )
+
+    async def update_subagent_child_tool_call(
+        self,
+        request: UpdateSubagentChildToolCallRequest,
+    ) -> JSONDict | None:
+        self.core.features.ensure_feature_enabled(FEATURE_PROMPTS)
+        return await self.core.writer.queue_write_operation(
+            sync_update_subagent_child_tool_call,
+            request,
         )
 
     async def get_tool_call_by_storage_id(self, storage_call_id: str) -> JSONDict | None:
@@ -235,24 +274,15 @@ class DatabaseToolCalls:
         assistant_turn_at_ms: int,
         model_variant_index: int,
     ) -> JSONDict | None:
-        identity = ToolCallIdentity(
+        return await get_tool_call_by_identity(
+            self,
             conv_id=conv_id,
             call_id=call_id,
-            assistant_turn_at_ms=assistant_turn_at_ms,
-            model_variant_index=model_variant_index,
             turn_id=turn_id,
             iteration_index=iteration_index,
             message_index=message_index,
-        )
-        return await get_tool_call_by_identity(
-            self,
-            conv_id=identity.conv_id,
-            call_id=identity.call_id,
-            turn_id=identity.turn_id,
-            iteration_index=identity.iteration_index,
-            message_index=identity.message_index,
-            assistant_turn_at_ms=identity.assistant_turn_at_ms,
-            model_variant_index=identity.model_variant_index,
+            assistant_turn_at_ms=assistant_turn_at_ms,
+            model_variant_index=model_variant_index,
         )
 
     async def get_tool_calls_for_assistant_turn(

@@ -8,10 +8,12 @@ import os
 from collections.abc import AsyncIterable, Awaitable, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Literal, Protocol, TypedDict
 
+from core.models.discovery_snapshot import ModelDiscoverySnapshot
 from core.openai.compatibility import ExternalProviderMode
 from core.runtime.request_context import RequestContext
 
 if TYPE_CHECKING:
+    from core.models.discovery_context import ModelDiscoveryContext
     from core.types.json import JSONDict, JSONValue
 
 __all__ = (
@@ -52,6 +54,8 @@ class ModelContextProtocol(Protocol):
     model_path: str | None
     parameters: JSONDict
     provider_details: JSONDict | None
+    reasoning_effort_omitted: bool
+    artifact_evidence: JSONDict | None
 
 
 class RemoteModelSearchResultProtocol(Protocol): ...
@@ -74,6 +78,7 @@ class PluginSurfaceMetadataProtocol(Protocol):
     REQUIRED_SOAI_VERSION: str
     MODEL_REPOSITORY: str | None
     MODEL_TYPES: tuple[str, ...]
+    MODEL_DISCOVERY: Mapping[str, JSONValue] | None
     WEBSITE_BACKEND: str | None
     LICENSE_MANAGED_BACKEND: str | None
     MAX_CONCURRENT_REQUESTS: int | None
@@ -85,7 +90,9 @@ class PluginSurfaceMetadataProtocol(Protocol):
     LOCAL_RESOURCES: bool
     LOCAL_MODELS: bool
     PERSISTENT: bool
+    STARTS_BACKEND_ON_DEMAND: bool
     SUPPORTS_BACKEND_INSTALLATION: bool
+    SUPPORTS_BACKEND_INSTALL_REBOOT: bool
     SUPPORTS_BACKEND_PROCESS_TRACKING: bool
     SUPPORTS_CONFIGURATION: bool
     SUPPORTS_GPU_BINDING: bool
@@ -148,7 +155,9 @@ class PluginInstanceProtocol(PluginSurfaceMetadataProtocol, Protocol):
     async def discover_models(
         self,
         existing_models: dict[str, JSONDict] | None = None,
-    ) -> dict[str, JSONDict] | None: ...
+        *,
+        discovery_context: ModelDiscoveryContext | None = None,
+    ) -> dict[str, JSONDict] | ModelDiscoverySnapshot | None: ...
 
     async def get_status(self) -> JSONDict: ...
 
@@ -174,6 +183,8 @@ class PluginInstanceProtocol(PluginSurfaceMetadataProtocol, Protocol):
 
     async def cleanup_partial_installation(self) -> None: ...
 
+    async def get_windows_guest_plan(self, backend_variant_id: str) -> JSONDict: ...
+
     async def download_model(
         self,
         model_id: str,
@@ -187,6 +198,10 @@ class PluginInstanceProtocol(PluginSurfaceMetadataProtocol, Protocol):
         model_id: str,
         quantization: str | None,
     ) -> JSONDict: ...
+
+    def validate_image_request_size(
+        self, request_json: JSONDict, context: RequestContext, model_context: ModelContextProtocol
+    ) -> None: ...
 
     async def handle_request(
         self,

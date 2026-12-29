@@ -12,12 +12,14 @@ from core.messaging.account_validation import (
     require_messaging_account_label,
 )
 from core.notifications.notification_contracts import (
-    MESSAGING_ACCOUNT_HEALTH_NOTIFICATION_SOURCE,
     NotificationLinkType,
     NotificationTemplateId,
     NotificationType,
 )
 from core.notifications.notification_record_models import NotificationLink
+from core.notifications.notification_source_visibility import (
+    MESSAGING_ACCOUNT_HEALTH_NOTIFICATION_SOURCE,
+)
 from core.notifications.notification_text_models import notification_text_from_template
 from database.repositories.users.notifications_creation_payloads import (
     build_notification_create_payload,

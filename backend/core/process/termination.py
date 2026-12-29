@@ -13,7 +13,7 @@ from core.concurrency.bounded_blocking import admit_bounded_blocking_call
 from core.concurrency.cancellation_cleanup import wait_for_task_completion
 from core.concurrency.deadlines import MonotonicDeadline, deadline_after
 from core.concurrency.ephemeral_tasks import create_ephemeral_task
-from core.errors.exception_logging import log_exception
+from core.errors.exception_logging import log_handled_exception
 from core.errors.exceptions import ProcessError, ProcessGroupCleanupError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
@@ -81,10 +81,15 @@ async def terminate_subprocess_gracefully(
             _signal_process(process, force=True)
             await asyncio.wait_for(process.wait(), timeout=LOCAL_IO_TIMEOUT_SEC)
     except RECOVERABLE_EXCEPTIONS as termination_error:
-        log_exception(
+        log_handled_exception(
             logger,
-            termination_error,
-            message="Error during subprocess termination",
+            ProcessError(
+                "Subprocess termination failed.",
+                details={
+                    "error_class": type(termination_error).__name__,
+                },
+            ),
+            message="Subprocess termination failed.",
             operation=operation,
             level="warning",
         )

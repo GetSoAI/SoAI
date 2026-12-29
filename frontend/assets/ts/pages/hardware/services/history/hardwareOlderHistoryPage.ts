@@ -20,6 +20,7 @@ interface HardwareOlderHistoryHost {
     requestHistory(parameters: HistoryRequestParameters, signal: AbortSignal): Promise<HardwareHistoryResponse>;
     buildHistorySeriesFromPayload(payload: HardwareHistoryResponse): HistorySeriesResult;
     buildDisplaySeries(source: readonly HistoryDataPoint[], candlestick: boolean): ChartPointInput[];
+    includeOlderOfflineGaps(gaps: number[][], oldestTimestamp: number, candlestick: boolean): void;
 }
 
 const selectPrepended = <T extends { timestamp: number }>(series: readonly T[], existing: readonly T[], capacity: number): { prepended: T[]; capped: boolean } => {
@@ -42,13 +43,17 @@ const fetchHardwareOlderPage = async (host: HardwareOlderHistoryHost, candlestic
         if (prepended.length) {
             state.candlestickData = [...prepended, ...state.candlestickData];
             state.candlestickBuckets = filterCandlestickBucketsForSeries(state.candlestickData, new Map([...payload.candlestickBuckets, ...state.candlestickBuckets]));
+            host.includeOlderOfflineGaps(payload.metadata.offlineGapsMs ?? [], prepended[0]?.timestamp ?? Number.POSITIVE_INFINITY, true);
         }
         return { points: host.buildDisplaySeries(prepended, true), capped };
     }
     if (payload.type !== 'value') throw new TypeError('Hardware older value response is invalid');
     if (payload.metadata.intervalMs !== intervalMs) throw new TypeError('Hardware older value interval differs from the displayed series');
     const { prepended, capped } = selectPrepended(payload.series, state.historyData, state.maxHistoryPoints);
-    if (prepended.length) state.historyData = [...prepended, ...state.historyData];
+    if (prepended.length) {
+        state.historyData = [...prepended, ...state.historyData];
+        host.includeOlderOfflineGaps(payload.metadata.offlineGapsMs ?? [], prepended[0]?.timestamp ?? Number.POSITIVE_INFINITY, false);
+    }
     return { points: host.buildDisplaySeries(prepended, false), capped };
 };
 

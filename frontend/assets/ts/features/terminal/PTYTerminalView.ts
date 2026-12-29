@@ -12,7 +12,7 @@ import { isAvailableFocusTarget } from '@core/dom/focusTarget.ts';
 import { createAbortError } from '@core/errors/abort.ts';
 import { clampNumber } from '@core/primitives/clampNumber.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
-import { buildTerminalTheme } from '@features/terminal/ptyTerminalTheme.ts';
+import { buildTerminalTheme } from '@core/terminal/terminalTheme.ts';
 import { TERMINAL_FONT_SIZE, type PTYTerminalConfig } from '@features/terminal/PTYTerminalViewSupport.ts';
 import { PtyTerminalSession } from '@features/terminal/ptyTerminalSession.ts';
 import { TerminalTextViewportScale } from '@features/terminal/terminalTextViewportScale.ts';
@@ -59,8 +59,14 @@ class PTYTerminalView {
         if (this.#disposed) throw createAbortError('PTY terminal view is disposed');
         if (this.#mounted) throw new Error('PTY terminal view is already mounted');
         this.#config.owner.admission.requireActive();
+        const view = this.#config.container.ownerDocument.defaultView;
+        if (!view) throw new Error('Terminal theme requires an owning window');
+        this.#xterm.options.theme = buildTerminalTheme();
         this.#xterm.open(this.#config.container);
         this.#mounted = true;
+        this.#timers.addEventListener(view, 'themeChanged', () => {
+            this.#xterm.options.theme = buildTerminalTheme();
+        });
         this.#fitTerminal();
         this.#setupResizeObserver();
         this.#textViewportScale.observe();

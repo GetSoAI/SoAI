@@ -1,0 +1,66 @@
+/* SoAI - Inline tool directory tree styles [frontend/assets/css/components/chat/inline-tool-directory.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    :where(.chat-container) .inline-activity-details .inline-tool-directory-list {
+        --inline-tool-tree-line: color-mix(in srgb, var(--text-tertiary) 60%, transparent);
+        list-style: none;
+        margin: 0;
+        padding-block: 0;
+        padding-inline: var(--space-4) 0;
+        font-size: inherit;
+    }
+
+    :where(.chat-container) .inline-activity-details .inline-tool-directory-list > li {
+        position: relative;
+        margin: 0;
+        padding: 0;
+    }
+
+    :where(.chat-container) .inline-activity-details .inline-tool-directory-list > li::before {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-start: calc(-1 * var(--space-2));
+        border-inline-start: var(--border-width-1) solid var(--inline-tool-tree-line);
+        content: '';
+    }
+
+    :where(.chat-container) .inline-activity-details .inline-tool-directory-list > li:last-child::before {
+        content: none;
+    }
+
+    :where(.chat-container) .inline-activity-details .inline-tool-directory-entry {
+        display: flex;
+        position: relative;
+        align-items: flex-start;
+        gap: var(--space-1);
+        padding-block: var(--space-05);
+    }
+
+    :where(.chat-container) .inline-activity-details .inline-tool-directory-entry::before {
+        position: absolute;
+        inset-block-start: 0;
+        inset-inline-start: calc(-1 * var(--space-2));
+        block-size: calc(var(--space-05) + 0.5lh);
+        inline-size: var(--space-15);
+        border-block-end: var(--border-width-1) solid var(--inline-tool-tree-line);
+        border-inline-start: var(--border-width-1) solid var(--inline-tool-tree-line);
+        border-end-start-radius: var(--space-05);
+        content: '';
+    }
+
+    :where(.chat-container) .inline-activity-details .inline-tool-directory-entry:has(+ .inline-tool-directory-list)::after {
+        position: absolute;
+        inset-block-start: calc(var(--space-05) + 0.5lh + var(--space-2));
+        inset-block-end: 0;
+        inset-inline-start: var(--space-2);
+        border-inline-start: var(--border-width-1) solid var(--inline-tool-tree-line);
+        content: '';
+    }
+
+    :where(.chat-container) .inline-activity-details .inline-tool-directory-entry svg {
+        flex: none;
+        margin-block-start: calc(0.5lh - var(--space-2));
+        color: var(--text-secondary);
+    }
+}

@@ -7,11 +7,16 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
+from core.media.image_execution_binding import ImageExecutionBinding
+from core.openai.stream_transcript.retention_budget import OpenAIStreamRetentionLimits
 from core.orchestrator.request_priority import RequestPriority, RequestPriorityAssignment
 from core.runtime.request_sources import normalize_request_source
+from core.studio.image_execution import ImageExecutionRecord
+from core.translation.checkpoint import TranslationCheckpoint
 from core.types.json import is_json_dict, is_str_list
 from core.validation.integers import is_strict_int
 from core.validation.record_fields import require_non_empty_str
+from core.validation.strict_numbers import require_non_negative_int_strict
 
 if TYPE_CHECKING:
     from core.runtime.request_sources import RequestSource
@@ -40,6 +45,11 @@ class OrchestrationContextPersistedFields:
     delivery_mode: str
     startup_params: dict[str, JSONValue]
     inference_params: dict[str, JSONValue]
+    image_binding: ImageExecutionBinding | None
+    image_execution: ImageExecutionRecord | None
+    translation_checkpoint: TranslationCheckpoint | None
+    stream_retention_limits: OpenAIStreamRetentionLimits | None
+    execution_generation: int
     parameter_version: int | None
     startup_param_fingerprint: str | None
     excluded_universal_ids: frozenset[str]
@@ -133,6 +143,13 @@ def deserialize_orchestration_context(data: JSONDict) -> OrchestrationContextPer
         data.get("dedup_lead_task_id"),
         message="Persisted orchestration context dedup_lead_task_id must be a string or null.",
     )
+    translation_checkpoint = (
+        TranslationCheckpoint.from_dict(data["translation_checkpoint"])
+        if "translation_checkpoint" in data
+        else None
+    )
+    if translation_checkpoint is not None and "image_execution" in data:
+        raise ValidationError("Inference context has multiple accepted operation types.")
     return OrchestrationContextPersistedFields(
         execution_universal_ids=execution_universal_ids,
         parameter_overrides=parameter_overrides,
@@ -149,6 +166,30 @@ def deserialize_orchestration_context(data: JSONDict) -> OrchestrationContextPer
         delivery_mode=delivery_mode,
         startup_params=startup_params,
         inference_params=inference_params,
+        image_binding=(
+            ImageExecutionBinding.from_dict(data["image_binding"])
+            if data.get("image_binding") is not None
+            else None
+        ),
+        image_execution=(
+            ImageExecutionRecord.from_dict(data["image_execution"])
+            if "image_execution" in data
+            else None
+        ),
+        translation_checkpoint=translation_checkpoint,
+        stream_retention_limits=(
+            OpenAIStreamRetentionLimits.from_dict(data["stream_retention_limits"])
+            if "stream_retention_limits" in data
+            else None
+        ),
+        execution_generation=(
+            require_non_negative_int_strict(
+                data.get("execution_generation"),
+                error_message="Accepted image routing generation is missing or invalid.",
+            )
+            if "image_execution" in data
+            else translation_checkpoint.generation if translation_checkpoint is not None else 0
+        ),
         parameter_version=parameter_version,
         startup_param_fingerprint=startup_param_fingerprint,
         excluded_universal_ids=excluded_universal_ids,

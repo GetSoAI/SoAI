@@ -16,6 +16,7 @@ interface OperationProgressUpdatePayload {
     stateValue: OperationProgressState | undefined;
     cancelableValue: boolean | undefined;
     indeterminateValue: boolean | undefined;
+    reserveControlsValue: boolean | undefined;
 }
 
 const DEFAULT_OPERATION_PROGRESS_CANCEL_SELECTOR = 'button[data-operation-progress-action="cancel"]';
@@ -146,7 +147,8 @@ const readOperationProgressUpdatePayload = (data: OperationProgressData): Operat
         progressValue: readOptionalProgress(data['progress']),
         stateValue: readOptionalState(data['state']),
         cancelableValue: readOptionalBooleanField(data['cancelable'], 'cancelable'),
-        indeterminateValue: readOptionalBooleanField(data['indeterminate'], 'indeterminate')
+        indeterminateValue: readOptionalBooleanField(data['indeterminate'], 'indeterminate'),
+        reserveControlsValue: readOptionalBooleanField(data['reserveControls'], 'reserveControls')
     };
 };
 

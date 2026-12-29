@@ -36,6 +36,8 @@ def build_mcp_defaults() -> ConfigDict:
             "SHELL": {
                 "ENABLED": True,
                 "COMMAND_BLACKLIST": [],
+                "WAIT_DEFAULT_TIMEOUT_MS": 300_000,
+                "WAIT_MAX_TIMEOUT_MS": 3_600_000,
             },
             "FILE_GUARD_READ_BEFORE_WRITE": {
                 "ENABLED": True,
@@ -142,8 +144,8 @@ def build_mcp_defaults() -> ConfigDict:
             "READ_IMAGE": {
                 "MAX_SOURCE_BYTES": 134_217_728,
                 "MAX_ENCODED_CHARS": 16_777_216,
-                "MAX_PIXELS": 4_000_000,
-                "JPEG_QUALITY": 85,
+                "MAX_PIXELS": 8_000_000,
+                "JPEG_QUALITY": 90,
             },
             "READ_VIDEO": {
                 "DEFAULT_FRAMES_PER_SECOND": 1.0,

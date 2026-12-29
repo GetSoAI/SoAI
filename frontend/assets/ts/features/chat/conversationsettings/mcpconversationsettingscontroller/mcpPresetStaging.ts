@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
-import { normalizeMcpConfigValues } from '@core/mcp/toolChangeSurfaces.ts';
+import { cloneMcpFormValues, normalizeMcpConfigValues } from '@core/mcp/toolChangeSurfaces.ts';
 import type { ChatParameters } from '@core/chat/parameters/types.ts';
 import { resolveMcpToolsForMode } from '@core/mcp/toolModeSelection.ts';
 import type { McpToolMode } from '@core/mcp/configTypes.ts';
@@ -21,8 +21,6 @@ const resolveMcpParameterDefaults = (current: McpFormValues, parameters: Pick<Ch
         toolApprovalRequired: parameters.toolApprovalRequired === true
     };
 };
-
-const cloneValues = (values: McpFormValues): McpFormValues => ({ ...values, defaultTools: [...values.defaultTools], planTools: [...values.planTools], executeTools: [...values.executeTools], serverConfigs: { ...values.serverConfigs } });
 
 const toolMap = (selected: readonly string[], tools: readonly McpTool[]): JsonObject => {
     const enabled = new Set(selected);
@@ -64,7 +62,7 @@ const mergeBooleanMap = (current: readonly string[], raw: JsonValue | undefined,
 };
 
 const mergeMcpPreset = (current: McpFormValues, section: JsonObject, tools: readonly McpTool[], baseline: McpConfig, toolsEnabledLocked = false): McpPresetMergeResult | null => {
-    const next = cloneValues(current);
+    const next = cloneMcpFormValues(current);
     const skipped: string[] = [];
     if ('tools_enabled' in section) {
         if (typeof section['tools_enabled'] !== 'boolean') return null;

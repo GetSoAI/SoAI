@@ -41,7 +41,9 @@ async def purge_plugin_requests_from_global_queues(
     operation: str,
     allow_failover: bool,
 ) -> None:
-    await deps.scheduler.dispatching.begin_plugin_purge(plugin_name, reason=purge_reason)
+    await deps.scheduler.dispatching.begin_plugin_purge(
+        plugin_name, reason=purge_reason, error_type=error_type
+    )
     logger = get_logger(LOGGER_NAME)
     try:
         await deps.active_inferences.fail_active_tasks(
@@ -53,6 +55,7 @@ async def purge_plugin_requests_from_global_queues(
         await deps.scheduler.dispatching.cancel_and_drain_plugin_queue(
             plugin_name,
             reason=purge_reason,
+            error_type=error_type,
         )
         queue_snapshot = await deps.queue.priority.drain_task_queue()
         pending_universal_ids = list(
@@ -123,15 +126,15 @@ async def purge_all_requests_from_global_queues(
         for cancellation_id in cancellation_ids
         if cancellation_id and not is_system_cancellation_id(cancellation_id)
     }
-    cancel_tasks = [
-        deps.orchestrator.cancellation_coordinator.cancel_scope(
-            cancellation_id=cancellation_id,
-            reason=terminal_reason,
-        )
-        for cancellation_id in cancellation_ids
-    ]
     await deps.scheduler.dispatching.begin_global_purge(reason=terminal_reason)
     try:
+        cancel_tasks = [
+            deps.orchestrator.cancellation_coordinator.cancel_scope(
+                cancellation_id=cancellation_id,
+                reason=terminal_reason,
+            )
+            for cancellation_id in cancellation_ids
+        ]
         cancellation_results = await asyncio.gather(
             deps.scheduler.dispatching.cancel_all_plugin_queue_dispatchers(),
             *cancel_tasks,

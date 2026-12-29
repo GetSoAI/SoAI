@@ -6,11 +6,14 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
+from playwright.async_api import Error
+
 from core.types.json import JSONDict
 from core.types.json_value import coerce_json_dict
 from core.validation.integers import is_strict_int
 from mcp.tools.argument_fields import optional_non_empty_string, require_allowed_keys
 from mcp.tools.argument_scalars import parse_optional_int_strict
+from mcp.tools.browser.interaction_failures import raise_rewritten_interaction_exception
 from mcp.tools.browser.ref_lookup import locator_by_ref, optional_ref
 from mcp.tools.browser.security_policy import require_browser_page_output_allowed
 from mcp.tools.browser.session_access import (
@@ -114,12 +117,15 @@ async def tool_browser_scroll(
                     tool_name="browser_scroll",
                 )
                 action_timeout_sec = resolve_action_timeout_sec(utility_tools)
-                async with asyncio.timeout(float(action_timeout_sec) + 30.0):
-                    locator = locator_by_ref(state, page, ref)
-                    await locator.scroll_into_view_if_needed()
-                    scroll_top, scroll_height, client_height, at_bottom = (
-                        await _read_scroll_position(page)
-                    )
+                try:
+                    async with asyncio.timeout(float(action_timeout_sec) + 30.0):
+                        locator = locator_by_ref(state, page, ref)
+                        await locator.scroll_into_view_if_needed()
+                        scroll_top, scroll_height, client_height, at_bottom = (
+                            await _read_scroll_position(page)
+                        )
+                except (TimeoutError, Error) as exception:
+                    raise_rewritten_interaction_exception(exception, tool_name="browser_scroll")
                 await require_browser_page_output_allowed(
                     utility_tools,
                     page,
@@ -154,21 +160,24 @@ async def tool_browser_scroll(
                 tool_name="browser_scroll",
             )
             action_timeout_sec = resolve_action_timeout_sec(utility_tools)
-            async with asyncio.timeout(float(action_timeout_sec) + 30.0):
-                if delta_x == 0 and delta_y == 0:
-                    raise MCPToolError(-32602, "delta_x and delta_y cannot both be 0")
-                for _ in range(int(steps)):
-                    await page.mouse.wheel(delta_x, delta_y)
-                    if delay_ms:
-                        await page.wait_for_timeout(delay_ms)
-                scroll_top, scroll_height, client_height, at_bottom = await _read_scroll_position(
-                    page,
-                )
-                await require_browser_page_output_allowed(
-                    utility_tools,
-                    page,
-                    tool_name="browser_scroll",
-                )
+            try:
+                async with asyncio.timeout(float(action_timeout_sec) + 30.0):
+                    if delta_x == 0 and delta_y == 0:
+                        raise MCPToolError(-32602, "delta_x and delta_y cannot both be 0")
+                    for _ in range(int(steps)):
+                        await page.mouse.wheel(delta_x, delta_y)
+                        if delay_ms:
+                            await page.wait_for_timeout(delay_ms)
+                    scroll_top, scroll_height, client_height, at_bottom = (
+                        await _read_scroll_position(page)
+                    )
+                    await require_browser_page_output_allowed(
+                        utility_tools,
+                        page,
+                        tool_name="browser_scroll",
+                    )
+            except (TimeoutError, Error) as exception:
+                raise_rewritten_interaction_exception(exception, tool_name="browser_scroll")
             return {
                 "scrolled": True,
                 "total_delta_x": int(delta_x) * int(steps),

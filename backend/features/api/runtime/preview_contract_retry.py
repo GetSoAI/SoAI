@@ -23,13 +23,7 @@ _PREVIEW_RETRY_PREFIX = "<soai_preview_contract_retry>"
 
 def _build_preview_contract_retry_body(failure_detail: str | None = None) -> str:
     lines = [
-        "Repair the output now so it follows the SoAI WebUI preview contract.",
-        "Use canonical preview references with [[preview:<type>:<target>]] syntax in the visible assistant response body.",
-        "Never use a plain URL for links, images, video, or other content supported by the SoAI WebUI preview system.",
-        "URLs are allowed only inside fenced code blocks when you are writing code examples. Do not put plain URLs in prose or inside backticks.",
-        "Do not rely on plain URLs, Markdown images, or HTML image tags.",
-        "Do not use tool calls, tool arguments, tool results, notifications, or any other side channel to deliver preview references or the main gallery content.",
-        "Return only the corrected assistant response.",
+        "Return the corrected answer with the requested [[preview:<type>:<target>]] references in its visible prose. Keep explicitly requested raw URLs in plain text.",
     ]
     normalized_failure_detail = str(failure_detail or "").strip()
     if normalized_failure_detail:

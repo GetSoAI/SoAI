@@ -18,7 +18,10 @@ def build_plan_write_tool_definitions() -> dict[str, JSONDict]:
     return {
         "plan_write": {
             "title": "Plan Write",
-            "description": "Write the plan the user reviews and approves before execution (markdown). Each call replaces the whole plan. In plan mode, deliver the final plan here.",
+            "description": (
+                "Replace the full Markdown plan for the user to review. In plan mode, use this tool "
+                "to deliver the final plan. Empty Markdown clears it."
+            ),
             "icons": [build_tool_icon_entry(ICON_PLAN)],
             "input_schema": {
                 "type": "object",
@@ -40,6 +43,9 @@ def build_plan_write_tool_definitions() -> dict[str, JSONDict]:
                 "additionalProperties": False,
                 "properties": {
                     "revision": {"type": "integer"},
+                    "conv_id": {"type": "string"},
+                    "user_id": {"type": "integer"},
+                    "updated_at_ms": {"type": ["integer", "null"]},
                     "title": {"type": ["string", "null"]},
                     "markdown": {"type": ["string", "null"]},
                 },

@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { computeHash } from '@core/primitives/hash.ts';
-import { isCodeFenceLine, isCompleteTableRow, matchBlockquoteLine, matchHeadingLine, matchOrderedListLine, matchTaskListLine, matchUnorderedListLine } from '@core/richtextrenderer/richTextBlockSyntax.ts';
+import { isCodeFenceLine, isCompleteTableRow, isTaskListDraftLine, matchBlockquoteLine, matchHeadingLine, matchOrderedListLine, matchTaskListLine, matchUnorderedListLine } from '@core/richtextrenderer/richTextBlockSyntax.ts';
 import { resolveLeadingClosedTableEnd, startsWithRenderableTable } from '@core/richtextrenderer/tableRendering.ts';
+import { collectStreamingLiteralRanges } from '@core/richtextrenderer/streamingLiteralRanges.ts';
 
 type StreamingRichBlockType = 'heading' | 'paragraph' | 'list' | 'blockquote' | 'table' | 'code';
 
@@ -30,22 +31,26 @@ type SourceRegion = {
 
 const FOOTNOTE_PATTERN = /\[\^[^\]]+\]/;
 const PREVIEW_TOKEN_START = '[[preview:';
-const INLINE_RICH_TEXT_PATTERN = /`|[*_]|~~|<|\[|https?:\/\//iu;
-const STREAMING_APPEND_BOUNDARY_PATTERN = /[\n`*_~<\[-]/u;
-const AMBIGUOUS_BLOCK_PREFIX_PATTERN = /^[\t ]*(?:#{1,6}|[-+*]|\d+\.?)[\t ]*$/u;
+const INLINE_RICH_TEXT_PATTERN = /[`*_<[$\\]|~~|https?:\/\/|(?:^|\s)!$/iu;
+const STREAMING_APPEND_BOUNDARY_PATTERN = /[\n`*_~<>\[\]$()|\\!-]/u;
+const AMBIGUOUS_BLOCK_PREFIX_PATTERN = /^(?=.*\S)[\t ]*(?:(?:[-+*]|\d+\.)[\t ]+)?(?:#{1,6}|[-+|]|-{2,}|\*+|_+|`+|~+|\d+\.?|\[\^[^\]\n]*\]?:?)?[\t ]*$/u;
+
+const streamingTextHasDeferredReferences = (source: string): boolean => FOOTNOTE_PATTERN.test(source) || source.includes(PREVIEW_TOKEN_START);
+
+const isPartialFenceClosing = (source: string, fenceStart: number, trailingLine: string): boolean => {
+    const marker = /^(?:`+|~+)/u.exec(source.slice(fenceStart))?.[0] ?? '';
+    const candidate = trailingLine.trim();
+    return candidate !== '' && candidate.length < marker.length && marker.startsWith(candidate);
+};
 
 const resolveStreamingMutableRenderSource = (source: string): string => {
     const trailingLineStart = source.lastIndexOf('\n') + 1;
-    if (!AMBIGUOUS_BLOCK_PREFIX_PATTERN.test(source.slice(trailingLineStart))) {
+    const trailingLine = source.slice(trailingLineStart);
+    if (!AMBIGUOUS_BLOCK_PREFIX_PATTERN.test(trailingLine) && !isTaskListDraftLine(trailingLine)) {
         return source;
     }
-    let insideFence = false;
-    for (const line of source.slice(0, trailingLineStart).split('\n')) {
-        if (isCodeFenceLine(line)) {
-            insideFence = !insideFence;
-        }
-    }
-    return insideFence ? source : source.slice(0, trailingLineStart);
+    const literal = collectStreamingLiteralRanges(source).find((range) => range.start < trailingLineStart && range.end > trailingLineStart);
+    return literal === undefined || (literal.type === 'fence' && isPartialFenceClosing(source, literal.start, trailingLine)) ? source.slice(0, trailingLineStart) : source;
 };
 
 const resolveBlockType = (source: string): StreamingRichBlockType => {
@@ -79,33 +84,40 @@ const createBlock = (region: SourceRegion, sourceOffset: number): StreamingRichB
     };
 };
 
-const collectClosedRegions = (source: string): SourceRegion[] => {
+const collectStreamingRichTextRegions = (source: string): SourceRegion[] => {
     const regions: SourceRegion[] = [];
     let regionStart = 0;
     let lineStart = 0;
-    let openFence: string | null = null;
+    const literalRanges = collectStreamingLiteralRanges(source);
+    let literalIndex = 0;
     while (lineStart < source.length) {
         const lineEnd = source.indexOf('\n', lineStart);
         const effectiveLineEnd = lineEnd < 0 ? source.length : lineEnd;
         const line = source.slice(lineStart, effectiveLineEnd);
-        if (openFence === null && lineStart === regionStart && isCompleteTableRow(line)) {
+        while ((literalRanges[literalIndex]?.end ?? Infinity) <= lineStart) literalIndex += 1;
+        const literal = literalRanges[literalIndex];
+        const insideLiteral = literal !== undefined && literal.start < lineStart && literal.end > lineStart;
+        if (!insideLiteral && lineStart === regionStart && isCompleteTableRow(line)) {
             const tableEnd = resolveLeadingClosedTableEnd(source.slice(regionStart));
             if (tableEnd !== null) {
                 const regionEnd = regionStart + tableEnd;
-                regions.push({
-                    source: source.slice(regionStart, regionEnd),
-                    start: regionStart,
-                    end: regionEnd
-                });
-                regionStart = regionEnd;
-                lineStart = regionEnd;
-                continue;
+                let tableLiteralIndex = literalIndex;
+                while ((literalRanges[tableLiteralIndex]?.end ?? Infinity) <= regionEnd) tableLiteralIndex += 1;
+                const tableLiteral = literalRanges[tableLiteralIndex];
+                const crossesLiteral = tableLiteral !== undefined && tableLiteral.start < regionEnd && tableLiteral.end > regionEnd;
+                if (!crossesLiteral) {
+                    regions.push({
+                        source: source.slice(regionStart, regionEnd),
+                        start: regionStart,
+                        end: regionEnd
+                    });
+                    regionStart = regionEnd;
+                    lineStart = regionEnd;
+                    continue;
+                }
             }
         }
-        if (isCodeFenceLine(line)) {
-            openFence = openFence === null ? '```' : null;
-        }
-        if (openFence === null && line.trim() === '' && lineEnd >= 0) {
+        if (!insideLiteral && line.trim() === '' && lineEnd >= 0) {
             let regionEnd = lineEnd + 1;
             while (regionEnd < source.length && source[regionEnd] === '\n') {
                 regionEnd += 1;
@@ -150,7 +162,7 @@ const projectStreamingSuffix = (source: string, sourceOffset: number): Omit<Stre
     const previewStart = resolvePreviewDraftStart(source);
     const dependencyStarts = [footnoteStart, previewStart].filter((index) => index >= 0);
     const dependencyStart = dependencyStarts.length > 0 ? Math.min(...dependencyStarts) : source.length;
-    const regions = collectClosedRegions(source).filter((region) => region.end <= dependencyStart);
+    const regions = collectStreamingRichTextRegions(source).filter((region) => region.end <= dependencyStart);
     const localMutableStart = regions.at(-1)?.end ?? 0;
     const mutableSource = source.slice(localMutableStart);
     const mutableType = mutableSource.trim() ? resolveBlockType(mutableSource) : null;
@@ -196,8 +208,8 @@ const streamingMarkdownAppendRequiresCanonicalRender = (existingPlainTextSuffix:
     if (STREAMING_APPEND_BOUNDARY_PATTERN.test(appendText)) {
         return true;
     }
-    return /https?:\/\//iu.test(`${existingPlainTextSuffix.slice(-8)}${appendText}`);
+    return /https?:\/\/\S*$/iu.test(existingPlainTextSuffix) || /https?:\/\//iu.test(`${existingPlainTextSuffix.slice(-8)}${appendText}`);
 };
 
-export { projectStreamingRichTextBlocks, resolveStreamingMutableRenderSource, resolveStreamingMutableSource, streamingMarkdownAppendRequiresCanonicalRender };
+export { collectStreamingRichTextRegions, projectStreamingRichTextBlocks, resolveStreamingMutableRenderSource, resolveStreamingMutableSource, streamingMarkdownAppendRequiresCanonicalRender, streamingTextHasDeferredReferences };
 export type { StreamingRichBlock, StreamingRichBlockProjection, StreamingRichBlockType };

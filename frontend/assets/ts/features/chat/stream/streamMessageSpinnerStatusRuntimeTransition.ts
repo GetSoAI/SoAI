@@ -1,9 +1,12 @@
 /* SoAI - Chat feature stream message spinner status runtime transition [frontend/assets/ts/features/chat/stream/streamMessageSpinnerStatusRuntimeTransition.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isReducedAnimationScope } from '@core/animations/speed.ts';
+import { getComputedStyleStrict } from '@core/environment/public.ts';
 import { stopPresenceAnimation } from '@core/animations/presence/public.ts';
+import { syncAttributeValue, syncTextContent } from '@core/dom/patching.ts';
+import { differsBeyondNumbers, SHIMMER_TEXT_ENTER_ANIMATION } from '@core/ui/media/shimmerText.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
-import { startFadingTextSwap } from '@features/chat/stream/fadingTextScheduler.ts';
 import { type SpinnerStatusState, clearStateTimers, getRuntimeStateByMessageId, removeRuntimeStateByMessageId } from '@features/chat/stream/streamMessageSpinnerStatusState.ts';
 import { hasActiveMessageActionButton, resolveActionButtonsLeftElement } from '@features/chat/stream/streamMessageSpinnerStatusDomPolicy.ts';
 
@@ -29,11 +32,11 @@ const applyTooltipAttributes = (element: HTMLElement, text: string): void => {
     const value = text.trim();
     if (!value) {
         setTooltipText(element, '');
-        element.removeAttribute('aria-label');
+        syncAttributeValue(element, 'aria-label', null);
         return;
     }
     setTooltipText(element, value);
-    element.setAttribute('aria-label', value);
+    syncAttributeValue(element, 'aria-label', value);
 };
 
 const clearSpinnerStatusRuntimeText = (statusElement: HTMLElement, labelElement: HTMLElement, textElement: HTMLElement, actionsElement: HTMLElement): boolean => {
@@ -42,7 +45,7 @@ const clearSpinnerStatusRuntimeText = (statusElement: HTMLElement, labelElement:
     const hadPreviousTextValue = textElement.hasAttribute(TEXT_BODY_PREVIOUS_VALUE_ATTRIBUTE);
     textElement.textContent = '';
     textElement.setAttribute('data-stream-spinner-text-value', '');
-    textElement.removeAttribute(TEXT_BODY_PREVIOUS_VALUE_ATTRIBUTE);
+    clearStatusTextTransitionElement(textElement);
     applyTooltipAttributes(labelElement, '');
     applyTooltipAttributes(statusElement, '');
     applyTooltipAttributes(actionsElement, '');
@@ -74,19 +77,15 @@ const renderVisibleSpinnerStatusText = (normalizedText: string): string => {
 };
 
 const clearStatusTextTransitionElement = (textElement: HTMLElement): void => {
+    if (!textElement.hasAttribute(TEXT_BODY_PREVIOUS_VALUE_ATTRIBUTE)) return;
     textElement.removeAttribute(TEXT_BODY_PREVIOUS_VALUE_ATTRIBUTE);
+    textElement.style.removeProperty('--status-outgoing-width');
+    textElement.style.removeProperty('--status-outgoing-opacity');
 };
 
 const finishStatusTextTransitionElement = (textElement: HTMLElement): void => {
-    textElement.classList.remove(FADING_CLASS);
-    clearStatusTextTransitionElement(textElement);
-};
-
-const prepareStatusTextTransition = (textElement: HTMLElement, nextVisibleText: string): void => {
-    const currentVisibleText = textElement.getAttribute('data-stream-spinner-text-value') ?? resolveTextBodyContentElement(textElement).textContent ?? '';
-    if (currentVisibleText && currentVisibleText !== nextVisibleText) {
-        textElement.setAttribute(TEXT_BODY_PREVIOUS_VALUE_ATTRIBUTE, currentVisibleText);
-        return;
+    if (textElement.classList.contains(FADING_CLASS)) {
+        textElement.classList.remove(FADING_CLASS);
     }
     clearStatusTextTransitionElement(textElement);
 };
@@ -104,12 +103,40 @@ const syncStatusTooltipAttributes = (state: SpinnerStatusState): void => {
     }
 };
 
-const applyStatusText = (state: SpinnerStatusState, text: string): void => {
+const applyStatusText = (state: SpinnerStatusState, text: string, continuation = true): void => {
     const normalizedText = normalizeSpinnerStatusText(text);
-    const visibleText = renderVisibleSpinnerStatusText(normalizedText);
+    const visibleText = continuation ? renderVisibleSpinnerStatusText(normalizedText) : normalizedText;
     if (state.textElement) {
-        resolveTextBodyContentElement(state.textElement).textContent = visibleText;
-        state.textElement.setAttribute('data-stream-spinner-text-value', visibleText);
+        const element = state.textElement;
+        const body = resolveTextBodyContentElement(element);
+        const previous = body.textContent ?? '';
+        if (previous && previous !== visibleText && visibleText && differsBeyondNumbers(previous, visibleText) && element.isConnected && state.actionsElement?.getAttribute('data-stream-spinner-visible') === 'true' && !isReducedAnimationScope(element)) {
+            const width = getComputedStyleStrict(body).width;
+            if (element.hasAttribute(TEXT_BODY_PREVIOUS_VALUE_ATTRIBUTE)) {
+                const opacity = Number(getComputedStyleStrict(body).opacity);
+                if (opacity > 0) {
+                    clearStatusTextTransitionElement(element);
+                    void body.offsetWidth;
+                    element.style.setProperty('--status-outgoing-opacity', String(opacity));
+                }
+            }
+            if (!element.hasAttribute(TEXT_BODY_PREVIOUS_VALUE_ATTRIBUTE)) {
+                element.style.setProperty('--status-outgoing-width', width);
+                element.setAttribute(TEXT_BODY_PREVIOUS_VALUE_ATTRIBUTE, previous);
+                const findIncoming = (): Animation | undefined => body.getAnimations?.().find((animation) => animation instanceof CSSAnimation && animation.animationName === SHIMMER_TEXT_ENTER_ANIMATION);
+                const incoming = findIncoming();
+                if (incoming) {
+                    const finish = (): void => {
+                        const current = findIncoming();
+                        if (!current || current === incoming) clearStatusTextTransitionElement(element);
+                    };
+                    incoming.addEventListener('finish', finish, { once: true });
+                    incoming.addEventListener('cancel', finish, { once: true });
+                } else clearStatusTextTransitionElement(element);
+            }
+        }
+        syncTextContent(body, visibleText);
+        syncAttributeValue(state.textElement, 'data-stream-spinner-text-value', visibleText);
     }
     state.lastShownText = normalizedText;
     syncStatusTooltipAttributes(state);
@@ -131,37 +158,4 @@ const finalizeState = (documentRef: Document, state: SpinnerStatusState): void =
     }
 };
 
-const startFade = (state: SpinnerStatusState, nextText: string, scheduleCheckpoint: (currentState: SpinnerStatusState) => void, canApplyText?: (currentState: SpinnerStatusState) => boolean): void => {
-    const statusElement = state.statusElement;
-    const textElement = state.textElement;
-    if (!statusElement || !textElement || !statusElement.isConnected || !textElement.isConnected) {
-        if (!canApplyText || canApplyText(state)) {
-            applyStatusText(state, nextText);
-        }
-        return;
-    }
-    state.view = statusElement.ownerDocument.defaultView;
-    state.pendingText = normalizeSpinnerStatusText(nextText);
-    if (state.fadeTimer === null) {
-        prepareStatusTextTransition(textElement, renderVisibleSpinnerStatusText(state.pendingText));
-    }
-    startFadingTextSwap(
-        state,
-        state.pendingText,
-        FADING_CLASS,
-        FADE_DURATION_MS,
-        () => {
-            const currentState = getRuntimeStateByMessageId(statusElement.ownerDocument, state.messageId) ?? null;
-            return currentState === state ? currentState : null;
-        },
-        (currentState, text) => {
-            if (!canApplyText || canApplyText(currentState)) {
-                applyStatusText(currentState, text);
-            }
-        },
-        finishStatusTextTransitionElement,
-        scheduleCheckpoint
-    );
-};
-
-export { applyStatusText, applyTooltipAttributes, clearSpinnerStatusRuntimeText, finalizeState, finishStatusTextTransitionElement, normalizeSpinnerStatusText, startFade, syncStatusTooltipAttributes };
+export { applyStatusText, applyTooltipAttributes, clearSpinnerStatusRuntimeText, finalizeState, finishStatusTextTransitionElement, normalizeSpinnerStatusText, syncStatusTooltipAttributes };

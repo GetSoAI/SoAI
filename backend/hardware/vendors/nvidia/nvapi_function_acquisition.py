@@ -9,20 +9,33 @@ from typing import TYPE_CHECKING, Literal, overload
 from core.errors.exceptions import StateError, ValidationError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.validation.strict_integer import is_strict_int
-from hardware.vendors.nvidia.internal_protocols import (
+from hardware.vendors.nvidia.nvapi.internal_protocols import (
     NvApiBusFunctionProtocol,
+    NvApiClockFrequenciesFunctionProtocol,
     NvApiDynamicPstatesFunctionProtocol,
     NvApiEnumPhysicalGpusFunctionProtocol,
     NvApiFanControlFunctionProtocol,
     NvApiFanStatusFunctionProtocol,
+    NvApiLegacyCoolerLevelsFunctionProtocol,
+    NvApiLegacyCoolersFunctionProtocol,
     NvApiPowerInfoFunctionProtocol,
     NvApiPowerStatusFunctionProtocol,
     NvApiPstatesFunctionProtocol,
+    NvApiThermalSettingsFunctionProtocol,
 )
-from hardware.vendors.nvidia.nvapi_fan_types import NvApiFanControl, NvApiFanStatus
+from hardware.vendors.nvidia.nvapi_fan_types import (
+    NvApiFanControl,
+    NvApiFanStatus,
+    NvApiLegacyCoolerLevels,
+    NvApiLegacyCoolers,
+)
 from hardware.vendors.nvidia.nvapi_native_types import NvApiPstates
 from hardware.vendors.nvidia.nvapi_power_types import NvApiPowerInfo, NvApiPowerStatus
-from hardware.vendors.nvidia.nvapi_sensor_types import NvApiDynamicPstates
+from hardware.vendors.nvidia.nvapi_sensor_types import (
+    NvApiClockFrequencies,
+    NvApiDynamicPstates,
+    NvApiThermalSettings,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -32,6 +45,10 @@ if TYPE_CHECKING:
         "NvAPI_GPU_GetBusId",
         "NvAPI_GPU_GetBusSlotId",
         "NvAPI_GPU_GetDynamicPstatesInfoEx",
+        "NvAPI_GPU_GetThermalSettings",
+        "NvAPI_GPU_GetAllClockFrequencies",
+        "NvAPI_GPU_GetCoolerSettings",
+        "NvAPI_GPU_SetCoolerLevels",
         "NvAPI_GPU_ClientFanCoolersGetControl",
         "NvAPI_GPU_ClientFanCoolersSetControl",
         "NvAPI_GPU_ClientFanCoolersGetStatus",
@@ -61,6 +78,38 @@ def resolve_nvapi_function(
     *,
     query_interface: Callable[[int], int | None],
 ) -> NvApiDynamicPstatesFunctionProtocol | None: ...
+
+
+@overload
+def resolve_nvapi_function(
+    symbol: Literal["NvAPI_GPU_GetThermalSettings"],
+    *,
+    query_interface: Callable[[int], int | None],
+) -> NvApiThermalSettingsFunctionProtocol | None: ...
+
+
+@overload
+def resolve_nvapi_function(
+    symbol: Literal["NvAPI_GPU_GetAllClockFrequencies"],
+    *,
+    query_interface: Callable[[int], int | None],
+) -> NvApiClockFrequenciesFunctionProtocol | None: ...
+
+
+@overload
+def resolve_nvapi_function(
+    symbol: Literal["NvAPI_GPU_GetCoolerSettings"],
+    *,
+    query_interface: Callable[[int], int | None],
+) -> NvApiLegacyCoolersFunctionProtocol | None: ...
+
+
+@overload
+def resolve_nvapi_function(
+    symbol: Literal["NvAPI_GPU_SetCoolerLevels"],
+    *,
+    query_interface: Callable[[int], int | None],
+) -> NvApiLegacyCoolerLevelsFunctionProtocol | None: ...
 
 
 @overload
@@ -126,6 +175,10 @@ def resolve_nvapi_function(
     | NvApiPowerInfoFunctionProtocol
     | NvApiPowerStatusFunctionProtocol
     | NvApiDynamicPstatesFunctionProtocol
+    | NvApiThermalSettingsFunctionProtocol
+    | NvApiClockFrequenciesFunctionProtocol
+    | NvApiLegacyCoolersFunctionProtocol
+    | NvApiLegacyCoolerLevelsFunctionProtocol
     | None
 ):
     interface_ids = {
@@ -133,6 +186,10 @@ def resolve_nvapi_function(
         "NvAPI_GPU_GetBusId": 0x1BE0B8E5,
         "NvAPI_GPU_GetBusSlotId": 0x2A0A350F,
         "NvAPI_GPU_GetDynamicPstatesInfoEx": 0x60DED2ED,
+        "NvAPI_GPU_GetThermalSettings": 0xE3640A56,
+        "NvAPI_GPU_GetAllClockFrequencies": 0xDCB616C3,
+        "NvAPI_GPU_GetCoolerSettings": 0xDA141340,
+        "NvAPI_GPU_SetCoolerLevels": 0x891FA0AE,
         "NvAPI_GPU_ClientFanCoolersGetControl": 0x814B209F,
         "NvAPI_GPU_ClientFanCoolersSetControl": 0xA58971A5,
         "NvAPI_GPU_ClientFanCoolersGetStatus": 0x35AED5E8,
@@ -181,6 +238,22 @@ def resolve_nvapi_function(
         return ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(NvApiDynamicPstates))(
             address
         )
+    if symbol == "NvAPI_GPU_GetThermalSettings":
+        return ctypes.CFUNCTYPE(
+            ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(NvApiThermalSettings)
+        )(address)
+    if symbol == "NvAPI_GPU_GetAllClockFrequencies":
+        return ctypes.CFUNCTYPE(
+            ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(NvApiClockFrequencies)
+        )(address)
+    if symbol == "NvAPI_GPU_GetCoolerSettings":
+        return ctypes.CFUNCTYPE(
+            ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(NvApiLegacyCoolers)
+        )(address)
+    if symbol == "NvAPI_GPU_SetCoolerLevels":
+        return ctypes.CFUNCTYPE(
+            ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(NvApiLegacyCoolerLevels)
+        )(address)
     if symbol in ("NvAPI_GPU_ClientFanCoolersGetControl", "NvAPI_GPU_ClientFanCoolersSetControl"):
         return ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(NvApiFanControl))(
             address

@@ -2,23 +2,6 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    .chart-legend {
-        position: absolute;
-        top: 20px;
-
-        /* direction: physical — chart coordinates and time axes remain left to right */
-        left: 60px;
-        background: var(--glass-surface-overlay);
-        border: var(--border-width-1) solid var(--glass-border-strong);
-        padding: var(--space-2) var(--space-25);
-        border-radius: var(--border-radius);
-        font-family: var(--font-family-code);
-        font-size: var(--font-size-caption);
-        color: var(--text-primary);
-        pointer-events: none;
-        z-index: var(--z-raised);
-    }
-
     .chart-legend-item {
         display: inline;
 
@@ -46,14 +29,6 @@
             min-height: 220px;
         }
 
-        .chart-legend {
-            font-size: var(--font-size-micro);
-            padding: var(--space-1) var(--space-15);
-
-            /* direction: physical — chart coordinates and time axes remain left to right */
-            left: 45px;
-        }
-
         .chart-legend-item {
             display: block;
 
@@ -65,6 +40,17 @@
         .chart-legend-item:last-child {
             margin-bottom: 0;
         }
+    }
+
+    :fullscreen {
+        container: ui-viewport / size;
+    }
+
+    :fullscreen > * {
+        --ui-viewport-width-unit: 1cqw;
+        --ui-viewport-height-unit: 1cqh;
+        --ui-viewport-small-height-unit: 1cqh;
+        --ui-viewport-dynamic-height-unit: 1cqh;
     }
 
     .history-chart-card:fullscreen,

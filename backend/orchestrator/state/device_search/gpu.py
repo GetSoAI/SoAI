@@ -18,7 +18,8 @@ __all__ = ("collect_gpu_candidates",)
 
 
 def collect_gpu_candidates(hardware_snapshot: JSONDict, collector: CandidateCollector) -> None:
-    gpu_list = hardware_snapshot.get("gpu") or []
+    gpu_payload = hardware_snapshot.get("gpu")
+    gpu_list = gpu_payload.get("gpus") if isinstance(gpu_payload, dict) else None
     for gpu in gpu_list if isinstance(gpu_list, list) else []:
         if not isinstance(gpu, dict):
             continue

@@ -8,10 +8,6 @@ const OHLC = 'ohlc';
 
 const chartOhlcLogger = createChartLogger('ChartOhlc', { defaultLevel: 'warn' });
 
-const logWarn = (message: string, detail?: TelemetryValue): void => {
-    chartOhlcLogger.warn(message, detail);
-};
-
 const logDebug = (message: string, detail?: TelemetryValue): void => {
     chartOhlcLogger.debug(message, detail);
 };
@@ -20,4 +16,4 @@ const logError = (message: string, detail?: TelemetryValue): void => {
     chartOhlcLogger.error(message, detail);
 };
 
-export { OHLC, logDebug, logError, logWarn };
+export { OHLC, logDebug, logError };

@@ -23,7 +23,7 @@ const automationConfigurationModalDefinition: ModalDefinition = Object.freeze({
 const automationCalendarSettingsModalDefinition: ModalDefinition = Object.freeze({
     id: AUTOMATION_CALENDAR_SETTINGS_MODAL_ID,
     layout: 'md',
-    initialFocusSelector: modalUiSelector(AUTOMATION_CALENDAR_SETTINGS_MODAL_ID, 'first-day-select'),
+    initialFocusSelector: modalUiSelector(AUTOMATION_CALENDAR_SETTINGS_MODAL_ID, 'week-numbers-toggle'),
     createElement: (_options: ModalCreationOptions): HTMLElement => createModalElementFromMarkup(AUTOMATION_CALENDAR_SETTINGS_MODAL_ID, renderAutomationCalendarSettingsModalMarkup())
 });
 

@@ -7,7 +7,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from app.backup.copy_no_symlinks.permissions import ensure_backup_directory_permissions
-from app.backup.restore_committed_finalization import finalize_committed_restore_record
+from app.backup.restore_committed_finalization import (
+    accept_restored_database,
+    finalize_committed_restore_record,
+)
 from app.backup.restore_journal import (
     RestoreJournalState,
     remove_restore_journal,
@@ -23,6 +26,7 @@ from core.runtime.platform import get_runtime_platform
 if TYPE_CHECKING:
     from app.backup.internal_protocols import BackupRuntimeDependenciesProtocol
     from core.tasks.protocols import TaskRegistryProtocol
+    from core.tasks.type_catalog import TaskTypeCatalog
     from core.types.json import JSONDict
 
 __all__ = (
@@ -79,18 +83,25 @@ async def complete_committed_restore(
     restore_destinations: dict[str, str],
     runtime_dependencies: BackupRuntimeDependenciesProtocol,
     registry: TaskRegistryProtocol,
+    task_catalog: TaskTypeCatalog,
     log: LoggerProtocol,
 ) -> None:
     completion = journal_state.completion
     if journal_state.phase != "committed" or completion is None:
         raise StateError("Restore completion requires a committed journal record.")
-    await finalize_committed_restore_record(
+    if not completion.database_was_shutdown and not await finalize_committed_restore_record(
         completion,
         registry=registry,
-    )
+    ):
+        await accept_restored_database(
+            completion,
+            journal_items=journal_state.items,
+            task_catalog=task_catalog,
+            database_gate=None,
+        )
     await ensure_restored_directory_permissions(restore_destinations, log=log)
-    await cleanup_pre_restore_snapshot(snapshot_path=journal_state.snapshot_path, log=log)
     await remove_restore_journal(project_root, expected_state=journal_state)
+    await cleanup_pre_restore_snapshot(snapshot_path=journal_state.snapshot_path, log=log)
     runtime_dependencies.request_restart("backup_restore_complete")
 
 

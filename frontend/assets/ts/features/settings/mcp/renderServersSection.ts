@@ -1,13 +1,12 @@
 /* SoAI - Settings feature MCP render servers section [frontend/assets/ts/features/settings/mcp/renderServersSection.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { renderSettingsRecordActions, type SettingsRecordAction } from '@core/settings/recordActions.ts';
 import { i18n } from '@core/i18n/index.ts';
 import type { McpServer } from '@core/mcp/contracts.ts';
-import { renderLabelAttributes } from '@core/security/public.ts';
 import { renderSettingsRecordList } from '@core/settings/settingsMarkup.ts';
 import { renderSettingsTitlebarAddButton } from '@core/settings/titlebarActions.ts';
 import { renderToggleSwitch, type ToggleLabelState } from '@core/toggleSwitch.ts';
-import { renderControlDisabledAttributes } from '@core/ui/controls/disabledState.ts';
 import { renderEmptyState } from '@core/ui/emptyState.ts';
 import { UI_IDS } from '@features/settings/contracts/SettingsPageSupport.ts';
 import type { PageSanitizer } from '@features/settings/contracts/contracts.ts';
@@ -22,7 +21,7 @@ import { isSettingsOauthActionBlockedStatus } from '@features/settings/oauthValu
 const buildServerHeader = (server: McpServer, sanitizer: PageSanitizer, statusClass: string, statusLabel: string): string => {
     const oauthStatus = resolveOauthStatusLabel(server);
     const oauthBadge = oauthStatus ? `<span class="settings-record-badge settings-record-badge--neutral">${sanitizer.html(oauthStatus)}</span>` : '';
-    return `<div class="settings-record-header mcp-server-header"><span class="settings-record-label mcp-server-name">${sanitizer.html(server.name)}</span>${oauthBadge}<span class="settings-record-badge ${statusClass}">${statusLabel}</span></div>`;
+    return `<div class="settings-record-header mcp-server-header"><span data-tooltip-overflow="text" class="settings-record-label mcp-server-name">${sanitizer.html(server.name)}</span>${oauthBadge}<span class="settings-record-badge ${statusClass}">${statusLabel}</span></div>`;
 };
 
 const buildServerMeta = (server: McpServer, sanitizer: PageSanitizer): string => {
@@ -36,15 +35,11 @@ const buildServerError = (lastError: string, sanitizer: PageSanitizer): string =
     return `<div class="settings-record-description mcp-server-error">${sanitizer.html(lastError)}</div>`;
 };
 
-const buildServerActions = (server: McpServer, sanitizer: PageSanitizer, labels: ToggleLabelState): string => {
-    const serverId = sanitizer.attribute(server.id);
+const buildServerActions = (server: McpServer, labels: ToggleLabelState): string => {
+    const attributes = { 'data-server-id': server.id };
     const oauthStatus = server.oauthStatus ?? 'none';
     const oauthBlocksConnect = isMcpServerOauthAuth(server.authType) && isSettingsOauthActionBlockedStatus(oauthStatus);
     const canConnect = server.enabled && !oauthBlocksConnect;
-    const connectLabel = i18n.t('settings.mcp.servers.actions.connect');
-    const disconnectLabel = i18n.t('settings.mcp.servers.actions.disconnect');
-    const connectButton = server.status === 'connected' ? `<button type="button" data-action="${MCP_ACTION_SERVER_DISCONNECT}" class="ui-button ui-button--sm ui-variant-neutral mcp-server-disconnect-btn" data-server-id="${serverId}" ${renderLabelAttributes(disconnectLabel)}>${disconnectLabel}</button>` : `<button type="button" data-action="${MCP_ACTION_SERVER_CONNECT}" class="ui-button ui-button--sm ui-variant-primary mcp-server-connect-btn" data-server-id="${serverId}"${renderControlDisabledAttributes(!canConnect)} ${renderLabelAttributes(connectLabel)}>${connectLabel}</button>`;
-
     const toggle = renderToggleSwitch({
         id: `mcp-server-enabled-${server.id}`,
         checked: server.enabled,
@@ -58,24 +53,15 @@ const buildServerActions = (server: McpServer, sanitizer: PageSanitizer, labels:
         showLabel: false
     });
 
-    const editLabel = i18n.t('settings.mcp.servers.actions.edit');
-    const deleteLabel = i18n.t('settings.mcp.servers.actions.delete');
-    const editButton = `<button type="button" data-action="${MCP_ACTION_SERVER_EDIT}" class="ui-button ui-button--sm ui-variant-warning mcp-server-edit-btn" data-server-id="${serverId}" ${renderLabelAttributes(editLabel)}>${editLabel}</button>`;
-    const deleteButton = `<button type="button" data-action="${MCP_ACTION_SERVER_DELETE}" class="ui-button ui-button--sm ui-variant-danger mcp-server-delete-btn" data-server-id="${serverId}" ${renderLabelAttributes(deleteLabel)}>${deleteLabel}</button>`;
-
-    const oauthActions = (() => {
-        if (!isMcpServerOauthAuth(server.authType)) {
-            return '';
-        }
-        const authorizeLabel = server.oauthStatus === 'ready' ? i18n.t('settings.mcp.servers.actions.reauthorize') : i18n.t('settings.mcp.servers.actions.authorize');
-        const disabledAttributes = renderControlDisabledAttributes(!server.enabled);
-        const clearAuthLabel = i18n.t('settings.mcp.servers.actions.clearAuth');
-        const authorizeButton = `<button type="button" data-action="${MCP_ACTION_SERVER_AUTHORIZE}" class="ui-button ui-button--sm ui-variant-accent" data-server-id="${serverId}"${disabledAttributes} ${renderLabelAttributes(authorizeLabel)}>${authorizeLabel}</button>`;
-        const clearButton = `<button type="button" data-action="${MCP_ACTION_SERVER_CLEAR_AUTH}" class="ui-button ui-button--sm ui-variant-neutral" data-server-id="${serverId}"${disabledAttributes} ${renderLabelAttributes(clearAuthLabel)}>${clearAuthLabel}</button>`;
-        return `${authorizeButton}${clearButton}`;
-    })();
-
-    return `<div class="settings-record-actions mcp-server-actions">${toggle}${oauthActions}${connectButton}${editButton}${deleteButton}</div>`;
+    const actions: SettingsRecordAction[] = [];
+    if (isMcpServerOauthAuth(server.authType)) {
+        actions.push({ action: MCP_ACTION_SERVER_AUTHORIZE, label: server.oauthStatus === 'ready' ? i18n.t('settings.mcp.servers.actions.reauthorize') : i18n.t('settings.mcp.servers.actions.authorize'), icon: 'key', variant: 'ui-variant-accent', disabled: !server.enabled, attributes });
+        actions.push({ action: MCP_ACTION_SERVER_CLEAR_AUTH, label: i18n.t('settings.mcp.servers.actions.clearAuth'), icon: 'close', disabled: !server.enabled, attributes });
+    }
+    actions.push(server.status === 'connected' ? { action: MCP_ACTION_SERVER_DISCONNECT, label: i18n.t('settings.mcp.servers.actions.disconnect'), icon: 'power', attributes } : { action: MCP_ACTION_SERVER_CONNECT, label: i18n.t('settings.mcp.servers.actions.connect'), icon: 'power', variant: 'ui-variant-primary', disabled: !canConnect, attributes });
+    actions.push({ action: MCP_ACTION_SERVER_EDIT, label: i18n.t('settings.mcp.servers.actions.edit'), icon: 'rename', variant: 'ui-variant-warning', attributes });
+    actions.push({ action: MCP_ACTION_SERVER_DELETE, label: i18n.t('settings.mcp.servers.actions.delete'), icon: 'delete', variant: 'ui-variant-danger', attributes });
+    return `<div class="settings-record-actions">${toggle}${renderSettingsRecordActions(actions).html}</div>`;
 };
 
 const renderServerItem = (page: McpManagerHost, server: McpServer): string => {
@@ -86,7 +72,7 @@ const renderServerItem = (page: McpManagerHost, server: McpServer): string => {
     const header = buildServerHeader(server, sanitizer, statusClass, statusLabel);
     const meta = buildServerMeta(server, sanitizer);
     const errorMarkup = server.lastError ? buildServerError(server.lastError, sanitizer) : '';
-    const actions = buildServerActions(server, sanitizer, preferenceLabels);
+    const actions = buildServerActions(server, preferenceLabels);
 
     return `<div class="settings-record-item" data-server-id="${sanitizer.attribute(server.id)}"><div class="settings-record-info mcp-server-info">${header}${meta}${errorMarkup}</div>${actions}</div>`;
 };

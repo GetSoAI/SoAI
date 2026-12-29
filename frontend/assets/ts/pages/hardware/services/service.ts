@@ -177,9 +177,10 @@ const initializeHardwareUi = (
                 owner: owners.services.mountScope,
                 title: i18n.t('hardware.soaibenchPublication.deleteLocalConfirm.title'),
                 message: i18n.t('hardware.soaibenchPublication.deleteLocalConfirm.message'),
+                irreversible: true,
                 confirmText: i18n.t('common.delete'),
                 cancelText: i18n.t('common.cancel'),
-                variant: 'danger'
+                variant: 'delete'
             }),
         deleteLocalRun: async (runId) => {
             await owners.api.hardware.gpuSoAIBench.deleteLocal(runId);

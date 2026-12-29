@@ -1,6 +1,7 @@
 /* SoAI - Backend chat message payload normalization [frontend/assets/ts/features/chat/storage/chatStorageBackendMapping.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { ensureError } from '@core/errors/coerce.ts';
 import type { WebuiConversationMessageResponse, WebuiMessageContent, WebuiMessageToolCall } from '@core/api/contracts/webuiMessageContracts.ts';
 import { isEpochMsNumber } from '@core/time/epochMs.ts';
 import { isJsonObject, type JsonObject } from '@core/types/jsonValues.ts';
@@ -102,6 +103,7 @@ const mapCompactionMarker = (value: JsonObject): SoaiCompactionMarker => {
 
 const mapMessageFields = (message: WebuiConversationMessageResponse): ChatMessage => {
     const mapped: ChatMessage = { role: message.role, timestamp: message.timestamp, messageType: message.messageType };
+    if (message.hydrationFailure !== undefined) mapped.hydrationFailure = message.hydrationFailure;
     if (message.attachmentMissingCapabilities !== undefined) mapped.attachmentMissingCapabilities = message.attachmentMissingCapabilities;
     if (message.id !== undefined) mapped.id = message.id;
     if (message.conversationInputId !== undefined) mapped.soaiConversationInputId = message.conversationInputId;
@@ -112,7 +114,6 @@ const mapMessageFields = (message: WebuiConversationMessageResponse): ChatMessag
     if (message.modelVariantIndex !== undefined) mapped.modelVariantIndex = message.modelVariantIndex;
     if (message.name !== undefined) mapped.name = message.name;
     if (message.toolCallId !== undefined) mapped.toolCallId = message.toolCallId;
-    if (message.toolCalls !== undefined) mapped.toolCalls = message.toolCalls.map(mapToolCall);
     if (message.requestId !== undefined) mapped.requestId = message.requestId;
     if (message.modelId !== undefined) mapped.modelId = message.modelId;
     if (message.promptTokens !== undefined) mapped.promptTokens = message.promptTokens;
@@ -125,8 +126,13 @@ const mapMessageFields = (message: WebuiConversationMessageResponse): ChatMessag
     if (message.thinkingTailDurationMs !== undefined) mapped.thinkingTailDurationMs = message.thinkingTailDurationMs;
     if (message.assistantEventTimeline !== undefined) mapped.assistantEventTimeline = message.assistantEventTimeline;
     if (message.assistantTimelineType !== undefined) mapped.assistantTimelineType = message.assistantTimelineType;
-    const projections = mapToolCallProjections(message.toolCallProjections);
-    if (projections !== undefined) mapped.toolCallProjections = projections;
+    try {
+        if (message.toolCalls !== undefined) mapped.toolCalls = message.toolCalls.map(mapToolCall);
+        const projections = mapToolCallProjections(message.toolCallProjections);
+        if (projections !== undefined) mapped.toolCallProjections = projections;
+    } catch (error) {
+        mapped.hydrationFailure = ensureError(error).message;
+    }
     if (message.soaiMessageType !== undefined) mapped.soaiMessageType = message.soaiMessageType;
     if (message.soaiCompaction !== undefined) mapped.soaiCompaction = mapCompactionMarker(message.soaiCompaction);
     const compactionStats = mapCompactionStats(message.soaiCompactionStats);

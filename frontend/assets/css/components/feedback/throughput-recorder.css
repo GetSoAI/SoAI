@@ -1,0 +1,257 @@
+/* SoAI - Shared throughput recorder styles [frontend/assets/css/components/feedback/throughput-recorder.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    .ui-throughput-recorder {
+        --ui-throughput-recorder-glass: var(--control-gauge-glass-mid);
+        --ui-throughput-recorder-track: color-mix(in srgb, var(--control-gauge-ink) 12%, var(--control-gauge-glass-mid));
+        --ui-throughput-recorder-tick: color-mix(in srgb, var(--control-gauge-ink) 22%, transparent);
+        --ui-throughput-recorder-ink: var(--control-gauge-ink);
+        --ui-throughput-recorder-label: color-mix(in srgb, var(--control-gauge-ink) 48%, transparent);
+        --ui-throughput-recorder-start: var(--control-recorder-start);
+        --ui-throughput-recorder-middle: color-mix(in srgb, var(--control-recorder-start) 45%, var(--control-recorder-end));
+        --ui-throughput-recorder-end: var(--control-recorder-end);
+        --ui-throughput-recorder-halo: color-mix(in srgb, var(--control-recorder-end) 40%, transparent);
+        --ui-throughput-recorder-fit: 1;
+        --ui-throughput-recorder-level-delay: 0ms;
+        --ui-throughput-recorder-dial-inset: calc(5.9167% + var(--border-width-1));
+        justify-self: center;
+        inline-size: min(var(--ui-throughput-recorder-size), 100%);
+        container-type: inline-size;
+        touch-action: pan-y;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    .ui-throughput-recorder:is(.is-aiming, .is-held) {
+        cursor: crosshair;
+    }
+
+    .ui-throughput-recorder::after {
+        z-index: var(--z-above-sibling);
+    }
+
+    .ui-throughput-recorder:has(> .ui-throughput-recorder-dial:focus-visible) {
+        outline: var(--control-focus-ring-width) solid var(--control-focus-ring-color);
+        outline-offset: var(--control-focus-ring-offset);
+    }
+
+    .ui-throughput-recorder-lip {
+        border-color: transparent;
+        background-color: var(--ui-throughput-recorder-glass);
+    }
+
+    .ui-throughput-recorder-dial {
+        position: absolute;
+        inset: var(--ui-throughput-recorder-dial-inset);
+        border-radius: var(--border-round);
+        outline: none;
+        contain: layout paint;
+    }
+
+    :is(.ui-throughput-recorder-ring, .ui-throughput-recorder-labels) {
+        position: absolute;
+        inset: 0;
+        display: block;
+        inline-size: 100%;
+        block-size: 100%;
+        pointer-events: none;
+    }
+
+    .ui-throughput-recorder-labels {
+        direction: ltr;
+        fill: var(--ui-throughput-recorder-label);
+        font-size: var(--font-size-recorder-scale);
+        font-weight: 600;
+        letter-spacing: var(--tracking-08em);
+        text-transform: var(--text-case-label);
+        dominant-baseline: central;
+    }
+
+    .ui-throughput-recorder-edge {
+        text-anchor: start;
+    }
+
+    .ui-throughput-recorder-levels {
+        text-anchor: end;
+        opacity: 0;
+        translate: 0 1.05cqi;
+        transition:
+            opacity var(--duration-150) var(--ease-default) var(--ui-throughput-recorder-level-delay),
+            translate var(--duration-150) var(--ease-default) var(--ui-throughput-recorder-level-delay);
+    }
+
+    .ui-throughput-recorder-levels.is-shown {
+        opacity: 1;
+        translate: none;
+        transition:
+            opacity var(--duration-300) var(--ease-default) calc(var(--ui-throughput-recorder-level-delay) + var(--duration-100)),
+            translate var(--duration-400) var(--ease-smooth) calc(var(--ui-throughput-recorder-level-delay) + var(--duration-100));
+    }
+
+    .ui-throughput-recorder-readout {
+        position: absolute;
+        inset: 25%;
+        background: var(--control-gauge-glass-background);
+        box-shadow: var(--control-gauge-glass-shadow);
+        border-radius: var(--border-round);
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        row-gap: 0.1794cqi;
+        text-align: center;
+        white-space: nowrap;
+        pointer-events: none;
+    }
+
+    :is(.ui-throughput-recorder-unit, .ui-throughput-recorder-age) {
+        color: var(--ui-throughput-recorder-label);
+        font-size: max(2.513cqi, var(--font-size-050));
+        font-weight: 600;
+        line-height: 1;
+        letter-spacing: var(--tracking-08em);
+        margin-inline-end: calc(-1 * var(--tracking-08em));
+        text-transform: var(--text-case-label);
+    }
+
+    .ui-throughput-recorder-heading {
+        position: relative;
+    }
+
+    .ui-throughput-recorder-state {
+        position: absolute;
+        inset-inline: 0;
+        inset-block-end: 100%;
+        display: block;
+        inline-size: 5cqi;
+        block-size: 5cqi;
+        margin-inline: auto;
+        margin-block-end: 1.2cqi;
+        color: var(--ui-throughput-recorder-end);
+        opacity: 0;
+        translate: 0 0.6cqi;
+        transition:
+            opacity var(--duration-200) var(--ease-default),
+            translate var(--duration-300) var(--ease-smooth);
+    }
+
+    .ui-throughput-recorder-state > svg {
+        display: block;
+        inline-size: 100%;
+        block-size: 100%;
+    }
+
+    .ui-throughput-recorder.is-held .ui-throughput-recorder-state {
+        opacity: 1;
+        translate: none;
+    }
+
+    .ui-throughput-recorder-value {
+        color: var(--ui-throughput-recorder-ink);
+        font-size: max(12.7457cqi, var(--font-size-075));
+        font-weight: 600;
+        line-height: 1;
+        letter-spacing: var(--tracking-snug);
+        margin-inline-end: calc(-1 * var(--tracking-snug));
+        font-variant-numeric: tabular-nums;
+        text-rendering: geometricprecision;
+        text-shadow: 0 0.1346cqi 0.1795cqi color-mix(in srgb, var(--color-black) 60%, transparent);
+        scale: var(--ui-throughput-recorder-fit);
+        transition: scale var(--duration-300) var(--ease-smooth);
+    }
+
+    .ui-throughput-recorder-unit {
+        display: grid;
+    }
+
+    .ui-throughput-recorder-unit > span {
+        grid-area: 1 / 1;
+        opacity: 0;
+        translate: 0 1.26cqi;
+        transition:
+            translate var(--duration-350) var(--ease-smooth),
+            opacity var(--duration-200) var(--ease-default);
+    }
+
+    .ui-throughput-recorder-unit > span.is-shown {
+        opacity: 1;
+        translate: none;
+    }
+
+    .ui-throughput-recorder-knob {
+        position: absolute;
+        z-index: var(--z-raised);
+        inset-inline: 0;
+        inset-block-start: calc(var(--ui-throughput-recorder-dial-inset) + (100% - 2 * var(--ui-throughput-recorder-dial-inset)) * 0.935);
+        inline-size: 11.577cqi;
+        block-size: 11.577cqi;
+        margin-inline: auto;
+        translate: 0 -50%;
+        padding: 0;
+        border: none;
+        border-radius: var(--border-round);
+        background: none;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    .ui-throughput-recorder-knob::before {
+        content: '';
+        position: absolute;
+        inset: 2.412cqi;
+        border-radius: var(--border-round);
+        background: var(--control-gauge-glass-bottom);
+        box-shadow:
+            inset 0 var(--border-width-1) var(--border-width-2) var(--color-black),
+            0 var(--border-width-1) 0 color-mix(in srgb, var(--color-white) 12%, transparent);
+    }
+
+    .ui-throughput-recorder-glow {
+        position: absolute;
+        inset: 1.447cqi;
+        border-radius: var(--border-round);
+        box-shadow:
+            0 0 0 0.7236cqi color-mix(in srgb, var(--ui-throughput-recorder-end) 70%, transparent),
+            0 0 3.859cqi 0.4824cqi color-mix(in srgb, var(--ui-throughput-recorder-end) 60%, transparent);
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    .ui-throughput-recorder-cap {
+        position: absolute;
+        inset: 3.135cqi;
+        border-radius: var(--border-round);
+        background: var(--control-range-thumb-background);
+        box-shadow: var(--control-range-thumb-shadow);
+        transition: scale var(--duration-150) var(--ease-smooth);
+    }
+
+    .ui-throughput-recorder-cap::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background: var(--color-white);
+        opacity: 0;
+        transition:
+            opacity var(--duration-200) var(--ease-default),
+            background-color var(--duration-200) var(--ease-default);
+    }
+
+    .ui-throughput-recorder-knob:hover .ui-throughput-recorder-cap::after {
+        opacity: 0.1;
+    }
+
+    .ui-throughput-recorder-knob:active .ui-throughput-recorder-cap {
+        scale: 0.88;
+    }
+
+    .ui-throughput-recorder-knob:active .ui-throughput-recorder-cap::after {
+        background: var(--color-black);
+        opacity: 0.15;
+    }
+
+    .ui-throughput-recorder-knob:focus-visible {
+        outline: var(--control-focus-ring-width) solid var(--control-focus-ring-color);
+        outline-offset: 0;
+    }
+}

@@ -32,6 +32,7 @@ class ChartFramePainter {
     readonly #surface: ChartPaintSurface;
     readonly #model: ChartRenderModelUpdater;
     readonly #theme: ChartFramePainterDependencies['theme'];
+    #clearedInteraction: { context: CanvasRenderingContext2D; width: number; height: number } | null = null;
 
     constructor({ scene, redraw, surface, model, theme }: ChartFramePainterDependencies) {
         this.#scene = scene;
@@ -46,7 +47,8 @@ class ChartFramePainter {
         this.#theme.beginFrame();
         try {
             if (this.#surface.ensureSize()) this.#redraw.request({ static: true, data: true, interaction: true });
-            if (this.#redraw.isPending('data') && !this.#redraw.isPending('static')) this.#redraw.request({ static: true });
+            const reuseStatic = this.#redraw.isPending('data') && !this.#redraw.isPending('static');
+            if (reuseStatic) this.#redraw.request({ static: true });
             if (this.#redraw.isPending('static') || this.#redraw.isPending('data')) this.#model.update();
             if (this.#redraw.isPending('static')) {
                 const dimensions = this.#scene.geometry.getChartDimensions();
@@ -56,7 +58,7 @@ class ChartFramePainter {
                     this.#redraw.request({ static: true, data: true, interaction: true });
                     this.#model.update();
                 }
-                renderStaticLayer(this.#scene);
+                renderStaticLayer(this.#scene, reuseStatic);
                 this.#redraw.complete('static');
             }
             if (this.#redraw.isPending('data')) {
@@ -64,12 +66,21 @@ class ChartFramePainter {
                 this.#redraw.complete('data');
             }
             if (this.#redraw.isPending('interaction')) {
-                renderInteractionLayer(this.#scene);
+                this.#paintInteractionLayer();
                 this.#redraw.complete('interaction');
             }
         } finally {
             this.#theme.endFrame();
         }
+    }
+
+    #paintInteractionLayer(): void {
+        const context = this.#scene.surface.contexts.interaction;
+        const { width, height } = this.#scene.geometry.getCanvasSize();
+        const cleared = this.#clearedInteraction;
+        if (context && cleared && cleared.context === context && cleared.width === width && cleared.height === height) return;
+        renderInteractionLayer(this.#scene);
+        this.#clearedInteraction = context && width && height ? { context, width, height } : null;
     }
 }
 

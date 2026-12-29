@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { BasePageDependencies } from '@core/routing/pages/pagetypes/public.ts';
-import { prepareCollectionReveal, releasePreparedCollection } from '@core/collectionpage/revealLifecycle.ts';
 import { bindPageActionDispatcher } from '@core/dom/dataActionBinding.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { signalAborted } from '@core/lifecycle/abortSignals.ts';
@@ -196,17 +195,7 @@ class PluginsPage extends StaticBasePage {
     override async startLiveUpdates(parameters?: JsonObject, context: { signal?: AbortSignal } = {}): Promise<void> {
         await this.#domain.lifecycle.startLiveUpdates({ signal: context.signal });
         await super.startLiveUpdates(parameters, context);
-        await this.#domain.runtime.lifecycleController.startLiveUpdates();
-    }
-
-    override async commitInitialContent(context: { signal?: AbortSignal } = {}): Promise<void> {
-        await prepareCollectionReveal({ pageId: this.pageId, collections: this.#domain.collections, layout: this.#domain.layout, isDestroyed: () => this.isDestroyed }, this.pageHost.getSection(), context.signal ?? null);
-        await super.commitInitialContent(context);
-    }
-
-    override async afterPageReveal(context: { signal?: AbortSignal } = {}): Promise<void> {
-        await super.afterPageReveal(context);
-        releasePreparedCollection(this.pageHost.getSection(), context.signal ?? null);
+        await this.#domain.runtime.lifecycleController.startLiveUpdates(context);
     }
 
     override async onHide(): Promise<void> {

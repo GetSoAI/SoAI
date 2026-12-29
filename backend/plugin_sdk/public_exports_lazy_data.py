@@ -8,9 +8,9 @@ from core.plugins.sdk_public_exports import (
     ERROR_EXPORTS,
     HF_SEARCH_EXPORTS,
     MODEL_ARTIFACT_EXPORTS,
+    MODEL_INSPECTION_IMPORT_MODULES,
     NATIVE_COMPATIBILITY_ASSESSMENT_EXPORTS,
     NATIVE_COMPATIBILITY_EXPORTS,
-    NATIVE_RUNTIME_PROBE_EXPORTS,
     OPENAI_AUDIO_UPLOAD_RESPONSE_EXPORTS,
     OPENAI_EXPORTS,
     OPENAI_PROVIDER_TRANSPORT_EXPORTS,
@@ -22,10 +22,14 @@ from core.plugins.sdk_public_exports import (
     RUNTIME_NETWORK_EXPORTS,
     TRANSFER_FORMAT_EXPORTS,
 )
+from core.plugins.sdk_public_image_exports import (
+    IMAGE_IMPORT_MODULES,
+)
 
 __all__ = ()
 
 LAZY_IMPORT_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    *IMAGE_IMPORT_MODULES,
     ("plugin_sdk.contracts.backend_variant_resources", ("load_backend_variant_options",)),
     ("core.plugins.logo_contract", PLUGIN_LOGO_EXPORTS),
     ("core.plugins.logo_images", ("sanitize_plugin_logo",)),
@@ -37,9 +41,12 @@ LAZY_IMPORT_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("core.config.protocols", ("ConfigProtocol",)),
     (
         "core.errors.backend_lifecycle",
-        ("IpcCancellationCleanupError", "NativeProbeTerminationError"),
+        ("BackendRebootRequired", "IpcCancellationCleanupError", "NativeProbeTerminationError"),
     ),
-    ("core.filesystem.operation_errors", ("build_filesystem_operation_error",)),
+    (
+        "core.filesystem.operation_errors",
+        ("build_filesystem_operation_error", "raise_for_exhausted_storage"),
+    ),
     (
         "plugin_sdk.contracts.native_runtime_probe",
         ("NativeRuntimeProbeResult", "run_native_runtime_probe", "classify_llama_server_probe"),
@@ -66,19 +73,16 @@ LAZY_IMPORT_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "async_isdir",
         ),
     ),
-    (
-        "core.filesystem.hashing",
-        ("calculate_directory_hash", "calculate_file_hash", "calculate_file_hash_sync"),
-    ),
     ("core.files.windows_reparse_points", ("is_windows_reparse_point",)),
     ("core.files.locking", ("guarded_file_lock",)),
     ("core.files.temp_files", ("create_persistent_staging_directory",)),
     (
         "core.concurrency.cancellation_cleanup",
-        ("run_idempotent_current_task_operation",),
+        ("run_idempotent_current_task_operation", "cancellation_cleanup"),
     ),
     ("core.concurrency.deadlines", ("MonotonicDeadline", "deadline_after")),
     ("core.concurrency.joined_thread_call", ("run_joined_thread_call",)),
+    ("core.filesystem.install_tree_sync", ("fsync_install_tree",)),
     ("core.filesystem.size_calculation", ("get_path_size",)),
     ("core.hardware.disk_reservation_records", ("DiskSpaceReservationRequest",)),
     (
@@ -90,18 +94,17 @@ LAZY_IMPORT_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     ("core.models.remote_model_search_payloads", ("normalize_model_search_payload",)),
+    ("core.models.context_window", ("extract_context_window_tokens_from_metadata",)),
     ("core.system.commands", ("run_argv_capture",)),
+    ("core.system.async_process_capture", ("run_argv_capture_async",)),
     ("core.system.native_image_budget", ("NativeImageAllowance", "native_image_allowance")),
-    (
-        "core.system.native_runtime_probes",
-        NATIVE_RUNTIME_PROBE_EXPORTS,
-    ),
     ("core.system.docker_storage.location", ("DockerStorageLocation",)),
     (
         "core.system.docker_storage.resolver",
         ("resolve_docker_storage", "revalidate_docker_storage"),
     ),
     ("core.system.subprocess_env", ("build_minimal_subprocess_env",)),
+    ("core.media.process_runtime", ("resolve_managed_media_executables",)),
     (
         "core.openai.model_output_contract_errors",
         (
@@ -121,15 +124,16 @@ LAZY_IMPORT_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         OPENAI_PROVIDER_TRANSPORT_EXPORTS,
     ),
     ("core.openai.provider_http_errors", ("build_openai_provider_http_error",)),
-    ("core.openai.capability_evidence", ("build_openai_model_capability_profile",)),
+    *MODEL_INSPECTION_IMPORT_MODULES,
     (
         "core.openai.audio_upload_responses",
         OPENAI_AUDIO_UPLOAD_RESPONSE_EXPORTS,
     ),
     ("core.plugins.protocols_instance", ("FilesProtocol",)),
     ("core.tasks.periodic", ("run_periodic_task",)),
-    ("core.types.json", ("JSONDict", "JSONValue")),
+    ("core.types.json", ("JSONDict", "JSONValue", "is_json_dict")),
     ("core.types.dict", ("freeze_json_dict",)),
+    ("core.types.json_value", ("filter_json_mapping_strict",)),
     ("core.types.protocols", ("HttpClientProtocol",)),
     ("plugin_sdk.config", ("Config", "ConfigError")),
     (
@@ -156,6 +160,11 @@ LAZY_IMPORT_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         MODEL_ARTIFACT_EXPORTS,
     ),
     (
+        "plugin_sdk.contracts.artifact_directory",
+        ("collect_artifact_directories", "walk_artifact_directory"),
+    ),
+    ("plugin_sdk.contracts.local_artifact_removal", ("delete_local_model_artifact",)),
+    (
         "plugin_sdk.contracts.repository_artifacts",
         REPOSITORY_ARTIFACT_EXPORTS,
     ),
@@ -173,7 +182,6 @@ LAZY_IMPORT_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         (
             "build_model_variant",
             "normalize_variant_name",
-            "resolve_model_download_required_bytes",
         ),
     ),
     (
@@ -217,6 +225,7 @@ LAZY_IMPORT_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         (
             "LoopbackListenerIdentity",
             "LoopbackListenerResolution",
+            "reconcile_managed_script_processes",
             "resolve_verified_loopback_listener_identity",
             "terminate_verified_loopback_listener",
         ),
@@ -234,6 +243,16 @@ LAZY_IMPORT_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("core.config.gpu_binding", ("gpu_binding_selected_device_ids",)),
     ("core.hardware.native_compatibility", NATIVE_COMPATIBILITY_EXPORTS),
     ("core.hardware.native_execution_devices", ("native_execution_devices_unchanged",)),
+    (
+        "core.plugins.windows_guest_layout",
+        (
+            "windows_guest_command",
+            "windows_guest_directory",
+            "windows_guest_ownership",
+            "windows_guest_retirement_pending",
+            "require_windows_guest_model_storage",
+        ),
+    ),
     ("core.hardware.gpu_inventory_errors", ("require_gpu_discovery_capabilities",)),
     (
         "core.hardware.native_compatibility_assessment",
@@ -253,7 +272,7 @@ LAZY_IMPORT_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("resolve_plugin_backend_root", "safe_join_under_base"),
     ),
     ("plugin_sdk.contracts.tar_zst_extraction", ("async_safe_tar_zst_extractall",)),
-    ("plugin_sdk.contracts.downloads", ("async_stream_download_to_file",)),
+    ("plugin_sdk.contracts.downloads", ("DownloadInterruption", "async_stream_download_to_file")),
     ("core.network.errors", ("HTTPReadUnavailableError",)),
     ("core.network.retryable_reads", ("run_retryable_http_read",)),
     (

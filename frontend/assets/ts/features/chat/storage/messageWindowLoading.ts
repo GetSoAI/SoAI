@@ -4,12 +4,14 @@
 import { serializeConversationMessageWindowRequest } from '@core/api/contracts/webuiConversationRequestContracts.ts';
 import { isAbortError, runWithAbortSignalScope, throwIfAborted } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
+import { comparePersistedMessageCursors } from '@features/chat/message/persistedMessageIdentity.ts';
 import { requireConversationId } from '@features/chat/validation/ids.ts';
-import { parseMessageWindowResponse, parseRunningActivitySnapshot } from '@features/chat/storage/messageWindowPersistence.ts';
+import { ConversationSnapshotChangedError, readSnapshotWindow, requireStableSnapshotWindow } from '@features/chat/storage/conversationSnapshotLoading.ts';
+import { parseMessageWindowResponse, parseRunningActivitySnapshot, type MessageWindowResponse } from '@features/chat/storage/messageWindowPersistence.ts';
 import { computeRunningActivitySnapshot } from '@features/chat/storage/runningActivitySnapshotComputation.ts';
-import { applyWindowToConversation, countPersistedConversationMessages, resolveKnownPersistedMessageCount } from '@features/chat/storage/messageWindowState.ts';
+import { applyWindowToConversation, resolveKnownPersistedMessageCount, resolveRetainedTailBackfill, type RetainedTailBackfill } from '@features/chat/storage/messageWindowState.ts';
 import type { ChatStorageManagerContract } from '@features/chat/storage/managerContracts.ts';
-import type { Conversation, LoadConversationMessagesOptions, MessageWindowDirection } from '@features/chat/storage/storageModels.ts';
+import type { ChatStorageMessageRecord, Conversation, LoadConversationMessagesOptions, MessageWindowDirection } from '@features/chat/storage/storageModels.ts';
 
 type ChatMessageWindowRuntime = Pick<ChatStorageManagerContract, 'api' | 'chatStreamService' | 'errorHandler' | 'isActive' | 'messageWindowRequests' | 'runWithBoundary' | 'state' | 'validateStoredMessageTimestamps'>;
 
@@ -73,6 +75,44 @@ const refreshRunningActivitySnapshotForHydratedWindow = async (manager: ChatMess
     }
 };
 
+const isRetainedTailBackfillComplete = (messageWindow: MessageWindowResponse, backfill: RetainedTailBackfill, backfilledCount: number): boolean => {
+    if (!messageWindow.hasOlder || messageWindow.oldestCursor === null || backfilledCount >= backfill.retainedOlderCount) {
+        return true;
+    }
+    return comparePersistedMessageCursors(messageWindow.oldestCursor, backfill.coverageCursor) <= 0;
+};
+
+const readRetainedTailBackfill = async (manager: ChatMessageWindowRuntime, conversationId: string, tailWindow: MessageWindowResponse, backfill: RetainedTailBackfill, signal: AbortSignal): Promise<MessageWindowResponse> => {
+    let olderMessages: ChatStorageMessageRecord[] = [];
+    let oldestWindow = tailWindow;
+    try {
+        while (!isRetainedTailBackfillComplete(oldestWindow, backfill, olderMessages.length)) {
+            const olderWindow = await readSnapshotWindow(manager, conversationId, oldestWindow.oldestCursor, backfill.retainedOlderCount - olderMessages.length, signal);
+            requireStableSnapshotWindow(tailWindow, olderWindow, oldestWindow.oldestCursor);
+            olderMessages = [...olderWindow.messages, ...olderMessages];
+            oldestWindow = olderWindow;
+        }
+    } catch (error) {
+        const backfillError = ensureError(error);
+        if (isAbortError(backfillError)) {
+            throw backfillError;
+        }
+        if (!(backfillError instanceof ConversationSnapshotChangedError)) {
+            manager.errorHandler?.warn?.('ChatStorageMessageWindowLoading', 'Retained message history backfill failed; applying the tail window only', backfillError);
+        }
+        return tailWindow;
+    }
+    const messages = [...olderMessages, ...tailWindow.messages];
+    return {
+        ...tailWindow,
+        messages,
+        returnedCount: messages.length,
+        loadedCountHint: tailWindow.loadedCountHint + olderMessages.length,
+        oldestCursor: oldestWindow.oldestCursor,
+        hasOlder: oldestWindow.hasOlder
+    };
+};
+
 const loadWindowResponse = async (manager: ChatMessageWindowRuntime, conversationId: string, options: LoadConversationMessagesOptions, direction: MessageWindowDirection): Promise<void> => {
     const controller = manager.messageWindowRequests.resolveWindowController(conversationId, direction);
     await controller.runLatest(async (request) => {
@@ -82,26 +122,34 @@ const loadWindowResponse = async (manager: ChatMessageWindowRuntime, conversatio
             });
         });
         throwIfAborted(options.signal);
-        const currentConversationId = manager.state.getCurrentConversationId();
-        if (!request.isCurrent() || !manager.isActive() || currentConversationId !== conversationId) {
+        const isReadCurrent = (): boolean => request.isCurrent() && manager.isActive() && manager.state.getCurrentConversationId() === conversationId;
+        if (!isReadCurrent()) {
             return null;
         }
-        const readResult = parseMessageWindowResponse(response);
-        if (readResult.convId !== conversationId) {
+        const requestedWindow = parseMessageWindowResponse(response);
+        if (requestedWindow.convId !== conversationId) {
             throw new Error('Message window response conversation id does not match the request');
         }
-        const conversation = manager.state.getConversations().get(conversationId);
-        if (!conversation) {
-            return null;
-        }
-        if (options.isCurrentOperation !== undefined && !options.isCurrentOperation()) {
-            return null;
-        }
         const expectedMessageCount = normalizeExpectedMessageCount(options.expectedMessageCount);
-        if (!isWindowResponseApplicable(conversation, expectedMessageCount, readResult.totalCount, readResult.lastModifiedAtMs, options.force === true, options.allowAuthoritativeCountDecrease === true)) {
+        const resolveApplicableConversation = (messageWindow: MessageWindowResponse): Conversation | null => {
+            const candidate = isReadCurrent() ? manager.state.getConversations().get(conversationId) : undefined;
+            if (candidate === undefined || (options.isCurrentOperation !== undefined && !options.isCurrentOperation())) {
+                return null;
+            }
+            return isWindowResponseApplicable(candidate, expectedMessageCount, messageWindow.totalCount, messageWindow.lastModifiedAtMs, options.force === true, options.allowAuthoritativeCountDecrease === true) ? candidate : null;
+        };
+        const readConversation = resolveApplicableConversation(requestedWindow);
+        if (readConversation === null) {
             return null;
         }
         const replaceLocalAssistantTail = direction === 'tail' && options.allowAuthoritativeCountDecrease === true;
+        const backfill = direction === 'tail' ? resolveRetainedTailBackfill(readConversation, requestedWindow, replaceLocalAssistantTail) : null;
+        const readResult = backfill === null ? requestedWindow : await runWithAbortSignalScope([request.signal, options.signal], async (signal) => await readRetainedTailBackfill(manager, conversationId, requestedWindow, backfill, signal));
+        throwIfAborted(options.signal);
+        const conversation = backfill === null ? readConversation : resolveApplicableConversation(readResult);
+        if (conversation === null) {
+            return null;
+        }
         const previousWindow = options.onApplied ? { ...conversation } : null;
         applyWindowToConversation(manager, conversation, readResult, direction, options.mergeStreamingAssistants !== false, replaceLocalAssistantTail);
         manager.validateStoredMessageTimestamps();
@@ -151,4 +199,4 @@ const refreshRunningActivitySnapshot = async (manager: ChatMessageWindowRuntime,
     }
 };
 
-export { countPersistedConversationMessages, loadConversationMessages, refreshRunningActivitySnapshot };
+export { loadConversationMessages, refreshRunningActivitySnapshot };

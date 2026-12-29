@@ -12,7 +12,7 @@ import { resolveInlineMediaCardReference } from '@features/chat/message/enhancer
 import { replaceInlineMediaCardWithIdentity } from '@features/chat/message/enhancers/inlineMultimediaCardReplacement.ts';
 import { createErrorCard } from '@features/chat/message/enhancers/inlineMultimediaCardsStatus.ts';
 import type { InlineMultimediaPreviewFeedbackRecorder } from '@features/chat/message/enhancers/inlineMultimediaPreviewFeedback.ts';
-import { buildFileExplorerSearchLink } from '@features/chat/message/enhancers/inlineMultimediaUrls.ts';
+import { buildFileExplorerSearchLink } from '@core/fileexplorerbrowser/deepLinks.ts';
 import { readLocalTextPreviews } from '@features/chat/message/enhancers/inlineMultimediaLocalTextPreviewReader.ts';
 import { parseAbsolutePathsResolveResult, resolveAbsolutePathsResultPreviewFailure, type AbsolutePathsResolveResult } from '@features/chat/message/enhancers/inlineMultimediaAbsolutePathResolvePayload.ts';
 import { resolveFileExplorerFolderPreviewsForTargets } from '@features/chat/message/enhancers/inlineMultimediaFileExplorerResolution.ts';
@@ -99,12 +99,12 @@ class InlineMultimediaAbsolutePathCardResolver {
         const [textContentByTarget, folderResolution] = await Promise.all([
             readLocalTextPreviews(textReadTargets, {
                 apiClient: this.#apiClient,
-                resolvePreviewUrl: (target: string): string | null => {
+                resolvePreviewUrl: (target: string) => {
                     const result = resultByPath.get(target) ?? null;
                     if (!result || result.status !== 'ok' || result.type !== 'text' || !result.previewUrl) {
                         return null;
                     }
-                    return result.previewUrl;
+                    return { url: result.previewUrl, path: result.virtualPath };
                 },
                 signal
             }),
@@ -179,7 +179,7 @@ class InlineMultimediaAbsolutePathCardResolver {
                     replaceInlineMediaCardWithIdentity(existingCard, replacement, cardIdentity);
                     continue;
                 }
-                let textPreviewContent: string | null = null;
+                let textPreviewContent: { content: string; truncated: boolean; encoding: string } | null = null;
                 if (effectiveType === 'text') {
                     const textResult = textContentByTarget.get(target) ?? null;
                     if (!textResult) {
@@ -194,7 +194,7 @@ class InlineMultimediaAbsolutePathCardResolver {
                         replaceInlineMediaCardWithIdentity(existingCard, replacement, cardIdentity);
                         continue;
                     }
-                    textPreviewContent = textResult.content;
+                    textPreviewContent = textResult;
                 }
                 const replacement = createResolvedInlineMediaReplacementCard({
                     doc,

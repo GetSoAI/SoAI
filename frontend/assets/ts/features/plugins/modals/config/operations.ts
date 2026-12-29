@@ -10,7 +10,7 @@ import { bindPluginConfigInputListeners } from '@features/plugins/modals/config/
 import { bindPluginGpuBindingSelectorListeners } from '@features/plugins/modals/config/gpuBindingSelector.ts';
 import { PLUGIN_GPU_BINDING_KEY, type PluginGpuBindingSelectorState } from '@features/plugins/modals/config/gpuBindingTypes.ts';
 import { collectConfigFieldElements, collectPluginGpuBindingFieldElements, normalizePluginConfigPayload } from '@features/plugins/modals/config/service.ts';
-import type { ConfigManagerHost, ConfigurationManager, SecurityService } from '@features/plugins/modals/config/types.ts';
+import type { ConfigManagerHost, ConfigurationManager } from '@features/plugins/modals/config/types.ts';
 
 interface LoadPluginConfigContext {
     host: ConfigManagerHost;
@@ -27,7 +27,6 @@ interface InitializePluginConfigChangeTrackerContext {
 interface BindPluginConfigModalListenersContext {
     host: ConfigManagerHost;
     form: HTMLElement;
-    security: SecurityService;
     manager: ConfigurationManager;
     gpuBindingState: PluginGpuBindingSelectorState | null;
     onFieldValueChanged: (key: string) => void;
@@ -101,7 +100,6 @@ const bindPluginConfigModalListeners = (context: BindPluginConfigModalListenersC
         ...bindPluginGpuBindingSelectorListeners({
             host: context.host,
             form: context.form,
-            security: context.security,
             state: context.gpuBindingState,
             manager: context.manager,
             onValueChanged: context.onFieldValueChanged

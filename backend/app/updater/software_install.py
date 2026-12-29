@@ -8,12 +8,7 @@ from collections.abc import Callable
 from functools import partial
 from typing import TYPE_CHECKING
 
-from app.updater.disk_space import require_disk_space_for_update
 from app.updater.download import download_update_file
-from app.updater.install import (
-    calculate_uncompressed_size_bytes,
-    resolve_disk_space_tolerance_bytes,
-)
 from app.updater.release_bundle import PreparedReleaseBundle
 from app.updater.release_manifest_types import ReleaseUpdateArchive
 from app.updater.software_update.activation_state import prepare_update_activation
@@ -43,16 +38,12 @@ from core.errors.exceptions import (
     ValidationError,
 )
 from core.logging.protocols import LoggerProtocol
-from database.migrations.runtime import validate_database_path_for_upgrade
+from database.migrations.runtime import validate_initialized_database_path
 
 if TYPE_CHECKING:
     from core.hardware.protocols_storage import StorageManagerProtocol
 
 __all__ = ("perform_update",)
-
-OPERATION_APPLICATION_UPDATER_PERFORM_UPDATE_DISK_SPACE_CHECK = (
-    "application_updater.perform_update.disk_space_check"
-)
 
 OPERATION_APPLICATION_UPDATER_PERFORM_UPDATE_CLEANUP_DOWNLOADED_ZIP = (
     "application_updater.perform_update.cleanup_downloaded_zip"
@@ -85,7 +76,7 @@ def perform_update(
     try:
         plugins_path = resolve_update_plugins_path(config)
         try:
-            validate_database_path_for_upgrade(config.get_str("DATA.DATABASE.PATHS.SYSTEM_DB"))
+            validate_initialized_database_path(config.get_str("DATA.DATABASE.PATHS.SYSTEM_DB"))
         except (OSError, StateError, ValidationError) as exception:
             log_handled_exception(
                 logger,
@@ -111,6 +102,7 @@ def perform_update(
             timeout=download_timeout,
             temp_path=temp_path,
             max_download_bytes=archive_record.size_bytes,
+            config_path=config_path,
             reservation_provider=reservation_provider,
             suffix=".zip",
             on_progress=partial(report_download_progress, base_path, task_id, report_preparation),
@@ -125,29 +117,6 @@ def perform_update(
             or downloaded_zip.sha256_hex != release_bundle.expected_artifact_sha256
         ):
             logger.error("Downloaded update archive does not match its signed release record.")
-            return False
-        uncompressed_size_bytes = calculate_uncompressed_size_bytes(zip_path, logger)
-        if uncompressed_size_bytes is None:
-            return False
-        tolerance_bytes = resolve_disk_space_tolerance_bytes(config, logger)
-        if tolerance_bytes is None:
-            return False
-        try:
-            require_disk_space_for_update(
-                base_path,
-                uncompressed_size_bytes,
-                tolerance_bytes,
-                operation=OPERATION_APPLICATION_UPDATER_PERFORM_UPDATE_DISK_SPACE_CHECK,
-            )
-        except (InsufficientDiskSpaceError, ValidationError, StateError) as exception:
-            log_handled_exception(
-                logger,
-                exception,
-                message="Update disk space check failed.",
-                operation=OPERATION_APPLICATION_UPDATER_PERFORM_UPDATE_DISK_SPACE_CHECK,
-                level="error",
-            )
-            logger.error("Update aborted due to insufficient disk space.")
             return False
         logger.info("Applying update...")
         if report_preparation:

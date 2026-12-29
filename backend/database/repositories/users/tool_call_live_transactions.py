@@ -8,7 +8,9 @@ from typing import TYPE_CHECKING
 
 from core.database.requests import RecordToolCallLiveEventRequest
 from core.errors.exceptions import StateError, ValidationError
+from core.tool_calls.shell_output_projection import merge_shell_tool_result_json
 from core.tool_calls.status_values import (
+    TOOL_CALL_STATUS_RUNNING,
     is_active_tool_call_status,
     resolve_tool_call_status_rank,
 )
@@ -26,6 +28,7 @@ from database.repositories.users.tool_call_row_mapping import format_tool_call_r
 from database.repositories.users.tool_call_validation import (
     require_non_empty_string_from_row,
     validate_non_negative_integer,
+    validate_optional_string,
     validate_required_epoch_ms_integer,
     validate_status,
     validate_tool_call_write_fields,
@@ -41,7 +44,7 @@ __all__ = ("sync_record_tool_call_live_event",)
 def _load_projection_row(
     conn: sqlite3.Connection,
     request: RecordToolCallLiveEventRequest,
-) -> SQLiteRowDict:
+) -> SQLiteRowDict | None:
     cursor = conn.execute(
         """
         SELECT *
@@ -61,7 +64,7 @@ def _load_projection_row(
         ),
     )
     row = sync_fetch_one_as_dict(cursor)
-    if row is None:
+    if row is None and request.expected_running_storage_id is None:
         raise StateError("Tool live event projection row was not found.")
     return row
 
@@ -120,7 +123,7 @@ def _validate_formatted_live_projection(
 def sync_record_tool_call_live_event(
     conn: sqlite3.Connection,
     request: RecordToolCallLiveEventRequest,
-) -> JSONDict:
+) -> JSONDict | None:
     validated_conv_id = require_non_empty_string_from_row(request.conv_id, "conv_id")
     validated_call_id = require_non_empty_string_from_row(request.call_id, "call_id")
     validated_event_type = require_non_empty_string_from_row(request.event_type, "event_type")
@@ -154,6 +157,29 @@ def sync_record_tool_call_live_event(
     if validated_fields.status is None:
         raise ValidationError("Tool live event status is required.")
     projection_row = _load_projection_row(conn, request)
+    if projection_row is None:
+        return None
+    projection_id = require_non_empty_string_from_row(projection_row.get("id"), "id")
+    current_status = validate_status(
+        require_non_empty_string_from_row(projection_row.get("status"), "status"),
+        operation="live projection update",
+        call_id=validated_call_id,
+    )
+    if request.expected_running_storage_id is not None:
+        if validated_fields.status != TOOL_CALL_STATUS_RUNNING or request.tool_result is None:
+            raise ValidationError("Conditional tool live updates require a running result.")
+        if (
+            projection_id != request.expected_running_storage_id
+            or current_status != TOOL_CALL_STATUS_RUNNING
+        ):
+            return None
+        if projection_row.get("assistant_at_ms") != validated_assistant_at_ms:
+            raise StateError("Conditional tool live update does not match the assistant message.")
+        existing_result = validate_optional_string(projection_row.get("tool_result"), "tool_result")
+        if existing_result == request.tool_result:
+            return None
+        if existing_result is not None:
+            raise StateError("Conditional tool live update conflicts with the running result.")
     validate_live_projection_chronology(
         conn=conn,
         request=request,
@@ -163,18 +189,22 @@ def sync_record_tool_call_live_event(
         model_variant_index=validated_model_variant_index,
     )
     validated_payload_json = build_validated_live_tool_event_payload_json(request.payload_json)
-    projection_id = require_non_empty_string_from_row(projection_row.get("id"), "id")
-    current_status = require_non_empty_string_from_row(projection_row.get("status"), "status")
-    current_status = validate_status(
-        current_status,
-        operation="live projection update",
-        call_id=validated_call_id,
-    )
     current_status_is_active = is_active_tool_call_status(current_status)
     apply_projection_update = current_status_is_active and resolve_tool_call_status_rank(
         validated_fields.status,
     ) >= resolve_tool_call_status_rank(current_status)
     projected_status = validated_fields.status if apply_projection_update else current_status
+    projected_result = (
+        merge_shell_tool_result_json(
+            tool_name=require_non_empty_string_from_row(
+                projection_row.get("tool_name"), "tool_name"
+            ),
+            existing=validate_optional_string(projection_row.get("tool_result"), "tool_result"),
+            incoming=request.tool_result,
+        )
+        if apply_projection_update
+        else None
+    )
     live_sequence = _allocate_live_sequence(conn, request)
     projection_revision = _resolve_projection_revision(projection_row)
     conn.execute(
@@ -237,7 +267,7 @@ def sync_record_tool_call_live_event(
             apply_projection_update,
             projected_status,
             apply_projection_update,
-            request.tool_result,
+            projected_result,
             apply_projection_update,
             validated_fields.error_message,
             apply_projection_update,

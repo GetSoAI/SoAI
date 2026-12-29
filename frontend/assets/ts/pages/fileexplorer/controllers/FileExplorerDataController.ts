@@ -5,23 +5,25 @@ import { subscribeFileExplorerReleaseRecovery } from '@pages/fileexplorer/realti
 import { buildSignalRequestOptions } from '@core/api/requestOptions.ts';
 import { FILE_EXPLORER_SORT_COLUMN_DEFAULT_DIRECTIONS, FILE_EXPLORER_SORT_COLUMNS, sortFileExplorerEntries, type FileExplorerSortColumn } from '@core/fileexplorerbrowser/entrySorting.ts';
 import { DirectoryListingController } from '@core/fileexplorerbrowser/directoryListingController.ts';
+import { FileBrowserBreadcrumbWidget } from '@core/fileexplorerbrowser/breadcrumbWidget.ts';
+import { syncRowSelectionControls } from '@core/fileexplorerbrowser/rowMarkup.ts';
+import { FileBrowserRowsRenderer } from '@core/fileexplorerbrowser/rowsRenderer.ts';
+import type { CollectionRowsReveal } from '@core/collectionpage/rowsReveal.ts';
+import { syncFileBrowserSortIndicators } from '@core/fileexplorerbrowser/sortControl.ts';
+import { renderFileBrowserListingStatus } from '@core/fileexplorerbrowser/tableMarkup.ts';
 import { isFileBrowserImagePreviewMimeType } from '@core/fileexplorerbrowser/mediaClassification.ts';
+import type { FileBrowserReadPayload, DirectoryListingBrowserState, FileBrowserEntry, FileBrowserMetadata } from '@core/fileexplorerbrowser/types.ts';
 import { parseFileBrowserMetadataPayload, parseFileBrowserReadPayload } from '@core/fileexplorerbrowser/payloads.ts';
 import { basenameVirtualPath, parentVirtualPath, resolveAbsolutePath, resolveFileBrowserEnteredPath, toVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
-import type { DirectoryListingBrowserState, FileBrowserEntry, FileBrowserMetadata } from '@core/fileexplorerbrowser/types.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { requireSortableColumn, requireSortableHeaders, resolveNextSortState, updateSortableTableIndicators, type SortDirection } from '@core/ui/tables/sortableTable.ts';
+import { requireSortableColumn, resolveNextSortState, type SortDirection } from '@core/ui/tables/sortableTable.ts';
 import { syncSortControl } from '@core/uiprimitives/sortableList.ts';
-import { renderFileExplorerListingStatus } from '@pages/fileexplorer/rendering/FileExplorerStatusBarWidget.ts';
+import { FILE_EXPLORER_ACTION_CLEAR_HIGHLIGHT, FILE_EXPLORER_ACTION_NAVIGATE_PATH, FILE_EXPLORER_ACTION_PATH_EDIT_START, FILE_EXPLORER_ACTION_ROW_OPEN, FILE_EXPLORER_ACTION_SELECT_ROW } from '@features/fileexplorer/public.ts';
 import { notifyFileExplorerListingFailure, resolveFileExplorerBrowserErrorMessage } from '@pages/fileexplorer/controllers/fileExplorerHttpErrorController.ts';
 import type { FileExplorerRecentUploadController } from '@pages/fileexplorer/controllers/FileExplorerRecentUploadController.ts';
 import { FileExplorerUploadRevealController } from '@pages/fileexplorer/controllers/FileExplorerUploadRevealController.ts';
-import type { FileExplorerRowsRevealController } from '@pages/fileexplorer/controllers/fileExplorerRowsRevealController.ts';
 import { createFileExplorerSortControlDefinition, type FileExplorerSortState } from '@pages/fileexplorer/controllers/page/fileExplorerPageControlsController.ts';
 import type { FileExplorerSelectionModel } from '@pages/fileexplorer/state/FileExplorerSelectionState.ts';
-import { FileExplorerBreadcrumbWidget } from '@pages/fileexplorer/rendering/FileExplorerBreadcrumbWidget.ts';
-import { FileExplorerRowsWidget } from '@pages/fileexplorer/rendering/FileExplorerRowsWidget.ts';
-import { syncRowSelectionControls } from '@pages/fileexplorer/rendering/FileExplorerTableRowsWidget.ts';
 import type { FileExplorerControllerHost, FileExplorerUiRefs } from '@pages/fileexplorer/types.ts';
 import { runAsyncCleanupStepCollectingFailure, runCleanupStepCollectingFailure, throwCollectedCleanupFailures } from '@core/lifecycle/cleanup.ts';
 
@@ -34,8 +36,8 @@ class FileExplorerDataController {
     readonly #selection: FileExplorerSelectionModel;
     readonly #persistSort: (state: FileExplorerSortState) => void;
     readonly #uploadReveal: FileExplorerUploadRevealController;
-    readonly #rowsRenderer: FileExplorerRowsWidget;
-    readonly #breadcrumb: FileExplorerBreadcrumbWidget;
+    readonly #rowsRenderer: FileBrowserRowsRenderer;
+    readonly #breadcrumb: FileBrowserBreadcrumbWidget;
     #currentPath = '/';
     #displayPath = '/';
     #workspacePathResolved: string | null = null;
@@ -50,7 +52,7 @@ class FileExplorerDataController {
     #resetRowsScroll = false;
     #retainRowsDuringReload = false;
 
-    constructor(dependencies: { host: Omit<FileExplorerControllerHost, 'isDirectoryAvailable'>; ui: FileExplorerUiRefs; initialSort: FileExplorerSortState; persistSort: (state: FileExplorerSortState) => void; recentUploads: FileExplorerRecentUploadController; selection: FileExplorerSelectionModel; rowsReveal: FileExplorerRowsRevealController; onStateChanged: (currentPath: string, isLoading: boolean, directoryAvailable: boolean) => void; onRowsCommitted?: (() => void) | undefined }) {
+    constructor(dependencies: { host: Omit<FileExplorerControllerHost, 'isDirectoryAvailable'>; ui: FileExplorerUiRefs; initialSort: FileExplorerSortState; persistSort: (state: FileExplorerSortState) => void; recentUploads: FileExplorerRecentUploadController; selection: FileExplorerSelectionModel; rowsReveal: CollectionRowsReveal; onStateChanged: (currentPath: string, isLoading: boolean, directoryAvailable: boolean) => void; onRowsCommitted?: (() => void) | undefined }) {
         this.#host = dependencies.host;
         this.#ui = dependencies.ui;
         this.#sortColumn = dependencies.initialSort.column;
@@ -76,16 +78,18 @@ class FileExplorerDataController {
             onError: (error) => this.#handleError(error, 'File Explorer data operation failed'),
             onStateChange: (state) => this.#applyBrowserState(state)
         });
-        this.#rowsRenderer = new FileExplorerRowsWidget({
+        this.#rowsRenderer = new FileBrowserRowsRenderer({
             rowsBody: dependencies.ui.rowsBody,
+            actions: { rowOpen: FILE_EXPLORER_ACTION_ROW_OPEN, selectRow: FILE_EXPLORER_ACTION_SELECT_ROW, clearHighlight: FILE_EXPLORER_ACTION_CLEAR_HIGHLIGHT },
+            labels: { parent: i18n.t('fileExplorer.actions.parent'), empty: i18n.t('fileExplorer.status.empty'), loading: i18n.t('fileExplorer.status.loading') },
             getIconSync: dependencies.host.getIconSync,
             isRecentEntry: (entry) => dependencies.recentUploads.isEntryRecent(entry),
-            revealRows: () => dependencies.rowsReveal.reveal(),
+            revealRows: (rows) => dependencies.rowsReveal.reveal(this.#ui.rowsBody, rows),
             armCommittedRows: (rows) => dependencies.rowsReveal.armCommittedRows(rows),
             onCommit: () => this.#handleRowsCommit(dependencies.onRowsCommitted),
             onError: (error) => this.#handleError(error, 'File Explorer row rendering failed')
         });
-        this.#breadcrumb = new FileExplorerBreadcrumbWidget({ container: dependencies.ui.breadcrumb, getIconSync: (name, options) => dependencies.host.getIconSync(name, options) });
+        this.#breadcrumb = new FileBrowserBreadcrumbWidget({ container: dependencies.ui.breadcrumb, actions: { navigatePath: FILE_EXPLORER_ACTION_NAVIGATE_PATH, pathEditStart: FILE_EXPLORER_ACTION_PATH_EDIT_START }, editPathLabel: i18n.t('fileExplorer.actions.editPath'), getIconSync: (name, options) => dependencies.host.getIconSync(name, options) });
         this.#syncSortSelect();
     }
 
@@ -114,6 +118,10 @@ class FileExplorerDataController {
         return this.#displayPath;
     }
 
+    hasListedEntry(path: string | undefined): boolean {
+        return this.#entries.some((entry) => entry.path === path);
+    }
+
     resolveEnteredPath(value: string): string | null {
         return resolveFileBrowserEnteredPath(this.#workspacePathResolved, value);
     }
@@ -126,8 +134,8 @@ class FileExplorerDataController {
             .map((entry) => entry.path);
     }
 
-    async initialize(path: string = '/'): Promise<void> {
-        await this.#browser.initialize(path);
+    async initialize(path: string = '/', signal?: AbortSignal): Promise<void> {
+        await this.#browser.initialize(path, signal);
     }
 
     refreshList(): Promise<boolean> {
@@ -142,8 +150,8 @@ class FileExplorerDataController {
         await this.#browser.navigate(path);
     }
 
-    async search(query: string): Promise<void> {
-        await this.#browser.search(query);
+    async search(query: string, signal?: AbortSignal): Promise<boolean> {
+        return await this.#browser.search(query, signal ? { signal } : {});
     }
 
     async clearSearch(): Promise<void> {
@@ -174,14 +182,13 @@ class FileExplorerDataController {
         return parseFileBrowserMetadataPayload(await this.#host.api.metadata(toVirtualPath(path), buildSignalRequestOptions({ signal })));
     }
 
-    async readPath(path: string): Promise<{ path: string; content: string }> {
-        const parsed = parseFileBrowserReadPayload(await this.#host.api.read(toVirtualPath(path)));
-        return { path: parsed.path, content: parsed.content };
+    async readPath(path: string, signal?: AbortSignal, encoding?: 'windows-1252'): Promise<FileBrowserReadPayload> {
+        return parseFileBrowserReadPayload(await this.#host.api.readPreview(toVirtualPath(path), { ...buildSignalRequestOptions({ signal }), ...(encoding ? { encoding } : {}) }), path);
     }
 
     syncSelectionRows(): void {
         const selectedPaths = new Set(this.#selection.getSelectedPaths());
-        syncRowSelectionControls(this.#ui.rowsBody, selectedPaths);
+        syncRowSelectionControls(this.#ui.rowsBody, selectedPaths, FILE_EXPLORER_ACTION_SELECT_ROW);
         const selectionCount = selectedPaths.size;
         const entryCount = this.#entries.length;
         const selectedEntryCount = this.#entries.filter((entry) => selectedPaths.has(entry.path)).length;
@@ -217,7 +224,7 @@ class FileExplorerDataController {
     }
 
     #applyBrowserState(state: DirectoryListingBrowserState): void {
-        renderFileExplorerListingStatus(this.#ui, state);
+        renderFileBrowserListingStatus(this.#ui, state);
         if (state.isLoading) {
             const samePath = toVirtualPath(state.currentPath) === toVirtualPath(this.#currentPath);
             this.#preservedScrollTop = samePath ? this.#ui.rowsBody.scrollTop : null;
@@ -267,6 +274,7 @@ class FileExplorerDataController {
             entries: this.#isLoading ? [] : sorted,
             currentPath: this.#currentPath,
             isLoading: this.#isLoading,
+            isSearching: this.#query !== '',
             sessionRevision: this.#browser.getState().sessionRevision,
             isLoadingMore: this.#isLoadingMore,
             loadingLabel: this.#loadingLabel(),
@@ -302,13 +310,8 @@ class FileExplorerDataController {
         if (!table) {
             throw new Error('File Explorer table is missing required sortable header scope');
         }
-        updateSortableTableIndicators({
-            headers: requireSortableHeaders(table, 'File Explorer'),
-            activeColumn: this.#sortColumn,
-            activeDirection: this.#sortDirection,
-            host: this.#host
-        });
-        this.#syncSortSelect();
+        const state = { column: this.#sortColumn, direction: this.#sortDirection };
+        syncFileBrowserSortIndicators({ table, contextLabel: 'File Explorer', sortSelect: this.#ui.sortSelect, state, definition: createFileExplorerSortControlDefinition(state), getIconSync: this.#host.getIconSync });
     }
 
     #syncSortSelect(): void {

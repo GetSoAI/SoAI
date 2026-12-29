@@ -31,20 +31,15 @@ def read_provider_conflict_revision(
     normalized_fields: dict[str, SQLiteValue],
     include_same_id: bool,
 ) -> int | None:
-    predicates = ["api_url = ?"]
-    values: list[SQLiteValue] = [normalized_fields["api_url"]]
     canonical_name = normalized_fields.get("canonical_name")
-    if canonical_name is not None:
-        predicates.append("canonical_name = ?")
-        values.append(canonical_name)
-    scoped_conflict = f"(plugin_name = ? AND ({' OR '.join(predicates)}))"
+    if canonical_name is None and not include_same_id:
+        return None
+    scoped_conflict = "(plugin_name = ? AND canonical_name = ?)"
     if include_same_id:
         query = f"SELECT revision FROM models_external_providers WHERE id = ? OR {scoped_conflict}"
-        parameters = [provider_id, plugin_name, *values]
     else:
         query = (
             f"SELECT revision FROM models_external_providers WHERE id != ? AND {scoped_conflict}"
         )
-        parameters = [provider_id, plugin_name, *values]
-    row = connection.execute(query, parameters).fetchone()
+    row = connection.execute(query, (provider_id, plugin_name, canonical_name)).fetchone()
     return row["revision"] if row is not None else None

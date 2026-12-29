@@ -5,6 +5,7 @@ import type { JsonValue } from '@core/types/jsonValues.ts';
 import { MAX_TOOL_OUTPUT_CHARS, appendCappedToolOutput } from '@features/chat/toolOutput.ts';
 import { serializeShellSessionToolResult, tryParseShellSessionToolResult } from '@features/chat/agent/agentShellSessionResultParsing.ts';
 import type { AgentTurnState } from '@core/chat/agentTypes.ts';
+import { mergeShellOutputRanges } from '@core/chat/shellOutputWindow.ts';
 
 const mergeShellSessionToolResults = (existingResult: JsonValue | null | undefined | null, incomingResult: JsonValue | null | undefined | null): JsonValue | null | undefined | null => {
     if (incomingResult === null) {
@@ -21,24 +22,36 @@ const mergeShellSessionToolResults = (existingResult: JsonValue | null | undefin
     if (parsedExisting.sessionId !== parsedIncoming.sessionId) {
         return incomingResult;
     }
-    const output = (() => {
-        if (parsedExisting.output.length > parsedIncoming.output.length) {
+    const modernRange = parsedIncoming.outputWindow ? parsedIncoming.outputRange : (mergeShellOutputRanges(parsedExisting.outputRange, parsedIncoming.outputRange, MAX_TOOL_OUTPUT_CHARS) ?? parsedIncoming.outputRange);
+    const output =
+        modernRange?.output ??
+        (() => {
+            if (parsedExisting.output.length > parsedIncoming.output.length) {
+                return parsedExisting.output;
+            }
+            if (parsedIncoming.output.length > parsedExisting.output.length) {
+                return parsedIncoming.output;
+            }
+            if (parsedIncoming.output.length === MAX_TOOL_OUTPUT_CHARS) {
+                return parsedIncoming.output;
+            }
             return parsedExisting.output;
-        }
-        if (parsedIncoming.output.length > parsedExisting.output.length) {
-            return parsedIncoming.output;
-        }
-        if (parsedIncoming.output.length === MAX_TOOL_OUTPUT_CHARS) {
-            return parsedIncoming.output;
-        }
-        return parsedExisting.output;
-    })();
+        })();
     const exitCode = parsedIncoming.exitCode !== null ? parsedIncoming.exitCode : parsedExisting.exitCode;
     return serializeShellSessionToolResult({
         sessionId: parsedExisting.sessionId,
         output,
-        exitCode
+        outputRange: modernRange ?? null,
+        outputWindow: parsedIncoming.outputWindow ?? (parsedIncoming.outputRange ? null : (parsedExisting.outputWindow ?? null)),
+        exitCode,
+        closed: parsedExisting.closed || parsedIncoming.closed
     });
+};
+
+const SHELL_SESSION_FOLLOW_UP_TOOL_NAMES = new Set(['shell_write_stdin', 'shell_wait']);
+
+const isShellSessionFollowUpToolName = (toolName: string): boolean => {
+    return SHELL_SESSION_FOLLOW_UP_TOOL_NAMES.has(toolName);
 };
 
 const applyWriteStdinResultToShellSession = (turnState: AgentTurnState, inputArguments: { writeResult: JsonValue | null | undefined; sequence: number; startedAtMs: number | null; durationMs: number | null }): void => {
@@ -62,14 +75,14 @@ const applyWriteStdinResultToShellSession = (turnState: AgentTurnState, inputArg
     for (const [iterationIndex, iteration] of turnState.iterations.entries()) {
         for (let toolCallIndex = 0; toolCallIndex < iteration.toolCalls.length; toolCallIndex += 1) {
             const toolCall = iteration.toolCalls[toolCallIndex];
-            if (!toolCall || toolCall.toolName !== 'shell') {
+            if (!toolCall || toolCall.toolName !== 'shell' || toolCall.status !== 'running') {
                 continue;
             }
             const parsedShell = toolCall.result ? tryParseShellSessionToolResult(toolCall.result) : null;
             if (parsedShell === null || parsedShell.sessionId !== sessionId) {
                 continue;
             }
-            if (parsedShell.exitCode !== null) {
+            if (parsedShell.exitCode !== null || parsedShell.closed) {
                 continue;
             }
             const candidate: Candidate = {
@@ -101,17 +114,20 @@ const applyWriteStdinResultToShellSession = (turnState: AgentTurnState, inputArg
         return;
     }
 
-    const mergedOutput = appendCappedToolOutput(parsedShell.output, parsedWrite.output);
+    const outputRange = mergeShellOutputRanges(parsedShell.outputRange, parsedWrite.outputRange, MAX_TOOL_OUTPUT_CHARS) ?? parsedWrite.outputRange;
+    const mergedOutput = outputRange?.output ?? appendCappedToolOutput(parsedShell.output, parsedWrite.output);
     const mergedExitCode = parsedWrite.exitCode;
     selectedToolCall.result = serializeShellSessionToolResult({
         sessionId: sessionId,
         output: mergedOutput,
-        exitCode: mergedExitCode
+        outputRange: outputRange ?? null,
+        exitCode: mergedExitCode,
+        closed: parsedWrite.closed
     });
     selectedToolCall.lastSequence = Math.max(selectedToolCall.lastSequence, inputArguments.sequence);
 
-    if (mergedExitCode !== null) {
-        selectedToolCall.status = 'completed';
+    if (mergedExitCode !== null || parsedWrite.closed) {
+        selectedToolCall.status = parsedWrite.closed ? 'cancelled' : 'completed';
         const shellStartedAtMs = selectedToolCall.startedAtMs;
         if (typeof shellStartedAtMs === 'number' && Number.isFinite(shellStartedAtMs) && inputArguments.startedAtMs !== null && inputArguments.durationMs !== null) {
             const finishedAtMs = inputArguments.startedAtMs + inputArguments.durationMs;
@@ -124,4 +140,4 @@ const applyWriteStdinResultToShellSession = (turnState: AgentTurnState, inputArg
     selectedToolCall.durationMs = null;
 };
 
-export { applyWriteStdinResultToShellSession, mergeShellSessionToolResults };
+export { applyWriteStdinResultToShellSession, isShellSessionFollowUpToolName, mergeShellSessionToolResults };

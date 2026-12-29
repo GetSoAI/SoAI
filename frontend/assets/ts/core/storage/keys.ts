@@ -3,6 +3,7 @@
 
 import { ANIMATION_SPEED_STORAGE_KEY } from '@core/animations/speed.ts';
 import { INTERFACE_SCALE_STORAGE_KEY } from '@core/layout/interfaceScale.ts';
+import { INTERFACE_FONT_STORAGE_KEY } from '@core/theme/interfaceFont.ts';
 
 interface StorageLocalKeys {
     theme: string;
@@ -11,6 +12,7 @@ interface StorageLocalKeys {
     language: string;
     animationSpeed: string;
     interfaceScale: string;
+    interfaceFont: string;
     session: string;
     chat: string;
     logs: string;
@@ -23,6 +25,7 @@ const STORAGE_LOCAL_KEYS: StorageLocalKeys = Object.freeze({
     language: 'soai.ui.language',
     animationSpeed: ANIMATION_SPEED_STORAGE_KEY,
     interfaceScale: INTERFACE_SCALE_STORAGE_KEY,
+    interfaceFont: INTERFACE_FONT_STORAGE_KEY,
     session: 'soai.session',
     chat: 'soai.chat.cache',
     logs: 'soai.logs.preferences'
@@ -30,7 +33,5 @@ const STORAGE_LOCAL_KEYS: StorageLocalKeys = Object.freeze({
 
 const INTERNAL_REMOTE_KEYS: ReadonlySet<string> = new Set(['soai_chat_preferences', 'soai_hardware_prefs', 'soai_page_controls', 'soai_recent_searches', 'soai_session']);
 
-const LOCAL_ONLY_GROUPS: ReadonlySet<string> = Object.freeze(new Set<string>([]));
-
-export { INTERNAL_REMOTE_KEYS, LOCAL_ONLY_GROUPS, STORAGE_LOCAL_KEYS };
+export { INTERNAL_REMOTE_KEYS, STORAGE_LOCAL_KEYS };
 export type { StorageLocalKeys };

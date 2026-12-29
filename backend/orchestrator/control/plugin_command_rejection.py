@@ -46,8 +46,11 @@ async def reject_user_command_if_invalid_state(
             registry=task_registry,
         )
         return True
-    if plugin_locked and not lifecycle.discovery_ownership.is_plugin_locked_by_discovery(
-        plugin_name
+    if (
+        plugin_locked
+        and not lifecycle.shares_lock_with_invocations(plugin_name)
+        and not lifecycle.discovery_ownership.is_plugin_locked_by_discovery(plugin_name)
+        and not _is_locked_by_scheduler_start(orchestrator, plugin_name)
     ):
         _record_locked_rejection(orchestrator, plugin_name=plugin_name, action_name=action_name)
         error_message = (
@@ -74,6 +77,17 @@ async def reject_user_command_if_invalid_state(
         )
         return True
     return False
+
+
+def _is_locked_by_scheduler_start(
+    orchestrator: OrchestratorDependencies,
+    plugin_name: str,
+) -> bool:
+    running_start = orchestrator.scheduler_start_task_tracker.get_running(plugin_name)
+    if running_start is None:
+        return False
+    holder = orchestrator.plugin_manager.lifecycle.describe_plugin_lock_holder(plugin_name)
+    return holder is not None and holder.task_name == running_start.get_name()
 
 
 @cache

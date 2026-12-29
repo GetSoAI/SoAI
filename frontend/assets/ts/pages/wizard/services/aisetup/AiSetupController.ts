@@ -73,7 +73,7 @@ class AiSetupController {
             getSetup: () => this.requireSetup(),
             updateSetup: (update) => this.updateSetup(update),
             getModels: () => this.#models,
-            resolveStarterContextTokens: (item) => this.#resolveStarterContext(item),
+            resolveStarterContextTokens: (item, engineDefaultTokens) => this.#resolveStarterContext(item, engineDefaultTokens),
             refreshModels: () => this.refreshModels(),
             onChange
         });
@@ -233,10 +233,10 @@ class AiSetupController {
         }
     }
 
-    #resolveStarterContext(item: AiSetupModel): number | null {
+    #resolveStarterContext(item: AiSetupModel, engineDefaultTokens: number | null): number | null {
         const entry = findModelCatalogEntry(item.catalogId);
         if (entry === null || this.#facts === null) return null;
-        return resolveStarterContextTokens(entry, this.#facts.hardware, resolveItemEngine(this.#facts, item.pluginName));
+        return resolveStarterContextTokens(entry, this.#facts.hardware, resolveItemEngine(this.#facts, item.pluginName), engineDefaultTokens);
     }
 
     #notifyChange(): void {

@@ -8,7 +8,16 @@ import sqlite3
 from core.validation.epoch import EPOCH_MS_MIN
 from database.sql.script import execute_sql_script
 
-__all__ = ("apply_conversation_inputs_schema",)
+__all__ = ("CHAT_INPUT_INTENT_FINGERPRINT_COLUMN_SQL", "apply_conversation_inputs_schema")
+
+CHAT_INPUT_INTENT_FINGERPRINT_COLUMN_SQL = """
+    chat_intent_fingerprint TEXT CHECK(
+        chat_intent_fingerprint IS NULL OR (
+            length(chat_intent_fingerprint) = 64
+            AND chat_intent_fingerprint NOT GLOB '*[^0-9a-f]*'
+        )
+    )
+"""
 
 
 def build_conversation_inputs_schema_sql() -> str:
@@ -84,6 +93,7 @@ def build_conversation_inputs_schema_sql() -> str:
             regeneration_accepted_revision INTEGER
                 CHECK(regeneration_accepted_revision IS NULL OR regeneration_accepted_revision >= {EPOCH_MS_MIN})
                 CHECK((regeneration_request_json IS NULL) = (regeneration_accepted_revision IS NULL)),
+            {CHAT_INPUT_INTENT_FINGERPRINT_COLUMN_SQL},
             CHECK(input_type != 'prompt' OR model_settings_json IS NOT NULL),
             CHECK(input_type = 'prompt' OR model_settings_json IS NULL),
             CHECK(transport_origin != 'chat' OR (client_id IS NOT NULL AND messaging_ingress_id IS NULL)),

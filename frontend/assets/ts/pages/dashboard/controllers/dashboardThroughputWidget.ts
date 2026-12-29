@@ -1,42 +1,97 @@
 /* SoAI - Dashboard page throughput widget [frontend/assets/ts/pages/dashboard/controllers/dashboardThroughputWidget.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { resolveCheckerboardClass } from '@core/dom/checkerboardAssignment.ts';
+import { StoredCycle, type SelectionStorage } from '@core/storage/storedCycle.ts';
+import { transitionContentElements } from '@core/animations/contentFadeTransition.ts';
 import { narrowHTMLElement } from '@core/dom/narrowElement.ts';
-import { createRingGauge, updateRingGauge } from '@core/ui/icons/ringGauge.ts';
-import { dom } from '@core/dom/dom.ts';
+import { applyTextContent } from '@core/dom/textContent.ts';
+import type { DashboardHost, DashboardTimerControl } from '@core/edition/dashboardContribution.ts';
+import { requirePerformanceNow } from '@core/environment/public.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { formatCompactNumber } from '@core/primitives/compactNumber.ts';
+import type { TrustedHtml } from '@core/security/public.ts';
+import { ClockTicker } from '@core/time/clockTicker.ts';
 import { isFiniteNumber, isObject } from '@core/typeGuards.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
-import { resolveMetricsActiveInferences, resolveMetricsCurrentTokenRate, type Metrics } from '@features/metrics/public.ts';
-import { DashboardWidgetRefreshController } from '@pages/dashboard/controllers/dashboardWidgetRefreshController.ts';
-import type { DashboardHost, DashboardTimerControl } from '@core/edition/dashboardContribution.ts';
+import { createGaugeDial, updateGaugeDial } from '@core/ui/icons/gaugedial/dial.ts';
+import { settleGaugeDial } from '@core/ui/icons/gaugedial/runtime.ts';
+import type { GaugeDial } from '@core/ui/icons/gaugedial/types.ts';
+import { createThroughputRecorder } from '@core/ui/icons/throughputrecorder/recorder.ts';
+import { createThroughputRecorderHistory, recordThroughputRecorderHistory } from '@core/ui/icons/throughputrecorder/series.ts';
+import type { ThroughputRecorder, ThroughputRecorderCopy } from '@core/ui/icons/throughputrecorder/types.ts';
+import { renderSectionButton } from '@core/ui/sectionButton.ts';
+import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
+import type { Metrics } from '@features/metrics/public.ts';
+import { DASHBOARD_ACTION_THROUGHPUT_METRIC_CYCLE, DASHBOARD_ACTION_THROUGHPUT_VIEW_CYCLE, DASHBOARD_THROUGHPUT_METRIC_TOGGLE_ID } from '@pages/dashboard/actions.ts';
+import { THROUGHPUT_METRICS, THROUGHPUT_STATS, resolveThroughputFormatter, resolveThroughputReading, type ThroughputMetric, type ThroughputSample } from '@pages/dashboard/controllers/dashboardThroughputDomain.ts';
+import { updateDashboardControls } from '@pages/dashboard/rendering/titlebar/view.ts';
 
 interface DashboardThroughputControllerDependencies {
     host: DashboardHost;
     timers: DashboardTimerControl;
+    storage: SelectionStorage;
     getMetrics: () => JsonValue;
     isDestroyed: () => boolean;
 }
 
-type ThroughputMetricDatasetName = 'throughputActive' | 'throughputQueueDepth' | 'throughputPendingLoads';
+interface RequestCountSample {
+    time: number;
+    completed: number;
+}
 
-const THROUGHPUT_TICK_INTERVAL_MS = 1000;
-const THROUGHPUT_HALF_SATURATION_RATE = 120;
+type ThroughputView = 'gauge' | 'recorder';
+
+const REQUESTS_WINDOW_MS = 60_000;
+const REQUESTS_MIN_SPAN_MS = 3_000;
+const SECOND_MS = 1000;
 
 const toMetrics = (metrics: JsonValue): Metrics => (isObject(metrics) ? metrics : {});
+
+const RECORDER_COPY: ThroughputRecorderCopy = {
+    getInspectLabel: () => i18n.t('dashboard.sections.throughput.recorder.inspect'),
+    getResetLabel: () => i18n.t('dashboard.sections.throughput.recorder.reset'),
+    getNowLabel: () => i18n.t('dashboard.sections.throughput.recorder.now'),
+    getMissingLabel: () => i18n.t('common.notAvailableShort'),
+    getNoDataLabel: () => i18n.t('common.notAvailable'),
+    formatAge: (seconds) => i18n.t('dashboard.sections.throughput.recorder.secondsAgo', { seconds }),
+    formatEdge: (seconds) => i18n.t('dashboard.sections.throughput.recorder.secondsBefore', { seconds })
+};
+
 class DashboardThroughputController {
     readonly #host: DashboardHost;
     readonly #getMetrics: () => JsonValue;
     readonly #isDestroyed: () => boolean;
-    readonly #ticker: DashboardWidgetRefreshController;
+    readonly #now = requirePerformanceNow();
+    readonly #requestSamples: RequestCountSample[] = [];
+    readonly #history = createThroughputRecorderHistory(THROUGHPUT_METRICS.map((metric) => metric.key));
+    readonly #ticker: ClockTicker;
+    #sample: ThroughputSample | null = null;
+    readonly #metric: StoredCycle<ThroughputMetric>;
+    readonly #view: StoredCycle<ThroughputView>;
+    #dial: GaugeDial | null = null;
+    #recorder: ThroughputRecorder | null = null;
+    #faceHost: HTMLElement | null = null;
 
     constructor(dependencies: DashboardThroughputControllerDependencies) {
         this.#host = dependencies.host;
+        this.#metric = new StoredCycle(dependencies.storage, 'dashboard_throughput_metric', THROUGHPUT_METRICS);
+        this.#view = new StoredCycle(dependencies.storage, 'dashboard_throughput_view', ['gauge', 'recorder']);
         this.#getMetrics = dependencies.getMetrics;
         this.#isDestroyed = dependencies.isDestroyed;
-        this.#ticker = new DashboardWidgetRefreshController({ timers: dependencies.timers, intervalMs: THROUGHPUT_TICK_INTERVAL_MS, onTick: (): void => this.#tick() });
+        this.#ticker = new ClockTicker({
+            timers: {
+                setTimer: (callback, delay, options) => dependencies.timers.setTimer(callback, delay, options),
+                clearTimer: (id) => dependencies.timers.clearTimer(id)
+            },
+            getCadence: () => 'second',
+            onTick: (): void => this.#recordStep()
+        });
+    }
+
+    buildControlsMarkup(): TrustedHtml {
+        const next = this.#metric.next;
+        const label = i18n.t('dashboard.sections.throughput.switchMetric', { next: next.getName() });
+        return renderSectionButton({ id: DASHBOARD_THROUGHPUT_METRIC_TOGGLE_ID, action: DASHBOARD_ACTION_THROUGHPUT_METRIC_CYCLE, label, icon: 'request-distribution-source', pressed: this.#metric.current !== THROUGHPUT_METRICS[0] });
     }
 
     renderSection(): void {
@@ -46,81 +101,136 @@ class DashboardThroughputController {
         const content = this.#host.requireUI('dashboard-throughput-content');
         this.#host.replaceElementContent(content, this.#buildMarkup(), { escape: false });
         this.#host.flushDOMUpdates();
+        this.#mountFace();
         this.#paint();
-        this.#ticker.start();
+        this.#ticker.restart();
+    }
+
+    cycleMetric(): void {
+        if (this.#isDestroyed() || !this.#faceHost) {
+            return;
+        }
+        const metric = this.#metric.advance();
+        const section = this.#host.optionalHTMLElement('.dashboard-section[data-section-id="throughput"] .section-controls');
+        if (section) updateDashboardControls(section, this.buildControlsMarkup());
+        if (!this.#recorder) {
+            this.#transitionFace();
+            return;
+        }
+        this.#recorder.setMetric(metric.key);
+        this.#applySubtitle(metric);
+    }
+
+    cycleView(): void {
+        if (this.#isDestroyed() || !this.#faceHost) {
+            return;
+        }
+        this.#view.advance();
+        this.#transitionFace();
     }
 
     destroy(): void {
         this.#ticker.stop();
+        this.#dial = null;
+        this.#recorder?.destroy();
+        this.#recorder = null;
+        this.#faceHost = null;
+        this.#sample = null;
+        this.#requestSamples.length = 0;
     }
 
     update(): void {
         if (this.#isDestroyed()) {
             return;
         }
-        const metrics = this.#readMetrics();
         this.#paint();
-        if (resolveMetricsCurrentTokenRate(metrics) <= 0) {
-            this.#ticker.stop();
-        }
     }
 
-    #readMetrics(): Metrics {
-        return toMetrics(this.#getMetrics());
+    #transitionFace(): void {
+        const faceHost = this.#faceHost;
+        if (!faceHost) return;
+        transitionContentElements({
+            elements: [faceHost],
+            render: (): void => {
+                this.#mountFace();
+                this.#paintFace(this.#sample ?? this.#readSample());
+                if (this.#dial) settleGaugeDial(this.#dial);
+            }
+        });
     }
 
-    #tick(): void {
-        if (this.#isDestroyed()) {
-            return;
-        }
-        if (resolveMetricsCurrentTokenRate(this.#readMetrics()) <= 0) {
-            this.#paint();
-            this.#ticker.stop();
-        }
+    #readSample(): ThroughputSample {
+        const metrics = toMetrics(this.#getMetrics());
+        const sample = { metrics, requestsPerSecond: this.#observeRequestRate(metrics.director?.requests?.completed) };
+        this.#sample = sample;
+        return sample;
+    }
+
+    #observeRequestRate(completed: number | undefined): number | null {
+        if (!isFiniteNumber(completed)) return null;
+        const time = this.#now();
+        const samples = this.#requestSamples;
+        samples.push({ time, completed });
+        while (samples.length > 2 && time - (samples[1]?.time ?? time) >= REQUESTS_WINDOW_MS) samples.shift();
+        const oldest = samples[0];
+        if (!oldest || time - oldest.time < REQUESTS_MIN_SPAN_MS) return null;
+        return Math.max(0, ((completed - oldest.completed) * 1000) / (time - oldest.time));
+    }
+
+    #recordStep(): void {
+        if (this.#isDestroyed()) return;
+        const sample = this.#sample ?? this.#readSample();
+        const readings = new Map(THROUGHPUT_METRICS.map((metric) => [metric.key, metric.read(sample)]));
+        recordThroughputRecorderHistory(this.#history, readings, Math.floor(Date.now() / SECOND_MS));
+        this.#recorder?.advance();
     }
 
     #buildMarkup(): HTMLElement {
         const wrapper = narrowHTMLElement(this.#host.createElement('div', { className: 'dashboard-throughput' }), 'dashboard throughput wrapper');
-        const shell = narrowHTMLElement(this.#host.createElement('div', { className: 'dashboard-throughput-ring-shell' }), 'dashboard throughput ring shell');
-        const ring = narrowHTMLElement(this.#host.createElement('div', { className: 'dashboard-throughput-ring', dataset: { throughputRing: 'true' } }), 'dashboard throughput ring');
-        const arc = createRingGauge({ className: 'dashboard-throughput-ring-arc', strokeWidth: 11, startAngle: -90, track: true });
-        const face = narrowHTMLElement(this.#host.createElement('div', { className: 'dashboard-throughput-ring-face' }), 'dashboard throughput ring face');
-        const center = narrowHTMLElement(this.#host.createElement('div', { className: 'dashboard-throughput-center' }), 'dashboard throughput center');
-        const value = narrowHTMLElement(this.#host.createElement('div', { className: 'dashboard-throughput-value', dataset: { throughputValue: 'true' } }, '0'), 'dashboard throughput value');
-        const unit = narrowHTMLElement(this.#host.createElement('div', { className: 'dashboard-throughput-unit' }, i18n.t('dashboard.sections.throughput.unit')), 'dashboard throughput unit');
-        center.append(value, unit);
-        ring.append(arc, face, center);
-        shell.appendChild(ring);
-        wrapper.append(shell, this.#buildStats());
+        this.#faceHost = narrowHTMLElement(this.#host.createElement('div', { className: 'dashboard-throughput-dial', 'data-action': DASHBOARD_ACTION_THROUGHPUT_VIEW_CYCLE }), 'dashboard throughput face');
+        wrapper.append(this.#faceHost, this.#buildStats());
         return wrapper;
     }
 
     #buildStats(): HTMLElement {
         const stats = narrowHTMLElement(this.#host.createElement('div', { className: 'dashboard-throughput-stats' }), 'dashboard throughput stats');
-        stats.append(this.#buildMetricRow(`dashboard-throughput-active ${resolveCheckerboardClass(0)}`, 'dashboard-throughput-active-label', 'dashboard-throughput-active-value', i18n.t('dashboard.sections.throughput.active'), 'throughputActive'), this.#buildMetricRow(`dashboard-throughput-detail ${resolveCheckerboardClass(1)}`, 'dashboard-throughput-detail-label', 'dashboard-throughput-detail-value', i18n.t('metrics.cards.systemPerformance.stats.queueDepth'), 'throughputQueueDepth'), this.#buildMetricRow(`dashboard-throughput-detail ${resolveCheckerboardClass(2)}`, 'dashboard-throughput-detail-label', 'dashboard-throughput-detail-value', i18n.t('metrics.cards.systemPerformance.stats.pendingLoads'), 'throughputPendingLoads'));
+        for (const stat of THROUGHPUT_STATS) {
+            const row = narrowHTMLElement(this.#host.createElement('div', { className: 'dashboard-throughput-stat' }), 'dashboard throughput stat');
+            row.append(narrowHTMLElement(this.#host.createElement('div', { className: 'dashboard-throughput-stat-label' }, stat.getLabel()), 'dashboard throughput stat label'), narrowHTMLElement(this.#host.createElement('div', { className: 'dashboard-throughput-stat-value', dataset: { throughputStat: stat.key } }, '0'), 'dashboard throughput stat value'));
+            stats.append(row);
+        }
         return stats;
     }
 
-    #buildMetricRow(rowClassName: string, labelClassName: string, valueClassName: string, labelText: string, datasetName: ThroughputMetricDatasetName): HTMLElement {
-        const row = narrowHTMLElement(this.#host.createElement('div', { className: rowClassName }), 'dashboard throughput metric row');
-        const label = narrowHTMLElement(this.#host.createElement('div', { className: labelClassName }, labelText), 'dashboard throughput metric label');
-        const value = narrowHTMLElement(this.#host.createElement('div', { className: valueClassName, dataset: { [datasetName]: 'true' } }, '0'), 'dashboard throughput metric value');
-        row.append(label, value);
-        return row;
+    #mountFace(): void {
+        const faceHost = this.#faceHost;
+        if (!faceHost) return;
+        const metric = this.#metric.current;
+        this.#dial = null;
+        this.#recorder?.destroy();
+        this.#recorder = null;
+        if (this.#view.current === 'gauge') {
+            const dial = createGaugeDial({ label: metric.getUnit(), format: resolveThroughputFormatter(metric), endAt: metric.endPercent, decimals: metric.decimals });
+            this.#dial = dial;
+            faceHost.replaceChildren(dial.element);
+        } else {
+            const recorder = createThroughputRecorder({ history: this.#history, metrics: THROUGHPUT_METRICS, metric: metric.key, copy: RECORDER_COPY });
+            this.#recorder = recorder;
+            faceHost.replaceChildren(recorder.element);
+        }
+        setTooltipText(faceHost, this.#view.current === 'gauge' ? i18n.t('dashboard.sections.throughput.views.recorder') : i18n.t('dashboard.sections.throughput.views.gauge'));
+        this.#applySubtitle(metric);
     }
 
-    #readActive(metrics: Metrics): number {
-        return resolveMetricsActiveInferences(metrics);
+    #applySubtitle(metric: ThroughputMetric): void {
+        const subtitle = this.#host.optionalHTMLElement('.dashboard-section[data-section-id="throughput"] .section-subtitle');
+        if (subtitle) applyTextContent(subtitle, metric.getSubtitle());
     }
 
-    #readQueueDepth(metrics: Metrics): number {
-        const queueSize = metrics.director?.gauges?.queueSize;
-        return isFiniteNumber(queueSize) ? queueSize : 0;
-    }
-
-    #readPendingLoads(metrics: Metrics): number {
-        const pendingLoads = metrics.director?.gauges?.pendingLoads;
-        return isFiniteNumber(pendingLoads) ? pendingLoads : 0;
+    #paintFace(sample: ThroughputSample): void {
+        if (!this.#dial) return;
+        const metric = this.#metric.current;
+        updateGaugeDial(this.#dial, resolveThroughputReading(metric, metric.read(sample)));
     }
 
     #paint(): void {
@@ -128,31 +238,13 @@ class DashboardThroughputController {
         if (!content) {
             return;
         }
-        const metrics = this.#readMetrics();
-        const currentRate = resolveMetricsCurrentTokenRate(metrics);
-        const valueNode = this.#host.optionalHTMLElement('[data-throughput-value]', content);
-        const ring = this.#host.optionalHTMLElement('[data-throughput-ring]', content);
-        const activeNode = this.#host.optionalHTMLElement('[data-throughput-active]', content);
-        const queueDepthNode = this.#host.optionalHTMLElement('[data-throughput-queue-depth]', content);
-        const pendingLoadsNode = this.#host.optionalHTMLElement('[data-throughput-pending-loads]', content);
-        const rounded = Math.round(currentRate);
-        if (valueNode) {
-            valueNode.textContent = formatCompactNumber(rounded);
-        }
-        if (activeNode) {
-            activeNode.textContent = formatCompactNumber(this.#readActive(metrics));
-        }
-        if (queueDepthNode) {
-            queueDepthNode.textContent = formatCompactNumber(this.#readQueueDepth(metrics));
-        }
-        if (pendingLoadsNode) {
-            pendingLoadsNode.textContent = formatCompactNumber(this.#readPendingLoads(metrics));
-        }
-        if (ring) {
-            const intensity = currentRate / (currentRate + THROUGHPUT_HALF_SATURATION_RATE);
-            const arc = dom.resolve('.dashboard-throughput-ring-arc', ring);
-            if (arc instanceof SVGElement) updateRingGauge(arc, intensity * 100);
-            ring.style.setProperty('--throughput-intensity', intensity.toFixed(3));
+        const sample = this.#readSample();
+        this.#paintFace(sample);
+        for (const stat of THROUGHPUT_STATS) {
+            const node = this.#host.optionalHTMLElement(`[data-throughput-stat="${stat.key}"]`, content);
+            if (node) {
+                applyTextContent(node, formatCompactNumber(stat.read(sample.metrics)));
+            }
         }
     }
 }

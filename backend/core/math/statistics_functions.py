@@ -7,8 +7,10 @@ import math
 import statistics
 from collections.abc import Callable
 from fractions import Fraction
+from sys import float_info
 
 from core.math.errors import MathExpressionError
+from core.math.exact_integers import normalize_dyadic
 from core.math.numeric_operators import ensure_finite_number
 from core.math.real_functions import floating_sign
 from core.validation.integers import is_strict_int
@@ -38,14 +40,34 @@ def _sum(*values: int | float) -> int | float:
 
 def _product(*values: int | float) -> int | float:
     if all(is_strict_int(value) for value in values):
-        return ensure_finite_number(math.prod(values))
-    result = Fraction(1)
-    sign = 1.0
+        if 0 in values:
+            return 0
+        integer_result: int | float = 1
+        for value in values:
+            integer_result = ensure_finite_number(integer_result * value)
+        return integer_result
+    negative = sum(floating_sign(value) < 0 for value in values) % 2
+    sign = -1.0 if negative else 1.0
+    if 0 in values:
+        return math.copysign(0.0, sign)
+
+    exponent = 0
+    odds: list[int] = []
     for value in values:
-        result *= Fraction(value)
-        sign *= floating_sign(value)
+        numerator, denominator = abs(value).as_integer_ratio()
+        odd, shift = normalize_dyadic(numerator, 1 - denominator.bit_length())
+        exponent += shift
+        if odd != 1:
+            odds.append(odd)
+    lower = exponent + sum(odd.bit_length() - 1 for odd in odds)
+    if lower >= float_info.max_exp:
+        raise MathExpressionError("Result is not a finite number")
+    if lower + len(odds) <= float_info.min_exp - float_info.mant_dig - 1:
+        return math.copysign(0.0, sign)
+    magnitude = math.prod(odds)
     try:
-        return float(result) if result else math.copysign(0.0, sign)
+        result = float(magnitude << exponent) if exponent >= 0 else magnitude / (1 << -exponent)
+        return math.copysign(result, sign)
     except OverflowError as exception:
         raise MathExpressionError("Result is not a finite number") from exception
 
@@ -62,7 +84,13 @@ def _median(*values: int | float) -> int | float:
     lower, upper = ordered[middle - 1], ordered[middle]
     if lower == upper == 0:
         return (lower + upper) / 2
-    return float((Fraction(lower) + Fraction(upper)) / 2)
+    average = (Fraction(lower) + Fraction(upper)) / 2
+    try:
+        return float(average)
+    except OverflowError:
+        if average.denominator == 1 and all(is_strict_int(value) for value in values):
+            return ensure_finite_number(average.numerator)
+        raise
 
 
 def _sample_standard_deviation(*values: int | float) -> float:

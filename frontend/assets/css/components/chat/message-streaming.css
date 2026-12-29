@@ -7,6 +7,7 @@
     }
 
     :where(.chat-container) .message-streaming-segments,
+    :where(.chat-container) [data-assistant-text-fragment],
     :where(.chat-container) [data-stream-text='true'][data-stream-text-visible='true'] > [data-stream-text-settled='true'],
     :where(.chat-container) [data-stream-text='true'][data-stream-text-visible='true'] > [data-stream-text-tail='true'] {
         display: contents;
@@ -39,7 +40,7 @@
         border: var(--border-width-1) solid color-mix(in srgb, var(--ui-button-neutral-color) var(--control-button-border-strength), transparent);
         border-radius: var(--border-radius);
         background: var(--ui-button-neutral-bg);
-        color: var(--ui-button-neutral-color);
+        color: var(--ui-button-neutral-text-color);
         max-width: 100%;
         min-width: 12rem;
         transition:
@@ -50,7 +51,7 @@
     :where(.chat-container) .ask-user-option:hover {
         border-color: color-mix(in srgb, var(--ui-button-neutral-color-hover) var(--control-button-border-strength), transparent);
         background: var(--ui-button-neutral-bg-hover);
-        color: var(--ui-button-neutral-color-hover);
+        color: var(--ui-button-neutral-text-color);
     }
 
     :where(.chat-container) .ask-user-option.is-selected {
@@ -100,28 +101,15 @@
         text-align: end;
     }
 
-    @media (prefers-reduced-motion: no-preference) {
-        @keyframes chat-message-deleted-exit {
-            from {
-                opacity: 1;
-                transform: translateY(0);
-                filter: blur(0);
-            }
-            to {
-                opacity: 0;
-                transform: translateY(-8px);
-                filter: blur(2px);
-            }
-        }
-
-        :where(.chat-container) .chat-message.chat-message-deleted-exit > .message-content--deleted > .message-text {
-            pointer-events: none;
-            will-change: transform, opacity, filter;
-            animation: chat-message-deleted-exit var(--duration-250) var(--ease-in) both;
-        }
+    :where(.chat-container) .chat-message[data-presence-atomic] {
+        --presence-exit-duration: var(--duration-250);
+        --presence-exit-ease: var(--ease-in);
+        --presence-scale-from: 1;
+        --presence-blur-from: 2px;
+        --presence-translate-from: 0 -8px;
     }
 
-    :where(.chat-container) .message-text > p {
+    :where(.chat-container) :is(.message-text, .user-message-body) > p {
         margin: 0 0 var(--space-4);
         padding: var(--space-2) var(--space-3);
         display: block;
@@ -129,25 +117,39 @@
         min-height: 1.2em;
     }
 
-    :where(.chat-container) .message-text > p:last-child {
+    :where(.chat-container) :is(.message-text, .user-message-body) > p:last-child {
         margin-bottom: 0;
     }
 
-    :where(.chat-container) .chat-message.user .message-content--deleted > .message-text > p {
-        display: flex;
-        justify-content: flex-end;
+    :where(.chat-container) .message-deletion {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        justify-items: start;
+        gap: var(--space-4);
+        padding: var(--space-2) var(--space-3);
     }
 
-    :where(.chat-container) .message-content--deleted > .message-text > p.message-deleted-actions {
+    :where(.chat-container) .chat-message.user .message-deletion {
+        justify-items: end;
+    }
+
+    :where(.chat-container) .message-deleted-actions {
         display: flex;
         align-items: center;
-        justify-content: flex-start;
         gap: var(--space-3);
+        min-width: 0;
+        max-width: 100%;
     }
 
     :where(.chat-container) .message-deleted-actions > .ui-variant-neutral.ui-button--sm.ui-button {
-        height: var(--icon-button-size);
         min-height: var(--icon-button-size);
+        min-width: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    :where(.chat-container) .message-deleted-actions > .delete-message-now-btn {
+        flex: none;
     }
 
     :where(.chat-container) .chat-message.chat-message--compaction-boundary > .message-content--compaction-boundary > .message-text {

@@ -6,6 +6,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from core.media.built_in_speech_catalog import is_built_in_speech_unavailable
+from core.media.process_runtime import build_managed_media_dependency_unavailable_error
+from core.models.model_info_fields import coerce_plugin_name
 from core.state.health_status import (
     PLUGIN_HEALTH_OPEN,
     PLUGIN_HEALTH_QUARANTINED,
@@ -67,6 +70,10 @@ def get_model_status_message(
         return "Plugin is incompatible with the current SoAI version."
     if provider_backed and status in PROVIDER_BACKED_IGNORED_PLUGIN_STATES:
         return ""
+    if isinstance(status, str) and is_built_in_speech_unavailable(
+        coerce_plugin_name(model_data), status
+    ):
+        return build_managed_media_dependency_unavailable_error("ffmpeg").message
     if not provider_backed and status in [
         PLUGIN_STATE_NOT_DETECTED,
         PLUGIN_STATE_BACKEND_NOT_INSTALLED,

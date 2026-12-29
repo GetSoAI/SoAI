@@ -64,6 +64,7 @@ async def _query_linked_similarity(
     results = await query_chroma_similarity_results(
         rag.storage,
         conv_id=source_conv_id,
+        query=request.parameters.query,
         query_embedding=source_query_embedding,
         top_k=request.parameters.top_k,
         similarity_threshold=request.parameters.similarity_threshold,

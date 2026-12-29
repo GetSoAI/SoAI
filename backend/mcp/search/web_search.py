@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from core.errors.exception_logging import log_handled_exception
 from core.errors.exceptions import ValidationError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.logging.trace import get_logger
 from core.metrics.keyspace_paths_mcp_search import (
     MCP_SEARCH_COUNTER_SEARCHES_BY_PROVIDER,
@@ -19,6 +20,7 @@ from core.metrics.keyspace_paths_mcp_search import (
     MCP_SEARCH_COUNTER_SEARCHES_TOTAL,
     MCP_SEARCH_TIMING_SEARCH_LATENCY_MS,
 )
+from core.network.urls import require_absolute_http_url
 from core.runtime.soai_identifiers import build_soai_id
 from core.tasks.creation import create
 from core.tasks.enums import TaskStatus
@@ -97,16 +99,29 @@ class MCPWebSearch:
             )
         return self._clients[provider]
 
-    def _to_dicts(self, results: list[SearchResult]) -> list[JSONDict]:
-        return [
-            {
-                "title": result.title,
-                "snippet": result.snippet,
-                "url": result.url,
-                "source": result.source,
-            }
-            for result in results
-        ]
+    def _to_dicts(self, provider: str, results: list[SearchResult]) -> list[JSONDict]:
+        usable: list[JSONDict] = []
+        for result in results:
+            try:
+                url = require_absolute_http_url(result.url)
+            except ValidationError:
+                continue
+            usable.append(
+                {
+                    "title": result.title,
+                    "snippet": result.snippet,
+                    "url": url,
+                    "source": result.source,
+                }
+            )
+        dropped = len(results) - len(usable)
+        if dropped:
+            get_logger(LOGGER_NAME).debug(
+                "Dropped %d web search results without an absolute http(s) URL (provider: %s).",
+                dropped,
+                provider,
+            )
+        return usable
 
     async def fetch_url(
         self,
@@ -184,16 +199,7 @@ class MCPWebSearch:
                 )
             else:
                 results = await search_coro
-            if self.metrics is not None:
-                self.metrics.increment_counter(*MCP_SEARCH_COUNTER_SEARCHES_SUCCEEDED)
-            result_dicts = self._to_dicts(results)
-            if task is not None:
-                await complete_task(
-                    self.task_registry,
-                    task.task_id,
-                    result={"count": len(result_dicts)},
-                )
-            return result_dicts
+            result_dicts = self._to_dicts(provider, results)
         except asyncio.CancelledError:
             if task is not None and self.task_registry is not None:
                 try:
@@ -218,12 +224,22 @@ class MCPWebSearch:
                         level="debug",
                     )
             raise
-        except RECOVERABLE_EXCEPTIONS as exception:
+        except HANDLED_RUNTIME_EXCEPTIONS as exception:
             if self.metrics is not None:
                 self.metrics.increment_counter(*MCP_SEARCH_COUNTER_SEARCHES_FAILED)
             if task is not None:
-                await fail_task(self.task_registry, task.task_id, str(exception))
+                await fail_task(self.task_registry, task.task_id, exception)
             raise
+        else:
+            if self.metrics is not None:
+                self.metrics.increment_counter(*MCP_SEARCH_COUNTER_SEARCHES_SUCCEEDED)
+            if task is not None:
+                await complete_task(
+                    self.task_registry,
+                    task.task_id,
+                    result={"count": len(result_dicts)},
+                )
+            return result_dicts
         finally:
             if self.metrics is not None:
                 self.metrics.record_timing(

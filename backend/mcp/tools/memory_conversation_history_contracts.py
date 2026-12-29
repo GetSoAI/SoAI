@@ -69,8 +69,8 @@ def normalize_action(action_raw: JSONValue) -> str:
     if not isinstance(action_raw, str):
         raise ValidationError("action must be a string.")
     normalized = action_raw.strip().lower()
-    if normalized not in {"list", "search", "read"}:
-        raise ValidationError("action must be one of: list, search, read.")
+    if normalized not in {"list", "search", "read", "tool_result"}:
+        raise ValidationError("action must be one of: list, search, read, tool_result.")
     return normalized
 
 

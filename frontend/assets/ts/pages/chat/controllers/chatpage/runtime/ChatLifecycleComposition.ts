@@ -61,8 +61,8 @@ const composeChatLifecycle = (composition: ChatLifecycleComposition, logger: Mod
     return new ChatPageLifecycleController(
         {
             composer: sessions.composer,
-            find: sessions.find,
             composerSurface: domain.composerSurface,
+            feedback: page.feedback,
             configurationSession: sessions.configuration,
             controllerInitialization: {
                 ensureInitialized: () => controllerRuntime.initialization.ensureInitialized(controllerRuntime.messageSending),
@@ -70,7 +70,7 @@ const composeChatLifecycle = (composition: ChatLifecycleComposition, logger: Mod
                 requireActionHost: () => controllerRuntime.initialization.requireActionHost(),
                 dispose: () => controllerRuntime.initialization.dispose()
             },
-            conversationRuntime: domain.conversationRuntime,
+            conversation: { runtime: domain.conversationRuntime, find: sessions.find },
             conversationState: domain.conversationState,
             conversationToolbarSession: sessions.toolbar,
             conversationView: sessions.conversationView,

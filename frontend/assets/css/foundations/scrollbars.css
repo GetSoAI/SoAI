@@ -2,13 +2,54 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer foundations {
+    @property --control-scrollbar-track-color {
+        syntax: '<color>';
+        inherits: false;
+        initial-value: transparent;
+    }
+
+    @property --control-scrollbar-hover-progress {
+        syntax: '<number>';
+        inherits: false;
+        initial-value: 0;
+    }
+
+    @property --ui-scrollbar-inline-size {
+        syntax: '<length>';
+        inherits: true;
+        initial-value: 0;
+    }
+
+    @property --ui-scrollbar-overlay-inline-size {
+        syntax: '<length>';
+        inherits: true;
+        initial-value: 0;
+    }
+
     :root {
-        --ui-scrollbar-inline-size: 8px;
+        --control-scrollbar-thumb-color: var(--text-tertiary);
+        --control-scrollbar-track-surface: var(--glass-surface-light);
+        --control-scrollbar-track-hover-strength: 8%;
+        --ui-scrollbar-inline-size: var(--control-scrollbar-overlay-inline-size);
+        --control-scrollbar-overlay-inline-size: 8px;
+        --ui-scrollbar-overlay-inline-size: 0;
+        --ui-scrollbar-hole-inline-size: calc(var(--ui-scrollbar-inline-size) + var(--ui-scrollbar-overlay-inline-size));
+    }
+
+    :root[data-scrollbar-type='overlay'] {
+        --ui-scrollbar-overlay-inline-size: var(--control-scrollbar-overlay-inline-size);
     }
 
     :where(*) {
-        scrollbar-color: var(--border-color) var(--glass-surface-light);
+        --control-scrollbar-track-color: color-mix(in srgb, var(--control-scrollbar-track-surface), var(--control-scrollbar-thumb-color) calc(var(--control-scrollbar-hover-progress) * var(--control-scrollbar-track-hover-strength)));
+
+        scrollbar-color: var(--control-scrollbar-thumb-color) var(--control-scrollbar-track-color);
         scrollbar-width: thin;
+        transition: var(--transition-scrollbar-track);
+    }
+
+    :where(*:hover) {
+        --control-scrollbar-hover-progress: 1;
     }
 
     .ui-scrollbar-probe {
@@ -18,30 +59,8 @@
         inline-size: 100px;
         block-size: 100px;
         overflow-y: scroll;
+        scrollbar-gutter: stable;
         visibility: hidden;
         pointer-events: none;
-    }
-
-    ::-webkit-scrollbar {
-        width: var(--ui-scrollbar-inline-size);
-        height: var(--ui-scrollbar-inline-size);
-    }
-
-    ::-webkit-scrollbar-track {
-        background: var(--glass-surface-light);
-        border-radius: var(--border-radius);
-    }
-
-    .page-scrollable::-webkit-scrollbar-track {
-        background: transparent;
-    }
-
-    ::-webkit-scrollbar-thumb {
-        background: var(--border-color);
-        border-radius: var(--border-radius);
-    }
-
-    ::-webkit-scrollbar-thumb:hover {
-        background: var(--text-tertiary);
     }
 }

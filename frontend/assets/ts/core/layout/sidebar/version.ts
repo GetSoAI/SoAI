@@ -2,16 +2,15 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
-import { getBranding } from '@core/branding/public.ts';
 import { requireConnectionStatus, type ConnectionEvent } from '@core/connectionstatus/public.ts';
 import { dom } from '@core/dom/dom.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { isFunction, isObject } from '@core/typeGuards.ts';
-import { requestWebSocketSnapshotRecord } from '@core/websocketclient/snapshotPayload.ts';
+import { getApiClient } from '@core/api/service.ts';
+import { LifecycleScope } from '@core/lifecycle/lifecycleScope.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { ARIA_HIDDEN_ATTR, STYLE_OPACITY } from '@core/layout/sidebar/dom.ts';
 import { extractSidebarVersionFromSystemInfo, normalizeSidebarVersionValue } from '@core/layout/sidebar/mappers.ts';
-import { decodeSystemInfo } from '@core/api/contracts/systemContracts.ts';
 
 type SidebarVersionDomRefKey = 'logoLarge' | 'logoSmall' | 'versionSmall' | 'versionLarge';
 
@@ -22,6 +21,7 @@ interface SidebarVersionHost {
 
 class SidebarVersionController {
     readonly #host: SidebarVersionHost;
+    readonly #sourcesScope = new LifecycleScope();
 
     #systemVersion: string | null = null;
     #versionTask: Promise<void> | null = null;
@@ -32,6 +32,7 @@ class SidebarVersionController {
     }
 
     destroy(): void {
+        this.#sourcesScope.abort('sidebar-version-destroyed');
         this.clearSystemInfoSubscription();
         this.#versionTask = null;
         this.#systemVersion = null;
@@ -44,29 +45,21 @@ class SidebarVersionController {
             if (element) {
                 dom.setData(element, 'visible', String(visible));
                 dom.setAttribute(element, ARIA_HIDDEN_ATTR, String(!visible));
-                dom.setStyle(element, STYLE_OPACITY, visible ? '1' : '0');
             }
         };
 
         updateVisibility(this.#host.getDomRef('logoLarge'), !smallMode);
         updateVisibility(this.#host.getDomRef('logoSmall'), smallMode);
 
-        const logoLarge = this.#host.getDomRef('logoLarge');
-        if (logoLarge instanceof HTMLImageElement) {
-            getBranding().updateLogoElement(logoLarge, 'ui');
-        }
-        const logoSmall = this.#host.getDomRef('logoSmall');
-        if (logoSmall instanceof HTMLImageElement) {
-            getBranding().updateLogoElement(logoSmall, 'small');
-        }
-
         this.updateVersionVisibility(smallMode);
     }
 
     async initializeSources(): Promise<void> {
         if (this.#versionTask) return this.#versionTask;
+        this.clearSystemInfoSubscription();
+        const lifetime = this.#sourcesScope.begin('sidebar-version-refresh');
         const task = (async (): Promise<void> => {
-            await Promise.allSettled([this.fetchVersionFromAPI(), this.setupSystemInfoListener()]);
+            await Promise.allSettled([this.#fetchVersion(lifetime.signal), this.#setupSystemInfoListener(lifetime.signal)]);
         })();
         terminateHandledPromise(
             task.finally(() => {
@@ -77,32 +70,35 @@ class SidebarVersionController {
         return task;
     }
 
-    async fetchVersionFromAPI(): Promise<void> {
+    async #fetchVersion(signal: AbortSignal): Promise<void> {
         try {
-            const info = await requestWebSocketSnapshotRecord('system.info');
-            this.applySystemVersion(decodeSystemInfo(info).soaiVersion);
+            const health = await getApiClient().system.health({ signal });
+            if (signal.aborted) return;
+            this.applySystemVersion(health.version);
         } catch (error) {
+            if (signal.aborted) return;
             const runtimeError = ensureError(error);
             errorHandler.debug('Sidebar', 'Version fetch failed', runtimeError);
         }
     }
 
-    async setupSystemInfoListener(): Promise<void> {
+    async #setupSystemInfoListener(signal: AbortSignal): Promise<void> {
         if (this.#systemInfoUnsubscribe) return;
         try {
             const connectionStatus = requireConnectionStatus();
             if (!isFunction(connectionStatus.subscribe)) return;
             const handler = (eventValue: ConnectionEvent): void => {
-                if (isObject(eventValue.systemInfo)) {
+                if (!signal.aborted && isObject(eventValue.systemInfo)) {
                     this.applySystemVersion(extractSidebarVersionFromSystemInfo(eventValue.systemInfo));
                 }
             };
             const unsubscribe = connectionStatus.subscribe(handler, { emitCurrent: true });
             if (isFunction(unsubscribe)) {
-                this.#systemInfoUnsubscribe = unsubscribe;
+                if (signal.aborted) unsubscribe();
+                else this.#systemInfoUnsubscribe = unsubscribe;
             }
 
-            if (isFunction(connectionStatus.getSnapshot)) {
+            if (!signal.aborted && isFunction(connectionStatus.getSnapshot)) {
                 const snapshot = connectionStatus.getSnapshot();
                 if (snapshot !== null && isObject(snapshot.systemInfo)) {
                     this.applySystemVersion(extractSidebarVersionFromSystemInfo(snapshot.systemInfo));

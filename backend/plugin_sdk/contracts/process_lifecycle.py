@@ -18,6 +18,7 @@ from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.platform.os import is_windows
+from core.system.async_process_spawning import wait_for_async_process_exit
 from plugin_sdk.contracts.process_group_termination import terminate_remaining_process_group
 from plugin_sdk.contracts.windows_process_termination import terminate_windows_process_tree
 
@@ -186,24 +187,36 @@ async def terminate_managed_process(
             operation=OPERATION_PLUGIN_SDK_CONTRACTS_PROCESS_LIFECYCLE_TERMINATE_MANAGED_PROCESS,
         )
     finally:
-        if owned_process_group_id is not None:
-            process_group_terminated = await uncancel_and_wait(
-                terminate_remaining_process_group(
-                    owned_process_group_id,
+        try:
+            if owned_process_group_id is not None:
+                process_group_terminated = await uncancel_and_wait(
+                    terminate_remaining_process_group(
+                        owned_process_group_id,
+                        logger=logger,
+                        plugin_label=plugin_label,
+                        operation=OPERATION_PLUGIN_SDK_CONTRACTS_PROCESS_LIFECYCLE_TERMINATE_MANAGED_PROCESS,
+                        timeout_sec=kill_wait_sec,
+                    ),
+                )
+            if terminated and process.returncode is None:
+                try:
+                    await uncancel_and_wait(
+                        wait_for_async_process_exit(process, timeout_sec=kill_wait_sec)
+                    )
+                except TimeoutError:
+                    terminated = False
+                    logger.warning(
+                        "Exit of %s process %s could not be confirmed.", plugin_label, pid
+                    )
+        finally:
+            await uncancel_and_wait(
+                _cleanup_process_resources(
                     logger=logger,
                     plugin_label=plugin_label,
-                    operation=OPERATION_PLUGIN_SDK_CONTRACTS_PROCESS_LIFECYCLE_TERMINATE_MANAGED_PROCESS,
-                    timeout_sec=kill_wait_sec,
+                    log_consumer_tasks=log_consumer_tasks,
+                    log_file_handle=log_file_handle,
                 ),
             )
-        await uncancel_and_wait(
-            _cleanup_process_resources(
-                logger=logger,
-                plugin_label=plugin_label,
-                log_consumer_tasks=log_consumer_tasks,
-                log_file_handle=log_file_handle,
-            ),
-        )
     return (terminated or process.returncode is not None) and process_group_terminated
 
 

@@ -4,7 +4,7 @@
 import { i18n } from '@core/i18n/index.ts';
 import { SOAI_WEBSITE_URL } from '@core/ui/branding/pageBranding.ts';
 import { renderSecretInputControl, resolveSecretInputType } from '@core/ui/secretInput.ts';
-import { LOGIN_ACTION_OPEN_DOCUMENTATION, LOGIN_ACTION_SUBMIT } from '@pages/login/actions.ts';
+import { LOGIN_ACTION_SUBMIT } from '@pages/login/actions.ts';
 
 interface Sanitizer {
     html(value: string): string;
@@ -25,7 +25,7 @@ export const renderLoginPageView = (dependencies: { sanitizer: Sanitizer }): str
     const helpTextEscaped = sanitizer.html(i18n.t('login.helpText', { documentationLink: documentationLinkPlaceholder }));
     const documentationLabel = sanitizer.html(i18n.t('login.helpTextDocumentationLabel'));
     const documentationHref = sanitizer.attribute(`${SOAI_WEBSITE_URL}/documentation`);
-    const documentationLink = `<a class="login-help-link" href="${documentationHref}" data-action="${LOGIN_ACTION_OPEN_DOCUMENTATION}" rel="noopener noreferrer">${documentationLabel}</a>`;
+    const documentationLink = `<a class="external-link-confirmation" href="${documentationHref}" data-external-link-type="about-documentation" rel="noopener noreferrer">${documentationLabel}</a>`;
     const helpText = helpTextEscaped.replace(documentationLinkPlaceholder, documentationLink);
 
     return `
@@ -40,12 +40,12 @@ export const renderLoginPageView = (dependencies: { sanitizer: Sanitizer }): str
 
                     <form id="login-form" class="login-form" method="post">
                         <div class="form-group">
-                            <label for="username">${usernameLabel}</label>
+                            <label class="ui-form-field-label" for="username">${usernameLabel}</label>
                             <input dir="ltr" type="text" id="username" name="username" required autocomplete="username"
                                    class="form-input" placeholder="${usernamePlaceholder}">
                         </div>
                         <div class="form-group" id="password-section">
-                            <label for="password">${passwordLabel}</label>
+                            <label class="ui-form-field-label" for="password">${passwordLabel}</label>
                             ${renderSecretInputControl({ inputId: 'password', inputMarkup: passwordInput })}
                         </div>
 
@@ -53,7 +53,7 @@ export const renderLoginPageView = (dependencies: { sanitizer: Sanitizer }): str
                             <span id="login-button-text">${sanitizer.html(i18n.t('login.signInButton'))}</span>
                         </button>
 
-                        <div id="login-error" class="form-disclaimer form-disclaimer-error u-hidden"></div>
+                        <div id="login-error" class="form-disclaimer form-disclaimer-error u-hidden" role="alert"></div>
                     </form>
 
                     <div class="login-footer">

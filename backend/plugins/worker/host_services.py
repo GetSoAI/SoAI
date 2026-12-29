@@ -135,10 +135,14 @@ class WorkerModelRegistryAdapter:
         provider_id: str,
         status: str,
         error: str | None = None,
+        expected_configuration_fingerprint: str | None = None,
     ) -> None:
+        payload: JSONDict = {"provider_id": provider_id, "status": status, "error": error}
+        if expected_configuration_fingerprint is not None:
+            payload["expected_configuration_fingerprint"] = expected_configuration_fingerprint
         await self._request(
             "model_registry.update_provider_status",
-            {"provider_id": provider_id, "status": status, "error": error},
+            payload,
         )
 
     async def upsert_plugin_managed_provider(

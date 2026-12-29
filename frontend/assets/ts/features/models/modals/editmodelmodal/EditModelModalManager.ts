@@ -8,7 +8,7 @@ import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { LifecycleScope } from '@core/lifecycle/lifecycleScope.ts';
 import { modalUiSelector } from '@core/modals/uiIds.ts';
-import { resolveModelSourceName } from '@core/models/modelIdentity.ts';
+import { resolveModelPluginName, resolveModelSourceName } from '@core/models/modelIdentity.ts';
 import { toTrimmedStringOrNull } from '@core/normalize.ts';
 import type { FieldStateTracker } from '@core/forms/fieldStateTracker.ts';
 import type { SaveController } from '@core/save/public.ts';
@@ -188,7 +188,8 @@ class EditModelModalManager {
         if (!this.#capabilityState || this.#save?.isSaving() || toggle.dataset['toggleLocked'] === 'true' || toggle.getAttribute('aria-disabled') === 'true' || toggle.dataset['busy'] === 'true') {
             return;
         }
-        applyOpenAICapabilityToggleRequest(toggle, this.#capabilityState);
+        const model = this.#requireSelectedModel('EditModelModalManager capability change');
+        applyOpenAICapabilityToggleRequest(toggle, this.#capabilityState, { model, plugin: this.#host.operations.findPluginRecord(resolveModelPluginName(model)), manifest: this.#host.operations.getCapabilityManifest() });
         this.#renderModalState(modalRoot);
         this.#save?.notifyChanged();
     }
@@ -315,4 +316,3 @@ class EditModelModalManager {
 }
 
 export { EditModelModalManager };
-export type { EditModelModalHost };

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
@@ -16,15 +17,22 @@ from core.files.content_types import (
     normalize_content_type,
 )
 from core.media_preview.media_preview_settings import MediaPreviewSettings
+from core.network.errors import (
+    HTTPDownloadRedirectError,
+    HTTPDownloadTooManyRedirectsError,
+    HTTPReadUnavailableError,
+)
 from core.network.http_block_detection import (
     BlockedHTTPResponse,
     detect_blocked_http_response,
 )
+from core.network.http_download_metadata import read_http_download_response_metadata
 from core.network.http_transport import build_pinned_host_extensions
 from core.network.outbound_http_profiles import (
     DEFAULT_BROWSER_ACCEPT_LANGUAGE,
     DEFAULT_BROWSER_DOCUMENT_USER_AGENTS,
     build_browser_document_headers,
+    build_default_browser_asset_headers,
 )
 from core.network.redirect_headers import resolve_redirect_url
 from webui.manager.media_preview_remote_policy import RemoteMediaPolicy
@@ -45,6 +53,7 @@ class BoundedFetchResult:
     content_type: str
     payload_bytes: bytes
     blocked_response: BlockedHTTPResponse | None
+    truncated: bool = False
 
 
 class BoundedMediaFetcher:
@@ -85,6 +94,30 @@ class BoundedMediaFetcher:
             return blocked_result
         raise ValidationError("No browser request profiles were available.")
 
+    async def fetch_public_asset(
+        self,
+        http_client: httpx2.AsyncClient,
+        url: str,
+        runtime_flags: RuntimeFlagsViewProtocol,
+        *,
+        validate_url: Callable[[httpx2.URL], Awaitable[tuple[str, ...]]],
+        max_bytes: int,
+        timeout: float,
+        accept: str,
+    ) -> BoundedFetchResult:
+        headers = build_default_browser_asset_headers()
+        headers.update({"Accept": accept, "Accept-Encoding": "identity"})
+        return await self._fetch_with_headers(
+            http_client=http_client,
+            url=url,
+            runtime_flags=runtime_flags,
+            max_bytes=max_bytes,
+            timeout=timeout,
+            headers=headers,
+            source="webui favicon",
+            validate_public_url=validate_url,
+        )
+
     def _build_request_profiles(self, headers: dict[str, str]) -> tuple[dict[str, str], ...]:
         accept = self._resolve_header_value(headers, "Accept", default_value="*/*")
         accept_language = self._resolve_header_value(
@@ -113,17 +146,29 @@ class BoundedMediaFetcher:
         timeout: float,
         headers: dict[str, str],
         source: str,
+        validate_public_url: Callable[[httpx2.URL], Awaitable[tuple[str, ...]]] | None = None,
     ) -> BoundedFetchResult:
         current = url
         redirected = False
-        for _ in range(self._settings.max_redirects + 1):
-            pinned_host = await self._policy.enforce(runtime_flags, current, source=source)
-            request_extensions: dict[str, str] | None = None
-            if pinned_host:
+        redirect_limit = self._settings.max_redirects
+        if validate_public_url is not None:
+            redirect_limit = min(3, redirect_limit)
+        for _ in range(redirect_limit + 1):
+            original_host: str | None
+            if validate_public_url is not None:
+                request_url = httpx2.URL(current)
+                addresses = await validate_public_url(request_url)
+                original_host = request_url.host
+            else:
+                addresses = await self._policy.resolve_addresses(
+                    runtime_flags, current, source=source
+                )
                 original_host = urlparse(current).hostname
+            request_extensions: dict[str, str] | None = None
+            if addresses:
                 if not original_host:
                     raise ValidationError("URL must include a hostname.")
-                request_extensions = build_pinned_host_extensions(pinned_host, original_host)
+                request_extensions = build_pinned_host_extensions(addresses, original_host)
             async with http_client.stream(
                 "GET",
                 current,
@@ -132,12 +177,45 @@ class BoundedMediaFetcher:
                 timeout=timeout,
                 extensions=request_extensions,
             ) as response:
-                next_url = resolve_redirect_url(response, current)
+                try:
+                    next_url = resolve_redirect_url(response, current)
+                except (ValidationError, ValueError) as exception:
+                    if validate_public_url is None:
+                        raise
+                    raise HTTPDownloadRedirectError(
+                        "Remote asset returned an invalid redirect."
+                    ) from exception
                 if next_url is not None:
                     current = next_url
                     redirected = True
                     continue
                 content_type = str(response.headers.get("Content-Type") or "").strip()
+                if validate_public_url is not None:
+                    response.raise_for_status()
+                    if response.status_code != 200 or response.headers.get("Content-Range"):
+                        raise HTTPReadUnavailableError("Remote asset response was incomplete.")
+                    if (
+                        response.headers.get("Content-Encoding", "identity").strip().lower()
+                        != "identity"
+                    ):
+                        raise HTTPReadUnavailableError(
+                            "Remote asset response used unsupported content encoding."
+                        )
+                    payload = await self._read_chunks(response.aiter_raw(), max_bytes + 1)
+                    metadata = read_http_download_response_metadata(
+                        response.headers, max_bytes=None
+                    )
+                    truncated = len(payload) > max_bytes
+                    if not truncated and metadata.declared_content_length not in (
+                        None,
+                        len(payload),
+                    ):
+                        raise HTTPReadUnavailableError(
+                            "Remote asset response length did not match its header."
+                        )
+                    return BoundedFetchResult(
+                        current, 200, content_type, payload[:max_bytes], None, truncated
+                    )
                 payload_bytes = await self._read_payload(response=response, max_bytes=max_bytes)
                 if response.status_code in (404, 410):
                     raise NotFoundError(
@@ -159,12 +237,17 @@ class BoundedMediaFetcher:
                     payload_bytes=payload_bytes,
                     blocked_response=blocked_response,
                 )
-        raise ValidationError(f"Too many redirects (>{self._settings.max_redirects}).")
+        if validate_public_url is not None:
+            raise HTTPDownloadTooManyRedirectsError(f"Too many redirects (>{redirect_limit}).")
+        raise ValidationError(f"Too many redirects (>{redirect_limit}).")
 
     async def _read_payload(self, *, response: httpx2.Response, max_bytes: int) -> bytes:
+        return await self._read_chunks(response.aiter_bytes(), max_bytes)
+
+    async def _read_chunks(self, incoming: AsyncIterator[bytes], max_bytes: int) -> bytes:
         total = 0
         chunks: list[bytes] = []
-        async for chunk in response.aiter_bytes():
+        async for chunk in incoming:
             if not chunk:
                 continue
             remaining = max_bytes - total

@@ -68,7 +68,7 @@ interface ChatComposerContract {
     resolveToolApprovalPrompt(conversationId: string, taskId: string, action: 'approve' | 'deny'): Promise<void>;
     handleInputHistoryNavigation(input: HTMLTextAreaElement, direction: 'up' | 'down'): boolean;
     noteDraftChanged(value: string): void;
-    refreshTokenCounterPreview(): void;
+    refreshTokenCounterPreview(reason?: 'modelRuntimeChanged'): void;
     handleConversationRendered(conversationId: string | null): void;
     applyParameterValueFromElement(element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement): void;
     insertTranscription(text: string, options?: { focus?: boolean }): void;

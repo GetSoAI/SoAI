@@ -6,6 +6,7 @@ import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { hasFunctionProperties, isArray, isObject, isPlainObject, isString } from '@core/typeGuards.ts';
 import { STATIC_ICON_REGISTRY, type IconName } from '@core/ui/icons/iconRegistry.generated.ts';
+import { IconMarkupCache } from '@core/ui/icons/iconMarkupCache.ts';
 import { DEFAULT_ICON_SIZE, DEFAULT_ICON_STROKE } from '@core/ui/icons/iconservice/constants.ts';
 import { applySvgAttributes, applySvgOptions, isDevBuild, isIconName, listAllIconNames, mergeDefaultIconOptions, normalizeOptions, renderMissingIcon, variantKey } from '@core/ui/icons/iconservice/service.ts';
 import type { IconAttributes, IconOptions, NormalizedIconOptions } from '@core/ui/icons/iconservice/types.ts';
@@ -14,6 +15,7 @@ import { resolveKernelService } from '@core/runtime/runtimeContext.ts';
 class IconService {
     readonly #variants: Map<string, string>;
     readonly #trustedVariants: Map<string, TrustedHtml>;
+    readonly #attributedVariants = new IconMarkupCache();
 
     constructor() {
         this.#variants = new Map();
@@ -66,7 +68,7 @@ class IconService {
 
     getIconSync(name: IconName, options: IconOptions | undefined = undefined): TrustedHtml {
         if (isPlainObject(options?.attributes) && Object.keys(options.attributes).length > 0) {
-            return toTrustedUiHtml(this.getIconMarkupSync(name, options));
+            return this.#attributedVariants.get(name, options, (iconName, iconOptions) => toTrustedUiHtml(this.getIconMarkupSync(iconName, iconOptions)));
         }
         const cacheKey = variantKey(name, mergeDefaultIconOptions(name, options));
         const cached = this.#trustedVariants.get(cacheKey);
@@ -156,5 +158,5 @@ const requireIconName = (value: string | null, label: string = 'IconName'): Icon
 };
 
 export { getIcon, getIconFromString, getIconFromStringSync, getIconSync, isIconName, preloadCommonIcons, requireIconName };
-export type { IconAttributes, IconOptions };
+export type { IconOptions };
 export { IconService, getIconService, createIconService, ICON_SERVICE_ID };

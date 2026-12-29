@@ -13,9 +13,7 @@ from core.runtime.request_context import RequestContext
 from features.api.routes.openai.agentic_non_streaming_execution import (
     execute_agentic_request_event_non_streaming,
 )
-from features.api.routes.openai.chat.chat_ops import (
-    resolve_non_streaming_timeout_from_request_json,
-)
+from features.api.routes.openai.chat.chat_ops import resolve_non_streaming_timeout_from_request_json
 from features.api.runtime.openai_quota_reservations import (
     release_token_quota_reservation_if_present,
 )

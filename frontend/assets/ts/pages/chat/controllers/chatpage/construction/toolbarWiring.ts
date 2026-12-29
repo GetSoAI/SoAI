@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { PresentationOwner } from '@core/routing/router/types.ts';
+import { deleteConfirmedModelConversations } from '@pages/chat/controllers/conversationDeletionDomain.ts';
+import { peopleThreadId } from '@core/chat/conversationIdentifier.ts';
 import { generateSecureId } from '@core/primitives/idGenerator.ts';
 import { parseBackendConversationRecord, type Conversation, type ChatPageApi } from '@features/chat/public.ts';
 import type { WebuiConversationResponse } from '@core/api/contracts/webuiConversationContracts.ts';
@@ -70,7 +72,10 @@ const runBatchArchiveForPage = async (host: ToolbarWiringHost, controller: Conve
 const initializeConversationToolbarForPage = (host: ToolbarWiringHost, selectionState: SelectionState): ConversationToolbarController => {
     const selection = new ConversationSelectionManager(
         {
-            renderConversationList: () => host.conversationView.renderList()
+            renderConversationList: () => {
+                host.presentation.updateExportButtonVisibility();
+                return host.conversationView.renderList();
+            }
         },
         selectionState
     );
@@ -91,6 +96,12 @@ const createBatchOperationSharedDependencies = (host: ToolbarWiringHost, control
     const storageManager = host.conversationRuntime.requireStorage();
     return {
         owner: host.owner,
+        participant: (id: string) => {
+            if (!peopleThreadId(id)) return null;
+            const participant = host.conversationState.peopleCatalog?.participant(id);
+            if (!participant) throw new Error('Selected private conversation is unavailable.');
+            return participant;
+        },
         conversations: host.conversationState.conversations,
         showNotification: (message: string, type: NotificationType) => host.feedback.show(message, type),
         refreshConversationsUI: () => host.conversationView.refresh(),
@@ -101,21 +112,20 @@ const createBatchOperationSharedDependencies = (host: ToolbarWiringHost, control
 };
 
 const runBatchDeleteForPage = async (host: ToolbarWiringHost, controller: ConversationToolbarController): Promise<void> => {
-    const sharedDependencies = createBatchOperationSharedDependencies(host, controller);
-    const selectedIds = controller.selection.list();
     await executeBatchDelete(
         {
-            ...sharedDependencies,
-            deleteConversations: (conversationIds) => host.conversationView.requireActions().deleteConversations(conversationIds, { confirm: false, notify: false, batchNotify: true })
+            ...createBatchOperationSharedDependencies(host, controller),
+            deleteConversations: (ids, removed) => deleteConfirmedModelConversations(host, ids, removed)
         },
-        selectedIds
+        controller.selection.list()
     );
 };
 
-const runBatchCloneForPage = async (host: ToolbarWiringHost, controller: ConversationToolbarController): Promise<void> => {
+const runConversationCloneForPage = async (host: ToolbarWiringHost, controller: ConversationToolbarController, conversationId?: string): Promise<void> => {
     const conversationManager = host.conversationRuntime.requireConversation();
     const sharedDependencies = createBatchOperationSharedDependencies(host, controller);
-    const selectedIds = controller.selection.list();
+    const selectedIds = conversationId === undefined ? controller.selection.list() : [conversationId];
+    if (selectedIds.some((id) => id.startsWith('people:'))) return;
     const parseClone = (targetConversationId: string, value: WebuiConversationResponse): Conversation => {
         const cloned = parseBackendConversationRecord(value, {
             context: 'Cloned conversation',
@@ -129,6 +139,7 @@ const runBatchCloneForPage = async (host: ToolbarWiringHost, controller: Convers
     await executeBatchClone(
         {
             ...sharedDependencies,
+            exitSelectMode: conversationId === undefined ? sharedDependencies.exitSelectMode : undefined,
             createConversationId: () => `conv_${generateSecureId()}`,
             revealConversationInList: (conversationId) => host.conversationView.revealInList(conversationId),
             cloneConversation: async (sourceConversationId, targetConversationId) => {
@@ -142,5 +153,5 @@ const runBatchCloneForPage = async (host: ToolbarWiringHost, controller: Convers
     );
 };
 
-export { initializeConversationToolbarForPage, runBatchArchiveForPage, runBatchCloneForPage, runBatchDeleteForPage };
+export { initializeConversationToolbarForPage, runBatchArchiveForPage, runConversationCloneForPage, runBatchDeleteForPage };
 export type { ToolbarWiringHost };

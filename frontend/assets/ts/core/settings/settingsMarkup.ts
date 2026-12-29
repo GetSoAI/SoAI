@@ -4,7 +4,7 @@
 import { securityApi } from '@core/security/public.ts';
 import { renderToggleSwitch } from '@core/toggleSwitch.ts';
 import { renderControlDisabledAttributes } from '@core/ui/controls/disabledState.ts';
-import { renderDropdownSelectControl, renderStandardDropdownSelectControl } from '@core/ui/dropdown/selectControl.ts';
+import { renderStandardDropdownSelectControl } from '@core/ui/dropdown/selectControl.ts';
 import { renderFlagSelectControl } from '@core/ui/dropdown/flagSelect.ts';
 import { requireFlagCountryCode } from '@core/countryFlags.ts';
 import type { SectionOptions, SelectControlOptions, SettingItemOptions, SettingsGroupOptions, SettingsRecordListOptions, SettingsStatusBadgeTone, SettingsSubgroupOptions, SliderControlOptions, ToggleControlOptions } from '@core/settings/contracts.ts';
@@ -35,7 +35,7 @@ const renderAttributesMarkup = (attributes?: Record<string, string | boolean | n
 
 const renderSection = (options: SectionOptions): string => {
     const classSuffix = options.className ? ` ${securityApi.escapeAttribute(options.className)}` : '';
-    return `<div class="settings-section${classSuffix}">${renderSectionHeader(options)}<div class="section-content">${options.content}</div></div>`;
+    return `<div class="settings-section ui-recessed-section${classSuffix}">${renderSectionHeader(options)}<div class="section-content">${options.content}</div></div>`;
 };
 
 const renderSectionHeader = (options: SectionOptions): string => {
@@ -48,8 +48,9 @@ const renderSectionHeaderActions = (trailing?: string): string => {
     return trailing ? `<div class="section-header-end">${trailing}</div>` : '';
 };
 
-const renderSettingItem = ({ label, help, control, className, fieldKey, dataset: dataAttributesMap, attributes, footer }: SettingItemOptions): string => {
+const renderSettingItem = ({ label, help, control, controlId, className, fieldKey, dataset: dataAttributesMap, attributes, footer }: SettingItemOptions): string => {
     const resolvedClassName = className ? `setting-change-surface ${securityApi.escapeAttribute(className)}` : 'setting-change-surface';
+    const association = controlId ? renderAttributesMarkup({ for: controlId }) : '';
     const attributesMarkup = renderAttributesMarkup(attributes);
 
     let dataAttributes = fieldKey ? ` data-field-key="${securityApi.escapeAttribute(fieldKey)}"` : '';
@@ -68,7 +69,7 @@ const renderSettingItem = ({ label, help, control, className, fieldKey, dataset:
         }
     }
     const footerMarkup = footer ? `<div class="setting-item__footer">${footer}</div>` : '';
-    return `<div class="setting-item ${resolvedClassName}${footer ? ' setting-item--with-footer' : ''}"${dataAttributes}${attributesMarkup}><div class="setting-info"><label class="setting-label" data-modal-localize="text">${label}</label>${help ? `<span class="setting-help" data-modal-localize="text">${help}</span>` : ''}</div><div class="setting-control">${control}</div>${footerMarkup}</div>`;
+    return `<div class="setting-item ${resolvedClassName}${footer ? ' setting-item--with-footer' : ''}"${dataAttributes}${attributesMarkup}><div class="setting-info"><label${association} class="setting-label" data-modal-localize="text">${label}</label>${help ? `<span class="setting-help" data-modal-localize="text">${help}</span>` : ''}</div><div class="setting-control">${control}</div>${footerMarkup}</div>`;
 };
 
 const renderSettingsGroup = (items: string[], options: SettingsGroupOptions = {}): string => {
@@ -124,11 +125,10 @@ const renderToggleControl = (options: ToggleControlOptions): string => {
     });
 };
 
-const renderSelectControl = ({ id, options, selected, disabled, wide, compact, flagPrefix }: SelectControlOptions): string => {
+const renderSelectControl = ({ id, options, selected, disabled, wide, flagPrefix }: SelectControlOptions): string => {
     const selectedValue = selected === null || selected === undefined ? '' : selected;
     const classes = wide ? 'setting-input setting-input--wide' : 'setting-input';
-    const classMarkup = compact === true ? '' : ` class="${classes}"`;
-    const selectMarkup = `<select id="${securityApi.escapeAttribute(id)}"${classMarkup}${renderControlDisabledAttributes(disabled === true)}>${options
+    const selectMarkup = `<select id="${securityApi.escapeAttribute(id)}" class="${classes}"${renderControlDisabledAttributes(disabled === true)}>${options
         .map((option) => {
             const value = option.value === null || option.value === undefined ? '' : option.value;
             const isSelected = value === selectedValue;
@@ -137,11 +137,11 @@ const renderSelectControl = ({ id, options, selected, disabled, wide, compact, f
         })
         .join('')}</select>`;
     if (flagPrefix === true) return renderFlagSelectControl(selectMarkup);
-    return compact === true ? renderDropdownSelectControl({ shellClassName: 'dropdown-select--sm', selectMarkup }) : renderStandardDropdownSelectControl(selectMarkup);
+    return renderStandardDropdownSelectControl(selectMarkup);
 };
 
-const renderSliderControl = ({ id, valueId, min, max, step, value, valueLabel }: SliderControlOptions): string => {
-    return `<div class="settings-slider-control"><input type="range" id="${securityApi.escapeAttribute(id)}" class="settings-slider" min="${securityApi.escapeAttribute(String(min))}" max="${securityApi.escapeAttribute(String(max))}" value="${securityApi.escapeAttribute(String(value))}" step="${securityApi.escapeAttribute(String(step))}"><span id="${securityApi.escapeAttribute(valueId)}" class="settings-slider-value" data-modal-localize="text">${securityApi.escapeHtml(valueLabel)}</span></div>`;
+const renderSliderControl = ({ id, valueId, min, max, step, value, valueLabel, disabled }: SliderControlOptions): string => {
+    return `<div class="settings-slider-control"><input type="range" id="${securityApi.escapeAttribute(id)}" class="settings-slider"${renderControlDisabledAttributes(disabled === true)} min="${securityApi.escapeAttribute(String(min))}" max="${securityApi.escapeAttribute(String(max))}" value="${securityApi.escapeAttribute(String(value))}" step="${securityApi.escapeAttribute(String(step))}"><span id="${securityApi.escapeAttribute(valueId)}" class="settings-slider-value" data-modal-localize="text">${securityApi.escapeHtml(valueLabel)}</span></div>`;
 };
 
 export { renderSection, renderSelectControl, renderSettingItem, renderSettingsCodeValue, renderSettingsGroup, renderSettingsRecordList, renderSettingsStatusBadge, renderSettingsSubgroup, renderSettingsTextValue, renderSliderControl, renderToggleControl };

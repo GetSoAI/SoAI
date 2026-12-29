@@ -24,7 +24,7 @@ interface MetricItem {
 
 interface MetricDisplayValue {
     fullValue: string;
-    compactValue: string;
+    compactValue?: string;
 }
 
 interface ModelStatusPresentation {
@@ -103,8 +103,19 @@ const resolveModelStatusPresentation = (model: ModelRecord, host: ModelStatusPre
     };
 };
 
+const formatModelParameterStatus = (model: ModelData): string => {
+    if (model.conflictingModelId) return i18n.t('models.metrics.reviewConflict');
+    return model.modelHasCustomParameters ? i18n.t('models.metrics.custom') : i18n.t('models.metrics.default');
+};
+
+const formatModelRequestCount = (model: ModelData, host: ModelCardHost): string => {
+    const requests = host.metrics.resolveModelRequestCount(model);
+    return requests === null ? i18n.t('common.notAvailableShort') : host.metrics.formatNumber(requests);
+};
+
 const formatModelTokenCount = (model: ModelData, host: ModelCardHost): MetricDisplayValue => {
     const tokens = host.metrics.resolveModelTokenCount(model);
+    if (tokens === null) return { fullValue: i18n.t('common.notAvailableShort') };
     return {
         fullValue: host.metrics.formatNumber(tokens),
         compactValue: formatCompactNumber(tokens)
@@ -138,13 +149,12 @@ const buildModelTypeBadge = (model: ModelData, host: ModelCardHost): string => {
 const buildMetrics = (model: ModelData, providerName: string, host: ModelCardHost): MetricsBuildResult => {
     const isExternal = host.status.isExternalProviderModel(model);
     const typeLabel = model.type === 'local' ? i18n.t('models.types.local') : capitalize(model.type || i18n.t('models.types.unknown'));
-    const rawRequestCount = host.metrics.resolveModelRequestCount(model);
-    const requestCount = host.metrics.formatNumber(rawRequestCount);
+    const requestCount = formatModelRequestCount(model, host);
     const commonMetrics: MetricItem[] = [
         {
             key: 'PARAMETERS',
             label: i18n.t('models.metrics.parameters'),
-            value: model.modelHasCustomParameters ? i18n.t('models.metrics.custom') : i18n.t('models.metrics.default'),
+            value: formatModelParameterStatus(model),
             type: 'secondary',
             clickable: true
         },
@@ -205,9 +215,7 @@ const buildMetrics = (model: ModelData, providerName: string, host: ModelCardHos
         ];
         resolvedProviderLabel = '';
     } else if (isExternal) {
-        const truncatedProvider = providerName.length > 20 ? `${providerName.slice(0, 17)}...` : providerName;
         const tokenMetric = formatModelTokenCount(model, host);
-        resolvedProviderLabel = truncatedProvider;
         metrics = [
             {
                 key: 'TOKENS',
@@ -252,5 +260,5 @@ const buildMetrics = (model: ModelData, providerName: string, host: ModelCardHos
     };
 };
 
-export { buildBadges, buildMetrics, buildModelTypeBadge, isModelDisabled, isModelNew, prepareCardData, resolveModelStatusPresentation };
+export { buildBadges, buildMetrics, buildModelTypeBadge, formatModelParameterStatus, formatModelRequestCount, formatModelTokenCount, isModelDisabled, isModelNew, prepareCardData, resolveModelStatusPresentation };
 export type { ModelStatusPresentation, ModelStatusPresentationHost };

@@ -16,15 +16,22 @@ from core.events.types_file_explorer import (
     FileExplorerOperation,
     FileSystemChangedEvent,
 )
+from core.files.move_errors import DestinationExistsError
 from core.files.protected_sqlite_runtime_paths import (
     ensure_directory_excludes_protected_sqlite_runtime_files,
     ensure_not_protected_sqlite_runtime_file,
 )
+from core.files.protected_subtrees import check_file_access
 from core.hardware.reservation_claims import claim_reserved_write
 from features.file_explorer.event_publishing import try_publish_filesystem_event
 from features.file_explorer.path_resolution import canonicalize_virtual_path
+from features.file_explorer.secure_ops.secure_read_ops import verify_text_source
+from features.file_explorer.secure_ops.staged_upload_commit_outcomes import (
+    destination_exists_error,
+)
 
 if TYPE_CHECKING:
+    from core.concurrency.bounded_blocking import BoundedBlockingPool
     from core.events.protocols import EventBusProtocol
     from core.files.protocols_explorer import FileSystemRootScopeProtocol
     from core.hardware.protocols_storage import StorageManagerProtocol
@@ -50,18 +57,32 @@ async def write_text_file(
     content: str,
     temp_dir: str,
     database_path: str | None,
+    expected_sha256: str | None = None,
+    overwrite: bool = True,
+    maximum_bytes: int = 0,
+    pool: BoundedBlockingPool | None = None,
 ) -> None:
     virtual_path = canonicalize_virtual_path(root_scope, virtual_path)
-    real_path = root_scope.resolve(virtual_path)
+    real_path = await run_joined_thread_call(
+        root_scope.resolve, virtual_path, pool=pool, task_name="file-explorer-entry-path"
+    )
     event: FileSystemChangedEvent | None = None
     async with mutation_locks.lock(real_path):
+        expected_identity = await verify_text_source(
+            root_scope.root_path, real_path, expected_sha256, maximum_bytes, pool
+        )
         parent_dir = os.path.dirname(real_path)
-        if not os.path.isdir(parent_dir):
+        if not await asyncio.to_thread(os.path.isdir, parent_dir):
             raise NotFoundError(
                 "Parent directory does not exist.",
                 operation="file_explorer.write_text_file",
             )
-        if os.path.isdir(real_path):
+        if not overwrite and await asyncio.to_thread(os.path.lexists, real_path):
+            raise DestinationExistsError(
+                "A file or directory with this name already exists.",
+                operation="file_explorer.write_text_file",
+            )
+        if await asyncio.to_thread(os.path.isdir, real_path):
             raise ValidationError(
                 "Target path is a directory.",
                 operation="file_explorer.write_text_file",
@@ -71,7 +92,7 @@ async def write_text_file(
             database_path,
             operation="file_explorer.write_text_file",
         )
-        existed = os.path.exists(real_path)
+        existed = await asyncio.to_thread(os.path.exists, real_path)
         encoded_content = content.encode("utf-8")
         with storage_manager.reserve_disk_space(
             path=parent_dir,
@@ -83,17 +104,27 @@ async def write_text_file(
             },
         ) as reservation:
             with claim_reserved_write(reservation, size_bytes=len(encoded_content)):
-                await run_joined_thread_call(
-                    partial(
-                        secure_ops.write_text_atomic,
-                        real_path,
-                        content,
-                        temp_dir=temp_dir,
-                        root_path=root_scope.root_path,
-                    ),
-                    task_name="file-explorer-write",
-                    retain_resources_until_complete=True,
-                )
+                try:
+                    await run_joined_thread_call(
+                        partial(
+                            secure_ops.write_text_atomic,
+                            real_path,
+                            content,
+                            temp_dir=temp_dir,
+                            overwrite=overwrite,
+                            root_path=root_scope.root_path,
+                            **(
+                                {"expected_identity": expected_identity}
+                                if expected_identity is not None
+                                else {}
+                            ),
+                        ),
+                        pool=pool,
+                        task_name="file-explorer-write",
+                        retain_resources_until_complete=True,
+                    )
+                except FileExistsError as exception:
+                    raise destination_exists_error(exception) from exception
         event = FileSystemChangedEvent(
             operation=FileExplorerOperation.UPDATE if existed else FileExplorerOperation.CREATE,
             virtual_path=virtual_path,
@@ -113,9 +144,12 @@ async def create_directory(
     event_bus: EventBusProtocol,
     virtual_path: str,
     database_path: str | None,
+    pool: BoundedBlockingPool | None = None,
 ) -> None:
     virtual_path = canonicalize_virtual_path(root_scope, virtual_path)
-    real_path = root_scope.resolve(virtual_path)
+    real_path = await run_joined_thread_call(
+        root_scope.resolve, virtual_path, pool=pool, task_name="file-explorer-entry-path"
+    )
     event: FileSystemChangedEvent | None = None
     async with mutation_locks.lock(real_path):
         if os.path.isdir(real_path):
@@ -143,8 +177,11 @@ async def create_directory(
             ) as reservation:
                 with claim_reserved_write(reservation, size_bytes=required_bytes):
                     await run_joined_thread_call(
-                        secure_ops.create_directory,
-                        real_path,
+                        partial(
+                            secure_ops.create_directory,
+                            real_path,
+                            root_path=root_scope.root_path,
+                        ),
                         task_name="file-explorer-mkdir",
                         retain_resources_until_complete=True,
                     )
@@ -171,11 +208,21 @@ async def delete_entry(
     event_bus: EventBusProtocol,
     virtual_path: str,
     database_path: str | None,
+    pool: BoundedBlockingPool | None = None,
 ) -> None:
     virtual_path = canonicalize_virtual_path(root_scope, virtual_path)
-    real_path = root_scope.resolve(virtual_path)
+    real_path = await run_joined_thread_call(
+        root_scope.resolve, virtual_path, pool=pool, task_name="file-explorer-entry-path"
+    )
     event: FileSystemChangedEvent | None = None
     async with mutation_locks.lock(real_path):
+        await check_file_access(
+            real_path,
+            root_scope.protected_paths,
+            pool=pool,
+            operation="file_explorer.delete_entry",
+            include_descendants=True,
+        )
         try:
             entry_stat = await asyncio.to_thread(secure_ops.stat_path, real_path)
         except NotFoundError as original_exception:
@@ -191,8 +238,11 @@ async def delete_entry(
                 operation="file_explorer.delete_entry",
             )
             await run_joined_thread_call(
-                secure_ops.remove_directory_recursive,
-                real_path,
+                partial(
+                    secure_ops.remove_directory_recursive,
+                    real_path,
+                    root_path=root_scope.root_path,
+                ),
                 task_name="file-explorer-delete-directory",
                 retain_resources_until_complete=True,
             )
@@ -203,8 +253,7 @@ async def delete_entry(
                 operation="file_explorer.delete_entry",
             )
             await run_joined_thread_call(
-                secure_ops.remove_file,
-                real_path,
+                partial(secure_ops.remove_file, real_path, root_path=root_scope.root_path),
                 task_name="file-explorer-delete-file",
                 retain_resources_until_complete=True,
             )

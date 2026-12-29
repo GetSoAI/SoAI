@@ -2,8 +2,10 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer utilities {
-    .u-truncate {
-        overflow: hidden;
+    .u-truncate,
+    select:not([multiple]),
+    .dropdown-select__selection-label {
+        overflow: var(--truncate-overflow);
         text-overflow: ellipsis;
         white-space: nowrap;
     }

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from typing import TYPE_CHECKING
 
 from app.backup.restore_journal import (
@@ -12,7 +13,7 @@ from app.backup.restore_journal import (
 )
 from app.backup.restore_snapshot import cleanup_pre_restore_snapshot, rollback_from_snapshot
 from core.errors.exception_logging import log_exception, log_handled_exception
-from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.logging.protocols import LoggerProtocol
 
 if TYPE_CHECKING:
@@ -34,11 +35,12 @@ OPERATION_ROLLBACK = "application_restore.recovery.rollback"
 async def attempt_restore_rollback_from_journal(
     *,
     project_root: str,
+    database_gate: sqlite3.Connection | None,
     logger: LoggerProtocol,
 ) -> RestoreRollbackResult:
     try:
         state = await load_restore_journal(project_root)
-    except RECOVERABLE_EXCEPTIONS as journal_exception:
+    except HANDLED_RUNTIME_EXCEPTIONS as journal_exception:
         log_exception(
             logger,
             journal_exception,
@@ -52,9 +54,9 @@ async def attempt_restore_rollback_from_journal(
         return "commit_recovery_pending"
     if state.phase in {"snapshotting", "prepared", "rolled_back"}:
         try:
-            await cleanup_pre_restore_snapshot(snapshot_path=state.snapshot_path, log=logger)
             await remove_restore_journal(project_root, expected_state=state)
-        except RECOVERABLE_EXCEPTIONS as cleanup_exception:
+            await cleanup_pre_restore_snapshot(snapshot_path=state.snapshot_path, log=logger)
+        except HANDLED_RUNTIME_EXCEPTIONS as cleanup_exception:
             log_handled_exception(
                 logger,
                 cleanup_exception,
@@ -65,13 +67,13 @@ async def attempt_restore_rollback_from_journal(
         return "rolled_back" if state.phase == "rolled_back" else "not_required"
     logger.warning("Restore failure occurred; attempting rollback from durable snapshot.")
     try:
-        await rollback_from_snapshot(state=state, log=logger)
+        await rollback_from_snapshot(state=state, database_gate=database_gate, log=logger)
         rolled_back_state = await transition_restore_journal(
             project_root,
             expected_state=state,
             phase="rolled_back",
         )
-    except RECOVERABLE_EXCEPTIONS as rollback_exception:
+    except HANDLED_RUNTIME_EXCEPTIONS as rollback_exception:
         log_exception(
             logger,
             rollback_exception,
@@ -80,15 +82,15 @@ async def attempt_restore_rollback_from_journal(
         )
         return "recovery_pending"
     try:
-        await cleanup_pre_restore_snapshot(
-            snapshot_path=rolled_back_state.snapshot_path,
-            log=logger,
-        )
         await remove_restore_journal(
             project_root,
             expected_state=rolled_back_state,
         )
-    except RECOVERABLE_EXCEPTIONS as cleanup_exception:
+        await cleanup_pre_restore_snapshot(
+            snapshot_path=rolled_back_state.snapshot_path,
+            log=logger,
+        )
+    except HANDLED_RUNTIME_EXCEPTIONS as cleanup_exception:
         log_handled_exception(
             logger,
             cleanup_exception,

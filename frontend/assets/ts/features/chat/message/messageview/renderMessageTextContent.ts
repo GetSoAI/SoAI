@@ -1,7 +1,6 @@
 /* SoAI - Chat feature render message text content [frontend/assets/ts/features/chat/message/messageview/renderMessageTextContent.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { ActivityWidgetVisibility } from '@features/chat/toolactivity/generatedImagePresentation.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { renderSpeechSetupPlaceholder } from '@core/speechsetup/presentation.ts';
 import { isArray } from '@core/typeGuards.ts';
@@ -21,7 +20,7 @@ interface RenderMessageTextContentDependencies extends CollapsedLoadingSummaryDe
     getPreRenderedAssistantBodyHtml: (message: ChatMessage) => string | null;
     getLoadingActivityCollapsedState: (message: ChatMessage) => boolean | null;
     renderSegmentsWithOptions: (segments: MessageSegment[], options?: MessageRenderOptions) => string;
-    renderAssistantActivityWidgets: (segments: readonly MessageSegment[], visibility: ActivityWidgetVisibility) => string;
+    renderAssistantActivityWidgets: (segments: readonly MessageSegment[]) => string;
     renderMessageFeedbackMarkup: (message: ChatMessage) => string;
     handleMessageRenderError: (message: ChatMessage, error: Error, context: string) => string;
 }
@@ -59,7 +58,7 @@ const shouldUsePreRenderedAssistantBody = (dependencies: RenderMessageTextConten
 
 const renderSegmentsWithLoadingGroup = (dependencies: RenderMessageTextContentDependencies, message: ChatMessage, segments: MessageSegment[], presentation: ChatMessageRenderPresentation): string => {
     if (presentation.normalizedRole !== 'assistant') {
-        return dependencies.renderSegmentsWithOptions(segments, { ...createMessageRenderOptions(dependencies, presentation.normalizedRole, resolveLoadingActivityToggleEnabled(segments)), ...(message.attachmentMissingCapabilities === undefined ? {} : { attachmentMissingCapabilities: message.attachmentMissingCapabilities }) });
+        return dependencies.renderSegmentsWithOptions(segments, { ...createMessageRenderOptions(dependencies, presentation.normalizedRole, resolveLoadingActivityToggleEnabled(segments)), userMessagePreview: presentation.normalizedRole === 'user' && message.messageType !== 'control', ...(message.attachmentMissingCapabilities === undefined ? {} : { attachmentMissingCapabilities: message.attachmentMissingCapabilities }) });
     }
     if (resolveLoadingActivitiesCollapsed(dependencies, message) === true) {
         return renderCollapsedLoadingSummary(dependencies, message, segments, presentation);
@@ -68,8 +67,9 @@ const renderSegmentsWithLoadingGroup = (dependencies: RenderMessageTextContentDe
 };
 
 const renderMessageTextContent = (dependencies: RenderMessageTextContentDependencies, message: ChatMessage, presentation: ChatMessageRenderPresentation, segments: MessageSegment[] | null = null, options: { forceSettledAssistantBody?: boolean } = {}): RenderedMessageTextContent => {
+    if (message.hydrationFailure !== undefined) return { html: dependencies.handleMessageRenderError(message, new Error(message.hydrationFailure), 'chat:hydrateMessage'), resolvedSegments: null };
     const forceSettledAssistantBody = options.forceSettledAssistantBody === true;
-    if (presentation.normalizedRole === 'assistant' && !forceSettledAssistantBody) {
+    if (presentation.normalizedRole === 'assistant' && !presentation.isActiveStreamingAssistant && !forceSettledAssistantBody) {
         if (shouldUsePreRenderedAssistantBody(dependencies, message)) {
             const preRendered = dependencies.getPreRenderedAssistantBodyHtml(message);
             if (preRendered !== null) {
@@ -97,7 +97,7 @@ const renderMessageTextContent = (dependencies: RenderMessageTextContentDependen
             return { html: `${contentHtml}${speechNote}${errorHtml}`, resolvedSegments };
         }
 
-        const widgetsHtml = dependencies.renderAssistantActivityWidgets(resolvedSegments, forceSettledAssistantBody || !presentation.isActiveStreamingAssistant ? 'settled' : 'active');
+        const widgetsHtml = forceSettledAssistantBody || !presentation.isActiveStreamingAssistant ? dependencies.renderAssistantActivityWidgets(resolvedSegments) : '';
         return { html: buildAssistantResponseMarkup({ bodyHtml: `${contentHtml}${widgetsHtml}${errorHtml}` }), resolvedSegments };
     } catch (error) {
         const runtimeError = ensureError(error);

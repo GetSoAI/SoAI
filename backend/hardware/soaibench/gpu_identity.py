@@ -6,7 +6,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
-from core.hardware.gpu_model_catalog import resolve_catalog_submission_identity
+from core.hardware.gpu_model_catalog import (
+    resolve_catalog_model,
+    resolve_catalog_submission_identity,
+    resolve_catalog_vendor,
+)
 from core.hardware.soaibench_persistence import SOAIBENCH_GPU_HISTORY_IDENTITY_FIELDS
 from core.types.json_value import coerce_json_dict_or_empty
 from hardware.control_snapshots import find_gpu_entry
@@ -22,7 +26,7 @@ from hardware.vendors.vendor_metadata import resolve_driver_version
 
 if TYPE_CHECKING:
     from core.hardware.gpu_physical_identity import GPUPhysicalDevice
-    from core.types.json import JSONDict
+    from core.types.json import JSONDict, JSONValue
 
 __all__ = (
     "identity_from_payload",
@@ -37,17 +41,10 @@ def resolve_gpu_identity(snapshot: JSONDict, device_id: str) -> SoAIBenchGpuIden
     gpu = find_gpu_entry(snapshot, device_id)
     if gpu is None:
         raise ValidationError(f"GPU inventory is unavailable for {device_id}.")
-    raw_name = optional_identity_text(gpu.get("name"))
-    raw_vendor = optional_identity_text(gpu.get("type")) or optional_identity_text(
-        gpu.get("vendor")
+    name, model_key, vendor = _model_identity(gpu)
+    raw_name = optional_identity_text(gpu.get("reported_name")) or optional_identity_text(
+        gpu.get("name")
     )
-    raw_model_key = optional_identity_text(gpu.get("gpu_model_key")) or normalize_model_key(
-        raw_name
-    )
-    catalog_model = resolve_catalog_submission_identity(raw_name, raw_model_key, raw_vendor).model
-    name = catalog_model.name if catalog_model is not None else raw_name
-    vendor = catalog_model.vendor if catalog_model is not None else raw_vendor
-    model_key = catalog_model.model_key if catalog_model is not None else raw_model_key
     driver_version = (
         optional_identity_text(gpu.get("native_driver_version"))
         or optional_identity_text(gpu.get("driver_version"))
@@ -65,7 +62,8 @@ def resolve_gpu_identity(snapshot: JSONDict, device_id: str) -> SoAIBenchGpuIden
         vendor=vendor,
         driver_version=driver_version,
         gpu_uuid=(
-            optional_identity_text(gpu.get("uuid"))
+            optional_identity_text(gpu.get("level_zero_uuid"))
+            or optional_identity_text(gpu.get("uuid"))
             or optional_identity_text(gpu.get("gpu_uuid"))
             or uuid_from_device_id(device_id_value)
         ),
@@ -76,8 +74,9 @@ def resolve_gpu_identity(snapshot: JSONDict, device_id: str) -> SoAIBenchGpuIden
         operating_system=_operating_system(snapshot, gpu),
         gpu_index=normalize_identity_index(gpu.get("index")),
         raw_gpu_name=raw_name,
-        raw_gpu_model_key=raw_model_key,
-        raw_vendor=raw_vendor,
+        raw_gpu_model_key=optional_identity_text(gpu.get("gpu_model_key"))
+        or normalize_model_key(raw_name),
+        raw_vendor=_observed_vendor(gpu),
     )
 
 
@@ -101,8 +100,12 @@ def identity_payload(identity: SoAIBenchGpuIdentity) -> JSONDict:
 
 def identity_payload_for_history(snapshot: JSONDict, identity: SoAIBenchGpuIdentity) -> JSONDict:
     payload = identity_payload(identity)
-    if not _model_key_is_unique_in_snapshot(snapshot, identity.gpu_model_key):
-        payload["gpu_model_key"] = None
+    del payload["gpu_model_key"]
+    payload["gpu_model_keys"] = (
+        _recorded_model_keys(identity)
+        if _model_key_is_unique_in_snapshot(snapshot, identity.gpu_model_key)
+        else []
+    )
     return payload
 
 
@@ -136,6 +139,28 @@ def identity_from_payload(payload: JSONDict) -> SoAIBenchGpuIdentity:
     )
 
 
+def _observed_vendor(gpu: JSONDict) -> str | None:
+    return optional_identity_text(gpu.get("type")) or optional_identity_text(gpu.get("vendor"))
+
+
+def _model_identity(gpu: JSONDict) -> tuple[str | None, str | None, str | None]:
+    name = optional_identity_text(gpu.get("name"))
+    vendor = _observed_vendor(gpu)
+    model_key = optional_identity_text(gpu.get("gpu_model_key")) or normalize_model_key(name)
+    model = resolve_catalog_submission_identity(name, model_key, vendor).model
+    if model is None:
+        return name, model_key, resolve_catalog_vendor(vendor) or vendor
+    return model.name, model.model_key, model.vendor
+
+
+def _recorded_model_keys(identity: SoAIBenchGpuIdentity) -> list[JSONValue]:
+    recorded = {identity.gpu_model_key, identity.raw_gpu_model_key}
+    model = resolve_catalog_model(None, identity.gpu_model_key, identity.vendor)
+    if model is not None:
+        recorded.update(normalize_model_key(alias) for alias in model.aliases)
+    return [*sorted(key for key in recorded if key is not None)]
+
+
 def _driver_version(snapshot: JSONDict, vendor: str | None) -> str | None:
     gpu_payload = coerce_json_dict_or_empty(snapshot.get("gpu"))
     drivers = gpu_payload.get("compute_drivers")
@@ -157,16 +182,7 @@ def _model_key_is_unique_in_snapshot(snapshot: JSONDict, model_key: str | None) 
         return False
     matches = 0
     for gpu in snapshot_gpu_entries(snapshot):
-        name = optional_identity_text(gpu.get("name"))
-        vendor = optional_identity_text(gpu.get("type")) or optional_identity_text(
-            gpu.get("vendor")
-        )
-        raw_model_key = optional_identity_text(gpu.get("gpu_model_key")) or normalize_model_key(
-            name
-        )
-        catalog_model = resolve_catalog_submission_identity(name, raw_model_key, vendor).model
-        candidate = catalog_model.model_key if catalog_model is not None else raw_model_key
-        if candidate == model_key:
+        if _model_identity(gpu)[1] == model_key:
             matches += 1
     return matches == 1
 

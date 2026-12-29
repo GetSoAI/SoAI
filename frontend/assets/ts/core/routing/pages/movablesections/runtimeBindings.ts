@@ -1,11 +1,11 @@
 /* SoAI - Shared routing runtime bindings [frontend/assets/ts/core/routing/pages/movablesections/runtimeBindings.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { dom } from '@core/dom/dom.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { INTERFACE_SCALE_CHANGED_EVENT } from '@core/layout/interfaceScale.ts';
 import { scheduleRequiredRender } from '@core/runtime/animationFrames.ts';
 import { PANE_RELAYOUT_EVENT } from '@core/layout/paneRelayout.ts';
+import { resolveMovableSectionElements } from '@core/routing/pages/movablesections/grid.ts';
 import type { MovableSectionId, MovableSectionLayoutContext } from '@core/routing/pages/movablesections/types.ts';
 import { AutoScroller } from '@core/ui/AutoScroller.ts';
 import { GridAnimator } from '@core/ui/GridAnimator.ts';
@@ -19,6 +19,7 @@ interface MovableSectionRuntimeBindingTarget<TSectionId extends MovableSectionId
 }
 
 const resetMovableSectionRuntimeBindings = <TSectionId extends MovableSectionId>(target: MovableSectionRuntimeBindingTarget<TSectionId>): void => {
+    target.longPressCancel?.();
     target.cancelDrag();
     disposeMovableSectionBindings(target);
     for (const dispose of target.responsiveDisposers) {
@@ -75,9 +76,7 @@ const initializeMovableSectionRuntimeBindings = <TSectionId extends MovableSecti
     });
     target.gridAnimator = new GridAnimator({
         gridElement: target.gridElement,
-        getSections: (container: HTMLElement): HTMLElement[] => {
-            return Array.from(dom.resolveAll(target.config.sectionSelector, container)).filter((section: Element): section is HTMLElement => section instanceof HTMLElement);
-        },
+        getSections: (container: HTMLElement): HTMLElement[] => resolveMovableSectionElements(container, target.config.sectionSelector).filter((section: HTMLElement): boolean => !section.hidden),
         getSectionId: (section: HTMLElement): string | null => resolveMovableSectionElementId(target, section)
     });
     target.autoScroller = new AutoScroller({ scrollContainer: target.host.optionalUI('.page-scrollable') });

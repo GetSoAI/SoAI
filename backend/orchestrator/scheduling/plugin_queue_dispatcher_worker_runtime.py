@@ -18,6 +18,7 @@ from core.errors.exceptions import StateError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
 from core.orchestrator.protocols_queue import QueueCycleType
+from core.studio.task_metadata import has_image_task_metadata
 from core.tasks.task import Task
 from core.timing.constants import INTERACTIVE_TIMEOUT_SEC, STANDARD_DELAY_SEC
 from orchestrator.scheduling.internal_protocols import (
@@ -144,12 +145,21 @@ async def run_plugin_queue_worker(
             if wait_outcome is PluginQueueWorkerWaitOutcome.SWAPPED or queue_item is None:
                 continue
             active_tasks_by_worker[worker_index] = queue_item
-            await handle_dispatched_task(
-                deps,
-                plugin_name,
-                queue_item,
-                requeue_warner=requeue_warner,
+            native_cleanup_handoff = (
+                asyncio.Event() if has_image_task_metadata(queue_item.metadata) else None
             )
+            try:
+                await handle_dispatched_task(
+                    deps,
+                    plugin_name,
+                    queue_item,
+                    requeue_warner=requeue_warner,
+                    native_cleanup_handoff=native_cleanup_handoff,
+                )
+            except asyncio.CancelledError:
+                if native_cleanup_handoff is not None and native_cleanup_handoff.is_set():
+                    active_tasks_by_worker.pop(worker_index, None)
+                raise
             active_tasks_by_worker.pop(worker_index, None)
         except RECOVERABLE_EXCEPTIONS as process_error:
             task_label = queue_item.task_id if queue_item is not None else "unknown"

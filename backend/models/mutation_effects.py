@@ -34,6 +34,7 @@ class ModelMutationEffectsDependencies:
     resolution_cache_lock: asyncio.Lock
     resolution_cache: TTLCache[str, str]
     model_invalidate_list_caches: Callable[[], Awaitable[None]]
+    request_model_configuration_refresh: Callable[[str], None]
     event_bus: EventBusProtocol
 
     def __post_init__(self) -> None:
@@ -42,6 +43,7 @@ class ModelMutationEffectsDependencies:
             database_models=self.database_models,
             event_bus=self.event_bus,
             model_invalidate_list_caches=self.model_invalidate_list_caches,
+            request_model_configuration_refresh=self.request_model_configuration_refresh,
             parameter_cache=self.parameter_cache,
             resolution_cache=self.resolution_cache,
             resolution_cache_lock=self.resolution_cache_lock,
@@ -118,6 +120,7 @@ class ModelMutationEffects:
         reload_needed: bool,
         reload_reason: str,
     ) -> None:
+        self._deps.request_model_configuration_refresh(plugin_name)
         await self._deps.event_bus.publish(ModelParametersChangedEvent(universal_id=universal_id))
         if reload_needed:
             await self._deps.event_bus.publish(

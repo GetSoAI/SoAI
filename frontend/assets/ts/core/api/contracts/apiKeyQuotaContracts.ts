@@ -4,10 +4,10 @@
 import { requireJsonResponsePayload } from '@core/api/jsonResponsePayload.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
 import type { ApiKeyQuotaConfig, ApiKeyQuotaHourlyLimit, ApiKeyQuotaLimit, ApiKeyQuotaMode, ApiKeyQuotaStatus, ApiKeyQuotaSummary, ApiKeyQuotaWindowStatus } from '@core/settings/contracts.ts';
-import { readOptionalRecordArrayField, readRequiredTrimmedStringField } from '@core/types/payloadFieldReaders.ts';
-import { readRequiredNonNegativeTruncatedIntegerValue, readRequiredPositiveTruncatedIntegerValue } from '@core/types/payloadNumberReaders.ts';
+import { readOptionalRecordArrayField } from '@core/types/payloadFieldReaders.ts';
+import { readRequiredNonNegativeIntegerValue, readRequiredPositiveSafeIntegerValue, readRequiredNonNegativeTruncatedIntegerValue, readRequiredPositiveTruncatedIntegerValue } from '@core/types/payloadNumberReaders.ts';
 import { readNullableJsonObjectValue, requireRecord } from '@core/types/payloadRecordReaders.ts';
-import { readAllowedStringValue, readRequiredTrimmedStringValue } from '@core/types/payloadValueReaders.ts';
+import { readAllowedStringValue, readRequiredTrimmedStringValue, readRequiredTrimmedString } from '@core/types/payloadValueReaders.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 
 interface ApiKeyQuotaUpdateRequest {
@@ -80,7 +80,7 @@ const decodeQuotaStatus = (value: JsonValue | null | undefined, label: string): 
 const decodeApiKeyQuotaSummary = (value: JsonValue | null | undefined, label: string): ApiKeyQuotaSummary => {
     const record = requireRecord(value, label);
     return {
-        keyId: readRequiredTrimmedStringField(record, 'key_id', `${label}.key_id`),
+        keyId: readRequiredTrimmedString(record, 'key_id', `${label}.key_id`),
         config: decodeQuotaConfig(record['config'], `${label}.config`),
         status: decodeQuotaStatus(record['status'], `${label}.status`)
     };
@@ -98,6 +98,17 @@ const decodeApiKeyQuotaStatusListResponse = (value: ApiResponsePayload): Record<
 
 const decodeApiKeyQuotaResponse = (value: ApiResponsePayload): ApiKeyQuotaSummary => decodeApiKeyQuotaSummary(requireJsonResponsePayload(value, 'API key quota'), 'API key quota response');
 
+type ApiKeyQuotaEditorData = ApiKeyQuotaSummary & { maxHourlyWindowHours: number; assignedUserId: number | null };
+
+const decodeApiKeyQuotaEditorResponse = (value: ApiResponsePayload): ApiKeyQuotaEditorData => {
+    const record = requireRecord(requireJsonResponsePayload(value, 'API key quota editor'), 'API key quota editor response');
+    return {
+        ...decodeApiKeyQuotaSummary(record, 'API key quota editor response'),
+        maxHourlyWindowHours: readRequiredNonNegativeIntegerValue(record['max_hourly_window_hours'], 'API key quota editor maximum hourly window'),
+        assignedUserId: record['assigned_user_id'] === null ? null : readRequiredPositiveSafeIntegerValue(record['assigned_user_id'], 'API key quota editor assigned user')
+    };
+};
+
 const serializeQuotaLimit = (limit: { limitUnits: number | null } | null): JsonObject | null => {
     if (limit === null) return null;
     return { 'limit_units': limit.limitUnits };
@@ -114,5 +125,5 @@ const serializeApiKeyQuotaUpdateRequest = (request: ApiKeyQuotaUpdateRequest): J
     return serialized;
 };
 
-export { decodeApiKeyQuotaResponse, decodeApiKeyQuotaStatusListResponse, serializeApiKeyQuotaUpdateRequest };
-export type { ApiKeyQuotaUpdateRequest };
+export { decodeApiKeyQuotaEditorResponse, decodeApiKeyQuotaResponse, decodeApiKeyQuotaStatusListResponse, serializeApiKeyQuotaUpdateRequest };
+export type { ApiKeyQuotaEditorData, ApiKeyQuotaUpdateRequest };

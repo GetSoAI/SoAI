@@ -3,7 +3,7 @@
 
 import { initializeCspNonceSupport } from '../assets/ts/app/critical/cspNonce.ts';
 import { initializeDiagnostics } from '../assets/ts/app/critical/diagnostics.ts';
-import { startPreloaderLogo } from '../assets/ts/app/critical/preloaderLogo.ts';
+import { startPreloader } from '../assets/ts/app/critical/preloader.ts';
 import { initializeThemePreference } from '../assets/ts/critical/themeInit.ts';
 import { initializeWindowIdentity } from '../assets/ts/app/critical/windowIdentity.ts';
 import { startCachedWallpaperReadiness } from '../assets/ts/core/backgroundtasks/wallpaperReadiness.ts';
@@ -14,4 +14,4 @@ initializeWindowIdentity();
 initializeDiagnostics();
 initializeThemePreference();
 startCachedWallpaperReadiness();
-startPreloaderLogo();
+startPreloader();

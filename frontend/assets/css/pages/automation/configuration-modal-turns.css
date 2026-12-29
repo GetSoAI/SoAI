@@ -2,46 +2,46 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer pages {
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-turns-list {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-turns-list {
         display: flex;
         flex-direction: column;
         gap: var(--space-2);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-turn-row {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-turn-row {
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto;
         gap: var(--space-2);
         align-items: start;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-turn-fields {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-turn-fields {
         display: flex;
         flex-direction: column;
         position: relative;
         isolation: isolate;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-turn-label {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-turn-label {
         margin-bottom: var(--space-1);
         font-size: var(--font-size-xs);
         font-weight: var(--font-weight-semibold);
         color: var(--text-secondary);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-turn-end {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-turn-end {
         display: flex;
         flex-direction: column;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-turn-connector {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-turn-connector {
         position: relative;
         flex: 0 0 var(--space-2);
         height: var(--space-2);
         pointer-events: none;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-turn-connector::before {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-turn-connector::before {
         content: '';
         position: absolute;
         inset-block: 0;
@@ -53,25 +53,25 @@
         transform: translateX(-50%);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-turn-input {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-turn-input {
         min-height: 74px;
         resize: vertical;
         position: relative;
         z-index: var(--z-raised);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-turn-assistant-input {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-turn-assistant-input {
         cursor: default;
         resize: none;
         user-select: none;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-turn-fields .automation-turn-assistant-input {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-turn-fields .automation-turn-assistant-input {
         color: var(--text-tertiary);
         -webkit-text-fill-color: var(--text-tertiary);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-turn-end-input {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-turn-end-input {
         min-height: 36px;
         height: 36px;
         background-color: var(--text-field-bg);
@@ -83,28 +83,28 @@
         user-select: none;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-turn-char-counter {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-turn-char-counter {
         font-size: var(--font-size-body-xs);
-        color: var(--text-muted);
+        color: var(--text-tertiary);
         white-space: nowrap;
         margin-inline-start: var(--space-2);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-turn-char-counter.is-warning {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-turn-char-counter.is-warning {
         color: var(--status-orange);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-turn-char-counter:is(.is-critical, .is-over) {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-turn-char-counter:is(.is-critical, .is-over) {
         color: var(--status-red);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-turn-actions {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-turn-actions {
         display: flex;
         flex-direction: column;
-        gap: var(--space-2);
+        gap: var(--control-action-gap);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-add-turn-button {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-add-turn-button {
         align-self: flex-start;
         inline-size: fit-content;
         max-inline-size: 100%;

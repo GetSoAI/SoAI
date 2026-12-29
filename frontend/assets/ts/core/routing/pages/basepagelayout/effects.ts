@@ -3,20 +3,19 @@
 
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import { dom } from '@core/dom/dom.ts';
-import { getWindowOpen } from '@core/environment/public.ts';
-import { i18n } from '@core/i18n/index.ts';
+import { createDynamicStyleScope } from '@core/dom/dynamicStyles.ts';
 import { err } from '@core/routing/pages/basepagecore/actions.ts';
 import { PageActionsMenuManager } from '@core/pageActionsMenu.ts';
+import { PAGE_TOOLBAR_MENU_SELECTOR } from '@core/routing/pages/pageActions.ts';
 import { resolveActiveSection } from '@core/pageTransitions.ts';
-import { requireDialogsService } from '@core/ui/modals/dialogs/service.ts';
-import { isBoolean, isFiniteNumber, isFunction, isHTMLElement, isString } from '@core/typeGuards.ts';
+import { bindExternalLinks } from '@core/ui/modals/dialogs/externalLinkNavigation.ts';
+import { isFiniteNumber, isFunction, isHTMLElement } from '@core/typeGuards.ts';
 import type { BasePageLayoutState } from '@core/routing/pages/basepagelayout/state.ts';
 
 interface HeaderActionMenuCallbacks {
     getBreakpoint?: () => number | null | undefined;
     getSidebarState?: () => boolean | null | undefined;
     onCollapsedChange?: (collapsed: boolean) => void;
-    collapseToFit?: boolean;
 }
 
 interface HeaderActionMenuHost {
@@ -26,13 +25,8 @@ interface HeaderActionMenuHost {
     showNotification: (message: string, type: 'info' | 'warning' | 'error' | 'success', duration?: number) => void;
     pageContext: {
         presentationOwner: PresentationOwner;
-        sanitizer: {
-            url: (url: string, options: { allowRelative: boolean; allowDataImage: boolean; allowBlob: boolean }) => string | null;
-        };
     };
 }
-
-const isTruthyBoolean = (value: boolean | null | undefined): value is boolean => isBoolean(value);
 
 const syncPrefixedSelectLabel = (select: HTMLSelectElement): void => {
     const parent = select.parentElement;
@@ -60,18 +54,19 @@ const bindPrefixedHeaderSelects = (host: HeaderActionMenuHost, state: BasePageLa
 
 const bindHeaderActionMenu = (host: HeaderActionMenuHost, state: BasePageLayoutState, callbacks: HeaderActionMenuCallbacks = {}): void => {
     if (state.pageActionsMenu || !isHTMLElement(host.container)) return;
+    const menu = dom.resolve(PAGE_TOOLBAR_MENU_SELECTOR, host.resolveHostContainer());
+    if (!(menu instanceof HTMLElement)) return;
+    if (state.pageActionsMenuStyleScope?.menu !== menu) {
+        state.pageActionsMenuStyleScope?.release();
+        state.pageActionsMenuStyleScope = { menu, release: createDynamicStyleScope(menu) };
+    }
 
     const options: {
         host: HeaderActionMenuHost;
         breakpoint?: number;
         sidebarStateProvider?: () => boolean;
         onCollapsedChange?: (collapsed: boolean) => void;
-        collapseToFit?: boolean;
     } = { host };
-
-    if (callbacks.collapseToFit === true) {
-        options.collapseToFit = true;
-    }
 
     const getBreakpoint = callbacks.getBreakpoint;
     if (isFunction(getBreakpoint)) {
@@ -83,17 +78,12 @@ const bindHeaderActionMenu = (host: HeaderActionMenuHost, state: BasePageLayoutS
 
     const getSidebarState = callbacks.getSidebarState;
     if (isFunction(getSidebarState)) {
-        options.sidebarStateProvider = (): boolean => {
-            const sidebarStateValue = getSidebarState();
-            return isTruthyBoolean(sidebarStateValue) && sidebarStateValue;
-        };
+        options.sidebarStateProvider = (): boolean => getSidebarState() === true;
     }
 
     const onCollapsedChange = callbacks.onCollapsedChange;
     if (isFunction(onCollapsedChange)) {
-        options.onCollapsedChange = (collapsed: boolean): void => {
-            onCollapsedChange(collapsed);
-        };
+        options.onCollapsedChange = onCollapsedChange;
     }
 
     const pageActionsMenu = new PageActionsMenuManager(options);
@@ -114,87 +104,13 @@ const attachExternalLinkConfirmation = (host: HeaderActionMenuHost, state: BaseP
     if (!isHTMLElement(eventRoot)) {
         throw err('Mounted page section required for external link confirmations');
     }
-    state.externalLinkTargets = null;
-    state.ctaLinkDisposer = host.on(eventRoot, 'click', async (event: Event) => {
-        const target = event.target;
-        if (!(target instanceof Element)) {
-            return;
-        }
-        const link = target.closest('.external-link-confirmation');
-        if (!(link instanceof HTMLElement) || !eventRoot.contains(link)) {
-            return;
-        }
-        event.preventDefault();
-        const dataset = link.dataset ?? {};
-        const datasetHref = isString(dataset['href']) ? dataset['href'] : null;
-        const anchorHref = link instanceof HTMLAnchorElement ? link.href : link.getAttribute('href');
-        const rawUrl = datasetHref || (isString(anchorHref) ? anchorHref : null) || link.getAttribute('href');
-        if (!rawUrl || rawUrl === '#') return;
-
-        const resolvedUrl = host.pageContext.sanitizer.url(rawUrl, {
-            allowRelative: false,
-            allowDataImage: false,
-            allowBlob: false
-        });
-        if (!resolvedUrl) {
-            host.showNotification(i18n.t('ui.errors.invalidUrl'), 'error', 6000);
-            return;
-        }
-
-        const isChatScopedLink = Boolean(link.closest("[data-section='chat']"));
-        const dialogsService = requireDialogsService();
-        const showLinkModal = isChatScopedLink ? dialogsService.showChatExternalLinkModal : dialogsService.showExternalLinkModal;
-        const linkType = isString(dataset['externalLinkType']) ? dataset['externalLinkType'] : null;
-        const title = (() => {
-            if (isChatScopedLink) return i18n.t('chat.confirmations.externalLink');
-            if (linkType === 'about-website' || linkType === 'about-documentation') return i18n.t('about.confirmations.externalLink');
-            if (linkType === 'help-website') return i18n.t('help.confirmations.externalLink');
-            return i18n.t('plugins.confirmations.externalLink');
-        })();
-        const confirmText = (() => {
-            if (isChatScopedLink) {
-                if (linkType === 'chat-path') {
-                    return i18n.t('chat.confirmations.externalPathConfirm');
-                }
-                return i18n.t('chat.confirmations.externalLinkConfirm');
-            }
-            if (linkType === 'about-website' || linkType === 'about-documentation') return i18n.t('about.confirmations.externalLinkConfirm');
-            if (linkType === 'help-website') return i18n.t('help.confirmations.externalLinkConfirm');
-            return i18n.t('plugins.confirmations.externalLinkConfirm');
-        })();
-        const cancelText = (() => {
-            if (isChatScopedLink) return i18n.t('chat.confirmations.externalLinkCancel');
-            if (linkType === 'about-website' || linkType === 'about-documentation') return i18n.t('about.confirmations.externalLinkCancel');
-            if (linkType === 'help-website') return i18n.t('help.confirmations.externalLinkCancel');
-            return i18n.t('plugins.confirmations.externalLinkCancel');
-        })();
-        const message = (() => {
-            if (isChatScopedLink) return i18n.t('chat.confirmations.externalLinkMessage');
-            if (linkType === 'plugins-docs-cta') return i18n.t('plugins.confirmations.externalLinkMessageCta');
-            if (linkType === 'about-website' || linkType === 'about-documentation') return i18n.t('about.confirmations.externalLinkMessage');
-            if (linkType === 'help-website') return i18n.t('help.confirmations.externalLinkMessage');
-            return i18n.t('plugins.confirmations.externalLinkMessage');
-        })();
-
-        if (
-            await showLinkModal({
-                owner: host.pageContext.presentationOwner,
-                title,
-                message,
-                confirmText,
-                cancelText,
-                url: resolvedUrl,
-                variant: 'info',
-                icon: 'external-link'
-            })
-        ) {
-            getWindowOpen()(resolvedUrl, '_blank', 'noopener,noreferrer');
-        }
-    });
+    const controller = new AbortController();
+    bindExternalLinks(eventRoot, host.pageContext.presentationOwner, controller.signal, host.showNotification);
+    state.ctaLinkDisposer = () => controller.abort();
 };
 
 const updatePageActionsMenuState = (state: BasePageLayoutState): void => {
     state.pageActionsMenu?.updateDropdownState();
 };
 
-export { attachExternalLinkConfirmation, bindHeaderActionMenu, bindPrefixedHeaderSelects, isFiniteNumber, updatePageActionsMenuState, type HeaderActionMenuCallbacks, type HeaderActionMenuHost };
+export { attachExternalLinkConfirmation, bindHeaderActionMenu, bindPrefixedHeaderSelects, updatePageActionsMenuState, type HeaderActionMenuCallbacks, type HeaderActionMenuHost };

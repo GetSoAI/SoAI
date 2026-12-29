@@ -11,6 +11,7 @@ from core.concurrency.deadlines import MonotonicDeadline
 from core.errors.exceptions import StateError, ValidationError
 from core.system.commands import require_command_result
 from core.validation.strict_integer import is_strict_int
+from core.validation.strict_numbers import require_positive_int_strict
 from hardware.gpu_inventory.executable_resolution import GpuExecutableState
 from hardware.vendors.nvidia.smi_display_environment import (
     NvidiaDisplayQuery,
@@ -26,6 +27,7 @@ __all__ = (
     "parse_settings_attribute",
     "query_settings_fans",
     "query_settings_performance_modes",
+    "read_settings_graphics_baseline",
     "invoke_settings_attribute",
 )
 
@@ -69,7 +71,7 @@ class NvidiaSettingsPerformanceMode:
 
 
 def query_settings_output(
-    session: NvidiaSettingsSession, target: str, *, deadline: MonotonicDeadline | None = None
+    session: NvidiaSettingsSession, *targets: str, deadline: MonotonicDeadline | None = None
 ) -> str:
     if not isinstance(session, NvidiaSettingsSession):
         raise ValidationError("NVIDIA settings query session is invalid.")
@@ -80,7 +82,12 @@ def query_settings_output(
     if timeout < 1:
         raise TimeoutError("NVIDIA settings query deadline expired.")
     result = session.query.capture(
-        [executable.path, "-c", session.display, "-q", target],
+        [
+            executable.path,
+            "-c",
+            session.display,
+            *(argument for target in targets for argument in ("-q", target)),
+        ],
         timeout=timeout,
         env=display_process_environment(session.display, session.xauthority),
     )
@@ -93,7 +100,7 @@ def query_settings_output(
         raise StateError(
             "NVIDIA settings native query failed.",
             details={
-                "target": target,
+                "targets": list(targets),
                 "return_code": result.return_code,
                 "stdout": result.stdout,
                 "stderr": result.stderr,
@@ -165,9 +172,11 @@ def query_settings_fans(
 
 
 def query_settings_performance_modes(
-    session: NvidiaSettingsSession, *, native_gpu_id: int
+    session: NvidiaSettingsSession, *, native_gpu_id: int, deadline: MonotonicDeadline | None = None
 ) -> tuple[NvidiaSettingsPerformanceMode, ...]:
-    output = query_settings_output(session, f"[gpu:{native_gpu_id}]/GPUPerfModes")
+    output = query_settings_output(
+        session, f"[gpu:{native_gpu_id}]/GPUPerfModes", deadline=deadline
+    )
     matches = re.findall(
         rf"(?m)^\s*Attribute 'GPUPerfModes' \([^\n]*\[gpu:{native_gpu_id}\]\):\s*(.+)$",
         output,
@@ -184,6 +193,7 @@ def query_settings_performance_modes(
         fields: dict[str, str] = {}
         for token in row.split(","):
             name, separator, value = token.strip().partition("=")
+            name = name.casefold()
             if not separator or not name or not value or name in fields:
                 raise ValidationError(
                     "NVIDIA settings performance token is malformed or duplicated."
@@ -217,6 +227,19 @@ def query_settings_performance_modes(
     if not modes:
         raise StateError("NVIDIA settings native performance modes are unavailable.")
     return tuple(modes)
+
+
+def read_settings_graphics_baseline(
+    performance: NvidiaSettingsPerformanceMode, observed: NvidiaSettingsAttribute
+) -> int:
+    maximum = require_positive_int_strict(
+        performance.graphics_maximum,
+        error_message="NVIDIA settings actual graphics conversion is unavailable.",
+    )
+    return require_positive_int_strict(
+        maximum - observed.value,
+        error_message="NVIDIA settings original graphics clock is invalid.",
+    )
 
 
 def invoke_settings_attribute(session: NvidiaSettingsSession, *, target: str, value: int) -> None:

@@ -4,25 +4,26 @@
 from __future__ import annotations
 
 import asyncio
-import time
 from dataclasses import dataclass
 
 from core.concurrency.cancellation import TaskCancelledError
-from core.errors.exception_logging import log_exception
-from core.errors.exceptions import SoAITimeoutError
+from core.errors.exception_logging import log_exception, log_handled_exception
+from core.errors.exceptions import ServiceUnavailableError, SoAITimeoutError
+from core.errors.public_projection import project_public_error
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.files.content_types import content_type_extension
 from core.files.extraction_state import ExtractionState
 from core.files.protocols import FileParserProtocol
 from core.files.types import ParsedDocument, ParseExecutionContext
 from core.logging.protocols import StandardLogger
+from core.media.probing import MediaProbeInputError, MediaProbeOutputError
+from core.media.process_runtime import MediaProcessError
 from core.types.json import JSONDict, JSONValue, is_json_dict, is_json_value
 
 __all__ = (
     "MetadataNormalizationResult",
     "ParseAttempt",
     "normalize_metadata",
-    "remaining_timeout_sec",
     "select_parser",
     "try_parse_document",
 )
@@ -50,6 +51,7 @@ async def try_parse_document(
     warnings: list[str],
     operation: str,
     context: ParseExecutionContext,
+    require_complete: bool = False,
 ) -> ParseAttempt:
     if timeout_sec <= 0:
         warnings.append("Parser skipped: shared parse timeout exhausted.")
@@ -78,15 +80,33 @@ async def try_parse_document(
             parser_used=parser.__class__.__name__,
         )
     except HANDLED_RUNTIME_EXCEPTIONS as exception:
-        log_exception(
-            logger,
-            exception,
-            message="Document parser failed.",
-            operation=operation,
-            details={"path": context.source_path, "parser": parser.__class__.__name__},
-            level="warning",
-        )
-        warnings.append(f"Parser failed: {parser.__class__.__name__}.")
+        if require_complete:
+            raise
+        if isinstance(exception, MediaProbeOutputError):
+            log_handled_exception(
+                logger,
+                exception,
+                message="Document media probe returned invalid metadata.",
+                operation=operation,
+                trace_id=context.request_context.trace_id,
+                details={"parser": parser.__class__.__name__},
+                level="error",
+            )
+        if isinstance(exception, MediaProcessError | MediaProbeInputError) or (
+            isinstance(exception, ServiceUnavailableError)
+            and exception.code == "media_dependency_unavailable"
+        ):
+            warnings.append(project_public_error(exception).message)
+        else:
+            log_exception(
+                logger,
+                exception,
+                message="Document parser failed.",
+                operation=operation,
+                details={"path": context.source_path, "parser": parser.__class__.__name__},
+                level="warning",
+            )
+            warnings.append(f"Parser failed: {parser.__class__.__name__}.")
     return ParseAttempt(
         document=ParsedDocument(content="", extraction_state=ExtractionState.FAILED),
         parser_used=parser.__class__.__name__,
@@ -136,8 +156,3 @@ def normalize_metadata(metadata: JSONDict | None) -> MetadataNormalizationResult
             warnings=(f"Metadata normalized; dropped {dropped_items} non-JSON values.",),
         )
     return MetadataNormalizationResult(metadata=normalized, warnings=())
-
-
-def remaining_timeout_sec(*, start_time: float, timeout_sec: float) -> float:
-    elapsed = time.monotonic() - start_time
-    return timeout_sec - elapsed

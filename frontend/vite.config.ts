@@ -12,7 +12,8 @@ const descriptor: FrontendBuildDescriptor = {
     entries: {
         critical: path.resolve(import.meta.dirname, 'entries/critical.ts'),
         main: path.resolve(import.meta.dirname, 'entries/main.ts'),
-        detached: path.resolve(import.meta.dirname, 'entries/detached.ts')
+        detached: path.resolve(import.meta.dirname, 'entries/detached.ts'),
+        launcherSplash: path.resolve(import.meta.dirname, 'entries/launcherSplash.ts')
     },
     aliases: {
         '@app': path.resolve(import.meta.dirname, 'assets/ts/app'),

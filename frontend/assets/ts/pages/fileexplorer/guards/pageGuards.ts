@@ -7,7 +7,7 @@ import type { FileExplorerApi } from '@pages/fileexplorer/types.ts';
 
 const isFileExplorerApi = (value: FileExplorerApi | JsonValue | null | undefined): value is FileExplorerApi => {
     if (!isObject(value)) return false;
-    const methods: readonly (keyof FileExplorerApi)[] = ['list', 'search', 'startListing', 'getListingPage', 'locateListingEntry', 'releaseListing', 'metadata', 'read', 'write', 'mkdir', 'delete', 'batchDelete', 'batchDeleteTask', 'move', 'batchMove', 'batchMoveTask', 'copy', 'batchCopy', 'batchCopyTask', 'hash', 'download', 'downloadSelection', 'upload', 'uploadBatch'];
+    const methods: readonly (keyof FileExplorerApi)[] = ['list', 'search', 'startListing', 'getListingPage', 'locateListingEntry', 'releaseListing', 'metadata', 'readPreview', 'write', 'mkdir', 'delete', 'batchDelete', 'batchDeleteTask', 'move', 'batchMove', 'batchMoveTask', 'copy', 'batchCopy', 'batchCopyTask', 'hash', 'download', 'downloadSelection', 'upload', 'uploadBatch'];
     return hasFunctionProperties(value, methods);
 };
 

@@ -10,21 +10,27 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from core.errors.payload import ErrorPublicPayload
+from core.media.image_execution_binding import ImageExecutionBinding
+from core.openai.image_request_support import build_image_request_requirements
+from core.openai.stream_transcript.retention_budget import OpenAIStreamRetentionLimits
 from core.orchestrator.request_priority import (
     RequestPriorityAssignment,
     build_default_priority_assignment,
 )
 from core.runtime.request_sources import RequestSource
 from core.serialization.json import serialize_json_compact_stable
+from core.studio.image_execution import ImageExecutionRecord
 from core.tasks.execution_budget import ExecutionBudget
 from core.tasks.orchestration_context_persistence import (
     deserialize_orchestration_context,
     serialize_orchestration_context,
 )
+from core.translation.checkpoint import TranslationCheckpoint
 from core.types.json import JSONValue
 
 if TYPE_CHECKING:
     from core.events.types_models_requests import InferenceRequestReceived
+    from core.orchestrator.execution_plan import ExecutionRequirements
     from core.types.json import JSONDict
 
 __all__ = (
@@ -73,6 +79,10 @@ class OrchestrationContext:
     delivery_mode: str | None = None
     startup_params: dict[str, JSONValue] = field(default_factory=dict[str, JSONValue], hash=False)
     inference_params: dict[str, JSONValue] = field(default_factory=dict[str, JSONValue], hash=False)
+    image_binding: ImageExecutionBinding | None = None
+    image_execution: ImageExecutionRecord | None = None
+    translation_checkpoint: TranslationCheckpoint | None = None
+    stream_retention_limits: OpenAIStreamRetentionLimits | None = None
     parameter_version: int | None = None
     startup_param_fingerprint: str | None = None
     excluded_universal_ids: frozenset[str] = field(default_factory=frozenset[str])
@@ -92,6 +102,31 @@ class OrchestrationContext:
     @property
     def queued_at(self) -> float:
         return self.priority_assignment.queued_at
+
+    @property
+    def has_established_pool_plan(self) -> bool:
+        return bool(
+            self.virtual_model_name
+            and (
+                self.execution_universal_ids
+                or self.excluded_universal_ids
+                or self.parameter_snapshot
+            )
+        )
+
+    @property
+    def request_requirements(self) -> ExecutionRequirements:
+        requirements_owner = self.event if self.event is not None else self
+        requirements: ExecutionRequirements = {
+            "capabilities": tuple(requirements_owner.required_capabilities),
+            "modalities": tuple(requirements_owner.required_modalities),
+        }
+        image_request = build_image_request_requirements(
+            self.event.payload if self.event is not None else self.request_payload
+        )
+        if image_request is not None:
+            requirements["image_request"] = image_request
+        return requirements
 
     def with_reset_delivery_state(self) -> OrchestrationContext:
         return dataclasses.replace(
@@ -123,6 +158,11 @@ class OrchestrationContext:
             delivery_mode=fields.delivery_mode,
             startup_params=fields.startup_params,
             inference_params=fields.inference_params,
+            image_binding=fields.image_binding,
+            image_execution=fields.image_execution,
+            translation_checkpoint=fields.translation_checkpoint,
+            stream_retention_limits=fields.stream_retention_limits,
+            execution_generation=fields.execution_generation,
             parameter_version=fields.parameter_version,
             startup_param_fingerprint=fields.startup_param_fingerprint,
             excluded_universal_ids=fields.excluded_universal_ids,

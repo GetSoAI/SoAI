@@ -1,7 +1,7 @@
 /* SoAI - Shared state manager [frontend/assets/ts/core/state/StateManager.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { SectionTracker, type SectionCallback, type SectionData } from '@core/state/SectionTracker.ts';
+import { SectionTracker } from '@core/state/SectionTracker.ts';
 import { StatusManager } from '@core/state/statusmanager/service.ts';
 import type { ApiClient, AuthService, StreamManager } from '@core/state/statusmanager/contracts.ts';
 import { TabStateCoordinator, type TabStateHandler } from '@core/state/TabStateCoordinator.ts';
@@ -94,10 +94,6 @@ class StateManager {
         this.tab.set(key, value);
     }
 
-    removeTabState(key: string): void {
-        this.tab.remove(key);
-    }
-
     subscribeTabState(handler: TabStateHandler): () => void {
         return this.tab.subscribe(handler);
     }
@@ -131,34 +127,6 @@ class StateManager {
 
     getStatus(status: string): StatusDefinition {
         return this.status.getDefinition(status);
-    }
-
-    getStatusColor(status: string): string {
-        return this.status.getColor(status);
-    }
-
-    updateStatusIndicator(element: HTMLElement, status: string): void {
-        return this.status.updateIndicator(element, status);
-    }
-
-    createStatusIndicator(status: string, size?: 'small' | 'medium' | 'large'): HTMLElement {
-        return this.status.createIndicator(status, size);
-    }
-
-    initializeSectionTracking(): void {
-        return this.section.initialize();
-    }
-
-    subscribeSectionChanges(callback: SectionCallback): () => boolean {
-        return this.section.subscribe(callback);
-    }
-
-    getCurrentSection(): SectionData | null {
-        return this.section.currentSection;
-    }
-
-    forceUpdateSection(section: string, subsection?: string | null): void {
-        return this.section.forceUpdate(section, subsection ?? null);
     }
 
     cleanup(): void {

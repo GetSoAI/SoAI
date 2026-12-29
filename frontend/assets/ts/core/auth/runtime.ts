@@ -7,6 +7,7 @@ import { resolveOptionalKernelService, resolveKernelService } from '@core/runtim
 interface AuthManagerRuntime {
     isAuthenticated: boolean;
     readonly authEpoch: number;
+    getSessionReadGeneration: () => number;
     invalidateSession: () => Promise<SessionInvalidationResult>;
     recoverRotatedSession: () => Promise<void>;
     reconcileSession: (signal: AbortSignal) => Promise<SessionReconciliationResult>;
@@ -15,6 +16,7 @@ interface AuthManagerRuntime {
 type AuthManagerRuntimeCandidate = {
     readonly isAuthenticated?: boolean;
     readonly authEpoch?: number;
+    readonly getSessionReadGeneration?: () => number;
     readonly invalidateSession?: () => Promise<SessionInvalidationResult>;
     readonly recoverRotatedSession?: () => Promise<void>;
     readonly reconcileSession?: (signal: AbortSignal) => Promise<SessionReconciliationResult>;
@@ -27,7 +29,7 @@ const isAuthManagerRuntime = <T>(value: T): value is T & AuthManagerRuntime => {
         return false;
     }
     const invalidateSessionValue = value.invalidateSession;
-    return typeof value.isAuthenticated === 'boolean' && typeof value.authEpoch === 'number' && typeof invalidateSessionValue === 'function' && typeof value.recoverRotatedSession === 'function' && typeof value.reconcileSession === 'function';
+    return typeof value.isAuthenticated === 'boolean' && typeof value.authEpoch === 'number' && typeof value.getSessionReadGeneration === 'function' && typeof invalidateSessionValue === 'function' && typeof value.recoverRotatedSession === 'function' && typeof value.reconcileSession === 'function';
 };
 
 const requireAuthManager = (): AuthManagerRuntime => {

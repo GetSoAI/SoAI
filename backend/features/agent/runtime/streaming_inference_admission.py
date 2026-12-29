@@ -5,14 +5,23 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING
 
+from core.config.byte_sizes import MIB_BYTES
 from core.errors.exceptions import StateError
 from core.events.types_base import Event
 from core.events.types_models_requests import InferenceRequestReceived
+from core.openai.capability_taxonomy import OpenAIEndpoint
 from core.openai.inference_normalization import (
     normalize_openai_inference_payload_triple,
+    run_openai_request_validation,
 )
+from core.openai.provider_replay import extract_provider_replays, restore_provider_replays
+from core.openai.reasoning_effort_sanitization import (
+    sanitize_reasoning_effort_for_model,
+)
+from core.openai.stream_transcript.retention_budget import OpenAIStreamRetentionLimits
 from core.orchestrator.protocols_lifecycle import InferenceAdmissionRequest
 from core.runtime.request_context import RequestContext
 from core.runtime.request_sources import RequestSource
@@ -22,9 +31,6 @@ from features.agent.runtime.inference_request_payload import (
     resolve_agent_tool_image_relay_request,
 )
 from features.api.runtime.task_metadata import apply_agent_inference_metadata
-from features.openai.reasoning_effort_sanitization import (
-    sanitize_reasoning_effort_for_model,
-)
 
 if TYPE_CHECKING:
     from core.tasks.task import Task
@@ -33,6 +39,7 @@ if TYPE_CHECKING:
 
 __all__ = (
     "AgentStreamingTaskBundle",
+    "build_agent_stream_retention_limits",
     "create_streaming_inference_task",
 )
 
@@ -50,12 +57,23 @@ def _normalize_payload(
     context: RequestContext,
     request_json: JSONDict,
 ) -> tuple[JSONDict, tuple[str, ...], tuple[str, ...]]:
-    return normalize_openai_inference_payload_triple(
-        request_json,
+    clean, replays = extract_provider_replays(request_json)
+    normalized, capabilities, modalities = normalize_openai_inference_payload_triple(
+        clean,
         logger=None,
         trace_id=context.trace_id,
-        base_capabilities=(),
+        base_capabilities=(OpenAIEndpoint.CHAT_COMPLETIONS.value,),
         filter_request_fields=True,
+    )
+    return (restore_provider_replays(normalized, replays), capabilities, modalities)
+
+
+def build_agent_stream_retention_limits() -> OpenAIStreamRetentionLimits:
+    return OpenAIStreamRetentionLimits(
+        maximum_bytes=64 * MIB_BYTES,
+        maximum_fragments=1_000_000,
+        maximum_tool_calls=128,
+        maximum_choices=8,
     )
 
 
@@ -89,9 +107,12 @@ async def create_streaming_inference_task(
         task_metadata,
         tool_image_relay_requested=tool_image_relay_requested,
     )
-    normalized_request, required_capabilities, required_modalities = _normalize_payload(
-        context,
-        cleaned_request_json,
+    normalized_request, required_capabilities, required_modalities = (
+        await run_openai_request_validation(
+            api_dependencies.file_content_pool,
+            partial(_normalize_payload, context, cleaned_request_json),
+            trace_id=context.trace_id,
+        )
     )
     sanitized_request = normalized_request
     if "reasoning_effort" in normalized_request:
@@ -123,6 +144,7 @@ async def create_streaming_inference_task(
             delivery_mode="streaming",
             attach_reply_queue=True,
             reply_queue_maxsize=resolved_reply_queue_maxsize,
+            stream_retention_limits=build_agent_stream_retention_limits(),
         ),
     )
     task = receipt.task

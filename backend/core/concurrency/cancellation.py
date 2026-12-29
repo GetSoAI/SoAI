@@ -233,12 +233,12 @@ def create_cancellation_watch_task(
 
 
 def check_cancellation_deadline(
-    cancellation_event: threading.Event,
+    cancellation_event: threading.Event | None,
     deadline: MonotonicDeadline | None = None,
     *,
     operation: str,
 ) -> None:
-    if cancellation_event.is_set():
+    if cancellation_event is not None and cancellation_event.is_set():
         raise TaskCancelledError(operation, "Operation was cancelled.")
     if deadline is not None and deadline.expired():
         raise TimeoutError("Operation deadline expired.")

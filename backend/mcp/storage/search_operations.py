@@ -7,10 +7,12 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.concurrency.bounded_blocking import run_bounded_blocking_call
 from core.errors.exceptions import StateError
 from core.serialization.json import normalize_for_json
 from core.types.json_value import require_json_dict
 from core.validation.requirements import require_nonempty_str
+from mcp.storage.identifier_ranking import identifier_match
 from mcp.storage.internal_protocols import MCPStorageProtocol
 from mcp.storage.search_result_parsing import (
     SearchResultBatch,
@@ -24,6 +26,7 @@ from mcp.storage.search_truth_filter import (
 )
 
 if TYPE_CHECKING:
+    from core.files.database_types import RAGChunkRecord
     from core.types.json import JSONDict, JSONValue
 
 __all__ = (
@@ -55,6 +58,7 @@ async def query_chroma_similarity_results(
     storage: MCPStorageProtocol,
     *,
     conv_id: str,
+    query: str,
     query_embedding: list[float],
     top_k: int,
     similarity_threshold: float,
@@ -86,15 +90,33 @@ async def query_chroma_similarity_results(
         similarity_threshold=similarity_threshold,
         length_mismatch_error=length_mismatch_error,
     )
+    matches = identifier_match(query)
+    if matches is not None:
+        filtered_results.sort(key=lambda result: matches(result.get("content")), reverse=True)
     return filtered_results[:top_k]
 
 
-def cosine_similarity(vector1: list[float], vector2: list[float]) -> float:
+def cosine_similarity(
+    vector1: list[float],
+    vector2: list[float],
+    *,
+    norm_by_candidate: list[float | None] | None = None,
+    vector1_index: int = 0,
+    vector2_index: int = 0,
+) -> float:
     dot_product = sum(
         (value_a * value_b for value_a, value_b in zip(vector1, vector2, strict=False)),
     )
-    norm1 = math.sqrt(sum(value * value for value in vector1))
-    norm2 = math.sqrt(sum(value * value for value in vector2))
+    norm1 = norm_by_candidate[vector1_index] if norm_by_candidate is not None else None
+    if norm1 is None:
+        norm1 = math.sqrt(sum(value * value for value in vector1))
+        if norm_by_candidate is not None:
+            norm_by_candidate[vector1_index] = norm1
+    norm2 = norm_by_candidate[vector2_index] if norm_by_candidate is not None else None
+    if norm2 is None:
+        norm2 = math.sqrt(sum(value * value for value in vector2))
+        if norm_by_candidate is not None:
+            norm_by_candidate[vector2_index] = norm2
     if norm1 == 0 or norm2 == 0:
         return 0.0
     return dot_product / (norm1 * norm2)
@@ -128,21 +150,42 @@ async def mmr_search(
             include=["documents", "metadatas", "distances", "embeddings"],
             timeout_sec=float(max(1, int(query_timeout))),
         )
-        normalized = normalize_for_json(raw_result)
-        if normalized is None:
-            results = None
-        elif not isinstance(normalized, dict):
-            raise StateError("Chroma query returned non-JSON data.")
-        results = normalized
-    batch = extract_query_results(results)
-    truth_rows = await self.database_files.get_rag_chunks_by_ids_completed(
-        [require_nonempty_str(chunk_id, field="mmr.chunk_id") for chunk_id in batch.ids],
+    batch = await run_bounded_blocking_call(self.retrieval_pool, _normalize_mmr_batch, raw_result)
+    chunk_ids = [require_nonempty_str(chunk_id, field="mmr.chunk_id") for chunk_id in batch.ids]
+    truth_rows = await self.database_files.get_rag_chunks_by_ids_completed(chunk_ids)
+    return await run_bounded_blocking_call(
+        self.retrieval_pool,
+        _rank_mmr_candidates,
+        query,
+        batch,
+        chunk_ids,
+        truth_rows,
+        top_k,
+        similarity_threshold,
+        lambda_mult,
     )
+
+
+def _normalize_mmr_batch(raw_result: JSONDict | None) -> SearchResultBatch:
+    normalized = normalize_for_json(raw_result)
+    if normalized is not None and not isinstance(normalized, dict):
+        raise StateError("Chroma query returned non-JSON data.")
+    return extract_query_results(normalized)
+
+
+def _rank_mmr_candidates(
+    query: str,
+    batch: SearchResultBatch,
+    chunk_ids: list[str],
+    truth_rows: list[RAGChunkRecord],
+    top_k: int,
+    similarity_threshold: float,
+    lambda_mult: float,
+) -> JSONDict:
     truth_by_id = {row["id"]: row for row in truth_rows}
     candidates: list[SearchCandidate] = []
-    for index, chunk_id in enumerate(batch.ids):
-        chunk_id_value = require_nonempty_str(chunk_id, field="mmr.chunk_id")
-        truth = truth_by_id.get(chunk_id_value)
+    for index, chunk_id in enumerate(chunk_ids):
+        truth = truth_by_id.get(chunk_id)
         if truth is None:
             continue
         raw_metadata = batch.metadatas[index] if index < len(batch.metadatas) else None
@@ -171,11 +214,23 @@ async def mmr_search(
         {} if len(candidates) > _MMR_CANDIDATE_REQUEST_LIMIT else None
     )
     memoized_prefixes: list[tuple[int, float]] = []
+    norm_by_candidate: list[float | None] = []
     if top_k > 1 and len(candidates) <= _MMR_CANDIDATE_REQUEST_LIMIT:
         memoized_prefixes = [(0, 0.0)] * len(candidates)
+        norm_by_candidate = [None] * len(candidates)
+    matches = identifier_match(query)
+    exact = {
+        index
+        for index, candidate in remaining
+        if matches is not None
+        and candidate.similarity >= similarity_threshold
+        and matches(candidate.content)
+    }
     while len(selected) < top_k and remaining:
         best_score, best_index = (-float("inf"), 0)
         for remaining_index, (candidate_index, candidate) in enumerate(remaining):
+            if exact and candidate_index not in exact:
+                continue
             relevance = candidate.similarity
             prefix_length, max_sim_to_selected = (
                 memoized_prefixes[candidate_index] if memoized_prefixes else (0, 0.0)
@@ -185,7 +240,13 @@ async def mmr_search(
                     selection_index, selection = selected[selection_position]
                     if selection.embedding is not None:
                         if similarity_by_pair is None:
-                            similarity = cosine_similarity(candidate.embedding, selection.embedding)
+                            similarity = cosine_similarity(
+                                candidate.embedding,
+                                selection.embedding,
+                                norm_by_candidate=norm_by_candidate,
+                                vector1_index=candidate_index,
+                                vector2_index=selection_index,
+                            )
                         else:
                             pair = (candidate_index, selection_index)
                             cached_similarity = similarity_by_pair.get(pair)
@@ -210,6 +271,7 @@ async def mmr_search(
             if mmr_score > best_score:
                 best_score, best_index = (mmr_score, remaining_index)
         best_candidate_index, best_candidate = remaining.pop(best_index)
+        exact.discard(best_candidate_index)
         if best_candidate.similarity >= similarity_threshold:
             selected.append((best_candidate_index, best_candidate))
         elif not selected:

@@ -5,6 +5,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from core.assistant_timeline.tool_result_truncation import (
+    truncate_tool_result_payload_for_timeline,
+)
+from core.serialization.json import serialize_json_compact_stable_strict
 from core.validation.strings import coerce_optional_trimmed_str
 from features.agent.runtime.context_compaction.tool_digests_workspace_formatting import (
     coerce_bool,
@@ -156,7 +160,36 @@ def _digest_read_image(
         image_parts.append(f"size={width}x{height}")
     if source_size is not None:
         image_parts.append(f"source_bytes={source_size}")
-    return [f"read_image: {'; '.join(image_parts)}"] if image_parts else []
+    lines = [f"read_image: {'; '.join(image_parts)}"] if image_parts else []
+    metadata: JSONDict = {
+        field: tool_result[field]
+        for field in (
+            "source_sha256",
+            "prepared_sha256",
+            "source_mime_type",
+            "source_width",
+            "source_height",
+            "source_orientation",
+            "prepared_orientation",
+            "frame_index",
+            "timestamp_ms",
+            "duration_ms",
+            "transformations",
+            "animation",
+            "additional_frames",
+            "exif",
+            "studio_task",
+        )
+        if field in tool_result
+    }
+    if metadata:
+        serialized = serialize_json_compact_stable_strict(
+            truncate_tool_result_payload_for_timeline(metadata)
+        )
+        lines.append(
+            f"read_image inspection metadata excerpt (untrusted tool data): {truncate_line(serialized, max_chars=8192)}"
+        )
+    return lines
 
 
 def _digest_read_video(

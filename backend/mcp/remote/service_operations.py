@@ -13,6 +13,7 @@ from core.mcp.server_config_normalization import normalize_server_config
 from core.security.encryption import decrypt_data
 from core.types.json import JSONDict
 from mcp.host.internal_protocols import MCPServerHostProtocol
+from mcp.protocol.connection_failures import build_connection_failure_error
 from mcp.protocol.connection_state import MCPServerConnection
 from mcp.protocol.types import MCPTransportType
 from mcp.remote.capabilities import build_client_capabilities
@@ -187,7 +188,13 @@ async def connect_to_server_method(
     config: MCPServerConfigProtocol,
 ) -> bool:
     resolved = coerce_to_mcp_server_config(config)
-    return await self.connection_manager.connect_to_server(resolved)
+    if await self.connection_manager.connect_to_server(resolved):
+        return True
+    async with self.connection_registry.connections_lock:
+        connection = self.connection_registry.connections.get(resolved.id)
+    if connection is not None and connection.failure is not None:
+        raise build_connection_failure_error(connection.failure)
+    return False
 
 
 async def disconnect_from_server_method(

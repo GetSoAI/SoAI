@@ -23,7 +23,7 @@ interface PagePaneWorkspace {
     capturePlacement(requested: ReadonlyMap<string, PaneComponentReservation>, parseRoute: PageRouting['parseRoute'], authEpoch: number): readonly PanePlacementSlot[];
     blockPaneInput(pane: RoutePane): () => void;
     retirePanes(panes: readonly RoutePane[], successor?: RoutePane | null): void;
-    insertPaneAfter(pane: RoutePane, after: RoutePane | null): Promise<void>;
+    insertPaneAfter(pane: RoutePane, after: RoutePane | null, signal?: AbortSignal): Promise<void>;
     removePane(pane: RoutePane): Promise<void>;
     whenPaneReleased(pane: RoutePane): Promise<void> | null;
     parkReleasedPane(pane: RoutePane, parkedOrdinal?: number | null): void;

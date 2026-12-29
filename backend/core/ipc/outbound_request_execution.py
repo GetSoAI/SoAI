@@ -221,6 +221,7 @@ async def _settle_cancelled_request(
         )
         return exception
     except (SoAIError, OSError) as exception:
+        future.cancel()
         failure: JSONDict = {
             "settlement": _classify_settlement_failure(exception),
             "settlement_deadline_ms": settlement_deadline_ms,

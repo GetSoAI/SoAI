@@ -1,46 +1,25 @@
 /* SoAI - Shared types payload value readers [frontend/assets/ts/core/types/payloadValueReaders.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { hasOwn } from '@core/typeGuards.ts';
 import { EPOCH_MS_MAX, EPOCH_MS_MIN, isEpochMsNumber, isSignedEpochMsNumber } from '@core/time/epochMs.ts';
-import { isJsonObject, type JsonObject } from '@core/types/jsonValues.ts';
 
 type IndexedPayloadRecord<TValue> = {
     [key: string]: TValue | undefined;
 };
 
-const hasOwnField = <TValue>(record: IndexedPayloadRecord<TValue>, key: string): boolean => Object.prototype.hasOwnProperty.call(record, key);
-
 const readRequiredTrimmedString = <TValue>(record: IndexedPayloadRecord<TValue>, key: string, label: string): string => {
-    if (!hasOwnField(record, key)) {
+    if (!hasOwn(record, key)) {
         throw new Error(`${label} is required.`);
     }
     return readRequiredTrimmedStringValue(record[key], label);
 };
 
 const readOptionalTrimmedString = <TValue>(record: IndexedPayloadRecord<TValue>, key: string): string | null => {
-    if (!hasOwnField(record, key)) {
+    if (!hasOwn(record, key)) {
         return null;
     }
-    const raw = record[key];
-    if (typeof raw !== 'string') {
-        return null;
-    }
-    const normalized = raw.trim();
-    return normalized ? normalized : null;
-};
-
-const readRequiredRecordValue = <T>(value: T, label: string): JsonObject => {
-    if (!isJsonObject(value)) {
-        throw new Error(`${label} must be an object.`);
-    }
-    return value;
-};
-
-const readOptionalRecordValue = <T>(value: T, label: string): JsonObject | null => {
-    if (value === null || value === undefined) {
-        return null;
-    }
-    return readRequiredRecordValue(value, label);
+    return optionalTrimmedString(record[key]);
 };
 
 const optionalTrimmedString = <T>(value: T): string | null => {
@@ -79,6 +58,8 @@ const readRequiredStringValue = <T>(value: T, label: string): string => {
     return value;
 };
 
+const readNullableStringValue = <T>(value: T, label: string): string | null => (value === null ? null : readRequiredStringValue(value, label));
+
 const readRequiredNonEmptyStringValue = <T>(value: T, label: string): string => {
     const stringValue = readRequiredStringValue(value, label);
     if (!stringValue.trim()) {
@@ -107,25 +88,6 @@ const readRequiredTrimmedStringMessageValue = <T>(value: T, errorMessage: string
     const normalized = optionalTrimmedString(value);
     if (normalized === null) {
         throw new Error(errorMessage);
-    }
-    return normalized;
-};
-
-const readOptionalPayloadStringValue = <T>(value: T): string | null => {
-    if (value === null || value === undefined) {
-        return null;
-    }
-    if (typeof value !== 'string') {
-        return null;
-    }
-    const normalized = value.trim();
-    return normalized || null;
-};
-
-const readRequiredPayloadStringValue = <T>(value: T, label: string): string => {
-    const normalized = readOptionalPayloadStringValue(value);
-    if (normalized === null) {
-        throw new Error(`${label} must be a non-empty string.`);
     }
     return normalized;
 };
@@ -245,4 +207,4 @@ const readInteger = <TValue>(record: IndexedPayloadRecord<TValue>, key: string):
     return typeof value === 'number' && Number.isFinite(value) && Number.isInteger(value) ? value : null;
 };
 
-export { isAllowedStringValue, optionalTrimmedString, readAllowedStringValue, readBoolean, readBooleanOrTrueStringValue, readInteger, readNullableBooleanValue, readNullableEpochMsValue, readNullableTrimmedStringValue, readNumber, readOptionalBooleanValue, readOptionalFiniteNumberValue, readOptionalPayloadStringValue, readOptionalRecordValue, readOptionalStringValue, readOptionalTrimmedString, readRequiredBooleanValue, readRequiredEnumValue, readRequiredEpochMsValue, readRequiredNonEmptyStringValue, readRequiredPayloadStringValue, readRequiredPresentStringValue, readRequiredRecordValue, readRequiredSignedEpochMsValue, readRequiredStringValue, readRequiredTrimmedString, readRequiredTrimmedStringMessageValue, readRequiredTrimmedStringValue, readString };
+export { isAllowedStringValue, optionalTrimmedString, readAllowedStringValue, readBoolean, readBooleanOrTrueStringValue, readInteger, readNullableBooleanValue, readNullableEpochMsValue, readNullableStringValue, readNullableTrimmedStringValue, readNumber, readOptionalBooleanValue, readOptionalFiniteNumberValue, readOptionalStringValue, readOptionalTrimmedString, readRequiredBooleanValue, readRequiredEnumValue, readRequiredEpochMsValue, readRequiredNonEmptyStringValue, readRequiredPresentStringValue, readRequiredSignedEpochMsValue, readRequiredStringValue, readRequiredTrimmedString, readRequiredTrimmedStringMessageValue, readRequiredTrimmedStringValue, readString };

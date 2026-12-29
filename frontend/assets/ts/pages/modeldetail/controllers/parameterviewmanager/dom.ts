@@ -1,6 +1,7 @@
 /* SoAI - Model detail page control layer parameter view manager DOM contracts [frontend/assets/ts/pages/modeldetail/controllers/parameterviewmanager/dom.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setValidationMessage } from '@core/ui/callout.ts';
 import { CSS_CLASSES } from '@core/cssConstants.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { i18n } from '@core/i18n/index.ts';
@@ -8,7 +9,7 @@ import { drainCleanupStack } from '@core/lifecycle/cleanup.ts';
 import { matchesSearchFilterQuery, normalizeSearchMatchQuery } from '@core/search/searchQuery.ts';
 import { updateToggleLabel } from '@core/toggleSwitch.ts';
 import { isArray, isInstanceOf, isObject, isString } from '@core/typeGuards.ts';
-import type { ParameterValue } from '@pages/modeldetail/contracts/parameterTypes.ts';
+import type { ParameterValue } from '@core/models/modelParameterTypes.ts';
 import type { ParameterStateManager } from '@pages/modeldetail/controllers/ParameterStateManager.ts';
 import { CATEGORY_COUNT_SELECTOR, PARAMETER_CATEGORY_SELECTOR, PARAMETER_ITEM_SELECTOR, PARAMETERS_EMPTY_STATE_ID, PARAMETERS_INTERFACE_ID } from '@pages/modeldetail/controllers/parameterviewmanager/constants.ts';
 import type { BoundParameterEvents, ParameterElementCache, ParameterViewFilters, ParameterViewHost } from '@pages/modeldetail/controllers/parameterviewmanager/types.ts';
@@ -142,11 +143,8 @@ const applyFilters = (host: ParameterViewHost, state: ParameterStateManager, fil
 };
 
 const updateParameterUi = (host: ParameterViewHost, state: ParameterStateManager, parameterKey: string, value: ParameterValue, rerenderArrayInput: (key: string) => void): void => {
-    const validation = host.pageDom.optional(`${resolveParameterInputId(parameterKey)}-validation`);
-    if (validation) {
-        host.pageDom.updateText(validation, '');
-        host.pageDom.toggleClass(validation, 'error', false);
-    }
+    const validation = host.pageDom.optionalHTMLElement(`${resolveParameterInputId(parameterKey)}-validation`);
+    if (validation) setValidationMessage(validation, null);
     const displayValue = value ?? state.getParameter(parameterKey)?.definition?.default;
     if (isArray(displayValue)) {
         rerenderArrayInput(parameterKey);

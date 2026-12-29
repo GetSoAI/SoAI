@@ -73,6 +73,13 @@ def _build_service_shutdown_entries(
         component_timeout_sec,
         critical=False,
     )
+    _append_shutdown_entry(
+        entries,
+        "Maintenance Notifications",
+        services.plugins.maintenance_notifications,
+        component_timeout_sec,
+        critical=False,
+    )
     if not preserve_restore_owners:
         _append_shutdown_entry(
             entries,
@@ -255,6 +262,13 @@ def _build_service_shutdown_entries(
         entries,
         "Plugin Circuit Breaker Notifications",
         infrastructure_services.plugin_circuit_breaker_notifications,
+        component_timeout_sec,
+        critical=False,
+    )
+    _append_shutdown_entry(
+        entries,
+        "Runtime Incident Notifications",
+        infrastructure_services.runtime_incident_notifications,
         component_timeout_sec,
         critical=False,
     )

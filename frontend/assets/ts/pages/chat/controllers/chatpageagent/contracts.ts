@@ -10,7 +10,7 @@ import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import type { IconOptions } from '@core/ui/icons/iconservice/public.ts';
 import type { NotificationType } from '@core/ui/notifications/notifications.ts';
 import type { ConversationModelSettingsUpdate } from '@core/chat/executionSettingsTypes.ts';
-import type { ChatMessage, ChatMessageManager, ChatPageApi, ChatPostRenderRequestType, ChatStreamTerminalUpdate, Conversation, LoadConversationMessagesOptions, ToolImageHydrationCoordinator } from '@features/chat/public.ts';
+import type { ChatMessage, ChatMessageManager, ChatPageApi, ChatPostRenderRequestType, ChatStreamTerminalUpdate, Conversation, LoadConversationMessagesOptions } from '@features/chat/public.ts';
 import type { ConversationActivationSnapshot } from '@pages/chat/controllers/page/concurrency/ChatConcurrencyController.ts';
 import type { PageDomOwnerHost } from '@core/routing/pages/basepagecore/PageDom.ts';
 import type { PageResourcesOwnerHost } from '@core/routing/pages/basepagecore/PageResources.ts';
@@ -38,7 +38,6 @@ interface ChatAgentConversationPort {
     getConversations(): Map<string, Conversation>;
     getCurrentConversation(): Conversation | null;
     getConversationById(conversationId: string): Conversation | null;
-    getToolImageHydrationCoordinator(): ToolImageHydrationCoordinator;
     getCurrentConversationId(): string | null;
     captureConversationActivationSnapshot(): ConversationActivationSnapshot;
     isConversationActivationSnapshotCurrent(activation: ConversationActivationSnapshot, expectedConversationId: string): boolean;
@@ -58,7 +57,6 @@ interface ChatAgentConversationPort {
 interface ChatAgentRenderingPort {
     messages: AgentMessageHost;
     getChatInput(): HTMLTextAreaElement | null;
-    clearChatInput(): void;
     queryDocumentUI(selector: string): Element[];
     setButtonLoading?(target: string | Element, loading: boolean, options?: SetButtonLoadingOptions): void;
     getCachedIcon(iconName: IconName, options?: IconOptions): TrustedHtml;
@@ -111,7 +109,6 @@ interface ChatPageAgentService {
     handleCompact(): void;
     handleRegenerateCompaction(assistantTurnAtMs: number): Promise<void>;
     handleStreamTerminalized(update: ChatStreamTerminalUpdate): void;
-    handleToggleTodoPanel(): void;
     handleTogglePlanBar(): void;
     handleViewAgentPlan(): void;
     getCanonicalPlan(): AgentCanonicalPlan | null;

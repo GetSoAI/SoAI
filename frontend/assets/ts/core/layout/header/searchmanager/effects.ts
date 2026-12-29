@@ -1,32 +1,31 @@
 /* SoAI - Shared layout search manager effects [frontend/assets/ts/core/layout/header/searchmanager/effects.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setBackDismissal } from '@core/backDismissal.ts';
 import { WebuiPermissionsUnavailableError } from '@core/access/permissionFailure.ts';
-import { captureReorderMotion } from '@core/animations/reorderMotion.ts';
+import { replaceSearchSuggestionContent, applySearchSuggestionSelection, moveSearchSuggestionSelection } from '@core/search/searchSuggestionPresentation.ts';
 import { renderReloadFailure, bindReloadFailure } from '@core/ui/reloadFailure.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
-import { measureLayoutViewport } from '@core/layout/elementGeometry.ts';
 import { dom } from '@core/dom/dom.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { cancelFileExplorerContentPreviewRequest, isFileExplorerContentPreviewApi, openFileExplorerContentPreview } from '@core/fileexplorerbrowser/contentPreview.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { setHeaderDropdownState } from '@core/layout/header/dropdownController.ts';
-import { clampNumber } from '@core/primitives/clampNumber.ts';
-import { scrollElementIntoView } from '@core/scroll.ts';
 import { normalizeSearchCategory } from '@core/search/searchCategory.ts';
-import { SEARCH_RESULT_DATASET_ATTRIBUTES, readSearchResultDataset, resolveSearchResultNavigation } from '@core/search/searchResultActivation.ts';
+import { readSearchResultDataset, resolveSearchResultNavigation } from '@core/search/searchResultActivation.ts';
 import { normalizeSearchDisplayQuery } from '@core/search/searchQuery.ts';
 import type { SearchItem } from '@core/search/searchTypes.ts';
 import { EMPTY_UI_HTML } from '@core/security/uiHtml.ts';
-import { buildSearchErrorMarkup, buildSearchInitializingMarkup, buildSearchNoResultsMarkup, buildSearchResultsMarkup, buildSearchResultsWithCategoryStateMarkup, getSearchButtonRenderState } from '@core/layout/header/searchmanager/actions.ts';
+import { buildSearchErrorMarkup, buildSearchInitializingMarkup, buildSearchNoResultsMarkup, buildSearchResultsMarkup, getSearchButtonRenderState } from '@core/layout/header/searchmanager/actions.ts';
+import { enterFloatingSearch, exitFloatingSearch, isFloatingPresentation, isFloatingSearchExiting, settleFloatingExit } from '@core/layout/header/searchmanager/floatingPresentation.ts';
 import { isRouterInterface } from '@core/layout/header/searchmanager/guards.ts';
+import { requireFloatingSearchDom } from '@core/layout/header/searchmanager/dom.ts';
 import type { HeaderSearchManagerContract, SearchManagerCollapseOptions, RouterInterface, SearchManagerRefs, SearchNavigationCommand } from '@core/layout/header/searchmanager/types.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
-import { serializeElementToHtml } from '@core/dom/html.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
-import type { SearchCategoryStateType } from '@core/search/searchCategoryStateMarkup.ts';
+import type { SearchCategoryStateMarkupOptions } from '@core/search/searchCategoryStateMarkup.ts';
 
-type SearchEffectsRuntime = Pick<HeaderSearchManagerContract, 'presentationOwner' | 'abortSearchRequest' | 'advanceSearchToken' | 'button' | 'cancelBlurTimer' | 'cancelScheduledSearch' | 'collapse' | 'container' | 'displaySearchError' | 'dropdown' | 'expanded' | 'header' | 'input' | 'panel' | 'requireDom' | 'requireDropdownItems' | 'selectedIndex' | 'statusManager' | 'updateSelectedItems'>;
+type SearchEffectsRuntime = Pick<HeaderSearchManagerContract, 'presentationOwner' | 'abortSearchRequest' | 'advanceSearchToken' | 'button' | 'cancelBlurTimer' | 'cancelScheduledSearch' | 'collapse' | 'container' | 'displaySearchError' | 'dropdown' | 'expanded' | 'floatingGlyphAnimations' | 'floatingSession' | 'header' | 'input' | 'panel' | 'requireDom' | 'requireDropdownItems' | 'selectedIndex' | 'setSearchBusy' | 'statusManager' | 'updateSelectedItems'>;
 type SearchMessageRuntime = Pick<SearchEffectsRuntime, 'requireDom' | 'header' | 'selectedIndex'>;
 
 const getSearchManagerRefs = (manager: SearchEffectsRuntime): SearchManagerRefs | null => {
@@ -60,35 +59,20 @@ const resolveSearchRouter = (manager: SearchEffectsRuntime): RouterInterface => 
     return manager.header.resolveService('core.router', isRouterInterface, 'Router');
 };
 
-const isMobileMode = (): boolean => {
-    const viewport = measureLayoutViewport();
-    return viewport.width <= 900 || viewport.height < 640;
-};
-
 const renderSearchButton = (manager: SearchEffectsRuntime): void => {
     const { button, input } = manager.requireDom();
     renderSearchButtonFromRefs(manager, { button, input });
 };
 
 const updateSearchSelectedItems = (manager: SearchEffectsRuntime, nodes: HTMLElement[], options: { scroll?: boolean } = {}): void => {
-    const shouldScroll = options.scroll !== false;
-    nodes.forEach((node, index) => {
-        if (index === manager.selectedIndex) {
-            manager.header.addClassName(node, 'search-item-selected');
-            if (shouldScroll) {
-                scrollElementIntoView(node, { block: 'nearest', behavior: 'smooth' });
-            }
-            return;
-        }
-        manager.header.removeClassName(node, 'search-item-selected');
-    });
+    applySearchSuggestionSelection(nodes, manager.selectedIndex, options);
 };
 
 const navigateSearchItem = (manager: SearchEffectsRuntime, nodes: HTMLElement[], delta: number): void => {
     if (!nodes.length) {
         return;
     }
-    manager.selectedIndex = clampNumber(manager.selectedIndex + delta, -1, nodes.length - 1);
+    manager.selectedIndex = moveSearchSuggestionSelection(nodes, manager.selectedIndex, delta);
     manager.updateSelectedItems(nodes);
 };
 
@@ -109,7 +93,7 @@ const handleSearchItemNavigation = async (manager: SearchEffectsRuntime, node: H
                 return;
             }
         } else if (shouldOpenPromptPreview && searchDataset.id) {
-            cancelFileExplorerContentPreviewRequest();
+            cancelFileExplorerContentPreviewRequest(manager.presentationOwner);
             const panel = manager.panel;
             if (!panel) {
                 throw new Error('Search panel is unavailable for prompt preview');
@@ -119,7 +103,7 @@ const handleSearchItemNavigation = async (manager: SearchEffectsRuntime, node: H
                 return;
             }
         } else {
-            cancelFileExplorerContentPreviewRequest();
+            cancelFileExplorerContentPreviewRequest(manager.presentationOwner);
         }
         if (navigation.query) {
             router.navigateWithQuery(navigation.route, navigation.query, { force: navigation.route === 'fileExplorer' });
@@ -133,21 +117,9 @@ const handleSearchItemNavigation = async (manager: SearchEffectsRuntime, node: H
     }
 };
 
-const SEARCH_MOTION_TARGET_SELECTOR = '.search-category > .section-header, .search-item, .search-category-state, .search-no-results, .search-loading, .search-error, .reload-failure';
-
-const resolveSearchMotionKey = (element: HTMLElement): string | null => {
-    if (element.classList.contains('search-item')) return SEARCH_RESULT_DATASET_ATTRIBUTES.map(({ attribute }) => element.getAttribute(attribute) ?? '').join('\u0000');
-    if (element.classList.contains('section-header')) return element.parentElement?.getAttribute('data-search-category') ?? null;
-    return null;
-};
-
 const replaceSearchDropdownContent = (manager: SearchMessageRuntime, markup: TrustedHtml): void => {
-    const { dropdown } = manager.requireDom();
-    const motion = dropdown.classList.contains('u-hidden') ? null : captureReorderMotion(dropdown, resolveSearchMotionKey, [], SEARCH_MOTION_TARGET_SELECTOR);
-    manager.header.updateHTML(dropdown, markup, { escape: false });
-    manager.header.removeClassName(dropdown, 'u-hidden');
+    replaceSearchSuggestionContent(manager.requireDom().dropdown, markup, (element, html) => manager.header.updateHTML(element, html, { escape: false }));
     manager.selectedIndex = -1;
-    motion?.play();
 };
 
 const showSearchMessage = (manager: SearchMessageRuntime, markup: TrustedHtml): boolean => {
@@ -191,8 +163,8 @@ const renderSearchResults = (manager: SearchEffectsRuntime, results: SearchItem[
     renderSearchMarkup(manager, markup);
 };
 
-const renderSearchResultsWithCategoryState = (manager: SearchEffectsRuntime, results: SearchItem[], state: { category: string; type: SearchCategoryStateType; message: string }): void => {
-    const markup = buildSearchResultsWithCategoryStateMarkup(results, state, manager.statusManager, (name, options) => manager.header.icons.get(name, options));
+const renderSearchResultsWithCategoryState = (manager: SearchEffectsRuntime, results: SearchItem[], state: SearchCategoryStateMarkupOptions, extraState?: SearchCategoryStateMarkupOptions): void => {
+    const markup = buildSearchResultsMarkup(results, manager.statusManager, (name, options) => manager.header.icons.get(name, options), state, extraState);
     renderSearchMarkup(manager, markup);
 };
 
@@ -226,6 +198,7 @@ const resetSearchDropdown = (manager: SearchEffectsRuntime): void => {
 };
 
 const collapseSearchManager = (manager: SearchEffectsRuntime, options: SearchManagerCollapseOptions = {}): void => {
+    if (manager.container) setBackDismissal(manager.container, null);
     manager.cancelScheduledSearch();
     manager.cancelBlurTimer();
     manager.abortSearchRequest();
@@ -242,15 +215,23 @@ const collapseSearchManager = (manager: SearchEffectsRuntime, options: SearchMan
         return;
     }
     const { container, input, button, dropdown } = refs;
-    manager.header.updateHTML(dropdown, EMPTY_UI_HTML, { escape: false });
-    manager.header.addClassName(dropdown, 'u-hidden');
-    manager.header.updateProperty(input, 'value', '');
     manager.selectedIndex = -1;
-    manager.header.removeClassName(container, 'header-search--expanded');
-    if (blur) {
-        manager.input?.blur();
+    manager.setSearchBusy(false);
+    if (manager.floatingSession) {
+        input.blur();
+        exitFloatingSearch(manager);
+    } else if (isFloatingSearchExiting(manager)) {
+        return;
+    } else {
+        manager.header.updateHTML(dropdown, EMPTY_UI_HTML, { escape: false });
+        manager.header.addClassName(dropdown, 'u-hidden');
+        manager.header.updateProperty(input, 'value', '');
+        manager.header.removeClassName(container, 'header-search--expanded');
+        if (blur) {
+            manager.input?.blur();
+        }
+        manager.header.updateProperty(input, 'disabled', true);
     }
-    manager.header.updateProperty(input, 'disabled', true);
     manager.expanded = false;
     renderSearchButtonFromRefs(manager, { button, input });
     setHeaderDropdownState(button, false);
@@ -258,26 +239,47 @@ const collapseSearchManager = (manager: SearchEffectsRuntime, options: SearchMan
 
 const localizeSearchManager = (manager: SearchEffectsRuntime): void => {
     const { container, input } = manager.requireDom();
+    const { back, bar } = requireFloatingSearchDom(manager.header);
     const label = i18n.t('header.search.placeholder');
     manager.header.updateAttribute(input, 'placeholder', label);
     manager.header.updateAttribute(input, 'aria-label', label);
+    const backLabel = i18n.t('common.back');
+    setTooltipText(back, backLabel);
+    manager.header.updateAttribute(back, 'aria-label', backLabel);
+    const clear = dom.resolve('.searchbar-clear', bar);
+    if (!(clear instanceof HTMLElement)) throw new Error('Header search requires its clear action');
+    const clearLabel = i18n.t('common.search.clear');
+    setTooltipText(clear, clearLabel);
+    manager.header.updateAttribute(clear, 'aria-label', clearLabel);
     renderSearchButton(manager);
     manager.header.updateAttribute(container, 'aria-label', i18n.t('header.search.containerAria'));
 };
 
 const expandSearchManager = (manager: SearchEffectsRuntime): void => {
     const { container, input } = manager.requireDom();
+    manager.cancelBlurTimer();
     manager.header.closeDropdowns({ except: 'search' });
+    if (!manager.floatingSession) {
+        if (isFloatingPresentation(container)) {
+            enterFloatingSearch(manager);
+        } else {
+            settleFloatingExit(manager);
+        }
+    }
     manager.header.addClassName(container, 'header-search--expanded');
     manager.header.updateProperty(input, 'disabled', false);
-    input.focus();
+    input.focus({ preventScroll: true });
     manager.expanded = true;
+    setBackDismissal(container, () => manager.collapse({}));
     renderSearchButton(manager);
     setHeaderDropdownState(manager.button, true);
 };
 
 const onSearchNavigation = (manager: SearchEffectsRuntime, component: string | null): void => {
     const { button } = manager.requireDom();
+    if (manager.floatingSession) {
+        collapseSearchManager(manager, {});
+    }
     if (component === 'search') {
         manager.header.addClassName(button, 'u-hidden');
         collapseSearchManager(manager, { blur: false });
@@ -286,11 +288,4 @@ const onSearchNavigation = (manager: SearchEffectsRuntime, component: string | n
     manager.header.removeClassName(button, 'u-hidden');
 };
 
-const getSearchItemStatus = (manager: SearchEffectsRuntime, item: SearchItem): string => {
-    if (!item || !item.status) {
-        return '';
-    }
-    return serializeElementToHtml(manager.statusManager.createIndicator(item.status));
-};
-
-export { collapseSearchManager, expandSearchManager, getSearchItemStatus, handleSearchItemNavigation, isMobileMode, localizeSearchManager, navigateSearchItem, onSearchNavigation, renderSearchButton, renderSearchError, renderSearchInitializing, renderSearchNoResults, renderSearchResults, renderSearchResultsWithCategoryState, resetSearchDropdown, showSearchMessage, updateSearchSelectedItems };
+export { collapseSearchManager, expandSearchManager, handleSearchItemNavigation, localizeSearchManager, navigateSearchItem, onSearchNavigation, renderSearchButton, renderSearchError, renderSearchInitializing, renderSearchNoResults, renderSearchResults, renderSearchResultsWithCategoryState, resetSearchDropdown, showSearchMessage, updateSearchSelectedItems };

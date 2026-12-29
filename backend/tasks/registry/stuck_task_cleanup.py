@@ -12,6 +12,8 @@ from core.tasks.enums import TaskStatus
 from core.tasks.finalization import finalize
 from core.tasks.protocols import TaskRegistryLifecycleView
 from core.tasks.type_catalog import (
+    TASK_TYPE_CONVERSATION_PDF_EXPORT,
+    TASK_TYPE_MODEL_DISCOVERY,
     TASK_TYPE_RAG_DOCUMENT_UPLOAD,
     TASK_TYPE_RAG_REINDEX,
     TASK_TYPE_RAG_WEB_FETCH_INGEST,
@@ -108,6 +110,7 @@ async def cleanup_stuck_tasks(
     stuck_rows = await registry.database_tasks.query_stuck_active_tasks(
         cutoff_epoch_ms=cutoff_epoch_ms,
         exclude_owner_types=exclude_owner_types,
+        exclude_task_types=(TASK_TYPE_MODEL_DISCOVERY, TASK_TYPE_CONVERSATION_PDF_EXPORT),
         limit=limit,
     )
     stuck_rows = _filter_stuck_rows(

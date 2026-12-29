@@ -1,0 +1,162 @@
+/* SoAI - Shared suggestion cards [frontend/assets/css/components/feedback/suggestion-cards.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    .ui-suggestion-carousel {
+        --suggestion-fade-start: left;
+        --suggestion-fade-end: right;
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: var(--control-action-gap);
+        width: 100%;
+        max-width: 900px;
+    }
+
+    .ui-suggestion-row {
+        display: flex;
+        gap: var(--space-3);
+        flex: 1;
+        min-width: 0;
+        overflow-x: auto;
+        padding: var(--space-2);
+        scroll-snap-type: x mandatory;
+        scroll-padding-inline: var(--space-2);
+    }
+
+    .ui-carousel-nav {
+        --ui-button-disabled-opacity: 0;
+        flex-shrink: 0;
+        opacity: 0;
+        pointer-events: none;
+        visibility: hidden;
+        transition:
+            opacity var(--transition-fast),
+            visibility 0s var(--ease-linear) var(--duration-150);
+    }
+    .ui-carousel-nav.is-active {
+        opacity: 1;
+        pointer-events: auto;
+        visibility: visible;
+        transition:
+            opacity var(--transition-fast),
+            visibility 0s;
+    }
+
+    .ui-suggestion-card {
+        --ui-surface-panel-bg: var(--glass-surface-medium);
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: var(--space-2);
+        flex: 0 0 auto;
+        width: 140px;
+        min-height: 110px;
+        scroll-snap-align: start;
+        padding: var(--space-4);
+        border-radius: var(--border-radius);
+        border: var(--border-width-1) solid var(--glass-border-strong);
+        background-color: var(--glass-surface-light);
+        background-image: var(--surface-raised-background);
+        box-shadow: var(--glass-shadow-base);
+        -webkit-backdrop-filter: var(--glass-blur-base);
+        backdrop-filter: var(--glass-blur-base);
+        color: var(--text-primary);
+        font: inherit;
+        text-align: center;
+        cursor: pointer;
+        transition:
+            background var(--transition-fast),
+            border-color var(--transition-fast);
+    }
+
+    .ui-suggestion-card:hover {
+        background-color: var(--glass-surface-interactive-hover);
+        border-color: color-mix(in srgb, var(--accent-green) var(--control-button-border-hover-strength), transparent);
+    }
+
+    .ui-suggestion-card:focus-visible {
+        outline: none;
+        box-shadow: 0 0 0 var(--control-focus-ring-width) var(--control-focus-ring-color);
+    }
+
+    .ui-suggestion-card-icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--accent-green);
+    }
+
+    .ui-suggestion-card-icon svg {
+        width: 24px;
+        height: 24px;
+    }
+
+    .ui-suggestion-nav:dir(rtl) svg {
+        transform: scaleX(-1);
+    }
+
+    @container ui-viewport (width >= 1280px) {
+        .ui-suggestion-row {
+            gap: var(--space-4);
+        }
+
+        .ui-suggestion-card {
+            width: 150px;
+            min-height: 120px;
+        }
+    }
+
+    @container ui-viewport (width <= 768px) {
+        .ui-suggestion-card {
+            width: clamp(104px, calc((100% - var(--space-3)) / 2), 140px);
+            min-height: 96px;
+            padding: var(--space-3);
+        }
+    }
+
+    .ui-suggestion-card-title {
+        font-size: var(--font-size-sm);
+        font-weight: 600;
+        color: var(--text-primary);
+        line-height: 1.3;
+    }
+
+    .ui-suggestion-card-text {
+        font-size: var(--font-size-xs);
+        color: var(--text-secondary);
+        line-height: var(--line-height-body-compact);
+        display: -webkit-box;
+        -webkit-line-clamp: 3;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+    }
+
+    body.reduce-motions .ui-suggestion-card {
+        transition: none;
+    }
+
+    .ui-suggestion-carousel:dir(rtl) {
+        --suggestion-fade-start: right;
+        --suggestion-fade-end: left;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        :is(.ui-suggestion-nav, .ui-suggestion-card) {
+            transition: none;
+        }
+    }
+
+    .ui-suggestion-carousel:has(.ui-suggestion-nav--right.is-active) .ui-suggestion-row {
+        mask-image: linear-gradient(to var(--suggestion-fade-end), var(--color-black) calc(100% - var(--space-8)), transparent);
+    }
+
+    .ui-suggestion-carousel:has(.ui-suggestion-nav--left.is-active) .ui-suggestion-row {
+        mask-image: linear-gradient(to var(--suggestion-fade-start), var(--color-black) calc(100% - var(--space-8)), transparent);
+    }
+
+    .ui-suggestion-carousel:has(.ui-suggestion-nav--left.is-active):has(.ui-suggestion-nav--right.is-active) .ui-suggestion-row {
+        mask-image: linear-gradient(to right, transparent, var(--color-black) var(--space-8), var(--color-black) calc(100% - var(--space-8)), transparent);
+    }
+}

@@ -186,6 +186,5 @@ class FrontendTelemetryPresenter {
         this.#initialized = false;
     }
 }
-const telemetryModule = { FrontendTelemetryPresenter, FRONTEND_TELEMETRY_DEFAULT };
-export { FrontendTelemetryPresenter, FRONTEND_TELEMETRY_DEFAULT, telemetryModule };
+export { FrontendTelemetryPresenter, FRONTEND_TELEMETRY_DEFAULT };
 export type { FrontendTelemetryHost, TelemetryService };

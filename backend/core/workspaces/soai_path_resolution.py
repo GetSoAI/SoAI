@@ -7,6 +7,7 @@ import os
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
+from core.files.content_errors import LinkedFileMissingError
 from core.files.mime_detection import detect_mime_type
 from core.files.workspace_descriptor import (
     canonical_workspace_virtual_path,
@@ -86,7 +87,15 @@ def conversation_virtual_path_for_user_token(
             token_virtual_path=token.virtual_path,
             cause=exception,
         )
+        _raise_missing_target_error(exception)
         raise
+
+
+def _raise_missing_target_error(cause: ValidationError) -> None:
+    if isinstance(cause.__cause__, FileNotFoundError):
+        raise LinkedFileMissingError(
+            "The linked file was not found. It may have been moved or deleted."
+        ) from cause
 
 
 def _raise_absolute_os_path_token_error(
@@ -141,11 +150,15 @@ def build_soai_path_content_part(
         conversation_virtual_path,
         error_cls=ValidationError,
     )
-    entry = stat_workspace_entry(
-        effective_workspace_root,
-        canonical_virtual_path,
-        error_cls=ValidationError,
-    )
+    try:
+        entry = stat_workspace_entry(
+            effective_workspace_root,
+            canonical_virtual_path,
+            error_cls=ValidationError,
+        )
+    except ValidationError as exception:
+        _raise_missing_target_error(exception)
+        raise
     title = entry.name or _title_from_virtual_path(canonical_virtual_path)
     if entry.entry_type == "folder":
         mime_type = None
@@ -195,6 +208,7 @@ def build_soai_path_draft_record(
     effective_workspace_root: str,
     root_fingerprint: str,
     token: DecodedSoaiPathToken,
+    deadline: MonotonicDeadline | None = None,
 ) -> JSONDict:
     conversation_virtual_path = conversation_virtual_path_for_user_token(
         user_root=user_root,
@@ -209,5 +223,6 @@ def build_soai_path_draft_record(
             effective_workspace_root=effective_workspace_root,
             root_fingerprint=root_fingerprint,
             conversation_virtual_path=conversation_virtual_path,
+            deadline=deadline,
         ),
     }

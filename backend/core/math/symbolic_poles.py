@@ -5,15 +5,35 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sympy import Abs, Dummy, Expr, Integer, Ne, atan, atanh, false, fraction, limit, log, together
+from sympy import (
+    Abs,
+    Dummy,
+    Expr,
+    Float,
+    Integer,
+    Ne,
+    atan,
+    atan2,
+    atanh,
+    false,
+    fraction,
+    limit,
+    log,
+    oo,
+    together,
+)
 from sympy.logic.boolalg import And, Boolean, Or
 
+from core.math.symbolic_complex_admission import admitted_complex_components
+from core.math.symbolic_complex_expansion import ComplexDecompositionLimit
 from core.math.symbolic_domain import region_condition
-from core.math.symbolic_piecewise_forms import polynomial_roots, real_piecewise
+from core.math.symbolic_factors import zero_factors
+from core.math.symbolic_piecewise_forms import real_piecewise
+from core.math.symbolic_polynomial_roots import polynomial_roots
+from core.math.symbolic_regions import near_condition
 from core.math.symbolic_spans import infinite_axis, span_contains
 from core.math.symbolic_undefined import condition_at
 from core.math.symbolic_values import SYMBOLIC_FAILURES, require_expression
-from core.math.symbolic_vanishing import zero_factors
 
 if TYPE_CHECKING:
     from sympy import Symbol
@@ -34,6 +54,10 @@ def crossed_poles(
     if (
         nonempty == false
         or region_condition(zero) is not None
+        or (
+            isinstance(restriction.term, atan2)
+            and any(coordinate in (oo, -oo) for coordinate in restriction.term.args)
+        )
         or not ((zero.free_symbols | low.free_symbols | high.free_symbols) - {symbol})
     ):
         return false
@@ -50,29 +74,45 @@ def crossed_poles(
         if found is None:
             raise ValueError(_UNLOCATED_POLE_MESSAGE)
         roots.extend(found)
-    direction = high - low
+    path_direction = high - low
     axis = infinite_axis(low, high)
     if axis is not None:
-        direction = axis
-    elif direction.is_extended_real is True:
-        direction = Integer(1)
-    elif not direction.is_number:
-        direction = Dummy("direction", finite=True, zero=False)
+        path_direction = axis
+    elif path_direction.is_extended_real is True:
+        path_direction = Integer(1)
+    direction = (
+        path_direction if path_direction.is_number else Dummy("direction", finite=True, zero=False)
+    )
+    step = Dummy("step", positive=True)
     crossings: list[Boolean] = []
     for point in roots:
         reached = And(
             condition_at(restriction.condition, {symbol: point}),
             span_contains(point, low, high),
         )
-        if reached == false or _integrable(integrand, symbol, point, direction):
+        if reached == false:
             continue
-        crossings.append(reached)
+        point_crossings: list[Boolean] = []
+        for side in (1, -1):
+            approached = And(
+                reached,
+                near_condition(
+                    span_contains(point + side * path_direction * step, low, high, strict=True),
+                    step,
+                    Integer(0),
+                    "+",
+                ),
+            )
+            if approached != false and not _integrable(integrand, symbol, point, side * direction):
+                point_crossings.append(approached)
+        crossings.extend([reached] if len(point_crossings) == 2 else point_crossings)
     return Or(*crossings)
 
 
 def _integrable(function: Expr, symbol: Symbol, point: Expr, direction: Expr) -> bool:
+    if _rational_pole(function, symbol, point, direction):
+        return False
     step = Dummy("step", positive=True)
-    convergent: list[bool] = []
     try:
         function = require_expression(
             function.xreplace(
@@ -80,39 +120,52 @@ def _integrable(function: Expr, symbol: Symbol, point: Expr, direction: Expr) ->
             ),
             position=1,
         )
-        for side in (1, -1):
-            shifted = require_expression(
-                function.subs(symbol, point + side * direction * step), position=1
-            )
-            shifted = real_piecewise(shifted, step)
-            magnitude = Abs(shifted)
-            if limit(magnitude, step, Integer(0), "+").is_finite is True:
-                convergent.append(True)
-                continue
-            order = limit(log(magnitude) / log(step), step, Integer(0), "+")
-            if (order + 1).is_extended_positive is True or shifted == 0:
-                convergent.append(True)
-            elif (order + 1).is_extended_negative is True or order == -1:
-                if (order + 1).is_extended_negative is True and shifted.free_symbols <= {step}:
-                    phase = limit(shifted / magnitude, step, Integer(0), "+")
-                    if phase.is_finite is True and phase.is_zero is False:
-                        convergent.append(False)
-                        continue
-                leading = limit(step ** (-order) * shifted, step, Integer(0), "+")
-                if leading.is_finite is True and leading.is_zero is False:
-                    convergent.append(False)
-                elif order == -1:
-                    logarithmic_order = limit(
-                        log(step * Abs(shifted)) / log(-log(step)), step, Integer(0), "+"
-                    )
-                    if (logarithmic_order + 1).is_extended_negative is True:
-                        convergent.append(True)
-                    else:
-                        raise ValueError(_UNDECIDED_CONVERGENCE_MESSAGE)
-                else:
-                    raise ValueError(_UNDECIDED_CONVERGENCE_MESSAGE)
-            else:
-                raise ValueError(_UNDECIDED_CONVERGENCE_MESSAGE)
+        shifted = require_expression(function.subs(symbol, point + direction * step), position=1)
+        shifted = real_piecewise(shifted, step)
+        magnitude = Abs(shifted)
+        if limit(magnitude, step, Integer(0), "+").is_finite is True:
+            return True
+        order = limit(log(magnitude) / log(step), step, Integer(0), "+")
+        if (order + 1).is_extended_positive is True or shifted == 0:
+            return True
+        if (order + 1).is_extended_negative is True or order == -1:
+            if (order + 1).is_extended_negative is True and shifted.free_symbols <= {step}:
+                phase = limit(shifted / magnitude, step, Integer(0), "+")
+                if phase.is_finite is True and phase.is_zero is False:
+                    return False
+            leading = limit(step ** (-order) * shifted, step, Integer(0), "+")
+            if leading.is_finite is True and leading.is_zero is False:
+                return False
+            if order == -1:
+                logarithmic_order = limit(
+                    log(step * Abs(shifted)) / log(-log(step)), step, Integer(0), "+"
+                )
+                if (logarithmic_order + 1).is_extended_negative is True:
+                    return True
+        raise ValueError(_UNDECIDED_CONVERGENCE_MESSAGE)
     except SYMBOLIC_FAILURES as exception:
         raise ValueError(_UNDECIDED_CONVERGENCE_MESSAGE) from exception
-    return all(convergent)
+
+
+def _rational_pole(function: Expr, symbol: Symbol, point: Expr, direction: Expr) -> bool:
+    if (
+        point.is_finite is not True
+        or direction.is_finite is not True
+        or direction.is_zero is not False
+        or not function.is_rational_function(symbol)
+    ):
+        return False
+    if any(value.has(Float) for value in (function, point, direction)):
+        return False
+    try:
+        numerator, denominator = fraction(together(function))
+        coefficient = require_expression(numerator.subs(symbol, point), position=1)
+        if coefficient.is_finite is not True or coefficient.is_zero is not False:
+            return False
+        zero = require_expression(denominator.subs(symbol, point), position=1)
+        if zero.is_zero is not None:
+            return zero.is_zero
+        real, imaginary = admitted_complex_components(zero)
+        return real.is_zero is True and imaginary.is_zero is True
+    except (*SYMBOLIC_FAILURES, ComplexDecompositionLimit):
+        return False

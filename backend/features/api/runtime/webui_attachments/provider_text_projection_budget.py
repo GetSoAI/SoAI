@@ -12,6 +12,7 @@ from features.api.runtime.webui_attachments.provider_text_budget import (
 from features.api.runtime.webui_attachments.provider_text_settings import (
     read_provider_text_settings,
 )
+from features.api.runtime.webui_attachments.soai_path_tool_access import resolve_soai_path_reader
 from features.openai.model_context_resolution import (
     resolve_context_window_tokens_for_request_model,
 )
@@ -45,12 +46,13 @@ def count_inline_text_attachment_parts(
         if vision_supported and part.get("preview_type") == "video":
             count += 1
             continue
-        if part_type == "soai_path" and soai_path_tool_access is not None:
-            entry_type = part.get("entry_type")
-            if entry_type == "file" and soai_path_tool_access.can_read_files:
-                continue
-            if entry_type == "folder" and soai_path_tool_access.can_list_folders:
-                continue
+        if (
+            part_type == "soai_path"
+            and soai_path_tool_access is not None
+            and part.get("entry_type") == "folder"
+            and resolve_soai_path_reader(soai_path_tool_access, part) is not None
+        ):
+            continue
         if vision_supported and part.get("preview_type") == "image" and part_type != "soai_file":
             continue
         count += 1

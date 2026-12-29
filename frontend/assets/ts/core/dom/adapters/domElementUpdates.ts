@@ -87,8 +87,8 @@ const applyDOMUpdate = (runtime: DOMUpdateServiceRuntime, element: Element | Doc
                             }
                         }
                     } else if (runtime.dependencies.isNullOrUndefined(value)) {
-                        element.removeAttribute(attribute);
-                    } else {
+                        if (element.hasAttribute(attribute)) element.removeAttribute(attribute);
+                    } else if (element.getAttribute(attribute) !== String(value)) {
                         element.setAttribute(attribute, String(value));
                     }
                     break;
@@ -154,12 +154,11 @@ const applyDOMUpdate = (runtime: DOMUpdateServiceRuntime, element: Element | Doc
                             cancelScrollRestoreForProperty(runtime, element, property);
                             continue;
                         }
-                        if (runtime.dependencies.isNullOrUndefined(value) || value === false) {
-                            element.removeAttribute(property);
-                        } else if (value === true) {
-                            element.setAttribute(property, '');
-                        } else {
-                            element.setAttribute(property, runtime.dependencies.toString(value));
+                        const attributeValue = runtime.dependencies.isNullOrUndefined(value) || value === false ? null : value === true ? '' : runtime.dependencies.toString(value);
+                        if (attributeValue === null) {
+                            if (element.hasAttribute(property)) element.removeAttribute(property);
+                        } else if (element.getAttribute(property) !== attributeValue) {
+                            element.setAttribute(property, attributeValue);
                         }
                     }
                     break;
@@ -168,7 +167,7 @@ const applyDOMUpdate = (runtime: DOMUpdateServiceRuntime, element: Element | Doc
                     break;
                 case 'visibility':
                     element.classList.toggle(CSS_CLASSES.HIDDEN, !update.visible);
-                    element.setAttribute('aria-hidden', update.visible ? 'false' : 'true');
+                    if (element.getAttribute('aria-hidden') !== (update.visible ? 'false' : 'true')) element.setAttribute('aria-hidden', update.visible ? 'false' : 'true');
                     break;
             }
         } catch (error) {

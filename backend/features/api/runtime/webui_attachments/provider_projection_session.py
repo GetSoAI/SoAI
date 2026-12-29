@@ -10,11 +10,14 @@ from typing import TYPE_CHECKING
 from core.attachments.attachment_parse_classification import (
     ATTACHMENT_PARSE_CONTEXT_REASON,
     AttachmentParseOutcome,
-    classify_attachment_descriptor_for_provider,
+    classify_attachment_snapshot_for_provider,
 )
 from core.runtime.request_context import create_system_context
 from core.users.ocr_preferences import resolve_user_ocr_language
 from features.agent.runtime.model_tool_calling import model_supports_vision_input
+from features.api.runtime.webui_attachments.provider_video_budget import (
+    record_provider_video_image_authority,
+)
 from features.api.runtime.webui_attachments.provider_video_projection import (
     ProviderVideoProjection,
     project_video_snapshot_for_provider,
@@ -25,6 +28,8 @@ from features.api.runtime.webui_attachments.provider_video_settings import (
 )
 
 if TYPE_CHECKING:
+    from core.attachments.attachment_descriptor_snapshot import AttachmentDescriptorSnapshot
+    from core.runtime.request_context import RequestContext
     from features.api.runtime.container.types import ApiDependencies
     from features.api.runtime.webui_attachments.provider_video_budget import (
         ProviderVideoAllocation,
@@ -67,27 +72,28 @@ class ProviderAttachmentProjectionSession:
             self._vision_supported = supported
             return supported
 
-    async def classify_descriptor(
+    async def classify_snapshot(
         self,
         *,
         user_id: int,
-        descriptor: int,
+        snapshot: AttachmentDescriptorSnapshot,
         filename: str,
         mime_type: str,
         max_chars: int,
         parse_timeout_sec: float,
+        allow_image_input: bool = True,
     ) -> AttachmentParseOutcome:
-        return await classify_attachment_descriptor_for_provider(
+        return await classify_attachment_snapshot_for_provider(
             ocr_language=await resolve_user_ocr_language(self.dependencies.database_users, user_id),
             request_context=create_system_context(ATTACHMENT_PARSE_CONTEXT_REASON, user_id=user_id),
             document_reader=self.dependencies.document_reader,
             parser_registry_factory=self.dependencies.parser_registry_factory,
-            descriptor=descriptor,
-            file_content_pool=self.dependencies.file_content_pool,
+            snapshot=snapshot,
             filename=filename,
             mime_type=mime_type,
             max_chars=max_chars,
             parse_timeout_sec=parse_timeout_sec,
+            allow_image_input=allow_image_input,
         )
 
     async def project_video(
@@ -96,6 +102,7 @@ class ProviderAttachmentProjectionSession:
         content_identity: str,
         source_path: str,
         allocation: ProviderVideoAllocation,
+        request_context: RequestContext | None = None,
     ) -> ProviderVideoProjection:
         cache_key = (
             f"{content_identity}:"
@@ -105,18 +112,20 @@ class ProviderAttachmentProjectionSession:
         )
         async with self._video_lock:
             cached = self._video_cache.get(cache_key)
-            if cached is not None:
-                return cached.copy()
-            projected = await project_video_snapshot_for_provider(
-                source_path=source_path,
-                allocation=allocation,
-                settings=self.video_settings,
-                config=self.dependencies.config,
-                storage_manager=self.dependencies.storage_manager,
-                semaphore=self.dependencies.provider_video_projection_semaphore,
-            )
-            self._video_cache[cache_key] = projected
-            return projected.copy()
+            if cached is None:
+                cached = await project_video_snapshot_for_provider(
+                    source_path=source_path,
+                    allocation=allocation,
+                    settings=self.video_settings,
+                    config=self.dependencies.config,
+                    storage_manager=self.dependencies.storage_manager,
+                    semaphore=self.dependencies.provider_video_projection_semaphore,
+                    pool=self.dependencies.file_content_pool,
+                )
+                self._video_cache[cache_key] = cached
+            projected = cached.copy()
+            record_provider_video_image_authority(request_context, projected.image_authority)
+            return projected
 
     async def classify_linked_video(
         self,

@@ -7,8 +7,8 @@
         --modal-frame-inline-start: var(--sidebar-collapsed-width);
         --presence-enter-duration: var(--effect-modal-enter-duration);
         --presence-exit-duration: var(--effect-modal-exit-duration);
-        --presence-enter-ease: var(--ease-out);
-        --presence-exit-ease: var(--ease-in);
+        --presence-enter-ease: var(--ease-smooth);
+        --presence-exit-ease: var(--ease-in-out);
         --presence-scale-from: 1;
         --presence-blur-from: 0;
 
@@ -22,6 +22,10 @@
         opacity: 1;
         visibility: visible;
         pointer-events: none;
+    }
+
+    .ui-modal:not([data-modal-presentation='viewport']) {
+        --presence-opacity-from: none;
     }
 
     body:is(.detached-window, .page-login, .page-wizard) .ui-modal {
@@ -40,6 +44,8 @@
     }
 
     .modal-overlay {
+        --presence-opacity-from: 0;
+
         position: fixed;
         inset: 0;
         z-index: calc(var(--z-modal) - 2);

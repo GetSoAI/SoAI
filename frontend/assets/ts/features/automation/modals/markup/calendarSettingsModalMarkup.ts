@@ -17,7 +17,6 @@ const renderAutomationCalendarSettingsModalMarkup = (): TrustedHtml => {
 
     const calendarSettingsTitle = i18n.t('automation.calendarSettings.title');
     const calendarSettingsSave = i18n.t('automation.calendarSettings.save');
-    const firstDayLabel = i18n.t('automation.calendarSettings.fields.firstDayOfWeek');
     const weekNumbersLabel = i18n.t('automation.calendarSettings.fields.weekNumbers');
     const weekNumberingLabel = i18n.t('automation.calendarSettings.fields.weekNumbering');
     const timeFormatLabel = i18n.t('automation.calendarSettings.fields.timeFormat');
@@ -28,16 +27,6 @@ const renderAutomationCalendarSettingsModalMarkup = (): TrustedHtml => {
     const titleId = modalUiId(modalId, 'title');
     const header = renderStandardModalHeader({ modalId, title: calendarSettingsTitle, description: i18n.t('common.modalDescriptions.automationCalendar'), closeLabel, titleId });
     const body = renderModalBody(uiHtml`
-        <div class="form-group setting-change-surface" data-automation-calendar-field="firstDay">
-            <label for="${modalUiId(modalId, 'first-day-select')}" data-modal-localize="text">${firstDayLabel}</label>
-            ${toTrustedUiHtml(
-                renderStandardDropdownSelectControl(`<select id="${modalUiId(modalId, 'first-day-select')}" class="form-input">
-                <option value="auto" data-modal-localize="text">${uiText(i18n.t('automation.calendarSettings.options.firstDay.auto')).html}</option>
-                <option value="sunday" data-modal-localize="text">${uiText(i18n.t('automation.calendarSettings.options.firstDay.sunday')).html}</option>
-                <option value="monday" data-modal-localize="text">${uiText(i18n.t('automation.calendarSettings.options.firstDay.monday')).html}</option>
-            </select>`)
-            )}
-        </div>
         <div class="form-group setting-change-surface" data-automation-calendar-field="weekNumbers">
             <label for="${modalUiId(modalId, 'week-numbers-toggle')}" data-modal-localize="text">${weekNumbersLabel}</label>
             <div class="toggle-switch"><input id="${modalUiId(modalId, 'week-numbers-toggle')}" type="checkbox"><label class="slider" for="${modalUiId(modalId, 'week-numbers-toggle')}"></label></div>

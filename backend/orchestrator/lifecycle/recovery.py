@@ -136,7 +136,7 @@ class OrchestratorLifecycleRecovery:
         logger = get_logger(LOGGER_NAME)
         logger.info("Attempting recovery for plugin %s: %s", plugin_name, reason)
         lifecycle = self._deps.orchestrator.plugin_manager.lifecycle
-        async with lifecycle.plugin_lock_scope(plugin_name):
+        async with lifecycle.engine_lock_scope(plugin_name):
             if expected_generation is not None:
                 plugin_states = (
                     await self._deps.orchestrator.state_aggregator.get_all_plugin_states()

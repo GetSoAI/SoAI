@@ -10,6 +10,7 @@ import type { BackendUpdateAccess } from '@core/plugins/backendUpdates.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import type { BackendOperationHost } from '@features/plugins/modals/backend/backendTypes.ts';
 import type { ManageBackendModalManager } from '@features/plugins/modals/backend/managebackendmodal/service.ts';
+import type { CloneManagerOptions, CloneManagerHost } from '@features/plugins/modals/clone/types.ts';
 import type { CloneModalManager } from '@features/plugins/modals/CloneModalManager.ts';
 import type { ConcurrentModalManager } from '@features/plugins/modals/ConcurrentModalManager.ts';
 import type { ConfigManager } from '@features/plugins/modals/ConfigManager.ts';
@@ -37,7 +38,7 @@ interface PluginsModalDomApi {
 
 interface PluginsModalManagersApi {
     uploadFile: DownloadManagerHost['execution']['api']['uploadFile'];
-    plugins: DownloadManagerHost['execution']['api']['plugins'];
+    plugins: DownloadManagerHost['execution']['api']['plugins'] & Pick<CloneManagerOptions, 'getClonePorts'>;
     configs: {
         get(name: string): Promise<JsonObject>;
         update(name: string, config: JsonValue): Promise<ConfigUpdateResponse>;
@@ -73,7 +74,7 @@ interface PluginsModalOperationPort {
     startTaskCommand: BackendOperationHost['startTaskCommand'];
     beginOptimisticOperation: BackendOperationHost['beginOptimisticOperation'];
     cancelDownload: DownloadManagerHost['execution']['cancelDownload'];
-    createOperationProgressReporter: DownloadManagerHost['execution']['createOperationProgressReporter'];
+    createOperationProgressReporter: CloneManagerHost['execution']['createOperationProgressReporter'];
     hasClipboardSupport: DownloadManagerHost['session']['hasClipboardSupport'];
     isAdmin: DownloadManagerHost['session']['isAdmin'];
     router: Pick<PageRouting, 'navigate'>;
@@ -84,7 +85,6 @@ interface PluginsModalPresentationPort {
     checkBackendInstallationSupport(plugin: PluginRecord): boolean;
     isPluginPermanentlyDisabled(plugin: PluginRecord): boolean;
     notifyPluginIncompatible(plugin: PluginRecord): void;
-    handleBackendWebsiteLinkClick(event: Event): Promise<void>;
     getBackendStatus(plugin: PluginRecord): string;
     getBackendVersion(plugin: PluginRecord): string;
     getPluginStatus(plugin: PluginRecord): string;
@@ -104,6 +104,7 @@ interface PluginsModalStatePort {
 interface PluginsModalUpdatePort {
     normalizeVersion(value: JsonValue | null | undefined): { raw: string | null; safe: string | null };
     checkBackendUpdate(pluginName: string, options?: { signal?: AbortSignal }): Promise<PluginBackendUpdateStatus>;
+    getBackendLicense(pluginName: string, revision: string, options?: { signal?: AbortSignal }): Promise<string | null>;
     getBackendVariants(pluginName: string, options?: { signal?: AbortSignal }): Promise<BackendVariantsResponse>;
     saveBackendVariantSelection(pluginName: string, variantId: string): Promise<BackendVariantsResponse>;
 }

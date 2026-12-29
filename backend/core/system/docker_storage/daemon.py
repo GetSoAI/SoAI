@@ -41,6 +41,8 @@ class DockerDaemonIdentity:
     operating_system: str
     kernel_version: str
     root_directory: str
+    containerd_snapshotter: str | None = None
+    containerd_socket: str | None = None
 
 
 def resolve_docker_endpoint() -> str:
@@ -68,6 +70,13 @@ def inspect_docker_daemon(endpoint: str) -> DockerDaemonIdentity:
         info = parse_json_dict(info_output, field="docker info")
     except ValidationError:
         reject_docker_storage(DOCKER_STORAGE_UNAVAILABLE, "daemon_info_malformed")
+    driver_status = info.get("DriverStatus")
+    uses_containerd = (
+        isinstance(driver_status, list)
+        and ["driver-type", "io.containerd.snapshotter.v1"] in driver_status
+    )
+    containerd = info.get("Containerd")
+    address = containerd.get("Address") if isinstance(containerd, dict) else None
     return DockerDaemonIdentity(
         endpoint=endpoint,
         daemon_id=_require_text(info, "ID"),
@@ -76,6 +85,8 @@ def inspect_docker_daemon(endpoint: str) -> DockerDaemonIdentity:
         operating_system=_require_text(info, "OperatingSystem"),
         kernel_version=_require_text(info, "KernelVersion"),
         root_directory=_require_text(info, "DockerRootDir"),
+        containerd_snapshotter=_require_text(info, "Driver") if uses_containerd else None,
+        containerd_socket=address if isinstance(address, str) else None,
     )
 
 

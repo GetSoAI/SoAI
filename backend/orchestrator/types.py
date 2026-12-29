@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from core.auth.protocols_database_api_keys import DatabaseAPIKeysProtocol
 from core.di.validation import require_dependencies
 from core.models.protocols_database import DatabaseModelsProtocol
+from core.notifications.protocols_database import DatabaseNotificationsProtocol
 from core.orchestrator.routing_config import RoutingConfig, RoutingConfigHolder
 from core.plugins.protocols_database import DatabasePluginsProtocol
 from core.tasks.protocols import (
@@ -72,6 +73,7 @@ class OrchestratorDependencies:
     prompt_token_counter: PromptTokenCounter
     chat_template_role_policy_resolver: ChatTemplateRolePolicyResolver
     licensing_status: LicensingStatusProtocol
+    database_notifications: DatabaseNotificationsProtocol | None = None
 
     def __post_init__(self) -> None:
         require_dependencies(

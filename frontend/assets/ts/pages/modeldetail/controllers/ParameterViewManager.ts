@@ -6,7 +6,8 @@ import { CSS_CLASSES } from '@core/cssConstants.ts';
 import { FieldStateTracker } from '@core/forms/fieldStateTracker.ts';
 import { normalizeSearchMatchQuery } from '@core/search/searchQuery.ts';
 import type { ModelRecord } from '@core/types/modelTypes.ts';
-import type { ParameterGroup, ParametersPayload, ParameterTemplateOptions, ParameterValue, ParameterView } from '@pages/modeldetail/contracts/parameterTypes.ts';
+import type { ParametersPayload, ParameterValue } from '@core/models/modelParameterTypes.ts';
+import type { ParameterGroup, ParameterTemplateOptions, ParameterView } from '@pages/modeldetail/contracts/parameterTypes.ts';
 import { PARAMETER_GROUPS, PARAMETER_REVERT_SELECTOR, PARAMETERS_INTERFACE_ID } from '@pages/modeldetail/controllers/parameterviewmanager/constants.ts';
 import { applyFilters, disposeEventHandlers, refreshElementCache, requireElement, resolveElement, updateParameterUi, validateArrayControls } from '@pages/modeldetail/controllers/parameterviewmanager/dom.ts';
 import { createParameterFieldStateTracker, refreshModificationState, resetParameterValue, syncParameterCustomizedState, updateJsonParameter, updateParameterValue } from '@pages/modeldetail/controllers/parameterviewmanager/effects.ts';
@@ -49,9 +50,6 @@ class ParameterViewManager {
     setModel(model: ModelRecord | null): void {
         this.model = model ?? null;
         this.virtualModel = Boolean(model?.type === 'virtual');
-    }
-    setVirtualModel(isVirtual: boolean): void {
-        this.virtualModel = Boolean(isVirtual);
     }
     handleParametersApplied(): void {
         this.fieldStateTracker.clearAll();
@@ -319,4 +317,4 @@ class ParameterViewManager {
     }
 }
 export { ParameterViewManager };
-export type { ParameterViewHost, ParameterViewManagerOptions };
+export type { ParameterViewManagerOptions };

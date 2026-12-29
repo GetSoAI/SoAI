@@ -7,13 +7,14 @@ import difflib
 import os
 
 from core.errors.exceptions import ValidationError
-from core.files.path_policy import ensure_path_within_base
+from core.files.path_policy import build_path_validation_error, ensure_path_within_base
+from core.files.protected_subtrees import is_protected_file_path
 from core.files.rooted_paths import (
     resolve_rooted_candidate_path,
     resolve_rooted_existing_file,
     resolve_rooted_path,
 )
-from mcp.tools.error import MCPToolError
+from mcp.tools.error import tool_error_from_soai_error
 
 __all__ = (
     "build_missing_directory_error_message",
@@ -33,12 +34,14 @@ def resolve_path_under_workspace(
     *,
     workspace_path: str,
     description: str,
+    protected_paths: tuple[str, ...],
 ) -> str:
     return resolve_rooted_path(
         path_value,
         base_path=workspace_path,
         description=description,
         error_cls=ValidationError,
+        protected_paths=protected_paths,
     )
 
 
@@ -47,15 +50,17 @@ def resolve_path_under_workspace_or_tool_error(
     *,
     workspace_path: str,
     description: str,
+    protected_paths: tuple[str, ...],
 ) -> str:
     try:
         return resolve_path_under_workspace(
             path_value,
             workspace_path=workspace_path,
             description=description,
+            protected_paths=protected_paths,
         )
     except ValidationError as exception:
-        raise MCPToolError(-32602, str(exception)) from exception
+        raise tool_error_from_soai_error(exception) from exception
 
 
 def resolve_existing_dir_under_workspace(
@@ -63,25 +68,33 @@ def resolve_existing_dir_under_workspace(
     *,
     workspace_path: str,
     description: str,
+    protected_paths: tuple[str, ...],
 ) -> str:
     try:
         resolved = resolve_path_under_workspace(
             dir_path,
             workspace_path=workspace_path,
             description=description,
+            protected_paths=protected_paths,
         )
     except ValidationError as exception:
-        raise MCPToolError(-32602, str(exception)) from exception
+        raise tool_error_from_soai_error(exception) from exception
     if os.path.isdir(resolved):
         return resolved
-    raise MCPToolError(
-        -32602,
+    error = build_path_validation_error(
+        ValidationError,
         build_missing_directory_error_message(
             dir_path,
             workspace_path=workspace_path,
             description=description,
+            protected_paths=protected_paths,
+        ),
+        public_message=(
+            "The selected path is not a directory. Use list_dir to find an existing directory "
+            "within the workspace."
         ),
     )
+    raise tool_error_from_soai_error(error) from error
 
 
 def resolve_existing_file_under_workspace(
@@ -89,12 +102,14 @@ def resolve_existing_file_under_workspace(
     *,
     workspace_path: str,
     description: str,
+    protected_paths: tuple[str, ...],
 ) -> str:
     return resolve_rooted_existing_file(
         file_path,
         base_path=workspace_path,
         description=description,
         error_cls=ValidationError,
+        protected_paths=protected_paths,
     )
 
 
@@ -102,10 +117,15 @@ def _normalize_directory_name(value: str) -> str:
     return value.replace("-", "").replace("_", "").lower()
 
 
-def _collect_directory_names(parent_dir: str) -> list[str]:
+def _collect_directory_names(parent_dir: str, protected_paths: tuple[str, ...]) -> list[str]:
     try:
         with os.scandir(parent_dir) as entries:
-            return sorted(entry.name for entry in entries if entry.is_dir(follow_symlinks=False))
+            return sorted(
+                entry.name
+                for entry in entries
+                if not is_protected_file_path(entry.path, protected_paths)
+                and entry.is_dir(follow_symlinks=False)
+            )
     except OSError:
         return []
 
@@ -125,6 +145,7 @@ def suggest_sibling_directories_for_missing_path(
     *,
     workspace_path: str,
     description: str,
+    protected_paths: tuple[str, ...] = (),
 ) -> list[str]:
     target_name = os.path.basename(missing_directory_path.rstrip(os.sep))
     if not target_name:
@@ -141,7 +162,9 @@ def suggest_sibling_directories_for_missing_path(
         return []
     if not os.path.isdir(resolved_parent):
         return []
-    candidate_names = _collect_directory_names(resolved_parent)
+    if is_protected_file_path(resolved_parent, protected_paths):
+        return []
+    candidate_names = _collect_directory_names(resolved_parent, protected_paths)
     scored_candidates: list[tuple[float, str]] = []
     for candidate_name in candidate_names:
         score = _score_directory_name(target_name, candidate_name)
@@ -159,6 +182,7 @@ def build_missing_directory_error_message(
     *,
     workspace_path: str,
     description: str,
+    protected_paths: tuple[str, ...] = (),
 ) -> str:
     resolved_candidate = resolve_rooted_candidate_path(dir_path, base_path=workspace_path)
     base_directory = workspace_path
@@ -171,6 +195,7 @@ def build_missing_directory_error_message(
         resolved_candidate,
         workspace_path=workspace_path,
         description=description,
+        protected_paths=protected_paths,
     )
     if suggestions:
         rendered_suggestions = ", ".join(f"'{candidate}'" for candidate in suggestions)

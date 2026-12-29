@@ -8,17 +8,12 @@ import { isFiniteNumber } from '@core/typeGuards.ts';
 
 class DashboardLogsState {
     readonly #storage: DashboardLogsLineLimitStorage;
-    #autoScroll = true;
     #fontScale = 0.75;
     #lineLimit: number;
 
     constructor(storage: DashboardLogsLineLimitStorage) {
         this.#storage = storage;
         this.#lineLimit = this.#loadLineLimit();
-    }
-
-    get autoScroll(): boolean {
-        return this.#autoScroll;
     }
 
     get fontScale(): number {
@@ -55,11 +50,6 @@ class DashboardLogsState {
     adjustFont(delta: number): number {
         this.#fontScale = DashboardLogsState.clampValue(this.#fontScale + delta, FONT_SCALE_RANGE.min, FONT_SCALE_RANGE.max);
         return this.#fontScale;
-    }
-
-    toggleAutoScroll(): boolean {
-        this.#autoScroll = !this.#autoScroll;
-        return this.#autoScroll;
     }
 }
 

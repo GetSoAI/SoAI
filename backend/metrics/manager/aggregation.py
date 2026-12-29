@@ -45,6 +45,21 @@ class StatisticsSnapshot:
             "p95": self.p95,
         }
 
+    def select(self, field: str) -> int | float | None:
+        match field:
+            case "count":
+                return self.count
+            case "avg":
+                return self.avg
+            case "min":
+                return self.min
+            case "max":
+                return self.max
+            case "p95":
+                return self.p95
+            case _:
+                return None
+
 
 def compute_statistics(data: list[float]) -> StatisticsSnapshot:
     logger = get_logger(LOGGER_NAME)
@@ -80,47 +95,21 @@ def compute_statistics(data: list[float]) -> StatisticsSnapshot:
 
 def get_metric_by_dotted_path(metrics_root: MetricValue, path: str) -> MetricValue | None:
     parts = path.split(".")
-    stats_index = None
-    stat_key = None
     for index, part in enumerate(parts):
-        if part.endswith("_stats"):
-            stats_index = index
-            stat_key = parts[index + 1] if index + 1 < len(parts) else None
-            break
-    if stats_index is not None:
-        stats_segment = parts[stats_index]
-        if not stats_segment.endswith("_stats"):
-            return None
-        metric_name = stats_segment[: -len("_stats")]
+        if not part.endswith("_stats"):
+            continue
+        metric_name = part.removesuffix("_stats")
         if not metric_name:
             return None
-        deque_path_parts = parts[:stats_index] + [metric_name]
-        current: MetricValue = metrics_root
-        for part in deque_path_parts:
-            if not isinstance(current, dict):
-                return None
-            next_value = current.get(part)
-            if next_value is None:
-                return None
-            current = next_value
+        current = _get_metric_value(metrics_root, parts[:index] + [metric_name])
         if not is_float_deque(current):
             return None
         stats = compute_statistics(list(current))
-        if stat_key is None:
-            return stats.to_payload()
-        match stat_key:
-            case "count":
-                return stats.count
-            case "avg":
-                return stats.avg
-            case "min":
-                return stats.min
-            case "max":
-                return stats.max
-            case "p95":
-                return stats.p95
-            case _:
-                return None
+        return stats.select(parts[index + 1]) if index + 1 < len(parts) else stats.to_payload()
+    return _get_metric_value(metrics_root, parts)
+
+
+def _get_metric_value(metrics_root: MetricValue, parts: list[str]) -> MetricValue | None:
     current = metrics_root
     for part in parts:
         if not isinstance(current, dict):
@@ -137,34 +126,20 @@ def extract_tracked_metrics(
     tracked_keys: list[str],
 ) -> dict[str, int | float]:
     result: dict[str, int | float] = {}
+    statistics_by_path: dict[str, StatisticsSnapshot | None] = {}
     for key in tracked_keys:
-        if "_stats." in key:
-            stat_suffix_index = key.rfind("_stats.")
-            deque_path = key[:stat_suffix_index]
-            stat_name = key[stat_suffix_index + len("_stats.") :]
-            deque_value = get_metric_by_dotted_path(metrics_root, deque_path)
-            if deque_value is not None and is_float_deque(deque_value):
-                computed_stats = compute_statistics(list(deque_value))
-                stat_value: int | float | None
-                match stat_name:
-                    case "count":
-                        stat_value = computed_stats.count
-                    case "avg":
-                        stat_value = computed_stats.avg
-                    case "min":
-                        stat_value = computed_stats.min
-                    case "max":
-                        stat_value = computed_stats.max
-                    case "p95":
-                        stat_value = computed_stats.p95
-                    case _:
-                        stat_value = None
-                if stat_value is not None and (
-                    not isinstance(stat_value, float) or math.isfinite(stat_value)
-                ):
-                    result[key] = stat_value
-            continue
-        value = get_metric_by_dotted_path(metrics_root, key)
+        deque_path, selector_suffix, stat_name = key.rpartition("_stats.")
+        value: MetricValue
+        if selector_suffix:
+            if deque_path not in statistics_by_path:
+                deque_value = get_metric_by_dotted_path(metrics_root, deque_path)
+                statistics_by_path[deque_path] = (
+                    compute_statistics(list(deque_value)) if is_float_deque(deque_value) else None
+                )
+            snapshot = statistics_by_path[deque_path]
+            value = snapshot.select(stat_name) if snapshot is not None else None
+        else:
+            value = get_metric_by_dotted_path(metrics_root, key)
         if isinstance(value, int | float) and (
             not isinstance(value, float) or math.isfinite(value)
         ):

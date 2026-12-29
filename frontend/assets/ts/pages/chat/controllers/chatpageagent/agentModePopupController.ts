@@ -2,15 +2,19 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { AgentMode } from '@core/chat/agentMode.ts';
+import { replaceContentWithFade } from '@core/animations/contentReplacement.ts';
+import { stopPresenceAnimation } from '@core/animations/presence/public.ts';
+import { syncTextContent } from '@core/dom/patching.ts';
+import { i18n } from '@core/i18n/index.ts';
 import { resolveAgentModeLabel } from '@features/chat/public.ts';
-
-const POPUP_VISIBLE_CLASS = 'agent-mode-popup--visible';
 
 interface ActivePopupState {
     element: HTMLElement;
+    labelElement: HTMLElement;
     chatInput: HTMLTextAreaElement;
+    wrapper: HTMLElement;
+    mode: AgentMode;
     focusHandler: () => void;
-    blurHandler: () => void;
 }
 
 interface AgentModePopupState {
@@ -22,8 +26,9 @@ const createAgentModePopupState = (): AgentModePopupState => ({
 });
 
 const destroyPopupElement = (state: ActivePopupState): void => {
-    state.chatInput.removeEventListener('focus', state.focusHandler);
-    state.chatInput.removeEventListener('blur', state.blurHandler);
+    state.wrapper.removeEventListener('focusin', state.focusHandler);
+    replaceContentWithFade(state.labelElement, state.labelElement.textContent ?? '', (value) => syncTextContent(state.labelElement, value), state.labelElement.textContent, false);
+    stopPresenceAnimation(state.element);
     state.element.remove();
 };
 
@@ -43,43 +48,29 @@ const createPopupState = (state: AgentModePopupState, chatInput: HTMLTextAreaEle
 
     const popup = chatInput.ownerDocument.createElement('div');
     popup.className = 'agent-mode-popup';
+    popup.setAttribute('data-presence-morph', 'true');
+    const labelElement = chatInput.ownerDocument.createElement('span');
+    labelElement.className = 'agent-mode-popup-label';
+    popup.appendChild(labelElement);
     wrapper.appendChild(popup);
 
     const focusHandler = (): void => {
-        if (state.activePopup?.element === popup) {
-            popup.classList.add(POPUP_VISIBLE_CLASS);
-        }
+        const current = state.activePopup;
+        if (current?.element === popup) syncPopupMode(current, current.mode);
     };
-    const blurHandler = (): void => {
-        if (state.activePopup?.element === popup) {
-            popup.classList.remove(POPUP_VISIBLE_CLASS);
-        }
-    };
-
-    chatInput.addEventListener('focus', focusHandler);
-    chatInput.addEventListener('blur', blurHandler);
-
-    return {
-        element: popup,
-        chatInput,
-        focusHandler,
-        blurHandler
-    };
+    wrapper.addEventListener('focusin', focusHandler);
+    return { element: popup, labelElement, chatInput, wrapper, mode: 'chat', focusHandler };
 };
 
 const syncPopupMode = (state: ActivePopupState, mode: AgentMode): void => {
-    const popupClassNames = ['agent-mode-popup', `agent-mode-popup--${mode}`];
-    if (state.chatInput.ownerDocument.activeElement === state.chatInput) {
-        popupClassNames.push(POPUP_VISIBLE_CLASS);
-    }
-    const nextClassName = popupClassNames.join(' ');
+    state.mode = mode;
+    const message = state.wrapper.closest('.chat-main-container[data-people]') !== null;
+    const nextClassName = `agent-mode-popup agent-mode-popup--${message ? 'message' : mode}`;
     if (state.element.className !== nextClassName) {
         state.element.className = nextClassName;
     }
-    const nextLabel = resolveAgentModeLabel(mode);
-    if (state.element.textContent !== nextLabel) {
-        state.element.textContent = nextLabel;
-    }
+    const nextLabel = message ? i18n.t('chat.message.label') : resolveAgentModeLabel(mode);
+    replaceContentWithFade(state.labelElement, nextLabel, (value) => syncTextContent(state.labelElement, value), state.labelElement.textContent, state.labelElement.textContent !== '' && state.chatInput.ownerDocument.activeElement === state.chatInput);
 };
 
 const showAgentModePopup = (state: AgentModePopupState, chatInput: HTMLTextAreaElement, mode: AgentMode): void => {

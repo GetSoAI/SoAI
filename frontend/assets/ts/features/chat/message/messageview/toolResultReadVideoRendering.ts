@@ -6,7 +6,7 @@ import { isString } from '@core/typeGuards.ts';
 import { isJsonArray, isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import type { ChatMessageRenderHost } from '@features/chat/message/messageview/types.ts';
 import { buildInlineImageDataUrl, resolveToolImagePayload, type ToolImagePayload } from '@features/chat/toolactivity/toolImagePayload.ts';
-import { buildInlineVideoDataUrl, resolveToolVideoDescriptor, type ToolVideoPayload } from '@features/chat/toolactivity/toolVideoPayload.ts';
+import { resolveToolVideoDescriptor, type ToolVideoPayload } from '@features/chat/toolactivity/toolVideoPayload.ts';
 
 interface ReadVideoResultRender {
     consumedKeys: string[];
@@ -17,12 +17,9 @@ interface ReadVideoResultRender {
 const READ_VIDEO_FRAME_LIMIT = 18;
 
 const renderVideoPreview = (host: ChatMessageRenderHost, payload: ToolVideoPayload): string => {
-    const source = buildInlineVideoDataUrl(payload.contentType, payload.videoBase64);
-    const escapedSource = host.escapeAttribute(source);
-    const escapedContentType = host.escapeAttribute(payload.contentType);
-    const label = host.escapeHtml(i18n.t('chat.toolActivity.video'));
-    const video = `<video class="inline-tool-video-player" controls preload="metadata" playsinline><source src="${escapedSource}" type="${escapedContentType}"/></video>`;
-    return `<figure class="inline-tool-video"><figcaption>${label}</figcaption>${video}</figure>`;
+    const label = host.escapeAttribute(i18n.t('chat.toolActivity.video'));
+    const video = `<video class="inline-tool-video-player" aria-label="${label}" controls preload="metadata" playsinline data-tool-video-base64="${host.escapeAttribute(payload.videoBase64)}" data-tool-video-content-type="${host.escapeAttribute(payload.contentType)}"></video>`;
+    return `<figure class="inline-tool-video">${video}</figure>`;
 };
 
 const resolveFrameTimestampText = (frame: JsonObject): string => {

@@ -221,6 +221,16 @@ class OrchestratorHandlers:
             payload["partial_images"] = event.partial_images
         if event.quality is not None:
             payload["quality"] = event.quality
+        for name, value in (
+            ("negative_prompt", event.negative_prompt),
+            ("num_inference_steps", event.num_inference_steps),
+            ("guidance_scale", event.guidance_scale),
+            ("true_cfg_scale", event.true_cfg_scale),
+            ("seed", event.seed),
+            ("strength", event.strength),
+        ):
+            if value is not None:
+                payload[name] = value
         return self._build_inference_request(
             event=event,
             task_id=task_id,

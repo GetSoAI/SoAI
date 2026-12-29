@@ -20,6 +20,7 @@ from features.api.routes.file_explorer.route_execution import (
     execute_file_explorer_route_json,
 )
 from features.api.routes.file_explorer.search_cancellation import (
+    DirectorySearchOptions,
     run_file_explorer_directory_search_with_disconnect_watch,
 )
 from features.api.routes.webui.soai_path_operation_opening import (
@@ -51,6 +52,7 @@ OPERATION_SOAI_PATH_BROWSE = "webui.soai_paths.browse"
 
 
 class SoaiPathBrowseRequest(SoAIV1StrictModel):
+    path: str = Field(default="/", max_length=4096, pattern=r"^/")
     query: str | None = Field(default=None, min_length=1, max_length=256)
     limit: int = Field(default=20, ge=1, le=200)
 
@@ -81,7 +83,7 @@ def register_routes(routers: ApiRouters) -> None:
             if body.query is None:
                 list_result = await scope.file_explorer_core.list_directory(
                     scope.effective_root_scope,
-                    "/",
+                    body.path,
                     limit=body.limit,
                 )
                 payload = serialize_list_result(list_result)
@@ -93,12 +95,9 @@ def register_routes(routers: ApiRouters) -> None:
                     request=request,
                     file_explorer_search=file_explorer_search,
                     root_scope=scope.effective_root_scope,
-                    path="/",
-                    query=body.query,
-                    offset=0,
+                    path=body.path,
                     limit=body.limit,
-                    case_sensitive=False,
-                    include_total=False,
+                    options=DirectorySearchOptions(query=body.query),
                 )
                 payload = serialize_search_result(search_result)
             payload["workspace_path_resolved"] = scope.effective_root_real

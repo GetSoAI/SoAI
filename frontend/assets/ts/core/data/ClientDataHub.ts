@@ -4,7 +4,7 @@
 import { LifecycleCancellationError } from '@core/errors/lifecycleCancellation.ts';
 import { runCleanupStepCollectingFailure, throwCollectedCleanupFailures } from '@core/lifecycle/cleanup.ts';
 import { CollectionResourceChannel } from '@core/data/clientdatahub/service.ts';
-import type { ClientDataHubDependencies, ClientDataHubSubscribeOptions, CollectionChannelDefinition, OptimisticOperation, OptimisticStatus, ResourceDiff, ResourceIncomingObject, ResourceIncomingValue, ResourceItem, ResourceListener, ResourceMeta, ResourceOperation, ResourceSnapshot } from '@core/data/clientdatahub/types.ts';
+import type { ClientDataHubDependencies, ClientDataHubSubscribeOptions, CollectionChannelDefinition, OptimisticOperation, OptimisticStatus, ResourceIncomingObject, ResourceIncomingValue, ResourceItem, ResourceListener, ResourceOperation, ResourceSnapshot } from '@core/data/clientdatahub/types.ts';
 import { normalizeResourceKey } from '@core/data/clientdatahub/guards.ts';
 import { isFunction } from '@core/typeGuards.ts';
 
@@ -80,4 +80,4 @@ class ClientDataHub {
 }
 
 export { ClientDataHub };
-export type { ClientDataHubDependencies, ClientDataHubSubscribeOptions, CollectionChannelDefinition, ResourceDiff, ResourceIncomingObject, ResourceIncomingValue, ResourceItem, ResourceListener, ResourceMeta, ResourceOperation, ResourceSnapshot };
+export type { ClientDataHubDependencies, CollectionChannelDefinition, ResourceIncomingObject, ResourceIncomingValue, ResourceItem, ResourceOperation, ResourceSnapshot };

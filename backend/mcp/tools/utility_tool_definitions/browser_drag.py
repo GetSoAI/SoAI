@@ -27,7 +27,7 @@ def build_browser_drag_tool_definitions() -> dict[str, JSONDict]:
     return {
         "browser_drag": {
             "title": "Browser Drag",
-            "description": "Drag an element from one ref (browser_snapshot) or selector to another. When using selectors, they must resolve to exactly one element unless you provide *MatchIndex.",
+            "description": "Drag between elements identified by browser_snapshot refs or selectors. Each selector must match one element unless its from_match_index or to_match_index is supplied.",
             "icons": icons,
             "input_schema": {
                 "type": "object",

@@ -7,13 +7,16 @@ from typing import TYPE_CHECKING
 
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_handled_exception
-from core.errors.exceptions import StateError, ValidationError
 from core.logging.trace import get_logger
-from plugins.manifest.reader import read_plugin_manifest_from_disk
+from plugins.manifest.reader import (
+    PLUGIN_MANIFEST_READ_EXCEPTIONS,
+    read_plugin_manifest_from_disk,
+)
 from plugins.package_audit import audit_plugin_package
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
+    from plugins.package_audit import PluginPackageAudit
     from plugins.protocols_internal.runtime.internal_protocols import (
         PluginManagerRuntimeProtocol,
     )
@@ -32,17 +35,19 @@ async def extract_plugin_manifest_with_recovery(
     *,
     operation: str,
     error_message: str,
+    package_audit: PluginPackageAudit | None = None,
 ) -> tuple[JSONDict | None, Exception | None]:
     logger = get_logger(LOGGER_NAME)
     try:
-        package_audit = await audit_plugin_package(manager, plugin_name)
+        if package_audit is None:
+            package_audit = await audit_plugin_package(manager, plugin_name)
         manifest = read_plugin_manifest_from_disk(
             plugin_name,
             enforce_safety_validation=True,
             package_audit=package_audit,
         )
         return (manifest, None)
-    except (OSError, StateError, ValidationError, SyntaxError, TypeError, ValueError) as error:
+    except PLUGIN_MANIFEST_READ_EXCEPTIONS as error:
         soai_error = coerce_to_soai_error(error, operation=operation)
         log_handled_exception(
             logger,
@@ -61,12 +66,14 @@ async def recover_plugin_manifest_override(
     *,
     operation: str,
     error_message: str,
+    package_audit: PluginPackageAudit | None = None,
 ) -> tuple[JSONDict | None, Exception | None]:
     plugin_data_override, manifest_error = await extract_plugin_manifest_with_recovery(
         manager,
         plugin_name,
         operation=operation,
         error_message=error_message,
+        package_audit=package_audit,
     )
     if plugin_data_override is None:
         return (None, manifest_error)

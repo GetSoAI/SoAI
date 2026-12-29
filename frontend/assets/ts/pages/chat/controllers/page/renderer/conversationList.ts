@@ -4,7 +4,7 @@
 import { i18n } from '@core/i18n/index.ts';
 import { EMPTY_UI_HTML } from '@core/security/uiHtml.ts';
 import { buildConversationListMarkup, CHAT_ICON_SIZE_XS, CONVERSATION_TITLE_MAX_LENGTH, countLogicalConversationMessages, isProtectedEmptyConversation, resolveConversationDisplayTitleFromConversation, type Conversation, type ConversationListItem, type ConversationListOptions } from '@features/chat/public.ts';
-import { formatChatDate } from '@pages/chat/controllers/chatUiBehaviors.ts';
+import { formatChatDate } from '@core/chat/conversationRowPresentation.ts';
 import type { ChatConversationListRenderDependencies } from '@pages/chat/controllers/page/renderer/contracts.ts';
 
 const buildConversationTitleEditorHtml = (host: ChatConversationListRenderDependencies, conversationId: string): string => {
@@ -45,7 +45,8 @@ const resolveConversationListRow = (host: ChatConversationListRenderDependencies
     const isRenaming = host.conversationState.conversationRenameState?.scope === 'sidebar' && host.conversationState.conversationRenameState.conversationId === conversation.id;
     const titleLabel = resolveConversationDisplayTitleFromConversation(conversation, i18n.t('chat.conversation.untitled'));
     const deleteDisabled = isProtectedEmptyConversation(host.conversationState.conversations, conversation.id, i18n.t('chat.conversation.newTitle'));
-    const signature = `u:${conversation.updatedAt}|fav:${conversation.isFavorite ? '1' : '0'}|sel:${isSelected ? '1' : '0'}|exec:${sidebarStatus.executionStatus}|attn:${sidebarStatus.attentionStatus}|chatStream:${isChatStreaming ? '1' : '0'}|term:${terminalIndicator ?? ''}|auto:${conversation.isAutomation === true ? '1' : '0'}|msg:${conversation.isMessaging === true ? '1' : '0'}|color:${color ?? ''}|cnt:${logicalCount}|rename:${isRenaming ? '1' : '0'}|deleteDisabled:${deleteDisabled ? '1' : '0'}|title:${titleLabel}`;
+    const dateLabel = formatChatDate(conversation.updatedAt);
+    const signature = `u:${conversation.updatedAt}|date:${dateLabel}|fav:${conversation.isFavorite ? '1' : '0'}|sel:${isSelected ? '1' : '0'}|exec:${sidebarStatus.executionStatus}|attn:${sidebarStatus.attentionStatus}|chatStream:${isChatStreaming ? '1' : '0'}|term:${terminalIndicator ?? ''}|auto:${conversation.isAutomation === true ? '1' : '0'}|msg:${conversation.isMessaging === true ? '1' : '0'}|color:${color ?? ''}|cnt:${logicalCount}|rename:${isRenaming ? '1' : '0'}|deleteDisabled:${deleteDisabled ? '1' : '0'}|title:${titleLabel}`;
     const colorLabel = host.presentation.conversationColorLabel(color);
     const baseItem: ConversationListItem = {
         deleteDisabled,
@@ -53,7 +54,7 @@ const resolveConversationListRow = (host: ChatConversationListRenderDependencies
         isActive: conversation.id === host.conversationState.currentConversationId,
         titleHtml: host.pageContext.sanitizer.html(titleLabel),
         titleLabel,
-        dateLabel: formatChatDate(conversation.updatedAt),
+        dateLabel,
         messageLabel: i18n.t('chat.conversation.messageCount', { count: logicalCount }),
         executionStatus: sidebarStatus.executionStatus,
         attentionStatus: sidebarStatus.attentionStatus,
@@ -88,5 +89,5 @@ const renderConversationListRow = (host: ChatConversationListRenderDependencies,
     return buildConversationListMarkup({ ...markupOptions, items: [presentation.item] }).html;
 };
 
-export { renderConversationListRow, resolveConversationListRow };
+export { buildConversationTitleEditorHtml, renderConversationListRow, resolveConversationListRow };
 export type { ConversationListRowPresentation };

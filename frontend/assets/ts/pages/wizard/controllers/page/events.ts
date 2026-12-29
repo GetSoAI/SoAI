@@ -11,6 +11,7 @@ import type { WizardState } from '@features/wizard/public.ts';
 import { AI_PROVIDER_FORM_ID } from '@pages/wizard/rendering/aisetup/connect/view.ts';
 import { AI_SEARCH_FORM_ID } from '@pages/wizard/rendering/aisetup/models/view.ts';
 import { WizardPageService } from '@pages/wizard/services/service.ts';
+import type { WizardLanguageHandoff } from '@pages/wizard/types.ts';
 
 interface WizardLanguageHost {
     getLanguage(): string;
@@ -23,6 +24,9 @@ interface WizardRootEventHost {
     service: WizardPageService;
     state: WizardState;
     languageService: WizardLanguageHost;
+    languageHandoff: WizardLanguageHandoff;
+    exitForLanguage(): Promise<void>;
+    restoreAfterLanguage(): void;
     logError: (operation: string, error: Error) => void;
     handleLanguageError: (error: Error) => void;
 }
@@ -91,8 +95,14 @@ const handleWizardRootChange = (host: WizardRootEventHost, event: Event, languag
 
     void languageRequests
         .runLatest(async (request) => {
+            const previousLanguage = host.languageService.getLanguage();
+            let committed = false;
             try {
+                await host.exitForLanguage();
+                if (!request.isCurrent()) return;
+                host.languageHandoff.returnToWelcome = true;
                 await host.languageService.setLanguage(nextLanguage);
+                committed = host.languageService.getLanguage() !== previousLanguage;
             } catch (error) {
                 if (!request.isCurrent()) return;
                 if (target.isConnected) {
@@ -100,6 +110,11 @@ const handleWizardRootChange = (host: WizardRootEventHost, event: Event, languag
                     syncFlagSelect(target);
                 }
                 throw error;
+            } finally {
+                if (!committed && request.isCurrent()) {
+                    host.languageHandoff.returnToWelcome = false;
+                    host.restoreAfterLanguage();
+                }
             }
         })
         .catch((error) => host.handleLanguageError(ensureError(error)));

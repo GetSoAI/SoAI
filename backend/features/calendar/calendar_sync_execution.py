@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.errors.exceptions import SoAIError
 from core.timing.epoch import epoch_ms
 from core.types.json import JSONDict
 from features.calendar.calendar_sync_status_support import (
@@ -74,7 +74,7 @@ async def execute_calendar_sync_operation(
         if warnings:
             result["warnings"] = warnings
         return result
-    except RECOVERABLE_EXCEPTIONS as exception:
+    except (SoAIError, TimeoutError) as exception:
         await handle_calendar_sync_failure(
             service=service,
             user_id=user_id,

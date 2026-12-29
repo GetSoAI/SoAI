@@ -24,4 +24,13 @@ const createElementResolver = (root: Element, labelPrefix: string): ElementResol
     };
 };
 
-export { createElementResolver };
+const findDirectChildByClass = (root: HTMLElement, className: string): HTMLElement | null => {
+    for (const child of Array.from(root.children)) {
+        if (child instanceof HTMLElement && child.classList.contains(className)) {
+            return child;
+        }
+    }
+    return null;
+};
+
+export { createElementResolver, findDirectChildByClass };

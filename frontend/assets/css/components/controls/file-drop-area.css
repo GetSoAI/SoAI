@@ -24,6 +24,8 @@
         border: var(--border-width-150) dashed color-mix(in srgb, var(--ui-button-neutral-color) var(--control-button-border-strength), transparent);
         border-radius: var(--border-radius);
         background: var(--ui-button-neutral-bg);
+        background-image: var(--text-field-inset-surface);
+        box-shadow: var(--text-field-shadow);
         color: var(--text-primary);
         text-align: center;
         cursor: pointer;
@@ -37,7 +39,7 @@
     .ui-file-drop-area:is(:hover, :focus-visible),
     .ui-file-drop-area.is-dragover {
         border-color: color-mix(in srgb, var(--accent-green) var(--control-button-border-hover-strength), transparent);
-        background: var(--ui-button-neutral-bg-hover);
+        background-color: var(--ui-button-neutral-bg-hover);
     }
 
     .ui-file-drop-area[hidden] {
@@ -89,6 +91,7 @@
         border: var(--border-width-1) solid var(--glass-border-subtle);
         border-radius: var(--border-radius);
         background: var(--glass-surface-medium);
+        background-image: var(--surface-raised-background);
         color: var(--text-secondary);
     }
 
@@ -96,7 +99,7 @@
         display: flex;
         flex-wrap: wrap;
         justify-content: flex-end;
-        gap: var(--space-3);
+        gap: var(--control-action-gap);
     }
 
     .ui-file-drop-action-button {
@@ -108,22 +111,28 @@
         0% {
             transform: scale(1);
             border-color: color-mix(in srgb, var(--accent-green) var(--control-button-border-hover-strength), transparent);
-            background: var(--ui-button-neutral-bg-hover);
-            box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-green) 24%, transparent);
+            background-color: var(--ui-button-neutral-bg-hover);
+            box-shadow:
+                var(--text-field-shadow),
+                0 0 0 0 color-mix(in srgb, var(--accent-green) 24%, transparent);
         }
 
         45% {
             transform: scale(0.992);
             border-color: color-mix(in srgb, var(--accent-green) var(--control-button-border-hover-strength), transparent);
-            background: color-mix(in srgb, var(--glass-surface-interactive) 78%, var(--accent-green));
-            box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent-green) 0%, transparent);
+            background-color: color-mix(in srgb, var(--glass-surface-interactive) 78%, var(--accent-green));
+            box-shadow:
+                var(--text-field-shadow),
+                0 0 0 10px color-mix(in srgb, var(--accent-green) 0%, transparent);
         }
 
         100% {
             transform: scale(1);
             border-color: color-mix(in srgb, var(--ui-button-neutral-color) var(--control-button-border-strength), transparent);
-            background: var(--ui-button-neutral-bg);
-            box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-green) 0%, transparent);
+            background-color: var(--ui-button-neutral-bg);
+            box-shadow:
+                var(--text-field-shadow),
+                0 0 0 0 color-mix(in srgb, var(--accent-green) 0%, transparent);
         }
     }
 

@@ -51,6 +51,13 @@ def extract_public_usage_payload(value: JSONValue) -> JSONDict | None:
         cached_tokens = coerce_optional_non_negative_int_strict(prompt_details.get("cached_tokens"))
         if cached_tokens is not None and cached_tokens <= prompt_tokens:
             normalized["prompt_tokens_details"] = {"cached_tokens": cached_tokens}
+    completion_details = coerce_json_dict(payload.get("completion_tokens_details"))
+    if completion_details is not None:
+        reasoning_tokens = coerce_optional_non_negative_int_strict(
+            completion_details.get("reasoning_tokens")
+        )
+        if reasoning_tokens is not None and reasoning_tokens <= completion_tokens:
+            normalized["completion_tokens_details"] = {"reasoning_tokens": reasoning_tokens}
     return normalized
 
 

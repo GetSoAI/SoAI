@@ -15,10 +15,12 @@ __all__ = (
 )
 
 if TYPE_CHECKING:
+    type DirectoryListingAuthorityDomain = Literal["admin_host", "workspace"]
     type DirectoryListingEntryType = Literal["all", "directory", "file"]
     type DirectoryListingSortColumn = Literal["modified", "name", "size", "type"]
     type DirectoryListingSortDirection = Literal["asc", "desc"]
 else:
+    DirectoryListingAuthorityDomain = str
     DirectoryListingEntryType = str
     DirectoryListingSortColumn = str
     DirectoryListingSortDirection = str

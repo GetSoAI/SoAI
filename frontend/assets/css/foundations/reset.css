@@ -46,9 +46,14 @@
         margin: 0;
         overflow: hidden;
         transform: scale(var(--ui-scale));
+        transition: background-color var(--duration-600) var(--ease-out);
 
         /* direction: physical — interface scaling is anchored to physical viewport coordinates */
         transform-origin: top left;
+    }
+
+    :where(button, input, select, textarea, optgroup) {
+        font-family: inherit;
     }
 
     body:not(.has-wallpaper, .has-solid-background) {
@@ -66,7 +71,6 @@
     }
 
     .app-wallpaper-layer {
-        display: none;
         position: fixed;
         inset: 0;
         inline-size: 100%;
@@ -76,28 +80,46 @@
         pointer-events: none;
         user-select: none;
         z-index: var(--z-layer-backdrop);
+        visibility: hidden;
+        opacity: 0;
+        transition:
+            opacity var(--duration-600) var(--ease-out),
+            visibility var(--duration-600) var(--ease-out);
     }
 
-    body.has-wallpaper .app-wallpaper-layer {
-        display: block;
-        animation: wallpaper-fade-in var(--duration-600) var(--ease-out);
+    body::before {
+        content: '';
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: var(--z-layer-backdrop);
+        visibility: hidden;
+        opacity: 0;
+        transition:
+            opacity var(--duration-600) var(--ease-out),
+            visibility var(--duration-600) var(--ease-out);
     }
 
-    body.has-wallpaper::after {
+    body::after {
         content: '';
         position: fixed;
         inset: 0;
         pointer-events: none;
         z-index: var(--z-layer-background);
         background-color: rgb(var(--wallpaper-overlay-rgb) / var(--wallpaper-overlay-opacity));
+        visibility: hidden;
+        opacity: 0;
+        transition:
+            opacity var(--duration-600) var(--ease-out),
+            visibility var(--duration-600) var(--ease-out);
     }
 
+    body.has-wallpaper .app-wallpaper-layer,
+    body.has-wallpaper::after,
     body.has-solid-background::before {
-        content: '';
-        position: fixed;
-        inset: 0;
-        pointer-events: none;
-        z-index: var(--z-layer-backdrop);
+        visibility: visible;
+        opacity: 1;
+        animation: wallpaper-fade-in var(--duration-600) var(--ease-out);
     }
 
     :where(input:not([type]), input[type='text'], input[type='password'], input[type='email'], input[type='search'], input[type='url'], input[type='tel'], textarea) {

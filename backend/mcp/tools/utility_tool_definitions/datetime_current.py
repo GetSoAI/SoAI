@@ -14,8 +14,8 @@ if TYPE_CHECKING:
 __all__ = ("build_datetime_current_tool_definitions",)
 
 _DESCRIPTION = (
-    "Get current time, convert timezones, and perform date arithmetic. "
-    "Supports UTC and IANA timezone conversions, custom datetime formatting, and epoch milliseconds."
+    "Get or format a date and time, convert time zones, or add whole days. Epoch inputs use "
+    "milliseconds. The returned unix_timestamp uses seconds."
 )
 
 
@@ -34,9 +34,14 @@ def build_datetime_current_tool_definitions() -> dict[str, JSONDict]:
                         "description": "Operation: now (get current time), convert (timezone conversion), add_days (add/subtract days), format (custom formatting)",
                         "enum": ["now", "convert", "add_days", "format"],
                     },
-                    "timezone": {
+                    "datetime_str": {
                         "type": "string",
-                        "description": "IANA timezone name (e.g., 'America/New_York', 'UTC'). Default: UTC",
+                        "description": "Datetime string in ISO 8601 format (e.g. '2024-01-15T10:30:00') for convert, add_days, and format operations. For naive inputs, convert uses source_timezone; add_days and format use timezone. Use this or datetime_ms, not both.",
+                    },
+                    "datetime_ms": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Non-negative Unix epoch milliseconds for convert, add_days, and format operations. Use this or datetime_str, not both.",
                     },
                     "source_timezone": {
                         "type": "string",
@@ -46,14 +51,9 @@ def build_datetime_current_tool_definitions() -> dict[str, JSONDict]:
                         "type": "string",
                         "description": "Target timezone for convert operation",
                     },
-                    "datetime_str": {
+                    "timezone": {
                         "type": "string",
-                        "description": "Datetime string in ISO 8601 format (e.g. '2024-01-15T10:30:00') for convert, add_days, and format operations. Naive inputs are assumed to be in the timezone argument. Use this or datetime_ms, not both.",
-                    },
-                    "datetime_ms": {
-                        "type": "integer",
-                        "minimum": 0,
-                        "description": "Non-negative Unix epoch milliseconds for convert, add_days, and format operations. Use this or datetime_str, not both.",
+                        "description": "IANA timezone name (e.g., 'America/New_York', 'UTC'). Default: UTC",
                     },
                     "days": {
                         "type": "integer",
@@ -61,7 +61,7 @@ def build_datetime_current_tool_definitions() -> dict[str, JSONDict]:
                     },
                     "format": {
                         "type": "string",
-                        "description": "strftime format string for format operation (default: ISO format)",
+                        "description": "strftime format string for format operation (default: %Y-%m-%d %H:%M:%S %Z)",
                     },
                 },
                 "required": ["operation"],

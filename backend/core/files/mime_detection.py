@@ -3,11 +3,12 @@
 
 from __future__ import annotations
 
-import codecs
 import os
-import unicodedata
 
+from core.archives.zip_directory_budget import END_RECORD_SIGNATURE
 from core.files.image_signature import validate_image_signature
+from core.files.structured_mime_detection import looks_like_json, looks_like_svg
+from core.files.text_decoding import inspect_text
 from core.files.text_extensions import resolve_text_file_content_type_from_extension
 
 __all__ = (
@@ -19,6 +20,7 @@ __all__ = (
 _ARCHIVE_SIGNATURES: tuple[tuple[bytes, str], ...] = (
     (b"%PDF", "application/pdf"),
     (b"PK\x03\x04", "application/zip"),
+    (END_RECORD_SIGNATURE, "application/zip"),
     (b"\x1f\x8b", "application/x-gzip"),
     (b"BZh", "application/x-bzip2"),
     (b"\xfd7zXZ\x00", "application/x-xz"),
@@ -28,16 +30,12 @@ _ARCHIVE_SIGNATURES: tuple[tuple[bytes, str], ...] = (
     (b"(\xb5/\xfd", "application/zstd"),
 )
 _OLE_SIGNATURE: bytes = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
-_JSON_PREFIXES: tuple[bytes, ...] = (b"{", b"[")
 _XML_PREFIXES: tuple[bytes, ...] = (b"<?xml", b"<rss", b"<feed", b"<rdf", b"<svg")
 _HTML_TOKENS: tuple[bytes, ...] = (b"<!doctype html", b"<html", b"<body", b"<head")
 _FTYP_AUDIO_BRANDS: frozenset[str] = frozenset(("f4a ", "m4a ", "m4b ", "m4p "))
 _FTYP_HEIC_BRANDS: frozenset[str] = frozenset(("heic", "heix", "hevc", "hevx", "heim", "heis"))
 _FTYP_HEIF_BRANDS: frozenset[str] = frozenset(("mif1", "msf1"))
 _TEXT_SAMPLE_BYTES: int = 1024
-_TEXT_MINIMUM_RATIO: float = 0.8
-_TEXT_CONTROL_CHARACTERS: frozenset[str] = frozenset(("\t", "\n", "\r"))
-_TEXT_UNICODE_CATEGORY_GROUPS: frozenset[str] = frozenset(("L", "M", "N", "P", "S", "Z"))
 
 
 class LocalMimeDetector:
@@ -56,6 +54,10 @@ def detect_mime_type(data: bytes, *, filename: str | None = None) -> str | None:
     image_valid, image_mime_type = validate_image_signature(data)
     if image_valid:
         return image_mime_type
+    if data.startswith(b"BM"):
+        return "image/bmp"
+    if data.startswith((b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+")):
+        return "image/tiff"
     riff_mime_type = _detect_riff_mime_type(data)
     if riff_mime_type is not None:
         return riff_mime_type
@@ -80,8 +82,10 @@ def detect_mime_type(data: bytes, *, filename: str | None = None) -> str | None:
     mp4_like_mime_type = _detect_mp4_like_mime_type(data, extension)
     if mp4_like_mime_type is not None:
         return mp4_like_mime_type
-    if _looks_like_json(data):
+    if looks_like_json(data):
         return "application/json"
+    if looks_like_svg(data):
+        return "image/svg+xml"
     if _looks_like_xml(data):
         return "application/xml"
     if _looks_like_html(data):
@@ -137,6 +141,8 @@ def _audio_extension_mime_type(extension: str) -> str | None:
         case ".flac":
             return "audio/flac"
         case ".webm":
+            return "video/webm"
+        case ".weba":
             return "audio/webm"
         case ".aac":
             return "audio/aac"
@@ -210,7 +216,7 @@ def _looks_like_mp3(data: bytes) -> bool:
         return True
     if len(data) < 2:
         return False
-    return data[0] == 0xFF and (data[1] & 0xE0) == 0xE0
+    return data[0] == 0xFF and (data[1] & 0xE0) == 0xE0 and (data[1] & 0x06) != 0
 
 
 def _looks_like_aac(data: bytes) -> bool:
@@ -225,21 +231,25 @@ def _detect_mp4_like_mime_type(data: bytes, extension: str) -> str | None:
     if len(data) < 12 or data[4:8] != b"ftyp":
         return None
     brand = data[8:12].decode("latin-1").lower()
+    box_size = int.from_bytes(data[:4], "big")
+    brands = {
+        data[index : index + 4].decode("latin-1").lower()
+        for index in range(16, min(box_size, len(data), 256) - 3, 4)
+    }
+    if brand in {"avif", "avis"} or brands.intersection({"avif", "avis"}):
+        return "image/avif"
     if brand in _FTYP_HEIC_BRANDS:
         return "image/heic"
     if brand in _FTYP_HEIF_BRANDS:
         return "image/heif"
     if brand in _FTYP_AUDIO_BRANDS:
         return "audio/mp4"
+    if extension in {".mp4", ".m4v"}:
+        return "video/mp4"
     extension_mime_type = _mime_type_from_extension(extension, include_text=False)
     if extension_mime_type is not None:
         return extension_mime_type
     return None
-
-
-def _looks_like_json(data: bytes) -> bool:
-    stripped = data.lstrip()
-    return stripped.startswith(_JSON_PREFIXES)
 
 
 def _looks_like_xml(data: bytes) -> bool:
@@ -254,32 +264,4 @@ def _looks_like_html(data: bytes) -> bool:
 
 def _looks_like_text(data: bytes) -> bool:
     sample = data[:_TEXT_SAMPLE_BYTES]
-    if not sample:
-        return False
-    if b"\x00" in sample:
-        return False
-    printable_count = sum(
-        1 for byte_value in sample if 32 <= byte_value <= 126 or byte_value in (9, 10, 13)
-    )
-    if (printable_count / len(sample)) >= _TEXT_MINIMUM_RATIO:
-        return True
-    return _looks_like_utf8_text(sample, sample_truncated=len(data) > len(sample))
-
-
-def _looks_like_utf8_text(sample: bytes, *, sample_truncated: bool) -> bool:
-    decoder = codecs.getincrementaldecoder("utf-8")(errors="strict")
-    try:
-        decoded_text = decoder.decode(sample, final=not sample_truncated)
-    except UnicodeDecodeError:
-        return False
-    if not decoded_text:
-        return False
-    text_character_count = sum(1 for character in decoded_text if _is_text_character(character))
-    return (text_character_count / len(decoded_text)) >= _TEXT_MINIMUM_RATIO
-
-
-def _is_text_character(character: str) -> bool:
-    if character in _TEXT_CONTROL_CHARACTERS:
-        return True
-    category = unicodedata.category(character)
-    return category == "Cf" or category[0] in _TEXT_UNICODE_CATEGORY_GROUPS
+    return inspect_text(sample, truncated=len(data) > len(sample))

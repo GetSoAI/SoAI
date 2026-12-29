@@ -15,7 +15,7 @@ from mcp.tools.argument_fields import (
     require_non_empty_string,
 )
 from mcp.tools.browser.autofill_support import require_same_origin
-from mcp.tools.browser.session_access import require_current_page, require_session
+from mcp.tools.browser.session_access import require_current_page, require_existing_session
 from mcp.tools.browser.session_sync import sync_session_state
 from mcp.tools.elicitation_task_lifecycle import wait_for_elicitation_task_completion
 from mcp.tools.error import MCPToolError, get_arg
@@ -95,7 +95,7 @@ async def tool_vault_login_request(
     claimed_page_url = require_non_empty_string(get_arg(arguments, "url"), key="url")
     label_suggestion = optional_string(arguments.get("label_suggestion"), key="label_suggestion")
     title, message = _build_title_message(label_suggestion)
-    _store, state = await require_session(utility_tools, arguments)
+    _store, state = await require_existing_session(utility_tools, arguments)
     async with state.lock:
         await sync_session_state(utility_tools.config, state)
         page = require_current_page(state)

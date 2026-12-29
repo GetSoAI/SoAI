@@ -39,6 +39,8 @@ from core.types.json import JSONDict, JSONValue
 
 __all__ = ("LogsInventory", "inventory_logs", "capture_logs")
 
+LOGS_ARCHIVE_COMPRESSION_LEVEL = 4
+
 
 @dataclass(frozen=True, slots=True)
 class LogsInventory:
@@ -316,6 +318,7 @@ def capture_logs(
             tuple(directories),
             required_bytes,
             download_filename,
+            compression_level=LOGS_ARCHIVE_COMPRESSION_LEVEL,
         )
 
 

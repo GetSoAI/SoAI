@@ -1,6 +1,7 @@
 /* SoAI - Hardware snapshot V1 boundary decoding [frontend/assets/ts/core/api/contracts/hardwareSnapshotContracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { decodeApiContractArray } from '@core/api/contracts/apiContractArrays.ts';
 import { decodeHardwareComponentObservation, decodeHardwareComponentStatuses } from '@core/api/contracts/hardwareComponentObservationContracts.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
 import { decodeHardwareNumberArray, decodeHardwareStringArray, readOptionalHardwareNumber, readOptionalHardwareString } from '@core/api/contracts/hardwareContractReaders.ts';
@@ -165,11 +166,6 @@ const decodeNetworkAddress = (record: JsonObject): HardwareNetworkAddress => {
     return decoded;
 };
 
-const decodeObjectArray = (value: JsonValue | undefined, label: string): JsonObject[] => {
-    if (!Array.isArray(value)) throw new TypeError(`${label} must be an array`);
-    return value.map((entry, index) => requireRecord(entry, `${label}[${String(index)}]`));
-};
-
 const decodeNetworkInterface = (record: JsonObject): HardwareNetworkInterface => {
     const decoded: HardwareNetworkInterface = {};
     const label = 'Hardware network interface';
@@ -180,7 +176,7 @@ const decodeNetworkInterface = (record: JsonObject): HardwareNetworkInterface =>
     if (deviceId !== undefined) decoded.deviceId = deviceId;
     if (name !== undefined) decoded.name = name;
     if (macAddress !== undefined) decoded.macAddress = macAddress;
-    if (record['addresses'] !== undefined) decoded.addresses = decodeObjectArray(record['addresses'], `${label}.addresses`).map(decodeNetworkAddress);
+    if (record['addresses'] !== undefined) decoded.addresses = decodeApiContractArray(record['addresses'], `${label}.addresses`, requireRecord).map(decodeNetworkAddress);
     if (linkSpeedMbps !== undefined) decoded.linkSpeedMbps = linkSpeedMbps;
     if (typeof record['is_up'] === 'boolean') decoded.isUp = record['is_up'];
     return decoded;
@@ -225,7 +221,7 @@ const decodeHardwareSnapshot = (value: ApiResponsePayload): HardwareSnapshotResp
     const componentStatus = decodeHardwareComponentStatuses(record['component_status']);
     if (componentStatus !== undefined) snapshot.componentStatus = componentStatus;
     const cpus = record['cpus'];
-    if (cpus !== undefined && cpus !== null) snapshot.cpus = decodeObjectArray(cpus, 'Hardware snapshot.cpus').map((entry, index) => decodeCpu(entry, `Hardware snapshot.cpus[${String(index)}]`));
+    if (cpus !== undefined && cpus !== null) snapshot.cpus = decodeApiContractArray(cpus, 'Hardware snapshot.cpus', requireRecord).map((entry, index) => decodeCpu(entry, `Hardware snapshot.cpus[${String(index)}]`));
     const cpu = record['cpu'];
     if (cpu !== undefined && cpu !== null) snapshot.cpu = decodeCpu(cpu, 'Hardware snapshot.cpu');
     const memory = record['memory'];
@@ -241,17 +237,17 @@ const decodeHardwareSnapshot = (value: ApiResponsePayload): HardwareSnapshotResp
     const gpu = record['gpu'];
     if (gpu !== undefined && gpu !== null) {
         const gpuRecord = requireRecord(gpu, 'Hardware snapshot.gpu');
-        snapshot.gpu = { gpus: decodeObjectArray(gpuRecord['gpus'], 'Hardware snapshot.gpu.gpus').map((entry, index) => decodeHardwareSnapshotGpu(entry, `Hardware snapshot.gpu.gpus[${String(index)}]`)) };
+        snapshot.gpu = { gpus: decodeApiContractArray(gpuRecord['gpus'], 'Hardware snapshot.gpu.gpus', requireRecord).map((entry, index) => decodeHardwareSnapshotGpu(entry, `Hardware snapshot.gpu.gpus[${String(index)}]`)) };
         if (gpuRecord['inventory_sources'] !== undefined) snapshot.gpu.inventorySources = decodeHardwareGpuInventorySources(gpuRecord['inventory_sources']);
         const binding = gpuRecord['binding'];
-        if (binding !== undefined && binding !== null) snapshot.gpu.binding = { devices: decodeObjectArray(requireRecord(binding, 'Hardware snapshot.gpu.binding')['devices'], 'Hardware snapshot.gpu.binding.devices').map((entry, index) => decodeHardwareSnapshotGpu(entry, `Hardware snapshot.gpu.binding.devices[${String(index)}]`)) };
+        if (binding !== undefined && binding !== null) snapshot.gpu.binding = { devices: decodeApiContractArray(requireRecord(binding, 'Hardware snapshot.gpu.binding')['devices'], 'Hardware snapshot.gpu.binding.devices', requireRecord).map((entry, index) => decodeHardwareSnapshotGpu(entry, `Hardware snapshot.gpu.binding.devices[${String(index)}]`)) };
     }
     const disk = record['disk'];
-    if (disk !== undefined && disk !== null) snapshot.disk = decodeObjectArray(disk, 'Hardware snapshot.disk').map(decodeVolume);
+    if (disk !== undefined && disk !== null) snapshot.disk = decodeApiContractArray(disk, 'Hardware snapshot.disk', requireRecord).map(decodeVolume);
     const network = record['network'];
     if (network !== undefined && network !== null) {
         const networkRecord = requireRecord(network, 'Hardware snapshot.network');
-        snapshot.network = { interfaces: decodeObjectArray(networkRecord['interfaces'], 'Hardware snapshot.network.interfaces').map(decodeNetworkInterface) };
+        snapshot.network = { interfaces: decodeApiContractArray(networkRecord['interfaces'], 'Hardware snapshot.network.interfaces', requireRecord).map(decodeNetworkInterface) };
         const byDeviceId = networkRecord['by_device_id'];
         if (byDeviceId !== undefined && byDeviceId !== null) snapshot.network.byDeviceId = Object.fromEntries(Object.entries(requireRecord(byDeviceId, 'Hardware snapshot.network.by_device_id')).map(([deviceId, entry]) => [deviceId, decodeNetworkInterface(requireRecord(entry, `Hardware snapshot.network.by_device_id.${deviceId}`))]));
         const windowsInventoryStatus = decodeWindowsNetworkInventoryStatus(networkRecord);

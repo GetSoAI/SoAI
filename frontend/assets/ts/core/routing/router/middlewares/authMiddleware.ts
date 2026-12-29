@@ -3,7 +3,7 @@
 
 import { throwIfAborted } from '@core/errors/abort.ts';
 import { shouldRedirectToWizard } from '@core/routing/router/middlewares/wizardMiddleware.ts';
-import { NAVIGATION_STATUS, navigationResult } from '@core/navigationMiddleware.ts';
+import { navigationResult } from '@core/navigationMiddleware.ts';
 import type { NavigationResultType, NavigationContext } from '@core/routing/router/types.ts';
 import { isAiSetupResumeRequest } from '@core/routing/router/aiSetupRoutes.ts';
 import { AUTH_ROUTE_LOGIN, AUTH_ROUTE_WIZARD, resolveAuthenticatedRouteTarget } from '@core/routing/router/authRouteTarget.ts';
@@ -12,43 +12,35 @@ import type { AuthService, StorageService } from '@core/routing/router/routerDep
 
 type RouterMiddleware = (context: NavigationContext, next: () => Promise<NavigationResultType>) => Promise<NavigationResultType>;
 
-const resolveAuthenticatedNavigation = (auth: AuthService, storage: StorageService, context: NavigationContext): NavigationResultType | null => {
-    if (!auth.isAuthenticated) return null;
+const resolveAuthenticatedNavigation = async (auth: AuthService, storage: StorageService, context: NavigationContext, next: () => Promise<NavigationResultType>): Promise<NavigationResultType> => {
     const route = context.route;
     if (route.component === AUTH_ROUTE_WIZARD) {
         if (!isFunction(storage.isWizardCompletionPending)) {
             throw new Error('Storage service must expose wizard completion state');
         }
         if (storage.isWizardCompletionPending()) {
-            return navigationResult.continue();
+            return next();
         }
         if (isAiSetupResumeRequest(context.parameters) && auth.isAdmin() && storage.isAiSetupResumable()) {
-            return navigationResult.continue();
+            return next();
         }
     }
     if (route.component === AUTH_ROUTE_LOGIN || route.component === AUTH_ROUTE_WIZARD) {
         if (context.router === null) {
             throw new Error('Navigation context router must expose parseRoute and getDefaultRoute');
         }
-        const redirectAfterLogin = storage.getRedirectAfterLogin();
-        const target = resolveAuthenticatedRouteTarget(context.router, {
-            currentRoute: context.request.path || route.path,
-            redirectAfterLogin
-        });
-        if (redirectAfterLogin && target === redirectAfterLogin) {
-            storage.clearRedirectAfterLogin();
-        }
-        return navigationResult.redirect(target, { pushState: true });
+        const destination = await resolveAuthenticatedRouteTarget(context.router, storage, context.request.path || route.path, context.signal);
+        throwIfAborted(context.signal);
+        return navigationResult.redirect(destination, { pushState: true });
     }
-    return navigationResult.continue();
+    return next();
 };
 
 const createAuthEnforcementNavigationMiddleware = (auth: AuthService, storage: StorageService): RouterMiddleware => {
     return async (context: NavigationContext, next: () => Promise<NavigationResultType>): Promise<NavigationResultType> => {
         const route = context.route;
         throwIfAborted(context.signal);
-        const authenticated = resolveAuthenticatedNavigation(auth, storage, context);
-        if (authenticated) return authenticated.status === NAVIGATION_STATUS.CONTINUE ? next() : authenticated;
+        if (auth.isAuthenticated) return resolveAuthenticatedNavigation(auth, storage, context, next);
         if (route.auth !== true) return next();
 
         const pendingSetup = isFunction(auth.checkWizardStatus) ? await auth.checkWizardStatus() : false;
@@ -57,8 +49,7 @@ const createAuthEnforcementNavigationMiddleware = (auth: AuthService, storage: S
             return navigationResult.redirect(AUTH_ROUTE_WIZARD, { pushState: true });
         }
 
-        const authenticatedAfterLookup = resolveAuthenticatedNavigation(auth, storage, context);
-        if (authenticatedAfterLookup) return authenticatedAfterLookup.status === NAVIGATION_STATUS.CONTINUE ? next() : authenticatedAfterLookup;
+        if (auth.isAuthenticated) return resolveAuthenticatedNavigation(auth, storage, context, next);
 
         if (route.component === AUTH_ROUTE_LOGIN) {
             return navigationResult.block('login-route');

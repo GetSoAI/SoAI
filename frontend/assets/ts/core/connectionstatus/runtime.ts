@@ -4,7 +4,7 @@
 import { isFunction, isObject } from '@core/typeGuards.ts';
 import type { HoldOptions } from '@core/connectionstatus/contracts.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
-import { resolveOptionalKernelService, resolveKernelService } from '@core/runtime/runtimeContext.ts';
+import { resolveOptionalKernelService } from '@core/runtime/runtimeContext.ts';
 
 interface ConnectionStatusRuntime {
     retainConnection: (label?: string, options?: HoldOptions) => symbol;
@@ -18,16 +18,10 @@ const isConnectionStatusRuntime = (value: ConnectionStatusRuntime | JsonValue | 
     return 'retainConnection' in value && isFunction(value.retainConnection) && 'releaseConnection' in value && isFunction(value.releaseConnection);
 };
 
-const requireConnectionStatusRuntime = (): ConnectionStatusRuntime => {
-    const candidate = resolveKernelService('core.connectionStatus');
-    if (!isConnectionStatusRuntime(candidate)) throw new Error('core.connectionStatus is not registered');
-    return candidate;
-};
-
 const getConnectionStatusRuntime = (): ConnectionStatusRuntime | null => {
     const candidate = resolveOptionalKernelService('core.connectionStatus');
     return isConnectionStatusRuntime(candidate) ? candidate : null;
 };
 
-export { getConnectionStatusRuntime, requireConnectionStatusRuntime };
+export { getConnectionStatusRuntime };
 export type { ConnectionStatusRuntime };

@@ -1,12 +1,13 @@
 /* SoAI - Chat action routing domain contracts [frontend/assets/ts/pages/chat/controllers/actionhandlers/core/contracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { FileBrowserTaskObserver } from '@core/fileexplorerbrowser/types.ts';
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import type { SecretPromptInteractionResolutionRequest } from '@core/api/contracts/webuiChatOperationContracts.ts';
 import type { KnowledgeAttachmentSummary } from '@core/api/contracts/webuiAttachmentContracts.ts';
 import type { NotificationType } from '@core/ui/notifications/notifications.ts';
 import type { ChatActionId, ChatAttachment, ChatPageApi, ChatStreamStopOptions, ChatTurnAdmissionSnapshot, ComposerDraftTransferMode, Conversation, ConversationContract, ConversationWorkspacePathConfig, RagIngestionAttachmentSource, RagIngestionStatus, SoaiPathDraftRecord } from '@features/chat/public.ts';
-import type { ConversationInputComposerOutcome, SendMessageOptions } from '@pages/chat/controllers/chatmessagesendingcontroller/types.ts';
+import type { ComposerSendScope, ConversationInputComposerOutcome, SendMessageOptions } from '@pages/chat/controllers/chatmessagesendingcontroller/types.ts';
 import type { PageResources } from '@core/routing/pages/basepagecore/PageResources.ts';
 import type { PageFeedback } from '@core/routing/pages/basepagecore/PageFeedback.ts';
 
@@ -37,6 +38,7 @@ interface ChatSharedActionPort {
     pageResources: PageResources;
     feedback: PageFeedback;
     api: ChatPageApi;
+    awaitListingTask: FileBrowserTaskObserver;
 }
 
 interface ChatNavigationActionPort {
@@ -45,17 +47,20 @@ interface ChatNavigationActionPort {
 }
 
 interface ChatConversationActionPort {
+    privateThreadId(): string | null;
+    submitPrivate(): void;
     actions: ChatConversationActionsControllerContract;
-    currentModel(): string | null;
     current(): Conversation | null;
     currentId(): string | null;
     export(conversationId: string | null): void;
+    captureWorkspaceUpdate(conversationId: string): () => boolean;
     updateWorkspacePath(conversationId: string, config: ConversationWorkspacePathConfig): void;
     isStreaming(conversationId: string): boolean;
     isExecuting(conversationId: string): boolean;
     requireId(actionElement: HTMLElement, ancestorSelector: string | null): string;
     openEnsuringLoaded(conversationId: string): void;
     refreshSidebar(): Promise<void>;
+    reportFailure(error: Error): void;
 }
 
 interface ChatExecutionActionPort {
@@ -65,9 +70,11 @@ interface ChatExecutionActionPort {
     stop(options?: ChatStreamStopOptions): void;
     run(operationId: string, task: () => Promise<void> | void): void;
     boundary<T>(name: string, functionValue: () => Promise<T>): Promise<T>;
-    send(options?: SendMessageOptions): Promise<void>;
-    steer(): Promise<ConversationInputComposerOutcome>;
-    queue(intent: 'queued' | 'steer'): Promise<ConversationInputComposerOutcome>;
+    send(options?: SendMessageOptions): Promise<ConversationInputComposerOutcome>;
+    loadOlderInputFailures?(conversationId: string): Promise<void>;
+    captureComposerSendScope(conversationId: string | null): ComposerSendScope;
+    steer(options?: SendMessageOptions): Promise<ConversationInputComposerOutcome>;
+    queue(intent: 'queued' | 'steer', options?: SendMessageOptions): Promise<ConversationInputComposerOutcome>;
 }
 
 interface ChatComposerActionPort {
@@ -104,6 +111,7 @@ interface ChatAttachDraftCounts {
 type ChatAttachDraftRemovalSource = keyof ChatAttachDraftCounts;
 
 interface ChatAttachmentActionPort {
+    reviewDraftItems(): Promise<void>;
     openDialog(options?: import('@features/attachmodal/public.ts').AttachModalOpenOptions): void;
     captureIntake(): import('@features/chat/public.ts').ChatAttachmentIntake;
     fileUploadEnabled(): boolean;
@@ -111,7 +119,6 @@ interface ChatAttachmentActionPort {
     sketchEnabled(): boolean;
     drafts(): readonly ChatAttachment[];
     draftCounts(): ChatAttachDraftCounts;
-    draftCommitEpoch(): number;
     subscribeDrafts(handler: () => void): () => void;
     requireFileInput(): HTMLInputElement;
     requireFolderInput(): HTMLInputElement;
@@ -131,6 +138,7 @@ interface ChatAudioActionPort {
 }
 
 interface ChatConfigurationActionPort {
+    modelDetailId(): string | null;
     toggle(): void;
     openTab(tabId: string): void;
     openMemoryProfile(): void;
@@ -150,6 +158,8 @@ interface ChatConfigurationActionPort {
     openToolOutput(inputArguments: { conversationId: string; callId: string; assistantTurnTimestamp: number; modelVariantIndex: number }): Promise<void>;
 }
 
+type InlineMediaLocalFolderTarget = HTMLElement | { folderPath: string; displayPath: string; isCurrent: () => boolean };
+
 interface ChatPresentationActionPort {
     find(action: ChatActionId): void;
     toggleFavoritesAtTop(): void;
@@ -162,7 +172,7 @@ interface ChatPresentationActionPort {
     copyToClipboard(text: string, options?: { notify?: (message: string, type: NotificationType) => void }): Promise<void>;
     copyCodeBlock(actionElement: HTMLElement): Promise<void>;
     copyInlineMediaReference(actionElement: HTMLElement): Promise<void>;
-    openInlineMediaLocalFolder(actionElement: HTMLElement): Promise<void>;
+    openInlineMediaLocalFolder(target: InlineMediaLocalFolderTarget): Promise<void>;
     dispatchMessageAction(actionElement: HTMLElement, action: ChatActionId, event: Event): void;
     handleComparisonNavigation(actionElement: HTMLElement): void;
     handleModelControlAction(actionElement: HTMLElement): void;
@@ -176,7 +186,6 @@ interface ChatPresentationActionPort {
 interface ChatAgentActionPort {
     cycleMode(): void;
     compact(): void;
-    toggleTodoPanel(): void;
     togglePlanBar(): void;
     viewPlan(): void;
     executePlan(): Promise<void>;
@@ -188,10 +197,13 @@ interface ChatToolbarActionPort {
     exitSelectMode(): void;
     deleteSelected(): Promise<void>;
     cloneSelected(): Promise<void>;
+    cloneConversation(conversationId: string): Promise<void>;
+    selectConversation(conversationId: string): void;
     archiveSelected(): Promise<void>;
     openArchived(): void;
     openPrompts(): void;
     selectionActive(): boolean;
+    isConversationSelected(conversationId: string): boolean;
     toggleSelection(conversationId: string): void;
 }
 
@@ -201,7 +213,6 @@ interface ChatRagActionPort {
     subscribe(handler: () => void): () => void;
     start(inputArguments: { conversationId: string; conversation: Conversation; files: File[]; attachmentSource: RagIngestionAttachmentSource }): Promise<void>;
     handleKnowledgeChanged(summary: KnowledgeAttachmentSummary): void;
-    cancelForConversation(conversationId: string): Promise<void>;
 }
 
 interface ChatActionHandlersHost {
@@ -219,4 +230,4 @@ interface ChatActionHandlersHost {
     rag: ChatRagActionPort;
 }
 
-export type { ChatActionHandler, ChatActionHandlersHost, ChatAgentActionPort, ChatAttachDraftCounts, ChatAttachDraftRemovalSource, ChatAttachmentActionPort, ChatAudioActionPort, ChatComposerActionPort, ChatConfigurationActionPort, ChatConversationActionPort, ChatConversationActionsControllerContract, ChatExecutionActionPort, ChatNavigationActionPort, ChatPresentationActionPort, ChatRagActionPort, ChatSharedActionPort, ChatToolbarActionPort };
+export type { InlineMediaLocalFolderTarget, ChatActionHandler, ChatActionHandlersHost, ChatAgentActionPort, ChatAttachDraftCounts, ChatAttachDraftRemovalSource, ChatAttachmentActionPort, ChatAudioActionPort, ChatComposerActionPort, ChatConfigurationActionPort, ChatConversationActionPort, ChatConversationActionsControllerContract, ChatExecutionActionPort, ChatNavigationActionPort, ChatPresentationActionPort, ChatRagActionPort, ChatSharedActionPort, ChatToolbarActionPort };

@@ -1,16 +1,18 @@
 /* SoAI - Shared frontend storage service events sync adapters [frontend/assets/ts/core/storage/service/events/sync/adapters.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { readPreferenceRequestIdentity } from '@core/storage/chatpreferences/preferenceRequestIdentity.ts';
 import { dispatchCustomEvent } from '@core/environment/public.ts';
 import { EVENT_REQUEST } from '@core/languageservice/constants.ts';
 import { errorHandler } from '@core/errorHandler.ts';
+import { isAbortError, throwIfAborted } from '@core/errors/abort.ts';
 import { toJsonCompatibleObject, toJsonCompatibleValue } from '@core/primitives/clone.ts';
 import { arraysEqual } from '@core/primitives/equality.ts';
 import { clockPreferenceStatesEqual, dispatchClockPreferenceChanged, readClockPreferenceState } from '@core/storage/clockPreferences.ts';
 import { syncLocalizationPreferencesFromUi } from '@core/storage/localizationPreferences.ts';
 import { CHANGED_EVENTS } from '@core/storage/service/constants.ts';
 import { applyPresentationPreferenceDomEffects } from '@core/storage/service/presentationpreferences/domEffects.ts';
-import { isFunction, isObject, isString } from '@core/typeGuards.ts';
+import { isFunction, isObject } from '@core/typeGuards.ts';
 import { compareCrossTabRevision, createNextCrossTabRevision, serializeCrossTabRevision } from '@core/crosstab/revision.ts';
 import { CROSS_TAB_SYNC_GROUPS, LOCAL_STORAGE_GROUPS } from '@core/storage/namespaces.ts';
 import { normalizeSessionData } from '@core/storage/normalization.ts';
@@ -37,6 +39,13 @@ const replaceRecordContents = (target: JsonObject, source: JsonObject): void => 
 
 const createStorageSyncAdapterHandlers = (context: StorageSyncAdapterContext): StorageSyncAdapterHandlers => {
     const { state, dependencies, adapters } = context;
+    const bootstrapSignal = dependencies.bootstrapSignal;
+    state.resources.track(() => {
+        if (state.sharedBroadcastHandle !== null) {
+            clearTimeout(state.sharedBroadcastHandle);
+            state.sharedBroadcastHandle = null;
+        }
+    });
 
     const getCrossTabChannel = (): { publish: (message: JsonValue | null) => CrossTabPublishOutcome; subscribe: (listener: (message: JsonValue | null) => void) => () => void; close: () => void } => {
         const stateManager = dependencies.stateManager;
@@ -47,7 +56,7 @@ const createStorageSyncAdapterHandlers = (context: StorageSyncAdapterContext): S
     };
 
     const scheduleBroadcast = (): void => {
-        if (state.isApplyingSyncSnapshot) {
+        if (bootstrapSignal?.aborted || state.isApplyingSyncSnapshot) {
             return;
         }
         if (state.sharedBroadcastHandle !== null) {
@@ -56,6 +65,7 @@ const createStorageSyncAdapterHandlers = (context: StorageSyncAdapterContext): S
         state.sharedBroadcastHandle = setTimeout(() => {
             state.sharedBroadcastHandle = null;
             void broadcast().catch((error) => {
+                if (bootstrapSignal?.aborted && isAbortError(error)) return;
                 errorHandler.error('StorageManager', 'Broadcast failed', error);
             });
         }, 25);
@@ -66,14 +76,17 @@ const createStorageSyncAdapterHandlers = (context: StorageSyncAdapterContext): S
     };
 
     const publishSnapshot = (snapshot: StorageSyncSnapshot): void => {
+        if (bootstrapSignal?.aborted) return;
         getCrossTabChannel().publish({ type: STORAGE_CROSS_TAB_MESSAGE_TYPE, origin: snapshot.origin, revision: serializeCrossTabRevision(snapshot.revision), payload: serializeStorageSyncSnapshot(snapshot) });
     };
 
     const broadcast = async (): Promise<void> => {
+        throwIfAborted(bootstrapSignal);
         if (state.isApplyingSyncSnapshot) {
             return;
         }
         const originId = await resolveIdentity();
+        throwIfAborted(bootstrapSignal);
         if (!originId) {
             throw new Error('Identity required');
         }
@@ -96,6 +109,7 @@ const createStorageSyncAdapterHandlers = (context: StorageSyncAdapterContext): S
     };
 
     const applySnapshot = (snapshot: StorageSyncSnapshot, snapshotBridge: StorageSyncApplySnapshotBridge): void => {
+        if (bootstrapSignal?.aborted) return;
         const revision = snapshot.revision;
         const comparison = compareCrossTabRevision(revision, state.sharedRevision);
         if (comparison <= 0) {
@@ -118,6 +132,7 @@ const createStorageSyncAdapterHandlers = (context: StorageSyncAdapterContext): S
             const previousShowMainStatusIndicator = state.cache.ui.showMainStatusIndicator;
             const previousCodeRecognitionEnabled = state.cache.ui.codeRecognitionEnabled;
             const previousLanguage = state.cache.ui.language;
+            const previousFirstDay = state.cache.ui.firstDayOfWeek;
             const previousClockPreferences = readClockPreferenceState(state.cache.ui);
             const parsedCache = parseStorageCache(snapshot.cache, {
                 clone: adapters.clone,
@@ -126,8 +141,15 @@ const createStorageSyncAdapterHandlers = (context: StorageSyncAdapterContext): S
                 normalizeLimit: adapters.normalizeLimit,
                 normalizeZoom: adapters.normalizeZoom,
                 preserveDefaultMisc: false,
-                rejectUnknownKeys: false
+                rejectUnknownKeys: false,
+                retainedSidebarHiddenPages: state.cache.ui.hiddenSidebarPages
             });
+            const identity = readPreferenceRequestIdentity(state);
+            if (state.isAuthenticated && snapshot.isAuthenticated && identity && snapshot.session['userId'] === identity.userId) {
+                const incoming = snapshot.cache['ui'];
+                if (!isObject(incoming) || incoming['first_day_of_week'] === undefined) parsedCache.ui.firstDayOfWeek = previousFirstDay;
+                if (!isObject(incoming) || incoming['notification_volume'] === undefined) parsedCache.ui.notificationVolume = state.cache.ui.notificationVolume;
+            }
             Object.assign(state.cache.ui, parsedCache.ui);
             Object.assign(state.cache.logs, parsedCache.logs);
             Object.assign(state.cache.terminal, parsedCache.terminal);
@@ -143,6 +165,7 @@ const createStorageSyncAdapterHandlers = (context: StorageSyncAdapterContext): S
             ui.headerAutoHide = ui.headerAutoHide !== false;
             ui.showScrollToTopButton = ui.showScrollToTopButton !== false;
             ui.glassEnabled = ui.glassEnabled !== false;
+            ui.transparencyEnabled = ui.transparencyEnabled !== false;
             ui.accentColor = normalizeAccentColorPreference(ui.accentColor) ?? null;
             ui.surfaceColor = normalizeSurfaceColorPreference(ui.surfaceColor) ?? null;
 
@@ -175,6 +198,7 @@ const createStorageSyncAdapterHandlers = (context: StorageSyncAdapterContext): S
             if (state.cache.ui.language !== previousLanguage) {
                 dispatchCustomEvent(EVENT_REQUEST, { language: state.cache.ui.language });
             }
+            if (previousFirstDay !== ui.firstDayOfWeek) dispatchCustomEvent(CHANGED_EVENTS.firstDayOfWeek, null);
             const nextClockPreferences = readClockPreferenceState(state.cache.ui);
             if (!clockPreferenceStatesEqual(previousClockPreferences, nextClockPreferences)) {
                 dispatchClockPreferenceChanged(nextClockPreferences);
@@ -190,7 +214,9 @@ const createStorageSyncAdapterHandlers = (context: StorageSyncAdapterContext): S
     };
 
     const connectShared = async (applyTheme: StorageSyncApplySnapshotBridge['applyTheme']): Promise<void> => {
+        throwIfAborted(bootstrapSignal);
         await resolveIdentity();
+        throwIfAborted(bootstrapSignal);
 
         const snapshotValue = dependencies.stateManager.getTabState(state.stateKey);
         const snapshot = normalizeStorageSyncSnapshot(snapshotValue);
@@ -205,17 +231,14 @@ const createStorageSyncAdapterHandlers = (context: StorageSyncAdapterContext): S
             errorHandler.warn('StorageManager', 'Ignoring invalid shared snapshot payload', snapshotValue);
         }
 
+        throwIfAborted(bootstrapSignal);
         if (!state.sharedSubscription) {
             const channel = getCrossTabChannel();
-            state.sharedSubscription = channel.subscribe((message: JsonValue) => {
-                if (!isObject(message)) {
+            const unsubscribe = channel.subscribe((message: JsonValue) => {
+                if (bootstrapSignal?.aborted || !isObject(message)) {
                     return;
                 }
                 if (message['type'] !== STORAGE_CROSS_TAB_MESSAGE_TYPE) {
-                    return;
-                }
-                const origin = message['origin'];
-                if (isString(origin) && origin.trim() && origin.trim() === state.windowIdentity) {
                     return;
                 }
                 const payload = message['payload'];
@@ -230,6 +253,11 @@ const createStorageSyncAdapterHandlers = (context: StorageSyncAdapterContext): S
                     syncLocal: context.syncLocal,
                     scheduleBroadcast
                 });
+            });
+            state.sharedSubscription = unsubscribe;
+            state.resources.track(() => {
+                unsubscribe();
+                if (state.sharedSubscription === unsubscribe) delete state.sharedSubscription;
             });
         }
     };

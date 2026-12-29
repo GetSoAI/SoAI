@@ -17,7 +17,6 @@ interface SecurityAPI {
     sanitizeAbsoluteHttpUrl: <T>(input: T) => string | null;
     sanitizeImageSource: <T>(input: T) => string | null;
     isAbsoluteHttpUrl: <T>(input: T) => input is T & string;
-    resolveHttpUrl: <T>(input: T, baseUrl?: string) => string | null;
     resolveHttpsWebsiteUrl: <T>(input: T) => string | null;
 }
 
@@ -42,6 +41,6 @@ export { toTrustedUiHtml };
 export { toTrustedTableBodyHtml };
 export { isTrustedHtml };
 export { renderLabelAttributes };
-export type { SanitizeTextOptions, SanitizeUrlOptions, SecurityAPI, TrustedHtml };
+export type { SecurityAPI, TrustedHtml };
 
 export { toTrustedSvg };

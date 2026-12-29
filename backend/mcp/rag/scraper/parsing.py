@@ -18,8 +18,8 @@ from core.files.types import ParsedDocument, ParseExecutionContext
 from core.hardware.reservation_claims import claim_reserved_write
 from core.logging.trace import get_logger
 from core.timing.constants import LONG_IDLE_TIMEOUT_SEC
+from core.web.html_decoding import decode_bytes_to_text
 from mcp.rag.scraper.content_detection import is_json, is_textual, is_xml_text
-from mcp.rag.scraper.html_decoding import decode_bytes_to_text
 from mcp.rag.scraper.types import MARKDOWN_TYPES, FetchedContent
 
 if TYPE_CHECKING:

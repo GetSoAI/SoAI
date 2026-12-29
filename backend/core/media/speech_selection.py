@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
+from core.errors.exceptions import ValidationError
 from core.media.speech_setup import (
     SpeechSetupReason,
     SpeechTask,
@@ -35,7 +36,6 @@ if TYPE_CHECKING:
     from core.types.json import JSONDict
 
 __all__ = (
-    "LEGACY_WHISPER_SIZE_IDENTITIES",
     "ResolvedSpeechModel",
     "SpeechModelSelector",
     "SpeechSelectorType",
@@ -44,22 +44,11 @@ __all__ = (
     "select_speech_model",
 )
 
-LEGACY_WHISPER_SIZE_IDENTITIES = (
-    ("tiny", "tiny"),
-    ("base", "base"),
-    ("small", "small"),
-    ("medium", "medium"),
-    ("large", "large-v3"),
-    ("large-v2", "large-v2"),
-    ("large-v3", "large-v3"),
-)
-_WHISPER_FAMILY = "whisper"
 _LOCAL_MODEL_TYPE = "local"
 
 
 class SpeechSelectorType(StrEnum):
     AUTO = "auto"
-    LEGACY_SIZE = "legacy_size"
     REFERENCE = "reference"
 
 
@@ -81,8 +70,6 @@ def parse_speech_model_selector(value: str) -> SpeechModelSelector:
     normalized = value.strip()
     if not normalized or is_auto_audio_model_selector(normalized):
         return SpeechModelSelector(type=SpeechSelectorType.AUTO, value="auto")
-    if normalized in dict(LEGACY_WHISPER_SIZE_IDENTITIES):
-        return SpeechModelSelector(type=SpeechSelectorType.LEGACY_SIZE, value=normalized)
     return SpeechModelSelector(type=SpeechSelectorType.REFERENCE, value=normalized)
 
 
@@ -237,37 +224,20 @@ def _auto_reason(snapshot: SpeechCatalogSnapshot, task: SpeechTask) -> SpeechSet
     return SpeechSetupReason.NO_MODEL_INSTALLED
 
 
-def _legacy_size_matches(model: SpeechModelEntry, identity: str) -> bool:
-    info = model.model_info
-    family = coerce_optional_trimmed_str(info.get("family"))
-    if family is None or family.casefold() != _WHISPER_FAMILY:
-        return False
-    return identity in {
-        coerce_optional_trimmed_str(info.get("source_model_id")),
-        coerce_optional_trimmed_str(info.get("whisper_model_id")),
-    }
-
-
-def _select_legacy_size(
+def _select_alias(
     snapshot: SpeechCatalogSnapshot,
     selector: SpeechModelSelector,
     task: SpeechTask,
+    matches: list[SpeechModelEntry],
 ) -> ResolvedSpeechModel:
-    identity = dict(LEGACY_WHISPER_SIZE_IDENTITIES)[selector.value]
     plugins = _plugins_by_name(snapshot)
-    matches = [model for model in snapshot.models if _legacy_size_matches(model, identity)]
     selected = _first_eligible(matches, plugins, task)
     if selected is not None:
         return selected
-    if not matches:
-        reason = SpeechSetupReason.CONFIGURED_MODEL_MISSING
-    else:
-        first_match = min(matches, key=lambda model: model.universal_id)
-        reason = _blocked_model_reason(
-            first_match.model_info,
-            plugins.get(first_match.plugin_name),
-            task,
-        )
+    first_match = min(matches, key=lambda model: model.universal_id)
+    reason = _blocked_model_reason(
+        first_match.model_info, plugins.get(first_match.plugin_name), task
+    )
     raise build_speech_setup_error(reason, plugins=snapshot.plugins, selector=selector.value)
 
 
@@ -308,9 +278,24 @@ def select_speech_model(
     reference: ResolvedModelReference | None = None,
     reference_record: JSONDict | None = None,
 ) -> ResolvedSpeechModel:
-    if selector.type is SpeechSelectorType.LEGACY_SIZE:
-        return _select_legacy_size(snapshot, selector, task)
+    if reference is not None and reference.is_virtual and not reference.is_enabled:
+        reference = None
     if selector.type is SpeechSelectorType.REFERENCE:
+        matches = [
+            model
+            for model in snapshot.models
+            if isinstance(aliases := model.model_info.get("speech_model_aliases"), list)
+            and selector.value in aliases
+        ]
+        if matches and reference is not None:
+            identities = {model.universal_id for model in matches}
+            if reference.is_virtual or not set(reference.universal_ids).issubset(identities):
+                raise ValidationError(
+                    "The speech selector matches an alias and a different model. Use an explicit universal model ID.",
+                    details={"param": "model"},
+                )
+        if matches and reference is None:
+            return _select_alias(snapshot, selector, task, matches)
         return _select_reference(snapshot, selector, task, reference, reference_record)
     selected = _first_eligible(list(snapshot.models), _plugins_by_name(snapshot), task)
     if selected is not None:

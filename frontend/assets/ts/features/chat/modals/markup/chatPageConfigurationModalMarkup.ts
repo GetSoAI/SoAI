@@ -35,16 +35,16 @@ const buildChatConfigurationModalMarkup = (context: ChatPageMarkupContext): Trus
         sections: uiHtml`<div id="${uiIdAttr('tabs')}"></div>`
     });
 
-    const bodyMarkup = [buildGeneralTabMarkup(context), buildAppearanceTabMarkup(context), buildCompletionTabMarkup(context), buildVoiceTabMarkup(context), buildFilesFolderTabMarkup(context), buildKnowledgeTabMarkup(context), buildMemoryTabMarkup(context), buildSkillsTabMarkup(context), buildMcpTabMarkup(context), buildPresetsTabMarkup(context)].join('');
+    const bodyMarkup = [buildGeneralTabMarkup(context), buildAppearanceTabMarkup(context), buildCompletionTabMarkup(context), buildVoiceTabMarkup(context), buildFilesFolderTabMarkup(context), buildKnowledgeTabMarkup(context), buildMemoryTabMarkup(context), buildSkillsTabMarkup(context), buildMcpTabMarkup(context), buildPresetsTabMarkup()].join('');
 
-    const body = renderModalBody(uiHtml`<div class="chat-configuration-scroll">${toTrustedUiHtml(bodyMarkup)}</div>${renderModalLoadingState({ text: i18n.t('common.loading'), overlay: true, className: 'chat-configuration-loading' })}`);
+    const body = renderModalBody(uiHtml`<div class="configuration-modal-scroll">${toTrustedUiHtml(bodyMarkup)}</div>${renderModalLoadingState({ text: i18n.t('common.loading'), overlay: true, className: 'configuration-modal-loading' })}`);
 
     const footer = renderSplitModalFooter({
         left: renderModalFooterCloseButton({ modalId, text: strings.close, ariaLabel: strings.closeLabel }),
         right: renderModalFooterActionButton({ text: strings.saveCommon, ariaLabel: strings.titleSave, variant: 'accent', action: 'chat:save-configuration', className: 'chat-configuration-save-btn', disabled: true })
     });
 
-    return renderModalScaffoldMarkup({ id: modalId, header, body, footer, rootAttributes: { 'data-page-scope': 'chat' } });
+    return renderModalScaffoldMarkup({ id: modalId, contentClassName: 'configuration-modal', header, body, footer, rootAttributes: { 'data-page-scope': 'chat' } });
 };
 
 export { buildChatConfigurationModalMarkup };

@@ -1,0 +1,147 @@
+/* SoAI - Neon Run midnight [frontend/assets/css/pages/about/neon-midnight.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer pages {
+    :where([data-section='about'], [data-page-scope='about']) .neon-portal {
+        position: absolute;
+        inset-inline-start: 45.3%;
+        top: 59.5%;
+        translate: calc(-50% * var(--dir-sign)) -50%;
+        pointer-events: auto;
+        width: max(36px, 20%);
+        aspect-ratio: 1;
+        border-radius: var(--border-round);
+        z-index: var(--z-above-sibling);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-passage {
+        display: var(--hidden-display);
+        position: absolute;
+        inset: 0;
+        z-index: var(--z-raised);
+        pointer-events: none;
+    }
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene.crossing .neon-passage {
+        display: grid;
+        place-items: center;
+        isolation: isolate;
+    }
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene.crossing .neon-start,
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene.crossing .neon-dash {
+        visibility: hidden;
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-aperture {
+        position: absolute;
+        width: 42cqmax;
+        aspect-ratio: 1;
+        translate: calc(-50% * var(--dir-sign)) -50%;
+        border-radius: var(--border-round);
+        background: radial-gradient(circle closest-side, var(--neon-asphalt) 45%, var(--neon-asphalt) 76%, var(--neon-bronze) 85%, var(--neon-gold) 88%, var(--color-white) 89%, var(--neon-amber) 90%, color-mix(in srgb, var(--neon-amber) 24%, transparent) 93%, transparent);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-aperture::before {
+        content: '';
+        position: absolute;
+        inset: 9%;
+        border-radius: var(--border-round);
+        border: var(--border-width-1) dashed var(--neon-amber);
+        box-shadow: 0 0 2cqh color-mix(in srgb, var(--neon-amber) 67%, transparent);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-passage .neon-title {
+        position: relative;
+        font-size: min(10cqw, 12.5cqh);
+        font-weight: 700;
+        line-height: 1.1;
+        text-transform: uppercase;
+        letter-spacing: var(--tracking-05em);
+        text-align: center;
+        background: linear-gradient(165deg, var(--neon-amber), var(--neon-ivory) 45%, var(--neon-amber) 72%, var(--neon-gold));
+        background-clip: text;
+        color: transparent;
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-passage .neon-title::before {
+        content: '';
+        position: absolute;
+        inset: 50% auto auto 50%;
+        translate: calc(-50% * var(--dir-sign)) -50%;
+        width: 6.55em;
+        aspect-ratio: 1;
+        background: repeating-conic-gradient(color-mix(in srgb, var(--neon-amber) 53%, transparent) 0deg 0.28deg, transparent 0.28deg 3deg);
+        mask-image: radial-gradient(circle closest-side, transparent 90%, var(--color-black) 91% 95%, transparent 96%);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-passage .neon-title::after {
+        content: '';
+        position: absolute;
+        inset: 50% auto auto 50%;
+        translate: calc(-50% * var(--dir-sign)) -50%;
+        width: 5.84em;
+        aspect-ratio: 1;
+        border-radius: var(--border-round);
+        border: var(--border-width-1) solid color-mix(in srgb, var(--neon-amber) 40%, transparent);
+        box-shadow:
+            0 0 3em color-mix(in srgb, var(--neon-amber) 13%, transparent),
+            inset 0 0 0.4em color-mix(in srgb, var(--neon-amber) 15%, transparent);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-title span {
+        display: block;
+        margin-block-start: 0.8em;
+        font-size: 32%;
+        letter-spacing: var(--tracking-08em);
+        padding-inline-start: 1em;
+        color: var(--neon-gold);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene.midnight {
+        background: var(--neon-asphalt);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene.midnight .neon-car > img:first-child {
+        filter: sepia(0.68) saturate(1.4) brightness(0.9);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene.midnight .neon-car::before {
+        background: radial-gradient(ellipse at 50% 36%, var(--neon-asphalt) 0 29%, transparent 62%), radial-gradient(ellipse at 26% 42%, color-mix(in srgb, var(--neon-amber) 75%, transparent), transparent 29%), radial-gradient(ellipse at 74% 42%, color-mix(in srgb, var(--neon-amber) 75%, transparent), transparent 29%), radial-gradient(ellipse at center, color-mix(in srgb, var(--neon-amber) 47%, transparent), transparent 65%);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-night-plate {
+        position: absolute;
+        top: 45.7%;
+        inset-inline-start: 39.7%;
+        width: 20.6%;
+        height: 10.4%;
+        border: var(--border-width-1) solid var(--neon-amber);
+        border-radius: var(--border-width-2);
+        background: var(--neon-asphalt);
+        color: var(--neon-gold);
+        display: grid;
+        place-items: center;
+        font-size: min(1.95cqh, 1.42cqw);
+        line-height: 1.1;
+        font-weight: 700;
+        letter-spacing: var(--tracking-08em);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene.midnight .neon-plate,
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene:not(.midnight) .neon-night-plate {
+        display: var(--hidden-display);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene.midnight .neon-course i,
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene.midnight .neon-go {
+        background: linear-gradient(110deg, var(--neon-amber), var(--neon-gold));
+    }
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene.midnight .neon-targets,
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene.midnight .neon-targets::before,
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene.midnight .neon-drive [data-drive='gas'] {
+        color: var(--neon-gold);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene.midnight.boost .neon-targets {
+        text-shadow: 0 0 10px var(--neon-amber);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene.midnight.boost .neon-course {
+        box-shadow: 0 0 10px var(--neon-amber);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene.midnight .neon-drive button.held:not([data-drive='brake']) {
+        background: var(--neon-amber);
+        box-shadow: 0 0 20px color-mix(in srgb, var(--neon-amber) 40%, transparent);
+        color: var(--neon-night);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene.midnight .neon-badge i {
+        background: conic-gradient(var(--neon-amber), var(--neon-ivory), var(--neon-amber), var(--neon-amber), var(--color-white), var(--neon-amber), var(--neon-amber));
+    }
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene.midnight.finished::before {
+        background: radial-gradient(ellipse at 50% 54%, var(--neon-ivory), color-mix(in srgb, var(--neon-amber) 43%, transparent) 28%, transparent 72%);
+    }
+}

@@ -32,7 +32,7 @@ from features.agent.runtime.prepared_request_state import PreparedExecutionReque
 from features.agent.runtime.request_message_source import AgenticRequestMessageSource
 from features.agent.runtime.request_messages import (
     extract_openai_messages,
-    strip_internal_message_metadata,
+    project_provider_messages,
 )
 from features.agent.runtime.system_prompt_injection import (
     inject_soai_and_user_system_prompts,
@@ -44,6 +44,7 @@ from features.agent.session.compaction_budget import (
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
+    from core.runtime.request_context import RequestContext
     from core.skills.execution import SkillExecutionContext
     from core.types.json import JSONDict
     from features.api.runtime.container.types import ApiDependencies
@@ -82,6 +83,7 @@ async def build_agentic_request_assembly(
     extra_system_messages: tuple[str, ...] = (),
     model_settings_snapshot: JSONDict | None = None,
     skill_context: SkillExecutionContext | None = None,
+    request_context: RequestContext | None = None,
 ) -> PreparedAgenticRequestAssembly:
     if skill_context is not None:
         skill_context.require_owner(user_id=user_id, conv_id=conv_id)
@@ -105,6 +107,10 @@ async def build_agentic_request_assembly(
     )
     provider_prompt_source_messages = await message_source.build_provider_messages(
         prompt_boundary_applied_source_messages,
+        tool_context=tool_context,
+        workspace_path=agent_settings.workspace_path,
+        tool_choice=request_json.get("tool_choice"),
+        request_context=request_context,
     )
     prompt_request_json = copy_json_dict(request_json)
     prompt_request_json["messages"] = copy_json_dict_list(provider_prompt_source_messages)
@@ -142,13 +148,11 @@ async def build_agentic_request_assembly(
         automatic_loading_available=can_load_skills_automatically(tool_context, request_json),
     )
     sanitized_prompt_request_json = build_inference_request_payload(prompt_request_json)
-    sanitized_prompt_request_json["messages"] = strip_internal_message_metadata(
+    sanitized_prompt_request_json["messages"] = project_provider_messages(
         normalized_source_messages,
     )
     if tool_context is None:
         compaction_budget = resolve_compaction_budget_from_agent_settings(agent_settings)
-        if compaction_budget is None:
-            raise ValidationError("Agent settings require a resolved compaction budget.")
         preflight_outcome = await fit_prompt_to_compaction_budget(
             message_history=normalized_source_messages,
             boundary_source_messages=boundary_applied_source_messages,
@@ -187,7 +191,7 @@ async def build_agentic_request_assembly(
         stream=stream,
         summarize_messages=summarize_messages,
     )
-    effective_request_json = copy_json_dict(prepared_agent_request.final_payload)
+    effective_request_json = copy_json_dict(prepared_agent_request.provider_payload)
     return PreparedAgenticRequestAssembly(
         effective_request_json=effective_request_json,
         tool_context=tool_context,

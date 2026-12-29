@@ -24,6 +24,10 @@ from core.orchestrator.protocols_queue import OrchestratorQueueProtocol
 from core.tasks.task import Task
 from core.types.json import is_json_value
 from orchestrator.execution.dependencies import InferencePayloadPreparerDependencies
+from orchestrator.execution.speech_output_encoding import (
+    require_speech_encoder,
+    resolve_speech_delivery,
+)
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
@@ -77,6 +81,10 @@ class InferencePayloadPreparer:
         if not context.event:
             raise StateError("Missing inference event for task")
         payload = context.event.payload
+        speech_delivery = resolve_speech_delivery(task, plugin_name)
+        if speech_delivery is not None and speech_delivery.output_encoding is not None:
+            await require_speech_encoder()
+            return {**payload, "response_format": "wav"}
         messages_value = payload.get("messages")
         input_value = payload.get("input")
         if (not isinstance(messages_value, list)) and (not isinstance(input_value, list)):

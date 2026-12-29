@@ -3,10 +3,16 @@
 
 import { APIError, isNetworkError } from '@core/apiError.ts';
 import { ensureError } from '@core/errors/coerce.ts';
-import { createMutationRequestId, recoverMutationIdentityTimeSkew } from '@core/mutations/mutationIdentity.ts';
+import { createMutationRequestId, isMutationRequestId, recoverMutationIdentityTimeSkew } from '@core/mutations/mutationIdentity.ts';
 
-const executeMutationWithClockRecovery = async <T>(execute: (requestId: string) => Promise<T>): Promise<T> => {
-    let requestId = createMutationRequestId();
+interface MutationExecutionOptions {
+    requestId?: string;
+    retainIdentityAfterAmbiguity?: boolean;
+}
+
+const executeMutationWithClockRecovery = async <T>(execute: (requestId: string) => Promise<T>, options: MutationExecutionOptions = {}): Promise<T> => {
+    let requestId = options.requestId ?? createMutationRequestId();
+    if (!isMutationRequestId(requestId)) throw new TypeError('Mutation request identity is invalid.');
     let recoveredClockSkew = false;
     let retriedAmbiguousTransport = false;
     while (true) {
@@ -15,6 +21,7 @@ const executeMutationWithClockRecovery = async <T>(execute: (requestId: string) 
         } catch (error) {
             const runtimeError = ensureError(error);
             if (!recoveredClockSkew && recoverMutationIdentityTimeSkew(runtimeError)) {
+                if (options.requestId !== undefined || (options.retainIdentityAfterAmbiguity && retriedAmbiguousTransport)) throw runtimeError;
                 recoveredClockSkew = true;
                 requestId = createMutationRequestId();
                 continue;
@@ -30,3 +37,5 @@ const executeMutationWithClockRecovery = async <T>(execute: (requestId: string) 
 };
 
 export { executeMutationWithClockRecovery };
+
+export type { MutationExecutionOptions };

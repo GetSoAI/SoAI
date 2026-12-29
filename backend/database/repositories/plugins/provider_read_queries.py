@@ -22,6 +22,7 @@ from database.core.query_execution import (
     query_to_dicts,
     sync_fetch_one_as_dict,
 )
+from database.repositories.plugins.provider_configuration import provider_configuration_fingerprint
 from database.repositories.row_formatting import format_api_key_field, format_row
 
 if TYPE_CHECKING:
@@ -44,6 +45,7 @@ def format_provider_row(
     formatted = format_row(row)
     if formatted is None:
         return None
+    formatted["configuration_fingerprint"] = provider_configuration_fingerprint(formatted)
     format_api_key_field(
         formatted,
         fernet,

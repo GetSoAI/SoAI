@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import Literal
 
+from core.concurrency.deadlines import deadline_after
 from core.concurrency.protocols import CancellationTokenProtocol
 from core.errors.exceptions import ValidationError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
@@ -16,6 +17,8 @@ from core.hardware.gpu_control_types import (
 )
 from core.hardware.gpu_recovery_records import GPURecoveryMember, GPURecoveryRecord
 from core.hardware.protocols import GPUControlRecoveryProtocol
+from core.timing.constants import SHORT_POLL_INTERVAL_SEC
+from core.timing.sleep import sleep_seconds
 from hardware.gpu_tuning.control_recovery_records import recovery_member_key
 from hardware.gpu_tuning.native_control_results import (
     build_native_member_result,
@@ -33,6 +36,8 @@ __all__ = (
     "preflight_settings_control_record",
     "invoke_settings_prepared_member",
 )
+
+SETTINGS_TARGET_REPORT_SECONDS = 3.0
 
 
 def preflight_settings_control_record(
@@ -164,13 +169,22 @@ def invoke_settings_prepared_member(
         failures.append(exception)
         failure = "native_control_failed"
     outcomes: list[GPUControlMemberResult] = []
+    target_report = deadline_after(SETTINGS_TARGET_REPORT_SECONDS)
     for affected in footprint:
         observation = None
         read_failure = failure
         try:
-            observation = read_settings_member_state(
-                session, record, prepared.target, affected, goal=goal, stage=True
-            ).observation
+            while observation is None or (
+                failure is None
+                and affected == member
+                and not observation.target_matched
+                and not target_report.expired()
+            ):
+                if observation is not None:
+                    sleep_seconds(min(SHORT_POLL_INTERVAL_SEC, target_report.remaining_seconds()))
+                observation = read_settings_member_state(
+                    session, record, prepared.target, affected, goal=goal, stage=True
+                ).observation
         except HANDLED_RUNTIME_EXCEPTIONS as exception:
             failures.append(exception)
             read_failure = "native_query_failed"

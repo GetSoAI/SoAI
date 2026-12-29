@@ -2,31 +2,20 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { AnimationFrameRenderQueue } from '@core/animations/renderQueue.ts';
+import { cancelReorderMotion, captureReorderMotion } from '@core/animations/reorderMotion.ts';
 import { dom } from '@core/dom/dom.ts';
 import type { LogEntry } from '@core/logvalidation/types.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import { isArray, isObject, isString } from '@core/typeGuards.ts';
-import { normalizeLogMessage } from '@features/logging/logMessage.ts';
+import { arraysEqual, deepEqual } from '@core/primitives/equality.ts';
+import { commitLogRows } from '@features/logging/logRowReconciliation.ts';
+import type { LogStreamConfig } from '@features/logging/logStreamViewContracts.ts';
 import { LogStreamMotion } from '@features/logging/logStreamMotion.ts';
 
 interface TrackedEntry {
+    key: string;
     entry: LogEntry;
     sequence: number;
-}
-
-interface LogStreamConfig {
-    getPlaceholderText(status: string): string | null;
-    showPlaceholder(text: string): void;
-    hidePlaceholder(): void;
-    validateEntry(entry: JsonValue | LogEntry | null | undefined): entry is LogEntry;
-    isDuplicate?(lastEntry: LogEntry | null, nextEntry: LogEntry): boolean;
-    getOutputNode(): Element | null;
-    createEntryNode(entry: LogEntry, sequence: number): Node;
-    replaceContent(output: Element, fragment: DocumentFragment): void;
-    autoScroll(): boolean;
-    scrollToEnd(): void;
-    getLineLimit(): number;
-    removeChild?(node: Node): void;
 }
 
 class LogStreamView {
@@ -40,27 +29,41 @@ class LogStreamView {
     #revision = 0;
     #renderedRevision = -1;
     #renderedOutput: Element | null = null;
-    #renderedFirstSequence: number | null = null;
-    #renderedLastSequence: number | null = null;
+    #renderedSequences: string[] = [];
+    readonly #nodes = new Map<string, HTMLElement>();
+    readonly #clearWatermarks = new Map<string, number>();
+    readonly #observedWatermarks = new Map<string, number>();
+    #authoritativeHistory = false;
+    #transitionPending = false;
+    #historyChanged = false;
+    #renderedPlaceholder: string | null = null;
 
     constructor(config: LogStreamConfig) {
         this.config = config;
-        this.entries = [];
-        this.sequence = 0;
-        this.historyPending = false;
         this.#renderQueue = new AnimationFrameRenderQueue({
             label: 'LogStreamView',
             render: () => this.#renderBuffer(),
             merge: () => true,
             isDisposed: () => this.#destroyed
         });
-        this.#destroyed = false;
     }
 
     handleStreamEvent(event: JsonValue | null | undefined): void {
         if (!event || !isObject(event)) return;
         const typeValue = event['type'];
         if (!isString(typeValue)) return;
+        if (typeValue === 'policy') {
+            const handlerId = event['handlerId'];
+            const watermark = event['watermark'];
+            if (typeof handlerId === 'string' && typeof watermark === 'number') {
+                if (!this.#observedWatermarks.has(handlerId)) {
+                    this.#observedWatermarks.clear();
+                    this.#clearWatermarks.clear();
+                }
+                this.#observedWatermarks.set(handlerId, Math.max(this.#observedWatermarks.get(handlerId) ?? 0, watermark));
+            }
+            return;
+        }
         if (typeValue === 'connection') {
             const statusValue = event['status'];
             const status = isString(statusValue) ? statusValue : 'connecting';
@@ -85,7 +88,7 @@ class LogStreamView {
             const mode = isString(modeValue) ? modeValue : null;
             const buffered = mode === 'replay' || mode === 'history';
             if (buffered) {
-                this.#motion.suppress();
+                this.#historyChanged = true;
                 this.historyPending = true;
                 if (this.appendEntry(event['entry'])) {
                     this.queueRender();
@@ -97,7 +100,8 @@ class LogStreamView {
                 this.queueRender();
             }
             if (this.appendEntry(event['entry'])) {
-                this.#motion.recordEntry();
+                const appended = this.entries[this.entries.length - 1];
+                if (appended && (this.config.isEntryVisible?.(appended.entry) ?? true)) this.#motion.recordEntry();
                 this.queueRender();
             }
         }
@@ -118,11 +122,17 @@ class LogStreamView {
             return false;
         }
         const validatedEntry: LogEntry = entry;
+        if (validatedEntry.handlerId && validatedEntry.sequence !== undefined) {
+            this.#observedWatermarks.set(validatedEntry.handlerId, Math.max(this.#observedWatermarks.get(validatedEntry.handlerId) ?? 0, validatedEntry.sequence));
+            if (validatedEntry.sequence <= (this.#clearWatermarks.get(validatedEntry.handlerId) ?? 0)) return false;
+        }
+        if (validatedEntry.recordId && this.entries.some((tracked) => tracked.key === validatedEntry.recordId)) return false;
         const last = this.entries[this.entries.length - 1];
         if (this.isDuplicate(last, validatedEntry)) {
             return false;
         }
-        const trackedEntry: TrackedEntry = { entry: validatedEntry, sequence: this.sequence++ };
+        const sequence = this.sequence++;
+        const trackedEntry: TrackedEntry = { entry: validatedEntry, sequence, key: validatedEntry.recordId ?? `legacy:${sequence}` };
         this.entries.push(trackedEntry);
         this.#revision += 1;
         this.trimEntries();
@@ -130,29 +140,40 @@ class LogStreamView {
     }
 
     replaceHistory(entries: ReadonlyArray<JsonValue | LogEntry | null | undefined>): void {
-        this.#motion.suppress();
-        this.#revision += 1;
-        this.entries = [];
-        this.sequence = 0;
-        entries.forEach((entry) => {
-            if (!this.config.validateEntry(entry)) {
-                return;
-            }
-            const validatedEntry: LogEntry = entry;
-            this.entries.push({ entry: validatedEntry, sequence: this.sequence++ });
+        const validated = entries.map((entry) => {
+            if (!this.config.validateEntry(entry)) throw new Error('History contains an invalid log entry');
+            return entry;
         });
+        const previous = new Map(this.entries.map((tracked) => [tracked.key, tracked]));
+        const used = new Set<string>();
+        const prepared: TrackedEntry[] = [];
+        for (const entry of validated) {
+            if (entry.handlerId && entry.sequence !== undefined) {
+                this.#observedWatermarks.set(entry.handlerId, Math.max(this.#observedWatermarks.get(entry.handlerId) ?? 0, entry.sequence));
+                if (entry.sequence <= (this.#clearWatermarks.get(entry.handlerId) ?? 0)) continue;
+            }
+            const existing = entry.recordId ? previous.get(entry.recordId) : this.entries.find((tracked) => !used.has(tracked.key) && deepEqual(tracked.entry, entry));
+            const sequence = existing?.sequence ?? this.sequence++;
+            const key = entry.recordId ?? existing?.key ?? `legacy:${sequence}`;
+            if (used.has(key)) continue;
+            used.add(key);
+            prepared.push(existing ?? { entry, sequence, key });
+        }
+        this.#historyChanged = true;
+        this.entries = prepared;
         this.trimEntries();
+        this.#authoritativeHistory = true;
         this.historyPending = false;
-        this.#renderedFirstSequence = null;
-        this.#renderedLastSequence = null;
+        this.#revision += 1;
         this.queueRender();
     }
 
     isDuplicate(lastEntry: TrackedEntry | undefined, nextEntry: LogEntry): boolean {
+        if (nextEntry.recordId) return lastEntry?.entry.recordId === nextEntry.recordId;
         if (typeof this.config.isDuplicate === 'function') {
             return this.config.isDuplicate(lastEntry?.entry ?? null, nextEntry);
         }
-        return normalizeLogMessage(lastEntry?.entry ?? null) === normalizeLogMessage(nextEntry);
+        return lastEntry !== undefined && deepEqual(lastEntry.entry, nextEntry, { nullishEqual: false });
     }
 
     removeChild(node: Node): void {
@@ -189,88 +210,93 @@ class LogStreamView {
         this.#renderBuffer();
     }
 
+    refreshVisibility(): void {
+        this.#historyChanged = true;
+        this.#revision += 1;
+        this.queueRender();
+    }
+
     #renderBuffer(): void {
-        if (this.#destroyed) {
-            return;
-        }
+        if (this.#destroyed) return;
         const output = this.config.getOutputNode();
-        if (!output) {
-            return;
-        }
+        if (!output) return;
         if (this.#renderedOutput !== output) {
             this.#renderedOutput = output;
             this.#renderedRevision = -1;
-            this.#renderedFirstSequence = null;
-            this.#renderedLastSequence = null;
+            this.#renderedSequences = [];
         }
-        if (this.#renderedRevision === this.#revision) {
-            return;
-        }
-        if (!this.entries.length) {
-            this.#motion.reset();
-            const emptyFragment = dom.createFragment();
-            this.config.replaceContent(output, emptyFragment);
+        if (this.#renderedRevision === this.#revision) return;
+        const isEntryVisible = this.config.isEntryVisible;
+        const matchingEntries = isEntryVisible ? this.entries.filter((tracked) => isEntryVisible(tracked.entry)) : this.entries;
+        const visibleEntries = this.config.newestFirst === true ? [...matchingEntries].reverse() : matchingEntries;
+        const sequences = visibleEntries.map((tracked) => tracked.key);
+        if (!visibleEntries.length) {
+            if (this.#renderedSequences.length || this.#renderedRevision < 0) this.#motion.reset();
+            this.#historyChanged = false;
+            this.#transitionPending = false;
+            if (this.#renderedSequences.length || this.#renderedRevision < 0) this.config.replaceContent(output, dom.createFragment());
             this.#renderedRevision = this.#revision;
-            this.#renderedFirstSequence = null;
-            this.#renderedLastSequence = null;
-            const placeholder = this.config.getPlaceholderText('connecting');
-            if (placeholder) {
-                this.config.showPlaceholder(placeholder);
-            }
+            this.#renderedSequences = [];
+            this.#nodes.clear();
+            const placeholder = this.config.getPlaceholderText(this.entries.length || this.#authoritativeHistory ? 'filtered' : 'connecting');
+            if (placeholder && placeholder !== this.#renderedPlaceholder) this.config.showPlaceholder(placeholder);
+            this.#renderedPlaceholder = placeholder;
             return;
         }
+        if (this.#renderedRevision >= 0 && arraysEqual(this.#renderedSequences, sequences)) {
+            this.#renderedRevision = this.#revision;
+            this.#historyChanged = false;
+            this.#transitionPending = false;
+            return;
+        }
+        if (this.#historyChanged) {
+            this.#motion.suppress();
+            this.#historyChanged = false;
+        }
+        if (!(output instanceof HTMLElement)) throw new Error('Log output requires an HTMLElement');
+        const desired = visibleEntries.map((tracked) => {
+            const existing = this.#nodes.get(tracked.key);
+            if (existing) return existing;
+            const created = this.config.createEntryNode(tracked.entry, tracked.entry.sequence ?? tracked.sequence);
+            if (!(created instanceof HTMLElement)) throw new Error('Log row requires an HTMLElement');
+            created.dataset['collectionId'] = tracked.key;
+            return created;
+        });
+        this.config.reconcileRows?.(desired);
         const following = this.config.autoScroll();
-        const playMotion = this.#motion.prepare(output, following);
+        const reorder = this.#transitionPending ? captureReorderMotion(output, (element) => element.dataset['collectionId'] ?? null) : null;
+        this.#transitionPending = false;
+        const playMotion = this.#motion.prepare(output, following, this.config.getScrollViewport(), this.config.newestFirst === true);
         this.config.hidePlaceholder();
-        const firstEntry = this.entries[0];
-        const lastEntry = this.entries[this.entries.length - 1];
-        if (!firstEntry || !lastEntry) {
-            return;
-        }
-        const firstSequence = firstEntry.sequence;
-        const lastSequence = lastEntry.sequence;
-        const previousFirstSequence = this.#renderedFirstSequence;
-        const previousLastSequence = this.#renderedLastSequence;
-        if (previousFirstSequence !== null && previousLastSequence !== null) {
-            this.#reconcileIncrementally(output, firstSequence, lastSequence, previousFirstSequence, previousLastSequence);
-        } else {
-            this.#replaceAllRenderedEntries(output);
-        }
-        this.#renderedFirstSequence = firstSequence;
-        this.#renderedLastSequence = lastSequence;
+        this.#renderedPlaceholder = null;
+        commitLogRows({ output, desired, previousKeys: this.#renderedSequences, following, remove: (node) => this.removeChild(node), replace: (target, fragment) => this.config.replaceContent(target, fragment) });
+        this.#nodes.clear();
+        desired.forEach((node, index) => {
+            const key = sequences[index];
+            if (key !== undefined) this.#nodes.set(key, node);
+        });
+        this.#renderedSequences = sequences;
         this.#renderedRevision = this.#revision;
-        if (following) {
-            this.config.scrollToEnd();
-        }
+        if (following) this.config.scrollToEnd();
+        reorder?.play();
         playMotion?.();
     }
 
-    #reconcileIncrementally(output: Element, firstSequence: number, lastSequence: number, previousFirstSequence: number, previousLastSequence: number): void {
-        const removedCount = firstSequence - previousFirstSequence;
-        for (let index = 0; index < removedCount; index += 1) {
-            if (!output.firstChild) {
-                break;
-            }
-            this.removeChild(output.firstChild);
-        }
-        const newCount = lastSequence - previousLastSequence;
-        if (newCount <= 0) {
-            return;
-        }
-        const newEntries = this.entries.slice(this.entries.length - newCount);
-        const fragment = dom.createFragment();
-        newEntries.forEach((trackedEntry) => {
-            fragment.appendChild(this.config.createEntryNode(trackedEntry.entry, trackedEntry.sequence));
-        });
-        output.appendChild(fragment);
+    prepareTransition(): void {
+        this.#transitionPending = true;
     }
 
-    #replaceAllRenderedEntries(output: Element): void {
-        const fragment = dom.createFragment();
-        this.entries.forEach((trackedEntry) => {
-            fragment.appendChild(this.config.createEntryNode(trackedEntry.entry, trackedEntry.sequence));
-        });
-        this.config.replaceContent(output, fragment);
+    withdraw(): void {
+        this.#renderQueue.cancel();
+        this.#motion.reset();
+        const output = this.config.getOutputNode();
+        if (output instanceof HTMLElement) cancelReorderMotion(output);
+    }
+
+    clear(): void {
+        this.withdraw();
+        for (const [handlerId, watermark] of this.#observedWatermarks) this.#clearWatermarks.set(handlerId, watermark);
+        this.reset();
     }
 
     applyLineLimit(): void {
@@ -283,10 +309,9 @@ class LogStreamView {
         this.sequence = 0;
         this.#motion.reset();
         this.#revision += 1;
-        this.#renderedRevision = -1;
         this.#renderedOutput = null;
-        this.#renderedFirstSequence = null;
-        this.#renderedLastSequence = null;
+        this.#renderedSequences = [];
+        this.#nodes.clear();
     }
 
     showPlaceholder(text: string): void {
@@ -307,4 +332,4 @@ class LogStreamView {
 }
 
 export { LogStreamView };
-export type { TrackedEntry, LogStreamConfig };
+export type { TrackedEntry };

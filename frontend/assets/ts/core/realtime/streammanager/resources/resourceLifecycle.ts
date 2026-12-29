@@ -4,6 +4,7 @@
 import { createAbortError, isAbortError, runWithAbortSignalScope, throwIfAborted } from '@core/errors/abort.ts';
 import { ensureError, extractErrorCode } from '@core/errors/coerce.ts';
 import { LifecycleCancellationError } from '@core/errors/lifecycleCancellation.ts';
+import { hasCommittedResourceValue } from '@core/realtime/streammanager/resources/resourceSnapshotProjection.ts';
 import { isSubscriptionOwnedResource } from '@core/realtime/streammanager/resources/resourceReconciliationPolicy.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { withAbortableTimeout } from '@core/primitives/withAbortableTimeout.ts';
@@ -85,7 +86,7 @@ const executeWebSocketAttempt = async (resource: ResourceEntry, config: Resource
     }
     let snapshot;
     try {
-        snapshot = await websocket.requestSnapshot(resourceName, null, { signal });
+        snapshot = await websocket.requestSnapshot(resourceName, config.snapshotParameters ?? null, { signal });
     } catch (error) {
         if (ownsConfiguration() && isSubscriptionOwnedResource(resourceName) && ['forbidden_error', 'memory_user_missing', 'authentication_error'].includes(extractErrorCode(error) ?? '')) resource.reconciler.markUnavailable('library-access-denied');
         throw error;
@@ -141,8 +142,6 @@ const startResource = (resourceName: string, options: ResourceStartOptions, depe
     );
 };
 
-const startWebSocketResource = (resourceName: string, options: ResourceStartOptions, dependencies: ResourceStartDependencies): Promise<JsonValue | null> => startResource(resourceName, options, dependencies);
-
 const ensureStart = async (
     resourceName: string,
     options: { signal?: AbortSignal | undefined },
@@ -177,6 +176,8 @@ const ensureStart = async (
                     await dependencies.startResource(resourceName, { signal });
                     throwIfAborted(signal);
                     const readyResource = requireOwnedResource();
+                    const readySnapshot = reconciler.snapshot;
+                    if (readyResource.status === 'recovering' && hasCommittedResourceValue(readySnapshot) && readySnapshot.committedReconciliationRevision >= reconciler.minimumReadinessRevision) return readyResource.value;
                     if (readyResource.status !== 'ready') {
                         if ((readyResource.status === 'initializing' || readyResource.status === 'recovering') && reconciler.reconciling) continue;
                         throw new Error(`Resource did not become ready: ${resourceName}`);
@@ -188,4 +189,4 @@ const ensureStart = async (
     );
 };
 
-export { ensureStart, startResource, startWebSocketResource };
+export { ensureStart, startResource };

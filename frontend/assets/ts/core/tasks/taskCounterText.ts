@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { dom } from '@core/dom/dom.ts';
+import { syncAttributeValue } from '@core/dom/elementShellSynchronization.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { isHTMLElement } from '@core/typeGuards.ts';
 
@@ -10,21 +11,7 @@ const ZERO_TASK_COUNTER_HIDE_DELAY_MS = 5000;
 
 const formatTrackedTaskCounter = (count: number): string => i18n.plural('taskManager.header.taskCounter', count, { count });
 
-const resolveTrackedTaskCounterText = (source: HTMLElement | null): string => {
-    const text = source?.dataset['taskCounterText']?.trim();
-    if (text) {
-        return text;
-    }
-    const count = Number(source?.dataset['taskCount']);
-    return formatTrackedTaskCounter(Number.isFinite(count) ? count : 0);
-};
-
-const isTrackedTaskCounterVisible = (source: HTMLElement | null): boolean => source?.dataset['taskCounterVisible'] === 'true';
-
-const resolveCounterGeneration = (source: HTMLElement): number => {
-    const generation = Number(source.dataset['taskCounterGeneration']);
-    return Number.isFinite(generation) ? generation : 0;
-};
+const zeroHideTimers = new WeakMap<HTMLElement, number>();
 
 const applyTrackedTaskCounterOutputs = (root: Document, text: string, visible: boolean): void => {
     for (const counter of dom.resolveAll(TASK_COUNTER_OUTPUT_SELECTOR, root)) {
@@ -32,24 +19,27 @@ const applyTrackedTaskCounterOutputs = (root: Document, text: string, visible: b
             throw new Error('Task counter output must be an HTMLElement');
         }
         dom.setText(counter, visible ? text : '');
-        counter.hidden = !visible;
+        if (counter.hidden === visible) counter.hidden = !visible;
     }
 };
 
-const scheduleZeroTaskCounterHide = (root: Document, source: HTMLElement, generation: number): void => {
-    const win = source.ownerDocument.defaultView;
-    if (!win) {
-        throw new Error('Task counter source requires a Window');
+const syncZeroHideTimer = (root: Document, source: HTMLElement, delayHide: boolean): void => {
+    const previous = zeroHideTimers.get(source);
+    if (!delayHide && previous === undefined) return;
+    const view = source.ownerDocument.defaultView;
+    if (!view) throw new Error('Task counter source requires a Window');
+    if (previous !== undefined) {
+        view.clearTimeout(previous);
+        zeroHideTimers.delete(source);
     }
-    win.setTimeout((): void => {
-        const latestGeneration = resolveCounterGeneration(source);
-        const latestCount = Number(source.dataset['taskCount']);
-        if (latestGeneration !== generation || latestCount !== 0) {
-            return;
-        }
+    if (!delayHide) return;
+    const timer = view.setTimeout((): void => {
+        zeroHideTimers.delete(source);
+        if (source.dataset['taskCount'] !== '0') return;
         source.dataset['taskCounterVisible'] = 'false';
-        applyTrackedTaskCounterOutputs(root, '', false);
+        if (source.isConnected) applyTrackedTaskCounterOutputs(root, '', false);
     }, ZERO_TASK_COUNTER_HIDE_DELAY_MS);
+    zeroHideTimers.set(source, timer);
 };
 
 const syncTrackedTaskCounter = (count: number, root: Document, source: Element | null): void => {
@@ -61,15 +51,11 @@ const syncTrackedTaskCounter = (count: number, root: Document, source: Element |
     const wasVisible = source.dataset['taskCounterVisible'] === 'true';
     const shouldDelayZero = count === 0 && (wasVisible || previousCount > 0);
     const shouldShow = count > 0 || shouldDelayZero;
-    const generation = resolveCounterGeneration(source) + 1;
-    source.dataset['taskCount'] = String(count);
-    source.dataset['taskCounterText'] = text;
-    source.dataset['taskCounterVisible'] = shouldShow ? 'true' : 'false';
-    source.dataset['taskCounterGeneration'] = String(generation);
+    syncAttributeValue(source, 'data-task-count', String(count));
+    syncAttributeValue(source, 'data-task-counter-text', text);
+    syncAttributeValue(source, 'data-task-counter-visible', String(shouldShow));
     applyTrackedTaskCounterOutputs(root, text, shouldShow);
-    if (shouldDelayZero) {
-        scheduleZeroTaskCounterHide(root, source, generation);
-    }
+    syncZeroHideTimer(root, source, shouldDelayZero);
 };
 
-export { formatTrackedTaskCounter, isTrackedTaskCounterVisible, resolveTrackedTaskCounterText, syncTrackedTaskCounter };
+export { formatTrackedTaskCounter, syncTrackedTaskCounter };

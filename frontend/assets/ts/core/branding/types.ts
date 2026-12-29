@@ -18,16 +18,4 @@ interface BrandingDescriptor {
     readonly logos: Readonly<Record<BrandVariant, LogoTypes>>;
 }
 
-interface LogoInfo {
-    currentPath: string | null;
-    aspectRatio: string;
-    preloaded: boolean;
-}
-
-interface BrandingInfo {
-    currentTheme: Theme;
-    logos: Record<string, LogoInfo>;
-    initialized: boolean;
-}
-
-export type { BrandVariant, BrandingDescriptor, BrandingInfo, LogoConfig, LogoInfo, LogoType, LogoTypes, Theme };
+export type { BrandVariant, BrandingDescriptor, LogoConfig, LogoType, LogoTypes, Theme };

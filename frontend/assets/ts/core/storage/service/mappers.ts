@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { StorageRuntime } from '@core/storage/service/types.ts';
-import type { SortOrderType } from '@core/storage/types.ts';
 import type { ChatUiParameters } from '@core/types/chatParameters.ts';
 import { isJsonValue, type JsonRecord, type JsonValue } from '@core/types/jsonValues.ts';
 import { isArray, isBoolean, isFiniteNumber, isObject, isString } from '@core/typeGuards.ts';
@@ -109,8 +108,6 @@ const applyHardwarePreferencesPatch = (state: StorageState, patch: JsonValue): v
     }
 };
 
-const isSupportedSortOrder = (value: JsonValue): value is SortOrderType => value === 'asc' || value === 'desc';
-
 const collectList = (source: JsonValue, fallback: string[] = []): string[] => {
     if (isArray(source)) {
         return source.map((entry) => (isString(entry) ? entry.trim() : '')).filter(Boolean);
@@ -118,4 +115,4 @@ const collectList = (source: JsonValue, fallback: string[] = []): string[] => {
     return [...fallback];
 };
 
-export { applyChatParametersPatch, applyChatPreferencesPatch, applyHardwarePreferencesPatch, collectList, isSupportedSortOrder };
+export { applyChatParametersPatch, applyChatPreferencesPatch, applyHardwarePreferencesPatch, collectList };

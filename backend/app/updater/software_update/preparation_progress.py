@@ -7,12 +7,14 @@ import os
 from typing import TYPE_CHECKING, Literal
 
 from core.bootstrap.install_filesystem import unlink_if_exists
+from core.bootstrap.lock import acquire_interprocess_lock
 from core.errors.exceptions import StateError, ValidationError
 from core.filesystem.atomic_writes import atomic_write_json_content
 from core.filesystem.open_files import read_regular_file_no_symlink
 from core.meta.paths import join_data_abs
 from core.serialization.json_parsing import parse_json_dict
 from core.tasks.identifiers import validate_optional_task_id
+from core.timing.constants import CONTROL_TIMEOUT_SEC
 from core.timing.epoch import epoch_ms
 from core.validation.integers import is_non_negative_strict_int, is_positive_strict_int
 
@@ -32,6 +34,7 @@ __all__ = (
 
 PHASES = frozenset(("preparing", "fetching", "verifying", "downloading", "staging", "handoff"))
 MAX_PROGRESS_BYTES = 2048
+PROGRESS_LOCK_COMPONENTS = ("state", "locks", "soai.update_progress.lock")
 
 
 def _progress_path(base_path: str, task_id: str) -> str:
@@ -60,16 +63,20 @@ def write_preparation_progress(
         raise ValidationError("Update download progress is invalid.")
     if downloaded_bytes is None and total_bytes is not None:
         raise ValidationError("Update download total requires downloaded bytes.")
-    atomic_write_json_content(
-        _progress_path(base_path, task_id),
-        {
-            "task_id": task_id,
-            "phase": phase,
-            "downloaded_bytes": downloaded_bytes,
-            "total_bytes": total_bytes,
-            "updated_at_ms": epoch_ms(),
-        },
-    )
+    progress_path = _progress_path(base_path, task_id)
+    with acquire_interprocess_lock(
+        join_data_abs(base_path, *PROGRESS_LOCK_COMPONENTS), timeout_sec=CONTROL_TIMEOUT_SEC
+    ):
+        atomic_write_json_content(
+            progress_path,
+            {
+                "task_id": task_id,
+                "phase": phase,
+                "downloaded_bytes": downloaded_bytes,
+                "total_bytes": total_bytes,
+                "updated_at_ms": epoch_ms(),
+            },
+        )
 
 
 def report_download_progress(
@@ -93,7 +100,12 @@ def read_preparation_progress(base_path: str, task_id: str) -> JSONDict | None:
     progress_path = _progress_path(base_path, task_id)
     if not os.path.lexists(progress_path):
         return None
-    raw = read_regular_file_no_symlink(progress_path, max_bytes=MAX_PROGRESS_BYTES)
+    with acquire_interprocess_lock(
+        join_data_abs(base_path, *PROGRESS_LOCK_COMPONENTS), timeout_sec=CONTROL_TIMEOUT_SEC
+    ):
+        if not os.path.lexists(progress_path):
+            return None
+        raw = read_regular_file_no_symlink(progress_path, max_bytes=MAX_PROGRESS_BYTES)
     if len(raw) > MAX_PROGRESS_BYTES:
         raise StateError("Update preparation progress is too large.")
     payload = parse_json_dict(raw, field="Update preparation progress", reject_duplicate_keys=True)
@@ -121,4 +133,10 @@ def read_preparation_progress(base_path: str, task_id: str) -> JSONDict | None:
 
 
 def clear_preparation_progress(base_path: str, task_id: str) -> None:
-    unlink_if_exists(_progress_path(base_path, task_id))
+    progress_path = _progress_path(base_path, task_id)
+    if not os.path.lexists(progress_path):
+        return
+    with acquire_interprocess_lock(
+        join_data_abs(base_path, *PROGRESS_LOCK_COMPONENTS), timeout_sec=CONTROL_TIMEOUT_SEC
+    ):
+        unlink_if_exists(progress_path)

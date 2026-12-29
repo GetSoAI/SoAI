@@ -16,6 +16,7 @@ from database.core.query_execution import (
     sync_fetch_one_as_dict,
 )
 from database.core.sqlite_errors import parse_sqlite_integrity_error
+from database.repositories.plugins.provider_configuration import provider_configuration_fingerprint
 from database.repositories.plugins.provider_mutation_validation import (
     require_provider_validation_state,
 )
@@ -25,6 +26,7 @@ from database.repositories.plugins.provider_read_queries import (
 from database.repositories.plugins.provider_status_outbox import (
     enqueue_provider_status_event,
 )
+from database.repositories.row_formatting import format_row
 
 if TYPE_CHECKING:
     from core.models.external_provider_record import ExternalProviderInternalRecord
@@ -54,10 +56,20 @@ def sync_upsert_plugin_managed_provider(
     try:
         existing = sync_fetch_one_as_dict(
             conn.execute(
-                "SELECT id FROM models_external_providers WHERE id = ?",
+                "SELECT id, plugin_name, name, api_url FROM models_external_providers WHERE id = ?",
                 (normalized_provider_id,),
             ),
         )
+        if existing and existing["plugin_name"] != normalized_plugin_name:
+            raise ValidationError("Provider belongs to a different plugin.")
+        if (
+            existing
+            and existing["name"] == normalized_name
+            and existing["api_url"] == normalized_url
+        ):
+            return sync_get_external_provider(
+                conn, fernet, normalized_provider_id, decrypt_key=False
+            )
         if existing:
             conn.execute(
                 """UPDATE models_external_providers
@@ -88,7 +100,7 @@ def sync_upsert_plugin_managed_provider(
         constraint_type, detail = parse_sqlite_integrity_error(exception)
         if constraint_type == "unique":
             raise DuplicateProviderError(
-                f"A provider for plugin '{normalized_plugin_name}' with URL '{normalized_url}' already exists.",
+                f"A provider for plugin '{normalized_plugin_name}' with this name already exists.",
             ) from exception
         if constraint_type == "foreign_key":
             raise ValidationError(
@@ -106,6 +118,7 @@ def sync_update_provider_status(
     provider_id: str,
     status: str,
     error: str | None = None,
+    expected_configuration_fingerprint: str | None = None,
 ) -> bool:
     checked_at_ms = epoch_ms()
     normalized_status, normalized_error, validated_at_ms = require_provider_validation_state(
@@ -114,21 +127,27 @@ def sync_update_provider_status(
         checked_at_ms,
     )
     row = conn.execute(
-        "SELECT plugin_name, revision FROM models_external_providers WHERE id = ?",
+        "SELECT * FROM models_external_providers WHERE id = ?",
         (provider_id,),
     ).fetchone()
     if row is None:
         return False
-    new_revision = row["revision"] + 1
+    if expected_configuration_fingerprint is not None:
+        configuration = format_row(dict(row))
+        if (
+            configuration is None
+            or provider_configuration_fingerprint(configuration)
+            != expected_configuration_fingerprint
+        ):
+            return False
     updated = conn.execute(
         """UPDATE models_external_providers
-        SET last_status = ?, last_error = ?, last_checked_at_ms = ?, revision = ?
+        SET last_status = ?, last_error = ?, last_checked_at_ms = ?
         WHERE id = ? AND revision = ?""",
         (
             normalized_status,
             normalized_error,
             validated_at_ms,
-            new_revision,
             provider_id,
             row["revision"],
         ),

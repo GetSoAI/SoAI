@@ -3,7 +3,7 @@
 
 import type { ApiClientContext } from '@core/api/types/apiClientContext.ts';
 import { FILE_TRANSFER_REQUEST_TIMEOUT_MS } from '@core/api/fileTransferTimeout.ts';
-import { decodeBackupExportResponse, decodeBackupListResponse, decodeBackupTaskAcceptedResponse, decodeFactoryResetResponse, type BackupListEntry, type BackupListResponse, type BackupTaskAcceptedResponse, type FactoryResetResponse } from '@core/api/contracts/adminContracts.ts';
+import { decodeBackupExportResponse, decodeBackupListResponse, decodeBackupTaskAcceptedResponse, decodeFactoryResetResponse, type BackupListResponse, type BackupTaskAcceptedResponse, type FactoryResetResponse } from '@core/api/contracts/adminContracts.ts';
 import { decodeApplicationRestartResponse, type ApplicationRestartResponse } from '@core/api/contracts/powerContracts.ts';
 import { buildSignalRequestOptions, type SignalOptions } from '@core/api/requestOptions.ts';
 
@@ -40,4 +40,4 @@ const createWebuiAdminEndpoints = (api: ApiClientContext): WebuiAdminEndpoints =
 });
 
 export { createWebuiAdminEndpoints };
-export type { WebuiAdminEndpoints, BackupListEntry };
+export type { WebuiAdminEndpoints };

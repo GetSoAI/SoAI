@@ -6,8 +6,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
+from core.mcp.tool_schema_search import TOOL_SCHEMA_SEARCH_NAME, TOOL_SCHEMA_SEARCH_PERMITTED_FIELD
 from core.openai.request_field_filtering import build_inference_request_payload
 from core.openai.request_fields import resolve_optional_model_name
+from core.skills.execution_policy import skill_tool_is_permitted
 from core.skills.prompt_projection import can_load_skills_automatically, project_skill_context
 from core.types.json_value import copy_json_dict, copy_json_dict_list
 from core.validation.strings import coerce_optional_trimmed_str
@@ -95,6 +97,9 @@ async def build_prepared_execution_request(
         else:
             final_payload.pop("tool_choice", None)
     final_payload = build_inference_request_payload(final_payload)
+    final_payload[TOOL_SCHEMA_SEARCH_PERMITTED_FIELD] = skill_tool_is_permitted(
+        skill_context, TOOL_SCHEMA_SEARCH_NAME
+    )
     prepared_auto_compaction: PreparedAutoCompactionSnapshot | None = None
     compacted_prompt_occupancy: PromptOccupancy | None = None
 
@@ -122,8 +127,6 @@ async def build_prepared_execution_request(
         )
 
     compaction_budget = resolve_compaction_budget_from_agent_settings(agent_settings)
-    if compaction_budget is None:
-        raise ValidationError("Prepared execution request requires a resolved compaction budget.")
     preflight_outcome = await fit_prompt_to_compaction_budget(
         message_history=prepared_messages,
         boundary_source_messages=boundary_source_messages,
@@ -138,7 +141,7 @@ async def build_prepared_execution_request(
         on_completed_compaction=_capture_completed_compaction,
         on_compacted_prompt_occupancy=_capture_compacted_prompt_occupancy,
     )
-    final_payload["messages"] = preflight_outcome.provider_messages
+    final_payload["messages"] = preflight_outcome.compacted_messages
     final_payload["max_tokens"] = preflight_outcome.output_token_limit
     return PreparedExecutionRequest(
         source_policy=source_policy,
@@ -158,6 +161,7 @@ async def build_prepared_execution_request(
         tool_context=tool_context,
         skill_context=skill_context,
         final_payload=copy_json_dict(final_payload),
+        provider_payload=preflight_outcome.provider_payload,
         prepared_auto_compaction=prepared_auto_compaction,
     )
 
@@ -184,6 +188,9 @@ def _resolve_tool_payload_fields(
     request_json: JSONDict,
     tool_context: MCPToolContext | None,
 ) -> tuple[list[JSONDict], JSONDict | str | None]:
+    if tool_context is not None and TOOL_SCHEMA_SEARCH_NAME in tool_context.tool_map:
+        definitions = collect_tool_definitions(tool_context)
+        return (definitions, _resolve_tool_choice_value(request_json, tool_context))
     tool_definitions: list[JSONDict] = []
     tools_value = request_json.get("tools")
     if isinstance(tools_value, list):

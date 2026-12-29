@@ -5,7 +5,7 @@ import { dom } from '@core/dom/dom.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { resolveOptionalKernelService } from '@core/runtime/runtimeContext.ts';
 import { type TrustedHtml } from '@core/security/public.ts';
-import { uiAttr, uiHtml } from '@core/security/uiHtml.ts';
+import { EMPTY_UI_HTML, uiAttr, uiHtml } from '@core/security/uiHtml.ts';
 import { getIconSync } from '@core/ui/icons/iconservice/public.ts';
 import { createIconSlot, renderIconSlot } from '@core/ui/icons/view.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
@@ -20,6 +20,11 @@ const renderSearchFieldActions = (className: string = ''): TrustedHtml => {
     const searchClass = searchFieldActionClass('searchbar-icon', className);
     const clearClass = searchFieldActionClass('searchbar-clear', className);
     return uiHtml`<span class="${uiAttr(searchClass)}" aria-hidden="true">${getIconSync('search', { size: 16, strokeWidth: 1.5 })}</span><button type="button" class="${uiAttr(clearClass)}" ${SEARCH_FIELD_CLEAR_ATTRIBUTE} aria-label="${uiAttr(clearLabel)}" data-tooltip="${uiAttr(clearLabel)}" data-modal-localize="aria-label data-tooltip">${renderIconSlot(getIconSync('close', { size: 16, strokeWidth: 1.5 }), { className: 'ui-icon searchbar-clear-icon' })}<span class="loading-spinner searchbar-spinner" aria-hidden="true"></span></button>`;
+};
+
+const renderSearchField = (options: { inputId: string; placeholder: string; actionClassName?: string | undefined; containerClassName?: string | undefined; attributes?: TrustedHtml | undefined }): TrustedHtml => {
+    const containerClass = searchFieldActionClass('searchbar-container searchbar-container--control wide u-stretch', options.containerClassName ?? '');
+    return uiHtml`<div class="${uiAttr(containerClass)}"><input type="text" class="searchbar-input" placeholder="${uiAttr(options.placeholder)}" id="${uiAttr(options.inputId)}"${options.attributes ?? EMPTY_UI_HTML}>${renderSearchFieldActions(options.actionClassName ?? '')}</div>`;
 };
 
 const createSearchFieldActions = (documentRef: Document, className: string = ''): readonly HTMLElement[] => {
@@ -109,5 +114,5 @@ const resetSearchFieldActionService = (): void => {
     if (candidate && 'destroy' in candidate && typeof candidate.destroy === 'function') candidate.destroy();
 };
 
-export { createSearchFieldActions, createSearchFieldActionService, renderSearchFieldActions, resetSearchFieldActionService, setSearchFieldLoading };
+export { createSearchFieldActions, createSearchFieldActionService, renderSearchField, renderSearchFieldActions, resetSearchFieldActionService, setSearchFieldLoading };
 export type { SearchFieldActionService };

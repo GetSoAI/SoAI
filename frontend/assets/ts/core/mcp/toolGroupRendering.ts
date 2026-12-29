@@ -182,5 +182,5 @@ const renderToolInfo = (host: McpToolGroupRenderHost, row: Element, tool: McpToo
     host.appendToElement(row, info);
 };
 
-export { buildServerGroups, isToolAvailable, renderToolGroups };
+export { isToolAvailable, renderToolGroups };
 export type { BuildToggleSwitch, McpElementAttributes, McpElementAttributeValue, McpToolGroupRenderHost, McpToolLockReasonResolver, McpToolSelectionLockResolver };

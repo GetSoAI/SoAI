@@ -42,6 +42,7 @@ from database.repositories.users.message_streaming_assistant.message_transaction
     sync_update_streaming_assistant_content,
 )
 from database.repositories.users.message_streaming_assistant.terminal_event_normalization import (
+    ActivityCompletions,
     build_terminal_assistant_event_payload_json,
 )
 
@@ -161,6 +162,16 @@ def _normalize_requested_events(
         )
         normalized.append(
             (sequence, revision, event_type, terminal_payload_json, created_at_ms),
+        )
+    completions = ActivityCompletions()
+    for index in reversed(range(len(normalized))):
+        sequence, revision, event_type, payload_json, created_at_ms = normalized[index]
+        normalized[index] = (
+            sequence,
+            revision,
+            event_type,
+            completions.reconcile_serialized(event_type, payload_json),
+            created_at_ms,
         )
     return tuple(validated_events), tuple(normalized)
 

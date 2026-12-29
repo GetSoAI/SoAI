@@ -25,6 +25,7 @@ from hardware.gpu_tuning.boot_state import (
 from hardware.gpu_tuning.effective_control_state import build_apply_settings_for_modes
 from hardware.gpu_tuning.service_dependencies import GpuServiceDependencies
 from hardware.gpu_tuning.setting_modes import (
+    derive_field_modes_from_settings,
     field_modes_mapping_or_none,
     normalize_field_modes_for_settings,
 )
@@ -110,7 +111,11 @@ def sync_store_gpu_slot(
         sanitized = sanitize_settings(settings_payload, cap_entry)
     except ValidationError as exception:
         return build_gpu_validation_failure(exception, device_id=device_id, slot=slot_id)
-    slot_field_modes = normalize_field_modes_for_settings(sanitized, field_modes)
+    slot_field_modes = (
+        derive_field_modes_from_settings(sanitized)
+        if field_modes is None
+        else normalize_field_modes_for_settings(sanitized, field_modes)
+    )
     try:
         build_apply_settings_for_modes(sanitized, slot_field_modes)
     except ValidationError as exception:

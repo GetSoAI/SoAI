@@ -4,7 +4,7 @@
 import { i18n } from '@core/i18n/index.ts';
 import { formatNullableEpochMsMinuteWithFallback } from '@core/primitives/dateTime.ts';
 import { buildNamedFormFieldSignature, setNamedFormFieldValues } from '@core/dom/formFields.ts';
-import { setStatusSurface } from '@core/ui/statusSurface.ts';
+import { setCalloutMessage } from '@core/ui/callout.ts';
 import { createExternalAccountFormHost } from '@features/settings/externalaccounts/formState.ts';
 import type { CalendarAccountEntry, MailAccountEntry } from '@core/api/contracts/externalAccountContracts.ts';
 
@@ -24,7 +24,7 @@ const computeExternalAccountFormSnapshot = (form: HTMLFormElement): string => {
 };
 
 const setExternalAccountSurface = (surface: HTMLElement, message: string | null, tone: 'success' | 'warning' | 'error' | 'info'): void => {
-    setStatusSurface({
+    setCalloutMessage({
         surface,
         message,
         tone,

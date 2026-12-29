@@ -4,12 +4,14 @@
 import { ansiToHtmlString } from '@core/ansi/htmlString.ts';
 import { containsAnsi, formatTerminalControlCharacters } from '@core/ansi/sgrSegments.ts';
 import { ensureError } from '@core/errors/coerce.ts';
+import { i18n } from '@core/i18n/index.ts';
 import { replaceUnderscoresWithSpaces } from '@core/primitives/text.ts';
 import { tryParseJsonText } from '@core/serialization/json.ts';
 import { isString } from '@core/typeGuards.ts';
 import { isJsonArray, isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import { resolveStructuredFieldLanguage } from '@features/chat/message/messageview/inlineToolLanguageResolution.ts';
 import { renderInlineToolStatusValue } from '@features/chat/message/messageview/inlineToolStatusValueRendering.ts';
+import { renderWebSearchFavicon, type WebSearchResultTitles } from '@features/chat/message/messageview/webSearchFaviconRendering.ts';
 import { parseSsePayload } from '@features/chat/toolactivity/ssePayloadParsing.ts';
 
 const FIELD_INLINE_MAX_LENGTH = 120;
@@ -25,8 +27,11 @@ interface ToolFieldRenderHost {
 type StructuredFieldScrollContext = {
     depth: number;
     record: JsonObject;
+    rawOutput: boolean;
     scrollKeyPrefix: string | null;
     path: string[];
+    searchResults?: WebSearchResultTitles | undefined;
+    searchResultGlyph?: string | undefined;
 };
 
 const encodeScrollKeySegment = (segment: string): string => {
@@ -65,11 +70,11 @@ const stringifyPrimitive = (value: JsonValue | undefined): string => {
     return String(value);
 };
 
-const FORCE_BLOCK_FIELD_KEYS: ReadonlySet<string> = new Set<string>(['matches', 'output', 'result_text']);
-const STABLE_PLAINTEXT_FIELD_KEYS: ReadonlySet<string> = new Set<string>(['content', 'description', 'final_url', 'matches', 'output', 'result_text', 'snippet', 'source', 'title', 'url']);
+const FORCE_BLOCK_FIELD_KEYS: ReadonlySet<string> = new Set<string>(['matches', 'output', 'result_text', 'snapshot']);
+const STABLE_PLAINTEXT_FIELD_KEYS: ReadonlySet<string> = new Set<string>(['content', 'description', 'final_url', 'matches', 'output', 'result_text', 'snapshot', 'snippet', 'source', 'title', 'url']);
 
-const renderFieldPre = (host: ToolFieldRenderHost, value: string, scrollKey: string | null, language: string | null, stablePlaintext: boolean): string => {
-    const scrollAttr = scrollKey ? ` data-scroll-key="${host.escapeAttribute(scrollKey)}"` : '';
+const renderFieldPre = (host: ToolFieldRenderHost, value: string, scrollKey: string | null, language: string | null, stablePlaintext: boolean, rawOutput: boolean = false): string => {
+    const scrollAttr = (scrollKey ? ` data-scroll-key="${host.escapeAttribute(scrollKey)}"` : '') + (rawOutput ? ' data-output-window="true"' : '');
     if (containsAnsi(value)) {
         return `<pre class="inline-tool-field-pre" data-code-highlighted="true"${scrollAttr}><code>${ansiToHtmlString(value)}</code></pre>`;
     }
@@ -83,18 +88,24 @@ const isFieldInlineValue = (key: string, value: JsonValue | undefined): boolean 
         return true;
     }
     if (isString(value)) {
+        if (value.length === 0) return true;
         if (FORCE_BLOCK_FIELD_KEYS.has(key)) {
             return false;
         }
         return value.length <= FIELD_INLINE_MAX_LENGTH && !value.includes('\n');
     }
     if (isJsonArray(value)) {
-        return false;
+        return value.length === 0;
     }
-    return false;
+    return isJsonObject(value) && Object.keys(value).length === 0;
 };
 
 const renderFieldInlineValue = (host: ToolFieldRenderHost, key: string, value: JsonValue | undefined): string => {
+    const emptyArray = isJsonArray(value) && value.length === 0;
+    if (emptyArray || value === '' || (isJsonObject(value) && Object.keys(value).length === 0)) {
+        const label = emptyArray ? i18n.t('common.none') : i18n.t('common.placeholders.emptyCodeBlock');
+        return `<span class="inline-tool-field-value inline-tool-field-value-null">${host.escapeHtml(label)}</span>`;
+    }
     const statusValueHtml = renderInlineToolStatusValue(host, key, value);
     if (statusValueHtml !== null) {
         return statusValueHtml;
@@ -120,13 +131,18 @@ const renderFieldInlineValue = (host: ToolFieldRenderHost, key: string, value: J
 
 const renderArrayBlockValue = (host: ToolFieldRenderHost, value: readonly JsonValue[], context: StructuredFieldScrollContext): string => {
     const items: string[] = [];
+    const searchResults = context.searchResults;
+    const searchResultGlyph = searchResults?.arrayPath.length === context.path.length && searchResults.arrayPath.every((segment, index) => segment === context.path[index]) ? searchResults.glyph : undefined;
     for (let index = 0; index < value.length; index += 1) {
         const entry = value[index];
         if (isJsonObject(entry)) {
             const subFields = renderStructuredFields(host, entry, {
+                rawOutput: context.rawOutput,
                 depth: context.depth + 1,
                 scrollKeyPrefix: context.scrollKeyPrefix,
-                path: context.path.concat([`[${String(index)}]`])
+                path: context.path.concat([`[${String(index)}]`]),
+                searchResults,
+                searchResultGlyph
             });
             if (subFields) {
                 items.push(`<div class="inline-tool-field-list-item">${subFields}</div>`);
@@ -144,6 +160,7 @@ const renderArrayBlockValue = (host: ToolFieldRenderHost, value: readonly JsonVa
 
 const renderFieldBlockValue = (host: ToolFieldRenderHost, value: JsonValue | undefined, context: StructuredFieldScrollContext, language: string | null = null, stablePlaintext: boolean = false): string => {
     if (isString(value)) {
+        if (context.rawOutput && context.path.at(-1) === 'output') return renderFieldPre(host, value, buildFieldScrollKey(context), language, stablePlaintext, true);
         let displayValue = value;
         const trimmed = value.trim();
 
@@ -161,9 +178,11 @@ const renderFieldBlockValue = (host: ToolFieldRenderHost, value: JsonValue | und
     }
     if (isJsonObject(value)) {
         return renderStructuredFields(host, value, {
+            rawOutput: context.rawOutput,
             depth: context.depth + 1,
             scrollKeyPrefix: context.scrollKeyPrefix,
-            path: context.path
+            path: context.path,
+            searchResults: context.searchResults
         });
     }
     if (isJsonArray(value)) {
@@ -177,6 +196,13 @@ const renderFieldRow = (host: ToolFieldRenderHost, key: string, value: JsonValue
     const label = formatFieldKey(key);
     const escapedLabel = host.escapeHtml(`${label}:`);
     const fieldLanguage = resolveStructuredFieldLanguage(key, value, context.record);
+    const favicon = key === 'title' && context.searchResultGlyph !== undefined ? renderWebSearchFavicon(context.record, context.searchResultGlyph) : '';
+
+    if (isFieldInlineValue(key, value)) {
+        const valueHtml = renderFieldInlineValue(host, key, value);
+        return `<div class="inline-tool-field" data-field-key="${host.escapeAttribute(key)}"><span class="inline-tool-field-key">${escapedLabel}</span> ${favicon ? `<span class="web-search-favicon-title">${favicon}${valueHtml}</span>` : valueHtml}</div>`;
+    }
+
     if (context.depth >= MAX_FIELD_DEPTH) {
         if (isJsonObject(value) || isJsonArray(value)) {
             let displayValue = '';
@@ -190,16 +216,12 @@ const renderFieldRow = (host: ToolFieldRenderHost, key: string, value: JsonValue
                 path: context.path.concat([key])
             });
             const pre = renderFieldPre(host, displayValue, scrollKey, fieldLanguage, STABLE_PLAINTEXT_FIELD_KEYS.has(key) && fieldLanguage === null);
-            return `<div class="inline-tool-field inline-tool-field-block"><span class="inline-tool-field-key">${escapedLabel}</span> ${pre}</div>`;
+            return `<div class="inline-tool-field inline-tool-field-block" data-field-key="${host.escapeAttribute(key)}"><span class="inline-tool-field-key">${escapedLabel}</span> ${pre}</div>`;
         }
         const text = isString(value) ? value : stringifyPrimitive(value);
         const statusValueHtml = renderInlineToolStatusValue(host, key, value);
         const valueHtml = statusValueHtml ?? `<span class="inline-tool-field-value">${host.escapeHtml(text)}</span>`;
-        return `<div class="inline-tool-field"><span class="inline-tool-field-key">${escapedLabel}</span> ${valueHtml}</div>`;
-    }
-    if (isFieldInlineValue(key, value)) {
-        const valueHtml = renderFieldInlineValue(host, key, value);
-        return `<div class="inline-tool-field"><span class="inline-tool-field-key">${escapedLabel}</span> ${valueHtml}</div>`;
+        return `<div class="inline-tool-field" data-field-key="${host.escapeAttribute(key)}"><span class="inline-tool-field-key">${escapedLabel}</span> ${valueHtml}</div>`;
     }
     const valueHtml = renderFieldBlockValue(
         host,
@@ -211,10 +233,10 @@ const renderFieldRow = (host: ToolFieldRenderHost, key: string, value: JsonValue
         fieldLanguage,
         STABLE_PLAINTEXT_FIELD_KEYS.has(key) && fieldLanguage === null
     );
-    return `<div class="inline-tool-field inline-tool-field-block"><span class="inline-tool-field-key">${escapedLabel}</span> ${valueHtml}</div>`;
+    return `<div class="inline-tool-field inline-tool-field-block" data-field-key="${host.escapeAttribute(key)}"><span class="inline-tool-field-key">${escapedLabel}</span> ${favicon ? `<div class="web-search-favicon-title">${favicon}${valueHtml}</div>` : valueHtml}</div>`;
 };
 
-const renderStructuredFields = (host: ToolFieldRenderHost, record: JsonObject, options: { depth: number; scrollKeyPrefix: string | null; path: string[] } = { depth: 0, scrollKeyPrefix: null, path: [] }): string => {
+const renderStructuredFields = (host: ToolFieldRenderHost, record: JsonObject, options: { depth: number; scrollKeyPrefix: string | null; path: string[]; rawOutput?: boolean; searchResults?: WebSearchResultTitles | undefined; searchResultGlyph?: string | undefined } = { depth: 0, scrollKeyPrefix: null, path: [] }): string => {
     const entries = Object.entries(record);
     if (entries.length === 0) {
         return '';
@@ -225,12 +247,15 @@ const renderStructuredFields = (host: ToolFieldRenderHost, record: JsonObject, o
             renderFieldRow(host, key, value, {
                 depth: options.depth,
                 record,
+                rawOutput: options.rawOutput === true,
                 scrollKeyPrefix: options.scrollKeyPrefix,
-                path: options.path
+                path: options.path,
+                searchResults: options.searchResults,
+                searchResultGlyph: options.searchResultGlyph
             })
         );
     }
     return `<div class="inline-tool-fields">${rows.join('')}</div>`;
 };
 
-export { renderStructuredFields };
+export { renderFieldPre, renderStructuredFields };

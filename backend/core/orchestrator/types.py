@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -26,3 +27,4 @@ class MCPToolContext:
     assistant_turn_at_ms: int | None = None
     model_variant_index: int | None = None
     user_interaction_timeout_ms: int = DEFAULT_USER_INTERACTION_TIMEOUT_MS
+    running_background_shell_ids_reader: Callable[[], tuple[int, ...]] | None = None

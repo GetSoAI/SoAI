@@ -29,8 +29,8 @@ def build_browser_pdf_tool_definitions() -> dict[str, JSONDict]:
         "browser_pdf": {
             "title": "Browser PDF",
             "description": (
-                "Generate a PDF of the current page in Chromium-based sessions and return it as "
-                "base64 with metadata."
+                "Print the current Chromium page to PDF. Returns metadata and pdf_base64 when "
+                "it fits the inline limit. Otherwise check pdf_error."
             ),
             "icons": icons,
             "input_schema": {

@@ -4,7 +4,8 @@
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import type { BufferedApiResponse } from '@core/api/bufferedResponse.ts';
-import type { FileExplorerBatchResponse, FileExplorerBatchUploadResponse, FileExplorerListResponse, FileExplorerMetadataResponse, FileExplorerMoveMutationResponse, FileExplorerPathMutationResponse, FileExplorerReadResponse, FileExplorerSearchResponse, FileExplorerTaskAcceptedResponse, FileExplorerUploadResponse } from '@core/api/contracts/fileExplorerContractTypes.ts';
+import type { FileExplorerBatchResponse, FileExplorerBatchUploadResponse, FileExplorerListResponse, FileExplorerMetadataResponse, FileExplorerMoveMutationResponse, FileExplorerPathMutationResponse, FileExplorerPreviewResponse, FileExplorerSearchResponse, FileExplorerTaskAcceptedResponse, FileExplorerUploadResponse } from '@core/api/contracts/fileExplorerContractTypes.ts';
+import type { FileExplorerTransferOptions } from '@core/api/endpoints/fileExplorer.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import type { IconOptions } from '@core/ui/icons/iconservice/public.ts';
 import type { NotificationType } from '@core/ui/notifications/notifications.ts';
@@ -28,6 +29,8 @@ interface FileExplorerSearchOptions {
 }
 
 interface FileExplorerRequestOptions {
+    expectedSha256?: string;
+    overwrite?: boolean;
     signal?: AbortSignal;
 }
 
@@ -35,7 +38,7 @@ interface FileExplorerApi extends DirectoryListingApi {
     list(options?: FileExplorerListOptions): Promise<FileExplorerListResponse>;
     search(options: FileExplorerSearchOptions): Promise<FileExplorerSearchResponse>;
     metadata(path: string, options?: FileExplorerRequestOptions): Promise<FileExplorerMetadataResponse>;
-    read(path: string, options?: FileExplorerRequestOptions): Promise<FileExplorerReadResponse>;
+    readPreview(path: string, options?: FileExplorerRequestOptions & { encoding?: 'windows-1252' }): Promise<FileExplorerPreviewResponse>;
     write(path: string, content: string, options?: FileExplorerRequestOptions): Promise<FileExplorerPathMutationResponse>;
     mkdir(path: string, options?: FileExplorerRequestOptions): Promise<FileExplorerPathMutationResponse>;
     delete(path: string, options?: FileExplorerRequestOptions): Promise<FileExplorerPathMutationResponse>;
@@ -48,9 +51,9 @@ interface FileExplorerApi extends DirectoryListingApi {
     batchCopy(sources: readonly string[], destinationDir: string, options?: FileExplorerRequestOptions): Promise<FileExplorerBatchResponse>;
     batchCopyTask(sources: readonly string[], destinationDir: string, options?: FileExplorerRequestOptions): Promise<FileExplorerTaskAcceptedResponse>;
     hash(path: string, options?: FileExplorerRequestOptions): Promise<FileExplorerTaskAcceptedResponse>;
-    download(path: string, options?: FileExplorerRequestOptions): Promise<BufferedApiResponse>;
+    download(path: string, options?: FileExplorerTransferOptions): Promise<BufferedApiResponse>;
     downloadSelection(paths: readonly string[], options?: FileExplorerRequestOptions): Promise<BufferedApiResponse>;
-    upload(file: File, path: string, options?: FileExplorerRequestOptions): Promise<FileExplorerUploadResponse>;
+    upload(file: File, path: string, options?: FileExplorerTransferOptions): Promise<FileExplorerUploadResponse>;
     uploadBatch(files: readonly File[], relativePaths: readonly string[], path: string, options?: FileExplorerRequestOptions): Promise<FileExplorerBatchUploadResponse>;
 }
 
@@ -91,6 +94,7 @@ interface FileExplorerUiRefs {
     breadcrumb: HTMLElement;
     currentPathInput: HTMLInputElement;
     currentPathSaveButton: HTMLButtonElement;
+    resultBadge: HTMLElement;
     resultCount: HTMLElement;
     listingStatus: HTMLElement;
     selectionCount: HTMLElement;

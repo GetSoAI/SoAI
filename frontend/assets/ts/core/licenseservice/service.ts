@@ -17,7 +17,7 @@ import { ensureTranslationsReady, fetchLicenseData, fetchRequirementsText } from
 import { TEXT_MODAL_CONFIGS } from '@core/licenseservice/constants.ts';
 import { resolveTextModalButtons, resolveTextModalContent } from '@core/licenseservice/dom.ts';
 import { isClipboardService, isLicenseService } from '@core/licenseservice/guards.ts';
-import type { ClipboardServiceInterface, CreateButtonOptions, LicenseData, LicenseServiceInterface, TextModalKey } from '@core/licenseservice/types.ts';
+import type { ClipboardServiceInterface, LicenseData, LicenseServiceInterface, TextModalKey } from '@core/licenseservice/types.ts';
 import { parseNotificationType } from '@core/ui/notifications/notificationTypeParsing.ts';
 import { resolveKernelService } from '@core/runtime/runtimeContext.ts';
 
@@ -163,29 +163,6 @@ class LicenseService implements LicenseServiceInterface {
             unavailableMessage: i18n.t('about.creditsUnavailable'),
             loadText: async () => await this.fetchCreditsText()
         });
-    }
-
-    createLicenseButton(options: CreateButtonOptions): HTMLButtonElement {
-        const { text = null, className = 'ui-button ui-button--sm', id = null } = options;
-        if (!isString(text) || !text.trim()) {
-            throw new Error('License button requires a translated text label');
-        }
-        const doc = getDocument();
-        if (!doc) {
-            throw new Error('Document unavailable for license button');
-        }
-        const button = doc.createElement('button');
-        dom.setText(button, text.trim());
-        const classes = className.split(/\s+/).filter(Boolean);
-        dom.addClass(button, classes);
-        if (id) {
-            button.id = id;
-        }
-        this.resources.addEventListener(button, 'click', async (event: Event) => {
-            event.preventDefault();
-            await this.showLicense(options.owner);
-        });
-        return button;
     }
 
     async handleCopy(key: TextModalKey): Promise<void> {

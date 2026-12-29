@@ -23,19 +23,6 @@
         white-space: normal;
     }
 
-    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-table th.sortable {
-        cursor: pointer;
-        user-select: none;
-        transition:
-            background-color var(--transition-fast),
-            color var(--transition-fast);
-    }
-
-    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-table th.sortable.is-active {
-        color: var(--text-primary);
-        font-weight: 700;
-    }
-
     :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-table tbody tr.file-explorer-row--deeplink-highlight > td {
         background: var(--file-explorer-deeplink-highlight-surface);
         border-bottom-color: var(--file-explorer-deeplink-highlight-border);
@@ -50,18 +37,6 @@
         min-height: 100%;
     }
 
-    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr {
-        background: var(--file-explorer-row-background);
-    }
-
-    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr:nth-of-type(odd) {
-        --file-explorer-row-background: var(--alternating-grey-light);
-    }
-
-    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr:nth-of-type(even) {
-        --file-explorer-row-background: var(--alternating-grey-dark);
-    }
-
     :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr:first-child,
     :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr:first-child > td {
         border-top: 0;
@@ -72,24 +47,12 @@
         border-bottom: 0;
     }
 
-    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr.session-recent-row {
-        --file-explorer-row-background: var(--surface-collection-row-background);
-    }
-
     :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr.session-recent-row > td {
         border-bottom-color: var(--border-collection-row);
     }
 
-    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr.session-recent-row:hover {
-        --file-explorer-row-background: var(--glass-surface-interactive-hover);
-    }
-
     :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode] .file-explorer-rows-body tr:has(> td.file-explorer-empty-row) {
         background: transparent;
-    }
-
-    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr:not(:has(.file-explorer-empty-row)):hover {
-        --file-explorer-row-background: var(--glass-surface-interactive-hover);
     }
 
     :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-table-select-col {
@@ -103,6 +66,7 @@
         padding: 0;
         text-align: start;
         cursor: pointer;
+        user-select: none;
         font: inherit;
         display: inline-flex;
         align-items: center;
@@ -124,6 +88,10 @@
         min-height: var(--file-explorer-entry-icon-size);
         max-height: var(--file-explorer-entry-icon-size);
         margin-inline-end: var(--space-05);
+    }
+
+    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) :is(.file-explorer-entry-icon, .file-explorer-entry-loading-icon) > .ui-hero-icon {
+        display: none;
     }
 
     :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-entry-name {

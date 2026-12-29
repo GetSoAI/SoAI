@@ -31,6 +31,8 @@ from features.api.routes.file_explorer.route_scope_context import (
     require_file_explorer_tasks_scoped,
 )
 from features.api.routes.file_explorer.search_cancellation import (
+    DirectorySearchOptions,
+    directory_search_options,
     run_file_explorer_directory_search_with_disconnect_watch,
 )
 from features.api.runtime.access_dependencies import require_action_dependencies
@@ -173,11 +175,8 @@ async def start_hash_task(
 async def search_directory(
     request: Request,
     path: str = Query(default="/", description="Virtual directory to search in"),
-    query: str = Query(description="Search pattern (glob: *, ?, [abc])"),
-    offset: int = Query(default=0, ge=0),
     limit: int | None = Query(default=None, ge=1, le=FILE_EXPLORER_SEARCH_RESULT_LIMIT_MAX),
-    case_sensitive: bool = Query(default=False),
-    include_total: bool = Query(default=False, description="Scan full tree for exact total"),
+    options: DirectorySearchOptions = Depends(directory_search_options),
     current_user: CurrentUser = Depends(get_current_user),
     api_context: ApiContext = Depends(resolve_api_context),
 ) -> JSONResponse:
@@ -185,7 +184,7 @@ async def search_directory(
         request,
         AUDIT_FILE_EXPLORER_SEARCH,
         "file_explorer",
-        details={"path": path, "query": query},
+        details={"path": path, "query": options.query},
     )
     file_explorer_search = api_context.dependencies.file_explorer_search
     if file_explorer_search is None:
@@ -203,11 +202,8 @@ async def search_directory(
             file_explorer_search=file_explorer_search,
             root_scope=scoped.root_scope,
             path=path,
-            query=query,
-            offset=offset,
             limit=limit,
-            case_sensitive=case_sensitive,
-            include_total=include_total,
+            options=options,
         )
         payload: JSONDict = serialize_search_result(result)
         payload["workspace_path_resolved"] = scoped.root_scope.root_path
@@ -222,7 +218,7 @@ async def search_directory(
             log_message="Failed to search directory",
             server_error_message="Failed to search directory.",
             log_trace_id=get_request_trace_id(request),
-            log_details={"path": path, "query": query},
+            log_details={"path": path, "query": options.query},
         )
 
 

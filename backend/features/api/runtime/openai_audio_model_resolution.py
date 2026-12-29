@@ -6,6 +6,8 @@ from __future__ import annotations
 from core.errors.exceptions import StateError, ValidationError
 from core.errors.payload import ErrorPublicPayload
 from core.errors.public_projection import apply_public_error_payload
+from core.media.built_in_speech_catalog import BUILT_IN_SPEECH_RUNTIME, find_built_in_speech_model
+from core.media.process_runtime import resolve_managed_media_executable
 from core.media.speech_errors import TRANSCRIPTION_MODEL_UNAVAILABLE_CODE
 from core.openai.audio_model_selection import (
     is_auto_audio_model_selector,
@@ -48,6 +50,7 @@ async def resolve_audio_model_id(
     if not isinstance(available_models, list):
         raise StateError("Model information service returned an invalid available-models result.")
     capable_model_ids: list[str] = []
+    built_in_voice_ids: dict[str, str] = {}
     for model in available_models:
         if not model_supports_openai_audio_endpoint(model, endpoint_capability):
             continue
@@ -55,8 +58,24 @@ async def resolve_audio_model_id(
         model_id = model_id_value.strip() if isinstance(model_id_value, str) else ""
         if not model_id:
             continue
+        if (
+            endpoint_capability == "audio_speech"
+            and model.get("owned_by") == BUILT_IN_SPEECH_RUNTIME
+        ):
+            built_in = find_built_in_speech_model(model_id, allow_public_id=True)
+            if built_in is not None:
+                built_in_voice_ids[built_in.voice_id] = built_in.universal_id
+                continue
         capable_model_ids.append(model_id)
     candidates = sorted(dict.fromkeys(capable_model_ids))
+    if not candidates and built_in_voice_ids:
+        voice_id = preferred_model_reference if preferred_model_reference is not None else "female"
+        resolved = built_in_voice_ids.get(voice_id)
+        if resolved is None:
+            raise ValidationError(
+                "Select a built-in voice: female or male.", details={"param": "voice"}
+            )
+        return resolved
     if not candidates:
         error = ValidationError(unavailable_message)
         if endpoint_capability == "audio_transcriptions":
@@ -70,6 +89,7 @@ async def resolve_audio_model_id(
                 ),
             )
         elif endpoint_capability == "audio_speech":
+            await resolve_managed_media_executable("ffmpeg")
             apply_public_error_payload(
                 error,
                 ErrorPublicPayload(

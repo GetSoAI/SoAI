@@ -32,10 +32,12 @@ def build_subagent_tool_definitions() -> dict[str, JSONDict]:
         "subagent_spawn": {
             "title": "Subagent Spawn",
             "description": (
-                "Spawn a background subagent for the current conversation turn. "
-                "Omit tools to use the default subagent tool set, "
-                "pass an empty array for text-only execution, "
-                "or pass tool names to restrict the subagent to those tools."
+                "Start a background subagent only when the user explicitly requests assigning work "
+                "to other agents, assistants, or workers, in any language. Independent analysis, "
+                "speed, and task complexity do not request additional workers. Otherwise perform "
+                "the task yourself. Before calling, identify the user's explicit request for another "
+                "worker; if none exists, answer directly or use other tools. Use the returned subagent ID "
+                "with subagent_observe or subagent_cancel."
             ),
             "icons": icon,
             "input_schema": {
@@ -107,8 +109,8 @@ def build_subagent_tool_definitions() -> dict[str, JSONDict]:
         "subagent_observe": {
             "title": "Subagent Observe",
             "description": (
-                "Read a current-turn subagent snapshot. mode=current returns immediately; "
-                "mode=terminal waits for completion, cancellation, error, or abandonment."
+                "Read a current-turn subagent now with mode=current, or wait with "
+                "mode=terminal. Check timed_out before treating the returned state as final."
             ),
             "icons": icon,
             "input_schema": {

@@ -8,6 +8,9 @@ import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from types import TracebackType
 
+from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
+from core.concurrency.ephemeral_tasks import create_ephemeral_task
+from core.errors.backend_lifecycle import IpcCancellationCleanupError
 from core.errors.exceptions import ValidationError
 from core.hardware.disk_reservation_records import DiskSpaceReservationRequest
 from core.hardware.reservation_exceptions import (
@@ -55,9 +58,11 @@ class WorkerStorageReservationLease:
             if self._released:
                 return
             if self._release_enabled:
-                await self._request(
-                    "storage.release_reservation",
-                    {"reservation_id": self._reservation_id},
+                await uncancel_then_cleanup(
+                    self._request(
+                        "storage.release_reservation", {"reservation_id": self._reservation_id}
+                    ),
+                    retain_resources_until_complete=True,
                 )
             self._released = True
 
@@ -161,7 +166,7 @@ class WorkerStorageAdapter:
                 reservation_id=active_scope.reservation_id,
                 release_enabled=False,
             )
-        result = await self._request(
+        return await self._reserve(
             "storage.reserve_disk_space",
             {
                 "path": path,
@@ -170,18 +175,13 @@ class WorkerStorageAdapter:
                 "details": dict(details or {}),
             },
         )
-        reservation_id = _require_storage_string_value(
-            result.get("value"),
-            "storage reservation id",
-        )
-        return WorkerStorageReservationLease(self._request, reservation_id=reservation_id)
 
     async def reserve_many_disk_spaces(
         self,
         *,
         requests: Sequence[DiskSpaceReservationRequest],
     ) -> WorkerStorageReservationLease:
-        result = await self._request(
+        return await self._reserve(
             "storage.reserve_many_disk_spaces",
             {
                 "requests": [
@@ -195,10 +195,39 @@ class WorkerStorageAdapter:
                 ]
             },
         )
-        reservation_id = _require_storage_string_value(
-            result.get("value"), "storage reservation id"
+
+    async def _reserve(self, method: str, payload: JSONDict) -> WorkerStorageReservationLease:
+        async def acquire() -> WorkerStorageReservationLease:
+            result = await self._request(method, payload)
+            reservation_id = _require_storage_string_value(
+                result.get("value"), "storage reservation id"
+            )
+            return WorkerStorageReservationLease(self._request, reservation_id=reservation_id)
+
+        acquisition = create_ephemeral_task(
+            acquire(), name="plugin-worker-storage-reservation", log_exceptions=False
         )
-        return WorkerStorageReservationLease(self._request, reservation_id=reservation_id)
+        try:
+            return await asyncio.shield(acquisition)
+        except asyncio.CancelledError as exception:
+
+            async def release_cancelled_acquisition() -> None:
+                try:
+                    lease = await acquisition
+                except DISK_RESERVATION_OPERATION_EXCEPTIONS:
+                    return
+                await lease.release()
+
+            try:
+                await uncancel_then_cleanup(
+                    release_cancelled_acquisition(), retain_resources_until_complete=True
+                )
+            except DISK_RESERVATION_OPERATION_EXCEPTIONS as cleanup_exception:
+                raise IpcCancellationCleanupError(
+                    "The cancelled worker could not release its disk reservation.",
+                    cause=cleanup_exception,
+                ) from exception
+            raise
 
 
 def _require_storage_string_value(value: JSONValue | None, label: str) -> str:

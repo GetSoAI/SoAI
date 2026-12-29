@@ -45,8 +45,9 @@ const closestSupportedValue = (values: readonly JsonValue[], target: number): nu
     return closest;
 };
 
-const getSupportedClockValues = (capabilitiesByIndex: GpuCapabilitiesByIndex | null, index: string | number, type: string): readonly JsonValue[] => {
+const getSupportedSliderValues = (capabilitiesByIndex: GpuCapabilitiesByIndex | null, index: string | number, type: string): readonly JsonValue[] => {
     const capabilities = capabilitiesByIndex?.[String(index)];
+    if (type !== 'core' && type !== 'memory') return isGpuControlType(type) ? (capabilities?.[GPU_CONTROLS_CONFIG[type].capabilityKey]?.allowedValues ?? []) : [];
     const clockInfo = type === 'core' ? capabilities?.coreClockMhz : type === 'memory' ? capabilities?.memClockMhz : null;
     if (!clockInfo) return [];
     const domain = resolveClockDomain(clockInfo);
@@ -54,7 +55,7 @@ const getSupportedClockValues = (capabilitiesByIndex: GpuCapabilitiesByIndex | n
 };
 
 export const getSupportedSliderKeyboardValue = (capabilitiesByIndex: GpuCapabilitiesByIndex | null, index: string | number, type: string, slider: HTMLInputElement, key: string): number | null => {
-    if (type !== 'core' && type !== 'memory') return null;
+    if (!isGpuControlType(type)) return null;
     if (!isControlSupported(capabilitiesByIndex, index, type, 'manual')) return null;
     let direction: number;
     if (key === 'ArrowLeft' || key === 'ArrowDown') direction = -1;
@@ -67,7 +68,7 @@ export const getSupportedSliderKeyboardValue = (capabilitiesByIndex: GpuCapabili
     const maximum = readCoercedFiniteNumberOrNullValue(slider.max);
     if (current === null || minimum === null || maximum === null) return null;
     const defaultAbs = offsetContext?.defaultAbs ?? 0;
-    const supportedValues = getSupportedClockValues(capabilitiesByIndex, index, type).flatMap((value) => {
+    const supportedValues = getSupportedSliderValues(capabilitiesByIndex, index, type).flatMap((value) => {
         const absolute = readCoercedFiniteNumberOrNullValue(value);
         if (absolute === null) return [];
         const displayed = absolute - defaultAbs;
@@ -85,10 +86,8 @@ export const getSliderElements = (root: Element, index: string | number, type: s
     const toggleInput = toggle instanceof HTMLInputElement ? toggle : null;
     const toggleContainer = toggleInput?.closest('.gpu-slider-auto-toggle');
     const toggleLabel = toggleContainer ? dom.resolve('.toggle-label', toggleContainer) : null;
-    const valueLabel = dom.resolve(`#gpu-${index}-${type}-value`, root);
     const container = slider.closest('.gpu-slider-container');
     const result: SliderElements = { slider: slider };
-    if (valueLabel instanceof HTMLElement) result.valueLabel = valueLabel;
     if (toggleInput) result.toggle = toggleInput;
     if (toggleLabel instanceof HTMLElement) result.toggleLabel = toggleLabel;
     const valueInput = toggleLabel ? dom.resolve('.gpu-slider-value-input', toggleLabel) : null;
@@ -193,7 +192,7 @@ export const setSliderToManual = (context: DomContext, index: string | number, t
     const info = capabilityKey ? caps?.[capabilityKey] : null;
 
     if (alignToSupportedValue && isOffsetControl && numeric !== null && isFiniteNumber(offsetContext?.defaultAbs) && (type === 'core' || type === 'memory')) {
-        const supportedClocks = getSupportedClockValues(context.capabilitiesByIndex, index, type);
+        const supportedClocks = getSupportedSliderValues(context.capabilitiesByIndex, index, type);
         if (supportedClocks.length) {
             const defaultAbs = offsetContext.defaultAbs;
             const targetAbs = defaultAbs + numeric;
@@ -204,7 +203,7 @@ export const setSliderToManual = (context: DomContext, index: string | number, t
             }
         }
     } else if (alignToSupportedValue && numeric !== null && (type === 'core' || type === 'memory')) {
-        raw = str(closestSupportedValue(getSupportedClockValues(context.capabilitiesByIndex, index, type), numeric) ?? numeric);
+        raw = str(closestSupportedValue(getSupportedSliderValues(context.capabilitiesByIndex, index, type), numeric) ?? numeric);
     } else if (alignToSupportedValue && numeric !== null && isObject(info) && Array.isArray(info['allowedValues'])) {
         raw = str(closestSupportedValue(info['allowedValues'], numeric) ?? numeric);
     }
@@ -227,7 +226,10 @@ export const updateSliderAutoState = (context: DomContext, index: string | numbe
         return;
     }
     if (isAuto) {
-        setSliderToAuto(context, index, type, getDataAttribute(slider, 'default'));
+        if (getDataAttribute(slider, 'field-mode') === 'manual') {
+            setDataAttribute(slider, 'last-manual', slider.value);
+        }
+        setSliderToAuto(context, index, type, getDataAttribute(slider, 'default'), { preserveManual: true });
     } else {
         setSliderToManual(context, index, type, getDataAttribute(slider, 'last-manual'));
     }
@@ -235,21 +237,4 @@ export const updateSliderAutoState = (context: DomContext, index: string | numbe
 
 export const markGpuStateHydrated = (ensureUiState: (index: string | number) => GpuUiState, index: string | number): void => {
     if (!isNullOrUndefined(index)) ensureUiState(index).previewHydrated = true;
-};
-
-export const resetGpuUiControls = (context: DomContext, index: string | number): void => {
-    GPU_CONTROL_TYPES.forEach((currentTime: string) => {
-        if (!isControlSupported(context.capabilitiesByIndex, index, currentTime, 'auto')) {
-            return;
-        }
-        const { slider } = getSliderElements(context.root, index, currentTime);
-        if (!slider) {
-            throw new Error(`GPU control UI is missing for ${currentTime} (index ${String(index)})`);
-        }
-        const defaultValue = getDataAttribute(slider, 'default');
-        setDataAttribute(slider, 'last-manual', defaultValue ?? '');
-        setSliderToAuto(context, index, currentTime, defaultValue);
-    });
-    markGpuStateHydrated(context.ensureUiState, index);
-    context.refreshApplyState(index);
 };

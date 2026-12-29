@@ -1,12 +1,14 @@
 /* SoAI - Shared tool output presentation model [frontend/assets/ts/features/chat/toolactivity/toolOutputPresentation.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
+import { isJsonArray, isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import { i18n } from '@core/i18n/index.ts';
+import { sliceUnicodeCodePoints, unicodeCodePointLength } from '@core/primitives/text.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { safeJsonStringify, stableJsonStringify } from '@core/serialization/json.ts';
 import { hasOwn, isNonNegativeInteger, isNumber, isString } from '@core/typeGuards.ts';
 import { buildGrepFilesDisplayRecord } from '@features/chat/toolactivity/grepFilesPresentation.ts';
+import { toolUsesShellOutputWindow, toolResultUsesShellOutputWindow } from '@features/chat/toolactivity/toolLiveResultPolicy.ts';
 
 interface ToolResultPresentation {
     displayRecord: JsonObject | null;
@@ -30,20 +32,15 @@ const READ_FILE_TOOL_NAME = 'read_file';
 const WEB_FETCH_TOOL_NAMES: ReadonlySet<string> = new Set<string>(['web_fetch', 'knowledge_web_fetch']);
 const WEB_FETCH_REQUEST_DUPLICATE_KEYS: ReadonlySet<string> = new Set<string>(['url', 'extract_mode', 'max_chars']);
 const WEB_FETCH_PLAIN_FALSE_KEYS: ReadonlySet<string> = new Set<string>(['persisted']);
+const SHELL_OUTPUT_PROTOCOL_FIELDS: ReadonlySet<string> = new Set(['activity_output', 'output_window', 'output_offset_chars', 'next_output_offset_chars', 'output_is_snapshot', 'output_has_gap']);
+
+const SHELL_OUTPUT_WINDOW_SUMMARY_FIELDS: ReadonlySet<string> = new Set(['output_is_truncated', 'output_total_chars', 'output_truncated_chars']);
 
 const isWebFetchTool = (toolLeafName: string): boolean => WEB_FETCH_TOOL_NAMES.has(toolLeafName);
 
 const truncateText = (value: string, limit: number): string => {
     const truncatedCharCount = value.length - limit;
     return truncatedCharCount <= 0 ? value : `${value.slice(0, limit)}\n\n${i18n.t('chat.toolActivity.truncatedChars', { count: String(truncatedCharCount) })}`;
-};
-
-const cloneJsonObject = (record: JsonObject): JsonObject => {
-    const cloned: JsonObject = {};
-    for (const [key, value] of Object.entries(record)) {
-        cloned[key] = value;
-    }
-    return cloned;
 };
 
 const truncatePlanWriteResultPayload = (payload: JsonValue | undefined): JsonValue | undefined => {
@@ -102,6 +99,47 @@ const shouldHideWebFetchField = (key: string, value: JsonValue | undefined, requ
     return false;
 };
 
+const BROWSER_RESULT_PRIORITY = ['snapshot', 'snapshot_error', 'title', 'url', 'blocked', 'blocked_reason', 'result', 'tabs', 'active_tab_id', 'refs'];
+const BROWSER_DOWNLOAD_FIELDS = new Set(['downloads', 'downloads_dir']);
+const BROWSER_DOWNLOAD_TOOLS = new Set(['browser_downloads', 'browser_status']);
+const TOOL_RESULT_TRAILING_FIELDS: ReadonlyMap<string, readonly string[]> = new Map([
+    ['datetime_current', ['is_dst']],
+    ['http_request', ['blocked', 'blocked_evidence', 'blocked_reason']]
+]);
+
+const orderToolResult = (toolName: string, record: JsonObject): JsonObject => {
+    const trailingFields = TOOL_RESULT_TRAILING_FIELDS.get(toolName);
+    if (trailingFields === undefined) return record;
+    const ordered: JsonObject = {};
+    for (const [key, value] of Object.entries(record)) {
+        if (!trailingFields.includes(key)) ordered[key] = value;
+    }
+    for (const key of trailingFields) {
+        const value = record[key];
+        if (value !== undefined) ordered[key] = value;
+    }
+    return ordered;
+};
+
+const orderBrowserResult = (toolName: string, record: JsonObject): JsonObject => {
+    const ordered: JsonObject = {};
+    if (BROWSER_DOWNLOAD_TOOLS.has(toolName)) return record;
+    const downloads = record['downloads'];
+    for (const key of BROWSER_RESULT_PRIORITY) {
+        const value = record[key];
+        if (value !== undefined) ordered[key] = value;
+    }
+    for (const [key, value] of Object.entries(record)) {
+        if (!BROWSER_DOWNLOAD_FIELDS.has(key) && !hasOwn(ordered, key)) ordered[key] = value;
+    }
+    if (downloads != null && (!isJsonArray(downloads) || downloads.length > 0)) {
+        ordered['downloads'] = downloads;
+        const folder = record['downloads_dir'];
+        if (folder !== undefined) ordered['downloads_dir'] = folder;
+    }
+    return ordered;
+};
+
 const buildDisplayRecord = (toolLeafName: string, resultRecord: JsonObject, requestRecord: JsonObject | null, consumedImageKeys: readonly string[]): JsonObject | null => {
     if (toolLeafName === 'grep_files') {
         return buildGrepFilesDisplayRecord(resultRecord);
@@ -109,7 +147,10 @@ const buildDisplayRecord = (toolLeafName: string, resultRecord: JsonObject, requ
     const displayRecord: JsonObject = {};
     const webFetchTool = isWebFetchTool(toolLeafName);
     const omitReadFileContent = shouldOmitReadFileContent(toolLeafName, resultRecord);
-    for (const [key, value] of Object.entries(resultRecord)) {
+    const isBrowser = toolLeafName.startsWith('browser_');
+    const orderedResult = isBrowser ? orderBrowserResult(toolLeafName, resultRecord) : orderToolResult(toolLeafName, resultRecord);
+    for (const [key, value] of Object.entries(orderedResult)) {
+        if (toolUsesShellOutputWindow(toolLeafName) && (SHELL_OUTPUT_PROTOCOL_FIELDS.has(key) || (toolResultUsesShellOutputWindow(toolLeafName, resultRecord) && SHELL_OUTPUT_WINDOW_SUMMARY_FIELDS.has(key)))) continue;
         if (omitReadFileContent && key === 'content') {
             continue;
         }
@@ -119,7 +160,8 @@ const buildDisplayRecord = (toolLeafName: string, resultRecord: JsonObject, requ
         if (!webFetchTool && consumedImageKeys.includes(key)) {
             continue;
         }
-        if (shouldHideExactRequestDuplicate(key, value, requestRecord)) {
+        const leadField = (toolLeafName === 'calculator' && key === 'expression') || (isBrowser && key === 'snapshot');
+        if (!leadField && shouldHideExactRequestDuplicate(key, value, requestRecord)) {
             continue;
         }
         displayRecord[key] = value;
@@ -203,15 +245,21 @@ const addToolCallResultField = (summary: JsonObject, toolCall: JsonObject): bool
         summary['result'] = resultValue;
         return false;
     }
-    const output = resultValue['output'];
-    if (!isString(output) || output.length <= MAX_MODAL_DISPLAY_OUTPUT_CHARS) {
-        summary['result'] = resultValue;
-        return false;
+    const toolName = toTrimmedString(toolCall['tool_name']);
+    const display = toolUsesShellOutputWindow(toolName) ? (buildDisplayRecord(toolName, resultValue, null, []) ?? {}) : resultValue;
+    const output = display['output'];
+    const windowed = toolResultUsesShellOutputWindow(toolName, resultValue);
+    const displayLimit = windowed && isJsonObject(resultValue['output_window']) ? resultValue['output_window']['max_chars'] : null;
+    const limit = isNumber(displayLimit) && displayLimit > 0 ? displayLimit : MAX_MODAL_DISPLAY_OUTPUT_CHARS;
+    const outputLength = isString(output) ? (windowed ? unicodeCodePointLength(output) : output.length) : 0;
+    if (!isString(output) || outputLength <= limit) {
+        summary['result'] = display;
+        return windowed && resultValue['output_is_truncated'] === true;
     }
-    const nextResult = cloneJsonObject(resultValue);
-    nextResult['output'] = output.slice(0, MAX_MODAL_DISPLAY_OUTPUT_CHARS);
+    const nextResult: JsonObject = { ...display };
+    nextResult['output'] = windowed ? sliceUnicodeCodePoints(output, 0, limit) : output.slice(0, limit);
     nextResult['output_display_is_truncated'] = true;
-    nextResult['output_display_total_chars'] = output.length;
+    nextResult['output_display_total_chars'] = outputLength;
     summary['result'] = nextResult;
     return true;
 };
@@ -229,7 +277,8 @@ const resolveToolCallOutputPresentation = (toolCall: JsonObject): ToolCallOutput
     const displayRecord: JsonObject = {};
     addToolCallSummaryField(displayRecord, toolCall, 'tool_name');
     addToolCallSummaryField(displayRecord, toolCall, 'status');
-    const errorValue = toolCall['error'];
+    const result = toolCall['result'];
+    const errorValue = toolCall['tool_name'] === 'convert_file' && isJsonObject(result) && result['code'] === 'file_conversion_interrupted' ? i18n.t('chat.errors.file_conversion_interrupted') : toolCall['error'];
     if (errorValue !== undefined && errorValue !== null) {
         displayRecord['error'] = errorValue;
     }

@@ -60,7 +60,7 @@ const renderVerifiedStreamingTextAppend = (inputArguments: RenderStreamingMessag
         }
     }
     let updatedMarkup = activeTextSync.updated;
-    if (syncStreamingMessagePassiveState({ message: inputArguments.message, target, messageManager: inputArguments.messageManager, cached: inputArguments.cached })) {
+    if (syncStreamingMessagePassiveState({ message: inputArguments.message, target, messageManager: inputArguments.messageManager, cached: inputArguments.cached, verifiedTextAppend: true })) {
         updatedMarkup = true;
     }
     inputArguments.cached.lastAppliedActivityVisibleState = {
@@ -78,9 +78,6 @@ const renderVerifiedStreamingTextAppend = (inputArguments: RenderStreamingMessag
 };
 
 const renderActiveStreamingMessageContent = (inputArguments: RenderStreamingMessageContentArguments, target: HTMLElement): RenderStreamingMessageContentResult => {
-    if (canApplyVerifiedStreamingTextAppend(inputArguments, target)) {
-        return renderVerifiedStreamingTextAppend(inputArguments, target);
-    }
     const wasCollapsedLoading = inputArguments.cached.renderMode === 'collapsedLoading';
     let { streamSegments, streamText } = ensureStreamingStructure(target, inputArguments.cached);
     inputArguments.cached.renderMode = 'streaming';
@@ -169,4 +166,4 @@ const renderActiveStreamingMessageContent = (inputArguments: RenderStreamingMess
     };
 };
 
-export { renderActiveStreamingMessageContent };
+export { canApplyVerifiedStreamingTextAppend, renderActiveStreamingMessageContent, renderVerifiedStreamingTextAppend };

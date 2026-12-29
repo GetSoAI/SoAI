@@ -133,13 +133,16 @@ async def process_model_delete_command(
                     registry=deps.task_registry,
                 )
                 return
+            orchestrator_lifecycle = deps.plugin_manager.orchestrator_lifecycle
+            if orchestrator_lifecycle is None:
+                raise StateError("Model deletion requires the bound plugin stop owner.")
             if not await ensure_plugin_stopped_for_delete(
                 plugin_name,
                 reply_channel,
                 command.context,
                 deps.state_aggregator,
                 deps.task_registry,
-                deps.event_bus,
+                orchestrator_lifecycle.user_commands,
                 deps.config,
             ):
                 return

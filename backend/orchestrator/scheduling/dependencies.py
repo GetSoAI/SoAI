@@ -15,6 +15,7 @@ from core.models.protocols import (
 from core.orchestrator.protocols_queue import OrchestratorQueueProtocol
 from core.orchestrator.routing_config import RoutingConfig
 from core.orchestrator.runtime_config import OrchestratorRuntimeConfig
+from core.plugins.protocols import PluginManagerProtocol
 from core.state.protocols import StateAggregatorProtocol
 from core.tasks.protocols import TaskRegistryProtocol
 from orchestrator.internal_protocols import (
@@ -41,10 +42,12 @@ if TYPE_CHECKING:
 
     from core.orchestrator.scheduler_work import SchedulerWorkItem
     from core.tasks.task import Task
+    from orchestrator.scheduling.model_eligibility import ModelEligibilityEvaluator
 
 
 @dataclass(frozen=True, slots=True)
 class OrchestratorSchedulerDependencies:
+    eligibility: ModelEligibilityEvaluator
     orchestrator: OrchestratorDependencies
     config: OrchestratorRuntimeConfig
     routing_config: RoutingConfig
@@ -62,6 +65,7 @@ class OrchestratorSchedulerDependencies:
     def __post_init__(self) -> None:
         require_dependencies(
             owner="OrchestratorSchedulerDependencies",
+            eligibility=self.eligibility,
             capacity=self.capacity,
             config=self.config,
             inference_executor=self.inference_executor,
@@ -101,6 +105,7 @@ class SchedulerDispatchCandidateDependencies:
 
 @dataclass(frozen=True, slots=True)
 class SchedulerPlanningDependencies:
+    eligibility: ModelEligibilityEvaluator
     queue: OrchestratorQueueProtocol
     lifecycle: OrchestratorLifecycleCoordinatorProtocol
     transient_failures: TransientFailureCooldownsProtocol
@@ -109,15 +114,18 @@ class SchedulerPlanningDependencies:
     capacity: OrchestratorCapacityProtocol
     model_information_service: ModelInformationServiceProtocol
     model_resolution_service: ModelResolutionServiceProtocol
+    plugin_manager: PluginManagerProtocol
     state_aggregator: StateAggregatorProtocol
 
     def __post_init__(self) -> None:
         require_dependencies(
             owner="SchedulerPlanningDependencies",
+            eligibility=self.eligibility,
             capacity=self.capacity,
             lifecycle=self.lifecycle,
             model_information_service=self.model_information_service,
             model_resolution_service=self.model_resolution_service,
+            plugin_manager=self.plugin_manager,
             queue=self.queue,
             state_aggregator=self.state_aggregator,
             transient_failures=self.transient_failures,

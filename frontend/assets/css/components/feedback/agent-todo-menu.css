@@ -1,0 +1,41 @@
+/* SoAI - Desktop agent todo dropdown styles [frontend/assets/css/components/feedback/agent-todo-menu.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    @container ui-viewport (width >= 640px) {
+        :where(.chat-container) .chat-plan-messages-region {
+            --chat-plan-overlay-height: 0;
+        }
+
+        :where(.chat-container) .agent-todo-panel-container.soai-dropdown-menu {
+            top: calc(var(--chat-conversation-header-rendered-offset) + var(--chat-floating-surface-inset));
+            inset-inline-start: auto;
+            inset-inline-end: calc(var(--ui-scrollbar-inline-size) + var(--chat-floating-surface-inset) + var(--chat-minimap-occupied-inline-size));
+            width: max(calc(var(--space-1) * 0), calc(min(var(--layout-chat-plan-menu-width), calc(100% - var(--ui-scrollbar-inline-size) - (var(--chat-floating-surface-inset) * 2))) - var(--chat-minimap-occupied-inline-size)));
+            max-height: min(calc(var(--title-bar-min-height) + var(--layout-chat-plan-menu-max-height)), calc(100% - var(--chat-conversation-header-extent) - (var(--chat-floating-surface-inset) * 2)));
+            opacity: 1;
+            transform: none;
+            transition:
+                --chat-conversation-header-rendered-inset var(--chat-sidebar-dock-motion),
+                inset-inline-end var(--header-fold-duration) var(--header-fold-easing),
+                width var(--header-fold-duration) var(--header-fold-easing);
+        }
+
+        :where(.chat-container) .agent-todo-panel--menu .agent-todo-panel-body {
+            height: auto;
+            flex: 0 1 auto;
+            border-block-width: 0;
+            max-height: var(--layout-chat-plan-menu-max-height);
+            overflow-wrap: anywhere;
+        }
+
+        :where(.chat-container) .agent-todo-panel--menu .agent-todo-item {
+            grid-template-columns: auto minmax(0, 1fr);
+            align-items: start;
+        }
+
+        :where(.chat-container) .agent-todo-panel--menu .agent-todo-item-led {
+            margin-block-start: calc((1lh - var(--status-led-size)) / 2);
+        }
+    }
+}

@@ -1,6 +1,7 @@
 /* SoAI - Shared UI notifications service [frontend/assets/ts/core/ui/notifications/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { refreshToastNotificationInteractivity } from '@core/ui/notifications/toastNotificationInteractions.ts';
 import { dom } from '@core/dom/dom.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
@@ -16,6 +17,8 @@ const { now } = Date;
 let notificationContainer: HTMLElement | null = null;
 let notificationPreferencesCache: NotificationPreferences | null = null;
 const recentNotifications: Map<string, number> = new Map();
+const presentedNotificationIdentities = new Set<string>();
+const MAX_PRESENTED_NOTIFICATION_IDENTITIES = 1024;
 
 const isNotificationStoragePreferences = <T>(value: T): value is T & NotificationStoragePreferences => isPlainObject(value) && hasFunctionProperty(value, 'getNotificationDuration');
 
@@ -60,6 +63,16 @@ const getNotificationContainer = (): HTMLElement => {
         if (!existingContainer) {
             dom.appendChild(body, notificationContainer);
         }
+        let previousWidth = created.clientWidth;
+        const resizeObserver = new ResizeObserver(() => {
+            const width = created.clientWidth;
+            if (width === previousWidth) return;
+            previousWidth = width;
+            for (const notification of created.children) {
+                if (notification instanceof HTMLElement && !isNotificationDismissed(notification)) refreshToastNotificationInteractivity(notification);
+            }
+        });
+        resizeObserver.observe(created);
     }
     return notificationContainer;
 };
@@ -100,6 +113,17 @@ const rememberRecentNotification = (message: string, type: NotificationType): vo
     }
 };
 
+const hasPresentedNotificationIdentity = (identity: string): boolean => presentedNotificationIdentities.has(identity);
+
+const rememberNotificationIdentity = (identity: string): void => {
+    if (!identity) return;
+    presentedNotificationIdentities.add(identity);
+    if (presentedNotificationIdentities.size > MAX_PRESENTED_NOTIFICATION_IDENTITIES) {
+        const oldest = presentedNotificationIdentities.values().next().value;
+        if (oldest !== undefined) presentedNotificationIdentities.delete(oldest);
+    }
+};
+
 const resolveNotificationSoundEffect = (type: NotificationType): SoundEffectName => {
     if (type === 'warning') {
         return 'notificationWarning';
@@ -119,4 +143,4 @@ const playNotificationSound = (type: NotificationType = 'info'): void => {
     }
 };
 
-export { findRecentNotification, getNotificationContainer, isNotificationDismissed, isNotificationType, playNotificationSound, rememberRecentNotification, resolveNotificationDurationMs };
+export { hasPresentedNotificationIdentity, rememberNotificationIdentity, findRecentNotification, getNotificationContainer, isNotificationDismissed, isNotificationType, playNotificationSound, rememberRecentNotification, resolveNotificationDurationMs };

@@ -95,7 +95,5 @@ const FRONTEND_TELEMETRY_ROW_CONFIG: readonly FrontendTelemetryRowConfig[] = Obj
     }
 ]);
 
-const CHART_FONT = '14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
-
-export { METRIC_TYPE_OPTIONS, FRONTEND_TELEMETRY_ROW_CONFIG, CHART_FONT };
+export { METRIC_TYPE_OPTIONS, FRONTEND_TELEMETRY_ROW_CONFIG };
 export type { MetricTypeOption, FrontendTelemetryRowConfig };

@@ -113,6 +113,7 @@ class LicensingWizardRepositoryProtocol(Protocol):
         retire_active_entitlement: bool,
         changed_at_ms: int,
         actor_user_id: int,
+        controlling_license_fingerprint: str,
     ) -> LicensingWizardDraft: ...
 
     async def begin_wizard_access(

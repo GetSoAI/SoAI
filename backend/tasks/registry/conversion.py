@@ -3,14 +3,21 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import StateError, ValidationError
+from core.studio.accepted_parameters import require_accepted_image_parameters
+from core.studio.execution_policy import resolve_task_image_budget
+from core.studio.image_terminal_result import ImageTerminalResult
+from core.studio.rejected_record import ImageRecordRejection
+from core.studio.task_metadata import has_image_task_metadata, validate_image_execution_policy
 from core.tasks.cancellation_ids import require_cancellation_id
 from core.tasks.enums import TaskStatus
 from core.tasks.orchestration_context import OrchestrationContext
 from core.tasks.task import Task
 from core.tasks.type_catalog import TaskTypeCatalog, is_orchestrated_inference_task_type
+from core.timing.epoch import epoch_ms
 from core.types.dict import freeze_json_dict
 from core.types.json_value import copy_json_value
 from core.types.pydantic_json_value import coerce_to_pydantic_json_dict
@@ -126,10 +133,33 @@ def task_from_row(task_catalog: TaskTypeCatalog, row: JSONDict) -> Task:
             )
         ),
     )
+    if "translation_record_rejected" in task.metadata:
+        if (
+            task.status is not TaskStatus.FAILED
+            or task.metadata["translation_record_rejected"] is not True
+        ):
+            raise StateError("Rejected translation work must retain its failed historical outcome.")
+        return task
     orchestration_state = row.get("orchestration_state")
+    if "image_record_rejected" in task.metadata:
+        if (
+            task.metadata["image_record_rejected"] is not True
+            or task.status is not TaskStatus.FAILED
+        ):
+            raise StateError("Rejected image work must retain its failed historical outcome.")
+        ImageRecordRejection.from_dict(task.result)
+        return task
+    if has_image_task_metadata(task.metadata) and not is_orchestrated_inference_task_type(
+        task.task_type
+    ):
+        raise StateError("Accepted image work has an invalid task type.", operation=OPERATION)
     if is_orchestrated_inference_task_type(task.task_type):
         if not isinstance(orchestration_state, dict) or not orchestration_state:
             if task.status.is_terminal():
+                if has_image_task_metadata(task.metadata):
+                    terminal = ImageTerminalResult.from_dict(task.result)
+                    validate_image_execution_policy(task.metadata, terminal.execution)
+                    task = replace(task, _snapshot_tracking_id=terminal.tracking_id)
                 return task
             raise StateError(
                 "Persisted orchestrated task is missing orchestration_state.",
@@ -140,4 +170,35 @@ def task_from_row(task_catalog: TaskTypeCatalog, row: JSONDict) -> Task:
             OrchestrationContext.from_persisted_dict(orchestration_state),
             mark_updated=False,
         )
+        if (
+            has_image_task_metadata(task.metadata)
+            and task.require_orchestration_context().image_execution is None
+        ):
+            raise StateError(
+                "Accepted image work is missing its execution record.",
+                operation=OPERATION,
+                details={"task_id": task.task_id},
+            )
+        execution = task.require_orchestration_context().image_execution
+        if execution is not None:
+            validate_image_execution_policy(task.metadata, execution)
+            if not task.status.is_terminal():
+                require_accepted_image_parameters(task.require_orchestration_context())
+                current_epoch_ms = epoch_ms()
+                budget = resolve_task_image_budget(
+                    task, now_ms=max(current_epoch_ms, execution.clock_observed_at_ms)
+                )
+                context = task.require_orchestration_context()
+                task = task.with_orchestration_context(
+                    replace(
+                        context,
+                        execution_budget=(
+                            replace(budget, generation=context.execution_generation)
+                            if budget is not None
+                            and current_epoch_ms >= execution.clock_observed_at_ms
+                            else None
+                        ),
+                    ),
+                    mark_updated=False,
+                )
     return task

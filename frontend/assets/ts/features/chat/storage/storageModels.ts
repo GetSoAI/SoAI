@@ -131,6 +131,4 @@ type ArchivedConversationsPage = {
     nextCursor: ArchivedConversationsCursor | null;
 };
 
-type BackendConversation = Conversation;
-
-export type { ArchivedConversationSummary, ArchivedConversationsCursor, ArchivedConversationsPage, ChatParameters, ChatStorageMessageRecord, Conversation, BackendConversation, ConversationHistoryState, ConversationMessageRange, ConversationRunningActivitySnapshot, LoadConversationMessagesOptions, MessageCursor, MessageWindowBackgroundDirection, MessageWindowDirection, RunningActivityTargetSnapshot };
+export type { ArchivedConversationSummary, ArchivedConversationsCursor, ArchivedConversationsPage, ChatParameters, ChatStorageMessageRecord, Conversation, ConversationHistoryState, ConversationMessageRange, ConversationRunningActivitySnapshot, LoadConversationMessagesOptions, MessageCursor, MessageWindowBackgroundDirection, MessageWindowDirection, RunningActivityTargetSnapshot };

@@ -6,7 +6,6 @@
         --searchbar-border: var(--text-field-border-base);
         --searchbar-shadow-focus: none;
         --searchbar-bg-disabled: var(--searchbar-bg);
-        --searchbar-font-size: var(--font-size-sm);
         --searchbar-padding-block: var(--control-padding-block);
         --searchbar-padding-inline: var(--control-padding-inline);
         --searchbar-padding-inline-end: var(--space-10);
@@ -19,7 +18,6 @@
         --searchbar-backdrop: var(--glass-blur-base);
         --searchbar-bg-disabled: var(--text-field-bg-disabled);
         --searchbar-height: var(--control-height-lg);
-        --searchbar-font-size: var(--font-size-sm);
         --searchbar-padding-block: var(--control-padding-block-lg);
         --searchbar-padding-inline: var(--space-35);
         --searchbar-padding-inline-end: var(--space-12);
@@ -41,10 +39,6 @@
         .searchbar-container.wide {
             min-width: auto;
             width: 100%;
-        }
-
-        .searchbar-container {
-            --searchbar-font-size: var(--font-size-base);
         }
 
         .page-header .searchbar-container--control {

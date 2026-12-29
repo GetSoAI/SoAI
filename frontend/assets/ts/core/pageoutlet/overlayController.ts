@@ -1,14 +1,14 @@
 /* SoAI - Shared page outlet overlay controller [frontend/assets/ts/core/pageoutlet/overlayController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { resolve } from '@core/dom/dom.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
-import { applyPageOutletErrorState } from '@core/pageoutlet/actions.ts';
-import { createOverlayElements, setPageOutletState } from '@core/pageoutlet/dom.ts';
+import { resolveErrorState } from '@core/pageoutlet/actions.ts';
+import { PAGE_OUTLET_DELAYED_LOADING_CLASS, createOverlayElements, requirePageOutletContainer, setPageOutletState } from '@core/pageoutlet/dom.ts';
 import type { PageOutletOverlayElements, PageOutletRetryHandler, PageOutletStateOptions } from '@core/pageoutlet/types.ts';
-import { isFunction, isHTMLElement, isString } from '@core/typeGuards.ts';
+import { isFunction, isString } from '@core/typeGuards.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { SpinnerTrailRenderer } from '@core/pageoutlet/spinner/SpinnerTrailRenderer.ts';
+import { isPresenceExiting } from '@core/animations/presence/public.ts';
 
 class PageOutletOverlayController {
     #resources: ResourceTracker;
@@ -42,43 +42,43 @@ class PageOutletOverlayController {
 
     setSkeleton(route: string): void {
         if (!isString(route) || !route.trim()) throw new Error('PageOutlet skeleton requires a route identifier');
-        this.#requireContainer().dataset['routeSkeleton'] = route.trim();
+        requirePageOutletContainer(this.#container).dataset['routeSkeleton'] = route.trim();
         this.setState('loading', { label: i18n.t('pageOutlet.loading') });
     }
 
     applyErrorState(error: Error): void {
-        applyPageOutletErrorState(error, (state, options) => this.setState(state, options));
+        const state = resolveErrorState(error);
+        const current = this.#settledState.options;
+        if (this.#state === 'error' && current.label === state.label && current.detail === state.detail) return;
+        this.setState('error', state);
     }
 
     restoreSettledState(): void {
         const { state, options } = this.#settledState;
+        if (this.#state === state) return;
         this.setState(state, options);
     }
 
-    setState(state: string, { label = null, detail = null, delayed = false }: PageOutletStateOptions = {}): void {
-        const container = this.#requireContainer();
+    setState(state: string, { label = null, detail = null, delayed = false, showLoadingOverlay = true }: PageOutletStateOptions = {}): void {
+        const container = requirePageOutletContainer(this.#container);
         this.#state = state;
         if (state !== 'loading') this.#settledState = { state, options: { label, detail, delayed } };
-        const overlayElements = this.#overlayElements;
-        const resolvedOverlay = setPageOutletState({
+        setPageOutletState({
             state,
             label,
             detail,
             delayed,
+            showLoadingOverlay,
             container,
-            overlayElements,
+            overlayElements: this.#overlayElements,
             ensureOverlay: () => this.#ensureOverlay(),
             hasRetryHandler: isFunction(this.#retryHandler)
         });
-        if (resolvedOverlay) {
-            this.#overlayElements = resolvedOverlay;
-        }
-        this.#spinnerRenderer?.setLoading(state === 'loading');
         this.#onStateChanged?.();
     }
 
     #ensureOverlay(): PageOutletOverlayElements {
-        const container = this.#requireContainer();
+        const container = requirePageOutletContainer(this.#container);
         const existing = this.#overlayElements;
         if (existing && existing.overlay.isConnected && existing.overlay.parentElement === container) {
             return existing;
@@ -97,19 +97,16 @@ class PageOutletOverlayController {
             this.#spinnerRenderer = null;
         }
         if (this.#spinnerWorkerUrl) {
-            const spinner = resolve('.page-outlet-overlay-spinner', overlayElements.overlay);
-            if (!isHTMLElement(spinner)) throw new Error('Page outlet loading spinner is required');
-            this.#spinnerRenderer = this.#resources.track(new SpinnerTrailRenderer(spinner, this.#spinnerWorkerUrl));
+            const renderer = this.#resources.track(new SpinnerTrailRenderer(overlayElements.spinner, this.#spinnerWorkerUrl));
+            const { overlay } = overlayElements;
+            overlayElements.setSpinnerActive = (active) => renderer.setLoading(active);
+            this.#resources.addEventListener(overlay, 'animationstart', (event) => {
+                if (event.target === overlay && overlay.classList.contains(PAGE_OUTLET_DELAYED_LOADING_CLASS) && !isPresenceExiting(overlay)) renderer.setLoading(true);
+            });
+            this.#spinnerRenderer = renderer;
         }
         this.#overlayElements = overlayElements;
         return overlayElements;
-    }
-
-    #requireContainer(): HTMLElement {
-        if (!this.#container) {
-            throw new Error('PageOutlet requires a container before creating the overlay');
-        }
-        return this.#container;
     }
 }
 

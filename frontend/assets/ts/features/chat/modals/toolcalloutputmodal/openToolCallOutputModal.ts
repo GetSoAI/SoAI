@@ -6,7 +6,7 @@ import { ensureError } from '@core/errors/coerce.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { requestWebSocketSnapshotPayload } from '@core/websocketclient/snapshotPayload.ts';
-import { decodeToolCallLiveEventsPage, serializeToolCallLiveEventsPageRequest, serializeToolCallSnapshotRequest, type ToolCallLiveEventsPage } from '@core/api/contracts/chatRealtimeSnapshotContracts.ts';
+import { decodeToolCallLiveEventsPage, serializeToolCallLiveEventsPageRequest, type ToolCallLiveEventsPage } from '@core/api/contracts/chatRealtimeSnapshotContracts.ts';
 import { escapeAttribute, escapeHtml } from '@core/security/textSanitizer.ts';
 import { requireRecord } from '@core/types/payloadRecordReaders.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
@@ -45,6 +45,7 @@ const openChatToolCallOutputModal = async (host: CopyActionDependencies & { read
 
     const modal = new ChatToolCallOutputModal({
         owner: host.owner,
+        outputIdentity: { conversationId: normalizedConversationId, callId: normalizedCallId, assistantTurnAtMs: assistantIdentity.assistantTurnTimestamp, modelVariantIndex: assistantIdentity.modelVariantIndex },
         escapeHtml: (value) => escapeHtml(value),
         escapeAttribute: (value) => escapeAttribute(value),
         runWithBoundary: (name, functionValue) => host.runWithBoundary(name, functionValue),
@@ -59,15 +60,7 @@ const openChatToolCallOutputModal = async (host: CopyActionDependencies & { read
     modal.showLoading();
     try {
         await host.runWithBoundary('chat:toolCallOutputModal', async () => {
-            const payload = await requestWebSocketSnapshotPayload(
-                'webui.chat.tool_calls.by_call_id',
-                serializeToolCallSnapshotRequest({
-                    conversationId: normalizedConversationId,
-                    callId: normalizedCallId,
-                    assistantTurnAtMs: assistantIdentity.assistantTurnTimestamp,
-                    modelVariantIndex: assistantIdentity.modelVariantIndex
-                })
-            );
+            const payload = await modal.loadSnapshot();
             const toolCall = requireRecord(payload, i18n.t('chat.toolCallOutputModal.invalidSnapshot'));
             toolCall['liveEventsPage'] = await loadLiveEventsPage(null);
             modal.showToolCall(toolCall);

@@ -6,7 +6,7 @@ import { errorHandler, type ErrorHandler } from '@core/errorHandler.ts';
 import { PageDisposal } from '@core/pagehost/disposal.ts';
 import { commitPreparedPageContainer, initializePreparedPage, createPreparedPageContainer, PageContainerRollbackError, prepareContainer, prepareInstance, resolveContainer, resolveDom, runCleanupMethods } from '@core/pagehost/actions.ts';
 import { isPageRegistry } from '@core/pagehost/guards.ts';
-import type { CleanupRunner, CurrentPageState, DestroyOptions, PageHostCancellation, PageHostCommitOptions, PageHostDomApi, PageHostOptions, PageHostPrepareOptions, PageInstance, PageMeta, PageRegistry, PreparedPageState, WhenReadyOptions, PageHostOwnership } from '@core/pagehost/types.ts';
+import type { CleanupRunner, CurrentPageState, DestroyOptions, PageHostCancellation, PageHostCommitOptions, PageHostDomApi, PageHostOptions, PageHostPrepareOptions, PageInstance, PageRegistry, PreparedPageState, WhenReadyOptions, PageHostOwnership } from '@core/pagehost/types.ts';
 import { runCleanupStepCollectingFailure, throwCollectedCleanupFailures } from '@core/lifecycle/cleanup.ts';
 import { isFunction, isHTMLElement } from '@core/typeGuards.ts';
 import { ensureError } from '@core/errors/coerce.ts';
@@ -326,4 +326,4 @@ class PageHost {
 }
 
 export { PageHost };
-export type { CleanupRunner, CurrentPageState, DestroyOptions, PageHostDomApi, PageHostOptions, PageInstance, PageMeta, PageRegistry, PreparedPageState, WhenReadyOptions };
+export type { CurrentPageState, PageInstance, PageRegistry, PreparedPageState };

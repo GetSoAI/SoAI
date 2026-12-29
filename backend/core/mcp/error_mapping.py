@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, TypedDict
 
 if TYPE_CHECKING:
+    from core.errors.payload import ErrorPublicPayload
     from core.types.json import JSONValue
 
 __all__ = (
@@ -40,7 +41,11 @@ def project_mcp_error_fields(
     code: int,
     message: str,
     data: JSONValue | None,
+    *,
+    public_error: ErrorPublicPayload | None = None,
 ) -> tuple[str, JSONValue | None]:
+    if public_error is not None:
+        return public_error.message, public_error.to_dict()
     match int(code):
         case -32700 | -32600 | -32601 | -32602:
             return message, data
@@ -54,9 +59,9 @@ def project_mcp_tool_error_fields(
     code: int,
     message: str,
     data: JSONValue | None,
+    *,
+    public_error: ErrorPublicPayload | None = None,
 ) -> tuple[str, JSONValue | None]:
-    match int(code):
-        case -32603:
-            return message, data
-        case _:
-            return project_mcp_error_fields(code, message, data)
+    if int(code) == -32603 and public_error is None:
+        return message, data
+    return project_mcp_error_fields(code, message, data, public_error=public_error)

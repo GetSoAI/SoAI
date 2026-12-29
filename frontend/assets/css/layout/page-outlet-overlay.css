@@ -2,7 +2,33 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer layout {
+    .session-transition {
+        position: fixed;
+        inset: 0;
+        z-index: var(--z-overlay);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-4);
+        padding: var(--space-8);
+        color: var(--text-primary);
+        text-align: center;
+        pointer-events: none;
+    }
+
+    .session-transition.is-error {
+        background: var(--glass-underlay-surface);
+        pointer-events: auto;
+    }
+
     .page-outlet-overlay {
+        --presence-scale-from: 1;
+        --presence-opacity-from: 0;
+        --presence-blur-from: 0;
+        --presence-translate-from: 0;
+        --presence-enter-duration: var(--duration-250);
+        --presence-exit-duration: var(--duration-250);
         position: absolute;
         inset: 0;
         display: flex;
@@ -10,21 +36,24 @@
         justify-content: center;
         padding: var(--space-8);
         pointer-events: none;
-        opacity: 0;
-        transition:
-            opacity var(--duration-250) var(--ease-in-out),
-            transform var(--duration-250) var(--ease-in-out);
         z-index: var(--z-overlay);
     }
 
-    .page-outlet-overlay.is-loading,
+    .page-outlet-overlay.is-loading {
+        pointer-events: auto;
+        opacity: 1;
+        inline-size: fit-content;
+        block-size: fit-content;
+        margin: auto;
+    }
+
     .page-outlet-overlay.is-error {
         pointer-events: auto;
         opacity: 1;
     }
 
-    .page-outlet-overlay:is(.is-loading) {
-        transition: opacity var(--duration-1000) var(--ease-in-out);
+    .page-outlet-overlay[data-presence-state='exiting'] {
+        pointer-events: none;
     }
 
     .page-outlet-overlay.is-loading.is-loading-delayed {
@@ -78,6 +107,11 @@
         animation: effect-fade-enter var(--duration-1000) var(--ease-in-out) forwards;
     }
 
+    .page-outlet-overlay-spinner::after {
+        inset: -25%;
+        background-image: var(--soai-spinner-trail);
+    }
+
     .page-outlet-spinner-trail {
         position: absolute;
         inset: 0;
@@ -95,31 +129,22 @@
         box-sizing: content-box;
         padding: var(--border-width-1);
         margin: calc(var(--border-width-1) * -1);
+        background-color: var(--soai-spinner-track-color);
+        mask-image: var(--soai-spinner-ring-mask);
         mask-size: calc(100% - var(--border-width-1) * 2) calc(100% - var(--border-width-1) * 2);
         mask-position: center;
         mask-repeat: no-repeat;
     }
 
-    @media (resolution < 1dppx) {
-        .page-outlet-overlay-spinner {
-            --motion-essential-duration: var(--spinner-duration-800), 0ms;
-            animation:
-                spin var(--spinner-duration-800) var(--ease-linear) infinite,
-                effect-fade-enter var(--duration-1000) var(--ease-in-out) forwards;
-        }
-
-        .page-outlet-overlay-spinner[data-spinner-renderer='gpu'] {
-            --motion-essential-duration: 0ms;
-            background-image: none;
-            animation: effect-fade-enter var(--duration-1000) var(--ease-in-out) forwards;
-        }
+    .page-outlet-overlay-spinner:not([data-spinner-renderer='gpu']) .page-outlet-spinner-trail {
+        visibility: hidden;
     }
 
     .page-outlet-overlay-label {
         margin: 0;
-        font-size: var(--font-size-135);
+        font-size: var(--font-size-body);
         font-weight: 400;
-        color: var(--text-primary);
+        color: var(--text-secondary);
     }
 
     .page-outlet-overlay-detail {
@@ -163,7 +188,16 @@
         display: none;
     }
 
+    .page-outlet-overlay.is-error .page-outlet-overlay-label {
+        font-size: var(--font-size-135);
+        color: var(--status-error-text);
+    }
+
     .page-outlet-overlay.is-error .page-outlet-overlay-spinner {
         display: none;
+    }
+
+    body:has(> .session-transition:not(.is-error)) .page-outlet-overlay.is-loading {
+        visibility: hidden;
     }
 }

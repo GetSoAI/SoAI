@@ -24,6 +24,7 @@ from features.assistant_timeline.activity_status_sets import (
 from features.assistant_timeline.activity_timing import (
     resolve_activity_running_duration_ms,
 )
+from features.assistant_timeline.loading_activity import mark_loading_completed_if_running_locked
 from features.assistant_timeline.models import AssistantTimelineRuntime
 from features.assistant_timeline.processing_activity_support import (
     PROCESSING_IDLE_THRESHOLD_MS,
@@ -38,6 +39,7 @@ from features.assistant_timeline.publish import (
     publish_chat_stream_event_locked,
     run_attach_guarded_publish_loop,
 )
+from features.assistant_timeline.token_delivery import publish_token_rate_if_due
 
 if TYPE_CHECKING:
     from core.events.protocols import EventBusProtocol
@@ -130,8 +132,19 @@ def start_processing_activity_ticker(
     flush_pending_text_locked: Callable[[], Awaitable[bool]],
 ) -> asyncio.Task[None]:
     async def locked_step() -> None:
+        publish_token_rate_if_due(runtime, event_bus)
         if not can_start_timeline_activity(runtime):
             return
+        if (
+            runtime.agent_tool_events_authoritative
+            and runtime.usage_preview_last_token_at_ms is not None
+            and runtime.loading_activity.status == TIMELINE_ACTIVITY_STATUS_RUNNING
+        ):
+            await mark_loading_completed_if_running_locked(
+                runtime=runtime, event_bus=event_bus, database_messages=database_messages
+            )
+            if not can_start_timeline_activity(runtime):
+                return
         status = runtime.processing_activity.status
         if status == TIMELINE_ACTIVITY_STATUS_RUNNING:
             return

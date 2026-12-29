@@ -1,11 +1,15 @@
 /* SoAI - Shared page outlet DOM contracts [frontend/assets/ts/core/pageoutlet/dom.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { exitWithPresence, isPresenceExiting, setPresenceHidden } from '@core/animations/presence/public.ts';
+import { getComputedStyleStrict } from '@core/environment/public.ts';
 import { dom, resolve } from '@core/dom/dom.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { isHTMLElement, isString } from '@core/typeGuards.ts';
 import { setAriaBusy } from '@core/ui/controls/ariaBusy.ts';
 import type { PageOutletOverlayElements, PageOutletStateOptions } from '@core/pageoutlet/types.ts';
+
+const PAGE_OUTLET_DELAYED_LOADING_CLASS = 'is-loading-delayed';
 
 const resolveContainer = (target: HTMLElement | string): HTMLElement => {
     if (isHTMLElement(target)) {
@@ -44,13 +48,17 @@ const requirePageOutletContainer = (container: HTMLElement | null): HTMLElement 
 const createOverlayElements = (container: HTMLElement, overlayAddRetryListener: (button: HTMLButtonElement) => void): PageOutletOverlayElements => {
     const doc = container.ownerDocument ?? dom.getDocument();
     const overlay = doc.createElement('div');
-    overlay.className = 'page-outlet-overlay u-hidden';
+    overlay.className = 'page-outlet-overlay';
+    overlay.setAttribute('data-presence', '');
+    overlay.setAttribute('data-presence-atomic', '');
+    overlay.setAttribute('data-presence-visual-only', '');
     overlay.dataset['pageOutletSlot'] = 'overlay';
     overlay.setAttribute('aria-live', 'polite');
     overlay.hidden = true;
 
     const panel = doc.createElement('div');
     panel.className = 'page-outlet-overlay-panel';
+    panel.setAttribute('data-presence-morph', '');
 
     const spinner = doc.createElement('div');
     spinner.className = 'page-outlet-overlay-spinner';
@@ -75,18 +83,18 @@ const createOverlayElements = (container: HTMLElement, overlayAddRetryListener: 
 
     return {
         overlay,
+        spinner,
         overlayLabel: label,
         overlayDetail: detail,
         overlayAction: action
     };
 };
 
-const showOverlay = (overlayElements: PageOutletOverlayElements, mode: string, label: string | null, detail: string | null, showRetryAction: boolean, delayed: boolean): void => {
+const showOverlay = (overlayElements: PageOutletOverlayElements, mode: 'loading' | 'error', label: string | null, detail: string | null, showRetryAction: boolean, delayed: boolean): void => {
     const { overlay, overlayLabel, overlayDetail, overlayAction } = overlayElements;
-    overlay.hidden = false;
-    overlay.classList.remove('u-hidden', 'is-error', 'is-loading', 'is-loading-delayed');
+    overlay.classList.remove('u-hidden', 'is-error', 'is-loading', PAGE_OUTLET_DELAYED_LOADING_CLASS);
     overlay.classList.add(mode === 'error' ? 'is-error' : 'is-loading');
-    overlay.classList.toggle('is-loading-delayed', mode === 'loading' && delayed);
+    overlay.classList.toggle(PAGE_OUTLET_DELAYED_LOADING_CLASS, mode === 'loading' && delayed);
     setAriaBusy(overlay, mode === 'loading');
     overlayLabel.textContent = label ?? '';
     overlayDetail.textContent = mode === 'error' ? (detail ?? '') : '';
@@ -101,6 +109,8 @@ const showOverlay = (overlayElements: PageOutletOverlayElements, mode: string, l
     if (showRetryAction) {
         overlayAction.textContent = i18n.t('pageOutlet.retry');
     }
+    setPresenceHidden(overlay, false, { animate: !delayed, visualOnly: true });
+    overlayElements.setSpinnerActive?.(mode === 'loading' && !delayed);
 };
 
 const hideOverlay = (overlayElements: PageOutletOverlayElements | null): void => {
@@ -108,15 +118,25 @@ const hideOverlay = (overlayElements: PageOutletOverlayElements | null): void =>
         return;
     }
     const { overlay, overlayLabel, overlayDetail, overlayAction } = overlayElements;
-    overlay.classList.remove('is-error', 'is-loading', 'is-loading-delayed');
-    overlay.hidden = true;
-    overlay.classList.add('u-hidden');
-    overlayLabel.textContent = '';
-    overlayDetail.textContent = '';
-    overlayDetail.classList.remove('form-disclaimer', 'form-disclaimer-error');
-    overlayAction.textContent = '';
-    overlayAction.hidden = true;
-    overlayAction.classList.add('u-hidden');
+    if (overlay.hidden || isPresenceExiting(overlay)) return;
+    const opacity = Number.parseFloat(getComputedStyleStrict(overlay).opacity);
+    exitWithPresence(
+        overlay,
+        null,
+        () => {
+            overlay.classList.remove('is-error', 'is-loading', PAGE_OUTLET_DELAYED_LOADING_CLASS);
+            overlay.hidden = true;
+            overlayElements.setSpinnerActive?.(false);
+            overlay.classList.add('u-hidden');
+            overlayLabel.textContent = '';
+            overlayDetail.textContent = '';
+            overlayDetail.classList.remove('form-disclaimer', 'form-disclaimer-error');
+            overlayAction.textContent = '';
+            overlayAction.hidden = true;
+            overlayAction.classList.add('u-hidden');
+        },
+        Number.isFinite(opacity) ? { fromOpacity: opacity } : {}
+    );
 };
 
 interface PageOutletDomStateOptions extends PageOutletStateOptions {
@@ -127,30 +147,26 @@ interface PageOutletDomStateOptions extends PageOutletStateOptions {
     hasRetryHandler: boolean;
 }
 
-const setPageOutletState = ({ state, label = null, detail = null, delayed = false, container, overlayElements, ensureOverlay, hasRetryHandler }: PageOutletDomStateOptions): PageOutletOverlayElements | null => {
+const setPageOutletState = ({ state, label = null, detail = null, delayed = false, showLoadingOverlay = true, container, overlayElements, ensureOverlay, hasRetryHandler }: PageOutletDomStateOptions): void => {
     if (state && state !== 'ready') {
         container.dataset['pageOutletState'] = state;
     } else {
         delete container.dataset['pageOutletState'];
     }
 
-    if (state === 'loading') {
-        setAriaBusy(container, true);
-        const resolvedOverlay = ensureOverlay();
-        showOverlay(resolvedOverlay, 'loading', label, detail, false, delayed);
-        return resolvedOverlay;
+    setAriaBusy(container, state === 'loading');
+    if (state === 'loading' && showLoadingOverlay) {
+        showOverlay(ensureOverlay(), 'loading', label, detail, false, delayed);
+        return;
     }
 
-    setAriaBusy(container, false);
     if (state === 'error') {
-        const resolvedOverlay = ensureOverlay();
-        showOverlay(resolvedOverlay, 'error', label, detail, hasRetryHandler, false);
-        return resolvedOverlay;
+        showOverlay(ensureOverlay(), 'error', label, detail, hasRetryHandler, false);
+        return;
     }
 
     delete container.dataset['routeSkeleton'];
     hideOverlay(overlayElements);
-    return overlayElements;
 };
 
-export { createOverlayElements, hideOverlay, requirePageOutletContainer, resolveContainer, setPageOutletState, showOverlay };
+export { createOverlayElements, hideOverlay, requirePageOutletContainer, resolveContainer, setPageOutletState, showOverlay, PAGE_OUTLET_DELAYED_LOADING_CLASS };

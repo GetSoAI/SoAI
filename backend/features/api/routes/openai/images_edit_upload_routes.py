@@ -16,6 +16,7 @@ from core.events.types_models_requests import (
     ImageEditJsonRequestReceived,
     ImageEditRequestReceived,
 )
+from core.media.image_contracts import image_runtime_extension_fields
 from core.openai.openai_current_media import IMAGES_EDITS_CREATE_MULTIPART_FIELDS
 from core.validation.http_headers import content_type_is_json
 from features.api.routes.openai.image_upload_payloads import (
@@ -23,6 +24,9 @@ from features.api.routes.openai.image_upload_payloads import (
 )
 from features.api.routes.openai.image_upload_quota_lifecycle import (
     make_upload_dispatch_error_handlers,
+)
+from features.api.routes.openai.images_request_validation import (
+    preprocess_openai_image_edit_request_json,
 )
 from features.api.routes.openai.inference_dispatch import (
     handle_generic_inference_endpoint,
@@ -74,6 +78,7 @@ def register_routes(routers: ApiRouters) -> None:
                 "requests_total_image_edits",
                 payload,
                 ("image_edits",),
+                request_json_preprocessor=preprocess_openai_image_edit_request_json,
             )
         max_upload_bytes = resolve_upload_limit_bytes(
             api_context.dependencies.config,
@@ -111,7 +116,8 @@ def register_routes(routers: ApiRouters) -> None:
             audit_target="image_edit",
             operation="images.edits",
             required_fields=frozenset({"prompt"}),
-            allowed_fields=IMAGES_EDITS_CREATE_MULTIPART_FIELDS - {"image", "mask"},
+            allowed_fields=(IMAGES_EDITS_CREATE_MULTIPART_FIELDS | image_runtime_extension_fields())
+            - {"image", "mask"},
             required_file_fields=frozenset({"image", "image[]"}),
             allowed_file_fields=frozenset({"image", "image[]", "mask"}),
             allow_multiple_files=True,

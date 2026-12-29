@@ -3,89 +3,70 @@
 
 @layer utilities {
     .checkerboard-light {
+        --checkerboard-surface-lighting: var(--surface-raised-background);
         --checkerboard-surface: var(--alternating-grey-light);
-        background: var(--checkerboard-surface);
+        background: var(--checkerboard-surface-lighting), var(--checkerboard-surface);
     }
 
     .checkerboard-dark {
         --checkerboard-surface: var(--alternating-grey-dark);
-        background: var(--checkerboard-surface);
+        --checkerboard-surface-lighting: var(--surface-raised-background);
+        background: var(--checkerboard-surface-lighting), var(--checkerboard-surface);
     }
 
-    .log-message.checkerboard-light {
-        background-color: var(--alternating-grey-light);
+    .page-header-stats-summary :is(.checkerboard-light, .checkerboard-dark) {
+        --checkerboard-surface: transparent;
+        --checkerboard-surface-lighting: none;
     }
 
-    .log-message.checkerboard-dark {
-        background-color: var(--alternating-grey-dark);
+    :is(table tbody tr, .header-notification-center .task-item):is(.checkerboard-light, .checkerboard-dark) {
+        --checkerboard-surface-lighting: none;
     }
 
-    .log-message:is(.checkerboard-light, .checkerboard-dark) {
-        background-image: linear-gradient(to bottom, color-mix(in srgb, var(--text-primary) 5%, transparent), transparent 62%);
+    :is(.ui-collection-card, .prompt-card, .gpu-control-panel, .hardware-resource-row):is(.checkerboard-light, .checkerboard-dark) {
+        --checkerboard-surface-lighting: var(--surface-panel-lighting);
+        background-clip: padding-box;
     }
 
-    .hardware-widget.checkerboard-light,
-    .gpu-control-panel.checkerboard-light,
-    .prompt-card.checkerboard-light,
-    .plugin-card.checkerboard-light,
-    .model-card.checkerboard-light,
-    .os-storage-device-card.checkerboard-light,
-    .os-network-device-card.checkerboard-light {
-        background: linear-gradient(180deg, color-mix(in srgb, var(--alternating-grey-light) 96%, var(--color-white) 4%) 0%, color-mix(in srgb, var(--alternating-grey-light) 98%, var(--color-white) 2%) 52%, var(--alternating-grey-light) 100%);
+    table tr:is(.checkerboard-light, .checkerboard-dark):hover {
+        background: var(--checkerboard-surface-lighting), var(--table-row-hover-background);
     }
 
-    .hardware-widget.checkerboard-dark,
-    .gpu-control-panel.checkerboard-dark,
-    .prompt-card.checkerboard-dark,
-    .plugin-card.checkerboard-dark,
-    .model-card.checkerboard-dark,
-    .os-storage-device-card.checkerboard-dark,
-    .os-network-device-card.checkerboard-dark {
-        background: linear-gradient(180deg, color-mix(in srgb, var(--alternating-grey-dark) 96%, var(--color-white) 4%) 0%, color-mix(in srgb, var(--alternating-grey-dark) 98%, var(--color-white) 2%) 52%, var(--alternating-grey-dark) 100%);
-    }
-
-    .prompt-color-surface:is(.checkerboard-light, .checkerboard-dark) {
-        --prompt-card-overlay-underlay: var(--checkerboard-surface);
+    .ui-color-surface:is(.checkerboard-light, .checkerboard-dark) {
+        --ui-color-surface-underlay: color-mix(in srgb, var(--checkerboard-surface), var(--surface-neutral-strong) var(--surface-user-tint-strength));
+        --ui-color-surface-lighting: var(--checkerboard-surface-lighting);
     }
 
     .search-item--card:is(.checkerboard-light, .checkerboard-dark):is(:hover, .search-item-hover) {
-        background: color-mix(in srgb, var(--glass-surface-interactive) var(--hover-layer-moderate-base), var(--hover-layer-mix-base) var(--hover-layer-moderate));
+        background-color: color-mix(in srgb, var(--glass-surface-interactive) var(--hover-layer-moderate-base), var(--hover-layer-mix-base) var(--hover-layer-moderate));
     }
 
-    .search-item--card:is(.checkerboard-light, .checkerboard-dark).is-selected {
-        background: var(--ui-tone-green-surface-selected);
+    :is(.search-item--card, .prompt-card):is(.checkerboard-light, .checkerboard-dark).is-selected {
+        background-color: var(--ui-tone-green-surface-selected);
     }
 
     .variant-check-entry:is(.checkerboard-light, .checkerboard-dark).variant-check-entry--selected {
-        background: color-mix(in srgb, var(--accent-primary) 9%, var(--checkerboard-surface));
+        background: var(--checkerboard-surface-lighting), color-mix(in srgb, var(--accent-primary) 9%, var(--checkerboard-surface));
     }
 
     .theme-dark .variant-check-entry:is(.checkerboard-light, .checkerboard-dark).variant-check-entry--selected {
-        background: color-mix(in srgb, var(--accent-primary) 18%, var(--checkerboard-surface));
+        background: var(--checkerboard-surface-lighting), color-mix(in srgb, var(--accent-primary) 18%, var(--checkerboard-surface));
     }
 
     :is(.rag-document-item, .chat-attach-draft-attachment-row):is(.checkerboard-light, .checkerboard-dark):is(:hover, :focus-within) {
-        background: var(--glass-surface-interactive-hover);
+        background: var(--checkerboard-surface-lighting), var(--glass-surface-interactive-hover);
     }
 
-    .automation-month-day.checkerboard-light,
-    .automation-automation-row.checkerboard-light,
-    .automation-window-run-item.checkerboard-light {
-        --automation-item-surface: color-mix(in srgb, var(--alternating-grey-light) 82%, var(--glass-surface-light));
+    :is(.automation-month-day, .automation-week-column, .automation-time-grid-canvas--day, .automation-automation-row, .automation-window-run-item):is(.checkerboard-light, .checkerboard-dark):not(.is-selected) {
+        --automation-item-surface: var(--checkerboard-surface);
+    }
+
+    :is(.automation-month-day, .automation-week-column, .automation-time-grid-canvas--day, .automation-automation-row, .automation-window-run-item):is(.checkerboard-light, .checkerboard-dark) {
         background-color: var(--automation-item-surface);
-        background-image: var(--automation-item-status-overlay), var(--automation-item-surface-background);
+        background-image: var(--automation-item-status-overlay), var(--checkerboard-surface-lighting);
     }
 
-    .automation-month-day.checkerboard-dark,
-    .automation-automation-row.checkerboard-dark,
-    .automation-window-run-item.checkerboard-dark {
-        --automation-item-surface: color-mix(in srgb, var(--alternating-grey-dark) 78%, var(--glass-surface-light));
-        background-color: var(--automation-item-surface);
-        background-image: var(--automation-item-status-overlay), var(--automation-item-surface-background);
-    }
-
-    .automation-week-header-day.checkerboard-light,
-    .automation-week-header-day.checkerboard-dark {
+    .automation-week-header-day.ui-variant-accent:is(.checkerboard-light, .checkerboard-dark) {
         background-color: var(--ui-button-bg);
     }
 
@@ -135,28 +116,5 @@
 
     .checkerboard-dark .ui-collection-card__body .ui-metric-badge.ui-metric-badge--secondary[data-status='INCOMPATIBLE'] {
         --ui-metric-badge-surface: color-mix(in srgb, var(--status-color) 8%, var(--alternating-grey-light));
-    }
-
-    .ui-page-header-stats__card.checkerboard-light {
-        background: var(--alternating-grey-light);
-    }
-
-    .ui-page-header-stats__card.checkerboard-dark {
-        background: var(--alternating-grey-dark);
-        box-shadow: none;
-    }
-
-    .ui-page-header-stats__card.checkerboard-light .ui-round-button--settings {
-        --ui-round-button-surface: var(--control-round-button-modal-close-bg);
-        --ui-round-button-surface-hover: var(--control-round-button-modal-close-bg-hover);
-    }
-
-    .ui-mini-stat-strip__card.checkerboard-light {
-        background: var(--alternating-grey-light);
-    }
-
-    .ui-mini-stat-strip__card.checkerboard-dark {
-        background: var(--alternating-grey-dark);
-        box-shadow: none;
     }
 }

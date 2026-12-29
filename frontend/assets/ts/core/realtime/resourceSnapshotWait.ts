@@ -1,6 +1,7 @@
 /* SoAI - Shared realtime resource snapshot wait [frontend/assets/ts/core/realtime/resourceSnapshotWait.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { createAbortError, raceWithAbortSignal, throwIfAborted } from '@core/errors/abort.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { withTimeout } from '@core/primitives/withTimeout.ts';
@@ -23,7 +24,8 @@ const unwrapResourceSnapshotValue = (snapshot: JsonValue | ResourceSnapshot | nu
     return isJsonValue(snapshot) ? snapshot : null;
 };
 
-const waitForResourceSnapshot = async <T>(inputArguments: { host: ResourceSnapshotWaitHost<T>; resourceName: string; timeoutMs: number; timeoutMessage: string; logContext: string; logMetadata?: Record<string, JsonValue | null | undefined> | undefined }): Promise<T> => {
+const waitForResourceSnapshot = async <T>(inputArguments: { host: ResourceSnapshotWaitHost<T>; signal?: AbortSignal | null; resourceName: string; timeoutMs: number; timeoutMessage: string; logContext: string; logMetadata?: Record<string, JsonValue | null | undefined> | undefined }): Promise<T> => {
+    throwIfAborted(inputArguments.signal);
     const direct = inputArguments.host.extract(unwrapResourceSnapshotValue(inputArguments.host.getResource(inputArguments.resourceName)));
     if (direct !== null) {
         return direct;
@@ -86,12 +88,14 @@ const waitForResourceSnapshot = async <T>(inputArguments: { host: ResourceSnapsh
     }
 
     try {
-        return await withTimeout(deferred.promise, {
+        const waiting = withTimeout(deferred.promise, {
             timeoutMs: inputArguments.timeoutMs,
             timeoutMessage: inputArguments.timeoutMessage
         });
+        return await (inputArguments.signal ? raceWithAbortSignal(waiting, inputArguments.signal) : waiting);
     } finally {
         cleanup();
+        deferred.reject(createAbortError());
     }
 };
 

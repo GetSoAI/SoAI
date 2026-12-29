@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import override
 
@@ -43,9 +43,6 @@ LOGGER_NAME = "SoAI.features.api.openai_stream_binary_request_stream"
 OPERATION = "api_streaming.prepare_binary_stream_payload"
 
 
-_EMPTY_BINARY_CHUNKS: tuple[bytes, ...] = ()
-
-
 @dataclass(frozen=True, slots=True)
 class BinaryStreamPreparation:
     stream: AsyncGenerator[bytes] | None
@@ -53,6 +50,16 @@ class BinaryStreamPreparation:
     error_message: str | None = None
     error_type: str | None = None
     public_error: ErrorPublicPayload | None = None
+    first_chunk: bytes = b""
+    close_source: Callable[[], Awaitable[None]] | None = None
+
+    async def aclose(self) -> None:
+        try:
+            if self.stream is not None:
+                await self.stream.aclose()
+        finally:
+            if self.close_source is not None:
+                await self.close_source()
 
 
 class BinaryStreamRuntimeFailure(Exception):
@@ -117,9 +124,9 @@ def _raise_binary_contract_violation(*, event_name: str, trace_id: str | None) -
     raise BinaryStreamRuntimeFailure("Binary stream contract violation.", "server_error")
 
 
-async def _iter_empty_binary_stream() -> AsyncGenerator[bytes]:
-    for chunk in _EMPTY_BINARY_CHUNKS:
-        yield chunk
+async def _iter_binary_prefix(prefix: bytes) -> AsyncGenerator[bytes]:
+    if prefix:
+        yield prefix
 
 
 async def _iter_binary_stream_chunks(
@@ -190,6 +197,7 @@ async def prepare_binary_stream_payload(
     context: RequestContext,
     *,
     trace_id: str | None = None,
+    minimum_prefix_bytes: int = 0,
 ) -> BinaryStreamPreparation:
     logger = get_logger(LOGGER_NAME)
     classified_iter = iter_classified_stream_events(
@@ -199,6 +207,7 @@ async def prepare_binary_stream_payload(
         publish_cancel_command=True,
         close_on_timeout=True,
     )
+    prefix = b""
     try:
         async for classified in classified_iter:
             if isinstance(classified, StreamKeepalive):
@@ -214,16 +223,25 @@ async def prepare_binary_stream_payload(
                     logger.warning("[%s] %s", trace_id, message)
                     await classified_iter.aclose()
                     return _build_binary_stream_error(500, message, "server_error")
+                if minimum_prefix_bytes:
+                    chunk_bytes = prefix + chunk_bytes
+                    if len(chunk_bytes) < minimum_prefix_bytes:
+                        prefix = chunk_bytes
+                        continue
                 return BinaryStreamPreparation(
                     stream=_iter_binary_stream_chunks(
                         classified_iter,
                         first_chunk=chunk_bytes,
                         trace_id=trace_id,
                     ),
+                    first_chunk=chunk_bytes,
+                    close_source=classified_iter.aclose,
                 )
             if isinstance(event, StreamEndEvent):
                 await classified_iter.aclose()
-                return BinaryStreamPreparation(stream=_iter_empty_binary_stream())
+                return BinaryStreamPreparation(
+                    stream=_iter_binary_prefix(prefix), first_chunk=prefix
+                )
             if isinstance(event, InferenceResultEvent):
                 await classified_iter.aclose()
                 return _build_binary_contract_violation(
@@ -241,7 +259,9 @@ async def prepare_binary_stream_payload(
             if isinstance(event, TaskCompleteEvent):
                 await classified_iter.aclose()
                 if event.success:
-                    return BinaryStreamPreparation(stream=_iter_empty_binary_stream())
+                    return BinaryStreamPreparation(
+                        stream=_iter_binary_prefix(prefix), first_chunk=prefix
+                    )
                 if event.status == TaskStatus.CANCELLED.value:
                     return _build_binary_stream_error(
                         499,
@@ -262,6 +282,9 @@ async def prepare_binary_stream_payload(
             )
         await classified_iter.aclose()
         return _build_binary_stream_error(500, "Stream closed.", "server_error")
+    except asyncio.CancelledError:
+        await classified_iter.aclose()
+        raise
     except RECOVERABLE_EXCEPTIONS as exception:
         await classified_iter.aclose()
         log_exception(

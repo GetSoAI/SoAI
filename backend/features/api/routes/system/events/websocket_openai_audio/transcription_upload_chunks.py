@@ -7,7 +7,9 @@ from typing import TYPE_CHECKING
 
 from core.config.upload_limits import UploadLimitType, resolve_upload_limit_bytes
 from core.errors.exception_logging import log_exception
-from core.errors.exceptions import InsufficientDiskSpaceError, ValidationError
+from core.errors.exceptions import InsufficientDiskSpaceError, PayloadTooLargeError, ValidationError
+from core.errors.public_projection import project_public_exception
+from core.files.upload_size_validation import ensure_upload_size_within_limit
 from core.logging.trace import get_logger
 from core.state.access import AccessAction
 from features.api.routes.system.events.websocket_openai_audio.payloads import (
@@ -116,14 +118,17 @@ async def handle_openai_audio_transcription_chunk(
             UploadLimitType.AUDIO,
         )
         new_total = runtime.received_bytes + len(chunk)
-        if new_total > max_upload_bytes:
+        try:
+            ensure_upload_size_within_limit(new_total, maximum_bytes=max_upload_bytes)
+        except PayloadTooLargeError as exception:
             await fail_transcription_upload(
                 runtime=runtime,
                 connection=connection,
                 enqueue_warning_tracker=enqueue_warning_tracker,
                 state="cancelled",
-                message="Audio upload exceeded configured limit.",
-                code="invalid_request_error",
+                message=exception.message,
+                code=str(exception.code),
+                public_error=project_public_exception(exception, trace_id=trace_id),
             )
             return
         try:

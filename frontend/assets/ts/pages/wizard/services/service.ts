@@ -100,6 +100,8 @@ class WizardPageService {
             if (!this.#stepScope.isCurrent(run) || !this.#host.view.isDomUsable()) return;
             const stepIndex = this.#host.view.state.steps.indexOf(stepId);
             if (stepIndex < 0) return this.showStep(index, options);
+            await runWithAbortSignalScope([run.signal, this.#host.view.getAbortSignal()], (signal) => this.#host.view.exitStep(ui, signal));
+            if (!this.#stepScope.isCurrent(run) || !this.#host.view.isDomUsable()) return;
 
             this.#welcomeBackground.stop();
             this.#productAccess.invalidate();
@@ -173,14 +175,17 @@ class WizardPageService {
             }
             case 'product_access':
                 return;
-            case 'account':
+            case 'account': {
+                const liveValidationPending = this.#accountValidationTimerId !== null;
                 this.#clearAccountValidationTimer();
                 if (!this.#isAccountSubmitEligible()) {
+                    if (liveValidationPending) handleWizardAccountInput(this.#host, this.#requireAccountUi());
                     this.#host.view.syncNavigation(this.#host.view.requireUi(), 'account');
                     return;
                 }
                 await handleWizardAccountSubmission(this.#host, this.#requireAccountUi(), () => this.showStep(Math.min(this.#host.view.state.stepIndex + 1, this.#host.view.state.steps.length - 1), { showNextLoading: false, focusHeading: true }));
                 return;
+            }
             case 'ai_sources':
             case 'ai_connect':
             case 'ai_models':
@@ -233,7 +238,6 @@ class WizardPageService {
         if (stepId !== 'account') {
             return;
         }
-        const shouldValidateUsername = source instanceof HTMLInputElement && source.id === 'admin-username';
         this.#clearAccountValidationTimer();
         this.#host.view.syncNavigation(this.#host.view.requireUi(), 'account');
         this.#accountValidationTimerId = this.#timers.setTimeout(() => {
@@ -242,11 +246,11 @@ class WizardPageService {
                 return;
             }
             const account = this.#requireAccountUi();
-            handleWizardAccountInput(this.#host, account, { validateUsername: shouldValidateUsername });
+            handleWizardAccountInput(this.#host, account);
         }, 250);
     }
     handleAiSetupSubmit(form: HTMLFormElement): void {
-        if (isAiSetupWizardStepId(requireWizardStepId(this.#host.view.state.steps, this.#host.view.state.stepIndex))) this.#host.aiSetup.interactions.handleSubmit(form);
+        if (isAiSetupWizardStepId(requireWizardStepId(this.#host.view.state.steps, this.#host.view.state.stepIndex))) this.#host.aiSetup.interactions.handleSubmit(form, this.#stepScope.current().signal);
     }
     #runAsync(operation: string, task: Promise<void>): void {
         void task.catch((error) => {

@@ -1,6 +1,7 @@
 /* SoAI - Frontend external plugin provider contracts [frontend/assets/ts/core/api/contracts/pluginProviderContracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { readOmittedOrRequiredTrimmedStringArrayValue } from '@core/types/payloadArrayReaders.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
 import { readNullableNonNegativeIntegerValue, readRequiredNonNegativeIntegerValue, readRequiredPositiveIntegerValue } from '@core/types/payloadNumberReaders.ts';
 import { readNullableStringRecordValue, requireRecord } from '@core/types/payloadRecordReaders.ts';
@@ -23,6 +24,7 @@ interface ExternalProviderRecord {
     createdAtMs: number | null;
     lastStatus: ExternalProviderStatus;
     lastError: string | null;
+    lastErrorPayload?: JsonObject | null;
     lastCheckedAtMs: number | null;
 }
 
@@ -32,12 +34,6 @@ interface ExternalProviderCreateResponse {
 }
 
 const PROVIDER_STATUSES: readonly ExternalProviderStatus[] = ['UNCHECKED', 'OK', 'ERROR', 'TIMEOUT', 'VALIDATING', 'AUTH_REQUIRED'];
-
-const decodeStringArray = (value: JsonValue | undefined, label: string): string[] => {
-    if (value === undefined) return [];
-    if (!Array.isArray(value)) throw new TypeError(`${label} must be an array.`);
-    return value.map((entry, index) => readRequiredTrimmedString({ entry }, 'entry', `${label}[${String(index)}]`));
-};
 
 const decodePositiveInteger = (value: JsonValue | undefined, label: string): number | null => {
     if (value === null || value === undefined) return null;
@@ -53,13 +49,14 @@ const decodeExternalProviderRecord = (value: ApiResponsePayload, label = 'Extern
         name: readNullableTrimmedStringValue(record['name'], `${label}.name`),
         apiUrl: readNullableTrimmedStringValue(record['api_url'], `${label}.api_url`),
         apiKey: readNullableTrimmedStringValue(record['api_key'], `${label}.api_key`),
-        modelsFilter: decodeStringArray(record['models_filter'], `${label}.models_filter`),
+        modelsFilter: readOmittedOrRequiredTrimmedStringArrayValue(record['models_filter'], `${label}.models_filter`),
         extraHeaders: readNullableStringRecordValue(record['extra_headers'], `${label}.extra_headers`),
         extraQueryParameters: readNullableStringRecordValue(record['extra_query_params'], `${label}.extra_query_params`),
         contextWindowTokens: decodePositiveInteger(record['context_window_tokens'], `${label}.context_window_tokens`),
         createdAtMs: readNullableNonNegativeIntegerValue(record['created_at_ms'], `${label}.created_at_ms`),
         lastStatus: record['last_status'] === undefined ? 'UNCHECKED' : readRequiredEnumValue(record['last_status'], `${label}.last_status`, PROVIDER_STATUSES),
         lastError: readNullableTrimmedStringValue(record['last_error'], `${label}.last_error`),
+        lastErrorPayload: record['last_error_payload'] === undefined || record['last_error_payload'] === null ? null : requireRecord(record['last_error_payload'], `${label}.last_error_payload`),
         lastCheckedAtMs: readNullableNonNegativeIntegerValue(record['last_checked_at_ms'], `${label}.last_checked_at_ms`)
     };
 };

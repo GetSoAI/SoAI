@@ -14,22 +14,24 @@ interface ModelCatalogObservation {
 
 type ModelCatalogSubscriber = (listener: (observation: ModelCatalogObservation) => void) => () => void;
 
-const readObservation = (snapshot: ResourceSnapshot): ModelCatalogObservation => ({
-    type: !snapshot.hasAuthoritativeSnapshot ? 'unavailable' : snapshot.status === 'ready' && snapshot.staleSinceMonotonicMs === null ? 'current' : 'stale'
+const readObservation = (snapshot: ResourceSnapshot, previous: ModelCatalogObservation['type']): ModelCatalogObservation => ({
+    type: !snapshot.hasAuthoritativeSnapshot ? 'unavailable' : snapshot.status === 'recovering' ? previous : snapshot.status === 'ready' && snapshot.staleSinceMonotonicMs === null ? 'current' : 'stale'
 });
 
 const observationSignature = (snapshot: ResourceSnapshot, observation: ModelCatalogObservation): string => stableJsonStringify({ type: observation.type, models: snapshot.items.map((model) => stableModelFingerprint(toJsonCompatibleValue(model))).sort((left, right) => (left < right ? -1 : left > right ? 1 : 0)) });
 
 const subscribeModelCatalog = (source: Pick<ClientDataHub, 'snapshot' | 'subscribe'>, listener: (observation: ModelCatalogObservation) => void): (() => void) => {
     const initial = source.snapshot(MODELS);
-    let signature = observationSignature(initial, readObservation(initial));
+    let observed = readObservation(initial, 'current').type;
+    let signature = observationSignature(initial, { type: observed });
     let active = true;
     let releaseFailure: Error | null = null;
     const unsubscribe = source.subscribe(
         MODELS,
         (snapshot) => {
             if (!active) return;
-            const observation = readObservation(snapshot);
+            const observation = readObservation(snapshot, observed);
+            observed = observation.type;
             const nextSignature = observationSignature(snapshot, observation);
             if (signature === nextSignature) return;
             signature = nextSignature;

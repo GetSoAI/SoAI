@@ -29,7 +29,7 @@ __all__ = (
 )
 
 CONTEXT_OVERFLOW_VALIDATION_TYPE = "context_window_exceeded"
-CONTEXT_OVERFLOW_CONFIGURATION_GUIDANCE = "Increase num_ctx/context_window_tokens, compact the conversation, or select a model with a larger context."
+CONTEXT_OVERFLOW_CONFIGURATION_GUIDANCE = "Increase the model's context length, compact the conversation, or select a model with a larger context."
 PROMPT_BUDGET_CONFIGURATION_GUIDANCE = "Reduce the prompt or reserved output, compact the conversation, or increase the context length."
 _TOKEN_COUNT_PATTERN = r"[0-9][0-9,._]*"
 

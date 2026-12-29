@@ -14,9 +14,9 @@ from features.api.routes.system.events.websocket_permission_rules import (
     build_websocket_event_permission_rules,
 )
 from features.api.routes.system.events.websocket_resource_registry import (
-    is_websocket_resource_interest_event_type,
+    websocket_resource_interest_event_types,
 )
-from features.api.streaming.websocket import WebsocketConnection
+from features.api.streaming.websocket import WebsocketConnection, websocket_actions_allow
 
 __all__ = (
     "reconcile_websocket_event_subscriptions",
@@ -34,11 +34,11 @@ async def refresh_websocket_effective_actions(
     if not force and now_monotonic < connection.effective_actions_refresh_deadline:
         return False
     connection.effective_actions_refresh_deadline = now_monotonic + STANDARD_DELAY_SEC
-    previous_actions = connection.granted_actions
-    connection.granted_actions = await connection.authorization.resolve(
+    actions = await connection.authorization.resolve(
         lambda: resolve_request_effective_actions(connection.request)
     )
-    return connection.granted_actions != previous_actions
+    connection.granted_actions = actions
+    return True
 
 
 async def refresh_websocket_event_subscriptions(
@@ -48,8 +48,8 @@ async def refresh_websocket_event_subscriptions(
     event_handler: Callable[[Event], Awaitable[None]] | None,
     force: bool,
 ) -> None:
-    actions_changed = await refresh_websocket_effective_actions(connection, force=force)
-    if not actions_changed or event_handler is None:
+    refreshed = await refresh_websocket_effective_actions(connection, force=force)
+    if not refreshed or event_handler is None:
         return
     reconcile_websocket_event_subscriptions(
         event_bus=event_bus,
@@ -64,10 +64,11 @@ def reconcile_websocket_event_subscriptions(
     connection: WebsocketConnection,
     event_handler: Callable[[Event], Awaitable[None]],
 ) -> None:
+    resource_event_types = websocket_resource_interest_event_types()
     for event_type, required_action in build_websocket_event_permission_rules():
-        if is_websocket_resource_interest_event_type(event_type):
+        if event_type in resource_event_types:
             continue
-        permitted = required_action in connection.granted_actions
+        permitted = websocket_actions_allow(connection.granted_actions, required_action)
         subscribed = event_type in connection.subscribed_types
         if permitted and not subscribed:
             event_bus.subscribe(event_type, event_handler)

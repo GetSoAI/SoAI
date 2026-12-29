@@ -25,6 +25,7 @@ from core.metrics.keyspace_paths_reply_queue import (
 from core.models.protocols_database import DatabaseModelsProtocol
 from core.tasks.enums import TaskStatus
 from core.tasks.finalization import finalize
+from core.tasks.type_catalog import TASK_TYPE_TEXT_TO_SPEECH
 from core.timing.constants import LOCAL_IO_TIMEOUT_SEC, RESPONSIVE_TIMEOUT_SEC
 from core.types.json_value import coerce_json_dict
 from core.validation.integers import is_strict_int
@@ -39,7 +40,6 @@ from orchestrator.execution.outcome_task_state import (
 from orchestrator.execution.postprocessing import update_stats_and_callbacks
 from orchestrator.execution.stream_delivery import try_deliver_stream_chunks
 from orchestrator.execution.streaming_completion import (
-    cleanup_streaming_completion_artifact,
     coerce_streaming_completion,
 )
 
@@ -87,8 +87,10 @@ async def handle_successful_task_outcome(
     is_streaming: bool = False,
     streaming_completion: StreamingCompletion | JSONDict | None = None,
 ) -> None:
+    pool_observation = finalization_dependencies.virtual_model_health.capture_pool_outcome(
+        task, success=True
+    )
     logger = get_logger(LOGGER_NAME)
-    temp_directory = finalization_dependencies.temp_directory
     normalized_streaming_completion = (
         coerce_streaming_completion(streaming_completion) if is_streaming else None
     )
@@ -121,10 +123,6 @@ async def handle_successful_task_outcome(
     context = queue.require_orchestration_context(task)
     task, delivery_version = await delivery.prepare_delivery(task)
     if delivery_version is None:
-        await cleanup_streaming_completion_artifact(
-            normalized_streaming_completion,
-            temp_directory=temp_directory,
-        )
         return
     is_deduplicated_follower = task.status == TaskStatus.DEDUPED
     context = queue.require_orchestration_context(task)
@@ -150,17 +148,19 @@ async def handle_successful_task_outcome(
             task_registry,
             task.task_id,
             TaskStatus.COMPLETED,
+            expected_task=task if task.task_type == TASK_TYPE_TEXT_TO_SPEECH else None,
             result=result_payload,
             status_message="Completed",
             emit_reply_completion_event=False,
             delivery_version=delivery_version,
+            pool_observation=pool_observation,
         )
         if finalized_task is None or finalized_task.status != TaskStatus.COMPLETED:
             await outcome_finalizer.abandon_unpersisted_claim()
-            await cleanup_streaming_completion_artifact(
-                normalized_streaming_completion,
-                temp_directory=temp_directory,
-            )
+            if finalized_task is None and task.task_type == TASK_TYPE_TEXT_TO_SPEECH:
+                current_task = await task_registry.get(task.task_id)
+                if current_task is not None and await queue.is_task_cancelled(current_task):
+                    raise asyncio.CancelledError()
             return
         task = apply_terminal_persistence_to_runtime_task(task, finalized_task)
         outcome_finalizer.mark_persisted(task)

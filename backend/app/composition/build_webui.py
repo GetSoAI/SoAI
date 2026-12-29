@@ -7,6 +7,7 @@ from app.webui.link_preview_screenshot_capturer import (
     LinkPreviewScreenshotCapturer,
     LinkPreviewScreenshotCapturerDependencies,
 )
+from core.concurrency.bounded_blocking import BoundedBlockingPool
 from core.concurrency.lock_registry import (
     TTLAsyncLockRegistry,
     TTLAsyncLockRegistryDependencies,
@@ -18,6 +19,7 @@ from core.hardware.protocols_storage import StorageManagerProtocol
 from core.media_preview.media_preview_settings import resolve_media_preview_settings
 from core.network.dns_cache import DnsResolutionCache
 from core.plugins.protocols_instance import FilesProtocol
+from core.runtime.environment_flags import read_require_openai_api_key
 from core.runtime.protocols import RuntimeFlagsViewProtocol
 from core.tasks.protocols import (
     CancellationEventBusProtocol,
@@ -27,6 +29,7 @@ from core.tasks.protocols import (
 from core.webui_manager.protocols import WebUIManagerDatabaseDependencies
 from webui.manager.dependencies import WebUIManagerDependencies
 from webui.manager.guards import build_auth_guards
+from webui.manager.media_preview_favicon_service import FaviconService, FaviconServiceDependencies
 from webui.manager.media_preview_fetcher import BoundedMediaFetcher
 from webui.manager.media_preview_link_preview_service import (
     LinkPreviewService,
@@ -62,8 +65,10 @@ def build_webui_manager(
     cancellation_event_bus: CancellationEventBusProtocol,
     database_core: DatabaseCoreProtocol,
     database: WebUIManagerDatabaseDependencies,
+    file_content_pool: BoundedBlockingPool,
     storage_manager: StorageManagerProtocol,
 ) -> WebUIManager:
+    require_openai_api_key = read_require_openai_api_key()
     wallpaper_manager = WallpaperManager(
         WallpaperManagerDependencies(
             config=config,
@@ -80,6 +85,16 @@ def build_webui_manager(
     dns_cache = DnsResolutionCache(ttl_seconds=60.0, max_entries=1024)
     media_policy = RemoteMediaPolicy(media_preview_settings, dns_cache)
     media_fetcher = BoundedMediaFetcher(media_preview_settings, media_policy)
+    favicon_service = FaviconService(
+        FaviconServiceDependencies(
+            fetcher=media_fetcher,
+            dns_cache=dns_cache,
+            locks=TTLAsyncLockRegistry(
+                TTLAsyncLockRegistryDependencies(ttl_seconds=60.0, max_size=128)
+            ),
+            worker_pool=file_content_pool,
+        )
+    )
     proxy_locks: AsyncLockRegistryProtocol[str] = TTLAsyncLockRegistry(
         TTLAsyncLockRegistryDependencies(ttl_seconds=3600.0, max_size=10000),
     )
@@ -137,11 +152,13 @@ def build_webui_manager(
             database=database,
             config=config,
             files=files,
+            favicons=favicon_service,
             link_previews=link_preview_service,
             text_previews=text_preview_service,
             proxy_files=proxy_file_service,
             page_screenshots=page_screenshot_service,
             wallpaper_manager=wallpaper_manager,
             auth_guards=auth_guard_bundle,
+            require_openai_api_key=require_openai_api_key,
         ),
     )

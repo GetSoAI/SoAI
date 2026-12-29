@@ -16,7 +16,6 @@ from database.repositories.users.automation_run_state_commits import (
 )
 
 if TYPE_CHECKING:
-    from core.notifications.protocols_database import DatabaseNotificationsProtocol
     from core.types.json import JSONDict
     from database.repositories.dependencies import DatabaseRepositoryDependencies
 
@@ -27,12 +26,10 @@ class DatabaseAutomationRunScheduler:
     def __init__(
         self,
         deps: DatabaseRepositoryDependencies,
-        database_notifications: DatabaseNotificationsProtocol,
     ) -> None:
         self._deps = deps
         self.core = deps.core
         self.config = deps.config
-        self._database_notifications = database_notifications
 
     async def count_active_runs_by_user(self) -> dict[int, int]:
         self.core.features.ensure_feature_enabled(FEATURE_PROMPTS)
@@ -47,7 +44,6 @@ class DatabaseAutomationRunScheduler:
         self.core.features.ensure_feature_enabled(FEATURE_PROMPTS)
         return await mark_restarted_running_automation_runs(
             self._deps,
-            self._database_notifications,
             self.config,
             now_ms=now_ms,
             status_message=status_message,

@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { syncAttributes, syncClass } from '@core/dom/patching.ts';
+import { captureTextSelection, restoreTextSelection } from '@core/dom/textSelection.ts';
 import type { AssistantDomStatePreservation } from '@features/chat/message/assistantDomState.ts';
 import { patchAssistantBodyChildrenInPlace } from '@features/chat/message/assistantBodyKeyedReconciler.ts';
 import { patchStreamingTimelineSegmentInPlace } from '@features/chat/message/assistantTimelineSegmentPatching.ts';
+import { hasMountedHtmlCodePreview } from '@features/chat/message/assistantStreamingDomState.ts';
 import { ASSISTANT_BODY_KEY_ATTRIBUTE_NAME, ASSISTANT_BODY_SIGNATURE_ATTRIBUTE_NAME, buildAssistantBodyItems, formatAssistantBodySegmentSignature, resolveAssistantMessageResponseRoot } from '@features/chat/message/assistantMessageMarkupParts.ts';
 import type { ChatMessageInsertAnimationOptions } from '@features/chat/message/messageMotion.ts';
 import { isRetainedLoadingContentElement, resolveDirectCollapsedLoadingContent, resolveDirectCollapsedLoadingSummary, COLLAPSED_LOADING_CONTENT_DATA_ATTR, COLLAPSED_LOADING_CONTENT_DATA_VALUE } from '@features/chat/message/messageview/loadingActivityCollapsePolicy.ts';
@@ -105,6 +107,7 @@ const patchAssistantMessageTextInPlace = (inputArguments: { existingText: HTMLEl
     if (roots === null) {
         return null;
     }
+    const selection = captureTextSelection(inputArguments.existingText);
     const { existingResponse, createdResponse, createdStreamSegments, createdCollapsedContent } = roots;
     const terminalSensitiveStreamingBody = hasTerminalSensitiveStreamingBody(existingResponse);
     let changed = false;
@@ -123,12 +126,13 @@ const patchAssistantMessageTextInPlace = (inputArguments: { existingText: HTMLEl
     if (prepareLoadingContentLayout(existingResponse, createdResponse)) {
         changed = true;
     }
-    const existingStreamSegments = resolveDirectStreamSegments(existingResponse);
-    if (existingStreamSegments !== null && createdStreamSegments === null && !(createdCollapsedContent instanceof HTMLElement)) {
+    let existingStreamSegments = resolveDirectStreamSegments(existingResponse);
+    if (existingStreamSegments !== null && createdStreamSegments === null && !(createdCollapsedContent instanceof HTMLElement) && !hasMountedHtmlCodePreview(existingStreamSegments)) {
         existingStreamSegments.replaceWith(...Array.from(existingStreamSegments.childNodes));
+        existingStreamSegments = null;
         changed = true;
     }
-    const patchTarget = existingStreamSegments !== null && createdStreamSegments !== null ? { container: existingStreamSegments, nextContainer: createdStreamSegments } : { container: existingResponse, nextContainer: createdResponse };
+    const patchTarget = existingStreamSegments !== null && !(createdCollapsedContent instanceof HTMLElement) ? { container: existingStreamSegments, nextContainer: createdStreamSegments ?? createdResponse } : { container: existingResponse, nextContainer: createdResponse };
     const contentChanged = patchAssistantBodyChildrenInPlace({
         container: patchTarget.container,
         nextContainer: patchTarget.nextContainer,
@@ -136,13 +140,8 @@ const patchAssistantMessageTextInPlace = (inputArguments: { existingText: HTMLEl
         disableInsertAnimation: terminalSensitiveStreamingBody || inputArguments.suppressInsertAnimations === true,
         patchExistingChild: (patchArguments) => patchStreamingTimelineSegmentInPlace({ ...patchArguments, preserveActiveStreamingText: inputArguments.preserveActiveStreamingText === true })
     });
-    if (contentChanged === null) {
-        return null;
-    }
-    if (contentChanged) {
-        changed = true;
-    }
-    return changed;
+    restoreTextSelection(inputArguments.existingText, selection);
+    return contentChanged === null ? null : changed || contentChanged;
 };
 
 export { canPatchAssistantMessageTextInPlace, hasCanonicalAssistantMessageTextBody, patchAssistantMessageTextInPlace };

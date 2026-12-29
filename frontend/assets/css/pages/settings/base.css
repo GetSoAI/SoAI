@@ -2,6 +2,10 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer pages {
+    :where([data-section='settings'], [data-page-scope='settings']) .tab-content :is(.ui-empty-state, .ui-empty-state--simple) {
+        animation: none;
+    }
+
     :where([data-section='settings'], [data-page-scope='settings']) .settings-content {
         flex: 1;
         min-height: 0;
@@ -16,13 +20,8 @@
         box-shadow: var(--surface-card-shadow);
     }
 
-    :where([data-section='settings'], [data-page-scope='settings']) :is(.settings-record-item, .settings-card-surface) {
+    :where([data-section='settings'], [data-page-scope='settings']) .settings-card-surface {
         background: var(--glass-surface-light);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) :is(.settings-record-item, .settings-os-driver-card):not(.modified, .is-invalid) {
-        background-color: var(--surface-card);
-        background-image: var(--title-bar-background);
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-record-list {
@@ -30,10 +29,6 @@
         flex-direction: column;
         gap: var(--space-3);
         margin: 0;
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .setting-input--full {
-        width: 100%;
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-admin-only-notice {
@@ -88,6 +83,10 @@
         }
     }
 
+    :where([data-section='settings'], [data-page-scope='settings']) .behavior-group:not(.u-hidden) + .behavior-group {
+        margin-block-start: var(--space-3);
+    }
+
     :where([data-section='settings'], [data-page-scope='settings']) .settings-group {
         display: flex;
         flex-direction: column;
@@ -127,6 +126,13 @@
         column-gap: var(--space-6);
     }
 
+    @container ui-viewport not (width <= 768px) {
+        :where([data-section='settings'], [data-page-scope='settings']) .tab-content[data-tab-type='advanced'] .section-content > .settings-subgroup {
+            display: inline-flex;
+            vertical-align: top;
+        }
+    }
+
     :where([data-section='settings'], [data-page-scope='settings']) .subgroup-header {
         display: flex;
         justify-content: space-between;
@@ -160,7 +166,7 @@
         min-width: 0;
     }
 
-    :where([data-section='settings'], [data-page-scope='settings']) :is(.action-description, .initial-admin-form-note-text, .api-key-meta, .api-key-prefix code) {
+    :where([data-section='settings'], [data-page-scope='settings']) :is(.action-description, .api-key-meta, .api-key-prefix code) {
         font-size: var(--font-size-caption-plus);
         color: var(--text-secondary);
     }
@@ -179,10 +185,6 @@
         font-family: var(--font-family-mono);
     }
 
-    :where([data-section='settings'], [data-page-scope='settings']) .setting-control .ui-button:not(.ui-button--sm, .ui-button-xs, .ui-button--titlebar) {
-        min-height: var(--control-height);
-    }
-
     :where([data-section='settings'], [data-page-scope='settings']).external-account-modal .setting-item {
         flex-direction: column;
         align-items: stretch;
@@ -195,23 +197,5 @@
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-section .toggle-label {
         min-width: 35px;
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) :is(.settings-loading, .settings-error, .settings-empty) {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) :is(.settings-loading, .settings-error) {
-        flex-direction: column;
-        padding: var(--space-12);
-        text-align: center;
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-loading {
-        gap: var(--space-4);
-        color: var(--text-tertiary);
-        font-size: var(--font-size-xs);
     }
 }

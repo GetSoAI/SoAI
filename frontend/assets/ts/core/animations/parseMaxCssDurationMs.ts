@@ -18,15 +18,6 @@ const parseMaxCssDurationMs = (raw: string): number => {
     return maxMs;
 };
 
-const resolveMaxCssTransitionDurationMs = (element: HTMLElement): number => {
-    const view = element.ownerDocument.defaultView;
-    if (!view) {
-        return 0;
-    }
-    const style = view.getComputedStyle(element);
-    return parseMaxCssDurationMs(style.transitionDuration);
-};
-
 const resolveMaxCssTransitionTotalMs = (element: HTMLElement): number => {
     const view = element.ownerDocument.defaultView;
     if (!view) {
@@ -49,4 +40,4 @@ const resolveMaxCssAnimationTotalMs = (element: HTMLElement): number => {
     return Math.max(0, durationMs + delayMs);
 };
 
-export { parseMaxCssDurationMs, resolveMaxCssAnimationTotalMs, resolveMaxCssTransitionDurationMs, resolveMaxCssTransitionTotalMs };
+export { parseMaxCssDurationMs, resolveMaxCssAnimationTotalMs, resolveMaxCssTransitionTotalMs };

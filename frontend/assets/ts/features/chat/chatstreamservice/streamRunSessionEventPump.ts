@@ -9,6 +9,7 @@ import type { StreamRuntime } from '@features/chat/chatstreamservice/contracts.t
 import type { ChatStreamSession, HydratedSnapshotApplicationResult } from '@features/chat/chatstreamservice/types.ts';
 import { applyStreamEventToSession } from '@features/chat/chatstreamservice/streamRunSessionEventApplication.ts';
 import { commitAssistantSnapshot, prepareAssistantSnapshot } from '@features/chat/chatstreamservice/assistantSnapshotTransaction.ts';
+import { joinToolProjectionStreamingSignatures } from '@features/chat/toolactivity/toolProjectionStreamingSignature.ts';
 import { applyCancelledStreamEvent, applyCompletedStreamEvent, applyErrorStreamEvent } from '@features/chat/chatstreamservice/streamTerminalEventApplication.ts';
 import { ChatStreamFirstServerEventHookError } from '@features/chat/chatstreamservice/streamRunSessionErrors.ts';
 import { parseChatStreamEventEnvelope, type ChatStreamEventEnvelope } from '@core/realtime/eventcontracts/chatStreamEnvelope.ts';
@@ -255,6 +256,15 @@ const createChatStreamEventPump = (inputArguments: { session: ChatStreamSession;
                 prepared = prepareAssistantSnapshot(session, message);
                 if (prepared === null) return session.status === 'streaming' ? 'active' : 'terminal';
             }
+            const waitProjectionChanged =
+                joinToolProjectionStreamingSignatures(
+                    session.assistantMessage.toolCallProjections?.filter((tool) => tool.toolName === 'wait'),
+                    'visible'
+                ) !==
+                joinToolProjectionStreamingSignatures(
+                    prepared.message.toolCallProjections?.filter((tool) => tool.toolName === 'wait'),
+                    'visible'
+                );
             commitAssistantSnapshot(session, prepared);
             if (prepared.revision > previousRevision) options.onSharedStreamState?.();
             const terminalEvent = prepared.message.assistantEventTimeline?.[prepared.message.assistantEventTimeline.length - 1];
@@ -265,6 +275,8 @@ const createChatStreamEventPump = (inputArguments: { session: ChatStreamSession;
             else if (prepared.revision > previousRevision) {
                 if (previousRevision === 0) await runtime.notifyCheckpoint(session, { type: 'initial-timeline' });
                 else runtime.notify(session, { type: 'replay' });
+            } else if (waitProjectionChanged) {
+                runtime.notify(session, { type: 'timeline-event' });
             }
             if (options.resume !== false) resume();
             return session.status === 'streaming' ? 'active' : 'terminal';

@@ -14,12 +14,6 @@ const resolveProgressDetails = (status: RagIngestionStatus): string => {
     if (status.failed > 0 && status.lastError) {
         return status.lastError;
     }
-    if (status.state === 'submitted') {
-        return i18n.t('chat.ingestion.filesSubmitted');
-    }
-    if (status.state === 'cancelled') {
-        return i18n.t('chat.ingestion.cancelled');
-    }
     if (status.state === 'paused') {
         return i18n.t('chat.ingestion.status.paused', {
             completed: status.succeeded,
@@ -41,17 +35,12 @@ const resolveProgressDetails = (status: RagIngestionStatus): string => {
 };
 
 const resolveProgressPercent = (status: RagIngestionStatus): number => {
-    if (status.total <= 0) {
-        return status.state === 'submitted' ? 100 : 0;
-    }
-    if (status.state === 'submitted') {
-        return 100;
-    }
+    if (status.total <= 0) return 0;
     const processed = status.succeeded + status.failed + status.skipped;
     return Math.round(clampNumber((processed / status.total) * 100, 0, 99));
 };
 
-const syncRagUploadProgress = (conversationId: string | null, status: RagIngestionStatus | null, cancelHandler: (() => void) | null): void => {
+const syncRagUploadProgress = (conversationId: string | null, status: RagIngestionStatus | null, cancelHandler: (() => void | Promise<void>) | null): void => {
     const normalizedConversationId = normalizeConversationId(conversationId) || null;
     if (!normalizedConversationId) {
         return;

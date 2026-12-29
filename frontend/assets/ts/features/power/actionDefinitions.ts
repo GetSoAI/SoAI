@@ -33,7 +33,7 @@ export const buildPowerActionDefinitions = (): ActionDefinition[] => {
                 title: i18n.t('power.actions.restartApplication.confirmTitle'),
                 message: i18n.t('power.actions.restartApplication.confirmMessage'),
                 warning: i18n.t('power.actions.restartApplication.confirmWarning'),
-                icon: 'restart-application-modal'
+                icon: 'modal-restart-application'
             }
         },
         {
@@ -57,7 +57,7 @@ export const buildPowerActionDefinitions = (): ActionDefinition[] => {
                 title: i18n.t('power.actions.shutdownApplication.confirmTitle'),
                 message: i18n.t('power.actions.shutdownApplication.confirmMessage'),
                 warning: i18n.t('power.actions.shutdownApplication.confirmWarning'),
-                icon: 'shutdown-application-modal'
+                icon: 'modal-shutdown-application'
             }
         },
         {
@@ -87,7 +87,7 @@ export const buildPowerActionDefinitions = (): ActionDefinition[] => {
                 title: i18n.t('power.actions.rebootSystem.confirmTitle'),
                 message: i18n.t('power.actions.rebootSystem.confirmMessage'),
                 warning: i18n.t('power.actions.rebootSystem.confirmWarning'),
-                icon: 'restart-modal'
+                icon: 'modal-restart'
             }
         },
         {
@@ -117,7 +117,7 @@ export const buildPowerActionDefinitions = (): ActionDefinition[] => {
                 title: i18n.t('power.actions.shutdownSystem.confirmTitle'),
                 message: i18n.t('power.actions.shutdownSystem.confirmMessage'),
                 warning: i18n.t('power.actions.shutdownSystem.confirmWarning'),
-                icon: 'power-modal'
+                icon: 'modal-power'
             }
         },
         {
@@ -141,7 +141,7 @@ export const buildPowerActionDefinitions = (): ActionDefinition[] => {
                 title: i18n.t('power.actions.suspendSystem.confirmTitle'),
                 message: i18n.t('power.actions.suspendSystem.confirmMessage'),
                 warning: i18n.t('power.actions.suspendSystem.confirmWarning'),
-                icon: 'suspend-modal'
+                icon: 'modal-suspend'
             }
         },
         {
@@ -165,7 +165,7 @@ export const buildPowerActionDefinitions = (): ActionDefinition[] => {
                 title: i18n.t('power.actions.hibernateSystem.confirmTitle'),
                 message: i18n.t('power.actions.hibernateSystem.confirmMessage'),
                 warning: i18n.t('power.actions.hibernateSystem.confirmWarning'),
-                icon: 'hibernate-modal'
+                icon: 'modal-hibernate'
             }
         }
     ];

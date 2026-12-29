@@ -55,7 +55,8 @@ const renderRagEmbeddingModelOptionsView = ({ host, selectors, config, embedding
         config,
         embeddingModels,
         embeddingModelsLoading,
-        selectedValue
+        selectedValue,
+        models: host.workflow.models ?? []
     });
 };
 

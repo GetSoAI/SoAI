@@ -28,7 +28,6 @@ interface StreamManagerInterface {
 type SubscriptionContext = ResourceStateDeliveryContext;
 type SubscriptionHandler = (value: JsonValue | null, context: SubscriptionContext) => void;
 type ResourceSubscriptionHandler = (snapshot: ResourceReconciliationSnapshot, context: SubscriptionContext) => void;
-type SubscriptionSnapshot = ResourceReconciliationSnapshot;
 type UnsubscribeFunction = () => void;
 type UnsubscribeEntry = UnsubscribeFunction | { unsubscribe(): void } | { stop(): void } | { abort(): void } | { cancel(): void } | { close(): void } | string | null | undefined | void;
 
@@ -56,4 +55,4 @@ interface SubscriptionManagerDependencies {
     requireActive?: () => void;
 }
 
-export type { HealthStatus, PendingSubscriptionStart, ResourceSubscriptionHandler, ResourceSubscriptionSnapshot, StreamManagerInterface, SubscriptionContext, SubscriptionHandler, SubscriptionManagerDependencies, SubscriptionSnapshot, SubscriptionHealth, UnsubscribeEntry, UnsubscribeFunction };
+export type { HealthStatus, PendingSubscriptionStart, ResourceSubscriptionHandler, ResourceSubscriptionSnapshot, StreamManagerInterface, SubscriptionContext, SubscriptionHandler, SubscriptionManagerDependencies, SubscriptionHealth, UnsubscribeEntry, UnsubscribeFunction };

@@ -8,11 +8,12 @@ import unicodedata
 from typing import TYPE_CHECKING, TypedDict
 
 from core.errors.exceptions import ValidationError
+from core.types.json import JSONDict
 from core.types.json_value import coerce_str_dict, coerce_str_list
 from core.validation.integers import is_strict_int
 
 if TYPE_CHECKING:
-    from core.types.json import JSONDict, JSONValue
+    from core.types.json import JSONValue
 
 __all__ = (
     "ExternalProviderRecord",
@@ -38,6 +39,7 @@ class ProviderRecordFields(TypedDict, total=False):
     created_at_ms: int
     last_status: str
     last_error: str | None
+    last_error_payload: JSONDict
     last_checked_at_ms: int | None
 
 
@@ -47,7 +49,11 @@ class ExternalProviderRecord(ProviderRecordFields):
     revision: int
 
 
-class ExternalProviderInternalRecord(ProviderRecordFields):
+class InternalProviderRecordFields(ProviderRecordFields, total=False):
+    configuration_fingerprint: str
+
+
+class ExternalProviderInternalRecord(InternalProviderRecordFields):
     id: str
     plugin_name: str
     revision: int
@@ -62,8 +68,8 @@ def normalize_external_provider_name(value: JSONValue) -> str | None:
     return normalized.casefold()
 
 
-def build_external_provider_id(plugin_name: str, api_url: str) -> str:
-    token = f"{plugin_name}:{api_url}".encode()
+def build_external_provider_id(plugin_name: str, operation_id: str) -> str:
+    token = f"{plugin_name}:{operation_id}".encode()
     return f"prov{hashlib.sha256(token).hexdigest()[:16]}"
 
 
@@ -228,6 +234,9 @@ def coerce_external_provider_internal_record(
         "plugin_name": _required_nonempty_str_field(value, "plugin_name", label),
         "revision": _required_nonnegative_int_field(value, "revision", label),
     }
+    fingerprint = value.get("configuration_fingerprint")
+    if isinstance(fingerprint, str):
+        record["configuration_fingerprint"] = fingerprint
     _apply_common_provider_fields(record, value, label)
     api_key_present, api_key = _optional_str_field(value, "api_key", label)
     if api_key_present:

@@ -47,6 +47,7 @@ def atomic_create_text_content_exclusive(
     fsync: bool = True,
     file_mode: int | None = None,
     fsync_parent_directory: bool = False,
+    newline: str | None = None,
 ) -> None:
     resolved = coerce_path(path)
     parent = os.path.dirname(resolved)
@@ -60,7 +61,11 @@ def atomic_create_text_content_exclusive(
         stack.callback(cleanup_temp_file_on_failure, temp_path)
         try:
             text_handle = os.fdopen(
-                file_descriptor, "w", encoding=encoding or "utf-8", errors=errors or "strict"
+                file_descriptor,
+                "w",
+                encoding=encoding or "utf-8",
+                errors=errors or "strict",
+                newline=newline,
             )
         except (OSError, ValueError):
             os.close(file_descriptor)
@@ -149,6 +154,7 @@ def atomic_write_text_content(
     fsync: bool = True,
     file_mode: int | None = None,
     fsync_parent_directory: bool = False,
+    newline: str | None = None,
 ) -> None:
     def writer(handle: io.TextIOBase) -> None:
         handle.write(content)
@@ -164,6 +170,7 @@ def atomic_write_text_content(
         fsync=fsync,
         file_mode=file_mode,
         fsync_parent_directory=fsync_parent_directory,
+        newline=newline,
     )
 
 

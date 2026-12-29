@@ -28,6 +28,7 @@ class StreamingCompletion:
     deferred_terminal_chunks: tuple[bytes, ...] = ()
     binary_replay_temp_path: str | None = None
     chunk_delivery_timeout_seconds: float | None = None
+    binary_replay_window_seconds: float | None = None
 
 
 def coerce_streaming_completion(
@@ -43,6 +44,7 @@ def coerce_streaming_completion(
             deferred_terminal_chunks=tuple(value.deferred_terminal_chunks),
             binary_replay_temp_path=value.binary_replay_temp_path,
             chunk_delivery_timeout_seconds=timeout_seconds,
+            binary_replay_window_seconds=value.binary_replay_window_seconds,
         )
     if value is None:
         return StreamingCompletion()

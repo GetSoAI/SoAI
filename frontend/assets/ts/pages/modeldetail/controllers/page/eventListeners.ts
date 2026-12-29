@@ -8,6 +8,7 @@ import { getWindow } from '@core/environment/public.ts';
 import type { ModalPresenterApi } from '@core/modals/modalPresenter.ts';
 import type { PageControlsStorageInput } from '@core/pagecontrols/storageController.ts';
 import { MODELS_ACTION_MANAGE_VIRTUAL_MODELS } from '@core/models/pageActions.ts';
+import { readDecodedModelCollection } from '@core/models/decodedModelCollection.ts';
 import { MODELS } from '@core/realtime/streammanager/resources/ids.ts';
 import type { SuccessfulMutationResponse } from '@core/api/contracts/successfulMutationContract.ts';
 import type { NotificationType } from '@core/ui/notifications/notifications.ts';
@@ -19,7 +20,6 @@ import { resetModelDetailOpenAICapabilityOverrides, toggleModelDetailOpenAICapab
 import type { ModelDetailActionsHost } from '@pages/modeldetail/controllers/page/actionEffects.ts';
 import { handleModelDetailLanguageChanged } from '@pages/modeldetail/controllers/page/dom.ts';
 import { deleteModelDetailModel, stopModelDetailPlugin } from '@pages/modeldetail/controllers/page/operations/effects.ts';
-import { handleModelDetailBackendDocumentationClick } from '@pages/modeldetail/controllers/page/view/service.ts';
 import type { ModelDetailViewHost } from '@pages/modeldetail/controllers/page/view/types.ts';
 import type { ModelDetailUi } from '@pages/modeldetail/dom.ts';
 import { toggleModelDetailEnabled } from '@pages/modeldetail/state/enabled/enableActions.ts';
@@ -70,7 +70,7 @@ interface ModelDetailEventDependencies extends PageDomOwnerHost, PageResourcesOw
     api: {
         models: {
             deleteAlias: (modelId: string) => Promise<SuccessfulMutationResponse>;
-            updateAlias: (modelId: string, payload: { displayName: string; description: string | null }) => Promise<SuccessfulMutationResponse>;
+            updateAlias: (modelId: string, payload: { displayName: string }) => Promise<SuccessfulMutationResponse>;
         };
     };
 }
@@ -141,11 +141,20 @@ const createModelDetailDelegatedActionHandlers = (dependencies: { host: ModelDet
             runWithBoundary: <T>(operation: string, task: () => Promise<T>): Promise<T> => host.pageLifecycle.run(operation, task),
             updateText: (element: Element, text: string): void => host.pageDom.updateText(element, text),
             setUIValue: (target: Element, value: string, options?: { attribute?: string; skipChangeEvent?: boolean }): void => host.pageElements.setValue(target, value, options),
+            subscribeModels: (listener) =>
+                host.streamManager.subscriptions.subscribeResourceState(
+                    MODELS,
+                    () => {
+                        const models = readDecodedModelCollection(host.streamManager.resources.getResource(MODELS) ?? null);
+                        if (models) listener(models);
+                    },
+                    { immediate: true, ensureStart: true }
+                ),
             refreshModelsCollection: async (): Promise<void> => {
                 await host.streamManager.resources.refresh(MODELS, { throwOnError: true });
             },
             modelActions: {
-                updateAlias: (universalId: string, payload: { displayName: string; description: string | null }): Promise<SuccessfulMutationResponse> => host.api.models.updateAlias(universalId, payload),
+                updateAlias: (universalId: string, payload: { displayName: string }): Promise<SuccessfulMutationResponse> => host.api.models.updateAlias(universalId, payload),
                 removeAlias: (universalId: string): Promise<SuccessfulMutationResponse> => host.api.models.deleteAlias(universalId)
             }
         }
@@ -164,9 +173,6 @@ const createModelDetailDelegatedActionHandlers = (dependencies: { host: ModelDet
                     throw new Error('ModelDetailPage requires router for navigation');
                 }
                 host.router.navigate('models');
-            },
-            openBackendDocumentation: () => {
-                terminateHandledPromise(handleModelDetailBackendDocumentationClick(view));
             }
         },
         model: {
@@ -230,7 +236,7 @@ const createModelDetailDelegatedActionHandlers = (dependencies: { host: ModelDet
         },
         capabilities: {
             toggleOpenAICapability: (_event: Event, element: HTMLElement) => {
-                void toggleModelDetailOpenAICapabilityOverride(actionsHost, element);
+                toggleModelDetailOpenAICapabilityOverride(actionsHost, element, view.presentation.findPluginRecord(view.presentation.getModelPluginName()));
             },
             resetOpenAICapabilities: () => {
                 resetModelDetailOpenAICapabilityOverrides(actionsHost);

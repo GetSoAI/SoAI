@@ -1,7 +1,6 @@
 /* SoAI - Chat attach modal element resolution [frontend/assets/ts/features/attachmodal/elements.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { ATTACH_MODAL_ID } from '@features/attachmodal/constants.ts';
 import type { AttachCameraElements } from '@features/attachmodal/cameraCapture.ts';
 
 import type { AttachBrowseElements, AttachDraftListElements, AttachKnowledgeElements, AttachLinkElements, AttachUploadElements } from '@features/attachmodal/contracts.ts';
@@ -9,7 +8,7 @@ import { dom } from '@core/dom/dom.ts';
 import { modalUiSelector } from '@core/modals/uiIds.ts';
 
 const requireAttachModalChild = (modal: HTMLElement, token: string): HTMLElement => {
-    const element = dom.resolve(modalUiSelector(ATTACH_MODAL_ID, token), modal);
+    const element = dom.resolve(modalUiSelector(modal.id, token), modal);
     if (!(element instanceof HTMLElement)) {
         throw new Error(`Chat attach modal requires "${token}" element`);
     }
@@ -69,9 +68,17 @@ const createAttachCameraElements = (modal: HTMLElement): AttachCameraElements =>
 });
 
 const createAttachBrowseElements = (modal: HTMLElement): AttachBrowseElements => ({
+    navigation: {
+        previous: requireAttachModalButton(modal, 'navigate-previous'),
+        next: requireAttachModalButton(modal, 'navigate-next'),
+        up: requireAttachModalButton(modal, 'navigate-up'),
+        home: requireAttachModalButton(modal, 'navigate-home')
+    },
+    refreshButton: requireAttachModalButton(modal, 'refresh'),
     workspacePathInput: requireAttachModalInput(modal, 'browse-workspace-path'),
     workspacePathButton: requireAttachModalButton(modal, 'browse-workspace-change-btn'),
     searchInput: requireAttachModalInput(modal, 'search'),
+    layout: requireAttachModalChild(modal, 'browse-layout'),
     results: requireAttachModalChild(modal, 'results'),
     previewButton: requireAttachModalButton(modal, 'browse-preview'),
     attachButton: requireAttachModalButton(modal, 'browse-attach'),

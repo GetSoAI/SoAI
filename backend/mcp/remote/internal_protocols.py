@@ -4,8 +4,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, ClassVar, Protocol, override
+from collections.abc import Awaitable
+from typing import TYPE_CHECKING, ClassVar, Protocol
 
 from mcp.protocol.connection_state import MCPServerConnection
 from mcp.protocol.types import MCPServerConfig, MCPServerStatus
@@ -23,11 +23,11 @@ if TYPE_CHECKING:
     from core.runtime.protocols import RuntimeFlagsViewProtocol
     from core.types.json import JSONDict, JSONValue
     from mcp.host.internal_protocols import MCPServerHostProtocol
+    from mcp.protocol.streamable_http_response import MCPStreamAccessError
 
 __all__ = (
     "MCPConnectionManagerOperationsSurface",
     "MCPConnectionManagerProtocol",
-    "MCPConnectionManagerRuntimeDepsSurface",
     "MCPElicitationStateProtocol",
     "MCPHostRootsStateProtocol",
     "MCPReconnectionHandlerProtocol",
@@ -51,9 +51,6 @@ class PersistSettingProtocol(Protocol):
 
 
 class MCPConnectionManagerProtocol(Protocol):
-    @property
-    def oauth_refresh_skew_ms(self) -> int: ...
-
     async def connect_to_server(self, config: MCPServerConfig) -> bool: ...
 
     async def disconnect_from_server(self, server_id: str) -> bool: ...
@@ -81,6 +78,16 @@ class MCPConnectionManagerProtocol(Protocol):
 
     async def cleanup_connection_resources(self, connection: MCPServerConnection) -> None: ...
 
+    async def refresh_expiring_authorization(self, connection: MCPServerConnection) -> None: ...
+
+    async def renew_rejected_authorization(self, connection: MCPServerConnection) -> bool: ...
+
+    async def record_authorization_failure(
+        self,
+        connection: MCPServerConnection,
+        exception: MCPStreamAccessError,
+    ) -> None: ...
+
 
 class MCPTransportConnectorProtocol(Protocol):
     async def connect_stdio(self, connection: MCPServerConnection) -> bool: ...
@@ -92,15 +99,7 @@ class MCPReconnectionHandlerProtocol(Protocol):
     async def attempt_reconnection(self, connection: MCPServerConnection) -> bool: ...
 
 
-class MCPConnectionManagerRuntimeDepsSurface(Protocol):
-    @property
-    def runtime_flags(self) -> RuntimeFlagsViewProtocol: ...
-
-
 class MCPConnectionManagerOperationsSurface(MCPConnectionManagerProtocol, Protocol):
-    @property
-    def deps(self) -> MCPConnectionManagerRuntimeDepsSurface: ...
-
     @property
     def registry(self) -> MCPConnectionRegistryProtocol: ...
 
@@ -111,16 +110,10 @@ class MCPConnectionManagerOperationsSurface(MCPConnectionManagerProtocol, Protoc
     def event_bus(self) -> EventBusProtocol: ...
 
     @property
-    def http_client(self) -> httpx2.AsyncClient: ...
-
-    @property
     def shutdown_event(self) -> asyncio.Event: ...
 
     @property
     def metrics(self) -> MetricsRecorderProtocol: ...
-
-    @property
-    def decrypt_api_key(self) -> Callable[[str], str | None]: ...
 
     @property
     def transport_connector(self) -> MCPTransportConnectorProtocol: ...
@@ -231,15 +224,7 @@ class MCPRemoteHostModeMessagingSurface(Protocol):
     def connection_manager(self) -> MCPConnectionManagerProtocol: ...
 
     @property
-    def db_mcp(self) -> DatabaseMCPProtocol: ...
-
-    @property
     def http_client(self) -> httpx2.AsyncClient: ...
-
-    @property
-    def runtime_flags(self) -> RuntimeFlagsViewProtocol: ...
-
-    def decrypt_mcp_api_key(self, encrypted: str) -> str | None: ...
 
     async def get_connected_server(self, server_id: str) -> MCPServerConnection: ...
 
@@ -309,7 +294,6 @@ class MCPRemoteServiceOperationsSurface(
     def host_elicitation_enabled(self) -> bool: ...
 
     @property
-    @override
     def db_mcp(self) -> DatabaseMCPProtocol: ...
 
     @property

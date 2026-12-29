@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 
 import httpx2
 
@@ -12,23 +13,23 @@ from core.errors.error_types import ErrorType
 from core.errors.exceptions import (
     ApiError,
     ConfigurationError,
+    InsufficientDiskSpaceError,
     IpcRemoteRequestError,
     ModelOutputContractError,
+    PayloadTooLargeError,
     SoAIError,
     SoAITimeoutError,
     ValidationError,
 )
 from core.errors.external_service_exception import ExternalServiceError
-from core.errors.memory_exhaustion import (
-    ACCELERATOR_MEMORY_EXHAUSTED_MESSAGE,
-    SYSTEM_MEMORY_EXHAUSTED_MESSAGE,
-)
+from core.errors.memory_exhaustion import resolve_memory_exhaustion_message
 from core.errors.public_projection import project_public_error, project_specific_public_error
 from core.events.publication_errors import PublicationDeadlineExceededError
 from core.ipc.remote_error_metadata import REMOTE_ERROR_CODE_KEY
 from core.openai.chat_template_role_policy_resolver import is_chat_template_role_policy_rejection
 from core.openai.context_overflow_validation import extract_context_overflow_validation
 from core.openai.provider_transport import has_upstream_provider_marker
+from core.studio.image_outcome_classification import ImageOutcomeFailure
 from orchestrator.execution.execution_phase_timeouts import (
     ExecutionPhaseTimeoutError,
     build_execution_phase_timeout_failure,
@@ -41,6 +42,7 @@ from orchestrator.execution.http_status_failure_classification import (
 )
 from orchestrator.execution.requirement_failure_classification import (
     classify_configuration_execution_failure,
+    classify_image_tokenizer_execution_failure,
     classify_requirement_execution_failure,
     classify_validation_execution_failure,
 )
@@ -52,6 +54,7 @@ from orchestrator.execution.streaming import (
     StreamingSourceTimeoutError,
 )
 from orchestrator.execution.upstream_failure_classification import (
+    build_model_output_contract_failure_details,
     build_upstream_provider_failure_details,
 )
 
@@ -83,28 +86,29 @@ def _is_remote_invalid_request_error(exception: IpcRemoteRequestError) -> bool:
     return remote_error_code == ErrorType.INVALID_REQUEST.value
 
 
-def _classify_remote_memory_exhaustion(
+def _classify_memory_exhaustion_failure(
     task_id: str,
-    exception: IpcRemoteRequestError,
+    exception: SoAIError,
 ) -> ExecutionFailureDetails | None:
-    remote_error_code = resolve_remote_error_code(exception)
-    if remote_error_code == ErrorType.ACCELERATOR_MEMORY_EXHAUSTED.value:
-        error_type = ErrorType.ACCELERATOR_MEMORY_EXHAUSTED
-        user_message = ACCELERATOR_MEMORY_EXHAUSTED_MESSAGE
-        state_reason = f"Task {task_id} failed: accelerator memory exhausted"
-    elif remote_error_code == ErrorType.SYSTEM_MEMORY_EXHAUSTED.value:
-        error_type = ErrorType.SYSTEM_MEMORY_EXHAUSTED
-        user_message = SYSTEM_MEMORY_EXHAUSTED_MESSAGE
-        state_reason = f"Task {task_id} failed: system memory exhausted"
-    else:
+    code = (
+        resolve_remote_error_code(exception)
+        if isinstance(exception, IpcRemoteRequestError)
+        else exception.code
+    )
+    message = resolve_memory_exhaustion_message(code)
+    if message is None:
         return None
+    error_type = ErrorType(code)
+    public_error = project_public_error(exception) if exception.public_message is not None else None
+    resource = "accelerator" if error_type is ErrorType.ACCELERATOR_MEMORY_EXHAUSTED else "system"
     return ExecutionFailureDetails(
-        user_message=user_message,
-        state_reason=state_reason,
+        user_message=public_error.message if public_error is not None else message,
+        state_reason=f"Task {task_id} failed: {resource} memory exhausted",
         log_stack=False,
         error_type=error_type,
         affects_plugin_health=False,
         allow_failover=True,
+        public_error=public_error,
     )
 
 
@@ -118,32 +122,40 @@ def classify_execution_failure(
         cause_exception = exception.cause
         if isinstance(cause_exception, Exception):
             root_exception = cause_exception
-    if isinstance(root_exception, ChunkDeliveryTimeoutError):
+    if isinstance(root_exception, PayloadTooLargeError | InsufficientDiskSpaceError):
+        public_error = project_public_error(root_exception)
+        storage_full = isinstance(root_exception, InsufficientDiskSpaceError)
         return ExecutionFailureDetails(
-            user_message="Response delivery timed out.",
+            user_message=public_error.message,
+            state_reason=f"Task {task_id} failed: {public_error.code}",
+            log_stack=False,
+            error_type=ErrorType.SERVICE_UNAVAILABLE if storage_full else ErrorType.INVALID_REQUEST,
+            affects_plugin_health=False,
+            allow_failover=False,
+            public_error=public_error,
+        )
+    if isinstance(root_exception, ChunkDeliveryTimeoutError):
+        public_error = project_public_error(root_exception)
+        return ExecutionFailureDetails(
+            user_message=public_error.message,
             state_reason=f"Task {task_id} failed: chunk delivery backpressure",
             log_stack=False,
             error_type=ErrorType.TIMEOUT_ERROR,
             affects_plugin_health=False,
             allow_failover=False,
+            public_error=public_error,
         )
-    if isinstance(root_exception, StreamingIdleTimeoutError):
+    if isinstance(root_exception, StreamingIdleTimeoutError | StreamingSourceTimeoutError):
+        idle = isinstance(root_exception, StreamingIdleTimeoutError)
+        public_error = project_public_error(root_exception)
         return ExecutionFailureDetails(
-            user_message="The provider stream became idle.",
-            state_reason=f"Task {task_id} failed: streaming idle timeout",
+            user_message=public_error.message,
+            state_reason=f"Task {task_id} failed: streaming {'idle' if idle else 'source'} timeout",
             log_stack=False,
             error_type=ErrorType.TIMEOUT_ERROR,
             affects_plugin_health=True,
             allow_failover=True,
-        )
-    if isinstance(root_exception, StreamingSourceTimeoutError):
-        return ExecutionFailureDetails(
-            user_message="The provider stream timed out.",
-            state_reason=f"Task {task_id} failed: streaming source timeout",
-            log_stack=False,
-            error_type=ErrorType.TIMEOUT_ERROR,
-            affects_plugin_health=True,
-            allow_failover=True,
+            public_error=public_error,
         )
     if isinstance(root_exception, ExecutionPhaseTimeoutError):
         return build_execution_phase_timeout_failure(task_id, root_exception)
@@ -224,28 +236,29 @@ def classify_execution_failure(
             affects_plugin_health=not publication_timeout,
             allow_failover=not publication_timeout,
         )
-    if isinstance(root_exception, IpcRemoteRequestError):
-        memory_failure = _classify_remote_memory_exhaustion(task_id, root_exception)
+    if isinstance(root_exception, SoAIError):
+        memory_failure = _classify_memory_exhaustion_failure(task_id, root_exception)
         if memory_failure is not None:
             return memory_failure
     if isinstance(root_exception, ModelOutputContractError) or (
         isinstance(root_exception, IpcRemoteRequestError)
         and _is_remote_model_output_contract_error(root_exception)
     ):
-        return ExecutionFailureDetails(
-            user_message="Model output violated the required response contract.",
-            state_reason=f"Task {task_id} failed: model output contract violation",
-            log_stack=False,
-            error_type=ErrorType.MODEL_OUTPUT_CONTRACT,
-            affects_plugin_health=False,
-            allow_failover=False,
-        )
+        return build_model_output_contract_failure_details(task_id, root_exception)
     if isinstance(root_exception, SoAIError) and has_upstream_provider_marker(root_exception):
         if is_chat_template_role_policy_rejection(root_exception):
             return build_chat_template_role_rejection_execution_failure(task_id)
         return build_upstream_provider_failure_details(task_id, root_exception)
+    if isinstance(root_exception, SoAIError):
+        tokenizer_failure = classify_image_tokenizer_execution_failure(task_id, root_exception)
+        if tokenizer_failure is not None:
+            return tokenizer_failure
     if isinstance(root_exception, ApiError):
         return classify_http_error_execution_failure(task_id, root_exception)
+    if isinstance(root_exception, ImageOutcomeFailure):
+        return replace(
+            classify_http_error_execution_failure(task_id, root_exception), log_stack=False
+        )
     if isinstance(root_exception, IpcRemoteRequestError) and _is_remote_invalid_request_error(
         root_exception,
     ):

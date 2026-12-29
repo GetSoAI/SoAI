@@ -16,6 +16,7 @@ from core.errors.exceptions import ConcurrencyError, ConflictError, StateError, 
 from core.serialization.json import serialize_json_compact_stable
 from core.serialization.json_parsing import parse_json_value
 from database.core.query_execution import sync_fetch_one_as_dict
+from database.core.sqlite_row_scalars import require_sqlite_row_str
 from database.repositories.users.conversation_attachment_references import (
     extract_content_attachment_references,
 )
@@ -29,6 +30,7 @@ from database.repositories.users.conversation_draft_queries import (
 from database.repositories.users.conversation_draft_row_mapping import (
     serialize_conversation_draft_entries,
 )
+from database.repositories.users.conversation_draft_uploads import preserve_composer_uploads
 
 if TYPE_CHECKING:
     from database.core.sqlite_values import SQLiteRowDict
@@ -65,7 +67,7 @@ def _fetch_current_row(
     return sync_fetch_one_as_dict(
         sqlite_conn.execute(
             """
-            SELECT revision
+            SELECT revision, is_deleted, attachment_content_json
             FROM webui_conversation_drafts
             WHERE conv_id = ? AND user_id = ?
             """,
@@ -241,6 +243,13 @@ def sync_save_conversation_draft(
         references=references,
         storage_root=storage_root,
     )
+    canonical_entries = preserve_composer_uploads(
+        sqlite_conn,
+        conv_id=conv_id,
+        user_id=user_id,
+        entries=canonical_entries,
+        previous_json=_previous_entries(current_row),
+    )
     _upsert_draft_row(
         sqlite_conn,
         conv_id=conv_id,
@@ -292,14 +301,21 @@ def sync_delete_conversation_draft(
         )
     current_revision = _require_current_revision(current_row)
     _require_base_revision(base_revision, current_revision)
+    retained = preserve_composer_uploads(
+        sqlite_conn,
+        conv_id=conv_id,
+        user_id=user_id,
+        entries=[],
+        previous_json=_previous_entries(current_row),
+    )
     _upsert_draft_row(
         sqlite_conn,
         conv_id=conv_id,
         user_id=user_id,
         text="",
         source_text="",
-        attachment_content_json="[]",
-        deleted=True,
+        attachment_content_json=serialize_conversation_draft_entries(retained),
+        deleted=not retained,
         updated_at_ms=updated_at_ms,
         client_id=client_id,
         client_sequence=client_sequence,
@@ -310,3 +326,9 @@ def sync_delete_conversation_draft(
         state=query_conversation_draft_state(sqlite_conn, conv_id, user_id),
         applied=True,
     )
+
+
+def _previous_entries(row: SQLiteRowDict | None) -> str:
+    if row is None or row.get("is_deleted") == 1:
+        return "[]"
+    return require_sqlite_row_str(row, "attachment_content_json", label="Conversation draft")

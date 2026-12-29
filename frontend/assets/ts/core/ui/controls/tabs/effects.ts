@@ -22,22 +22,27 @@ const toHtmlElement = (value: Element | null): HTMLElement | null => (value inst
 
 const resolveTabsNav = (resolveElement: ResolveElement, className: string): HTMLElement | null => toHtmlElement(resolveElement(`.${className}-nav`));
 
+const updateTabButtonSelection = (tab: Element, isActive: boolean): void => {
+    dom.toggleClass(tab, 'is-active', isActive);
+    dom.setAttribute(tab, 'aria-selected', isActive ? 'true' : 'false');
+};
+
 const updateActiveTabState = (resolveElements: ResolveElements, className: string, activeTab: string | null): void => {
     resolveElements(`.${className}-tab`).forEach((tab) => {
-        const isActive = dom.getData(tab, 'tab') === activeTab;
-        dom.toggleClass(tab, 'is-active', isActive);
-        dom.setAttribute(tab, 'aria-selected', isActive ? 'true' : 'false');
+        updateTabButtonSelection(tab, dom.getData(tab, 'tab') === activeTab);
     });
 };
 
 const updateTabSelectionState = (tab: HTMLElement, panel: HTMLElement, isActive: boolean): void => {
+    updateTabButtonSelection(tab, isActive);
     dom.toggleClass(panel, 'is-active', isActive);
-    dom.setAttribute(tab, 'aria-selected', isActive ? 'true' : 'false');
+    dom.toggleClass(panel, 'u-hidden', !isActive);
     dom.setAttribute(panel, 'aria-hidden', isActive ? 'false' : 'true');
     panel.hidden = !isActive;
 };
 
 const updateTabAvailabilityState = (tab: HTMLElement, isAvailable: boolean): void => {
+    dom.toggleClass(tab, 'u-hidden', !isAvailable);
     dom.setAttribute(tab, 'aria-hidden', isAvailable ? 'false' : 'true');
     tab.tabIndex = isAvailable ? 0 : -1;
     tab.hidden = !isAvailable;
@@ -54,7 +59,7 @@ const renderRightButtons = (options: RightButtonsRenderOptions): HTMLElement | n
     return resolvedContainer;
 };
 
-const scrollTabIntoView = (nav: HTMLElement | null, tabId: string, resolveElement: ResolveElement): void => {
+const scrollTabIntoView = (nav: HTMLElement | null, tabId: string, resolveElement: ResolveElement, behavior: ScrollBehavior): void => {
     if (!nav) {
         return;
     }
@@ -62,10 +67,18 @@ const scrollTabIntoView = (nav: HTMLElement | null, tabId: string, resolveElemen
     if (!tabElement) {
         return;
     }
-    const scrollOffset = calculateTabScrollOffset(measureLayoutBox(nav), measureLayoutBox(tabElement));
+    const navBox = measureLayoutBox(nav);
+    const transformScale = nav.offsetWidth > 0 && navBox.width > 0 ? navBox.width / nav.offsetWidth : 1;
+    const scrollOffset = calculateTabScrollOffset(navBox, measureLayoutBox(tabElement)) / transformScale;
     if (scrollOffset !== 0) {
-        nav.scrollBy({ left: scrollOffset, behavior: 'smooth' });
+        nav.scrollBy({ left: scrollOffset, behavior });
     }
 };
 
-export { renderRightButtons, resolveTabsNav, scrollTabIntoView, updateActiveTabState, updateTabAvailabilityState, updateTabSelectionState };
+const scrollSelectedTabIntoView = (nav: HTMLElement): void => {
+    const selected = dom.resolve('[data-tab][aria-selected="true"]', nav);
+    const tabId = selected ? dom.getData(selected, 'tab') : null;
+    if (tabId) scrollTabIntoView(nav, tabId, (selector) => dom.resolve(selector, nav), 'instant');
+};
+
+export { renderRightButtons, resolveTabsNav, scrollSelectedTabIntoView, scrollTabIntoView, updateActiveTabState, updateTabAvailabilityState, updateTabSelectionState };

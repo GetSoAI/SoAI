@@ -14,6 +14,7 @@ import { reportPagePaneActionFailure } from '@core/pagepanes/notifications.ts';
 
 import { reconstructPagePane, releasePagePaneCandidate } from '@core/pagepanes/reconstruction.ts';
 import { reservePagePanes } from '@core/pagepanes/motion.ts';
+import { paneSizing } from '@core/pagepanes/resizeLayout.ts';
 import { runAsyncCleanupStepCollectingFailure, throwCollectedCleanupFailures } from '@core/lifecycle/cleanup.ts';
 
 interface PagePaneRestorationDependencies {
@@ -76,12 +77,14 @@ class PagePaneRestoration {
         const authEpoch = readAuthEpoch();
         const focusIntent = workspace.claimFocusIntent();
         if (readAuthEpoch() !== authEpoch || !workspace.isCurrentFocusIntent(focusIntent)) throw createAbortError('Layout bootstrap lost its authenticated focus admission');
-        const decision = workspace.persistence.beginRestore(incomingRoute);
+        const requestedRoute = this.#resolveKnownRoute(incomingRoute);
+        const replacesUnknownAddress = Boolean(incomingRoute) && requestedRoute === null;
+        const decision = workspace.persistence.beginRestore(requestedRoute);
         if (readAuthEpoch() !== authEpoch || !workspace.isCurrentFocusIntent(focusIntent)) throw createAbortError('Layout restore input was superseded');
         const initial = workspace.getFocusedPane() ?? workspace.getPanes()[0];
         if (!initial) throw new Error('Layout restoration requires its allocated primary');
         const route = decision.type === 'restore' ? decision.primary.route : (decision.route ?? fallbackRoute);
-        const request = normalizeNavigationRequest(route, { pushState: decision.type === 'restore' && !incomingRoute, replace: true });
+        const request = normalizeNavigationRequest(route, { pushState: replacesUnknownAddress || (decision.type === 'restore' && !incomingRoute), replace: true });
         const batch: PagePaneRestoreBatch = { authEpoch, focusIntent, primaryRequest: request, releaseFocus: () => {}, releaseLayout: () => {}, cancelNavigation: () => {} };
         this.#active = batch;
         batch.releaseFocus = workspace.subscribeFocusIntent(() => this.#finish(batch, 'superseded'));
@@ -117,6 +120,20 @@ class PagePaneRestoration {
         }
     }
 
+    #readKnownRoute(incomingRoute: string): { type: 'known'; route: string | null } | { type: 'unknown'; error: Error } {
+        try {
+            return { type: 'known', route: this.#dependencies.parseRoute(incomingRoute) ? incomingRoute : null };
+        } catch (error) {
+            return { type: 'unknown', error: ensureError(error) };
+        }
+    }
+
+    #resolveKnownRoute(incomingRoute: string | null): string | null {
+        if (!incomingRoute) return null;
+        const known = this.#readKnownRoute(incomingRoute);
+        return known.type === 'known' ? known.route : null;
+    }
+
     #reserveLayout(primary: RoutePane, record: PagePaneLayoutRecord): () => void {
         const { workspace } = this.#dependencies;
         const root = workspace.getPaneSlot(primary).root;
@@ -127,7 +144,16 @@ class PagePaneRestoration {
         for (const entry of record.panes) {
             if (entry.id === primary.id || (!record.parkedPaneIds.includes(entry.id) && visible.filter((id) => id !== primary.id).length < capacity - 1)) visible.push(entry.id);
         }
-        return reservePagePanes(container, root, Math.min(visible.length, capacity), visible.indexOf(primary.id) + 1);
+        const sizing = paneSizing.get(container);
+        sizing?.stageRestoredWeights(new Map(record.panes.map((entry) => [entry.id, entry.weight])));
+        const releaseReservation = reservePagePanes(container, root, Math.min(visible.length, capacity), visible.indexOf(primary.id) + 1);
+        return () => {
+            try {
+                releaseReservation();
+            } finally {
+                sizing?.stageRestoredWeights(null);
+            }
+        };
     }
 
     async #restoreSiblings(batch: PagePaneRestoreBatch, record: PagePaneLayoutRecord): Promise<void> {

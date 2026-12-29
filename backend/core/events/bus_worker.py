@@ -26,6 +26,7 @@ from core.metrics.keyspace_paths_event_streaming import (
     EVENT_BUS_TIMING_QUEUE_TIME_MS,
 )
 from core.metrics.protocols import MetricsManagerProtocol
+from core.runtime.soai_identifiers import create_system_id
 from core.timing.monotonic import monotonic_ms
 from core.validation.integers import is_strict_int
 
@@ -77,6 +78,11 @@ async def run_event_bus_worker(
     cancellation_binder: TaskCancellationBinderProtocol,
 ) -> None:
     logger.trace("EventBus worker-%s started.", worker_id)
+    callback_cancellation_id = create_system_id(
+        subsystem="event_bus",
+        owner=f"callbacks-{worker_id}",
+        include_random_suffix=False,
+    )
     while True:
         item = completion_event = None
         event_type_name = "event"
@@ -111,7 +117,7 @@ async def run_event_bus_worker(
                     stuck_callback_registry=stuck_callback_registry,
                     finalizer_tracker=finalizer_tracker,
                     cancellation_binder=cancellation_binder,
-                    cancellation_id=f"event-bus-worker:{worker_id}",
+                    cancellation_id=callback_cancellation_id,
                 )
                 dispatch_timed_out = dispatch_result.aggregate_timed_out
                 dispatch_failure_message = dispatch_result.failure_message

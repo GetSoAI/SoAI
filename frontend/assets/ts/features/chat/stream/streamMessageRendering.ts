@@ -7,7 +7,8 @@ import { shouldUseInvisibleTimelineActivityFastPath } from '@features/chat/strea
 import { hasCollapsedLoadingStructure, shouldRenderCollapsedLoadingSummary, shouldSkipStreamingTextDeltaPatch } from '@features/chat/stream/streamMessageRenderMode.ts';
 import { resetStreamingRenderCache, syncStreamingMessagePassiveState } from '@features/chat/stream/streamMessageRenderState.ts';
 import type { RenderStreamingMessageContentArguments, RenderStreamingMessageContentResult } from '@features/chat/stream/streamMessageRenderingContracts.ts';
-import { renderActiveStreamingMessageContent } from '@features/chat/stream/streamMessageStreamingContent.ts';
+import { canApplyVerifiedStreamingTextAppend, renderActiveStreamingMessageContent, renderVerifiedStreamingTextAppend } from '@features/chat/stream/streamMessageStreamingContent.ts';
+import { applyKeyedScrollableState, readKeyedScrollableState } from '@features/chat/stream/streamScrollableState.ts';
 
 const renderStreamingMessageContent = (inputArguments: RenderStreamingMessageContentArguments): RenderStreamingMessageContentResult => {
     const target = inputArguments.cached.messageText;
@@ -30,26 +31,8 @@ const renderStreamingMessageContent = (inputArguments: RenderStreamingMessageCon
         inputArguments.cached.lastCollapsedLoadingHtml = null;
     }
 
-    if (shouldRenderCollapsedLoadingSummary(inputArguments.message, inputArguments.messageManager)) {
-        const result = renderCollapsedLoadingMessageContent(inputArguments, target);
-        inputArguments.cached.lastRenderedAssistantRevision = result.handled && !result.invalidatedCache ? inputArguments.assistantRevision : null;
-        return result;
-    }
-
-    if (shouldUseInvisibleTimelineActivityFastPath(inputArguments, target)) {
-        const passiveUpdated = syncStreamingMessagePassiveState({ message: inputArguments.message, target, messageManager: inputArguments.messageManager, cached: inputArguments.cached });
-        const result: RenderStreamingMessageContentResult = {
-            handled: true,
-            invalidatedCache: false,
-            requiresActivityDurationReconcile: true,
-            updatedMarkup: passiveUpdated,
-            target
-        };
-        inputArguments.cached.lastRenderedAssistantRevision = inputArguments.assistantRevision;
-        return result;
-    }
-
-    if (shouldSkipStreamingTextDeltaPatch({ message: inputArguments.message, patchType: inputArguments.patchType, target, cached: inputArguments.cached })) {
+    const renderCollapsed = shouldRenderCollapsedLoadingSummary(inputArguments.message, inputArguments.messageManager);
+    if (!renderCollapsed && (shouldUseInvisibleTimelineActivityFastPath(inputArguments, target) || shouldSkipStreamingTextDeltaPatch({ message: inputArguments.message, patchType: inputArguments.patchType, target, cached: inputArguments.cached }))) {
         const result: RenderStreamingMessageContentResult = {
             handled: true,
             invalidatedCache: false,
@@ -61,7 +44,14 @@ const renderStreamingMessageContent = (inputArguments: RenderStreamingMessageCon
         return result;
     }
 
-    const result = renderActiveStreamingMessageContent(inputArguments, target);
+    let result: RenderStreamingMessageContentResult;
+    if (!renderCollapsed && canApplyVerifiedStreamingTextAppend(inputArguments, target)) {
+        result = renderVerifiedStreamingTextAppend(inputArguments, target);
+    } else {
+        const scrollState = readKeyedScrollableState(target, 'assistant-previews');
+        result = renderCollapsed ? renderCollapsedLoadingMessageContent(inputArguments, target) : renderActiveStreamingMessageContent(inputArguments, target);
+        if (result.updatedMarkup) applyKeyedScrollableState(target, scrollState, { scope: 'assistant-previews', followNewPreviews: true });
+    }
     inputArguments.cached.lastRenderedAssistantRevision = result.handled && !result.invalidatedCache ? inputArguments.assistantRevision : null;
     return result;
 };

@@ -1,0 +1,61 @@
+/* SoAI - Chat viewport overlap and frame motion [frontend/assets/css/pages/chat/conversation-viewport.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer pages {
+    @property --chat-global-header-overlap {
+        syntax: '<length>';
+        inherits: false;
+        initial-value: 0;
+    }
+
+    @property --chat-frame-inset {
+        syntax: '<length>';
+        inherits: false;
+        initial-value: 0;
+    }
+
+    @property --chat-conversation-header-extent {
+        syntax: '<length>';
+        inherits: false;
+        initial-value: 0;
+    }
+
+    .app-container :where([data-section='chat'], [data-page-scope='chat']) .chat-content-wrapper {
+        --chat-global-header-overlap: calc(var(--layout-top-offset) * (1 - var(--chat-frame-padded)));
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-content-wrapper > :is(.chat-sidebar, .chat-main-container) {
+        --chat-global-header-overlap: inherit;
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) :is(.chat-plan-messages-region, .chat-input-area, .chat-messages-area-shell, .agent-todo-panel-container, .chat-messages-area, .chat-advanced-scroll, .conversation-find-spatial, .chat-conversation-header, .chat-previews-container) {
+        --chat-global-header-overlap: inherit;
+        --chat-conversation-header-extent: inherit;
+        --chat-conversation-header-offset: inherit;
+        --chat-conversation-header-fold-progress: inherit;
+    }
+
+    .app-container :where([data-section='chat'], [data-page-scope='chat']) .chat-sidebar:not(.is-open) ~ .chat-main-container .chat-conversation-header {
+        background: transparent;
+    }
+
+    .app-container :where([data-section='chat'], [data-page-scope='chat']) .chat-sidebar:not(.is-open) ~ .chat-main-container .chat-conversation-header::after {
+        content: '';
+        position: absolute;
+        inset-block: calc(-1 * var(--border-width-1)) 0;
+        inset-inline: calc(-1 * var(--border-width-1));
+        background-color: var(--chat-conversation-header-surface);
+        background-image: var(--chat-conversation-header-lighting);
+        background-position: bottom;
+        background-size: 100% var(--chat-conversation-header-height);
+        background-repeat: no-repeat;
+        pointer-events: none;
+        z-index: var(--z-layer-background);
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) :where(.chat-content-wrapper .chat-messages-area):not([data-transcript-status]) > .chat-transcript-content > .chat-messages {
+        position: relative;
+        inset-inline-start: var(--chat-transcript-sidebar-offset);
+        max-inline-size: calc(100% - var(--chat-transcript-sidebar-offset));
+    }
+}

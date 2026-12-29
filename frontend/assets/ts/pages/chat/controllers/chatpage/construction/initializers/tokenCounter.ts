@@ -32,6 +32,10 @@ interface ChatTokenCounterDependencies extends ChatComposerSurfaceRuntimeOwner, 
 
 const createChatTokenCounter = (page: ChatTokenCounterDependencies): ChatTokenCounterController => {
     const controller = new ChatTokenCounterController({
+        storage: {
+            get: (key) => page.services.loadFromStorage(key),
+            set: (key, value) => page.services.saveToStorage(key, value)
+        },
         getSteeringTargetInputId: () => {
             const conversationId = page.conversationState.currentConversationId;
             return conversationId && page.turnRuntime.requireStreaming().canSteerConversationInput(conversationId) ? page.turnRuntime.requireConversationInputs().getSteeringTargetInputId(conversationId) : null;

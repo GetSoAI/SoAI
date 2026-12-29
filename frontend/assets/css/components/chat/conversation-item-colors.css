@@ -16,7 +16,7 @@
 
     :where(.chat-container) .conversation-item[data-conversation-color]:not(.is-selected) {
         --conversation-item-inline-start-rail-color: var(--conversation-item-overlay-accent);
-        --conversation-item-before-surface: linear-gradient(135deg, color-mix(in srgb, var(--conversation-item-overlay-accent) var(--conversation-item-overlay-strong), var(--glass-underlay-surface)), color-mix(in srgb, var(--conversation-item-overlay-accent) var(--conversation-item-overlay-soft), var(--glass-underlay-surface)));
+        --conversation-item-before-surface: linear-gradient(135deg, color-mix(in srgb, var(--conversation-item-overlay-accent) var(--conversation-item-overlay-strong), var(--surface-item-underlay)), color-mix(in srgb, var(--conversation-item-overlay-accent) var(--conversation-item-overlay-soft), var(--surface-item-underlay)));
     }
 
     :where(.chat-container) .conversation-item[data-is-favorite='true']:not([data-conversation-color], .is-selected) {
@@ -34,12 +34,17 @@
             background var(--transition-fast);
     }
 
+    :where(.chat-container) [data-conversation-actions] [role='option'] > .ui-icon:first-child {
+        color: var(--variant-color);
+    }
+
     :where(.chat-container) .conversation-item-title {
         font-size: var(--font-size-sm);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
         font-weight: 500;
+        line-height: 1.5;
         color: var(--text-secondary);
         margin-bottom: var(--space-1);
     }
@@ -100,12 +105,13 @@
         display: flex;
         gap: var(--space-2);
         font-size: var(--font-size-xs);
+        line-height: 1.5;
         align-items: center;
         white-space: nowrap;
         color: var(--text-tertiary);
     }
 
-    :where(.chat-container) .conversation-meta .conversation-favorite-indicator {
+    .conversation-favorite-indicator {
         color: var(--accent-favorite);
         font-size: var(--font-size-xs);
         line-height: 1;
@@ -116,14 +122,13 @@
 
     :where(.chat-container) .conversation-meta .conversation-automation-indicator {
         color: var(--prompts-color-yellow);
-        display: inline-flex;
-        align-items: center;
-        line-height: 1;
-        vertical-align: middle;
     }
 
     :where(.chat-container) .conversation-meta .conversation-messaging-indicator {
         color: var(--prompts-color-blue);
+    }
+
+    :where(.chat-container) .conversation-meta :is(.conversation-people-indicator, .conversation-messaging-indicator, .conversation-automation-indicator) {
         display: inline-flex;
         align-items: center;
         line-height: 1;
@@ -136,13 +141,19 @@
     }
 
     :where(.chat-container) .conversation-item-title-editor {
+        position: relative;
+        height: 1.5em;
+        font-size: var(--font-size-sm);
         margin-bottom: var(--space-1);
     }
 
     :where(.chat-container) .conversation-item-title-input {
+        position: absolute;
+        inset: 0;
+        height: 100%;
         width: 100%;
         min-width: 0;
-        padding: var(--space-15) var(--space-2);
+        padding: 0 var(--space-2);
         border: var(--border-width-1) solid var(--text-field-border);
         border-radius: var(--border-radius);
         background: var(--text-field-bg);
@@ -204,7 +215,7 @@
     }
 
     :where(.chat-container) .conversation-item:hover .conversation-item-actions,
-    :where(.chat-container) .conversation-item.color-picker-open .conversation-item-actions,
+    :where(.chat-container) .conversation-item:has(.page-actions__menu--open) .conversation-item-actions,
     :where(.chat-container) .conversation-item.is-renaming .conversation-item-actions {
         opacity: 1;
     }

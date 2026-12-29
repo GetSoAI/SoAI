@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
+from core.serialization.json_parsing import parse_json_value_or_none
 from core.types.json import JSONDict
 
 __all__ = (
@@ -14,17 +15,29 @@ __all__ = (
     "parse_aria_snapshot_role_and_name",
 )
 
-ROLE_AND_NAME_PATTERN_TEXT = r'^\s*[-*]?\s*([a-zA-Z][a-zA-Z0-9_-]*)\s*:?\s+"([^"]+)"'
+QUOTED_KEY_PATTERN_TEXT = r"^(\s*[-*]?\s*)'((?:[^']|'')*)'"
+ROLE_PATTERN_TEXT = r"^\s*[-*]?\s*([a-zA-Z][a-zA-Z0-9_-]*)(?=\s|:|$)"
+QUOTED_NAME_SUFFIX_PATTERN_TEXT = r'\s*:?\s+("(?:[^"\\]|\\.)*")'
+
+
+def _unquote_yaml_key(line: str) -> str:
+    match = re.match(QUOTED_KEY_PATTERN_TEXT, line)
+    if match is None:
+        return line
+    return match.group(1) + match.group(2).replace("''", "'")
 
 
 def parse_aria_snapshot_role_and_name(line: str) -> tuple[str, str] | None:
-    match = re.match(ROLE_AND_NAME_PATTERN_TEXT, str(line or ""))
+    match = re.match(
+        f"{ROLE_PATTERN_TEXT}{QUOTED_NAME_SUFFIX_PATTERN_TEXT}", _unquote_yaml_key(str(line or ""))
+    )
     if match is None:
         return None
-    role_raw = match.group(1)
-    name_raw = match.group(2)
-    role = str(role_raw or "").strip()
-    name = str(name_raw or "").strip()
+    name_value = parse_json_value_or_none(match.group(2), field="aria snapshot name")
+    if not isinstance(name_value, str):
+        return None
+    role = match.group(1).strip()
+    name = name_value.strip()
     if not role or not name:
         return None
     return (role, name)
@@ -33,11 +46,8 @@ def parse_aria_snapshot_role_and_name(line: str) -> tuple[str, str] | None:
 def filter_snapshot_text_by_roles(snapshot_text: str, *, allowed_roles: set[str]) -> str:
     lines: list[str] = []
     for line in str(snapshot_text or "").splitlines():
-        parsed = parse_aria_snapshot_role_and_name(line)
-        if parsed is None:
-            continue
-        role, _name = parsed
-        if role.strip().lower() in allowed_roles:
+        match = re.match(ROLE_PATTERN_TEXT, _unquote_yaml_key(line))
+        if match is not None and match.group(1).lower() in allowed_roles:
             lines.append(line)
     return "\n".join(lines)
 

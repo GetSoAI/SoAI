@@ -40,6 +40,8 @@ interface VirtualModelUpdateRequest {
     models?: VirtualModelRequestConstituent[];
 }
 
+const decodeVirtualModelStrategy = (value: JsonValue | undefined, label: string): VirtualModelStrategy => readRequiredEnumValue(value, label, ['load_balancing', 'failover']);
+
 const decodeVirtualModelConstituent = (value: JsonValue, label: string): VirtualModelConstituent => {
     const record = requireRecord(value, label);
     return {
@@ -66,14 +68,14 @@ const decodeRequestModels = (value: JsonValue | undefined, label: string): Virtu
 
 const decodeVirtualModelCreateRequest = (value: JsonObject): VirtualModelCreateRequest => ({
     name: readRequiredTrimmedString(value, 'name', 'Virtual model create request.name'),
-    strategy: readRequiredEnumValue(value['strategy'], 'Virtual model create request.strategy', ['load_balancing', 'failover']),
+    strategy: decodeVirtualModelStrategy(value['strategy'], 'Virtual model create request.strategy'),
     models: decodeRequestModels(value['models'], 'Virtual model create request.models')
 });
 
 const decodeVirtualModelUpdateRequest = (value: JsonObject): VirtualModelUpdateRequest => {
     const request: VirtualModelUpdateRequest = {};
     if ('strategy' in value) {
-        request.strategy = readRequiredEnumValue(value['strategy'], 'Virtual model update request.strategy', ['load_balancing', 'failover']);
+        request.strategy = decodeVirtualModelStrategy(value['strategy'], 'Virtual model update request.strategy');
     }
     if ('models' in value) {
         request.models = decodeRequestModels(value['models'], 'Virtual model update request.models');
@@ -92,7 +94,7 @@ const decodeVirtualModelResponse = (value: ApiResponsePayload | JsonValue, label
     }
     return {
         name: readRequiredTrimmedString(record, 'name', `${label}.name`),
-        strategy: readRequiredEnumValue(record['strategy'], `${label}.strategy`, ['load_balancing', 'failover']),
+        strategy: decodeVirtualModelStrategy(record['strategy'], `${label}.strategy`),
         models: models.map((model, index) => decodeVirtualModelConstituent(model, `${label}.models[${String(index)}]`)),
         createdAtMs: readRequiredNonNegativeIntegerValue(record['created_at_ms'], `${label}.created_at_ms`),
         lastModifiedAtMs: readRequiredNonNegativeIntegerValue(record['last_modified_at_ms'], `${label}.last_modified_at_ms`),
@@ -128,5 +130,5 @@ const serializeVirtualModelUpdateRequest = (request: VirtualModelUpdateRequest):
     return serialized;
 };
 
-export { decodeRoutingMutationResponse, decodeVirtualModelCreateRequest, decodeVirtualModelListResponse, decodeVirtualModelResponse, decodeVirtualModelUpdateRequest, serializeVirtualModelCreateRequest, serializeVirtualModelUpdateRequest };
+export { decodeRoutingMutationResponse, decodeVirtualModelConstituent, decodeVirtualModelCreateRequest, decodeVirtualModelListResponse, decodeVirtualModelResponse, decodeVirtualModelStrategy, decodeVirtualModelUpdateRequest, serializeVirtualModelCreateRequest, serializeVirtualModelUpdateRequest };
 export type { VirtualModelConstituent, VirtualModelCreateRequest, VirtualModelRequestConstituent, VirtualModelResponse, VirtualModelStrategy, VirtualModelUpdateRequest };

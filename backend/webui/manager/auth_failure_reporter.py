@@ -6,8 +6,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from core.auth.auth_decisions import AuthenticationDecision
+from core.auth.protocols import AuthGuardProtocol
 from core.runtime.protocols import RequestProtocol
-from core.wallpaper.protocols import AuthGuardProtocol
 from webui.manager.auth_guard_failure_handling import (
     register_failure_and_build_decision,
 )

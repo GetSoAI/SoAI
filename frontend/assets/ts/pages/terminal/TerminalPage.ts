@@ -9,22 +9,21 @@ import { isAbortError } from '@core/errors/abort.ts';
 import { createHeaderActionController, type HeaderActionController } from '@core/headerActionBus.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { registerUnsavedChangesGuard } from '@core/navigationGuards.ts';
+import { PageActionsMenuManager } from '@core/pageActionsMenu.ts';
 import { closeDetachedRuntimeWindowsByPage, openDetachedRuntimeWindow } from '@core/runtimeenv/public.ts';
 import { createModuleLogger } from '@core/runtime/runtimeContext.ts';
-import { securityApi, toTrustedHtml, type TrustedHtml } from '@core/security/public.ts';
+import { securityApi, type TrustedHtml } from '@core/security/public.ts';
 import { StaticBasePage, type RenderContext } from '@core/StaticBasePage.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
 import { requireDialogsService } from '@core/ui/modals/dialogs/service.ts';
 import { isPTYTerminalConnectError, PTYTerminalView, TERMINAL_FONT_SIZE } from '@features/terminal/public.ts';
-import { isTerminalActionId, TERMINAL_ACTION_CLEAR, TERMINAL_ACTION_FOCUS, TERMINAL_ACTION_TEXT_DECREASE, TERMINAL_ACTION_TEXT_INCREASE, type TerminalActionId } from '@pages/terminal/actions.ts';
+import { isTerminalActionId, TERMINAL_ACTION_CLEAR, TERMINAL_ACTION_FOCUS, TERMINAL_ACTION_TEXT_DECREASE, TERMINAL_ACTION_TEXT_INCREASE, TERMINAL_ACTION_TEXT_RESET, type TerminalActionId } from '@pages/terminal/actions.ts';
 import { requireTerminalUi } from '@pages/terminal/dom.ts';
-import { ACTION_ICONS } from '@pages/terminal/rendering/icons.ts';
 import { getStoredTerminalFontSize, saveStoredTerminalFontSize } from '@pages/terminal/services/textZoomStorage.ts';
 import type { TerminalUiRefs } from '@pages/terminal/types.ts';
 import { renderTerminalPageView, renderTerminalUnavailableHtml } from '@pages/terminal/view.ts';
 
 export const PAGE_ID = 'terminal';
-export const PAGE_MODULE_ID = 'pages.TerminalPage';
 
 const terminalLogger = createModuleLogger('TerminalPage', { defaultLevel: 'info' });
 const log = terminalLogger;
@@ -33,6 +32,7 @@ class TerminalPage extends StaticBasePage {
     #ptyView: PTYTerminalView | null = null;
     #navigationGuardCleanup: (() => void) | null = null;
     #detachActionController: HeaderActionController | null = null;
+    readonly #menu = new PageActionsMenuManager({ host: this.pageResources, alwaysDropdown: true, selectors: { wrapper: '.terminal-toolbar', trigger: '#terminal-more' } });
     #ui: TerminalUiRefs | null = null;
 
     constructor(basePageDependencies: BasePageDependencies) {
@@ -49,12 +49,12 @@ class TerminalPage extends StaticBasePage {
     }
 
     override async renderView(_context: RenderContext): Promise<TrustedHtml> {
-        return toTrustedHtml(renderTerminalPageView());
+        return renderTerminalPageView();
     }
 
     override async afterRender(_context: RenderContext): Promise<void> {
         this.#ui = requireTerminalUi(this.pageDom);
-        this.#insertIcons();
+        if (!this.#menu.initialize(this.#ui.root, this.pageDom.requireHTMLElement('.terminal-toolbar', this.#ui.root))) throw new Error('Terminal menu missing');
         this.#syncDetachAction();
     }
 
@@ -134,36 +134,8 @@ class TerminalPage extends StaticBasePage {
             context: ui.shell
         });
 
-        this.#setToolbarDisabled(true);
-    }
-
-    #setToolbarDisabled(disabled: boolean): void {
-        const ui = this.#ui;
-        if (!ui) {
-            throw new Error('Terminal UI missing');
-        }
-        const decreaseButton = this.pageDom.requireHTMLElement('#terminal-text-decrease', ui.root);
-        const increaseButton = this.pageDom.requireHTMLElement('#terminal-text-increase', ui.root);
-        const clearButton = this.pageDom.requireHTMLElement('#terminal-clear', ui.root);
-
-        if (!(decreaseButton instanceof HTMLButtonElement)) {
-            throw new TypeError('Terminal decrease button must be a button element');
-        }
-        if (!(increaseButton instanceof HTMLButtonElement)) {
-            throw new TypeError('Terminal increase button must be a button element');
-        }
-        if (!(clearButton instanceof HTMLButtonElement)) {
-            throw new TypeError('Terminal clear button must be a button element');
-        }
-
-        this.pageDom.updateProperty(decreaseButton, 'disabled', disabled);
-        this.pageDom.updateAttribute(decreaseButton, 'aria-disabled', disabled ? 'true' : 'false');
-
-        this.pageDom.updateProperty(increaseButton, 'disabled', disabled);
-        this.pageDom.updateAttribute(increaseButton, 'aria-disabled', disabled ? 'true' : 'false');
-
-        this.pageDom.updateProperty(clearButton, 'disabled', disabled);
-        this.pageDom.updateAttribute(clearButton, 'aria-disabled', disabled ? 'true' : 'false');
+        this.#menu.hide(false);
+        this.#updateControls();
     }
 
     #registerNavigationGuard(): void {
@@ -195,7 +167,7 @@ class TerminalPage extends StaticBasePage {
             if (context.signal?.aborted) {
                 return;
             }
-            this.#updateZoomControls();
+            this.#updateControls();
         } catch (error) {
             const runtimeError = ensureError(error);
             if (context.signal?.aborted || isAbortError(runtimeError)) {
@@ -203,7 +175,11 @@ class TerminalPage extends StaticBasePage {
             }
             await this.#handleTerminalInitializeError(runtimeError);
         }
-        this.#ptyView?.focus();
+    }
+
+    override async afterPageReveal(context: { signal?: AbortSignal } = {}): Promise<void> {
+        await super.afterPageReveal(context);
+        if (!context.signal?.aborted) this.#ptyView?.focus();
     }
 
     bindPageEvents(): void {
@@ -230,7 +206,7 @@ class TerminalPage extends StaticBasePage {
     #handleClick(action: TerminalActionId): void {
         switch (action) {
             case TERMINAL_ACTION_CLEAR:
-                this.#clearTerminal();
+                this.#ptyView?.clear();
                 return;
             case TERMINAL_ACTION_TEXT_INCREASE:
                 this.#adjustFontSize(1);
@@ -238,26 +214,26 @@ class TerminalPage extends StaticBasePage {
             case TERMINAL_ACTION_TEXT_DECREASE:
                 this.#adjustFontSize(-1);
                 return;
+            case TERMINAL_ACTION_TEXT_RESET:
+                this.#adjustFontSize('reset');
+                return;
             case TERMINAL_ACTION_FOCUS:
                 this.#ptyView?.focus();
                 return;
         }
     }
 
-    #clearTerminal(): void {
-        this.#ptyView?.clear();
-    }
-
-    #adjustFontSize(delta: number): void {
+    #adjustFontSize(delta: 1 | -1 | 'reset'): void {
         if (!this.#ptyView || !this.dependencies.mountScope.admission.canMutate()) return;
-        const newSize = this.#ptyView.fontSize + delta;
+        const newSize = delta === 'reset' ? TERMINAL_FONT_SIZE.DEFAULT : this.#ptyView.fontSize + delta;
         this.#ptyView.fontSize = newSize;
         this.#saveFontSize(this.#ptyView.fontSize);
-        this.#updateZoomControls();
+        this.#updateControls();
     }
 
     override async onDestroy(): Promise<void> {
         this.pageLifecycle.abortListeners();
+        this.#menu.dispose();
         this.#unregisterNavigationGuard();
         this.#detachActionController?.dispose();
         this.#detachActionController = null;
@@ -267,33 +243,20 @@ class TerminalPage extends StaticBasePage {
         this.#ui = null;
     }
 
-    #insertIcons(): void {
-        this.services.applyIconMap(ACTION_ICONS);
-    }
-
-    #updateZoomControls(): void {
-        const fontSize = this.#ptyView?.fontSize ?? TERMINAL_FONT_SIZE.DEFAULT;
-        const root = this.#ui?.root ?? null;
-        if (!root) {
-            throw new Error('Terminal UI missing');
-        }
-        const decreaseButton = this.pageDom.requireHTMLElement('#terminal-text-decrease', root);
-        const increaseButton = this.pageDom.requireHTMLElement('#terminal-text-increase', root);
-
-        if (!(decreaseButton instanceof HTMLButtonElement)) {
-            throw new TypeError('Terminal decrease button must be a button element');
-        }
-        if (!(increaseButton instanceof HTMLButtonElement)) {
-            throw new TypeError('Terminal increase button must be a button element');
-        }
-        const disableDecrease = fontSize <= TERMINAL_FONT_SIZE.MIN;
-        const disableIncrease = fontSize >= TERMINAL_FONT_SIZE.MAX;
-
-        this.pageDom.updateProperty(decreaseButton, 'disabled', disableDecrease);
-        this.pageDom.updateAttribute(decreaseButton, 'aria-disabled', disableDecrease ? 'true' : 'false');
-
-        this.pageDom.updateProperty(increaseButton, 'disabled', disableIncrease);
-        this.pageDom.updateAttribute(increaseButton, 'aria-disabled', disableIncrease ? 'true' : 'false');
+    #updateControls(): void {
+        const root = this.#ui?.root;
+        if (!root) throw new Error('Terminal UI missing');
+        const fontSize = this.#ptyView?.fontSize;
+        const setDisabled = (selector: string, disabled: boolean): void => {
+            const button = this.pageDom.requireHTMLElement(selector, root);
+            if (!(button instanceof HTMLButtonElement)) throw new TypeError('Terminal control must be a button');
+            button.disabled = disabled;
+        };
+        setDisabled('#terminal-more', fontSize === undefined);
+        setDisabled('#terminal-text-increase', fontSize === undefined || fontSize >= TERMINAL_FONT_SIZE.MAX);
+        setDisabled('#terminal-text-decrease', fontSize === undefined || fontSize <= TERMINAL_FONT_SIZE.MIN);
+        setDisabled('#terminal-text-reset', fontSize === undefined || fontSize === TERMINAL_FONT_SIZE.DEFAULT);
+        setDisabled('#terminal-clear', fontSize === undefined);
     }
 }
 

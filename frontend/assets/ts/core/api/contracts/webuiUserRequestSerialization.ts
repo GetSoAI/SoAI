@@ -26,7 +26,7 @@ const serializeMutationStatusRequest = (finalization: IdentityMutationFinalizati
               'target_user_id': finalization.targetUserId,
               ...(finalization.requestedUsername === undefined ? {} : { 'requested_username': finalization.requestedUsername })
           };
-const serializeWorkspacePathRequest = (workspacePath: string | null): JsonObject => ({ 'workspace_path': workspacePath });
+const serializeWorkspacePathRequest = (workspacePath: string | null, expectedIdentityRevision: number): JsonObject => ({ 'workspace_path': workspacePath, 'expected_identity_revision': expectedIdentityRevision });
 const serializePreferencesUpdateRequest = (preferences: OpaqueJsonObject, intendedUserId?: number): JsonObject => ({ preferences, ...(intendedUserId === undefined ? {} : { 'intended_user_id': intendedUserId }) });
 const serializeWizardCompleteRequest = (draftRevision: number, username: string, password: string, language: string): JsonObject => ({ 'schema_version': 1, 'draft_revision': draftRevision, username, password, language });
 

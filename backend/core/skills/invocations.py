@@ -256,7 +256,7 @@ def resolve_skill_invocation_names(
                 mentions.append(name)
     for name in mentions:
         if not available.get(name, False):
-            raise build_skill_error("skill_invocation_unavailable")
+            raise build_skill_error("skill_invocation_unavailable", skill_name=name)
     return tuple(mentions)
 
 
@@ -269,5 +269,5 @@ def resolve_skill_invocation_alias(
     if len(candidates) > 1:
         raise build_skill_error("skill_invocation_unavailable", reason="alias_ambiguous")
     if not candidates:
-        raise build_skill_error("skill_invocation_unavailable")
+        raise build_skill_error("skill_invocation_unavailable", skill_name=name)
     return candidates[0]

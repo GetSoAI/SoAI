@@ -6,7 +6,7 @@ import { ensureError } from '@core/errors/coerce.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import { buildPluginGpuBindingSelectorState, pluginSupportsGpuBinding } from '@features/plugins/modals/config/gpuBindingData.ts';
-import { createPluginGpuBindingConfigValue, PLUGIN_GPU_BINDING_KEY, type PluginGpuBindingSelectorState } from '@features/plugins/modals/config/gpuBindingTypes.ts';
+import type { PluginGpuBindingSelectorState } from '@features/plugins/modals/config/gpuBindingTypes.ts';
 import { loadPluginConfig } from '@features/plugins/modals/config/operations.ts';
 import type { ConfigManagerHost } from '@features/plugins/modals/config/types.ts';
 
@@ -20,14 +20,6 @@ interface LoadPluginConfigModalContextOptions {
     host: ConfigManagerHost;
     plugin: PluginRecord;
 }
-
-const configWithBindingValue = (config: JsonObject, gpuBindingState: PluginGpuBindingSelectorState | null): JsonObject => {
-    const resolved = Object.fromEntries(Object.entries(config));
-    if (gpuBindingState) {
-        resolved[PLUGIN_GPU_BINDING_KEY] = createPluginGpuBindingConfigValue(new Set(gpuBindingState.selectedIds));
-    }
-    return resolved;
-};
 
 const loadGpuBindingState = async (host: ConfigManagerHost, plugin: PluginRecord, config: JsonObject): Promise<PluginGpuBindingSelectorState | null> => {
     if (!pluginSupportsGpuBinding(plugin)) {
@@ -60,7 +52,7 @@ const loadPluginConfigModalContext = async (options: LoadPluginConfigModalContex
     }
     const gpuBindingState = await loadGpuBindingState(options.host, options.plugin, config);
     return {
-        config: hideGpuBindingField ? configWithBindingValue(config, gpuBindingState) : config,
+        config,
         gpuBindingState,
         hideGpuBindingField
     };

@@ -3,12 +3,14 @@
 
 import { isLayoutParentRendered, isRendered, readComputedStyle } from '@core/animations/presence/presenceGeometry.ts';
 import { animatePresenceMorph, finishPresenceAnimations, isPresenceAnimating, isPresenceMorphing, measurePresenceSize, stopPresenceAnimation, type PresenceSize } from '@core/animations/presence/presenceMotion.ts';
-import { consumeCompletedHiddenExit, consumePresenceEnterRequest, exitWithPresence, isPresenceExiting, prepareEnterWithPresence } from '@core/animations/presence/presenceTransitions.ts';
+import { consumeCompletedHiddenExit, consumeHandledVisibility, consumePresenceEnterRequest, exitWithPresence, hasPresenceExitCompletion, isPresenceExiting, prepareEnterWithPresence } from '@core/animations/presence/presenceTransitions.ts';
 import { canAnimatePresence, recordModalPresenceInteraction, resetModalPresence } from '@core/animations/presence/presenceEligibility.ts';
+import { isModalMotionLayer } from '@core/modals/guards.ts';
 import { CSS_CLASSES } from '@core/cssConstants.ts';
 import { dom } from '@core/dom/dom.ts';
+import { collectMutationSubtreeMatches } from '@core/dom/mutationSubtrees.ts';
 const PRESENCE_TARGET_SELECTOR = "button, [role='button'], [data-presence]";
-const PRESENCE_MORPH_SELECTOR = '[data-presence-morph]';
+const PRESENCE_MORPH_SELECTOR = '[data-presence-morph]:not([data-presence-morph="manual"])';
 const HIDDEN_ATTRIBUTE = 'hidden';
 const PRESENCE_STATE_ATTRIBUTES = new Set(['class', 'style', HIDDEN_ATTRIBUTE, 'disabled', 'tabindex', 'aria-pressed', 'aria-checked', 'aria-selected', 'aria-expanded', 'aria-disabled', 'aria-busy', 'aria-current']);
 
@@ -30,8 +32,6 @@ const wasVisibilityHidden = (element: Element, change: PresenceVisibilityChange)
 
 const isPresenceTarget = (element: HTMLElement): boolean => element.matches(PRESENCE_TARGET_SELECTOR);
 
-const collectPresenceTargets = (node: HTMLElement): HTMLElement[] => [node, ...dom.resolveAll(PRESENCE_TARGET_SELECTOR, node)].filter((target): target is HTMLElement => target instanceof HTMLElement && isPresenceTarget(target));
-
 const readPresenceIdentity = (element: HTMLElement): string => {
     const attributes = Array.from(element.attributes)
         .filter((attribute) => !PRESENCE_STATE_ATTRIBUTES.has(attribute.name))
@@ -43,12 +43,13 @@ const readPresenceIdentity = (element: HTMLElement): string => {
 
 const collectReplacedIdentities = (records: MutationRecord[]): Map<Node, Map<string, number>> => {
     const replaced = new Map<Node, Map<string, number>>();
+    const targets = collectMutationSubtreeMatches(records, PRESENCE_TARGET_SELECTOR, 'removed');
     records.forEach((record) => {
         if (record.type !== 'childList') return;
         record.removedNodes.forEach((node) => {
             if (!(node instanceof HTMLElement)) return;
             const identities = replaced.get(record.target) ?? new Map<string, number>();
-            collectPresenceTargets(node).forEach((target) => {
+            (targets.get(node) ?? []).forEach((target) => {
                 const identity = readPresenceIdentity(target);
                 identities.set(identity, (identities.get(identity) ?? 0) + 1);
             });
@@ -118,7 +119,11 @@ class PresenceRuntime implements PresenceRuntimeService {
     #handleModalSession = (event: Event): void => {
         if (event.target instanceof Element) {
             resetModalPresence(event.target);
-            for (const child of event.target.children) finishPresenceAnimations(child);
+            for (const child of event.target.children) {
+                if (isModalMotionLayer(child)) {
+                    for (const contentChild of child.children) finishPresenceAnimations(contentChild);
+                } else finishPresenceAnimations(child);
+            }
         }
     };
 
@@ -133,26 +138,28 @@ class PresenceRuntime implements PresenceRuntimeService {
         const changes = new Map<HTMLElement, PresenceVisibilityChange>();
         const pending = new Map<HTMLElement, { hidden: boolean; visualOnly: boolean; animate: boolean }>();
         const replacedIdentities = collectReplacedIdentities(records);
+        const addedTargets = collectMutationSubtreeMatches(records, `${PRESENCE_TARGET_SELECTOR}, ${PRESENCE_MORPH_SELECTOR}`, 'added');
         records.forEach((record) => {
             if (record.type === 'childList') {
                 record.addedNodes.forEach((node, index) => {
                     if (!(node instanceof HTMLElement)) {
                         return;
                     }
-                    this.#registerMorphTargets(node);
+                    const targets = addedTargets.get(node) ?? [];
+                    targets.filter((target) => target.matches(PRESENCE_MORPH_SELECTOR)).forEach((target) => this.#registerMorphTarget(target));
                     const unchangedReplacement = record.removedNodes[index]?.isEqualNode(node) === true;
                     const requested = consumePresenceEnterRequest(node);
                     if (requested !== undefined && !isPresenceExiting(node)) {
                         pending.set(node, { hidden: false, visualOnly: false, animate: requested });
                     }
-                    collectPresenceTargets(node).forEach((target) => {
+                    targets.filter(isPresenceTarget).forEach((target) => {
                         if (this.#knownTargets.has(target)) {
                             return;
                         }
                         this.#knownTargets.add(target);
                         const rerendered = consumeReplacedIdentity(replacedIdentities.get(record.target), target);
                         if (!unchangedReplacement && !rerendered && !isPresenceExiting(target) && (requested === undefined || target !== node)) {
-                            pending.set(target, { hidden: false, visualOnly: target !== node, animate: true });
+                            pending.set(target, { hidden: false, visualOnly: target !== node, animate: target === node || (consumePresenceEnterRequest(target) ?? true) });
                         }
                     });
                 });
@@ -171,11 +178,16 @@ class PresenceRuntime implements PresenceRuntimeService {
         });
         changes.forEach((change, element) => {
             const hidden = isVisibilityHidden(element);
+            const handled = change.attributeHidden !== null && consumeHandledVisibility(element);
+            if (handled && hidden === element.hidden) {
+                pending.delete(element);
+                return;
+            }
             if (hidden === wasVisibilityHidden(element, change)) {
                 return;
             }
             if (isPresenceTarget(element)) {
-                if (!hidden && isPresenceExiting(element)) {
+                if (!hidden && hasPresenceExitCompletion(element)) {
                     consumePresenceEnterRequest(element);
                     return;
                 }
@@ -242,11 +254,6 @@ class PresenceRuntime implements PresenceRuntimeService {
         }
         this.#morphObserver = new view.MutationObserver(this.#handleMorphRecords);
         this.#morphSizeObserver = new view.ResizeObserver(this.#handleMorphResize);
-        targets.forEach((target) => this.#registerMorphTarget(target));
-    }
-
-    #registerMorphTargets(node: HTMLElement): void {
-        const targets = [node, ...dom.resolveAll(PRESENCE_MORPH_SELECTOR, node)].filter((target): target is HTMLElement => target instanceof HTMLElement && target.matches(PRESENCE_MORPH_SELECTOR));
         targets.forEach((target) => this.#registerMorphTarget(target));
     }
 

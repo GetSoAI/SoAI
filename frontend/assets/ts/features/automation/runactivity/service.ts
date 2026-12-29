@@ -95,7 +95,7 @@ class AutomationRunActivityService implements AutomationRunActivityServiceContra
         this.#synchronizer.setAuthenticated(getAuthManager().isAuthenticated);
         if (!getWebSocketClient().isConnected()) this.#synchronizer.noteConnectionLost();
         if (getAuthManager().isAuthenticated) {
-            await this.#resyncRunningSet();
+            terminateHandledPromise(this.#resyncRunningSet());
         }
         if (this.#generation.isActive(generation)) this.#initialized = true;
     }

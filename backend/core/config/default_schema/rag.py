@@ -51,10 +51,6 @@ def build_rag_defaults() -> ConfigDict:
                 "PROXY": "",
                 "TIMEOUT": 10,
             },
-            "GOOGLE": {
-                "DEFAULT_SAFE": "active",
-                "SEARCH_ENGINE_ID": "",
-            },
             "SEARXNG": {
                 "BASE_URL": "",
                 "DEFAULT_CATEGORIES": ["general"],

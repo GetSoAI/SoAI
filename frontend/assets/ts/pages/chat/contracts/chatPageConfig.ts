@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { IconDefinition } from '@core/routing/pages/pagetypes/public.ts';
-import { CHAT_TEXT_ZOOM_DEFAULT, CHAT_TEXT_ZOOM_MAX, CHAT_TEXT_ZOOM_MIN, CHAT_TEXT_ZOOM_STEP } from '@core/chat/parameters/textZoom.ts';
+import { CHAT_TEXT_ZOOM_DEFAULT } from '@core/chat/parameters/textZoom.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import type { IconOptions } from '@core/ui/icons/iconservice/public.ts';
 import { CHAT_ICON_SIZE_MD, CHAT_ICON_SIZE_SM, CHAT_SELECTORS } from '@features/chat/public.ts';
@@ -27,7 +27,7 @@ Object.freeze(CHAT_BASE_ICON_MAP);
 
 const CHAT_INPUT_ACTION_ICON_MAP: Record<string, IconDefinition> = {
     '.new-conversation-input-btn .chat-action-icon': icon('add', CHAT_ICON_SIZE_MD),
-    '.chat-token-counter-menu .chat-action-icon': icon('info', CHAT_ICON_SIZE_MD),
+    '.chat-token-counter-menu .chat-action-icon': icon('token-speed', CHAT_ICON_SIZE_MD),
     '.microphone-btn .chat-action-icon--microphone': icon('microphone', CHAT_ICON_SIZE_MD),
     '.microphone-btn .chat-action-icon--stop': icon('stop', CHAT_ICON_SIZE_MD),
     '.microphone-btn .chat-action-icon--close': icon('close', CHAT_ICON_SIZE_MD),
@@ -45,4 +45,4 @@ Object.freeze(CHAT_INPUT_ACTION_ICON_MAP);
 
 const ICON_MAP = Object.freeze({ ...CHAT_BASE_ICON_MAP, ...CHAT_INPUT_ACTION_ICON_MAP });
 
-export { CHAT_TEXT_ZOOM_MAX, CHAT_TEXT_ZOOM_MIN, CHAT_TEXT_ZOOM_STEP, DEFAULT_TEXT_ZOOM, CHAT_BASE_ICON_MAP, CHAT_INPUT_ACTION_ICON_MAP, ICON_MAP };
+export { DEFAULT_TEXT_ZOOM, CHAT_BASE_ICON_MAP, CHAT_INPUT_ACTION_ICON_MAP, ICON_MAP };

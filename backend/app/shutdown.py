@@ -26,6 +26,7 @@ from app.types_application import ApplicationContext
 from core.backup.types import BackupCreateResult
 from core.browser.playwright_installation import shutdown_playwright_install_executor
 from core.concurrency.bounded_blocking import shutdown_bounded_pool_executor
+from core.concurrency.bounded_pool_lifecycle import shutdown_lazy_bounded_pool
 from core.concurrency.cancellation_cleanup import (
     current_task_has_pending_cancellation,
     wait_for_task_completion,
@@ -138,9 +139,11 @@ async def _run_shutdown_cancellation(
 
 
 def _shutdown_webui_blocking_executors(application_context: ApplicationContext) -> None:
+    application_context.services.infrastructure.log_manager.shutdown_history()
     shutdown_bounded_pool_executor(application_context.api_runtime_singletons.login_password_pool)
     shutdown_bounded_pool_executor(application_context.api_runtime_singletons.skill_import_pool)
     shutdown_bounded_pool_executor(application_context.api_runtime_singletons.file_content_pool)
+    shutdown_lazy_bounded_pool(application_context.services.storage.directory_search_pool)
 
 
 def _shutdown_prompt_token_counter(application_context: ApplicationContext) -> None:

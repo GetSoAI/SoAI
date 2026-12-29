@@ -9,6 +9,7 @@ import threading
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
+from core.errors.exception_logging import log_exception
 from core.system.protocols import StartupInfoProtocol
 from core.system.subprocess_platform import (
     resolve_subprocess_creationflags,
@@ -30,6 +31,7 @@ __all__ = (
 )
 
 LOGGER_NAME = "SoAI.core.system.process_launcher"
+OPERATION_BACKGROUND_PROCESS_WAIT = "core.system.process_launcher.background_wait"
 DEVNULL_STREAM = subprocess.DEVNULL
 SUBPROCESS_RECOVERABLE_EXCEPTIONS: tuple[type[Exception], ...] = (
     OSError,
@@ -132,10 +134,12 @@ def spawn_background_process(
             with process_handle:
                 process_handle.wait()
         except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as exception:
-            logger.error(
-                "Background process thread failed for command: %s",
-                list(command),
-                exc_info=(type(exception), exception, exception.__traceback__),
+            log_exception(
+                logger,
+                exception,
+                message=f"Background process thread failed for command '{command_label}'.",
+                operation=OPERATION_BACKGROUND_PROCESS_WAIT,
+                details={"command": command_label, "pid": process_handle.pid},
             )
 
     thread = threading.Thread(

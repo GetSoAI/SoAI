@@ -1,7 +1,8 @@
 /* SoAI - Indicators feature effects [frontend/assets/ts/features/indicators/effects.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { getLayoutRuntimeManager } from '@core/runtime/LayoutManager.ts';
+import { dom } from '@core/dom/dom.ts';
+import { insertWithPresence, removeWithPresence } from '@core/animations/presence/public.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { isFunction, isObject } from '@core/typeGuards.ts';
 import { ensureError } from '@core/errors/coerce.ts';
@@ -28,7 +29,7 @@ const ensureOverlayContainer = (state: LiveStatusOverlayState): void => {
     }
 
     const nodes = createOverlayElements();
-    getLayoutRuntimeManager().appendToBody(nodes.container);
+    insertWithPresence(dom.getDocument().body, nodes.container);
     state.container = nodes.container;
     state.statusElement = nodes.statusElement;
     state.latencyElement = nodes.latencyElement;
@@ -265,7 +266,8 @@ const deactivateLiveStatusOverlay = (state: LiveStatusOverlayState, timers: Reso
 
     let removalError: Error | null = null;
     try {
-        getLayoutRuntimeManager().removeNode(state.container);
+        state.container.removeAttribute('id');
+        removeWithPresence(state.container);
     } catch (error) {
         removalError = ensureError(error);
     } finally {

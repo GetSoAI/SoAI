@@ -14,6 +14,7 @@ import type { EnsureStreamHost, StopStreamHost } from '@core/connectionstatus/in
 import { ensureError, normalizeErrorTelemetryFields } from '@core/errors/coerce.ts';
 import { isLifecycleCancellationError } from '@core/errors/lifecycleCancellation.ts';
 import { isAbortError } from '@core/errors/abort.ts';
+import { hasWebuiAction } from '@core/access/webuiPermissions.ts';
 
 const readErrorMessage = (payload: JsonValue): string | null => {
     if (!isObject(payload)) return null;
@@ -74,6 +75,8 @@ const ensureConnectionStatusStream = (host: EnsureStreamHost): Promise<void> | n
     state.isStarting = true;
     state.streamStartTask = (async () => {
         try {
+            const allowed = await hasWebuiAction('SYSTEM_STATUS_READ');
+            if (!isCurrent() || !allowed) return;
             const managerCandidate = await host.ensureDeclaredResources();
             if (!isCurrent() || !managerCandidate) {
                 return;

@@ -7,7 +7,8 @@ import type { CollectionConfigurationOptions } from '@core/routing/pages/pagetyp
 import type { ResourceIncomingValue } from '@core/data/ClientDataHub.ts';
 import { i18n } from '@core/i18n/index.ts';
 import type { ModelData, ModelRecord } from '@core/types/modelTypes.ts';
-import { createCollectionDisplayModeOverrides, initializeCollectionDisplayModeControllerWithList, renderCollectionDisplayModeElement, resolveInitialCollectionDisplayMode, toggleCollectionDisplayMode, type CollectionDisplayMode, type CollectionDisplayModeHost } from '@core/uiprimitives/viewmode/public.ts';
+import { createCollectionDisplayModeOverrides, initializeCollectionDisplayModeControllerWithList, renderCollectionDisplayModeElement, type CollectionDisplayModeHost } from '@core/uiprimitives/viewmode/public.ts';
+import { isModelDiscoveryItem, type ModelDiscoveryItem } from '@pages/models/state/modelDiscoveryState.ts';
 import { isModelData, normalizeModelRecordStrict } from '@pages/models/controllers/page/state.ts';
 import { syncModelsListSortIndicators, type ModelsListSortHost } from '@pages/models/controllers/page/listSortingController.ts';
 import type { ModelsUiRefs } from '@pages/models/types.ts';
@@ -20,14 +21,13 @@ const MODELS_CARD_IDENTITY_ATTRIBUTE = 'data-model';
 
 interface ModelsViewModeHost extends CollectionDisplayModeHost, ModelsListSortHost, PageCollectionsHost, PageLayoutOwnerHost, PageDomOwnerHost {
     cardRenderer: {
+        renderDiscoveryItem: (item: ModelDiscoveryItem, viewMode: 'cards' | 'list') => HTMLElement | null;
         render: (model: ModelData | null) => Element | null;
         renderListRow: (model: ModelData | null) => HTMLElement | null;
     };
     grouping: CollectionGroupingState<ModelRecord>;
     getItemCardId: (item: ResourceIncomingValue | null | undefined) => string | null;
 }
-
-const resolveInitialModelsViewMode = (): CollectionDisplayMode => resolveInitialCollectionDisplayMode(MODELS_VIEW_MODE_STORAGE_KEY);
 
 const initializeModelsViewMode = (host: ModelsViewModeHost, ui: ModelsUiRefs): void => {
     initializeCollectionDisplayModeControllerWithList(host, ui, {
@@ -47,10 +47,6 @@ const initializeModelsViewMode = (host: ModelsViewModeHost, ui: ModelsUiRefs): v
     });
 };
 
-const toggleModelsViewMode = (host: ModelsViewModeHost): void => {
-    toggleCollectionDisplayMode(host, 'Models');
-};
-
 const createModelsCollectionViewOverrides = (host: ModelsViewModeHost): Partial<CollectionConfigurationOptions> => ({
     ...createCollectionDisplayModeOverrides(host, {
         gridSelector: '#models-grid',
@@ -61,6 +57,11 @@ const createModelsCollectionViewOverrides = (host: ModelsViewModeHost): Partial<
 });
 
 const renderModelsItemForViewMode = (host: ModelsViewModeHost, model: ResourceIncomingValue | null | undefined): HTMLElement => {
+    if (isModelDiscoveryItem(model)) {
+        const element = host.cardRenderer.renderDiscoveryItem(model, host.viewMode);
+        if (!(element instanceof HTMLElement)) throw new Error('Discovery presentation requires an HTMLElement');
+        return element;
+    }
     const normalized = normalizeModelRecordStrict(model, 'ModelsPage.viewModeRender');
     if (!isModelData(normalized)) {
         throw new Error('Models list view requires model data');
@@ -78,5 +79,5 @@ const renderModelsItemForViewMode = (host: ModelsViewModeHost, model: ResourceIn
     return renderCollectionGroupEntry({ card: element, heading: modelId ? host.grouping.headingFor(modelId) : null, identityAttribute: MODELS_CARD_IDENTITY_ATTRIBUTE });
 };
 
-export { createModelsCollectionViewOverrides, initializeModelsViewMode, resolveInitialModelsViewMode, renderModelsItemForViewMode, toggleModelsViewMode };
+export { createModelsCollectionViewOverrides, initializeModelsViewMode, renderModelsItemForViewMode };
 export type { ModelsViewModeHost };

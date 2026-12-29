@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { toTrustedUiHtml } from '@core/security/public.ts';
+import { isJsonObject } from '@core/types/jsonValues.ts';
 import { resolveTabFromQuery } from '@core/queryTabs.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { renderEmptyState } from '@core/ui/emptyState.ts';
@@ -12,6 +13,15 @@ import { renderNormalTabContent } from '@pages/settings/controllers/page/normalT
 import { getElement, resetElementCache, resolveAdvancedRenderer } from '@pages/settings/controllers/page/service.ts';
 import type { SettingsPageState } from '@pages/settings/controllers/page/state.ts';
 import { applySettingsTabTones } from '@pages/settings/controllers/page/tabToneController.ts';
+
+const TAB_RECORD_LIMIT = 256;
+const tabStorageKey = (userId: string): string => `soai.settings.tab.v1.${userId}`;
+
+const rememberSettingsTab = (page: SettingsRuntimeContext, state: SettingsPageState): void => {
+    const userId = state.currentUserId;
+    if (!userId) return;
+    page.owners.storage.optionalRecords.writeOptionalRecord('localStorage', tabStorageKey(userId), { tab: state.currentSection }, TAB_RECORD_LIMIT, () => !page.controls.isDestroyed() && String(page.owners.auth.getCurrentUser()?.id) === userId);
+};
 
 const getNormalTabs = (page: SettingsRuntimeContext, state: SettingsPageState) => page.edition.normalTabs.filter((definition) => isNormalTabVisible(page, state, definition));
 
@@ -46,7 +56,7 @@ const initializeSettingsTabs = async (page: SettingsRuntimeContext, state: Setti
 };
 
 const createAllTabs = async (page: SettingsRuntimeContext, state: SettingsPageState): Promise<void> => {
-    if (state.advancedMode) {
+    if (state.advancedAccessEnabled && state.advancedMode) {
         prepareAdvancedTabs(state);
     } else {
         state.advancedStructure = null;
@@ -58,9 +68,12 @@ const createAllTabs = async (page: SettingsRuntimeContext, state: SettingsPageSt
         throw new Error('No normal tab definitions found');
     }
     const tabIds = [...normalTabs, ...state.advancedTabs].map((tab) => tab.id);
-    const tabFromQuery = resolveTabFromQuery(state.initialRouteParameters, tabIds);
-    const requestedIsAdvanced = tabFromQuery ? state.advancedTabs.some((definition) => definition.id === tabFromQuery) : false;
-    state.currentSection = tabFromQuery && (!requestedIsAdvanced || state.advancedMode) ? tabFromQuery : firstTab.id;
+    let requested = state.initialRouteParameters;
+    if (requested?.['tab'] === undefined && state.currentUserId) {
+        const saved = page.owners.storage.optionalRecords.readOptionalRecord('localStorage', tabStorageKey(state.currentUserId), TAB_RECORD_LIMIT);
+        if (saved.type === 'value' && isJsonObject(saved.value)) requested = saved.value;
+    }
+    state.currentSection = resolveTabFromQuery(requested, tabIds) ?? firstTab.id;
     await initializeSettingsTabs(page, state);
 };
 
@@ -88,13 +101,13 @@ const createEmptyStateElement = (page: SettingsRuntimeContext, state: SettingsPa
     }
     const element = page.owners.pageElements.createElement('div');
     element.id = UI_IDS.EMPTY_STATE;
-    page.owners.pageDom.addClass(element, ['settings-empty', 'u-hidden']);
+    page.owners.pageDom.addClass(element, ['settings-empty', 'ui-empty-state-region', 'u-hidden']);
     page.owners.pageDom.updateHtml(
         element,
         renderEmptyState({
             icon: page.owners.services.getIconSync('search', { size: 48, strokeWidth: 1.5 }),
             title: i18n.t('settings.noSettingsFound'),
-            message: i18n.t('settings.noSettingsFoundDescription')
+            message: i18n.t('common.search.tryDifferentKeywords')
         })
     );
     page.owners.pageDom.append(container, element);
@@ -165,4 +178,4 @@ const updateTabsVisibility = (page: SettingsRuntimeContext, state: SettingsPageS
     }
 };
 
-export { createAllTabs, createEmptyStateElement, materializeAdvancedSettings, renderAllContent, updateTabsVisibility };
+export { rememberSettingsTab, createAllTabs, createEmptyStateElement, materializeAdvancedSettings, renderAllContent, updateTabsVisibility };

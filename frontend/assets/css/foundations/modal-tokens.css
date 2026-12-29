@@ -8,13 +8,13 @@
         --modal-monochrome-overlay-surface: color-mix(in srgb, var(--bg-primary) 90%, transparent);
         --modal-overlay-surface: var(--glass-surface-medium);
         --modal-surface-background: color-mix(in srgb, var(--glass-surface-strong) 88%, var(--bg-primary));
+        --modal-surface-lighting: linear-gradient(to bottom, color-mix(in srgb, var(--surface-lighting-highlight) 4%, transparent), transparent 25%), linear-gradient(to top, color-mix(in srgb, var(--surface-lighting-shadow) 3%, transparent), transparent 25%);
         --modal-surface-width: min(calc(80 * var(--ui-viewport-width-unit)), 500px);
         --modal-surface-max-height: min(calc(80 * var(--ui-viewport-height-unit)), 600px);
         --modal-surface-max-width-large: min(calc(95 * var(--ui-viewport-width-unit)), 1200px);
         --modal-surface-max-height-large: min(calc(95 * var(--ui-viewport-height-unit)), 900px);
-        --modal-header-padding: 0.75rem;
-        --modal-footer-gap: 1rem;
-        --modal-chrome-background: var(--glass-surface-darker);
+        --modal-header-padding: 11px;
+        --modal-footer-gap: var(--control-action-gap);
         --modal-field-label-color: var(--text-secondary);
         --modal-surface-shadow: var(--glass-shadow-base), 0 25px 80px rgb(0 0 0 / 30%);
         --modal-section-padding: var(--space-3);

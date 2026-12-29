@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import keyword
 import re
+import unicodedata
 
 from core.math.errors import MathExpressionError
 from core.math.expression_limits import MAX_EXPRESSION_CHARS
@@ -11,6 +13,7 @@ from core.math.expression_limits import MAX_EXPRESSION_CHARS
 __all__ = (
     "detect_unsupported_notation",
     "normalize_expression_text",
+    "normalize_math_identifier",
     "rewrite_common_operator_aliases",
 )
 
@@ -30,7 +33,10 @@ _SUPERSCRIPT_DIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻"
 _SUPERSCRIPT_REPLACEMENTS = "0123456789+-"
 _SUPERSCRIPT_RUN_PATTERN = "[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+"
 _FACTORIAL_MARK_PATTERN = "!(?!=)"
-_INLINE_MODE_PATTERN = "\\bmode\\s*=\\s*['\"]?(?:numeric|symbolic)\\b"
+_INLINE_MODE_PATTERN = (
+    r"""\bmode\s*=\s*(?P<quote>['"])(?:numeric|symbolic)(?P=quote)"""
+    r"|[(,]\s*mode\s*=\s*(?:numeric|symbolic)\s*(?=[,)])"
+)
 _UNSUPPORTED_NOTATION_HINTS = (
     ("√", "use sqrt(x)"),
     ("∛", "use cbrt(x)"),
@@ -63,9 +69,26 @@ def normalize_expression_text(value: str) -> str:
 
 def rewrite_common_operator_aliases(expression: str) -> str:
     aliases: dict[str, str | int | None] = dict(_OPERATOR_ALIASES)
+    for index, character in enumerate(expression):
+        operator = aliases.get(character)
+        if operator in ("*", "/") and any(
+            aliases.get(neighbor, neighbor) == operator
+            for neighbor in expression[max(index - 1, 0) : index]
+            + expression[index + 1 : index + 2]
+        ):
+            raise MathExpressionError("Use ** or ^ for powers and // for floor division")
     rewritten = expression.translate(str.maketrans(aliases))
     rewritten = re.sub(_SUPERSCRIPT_RUN_PATTERN, _rewrite_superscript_exponent, rewritten)
     return rewritten.replace("^", "**")
+
+
+def normalize_math_identifier(name: str) -> str:
+    normalized = unicodedata.normalize("NFKC", name)
+    if keyword.iskeyword(normalized) or any(
+        rewrite_common_operator_aliases(value) != value for value in (name, normalized)
+    ):
+        raise MathExpressionError(f"Invalid variable name: {normalized}")
+    return normalized
 
 
 def detect_unsupported_notation(expression: str) -> None:

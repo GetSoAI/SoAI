@@ -50,8 +50,8 @@ class MCPServerUpdate(SoAIV1StrictModel):
     api_key: StrictStr | None = None
     oauth_client_id: StrictStr | None = None
     oauth_client_secret: StrictStr | None = None
-    timeout_ms: StrictInt | None = Field(
-        default=None,
+    timeout_ms: StrictInt = Field(
+        default=MCP_SERVER_TIMEOUT_DEFAULT_MS,
         ge=MCP_SERVER_TIMEOUT_MIN_MS,
         le=MCP_SERVER_TIMEOUT_MAX_MS,
     )

@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { OnceGuard } from '@core/concurrency/Once.ts';
+import { dom } from '@core/dom/dom.ts';
+import { measureUiViewport, resolveUiViewportElement } from '@core/layout/elementGeometry.ts';
+import { ElementResizeRedrawWatcher } from '@core/layout/elementResizeRedraw.ts';
+import { prepareEnterWithPresence } from '@core/animations/presence/public.ts';
 import type { AgentMode } from '@core/chat/agentMode.ts';
 import type { AgentCanonicalPlan } from '@core/chat/agentTypes.ts';
 import { createAgentInputController, resolveAgentMode, type ChatStreamTerminalUpdate } from '@features/chat/public.ts';
@@ -32,6 +36,9 @@ class ChatPageAgentServiceImpl implements ChatPageAgentService {
     readonly #initializeOnce = new OnceGuard();
     #disposed: boolean = false;
     #realtimeSubscriptions: ChatPageAgentRealtimeSubscriptions | null = null;
+    #menuClickDisposer: (() => void) | null = null;
+    #menuKeyDisposer: (() => void) | null = null;
+    readonly #menuLayoutWatcher = new ElementResizeRedrawWatcher({ measureDimensions: measureUiViewport, resolveViewport: resolveUiViewportElement, tolerancePixels: 0 });
     constructor(host: ChatPageAgentHost) {
         this.#host = host;
         this.#renderHydrationController = new AgentRenderHydrationController({
@@ -69,6 +76,8 @@ class ChatPageAgentServiceImpl implements ChatPageAgentService {
             return;
         }
         this.#initializeOnce.run(() => {
+            this.#menuClickDisposer = this.#host.workflow.pageResources.on(dom.getDocument(), 'click', this.#handleMenuOutsideClick, { capture: true });
+            this.#menuKeyDisposer = this.#host.workflow.pageResources.on(dom.getDocument(), 'keydown', this.#handleMenuEscape);
             this.#state.eventHandler = AgentServiceEventHandlerController({
                 host: this.#host,
                 state: this.#state,
@@ -108,6 +117,11 @@ class ChatPageAgentServiceImpl implements ChatPageAgentService {
             return;
         }
         updateAgentUiForConversation(this.#host, this.#state, this.#host.conversation.getCurrentConversation());
+        const panel = this.#state.cachedTodoPanelContainer;
+        if (panel?.isConnected)
+            this.#menuLayoutWatcher.observe(panel, () => {
+                if (measureUiViewport(panel).width >= 640 !== panel.classList.contains('soai-dropdown-menu')) this.#updateUiForCurrentConversation();
+            });
     }
     handleConversationRendered(): void {
         if (this.#disposed) {
@@ -212,20 +226,39 @@ class ChatPageAgentServiceImpl implements ChatPageAgentService {
         }
         reconcileExecutionState(this.#executionReconciliation, conversationId);
     }
-    handleToggleTodoPanel(): void {
-        if (this.#disposed) {
-            return;
-        }
-        this.#state.todoPanelCollapsed = !this.#state.todoPanelCollapsed;
-        this.#updateUiForCurrentConversation();
-    }
     handleTogglePlanBar(): void {
         if (this.#disposed) {
             return;
         }
-        this.#host.planBar.setVisible(!this.#host.planBar.isVisible());
+        if (this.#state.canonicalPlanRevision > 0 && this.#state.canonicalTodo.length === 0) {
+            this.handleViewAgentPlan();
+            return;
+        }
+        const visible = !this.#host.planBar.isVisible();
+        this.#host.planBar.setVisible(visible);
         this.#updateUiForCurrentConversation();
     }
+    #resolveOpenDesktopMenu(): HTMLElement | null {
+        if (this.#disposed || !this.#host.planBar.isVisible()) return null;
+        const panel = this.#host.workflow.pageDom.optionalHTMLElement('#agent-todo-panel-container');
+        return panel?.dataset['agentTodoPanelVisibility'] === 'visible' && measureUiViewport(panel).width >= 640 ? panel : null;
+    }
+    #handleMenuOutsideClick = (event: Event): void => {
+        const panel = this.#resolveOpenDesktopMenu();
+        const target = event.target;
+        if (panel === null || !(target instanceof Element) || panel.contains(target) || target.closest('.page-pane-divider') !== null) return;
+        const buttons = this.#host.workflow.pageDom.query('.plan-bar-toggle-btn');
+        if (buttons.some((button) => button.contains(target))) return;
+        this.#host.planBar.setVisible(false);
+        this.#updateUiForCurrentConversation();
+    };
+    #handleMenuEscape = (event: Event): void => {
+        if (!(event instanceof KeyboardEvent) || event.key !== 'Escape' || event.defaultPrevented || this.#resolveOpenDesktopMenu() === null) return;
+        event.stopPropagation();
+        this.#host.planBar.setVisible(false);
+        this.#updateUiForCurrentConversation();
+        this.#host.workflow.pageDom.optionalHTMLElement('.plan-bar-toggle-btn')?.focus();
+    };
     handleViewAgentPlan(): void {
         openChatPageAgentPlanModal(this.#host, this.#state, () => this.#disposed);
     }
@@ -270,6 +303,12 @@ class ChatPageAgentServiceImpl implements ChatPageAgentService {
             return;
         }
         this.#disposed = true;
+        this.#menuLayoutWatcher.disconnect();
+        if (this.#state.cachedTodoPanelContainer) prepareEnterWithPresence(this.#state.cachedTodoPanelContainer, false)();
+        this.#menuClickDisposer?.();
+        this.#menuClickDisposer = null;
+        this.#menuKeyDisposer?.();
+        this.#menuKeyDisposer = null;
         removeAgentModePopup(this.#state.agentModePopup);
         this.#initializeOnce.dispose();
         this.#state.eventHandler?.dispose();

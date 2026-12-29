@@ -5,7 +5,7 @@ import { getCancelAnimationFrame, getRequestAnimationFrame } from '@core/environ
 import { getGlobalScope } from '@core/environment/globalScope.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { isFunction, isThenable } from '@core/typeGuards.ts';
-import { cleanupTrackedDisposable, clearTrackedEventListeners, clearTrackedTimers, invokeDisposable, safeDispose, settleTrackedDisposables } from '@core/resourcetracker/actions.ts';
+import { cleanupTrackedDisposable, clearTrackedEventListeners, clearTrackedTimers, settleTrackedDisposables } from '@core/resourcetracker/actions.ts';
 import { toCaptureFlag, toTargetArray } from '@core/resourcetracker/guards.ts';
 import type { DisposableMetadata, DisposableResource, EventHandler, EventListenerMetadata, EventListenerOptions, EventTargetContract, EventTargetInput, ResourceSnapshot } from '@core/resourcetracker/types.ts';
 import { ensureError } from '@core/errors/coerce.ts';
@@ -272,10 +272,6 @@ class ResourceTracker {
         };
     }
 
-    static async invoke(disposable: DisposableResource): Promise<void> {
-        await invokeDisposable(disposable);
-    }
-
     seal(): void {
         this.#sealed = true;
     }
@@ -317,4 +313,4 @@ class ResourceTracker {
     }
 }
 
-export { ResourceTracker, safeDispose };
+export { ResourceTracker };

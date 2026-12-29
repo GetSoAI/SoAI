@@ -8,7 +8,7 @@ import type { ChatStreamTimelineEvent } from '@core/realtime/eventcontracts/chat
 import { advanceAssistantRevisionAndNotifyTimelineEvent, commitAssistantTimelineEvent, prepareAssistantTimelineEvent, type PreparedAssistantTimelineEvent } from '@features/chat/chatstreamservice/streamAssistantTimelineEventState.ts';
 import { resolveAssistantMessageIdentity, resolvePositiveAssistantRevision } from '@core/chat/assistantIdentity.ts';
 import { applyCancelledStreamEvent, applyCompletedStreamEvent, applyErrorStreamEvent } from '@features/chat/chatstreamservice/streamTerminalEventApplication.ts';
-import { clearChatStreamStatusPreview } from '@features/chat/chatstreamservice/streamStatusPreviewMessageState.ts';
+import { clearChatStreamStatusPreview, endsChatStreamStatusPreview } from '@features/chat/chatstreamservice/streamStatusPreviewMessageState.ts';
 
 const TIMELINE_ONLY_EVENT_TYPES = new Set<string>(['thinking_phase', 'tool_call_created', 'tool_call_started', 'tool_call_completed']);
 
@@ -53,6 +53,7 @@ const applyStreamEventToSession = async (inputArguments: { event: ChatStreamTime
 
     commitAssistantTimelineEvent(session, prepared, assistantRevision);
 
+    if (endsChatStreamStatusPreview(event)) clearChatStreamStatusPreview(session.assistantMessage);
     if (payload.usagePreview !== undefined) session.usagePreview = payload.usagePreview;
 
     if (event.eventType === 'loading_activity') {
@@ -92,7 +93,6 @@ const applyStreamEventToSession = async (inputArguments: { event: ChatStreamTime
             failProtocol('Chat stream protocol error: assistant_text_delta.delta must be a non-empty string.');
             return;
         }
-        clearChatStreamStatusPreview(session.assistantMessage);
         runtime.notify(session, { type: 'text-delta', textDelta: delta });
         return;
     }
@@ -107,9 +107,6 @@ const applyStreamEventToSession = async (inputArguments: { event: ChatStreamTime
     }
 
     if (TIMELINE_ONLY_EVENT_TYPES.has(event.eventType)) {
-        if (event.eventType === 'tool_call_created') {
-            clearChatStreamStatusPreview(session.assistantMessage);
-        }
         advanceAssistantRevisionAndNotifyTimelineEvent(session, runtime);
         return;
     }

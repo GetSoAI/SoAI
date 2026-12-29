@@ -4,13 +4,17 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from types import TracebackType
 
 __all__ = ("PluginSlotLease",)
 
 
+@dataclass(slots=True, weakref_slot=True, eq=False, repr=False)
 class PluginSlotLease:
-    __slots__ = ("_plugin_name", "_release", "_released")
+    _plugin_name: str
+    _release: Callable[[], None] | None
+    _released: bool
 
     def __init__(
         self,
@@ -28,6 +32,10 @@ class PluginSlotLease:
     @property
     def plugin_name(self) -> str:
         return self._plugin_name
+
+    @property
+    def released(self) -> bool:
+        return self._released
 
     def release(self) -> None:
         if self._released:

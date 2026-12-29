@@ -33,20 +33,18 @@ interface SidebarLifecyclePresentationPort {
     refreshPluginIndicatorFromStorage: () => Promise<void>;
     updateStateUI: () => void;
     compactSidebar: () => void;
+    toggleSidebar: () => void;
     isExpanded: () => boolean;
     canHoverPeek: () => boolean;
     isHoverPeeking: () => boolean;
     setHoverPeek: (peeking: boolean) => void;
     navigateTo: (pageId: string, intent?: SidebarNavigationIntent) => void;
     refreshSidebar: (options?: { syncRoute?: boolean }) => Promise<void>;
-    updatePluginIndicator: () => void;
-    updateAutomationRunningIndicator: () => void;
     handleResize: () => void;
     syncWithCurrentRoute: () => void;
 }
 
 interface SidebarLifecycleSubscriptionPort {
-    updateBusyIndicators: () => void;
     setupChatCompletionWatcher: () => void;
     setupChatStreamingWatcher: () => void;
     setupTaskBusyWatcher: () => void;
@@ -78,35 +76,20 @@ interface SidebarLifecycleDependencies {
 
 interface SidebarRefreshDependencies {
     getVisibleConfig: () => SidebarConfigEntry[];
-    resetSidebarConfig: () => void;
     renderSidebarEntries: (entries: SidebarConfigEntry[]) => Promise<void>;
     syncExpandedWidth: () => void;
     syncWithCurrentRoute: () => void;
-    updateMainStateIndicator: () => void;
-    updatePluginIndicator: () => void;
-    updateChatIndicator: () => void;
-    updateBusyIndicators: () => void;
-    updateAutomationRunningIndicator: () => void;
+    refreshIndicators: () => void;
 }
 
 const refreshSidebarContent = async (dependencies: SidebarRefreshDependencies, options: { syncRoute?: boolean } = {}): Promise<void> => {
-    let entries = dependencies.getVisibleConfig();
-    if (!entries.length || !entries.some((entry) => entry.type === 'page')) {
-        dependencies.resetSidebarConfig();
-        entries = dependencies.getVisibleConfig();
-    }
-
-    await dependencies.renderSidebarEntries(entries);
+    await dependencies.renderSidebarEntries(dependencies.getVisibleConfig());
     dependencies.syncExpandedWidth();
 
     if (options['syncRoute']) {
         dependencies.syncWithCurrentRoute();
     }
-    dependencies.updateMainStateIndicator();
-    dependencies.updatePluginIndicator();
-    dependencies.updateChatIndicator();
-    dependencies.updateBusyIndicators();
-    dependencies.updateAutomationRunningIndicator();
+    dependencies.refreshIndicators();
 };
 
 const bootstrapSidebarLifecycle = async (dependencies: SidebarLifecycleDependencies): Promise<void> => {
@@ -146,8 +129,6 @@ const bootstrapSidebarLifecycle = async (dependencies: SidebarLifecycleDependenc
     await dependencies.presentation.refreshSidebar();
     bindSidebarNavigation(interactionsHost);
 
-    dependencies.presentation.updatePluginIndicator();
-    dependencies.presentation.updateAutomationRunningIndicator();
     dependencies.subscriptions.setupChatCompletionWatcher();
     dependencies.subscriptions.setupChatStreamingWatcher();
     dependencies.subscriptions.setupTaskBusyWatcher();

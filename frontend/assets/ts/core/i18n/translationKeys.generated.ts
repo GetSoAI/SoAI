@@ -12,6 +12,7 @@ import type { ContentPreviewTranslationKey } from '@core/i18n/translationkeys/co
 import type { DashboardTranslationKey } from '@core/i18n/translationkeys/dashboard.generated.ts';
 import type { DetachedTranslationKey } from '@core/i18n/translationkeys/detached.generated.ts';
 import type { DocumentsTranslationKey } from '@core/i18n/translationkeys/documents.generated.ts';
+import type { DrawingTranslationKey } from '@core/i18n/translationkeys/drawing.generated.ts';
 import type { FileExplorerTranslationKey } from '@core/i18n/translationkeys/fileExplorer.generated.ts';
 import type { HardwareTranslationKey } from '@core/i18n/translationkeys/hardware.generated.ts';
 import type { HeaderTranslationKey } from '@core/i18n/translationkeys/header.generated.ts';
@@ -23,6 +24,7 @@ import type { LogsTranslationKey } from '@core/i18n/translationkeys/logs.generat
 import type { MetricsTranslationKey } from '@core/i18n/translationkeys/metrics.generated.ts';
 import type { ModelDetailTranslationKey } from '@core/i18n/translationkeys/modelDetail.generated.ts';
 import type { ModelsTranslationKey } from '@core/i18n/translationkeys/models.generated.ts';
+import type { MovableLayoutTranslationKey } from '@core/i18n/translationkeys/movableLayout.generated.ts';
 import type { NavTranslationKey } from '@core/i18n/translationkeys/nav.generated.ts';
 import type { NotificationsTranslationKey } from '@core/i18n/translationkeys/notifications.generated.ts';
 import type { PageOutletTranslationKey } from '@core/i18n/translationkeys/pageOutlet.generated.ts';
@@ -30,6 +32,7 @@ import type { PagePanesTranslationKey } from '@core/i18n/translationkeys/pagePan
 import type { PagesTranslationKey } from '@core/i18n/translationkeys/pages.generated.ts';
 import type { PluginsTranslationKey } from '@core/i18n/translationkeys/plugins.generated.ts';
 import type { PowerTranslationKey } from '@core/i18n/translationkeys/power.generated.ts';
+import type { PresetsTranslationKey } from '@core/i18n/translationkeys/presets.generated.ts';
 import type { PromptsTranslationKey } from '@core/i18n/translationkeys/prompts.generated.ts';
 import type { RestartOverlayTranslationKey } from '@core/i18n/translationkeys/restartOverlay.generated.ts';
 import type { RichTextTranslationKey } from '@core/i18n/translationkeys/richText.generated.ts';
@@ -38,10 +41,12 @@ import type { SearchTranslationKey } from '@core/i18n/translationkeys/search.gen
 import type { SettingsTranslationKey } from '@core/i18n/translationkeys/settings.generated.ts';
 import type { SpeechSetupTranslationKey } from '@core/i18n/translationkeys/speechSetup.generated.ts';
 import type { StatusCatalogTranslationKey } from '@core/i18n/translationkeys/statusCatalog.generated.ts';
+import type { StudioTranslationKey } from '@core/i18n/translationkeys/studio.generated.ts';
 import type { SyntaxHighlighterTranslationKey } from '@core/i18n/translationkeys/syntaxHighlighter.generated.ts';
 import type { TabsTranslationKey } from '@core/i18n/translationkeys/tabs.generated.ts';
 import type { TaskManagerTranslationKey } from '@core/i18n/translationkeys/taskManager.generated.ts';
 import type { TerminalTranslationKey } from '@core/i18n/translationkeys/terminal.generated.ts';
+import type { TranslationTranslationKey } from '@core/i18n/translationkeys/translation.generated.ts';
 import type { UiTranslationKey } from '@core/i18n/translationkeys/ui.generated.ts';
 import type { UpdatesTranslationKey } from '@core/i18n/translationkeys/updates.generated.ts';
 import type { WizardTranslationKey } from '@core/i18n/translationkeys/wizard.generated.ts';
@@ -58,6 +63,7 @@ export type TranslationKey =
     | DashboardTranslationKey
     | DetachedTranslationKey
     | DocumentsTranslationKey
+    | DrawingTranslationKey
     | FileExplorerTranslationKey
     | HardwareTranslationKey
     | HeaderTranslationKey
@@ -69,6 +75,7 @@ export type TranslationKey =
     | MetricsTranslationKey
     | ModelDetailTranslationKey
     | ModelsTranslationKey
+    | MovableLayoutTranslationKey
     | NavTranslationKey
     | NotificationsTranslationKey
     | PageOutletTranslationKey
@@ -76,6 +83,7 @@ export type TranslationKey =
     | PagesTranslationKey
     | PluginsTranslationKey
     | PowerTranslationKey
+    | PresetsTranslationKey
     | PromptsTranslationKey
     | RestartOverlayTranslationKey
     | RichTextTranslationKey
@@ -84,10 +92,12 @@ export type TranslationKey =
     | SettingsTranslationKey
     | SpeechSetupTranslationKey
     | StatusCatalogTranslationKey
+    | StudioTranslationKey
     | SyntaxHighlighterTranslationKey
     | TabsTranslationKey
     | TaskManagerTranslationKey
     | TerminalTranslationKey
+    | TranslationTranslationKey
     | UiTranslationKey
     | UpdatesTranslationKey
     | WizardTranslationKey;
@@ -113,11 +123,35 @@ export type PluralBaseKey =
     | 'models.stats.requests'
     | 'models.stats.totalModels'
     | 'models.stats.virtualModels'
+    | 'notifications.knowledge.indexed'
+    | 'notifications.knowledge.notIndexed'
     | 'plugins.confirmations.stopAllMessage'
     | 'plugins.stats.activePlugins'
     | 'plugins.stats.concurrentPlugins'
     | 'plugins.stats.persistentPlugins'
     | 'plugins.stats.totalPlugins'
+    | 'studio.advanced.changedCount'
+    | 'studio.announce.deleted'
+    | 'studio.announce.ready'
+    | 'studio.bar.imageCount'
+    | 'studio.blocking.removeImages'
+    | 'studio.blocking.waitUploads'
+    | 'studio.count.option'
+    | 'studio.delete.title'
+    | 'studio.history.count'
+    | 'studio.history.elements'
+    | 'studio.history.images'
+    | 'studio.history.jobs'
+    | 'studio.history.matches'
+    | 'studio.job.batchTitle'
+    | 'studio.job.imagesMeta'
+    | 'studio.model.poolOption'
+    | 'studio.references.errorLimit'
+    | 'studio.references.helpLimit'
+    | 'studio.references.overflow'
+    | 'studio.references.rejected'
+    | 'studio.retry.missingTitle'
+    | 'studio.tasks.count'
     | 'taskManager.confirmations.cancelOperationsMessage'
     | 'taskManager.confirmations.stopAllMessage'
     | 'taskManager.header.taskCounter'

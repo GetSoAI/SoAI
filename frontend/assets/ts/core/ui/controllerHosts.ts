@@ -6,8 +6,6 @@ import type { PageDomOwnerHost } from '@core/routing/pages/basepagecore/PageDom.
 import type { PageResourcesOwnerHost } from '@core/routing/pages/basepagecore/PageResources.ts';
 import type { PageFeedbackOwnerHost } from '@core/routing/pages/basepagecore/PageFeedback.ts';
 
-type NotifyType = 'success' | 'error' | 'info' | 'warning';
-
 interface SearchHost {
     hasSearchQuery: () => boolean;
     filterSettings: () => void;
@@ -27,4 +25,4 @@ interface ExecutionHost extends PageFeedbackOwnerHost {
 
 type NotificationHost = PageFeedbackOwnerHost;
 
-export type { DomEventHost, DomMutationHost, DomQueryHost, ExecutionHost, NotificationHost, NotifyType, SearchHost };
+export type { DomEventHost, DomMutationHost, DomQueryHost, ExecutionHost, NotificationHost, SearchHost };

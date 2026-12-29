@@ -26,6 +26,11 @@ type AttachmentOverflowRecord = {
     iconName: IconName;
 };
 
+const peopleAttachmentRecords = ({ files, attachment }: Extract<import('@features/chat/message/attachmentoverflowmodal/showArgs.ts').AttachmentOverflowShowArguments, { source: 'people' }>): AttachmentOverflowRecord[] =>
+    files.map((file) => {
+        const title = file.name ?? i18n.t('chat.attachments.unavailableReupload');
+        return { id: file.id, type: 'attachment', title, status: file.size === null ? i18n.t('chat.attachments.status.error') : formatBytes(file.size), href: file.name ? attachment(file.id) : null, knowledgeAttachmentId: null, knowledgeItemId: null, documentId: null, unavailableReason: file.name ? null : title, previewUrl: null, soaiPathContentPart: null, iconName: resolveFileEntryIconName({ name: title, mimeType: '', isDirectory: false }) };
+    });
 const resolveSegmentRecord = (conversationId: string, segment: MessageSegment, index: number): AttachmentOverflowRecord | null => {
     if (segment.type === 'soai_file_unavailable') {
         return {
@@ -141,5 +146,5 @@ const buildAttachmentOverflowRecords = (conversationId: string, segments: readon
     return records;
 };
 
-export { buildAttachmentOverflowRecords };
+export { peopleAttachmentRecords, buildAttachmentOverflowRecords };
 export type { AttachmentOverflowRecord };

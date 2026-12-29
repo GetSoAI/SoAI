@@ -1,7 +1,6 @@
 /* SoAI - Canonical chat execution model preflight and state mutation helpers [frontend/assets/ts/features/chat/modelExecutionPreflight.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { isString } from '@core/typeGuards.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { showUserError } from '@core/ui/notifications/notifications.ts';
 import type { AgentMode } from '@core/chat/agentMode.ts';
@@ -9,6 +8,7 @@ import type { ConversationContract } from '@features/chat/ChatTypes.ts';
 import { resolveNormalizedComparisonModelIdsFromModelSettings } from '@core/chat/comparisonModels.ts';
 import { isChatConversationSettingsWritable } from '@features/chat/conversation/conversationSettingsEligibility.ts';
 import type { ConversationModelSettings } from '@core/chat/executionSettingsTypes.ts';
+import { toTrimmedStringOrNull } from '@core/normalize.ts';
 
 type ChatExecutionModelPreflightBlockReason = 'noModelSelected' | 'primaryModelUnavailable' | 'comparisonModelUnavailable' | 'comparisonModelsUnavailable';
 
@@ -25,23 +25,13 @@ class ChatExecutionModelPreflightBlockedError extends Error {
     }
 }
 
-const normalizeChatExecutionString = (value: string | null | undefined): string | null => {
-    if (!isString(value)) {
-        return null;
-    }
-    const trimmed = value.trim();
-    return trimmed ? trimmed : null;
-};
-
-const normalizeChatExecutionModelId = (value: string | null | undefined): string | null => normalizeChatExecutionString(value);
-
 const resolveConversationStoredModelId = (conversation: ConversationContract): string | null => {
     const storedValue = conversation.modelSettings?.model ?? null;
-    return normalizeChatExecutionModelId(storedValue);
+    return toTrimmedStringOrNull(storedValue);
 };
 
 const resolvePrimaryModelIdForExecution = (inputArguments: { selectedModelId: string | null; conversation: ConversationContract }): string | null => {
-    const selected = normalizeChatExecutionModelId(inputArguments.selectedModelId);
+    const selected = toTrimmedStringOrNull(inputArguments.selectedModelId);
     if (selected) {
         return selected;
     }
@@ -57,7 +47,7 @@ const resolveComparisonModelIdsForExecution = (inputArguments: { conversation: C
 };
 
 const preflightChatExecutionModelSelection = (inputArguments: { selectedModelId: string | null; modelStreamHasPayload: boolean; isModelAvailable: (modelId: string) => boolean }): ChatExecutionModelSelectionPreflightResult => {
-    const primaryModelId = normalizeChatExecutionModelId(inputArguments.selectedModelId);
+    const primaryModelId = toTrimmedStringOrNull(inputArguments.selectedModelId);
     if (!primaryModelId) {
         return { status: 'blocked', reason: 'noModelSelected' };
     }
@@ -104,7 +94,7 @@ const requireChatExecutionModelPreflight = (inputArguments: { conversation: Conv
 };
 
 const requireNoActiveConversationExecution = (inputArguments: { conversationId: string; isConversationExecuting: (conversationId: string) => boolean; context: string }): void => {
-    const conversationId = normalizeChatExecutionString(inputArguments.conversationId);
+    const conversationId = toTrimmedStringOrNull(inputArguments.conversationId);
     if (!conversationId) {
         throw new Error(`${inputArguments.context} requires a conversation id`);
     }
@@ -181,7 +171,7 @@ const runChatExecutionModelPreflightBoundary = async (operation: () => Promise<v
     }
 };
 
-export { applyChatExecutionModelStateToConversation, applyPrimaryChatExecutionModelToConversation, normalizeChatExecutionModelId, preflightChatExecutionModelSelection, preflightChatExecutionModels, requireChatExecutionModelPreflight, requireNoActiveConversationExecution, resolvePrimaryModelIdForExecution, runChatExecutionModelPreflightBoundary };
+export { applyChatExecutionModelStateToConversation, applyPrimaryChatExecutionModelToConversation, preflightChatExecutionModelSelection, preflightChatExecutionModels, requireChatExecutionModelPreflight, requireNoActiveConversationExecution, resolvePrimaryModelIdForExecution, runChatExecutionModelPreflightBoundary };
 export { showChatExecutionModelPreflightBlockedError };
 export { ChatExecutionModelPreflightBlockedError };
 export type { ChatExecutionModelPlan, ChatExecutionModelPreflightResult, ChatExecutionModelPreflightBlockReason };

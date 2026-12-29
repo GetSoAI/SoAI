@@ -10,6 +10,7 @@ from core.conversations.conversation_model_settings_resolution import (
     require_conversation_model_settings,
 )
 from core.errors.exceptions import ValidationError
+from core.files.path_policy import is_path_within_base
 from core.workspaces.conversation_workspace_path import (
     fingerprint_conversation_workspace_root,
 )
@@ -42,6 +43,11 @@ class ConversationWorkspaceScope:
     override_workspace_path: str | None
     override_is_valid: bool
     override_validation_message: str | None
+
+    def contains_user_virtual_path(self, virtual_path: str) -> bool:
+        return is_path_within_base(
+            self.effective_root_real, self.user_root_scope.resolve(virtual_path)
+        )
 
 
 def build_conversation_workspace_scope(

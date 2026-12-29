@@ -34,7 +34,8 @@ async def send_host_mode_message(
     transport = connection.config.transport_type
     if transport == MCPTransportType.STDIO:
         await send_stdio_message(connection, message)
-    elif transport == MCPTransportType.STREAMABLE_HTTP:
+        return
+    if transport == MCPTransportType.STREAMABLE_HTTP:
         await send_streamable_http_message(
             http_client=http_client,
             connection=connection,

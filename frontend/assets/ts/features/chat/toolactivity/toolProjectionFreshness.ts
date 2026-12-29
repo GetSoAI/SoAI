@@ -58,4 +58,4 @@ const shouldReplaceToolProjection = (existing: ToolActivityItem, incoming: ToolA
     return compareProjectionImageHydration(existing, incoming) >= 0;
 };
 
-export { shouldReplaceToolProjection };
+export { compareProjectionFreshness, shouldReplaceToolProjection };

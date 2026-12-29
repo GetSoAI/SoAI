@@ -1,0 +1,47 @@
+SoAI optional managed native dependency notices
+
+These optional packages are downloaded into managed backend environments when needed.
+The SoAI archive contains their declarations, not the compiler or library binaries.
+This inventory covers explicitly declared native Conda packages, not a resolved transitive inventory.
+GCC compiler implementation retains its GPL terms; eligible runtime-library use is governed by the GCC Runtime Library Exception.
+The compiler executes as a separate managed toolchain; SoAI does not incorporate its implementation code.
+
+libsndfile 1.2.2
+License: LGPL-2.1-or-later
+Source: https://github.com/libsndfile/libsndfile
+Distribution channel: conda-forge
+
+gcc_linux-aarch64 13.4.0
+License: BSD-3-Clause
+Source: https://github.com/conda-forge/ctng-compiler-activation-feedstock
+Distribution channel: conda-forge
+
+gxx_linux-aarch64 13.4.0
+License: BSD-3-Clause
+Source: https://github.com/conda-forge/ctng-compiler-activation-feedstock
+Distribution channel: conda-forge
+
+sysroot_linux-aarch64 2.28
+License: LGPL-2.0-or-later AND LGPL-2.0-or-later WITH exceptions AND GPL-2.0-or-later; some 2.28 builds additionally declare MPL-2.0
+Source: https://github.com/conda-forge/linux-sysroot-feedstock
+Distribution channel: conda-forge
+
+gcc_linux-64 13.4.0
+License: BSD-3-Clause
+Source: https://github.com/conda-forge/ctng-compiler-activation-feedstock
+Distribution channel: conda-forge
+
+gxx_linux-64 13.4.0
+License: BSD-3-Clause
+Source: https://github.com/conda-forge/ctng-compiler-activation-feedstock
+Distribution channel: conda-forge
+
+sysroot_linux-64 2.28
+License: LGPL-2.0-or-later AND LGPL-2.0-or-later WITH exceptions AND GPL-2.0-or-later; some 2.28 builds additionally declare MPL-2.0
+Source: https://github.com/conda-forge/linux-sysroot-feedstock
+Distribution channel: conda-forge
+
+libnuma 2.0.19
+License: LGPL-2.1-only
+Source: https://github.com/numactl/numactl
+Distribution channel: conda-forge

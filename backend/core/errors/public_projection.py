@@ -10,7 +10,12 @@ from typing import TYPE_CHECKING
 from core.errors.classified_failure_projection import project_classified_failure
 from core.errors.error_types import ErrorType
 from core.errors.exception_coercion import coerce_to_soai_error
-from core.errors.exceptions import ApiError, SoAIError
+from core.errors.exceptions import (
+    INSUFFICIENT_DISK_SPACE_MESSAGE,
+    ApiError,
+    InsufficientDiskSpaceError,
+    SoAIError,
+)
 from core.errors.http_status_classification import resolve_execution_error_type_for_http_status
 from core.errors.memory_exhaustion import resolve_memory_exhaustion_message
 from core.errors.payload import ErrorPublicPayload
@@ -19,6 +24,7 @@ from core.openai.context_overflow_validation import extract_context_overflow_val
 from core.openai.model_output_contract_errors import (
     INVALID_TOOL_CALL_JSON_FAILURE_TYPE,
     is_invalid_tool_call_json_contract_error,
+    is_malformed_provider_stream_error,
 )
 from core.openai.provider_error_explanations import (
     build_upstream_provider_public_error,
@@ -81,15 +87,10 @@ def project_public_error(
     specific = project_specific_public_error(error, trace_id=trace_id)
     if specific is not None:
         return specific
-    resolved_trace_id = trace_id or error.trace_id
     status_code = int(error.http_status)
     if status_code >= 500:
-        return ErrorPublicPayload(
-            code=error.code,
-            message="Internal server error.",
-            trace_id=resolved_trace_id,
-        )
-    if status_code == 404:
+        message = "Internal server error."
+    elif status_code == 404:
         message = "Resource not found."
     elif status_code == 403:
         message = "Access denied."
@@ -99,11 +100,7 @@ def project_public_error(
         message = "Rate limit exceeded."
     else:
         message = "Request validation failed."
-    return ErrorPublicPayload(
-        code=error.code,
-        message=message,
-        trace_id=resolved_trace_id,
-    )
+    return ErrorPublicPayload(code=error.code, message=message, trace_id=trace_id or error.trace_id)
 
 
 def project_specific_public_error(
@@ -158,8 +155,15 @@ def project_specific_public_error(
             message = (
                 "The model returned invalid output. Retry the request or select a different model."
             )
+        if is_malformed_provider_stream_error(code=error.code, details=source):
+            contract_details = {"failure_type": source["failure_type"]}
+            if source["failure_type"] == "missing_terminal":
+                message = (
+                    "The provider disconnected before completing its response. Retry the request."
+                )
         return ErrorPublicPayload(
             code=error.code,
+            http_status=status_code,
             message=message,
             details=contract_details,
             trace_id=resolved_trace_id,
@@ -169,6 +173,14 @@ def project_specific_public_error(
         return ErrorPublicPayload(
             code=error.code,
             message=memory_message,
+            trace_id=resolved_trace_id,
+        )
+    if isinstance(error, ApiError) and error.code == InsufficientDiskSpaceError.code:
+        return ErrorPublicPayload(
+            code=error.code,
+            message=INSUFFICIENT_DISK_SPACE_MESSAGE,
+            details=error.details,
+            http_status=status_code,
             trace_id=resolved_trace_id,
         )
     failure_type = resolve_upstream_failure_type(error.details or {})
@@ -192,6 +204,17 @@ def project_specific_public_error(
         return ErrorPublicPayload(
             code=error.code,
             message="Plugin backend became unavailable. Retry after recovery completes.",
+            trace_id=resolved_trace_id,
+        )
+    if error.code in (ErrorType.MODEL_STOPPED.value, ErrorType.MODEL_DELETED.value):
+        return ErrorPublicPayload(
+            code=error.code,
+            message=(
+                "The model or its backend was stopped. Load the model or enable its backend, then retry."
+                if error.code == ErrorType.MODEL_STOPPED.value
+                else "The requested model was deleted. Select an available model and retry."
+            ),
+            http_status=status_code,
             trace_id=resolved_trace_id,
         )
     context_overflow = extract_context_overflow_validation(error.message, error.details)

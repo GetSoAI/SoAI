@@ -16,6 +16,7 @@ interface InlineActivityDurationArguments {
 type InlineDurationActivitySegment = InlineToolActivitySegment | InlineThinkingActivitySegment | InlineLoadingActivitySegment | InlineProcessingActivitySegment | InlineWaitForUserActivitySegment;
 
 const INLINE_ACTIVITY_DURATION_RESERVE_PROPERTY = '--inline-activity-duration-reserve';
+const INLINE_ACTIVITY_DURATION_COUNTING_ATTRIBUTE = 'data-duration-counting';
 
 const resolveFiniteDurationMs = (durationMs: number | undefined): number | null => {
     if (typeof durationMs !== 'number' || !Number.isFinite(durationMs)) {
@@ -84,7 +85,8 @@ const resolveInlineActivityLabelDurationMs = (inputArguments: InlineActivityDura
     if (resolvedDurationMs === null) {
         return null;
     }
-    return inputArguments.status === 'running' ? quantizeDurationMsToRefreshInterval(resolvedDurationMs, 'floor') : resolvedDurationMs;
+    if (inputArguments.status !== 'running' || inputArguments.startedAtMs === undefined) return resolvedDurationMs;
+    return quantizeDurationMsToRefreshInterval(resolvedDurationMs, 'floor');
 };
 
 const resolveInlineActivityDurationLabel = (inputArguments: InlineActivityDurationArguments): string | null => {
@@ -130,5 +132,5 @@ const renderInlineActivityDuration = (host: ChatMessageRenderHost, inputArgument
     });
 };
 
-export { INLINE_ACTIVITY_DURATION_RESERVE_PROPERTY, formatInlineActivityDurationLabel, quantizeDurationMsToRefreshInterval, renderInlineActivityDuration, renderInlineActivityDurationMarkup, resolveInlineActivityDisplayDurationMs, resolveInlineActivityDurationArguments, resolveInlineActivityRefreshDelayMs, resolveInlineActivityDurationLabel, resolveInlineActivityDurationReserveCharacters };
+export { INLINE_ACTIVITY_DURATION_COUNTING_ATTRIBUTE, INLINE_ACTIVITY_DURATION_RESERVE_PROPERTY, formatInlineActivityDurationLabel, quantizeDurationMsToRefreshInterval, renderInlineActivityDuration, renderInlineActivityDurationMarkup, resolveInlineActivityDisplayDurationMs, resolveInlineActivityDurationArguments, resolveInlineActivityRefreshDelayMs, resolveInlineActivityDurationLabel, resolveInlineActivityDurationReserveCharacters };
 export type { InlineActivityDurationArguments };

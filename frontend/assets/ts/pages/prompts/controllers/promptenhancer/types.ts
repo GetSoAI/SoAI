@@ -47,7 +47,6 @@ interface PromptEnhancerHost extends PageDomOwnerHost, PageResourcesOwnerHost, P
     findPromptById(id: string | number): PromptRecord | null;
     upsertPromptRecord(record: PromptRecord): PromptRecord;
     createPrompt(payload: PromptRequest): Promise<PromptRecord>;
-    updatePrompt(id: string | number, payload: PromptRequest): Promise<PromptRecord>;
     runTask<T>(name: string, task: () => Promise<T>, options?: Record<string, JsonValue>): Promise<T | null>;
     fetchModelCatalog(signal: AbortSignal): Promise<OpenAiModelCatalogResponse | null>;
     subscribeUiPreferenceChanges(listener: () => void): () => void;
@@ -57,13 +56,18 @@ interface PromptEnhancerHost extends PageDomOwnerHost, PageResourcesOwnerHost, P
     copyPromptContent(content: string | null): Promise<void>;
     buildPromptFilename(name: string): string;
     closePromptView(): void;
-    getViewedPromptId(): string | number | null;
+}
+
+interface PromptEnhancerModelLabels {
+    resolve(modelId: string): string;
+    subscribe(listener: () => void): () => void;
 }
 
 interface PromptEnhancerDependencies {
+    modelLabels: PromptEnhancerModelLabels;
     host: PromptEnhancerHost;
     syntaxHighlighter: SyntaxHighlighterInterface;
     resources: ResourceTracker;
 }
 
-export type { PromptEnhancerDependencies, PromptEnhancerHost, PromptEnhancerModelCatalogState, PromptEnhancerRunState, PromptEnhancerSourceSnapshot };
+export type { PromptEnhancerDependencies, PromptEnhancerHost, PromptEnhancerModelCatalogState, PromptEnhancerModelLabels, PromptEnhancerRunState, PromptEnhancerSourceSnapshot };

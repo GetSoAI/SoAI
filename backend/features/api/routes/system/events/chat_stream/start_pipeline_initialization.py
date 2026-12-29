@@ -77,7 +77,7 @@ async def initialize_ws_chat_stream_runtime_or_error(
                 "Chat stream initialization requires a persisted assistant placeholder.",
             )
         inference_request_json = (
-            copy_json_dict(prepared_agent_request.final_payload)
+            copy_json_dict(prepared_agent_request.provider_payload)
             if prepared_agent_request is not None
             else build_inference_request_payload(request_json)
         )
@@ -92,7 +92,6 @@ async def initialize_ws_chat_stream_runtime_or_error(
             virtual_model_get=api_context.dependencies.model_virtual_model_service.virtual_model_get,
             model_parameter_service=api_context.dependencies.model_parameter_service,
             plugin_manager=api_context.dependencies.plugin_manager,
-            state_aggregator=api_context.dependencies.state_aggregator,
             orchestrator_lifecycle=api_context.dependencies.orchestrator_lifecycle,
             chat_template_role_policy_resolver=api_context.dependencies.chat_template_role_policy_resolver,
             request_context=request_context,

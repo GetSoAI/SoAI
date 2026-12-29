@@ -28,4 +28,6 @@ const bindResourceReconciliation = (resource: ResourceEntry, onTransition: (snap
 
 const hasSameResourceAuthority = (captured: ResourceReconciliationSnapshot, current: ResourceReconciliationSnapshot): boolean => captured.lifecycleGeneration === current.lifecycleGeneration && captured.configurationRevision === current.configurationRevision && captured.transportEpoch === current.transportEpoch && captured.committedReconciliationRevision === current.committedReconciliationRevision;
 
-export { hasSameResourceAuthority, bindResourceReconciliation, projectReconciliationSnapshot };
+const hasCommittedResourceValue = (snapshot: ResourceReconciliationSnapshot): boolean => snapshot.status === 'ready' || (snapshot.status === 'recovering' && snapshot.committedReconciliationRevision > 0 && snapshot.value !== null);
+
+export { hasCommittedResourceValue, hasSameResourceAuthority, bindResourceReconciliation, projectReconciliationSnapshot };

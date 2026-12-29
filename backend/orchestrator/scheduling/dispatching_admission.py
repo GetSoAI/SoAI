@@ -13,7 +13,9 @@ from core.state.state_transition_sets import SCHEDULER_UNAVAILABLE_PLUGIN_STATES
 from core.tasks.task import Task
 from core.timing.constants import INTERACTIVE_TIMEOUT_SEC
 from orchestrator.scheduling.dispatch_rejections import (
+    fail_plugin_dispatch_task,
     fail_released_dispatch_task,
+    release_dispatch_admission_ownership,
 )
 from orchestrator.scheduling.dispatch_runtime_invariant import (
     ensure_scheduler_dispatch_runtime_instance,
@@ -73,13 +75,11 @@ async def dispatch_task_to_plugin_queue(
         )
     )
     if readiness.unavailable:
-        failure = build_prohibitive_state_failure(plugin_name, current_plugin_status)
-        await fail_released_dispatch_task(
-            deps,
-            task,
-            failure.message,
-            allow_failover=True,
-            error_type=failure.error_type,
+        released_task = await release_dispatch_admission_ownership(deps, task)
+        await fail_plugin_dispatch_task(
+            deps.outcomes.fail_task,
+            released_task,
+            build_prohibitive_state_failure(plugin_name, current_plugin_status),
         )
         return
     if readiness.deferred:
@@ -149,6 +149,9 @@ async def dispatch_task_to_plugin_queue(
         )
         return
     await admit_dispatch_queue_handoff(
+        local_model=not provider_backed
+        and runtime_guard.plugin_instance is not None
+        and not runtime_guard.plugin_instance.PERSISTENT,
         deps=deps,
         plugin_queue_dispatcher_loop=plugin_queue_dispatcher_loop,
         dispatcher_lock=dispatcher_lock,

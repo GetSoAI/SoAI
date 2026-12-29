@@ -16,9 +16,10 @@ const executeDeleteAllConversations = async ({ host, button }: ResetActionExecut
         confirmOptions: {
             title: i18n.t('settings.system.deleteAllConversations.confirmTitle'),
             message: i18n.t('settings.system.deleteAllConversations.confirmMessage'),
-            confirmText: i18n.t('settings.system.resetButtonLabel'),
+            irreversible: true,
+            confirmText: i18n.t('common.delete'),
             cancelText: i18n.t('common.cancel'),
-            variant: 'danger'
+            variant: 'delete'
         },
         action: async (): Promise<null> => {
             const response = await host.api.deleteAllConversations();

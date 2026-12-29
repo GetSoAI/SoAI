@@ -10,8 +10,8 @@ from dataclasses import dataclass
 
 from core.config.byte_sizes import GIB_BYTES
 from core.errors.exceptions import DatabaseError
-from core.sqlite.connections import connect_sqlite
-from core.sqlite.policy import resolve_sqlite_database_target
+from core.sqlite.connections import connect_existing_sqlite_file
+from core.state.errors import DatabaseMissingError
 from core.validation.integers import is_strict_int
 
 __all__ = (
@@ -67,13 +67,8 @@ def _coerce_positive_finite_float(value: float, fallback: float) -> float:
 
 
 def connect_sqlite_backup_source(src_path: str) -> sqlite3.Connection:
-    database_target, use_uri = resolve_sqlite_database_target(
-        os.path.abspath(src_path),
-        is_shared_memory_mode=False,
-        read_only=True,
-    )
     try:
-        return connect_sqlite(database_target, timeout=60, uri=use_uri)
+        return connect_existing_sqlite_file(os.path.abspath(src_path), read_only=True, timeout=60)
     except sqlite3.DatabaseError as exception:
         raise DatabaseError(
             "SQLite source database could not be opened.",
@@ -121,7 +116,7 @@ def _get_required_file_size(path: str) -> int:
     try:
         return os.path.getsize(path)
     except FileNotFoundError as exception:
-        raise DatabaseError(
+        raise DatabaseMissingError(
             "SQLite source database file is missing.",
             details={"src_path": str(path)},
             operation=OPERATION,

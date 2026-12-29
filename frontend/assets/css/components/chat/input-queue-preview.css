@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    :where(.chat-container) .input-queue-preview .input-queue-attachment-count {
+    :where(.chat-container, .chat-draft-modal-items) .chat-draft-prompt .input-queue-attachment-count {
         display: inline-flex;
         align-items: center;
         gap: var(--space-05);
@@ -12,48 +12,32 @@
         font-variant-numeric: tabular-nums;
     }
 
-    :where(.chat-container) .input-queue-badge {
+    :where(.chat-container, .chat-draft-modal-items) .input-queue-badge {
         --status-badge-padding: var(--space-05) var(--space-15);
         --status-badge-letter-spacing: var(--tracking-05em);
         margin-inline-end: var(--space-1);
         flex: 0 0 auto;
     }
 
-    :where(.chat-container) .input-queue-badge--queued {
+    :where(.chat-container, .chat-draft-modal-items) .input-queue-badge--queued {
         --status-badge-color: var(--status-blue);
     }
 
-    :where(.chat-container) .input-queue-badge--steer {
+    :where(.chat-container, .chat-draft-modal-items) .input-queue-badge--steer {
         --status-badge-color: var(--status-orange);
     }
 
-    :where(.chat-container) .input-queue-badge--held {
+    :where(.chat-container, .chat-draft-modal-items) .input-queue-badge--held {
         --status-badge-color: var(--status-grey);
     }
 
-    :where(.chat-container) .input-queue-preview {
-        min-width: 0;
-        max-width: 100%;
-        overflow-x: hidden;
-        justify-content: flex-start;
-        align-items: flex-start;
-    }
-
-    :where(.chat-container) .input-queue-preview .file-preview-item {
-        align-self: flex-start;
-        flex: 0 1 min(14rem, 100%);
-        width: min(14rem, 100%);
-        min-width: 0;
-        max-width: min(14rem, 100%);
-    }
-
-    :where(.chat-container) .input-queue-preview .file-preview-item .file-info {
+    :where(.chat-container, .chat-draft-modal-items) .chat-draft-prompt .file-info {
         flex: 1 1 auto;
         min-width: 0;
         max-width: 100%;
     }
 
-    :where(.chat-container) .input-queue-preview .file-preview-item .file-name {
+    :where(.chat-container, .chat-draft-modal-items) .chat-draft-prompt .file-name {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -62,7 +46,7 @@
         max-width: 100%;
     }
 
-    :where(.chat-container) .input-queue-preview .input-queue-prompt-title {
+    :where(.chat-container, .chat-draft-modal-items) .chat-draft-prompt .input-queue-prompt-title {
         flex: 1 1 auto;
         min-width: 0;
         max-width: 100%;
@@ -71,15 +55,7 @@
         white-space: nowrap;
     }
 
-    :where(.chat-container) .input-queue-preview .input-queue-badge {
+    :where(.chat-container, .chat-draft-modal-items) .chat-draft-prompt .input-queue-badge {
         margin-inline-end: 0;
-    }
-
-    @container ui-viewport (width <= 640px) {
-        :where(.chat-container) .input-queue-preview .file-preview-item {
-            flex-basis: min(16rem, 100%);
-            width: min(16rem, 100%);
-            max-width: min(16rem, 100%);
-        }
     }
 }

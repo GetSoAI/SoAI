@@ -27,6 +27,7 @@ async def finish_foreground_shell(
     tty: bool,
     yield_time_ms: int,
     output_limit: int,
+    max_output_chars: int,
     operation: str,
 ) -> JSONDict:
     if yield_time_ms:
@@ -41,17 +42,19 @@ async def finish_foreground_shell(
             terminal_session_id=terminal_session_id,
             session=shell_session,
         )
-        return build_shell_incremental_output_payload(
-            utility_tools.runtime_sessions,
+        return await build_shell_incremental_output_payload(
+            utility_tools,
             session_id=shell_session.session_id,
             limit=output_limit,
             exit_code=exit_code,
             status=None,
+            max_chars=max_output_chars,
         )
-    return build_shell_incremental_output_payload(
-        utility_tools.runtime_sessions,
+    return await build_shell_incremental_output_payload(
+        utility_tools,
         session_id=shell_session.session_id,
         limit=output_limit,
         exit_code=None,
         status="running" if tty else None,
+        max_chars=max_output_chars,
     )

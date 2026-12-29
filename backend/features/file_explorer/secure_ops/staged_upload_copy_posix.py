@@ -3,11 +3,9 @@
 
 from __future__ import annotations
 
-import io
 import os
 from typing import TYPE_CHECKING
 
-from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.files.content_snapshot import iter_snapshot_chunks
 from core.files.file_identity import FileIdentity
 from core.files.posix_anchored_directory import PosixAnchoredDirectory
@@ -18,9 +16,7 @@ from core.filesystem.file_sync import flush_and_fsync_file
 from core.hardware.reservation_claims import claim_reserved_write
 from features.file_explorer.secure_ops.staged_upload_commit_outcomes import (
     destination_exists_error,
-    raise_if_cancelled,
-    raise_publication_failure,
-    settle_upload_copy_resources,
+    manage_upload_copy_resources,
 )
 from features.file_explorer.secure_ops.staged_upload_destination import (
     fsync_destination_directory,
@@ -30,6 +26,7 @@ from features.file_explorer.secure_ops.staged_upload_source import remove_staged
 
 if TYPE_CHECKING:
     from core.concurrency.protocols import CancellationTokenProtocol
+    from core.files.commit_preconditions import FileCommitPreconditions
     from core.files.commit_receipt import FileCommitReceipt
     from core.hardware.protocols_storage import StorageManagerProtocol
     from features.file_explorer.secure_ops.staged_upload_source import OpenedStagedSource
@@ -46,7 +43,10 @@ def copy_publish_posix_upload(
     token: CancellationTokenProtocol,
     storage_manager: StorageManagerProtocol,
     expected_sha256: str,
+    *,
+    preconditions: FileCommitPreconditions | None = None,
 ) -> FileCommitReceipt:
+    deadline = preconditions.deadline if preconditions is not None else None
     identity = FileIdentity.from_stat(source.stat_result)
     reservation = storage_manager.reserve_disk_space(
         path=os.path.dirname(destination_path),
@@ -54,19 +54,21 @@ def copy_publish_posix_upload(
         operation="file_explorer.upload.commit_copy",
         details={"size_bytes": identity.size},
     )
-    handle: io.BufferedRandom | None = None
-    temporary_path: str | None = None
-    published = False
-    try:
-        handle, temporary_path = create_secure_temp_binary_handle(
+    with manage_upload_copy_resources(reservation) as resources:
+        resources.handle, resources.temporary_path = create_secure_temp_binary_handle(
             directory=os.path.dirname(destination_path),
             prefix=".soai-upload-",
             suffix=".partial",
             directory_authority=PosixAnchoredDirectory(parent),
         )
+        if preconditions is not None and preconditions.destination_parent is not None:
+            preconditions.record_copy_identity(
+                FileIdentity.from_stat(os.fstat(resources.handle.fileno())),
+                relative_name=os.path.basename(resources.temporary_path),
+            )
         write_chunks_to_descriptor(
-            handle.fileno(),
-            iter_snapshot_chunks(source.file_descriptor, identity, token, None),
+            resources.handle.fileno(),
+            iter_snapshot_chunks(source.file_descriptor, identity, token, deadline),
             on_chunk_write_scope=lambda byte_count: claim_reserved_write(
                 reservation, size_bytes=byte_count
             ),
@@ -74,19 +76,30 @@ def copy_publish_posix_upload(
             expected_size=identity.size,
             expected_sha256=expected_sha256,
         )
-        flush_and_fsync_file(handle)
-        raise_if_cancelled(token)
+        flush_and_fsync_file(resources.handle)
+        if preconditions is not None:
+            if preconditions.destination_parent is None:
+                preconditions.record_copy_identity(
+                    FileIdentity.from_stat(os.fstat(resources.handle.fileno()))
+                )
+            parent_stat = os.fstat(parent)
+            preconditions.validate_destination_parent(
+                os.path.dirname(destination_path), (parent_stat.st_dev, parent_stat.st_ino), token
+            )
+        token.raise_if_cancelled()
+        if deadline is not None and deadline.expired():
+            raise TimeoutError("Owned upload publication exceeded its deadline.")
         try:
             rename_file_without_replacement(
-                os.path.basename(temporary_path),
+                os.path.basename(resources.temporary_path),
                 os.path.basename(destination_path),
                 source_dir_fd=parent,
                 destination_dir_fd=parent,
             )
         except FileExistsError as exception:
             raise destination_exists_error(exception) from exception
-        published = True
-        temporary_path = None
+        resources.published = True
+        resources.temporary_path = None
         remove_staged_source(source)
         fsync_destination_directory(source.parent_descriptor)
         fsync_destination_directory(parent)
@@ -95,17 +108,9 @@ def copy_publish_posix_upload(
             destination_path,
             root_identity,
             parent,
-            FileIdentity.from_stat(os.fstat(handle.fileno())),
+            FileIdentity.from_stat(os.fstat(resources.handle.fileno())),
             expected_sha256,
             expected_size=identity.size,
             token=token,
-        )
-    except HANDLED_RUNTIME_EXCEPTIONS as exception:
-        raise_publication_failure(exception, published=published)
-    finally:
-        settle_upload_copy_resources(
-            handle,
-            reservation,
-            published=published,
-            temporary_path=temporary_path,
+            preconditions=preconditions,
         )

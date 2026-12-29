@@ -8,8 +8,9 @@ import type { ModelData } from '@core/types/modelTypes.ts';
 import type { SanitizerApi } from '@core/pagecontext/public.ts';
 import { enhanceConversationExportInlineMedia, renderConversationExportMessages, resolveConversationExportSenderLabel, type ChatPageApi, type ConversationExportModelCategory, type ConversationExportModelDescriptor } from '@features/chat/public.ts';
 import { ChatMessageSendingController } from '@pages/chat/controllers/chatmessagesendingcontroller/ChatMessageSendingController.ts';
-import type { ChatMessageSendingPort } from '@pages/chat/controllers/chatmessagesendingcontroller/types.ts';
+import type { ChatMessageSendingPort, MessageSendingHost } from '@pages/chat/controllers/chatmessagesendingcontroller/types.ts';
 import { ChatPageModelAvailabilityController } from '@pages/chat/controllers/chatpage/construction/ChatPageModelAvailabilityController.ts';
+import type { ConversationSendLockManager } from '@pages/chat/controllers/chatmessagesendingcontroller/ConversationSendLockManager.ts';
 import { resolveVisionSupportForCurrentModel } from '@pages/chat/controllers/page/guards/modelVisionSupportController.ts';
 import { isThinkingFeatureEnabled } from '@pages/chat/controllers/page/state.ts';
 import type { ChatComposerSurfaceRuntimeOwner } from '@pages/chat/controllers/chatpage/runtime/ChatComposerSurfaceRuntime.ts';
@@ -55,13 +56,13 @@ const resolveExportModelDescriptor = (model: ModelData, modelId: string): Conver
     return { name, category: resolveExportModelCategory(isString(model.type) ? model.type : undefined) };
 };
 
-const createChatMessageSendingController = (page: ChatMessageSendingDependencies, ensureManagersInitialized: (owner: ChatMessageSendingPort) => Promise<void>): ChatMessageSendingController => {
+const createChatMessageSendingController = (page: ChatMessageSendingDependencies, ensureManagersInitialized: (owner: ChatMessageSendingPort) => Promise<void>, sendLocks: ConversationSendLockManager, trackAcceptedTask: MessageSendingHost['services']['trackAcceptedTask']): ChatMessageSendingController => {
     const modelAvailability = new ChatPageModelAvailabilityController({
         getModelIndex: () => page.conversationState.modelIndex,
         getModels: () => page.conversationState.models,
         getModelStreamHasPayload: () => page.conversationState.modelStreamHasPayload
     });
-    return new ChatMessageSendingController({
+    const host: MessageSendingHost = {
         platform: {
             pageDom: page.pageDom,
             pageResources: page.pageResources,
@@ -92,7 +93,17 @@ const createChatMessageSendingController = (page: ChatMessageSendingDependencies
             setUIValue: (target, value, options) => page.pageElements.setValue(target, value, options),
             resizeChatInput: (element) => page.composer.resizeInput(element),
             noteChatInputDraftChanged: (value) => page.composer.noteDraftChanged(value),
-            updateInputState: () => page.composerSurface.requireUi().updateInputState()
+            prepareDraftSubmission: async () => {
+                const draftManager = page.composer.draftManager();
+                if (draftManager === null) throw new Error('Chat composer draft manager is not initialized');
+                return await draftManager.prepareSubmission();
+            },
+            settleEmptyDraft: async () => {
+                const draftManager = page.composer.draftManager();
+                if (draftManager === null) throw new Error('Chat composer draft manager is not initialized');
+                return await draftManager.settleEmptyDraft();
+            },
+            updateInputState: () => page.composerSurface.optionalUi()?.updateInputState()
         },
         presentation: {
             updateEmptyStateInputHint: () => page.composer.updateEmptyStateInputHint(),
@@ -143,6 +154,7 @@ const createChatMessageSendingController = (page: ChatMessageSendingDependencies
             getConversationManager: () => page.conversationRuntime.requireConversation(),
             getConversationInputsManager: () => page.turnRuntime.requireConversationInputs(),
             getChatApi: () => page.api,
+            trackAcceptedTask,
             getChatPreferences: () => page.settings.storage.getChatPreferences(),
             renderConversationExportMessages: (conversation) =>
                 renderConversationExportMessages({
@@ -181,7 +193,8 @@ const createChatMessageSendingController = (page: ChatMessageSendingDependencies
                     conversationId
                 })
         }
-    });
+    };
+    return new ChatMessageSendingController(host, sendLocks);
 };
 
 export { createChatMessageSendingController };

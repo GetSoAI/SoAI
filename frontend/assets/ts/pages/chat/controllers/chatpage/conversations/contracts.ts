@@ -4,6 +4,39 @@
 import type { ChatConversationTerminalIndicator } from '@core/chat/protocols.ts';
 import type { Conversation, ConversationExecutionStatus } from '@features/chat/public.ts';
 import type { ChatConversationActionsContract } from '@pages/chat/controllers/chatconversationactionscontroller/contracts.ts';
+import type { PageFeedbackOwnerHost } from '@core/routing/pages/basepagecore/PageFeedback.ts';
+import type { ChatConfigurationRuntimeOwner } from '@pages/chat/controllers/chatpage/runtime/ChatConfigurationRuntime.ts';
+import type { ChatComposerSurfaceRuntimeOwner } from '@pages/chat/controllers/chatpage/runtime/ChatComposerSurfaceRuntime.ts';
+import type { ChatConversationRuntimeOwner } from '@pages/chat/controllers/chatpage/runtime/ChatConversationRuntime.ts';
+import type { ChatTurnRuntimeOwner } from '@pages/chat/controllers/chatpage/runtime/ChatTurnRuntime.ts';
+import type { ChatConversationStateHost } from '@pages/chat/state/ChatConversationStateManager.ts';
+import type { ChatSettingsStateHost } from '@pages/chat/state/ChatSettingsStateManager.ts';
+import type { ChatViewStateHost } from '@pages/chat/state/ChatViewStateManager.ts';
+import type { ChatRuntimeServicesHost } from '@pages/chat/state/ChatRuntimeServiceManager.ts';
+import type { ChatUiTaskScopeHost } from '@pages/chat/controllers/chatpage/runtime/ChatUiTaskScopeManager.ts';
+import type { PageServicesOwnerHost } from '@core/routing/pages/basepagecore/PageServices.ts';
+import type { PageLifecycleOwnerHost } from '@core/routing/pages/basepage/PageLifecycle.ts';
+import type { PageDomOwnerHost } from '@core/routing/pages/basepagecore/PageDom.ts';
+import type { SanitizerApi } from '@core/pagecontext/public.ts';
+import type { SelectionState } from '@core/selection/state.ts';
+import type { ChatModelSessionContract } from '@pages/chat/controllers/chatpage/models/contracts.ts';
+import type { ChatPagePresentationContract } from '@pages/chat/controllers/chatpage/presentation/contracts.ts';
+import type { ChatPageStorageSource } from '@pages/chat/controllers/chatpage/construction/baseHost.ts';
+import type { replaceChatConversationRoute } from '@pages/chat/controllers/navigation/routeSynchronization.ts';
+
+interface ChatConversationViewStatePort extends ChatComposerSurfaceRuntimeOwner, ChatConfigurationRuntimeOwner, ChatConversationRuntimeOwner, ChatTurnRuntimeOwner, ChatConversationStateHost, ChatSettingsStateHost, ChatViewStateHost, ChatRuntimeServicesHost {}
+
+interface ChatConversationViewRuntimePort extends ChatUiTaskScopeHost, PageServicesOwnerHost, PageLifecycleOwnerHost, PageDomOwnerHost, PageFeedbackOwnerHost {}
+
+export interface ChatConversationViewDependencies extends ChatConversationViewStatePort, ChatConversationViewRuntimePort {
+    router: Parameters<typeof replaceChatConversationRoute>[0]['router'];
+    pageContext: { sanitizer: SanitizerApi };
+    modelSession: ChatModelSessionContract;
+    presentation: ChatPagePresentationContract;
+    conversationSelection: SelectionState;
+    aiSetupStorage: Pick<ChatPageStorageSource, 'isAiSetupResumable'>;
+}
+
 type ConversationAttentionStatus = 'none' | 'agent_plan_unseen';
 type ChatConversationRenderOutcome = 'messages-unchanged' | 'dom-reconciled' | 'not-rendered' | 'superseded';
 
@@ -26,6 +59,7 @@ interface ConversationSidebarStatusSyncOptions {
 interface ChatConversationRenderOptions {
     canCommit?: () => boolean;
     viewportStabilityScope?: 'transaction' | 'caller';
+    untilShown?: boolean;
 }
 
 interface ChatConversationViewContract {

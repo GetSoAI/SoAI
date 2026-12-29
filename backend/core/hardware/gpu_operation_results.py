@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
 
 __all__ = (
-    "GPU_CLOCK_REJECTION_CODES",
+    "GPU_APPLY_CAUSE_CODES",
     "build_gpu_operation_error",
     "build_gpu_result",
     "extract_gpu_operation_error_detail",
@@ -23,9 +23,11 @@ __all__ = (
 )
 
 RESERVED_ERROR_PAYLOAD_KEYS: tuple[str, ...] = ("success", "code", "error")
-GPU_CLOCK_REJECTION_CODES = (
+GPU_APPLY_CAUSE_CODES = (
     "gpu_clock_combination_unsupported",
     "gpu_clock_conversion_unavailable",
+    "recovery_reconciled",
+    "recovery_unresolved",
 )
 
 
@@ -61,6 +63,8 @@ def gpu_operation_status_code(code: str) -> int:
             | "boot_unchanged"
             | "gpu_activity_conflict"
             | "gpu_clock_combination_unsupported"
+            | "recovery_reconciled"
+            | "recovery_unresolved"
         ):
             return 409
         case "slot_requires_apply":
@@ -124,7 +128,12 @@ def build_gpu_operation_error(
             | "no_settings"
         ):
             error_type = ErrorType.INVALID_REQUEST.value
-        case "slot_unchanged" | "gpu_clock_combination_unsupported":
+        case (
+            "slot_unchanged"
+            | "gpu_clock_combination_unsupported"
+            | "recovery_reconciled"
+            | "recovery_unresolved"
+        ):
             error_type = ErrorType.CONFLICT.value
         case "slot_requires_apply":
             error_type = "precondition_failed"

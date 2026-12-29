@@ -18,6 +18,7 @@ type ChatMessagePostRenderEffectArguments = {
     syntaxHighlighter: SyntaxHighlighter;
     inlineMultimediaEnhancer: ChatInlineMultimediaEnhancer;
     assistantMessage: ChatMessage | null;
+    resolveFeedbackMessage: () => ChatMessage | null;
     conversationId: string;
     inlineMultimediaPreviewsEnabled: boolean;
     increasePendingAsyncLayoutWork: () => void;
@@ -49,7 +50,7 @@ const runInlineMultimediaPostRenderEffect = (inputArguments: ChatMessagePostRend
         return;
     }
     inputArguments.increasePendingAsyncLayoutWork();
-    const feedbackRecorder = createInlineMultimediaPreviewFeedbackRecorder(inputArguments.assistantMessage);
+    const feedbackRecorder = createInlineMultimediaPreviewFeedbackRecorder(inputArguments.resolveFeedbackMessage);
     try {
         inputArguments.inlineMultimediaEnhancer
             .enhance(inputArguments.node, inputArguments.conversationId, feedbackRecorder, {

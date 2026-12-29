@@ -12,12 +12,12 @@ const finishWallpaperThumbnailLoading = (option: Element): void => {
     option.removeAttribute('data-busy-spinner');
 };
 
-const setupWallpaperThumbnailLoading = (options: HTMLElement, pageResources: PageResources, addCleanup: AddThemeManagerCleanup): void => {
+const setupWallpaperThumbnailLoading = (options: HTMLElement, optionSelector: string, pageResources: PageResources, addCleanup: AddThemeManagerCleanup): void => {
     const finishThumbnailLoading = (event: Event): void => {
         if (!(event.target instanceof HTMLImageElement)) {
             return;
         }
-        const option = optionalClosestElement(event.target, '.wallpaper-builtin-option', options);
+        const option = optionalClosestElement(event.target, optionSelector, options);
         if (option !== null) {
             finishWallpaperThumbnailLoading(option);
         }
@@ -29,7 +29,7 @@ const setupWallpaperThumbnailLoading = (options: HTMLElement, pageResources: Pag
         if (!(candidate instanceof HTMLImageElement) || !candidate.complete) {
             continue;
         }
-        const option = optionalClosestElement(candidate, '.wallpaper-builtin-option', options);
+        const option = optionalClosestElement(candidate, optionSelector, options);
         if (option !== null) {
             finishWallpaperThumbnailLoading(option);
         }

@@ -3,17 +3,28 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from core.orchestrator.request_priority import RequestPriority
 from core.runtime.request_sources import RequestSource
+
+if TYPE_CHECKING:
+    from core.concurrency.deadlines import MonotonicDeadline
+    from core.concurrency.protocols import CancellationTokenProtocol
+    from core.types.json import JSONDict
 
 __all__ = (
     "ConversationInteractionCheckpointRequest",
     "CreateDurableInferenceTaskRequest",
     "CreateUnifiedTaskRequest",
     "DurableQueueClaim",
+    "DurableQueueClaimResult",
+    "DurableQueueRejection",
+    "DurableQueueRecoveryResult",
     "DurableQueueItemRequest",
+    "LocalImageAdmissionRequest",
+    "LocalImageUploadAdoption",
     "UnifiedTaskFinalizationWriteResult",
     "UnifiedTaskQueryRequest",
     "durable_queue_claim_scheduling_key",
@@ -66,10 +77,60 @@ class DurableQueueClaim:
 
 
 @dataclass(frozen=True, slots=True)
+class DurableQueueRejection:
+    task_id: str
+    previous_status: str
+    deadline_expired: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class DurableQueueClaimResult:
+    claims: tuple[DurableQueueClaim, ...] = ()
+    rejected: tuple[DurableQueueRejection, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class DurableQueueRecoveryResult:
+    recovered_count: int = 0
+    rejected: tuple[DurableQueueRejection, ...] = ()
+    prefetched_by_plugin: dict[RequestPriority, dict[str | None, int]] = field(
+        default_factory=dict[RequestPriority, dict[str | None, int]]
+    )
+
+    def claim_window(
+        self,
+        priority: RequestPriority,
+        local_counts: dict[RequestPriority, int],
+        window: int,
+        parallel_plugins: int,
+    ) -> tuple[int, tuple[str, ...], bool]:
+        counts = self.prefetched_by_plugin.get(priority, {})
+        local = local_counts[priority]
+        remaining = window - max(local, sum(counts.values()))
+        if parallel_plugins <= 1 or local >= window or remaining < 0:
+            return max(0, remaining), (), False
+        plugins = tuple(plugin for plugin in counts if plugin)
+        lanes = min(parallel_plugins, window)
+        reserved = max(0, lanes - max(1, len(plugins)))
+        if reserved and remaining <= reserved and counts:
+            if remaining == 0 and None in counts:
+                return 0, (), False
+            return 1, plugins, True
+        represented = tuple(
+            plugin
+            for plugin, count in counts.items()
+            if plugin and count * parallel_plugins >= window
+        )
+        return max(0, remaining - reserved), represented, False
+
+
+@dataclass(frozen=True, slots=True)
 class UnifiedTaskFinalizationWriteResult:
     updated: bool
     current_status: str | None
     completed_at_ms: int | None
+    committed_result: JSONDict | None = None
+    knowledge_attachment_updates: tuple[JSONDict, ...] = ()
 
 
 def durable_queue_claim_scheduling_key(
@@ -100,6 +161,20 @@ class DurableQueueItemRequest:
 class CreateDurableInferenceTaskRequest:
     task: CreateUnifiedTaskRequest
     queue_item: DurableQueueItemRequest
+
+
+@dataclass(frozen=True, slots=True)
+class LocalImageUploadAdoption:
+    expected_state: JSONDict | None
+    expected_status: str
+
+
+@dataclass(frozen=True, slots=True)
+class LocalImageAdmissionRequest:
+    inference: CreateDurableInferenceTaskRequest
+    admission_deadline: MonotonicDeadline
+    cancellation: CancellationTokenProtocol
+    adoption: LocalImageUploadAdoption | None = None
 
 
 @dataclass(frozen=True, slots=True)

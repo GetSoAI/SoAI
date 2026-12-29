@@ -8,9 +8,9 @@ from collections.abc import Callable
 from core.types.json import JSONDict, JSONValue
 from core.types.json_value import coerce_json_dict
 from core.validation.integers import is_strict_int
+from core.validation.strings import coerce_optional_trimmed_str
 
 __all__ = (
-    "read_optional_jsonrpc_nonempty_str",
     "read_optional_jsonrpc_nonempty_str_list",
     "require_jsonrpc_dict",
     "require_jsonrpc_dict_list",
@@ -53,10 +53,8 @@ def require_jsonrpc_nonempty_str(
     build_error: Callable[[str], Exception],
     message: str,
 ) -> str:
-    if not isinstance(value, str):
-        raise build_error(message)
-    normalized = value.strip()
-    if not normalized:
+    normalized = coerce_optional_trimmed_str(value)
+    if normalized is None:
         raise build_error(message)
     return normalized
 
@@ -75,13 +73,6 @@ def require_jsonrpc_nonempty_str_list(
             require_jsonrpc_nonempty_str(entry, build_error=build_error, message=message),
         )
     return normalized_items
-
-
-def read_optional_jsonrpc_nonempty_str(value: JSONValue) -> str | None:
-    if not isinstance(value, str):
-        return None
-    normalized = value.strip()
-    return normalized or None
 
 
 def read_optional_jsonrpc_nonempty_str_list(

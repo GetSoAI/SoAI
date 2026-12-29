@@ -87,10 +87,15 @@ class QueueDeduplication:
             if dedup_hash in self._futures:
                 future = self._futures[dedup_hash]
                 if not future.done():
-                    self._waiters[dedup_hash].append(task_id)
+                    lead_task_id = self._lead_task_ids.get(dedup_hash)
+                    if lead_task_id == task_id:
+                        return DedupRegistrationResult(is_waiter=False, lead_task_id=task_id)
+                    waiters = self._waiters[dedup_hash]
+                    if task_id not in waiters:
+                        waiters.append(task_id)
                     return DedupRegistrationResult(
                         is_waiter=True,
-                        lead_task_id=self._lead_task_ids.get(dedup_hash),
+                        lead_task_id=lead_task_id,
                     )
                 return DedupRegistrationResult(is_waiter=False)
             self._waiters[dedup_hash] = []
@@ -139,12 +144,15 @@ class QueueDeduplication:
         self,
         dedup_hash: str,
         *,
+        lead_task_id: str,
         result: JSONDict | None = None,
         exception: BaseException | None = None,
     ) -> list[str]:
         if not dedup_hash:
             return []
         async with self._lock:
+            if self._lead_task_ids.get(dedup_hash) != lead_task_id:
+                return []
             future = self._futures.get(dedup_hash)
             if not future or future.done():
                 return []

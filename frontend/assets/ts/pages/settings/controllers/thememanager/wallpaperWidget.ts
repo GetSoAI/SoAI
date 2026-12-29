@@ -1,6 +1,7 @@
 /* SoAI - Settings page wallpaper widget [frontend/assets/ts/pages/settings/controllers/thememanager/wallpaperWidget.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { renderFileDropArea } from '@core/ui/fileDropArea.ts';
 import { CSS_CLASSES } from '@core/cssConstants.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { securityApi } from '@core/security/public.ts';
@@ -8,14 +9,15 @@ import { createSettingsUiPreferenceFieldKey } from '@core/settings/settingsField
 import { renderSettingItem, renderSettingsSubgroup, renderSliderControl } from '@core/settings/settingsMarkup.ts';
 import { DEFAULT_WALLPAPER_IDS, resolveDefaultWallpaperThumbnailUrl, type DefaultWallpaperId } from '@core/theme/defaultWallpapers.ts';
 import { renderControlDisabledAttributes } from '@core/ui/controls/disabledState.ts';
-import { createOverflowNavButtonMarkup } from '@core/ui/controls/OverflowNav.ts';
 import { getIconSync } from '@core/ui/icons/iconservice/public.ts';
 import { renderIconSlot } from '@core/ui/icons/view.ts';
 import { UI_IDS } from '@features/settings/public.ts';
 import { renderColorClearButton } from '@pages/settings/controllers/thememanager/themeColorControlsWidget.ts';
 import type { ThemeViewContext } from '@pages/settings/controllers/thememanager/contracts.ts';
+import { renderThemeOptionCarousel } from '@pages/settings/controllers/thememanager/themeOptionCarouselWidget.ts';
 import { formatWallpaperOverlayValue } from '@pages/settings/controllers/thememanager/mappers.ts';
 import { resolveWallpaperUploadVariantClass, resolveWallpaperView } from '@pages/settings/controllers/thememanager/wallpaperPresenceState.ts';
+import { WALLPAPER_FILE_ACCEPT } from '@core/theme/wallpaperMedia.ts';
 import { requireUiPrefsWallpaperOverlay } from '@pages/settings/controllers/uiprefs/guards.ts';
 
 const renderPresenceVisibilityAttributes = (visible: boolean): string => (visible ? ' aria-hidden="false"' : ' aria-hidden="true"');
@@ -32,14 +34,6 @@ const renderSolidBackgroundSetting = (context: ThemeViewContext, applicable: boo
         control: `<div class="solid-background-controls"><input type="color" id="${UI_IDS.SOLID_BACKGROUND_PICKER}" class="setting-input setting-color-picker">${renderColorClearButton(UI_IDS.SOLID_BACKGROUND_CLEAR, clearLabel, solidBackground !== null)}</div>`
     });
 };
-
-const renderBuiltInWallpaperNavButton = (direction: 'left' | 'right'): string =>
-    createOverflowNavButtonMarkup({
-        direction,
-        className: `wallpaper-builtin-nav wallpaper-builtin-nav--${direction} ui-icon-button`,
-        iconName: direction === 'left' ? 'chevron-left' : 'chevron-right',
-        iconOptions: { size: 20, strokeWidth: 1.5 }
-    });
 
 const renderBuiltInWallpaperOptionButton = (label: string, selected: boolean, attributes: string, content: string, isBusy: boolean): string => {
     const safeLabel = securityApi.escapeAttribute(label);
@@ -61,7 +55,7 @@ const renderBuiltInWallpaperSetting = (context: ThemeViewContext, applicable: bo
         help: i18n.t('settings.wallpaper.builtIn.help'),
         className: 'wallpaper-builtin-state',
         attributes: { hidden: !applicable },
-        control: `<div class="wallpaper-builtin-carousel">${renderBuiltInWallpaperNavButton('left')}<div id="${UI_IDS.WALLPAPER_BUILTIN_OPTIONS}" class="wallpaper-builtin-options" role="group" aria-label="${securityApi.escapeAttribute(label)}">${options}</div>${renderBuiltInWallpaperNavButton('right')}</div>`
+        control: renderThemeOptionCarousel({ id: UI_IDS.WALLPAPER_BUILTIN_OPTIONS, label, options })
     });
 };
 
@@ -69,19 +63,19 @@ const renderWallpaperSubgroup = (context: ThemeViewContext): string => {
     const view = resolveWallpaperView(context.wallpaperPresence, context.host.storage.getDefaultWallpaper() !== null);
     const upload = view.upload;
     const downloadLabel = i18n.t('settings.wallpaper.downloadUrl.button');
-    const overlay = requireUiPrefsWallpaperOverlay(context.host.getUiPrefValue('wallpaperOverlay'));
+    const overlay = requireUiPrefsWallpaperOverlay(context.host.uiPrefs.get('wallpaperOverlay'));
     const wallpaperDetails = [
         renderBuiltInWallpaperSetting(context, view.builtInApplicable),
         renderSettingItem({
             label: upload.label,
             help: upload.help,
             className: 'wallpaper-upload-state',
-            control: `<input type="file" id="${UI_IDS.WALLPAPER_FILE}" accept="image/*" class="u-hidden"><button type="button" id="${UI_IDS.WALLPAPER_UPLOAD}" class="ui-button ui-button--sm ${resolveWallpaperUploadVariantClass(upload)}" aria-label="${upload.buttonText}" data-tooltip="${upload.buttonText}">${upload.buttonText}</button>`
+            control: `<input type="file" id="${UI_IDS.WALLPAPER_FILE}" accept="${WALLPAPER_FILE_ACCEPT}" class="u-hidden"><button type="button" id="${UI_IDS.WALLPAPER_UPLOAD}" class="ui-button ${resolveWallpaperUploadVariantClass(upload)}" aria-label="${upload.buttonText}" data-tooltip="${upload.buttonText}">${upload.buttonText}</button>`
         }),
         renderSettingItem({
             label: i18n.t('settings.wallpaper.downloadUrl.label'),
             help: i18n.t('settings.wallpaper.downloadUrl.help'),
-            control: `<div class="url-input-group"><input dir="ltr" type="url" id="${UI_IDS.WALLPAPER_URL}" class="setting-input" placeholder="${i18n.t('settings.wallpaper.downloadUrl.placeholder')}"><button type="button" id="${UI_IDS.WALLPAPER_DOWNLOAD}" class="ui-button ui-button--sm ui-variant-accent" aria-label="${downloadLabel}" data-tooltip="${downloadLabel}" hidden${renderControlDisabledAttributes(true)}>${downloadLabel}</button></div>`
+            control: `<div class="url-input-group"><input dir="ltr" type="url" id="${UI_IDS.WALLPAPER_URL}" class="setting-input" placeholder="${i18n.t('settings.wallpaper.downloadUrl.placeholder')}"><button type="button" id="${UI_IDS.WALLPAPER_DOWNLOAD}" class="ui-button ui-variant-accent" aria-label="${downloadLabel}" data-tooltip="${downloadLabel}" hidden${renderControlDisabledAttributes(true)}>${downloadLabel}</button></div>`
         }),
         renderSettingItem({
             label: i18n.t('settings.wallpaper.overlay.label'),
@@ -102,7 +96,7 @@ const renderWallpaperSubgroup = (context: ThemeViewContext): string => {
     return renderSettingsSubgroup({
         title: i18n.t('settings.wallpaper.subgroupTitle'),
         description: i18n.t('settings.wallpaper.subgroupDescription'),
-        content: `<div class="wallpaper-layout"><div class="wallpaper-preview-column"><div class="wallpaper-preview-container"><div id="${UI_IDS.WALLPAPER_PREVIEW}" class="wallpaper-preview${renderPresenceVisibilityClass(view.previewVisible)}"${renderPresenceVisibilityAttributes(view.previewVisible)}></div><p id="${UI_IDS.NO_WALLPAPER_MESSAGE}" class="no-wallpaper-message${renderPresenceVisibilityClass(view.messageVisible)}"${renderPresenceVisibilityAttributes(view.messageVisible)}>${i18n.t('settings.wallpaper.noWallpaperMessage')}</p></div></div><div class="wallpaper-details-column">${wallpaperDetails}</div></div>`
+        content: `<div class="wallpaper-layout"><div class="wallpaper-preview-column"><div class="wallpaper-preview-container"><div id="${UI_IDS.WALLPAPER_PREVIEW}" class="wallpaper-preview${renderPresenceVisibilityClass(view.previewVisible)}"${renderPresenceVisibilityAttributes(view.previewVisible)} data-presence></div>${renderFileDropArea({ id: UI_IDS.NO_WALLPAPER_MESSAGE, className: 'wallpaper-upload-prompt', hidden: !view.messageVisible, title: i18n.t('settings.wallpaper.upload.label'), hint: i18n.t('settings.wallpaper.noWallpaperMessage'), icons: ['file-image', 'file-video'], localizeInModal: false }).html}<div id="${UI_IDS.WALLPAPER_PREVIEW_BUSY}" class="wallpaper-preview-busy${renderPresenceVisibilityClass(false)}"${renderPresenceVisibilityAttributes(false)} data-presence data-presence-atomic data-presence-visual-only><span class="loading-spinner" aria-hidden="true"></span></div></div></div><div class="wallpaper-details-column">${wallpaperDetails}</div></div>`
     });
 };
 

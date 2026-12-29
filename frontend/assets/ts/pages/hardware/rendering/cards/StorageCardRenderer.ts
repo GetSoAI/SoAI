@@ -3,7 +3,7 @@
 
 import { reconcileHardwareRows } from '@pages/hardware/rendering/cards/effects.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { buildStorageSummaryText, buildVolumeModels, createStorageInterfaceRow, syncStorageObservationPresentation, isStorageUnavailable, type StorageCardLabelSet } from '@features/hardware/public.ts';
+import { getStorageLabels, buildStorageSummaryText, buildVolumeModels, createStorageInterfaceRow, syncStorageObservationPresentation, isStorageUnavailable } from '@features/hardware/public.ts';
 import { BaseHardwareCardRenderer, type BaseHardwareCardRendererHost } from '@pages/hardware/rendering/cards/BaseHardwareCardRenderer.ts';
 import type { HardwarePageSnapshot } from '@pages/hardware/types.ts';
 
@@ -15,14 +15,6 @@ interface StorageCardRendererHost extends BaseHardwareCardRendererHost {
 interface StorageRendererOptions {
     host: StorageCardRendererHost;
 }
-
-const getStorageLabels = (): StorageCardLabelSet => ({
-    mount: i18n.t('hardware.cards.storage.labels.mount'),
-    type: i18n.t('hardware.cards.storage.labels.type'),
-    used: i18n.t('hardware.cards.storage.labels.used'),
-    available: i18n.t('hardware.cards.storage.labels.available'),
-    total: i18n.t('hardware.cards.storage.labels.total')
-});
 
 class StorageCardRenderer extends BaseHardwareCardRenderer<StorageCardRendererHost> {
     constructor({ host }: StorageRendererOptions) {
@@ -42,7 +34,7 @@ class StorageCardRenderer extends BaseHardwareCardRenderer<StorageCardRendererHo
             const unavailable = isStorageUnavailable(snapshot);
             host.renderCachedContent(container, unavailable ? 'storage-unavailable' : 'storage-empty', () => {
                 const emptyElement = host.createElement('div', {
-                    className: 'hardware-storage-empty u-text-muted'
+                    className: 'hardware-storage-empty u-text-tertiary'
                 });
                 host.updateText(emptyElement, unavailable ? i18n.t('hardware.cards.storage.unavailable') : i18n.t('hardware.cards.storage.empty'));
                 return emptyElement;

@@ -9,12 +9,14 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import StateError, ValidationError
-from core.hardware.gpu_control_operation_types import GPUClockConversionUnavailableError
+from core.hardware.gpu_control_operation_types import (
+    GPUClockConversionUnavailableError,
+    GPUControlUnsupportedError,
+)
 from core.hardware.gpu_physical_identity import GPUPhysicalDevice
 from core.hardware.gpu_recovery_records import GPURecoveryMember, GPURecoveryRecord
 from core.hardware.gpu_settings_contract import GPU_DIRECT_SETTING_FIELDS
 from core.types.json import JSONDict, JSONValue
-from core.validation.strict_integer import is_strict_int
 from core.validation.strict_numbers import (
     require_int_in_range_strict,
     require_non_negative_int_strict,
@@ -27,11 +29,13 @@ from hardware.gpu_tuning.control_recovery_records import (
 )
 from hardware.vendors.nvidia.internal_protocols import (
     NvmlControlModuleProtocol,
-    NvmlErrorValueProtocol,
     NvmlNativeFunctionResolverProtocol,
 )
 from hardware.vendors.nvidia.nvml_actuator_acquisition import require_nvml_member_actuators
-from hardware.vendors.nvidia.nvml_clock_offset_abi import NvmlClockOffsetError
+from hardware.vendors.nvidia.nvml_clock_offset_abi import (
+    NvmlClockOffsetError,
+    nvml_facility_is_absent,
+)
 from hardware.vendors.nvidia.nvml_clock_preparation import prepare_nvml_clock_members
 from hardware.vendors.nvidia.nvml_physical_binding import acquire_nvml_physical_binding
 from hardware.vendors.nvidia.tuning_nvml_controls import read_nvml_fan_constraints
@@ -82,6 +86,10 @@ def prepare_nvml_control_record(
                 settings["power_limit"] = member.requested_value / 1000
             units["power_limit"] = "W"
         if "fan_speed" in settings:
+            if not _fan_control_is_present(module, handle):
+                raise GPUControlUnsupportedError(
+                    "NVIDIA driver provides no fan control for this GPU."
+                )
             members.extend(_fan_members(module, handle, settings["fan_speed"], modes["fan_speed"]))
             units["fan_speed"] = "%"
         try:
@@ -145,11 +153,7 @@ def _persistence_members(
     try:
         original = getter(handle)
     except module.NVMLError as exception:
-        if (
-            isinstance(exception, NvmlErrorValueProtocol)
-            and is_strict_int(exception.value)
-            and exception.value == 3
-        ):
+        if nvml_facility_is_absent(exception):
             return []
         raise
     original = require_int_in_range_strict(
@@ -174,10 +178,17 @@ def _persistence_members(
 def _power_member(
     module: NvmlControlModuleProtocol, handle: NvmlDeviceHandle, value: JSONValue, mode: JSONValue
 ) -> GPURecoveryMember:
-    original = require_positive_int_strict(
-        module.nvmlDeviceGetPowerManagementLimit(handle),
-        error_message="NVML original power limit is invalid.",
-    )
+    try:
+        original = require_positive_int_strict(
+            module.nvmlDeviceGetPowerManagementLimit(handle),
+            error_message="NVML original power limit is invalid.",
+        )
+    except module.NVMLError as exception:
+        if nvml_facility_is_absent(exception):
+            raise GPUControlUnsupportedError(
+                "NVIDIA driver provides no power-limit control for this GPU.", cause=exception
+            ) from exception
+        raise
     minimum, maximum = read_nvml_power_constraints(module, handle)
     if mode == "auto":
         requested = require_positive_int_strict(
@@ -209,6 +220,18 @@ def _power_member(
         domain_id=None,
         pstate_id=None,
     )
+
+
+def _fan_control_is_present(module: NvmlControlModuleProtocol, handle: NvmlDeviceHandle) -> bool:
+    try:
+        if module.nvmlDeviceGetNumFans(handle) == 0:
+            return False
+        module.nvmlDeviceGetFanControlPolicy_v2(handle, 0)
+    except module.NVMLError as exception:
+        if nvml_facility_is_absent(exception):
+            return False
+        raise
+    return True
 
 
 def _fan_members(

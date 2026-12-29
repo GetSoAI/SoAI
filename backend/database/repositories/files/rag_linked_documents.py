@@ -11,11 +11,14 @@ from core.errors.exceptions import StateError
 from core.files.database_types import RAGDocumentRecord
 from core.validation.integers import is_strict_int
 from database.core.query_execution import query_to_dicts
-from database.core.sqlite_numbers import coerce_non_negative_int_from_sqlite_numberish
+from database.repositories.files.rag_count_projection import (
+    RAG_DOCUMENT_COUNT_FIELDS,
+    parse_rag_count_row,
+)
 from database.repositories.files.record_parsing import parse_rag_document_record
 
 if TYPE_CHECKING:
-    from database.core.sqlite_values import SQLiteRow, SQLiteValue
+    from database.core.sqlite_values import SQLiteValue
 
 __all__ = (
     "get_active_linked_rag_documents_query",
@@ -120,14 +123,7 @@ async def get_rag_counts_for_conversation_with_active_links_query(
             {_visible_documents_filter()}
         )
         SELECT
-             COUNT(*) AS document_count,
-             SUM(CASE WHEN document.status = 'queued' THEN 1 ELSE 0 END) AS queued,
-             SUM(CASE WHEN document.status = 'fetching' THEN 1 ELSE 0 END) AS fetching,
-             SUM(CASE WHEN document.status = 'parsing' THEN 1 ELSE 0 END) AS parsing,
-             SUM(CASE WHEN document.status = 'chunking' THEN 1 ELSE 0 END) AS chunking,
-             SUM(CASE WHEN document.status = 'embedding' THEN 1 ELSE 0 END) AS embedding,
-             SUM(CASE WHEN document.status = 'completed' THEN 1 ELSE 0 END) AS completed,
-             SUM(CASE WHEN document.status = 'error' THEN 1 ELSE 0 END) AS error,
+             {RAG_DOCUMENT_COUNT_FIELDS},
              (SELECT COUNT(*)
               FROM rag_chunks chunk
               JOIN visible_documents visible_chunk
@@ -138,37 +134,7 @@ async def get_rag_counts_for_conversation_with_active_links_query(
         """,
         (conv_id, conv_id, user_id),
     )
-    if not rows:
-        return _empty_counts()
-    return _parse_counts(rows[0])
-
-
-def _empty_counts() -> dict[str, int]:
-    return {
-        "document_count": 0,
-        "chunk_count": 0,
-        "queued": 0,
-        "fetching": 0,
-        "parsing": 0,
-        "chunking": 0,
-        "embedding": 0,
-        "completed": 0,
-        "error": 0,
-    }
-
-
-def _parse_counts(row: SQLiteRow) -> dict[str, int]:
-    return {
-        "document_count": coerce_non_negative_int_from_sqlite_numberish(row.get("document_count")),
-        "chunk_count": coerce_non_negative_int_from_sqlite_numberish(row.get("chunk_count")),
-        "queued": coerce_non_negative_int_from_sqlite_numberish(row.get("queued")),
-        "fetching": coerce_non_negative_int_from_sqlite_numberish(row.get("fetching")),
-        "parsing": coerce_non_negative_int_from_sqlite_numberish(row.get("parsing")),
-        "chunking": coerce_non_negative_int_from_sqlite_numberish(row.get("chunking")),
-        "embedding": coerce_non_negative_int_from_sqlite_numberish(row.get("embedding")),
-        "completed": coerce_non_negative_int_from_sqlite_numberish(row.get("completed")),
-        "error": coerce_non_negative_int_from_sqlite_numberish(row.get("error")),
-    }
+    return parse_rag_count_row(rows[0] if rows else {})
 
 
 async def get_active_linked_rag_documents_query(

@@ -31,6 +31,7 @@ interface StreamTaskRuntimeContract {
             handlers?: StreamActionHandlers;
             operation?: JsonObject | null;
             timeoutMs?: number;
+            runId?: string;
         }
     ): StreamActionResult;
     trackAcceptedTask(
@@ -43,6 +44,7 @@ interface StreamTaskRuntimeContract {
     ): StreamActionResult;
     reconnectOperations(): Promise<void>;
     requestTaskCancellation(taskId: string, reason: string | null): Promise<TaskCancellationResponse>;
+    hasRunningOperationsOfType(types: readonly string[]): boolean;
     hasActiveOperationsOfType(types: string | string[]): boolean;
     getActiveOperationTaskId(operationKey: string): string | null;
 }

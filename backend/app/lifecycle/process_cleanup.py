@@ -38,7 +38,15 @@ def _process_markers(process: psutil.Process) -> list[str]:
     return values
 
 
-def _is_soai_owned_process(process: psutil.Process, base_dir: str) -> bool:
+def _is_soai_owned_process(
+    process: psutil.Process, base_dir: str, owned_processes: list[psutil.Process]
+) -> bool:
+    try:
+        parent_pid = process.ppid()
+    except psutil.Error:
+        parent_pid = None
+    if any(owned.pid == parent_pid for owned in owned_processes):
+        return True
     normalized_base = os.path.abspath(base_dir)
     return is_soai_owned_process_markers(_process_markers(process), base_dir=normalized_base)
 
@@ -114,7 +122,7 @@ def cleanup_lingering_processes(
     for child in children:
         if _is_transferred_process(child, transferred_processes):
             continue
-        if _is_soai_owned_process(child, base_dir):
+        if _is_soai_owned_process(child, base_dir, owned):
             owned.append(child)
         else:
             unknown.append(child)

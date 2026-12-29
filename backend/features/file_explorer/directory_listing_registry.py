@@ -6,12 +6,14 @@ from __future__ import annotations
 import asyncio
 
 from core.errors.exceptions import ConflictError, NotFoundError, StateError
+from core.files.directory_listing_models import DirectoryListingAuthorityDomain
 from features.file_explorer.directory_listing_dependencies import (
     DirectoryListingRegistryDependencies,
 )
 from features.file_explorer.directory_listing_state import (
     DirectoryListingAdmissionOutcome,
     DirectoryListingRecord,
+    DirectoryListingTombstone,
 )
 
 __all__ = ("DirectoryListingRegistry",)
@@ -28,43 +30,76 @@ class DirectoryListingRegistry:
         self._lock = asyncio.Lock()
         self._monotonic_clock = deps.monotonic_clock
         self._records: dict[str, DirectoryListingRecord] = {}
-        self._tombstones: dict[str, tuple[int, int]] = {}
+        self._tombstones: dict[str, DirectoryListingTombstone] = {}
 
     def _prune_tombstones(self) -> None:
         cutoff = self._monotonic_clock() - TOMBSTONE_TTL_MS
         expired = [
             listing_id
-            for listing_id, (_user_id, created_at) in self._tombstones.items()
-            if created_at < cutoff
+            for listing_id, tombstone in self._tombstones.items()
+            if tombstone.created_at_ms < cutoff
         ]
         for listing_id in expired:
             self._tombstones.pop(listing_id, None)
+
+    def _require_tombstone_authority(
+        self,
+        listing_id: str,
+        *,
+        user_id: int,
+        authority_domain: DirectoryListingAuthorityDomain,
+    ) -> DirectoryListingTombstone | None:
+        tombstone = self._tombstones.get(listing_id)
+        if tombstone is not None and (
+            tombstone.user_id != user_id or tombstone.authority_domain != authority_domain
+        ):
+            raise NotFoundError("Directory listing was not found.")
+        return tombstone
+
+    @staticmethod
+    def _require_record_authority(
+        record: DirectoryListingRecord,
+        *,
+        user_id: int,
+        authority_domain: DirectoryListingAuthorityDomain,
+    ) -> None:
+        if record.user_id != user_id or record.authority_domain != authority_domain:
+            raise NotFoundError("Directory listing was not found.")
 
     async def admit(
         self,
         *,
         listing_id: str,
         user_id: int,
-        workspace_path: str,
+        authority_domain: DirectoryListingAuthorityDomain,
+        root_path: str,
         virtual_path: str,
+        allow_symlinks: bool,
     ) -> DirectoryListingAdmissionOutcome:
         async with self._lock:
             self._prune_tombstones()
-            tombstone = self._tombstones.get(listing_id)
-            if tombstone is not None:
-                tombstone_owner = tombstone[0]
-                if tombstone_owner != user_id:
-                    raise NotFoundError("Directory listing was not found.")
+            if (
+                self._require_tombstone_authority(
+                    listing_id,
+                    user_id=user_id,
+                    authority_domain=authority_domain,
+                )
+                is not None
+            ):
                 raise ConflictError("Directory listing was already released.")
             existing = self._records.get(listing_id)
             if existing is not None:
-                if existing.user_id != user_id:
-                    raise NotFoundError("Directory listing was not found.")
+                self._require_record_authority(
+                    existing,
+                    user_id=user_id,
+                    authority_domain=authority_domain,
+                )
                 if existing.status == "released":
                     raise ConflictError("Directory listing was already released.")
                 if (
-                    existing.workspace_path != workspace_path
+                    existing.root_path != root_path
                     or existing.virtual_path != virtual_path
+                    or existing.allow_symlinks != allow_symlinks
                 ):
                     raise ConflictError(
                         "Directory listing identifier is already used by another request.",
@@ -74,8 +109,10 @@ class DirectoryListingRegistry:
                     record=DirectoryListingRecord(
                         listing_id=existing.listing_id,
                         user_id=existing.user_id,
-                        workspace_path=existing.workspace_path,
+                        authority_domain=existing.authority_domain,
+                        root_path=existing.root_path,
                         virtual_path=existing.virtual_path,
+                        allow_symlinks=existing.allow_symlinks,
                         status=existing.status,
                         should_start=False,
                         last_accessed_at_ms=existing.last_accessed_at_ms,
@@ -92,8 +129,10 @@ class DirectoryListingRegistry:
             record = DirectoryListingRecord(
                 listing_id=listing_id,
                 user_id=user_id,
-                workspace_path=workspace_path,
+                authority_domain=authority_domain,
+                root_path=root_path,
                 virtual_path=virtual_path,
+                allow_symlinks=allow_symlinks,
                 status="building",
                 should_start=True,
                 last_accessed_at_ms=now_ms,
@@ -113,12 +152,18 @@ class DirectoryListingRegistry:
             record.last_accessed_at_ms = self._monotonic_clock()
             record.task_event.set()
 
-    async def wait_for_task_id(self, listing_id: str, *, user_id: int) -> str:
-        record = await self.get(listing_id, user_id=user_id)
+    async def wait_for_task_id(
+        self,
+        listing_id: str,
+        *,
+        user_id: int,
+        authority_domain: DirectoryListingAuthorityDomain,
+    ) -> str:
+        record = await self.get(listing_id, user_id=user_id, authority_domain=authority_domain)
         if record is None:
             raise StateError("Directory listing no longer exists.")
         await record.task_event.wait()
-        refreshed = await self.get(listing_id, user_id=user_id)
+        refreshed = await self.get(listing_id, user_id=user_id, authority_domain=authority_domain)
         if refreshed is None or refreshed.task_id is None:
             raise StateError("Directory listing task admission failed.")
         return refreshed.task_id
@@ -151,13 +196,22 @@ class DirectoryListingRegistry:
         listing_id: str,
         *,
         user_id: int,
+        authority_domain: DirectoryListingAuthorityDomain,
     ) -> DirectoryListingRecord | None:
         async with self._lock:
             record = self._records.get(listing_id)
             if record is None:
+                self._require_tombstone_authority(
+                    listing_id,
+                    user_id=user_id,
+                    authority_domain=authority_domain,
+                )
                 return None
-            if record.user_id != user_id:
-                raise NotFoundError("Directory listing was not found.")
+            self._require_record_authority(
+                record,
+                user_id=user_id,
+                authority_domain=authority_domain,
+            )
             if record.status == "released":
                 return None
             record.last_accessed_at_ms = self._monotonic_clock()
@@ -186,6 +240,7 @@ class DirectoryListingRegistry:
         listing_id: str,
         *,
         user_id: int,
+        authority_domain: DirectoryListingAuthorityDomain,
         expected_record: DirectoryListingRecord | None = None,
     ) -> bool:
         async with self._lock:
@@ -194,13 +249,22 @@ class DirectoryListingRegistry:
             if expected_record is not None and record is not expected_record:
                 return False
             if record is None:
-                tombstone = self._tombstones.get(listing_id)
-                if tombstone is not None and tombstone[0] != user_id:
-                    raise NotFoundError("Directory listing was not found.")
-                self._tombstones[listing_id] = (user_id, self._monotonic_clock())
+                self._require_tombstone_authority(
+                    listing_id,
+                    user_id=user_id,
+                    authority_domain=authority_domain,
+                )
+                self._tombstones[listing_id] = DirectoryListingTombstone(
+                    user_id=user_id,
+                    authority_domain=authority_domain,
+                    created_at_ms=self._monotonic_clock(),
+                )
                 return False
-            if record.user_id != user_id:
-                raise NotFoundError("Directory listing was not found.")
+            self._require_record_authority(
+                record,
+                user_id=user_id,
+                authority_domain=authority_domain,
+            )
             self._retire_record(record)
             self._records.pop(listing_id)
             return True
@@ -221,5 +285,9 @@ class DirectoryListingRegistry:
     def _retire_record(self, record: DirectoryListingRecord) -> None:
         record.cancellation_event.set()
         record.task_event.set()
-        self._tombstones[record.listing_id] = (record.user_id, self._monotonic_clock())
+        self._tombstones[record.listing_id] = DirectoryListingTombstone(
+            user_id=record.user_id,
+            authority_domain=record.authority_domain,
+            created_at_ms=self._monotonic_clock(),
+        )
         record.status = "released"

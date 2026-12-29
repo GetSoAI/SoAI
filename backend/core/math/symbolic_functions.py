@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ast
 import math
 from collections.abc import Callable
 from functools import partial
@@ -12,11 +13,13 @@ from sympy import (
     Abs,
     Add,
     Expr,
+    Float,
+    ImmutableMatrix,
     Integer,
     Le,
     Max,
     Min,
-    Mul,
+    Mod,
     acos,
     acosh,
     asin,
@@ -24,7 +27,6 @@ from sympy import (
     atan,
     atan2,
     atanh,
-    binomial,
     ceiling,
     cos,
     cosh,
@@ -33,7 +35,6 @@ from sympy import (
     exp,
     factorial,
     false,
-    ff,
     floor,
     gamma,
     log,
@@ -51,32 +52,43 @@ from core.math.allowed_symbols import CLAMP_BOUNDS_MESSAGE, ensure_logarithm_bas
 from core.math.errors import MathDomainError
 from core.math.exact_integers import (
     coerce_non_negative_integral_argument,
-    ensure_binomial_within_budget,
-    ensure_factorial_within_budget,
-    ensure_permutation_within_budget,
     exact_least_common_multiple,
 )
+from core.math.symbolic_bindings import transform_deferred
+from core.math.symbolic_function_endpoints import preserve_function_endpoints
+from core.math.symbolic_native_admission import (
+    ensure_symbolic_function_within_budget,
+)
 from core.math.symbolic_operations import build_symbolic_operations
+from core.math.symbolic_operators import (
+    apply_symbolic_binary_operator,
+    reduce_symbolic_arguments,
+)
+from core.math.symbolic_stable_functions import stable_numeric_function
+from core.math.symbolic_stable_gamma import evaluate_stable_combinatorial
 from core.math.symbolic_values import require_expression, require_expressions
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from core.math.symbolic_values import SymbolicValue
+    from sympy import Basic
 
-__all__ = ("build_symbolic_functions",)
+    from core.math.symbolic_values import DomainRestriction, SymbolicValue
 
+__all__ = ("RESTRICTED_ARITHMETIC_FUNCTIONS", "build_symbolic_functions")
+
+RESTRICTED_ARITHMETIC_FUNCTIONS = frozenset({"sum", "prod", "mean", "pct", "hypot"})
 _INTEGER_SYMBOLS_MESSAGE = "this function works on integers; substitute integer values for the symbols first, or use factor and cancel for polynomials"
 
 
 def build_symbolic_functions() -> dict[str, Callable[..., SymbolicValue]]:
-    unary_functions: dict[str, Callable[[Expr], Expr]] = {
+    unary_functions: dict[str, Callable[..., Expr]] = {
         "abs": Abs,
         "sign": sign,
         "floor": floor,
         "ceil": ceiling,
         "sqrt": sqrt,
-        "exp": exp,
+        "exp": _exponential,
         "ln": log,
         "sin": sin,
         "cos": cos,
@@ -90,12 +102,13 @@ def build_symbolic_functions() -> dict[str, Callable[..., SymbolicValue]]:
         "asinh": asinh,
         "acosh": acosh,
         "atanh": atanh,
-        "gamma": gamma,
+        "gamma": _gamma,
         "erf": erf,
         "erfc": erfc,
     }
     functions: dict[str, Callable[..., SymbolicValue]] = {
-        name: partial(_apply_unary, function=function) for name, function in unary_functions.items()
+        name: partial(_apply_unary, function=function, original=partial(function, evaluate=False))
+        for name, function in unary_functions.items()
     }
     functions.update(
         {
@@ -127,25 +140,68 @@ def build_symbolic_functions() -> dict[str, Callable[..., SymbolicValue]]:
     return functions
 
 
-def _apply_unary(value: SymbolicValue, *, function: Callable[[Expr], Expr]) -> Expr:
-    return function(require_expression(value, position=1))
+def _apply_unary(
+    value: SymbolicValue,
+    *,
+    function: Callable[[Expr], Expr],
+    original: Callable[[Expr], Expr],
+) -> Expr:
+    return require_expression(
+        transform_deferred(
+            require_expression(value, position=1),
+            lambda masked: _evaluate_unary(
+                require_expression(masked, position=1), function=function, original=original
+            ),
+        ),
+        position=1,
+    )
+
+
+def _evaluate_unary(
+    value: Expr, *, function: Callable[[Expr], Expr], original: Callable[[Expr], Expr]
+) -> Expr:
+    held = original(value)
+    stable = stable_numeric_function(held)
+    return preserve_function_endpoints(held, function(value) if stable is None else stable)
 
 
 def _cube_root(value: SymbolicValue) -> Expr:
-    return real_root(require_expression(value, position=1), 3)
+    return _apply_unary(
+        value,
+        function=partial(real_root, n=3),
+        original=partial(real_root, n=3, evaluate=False),
+    )
 
 
 def _logarithm(value: SymbolicValue, base: SymbolicValue | None = None) -> Expr:
     argument = require_expression(value, position=1)
     if base is None:
-        return log(argument)
+        return _natural_logarithm(argument)
     resolved_base = require_expression(base, position=2)
     ensure_logarithm_base(resolved_base)
-    return log(argument, resolved_base)
+    numerator = stable_numeric_function(log(argument, evaluate=False))
+    denominator = stable_numeric_function(log(resolved_base, evaluate=False))
+    if numerator is None and denominator is None:
+        return log(argument, resolved_base)
+    return (log(argument) if numerator is None else numerator) / (
+        log(resolved_base) if denominator is None else denominator
+    )
 
 
-def _percentage(percent: SymbolicValue, value: SymbolicValue) -> Expr:
-    return require_expression(percent, position=1) / 100 * require_expression(value, position=2)
+def _natural_logarithm(value: Expr) -> Expr:
+    stable = stable_numeric_function(log(value, evaluate=False))
+    return log(value) if stable is None else stable
+
+
+def _percentage(
+    percent: SymbolicValue, value: SymbolicValue, *, restrictions: list[DomainRestriction]
+) -> Basic:
+    fraction = apply_symbolic_binary_operator(
+        ast.Div(), require_expression(percent, position=1), Integer(100), restrictions=restrictions
+    )
+    return apply_symbolic_binary_operator(
+        ast.Mult(), fraction, require_expression(value, position=2), restrictions=restrictions
+    )
 
 
 def _clamp(value: SymbolicValue, low: SymbolicValue, high: SymbolicValue) -> Expr:
@@ -156,8 +212,20 @@ def _clamp(value: SymbolicValue, low: SymbolicValue, high: SymbolicValue) -> Exp
     return Min(Max(require_expression(value, position=1), low_bound), high_bound)
 
 
-def _hypotenuse(*values: SymbolicValue) -> Expr:
-    return sqrt(Add(*(value**2 for value in require_expressions(values))))
+def _hypotenuse(*values: SymbolicValue, restrictions: list[DomainRestriction]) -> Expr:
+    expressions = require_expressions(values)
+    if not any(isinstance(value, ImmutableMatrix) for value in expressions):
+        return sqrt(Add(*(value**2 for value in expressions)))
+    squares = [
+        (
+            apply_symbolic_binary_operator(ast.Pow(), value, Integer(2), restrictions=restrictions)
+            if isinstance(value, ImmutableMatrix)
+            else value**2
+        )
+        for value in expressions
+    ]
+    total = reduce_symbolic_arguments(ast.Add(), squares, restrictions=restrictions)
+    return sqrt(require_expression(total, position=1))
 
 
 def _minimum(*values: SymbolicValue) -> Expr:
@@ -169,48 +237,59 @@ def _maximum(*values: SymbolicValue) -> Expr:
 
 
 def _two_argument_arctangent(ordinate: SymbolicValue, abscissa: SymbolicValue) -> Expr:
-    return atan2(require_expression(ordinate, position=1), require_expression(abscissa, position=2))
+    vertical = require_expression(ordinate, position=1)
+    horizontal = require_expression(abscissa, position=2)
+    return preserve_function_endpoints(
+        atan2(vertical, horizontal, evaluate=False), atan2(vertical, horizontal)
+    )
 
 
 def _scale(value: SymbolicValue, *, factor: Expr) -> Expr:
     return require_expression(value, position=1) * factor
 
 
-def _exact_count(value: Expr, *, description: str) -> int | None:
+def _require_count_domain(value: Expr, *, description: str) -> None:
+    if isinstance(value, Float) and value.is_negative is True and Mod(value, 1).is_zero is True:
+        raise MathDomainError(f"{description} must be a non-negative integer")
     if isinstance(value, Integer):
         try:
-            return coerce_non_negative_integral_argument(int(value), description=description)
+            coerce_non_negative_integral_argument(int(value), description=description)
         except ValueError as exception:
             raise MathDomainError(str(exception)) from exception
-    return None
+
+
+def _gamma(argument: Expr, *, evaluate: bool = True) -> Expr:
+    ensure_symbolic_function_within_budget("gamma", (argument,))
+    return gamma(argument, evaluate=evaluate)
+
+
+def _exponential(argument: Expr, *, evaluate: bool = True) -> Expr:
+    ensure_symbolic_function_within_budget("exp", (argument,))
+    return exp(argument, evaluate=evaluate)
 
 
 def _factorial(value: SymbolicValue) -> Expr:
     argument = require_expression(value, position=1)
-    count = _exact_count(argument, description="n")
-    if count is not None:
-        ensure_factorial_within_budget(count)
-    return factorial(argument)
+    _require_count_domain(argument, description="n")
+    ensure_symbolic_function_within_budget("factorial", (argument,))
+    stable = stable_numeric_function(factorial(argument, evaluate=False))
+    return factorial(argument) if stable is None else stable
 
 
 def _combinations(total: SymbolicValue, chosen: SymbolicValue) -> Expr:
     total_expression = require_expression(total, position=1)
     chosen_expression = require_expression(chosen, position=2)
-    exact_total = _exact_count(total_expression, description="n")
-    exact_chosen = _exact_count(chosen_expression, description="k")
-    if exact_total is not None and exact_chosen is not None:
-        ensure_binomial_within_budget(exact_total, exact_chosen)
-    return binomial(total_expression, chosen_expression)
+    _require_count_domain(total_expression, description="n")
+    _require_count_domain(chosen_expression, description="k")
+    return evaluate_stable_combinatorial("binomial", total_expression, chosen_expression)
 
 
 def _permutations(total: SymbolicValue, chosen: SymbolicValue) -> Expr:
     total_expression = require_expression(total, position=1)
     chosen_expression = require_expression(chosen, position=2)
-    exact_total = _exact_count(total_expression, description="n")
-    exact_chosen = _exact_count(chosen_expression, description="k")
-    if exact_total is not None and exact_chosen is not None:
-        ensure_permutation_within_budget(exact_total, exact_chosen)
-    return ff(total_expression, chosen_expression)
+    _require_count_domain(total_expression, description="n")
+    _require_count_domain(chosen_expression, description="k")
+    return evaluate_stable_combinatorial("FallingFactorial", total_expression, chosen_expression)
 
 
 def _greatest_common_divisor(*values: SymbolicValue) -> Expr:
@@ -234,14 +313,16 @@ def _integer_arguments(values: Sequence[SymbolicValue]) -> list[int]:
     return integers
 
 
-def _sum(*values: SymbolicValue) -> Expr:
-    return Add(*require_expressions(values))
+def _sum(*values: SymbolicValue, restrictions: list[DomainRestriction]) -> Basic:
+    return reduce_symbolic_arguments(ast.Add(), values, restrictions=restrictions)
 
 
-def _product(*values: SymbolicValue) -> Expr:
-    return Mul(*require_expressions(values))
+def _product(*values: SymbolicValue, restrictions: list[DomainRestriction]) -> Basic:
+    return reduce_symbolic_arguments(ast.Mult(), values, restrictions=restrictions)
 
 
-def _mean(*values: SymbolicValue) -> Expr:
-    expressions = require_expressions(values)
-    return Add(*expressions) / len(expressions)
+def _mean(*values: SymbolicValue, restrictions: list[DomainRestriction]) -> Basic:
+    total = _sum(*values, restrictions=restrictions)
+    return apply_symbolic_binary_operator(
+        ast.Div(), total, Integer(len(values)), restrictions=restrictions
+    )

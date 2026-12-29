@@ -5,17 +5,19 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from core.concurrency.cancellation_cleanup import cancellation_cleanup, deliver_pending_cancellation
 from core.errors.exceptions import SoAITimeoutError
+from core.media.job_storage import build_media_job_paths
 from core.read_video.enums import ReadVideoJobStatus, ReadVideoLeaseResult
 from core.tasks.task_cancellation import request_task_cancellation
 from mcp.tools.error import MCPToolError
-from mcp.tools.read_video_engine_lease import busy_error, finalize_with_lease
+from mcp.tools.read_video_engine_lease import busy_error, finalize_with_lease, has_live_lease
 from mcp.tools.read_video_engine_types import (
     ReadVideoEngineDeps,
     ReadVideoEngineRequest,
 )
 from mcp.tools.read_video_job_resolution import resolve_new_job
-from mcp.tools.read_video_lease_requests import acquire_read_video_lease
+from mcp.tools.read_video_lease_requests import scoped_read_video_lease
 from mcp.tools.read_video_parse_runner import (
     fetch_terminal_result,
     run_parse,
@@ -41,14 +43,6 @@ def _target_job_id(request: ReadVideoEngineRequest) -> str | None:
     return None
 
 
-def _has_live_lease(job: ReadVideoJobRecord, now_ms: int) -> bool:
-    return (
-        job.lease_token is not None
-        and job.lease_expires_at_ms is not None
-        and job.lease_expires_at_ms >= now_ms
-    )
-
-
 async def run_read_video(request: ReadVideoEngineRequest, *, deps: ReadVideoEngineDeps) -> JSONDict:
     await cleanup_expired_jobs(deps, limit=_SWEEP_LIMIT)
     if request.cancel:
@@ -62,15 +56,22 @@ async def run_read_video(request: ReadVideoEngineRequest, *, deps: ReadVideoEngi
     return await run_parse(job, request, deps)
 
 
+async def _require_owned_job(
+    target_id: str, request: ReadVideoEngineRequest, deps: ReadVideoEngineDeps
+) -> ReadVideoJobRecord:
+    job = await deps.repository.get_job_by_id(target_id)
+    if job is None or request.user_id is None or job.user_id != request.user_id:
+        raise MCPToolError(-32602, "read_video job was not found.")
+    validate_cursor_identity(request, job)
+    return job
+
+
 async def _resume_or_fetch(
     target_id: str,
     request: ReadVideoEngineRequest,
     deps: ReadVideoEngineDeps,
 ) -> JSONDict:
-    job = await deps.repository.get_job_by_id(target_id)
-    if job is None:
-        raise MCPToolError(-32602, "read_video job was not found.")
-    validate_cursor_identity(request, job)
+    job = await _require_owned_job(target_id, request, deps)
     if job.status == ReadVideoJobStatus.COMPLETED:
         return await fetch_terminal_result(job, request, deps)
     return await run_parse(job, request, deps)
@@ -80,14 +81,11 @@ async def _cancel(request: ReadVideoEngineRequest, deps: ReadVideoEngineDeps) ->
     target_id = _target_job_id(request)
     if target_id is None:
         raise MCPToolError(-32602, "read_video cancel requires job_id or cursor.")
-    job = await deps.repository.get_job_by_id(target_id)
-    if job is None:
-        raise MCPToolError(-32602, "read_video job was not found.")
-    validate_cursor_identity(request, job)
+    job = await _require_owned_job(target_id, request, deps)
     if job.status.is_terminal():
         return await fetch_terminal_result(job, request, deps)
     now = deps.clock()
-    if _has_live_lease(job, now):
+    if has_live_lease(job, now):
         if job.active_task_id is None:
             raise busy_error(job)
         requested = await request_task_cancellation(
@@ -111,27 +109,29 @@ async def _cancel(request: ReadVideoEngineRequest, deps: ReadVideoEngineDeps) ->
         if not refreshed.status.is_terminal():
             raise busy_error(refreshed)
         return await fetch_terminal_result(refreshed, request, deps)
-    token, outcome_result, outcome_job = await acquire_read_video_lease(
-        deps.repository,
-        job,
-        request,
-        deps=deps,
-        now_ms=now,
-    )
-    if outcome_result == ReadVideoLeaseResult.COMPLETED and outcome_job is not None:
-        return await fetch_terminal_result(outcome_job, request, deps)
-    if outcome_result != ReadVideoLeaseResult.ACQUIRED:
-        raise busy_error(job)
-    finalized = await finalize_with_lease(
-        deps.repository,
-        job.job_id,
+    paths = await build_media_job_paths(deps.app_config, "read-video", job.job_id)
+    async with scoped_read_video_lease(job, request, deps=deps, paths=paths) as (
+        outcome,
         token,
-        ReadVideoJobStatus.CANCELLED,
-        deps.clock(),
-    )
-    cancelled = await deps.repository.get_job_by_id(job.job_id)
-    if cancelled is None:
-        raise MCPToolError(-32602, "read_video job was not found.")
-    if not finalized or cancelled.status != ReadVideoJobStatus.CANCELLED:
-        raise MCPToolError(-32603, "read_video could not finalize the cancelled job.")
-    return await fetch_terminal_result(cancelled, request, deps)
+        _scratch,
+    ):
+        if outcome.result is ReadVideoLeaseResult.COMPLETED and outcome.job is not None:
+            return await fetch_terminal_result(outcome.job, request, deps)
+        finalized = await cancellation_cleanup(
+            finalize_with_lease(
+                deps.repository,
+                job.job_id,
+                token,
+                ReadVideoJobStatus.CANCELLED,
+                deps.clock(),
+                operation_status=deps.task_registry.database_operation_status,
+            ),
+            retain_resources_until_complete=True,
+        )
+        await deliver_pending_cancellation()
+        cancelled = await deps.repository.get_job_by_id(job.job_id)
+        if cancelled is None:
+            raise MCPToolError(-32602, "read_video job was not found.")
+        if not finalized or cancelled.status != ReadVideoJobStatus.CANCELLED:
+            raise MCPToolError(-32603, "read_video could not finalize the cancelled job.")
+        return await fetch_terminal_result(cancelled, request, deps)

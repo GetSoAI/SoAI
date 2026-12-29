@@ -3,6 +3,8 @@
 
 import { collectAssistantDomState, restoreAssistantDomState, type AssistantDomStatePreservation } from '@features/chat/message/assistantDomState.ts';
 import { restoreInlineMediaCardsFromPreservation } from '@features/chat/message/assistantInlineMediaCardPreservation.ts';
+import { dom } from '@core/dom/dom.ts';
+import { CHAT_ACTIONS } from '@features/chat/chatActionIds.ts';
 import { resolveHTMLElement } from '@core/dom/patching.ts';
 
 type ChatMessageInlineStatePreservation = {
@@ -39,5 +41,19 @@ const restoreChatMessageInlineState = (entryRoot: Element, preserved: ChatMessag
     restoreAssistantDomState(target, preserved.state);
 };
 
-export { preserveChatMessageInlineState, restoreChatMessageInlineState };
+const captureChatDeleteControlFocus = (root: HTMLElement): (() => void) => {
+    const active = root.ownerDocument.activeElement;
+    if (!(active instanceof HTMLElement) || !root.contains(active) || !active.matches(':focus-visible')) return () => {};
+    const action = active.getAttribute('data-action');
+    if (action !== CHAT_ACTIONS.DELETE && action !== CHAT_ACTIONS.DELETE_UNDO && action !== CHAT_ACTIONS.DELETE_NOW) return () => {};
+    return () => {
+        if (active.isConnected || root.ownerDocument.activeElement !== root.ownerDocument.body) return;
+        const previous = dom.resolve(`[data-action="${action}"]`, root);
+        const nextAction = action === CHAT_ACTIONS.DELETE ? CHAT_ACTIONS.DELETE_UNDO : CHAT_ACTIONS.DELETE;
+        const next = previous ?? dom.resolve(`[data-action="${nextAction}"]`, root);
+        if (next instanceof HTMLElement) next.focus({ preventScroll: true });
+    };
+};
+
+export { captureChatDeleteControlFocus, preserveChatMessageInlineState, restoreChatMessageInlineState };
 export type { ChatMessageInlineStatePreservation };

@@ -4,15 +4,14 @@
 import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
 import { dom } from '@core/dom/dom.ts';
 import { clampNumber } from '@core/primitives/clampNumber.ts';
-import { CSS_VAR_BOTTOM_OFFSET } from '@features/chat/chatuimanager/advancedScrollPreviewConstants.ts';
+import { CSS_VAR_COMPOSER_CLEARANCE } from '@features/chat/chatuimanager/advancedScrollPreviewConstants.ts';
 import type { ChatUIManagerContext } from '@features/chat/chatuimanager/types.ts';
 
 type AdvancedScrollPreviewBottomOffsetController = {
-    measure: () => number;
+    measure: () => number | null;
     apply: (valuePx: number) => void;
 };
 
-const FALLBACK_SPACING_PX = 8;
 const FALLBACK_CONTROL_HEIGHT_PX = 40;
 
 const parseCssPixelValue = (rawValue: string): number | null => {
@@ -22,12 +21,6 @@ const parseCssPixelValue = (rawValue: string): number | null => {
     }
     const valuePx = Number.parseFloat(trimmed);
     return Number.isFinite(valuePx) && valuePx >= 0 ? valuePx : null;
-};
-
-const resolveRootSpacingPx = (win: Window): number => {
-    const computed = win.getComputedStyle(win.document.documentElement);
-    const spacingPx = parseCssPixelValue(computed.getPropertyValue('--space-2'));
-    return spacingPx === null ? FALLBACK_SPACING_PX : spacingPx;
 };
 
 const resolveBoxMetricPx = (computed: CSSStyleDeclaration, propertyName: string): number => {
@@ -83,29 +76,27 @@ const resolveBaselineWrapperHeightPx = (win: Window, inputWrapper: HTMLElement, 
 };
 
 const createAdvancedScrollPreviewBottomOffsetController = (input: { context: ChatUIManagerContext; win: Window; overlay: HTMLElement; shell: HTMLElement | null; inputWrapper: HTMLElement | null; inputActions: HTMLElement | null }): AdvancedScrollPreviewBottomOffsetController => {
-    let lastBottomOffsetPx: number | null = null;
+    let lastComposerClearancePx: number | null = null;
 
     const apply = (valuePx: number): void => {
         const nextValuePx = Math.max(0, Math.round(valuePx));
-        if (lastBottomOffsetPx === nextValuePx) {
+        if (lastComposerClearancePx === nextValuePx) {
             return;
         }
-        lastBottomOffsetPx = nextValuePx;
-        input.context.dependencies.dom.setStyle(input.shell ?? input.overlay, CSS_VAR_BOTTOM_OFFSET, `${nextValuePx}px`);
+        lastComposerClearancePx = nextValuePx;
+        input.context.dependencies.dom.setStyle(input.shell ?? input.overlay, CSS_VAR_COMPOSER_CLEARANCE, `${nextValuePx}px`);
     };
 
-    const measure = (): number => {
-        const baseSpacingPx = resolveRootSpacingPx(input.win);
+    const measure = (): number | null => {
         if (!input.shell || !input.shell.isConnected || !input.inputWrapper || !input.inputWrapper.isConnected) {
-            return baseSpacingPx;
+            return null;
         }
         const shellRect = measureLayoutBox(input.shell);
         const wrapperRect = measureLayoutBox(input.inputWrapper);
         const composerClearanceHeightPx = Math.max(wrapperRect.height, resolveBaselineWrapperHeightPx(input.win, input.inputWrapper, input.inputActions));
         const composerClearanceTopPx = wrapperRect.bottom - composerClearanceHeightPx;
         const overlapPx = shellRect.bottom - composerClearanceTopPx;
-        const clampedOverlapPx = clampNumber(overlapPx, 0, shellRect.height);
-        return baseSpacingPx + clampedOverlapPx;
+        return clampNumber(overlapPx, 0, shellRect.height);
     };
 
     return { measure, apply };

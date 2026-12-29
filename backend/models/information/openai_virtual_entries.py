@@ -11,7 +11,10 @@ from models.capabilities.openai_profile_resolution import (
     build_virtual_openai_profile,
     resolve_effective_openai_profile,
 )
-from models.information.openai_availability import is_model_available_for_openai_api
+from models.information.openai_availability import (
+    is_model_available_for_openai_api,
+    read_openai_detail_plugin_states,
+)
 from models.information.openai_entries import (
     build_virtual_model_openai_entry,
     enrich_entry_with_capability_profile,
@@ -66,7 +69,7 @@ async def build_virtual_openai_detail_entry(
     if not universal_ids:
         return None
     model_rows = await database_models.get_models_info(universal_ids)
-    plugin_states = await state_aggregator.get_all_plugin_states()
+    plugin_states = await read_openai_detail_plugin_states(state_aggregator, model_rows.values())
     plugin_profiles: dict[str, JSONDict] = {}
     constituent_profiles: list[JSONDict] = []
     for model_entry in virtual_model.models:

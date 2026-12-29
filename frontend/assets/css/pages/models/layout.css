@@ -21,68 +21,13 @@
         margin-inline-start: var(--space-15);
     }
 
-    :where([data-section='models'], [data-page-scope='models']) .variant-check-advisory {
-        font-size: var(--font-size-xs);
-        border-radius: var(--border-radius);
-        padding: var(--space-3);
-        line-height: 1.5;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: var(--space-3);
-    }
-
-    :where([data-section='models'], [data-page-scope='models']) .variant-check-advisory-content {
-        flex: 1;
-    }
-
-    :where([data-section='models'], [data-page-scope='models']) .variant-check-advisory-icon {
-        flex-shrink: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 48px;
-        height: 48px;
-        opacity: 0.6;
-    }
-
-    :where([data-section='models'], [data-page-scope='models']) .variant-check-advisory-icon svg {
-        width: 100%;
-        height: 100%;
-    }
-
-    :where([data-section='models'], [data-page-scope='models']) .repository-link-display .repository-link svg {
-        width: var(--control-icon-size);
-        height: var(--control-icon-size);
-    }
-
     :where([data-section='models'], [data-page-scope='models']) .variant-check-advisory-header {
         font-size: var(--font-size-compact-plus);
         font-weight: 600;
-        color: var(--text-tertiary);
-        opacity: 1;
         text-transform: var(--text-case-label);
         letter-spacing: var(--tracking-05px);
         margin-bottom: var(--space-2);
         display: block;
-    }
-
-    :where([data-section='models'], [data-page-scope='models']) .variant-check-advisory--ok {
-        color: var(--status-green);
-        background: color-mix(in srgb, var(--status-green) 12%, var(--glass-underlay-surface));
-        border: var(--border-width-1) solid color-mix(in srgb, var(--status-green) 30%, var(--glass-underlay-surface));
-    }
-
-    :where([data-section='models'], [data-page-scope='models']) .variant-check-advisory--warn {
-        color: var(--status-orange);
-        background: color-mix(in srgb, var(--status-orange) 12%, var(--glass-underlay-surface));
-        border: var(--border-width-1) solid color-mix(in srgb, var(--status-orange) 30%, var(--glass-underlay-surface));
-    }
-
-    :where([data-section='models'], [data-page-scope='models']) .variant-check-advisory--neutral {
-        color: var(--text-secondary);
-        background: color-mix(in srgb, var(--text-secondary) 10%, var(--glass-underlay-surface));
-        border: var(--border-width-1) solid color-mix(in srgb, var(--text-secondary) 25%, var(--glass-underlay-surface));
     }
 
     :where([data-section='models'], [data-page-scope='models']) .model-title-text.changing {
@@ -95,32 +40,6 @@
         white-space: nowrap;
         flex: 0 1 auto;
         min-width: 0;
-        max-width: 100px;
-    }
-
-    :where([data-section='models'], [data-page-scope='models']) .model-status-indicator {
-        display: flex;
-        align-items: center;
-        gap: var(--space-2);
-        font-size: var(--font-size-body-xs);
-        font-weight: 600;
-        flex-shrink: 0;
-        text-transform: var(--text-case-label);
-        letter-spacing: var(--tracking-05px);
-        min-width: 114px;
-        max-width: 171px;
-        text-align: end;
-        justify-content: flex-end;
-        position: relative;
-    }
-
-    :where([data-section='models'], [data-page-scope='models']) .model-info {
-        display: flex;
-        align-items: center;
-        gap: var(--space-3);
-        margin-bottom: var(--space-35);
-        flex-shrink: 0;
-        order: 1;
     }
 
     :where([data-section='models'], [data-page-scope='models']) .model-icon {
@@ -130,26 +49,15 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        border-radius: var(--border-radius);
+        border: var(--border-width-1) solid var(--surface-card-border);
+        border-radius: var(--border-radius-plugin-logo);
         padding: 0;
     }
 
     :where([data-section='models'], [data-page-scope='models']) .model-icon .provider-logo {
         width: 22px;
         height: 22px;
-        border-radius: var(--border-radius);
-    }
-
-    :where([data-section='models'], [data-page-scope='models']) .model-meta {
-        flex: 1;
-        min-width: 0;
-    }
-
-    :where([data-section='models'], [data-page-scope='models']) .model-provider {
-        font-size: var(--font-size-body);
-        font-weight: 600;
-        color: var(--accent-green);
-        margin-bottom: var(--space-1);
+        border-radius: var(--border-radius-plugin-logo);
     }
 
     :where([data-section='models'], [data-page-scope='models']) .model-name {
@@ -188,10 +96,6 @@
 
     :where([data-section='models'], [data-page-scope='models']) .model-card-body .model-plugin-logo-name {
         margin-top: 0;
-    }
-
-    :where([data-section='models'], [data-page-scope='models']) .model-info .model-description {
-        order: 1;
     }
 
     :where([data-section='models'], [data-page-scope='models']) .model-details {

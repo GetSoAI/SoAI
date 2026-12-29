@@ -8,13 +8,20 @@ from typing import TYPE_CHECKING
 
 import aiosqlite
 
+from core.errors.exceptions import StateError
 from core.files.database_types import RAGChunkRecord, RAGConversationChunkPreview
 from core.serialization.json import serialize_json_compact_stable_strict
 from core.timing.epoch import epoch_ms
 from core.validation.coercion import coerce_int_strict
 from core.validation.requirements import coerce_optional_int
-from database.core.query_execution import query_to_dicts
-from database.core.sqlite_numbers import coerce_non_negative_int_from_sqlite_numberish
+from database.core.query_execution import query_one_to_dict, query_to_dicts
+from database.core.sqlite_numbers import (
+    coerce_required_int_from_sqlite_row,
+)
+from database.repositories.files.rag_count_projection import (
+    RAG_DOCUMENT_COUNT_FIELDS,
+    parse_rag_count_row,
+)
 from database.repositories.files.record_parsing import (
     parse_rag_chunk_record,
     parse_rag_conversation_chunk_preview,
@@ -33,6 +40,7 @@ __all__ = (
     "get_rag_chunks_for_document_cleanup_query",
     "get_rag_chunks_for_document_page_query",
     "get_rag_counts_for_conversation_query",
+    "get_rag_completed_chunk_count_query",
     "sync_create_rag_chunks",
     "sync_replace_rag_chunks_for_job",
 )
@@ -238,59 +246,32 @@ async def get_rag_chunks_for_conversation_page_query(
     return [parse_rag_conversation_chunk_preview(row) for row in rows]
 
 
+_COMPLETED_RAG_CHUNK_COUNT_SQL = """
+    SELECT COUNT(*) AS chunk_count
+      FROM rag_chunks c
+      JOIN rag_documents d ON c.document_id = d.id
+     WHERE d.conv_id = ? AND d.status = 'completed'
+"""
+
+
+async def get_rag_completed_chunk_count_query(database: aiosqlite.Connection, conv_id: str) -> int:
+    row = await query_one_to_dict(database, _COMPLETED_RAG_CHUNK_COUNT_SQL, (conv_id,))
+    if row is None:
+        raise StateError("Completed RAG chunk count query returned no row.")
+    return coerce_required_int_from_sqlite_row(row, "chunk_count")
+
+
 async def get_rag_counts_for_conversation_query(
     database: aiosqlite.Connection,
     conv_id: str,
 ) -> dict[str, int]:
     rows = await query_to_dicts(
         database,
-        """SELECT
-             COUNT(*) AS document_count,
-             SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END) AS queued,
-             SUM(CASE WHEN status = 'fetching' THEN 1 ELSE 0 END) AS fetching,
-             SUM(CASE WHEN status = 'parsing' THEN 1 ELSE 0 END) AS parsing,
-             SUM(CASE WHEN status = 'chunking' THEN 1 ELSE 0 END) AS chunking,
-             SUM(CASE WHEN status = 'embedding' THEN 1 ELSE 0 END) AS embedding,
-             SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
-             SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) AS error,
-             (SELECT COUNT(*)
-              FROM rag_chunks c
-              JOIN rag_documents d ON c.document_id = d.id
-              WHERE d.conv_id = ? AND d.status = 'completed') AS chunk_count
-           FROM rag_documents
-           WHERE conv_id = ?""",
+        f"""SELECT
+             {RAG_DOCUMENT_COUNT_FIELDS},
+             ({_COMPLETED_RAG_CHUNK_COUNT_SQL}) AS chunk_count
+           FROM rag_documents document
+           WHERE document.conv_id = ?""",
         (conv_id, conv_id),
     )
-    if not rows:
-        return {
-            "document_count": 0,
-            "chunk_count": 0,
-            "queued": 0,
-            "fetching": 0,
-            "parsing": 0,
-            "chunking": 0,
-            "embedding": 0,
-            "completed": 0,
-            "error": 0,
-        }
-    row = rows[0]
-    document_count = coerce_non_negative_int_from_sqlite_numberish(row.get("document_count"))
-    chunk_count = coerce_non_negative_int_from_sqlite_numberish(row.get("chunk_count"))
-    queued = coerce_non_negative_int_from_sqlite_numberish(row.get("queued"))
-    fetching = coerce_non_negative_int_from_sqlite_numberish(row.get("fetching"))
-    parsing = coerce_non_negative_int_from_sqlite_numberish(row.get("parsing"))
-    chunking = coerce_non_negative_int_from_sqlite_numberish(row.get("chunking"))
-    embedding = coerce_non_negative_int_from_sqlite_numberish(row.get("embedding"))
-    completed = coerce_non_negative_int_from_sqlite_numberish(row.get("completed"))
-    error = coerce_non_negative_int_from_sqlite_numberish(row.get("error"))
-    return {
-        "document_count": document_count,
-        "chunk_count": chunk_count,
-        "queued": queued,
-        "fetching": fetching,
-        "parsing": parsing,
-        "chunking": chunking,
-        "embedding": embedding,
-        "completed": completed,
-        "error": error,
-    }
+    return parse_rag_count_row(rows[0] if rows else {})

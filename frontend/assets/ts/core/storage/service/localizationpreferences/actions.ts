@@ -1,6 +1,9 @@
 /* SoAI - Shared storage localization preferences actions [frontend/assets/ts/core/storage/service/localizationpreferences/actions.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isFirstDayOfWeek, type FirstDayOfWeek } from '@core/time/localCalendar.ts';
+import { dispatchCustomEvent } from '@core/environment/public.ts';
+import { CHANGED_EVENTS } from '@core/storage/service/constants.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import type { DateFormatPreference, MeasurementUnitsPreference, RegionalLocalePreference } from '@core/localization/public.ts';
 import { isDateFormatPreference, isMeasurementUnitsPreference, isRegionalLocalePreference } from '@core/storage/guards.ts';
@@ -11,7 +14,7 @@ const syncLocalizationPreferences = (core: StorageRuntime, options: { dispatch?:
     syncLocalizationPreferencesFromUi(core.state.cache.ui, options);
 };
 
-const createLocalizationPreferenceMethods = (core: StorageRuntime): { getRegionalLocale: () => RegionalLocalePreference; setRegionalLocale: (locale: RegionalLocalePreference) => void; getDateFormat: () => DateFormatPreference; setDateFormat: (format: DateFormatPreference) => void; getMeasurementUnits: () => MeasurementUnitsPreference; setMeasurementUnits: (units: MeasurementUnitsPreference) => void; syncLocalizationPreferences: (options?: { dispatch?: boolean }) => void } => {
+const createLocalizationPreferenceMethods = (core: StorageRuntime): { getFirstDayOfWeek: () => FirstDayOfWeek; setFirstDayOfWeek: (day: FirstDayOfWeek) => void; getRegionalLocale: () => RegionalLocalePreference; setRegionalLocale: (locale: RegionalLocalePreference) => void; getDateFormat: () => DateFormatPreference; setDateFormat: (format: DateFormatPreference) => void; getMeasurementUnits: () => MeasurementUnitsPreference; setMeasurementUnits: (units: MeasurementUnitsPreference) => void; syncLocalizationPreferences: (options?: { dispatch?: boolean }) => void } => {
     const state = core.state;
 
     const getRegionalLocale = (): RegionalLocalePreference => state.cache.ui.regionalLocale;
@@ -57,6 +60,14 @@ const createLocalizationPreferenceMethods = (core: StorageRuntime): { getRegiona
     };
 
     return {
+        getFirstDayOfWeek: () => state.cache.ui.firstDayOfWeek,
+        setFirstDayOfWeek: (day: FirstDayOfWeek): void => {
+            if (!isFirstDayOfWeek(day)) throw new TypeError('Invalid first day of week');
+            if (state.cache.ui.firstDayOfWeek === day) return;
+            state.cache.ui.firstDayOfWeek = day;
+            terminateHandledPromise(core.queuePersist('ui'));
+            dispatchCustomEvent(CHANGED_EVENTS.firstDayOfWeek, null);
+        },
         getRegionalLocale,
         setRegionalLocale,
         getDateFormat,

@@ -197,4 +197,4 @@ const buildLineStartOffsets = (lines: readonly string[]): number[] => {
     return offsets;
 };
 
-export { processTablesInText, resolveLeadingClosedTableEnd, resolveRenderableTableEndIndex, startsWithRenderableTable, TABLE_END_TOKEN, TABLE_START_TOKEN };
+export { hasRenderableTableShape, parseTableRow, processTablesInText, resolveLeadingClosedTableEnd, resolveRenderableTableEndIndex, startsWithRenderableTable, TABLE_END_TOKEN, TABLE_START_TOKEN };

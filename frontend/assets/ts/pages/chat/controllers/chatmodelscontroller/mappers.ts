@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { i18n } from '@core/i18n/index.ts';
+import { resolveModelSelectionId } from '@core/models/modelIdentity.ts';
 import { isChatSelectableModel } from '@core/models/chatModelAvailability.ts';
 import { resolveModelDisplayName } from '@core/models/modelRecordNormalization.ts';
-import { toTrimmedStringOrNull } from '@core/normalize.ts';
 import { isString } from '@core/typeGuards.ts';
 import type { ModelData } from '@core/types/modelTypes.ts';
-import type { Conversation, ConversationMessage } from '@features/chat/public.ts';
+import { resolveAssistantModelId, type Conversation, type ConversationMessage } from '@features/chat/public.ts';
 
 const resolveModelKeyFromCandidate = (candidate: string | null | undefined, models: ModelData[], modelIndex: Map<string, ModelData>, notifyAmbiguousModelSelection: (modelKey: string) => void): string | null => {
     if (!candidate || models.length === 0) {
@@ -18,13 +18,14 @@ const resolveModelKeyFromCandidate = (candidate: string | null | undefined, mode
         return null;
     }
     if (modelIndex.has(key)) {
-        return key;
+        const model = modelIndex.get(key);
+        return model ? resolveModelSelectionId(model) : null;
     }
     const matches = models.filter((model) => model.id === key || model.name === key);
     if (matches.length === 1) {
         const match = matches[0];
         if (match) {
-            return match.id;
+            return resolveModelSelectionId(match);
         }
     }
     if (matches.length > 1) {
@@ -34,40 +35,28 @@ const resolveModelKeyFromCandidate = (candidate: string | null | undefined, mode
 };
 
 const resolveNextModelKey = (models: ModelData[], resolvedKey: string | null): string | null => {
-    const hasResolvedModel = resolvedKey && models.some((model) => model.id === resolvedKey);
+    const hasResolvedModel = resolvedKey && models.some((model) => resolveModelSelectionId(model) === resolvedKey);
     if (hasResolvedModel && resolvedKey) {
         return resolvedKey;
     }
     const loadedModel = models.find((model) => model.loaded === true && isChatSelectableModel(model));
     if (loadedModel) {
-        return loadedModel.id;
+        return resolveModelSelectionId(loadedModel);
     }
     const availableModel = models.find((model) => model.available === true && isChatSelectableModel(model));
     if (availableModel) {
-        return availableModel.id;
+        return resolveModelSelectionId(availableModel);
     }
     return null;
 };
 
 const resolveAssistantLabel = (conversation: Conversation, message: ConversationMessage, modelIndex: Map<string, ModelData>, currentModel: string | null, modelStreamHasPayload: boolean): string => {
-    const messageModelIdValue = message.modelId;
-    const messageModelId = toTrimmedStringOrNull(messageModelIdValue);
-    const convModelValue = conversation.modelSettings.model;
-    const convModelId = toTrimmedStringOrNull(convModelValue);
-    let preferredModelId: string | null = null;
-    if (messageModelId) {
-        preferredModelId = messageModelId;
-    } else if (convModelId) {
-        preferredModelId = convModelId;
-    } else {
-        preferredModelId = toTrimmedStringOrNull(currentModel);
-    }
+    const preferredModelId = resolveAssistantModelId(message, conversation, currentModel);
     const label = resolveModelDisplayName(modelIndex, preferredModelId);
     if (!label) {
         return i18n.t('chat.message.assistant');
     }
-    const normalizedPreferred = toTrimmedStringOrNull(preferredModelId);
-    if (modelStreamHasPayload && normalizedPreferred && !modelIndex.has(normalizedPreferred)) {
+    if (modelStreamHasPayload && preferredModelId && !modelIndex.has(preferredModelId)) {
         const suffix = i18n.t('chat.modelControl.missingSuffix').trim();
         if (suffix && !label.endsWith(suffix)) {
             return `${label} ${suffix}`.trim();

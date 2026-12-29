@@ -27,6 +27,7 @@ class ProviderUpdateMutationRequest:
     validation_error: str | None
     validated_at_ms: int | None
     accepted_at_ms: int
+    preserve_status: bool = False
 
 
 @dataclass(frozen=True, slots=True)

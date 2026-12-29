@@ -18,7 +18,10 @@ def build_text_stats_tool_definitions() -> dict[str, JSONDict]:
     return {
         "text_stats": {
             "title": "Text Statistics",
-            "description": "Analyze text and return statistics: character count, word count, token count, sentence count, reading time",
+            "description": (
+                "Count characters, words, sentences, paragraphs, lines, and tokens using SoAI’s "
+                "counter. Estimate reading and speaking time."
+            ),
             "icons": [build_tool_icon_entry(ICON_DOC)],
             "input_schema": {
                 "type": "object",

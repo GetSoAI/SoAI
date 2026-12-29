@@ -7,7 +7,7 @@ import { HEADER_ACTION_IDS } from '@core/headeractions/constants.ts';
 import { cloneRenderable, createActionSnapshot, createBaseDefinition, deriveRenderable, normalizeActionId, normalizeContextPayload, renderableChanged } from '@core/headeractions/state.ts';
 import { isPresentationOwnerActive, isPresentationOwnerFocused } from '@core/presentationOwner.ts';
 import type { PageMountPresentation } from '@core/routing/router/types.ts';
-import type { ActionDefinition, ActionSnapshot, ContextPayload, DefinitionInput, GlobalPresentationOwner, HeaderActionHandoff, HeaderActionRegistration, PayloadInput, PresentationOwner, RegistryEntry, Renderable, SubscriberCallback } from '@core/headeractions/types.ts';
+import type { ActionSnapshot, ContextPayload, DefinitionInput, GlobalPresentationOwner, HeaderActionHandoff, HeaderActionRegistration, PayloadInput, PresentationOwner, RegistryEntry, Renderable, SubscriberCallback } from '@core/headeractions/types.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 
 class HeaderActions {
@@ -222,4 +222,4 @@ const getHeaderActions = (): HeaderActions => {
 };
 
 export { HeaderActions, getHeaderActions };
-export type { ActionDefinition, ActionSnapshot, ContextPayload, DefinitionInput, PayloadInput, Renderable, SubscriberCallback };
+export type { ActionSnapshot, Renderable, SubscriberCallback };

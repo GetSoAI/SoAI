@@ -3,8 +3,8 @@
 
 import { CSS_CLASSES } from '@core/cssConstants.ts';
 import { INTERFACE_SCALE_CHANGED_EVENT } from '@core/layout/interfaceScale.ts';
-import { measureLayoutViewport } from '@core/layout/elementGeometry.ts';
-import { ADVANCED_SCROLL_HIDDEN_CLASS, CSS_VAR_BOTTOM_OFFSET } from '@features/chat/chatuimanager/advancedScrollPreviewConstants.ts';
+import { measureUiViewport } from '@core/layout/elementGeometry.ts';
+import { ADVANCED_SCROLL_HIDDEN_CLASS, CSS_VAR_COMPOSER_CLEARANCE } from '@features/chat/chatuimanager/advancedScrollPreviewConstants.ts';
 import { createAdvancedScrollPreviewBottomOffsetController } from '@features/chat/chatuimanager/advancedScrollPreviewBottomOffset.ts';
 import { createAdvancedScrollPreviewDragRuntime } from '@features/chat/chatuimanager/advancedScrollPreviewDragRuntime.ts';
 import { createAdvancedScrollPreviewDomMinimapRuntime, type AdvancedScrollPreviewDomMinimapMeasurement } from '@features/chat/chatuimanager/advancedScrollPreviewDomMinimap.ts';
@@ -15,7 +15,7 @@ import type { AdvancedScrollPreviewElements, ChatUIManagerContext } from '@featu
 import { acquireMainTimelineCoordinator } from '@features/chat/mainTimelineCoordinator.ts';
 import { hasPresenceAnimationInSubtree } from '@core/animations/presence/public.ts';
 import { readElementAnimations } from '@core/pageTransitions.ts';
-import { isMainTimelineScrollRestoring } from '@features/chat/mainTimelineScroll.ts';
+import { isMainTimelineScrollRestoring, measureMainTimelineScroll, type MainTimelineScrollMeasurement } from '@features/chat/mainTimelineScroll.ts';
 import { normalizeConversationId } from '@features/chat/validation/ids.ts';
 
 type PreviewFrameMeasurement = {
@@ -29,7 +29,7 @@ type PreviewFrameMeasurement = {
 const STREAMING_DRAW_DEBOUNCE_MS = 48;
 const IDLE_DRAW_DEBOUNCE_MS = 120;
 const PREVIEW_FRAME_KEY = 'advanced-scroll-preview';
-const CHROME_LAYOUT_TRANSITIONS: ReadonlySet<string> = new Set(['--chat-conversation-header-offset', '--chat-composer-fold-progress', 'bottom']);
+const CHROME_LAYOUT_TRANSITIONS: ReadonlySet<string> = new Set(['--chat-conversation-header-fold-progress', '--chat-composer-fold-progress', 'clip-path', 'bottom', '--chat-frame-inset', '--chat-global-header-overlap']);
 
 export const createAdvancedScrollPreviewRuntime = (context: ChatUIManagerContext, elements: AdvancedScrollPreviewElements): (() => void) | null => {
     const { messagesArea, messagesRoot, overlay, canvas, viewport, fadeTop, fadeBottom } = elements;
@@ -44,16 +44,30 @@ export const createAdvancedScrollPreviewRuntime = (context: ChatUIManagerContext
     const inputWrapper = inputWrapperCandidate instanceof HTMLElement ? inputWrapperCandidate : null;
     const inputActionsCandidate = context.dependencies.optionalUI('.chat-input-actions');
     const inputActions = inputActionsCandidate instanceof HTMLElement ? inputActionsCandidate : null;
-    const isChromeLayoutMotionActive = (): boolean => [shell, inputWrapper, overlay].some((element) => element !== null && readElementAnimations(element, false).some((animation) => animation.playState === 'running' && 'transitionProperty' in animation && typeof animation.transitionProperty === 'string' && CHROME_LAYOUT_TRANSITIONS.has(animation.transitionProperty)));
+    const mainContainer = overlay.closest('.chat-main-container');
+    const inputArea = inputWrapper?.closest('.chat-input-area') ?? null;
+    const chromeTransitionTargets = [mainContainer?.closest('.chat-content-wrapper') ?? null, mainContainer, inputArea, shell, overlay].filter((element) => element !== null);
+    let chromeLayoutTransitions: Animation[] | null = null;
+    const chromeTransitionDisposers = chromeTransitionTargets.map((element) =>
+        context.dependencies.runtime.on(element, 'transitionrun', (event) => {
+            if (event.target === element && 'propertyName' in event && typeof event.propertyName === 'string' && CHROME_LAYOUT_TRANSITIONS.has(event.propertyName)) {
+                chromeLayoutTransitions = null;
+            }
+        })
+    );
+    const isChromeLayoutMotionActive = (): boolean => {
+        chromeLayoutTransitions ??= chromeTransitionTargets.flatMap((element) => readElementAnimations(element, false).filter((animation) => 'transitionProperty' in animation && typeof animation.transitionProperty === 'string' && CHROME_LAYOUT_TRANSITIONS.has(animation.transitionProperty)));
+        return chromeLayoutTransitions.some((animation) => animation.playState === 'running');
+    };
     let stopDrag: (() => void) | null = null;
     let isPreviewDragging = false;
     let isDisposed = false;
-    let hasEverBeenScrollable = false;
     let geometryPending = false;
     let contentPending = false;
     let contentPendingAfterGesture = false;
     let thumbPending = false;
     let lastLayout: LayoutMetrics | null = null;
+    let appliedThumb: (ThumbRect & { grooveHeight: number }) | null = null;
 
     const isCurrentConversationStreaming = (): boolean => {
         const conversationId = normalizeConversationId(context.dependencies.session.getCurrentConversationId());
@@ -66,22 +80,20 @@ export const createAdvancedScrollPreviewRuntime = (context: ChatUIManagerContext
         messagesArea,
         messagesRoot,
         overlay,
+        runtime: context.dependencies.runtime,
+        requestContent: () => scheduleContentNow(),
         host: canvas
     });
 
-    const computeLayoutMetrics = (): LayoutMetrics => {
+    const computeLayoutMetrics = (scroll: MainTimelineScrollMeasurement): LayoutMetrics => {
         const isWidescreen = messagesArea.classList.contains('widescreen-mode');
-        const isScrollableNow = messagesArea.scrollHeight > messagesArea.clientHeight + 1;
-        if (isScrollableNow) {
-            hasEverBeenScrollable = true;
-        }
         return computeAdvancedScrollPreviewLayoutMetrics({
             grooveHeight: overlay.clientHeight,
-            scrollHeight: messagesArea.scrollHeight,
-            clientHeight: messagesArea.clientHeight,
+            scrollHeight: scroll.scrollHeight,
+            clientHeight: scroll.clientHeight,
             isWidescreen,
-            isNarrowViewport: measureLayoutViewport(messagesArea).width <= 1200,
-            hasEverBeenScrollable
+            isNarrowViewport: measureUiViewport(messagesArea).width <= 1200,
+            isPreviewVisible: visibility.isVisible()
         });
     };
 
@@ -120,13 +132,15 @@ export const createAdvancedScrollPreviewRuntime = (context: ChatUIManagerContext
             }
             visibility.sync(minimap.hasVisibleContent());
         }
-        if (visibility.isVisible() && measurement.thumb) {
-            applyAdvancedScrollPreviewThumbStyles(context, { viewport, fadeTop, fadeBottom }, measurement.layout, measurement.thumb);
+        const thumb = measurement.thumb;
+        if (visibility.isVisible() && thumb && (appliedThumb?.thumbTop !== thumb.thumbTop || appliedThumb.thumbHeight !== thumb.thumbHeight || appliedThumb.grooveHeight !== measurement.layout.grooveHeight)) {
+            applyAdvancedScrollPreviewThumbStyles({ viewport, fadeTop, fadeBottom }, measurement.layout, thumb);
+            appliedThumb = { ...thumb, grooveHeight: measurement.layout.grooveHeight };
         }
     };
 
-    const measurePreviewFrame = (): (() => void) | null => {
-        if (!isRuntimeConnected()) {
+    const measurePreviewFrame = (readScroll: () => MainTimelineScrollMeasurement, readScrollTop: () => number): (() => void) | null => {
+        if (!isRuntimeConnected() || context.state.activeConversationTransitionId !== null) {
             return null;
         }
         const updateGeometry = geometryPending;
@@ -145,7 +159,8 @@ export const createAdvancedScrollPreviewRuntime = (context: ChatUIManagerContext
                 schedulePreviewFrame();
             }
         }
-        const layout = updateGeometry || requestedContent ? computeLayoutMetrics() : lastLayout;
+        const scroll = updateGeometry || requestedContent ? readScroll() : null;
+        const layout = scroll ? computeLayoutMetrics(scroll) : lastLayout;
         if (!layout) {
             return null;
         }
@@ -153,15 +168,15 @@ export const createAdvancedScrollPreviewRuntime = (context: ChatUIManagerContext
         const measurement: PreviewFrameMeasurement = {
             bottomOffsetPx: updateGeometry ? bottomOffset.measure() : null,
             layout,
-            minimap: updateContent && layout.visibleWanted ? minimap.measure() : null,
-            thumb: updateContent || updateThumb ? computeAdvancedScrollPreviewThumbRect(layout, messagesArea.scrollTop) : null,
+            minimap: updateContent && layout.visibleWanted ? minimap.measure(layout) : null,
+            thumb: updateContent || updateThumb ? computeAdvancedScrollPreviewThumbRect(layout, readScrollTop()) : null,
             updateContent
         };
         return () => applyPreviewFrame(measurement);
     };
 
     function schedulePreviewFrame(): void {
-        if (!isDisposed) {
+        if (!isDisposed && context.state.activeConversationTransitionId === null) {
             coordinator.scheduleFrame(PREVIEW_FRAME_KEY, measurePreviewFrame);
         }
     }
@@ -180,7 +195,7 @@ export const createAdvancedScrollPreviewRuntime = (context: ChatUIManagerContext
     const scheduleStreamingDraw = context.dependencies.runtime.createDebouncedHandler(scheduleContentNow, STREAMING_DRAW_DEBOUNCE_MS);
     const scheduleIdleDraw = context.dependencies.runtime.createDebouncedHandler(scheduleContentNow, IDLE_DRAW_DEBOUNCE_MS);
     const scheduleDraw = (): void => {
-        if (isDisposed) {
+        if (isDisposed || context.state.activeConversationTransitionId !== null) {
             return;
         }
         if (coordinator.isNativeGestureActive()) {
@@ -213,6 +228,7 @@ export const createAdvancedScrollPreviewRuntime = (context: ChatUIManagerContext
         scheduleContentNow();
     };
     const scheduleThumbUpdate = (): void => {
+        if (!visibility.isVisible()) return;
         thumbPending = true;
         schedulePreviewFrame();
     };
@@ -272,11 +288,12 @@ export const createAdvancedScrollPreviewRuntime = (context: ChatUIManagerContext
             if (!isRuntimeConnected()) {
                 return null;
             }
-            const current = computeLayoutMetrics();
+            const scroll = measureMainTimelineScroll(messagesArea);
+            const current = computeLayoutMetrics(scroll);
             lastLayout = current;
-            const thumb = computeAdvancedScrollPreviewThumbRect(current, messagesArea.scrollTop);
+            const thumb = computeAdvancedScrollPreviewThumbRect(current, scroll.scrollTop);
             return {
-                visible: visibility.isVisible() && current.maxScrollTop > 0,
+                visible: visibility.isVisible() && current.visibleWanted && current.maxScrollTop > 0,
                 grooveHeight: current.grooveHeight,
                 thumbTop: thumb.thumbTop,
                 thumbHeight: thumb.thumbHeight,
@@ -295,6 +312,7 @@ export const createAdvancedScrollPreviewRuntime = (context: ChatUIManagerContext
     });
     stopDrag = dragRuntime.stop;
     context.state.advancedScrollPreviewVisibilityController = visibility;
+    if (context.state.activeConversationTransitionId !== null) visibility.suspend();
     scheduleGeometrySync();
 
     return () => {
@@ -308,6 +326,7 @@ export const createAdvancedScrollPreviewRuntime = (context: ChatUIManagerContext
         visibility.dispose();
         context.state.advancedScrollPreviewVisibilityController = null;
         gestureSettledDisposer();
+        for (const dispose of chromeTransitionDisposers) dispose();
         mutationDisposer();
         for (const resizeObservationDisposer of observedResizeDisposers) {
             resizeObservationDisposer();
@@ -317,7 +336,7 @@ export const createAdvancedScrollPreviewRuntime = (context: ChatUIManagerContext
         coordinator.cancelFrame(PREVIEW_FRAME_KEY);
         coordinator.release();
         context.dependencies.toggleClassName(overlay, ADVANCED_SCROLL_HIDDEN_CLASS, true);
-        context.dependencies.dom.setStyle(shell ?? overlay, CSS_VAR_BOTTOM_OFFSET, null);
+        context.dependencies.dom.setStyle(shell ?? overlay, CSS_VAR_COMPOSER_CLEARANCE, null);
         resetAdvancedScrollPreviewStyles(context, { overlay, viewport, fadeTop, fadeBottom });
     };
 };

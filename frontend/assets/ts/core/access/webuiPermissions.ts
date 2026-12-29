@@ -34,7 +34,7 @@ const loadWebuiPermissionsSnapshot = async (options: SnapshotRequestOptions = {}
     };
 };
 
-const hasWebuiAction = async (action: string): Promise<boolean> => (await loadWebuiPermissionsSnapshot()).grantedActions.has(action);
+const hasWebuiAction = async (action: string, options: SnapshotRequestOptions = {}): Promise<boolean> => (await loadWebuiPermissionsSnapshot(options)).grantedActions.has(action);
 
 export { hasWebuiAction, loadWebuiPermissionsSnapshot };
 export type { WebuiPermissionsSnapshot };

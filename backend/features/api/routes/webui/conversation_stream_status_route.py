@@ -17,13 +17,17 @@ from features.api.runtime.container.api_routers import ApiRouters
 from features.api.runtime.context import ApiContext, resolve_api_context
 from features.api.runtime.current_user import CurrentUser, get_current_user
 from features.api.runtime.webui_records import webui_fetch_or_404
-from features.api.schemas.conversations import ConversationStreamStatusResponse
+from features.api.schemas.conversations import (
+    ChatTokenRateSnapshot,
+    ConversationStreamStatusResponse,
+)
 from features.api.schemas.json_fields import PydanticJSONValue
 from features.assistant_timeline.models import AssistantTimelineRuntime
 from features.assistant_timeline.publish import ensure_chat_stream_publish_lock
 from features.assistant_timeline.status_preview_constants import (
     STATUS_PREVIEW_START_COOLDOWN_MS,
 )
+from features.assistant_timeline.token_delivery import build_token_rate_snapshot
 from features.chat.interaction_tasks import list_pending_conversation_interaction_payloads
 
 __all__ = ("register_routes",)
@@ -167,6 +171,9 @@ def register_routes(routers: ApiRouters) -> None:
                     return JSONResponse(content=response.model_dump())
                 response = ConversationStreamStatusResponse(
                     active=True,
+                    token_rate=ChatTokenRateSnapshot.model_validate(
+                        build_token_rate_snapshot(runtime)
+                    ),
                     conversation_id=runtime.conv_id,
                     start_admission=admission.start_admission,
                     stream_lifecycle=admission.stream_lifecycle,

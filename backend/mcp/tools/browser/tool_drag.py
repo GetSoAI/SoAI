@@ -131,9 +131,25 @@ async def tool_browser_drag(
     if to_ref is not None and to_match_index is not None:
         raise MCPToolError(-32602, "to_match_index is only allowed when to_selector is provided")
     if from_ref is not None and to_ref is not None and from_ref == to_ref:
-        raise MCPToolError(-32602, "from_ref and to_ref must be different")
-    if from_selector is not None and to_selector is not None and from_selector == to_selector:
-        raise MCPToolError(-32602, "from_selector and to_selector must be different")
+        raise MCPToolError(
+            -32602,
+            (
+                "from_ref and to_ref reference the same element; an element cannot be dropped "
+                "onto itself. Choose a different drop target ref from browser_snapshot."
+            ),
+        )
+    if (
+        from_selector is not None
+        and from_selector == to_selector
+        and from_match_index == to_match_index
+    ):
+        raise MCPToolError(
+            -32602,
+            (
+                "from_selector and to_selector resolve to the same element; an element cannot be "
+                "dropped onto itself. Choose a different to_selector or to_match_index."
+            ),
+        )
     async with locked_browser_action_page(utility_tools, state, tool_name="browser_drag") as page:
         if from_ref is not None:
             from_locator = locator_by_ref(state, page, from_ref)

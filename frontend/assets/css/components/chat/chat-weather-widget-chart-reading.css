@@ -1,0 +1,156 @@
+/* SoAI - Chat weather widget hourly reading component styles [frontend/assets/css/components/chat/chat-weather-widget-chart-reading.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    @property --assistant-weather-reading-hour {
+        syntax: '<number>';
+        inherits: true;
+        initial-value: 0;
+    }
+
+    @property --assistant-weather-reading-visibility {
+        syntax: '<number>';
+        inherits: true;
+        initial-value: 0;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hour-reading {
+        position: absolute;
+        inset-block-start: 0;
+        inset-inline-start: calc(clamp(0%, (var(--assistant-weather-reading-hour) + 0.5) * 100% - var(--assistant-weather-reading-size) / 2, var(--assistant-weather-hour-count) * 100% - var(--assistant-weather-reading-size)) - (var(--assistant-weather-hour-position) * var(--assistant-weather-hour-count) - 0.5) * 100%);
+        z-index: var(--z-above-sibling);
+        display: flex;
+        align-items: baseline;
+        justify-content: center;
+        gap: var(--chat-widget-gap);
+        inline-size: var(--assistant-weather-reading-size);
+        padding: var(--chat-widget-gap-md) var(--chat-widget-gap-lg);
+        border-radius: var(--border-radius-pill);
+        background: color-mix(in srgb, var(--bg-primary) 90%, var(--text-primary));
+        box-shadow:
+            0 0 0 var(--border-width-1) color-mix(in srgb, var(--text-primary) 14%, transparent),
+            var(--shadow-lift-soft);
+        font-size: var(--chat-widget-text-small);
+        font-weight: 700;
+        white-space: nowrap;
+        pointer-events: none;
+        opacity: 0;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hour:hover > .assistant-weather-widget__hour-reading {
+        opacity: var(--assistant-weather-reading-visibility);
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hour-reading > :is(span, time) {
+        font-size: var(--chat-widget-text-meta);
+        font-weight: 600;
+        color: var(--text-tertiary);
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hour-reading > span {
+        min-inline-size: 0;
+        overflow: hidden;
+        color: var(--text-secondary);
+        text-overflow: ellipsis;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(1):hover) {
+        --assistant-weather-reading-hour: 0;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(2):hover) {
+        --assistant-weather-reading-hour: 1;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(3):hover) {
+        --assistant-weather-reading-hour: 2;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(4):hover) {
+        --assistant-weather-reading-hour: 3;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(5):hover) {
+        --assistant-weather-reading-hour: 4;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(6):hover) {
+        --assistant-weather-reading-hour: 5;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(7):hover) {
+        --assistant-weather-reading-hour: 6;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(8):hover) {
+        --assistant-weather-reading-hour: 7;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(9):hover) {
+        --assistant-weather-reading-hour: 8;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(10):hover) {
+        --assistant-weather-reading-hour: 9;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(11):hover) {
+        --assistant-weather-reading-hour: 10;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(12):hover) {
+        --assistant-weather-reading-hour: 11;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(13):hover) {
+        --assistant-weather-reading-hour: 12;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(14):hover) {
+        --assistant-weather-reading-hour: 13;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(15):hover) {
+        --assistant-weather-reading-hour: 14;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(16):hover) {
+        --assistant-weather-reading-hour: 15;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(17):hover) {
+        --assistant-weather-reading-hour: 16;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(18):hover) {
+        --assistant-weather-reading-hour: 17;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(19):hover) {
+        --assistant-weather-reading-hour: 18;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(20):hover) {
+        --assistant-weather-reading-hour: 19;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(21):hover) {
+        --assistant-weather-reading-hour: 20;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(22):hover) {
+        --assistant-weather-reading-hour: 21;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(23):hover) {
+        --assistant-weather-reading-hour: 22;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(24):hover) {
+        --assistant-weather-reading-hour: 23;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__hours:has(> .assistant-weather-widget__hour:nth-child(25):hover) {
+        --assistant-weather-reading-hour: 24;
+    }
+}

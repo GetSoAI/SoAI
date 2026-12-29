@@ -5,6 +5,8 @@ from __future__ import annotations
 
 __all__ = ()
 
+DEFAULT_DISK_FREE_SPACE_TOLERANCE_MB = 750
+
 HARDWARE_HISTORY_COMPONENTS = ("cpu", "gpu", "disk", "network")
 
 NETWORK_INTERFACE_STAT_KEYS: tuple[str, ...] = (

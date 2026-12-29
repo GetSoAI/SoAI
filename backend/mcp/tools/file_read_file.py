@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
+from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.config.byte_sizes import MIB_BYTES
 from core.files.image_candidates import is_supported_image_candidate
 from core.mcp.argument_validation import (
@@ -19,6 +20,7 @@ from mcp.tools.file_read_omission_payloads import build_oversize_omitted_payload
 from mcp.tools.file_stable_snapshot import read_stable_file_snapshot
 from mcp.tools.file_text_reading import (
     ReadFileTextOptions,
+    parse_character_paging,
     read_text_file_for_tool,
     require_raw_mode_arguments,
 )
@@ -34,7 +36,16 @@ _DEFAULT_LIMIT: int = 2000
 _MAX_LIMIT: int = 20_000
 _MAX_READ_FILE_BYTES: int = 4 * MIB_BYTES
 _ALLOWED_KEYS: frozenset[str] = frozenset(
-    ("file_path", "offset", "limit", "mode", "render", "indentation"),
+    (
+        "file_path",
+        "offset",
+        "limit",
+        "mode",
+        "render",
+        "indentation",
+        "character_offset",
+        "character_limit",
+    ),
 )
 
 
@@ -108,6 +119,19 @@ async def tool_read_file(utility_tools: MCPUtilityToolsProtocol, arguments: JSON
         min_value=1,
         max_value=_MAX_LIMIT,
     )
+    character_offset, character_limit = parse_character_paging(
+        arguments, maximum=_MAX_READ_FILE_BYTES
+    )
+    if character_offset is not None:
+        if (
+            normalized_mode != "slice"
+            or normalized_render != "raw"
+            or ("limit" in arguments and limit != 1)
+        ):
+            raise MCPToolError(
+                -32602, "Character paging requires slice mode, raw rendering and limit=1."
+            )
+        limit = 1
     snapshot = await asyncio.to_thread(
         read_stable_file_snapshot,
         utility_tools,
@@ -127,7 +151,7 @@ async def tool_read_file(utility_tools: MCPUtilityToolsProtocol, arguments: JSON
             max_size_bytes=_MAX_READ_FILE_BYTES,
         )
     else:
-        result = await asyncio.to_thread(
+        result = await run_joined_thread_call(
             read_text_file_for_tool,
             snapshot.resolved_path,
             ReadFileTextOptions(
@@ -136,8 +160,13 @@ async def tool_read_file(utility_tools: MCPUtilityToolsProtocol, arguments: JSON
                 offset=offset,
                 limit=limit,
                 indentation=arguments.get("indentation"),
+                character_offset=character_offset,
+                character_limit=character_limit,
             ),
             snapshot.data,
+            pool=utility_tools.file_content_pool,
+            task_name="mcp.read_file.text",
+            retain_resources_until_complete=True,
         )
     _add_read_image_hint(result, path=snapshot.resolved_path)
     record_file_read_with_signature(files_state, snapshot.resolved_path, snapshot.signature)

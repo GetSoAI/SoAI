@@ -36,9 +36,10 @@ const parseFileBrowserEntriesPayload = (payload: FileExplorerBrowserResponse, cu
     });
 };
 
-const parseFileBrowserLoadResponse = (payload: FileExplorerBrowserResponse, query: string): FileBrowserLoadResponse => {
+const parseFileBrowserLoadResponse = (payload: FileExplorerBrowserResponse, query: string, expectedPath?: string): FileBrowserLoadResponse => {
     const normalizedQuery = query.trim();
     const resolvedCurrentPath = 'searchRoot' in payload ? toVirtualPath(payload.searchRoot) : toVirtualPath(payload.path);
+    if (expectedPath !== undefined && resolvedCurrentPath !== expectedPath) throw new DirectoryListingFailure('incoherent', 'File browser response changed its directory');
     const entries = parseFileBrowserEntriesPayload(payload, resolvedCurrentPath, normalizedQuery.length > 0);
     const workspacePathResolved = parseWorkspacePathResolved(payload);
     const truncated = parseTruncated(payload, entries.length);

@@ -1,10 +1,13 @@
 /* SoAI - Detached authenticated page mounting and lifetime [frontend/assets/ts/app/entrypoints/detachedSession.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { buildPeopleRoute } from '@core/chat/chatRoutes.ts';
 import { finalizePreloader } from '@app/bootstrap/bootstrap.ts';
 import { initializeAuthenticatedSessionServices, resetAuthenticatedSessionServices } from '@app/bootstrap/stages/sessionServices.ts';
 import { runInitializationStage } from '@app/bootstrap/stages/initializationStage.ts';
 import { renderDetachedError } from '@app/entrypoints/actions.ts';
+import { SessionTransitionSurface, type SessionTransitionStatus } from '@core/auth/sessionTransitionSurface.ts';
+import { DetachedContextOwnershipError } from '@core/runtimeenv/detachedContextHandoff.ts';
 import { getAuthManager } from '@core/auth/public.ts';
 import { clearDetachedWindowContextForWindow, getDetachedWindowContextForWindow } from '@core/detachedContext.ts';
 import { getEventHub } from '@core/environment/public.ts';
@@ -26,6 +29,7 @@ import { createPageMountScope } from '@core/routing/pages/basepagecore/pageMount
 import { requireRouter } from '@core/routing/router/routerRuntime.ts';
 import { StandaloneRoute } from '@core/routing/router/standaloneRoute.ts';
 import { normalizeNavigationRequest } from '@core/routing/router/navigationRequest.ts';
+import { bindRoundActionMenus } from '@core/roundActionMenu.ts';
 import { getRouteDefinitions } from '@core/routeregistry/service.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
 import { destroyWebSocketClient } from '@core/websocketclient/service.ts';
@@ -44,6 +48,7 @@ const initializeDetachedSession = async ({ pageId, windowId, parameters, contain
     const finalParameters: JsonObject = { ...parameters, windowId, detached: true };
     const auth = getAuthManager();
     const mounts = new LifecycleScope();
+    const sessionTransition = new SessionTransitionSurface();
     let authTransition: Promise<void> = Promise.resolve();
     let activeEpoch: number | null = null;
     let bootstrapping = true;
@@ -55,7 +60,12 @@ const initializeDetachedSession = async ({ pageId, windowId, parameters, contain
     if (!routeDefinition) throw new Error(`Detached page ${pageId} has no registered route`);
     const routeParameters: Record<string, string> = {};
     for (const [key, value] of Object.entries(parameters)) if (typeof value === 'string') routeParameters[key] = value;
-    const initialRoute = normalizeNavigationRequest(routeDefinition.path, { parameters: routeParameters }).path;
+    const threadId = pageId === 'chat' ? routeParameters['threadId'] : undefined;
+    if (threadId) {
+        if (Object.keys(parameters).length !== 1) throw new Error('Invalid detached private conversation.');
+        delete finalParameters['threadId'];
+    }
+    const initialRoute = threadId ? buildPeopleRoute(threadId) : normalizeNavigationRequest(routeDefinition.path, { parameters: routeParameters }).path;
     const routeOwner: StandaloneRoute = new StandaloneRoute({
         component: pageId,
         initialRoute,
@@ -72,8 +82,13 @@ const initializeDetachedSession = async ({ pageId, windowId, parameters, contain
         return authTransition;
     };
     const observeTransition = (task: Promise<void>): void => {
+        const epoch = auth.authEpoch;
         void task.catch((error) => {
-            if (!isAbortError(error)) errorHandler.error('Detached', 'Detached session transition failed', ensureError(error));
+            if (terminated || auth.authEpoch !== epoch || isAbortError(error)) return;
+            const failure = ensureError(error);
+            const ownershipFailure = failure instanceof DetachedContextOwnershipError;
+            sessionTransition.fail(epoch, failure, ownershipFailure ? i18n.t('app.detachedWindow.errors.accountChanged') : undefined);
+            if (!ownershipFailure) errorHandler.error('Detached', 'Detached session transition failed', failure);
         });
     };
     const isEpochCurrent = (epoch: number): boolean => !terminated && auth.authEpoch === epoch && auth.isAuthenticated;
@@ -89,7 +104,9 @@ const initializeDetachedSession = async ({ pageId, windowId, parameters, contain
             throw cleanupFailure;
         }
     };
-    const invalidate = (): void => {
+    const invalidate = (status: SessionTransitionStatus = 'opening'): void => {
+        if (!terminated) sessionTransition.show(auth.authEpoch, undefined, status);
+        else sessionTransition.dispose();
         setPageContentAvailable(container, false);
         for (const listener of [...presentationListeners]) listener();
         const retiringEpoch = activeEpoch;
@@ -176,6 +193,7 @@ const initializeDetachedSession = async ({ pageId, windowId, parameters, contain
             if (!instance) throw new Error(`Detached page ${pageId} lost mount ownership`);
             detached.set({ instance, host: pageHost, pageId, windowId, parameters: finalParameters, stage: 'mounted' });
             await wait(pageHost.whenReady({ waitForReveal: false }));
+            sessionTransition.complete(epoch);
             setPageContentAvailable(container, true);
             for (const listener of [...presentationListeners]) listener();
             revealMountedPageSection(container);
@@ -187,7 +205,7 @@ const initializeDetachedSession = async ({ pageId, windowId, parameters, contain
         });
     };
     const unsubscribeIntent = auth.onEpochIntent((intent) => {
-        invalidate();
+        invalidate(intent.type === 'terminal' ? 'signing-out' : 'opening');
         if (intent.type === 'terminal') getWindowService().suspendDetachedContextOwner();
     });
     const unsubscribeLogin = auth.onLogin(() => {
@@ -201,12 +219,15 @@ const initializeDetachedSession = async ({ pageId, windowId, parameters, contain
             enqueue(async () => {
                 if (terminated || auth.authEpoch !== epoch || auth.isAuthenticated) return;
                 renderDetachedError(i18n.t('app.detachedWindow.errors.sessionEnded'));
+                sessionTransition.complete(epoch);
                 await finalizePreloader();
             })
         );
     });
     const releaseUnloadPrompt = registerBeforeUnloadPrompt({ scope: getEventHub(), hasUnsavedChanges: hasNavigationLossProtection, getMessage: () => i18n.t('settings.unsavedChanges') });
+    const releaseMenus = bindRoundActionMenus(container.ownerDocument);
     const releaseSubscriptions = (): void => {
+        releaseMenus();
         releaseUnloadPrompt();
         unsubscribeIntent();
         unsubscribeLogin();

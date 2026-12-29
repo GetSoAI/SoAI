@@ -133,6 +133,12 @@ const hasFunctionProperties = <T, K extends PropertyKey>(value: T, keys: readonl
     return keys.every((key) => hasFunctionProperty(value, key));
 };
 
-export { isFunction, isString, isNonEmptyString, isNumber, isBoolean, isSymbol, isObject, isPlainObject, isArray, isStringArray, isFiniteNumber, isFiniteInteger, isNonNegativeInteger, isPositiveInteger, isNullOrUndefined, isDefined, isNull, isUndefined, isRecordLike, isNode, isElementNode, isHTMLElement, isDocumentNode, isNodeList, isHTMLCollection, isThenable, isMap, isSet, isBigInt, isInstanceOf, getTypeOf, isTypeOf, hasOwn, hasFunctionProperty, hasFunctionProperties };
+const isOptionalString = <T>(value: T): boolean => value === undefined || isString(value);
+const isOptionalNullableString = <T>(value: T): boolean => value === null || isOptionalString(value);
+const isOptionalFiniteNumber = <T>(value: T): boolean => value === undefined || isFiniteNumber(value);
+const isOptionalNullableFiniteNumber = <T>(value: T): boolean => value === null || isOptionalFiniteNumber(value);
+const isOptionalBoolean = <T>(value: T): boolean => value === undefined || isBoolean(value);
+
+export { isOptionalString, isOptionalNullableString, isOptionalFiniteNumber, isOptionalNullableFiniteNumber, isOptionalBoolean, isFunction, isString, isNonEmptyString, isNumber, isBoolean, isSymbol, isObject, isPlainObject, isArray, isStringArray, isFiniteNumber, isFiniteInteger, isNonNegativeInteger, isPositiveInteger, isNullOrUndefined, isDefined, isNull, isUndefined, isRecordLike, isNode, isElementNode, isHTMLElement, isDocumentNode, isNodeList, isHTMLCollection, isThenable, isMap, isSet, isBigInt, isInstanceOf, getTypeOf, isTypeOf, hasOwn, hasFunctionProperty, hasFunctionProperties };
 
 export type { Constructor, TypeOfResult };

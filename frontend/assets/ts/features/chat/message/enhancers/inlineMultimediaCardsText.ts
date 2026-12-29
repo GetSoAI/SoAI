@@ -4,11 +4,10 @@
 import { i18n } from '@core/i18n/index.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import type { InlineMediaOpenAction } from '@features/chat/message/enhancers/inlineMultimediaCardTypes.ts';
-import { appendInlineMediaSourceActions, createOpenButton } from '@features/chat/message/enhancers/inlineMultimediaCardActions.ts';
+import { appendInlineMediaSourceActions, createOpenButton, createClickableTextExcerpt } from '@features/chat/message/enhancers/inlineMultimediaCardActions.ts';
 import { applyInlineMediaCardSubtitle, buildCardRoot, truncateText } from '@features/chat/message/enhancers/inlineMultimediaCardLayout.ts';
 import { createImageSlot, resolveMediaAltText } from '@features/chat/message/enhancers/inlineMultimediaMediaSlot.ts';
 import { resolveInlineMediaHttpHref } from '@features/chat/message/enhancers/inlineMultimediaUrls.ts';
-import { applyChatMultimediaPreviewOpenActionDataset } from '@features/chat/message/multimediaPreviewDataset.ts';
 
 const MAX_EXCERPT_CHARS = 260;
 
@@ -20,16 +19,6 @@ const createExcerptElement = (doc: Document, excerptText: string): HTMLDivElemen
     const excerpt = doc.createElement('div');
     excerpt.className = 'chat-inline-media-card__excerpt';
     excerpt.textContent = truncateText(excerptText, MAX_EXCERPT_CHARS);
-    return excerpt;
-};
-
-const createClickableTextExcerpt = (doc: Document, excerptText: string, openAction: InlineMediaOpenAction): HTMLButtonElement => {
-    const excerpt = doc.createElement('button');
-    excerpt.type = 'button';
-    excerpt.className = 'chat-inline-media-card__excerpt chat-inline-media-card__excerpt--clickable';
-    excerpt.textContent = truncateText(excerptText, MAX_EXCERPT_CHARS);
-    applyChatMultimediaPreviewOpenActionDataset(excerpt, openAction);
-    excerpt.setAttribute('aria-label', i18n.t('common.view'));
     return excerpt;
 };
 
@@ -55,7 +44,7 @@ const createTextCard = (
         referenceText: options.referenceText,
         referenceLinkType: options.referenceLinkType
     });
-    shell.body.appendChild(createClickableTextExcerpt(doc, options.excerpt, options.openAction));
+    shell.body.appendChild(createClickableTextExcerpt(doc, truncateText(options.excerpt, MAX_EXCERPT_CHARS), options.openAction));
     return shell.root;
 };
 

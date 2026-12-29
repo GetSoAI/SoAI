@@ -4,17 +4,19 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from core.concurrency.async_iterators import close_async_iterator_if_supported
 from core.errors.exceptions import StateError
 from core.logging.protocols import TraceLogger
-from core.openai.openai_error_objects import parse_validated_openai_sse_error_frame
+from core.openai.openai_error_objects import (
+    extract_openai_sse_error_from_payloads,
+    parse_validated_openai_sse_frame,
+)
 from core.openai.openai_sse_error_escalation import raise_openai_streaming_error
 from core.openai.response_model_identity import normalize_response_frame_model_identity
 from core.openai.responses_stream_transcript import ResponsesStreamTranscript
-from core.openai.sse_frame_accumulator import OpenAISSEFrameAccumulator
 from core.openai.sse_progress import OpenAISSEProgressDetector
 from core.openai.stream_transcript.transcript import OpenAIStreamTranscript
 from core.openai.streaming_usage import StreamingUsageCollector
@@ -105,6 +107,7 @@ async def process_streaming_sse_flow(
         plugin_name=plugin_name,
         model_name=model_name or _resolve_requested_model(queue=queue, task=task),
     )
+    frame_stream = OpenAISSEProgressDetector()
     iteration_request = StreamIterationRequest(
         queue=queue,
         active_inferences=active_inferences,
@@ -113,27 +116,27 @@ async def process_streaming_sse_flow(
         tracking_id=tracking_id,
         first_chunk_timeout=first_chunk_timeout,
         streaming_idle_timeout=streaming_idle_timeout,
-        detect_progress=OpenAISSEProgressDetector().consume,
+        prepare_chunk=frame_stream.consume,
     )
     stream_iterator = build_stream_iterator(iteration_request)
     orchestration_context = queue.require_orchestration_context(task)
     request_event = orchestration_context.event
     trace_id = request_event.context.trace_id if request_event is not None else None
-    frame_accumulator = OpenAISSEFrameAccumulator()
     deferred_terminal_chunks: list[bytes] = []
     terminal_observed = False
     if token_transcript is not None:
         progress_sampler.begin()
     try:
-        async for chunk_bytes in stream_iterator:
-            for frame_text in frame_accumulator.feed(chunk_bytes):
-                parsed_error = parse_validated_openai_sse_error_frame(
-                    frame_text,
+        async for frames in stream_iterator:
+            for decoded_frame in frames:
+                payloads, _ = parse_validated_openai_sse_frame(
+                    decoded_frame,
                     operation=operation or "streaming_sse_flow.process_streaming_sse_flow",
                     allow_responses_events=task.task_type == TASK_TYPE_OPENAI_RESPONSE,
                     allow_image_events=image_transcript is not None,
                     allow_transcription_events=transcription_transcript is not None,
                 )
+                parsed_error = extract_openai_sse_error_from_payloads(payloads)
                 if parsed_error is not None:
                     raise_openai_streaming_error(
                         parsed_error,
@@ -143,17 +146,28 @@ async def process_streaming_sse_flow(
                         trace_id=trace_id,
                         request_payload=orchestration_context.request_payload,
                     )
-                canonical_frame = normalize_response_frame_model_identity(
-                    frame_text, orchestration_context.virtual_model_name
+                canonical_frame, payloads = normalize_response_frame_model_identity(
+                    decoded_frame.normalized_text,
+                    orchestration_context.virtual_model_name,
+                    payloads,
                 )
                 frame_bytes = canonical_frame.encode("utf-8")
+                frame = decoded_frame
+                if canonical_frame != decoded_frame.normalized_text:
+                    if transcript is not None or image_transcript is not None:
+                        frame_stream.require_complete_frame_size(frame_bytes)
+                    frame = replace(
+                        frame,
+                        normalized_text=canonical_frame,
+                        data_events=(replace(frame.data_events[0], payload=payloads[0]),),
+                    )
                 if usage_collector is not None:
-                    usage_collector.consume_frame(canonical_frame)
+                    usage_collector.consume_payloads(payloads)
                 if transcript is not None:
-                    transcript.feed(frame_bytes)
+                    transcript.consume_decoded_frame(frame)
                 if responses_transcript is not None:
                     terminal_before_frame = responses_transcript.terminal_observed
-                    responses_transcript.consume_frame(canonical_frame)
+                    responses_transcript.consume_decoded_frame(frame)
                     if not terminal_before_frame and responses_transcript.terminal_observed:
                         deferred_terminal_chunks.append(frame_bytes)
                         terminal_observed = True
@@ -161,14 +175,14 @@ async def process_streaming_sse_flow(
                         continue
                 if transcription_transcript is not None:
                     terminal_before_frame = transcription_transcript.terminal_observed
-                    transcription_transcript.feed(frame_bytes)
+                    transcription_transcript.consume_decoded_frame(frame)
                     if not terminal_before_frame and transcription_transcript.terminal_observed:
                         deferred_terminal_chunks.append(frame_bytes)
                         terminal_observed = True
                     if terminal_observed:
                         continue
                 if image_transcript is not None:
-                    image_transcript.feed(frame_bytes)
+                    image_transcript.consume_payloads(payloads)
                 if token_transcript is not None:
                     progress_sampler.sample(token_transcript)
                 await deliver_stream_chunk(
@@ -180,9 +194,10 @@ async def process_streaming_sse_flow(
                 )
             if terminal_observed:
                 break
-        frame_accumulator.finalize()
+        frame_stream.finalize()
         if transcript is not None:
             transcript.finalize()
+            transcript.require_terminal_completion()
         if token_transcript is not None:
             progress_sampler.sample(token_transcript, force=True)
     finally:
@@ -194,8 +209,6 @@ async def process_streaming_sse_flow(
         responses_transcript.finalize()
     if transcription_transcript is not None:
         transcription_transcript.finalize()
-    if image_transcript is not None:
-        image_transcript.finalize()
     return StreamingSSEFlowResult(
         transcript=transcript,
         responses_transcript=responses_transcript,

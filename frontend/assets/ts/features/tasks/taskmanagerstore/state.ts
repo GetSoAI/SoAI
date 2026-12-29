@@ -16,7 +16,6 @@ interface TaskManagerStoreState {
     operationUnsubscribe: (() => void) | null;
     operationSubscriptionTask: Promise<void> | null;
     operationReconciliationTask: Promise<void> | null;
-    lifecycleGeneration: number;
     catalogNetworkFaultActive: boolean;
     pluginSnapshotSignature: string;
 }
@@ -31,7 +30,6 @@ const createTaskManagerStoreState = (): TaskManagerStoreState => ({
     operationUnsubscribe: null,
     operationSubscriptionTask: null,
     operationReconciliationTask: null,
-    lifecycleGeneration: 0,
     catalogNetworkFaultActive: false,
     pluginSnapshotSignature: ''
 });

@@ -196,7 +196,7 @@ async def handle_cancel_task(event: Event, *, deps: OrchestratorTaskManagementDe
             if task.status.is_terminal():
                 continue
             if task.orchestration_context is None:
-                await deps.queue.tracking.forget_task(task.task_id)
+                await deps.queue.tracking.forget_task(task.task_id, expected_task=task)
                 await finalize(
                     deps.task_registry,
                     task.task_id,

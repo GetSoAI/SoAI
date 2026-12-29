@@ -6,7 +6,8 @@ import { normalizeMultilineInput } from '@core/richtextrenderer/mappers.ts';
 import { resolveStreamingMutableSource, streamingMarkdownAppendRequiresCanonicalRender } from '@core/richtextrenderer/streamingBlockProjection.ts';
 import type { StreamingElementCache } from '@features/chat/stream/streamDomCache.ts';
 import type { StreamMessageManager } from '@features/chat/stream/streamMessageRenderingContracts.ts';
-import { patchStreamingPlainTextTail, renderStreamingRichTextRegion } from '@features/chat/stream/streamRichTextRegionRendering.ts';
+import { renderStreamingRichTextRegion } from '@features/chat/stream/streamRichTextRegionRendering.ts';
+import { appendStreamingTailText, resolveStreamingTailContinuation } from '@features/chat/stream/streamRichTextTailContinuation.ts';
 
 type StreamRichTextUpdateResult = {
     updated: boolean;
@@ -25,18 +26,21 @@ const resolveStreamingAppendText = (inputArguments: { cached: StreamingElementCa
     return inputArguments.text.slice(inputArguments.cached.richTextProjection?.source.length ?? 0);
 };
 
-const canPatchStreamingPlainText = (inputArguments: { cached: StreamingElementCache; text: string; appendText: string; streamTextRunKey: string; renderEpoch: number }): boolean => {
+const resolveStreamingTextContinuation = (inputArguments: { cached: StreamingElementCache; text: string; appendText: string; streamTextRunKey: string; renderEpoch: number }): HTMLElement | null => {
     const projection = inputArguments.cached.richTextProjection;
-    if (projection === null || inputArguments.appendText.length === 0 || inputArguments.cached.richTextRenderEpoch !== inputArguments.renderEpoch || !projection.plainTextAppendSafe) {
-        return false;
+    if (projection === null || inputArguments.appendText.length === 0 || inputArguments.cached.richTextRenderEpoch !== inputArguments.renderEpoch) {
+        return null;
     }
     if (inputArguments.cached.activeStreamTextRunKey !== inputArguments.streamTextRunKey || !inputArguments.text.startsWith(projection.source)) {
-        return false;
+        return null;
     }
     if (inputArguments.text.length - projection.source.length >= STREAM_RICH_TEXT_DELTA_CHARS) {
-        return false;
+        return null;
     }
-    return !streamingMarkdownAppendRequiresCanonicalRender(resolveStreamingMutableSource(projection), inputArguments.appendText);
+    const tail = inputArguments.cached.streamTextTail;
+    if (!(tail instanceof HTMLElement)) return null;
+    const source = resolveStreamingMutableSource(projection);
+    return streamingMarkdownAppendRequiresCanonicalRender(source, inputArguments.appendText) ? null : resolveStreamingTailContinuation(tail, source);
 };
 
 export const updateStreamRichTextFromText = (inputArguments: StreamRichTextSource & { streamTextRunKey: string; cached: StreamingElementCache; messageManager: StreamMessageManager }): StreamRichTextUpdateResult => {
@@ -53,26 +57,23 @@ export const updateStreamRichTextFromText = (inputArguments: StreamRichTextSourc
     }
     const appendText = resolveStreamingAppendText({ cached, text, streamTextRunKey });
     const renderEpoch = messageManager.getWorkerRenderEpoch();
-    const canPatchPlainText = canPatchStreamingPlainText({ cached, text, appendText, streamTextRunKey, renderEpoch });
+    const continuation = resolveStreamingTextContinuation({ cached, text, appendText, streamTextRunKey, renderEpoch });
     cached.activeStreamTextRunKey = streamTextRunKey;
     if (cached.streamText instanceof HTMLElement) {
         syncAttributeValue(cached.streamText, 'data-stream-rich-text', 'true');
     }
-    if (canPatchPlainText) {
-        const tailPatch = patchStreamingPlainTextTail(cached, appendText);
-        if (tailPatch.patched) {
-            const projection = cached.richTextProjection;
-            if (projection === null) {
-                throw new Error('Streaming rich-text projection disappeared during an incremental append');
-            }
-            cached.richTextProjection = { ...projection, source: text };
-            return { updated: tailPatch.updated, needsPostRender: false, postRenderTargets: [] };
-        }
+    if (continuation !== null) {
+        const projection = cached.richTextProjection;
+        if (projection === null) throw new Error('Streaming rich-text projection disappeared during an incremental append');
+        appendStreamingTailText(continuation, appendText);
+        cached.richTextProjection = { ...projection, source: text };
+        return { updated: true, needsPostRender: false, postRenderTargets: [] };
     }
     const renderResult = renderStreamingRichTextRegion({
         cached,
         messageManager,
-        source: text
+        source: text,
+        verifiedAppend: inputArguments.textDelta !== undefined
     });
     return {
         updated: renderResult.updated,

@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import aiosqlite
 
+from core.chat.execution_identity import comparison_execution_request_id
 from database.core.query_execution import query_one_to_dict, query_to_dicts
 from database.repositories.users.conversation_stream_cancellation_state import (
+    CHAT_STREAM_CANCELLATION_AGENT_TURN_SQL,
     CHAT_STREAM_CANCELLATION_EVENT_TYPE,
     CHAT_STREAM_CANCELLATION_FOR_INPUT_SQL,
     CHAT_STREAM_CANCELLATION_SETTLED_SQL,
@@ -17,7 +19,7 @@ from database.repositories.users.conversation_stream_cancellation_state import (
     build_chat_stream_cancellation_event_id,
     build_chat_stream_cancellation_for_input_params,
     build_chat_stream_cancellation_settled_event_id,
-    parse_pending_chat_stream_cancellation_request_id,
+    parse_pending_chat_stream_cancellation_identity,
     validate_chat_stream_cancellation_receipt_payload,
 )
 
@@ -83,7 +85,7 @@ async def _query_chat_stream_request_terminal_state(
     input_row = await query_one_to_dict(
         conn,
         CHAT_STREAM_REQUEST_INPUT_STATE_SQL,
-        (conv_id, user_id, request_id, request_id),
+        (conv_id, user_id, request_id, comparison_execution_request_id(request_id)),
     )
     if input_row is not None and isinstance(input_row.get("state"), str):
         input_state = input_row["state"]
@@ -119,7 +121,16 @@ async def query_has_pending_chat_stream_cancellation(
         (CHAT_STREAM_CANCELLATION_EVENT_TYPE, user_id, conv_id),
     )
     for row in rows:
-        request_id = parse_pending_chat_stream_cancellation_request_id(row.get("payload_json"))
+        request_id, agent_turn_id = parse_pending_chat_stream_cancellation_identity(
+            row.get("payload_json")
+        )
+        if agent_turn_id is not None:
+            turn = await query_one_to_dict(
+                conn, CHAT_STREAM_CANCELLATION_AGENT_TURN_SQL, (conv_id, user_id, agent_turn_id)
+            )
+            if turn is not None and turn.get("status") == "running":
+                return True
+            continue
         terminal_state = await _query_chat_stream_request_terminal_state(
             conn,
             user_id=user_id,

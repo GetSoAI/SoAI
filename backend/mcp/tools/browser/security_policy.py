@@ -32,6 +32,7 @@ __all__ = (
     "enforce_browser_navigation_policy",
     "enforce_browser_request_policy",
     "enforce_browser_websocket_policy",
+    "require_browser_direct_network_destination",
     "require_browser_page_output_allowed",
 )
 
@@ -68,25 +69,25 @@ def _normalized_url_host(url: str) -> str:
         parsed = urlparse(url)
         host = normalize_host(parsed.hostname)
     except (AttributeError, TypeError, ValueError) as exception:
-        raise ValidationError(f"Browser WebSocket URL is invalid: {exception}") from exception
+        raise ValidationError(f"Browser network URL is invalid: {exception}") from exception
     if host is None:
-        raise ValidationError("Browser WebSocket URL must include a hostname.")
+        raise ValidationError("Browser network URL must include a hostname.")
     return host
 
 
-def _require_websocket_dns_pin_supported(url: str, pinned_host: str | None) -> None:
+def require_browser_direct_network_destination(url: str, pinned_host: str | None) -> None:
     if pinned_host is None:
         return
     request_host = _normalized_url_host(url)
     normalized_pinned_host = normalize_host(pinned_host)
     if normalized_pinned_host is None:
-        raise ValidationError("Browser WebSocket DNS validation returned an invalid host.")
+        raise ValidationError("Browser DNS validation returned an invalid host.")
     if request_host == normalized_pinned_host:
         return
     if request_host in _LOOPBACK_HOSTNAMES and normalized_pinned_host in _LOOPBACK_PINNED_HOSTS:
         return
     raise ValidationError(
-        "Browser WebSocket requests to hostnames that require DNS pinning are blocked.",
+        "Browser requests to hostnames that require DNS pinning are blocked.",
     )
 
 
@@ -108,7 +109,9 @@ async def enforce_browser_http_egress_policy(
 ) -> str | None:
     dns_timeout_sec = resolve_browser_dns_timeout_sec(config)
     if is_offline_mode_enabled(runtime_flags):
-        return await validate_local_only_url(runtime_flags, url, source=source)
+        pinned_host = await validate_local_only_url(runtime_flags, url, source=source)
+        require_browser_direct_network_destination(url, pinned_host)
+        return pinned_host
     return await enforce_url_network_policy(
         url,
         block_private_networks=True,
@@ -179,7 +182,7 @@ async def enforce_browser_websocket_policy(
             dns_timeout_sec=dns_timeout_sec,
             source=source,
         )
-        _require_websocket_dns_pin_supported(url, pinned_host)
+        require_browser_direct_network_destination(url, pinned_host)
         return pinned_host
     pinned_host = await enforce_url_network_policy_ws(
         url,
@@ -187,7 +190,7 @@ async def enforce_browser_websocket_policy(
         dns_timeout_sec=dns_timeout_sec,
         source=source,
     )
-    _require_websocket_dns_pin_supported(url, pinned_host)
+    require_browser_direct_network_destination(url, pinned_host)
     return pinned_host
 
 

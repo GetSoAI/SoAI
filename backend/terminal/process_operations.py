@@ -6,8 +6,8 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from core.system.commands import execute_system_action, kill_process_native
-from core.system.processes import get_process_list, kill_process_psutil
+from core.system.power_actions import execute_system_action
+from core.system.processes import get_process_list, kill_process_native, kill_process_psutil
 
 if TYPE_CHECKING:
     from core.runtime.protocols import RuntimeFlagsViewProtocol

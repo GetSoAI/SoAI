@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import time
 from collections.abc import Awaitable, Callable
 from typing import override
@@ -16,14 +17,13 @@ from core.events.types_models_requests import (
     EmbeddingRequestReceived,
     InferenceRequestReceived,
 )
-from core.events.types_plugins import StopAllPluginsCommand
+from core.events.types_plugins import UnloadIdleModelsCommand
 from core.lifecycle.protocols import Shutdownable
 from core.logging.trace import get_logger
 from core.metrics.keyspace_base import (
     INACTIVITY_MONITOR_GAUGE_INACTIVE_MS,
     INACTIVITY_MONITOR_GAUGE_LAST_ACTIVITY,
 )
-from core.runtime.request_context import create_system_context
 from core.runtime.soai_identifiers import create_system_id
 from core.tasks.asyncio_task_spawner import spawn_tracked_task
 from core.timing.epoch import epoch_ms
@@ -226,9 +226,9 @@ class InactivityMonitor(Shutdownable):
             finalizer_tracker=self._deps.finalizer_tracker,
         )
 
-    async def _model_inactivity_finalizer(self) -> None:
+    async def _model_inactivity_finalizer(self, timeout_seconds: float) -> None:
         await self._deps.event_bus.publish(
-            StopAllPluginsCommand(context=create_system_context("inactivity_unload")),
+            UnloadIdleModelsCommand(idle_before=time.monotonic() - timeout_seconds),
         )
         async with self._activity_lock:
             self._last_activity_time = time.monotonic()
@@ -244,7 +244,9 @@ class InactivityMonitor(Shutdownable):
         if self._settings.system_action == "unload_models":
             await self._run_inactivity_workflow(
                 profile=profile,
-                finalizer=self._model_inactivity_finalizer,
+                finalizer=functools.partial(
+                    self._model_inactivity_finalizer, profile.timeout_seconds
+                ),
             )
             return
 
@@ -252,5 +254,5 @@ class InactivityMonitor(Shutdownable):
         profile = build_model_inactivity_profile(self._settings)
         await self._run_inactivity_workflow(
             profile=profile,
-            finalizer=self._model_inactivity_finalizer,
+            finalizer=functools.partial(self._model_inactivity_finalizer, profile.timeout_seconds),
         )

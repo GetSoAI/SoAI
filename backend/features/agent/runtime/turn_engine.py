@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from core.agent.protocols import AgentChronologySequencerProtocol
 from core.agent.todo_state_models import AgentTurnTodoState
+from core.concurrency.bounded_blocking import BoundedBlockingPool
 from core.conversations.protocols_database_agents import (
     DatabaseAgentPlanProtocol,
     DatabaseAgentTodoStateProtocol,
@@ -23,6 +24,7 @@ from core.errors.exceptions import ValidationError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.events.types_base import Event
 from core.logging.protocols import LoggerProtocol
+from core.media.vision_preparation_async import VisionPreparationResources
 from core.notifications.protocols import ConversationAttentionCoordinatorProtocol
 from core.notifications.protocols_database import DatabaseNotificationsProtocol
 from core.orchestrator.types import MCPToolContext
@@ -85,6 +87,8 @@ class TurnPrimitives:
 
 @dataclass(frozen=True, slots=True)
 class AgentTurnEngineDependencies:
+    file_content_pool: BoundedBlockingPool
+    vision_preparation: VisionPreparationResources
     database_agent_turns: DatabaseAgentTurnsProtocol
     database_tool_calls: DatabaseToolCallsProtocol
     database_agent_todo_state: DatabaseAgentTodoStateProtocol
@@ -107,6 +111,8 @@ class AgentTurnEngineDependencies:
     def __post_init__(self) -> None:
         require_dependencies(
             owner="AgentTurnEngineDependencies",
+            file_content_pool=self.file_content_pool,
+            vision_preparation=self.vision_preparation,
             agent_chronology_sequencer=self.agent_chronology_sequencer,
             database_agent_turns=self.database_agent_turns,
             database_tool_calls=self.database_tool_calls,

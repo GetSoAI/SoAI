@@ -7,12 +7,13 @@ import ctypes
 import os
 import stat
 import sys
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, ExitStack
 from ctypes import wintypes
 from dataclasses import dataclass
 from types import TracebackType
 from typing import override
 
+from core.errors.exceptions import ValidationError
 from core.files.managed_storage_errors import FileStorageSecurityError
 from core.files.managed_storage_traversal import normalize_storage_relative_path
 from core.files.path_policy import is_same_path
@@ -27,6 +28,8 @@ from core.system.windows_ctypes import last_windows_error, load_kernel32
 __all__ = (
     "WindowsManagedPathHandles",
     "open_windows_managed_path_handles",
+    "retain_windows_path_ancestors",
+    "create_retained_windows_directories",
 )
 
 _FILE_ATTRIBUTE_DIRECTORY = 0x10
@@ -243,3 +246,32 @@ def _require_64_bit_windows() -> None:
         raise FileStorageSecurityError(
             "Secure managed Windows path handles require a 64-bit runtime.",
         )
+
+
+def retain_windows_path_ancestors(directory: str, resources: ExitStack) -> None:
+    if os.name != "nt":
+        return
+    ancestor = os.path.abspath(directory)
+    while not os.path.lexists(normalize_filesystem_path(ancestor)):
+        parent = os.path.dirname(ancestor)
+        if parent == ancestor:
+            raise ValidationError("Install target volume is unavailable.")
+        ancestor = parent
+    volume_root = os.path.splitdrive(ancestor)[0] + os.sep
+    resources.enter_context(
+        open_windows_managed_path_handles(volume_root, ancestor, require_directory=True)
+    )
+
+
+def create_retained_windows_directories(directory: str, resources: ExitStack) -> None:
+    if os.name != "nt":
+        return
+    missing: list[str] = []
+    ancestor = os.path.abspath(directory)
+    while not os.path.lexists(normalize_filesystem_path(ancestor)):
+        missing.append(ancestor)
+        ancestor = os.path.dirname(ancestor)
+    retain_windows_path_ancestors(ancestor, resources)
+    for segment_path in reversed(missing):
+        os.mkdir(normalize_filesystem_path(segment_path))
+        retain_windows_path_ancestors(segment_path, resources)

@@ -10,4 +10,6 @@ const parseConversationId = (value: string): string | null => {
     return CONVERSATION_ID_PATTERN.test(candidate) ? candidate : null;
 };
 
-export { parseConversationId };
+const peopleThreadId = (key: string | null | undefined): string | null => (key?.startsWith('people:') ? parseConversationId(key.slice('people:'.length)) : null);
+
+export { parseConversationId, peopleThreadId };

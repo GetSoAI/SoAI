@@ -7,16 +7,21 @@ import asyncio
 from dataclasses import replace
 from typing import TYPE_CHECKING, TypedDict
 
-from core.errors.backend_lifecycle import IpcCancellationCleanupError, backend_prerequisite_message
+from core.errors.backend_lifecycle import (
+    BackendRemovalRestartRequired,
+    IpcCancellationCleanupError,
+    backend_prerequisite_message,
+)
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
-from core.errors.exceptions import InsufficientDiskSpaceError
+from core.errors.exceptions import InsufficientDiskSpaceError, SoAITimeoutError
 from core.errors.public_projection import (
     project_public_exception,
     project_specific_public_exception,
 )
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.events.completion_waiting import await_publication_receipt
+from core.filesystem.operation_errors import build_filesystem_operation_error
 from core.plugins.protocols_instance import PluginInstanceProtocol
 from core.state.state_names import (
     ORCH_STATE_QUARANTINED,
@@ -31,6 +36,7 @@ from plugins.actions.backend_lifecycle_validation import cleanup_partial_install
 from plugins.actions.progress import (
     notify_operation_cancelled,
     send_completion_with_task,
+    send_completion_with_task_for_plugin_manager,
 )
 from plugins.manager.backend_update_containment import contain_backend_update_worker
 from plugins.protocols_internal.runtime.internal_protocols import (
@@ -38,7 +44,9 @@ from plugins.protocols_internal.runtime.internal_protocols import (
 )
 
 if TYPE_CHECKING:
+    from core.errors.exceptions import SoAIError
     from core.events.types_base import Event
+    from core.events.types_plugins import UpdatePluginBackendCommand
     from core.logging.protocols import LoggerProtocol
     from core.runtime.request_context import RequestContext
 
@@ -46,6 +54,7 @@ __all__ = (
     "LifecycleErrorContext",
     "handle_lifecycle_cancelled",
     "handle_lifecycle_failure",
+    "handle_lifecycle_preflight_failure",
 )
 
 OPERATION_PLUGIN_FLOW_EXECUTE_LIFECYCLE_TASK = "plugin_flow.execute_lifecycle_task"
@@ -63,6 +72,53 @@ class LifecycleErrorContext(TypedDict):
     reply_channel: asyncio.Queue[Event] | None
     task_id: str | None
     mutation_fencing_token: int | None
+
+
+async def handle_lifecycle_preflight_failure(
+    manager: PluginManagerRuntimeProtocol,
+    command: UpdatePluginBackendCommand,
+    exception: Exception,
+    logger: LoggerProtocol,
+) -> None:
+    context = command.context
+    error: SoAIError
+    if isinstance(exception, TimeoutError):
+        error = SoAITimeoutError(
+            "The backend update did not become available. Wait for active work to finish and retry.",
+            cause=exception,
+        )
+        error.public_message = error.message
+    elif isinstance(exception, OSError):
+        error = build_filesystem_operation_error(exception)
+    else:
+        error = coerce_to_soai_error(exception)
+    reference = error.trace_id or (context.trace_id if context else None)
+    error.trace_id = reference
+    public_error = project_specific_public_exception(error, trace_id=reference)
+    if public_error is None:
+        public_error = replace(
+            project_public_exception(error, trace_id=reference),
+            message="The backend update could not start. Check the backend configuration and diagnostics, then retry.",
+        )
+    log_exception(
+        logger,
+        error,
+        message="Backend update could not start.",
+        operation=OPERATION_PLUGIN_FLOW_EXECUTE_LIFECYCLE_TASK,
+        level="warning" if error.is_transient else "error",
+    )
+    await send_completion_with_task_for_plugin_manager(
+        manager,
+        command.reply_channel,
+        context.task_id if context else None,
+        success=False,
+        message=public_error.message,
+        error_message=public_error.message,
+        error_code=error.http_status,
+        error_type=str(public_error.code),
+        public_error=public_error,
+        mutation_fencing_token=context.mutation_fencing_token if context else None,
+    )
 
 
 async def handle_lifecycle_cancelled(
@@ -174,6 +230,7 @@ async def handle_lifecycle_failure(
             if prerequisite_rejected
             or error.code
             in (
+                BackendRemovalRestartRequired.code,
                 InsufficientDiskSpaceError.code,
                 "backend_runtime_incompatible",
                 "managed_compiler_unavailable",

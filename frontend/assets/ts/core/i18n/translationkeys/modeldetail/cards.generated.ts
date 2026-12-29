@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 export type ModelDetailCardsTranslationKey =
+    | 'modelDetail.cards.capabilities.inspectionChanged'
+    | 'modelDetail.cards.capabilities.inspectionInvalid'
+    | 'modelDetail.cards.capabilities.inspectionObserved'
+    | 'modelDetail.cards.capabilities.inspectionUnavailable'
     | 'modelDetail.cards.capabilities.lockedReasons.requiresAudio'
     | 'modelDetail.cards.capabilities.lockedReasons.requiresImages'
     | 'modelDetail.cards.capabilities.lockedReasons.requiresResponses'

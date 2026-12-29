@@ -7,7 +7,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.models.provider_backing import is_provider_backed_model
+from core.orchestrator.scheduler_work import SchedulerWait
 from core.state.state_names import (
+    ORCH_STATE_PROCESSING,
     ORCH_STATE_READY,
     ORCH_STATE_READY_DIRTY,
     ORCH_STATE_READY_PENDING_DISPATCH,
@@ -31,6 +33,8 @@ from orchestrator.scheduling.plugin_action_guards import (
     is_busy_or_transient,
 )
 from orchestrator.scheduling.plugin_action_state_handlers import (
+    MODEL_TRANSITION_STATES,
+    RESIDENT_STATES,
     PluginActionResult,
     handle_ready_plugin,
     handle_stopped_plugin,
@@ -48,6 +52,8 @@ __all__ = (
     "PluginActionEvaluation",
     "determine_plugin_action",
 )
+
+RELOAD_STATES = frozenset({ORCH_STATE_READY, ORCH_STATE_READY_DIRTY})
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,10 +78,12 @@ async def determine_plugin_action(
     state_loaded_model_universal_id: str | None = None
     state_loaded_parameters: JSONDict | None = None
     state_is_busy = False
+    state_finalize_pending = False
     if state is not None:
         state_loaded_model_universal_id = state.loaded_model_universal_id
         state_loaded_parameters = state.loaded_parameters
         state_is_busy = bool(state.is_busy)
+        state_finalize_pending = bool(state.finalize_pending)
     plugin_status_value = evaluation.all_states.get(evaluation.plugin_name, {}).get("status")
     plugin_status = (
         plugin_status_value if isinstance(plugin_status_value, str) else PLUGIN_STATE_NOT_DETECTED
@@ -110,14 +118,25 @@ async def determine_plugin_action(
     )
     if failure is not None:
         return PluginActionResult(outcome="failed", failure=failure)
-    if await is_busy_or_transient(
-        deps,
-        evaluation.plugin_name,
-        plugin_status,
-        evaluation.pending_key,
-        state_is_busy,
-    ):
-        return PluginActionResult(outcome="deferred")
+    busy = await is_busy_or_transient(
+        deps, evaluation.plugin_name, plugin_status, evaluation.pending_key, state_is_busy
+    )
+    outstanding = evaluation.prefetched_data.all_plugin_outstanding.get(evaluation.plugin_name, 0)
+    waiting_for_reload = plugin_status in RELOAD_STATES and (
+        state_finalize_pending or outstanding > 0
+    )
+    if not busy and waiting_for_reload:
+        await deps.queue.tracking.set_deferral_reason(
+            evaluation.pending_key,
+            f"Waiting for '{evaluation.plugin_name}' to finish its current work before reloading.",
+        )
+    if busy or waiting_for_reload or plugin_status == ORCH_STATE_PROCESSING:
+        wait = SchedulerWait.UNRESOLVED
+        if plugin_status in MODEL_TRANSITION_STATES:
+            wait = SchedulerWait.TRANSITION
+        elif outstanding > 0 and plugin_status in RESIDENT_STATES:
+            wait = SchedulerWait.CAPACITY
+        return PluginActionResult(outcome="deferred", wait=wait)
     return await _determine_action_for_state(
         deps,
         evaluation,
@@ -204,7 +223,9 @@ async def _determine_action_for_state(
                 ),
             ),
         )
-    if plugin_status in (ORCH_STATE_READY, ORCH_STATE_READY_PENDING_DISPATCH):
+    if plugin_status == ORCH_STATE_READY_PENDING_DISPATCH:
+        return PluginActionResult(outcome="deferred", wait=SchedulerWait.TRANSITION)
+    if plugin_status == ORCH_STATE_READY:
         return await handle_ready_plugin(
             deps,
             evaluation.task,
@@ -217,4 +238,4 @@ async def _determine_action_for_state(
             state_loaded_parameters,
             request_params,
         )
-    return PluginActionResult(outcome="deferred")
+    return PluginActionResult(outcome="deferred", wait=SchedulerWait.UNRESOLVED)

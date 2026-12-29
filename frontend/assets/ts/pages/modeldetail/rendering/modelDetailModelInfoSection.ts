@@ -21,6 +21,7 @@ interface ModelDetailModelInfoHost extends PageDomOwnerHost {
     getModelDisplayName(): string;
     isVirtualModel(): boolean;
     getPluginStatus(): string | null;
+    canStopPlugin(): boolean;
     describePluginStatus(value: string): string;
     resolvePluginStatusBadgeClass(value: string): string;
     setInfo(id: string, value: JsonValue | null | undefined, formatter?: InfoFormatter): void;
@@ -32,8 +33,6 @@ interface ModelDetailModelInfoHost extends PageDomOwnerHost {
     updateBackendDocButtonVisibility(): void;
     updateHeaderInfo(): void;
 }
-
-const STOP_PLUGIN_ALLOWED_STATES = new Set(['IDLE', 'READY', 'READY_PENDING_DISPATCH', 'READY_DIRTY', 'PROCESSING', 'LOADING', 'STARTING']);
 
 const renderVirtualConstituentList = (host: ModelDetailModelInfoHost, model: ModelRecord): string => {
     if (!isArray(model.models)) {
@@ -116,10 +115,8 @@ const populateModelDetailModelInfo = (host: ModelDetailModelInfoHost): void => {
     }
 
     const stopButton = host.getStopPluginButton();
-    const pluginStatus = host.getPluginStatus();
     if (stopButton) {
-        const shouldHide = isVirtual || pluginStatus === 'PERSISTENT_READY' || !STOP_PLUGIN_ALLOWED_STATES.has(pluginStatus ?? '');
-        host.pageDom.toggleClass(stopButton, 'u-hidden', shouldHide);
+        host.pageDom.toggleClass(stopButton, 'u-hidden', !host.canStopPlugin());
     }
     const manageAliasButton = host.getManageAliasButton();
     if (manageAliasButton) {

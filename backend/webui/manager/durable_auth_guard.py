@@ -6,6 +6,10 @@ from __future__ import annotations
 import sqlite3
 from typing import TYPE_CHECKING
 
+from core.auth.auth_failure_windows import (
+    advance_auth_failure_window,
+    resolve_auth_failure_throttle,
+)
 from core.database.protocols import DatabaseCoreProtocol
 from core.timing.epoch import epoch_ms
 
@@ -31,9 +35,6 @@ class DurableAuthFailureGuard:
 
     def _identifier_bucket(self, identifier: str) -> str:
         return identifier or "unknown"
-
-    def _count_is_throttled(self, count: int) -> bool:
-        return int(count) >= int(self.max_failures)
 
     async def _read_bucket(
         self,
@@ -103,12 +104,9 @@ class DurableAuthFailureGuard:
             window_start_at_ms = now
         else:
             existing_count, existing_window_start_at_ms = int(row[0]), int(row[1])
-            if now >= existing_window_start_at_ms + self.window_ms:
-                count = 1
-                window_start_at_ms = now
-            else:
-                count = existing_count + 1
-                window_start_at_ms = existing_window_start_at_ms
+            count, window_start_at_ms = advance_auth_failure_window(
+                existing_count, existing_window_start_at_ms, now_ms=now, window_ms=self.window_ms
+            )
         conn.execute(
             """
             INSERT INTO auth_failure_buckets (bucket_id, count, window_start_at_ms, updated_at_ms)
@@ -139,9 +137,9 @@ class DurableAuthFailureGuard:
                 int(window_start_at_ms),
             )
             return (False, None)
-        if self._count_is_throttled(count):
-            return (True, window_start_at_ms + self.window_ms)
-        return (False, None)
+        return resolve_auth_failure_throttle(
+            count, window_start_at_ms, max_failures=self.max_failures, window_ms=self.window_ms
+        )
 
     async def register_failure(self, identifier: str) -> tuple[bool, int | None]:
         identifier_value = self._identifier_bucket(identifier)
@@ -149,9 +147,9 @@ class DurableAuthFailureGuard:
             self._sync_register_failure,
             identifier_value,
         )
-        if self._count_is_throttled(count):
-            return (True, window_start_at_ms + self.window_ms)
-        return (False, None)
+        return resolve_auth_failure_throttle(
+            count, window_start_at_ms, max_failures=self.max_failures, window_ms=self.window_ms
+        )
 
     async def reset(self, identifier: str) -> None:
         identifier_value = self._identifier_bucket(identifier)

@@ -13,7 +13,7 @@ from core.models.reference_resolution import (
     load_model_info_records,
     resolve_model_reference,
 )
-from core.openai.capability_checks import is_openai_model_capability_supported
+from core.openai.text_generation_eligibility import is_openai_execution_capability_permitted
 from core.validation.strings import coerce_optional_trimmed_str
 
 if TYPE_CHECKING:
@@ -49,7 +49,7 @@ async def _require_virtual_model_capability(
         if not is_model_info_active_and_enabled(model_info):
             continue
         any_enabled = True
-        if is_openai_model_capability_supported(model_info, capability_key):
+        if is_openai_execution_capability_permitted(model_info, capability_key):
             return
     if any_enabled:
         raise ValidationError(
@@ -103,7 +103,7 @@ async def require_openai_capability_for_model(
     model_info = model_infos[0]
     if not is_model_info_active_and_enabled(model_info):
         raise ValidationError(f"{label_prefix}model is disabled: {reference.requested_name}")
-    if not is_openai_model_capability_supported(model_info, capability_key):
+    if not is_openai_execution_capability_permitted(model_info, capability_key):
         raise ValidationError(
             f"{label_prefix}model does not support {capability_key}: {reference.requested_name}",
         )

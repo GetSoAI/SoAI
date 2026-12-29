@@ -7,6 +7,8 @@ import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.media.built_in_speech_catalog import BUILT_IN_SPEECH_RUNTIME
+from core.models.local_catalog import canonical_replacements
 from core.models.protocols_database import DatabaseModelsProtocol
 from core.orchestrator.routing_config import RoutingConfigHolder, VirtualModelConfig
 from core.plugins.protocols import PluginManagerProtocol
@@ -16,6 +18,7 @@ from core.types.json_value import coerce_json_dict
 
 if TYPE_CHECKING:
     from core.state.protocols import ImmutablePluginStates
+    from core.state.state_names import PluginStateName
     from core.types.json import JSONDict
 
 __all__ = (
@@ -36,6 +39,31 @@ class CatalogSnapshot:
     plugin_names: list[str]
 
 
+async def _canonical_models(
+    records: list[JSONDict], database: DatabaseModelsProtocol
+) -> list[JSONDict]:
+    replacements = canonical_replacements(records)
+    if not replacements:
+        return records
+    hidden = set(replacements.values())
+    parameters = await database.get_model_custom_parameters_batch([*replacements, *hidden])
+    visible: list[JSONDict] = []
+    for record in records:
+        identifier = str(record.get("universal_id"))
+        if identifier in hidden:
+            continue
+        previous = replacements.get(identifier)
+        if (
+            previous
+            and parameters.get(previous)
+            and parameters[previous] != parameters.get(identifier)
+        ):
+            visible.append({**record, "conflicting_model_id": previous})
+            continue
+        visible.append(record)
+    return visible
+
+
 async def collect_catalog_sources(
     database_models: DatabaseModelsProtocol,
     database_plugins: DatabasePluginsProtocol,
@@ -53,6 +81,7 @@ async def collect_catalog_sources(
         database_plugins.get_all_external_providers(),
         return_exceptions=False,
     )
+    models_list = await _canonical_models(models_list, database_models)
     virtual_models = routing_config_holder.list_virtual_models()
     providers_map: dict[str, JSONDict] = {}
     for provider_entry in providers:
@@ -101,6 +130,7 @@ async def build_catalog_snapshot(
     state_aggregator: StateAggregatorProtocol,
     routing_config_holder: RoutingConfigHolder,
     include_state_version: bool,
+    speech_runtime_status: PluginStateName,
 ) -> CatalogSnapshot:
     (
         models_list,
@@ -119,6 +149,11 @@ async def build_catalog_snapshot(
     else:
         plugin_states = await state_aggregator.get_all_plugin_states()
         state_version = None
+    if BUILT_IN_SPEECH_RUNTIME in plugin_names:
+        plugin_states = {
+            **plugin_states,
+            BUILT_IN_SPEECH_RUNTIME: {"status": speech_runtime_status},
+        }
     return CatalogSnapshot(
         plugin_states=plugin_states,
         state_version=state_version,

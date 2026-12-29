@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { hasApiStatusNotification, resolveApiStatusErrorMessage, type ApiStatusMessageKeys } from '@core/api/httpStatusNotifications.ts';
+import { normalizeOperationError } from '@core/errors/operationFailure.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { toTrimmedString } from '@core/normalize.ts';
-import { notifyHandledOperationError } from '@core/operationErrorNotifier.ts';
+import { hasHandledOperationTask, markHandledOperationTask, notifyHandledOperationError } from '@core/operationErrorNotifier.ts';
 interface OperationFailureNotificationOptions {
     error: Error;
     operation?: string | null | undefined;
@@ -83,21 +84,18 @@ const resolveOperationFailureStatusMessage = (options: OperationFailureNotificat
 };
 
 const showOperationFailureNotification = (options: OperationFailureNotificationOptions): boolean => {
-    if (notifyHandledOperationError(options.error)) {
+    const taskId = normalizeOperationError(options.error)?.terminalTaskId ?? null;
+    if (hasHandledOperationTask(taskId) || notifyHandledOperationError(options.error)) {
         return true;
     }
     const statusMessage = resolveOperationFailureStatusMessage(options);
-    if (statusMessage) {
-        options.showNotification(statusMessage, 'error');
-        return false;
+    let message = statusMessage;
+    if (!message) {
+        options.onUnhandledError?.(options.error);
+        message = toTrimmedString(options.notificationMessage) || resolveOperationFailureNotificationMessage(options);
     }
-    options.onUnhandledError?.(options.error);
-    const notificationMessage = toTrimmedString(options.notificationMessage);
-    if (notificationMessage) {
-        options.showNotification(notificationMessage, 'error');
-        return false;
-    }
-    options.showNotification(resolveOperationFailureNotificationMessage(options), 'error');
+    options.showNotification(message, 'error');
+    markHandledOperationTask(taskId);
     return false;
 };
 

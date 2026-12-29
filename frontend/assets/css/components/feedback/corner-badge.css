@@ -3,19 +3,20 @@
 
 @layer components {
     .ui-corner-badge {
+        --status-badge-color: var(--status-red);
         position: absolute;
         top: -4px;
         inset-inline-end: -4px;
-        min-width: 16px;
-        height: 16px;
-        padding: 0 var(--space-1);
+        min-width: var(--count-badge-size);
+        height: var(--count-badge-size);
+        padding: var(--count-badge-padding);
         border-radius: var(--border-radius);
-        font-size: var(--font-size-compact);
+        font-size: var(--count-badge-font-size);
         font-weight: 600;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        background: var(--status-red);
+        background-color: var(--status-red);
         color: var(--color-white);
         pointer-events: none;
         user-select: none;
@@ -26,11 +27,11 @@
     }
 
     .ui-corner-badge--danger {
-        background: var(--status-red);
+        background-color: var(--status-red);
     }
 
     .ui-corner-badge--danger:is(button, [role='button']) {
-        background: var(--control-round-button-danger-bg);
+        background-color: var(--control-round-button-danger-bg);
         color: var(--control-round-button-foreground);
     }
 }

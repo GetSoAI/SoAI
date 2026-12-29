@@ -45,8 +45,6 @@
     }
 
     :where([data-section='prompts'], [data-page-scope='prompts']) .prompts-list-row {
-        --prompt-card-overlay-strong: 28%;
-        --prompt-card-overlay-soft: 16%;
         width: auto;
         aspect-ratio: auto;
         border: none;
@@ -57,38 +55,17 @@
         isolation: auto;
     }
 
-    .theme-dark :where([data-section='prompts'], [data-page-scope='prompts']) .prompts-list-row {
-        --prompt-card-overlay-strong: 16%;
-        --prompt-card-overlay-soft: 8%;
-    }
-
-    :where([data-section='prompts'], [data-page-scope='prompts']) .prompts-list-row::before {
-        content: none;
-    }
-
     :where([data-section='prompts'], [data-page-scope='prompts']) .prompts-list-row.is-selected {
-        --surface-collection-row-background: var(--ui-tone-green-surface-selected);
         --border-collection-row: var(--ui-tone-green-border-selected);
+        background: var(--ui-tone-green-surface-selected);
         box-shadow: none;
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
     }
 
-    :where([data-section='prompts'], [data-page-scope='prompts']) .prompts-list-row[data-prompt-color]:not(.is-selected) {
-        --surface-collection-row-background: linear-gradient(135deg, color-mix(in srgb, var(--prompt-card-overlay-accent) var(--prompt-card-overlay-strong), var(--glass-underlay-surface)), color-mix(in srgb, var(--prompt-card-overlay-accent) var(--prompt-card-overlay-soft), var(--glass-underlay-surface)));
-        --border-collection-row: color-mix(in srgb, var(--prompt-card-overlay-accent) 58%, var(--glass-border-strong));
-    }
-
-    :where([data-section='prompts'], [data-page-scope='prompts']) .prompts-list-row[data-prompt-color]:not(.is-selected):hover {
-        --surface-collection-row-background: var(--table-row-hover-background);
-    }
-
-    :where([data-section='prompts'], [data-page-scope='prompts']) .prompts-list-row:is([data-prompt-color], .is-selected) > td {
-        background: transparent;
-    }
-
-    :where([data-section='prompts'], [data-page-scope='prompts']) .prompts-list-row:is([data-prompt-color], .is-selected) {
-        background: var(--surface-collection-row-background);
+    :where([data-section='prompts'], [data-page-scope='prompts']) .prompts-list-row[data-surface-color]:not(.is-selected) {
+        --surface-row-tint: var(--ui-color-surface-tint);
+        --border-collection-row: color-mix(in srgb, var(--ui-color-surface-accent) var(--border-collection-highlight-color-strength), var(--glass-border-strong));
     }
 
     :where([data-section='prompts'], [data-page-scope='prompts']) .prompts-list-title {
@@ -106,39 +83,6 @@
         -webkit-line-clamp: 3;
         color: var(--text-secondary);
         white-space: normal;
-    }
-
-    :where([data-section='prompts'], [data-page-scope='prompts']).page-scrollable[data-view-mode='list']:has(.ui-collection-list) {
-        min-height: calc(var(--layout-content-height) + var(--layout-top-offset));
-        height: calc(var(--layout-content-height) + var(--layout-top-offset));
-        overflow: hidden;
-    }
-
-    :where([data-section='prompts'], [data-page-scope='prompts']).page-scrollable[data-view-mode='list']:has(.ui-collection-list) .page-content-area--card-grid {
-        flex: 1 1 auto;
-        min-height: 0;
-        overflow: hidden;
-        padding-bottom: calc(var(--layout-container-padding) + var(--ui-safe-area-inset-bottom));
-        scroll-padding-bottom: calc(var(--layout-container-padding) + var(--ui-safe-area-inset-bottom));
-    }
-
-    :where([data-section='prompts'], [data-page-scope='prompts']).page-scrollable[data-view-mode='list']:has(.ui-collection-list) .page-content-area--card-grid > .ui-collection-grid {
-        display: none;
-    }
-
-    :where([data-section='prompts'], [data-page-scope='prompts']).page-scrollable[data-view-mode='list']:has(.ui-collection-list) .page-content-area--card-grid > .ui-collection-list {
-        display: flex;
-    }
-
-    :where([data-section='prompts'], [data-page-scope='prompts']).page-scrollable[data-view-mode='list'] .ui-collection-list .ui-collection-list__table tbody tr {
-        position: static;
-        min-height: 0;
-        background: var(--surface-collection-row-background);
-        box-shadow: none;
-    }
-
-    :where([data-section='prompts'], [data-page-scope='prompts']).page-scrollable[data-view-mode='list'] .ui-collection-list .ui-collection-list__table tbody tr[data-action] {
-        cursor: pointer;
     }
 
     @container ui-viewport (width <= 640px) {

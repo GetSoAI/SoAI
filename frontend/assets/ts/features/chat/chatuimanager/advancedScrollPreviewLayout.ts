@@ -18,21 +18,20 @@ type ThumbRect = {
     thumbHeight: number;
 };
 
-const computeAdvancedScrollPreviewLayoutMetrics = (inputArguments: { grooveHeight: number; scrollHeight: number; clientHeight: number; isWidescreen: boolean; isNarrowViewport: boolean; hasEverBeenScrollable: boolean }): LayoutMetrics => {
+const computeAdvancedScrollPreviewLayoutMetrics = (inputArguments: { grooveHeight: number; scrollHeight: number; clientHeight: number; isWidescreen: boolean; isNarrowViewport: boolean; isPreviewVisible: boolean }): LayoutMetrics => {
     const grooveHeight = Math.max(0, inputArguments.grooveHeight);
     const scrollHeight = Math.max(0, inputArguments.scrollHeight);
     const clientHeight = Math.max(0, inputArguments.clientHeight);
     const maxScrollTop = Math.max(0, scrollHeight - clientHeight);
-    const scrollOverflowPx = Math.max(0, scrollHeight - clientHeight);
-    const minScrollOverflowPx = Math.max(MIN_SCROLL_OVERFLOW_TO_SHOW_PX, Math.round(clientHeight * MIN_SCROLL_OVERFLOW_VIEWPORT_RATIO));
+    const showOverflowPx = Math.max(MIN_SCROLL_OVERFLOW_TO_SHOW_PX, Math.round(clientHeight * MIN_SCROLL_OVERFLOW_VIEWPORT_RATIO));
 
     return {
         visibleWanted: canShowAdvancedScrollPreview({
             isWidescreen: inputArguments.isWidescreen,
             isNarrowViewport: inputArguments.isNarrowViewport,
-            isScrollable: inputArguments.hasEverBeenScrollable,
-            scrollOverflowPx,
-            minScrollOverflowPx
+            isScrollable: maxScrollTop > 1,
+            scrollOverflowPx: maxScrollTop,
+            minScrollOverflowPx: inputArguments.isPreviewVisible ? showOverflowPx - clientHeight : showOverflowPx
         }),
         grooveHeight,
         scrollHeight,

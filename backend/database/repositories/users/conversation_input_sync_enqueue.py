@@ -6,7 +6,9 @@ from __future__ import annotations
 import sqlite3
 from typing import TYPE_CHECKING
 
+from core.chat.execution_identity import execution_owns_request
 from core.errors.exceptions import ConflictError, StateError, ValidationError
+from core.model_settings.normalization import resolve_execution_model_sequence
 from core.serialization.json import serialize_json_compact_stable
 from core.serialization.json_parsing import parse_json_value
 from core.validation.integers import is_strict_int
@@ -15,7 +17,6 @@ from database.repositories.skills.snapshots import sync_capture_admitted_skills
 from database.repositories.users.chat_prompt_history import (
     build_chat_prompt_history_fingerprint,
     sync_record_chat_prompt,
-    sync_verify_chat_prompt_replay,
 )
 from database.repositories.users.conversation_attachment_pending_queue import (
     sync_queue_pending_attachment_references,
@@ -23,8 +24,15 @@ from database.repositories.users.conversation_attachment_pending_queue import (
 from database.repositories.users.conversation_input_claims import (
     attach_conversation_input_dispatch_state,
 )
+from database.repositories.users.conversation_input_execution_settings import (
+    sync_read_conversation_input_execution_settings,
+)
 from database.repositories.users.conversation_input_fingerprint import (
     build_conversation_input_content_fingerprint,
+)
+from database.repositories.users.conversation_input_replay import (
+    read_legacy_replay_settings,
+    resolve_input_replay,
 )
 from database.repositories.users.conversation_input_row_mapping import (
     format_conversation_input_row,
@@ -32,9 +40,11 @@ from database.repositories.users.conversation_input_row_mapping import (
 from database.repositories.users.conversation_input_transition_resolution import (
     read_conversation_input_by_input_id,
     read_conversation_input_by_source_key,
+    read_executing_conversation_input,
+    read_executing_conversation_input_request_id,
 )
 from database.repositories.users.conversation_stream_cancellation_state import (
-    sync_has_chat_stream_cancellation_receipt,
+    sync_has_chat_stream_cancellation_for_input,
 )
 
 if TYPE_CHECKING:
@@ -87,49 +97,6 @@ def _require_conversation_generation(
     return int(generation)
 
 
-def _resolve_idempotent_input(
-    sqlite_conn: sqlite3.Connection,
-    *,
-    conv_id: str,
-    user_id: int,
-    transport_origin: str,
-    source_key: str,
-    content_fingerprint: str,
-    prompt_history_text: str | None,
-) -> JSONDict | None:
-    existing = read_conversation_input_by_source_key(
-        sqlite_conn,
-        user_id=user_id,
-        transport_origin=transport_origin,
-        source_key=source_key,
-    )
-    if existing is None:
-        return None
-    if existing.get("conv_id") != conv_id:
-        raise ConflictError("Conversation input source key belongs to another conversation.")
-    if existing.get("content_fingerprint") != content_fingerprint:
-        raise ConflictError("Conversation input source key fingerprint conflict.")
-    existing_input_id = existing.get("input_id")
-    if not isinstance(existing_input_id, str):
-        raise StateError("Conversation input identity is invalid.")
-    stored_prompt_history_fingerprint = existing.get("prompt_history_fingerprint")
-    if stored_prompt_history_fingerprint is not None and not isinstance(
-        stored_prompt_history_fingerprint,
-        str,
-    ):
-        raise StateError("Conversation input prompt history fingerprint is invalid.")
-    sync_verify_chat_prompt_replay(
-        sqlite_conn,
-        source_input_id=existing_input_id,
-        expected_text=prompt_history_text,
-        stored_fingerprint=stored_prompt_history_fingerprint,
-    )
-    formatted = format_conversation_input_row(existing)
-    if formatted is None:
-        raise StateError("Conversation input missing after idempotent lookup.")
-    return formatted
-
-
 def _resolve_target_input_id(
     sqlite_conn: sqlite3.Connection,
     *,
@@ -137,32 +104,30 @@ def _resolve_target_input_id(
     user_id: int,
     input_type: str,
     prompt_fallback_available: bool,
+    steering_target_request_id: str | None,
 ) -> str | None:
     if input_type != "steer":
         return None
-    row = sqlite_conn.execute(
-        """
-        SELECT input_id, request_id
-        FROM webui_conversation_inputs
-        WHERE conv_id = ? AND user_id = ?
-          AND input_type IN ('prompt', 'steer')
-          AND state IN ('materializing', 'running')
-        LIMIT 1
-        """,
-        (conv_id, user_id),
-    ).fetchone()
-    if row is None or not isinstance(row[0], str) or not row[0].strip():
+    row = read_executing_conversation_input(sqlite_conn, conv_id=conv_id, user_id=user_id)
+    if (
+        row is None
+        or row.get("input_type") not in ("prompt", "steer")
+        or row.get("state") == "input_required"
+    ):
         if prompt_fallback_available:
             return None
         raise ConflictError("Steer input requires an active conversation execution.")
-    target_input_id = row[0].strip()
-    stored_request_id = row[1]
-    active_request_id = (
-        stored_request_id.strip()
-        if isinstance(stored_request_id, str) and stored_request_id.strip()
-        else f"chat_{target_input_id}"
-    )
-    if sync_has_chat_stream_cancellation_receipt(
+    active_request_id = read_executing_conversation_input_request_id(row)
+    if steering_target_request_id is not None and not execution_owns_request(
+        active_request_id, steering_target_request_id
+    ):
+        if prompt_fallback_available:
+            return None
+        raise ConflictError("The observed steer target is no longer executing.")
+    target_input_id = row.get("input_id")
+    if not isinstance(target_input_id, str):
+        raise StateError("Steer target is missing its identity.")
+    if sync_has_chat_stream_cancellation_for_input(
         sqlite_conn,
         user_id,
         conv_id,
@@ -171,6 +136,11 @@ def _resolve_target_input_id(
         if prompt_fallback_available:
             return None
         raise ConflictError("Steering is unavailable while cancellation is pending.")
+    settings = sync_read_conversation_input_execution_settings(sqlite_conn, target_input_id)
+    if len(resolve_execution_model_sequence(settings.model_settings)) > 1:
+        if prompt_fallback_available:
+            return None
+        raise ConflictError("Steering is unavailable during a model comparison.")
     return target_input_id
 
 
@@ -195,6 +165,8 @@ def sync_enqueue_conversation_input(
     accepted_at_ms: int,
     expected_input_generation: int,
     storage_root: str | None = None,
+    chat_intent_fingerprint: str | None = None,
+    steering_target_request_id: str | None = None,
 ) -> JSONDict:
     attachment_content = _parse_json_array(
         attachment_content_json,
@@ -224,17 +196,36 @@ def sync_enqueue_conversation_input(
         if prompt_history_text is None
         else build_chat_prompt_history_fingerprint(prompt_history_text)
     )
-    idempotent = _resolve_idempotent_input(
+    replay_fingerprint = content_fingerprint
+    existing = read_conversation_input_by_source_key(
+        sqlite_conn, user_id=user_id, transport_origin=transport_origin, source_key=source_key
+    )
+    if (
+        transport_origin == "chat"
+        and input_type == "prompt"
+        and existing is not None
+        and existing.get("chat_intent_fingerprint") is None
+    ):
+        replay_fingerprint = build_conversation_input_content_fingerprint(
+            input_type=input_type,
+            text=text,
+            attachment_content=attachment_content,
+            model_settings=read_legacy_replay_settings(existing, input_type),
+            source_metadata=source_metadata,
+            media_descriptors=media_descriptors,
+        )
+    idempotent = resolve_input_replay(
         sqlite_conn,
         conv_id=conv_id,
-        user_id=user_id,
-        transport_origin=transport_origin,
-        source_key=source_key,
-        content_fingerprint=content_fingerprint,
+        existing=existing,
+        client_id=client_id,
+        client_request_id=client_request_id,
+        content_fingerprint=replay_fingerprint,
         prompt_history_text=prompt_history_text,
+        chat_intent_fingerprint=chat_intent_fingerprint,
     )
     if idempotent is not None:
-        return attach_conversation_input_dispatch_state(sqlite_conn, idempotent)
+        return idempotent
     conversation_generation = _require_conversation_generation(
         sqlite_conn,
         conv_id=conv_id,
@@ -249,6 +240,7 @@ def sync_enqueue_conversation_input(
         user_id=user_id,
         input_type=input_type,
         prompt_fallback_available=fallback_model_settings_json is not None,
+        steering_target_request_id=steering_target_request_id,
     )
     stored_input_type = input_type
     stored_model_settings_json = model_settings_json
@@ -262,8 +254,8 @@ def sync_enqueue_conversation_input(
             attachment_content_json, model_settings_json, source_key, content_fingerprint,
             prompt_history_fingerprint, client_id, client_request_id,
             messaging_ingress_id, source_metadata_json, media_descriptors_json, state,
-            conversation_generation, target_input_id, accepted_at_ms, updated_at_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)
+            conversation_generation, target_input_id, accepted_at_ms, updated_at_ms, chat_intent_fingerprint
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)
         """,
         (
             input_id,
@@ -286,6 +278,7 @@ def sync_enqueue_conversation_input(
             target_input_id,
             accepted_at_ms,
             accepted_at_ms,
+            chat_intent_fingerprint,
         ),
     )
     sync_capture_admitted_skills(sqlite_conn, user_id, conv_id, input_id)

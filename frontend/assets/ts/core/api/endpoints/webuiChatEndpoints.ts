@@ -1,6 +1,8 @@
 /* SoAI - WebUI chat API endpoint factory [frontend/assets/ts/core/api/endpoints/webuiChatEndpoints.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { createPeopleEndpoints, type PeopleEndpoints } from '@core/api/endpoints/peopleChat.ts';
+import { resolveSoaiLinksWithImports } from '@core/api/endpoints/soaiLinkImports.ts';
 import type { ApiClientContext } from '@core/api/types/apiClientContext.ts';
 import { decodeNoContentResponse } from '@core/api/contracts/noContentContract.ts';
 import type { OpaqueJsonObject } from '@core/api/contracts/opaquePayload.ts';
@@ -17,7 +19,8 @@ import { createDraftEndpoints, type WebuiChatDraftEndpoints } from '@core/api/en
 import { createInputQueueEndpoints, type WebuiInputQueueEndpoints } from '@core/api/endpoints/webuiChatInputQueueEndpoints.ts';
 import { createChatPromptHistoryEndpoints, type WebuiChatPromptHistoryEndpoints } from '@core/api/endpoints/webuiChatPromptHistoryEndpoints.ts';
 import { createWebuiSkillEndpoints, type WebuiSkillEndpoints } from '@core/api/endpoints/webuiSkillEndpoints.ts';
-import { createWebuiChatPresetEndpoints, type WebuiChatPresetEndpoints } from '@core/api/endpoints/webuiChatPresetEndpoints.ts';
+import { CHAT_PRESET_CONTRACTS, type ChatPresetSectionId } from '@core/api/contracts/webuiChatPresetContracts.ts';
+import { createPresetEndpoints, type PresetEndpoints } from '@core/presets/endpoints.ts';
 import { createRagEndpoints, type WebuiRagEndpoints } from '@core/api/endpoints/webuiChatRagEndpoints.ts';
 import { decodeFileExplorerBrowseResponse } from '@core/api/contracts/fileExplorerContracts.ts';
 import type { FileExplorerListResponse, FileExplorerSearchResponse } from '@core/api/contracts/fileExplorerContractTypes.ts';
@@ -30,7 +33,6 @@ import {
     decodePdfExportAccepted,
     decodeRawResponse,
     decodeSearchConfig,
-    decodeSoaiLinkResolve,
     decodeSoaiOpen,
     decodeSoaiPreview,
     decodeSoaiRead,
@@ -56,6 +58,7 @@ import {
     type ConversationWorkspacePathConfigUpdateRequest,
     type SoaiLinkResolveRequest,
     type SoaiLinkResolveResponse,
+    type SoaiPathBrowseRequest,
     type SoaiPathOpenResponse,
     type SoaiPathOperationRequest,
     type SoaiPathPreviewResponse,
@@ -64,7 +67,7 @@ import {
 } from '@core/api/contracts/webuiChatOperationContracts.ts';
 import { decodeMessageResponse, type WebuiConversationMessageResponse } from '@core/api/contracts/webuiMessageContracts.ts';
 import { serializeMcpConfigUpdate, serializeSearchConfigUpdate, serializeWorkspacePathConfigUpdate } from '@core/api/contracts/webuiChatConfigurationSerialization.ts';
-import { serializeSoaiLinkResolveRequest, serializeSoaiPathBrowseRequest, serializeSoaiPathOperationRequest } from '@core/api/contracts/webuiSoaiPathSerialization.ts';
+import { serializeSoaiPathBrowseRequest, serializeSoaiPathOperationRequest } from '@core/api/contracts/webuiSoaiPathSerialization.ts';
 import { serializeComparisonTurnPreflight, serializeConversationJsonExport, serializeConversationPdfExportStart } from '@core/api/contracts/webuiChatOperationSerialization.ts';
 import { serializeConversationArchivedRequest, serializeConversationBatchDeleteRequest, serializeConversationCloneRequest, serializeConversationColorRequest, serializeConversationCreateRequest, serializeConversationFavoriteRequest, serializeConversationSettingsRequest, serializeConversationTitleRequest, type ConversationCloneRequest, type ConversationCreateRequest } from '@core/api/contracts/webuiConversationRequestContracts.ts';
 import { serializeMessageResubmitRequest, serializeMessageTargetMutationRequest, serializeMessageWriteRequest, type MessageResubmitRequest, type MessageTargetMutationRequest } from '@core/api/contracts/webuiMessageMutationContracts.ts';
@@ -75,7 +78,7 @@ interface WebuiChatEndpoints {
         list(): Promise<WebuiConversationResponse[]>;
         create(payload: ConversationCreateRequest, options?: RequestOptions): Promise<WebuiConversationResponse>;
         clone(id: string, payload: ConversationCloneRequest): Promise<WebuiConversationResponse>;
-        get(id: string): Promise<WebuiConversationResponse>;
+        get(id: string, options?: RequestOptions): Promise<WebuiConversationResponse>;
         delete(id: string): Promise<void>;
         batchDelete(ids: readonly string[]): Promise<ConversationBatchDeleteResponse>;
         deleteAll(): Promise<ConversationDeleteAllResponse>;
@@ -89,7 +92,7 @@ interface WebuiChatEndpoints {
         streamCancellation: WebuiConversationStreamCancellationEndpoints;
         comparisonTurns: WebuiComparisonTurnEndpoints;
         updateTitle(id: string, title: string): Promise<WebuiConversationResponse>;
-        updateSettings(id: string, settings: OpaqueJsonObject): Promise<WebuiConversationResponse>;
+        updateSettings(id: string, settings: OpaqueJsonObject, useForNewConversations?: boolean): Promise<WebuiConversationResponse>;
         updateColor(id: string, color: string | null): Promise<WebuiConversationResponse>;
         updateFavorite(id: string, isFavorite: boolean): Promise<WebuiConversationResponse>;
         updateArchived(id: string, isArchived: boolean): Promise<WebuiConversationResponse>;
@@ -99,7 +102,8 @@ interface WebuiChatEndpoints {
         agent: WebuiAgentEndpoints;
         inputQueue: WebuiInputQueueEndpoints;
         promptHistory: WebuiChatPromptHistoryEndpoints;
-        presets: WebuiChatPresetEndpoints;
+        people: PeopleEndpoints;
+        presets: PresetEndpoints<ChatPresetSectionId>;
         skills: WebuiSkillEndpoints;
         draft: WebuiChatDraftEndpoints;
         rag: WebuiRagEndpoints;
@@ -147,17 +151,12 @@ interface WebuiSoaiLinksEndpoints {
 }
 
 interface WebuiSoaiPathsEndpoints {
-    browse(id: string, payload: WebuiSoaiPathBrowseRequest, options?: RequestOptions): Promise<FileExplorerListResponse | FileExplorerSearchResponse>;
+    browse(id: string, payload: SoaiPathBrowseRequest, options?: RequestOptions): Promise<FileExplorerListResponse | FileExplorerSearchResponse>;
     preview(id: string, payload: SoaiPathOperationRequest, options?: RequestOptions): Promise<SoaiPathPreviewResponse>;
     read(id: string, payload: SoaiPathOperationRequest, options?: RequestOptions): Promise<SoaiPathReadResponse>;
     download(id: string, payload: SoaiPathOperationRequest, options?: RequestOptions): Promise<Response | { state: 'unavailable' }>;
     open(id: string, payload: SoaiPathOperationRequest, options?: RequestOptions): Promise<SoaiPathOpenResponse>;
     token(id: string, payload: SoaiPathOperationRequest, options?: RequestOptions): Promise<SoaiPathTokenResponse>;
-}
-
-interface WebuiSoaiPathBrowseRequest {
-    query: string | null;
-    limit: number;
 }
 
 interface WebuiConversationStreamStatusEndpoints {
@@ -204,7 +203,7 @@ const createWebuiChatEndpoints = (api: ApiClientContext): WebuiChatEndpoints => 
             list: (): Promise<WebuiConversationResponse[]> => loadConversationCatalog(api),
             create: async (payload, options = {}): Promise<WebuiConversationResponse> => decodeConversationResponse(await api.post('/api/v1/webui/conversations', serializeConversationCreateRequest(payload), options)),
             clone: async (id, payload): Promise<WebuiConversationResponse> => decodeConversationResponse(await api.post(paths.clone(id), serializeConversationCloneRequest(payload))),
-            get: async (id): Promise<WebuiConversationResponse> => decodeConversationResponse(await api.get(paths.base(id))),
+            get: async (id, options = {}): Promise<WebuiConversationResponse> => decodeConversationResponse(await api.get(paths.base(id), options)),
             delete: async (id): Promise<void> => {
                 decodeNoContentResponse(await api.delete(paths.base(id)), 'Conversation delete response');
             },
@@ -228,7 +227,7 @@ const createWebuiChatEndpoints = (api: ApiClientContext): WebuiChatEndpoints => 
                 streamState: async (id, assistantTurnAtMs, modelVariantIndex, options = {}): Promise<WebuiConversationMessageResponse> => decodeMessageResponse(await api.get(paths.assistantTurnStreamState(id, assistantTurnAtMs, modelVariantIndex), options), 'Assistant stream state response')
             },
             soaiLinks: {
-                resolve: async (id, payload, options = {}): Promise<SoaiLinkResolveResponse> => decodeSoaiLinkResolve(await api.post(paths.soaiLinksResolve(id), serializeSoaiLinkResolveRequest(payload), options))
+                resolve: async (id, payload, options = {}): Promise<SoaiLinkResolveResponse> => resolveSoaiLinksWithImports(api, paths.soaiLinksResolve(id), id, payload, options)
             },
             soaiPaths: {
                 browse: async (id, payload, options = {}): Promise<FileExplorerListResponse | FileExplorerSearchResponse> => {
@@ -250,7 +249,7 @@ const createWebuiChatEndpoints = (api: ApiClientContext): WebuiChatEndpoints => 
                 preflight: async (id, request): Promise<ComparisonTurnPreflightResponse> => decodeComparisonTurnPreflight(await api.post(paths.comparisonPreflight(id), serializeComparisonTurnPreflight(request)))
             },
             updateTitle: async (id, title): Promise<WebuiConversationResponse> => decodeConversationResponse(await api.patch(paths.title(id), serializeConversationTitleRequest(title))),
-            updateSettings: async (id, settings): Promise<WebuiConversationResponse> => decodeConversationResponse(await api.patch(paths.settings(id), serializeConversationSettingsRequest(settings))),
+            updateSettings: async (id, settings, useForNewConversations = true): Promise<WebuiConversationResponse> => decodeConversationResponse(await api.patch(paths.settings(id), serializeConversationSettingsRequest(settings, useForNewConversations))),
             updateColor: async (id, color): Promise<WebuiConversationResponse> => decodeConversationResponse(await api.patch(paths.color(id), serializeConversationColorRequest(color))),
             updateFavorite: async (id, isFavorite): Promise<WebuiConversationResponse> => decodeConversationResponse(await api.patch(paths.favorite(id), serializeConversationFavoriteRequest(isFavorite))),
             updateArchived: async (id, isArchived): Promise<WebuiConversationResponse> => decodeConversationResponse(await api.patch(paths.archived(id), serializeConversationArchivedRequest(isArchived))),
@@ -263,7 +262,8 @@ const createWebuiChatEndpoints = (api: ApiClientContext): WebuiChatEndpoints => 
             agent: createAgentEndpoints(api, paths),
             inputQueue: createInputQueueEndpoints(api, paths),
             promptHistory: createChatPromptHistoryEndpoints(api),
-            presets: createWebuiChatPresetEndpoints(api),
+            people: createPeopleEndpoints(api),
+            presets: createPresetEndpoints(api, '/api/v1/webui/chat/presets', CHAT_PRESET_CONTRACTS),
             skills: createWebuiSkillEndpoints(api),
             draft: createDraftEndpoints(api, paths),
             rag: createRagEndpoints(api, paths),

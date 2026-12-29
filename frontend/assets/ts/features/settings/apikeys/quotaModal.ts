@@ -1,263 +1,207 @@
 /* SoAI - Settings feature quota modal [frontend/assets/ts/features/settings/apikeys/quotaModal.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { dom } from '@core/dom/dom.ts';
-import { readTrimmedSelectValue } from '@core/dom/formValues.ts';
-import { replaceChildrenFromTrustedHtml } from '@core/dom/html.ts';
-import { requireButtonElement, requireInputElement, requireSelectElement, type ElementResolver } from '@core/dom/typedElements.ts';
-import { errorHandler } from '@core/errorHandler.ts';
+import type { ApiKeyQuotaEditorData } from '@core/api/contracts/apiKeyQuotaContracts.ts';
+import { readApiErrorDetail } from '@core/api/errorPayloads.ts';
+import { APIError } from '@core/apiError.ts';
 import { ensureError } from '@core/errors/coerce.ts';
-import { createFormChangeSurfaceTracker } from '@core/forms/formChangeSurfaceTracker.ts';
+import { setPresenceHidden } from '@core/animations/presence/public.ts';
+import { replaceChildrenFromTrustedHtml } from '@core/dom/html.ts';
+import { requireButtonElement, requireInputElement, requireSelectElement } from '@core/dom/typedElements.ts';
+import { FieldStateTracker } from '@core/forms/fieldStateTracker.ts';
 import { i18n } from '@core/i18n/index.ts';
+import { attachPendingOperationCloseGuard } from '@core/modals/closeGuard.ts';
+import { createModalBusyState } from '@core/modals/modalBusyState.ts';
 import { createModalElementResolver } from '@core/modals/modalElementResolver.ts';
 import { requireModalPresenter } from '@core/modals/modalPresenter.ts';
 import { runModalSession } from '@core/modals/modalSession.ts';
 import { modalUiSelector } from '@core/modals/uiIds.ts';
 import { createSaveController, SAVE_HEADER_PRIORITY_MODAL } from '@core/save/public.ts';
-import type { ApiKey, ApiKeyQuotaSummary } from '@core/settings/contracts.ts';
-import type { ApiKeyQuotaUpdateRequest } from '@core/api/contracts/apiKeyQuotaContracts.ts';
-import { readRuntimeFiniteNumberOrFallbackValue } from '@core/types/numberCoercionReaders.ts';
-import { setAriaBusy } from '@core/ui/controls/ariaBusy.ts';
-import { createBusyDisabledToken, getBusyDisabledToken, setBusyDisabledState } from '@core/ui/controls/busyDisabledState.ts';
+import type { ApiKey, ApiKeyQuotaMode } from '@core/settings/contracts.ts';
+import { isNonNegativeInteger } from '@core/typeGuards.ts';
+import { setControlDisabledStateForEach } from '@core/ui/controls/disabledState.ts';
+import { setFieldErrorMessage } from '@core/ui/forms/fieldError.ts';
 import { applyProgressWidths } from '@core/ui/progressWidths.ts';
 import { API_KEYS_QUOTA_MODAL_ID } from '@features/settings/apikeys/constants.ts';
 import { API_KEY_QUOTA_MODAL_BODY_CONTAINER_ID, API_KEY_QUOTA_MODAL_FOOTER_CONTAINER_ID, settingsApiKeyQuotaModalDefinition } from '@features/settings/apikeys/quotaModalDefinition.ts';
 import { buildApiKeyQuotaModalBody, buildApiKeyQuotaModalFooter, type QuotaModalUsers } from '@features/settings/apikeys/quotaModalMarkup.ts';
-import { buildQuotaUpdatePayload, coerceQuotaMode, readOptionalPositiveInt, setInputsEnabled } from '@features/settings/apikeys/quotaModalPayload.ts';
+import { buildQuotaUpdatePayload, QUOTA_LIMIT_FIELDS, quotaLimitValues, readQuotaLimit, validateQuotaDraft, type QuotaFieldError, type QuotaLimitField } from '@features/settings/apikeys/quotaModalPayload.ts';
+import { settleSettingsCapability } from '@features/settings/capabilityAvailability.ts';
 import type { ApiKeysManagerHost } from '@features/settings/apikeys/types.ts';
 
 const MODAL_ID = API_KEYS_QUOTA_MODAL_ID;
+const selector = (token: string): string => modalUiSelector(MODAL_ID, token);
 
-const fetchUserAssignment = async (host: ApiKeysManagerHost, key: ApiKey): Promise<QuotaModalUsers | null> => {
-    if (!host.api.isAdmin()) {
-        return null;
-    }
-    try {
-        const users = await host.api.listUsers();
-        return {
-            users,
-            assignedUserId: key.assignedUserId ?? null
-        };
-    } catch (fetchError) {
-        const runtimeError = ensureError(fetchError);
-        errorHandler.warn('ApiKeyQuotaModal', 'Failed to fetch users for assignment dropdown', runtimeError);
-        return null;
+const quotaError = (issue: QuotaFieldError, maximum: number): string => {
+    switch (issue) {
+        case 'number':
+        case 'pair':
+            return i18n.t('settings.apiKeys.quota.notifications.validationError');
+        case 'maximum':
+            return i18n.t('settings.apiKeys.quota.errors.hourlyMaximum', { maximum: i18n.formatNumber(maximum) });
+        case 'order':
+            return i18n.t('settings.apiKeys.quota.errors.windowOrder');
     }
 };
 
-const showApiKeyQuotaModal = async (host: ApiKeysManagerHost, key: ApiKey, summary: ApiKeyQuotaSummary): Promise<ApiKeyQuotaSummary | null> => {
-    const presenter = requireModalPresenter();
-    const userAssignment = await fetchUserAssignment(host, key);
+const fetchUserAssignment = async (host: ApiKeysManagerHost, summary: ApiKeyQuotaEditorData): Promise<QuotaModalUsers | null> => {
+    if (!host.api.isAdmin()) return null;
+    const result = await settleSettingsCapability(host.api.listUsers);
+    if (result.error) host.notifications.feedback.handle(result.error, 'API key assignment options');
+    return result.succeeded && result.value ? { users: result.value, assignedUserId: summary.assignedUserId } : null;
+};
 
-    return await runModalSession<ApiKeyQuotaSummary | null>({
+const showApiKeyQuotaModal = async (host: ApiKeysManagerHost, key: ApiKey, summary: ApiKeyQuotaEditorData): Promise<boolean> => {
+    const presenter = requireModalPresenter();
+    const userAssignment = await fetchUserAssignment(host, summary);
+    return await runModalSession<boolean>({
         owner: host.owner,
         presenter,
         modalId: MODAL_ID,
-        onAlreadyOpen: 'replace',
-        initialResult: null,
-        initialize: ({ modal, signal, setResult, close }): { dispose: () => void } => {
-            const title = i18n.t('settings.apiKeys.quota.modal.title');
-            const body = buildApiKeyQuotaModalBody(host, key, summary, MODAL_ID, userAssignment);
-            const footer = buildApiKeyQuotaModalFooter(host, MODAL_ID);
-            modal.classList.add('api-key-quota-modal');
-            modal.setAttribute('aria-label', title);
+        onAlreadyOpen: 'error',
+        initialResult: false,
+        initialize: ({ modal, signal, setResult, close }) => {
             modal.dataset['keyId'] = summary.keyId;
-            const resolver: ElementResolver = createModalElementResolver(modal, 'Settings API key quota modal');
-            const bodyContainer = resolver.requireHTMLElement(`#${API_KEY_QUOTA_MODAL_BODY_CONTAINER_ID}`);
-            const footerContainer = resolver.requireHTMLElement(`#${API_KEY_QUOTA_MODAL_FOOTER_CONTAINER_ID}`);
-            replaceChildrenFromTrustedHtml({ element: bodyContainer, html: body });
-            replaceChildrenFromTrustedHtml({ element: footerContainer, html: footer });
+            const resolver = createModalElementResolver(modal, 'Settings API key quota modal');
+            const body = resolver.requireHTMLElement(`#${API_KEY_QUOTA_MODAL_BODY_CONTAINER_ID}`);
+            const footer = resolver.requireHTMLElement(`#${API_KEY_QUOTA_MODAL_FOOTER_CONTAINER_ID}`);
+            replaceChildrenFromTrustedHtml({ element: body, html: buildApiKeyQuotaModalBody(host, key, summary, MODAL_ID, userAssignment) });
+            replaceChildrenFromTrustedHtml({ element: footer, html: buildApiKeyQuotaModalFooter(MODAL_ID) });
+            const mode = requireSelectElement(resolver, selector('mode'), 'Quota mode', modal);
+            const assignment = userAssignment ? requireSelectElement(resolver, selector('assigned-user'), 'Quota assigned user', modal) : null;
+            const saveButton = requireButtonElement(resolver, selector('save'), 'Quota save', modal);
+            const limits = resolver.requireHTMLElement(selector('limits'));
+            const notice = resolver.requireHTMLElement(selector('save-notice'));
+            const fields = QUOTA_LIMIT_FIELDS.map((token) => ({
+                token,
+                input: requireInputElement(resolver, selector(token), 'Quota limit', modal),
+                error: resolver.requireHTMLElement(selector(`${token}-error`))
+            }));
+            const inputs = fields.map(({ input }) => input);
+            const busy = createModalBusyState(modal, { controls: [mode, ...inputs, ...(assignment ? [assignment] : [])].map((element) => ({ element })) });
+            const baseline = quotaLimitValues(summary.config);
+            let assignedUserId = summary.assignedUserId;
+            let maximum = summary.maxHourlyWindowHours;
+            let uncertain = false;
 
-            const modeSelectElement = requireSelectElement(resolver, modalUiSelector(MODAL_ID, 'mode'), 'ApiKeyQuotaModal mode select', modal);
-            const assignedUserSelectElement = userAssignment ? requireSelectElement(resolver, modalUiSelector(MODAL_ID, 'assigned-user'), 'ApiKeyQuotaModal assigned user select', modal) : null;
-            const saveButtonElement = requireButtonElement(resolver, modalUiSelector(MODAL_ID, 'save'), 'ApiKeyQuotaModal save button', modal);
-            const hourlyLimitInput = requireInputElement(resolver, modalUiSelector(MODAL_ID, 'hourly-limit'), 'ApiKeyQuotaModal hourly limit input', modal);
-            const hourlyWindowInput = requireInputElement(resolver, modalUiSelector(MODAL_ID, 'hourly-window'), 'ApiKeyQuotaModal hourly window input', modal);
-            const dailyLimitInput = requireInputElement(resolver, modalUiSelector(MODAL_ID, 'daily-limit'), 'ApiKeyQuotaModal daily limit input', modal);
-            const weeklyLimitInput = requireInputElement(resolver, modalUiSelector(MODAL_ID, 'weekly-limit'), 'ApiKeyQuotaModal weekly limit input', modal);
-            const monthlyLimitInput = requireInputElement(resolver, modalUiSelector(MODAL_ID, 'monthly-limit'), 'ApiKeyQuotaModal monthly limit input', modal);
-            const windowInputs: HTMLInputElement[] = [hourlyLimitInput, hourlyWindowInput, dailyLimitInput, weeklyLimitInput, monthlyLimitInput];
-            const limitSettingItems = dom.resolveAll('.api-key-quota-modal .settings-group .setting-item:not(.full-width)', modal).filter((element): element is HTMLElement => element instanceof HTMLElement);
-            const changeSurfaces = createFormChangeSurfaceTracker(modal);
-            const baselineAssignedUserId = userAssignment?.assignedUserId ?? null;
-            const getSelectedUserId = (): number | null => {
-                if (!assignedUserSelectElement) {
-                    return null;
-                }
-                const parsed = readRuntimeFiniteNumberOrFallbackValue(readTrimmedSelectValue(assignedUserSelectElement), null);
-                return parsed !== null && parsed > 0 ? Math.trunc(parsed) : null;
+            const readDraft = () => {
+                const value = mode.value;
+                const quotaMode: ApiKeyQuotaMode | null = value === 'none' || value === 'tokens' || value === 'requests' ? value : null;
+                const selectedUserId = assignment ? (assignment.value === '' ? null : Number(assignment.value)) : assignedUserId;
+                const values = { ...baseline };
+                for (const { token, input } of fields) values[token] = readQuotaLimit(input);
+                const quotaChanged = quotaMode !== summary.config.mode || (quotaMode !== 'none' && fields.some(({ token }) => values[token] !== baseline[token]));
+                const issues = quotaMode && quotaChanged ? validateQuotaDraft(quotaMode, values, maximum) : new Map<QuotaLimitField, QuotaFieldError>();
+                const validAssignment = selectedUserId === null || (Number.isSafeInteger(selectedUserId) && selectedUserId > 0);
+                return { quotaMode, selectedUserId, values, quotaChanged, issues, valid: quotaMode !== null && issues.size === 0 && validAssignment && !uncertain, assignmentChanged: selectedUserId !== assignedUserId };
             };
-            const hasAssignmentChanged = (): boolean => {
-                if (!assignedUserSelectElement) {
-                    return false;
-                }
-                return getSelectedUserId() !== baselineAssignedUserId;
-            };
-            const baselinePayloadKey = (() => {
-                try {
-                    return JSON.stringify(
-                        buildQuotaUpdatePayload(summary.config.mode, {
-                            hourlyLimit: summary.config.hourly?.limitUnits ?? null,
-                            hourlyWindowHours: summary.config.hourly?.windowHours ?? null,
-                            dailyLimit: summary.config.daily?.limitUnits ?? null,
-                            weeklyLimit: summary.config.weekly?.limitUnits ?? null,
-                            monthlyLimit: summary.config.monthly?.limitUnits ?? null
-                        })
-                    );
-                } catch (baselineError) {
-                    const runtimeError = ensureError(baselineError);
-                    errorHandler.warn('ApiKeyQuotaModal', 'Failed to build baseline payload key', runtimeError);
-                    return '';
-                }
-            })();
-            const buildPayloadFromForm = (): ApiKeyQuotaUpdateRequest => {
-                const mode = coerceQuotaMode(modeSelectElement.value);
-                if (mode === 'none') {
-                    return { mode };
-                }
-                return buildQuotaUpdatePayload(mode, {
-                    hourlyLimit: readOptionalPositiveInt(hourlyLimitInput),
-                    hourlyWindowHours: readOptionalPositiveInt(hourlyWindowInput),
-                    dailyLimit: readOptionalPositiveInt(dailyLimitInput),
-                    weeklyLimit: readOptionalPositiveInt(weeklyLimitInput),
-                    monthlyLimit: readOptionalPositiveInt(monthlyLimitInput)
-                });
-            };
-            const computeFormState = (): { hasChanges: boolean; isValid: boolean } => {
-                try {
-                    const payloadKey = JSON.stringify(buildPayloadFromForm());
-                    const quotaChanged = payloadKey !== baselinePayloadKey;
-                    const assignmentChanged = hasAssignmentChanged();
-                    return { hasChanges: quotaChanged || assignmentChanged, isValid: true };
-                } catch (formStateError) {
-                    const runtimeError = ensureError(formStateError);
-                    errorHandler.warn('ApiKeyQuotaModal', 'Failed to compute form state', runtimeError);
-                    return { hasChanges: true, isValid: false };
+            const changeSurfaces = new FieldStateTracker({
+                getElement: (token) => (token === 'mode' ? mode : token === 'assigned-user' ? assignment : (fields.find((field) => field.token === token)?.input ?? null))
+            });
+            const sync = (): void => {
+                const draft = readDraft();
+                changeSurfaces.setModified('mode', draft.quotaMode !== summary.config.mode);
+                changeSurfaces.setModified('assigned-user', draft.assignmentChanged);
+                for (const { token, input, error } of fields) {
+                    const issue = draft.issues.get(token);
+                    const message = issue ? quotaError(issue, maximum) : null;
+                    changeSurfaces.setModified(token, draft.quotaMode !== 'none' && draft.values[token] !== baseline[token]);
+                    changeSurfaces.setInvalid(token, message);
+                    setFieldErrorMessage(input, error, message);
                 }
             };
-
-            const applyModeState = (): void => {
-                const mode = coerceQuotaMode(modeSelectElement.value);
-                setInputsEnabled(windowInputs, mode !== 'none');
-                limitSettingItems.forEach((item) => {
-                    item.classList.toggle('u-hidden', mode === 'none');
-                });
-                changeSurfaces.sync();
-                save.notifyChanged();
-            };
-            const setQuotaControlsSaving = (saving: boolean): void => {
-                const targets: Array<HTMLInputElement | HTMLSelectElement> = [modeSelectElement, ...windowInputs];
-                if (assignedUserSelectElement) {
-                    targets.push(assignedUserSelectElement);
-                }
-                for (const target of targets) {
-                    if (saving) {
-                        setBusyDisabledState(target, { isBusy: true, reuseExistingToken: true, createToken: createBusyDisabledToken, spinner: 'none' });
-                        continue;
-                    }
-                    const token = getBusyDisabledToken(target);
-                    if (token) {
-                        setBusyDisabledState(target, { isBusy: false, token });
-                    }
-                }
-                if (!saving) {
-                    applyModeState();
-                }
-                save.notifyChanged();
-            };
-
-            const performSave = async (): Promise<void> => {
-                const { hasChanges, isValid } = computeFormState();
-                if (!hasChanges || !isValid) {
-                    return;
-                }
-                const payload = (() => {
-                    try {
-                        return buildPayloadFromForm();
-                    } catch (payloadError) {
-                        const runtimeError = ensureError(payloadError);
-                        errorHandler.warn('ApiKeyQuotaModal', 'Failed to build quota payload from form', runtimeError);
-                        host.notifications.feedback.show(i18n.t('settings.apiKeys.quota.notifications.validationError'), 'warning');
-                        return null;
-                    }
-                })();
-                if (!payload) {
-                    save.notifyChanged();
-                    return;
-                }
-                const assignmentChanged = hasAssignmentChanged();
-                const selectedUserId = getSelectedUserId();
-                const quotaPayloadKey = JSON.stringify(payload);
-                const quotaChanged = quotaPayloadKey !== baselinePayloadKey;
-                try {
-                    await host.execution.runWithBoundary('settings:updateApiKeyQuota', async () => {
-                        let nextSummary = summary;
-                        if (assignmentChanged) {
-                            if (selectedUserId !== null) {
-                                await host.api.assignApiKeyToUser(summary.keyId, selectedUserId);
-                            } else {
-                                await host.api.unassignApiKeyFromUser(summary.keyId);
-                            }
-                        }
-                        if (quotaChanged) {
-                            nextSummary = await host.api.updateApiKeyQuota(summary.keyId, payload);
-                        }
-                        setResult(nextSummary);
-                        host.notifications.feedback.show(i18n.t('settings.apiKeys.quota.notifications.updateSuccess'), 'success');
-                        close('confirm');
-                    });
-                } catch (saveError) {
-                    const runtimeError = ensureError(saveError);
-                    errorHandler.warn('ApiKeyQuotaModal', 'Quota save boundary failed', runtimeError);
-                    throw runtimeError;
-                }
+            const applyMode = (): void => {
+                const unlimited = mode.value === 'none';
+                setPresenceHidden(limits, unlimited, { animate: false });
+                setControlDisabledStateForEach(inputs, unlimited);
+                sync();
             };
 
             const save = createSaveController({
                 owner: host.owner,
+                isCurrent: () => !signal.aborted,
                 headerContextId: `${MODAL_ID}:${summary.keyId}`,
                 headerPriority: SAVE_HEADER_PRIORITY_MODAL,
-                requestContextLabel: 'ApiKeyQuotaModal save',
+                requestContextLabel: 'API key quota save',
                 units: [
                     {
                         id: 'api-key-quota',
-                        hasChanges: () => computeFormState().hasChanges,
-                        isValid: () => computeFormState().isValid,
-                        save: async () => performSave()
+                        hasChanges: () => {
+                            const draft = readDraft();
+                            return draft.quotaChanged || draft.assignmentChanged;
+                        },
+                        isValid: () => readDraft().valid,
+                        save: async () => {
+                            const draft = readDraft();
+                            if (!draft.valid || draft.quotaMode === null) return { type: 'stop' };
+                            const payload = draft.quotaChanged ? buildQuotaUpdatePayload(draft.quotaMode, draft.values) : null;
+                            let assignmentSaved = false;
+                            try {
+                                if (draft.assignmentChanged) {
+                                    if (draft.selectedUserId === null) await host.api.unassignApiKeyFromUser(summary.keyId);
+                                    else await host.api.assignApiKeyToUser(summary.keyId, draft.selectedUserId);
+                                    assignedUserId = draft.selectedUserId;
+                                    assignmentSaved = true;
+                                    setResult(true);
+                                }
+                                if (signal.aborted) return { type: 'stop' };
+                                if (payload) await host.api.updateApiKeyQuota(summary.keyId, payload);
+                                setResult(true);
+                                return undefined;
+                            } catch (error) {
+                                if (signal.aborted) return { type: 'stop' };
+                                const status = error instanceof APIError ? error.status : null;
+                                uncertain = status === null || status === 408 || status >= 500;
+                                if (uncertain) setResult(true);
+                                const nextMaximum = readApiErrorDetail(error, 'maximum');
+                                if (readApiErrorDetail(error, 'reason') === 'hourly_window_exceeds_maximum' && isNonNegativeInteger(nextMaximum)) {
+                                    maximum = nextMaximum;
+                                } else if (!uncertain && !assignmentSaved) {
+                                    host.notifications.feedback.handle(ensureError(error), 'API key quota save');
+                                }
+                                if (uncertain || assignmentSaved) {
+                                    notice.textContent = uncertain ? i18n.t('settings.apiKeys.quota.errors.saveUnconfirmed') : i18n.t('settings.apiKeys.quota.errors.assignmentSaved');
+                                    setPresenceHidden(notice, false);
+                                }
+                                return { type: 'stop' };
+                            }
+                        }
                     }
-                ]
+                ],
+                onSaveComplete: () => {
+                    host.notifications.feedback.show(i18n.t('settings.apiKeys.quota.notifications.updateSuccess'), 'success');
+                    close('confirm');
+                }
             });
-
-            setAriaBusy(modal, false);
-            setQuotaControlsSaving(false);
+            const detachPending = attachPendingOperationCloseGuard({ modal, presenter, isPending: save.isSaving });
+            applyMode();
+            modal.addEventListener('input', sync, { signal });
+            modal.addEventListener('change', sync, { signal });
+            mode.addEventListener('change', applyMode, { signal });
             save.attach({
-                resolveSaveButtons: () => [saveButtonElement],
-                onBusyChange: (busy: boolean) => setQuotaControlsSaving(busy),
+                resolveSaveButtons: () => [saveButton],
+                onBusyChange: (saving) => {
+                    busy.setBusy(saving);
+                    if (!saving) applyMode();
+                },
                 busyRoots: [modal],
                 autoNotifyRoot: modal
             });
-            changeSurfaces.captureBaseline();
-            applyProgressWidths(modal, (element: Element, property: string, value: string | null): void => host.view.pageDom.updateStyle(element, property, value));
-            const syncChangeSurfaces = (): void => {
-                changeSurfaces.sync();
-            };
-            modeSelectElement.addEventListener('change', applyModeState, { signal });
-            modal.addEventListener('input', syncChangeSurfaces, { signal });
-            modal.addEventListener('change', syncChangeSurfaces, { signal });
-            applyModeState();
+            applyProgressWidths(modal, (element, property, value) => host.view.pageDom.updateStyle(element, property, value));
 
-            const dispose = (): void => {
-                setAriaBusy(modal, false);
-                setQuotaControlsSaving(false);
-                changeSurfaces.clear();
-                save.dispose();
-                bodyContainer.textContent = '';
-                footerContainer.textContent = '';
-                delete modal.dataset['keyId'];
+            return {
+                dispose: () => {
+                    detachPending();
+                    save.dispose();
+                    busy.setBusy(false);
+                    changeSurfaces.clearAll();
+                    body.textContent = '';
+                    footer.textContent = '';
+                    delete modal.dataset['keyId'];
+                }
             };
-
-            return { dispose };
         }
     });
 };
+
 export { settingsApiKeyQuotaModalDefinition, showApiKeyQuotaModal };

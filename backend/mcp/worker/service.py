@@ -66,6 +66,7 @@ class MCPWorker:
         self.task_registry = deps.task_registry
         self.storage = deps.storage
         self.mcp_search = deps.mcp_search
+        self.http_client = deps.http_client
         self.cancellation_history = deps.cancellation_history
         self.cancellation_event_bus = deps.cancellation_event_bus
         self.token_collection = deps.token_collection

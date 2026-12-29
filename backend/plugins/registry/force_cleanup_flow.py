@@ -16,6 +16,7 @@ from plugins.actions.backend_lifecycle_stop import stop_plugin_if_running
 from plugins.filesystem.managed_models import remove_plugin_managed_models
 from plugins.filesystem.runtime_artifacts import remove_plugin_backend_installation
 from plugins.manager.artifacts import purge_plugin_from_memory
+from plugins.manager.windows_guest import retire_orphaned_guest
 from plugins.registry.force_cleanup_steps import (
     execute_force_cleanup_step,
     perform_force_cleanup_file_removal,
@@ -109,6 +110,8 @@ async def run_force_cleanup_steps(
         "Forced cleanup initiated.",
         context,
     )
+
+    await retire_orphaned_guest(plugin_name, context)
 
     async def purge_models_step() -> None:
         _ = await self.dependencies.models.model_database_purge_service.purge_models_for_plugin(

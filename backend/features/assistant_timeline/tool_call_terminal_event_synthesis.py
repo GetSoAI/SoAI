@@ -10,6 +10,10 @@ from core.assistant_timeline.tool_event_payload_contract import (
 )
 from core.errors.exceptions import ValidationError
 from core.timing.epoch import epoch_ms
+from core.tool_calls.active_owned_tool_call import (
+    TOOL_CALLS_WITH_OWNED_SETTLEMENT,
+    should_preserve_active_owned_tool_call,
+)
 from core.tool_calls.owner_task_reconciliation import (
     ToolCallOwnerTaskTerminalReconciliation,
     reconcile_tool_call_owner_task_terminal_states,
@@ -38,9 +42,6 @@ from features.assistant_timeline.tool_call_terminal_payload_inputs import (
 from features.assistant_timeline.tool_call_terminal_persistence import (
     finalize_persisted_tool_call_if_unfinished,
     resolve_persisted_tool_call,
-)
-from features.assistant_timeline.tool_call_terminal_preservation import (
-    should_preserve_active_owned_tool_call,
 )
 from features.assistant_timeline.tool_call_terminal_runtime_snapshot import (
     resolve_terminal_tool_call_runtime_snapshot,
@@ -140,9 +141,13 @@ async def synthesize_terminal_tool_call_events(
                     and is_active_tool_call_status(existing_status)
                 ):
                     continue
-                if preserve_active_owned_tool_calls and should_preserve_active_owned_tool_call(
-                    existing,
-                ):
+                if (
+                    preserve_active_owned_tool_calls
+                    or (
+                        isinstance(existing_tool_name, str)
+                        and existing_tool_name.strip() in TOOL_CALLS_WITH_OWNED_SETTLEMENT
+                    )
+                ) and should_preserve_active_owned_tool_call(existing):
                     runtime.post_terminal_tool_call_ids.add(call_id)
                     continue
             resolved_status = normalized_status

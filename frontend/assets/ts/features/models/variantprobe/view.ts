@@ -28,8 +28,11 @@ export const getVariantCombinedFitValue = (variant: ModelVariantResponse | null)
     return variant ? { found: true, value: variant.vramRamFit } : { found: false, value: null };
 };
 
+const fitsWithoutFullVram = (variant: ModelVariantResponse): boolean => variant.hardwareCompatibility === 'cpu_gpu' && variant.runnable === true && variant.vramFit === false && variant.vramRamFit === true;
+
 export const getVariantAdvisoryTone = (variant: ModelVariantResponse | null): string => {
     if (!variant) return 'variant-check-advisory--neutral';
+    if (variant.diskFit !== false && fitsWithoutFullVram(variant)) return 'variant-check-advisory--neutral';
     const combined = getVariantCombinedFitValue(variant);
     const runnable = variant.runnable;
     const vramFit = variant.vramFit;
@@ -204,11 +207,13 @@ export const buildVariantCheckEntry = (variant: ModelVariantResponse | null, ind
     const fitBadges = [buildVariantFitBadge(context, 'disk', diskFit), buildVariantFitBadge(context, 'vram', vramFit), combinedFit.found ? buildVariantFitBadge(context, 'vram-ram', combinedFit.value) : '', buildVariantRunnableBadge(context, runnable), buildVariantTimingBadge(context, 'download', resolveVariantSpeedTestDisplay(context, networkSpeedTest), networkSpeedTest), buildVariantTimingBadge(context, 'load', resolveVariantSpeedTestDisplay(context, speedTest), speedTest)].filter(Boolean);
     const fitHtml = fitBadges.length ? `<div class="variant-check-badges">${fitBadges.join('')}</div>` : '';
 
+    const cpuFit = fitsWithoutFullVram(variant);
     const summaries: string[] = [];
     summaries.push(resolveFitLabelText('disk', resolveFitState(diskFit)));
+    if (cpuFit) summaries.push(resolveFitLabelText('vram', resolveFitState(vramFit)));
     if (combinedFit.found) summaries.push(resolveFitLabelText('vram-ram', resolveFitState(combinedFit.value)));
     summaries.push(runnable === true ? i18n.t('models.modal.addModel.variantCheck.runnableTrue') : runnable === false ? i18n.t('models.modal.addModel.variantCheck.runnableFalse') : i18n.t('models.modal.addModel.variantCheck.runnableUnknown'));
-    const variantAdvisory = variant.advisory;
+    const variantAdvisory = cpuFit ? null : variant.advisory;
     const advisoryText = (isString(variantAdvisory) && variantAdvisory.trim()) || summaries.join(' • ') || i18n.t('models.modal.addModel.variantCheck.title');
 
     const hardwareCompatibility = variant.hardwareCompatibility;
@@ -230,7 +235,7 @@ export const buildVariantCheckEntry = (variant: ModelVariantResponse | null, ind
             segments.push(`<span class="variant-check-remaining">${escape(i18n.t('models.modal.addModel.variantCheck.diskRemaining', { value: diskRem }))}</span>`);
         }
     }
-    if (compLabel) segments.push(`<span class="variant-check-compatibility">${escape(i18n.t('models.modal.addModel.variantCheck.hardwareCompatibility.label'))}: ${escape(compLabel)}.</span>`);
+    if (compLabel) segments.push(`<span class="variant-check-compatibility">${escape(i18n.t('models.modal.addModel.variantCheck.hardwareCompatibility.label'))}: ${escape(compLabel)}</span>`);
     if (conclusion) {
         const icon = tone === 'variant-check-advisory--ok' ? '✓' : '×';
         segments.push(`<span class="variant-check-conclusion"><span class="variant-check-conclusion-icon" aria-hidden="true">${icon}</span><strong>${escape(conclusion)}</strong></span>`);
@@ -238,10 +243,8 @@ export const buildVariantCheckEntry = (variant: ModelVariantResponse | null, ind
 
     let advisoryHtml = '';
     if (segments.length) {
-        const advisoryIconMarkup = buildVariantBadgeIcon(context, 'model-default', 48);
-        const icon = advisoryIconMarkup ? `<span class="variant-check-advisory-icon" aria-hidden="true">${advisoryIconMarkup}</span>` : '';
         const content = segments.map((entry, index) => (index < segments.length - 1 ? `- ${entry}` : entry)).join('<br>');
-        advisoryHtml = `<div class="variant-check-advisory ${tone}"><div class="variant-check-advisory-content"><div class="variant-check-advisory-header">${escape(i18n.t('models.modal.addModel.variantCheck.reportHeader'))}</div>${content}</div>${icon}</div>`;
+        advisoryHtml = `<div class="variant-check-advisory ${tone}" data-presence data-presence-atomic><div class="variant-check-advisory-content"><div class="variant-check-advisory-header">${escape(i18n.t('models.modal.addModel.variantCheck.reportHeader'))}</div>${content}</div></div>`;
     }
 
     const entryClass = Number.isInteger(context.selectedIndex) && index === context.selectedIndex ? 'variant-check-entry variant-check-entry--selected' : 'variant-check-entry';

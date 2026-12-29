@@ -4,10 +4,11 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
+from core.openai.responses_commentary import ResponsesCommentary
 from core.openai.stream_transcript.transcript import OpenAIStreamTranscript
 from core.timing.epoch import epoch_ms
 from features.assistant_timeline.models import AssistantTimelineRuntime
@@ -33,6 +34,20 @@ __all__ = (
 
 
 @dataclass(slots=True)
+class CommentaryPhaseState:
+    item_id: str
+    phase_id: str
+    started_at_ms: int
+    parts: list[str] = field(default_factory=list[str])
+    characters: int = 0
+    published_characters: int = 0
+    last_emit_ms: int = 0
+    sequence_index: int | None = None
+    anchor_position: int | None = None
+    prefix_resolved: bool = False
+
+
+@dataclass(slots=True)
 class ThinkingPhaseState:
     message_identity: str
     phase_index: int = 0
@@ -46,6 +61,10 @@ class ThinkingPhaseState:
     active_started_at_ms: int | None = None
     active_last_emitted_chars: int = 0
     active_committed_preface_text: str | None = None
+    commentary: CommentaryPhaseState | None = None
+    deferred_commentary: list[ResponsesCommentary] = field(
+        default_factory=list[ResponsesCommentary]
+    )
 
 
 def coerce_thinking_call_id(value: JSONValue) -> str:
@@ -66,7 +85,6 @@ def ensure_active_thinking_phase(
     stream_transcript: OpenAIStreamTranscript,
     thinking_phases: list[JSONDict],
     thinking_state: ThinkingPhaseState,
-    thinking_text: str,
     end_cursor: int,
 ) -> tuple[str, int, str, str | None, int | None, int] | None:
     if thinking_state.active_sequence_index is not None:
@@ -90,7 +108,7 @@ def ensure_active_thinking_phase(
     if end_cursor <= start_cursor:
         return None
     if not normalize_thinking_phase_text_for_rendering(
-        thinking_text[start_cursor:end_cursor],
+        stream_transcript.get_thinking_text_range(start_cursor, end_cursor),
     ).strip():
         return None
     anchor = resolve_new_thinking_phase_anchor(
@@ -123,20 +141,18 @@ def resolve_active_thinking_phase_identity(
     stream_transcript: OpenAIStreamTranscript,
     thinking_phases: list[JSONDict],
     thinking_state: ThinkingPhaseState,
-    thinking_text: str,
     end_cursor: int,
     operation: str,
 ) -> tuple[str, int, str, str | None, int | None, int] | None:
     if end_cursor < 0:
         raise ValidationError(f"{operation} requires end_cursor >= 0.")
-    if end_cursor > len(thinking_text):
+    if end_cursor > stream_transcript.get_thinking_char_count():
         raise ValidationError(f"{operation} requires end_cursor within thinking text bounds.")
     return ensure_active_thinking_phase(
         runtime=runtime,
         stream_transcript=stream_transcript,
         thinking_phases=thinking_phases,
         thinking_state=thinking_state,
-        thinking_text=thinking_text,
         end_cursor=end_cursor,
     )
 
@@ -147,7 +163,6 @@ def require_active_thinking_phase_identity(
     stream_transcript: OpenAIStreamTranscript,
     thinking_phases: list[JSONDict],
     thinking_state: ThinkingPhaseState,
-    thinking_text: str,
     end_cursor: int,
     operation: str,
     error_message: str,
@@ -157,7 +172,6 @@ def require_active_thinking_phase_identity(
         stream_transcript,
         thinking_phases,
         thinking_state,
-        thinking_text,
         end_cursor,
         operation,
     )
@@ -190,12 +204,12 @@ async def advance_thinking_phase_cursor(
     ) = None,
     allow_existing_visible_phase: bool = False,
 ) -> None:
-    thinking_text = stream_transcript.get_thinking_text()
+    thinking_chars = stream_transcript.get_thinking_char_count()
     if boundary < 0:
         raise ValidationError("Thinking phase cursor boundary must be non-negative.")
-    if boundary > len(thinking_text):
+    if boundary > thinking_chars:
         raise ValidationError("Thinking phase cursor boundary exceeds transcript length.")
-    normalized_boundary = min(len(thinking_text), max(0, runtime.thinking_phase_cursor, boundary))
+    normalized_boundary = min(thinking_chars, max(0, runtime.thinking_phase_cursor, boundary))
     active_sequence_index = thinking_state.active_sequence_index
     if active_sequence_index is None:
         runtime.thinking_phase_cursor = normalized_boundary
@@ -214,7 +228,7 @@ async def advance_thinking_phase_cursor(
         raise ValidationError("Thinking phase state is invalid (missing started_at_ms).")
     if normalized_boundary > active_start_cursor:
         phase_text_for_emit = normalize_thinking_phase_text_for_rendering(
-            thinking_text[active_start_cursor:normalized_boundary],
+            stream_transcript.get_thinking_text_range(active_start_cursor, normalized_boundary),
         )
         if phase_text_for_emit.strip():
             if on_visible_active_phase is None and not allow_existing_visible_phase:

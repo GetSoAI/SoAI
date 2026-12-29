@@ -1,20 +1,26 @@
 /* SoAI - Chat feature message rendering [frontend/assets/ts/features/chat/message/view.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { isNumber, isString } from '@core/typeGuards.ts';
+import { prepareStreamingMarkdown, type StreamingMarkdownPresentationOptions } from '@core/richtextrenderer/streamingMarkdownPresentation.ts';
+import { isNumber } from '@core/typeGuards.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { formatMessageTimestamp, renderMessageActions } from '@features/chat/message/messageActionMarkup.ts';
+import { renderAttachmentCards } from '@features/chat/message/messageview/attachmentSummaryCards.ts';
+import { fileCard } from '@features/chat/chatuimanager/peopleAttachments.ts';
+import { uiAttr, uiHtml, uiText } from '@core/security/uiHtml.ts';
+import { formatMessageTimestamp, renderMessageActions, renderPeopleMessageActions } from '@features/chat/message/messageActionMarkup.ts';
 import { type MessageSegment, type ChatMessage } from '@features/chat/message/messageSegments.ts';
 import { CHAT_ICON_SIZE_XS } from '@features/chat/chatConstants.ts';
 import { renderIconSlot } from '@core/ui/icons/view.ts';
 import { toTrustedUiHtml, type TrustedHtml } from '@core/security/public.ts';
 import { isThinkingRenderSegment } from '@features/chat/message/messageSegmentTypes.ts';
 import { renderMessageError } from '@features/chat/message/messageview/renderCallDetails.ts';
-import { renderMessageFeedback } from '@features/chat/message/messageview/renderMessageFeedback.ts';
+import { renderInputFailureFeedback, renderMessageFeedback } from '@features/chat/message/messageview/renderMessageFeedback.ts';
+import type { ConversationInputFailure } from '@core/api/contracts/chatQueueDraftContracts.ts';
 import { renderMarkdownContent } from '@features/chat/message/messageview/renderMarkdown.ts';
 import { resolveShouldCacheSettledAssistantBody } from '@features/chat/message/messageview/assistantBodyCachePolicy.ts';
 import { renderSegments, renderTimelineMarkup } from '@features/chat/message/messageview/effects.ts';
-import type { ActivityWidgetVisibility } from '@features/chat/toolactivity/generatedImagePresentation.ts';
+import type { TimelineImageRenderer } from '@features/chat/message/messageTimelineRenderItems.ts';
+import { renderAssistantGeneratedImageWidget } from '@features/chat/message/messageview/assistantGeneratedImageWidget.ts';
 import { renderAssistantActivityWidgets } from '@features/chat/message/messageview/assistantActivityWidgets.ts';
 import { createRenderFailurePresenter } from '@features/chat/message/messageview/renderFailurePresentation.ts';
 import { createMainThreadChatMessageRenderHost } from '@features/chat/message/messageview/renderHost.ts';
@@ -24,16 +30,21 @@ import { renderMessageHeaderRoleMarkup } from '@features/chat/message/messagevie
 import { renderMessageTextContent } from '@features/chat/message/messageview/renderMessageTextContent.ts';
 import type { ChatMessageRenderHost, MessageRenderOptions, RenderedMessageTextContent } from '@features/chat/message/messageview/types.ts';
 import { isAssistantMessageRole } from '@features/chat/message/messageRole.ts';
-import { renderChatMessageAvatarContainer } from '@features/chat/message/chatMessageAvatarMarkup.ts';
+import { renderChatMessageAvatarContainer, renderRoleBadgeText } from '@features/chat/message/chatMessageAvatarMarkup.ts';
 import { buildMessageContentSegments } from '@features/chat/message/messageSegmentsFromContent.ts';
 import { resolveContextCompactionBoundaryRenderModel } from '@features/chat/message/contextcompaction/renderModel.ts';
 import { flattenTextFragments } from '@features/chat/message/messageTextFlattening.ts';
-import type { ChatMessageRenderModel } from '@features/chat/message/messageRenderModel.ts';
+import type { ChatMessageRenderModel, PeopleMessageRenderModel } from '@features/chat/message/messageRenderModel.ts';
 import { resolveAssistantSemanticIdentityKey } from '@features/chat/message/assistantMessageIdentity.ts';
 import type { ChatMessageViewDependencies } from '@features/chat/message/messageViewContracts.ts';
 import { injectAssistantBodyRootAttributes } from '@features/chat/message/assistantBodyRootAttributes.ts';
 import { buildAssistantResponseMarkup } from '@features/chat/message/assistantResponseMarkup.ts';
 import { renderChatPostRenderCapabilitiesAttribute } from '@features/chat/message/chatMessagePostRenderCapabilities.ts';
+
+const renderMessageContent = (role: string, text: string, actions: string, extraClass: string, withHeader: boolean, attachments = ''): string => {
+    const header = withHeader ? `<div class="message-header"><span class="message-role">${role}</span></div>` : '';
+    return `<div class="message-content message-content--with-header glass-surface-strong glass-surface--no-shadow${extraClass}">${header}<div class="message-text">${text}</div>${attachments}${actions}</div>`;
+};
 
 class ChatMessageView {
     readonly #dependencies: ChatMessageViewDependencies;
@@ -71,10 +82,6 @@ class ChatMessageView {
 
     #isAssistantRole(message: ChatMessage): boolean {
         return isAssistantMessageRole(message);
-    }
-
-    #resolveSenderLabel(message: ChatMessage, role: string): string {
-        return this.#dependencies.getMessageSenderLabel(message, role);
     }
 
     escapeAttribute(value: string): string {
@@ -116,12 +123,15 @@ class ChatMessageView {
                 getPreRenderedAssistantBodyHtml: (candidateMessage) => this.#dependencies.getPreRenderedAssistantBodyHtml(candidateMessage),
                 getLoadingActivityCollapsedState: (candidateMessage) => this.#dependencies.getLoadingActivityCollapsedState(candidateMessage),
                 renderSegmentsWithOptions: (renderSegments, options) => this.#renderSegmentsWithOptions(renderSegments, options),
-                renderTimelineSegmentsMarkup: (renderSegments) => this.#renderTimelineSegmentsMarkup(renderSegments),
+                renderTimelineSegmentsMarkup: (renderSegments, collapseActivities) => this.#renderTimelineSegmentsMarkup(renderSegments, collapseActivities),
                 renderAssistantBodyItem: (markup, key, signature) => injectAssistantBodyRootAttributes(this.#renderHost, markup, key, signature),
-                renderAssistantActivityWidgets: (renderSegments, visibility) => this.renderAssistantActivityWidgets(renderSegments, visibility),
+                renderAssistantActivityWidgets: (renderSegments) => renderAssistantActivityWidgets(this.#renderHost, renderSegments),
                 resolveRenderableSegments: (renderSegments) => this.#resolveRenderableSegments(renderSegments),
                 renderLoadingActivityGroup: (segment, inputArguments) => renderInlineLoadingActivityGroup(this.#renderHost, { segment, ...inputArguments }),
-                renderMessageFeedbackMarkup: (message) => renderMessageFeedback(this.#renderHost, message),
+                renderMessageFeedbackMarkup: (message) => {
+                    if (presentation.isActiveStreamingAssistant) return '';
+                    return presentation.inputFailure ? renderInputFailureFeedback(this.#renderHost, presentation.inputFailure) : renderMessageFeedback(this.#renderHost, message);
+                },
                 handleMessageRenderError: (candidateMessage, error, context) => this.#renderFailurePresenter.renderWithPreservedContent(candidateMessage, error, context)
             },
             message,
@@ -139,7 +149,37 @@ class ChatMessageView {
         return this.#renderMessageTextContent(message, presentation, null, false);
     }
 
-    renderMessage(model: ChatMessageRenderModel, getModelTypeLabel: (modelId: string | null) => string | null): TrustedHtml {
+    #deletionContent(state: 'undoable' | 'committing', assistant: boolean): string {
+        const committing = state === 'committing';
+        const deletionStatus = this.escapeHtml(committing ? i18n.t('chat.message.deleting') : i18n.t('chat.message.deletionPending'));
+        const disabledAttr = committing ? ' aria-disabled="true"' : '';
+        const undoLabel = i18n.t('chat.message.actions.undoDelete');
+        const undoLabelHtml = this.escapeHtml(undoLabel);
+        const undoLabelAttr = this.escapeAttribute(undoLabel);
+        const undoIconHtml = renderIconSlot(this.#dependencies.getIcon('undo', CHAT_ICON_SIZE_XS));
+        const deleteNowLabel = i18n.t('chat.message.actions.delete');
+        const deleteNowLabelAttr = this.escapeAttribute(deleteNowLabel);
+        const deleteNowIconHtml = renderIconSlot(this.#dependencies.getIcon('close', CHAT_ICON_SIZE_XS));
+        const deletionBody = `<strong class="message-deleted-badge" role="status">${deletionStatus}</strong><div class="message-deleted-actions"><button type="button" class="ui-button ui-button--sm ui-variant-neutral" data-action="delete-undo"${disabledAttr} aria-label="${undoLabelAttr}" data-tooltip="${undoLabelAttr}">${undoIconHtml}<span>${undoLabelHtml}</span></button><button type="button" class="ui-icon-button ui-variant-danger delete-message-now-btn" data-action="delete-now"${disabledAttr} aria-label="${deleteNowLabelAttr}" data-tooltip="${deleteNowLabelAttr}">${deleteNowIconHtml}</button></div>`;
+        const deletionMarkup = `<div class="message-deletion">${deletionBody}</div>`;
+        const deletionText = assistant ? buildAssistantResponseMarkup({ bodyHtml: injectAssistantBodyRootAttributes(this.#renderHost, deletionMarkup, 'pending-deletion', deletionBody) }) : deletionMarkup;
+        return `<div class="message-content message-content--deleted glass-surface-strong glass-surface--no-shadow"><div class="message-text">${deletionText}</div></div>`;
+    }
+    #renderPeopleMessage({ deletionState, message, thread, viewer, avatar }: PeopleMessageRenderModel): TrustedHtml {
+        const own = message.authorId === viewer.id;
+        const author = own ? viewer.username : (thread.username ?? i18n.t('chat.people.deletedAccount'));
+        const canDelete = thread.writable && own && message.deleted === null;
+        const context = { escapeAttribute: (value: string) => this.escapeAttribute(value), escapeHtml: (value: string) => this.escapeHtml(value), getIcon: this.#dependencies.getIcon };
+        const portrait = renderChatMessageAvatarContainer({ ...context, getIconHtml: (name, options) => this.#dependencies.getIcon(name, options).html, getAssistantAvatarUrl: () => null, getUserAvatarUrl: () => (own ? avatar : thread.peerAvatar), uploadable: own }, 'user', author);
+        const role = renderRoleBadgeText(context, author);
+        const actions = renderPeopleMessageActions(context, message.created, Boolean(message.body) && !message.deleted, canDelete);
+        const body = uiText(message.deleted ? i18n.t('chat.people.deletedMessage') : message.body);
+        const content = deletionState ? this.#deletionContent(deletionState, false) : renderMessageContent(role, body.html, actions, '', true, message.files.length ? renderAttachmentCards(this.#renderHost, message.files, (file) => fileCard(file, false).html) : '');
+        return uiHtml`<div class="chat-message user people-message" data-id="${uiAttr(message.id)}" data-own="${uiAttr(String(own))}" data-position="${uiAttr(message.position)}">${toTrustedUiHtml(portrait + content)}</div>`;
+    }
+
+    renderMessage(model: ChatMessageRenderModel | PeopleMessageRenderModel, assistantModel: { modelId: string; typeLabel: string | null } | null): TrustedHtml {
+        if ('thread' in model) return this.#renderPeopleMessage(model);
         const message = model.message;
         const conversationId = model.conversationId;
         const index = model.index;
@@ -151,9 +191,7 @@ class ChatMessageView {
         const messageTimestamp = message.timestamp;
         const timestamp = formatMessageTimestamp(messageTimestamp);
         const messageDomId = resolveMessageDomId(message, index);
-        const senderLabel = this.#resolveSenderLabel(message, role);
-        const messageModelId = isString(message.modelId) && message.modelId.trim() ? message.modelId.trim() : null;
-        const modelTypeLabel = role === 'assistant' ? getModelTypeLabel(messageModelId) : null;
+        const senderLabel = this.#dependencies.getMessageSenderLabel(message, role);
         const compactionBoundary = resolveContextCompactionBoundaryRenderModel(message);
         const isCompactionBoundary = compactionBoundary.isBoundary;
         const comparisonTurn = model.comparisonTurn;
@@ -188,18 +226,8 @@ class ChatMessageView {
                   senderLabel
               );
 
-        if (model.presentation.isPendingDeletion) {
-            const deletedText = this.escapeHtml(i18n.t('chat.message.deleted'));
-            const undoLabel = i18n.t('chat.message.actions.undoDelete');
-            const undoLabelHtml = this.escapeHtml(undoLabel);
-            const undoLabelAttr = this.escapeAttribute(undoLabel);
-            const undoIconHtml = renderIconSlot(this.#dependencies.getIcon('undo', CHAT_ICON_SIZE_XS));
-            const deleteNowLabel = i18n.t('chat.message.actions.delete');
-            const deleteNowLabelAttr = this.escapeAttribute(deleteNowLabel);
-            const deleteNowIconHtml = renderIconSlot(this.#dependencies.getIcon('close', CHAT_ICON_SIZE_XS));
-            const deletionBody = `<p><strong class="message-deleted-badge">${deletedText}</strong></p>` + `<p class="message-deleted-actions"><button type="button" class="ui-button ui-button--sm ui-variant-neutral" data-action="delete-undo" aria-label="${undoLabelAttr}" data-tooltip="${undoLabelAttr}">${undoIconHtml}${undoLabelHtml}</button><button type="button" class="ui-icon-button ui-variant-danger delete-message-now-btn" data-action="delete-now" aria-label="${deleteNowLabelAttr}" data-tooltip="${deleteNowLabelAttr}">${deleteNowIconHtml}</button></p>`;
-            const deletionText = this.#isAssistantRole(message) ? buildAssistantResponseMarkup({ bodyHtml: injectAssistantBodyRootAttributes(this.#renderHost, `<div>${deletionBody}</div>`, 'pending-deletion', deletionBody) }) : deletionBody;
-            const deletedMessageMarkup = avatarContainerHtml + `<div class="message-content message-content--deleted glass-surface-strong glass-surface--no-shadow"><div class="message-text">${deletionText}</div></div>`;
+        if (model.presentation.deletionState !== null) {
+            const deletedMessageMarkup = avatarContainerHtml + this.#deletionContent(model.presentation.deletionState, this.#isAssistantRole(message));
             return toTrustedUiHtml(`<div class="chat-message${messageClassSuffix}" data-id="${this.escapeAttribute(messageDomId)}"${assistantSemanticIdentityAttributes}${comparisonRootAttributes}${renderChatPostRenderCapabilitiesAttribute('')}>${deletedMessageMarkup}</div>`);
         }
 
@@ -240,16 +268,13 @@ class ChatMessageView {
                   {
                       role,
                       senderLabel,
-                      messageModelId,
-                      modelTypeLabel,
+                      messageModelId: assistantModel?.modelId ?? null,
+                      modelTypeLabel: assistantModel?.typeLabel ?? null,
                       comparisonTurn,
                       message
                   }
               );
-        const contentClassName = `message-content message-content--with-header glass-surface-strong glass-surface--no-shadow${compactionBoundary.contentClassName}`;
-        const headerHtml = isCompactionBoundary ? '' : `<div class="message-header"><span class="message-role">${headerRoleHtml}</span></div>`;
-
-        const messageMarkup = avatarContainerHtml + `<div class="${contentClassName}">` + headerHtml + `<div class="message-text">${textHtml}</div>` + `${actionsHtml}` + `</div>`;
+        const messageMarkup = avatarContainerHtml + renderMessageContent(headerRoleHtml, textHtml, actionsHtml, compactionBoundary.contentClassName, !isCompactionBoundary);
         return toTrustedUiHtml(`<div class="chat-message${messageClassSuffix}" data-id="${this.escapeAttribute(messageDomId)}"${assistantSemanticIdentityAttributes}${comparisonRootAttributes}${renderChatPostRenderCapabilitiesAttribute(textHtml)}>${messageMarkup}</div>`);
     }
 
@@ -261,28 +286,28 @@ class ChatMessageView {
         return renderSegments(this.#renderHost, this.#resolveRenderableSegments(segments), options);
     }
 
-    #renderTimelineSegmentsMarkup(segments: MessageSegment[]): string {
-        return renderTimelineMarkup(this.#renderHost, this.#resolveRenderableSegments(segments), { sortableTextTables: true });
+    #renderTimelineSegmentsMarkup(segments: MessageSegment[], collapseActivities = false): string {
+        return renderTimelineMarkup(this.#renderHost, this.#resolveRenderableSegments(segments), { groupSimilarActivities: this.#dependencies.presentationPreferences.isActivityGroupingEnabled(), sortableTextTables: true, imageWidgets: true, collapseActivities });
     }
 
     renderSegments(segments: MessageSegment[], options: MessageRenderOptions = {}): string {
         return this.#renderSegmentsWithOptions(segments, options);
     }
 
-    renderAssistantActivityWidgets(segments: readonly MessageSegment[], visibility: ActivityWidgetVisibility = 'settled'): string {
-        return renderAssistantActivityWidgets(this.#renderHost, segments, visibility);
-    }
+    readonly renderGeneratedImageWidget: TimelineImageRenderer = (segment, image) => renderAssistantGeneratedImageWidget(this.#renderHost, segment, image);
 
     renderMarkdownContent(content: string, options: { sortableTables?: boolean } = {}): string {
         return renderMarkdownContent(this.#renderHost, content, options);
     }
 
-    renderStreamingMarkdownContent(content: string): string {
-        return renderMarkdownContent(this.#renderHost, content, { tableMode: 'streaming' });
+    renderStreamingMarkdownContent(content: string, options?: StreamingMarkdownPresentationOptions): string {
+        const prepared = this.#renderHost.isRichTextEnabled() ? prepareStreamingMarkdown(content, options?.holdAmbiguousHeader ?? false) : { source: content, pendingHeader: null };
+        options?.onPendingHeader(prepared.pendingHeader);
+        return prepared.source.trim() ? renderMarkdownContent(this.#renderHost, prepared.source, { tableMode: 'streaming' }) : '';
     }
 
-    renderMessageErrorHtml(errorText: string): string {
-        return renderMessageError(this.#renderHost, errorText, null);
+    renderInputFailure(failure: ConversationInputFailure): TrustedHtml {
+        return toTrustedUiHtml(renderInputFailureFeedback(this.#renderHost, failure));
     }
 }
 

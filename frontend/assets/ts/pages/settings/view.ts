@@ -1,6 +1,7 @@
 /* SoAI - Settings page rendering [frontend/assets/ts/pages/settings/view.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { renderSegmentedControl } from '@core/ui/controls/segmentedcontrol/view.ts';
 import { toTrustedUiHtml, type TrustedHtml } from '@core/security/public.ts';
 import { i18n } from '@core/i18n/index.ts';
 import type { HeaderActionDefinition } from '@core/routing/pages/pagetypes/public.ts';
@@ -11,11 +12,19 @@ import { UI_IDS } from '@features/settings/public.ts';
 import type { SettingsViewDependencies } from '@pages/settings/types.ts';
 
 const buildAdvancedToggle = (dependencies: SettingsViewDependencies): TrustedHtml => {
-    const label = dependencies.advancedMode ? i18n.t('settings.advancedMode') : i18n.t('settings.basicMode');
-    const advancedIcon = dependencies.getIconSync('settings', { size: 24, strokeWidth: 1.5 });
-    return uiHtml`<div class="advanced-toggle-container">
-        <button type="button" id="${uiAttr(UI_IDS.ADVANCED_TOGGLE_BTN)}" data-action="${uiAttr(SETTINGS_ACTION_TOGGLE_ADVANCED_MODE)}" class="advanced-toggle-btn ui-button ${uiAttr(dependencies.advancedMode ? 'ui-variant-warning' : 'ui-variant-neutral')}" aria-pressed="${uiAttr(String(dependencies.advancedMode))}" data-presence-morph aria-label="${uiAttr(label)}" data-tooltip="${uiAttr(label)}">${advancedIcon}<span>${label}</span></button>
-    </div>`;
+    return renderSegmentedControl({
+        name: 'settings-mode',
+        menuOrder: 30,
+        role: 'radiogroup',
+        label: i18n.t('settings.title'),
+        action: SETTINGS_ACTION_TOGGLE_ADVANCED_MODE,
+        selectedValue: dependencies.advancedMode ? 'advanced' : 'basic',
+        variant: dependencies.advancedMode ? 'warning' : 'neutral',
+        options: [
+            { value: 'basic', label: i18n.t('settings.basicMode') },
+            { value: 'advanced', id: UI_IDS.ADVANCED_TOGGLE_BTN, label: i18n.t('settings.advancedMode') }
+        ]
+    });
 };
 
 const buildHeaderActions = (dependencies: SettingsViewDependencies): HeaderActionDefinition[] => {
@@ -29,23 +38,14 @@ const buildHeaderActions = (dependencies: SettingsViewDependencies): HeaderActio
         });
     }
 
-    actions.push({ type: 'search' });
+    actions.push({ type: 'search', attributes: { 'data-page-actions-menu-order': 20 } });
     const saveAriaLabel = i18n.t('settings.saveButtonAriaLabel');
     actions.push({
         type: 'custom',
-        html: uiHtml`<button type="button" id="${uiAttr(UI_IDS.SAVE_BUTTON)}" data-action="${uiAttr(SETTINGS_ACTION_SAVE)}" class="ui-button ui-variant-accent save-btn" disabled aria-label="${uiAttr(saveAriaLabel)}" data-tooltip="${uiAttr(saveAriaLabel)}">${saveIcon}<span>${i18n.t('settings.saveButton')}</span></button>`
+        html: uiHtml`<button type="button" id="${uiAttr(UI_IDS.SAVE_BUTTON)}" data-action="${uiAttr(SETTINGS_ACTION_SAVE)}" class="ui-button ui-variant-accent save-btn page-actions__item u-hidden" data-presence data-page-actions-menu-order="10" disabled aria-label="${uiAttr(saveAriaLabel)}" data-tooltip="${uiAttr(saveAriaLabel)}">${saveIcon}<span data-button-text>${i18n.t('settings.saveButton')}</span></button>`
     });
 
     return actions;
-};
-
-const buildInitialContent = (): string => {
-    return `<div id="${UI_IDS.CONTENT}">
-        <div class="settings-loading" id="${UI_IDS.LOADING}">
-            <div class="spinner"></div>
-            <p>${i18n.t('settings.loadingSettings')}</p>
-        </div>
-    </div>`;
 };
 
 export const renderSettingsPageView = (dependencies: SettingsViewDependencies): TrustedHtml => {
@@ -58,6 +58,6 @@ export const renderSettingsPageView = (dependencies: SettingsViewDependencies): 
         tabs: { containerId: UI_IDS.TAB_CONTAINER, html: EMPTY_UI_HTML },
         ariaLabel: i18n.t('settings.ariaLabel')
     });
-    const contentHtml = header.html.replace('<!-- Page content goes here -->', buildInitialContent());
+    const contentHtml = header.html.replace('<!-- Page content goes here -->', `<div id="${UI_IDS.CONTENT}" class="settings-panels"></div>`);
     return toTrustedUiHtml(contentHtml);
 };

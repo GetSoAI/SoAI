@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isNumber } from '@core/typeGuards.ts';
-import { preserveAssistantCollapsedOverrideRecords } from '@features/chat/assistanteventtimeline/collapsedOverrideRecords.ts';
+import { preserveAssistantPresentationState } from '@features/chat/message/assistantPresentationState.ts';
 import type { ChatMessage } from '@features/chat/ChatTypes.ts';
 import { requireAssistantMessageVariantIdentity, resolveAssistantVariantMessageIndex } from '@features/chat/message/assistantMessageIdentity.ts';
 import { resolveMessageTimestampInsertIndex } from '@features/chat/message/messageTimestampOrdering.ts';
@@ -13,7 +13,7 @@ type AssistantMessageUpsertResult = { accepted: true; message: ChatMessage; chan
 
 const prepareAssistantMessageForConversation = (existing: ChatMessage | null, incoming: ChatMessage): ChatMessage => {
     if (existing) {
-        preserveAssistantCollapsedOverrideRecords(existing, incoming);
+        preserveAssistantPresentationState(existing, incoming);
     }
     return incoming;
 };

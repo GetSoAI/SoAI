@@ -32,7 +32,6 @@ soai_install_ui__init() {
     SOAI_INSTALL_UI_NESTED="${SOAI_INSTALL_UI_PARENT:-0}"
     SOAI_INSTALL_UI_SPINNER_PID=""
     SOAI_INSTALL_UI_LABEL="Checking system requirements"
-    SOAI_INSTALL_UI_PHASE=""
     SOAI_INSTALL_UI_DOWNLOAD_PATH=""
     SOAI_INSTALL_UI_DOWNLOAD_TOTAL=0
     SOAI_INSTALL_UI_COMMAND_PID=""
@@ -67,10 +66,10 @@ soai_install_ui__init() {
     fi
     local log_identity=""
     if [ -e "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" ] || [ -L "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" ]; then
-        [ -f "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" ] && [ ! -L "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" ] || {
+        if [ ! -f "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" ] || [ -L "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" ]; then
             printf 'ERROR: Refusing an unsafe installer diagnostic log.\n' >&2
             return 1
-        }
+        fi
         if [ "$(uname -s)" = Darwin ]; then
             log_identity="$(stat -f '%u:%Lp' "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log")" || return 1
         else
@@ -116,7 +115,7 @@ soai_install_ui__stop() {
 
 soai_install_ui__frame_loop() {
     trap 'exit 0' TERM INT HUP
-    local -a frames=('-' '\' '|' '/')
+    local -a frames=('-' "\\" '|' '/')
     if [ "$SOAI_INSTALL_UI_CHECK" = '✓' ]; then
         frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
     fi
@@ -149,7 +148,8 @@ soai_install_ui__frame_loop() {
                 printf -v progress_summary '%d.%02d MB' "$((downloaded / 1000000))" "$((downloaded % 1000000 / 10000))"
             fi
         fi
-        local suffix="${SOAI_INSTALL_UI_SEPARATOR} $(printf '%02d:%02d' "$((elapsed / 60))" "$((elapsed % 60))")"
+        local suffix=""
+        printf -v suffix '%s %02d:%02d' "$SOAI_INSTALL_UI_SEPARATOR" "$((elapsed / 60))" "$((elapsed % 60))"
         if [ -n "$progress_summary" ]; then suffix="${SOAI_INSTALL_UI_SEPARATOR} ${progress_summary}${suffix}"; fi
         line="${SOAI_INSTALL_UI_LABEL}${progress}"
         line="${line:0:$((width > 12 ? width - 6 - ${#suffix} : 0))}${suffix}"
@@ -189,23 +189,34 @@ soai_install_ui__start() {
     printf '  %s...\n' "$SOAI_INSTALL_UI_LABEL" >&2
 }
 
+soai_install_ui__record() {
+    local level="$1"
+    local message="$2"
+    local timestamp=""
+    timestamp="$(date -u '+%Y-%m-%d %H:%M:%S UTC')" || return 1
+    printf '%s - [SoAI/Installer] - %s - %s\n' "$timestamp" "$level" "$message" \
+        | soai_install_ui__sanitize >> "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log"
+}
+
 soai_install_ui__message() {
     local state="$1"
     local message="$2"
     soai_install_ui__stop
     local color="$SOAI_INSTALL_UI_GREEN"
     local indicator="$SOAI_INSTALL_UI_CHECK"
+    local level=INFO
+    local prefix=""
     case "$state" in
         information) color="$SOAI_INSTALL_UI_ORANGE"; indicator='>' ;;
-        warning) color="$SOAI_INSTALL_UI_YELLOW"; indicator='!' ;;
-        failed) color="$SOAI_INSTALL_UI_RED"; indicator="$SOAI_INSTALL_UI_CROSS" ;;
+        warning) color="$SOAI_INSTALL_UI_YELLOW"; indicator='!'; level=WARNING; prefix='WARNING - ' ;;
+        failed) color="$SOAI_INSTALL_UI_RED"; indicator="$SOAI_INSTALL_UI_CROSS"; level=ERROR; prefix='ERROR - ' ;;
     esac
-    printf '%s: %s\n' "$state" "$message" | soai_install_ui__sanitize >> "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" || return 1
+    soai_install_ui__record "$level" "$message" || return 1
     if [ "$state" = warning ] || [ "$state" = failed ] \
         || { [ "${SOAI_INSTALL_JSON_EVENTS:-0}" != 1 ] && [ "${SOAI_INSTALL_SILENT:-0}" != 1 ]; }; then
         local safe_message=""
         safe_message="$(printf '%s' "$message" | soai_install_ui__sanitize)" || return 1
-        printf '%s%s%s %s\n' "$color" "$indicator" "$SOAI_INSTALL_UI_RESET" "$safe_message" >&2
+        printf '%s%s%s %s%s\n' "$color" "$indicator" "$SOAI_INSTALL_UI_RESET" "$prefix" "$safe_message" >&2
     fi
 }
 

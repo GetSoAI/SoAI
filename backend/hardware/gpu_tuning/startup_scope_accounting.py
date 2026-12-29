@@ -263,7 +263,7 @@ def startup_absent_native_vendors(
                     required.add("nvidia")
                 elif backend in ("amd_smi", "amd_overdrive", "amd_adl"):
                     required.add("amd")
-                elif backend in ("intel_xpum", "intel_i915"):
+                elif backend in ("intel_xpum", "intel_i915", "intel_igcl", "intel_igcl_frequency"):
                     required.add("intel")
                 else:
                     return set()

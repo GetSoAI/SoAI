@@ -205,7 +205,7 @@
         }
 
         .model-test-logs-header.model-test-logs-header--clickable:hover {
-            background: color-mix(in srgb, var(--glass-surface-medium) 80%, var(--glass-underlay-surface));
+            background: var(--surface-header-lighting), color-mix(in srgb, var(--glass-surface-medium) 80%, var(--glass-underlay-surface));
         }
 
         .model-test-logs-header .model-test-logs-title {
@@ -263,7 +263,7 @@
         }
 
         .model-test-logs-placeholder {
-            color: var(--text-muted);
+            color: var(--text-tertiary);
             padding: var(--space-05) var(--space-2);
             white-space: normal;
         }

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from core.concurrency.bounded_blocking import BoundedBlockingPool
 from core.errors.exception_logging import log_exception
 from core.events.types_files import FileDeleteCommand
 from core.events.types_models_streaming import InferenceResultEvent
@@ -32,16 +33,17 @@ async def handle_file_delete(
     storage_root: str,
     database_files: DatabaseFilesProtocol,
     task_registry: TaskRegistryProtocol,
+    protected_paths: tuple[str, ...] = (),
+    pool: BoundedBlockingPool | None = None,
 ) -> None:
     async def _action() -> None:
         logger = get_logger(LOGGER_NAME)
         file_info = await get_file_info_or_fail(
             database_files,
-            command.file_id,
+            command,
             with_path=True,
-            enforce_owner=True,
-            user_id=command.user_id,
-            api_key_id=command.api_key_id,
+            protected_paths=protected_paths,
+            pool=pool,
         )
         file_path = file_info.get("file_path")
         deleted_from_storage = False

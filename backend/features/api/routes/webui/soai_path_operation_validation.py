@@ -19,6 +19,7 @@ from core.workspaces.soai_path_resolution import build_soai_path_content_part
 from features.api.schemas.json_fields import PydanticJSONValue
 
 if TYPE_CHECKING:
+    from core.concurrency.deadlines import MonotonicDeadline
     from core.types.json import JSONDict
     from features.api.runtime.conversation_workspace_scope import (
         ConversationWorkspaceScope,
@@ -75,17 +76,14 @@ def _canonical_part_from_content_part(
     validated = validate_soai_path_content_part(dict(content_part))
     if workspace_fingerprint(validated) != scope.root_fingerprint:
         raise ValidationError("SoAI path workspace scope is stale.")
-    return build_soai_path_content_part(
-        effective_workspace_root=scope.effective_root_real,
-        root_fingerprint=scope.root_fingerprint,
-        conversation_virtual_path=source_reference_value(validated),
-    )
+    return validated
 
 
 def _canonical_part_from_reference(
     scope: ConversationWorkspaceScope,
     source_reference: dict[str, PydanticJSONValue],
     workspace_scope: dict[str, PydanticJSONValue],
+    deadline: MonotonicDeadline | None,
 ) -> JSONDict:
     if _root_fingerprint_from_scope(workspace_scope) != scope.root_fingerprint:
         raise ValidationError("SoAI path workspace scope is stale.")
@@ -93,12 +91,15 @@ def _canonical_part_from_reference(
         effective_workspace_root=scope.effective_root_real,
         root_fingerprint=scope.root_fingerprint,
         conversation_virtual_path=_source_value_from_reference(source_reference),
+        deadline=deadline,
     )
 
 
 def canonical_soai_path_part(
     scope: ConversationWorkspaceScope,
     body: SoaiPathOperationRequest,
+    *,
+    deadline: MonotonicDeadline | None = None,
 ) -> JSONDict:
     if body.content_part is not None:
         if body.source_reference is not None or body.workspace_scope is not None:
@@ -108,4 +109,6 @@ def canonical_soai_path_part(
         raise ValidationError(
             "SoAI path operation request requires content_part or source_reference with workspace_scope.",
         )
-    return _canonical_part_from_reference(scope, body.source_reference, body.workspace_scope)
+    return _canonical_part_from_reference(
+        scope, body.source_reference, body.workspace_scope, deadline
+    )

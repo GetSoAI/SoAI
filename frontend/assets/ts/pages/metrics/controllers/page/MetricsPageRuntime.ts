@@ -11,10 +11,13 @@ import { trimMetricsCandlestickData } from '@pages/metrics/controllers/page/adap
 import { normalizeMetricsIntValue } from '@pages/metrics/controllers/page/constants.ts';
 import type { MetricsRuntimeContext, MetricsRuntimeOperations, MetricsRuntimeOwners, MetricsRuntimeServices } from '@pages/metrics/controllers/page/contracts.ts';
 import { syncMetricsChartControls } from '@pages/metrics/controllers/page/effects.ts';
-import { MetricsLayoutController } from '@pages/metrics/controllers/page/metricsLayoutController.ts';
+import { createRoutedMovablePanelHost, createStoredMovablePanelLayout, MovablePanelLayoutController } from '@core/routing/pages/movablesections/panelLayoutController.ts';
+import { createMetricsMovableLayoutConfig } from '@pages/metrics/rendering/layout/service.ts';
+import type { MetricsPanelBlueprint, MetricsPanelId } from '@pages/metrics/rendering/layout/types.ts';
 import { MetricsPageSession } from '@pages/metrics/controllers/page/MetricsPageSession.ts';
 import { MetricsHistoryController } from '@pages/metrics/controllers/page/metricsHistoryController.ts';
 import { MetricsRevealController } from '@pages/metrics/controllers/page/metricsRevealController.ts';
+import { resolveMetricsHistoryPointBudget } from '@pages/metrics/controllers/page/state.ts';
 import { getMetricsCachedUiElement, resolveMetricsTableBodyContext } from '@pages/metrics/controllers/page/tables.ts';
 import { createMetricsPageServices, MetricsDeferredController } from '@pages/metrics/services/runtime.ts';
 
@@ -26,7 +29,7 @@ class MetricsPageRuntime implements MetricsRuntimeContext {
     readonly history: MetricsHistoryController;
     readonly presentation: MetricsRevealController;
     readonly deferredController: MetricsDeferredController;
-    readonly layoutController: MetricsLayoutController;
+    readonly layoutController: MovablePanelLayoutController<MetricsPanelId, MetricsPanelBlueprint>;
     readonly advancedModalHost: MetricsAdvancedModalHost;
 
     constructor(owners: MetricsRuntimeOwners & { storage: StorageService; pageHost: PageHost }) {
@@ -53,7 +56,7 @@ class MetricsPageRuntime implements MetricsRuntimeContext {
             getCachedUI: (id) => getMetricsCachedUiElement(this, id),
             resolveTableBodyContext: (tableId) => resolveMetricsTableBodyContext(this, tableId),
             getDomContext: () => owners.pageHost.getContext(),
-            pointBudget: () => this.#resolvePointBudget(),
+            pointBudget: () => resolveMetricsHistoryPointBudget(this),
             requestAnimationFrame: (callback) => owners.pageResources.tracker.requestAnimationFrame(callback),
             cancelAnimationFrame: (frameId) => owners.pageResources.tracker.cancelAnimationFrame(frameId),
             syncChartControls: (options = {}) => syncMetricsChartControls(this, options),
@@ -61,31 +64,18 @@ class MetricsPageRuntime implements MetricsRuntimeContext {
         };
         this.history = new MetricsHistoryController(this);
         this.deferredController = new MetricsDeferredController(this);
-        this.layoutController = new MetricsLayoutController({
+        this.layoutController = new MovablePanelLayoutController<MetricsPanelId, MetricsPanelBlueprint>({
             owner: owners.services.mountScope,
-            state: this.state,
-            owners: { auth: owners.auth, services: owners.services },
-            logger: (level, message, error) => metricsLogger(level, message, error),
-            optionalUI: (selector, context) => owners.pageDom.optional(selector, context ?? undefined),
-            optionalHTMLElement: (selector, context) => owners.pageDom.optionalHTMLElement(selector, context ?? undefined),
-            requireHTMLElement: (selector, context) => owners.pageDom.requireHTMLElement(selector, context ?? undefined),
-            replaceElementContent: (target, content, options) => owners.pageDom.replaceContent(target, content, options),
-            flushDOMUpdates: () => owners.pageDom.flush(),
-            on: (target, event, handler, options) => owners.pageResources.on(target, event, handler, options),
-            updateStyle: (element, property, value) => owners.pageDom.updateStyle(element, property, value),
-            updateStyles: (element, styles) => owners.pageDom.updateStyles(element, styles),
-            applyGridPosition: (element, position) => owners.layout.applyGridPosition(element, position),
-            createSection: (id, options) => owners.pageElements.createSection(id, options)
+            host: createRoutedMovablePanelHost(owners, metricsLogger),
+            storage: createStoredMovablePanelLayout(this.state.storage, 'metrics_layout'),
+            config: createMetricsMovableLayoutConfig(),
+            contextId: 'metrics.layout',
+            isCustomizationDisabled: () => this.state.storage.getDashboardLocked()
         });
         this.advancedModalHost = {
             getMetricsSnapshot: () => toJsonCompatibleValue(this.state.currentMetrics ?? null),
             getTelemetryStatusSnapshot: () => toJsonCompatibleValue(this.metricsServices.telemetry?.getStatus?.() ?? null)
         };
-    }
-
-    #resolvePointBudget(): number {
-        if (this.state.currentHistoryPointBudget > 0) return this.state.currentHistoryPointBudget;
-        return this.state.chartRuntime.resolvePointBudget({ chart: this.state.mainChart || undefined, maxHistoryPoints: this.state.maxHistoryPoints, historyApiPointCap: this.state.historyApiPointCap });
     }
 }
 

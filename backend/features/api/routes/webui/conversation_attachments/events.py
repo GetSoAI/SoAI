@@ -5,9 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from core.attachments.attachment_event_payloads import (
-    knowledge_attachment_changed_event,
-)
+from core.attachments.attachment_event_payloads import knowledge_attachment_changed_event
 
 if TYPE_CHECKING:
     from core.events.protocols import EventBusProtocol

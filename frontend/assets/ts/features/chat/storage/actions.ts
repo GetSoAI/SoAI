@@ -5,7 +5,7 @@ import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { buildPersistedMessageCursorKey, resolveFallbackMessagePersistenceKey, resolvePersistedMessageCursor } from '@features/chat/message/persistedMessageIdentity.ts';
 import { parseBackendConversationList, requirePersistableConversation } from '@features/chat/storage/conversationPayloadParsing.ts';
-import { countPersistedConversationMessages, loadConversationMessages } from '@features/chat/storage/messageWindowLoading.ts';
+import { loadConversationMessages } from '@features/chat/storage/messageWindowLoading.ts';
 import { persistConversationMessagesToBackendAppendTail, persistConversationMessagesToBackendReplace, persistMessageDeleteToBackend, persistUserMessageResubmitToBackend, type MessageWriteResult } from '@features/chat/storage/messagePersistence.ts';
 import type { ChatStorageMessageRecord, Conversation } from '@features/chat/storage/storageModels.ts';
 import type { ConversationContract, ConversationMessage } from '@features/chat/ChatTypes.ts';
@@ -191,4 +191,4 @@ async function deleteMessageByCursor(manager: ChatStorageActionsRuntime, convers
     await applyMessageWriteResult(manager, persistableConversation, writeResult);
 }
 
-export { countPersistedConversationMessages, deleteMessageByCursor, loadConversationCatalogFromBackend, loadConversationMessages, resubmitUserMessage, saveAndSync, syncConversation };
+export { deleteMessageByCursor, loadConversationCatalogFromBackend, loadConversationMessages, resubmitUserMessage, saveAndSync, syncConversation };

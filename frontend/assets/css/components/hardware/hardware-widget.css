@@ -3,12 +3,8 @@
 
 @layer components {
     .hardware-widget {
-        --hardware-widget-width: 250px;
-        --hardware-widget-height: 250px;
         --hardware-widget-background: var(--surface-card);
         --hardware-widget-border: var(--surface-card-border);
-        --hardware-widget-text: var(--text-primary-alt);
-        --hardware-widget-text-muted: var(--text-primary-alt);
         --hardware-widget-metric-core: var(--accent-cyan);
         --hardware-widget-metric-vram: var(--accent-favorite-light);
         --hardware-widget-metric-ram: var(--accent-favorite-light);
@@ -28,16 +24,17 @@
         --hardware-widget-z-content: 3;
         --hardware-widget-z-label: 4;
         container-type: size;
-        width: var(--hardware-widget-width);
-        height: var(--hardware-widget-height);
-        min-width: var(--hardware-widget-width);
-        min-height: var(--hardware-widget-height);
-        max-width: var(--hardware-widget-width);
-        max-height: var(--hardware-widget-height);
+        width: var(--layout-hardware-widget-width);
+        height: var(--layout-hardware-widget-height);
+        min-width: var(--layout-hardware-widget-width);
+        min-height: var(--layout-hardware-widget-height);
+        max-width: var(--layout-hardware-widget-width);
+        max-height: var(--layout-hardware-widget-height);
         flex-shrink: 0;
         flex-grow: 0;
         background-color: var(--hardware-widget-background);
-        background-image: var(--title-bar-background);
+        background-image: var(--surface-panel-lighting);
+        background-clip: padding-box;
         border: var(--border-width-1) solid var(--hardware-widget-border);
         border-radius: var(--border-radius);
         position: relative;
@@ -114,7 +111,7 @@
     }
 
     .hardware-widget .ui-metric-label {
-        color: var(--hardware-widget-text-muted);
+        color: var(--text-primary-alt);
         font-size: clamp(var(--font-size-micro), 5cqw, var(--font-size-sm));
         font-weight: 400;
         text-shadow: 0 2px 4px color-mix(in srgb, var(--color-black) 20%, transparent);
@@ -176,7 +173,7 @@
     }
 
     .hardware-widget .hardware-widget__time-scale {
-        color: var(--hardware-widget-text-muted);
+        color: var(--text-primary-alt);
         font-size: clamp(var(--font-size-micro), 4cqw, var(--font-size-xs));
         font-weight: 400;
         text-shadow: 0 2px 4px color-mix(in srgb, var(--color-black) 20%, transparent);
@@ -235,10 +232,10 @@
         .hardware-widget {
             width: 100%;
             min-width: auto;
-            max-width: var(--hardware-widget-width);
+            max-width: var(--layout-hardware-widget-width);
             height: auto;
             min-height: auto;
-            max-height: var(--hardware-widget-height);
+            max-height: var(--layout-hardware-widget-height);
             aspect-ratio: 1 / 1;
         }
     }

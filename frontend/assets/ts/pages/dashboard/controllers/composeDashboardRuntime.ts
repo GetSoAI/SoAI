@@ -3,6 +3,7 @@
 
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import type { AuthManager } from '@core/auth/public.ts';
+import type { WebuiConversationResponse } from '@core/api/contracts/webuiConversationContracts.ts';
 import type { PageDom } from '@core/routing/pages/basepagecore/PageDom.ts';
 import type { PageFeedback } from '@core/routing/pages/basepagecore/PageFeedback.ts';
 import type { PageResources } from '@core/routing/pages/basepagecore/PageResources.ts';
@@ -11,16 +12,16 @@ import type { PageUi } from '@core/routing/pages/basepagecore/PageUi.ts';
 import type { PageLayout } from '@core/routing/pages/basepagelayout/PageLayout.ts';
 import type { PageRouting } from '@core/routing/router/types.ts';
 import type { StorageService } from '@core/storage/StorageService.ts';
-import { isJsonObject, type JsonValue } from '@core/types/jsonValues.ts';
+import type { JsonValue } from '@core/types/jsonValues.ts';
 import { createDashboardRuntime } from '@pages/dashboard/adapters/DashboardRuntimeManager.ts';
-import type { DashboardRuntime, DashboardRuntimeDependencies, StatusManagerContract } from '@pages/dashboard/contracts/contracts.ts';
-import type { DashboardBlueprint, DashboardBlueprintId } from '@pages/dashboard/controllers/dashboardBlueprints.ts';
+import type { DashboardRuntime, DashboardRuntimeDependencies, DashboardRuntimeState } from '@pages/dashboard/contracts/contracts.ts';
 import type { DashboardLogStream } from '@pages/dashboard/widgets/logs/types.ts';
 import type { DashboardEditionContribution } from '@core/edition/dashboardContribution.ts';
 import { createDashboardSectionSurface } from '@pages/dashboard/rendering/layout/sectionSurfaceComposition.ts';
 
 interface DashboardInfrastructure {
     auth: AuthManager;
+    listConversations: () => Promise<readonly WebuiConversationResponse[]>;
     feedback: PageFeedback;
     layout: PageLayout;
     pageDom: PageDom;
@@ -31,12 +32,6 @@ interface DashboardInfrastructure {
     storage: StorageService;
 }
 
-interface DashboardRuntimeStateBindings {
-    getBlueprints(): Map<DashboardBlueprintId, DashboardBlueprint> | null;
-    getCurrentStatus(): StatusManagerContract | null;
-    isDestroyed(): boolean;
-}
-
 interface DashboardRuntimeLogBindings {
     ensureReady(): Promise<DashboardLogStream>;
     debug(message: string, detail?: JsonValue | Error | null): void;
@@ -44,7 +39,7 @@ interface DashboardRuntimeLogBindings {
 }
 
 interface DashboardRuntimeActionBindings {
-    onLogsAction: DashboardRuntimeDependencies['onLogsAction'];
+    onLogFontChange: DashboardRuntimeDependencies['onLogFontChange'];
     onImageUploadOpen: DashboardRuntimeDependencies['imageActions']['onUploadOpen'];
     onImageDelete: DashboardRuntimeDependencies['imageActions']['onDelete'];
     onImageToggleFit: DashboardRuntimeDependencies['imageActions']['onToggleFit'];
@@ -52,14 +47,14 @@ interface DashboardRuntimeActionBindings {
 
 interface DashboardRuntimeCompositionOptions {
     infrastructure: DashboardInfrastructure;
-    state: DashboardRuntimeStateBindings;
+    state: DashboardRuntimeState;
     logs: DashboardRuntimeLogBindings;
     actions: DashboardRuntimeActionBindings;
     edition: DashboardEditionContribution | null;
 }
 
 const composeDashboardRuntime = ({ infrastructure, state, logs, actions, edition }: DashboardRuntimeCompositionOptions): DashboardRuntime => {
-    const { auth, feedback, layout, pageDom, pageElements, pageResources, router, services, storage } = infrastructure;
+    const { auth, listConversations, feedback, layout, pageDom, pageElements, pageResources, router, services, storage } = infrastructure;
     return createDashboardRuntime(
         {
             host: {
@@ -79,6 +74,8 @@ const composeDashboardRuntime = ({ infrastructure, state, logs, actions, edition
                 optionalHTMLElement: (selector, context) => pageDom.optionalHTMLElement(selector, context ?? undefined),
                 requireHTMLElement: (selector, context) => pageDom.requireHTMLElement(selector, context ?? undefined),
                 on: (target, event, handler, options) => pageResources.on(target, event, handler, options),
+                setTimer: (callback, delayMs) => pageResources.setTimer(callback, delayMs),
+                clearTimer: (timerId) => pageResources.clearTimer(timerId),
                 updateStyle: (element, property, value) => pageDom.updateStyle(element, property, value),
                 updateStyles: (element, styles) => pageDom.updateStyles(element, styles),
                 applyGridPosition: (element, position) => layout.applyGridPosition(element, position),
@@ -95,9 +92,11 @@ const composeDashboardRuntime = ({ infrastructure, state, logs, actions, edition
                 logger: (_level, message, detail) => logs.debug(message, detail)
             },
             sectionLayoutStorage: {
-                getLayout: () => storage.getDashboardLayout(),
-                saveLayout: (value) => storage.saveDashboardLayout(isJsonObject(value) ? value : null),
-                getHiddenSectionIds: () => storage.getHiddenDashboardElements()
+                read: () => ({ layout: storage.getDashboardLayout(), hiddenSectionIds: storage.getHiddenDashboardElements() }),
+                save: (change) => {
+                    if (change.layout) storage.saveDashboardLayout(change.layout);
+                    if (change.hiddenSectionIds) storage.setHiddenDashboardElements([...change.hiddenSectionIds]);
+                }
             },
             imageCardStorage: {
                 getDashboardImageCard: () => storage.getDashboardImageCard(),
@@ -107,7 +106,9 @@ const composeDashboardRuntime = ({ infrastructure, state, logs, actions, edition
             },
             memoStorage: {
                 getDashboardMemo: () => storage.getDashboardMemo(),
-                setDashboardMemo: (value) => storage.setDashboardMemo(value)
+                setDashboardMemo: (value) => storage.setDashboardMemo(value),
+                flushPending: () => storage.flushPending(),
+                subscribeUiPreferenceChanges: (listener) => storage.subscribeUiPreferenceChanges(listener)
             },
             logsHost: {
                 storageGet: (key, defaultValue) => storage.get(key, defaultValue),
@@ -131,18 +132,18 @@ const composeDashboardRuntime = ({ infrastructure, state, logs, actions, edition
             navigate: (route) => {
                 terminateHandledPromise(router.navigate(route));
             },
-            getBlueprints: () => state.getBlueprints(),
-            getCurrentStatus: () => state.getCurrentStatus(),
+            listConversations,
+            state,
             getDashboardLocked: () => storage.getDashboardLocked(),
+            getFirstDayOfWeek: storage.getFirstDayOfWeek,
             getClockSecondsEnabled: () => storage.getClockSecondsEnabled(),
             isAdmin: () => auth.isAdmin(),
-            isDestroyed: () => state.isDestroyed(),
             logDebug: (message, detail) => logs.debug(message, detail),
             genericStorage: {
                 get: (key, defaultValue) => storage.get(key, defaultValue),
                 set: (key, value) => storage.set(key, value)
             },
-            onLogsAction: actions.onLogsAction,
+            onLogFontChange: actions.onLogFontChange,
             imageActions: {
                 onUploadOpen: actions.onImageUploadOpen,
                 onDelete: actions.onImageDelete,
@@ -155,4 +156,4 @@ const composeDashboardRuntime = ({ infrastructure, state, logs, actions, edition
 };
 
 export { composeDashboardRuntime };
-export type { DashboardInfrastructure, DashboardRuntimeActionBindings, DashboardRuntimeCompositionOptions, DashboardRuntimeLogBindings, DashboardRuntimeStateBindings };
+export type { DashboardInfrastructure, DashboardRuntimeActionBindings, DashboardRuntimeCompositionOptions, DashboardRuntimeLogBindings };

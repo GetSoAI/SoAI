@@ -186,7 +186,7 @@ const renderWindowRunsListView = (inputArguments: { zones: readonly AutomationOc
     const header = `<div class="automation-pane-section-header"><div class="automation-pane-section-title">${uiText(title).html}</div></div>`;
     const body = zones.length === 0 ? `<div class="automation-window-runs-empty ui-empty-state--simple">${uiText(empty).html}</div>` : itemsMarkup;
     const listClass = `automation-window-runs-list${inputArguments.selectionActive ? ' selection-mode' : ''}`;
-    return `<section class="automation-pane-section">${header}<div class="automation-window-runs-surface">${toolbarMarkup}<div class="${uiAttr(listClass).html}" id="automation-window-runs-list">${body}</div></div></section>`;
+    return `<section class="automation-pane-section">${header}<div class="automation-window-runs-surface ui-recessed-surface">${toolbarMarkup}<div class="${uiAttr(listClass).html}" id="automation-window-runs-list">${body}</div></div></section>`;
 };
 
 export { renderWindowRunsListView };

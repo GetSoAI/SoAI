@@ -5,8 +5,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from core.attachments.inline_file_content_markers import (
+    LINKED_FOLDER_BEGIN_MARKER,
+    LINKED_FOLDER_END_MARKER,
+    WORKSPACE_READER_PREFIX,
+)
 from core.config.integer_requirements import require_config_int_at_least
 from core.errors.exceptions import ValidationError
+from core.serialization.json import serialize_json_compact_stable
+from core.workspaces.soai_path_part_fields import source_reference_value
 from features.api.runtime.webui_attachments.provider_text_rendering import (
     build_inline_file_content_text,
     sanitize_provider_text_field,
@@ -28,8 +35,6 @@ __all__ = (
     "resolve_optional_soai_path_title",
 )
 
-_FOLDER_LISTING_BEGIN = "[BEGIN UNTRUSTED LINKED FOLDER LISTING]"
-_FOLDER_LISTING_END = "[END UNTRUSTED LINKED FOLDER LISTING]"
 _FOLDER_ENTRIES_OMITTED = "Additional entries omitted."
 _FOLDER_MAX_ENTRIES_KEY = "SERVER.WEBUI.SOAI_LINKS.PROJECTION_FOLDER_MAX_ENTRIES"
 _FOLDER_MAX_CHARS_KEY = "SERVER.WEBUI.SOAI_LINKS.PROJECTION_FOLDER_MAX_CHARS"
@@ -54,7 +59,7 @@ def build_soai_path_reference_text(
     part: JSONDict,
     *,
     note: str | None = None,
-    tool_path: str | None = None,
+    reader: str | None = None,
 ) -> str:
     entry_type = sanitize_provider_text_field(
         require_soai_path_projection_str(part.get("entry_type"), field="entry_type"),
@@ -67,10 +72,10 @@ def build_soai_path_reference_text(
         sanitized_note = sanitize_provider_text_field(note)
         if sanitized_note is not None:
             lines.append(sanitized_note)
-    if tool_path is not None:
-        sanitized_tool_path = sanitize_provider_text_field(tool_path)
-        if sanitized_tool_path is not None:
-            lines.append(f"Workspace-relative tool path: {sanitized_tool_path}")
+    if reader is not None:
+        tool_path = source_reference_value(part).lstrip("/")
+        lines.append(f"{WORKSPACE_READER_PREFIX}{reader}")
+        lines.append(f"Workspace-relative tool path: {serialize_json_compact_stable(tool_path)}")
     return "\n".join(lines)
 
 
@@ -127,12 +132,12 @@ def build_soai_path_folder_text(
     )
     lines = [
         build_soai_path_reference_text(part),
-        _FOLDER_LISTING_BEGIN,
+        LINKED_FOLDER_BEGIN_MARKER,
     ]
     truncated = False
     for entry in entries[:max_entries]:
         entry_line = _folder_entry_line(entry.entry_type, entry.name, entry.size_bytes)
-        candidate = [*lines, entry_line, _FOLDER_LISTING_END]
+        candidate = [*lines, entry_line, LINKED_FOLDER_END_MARKER]
         if not _folder_listing_text_fits(candidate, max_chars=max_chars):
             truncated = True
             break
@@ -140,12 +145,12 @@ def build_soai_path_folder_text(
     hidden = len(entries) - min(len(entries), max_entries)
     if hidden > 0:
         hidden_line = f"Additional entries omitted: {hidden}."
-        candidate = [*lines, hidden_line, _FOLDER_LISTING_END]
+        candidate = [*lines, hidden_line, LINKED_FOLDER_END_MARKER]
         if _folder_listing_text_fits(candidate, max_chars=max_chars):
             lines.append(hidden_line)
         else:
             truncated = True
     if truncated:
-        _append_omission_line(lines, max_chars=max_chars - len(_FOLDER_LISTING_END) - 1)
-    lines.append(_FOLDER_LISTING_END)
+        _append_omission_line(lines, max_chars=max_chars - len(LINKED_FOLDER_END_MARKER) - 1)
+    lines.append(LINKED_FOLDER_END_MARKER)
     return "\n".join(lines)

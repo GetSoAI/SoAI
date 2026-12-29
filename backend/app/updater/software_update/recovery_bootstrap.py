@@ -101,33 +101,26 @@ def launch_update_recovery(base_path: str) -> int:
     recovery_backend = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
     os.environ["PYTHONPATH"] = os.pathsep.join((recovery_backend, *package_paths))
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
-    if os.name == "nt":
-        return replace_current_process(
-            [
-                sys.executable,
-                "-P",
-                "-S",
-                "-c",
-                """import sys
-from app.updater.software_update.install_transaction_recovery import recover_interrupted_update_transactions
-from core.logging.trace import get_logger
-recovered = recover_interrupted_update_transactions(
-    sys.argv[1], get_logger('SoAI.app.updater.recovery_bootstrap'),
-    allow_pending_activation=True, cleanup_after_recovery=False,
-    defer_to_inherited_installer=True,
-)
-raise SystemExit(0 if recovered else 1)
-""",
-                base_path,
-            ]
-        )
     return replace_current_process(
         [
             sys.executable,
             "-P",
             "-S",
-            "-m",
-            "app.updater.software_update.install_transaction_recovery",
+            "-c",
+            """import os
+import sys
+from app.updater.software_update.install_transaction_recovery import recover_interrupted_update_transactions
+from app.updater.software_update.install_transaction_recovery_plan import admit_pending_update_startup
+from core.logging.trace import get_logger
+if os.name != 'nt' and admit_pending_update_startup(sys.argv[1]):
+    raise SystemExit(0)
+recovered = recover_interrupted_update_transactions(
+    sys.argv[1], get_logger('SoAI.app.updater.recovery_bootstrap'),
+    allow_pending_activation=True, cleanup_after_recovery=os.name != 'nt',
+    defer_to_inherited_installer=True,
+)
+raise SystemExit(0 if recovered else 1)
+""",
             base_path,
         ]
     )

@@ -31,7 +31,7 @@ class ChatAttachKnowledgeController {
     readonly #host: ChatAttachKnowledgeHost;
     readonly #elements: AttachKnowledgeElements;
     readonly #signal: AbortSignal;
-    readonly #progress = new ChatAttachKnowledgeProgressController();
+    readonly #progress: ChatAttachKnowledgeProgressController;
     readonly #refreshLifecycle: ChatAttachKnowledgeRefreshLifecycleController;
     readonly #operations: ChatAttachKnowledgeOperations;
     readonly #mutations: ChatAttachKnowledgeMutationController;
@@ -44,6 +44,7 @@ class ChatAttachKnowledgeController {
     constructor(host: ChatAttachKnowledgeHost, elements: AttachKnowledgeElements, signal: AbortSignal) {
         this.#host = host;
         this.#elements = elements;
+        this.#progress = new ChatAttachKnowledgeProgressController(elements.progress);
         this.#signal = signal;
         this.#speechSelection = createSpeechMediaSelectionView(elements.summary, signal);
         this.#refreshLifecycle = new ChatAttachKnowledgeRefreshLifecycleController(host, signal);
@@ -66,7 +67,6 @@ class ChatAttachKnowledgeController {
 
     activate(): void {
         this.#active = true;
-        this.#progress.attach(this.#conversationId());
         this.#syncProgress();
         this.#subscribeIngestion();
         this.#syncActions();
@@ -112,8 +112,9 @@ class ChatAttachKnowledgeController {
     }
 
     async #refresh(): Promise<void> {
+        if (!this.#active) return;
         const conversationId = this.#conversationId();
-        this.#progress.setConversation(conversationId);
+        this.#syncProgress();
         if (conversationId === null) {
             this.#refreshLifecycle.abortRefresh();
             this.#renderNoConversation();
@@ -238,20 +239,12 @@ class ChatAttachKnowledgeController {
         this.#lastListSignature = null;
         renderKnowledgeNoConversation(this.#elements);
         this.#syncActions();
-        this.#progress.clear();
     }
 
     #syncProgress(): void {
         const conversationId = this.#conversationId();
         const status = conversationId === null ? null : this.#host.rag.status(conversationId);
-        this.#progress.sync(
-            status,
-            conversationId === null
-                ? null
-                : () => {
-                      this.#host.execution.run('chat:attachKnowledgeCancel', () => this.#host.rag.cancelForConversation(conversationId));
-                  }
-        );
+        this.#progress.sync(conversationId, status);
     }
 
     #subscribeIngestion(): void {
@@ -262,7 +255,6 @@ class ChatAttachKnowledgeController {
             if (!this.#active) {
                 return;
             }
-            this.#syncProgress();
             this.#host.execution.run('chat:attachKnowledgeIngestionRefresh', () => this.#refresh());
         });
     }

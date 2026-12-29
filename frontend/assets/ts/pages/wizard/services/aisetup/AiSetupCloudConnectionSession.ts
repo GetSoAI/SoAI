@@ -2,19 +2,21 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { getApiClient } from '@core/api/service.ts';
-import { runWithAbortSignalScope } from '@core/errors/abort.ts';
-import { extractUserFacingErrorMessage, isErrorHttpStatus } from '@core/errors/coerce.ts';
+import { isAbortError } from '@core/errors/abort.ts';
+import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { ResourceTracker } from '@core/resourcetracker/service.ts';
+import { errorHandler } from '@core/errorHandler.ts';
+import { claimErrorReporting } from '@core/errors/reportingOwnership.ts';
+import { resolveProviderSetupErrorMessage } from '@core/models/providerSetupErrors.ts';
+import { showOperationFailureNotification } from '@core/ui/notifications/operationFailure.ts';
+import { showNotification } from '@core/ui/notifications/notifications.ts';
 import type { AiSetupState } from '@core/storage/aisetup/aiSetupTypes.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import { requireCatalogStore } from '@features/catalog/public.ts';
 import { resolvePluginUnavailableReason, submitProviderForm, validateProviderForm, waitForModelCatalogChange, type ProviderFormField, type ProviderFormValues } from '@features/models/public.ts';
 import { withProvider } from '@pages/wizard/services/aisetup/state.ts';
 
-const PROVIDER_DISCOVERY_WAIT_MS = 30_000;
 const GENERIC_PROVIDER_PLUGIN_NAME = 'external';
-const USER_CORRECTABLE_STATUSES: readonly number[] = [400, 422];
 
 type ProviderDraft = Omit<ProviderFormValues, 'apiKey'>;
 
@@ -44,15 +46,9 @@ const readProviderPluginAvailability = (): ProviderPluginAvailability => {
     return { operational, unavailableReason: operational.length > 0 ? null : resolvePluginUnavailableReason(capable[0] ?? null, 'provider') };
 };
 
-const readProviderFailureMessage = (error: Error): string => {
-    const correctable = USER_CORRECTABLE_STATUSES.some((status) => isErrorHttpStatus(error, status));
-    return (correctable ? extractUserFacingErrorMessage(error) : null) ?? i18n.t('models.notifications.providerCreateFailed');
-};
-
 class AiSetupCloudConnectionSession {
     readonly #host: AiSetupCloudConnectionSessionHost;
     readonly #abortController = new AbortController();
-    readonly #timers = new ResourceTracker();
     readonly state: CloudConnectionState = { connecting: false, connectingName: '', editing: false, error: null, draft: { pluginName: '', name: '', apiUrl: '', modelsFilter: '' } };
 
     constructor(host: AiSetupCloudConnectionSessionHost) {
@@ -61,7 +57,6 @@ class AiSetupCloudConnectionSession {
 
     dispose(): void {
         this.#abortController.abort();
-        this.#timers.cleanup();
     }
 
     rememberDraft(draft: ProviderDraft): void {
@@ -74,45 +69,55 @@ class AiSetupCloudConnectionSession {
         this.#host.onChange();
     }
 
-    async connect(values: ProviderFormValues): Promise<boolean> {
-        if (this.state.connecting) return false;
+    async connect(values: ProviderFormValues, presentation: { signal: AbortSignal; isFormCurrent(): boolean }): Promise<boolean> {
+        if (this.state.connecting || this.#abortController.signal.aborted || !presentation.isFormCurrent() || presentation.signal.aborted) return false;
         this.rememberDraft(values);
         const store = requireCatalogStore();
         const validation = validateProviderForm(values, { getPluginByName: (name) => store.getPlugin(name), isProviderPluginOperational: (plugin) => store.isProviderPluginOperational(plugin) });
         if (validation.status === 'invalid') {
             this.state.error = { field: validation.field, message: validation.message };
+            showNotification(validation.message, 'error', 6000);
             this.#host.onChange();
             return false;
         }
         this.state.connecting = true;
         this.state.connectingName = validation.payload.name;
         this.state.error = null;
-        this.#host.onChange();
-        const outcome = await submitProviderForm({
-            pluginName: validation.pluginName,
-            payload: validation.payload,
-            signal: this.#abortController.signal,
-            addProvider: (pluginName, payload) => getApiClient().plugins.providers.add(pluginName, payload),
-            waitForModelCatalogChange: (signal) => this.#waitForDiscovery(signal),
-            onAccepted: ({ provider }) => this.#host.updateSetup((setup) => withProvider(setup, { providerId: provider.id, providerName: provider.name ?? validation.payload.name, pluginName: validation.pluginName }))
-        });
-        if (this.#abortController.signal.aborted) return false;
-        this.state.connecting = false;
-        if (outcome.status === 'failed' && !outcome.accepted) {
-            this.state.error = { field: null, message: readProviderFailureMessage(outcome.error) };
+        let creationConfirmed = false;
+        try {
             this.#host.onChange();
-            return false;
+            const outcome = await submitProviderForm({
+                pluginName: validation.pluginName,
+                payload: validation.payload,
+                signal: this.#abortController.signal,
+                addProvider: (pluginName, payload) => getApiClient().plugins.providers.add(pluginName, payload),
+                waitForModelCatalogChange,
+                onAccepted: ({ provider }) => {
+                    if (!this.#abortController.signal.aborted) this.#host.updateSetup((setup) => withProvider(setup, { providerId: provider.id, providerName: provider.name ?? validation.payload.name, pluginName: validation.pluginName }));
+                }
+            });
+            creationConfirmed = outcome.status === 'created' || outcome.acceptedResponse !== null;
+            if (this.#abortController.signal.aborted) return false;
+            if (outcome.status === 'failed' && outcome.acceptedResponse === null) {
+                if (!presentation.signal.aborted && presentation.isFormCurrent() && !isAbortError(outcome.error)) showOperationFailureNotification({ error: outcome.error, notificationMessage: resolveProviderSetupErrorMessage(outcome.error), showNotification: (message, type) => showNotification(message, type, 6000) });
+                this.#host.onChange();
+                return false;
+            }
+            if (outcome.status === 'failed' && !presentation.signal.aborted) showNotification(i18n.t('models.errors.providerRefreshFailed'), 'warning', 6000);
+            this.state.editing = false;
+            await this.#host.refreshModels();
+            return true;
+        } catch (error) {
+            const failure = ensureError(error);
+            if (!this.#abortController.signal.aborted && !isAbortError(failure)) {
+                if (claimErrorReporting(failure)) errorHandler.error('WizardAiSetup', 'Provider setup completion failed', failure);
+                if (creationConfirmed && !presentation.signal.aborted) showNotification(i18n.t('models.errors.providerRefreshFailed'), 'warning', 6000);
+            }
+            return creationConfirmed;
+        } finally {
+            this.state.connecting = false;
+            if (!this.#abortController.signal.aborted) this.#host.onChange();
         }
-        this.state.editing = false;
-        await this.#host.refreshModels();
-        this.#host.onChange();
-        return true;
-    }
-
-    #waitForDiscovery(signal: AbortSignal): Promise<void> {
-        const deadline = new AbortController();
-        const timerId = this.#timers.setTimeout(() => deadline.abort(), PROVIDER_DISCOVERY_WAIT_MS);
-        return runWithAbortSignalScope([signal, deadline.signal], (scoped) => waitForModelCatalogChange(scoped)).finally(() => this.#timers.clearTimer(timerId));
     }
 }
 

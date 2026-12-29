@@ -18,6 +18,7 @@ from hardware.vendors.nvidia.settings_control_queries import (
     query_settings_fans,
     query_settings_output,
     query_settings_performance_modes,
+    read_settings_graphics_baseline,
 )
 from hardware.vendors.nvidia.settings_physical_binding import acquire_settings_physical_binding
 
@@ -222,7 +223,7 @@ def read_settings_member_state(
             meaning
             and member.domain_id == 0
             and performance.graphics_maximum is not None
-            and performance.graphics_maximum - observed.value
+            and read_settings_graphics_baseline(performance, observed)
             == require_positive_int_strict(
                 record.requested_settings[member.field],
                 error_message="NVIDIA settings frozen graphics user target is invalid.",

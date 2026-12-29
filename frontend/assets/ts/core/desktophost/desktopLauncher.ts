@@ -9,18 +9,18 @@ const DESKTOP_LAUNCHER_CHANNEL = 'soai.desktopLauncher.v1';
 const DESKTOP_LAUNCHER_PLATFORMS: ReadonlySet<string> = new Set(['windows', 'linux', 'macos']);
 const THEME_PREFERENCES: ReadonlySet<string> = new Set(['light', 'dark', 'auto']);
 const INTERFACE_SCALES: ReadonlySet<number> = new Set([50, 75, 100, 125, 150]);
-const MAX_BOOT_STATUS_LENGTH = 2000;
 const BOOT_CLOCK_TOLERANCE_MS = 1000;
+const LANGUAGE_CODE_PATTERN = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u;
 
 interface DesktopLauncherBootHandoff {
     readonly startedAt: number;
-    readonly status: string;
 }
 
 interface DesktopLauncherAppearance {
     preference: string;
     theme: 'light' | 'dark';
     interfaceScale: number;
+    language: string;
 }
 
 const isDesktopLauncherHost = (): boolean => {
@@ -41,10 +41,9 @@ const announceDesktopLauncherUpdateHandoff = (targetVersion: string): void => {
 const resolveDesktopLauncherBootHandoff = (): DesktopLauncherBootHandoff | null => {
     const handoff = window.soaiDesktopLauncherBoot;
     if (!handoff || !isDesktopLauncherHost()) return null;
-    const { startedAt, status } = handoff;
+    const { startedAt } = handoff;
     if (typeof startedAt !== 'number' || !Number.isFinite(startedAt) || startedAt <= 0 || startedAt > Date.now() + BOOT_CLOCK_TOLERANCE_MS) return null;
-    if (typeof status !== 'string' || status.length > MAX_BOOT_STATUS_LENGTH) return null;
-    return { startedAt, status };
+    return { startedAt };
 };
 
 const announceDesktopLauncherBootReveal = (): void => {
@@ -71,10 +70,12 @@ const takeDesktopLauncherDetachedContext = (): JsonObject | null => {
 const readAppearance = (preference: string): DesktopLauncherAppearance => {
     const root = getDocumentElement();
     const interfaceScale = Number(root.getAttribute('data-interface-scale'));
+    const language = root.getAttribute('lang') ?? '';
     return {
         preference: THEME_PREFERENCES.has(preference) ? preference : 'dark',
         theme: root.classList.contains('theme-light') ? 'light' : 'dark',
-        interfaceScale: INTERFACE_SCALES.has(interfaceScale) ? interfaceScale : 100
+        interfaceScale: INTERFACE_SCALES.has(interfaceScale) ? interfaceScale : 100,
+        language: LANGUAGE_CODE_PATTERN.test(language) ? language : 'en'
     };
 };
 
@@ -102,7 +103,7 @@ const startDesktopLauncherAppearanceSync = (): void => {
     };
     getEventHub().addEventListener('themeChanged', handleThemeChanged);
     const MutationObserverCtor = getMutationObserverCtor();
-    new MutationObserverCtor(publishAppearance).observe(root, { attributes: true, attributeFilter: ['class', 'data-interface-scale'] });
+    new MutationObserverCtor(publishAppearance).observe(root, { attributes: true, attributeFilter: ['class', 'data-interface-scale', 'lang'] });
     publishAppearance();
 };
 

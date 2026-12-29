@@ -7,6 +7,8 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
+from core.errors.error_types import ErrorType
+
 __all__ = (
     "PurgeStateSnapshot",
     "SchedulerPurgeState",
@@ -18,6 +20,7 @@ class PurgeStateSnapshot:
     is_purging: bool
     reason: str
     allow_failover: bool
+    error_type: ErrorType = ErrorType.SERVER_ERROR
 
 
 @dataclass(slots=True)
@@ -26,15 +29,18 @@ class _NestedPurgeScope:
     allow_failover: bool
     depth: int = 0
     reason: str | None = None
+    error_type: ErrorType = ErrorType.SERVER_ERROR
 
-    def begin(self, *, reason: str) -> None:
+    def begin(self, *, reason: str, error_type: ErrorType) -> None:
         self.depth += 1
         self.reason = str(reason or "").strip() or self.default_reason
+        self.error_type = error_type
 
     def finish(self) -> bool:
         if self.depth <= 1:
             self.depth = 0
             self.reason = None
+            self.error_type = ErrorType.SERVER_ERROR
             return False
         self.depth -= 1
         return True
@@ -46,6 +52,7 @@ class _NestedPurgeScope:
             is_purging=True,
             reason=self.reason or self.default_reason,
             allow_failover=self.allow_failover,
+            error_type=self.error_type,
         )
 
 
@@ -76,16 +83,24 @@ class SchedulerPurgeState:
 
     async def begin_global_purge(self, *, reason: str) -> None:
         async with self._condition:
-            self._global_purge.begin(reason=reason)
-            self._condition.notify_all()
-            await self._condition.wait_for(self._global_admissions_drained)
+            self._global_purge.begin(reason=reason, error_type=ErrorType.SERVER_ERROR)
+            try:
+                await self._condition.wait_for(self._global_admissions_drained)
+            except asyncio.CancelledError:
+                self._global_purge.finish()
+                raise
 
     async def finish_global_purge(self) -> None:
         async with self._condition:
             self._global_purge.finish()
-            self._condition.notify_all()
 
-    async def begin_plugin_purge(self, plugin_name: str, *, reason: str) -> None:
+    async def begin_plugin_purge(
+        self,
+        plugin_name: str,
+        *,
+        reason: str,
+        error_type: ErrorType = ErrorType.SERVER_ERROR,
+    ) -> None:
         if not plugin_name:
             return
         async with self._condition:
@@ -96,23 +111,25 @@ class SchedulerPurgeState:
                     allow_failover=True,
                 )
                 self._plugin_purges[plugin_name] = plugin_scope
-            plugin_scope.begin(reason=reason)
-            self._condition.notify_all()
-            await self._condition.wait_for(
-                lambda: self._plugin_admissions_drained(plugin_name),
-            )
+            plugin_scope.begin(reason=reason, error_type=error_type)
+            try:
+                await self._condition.wait_for(
+                    lambda: self._plugin_admissions_drained(plugin_name),
+                )
+            except asyncio.CancelledError:
+                self._finish_plugin_purge_locked(plugin_name)
+                raise
 
     async def finish_plugin_purge(self, plugin_name: str) -> None:
         if not plugin_name:
             return
         async with self._condition:
-            plugin_scope = self._plugin_purges.get(plugin_name)
-            if plugin_scope is None:
-                return
-            still_active = plugin_scope.finish()
-            if not still_active:
-                self._plugin_purges.pop(plugin_name, None)
-            self._condition.notify_all()
+            self._finish_plugin_purge_locked(plugin_name)
+
+    def _finish_plugin_purge_locked(self, plugin_name: str) -> None:
+        plugin_scope = self._plugin_purges.get(plugin_name)
+        if plugin_scope is not None and not plugin_scope.finish():
+            del self._plugin_purges[plugin_name]
 
     async def run_when_not_purging(
         self,
@@ -137,7 +154,7 @@ class SchedulerPurgeState:
                     self._active_plugin_admissions[plugin_name] = plugin_admissions
                 else:
                     self._active_plugin_admissions.pop(plugin_name, None)
-                self._condition.notify_all()
+                    self._condition.notify_all()
         return snapshot
 
     def _global_admissions_drained(self) -> bool:

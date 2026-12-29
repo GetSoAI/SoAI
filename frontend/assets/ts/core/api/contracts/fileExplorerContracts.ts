@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { decodeFileExplorerEntry } from '@core/api/contracts/fileExplorerEntryContract.ts';
-import { decodeFileExplorerListingAcceptedResponse, decodeFileExplorerListingLocateResponse, decodeFileExplorerListingPageResponse, decodeFileExplorerListingReleasedResponse } from '@core/api/contracts/fileExplorerListingContracts.ts';
-import type { FileExplorerBatchItemResponse, FileExplorerBatchMetadataItemResponse, FileExplorerBatchMetadataResponse, FileExplorerBatchResponse, FileExplorerBatchUploadItemResponse, FileExplorerBatchUploadResponse, FileExplorerEntryResponse, FileExplorerListResponse, FileExplorerMetadataResponse, FileExplorerMoveMutationResponse, FileExplorerPathMutationResponse, FileExplorerReadResponse, FileExplorerSearchEntryResponse, FileExplorerSearchResponse, FileExplorerTaskAcceptedResponse, FileExplorerUploadResponse } from '@core/api/contracts/fileExplorerContractTypes.ts';
+import { decodeFileExplorerListingAcceptedResponse, decodeFileExplorerListingPageResponse, decodeFileExplorerListingReleasedResponse } from '@core/api/contracts/fileExplorerListingContracts.ts';
+import type { FileExplorerBatchItemResponse, FileExplorerBatchMetadataItemResponse, FileExplorerBatchMetadataResponse, FileExplorerBatchResponse, FileExplorerBatchUploadItemResponse, FileExplorerBatchUploadResponse, FileExplorerEntryResponse, FileExplorerListResponse, FileExplorerMetadataResponse, FileExplorerMoveMutationResponse, FileExplorerPathMutationResponse, FileExplorerReadResponse, FileExplorerPreviewResponse, FileExplorerSearchEntryResponse, FileExplorerSearchResponse, FileExplorerTaskAcceptedResponse, FileExplorerUploadResponse } from '@core/api/contracts/fileExplorerContractTypes.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
 import { readNullableNonNegativeIntegerValue, readRequiredNonNegativeIntegerValue } from '@core/types/payloadNumberReaders.ts';
 import { requireRecord } from '@core/types/payloadRecordReaders.ts';
-import { readNullableTrimmedStringValue, readRequiredBooleanValue, readRequiredPresentStringValue, readRequiredTrimmedString } from '@core/types/payloadValueReaders.ts';
+import { readRequiredEnumValue, readNullableTrimmedStringValue, readRequiredBooleanValue, readRequiredPresentStringValue, readRequiredTrimmedString } from '@core/types/payloadValueReaders.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 import { isString } from '@core/typeGuards.ts';
 
@@ -87,6 +87,20 @@ const decodeFileExplorerReadResponse = (value: ApiResponsePayload): FileExplorer
     const label = 'File explorer read response';
     const record = requireRecord(value, label);
     return { path: readRequiredPresentStringValue(record['path'], `${label}.path`), content: requireString(record['content'], `${label}.content`) };
+};
+
+const readPreviewEncoding = (record: JsonObject, label: string): string => readRequiredEnumValue(record['encoding'], label + '.encoding', ['utf-8', 'utf-8-sig', 'utf-16-le', 'utf-16-be', 'utf-32-le', 'utf-32-be', 'windows-1252', 'cp1250', 'cp1251', 'cp1253', 'cp1254', 'cp1255', 'cp1256', 'cp1257', 'cp1258', 'shift_jis', 'big5', 'gb18030', 'euc_jp', 'euc_kr', 'koi8_r', 'iso8859_2', 'iso8859_15']);
+const decodeFileExplorerPreviewResponse = (value: ApiResponsePayload, path: string): FileExplorerPreviewResponse => {
+    const label = 'File explorer text preview';
+    const record = requireRecord(value, label);
+    const read = decodeFileExplorerReadResponse(value);
+    const encoding = readPreviewEncoding(record, label);
+    const sizeBytes = readRequiredNonNegativeIntegerValue(record['size_bytes'], label + '.size_bytes');
+    const truncated = readRequiredBooleanValue(record['truncated'], label + '.truncated');
+    const editable = readRequiredBooleanValue(record['editable'], label + '.editable');
+    const sha256 = record['sha256'] === null ? null : requireString(record['sha256'], label + '.sha256');
+    if (read.path !== path || !Number.isSafeInteger(sizeBytes) || (truncated && !sizeBytes) || (editable && (truncated || (encoding !== 'utf-8' && encoding !== 'utf-8-sig'))) || editable !== (sha256 !== null) || (sha256 !== null && !/^[a-f0-9]{64}$/u.test(sha256))) throw new TypeError('Inconsistent file preview response');
+    return { ...read, encoding, sizeBytes, truncated, editable, sha256 };
 };
 
 const decodeBatchItem = (value: JsonValue, label: string): FileExplorerBatchItemResponse => {
@@ -177,10 +191,17 @@ const decodeFileExplorerTaskAcceptedResponse = (value: ApiResponsePayload): File
     const record = requireRecord(value, label);
     return { status: requireStatus(record, 'accepted', label), taskId: readRequiredTrimmedString(record, 'task_id', `${label}.task_id`) };
 };
-
-const serializeFileExplorerPathsRequest = (paths: string[]): JsonObject => ({ paths });
-const serializeFileExplorerPathRequest = (path: string): JsonObject => ({ path });
-const serializeFileExplorerMoveRequest = (source: string, destination: string): JsonObject => ({ source, destination });
 const serializeFileExplorerBatchMoveRequest = (sources: string[], destinationDir: string): JsonObject => ({ sources, 'destination_dir': destinationDir });
 
-export { decodeFileExplorerBatchMetadataResponse, decodeFileExplorerBatchResponse, decodeFileExplorerBatchUploadResponse, decodeFileExplorerBrowseResponse, decodeFileExplorerListResponse, decodeFileExplorerListingAcceptedResponse, decodeFileExplorerListingLocateResponse, decodeFileExplorerListingPageResponse, decodeFileExplorerListingReleasedResponse, decodeFileExplorerMetadataResponse, decodeFileExplorerMoveMutationResponse, decodeFileExplorerPathMutationResponse, decodeFileExplorerReadResponse, decodeFileExplorerSearchResponse, decodeFileExplorerTaskAcceptedResponse, decodeFileExplorerUploadResponse, serializeFileExplorerBatchMoveRequest, serializeFileExplorerMoveRequest, serializeFileExplorerPathRequest, serializeFileExplorerPathsRequest };
+export { decodeFileExplorerBatchMetadataResponse, decodeFileExplorerBatchResponse, decodeFileExplorerBatchUploadResponse, decodeFileExplorerBrowseResponse, decodeFileExplorerListResponse, decodeFileExplorerListingAcceptedResponse, decodeFileExplorerListingPageResponse, decodeFileExplorerListingReleasedResponse, decodeFileExplorerMetadataResponse, decodeFileExplorerMoveMutationResponse, decodeFileExplorerPathMutationResponse, decodeFileExplorerReadResponse, decodeFileExplorerPreviewResponse, decodeFileExplorerSearchResponse, decodeFileExplorerTaskAcceptedResponse, decodeFileExplorerUploadResponse, serializeFileExplorerBatchMoveRequest };
+
+const decodeAttachmentPreview = (value: ApiResponsePayload) => {
+    const label = 'Attachment preview';
+    const record = requireRecord(value, label);
+    const mimeType = readRequiredPresentStringValue(record['mime_type'], label + '.mime_type');
+    const sizeBytes = readRequiredNonNegativeIntegerValue(record['size_bytes'], label + '.size_bytes');
+    if (!Number.isSafeInteger(sizeBytes)) throw new Error('Invalid attachment size');
+    if (record['text'] === undefined) return { mimeType, sizeBytes, text: null, ambiguous: record['code'] === 'ambiguous_text_encoding' };
+    return { mimeType, sizeBytes, text: { content: requireString(record['text'], label + '.text'), truncated: readRequiredBooleanValue(record['truncated'], label + '.truncated'), encoding: readPreviewEncoding(record, label) }, ambiguous: false };
+};
+export { decodeAttachmentPreview, readPreviewEncoding };

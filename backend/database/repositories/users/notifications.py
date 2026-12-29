@@ -6,20 +6,47 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import StateError, ValidationError
+from core.hardware.gpu_temperature_episodes import (
+    GPUTemperaturePersistenceOutcome,
+    GPUTemperatureTransition,
+)
+from core.hardware.storage_space_episodes import StorageSpaceStage, StorageSpaceTransition
+from core.notifications.model_pool_observations import ModelPoolObservation
 from core.notifications.notification_contracts import NotificationTemplateId, NotificationType
 from core.notifications.notification_record_models import (
     NotificationLink,
     NotificationRecord,
-    NotificationsListPage,
+    NotificationsListResponse,
+)
+from core.notifications.notification_source_visibility import (
+    PEOPLE_NOTIFICATION_PREFIX,
+    PEOPLE_NOTIFICATION_SOURCE,
 )
 from core.notifications.notification_text_models import (
     NotificationTextPlain,
     NotificationTextTemplate,
 )
+from core.notifications.source_alerts import SourceAlert
+from core.people_chat.identity import PeopleSession
 from core.timing.epoch import epoch_ms
 from database.core.flags import FEATURE_AUTH
 from database.repositories.users.domain_event_outbox_dispatch_signal import (
     notify_domain_event_outbox_dispatch_requested,
+)
+from database.repositories.users.notification_admin_alerts import (
+    sync_create_source_alert_if_due,
+    sync_register_alert_observer,
+)
+from database.repositories.users.notification_gpu_temperature import (
+    GPU_TEMPERATURE_OBSERVER_ID,
+    sync_apply_gpu_temperature_transition,
+)
+from database.repositories.users.notification_model_pool import (
+    MODEL_POOL_OBSERVER_ID,
+    sync_apply_model_pool_observation,
+)
+from database.repositories.users.notification_storage_headroom import (
+    sync_apply_storage_space_transitions,
 )
 from database.repositories.users.notifications_admin_alert_methods import (
     create_login_throttle_admin_alert_if_due_method,
@@ -29,7 +56,6 @@ from database.repositories.users.notifications_creation_payloads import (
     build_notification_create_payload,
 )
 from database.repositories.users.notifications_read_queries import (
-    get_notification_counts_query,
     list_notifications_query,
 )
 from database.repositories.users.notifications_row_normalization import (
@@ -82,6 +108,10 @@ class DatabaseNotifications:
             link=link,
             notification_id=notification_id,
         )
+        if payload.source == PEOPLE_NOTIFICATION_SOURCE or payload.notification_id.startswith(
+            PEOPLE_NOTIFICATION_PREFIX
+        ):
+            raise ValidationError("Private notifications require an incoming message.")
         created_at_ms = epoch_ms()
         row = await self.core.writer.queue_write_operation(
             sync_create_notification,
@@ -105,6 +135,53 @@ class DatabaseNotifications:
         if inserted:
             notify_domain_event_outbox_dispatch_requested(self._deps.event_bus)
         return notification
+
+    async def register_model_pool_observer(self, generation: str) -> None:
+        await self.core.writer.queue_write_operation(
+            sync_register_alert_observer, MODEL_POOL_OBSERVER_ID, generation, epoch_ms()
+        )
+
+    async def apply_model_pool_observation(self, observation: ModelPoolObservation) -> bool:
+        accepted = await self.core.writer.queue_write_operation(
+            sync_apply_model_pool_observation,
+            observation,
+            epoch_ms(),
+            read_max_notifications_per_user(self.config),
+        )
+        if accepted is True:
+            notify_domain_event_outbox_dispatch_requested(self._deps.event_bus)
+        return accepted is True
+
+    async def apply_storage_space_transitions(
+        self, transitions: tuple[StorageSpaceTransition, ...]
+    ) -> dict[str, StorageSpaceStage]:
+        durable_stages = await self.core.writer.queue_write_operation(
+            sync_apply_storage_space_transitions,
+            transitions,
+            epoch_ms(),
+            read_max_notifications_per_user(self.config),
+        )
+        notify_domain_event_outbox_dispatch_requested(self._deps.event_bus)
+        return durable_stages
+
+    async def register_gpu_temperature_observer(self, generation: str) -> None:
+        await self.core.writer.queue_write_operation(
+            sync_register_alert_observer, GPU_TEMPERATURE_OBSERVER_ID, generation, epoch_ms()
+        )
+
+    async def apply_gpu_temperature_transition(
+        self, generation: str, transition: GPUTemperatureTransition
+    ) -> GPUTemperaturePersistenceOutcome:
+        outcome = await self.core.writer.queue_write_operation(
+            sync_apply_gpu_temperature_transition,
+            generation,
+            transition,
+            epoch_ms(),
+            read_max_notifications_per_user(self.config),
+        )
+        if outcome is GPUTemperaturePersistenceOutcome.SETTLED:
+            notify_domain_event_outbox_dispatch_requested(self._deps.event_bus)
+        return outcome
 
     async def create_login_throttle_admin_alert_if_due(self) -> int:
         return await create_login_throttle_admin_alert_if_due_method(
@@ -143,12 +220,23 @@ class DatabaseNotifications:
             once_per_identity=once_per_identity,
         )
 
+    async def create_source_alert_if_due(self, alert: SourceAlert) -> None:
+        created = await self.core.writer.queue_write_operation(
+            sync_create_source_alert_if_due,
+            alert,
+            epoch_ms(),
+            read_max_notifications_per_user(self.config),
+        )
+        if created:
+            notify_domain_event_outbox_dispatch_requested(self._deps.event_bus)
+
     async def open_notification(
         self,
         user_id: int,
         *,
         notification_id: str,
         excluded_sources: frozenset[str] = frozenset(),
+        people_session: PeopleSession | None = None,
     ) -> NotificationRecord | None:
         self.core.features.ensure_feature_enabled(FEATURE_AUTH)
         resolved_user_id = require_notification_user_id(user_id)
@@ -160,6 +248,7 @@ class DatabaseNotifications:
             resolved_user_id,
             normalized_notification_id,
             excluded_sources,
+            people_session,
         )
         notification_row = row if isinstance(row, dict) else None
         notification = normalize_notification_row(notification_row)
@@ -176,7 +265,8 @@ class DatabaseNotifications:
         before_id: str | None,
         unread_only: bool,
         excluded_sources: frozenset[str] = frozenset(),
-    ) -> NotificationsListPage:
+        people_session: PeopleSession | None = None,
+    ) -> NotificationsListResponse:
         self.core.features.ensure_feature_enabled(FEATURE_AUTH)
         return await list_notifications_query(
             self.core.reader,
@@ -186,22 +276,16 @@ class DatabaseNotifications:
             before_id=before_id,
             unread_only=unread_only,
             excluded_sources=excluded_sources,
+            people_session=people_session,
         )
 
-    async def get_notification_counts(
+    async def mark_notifications_read(
         self,
         user_id: int,
         *,
-        excluded_sources: frozenset[str] = frozenset(),
-    ) -> tuple[int, int]:
-        self.core.features.ensure_feature_enabled(FEATURE_AUTH)
-        return await get_notification_counts_query(
-            self.core.reader,
-            user_id,
-            excluded_sources=excluded_sources,
-        )
-
-    async def mark_notifications_read(self, user_id: int, *, notification_ids: list[str]) -> int:
+        notification_ids: list[str],
+        people_session: PeopleSession | None = None,
+    ) -> int:
         self.core.features.ensure_feature_enabled(FEATURE_AUTH)
         resolved_user_id = require_notification_user_id(user_id)
         normalized_ids: list[str] = []
@@ -220,13 +304,16 @@ class DatabaseNotifications:
             sync_mark_notifications_read,
             resolved_user_id,
             normalized_ids,
+            people_session,
         )
         updated_count = coerce_notification_count(updated)
         if updated_count > 0:
             notify_domain_event_outbox_dispatch_requested(self._deps.event_bus)
         return updated_count
 
-    async def delete_notification(self, user_id: int, *, notification_id: str) -> bool:
+    async def delete_notification(
+        self, user_id: int, *, notification_id: str, people_session: PeopleSession | None = None
+    ) -> bool:
         self.core.features.ensure_feature_enabled(FEATURE_AUTH)
         resolved_user_id = require_notification_user_id(user_id)
         normalized_notification_id = str(notification_id or "").strip()
@@ -236,18 +323,22 @@ class DatabaseNotifications:
             sync_delete_notification,
             resolved_user_id,
             normalized_notification_id,
+            people_session,
         )
         if deleted is True:
             notify_domain_event_outbox_dispatch_requested(self._deps.event_bus)
             return True
         return False
 
-    async def clear_notifications(self, user_id: int) -> int:
+    async def clear_notifications(
+        self, user_id: int, *, people_session: PeopleSession | None = None
+    ) -> int:
         self.core.features.ensure_feature_enabled(FEATURE_AUTH)
         resolved_user_id = require_notification_user_id(user_id)
         deleted = await self.core.writer.queue_write_operation(
             sync_clear_notifications,
             resolved_user_id,
+            people_session,
         )
         deleted_count = coerce_notification_count(deleted)
         if deleted_count > 0:

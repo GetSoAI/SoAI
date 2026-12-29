@@ -14,7 +14,7 @@ type AutomationApiClient = {
         mcp: Pick<ApiClient['automations']['mcp'], 'tools'>;
         runs: Pick<ApiClient['automations']['runs'], 'get'>;
     };
-    fileExplorer: Pick<ApiClient['fileExplorer'], 'list' | 'search'>;
+    fileExplorer: Pick<ApiClient['fileExplorer'], 'list' | 'search' | 'startListing' | 'getListingPage' | 'locateListingEntry' | 'releaseListing'>;
     models: Pick<ApiClient['models'], 'list'>;
     webui: {
         auth: Pick<ApiClient['webui']['auth'], 'getMe'>;

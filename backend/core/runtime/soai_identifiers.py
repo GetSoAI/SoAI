@@ -15,10 +15,20 @@ __all__ = (
     "create_request_id",
     "create_system_id",
     "extend_soai_id",
+    "is_valid_trace_id",
     "safe_or_hashed_segment",
 )
 
 _SAFE_SEGMENT_PATTERN_TEXT = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+
+
+def is_valid_trace_id(value: str) -> bool:
+    segments = value.split("::")
+    if len(segments) > 1 and segments[0] != "soai":
+        return False
+    return all(
+        re.fullmatch(_SAFE_SEGMENT_PATTERN_TEXT, segment) is not None for segment in segments
+    )
 
 
 def create_prefixed_hex_id(prefix: str, *, length: int | None = None, separator: str = "_") -> str:

@@ -10,12 +10,11 @@ import time
 from typing import TYPE_CHECKING
 
 from core.errors.exception_logging import log_handled_exception
-from core.errors.exceptions import PayloadTooLargeError, StateError, ValidationError
+from core.errors.exceptions import StateError, ValidationError
 from core.errors.public_projection import apply_public_error_payload, project_public_exception
 from core.files.generated_names import normalize_upload_suffix
-from core.files.operations import secure_filename
 from core.files.temp_files import create_secure_temp_file_descriptor
-from core.files.upload_size_validation import UPLOAD_MAX_SIZE_EXCEEDED_MESSAGE
+from core.files.upload_size_validation import ensure_upload_size_within_limit
 from core.filesystem.file_sync import flush_and_fsync_file
 from core.filesystem.operation_errors import build_filesystem_operation_error
 from core.logging.protocols import TraceLogger
@@ -96,7 +95,7 @@ class StreamingMultipartTempFileWriter:
                 raise ValidationError("Missing required metadata fields before file upload.")
         parts.file_count += 1
 
-        suffix = normalize_upload_suffix(secure_filename(self._original_filename))
+        suffix = normalize_upload_suffix(self._original_filename)
         file_descriptor, self._temp_path = create_secure_temp_file_descriptor(
             directory=spec.temp_dir,
             prefix="tmpupload_multipart_",
@@ -146,14 +145,9 @@ class StreamingMultipartTempFileWriter:
             return 0
         data_length = len(data)
         next_size = self._size_bytes + data_length
-        if self._spec.max_file_bytes is not None and next_size > self._spec.max_file_bytes:
-            raise PayloadTooLargeError(UPLOAD_MAX_SIZE_EXCEEDED_MESSAGE)
+        ensure_upload_size_within_limit(next_size, maximum_bytes=self._spec.max_file_bytes)
         next_total = self._parts.file_bytes_done + data_length
-        if (
-            self._spec.max_total_file_bytes is not None
-            and next_total > self._spec.max_total_file_bytes
-        ):
-            raise PayloadTooLargeError(UPLOAD_MAX_SIZE_EXCEEDED_MESSAGE)
+        ensure_upload_size_within_limit(next_total, maximum_bytes=self._spec.max_total_file_bytes)
         handle = self._handle
         if handle is None:
             raise StateError("Upload stream writer is closed.")

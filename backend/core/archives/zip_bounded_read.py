@@ -9,13 +9,14 @@ import lzma
 import struct
 import zipfile
 import zlib
+from collections.abc import Iterator
 
 from core.archives.constants import CHUNK_READ_SIZE
 from core.archives.resource_limits import ArchivePlanningBudget, encoded_metadata_size
 from core.errors.exceptions import ValidationError
 from core.validation.requirements import require_non_negative_exact_int
 
-__all__ = ("read_bounded_zip_member",)
+__all__ = ("iter_bounded_zip_member", "read_bounded_zip_member")
 
 _LOCAL_HEADER_FORMAT = "<4s5H3L2H"
 
@@ -30,6 +31,37 @@ def read_bounded_zip_member(
     maximum_decoder_memory_bytes: int,
     aggregate_metadata_budget: ArchivePlanningBudget | None = None,
 ) -> bytes:
+    return b"".join(
+        iter_bounded_zip_member(
+            source,
+            archive,
+            member,
+            metadata_budget=metadata_budget,
+            maximum_bytes=maximum_bytes,
+            maximum_decoder_memory_bytes=maximum_decoder_memory_bytes,
+            aggregate_metadata_budget=aggregate_metadata_budget,
+        )
+    )
+
+
+def _require_expanded_limit(size: int, maximum: int) -> None:
+    if size > maximum:
+        raise ValidationError(
+            "ZIP member exceeds its expanded size limit.",
+            details={"archive_resource": "expanded_bytes", "measured": size, "limit": maximum},
+        )
+
+
+def iter_bounded_zip_member(
+    source: io.BufferedIOBase | io.RawIOBase,
+    archive: zipfile.ZipFile,
+    member: zipfile.ZipInfo,
+    *,
+    metadata_budget: ArchivePlanningBudget,
+    maximum_bytes: int,
+    maximum_decoder_memory_bytes: int,
+    aggregate_metadata_budget: ArchivePlanningBudget | None = None,
+) -> Iterator[bytes]:
     maximum = require_non_negative_exact_int(
         maximum_bytes,
         type_message="ZIP expanded byte limit must be an integer.",
@@ -40,15 +72,9 @@ def read_bounded_zip_member(
             "Encrypted or patched ZIP members are unsupported.",
             details={"archive_reason": "unsupported"},
         )
-    if member.file_size > maximum:
-        raise ValidationError(
-            "ZIP member exceeds its expanded size limit.",
-            details={
-                "archive_resource": "expanded_bytes",
-                "measured": member.file_size,
-                "limit": maximum,
-            },
-        )
+    _require_expanded_limit(member.file_size, maximum)
+    if member.compress_type == zipfile.ZIP_STORED:
+        _require_expanded_limit(member.compress_size, maximum)
     archive.open(member).close()
     source.seek(member.header_offset)
     header_size = struct.calcsize(_LOCAL_HEADER_FORMAT)
@@ -73,66 +99,46 @@ def read_bounded_zip_member(
     if aggregate_metadata_budget is not None:
         aggregate_metadata_budget.add_local_metadata(name_size + extra_size, member.orig_filename)
     source.seek(name_size + extra_size, 1)
+    size = checksum = 0
     try:
-        content = _decode(source, member, maximum, maximum_decoder_memory_bytes)
+        for chunk in _decode(source, member, maximum_decoder_memory_bytes):
+            size += len(chunk)
+            _require_expanded_limit(size, maximum)
+            if chunk:
+                checksum = zlib.crc32(chunk, checksum)
+                yield chunk
     except (zlib.error, lzma.LZMAError, OSError, EOFError) as exception:
         raise zipfile.BadZipFile("ZIP compressed member is invalid.") from exception
-    if len(content) != member.file_size or zlib.crc32(content) != member.CRC:
+    if size != member.file_size or checksum != member.CRC:
         raise zipfile.BadZipFile("ZIP member size or CRC is inconsistent.")
-    return content
 
 
 def _decode(
     source: io.BufferedIOBase | io.RawIOBase,
     member: zipfile.ZipInfo,
-    maximum: int,
     maximum_decoder_memory_bytes: int,
-) -> bytes:
+) -> Iterator[bytes]:
+    remaining = member.compress_size
     if member.compress_type == zipfile.ZIP_STORED:
-        if member.compress_size > maximum:
-            raise ValidationError(
-                "ZIP member exceeds its expanded size limit.",
-                details={
-                    "archive_resource": "expanded_bytes",
-                    "measured": member.compress_size,
-                    "limit": maximum,
-                },
-            )
-        content = source.read(member.compress_size)
-        if len(content) != member.compress_size:
-            raise zipfile.BadZipFile("ZIP compressed member is truncated.")
-        return content
-    if member.compress_type == zipfile.ZIP_DEFLATED:
+        while remaining:
+            chunk = _read_compressed_chunk(source, remaining)
+            remaining -= len(chunk)
+            yield chunk
+    elif member.compress_type == zipfile.ZIP_DEFLATED:
         decoder = zlib.decompressobj(-zlib.MAX_WBITS)
-        content = bytearray()
-        remaining = member.compress_size
         while remaining:
             pending = _read_compressed_chunk(source, remaining)
             remaining -= len(pending)
             while pending:
-                content.extend(
-                    decoder.decompress(pending, min(CHUNK_READ_SIZE, maximum - len(content) + 1))
-                )
-                if len(content) > maximum:
-                    raise ValidationError(
-                        "ZIP member exceeds its expanded size limit.",
-                        details={
-                            "archive_resource": "expanded_bytes",
-                            "measured": len(content),
-                            "limit": maximum,
-                        },
-                    )
+                yield decoder.decompress(pending, CHUNK_READ_SIZE)
                 pending = decoder.unconsumed_tail
             if decoder.eof and remaining:
                 raise zipfile.BadZipFile("ZIP deflate stream has trailing data.")
         if not decoder.eof or decoder.unused_data:
             raise zipfile.BadZipFile("ZIP deflate stream is truncated or has trailing data.")
-        return bytes(content)
-    if member.compress_type == zipfile.ZIP_BZIP2:
-        return _decode_buffered(
-            bz2.BZ2Decompressor(), source, member.compress_size, maximum, require_eof=True
-        )
-    if member.compress_type == zipfile.ZIP_LZMA:
+    elif member.compress_type == zipfile.ZIP_BZIP2:
+        yield from _decode_buffered(bz2.BZ2Decompressor(), source, remaining, require_eof=True)
+    elif member.compress_type == zipfile.ZIP_LZMA:
         prefix = source.read(min(9, member.compress_size))
         if len(prefix) < 9 or int.from_bytes(prefix[2:4], "little") != 5:
             raise zipfile.BadZipFile("ZIP LZMA properties are invalid.")
@@ -163,47 +169,33 @@ def _decode(
                 }
             ],
         )
-        return _decode_buffered(
+        yield from _decode_buffered(
             decoder_lzma,
             source,
             member.compress_size - 9,
-            maximum,
             require_eof=bool(member.flag_bits & 0x2),
         )
-    raise ValidationError(
-        "ZIP member uses unsupported compression.", details={"archive_reason": "unsupported"}
-    )
+    else:
+        raise ValidationError(
+            "ZIP member uses unsupported compression.", details={"archive_reason": "unsupported"}
+        )
 
 
 def _decode_buffered(
     decoder: bz2.BZ2Decompressor | lzma.LZMADecompressor,
     source: io.BufferedIOBase | io.RawIOBase,
     remaining: int,
-    maximum: int,
     *,
     require_eof: bool,
-) -> bytes:
-    content = bytearray()
+) -> Iterator[bytes]:
     while remaining or not decoder.needs_input:
         pending = _read_compressed_chunk(source, remaining) if decoder.needs_input else b""
         remaining -= len(pending)
-        content.extend(
-            decoder.decompress(pending, max_length=min(CHUNK_READ_SIZE, maximum - len(content) + 1))
-        )
-        if len(content) > maximum:
-            raise ValidationError(
-                "ZIP member exceeds its expanded size limit.",
-                details={
-                    "archive_resource": "expanded_bytes",
-                    "measured": len(content),
-                    "limit": maximum,
-                },
-            )
+        yield decoder.decompress(pending, max_length=CHUNK_READ_SIZE)
         if decoder.eof:
             break
     if (require_eof and not decoder.eof) or remaining or (decoder.eof and decoder.unused_data):
         raise zipfile.BadZipFile("ZIP compressed stream is truncated or has trailing data.")
-    return bytes(content)
 
 
 def _read_compressed_chunk(source: io.BufferedIOBase | io.RawIOBase, remaining: int) -> bytes:

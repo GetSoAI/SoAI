@@ -33,8 +33,6 @@ class ModelsPageLifecycleController {
                 ensureCollectionStream: async (options) => {
                     await runtime.collection.collections.ensureStream(options);
                 },
-                catalogStore: runtime.session.catalogStore,
-                ensureDataSubscriptions: () => runtime.infrastructure.streaming.ensureSubscriptions(),
                 setupCatalogSubscription: () => runtime.catalog.setupSubscription(),
                 populateProviderFilter: this.#dependencies.populateProviderFilter,
                 updateStats: this.#dependencies.updateStats,
@@ -53,14 +51,8 @@ class ModelsPageLifecycleController {
         initializeModelsViewMode(this.#dependencies.viewModeHost, ui);
     }
 
-    async refresh(): Promise<void> {
-        await refreshModelsPageRealtimeState(this.#realtimeHost());
-    }
-
-    async show(): Promise<void> {
-        const recentItemsSync = this.#dependencies.runtime.session.beginRecentItemsSync();
-        await refreshModelsPageRealtimeState(this.#realtimeHost());
-        this.#dependencies.runtime.session.armRecentItemsSync(recentItemsSync);
+    async refresh(signal?: AbortSignal): Promise<void> {
+        await refreshModelsPageRealtimeState(this.#realtimeHost(), signal);
     }
 
     hide(): void {
@@ -72,15 +64,14 @@ class ModelsPageLifecycleController {
     #realtimeHost(): ModelsRealtimeRefreshHost {
         const { runtime } = this.#dependencies;
         return {
-            api: runtime.infrastructure.api,
-            catalogStore: runtime.session.catalogStore,
             requireStreamManager: () => ({
                 refresh: async (resource: string, options): Promise<JsonValue | null> => {
-                    const refreshed = await runtime.infrastructure.streaming.runtime().resources.refresh(resource, options);
+                    const resources = runtime.infrastructure.streaming.runtime().resources;
+                    await resources.ensureReady({ allowDiscovery: true, signal: options?.signal });
+                    const refreshed = await resources.startResource(resource, { forceRefresh: true, signal: options?.signal });
                     return isJsonValue(refreshed) ? refreshed : null;
                 }
             }),
-            ensureDataSubscriptions: () => runtime.infrastructure.streaming.ensureSubscriptions(),
             initializeCollectionView: runtime.collection.initializeCollectionView,
             reapplyCollection: (options?: { shouldRender?: boolean; updateStats?: boolean; updateFilters?: boolean }) => runtime.collection.collections.reapply(options)
         };

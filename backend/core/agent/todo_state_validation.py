@@ -73,12 +73,6 @@ def normalize_agent_todo_items(
         items.append({"step": step, "status": status})
     if in_progress_count > 1:
         raise ValidationError("todo must contain at most one in_progress item.")
-    if in_progress_count == 0:
-        all_completed = all(item["status"] == "completed" for item in items)
-        if not all_completed:
-            raise ValidationError(
-                "todo must contain exactly one in_progress item when any item is pending.",
-            )
     return items
 
 

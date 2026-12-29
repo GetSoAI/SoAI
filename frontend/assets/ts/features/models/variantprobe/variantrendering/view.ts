@@ -16,7 +16,7 @@ const applyVariantCheckerboard = (resultsElement: HTMLElement): void => checkerb
 
 const buildVariantLoadingMarkup = (message: string): TrustedHtml => uiHtml`<div class="search-loading"><div class="spinner"></div><span>${message}</span></div>`;
 
-const buildVariantAdvisoryMarkup = (message: string): TrustedHtml => uiHtml`<div class="variant-check-advisory variant-check-advisory--warn">${message}</div>`;
+const buildVariantAdvisoryMarkup = (message: string): TrustedHtml => uiHtml`<div class="variant-check-advisory variant-check-advisory--warn" data-presence data-presence-atomic>${message}</div>`;
 
 const buildVariantErrorMarkup = (message: string | null): TrustedHtml => {
     const statusText = i18n.t('models.modal.addModel.variantCheck.error');

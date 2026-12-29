@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import math
 import secrets
+from datetime import datetime
 from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING
 
@@ -19,6 +20,7 @@ __all__ = (
     "compute_exponential_backoff_milliseconds",
     "compute_exponential_backoff_seconds",
     "compute_uniform_delay_seconds",
+    "parse_retry_after_http_date",
     "parse_retry_after_seconds",
     "parse_retry_after_milliseconds",
     "normalize_retry_after_header",
@@ -80,6 +82,14 @@ def compute_uniform_delay_seconds(*, minimum_seconds: float, maximum_seconds: fl
     return secrets.SystemRandom().uniform(lower, upper)
 
 
+def parse_retry_after_http_date(value: str) -> datetime | None:
+    try:
+        parsed = parsedate_to_datetime(value)
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return None
+    return parsed if parsed.utcoffset() is not None else None
+
+
 def _retry_after_delay_seconds(value: JSONValue) -> float | None:
     if isinstance(value, str) and (len(value) > 128 or "\r" in value or "\n" in value):
         return None
@@ -89,8 +99,8 @@ def _retry_after_delay_seconds(value: JSONValue) -> float | None:
     if not isinstance(value, str):
         return None
     try:
-        parsed = parsedate_to_datetime(value.strip())
-        if parsed.tzinfo is None:
+        parsed = parse_retry_after_http_date(value.strip())
+        if parsed is None:
             return None
         delay_seconds = parsed.timestamp() - epoch_ms() / 1000.0
     except (TypeError, ValueError, IndexError, OverflowError):

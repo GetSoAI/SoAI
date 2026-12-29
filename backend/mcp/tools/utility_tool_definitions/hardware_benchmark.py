@@ -28,9 +28,10 @@ def build_hardware_benchmark_tool_definitions() -> dict[str, JSONDict]:
         "hardware_benchmark": build_hardware_tool_definition(
             title="Hardware Benchmark",
             description=(
-                "OpenCL GPU benchmark and stress tool. profile=soaibench runs certified SoAI Bench "
-                "for comparable validation; profile=stress_test runs the stress workload for "
-                "thermal or instability hunting. Requires approval. Poll status until the run is terminal."
+                "Start, inspect, or stop an OpenCL GPU run, or list history by device. Start "
+                "requires device_id and profile. Use soaibench for certified SoAI Bench scores "
+                "or stress_test for stability testing. Poll status until terminal. Requires "
+                "approval."
             ),
             properties={
                 "action": {

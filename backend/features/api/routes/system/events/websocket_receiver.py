@@ -3,13 +3,12 @@
 
 from __future__ import annotations
 
-import asyncio
-
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import SoAIError
+from core.errors.public_projection import project_specific_public_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.errors.unexpected_exceptions import TERMINAL_RUNTIME_EXCEPTIONS
 from core.logging.trace import get_logger
-from core.timing.constants import LOCAL_IO_TIMEOUT_SEC
 from core.types.json import is_json_dict
 from features.api.routes.system.events.internal_protocols import WebSocketEventTypes
 from features.api.routes.system.events.websocket_errors import (
@@ -23,13 +22,7 @@ from features.api.routes.system.events.websocket_event_context import (
 from features.api.routes.system.events.websocket_message_dispatch import (
     handle_websocket_message,
 )
-from features.api.routes.system.events.websocket_permission_refresh import (
-    refresh_websocket_event_subscriptions,
-)
 from features.api.routes.system.events.websocket_run_payloads import resolve_run_id
-from features.api.routes.system.events.websocket_session_validation import (
-    validate_websocket_session,
-)
 from features.api.routes.system.events.websocket_transport_lifecycle import (
     WEBSOCKET_TERMINAL_LIFECYCLE_EXCEPTIONS,
 )
@@ -38,6 +31,34 @@ __all__ = ("run_websocket_receiver",)
 
 LOGGER_NAME = "SoAI.features.api.websocket_receiver"
 OPERATION = "api_system.websocket.system_events.receiver"
+
+
+async def _report_receiver_failure(
+    runtime_context: WebsocketEventRuntimeContext, exception: Exception, run_id: str | None
+) -> None:
+    trace_id = runtime_context.trace_id
+    log_exception(
+        get_logger(LOGGER_NAME),
+        exception,
+        message="WebSocket command failed.",
+        operation=OPERATION,
+        trace_id=trace_id,
+        level="warning" if isinstance(exception, RECOVERABLE_EXCEPTIONS) else "error",
+    )
+    if runtime_context.shutdown_event.is_set():
+        return
+    runtime_context.connection.close_code = 1011
+    runtime_context.connection.close_reason = "Internal error"
+    public_error = project_specific_public_exception(exception, trace_id=trace_id)
+    await send_terminal_websocket_error(
+        runtime_context.connection,
+        runtime_context.shutdown_event,
+        trace_id,
+        public_error.message if public_error is not None else "Internal server error.",
+        error_type=WebSocketEventTypes.SERVER_ERROR,
+        code=str(public_error.code) if public_error is not None else "server_error",
+        run_id=run_id,
+    )
 
 
 async def run_websocket_receiver(
@@ -57,22 +78,6 @@ async def run_websocket_receiver(
                     "WebSocket message must contain valid JSON.",
                 )
                 return
-            async with asyncio.timeout(LOCAL_IO_TIMEOUT_SEC):
-                session_valid = await validate_websocket_session(
-                    runtime_context.connection,
-                    force=True,
-                )
-                if not session_valid:
-                    runtime_context.shutdown_event.set()
-                    return
-                if runtime_context.shutdown_event.is_set():
-                    return
-                await refresh_websocket_event_subscriptions(
-                    event_bus=runtime_context.api_context.dependencies.event_bus,
-                    connection=runtime_context.connection,
-                    event_handler=runtime_context.connection.event_handler,
-                    force=True,
-                )
             if runtime_context.shutdown_event.is_set():
                 return
             if not is_json_dict(data):
@@ -87,24 +92,20 @@ async def run_websocket_receiver(
                 )
                 continue
             run_id = resolve_run_id(data)
-            await handle_websocket_message(
-                data,
-                runtime_context=runtime_context,
-            )
+            try:
+                await handle_websocket_message(
+                    data,
+                    runtime_context=runtime_context,
+                )
+            except TERMINAL_RUNTIME_EXCEPTIONS as exception:
+                if isinstance(exception, SoAIError):
+                    raise
+                await _report_receiver_failure(runtime_context, exception, run_id)
+                return
         except SoAIError as exception:
             if int(exception.http_status) >= 500:
-                log_exception(
-                    get_logger(LOGGER_NAME),
-                    exception,
-                    message="WebSocket receiver task server error.",
-                    operation=OPERATION,
-                    details={
-                        "username": runtime_context.connection.user.get("username", "unknown"),
-                    },
-                    level="warning",
-                )
-                runtime_context.shutdown_event.set()
-                break
+                await _report_receiver_failure(runtime_context, exception, run_id)
+                return
             await enqueue_websocket_soai_error(
                 runtime_context.enqueue_warning_tracker,
                 runtime_context.connection.queue,

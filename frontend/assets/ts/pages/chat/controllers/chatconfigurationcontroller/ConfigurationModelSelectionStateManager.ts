@@ -4,10 +4,12 @@
 import { FieldStateTracker } from '@core/forms/fieldStateTracker.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { isChatSelectableModel } from '@core/models/chatModelAvailability.ts';
+import { resolveModelIdentityMatch } from '@core/models/modelIdentity.ts';
+import { toTrimmedStringOrNull } from '@core/normalize.ts';
 import { isOpenAICapabilityEnabled } from '@core/openai/capabilityChecks.ts';
 import type { ModelData } from '@core/types/modelTypes.ts';
 import { normalizeComparisonModelIds } from '@core/chat/comparisonModels.ts';
-import { normalizeChatModelId, type EffectiveModels } from '@pages/chat/controllers/chatmodelcontrol/chatModelControlStateManager.ts';
+import type { EffectiveModels } from '@pages/chat/controllers/chatmodelcontrol/chatModelControlStateManager.ts';
 import { resolveVoiceModelAvailability, type VoiceModelAvailability } from '@pages/chat/controllers/chatconfigurationcontroller/chatPresetModelValidationDomain.ts';
 import { dom } from '@core/dom/dom.ts';
 
@@ -77,6 +79,12 @@ class ConfigurationModelSelectionStateManager {
 
     workingModel(): string | null {
         return this.#working.primary;
+    }
+
+    modelDetailId(): string | null {
+        const modelId = this.#working.primary;
+        const model = modelId === null ? null : resolveModelIdentityMatch(this.#host.getModels(), modelId);
+        return model?.type === 'virtual' ? null : toTrimmedStringOrNull(model?.universalId);
     }
 
     workingComparisonModels(): string[] {
@@ -157,7 +165,7 @@ class ConfigurationModelSelectionStateManager {
     }
 
     #normalize(models: EffectiveModels): EffectiveModels {
-        const primary = normalizeChatModelId(models.primary);
+        const primary = toTrimmedStringOrNull(models.primary);
         const comparison = normalizeComparisonModelIds({ primaryModelId: primary, raw: models.comparison });
         return { primary, comparison };
     }

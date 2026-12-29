@@ -1,24 +1,21 @@
 /* SoAI - Shared routing router composition [frontend/assets/ts/core/routing/router/routerComposition.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setModalOpenState } from '@core/modals/render.ts';
+import { MODAL_ROOT_CLASS } from '@core/modals/guards.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { createNavigationMiddlewareController } from '@core/navigationMiddleware.ts';
 import { PageContext } from '@core/pagecontext/public.ts';
 import { resolveErrorState } from '@core/pageoutlet/actions.ts';
-import { RouterComponentLoader } from '@core/routing/router/componentLoader.ts';
-import { normalizeNavigationRequest } from '@core/routing/router/navigationRequest.ts';
-import { createReloadHandler } from '@core/routing/router/pageOutlet.ts';
-import { getRouteFromHash, resolveRouteDetails } from '@core/routing/router/actions.ts';
-import { createRouterLifecycleDependencies } from '@core/routing/router/service.ts';
+import { createReloadHandler, type RouterLifecycleDependencies } from '@core/routing/router/pageOutlet.ts';
+import { getRouteFromHash } from '@core/routing/router/actions.ts';
 import { registerCoreNavigationMiddleware, useRouterNavigationMiddleware } from '@core/routing/router/guards.ts';
 import type { RouterDependencies } from '@core/routing/router/routerDependencies.ts';
-import type { NavigationTarget, RouteDefinition, RouteParameters } from '@core/routing/router/types.ts';
 import type { RouterHost } from '@core/routing/router/routerHost.ts';
 import { getLocation, getWindow } from '@core/environment/public.ts';
 import { RouterBrowserNavigation } from '@core/routing/router/events.ts';
 import { telemetry } from '@core/telemetry/service.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
-import { isString } from '@core/typeGuards.ts';
 import { RouterLocalizationRefreshController, type RouterLocalizationHost } from '@core/routing/router/localizationRefresh.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 
@@ -53,7 +50,7 @@ const createPaneResources = (dependencies: RouterDependencies, pageContext: Page
 };
 
 const createRouterComposition = (router: RouterHost, dependencies: RouterDependencies) => {
-    const { dom, storage, auth, api, streamManager, state, cleanupManager, ResourceTracker, errorHandler, ErrorBoundary, modalPresenter, componentRegistry, getSidebarService } = dependencies;
+    const { dom, storage, auth, api, streamManager, state, ResourceTracker, errorHandler, ErrorBoundary, modalPresenter, componentRegistry, getSidebarService } = dependencies;
     const pageContext = new PageContext({ pageId: 'router' });
     const resources = new ResourceTracker();
     const routerBoundary = new ErrorBoundary('Router');
@@ -71,36 +68,39 @@ const createRouterComposition = (router: RouterHost, dependencies: RouterDepende
         navigate: (route, options, intent) => router.navigateBrowser(route, options, intent),
         errorHandler
     });
-    const componentLoader = new RouterComponentLoader({
-        dom,
-        resources,
-        streamManager,
-        errorHandler,
-        emitEvent: emitRouterEvent,
-        isComponentRegistered: (name: string) => Boolean(name && componentRegistry.has(name)),
-        normalizeNavigationRequest: (target: string | NavigationTarget) => normalizeNavigationRequest(target),
-        resolveRouteDetails: (path: string, route: RouteDefinition | null, parameters: RouteParameters | null) =>
-            resolveRouteDetails({
-                ensureInitialized: () => router.ensureInitialized(),
-                path,
-                route,
-                parameters,
-                parseRoute: (targetPath: string) => router.parseRoute(targetPath)
-            }),
-        validateNavigation: (route: RouteDefinition) => {
-            if (!route || !isString(route.component) || !route.component) {
-                throw new Error('Route missing component');
-            }
-        }
-    });
-    const lifecycleDependencies = createRouterLifecycleDependencies({
+    const modalCloseOwners = new WeakMap<Element, symbol>();
+    const lifecycleDependencies: RouterLifecycleDependencies = {
         dom,
         stateManager: state,
-        cleanupManager,
         closeOpenModals: (owner) => (owner ? modalPresenter.closeAll(owner, { force: true, restoreFocus: false, reason: 'navigation' }) : 0),
-        queryUI: (selector: string) => dom.resolveAll(selector),
+        prepareModalClose: (owner) => {
+            const closeOwner = Symbol('navigation-modal-close');
+            const modals = owner
+                ? dom
+                      .resolveAll(`.${MODAL_ROOT_CLASS}`)
+                      .filter((modal) => modalPresenter.isOpen(modal.id) && modalPresenter.getOwnership(modal.id)?.owner === owner)
+                      .map((modal) => ({ modal, ownership: modalPresenter.getOwnership(modal.id) }))
+                : [];
+            const restore = (): void => {
+                for (const { modal, ownership } of modals) {
+                    if (modalCloseOwners.get(modal) !== closeOwner) continue;
+                    modalCloseOwners.delete(modal);
+                    if (modalPresenter.getOwnership(modal.id) === ownership && modalPresenter.isOpen(modal.id)) setModalOpenState(modal, true);
+                }
+            };
+            const whenClosed = Promise.all(
+                modals.map(
+                    ({ modal }) =>
+                        new Promise<void>((resolve) => {
+                            modalCloseOwners.set(modal, closeOwner);
+                            setModalOpenState(modal, false, resolve);
+                        })
+                )
+            ).then(() => undefined);
+            return { restore, whenClosed };
+        },
         emitRouterEvent
-    });
+    };
     registerCoreNavigationMiddleware(
         {
             auth,
@@ -117,7 +117,6 @@ const createRouterComposition = (router: RouterHost, dependencies: RouterDepende
         api,
         streamManager,
         stateManager: state,
-        cleanupManager,
         sectionTracker: state.section,
         errorHandler,
         pageContext,
@@ -128,7 +127,6 @@ const createRouterComposition = (router: RouterHost, dependencies: RouterDepende
         browserNavigation,
         componentRegistry,
         getSidebarService,
-        componentLoader,
         createPaneResources: (host: Omit<RouterLocalizationHost, 'hasOpenModals'>) => createPaneResources(dependencies, pageContext, host),
         lifecycleDependencies
     };

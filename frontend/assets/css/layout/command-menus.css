@@ -1,0 +1,260 @@
+/* SoAI - Command menu presentation [frontend/assets/css/layout/command-menus.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer layout {
+    .command-menu {
+        --command-menu-row-height: var(--control-height);
+        --command-menu-hover: color-mix(in srgb, var(--text-secondary) var(--interactive-tint-opacity-idle), transparent);
+    }
+
+    .command-menu:popover-open {
+        --command-menu-scale: var(--ui-scale);
+        --command-menu-origin-x: 0;
+        --command-menu-anchor-y: 0;
+        --command-menu-enter-direction: 1;
+        --presence-translate-from: 0 calc(var(--motion-menu-enter-offset) * var(--command-menu-enter-direction));
+        --page-actions-menu-left: 0;
+        --page-actions-menu-min-width: 0;
+        --page-actions-menu-max-width: 300px;
+        --page-actions-menu-max-height: calc(100 * var(--ui-viewport-dynamic-height-unit) - var(--space-4));
+
+        position: fixed;
+        inset: auto;
+        top: calc(var(--command-menu-anchor-y) * var(--command-menu-scale));
+
+        /* direction: physical — the floating menu is positioned in viewport coordinates */
+        left: calc(var(--page-actions-menu-left) * var(--command-menu-scale) + var(--command-menu-origin-x) * (var(--command-menu-scale) - 1));
+
+        margin: 0;
+        padding: 0;
+        width: max-content;
+        min-width: var(--page-actions-menu-min-width);
+        max-width: min(300px, var(--page-actions-menu-max-width));
+        max-height: var(--page-actions-menu-max-height);
+        overflow: hidden auto;
+        overflow-anchor: none;
+        overscroll-behavior: contain;
+        pointer-events: auto;
+        color: inherit;
+        transform: scale(var(--command-menu-scale));
+
+        transform-origin: var(--command-menu-origin-x) top;
+
+        animation: none;
+    }
+
+    .command-menu:popover-open:has(.searchbar-input, [data-command-menu-select]) {
+        min-width: max(var(--page-actions-menu-min-width), min(220px, var(--page-actions-menu-max-width)));
+    }
+
+    .command-menu[data-command-menu-above]:popover-open {
+        --command-menu-enter-direction: -1;
+
+        top: auto;
+        bottom: calc(100% - var(--command-menu-anchor-y) * var(--command-menu-scale));
+        transform-origin: var(--command-menu-origin-x) bottom;
+    }
+
+    :fullscreen .command-menu:popover-open {
+        --command-menu-scale: 1;
+    }
+
+    .command-menu__heading {
+        display: block;
+        padding: var(--space-2) var(--space-3) var(--space-1);
+        color: var(--text-tertiary);
+        font-size: var(--font-size-xs);
+        font-weight: 600;
+    }
+
+    .command-menu :is(.command-menu__item, .page-actions__item) {
+        --ui-button-bg: transparent;
+        --ui-button-bg-hover: var(--command-menu-hover);
+        --ui-button-color: var(--text-secondary);
+        --ui-button-color-hover: var(--text-secondary);
+
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        flex: 0 0 auto;
+        gap: var(--control-button-gap);
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+        height: var(--command-menu-row-height);
+        min-height: var(--command-menu-row-height);
+        margin: 0;
+        padding: var(--space-1) var(--space-3);
+        aspect-ratio: auto;
+        font-family: inherit;
+        font-weight: 500;
+        text-align: start;
+        color: var(--text-secondary);
+        background: transparent;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    .command-menu :is(.command-menu__item, .page-actions__item):where(:not(:disabled, [aria-disabled='true'], [data-toggle-disabled='true'])) {
+        cursor: pointer;
+    }
+
+    .command-menu :is(.command-menu__item, .page-actions__item) > :is(.ui-icon, svg) {
+        position: static;
+        inset: auto;
+        width: var(--icon-size);
+        height: var(--icon-size);
+        margin: 0;
+        flex: 0 0 auto;
+    }
+
+    .command-menu :is(.command-menu__item, .page-actions__item) > :is([data-button-text], span:not(.ui-icon, [aria-hidden='true'], .ui-status-badge)) {
+        display: block;
+        flex: 1 1 auto;
+        min-width: 0;
+        margin-inline: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .command-menu__item > .ui-status-badge {
+        flex: 0 1 auto;
+        min-width: 0;
+        max-width: 10ch;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .command-menu :is(.command-menu__item, .page-actions__item, .dropdown-select > select, .searchbar-input) {
+        transition:
+            background-color var(--transition-fast),
+            border-color var(--transition-fast);
+    }
+
+    .command-menu :is(.dropdown-select > select, .searchbar-input) {
+        height: var(--command-menu-row-height);
+        min-height: var(--command-menu-row-height);
+        background-color: transparent;
+        background-image: none;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+
+    .command-menu input.searchbar-input {
+        --searchbar-color: var(--text-secondary);
+
+        border-block-end: var(--border-width-1) solid transparent;
+        outline: none;
+    }
+
+    .command-menu .searchbar-input:focus {
+        border-block-end-color: var(--searchbar-stroke-color);
+    }
+
+    .command-menu :is(.command-menu__item, .page-actions__item, .dropdown-select > select):not(:disabled, [aria-disabled='true'], [data-toggle-disabled='true']):is(:hover, :active),
+    .command-menu .searchbar-container:hover > .searchbar-input:not(:disabled, [aria-disabled='true']) {
+        background-color: var(--command-menu-hover);
+    }
+
+    .command-menu :is(.command-menu__item, .page-actions__item, .dropdown-select > select):focus-visible {
+        outline: var(--control-focus-ring-width) solid var(--control-focus-ring-color);
+        outline-offset: calc(-1 * var(--control-focus-ring-width));
+        box-shadow: inset 0 0 0 var(--control-focus-ring-width) var(--control-focus-ring-color);
+    }
+
+    .command-menu .dropdown-select {
+        --filter-control-color: var(--text-secondary);
+        --filter-control-indicator-color: var(--text-secondary);
+        --filter-control-indicator-color-hover: var(--text-secondary);
+    }
+
+    .command-menu .dropdown-select > select:not(.dropdown-select--selection-prefix > select) {
+        color: var(--text-secondary);
+    }
+
+    .command-menu-view-mode {
+        display: none;
+    }
+
+    .command-menu :is([data-command-menu-view-toggle], [data-command-menu-select] > :is(select, .dropdown-select__selection-label, .dropdown-select__prefix-icon)) {
+        display: none;
+    }
+
+    .command-menu__choices {
+        --presence-opacity-from: none;
+        --presence-scale-from: 1;
+        --presence-translate-from: initial;
+
+        contain: inline-size;
+        overflow: clip;
+        background-color: color-mix(in srgb, var(--color-black) var(--interactive-tint-opacity-idle), transparent);
+    }
+
+    .command-menu [data-command-menu-select='']:not([hidden]),
+    .command-menu .command-menu__choices:not([hidden]) {
+        display: block;
+    }
+
+    .command-menu [data-command-menu-select='hidden'] {
+        display: none;
+    }
+
+    .command-menu [data-command-menu-select]::after {
+        content: none;
+    }
+
+    .command-menu__choices .command-menu__item {
+        padding-inline-start: var(--space-6);
+    }
+
+    .command-menu .command-menu__item[role='option'] {
+        height: auto;
+    }
+
+    .command-menu .command-menu__item:is(:disabled, [aria-disabled='true']) {
+        color: var(--text-tertiary);
+    }
+
+    .command-menu .command-menu__item[role='option'] > [data-button-text] {
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+
+    [data-command-menu-flags] > .command-menu__item > .ui-icon:first-child {
+        margin-inline-end: calc(var(--control-icon-size-lg) - var(--icon-size));
+    }
+
+    [data-command-menu-flags] > .command-menu__item > [data-button-text]:first-child {
+        margin-inline-start: calc(var(--control-icon-size-lg) + var(--control-button-gap));
+    }
+
+    .command-menu__chevron {
+        transition: rotate var(--transition-fast);
+    }
+
+    .command-menu__select-trigger[aria-expanded='true'] > .command-menu__chevron {
+        rotate: 180deg;
+    }
+
+    .command-menu :is([aria-selected='false'], [aria-checked='false']) > .command-menu__check {
+        visibility: hidden;
+    }
+
+    @media (pointer: coarse) {
+        .command-menu {
+            --command-menu-row-height: var(--control-touch-target);
+        }
+    }
+
+    @media (forced-colors: active) {
+        .command-menu .searchbar-input:focus {
+            border-block-end-color: Highlight;
+        }
+    }
+}

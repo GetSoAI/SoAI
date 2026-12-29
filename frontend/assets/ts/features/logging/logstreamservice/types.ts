@@ -1,6 +1,9 @@
 /* SoAI - Logging feature log stream service public contracts [frontend/assets/ts/features/logging/logstreamservice/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { LogLevel } from '@core/logvalidation/severity.ts';
+import type { LogStreamError } from '@core/realtime/streammanager/transport/logStreamError.ts';
+import type { LogStreamPolicy } from '@core/realtime/eventcontracts/logStreamContracts.ts';
 import type { SystemLogSnapshot } from '@core/api/contracts/systemContracts.ts';
 import type { LogEntry } from '@core/logNormalization.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
@@ -41,16 +44,25 @@ interface SnapshotEvent {
 }
 
 interface ConnectionEvent {
+    recovery?: LogStreamError['recovery'];
+    code?: string;
+    traceId?: string;
     type: 'connection';
     status: ConnectionStatus;
     source?: string;
 }
 
-type LogStreamEvent = LogEvent | HistoryEvent | SnapshotEvent | ConnectionEvent;
+type LogStreamEvent = LogEvent | HistoryEvent | SnapshotEvent | ConnectionEvent | ({ type: 'policy'; source?: string } & LogStreamPolicy);
 
 type LogStreamListener = (event: LogStreamEvent) => void;
 
+interface LogSubscriber {
+    replayLimit: number;
+    owner: symbol;
+}
+
 interface LogSubscriberOptions {
+    minimumLevel?: LogLevel | null;
     replayLimit?: number;
     source?: string;
 }
@@ -91,7 +103,8 @@ interface StreamManagerWithLogs {
         unsubscribe(handle: StreamSubscriptionHandle): void;
     };
     connection: {
-        streamLogs(source: string, handlers: StreamLogHandlers, options?: { historyLimit?: number }): StreamSubscriptionHandle | null;
+        createSnapshotFetcher(resourceName: string, parameters?: JsonObject | null): (options?: { signal?: AbortSignal }) => Promise<JsonValue | null>;
+        streamLogs(source: string, handlers: StreamLogHandlers, options?: { historyLimit?: number; minimumLevel?: LogLevel | null }): StreamSubscriptionHandle | null;
     };
 }
 
@@ -120,4 +133,4 @@ interface NormalizedStreamMessage {
     payload: JsonObject | null;
 }
 
-export { type ConnectionStatus, type ConnectionEvent, type HistoryEvent, type LogApi, type LogApiOptions, type LogBundleHandlers, type LogBundleSubscription, type LogEvent, type LogStreamEvent, type LogStreamListener, type LogSubscriberOptions, type NormalizedStreamMessage, type ReplayMode, type SnapshotExpansionTask, type SnapshotMeta, type SnapshotPayload, type SnapshotEvent, type StreamLogHandlers, type StreamManagerWithLogs, type StreamSubscriptionHandle };
+export { type ConnectionStatus, type ConnectionEvent, type HistoryEvent, type LogApi, type LogApiOptions, type LogBundleHandlers, type LogBundleSubscription, type LogEvent, type LogStreamEvent, type LogStreamListener, type LogSubscriberOptions, type LogSubscriber, type NormalizedStreamMessage, type ReplayMode, type SnapshotExpansionTask, type SnapshotMeta, type SnapshotPayload, type SnapshotEvent, type StreamLogHandlers, type StreamManagerWithLogs, type StreamSubscriptionHandle };

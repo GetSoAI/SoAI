@@ -1,10 +1,11 @@
 /* SoAI - Content preview text save flow [frontend/assets/ts/core/ui/modals/contentpreview/saveFlow.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { SaveUnitResult } from '@core/save/public.ts';
+import { createSaveController, SAVE_HEADER_PRIORITY_MODAL, type SaveController, type SaveUnitResult } from '@core/save/public.ts';
 import { setModalHeaderDescription } from '@core/modals/headerDescription.ts';
 import { modalUiId } from '@core/modals/uiIds.ts';
 import { applyBusyState, applyEditingUiState, applyTextEmptyDisableState } from '@core/ui/modals/contentpreview/modalButtons.ts';
+import { requireContentPreviewSaveButton } from '@core/ui/modals/contentpreview/dom.ts';
 import { CONTENT_PREVIEW_MODAL_ID } from '@core/ui/modals/contentpreview/constants.ts';
 import { beginContentPreviewTextSave, finishContentPreviewTextSave, type ContentPreviewSessionState } from '@core/ui/modals/contentpreview/sessionState.ts';
 import { clearContentPreviewHeaderColorToolkit } from '@core/ui/modals/contentpreview/sessionRendering.ts';
@@ -107,4 +108,27 @@ const requestContentPreviewTextSave = async ({ modalRoot, request, textControlle
     }
 };
 
-export { requestContentPreviewTextSave };
+type ContentPreviewSaveBinding = Pick<ContentPreviewTextSaveFlowArguments, 'modalRoot'> &
+    Readonly<{
+        owner: ContentPreviewTextRequest['owner'];
+        text: boolean;
+        isCurrent: () => boolean;
+        hasChanges: () => boolean;
+        isValid: () => boolean;
+        save: () => Promise<SaveUnitResult>;
+    }>;
+
+const bindContentPreviewSave = ({ modalRoot, owner, text, isCurrent, hasChanges, isValid, save }: ContentPreviewSaveBinding): SaveController => {
+    const controller = createSaveController({
+        owner,
+        isCurrent,
+        headerContextId: CONTENT_PREVIEW_MODAL_ID,
+        headerPriority: SAVE_HEADER_PRIORITY_MODAL,
+        requestContextLabel: 'Content preview save',
+        units: [{ id: 'content-preview', hasChanges, isValid, save }]
+    });
+    controller.attach({ resolveSaveButtons: () => (text ? [requireContentPreviewSaveButton(modalRoot)] : []), autoNotifyRoot: modalRoot });
+    return controller;
+};
+
+export { bindContentPreviewSave, requestContentPreviewTextSave };

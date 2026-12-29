@@ -16,6 +16,7 @@ import { RagIngestionPauseController } from '@features/chat/ragingestion/RagInge
 import { RagIngestionQueuePacer } from '@features/chat/ragingestion/queue/service.ts';
 import { RagIngestionUploadLifecycleManager } from '@features/chat/ragingestion/ragIngestionUploadLifecycleManager.ts';
 import { RagIngestionUploadIdentityManager } from '@features/chat/ragingestion/RagIngestionUploadIdentityManager.ts';
+import { notifyHandledOperationError, resolveHandledOperationCause } from '@core/operationErrorNotifier.ts';
 import { buildValidatedIngestionQueue, initializeStatusForIngestionStart, validateRagIngestionStartRequest } from '@features/chat/ragingestion/ragIngestionStart.ts';
 import { mergeRagIngestionUploadUpdate } from '@features/chat/ragingestion/ragIngestionUploadUpdates.ts';
 
@@ -105,7 +106,7 @@ class RagIngestionController {
         const validated = buildValidatedIngestionQueue(files);
         if (validated.queuedFiles.length === 0) {
             if (validated.lastError) {
-                throw new Error(validated.lastError);
+                throw validated.lastError;
             }
             throw new Error('No valid files were selected for knowledge ingestion');
         }
@@ -128,7 +129,7 @@ class RagIngestionController {
         if (initialize.resetInFlight) this.#uploadLifecycle.startGeneration();
 
         if (validated.skippedCount > 0 || validated.lastError) {
-            this.#status = { ...this.#status, skipped: this.#status.skipped + validated.skippedCount, lastError: validated.lastError };
+            this.#status = { ...this.#status, skipped: this.#status.skipped + validated.skippedCount, lastError: resolveHandledOperationCause(validated.lastError) ?? validated.lastError?.message ?? null };
         }
         this.#queue.push(...validated.queuedFiles.map((file) => ({ file, attachmentSource })));
         const clientBatchId = this.#uploadIdentity.begin(initialize.resetQueue);
@@ -137,6 +138,7 @@ class RagIngestionController {
         this.#syncQueuedCount();
         this.#dependencies.onStatusChange(this.#status);
         this.#pump();
+        if (validated.lastError !== null) notifyHandledOperationError(validated.lastError);
     }
 
     #syncQueuedCount(): void {

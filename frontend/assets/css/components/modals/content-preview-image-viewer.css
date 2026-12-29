@@ -11,7 +11,7 @@
         gap: var(--space-3);
     }
 
-    .content-preview-modal .content-preview-image-viewport {
+    .content-preview-modal :is(.content-preview-image-viewport, .content-preview-comparison-viewport) {
         position: relative;
         flex: 1;
         min-height: 0;
@@ -19,10 +19,10 @@
         touch-action: none;
         overscroll-behavior: contain;
         cursor: grab;
-        border-radius: 0;
+        border-radius: var(--border-radius);
     }
 
-    .content-preview-modal .content-preview-image-viewport.is-panning {
+    .content-preview-modal :is(.content-preview-image-viewport, .content-preview-comparison-viewport).is-panning {
         cursor: grabbing;
     }
 
@@ -176,6 +176,7 @@
     }
 
     .content-preview-modal .content-preview-image-info {
+        container: content-preview-image-info / inline-size;
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -185,6 +186,21 @@
         margin: 0;
         opacity: 0;
         transition: opacity var(--transition-fast);
+    }
+
+    .content-preview-image-drawing-tools {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        align-items: center;
+        padding-inline: var(--space-2);
+    }
+
+    .content-preview-image-drawing-canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
     }
 
     .content-preview-modal .content-preview-image-info.is-ready {
@@ -207,16 +223,27 @@
         margin: 0;
     }
 
+    .content-preview-modal--editable-image .content-preview-image-info-metadata {
+        flex: 1 1 0;
+    }
+
+    .content-preview-modal--editable-image .content-preview-image-info-metadata-items {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        white-space: nowrap;
+    }
+
     .content-preview-modal .content-preview-image-info-loading {
         position: absolute;
         inset: 0;
+        pointer-events: none;
         display: flex;
         align-items: baseline;
         justify-content: flex-start;
         gap: var(--space-15);
         overflow: hidden;
         color: var(--text-primary);
-        font-size: var(--font-size-sm);
+        font-size: var(--content-preview-info-font-size);
         opacity: 0;
         text-align: start;
         text-overflow: ellipsis;
@@ -232,26 +259,8 @@
         opacity: 1;
     }
 
-    .content-preview-modal .content-preview-image-info-item {
-        display: flex;
-        align-items: baseline;
-        gap: var(--space-15);
-        margin: 0;
-    }
-
-    .content-preview-modal .content-preview-image-info-label {
-        color: var(--text-secondary);
-        font-size: var(--font-size-sm);
-        font-weight: 600;
-        letter-spacing: var(--tracking-05px);
-        margin: 0;
-        text-transform: var(--text-case-label);
-    }
-
-    .content-preview-modal .content-preview-image-info-value {
-        font-size: var(--font-size-sm);
-        color: var(--text-primary);
-        margin: 0;
+    .content-preview-modal .content-preview-image-seed-use.ui-button {
+        font-size: inherit;
     }
 
     .content-preview-modal .content-preview-image-info-item.content-preview-source-info-item {
@@ -260,12 +269,39 @@
         max-width: 100%;
     }
 
-    .content-preview-modal .content-preview-image-navigation {
-        display: flex;
-        align-items: center;
-        gap: var(--space-1);
-        flex: 0 0 auto;
-        margin-inline-start: auto;
+    .content-preview-modal--editable-image .content-preview-image-info {
+        position: relative;
+        flex-wrap: nowrap;
+        block-size: calc(var(--icon-button-size) + 2 * var(--space-2) + (var(--content-preview-tool-rows) - 1) * (var(--icon-button-size) + var(--space-1)) + 2 * var(--border-width-1));
+        flex-shrink: 0;
+    }
+
+    .content-preview-modal--editable-image .content-preview-image-info-metadata-items > .content-preview-image-info-item {
+        flex-shrink: 0;
+    }
+
+    @container content-preview-image (inline-size < 28rem) {
+        .content-preview-modal--editable-image .content-preview-image-info {
+            flex-wrap: wrap;
+            align-content: center;
+            row-gap: var(--space-1);
+        }
+
+        .content-preview-modal--editable-image .content-preview-image-info-metadata {
+            flex-basis: 100%;
+        }
+
+        .content-preview-modal--editable-image .content-preview-image-info-metadata-items {
+            flex-wrap: wrap;
+            gap: var(--space-1) var(--space-2);
+            overflow: visible;
+        }
+    }
+
+    @container content-preview-image (inline-size < 24rem) {
+        .content-preview-modal--editable-image .content-preview-image-info {
+            --content-preview-tool-rows: 3;
+        }
     }
 
     @media (prefers-reduced-motion: reduce) {

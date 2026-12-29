@@ -1,74 +1,27 @@
 /* SoAI - Shared frontend syntax highlighter render [frontend/assets/ts/core/syntaxhighlighter/render.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { resolve, resolveAll } from '@core/dom/dom.ts';
+import { resolve } from '@core/dom/dom.ts';
 import { requireDocument } from '@core/environment/public.ts';
+import { prepareSvgCodePreview } from '@core/richtextrenderer/svgCodePreview.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { clampNumber } from '@core/primitives/clampNumber.ts';
-import { getLanguageDefinition, normalizeLanguageId, resolveGrammar, resolveLanguageLabel, resolvePresentedLanguage } from '@core/syntaxhighlighter/service.ts';
-import { collectTokens, sanitizeTokenType } from '@core/syntaxhighlighter/tokenization.ts';
-import type { HighlightOptions, Token } from '@core/syntaxhighlighter/types.ts';
+import { normalizeLanguageId, prepareCodeBlock } from '@core/syntaxhighlighter/service.ts';
+import { disposeLazyCodeSections, mountLazyCodeSections, renderTokens } from '@core/syntaxhighlighter/lazyCodeSections.ts';
+import { collectTokens, shouldDeferCodeTokens } from '@core/syntaxhighlighter/tokenization.ts';
+import type { HighlightOptions } from '@core/syntaxhighlighter/types.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
-import { isArray, isInstanceOf, isString } from '@core/typeGuards.ts';
+import { isInstanceOf } from '@core/typeGuards.ts';
 
-const renderTokens = (documentRef: Document, content: JsonValue | null | undefined, tokens: Token[] | null): DocumentFragment => {
-    const fragment = documentRef.createDocumentFragment();
-    const text = isString(content) ? content : '';
-    const tokenList = tokens && isArray(tokens) ? tokens : [];
-    if (tokenList.length === 0) {
-        if (text) {
-            fragment.appendChild(documentRef.createTextNode(text));
-        }
-        return fragment;
-    }
-    let cursor = 0;
-    tokenList.forEach((token) => {
-        const rawStart = Number.isFinite(token?.start) ? token.start : 0;
-        const rawEnd = Number.isFinite(token?.end) ? token.end : rawStart;
-        const start = clampNumber(rawStart, 0, text.length);
-        const end = clampNumber(rawEnd, start, text.length);
-        if (cursor < start) {
-            const prefix = text.slice(cursor, start);
-            if (prefix) {
-                fragment.appendChild(documentRef.createTextNode(prefix));
-            }
-        }
-        if (end > start) {
-            const span = documentRef.createElement('span');
-            span.className = ['token', ...sanitizeTokenType(token.type)].join(' ');
-            span.textContent = text.slice(start, end);
-            fragment.appendChild(span);
-        }
-        cursor = Math.max(cursor, end);
-    });
-    if (cursor < text.length) {
-        const suffix = text.slice(cursor);
-        if (suffix) {
-            fragment.appendChild(documentRef.createTextNode(suffix));
-        }
-    }
-    return fragment;
-};
-
-const highlight = (content: JsonValue | null | undefined, language: JsonValue | null | undefined, codeRecognitionEnabled: boolean, options: HighlightOptions = {}): HTMLPreElement => {
-    const text = isString(content) ? content.replace(/\r\n/g, '\n') : '';
-    const presentedLanguage = resolvePresentedLanguage(text, language, codeRecognitionEnabled);
-    const definition = getLanguageDefinition(presentedLanguage) ?? getLanguageDefinition('plaintext');
-    if (!definition) {
-        throw new Error('Syntax highlighter plaintext language definition is missing');
-    }
-    const grammar = resolveGrammar(definition);
-
+const renderHighlightedCode = (content: JsonValue | null | undefined, language: JsonValue | null | undefined, codeRecognitionEnabled: boolean, options: HighlightOptions = {}, target?: HTMLPreElement): HTMLPreElement => {
+    const { text, defId, grammar, svgPreview, htmlPreview, languageLabel, isPlainText } = prepareCodeBlock(content, language, codeRecognitionEnabled, options.htmlPreview === true);
     const documentRef = requireDocument();
     const pre = documentRef.createElement('pre');
-    const defId = definition.id;
-    const plainTextLabel = i18n.t('common.placeholders.plainTextCodeBlockLanguage');
-    const isPlainText = defId === 'plaintext';
-    const defLabel = isPlainText ? plainTextLabel : resolveLanguageLabel(definition);
     pre.className = 'code-block';
     pre.dataset['codeHighlighted'] = 'true';
+    if (svgPreview) pre.dataset['svgCode'] = 'true';
+    else if (htmlPreview) pre.dataset['htmlCode'] = 'true';
     pre.setAttribute('data-language', defId);
-    pre.setAttribute('data-language-label', isPlainText ? plainTextLabel : defLabel);
+    pre.setAttribute('data-language-label', languageLabel);
     pre.setAttribute('data-variant', isPlainText ? 'text' : 'code');
     if (isPlainText) {
         pre.classList.add('code-block-plain');
@@ -87,10 +40,8 @@ const highlight = (content: JsonValue | null | undefined, language: JsonValue | 
         code.textContent = text;
     } else {
         const tokens = collectTokens(text, grammar);
-        const fragment = renderTokens(documentRef, text, tokens);
-        if (fragment.childNodes.length) {
-            code.appendChild(fragment);
-        }
+        if (shouldDeferCodeTokens(text) && tokens.length > 0) mountLazyCodeSections(target ?? pre, code, text, tokens);
+        else code.appendChild(renderTokens(documentRef, text, tokens));
     }
 
     pre.appendChild(code);
@@ -99,6 +50,12 @@ const highlight = (content: JsonValue | null | undefined, language: JsonValue | 
         pre.classList.add('code-block-wrap');
     }
 
+    return pre;
+};
+
+const highlight = (content: JsonValue | null | undefined, language: JsonValue | null | undefined, codeRecognitionEnabled: boolean, options: HighlightOptions = {}): HTMLPreElement => {
+    const pre = renderHighlightedCode(content, language, codeRecognitionEnabled, options);
+    prepareSvgCodePreview(pre);
     return pre;
 };
 
@@ -140,7 +97,10 @@ const applyHighlightedPreInPlace = (pre: HTMLPreElement, highlighted: HTMLPreEle
             pre.setAttribute(attr.name, attr.value);
         }
     }
-    pre.replaceChildren(...Array.from(highlighted.childNodes).map((node) => node.cloneNode(true)));
+    const existingCode = resolve('code', pre);
+    const nextCode = highlighted.firstElementChild;
+    if (existingCode?.parentElement === pre && nextCode && pre.dataset['htmlCode'] === 'true') existingCode.replaceWith(nextCode);
+    else pre.replaceChildren(...Array.from(highlighted.childNodes));
     pre.scrollTop = scrollTop;
     pre.scrollLeft = scrollLeft;
     return pre;
@@ -181,6 +141,7 @@ const highlightElement = (element: Element | null, codeRecognitionEnabled: boole
     }
 
     if (pre.dataset['codeHighlighted'] === 'true' && options.force !== true) {
+        prepareSvgCodePreview(pre);
         return pre;
     }
 
@@ -188,17 +149,12 @@ const highlightElement = (element: Element | null, codeRecognitionEnabled: boole
     const code = codeCandidate instanceof HTMLElement ? codeCandidate : pre;
     const content = code.textContent ?? '';
     const languageHint = options.language ?? resolveElementLanguageHint(pre, code);
-    const highlighted = highlight(content, languageHint, codeRecognitionEnabled, options);
+    disposeLazyCodeSections(pre);
+    const highlighted = renderHighlightedCode(content, languageHint, codeRecognitionEnabled, options, pre);
     mergeAttributes(pre, highlighted);
-    return applyHighlightedPreInPlace(pre, highlighted);
+    applyHighlightedPreInPlace(pre, highlighted);
+    prepareSvgCodePreview(pre);
+    return pre;
 };
 
-const highlightAll = (container: Element | null, codeRecognitionEnabled: boolean, options: HighlightOptions = {}): HTMLPreElement[] => {
-    if (!container) {
-        return [];
-    }
-    const blocks = resolveAll('pre', container);
-    return blocks.map((block) => highlightElement(block, codeRecognitionEnabled, options)).filter((element): element is HTMLPreElement => element !== null);
-};
-
-export { highlight, highlightAll, highlightElement };
+export { highlight, highlightElement };

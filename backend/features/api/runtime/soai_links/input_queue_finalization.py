@@ -3,9 +3,14 @@
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING
 
+from core.concurrency.deadlines import deadline_after
+from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.errors.exceptions import ValidationError
+from core.files.content_errors import FileContentChangedError
+from core.timing.constants import INTERACTIVE_TIMEOUT_SEC
 from core.workspaces.soai_path_content_validation import validate_soai_path_content_part
 from core.workspaces.soai_path_part_fields import (
     source_reference_value,
@@ -26,6 +31,7 @@ from features.api.runtime.soai_links.message_finalization import (
 )
 
 if TYPE_CHECKING:
+    from core.concurrency.deadlines import MonotonicDeadline
     from core.types.json import JSONDict, JSONValue
     from features.api.runtime.context import ApiContext
     from features.api.runtime.conversation_workspace_scope import (
@@ -47,11 +53,10 @@ def _contains_soai_path_part(content: JSONValue) -> bool:
 
 def _canonicalize_soai_path_parts(
     *,
-    content: JSONValue,
+    content: list[JSONValue],
     scope: ConversationWorkspaceScope,
-) -> JSONValue:
-    if not isinstance(content, list):
-        return content
+    deadline: MonotonicDeadline,
+) -> list[JSONValue]:
     canonical_content: list[JSONValue] = []
     for part in content:
         if not isinstance(part, dict) or part.get("type") != "soai_path":
@@ -64,15 +69,32 @@ def _canonicalize_soai_path_parts(
             effective_workspace_root=scope.effective_root_real,
             root_fingerprint=scope.root_fingerprint,
             conversation_virtual_path=source_reference_value(validated),
+            deadline=deadline,
         )
         if validated.get("entry_type") != canonical_part.get("entry_type"):
-            raise ValidationError("SoAI path target type changed before enqueue.")
+            raise FileContentChangedError("SoAI path target type changed before enqueue.")
         if target_fingerprint_value(validated) != target_fingerprint_value(canonical_part):
-            raise ValidationError("SoAI path target changed before enqueue.")
+            raise FileContentChangedError("SoAI path target changed before enqueue.")
         if tool_reference_value(validated) != tool_reference_value(canonical_part):
-            raise ValidationError("SoAI path tool reference changed before enqueue.")
+            raise FileContentChangedError("SoAI path tool reference changed before enqueue.")
         canonical_content.append(canonical_part)
     return canonical_content
+
+
+def _canonicalize_queued_attachments(
+    *,
+    attachment_content: list[JSONValue],
+    current_user: CurrentUser,
+    conversation_record: JSONDict,
+    api_context: ApiContext,
+    deadline: MonotonicDeadline,
+) -> list[JSONValue]:
+    scope = build_conversation_workspace_scope(
+        current_user=current_user,
+        conversation_record=conversation_record,
+        api_context=api_context,
+    )
+    return _canonicalize_soai_path_parts(content=attachment_content, scope=scope, deadline=deadline)
 
 
 async def finalize_input_queue_soai_links(
@@ -83,6 +105,22 @@ async def finalize_input_queue_soai_links(
     conversation_record: JSONDict,
     api_context: ApiContext,
 ) -> tuple[str | None, list[JSONValue]]:
+    if _contains_soai_path_part(attachment_content):
+        deadline = deadline_after(float(INTERACTIVE_TIMEOUT_SEC))
+        attachment_content = await run_joined_thread_call(
+            partial(
+                _canonicalize_queued_attachments,
+                attachment_content=attachment_content,
+                current_user=current_user,
+                conversation_record=conversation_record,
+                api_context=api_context,
+                deadline=deadline,
+            ),
+            task_name="webui-soai-link-queue-targets",
+            pool=api_context.dependencies.file_content_pool,
+            admission_deadline=deadline,
+            retain_resources_until_complete=True,
+        )
     finalized_messages = await finalize_soai_links_in_messages(
         messages=[
             {
@@ -96,15 +134,4 @@ async def finalize_input_queue_soai_links(
     )
     if len(finalized_messages) != 1:
         raise ValidationError("Input queue finalization produced an invalid message count.")
-    finalized_content = finalized_messages[0].get("content")
-    if _contains_soai_path_part(finalized_content):
-        scope = build_conversation_workspace_scope(
-            current_user=current_user,
-            conversation_record=conversation_record,
-            api_context=api_context,
-        )
-        finalized_content = _canonicalize_soai_path_parts(
-            content=finalized_content,
-            scope=scope,
-        )
-    return split_finalized_message_content(finalized_content)
+    return split_finalized_message_content(finalized_messages[0].get("content"))

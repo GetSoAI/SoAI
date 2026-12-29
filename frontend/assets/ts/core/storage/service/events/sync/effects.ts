@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
+import { throwIfAborted } from '@core/errors/abort.ts';
 import { getBranding } from '@core/branding/public.ts';
 import { dispatchCustomEvent, getMatchMedia } from '@core/environment/public.ts';
 import { getMaintenanceCoordinator } from '@core/maintenanceCoordinator.ts';
@@ -10,24 +11,29 @@ import { syncLocalizationPreferencesFromUi } from '@core/storage/localizationPre
 import { applyPresentationPreferenceDomEffects } from '@core/storage/service/presentationpreferences/domEffects.ts';
 import { normalizeAccentColorPreference } from '@core/theme/accentColor.ts';
 import { normalizeSurfaceColorPreference } from '@core/theme/surfaceColor.ts';
+import { isInterfaceFontId } from '@core/theme/interfaceFont.ts';
 import { isBoolean, isObject, isString } from '@core/typeGuards.ts';
 import { isJsonObject } from '@core/types/jsonValues.ts';
 import type { ThemeApplyOptions } from '@core/storage/service/types.ts';
 import type { ThemeType } from '@core/storage/types.ts';
-import type { StorageSyncApplyLocalContext, StorageSyncBootstrapContext } from '@core/storage/service/events/sync/types.ts';
+import type { StorageSyncApplyLocalContext, StorageSyncBootstrapContext, StorageSyncDependencies, StorageSyncHandlers } from '@core/storage/service/events/sync/types.ts';
 import { applyThemeDomState, dispatchThemeChanged, resolveThemePreference, resolveThemePreferenceFromDom } from '@core/storage/service/events/sync/themeState.ts';
 import { normalizeSessionData } from '@core/storage/normalization.ts';
 import { resolveStoredParameters } from '@core/chat/parameters/chatParameterDefaults.ts';
 
-const createThemeApplier = ({ state, syncLocal, scheduleBroadcast }: { state: StorageSyncBootstrapContext['state']; syncLocal: StorageSyncBootstrapContext['syncLocal']; scheduleBroadcast: StorageSyncBootstrapContext['scheduleBroadcast'] }): ((preference: string, options?: ThemeApplyOptions) => string) => {
+type ThemeContext = Pick<StorageSyncDependencies, 'state' | 'syncLocal' | 'queuePersist'> & Pick<StorageSyncHandlers, 'scheduleBroadcast'>;
+
+const createThemeApplier = ({ state, syncLocal, queuePersist, scheduleBroadcast }: ThemeContext): StorageSyncHandlers['applyTheme'] => {
     return (preference: string, options: ThemeApplyOptions = {}): string => {
         const persist = options.persist !== false;
         const update = options.update === true;
         const desiredTheme = resolveThemePreference(preference, state.cache.ui.theme);
+        const saveChange = persist && update && desiredTheme !== state.cache.ui.theme;
 
         if (update) {
             state.cache.ui.theme = desiredTheme;
         }
+        if (saveChange) terminateHandledPromise(queuePersist('ui'));
 
         const systemThemeIsDark = state.systemThemeListener ? state.systemThemeListener.matches : getMatchMedia()('(prefers-color-scheme: dark)').matches;
         const actualTheme: ThemeType = desiredTheme === 'auto' ? (systemThemeIsDark ? 'dark' : 'light') : desiredTheme === 'light' ? 'light' : 'dark';
@@ -36,7 +42,7 @@ const createThemeApplier = ({ state, syncLocal, scheduleBroadcast }: { state: St
         getBranding().updateAllLogos();
         dispatchThemeChanged(desiredTheme, actualTheme);
 
-        if (persist) {
+        if (persist && !saveChange) {
             syncLocal('ui');
             scheduleBroadcast();
         }
@@ -89,6 +95,11 @@ const applyLocalStorageState = ({
         const interfaceScaleValue = adapters.readStorage('localStorage', keys.interfaceScale);
         if (isInterfaceScalePercent(interfaceScaleValue)) {
             state.cache.ui.interfaceScale = interfaceScaleValue;
+        }
+
+        const interfaceFontValue = adapters.readStorage('localStorage', keys.interfaceFont);
+        if (isInterfaceFontId(interfaceFontValue)) {
+            state.cache.ui.interfaceFont = interfaceFontValue;
         }
 
         const cachedChat = adapters.readStorage('localStorage', keys.chat);
@@ -178,29 +189,35 @@ const applyLocalStorageState = ({
     void syncLocal;
 };
 
-const bootstrapStorageSync = async ({ state, adapters, flushPending, applyTheme, connectShared, broadcast, applyLocal }: StorageSyncBootstrapContext): Promise<void> => {
+const bootstrapStorageSync = async ({ state, bootstrapSignal, adapters, flushPending, applyTheme, connectShared, broadcast, applyLocal }: StorageSyncBootstrapContext): Promise<void> => {
+    throwIfAborted(bootstrapSignal);
     adapters.initializeStorageAvailability();
     state.systemThemeListener = getMatchMedia()('(prefers-color-scheme: dark)');
     if (!state.systemThemeListener) {
         throw new Error('matchMedia failed');
     }
-    getMaintenanceCoordinator().subscribe((maintenance) => {
-        state.maintenanceHold = maintenance.pausesTransport;
-        if (!maintenance.pausesTransport && state.pendingGroups.size > 0) {
-            terminateHandledPromise(flushPending());
-        }
-    });
+    state.resources.track(
+        getMaintenanceCoordinator().subscribe((maintenance) => {
+            if (bootstrapSignal?.aborted) return;
+            state.maintenanceHold = maintenance.pausesTransport;
+            if (!maintenance.pausesTransport && state.pendingGroups.size > 0) {
+                terminateHandledPromise(flushPending());
+            }
+        })
+    );
 
     applyLocal();
     await connectShared();
+    throwIfAborted(bootstrapSignal);
 
     state.resources.addEventListener(state.systemThemeListener, 'change', () => {
-        if (state.cache.ui.theme === 'auto') {
+        if (!bootstrapSignal?.aborted && state.cache.ui.theme === 'auto') {
             applyTheme('auto', { persist: false });
         }
     });
 
     await broadcast();
+    throwIfAborted(bootstrapSignal);
     dispatchCustomEvent('soai:storage:ready', null);
 };
 

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from inspect import isawaitable
 from typing import TYPE_CHECKING
 
@@ -12,7 +13,10 @@ from starlette.responses import Response
 
 from core.events.types_models_requests import InferenceRequestReceived
 from core.logging.trace import get_logger
-from core.openai.inference_normalization import normalize_openai_inference_payload
+from core.openai.inference_normalization import (
+    normalize_openai_inference_payload,
+    run_openai_request_validation,
+)
 from core.openai.request_field_validation import raise_unsupported_field
 from core.openai.request_options import extract_openai_bool_flag
 from core.openai.request_pipeline import (
@@ -53,6 +57,7 @@ from features.api.runtime.openai_request_validation import (
     validate_openai_stream_options_or_response,
 )
 from features.api.runtime.tool_request.preparation import prepare_mcp_tools_for_request
+from features.api.schemas.openai_images import ImageInferenceParameters
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -119,22 +124,17 @@ async def prepare_openai_chat_execution(
             request,
             override_model_id=model_resolution.override_model_id,
         )
-    key_id, reservation, quota_error_response, prompt_tokens = (
-        await apply_token_quota_reservation_to_request(
-            request,
-            api_context,
+    normalized_for_capabilities = await run_openai_request_validation(
+        api_context.dependencies.file_content_pool,
+        partial(
+            normalize_openai_inference_payload,
             request_json,
-            prompt_count=prompt_count,
-        )
-    )
-    if quota_error_response is not None:
-        return quota_error_response
-    normalized_for_capabilities = normalize_openai_inference_payload(
-        request_json,
-        logger=get_logger(LOGGER_NAME),
+            logger=get_logger(LOGGER_NAME),
+            trace_id=context.trace_id,
+            base_capabilities=base_capabilities,
+            filter_request_fields=True,
+        ),
         trace_id=context.trace_id,
-        base_capabilities=base_capabilities,
-        filter_request_fields=True,
     )
     store_chat_completion, stored_request_json = resolve_chat_completion_storage_settings(
         request=request,
@@ -145,6 +145,16 @@ async def prepare_openai_chat_execution(
     else:
         async_accept_requested = should_use_async_accept(request, api_context)
     owner_type, owner_id = resolve_task_owner(context, request_json)
+    key_id, reservation, quota_error_response, prompt_tokens = (
+        await apply_token_quota_reservation_to_request(
+            request,
+            api_context,
+            request_json,
+            prompt_count=prompt_count,
+        )
+    )
+    if quota_error_response is not None:
+        return quota_error_response
     return PreparedChatExecution(
         request_context=context,
         request_json=request_json,
@@ -191,13 +201,28 @@ async def _prepare_openai_request_json(
     if unknown_extra_fields:
         raise_unsupported_field(unknown_extra_fields[0], trace_id=context.trace_id)
     request_json = payload.model_dump(exclude_none=True, exclude_unset=True, by_alias=True)
+    if isinstance(payload, ImageInferenceParameters):
+        supplied = payload.model_dump(exclude_unset=True, by_alias=True)
+        null_fields = [
+            name
+            for name, value in supplied.items()
+            if value is None and name not in {"model", "user", "mask"}
+        ]
+        if null_fields:
+            request_json["_image_supplied_null_fields"] = sorted(null_fields)
     is_chat_completions = is_openai_chat_completions_path(get_scope_path(request.scope))
-    request_json = normalize_openai_inference_payload(
-        request_json,
-        logger=get_logger(LOGGER_NAME),
+    normalized = await run_openai_request_validation(
+        api_context.dependencies.file_content_pool,
+        partial(
+            normalize_openai_inference_payload,
+            request_json,
+            logger=get_logger(LOGGER_NAME),
+            trace_id=context.trace_id,
+            filter_request_fields=False,
+        ),
         trace_id=context.trace_id,
-        filter_request_fields=False,
-    ).payload
+    )
+    request_json = normalized.payload
     if request_json_preprocessor is not None:
         preprocessor_result = request_json_preprocessor(api_context, request_json)
         if isawaitable(preprocessor_result):

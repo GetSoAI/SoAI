@@ -8,23 +8,32 @@ import os
 
 from fastapi import Request
 
+from core.bootstrap.runtime_artifacts import runtime_artifact_preservation_directories
+from core.errors.exceptions import StateError
 from core.files.path_policy import (
     is_path_within_any_base,
     is_path_within_base,
     is_same_path,
 )
 from core.logging.trace import get_logger
-from core.meta.paths import join_data_abs
-from core.plugins.builtin_names import BUILTIN_PLUGIN_NAMES
+from core.meta.paths import get_database_path, join_data_abs
+from core.plugins.builtin_names import builtin_plugin_names
 from core.plugins.file_suffixes import PLUGIN_FILE_SUFFIX
+from core.plugins.windows_guest_layout import windows_guest_retirement_journal_parts
 from features.api.runtime.context import ApiContext
 
 __all__ = ("collect_factory_reset_data_root_paths", "collect_factory_reset_manifest")
 
 LOGGER_NAME = "SoAI.features.api.factory_reset_manifest"
+WINDOWS_INSTALLATION_ACCESS_RECORD_PARTS: tuple[str, ...] = (
+    "state",
+    "windows-file-access-v1.txt",
+)
 STATIC_DEFAULT_DATA_RELATIVE_PATH_PARTS: tuple[tuple[str, ...], ...] = (
     ("vendor", "tika"),
+    ("vendor", "security"),
     ("config", "config.default.yaml"),
+    WINDOWS_INSTALLATION_ACCESS_RECORD_PARTS,
 )
 
 
@@ -49,7 +58,17 @@ async def collect_factory_reset_manifest(
         config.require_str_value("PLUGINS.PATHS.PLUGINS"),
     )
     paths_to_resolve.update(await _collect_plugin_paths(plugins_dir_path))
-    return tuple(sorted(_select_safe_existing_paths(request, base_dir, paths_to_resolve)))
+    targets = _select_safe_existing_paths(request, base_dir, paths_to_resolve)
+    database_path = get_database_path(base_dir)
+    for suffix in ("", "-journal", "-wal", "-shm"):
+        path = f"{database_path}{suffix}"
+        if not is_same_path(path, os.path.realpath(path)) or (
+            os.path.lexists(path)
+            and not any(is_path_within_base(target, path) for target in targets)
+        ):
+            raise StateError("Factory reset cannot safely replace the default database.")
+    targets.add(database_path)
+    return tuple(sorted(targets))
 
 
 def _collect_configured_paths(api_context: ApiContext, base_dir: str) -> set[str]:
@@ -91,7 +110,9 @@ def collect_factory_reset_data_root_paths(
         return set()
     if not os.path.isdir(data_root):
         return set()
-    preserved_paths = _resolve_preserved_relative_paths(base_dir=base_dir, data_root=data_root)
+    preserved_paths = _resolve_preserved_relative_paths(
+        base_dir=base_dir, data_root=data_root
+    ) | _resolve_runtime_artifact_relative_paths(base_dir=base_dir, data_root=data_root)
     targets: set[str] = set()
     for entry_name in os.listdir(data_root):
         entry_path = os.path.join(data_root, entry_name)
@@ -120,7 +141,20 @@ def _resolve_preserved_relative_paths(*, base_dir: str, data_root: str) -> froze
     if not is_same_path(default_data_root, data_root):
         return frozenset()
     return frozenset(
-        os.path.normpath(os.path.join(*parts)) for parts in STATIC_DEFAULT_DATA_RELATIVE_PATH_PARTS
+        os.path.normpath(os.path.join(*parts))
+        for parts in (
+            *STATIC_DEFAULT_DATA_RELATIVE_PATH_PARTS,
+            *windows_guest_retirement_journal_parts(base_dir),
+        )
+    )
+
+
+def _resolve_runtime_artifact_relative_paths(*, base_dir: str, data_root: str) -> frozenset[str]:
+    directories = map(os.path.realpath, runtime_artifact_preservation_directories(base_dir))
+    return frozenset(
+        os.path.relpath(directory, data_root)
+        for directory in directories
+        if is_path_within_base(data_root, directory)
     )
 
 
@@ -167,7 +201,7 @@ def _collect_directory_runtime_paths(
 async def _collect_plugin_paths(plugins_dir_path: str) -> set[str]:
     if not await asyncio.to_thread(os.path.isdir, plugins_dir_path):
         return set()
-    builtin_plugins = {f"{name}{PLUGIN_FILE_SUFFIX}" for name in BUILTIN_PLUGIN_NAMES}
+    builtin_plugins = {f"{name}{PLUGIN_FILE_SUFFIX}" for name in builtin_plugin_names()}
     targets: set[str] = set()
     for name in await asyncio.to_thread(os.listdir, plugins_dir_path):
         full_path = os.path.join(plugins_dir_path, name)
@@ -198,6 +232,9 @@ def _select_safe_existing_paths(
             "releases",
         )
     ]
+    protected_roots.extend(
+        join_data_abs(base_dir, *parts) for parts in STATIC_DEFAULT_DATA_RELATIVE_PATH_PARTS
+    )
     manifest_paths: set[str] = set()
     for path in paths_to_resolve:
         resolved_path = os.path.realpath(path)
@@ -208,9 +245,11 @@ def _select_safe_existing_paths(
                 resolved_path,
             )
             continue
-        if is_path_within_any_base(protected_roots, resolved_path):
+        if is_path_within_any_base(protected_roots, resolved_path) or any(
+            is_path_within_base(resolved_path, protected) for protected in protected_roots
+        ):
             logger.critical(
-                "[%s] Refusing application source target '%s' during factory reset.",
+                "[%s] Refusing protected application target '%s' during factory reset.",
                 request.state.context.trace_id,
                 resolved_path,
             )
@@ -231,7 +270,7 @@ def _is_builtin_plugin_support_file(filename: str) -> bool:
     if not filename.endswith(".py"):
         return False
     stem = filename[:-3]
-    for plugin_name in BUILTIN_PLUGIN_NAMES:
+    for plugin_name in builtin_plugin_names():
         if stem == plugin_name or stem.startswith(f"{plugin_name}_"):
             return True
     return False

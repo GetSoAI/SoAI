@@ -51,12 +51,13 @@ def _resolve_optional_non_negative_integer(payload: JSONDict, field_name: str) -
     )
 
 
-def _resolve_tool_arguments(payload: JSONDict) -> str | None:
+def _resolve_tool_arguments(payload: JSONDict, *, tool_name: str) -> str | None:
     if "arguments" not in payload:
         return None
     raw_arguments: JSONValue = payload.get("arguments")
     _arguments_payload, arguments_json, _arguments_error = normalize_openai_tool_call_arguments(
         raw_arguments,
+        tool_name=tool_name,
     )
     return arguments_json
 
@@ -123,7 +124,7 @@ async def persist_tool_call_created_projection(
         message_index=message_index,
         call_id=call_id,
     )
-    tool_arguments = _resolve_tool_arguments(tool_payload)
+    tool_arguments = _resolve_tool_arguments(tool_payload, tool_name=tool_name)
     await runtime.require_mutation_allowed()
     await database_tool_calls.create_tool_call(
         CreateToolCallRequest(

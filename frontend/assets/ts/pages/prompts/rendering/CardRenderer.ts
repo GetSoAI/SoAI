@@ -16,24 +16,20 @@ interface RenderContext {
 
 interface PromptCardHost extends CardRendererHost {
     normalizePromptColor(color: string | null): string | null;
-    formatDate(timestamp: number): string;
+    formatDate(timestamp: number, compact?: boolean): string;
     renderColorPicker(color: string | null, context: string): HTMLElement;
 }
 
 interface CardRendererOptions {
     host: PromptCardHost;
-    fadeThreshold?: number | undefined;
 }
 
 class PromptCardRenderer extends BaseCardRenderer<PromptRecord | null | undefined, RenderContext> {
     override host: PromptCardHost;
-    fadeThreshold: number;
 
     constructor(options: CardRendererOptions) {
         super({ host: options.host });
         this.host = options.host;
-        const { fadeThreshold = 150 } = options;
-        this.fadeThreshold = Number.isFinite(fadeThreshold) && fadeThreshold > 0 ? fadeThreshold : 150;
     }
 
     override render(prompt: PromptRecord | null | undefined, context: RenderContext = {}): HTMLElement | null {
@@ -42,7 +38,7 @@ class PromptCardRenderer extends BaseCardRenderer<PromptRecord | null | undefine
         }
         const editing = Boolean(context.editing);
         const selected = Boolean(context.selected);
-        const className = this.builder.combineClasses('prompt-card', 'prompt-color-surface', selected ? 'is-selected' : '', editing ? 'is-editing' : '');
+        const className = this.builder.combineClasses('prompt-card', 'ui-color-surface', selected ? 'is-selected' : '', editing ? 'is-editing' : '');
         const normalizedColor = this.host.normalizePromptColor(prompt.color) ?? '';
         const markup = this.cards.card({
             className,
@@ -87,7 +83,7 @@ class PromptCardRenderer extends BaseCardRenderer<PromptRecord | null | undefine
             children: this.cards.section({
                 className: 'prompt-card-title-bar',
                 children: this.cards.section({
-                    className: 'prompt-card-title',
+                    className: 'prompt-card-title ui-collection-card__title',
                     dataset: { 'full-title': prompt.name },
                     children: titleContent
                 })
@@ -97,14 +93,11 @@ class PromptCardRenderer extends BaseCardRenderer<PromptRecord | null | undefine
 
     buildPromptContent(prompt: PromptRecord, context: RenderContext = {}): string {
         const editing = Boolean(context.editing);
-        const shouldFade = !editing && this.shouldFadeContent(prompt, context);
-        const contentClasses = this.builder.combineClasses('prompt-card-content', shouldFade ? 'fade' : '');
-        const textClasses = this.builder.combineClasses('prompt-card-text', shouldFade ? 'fade' : '');
         const textContent = editing ? this.renderTextarea(prompt) : this.renderContentText(prompt);
         return this.cards.section({
-            className: contentClasses,
+            className: 'prompt-card-content',
             children: this.cards.section({
-                className: textClasses,
+                className: 'prompt-card-text',
                 attributes: { dir: 'auto' },
                 children: textContent
             })
@@ -136,9 +129,10 @@ class PromptCardRenderer extends BaseCardRenderer<PromptRecord | null | undefine
     buildViewFooter(prompt: PromptRecord): string {
         const clockIcon = this.requireCardIcon('clock', { size: 12, strokeWidth: 1.7 });
         const dateLabel = this.cards.escapeHtml(this.host.formatDate(prompt.modifiedAtMs) ?? '');
+        const compactDateLabel = this.cards.escapeHtml(this.host.formatDate(prompt.modifiedAtMs, true));
         const dateRow = this.cards.section({
             className: 'prompt-card-date',
-            children: `${clockIcon}<span>${dateLabel}</span>`
+            children: `${clockIcon}<span class="prompt-card-date-full">${dateLabel}</span><span class="prompt-card-date-compact">${compactDateLabel}</span>`
         });
         const copyLabel = i18n.t('prompts.actions.copyContent');
         const copyButton = this.cards.button({
@@ -152,17 +146,6 @@ class PromptCardRenderer extends BaseCardRenderer<PromptRecord | null | undefine
             className: 'prompt-card-footer',
             children: `${dateRow}${copyButton}`
         });
-    }
-
-    shouldFadeContent(prompt: PromptRecord | null | undefined, context: RenderContext): boolean {
-        const limit = this.fadeThreshold;
-        if (!prompt) {
-            return false;
-        }
-        if (context.editing) {
-            return false;
-        }
-        return prompt.content.length > limit;
     }
 
     renderTitleInput(prompt: PromptRecord): string {

@@ -15,8 +15,8 @@ from core.runtime.backend_process_tracking import (
     normalize_backend_process_pids,
     resolve_backend_process_identities,
 )
+from core.runtime.graceful_stop_attempt import attempt_graceful_plugin_stop
 from core.timing.constants import CONTROL_TIMEOUT_SEC
-from orchestrator.lifecycle.graceful_stop_attempt import attempt_graceful_plugin_stop
 
 if TYPE_CHECKING:
     from core.logging.protocols import LoggerProtocol
@@ -108,7 +108,9 @@ async def _perform_tracked_backend_cleanup(
 ) -> PluginStopOutcome:
     killed_any = False
     verified_cleanup_attempted = False
-    identities = await database_plugins.get_runtime_processes(plugin_name)
+    identities = await _await_cleanup_budget(
+        database_plugins.get_runtime_processes(plugin_name), deadline=cleanup_deadline
+    )
     cleanup_identities = identities
     if not cleanup_identities:
         raw_pids = await _await_cleanup_budget(

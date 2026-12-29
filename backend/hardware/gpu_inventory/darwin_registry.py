@@ -26,10 +26,15 @@ def parse_darwin_registry(raw: str) -> list[JSONDict]:
         if "<!ENTITY" in raw:
             raise ValidationError("Darwin GPU registry entity declarations are invalid.")
         document = fromstring(raw, forbid_entities=True, forbid_external=True)
-        if document.tag != "plist" or len(document) != 1 or document[0].tag != "array":
+        if (
+            document.tag != "plist"
+            or len(document) != 1
+            or document[0].tag not in ("array", "dict")
+        ):
             raise ValidationError("Darwin GPU registry archive framing is invalid.")
         rows: list[JSONDict] = []
-        _registry_nodes(document[0], (), rows, [0])
+        roots = document if document[0].tag == "dict" else document[0]
+        _registry_nodes(roots, (), rows, [0])
     except (ParseError, DefusedXmlException, Error, ValueError) as exception:
         raise ValidationError(
             "Darwin GPU registry response is malformed.", details={"stdout": raw}
@@ -42,9 +47,9 @@ def parse_darwin_registry(raw: str) -> list[JSONDict]:
 
 
 def _registry_nodes(
-    array: Element, parent: tuple[str, ...], rows: list[JSONDict], count: list[int]
+    nodes: Element, parent: tuple[str, ...], rows: list[JSONDict], count: list[int]
 ) -> None:
-    for node in array:
+    for node in nodes:
         count[0] += 1
         if count[0] > 16384 or len(parent) > 64 or node.tag != "dict" or len(node) % 2:
             raise ValidationError("Darwin GPU registry tree is invalid or exceeds bounded scope.")

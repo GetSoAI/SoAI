@@ -8,27 +8,26 @@ import { readNullableTrimmedStringValue, readRequiredBooleanValue, readRequiredT
 import { isJsonArray, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import type { WebuiConversationMessageResponse } from '@core/api/contracts/webuiMessageContracts.ts';
 import { decodeConversationSettingsAuthority, type ConversationSettingsAuthority } from '@core/chat/conversationSettingsAuthority.ts';
-import { decodeConversationSource, type MessagingPlatform } from '@core/chat/conversationSource.ts';
+import { decodeConversationSource, type ConversationSource } from '@core/chat/conversationSource.ts';
 
-interface WebuiConversationResponse {
+interface ConversationSummaryFields extends ConversationSource {
     id: string;
     title: string;
     titleAutoUpdateAllowed?: boolean;
-    createdAtMs: number;
     lastModifiedAtMs: number;
-    modelSettings: JsonObject;
     isFavorite: boolean;
     color: string | null;
     isAutomation: boolean;
-    isMessaging: boolean;
-    messagingPlatform: MessagingPlatform | null;
-    messagingAccountLabel: string | null;
-    messagingAccountSnapshotId: string | null;
-    isArchived: boolean;
     messageCount: number;
     compactionCount: number;
     compactionTokensSaved: number;
     settingsAuthority: ConversationSettingsAuthority;
+}
+
+interface WebuiConversationResponse extends ConversationSummaryFields {
+    createdAtMs: number;
+    modelSettings: JsonObject;
+    isArchived: boolean;
 }
 
 interface ConversationCatalogCursor {
@@ -41,23 +40,8 @@ interface ConversationCatalogPageResponse {
     nextCursor: ConversationCatalogCursor | null;
 }
 
-interface ArchivedConversationResponse {
-    id: string;
-    title: string;
-    titleAutoUpdateAllowed?: boolean;
-    lastModifiedAtMs: number;
-    color: string | null;
-    isFavorite: boolean;
-    isAutomation: boolean;
-    isMessaging: boolean;
-    messagingPlatform: MessagingPlatform | null;
-    messagingAccountLabel: string | null;
-    messagingAccountSnapshotId: string | null;
+interface ArchivedConversationResponse extends ConversationSummaryFields {
     isArchived: true;
-    messageCount: number;
-    compactionCount: number;
-    compactionTokensSaved: number;
-    settingsAuthority: ConversationSettingsAuthority;
 }
 
 interface ArchivedConversationsPageResponse {
@@ -111,36 +95,26 @@ interface ConversationDeleteAllResponse {
     deleted: number;
 }
 
-interface ConversationStreamStatusResponse {
-    active: boolean;
-    conversationId: string;
-    startAdmission: 'inactive' | 'busy' | 'unknown';
-    streamLifecycle: 'inactive' | 'streaming' | 'terminalizing';
-    canAcceptConversationInput: boolean;
-    canStartNextPrompt: boolean;
-    canAcceptSteerPrompt: boolean;
-    activeToolCallCount: number;
-    requestId?: string;
-    assistantAtMs?: number;
-    assistantTurnAtMs?: number;
-    modelVariantIndex?: number;
-    modelId?: string;
-    previewKey?: string;
-    previewArguments?: JsonObject;
-    previewGeneratedAtMs?: number;
-    previewCooldownMs?: number;
-    previewTrigger?: string;
-}
-
 const readEpochMs = (record: JsonObject, key: string, label: string): number => readRequiredNonNegativeIntegerValue(record[key], `${label}.${key}`);
+
+const decodeConversationIdentity = (record: JsonObject, label: string): Pick<ConversationSummaryFields, 'id' | 'title' | 'titleAutoUpdateAllowed'> => ({
+    id: readRequiredTrimmedString(record, 'id', `${label}.id`),
+    title: readRequiredTrimmedString(record, 'title', `${label}.title`),
+    ...(Object.hasOwn(record, 'title_auto_update_allowed') ? { titleAutoUpdateAllowed: readRequiredBooleanValue(record['title_auto_update_allowed'], `${label}.title_auto_update_allowed`) } : {})
+});
+
+const decodeConversationSummaryCounts = (record: JsonObject, label: string): Pick<ConversationSummaryFields, 'messageCount' | 'compactionCount' | 'compactionTokensSaved' | 'settingsAuthority'> => ({
+    messageCount: readRequiredNonNegativeIntegerValue(record['message_count'], `${label}.message_count`),
+    compactionCount: readRequiredNonNegativeIntegerValue(record['compaction_count'], `${label}.compaction_count`),
+    compactionTokensSaved: readRequiredNonNegativeIntegerValue(record['compaction_tokens_saved'], `${label}.compaction_tokens_saved`),
+    settingsAuthority: decodeConversationSettingsAuthority(record['settings_authority'], `${label}.settings_authority`)
+});
 
 const decodeConversationRecord = (value: JsonValue, label: string): WebuiConversationResponse => {
     const record = requireRecord(value, label);
     const source = decodeConversationSource(record, label);
     return {
-        id: readRequiredTrimmedString(record, 'id', `${label}.id`),
-        title: readRequiredTrimmedString(record, 'title', `${label}.title`),
-        ...(Object.hasOwn(record, 'title_auto_update_allowed') ? { titleAutoUpdateAllowed: readRequiredBooleanValue(record['title_auto_update_allowed'], `${label}.title_auto_update_allowed`) } : {}),
+        ...decodeConversationIdentity(record, label),
         createdAtMs: readEpochMs(record, 'created_at_ms', label),
         lastModifiedAtMs: readEpochMs(record, 'last_modified_at_ms', label),
         modelSettings: requireRecord(record['model_settings'], `${label}.model_settings`),
@@ -149,10 +123,7 @@ const decodeConversationRecord = (value: JsonValue, label: string): WebuiConvers
         isAutomation: readRequiredBooleanValue(record['is_automation'], `${label}.is_automation`),
         ...source,
         isArchived: readRequiredBooleanValue(record['is_archived'], `${label}.is_archived`),
-        messageCount: readRequiredNonNegativeIntegerValue(record['message_count'], `${label}.message_count`),
-        compactionCount: readRequiredNonNegativeIntegerValue(record['compaction_count'], `${label}.compaction_count`),
-        compactionTokensSaved: readRequiredNonNegativeIntegerValue(record['compaction_tokens_saved'], `${label}.compaction_tokens_saved`),
-        settingsAuthority: decodeConversationSettingsAuthority(record['settings_authority'], `${label}.settings_authority`)
+        ...decodeConversationSummaryCounts(record, label)
     };
 };
 
@@ -182,19 +153,14 @@ const decodeArchivedConversationRecord = (value: JsonValue, label: string): Arch
     const record = requireRecord(value, label);
     const source = decodeConversationSource(record, label);
     return {
-        id: readRequiredTrimmedString(record, 'id', `${label}.id`),
-        title: readRequiredTrimmedString(record, 'title', `${label}.title`),
-        ...(Object.hasOwn(record, 'title_auto_update_allowed') ? { titleAutoUpdateAllowed: readRequiredBooleanValue(record['title_auto_update_allowed'], `${label}.title_auto_update_allowed`) } : {}),
+        ...decodeConversationIdentity(record, label),
         lastModifiedAtMs: readEpochMs(record, 'last_modified_at_ms', label),
         color: readNullableTrimmedStringValue(record['color'], `${label}.color`),
         isFavorite: readRequiredBooleanValue(record['is_favorite'], `${label}.is_favorite`),
         isAutomation: readRequiredBooleanValue(record['is_automation'], `${label}.is_automation`),
         ...source,
         isArchived: true,
-        messageCount: readRequiredNonNegativeIntegerValue(record['message_count'], `${label}.message_count`),
-        compactionCount: readRequiredNonNegativeIntegerValue(record['compaction_count'], `${label}.compaction_count`),
-        compactionTokensSaved: readRequiredNonNegativeIntegerValue(record['compaction_tokens_saved'], `${label}.compaction_tokens_saved`),
-        settingsAuthority: decodeConversationSettingsAuthority(record['settings_authority'], `${label}.settings_authority`)
+        ...decodeConversationSummaryCounts(record, label)
     };
 };
 
@@ -237,7 +203,5 @@ const decodeConversationDeleteAllResponse = (value: ApiResponsePayload): Convers
     return { deleted: readRequiredNonNegativeIntegerValue(record['deleted'], 'Conversation delete all response.deleted') };
 };
 
-const decodeConversationRecordResponse = decodeConversationResponse;
-
-export { decodeArchivedPageResponse, decodeArchivedSearchResponse, decodeConversationBatchDeleteResponse, decodeConversationCatalogPageResponse, decodeConversationDeleteAllResponse, decodeConversationListResponse, decodeConversationRecord, decodeConversationRecordResponse, decodeConversationResponse };
-export type { ArchivedConversationResponse, ArchivedConversationsPageResponse, ConversationBatchDeleteResponse, ConversationCatalogCursor, ConversationCatalogPageResponse, ConversationDeleteAllResponse, ConversationMessageSyncCursorResponse, ConversationMessageWindowResponse, ConversationMessageWriteResponse, ConversationRunningActivityResponse, ConversationStreamStatusResponse, MessageCursorResponse, WebuiConversationResponse };
+export { decodeArchivedPageResponse, decodeArchivedSearchResponse, decodeConversationBatchDeleteResponse, decodeConversationCatalogPageResponse, decodeConversationDeleteAllResponse, decodeConversationListResponse, decodeConversationRecord, decodeConversationResponse };
+export type { ArchivedConversationResponse, ArchivedConversationsPageResponse, ConversationBatchDeleteResponse, ConversationCatalogCursor, ConversationCatalogPageResponse, ConversationDeleteAllResponse, ConversationMessageSyncCursorResponse, ConversationMessageWindowResponse, ConversationMessageWriteResponse, ConversationRunningActivityResponse, MessageCursorResponse, WebuiConversationResponse };

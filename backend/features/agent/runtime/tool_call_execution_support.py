@@ -6,6 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.agent.tool_call_fields import resolve_tool_call_name
 from core.openai.tool_call_arguments import normalize_openai_tool_call_arguments
 
 if TYPE_CHECKING:
@@ -23,6 +24,7 @@ __all__ = (
 def serialize_tool_arguments_for_event(tool_call: JSONDict) -> str | None:
     _arguments_payload, arguments_json, _arguments_error = normalize_openai_tool_call_arguments(
         tool_call.get("arguments"),
+        tool_name=resolve_tool_call_name(tool_call),
     )
     return arguments_json
 

@@ -8,7 +8,7 @@ import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { attachBeforeCloseConfirmationGuard } from '@core/modals/closeGuard.ts';
 import type { ModalPresenterApi } from '@core/modals/modalPresenter.ts';
-import { showUnsavedChangesConfirmation } from '@core/modals/unsavedChangesConfirmation.ts';
+import { confirmDiscardWithSave } from '@core/modals/unsavedChangesConfirmation.ts';
 import { createSaveController, SAVE_HEADER_PRIORITY_MODAL, type SaveController, type SaveUnitResult } from '@core/save/public.ts';
 import { setAriaBusy } from '@core/ui/controls/ariaBusy.ts';
 import { showOperationFailureNotification } from '@core/ui/notifications/operationFailure.ts';
@@ -25,7 +25,7 @@ interface CalendarSettingsControllerDependencies {
     requireHTMLElement: (selector: string, context?: Element | Document | null) => HTMLElement;
     modalPresenter: ModalPresenterApi;
     getSettings: () => AutomationCalendarSettings;
-    saveSettings: (settings: AutomationCalendarSettings) => void;
+    saveSettings: (settings: AutomationCalendarSettings) => Promise<void>;
     refreshData: () => Promise<void>;
     showNotification: (message: string, type?: NotificationType, duration?: number) => void;
 }
@@ -111,7 +111,7 @@ class AutomationCalendarSettingsController {
             presenter: this.#dependencies.modalPresenter,
             modalId: modal.id,
             shouldConfirmClose: () => save.isSaving() || save.hasChanges(),
-            confirmClose: async () => await this.#confirmDiscard(save)
+            confirmClose: () => confirmDiscardWithSave(save, this.#dependencies.owner, (message, type) => this.#dependencies.showNotification(message, type))
         });
     }
 
@@ -134,14 +134,6 @@ class AutomationCalendarSettingsController {
         await this.#save.requestSave();
     }
 
-    async #confirmDiscard(save: SaveController): Promise<boolean> {
-        if (save.isSaving()) {
-            this.#dependencies.showNotification(i18n.t('common.processing'), 'info');
-            return false;
-        }
-        return await showUnsavedChangesConfirmation({ owner: this.#dependencies.owner });
-    }
-
     async #performSaveCalendarSettings(): Promise<SaveUnitResult> {
         const next = this.#modal.readAndValidate();
         if (!next) {
@@ -149,7 +141,7 @@ class AutomationCalendarSettingsController {
         }
         const modalSessionToken = this.#modalSessionToken.value;
         try {
-            this.#dependencies.saveSettings(next);
+            await this.#dependencies.saveSettings({ ...this.#dependencies.getSettings(), ...next });
         } catch (error) {
             const runtimeError = ensureError(error);
             showOperationFailureNotification({

@@ -18,6 +18,8 @@ if TYPE_CHECKING:
 
 __all__ = (
     "BackendPrerequisiteError",
+    "BackendRebootRequired",
+    "BackendRemovalRestartRequired",
     "IpcCancellationCleanupError",
     "NativeProbeTerminationError",
     "PluginLifecycleLockContentionError",
@@ -32,6 +34,10 @@ BACKEND_PREREQUISITE_MESSAGES: tuple[tuple[str, str], ...] = (
     (
         "backend_docker_engine_unavailable",
         "The backend account cannot access the Docker engine. Start Docker and check account permissions and virtualization support, then retry.",
+    ),
+    (
+        "backend_docker_nvidia_gpu_unavailable",
+        "Docker cannot use the NVIDIA GPU. Install and configure the NVIDIA Container Toolkit, restart Docker, then retry.",
     ),
     (
         "backend_docker_buildx_unavailable",
@@ -64,6 +70,37 @@ def backend_prerequisite_message(code: str | int) -> str | None:
     return next(
         (message for error_code, message in BACKEND_PREREQUISITE_MESSAGES if error_code == code),
         None,
+    )
+
+
+class BackendRebootRequired(StateError):
+    reason_code = "backend_prerequisite_reboot"
+
+    def __init__(self, reason_code: str) -> None:
+        if reason_code != BackendRebootRequired.reason_code:
+            raise ValidationError("Backend installation reboot reason is invalid.")
+        super().__init__(reason_code)
+
+    @override
+    def __getnewargs_ex__(
+        self,
+    ) -> tuple[
+        tuple[JSONValue | BaseException | None, ...], Mapping[str, JSONValue | BaseException | None]
+    ]:
+        return ((self.reason_code,), {})
+
+
+class BackendRemovalRestartRequired(StateError):
+    code: str | int = "backend_removal_restart_required"
+    public_message: str | None = (
+        "Windows is still using the backend service profile. Restart Windows and retry removal."
+    )
+
+
+class BackendGuestCleanupError(StateError):
+    code: str | int = "backend_guest_cleanup_failed"
+    public_message: str | None = (
+        "The backend environment on Windows could not be removed. Restart SoAI and retry."
     )
 
 

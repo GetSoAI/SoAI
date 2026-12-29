@@ -15,9 +15,11 @@ __all__ = (
     "list_plugin_log_sources",
     "resolve_plugin_log_file",
     "resolve_plugin_log_path",
+    "resolve_plugin_worker_diagnostic_path",
 )
 
 _PLUGIN_SOURCE_PATTERN_TEXT: str = r"^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+_WORKER_BOOT_FILENAME_PATTERN_TEXT: str = r".+\.worker-[0-9]+-[0-9a-f]{16}\.boot\.log"
 
 
 def _resolve_plugin_logs_directory(config: ConfigProtocol) -> str:
@@ -44,9 +46,20 @@ def _validate_plugin_source_name(source: str) -> str:
 
 
 def resolve_plugin_log_path(config: ConfigProtocol, source: str) -> str:
+    return _resolve_log_path(_resolve_plugin_logs_directory(config), source)
+
+
+def resolve_plugin_worker_diagnostic_path(config: ConfigProtocol, source: str) -> str:
+    log_directory = _resolve_plugin_logs_directory(config)
+    diagnostic_directory = os.path.join(log_directory, "worker-diagnostics")
+    if os.path.islink(diagnostic_directory):
+        raise ValidationError("Plugin worker diagnostic directory must not be a symbolic link.")
+    return _resolve_log_path(diagnostic_directory, source, suffix=".txt")
+
+
+def _resolve_log_path(directory_path: str, source: str, *, suffix: str = ".log") -> str:
     normalized = _validate_plugin_source_name(source)
-    directory_path = _resolve_plugin_logs_directory(config)
-    lexical_candidate_path = os.path.abspath(os.path.join(directory_path, f"{normalized}.log"))
+    lexical_candidate_path = os.path.abspath(os.path.join(directory_path, f"{normalized}{suffix}"))
     if os.path.islink(lexical_candidate_path):
         raise ValidationError("Plugin log source must not be a symbolic link.")
     candidate_path = ensure_path_within_base(
@@ -60,6 +73,10 @@ def resolve_plugin_log_path(config: ConfigProtocol, source: str) -> str:
 
 def resolve_plugin_log_file(config: ConfigProtocol, source: str) -> str | None:
     candidate_path = resolve_plugin_log_path(config, source)
+    if re.fullmatch(
+        _WORKER_BOOT_FILENAME_PATTERN_TEXT, os.path.basename(candidate_path), flags=re.IGNORECASE
+    ):
+        return None
     if not os.path.isfile(candidate_path):
         return None
     return candidate_path

@@ -62,7 +62,7 @@ const requireZoneKey = (element: HTMLElement, label: string): string => {
     return value;
 };
 
-const dispatchAutomationPageAction = (host: AutomationPageActionDispatcherHost, actionId: AutomationActionId, element: HTMLElement): void => {
+const dispatchAutomationPageAction = (host: AutomationPageActionDispatcherHost, actionId: AutomationActionId, element: HTMLElement, event: Event | null): void => {
     if (actionId !== AUTOMATION_ACTION_RESET_PREFERENCES && host.controllers.isPreferencesCorrupt()) {
         throw new Error('Automation preferences are corrupt; reset is required');
     }
@@ -83,7 +83,7 @@ const dispatchAutomationPageAction = (host: AutomationPageActionDispatcherHost, 
             handleNavigateToday(host);
             return;
         case AUTOMATION_ACTION_SET_VIEW:
-            handleSetViewMode(host, element.dataset['view'] ?? '');
+            handleSetViewMode(host, element instanceof HTMLSelectElement ? element.value : (element.dataset['segmentedValue'] ?? ''));
             return;
         case AUTOMATION_ACTION_CYCLE_VIEW:
             handleCycleViewMode(host);
@@ -181,7 +181,7 @@ const dispatchAutomationPageAction = (host: AutomationPageActionDispatcherHost, 
             host.windowRuns.exitWindowRunsSelectMode();
             return;
         case AUTOMATION_ACTION_WINDOW_RUNS_TOGGLE_SELECTED:
-            host.windowRuns.toggleWindowRunsOccurrenceSelected(requireZoneKey(element, 'Toggle window run selection'));
+            host.windowRuns.toggleWindowRunsOccurrenceSelected(requireZoneKey(element, 'Toggle window run selection'), event);
             return;
         case AUTOMATION_ACTION_WINDOW_RUNS_BATCH_DELETE:
             host.windowRuns.batchDeleteWindowRunsOccurrences();

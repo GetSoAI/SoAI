@@ -15,7 +15,7 @@ from core.concurrency.task_groups import (
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import ValidationError
 from core.errors.external_service_exception import MCPError
-from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.errors.unexpected_exceptions import TERMINAL_RUNTIME_EXCEPTIONS
 from core.logging.trace import get_logger
 from core.mcp.jsonrpc_messages import resolve_jsonrpc_params_object
 from core.mcp.jsonrpc_responses import build_error_response, build_success_response
@@ -35,10 +35,12 @@ from mcp.registry.handler_maps import (
     resolve_task_method_handler,
 )
 from mcp.registry.initialization import handle_initialize, handle_logging_set_level
+from mcp.registry.tools_list import handle_tools_list
 from mcp.server.internal_protocols import MCPServerDispatchSurface
 from mcp.server.state import MCPServerPendingRequestKey
 
 if TYPE_CHECKING:
+    from core.state.access import AccessAction
     from core.types.json import JSONDict, JSONValue
 
 __all__ = ("handle_mcp_request",)
@@ -53,6 +55,8 @@ async def handle_mcp_request(
     client_id: str,
     session_id: str | None = None,
     protocol_version: str | None = None,
+    *,
+    credential_actions: frozenset[AccessAction] = frozenset(),
 ) -> JSONDict:
     logger = get_logger(LOGGER_NAME)
     self.metrics_manager.increment_counter(*MCP_SERVER_COUNTER_REQUESTS_TOTAL)
@@ -93,42 +97,48 @@ async def handle_mcp_request(
         parameters = resolve_jsonrpc_params_object(request_data.get("params", {}))
     except ValidationError as exception:
         return build_error_response(rpc_id, -32602, str(exception))
-    effective_session_id = session_id or self.session.resolve_session_id(client_id)
-    await self.session.update_session_activity(effective_session_id)
-    pending_key = (
-        MCPServerPendingRequestKey(session_id=effective_session_id, rpc_id=rpc_id)
-        if rpc_id is not None
-        else None
-    )
-    async with self.pending_server_requests_lock:
-        if not self.server_mode_active:
-            return build_error_response(rpc_id, -32602, "Request cancelled")
-        if pending_key is not None:
-            existing_task = self.pending_server_requests.get(pending_key)
-            if existing_task is not None and not existing_task.done():
-                return build_error_response(
-                    rpc_id,
-                    -32600,
-                    f"Duplicate request ID: a request with id {rpc_id} is already pending",
-                )
-        task = create_ephemeral_task(
-            _dispatch_method(
-                self,
-                method,
-                parameters,
-                client_id,
-                effective_session_id,
-                protocol_version,
-            ),
-        )
-        if pending_key is not None:
-            self.pending_server_requests[pending_key] = task
-        self.task_method_map[task] = method
+    pending_key = None
+    task: asyncio.Task[JSONValue] | None = None
     try:
+        effective_session_id = session_id or self.session.resolve_session_id(client_id)
+        await self.session.update_session_activity(effective_session_id)
+        pending_key = (
+            MCPServerPendingRequestKey(session_id=effective_session_id, rpc_id=rpc_id)
+            if rpc_id is not None
+            else None
+        )
+        async with self.pending_server_requests_lock:
+            if not self.server_mode_active:
+                return build_error_response(rpc_id, -32602, "Request cancelled")
+            if pending_key is not None:
+                existing_task = self.pending_server_requests.get(pending_key)
+                if existing_task is not None and not existing_task.done():
+                    return build_error_response(
+                        rpc_id,
+                        -32600,
+                        f"Duplicate request ID: a request with id {rpc_id} is already pending",
+                    )
+            task = create_ephemeral_task(
+                _dispatch_method(
+                    self,
+                    method,
+                    parameters,
+                    client_id,
+                    effective_session_id,
+                    protocol_version,
+                    credential_actions,
+                ),
+                log_exceptions=False,
+            )
+            if pending_key is not None:
+                self.pending_server_requests[pending_key] = task
+            self.task_method_map[task] = method
         result = await task
         self.metrics_manager.increment_counter(*MCP_SERVER_COUNTER_REQUESTS_HANDLED)
         return build_success_response(rpc_id, result)
     except asyncio.CancelledError:
+        if task is None:
+            raise
         if not task.done():
             await cancel_and_await(
                 [task],
@@ -157,7 +167,7 @@ async def handle_mcp_request(
             exception_data,
             public_error=exception.public_error,
         )
-    except RECOVERABLE_EXCEPTIONS as exception:
+    except TERMINAL_RUNTIME_EXCEPTIONS as exception:
         log_exception(
             logger,
             exception,
@@ -168,11 +178,17 @@ async def handle_mcp_request(
         self.metrics_manager.increment_counter(*MCP_SERVER_COUNTER_REQUESTS_FAILED)
         return build_error_response(rpc_id, -32603, "Internal error")
     finally:
-        self.task_method_map.pop(task, None)
-        if pending_key is not None:
-            async with bounded_lock_for_cleanup(self.pending_server_requests_lock) as lock_result:
-                if lock_result.acquired:
-                    self.pending_server_requests.pop(pending_key, None)
+        if task is not None:
+            self.task_method_map.pop(task, None)
+            if pending_key is not None:
+                async with bounded_lock_for_cleanup(
+                    self.pending_server_requests_lock
+                ) as lock_result:
+                    if (
+                        lock_result.acquired
+                        and self.pending_server_requests.get(pending_key) is task
+                    ):
+                        self.pending_server_requests.pop(pending_key, None)
         self.metrics_manager.record_timing(
             *MCP_SERVER_TIMING_REQUEST_LATENCY_MS,
             duration_ms=float(monotonic_ms() - start_time_ms),
@@ -184,8 +200,9 @@ async def _dispatch_method(
     method: str,
     parameters: JSONDict,
     client_id: str,
-    session_id: str | None = None,
-    protocol_version: str | None = None,
+    session_id: str | None,
+    protocol_version: str | None,
+    credential_actions: frozenset[AccessAction],
 ) -> JSONValue:
     token = self.context.set_active_client_context(client_id)
     user_id = self.session.get_session_user_id(session_id or client_id)
@@ -209,6 +226,8 @@ async def _dispatch_method(
             return None
         if method == "logging/setLevel":
             return await handle_logging_set_level(self, parameters, session_id or client_id)
+        if method == "tools/list":
+            return await handle_tools_list(self, parameters, credential_actions=credential_actions)
         params_only_handler = resolve_server_mode_params_only_handler(method)
         if params_only_handler is not None:
             return await params_only_handler(self, parameters)

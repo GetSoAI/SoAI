@@ -23,11 +23,6 @@
     }
 
     @container ui-viewport (width <= 900px) {
-        :where(.chat-container) .chat-content-wrapper {
-            position: absolute;
-            inset: calc(var(--layout-top-offset) + 0.75rem) 0.75rem calc(0.75rem + var(--ui-safe-area-inset-bottom)) 0.75rem;
-        }
-
         :where(.chat-container) .conversation-item {
             padding: 0;
         }
@@ -44,17 +39,11 @@
 
         :where(.chat-container) .chat-messages-area {
             --chat-messages-content-padding-top: var(--space-3);
-            padding: var(--chat-messages-padding-top) var(--space-5) var(--chat-messages-padding-bottom);
             scroll-padding-top: var(--chat-messages-padding-top);
         }
 
-        :where(.chat-container) .chat-messages-area.widescreen-mode {
-            padding-inline-start: var(--space-15);
-            padding-inline-end: var(--space-15);
-        }
-
         :where(.chat-container) .chat-message {
-            gap: var(--space-2);
+            --chat-message-gap: var(--space-2);
         }
 
         :where(.chat-container) .message-text {
@@ -64,16 +53,11 @@
         :where(.chat-container) .chat-previews-container {
             --chat-previews-container-bottom: calc(80px + var(--ui-safe-area-inset-bottom));
             --chat-previews-container-inline-start: 1.5rem;
-            --chat-previews-container-inline-end: 1.5rem;
         }
 
         :where(.chat-container) .file-preview-item.document {
             min-width: 150px;
             padding: var(--space-1) var(--space-2);
-        }
-
-        :where(.chat-container) .attached-files-preview > .file-preview-item.document {
-            min-width: min(150px, calc((100% - var(--space-2)) / 2));
         }
 
         :where(.chat-container) .file-preview-item .file-name {
@@ -84,31 +68,6 @@
         :where(.chat-container) .chat-page-model-indicator-select.page-header-filter-select {
             width: auto;
             max-width: 100%;
-        }
-    }
-
-    @container ui-viewport (width <= 360px) {
-        :where(.chat-container) .attached-files-preview {
-            --chat-mobile-attachment-overflow-width: calc(var(--chat-attachment-visual-size) + (var(--space-2) * 2) + (var(--border-width-1) * 2));
-        }
-
-        :where(.chat-container) .attached-files-preview > .file-preview-item.document:not(.chat-attachment-summary-card--overflow) {
-            width: calc(100% - var(--chat-mobile-attachment-overflow-width) - var(--space-2) - var(--border-width-1));
-            min-width: calc(100% - var(--chat-mobile-attachment-overflow-width) - var(--space-2) - var(--border-width-1));
-            max-width: calc(100% - var(--chat-mobile-attachment-overflow-width) - var(--space-2) - var(--border-width-1));
-            flex: 0 0 calc(100% - var(--chat-mobile-attachment-overflow-width) - var(--space-2) - var(--border-width-1));
-        }
-
-        :where(.chat-container) .attached-files-preview > .file-preview-item.chat-attachment-summary-card--overflow {
-            width: var(--chat-mobile-attachment-overflow-width);
-            min-width: var(--chat-mobile-attachment-overflow-width);
-            max-width: var(--chat-mobile-attachment-overflow-width);
-            flex: 0 0 var(--chat-mobile-attachment-overflow-width);
-            justify-content: center;
-        }
-
-        :where(.chat-container) .attached-files-preview > .chat-attachment-summary-card--overflow > .file-info {
-            display: none;
         }
     }
 
@@ -159,7 +118,7 @@
     }
 
     :where(.chat-container) .message-text table.markdown-table th {
-        background: var(--glass-surface-medium);
+        background: var(--surface-table-header);
         font-weight: 600;
         color: var(--text-primary);
     }
@@ -185,10 +144,10 @@
     }
 
     :where(.chat-container) .message-text table.markdown-table tbody tr:hover {
-        background: var(--glass-surface-interactive-hover);
+        background: var(--table-row-hover-background);
     }
 
-    @container (width <= 900px) {
+    @container chat-transcript (width <= 900px) {
         :where(.chat-container) .message-text:has(.markdown-table-scroll) {
             contain: none;
         }
@@ -274,11 +233,8 @@
     }
 
     :where(.chat-container) .message-text .math-error {
-        color: var(--status-red);
         font-family: var(--font-family-mono);
         font-size: calc(var(--font-size-sm) * var(--chat-text-scale));
-        background: var(--glass-surface-error);
         padding: var(--space-1) var(--space-2);
-        border-radius: var(--border-radius);
     }
 }

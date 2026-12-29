@@ -23,6 +23,7 @@ from core.serialization.json_parsing import parse_json_dict
 from core.types.json_value import filter_json_mapping_strict
 
 if TYPE_CHECKING:
+    from core.concurrency.deadlines import MonotonicDeadline
     from core.types.json import JSONDict, JSONValue
 
 __all__ = ("DiskReservationFileStore",)
@@ -46,12 +47,13 @@ class DiskReservationFileStore:
         os.makedirs(os.path.dirname(self.lock_path), exist_ok=True)
 
     @contextmanager
-    def locked(self) -> Generator[None]:
+    def locked(self, *, deadline: MonotonicDeadline | None = None) -> Generator[None]:
         with retrying_guarded_file_lock(
             self.lock_path,
             timeout_seconds=self.lock_timeout_sec,
             operation=_LOCK_OPERATION,
             exhausted_message=_LOCK_EXHAUSTED_MESSAGE,
+            deadline=deadline,
         ):
             yield
 

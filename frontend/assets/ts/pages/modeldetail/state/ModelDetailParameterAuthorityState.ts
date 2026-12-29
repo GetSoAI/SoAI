@@ -5,7 +5,7 @@ import { SequenceToken } from '@core/concurrency/sequenceToken.ts';
 import { deepClone } from '@core/primitives/clone.ts';
 import { deepEqual } from '@core/primitives/equality.ts';
 import type { ParametersData } from '@pages/modeldetail/contracts/modelDetailPageSupport.ts';
-import type { ParameterCategory, ParameterDefinition } from '@pages/modeldetail/contracts/parameterTypes.ts';
+import type { ParameterCategory, ParameterDefinition } from '@core/models/modelParameterTypes.ts';
 
 type ParameterAuthorityStatus = 'current' | 'refreshing' | 'stale' | 'unavailable';
 type ParameterUnavailableReason = 'plugin_operation_in_progress' | 'plugin_unregistered' | 'refresh_failed';
@@ -19,7 +19,6 @@ interface ParameterSchemaShape {
 interface PendingParameterSnapshot {
     readonly token: number;
     readonly payload: ParametersData;
-    readonly receivedAtMs: number;
     readonly schemaChanged: boolean;
 }
 
@@ -34,7 +33,6 @@ class ModelDetailParameterAuthority {
     reason: ParameterUnavailableReason | null = null;
     validated = false;
     saving = false;
-    displayedAtMs: number | null = null;
     pending: PendingParameterSnapshot | null = null;
     exhaustionNotified = false;
     recovery: Promise<ParameterSnapshotOutcome> | null = null;
@@ -62,16 +60,14 @@ class ModelDetailParameterAuthority {
         this.reason = null;
         this.validated = false;
         this.saving = false;
-        this.displayedAtMs = null;
         this.pending = null;
         this.exhaustionNotified = false;
         this.recovery = null;
         this.#appliedSchema = null;
     }
 
-    recordApplied(payload: ParametersData, displayedAtMs: number | null, validated: boolean): void {
+    recordApplied(payload: ParametersData, validated: boolean): void {
         this.#appliedSchema = deepClone(readParameterSchema(payload));
-        this.displayedAtMs = displayedAtMs;
         this.validated = validated;
         this.pending = null;
     }
@@ -80,9 +76,9 @@ class ModelDetailParameterAuthority {
         return this.#appliedSchema !== null && deepEqual(this.#appliedSchema, readParameterSchema(payload));
     }
 
-    holdPending(token: number, payload: ParametersData, receivedAtMs: number): void {
+    holdPending(token: number, payload: ParametersData): void {
         const schemaChanged = this.#appliedSchema !== null && !this.matchesAppliedSchema(payload);
-        this.pending = { token, payload, receivedAtMs, schemaChanged };
+        this.pending = { token, payload, schemaChanged };
     }
 }
 

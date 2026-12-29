@@ -18,6 +18,7 @@ from core.runtime.loopback_listener_identity import (
     LoopbackListenerIdentity,
     resolve_verified_loopback_listener_process_identity,
 )
+from core.runtime.process_identity_signals import read_process_create_time_ms
 from core.system.async_process_spawning import ManagedAsyncProcess
 from core.system.native_image_budget import NativeImageAllowance, native_image_allowance
 from core.system.native_runtime_probes import RuntimeStartupTimeoutError, runtime_timeout_error
@@ -108,7 +109,7 @@ async def tika_server_is_ready(
         return False
     try:
         current = psutil.Process(identity.pid)
-        create_time_ms = int(current.create_time() * 1000.0)
+        create_time_ms = read_process_create_time_ms(current)
     except (psutil.Error, OSError):
         return False
     if create_time_ms != identity.create_time_ms:

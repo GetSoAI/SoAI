@@ -2,16 +2,16 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) {
         --chat-attachment-visual-size: 25px;
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item {
         --chat-preview-neutral-base: color-mix(in srgb, var(--glass-surface-medium-base) 78%, transparent);
         --chat-preview-neutral-hover: color-mix(in srgb, var(--chat-preview-neutral-base) var(--hover-layer-moderate-base), var(--hover-layer-mix-base) var(--hover-layer-moderate));
         --ui-button-bg: var(--chat-preview-neutral-base);
         --ui-button-border-hover: var(--ui-button-neutral-color-hover);
-        --ui-button-color-hover: var(--ui-button-neutral-color-hover);
+        --ui-button-color-hover: var(--ui-button-neutral-text-color);
         --ui-button-bg-hover: var(--chat-preview-neutral-hover);
         position: relative;
         display: flex;
@@ -22,39 +22,40 @@
         color: var(--text-primary);
         border: var(--border-width-1) solid var(--glass-border-subtle);
         border-radius: var(--border-radius);
-        box-shadow: none;
+        box-shadow: var(--glass-shadow-base);
         transition:
             border-color var(--duration-220) var(--ease-default),
             color var(--duration-220) var(--ease-default);
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body) .file-preview-item:has(> .remove-file-btn) {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body) .file-preview-item:has(> .remove-file-btn) {
         padding-inline-end: calc(var(--control-round-button-size) + var(--space-1));
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item.glass-surface-light {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item.glass-surface-light {
         --glass-surface-bg: var(--ui-button-bg);
-        box-shadow: none;
+        box-shadow: var(--glass-shadow-base);
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item.glass-surface-light::before {
-        background: var(--glass-surface-bg);
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item.glass-surface-light::before {
+        background-color: var(--glass-surface-bg);
+        background-image: var(--surface-raised-background);
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
         transition: background var(--duration-220) var(--ease-default);
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item:not(.chat-attachment-summary-card--overflow):is(:hover, :focus-visible, :has(:where(button, a, [tabindex]):focus-visible)),
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item.chat-attachment-summary-card--overflow:is(:hover, :focus-visible) {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item:not(.chat-attachment-summary-card--overflow):is(:hover, :focus-visible, :has(:where(button, a, [tabindex]):focus-visible)),
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item.chat-attachment-summary-card--overflow:is(:hover, :focus-visible) {
         border-color: var(--ui-button-border-hover);
         color: var(--ui-button-color-hover);
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item.glass-surface-light:hover {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item.glass-surface-light:hover {
         --glass-surface-bg: var(--ui-button-bg-hover);
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item.file-preview-item--unavailable {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item.file-preview-item--unavailable {
         --ui-button-border-hover: var(--glass-border-subtle);
         --ui-button-color-hover: var(--text-primary);
         --ui-button-bg-hover: var(--chat-preview-neutral-base);
@@ -62,24 +63,24 @@
         transition: none;
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item.file-preview-item--unavailable.glass-surface-light::before {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item.file-preview-item--unavailable.glass-surface-light::before {
         transition: none;
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) :is(.file-preview-leading-icon, .chat-attachment-visual) {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) :is(.file-preview-leading-icon, .chat-attachment-visual) {
         width: var(--chat-attachment-visual-size);
         height: var(--chat-attachment-visual-size);
         flex: 0 0 auto;
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-leading-icon {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-leading-icon {
         display: inline-flex;
         align-items: center;
         justify-content: center;
         color: var(--text-secondary);
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .chat-attachment-visual {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .chat-attachment-visual {
         position: relative;
         display: grid;
         place-items: center;
@@ -89,7 +90,7 @@
         background: var(--glass-surface-hover);
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .chat-attachment-visual > :is(.file-preview-leading-icon, img) {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .chat-attachment-visual > :is(.file-preview-leading-icon, img) {
         grid-area: 1 / 1;
         width: 100%;
         height: 100%;
@@ -97,23 +98,23 @@
         min-height: 0;
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .chat-attachment-visual > img {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .chat-attachment-visual > img {
         display: block;
         object-fit: cover;
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .chat-attachment-visual:not([data-attachment-image-state='loaded']) > img,
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .chat-attachment-visual[data-attachment-image-state='loaded'] > .file-preview-leading-icon {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .chat-attachment-visual:not([data-attachment-image-state='loaded']) > img,
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .chat-attachment-visual[data-attachment-image-state='loaded'] > .file-preview-leading-icon {
         visibility: hidden;
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .chat-attachment-visual .file-preview-image-spinner.loading-spinner {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .chat-attachment-visual .file-preview-image-spinner.loading-spinner {
         --soai-spinner-stroke: var(--border-width-1);
         width: 12px;
         height: 12px;
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .chat-attachment-visual .file-preview-image-loading {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .chat-attachment-visual .file-preview-image-loading {
         position: absolute;
         inset: 0;
         display: grid;
@@ -123,20 +124,11 @@
         pointer-events: none;
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item.document {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item.document {
         min-width: 180px;
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body) .attached-files-preview button.chat-attachment-summary-card--overflow {
-        margin-inline-start: auto;
-        appearance: none;
-        color: var(--text-primary);
-        font: inherit;
-        text-align: start;
-        cursor: pointer;
-    }
-
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item .file-info {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item .file-info {
         display: flex;
         flex: 1 1 auto;
         flex-direction: column;
@@ -145,7 +137,7 @@
         gap: var(--space-05);
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item .file-name {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item .file-name {
         font-size: var(--font-size-xs);
         color: var(--text-primary);
         max-width: 220px;
@@ -154,7 +146,7 @@
         text-overflow: ellipsis;
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item .file-status {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item .file-status {
         font-size: var(--font-size-compact);
         color: var(--text-secondary);
         line-height: 1.2;
@@ -165,17 +157,17 @@
         min-height: 1lh;
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item .file-status-spinner.loading-spinner {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item .file-status-spinner.loading-spinner {
         --soai-spinner-stroke: var(--border-width-1);
         width: 12px;
         height: 12px;
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item.file-preview-item--unavailable .file-status > span:not(.chat-attachment-badge) {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item.file-preview-item--unavailable .file-status > span:not(.chat-attachment-badge) {
         color: var(--status-red);
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item.soai-path-link .file-status {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body, .chat-conversation-input-modal-body) .file-preview-item.soai-path-link .file-status {
         width: fit-content;
         padding: var(--space-025) var(--space-1);
         border-radius: var(--border-radius);
@@ -184,37 +176,22 @@
         font-weight: var(--font-weight-semibold);
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body) .file-preview-item .remove-file-btn {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body) .file-preview-item .remove-file-btn {
         position: absolute;
         top: -4px;
         inset-inline-end: -4px;
         margin-inline-start: 0;
-        width: var(--control-round-button-size);
-        height: var(--control-round-button-size);
         min-width: var(--control-round-button-size);
         min-height: var(--control-round-button-size);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        padding: 0;
-        border-radius: var(--border-radius);
-        background: var(--status-red);
-        border: none;
-        color: var(--control-round-button-foreground);
-        cursor: pointer;
         opacity: 0.3;
-        transition:
-            opacity var(--transition-fast),
-            background-color var(--transition-fast),
-            box-shadow var(--transition-fast),
-            transform var(--transition-fast);
+        transition-property: background-color, color, box-shadow, opacity;
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body) .file-preview-item:is(:hover, :has(:where(button, a, [tabindex]):focus-visible)) .remove-file-btn {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body) .file-preview-item:is(:hover, :has(:where(button, a, [tabindex]):focus-visible)) .remove-file-btn {
         opacity: 1;
     }
 
-    :where(.chat-container, .chat-attach-modal-body, .chat-attachment-overflow-modal-body) .file-preview-item .remove-file-btn:hover {
+    :where(.chat-container, .chat-draft-modal-items, .chat-attach-modal-body, .chat-attachment-overflow-modal-body) .file-preview-item .remove-file-btn:hover {
         transform: none;
     }
 }

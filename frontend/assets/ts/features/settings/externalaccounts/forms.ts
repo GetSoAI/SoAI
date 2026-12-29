@@ -5,7 +5,7 @@ import { readNamedFormFieldTrimmedValue } from '@core/dom/formFields.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { readRequiredTrimmedStringMessageValue } from '@core/types/payloadValueReaders.ts';
 import type { CalendarAccountEntry, CalendarAccountTransportWrite, CalendarAccountWriteRequest, ExternalAccountAuthWrite, ExternalAccountWriteRequest, MailAccountEntry, MailAccountTransportWrite, MailAccountWriteRequest } from '@core/api/contracts/externalAccountContracts.ts';
-import { applyAuthVisibility, applyCalendarFormState, applyMailFormState, createExternalAccountFormHost, populateLinkedMailOptions } from '@features/settings/externalaccounts/formState.ts';
+import { createExternalAccountFormHost } from '@features/settings/externalaccounts/formState.ts';
 import { didCalendarTransportChange, didMailTransportChange, didOauthSettingsChange, maybeResetOauthState, readOauthPayload } from '@features/settings/externalaccounts/oauthPayload.ts';
 import { buildCalendarTransportPayload, buildMailTransportPayload } from '@features/settings/externalaccounts/transportPayloads.ts';
 import type { FormMode } from '@features/settings/externalaccounts/types.ts';
@@ -77,4 +77,4 @@ const buildCalendarAccountPayload = (inputArguments: { form: HTMLFormElement; mo
     });
 };
 
-export { applyAuthVisibility, applyCalendarFormState, applyMailFormState, buildCalendarAccountPayload, buildMailAccountPayload, populateLinkedMailOptions };
+export { buildCalendarAccountPayload, buildMailAccountPayload };

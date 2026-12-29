@@ -66,11 +66,3 @@ export const initializeChatEmptyStateNav = (manager: ChatEmptyStateNavTarget, co
 
     manager.initializeOverflowNav(container, addEventListener);
 };
-
-type ChatEmptyStateInputHintHost = PageDomOwnerHost;
-
-export const updateChatEmptyStateInputHint = (host: ChatEmptyStateInputHintHost, { hasTextInput, hasAttachments }: { hasTextInput: boolean; hasAttachments: boolean }): void => {
-    const emptyState = host.pageDom.optionalHTMLElement('.chat-page-empty-state');
-    if (!emptyState) return;
-    emptyState.classList.toggle('has-input', hasTextInput || hasAttachments);
-};

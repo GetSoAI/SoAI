@@ -10,7 +10,7 @@ interface RagConversationEventCallbacks {
     onConfigInputToggle: (element: Element) => void;
 }
 
-const requireRagConversationElement = (modal: Element | null, selector: string): Element => {
+const requireConversationSettingsElement = (modal: Element | null, selector: string): Element => {
     if (!modal) {
         throw new Error('Chat conversation settings require a modal root element');
     }
@@ -22,7 +22,7 @@ const requireRagConversationElement = (modal: Element | null, selector: string):
 };
 
 const requireRagConversationInput = (modal: Element | null, selector: string): HTMLInputElement => {
-    const element = requireRagConversationElement(modal, selector);
+    const element = requireConversationSettingsElement(modal, selector);
     if (!(element instanceof HTMLInputElement)) {
         throw new TypeError(`Chat conversation settings element ${selector} must be an input`);
     }
@@ -30,7 +30,7 @@ const requireRagConversationInput = (modal: Element | null, selector: string): H
 };
 
 const requireRagConversationSelect = (modal: Element | null, selector: string): HTMLSelectElement => {
-    const element = requireRagConversationElement(modal, selector);
+    const element = requireConversationSettingsElement(modal, selector);
     if (!(element instanceof HTMLSelectElement)) {
         throw new TypeError(`Chat conversation settings element ${selector} must be a select`);
     }
@@ -60,4 +60,4 @@ const bindRagConversationEvents = (modal: Element, hostOn: ConversationSettingsH
 };
 
 export type { RagConversationEventCallbacks };
-export { bindRagConversationEvents, requireRagConversationElement, requireRagConversationInput, requireRagConversationSelect };
+export { bindRagConversationEvents, requireConversationSettingsElement, requireRagConversationInput, requireRagConversationSelect };

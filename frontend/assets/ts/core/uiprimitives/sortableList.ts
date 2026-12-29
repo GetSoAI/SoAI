@@ -1,8 +1,10 @@
 /* SoAI - Shared UI primitives sortable list [frontend/assets/ts/core/uiprimitives/sortableList.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { i18n } from '@core/i18n/index.ts';
+import type { PageDom } from '@core/routing/pages/basepagecore/PageDom.ts';
 import { requireClosestElement, requireTrimmedDataAttribute } from '@core/dom/attributes.ts';
-import { requireSortableColumn, requireSortableHeaders, resolveNextSortState, updateSortableTableIndicators, type SortDirection, type SortState } from '@core/ui/tables/sortableTable.ts';
+import { normalizeStoredSortState, requireSortableColumn, requireSortableHeaders, resolveNextSortState, updateSortableTableIndicators, type SortDirection, type SortState } from '@core/ui/tables/sortableTable.ts';
 import { renderRepeatableDropdownSelectControl, syncRepeatableDropdownSelect } from '@core/ui/dropdown/selectControl.ts';
 import type { PageServicesOwnerHost } from '@core/routing/pages/basepagecore/PageServices.ts';
 import type { ReapplyCollectionOptions } from '@core/routing/pages/pagetypes/public.ts';
@@ -69,6 +71,20 @@ interface SortControlDefinition<TColumn extends string> {
 
 const SORT_DIRECTION_MARKERS: Record<SortDirection, string> = { asc: '▴', desc: '▾' };
 
+const normalizeCollectionSort = <TColumn extends string>(state: { sortBy: string; sortOrder: SortDirection }, columns: readonly TColumn[], inactiveColumn: TColumn, defaultDirections: Record<TColumn, SortDirection>): SortState<TColumn> => normalizeStoredSortState({ state: { column: state.sortBy, direction: state.sortOrder }, columns, fallback: { column: inactiveColumn, direction: defaultDirections[inactiveColumn] }, defaultDirections });
+
+const createCollectionSortControl = <TColumn extends string>(id: string, state: SortState<TColumn>, inactiveColumn: TColumn, options: readonly SortControlOption<TColumn>[]): SortControlDefinition<TColumn> => ({
+    id,
+    state,
+    className: `page-header-filter-select ${id}`,
+    shellClassName: 'page-header-filter-select-shell',
+    prefix: i18n.t('common.filters.sortBy'),
+    ascendingLabel: i18n.t('common.sorting.ascending'),
+    descendingLabel: i18n.t('common.sorting.descending'),
+    inactiveColumn,
+    options: [{ column: inactiveColumn, label: i18n.t('common.sorting.none'), standaloneSelectionLabel: true }, ...options]
+});
+
 const resolveCurrentSortColumn = <TColumn extends string>(columns: readonly TColumn[], value: string | null): TColumn | null => {
     const match = columns.find((column) => column === value);
     return match ?? null;
@@ -115,13 +131,24 @@ const renderSortControl = <TColumn extends string>(definition: SortControlDefini
         selectionLabel: selectionLabel.visual,
         accessibleLabel: selectionLabel.accessible,
         options: definition.options.map((option) => ({ value: option.column, label: option.label })),
-        ...(definition.attributes ? { attributes: definition.attributes } : {})
+        attributes: { ...definition.attributes, 'data-current-sort-column': definition.state.column }
     });
 };
 
 const syncSortControl = <TColumn extends string>(select: HTMLSelectElement, definition: SortControlDefinition<TColumn>): void => {
     const selectionLabel = resolveSortControlSelectionLabel(definition);
+    select.dataset['currentSortColumn'] = definition.state.column;
     syncRepeatableDropdownSelect(select, selectionLabel.visual, selectionLabel.accessible);
+};
+
+const syncCollectionSortControls = <TColumn extends string>(pageDom: Pick<PageDom, 'optional' | 'optionalHTMLElement'>, host: SortableListHost, definition: SortControlDefinition<TColumn>, tableSelector: string, context: string): void => {
+    const select = pageDom.optionalHTMLElement(definition.id);
+    if (select !== null) {
+        if (!(select instanceof HTMLSelectElement)) throw new TypeError(`${context} sort control must be an HTMLSelectElement`);
+        syncSortControl(select, definition);
+    }
+    const table = pageDom.optional(tableSelector);
+    if (table !== null) syncSortableListIndicators(host, table, context);
 };
 
 const syncSortableListIndicators = (host: SortableListHost, table: Element, context: string, fallbackColumn?: string): void => {
@@ -170,5 +197,39 @@ const sortCollectionListFromHeader = <TColumn extends string>(options: SortableL
     });
 };
 
-export { applySortControlSelection, formatSortControlSelectionLabel, renderSortControl, resolveSortControlState, sortCollectionListFromHeader, syncSortControl, syncSortableListIndicators };
+interface CollectionSortActionsOptions<TColumn extends string, THost extends SortableListHost> {
+    columns: readonly TColumn[];
+    headerColumns: readonly TColumn[];
+    defaultDirections: Record<TColumn, SortDirection>;
+    inactiveColumn: TColumn;
+    context: string;
+    commit: (host: THost, state: SortState<TColumn>) => void;
+}
+
+const createCollectionSortActions = <TColumn extends string, THost extends SortableListHost>({ columns, headerColumns, defaultDirections, inactiveColumn, context, commit }: CollectionSortActionsOptions<TColumn, THost>) => ({
+    select(host: THost, requestedColumn: string, reapplyCollection: (options: ReapplyCollectionOptions) => void): void {
+        applySortControlSelection({
+            requestedColumn: requireSortableColumn(columns, requestedColumn, context),
+            host,
+            columns,
+            defaultDirections,
+            inactiveColumn,
+            reapplyCollection,
+            afterSort: (column, direction) => commit(host, { column, direction })
+        });
+    },
+    fromHeader(host: THost, actionElement: HTMLElement, reapplyCollection: (options: ReapplyCollectionOptions) => void): void {
+        sortCollectionListFromHeader({
+            actionElement,
+            host,
+            columns: headerColumns,
+            defaultDirections,
+            context,
+            reapplyCollection,
+            afterSort: (column, direction) => commit(host, { column, direction })
+        });
+    }
+});
+
+export { createCollectionSortActions, createCollectionSortControl, normalizeCollectionSort, syncCollectionSortControls, applySortControlSelection, formatSortControlSelectionLabel, renderSortControl, resolveSortControlState, sortCollectionListFromHeader, syncSortControl, syncSortableListIndicators };
 export type { ApplySortControlSelectionOptions, SortControlDefinition, SortControlOption, SortControlSelectionLabel, SortControlSelectionLabels, SortableListHost, SortableListOptions };

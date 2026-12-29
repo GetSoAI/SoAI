@@ -7,7 +7,11 @@ import sqlite3
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import StateError
+from core.notifications.notification_contracts import NotificationType
 from core.types.json import JSONDict
+from database.repositories.users.automation_run_completion_notification_delivery import (
+    sync_create_automation_run_completion_notification,
+)
 from database.repositories.users.automation_run_events import (
     enqueue_run_updated_event,
 )
@@ -32,6 +36,7 @@ def sync_complete_run_terminal(
     final_status: AutomationRunTerminalStatus,
     status_message: str | None,
     result_excerpt: str | None,
+    notification_max_per_user: int | None = None,
 ) -> JSONDict | None:
     if final_status not in {"completed", "cancelled", "abandoned", "error"}:
         raise StateError("Automation run terminal status is invalid.")
@@ -64,4 +69,18 @@ def sync_complete_run_terminal(
         created_at_ms=finished_at_ms,
         run_id=run_id,
     )
+    if notification_max_per_user is not None:
+        notification_type = (
+            NotificationType.SUCCESS
+            if final_status == "completed"
+            else NotificationType.ERROR if final_status == "error" else NotificationType.WARNING
+        )
+        sync_create_automation_run_completion_notification(
+            conn,
+            formatted,
+            notification_type=notification_type,
+            status_message=resolved_status_message,
+            created_at_ms=finished_at_ms,
+            max_per_user=notification_max_per_user,
+        )
     return formatted

@@ -37,6 +37,7 @@ async def begin_chat_stream_terminal_finalization(
             return False
         context.runtime.terminal_outcome_claim = terminal_outcome
         context.runtime.terminal_finalization_started = True
+        context.runtime.token_delivery_window.clear()
         context.runtime.terminal_persistence_attempted = False
         context.runtime.terminal_persistence_completed = False
         clear_status_preview_state(runtime=context.runtime, now_ms=monotonic_ms())

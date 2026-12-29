@@ -34,7 +34,10 @@ def build_browser_action_keyboard_tool_definitions(
     return {
         "browser_type": {
             "title": "Browser Type",
-            "description": "Fill an input by ref from browser_snapshot. Requires TOOLS.MCP.BROWSER.ENABLED=true. Refs are page-specific; refresh them after navigation or major page updates.",
+            "description": (
+                "Fill a text field by snapshot ref. Set submit=true to press Enter. Password and "
+                "one-time-code fields are blocked. Use browser_select_option for native selects."
+            ),
             "icons": [build_tool_icon_entry(ICON_BROWSER_TYPE)],
             "input_schema": {
                 "type": "object",
@@ -60,7 +63,7 @@ def build_browser_action_keyboard_tool_definitions(
         },
         "browser_press_key": {
             "title": "Browser Press Key",
-            "description": "Press a key in the active page. Requires TOOLS.MCP.BROWSER.ENABLED=true. If the expected control is missing because the layout changed, use browser_snapshot or browser_resize first.",
+            "description": "Press a key or key combination in the active browser page.",
             "icons": [build_tool_icon_entry(ICON_BROWSER_PRESS_KEY)],
             "input_schema": {
                 "type": "object",

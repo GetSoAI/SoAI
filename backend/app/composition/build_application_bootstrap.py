@@ -31,13 +31,20 @@ from app.composition.build_core_configuration import (
 from app.composition.build_paths import build_application_paths
 from app.composition.build_security import build_security_services
 from app.composition.build_tasks import TaskRegistryFactoryResult
+from app.composition.create_configured_database_core import require_configured_database_state
 from app.config.service import ConfigManager
 from app.edition_composition import EditionComposition
 from app.types_services_database import DatabaseServices
+from core.errors.exceptions import SoAIError
 from core.errors.http_recoverable import HTTP_RECOVERABLE_EXCEPTIONS
 from core.logging.protocols import LoggerProtocol
 
 __all__ = ("build_application_bootstrap",)
+
+BOOTSTRAP_FAILURE_EXCEPTIONS: tuple[type[Exception], ...] = (
+    *HTTP_RECOVERABLE_EXCEPTIONS,
+    SoAIError,
+)
 
 
 async def build_application_bootstrap(
@@ -59,6 +66,7 @@ async def build_application_bootstrap(
     try:
         await recover_interrupted_restore(
             project_root=environment.base_dir,
+            task_catalog=edition_composition.tasks.catalog,
             log=application_logger,
         )
         core_stage = await build_core_bootstrap_stage(
@@ -88,6 +96,7 @@ async def build_application_bootstrap(
             config=config,
             files=files,
         )
+        require_configured_database_state(config, files)
         security = build_security_services(config=config)
         configure_webui_defaults(
             config=config,
@@ -124,6 +133,7 @@ async def build_application_bootstrap(
             environment=environment,
             runtime_state=runtime_state,
             config=config,
+            config_manager=config_manager,
             files=files,
             runtime_flags_service=runtime_flags_service,
             event_bus=event_bus,
@@ -163,7 +173,7 @@ async def build_application_bootstrap(
             logger=application_logger,
         )
         raise
-    except HTTP_RECOVERABLE_EXCEPTIONS:
+    except BOOTSTRAP_FAILURE_EXCEPTIONS:
         await cleanup_failed_bootstrap(
             core_stage=core_stage,
             database_services=database_services,

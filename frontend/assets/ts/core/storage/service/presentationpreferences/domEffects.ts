@@ -5,14 +5,15 @@ import { ANIMATION_SPEED_ATTRIBUTE } from '@core/animations/speed.ts';
 import { getBody, getDocumentElement } from '@core/environment/public.ts';
 import { dispatchClockPreferenceChanged, readClockPreferenceState, writeClockPreferenceState } from '@core/storage/clockPreferences.ts';
 import type { ThemeApplyOptions } from '@core/storage/service/types.ts';
-import type { UiPreferences } from '@core/storage/types.ts';
+import type { DocumentModeClass, UiPreferences } from '@core/storage/types.ts';
 import { applyAccentColor } from '@core/theme/accentColor.ts';
 import { applySurfaceColor } from '@core/theme/surfaceColor.ts';
 import { applyInterfaceScaleAttribute, dispatchInterfaceScaleChanged } from '@core/layout/interfaceScale.ts';
+import { applyInterfaceFontAttribute } from '@core/theme/interfaceFont.ts';
 
 interface PresentationPreferenceDomEffects {
     bodyClass: (className: string, enabled: boolean) => void;
-    setGlassDisabled: (disabled: boolean) => void;
+    setDocumentModeClass: (className: DocumentModeClass, enabled: boolean) => void;
     setAttr: (name: string, value: string) => void;
 }
 
@@ -25,6 +26,12 @@ interface PresentationPreferenceDomEffectsInput {
     effects: PresentationPreferenceDomEffects;
     afterScrollTopActionClass?: (() => void) | undefined;
 }
+
+const applyGlassMode = (preferences: UiPreferences, effects: PresentationPreferenceDomEffects): boolean => {
+    const enabled = preferences.transparencyEnabled && preferences.glassEnabled;
+    effects.setDocumentModeClass('glass-disabled', !enabled);
+    return enabled;
+};
 
 const applyPresentationPreferenceDomEffects = (inputArguments: PresentationPreferenceDomEffectsInput): void => {
     const preferences = inputArguments.preferences;
@@ -40,11 +47,13 @@ const applyPresentationPreferenceDomEffects = (inputArguments: PresentationPrefe
     if (inputArguments.afterScrollTopActionClass) {
         inputArguments.afterScrollTopActionClass();
     }
-    inputArguments.effects.setGlassDisabled(!preferences.glassEnabled);
+    applyGlassMode(preferences, inputArguments.effects);
+    inputArguments.effects.setDocumentModeClass('transparency-disabled', !preferences.transparencyEnabled);
     inputArguments.effects.setAttr('data-page-animation', preferences.pageAnimation);
     inputArguments.effects.setAttr('data-modal-animation', preferences.modalAnimation);
     inputArguments.effects.setAttr('data-notification-animation', preferences.notificationAnimation);
     inputArguments.effects.setAttr(ANIMATION_SPEED_ATTRIBUTE, preferences.animationSpeed);
+    const interfaceFontChanged = applyInterfaceFontAttribute(getDocumentElement(), preferences.interfaceFont, inputArguments.effects.setAttr);
     const interfaceScaleChanged = applyInterfaceScaleAttribute(getDocumentElement(), preferences.interfaceScale, inputArguments.effects.setAttr);
     if (inputArguments.includeHeaderAutoHideClass && inputArguments.headerAutoHideClassAfterAttributes === true) {
         inputArguments.effects.bodyClass('header-auto-hide-disabled', !preferences.headerAutoHide);
@@ -52,10 +61,10 @@ const applyPresentationPreferenceDomEffects = (inputArguments: PresentationPrefe
     if (inputArguments.dispatchClockChanged) {
         dispatchClockPreferenceChanged(readClockPreferenceState(preferences));
     }
-    if (interfaceScaleChanged) {
+    if (interfaceScaleChanged || interfaceFontChanged) {
         dispatchInterfaceScaleChanged(preferences.interfaceScale);
     }
 };
 
-export { applyPresentationPreferenceDomEffects };
+export { applyGlassMode, applyPresentationPreferenceDomEffects };
 export type { PresentationPreferenceDomEffectsInput, PresentationPreferenceDomEffects };

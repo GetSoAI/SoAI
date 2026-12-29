@@ -9,11 +9,11 @@ from typing import TYPE_CHECKING, TypedDict
 from core.errors.exceptions import StateError
 from core.models.parameter_schema_document import validate_parameter_schema_document
 from core.types.json import is_json_dict
-from core.types.json_value import copy_json_dict
+from core.types.json_value import copy_json_dict, copy_json_value
 from core.validation.identifiers import collapse_identifier
 
 if TYPE_CHECKING:
-    from core.types.json import JSONDict
+    from core.types.json import JSONDict, JSONValue
 
 __all__ = (
     "ParameterRegistrationCandidate",
@@ -32,6 +32,7 @@ class ParameterRegistrationCandidate:
     definitions: JSONDict
     categories: JSONDict
     cache: dict[str, ParameterInfo]
+    image_operation_profiles: JSONValue
 
 
 def _build_parameter_cache(
@@ -82,4 +83,5 @@ def build_parameter_registration_candidate(
         definitions=definitions,
         categories=categories,
         cache=_build_parameter_cache(definitions),
+        image_operation_profiles=copy_json_value(schema.get("image_operation_profiles")),
     )

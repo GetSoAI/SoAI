@@ -11,18 +11,16 @@ from sympy import (
     Complement,
     ConditionSet,
     Dict,
-    Equality,
     Expr,
     FiniteSet,
     Float,
-    ImageSet,
+    Integer,
     S,
     Symbol,
     default_sort_key,
     solve,
-    sstr,
 )
-from sympy.logic.boolalg import Boolean
+from sympy.logic.boolalg import And, Boolean, Not
 
 from core.math.result_projection import (
     OUTCOME_ALL_VALUES,
@@ -35,17 +33,23 @@ from core.math.result_projection import (
 )
 from core.math.symbolic_domain import (
     active_restrictions,
-    describe_condition,
+    extend_restrictions,
     is_excluded,
+    region_restriction,
     substitute_restrictions,
 )
-from core.math.symbolic_exclusions import (
-    describe_exclusions,
-    describe_set,
-    excluded_points,
+from core.math.symbolic_exclusions import describe_exclusions
+from core.math.symbolic_identity_domains import identity_domain, identity_parameter_domain
+from core.math.symbolic_integer_budget import prepare_symbolic_transformation
+from core.math.symbolic_solution_checks import as_relations, finite_solutions, solution_validity
+from core.math.symbolic_solution_families import checked_solution_families, family_outcome
+from core.math.symbolic_solver_certificates import (
+    certified_scalar_problem,
+    rounded_scalar_roots,
 )
-from core.math.symbolic_solution_checks import as_relations, solution_validity
-from core.math.symbolic_values import SYMBOLIC_FAILURES, SymbolicOutcome
+from core.math.symbolic_text import describe_condition, format_symbolic_text
+from core.math.symbolic_undefined import finite_complex_condition
+from core.math.symbolic_values import SYMBOLIC_FAILURES, SymbolicOutcome, require_expression
 from core.math.symbolic_vanishing import zero_set
 
 if TYPE_CHECKING:
@@ -53,43 +57,30 @@ if TYPE_CHECKING:
 
     from sympy import Set
 
-    from core.math.symbolic_values import DomainRestriction, Substitution, SymbolicValue
+    from core.math.symbolic_values import DomainRestriction, SymbolicValue
 
 __all__ = (
     "all_values",
-    "as_expression",
     "attach_item_restrictions",
     "conditional_outcome",
+    "guard_identity_outcome",
     "no_solution",
     "solution_point",
     "solve_single_unknown",
-    "substitute_target",
     "undetermined",
 )
 
 
-def as_expression(target: Expr | Boolean) -> Expr:
-    if isinstance(target, Equality):
-        return target.lhs - target.rhs
-    if isinstance(target, Expr):
-        return target
-    raise ValueError("argument 1 must be an equation such as x**2 == 4 or an expression")
-
-
-def conditional_outcome(cases: Sequence[tuple[str, SymbolicOutcome]]) -> SymbolicOutcome:
+def conditional_outcome(
+    cases: Sequence[tuple[str, SymbolicOutcome]], *, approximate_numbers: Sequence[Float] = ()
+) -> SymbolicOutcome:
     return SymbolicOutcome(
         outcome=OUTCOME_CONDITIONAL,
         text="; ".join(f"{_case_text(case)} when {condition}" for condition, case in cases),
         note="the solutions depend on the parameters, so each case states the condition it needs",
         cases=tuple(cases),
+        approximate_numbers=tuple(approximate_numbers),
     )
-
-
-def substitute_target(target: Expr | Boolean, values: Substitution) -> Expr | Boolean:
-    result = target.subs(values)
-    if isinstance(result, Expr | Boolean):
-        return result
-    raise ValueError("substituting a parameter value produced an unsupported value")
 
 
 def no_solution(*, system: bool, real_only: bool = False) -> SymbolicOutcome:
@@ -111,37 +102,119 @@ def undetermined(reason: str) -> SymbolicOutcome:
 
 
 def all_values(
-    unknowns: Sequence[Symbol], restrictions: Sequence[DomainRestriction], *, suffix: str = ""
+    unknowns: Sequence[Symbol],
+    restrictions: Sequence[DomainRestriction],
+    *,
+    suffix: str = "",
+    approximate_numbers: Sequence[Float] = (),
 ) -> SymbolicOutcome:
-    names = ", ".join(sstr(unknown) for unknown in unknowns)
-    excluded = describe_exclusions(unknowns, restrictions)
+    names = ", ".join(format_symbolic_text(unknown) for unknown in unknowns)
+    numbers = set(approximate_numbers)
+    excluded = describe_exclusions(unknowns, restrictions, approximate_numbers=numbers)
     if not excluded:
         return SymbolicOutcome(
             outcome=OUTCOME_ALL_VALUES,
             text="all values",
-            note=f"the equation holds for every value of {names}{suffix}",
+            note=(
+                f"the equation holds for every value of {names}{suffix}"
+                if names
+                else "the equation is identically true"
+            ),
+            approximate_numbers=tuple(numbers),
+        )
+    domain = identity_domain(unknowns, restrictions)
+    if domain.points is not None:
+        if not domain.points:
+            return replace(
+                no_solution(system=len(unknowns) > 1), approximate_numbers=tuple(numbers)
+            )
+        if len(unknowns) == 1:
+            result = finite_solutions(
+                FiniteSet(*(point[unknowns[0]] for point in domain.points)),
+                Integer(0),
+                unknowns[0],
+                restrictions,
+                real_only=False,
+                requirement=S.true,
+                condition="",
+            )
+            return replace(result, approximate_numbers=(*result.approximate_numbers, *numbers))
+        items = tuple(Dict(point) for point in domain.points)
+        return SymbolicOutcome(
+            outcome=OUTCOME_SOLUTIONS,
+            text=format_symbolic_text(list(items)),
+            note="all solutions satisfying the original expression's domain restrictions",
+            items=items,
+            approximate_numbers=tuple(numbers),
         )
     return SymbolicOutcome(
-        outcome=OUTCOME_INFINITELY_MANY,
+        outcome=OUTCOME_INFINITELY_MANY if domain.infinite else OUTCOME_UNDETERMINED,
         text=f"all values except {excluded}",
-        note=f"the equation holds for every value of {names}{suffix} except {excluded}, where the original expression is undefined",
+        note=f"the equation holds for every value of {names}{suffix} except {excluded}, where the original expression is undefined"
+        + ("" if domain.infinite else "; the admitted set's cardinality is undetermined"),
+        approximate_numbers=tuple(numbers),
     )
 
 
 def solve_single_unknown(
-    expression: Expr, symbol: Symbol, restrictions: Sequence[DomainRestriction]
+    expression: Expr,
+    symbol: Symbol,
+    restrictions: Sequence[DomainRestriction],
 ) -> SymbolicOutcome:
+    offset, coordinate = expression.as_independent(symbol, as_Add=True)
+    if isinstance(offset, Float) and coordinate in (symbol, -symbol):
+        points = FiniteSet(-offset if coordinate == symbol else offset)
+        return _describe_solution_set(points, expression, symbol, restrictions, real_only=False)
+    source = expression
+    expression, restrictions = certified_scalar_problem(source, symbol, restrictions)
     try:
         solution_set = zero_set(expression, symbol, domain=S.Complexes)
     except SYMBOLIC_FAILURES:
-        return _describe_solution_set(
+        real = _describe_solution_set(
             zero_set(expression, symbol, domain=S.Reals),
             expression,
             symbol,
             restrictions,
             real_only=True,
         )
-    return _describe_solution_set(solution_set, expression, symbol, restrictions, real_only=False)
+        if real.outcome == OUTCOME_NO_SOLUTION:
+            return undetermined(
+                "there are no real solutions and the complex solutions are undetermined"
+            )
+        if real.outcome in (OUTCOME_ALL_VALUES, OUTCOME_INFINITELY_MANY):
+            scope = OUTCOME_INFINITELY_MANY
+        elif real.items or real.outcome in (OUTCOME_SOLUTIONS, OUTCOME_PARTIAL_SOLUTIONS):
+            scope = OUTCOME_PARTIAL_SOLUTIONS
+        else:
+            scope = OUTCOME_UNDETERMINED
+        return replace(
+            real,
+            outcome=scope,
+            text="all real values" if real.outcome == OUTCOME_ALL_VALUES else real.text,
+            note=f"{real.note}; additional complex solutions could not be determined",
+        )
+    result = _describe_solution_set(solution_set, expression, symbol, restrictions, real_only=False)
+    if source.has(Float) and not expression.has(Float):
+        return rounded_scalar_roots(result, source, symbol, restricted=bool(restrictions))
+    return result
+
+
+def guard_identity_outcome(
+    generic: SymbolicOutcome, unknowns: Sequence[Symbol], restrictions: Sequence[DomainRestriction]
+) -> SymbolicOutcome:
+    coordinate_restrictions, excluded = identity_parameter_domain(unknowns, restrictions)
+    if excluded == S.false:
+        return generic
+    rejected = no_solution(system=len(unknowns) > 1)
+    if excluded == S.true:
+        return rejected
+    return conditional_outcome(
+        [
+            (describe_condition(Not(excluded)), all_values(unknowns, coordinate_restrictions)),
+            (describe_condition(excluded), rejected),
+        ],
+        approximate_numbers=tuple(excluded.atoms(Float)),
+    )
 
 
 def _case_text(case: SymbolicOutcome) -> str:
@@ -167,21 +240,25 @@ def _describe_solution_set(
             symbol,
             restrictions,
             real_only=real_only,
-            requirement=as_relations(solution_set.condition),
+            requirement=And(requirement, as_relations(solution_set.condition)),
         )
-    condition = "" if requirement == S.true else f" when {describe_condition(requirement)}"
     if isinstance(solution_set, Complement):
         base, removed = solution_set.args
         if isinstance(base, FiniteSet):
-            solution_set = FiniteSet(
-                *(value for value in base.args if removed.contains(value) != S.true)
-            )
+            requirement = And(requirement, Not(removed.contains(symbol)))
+            solution_set = base
+    condition = "" if requirement == S.true else f" when {describe_condition(requirement)}"
     if solution_set == S.EmptySet:
         return no_solution(system=False, real_only=real_only)
     if solution_set in (S.Complexes, S.Reals):
-        return all_values([symbol], restrictions, suffix=f"{scope}{condition}")
+        return all_values(
+            [symbol],
+            restrictions,
+            suffix=f"{scope}{condition}",
+            approximate_numbers=tuple(requirement.atoms(Float)),
+        )
     if isinstance(solution_set, FiniteSet):
-        return _finite_solutions(
+        return finite_solutions(
             solution_set,
             expression,
             symbol,
@@ -190,64 +267,15 @@ def _describe_solution_set(
             requirement=requirement,
             condition=condition,
         )
-    text = describe_set(solution_set, symbol)
-    excluded = excluded_points(restrictions, symbol)
-    if excluded:
-        text = f"{text}, except {excluded}"
-    exclusion = (
-        f", excluding {excluded} where the original expression is undefined" if excluded else ""
+    checked, admitted = checked_solution_families(
+        solution_set, expression, symbol, restrictions, requirement
     )
-    if solution_set.is_finite_set is False or solution_set.has(ImageSet):
-        families = scope or ", including complex ones"
-        return SymbolicOutcome(
-            outcome=OUTCOME_INFINITELY_MANY,
-            text=text,
-            note=f"infinitely many solutions{families}{condition}{exclusion}",
-            approximate_numbers=tuple(solution_set.atoms(Float)),
+    if admitted == S.EmptySet or isinstance(admitted, FiniteSet):
+        return _describe_solution_set(
+            admitted, expression, symbol, restrictions, real_only=real_only, requirement=requirement
         )
-    return SymbolicOutcome(
-        outcome=OUTCOME_SOLUTIONS,
-        text=text,
-        note=f"all solutions{scope}{condition}{exclusion}",
-        approximate_numbers=tuple(solution_set.atoms(Float)),
-    )
-
-
-def _finite_solutions(
-    solution_set: FiniteSet,
-    expression: Expr,
-    symbol: Symbol,
-    restrictions: Sequence[DomainRestriction],
-    *,
-    real_only: bool,
-    requirement: Boolean,
-    condition: str,
-) -> SymbolicOutcome:
-    candidates = sorted(solution_set.args, key=default_sort_key)
-    validity = {
-        value: solution_validity(expression, {symbol: value}, requirement)
-        for value in candidates
-        if not is_excluded(restrictions, {symbol: value})
-    }
-    solutions = tuple(value for value, valid in validity.items() if valid is not None)
-    if not solutions:
-        return SymbolicOutcome(
-            outcome=OUTCOME_NO_SOLUTION,
-            text="no solution",
-            note="no candidate is defined and satisfies the original equation, so there is no solution",
-        )
-    completeness = "all real solutions" if real_only else "all solutions, including complex ones"
-    removed = (
-        "; candidates that were undefined or did not satisfy the original equation were removed"
-        if len(solutions) < len(candidates)
-        else ""
-    )
-    return SymbolicOutcome(
-        outcome=OUTCOME_SOLUTIONS,
-        text=sstr(list(solutions)),
-        note=f"{completeness}{condition}{removed}",
-        items=solutions,
-        item_restrictions=tuple(validity[value] or () for value in solutions),
+    return family_outcome(
+        checked, admitted, symbol, restrictions, real_only=real_only, requirement=requirement
     )
 
 
@@ -264,26 +292,33 @@ def attach_item_restrictions(
     unknowns: Sequence[Symbol],
     restrictions: Sequence[DomainRestriction],
 ) -> SymbolicOutcome:
-    translated = tuple(
-        (
-            *outcome.restrictions_of(item),
-            *(
-                active_restrictions(substitute_restrictions(restrictions, point), [item])
-                if isinstance(item, Basic) and (point := solution_point(item, unknowns))
-                else ()
-            ),
-        )
-        for item in outcome.items
-    )
+    translated: list[tuple[DomainRestriction, ...]] = []
+    for item in outcome.items:
+        kept = list(outcome.restrictions_of(item))
+        if isinstance(item, Basic) and (point := solution_point(item, unknowns)):
+            values = [*point.values(), *(symbol for symbol in unknowns if symbol not in point)]
+            extend_restrictions(
+                kept, active_restrictions(substitute_restrictions(restrictions, point), [item])
+            )
+            extend_restrictions(
+                kept,
+                [
+                    region_restriction(Not(finite_complex_condition(value)))
+                    for value in values
+                    if value.free_symbols and value.is_finite is not True
+                ],
+            )
+        translated.append(tuple(kept))
     if not any(translated):
         return outcome
-    return replace(outcome, item_restrictions=translated)
+    return replace(outcome, item_restrictions=tuple(translated))
 
 
 def _fallback_solutions(
     expression: Expr, symbol: Symbol, restrictions: Sequence[DomainRestriction]
 ) -> SymbolicOutcome:
     try:
+        expression = require_expression(prepare_symbolic_transformation(expression), position=1)
         found = solve(expression, symbol, dict=True)
     except SYMBOLIC_FAILURES:
         found = []
@@ -302,7 +337,7 @@ def _fallback_solutions(
         return undetermined("the solver could not determine the solutions")
     return SymbolicOutcome(
         outcome=OUTCOME_PARTIAL_SOLUTIONS,
-        text=sstr(list(solutions)),
+        text=format_symbolic_text(list(solutions)),
         note="the solver found these solutions but could not prove that there are no others",
         items=solutions,
         item_restrictions=tuple(validity[value] or () for value in solutions),

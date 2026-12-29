@@ -7,27 +7,35 @@ import ctypes
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from threading import RLock
+from threading import Condition
 
 from core.di.validation import require_dependencies
 from core.errors.exceptions import StateError, ValidationError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
+from core.hardware.gpu_control_operation_types import GPUControlUnsupportedError
 from core.validation.strict_integer import is_strict_int
 from hardware.vendors.amd.adl_abi import (
     AdlAdapterInfo,
-    AdlAdapterObservation,
     AdlAllocatorCallback,
-    AdlControlObservation,
-    AdlFeatureObservation,
     AdlInitialSetting,
     AdlSingleSetting,
+    bind_adl_control_functions,
     load_adl_library,
 )
 from hardware.vendors.amd.adl_adapter_inventory import decode_adl_adapters
+from hardware.vendors.amd.adl_observations import (
+    AdlAdapterObservation,
+    AdlControlObservation,
+    AdlFeatureObservation,
+    with_factory_defaults,
+)
 from hardware.vendors.amd.adl_pmlog_abi import AdlPMLogLease
 
 __all__ = (
     "ADL_LIFETIME_FAILURES",
+    "AdlAdapterUnaddressedError",
+    "AdlOlderOverdriveError",
+    "AdlOverdriveUnsupportedError",
     "AdlSession",
     "AdlRuntimeDependencies",
     "AdlRuntime",
@@ -40,9 +48,30 @@ ADL_LIFETIME_FAILURES: tuple[type[Exception], ...] = (
 )
 
 
+_ADL_ERR_INVALID_ADL_IDX = -5
+_ADL_ERR_NOT_SUPPORTED = -8
+_SESSION_WAIT_SECONDS = 5.0
+
+
+class AdlOverdriveUnsupportedError(GPUControlUnsupportedError):
+    code: str | int = "adl_overdrive_unsupported"
+
+
+class AdlOlderOverdriveError(AdlOverdriveUnsupportedError): ...
+
+
+class AdlAdapterUnaddressedError(GPUControlUnsupportedError):
+    code: str | int = "adl_adapter_unaddressed"
+
+
 class AdlSession:
-    def __init__(self, library: ctypes.CDLL) -> None:
+    def __init__(
+        self,
+        library: ctypes.CDLL,
+        remember_until_restart: Callable[[str, str], str] | None = None,
+    ) -> None:
         self.library = library
+        self.remember_until_restart = remember_until_restart
         self.context = ctypes.c_void_p()
         self.allocations: list[ctypes.Array[ctypes.c_char]] = []
         self.allocated_bytes = 0
@@ -95,7 +124,7 @@ class AdlSession:
         self.allocated_bytes += size
         return ctypes.addressof(buffer)
 
-    def _require_live(self) -> None:
+    def require_live(self) -> None:
         if (
             self.context.value is None
             or self.allocation_failure is not None
@@ -107,7 +136,7 @@ class AdlSession:
             )
 
     def read_adapters(self) -> tuple[AdlAdapterObservation, ...]:
-        self._require_live()
+        self.require_live()
         count = ctypes.c_int32()
         status = self.library.ADL2_Adapter_NumberOfAdapters_Get(self.context, ctypes.byref(count))
         if status != 0 or not 1 <= count.value <= 128:
@@ -118,15 +147,16 @@ class AdlSession:
         status = self.library.ADL2_Adapter_AdapterInfo_Get(
             self.context, adapters, ctypes.sizeof(adapters)
         )
-        self._require_live()
+        self.require_live()
         if status != 0:
             raise StateError("ADL adapter information is unavailable.")
         return decode_adl_adapters(adapters)
 
     def read_controls(self, adapter: AdlAdapterObservation) -> AdlControlObservation:
-        self._require_live()
+        self.require_live()
         if adapter.vendor != 1002 or not adapter.exists or adapter not in self.read_adapters():
             raise StateError("ADL selected native adapter identity changed or is unavailable.")
+        bind_adl_control_functions(self.library)
         supported, enabled, version = ctypes.c_int32(), ctypes.c_int32(), ctypes.c_int32()
         status = self.library.ADL2_Overdrive_Caps(
             self.context,
@@ -135,6 +165,15 @@ class AdlSession:
             ctypes.byref(enabled),
             ctypes.byref(version),
         )
+        if status == 0 and supported.value == enabled.value == 1 and 0 < version.value < 8:
+            self.require_live()
+            raise AdlOlderOverdriveError("ADL adapter uses an older OverDrive generation.")
+        if status == _ADL_ERR_NOT_SUPPORTED:
+            self.require_live()
+            raise AdlOverdriveUnsupportedError("ADL OverDrive controls are unsupported.")
+        if status == _ADL_ERR_INVALID_ADL_IDX:
+            self.require_live()
+            raise AdlAdapterUnaddressedError("ADL cannot address the enumerated adapter.")
         if status != 0 or (supported.value, enabled.value, version.value) != (1, 1, 8):
             raise StateError(
                 "ADL OverDrive 8 controls are unavailable.",
@@ -168,34 +207,40 @@ class AdlSession:
         )
         if status != 0 or not 1 <= current_count.value <= 128:
             raise StateError("ADL native current query is unavailable or malformed.")
-        current_buffer, current_offset = self._owned_buffer(
-            current_pointer, current_count.value * 4
-        )
-        current = tuple(
-            ctypes.c_int32.from_buffer(current_buffer, current_offset + index * 4).value
-            for index in range(current_count.value)
-        )
+        current = self.read_owned_integers(current_pointer, current_count.value)
         if adapter not in self.read_adapters():
             raise StateError("ADL physical adapter relation changed during observation.")
-        return AdlControlObservation(adapter, capabilities.value, tuple(features), current)
+        return AdlControlObservation(
+            adapter,
+            capabilities.value,
+            with_factory_defaults(adapter, tuple(features), self.remember_until_restart),
+            current,
+        )
 
-    def write_clock(
-        self, observation: AdlControlObservation, feature_index: int, value: int
+    def write_settings(
+        self,
+        observation: AdlControlObservation,
+        values: tuple[tuple[int, int], ...],
     ) -> int:
-        self._require_live()
+        self.require_live()
         count = len(observation.features)
-        if not 0 <= feature_index < count <= 128 or not -(2**31) <= value < 2**31:
+        if not values or any(
+            not 0 <= index < count <= 128 or not -(2**31) <= value < 2**31
+            for index, value in values
+        ):
             raise ValidationError("ADL actuator arguments exceed the observed native ABI bounds.")
         if self.allocated_bytes + 8 + count * 16 > 16 * 1024 * 1024:
             raise StateError("ADL actuator buffer allocation bounds are exhausted.")
+        bind_adl_control_functions(self.library)
         settings = ctypes.create_string_buffer(4 + count * 12)
         current = ctypes.create_string_buffer(4 + count * 4)
         self.allocations.extend((settings, current))
         self.allocated_bytes += ctypes.sizeof(settings) + ctypes.sizeof(current)
         ctypes.c_int32.from_buffer(settings).value = count
         ctypes.c_int32.from_buffer(current).value = count
-        selected = AdlSingleSetting.from_buffer(settings, 4 + feature_index * 12)
-        selected.value, selected.requested, selected.reset = value, 1, 0
+        for index, value in values:
+            selected = AdlSingleSetting.from_buffer(settings, 4 + index * 12)
+            selected.value, selected.requested = value, 1
         status = self.library.ADL2_Overdrive8_Setting_Set(
             self.context, observation.adapter.adapter_index, settings, current
         )
@@ -214,7 +259,7 @@ class AdlSession:
     def _owned_buffer(
         self, pointer: ctypes.c_void_p, length: int
     ) -> tuple[ctypes.Array[ctypes.c_char], int]:
-        self._require_live()
+        self.require_live()
         address = pointer.value
         if address is not None:
             for buffer in self.allocations:
@@ -227,6 +272,7 @@ class AdlSession:
 @dataclass(frozen=True, slots=True)
 class AdlRuntimeDependencies:
     library_loader: Callable[[], ctypes.CDLL] = load_adl_library
+    remember_until_restart: Callable[[str, str], str] | None = None
 
     def __post_init__(self) -> None:
         require_dependencies(owner="AdlRuntimeDependencies", library_loader=self.library_loader)
@@ -239,16 +285,17 @@ class AdlRuntime:
         self.library: ctypes.CDLL | None = None
         self.active_sessions: list[AdlSession] = []
         self.failed_sessions: list[AdlSession] = []
-        self.lock = RLock()
+        self.lock = Condition()
         self.closed = False
 
     @contextmanager
     def session(self) -> Generator[AdlSession]:
         with self.lock:
+            self.lock.wait_for(lambda: not self.active_sessions, _SESSION_WAIT_SECONDS)
             self.require_available()
             if self.library is None:
                 self.library = self.dependencies.library_loader()
-            session = AdlSession(self.library)
+            session = AdlSession(self.library, self.dependencies.remember_until_restart)
             self.active_sessions.append(session)
         try:
             session.initialize()
@@ -273,6 +320,7 @@ class AdlRuntime:
                         )
                 finally:
                     self.active_sessions.remove(session)
+                    self.lock.notify()
 
     def require_available(self) -> None:
         if self.closed:

@@ -17,7 +17,7 @@ import { createPreferenceSliderDefinitions } from '@pages/settings/controllers/p
 import { createPreferenceToggleDefinitions, getPreferenceStateLabels } from '@pages/settings/controllers/preferences/toggles.ts';
 import type { PreferencesManagerDependencies, PreferencesManagerHost } from '@pages/settings/controllers/preferences/types.ts';
 import { renderOcrLanguageControl, renderPreferencesSection } from '@pages/settings/controllers/preferences/view.ts';
-import { requireUiPrefsClockFormat, requireUiPrefsDateFormat, requireUiPrefsLanguage, requireUiPrefsMeasurementUnits, requireUiPrefsRegionalLocale } from '@pages/settings/controllers/uiprefs/guards.ts';
+import { requireFirstDayOfWeek, requireUiPrefsClockFormat, requireUiPrefsDateFormat, requireUiPrefsLanguage, requireUiPrefsMeasurementUnits, requireUiPrefsRegionalLocale } from '@pages/settings/controllers/uiprefs/guards.ts';
 
 class PreferencesManager {
     readonly #host: PreferencesManagerHost;
@@ -64,6 +64,7 @@ class PreferencesManager {
                 ocrReady: this.#ocrReady,
                 ocrAvailable: this.#ocrReady && this.#ocrLanguages.some((entry) => entry.code === this.#ocrLanguage() && entry.available),
                 clockFormat: clockFormatValue,
+                firstDayOfWeek: requireFirstDayOfWeek(this.#host.getUiPrefValue('firstDayOfWeek')),
                 regionalLocale: regionalLocaleValue,
                 dateFormat: dateFormatValue,
                 measurementUnits: measurementUnitsValue,
@@ -144,7 +145,8 @@ class PreferencesManager {
         this.#renderOcrControl();
     }
 
-    prepareOcrReset(): () => Promise<void> {
+    prepareGeneralReset(): () => Promise<void> {
+        this.#controls.cancelPermission();
         const draftSequence = this.#ocrDraftSequence;
         return async () => {
             await this.loadOcrPreference(true, draftSequence);

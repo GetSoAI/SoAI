@@ -24,10 +24,15 @@ from core.events.types_base import Event, EventDelivery
 from core.events.types_chat_libraries import (
     ChatPresetLibraryChangedEvent,
     MemoryLibraryChangedEvent,
+    StudioPresetLibraryChangedEvent,
 )
 from core.events.types_conversation_durable import (
     ConversationAttentionChangedEvent,
     ConversationInputTerminalEvent,
+)
+from core.events.types_models_model_events import (
+    InitialModelSetupCompletedEvent,
+    ModelDiscoveryChangedEvent,
 )
 from core.events.types_skills import ConversationSkillsChangedEvent, SkillLibraryChangedEvent
 from core.events.types_system import (
@@ -38,23 +43,26 @@ from core.events.types_system import (
     ModelTestStreamEvent,
     SoAIBenchRunUpdatedEvent,
 )
+from core.events.types_tasks import StudioCreationsChangedEvent
 from core.events.types_webui import (
     NotificationCreatedEvent,
     UserPasswordChangedEvent,
     UserSessionInvalidatedEvent,
     UserUsernameChangedEvent,
+    UserWorkspaceChangedEvent,
 )
 from core.logging.trace import get_logger
 from core.notifications.notification_source_visibility import (
     notification_source_is_visible,
-    resolve_notification_excluded_sources,
 )
 from core.notifications.notification_text_models import (
     NotificationTextPlain,
     NotificationTextTemplate,
 )
-from core.notifications.notification_transport import project_notification_text
-from core.state.access import AccessAction
+from core.notifications.notification_transport import (
+    notification_transport_exclusions,
+    project_notification_text,
+)
 from core.types.json import JSONDict
 from features.api.routes.system.events.agent_event_types import (
     REALTIME_AGENT_ACTION_EVENT_TYPES,
@@ -92,9 +100,14 @@ _CRITICAL_CHRONOLOGY_EVENTS: frozenset[type[Event]] = frozenset(
     {
         ChatStreamEvent,
         ChatStreamActivityChangedEvent,
+        InitialModelSetupCompletedEvent,
+        UserWorkspaceChangedEvent,
+        ModelDiscoveryChangedEvent,
         ConversationAttentionChangedEvent,
         MemoryLibraryChangedEvent,
         ChatPresetLibraryChangedEvent,
+        StudioPresetLibraryChangedEvent,
+        StudioCreationsChangedEvent,
         SkillLibraryChangedEvent,
         ConversationSkillsChangedEvent,
         ConversationInputTerminalEvent,
@@ -116,8 +129,9 @@ def _notification_event_visible_to_connection(
 ) -> bool:
     if not isinstance(event, NotificationCreatedEvent):
         return True
-    excluded_sources = resolve_notification_excluded_sources(
-        can_read_plugins=AccessAction.PLUGIN_READ in connection.granted_actions,
+    excluded_sources = notification_transport_exclusions(
+        accepted_templates=connection.websocket.query_params.get("notification_templates"),
+        granted_actions=connection.granted_actions,
     )
     return notification_source_is_visible(event.source, excluded_sources)
 
@@ -208,7 +222,7 @@ def register_websocket_event_subscriptions(
                 event_bus=event_bus,
                 connection=connection,
                 event_handler=event_handler,
-                force=False,
+                force=isinstance(event, NotificationCreatedEvent),
             )
             if shutdown_event.is_set():
                 return
@@ -286,6 +300,7 @@ def register_websocket_event_subscriptions(
             shutdown_event.set()
             raise
 
+    connection.event_handler = event_handler
     reconcile_websocket_event_subscriptions(
         event_bus=event_bus,
         connection=connection,

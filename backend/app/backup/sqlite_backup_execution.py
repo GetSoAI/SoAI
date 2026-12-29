@@ -26,6 +26,7 @@ from core.errors.exceptions import StateError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.filesystem.async_queries import async_makedirs, async_path_exists
 from core.meta.paths import join_data_abs
+from core.state.errors import DatabaseMissingError
 from core.tasks.enums import TaskStatus
 from core.timing.constants import BACKGROUND_TIMEOUT_SEC
 
@@ -141,9 +142,6 @@ async def backup_sqlite_database(
     task_registry: TaskRegistryLifecycleView | None,
     task_id: str | None,
 ) -> BackupFileEntry | None:
-    if not await async_path_exists(db_path):
-        log.debug("Database file not found: %s", db_path)
-        return None
     database_dir = join_data_abs(dest_dir, "database")
     await async_makedirs(database_dir, mode=0o700, exist_ok=True)
     dest_path = os.path.join(database_dir, "soai.db")
@@ -175,6 +173,8 @@ async def backup_sqlite_database(
                 write_claim,
                 destination_discarded=destination_discarded,
             )
+            if isinstance(exception, DatabaseMissingError):
+                raise
             return None
         if write_claim is not None:
             write_claim.commit()

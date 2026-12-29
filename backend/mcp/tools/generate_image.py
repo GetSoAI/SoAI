@@ -13,20 +13,16 @@ from core.files.inline_image_payload import (
     MAX_INLINE_IMAGE_BASE64_CHARS,
     build_inline_image_payload,
 )
-from mcp.tools.argument_fields import (
-    optional_bounded_string,
-    require_allowed_keys,
-    require_bounded_string,
-)
-from mcp.tools.argument_scalars import (
-    parse_optional_int_strict,
-    parse_optional_number_strict,
-)
+from mcp.tools.argument_fields import require_allowed_keys
 from mcp.tools.configured_http_endpoint import (
     ConfiguredEndpointNetworkTarget,
     resolve_configured_endpoint_network_target,
 )
 from mcp.tools.error import MCPToolError
+from mcp.tools.generate_image_arguments import (
+    parse_generate_image_arguments,
+    require_image_tool_dimension_alignment,
+)
 from mcp.tools.generate_image_automatic1111 import generate_with_automatic1111
 from mcp.tools.generate_image_comfyui import generate_with_comfyui
 from mcp.tools.generate_image_config import (
@@ -34,6 +30,7 @@ from mcp.tools.generate_image_config import (
     resolve_generate_image_settings,
 )
 from mcp.tools.generate_image_horde import generate_with_horde
+from mcp.tools.generate_image_soai import generate_with_soai, uses_soai_image_engine
 from mcp.tools.generate_image_types import (
     ImageGenerationDeadline,
     ImageGenerationRequest,
@@ -45,19 +42,15 @@ if TYPE_CHECKING:
     from core.types.json import JSONDict
     from mcp.tools.internal_protocols import MCPUtilityToolsProtocol
 
-__all__ = ("tool_generate_image",)
+__all__ = ("tool_generate_image", "require_image_execute_mode")
 
-_MIN_DIMENSION = 64
-_MAX_DIMENSION = 2048
-_DIMENSION_MULTIPLE = 8
-_MAX_SEED = 2_147_483_647
 _SUPPORTED_IMAGE_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
 _ALLOWED_ARGUMENT_KEYS = frozenset(
     {"prompt", "negative_prompt", "width", "height", "seed", "steps", "cfg_scale"},
 )
 
 
-def _require_execute_mode(utility_tools: MCPUtilityToolsProtocol) -> None:
+def require_image_execute_mode(utility_tools: MCPUtilityToolsProtocol) -> None:
     request_context = utility_tools.active_request_context.get()
     if request_context is None:
         return
@@ -69,57 +62,28 @@ def _require_execute_mode(utility_tools: MCPUtilityToolsProtocol) -> None:
         )
 
 
-def _parse_dimension(arguments: JSONDict, field_name: str, default: int) -> int:
-    parsed = parse_optional_int_strict(
-        arguments.get(field_name),
-        field_name=field_name,
-        min_value=_MIN_DIMENSION,
-        max_value=_MAX_DIMENSION,
-    )
-    value = default if parsed is None else int(parsed)
-    if value % _DIMENSION_MULTIPLE != 0:
-        raise MCPToolError(
-            -32602,
-            f"{field_name} must be a multiple of {_DIMENSION_MULTIPLE}.",
-        )
-    return value
-
-
 def _build_request(arguments: JSONDict, settings: GenerateImageSettings) -> ImageGenerationRequest:
-    prompt = require_bounded_string(arguments.get("prompt"), field="prompt", max_length=2000)
-    negative_prompt = optional_bounded_string(
-        arguments.get("negative_prompt"),
-        field="negative_prompt",
-        max_length=2000,
-    )
-    seed = parse_optional_int_strict(
-        arguments.get("seed"),
-        field_name="seed",
-        min_value=0,
-        max_value=_MAX_SEED,
-    )
-    steps = parse_optional_int_strict(
-        arguments.get("steps"),
-        field_name="steps",
-        min_value=1,
-        max_value=150,
-    )
-    cfg_scale = parse_optional_number_strict(
-        arguments.get("cfg_scale"),
-        field_name="cfg_scale",
-        min_value=1.0,
-        max_value=30.0,
-    )
+    parsed = parse_generate_image_arguments(arguments)
     return ImageGenerationRequest(
-        prompt=prompt,
+        prompt=parsed.prompt,
         negative_prompt=(
-            negative_prompt if negative_prompt is not None else settings.negative_prompt
+            parsed.negative_prompt
+            if parsed.negative_prompt is not None
+            else settings.negative_prompt
         ),
-        width=_parse_dimension(arguments, "width", settings.default_width),
-        height=_parse_dimension(arguments, "height", settings.default_height),
-        steps=settings.default_steps if steps is None else int(steps),
-        cfg_scale=settings.default_cfg_scale if cfg_scale is None else float(cfg_scale),
-        seed=seed,
+        width=(
+            parsed.width
+            if parsed.width is not None
+            else require_image_tool_dimension_alignment(settings.default_width, field="width")
+        ),
+        height=(
+            parsed.height
+            if parsed.height is not None
+            else require_image_tool_dimension_alignment(settings.default_height, field="height")
+        ),
+        steps=settings.default_steps if parsed.steps is None else parsed.steps,
+        cfg_scale=settings.default_cfg_scale if parsed.cfg_scale is None else parsed.cfg_scale,
+        seed=parsed.seed,
     )
 
 
@@ -213,24 +177,37 @@ async def tool_generate_image(
     utility_tools: MCPUtilityToolsProtocol,
     arguments: JSONDict,
 ) -> JSONDict:
-    require_allowed_keys(arguments, allowed_keys=_ALLOWED_ARGUMENT_KEYS, tool_name="generate_image")
     if not bool(utility_tools.config.get_bool("TOOLS.MCP.GENERATE_IMAGE.ENABLED")):
         raise MCPToolError(
             -32603,
             "generate_image is disabled by configuration (TOOLS.MCP.GENERATE_IMAGE.ENABLED=false).",
         )
-    _require_execute_mode(utility_tools)
+    require_image_execute_mode(utility_tools)
+    if uses_soai_image_engine(utility_tools, arguments):
+        return await generate_with_soai(utility_tools, arguments)
+    if "model" in arguments:
+        raise MCPToolError(
+            -32602,
+            "model selects a SoAI model only. Set engine to soai and choose a catalog model, or omit model to use the configured image provider.",
+        )
+    require_allowed_keys(arguments, allowed_keys=_ALLOWED_ARGUMENT_KEYS, tool_name="generate_image")
     settings = resolve_generate_image_settings(utility_tools.config)
     request = _build_request(arguments, settings)
     start_monotonic = time.monotonic()
     deadline = ImageGenerationDeadline(start_monotonic + _effective_timeout_sec(settings))
     try:
         result = await _generate(utility_tools, settings, request, deadline)
+    except httpx2.ConnectError as exception:
+        raise MCPToolError(
+            -32603,
+            f"The configured image engine {settings.engine} is unreachable. Check that it is running and its endpoint and network access are correct, or set engine to soai for a local model.",
+            {"engine": settings.engine},
+        ) from exception
     except httpx2.HTTPError as exception:
         raise map_provider_http_exception(
             exception,
-            timeout_message="Image generation provider timed out while processing the request.",
-            request_failed_message="Image generation provider request failed.",
+            timeout_message=f"The configured image engine {settings.engine} timed out while processing the request.",
+            request_failed_message=f"The configured image engine {settings.engine} rejected or failed the request. Check its status and logs.",
         ) from exception
     elapsed_ms = int((time.monotonic() - start_monotonic) * 1000)
     if len(result.image_bytes) > settings.max_image_bytes:

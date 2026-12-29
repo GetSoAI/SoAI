@@ -4,6 +4,7 @@
 import { registerAllServices } from '@app/bootstrap/registerServices.ts';
 import { MODAL_PRESENTER_SERVICE_ID, requireModalPresenter } from '@core/modals/modalPresenter.ts';
 import { runCleanup } from '@core/lifecycle/cleanup.ts';
+import { CleanupStack } from '@core/lifecycle/cleanupStack.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { AppLifecycle } from '@app/bootstrap/stages/applifecycle/AppLifecycle.ts';
 import { resetInitializeCoreServices } from '@app/bootstrap/stages/initializeCoreServices.ts';
@@ -26,7 +27,6 @@ import { getMaintenanceCoordinator } from '@core/maintenanceCoordinator.ts';
 import { RealtimeService, requireRealtimeService } from '@core/realtime/public.ts';
 import { getStreamManager } from '@core/realtime/streammanager/public.ts';
 import { resetRestartStateService } from '@core/restartStateService.ts';
-import { resetCleanupManager } from '@core/resources.ts';
 import { requireRouter } from '@core/routing/router/routerRuntime.ts';
 import { resetKernel } from '@core/runtimeenv/kernel.ts';
 import { resetWindowService } from '@core/runtimeenv/service.ts';
@@ -35,7 +35,6 @@ import { registerService } from '@core/serviceRegistration.ts';
 import { isSoaiOsCapabilitiesService } from '@core/soaiOsAccess.ts';
 import { getStateManager, resetStateManager } from '@core/state/public.ts';
 import { isOperationType, RESTART_OVERLAY_SERVICE_ID, type OperationType } from '@features/overlays/public.ts';
-import { TASK_MANAGER_SERVICE_ID } from '@core/tasks/protocols.ts';
 import { isBoolean, isFunction, isObject, isThenable } from '@core/typeGuards.ts';
 import { resetSecretInputToggleService } from '@core/ui/secretInput.ts';
 import { resetSearchFieldActionService } from '@core/ui/searchField.ts';
@@ -56,10 +55,6 @@ const clearBootState = (): void => {
 interface LayoutShellContract {
     initialize: (options?: { force?: boolean | undefined }) => Promise<boolean>;
     teardown: () => Promise<void>;
-}
-
-interface TaskManagerContract {
-    collapse: () => void;
 }
 
 interface StorageContract {
@@ -87,13 +82,6 @@ const isLayoutShellContract = <T>(value: T): value is T & LayoutShellContract =>
         return false;
     }
     return 'initialize' in value && 'teardown' in value && isFunction(value.initialize) && isFunction(value.teardown);
-};
-
-const isTaskManagerContract = <T>(value: T): value is T & TaskManagerContract => {
-    if (!isObject(value)) {
-        return false;
-    }
-    return 'collapse' in value && isFunction(value.collapse);
 };
 
 const isStorageContract = <T>(value: T): value is T & StorageContract => {
@@ -157,7 +145,6 @@ const rollbackBootstrapCore = (): void => {
     if (serviceContainer.has('core.state')) {
         resetStateManager();
     }
-    resetCleanupManager();
     resetInitializeCoreServices();
     serviceContainer.clear();
     resetBootstrapCoreState();
@@ -167,21 +154,17 @@ const ensureBootstrapCore = (): AppLifecycle => {
     if (bootstrapCoreConfigured && appLifecycleInstance) {
         return appLifecycleInstance;
     }
+    const bootstrapResources = new CleanupStack({ logError: (message, error) => errorHandler.warn('Bootstrap', message, error) });
     try {
         const languageService = getLanguageService();
         setLanguageRuntime(languageService);
 
-        registerAllServices(languageService);
+        registerAllServices(languageService, bootstrapResources);
 
         const serviceContainer = getServiceContainer();
         const shellCandidate = serviceContainer.get('core.layoutShell');
         if (!isLayoutShellContract(shellCandidate)) {
             throw new Error('core.layoutShell must expose initialize() and teardown()');
-        }
-
-        const taskManagerCandidate = serviceContainer.get(TASK_MANAGER_SERVICE_ID);
-        if (!isTaskManagerContract(taskManagerCandidate)) {
-            throw new Error(`${TASK_MANAGER_SERVICE_ID} must expose collapse()`);
         }
 
         const storageCandidate = serviceContainer.get('core.storage');
@@ -219,7 +202,6 @@ const ensureBootstrapCore = (): AppLifecycle => {
             backgroundTasks: getBackgroundTasks(),
             componentRegistry: getComponentRegistry(),
             layoutShell: shellCandidate,
-            taskManager: taskManagerCandidate,
             soaiOsCapabilities: soaiOsCapabilitiesCandidate,
             boot: {
                 getIsRefreshScenario: () => detectNavigationReload(),
@@ -234,6 +216,7 @@ const ensureBootstrapCore = (): AppLifecycle => {
         setBootstrapPhase('core');
         return lifecycle;
     } catch (error) {
+        bootstrapResources.dispose();
         rollbackBootstrapCore();
         throw ensureError(error);
     }

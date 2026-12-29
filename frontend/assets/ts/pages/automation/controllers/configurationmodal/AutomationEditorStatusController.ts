@@ -1,6 +1,7 @@
 /* SoAI - Automation editor loading, failure, conflict, and freeze presentation [frontend/assets/ts/pages/automation/controllers/configurationmodal/AutomationEditorStatusController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { updateCallout } from '@core/ui/callout.ts';
 import { modalUiSelector } from '@core/modals/uiIds.ts';
 import { setAriaBusy } from '@core/ui/controls/ariaBusy.ts';
 
@@ -57,9 +58,11 @@ class AutomationEditorStatusController {
         this.#formRegion.classList.toggle('u-hidden', formHidden);
         this.#formRegion.setAttribute('aria-hidden', String(formHidden));
         this.#loading.classList.toggle('u-hidden', state.type !== 'loading');
-        this.#prerequisitesErrorMessage.textContent = state.type === 'failed' ? state.message : '';
-        this.#prerequisitesError.classList.toggle('u-hidden', state.type !== 'failed');
-        this.#prerequisitesRetry.classList.toggle('u-hidden', state.type !== 'failed' || !state.retryable);
+        updateCallout(this.#prerequisitesError, state.type === 'failed', () => {
+            this.#prerequisitesErrorMessage.textContent = state.type === 'failed' ? state.message : '';
+            this.#prerequisitesError.classList.toggle('u-hidden', state.type !== 'failed');
+            this.#prerequisitesRetry.classList.toggle('u-hidden', state.type !== 'failed' || !state.retryable);
+        });
         this.setFrozen('loading', state.type !== 'ready');
     }
 
@@ -68,12 +71,16 @@ class AutomationEditorStatusController {
     }
 
     setToolsUnavailable(unavailable: boolean): void {
-        this.#toolsUnavailable.classList.toggle('u-hidden', !unavailable);
+        updateCallout(this.#toolsUnavailable, unavailable, () => {
+            this.#toolsUnavailable.classList.toggle('u-hidden', !unavailable);
+        });
     }
 
     showConflict(message: string | null): void {
-        this.#conflictMessage.textContent = message ?? '';
-        this.#conflict.classList.toggle('u-hidden', message === null);
+        updateCallout(this.#conflict, message !== null, () => {
+            this.#conflictMessage.textContent = message ?? '';
+            this.#conflict.classList.toggle('u-hidden', message === null);
+        });
     }
 
     setFrozen(reason: AutomationEditorFreezeReason, frozen: boolean): void {

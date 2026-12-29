@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from core.media.built_in_speech_catalog import is_built_in_speech_unavailable
 from core.state.state_names import ORCH_STATE_READY_PENDING_DISPATCH
 from core.state.state_transition_sets import (
     ALL_TRANSIENT_STATES,
@@ -30,7 +31,9 @@ async def get_prohibitive_state_failure(
     plugin_status: str,
     pending_key: str,
 ) -> PluginActionFailure | None:
-    if plugin_status in SCHEDULER_MANUAL_INTERVENTION_STATES:
+    if plugin_status in SCHEDULER_MANUAL_INTERVENTION_STATES or is_built_in_speech_unavailable(
+        plugin_name, plugin_status
+    ):
         failure = build_prohibitive_state_failure(plugin_name, plugin_status)
         await deps.queue.tracking.set_deferral_reason(pending_key, failure.operator_reason)
         return failure

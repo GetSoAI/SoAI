@@ -6,6 +6,7 @@ import { decodeAssistantActivity } from '@core/realtime/eventcontracts/assistant
 import { decodeAssistantThinkingPhase } from '@core/realtime/eventcontracts/assistantThinkingContracts.ts';
 import { decodeAssistantTimelineTool } from '@core/realtime/eventcontracts/assistantToolContracts.ts';
 import type { AssistantCompletedUsage, AssistantEventTimelineItem, AssistantTimelinePayload } from '@core/realtime/eventcontracts/assistantTimelineTypes.ts';
+import { isEpochMsValue } from '@core/time/epochMs.ts';
 import { isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import { isNonNegativeInteger, isPositiveInteger, isString } from '@core/typeGuards.ts';
 
@@ -95,6 +96,8 @@ const decodeAssistantTimelinePayload = (eventType: string, value: JsonValue | nu
     return null;
 };
 
+const hasValidOptionalCreatedAt = (value: JsonValue | undefined): value is number | undefined => value === undefined || isEpochMsValue(value);
+
 const parseAssistantTimeline = (value: JsonValue | null | undefined): AssistantEventTimelineItem[] | null => {
     if (!Array.isArray(value)) return null;
     const timeline: AssistantEventTimelineItem[] = [];
@@ -104,12 +107,14 @@ const parseAssistantTimeline = (value: JsonValue | null | undefined): AssistantE
         const sequence = entry['sequence'];
         const assistantRevision = entry['assistant_revision'];
         const eventType = entry['event_type'];
+        const createdAtMs = entry['created_at_ms'];
         if (!isNonNegativeInteger(sequence) || sequence !== index) return null;
         if (!isPositiveInteger(assistantRevision) || assistantRevision !== sequence + 1) return null;
         if (!isString(eventType) || !eventType.trim() || eventType !== eventType.trim()) return null;
+        if (!hasValidOptionalCreatedAt(createdAtMs)) return null;
         const payload = decodeAssistantTimelinePayload(eventType, entry['payload']);
         if (payload === null || payload.assistantRevision !== assistantRevision) return null;
-        timeline.push({ sequence, assistantRevision, eventType, payload });
+        timeline.push({ sequence, assistantRevision, eventType, ...(createdAtMs === undefined ? {} : { createdAtMs }), payload });
     }
     return timeline;
 };
@@ -125,15 +130,17 @@ const parseAssistantTimelineProjection = (value: JsonValue | null | undefined): 
         const sequence = entry['sequence'];
         const assistantRevision = entry['assistant_revision'];
         const eventType = entry['event_type'];
+        const createdAtMs = entry['created_at_ms'];
         if (!isNonNegativeInteger(sourceSequenceStart) || sourceSequenceStart !== expectedSourceSequenceStart) return null;
         if (!isNonNegativeInteger(sequence) || sequence < sourceSequenceStart) return null;
         if (!isPositiveInteger(assistantRevision) || assistantRevision !== sequence + 1) return null;
         if (!isString(eventType) || !eventType.trim() || eventType !== eventType.trim()) return null;
+        if (!hasValidOptionalCreatedAt(createdAtMs)) return null;
         if (sourceSequenceStart !== sequence && eventType !== 'assistant_text_delta') return null;
         if (eventType === 'assistant_text_delta' && previousEventType === eventType) return null;
         const payload = decodeAssistantTimelinePayload(eventType, entry['payload']);
         if (payload === null || payload.assistantRevision !== assistantRevision) return null;
-        timeline.push({ sourceSequenceStart, sequence, assistantRevision, eventType, payload });
+        timeline.push({ sourceSequenceStart, sequence, assistantRevision, eventType, ...(createdAtMs === undefined ? {} : { createdAtMs }), payload });
         expectedSourceSequenceStart = sequence + 1;
         previousEventType = eventType;
     }

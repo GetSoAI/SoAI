@@ -90,18 +90,6 @@ export interface RuntimeEnvInterface {
         initialize: () => Promise<boolean>;
         refresh: () => Promise<boolean>;
     };
-    readonly windowService: {
-        awaitDetachedContext: (options?: { timeout?: number }) => Promise<boolean>;
-        getDetachedContext: () => DetachedContext | null;
-        getDetachedMetadata: () => WindowMetadata | null;
-        notifyDetachedClosed: (windowId?: string) => void;
-        openDetached: (pageId: string, options?: OpenDetachedOptions) => OpenDetachedResult | null;
-        focusByPage: (pageId: string) => boolean;
-        closeWindow: (windowId: string) => boolean;
-        closeAllWindows: () => void;
-        getOpenWindows: () => OpenWindowInfo[];
-        isWindowOpen: (windowId: string) => boolean;
-    };
     readonly runtimeState?: JsonObject | null;
 }
 
@@ -117,5 +105,4 @@ export interface RuntimeWindowServiceState {
     detachedContext: DetachedContext | null;
     detachedWarmupTask: Promise<void> | null;
     detachedSubscription: DetachedSubscription | null;
-    logSnapshotTask: Promise<void> | null;
 }

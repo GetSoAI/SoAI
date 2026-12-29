@@ -3,9 +3,11 @@
 
 @layer foundations {
     :root {
-        --border-radius: 12px;
+        --border-radius: 13px;
+        --border-radius-pill: 9999px;
         --border-radius-small-button: 8px;
         --border-radius-flag: 2px;
+        --border-radius-plugin-logo: 7px;
         --border-round: 50%;
         --border-width-1: 1px;
         --border-radius-inset: calc(var(--border-radius) - var(--border-width-1));

@@ -142,26 +142,9 @@ class ErrorHandler {
         emit('fatal', module, message, data, options);
     }
 
-    _handleExecution(functionValue: ExecutableFunction, module: string, context: string, inputArguments: ErrorHandlerValue[]): ErrorHandlerResult {
-        ensureFailureReporter();
-        return handleExecution(functionValue, module, context, inputArguments);
-    }
-
     safeExecute(functionValue: ExecutableFunction, module: string = 'Unknown', ...inputArguments: ErrorHandlerValue[]): ErrorHandlerResult {
         ensureFailureReporter();
         return handleExecution(functionValue, module, 'Execution failed', inputArguments);
-    }
-
-    createError(module: string, message: string, cause: ErrorHandlerValue | null = null): Error {
-        if (!cause) {
-            return new Error(`[${module}] ${message}`);
-        }
-        return new Error(`[${module}] ${message}`, { cause });
-    }
-
-    wrapTryCatch(functionValue: ExecutableFunction, module: string, context: string = 'Function execution'): ExecutableFunction {
-        ensureFailureReporter();
-        return (...inputArguments: ErrorHandlerValue[]) => handleExecution(functionValue, module, context, inputArguments);
     }
 
     handleError(error: Error | null, options: HandleErrorOptions = {}): void {
@@ -173,34 +156,6 @@ class ErrorHandler {
             emitOptions.context = { contextName: options.context };
         }
         emit('error', module, message, error, emitOptions);
-    }
-
-    safePromise<T>(promise: Promise<T> | T, module: string, context: string = 'Promise execution'): Promise<T> {
-        ensureFailureReporter();
-        const handlePromise = async (): Promise<T> => {
-            try {
-                return await Promise.resolve(promise);
-            } catch (error) {
-                const runtimeError = ensureError(error);
-                const message = `${context}: ${runtimeError.message || 'Unknown error'}`;
-                emit('error', module, message, runtimeError);
-                throw runtimeError;
-            }
-        };
-        return handlePromise();
-    }
-
-    safeAsyncFunctionValue<T extends ErrorHandlerValue[], R>(functionValue: (...inputArguments: T) => Promise<R>, module: string, context: string = 'Async execution'): (...inputArguments: T) => Promise<R> {
-        ensureFailureReporter();
-        return async (...inputArguments: T): Promise<R> => {
-            try {
-                return await functionValue(...inputArguments);
-            } catch (error) {
-                const runtimeError = ensureError(error);
-                emit('error', module, `${context}: ${runtimeError.message || 'Unknown error'}`, runtimeError);
-                throw runtimeError;
-            }
-        };
     }
 }
 

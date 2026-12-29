@@ -8,14 +8,33 @@
         initial-value: 0%;
     }
 
-    :where(input:not([type='button'], [type='submit'], [type='reset'], [type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='image'], [type='hidden']), textarea:not(.chat-input), [contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only']) {
+    :where(input:not([type='button'], [type='submit'], [type='reset'], [type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='image'], [type='hidden']), textarea:not(.drawing-selection__editor), [contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only'], [role='textbox']):focus:not(:disabled, [aria-disabled='true']) {
+        color: var(--text-secondary);
+        -webkit-text-fill-color: currentColor;
+    }
+
+    :where(input, textarea)::placeholder {
+        color: var(--text-tertiary);
+        -webkit-text-fill-color: var(--text-tertiary);
+        font: inherit;
+        opacity: 1;
+    }
+
+    :where(input, textarea):is(:disabled, [aria-disabled='true'])::placeholder {
+        color: var(--text-disabled);
+        -webkit-text-fill-color: var(--text-disabled);
+    }
+
+    :where(input:not([type='button'], [type='submit'], [type='reset'], [type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='image'], [type='hidden'], .command-menu .searchbar-input), textarea:not(.people-text, .chat-input, .studio-prompt-input, .drawing-selection__editor), [contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only'], .file-explorer-breadcrumb, .studio-prompt-field, .studio-readonly-value),
+    :where(.chat-container) .chat-input-wrapper.glass-surface-strong::before {
         --text-field-hover-layer: color-mix(in srgb, var(--text-field-hover-overlay) var(--text-field-hover-progress), transparent);
-        background-image: linear-gradient(var(--text-field-hover-layer), var(--text-field-hover-layer));
+        background-image: linear-gradient(var(--text-field-hover-layer), var(--text-field-hover-layer)), var(--text-field-inset-surface);
     }
 
     @media (hover: hover) {
-        :where(input:not([type='button'], [type='submit'], [type='reset'], [type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='image'], [type='hidden']), textarea:not(.chat-input), [contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only']):hover:not(:focus, :disabled, [aria-disabled='true']),
-        .searchbar-container:hover .searchbar-input:not(:focus, :disabled, [aria-disabled='true']) {
+        :where(input:not([type='button'], [type='submit'], [type='reset'], [type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='image'], [type='hidden'], .command-menu .searchbar-input), textarea:not(.people-text, .chat-input, .studio-prompt-input, .drawing-selection__editor), [contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only'], .file-explorer-breadcrumb, .studio-prompt-field):hover:not(:focus, :focus-within, :disabled, [aria-disabled='true']),
+        .searchbar-container:hover .searchbar-input:not(.command-menu .searchbar-input, :focus, :disabled, [aria-disabled='true']),
+        .ui-inline-action-field:hover > :is(.form-input, .setting-input, .wizard-form-input, .ui-inline-text-edit__input, .file-explorer-breadcrumb):not(:focus, :focus-within, :disabled, [aria-disabled='true']) {
             --text-field-hover-progress: 100%;
             border-color: var(--text-field-border-hover);
         }

@@ -7,7 +7,10 @@ import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from core.models.model_info_fields import coerce_plugin_name
+from core.media.built_in_speech_catalog import (
+    BUILT_IN_SPEECH_RUNTIME,
+    find_built_in_speech_model,
+)
 from core.orchestrator.protocols_lifecycle import PluginStateProtocol
 from core.orchestrator.routing_config import VirtualModelConfig
 from core.state.state_transition_sets import SCHEDULER_INACTIVE_STATES
@@ -31,7 +34,6 @@ __all__ = (
 @dataclass(frozen=True, slots=True)
 class SchedulerPrefetchData:
     model_info_map: dict[str, JSONDict]
-    plugin_params_map: dict[str, JSONDict]
     all_states: ImmutablePluginStates
     plugin_persistence: dict[str, bool]
     active_non_persistent_count: int
@@ -42,6 +44,7 @@ class SchedulerPrefetchData:
     queue_empty_snapshot: dict[str, bool]
     pending_universal_ids_snapshot: dict[str, set[str]]
     virtual_model_map: dict[str, VirtualModelConfig]
+    starting_plugins: frozenset[str] = frozenset()
 
 
 async def prefetch_scheduler_data(
@@ -49,104 +52,85 @@ async def prefetch_scheduler_data(
     routing_keys_to_evaluate: set[str],
 ) -> SchedulerPrefetchData:
     virtual_model_map = await deps.lifecycle.startup.get_virtual_model_map()
-    regular_universal_ids = [
-        routing_key
-        for routing_key in routing_keys_to_evaluate
-        if routing_key not in virtual_model_map
-    ]
     all_states = await deps.state_aggregator.get_all_plugin_states()
-    model_info_map: dict[str, JSONDict] = {}
-    plugin_params_map: dict[str, JSONDict] = {}
-    if regular_universal_ids:
-        model_info_map, plugin_params_map = await _fetch_model_and_plugin_params(
-            deps,
-            regular_universal_ids,
+    if any(
+        find_built_in_speech_model(key) is not None
+        or (
+            (virtual_model := virtual_model_map.get(key)) is not None
+            and virtual_model.is_enabled
+            and any(
+                find_built_in_speech_model(member.universal_id) is not None
+                for member in virtual_model.models
+            )
         )
+        for key in routing_keys_to_evaluate
+    ):
+        all_states = {
+            **all_states,
+            BUILT_IN_SPEECH_RUNTIME: {
+                "status": await deps.state_aggregator.get_plugin_status(BUILT_IN_SPEECH_RUNTIME)
+            },
+        }
     plugin_persistence, active_non_persistent_count = await build_plugin_persistence_snapshot(
         deps.plugin_manager,
         all_states,
         inactive_states=SCHEDULER_INACTIVE_STATES,
     )
-    lifecycle_locks = deps.get_lifecycle_locks_snapshot(set(all_states.keys()))
-    plugin_names_set = set(all_states.keys())
-    plugin_names_list = list(plugin_names_set)
+    plugin_names = set(all_states)
+    starting_plugins = frozenset(
+        name
+        for name, data in all_states.items()
+        if not plugin_persistence.get(name)
+        and data.get("status") in SCHEDULER_INACTIVE_STATES
+        and deps.scheduler_start_task_tracker.get_running(name) is not None
+    )
+    lifecycle_locks = deps.get_lifecycle_locks_snapshot(plugin_names)
     (
-        all_plugin_outstanding,
         idle_plugins_snapshot,
         plugin_states_snapshot,
-        queue_empty_snapshot,
+        queue_sizes,
         pending_universal_ids_snapshot,
     ) = await asyncio.gather(
-        deps.snapshot_outstanding_counts(plugin_names_set),
         deps.lifecycle.watchers.get_idle_plugins_snapshot(),
-        deps.lifecycle.watchers.get_plugin_states_snapshot(plugin_names_set),
-        deps.capacity.get_queue_empty_snapshot(plugin_names_list),
+        deps.lifecycle.watchers.get_plugin_states_snapshot(plugin_names),
+        deps.capacity.get_queue_sizes(list(plugin_names)),
         deps.queue.tracking.get_pending_universal_ids_snapshot(),
         return_exceptions=False,
     )
-    pending_universal_ids = {
+    model_ids = routing_keys_to_evaluate - virtual_model_map.keys()
+    model_ids.update(
         universal_id
         for universal_ids in pending_universal_ids_snapshot.values()
         for universal_id in universal_ids
-    }
-    missing_pending_universal_ids = list(pending_universal_ids - set(model_info_map))
-    if missing_pending_universal_ids:
-        extra_model_info, extra_plugin_params = await _fetch_model_and_plugin_params(
-            deps,
-            missing_pending_universal_ids,
-        )
-        model_info_map.update(extra_model_info)
-        plugin_params_map.update(extra_plugin_params)
+    )
+    model_info_map = (
+        await deps.model_information_service.model_get_info_batch(list(model_ids))
+        if model_ids
+        else {}
+    )
+    queue_empty_snapshot: dict[str, bool] = {}
+    all_plugin_outstanding: dict[str, int] = {}
+    for plugin_name in plugin_names:
+        state = plugin_states_snapshot.get(plugin_name)
+        active_count = len(state.active_tasks) if state is not None else 0
+        queue_size = queue_sizes.get(plugin_name, 0)
+        queue_empty_snapshot[plugin_name] = queue_size == 0
+        all_plugin_outstanding[plugin_name] = active_count + queue_size
     return SchedulerPrefetchData(
         model_info_map=model_info_map,
-        plugin_params_map=plugin_params_map,
         all_states=all_states,
         plugin_persistence=plugin_persistence,
-        active_non_persistent_count=active_non_persistent_count,
+        active_non_persistent_count=active_non_persistent_count + len(starting_plugins),
         lifecycle_locks=lifecycle_locks,
         all_plugin_outstanding=all_plugin_outstanding,
-        idle_plugins_snapshot=idle_plugins_snapshot,
+        idle_plugins_snapshot=[
+            name
+            for name in idle_plugins_snapshot
+            if not deps.plugin_manager.lifecycle.download_keeps_engine_running(name)
+        ],
         plugin_states_snapshot=plugin_states_snapshot,
         queue_empty_snapshot=queue_empty_snapshot,
         pending_universal_ids_snapshot=pending_universal_ids_snapshot,
         virtual_model_map=virtual_model_map,
+        starting_plugins=starting_plugins,
     )
-
-
-async def _fetch_model_and_plugin_params(
-    deps: SchedulerActionGenerationDependencies,
-    universal_ids: list[str],
-) -> tuple[dict[str, JSONDict], dict[str, JSONDict]]:
-    model_info_tasks = [
-        deps.model_information_service.model_get_info(universal_id)
-        for universal_id in universal_ids
-    ]
-    model_info_results = await asyncio.gather(*model_info_tasks, return_exceptions=False)
-    model_info_map: dict[str, JSONDict] = {
-        universal_id: info
-        for universal_id, info in zip(universal_ids, model_info_results, strict=True)
-        if info
-    }
-    plugin_params_map: dict[str, JSONDict] = {}
-    if model_info_map:
-        plugin_names = sorted(
-            {
-                plugin_name
-                for info in model_info_map.values()
-                if (plugin_name := coerce_plugin_name(info)) is not None
-            },
-        )
-        if plugin_names:
-            plugin_param_tasks = [
-                deps.param_manager.get_all_parameters_for_plugin(name) for name in plugin_names
-            ]
-            plugin_params_results = await asyncio.gather(
-                *plugin_param_tasks,
-                return_exceptions=False,
-            )
-            plugin_params_map = {
-                name: params
-                for name, params in zip(plugin_names, plugin_params_results, strict=True)
-                if params
-            }
-    return model_info_map, plugin_params_map

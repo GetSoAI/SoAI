@@ -14,8 +14,8 @@ import type { ChartRenderingScene } from '@features/charts/rendering/chartRender
 import { hasVisiblePointBuffers, isPlottedOhlc } from '@features/charts/rendering/series/guards.ts';
 import { drawEndpointMarker } from '@features/charts/rendering/series/effects.ts';
 import { calculateVisiblePoints, findLatestValidIndex } from '@features/charts/rendering/series/state.ts';
-import { isMissingSampleInterval } from '@features/charts/rendering/series/sampleGaps.ts';
-import { drawArea, drawBars, drawDeviation, drawLine, drawSpline } from '@features/charts/rendering/series/view.ts';
+import { resolveSampleGapType } from '@features/charts/rendering/series/sampleGaps.ts';
+import { drawArea, drawBars, drawDeviation, drawLine, drawSpline, resolveGapRendering } from '@features/charts/rendering/series/view.ts';
 import { timeToX } from '@features/charts/viewport/timeViewport.ts';
 
 const { min, max } = Math;
@@ -62,7 +62,7 @@ const drawCandlestickGapConnectors = (scene: ChartRenderingScene, context: Canva
         const previousClose = ohlc.close[previousIndex];
         const currentOpen = ohlc.open[currentIndex];
         if (previousTimestamp === undefined || currentTimestamp === undefined || previousClose === undefined || currentOpen === undefined) continue;
-        if (!isMissingSampleInterval(previousTimestamp, currentTimestamp, intervalMs) || !isPlottedOhlc(ohlc.open[previousIndex], ohlc.high[previousIndex], ohlc.low[previousIndex], previousClose, logarithmic) || !isPlottedOhlc(currentOpen, ohlc.high[currentIndex], ohlc.low[currentIndex], ohlc.close[currentIndex], logarithmic)) continue;
+        if (resolveSampleGapType(previousTimestamp, currentTimestamp, intervalMs, scene.state.chartOptions.offlineGapsMs) !== 'offline' || !isPlottedOhlc(ohlc.open[previousIndex], ohlc.high[previousIndex], ohlc.low[previousIndex], previousClose, logarithmic) || !isPlottedOhlc(currentOpen, ohlc.high[currentIndex], ohlc.low[currentIndex], ohlc.close[currentIndex], logarithmic)) continue;
         context.beginPath();
         context.moveTo(timeToX(geometry, previousTimestamp), scene.format.valueToPixel(previousClose, viewport.height, viewport.top));
         context.lineTo(timeToX(geometry, currentTimestamp), scene.format.valueToPixel(currentOpen, viewport.height, viewport.top));
@@ -135,7 +135,7 @@ const drawMultiLineData = (scene: ChartRenderingScene, context: CanvasRenderingC
         if (!hasVisiblePointBuffers(pts)) return;
         const defaultColor = defaultPalette.length > 0 ? defaultPalette[index % defaultPalette.length] : undefined;
         const col = (isString(ds.color) ? ds.color : null) || defaultColor || secondary || defaultLineColor;
-        drawLine(context, pts, col, { timestamps: scene.state.timestamps, intervalMs: scene.state.chartOptions.expectedSampleIntervalMs });
+        drawLine(context, pts, col, resolveGapRendering(scene));
         if (ds.showEndpointMarker !== false) {
             const index = findLatestValidIndex(pts);
             if (index !== -1) {
@@ -171,8 +171,8 @@ const drawChartData = (scene: ChartRenderingScene, context: CanvasRenderingConte
                 if (chartType === 'area') drawArea(scene, context, points, dims, primaryColor);
                 else if (chartType === 'deviation') drawDeviation(scene, context, points, dims, geometry);
                 else if (chartType === 'bar') drawBars(scene, context, points, baseline, primaryColor, geometry);
-                else if (chartType === 'precision-line') drawLine(context, points, primaryColor, { timestamps: scene.state.timestamps, intervalMs: scene.state.chartOptions.expectedSampleIntervalMs });
-                else drawSpline(context, points, primaryColor, { timestamps: scene.state.timestamps, intervalMs: scene.state.chartOptions.expectedSampleIntervalMs });
+                else if (chartType === 'precision-line') drawLine(context, points, primaryColor, resolveGapRendering(scene));
+                else drawSpline(context, points, primaryColor, resolveGapRendering(scene));
             }
         }
         drawMultiLineData(scene, context, dims, geometry);
@@ -181,4 +181,4 @@ const drawChartData = (scene: ChartRenderingScene, context: CanvasRenderingConte
     }
 };
 
-export { drawBars, drawChartData, drawCandlesticks, drawDeviation, drawLine, drawMultiLineData, drawSpline, resolveCandlestickPalette, resolvePrimarySeriesColor };
+export { drawChartData, drawCandlesticks, drawLine, drawMultiLineData, resolveCandlestickPalette, resolvePrimarySeriesColor };

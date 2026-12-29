@@ -1,0 +1,80 @@
+/* SoAI - Local surface lighting tokens [frontend/assets/css/foundations/surface-lighting-tokens.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer foundations {
+    :root,
+    :where(.ui-badge-surface, .ui-badge, .ui-chip, .ui-status-badge, .plugin-status-badge, .model-plugin-badge, .ui-model-type-badge, .settings-record-badge, .api-key-badge, .section-badge, .mcp-catalog-type-badge, .alias-badge, .orphan-badge, .custom-badge, .input-queue-badge, .message-deleted-badge, .modeldetail-status-badge, .new-item-badge, .search-item-badge, .plugin-install-badge, .os-updates-security-badge, .param-badge, .modeldetail-constituent-badge, .ui-operation-progress__badge, .progress-badge, .variant-check-badge, .automation-month-day-count-badge, .sidebar-badge, .message-info-tool-status, .default-badge, .strategy-badge, .param-count, .ui-corner-badge, .header-badge, .header-action-badge, .tab-notify-badge, .provider-status-badge, .wizard-access-badge, .initialization-error__badge, .code-preview-language-badge, .ask-user-question-badge, .message-role-badge, .automation-automation-recurrence-label),
+    :where(.ui-analog-clock-face, .ui-button, .ui-icon-button, .tabs-tab, .tabs-nav-button, .dropdown-select, .ui-segmented-control, .ui-choice-chip, .chat-agent-mode-control, .dashboard-main-state, .ui-metric-badge, .ui-color-surface, .ui-collection-card, .prompt-card, input, textarea, [contenteditable], .file-explorer-breadcrumb, .studio-prompt-field, .chat-input-wrapper, .inline-activity-header, .chat-message.user > .message-content, .chat-advanced-scroll, .chat-advanced-scroll-minimap-message, .chat-advanced-scroll-viewport, .automation-zone-chip, .automation-zone-block, .automation-automation-row, .automation-window-run-item, .automation-month-day, .automation-week-column, .automation-time-grid-canvas--day) {
+        --surface-lighting-color: var(--surface-highlight-tint-soft);
+        --surface-lighting-tint-strength: 0%;
+        --surface-lighting-strength: 8%;
+        --surface-lighting-opacity: 92%;
+        --surface-inset-lighting-strength: calc(var(--surface-lighting-strength) * 0.5);
+        --surface-lighting-highlight: color-mix(in srgb, color-mix(in srgb, var(--surface-lighting-color) var(--surface-lighting-tint-strength), var(--surface-highlight-tint-soft)) var(--surface-lighting-opacity), transparent);
+        --surface-lighting-shadow: color-mix(in srgb, color-mix(in srgb, var(--surface-lighting-color) calc(var(--surface-lighting-tint-strength) * 0.15), var(--surface-shadow-tint-soft)) var(--surface-lighting-opacity), transparent);
+        --surface-raised-top-background: linear-gradient(to bottom, color-mix(in srgb, var(--surface-lighting-highlight) var(--surface-lighting-strength), transparent), transparent 60%);
+        --surface-raised-bottom-background: linear-gradient(to top, color-mix(in srgb, var(--surface-lighting-shadow) var(--surface-lighting-strength), transparent), transparent 60%);
+        --surface-raised-background: var(--surface-raised-top-background), var(--surface-raised-bottom-background);
+        --surface-panel-lighting-strength: 1;
+        --surface-floating-lighting-extent: 16rem;
+        --surface-panel-edge-extent: 2rem;
+        --surface-panel-edge-ramp: 0.375rem;
+        --surface-panel-ease-third: calc(var(--surface-panel-edge-ramp) + (var(--surface-panel-edge-extent) - var(--surface-panel-edge-ramp)) / 3);
+        --surface-panel-ease-two-thirds: calc(var(--surface-panel-edge-ramp) + (var(--surface-panel-edge-extent) - var(--surface-panel-edge-ramp)) * 2 / 3);
+        --surface-panel-lighting:
+            linear-gradient(to bottom, color-mix(in srgb, var(--surface-highlight-tint-soft) calc(var(--surface-panel-gloss-strength) * var(--surface-panel-lighting-strength)), transparent), color-mix(in srgb, var(--surface-highlight-tint-soft) calc(var(--surface-panel-sheen-strength) * var(--surface-panel-lighting-strength)), transparent) var(--surface-panel-edge-ramp), color-mix(in srgb, var(--surface-highlight-tint-soft) calc(var(--surface-panel-sheen-strength) * var(--surface-panel-lighting-strength) * 0.44), transparent) var(--surface-panel-ease-third), color-mix(in srgb, var(--surface-highlight-tint-soft) calc(var(--surface-panel-sheen-strength) * var(--surface-panel-lighting-strength) * 0.11), transparent) var(--surface-panel-ease-two-thirds), transparent var(--surface-panel-edge-extent)),
+            linear-gradient(to top, color-mix(in srgb, var(--surface-shadow-tint-soft) calc(var(--surface-panel-rim-strength) * var(--surface-panel-lighting-strength)), transparent), color-mix(in srgb, var(--surface-shadow-tint-soft) calc(var(--surface-panel-shade-strength) * var(--surface-panel-lighting-strength)), transparent) var(--surface-panel-edge-ramp), color-mix(in srgb, var(--surface-shadow-tint-soft) calc(var(--surface-panel-shade-strength) * var(--surface-panel-lighting-strength) * 0.44), transparent) var(--surface-panel-ease-third), color-mix(in srgb, var(--surface-shadow-tint-soft) calc(var(--surface-panel-shade-strength) * var(--surface-panel-lighting-strength) * 0.11), transparent) var(--surface-panel-ease-two-thirds), transparent var(--surface-panel-edge-extent));
+        --surface-inset-background: linear-gradient(to bottom, color-mix(in srgb, var(--surface-lighting-shadow) var(--surface-inset-lighting-strength), transparent), transparent 60%), linear-gradient(to top, color-mix(in srgb, var(--surface-lighting-highlight) var(--surface-inset-lighting-strength), transparent), transparent 60%);
+        --control-round-button-raised-surface: linear-gradient(to bottom, color-mix(in srgb, var(--surface-lighting-highlight) 24%, transparent), transparent 60%, color-mix(in srgb, var(--surface-lighting-shadow) 14%, transparent));
+        --surface-header-gloss-strength: 14%;
+        --surface-header-shade-strength: 12%;
+        --surface-header-rim-strength: 24%;
+        --surface-header-lighting: linear-gradient(to bottom, color-mix(in srgb, var(--surface-lighting-highlight) var(--surface-header-rim-strength), transparent), color-mix(in srgb, var(--surface-lighting-highlight) var(--surface-header-rim-strength), transparent) var(--border-width-1), color-mix(in srgb, var(--surface-lighting-highlight) var(--surface-header-gloss-strength), transparent) var(--border-width-1), transparent 55%), linear-gradient(to top, color-mix(in srgb, var(--surface-lighting-shadow) var(--surface-header-shade-strength), transparent), transparent 55%);
+        --surface-header-background: var(--surface-header-lighting), var(--glass-surface-medium);
+        --control-gel-badge-shade: 82%;
+        --control-gel-soft-gloss: 10%;
+        --control-gel-soft-glow: 92%;
+        --control-gel-soft-depth: 95%;
+        --control-button-raised-surface: radial-gradient(82% 50% at 50% 3%, color-mix(in srgb, var(--color-white) var(--control-gel-soft-gloss), transparent), color-mix(in srgb, var(--color-white) calc(var(--control-gel-soft-gloss) * 0.22), transparent) 86%, transparent 90%), radial-gradient(70% 45% at 50% 100%, color-mix(in srgb, var(--color-white) calc(100% - var(--control-gel-soft-glow)), transparent), transparent), linear-gradient(180deg, color-mix(in srgb, var(--color-black) calc(100% - var(--control-gel-soft-depth)), transparent), transparent 60%);
+        --control-button-raised-surface-size: 100% 100%, 100% 100%, 100% 100%;
+        --control-button-raised-surface-position: center, center, center;
+        --text-field-inset-shade: color-mix(in srgb, var(--surface-lighting-shadow) 8%, transparent);
+        --text-field-inset-highlight: color-mix(in srgb, var(--surface-lighting-highlight) 1.5%, transparent);
+        --text-field-inset-surface: linear-gradient(to bottom, var(--text-field-inset-shade), transparent 60%, var(--text-field-inset-highlight));
+        --text-field-inset-surface-subtle: linear-gradient(to bottom, color-mix(in srgb, var(--text-field-inset-shade) 50%, transparent), transparent 60%, color-mix(in srgb, var(--text-field-inset-highlight) 50%, transparent));
+    }
+
+    :where(.ui-collection-card, .prompt-card) {
+        --surface-panel-lighting-strength: 0.65;
+    }
+
+    :where(.ui-round-button, .header-badge, .header-action-badge, .tab-notify-badge, .ui-corner-badge:not(button, [role='button']), .status-led, .status-indicator, .sidebar-plugin-indicator, .sidebar-chat-indicator, .sidebar-busy-indicator, .inline-activity-status-led, .agent-todo-item-led, .agent-todo-plan-update-count, .prompt-enhancer-done-led),
+    :where(.conversation-action-btn.color-picker-trigger)::after {
+        --control-gel-color: currentColor;
+        --control-gel-gloss: 45%;
+        --control-gel-glow: 55%;
+        --control-gel-depth: 71%;
+        --control-gel-background: radial-gradient(82% 50% at 50% 3%, color-mix(in srgb, var(--color-white) var(--control-gel-gloss), transparent), color-mix(in srgb, var(--color-white) calc(var(--control-gel-gloss) * 0.22), transparent) 86%, transparent 90%), radial-gradient(70% 45% at 50% 100%, color-mix(in srgb, var(--control-gel-color) var(--control-gel-glow), var(--color-white)), transparent), linear-gradient(180deg, color-mix(in srgb, var(--control-gel-color) var(--control-gel-depth), var(--color-black)), var(--control-gel-color) 60%);
+        --control-gel-border-color: color-mix(in srgb, var(--control-gel-color) 30%, var(--color-black));
+        --control-gel-shadow-strength: 40%;
+        --control-gel-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--color-white) 22%, transparent), 0 1px 1.5px color-mix(in srgb, var(--color-black) var(--control-gel-shadow-strength), transparent);
+    }
+
+    :where(.ui-round-button) {
+        --control-gel-gloss: var(--control-gel-soft-gloss);
+        --control-gel-glow: var(--control-gel-soft-glow);
+        --control-gel-depth: var(--control-gel-soft-depth);
+    }
+
+    :where(.header-badge, .header-action-badge, .tab-notify-badge, .ui-corner-badge:not(button, [role='button'])) {
+        --control-gel-gloss: 12%;
+        --control-gel-glow: 91%;
+        --control-gel-depth: 94%;
+        --control-gel-shadow-strength: 9%;
+        --control-gel-color: color-mix(in srgb, var(--status-badge-color) var(--control-gel-badge-shade), var(--color-black));
+    }
+
+    :where(.chat-advanced-scroll, .chat-advanced-scroll-minimap-message) {
+        --surface-lighting-strength: 6%;
+    }
+}

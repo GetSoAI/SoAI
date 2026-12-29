@@ -13,15 +13,20 @@ import { normalizeAccentColorPreference } from '@core/theme/accentColor.ts';
 import { normalizeSurfaceColorPreference } from '@core/theme/surfaceColor.ts';
 import { APIError } from '@core/apiError.ts';
 import { isJsonObject, type JsonObject } from '@core/types/jsonValues.ts';
-import { isBoolean, isObject, isString } from '@core/typeGuards.ts';
+import { isArray, isBoolean, isObject, isString } from '@core/typeGuards.ts';
 import { preferenceRequestIdentityIsCurrent, readPreferenceRequestIdentity } from '@core/storage/chatpreferences/preferenceRequestIdentity.ts';
+import { resolveSidebarHiddenPages } from '@core/storage/sidebarPreferences.ts';
+import { normalizeStringArray } from '@core/storage/normalization.ts';
 
-const CLOCK_PREFERENCE_KEYS = new Set(['header_clock_enabled', 'clock_seconds_enabled']);
+const PAIRED_PREFERENCE_KEYS = new Set(['header_clock_enabled', 'clock_seconds_enabled', 'hidden_sidebar_pages', 'sidebar_opt_in_visibility']);
 
 const createStoragePreferenceMethods = (core: StorageRuntime, apiClient: StorageApiClientContract, delegates: PreferenceDelegates): StoragePreferenceMethods => {
     const state = core.state;
 
-    const refresh = async (options: { authTransitionOwned?: boolean } = {}): Promise<void> => {
+    const hasPendingWrites = (): boolean => state.pendingGroups.size > 0 || Object.keys(state.queuedChecksums).length > 0 || Object.keys(state.inflightChecksums).length > 0;
+
+    const refresh = async (options: { authTransitionOwned?: boolean } = {}, authentication?: { preservePendingWizard: boolean }): Promise<void> => {
+        if (!authentication && (!state.isAuthenticated || hasPendingWrites())) return;
         const authEpoch = state.readAuthEpoch();
         const identity = readPreferenceRequestIdentity(state);
         const isCurrent = (): boolean => state.readAuthEpoch() === authEpoch && (!identity || preferenceRequestIdentityIsCurrent(state, identity));
@@ -32,7 +37,11 @@ const createStoragePreferenceMethods = (core: StorageRuntime, apiClient: Storage
         }
         let result: JsonObject;
         try {
-            result = await core.refreshChatPreferences(options);
+            const revision = state.sharedRevision;
+            const request = core.refreshChatPreferences(options);
+            const queue = state.writeQueue;
+            result = await request;
+            if (!authentication && (!state.isAuthenticated || state.sharedRevision !== revision || state.writeQueue !== queue || hasPendingWrites())) return;
         } catch (error) {
             if (!isCurrent()) return;
             const status = error instanceof APIError ? error.status : 0;
@@ -44,7 +53,15 @@ const createStoragePreferenceMethods = (core: StorageRuntime, apiClient: Storage
         }
         if (!isCurrent()) return;
         state.isAuthenticated = true;
+        const wizardWritePending = state.pendingGroups.has('wizard') || [state.queuedChecksums['wizard'], state.inflightChecksums['wizard']].some((request) => request !== undefined && preferenceRequestIdentityIsCurrent(state, request.identity));
+        const preserveUnpersistedWizard = state.session['wizard_completion_pending'] === true && wizardWritePending;
+        const pendingAiSetup = authentication?.preservePendingWizard || preserveUnpersistedWizard ? core.clone(state.cache.wizard.aiSetup) : null;
         core.mergeRemote(result);
+        if (!state.isAuthenticated || !isCurrent()) return;
+        if (pendingAiSetup !== null && state.cache.wizard.aiSetup === null) {
+            state.cache.wizard.aiSetup = pendingAiSetup;
+            state.pendingGroups.add('wizard');
+        }
         core.scheduleBroadcast();
     };
 
@@ -52,6 +69,7 @@ const createStoragePreferenceMethods = (core: StorageRuntime, apiClient: Storage
         const authEpoch = state.readAuthEpoch();
         if (!authenticated) {
             state.isAuthenticated = false;
+            state.studioConfiguration = undefined;
             state.pendingGroups.clear();
             state.persistedChecksums = {};
             state.inflightChecksums = {};
@@ -60,11 +78,15 @@ const createStoragePreferenceMethods = (core: StorageRuntime, apiClient: Storage
             const accentColor = state.cache.ui.accentColor;
             const surfaceColor = state.cache.ui.surfaceColor;
             const interfaceScale = state.cache.ui.interfaceScale;
+            const interfaceFont = state.cache.ui.interfaceFont;
+            const language = state.cache.ui.language;
             state.cache = core.createDefaults();
             state.cache.ui.theme = theme;
             state.cache.ui.accentColor = normalizeAccentColorPreference(accentColor) ?? null;
             state.cache.ui.surfaceColor = normalizeSurfaceColorPreference(surfaceColor) ?? null;
             state.cache.ui.interfaceScale = interfaceScale;
+            state.cache.ui.interfaceFont = interfaceFont;
+            state.cache.ui.language = language;
             const redirectAfterLogin = state.session['redirect_after_login'];
             state.session = isString(redirectAfterLogin) ? { redirectAfterLogin: redirectAfterLogin } : {};
             core.writeStorage('sessionStorage', state.localKeys.session, toJsonCompatibleValue(state.session));
@@ -78,7 +100,7 @@ const createStoragePreferenceMethods = (core: StorageRuntime, apiClient: Storage
         const identity = readPreferenceRequestIdentity(state);
         const isCurrent = (): boolean => state.readAuthEpoch() === authEpoch && (!identity || preferenceRequestIdentityIsCurrent(state, identity));
         try {
-            await refresh(options);
+            await refresh(options, { preservePendingWizard: !previouslyAuthenticated && state.session['wizard_completion_pending'] === true });
         } catch (error) {
             if (!isCurrent()) return;
             state.isAuthenticated = previouslyAuthenticated;
@@ -135,7 +157,7 @@ const createStoragePreferenceMethods = (core: StorageRuntime, apiClient: Storage
         const handler = preferenceHandlers[key];
         const normalizedValue = value === undefined ? undefined : toJsonCompatibleValue(value);
         if (handler) {
-            handler(normalizedValue);
+            if (!handler(normalizedValue)) errorHandler.warn('StorageManager', `Invalid ${key} preference value`, normalizedValue);
             return getPreferences();
         }
         errorHandler.warn('StorageManager', `Unsupported UI preference key '${key}'`, value);
@@ -144,6 +166,13 @@ const createStoragePreferenceMethods = (core: StorageRuntime, apiClient: Storage
 
     const setPreferences = (patch: JsonObject | null | undefined): UiPreferences => {
         if (isObject(patch)) {
+            const hiddenSidebarPages = patch['hidden_sidebar_pages'];
+            const sidebarVisibility = patch['sidebar_opt_in_visibility'];
+            if (hiddenSidebarPages !== undefined || sidebarVisibility !== undefined) {
+                if (hiddenSidebarPages !== undefined && !isArray(hiddenSidebarPages)) throw new TypeError('Hidden sidebar pages must be an array');
+                const hiddenPages = isArray(hiddenSidebarPages) ? normalizeStringArray(hiddenSidebarPages, 200) : state.cache.ui.hiddenSidebarPages;
+                delegates.setHiddenSidebarPages(resolveSidebarHiddenPages(hiddenPages, sidebarVisibility, state.cache.ui.hiddenSidebarPages));
+            }
             const headerClockEnabled = patch['header_clock_enabled'];
             const clockSecondsEnabled = patch['clock_seconds_enabled'];
             if (headerClockEnabled !== undefined || clockSecondsEnabled !== undefined) {
@@ -158,7 +187,7 @@ const createStoragePreferenceMethods = (core: StorageRuntime, apiClient: Storage
                 delegates.setClockPreferences(normalizedHeaderClockEnabled, normalizedClockSecondsEnabled);
             }
             for (const [key, value] of Object.entries(patch)) {
-                if (CLOCK_PREFERENCE_KEYS.has(key)) {
+                if (PAIRED_PREFERENCE_KEYS.has(key)) {
                     continue;
                 }
                 setPreference(key, value);

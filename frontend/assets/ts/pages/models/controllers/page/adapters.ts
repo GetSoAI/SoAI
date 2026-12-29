@@ -62,7 +62,7 @@ const createModelsManagerBundle = (runtime: ModelsManagerRuntimeDependencies, op
             getModelIcon: (model, pluginName) => modelProperties.getModelIcon(model, pluginName)
         },
         identity: {
-            getItemCardId: (model) => resolveModelsItemCardId(model),
+            getItemCardId: (model) => session.discovery.presentationKey(model),
             getModelPlugin: (model) => modelProperties.getModelPlugin(model),
             getModelProvider: (model) => modelProperties.getModelProvider(model),
             getModelOriginId: (model) => modelProperties.getModelOriginId(model),
@@ -84,8 +84,8 @@ const createModelsManagerBundle = (runtime: ModelsManagerRuntimeDependencies, op
         metrics: {
             formatStrategyLabel: (strategy) => modelProperties.formatStrategyLabel(strategy),
             formatNumber: (value, options) => i18n.formatNumber(value, options),
-            resolveModelRequestCount: (model) => resolveModelRequestCount(session.currentMetrics, model),
-            resolveModelTokenCount: (model) => resolveModelTokenCount(session.currentMetrics, model)
+            resolveModelRequestCount: (model) => (session.currentMetrics === null ? null : resolveModelRequestCount(session.currentMetrics, model)),
+            resolveModelTokenCount: (model) => (session.currentMetrics === null ? null : resolveModelTokenCount(session.currentMetrics, model))
         }
     };
     const cardRenderer = new ModelCardRenderer({ host: modelCardHost, activeStatuses: ACTIVE_MODEL_STATUSES });
@@ -112,7 +112,7 @@ const createModelsManagerBundle = (runtime: ModelsManagerRuntimeDependencies, op
                 if (!isObject(model)) {
                     return null;
                 }
-                const id = resolveModelsItemCardId(model);
+                const id = session.discovery.presentationKey(model);
                 return id ? String(id) : null;
             },
             resolveCurrentItem: (identifier) => collection.collections.runtime?.find(identifier) ?? null,

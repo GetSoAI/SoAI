@@ -13,12 +13,15 @@ import { inlineActivityDetailsSignatureIsCurrent, readInlineActivityDetailsSigna
 import { INLINE_ACTIVITY_DETAILS_SIGNATURE_ATTRIBUTE, resolveDirectInlineActivityDetailsRoot } from '@features/chat/message/inlineActivityDetailsIdentity.ts';
 import { completeInlineActivityDetailsOpenState } from '@features/chat/message/inlineActivityDetailsPendingState.ts';
 import { highlightStableChatCodeBlocks } from '@features/chat/message/syntaxHighlightPostRender.ts';
+import { bindInlineToolVideoPlayback } from '@features/chat/message/inlineToolVideoPlayback.ts';
+import { bindInlineToolDisclosures } from '@features/chat/message/inlineToolDisclosure.ts';
 
 interface InlineActivityDetailsSuccessCommitRequest {
     item: HTMLElement;
     signature: string;
     html: string;
     syntaxHighlighter: SyntaxHighlighter;
+    beforeOpen?: () => void;
     postRenderEffects: (container: Element | null) => void;
 }
 
@@ -28,7 +31,7 @@ interface InlineActivityDetailsFailureCommitRequest {
 }
 
 const createInlineActivityDetailsRoot = (item: HTMLElement, signature: string, html: string): HTMLElement => {
-    const created = html ? parseSingleRootElement({ documentRef: item.ownerDocument, html: toTrustedUiHtml(html), context: item }) : null;
+    const created = html ? parseSingleRootElement({ documentRef: item.ownerDocument, html: toTrustedUiHtml(html.trim()), context: item }) : null;
     if (!(created instanceof HTMLElement) || !created.classList.contains('inline-activity-details')) {
         throw new Error('Chat worker returned invalid inline activity details markup');
     }
@@ -45,13 +48,16 @@ const commitInlineActivityDetailsRenderSuccess = (request: InlineActivityDetails
     if (existingDetailsRoot instanceof HTMLElement && inlineActivityDetailsAlreadyCurrent(request.item, existingDetailsRoot, request.signature)) {
         withAssistantViewportStability(request.item, () => {
             highlightStableChatCodeBlocks(existingDetailsRoot, request.syntaxHighlighter);
+            bindInlineToolDisclosures(existingDetailsRoot);
+            bindInlineToolVideoPlayback(existingDetailsRoot);
+            request.beforeOpen?.();
             completeInlineActivityDetailsOpenState(request.item);
         });
         request.postRenderEffects(existingDetailsRoot);
         return;
     }
     let committedDetailsRoot: HTMLElement | null = null;
-    const created = createInlineActivityDetailsRoot(request.item, request.signature, request.html.trim());
+    const created = createInlineActivityDetailsRoot(request.item, request.signature, request.html);
     highlightStableChatCodeBlocks(created, request.syntaxHighlighter);
     withAssistantViewportStability(request.item, () => {
         if (existingDetailsRoot instanceof HTMLElement) {
@@ -63,8 +69,13 @@ const commitInlineActivityDetailsRenderSuccess = (request: InlineActivityDetails
             request.item.appendChild(created);
             committedDetailsRoot = created;
         }
+        request.beforeOpen?.();
         completeInlineActivityDetailsOpenState(request.item);
     });
+    if (committedDetailsRoot !== null) {
+        bindInlineToolDisclosures(committedDetailsRoot);
+        bindInlineToolVideoPlayback(committedDetailsRoot);
+    }
     request.postRenderEffects(committedDetailsRoot);
 };
 

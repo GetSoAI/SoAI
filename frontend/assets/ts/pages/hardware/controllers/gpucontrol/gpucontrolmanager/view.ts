@@ -3,12 +3,11 @@
 
 import { reconcileGpuControlPanels, patchGpuControlPanel } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/gpuActionReconciliationController.ts';
 import { dom } from '@core/dom/dom.ts';
-import { replaceChildrenFromHtml } from '@core/dom/html.ts';
 import { securityApi } from '@core/security/public.ts';
 import { isArray } from '@core/typeGuards.ts';
 import { GPU_CONTROL_TYPES, GPU_CONTROLS_CONFIG } from '@pages/hardware/controllers/gpucontrol/gpuControlConfig.ts';
 import { readGpuControlFieldMode } from '@pages/hardware/controllers/gpucontrol/gpuControlDomControls.ts';
-import { createElementFromMarkup, getDataAttribute, setDataAttribute } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/dom.ts';
+import { resolveGpuControlPanel, createElementFromMarkup, getDataAttribute, setDataAttribute } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/dom.ts';
 import { hasActionableGpuControls, isControlSupported } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/guards.ts';
 import type { GpuControlManagerRendererContext, GpuControlManagerRenderPanelContext, GpuControlManagerViewContext, GpuControlSnapshotEntry, GpuControlViewSnapshot } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/internalContracts.ts';
 import { getOffsetControlContext } from '@pages/hardware/controllers/gpucontrol/gpuControlNormalization.ts';
@@ -19,15 +18,6 @@ import type { GpuSettingKey } from '@pages/hardware/controllers/gpucontrol/gpuCo
 const entries = Object.entries;
 const keys = Object.keys;
 const str = String;
-
-const resolveGpuControlPanel = (container: HTMLElement, index: string): HTMLElement | null => {
-    for (const element of dom.resolveAll('.gpu-control-panel', container)) {
-        if (element instanceof HTMLElement && element.dataset['gpuIndex'] === index) {
-            return element;
-        }
-    }
-    return null;
-};
 
 export const captureGpuControlsState = (context: GpuControlManagerViewContext): GpuControlViewSnapshot => {
     const state: GpuControlViewSnapshot = {};
@@ -126,15 +116,7 @@ export const renderGpuControls = (context: GpuControlManagerViewContext, { only 
 
     const hasCapabilities = !!context.capabilitiesByIndex && keys(context.capabilitiesByIndex).length > 0;
     if (!hasCapabilities) {
-        replaceChildrenFromHtml({
-            element: container,
-            html: securityApi.sanitizeHtml(
-                buildEmptyGpuControlsMarkup({
-                    security: context.security
-                })
-            ),
-            context: container
-        });
+        reconcileGpuControlPanels(container, securityApi.sanitizeHtml(buildEmptyGpuControlsMarkup({ security: context.security })));
         return;
     }
 
@@ -153,15 +135,7 @@ export const renderGpuControls = (context: GpuControlManagerViewContext, { only 
         }
         const actionableEntries = entries(capabilitiesByIndex).filter(([, caps]) => hasActionableGpuControls(caps));
         if (!actionableEntries.length) {
-            replaceChildrenFromHtml({
-                element: container,
-                html: securityApi.sanitizeHtml(
-                    buildEmptyGpuControlsMarkup({
-                        security: context.security
-                    })
-                ),
-                context: container
-            });
+            reconcileGpuControlPanels(container, securityApi.sanitizeHtml(buildEmptyGpuControlsMarkup({ security: context.security })));
             return;
         }
 

@@ -160,7 +160,8 @@ const applyStorageSnapshot = (
         throw new Error('Storage snapshot must include misc object');
     }
 
-    const raw = hasOwn(misc, state.snapshotStorageKey) ? misc[state.snapshotStorageKey] : null;
+    if (!hasOwn(misc, state.snapshotStorageKey)) return state.baseUrl;
+    const raw = misc[state.snapshotStorageKey];
     if (raw === null || isNullOrUndefined(raw)) {
         if (state.baseUrl === null) {
             return;

@@ -39,6 +39,7 @@ export interface TypeMetadata {
 export interface SearchOptions {
     limit?: number | undefined;
     immediate?: boolean | undefined;
+    studioOnly?: boolean | undefined;
     presentation?: 'compact' | 'page' | undefined;
     signal?: AbortSignal | null | undefined;
 }
@@ -53,12 +54,6 @@ export interface DeviceResultParameters {
     badge?: string | undefined;
     icon?: IconName | undefined;
     extra?: { gpuIndex?: number | undefined } | undefined;
-}
-
-export interface NavigationDetail {
-    component?: string | undefined;
-    resolvedRoute?: { component?: string | undefined } | undefined;
-    route?: string | undefined;
 }
 
 export interface SearchIndex {

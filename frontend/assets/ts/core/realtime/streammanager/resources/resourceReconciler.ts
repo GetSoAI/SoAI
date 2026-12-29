@@ -41,6 +41,10 @@ export class ResourceReconciler {
         return this.#transitions.snapshot;
     }
 
+    get minimumReadinessRevision(): number {
+        return this.#transitions.minimumReadinessRevision;
+    }
+
     get completionTimeoutMs(): number {
         return this.#policy.deadlineMs + this.#policy.abortCleanupDeadlineMs;
     }
@@ -73,6 +77,7 @@ export class ResourceReconciler {
             isDisposed: () => this.#disposed,
             isInMaintenance: () => this.#maintenance,
             acceptRevision: () => this.#transitions.acceptReconciliation(),
+            requireReadinessRevision: (revision) => this.#transitions.requireReadinessRevision(revision),
             setRecoveryTemplate: (template): void => {
                 this.#recoveryTemplate = template;
             },
@@ -80,10 +85,10 @@ export class ResourceReconciler {
         });
     }
 
-    invalidate(reason: string): void {
+    invalidate(reason: string, options: { interruptActiveAttempt?: boolean } = {}): void {
         if (this.#disposed || this.#maintenance || this.snapshot.status === 'disconnected') return;
-        const targetReconciliationRevision = this.#transitions.invalidate(reason);
-        this.#queueInvalidation(targetReconciliationRevision);
+        const targetReconciliationRevision = this.#transitions.invalidate(reason, options.interruptActiveAttempt !== false);
+        this.#queueInvalidation(targetReconciliationRevision, options.interruptActiveAttempt !== false);
     }
 
     rejectPush(error: Error): void {
@@ -193,9 +198,9 @@ export class ResourceReconciler {
         this.#waiters.cancel(`Resource ${this.#name} disposed`, 'resource-disposed');
         this.#transitions.dispose();
     }
-    #queueInvalidation(targetReconciliationRevision: number): void {
+    #queueInvalidation(targetReconciliationRevision: number, interruptActiveAttempt = true): void {
         if (this.snapshot.desiredReconciliationRevision !== targetReconciliationRevision || this.snapshot.committedReconciliationRevision >= targetReconciliationRevision || this.snapshot.status === 'unavailable' || this.snapshot.status === 'disconnected' || this.snapshot.maintenance) return;
-        const selection = this.#attemptQueue.selectInvalidation({ activeAttempt: this.#activeAttempt, canStart: !this.#attemptRetirement.hasOrphan, recoveryTemplate: this.#recoveryTemplate, targetReconciliationRevision });
+        const selection = this.#attemptQueue.selectInvalidation({ activeAttempt: this.#activeAttempt, canStart: !this.#attemptRetirement.hasOrphan, recoveryTemplate: this.#recoveryTemplate, targetReconciliationRevision, interruptActiveAttempt });
         if (selection.invalidateActiveAttempt) this.#attemptRetirement.invalidate(this.#activeAttempt, this.#policy.abortCleanupDeadlineMs, (attempt): void => this.#quarantineAttempt(attempt));
         if (selection.startingAttempt) {
             this.#recovery.cancel();

@@ -6,6 +6,8 @@ from __future__ import annotations
 import abc
 import asyncio
 
+from core.concurrency.deadlines import MonotonicDeadline
+from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.errors.exceptions import StateError
 from core.files.parse_execution import raise_if_parse_cancelled
 from core.files.types import ParsedDocument, ParseExecutionContext
@@ -18,9 +20,23 @@ class BlockingParser(abc.ABC):
 
     async def parse(self, context: ParseExecutionContext) -> ParsedDocument:
         raise_if_parse_cancelled(context)
-        result = await asyncio.to_thread(self.parse_blocking, context.source_path)
+        if context.retain_source_on_cancellation:
+            result = await run_joined_thread_call(
+                self._parse_context_blocking,
+                context,
+                task_name="blocking-file-parser",
+                pool=context.blocking_pool,
+                admission_deadline=MonotonicDeadline(context.extraction_deadline),
+                retain_resources_until_complete=True,
+                preserve_cancellation_requests=True,
+            )
+        else:
+            result = await asyncio.to_thread(self._parse_context_blocking, context)
         raise_if_parse_cancelled(context)
         return result
+
+    def _parse_context_blocking(self, context: ParseExecutionContext) -> ParsedDocument:
+        return self.parse_blocking(context.source_path)
 
     @abc.abstractmethod
     def parse_blocking(self, file_path: str) -> ParsedDocument:

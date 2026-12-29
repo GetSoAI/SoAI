@@ -33,7 +33,7 @@ const renderAiSetupPanelHeading = (context: WizardViewContext, id: string, headi
 const renderFreeApiKeyLink = (context: WizardViewContext): string => {
     const label = context.sanitizer.html(i18n.t('wizard.aiSetup.freeApiKey.label'));
     const accessibleName = context.sanitizer.attribute(i18n.t('wizard.aiSetup.freeApiKey.accessibleName'));
-    return `<small class="wizard-field-hint wizard-ai-free-key"><a class="external-link-confirmation" href="${FREE_API_KEY_LIST_URL}" data-href="${FREE_API_KEY_LIST_URL}" target="_blank" rel="noopener noreferrer" aria-label="${accessibleName}" data-tooltip="${accessibleName}"><span>${label}</span>${renderIcon(context, 'external-link', 14)}</a></small>`;
+    return `<small class="wizard-field-hint wizard-ai-free-key"><a class="ui-icon-link external-link-confirmation" href="${FREE_API_KEY_LIST_URL}" data-href="${FREE_API_KEY_LIST_URL}" target="_blank" rel="noopener noreferrer" aria-label="${accessibleName}" data-tooltip="${accessibleName}">${renderIcon(context, 'external-link', 16)}<span>${label}</span></a></small>`;
 };
 
 const renderAiSetupChip = (context: WizardViewContext, tone: AiSetupChipTone, text: string, options: { icon?: IconName; tooltip?: string | null } = {}): string => {

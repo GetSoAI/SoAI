@@ -2,18 +2,16 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    :is(.status-line, .box-status-line) {
+    .status-line {
         position: absolute;
         bottom: 0;
         inset-inline-start: 0;
         inset-inline-end: 0;
         height: 3px;
-    }
-    .status-line {
         border-radius: 0 0 var(--border-radius) var(--border-radius);
     }
 
-    :is(.status-success, .status-info, .status-warning, .status-error, .status-neutral) :is(.status-line, .box-status-line) {
+    :is(.status-success, .status-info, .status-warning, .status-error, .status-neutral) .status-line {
         background-color: var(--status-color);
         box-shadow: 0 0 8px var(--status-shadow-color);
     }

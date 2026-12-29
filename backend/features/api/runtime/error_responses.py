@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+
 from fastapi.responses import JSONResponse
 
 from core.errors.exception_logging import log_exception, log_handled_exception
@@ -46,6 +48,8 @@ async def handle_publish_error(
     operation: str,
     is_soai_error: bool,
     logger_instance: LoggerProtocol,
+    *,
+    settle_task: Callable[[str, Exception], Awaitable[None]] | None = None,
 ) -> JSONResponse:
     error_code = 503 if is_soai_error else 500
     error_message = (
@@ -54,13 +58,16 @@ async def handle_publish_error(
         else "Internal error publishing inference event."
     )
     try:
-        await finalize(
-            registry,
-            task_id,
-            TaskStatus.FAILED,
-            error_code=error_code,
-            error_message=error_message,
-        )
+        if settle_task is not None:
+            await settle_task(task_id, exception)
+        else:
+            await finalize(
+                registry,
+                task_id,
+                TaskStatus.FAILED,
+                error_code=error_code,
+                error_message=error_message,
+            )
     except RECOVERABLE_EXCEPTIONS as fail_exception:
         log_handled_exception(
             logger_instance,

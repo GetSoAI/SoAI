@@ -20,7 +20,7 @@
         background: var(--glass-surface-darker);
         text-align: start;
         cursor: pointer;
-        transition: box-shadow var(--transition-fast);
+        transition: var(--transition-interactive-full);
     }
 
     .chat-inline-media-card__excerpt--clickable:hover {
@@ -61,7 +61,7 @@
 
     .chat-inline-media-card__error-message {
         font-size: calc(var(--font-size-sm) * var(--chat-text-scale));
-        color: var(--status-red);
+        color: var(--status-error-text);
         line-height: 1.4;
         white-space: pre-wrap;
         word-break: break-word;

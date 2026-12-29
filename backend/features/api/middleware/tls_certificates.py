@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from cryptography import x509
@@ -26,12 +27,20 @@ from core.security.tls_policy import resolve_auto_tls_certificate_paths
 from core.timing.formatting import utc_now
 
 __all__ = (
+    "CertificateExpiry",
     "ensure_auto_certificate",
+    "read_certificate_expiry",
     "validate_user_certificate",
 )
 
 LOGGER_NAME = "SoAI.features.api.tls_certificates"
 OPERATION_API_MIDDLEWARE_TLS_ENSURE_PRIVATE_DIR = "api_middleware.tls.ensure_private_dir"
+
+
+@dataclass(frozen=True, slots=True)
+class CertificateExpiry:
+    fingerprint: str
+    expires_at_ms: int
 
 
 def _is_pem_private_key_encrypted(key_data: bytes) -> bool:
@@ -118,12 +127,20 @@ def _certificate_not_after(certificate: x509.Certificate) -> datetime:
     return certificate.not_valid_after_utc
 
 
+def read_certificate_expiry(cert_path: str) -> CertificateExpiry:
+    certificate = _load_pem_certificate(cert_path)
+    return CertificateExpiry(
+        fingerprint=certificate.fingerprint(hashes.SHA256()).hex(),
+        expires_at_ms=int(_certificate_not_after(certificate).timestamp() * 1000),
+    )
+
+
 def _generate_self_signed_certificate(
     cert_path: str,
     key_path: str,
     validity_days: int = _CERT_VALIDITY_DAYS,
 ) -> None:
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
     subject = x509.Name(
         [
             x509.NameAttribute(NameOID.COMMON_NAME, "SoAI Local Service"),

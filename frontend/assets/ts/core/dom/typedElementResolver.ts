@@ -2,52 +2,18 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { dom } from '@core/dom/dom.ts';
-import { narrowButton, narrowHTMLElement, narrowInput, narrowSelect, narrowTextarea, optionalAnchor, optionalButton, optionalHTMLElement, optionalImage, optionalInput, optionalSelect, optionalTextarea } from '@core/dom/narrowElement.ts';
+import { narrowButton, narrowHTMLElement, narrowInput, narrowSelect, narrowTextarea, optionalButton, optionalHTMLElement, optionalInput } from '@core/dom/narrowElement.ts';
 import type { DOMQueryRoot } from '@core/dom/types.ts';
 
 interface RequiredElementHost {
     requireElement: (selector: string, context?: Element) => Element;
 }
 
-interface OptionalElementHost {
-    optionalElement: (selector: string, context?: Element) => Element | null;
-}
-
 const requireElementFromHost = (host: RequiredElementHost, selector: string, context?: Element): Element => (context ? host.requireElement(selector, context) : host.requireElement(selector));
-
-const optionalElementFromHost = (host: OptionalElementHost, selector: string, context?: Element): Element | null => (context ? host.optionalElement(selector, context) : host.optionalElement(selector));
-
-const requireResolvedHTMLElement = (host: RequiredElementHost, selector: string, label: string, context?: Element): HTMLElement => narrowHTMLElement(requireElementFromHost(host, selector, context), label);
 
 const requireResolvedButton = (host: RequiredElementHost, selector: string, label: string, context?: Element): HTMLButtonElement => narrowButton(requireElementFromHost(host, selector, context), label);
 
-const requireResolvedInput = (host: RequiredElementHost, selector: string, label: string, context?: Element): HTMLInputElement => narrowInput(requireElementFromHost(host, selector, context), label);
-
 const requireResolvedSelect = (host: RequiredElementHost, selector: string, label: string, context?: Element): HTMLSelectElement => narrowSelect(requireElementFromHost(host, selector, context), label);
-
-const requireResolvedTextarea = (host: RequiredElementHost, selector: string, label: string, context?: Element): HTMLTextAreaElement => narrowTextarea(requireElementFromHost(host, selector, context), label);
-
-const requireResolvedCheckbox = (host: RequiredElementHost, selector: string, label: string, context?: Element): HTMLInputElement => {
-    const input = requireResolvedInput(host, selector, label, context);
-    if (input.type !== 'checkbox') {
-        throw new TypeError(`${label} must be a checkbox input`);
-    }
-    return input;
-};
-
-const optionalResolvedHTMLElement = (host: OptionalElementHost, selector: string, label: string, context?: Element): HTMLElement | null => optionalHTMLElement(optionalElementFromHost(host, selector, context), label);
-
-const optionalResolvedButton = (host: OptionalElementHost, selector: string, label: string, context?: Element): HTMLButtonElement | null => optionalButton(optionalElementFromHost(host, selector, context), label);
-
-const optionalResolvedInput = (host: OptionalElementHost, selector: string, label: string, context?: Element): HTMLInputElement | null => optionalInput(optionalElementFromHost(host, selector, context), label);
-
-const optionalResolvedSelect = (host: OptionalElementHost, selector: string, label: string, context?: Element): HTMLSelectElement | null => optionalSelect(optionalElementFromHost(host, selector, context), label);
-
-const optionalResolvedTextarea = (host: OptionalElementHost, selector: string, label: string, context?: Element): HTMLTextAreaElement | null => optionalTextarea(optionalElementFromHost(host, selector, context), label);
-
-const optionalResolvedAnchor = (host: OptionalElementHost, selector: string, label: string, context?: Element): HTMLAnchorElement | null => optionalAnchor(optionalElementFromHost(host, selector, context), label);
-
-const optionalResolvedImage = (host: OptionalElementHost, selector: string, label: string, context?: Element): HTMLImageElement | null => optionalImage(optionalElementFromHost(host, selector, context), label);
 
 const optionalRootHTMLElement = (root: DOMQueryRoot, selector: string, label: string): HTMLElement | null => optionalHTMLElement(dom.resolve(selector, root), label);
 
@@ -111,4 +77,4 @@ const resolveTextareaList = (selector: string, root: DOMQueryRoot, label: string
     return elements;
 };
 
-export { optionalResolvedAnchor, optionalResolvedButton, optionalResolvedHTMLElement, optionalResolvedImage, optionalResolvedInput, optionalResolvedSelect, optionalResolvedTextarea, optionalRootButton, optionalRootHTMLElement, optionalRootInput, requireElementFromHost, requireResolvedButton, requireResolvedCheckbox, requireResolvedHTMLElement, requireResolvedInput, requireResolvedSelect, requireResolvedTextarea, requireRootButton, requireRootHTMLElement, requireRootInput, resolveButtonList, resolveHTMLElementList, resolveInputList, resolveTextareaList };
+export { optionalRootButton, optionalRootHTMLElement, optionalRootInput, requireElementFromHost, requireResolvedButton, requireResolvedSelect, requireRootButton, requireRootHTMLElement, requireRootInput, resolveButtonList, resolveHTMLElementList, resolveInputList, resolveTextareaList };

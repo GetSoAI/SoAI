@@ -6,7 +6,7 @@ from __future__ import annotations
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 from types import MappingProxyType
 
 from core.concurrency.deadlines import MonotonicDeadline
@@ -14,6 +14,7 @@ from core.types.json import JSONValue
 
 __all__ = (
     "ExecutionBudget",
+    "ExecutionBudgetPhase",
     "ExecutionBudgetSource",
     "ExecutionLimit",
     "earliest_execution_budget",
@@ -24,6 +25,12 @@ __all__ = (
 class ExecutionBudgetSource(StrEnum):
     CALLER_REQUEST = "caller_request"
     PLUGIN_HEALTH = "plugin_health"
+
+
+class ExecutionBudgetPhase(IntEnum):
+    BACKEND_STATUS = 0
+    BACKEND_START = 1
+    INFERENCE = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +62,7 @@ class ExecutionBudget:
     generation: int = 0
     caller_deadline: MonotonicDeadline | None = None
     caller_seconds: float | None = None
+    phase: ExecutionBudgetPhase = ExecutionBudgetPhase.INFERENCE
 
     @classmethod
     def start(
@@ -64,6 +72,7 @@ class ExecutionBudget:
         health_check_config: Mapping[str, JSONValue] | None = None,
         generation: int = 0,
         previous: ExecutionBudget | None = None,
+        phase: ExecutionBudgetPhase = ExecutionBudgetPhase.INFERENCE,
     ) -> ExecutionBudget:
         started_monotonic = time.monotonic()
         caller_seconds = previous.caller_seconds if previous is not None else limit.caller_seconds
@@ -93,6 +102,7 @@ class ExecutionBudget:
             generation,
             caller_deadline,
             caller_seconds,
+            phase,
         )
 
     @property
@@ -107,6 +117,8 @@ def earliest_execution_budget(
         return current if incoming is None else incoming
     if current.generation != incoming.generation:
         return current if current.generation > incoming.generation else incoming
+    if current.phase != incoming.phase:
+        return current if current.phase > incoming.phase else incoming
     current_deadline = current.deadline.deadline_monotonic
     incoming_deadline = incoming.deadline.deadline_monotonic
     if current_deadline != incoming_deadline:

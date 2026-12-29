@@ -5,10 +5,11 @@ import { dynamicThreshold } from '@core/syntaxhighlighter/scoring/public.ts';
 import { detectShebangLanguage } from '@core/syntaxhighlighter/shebang.ts';
 import { i18n } from '@core/i18n/index.ts';
 import type { SyntaxHighlighterLanguagesTranslationKey } from '@core/i18n/translationkeys/syntaxhighlighter/languages.generated.ts';
-import type { GrammarRule, LanguageDefinition, LanguageMetadata } from '@core/syntaxhighlighter/types.ts';
+import type { GrammarRule, LanguageDefinition } from '@core/syntaxhighlighter/types.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
-import { isArray } from '@core/typeGuards.ts';
+import { isArray, isString } from '@core/typeGuards.ts';
 import { LANGUAGE_BY_ALIAS, LANGUAGE_BY_ID, LANGUAGE_DEFINITIONS } from '@core/syntaxhighlighter/state.ts';
+import { isSvgCodeSource } from '@core/richtextrenderer/svgCodeSource.ts';
 
 const normalizeLanguageId = (language: JsonValue | null | undefined): string | null => {
     if (!language) {
@@ -108,11 +109,21 @@ const buildSyntaxHighlighterLanguageTranslations = (): Record<SyntaxHighlighterL
         'syntaxHighlighter.languages.rust': i18n.t('syntaxHighlighter.languages.rust'),
         'syntaxHighlighter.languages.shell': i18n.t('syntaxHighlighter.languages.shell'),
         'syntaxHighlighter.languages.sql': i18n.t('syntaxHighlighter.languages.sql'),
+        'syntaxHighlighter.languages.svg': i18n.t('syntaxHighlighter.languages.svg'),
         'syntaxHighlighter.languages.swift': i18n.t('syntaxHighlighter.languages.swift'),
         'syntaxHighlighter.languages.typescript': i18n.t('syntaxHighlighter.languages.typescript'),
         'syntaxHighlighter.languages.xml': i18n.t('syntaxHighlighter.languages.xml'),
         'syntaxHighlighter.languages.yaml': i18n.t('syntaxHighlighter.languages.yaml')
     };
+};
+
+const resolveCodeBlockLanguageLabel = (content: string, language: string | undefined): string => resolvePreviewLanguageLabel(isSvgCodeSource(content), language);
+
+const resolvePreviewLanguageLabel = (svgPreview: boolean, language: string | undefined): string => {
+    if (svgPreview) return i18n.t('syntaxHighlighter.languages.svg');
+    const definition = getLanguageDefinition(language);
+    if (!definition) throw new Error('Code block language definition is missing');
+    return definition.id === 'plaintext' ? i18n.t('common.placeholders.plainTextCodeBlockLanguage') : resolveLanguageLabel(definition);
 };
 
 const resolveGrammar = (definition: LanguageDefinition | null, visited: Set<string> = new Set<string>()): GrammarRule[] => {
@@ -203,12 +214,15 @@ const resolvePresentedLanguage = (content: string, language: JsonValue | null | 
     return detectDiffLanguage(content);
 };
 
-const listLanguages = (): LanguageMetadata[] => {
-    return LANGUAGE_DEFINITIONS.filter((definition) => definition.id !== 'plaintext').map((definition) => ({
-        id: definition.id,
-        label: resolveLanguageLabel(definition),
-        aliases: isArray(definition.aliases) ? [...definition.aliases] : []
-    }));
+const prepareCodeBlock = (content: JsonValue | undefined, language: JsonValue | undefined, codeRecognitionEnabled: boolean, allowHtmlPreview: boolean) => {
+    const text = isString(content) ? content.replace(/\r\n/g, '\n') : '';
+    const presentedLanguage = resolvePresentedLanguage(text, language, codeRecognitionEnabled);
+    const definition = getLanguageDefinition(presentedLanguage) ?? getLanguageDefinition('plaintext');
+    if (!definition) throw new Error('Syntax highlighter plaintext language definition is missing');
+    const svgPreview = isSvgCodeSource(text);
+    const htmlPreview = !svgPreview && allowHtmlPreview;
+    const languageLabel = resolvePreviewLanguageLabel(svgPreview, htmlPreview ? 'html' : definition.id);
+    return { text, defId: definition.id, grammar: resolveGrammar(definition), svgPreview, htmlPreview, languageLabel, isPlainText: definition.id === 'plaintext' };
 };
 
-export { buildSyntaxHighlighterLanguageTranslations, detectLanguage, getLanguageDefinition, listLanguages, normalizeLanguageId, resolveGrammar, resolveLanguageLabel, resolvePresentedLanguage };
+export { prepareCodeBlock, buildSyntaxHighlighterLanguageTranslations, detectLanguage, getLanguageDefinition, normalizeLanguageId, resolveGrammar, resolveLanguageLabel, resolveCodeBlockLanguageLabel, resolvePresentedLanguage };

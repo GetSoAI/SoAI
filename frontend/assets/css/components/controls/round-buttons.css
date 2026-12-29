@@ -2,11 +2,25 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
+    .ui-collection-card__action-bar > .round-action-menu {
+        position: absolute;
+        inset-block-start: calc(var(--control-round-button-inset) + var(--control-round-button-size) + var(--control-round-button-gap));
+        inset-inline-end: var(--control-round-button-inset);
+        z-index: var(--z-raised);
+    }
+
+    @property --ui-round-button-lit {
+        syntax: '<color>';
+        inherits: true;
+        initial-value: transparent;
+    }
+
     .ui-round-button {
-        --ui-round-button-surface: var(--glass-surface-strong);
-        --ui-round-button-surface-hover: var(--glass-surface-hover-strong);
-        --ui-round-button-border-color: color-mix(in srgb, var(--ui-round-button-surface) 20%, var(--border-color) 80%);
-        --ui-round-button-color: var(--control-round-button-foreground);
+        --ui-round-button-surface: var(--control-round-button-neutral-bg);
+        --ui-round-button-lit: var(--ui-round-button-surface);
+        --ui-round-button-color: var(--control-round-button-ink);
+        --ui-round-button-shade: 88%;
+        --control-gel-color: color-mix(in srgb, var(--ui-round-button-lit) var(--ui-round-button-shade), var(--color-black));
         position: absolute;
         z-index: var(--z-raised);
         display: inline-grid;
@@ -14,20 +28,17 @@
         width: var(--control-round-button-size);
         height: var(--control-round-button-size);
         padding: 0;
-        background: var(--ui-round-button-surface);
-        -webkit-backdrop-filter: var(--glass-blur-base);
-        backdrop-filter: var(--glass-blur-base);
-        border: var(--border-width-1) solid color-mix(in srgb, var(--ui-round-button-border-color) var(--control-button-border-strength), transparent);
+        background: var(--control-gel-background);
+        background-clip: padding-box;
+        border: var(--border-width-1) solid color-mix(in srgb, var(--ui-round-button-surface) var(--control-button-border-strength), transparent);
         border-radius: var(--border-radius);
         color: var(--ui-round-button-color);
-        box-shadow: var(--glass-shadow-base);
+        box-shadow: var(--control-button-shadow);
         font-size: 0;
         line-height: 0;
         transition:
-            background-color var(--transition-fast),
-            border-color var(--transition-fast),
-            color var(--transition-fast),
-            box-shadow var(--transition-fast);
+            --ui-round-button-lit var(--transition-fast),
+            color var(--transition-fast);
         overflow: visible;
         flex-shrink: 0;
     }
@@ -47,21 +58,29 @@
         stroke: currentColor;
         fill: none;
         stroke-width: 1.6;
+        filter: drop-shadow(0 -0.5px 0 color-mix(in srgb, var(--ui-round-button-surface) 25%, var(--color-black)));
     }
 
-    :is(.ui-round-button, .ui-corner-badge, .remove-file-btn) svg :is(path, circle, ellipse, line, polyline, polygon, rect) {
+    :is(.ui-round-button, .ui-corner-badge) svg :is(path, circle, ellipse, line, polyline, polygon, rect) {
         vector-effect: non-scaling-stroke;
         stroke-width: var(--control-round-button-icon-stroke);
     }
 
+    .ui-round-button:is(:disabled, [aria-disabled='true']) {
+        --ui-round-button-lit: color-mix(in srgb, var(--ui-round-button-surface) 35%, var(--control-round-button-neutral-bg));
+    }
+
     .ui-round-button:hover:not(:disabled, [aria-disabled='true']) {
-        background: var(--ui-round-button-surface-hover);
-        border-color: color-mix(in srgb, var(--ui-round-button-border-color) var(--control-button-border-strength), transparent);
+        --ui-round-button-lit: color-mix(in srgb, var(--ui-round-button-surface) var(--hover-layer-moderate-base), var(--hover-layer-mix-base) var(--hover-layer-moderate));
+    }
+
+    .ui-round-button:active:not(:disabled, [aria-disabled='true']) {
+        --ui-round-button-lit: color-mix(in srgb, var(--ui-round-button-surface) 82%, var(--color-black));
     }
 
     .ui-collection-card__action-bar > .ui-round-button:first-child {
-        top: 7px;
-        inset-inline-end: 7px;
+        top: var(--control-round-button-inset);
+        inset-inline-end: var(--control-round-button-inset);
     }
 
     .ui-round-button.ui-round-button--inline {
@@ -70,16 +89,11 @@
         inset: auto;
     }
 
-    :where(.ui-round-button--delete, .ui-round-button--edit, .ui-round-button--copy, .ui-round-button--update, .ui-round-button--clone, .ui-round-button--run-now, .ui-round-button--success, .ui-round-button--settings, .ui-round-button--neutral, .ui-round-button--violet, .ui-round-button--alert, .ui-round-button--stop) {
-        --ui-round-button-color: var(--control-round-button-foreground);
-    }
-
     .ui-round-button--delete {
-        top: 7px;
-        inset-inline-end: 7px;
-
         --ui-round-button-surface: var(--control-round-button-danger-bg);
-        --ui-round-button-surface-hover: var(--control-round-button-danger-bg-hover);
+        --ui-round-button-shade: var(--control-gel-badge-shade);
+        top: var(--control-round-button-inset);
+        inset-inline-end: var(--control-round-button-inset);
     }
 
     .ui-round-button--delete.ui-round-button:empty::after {
@@ -92,21 +106,16 @@
 
     .ui-round-button--edit {
         top: 30px;
-        inset-inline-end: 7px;
-
-        --ui-round-button-surface: var(--control-round-button-neutral-bg);
-        --ui-round-button-surface-hover: var(--control-round-button-neutral-bg-hover);
+        inset-inline-end: var(--control-round-button-inset);
     }
 
     .ui-round-button--copy,
     .ui-round-button--update {
         --ui-round-button-surface: var(--control-round-button-primary-bg);
-        --ui-round-button-surface-hover: var(--control-round-button-primary-bg-hover);
     }
 
     .ui-round-button--violet {
         --ui-round-button-surface: var(--control-round-button-violet-bg);
-        --ui-round-button-surface-hover: var(--control-round-button-violet-bg-hover);
     }
 
     .ui-round-button--copy svg,
@@ -149,48 +158,34 @@
 
     .ui-round-button--clone {
         top: 53px;
-        inset-inline-end: 7px;
+        inset-inline-end: var(--control-round-button-inset);
 
         --ui-round-button-surface: var(--control-round-button-warning-bg);
-        --ui-round-button-surface-hover: var(--control-round-button-warning-bg-hover);
     }
 
     .ui-round-button--run-now {
         top: 53px;
-        inset-inline-end: 7px;
+        inset-inline-end: var(--control-round-button-inset);
 
         --ui-round-button-surface: var(--control-round-button-success-bg);
-        --ui-round-button-surface-hover: var(--control-round-button-success-bg-hover);
     }
 
     .ui-round-button--alert {
         --ui-round-button-surface: var(--control-round-button-warning-bg);
-        --ui-round-button-surface-hover: var(--control-round-button-warning-bg-hover);
     }
 
     .ui-round-button--success {
         --ui-round-button-surface: var(--control-round-button-success-bg);
-        --ui-round-button-surface-hover: var(--control-round-button-success-bg-hover);
     }
 
     .ui-round-button--stop {
         --ui-round-button-surface: var(--control-round-button-danger-bg);
-        --ui-round-button-surface-hover: var(--control-round-button-danger-bg-hover);
+        --ui-round-button-shade: var(--control-gel-badge-shade);
     }
 
     .ui-round-button--stop:not(.ui-round-button--inline) {
         top: 30px;
-        inset-inline-end: 7px;
-    }
-
-    .ui-round-button--settings {
-        --ui-round-button-surface: var(--control-round-button-neutral-bg);
-        --ui-round-button-surface-hover: var(--control-round-button-neutral-bg-hover);
-    }
-
-    .ui-round-button--neutral {
-        --ui-round-button-surface: var(--control-round-button-neutral-bg);
-        --ui-round-button-surface-hover: var(--control-round-button-neutral-bg-hover);
+        inset-inline-end: var(--control-round-button-inset);
     }
 
     .ui-round-button--settings:not(.ui-round-button--inline),
@@ -203,16 +198,15 @@
     .virtual-model .ui-collection-card__action-bar > .ui-round-button--settings.ui-round-button {
         position: absolute;
         top: 30px;
-        inset-inline-end: 7px;
+        inset-inline-end: var(--control-round-button-inset);
         z-index: var(--z-raised);
 
-        --ui-round-button-surface: var(--control-round-button-modal-close-bg);
-        --ui-round-button-surface-hover: var(--control-round-button-modal-close-bg-hover);
+        --ui-round-button-surface: var(--control-round-button-close-bg);
     }
 
+    .ui-round-button--dark,
     .ui-round-button--modal-close {
-        --ui-round-button-surface: var(--control-round-button-modal-close-bg);
-        --ui-round-button-surface-hover: var(--control-round-button-modal-close-bg-hover);
+        --ui-round-button-surface: var(--control-round-button-close-bg);
         position: relative;
         inset: auto;
         z-index: var(--z-base);
@@ -222,7 +216,6 @@
         position: relative;
         inset: auto;
         z-index: var(--z-base);
-        box-shadow: none;
         overflow: hidden;
     }
 

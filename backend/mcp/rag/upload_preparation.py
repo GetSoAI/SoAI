@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 from core.config.upload_limits import UploadLimitType, resolve_upload_limit_bytes
 from core.errors.exceptions import ValidationError
 from core.files.rag_document_identity import normalize_rag_file_type
+from core.rag.config_materialization import normalize_stored_rag_config, project_rag_config_record
+from core.rag.config_values import resolve_rag_config_defaults
 from mcp.rag.configuration import validate_chunking_params
 from mcp.rag.embedding_model import prepare_ingest_context
 
@@ -40,12 +42,27 @@ async def prepare_document_upload(
     conv_id: str,
     user_id: int,
     file_type: str,
-    chunk_size: int,
-    chunk_overlap: int,
+    chunk_size: int | None,
+    chunk_overlap: int | None,
     embedding_model: str | None,
-    chunking_strategy: str,
+    chunking_strategy: str | None,
 ) -> PreparedDocumentUpload:
     normalized_file_type = normalize_rag_file_type(file_type)
+    if chunk_size is None or chunk_overlap is None or chunking_strategy is None:
+        conv_id = await rag_service.resolve_conv_id_for_user(conv_id, user_id)
+        stored = await rag_service.database_files.get_rag_config(conv_id)
+        defaults = resolve_rag_config_defaults(rag_service.config)
+        chunking = normalize_stored_rag_config(
+            defaults,
+            project_rag_config_record(stored) if stored is not None else None,
+            default_embedding_model=defaults.embedding_model,
+        ).chunking
+        if chunk_size is None:
+            chunk_size = chunking.chunk_size
+        if chunk_overlap is None:
+            chunk_overlap = chunking.chunk_overlap
+        if chunking_strategy is None:
+            chunking_strategy = chunking.strategy
     validate_chunking_params(
         rag_service,
         chunk_size,

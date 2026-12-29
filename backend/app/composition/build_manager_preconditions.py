@@ -234,6 +234,10 @@ def build_manager_preconditions(
         ),
         database_knowledge_prompt_state=database_knowledge_prompt_state,
         database_tasks=database_tasks,
+        database_image_execution=require_initialized(
+            database_services.image_execution,
+            message="Image execution repository must be initialized before managers are built.",
+        ),
         database_mcp=database_mcp,
         database_memory=database_memory,
         database_agent_event_sequences=database_agent_event_sequences,

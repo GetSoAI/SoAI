@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
-import { decodeLicensingCapabilities, decodeLicensingOperation, DEPLOYMENT_PRODUCTS, ENTITLEMENT_TYPES, PRODUCT_SCOPES, requireClosedString, requireLicensingTimestamp, type DeploymentEnvironment, type DeploymentProduct, type LicensedProductScope, type LicensingCapability, type LicensingEntitlementType, type LicensingOperationSummary, type LicensingValidationMode } from '@core/api/contracts/licensingEntitlementContracts.ts';
+import { decodeLicensingCapabilities, decodeLicensingOperation, DEPLOYMENT_PRODUCTS, ENTITLEMENT_TYPES, PRODUCT_SCOPES, requireClosedString, requireLicensingTimestamp, type DeploymentEnvironment, type DeploymentProduct, type LicensedProductScope, type LicensingCapability, type LicensingEntitlementType, type LicensingOperationSummary, type LicensingValidationMode, requireString, nullableLicensingTimestamp } from '@core/api/contracts/licensingEntitlementContracts.ts';
 import type { WizardDeclaration, WizardEdition } from '@core/api/contracts/wizardLicensingContracts.ts';
 import { requireLicensingState, type LicensingState } from '@core/licensing/licensingState.ts';
 import { readRequiredNonNegativeIntegerValue } from '@core/types/payloadNumberReaders.ts';
@@ -52,14 +52,8 @@ interface LicensingSettingsStatus {
     entitlement: LicensingAdministrativeEntitlement | null;
 }
 
-const stringValue = (value: LicensingPayloadValue, label: string): string => {
-    if (typeof value !== 'string' || !value.trim()) throw new TypeError(`${label} must be a non-empty string.`);
-    return value;
-};
-
 const integerValue = (value: LicensingPayloadValue, label: string): number => readRequiredNonNegativeIntegerValue(value, label);
 const nullableInteger = (value: LicensingPayloadValue, label: string): number | null => (value === null ? null : integerValue(value, label));
-const nullableTimestamp = (value: LicensingPayloadValue, label: string): string | null => (value === null ? null : requireLicensingTimestamp(value, label));
 
 const validationMode = (value: LicensingPayloadValue): LicensingValidationMode => {
     if (value !== 'term_fixed' && value !== 'local_only') throw new TypeError('Licensing validation mode is invalid.');
@@ -80,10 +74,10 @@ const decodeAdministrativeEntitlement = (value: LicensingPayloadValue): Licensin
     const entitlementType = requireClosedString(record['entitlement_type'], ENTITLEMENT_TYPES, 'Licensing entitlement type');
     const resolvedValidationMode = validationMode(record['validation_mode']);
     const expectedPerpetual = entitlementType === 'personal_os_perpetual' || entitlementType === 'commercial_full_perpetual';
-    const termStartsAt = nullableTimestamp(record['term_starts_at'], 'Licensing term start');
-    const termEndsAt = nullableTimestamp(record['term_ends_at'], 'Licensing term end');
-    const continuityStartsAt = nullableTimestamp(record['continuity_starts_at'], 'Licensing continuity start');
-    const continuityEndsAt = nullableTimestamp(record['continuity_ends_at'], 'Licensing continuity end');
+    const termStartsAt = nullableLicensingTimestamp(record['term_starts_at'], 'Licensing term start');
+    const termEndsAt = nullableLicensingTimestamp(record['term_ends_at'], 'Licensing term end');
+    const continuityStartsAt = nullableLicensingTimestamp(record['continuity_starts_at'], 'Licensing continuity start');
+    const continuityEndsAt = nullableLicensingTimestamp(record['continuity_ends_at'], 'Licensing continuity end');
     const hasTerm = termStartsAt !== null && termEndsAt !== null;
     const hasContinuity = continuityStartsAt !== null && continuityEndsAt !== null;
     const expectedMode = entitlementType === 'organization_evaluation' || expectedPerpetual ? 'local_only' : 'term_fixed';
@@ -117,7 +111,7 @@ const decodeAdministrativeEntitlement = (value: LicensingPayloadValue): Licensin
         deploymentProduct,
         validationMode: resolvedValidationMode,
         licensedCapabilities,
-        deploymentId: stringValue(record['deployment_id'], 'Licensing deployment identity'),
+        deploymentId: requireString(record['deployment_id'], 'Licensing deployment identity'),
         entitlementGeneration,
         deploymentEnvironment: resolvedEnvironment,
         allowedPersonalDeployments,
@@ -143,7 +137,7 @@ const decodeLicensingSettingsStatus = (value: ApiResponsePayload): LicensingSett
     if (typeof record['product_access_required'] !== 'boolean') throw new TypeError('Licensing product-access requirement is invalid.');
     const declaration = record['declaration'];
     if (declaration !== null && declaration !== 'personal' && declaration !== 'organization_commercial') throw new TypeError('Licensing declaration is invalid.');
-    const fingerprint = stringValue(record['license_fingerprint'], 'Licensing fingerprint');
+    const fingerprint = requireString(record['license_fingerprint'], 'Licensing fingerprint');
     if (!/^sha256:[a-f0-9]{64}$/.test(fingerprint)) throw new TypeError('Licensing fingerprint is invalid.');
     return {
         schemaVersion: 1,
@@ -154,10 +148,10 @@ const decodeLicensingSettingsStatus = (value: ApiResponsePayload): LicensingSett
         declaration,
         productAccessRequired: record['product_access_required'],
         declarationEffectiveAtMs: nullableInteger(record['declaration_effective_at_ms'], 'Licensing declaration effective time'),
-        personalAttestationRevision: stringValue(record['personal_attestation_revision'], 'Licensing personal attestation revision'),
-        personalAttestationText: stringValue(record['personal_attestation_text'], 'Licensing personal attestation text'),
+        personalAttestationRevision: requireString(record['personal_attestation_revision'], 'Licensing personal attestation revision'),
+        personalAttestationText: requireString(record['personal_attestation_text'], 'Licensing personal attestation text'),
         personalAttestationConfirmedAtMs: nullableInteger(record['personal_attestation_confirmed_at_ms'], 'Licensing personal attestation confirmation time'),
-        licenseDocumentName: stringValue(record['license_document_name'], 'Licensing document name'),
+        licenseDocumentName: requireString(record['license_document_name'], 'Licensing document name'),
         licenseFingerprint: fingerprint,
         licenseAcceptedAtMs: nullableInteger(record['license_accepted_at_ms'], 'Licensing acceptance time'),
         operation: decodeLicensingOperation(record['operation'], 'Licensing operation'),
@@ -166,4 +160,4 @@ const decodeLicensingSettingsStatus = (value: ApiResponsePayload): LicensingSett
 };
 
 export { decodeLicensingSettingsStatus };
-export type { LicensingAdministrativeEntitlement, LicensingSettingsStatus, LicensingState };
+export type { LicensingAdministrativeEntitlement, LicensingSettingsStatus };

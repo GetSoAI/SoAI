@@ -25,6 +25,7 @@ interface StreamActionOptions {
 interface StreamCommandOptions {
     handlers: StreamActionHandlers;
     operation?: OperationMeta | null;
+    runId?: string;
 }
 
 interface OperationMeta {
@@ -38,23 +39,18 @@ interface OperationMeta {
     modelName?: string | null | undefined;
     quantization?: string | null | undefined;
     cancelable?: boolean | undefined;
+    runId?: string | undefined;
 }
 
 interface DownloadParameters {
     wizard?: { previousTaskId: string | null };
+    runId?: string;
     plugin?: string;
     modelId?: string;
     universalId?: string;
     quantization?: string;
     displayName?: string;
     modelName?: string;
-}
-
-interface DownloadPayload {
-    universalId?: string | undefined;
-    plugin?: string | undefined;
-    modelId?: string | undefined;
-    quantization?: string | undefined;
 }
 
 interface RunStreamOptions {
@@ -81,4 +77,4 @@ interface ApiInterface {
     };
 }
 
-export type { ApiInterface, DownloadParameters, DownloadPayload, OperationMeta, RunStreamOptions, SearchOptions, StreamActionOptions, StreamCommandOptions, StreamManagerInterface };
+export type { ApiInterface, DownloadParameters, OperationMeta, RunStreamOptions, SearchOptions, StreamActionOptions, StreamCommandOptions, StreamManagerInterface };

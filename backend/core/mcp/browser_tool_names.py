@@ -3,11 +3,16 @@
 
 from __future__ import annotations
 
-__all__ = ()
+__all__ = (
+    "BROWSER_RESEARCH_TOOLS",
+    "BROWSER_UTILITY_MCP_TOOLS",
+    "PLAN_MODE_BROWSER_UTILITY_MCP_TOOLS",
+)
+
+BROWSER_RESEARCH_TOOLS = ("browser_navigate", "browser_snapshot")
 
 BROWSER_UTILITY_MCP_TOOLS: tuple[str, ...] = (
-    "browser_navigate",
-    "browser_snapshot",
+    *BROWSER_RESEARCH_TOOLS,
     "browser_click",
     "browser_hover",
     "browser_type",
@@ -33,8 +38,7 @@ BROWSER_UTILITY_MCP_TOOLS: tuple[str, ...] = (
 )
 
 PLAN_MODE_BROWSER_UTILITY_MCP_TOOLS: tuple[str, ...] = (
-    "browser_navigate",
-    "browser_snapshot",
+    *BROWSER_RESEARCH_TOOLS,
     "browser_click",
     "browser_hover",
     "browser_type",

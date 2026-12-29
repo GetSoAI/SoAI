@@ -29,25 +29,6 @@ const readPayloadDottedPathValue = <T>(value: T, path: string): JsonValue | unde
     return current;
 };
 
-const readJsonObjectDottedPathValueOrDefault = <T, TDefault>(value: T, path: string, defaultValue: TDefault, label: string): JsonValue | TDefault => {
-    const segments = path.split('.').filter((segment) => segment.length > 0);
-    let current: JsonValue | undefined = isJsonValue(value) ? value : undefined;
-    for (const segment of segments) {
-        if (current === null || current === undefined) {
-            return defaultValue;
-        }
-        if (!isJsonObject(current)) {
-            throw new TypeError(`${label} "${path}" expects an object at "${segment}", got ${typeof current}`);
-        }
-        const next = current[segment];
-        if (next === undefined) {
-            return defaultValue;
-        }
-        current = next;
-    }
-    return current === null || current === undefined ? defaultValue : current;
-};
-
 const readJsonObjectDottedPathValue = <T>(value: T, path: string): JsonValue | undefined => {
     const segments = path.split('.').filter((segment) => segment.length > 0);
     let current: JsonValue | undefined = isJsonValue(value) ? value : undefined;
@@ -63,4 +44,4 @@ const readJsonObjectDottedPathValue = <T>(value: T, path: string): JsonValue | u
     return current;
 };
 
-export { readJsonObjectDottedPathValue, readJsonObjectDottedPathValueOrDefault, readPayloadDottedPathValue, readPayloadPathValue };
+export { readJsonObjectDottedPathValue, readPayloadDottedPathValue, readPayloadPathValue };

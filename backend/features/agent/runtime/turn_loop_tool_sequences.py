@@ -23,10 +23,10 @@ from features.agent.runtime.turn_loop_inference_success import (
 
 if TYPE_CHECKING:
     from core.agent.turn_state_writer import TurnStateWriter
-    from core.types.json import JSONDict
-    from features.api.runtime.preview_contract_output_validation import (
+    from core.preview_contract.preview_contract import (
         PreviewContractOutputValidationResult,
     )
+    from core.types.json import JSONDict
 
 __all__ = (
     "TurnLoopToolSequenceState",
@@ -213,7 +213,7 @@ async def resolve_turn_loop_tool_calls(
         | None
     ) = None,
 ) -> tuple[str | None, PreviewContractOutputValidationResult | None, list[JSONDict]]:
-    if not assistant_output_published:
+    if not assistant_output_published and not resolved_tool_calls:
         resolved_assistant_text, preview_contract_validation = (
             await resolve_preview_validated_assistant_text(
                 final_payload=final_payload,

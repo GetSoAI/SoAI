@@ -12,10 +12,11 @@ export const requireWizardUi = (dependencies: { requireHTMLElement: (selector: s
     const progressText = dependencies.requireHTMLElement('.wizard-progress .wizard-progress-text', root);
     const navBackButton = narrowButton(dependencies.requireHTMLElement('#wizard-back', root), 'Wizard back button');
     const navNextButton = narrowButton(dependencies.requireHTMLElement('#wizard-next', root), 'Wizard next button');
+    const navNextLabel = dependencies.requireHTMLElement('[data-button-text]', navNextButton);
     const navFinishLaterButton = narrowButton(dependencies.requireHTMLElement('#wizard-finish-later', root), 'Wizard finish later button');
     const navSkipButton = narrowButton(dependencies.requireHTMLElement('#wizard-skip', root), 'Wizard skip button');
 
-    return { root, logo, content, progressFill, progressText, navBackButton, navNextButton, navFinishLaterButton, navSkipButton };
+    return { root, logo, content, progressFill, progressText, navBackButton, navNextButton, navNextLabel, navFinishLaterButton, navSkipButton };
 };
 
 export const requireWizardAccountUi = (dependencies: { requireHTMLElement: (selector: string, context?: ParentNode) => HTMLElement }): WizardAccountUi => {
@@ -24,8 +25,4 @@ export const requireWizardAccountUi = (dependencies: { requireHTMLElement: (sele
     const errorRegion = dependencies.requireHTMLElement('#user-creation-error-region', form);
     const errorBox = dependencies.requireHTMLElement('#user-creation-error', errorRegion);
     return { form, errorRegion, errorBox };
-};
-
-export const optionalWizardElement = (dependencies: { optionalHTMLElement: (selector: string, context?: ParentNode) => HTMLElement | null }, selector: string, context?: ParentNode): HTMLElement | null => {
-    return dependencies.optionalHTMLElement(selector, context);
 };

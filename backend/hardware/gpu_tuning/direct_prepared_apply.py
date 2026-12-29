@@ -19,6 +19,7 @@ from core.hardware.gpu_control_types import (
 )
 from core.hardware.gpu_operation_results import build_gpu_result
 from core.hardware.gpu_physical_identity import GPUPhysicalDevice
+from core.hardware.gpu_recovery_failures import GPURecoveryUnresolvedError
 from core.types.json import JSONDict
 from core.types.json_value import require_json_dict
 from hardware.gpu_tuning.control_backend_selection import group_settings_by_control_backend
@@ -50,6 +51,7 @@ if TYPE_CHECKING:
     from core.concurrency.protocols import CancellationTokenProtocol
     from core.hardware.gpu_control_types import GPUControlCommitAcknowledgement
     from core.hardware.gpu_recovery_records import GPURecoveryRecord
+    from hardware.gpu_tuning.clock_reset_observations import ClockResetObservation
     from hardware.gpu_tuning.dependencies import GpuSettingsApplyDependencies
 
 
@@ -59,6 +61,7 @@ __all__ = (
     "execute_gpu_settings_plan",
     "sync_apply_prepared_gpu_settings",
     "rejected_gpu_settings_outcome",
+    "unbound_gpu_settings_outcome",
 )
 
 
@@ -68,6 +71,7 @@ class GPUPreparedSettingsPlan:
     record: GPURecoveryRecord
     result_key: str
     scope_digest: str
+    clock_observations: tuple[ClockResetObservation, ...] = ()
 
     @property
     def finalization_target(self) -> GPUControlFinalizationTarget:
@@ -112,13 +116,14 @@ def prepare_gpu_settings_plan(
     if isinstance(record, GPUControlPreflightRejection):
         return record
     record = replace(copy.deepcopy(record), commit_intent=commit_intent)
+    record, clock_observations = deps.gpu_services.clock_resets.prepare(record, capabilities)
     if record.pci_bdf_observations is None:
         raise ValidationError("GPU native plan discarded actual PCI observations.")
     frozen_target = replace(
         target, identity=record.physical_identity, pci_bdf_observations=record.pci_bdf_observations
     )
     return GPUPreparedSettingsPlan(
-        frozen_target, record, str(gpu_index), recovery_scope_digest(record)
+        frozen_target, record, str(gpu_index), recovery_scope_digest(record), clock_observations
     )
 
 
@@ -143,10 +148,14 @@ def execute_gpu_settings_plan(
         )
     recovery = deps.native_control_recovery
     admission = recovery.inspect(plan.target)
-    if (
-        admission.state == GPURecoveryAdmissionState.RECOVERY_REQUIRED
-        and admission.operation_id is not None
-    ):
+    if admission.state == GPURecoveryAdmissionState.RECOVERY_REQUIRED:
+        if admission.operation_id is None:
+            return rejected_gpu_settings_outcome(
+                plan.result_key,
+                GPUControlPreflightRejection(
+                    str(GPURecoveryUnresolvedError.code), "GPU startup recovery is incomplete."
+                ),
+            )
         return reconciled_recovery_outcome(
             plan.result_key, restore_recorded_originals(deps, plan.target, cancellation_token)
         )
@@ -190,6 +199,7 @@ def execute_gpu_settings_plan(
                     require_saved_control_authority(saved, plan.record)
                 acknowledgement = recovery.finish(prepared, result)
             if acknowledgement is not None:
+                deps.gpu_services.clock_resets.acknowledge(plan.record, plan.clock_observations)
                 committed = (acknowledgement,)
                 apply_verified_user_state(saved, plan.record, acknowledgement.committed_at)
                 devices = require_json_dict(saved["devices"], label="GPU committed device states")
@@ -207,6 +217,23 @@ def execute_gpu_settings_plan(
             failure = exception
     cancelled = result.failure_codes == ("operation_cancelled",)
     successful = reduction.persistence_eligible and bool(committed) and failure is None
+    if not successful and not cancelled:
+        observations: list[JSONDict] = [
+            {
+                "backend": member.recovery_member.backend,
+                "member_id": member.recovery_member.member_id,
+                "requested": member.recovery_member.requested_value,
+                "observed": member.observed_value,
+                "failure_code": member.failure_code,
+            }
+            for member in result.members
+        ]
+        deps.logger.trace(
+            "GPU native control verification failed. failure_codes=%s observations=%s commit_failure=%s",
+            list(result.failure_codes),
+            observations,
+            str(failure) if failure is not None else None,
+        )
     entry = build_gpu_result(
         messages=["GPU settings verified and saved."] if successful else [],
         errors=(
@@ -299,4 +326,13 @@ def rejected_gpu_settings_outcome(
     }
     return GPUControlOperationOutcome(
         payload, (), False, False, None, False, (), (rejection,), (), None, None
+    )
+
+
+def unbound_gpu_settings_outcome(result_key: str) -> GPUControlOperationOutcome:
+    return rejected_gpu_settings_outcome(
+        result_key,
+        GPUControlPreflightRejection(
+            "device_unavailable", "GPU inventory has no unique strong physical target."
+        ),
     )

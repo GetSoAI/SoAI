@@ -84,6 +84,8 @@ async def factory_reset_system(
     api_context: ApiContext = Depends(resolve_api_context),
 ) -> FactoryResetInitiatedResponse:
     base_dir = os.path.realpath(api_context.dependencies.base_dir)
+    _raise_if_reset_disabled(request, api_context)
+    await api_context.dependencies.plugin_manager.retire_windows_guests()
     targets = await collect_factory_reset_manifest(
         request=request,
         api_context=api_context,

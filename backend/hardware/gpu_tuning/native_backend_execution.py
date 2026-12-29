@@ -26,6 +26,11 @@ from hardware.vendors.amd.member_execution import (
     invoke_amd_prepared_member,
     preflight_amd_control_record,
 )
+from hardware.vendors.intel.igcl_frequency_control import (
+    invoke_igcl_frequency_member,
+    preflight_igcl_frequency,
+)
+from hardware.vendors.intel.igcl_power import invoke_igcl_prepared_member, preflight_igcl_power
 from hardware.vendors.intel.member_execution import (
     invoke_intel_prepared_member,
     preflight_intel_control_record,
@@ -92,7 +97,14 @@ class NativeBackendExecution:
             if self.nvml_module is None:
                 return self._unavailable("NVML module acquisition is unavailable.")
             return preflight_nvml_control_record(
-                self.nvml_module, record, prepared, resolver=self.resolver, goal=self.goal
+                self.nvml_module,
+                record,
+                prepared,
+                resolver=self.resolver,
+                goal=self.goal,
+                confirmed_resets=self.gpu_services.clock_resets.confirmed_application_resets(
+                    record
+                ),
             )
         if backend == "nvapi":
             if self.query_interface is None:
@@ -115,9 +127,13 @@ class NativeBackendExecution:
         if backend == "amd_adl":
             if self.adl_session is None:
                 return self._unavailable("ADL native session acquisition is unavailable.")
-            return preflight_adl_control_record(self.adl_session, self.executor, record, prepared)
+            return preflight_adl_control_record(self.adl_session, record, prepared)
         if backend in ("amd_smi", "amd_overdrive"):
             return preflight_amd_control_record(self.executor, record, prepared, goal=self.goal)
+        if backend == "intel_igcl":
+            return preflight_igcl_power(record, prepared)
+        if backend == "intel_igcl_frequency":
+            return preflight_igcl_frequency(record, prepared)
         if backend in ("intel_xpum", "intel_i915"):
             return preflight_intel_control_record(
                 self.executor,
@@ -153,6 +169,9 @@ class NativeBackendExecution:
                 member,
                 self.resolver,
                 self.goal,
+                confirmed_resets=self.gpu_services.clock_resets.confirmed_application_resets(
+                    record
+                ),
             )
         if member.backend == "nvapi" and self.query_interface is not None:
             return invoke_nvapi_prepared_member(
@@ -174,7 +193,6 @@ class NativeBackendExecution:
         if member.backend == "amd_adl" and self.adl_session is not None:
             return invoke_adl_prepared_member(
                 self.adl_session,
-                self.executor,
                 record,
                 prepared,
                 recovery,
@@ -185,6 +203,14 @@ class NativeBackendExecution:
         if member.backend in ("amd_smi", "amd_overdrive"):
             return invoke_amd_prepared_member(
                 self.executor, record, prepared, recovery, token, member, goal=self.goal
+            )
+        if member.backend == "intel_igcl":
+            return invoke_igcl_prepared_member(
+                record, prepared, recovery, token, member, goal=self.goal
+            )
+        if member.backend == "intel_igcl_frequency":
+            return invoke_igcl_frequency_member(
+                record, prepared, recovery, token, member, goal=self.goal
             )
         if member.backend in ("intel_xpum", "intel_i915"):
             return invoke_intel_prepared_member(

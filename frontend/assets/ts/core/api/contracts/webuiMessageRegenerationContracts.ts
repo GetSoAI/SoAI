@@ -24,6 +24,7 @@ interface ConversationRegenerationReceipt {
     assistantAtMs: number;
     assistantTurnAtMs: number;
     acceptedAtMs: number;
+    materializedMessageId?: number;
     lastModifiedAtMs: number;
     state: ConversationInputLifecycleState;
     isDispatchableHead: boolean;
@@ -64,6 +65,7 @@ const decodeConversationRegenerationReceipt = (value: ApiResponsePayload): Conve
         assistantAtMs: readRequiredPositiveIntegerValue(record['assistant_at_ms'], 'Conversation regeneration response.assistant_at_ms'),
         assistantTurnAtMs: readRequiredPositiveIntegerValue(record['assistant_turn_at_ms'], 'Conversation regeneration response.assistant_turn_at_ms'),
         acceptedAtMs: readRequiredPositiveIntegerValue(record['accepted_at_ms'], 'Conversation regeneration response.accepted_at_ms'),
+        ...(record['materialized_message_id'] === undefined ? {} : { materializedMessageId: readRequiredPositiveIntegerValue(record['materialized_message_id'], 'Conversation regeneration source message') }),
         lastModifiedAtMs: readRequiredPositiveIntegerValue(record['last_modified_at_ms'], 'Conversation regeneration response.last_modified_at_ms'),
         state: readRequiredEnumValue(record['state'], 'Conversation regeneration response.state', CONVERSATION_INPUT_LIFECYCLE_STATES),
         isDispatchableHead: readRequiredBooleanValue(record['is_dispatchable_head'], 'Conversation regeneration response.is_dispatchable_head'),

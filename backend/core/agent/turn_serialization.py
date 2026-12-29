@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from core.execution.protocols import AgentTurnSnapshot
 from core.execution.serialization import serialize_owned_execution_core
+from core.studio.tool_intent import project_public_tool_calls
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -37,7 +38,7 @@ def serialize_agent_turn_snapshot(snapshot: AgentTurnSnapshot) -> JSONDict:
             "turn_cancellation_id": snapshot.turn_cancellation_id,
             "active_inference_cancellation_id": snapshot.active_inference_cancellation_id,
             "assistant_text": snapshot.assistant_text,
-            "tool_calls": snapshot.tool_calls,
+            "tool_calls": project_public_tool_calls(snapshot.tool_calls),
             "tool_results": snapshot.tool_results,
             "activities": snapshot.activities,
             "reached_max_iterations": snapshot.reached_max_iterations,

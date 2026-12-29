@@ -52,7 +52,7 @@ const resolvePromptsLabels = (): ContentPreviewButtonLabels =>
     });
 
 const resolveContentPreviewButtonLabels = (scope: ContentPreviewScope): ContentPreviewButtonLabels => {
-    if (scope === 'chat') {
+    if (scope === 'chat' || scope === 'studio') {
         return resolveChatLabels();
     }
     if (scope === 'fileExplorer') {

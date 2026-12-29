@@ -3,18 +3,24 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from core.attachments.attachment_deletion import AttachmentDeletionPlan
     from core.hardware.protocols_storage import DiskSpaceReservationLeaseProtocol
     from core.types.json import JSONDict
 
 __all__ = (
+    "AttachmentDeletionPlan",
     "DatabaseConversationAttachmentsProtocol",
     "DatabaseConversationKnowledgeAttachmentsProtocol",
     "DatabaseConversationLinkedKnowledgeProtocol",
 )
+
+
+@dataclass(frozen=True, slots=True)
+class AttachmentDeletionPlan:
+    file_path: str | None
 
 
 class DatabaseConversationAttachmentsProtocol(Protocol):
@@ -33,6 +39,9 @@ class DatabaseConversationAttachmentsProtocol(Protocol):
         client_attachment_id: str,
         created_at_ms: int,
         expires_at_ms: int,
+        upload_origin: str = "direct",
+        vision_input_allowed: bool = True,
+        upload_deadline_monotonic_ms: int | None = None,
     ) -> JSONDict: ...
     async def get_attachment(
         self,
@@ -71,6 +80,15 @@ class DatabaseConversationAttachmentsProtocol(Protocol):
         attachment_id: str,
         updated_at_ms: int,
     ) -> JSONDict | None: ...
+    async def withdraw_attachment_upload(
+        self,
+        *,
+        conv_id: str,
+        user_id: int,
+        client_attachment_id: str,
+        updated_at_ms: int,
+    ) -> JSONDict | None: ...
+    async def prune_attachment_upload_withdrawals(self, *, limit: int) -> int: ...
     async def mark_reclaimable_attachment_unused(
         self,
         *,
@@ -188,6 +206,10 @@ class DatabaseConversationKnowledgeAttachmentsProtocol(Protocol):
         created_at_ms: int,
         expires_at_ms: int,
     ) -> JSONDict: ...
+    async def complete_knowledge_attachment_submission(
+        self, *, conv_id: str, user_id: int, knowledge_attachment_id: str, cancelled: bool
+    ) -> JSONDict | None: ...
+
     async def add_knowledge_attachment_item(
         self,
         *,
@@ -223,6 +245,7 @@ class DatabaseConversationKnowledgeAttachmentsProtocol(Protocol):
         terminal_item_status: str,
         error_message: str | None,
         state: str | None,
+        reclaimable_at_ms: int | None = None,
     ) -> JSONDict | None: ...
 
 

@@ -1,0 +1,84 @@
+/* SoAI - Studio advanced settings disclosure [frontend/assets/css/pages/studio/advanced.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer pages {
+    :where([data-section='studio'], [data-page-scope='studio']) [data-field='advanced']:empty {
+        display: none;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-advanced-toggle.ui-button {
+        width: 100%;
+        justify-content: flex-start;
+        gap: var(--space-2);
+        padding-inline: var(--space-2);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-advanced-toggle.ui-variant-ghost.ui-button {
+        --ui-button-bg: var(--glass-surface-light);
+        border-color: var(--glass-border-strong);
+        border-radius: var(--border-radius-inset);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-advanced-chevron {
+        margin-inline-start: auto;
+        transition: transform var(--duration-240) var(--ease-emphasized);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-advanced-toggle[aria-expanded='true'] .studio-advanced-chevron {
+        transform: rotate(180deg);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-advanced-body {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-3);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-field-row--even {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+        gap: var(--space-3);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-param {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+        min-inline-size: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-param-label {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-1);
+        margin-block-end: var(--space-1);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-param-label > label {
+        margin: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-changed-dot {
+        inline-size: 0.4rem;
+        block-size: 0.4rem;
+        border-radius: var(--border-round);
+        background: var(--accent-primary);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-advanced-reset-host {
+        display: inline-flex;
+        margin-inline-start: auto;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-advanced-footer {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-2);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-advanced-footer .form-help {
+        margin: 0;
+    }
+}

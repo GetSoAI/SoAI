@@ -15,7 +15,8 @@ import { decodeProvidersResource } from '@core/realtime/streammanager/resources/
 import { resolveOpenAIModalityDescriptor, resolveOpenAITokenDescriptor } from '@features/catalog/public.ts';
 import { EditModelModalManager, MODELS_DOWNLOAD_MODAL_ID, MODELS_EDIT_MODEL_MODAL_ID, MODELS_VIRTUAL_MODEL_EDIT_MODAL_ID, MODELS_VIRTUAL_MODELS_MODAL_ID, ProvidersManager, createDownloadModalController, type DownloadModalHost, type VariantProbeManager, waitForModelCatalogChange } from '@features/models/public.ts';
 import type { ModelsModalRuntimeDependencies } from '@pages/models/controllers/page/contracts.ts';
-import { isModelRecord, type ModelPropertyInput } from '@pages/models/controllers/modelsModelProperties.ts';
+import { type ModelPropertyInput } from '@pages/models/controllers/modelsModelProperties.ts';
+import { isModelRecord } from '@pages/models/state/modelDiscoveryState.ts';
 import { getPluginByName, isDownloadPluginOperational } from '@pages/models/controllers/page/effects.ts';
 import { navigateToModelDetail } from '@pages/models/controllers/page/clickDispatch.ts';
 import { createEditModelActionBridge } from '@pages/models/controllers/page/modalintegration/editModelActionsController.ts';
@@ -64,7 +65,7 @@ const createModelsModalManagers = (
             return context;
         },
         loadPlugins: (options) => runtime.catalog.load(options),
-        getActiveProviderPlugins: () => session.providerPlugins.filter((plugin) => session.catalogStore.isProviderPluginOperational(plugin)),
+        getActiveProviderPlugins: () => (session.catalogStore.isFresh() ? session.providerPlugins : []),
         deleteProvider: (pluginName, providerId, revision) => infrastructure.api.plugins.providers.delete(pluginName, providerId, revision),
         getData: (element, key) => infrastructure.dom.getData(element, key),
         requestProviders: async (pluginName, signal) => {
@@ -110,6 +111,7 @@ const createModelsModalManagers = (
                 });
             },
             requireStreamManager: () => ({
+                trackAcceptedTask: (taskId, options) => infrastructure.streaming.runtime().tasks.trackAcceptedTask(taskId, options),
                 ensureResourceStarted: async (key) => {
                     const resource = await infrastructure.streaming.runtime().resources.ensureResourceStarted(key);
                     return isJsonValue(resource) ? resource : null;
@@ -125,8 +127,8 @@ const createModelsModalManagers = (
             refreshPluginCaches: (plugins) => runtime.catalog.refresh(plugins),
             getDownloadPlugins: () => session.downloadPlugins,
             getProviderPlugins: () => session.providerPlugins,
-            isDownloadPluginOperational: (plugin) => isDownloadPluginOperational(session.catalogStore, plugin),
-            isProviderPluginOperational: (plugin) => session.catalogStore.isProviderPluginOperational(plugin),
+            isDownloadPluginOperational: (plugin) => session.catalogStore.isFresh() && isDownloadPluginOperational(session.catalogStore, plugin),
+            isProviderPluginOperational: (plugin) => session.catalogStore.isFresh() && session.catalogStore.isProviderPluginOperational(plugin),
             getPluginByName: (name) => getPluginByName(session, name),
             updateProviderButtonVisibility: () => providersManager.updateProviderButtonVisibility()
         },

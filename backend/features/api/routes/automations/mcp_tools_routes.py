@@ -10,7 +10,7 @@ from core.automation.automation_tool_blocklist import (
     load_automation_disallowed_unqualified_tools,
 )
 from core.mcp.tool_catalog import collect_mcp_tool_catalog
-from core.mcp.tool_catalog_scope import PUBLIC_MCP_TOOL_CATALOG_SCOPE
+from core.mcp.tool_catalog_scope import AUTOMATION_MCP_TOOL_CATALOG_SCOPE
 from core.state.access import AccessAction
 from core.types.json import JSONDict
 from features.api.runtime.access_dependencies import require_action_dependencies
@@ -39,7 +39,7 @@ def register_routes(routers: ApiRouters) -> None:
             api_context.dependencies.mcp_server,
             api_context.dependencies.mcp_remote,
             api_context.dependencies.mcp_tool_catalog_cache,
-            local_scope=PUBLIC_MCP_TOOL_CATALOG_SCOPE,
+            local_scope=AUTOMATION_MCP_TOOL_CATALOG_SCOPE,
         )
         disallowed_unqualified_tools = load_automation_disallowed_unqualified_tools(
             api_context.dependencies.config,

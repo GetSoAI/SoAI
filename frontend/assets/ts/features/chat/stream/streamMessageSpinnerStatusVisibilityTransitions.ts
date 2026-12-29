@@ -28,7 +28,7 @@ const cancelVisibilityFadeTimer = (state: SpinnerStatusState): void => {
 const markCurrentVisiblePreviewDisplayed = (state: SpinnerStatusState, actionsElement: HTMLElement): void => {
     const hasPreview = actionsElement.getAttribute(STREAM_SPINNER_HAS_PREVIEW_ATTRIBUTE) === 'true';
     const previewText = actionsElement.getAttribute(STREAM_SPINNER_PREVIEW_TEXT_ATTRIBUTE);
-    markVisibleRealPreviewDisplayed(state, actionsElement, previewText, hasPreview);
+    markVisibleRealPreviewDisplayed(state, actionsElement, hasPreview ? previewText : state.lastShownText, true);
 };
 
 const applyVisibilityWithFade = (documentRef: Document, state: SpinnerStatusState, actionsElement: HTMLElement, visible: boolean): void => {
@@ -51,7 +51,7 @@ const applyVisibilityWithFade = (documentRef: Document, state: SpinnerStatusStat
         }
         if (currentVisible) {
             state.hasRevealedOnce = true;
-            if (state.visibilityRevealFrame === null && state.fadeTimer === null && state.textElement) {
+            if (state.visibilityRevealFrame === null && state.textElement) {
                 state.textElement.classList.remove(VISIBILITY_FADING_CLASS);
             }
             return;
@@ -63,9 +63,6 @@ const applyVisibilityWithFade = (documentRef: Document, state: SpinnerStatusStat
         }
         actionsElement.setAttribute(STREAM_SPINNER_VISIBLE_ATTRIBUTE, 'true');
         markCurrentVisiblePreviewDisplayed(state, actionsElement);
-        if (state.fadeTimer !== null) {
-            return;
-        }
         const textElement = state.textElement;
         if (!textElement || !textElement.isConnected) {
             return;
@@ -106,7 +103,7 @@ const applyVisibilityWithFade = (documentRef: Document, state: SpinnerStatusStat
         return;
     }
     if (!currentVisible) {
-        if (state.fadeTimer === null && state.textElement) {
+        if (state.textElement) {
             state.textElement.classList.remove(VISIBILITY_FADING_CLASS);
         }
         actionsElement.removeAttribute(FIRST_REVEAL_ATTRIBUTE);

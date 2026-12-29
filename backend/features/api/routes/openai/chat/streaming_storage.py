@@ -10,13 +10,15 @@ from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
-from core.openai.openai_error_objects import parse_openai_sse_error_frame
+from core.openai.openai_error_objects import extract_openai_sse_error_from_payloads
 from core.openai.protocols_database_chat_completions import (
     DatabaseOpenAIChatCompletionsProtocol,
 )
+from core.openai.sse_block_decoder import decode_openai_sse_block
 from core.openai.sse_events import (
     format_openai_storage_error_chunk,
 )
+from core.openai.sse_frame_payloads import require_openai_sse_frame_text
 from core.openai.sse_frames import sse_done_chunk
 from core.openai.stream_frame_processing import process_openai_stream_frame
 from core.openai.stream_transcript.transcript import OpenAIStreamTranscript
@@ -54,15 +56,22 @@ async def wrap_stream_for_chat_completion_storage(
     transcript_failed = False
     stream_error_seen = False
     async for chunk in generator:
-        try:
-            decoded_chunk = chunk.decode("utf-8")
-        except UnicodeDecodeError:
-            decoded_chunk = ""
-        if parse_openai_sse_error_frame(chunk) is not None:
+        decoded_chunk = require_openai_sse_frame_text(chunk)
+        decoded_frame = decode_openai_sse_block(decoded_chunk)
+        stream_frame = process_openai_stream_frame(decoded_chunk, decoded_frame=decoded_frame)
+        payloads = decoded_frame.payloads
+        normalized_frame_text = decoded_frame.normalized_text
+        del decoded_frame
+        if extract_openai_sse_error_from_payloads(payloads) is not None:
             stream_error_seen = True
         if not transcript_failed and not stream_error_seen:
             try:
-                transcript.feed(chunk)
+                transcript.feed_validated_frame(
+                    chunk,
+                    payloads,
+                    normalized_frame_text=normalized_frame_text,
+                    done_marker_observed=stream_frame.done_marker_observed,
+                )
             except RECOVERABLE_EXCEPTIONS as exception:
                 transcript_failed = True
                 log_exception(
@@ -76,7 +85,7 @@ async def wrap_stream_for_chat_completion_storage(
                     level="warning",
                     details={"task_id": storage.task_id},
                 )
-        stream_frame = process_openai_stream_frame(decoded_chunk)
+        del payloads, normalized_frame_text
         if stream_frame.done_marker_observed:
             if stream_frame.filtered_text.strip():
                 yield stream_frame.filtered_text.encode("utf-8")

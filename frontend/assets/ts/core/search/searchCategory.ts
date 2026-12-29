@@ -1,13 +1,14 @@
 /* SoAI - Search category normalization [frontend/assets/ts/core/search/searchCategory.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { hasStudioRoute } from '@core/studio/presentation.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { toTrimmedLower } from '@core/normalize.ts';
 import type { SearchItem } from '@core/search/searchTypes.ts';
 import { isString } from '@core/typeGuards.ts';
 
-type SearchFilter = 'all' | 'models' | 'plugins' | 'hardware' | 'files' | 'conversations' | 'prompts' | 'pages' | 'config' | 'configuration' | 'help' | 'modals' | 'power-actions' | 'recent';
-type SearchVisibleTab = 'all' | 'models' | 'plugins' | 'hardware' | 'files' | 'conversations' | 'prompts' | 'configuration' | 'help' | 'modals' | 'power-actions' | 'recent';
+type SearchFilter = 'studio' | 'all' | 'models' | 'plugins' | 'hardware' | 'files' | 'conversations' | 'prompts' | 'pages' | 'config' | 'configuration' | 'help' | 'modals' | 'power-actions' | 'recent';
+type SearchVisibleTab = 'studio' | 'all' | 'models' | 'plugins' | 'hardware' | 'files' | 'conversations' | 'prompts' | 'configuration' | 'help' | 'modals' | 'power-actions' | 'recent';
 
 interface SearchTabCounts {
     all: number;
@@ -17,6 +18,7 @@ interface SearchTabCounts {
     files: number;
     conversations: number;
     prompts: number;
+    studio?: number;
     configuration: number;
     help: number;
     modals: number;
@@ -24,7 +26,9 @@ interface SearchTabCounts {
     recent: number;
 }
 
-const SEARCH_VISIBLE_TAB_IDS: readonly SearchVisibleTab[] = Object.freeze(['all', 'models', 'plugins', 'hardware', 'files', 'conversations', 'prompts', 'configuration', 'help', 'modals', 'power-actions', 'recent']);
+const SEARCH_VISIBLE_TAB_IDS: readonly SearchVisibleTab[] = Object.freeze(['all', 'models', 'plugins', 'hardware', 'files', 'conversations', 'prompts', 'studio', 'configuration', 'help', 'modals', 'power-actions', 'recent']);
+
+const getVisibleSearchTabIds = (): readonly SearchVisibleTab[] => (hasStudioRoute() ? SEARCH_VISIBLE_TAB_IDS : SEARCH_VISIBLE_TAB_IDS.filter((tab) => tab !== 'studio'));
 
 const normalizeSearchFilter = (value: string | null | undefined): SearchFilter | null => {
     if (!isString(value)) {
@@ -45,6 +49,8 @@ const normalizeSearchFilter = (value: string | null | undefined): SearchFilter |
             return 'conversations';
         case 'prompts':
             return 'prompts';
+        case 'studio':
+            return 'studio';
         case 'pages':
             return 'pages';
         case 'config':
@@ -120,6 +126,8 @@ const resolveSearchCategoryLabel = (category: string): string => {
             return i18n.t('search.categories.conversations');
         case 'prompt':
             return i18n.t('search.categories.prompts');
+        case 'studio':
+            return i18n.t('studio.title');
         case 'help':
             return i18n.t('search.categories.help');
         case 'modal':
@@ -146,6 +154,8 @@ const resolveSearchTabLabel = (tab: SearchVisibleTab): string => {
             return i18n.t('search.tabs.conversations');
         case 'prompts':
             return i18n.t('search.tabs.prompts');
+        case 'studio':
+            return i18n.t('studio.title');
         case 'configuration':
             return i18n.t('search.tabs.configuration');
         case 'help':
@@ -181,6 +191,8 @@ const resolveSearchCategoryFilter = (category: string): SearchFilter | null => {
             return 'conversations';
         case 'prompt':
             return 'prompts';
+        case 'studio':
+            return 'studio';
         case 'help':
             return 'help';
         case 'modal':
@@ -213,6 +225,7 @@ const countSearchResultsByTab = (results: readonly SearchItem[], recentCount: nu
     let files = 0;
     let conversations = 0;
     let prompts = 0;
+    let studio = 0;
     let configuration = 0;
     let help = 0;
     let modals = 0;
@@ -229,6 +242,8 @@ const countSearchResultsByTab = (results: readonly SearchItem[], recentCount: nu
             files += 1;
         } else if (filter === 'conversations') {
             conversations += 1;
+        } else if (filter === 'studio') {
+            studio += 1;
         } else if (filter === 'prompts') {
             prompts += 1;
         } else if (filter === 'configuration') {
@@ -249,6 +264,7 @@ const countSearchResultsByTab = (results: readonly SearchItem[], recentCount: nu
         files,
         conversations,
         prompts,
+        ...(studio > 0 || hasStudioRoute() ? { studio } : {}),
         configuration,
         help,
         modals,
@@ -257,5 +273,12 @@ const countSearchResultsByTab = (results: readonly SearchItem[], recentCount: nu
     };
 };
 
-export { SEARCH_VISIBLE_TAB_IDS, countSearchResultsByTab, normalizeSearchCategory, normalizeSearchFilter, resolveSearchCategoryFilter, resolveSearchCategoryLabel, resolveSearchTabLabel, searchCategoryMatchesFilter };
-export type { SearchFilter, SearchTabCounts };
+const resolveSearchVisibleTab = (value: string): SearchVisibleTab | null => {
+    const normalized = normalizeSearchFilter(value);
+    return getVisibleSearchTabIds().find((tab) => tab === normalized) ?? null;
+};
+
+const resolveSearchCategoryTab = (category: string): SearchVisibleTab => resolveSearchVisibleTab(resolveSearchCategoryFilter(category) ?? '') ?? 'all';
+
+export { getVisibleSearchTabIds, countSearchResultsByTab, normalizeSearchCategory, normalizeSearchFilter, resolveSearchCategoryFilter, resolveSearchCategoryLabel, resolveSearchCategoryTab, resolveSearchTabLabel, resolveSearchVisibleTab, searchCategoryMatchesFilter };
+export type { SearchFilter, SearchTabCounts, SearchVisibleTab };

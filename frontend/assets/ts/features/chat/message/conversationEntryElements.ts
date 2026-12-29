@@ -4,11 +4,8 @@
 const CHAT_MESSAGE_CLASS = 'chat-message';
 const CHAT_COMPARISON_TURN_CLASS = 'chat-comparison-turn';
 
-const resolveConversationEntryElements = (container: Element): HTMLElement[] => {
-    return Array.from(container.children).filter((child): child is HTMLElement => {
-        if (!(child instanceof HTMLElement)) return false;
-        return child.classList.contains(CHAT_MESSAGE_CLASS) || child.classList.contains(CHAT_COMPARISON_TURN_CLASS);
-    });
-};
+const isConversationEntryElement = (element: Element): element is HTMLElement => element instanceof HTMLElement && (element.classList.contains(CHAT_MESSAGE_CLASS) || element.classList.contains(CHAT_COMPARISON_TURN_CLASS));
 
-export { resolveConversationEntryElements };
+const resolveConversationEntryElements = (container: Element): HTMLElement[] => Array.from(container.children).filter(isConversationEntryElement);
+
+export { isConversationEntryElement, resolveConversationEntryElements };

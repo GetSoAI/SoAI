@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING, Protocol
 
+from core.files.directory_listing_models import DirectoryListingAuthorityDomain
 from core.files.protocols_explorer import FileSystemRootScopeProtocol
 from features.file_explorer.directory_listing_state import (
     DirectoryListingAdmissionOutcome,
@@ -14,6 +15,7 @@ from features.file_explorer.directory_listing_state import (
 
 if TYPE_CHECKING:
     from core.files.explorer_models import FileMetadata
+    from core.files.file_identity import FileIdentity
     from core.hardware.protocols_storage import DiskSpaceReservationLeaseProtocol
 
 __all__ = (
@@ -33,8 +35,7 @@ class DirectoryListingBuilderProtocol(Protocol):
         *,
         listing_id: str,
         user_id: int,
-        workspace_path: str,
-        virtual_path: str,
+        authority_domain: DirectoryListingAuthorityDomain,
         task_id: str,
     ) -> None: ...
 
@@ -45,13 +46,21 @@ class DirectoryListingRegistryProtocol(Protocol):
         *,
         listing_id: str,
         user_id: int,
-        workspace_path: str,
+        authority_domain: DirectoryListingAuthorityDomain,
+        root_path: str,
         virtual_path: str,
+        allow_symlinks: bool,
     ) -> DirectoryListingAdmissionOutcome: ...
 
     async def attach_task(self, listing_id: str, *, task_id: str) -> None: ...
 
-    async def wait_for_task_id(self, listing_id: str, *, user_id: int) -> str: ...
+    async def wait_for_task_id(
+        self,
+        listing_id: str,
+        *,
+        user_id: int,
+        authority_domain: DirectoryListingAuthorityDomain,
+    ) -> str: ...
 
     async def mark_ready(
         self,
@@ -67,6 +76,7 @@ class DirectoryListingRegistryProtocol(Protocol):
         listing_id: str,
         *,
         user_id: int,
+        authority_domain: DirectoryListingAuthorityDomain,
     ) -> DirectoryListingRecord | None: ...
 
     async def reap_expired(
@@ -78,6 +88,7 @@ class DirectoryListingRegistryProtocol(Protocol):
         listing_id: str,
         *,
         user_id: int,
+        authority_domain: DirectoryListingAuthorityDomain,
         expected_record: DirectoryListingRecord | None = None,
     ) -> bool: ...
 
@@ -99,23 +110,35 @@ class SecureFileOpsProtocol(Protocol):
         content: str,
         *,
         temp_dir: str,
+        expected_identity: FileIdentity | None = None,
+        overwrite: bool = True,
         root_path: str,
     ) -> None: ...
 
-    def create_directory(self, real_path: str) -> None: ...
+    def create_directory(self, real_path: str, *, root_path: str) -> None: ...
 
-    def remove_file(self, real_path: str) -> None: ...
+    def remove_file(self, real_path: str, *, root_path: str) -> None: ...
 
-    def remove_directory_recursive(self, real_path: str) -> None: ...
+    def remove_directory_recursive(self, real_path: str, *, root_path: str) -> None: ...
 
-    def move_entry(self, source_path: str, destination_path: str) -> None: ...
+    def move_entry(
+        self,
+        source_path: str,
+        destination_path: str,
+        *,
+        root_path: str,
+        overwrite: bool = False,
+        expected_identity: FileIdentity | None = None,
+    ) -> None: ...
 
     def copy_file(
         self,
         source_path: str,
         destination_path: str,
         *,
+        root_path: str,
         write_reservation: DiskSpaceReservationLeaseProtocol | None = None,
+        overwrite: bool = False,
     ) -> None: ...
 
     def copy_directory(
@@ -123,11 +146,18 @@ class SecureFileOpsProtocol(Protocol):
         source_path: str,
         destination_path: str,
         *,
+        root_path: str,
         write_reservation: DiskSpaceReservationLeaseProtocol | None = None,
     ) -> None: ...
 
 
 class FileExplorerCoreProtocol(Protocol):
+    async def hash_workspace_file(
+        self, root_scope: FileSystemRootScopeProtocol, real_path: str
+    ) -> str: ...
+
+    def create_workspace_scope(self, workspace_path: str) -> FileSystemRootScopeProtocol: ...
+
     async def delete_entry(
         self,
         root_scope: FileSystemRootScopeProtocol,

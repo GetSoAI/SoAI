@@ -30,8 +30,8 @@ def build_browser_logs_tool_definitions() -> dict[str, JSONDict]:
         "browser_console": {
             "title": "Browser Console Messages",
             "description": (
-                "Return console messages captured from the browser session for debugging page "
-                "behavior."
+                "Read browser console messages since the last call or page load. Filtering also "
+                "advances the last-call cursor."
             ),
             "icons": [build_tool_icon_entry(ICON_BROWSER_CONSOLE)],
             "input_schema": {
@@ -69,9 +69,8 @@ def build_browser_logs_tool_definitions() -> dict[str, JSONDict]:
         "browser_network": {
             "title": "Browser Network Requests",
             "description": (
-                "Return captured network request and response metadata from the browser session "
-                "for debugging page behavior. Use cursor + max_requests to page through large "
-                "captures without advancing the session's last_call cursor."
+                "Inspect captured browser requests and responses, optionally including bodies. "
+                "Pass cursor_next as cursor and omit since to page without advancing last_call."
             ),
             "icons": [build_tool_icon_entry(ICON_BROWSER_NETWORK)],
             "input_schema": {

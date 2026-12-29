@@ -1,17 +1,21 @@
 /* SoAI - Dashboard page image card controller [frontend/assets/ts/pages/dashboard/controllers/dashboardImageCardController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { getMaxFileUploadBytes } from '@core/api/systemLimitsService.ts';
+import { fetchSystemLimits } from '@core/api/systemLimitsService.ts';
 import { dom } from '@core/dom/dom.ts';
 import { narrowHTMLElement } from '@core/dom/narrowElement.ts';
+import { createUploadSizeError, resolveUploadSizeErrorMessage } from '@core/errors/uploadSizeError.ts';
+import { isAbortError } from '@core/errors/abort.ts';
+import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import { EMPTY_UI_HTML, uiHtml } from '@core/security/uiHtml.ts';
-import { getIconSync } from '@core/ui/icons/iconservice/public.ts';
-import { renderDashboardTitlebarButton } from '@pages/dashboard/rendering/titlebar/view.ts';
+import { bindFileInputDrop, isImageFile, renderFileDropArea } from '@core/ui/fileDropArea.ts';
+import { updateDashboardControls } from '@pages/dashboard/rendering/titlebar/view.ts';
+import { renderSectionButton } from '@core/ui/sectionButton.ts';
 import { DASHBOARD_ACTION_IMAGE_DELETE, DASHBOARD_ACTION_IMAGE_TOGGLE_FIT, DASHBOARD_ACTION_IMAGE_UPLOAD } from '@pages/dashboard/actions.ts';
-import type { DashboardHost } from '@core/edition/dashboardContribution.ts';
+import type { DashboardHost, DashboardTimerControl } from '@core/edition/dashboardContribution.ts';
 
 export type ImageFitMode = 'contain' | 'cover';
 
@@ -24,6 +28,7 @@ interface DashboardImageCardStorage {
 
 interface DashboardImageCardControllerDependencies {
     host: DashboardHost;
+    timers: DashboardTimerControl;
     storage: DashboardImageCardStorage;
     isDestroyed: () => boolean;
 }
@@ -32,10 +37,13 @@ class DashboardImageCardController {
     readonly #host: DashboardHost;
     readonly #storage: DashboardImageCardStorage;
     readonly #isDestroyed: () => boolean;
+    readonly #timers: DashboardTimerControl;
+    #unbindDrop: (() => void) | null = null;
     #uploadSeq = 0;
 
     constructor(dependencies: DashboardImageCardControllerDependencies) {
         this.#host = dependencies.host;
+        this.#timers = dependencies.timers;
         this.#storage = dependencies.storage;
         this.#isDestroyed = dependencies.isDestroyed;
     }
@@ -48,8 +56,8 @@ class DashboardImageCardController {
         const fitTitle = isContain ? i18n.t('dashboard.sections.imagecard.fill') : i18n.t('dashboard.sections.imagecard.fit');
         const deleteTitle = i18n.t('dashboard.sections.imagecard.delete');
 
-        const fit = renderDashboardTitlebarButton({ id: 'imagecard-fit', action: DASHBOARD_ACTION_IMAGE_TOGGLE_FIT, label: fitTitle, icon: 'fullscreen' });
-        const remove = renderDashboardTitlebarButton({ id: 'imagecard-delete', action: DASHBOARD_ACTION_IMAGE_DELETE, label: deleteTitle, icon: 'close', variant: 'ui-variant-danger' });
+        const fit = renderSectionButton({ id: 'imagecard-fit', action: DASHBOARD_ACTION_IMAGE_TOGGLE_FIT, label: fitTitle, icon: 'fullscreen' });
+        const remove = renderSectionButton({ id: 'imagecard-delete', action: DASHBOARD_ACTION_IMAGE_DELETE, label: deleteTitle, icon: 'close', variant: 'ui-round-button--delete' });
         return uiHtml`${fit}${remove}`;
     }
 
@@ -65,6 +73,8 @@ class DashboardImageCardController {
         const content = this.#host.requireUI('dashboard-imagecard-content');
         const contentElement = narrowHTMLElement(content, 'Dashboard image card content');
 
+        this.#unbindDrop?.();
+        this.#unbindDrop = null;
         const imageData = this.#storage.getDashboardImageCard();
         const wrapper = this.#host.createElement('div', { className: 'dashboard-imagecard-wrapper' });
         const wrapperElement = narrowHTMLElement(wrapper, 'Dashboard image card wrapper');
@@ -85,19 +95,8 @@ class DashboardImageCardController {
             displayElement.appendChild(img);
             wrapperElement.appendChild(displayElement);
         } else {
-            const upload = this.#host.createElement('div', {
-                className: 'dashboard-imagecard-upload',
-                id: 'imagecard-upload-area',
-                'data-action': DASHBOARD_ACTION_IMAGE_UPLOAD
-            });
-            const uploadElement = narrowHTMLElement(upload, 'Dashboard image upload area');
-
-            const icon = this.#host.createElement('div', { className: 'dashboard-imagecard-upload-icon' });
-            const iconElement = narrowHTMLElement(icon, 'Dashboard image upload icon');
-            dom.setHTML(iconElement, getIconSync('window', { size: 28, strokeWidth: 1.6 }), { escape: false });
-
-            const text = this.#host.createElement('div', { className: 'dashboard-imagecard-upload-text' }, i18n.t('dashboard.sections.imagecard.upload'));
-            const hint = this.#host.createElement('div', { className: 'dashboard-imagecard-upload-hint' }, i18n.t('dashboard.sections.imagecard.uploadHint'));
+            wrapperElement.append(dom.createFragment(renderFileDropArea({ id: 'imagecard-upload-area', className: 'dashboard-imagecard-upload', action: DASHBOARD_ACTION_IMAGE_UPLOAD, title: i18n.t('dashboard.sections.imagecard.upload'), hint: i18n.t('dashboard.sections.imagecard.uploadHint'), icons: ['file-image'], localizeInModal: false })));
+            const uploadElement = this.#host.requireHTMLElement('.ui-file-drop-area', wrapperElement);
             const inputElement = this.#host.createElement('input', {
                 type: 'file',
                 accept: 'image/*',
@@ -108,8 +107,8 @@ class DashboardImageCardController {
             if (!(inputElement instanceof HTMLInputElement)) {
                 throw new TypeError('Dashboard image upload control must be an input element');
             }
-            uploadElement.append(iconElement, narrowHTMLElement(text, 'Dashboard image upload text'), narrowHTMLElement(hint, 'Dashboard image upload hint'), inputElement);
-            wrapperElement.appendChild(uploadElement);
+            wrapperElement.append(inputElement);
+            this.#unbindDrop = bindFileInputDrop(uploadElement, inputElement, this.#timers, () => !this.#isDestroyed(), isImageFile);
         }
 
         this.#host.replaceElementContent(contentElement, wrapperElement, { escape: false });
@@ -120,12 +119,10 @@ class DashboardImageCardController {
     updateControls(): void {
         const section = this.#host.requireUI('[data-section-id="imagecard"]');
         const controlsContainer = this.#host.requireUI('.section-controls', section);
-        const controlsElement = narrowHTMLElement(controlsContainer, 'Dashboard image card controls container');
-        this.#host.replaceElementContent(controlsElement, this.buildControlsMarkup(), { escape: false });
-        this.#host.flushDOMUpdates();
+        updateDashboardControls(controlsContainer, this.buildControlsMarkup());
     }
 
-    handleUpload(input: HTMLInputElement): void {
+    async handleUpload(input: HTMLInputElement): Promise<void> {
         const files = input.files;
         if (!files) {
             return;
@@ -135,15 +132,19 @@ class DashboardImageCardController {
             return;
         }
         input.value = '';
-        let maxFileSize = 0;
+        const sequence = (this.#uploadSeq += 1);
+        let maximumBytes: number;
         try {
-            maxFileSize = getMaxFileUploadBytes();
+            maximumBytes = (await fetchSystemLimits({ fresh: true })).maxFileUploadBytes;
         } catch (error) {
+            if (sequence !== this.#uploadSeq || this.#isDestroyed() || isAbortError(error)) return;
+            errorHandler.warn('DashboardImageCard', 'Image upload limits could not be loaded', ensureError(error));
             this.#host.notify(i18n.t('dashboard.sections.imagecard.limitsUnavailable'), 'error');
-            throw ensureError(error);
+            return;
         }
-        if (file.size > maxFileSize) {
-            this.#host.notify(i18n.t('dashboard.sections.imagecard.fileTooLarge'), 'error');
+        if (sequence !== this.#uploadSeq || this.#isDestroyed()) return;
+        if (file.size > maximumBytes) {
+            this.#host.notify(resolveUploadSizeErrorMessage(createUploadSizeError(maximumBytes, file.name)), 'error');
             return;
         }
         if (!file.type.startsWith('image/')) {
@@ -151,10 +152,9 @@ class DashboardImageCardController {
             return;
         }
 
-        const seq = (this.#uploadSeq += 1);
         const reader = new FileReader();
         reader.onload = (event: ProgressEvent<FileReader>): void => {
-            if (seq !== this.#uploadSeq) {
+            if (sequence !== this.#uploadSeq) {
                 return;
             }
             if (this.#isDestroyed()) {
@@ -170,6 +170,7 @@ class DashboardImageCardController {
     }
 
     handleDelete(): void {
+        this.#uploadSeq += 1;
         this.#storage.setDashboardImageCard(null);
         this.renderSection();
     }

@@ -22,10 +22,4 @@ const bindPluginLogoFallbacks = (root: HTMLElement, signal: AbortSignal): void =
     }
 };
 
-const setPluginLogoFallback = (image: HTMLImageElement, fallback: string): void => {
-    delete image.dataset['pluginLogoFallbackApplied'];
-    if (fallback) image.dataset['pluginLogoFallback'] = fallback;
-    else delete image.dataset['pluginLogoFallback'];
-};
-
-export { bindPluginLogoFallbacks, setPluginLogoFallback, substituteFailedPluginLogo };
+export { bindPluginLogoFallbacks, substituteFailedPluginLogo };

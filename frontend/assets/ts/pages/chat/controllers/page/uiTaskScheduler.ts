@@ -25,7 +25,7 @@ const resolveChatUiTaskRoute = (operationId: string): UiTaskRoute => {
     if (operationId === 'chat:openConversationInput') {
         return { key: operationId, policy: 'start-latest' };
     }
-    if (operationId.startsWith('chat:stopStreaming:') || operationId.startsWith('chat:removeConversationInput:')) {
+    if (operationId.startsWith('chat:cloneConversation:') || operationId.startsWith('chat:stopStreaming:') || operationId.startsWith('chat:removeConversationInput:')) {
         return { key: operationId, policy: 'drop-if-busy' };
     }
     if (operationId === 'chat:presetLibrary:refresh') {

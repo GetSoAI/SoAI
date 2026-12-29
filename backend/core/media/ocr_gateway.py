@@ -1,64 +1,70 @@
-"""SoAI - Managed serialized video frame OCR IPC gateway [backend/core/media/ocr_gateway.py]"""
+"""SoAI - Managed OCR admission and shutdown [backend/core/media/ocr_gateway.py]"""
 # SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 from __future__ import annotations
 
 import asyncio
-import math
-import os
-import secrets
-import sys
-from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
+from core.concurrency.deadlines import deadline_after
+from core.concurrency.ephemeral_tasks import create_ephemeral_task
+from core.concurrency.task_groups import cancel_and_await
 from core.di.validation import require_dependencies
 from core.errors.exceptions import (
+    ProcessError,
     ServiceUnavailableError,
     SoAITimeoutError,
-    StateError,
     ValidationError,
 )
-from core.ipc.managed_worker import ManagedIpcWorkerDependencies
-from core.ipc.protocols import ManagedIpcWorkerProtocol
-from core.ipc.settings import IPC_MAX_MESSAGE_BYTES_ENV_KEY
-from core.media.ipc_gateway_lifecycle import (
-    build_media_ipc_gateway,
-    cleanup_failed_media_gateway_request,
-    raise_after_media_gateway_request_failure,
-)
+from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
+from core.media.ocr_engine import ocr_tesseract
 from core.media.tesseract_languages import require_ocr_language
 from core.media.types import OcrFrameText
-from core.meta.paths import get_repo_root
-from core.system.subprocess_env import build_minimal_subprocess_env
 
 if TYPE_CHECKING:
-    from core.config.protocols import ConfigProtocol
+    from collections.abc import Callable
+
+    from PIL.Image import Image
+
+    from core.concurrency.bounded_blocking import BoundedBlockingPool
+    from core.concurrency.deadlines import MonotonicDeadline
 
 __all__ = ("OcrGateway", "OcrGatewayDependencies")
-
-_WORKER_ID = 2
-_OPERATION = "core.media.ocr_gateway"
 
 
 @dataclass(frozen=True, slots=True)
 class OcrGatewayDependencies:
-    config: ConfigProtocol
-    worker_builder: Callable[[ManagedIpcWorkerDependencies], ManagedIpcWorkerProtocol]
+    file_content_pool: BoundedBlockingPool
 
     def __post_init__(self) -> None:
         require_dependencies(
-            owner="OcrGatewayDependencies",
-            config=self.config,
-            worker_builder=self.worker_builder,
+            owner="OcrGatewayDependencies", file_content_pool=self.file_content_pool
         )
 
 
 class OcrGateway:
     def __init__(self, deps: OcrGatewayDependencies) -> None:
-        self._worker_builder = deps.worker_builder
-        self._server, self._lifecycle = build_media_ipc_gateway(deps.config, _OPERATION)
-        self._request_lock = asyncio.Lock()
+        self._file_content_pool = deps.file_content_pool
+        self._capacity = asyncio.BoundedSemaphore(2)
+        self._video_lock = asyncio.Lock()
+        self._requests: set[asyncio.Task[str]] = set()
+        self._shutdown_task: asyncio.Task[int] | None = None
+
+    async def read_text(
+        self,
+        source_path: str,
+        ocr_language: str,
+        *,
+        deadline: MonotonicDeadline,
+        inspect_image: Callable[[Image], None] | None = None,
+        document_raster: bool = False,
+    ) -> str:
+        return await self._read(
+            source_path, ocr_language, deadline, inspect_image, document_raster, video_frame=False
+        )
 
     async def read_frame(
         self,
@@ -68,72 +74,97 @@ class OcrGateway:
         timestamp_seconds: float,
         timeout_seconds: float,
     ) -> OcrFrameText:
+        try:
+            text = await self._read(
+                frame_path,
+                ocr_language,
+                deadline_after(timeout_seconds),
+                None,
+                False,
+                video_frame=True,
+            )
+        except SoAITimeoutError as exception:
+            raise SoAITimeoutError("Video frame OCR timed out.", cause=exception) from exception
+        except ValidationError:
+            raise
+        except HANDLED_RUNTIME_EXCEPTIONS as exception:
+            raise ServiceUnavailableError(
+                "Video frame OCR failed.",
+                details=exception.details if isinstance(exception, ProcessError) else None,
+                cause=exception,
+            ) from exception
+        return OcrFrameText(timestamp_seconds, " ".join(text.split()), 0.0)
+
+    async def _read(
+        self,
+        source_path: str,
+        ocr_language: str,
+        deadline: MonotonicDeadline,
+        inspect_image: Callable[[Image], None] | None,
+        document_raster: bool,
+        *,
+        video_frame: bool,
+    ) -> str:
+        if self._shutdown_task is not None:
+            raise asyncio.CancelledError
         require_ocr_language(ocr_language)
-        async with self._request_lock:
-            await self._ensure_started()
-            try:
-                response = await self._server.request(
-                    _WORKER_ID,
-                    method="read_frame",
-                    request_id=secrets.token_hex(16),
-                    payload={"frame_path": frame_path, "ocr_language": ocr_language},
-                    timeout_sec=timeout_seconds,
+        task = create_ephemeral_task(
+            self._recognize(
+                source_path,
+                ocr_language,
+                deadline,
+                inspect_image,
+                document_raster,
+                video_frame=video_frame,
+            ),
+            name="tesseract-ocr",
+            log_exceptions=False,
+        )
+        self._requests.add(task)
+        try:
+            return await task
+        finally:
+            self._requests.discard(task)
+
+    async def _recognize(
+        self,
+        source_path: str,
+        ocr_language: str,
+        deadline: MonotonicDeadline,
+        inspect_image: Callable[[Image], None] | None,
+        document_raster: bool,
+        *,
+        video_frame: bool,
+    ) -> str:
+        try:
+            async with (
+                asyncio.timeout_at(deadline.deadline_monotonic),
+                self._video_lock if video_frame else nullcontext(),
+                self._capacity,
+            ):
+                if self._shutdown_task is not None:
+                    raise asyncio.CancelledError
+                if deadline.expired():
+                    raise SoAITimeoutError("OCR timed out.")
+                return await ocr_tesseract(
+                    source_path,
+                    ocr_language,
+                    deadline=deadline,
+                    pool=self._file_content_pool,
+                    inspect_image=inspect_image,
+                    document_raster=document_raster,
+                    video_frame=video_frame,
                 )
-            except asyncio.CancelledError as exception:
-                await cleanup_failed_media_gateway_request(self._reset_worker(), exception)
-                raise
-            except TimeoutError as exception:
-                timeout_error = SoAITimeoutError("Video frame OCR timed out.", cause=exception)
-                await cleanup_failed_media_gateway_request(self._reset_worker(), timeout_error)
-                raise timeout_error from exception
-            except ServiceUnavailableError as exception:
-                await raise_after_media_gateway_request_failure(
-                    self._reset_worker(),
-                    exception,
-                    timeout_message="Video frame OCR timed out.",
-                )
-        payload = response.get("payload")
-        if response.get("ok") is not True or not isinstance(payload, dict):
-            raise ServiceUnavailableError("Video frame OCR failed.")
-        text = payload.get("text")
-        confidence = payload.get("confidence")
-        if (
-            not isinstance(text, str)
-            or isinstance(confidence, bool)
-            or not isinstance(confidence, int | float)
-            or not math.isfinite(float(confidence))
-        ):
-            raise StateError("Video frame OCR returned an invalid payload.")
-        return OcrFrameText(timestamp_seconds, " ".join(text.split()), float(confidence))
+        except TimeoutError as exception:
+            raise SoAITimeoutError("OCR timed out.", cause=exception) from exception
 
     async def shutdown(self) -> None:
-        await self._reset_worker()
-
-    async def _reset_worker(self) -> None:
-        await self._lifecycle.reset()
-
-    async def _ensure_started(self) -> None:
-        await self._lifecycle.ensure_started(self._build_worker)
-
-    def _build_worker(self) -> ManagedIpcWorkerProtocol:
-        executable = str(sys.executable or "").strip()
-        if not executable:
-            raise ValidationError("Python executable is required for video OCR.")
-        environment = {
-            "SOAI_IPC_HOST": self._server.host,
-            "SOAI_IPC_PORT": str(self._server.port),
-            "SOAI_IPC_TOKEN": self._server.token,
-            "SOAI_IPC_WORKER_ID": str(_WORKER_ID),
-            IPC_MAX_MESSAGE_BYTES_ENV_KEY: str(self._server.max_message_bytes),
-            "PATH": os.environ.get("PATH", ""),
-            "SOAI_TESSERACT_CMD": os.environ.get("SOAI_TESSERACT_CMD", ""),
-            "TESSDATA_PREFIX": os.environ.get("TESSDATA_PREFIX", ""),
-        }
-        return self._worker_builder(
-            ManagedIpcWorkerDependencies(
-                worker_id=_WORKER_ID,
-                argv=[executable, "-m", "core.media.ocr_worker"],
-                cwd=os.path.join(get_repo_root(), "backend"),
-                env=build_minimal_subprocess_env(environment),
-            ),
+        if self._shutdown_task is None:
+            self._shutdown_task = create_ephemeral_task(
+                cancel_and_await(tuple(self._requests)),
+                name="tesseract-ocr-shutdown",
+                log_exceptions=False,
+            )
+        await uncancel_then_cleanup(
+            self._shutdown_task, propagate_cancellation=True, retain_resources_until_complete=True
         )

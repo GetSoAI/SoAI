@@ -2,6 +2,10 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
+    :is(.soai-dropdown-menu, .page-actions--dropdown .page-actions__menu) :is(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select, button, .dropdown-select) {
+        font-size: var(--control-font-size);
+    }
+
     @keyframes menu-open {
         from {
             opacity: 0;
@@ -16,8 +20,9 @@
         }
     }
 
-    :where(.soai-dropdown-menu, .page-actions--dropdown .page-actions__menu, .chart-filters-bar[data-compact-filters='true'] .chart-filters-panel, .chat-model-menu) {
-        --soai-dropdown-surface: var(--glass-surface-medium-base);
+    :where(.soai-dropdown-menu, .page-actions--dropdown .page-actions__menu) {
+        --ui-button-neutral-text-color: var(--text-secondary);
+        --soai-dropdown-surface: var(--surface-floating);
         --presence-enter-duration: var(--motion-menu-enter-duration);
         --presence-enter-ease: var(--ease-menu-enter);
         --presence-exit-duration: var(--motion-menu-exit-duration);
@@ -26,11 +31,15 @@
         --presence-blur-from: 0;
         --presence-translate-from: 0 var(--motion-menu-enter-offset);
         background-color: var(--soai-dropdown-surface);
+        background-image: var(--surface-raised-background);
+        background-size: 100% var(--surface-floating-lighting-extent);
+        background-position: top, bottom;
+        background-repeat: no-repeat;
         border: var(--border-width-1) solid var(--glass-border-strong);
         border-radius: var(--border-radius);
-        box-shadow: var(--glass-shadow-base);
-        -webkit-backdrop-filter: none;
-        backdrop-filter: none;
+        box-shadow: var(--shadow-lift-soft);
+        -webkit-backdrop-filter: var(--control-menu-backdrop-filter);
+        backdrop-filter: var(--control-menu-backdrop-filter);
         filter: none;
         isolation: isolate;
         transform-origin: top center;
@@ -40,25 +49,25 @@
         animation: menu-open var(--motion-menu-enter-duration) var(--ease-menu-enter) backwards;
     }
 
+    :root:not(.glass-disabled) :where(.soai-dropdown-menu, .page-actions--dropdown .page-actions__menu) {
+        --soai-dropdown-surface: var(--glass-surface-strong);
+    }
+
     .soai-dropdown-menu[data-presence] {
         animation: none;
     }
 
-    :is(.soai-dropdown-menu, .page-actions--dropdown .page-actions__menu, .chart-filters-bar[data-compact-filters='true'] .chart-filters-panel, .chat-model-menu)::before,
-    :is(.soai-dropdown-menu, .page-actions--dropdown .page-actions__menu, .chart-filters-bar[data-compact-filters='true'] .chart-filters-panel, .chat-model-menu)::after {
+    :is(.soai-dropdown-menu, .page-actions--dropdown .page-actions__menu)::before,
+    :is(.soai-dropdown-menu, .page-actions--dropdown .page-actions__menu)::after {
         content: none;
     }
 
-    :where(.theme-dark) :where(.soai-dropdown-menu, .page-actions--dropdown .page-actions__menu, .chart-filters-bar[data-compact-filters='true'] .chart-filters-panel, .chat-model-menu) {
-        --soai-dropdown-surface: color-mix(in srgb, var(--bg-secondary-base) 45%, var(--bg-tertiary-base) 55%);
-    }
-
-    :where(.soai-dropdown-menu, .page-actions--dropdown .page-actions__menu, .chart-filters-bar[data-compact-filters='true'] .chart-filters-panel, .chat-model-menu) :is(.dropdown-item, .search-item):first-child {
+    :where(.soai-dropdown-menu, .page-actions--dropdown .page-actions__menu) :is(.dropdown-item, .search-item):first-child {
         border-start-start-radius: inherit;
         border-start-end-radius: inherit;
     }
 
-    :where(.soai-dropdown-menu, .page-actions--dropdown .page-actions__menu, .chart-filters-bar[data-compact-filters='true'] .chart-filters-panel) :is(.dropdown-item, .search-item):last-child {
+    :where(.soai-dropdown-menu, .page-actions--dropdown .page-actions__menu) :is(.dropdown-item, .search-item):last-child {
         border-end-start-radius: inherit;
         border-end-end-radius: inherit;
     }
@@ -70,46 +79,30 @@
         text-align: start;
         background-color: transparent;
         border: var(--border-width-1) solid transparent;
-        color: var(--ui-button-neutral-color);
-        font-size: var(--font-size-sm);
+        color: var(--ui-button-neutral-text-color);
+        font-size: var(--control-font-size);
         transition:
             background-color var(--transition-fast),
             border-color var(--transition-fast),
             color var(--transition-fast);
     }
 
-    :is(.settings-dropdown, .user-dropdown) {
-        --ui-button-neutral-color: var(--text-primary);
-        --ui-button-neutral-color-hover: var(--text-primary);
-        --control-menu-item-hover-bg: color-mix(in srgb, var(--ui-button-neutral-color-hover) var(--interactive-tint-opacity-idle), transparent);
-        --control-menu-item-hover-border: transparent;
-    }
-
     .dropdown-item:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) {
         background-color: var(--control-menu-item-hover-bg);
         border-color: var(--control-menu-item-hover-border);
-        color: var(--ui-button-neutral-color-hover);
     }
 
-    .soai-dropdown-menu.settings-dropdown .dropdown-item,
-    .soai-dropdown-menu.user-dropdown .dropdown-item,
     .soai-dropdown-menu.task-list .dropdown-item,
     div.plugin-item.dropdown-item,
     div.task-item.dropdown-item,
-    .soai-dropdown-menu.settings-dropdown .notification-item.dropdown-item,
-    .soai-dropdown-menu.user-dropdown .notification-item.dropdown-item,
     .soai-dropdown-menu.task-list .notification-item.dropdown-item {
         background-image: none;
         box-shadow: none;
     }
 
-    .soai-dropdown-menu.settings-dropdown .dropdown-item:hover,
-    .soai-dropdown-menu.user-dropdown .dropdown-item:hover,
     .soai-dropdown-menu.task-list .dropdown-item:hover,
     div.plugin-item.dropdown-item:hover,
     div.task-item.dropdown-item:hover,
-    .soai-dropdown-menu.settings-dropdown .notification-item.dropdown-item:hover,
-    .soai-dropdown-menu.user-dropdown .notification-item.dropdown-item:hover,
     .soai-dropdown-menu.task-list .notification-item.dropdown-item:hover {
         background-image: none;
     }

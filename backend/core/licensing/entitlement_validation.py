@@ -102,7 +102,7 @@ def validate_entitlement(
         entitlement_type=payload.entitlement_type,
         licensed_product_scope=payload.licensed_product_scope,
         issued_at=payload.issued_at,
-        allowed_personal_deployments=_personal_allowance(payload),
+        allowed_personal_deployments=payload.allowed_personal_deployments,
     )
     signature = decode_licensing_base64url(signature_text, expected_bytes=64)
     payload_bytes = canonicalize_licensing_json(payload.values)
@@ -176,11 +176,6 @@ def _require_object(value: JSONValue) -> JSONDict:
     if not isinstance(value, dict) or any(not isinstance(key, str) for key in value):
         raise ValidationError("Licensing entitlement must be an object.")
     return value
-
-
-def _personal_allowance(payload: ParsedEntitlementPayload) -> int | None:
-    value = payload.values.get("allowed_personal_deployments")
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 __all__ = (

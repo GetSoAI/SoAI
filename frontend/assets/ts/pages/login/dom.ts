@@ -27,8 +27,6 @@ const requireLogo = (host: LoginDomHost): HTMLImageElement => {
     return narrowImage(host.pageDom.requireHTMLElement('login-logo'), 'Login logo');
 };
 
-export const optionalLoginRoot = (host: LoginDomHost): HTMLElement | null => host.pageDom.optionalHTMLElement('login-root');
-
 export const requireLoginUi = (host: LoginDomHost): LoginUiRefs => {
     const root = host.pageDom.requireHTMLElement('login-root');
     return {

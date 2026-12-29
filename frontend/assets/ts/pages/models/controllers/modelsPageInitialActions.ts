@@ -3,7 +3,7 @@
 
 import type { PageRouting } from '@core/routing/router/types.ts';
 import { consumeRouteQuery, MODELS_INITIAL_ACTION_QUERY_KEYS } from '@core/routeregistry/reconstruction.ts';
-import { isAbortError } from '@core/errors/abort.ts';
+import { isAbortError, throwIfAborted } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { MODELS_ACTION_ADD_PROVIDER, MODELS_ACTION_DOWNLOAD_MODEL, MODELS_ACTION_MANAGE_PROVIDERS, MODELS_ACTION_MANAGE_VIRTUAL_MODELS } from '@core/models/pageActions.ts';
 import { toTrimmedString } from '@core/normalize.ts';
@@ -14,10 +14,10 @@ type InitialActionParameters = JsonObject;
 type InitialActionExecutor = (host: ModelsInitialActionHost, parameters?: InitialActionParameters) => void | Promise<void>;
 
 interface ModelsInitialActionHost {
-    getInitialActionContext: () => InitialActionContext | null;
     setInitialActionContext: (context: InitialActionContext | null) => void;
     router: Pick<PageRouting, 'getCurrentRoute' | 'getQueryParameters' | 'replaceCurrentRoute'>;
     log: (level: 'debug' | 'info' | 'warn' | 'error', message: string, error?: Error) => void;
+    ensurePluginCatalog: (signal?: AbortSignal) => Promise<void>;
     openDownloadModelModal: () => void;
     openProvidersModal: () => void | Promise<void>;
     openVirtualModelsModal: () => void;
@@ -65,22 +65,12 @@ const clearInitialActionQuery = (host: ModelsInitialActionHost, keys: readonly s
     consumeRouteQuery(host.router, keys);
 };
 
-const handleModelsInitialAction = async (host: ModelsInitialActionHost, parameters: JsonObject | null): Promise<void> => {
+const handleModelsInitialAction = async (host: ModelsInitialActionHost, parameters: JsonObject | null, signal?: AbortSignal): Promise<void> => {
     const parametersObject = parameters;
     const action = toTrimmedString(parametersObject ? parametersObject['action'] : null);
     if (!action) {
         setModelsInitialActionContext(host, null);
         return;
-    }
-
-    if (INITIAL_PLUGIN_ACTIONS.has(action)) {
-        setModelsInitialActionContext(host, {
-            action,
-            plugin: toTrimmedString(parametersObject ? parametersObject['plugin'] : null),
-            search: toTrimmedString(parametersObject ? parametersObject['search'] : null)
-        });
-    } else {
-        setModelsInitialActionContext(host, null);
     }
 
     const handler = INITIAL_ACTION_EXECUTORS[action];
@@ -91,7 +81,20 @@ const handleModelsInitialAction = async (host: ModelsInitialActionHost, paramete
 
     const actionParameters: InitialActionParameters | undefined = parametersObject ? parametersObject : undefined;
     try {
+        throwIfAborted(signal);
+        if (INITIAL_PLUGIN_ACTIONS.has(action)) {
+            await host.ensurePluginCatalog(signal);
+            throwIfAborted(signal);
+            setModelsInitialActionContext(host, {
+                action,
+                plugin: toTrimmedString(parametersObject?.['plugin']),
+                search: toTrimmedString(parametersObject?.['search'])
+            });
+        } else {
+            setModelsInitialActionContext(host, null);
+        }
         await handler(host, actionParameters);
+        throwIfAborted(signal);
         clearInitialActionQuery(host);
     } catch (error) {
         const runtimeError = ensureError(error);

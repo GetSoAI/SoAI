@@ -4,6 +4,8 @@
 @layer pages {
     .dashboard-container:where([data-section='dashboard'], [data-page-scope='dashboard']) {
         --dashboard-dial-padding-block-start: calc(var(--space-3) + var(--space-2));
+        --dashboard-dial-size: min(15rem, 100%);
+        --dashboard-dial-footer-inset: var(--space-2);
         width: 100%;
         height: 100%;
         position: relative;
@@ -18,6 +20,11 @@
         min-width: 0;
         overflow: hidden;
         position: relative;
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) :where(.dashboard-section, .dashboard-section-surface, .dashboard-section-surface > .section-header, .section-header > .section-controls) {
+        --movable-section-content-scale: inherit;
+        --movable-section-content-scale-inverse: inherit;
     }
 
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-section-surface {
@@ -48,15 +55,11 @@
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-section .section-controls {
         display: flex;
         align-items: center;
-        gap: calc(var(--space-15) * var(--movable-section-content-scale-inverse));
+        gap: var(--control-round-button-gap);
         flex-wrap: nowrap;
+        block-size: 0;
         margin-inline-start: auto;
         flex-shrink: 0;
-        min-height: calc(var(--control-height-titlebar) * var(--movable-section-content-scale-inverse));
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .section-controls > .ui-icon-button--titlebar {
-        margin-inline-start: calc(var(--control-height-titlebar) * (var(--movable-section-content-scale-inverse) - 1));
         transform: scale(var(--movable-section-content-scale-inverse));
         transform-origin: calc(100% - var(--inline-start-percent)) center;
     }
@@ -79,6 +82,11 @@
         display: flex;
         flex-direction: column;
         min-height: 0;
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-section:is([data-section-id='clock'], [data-section-id='throughput']) .section-content {
+        cursor: default;
+        user-select: none;
     }
 
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-section[data-section-id='logs'] > .dashboard-section-surface > .section-content {

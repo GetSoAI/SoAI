@@ -14,29 +14,35 @@
         initial-value: 1;
     }
 
-    :where(.chat-container) .chat-input-wrapper {
+    :where(.chat-container) .chat-input-area {
+        --chat-composer-fold-target: 1;
+        --chat-composer-fold-progress: var(--chat-composer-fold-target);
         --chat-composer-control-size: var(--icon-button-size);
+        --chat-composer-resting-height: calc(var(--chat-input-empty-height) + var(--chat-composer-control-size) + var(--space-2) + (var(--chat-input-wrapper-padding) * 2));
+        --chat-composer-fold-offset: calc((1 - var(--chat-composer-fold-target)) * var(--chat-composer-resting-height));
+        transition: --chat-composer-fold-progress var(--header-fold-duration) var(--header-fold-easing);
+    }
+
+    :where(.chat-container) :is(.chat-input-wrapper, .chat-previews-container) {
+        --chat-composer-fold-visibility-delay: 0s;
+        --chat-composer-fold-transition: translate var(--header-fold-duration) var(--header-fold-easing), visibility 0s linear var(--chat-composer-fold-visibility-delay);
+    }
+
+    :where(.chat-container) .chat-input-wrapper {
         --chat-composer-separator-gap: var(--space-3);
         --chat-input-surface-color: var(--glass-surface-strong);
         --chat-input-border-color: var(--glass-border-strong);
-        --chat-input-text-color: var(--text-primary);
-        --chat-input-placeholder-color: var(--text-tertiary);
         --chat-input-mode-border-color: color-mix(in srgb, var(--status-grey) 35%, var(--glass-border-strong));
         --chat-input-mode-border-color-focus: var(--ui-button-neutral-color);
         --chat-input-mode-label-color: color-mix(in srgb, var(--status-grey) 72%, var(--text-secondary));
         --chat-input-mode-label-color-focus: var(--status-grey);
         --chat-input-actions-content-opacity: 1;
         --chat-composer-hover-emphasis: 0%;
-        --chat-composer-resting-height: calc(var(--chat-input-empty-height) + var(--chat-composer-control-size) + var(--space-2) + (var(--chat-input-wrapper-padding) * 2));
         --chat-agent-mode-popup-resting-offset: calc(-100% + var(--space-15));
-        --chat-composer-fold-visibility-delay: 0s;
-        --chat-composer-fold-progress: 1;
-        --chat-composer-fold-offset: calc((1 - var(--chat-composer-fold-progress)) * var(--chat-composer-resting-height));
-        --chat-composer-fold-transition: visibility 0s linear var(--chat-composer-fold-visibility-delay);
         position: absolute;
-        bottom: calc(0.5rem + var(--ui-safe-area-inset-bottom));
-        inset-inline-start: var(--chat-composer-inset-inline);
-        inset-inline-end: var(--chat-composer-inset-inline);
+        bottom: calc(var(--chat-floating-surface-offset) + var(--ui-safe-area-inset-bottom));
+        inset-inline: var(--chat-floating-surface-offset);
+        inset-inline-start: calc(var(--chat-floating-surface-offset) + var(--chat-sidebar-dock-offset));
         display: flex;
         flex-direction: column;
         align-items: stretch;
@@ -46,9 +52,9 @@
         padding: var(--chat-input-wrapper-padding);
         box-shadow: none;
         transition:
-            --chat-composer-fold-progress var(--header-fold-duration) var(--header-fold-easing),
             background-color var(--transition-fast),
             border-color var(--transition-fast),
+            inset-inline-start var(--chat-sidebar-dock-motion),
             box-shadow var(--transition-fast);
         z-index: var(--z-raised);
         min-height: var(--chat-composer-resting-height);
@@ -69,7 +75,9 @@
     }
 
     :where(.chat-container) .chat-input-wrapper.glass-surface-strong::before {
+        --text-field-inset-surface: var(--text-field-inset-surface-subtle);
         inset: var(--chat-input-wrapper-padding);
+        border-radius: var(--border-radius);
         background: var(--chat-input-surface-color);
         border: var(--border-width-1) solid color-mix(in srgb, var(--chat-input-mode-border-color-focus) var(--chat-composer-hover-emphasis), var(--chat-input-border-color));
         box-shadow: var(--glass-shadow-base);
@@ -85,12 +93,13 @@
         }
     }
 
-    :where(.chat-container) .chat-input-wrapper:has(.chat-input:focus)::before {
+    :where(.chat-container) .chat-input-wrapper:has(:is(.chat-input, .people-text):focus)::before {
         border-start-start-radius: 0;
         border-color: var(--chat-input-mode-border-color-focus);
     }
 
-    :where(.chat-container) .chat-input {
+    :where(.chat-container) :is(.chat-input, .people-text) {
+        --chat-input-height: var(--chat-input-empty-height);
         flex: none;
         width: 100%;
         min-width: 0;
@@ -98,30 +107,26 @@
         border: var(--border-width-1) solid transparent;
         border-radius: var(--border-radius) var(--border-radius) 0 0;
         box-shadow: none;
-        color: var(--chat-input-text-color);
+        color: var(--text-secondary);
         font-size: var(--font-size-body-lg);
         line-height: var(--chat-input-line-height);
         resize: none;
         padding: var(--chat-input-padding-y) var(--space-4);
         margin: 0;
         min-height: var(--chat-input-empty-height);
-        height: var(--chat-input-empty-height);
+        height: var(--chat-input-height);
         overflow-y: hidden;
         font-family: inherit;
         outline: none;
         transition: var(--chat-composer-fold-transition);
     }
 
-    :where(.chat-container) .chat-input:focus-visible {
+    :where(.chat-container) :is(.chat-input, .people-text):focus-visible {
         border-color: transparent;
     }
 
     :where(.chat-container) .chat-input.has-overflow {
         overflow-y: auto;
-    }
-
-    :where(.chat-container) .chat-input::placeholder {
-        color: var(--chat-input-placeholder-color);
     }
 
     :where(.chat-container) .chat-input-actions {
@@ -186,12 +191,5 @@
         background: var(--ui-separator-gradient-vertical);
         pointer-events: none;
         transition: opacity var(--transition-fast);
-    }
-
-    @container ui-viewport (width <= 768px) {
-        :where(.chat-container) .chat-input-wrapper {
-            --chat-composer-inset-inline: 0.75rem;
-            bottom: calc(0.75rem + var(--ui-safe-area-inset-bottom));
-        }
     }
 }

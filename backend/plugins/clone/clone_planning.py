@@ -8,19 +8,21 @@ import os
 from core.errors.exceptions import StateError, ValidationError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.filesystem.async_queries import async_path_exists
-from core.plugins.clone_configuration import validate_clone_configuration_inputs
+from core.media.built_in_media_catalog import require_unreserved_plugin_name
+from core.plugins.clone_configuration import (
+    require_distinct_clone_ports,
+    validate_clone_configuration_inputs,
+)
 from core.plugins.file_suffixes import PLUGIN_FILE_SUFFIX
 from core.plugins.runtime_services import PluginPathResolver
 from core.types.json import JSONDict
 from plugins.clone.clone_plan import ClonePlan
-from plugins.clone_paths import resolve_default_models_dir
 from plugins.identity import (
     normalize_plugin_target_name,
     require_plugin_identifier,
 )
 from plugins.manager.capability_support import (
     supports_plugin_capability_from_instance,
-    supports_plugin_capability_from_record,
 )
 from plugins.protocols_internal.runtime.internal_protocols import (
     PluginManagerRuntimeProtocol,
@@ -53,25 +55,18 @@ async def resolve_clone_plan(
             f"Source plugin '{source_display_name}' does not exist in the database.",
         )
     source_instance = await plugin_manager.get_plugin_instance(source_plugin_name)
-    if source_instance:
-        supports_cloning = supports_plugin_capability_from_instance(
-            source_instance,
-            "SUPPORTS_CLONING",
+    if source_instance is None:
+        raise StateError(
+            "Clone planning requires the source plugin's loaded configuration contract."
         )
-    else:
-        supports_cloning = supports_plugin_capability_from_record(
-            source_plugin_record,
-            "SUPPORTS_CLONING",
-        )
-    if not supports_cloning:
+    if not supports_plugin_capability_from_instance(source_instance, "SUPPORTS_CLONING"):
         raise ValidationError(f"Plugin '{source_display_name}' does not support cloning.")
-    source_clonable_fields = source_instance.CLONABLE_FIELDS if source_instance is not None else ()
-    if field_overrides and source_instance is None:
-        raise ValidationError("Clone field overrides require an active source plugin instance.")
+    source_clonable_fields = source_instance.CLONABLE_FIELDS
     clonable_fields = validate_clone_configuration_inputs(
         source_clonable_fields,
         field_overrides,
     )
+    require_distinct_clone_ports(clonable_fields, field_overrides or {}, source_config)
 
     source_models_path: str | None = None
     source_models_path_exists = False
@@ -84,18 +79,13 @@ async def resolve_clone_plan(
                 plugin_manager.dependencies.core.files,
                 source_config,
             ).models_directory()
-        elif source_instance is not None:
+        else:
             try:
                 source_models_path = source_instance.get_models_directory()
             except RECOVERABLE_EXCEPTIONS as exception:
                 raise StateError(
                     "Source plugin models directory is temporarily unavailable."
                 ) from exception
-        else:
-            source_models_path = resolve_default_models_dir(
-                plugin_manager,
-                source_plugin_name,
-            )
         if source_models_path:
             source_models_path_exists = await async_path_exists(source_models_path)
 
@@ -103,6 +93,7 @@ async def resolve_clone_plan(
     reserved_target_name = normalize_plugin_target_name(target_name)
     if reserved_target_name is None or not reservation_task_id:
         raise StateError("Clone planning requires durable target reservation ownership.")
+    require_unreserved_plugin_name(reserved_target_name, field_name="target_name")
     require_plugin_identifier(
         reserved_target_name,
         invalid_message=(

@@ -29,18 +29,30 @@ _MANAGEMENT_COMMAND_TOKENS = frozenset(
         "--reset-user-password",
         "-reset-user-password",
         "reset-user-password",
+        "--provision-initial-user",
+        "provision-initial-user",
     },
 )
 _MANAGEMENT_COMMAND_PREFIXES = (
     "--reset-user-password=",
     "-reset-user-password=",
+    "--provision-initial-user=",
+    "provision-initial-user=",
 )
 
 
 def is_soai_process_command(command_parts: Sequence[str]) -> bool:
     normalized_parts = [str(part).lower().replace("\\", "/") for part in command_parts]
     if any(
-        part.endswith("app.cli.entrypoint") or part == "app.cli.entrypoint"
+        part.endswith("app.cli.entrypoint")
+        or part
+        in {
+            "app.bootstrap_entrypoint",
+            "app.cli.runtime_entrypoint",
+            "soai_os.backend.bootstrap_entrypoint",
+            "soai_os.backend.runtime_entrypoint",
+            "soai_os.backend.cli_entrypoint",
+        }
         for part in normalized_parts
     ):
         return True
@@ -54,6 +66,8 @@ def is_soai_process_command(command_parts: Sequence[str]) -> bool:
 
 
 def is_management_process_command(command_parts: Sequence[str]) -> bool:
+    if any(part == "app.cli.initial_user_entrypoint" for part in command_parts):
+        return True
     for part in command_parts:
         token = str(part).lower()
         if token in _MANAGEMENT_COMMAND_TOKENS:
@@ -67,7 +81,7 @@ def is_soai_owned_process_markers(markers: Sequence[str], *, base_dir: str) -> b
     normalized_base = os.path.realpath(base_dir)
     base_with_separator = f"{normalized_base}{os.sep}"
     for marker in markers:
-        value = os.path.realpath(marker) if marker else ""
+        value = os.path.realpath(marker) if os.path.isabs(marker) else ""
         if value == normalized_base or value.startswith(base_with_separator):
             return True
         assignment_marker = f"={normalized_base}"

@@ -4,6 +4,8 @@
 import { dispatchCustomEvent, getBody, getDocument, getDocumentElement, getElementByIdStrict, getEventHub, getGlobalScope, getWindow, requireDocument } from '@core/environment/globalScope.ts';
 import { isFunction, isString } from '@core/typeGuards.ts';
 
+const isPdfViewerEnabled = (): boolean => getWindow().navigator.pdfViewerEnabled === true;
+
 const getLocation = (): Location => {
     const location = getWindow().location;
     if (!location || (!isString(location.href) && !isString(location.toString?.()))) {
@@ -53,16 +55,6 @@ const getCancelAnimationFrame = (): typeof cancelAnimationFrame => {
     }
     return (handle: number): void => {
         win.cancelAnimationFrame(handle);
-    };
-};
-
-const getPrompt = (): ((message?: string, _default?: string) => string | null) => {
-    const win = getWindow();
-    if (!isFunction(win.prompt)) {
-        throw new Error('Window.prompt must be available for environment operations');
-    }
-    return (message?: string, defaultValue?: string): string | null => {
-        return win.prompt(message, defaultValue);
     };
 };
 
@@ -157,11 +149,6 @@ const getAbortControllerCtor = (): typeof AbortController => {
     return ctor;
 };
 
-const getSharedWorkerCtor = (): typeof SharedWorker | null => {
-    const scope = getGlobalScope();
-    return isFunction(scope.SharedWorker) ? scope.SharedWorker : null;
-};
-
 const getDevicePixelRatio = (): number => {
     const dpr = getWindow().devicePixelRatio;
     if (!Number.isFinite(dpr)) {
@@ -172,4 +159,8 @@ const getDevicePixelRatio = (): number => {
 
 const getUserAgent = (): string => getWindow().navigator.userAgent;
 
-export { dispatchCustomEvent, getAbortControllerCtor, getBody, getBroadcastChannelCtor, getCancelAnimationFrame, getComputedStyleStrict, getDevicePixelRatio, getDocument, getDocumentElement, getElementByIdStrict, getEventConstructor, getEventHub, getGlobalScope, getHistory, getLocation, getMatchMedia, getMessageChannelCtor, getMutationObserverCtor, getPerformance, getPrompt, getRequestAnimationFrame, getScrollTo, getSharedWorkerCtor, getStructuredClone, getUserAgent, getWindow, getWindowOpen, requireDocument, requirePerformanceNow };
+const APPLE_PLATFORM_PATTERN = /mac|iphone|ipad/iu;
+
+const isApplePlatform = (): boolean => APPLE_PLATFORM_PATTERN.test(getUserAgent());
+
+export { dispatchCustomEvent, getAbortControllerCtor, getBody, getBroadcastChannelCtor, getCancelAnimationFrame, getComputedStyleStrict, getDevicePixelRatio, getDocument, getDocumentElement, getElementByIdStrict, getEventConstructor, getEventHub, getGlobalScope, getHistory, getLocation, getMatchMedia, getMessageChannelCtor, getMutationObserverCtor, getPerformance, getRequestAnimationFrame, getScrollTo, getStructuredClone, getUserAgent, getWindow, getWindowOpen, isApplePlatform, isPdfViewerEnabled, requireDocument, requirePerformanceNow };

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from core.di.validation import require_dependencies
 
 if TYPE_CHECKING:
+    from core.agent.protocols import SubagentBackgroundChildRegistryProtocol
     from core.events.protocols import EventBusProtocol
     from core.logging.protocols import LoggerProtocol
     from core.tasks.protocols import (
@@ -28,6 +29,7 @@ class ShellBackgroundServiceDependencies:
     event_bus: EventBusProtocol
     task_cancellation_binder: TaskCancellationBinderProtocol
     task_finalizer_tracker: TaskFinalizerTrackerProtocol
+    subagent_background_children: SubagentBackgroundChildRegistryProtocol
     logger: LoggerProtocol
 
     def __post_init__(self) -> None:
@@ -38,5 +40,6 @@ class ShellBackgroundServiceDependencies:
             event_bus=self.event_bus,
             task_cancellation_binder=self.task_cancellation_binder,
             task_finalizer_tracker=self.task_finalizer_tracker,
+            subagent_background_children=self.subagent_background_children,
             logger=self.logger,
         )

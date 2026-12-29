@@ -8,7 +8,7 @@ import type { VisiblePointsWithBuffers } from '@features/charts/renderingTypes.t
 import { hexToRgba } from '@features/charts/rendering/primitives.ts';
 import { drawEndpointMarker, strokeSplineSegment } from '@features/charts/rendering/series/effects.ts';
 import { findLatestValidIndex } from '@features/charts/rendering/series/state.ts';
-import { isMissingSampleInterval } from '@features/charts/rendering/series/sampleGaps.ts';
+import { resolveSampleGapType, type SampleGapType } from '@features/charts/rendering/series/sampleGaps.ts';
 import { resolveVisibleColumnWidth } from '@features/charts/rendering/series/columnWidth.ts';
 import { plotRight } from '@features/charts/viewport/timeViewport.ts';
 
@@ -18,16 +18,24 @@ const { isFinite: isFiniteNumber } = Number;
 interface GapRendering {
     timestamps: Float64Array;
     intervalMs: number;
+    offlineGapsMs?: readonly number[][] | undefined;
 }
 
-const isGap = (points: VisiblePointsWithBuffers, previous: number, current: number, gap: GapRendering | null): boolean => {
-    if (!gap || gap.intervalMs <= 0) return false;
+const resolveGapRendering = (scene: ChartRenderingScene): GapRendering => ({
+    timestamps: scene.state.timestamps,
+    intervalMs: scene.state.chartOptions.expectedSampleIntervalMs,
+    offlineGapsMs: scene.state.chartOptions.offlineGapsMs
+});
+
+const resolvePointGapType = (points: VisiblePointsWithBuffers, previous: number, current: number, gap: GapRendering | null): SampleGapType => {
+    if (!gap || gap.intervalMs <= 0) return 'continuous';
     const previousIndex = points.index[previous];
     const currentIndex = points.index[current];
-    if (previousIndex === undefined || currentIndex === undefined) return false;
+    if (previousIndex === undefined || currentIndex === undefined) return 'continuous';
     const previousTimestamp = gap.timestamps[previousIndex];
     const currentTimestamp = gap.timestamps[currentIndex];
-    return previousTimestamp !== undefined && currentTimestamp !== undefined && isMissingSampleInterval(previousTimestamp, currentTimestamp, gap.intervalMs);
+    if (previousTimestamp === undefined || currentTimestamp === undefined) return 'continuous';
+    return resolveSampleGapType(previousTimestamp, currentTimestamp, gap.intervalMs, gap.offlineGapsMs);
 };
 
 const drawGapConnector = (context: CanvasRenderingContext2D, points: VisiblePointsWithBuffers, previous: number, current: number): void => {
@@ -58,8 +66,9 @@ const drawLine = (context: CanvasRenderingContext2D, points: VisiblePointsWithBu
             const yValue = yCoordinate[index];
             if (xValue !== undefined && yValue !== undefined) {
                 if (previous >= 0) {
-                    if (isGap(points, previous, index, gap)) drawGapConnector(context, points, previous, index);
-                    else {
+                    const gapType = resolvePointGapType(points, previous, index, gap);
+                    if (gapType === 'offline') drawGapConnector(context, points, previous, index);
+                    if (gapType === 'continuous') {
                         context.beginPath();
                         const previousX = xCoordinate[previous];
                         const previousY = yCoordinate[previous];
@@ -91,10 +100,13 @@ const drawSpline = (context: CanvasRenderingContext2D, points: VisiblePointsWith
         const validValue = points.valid[index];
         if (validValue !== undefined && validValue) {
             if (segStart === -1) segStart = index;
-            else if (isGap(points, index - 1, index, gap)) {
-                strokeSplineSegment(context, points, segStart, index - 1, tension);
-                drawGapConnector(context, points, index - 1, index);
-                segStart = index;
+            else {
+                const gapType = resolvePointGapType(points, index - 1, index, gap);
+                if (gapType !== 'continuous') {
+                    strokeSplineSegment(context, points, segStart, index - 1, tension);
+                    if (gapType === 'offline') drawGapConnector(context, points, index - 1, index);
+                    segStart = index;
+                }
             }
         } else if (segStart !== -1) {
             strokeSplineSegment(context, points, segStart, index - 1, tension);
@@ -120,14 +132,14 @@ const drawArea = (scene: ChartRenderingScene, context: CanvasRenderingContext2D,
 
     let segStart = -1;
     let lastValidX = 0;
-    const gap = { timestamps: scene.state.timestamps, intervalMs: scene.state.chartOptions.expectedSampleIntervalMs };
+    const gap = resolveGapRendering(scene);
     for (let index = 0; index < len; index++) {
         const validValue = valid[index];
         if (validValue !== undefined && validValue) {
             const xValue = xCoordinate[index];
             const yValue = yCoordinate[index];
             if (xValue !== undefined && yValue !== undefined) {
-                if (segStart !== -1 && isGap(points, index - 1, index, gap)) {
+                if (segStart !== -1 && resolvePointGapType(points, index - 1, index, gap) !== 'continuous') {
                     context.lineTo(lastValidX, baseline);
                     context.fill();
                     segStart = -1;
@@ -183,9 +195,9 @@ const drawBars = (scene: ChartRenderingScene, context: CanvasRenderingContext2D,
     context.save();
     context.strokeStyle = color;
     context.lineWidth = 1.5;
-    const gap = { timestamps: scene.state.timestamps, intervalMs: scene.state.chartOptions.expectedSampleIntervalMs };
+    const gap = resolveGapRendering(scene);
     for (let index = 1; index < len; index++) {
-        if (valid[index - 1] && valid[index] && isGap(points, index - 1, index, gap)) drawGapConnector(context, points, index - 1, index);
+        if (valid[index - 1] && valid[index] && resolvePointGapType(points, index - 1, index, gap) === 'offline') drawGapConnector(context, points, index - 1, index);
     }
     context.restore();
 };
@@ -246,7 +258,7 @@ const drawDeviation = (scene: ChartRenderingScene, context: CanvasRenderingConte
         context.strokeRect(barX, topY, barWidth, height);
     }
     context.restore();
-    drawLine(context, points, hexToRgba(fallbackColor, 0.9), { timestamps: scene.state.timestamps, intervalMs: scene.state.chartOptions.expectedSampleIntervalMs });
+    drawLine(context, points, hexToRgba(fallbackColor, 0.9), resolveGapRendering(scene));
 };
 
-export { createAreaFill, drawArea, drawBars, drawDeviation, drawLine, drawSpline };
+export { createAreaFill, drawArea, drawBars, drawDeviation, drawLine, drawSpline, resolveGapRendering };

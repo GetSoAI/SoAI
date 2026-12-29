@@ -89,7 +89,7 @@ def build_stored_direct_attachment_upload(
     *,
     file_id: str,
     permanent_path: str,
-    safe_filename: str,
+    display_name: str,
     declared_content_type: str | None,
     size_bytes: int,
     content_sha256: str,
@@ -99,11 +99,11 @@ def build_stored_direct_attachment_upload(
     return StoredDirectAttachmentUpload(
         file_id=file_id,
         file_path=permanent_path,
-        filename=safe_filename,
+        filename=display_name,
         mime_type=mime_type,
         size_bytes=size_bytes,
         content_sha256=content_sha256,
-        preview_type=resolve_direct_upload_preview_type(safe_filename, mime_type),
+        preview_type=resolve_direct_upload_preview_type(display_name, mime_type),
         created_at_ms=created_at_ms,
         expires_at_ms=created_at_ms + STAGED_ATTACHMENT_TTL_MS,
     )

@@ -64,7 +64,14 @@ class DatabaseConversationInputExecutionProtocol(Protocol):
         server_boot_id: str,
     ) -> None: ...
 
-    async def reconcile_abandoned_input_claims(self) -> list[JSONDict]: ...
+    async def reconcile_abandoned_input_claims(
+        self,
+        *,
+        claim_owner: str | None = None,
+        server_boot_id: str | None = None,
+        input_id: str | None = None,
+        claim_generation: int | None = None,
+    ) -> list[JSONDict]: ...
 
     async def terminalize_input(
         self,

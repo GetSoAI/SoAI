@@ -5,6 +5,8 @@ import { readErrorMessage } from '@core/routing/router/navigationMiddlewareNorma
 import type { ErrorHandlerService, ResourceTrackerInstance } from '@core/routing/router/routerDependencies.ts';
 import type { NavigationOptions, RouteEntry, RouteParameters } from '@core/routing/router/types.ts';
 import { isRecordLike } from '@core/typeGuards.ts';
+import { isAbortError } from '@core/errors/abort.ts';
+import { isLifecycleCancellationError } from '@core/errors/lifecycleCancellation.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { claimErrorReporting } from '@core/errors/reportingOwnership.ts';
 import { notifyHandledOperationError } from '@core/operationErrorNotifier.ts';
@@ -22,7 +24,7 @@ interface RouterBrowserNavigationDependencies {
     getRouteFromHash(): string | null;
     parseHash(hash: string): string | null;
     parseRoute: (target: string) => { route: RouteEntry; parameters: RouteParameters } | null;
-    getDefaultRoute(): string;
+    getDefaultRoute(): string | Promise<string>;
     isBrowserNavigationSuspended(): boolean;
     claimFocusIntent(): number;
     isCurrentFocusIntent(intent: number): boolean;
@@ -80,7 +82,7 @@ class RouterBrowserNavigation {
         return this.#current === intent && this.#sequence.isActive(intent.sequence) && this.#dependencies.isCurrentFocusIntent(intent.focusIntent) && this.#dependencies.getWindow().location.href === intent.url;
     }
 
-    receive = (event: Event): void => {
+    receive = async (event: Event): Promise<void> => {
         const dependencies = this.#dependencies;
         if (dependencies.isBrowserNavigationSuspended()) return;
         const win = dependencies.getWindow();
@@ -105,17 +107,18 @@ class RouterBrowserNavigation {
         this.#observedUrl = url;
         if (isTraversal && new URL(previousUrl).hash !== new URL(url).hash) this.#expectedPair = { oldUrl: previousUrl, newUrl: url };
         try {
-            const route = dependencies.parseHash(new URL(url).hash);
+            const hash = new URL(url).hash;
+            const route = isTraversal && hash === '' ? await dependencies.getDefaultRoute() : dependencies.parseHash(hash);
             if (!route || !this.#ownsEntry(intent)) return;
-            const target = normalizeRouteOrDefault(dependencies, route);
+            const target = isKnownRoute(dependencies, route) ? route : await dependencies.getDefaultRoute();
             if (!this.#ownsEntry(intent)) return;
             const hint = entry.hint(route);
             if (hint.type === 'incompatible') this.#reportIncompatible();
             if (!this.#ownsEntry(intent)) return;
             const options: NavigationOptions = target === route ? { pushState: false } : { replace: true, force: true };
-            const navigation = dependencies.navigate(target, options, { paneId: target === route ? hint.paneId : null, focusIntent });
-            void navigation.catch((error) => reportNavigationEventFailure(dependencies, 'Browser navigation failed', ensureError(error)));
+            await dependencies.navigate(target, options, { paneId: target === route ? hint.paneId : null, focusIntent });
         } catch (error) {
+            if (isAbortError(error) || isLifecycleCancellationError(error)) return;
             reportNavigationEventFailure(dependencies, 'Browser navigation failed', ensureError(error));
         }
     };
@@ -183,18 +186,18 @@ interface RouterInitializationEventsDependencies {
     resumeLanguageRefresh: () => void;
 }
 
-const normalizeRouteOrDefault = (dependencies: Pick<RouterBrowserNavigationDependencies, 'parseRoute' | 'getDefaultRoute' | 'errorHandler'>, route: string): string => {
+const isKnownRoute = (dependencies: RouterBrowserNavigationDependencies, route: string): boolean => {
     try {
         const parsed = dependencies.parseRoute(route);
         if (parsed) {
-            return route;
+            return true;
         }
     } catch (error) {
         dependencies.errorHandler.warn('Router', 'Unknown route on hashchange; redirecting to default route', ensureError(error));
-        return dependencies.getDefaultRoute();
+        return false;
     }
     dependencies.errorHandler.warn('Router', 'Unresolved route on hashchange; redirecting to default route');
-    return dependencies.getDefaultRoute();
+    return false;
 };
 
 const reportNavigationEventFailure = (dependencies: Pick<RouterInitializationEventsDependencies, 'errorHandler'>, message: string, error: Error): void => {

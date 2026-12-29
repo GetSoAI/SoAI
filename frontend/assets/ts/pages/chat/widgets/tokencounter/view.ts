@@ -1,9 +1,9 @@
 /* SoAI - Chat page token counter rendering [frontend/assets/ts/pages/chat/widgets/tokencounter/view.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { syncAttributeValue, syncTextContent } from '@core/dom/patching.ts';
 import type { TokenUsageSnapshot } from '@core/api/contracts/tokenUsageContracts.ts';
-import { i18n } from '@core/i18n/index.ts';
-import { resolveContextBudgetErrorMessage, resolveTokenCounterErrorNotificationMessage } from '@features/chat/public.ts';
+import { resolveTokenCounterErrorNotificationMessage } from '@features/chat/public.ts';
 import { resolveTokenCounterViewModel } from '@pages/chat/widgets/tokencounter/tokenCounterViewModel.ts';
 import type { TokenCounterHost, TokenCounterMode } from '@pages/chat/widgets/tokencounter/contracts.ts';
 import type { TokenCounterUsageRateTracker } from '@pages/chat/widgets/tokencounter/tokenCounterUsageRateTracker.ts';
@@ -13,6 +13,18 @@ interface TokenCounterErrorState {
     notificationMessage: string;
     usage: TokenUsageSnapshot | null;
 }
+
+const reserveCounterWidth = (label: HTMLElement, mode: TokenCounterMode, text: string): void => {
+    const previous = label.dataset['tokenReserve'];
+    if (mode === 'inactive') {
+        syncAttributeValue(label, 'data-token-reserve', null);
+        return;
+    }
+    const template = text.replace(/\d/g, '0');
+    const widthSample = mode === 'rate' ? template.replace(/^0+(?= )/, '$&.0') : template;
+    if (previous && previous.endsWith(widthSample.slice(widthSample.indexOf(' '))) && previous.length >= widthSample.length) return;
+    syncAttributeValue(label, 'data-token-reserve', '0' + widthSample);
+};
 
 const renderTokenCounter = (inputArguments: { host: TokenCounterHost; enabled: boolean; mode: TokenCounterMode; usageTracker: TokenCounterUsageRateTracker }): void => {
     const buttons = inputArguments.host.requireTokenCounterButtons();
@@ -30,20 +42,14 @@ const renderTokenCounter = (inputArguments: { host: TokenCounterHost; enabled: b
         inputArguments.host.pageDom.updateAttribute(button, 'aria-pressed', viewModel.isActive ? 'true' : 'false');
         inputArguments.host.pageDom.toggleClass(button, 'is-warning', viewModel.severity === 'warning');
         inputArguments.host.pageDom.toggleClass(button, 'is-critical', viewModel.severity === 'critical');
-        inputArguments.host.pageDom.updateText(label, viewModel.labelText);
+        if (button.classList.contains('chat-token-counter-inline')) reserveCounterWidth(label, viewModel.isActive ? inputArguments.mode : 'inactive', viewModel.labelText);
+        syncTextContent(label, viewModel.labelText);
     }
 };
 
 const resolveTokenCounterErrorState = (event: ChatTokenCountErrorEvent): TokenCounterErrorState => {
-    const promptBudget = event.promptBudget;
-    let message = resolveContextBudgetErrorMessage(event.code, event.details) ?? event.userMessage ?? event.message;
-    if (promptBudget?.type === 'prompt_budget_exceeded' && promptBudget.promptTokens !== null) {
-        message = i18n.t('chat.notifications.promptBudgetExceeded', { promptTokens: promptBudget.promptTokens, budgetTokens: promptBudget.budgetTokens });
-    } else if (promptBudget?.type === 'prompt_budget_capped') {
-        message = i18n.t('chat.notifications.promptBudgetCapped', { budgetTokens: promptBudget.budgetTokens });
-    }
     return {
-        notificationMessage: resolveTokenCounterErrorNotificationMessage(message),
+        notificationMessage: resolveTokenCounterErrorNotificationMessage({ code: event.code, message: event.message, 'user_message': event.userMessage, details: event.details, 'trace_id': event.traceId }),
         usage: event.usagePreview
     };
 };

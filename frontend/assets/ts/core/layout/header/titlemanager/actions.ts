@@ -4,9 +4,9 @@
 import { AnimationFrameRenderQueue } from '@core/animations/renderQueue.ts';
 import { getRouteRegistry, getSidebarComponentTargets } from '@core/routeregistry/service.ts';
 import { refreshPageHeaderTitleTightStateForElement } from '@core/routing/pages/basepagelayout/dom.ts';
-import { applyPageHeaderTitleDisplay, readPageHeaderTitleText } from '@core/routing/pages/basepagelayout/pageHeaderTitle.ts';
+import { HEADER_PAGE_TITLE_ATTRIBUTE, applyPageHeaderTitleDisplay, readPageHeaderTitleText } from '@core/routing/pages/basepagelayout/pageHeaderTitle.ts';
 import type { SetHeaderCollapsedOptions, TitleManagerHost, TitleNavigationDirection } from '@core/layout/header/titlemanager/types.ts';
-import { normalizeTitle } from '@core/layout/header/titlemanager/view.ts';
+import { collapseWhitespace } from '@core/primitives/text.ts';
 import { getFocusedPageContent } from '@core/pagepanes/dom.ts';
 
 interface TitleManagerBindingState {
@@ -89,6 +89,13 @@ const bindPageHeaderElements = (state: TitleManagerBindingState, dependencies: P
         dependencies.refreshDisplayedTitle();
         return;
     }
+    const headerPageTitle = collapseWhitespace(activeSection.getAttribute(HEADER_PAGE_TITLE_ATTRIBUTE) ?? '');
+    if (headerPageTitle) {
+        teardownPageHeaderObservers(state);
+        dependencies.setCurrentPageTitle(headerPageTitle);
+        dependencies.setHeaderCollapsed(true, { force: true });
+        return;
+    }
     const panel = dependencies.header.optionalHTMLElement('.page-header-panel', activeSection);
     const titleElement = dependencies.header.optionalHTMLElement('.page-header-title', activeSection);
     if (state.pageHeaderPanelElement !== panel) {
@@ -103,7 +110,7 @@ const bindPageHeaderElements = (state: TitleManagerBindingState, dependencies: P
         state.pageHeaderTitleElement = titleElement;
         if (titleElement) {
             const update = (): void => {
-                const text = normalizeTitle(readPageHeaderTitleText(titleElement));
+                const text = collapseWhitespace(readPageHeaderTitleText(titleElement));
                 applyPageHeaderTitleDisplay(titleElement, text);
                 refreshPageHeaderTitleTightStateForElement(titleElement);
                 if (!text || text === state.currentTitle) {

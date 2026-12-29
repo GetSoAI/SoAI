@@ -1,9 +1,12 @@
 /* SoAI - Shared UI dialogs constants [frontend/assets/ts/core/ui/modals/dialogs/constants.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { ModalHeroIconName } from '@core/ui/icons/heroIcons.ts';
+
 const VARIANT_CLASS_MAP: Readonly<Record<string, string>> = Object.freeze({
     accent: 'ui-variant-accent',
     danger: 'ui-variant-danger',
+    delete: 'ui-variant-danger',
     error: 'ui-variant-danger',
     info: 'ui-variant-neutral',
     neutral: 'ui-variant-neutral',
@@ -13,19 +16,21 @@ const VARIANT_CLASS_MAP: Readonly<Record<string, string>> = Object.freeze({
     violet: 'ui-variant-violet'
 });
 
-const resolveVariantIcon = (variant: string): string => {
+const resolveVariantIcon = (variant: string): ModalHeroIconName => {
     switch (variant) {
+        case 'delete':
+            return 'modal-delete';
         case 'danger':
         case 'error':
-            return 'danger-modal';
+            return 'modal-danger';
         case 'warning':
-            return 'warning-modal';
+            return 'modal-warning';
         case 'success':
         case 'accent':
-            return 'success-modal';
+            return 'modal-success';
         case 'info':
         default:
-            return 'info-modal';
+            return 'modal-info';
     }
 };
 

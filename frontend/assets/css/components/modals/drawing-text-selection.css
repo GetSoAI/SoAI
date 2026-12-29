@@ -1,0 +1,98 @@
+/* SoAI - Drawing text selection and measurement [frontend/assets/css/components/modals/drawing-text-selection.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    .drawing-text-color-measure {
+        position: fixed;
+        inset: 0 auto auto 0;
+        visibility: hidden;
+        white-space: pre;
+        pointer-events: none;
+    }
+
+    .drawing-selection {
+        --drawing-handle-scale: 1;
+        --presence-scale-from: 1;
+        --presence-blur-from: 0;
+
+        position: absolute;
+        direction: ltr;
+        inset-block-start: var(--drawing-selection-y);
+        inset-inline-start: var(--drawing-selection-x);
+        width: var(--drawing-selection-width);
+        height: var(--drawing-selection-height);
+        outline: calc(var(--border-width-1) * var(--drawing-handle-scale)) dashed color-mix(in srgb, var(--control-focus-ring-color) 70%, transparent);
+        pointer-events: none;
+    }
+
+    .drawing-selection:not([data-placeholder]) {
+        background-color: color-mix(in srgb, var(--control-focus-ring-color) 7%, transparent);
+    }
+
+    .drawing-selection__editor {
+        position: absolute;
+        inset: 0;
+        inline-size: calc(100% + var(--border-width-2));
+        block-size: 100%;
+        padding: 0;
+        border: none;
+        outline: none;
+        background: transparent;
+        color: transparent;
+        caret-color: var(--control-focus-ring-color);
+        font-family: var(--font-family-selected);
+        font-size: var(--drawing-inline-font-size);
+        line-height: var(--drawing-inline-line-height);
+        text-align: start;
+        unicode-bidi: plaintext;
+        white-space: pre;
+        overflow: hidden;
+        resize: none;
+        pointer-events: auto;
+    }
+
+    .drawing-selection__editor::selection {
+        background-color: color-mix(in srgb, var(--control-focus-ring-color) 25%, transparent);
+        color: transparent;
+    }
+
+    .drawing-selection__handles {
+        --drawing-handle-x: 0;
+        --drawing-handle-y: 0;
+
+        position: absolute;
+        display: flex;
+        inset-inline-start: var(--drawing-handle-x);
+        inset-block-start: var(--drawing-handle-y);
+        gap: var(--space-1);
+        padding-block: var(--space-1);
+        transform: scale(var(--drawing-handle-scale));
+        transform-origin: 0 0;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .drawing-selection:not([hidden], [data-presence-state='exiting']) .drawing-selection__handles {
+            transition:
+                inset-inline-start var(--transition-fast),
+                inset-block-start var(--transition-fast),
+                transform var(--transition-fast);
+        }
+    }
+
+    .drawing-selection__handle {
+        pointer-events: auto;
+        touch-action: none;
+    }
+
+    .drawing-selection__handle--move {
+        cursor: grab;
+    }
+
+    [data-text-dragging='move'] :is(.drawing-canvas, .drawing-selection__handle--move) {
+        cursor: grabbing;
+    }
+
+    .drawing-selection__handle--resize {
+        cursor: nwse-resize;
+    }
+}

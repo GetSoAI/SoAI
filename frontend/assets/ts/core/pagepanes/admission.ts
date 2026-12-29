@@ -1,18 +1,22 @@
 /* SoAI - Workspace navigation reservations and synchronous native commit admission [frontend/assets/ts/core/pagepanes/admission.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { createAbortError, raceWithAbortSignal, throwIfAborted } from '@core/errors/abort.ts';
+import { createAbortError, raceWithAbortSignal, runWithAbortSignalScope, throwIfAborted } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
+import { NavigationProtectionChangedError } from '@core/errors/navigationProtection.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { evaluateDirtyStateGuardBatch, queryNavigationProtection, resolveNavigationDestructionOwner } from '@core/navigationGuards.ts';
-import { decidePanePlacement, PagePaneUnavailableError } from '@core/pagepanes/placement.ts';
+import { decidePanePlacement, PagePaneUnavailableError, type PanePlacementDecision } from '@core/pagepanes/placement.ts';
 import type { PagePaneAdmissionDependencies } from '@core/pagepanes/workspaceContracts.ts';
 import type { PaneComponentReservation } from '@core/pagepanes/protection.ts';
-import { createDeferred } from '@core/runtime/deferred.ts';
+import { createDeferred, type Deferred } from '@core/runtime/deferred.ts';
+import { withAbortableTimeout } from '@core/primitives/withAbortableTimeout.ts';
+import { commitFocusedEdit } from '@core/pageoutlet/actions.ts';
+import { READY_TIMEOUT_MS } from '@core/pageoutlet/constants.ts';
 import { createDestructionNavigationContext, shouldSkipNavigation } from '@core/routing/router/actions.ts';
 import type { RoutePane } from '@core/routing/router/RoutePane.ts';
-import type { NavigationContext, NavigationPlacementAdmission } from '@core/routing/router/types.ts';
+import type { NavigationContext, NavigationPlacementAdmission, NavigationRequest, RouteDefinition } from '@core/routing/router/types.ts';
 import type { PageHostCommitOptions } from '@core/pagehost/types.ts';
 
 import { projectReconstructionRoute } from '@core/routeregistry/reconstruction.ts';
@@ -21,6 +25,7 @@ import { releasePagePaneResources, type PagePaneRetirement, type PagePaneRetirem
 import { findPagePaneCloseNeighbor, preparePagePaneClose, resolvePagePaneCloseRequest } from '@core/pagepanes/closing.ts';
 import { reportPagePaneRetirementOutcome, reportPagePaneSplitHint } from '@core/pagepanes/notifications.ts';
 import { PagePaneReflow } from '@core/pagepanes/reflow.ts';
+import { waitForPagePaneInsertion } from '@core/pagepanes/dom.ts';
 import { anticipatePagePaneExit } from '@core/pagepanes/motion.ts';
 
 interface PagePaneAdmissionResult extends NavigationPlacementAdmission {
@@ -33,10 +38,8 @@ interface PagePaneAdmissionResult extends NavigationPlacementAdmission {
 
 interface PaneNavigationReservation extends PaneComponentReservation {
     readonly pane: RoutePane;
-    readonly context: NavigationContext;
-    readonly authEpoch: number;
-    readonly focusIntent: number | null;
     readonly opened: boolean;
+    readonly settlement: Deferred<void>;
     opening: boolean;
     committed: boolean;
 }
@@ -48,6 +51,8 @@ class PagePaneAdmission {
     readonly reflow: PagePaneReflow;
     readonly #dependencies: PagePaneAdmissionDependencies;
     readonly #reservations = new Map<string, PaneNavigationReservation>();
+    readonly #closing = new WeakMap<RoutePane, Promise<void>>();
+    #closeTail = Promise.resolve();
     #exclusive: PaneNavigationReservation | null = null;
     #guardTail = Promise.resolve();
     #splitHintEpoch: number | null = null;
@@ -58,19 +63,41 @@ class PagePaneAdmission {
         this.reflow = new PagePaneReflow({ ...dependencies, capturePlacement: () => dependencies.workspace.capturePlacement(this.#reservations, dependencies.parseRoute, dependencies.readAuthEpoch()) });
     }
 
-    async close(pane: RoutePane): Promise<void> {
-        const { workspace, readAuthEpoch } = this.#dependencies;
-        const authEpoch = readAuthEpoch();
-        const cancelExit = this.#anticipateClose(pane);
-        try {
-            await pane.outlet.waitForCommit();
-            if (readAuthEpoch() !== authEpoch || !workspace.getPanes().includes(pane)) throw createAbortError('Pane closing lost its authenticated owner');
-            await pane.navigate(resolvePagePaneCloseRequest(workspace, pane));
-        } catch (error) {
-            cancelExit?.();
-            throw error;
-        }
-        if (cancelExit && workspace.getPanes().includes(pane) && workspace.getPaneSlot(pane).state !== 'closing' && !workspace.getPaneSlot(pane).root.hidden) cancelExit();
+    close(pane: RoutePane): Promise<void> {
+        const pending = this.#closing.get(pane);
+        if (pending) return pending;
+        const predecessor = this.#closeTail;
+        const completion = (async (): Promise<void> => {
+            const { workspace, readAuthEpoch } = this.#dependencies;
+            const authEpoch = readAuthEpoch();
+            const owner = pane.outlet.peekPageHost()?.getCurrentMountScope() ?? null;
+            await predecessor;
+            if (readAuthEpoch() !== authEpoch || !workspace.getPanes().includes(pane) || (pane.outlet.peekPageHost()?.getCurrentMountScope() ?? null) !== owner) throw createAbortError('Queued pane closing lost its authenticated owner');
+            for (let attempt = 0; attempt < 2; attempt += 1) {
+                const cancelExit = this.#anticipateClose(pane);
+                try {
+                    await pane.outlet.waitForCommit();
+                    if (readAuthEpoch() !== authEpoch || !workspace.getPanes().includes(pane)) throw createAbortError('Pane closing lost its authenticated owner');
+                    await pane.navigate(resolvePagePaneCloseRequest(workspace, pane));
+                } catch (error) {
+                    cancelExit?.();
+                    if (error instanceof NavigationProtectionChangedError && attempt === 0 && readAuthEpoch() === authEpoch && workspace.getPanes().includes(pane) && (pane.outlet.peekPageHost()?.getCurrentMountScope() ?? null) === owner) continue;
+                    throw error;
+                }
+                if (cancelExit && workspace.getPanes().includes(pane) && workspace.getPaneSlot(pane).state !== 'closing' && !workspace.getPaneSlot(pane).root.hidden) cancelExit();
+                return;
+            }
+        })();
+        this.#closing.set(pane, completion);
+        this.#closeTail = completion.then(
+            () => undefined,
+            () => undefined
+        );
+        const release = (): void => {
+            if (this.#closing.get(pane) === completion) this.#closing.delete(pane);
+        };
+        terminateHandledPromise(completion.then(release, release));
+        return completion;
     }
 
     #anticipateClose(pane: RoutePane): (() => void) | null {
@@ -86,18 +113,32 @@ class PagePaneAdmission {
         return anticipatePagePaneExit(workspace.getPaneSlot(pane).root);
     }
 
+    decidePlacement(origin: RoutePane, route: RouteDefinition, intent: NavigationRequest['intent']): PanePlacementDecision {
+        const { workspace, parseRoute, readAuthEpoch } = this.#dependencies;
+        const snapshots = workspace.capturePlacement(this.#reservations, parseRoute, readAuthEpoch());
+        const originExclusive = origin.currentRoute ? parseRoute(origin.currentRoute)?.route.layout.exclusive === true : false;
+        return decidePanePlacement(snapshots, { originId: origin.id, component: route.component, intent: intent ?? 'navigate', exclusive: route.layout.exclusive, originExclusive, capacity: workspace.getCapacity() });
+    }
+
     async admit(origin: RoutePane, context: NavigationContext): Promise<PagePaneAdmissionResult> {
         const { workspace, parseRoute, readAuthEpoch, createPane } = this.#dependencies;
         const authEpoch = readAuthEpoch();
         const automaticRestore = context.request.intent === 'restore';
         const closing = context.request.intent === 'close';
         throwIfAborted(context.signal);
+        const exclusive = this.#exclusive;
+        const activating = !exclusive && resolveNavigationDestructionOwner(origin.outlet.peekPageHost()?.getCurrentMountScope() ?? null, authEpoch)?.admission.isActive() === false;
+        if (exclusive?.committed && exclusive.pane === origin) {
+            await withAbortableTimeout((timeoutSignal) => runWithAbortSignalScope([context.signal, timeoutSignal], (signal) => raceWithAbortSignal(exclusive.settlement.promise, signal)), { timeoutMs: READY_TIMEOUT_MS, timeoutMessage: 'Committed exclusive workspace transition did not settle' });
+        } else if (activating) {
+            await raceWithAbortSignal(origin.outlet.waitForCommit(), context.signal);
+        }
+        throwIfAborted(context.signal);
+        if (readAuthEpoch() !== authEpoch) throw createAbortError('Authentication changed while waiting for workspace placement');
         if (this.#exclusive) throw createAbortError('An exclusive workspace transition owns placement');
         const capturedFocusIntent = origin.getNavigationFocusIntent(context.signal);
         const focusIntent = automaticRestore ? null : capturedFocusIntent;
-        const snapshots = workspace.capturePlacement(this.#reservations, parseRoute, authEpoch);
-        const originExclusive = origin.currentRoute ? parseRoute(origin.currentRoute)?.route.layout.exclusive === true : false;
-        const decision = decidePanePlacement(snapshots, { originId: origin.id, component: context.route.component, intent: context.request.intent ?? 'navigate', exclusive: context.route.layout.exclusive, originExclusive, capacity: workspace.getCapacity() });
+        const decision = this.decidePlacement(origin, context.route, context.request.intent);
         if (decision.type === 'unavailable') throw new PagePaneUnavailableError(decision.reason);
         const panes = workspace.getPanes();
         const displaced = decision.type === 'restore' && decision.displaced ? panes.find((candidate) => candidate.id === decision.displaced?.paneId) : null;
@@ -112,7 +153,13 @@ class PagePaneAdmission {
         const pane = opened ? createPane() : panes.find((candidate) => candidate.id === targetId);
         if (!pane) throw new Error('Workspace placement lost its destination');
         const predecessor = this.#reservations.get(pane.id);
-        const reservation: PaneNavigationReservation = { pane, context, authEpoch, focusIntent, component: context.route.component, opened: opened || (predecessor?.opened === true && !predecessor.committed), opening: true, committed: false };
+        const pendingInsertion = pane !== origin && predecessor?.opened && !predecessor.committed && !workspace.getPaneSlot(pane).root.isConnected;
+        if (decision.type === 'target' && decision.source === 'owned' && pendingInsertion) {
+            await withAbortableTimeout((timeoutSignal) => runWithAbortSignalScope([context.signal, timeoutSignal], (signal) => waitForPagePaneInsertion(workspace, pane, signal)), { timeoutMs: READY_TIMEOUT_MS, timeoutMessage: 'Opening workspace destination did not attach' });
+            if (readAuthEpoch() !== authEpoch || !workspace.getPanes().includes(origin)) throw createAbortError('Opening destination lost its authenticated origin');
+            return this.admit(origin, context);
+        }
+        const reservation: PaneNavigationReservation = { pane, component: context.route.component, opened: opened || (predecessor?.opened === true && !predecessor.committed), settlement: createDeferred<void>(), opening: true, committed: false };
         this.#reservations.set(pane.id, reservation);
         if (decision.type === 'exclusive') this.#exclusive = reservation;
         const releases: Array<{ pane: RoutePane; release(): void }> = [];
@@ -129,6 +176,7 @@ class PagePaneAdmission {
             settled = true;
             releaseSeals(reservation.committed ? pane : undefined);
             if (this.#exclusive === reservation) this.#exclusive = null;
+            reservation.settlement.resolve();
             if (this.#reservations.get(pane.id) !== reservation) return;
             const release = async (): Promise<void> => {
                 await pane.outlet.whenReleased();
@@ -178,7 +226,7 @@ class PagePaneAdmission {
         };
         try {
             origin.transferNavigationTo(pane, context.signal);
-            if (opened) await workspace.insertPaneAfter(pane, origin);
+            if (opened) await workspace.insertPaneAfter(pane, origin, context.signal);
             validate();
             await raceWithAbortSignal(pane.outlet.waitForCommit(), context.signal);
             validate();
@@ -232,7 +280,7 @@ class PagePaneAdmission {
                       }
                     : undefined,
                 guardContexts,
-                guardPhase: decision.type === 'exclusive' || decision.type === 'restore' ? 'before-commit' : 'before-prepare',
+                guardPhase: decision.type === 'exclusive' || decision.type === 'restore' || (activating && pane === origin && !closing && !retained) ? 'before-commit' : 'before-prepare',
                 evaluateGuards: () => {
                     const predecessorTurn = this.#guardTail;
                     const turn = createDeferred<void>();
@@ -241,6 +289,7 @@ class PagePaneAdmission {
                         await predecessorTurn;
                         try {
                             validate();
+                            if (guardContexts.length) for (const candidate of affected) commitFocusedEdit(candidate.outlet.getContainer());
                             return await raceWithAbortSignal(evaluateDirtyStateGuardBatch(guardContexts), context.signal);
                         } finally {
                             turn.resolve();

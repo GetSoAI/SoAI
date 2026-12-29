@@ -21,7 +21,7 @@ class FilePublicationUncertainError(StateError):
     http_status = 409
     public_message: str | None = (
         "The file may have been saved, but its final state could not be verified. "
-        "Check the destination in Files before uploading again."
+        "Check the destination in Files before trying again."
     )
 
 
@@ -70,20 +70,11 @@ class FileCommitReceipt:
         return f"/{relative_path}"
 
     def to_dict(self) -> JSONDict:
-        identity = self.file_identity
         return {
             "root_path": self.root_path,
             "relative_path": self.relative_path,
             "root_identity": [self.root_identity[0], self.root_identity[1]],
-            "file_identity": {
-                "device": identity.device,
-                "inode": identity.inode,
-                "mode": identity.mode,
-                "size": identity.size,
-                "modified_ns": identity.modified_ns,
-                "identity_timestamp_ns": identity.identity_timestamp_ns,
-                "observed_ctime_ns": identity.observed_ctime_ns,
-            },
+            "file_identity": self.file_identity.to_dict(),
             "sha256_hex": self.sha256_hex,
         }
 
@@ -100,17 +91,6 @@ class FileCommitReceipt:
         root_identity = value["root_identity"]
         if not isinstance(root_identity, list) or len(root_identity) != 2:
             raise ValidationError("File receipt root identity is invalid.")
-        identity = value["file_identity"]
-        if not is_json_dict(identity) or set(identity) != {
-            "device",
-            "inode",
-            "mode",
-            "size",
-            "modified_ns",
-            "identity_timestamp_ns",
-            "observed_ctime_ns",
-        }:
-            raise ValidationError("File receipt file identity is invalid.")
         return cls(
             root_path=require_nonempty_str(value["root_path"], field="root_path"),
             relative_path=require_nonempty_str(value["relative_path"], field="relative_path"),
@@ -118,24 +98,6 @@ class FileCommitReceipt:
                 require_int(root_identity[0], label="device", build_error=ValidationError),
                 require_int(root_identity[1], label="inode", build_error=ValidationError),
             ),
-            file_identity=FileIdentity(
-                device=require_int(identity["device"], label="device", build_error=ValidationError),
-                inode=require_int(identity["inode"], label="inode", build_error=ValidationError),
-                mode=require_int(identity["mode"], label="mode", build_error=ValidationError),
-                size=require_int(identity["size"], label="size", build_error=ValidationError),
-                modified_ns=require_int(
-                    identity["modified_ns"], label="modified_ns", build_error=ValidationError
-                ),
-                identity_timestamp_ns=require_int(
-                    identity["identity_timestamp_ns"],
-                    label="identity_timestamp_ns",
-                    build_error=ValidationError,
-                ),
-                observed_ctime_ns=require_int(
-                    identity["observed_ctime_ns"],
-                    label="observed_ctime_ns",
-                    build_error=ValidationError,
-                ),
-            ),
+            file_identity=FileIdentity.from_dict(value["file_identity"]),
             sha256_hex=require_nonempty_str(value["sha256_hex"], field="sha256_hex"),
         )

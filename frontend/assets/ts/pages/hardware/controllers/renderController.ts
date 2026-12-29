@@ -12,7 +12,7 @@ import { isCandlestickActive, resetHistoryState, trimHistoryData } from '@pages/
 import type { HardwareDataController } from '@pages/hardware/controllers/dataController.ts';
 import type { GpuControlManager } from '@pages/hardware/controllers/gpucontrol/GpuControlManager.ts';
 import type { HardwareChartContext } from '@pages/hardware/controllers/render/effects.ts';
-import { applyChartDefaults, invalidateChartControlSync, refreshChartControls, syncMetricOptions, updateDeviceSelector, type HardwareRenderFiltersContext } from '@pages/hardware/controllers/render/events.ts';
+import { applyChartDefaults, invalidateChartControlSync, refreshChartControls, updateDeviceSelector, type HardwareRenderFiltersContext } from '@pages/hardware/controllers/render/events.ts';
 import { createHardwareChartPresentationController, type HardwareChartPresentationController } from '@pages/hardware/controllers/render/hardwareChartPresentationController.ts';
 import { initializeWidgetManager, renderNetworkCard, renderStorageCard, updateGpuTelemetryIndicators, updateHeaderStats, type HardwareRenderActionsContext, type HardwareRenderCache } from '@pages/hardware/controllers/render/rendering.ts';
 import { buildDeviceCategoryOptions, buildMetricOptions, buildSoAIBenchGpuOptions, formatMetricValue, getMetricLabel, getMetricScaleBounds } from '@pages/hardware/mappers/mappers.ts';
@@ -213,14 +213,6 @@ class HardwareRenderController {
 
     async refreshChartControls(options: { range?: boolean; candles?: boolean } = {}): Promise<void> {
         await refreshChartControls(this.filtersContext, options);
-    }
-
-    updateDeviceSelector(snapshot: HardwarePageSnapshot | null = this.state.lastSnapshot): boolean {
-        return updateDeviceSelector(this.filtersContext, snapshot);
-    }
-
-    syncMetricOptions(): void {
-        syncMetricOptions(this.filtersContext);
     }
 
     refreshHeaderStats(snapshot: HardwarePageSnapshot | null = this.state.lastSnapshot): void {

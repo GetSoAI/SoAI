@@ -8,8 +8,8 @@ from urllib.parse import urljoin
 
 import httpx2
 
-from core.errors.exceptions import SoAITimeoutError, ValidationError
 from core.errors.external_service_exception import ExternalServiceError
+from core.network.urls import parse_http_url_host_port
 from core.types.json import JSONDict
 from features.calendar.calendar_xml import (
     build_calendars_propfind_body,
@@ -19,6 +19,12 @@ from features.calendar.calendar_xml import (
     parse_calendar_discovery,
     parse_calendar_entries,
     parse_calendar_report_entries,
+)
+from features.external_accounts.server_errors import (
+    build_account_authentication_error,
+    build_account_connect_error,
+    build_account_request_error,
+    build_account_timeout_error,
 )
 
 if TYPE_CHECKING:
@@ -33,6 +39,8 @@ __all__ = (
     "read_calendar_window_events",
     "read_remote_calendar_event",
 )
+
+OPERATION = "features.calendar.calendar_caldav_client"
 
 
 async def discover_calendar_account(
@@ -231,19 +239,27 @@ async def _request_caldav(
             timeout=timeout_sec,
         )
     except httpx2.TimeoutException as exception:
-        raise SoAITimeoutError(
-            f"CalDAV request timed out after {timeout_sec}s: {url}",
-            details={"url": url, "timeout_sec": float(timeout_sec)},
-            cause=exception,
+        host, port = parse_http_url_host_port(url)
+        raise build_account_timeout_error(
+            exception,
+            message=f"CalDAV request timed out after {timeout_sec}s: {url}",
+            service="CalDAV",
+            host=host,
+            port=port,
+            operation=OPERATION,
         ) from exception
     except httpx2.RequestError as exception:
-        raise ExternalServiceError(
-            f"Could not connect to CalDAV server at {url}.",
-            details={"url": url},
-            cause=exception,
+        host, port = parse_http_url_host_port(url)
+        raise build_account_connect_error(
+            exception,
+            message=f"Could not connect to CalDAV server at {url}.",
+            service="CalDAV",
+            host=host,
+            port=port,
+            operation=OPERATION,
         ) from exception
     if response.status_code not in expected_statuses:
-        raise ValidationError(_build_caldav_error_message(response))
+        raise build_account_request_error(_build_caldav_error_message(response))
     return response
 
 
@@ -257,15 +273,24 @@ def _build_caldav_error_message(response: httpx2.Response) -> str:
     reason = response.reason_phrase.strip() if response.reason_phrase else "request failed"
     message = f"CalDAV request failed with HTTP {status_code} {reason}."
     if status_code == 401:
-        raise ValidationError("Calendar authentication failed.")
+        raise build_account_authentication_error(
+            "Calendar authentication failed.",
+            service="CalDAV",
+        )
     if status_code == 403:
-        raise ValidationError("Calendar access was denied by the CalDAV server.")
+        raise build_account_request_error("Calendar access was denied by the CalDAV server.")
     if status_code == 404:
-        raise ValidationError("CalDAV resource was not found.")
+        raise build_account_request_error("CalDAV resource was not found.")
     if status_code == 412:
-        raise ValidationError("Calendar event precondition failed due to an ETag mismatch.")
+        raise build_account_request_error(
+            "Calendar event precondition failed due to an ETag mismatch."
+        )
     if status_code == 409:
-        raise ValidationError("Calendar event could not be stored due to a remote conflict.")
+        raise build_account_request_error(
+            "Calendar event could not be stored due to a remote conflict."
+        )
     if status_code >= 500:
-        raise ExternalServiceError(message, details={"status_code": int(status_code)})
+        error = ExternalServiceError(message, details={"status_code": int(status_code)})
+        error.public_message = message
+        raise error
     return message

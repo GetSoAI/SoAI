@@ -6,13 +6,15 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
+from core.concurrency.cancellation_cleanup import cancellation_cleanup
 from core.concurrency.task_groups import cancel_and_await
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
-from core.errors.exceptions import ValidationError
+from core.errors.exceptions import InsufficientDiskSpaceError, StateError, ValidationError
 from core.logging.trace import get_logger
 from core.runtime.soai_identifiers import build_soai_id, safe_or_hashed_segment
 from core.tasks.asyncio_task_spawner import spawn_tracked_task
+from core.timing.constants import CONTROL_TIMEOUT_SEC
 from mcp.tools.browser.download_files import save_browser_download_file
 from mcp.tools.browser.download_task_state import (
     allocate_download_task_target_path,
@@ -35,9 +37,27 @@ OWNER = "mcp.browser_download"
 OPERATION_SAVE = "mcp.browser.download.save_task"
 DOWNLOAD_SAVE_TASK_FAILURE_EXCEPTIONS: tuple[type[Exception], ...] = (
     OSError,
+    InsufficientDiskSpaceError,
+    StateError,
     ValidationError,
     *PLAYWRIGHT_OPERATION_EXCEPTIONS,
 )
+
+
+async def _discard_chromium_artifact(pending: PendingBrowserDownload, download_id: str) -> None:
+    try:
+        async with asyncio.timeout(CONTROL_TIMEOUT_SEC):
+            await pending.download.cancel()
+            await pending.download.delete()
+    except PLAYWRIGHT_OPERATION_EXCEPTIONS as exception:
+        log_exception(
+            get_logger(LOGGER_NAME),
+            exception,
+            message="Browser download staging cleanup failed.",
+            operation=OPERATION_SAVE,
+            details={"download_id": download_id},
+            level="warning",
+        )
 
 
 async def _run_download_saver(
@@ -76,24 +96,30 @@ async def _run_download_saver(
             download_url=download_url,
             expected_size_bytes=pending.expected_size_bytes,
         )
-        await record_download_task_status(
-            state,
-            download_id=download_id,
-            status="completed",
-            file_path=target_path,
-            error=None,
-            target_path=target_path,
-            remove_task=True,
+        await cancellation_cleanup(
+            record_download_task_status(
+                state,
+                download_id=download_id,
+                status="completed",
+                file_path=target_path,
+                error=None,
+                target_path=target_path,
+                remove_task=True,
+            ),
+            retain_resources_until_complete=True,
         )
     except asyncio.CancelledError:
-        await record_download_task_status(
-            state,
-            download_id=download_id,
-            status="canceled",
-            file_path=None,
-            error="Browser download saving was canceled because the browser session closed.",
-            target_path=target_path,
-            remove_task=True,
+        await cancellation_cleanup(
+            record_download_task_status(
+                state,
+                download_id=download_id,
+                status="canceled",
+                file_path=None,
+                error="Browser download saving was canceled because the browser session closed.",
+                target_path=target_path,
+                remove_task=True,
+            ),
+            retain_resources_until_complete=True,
         )
         raise
     except DOWNLOAD_SAVE_TASK_FAILURE_EXCEPTIONS as exception:
@@ -119,6 +145,12 @@ async def _run_download_saver(
             error=coerced.message,
             target_path=target_path,
             remove_task=True,
+        )
+    finally:
+        await cancellation_cleanup(
+            _discard_chromium_artifact(pending, download_id),
+            propagate_cancellation=True,
+            retain_resources_until_complete=True,
         )
 
 

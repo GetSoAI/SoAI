@@ -83,7 +83,6 @@ const createChatAgentService = (page: ChatAgentServiceDependencies): ChatPageAge
                 const conversation = page.state.conversationState.conversations.get(conversationId);
                 return conversation === undefined ? null : conversation;
             },
-            getToolImageHydrationCoordinator: () => page.platform.toolImages,
             getCurrentConversationId: () => page.state.conversationState.currentConversationId,
             captureConversationActivationSnapshot: () => page.sessions.taskScope.captureConversationActivation(),
             isConversationActivationSnapshotCurrent: (activation, expectedConversationId) => page.sessions.taskScope.isConversationActivationCurrent(activation, expectedConversationId),
@@ -109,7 +108,6 @@ const createChatAgentService = (page: ChatAgentServiceDependencies): ChatPageAge
         rendering: {
             messages: page.runtime.conversationRuntime.requireMessages(),
             getChatInput: () => page.sessions.elements.getChatInputElement(),
-            clearChatInput: () => page.sessions.composer.clearInput(),
             queryDocumentUI: (selector) => page.sessions.elements.queryDocumentUI(selector),
             setButtonLoading: (target, loading, options) => page.platform.stateManager.setButtonLoading(target, loading, options),
             getCachedIcon: (iconName, options) => page.sessions.presentation.cachedIcon(iconName, options),

@@ -1,0 +1,149 @@
+/* SoAI - Shared segmented control [frontend/assets/css/components/controls/segmented-control.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    @property --ui-segmented-index {
+        syntax: '<number>';
+        inherits: true;
+        initial-value: 0;
+    }
+
+    .ui-segmented-control {
+        --ui-segmented-count: 2;
+        --ui-segmented-index: 0;
+        --ui-segmented-selected-color: var(--ui-button-color);
+        --presence-morph-duration: var(--duration-240);
+        --presence-enter-duration: var(--duration-240);
+        --presence-exit-duration: var(--duration-200);
+        --presence-enter-ease: var(--ease-emphasized);
+        --presence-exit-ease: var(--ease-emphasized);
+        --presence-scale-from: 1;
+        --presence-translate-from: 0 0;
+        position: relative;
+        display: inline-grid;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
+        block-size: var(--control-height);
+        border-radius: var(--border-radius);
+        border: var(--border-width-1) solid var(--ui-button-border-strong);
+        background-color: var(--recessed-surface-fill-background);
+        background-image: var(--recessed-surface-fill);
+        background-blend-mode: var(--recessed-surface-texture-blend);
+        background-size: var(--recessed-surface-texture-size);
+        -webkit-backdrop-filter: var(--recessed-surface-backdrop-filter);
+        backdrop-filter: var(--recessed-surface-backdrop-filter);
+        box-shadow: var(--recessed-surface-compact-shadow);
+        isolation: isolate;
+        touch-action: pan-y;
+        transition: --ui-segmented-index var(--duration-240) var(--ease-emphasized);
+    }
+
+    .ui-segmented-control.ui-variant-neutral {
+        --ui-segmented-selected-color: var(--text-primary);
+    }
+
+    .ui-segmented-control[data-segmented-count='3'] {
+        --ui-segmented-count: 3;
+    }
+
+    .ui-segmented-control[data-segmented-count='4'] {
+        --ui-segmented-count: 4;
+    }
+
+    .ui-segmented-control[data-segmented-index='1'] {
+        --ui-segmented-index: 1;
+    }
+
+    .ui-segmented-control[data-segmented-index='2'] {
+        --ui-segmented-index: 2;
+    }
+
+    .ui-segmented-control[data-segmented-index='3'] {
+        --ui-segmented-index: 3;
+    }
+
+    .ui-segmented-control__thumb {
+        --ui-segmented-segment-size: calc((100% + 2 * var(--border-width-1)) / var(--ui-segmented-count));
+
+        position: absolute;
+        inset-block: calc(-1 * var(--border-width-1));
+        inset-inline-start: calc(var(--ui-segmented-segment-size) * var(--ui-segmented-index) - var(--border-width-1));
+        inset-inline-end: calc(var(--ui-segmented-segment-size) * (var(--ui-segmented-count) - var(--ui-segmented-index) - 1) - var(--border-width-1));
+        border-radius: var(--border-radius);
+        border: var(--border-width-1) solid color-mix(in srgb, var(--ui-button-border) var(--control-button-border-strength), transparent);
+        background-color: var(--ui-button-bg);
+        transition:
+            background-color var(--transition-fast),
+            border-color var(--transition-fast);
+        background-image: var(--control-button-raised-surface);
+        background-clip: padding-box;
+        box-shadow: var(--control-button-shadow);
+        z-index: var(--z-layer-background);
+        pointer-events: none;
+    }
+
+    .ui-segmented-control__option {
+        position: relative;
+        appearance: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-2);
+        min-inline-size: 0;
+        min-block-size: 0;
+        padding: 0 var(--control-padding-inline);
+        border: none;
+        border-radius: var(--border-radius-inset);
+        background: transparent;
+        color: var(--text-secondary);
+        font: inherit;
+        font-size: var(--control-font-size);
+        font-weight: var(--font-weight-medium);
+        line-height: var(--line-height-body-compact);
+        white-space: nowrap;
+        cursor: pointer;
+        transition: color var(--transition-fast);
+    }
+
+    .ui-segmented-control__option[hidden] {
+        display: none;
+    }
+
+    .ui-segmented-control__label {
+        min-width: 0;
+        overflow: clip visible;
+        text-overflow: ellipsis;
+    }
+
+    .ui-segmented-control__option:hover {
+        color: var(--text-primary);
+    }
+
+    .ui-segmented-control__option:focus-visible {
+        outline: var(--control-focus-ring-width) solid var(--control-focus-ring-color);
+        outline-offset: calc(-1 * var(--control-focus-ring-width));
+    }
+
+    .ui-segmented-control__option:is([aria-selected='true'], [aria-checked='true']) {
+        color: var(--ui-segmented-selected-color);
+    }
+
+    .ui-segmented-control[data-segmented-dragging] {
+        transition: none;
+        user-select: none;
+    }
+
+    .ui-segmented-control[data-segmented-dragging] .ui-segmented-control__option {
+        cursor: grabbing;
+    }
+
+    body.reduce-motions .ui-segmented-control {
+        transition: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .ui-segmented-control {
+            transition: none;
+        }
+    }
+}

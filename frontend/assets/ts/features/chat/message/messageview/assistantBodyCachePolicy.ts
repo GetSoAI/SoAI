@@ -7,6 +7,7 @@ import type { ChatMessage } from '@features/chat/ChatTypes.ts';
 import { shouldCollapseLoadingActivities } from '@features/chat/message/messageview/loadingActivityCollapsePolicy.ts';
 
 export const resolveShouldCacheSettledAssistantBody = (inputArguments: { message: ChatMessage; isShowActivitiesEnabled: boolean; collapsedState: boolean | null }): boolean => {
+    if (inputArguments.message.hydrationFailure !== undefined) return false;
     if (shouldCollapseLoadingActivities({ isShowActivitiesEnabled: inputArguments.isShowActivitiesEnabled, collapsedOverride: inputArguments.collapsedState })) {
         return false;
     }

@@ -21,6 +21,7 @@ from hardware.soaibench.internal_protocols import (
 from hardware.vendors.nvidia.nvml_metric_reading import (
     is_nvml_error_not_supported,
     pynvml_module_ref,
+    read_recent_power_milliwatts,
 )
 
 __all__ = ("read_nvidia_fast_telemetry",)
@@ -102,10 +103,12 @@ def _read_power(
     if not isinstance(pynvml_module, NvidiaPowerNvmlModuleProtocol):
         return None, False
     try:
-        value = pynvml_module.nvmlDeviceGetPowerUsage(handle)
+        value: int | None = pynvml_module.nvmlDeviceGetPowerUsage(handle)
     except pynvml_module.NVMLError as exception:
-        return None, not is_nvml_error_not_supported(exception)
-    return float(value) / 1000.0, False
+        if not is_nvml_error_not_supported(exception):
+            return None, True
+        value = read_recent_power_milliwatts(handle)
+    return None if value is None else value / 1000.0, False
 
 
 def _read_utilization(

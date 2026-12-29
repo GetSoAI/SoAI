@@ -1,6 +1,7 @@
 /* SoAI - Chat feature conversation settings mapping [frontend/assets/ts/features/chat/conversationsettings/mappers.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { resolveModelSelectionId } from '@core/models/modelIdentity.ts';
 import { getCurrentLocale } from '@core/languageservice/service.ts';
 import { toTrimmedStringOrNull, uniqueSortedStrings } from '@core/normalize.ts';
 import { supportsOpenAIEndpointForEntry } from '@core/openai/capabilityChecks.ts';
@@ -15,7 +16,7 @@ const resolveEmbeddingModelsFromStream = (models: readonly ModelData[] | null | 
     const resolved = models
         .filter((entry) => isEmbeddingCapable(entry))
         .map((entry) => {
-            return toTrimmedStringOrNull(entry['id']) ?? toTrimmedStringOrNull(entry.universalId) ?? toTrimmedStringOrNull(entry['name']);
+            return toTrimmedStringOrNull(resolveModelSelectionId(entry));
         })
         .filter((value): value is string => value !== null);
     return uniqueSortedStrings(resolved, getCurrentLocale());

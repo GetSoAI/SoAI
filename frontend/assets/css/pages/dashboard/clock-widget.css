@@ -13,7 +13,6 @@
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock {
         --dashboard-clock-accent: var(--accent-primary);
         --dashboard-clock-shell-row-size: 15rem;
-        --dashboard-clock-face-size: min(15rem, 100%);
         --dashboard-clock-shell-block-size: var(--dashboard-clock-shell-row-size);
         --dashboard-clock-date-row-size: 1.85rem;
         --dashboard-clock-week-row-size: 2.125rem;
@@ -31,7 +30,7 @@
         inline-size: 100%;
         block-size: 100%;
         min-block-size: 0;
-        padding: var(--dashboard-dial-padding-block-start) var(--space-3) var(--space-3);
+        padding: var(--dashboard-dial-padding-block-start) var(--dashboard-dial-footer-inset) var(--dashboard-dial-footer-inset);
     }
 
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock-meta {
@@ -80,7 +79,7 @@
         grid-row: 1;
         align-self: start;
         position: relative;
-        inline-size: var(--dashboard-clock-face-size);
+        inline-size: var(--dashboard-dial-size);
         block-size: var(--dashboard-clock-shell-block-size);
         display: grid;
         place-items: center;
@@ -88,138 +87,33 @@
     }
 
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock-face {
+        --ui-analog-clock-accent: var(--dashboard-clock-accent);
         --dashboard-clock-hour-angle: 0deg;
         --dashboard-clock-minute-angle: 0deg;
         --dashboard-clock-second-angle: 0deg;
-        align-self: start;
-        position: relative;
-        display: grid;
-        place-items: center;
-        inline-size: 100%;
-        aspect-ratio: 1;
-        border: var(--border-width-1) solid color-mix(in srgb, var(--surface-card-border) 70%, transparent);
-        border-radius: var(--border-round);
-        box-shadow:
-            inset 0 0.12rem 0.4rem color-mix(in srgb, var(--color-white) 5%, transparent),
-            inset 0 -0.3rem 0.6rem color-mix(in srgb, var(--color-black) 34%, transparent),
-            0 0.5rem 1.4rem -0.3rem color-mix(in srgb, var(--recessed-surface-shadow-dark) 68%, transparent);
-        overflow: hidden;
+
         cursor: pointer;
-        user-select: none;
-        background-color: color-mix(in srgb, var(--recessed-surface-fill-background) 84%, var(--chart-plot-background));
-        background-image: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--color-white) 6%, transparent) 0%, transparent 56%), radial-gradient(circle at 50% 112%, color-mix(in srgb, var(--color-black) 28%, transparent) 0%, transparent 62%);
     }
 
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock-ticks {
-        position: absolute;
-        inset: 0;
-        z-index: var(--z-base);
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) :is(.ui-analog-clock-hand-hour, .ui-analog-clock-hand-minute, .ui-analog-clock-hand-second) {
+        transform-origin: center;
+        transform-box: view-box;
     }
 
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock-brand {
-        position: absolute;
-        inset-block-start: 27%;
-        z-index: var(--z-base);
-        color: color-mix(in srgb, var(--text-tertiary) 72%, transparent);
-        font-size: var(--font-size-xs);
-        font-weight: 600;
-        letter-spacing: var(--tracking-05px);
-        line-height: 1;
-        pointer-events: none;
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .ui-analog-clock-hand-hour {
+        transform: rotate(var(--dashboard-clock-hour-angle));
     }
 
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock-tick {
-        position: absolute;
-        inset-block-start: 0;
-
-        /* direction: physical — clock geometry uses physical rotation around the dial */
-        left: 50%;
-        block-size: 50%;
-        inline-size: var(--border-width-2);
-        transform-origin: bottom center;
-        transform: translateX(-50%) rotate(var(--dashboard-clock-tick-angle));
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .ui-analog-clock-hand-minute {
+        transform: rotate(var(--dashboard-clock-minute-angle));
     }
 
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock-tick::before {
-        content: '';
-        position: absolute;
-        inset-block-start: 7%;
-
-        /* direction: physical — clock geometry uses physical rotation around the dial */
-        left: 50%;
-        block-size: 8%;
-        inline-size: 0.14rem;
-        border-radius: var(--border-round);
-        background: color-mix(in srgb, var(--text-tertiary) 70%, transparent);
-        transform: translateX(-50%);
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .ui-analog-clock-hand-second {
+        transform: rotate(var(--dashboard-clock-second-angle));
     }
 
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock-tick-major::before {
-        block-size: 13%;
-        inline-size: 0.2rem;
-        background: color-mix(in srgb, var(--text-secondary) 88%, transparent);
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock-hand {
-        position: absolute;
-
-        /* direction: physical — clock geometry uses physical rotation around the dial */
-        left: 50%;
-        inset-block-end: 50%;
-        border-radius: var(--border-round);
-        transform-origin: bottom center;
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock-hand-hour {
-        z-index: var(--z-above-sibling);
-        block-size: 27%;
-        inline-size: 0.34rem;
-        background: color-mix(in srgb, var(--text-primary) 92%, transparent);
-
-        /* direction: physical — clock hands remain centered on the physical dial */
-        transform: translateX(-50%) rotate(var(--dashboard-clock-hour-angle));
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock-hand-minute {
-        z-index: var(--z-above-sibling);
-        block-size: 37%;
-        inline-size: 0.24rem;
-        background: color-mix(in srgb, var(--text-primary) 82%, transparent);
-
-        /* direction: physical — clock hands remain centered on the physical dial */
-        transform: translateX(-50%) rotate(var(--dashboard-clock-minute-angle));
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock-hand-second {
-        z-index: var(--z-raised);
-        block-size: 41%;
-        inline-size: 0.1rem;
-        background: var(--dashboard-clock-accent);
-        box-shadow: 0 0 0.5rem color-mix(in srgb, var(--dashboard-clock-accent) 60%, transparent);
-
-        /* direction: physical — clock hands remain centered on the physical dial */
-        transform: translateX(-50%) rotate(var(--dashboard-clock-second-angle));
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock--seconds-disabled .dashboard-clock-hand-second {
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock--seconds-disabled .ui-analog-clock-hand-second {
         display: none;
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock-cap {
-        position: absolute;
-        inset-block-start: 50%;
-
-        /* direction: physical — clock geometry uses physical rotation around the dial */
-        left: 50%;
-        z-index: var(--z-sticky);
-        block-size: 0.72rem;
-        inline-size: 0.72rem;
-        border-radius: var(--border-round);
-        background: var(--dashboard-clock-accent);
-        box-shadow:
-            0 0 0 0.14rem color-mix(in srgb, var(--recessed-surface-fill-background) 80%, var(--color-black)),
-            0 0 0.6rem color-mix(in srgb, var(--dashboard-clock-accent) 60%, transparent);
-        transform: translate(-50%, -50%);
     }
 
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock-date {
@@ -245,32 +139,25 @@
         grid-template-columns: repeat(7, minmax(0, 1fr));
         align-items: start;
         gap: var(--space-05);
-        inline-size: min(calc(var(--dashboard-clock-face-size) + 0.5rem), 100%);
+        inline-size: 100%;
         block-size: 100%;
     }
 
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock-timezone.dashboard-throughput-active {
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock-timezone.dashboard-throughput-stat {
         grid-row: 5;
-        inline-size: min(calc(var(--dashboard-clock-face-size) + 0.5rem), 100%);
-        margin-block-start: 0;
+        inline-size: 100%;
         align-self: end;
-        border-color: transparent;
-        background: none;
-        background-image: none;
-        background-color: transparent;
-        box-shadow: none;
     }
 
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock-timezone.dashboard-throughput-active .dashboard-clock-timezone-name {
-        min-width: 0;
-        color: var(--text-tertiary);
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock-timezone.dashboard-throughput-stat .dashboard-clock-timezone-name {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
     }
 
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock-timezone.dashboard-throughput-active .dashboard-clock-timezone-offset {
-        color: var(--text-tertiary);
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-clock-timezone.dashboard-throughput-stat .dashboard-clock-timezone-offset {
+        font-size: var(--font-size-xs);
+        font-weight: 600;
         white-space: nowrap;
     }
 

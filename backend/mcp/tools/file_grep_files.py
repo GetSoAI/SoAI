@@ -6,10 +6,12 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+from functools import partial
 from typing import TYPE_CHECKING
 
 from core.timing.constants import INTERACTIVE_TIMEOUT_SEC
 from core.validation.booleans import parse_bool_flag_with_default
+from core.validation.integers import coerce_non_negative_exact_int_or_none
 from mcp.tools.argument_fields import (
     normalize_string_argument,
     require_non_empty_string,
@@ -20,6 +22,7 @@ from mcp.tools.files_access import (
     get_workspace_context,
     normalize_str,
     resolve_workspace_path,
+    run_workspace_file_read,
 )
 from mcp.tools.grep_ripgrep_runner import run_ripgrep
 from mcp.tools.grep_types import (
@@ -119,15 +122,19 @@ def _parse_multiline(arguments: JSONDict, mode: str) -> bool:
 def _resolve_search_target(
     utility_tools: MCPUtilityToolsProtocol,
     arguments: JSONDict,
+    workspace_path: str | None,
 ) -> tuple[str, str, str | None, bool]:
-    _, _state, workspace_path = get_workspace_context(utility_tools)
+    if workspace_path is None:
+        _, _, workspace_path = get_workspace_context(utility_tools)
     search_root = workspace_path
     root_for_rel = search_root
     candidate_file: str | None = None
     path_value = normalize_str(arguments.get("path"), field="path", required=False)
     explicit_path = bool(path_value)
     if path_value:
-        resolved = resolve_workspace_path(utility_tools, path_value, description="path")
+        resolved = resolve_workspace_path(
+            utility_tools, path_value, description="path", workspace_path=workspace_path
+        )
         if os.path.isdir(resolved):
             search_root = resolved
             root_for_rel = resolved
@@ -147,7 +154,9 @@ def _require_pattern(arguments: JSONDict) -> str:
     return require_non_empty_string(arguments["pattern"], key="pattern")
 
 
-def _build_request(utility_tools: MCPUtilityToolsProtocol, arguments: JSONDict) -> GrepRequest:
+def _build_request(
+    utility_tools: MCPUtilityToolsProtocol, arguments: JSONDict, workspace_path: str | None = None
+) -> GrepRequest:
     pattern = _require_pattern(arguments)
     mode = _parse_output_mode(arguments)
     before, after = _parse_context_fields(arguments, mode)
@@ -161,7 +170,9 @@ def _build_request(utility_tools: MCPUtilityToolsProtocol, arguments: JSONDict) 
         min_value=1,
         max_value=MAX_SEARCH_LIMIT,
     )
-    offset = parse_int(arguments.get("offset"), default=0, min_value=0, max_value=MAX_SEARCH_LIMIT)
+    offset = coerce_non_negative_exact_int_or_none(arguments.get("offset", 0))
+    if offset is None:
+        raise MCPToolError(-32602, "offset must be a non-negative integer")
     case_insensitive = parse_bool_flag_with_default(
         arguments.get("case_insensitive"),
         default=False,
@@ -169,6 +180,7 @@ def _build_request(utility_tools: MCPUtilityToolsProtocol, arguments: JSONDict) 
     search_root, root_for_rel, candidate_file, apply_defaults = _resolve_search_target(
         utility_tools,
         arguments,
+        workspace_path,
     )
     return GrepRequest(
         pattern=pattern,
@@ -186,12 +198,14 @@ def _build_request(utility_tools: MCPUtilityToolsProtocol, arguments: JSONDict) 
         offset=offset,
         max_count_per_file=max_count,
         apply_default_excludes=apply_defaults,
+        protected_paths=utility_tools.protected_paths,
     )
 
 
 def _serialize_file(entry: GrepFileMatch) -> JSONDict:
     lines: list[JSONValue] = [
         {
+            **(hit.excerpt or {}),
             "line_number": hit.line_number,
             "text": hit.text,
             "is_context": hit.is_context,
@@ -224,12 +238,27 @@ def _serialize_result(request: GrepRequest, result: GrepResult) -> JSONDict:
 
 
 async def tool_grep_files(utility_tools: MCPUtilityToolsProtocol, arguments: JSONDict) -> JSONDict:
-    request = _build_request(utility_tools, arguments)
+    request_context = utility_tools.active_request_context.get()
+    parallel = request_context.parallel_read_batch if request_context is not None else None
+    request = _build_request(utility_tools, arguments) if parallel is None else None
     try:
-        result = await asyncio.wait_for(
-            run_ripgrep(utility_tools.runtime_flags, request),
-            timeout=INTERACTIVE_TIMEOUT_SEC,
-        )
+        async with asyncio.timeout(INTERACTIVE_TIMEOUT_SEC):
+            if request is None:
+                request = await run_workspace_file_read(
+                    utility_tools,
+                    partial(_build_request, utility_tools, arguments),
+                    task_name="mcp.ripgrep.workspace",
+                )
+            result = await run_ripgrep(
+                partial(
+                    utility_tools.ripgrep_binary.resolve,
+                    utility_tools.runtime_flags,
+                ),
+                request,
+                utility_tools.ripgrep_binary.slots,
+                parallel,
+                file_content_pool=utility_tools.file_content_pool,
+            )
     except TimeoutError as exception:
         raise MCPToolError(
             -32603,

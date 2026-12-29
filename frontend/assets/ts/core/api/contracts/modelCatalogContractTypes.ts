@@ -1,6 +1,8 @@
 /* SoAI - Frontend model catalog contract types [frontend/assets/ts/core/api/contracts/modelCatalogContractTypes.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { ImageModelSupport } from '@core/api/contracts/imageModelContracts.ts';
+import type { VirtualModelConstituent, VirtualModelStrategy } from '@core/api/contracts/virtualModelContracts.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 
 interface ModelCatalogProvider {
@@ -9,6 +11,7 @@ interface ModelCatalogProvider {
     apiUrl: string | null;
     status: string | null;
     lastError: string | null;
+    lastErrorPayload?: JsonObject | null;
     lastCheckedAtMs: number | null;
     contextWindowTokens: number | null;
     createdAtMs: number | null;
@@ -20,6 +23,9 @@ interface LocalModelCatalogEntry {
     plugin: string;
     modelId: string;
     universalId: string;
+    discoveryArtifactId?: string;
+    isBuiltIn?: boolean;
+    conflictingModelId?: string;
     type: string;
     hasAlias: boolean;
     modelRepository: string | null;
@@ -52,15 +58,12 @@ interface LocalModelCatalogEntry {
     sourceModelId: string;
     rawUpstreamModelId: string | null;
     openaiCapabilitiesOverrides: JsonObject | null;
+    openaiCapabilityEvidence?: JsonObject;
     modalities: string[];
     openaiCapabilities: JsonObject | null;
     modelType: string | null;
+    imageSupport?: ImageModelSupport | undefined;
     contextWindowTokens: number | null;
-}
-
-interface VirtualModelCatalogConstituent {
-    universalId: string;
-    parameters: JsonObject;
 }
 
 interface VirtualModelCatalogEntry {
@@ -68,8 +71,9 @@ interface VirtualModelCatalogEntry {
     name: string;
     type: 'virtual';
     modelType: 'virtual';
-    strategy: 'load_balancing' | 'failover';
-    models: VirtualModelCatalogConstituent[];
+    strategy: VirtualModelStrategy;
+    models: VirtualModelConstituent[];
+    imageSupport?: ImageModelSupport | undefined;
     isEnabled: boolean;
     modalities: string[];
     openaiCapabilities: JsonObject | null;
@@ -79,4 +83,4 @@ interface VirtualModelCatalogEntry {
 type ModelCatalogEntry = LocalModelCatalogEntry | VirtualModelCatalogEntry;
 type ModelCatalogResponse = Record<string, ModelCatalogEntry[]>;
 
-export type { LocalModelCatalogEntry, ModelCatalogEntry, ModelCatalogProvider, ModelCatalogResponse, VirtualModelCatalogConstituent, VirtualModelCatalogEntry };
+export type { LocalModelCatalogEntry, ModelCatalogEntry, ModelCatalogProvider, ModelCatalogResponse, VirtualModelCatalogEntry };

@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
+    from core.database.model_discovery_mutations import ModelDiscoveryCommitOutcome
     from core.orchestrator.routing_config import VirtualModelConfig
     from core.plugins.protocols_lifecycle import PluginLifecycleProtocol
     from core.types.json import JSONDict, JSONValue
@@ -16,9 +17,18 @@ __all__ = ("DatabaseModelsProtocol", "ModelDatabasePurgeServiceProtocol")
 class DatabaseModelsProtocol(Protocol):
     async def get_all_models_by_plugin(
         self,
+        plugin_name: str | None = None,
+    ) -> dict[str, dict[str, JSONDict]]: ...
+
+    async def get_models_for_providers(
+        self, plugin_name: str, provider_ids: tuple[str, ...]
     ) -> dict[str, dict[str, JSONDict]]: ...
 
     async def get_models_info(self, universal_ids: list[str]) -> dict[str, JSONDict]: ...
+
+    async def read_studio_image_catalog_rows(
+        self, pool_members: list[str]
+    ) -> tuple[dict[str, JSONDict], set[str]]: ...
 
     async def get_model_info(self, universal_id: str) -> JSONDict | None: ...
 
@@ -33,15 +43,21 @@ class DatabaseModelsProtocol(Protocol):
 
     async def delete_virtual_model(self, name: str) -> bool: ...
 
-    async def upsert_models(self, models: list[JSONDict]) -> None: ...
-
-    async def set_model_status_for_plugin(
+    async def reconcile_model_discovery(
         self,
-        plugin_name: str,
-        status: str,
-    ) -> tuple[int, list[str]]: ...
+        models: list[JSONDict],
+        removal_provider_ids: dict[str, str | None],
+        provider_configuration_fingerprints: dict[str, str],
+        *,
+        discovery_task_id: str | None = None,
+        invalid_universal_ids: tuple[str, ...] = (),
+    ) -> ModelDiscoveryCommitOutcome: ...
 
     async def get_parameter_version(self, universal_id: str) -> int: ...
+
+    async def get_model_custom_parameters_batch(
+        self, universal_ids: list[str]
+    ) -> dict[str, JSONDict]: ...
 
     async def get_model_custom_parameters(self, universal_id: str) -> JSONDict: ...
 

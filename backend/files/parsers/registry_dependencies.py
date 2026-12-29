@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING
 from core.di.validation import require_dependencies
 
 if TYPE_CHECKING:
+    from core.concurrency.bounded_blocking import BoundedBlockingPool
     from core.config.protocols import ConfigProtocol
     from core.files.protocols import FileParserProtocol
     from core.hardware.protocols_storage import StorageManagerProtocol
-    from core.media.image_preprocessing import ImagePreprocessor
     from core.media.protocols import (
         MediaOcrRuntimeProtocol,
         MediaTranscriptionRuntimeProtocol,
@@ -27,8 +27,8 @@ class ParserRegistryDependencies:
     transcription_runtime: MediaTranscriptionRuntimeProtocol
     ocr_runtime: MediaOcrRuntimeProtocol
     tika_parser: FileParserProtocol
-    image_preprocessor: ImagePreprocessor | None
     config: ConfigProtocol
+    file_content_pool: BoundedBlockingPool
 
     def __post_init__(self) -> None:
         require_dependencies(
@@ -38,4 +38,5 @@ class ParserRegistryDependencies:
             ocr_runtime=self.ocr_runtime,
             tika_parser=self.tika_parser,
             config=self.config,
+            file_content_pool=self.file_content_pool,
         )

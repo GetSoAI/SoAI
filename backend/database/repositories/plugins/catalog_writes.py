@@ -8,9 +8,10 @@ from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
 from core.logging.trace import get_logger
+from core.models.discovery_declaration import normalize_model_discovery_declaration
 from core.serialization.json import serialize_json_compact_stable_strict
 from core.state.compatibility import CompatibilityInfo
-from core.state.state_names import PLUGIN_STATE_NOT_DETECTED
+from core.state.state_names import PLUGIN_STATE_ABSENT, PLUGIN_STATE_NOT_DETECTED
 from core.timing.epoch import epoch_ms
 from core.validation.record_fields import (
     require_bool,
@@ -32,6 +33,7 @@ __all__ = (
     "sync_add_or_update_plugin",
     "sync_create_uploading_placeholder",
     "sync_permanently_delete_plugin_record",
+    "sync_prune_empty_absent_plugin_record",
 )
 
 LOGGER_NAME = "SoAI.database.repositories.catalog_writes"
@@ -154,6 +156,18 @@ def sync_permanently_delete_plugin_record(conn: sqlite3.Connection, plugin_name:
         return cursor.rowcount
 
 
+def sync_prune_empty_absent_plugin_record(conn: sqlite3.Connection, plugin_name: str) -> int:
+    with SQLiteSavepoint(conn, "prune_empty_absent_plugin"):
+        row = conn.execute(
+            """SELECT 1 FROM plugins_catalog
+            WHERE plugin_name = ? AND state = ?
+              AND NOT EXISTS (SELECT 1 FROM models_catalog WHERE plugin_name = ?)
+              AND NOT EXISTS (SELECT 1 FROM models_external_providers WHERE plugin_name = ?)""",
+            (plugin_name, PLUGIN_STATE_ABSENT, plugin_name, plugin_name),
+        ).fetchone()
+        return sync_permanently_delete_plugin_record(conn, plugin_name) if row else 0
+
+
 def _require_key(plugin_data: JSONDict, key: str) -> JSONValue:
     if key not in plugin_data:
         raise ValidationError(f"plugin_data is missing required field '{key}'.")
@@ -165,6 +179,11 @@ def _column_value(
     column: str,
     bool_columns: set[str],
 ) -> SQLiteValue:
+    if column == "model_discovery":
+        declaration = normalize_model_discovery_declaration(plugin_data.get(column))
+        return (
+            serialize_json_compact_stable_strict(declaration) if declaration is not None else None
+        )
     if column in {"aliases", "modalities", "model_types"}:
         return serialize_json_compact_stable_strict(_require_json_list(plugin_data, column))
     if column in _json_object_columns():
@@ -240,6 +259,7 @@ def _catalog_base_columns() -> list[str]:
         "max_concurrent_requests",
         "model_repository",
         "model_types",
+        "model_discovery",
         "website_backend",
         "required_system_capabilities",
         "openai_capabilities",

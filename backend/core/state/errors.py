@@ -8,6 +8,7 @@ from core.errors.exceptions import DatabaseError, PreconditionError, ValidationE
 __all__ = (
     "CannotDeleteLastAdminError",
     "CannotDemoteLastAdminError",
+    "DatabaseMissingError",
     "DatabaseQueueSaturatedError",
     "DatabaseReadCleanupError",
     "DatabaseTimeoutError",
@@ -19,6 +20,15 @@ __all__ = (
 
 
 class DatabaseUnavailableError(DatabaseError): ...
+
+
+class DatabaseMissingError(DatabaseError):
+    code: str | int = "database_missing"
+    is_transient = False
+    public_message: str | None = (
+        "The SoAI database file is missing. Restore it from a verified backup; "
+        "SoAI does not create a replacement for missing data."
+    )
 
 
 class DatabaseReadCleanupError(DatabaseError):

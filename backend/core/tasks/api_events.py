@@ -13,6 +13,7 @@ from core.progress.percent import clamp_percent
 from core.progress.transfer_details import resolve_transfer_details_payload
 from core.tasks.enums import TaskStatus
 from core.tasks.finalization import finalize
+from core.tasks.owned_task_projection import project_owned_task
 from core.tasks.progress_details import serialize_progress_details
 from core.tasks.protocols import TaskRegistryLifecycleView
 from core.tasks.status_transitions import update_progress
@@ -79,6 +80,10 @@ async def send_task_progress_event(
         event_details = updated_task.progress_details or ""
     else:
         event_details = serialize_progress_details(details_payload)
+    owned_projection = project_owned_task(updated_task)
+    if owned_projection is not None:
+        event_message = owned_projection.terminal_fields.status_message or ""
+        event_details = ""
     event = TaskProgressEvent(
         percent=clamp_percent(event_percent),
         message=event_message,
@@ -165,6 +170,9 @@ async def send_task_complete_event(
     if terminal_task is None or terminal_task.status != expected_status:
         return None
     public_terminal_fields = resolve_public_task_terminal_fields(terminal_task)
+    owned_projection = project_owned_task(terminal_task)
+    if owned_projection is not None:
+        public_terminal_fields = owned_projection.terminal_fields
     resolved_status = terminal_task.status.value
     task_failed = terminal_task.status == TaskStatus.FAILED
     event = TaskCompleteEvent(

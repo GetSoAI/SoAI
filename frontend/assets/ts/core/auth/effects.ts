@@ -151,10 +151,11 @@ const logoutAuthManager = async (state: AuthManagerStateHandle, resolveApi: Auth
 };
 
 const checkWizardStatus = async (state: AuthManagerStateHandle, resolveApi: AuthManagerServiceResolver['resolveApi']): Promise<boolean> => {
+    const epoch = state.authEpoch;
     try {
         const api = await resolveApi();
         const lookup = await api.webui.wizard.status();
-        state.wizardStatusSnapshot = isDetailedWizardStatus(lookup) ? lookup : null;
+        if (state.authEpoch === epoch) state.wizardStatusSnapshot = isDetailedWizardStatus(lookup) ? lookup : null;
         return lookup.setupNeeded;
     } catch (error) {
         const err = ensureError(error);

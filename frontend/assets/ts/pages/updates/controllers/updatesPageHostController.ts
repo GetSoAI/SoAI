@@ -29,7 +29,6 @@ const createUpdatesSystemControllerHost = (dependencies: UpdatesPageControllerHo
     updateProperty: dependencies.systemSurface.updateProperty,
     updateCheckerboard: dependencies.systemSurface.updateCheckerboard,
     sanitizeHtml: dependencies.systemSurface.sanitizeHtml,
-    sanitizeAttribute: dependencies.systemSurface.sanitizeAttribute,
     sanitizeUrl: dependencies.systemSurface.sanitizeUrl,
     renderMarkdown: dependencies.systemSurface.renderMarkdown,
     getIconSync: dependencies.systemSurface.getIconSync,

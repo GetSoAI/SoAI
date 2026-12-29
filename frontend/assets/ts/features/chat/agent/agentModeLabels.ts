@@ -1,7 +1,7 @@
 /* SoAI - Chat feature agent mode labels [frontend/assets/ts/features/chat/agent/agentModeLabels.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { AgentMode } from '@core/chat/agentMode.ts';
+import { AGENT_MODES, type AgentMode } from '@core/chat/agentMode.ts';
 import { i18n } from '@core/i18n/index.ts';
 
 const resolveAgentModeLabel = (mode: AgentMode): string => {
@@ -19,4 +19,6 @@ const resolveAgentModeLabel = (mode: AgentMode): string => {
     }
 };
 
-export { resolveAgentModeLabel };
+const renderAgentModeOptions = (sanitizer: { html: (value: string) => string }, selected: AgentMode): string => AGENT_MODES.map((mode) => `<option value="${mode}"${mode === selected ? ' selected' : ''}>${sanitizer.html(resolveAgentModeLabel(mode))}</option>`).join('');
+
+export { renderAgentModeOptions, resolveAgentModeLabel };

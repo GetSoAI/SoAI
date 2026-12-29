@@ -4,12 +4,22 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
 from core.network.hosts import normalize_host
 from core.types.json import JSONDict
 
-__all__ = ("RuntimeApiEndpoint",)
+if TYPE_CHECKING:
+    from core.config.value_types import ConfigValue
+
+__all__ = ("RuntimeApiEndpoint", "require_api_port")
+
+
+def require_api_port(value: ConfigValue, *, field: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or value not in range(1, 65536):
+        raise ValidationError(f"Runtime API {field} must be an integer from 1 through 65535.")
+    return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,8 +37,8 @@ class RuntimeApiEndpoint:
             raise ValidationError("Runtime API bind host must be normalized.")
         if self.scheme not in {"http", "https"}:
             raise ValidationError("Runtime API scheme must be 'http' or 'https'.")
-        self._validate_port(self.preferred_port, field="preferred_port")
-        self._validate_port(self.effective_port, field="effective_port")
+        require_api_port(self.preferred_port, field="preferred_port")
+        require_api_port(self.effective_port, field="effective_port")
 
     @property
     def local_connect_host(self) -> str:
@@ -91,8 +101,3 @@ class RuntimeApiEndpoint:
             preferred_port=preferred_port,
             effective_port=effective_port,
         )
-
-    @staticmethod
-    def _validate_port(value: int, *, field: str) -> None:
-        if not isinstance(value, int) or isinstance(value, bool) or value not in range(1, 65536):
-            raise ValidationError(f"Runtime API {field} must be an integer from 1 through 65535.")

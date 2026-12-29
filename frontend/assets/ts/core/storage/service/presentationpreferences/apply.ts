@@ -12,7 +12,7 @@ const applyPresentationPreferenceState = (core: StorageRuntime): void => {
         applyTheme: core.applyTheme,
         effects: {
             bodyClass: core.bodyClass,
-            setGlassDisabled: core.setGlassDisabled,
+            setDocumentModeClass: core.setDocumentModeClass,
             setAttr: core.setAttr
         }
     });

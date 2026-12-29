@@ -6,15 +6,24 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from core.state.state_names import PLUGIN_STATE_ABSENT
 from core.validation.boolean_coercion import coerce_bool_with_default
+from core.validation.strings import coerce_optional_trimmed_str
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
 
 __all__ = (
+    "MODEL_USAGE_FIELDS",
+    "is_model_orphaned",
     "coerce_plugin_name",
     "is_model_info_active_and_enabled",
+    "is_same_model_definition",
     "resolve_plugin_name_from_model_info",
+)
+
+MODEL_USAGE_FIELDS: frozenset[str] = frozenset(
+    ("last_used_at_ms", "last_used_revision", "request_count")
 )
 
 
@@ -52,3 +61,21 @@ def resolve_plugin_name_from_model_info(
     if plugin_name is None:
         return (None, f"Model info for {universal_id} missing plugin name.")
     return (plugin_name, None)
+
+
+def is_same_model_definition(first: JSONDict, second: JSONDict) -> bool:
+    return is_model_orphaned(first) == is_model_orphaned(second) and all(
+        first.get(field) == second.get(field)
+        for field in (first.keys() | second.keys()) - MODEL_USAGE_FIELDS
+        if field != "plugin_catalog_state"
+    )
+
+
+def is_model_orphaned(model_data: JSONDict) -> bool:
+    plugin_name = coerce_optional_trimmed_str(model_data.get("plugin"))
+    plugin_catalog_state = coerce_optional_trimmed_str(
+        model_data.get("plugin_catalog_state"),
+    )
+    return (
+        not plugin_name or not plugin_catalog_state or plugin_catalog_state == PLUGIN_STATE_ABSENT
+    )

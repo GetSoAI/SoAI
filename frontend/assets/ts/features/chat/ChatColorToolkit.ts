@@ -1,11 +1,17 @@
 /* SoAI - Chat feature color toolkit [frontend/assets/ts/features/chat/ChatColorToolkit.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { isString } from '@core/typeGuards.ts';
+import { createHtmlFragment } from '@core/dom/html.ts';
 import { i18n } from '@core/i18n/index.ts';
+import type { HeaderActionVariant } from '@core/routing/pages/pagetypes/public.ts';
+import { generateSecureId } from '@core/primitives/idGenerator.ts';
+import { buildFilterMarkup, renderPageActionButton } from '@core/routing/pages/basepagelayout/view.ts';
+import { uiHtml } from '@core/security/uiHtml.ts';
 import { BaseColorToolkit, COLOR_GROUPS, type ColorKey, type ColorToolkitConfig, type ColorToolkitHost, type ColorValueInput } from '@core/ui/colorToolkitBase.ts';
-import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
-import { CHAT_ACTIONS } from '@features/chat/chatActionIds.ts';
+import { getIconSync } from '@core/ui/icons/iconservice/public.ts';
+import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
+import { renderIconSlot } from '@core/ui/icons/view.ts';
+import { CHAT_ACTIONS, type ChatActionId } from '@features/chat/chatActionIds.ts';
 
 const CHAT_COLOR_CONFIG: ColorToolkitConfig = {
     cssPrefix: 'chat-color',
@@ -41,84 +47,48 @@ class ChatColorToolkit extends BaseColorToolkit {
         super(host, CHAT_COLOR_CONFIG);
     }
 
-    override renderPicker(selectedColor: ColorValueInput, isFavorite: boolean = false, exportDisabled: boolean = false): HTMLDivElement {
-        const normalized = this.normalize(selectedColor);
+    override renderPicker(selectedColor: ColorValueInput, isFavorite = false, exportDisabled = false, deleteDisabled = false, participant = false): HTMLDivElement {
         const documentRef = this.host.dom.getDocument();
         const picker = documentRef.createElement('div');
-        picker.className = `${this.config.pickerClassName} soai-dropdown-menu`;
-        picker.setAttribute('role', 'radiogroup');
-        picker.setAttribute('aria-label', i18n.t('chat.colors.pickerLabel'));
-        const colors = documentRef.createElement('div');
-        colors.className = 'chat-color-picker-colors';
-        picker.appendChild(colors);
-        COLOR_GROUPS.forEach((option) => {
-            const isSelected = option.value === null ? normalized === null : normalized === option.value;
-            const button = documentRef.createElement('button');
-            button.type = 'button';
-            const classes = ['chat-color-option', `chat-color-option-${option.key}`];
-            if (isSelected) {
-                classes.push('is-selected');
-            }
-            button.className = classes.join(' ');
-            button.dataset['action'] = 'select-conversation-color';
-            const optionValue = option.value;
-            button.dataset['color'] = isString(optionValue) ? optionValue : '';
-            const label = this.getLabel(option.value);
-            button.setAttribute('aria-label', label);
-            setTooltipText(button, label);
-            button.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
-            colors.appendChild(button);
+        picker.className = 'page-actions__menu';
+        picker.dataset['conversationActions'] = '';
+        picker.dataset['pageActionsMenuKeepOpen'] = 'true';
+        picker.setAttribute('role', 'group');
+        picker.tabIndex = -1;
+        picker.setAttribute('aria-label', i18n.t('common.actions.actions'));
+        const appendAction = (action: ChatActionId, label: string, icon: IconName, variant: HeaderActionVariant = 'ui-variant-neutral', disabled = false, pressed: boolean | null = null): void => {
+            const markup = renderPageActionButton({
+                type: 'button',
+                content: uiHtml`${renderIconSlot(getIconSync(icon))}<span data-button-text>${label}</span>`,
+                variant,
+                ariaLabel: label,
+                attributes: { 'data-action': action, disabled, 'aria-pressed': pressed === null ? null : String(pressed) }
+            });
+            const fragment = createHtmlFragment({ documentRef, html: markup.html });
+            const button = fragment.firstElementChild;
+            if (!(button instanceof HTMLButtonElement)) throw new Error('Conversation action must be a button');
+            picker.append(fragment);
+        };
+        appendAction(CHAT_ACTIONS.START_CONVERSATION_RENAME, i18n.t('common.edit'), 'rename');
+        if (!participant) appendAction(CHAT_ACTIONS.CLONE_CONVERSATION_ITEM, i18n.t('chat.conversation.cloneTitle'), 'copy', 'ui-variant-warning');
+        appendAction(CHAT_ACTIONS.SELECT_CONVERSATION_ITEM, i18n.t('chat.conversation.selectTitle'), 'select');
+        appendAction(CHAT_ACTIONS.TOGGLE_CONVERSATION_FAVORITE, isFavorite ? i18n.t('chat.colors.removeFavorite') : i18n.t('chat.colors.favorite'), 'star', isFavorite ? 'ui-variant-danger' : 'ui-variant-neutral', false, isFavorite);
+        const colorVariants: Record<ColorKey, HeaderActionVariant> = { none: 'ui-variant-neutral', red: 'ui-variant-danger', yellow: 'ui-variant-warning', purple: 'ui-variant-violet', green: 'ui-variant-success', blue: 'ui-variant-primary' };
+        const selected = this.normalize(selectedColor);
+        const changeColor = i18n.t('chat.colors.changeColor');
+        const filter = buildFilterMarkup({
+            type: 'select',
+            id: generateSecureId('conversation-color'),
+            selectionPrefix: changeColor,
+            attributes: { 'aria-label': this.config.resolvePickerLabel(), 'data-action': CHAT_ACTIONS.SELECT_CONVERSATION_COLOR, 'data-command-menu-icon': 'sketch', 'data-command-menu-option-icon': 'sketch' },
+            options: COLOR_GROUPS.map(({ value }) => ({ value: value ?? '', label: this.getLabel(value), selected: selected === value, selectionLabel: changeColor, iconVariant: colorVariants[this.resolveKey(value)] }))
         });
-        const actions = documentRef.createElement('div');
-        actions.className = 'chat-color-picker-actions';
-        picker.appendChild(actions);
-        const renameBtn = documentRef.createElement('button');
-        renameBtn.type = 'button';
-        renameBtn.className = 'chat-color-option chat-color-option-rename';
-        renameBtn.dataset['action'] = 'chat:start-conversation-rename';
-        renameBtn.setAttribute('aria-label', i18n.t('common.edit'));
-        setTooltipText(renameBtn, i18n.t('common.edit'));
-        actions.appendChild(renameBtn);
-        const archiveBtn = documentRef.createElement('button');
-        archiveBtn.type = 'button';
-        archiveBtn.className = 'chat-color-option chat-color-option-archive';
-        archiveBtn.dataset['action'] = 'chat:archive-conversation';
-        const archiveLabel = i18n.t('chat.conversation.archiveTitle');
-        archiveBtn.setAttribute('aria-label', archiveLabel);
-        setTooltipText(archiveBtn, archiveLabel);
-        actions.appendChild(archiveBtn);
-        const exportBtn = documentRef.createElement('button');
-        exportBtn.type = 'button';
-        exportBtn.className = 'chat-color-option chat-color-option-export';
-        exportBtn.dataset['action'] = CHAT_ACTIONS.EXPORT_CONVERSATION_ITEM;
-        exportBtn.disabled = exportDisabled;
-        const exportLabel = i18n.t('chat.header.export');
-        exportBtn.setAttribute('aria-label', exportLabel);
-        setTooltipText(exportBtn, exportLabel);
-        actions.appendChild(exportBtn);
-        const favoriteBtn = documentRef.createElement('button');
-        favoriteBtn.type = 'button';
-        const favoriteClasses = ['chat-color-option', 'chat-color-option-favorite'];
-        if (isFavorite) favoriteClasses.push('is-selected');
-        favoriteBtn.className = favoriteClasses.join(' ');
-        favoriteBtn.dataset['action'] = 'toggle-conversation-favorite';
-        const favoriteLabel = isFavorite ? i18n.t('chat.colors.removeFavorite') : i18n.t('chat.colors.favorite');
-        favoriteBtn.setAttribute('aria-label', favoriteLabel);
-        setTooltipText(favoriteBtn, favoriteLabel);
-        favoriteBtn.setAttribute('aria-pressed', isFavorite ? 'true' : 'false');
-        actions.appendChild(favoriteBtn);
+        picker.append(createHtmlFragment({ documentRef, html: filter.html }));
+        appendAction(CHAT_ACTIONS.EXPORT_CONVERSATION_ITEM, i18n.t('chat.header.export'), 'download', 'ui-variant-success', exportDisabled);
+        appendAction(CHAT_ACTIONS.ARCHIVE_CONVERSATION, i18n.t('chat.conversation.archiveTitle'), 'archive');
+        appendAction(CHAT_ACTIONS.DELETE_CONVERSATION, i18n.t('chat.conversation.deleteTitle'), 'delete', 'ui-variant-danger', deleteDisabled);
         return picker;
-    }
-
-    applyToConversationItem(item: HTMLElement | null | undefined, colorValue: ColorValueInput): void {
-        if (!item) return;
-        const normalized = this.normalize(colorValue);
-        if (normalized) {
-            item.dataset['conversationColor'] = normalized;
-        } else {
-            delete item.dataset['conversationColor'];
-        }
     }
 }
 
-export { COLOR_GROUPS, ChatColorToolkit };
+export { ChatColorToolkit };

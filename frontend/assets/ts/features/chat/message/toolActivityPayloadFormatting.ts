@@ -1,6 +1,7 @@
 /* SoAI - DOM-free formatting utilities for tool activity rendering [frontend/assets/ts/features/chat/message/toolActivityPayloadFormatting.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { resolveUnqualifiedToolName } from '@core/mcp/qualifiedToolName.ts';
 import { formatCapitalizedUnderscoreLabel } from '@core/primitives/text.ts';
 import { safeJsonStringify, tryParseJsonText } from '@core/serialization/json.ts';
 import { isString } from '@core/typeGuards.ts';
@@ -30,6 +31,6 @@ const formatToolActivityPayload = (payload: JsonValue | undefined): string => {
     return safeJsonStringify(payload);
 };
 
-const normalizeToolName = (toolName: string): string => formatCapitalizedUnderscoreLabel(toolName);
+const normalizeToolName = (toolName: string): string => formatCapitalizedUnderscoreLabel(resolveUnqualifiedToolName(toolName));
 
 export { formatToolActivityPayload, normalizeToolName };

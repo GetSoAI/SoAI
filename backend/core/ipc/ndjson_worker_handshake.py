@@ -6,9 +6,11 @@ from __future__ import annotations
 import asyncio
 import os
 
+from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
 from core.errors.exceptions import ValidationError
 from core.ipc.ndjson import NdjsonCodec
 from core.ipc.settings import build_ndjson_codec_from_env
+from core.ipc.stream_closing import close_ipc_writer
 from core.timing.constants import INTERACTIVE_TIMEOUT_SEC
 from core.types.json import JSONDict
 
@@ -47,15 +49,21 @@ async def connect_ndjson_ipc_worker_session(
     hello: JSONDict = {"type": "hello", "token": token, "worker_id": worker_id}
     if worker_secret:
         hello["worker_secret"] = worker_secret
-    await codec.write_message(
-        writer,
-        hello,
-        timeout_sec=INTERACTIVE_TIMEOUT_SEC,
-    )
-    ack = await codec.read_message(
-        reader,
-        timeout_sec=INTERACTIVE_TIMEOUT_SEC,
-    )
-    if ack.get("type") != "hello_ack":
-        raise ValidationError("IPC hello_ack missing from server.")
-    return reader, writer, worker_id
+    handshake_complete = False
+    try:
+        await codec.write_message(
+            writer,
+            hello,
+            timeout_sec=INTERACTIVE_TIMEOUT_SEC,
+        )
+        ack = await codec.read_message(
+            reader,
+            timeout_sec=INTERACTIVE_TIMEOUT_SEC,
+        )
+        if ack.get("type") != "hello_ack":
+            raise ValidationError("IPC hello_ack missing from server.")
+        handshake_complete = True
+        return reader, writer, worker_id
+    finally:
+        if not handshake_complete:
+            await uncancel_then_cleanup(close_ipc_writer(writer, worker_id=worker_id))

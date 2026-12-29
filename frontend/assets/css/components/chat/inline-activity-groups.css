@@ -1,0 +1,116 @@
+/* SoAI - Grouped chat activities [frontend/assets/css/components/chat/inline-activity-groups.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    .chat-container .inline-activity-group {
+        --duration-activity-group: var(--duration-400);
+        --ease-activity-group: var(--ease-smooth);
+        margin-block: var(--space-3);
+        display: block;
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .chat-container .inline-activity-group-summary {
+        margin-block: 0;
+    }
+
+    .chat-container .inline-activity-group > .inline-activity-group-summary > .inline-activity-header {
+        cursor: pointer;
+    }
+
+    .chat-container .inline-activity-group-summary > .inline-activity-header:focus-visible {
+        outline: var(--control-focus-ring-width) solid var(--control-focus-ring-color);
+        outline-offset: var(--space-1);
+    }
+
+    .chat-container .inline-activity-group-count {
+        flex: 0 0 auto;
+        position: relative;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .chat-container .inline-activity-group .inline-activity-leading-icon[data-leading-variant='expander'] {
+        transition: transform var(--duration-activity-group) var(--ease-activity-group);
+    }
+
+    .chat-container .inline-activity-group[data-group-expanded='true'] > .inline-activity-group-summary > .inline-activity-header .inline-activity-leading-icon[data-leading-variant='expander'] {
+        transform: rotate(calc(90deg * var(--dir-sign)));
+    }
+
+    .chat-container .inline-activity-group[data-forming][data-group-expanded='true'] > .inline-activity-group-summary > .inline-activity-header .inline-activity-leading-icon[data-leading-variant='expander'] {
+        transform: rotate(0deg);
+    }
+
+    .chat-container .inline-activity-group-members {
+        min-height: 0;
+        overflow: clip;
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: var(--space-3);
+        min-width: 0;
+        max-width: 100%;
+        padding-inline-start: calc(var(--space-3) + var(--chat-activity-icon-size) + var(--space-2));
+    }
+
+    .chat-container .inline-activity-group-members::before {
+        content: '';
+        position: absolute;
+        inset-block: 0;
+        inset-inline-start: calc(var(--space-3) + var(--chat-activity-icon-size) / 2);
+        width: var(--border-width-1);
+        background: var(--ui-separator-gradient-vertical);
+        transition: opacity var(--duration-activity-group) var(--ease-activity-group);
+        opacity: 0.4;
+        pointer-events: none;
+    }
+
+    .chat-container .inline-activity-group[data-forming] .inline-activity-group-members::before {
+        opacity: 0;
+    }
+
+    .chat-container .inline-activity-group-members > .inline-activity {
+        flex: 0 0 auto;
+        margin: 0;
+    }
+    .chat-container .inline-activity-group-summary > .inline-activity-header .inline-activity-preview {
+        overflow: clip visible;
+        direction: rtl;
+        text-align: start;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    .chat-container .inline-activity-group-summary > .inline-activity-header .inline-activity-preview > .inline-activity-preview-text {
+        display: inline;
+        unicode-bidi: isolate;
+    }
+
+    .chat-container .inline-activity-group-summary[data-header-morphing='reveal'] > .inline-activity-header > .inline-activity-preview {
+        direction: ltr;
+        text-align: start;
+        text-overflow: clip;
+    }
+    .chat-container .inline-activity-group-folding {
+        display: flow-root;
+        overflow: clip;
+        pointer-events: none;
+    }
+
+    .chat-container .inline-activity-group-reveal {
+        display: grid;
+        grid-template-rows: 0fr;
+        opacity: 0;
+        transition:
+            margin-block-start var(--duration-activity-group) var(--ease-activity-group),
+            grid-template-rows var(--duration-activity-group) var(--ease-activity-group),
+            opacity var(--duration-activity-group) var(--ease-activity-group);
+    }
+    .chat-container .inline-activity-group[data-group-expanded='true'] > .inline-activity-group-reveal {
+        margin-block-start: var(--space-3);
+        grid-template-rows: 1fr;
+        opacity: 1;
+    }
+}

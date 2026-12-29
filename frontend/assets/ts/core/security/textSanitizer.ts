@@ -1,20 +1,21 @@
 /* SoAI - Shared security text sanitizer [frontend/assets/ts/core/security/textSanitizer.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+const isDisallowedControlCode = (code: number): boolean => code <= 8 || code === 11 || code === 12 || (code >= 14 && code <= 31) || code === 127;
+
 const stripControlCharacters = (input: string): string => {
     if (!input) {
         return '';
     }
-    const characters: string[] = [];
+    let stripped = '';
+    let segmentStart = 0;
     for (let index = 0; index < input.length; index += 1) {
-        const code = input.charCodeAt(index);
-        const isDisallowedControl = (code >= 0 && code <= 8) || code === 11 || code === 12 || (code >= 14 && code <= 31) || code === 127;
-        if (isDisallowedControl) {
-            continue;
+        if (isDisallowedControlCode(input.charCodeAt(index))) {
+            stripped += input.slice(segmentStart, index);
+            segmentStart = index + 1;
         }
-        characters.push(input.charAt(index));
     }
-    return characters.join('');
+    return segmentStart === 0 ? input : stripped + input.slice(segmentStart);
 };
 
 interface SanitizeTextOptions {

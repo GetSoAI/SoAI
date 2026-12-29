@@ -1,7 +1,6 @@
 /* SoAI - Settings page control layer adapters [frontend/assets/ts/pages/settings/controllers/page/adapters.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { DomPropertyValue } from '@core/dom/propertyValues.ts';
 import type { McpConnection, McpDataBundle, McpInteractionEntry, McpPromptEntry, McpResourceEntry, McpRootEntry, McpSearchKeyEntry, McpServer, McpStatus, McpToolEntry } from '@core/mcp/contracts.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
 import { McpManager, MessagingManager } from '@features/settings/public.ts';
@@ -9,13 +8,13 @@ import { canManageInstanceIdentity, canManageSpeechModel, hasSettingsAction } fr
 import type { SettingsManagerCallbacks, SettingsRuntimeContext } from '@pages/settings/controllers/page/contracts.ts';
 import { createConnectManager } from '@pages/settings/controllers/page/connectManager.ts';
 import { createExternalAccountsManager } from '@pages/settings/controllers/page/externalAccountsManager.ts';
-import { createPreferencesManagerHost, createSystemManagerHost, createThemeManagerHost, createUsersManagerHost } from '@pages/settings/controllers/page/managerhosts/adapters.ts';
+import { createSystemManagerHost, createThemeManagerHost, createUsersManagerHost } from '@pages/settings/controllers/page/managerhosts/adapters.ts';
 import type { SettingsPageState } from '@pages/settings/controllers/page/state.ts';
 import { buildBaseHostBindings } from '@pages/settings/controllers/page/hostBindings.ts';
-import { PreferencesManager } from '@pages/settings/controllers/PreferencesManager.ts';
 import { SystemManager } from '@pages/settings/controllers/systemmanager/SystemManager.ts';
 import { ThemeManager } from '@pages/settings/controllers/thememanager/ThemeManager.ts';
 import { UsersManager } from '@pages/settings/controllers/UsersManager.ts';
+import { createDirectoryListingTaskObserver } from '@core/fileexplorerbrowser/directoryListingTask.ts';
 import { resolveWorkspaceBrowserAccess } from '@core/fileexplorerbrowser/workspaceBrowserAccess.ts';
 import { InstanceIdentityManager } from '@pages/settings/controllers/instanceidentity/InstanceIdentityManager.ts';
 import { SpeechModelSettingsManager } from '@pages/settings/controllers/speechmodel/SpeechModelSettingsManager.ts';
@@ -50,14 +49,10 @@ const createCoreSettingsManagers = (page: SettingsRuntimeContext, state: Setting
             }
         });
     }
-    state.preferencesManager = new PreferencesManager({
-        host: createPreferencesManagerHost(page, state, callbacks)
-    });
     state.themeManager = new ThemeManager({
         host: createThemeManagerHost(page, state, callbacks),
         canManageSolidBackground: page.owners.auth.isAdmin(),
         getGrantedActions: (): ReadonlySet<string> => state.grantedActions,
-        dashboardProductTitle: () => page.edition.dashboardTitle,
         updatePreferenceToggleLabel: callbacks.updatePreferenceToggleLabel
     });
     const baseBindings = buildBaseHostBindings(page, callbacks);
@@ -72,7 +67,8 @@ const createCoreSettingsManagers = (page: SettingsRuntimeContext, state: Setting
                 await resolveWorkspaceBrowserAccess({
                     getCurrentUser: () => page.owners.api.webui.auth.getMe(),
                     scopedBrowserApi: page.owners.api.fileExplorer
-                })
+                }),
+            awaitListingTask: createDirectoryListingTaskObserver(async () => await page.owners.streaming.ensureRuntime())
         }
     });
 
@@ -83,16 +79,6 @@ const createCoreSettingsManagers = (page: SettingsRuntimeContext, state: Setting
                 services: {
                     api: page.owners.api,
                     isAdmin: (): boolean => page.owners.auth.isAdmin(),
-                    getCurrentUserId: (): number => {
-                        const currentUser = page.owners.auth.getCurrentUser();
-                        const rawId = currentUser?.id;
-                        const normalized = typeof rawId === 'number' ? rawId : typeof rawId === 'string' ? Number(rawId) : NaN;
-                        if (!Number.isInteger(normalized) || normalized <= 0) {
-                            throw new Error('MCP token provisioning requires an authenticated user id');
-                        }
-                        return normalized;
-                    },
-                    hasSearchQuery: baseBindings.hasSearchQuery,
                     createDebouncedHandler: (handler, debounceTime) => page.owners.services.createDebouncedHandler(handler, debounceTime),
                     pageContext: page.owners.pageContext,
                     dom: page.owners.dom,
@@ -102,7 +88,6 @@ const createCoreSettingsManagers = (page: SettingsRuntimeContext, state: Setting
                     pageDom: page.owners.pageDom,
                     pageResources: page.owners.pageResources,
                     updatePreferenceToggleLabel: callbacks.updatePreferenceToggleLabel,
-                    updateProperty: (element: Element, property: string, value: DomPropertyValue): void => page.owners.pageDom.updateProperty(element, property, value),
                     warnAndFocus: callbacks.warnAndFocus
                 },
                 execution: {
@@ -111,7 +96,6 @@ const createCoreSettingsManagers = (page: SettingsRuntimeContext, state: Setting
                     withButtonDisabled: callbacks.withButtonDisabled,
                     confirmAndExecute: callbacks.confirmAndExecute,
                     notifySaveChanged: callbacks.notifySaveChanged,
-                    requestSave: callbacks.requestSave,
                     syncManualDirtyField: callbacks.syncManualDirtyField,
                     clearManualDirtyField: callbacks.clearManualDirtyField
                 },
@@ -173,8 +157,7 @@ const createCoreSettingsManagers = (page: SettingsRuntimeContext, state: Setting
                     getMcpRootEditIndex: (): number | null => state.mcpRootEditIndex,
                     setMcpRootEditIndex: (index: number | null): void => {
                         state.mcpRootEditIndex = index;
-                    },
-                    rebindConfigForm: callbacks.rebindConfigForm
+                    }
                 }
             }
         });

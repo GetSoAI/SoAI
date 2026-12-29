@@ -6,7 +6,7 @@ import { isString } from '@core/typeGuards.ts';
 
 function resolveToggleChecked(isEnabled: boolean | undefined, pluginState: string | undefined, forceUnchecked: boolean, pendingToggleTarget: boolean | null | undefined): boolean {
     const normalizedState = isString(pluginState) ? pluginState.toUpperCase() : '';
-    if (forceUnchecked || normalizedState === 'STOPPING') {
+    if (forceUnchecked) {
         return false;
     }
     if (pendingToggleTarget === true || pendingToggleTarget === false) {

@@ -19,6 +19,7 @@ from core.state.state_names import (
     ORCH_STATE_ERROR,
     ORCH_STATE_QUARANTINED,
     PLUGIN_STATE_BACKEND_NOT_INSTALLED,
+    PLUGIN_STATE_BACKEND_UNINSTALL_ERROR,
     PLUGIN_STATE_LOAD_ERROR,
     PLUGIN_STATE_NOT_DETECTED,
     PLUGIN_STATE_STOPPED,
@@ -27,6 +28,7 @@ from plugins.clone.clone_committed_integrity import is_clone_integrity_quarantin
 from plugins.protocols_internal.runtime.internal_protocols import (
     PluginManagerRuntimeProtocol,
 )
+from plugins.protocols_internal.state.installed_backend_truth import VerifiedInstalledBackend
 
 if TYPE_CHECKING:
     from core.state.state_names import PluginRuntimeStateName
@@ -34,6 +36,7 @@ if TYPE_CHECKING:
 
 __all__ = (
     "compute_initial_state",
+    "resolve_absent_backend_state",
     "get_initial_plugin_manager_state",
     "log_initial_state_resolution",
 )
@@ -46,7 +49,7 @@ def log_initial_state_resolution(
     instance: PluginInstanceProtocol,
     state_details: str,
     initial_state: PluginRuntimeStateName,
-) -> PluginRuntimeStateName:
+) -> None:
     logger = get_logger(LOGGER_NAME)
     logger.info(
         "Initial state for '%s': %s (resolved_state=%s).",
@@ -54,7 +57,6 @@ def log_initial_state_resolution(
         state_details,
         initial_state,
     )
-    return initial_state
 
 
 def _resolve_plugin_version_soaiplugin(instance: PluginInstanceProtocol) -> str:
@@ -62,14 +64,18 @@ def _resolve_plugin_version_soaiplugin(instance: PluginInstanceProtocol) -> str:
     return str(version) if isinstance(version, str) and version else "Unknown"
 
 
-async def get_initial_plugin_manager_state(
-    instance: PluginInstanceProtocol | None,
+def resolve_absent_backend_state(status: JSONDict) -> PluginRuntimeStateName:
+    if status.get("installed") is False and status.get("status") == "removal_pending":
+        return PLUGIN_STATE_BACKEND_UNINSTALL_ERROR
+    return PLUGIN_STATE_BACKEND_NOT_INSTALLED
+
+
+async def _read_initial_state(
+    instance: PluginInstanceProtocol,
     *,
-    attempt_activate_persistent: bool = False,
-) -> PluginRuntimeStateName:
+    attempt_activate_persistent: bool,
+) -> tuple[PluginRuntimeStateName, JSONDict | None]:
     logger = get_logger(LOGGER_NAME)
-    if instance is None:
-        return PLUGIN_STATE_NOT_DETECTED
     try:
         logger.debug(
             "Querying initial installation status for '%s' from the plugin instance...",
@@ -109,19 +115,24 @@ async def get_initial_plugin_manager_state(
                 logger=logger,
                 status_payload=status_payload,
             )
-            return log_initial_state_resolution(
+            log_initial_state_resolution(
                 instance,
                 f"persistent plugin, {details_text}, reason={persistent_reason}",
                 initial_state,
             )
+            return (initial_state, status_payload)
         if not instance.SUPPORTS_BACKEND_INSTALLATION:
-            return log_initial_state_resolution(
+            log_initial_state_resolution(
                 instance,
                 f"non-installable plugin, {details_text}",
                 PLUGIN_STATE_STOPPED,
             )
-        initial_state = PLUGIN_STATE_STOPPED if is_installed else PLUGIN_STATE_BACKEND_NOT_INSTALLED
-        return log_initial_state_resolution(instance, details_text, initial_state)
+            return (PLUGIN_STATE_STOPPED, status_payload)
+        initial_state = (
+            PLUGIN_STATE_STOPPED if is_installed else resolve_absent_backend_state(status_payload)
+        )
+        log_initial_state_resolution(instance, details_text, initial_state)
+        return (initial_state, status_payload)
     except RECOVERABLE_EXCEPTIONS as exception:
         log_exception(
             logger,
@@ -130,7 +141,16 @@ async def get_initial_plugin_manager_state(
             operation=OPERATION,
             details={"plugin": instance.plugin_name},
         )
-        return PLUGIN_STATE_LOAD_ERROR
+        return (PLUGIN_STATE_LOAD_ERROR, None)
+
+
+async def get_initial_plugin_manager_state(
+    instance: PluginInstanceProtocol | None,
+) -> PluginRuntimeStateName:
+    if instance is None:
+        return PLUGIN_STATE_NOT_DETECTED
+    initial_state, _ = await _read_initial_state(instance, attempt_activate_persistent=False)
+    return initial_state
 
 
 async def compute_initial_state(
@@ -138,6 +158,7 @@ async def compute_initial_state(
     plugin_name: str,
     instance: PluginInstanceProtocol,
     existing_record: JSONDict | None,
+    package_hash: str,
 ) -> tuple[PluginRuntimeStateName, str]:
     logger = get_logger(LOGGER_NAME)
     persisted_state = existing_record.get("state") if existing_record else None
@@ -166,10 +187,19 @@ async def compute_initial_state(
             "Resetting circuit-breaker quarantine for '%s' on startup.",
             plugin_name,
         )
-    initial_state = await get_initial_plugin_manager_state(
+    installed_backends = manager.state.catalog.installed_backends
+    epoch = installed_backends.capture_epoch(plugin_name)
+    initial_state, status_payload = await _read_initial_state(
         instance,
         attempt_activate_persistent=True,
     )
+    if status_payload is not None:
+        installed_backends.publish(
+            plugin_name,
+            VerifiedInstalledBackend.from_status(
+                status_payload, package_hash=package_hash, epoch=epoch
+            ),
+        )
     if reset_circuit_breaker_quarantine:
         return (
             initial_state,

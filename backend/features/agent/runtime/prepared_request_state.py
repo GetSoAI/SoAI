@@ -35,5 +35,6 @@ class PreparedExecutionRequest:
     subagent_summaries: list[JSONDict] = field(default_factory=list[JSONDict])
     tool_context: MCPToolContext | None = None
     skill_context: SkillExecutionContext | None = None
+    provider_payload: JSONDict = field(default_factory=dict[str, JSONValue])
     final_payload: JSONDict = field(default_factory=dict[str, JSONValue])
     prepared_auto_compaction: PreparedAutoCompactionSnapshot | None = None

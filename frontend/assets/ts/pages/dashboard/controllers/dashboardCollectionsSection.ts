@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { resolveCheckerboardClass } from '@core/dom/checkerboardAssignment.ts';
+import { reconcileChildNodes } from '@core/dom/childNodeReconciliation.ts';
+import { syncKeyedList } from '@pages/dashboard/controllers/effects.ts';
 import { narrowHTMLElement } from '@core/dom/narrowElement.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { normalizeModelRecord } from '@core/models/modelRecordNormalization.ts';
 import { resolveModelStatus } from '@core/models/modelStatus.ts';
-import { toString, toTrimmedUpper } from '@core/normalize.ts';
 import { formatCompactNumber } from '@core/primitives/compactNumber.ts';
-import { resolvePluginStatusFromRecord } from '@core/state/pluginStatus.ts';
+import { isPluginActiveStatus, resolvePluginStatusFromRecord } from '@core/state/pluginStatus.ts';
 import { isObject } from '@core/typeGuards.ts';
 import { isJsonValue, type JsonValue } from '@core/types/jsonValues.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
@@ -67,8 +68,11 @@ const createCollectionSectionRenderer = (dependencies: DashboardCollectionsRende
         const statusManager = dependencies.getStatusManager();
         const counted = items.filter(cfg.isCounted).length;
 
-        const wrapper = host.createElement('div', { className: `${cfg.itemType}s-overview` });
-        const wrapperElement = narrowHTMLElement(wrapper, 'collection wrapper');
+        let wrapperElement = host.optionalHTMLElement(`.${cfg.itemType}s-overview`, contentElement);
+        if (!wrapperElement) {
+            wrapperElement = narrowHTMLElement(host.createElement('div', { className: `${cfg.itemType}s-overview` }), 'collection wrapper');
+            contentElement.replaceChildren(wrapperElement);
+        }
         const summary = host.createElement('div', { className: `${cfg.itemType}s-summary dashboard-collection-summary ui-mini-stat-strip` });
         const summaryElement = narrowHTMLElement(summary, 'collection summary');
 
@@ -83,44 +87,57 @@ const createCollectionSectionRenderer = (dependencies: DashboardCollectionsRende
         addStat(counted, cfg.text.countedLabel(), 0);
         addStat(items.length, cfg.text.totalLabel(), 1);
 
-        const list = host.createElement('div', { className: `${cfg.itemType}s-list` });
-        const listElement = narrowHTMLElement(list, 'collection list');
-
-        items.forEach((item: JsonValue, index: number): void => {
+        const existingSummary = host.optionalHTMLElement(`.${cfg.itemType}s-summary`, wrapperElement);
+        if (existingSummary) {
+            reconcileChildNodes(existingSummary, Array.from(summaryElement.childNodes));
+        } else {
+            wrapperElement.append(summaryElement);
+        }
+        const rows = items.map((item, index) => {
             const itemObject = isObject(item) ? item : {};
-            const name = pickString(...cfg.nameKeys.map((key: string): JsonValue => readJsonCandidate(itemObject[key] ?? null))) || cfg.text.unknownName();
+            const name = pickString(...cfg.nameKeys.map((key): JsonValue => readJsonCandidate(itemObject[key] ?? null))) || cfg.text.unknownName();
             const status = cfg.statusGetter(item, statusManager);
             const label = statusManager?.getDescription(status) || status;
-            const row = host.createElement('div', {
-                className: `${cfg.itemType}-item ${resolveCheckerboardClass(index)}`
-            });
-            const rowElement = narrowHTMLElement(row, 'collection row');
-
-            const itemId = pickString(...cfg.idKeys.map((key: string): JsonValue => readJsonCandidate(itemObject[key] ?? null)));
-            if (itemId) {
-                if (cfg.itemType === 'plugin') {
-                    rowElement.dataset['plugin'] = itemId;
-                } else {
-                    rowElement.dataset['model'] = itemId;
-                }
-            }
-
-            const nameNode = host.createElement('span', { className: `${cfg.itemType}-name` }, name);
-            const nameElement = narrowHTMLElement(nameNode, 'collection name node');
-            nameElement.dir = 'auto';
-            setTooltipText(nameElement, name);
-
             const badgeClass = `ui-status-badge ${cfg.itemType === 'model' ? 'model-plugin' : 'plugin-status'}-badge ${statusManager?.getCollectionBadgeClass(status) || 'status-grey'}`;
-            const badge = host.createElement('span', { className: badgeClass }, label);
-            const badgeElement = narrowHTMLElement(badge, 'collection badge node');
-            setTooltipText(badgeElement, label);
-
-            rowElement.append(nameElement, badgeElement);
-            listElement.appendChild(rowElement);
+            const itemId = pickString(...cfg.idKeys.map((key): JsonValue => readJsonCandidate(itemObject[key] ?? null)));
+            const value = { name, label, badgeClass, itemId };
+            return { key: itemId || `anonymous:${index}`, signature: JSON.stringify(value), value };
         });
+        if (!host.optionalHTMLElement(`.${cfg.itemType}s-list`, wrapperElement)) {
+            wrapperElement.append(narrowHTMLElement(host.createElement('div', { className: `${cfg.itemType}s-list` }), 'collection list'));
+        }
+        syncKeyedList({
+            content: wrapperElement,
+            listClassName: `${cfg.itemType}s-list`,
+            rows,
+            createList: () => narrowHTMLElement(host.createElement('div', { className: `${cfg.itemType}s-list` }), 'collection list'),
+            createRow: ({ name, label, badgeClass, itemId }, index) => {
+                const row = host.createElement('div', {
+                    className: `${cfg.itemType}-item ${resolveCheckerboardClass(index)}`
+                });
+                const rowElement = narrowHTMLElement(row, 'collection row');
 
-        wrapperElement.append(summaryElement, listElement);
-        host.replaceElementContent(contentElement, wrapperElement, { escape: false });
+                if (itemId) {
+                    if (cfg.itemType === 'plugin') {
+                        rowElement.dataset['plugin'] = itemId;
+                    } else {
+                        rowElement.dataset['model'] = itemId;
+                    }
+                }
+
+                const nameNode = host.createElement('span', { className: `${cfg.itemType}-name` }, name);
+                const nameElement = narrowHTMLElement(nameNode, 'collection name node');
+                nameElement.dir = 'auto';
+                setTooltipText(nameElement, name);
+
+                const badge = host.createElement('span', { className: badgeClass }, label);
+                const badgeElement = narrowHTMLElement(badge, 'collection badge node');
+                setTooltipText(badgeElement, label);
+
+                rowElement.append(nameElement, badgeElement);
+                return rowElement;
+            }
+        });
 
         if (dependencies.isDestroyed()) {
             return;
@@ -147,10 +164,7 @@ const createDashboardCollectionsRenderers = (dependencies: DashboardCollectionsR
                 dataReady,
                 items: () => toCollection(items),
                 itemType: 'plugin',
-                isCounted: (plugin: JsonValue): boolean => {
-                    const pluginObject = isObject(plugin) ? plugin : {};
-                    return toTrimmedUpper(toString(pluginObject['state'])) === 'RUNNING';
-                },
+                isCounted: (plugin: JsonValue): boolean => isPluginActiveStatus(resolvePluginStatusFromRecord(plugin)),
                 statusGetter: (plugin: JsonValue, statusManager: StatusManagerContract | null): string => getPluginStatus(plugin, statusManager),
                 nameKeys: ['displayName', 'name'],
                 idKeys: ['name'],

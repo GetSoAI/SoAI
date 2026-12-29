@@ -9,7 +9,7 @@ from core.config.byte_sizes import MIB_BYTES
 from core.config.numeric import coerce_positive_int
 from core.config.protocols import ConfigProtocol
 from core.meta.paths import get_repo_root, join_data_abs
-from core.timing.constants import LONG_IDLE_TIMEOUT_SEC
+from core.timing.constants import BACKGROUND_TIMEOUT_SEC, CONTROL_TIMEOUT_SEC, LONG_IDLE_TIMEOUT_SEC
 
 __all__ = (
     "ConversationPdfExportSettings",
@@ -28,6 +28,18 @@ class ConversationPdfExportSettings:
     max_active_per_user: int
     max_active_global: int
     artifact_retention_sec: int
+
+    @property
+    def render_lock_timeout_sec(self) -> int:
+        return self.render_timeout_sec + 60
+
+    @property
+    def worker_timeout_sec(self) -> int:
+        return self.render_lock_timeout_sec + 4 * self.render_timeout_sec
+
+    @property
+    def supervision_timeout_sec(self) -> float:
+        return self.worker_timeout_sec + BACKGROUND_TIMEOUT_SEC + CONTROL_TIMEOUT_SEC
 
 
 def _config_int(

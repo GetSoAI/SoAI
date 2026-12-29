@@ -86,6 +86,10 @@ class ChatSettingsState {
         return isShowActivitiesEnabled(this.parameters);
     }
 
+    groupSimilarActivitiesEnabled(): boolean {
+        return this.showActivitiesEnabled() && this.parameters.groupSimilarActivities !== false;
+    }
+
     showActivityElapsedTimeEnabled(): boolean {
         return isShowActivityElapsedTimeEnabled(this.parameters);
     }

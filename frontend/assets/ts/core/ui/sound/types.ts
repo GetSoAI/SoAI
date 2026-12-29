@@ -1,7 +1,7 @@
 /* SoAI - Shared UI sound contracts [frontend/assets/ts/core/ui/sound/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { JsonValue } from '@core/types/jsonValues.ts';
+import type { StorageService } from '@core/storage/StorageService.ts';
 
 type SoundEffectName = 'notificationSuccess' | 'notificationWarning' | 'notificationDanger' | 'microphoneOpen' | 'microphoneClose' | 'voiceCallThinking';
 
@@ -11,15 +11,10 @@ type SoundToneSpec = Readonly<{
     startHz: number;
     endHz?: number;
     durationS: number;
+    attackS: number;
     peakGain: number;
 }>;
 
-type SoundEffectPreferences = Readonly<{
-    getSoundEffects: () => boolean;
-}>;
+type SoundEffectPreferences = Pick<StorageService, 'getSoundEffects' | 'getNotificationVolume' | 'getAuthenticatedIdentity'>;
 
-interface SoundEffectStoragePreferences {
-    getSoundEffects: () => JsonValue;
-}
-
-export type { SoundEffectName, SoundEffectPreferences, SoundEffectStoragePreferences, SoundToneSpec };
+export type { SoundEffectName, SoundEffectPreferences, SoundToneSpec };

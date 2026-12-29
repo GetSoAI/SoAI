@@ -14,6 +14,7 @@ from core.security.sensitive_detection import (
 __all__ = (
     "PUBLIC_DIAGNOSTIC_TEXT_MAX_LENGTH",
     "bound_public_text",
+    "redact_diagnostic_text_fragments",
     "redact_public_text_fragments",
     "sanitize_public_diagnostic_text",
 )
@@ -50,12 +51,19 @@ _UNSAFE_TEXT_PATTERN_SOURCE = (
 
 
 @cache
-def _redaction_rules() -> tuple[tuple[re.Pattern[str], str], ...]:
+def _redaction_rules(redact_paths: bool) -> tuple[tuple[re.Pattern[str], str], ...]:
+    path_rules = (
+        (
+            (re.compile(_UNIX_PATH_PATTERN_SOURCE), "<redacted_path>"),
+            (re.compile(_WINDOWS_PATH_PATTERN_SOURCE), "<redacted_path>"),
+        )
+        if redact_paths
+        else ()
+    )
     return (
         (re.compile(_URL_PATTERN_SOURCE), "<redacted_url>"),
         (re.compile(_ENDPOINT_PATTERN_SOURCE), "<redacted_endpoint>"),
-        (re.compile(_UNIX_PATH_PATTERN_SOURCE), "<redacted_path>"),
-        (re.compile(_WINDOWS_PATH_PATTERN_SOURCE), "<redacted_path>"),
+        *path_rules,
         *(
             (re.compile(pattern_text), _REDACTED_SECRET)
             for pattern_text in SENSITIVE_VALUE_PATTERN_TEXTS
@@ -80,8 +88,16 @@ def _unsafe_text_pattern() -> re.Pattern[str]:
 
 
 def redact_public_text_fragments(text: str) -> str:
+    return _redact_text_fragments(text, redact_paths=True)
+
+
+def redact_diagnostic_text_fragments(text: str) -> str:
+    return _redact_text_fragments(text, redact_paths=False)
+
+
+def _redact_text_fragments(text: str, *, redact_paths: bool) -> str:
     redacted, _ = _redact_secret_assignments(text)
-    for pattern, replacement in _redaction_rules():
+    for pattern, replacement in _redaction_rules(redact_paths):
         redacted = pattern.sub(replacement, redacted)
     return redacted
 

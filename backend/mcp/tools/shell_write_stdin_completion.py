@@ -19,33 +19,37 @@ if TYPE_CHECKING:
     from mcp.tools.shell_session_cleanup import ShellSessionCleanupDeps
 
 __all__ = (
-    "complete_closed_shell_write_stdin_session",
+    "complete_shell_write_stdin_session",
     "complete_exited_shell_write_stdin_session",
     "drain_shell_write_stdin_output",
 )
 
 
-async def complete_closed_shell_write_stdin_session(
+async def complete_shell_write_stdin_session(
+    utility_tools: MCPUtilityToolsProtocol,
     cleanup_deps: ShellSessionCleanupDeps,
     *,
     session: ShellSession,
     output_limit: int,
-    exit_code: int,
+    max_output_chars: int,
+    exit_code: int | None,
     operation: str,
 ) -> JSONDict:
-    await require_shell_terminal_session_finalized(
-        cleanup_deps,
-        operation=operation,
-        shell_session_id=session.session_id,
-        terminal_session_id=session.terminal_session_id,
-        session=session,
-    )
-    return build_shell_incremental_output_payload(
-        cleanup_deps.runtime_sessions,
+    if exit_code is not None and not session.background_watch_started:
+        await require_shell_terminal_session_finalized(
+            cleanup_deps,
+            operation=operation,
+            shell_session_id=session.session_id,
+            terminal_session_id=session.terminal_session_id,
+            session=session,
+        )
+    return await build_shell_incremental_output_payload(
+        utility_tools,
         session_id=session.session_id,
         limit=output_limit,
         exit_code=exit_code,
         status=None,
+        max_chars=max_output_chars,
     )
 
 
@@ -84,18 +88,12 @@ async def complete_exited_shell_write_stdin_session(
         yield_time_ms=yield_time_ms,
         max_output_chars=max_output_chars,
     )
-    if session.background_watch_started:
-        return build_shell_incremental_output_payload(
-            utility_tools.runtime_sessions,
-            session_id=session.session_id,
-            limit=output_limit,
-            exit_code=exit_code,
-            status=None,
-        )
-    return await complete_closed_shell_write_stdin_session(
+    return await complete_shell_write_stdin_session(
+        utility_tools,
         cleanup_deps,
         session=session,
         output_limit=output_limit,
+        max_output_chars=max_output_chars,
         exit_code=exit_code,
         operation=operation,
     )

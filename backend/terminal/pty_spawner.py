@@ -9,13 +9,11 @@ from core.errors.exception_logging import log_exception
 from core.errors.exceptions import StateError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.terminal.command_truncation import truncate_shell_command
+from core.terminal.default_shell import get_default_shell
 from core.terminal.pty_validation import clamp_pty_dimensions
 from terminal.dependencies import PTYSpawnerDependencies
 from terminal.internal_protocols import WindowsPTYProtocol
-from terminal.shell import (
-    get_default_shell,
-    get_pty_env,
-)
+from terminal.shell import get_pty_env
 from terminal.shell_command import PTYShellCommand, resolve_shell_command
 from terminal.types import PTYSession
 

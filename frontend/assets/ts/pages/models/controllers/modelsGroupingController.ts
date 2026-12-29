@@ -3,12 +3,12 @@
 
 import type { CollectionGroupingState, CollectionGroupResolution } from '@core/collectionpage/collectionGroupingState.ts';
 import { resolveAlphabeticGroupKey } from '@core/primitives/grouping.ts';
-import { normalizeSortFilterValue } from '@core/primitives/sort.ts';
 import { isArray } from '@core/typeGuards.ts';
 import type { ResourceIncomingValue } from '@core/data/ClientDataHub.ts';
 import type { ModelRecord } from '@core/types/modelTypes.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
-import { getSortValue, isModelRecord, resolveGroupHeading, type ModelPropertyInput } from '@pages/models/controllers/modelsModelProperties.ts';
+import { getSortValue, resolveGroupHeading, type ModelPropertyInput } from '@pages/models/controllers/modelsModelProperties.ts';
+import { isModelRecord } from '@pages/models/state/modelDiscoveryState.ts';
 
 interface ModelsGroupingControllerDependencies {
     grouping: CollectionGroupingState<ModelRecord>;
@@ -24,7 +24,6 @@ interface ModelsGroupingControllerDependencies {
 }
 
 interface ModelsGroupingController {
-    normalizeSortBy: (value: string | null | undefined) => string;
     getNameGroupKey: (name: string | null | undefined) => string | null;
     getSortValue: (model: ResourceIncomingValue | null | undefined, field: string) => string | number;
     preparePresentation: (models: ReadonlyArray<ModelRecord>) => string[];
@@ -33,11 +32,6 @@ interface ModelsGroupingController {
 const UNGROUPED_SORT_KEYS: ReadonlySet<string> = new Set<string>(['none']);
 
 const createModelsGroupingController = (dependencies: ModelsGroupingControllerDependencies): ModelsGroupingController => {
-    const normalizeSortBy = (value: string | null | undefined): string => {
-        const allowed = ['none', 'name', 'type', 'provider', 'plugin', 'status', 'size'];
-        return normalizeSortFilterValue(value, allowed, 'none');
-    };
-
     const computeSortValue = (model: ResourceIncomingValue | null | undefined, field: string): string | number => {
         return getSortValue({
             model,
@@ -79,7 +73,6 @@ const createModelsGroupingController = (dependencies: ModelsGroupingControllerDe
     };
 
     return {
-        normalizeSortBy,
         getNameGroupKey: resolveAlphabeticGroupKey,
         getSortValue: computeSortValue,
         preparePresentation: applyHeadings

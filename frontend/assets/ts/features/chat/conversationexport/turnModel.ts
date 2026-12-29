@@ -118,7 +118,7 @@ const resolveConversationExportTurns = (conversation: ConversationContract): Con
         isCurrentStreaming: false,
         activeComparisonRun: null,
         activeStreamIdentity: null,
-        isMessagePendingDeletion: () => false
+        resolveMessageDeletionState: () => null
     });
     const entries = resolveRenderableConversationEntries(analysis, {
         activeVariantIndexByAssistantTurnTimestamp: null,

@@ -7,7 +7,7 @@ import { analyzeConversationProjection } from '@features/chat/conversation/rende
 import { isSearchableChatMessage } from '@features/chat/message/searchTextPolicy.ts';
 
 const resolveConversationFindMessages = (messages: readonly ChatMessage[]): { message: ChatMessage; orderMessage: ChatMessage }[] => {
-    const analysis = analyzeConversationProjection({ messages: messages.filter(isSearchableChatMessage) }, { isCurrentStreaming: false, activeComparisonRun: null, activeStreamIdentity: null, isMessagePendingDeletion: () => false });
+    const analysis = analyzeConversationProjection({ messages: messages.filter(isSearchableChatMessage) }, { isCurrentStreaming: false, activeComparisonRun: null, activeStreamIdentity: null, resolveMessageDeletionState: () => null });
     const entries = resolveRenderableConversationEntries(analysis, { activeVariantIndexByAssistantTurnTimestamp: null });
     const result: { message: ChatMessage; orderMessage: ChatMessage }[] = [];
     for (const entry of entries) {

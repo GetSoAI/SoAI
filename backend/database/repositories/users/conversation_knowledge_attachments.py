@@ -21,6 +21,9 @@ from database.repositories.users.conversation_attachment_knowledge_finalization 
 from database.repositories.users.conversation_attachment_knowledge_items import (
     sync_add_knowledge_attachment_item,
 )
+from database.repositories.users.conversation_attachment_knowledge_producer import (
+    sync_complete_knowledge_attachment_submission,
+)
 from database.repositories.users.conversation_attachment_knowledge_sync import (
     sync_cancel_knowledge_attachment,
     sync_claim_knowledge_attachments,
@@ -33,6 +36,9 @@ from database.repositories.users.conversation_attachment_queries import (
 from database.repositories.users.conversation_attachment_recovery_queries import (
     list_reclaimable_knowledge_attachments_query,
 )
+from database.repositories.users.notifications_value_validation import (
+    read_max_notifications_per_user,
+)
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -43,6 +49,7 @@ __all__ = ("DatabaseConversationKnowledgeAttachments",)
 
 class DatabaseConversationKnowledgeAttachments:
     def __init__(self, deps: DatabaseRepositoryDependencies) -> None:
+        self.config = deps.config
         self.core = deps.core
 
     async def list_draft_knowledge_attachments(
@@ -199,6 +206,18 @@ class DatabaseConversationKnowledgeAttachments:
             expires_at_ms,
         )
 
+    async def complete_knowledge_attachment_submission(
+        self, *, conv_id: str, user_id: int, knowledge_attachment_id: str, cancelled: bool
+    ) -> JSONDict | None:
+        return await self.core.writer.queue_write_operation(
+            sync_complete_knowledge_attachment_submission,
+            conv_id,
+            user_id,
+            knowledge_attachment_id,
+            cancelled,
+            read_max_notifications_per_user(self.config),
+        )
+
     async def add_knowledge_attachment_item(
         self,
         *,
@@ -231,6 +250,7 @@ class DatabaseConversationKnowledgeAttachments:
             operation_type,
             error_message,
             created_at_ms,
+            read_max_notifications_per_user(self.config),
         )
 
     async def finalize_knowledge_attachment_task(
@@ -247,6 +267,7 @@ class DatabaseConversationKnowledgeAttachments:
             processing_state,
             terminal_item_status,
             error_message,
+            read_max_notifications_per_user(self.config),
         )
 
     async def finalize_knowledge_attachment_by_id(
@@ -259,6 +280,7 @@ class DatabaseConversationKnowledgeAttachments:
         terminal_item_status: str,
         error_message: str | None,
         state: str | None,
+        reclaimable_at_ms: int | None = None,
     ) -> JSONDict | None:
         return await self.core.writer.queue_write_operation(
             sync_finalize_knowledge_attachment_by_id,
@@ -269,4 +291,6 @@ class DatabaseConversationKnowledgeAttachments:
             terminal_item_status,
             error_message,
             state,
+            read_max_notifications_per_user(self.config),
+            reclaimable_at_ms,
         )

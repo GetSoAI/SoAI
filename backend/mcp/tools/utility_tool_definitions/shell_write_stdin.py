@@ -7,12 +7,12 @@ from typing import TYPE_CHECKING
 
 from core.mcp.schema import build_tool_annotation_flags, build_tool_icon_entry
 from mcp.tools.icons import ICON_TERMINAL
-from mcp.tools.shell_output_arguments import (
-    DEFAULT_SHELL_OUTPUT_PAGE_LINES,
-    MAX_SHELL_OUTPUT_PAGE_LINES,
-)
 from mcp.tools.utility_tool_definitions.shell_output import (
     build_shell_output_schema,
+)
+from mcp.tools.utility_tool_definitions.terminal_session_schema import (
+    build_shell_output_request_properties,
+    build_terminal_session_input_properties,
 )
 
 if TYPE_CHECKING:
@@ -26,20 +26,15 @@ def build_shell_write_stdin_tool_definitions() -> dict[str, JSONDict]:
         "shell_write_stdin": {
             "title": "Write StdIn",
             "description": (
-                "Write input to a running shell session (started via shell), stream output "
-                "deltas during the wait, and return incremental output. COMMAND_BLACKLIST is a "
-                "best-effort accidental-misuse check on command names only, not a security "
-                "boundary."
+                "Send text or keys to a running host shell session and read new output. Omit "
+                "input to poll, or supply cols and rows together to resize the terminal."
             ),
             "icons": [build_tool_icon_entry(ICON_TERMINAL)],
             "input_schema": {
                 "type": "object",
                 "additionalProperties": False,
                 "properties": {
-                    "session_id": {
-                        "type": "integer",
-                        "description": "Session identifier returned by a previous shell call.",
-                    },
+                    **build_terminal_session_input_properties(),
                     "chars": {
                         "type": "string",
                         "default": "",
@@ -63,15 +58,7 @@ def build_shell_write_stdin_tool_definitions() -> dict[str, JSONDict]:
                         "default": 250,
                         "description": "Milliseconds to wait for output after sending input (default 250).",
                     },
-                    "max_output_tokens": {
-                        "type": "integer",
-                        "description": "Maximum output length in tokens (multiplied by 4 for character limit).",
-                    },
-                    "limit": {
-                        "type": "integer",
-                        "default": DEFAULT_SHELL_OUTPUT_PAGE_LINES,
-                        "description": f"Maximum transcript lines to return in this call (max {MAX_SHELL_OUTPUT_PAGE_LINES}).",
-                    },
+                    **build_shell_output_request_properties(),
                 },
                 "required": ["session_id"],
             },

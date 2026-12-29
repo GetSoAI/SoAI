@@ -17,6 +17,7 @@ from orchestrator.scheduling.dispatch_candidate import (
     build_metrics_increment_fast,
     handle_dispatch_candidate,
 )
+from orchestrator.scheduling.dispatch_rejections import fail_plugin_dispatch_task
 from orchestrator.scheduling.plugin_action_failure import PluginActionFailure
 
 __all__ = ("handle_scheduler_dispatch_candidate",)
@@ -42,12 +43,7 @@ async def handle_scheduler_dispatch_candidate(
         await deps.queue.mark_task_pending(queued_task, key, plugin_name=plugin_name)
 
     async def fail_task(queued_task: Task, failure: PluginActionFailure) -> None:
-        await deps.outcomes.fail_task(
-            queued_task,
-            failure.message,
-            allow_failover=True,
-            error_type=failure.error_type,
-        )
+        await fail_plugin_dispatch_task(deps.outcomes.fail_task, queued_task, failure)
 
     def get_context_startup_params(queued_task: Task) -> JSONDict:
         return dict(deps.queue.require_orchestration_context(queued_task).startup_params)

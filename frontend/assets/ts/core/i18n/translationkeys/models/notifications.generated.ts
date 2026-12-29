@@ -4,6 +4,7 @@
 export type ModelsNotificationsTranslationKey =
     | 'models.notifications.aliasRemoveFailed'
     | 'models.notifications.aliasRemoveSuccess'
+    | 'models.notifications.aliasSavedRefreshFailed'
     | 'models.notifications.aliasUpdateFailed'
     | 'models.notifications.aliasUpdateSuccess'
     | 'models.notifications.alreadyDownloading'
@@ -12,7 +13,6 @@ export type ModelsNotificationsTranslationKey =
     | 'models.notifications.cannotDeleteExternalMessage'
     | 'models.notifications.deleteFailed'
     | 'models.notifications.deleteSuccess'
-    | 'models.notifications.downloadCancelled'
     | 'models.notifications.downloadFailed'
     | 'models.notifications.downloadSuccess'
     | 'models.notifications.enterApiUrl'
@@ -27,7 +27,6 @@ export type ModelsNotificationsTranslationKey =
     | 'models.notifications.pluginStopInProgress'
     | 'models.notifications.pluginStopSuccess'
     | 'models.notifications.pluginUnavailable'
-    | 'models.notifications.providerCreateFailed'
     | 'models.notifications.providerCreateSuccess'
     | 'models.notifications.providerDeleteFailed'
     | 'models.notifications.providerDeleteSuccess'

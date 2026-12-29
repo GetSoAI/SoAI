@@ -6,7 +6,12 @@ from __future__ import annotations
 import sqlite3
 import uuid
 
-from core.errors.exceptions import ConflictError, NotFoundError, StateError
+from core.errors.exceptions import (
+    AutomationRunLimitError,
+    ConflictError,
+    NotFoundError,
+    StateError,
+)
 from core.types.json import JSONDict
 from core.validation.integers import is_strict_int
 from database.core.query_execution import sync_fetch_one_as_dict, sync_fetch_one_scalar
@@ -72,11 +77,34 @@ def _next_manual_run_scheduled_at(
     return value + 1
 
 
+def _require_free_user_run_slot(conn: sqlite3.Connection, *, user_id: int, limit: int) -> None:
+    active_runs = sync_fetch_one_scalar(
+        conn.execute(
+            (
+                "SELECT COUNT(1) FROM automation_runs "
+                "WHERE user_id = ? AND status IN ('queued', 'running')"
+            ),
+            (user_id,),
+        ),
+    )
+    if not is_strict_int(active_runs):
+        raise StateError("Active automation runs could not be counted.")
+    if active_runs >= limit:
+        raise AutomationRunLimitError(
+            (
+                "The maximum number of simultaneous automation runs is already active. "
+                "Wait for one to finish or stop it, then retry."
+            ),
+            details={"active_run_count": active_runs, "limit": limit},
+        )
+
+
 def sync_create_run_now(
     conn: sqlite3.Connection,
     automation_id: str,
     user_id: int,
     now_ms: int,
+    max_concurrent_runs_per_user: int,
 ) -> JSONDict:
     cursor = conn.execute(
         f"{automation_select_sql()} WHERE id = ? AND user_id = ?",
@@ -85,6 +113,8 @@ def sync_create_run_now(
     automation = format_automation_row(sync_fetch_one_as_dict(cursor))
     if not isinstance(automation, dict):
         raise NotFoundError("Automation not found.")
+    if _load_active_run_id(conn, automation_id=automation_id) is None:
+        _require_free_user_run_slot(conn, user_id=user_id, limit=max_concurrent_runs_per_user)
     scheduled_at_ms = now_ms
     while True:
         run_id = f"run_{uuid.uuid4().hex}"

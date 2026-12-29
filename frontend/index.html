@@ -2,7 +2,7 @@
 <html lang="en" data-soai-boot-state="booting">
     <head>
         <meta charset="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
         <meta name="referrer" content="no-referrer" />
         <meta name="robots" content="noindex, nofollow, nosnippet, noimageindex" />
         <meta name="theme-color" content="#4a90d9" />
@@ -12,11 +12,11 @@
         <link rel="manifest" href="./manifest.webmanifest" />
         <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
         <title>SoAI</title>
-        <script src="./assets/js/theme-preinit.js?v=5f68133c56e3946b"></script>
-        <script src="./assets/js/wallpaper-preinit.js?v=dcd5691c191ad421"></script>
-        <link rel="stylesheet" href="./assets/css/boot.css?v=9a7997457c8bc919" />
-        <link rel="stylesheet" href="./assets/build/css/main-CiYlqFls.css" />
-        <script type="module" src="./assets/build/js/critical-DrkzhUdO.js"></script>
+        <script src="./assets/js/theme-preinit.js?v=780d42e5bd523028"></script>
+        <script src="./assets/js/wallpaper-preinit.js?v=fc144f3ce4b9b20f"></script>
+        <link rel="stylesheet" href="./assets/css/boot.css?v=880f500004e7cd5b" />
+        <link rel="stylesheet" href="./assets/build/css/main-BN77NHUB.css" />
+        <script type="module" src="./assets/build/js/critical-BgISSPqy.js"></script>
     </head>
     <body class="ui-ready ui-animated sidebar-collapsed">
         <div id="restart-overlay" class="restart-overlay u-hidden" hidden>
@@ -37,15 +37,23 @@
 
         <div id="page-preloader" class="page-preloader" aria-hidden="false">
             <div class="page-preloader-content">
-                <img class="page-preloader-logo" alt="" data-logo-type="ui" />
-                <div class="page-preloader-status" role="status" aria-live="polite"></div>
-                <div class="page-preloader-spinner"></div>
-                <div class="page-preloader-text" role="status" aria-live="polite"></div>
+                <div class="page-preloader-stage">
+                    <div class="page-preloader-lockup" role="img" aria-label="SoAI">
+                        <div class="page-preloader-mark page-preloader-mark--start"><img class="page-preloader-logo" alt="" draggable="false" /></div>
+                        <div class="page-preloader-mark page-preloader-mark--core"><img class="page-preloader-logo" alt="" draggable="false" /></div>
+                        <div class="page-preloader-mark page-preloader-mark--ring"><img class="page-preloader-logo" alt="" draggable="false" /></div>
+                        <div class="page-preloader-spinner page-preloader-spinner--merged"></div>
+                        <div class="page-preloader-spinner"></div>
+                        <div class="page-preloader-mark page-preloader-mark--end"><img class="page-preloader-logo" alt="" draggable="false" /></div>
+                    </div>
+                    <div class="page-preloader-status" role="status" aria-live="polite"></div>
+                </div>
             </div>
         </div>
 
         <div id="app" class="app-container">
             <header id="header" class="header">
+                <div class="header-hit-area" aria-hidden="true"></div>
                 <div class="header-left">
                     <button type="button" id="hamburger-menu" class="ui-icon-button hamburger-menu" aria-label="" data-tooltip="">
                         <span class="ui-icon hamburger-icon"></span>
@@ -53,7 +61,7 @@
                     </button>
                     <h1 id="page-title" class="page-title" data-page-title-display="brand">
                         <span class="page-title-logo-slot" aria-hidden="true">
-                            <img src="./assets/img/soai/soai-logo-light.png" alt="" class="page-title-logo logo logo-ui logo-transition" data-logo-type="ui" />
+                            <img alt="" class="page-title-logo logo logo-ui logo-transition" data-logo-type="ui" />
                         </span>
                         <span class="page-title-text" aria-hidden="true"></span>
                     </h1>
@@ -61,14 +69,15 @@
 
                 <div class="header-right">
                     <div class="header-search searchbar-container" id="header-search-container" aria-label="">
-                        <div class="header-search__bar">
-                            <input type="text" id="header-search-input" placeholder="" class="searchbar-input" autocomplete="off" aria-label="" />
-                            <span class="header-search__icon searchbar-icon"></span>
+                        <div id="header-search-backdrop" class="header-search__backdrop u-hidden" data-presence data-presence-visual-only data-presence-atomic aria-hidden="true"></div>
+                        <button type="button" id="header-search-back" class="ui-icon-button hamburger-menu header-search__back u-hidden" data-presence-visual-only data-tooltip="" aria-label=""></button>
+                        <div class="header-search__bar" data-presence-visual-only data-presence-atomic>
+                            <input type="text" id="header-search-input" placeholder="" class="searchbar-input" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="" />
                         </div>
                         <button type="button" class="ui-icon-button header-search__button" id="header-search-button" data-tooltip="" aria-label="">
                             <span class="ui-icon"></span>
                         </button>
-                        <div id="search-dropdown" class="header-search__dropdown soai-dropdown-menu u-hidden"></div>
+                        <div id="search-dropdown" class="header-search__dropdown search-suggestions soai-dropdown-menu u-hidden"></div>
                     </div>
 
                     <div class="notification-wrapper">
@@ -79,10 +88,10 @@
                         <div id="header-notification-center" class="header-notification-center soai-dropdown-menu u-hidden" role="dialog" aria-modal="false">
                             <div id="header-notification-tasks" class="header-notification-tasks">
                                 <div id="header-task-manager" class="header-task-manager">
-                                    <div class="header-task-manager-header header-task-manager-toggle" role="button" tabindex="0" aria-expanded="false" aria-controls="header-task-list-panel">
-                                        <div class="header-task-manager-label">
-                                            <h3 class="header-task-manager-title"></h3>
-                                            <span class="ui-icon tasks-chevron" aria-hidden="true"></span>
+                                    <div class="header-task-manager-header header-task-manager-toggle ui-raised-header ui-raised-header--menu" role="button" tabindex="0" aria-expanded="false" aria-controls="header-task-list-panel">
+                                        <div class="header-task-manager-label ui-raised-header__label">
+                                            <h3 class="header-task-manager-title ui-raised-header__title"></h3>
+                                            <span class="ui-icon ui-raised-header__chevron" aria-hidden="true"></span>
                                         </div>
                                         <div class="header-task-manager-actions">
                                             <button type="button" id="stop-all-tasks" class="ui-icon-button ui-icon-button--chromeless stop-all-tasks" data-tooltip="" aria-label="">
@@ -98,10 +107,10 @@
                                 </div>
                             </div>
                             <div id="header-notification-manager" class="header-notification-manager header-notification-manager--expanded">
-                                <div class="header-notification-center-header header-notification-manager-toggle" role="button" tabindex="0" aria-expanded="true" aria-controls="header-notification-list-panel">
-                                    <div class="header-notification-center-label">
-                                        <h3 id="header-notification-title"></h3>
-                                        <span class="ui-icon notifications-chevron" aria-hidden="true"></span>
+                                <div class="header-notification-center-header header-notification-manager-toggle ui-raised-header ui-raised-header--menu" role="button" tabindex="0" aria-expanded="true" aria-controls="header-notification-list-panel">
+                                    <div class="header-notification-center-label ui-raised-header__label">
+                                        <h3 id="header-notification-title" class="ui-raised-header__title"></h3>
+                                        <span class="ui-icon ui-raised-header__chevron" aria-hidden="true"></span>
                                     </div>
                                     <div class="header-notification-center-actions">
                                         <button id="clear-all-notifications" class="ui-icon-button ui-icon-button--chromeless notification-clear-all-btn" type="button"></button>
@@ -117,6 +126,20 @@
                                     </div>
                                 </div>
                             </div>
+                            <div id="header-log-manager" class="header-notification-manager header-log-manager">
+                                <div class="header-notification-center-header ui-raised-header ui-raised-header--menu">
+                                    <button type="button" id="header-log-toggle" class="header-log-toggle ui-raised-header__label" aria-expanded="false" aria-controls="header-log-panel"><span id="header-log-title" class="header-log-title ui-raised-header__title"></span><span class="ui-icon ui-raised-header__chevron" aria-hidden="true"></span></button>
+                                    <div class="header-notification-center-actions">
+                                        <button type="button" id="header-log-open" class="header-log-open ui-icon-button ui-icon-button--chromeless u-hidden" data-presence></button>
+                                    </div>
+                                </div>
+                                <div id="header-log-panel" class="header-notification-manager-panel" aria-hidden="true" inert>
+                                    <div class="header-notification-manager-panel-inner">
+                                        <div id="header-log-status" class="header-log-status" role="status"></div>
+                                        <div id="header-log-scroll" class="header-dropdown-scroll-list"><div id="header-log-output"></div></div>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
@@ -126,13 +149,13 @@
                         <button type="button" id="settings-button" class="ui-icon-button settings-button" aria-label="" data-tooltip="">
                             <span class="ui-icon"></span>
                         </button>
-                        <div id="settings-dropdown" class="settings-dropdown soai-dropdown-menu u-hidden">
-                            <button type="button" id="goto-settings" class="dropdown-item" data-header-menu="settings"></button>
-                            <button type="button" id="goto-power" class="dropdown-item u-hidden" data-header-menu="power"></button>
-                            <button type="button" id="goto-logs" class="dropdown-item" data-header-menu="logs"></button>
-                            <button type="button" id="goto-updates" class="dropdown-item" data-header-menu="updates"></button>
-                            <button type="button" id="goto-about" class="dropdown-item" data-header-menu="about"></button>
-                            <button type="button" id="settings-logout" class="dropdown-item settings-logout-item" data-header-menu="logout"></button>
+                        <div id="settings-dropdown" class="settings-dropdown soai-dropdown-menu command-menu u-hidden">
+                            <button type="button" id="goto-settings" class="command-menu__item" data-header-menu="settings"><span data-button-text></span></button>
+                            <button type="button" id="goto-logs" class="command-menu__item" data-header-menu="logs" data-command-menu-group="system"><span data-button-text></span></button>
+                            <button type="button" id="goto-updates" class="command-menu__item" data-header-menu="updates" data-command-menu-group="system"><span data-button-text></span></button>
+                            <button type="button" id="goto-about" class="command-menu__item" data-header-menu="about" data-command-menu-group="system"><span data-button-text></span></button>
+                            <button type="button" id="goto-power" class="command-menu__item u-hidden" data-header-menu="power"><span data-button-text></span></button>
+                            <button type="button" id="settings-logout" class="command-menu__item" data-header-menu="logout"><span data-button-text></span></button>
                         </div>
                     </div>
 
@@ -140,12 +163,12 @@
                         <button type="button" id="user-button" class="ui-icon-button user-button" aria-label="" data-tooltip="">
                             <span class="ui-icon"></span>
                         </button>
-                        <div id="user-dropdown" class="user-dropdown soai-dropdown-menu u-hidden">
-                            <button type="button" id="current-user-item" class="dropdown-item user-dropdown-item" data-header-menu="current-user">
-                                <span class="user-dropdown-text"></span>
+                        <div id="user-dropdown" class="user-dropdown soai-dropdown-menu command-menu u-hidden">
+                            <button type="button" id="current-user-item" class="command-menu__item" data-header-menu="current-user">
+                                <span class="user-dropdown-text" data-button-text></span>
                                 <span class="user-dropdown-role ui-status-badge"></span>
                             </button>
-                            <button type="button" id="logout" class="dropdown-item" data-header-menu="logout"></button>
+                            <button type="button" id="logout" class="command-menu__item" data-header-menu="logout"><span data-button-text></span></button>
                         </div>
                     </div>
 
@@ -169,8 +192,8 @@
             <nav id="sidebar" class="sidebar is-collapsed">
                 <div class="sidebar-header">
                     <div class="sidebar-logo-wrapper">
-                        <img src="./assets/img/soai/soai-logo-light.png" alt="" class="sidebar-logo sidebar-logo-large logo-ui logo-transition" data-logo-type="ui" data-visible="false" />
-                        <img src="./assets/img/soai/soai-logo-small-light.png" alt="" class="sidebar-logo sidebar-logo-small logo-small logo-transition" data-logo-type="small" data-visible="true" />
+                        <img alt="" class="sidebar-logo sidebar-logo-large logo-ui logo-transition" data-logo-type="ui" data-visible="false" />
+                        <img alt="" class="sidebar-logo sidebar-logo-small logo-small logo-transition" data-logo-type="small" data-visible="true" />
                     </div>
                 </div>
                 <div class="sidebar-version-container">
@@ -182,6 +205,6 @@
 
             <main id="main-content" class="main-content content-container"></main>
         </div>
-        <script type="module" src="./assets/build/js/main-DUJ46fwc.js" data-soai-entry="main"></script>
+        <script type="module" src="./assets/build/js/main-Bb47wyKM.js" data-soai-entry="main"></script>
     </body>
 </html>

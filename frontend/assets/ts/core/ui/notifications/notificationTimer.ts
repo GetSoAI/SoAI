@@ -28,6 +28,12 @@ const createAutoDismissNotificationTimer = (options: { durationMs: number; dismi
         remainingMs = Math.max(0, remainingMs - (now() - startedAtMs));
     };
 
+    const resetPaused = (): void => {
+        if (cleared) return;
+        pause();
+        remainingMs = options.durationMs;
+    };
+
     const resume = (): void => {
         if (cleared || timer) {
             return;
@@ -42,7 +48,7 @@ const createAutoDismissNotificationTimer = (options: { durationMs: number; dismi
 
     resume();
 
-    return { clear, pause, resume };
+    return { clear, pause, resume, resetPaused };
 };
 
 export { createAutoDismissNotificationTimer };

@@ -6,6 +6,7 @@ from __future__ import annotations
 from core.logging.trace import get_logger
 from mcp.protocol.connection_state import MCPServerConnection
 from mcp.protocol.http_headers import build_mcp_http_headers
+from mcp.protocol.streamable_http_response import MCPStreamAccessError
 from mcp.protocol.types import MCPServerConfig, MCPServerStatus
 from mcp.remote.connection_manager_connect_operations import (
     connect_by_transport_type_method,
@@ -19,6 +20,11 @@ from mcp.remote.connection_manager_lifecycle_operations import (
     disconnect_from_server_method,
 )
 from mcp.remote.dependencies import MCPConnectionManagerDependencies
+from mcp.remote.oauth_auth_errors import record_connection_authorization_failure
+from mcp.remote.oauth_refresh import (
+    maybe_refresh_connection_oauth_token,
+    renew_rejected_connection_oauth_token,
+)
 from mcp.remote.protocol_negotiation import (
     MCPProtocolNegotiator,
     MCPProtocolNegotiatorDependencies,
@@ -67,6 +73,7 @@ class MCPConnectionManager:
                 event_bus=deps.event_bus,
                 shutdown_event=deps.shutdown_event,
                 connect_by_transport=self.connect_by_transport_type,
+                record_authorization_failure=self.record_authorization_failure,
                 max_reconnect_attempts=deps.max_reconnect_attempts,
                 reconnect_delay=deps.reconnect_delay,
             ),
@@ -74,7 +81,6 @@ class MCPConnectionManager:
         self.transport_connector = MCPTransportConnector(
             MCPTransportConnectorDependencies(
                 http_client=deps.http_client,
-                db_mcp=deps.db_mcp,
                 runtime_flags=deps.runtime_flags,
                 shutdown_event=deps.shutdown_event,
                 event_publish=deps.event_bus.publish,
@@ -85,6 +91,8 @@ class MCPConnectionManager:
                 attempt_reconnection=self.attempt_reconnection,
                 cleanup_connection_resources=self.cleanup_connection_resources,
                 build_http_headers=self.build_http_headers,
+                renew_rejected_authorization=self.renew_rejected_authorization,
+                record_authorization_failure=self.record_authorization_failure,
                 logger=self.logger,
             ),
         )
@@ -98,6 +106,37 @@ class MCPConnectionManager:
             config,
             protocol_version=protocol_version or self.protocol_version,
             decrypt_secret=self.decrypt_api_key,
+        )
+
+    async def refresh_expiring_authorization(self, connection: MCPServerConnection) -> None:
+        await maybe_refresh_connection_oauth_token(
+            connection=connection,
+            db_mcp=self.db_mcp,
+            http_client=self.http_client,
+            runtime_flags=self.deps.runtime_flags,
+            decrypt_secret=self.decrypt_api_key,
+            refresh_skew_ms=int(self.oauth_refresh_skew_ms),
+        )
+
+    async def renew_rejected_authorization(self, connection: MCPServerConnection) -> bool:
+        return await renew_rejected_connection_oauth_token(
+            connection=connection,
+            db_mcp=self.db_mcp,
+            http_client=self.http_client,
+            runtime_flags=self.deps.runtime_flags,
+            decrypt_secret=self.decrypt_api_key,
+        )
+
+    async def record_authorization_failure(
+        self,
+        connection: MCPServerConnection,
+        exception: MCPStreamAccessError,
+    ) -> None:
+        await record_connection_authorization_failure(
+            connection,
+            exception,
+            db_mcp=self.db_mcp,
+            cleanup_connection_resources=self.cleanup_connection_resources,
         )
 
     async def cleanup_connection_resources(self, connection: MCPServerConnection) -> None:

@@ -9,13 +9,17 @@ from core.openai.thinking_preface_boundaries import (
     normalize_wrapped_identifier_fragments,
 )
 
-INLINE_THINKING_PREFACE_MAX_CHARS: int = 360
+INLINE_THINKING_PREFACE_MAX_CHARS: int = 540
+THINKING_PREFACE_STREAM_MIN_CHARS: int = 96
+THINKING_PREFACE_STREAM_MAX_DELAY_MS: int = 250
 TRUNCATED_THINKING_PREFACE_SUFFIX: str = "..."
 _MARKDOWN_BLOCK_PREFIXES: tuple[str, ...] = ("#", "-", "*", "+", ">", "|", "```", "~~~")
 _PREVIEW_TOKEN_MARKER: str = "[[preview:"
 
 __all__ = (
     "INLINE_THINKING_PREFACE_MAX_CHARS",
+    "THINKING_PREFACE_STREAM_MIN_CHARS",
+    "THINKING_PREFACE_STREAM_MAX_DELAY_MS",
     "TRUNCATED_THINKING_PREFACE_SUFFIX",
     "is_inline_safe_thinking_preface",
     "is_truncated_preface_display",

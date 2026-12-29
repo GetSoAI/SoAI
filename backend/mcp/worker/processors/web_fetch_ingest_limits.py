@@ -164,6 +164,8 @@ def build_bounded_immediate_context(
         "count": len(bounded_results),
         "results": bounded_results,
     }
+    if "reranking" in search_result:
+        immediate_context["reranking"] = search_result["reranking"]
     output_limits: JSONDict = {
         "max_passage_chars": limits.max_passage_chars,
         "max_total_chars": limits.max_total_chars,

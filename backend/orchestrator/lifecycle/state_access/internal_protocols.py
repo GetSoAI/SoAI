@@ -19,17 +19,10 @@ if TYPE_CHECKING:
     from core.state.circuit_breaker import CircuitBreaker
 
 __all__ = (
-    "KillablePluginProcessProtocol",
     "LifecycleStateAccessorProtocol",
     "PluginWorkPurgeProtocol",
     "RoutingConfigProviderProtocol",
 )
-
-
-class KillablePluginProcessProtocol(Protocol):
-    plugin_name: str
-
-    async def get_backend_process_pids(self) -> list[int]: ...
 
 
 class PluginWorkPurgeProtocol(Protocol):
@@ -66,7 +59,13 @@ class LifecycleStateAccessorProtocol(Protocol):
     async def pop_circuit_breaker(self, plugin_name: str) -> CircuitBreaker | None: ...
     async def increment_recovery_attempts(self, plugin_name: str) -> int: ...
     async def pop_recovery_attempts(self, plugin_name: str) -> int | None: ...
-    async def get_virtual_model_map(self) -> dict[str, VirtualModelConfig]: ...
+    async def get_virtual_model_map(
+        self, *, name: str | None = None
+    ) -> dict[str, VirtualModelConfig]: ...
+    async def get_virtual_model_revision(self) -> int: ...
+    async def is_current_virtual_model_member(
+        self, virtual_model_name: str, universal_id: str
+    ) -> bool: ...
     async def set_virtual_model_maps(
         self,
         virtual_model_map: dict[str, VirtualModelConfig],

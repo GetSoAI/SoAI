@@ -5,14 +5,22 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from fractions import Fraction
+from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
+from core.validation.strict_integer import is_strict_int
+
+if TYPE_CHECKING:
+    from core.types.json import JSONDict
 
 __all__ = (
     "FrameTarget",
     "compute_frame_target",
     "compute_frame_timestamps",
     "map_jpeg_quality_to_ffmpeg_qscale",
+    "video_sample_aspect_ratio",
+    "video_display_geometry",
 )
 
 _TIMESTAMP_EPSILON = 1e-9
@@ -34,10 +42,15 @@ def compute_frame_target(source_width: int, source_height: int, max_pixels: int)
     if source_width * source_height <= max_pixels:
         return FrameTarget(source_width, source_height)
     factor = math.sqrt(max_pixels / (source_width * source_height))
-    return FrameTarget(
-        _force_even(math.floor(source_width * factor)),
-        _force_even(math.floor(source_height * factor)),
-    )
+    width = min(source_width, _force_even(math.floor(source_width * factor)))
+    height = min(source_height, _force_even(math.floor(source_height * factor)))
+    if width * height <= max_pixels:
+        return FrameTarget(width, height)
+    if max_pixels == 1:
+        return FrameTarget(1, 1)
+    if width <= height:
+        return FrameTarget(width, max_pixels // width)
+    return FrameTarget(max_pixels // height, height)
 
 
 def compute_frame_timestamps(
@@ -61,3 +74,28 @@ def compute_frame_timestamps(
 
 def map_jpeg_quality_to_ffmpeg_qscale(jpeg_quality: int) -> int:
     return max(2, min(31, round((100 - jpeg_quality) * 31 / 100)))
+
+
+def video_sample_aspect_ratio(stream: JSONDict) -> Fraction:
+    sample_aspect = stream.get("sample_aspect_ratio")
+    if isinstance(sample_aspect, str):
+        try:
+            ratio = Fraction(sample_aspect.replace(":", "/"))
+        except (ValueError, ZeroDivisionError):
+            return Fraction(1)
+        if ratio > 0:
+            return ratio
+    return Fraction(1)
+
+
+def video_display_geometry(width: int, height: int, stream: JSONDict) -> FrameTarget:
+    width = max(1, round(width * video_sample_aspect_ratio(stream)))
+    side_data = stream.get("side_data_list")
+    if isinstance(side_data, list) and any(
+        isinstance(entry, dict)
+        and is_strict_int(rotation := entry.get("rotation"))
+        and rotation % 360 in (90, 270)
+        for entry in side_data
+    ):
+        return FrameTarget(width=height, height=width)
+    return FrameTarget(width, height)

@@ -20,13 +20,9 @@ def build_replace_in_file_tool_definitions() -> dict[str, JSONDict]:
         "replace_in_file": {
             "title": "Replace In File",
             "description": (
-                "Replace occurrences of a literal string in a file. "
-                "Case-sensitive, not regex. "
-                "By default, the operation is fail-safe: it requires exactly one match unless you explicitly set "
-                "replace_all or expected_replacements. "
-                "When the read-before-write file guard is enabled, edits to existing files require "
-                "a prior read_file of the target file in line-based mode. "
-                "This tool operates on utf-8 text files only."
+                "Replace a case-sensitive literal in a workspace UTF-8 file. The default "
+                "requires one match. Use expected_replacements or replace_all for multiple "
+                "matches, or dry_run to preview. Read the current file first when guarded."
             ),
             "icons": [build_tool_icon_entry(ICON_REPLACE)],
             "input_schema": {
@@ -44,11 +40,11 @@ def build_replace_in_file_tool_definitions() -> dict[str, JSONDict]:
                     "replace": {"type": "string", "description": "Replacement string."},
                     "replace_all": {
                         "type": "boolean",
-                        "description": "If true, allow replacing all occurrences when multiple matches are found (otherwise multiple matches are rejected).",
+                        "description": "Replace all matches without specifying an expected count.",
                     },
                     "allow_noop": {
                         "type": "boolean",
-                        "description": "If true, allow a no-op when no matches are found (otherwise zero matches is an error).",
+                        "description": "Allow zero matches when expected_replacements is omitted.",
                     },
                     "dry_run": {
                         "type": "boolean",

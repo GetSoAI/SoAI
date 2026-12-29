@@ -57,6 +57,7 @@ def build_canonical_tool_call_request(
     created_at_ms: int | None = None,
     completed_at_ms: int | None = None,
     exclusive_claim: bool = False,
+    return_committed_claim: bool = False,
 ) -> CreateToolCallRequest:
     assistant_turn_at_ms = tool_context.assistant_turn_at_ms
     model_variant_index = tool_context.model_variant_index
@@ -92,6 +93,7 @@ def build_canonical_tool_call_request(
         created_at_ms=created_at_ms,
         completed_at_ms=completed_at_ms,
         exclusive_claim=exclusive_claim,
+        return_committed_claim=return_committed_claim,
     )
 
 

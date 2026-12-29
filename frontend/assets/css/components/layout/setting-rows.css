@@ -19,7 +19,7 @@
             border var(--transition-fast);
     }
 
-    .setting-item.setting-change-surface:not(.modified, .is-invalid) {
+    .setting-item.setting-change-surface {
         background-color: var(--surface-card);
         background-image: var(--title-bar-background);
     }
@@ -34,6 +34,7 @@
 
     .setting-item__footer {
         flex-basis: 100%;
+        inline-size: 100%;
         min-inline-size: 0;
     }
 

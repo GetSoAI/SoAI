@@ -108,6 +108,7 @@ const appendSharedMessageMetadata = (serialized: JsonObject, message: ChatMessag
 };
 
 const serializeMessageForNormalization = (message: ChatMessage): JsonObject => {
+    if (message.hydrationFailure !== undefined) throw new Error('Cannot serialize a message whose hydration failed; reload or repair the original message.');
     const serialized: JsonObject = { role: message.role };
     if (message.messageType !== undefined) serialized['message_type'] = message.messageType;
     if (message.content !== undefined) {
@@ -231,4 +232,4 @@ const normalizeChatMessageForBackendStorage = (message: ChatMessage): JsonObject
     return normalized;
 };
 
-export { normalizeChatMessageForBackendStorage, normalizeSoaiPathStoragePart, serializeStorageContentPart };
+export { normalizeChatMessageForBackendStorage, serializeStorageContentPart };

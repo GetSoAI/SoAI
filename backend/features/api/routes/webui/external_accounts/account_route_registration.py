@@ -59,7 +59,9 @@ async def _execute_domain_account_operation[ResultT](
     try:
         return await operation()
     except ValidationError as exception:
-        raise_invalid_request(request, str(exception))
+        if exception.public_message is not None:
+            raise
+        raise_invalid_request(request, str(exception), error_type=str(exception.code))
 
 
 def register_domain_account_routes(

@@ -5,10 +5,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-__all__ = (
-    "ProcessHandleProtocol",
-    "ProcessIOCountersProtocol",
-)
+__all__ = ("ProcessIOCountersProtocol",)
 
 
 class ProcessIOCountersProtocol(Protocol):
@@ -17,7 +14,3 @@ class ProcessIOCountersProtocol(Protocol):
 
     @property
     def write_bytes(self) -> int: ...
-
-
-class ProcessHandleProtocol(Protocol):
-    def io_counters(self) -> ProcessIOCountersProtocol: ...

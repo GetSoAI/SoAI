@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { FILE_EXPLORER_SORT_COLUMN_DEFAULT_DIRECTIONS, FILE_EXPLORER_SORT_COLUMNS, type FileExplorerSortColumn } from '@core/fileexplorerbrowser/entrySorting.ts';
+import { createFileBrowserSortControlDefinition } from '@core/fileexplorerbrowser/sortControl.ts';
 import { requirePageControlsStorage, type PageControlsStorageInput } from '@core/pagecontrols/storageController.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { normalizeStoredSortState, type SortDirection, type SortState } from '@core/ui/tables/sortableTable.ts';
@@ -25,22 +26,14 @@ const hydrateFileExplorerSortState = (storage: PageControlsStorageInput): FileEx
     return state;
 };
 
-const createFileExplorerSortControlDefinition = (state: SortState<FileExplorerSortColumn>, hidden = false): SortControlDefinition<FileExplorerSortColumn> => ({
-    id: 'file-explorer-icon-sort',
-    className: 'page-header-filter-select file-explorer-icon-sort',
-    shellClassName: hidden ? 'file-explorer-sort-shell u-hidden' : 'file-explorer-sort-shell',
-    state,
-    prefix: i18n.t('common.filters.sortBy'),
-    ascendingLabel: i18n.t('common.sorting.ascending'),
-    descendingLabel: i18n.t('common.sorting.descending'),
-    attributes: { 'aria-label': i18n.t('fileExplorer.actions.sortLabel'), hidden },
-    options: [
-        { column: 'name', label: i18n.t('fileExplorer.table.name') },
-        { column: 'type', label: i18n.t('fileExplorer.table.type') },
-        { column: 'size', label: i18n.t('fileExplorer.table.size') },
-        { column: 'modified', label: i18n.t('fileExplorer.table.modified') }
-    ]
-});
+const createFileExplorerSortControlDefinition = (state: SortState<FileExplorerSortColumn>, hidden = false): SortControlDefinition<FileExplorerSortColumn> =>
+    createFileBrowserSortControlDefinition(state, {
+        id: 'file-explorer-icon-sort',
+        className: 'page-header-filter-select file-explorer-icon-sort',
+        shellClassName: 'file-explorer-sort-shell',
+        ariaLabel: i18n.t('fileExplorer.actions.sortLabel'),
+        hidden
+    });
 
 const persistFileExplorerSortState = (storage: PageControlsStorageInput, state: FileExplorerSortState): void => {
     requirePageControlsStorage(storage).setPageControlState('fileExplorer', {

@@ -7,7 +7,14 @@ import asyncio
 import time
 from typing import TYPE_CHECKING
 
+from core.errors.error_types import ErrorType
+from core.events.types_base import Event
+from core.events.types_tasks import TaskStatusChangedEvent
+from core.notifications.model_pool_observations import ModelPoolObservation
+from core.tasks.status_policy import TERMINAL_TASK_STATUS_VALUES
+from core.tasks.task import Task
 from core.timing.formatting import utc_now
+from orchestrator.model_pool_notifications import ModelPoolNotifications
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -16,10 +23,57 @@ __all__ = ("VirtualModelHealth",)
 
 
 class VirtualModelHealth:
-    def __init__(self, cooldown_seconds: float) -> None:
+    def __init__(
+        self, cooldown_seconds: float, *, notifications: ModelPoolNotifications | None = None
+    ) -> None:
+        self._notifications = notifications
         self._cooldown_seconds = cooldown_seconds
         self._state: dict[str, dict[str, float]] = {}
         self._lock = asyncio.Lock()
+
+    async def prepare_pool_notifications(self) -> None:
+        if self._notifications is not None:
+            await self._notifications.prepare()
+
+    def record_pool_execution_started(self, task: Task) -> None:
+        if self._notifications is not None:
+            self._notifications.begin_execution(task)
+
+    def capture_pool_outcome(
+        self, task: Task, *, success: bool, error_type: ErrorType | None = None
+    ) -> ModelPoolObservation | None:
+        return (
+            self._notifications.capture_outcome(task, success=success, error_type=error_type)
+            if self._notifications is not None
+            else None
+        )
+
+    def capture_pool_routing_observation(self, pool_name: str) -> ModelPoolObservation | None:
+        return (
+            self._notifications.capture_routing(pool_name)
+            if self._notifications is not None
+            else None
+        )
+
+    async def record_pool_routing_observation(self, observation: ModelPoolObservation) -> None:
+        if self._notifications is not None:
+            await self._notifications.record_routing(observation)
+
+    async def reconcile_pool_notification_ownership(self) -> None:
+        if self._notifications is not None:
+            await self._notifications.retire_changed_configurations()
+
+    async def handle_task_status_changed(self, event: Event) -> None:
+        if (
+            isinstance(event, TaskStatusChangedEvent)
+            and event.new_status in TERMINAL_TASK_STATUS_VALUES
+            and self._notifications is not None
+        ):
+            self._notifications.discard_terminal_task(event.task_id)
+
+    def complete_pool_observation(self, task: Task) -> None:
+        if self._notifications is not None:
+            self._notifications.complete_execution(task)
 
     def update_cooldown(self, cooldown_seconds: float) -> None:
         self._cooldown_seconds = cooldown_seconds
@@ -103,6 +157,7 @@ class VirtualModelHealth:
             return snapshot
 
     async def prune(self, active_names: set[str]) -> None:
+        await self.reconcile_pool_notification_ownership()
         async with self._lock:
             if self._state:
                 self._state = {

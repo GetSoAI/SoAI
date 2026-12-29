@@ -6,6 +6,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from core.files.rag_document_identity import normalize_rag_document_identity
+from features.api.routes.webui.conversation_attachments.events import (
+    publish_knowledge_attachment_changed,
+)
 from features.api.routes.webui.conversation_rag.documents.batch_upload.state import (
     RagBatchUploadMultipartState,
 )
@@ -88,7 +91,17 @@ async def finalize_batch_upload_failure(
         error_message=error_message,
     )
     if state.queued_file_count > 0:
-        return latest_summary
+        completed = await api_context.dependencies.database_conversation_knowledge_attachments.complete_knowledge_attachment_submission(
+            conv_id=conv_id,
+            user_id=user_id,
+            knowledge_attachment_id=knowledge_attachment_id,
+            cancelled=processing_state == "cancelled",
+        )
+        if completed is not None:
+            await publish_knowledge_attachment_changed(
+                api_context.dependencies.event_bus, summary=completed
+            )
+        return completed if completed is not None else latest_summary
     finalized = await finalize_knowledge_attachment_failure(
         api_context=api_context,
         conv_id=conv_id,

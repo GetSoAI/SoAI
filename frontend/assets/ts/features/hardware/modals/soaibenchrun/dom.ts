@@ -11,6 +11,8 @@ const SELECTORS = {
     body: '.modal-body',
     toolbar: modalUiSelector(HARDWARE_SOAIBENCH_RUN_MODAL_ID, 'toolbar'),
     composer: modalUiSelector(HARDWARE_SOAIBENCH_RUN_MODAL_ID, 'composer'),
+    composerActions: modalUiSelector(HARDWARE_SOAIBENCH_RUN_MODAL_ID, 'composer-actions'),
+    resultActions: modalUiSelector(HARDWARE_SOAIBENCH_RUN_MODAL_ID, 'result-actions'),
     runs: modalUiSelector(HARDWARE_SOAIBENCH_RUN_MODAL_ID, 'runs'),
     composerFocus: `.hardware-soaibench-gpu-option:not([disabled]), [data-action="${HARDWARE_SOAIBENCH_RUN_START_ACTION}"]`
 };
@@ -21,6 +23,10 @@ const requireToolbar = (host: SoAIBenchRunModalHost, modalRoot: HTMLElement): HT
 
 const requireComposerElement = (host: SoAIBenchRunModalHost, modalRoot: HTMLElement): HTMLElement => host.requireHTMLElement(SELECTORS.composer, modalRoot);
 
+const requireComposerActions = (host: SoAIBenchRunModalHost, modalRoot: HTMLElement): HTMLElement => host.requireHTMLElement(SELECTORS.composerActions, modalRoot);
+
+const requireResultActions = (host: SoAIBenchRunModalHost, modalRoot: HTMLElement): HTMLElement => host.requireHTMLElement(SELECTORS.resultActions, modalRoot);
+
 const requireRunList = (host: SoAIBenchRunModalHost, modalRoot: HTMLElement): HTMLElement => host.requireHTMLElement(SELECTORS.runs, modalRoot);
 
 const resolveComposerFocusTarget = (composer: HTMLElement): HTMLElement | null => {
@@ -28,4 +34,4 @@ const resolveComposerFocusTarget = (composer: HTMLElement): HTMLElement | null =
     return target instanceof HTMLElement ? target : null;
 };
 
-export { requireComposerElement, requireModalBody, requireRunList, requireToolbar, resolveComposerFocusTarget };
+export { requireComposerActions, requireComposerElement, requireModalBody, requireResultActions, requireRunList, requireToolbar, resolveComposerFocusTarget };

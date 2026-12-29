@@ -17,11 +17,12 @@ from features.agent.runtime.turn_terminal_state import (
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
+    from core.openai.provider_replay import ProviderReplay
+    from core.preview_contract.preview_contract import (
+        PreviewContractOutputValidationResult,
+    )
     from features.agent.runtime.turn_iteration_policy_types import (
         AgentOutputPublicationMode,
-    )
-    from features.api.runtime.preview_contract_output_validation import (
-        PreviewContractOutputValidationResult,
     )
 
 __all__ = (
@@ -62,6 +63,7 @@ class TurnLoopInferenceResult:
     error_details: JSONDict | None = None
     detected_tool_calls: list[JSONDict] = field(default_factory=list[JSONDict])
     public_error: ErrorPublicPayload | None = None
+    provider_replay: ProviderReplay | None = None
 
 
 if TYPE_CHECKING:

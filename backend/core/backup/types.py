@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 
 if TYPE_CHECKING:
     from core.licensing.backup_recovery import LicensingRecoverySummary
+    from core.types.json import JSONDict
 
     type BackupManifestEntry = BackupFileEntry | BackupDirectoryEntry
     type BackupManifestFiles = dict[str, BackupManifestEntry]
@@ -55,3 +56,4 @@ class BackupCreateResult(TypedDict):
     success: bool
     targets_enabled: dict[str, bool]
     targets_completed: dict[str, bool]
+    failure: JSONDict | None

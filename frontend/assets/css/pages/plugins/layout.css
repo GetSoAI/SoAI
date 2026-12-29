@@ -57,6 +57,7 @@
     :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-info-item.plugin-clone-summary {
         flex-direction: column;
         align-items: stretch;
+        gap: var(--space-2);
     }
 
     :where([data-section='plugins'], [data-page-scope='plugins']):is(.clone-plugin-modal, .manage-backend-modal) .plugin-info-item {
@@ -77,12 +78,6 @@
         display: flex;
         flex-direction: column;
         gap: var(--space-2);
-        margin-top: var(--space-3);
-        padding-top: var(--space-3);
-        background-image: var(--ui-separator-gradient-horizontal);
-        background-position: center top;
-        background-repeat: no-repeat;
-        background-size: 100% var(--border-width-1);
     }
 
     :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-clone-item {
@@ -90,7 +85,6 @@
         align-items: center;
         justify-content: space-between;
         gap: var(--space-4);
-        padding: var(--space-2) 0;
     }
 
     :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-clone-item .toggle-switch {
@@ -119,8 +113,16 @@
         color: var(--text-tertiary);
     }
 
-    :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-clone-name-input {
-        margin-top: var(--space-4);
+    :where([data-section='plugins'], [data-page-scope='plugins']) :is(.plugin-clone-name-input, .plugin-clone-ports) {
+        --presence-enter-ease: var(--ease-emphasized);
+        --presence-scale-from: 1;
+        --presence-blur-from: 0;
+        --presence-translate-from: 0 calc(-1 * var(--space-3));
+    }
+
+    :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-clone-ports .form-input {
+        width: 40%;
+        max-width: 10rem;
     }
 
     :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-clone-name-input .form-input {
@@ -131,12 +133,6 @@
     :where([data-section='plugins'], [data-page-scope='plugins']).manage-backend-modal .backend-operation-container:not(:empty) {
         margin: 0;
         padding: var(--modal-section-padding);
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']).clone-plugin-modal .plugin-clone-name-input:not(.u-hidden) {
-        margin: 0;
-        padding: var(--modal-section-padding);
-        border-top: var(--border-width-1) solid var(--glass-border-strong);
     }
 
     :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-info-name {
@@ -163,20 +159,18 @@
         color: var(--text-tertiary);
     }
 
+    :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-info-content > .plugin-info-details {
+        padding-inline-start: var(--space-4);
+    }
+
+    :where([data-section='plugins'], [data-page-scope='plugins']) :is(.plugin-backend-version, .plugin-backend-variant) {
+        --presence-collapse-block: 1;
+        --presence-scale-from: 1;
+        --presence-blur-from: 0;
+    }
+
     :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-info-link {
         margin-top: var(--space-2);
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-backend-link {
-        display: inline-flex;
-        align-items: center;
-        gap: var(--space-15);
-        color: var(--text-secondary);
-        transition: color var(--transition-fast);
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-backend-link:hover {
-        color: color-mix(in srgb, var(--accent-green) var(--hover-layer-strong-base), var(--hover-layer-mix-base) var(--hover-layer-strong));
     }
 
     :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-info-version,
@@ -237,7 +231,7 @@
     }
 
     :where([data-section='plugins'], [data-page-scope='plugins']) .backend-variant-select-shell {
-        max-width: 11rem;
+        width: 40%;
     }
 
     :where([data-section='plugins'], [data-page-scope='plugins']) .backend-version-info {

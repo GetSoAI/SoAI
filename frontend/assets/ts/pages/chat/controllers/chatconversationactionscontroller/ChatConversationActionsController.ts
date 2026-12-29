@@ -5,7 +5,7 @@ import { dom } from '@core/dom/dom.ts';
 import { createSaveController, SAVE_HEADER_PRIORITY_PAGE, type SaveController } from '@core/save/public.ts';
 import { sanitizeTitle, type Conversation } from '@features/chat/public.ts';
 import { archiveConversationById, collapseSidebarIfNarrowViewportForRuntime, deleteConversation, deleteConversationById, deleteManyConversations, handleConversationSettingsAuthorityChangedEvent, handleDeletedConversationEvent, toggleConversationFavoriteById, updateConversationColorById } from '@pages/chat/controllers/chatconversationactionscontroller/operationHandlers.ts';
-import { activateConversationById, clearConversationSelection, createConversation, handleNewConversationClick, openConversationEnsuringLoaded, switchConversationById } from '@pages/chat/controllers/chatconversationactionscontroller/conversationSelectionController.ts';
+import { activateConversationById, clearConversationSelection, createConversation, handleNewConversationClick, openConversationEnsuringLoaded, openOrCreateNewConversation, switchConversationById } from '@pages/chat/controllers/chatconversationactionscontroller/conversationSelectionController.ts';
 import type { ConversationDeleteManyOperationOptions } from '@pages/chat/controllers/chatconversationactionscontroller/conversationDeletionController.ts';
 import type { ConversationDeleteOperationOptions, ConversationOperationOptions } from '@pages/chat/controllers/chatconversationactionscontroller/operations.ts';
 import { cancelConversationRenameOnBlur, handleConversationListTitleCancel, handleConversationTitleCancel, startConversationRenameById, startCurrentConversationTitleEdit, updateConversationRenameDraftValue } from '@pages/chat/controllers/chatconversationactionscontroller/renameHandlers.ts';
@@ -29,7 +29,8 @@ class ChatConversationActionsController implements ChatConversationActionsContra
             conversationSettingsManager: options.conversationSettingsManager,
             getComposerDraftManager: () => options.getComposerDraftManager(),
             getMessageDeleteManager: () => options.getMessageDeleteManager(),
-            concurrencyScope: options.concurrencyScope
+            concurrencyScope: options.concurrencyScope,
+            pendingConversationExit: null
         };
         this.#renameSave = createSaveController({
             owner: options.host.owner,
@@ -117,6 +118,10 @@ class ChatConversationActionsController implements ChatConversationActionsContra
         openConversationEnsuringLoaded(this.#runtime, conversationId);
     }
 
+    async openOrCreateNewConversation(options: ConversationOperationOptions = {}): Promise<string | null> {
+        return openOrCreateNewConversation(this.#runtime, options);
+    }
+
     handleNewConversationClick(actionElement: HTMLElement | null = null): void {
         handleNewConversationClick(this.#runtime, actionElement);
     }
@@ -199,4 +204,4 @@ class ChatConversationActionsController implements ChatConversationActionsContra
 }
 
 export { ChatConversationActionsController };
-export type { ChatConversationSettingsManager, ChatStreamingController, ComposerDraftManager, ConversationActionsHost, ConversationActionsStateAccess, ConversationManager, MessageDeleteManager, StorageManager, UiManager };
+export type { ChatConversationSettingsManager };

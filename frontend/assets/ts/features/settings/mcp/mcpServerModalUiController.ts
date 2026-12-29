@@ -5,6 +5,8 @@ import { readTrimmedInputValue, readTrimmedSelectValue } from '@core/dom/formVal
 import { i18n } from '@core/i18n/index.ts';
 import type { McpServer } from '@core/mcp/contracts.ts';
 import { MCP_SERVER_TRANSPORT_STDIO, MCP_SERVER_TRANSPORT_STREAMABLE_HTTP } from '@core/mcp/serverValues.ts';
+import { msToSeconds } from '@core/time/durations.ts';
+import { setModalFooterButtonLabel } from '@core/modals/footerButtons.ts';
 import { setControlDisabledState } from '@core/ui/controls/disabledState.ts';
 import { clearStatusSurface, setStatusSurface } from '@core/ui/statusSurface.ts';
 import { setVisibilityState } from '@core/ui/visibility.ts';
@@ -68,10 +70,10 @@ const syncMcpServerModalFormState = (dependencies: McpServerModalFormStateContex
     }
 
     if (dependencies.mode === 'edit') {
-        dependencies.saveButton.textContent = isOauth ? i18n.t('settings.mcp.servers.actions.updateAuthorize') : i18n.t('settings.mcp.servers.actions.updateConnect');
+        setModalFooterButtonLabel(dependencies.saveButton, isOauth ? i18n.t('settings.mcp.servers.actions.updateAuthorize') : i18n.t('settings.mcp.servers.actions.updateConnect'));
         return;
     }
-    dependencies.saveButton.textContent = isOauth ? i18n.t('settings.mcp.servers.actions.saveAuthorize') : i18n.t('settings.mcp.servers.actions.saveConnect');
+    setModalFooterButtonLabel(dependencies.saveButton, isOauth ? i18n.t('settings.mcp.servers.actions.saveAuthorize') : i18n.t('settings.mcp.servers.actions.saveConnect'));
 };
 
 const setMcpServerModalFormValues = (elements: McpServerModalElements, server: McpServer | null): void => {
@@ -79,7 +81,7 @@ const setMcpServerModalFormValues = (elements: McpServerModalElements, server: M
     elements.transportSelect.value = server ? server.transportType : MCP_SERVER_TRANSPORT_STREAMABLE_HTTP;
     elements.authSelect.value = server ? server.authType : resolveMcpServerDefaultAuthType(elements.transportSelect.value);
     elements.endpointInput.value = server ? server.endpoint : '';
-    elements.timeoutInput.value = server && typeof server.timeoutMs === 'number' ? String(Math.ceil(server.timeoutMs / 1000)) : String(MCP_SERVER_TIMEOUT_DEFAULT_SECONDS);
+    elements.timeoutInput.value = server && typeof server.timeoutMs === 'number' ? String(msToSeconds(server.timeoutMs)) : String(MCP_SERVER_TIMEOUT_DEFAULT_SECONDS);
     elements.autoReconnectToggle.checked = server ? server.autoReconnect : true;
     elements.enabledToggle.checked = server ? server.enabled : true;
 

@@ -22,6 +22,7 @@ from core.config.numeric import coerce_positive_int
 from core.config.protocols import ConfigProtocol
 from core.errors.exceptions import StateError
 from core.events.protocols import EventBusProtocol
+from core.files.content_blocks import build_file_content_verification_cache
 from core.logging.trace import get_logger
 from core.mcp.tool_catalog_cache import MCPToolCatalogCache
 from core.runtime.soai_identifiers import create_system_id
@@ -34,14 +35,15 @@ from core.tasks.protocols import (
     TaskFinalizerTrackerProtocol,
 )
 from features.api.middleware.security.types import ProxyHeaderAnomalyTracker
+from features.api.presets.preset_diagnostics import PresetIntegrityDiagnostics
 from features.api.runtime.attachment_parse_tasks import (
     AttachmentParseTaskRegistry,
     AttachmentParseTaskRegistryDependencies,
 )
 from features.api.runtime.chat_stream_registry import (
     ChatStreamRegistry,
-    ChatStreamRegistryDependencies,
 )
+from features.api.runtime.chat_stream_registry_dependencies import ChatStreamRegistryDependencies
 from features.api.runtime.container.api_runtime_singletons import ApiRuntimeSingletons
 from features.api.runtime.container.enqueue_warning_tracker import EnqueueWarningTracker
 from features.api.runtime.container.security_runtime_state import SecurityRuntimeState
@@ -130,6 +132,8 @@ def build_api_runtime_singletons(
             max_in_flight=4,
         )
         runtime_singletons = ApiRuntimeSingletons(
+            chat_preset_integrity_diagnostics=PresetIntegrityDiagnostics("chat"),
+            studio_preset_integrity_diagnostics=PresetIntegrityDiagnostics("studio"),
             mcp_tool_catalog_cache=MCPToolCatalogCache(),
             access_policy_cache=AccessPolicyCache(),
             proxy_header_anomaly_tracker=ProxyHeaderAnomalyTracker(),
@@ -144,12 +148,14 @@ def build_api_runtime_singletons(
             login_password_pool=login_password_pool,
             skill_import_pool=skill_import_pool,
             file_content_pool=file_content_pool,
+            file_content_verifications=build_file_content_verification_cache(),
             login_password_service=PasswordService(
                 PasswordServiceDependencies(
                     pool=login_password_pool,
                     password_context=PasswordContext(),
                 ),
             ),
+            user_workspace_locks=TTLAsyncLockRegistry[int](TTLAsyncLockRegistryDependencies()),
             prompts_update_locks=TTLAsyncLockRegistry[int](
                 TTLAsyncLockRegistryDependencies(
                     ttl_seconds=1800.0,
@@ -187,6 +193,8 @@ def build_api_runtime_singletons(
             attachment_parse_tasks=AttachmentParseTaskRegistry(
                 AttachmentParseTaskRegistryDependencies(
                     task_spawner=spawn_attachment_parse_task,
+                    cancellation_binder=cancellation_binder,
+                    finalizer_tracker=finalizer_tracker,
                 ),
             ),
         )

@@ -3,13 +3,15 @@
 
 import { i18n } from '@core/i18n/index.ts';
 import { errorHandler } from '@core/errorHandler.ts';
+import { ensureError } from '@core/errors/coerce.ts';
 import { createModalElementResolver } from '@core/modals/modalElementResolver.ts';
 import { requireModalPresenter } from '@core/modals/modalPresenter.ts';
 import { modalUiSelector } from '@core/modals/uiIds.ts';
+import { resolveHandledOperationCause } from '@core/operationErrorNotifier.ts';
 import { SETTINGS_MCP_SERVER_MODAL_ID } from '@features/settings/mcp/constants.ts';
 import { performMcpServerModalSave } from '@features/settings/mcp/effects.ts';
 import { syncMcpFormDefaultsToCurrent } from '@features/settings/mcp/mcpFormDefaultsSyncController.ts';
-import { parseMcpOauthStartResult, resolveMcpOauthFailureMessage } from '@features/settings/mcp/mcpOauthState.ts';
+import { resolveMcpOauthFailureMessage } from '@features/settings/mcp/mcpOauthState.ts';
 import { hasMcpServerFormPendingChanges, isMcpServerFormPendingChangesValid } from '@features/settings/mcp/mcpServerFormPendingController.ts';
 import { resolveRequiredMcpServerFormFields, type McpServerFormHost } from '@features/settings/mcp/mcpServerFormSnapshot.ts';
 import { MCP_SERVER_MODAL_DRAFT_ID, openMcpServerModal } from '@features/settings/mcp/mcpServerModal.ts';
@@ -20,10 +22,6 @@ interface McpServersDependencies {
     host: McpServersHost;
     reload: () => Promise<boolean>;
 }
-
-type McpServerSaveOptions = {
-    reloadAfterSave?: boolean | undefined;
-};
 
 class McpServersManager {
     readonly #host: McpServersHost;
@@ -55,11 +53,10 @@ class McpServersManager {
         return this.isPendingChangesValid();
     }
 
-    async saveServer(options: McpServerSaveOptions = {}): Promise<boolean> {
-        let shouldReload = false;
-        await this.#host.execution.runWithBoundary('settings:saveMcpServer', async () => {
+    async saveServer(): Promise<{ completed: boolean; shouldReload: boolean }> {
+        return this.#host.execution.runWithBoundary('settings:saveMcpServer', async () => {
             if (!this.#hasPendingSession()) {
-                return;
+                return { completed: false, shouldReload: false };
             }
 
             const modal = this.#host.view.pageDom.optional(`#${SETTINGS_MCP_SERVER_MODAL_ID}`);
@@ -94,7 +91,7 @@ class McpServersManager {
                     oauthManualSection: this.#host.view.pageDom.requireHTMLElement(modalUiSelector(SETTINGS_MCP_SERVER_MODAL_ID, 'oauth-manual-client'), modal),
                     oauthClientIdInput: requireOAuthClientIdInput()
                 },
-                { reloadAfterSave: options.reloadAfterSave }
+                { reloadAfterSave: false }
             );
 
             if (result.persistedServer) {
@@ -109,9 +106,8 @@ class McpServersManager {
             if (result.shouldClose) {
                 requireModalPresenter().close(SETTINGS_MCP_SERVER_MODAL_ID, { force: true });
             }
-            shouldReload = shouldReload || result.shouldReload;
+            return { completed: result.shouldClose, shouldReload: result.shouldReload };
         });
-        return shouldReload;
     }
 
     async openCreateModal(): Promise<void> {
@@ -162,9 +158,10 @@ class McpServersManager {
             {
                 title: i18n.t('settings.mcp.confirmClearAuthorization.title'),
                 message: i18n.t('settings.mcp.confirmClearAuthorization.message'),
+                irreversible: true,
                 confirmText: i18n.t('settings.mcp.servers.actions.clearAuth'),
                 cancelText: i18n.t('common.cancel'),
-                variant: 'danger'
+                variant: 'delete'
             },
             () => this.#host.services.api.mcp.oauth.clear(serverId),
             i18n.t('settings.mcp.notifications.oauthCleared'),
@@ -181,9 +178,10 @@ class McpServersManager {
             {
                 title: i18n.t('settings.mcp.confirmDeleteServer.title'),
                 message: i18n.t('settings.mcp.confirmDeleteServer.message'),
+                irreversible: true,
                 confirmText: i18n.t('settings.mcp.servers.actions.delete'),
                 cancelText: i18n.t('common.cancel'),
-                variant: 'danger'
+                variant: 'delete'
             },
             () => this.#host.services.api.mcp.servers.delete(serverId),
             i18n.t('settings.mcp.notifications.serverDeleteSuccess'),
@@ -195,17 +193,16 @@ class McpServersManager {
     }
 
     async #startOauth(serverId: string): Promise<'completed' | 'manual_required'> {
-        const resultRaw = await this.#host.services.api.mcp.oauth.start(serverId);
-        const result = parseMcpOauthStartResult(resultRaw);
-        if (result.kind === 'not_required') {
-            this.#host.execution.feedback.show(i18n.t('settings.mcp.notifications.oauthNotRequired'), 'info');
-            return 'completed';
-        }
-        if (result.kind === 'manual_required') {
-            this.#host.execution.feedback.show(i18n.t('settings.mcp.notifications.oauthManualRequired'), 'warning');
-            return 'manual_required';
-        }
-        if (result.kind === 'redirect') {
+        try {
+            const result = await this.#host.services.api.mcp.oauth.start(serverId);
+            if (result.status === 'not_required') {
+                this.#host.execution.feedback.show(i18n.t('settings.mcp.notifications.oauthNotRequired'), 'info');
+                return 'completed';
+            }
+            if (result.status === 'manual_required') {
+                this.#host.execution.feedback.show(i18n.t('settings.mcp.notifications.oauthManualRequired'), 'warning');
+                return 'manual_required';
+            }
             const payload = await openOauthPopupAndWait({
                 redirectUrl: result.redirectUrl,
                 pollStatus: async () => (await this.#host.services.api.mcp.oauth.status(serverId)).oauthStatus,
@@ -215,15 +212,14 @@ class McpServersManager {
             });
             if (payload.ok) {
                 this.#host.execution.feedback.show(i18n.t('settings.mcp.notifications.oauthAuthorized'), 'success');
-                return 'completed';
+            } else {
+                this.#host.execution.feedback.show(resolveMcpOauthFailureMessage(payload.oauthStatus), 'error');
             }
-            this.#host.execution.feedback.show(resolveMcpOauthFailureMessage(payload.oauthStatus), 'error');
-            return 'completed';
+        } catch (error) {
+            const runtimeError = ensureError(error);
+            errorHandler.warn('McpServersManager', 'MCP OAuth authorization failed', runtimeError);
+            this.#host.execution.feedback.show(resolveHandledOperationCause(runtimeError) ?? i18n.t('settings.mcp.notifications.oauthFailed'), 'error');
         }
-        if (result.diagnostic) {
-            errorHandler.warn('McpServersManager', 'MCP OAuth start was rejected', { diagnostic: result.diagnostic });
-        }
-        this.#host.execution.feedback.show(i18n.t('settings.mcp.notifications.oauthFailed'), 'error');
         return 'completed';
     }
 

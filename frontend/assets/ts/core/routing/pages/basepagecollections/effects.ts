@@ -1,6 +1,8 @@
 /* SoAI - Shared routing base page collections effects [frontend/assets/ts/core/routing/pages/basepagecollections/effects.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setCollectionEmptyStateVisibility } from '@core/ui/collectionFeedback.ts';
+
 import { errorHandler } from '@core/errorHandler.ts';
 import { CSS_CLASSES } from '@core/cssConstants.ts';
 import { CollectionView, type CollectionViewOptions } from '@core/data/collectionview/service.ts';
@@ -15,6 +17,9 @@ import { createRenderItemFactory, getCollectionFilter, getCollectionSorter } fro
 import { disposeCollectionView, getCollectionRuntime } from '@core/routing/pages/basepagecollections/dom.ts';
 import type { PageCollectionBehavior, PageCollectionsDependencies } from '@core/routing/pages/basepagecollections/contracts.ts';
 import { getCollectionKey } from '@core/routing/pages/basepagecollections/actions.ts';
+import { runWithAbortSignalScope, throwIfAborted } from '@core/errors/abort.ts';
+import { LifecycleCancellationError } from '@core/errors/lifecycleCancellation.ts';
+import { waitForWebSocketConnection } from '@core/websocketclient/service.ts';
 
 const initializeStandardCollection = (dependencies: PageCollectionsDependencies, behavior: PageCollectionBehavior, state: BasePageCollectionsState, config: CollectionConfigurationOptions): void => {
     if (!config.collectionKey) {
@@ -51,6 +56,8 @@ const initializeStandardCollection = (dependencies: PageCollectionsDependencies,
               }
             : normalizeItemId,
         presentationFingerprint: isFunction(presentationFingerprint) ? presentationFingerprint : undefined,
+        projectItems: behavior.projectCollectionItems,
+        presentationKey: behavior.resolvePresentationKey,
         renderItem: (item: ResourceItem, _id: string): HTMLElement => renderItem(item),
         loadingLabel: config.loadingLabel,
         resolveItemIdentifier: config.resolveItemIdentifier,
@@ -72,12 +79,27 @@ const initializeStandardCollection = (dependencies: PageCollectionsDependencies,
     state.collection = state.collectionView.getCollectionRuntime();
 };
 
-const ensureCollectionStream = async (dependencies: PageCollectionsDependencies, state: BasePageCollectionsState, options: EnsureCollectionStreamOptions = {}): Promise<string> => {
+const ensureCollectionStream = async (dependencies: Pick<PageCollectionsDependencies, 'streaming' | 'pageLifecycle'>, state: BasePageCollectionsState, options: EnsureCollectionStreamOptions = {}): Promise<string> => {
     const collectionKey = options.collectionKey ? String(options.collectionKey).trim() : getCollectionKey(state);
-    const resources = options.streamManager ?? dependencies.streaming.runtime().resources;
-    await dependencies.streaming.ensureReady(resources, options.allowDiscovery !== false, options.signal);
-    await resources.ensureResourceStarted(collectionKey, { signal: options.signal });
-    return collectionKey;
+    return runWithAbortSignalScope([dependencies.pageLifecycle.signal(), options.signal], async (signal) => {
+        throwIfAborted(signal);
+        const resources = options.streamManager ?? dependencies.streaming.runtime().resources;
+        await dependencies.streaming.ensureReady(resources, options.allowDiscovery !== false, signal);
+        throwIfAborted(signal);
+        try {
+            await resources.ensureResourceStarted(collectionKey, { signal });
+        } catch (error) {
+            throwIfAborted(signal);
+            if (!(error instanceof LifecycleCancellationError) || (error.reason !== 'resource-disconnected' && error.reason !== 'transport-replaced')) {
+                throw error;
+            }
+            await waitForWebSocketConnection(undefined, { signal });
+            throwIfAborted(signal);
+            await resources.ensureResourceStarted(collectionKey, { signal });
+        }
+        throwIfAborted(signal);
+        return collectionKey;
+    });
 };
 
 const toggleEmptyState = (dependencies: PageCollectionsDependencies, state: BasePageCollectionsState, showEmpty: boolean): void => {
@@ -86,7 +108,7 @@ const toggleEmptyState = (dependencies: PageCollectionsDependencies, state: Base
     const emptyElement = dependencies.pageDom.get(config.emptyStateId);
     const gridElement = dependencies.pageDom.get(config.gridId);
     if (!emptyElement || !gridElement) return;
-    dependencies.pageDom.toggleClass(emptyElement, CSS_CLASSES.HIDDEN, !showEmpty);
+    setCollectionEmptyStateVisibility(emptyElement, showEmpty);
     dependencies.pageDom.toggleClass(gridElement, CSS_CLASSES.HIDDEN, showEmpty);
     dependencies.pageDom.flush();
 };

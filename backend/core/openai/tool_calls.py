@@ -22,10 +22,15 @@ if TYPE_CHECKING:
 
 __all__ = (
     "extract_tool_calls_from_payload",
+    "is_incomplete_tool_call_finish_reason",
     "normalize_tool_calls",
     "normalize_tool_calls_preserving_chronology",
     "resolve_normalized_tool_calls",
 )
+
+
+def is_incomplete_tool_call_finish_reason(finish_reason: str | None) -> bool:
+    return finish_reason in ("length", "content_filter")
 
 
 def _resolve_payload_tool_calls(message: JSONDict) -> list[JSONDict]:

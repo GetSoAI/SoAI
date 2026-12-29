@@ -13,6 +13,7 @@ from mcp.server.internal_protocols import (
 )
 
 if TYPE_CHECKING:
+    from core.state.access import AccessAction
     from core.types.json import JSONDict
 
 __all__ = (
@@ -33,6 +34,8 @@ async def handle_mcp_request_method(
     client_id: str,
     session_id: str | None = None,
     protocol_version: str | None = None,
+    *,
+    credential_actions: frozenset[AccessAction] = frozenset(),
 ) -> JSONDict:
     normalized_client_id = client_id.strip()
     resolved_client_id = normalized_client_id or client_id
@@ -43,4 +46,5 @@ async def handle_mcp_request_method(
         resolved_client_id,
         session_id,
         protocol_version,
+        credential_actions=credential_actions,
     )

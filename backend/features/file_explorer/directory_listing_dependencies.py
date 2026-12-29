@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from core.concurrency.bounded_blocking import BoundedBlockingPool
 from core.concurrency.path_tree_lock import AsyncPathTreeLock
 from core.config.protocols import ConfigProtocol
 from core.di.validation import require_dependencies
@@ -61,6 +62,8 @@ class DirectoryListingBuilderDependencies:
     mutation_locks: AsyncPathTreeLock
     registry: DirectoryListingRegistryProtocol
     task_registry: TaskRegistryProtocol
+    protected_paths: tuple[str, ...]
+    pool: BoundedBlockingPool | None = None
 
     def __post_init__(self) -> None:
         require_dependencies(
@@ -70,4 +73,5 @@ class DirectoryListingBuilderDependencies:
             mutation_locks=self.mutation_locks,
             registry=self.registry,
             task_registry=self.task_registry,
+            protected_paths=self.protected_paths,
         )

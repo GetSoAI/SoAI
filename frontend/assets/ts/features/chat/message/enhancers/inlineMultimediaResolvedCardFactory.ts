@@ -4,6 +4,7 @@
 import { i18n } from '@core/i18n/index.ts';
 import type { ContentPreviewSourceReference } from '@core/ui/modals/contentpreview/types.ts';
 import { createAudioCard, createImageCard, createVideoCard } from '@features/chat/message/enhancers/inlineMultimediaCardsMedia.ts';
+import { canPreviewPdfInContentPreview } from '@core/ui/modals/contentpreview/pdfPreview.ts';
 import { createDocumentCard, createFileCard, createFolderCard, type InlineMediaFolderPreview } from '@features/chat/message/enhancers/inlineMultimediaCardsFiles.ts';
 import { createTextCard } from '@features/chat/message/enhancers/inlineMultimediaCardsText.ts';
 import { createErrorCard } from '@features/chat/message/enhancers/inlineMultimediaCardsStatus.ts';
@@ -23,7 +24,7 @@ type ResolvedInlineMediaPreviewArguments = {
     previewUrl: string | null;
     mimeType: string | null;
     size: number | null;
-    textPreviewContent: string | null;
+    textPreviewContent: { content: string; encoding: string; truncated: boolean } | null;
     folderPreview: InlineMediaFolderPreview | null;
 };
 
@@ -33,10 +34,6 @@ type ResolvedInlineMediaMetadata = {
     previewUrl: string;
     contentType: string;
     size: number;
-};
-
-const normalizeTextPreviewContent = (content: string): string => {
-    return content.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
 };
 
 const resolveMetadataContractFailureCard = (inputArguments: ResolvedInlineMediaPreviewArguments): HTMLElement => {
@@ -123,9 +120,11 @@ const createResolvedInlineMediaReplacementCard = (inputArguments: ResolvedInline
         if (content === null) {
             return resolveMetadataContractFailureCard(inputArguments);
         }
-        const modalContent = normalizeTextPreviewContent(content);
+        const modalContent = content.content;
         const action: InlineMediaOpenAction = createInlineMediaTextOpenAction({
             textContent: modalContent,
+            encoding: content.encoding,
+            truncated: content.truncated,
             openSourceUrl: openExplorerHref,
             title,
             contentType: inputArguments.mimeType,
@@ -153,6 +152,7 @@ const createResolvedInlineMediaReplacementCard = (inputArguments: ResolvedInline
 
     if (type === 'document') {
         return createDocumentCard(inputArguments.doc, {
+            previewPath: canPreviewPdfInContentPreview(inputArguments.mimeType) ? inputArguments.sourcePath : null,
             title,
             referenceText,
             referenceHref: openExplorerHref,

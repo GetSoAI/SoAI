@@ -50,6 +50,7 @@ const createOwnerReconnectSync = (inputArguments: { apiClient: ChatStreamApiClie
         if (inputArguments.apiClient === null || hydrationSession === null || disposed || !inputArguments.hasSharedStreamState()) {
             return;
         }
+        const recoveryGeneration = inputArguments.session.assistantMessage.streamWaitTimingRecovery;
         while (!disposed && inputArguments.session.active) {
             const hydrationResult = await hydrationSession.request(0);
             if (disposed) {
@@ -71,6 +72,7 @@ const createOwnerReconnectSync = (inputArguments: { apiClient: ChatStreamApiClie
                         notifyUser: false
                     });
                     inputArguments.session.active = false;
+                    inputArguments.runtime.activityChanged?.();
                     inputArguments.releaseOwnerHandlers();
                     try {
                         if (inputArguments.syncActiveStatusAfterOwnerRelease !== null) {
@@ -82,6 +84,9 @@ const createOwnerReconnectSync = (inputArguments: { apiClient: ChatStreamApiClie
                     return;
                 }
                 inputArguments.session.countsAsStreaming = true;
+                if (hydrationResult.status === 'hydrated' && inputArguments.session.assistantMessage.streamWaitTimingRecovery === recoveryGeneration) {
+                    delete inputArguments.session.assistantMessage.streamWaitTimingRecovery;
+                }
                 inputArguments.runtime.notify(inputArguments.session, { type: 'replay' });
                 if (hydrationResult.status === 'recoverable') {
                     continue;

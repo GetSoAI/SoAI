@@ -98,14 +98,16 @@ const renderMessageActionButtons = (context: MessageActionButtonRenderContext, d
     return parts.join('');
 };
 
+const userCopyAction = (): MessageActionButtonDefinition => ({
+    action: 'copy',
+    className: 'message-action ui-icon-button ui-icon-button-small copy-message-btn',
+    iconName: 'copy',
+    label: i18n.t('chat.message.actions.copy')
+});
+
 const resolveUserActionDefinitions = (): MessageActionButtonDefinition[] => {
     return [
-        {
-            action: 'copy',
-            className: 'message-action ui-icon-button ui-icon-button-small copy-message-btn',
-            iconName: 'copy',
-            label: i18n.t('chat.message.actions.copy')
-        },
+        userCopyAction(),
         {
             action: 'edit',
             className: 'message-action ui-icon-button ui-icon-button-small ui-variant-warning edit-message-btn',
@@ -138,7 +140,7 @@ const resolveAssistantActionDefinitions = (inputArguments: AssistantActionDefini
         {
             action: 'info',
             className: 'message-action ui-icon-button ui-icon-button-small ui-variant-neutral info-message-btn',
-            iconName: 'info',
+            iconName: 'message-info',
             label: inputArguments.infoLabel,
             title: inputArguments.infoTooltipText
         },
@@ -174,5 +176,5 @@ const resolveCompactionBoundaryActionDefinitions = (inputArguments: CompactionBo
     ];
 };
 
-export { renderMessageActionButton, renderMessageActionButtons, renderMessageIcon, resolveAssistantActionDefinitions, resolveCompactionBoundaryActionDefinitions, resolveUserActionDefinitions };
+export { userCopyAction, renderMessageActionButton, renderMessageActionButtons, renderMessageIcon, resolveAssistantActionDefinitions, resolveCompactionBoundaryActionDefinitions, resolveUserActionDefinitions };
 export type { AssistantActionDefinitionArguments, CompactionBoundaryActionDefinitionArguments, MessageActionButtonDefinition, MessageActionButtonRenderContext };

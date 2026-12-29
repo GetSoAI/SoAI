@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { daysToMs } from '@core/time/durations.ts';
-import { parseLocalDateTimeParts } from '@core/time/localDateTime.ts';
+
+export type FirstDayOfWeek = 'auto' | 'monday' | 'sunday' | 'saturday';
+export const DEFAULT_FIRST_DAY_OF_WEEK: FirstDayOfWeek = 'auto';
+export const isFirstDayOfWeek = <Value>(value: Value): value is Value & FirstDayOfWeek => value === 'auto' || value === 'monday' || value === 'sunday' || value === 'saturday';
 
 const DAY_MS = daysToMs(1);
 
@@ -22,18 +25,6 @@ const toStartLocal = (date: Date): string => {
     const hour = pad2(date.getHours());
     const minute = pad2(date.getMinutes());
     return `${year}-${month}-${day}T${hour}:${minute}`;
-};
-
-const parseStartLocalToDate = (value: string): Date | null => {
-    const parts = parseLocalDateTimeParts(value);
-    if (!parts) {
-        return null;
-    }
-    const date = createLocalDate(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
-    if (date.getFullYear() !== parts.year || date.getMonth() !== parts.month - 1 || date.getDate() !== parts.day || date.getHours() !== parts.hour || date.getMinutes() !== parts.minute) {
-        return null;
-    }
-    return Number.isFinite(date.getTime()) ? date : null;
 };
 
 const toIsoDate = (date: Date): string => {
@@ -115,14 +106,19 @@ const resolveLocalCalendarBucket = (date: Date, now: Date, options: { futureAsTo
     };
 };
 
-const resolveWeekStartsOnSunday = (locale: string): boolean => {
+export type WeekStart = 0 | 1 | 6;
+
+const resolveWeekStart = (preference: FirstDayOfWeek, locale: string): WeekStart => {
+    if (preference === 'saturday') return 6;
+    if (preference === 'monday') return 1;
+    if (preference === 'sunday') return 0;
     const normalized = locale.trim().toLowerCase();
-    return normalized === 'en-us' || normalized.startsWith('en-us-');
+    return normalized === 'en-us' || normalized.startsWith('en-us-') ? 0 : 1;
 };
 
-const startOfWeek = (date: Date, weekStartsOnSunday: boolean): Date => {
+const startOfWeek = (date: Date, firstDay: WeekStart): Date => {
     const dayIndex = date.getDay();
-    const delta = weekStartsOnSunday ? -dayIndex : -((dayIndex + 6) % 7);
+    const delta = -((dayIndex - firstDay + 7) % 7);
     const nextDate = startOfDay(date);
     nextDate.setDate(nextDate.getDate() + delta);
     return nextDate;
@@ -134,14 +130,14 @@ const addDays = (date: Date, days: number): Date => {
     return nextDate;
 };
 
-const buildMonthGrid = (focus: Date, weekStartsOnSunday: boolean): Date[] => {
+const buildMonthGrid = (focus: Date, firstDay: WeekStart): Date[] => {
     const firstOfMonth = new Date(focus.getFullYear(), focus.getMonth(), 1, 0, 0, 0, 0);
-    const gridStart = startOfWeek(firstOfMonth, weekStartsOnSunday);
+    const gridStart = startOfWeek(firstOfMonth, firstDay);
     return Array.from({ length: 42 }).map((_unusedValue, index) => addDays(gridStart, index));
 };
 
-const buildWeekDays = (focus: Date, weekStartsOnSunday: boolean): Date[] => {
-    const weekStart = startOfWeek(focus, weekStartsOnSunday);
+const buildWeekDays = (focus: Date, firstDay: WeekStart): Date[] => {
+    const weekStart = startOfWeek(focus, firstDay);
     return Array.from({ length: 7 }).map((_unusedValue, index) => addDays(weekStart, index));
 };
 
@@ -154,19 +150,18 @@ const getIsoWeekNumber = (date: Date): number => {
     return Math.ceil(diffDays / 7);
 };
 
-const getLocalWeekNumber = (date: Date, weekStartsOnSunday: boolean): number => {
+const getLocalWeekNumber = (date: Date, firstDay: WeekStart): number => {
     const anchor = startOfDay(date);
     const yearStart = startOfDay(new Date(anchor.getFullYear(), 0, 1));
-    const yearWeekStart = startOfWeek(yearStart, weekStartsOnSunday);
-    const anchorWeekStart = startOfWeek(anchor, weekStartsOnSunday);
-    const diff = anchorWeekStart.getTime() - yearWeekStart.getTime();
-    const diffWeeks = Math.floor(diff / daysToMs(7));
+    const yearWeekStart = startOfWeek(yearStart, firstDay);
+    const anchorWeekStart = startOfWeek(anchor, firstDay);
+    const diff = resolveCalendarDayIndex(anchorWeekStart) - resolveCalendarDayIndex(yearWeekStart);
+    const diffWeeks = Math.floor(diff / 7);
     return diffWeeks + 1;
 };
 
-const getWeekNumberForWindow = (weekStart: Date, weekStartsOnSunday: boolean, numbering: 'iso' | 'local'): number => {
-    const anchor = numbering === 'iso' && weekStartsOnSunday ? addDays(weekStart, 1) : weekStart;
-    return numbering === 'iso' ? getIsoWeekNumber(anchor) : getLocalWeekNumber(anchor, weekStartsOnSunday);
+const getWeekNumberForWindow = (weekStart: Date, firstDay: WeekStart, numbering: 'iso' | 'local'): number => {
+    return numbering === 'iso' ? getIsoWeekNumber(addDays(weekStart, (8 - firstDay) % 7)) : getLocalWeekNumber(weekStart, firstDay);
 };
 
 type FilenameTimestampPrecision = 'milliseconds' | 'seconds';
@@ -176,5 +171,5 @@ const formatIsoTimestampForFilename = (date: Date = new Date(), precision: Filen
     return iso.replace(/[:.]/g, '-');
 };
 
-export { addDays, buildMonthGrid, buildWeekDays, formatIsoTimestampForFilename, getIsoWeekNumber, getLocalWeekNumber, getWeekNumberForWindow, isSameDay, pad2, parseIsoDateToUtcMs, parseStartLocalToDate, requireIsoDateToUtcMs, resolveLocalCalendarBucket, resolveWeekStartsOnSunday, startOfDay, startOfWeek, toIsoDate, toStartLocal };
+export { addDays, buildMonthGrid, buildWeekDays, formatIsoTimestampForFilename, getIsoWeekNumber, getLocalWeekNumber, getWeekNumberForWindow, isSameDay, pad2, parseIsoDateToUtcMs, requireIsoDateToUtcMs, resolveLocalCalendarBucket, resolveWeekStart, startOfDay, startOfWeek, toIsoDate, toStartLocal };
 export type { FilenameTimestampPrecision, LocalCalendarBucket, LocalCalendarBucketType };

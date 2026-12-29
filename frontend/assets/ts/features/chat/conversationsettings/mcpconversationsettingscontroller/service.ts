@@ -4,13 +4,15 @@
 import { SequenceToken } from '@core/concurrency/sequenceToken.ts';
 import { clearMcpToolChangeSurfaces, normalizeMcpConfigValues } from '@core/mcp/toolChangeSurfaces.ts';
 import { applyMcpToolGroupToggle } from '@core/mcp/toolGroupToggle.ts';
+import { selectMcpToolMode } from '@core/mcp/toolModeRendering.ts';
+import { isMcpToolMode } from '@core/mcp/toolModeSelection.ts';
 import { filterMcpToolGroupTools } from '@core/mcp/toolSearchFilter.ts';
-import { buildMcpToggleSwitch, openDefaultToolsModal, readExpandedToolGroupIds, updateToggleState } from '@features/chat/conversationsettings/mcpconversationsettingscontroller/dom.ts';
+import { buildMcpToggleSwitch, openDefaultToolsModal, readExpandedToolGroupIds, requireDefaultToolsModalElement, requireModalElement, updateToggleState } from '@features/chat/conversationsettings/mcpconversationsettingscontroller/dom.ts';
 import { bindMcpConversationSettingsEvents } from '@features/chat/conversationsettings/mcpconversationsettingscontroller/events.ts';
 import { applyMcpLoadResult, syncMcpChangeSurfaces } from '@features/chat/conversationsettings/mcpconversationsettingscontroller/effects.ts';
-import { applyDefaultToolsToggleChange, applyToolModeReset, applyToolModeTabChange, hasMcpConfigChanges, resolveInitialToolTab, resolveMcpConfigSnapshot } from '@features/chat/conversationsettings/mcpconversationsettingscontroller/actions.ts';
+import { applyDefaultToolsToggleChange, applyToolModeReset, hasMcpConfigChanges, resolveInitialToolTab, resolveMcpConfigSnapshot } from '@features/chat/conversationsettings/mcpconversationsettingscontroller/actions.ts';
 import { applyServerToolAvailability, readMcpFormValues, readServerConfigMap } from '@features/chat/conversationsettings/mcpconversationsettingscontroller/state.ts';
-import { renderConfig, renderDefaultToolsModal, renderDefaultToolsSummary, resetMcpUi } from '@features/chat/conversationsettings/mcpconversationsettingscontroller/view.ts';
+import { renderConfig, renderDefaultToolsModal, renderDefaultToolsSummary, resetMcpUi, syncResetButtons } from '@features/chat/conversationsettings/mcpconversationsettingscontroller/view.ts';
 import type { McpConversationSettingsControllerDependencies } from '@features/chat/conversationsettings/mcpconversationsettingscontroller/types.ts';
 import type { McpConfig, McpFormValues, McpTool, McpToolMode } from '@features/chat/conversationsettings/settingsModels.ts';
 import type { ConversationMcpConfigResponse, ConversationMcpToolCatalogResponse } from '@core/api/contracts/webuiChatOperationContracts.ts';
@@ -62,20 +64,15 @@ class McpConversationSettingsController {
                     updateToggleState(toggleElement);
                     this.#updateApplyState();
                 },
-                onToolModeTabClick: (tabElement) =>
-                    applyToolModeTabChange({
-                        host: this.#dependencies.host,
-                        tabElement,
-                        activeToolTab: this.#activeToolTab,
-                        setActiveToolTab: (mode: McpToolMode) => {
-                            this.#activeToolTab = mode;
-                        },
-                        readMcpConfig: () => this.#dependencies.readMcpConfig(),
-                        readFormValues: () => this.#readFormValues(),
-                        renderConfig: (config: McpConfig) => this.#renderConfig(config),
-                        handleDefaultToolsModalOpen: () => this.handleDefaultToolsModalOpen(),
-                        updateApplyState: () => this.#updateApplyState()
-                    }),
+                onToolModeTabClick: (tabElement) => {
+                    const mode = tabElement.dataset['segmentedValue'] ?? null;
+                    if (!isMcpToolMode(mode) || mode === this.#activeToolTab) return;
+                    selectMcpToolMode(requireModalElement(modal, '.mcp-tools-list'), mode);
+                    selectMcpToolMode(requireDefaultToolsModalElement(defaultToolsModal, '.mcp-tools-list'), mode);
+                    this.#activeToolTab = mode;
+                    syncResetButtons(host, modal, defaultToolsModal, mode, this.#dependencies.readMcpCanonicalToolDefaults() !== null);
+                    this.#renderSummary();
+                },
                 onToolGroupToggleClick: (toggleElement) => {
                     const result = applyMcpToolGroupToggle(toggleElement);
                     if (result.expanded) {

@@ -11,6 +11,7 @@ from app.internal_protocols import LifecycleCoordinatorProtocol
 from app.updater.release_fetch import fetch_latest_release_async
 from app.updater.release_history import fetch_release_history_async
 from core.concurrency.bounded_blocking import (
+    BoundedBlockingPool,
     BoundedThreadPoolConfig,
     create_bounded_thread_pool,
     create_bounded_thread_pool_from_env,
@@ -70,6 +71,7 @@ from plugins.discovery_ownership import (
 )
 from plugins.lifecycle import PluginLifecycle
 from plugins.lifecycle_dependencies import PluginLifecycleDependencies
+from plugins.manager.built_in_speech_runtime import BuiltInSpeechRuntime
 from plugins.manager.dependencies import (
     PluginManagerCoreDependencies,
     PluginManagerDatabaseDependencies,
@@ -100,6 +102,7 @@ LOGGER_NAME_PLUGIN_MANAGER = "SoAI.app.composition.plugin_manager"
 
 async def build_plugin_manager(
     *,
+    speech_pool: BoundedBlockingPool,
     config: ConfigProtocol,
     files: FilesProtocol,
     routing_config: RoutingConfig,
@@ -169,6 +172,7 @@ async def build_plugin_manager(
         ),
     )
     plugin_manager_dependencies = PluginManagerDependencies(
+        built_in_speech=BuiltInSpeechRuntime(speech_pool),
         core=PluginManagerCoreDependencies(
             config=config,
             files=files,
@@ -227,6 +231,12 @@ async def build_plugin_manager(
             ),
             environment_manager=plugin_worker_support.environment_manager,
             ipc_encoding_pool=ipc_encoding_pool,
+            backend_license_pool=create_bounded_thread_pool(
+                label="plugin-backend-license",
+                thread_name_prefix="soai-backend-license",
+                max_workers=1,
+                max_in_flight=2,
+            ),
             logo_preparation_pool=create_bounded_thread_pool(
                 label="plugin-artwork",
                 thread_name_prefix="soai-plugin-artwork",

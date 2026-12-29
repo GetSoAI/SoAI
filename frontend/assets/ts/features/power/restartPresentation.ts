@@ -1,6 +1,7 @@
 /* SoAI - Power restart notice projection [frontend/assets/ts/features/power/restartPresentation.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { updateCallout } from '@core/ui/callout.ts';
 import { dom } from '@core/dom/dom.ts';
 import { requireRootHTMLElement, resolveButtonList } from '@core/dom/typedElementResolver.ts';
 import { i18n } from '@core/i18n/index.ts';
@@ -32,9 +33,11 @@ const bindPowerModeRestartIndicator = (modal: HTMLElement, signal: AbortSignal):
             if (targeted) button.setAttribute('aria-describedby', notice.id);
             else button.removeAttribute('aria-describedby');
         }
-        dom.setText(text, message);
-        setTooltipText(notice, message);
-        notice.classList.toggle('u-hidden', target === null);
+        updateCallout(notice, target !== null, () => {
+            dom.setText(text, message);
+            setTooltipText(notice, message);
+            notice.classList.toggle('u-hidden', target === null);
+        });
     };
     const unsubscribe = subscribeRestartState(apply);
     signal.addEventListener('abort', unsubscribe, { once: true });

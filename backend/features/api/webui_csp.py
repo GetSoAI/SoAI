@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import os
+from re import fullmatch
 from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers
@@ -10,33 +12,76 @@ from starlette.types import Scope
 
 from core.bootstrap.discovery_ports import DISCOVERY_PORTS
 from core.network.urls import format_host_for_url
+from core.serialization.base64_values import encode_base64_ascii
+from core.system_api.route_paths import SOAI_FILE_EXPLORER_PREFIX, SOAI_WEBUI_PREFIX
 
-__all__ = ("build_webui_content_security_policy",)
-
-WEBUI_CSP_STATIC_DIRECTIVES: tuple[str, ...] = (
-    "default-src 'self'",
-    "base-uri 'self'",
-    "frame-ancestors 'none'",
-    "frame-src https://www.youtube-nocookie.com",
-    "form-action 'self'",
-    "script-src 'self'",
-    "style-src-attr 'unsafe-inline'",
-    "img-src 'self' data: blob:",
-    "font-src 'self' data:",
-    "media-src 'self' blob:",
-    "object-src 'none'",
-    "worker-src 'self' blob:",
-    "manifest-src 'self'",
+__all__ = (
+    "build_oauth_popup_content_security_policy",
+    "build_webui_content_security_policy",
+    "generate_csp_nonce",
 )
+
+
+def generate_csp_nonce() -> str:
+    return encode_base64_ascii(os.urandom(16))
+
+
+def build_oauth_popup_content_security_policy(nonce: str) -> str:
+    return "; ".join(
+        (
+            "default-src 'none'",
+            "base-uri 'none'",
+            "form-action 'none'",
+            "frame-ancestors 'none'",
+            f"script-src 'nonce-{nonce}'",
+        ),
+    )
 
 
 def build_webui_content_security_policy(nonce: str, scope: Scope | None) -> str:
     directives = [
-        *WEBUI_CSP_STATIC_DIRECTIVES,
+        "default-src 'self'",
+        "base-uri 'self'",
+        "frame-ancestors 'none'",
+        _build_frame_src_directive(scope),
+        "form-action 'self'",
+        "script-src 'self'",
+        "style-src-attr 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "font-src 'self' data:",
+        "media-src 'self' blob:",
+        "object-src 'none'",
+        "worker-src 'self' blob:",
+        "manifest-src 'self'",
         f"style-src 'self' blob: 'nonce-{nonce}'",
         _build_connect_src_directive(scope),
     ]
     return "; ".join(directives)
+
+
+def _build_frame_src_directive(scope: Scope | None) -> str:
+    directive = "frame-src https://www.youtube-nocookie.com"
+    authority = _resolve_host_header(scope, require_single=True)
+    if authority is None or not fullmatch(r"[a-zA-Z0-9.-]+(?::[0-9]+)?", authority):
+        return directive
+    host = _normalize_csp_host(authority)
+    if (
+        host is None
+        or len(host) > 253
+        or any(
+            not label or len(label) > 63 or label.startswith("-") or label.endswith("-")
+            for label in host.split(".")
+        )
+    ):
+        return directive
+    port = urlsplit(f"//{authority}").port
+    origin = f"{_resolve_scope_scheme(scope)}://{host}"
+    if port is not None:
+        origin += f":{port}"
+    return (
+        f"{directive} {origin}{SOAI_FILE_EXPLORER_PREFIX}/preview"
+        f" {origin}{SOAI_WEBUI_PREFIX}/conversations/"
+    )
 
 
 def _build_connect_src_directive(scope: Scope | None) -> str:
@@ -68,13 +113,15 @@ def _resolve_scope_hostname(scope: Scope | None) -> str | None:
     return None
 
 
-def _resolve_host_header(scope: Scope | None) -> str | None:
+def _resolve_host_header(scope: Scope | None, *, require_single: bool = False) -> str | None:
     if scope is None:
         return None
-    host_header = Headers(scope=scope).get("host")
-    if host_header is None:
+    hosts = Headers(scope=scope).getlist("host")
+    if not hosts or (require_single and len(hosts) != 1):
         return None
-    normalized = host_header.strip()
+    if require_single:
+        return hosts[0]
+    normalized = hosts[0].strip()
     return normalized or None
 
 

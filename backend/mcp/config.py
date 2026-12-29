@@ -12,13 +12,18 @@ from core.config.protocols import ConfigProtocol
 from core.errors.exceptions import ValidationError
 from core.validation.boolean_coercion import coerce_bool
 from core.validation.integers import is_strict_int
-from mcp.config_spec import ConfigSpecEntry
+from mcp.config_spec import ConfigSpecEntry, build_mcp_tool_timeout_spec
 from mcp.internal_protocols import MCPConfigApplicatorProtocol
 
 if TYPE_CHECKING:
     from core.config.value_types import ConfigValue
 
-__all__ = ("apply_config_spec",)
+__all__ = ("apply_config_spec", "read_mcp_tool_timeout_sec")
+
+
+def read_mcp_tool_timeout_sec(config: ConfigProtocol) -> float:
+    entry = build_mcp_tool_timeout_spec()
+    return _resolve_mcp_float(entry, config.get(entry.key, entry.default))
 
 
 def apply_config_spec(
@@ -132,16 +137,7 @@ def apply_config_spec(
             continue
 
         if entry.typ == "float":
-            if not isinstance(entry.default, float):
-                raise ValidationError(f"{entry.key} default must be a float.")
-            minimum = entry.minimum if entry.minimum is not None else 0.0
-            if not isinstance(minimum, float):
-                raise ValidationError(f"{entry.key} minimum must be a float.")
-            minimum_float = _coerce_mcp_float_config(entry.key, float(minimum))
-            resolved_float = _coerce_mcp_float_config(
-                entry.key,
-                coerce_positive_float(value, default=entry.default, minimum=minimum_float),
-            )
+            resolved_float = _resolve_mcp_float(entry, value)
             match entry.attr:
                 case "reconnect_delay":
                     target.reconnect_delay = resolved_float
@@ -250,6 +246,18 @@ def apply_config_spec(
                     raise ValidationError("TOOLS.RAG.WEB.USER_AGENT must be a string.")
             case _:
                 raise ValidationError(f"Unsupported MCP config spec attribute: {entry.attr}")
+
+
+def _resolve_mcp_float(entry: ConfigSpecEntry, value: ConfigValue | None) -> float:
+    if not isinstance(entry.default, float):
+        raise ValidationError(f"{entry.key} default must be a float.")
+    minimum = entry.minimum if entry.minimum is not None else 0.0
+    if not isinstance(minimum, float):
+        raise ValidationError(f"{entry.key} minimum must be a float.")
+    minimum_float = _coerce_mcp_float_config(entry.key, minimum)
+    return _coerce_mcp_float_config(
+        entry.key, coerce_positive_float(value, default=entry.default, minimum=minimum_float)
+    )
 
 
 def _coerce_mcp_float_config(key: str, value: float) -> float:

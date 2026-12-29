@@ -45,7 +45,6 @@ def register_routes(routers: ApiRouters) -> None:
             conv_id=conversation_context.resolved_conv_id,
             request_id=payload.request_id,
             force_pending_steers=payload.force_pending_steers,
-            allow_unregistered_target=True,
         )
         return ConversationStreamCancelResponse(
             conversation_id=accepted.conversation_id,

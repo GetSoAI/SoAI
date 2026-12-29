@@ -4,6 +4,7 @@
 import type { SyntaxHighlighter } from '@core/syntaxhighlighter/public.ts';
 import type { ChatMessage } from '@features/chat/ChatTypes.ts';
 import { ChatInlineMultimediaEnhancer } from '@features/chat/message/enhancers/ChatInlineMultimediaEnhancer.ts';
+import { STREAMING_TAIL_SELECTOR } from '@features/chat/message/enhancers/inlineMultimediaDomSafety.ts';
 import { syncAssistantBodyCacheFromDom } from '@features/chat/message/postrender/assistantBodyCacheSync.ts';
 import { prepareChatMessageImageLifecycles } from '@features/chat/attachments/chatImageLoadLifecycle.ts';
 import { runChatMessagePostRenderEffects } from '@features/chat/message/postrender/chatMessagePostRenderEffects.ts';
@@ -17,6 +18,7 @@ interface QueuedChatMessagePostRenderArguments {
     syntaxHighlighter: SyntaxHighlighter;
     inlineMultimediaEnhancer: ChatInlineMultimediaEnhancer;
     assistantMessage: ChatMessage | null;
+    resolveFeedbackMessage: () => ChatMessage | null;
     notifyDomChanged: () => void;
     inlineMultimediaPreviewsEnabled: boolean;
     increasePendingAsyncLayoutWork: () => void;
@@ -29,13 +31,16 @@ interface QueuedChatMessagePostRenderArguments {
 }
 
 const runQueuedChatMessagePostRenderEffects = (inputArguments: QueuedChatMessagePostRenderArguments): void => {
-    const scrollState = inputArguments.mode === 'initialConversation' ? null : readKeyedScrollableState(inputArguments.node);
+    const { capabilities, node } = inputArguments;
+    if (capabilities?.size === 1 && capabilities.has('code') && node.closest(STREAMING_TAIL_SELECTOR)) return;
+    const scrollState = inputArguments.mode === 'initialConversation' || capabilities?.size === 0 ? null : readKeyedScrollableState(node);
     if (!inputArguments.imageLifecyclePrepared && hasChatPostRenderCapability(inputArguments.capabilities, 'image-lifecycle')) prepareChatMessageImageLifecycles(inputArguments.node, () => inputArguments.notifyDomChanged());
     runChatMessagePostRenderEffects({
         node: inputArguments.node,
         syntaxHighlighter: inputArguments.syntaxHighlighter,
         inlineMultimediaEnhancer: inputArguments.inlineMultimediaEnhancer,
         assistantMessage: inputArguments.assistantMessage,
+        resolveFeedbackMessage: inputArguments.resolveFeedbackMessage,
         conversationId: inputArguments.renderKey.conversationId ?? '',
         inlineMultimediaPreviewsEnabled: inputArguments.inlineMultimediaPreviewsEnabled,
         increasePendingAsyncLayoutWork: inputArguments.increasePendingAsyncLayoutWork,

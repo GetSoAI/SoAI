@@ -57,8 +57,4 @@ interface BackendManagerSecurity {
     escapeHtml: (value: string | null) => string;
     escapeAttribute: (value: string | null) => string;
 }
-
-interface BackendStatuses {
-    backendNotInstalled: string;
-}
-export type { BackendOperationHost, BackendManagerSecurity, BackendStatuses, BackendStatusIndicatorApi, BackendTaskActionOptions, BackendTaskCommandOptions };
+export type { BackendOperationHost, BackendManagerSecurity, BackendStatusIndicatorApi, BackendTaskActionOptions, BackendTaskCommandOptions };

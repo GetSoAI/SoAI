@@ -4,7 +4,7 @@
 import { getHeaderActions } from '@core/headeractions/public.ts';
 import { isFunction } from '@core/typeGuards.ts';
 import { destroyActionEntries, reorderVisibleActions, syncActionEntries, updateActionZoneEmptyState, validateActionZoneManagerDependencies } from '@core/layout/header/actionzonemanager/effects.ts';
-import { bindActionZoneSpaceUpdates, queueActionZoneSpaceUpdate } from '@core/layout/header/actionzonemanager/space.ts';
+import { bindActionZoneSpaceUpdates, updateActionSpace } from '@core/layout/header/actionzonemanager/space.ts';
 import { normalizeActionArray } from '@core/layout/header/actionzonemanager/mappers.ts';
 import type { Action, ActionZoneManagerHost, ActionZoneManagerOptions, ActionZoneManagerState } from '@core/layout/header/actionzonemanager/types.ts';
 
@@ -36,7 +36,6 @@ class ActionZoneManager {
             this.sync(normalizeActionArray(snapshot.actions));
         });
         bindActionZoneSpaceUpdates(this.state, this.header);
-        updateActionZoneEmptyState(this.state, this.header, this.hiddenClass, []);
     }
 
     destroy(): void {
@@ -56,7 +55,7 @@ class ActionZoneManager {
         const visibleActions = syncActionEntries(this.state, this.header, actions);
         reorderVisibleActions(this.state, visibleActions);
         updateActionZoneEmptyState(this.state, this.header, this.hiddenClass, visibleActions);
-        queueActionZoneSpaceUpdate(this.state, this.header);
+        updateActionSpace(this.state, this.header);
     }
 
     localize(): void {

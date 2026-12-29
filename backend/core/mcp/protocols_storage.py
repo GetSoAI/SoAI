@@ -61,15 +61,6 @@ class DatabaseMemoryProtocol(Protocol):
         limit: int = 10,
     ) -> list[JSONDict]: ...
     async def get_entity(self, user_id: int, name: str) -> JSONDict | None: ...
-    async def replace_entity_observations_for_source(
-        self,
-        user_id: int,
-        entity_name: str,
-        source: str,
-        contents: list[str],
-        entity_type: str | None = None,
-        delete_entity_if_empty: bool = False,
-    ) -> None: ...
     async def store_graph(
         self,
         user_id: int,

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { ensureError } from '@core/errors/coerce.ts';
+import { isPageTerminating } from '@core/lifecycle/pageTermination.ts';
 import { LifecycleScope, type LifecycleRun } from '@core/lifecycle/lifecycleScope.ts';
 
 const runSettingsSectionCleanups = (cleanups: readonly (() => void)[], message: string): void => {
@@ -81,11 +82,23 @@ class SettingsSectionLifecycle {
         return this.#reloadScope.begin(reason);
     }
 
+    get hasActiveReload(): boolean {
+        return this.#reloadScope.controller !== null;
+    }
+
+    completeReload(run: LifecycleRun): void {
+        this.#reloadScope.complete(run);
+    }
+
     abortReload(reason: string): void {
         this.#reloadScope.abort(reason);
     }
 
     isReloadCurrent(run: LifecycleRun): boolean {
+        return !isPageTerminating() && this.isCurrent(run);
+    }
+
+    isCurrent(run: LifecycleRun): boolean {
         return this.#isMounted && this.#reloadScope.isCurrent(run);
     }
 

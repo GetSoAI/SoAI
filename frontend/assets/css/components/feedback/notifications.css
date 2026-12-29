@@ -4,40 +4,36 @@
 @layer components {
     .ui-notification-stack {
         position: fixed;
-        bottom: calc(var(--space-5) + var(--ui-safe-area-inset-bottom));
+        top: calc(var(--header-height) + var(--header-menu-gap));
         inset-inline-end: calc(var(--space-3) + var(--ui-safe-area-inset-inline-end));
         inset-inline-start: auto;
         z-index: var(--z-notification);
         pointer-events: none;
-        width: fit-content;
+        width: min(400px, calc(calc(100 * var(--ui-viewport-width-unit)) - var(--space-6)));
         max-width: min(400px, calc(calc(100 * var(--ui-viewport-width-unit)) - var(--space-6)));
         display: flex;
         flex-direction: column;
         gap: var(--space-25);
         align-items: flex-end;
-    }
-
-    body:has(.chat-container) .ui-notification-stack {
-        bottom: calc(var(--space-16) + var(--space-6) + var(--space-5) + var(--ui-safe-area-inset-bottom));
+        clip-path: inset(calc(-1 * var(--header-menu-gap)) calc(-1 * var(--space-6)) calc(-100 * var(--ui-viewport-height-unit)) calc(-1 * var(--space-6)));
     }
 
     .ui-notification {
+        --presence-enter-duration: var(--duration-300);
+        --presence-exit-duration: var(--duration-200);
         --ui-notification-swipe-opacity: 1;
         --ui-notification-swipe-x: 0;
-        background: var(--glass-surface-strong);
-        -webkit-backdrop-filter: var(--glass-blur-base);
-        backdrop-filter: var(--glass-blur-base);
-        box-shadow: var(--glass-shadow-base);
-        border-radius: var(--border-radius);
+        width: 100%;
         padding-block: var(--space-3) var(--space-3);
         padding-inline: 0 var(--space-10);
         min-width: min(300px, calc(calc(100 * var(--ui-viewport-width-unit)) - var(--space-6)));
         max-width: 100%;
         position: relative;
         pointer-events: auto;
-        transform: translateY(100%);
-        opacity: 0;
-        animation: slide-up var(--duration-300) var(--ease-out) forwards;
+        background-image: var(--surface-raised-background);
+        box-shadow: var(--shadow-lift-soft);
+        transform: none;
+        opacity: 1;
         transition:
             opacity var(--transition-fast),
             transform var(--transition-fast);
@@ -53,6 +49,7 @@
     }
 
     .ui-notification--expandable {
+        min-block-size: calc(14px + var(--control-round-button-size) * 2 + var(--control-round-button-gap));
         pointer-events: auto;
         cursor: pointer;
     }
@@ -67,73 +64,6 @@
         width: 100%;
     }
 
-    .ui-notification::before {
-        content: '';
-        position: absolute;
-        inset: auto 0 0;
-        height: 3px;
-        border-radius: 0 0 var(--border-radius) var(--border-radius);
-    }
-
-    .ui-notification--success {
-        border-color: var(--status-shadow-green-soft);
-    }
-
-    .ui-notification--success::before {
-        background: linear-gradient(to right, var(--status-green), var(--status-green-bright));
-    }
-
-    .ui-notification--error {
-        border-color: var(--status-shadow-red-soft);
-    }
-
-    .ui-notification--error::before {
-        background: linear-gradient(to right, var(--status-red), var(--accent-red));
-    }
-
-    .ui-notification--warning {
-        border-color: var(--status-shadow-orange-soft);
-    }
-
-    .ui-notification--warning::before {
-        background: linear-gradient(to right, var(--status-orange), var(--status-orange-bright));
-    }
-
-    .ui-notification--info {
-        border-color: var(--status-shadow-blue-soft);
-    }
-
-    .ui-notification--info::before {
-        background: linear-gradient(to right, var(--status-blue), var(--accent-blue));
-    }
-
-    .ui-notification--copy {
-        color: var(--status-blue-bright);
-        border-color: var(--status-shadow-blue-soft);
-    }
-
-    .ui-notification--copy::before {
-        background: var(--status-blue-bright);
-    }
-
-    .ui-notification--refresh {
-        color: var(--status-grey);
-        border-color: var(--status-shadow-grey-soft);
-    }
-
-    .ui-notification--refresh::before {
-        background: var(--status-grey);
-    }
-
-    .ui-notification--download {
-        color: var(--status-persistentgreen);
-        border-color: var(--status-shadow-green-soft);
-    }
-
-    .ui-notification--download::before {
-        background: var(--status-persistentgreen);
-    }
-
     .ui-notification__icon {
         flex-shrink: 0;
         width: 20%;
@@ -141,7 +71,7 @@
         align-items: center;
         justify-content: center;
         padding: 0 var(--space-2);
-        align-self: center;
+        align-self: flex-start;
         pointer-events: none;
     }
 
@@ -154,7 +84,10 @@
 
     .ui-notification__message {
         width: 80%;
-        color: var(--text-primary);
+        min-inline-size: 0;
+        overflow-wrap: anywhere;
+        scrollbar-gutter: stable;
+        color: inherit;
         font-size: var(--font-size-body-sm);
         font-weight: 500;
         line-height: 1.4;
@@ -168,7 +101,7 @@
         user-select: text;
     }
 
-    .ui-notification--expanded .ui-notification__message {
+    :is(.ui-notification--expanded, [data-toast-collapsing]) .ui-notification__message {
         display: block;
         -webkit-line-clamp: unset;
         max-height: min(calc(55 * var(--ui-viewport-height-unit)), 420px);
@@ -179,13 +112,11 @@
     }
 
     .ui-notification__close.ui-round-button {
-        --ui-round-button-surface: var(--control-round-button-activity-close-bg);
-        --ui-round-button-surface-hover: var(--control-round-button-activity-close-bg-hover);
+        --ui-round-button-surface: var(--control-round-button-close-bg);
         position: absolute;
-        top: 7px;
-        inset-inline-end: 7px;
+        top: var(--control-round-button-inset);
+        inset-inline-end: var(--control-round-button-inset);
         z-index: var(--z-raised);
-        box-shadow: none;
         overflow: hidden;
     }
 
@@ -193,6 +124,25 @@
         inset: 0;
         border-radius: var(--border-radius);
         pointer-events: none;
+    }
+
+    .ui-notification__expand.ui-round-button {
+        inset-block-start: calc(var(--control-round-button-inset) + var(--control-round-button-size) + var(--control-round-button-gap));
+        inset-inline-end: var(--control-round-button-inset);
+    }
+
+    .ui-notification__expand .dropdown-chevron {
+        transition: transform var(--presence-morph-duration) var(--ease-in-out);
+    }
+
+    .ui-notification__expand[aria-expanded='true'] .dropdown-chevron {
+        transform: rotate(180deg);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .ui-notification__expand .dropdown-chevron {
+            transition: none;
+        }
     }
 
     .ui-notification--persistent {
@@ -211,22 +161,16 @@
 
     .ui-notification--persistent .ui-notification__body {
         display: flex;
-        align-items: center;
+        align-items: flex-start;
         gap: var(--space-2);
     }
 
     .ui-notification__actions {
         display: flex;
-        gap: var(--space-2);
+        gap: var(--control-action-gap);
         justify-content: flex-end;
         margin-top: var(--space-1);
         pointer-events: auto;
-    }
-
-    .ui-notification__action-error {
-        color: var(--status-red);
-        font-size: var(--font-size-xs);
-        line-height: 1.4;
     }
 
     .ui-notification .ui-notification__actions .ui-button {
@@ -271,8 +215,6 @@
     }
 
     .ui-notification--closing {
-        /* direction: physical — toast swipe supplies direction-resolved physical pointer displacement */
-        transform: translate3d(var(--ui-notification-swipe-x), 0, 0);
-        animation: effect-fade-enter var(--duration-200) var(--ease-in) reverse forwards;
+        pointer-events: none;
     }
 }

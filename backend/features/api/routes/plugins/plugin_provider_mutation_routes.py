@@ -217,6 +217,7 @@ async def provider_update_external(
                     provider_id=provider_id,
                     expected_revision=expected_revision,
                     updates_json=updates_json,
+                    preserve_status=not needs_validation and not skip_discovery,
                     validation_status=validation_status,
                     validation_error=validation_error,
                     validated_at_ms=validated_at_ms,

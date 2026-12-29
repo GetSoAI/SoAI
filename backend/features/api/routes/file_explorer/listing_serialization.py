@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from core.files.directory_listing_models import DirectoryListingPage
 from core.files.explorer_models import (
     FileEntryInfo,
     ListDirectoryResult,
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
     from core.types.json import JSONDict
 
 __all__ = (
+    "serialize_directory_listing_page",
     "serialize_file_entry",
     "serialize_list_result",
     "serialize_search_result",
@@ -45,6 +47,20 @@ def serialize_list_result(result: ListDirectoryResult) -> JSONDict:
         "limit": result.limit,
     }
     return payload
+
+
+def serialize_directory_listing_page(page: DirectoryListingPage, *, root_path: str) -> JSONDict:
+    return {
+        "listing_id": page.listing_id,
+        "path": page.path,
+        "entries": [serialize_file_entry(entry) for entry in page.entries],
+        "total": page.total,
+        "offset": page.offset,
+        "limit": page.limit,
+        "has_more": page.has_more,
+        "next_offset": page.next_offset,
+        "workspace_path_resolved": root_path,
+    }
 
 
 def serialize_search_result(result: SearchResult) -> JSONDict:

@@ -10,7 +10,7 @@ type ModelDetailIconKey = 'PARAMETERS' | 'CLOSE' | 'RESET' | 'SAVE' | 'TEST' | '
 const MODEL_DETAIL_ICON_DEFINITIONS: Record<ModelDetailIconKey, { name: IconName; size: number }> = {
     PARAMETERS: { name: 'parameters', size: 16 },
     CLOSE: { name: 'close', size: 14 },
-    RESET: { name: 'close', size: 14 },
+    RESET: { name: 'clean', size: 16 },
     SAVE: { name: 'save', size: 14 },
     TEST: { name: 'model-test', size: 14 },
     ADD: { name: 'add', size: 16 },

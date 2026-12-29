@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from core.openai.responses_events import (
     build_canonical_response_json,
     build_response_event_from_json,
+    build_response_reasoning_item,
 )
 from core.types.json import JSONDict, JSONValue
 from core.types.json_value import coerce_json_dict
@@ -37,6 +38,10 @@ class ResponsesProviderState:
 
     def has_state(self) -> bool:
         return self._response is not None or bool(self._output_items)
+
+    @property
+    def output_indexes(self) -> tuple[int, ...]:
+        return tuple(sorted(index for index, item in self._output_items.items() if item))
 
     def observe(self, payload: JSONDict) -> None:
         event_type_value = payload.get("type")
@@ -250,12 +255,9 @@ class ResponsesProviderState:
                     existing_output.append(dict(item))
         if not self._output_items:
             return existing_output
-        merged = list(existing_output)
-        for output_index in sorted(self._output_items):
-            while len(merged) <= output_index:
-                merged.append({})
-            merged[output_index] = dict(self._output_items[output_index])
-        return [item for item in merged if item]
+        merged = dict(enumerate(existing_output))
+        merged.update(self._output_items)
+        return [dict(merged[index]) for index in sorted(merged) if merged[index]]
 
     def _get_or_create_message_item(self, output_index: int, payload: JSONDict) -> JSONDict:
         existing = self._output_items.get(output_index)
@@ -289,4 +291,4 @@ class ResponsesProviderState:
         existing = self._output_items.get(output_index)
         if isinstance(existing, dict):
             return dict(existing)
-        return {"id": f"rs_{output_index}", "type": "reasoning", "summary": []}
+        return build_response_reasoning_item(output_index)

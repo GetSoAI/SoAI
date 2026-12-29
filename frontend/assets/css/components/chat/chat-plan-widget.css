@@ -2,23 +2,17 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    :where(.chat-container) .assistant-plan-widget {
-        --plan-accent: color-mix(in srgb, var(--text-primary) 55%, var(--text-secondary) 45%);
-        border: var(--border-width-1) solid color-mix(in srgb, var(--glass-border-strong) 78%, var(--plan-accent) 22%);
-        background: linear-gradient(180deg, color-mix(in srgb, var(--plan-accent) 6%, transparent) 0%, transparent 38%), color-mix(in srgb, var(--glass-surface-strong) 88%, var(--plan-accent) 4%);
-    }
-
     :where(.chat-container) .assistant-plan-widget__body {
         flex: 1 1 auto;
         min-width: 0;
         min-height: 0;
         overflow-y: auto;
-        overscroll-behavior: contain;
-        padding-inline-end: var(--space-1);
+        padding-block-end: var(--chat-widget-scroll-fade);
         scrollbar-width: thin;
-        scrollbar-color: color-mix(in srgb, var(--text-tertiary) 45%, transparent) transparent;
-        font-size: var(--font-size-sm);
-        color: var(--text-secondary);
+        font-size: var(--chat-widget-text-small);
+        line-height: var(--line-height-compact);
+        color: var(--text-primary);
+        mask-image: linear-gradient(to bottom, var(--color-black) calc(100% - var(--chat-widget-scroll-fade)), transparent);
     }
 
     :where(.chat-container) .assistant-plan-widget__body > *:first-child {
@@ -30,53 +24,75 @@
     }
 
     :where(.chat-container) .assistant-plan-widget__body :is(h1, h2, h3, h4, h5, h6) {
-        margin: var(--space-3) 0 var(--space-1);
-        line-height: 1.3;
-        color: var(--text-primary);
-    }
-
-    :where(.chat-container) .assistant-plan-widget__body h1 {
-        font-size: var(--font-size-105);
-    }
-
-    :where(.chat-container) .assistant-plan-widget__body h2 {
-        font-size: var(--font-size-100);
-    }
-
-    :where(.chat-container) .assistant-plan-widget__body :is(h3, h4, h5, h6) {
-        font-size: var(--font-size-094);
+        margin: var(--chat-widget-gap-lg) 0 var(--chat-widget-gap-md);
+        font-size: var(--chat-widget-text-meta);
+        font-weight: 600;
+        letter-spacing: var(--tracking-04em);
+        text-transform: var(--text-case-label);
+        color: var(--text-tertiary);
     }
 
     :where(.chat-container) .assistant-plan-widget__body :is(p, ul, ol, pre, blockquote, table) {
-        margin-block: var(--space-2);
+        margin-block: var(--chat-widget-gap-md);
     }
 
     :where(.chat-container) .assistant-plan-widget__body :is(ul, ol) {
-        padding-inline-start: var(--space-5);
+        padding-inline-start: 0;
+        list-style: none;
+        counter-reset: assistant-plan-step;
+    }
+
+    :where(.chat-container) .assistant-plan-widget__body li {
+        position: relative;
+        padding-inline-start: var(--chat-widget-indent);
     }
 
     :where(.chat-container) .assistant-plan-widget__body li + li {
-        margin-block-start: var(--space-1);
+        margin-block-start: var(--chat-widget-gap-md);
+    }
+
+    :where(.chat-container) .assistant-plan-widget__body li::before {
+        content: '';
+        position: absolute;
+        inset-block-start: calc((var(--chat-widget-text-small) * var(--line-height-compact) - var(--chat-widget-plan-bullet)) / 2);
+        inset-inline-start: calc((var(--chat-widget-plan-marker) - var(--chat-widget-plan-bullet)) / 2);
+        inline-size: var(--chat-widget-plan-bullet);
+        block-size: var(--chat-widget-plan-bullet);
+        border-radius: var(--border-radius-pill);
+        background: var(--text-tertiary);
+    }
+
+    :where(.chat-container) .assistant-plan-widget__body ol > li::before {
+        content: counter(assistant-plan-step);
+        counter-increment: assistant-plan-step;
+        display: grid;
+        place-items: center;
+        inset-block-start: calc((var(--chat-widget-text-small) * var(--line-height-compact) - var(--chat-widget-plan-marker)) / 2);
+        inset-inline-start: 0;
+        inline-size: var(--chat-widget-plan-marker);
+        block-size: var(--chat-widget-plan-marker);
+        background: var(--assistant-activity-widget-inset-surface);
+        color: var(--text-secondary);
+        font-size: var(--chat-widget-text-meta);
+        font-weight: 600;
+        font-feature-settings: 'tnum' 1;
+        line-height: 1;
     }
 
     :where(.chat-container) .assistant-plan-widget__actions {
         display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: flex-end;
-        gap: var(--space-2);
-        min-width: 0;
     }
 
     :where(.chat-container) .assistant-plan-widget__action {
         display: inline-flex;
         align-items: center;
-        gap: var(--space-1);
+        gap: var(--chat-widget-gap-sm);
         min-width: 0;
-        white-space: nowrap;
+        white-space: normal;
+        overflow-wrap: anywhere;
     }
 
-    @container assistant-activity-widgets (width < 23.75rem) {
+    @container assistant-activity-widgets (width < 342px) {
         :where(.chat-container) .assistant-plan-widget__actions {
             justify-content: stretch;
         }

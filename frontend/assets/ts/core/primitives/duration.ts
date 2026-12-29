@@ -89,18 +89,13 @@ const formatCompactDurationFromMs = (durationMs: number): string => {
     return formatHumanDurationFromMs(safeMs);
 };
 
-const truncateDurationSeconds = (durationSeconds: number, decimals: number): number => {
-    const factor = 10 ** decimals;
-    return Math.floor(durationSeconds * factor) / factor;
-};
-
 const formatStableElapsedDurationFromMs = (durationMs: number): string => {
     const safeMs = normalizeDurationMs(durationMs);
     if (safeMs < 10_000) {
-        return formatShortDurationUnit('second', formatNumberInvariant(truncateDurationSeconds(safeMs / 1000, 2), { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+        return formatShortDurationUnit('second', formatNumberInvariant(Math.floor(safeMs / 10) / 100, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
     }
     if (safeMs < 60_000) {
-        return formatShortDurationUnit('second', formatNumberInvariant(truncateDurationSeconds(safeMs / 1000, 1), { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
+        return formatShortDurationUnit('second', formatNumberInvariant(Math.floor(safeMs / 100) / 10, { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
     }
     const totalSeconds = Math.floor(safeMs / 1000);
     const seconds = totalSeconds % 60;

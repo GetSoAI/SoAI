@@ -65,7 +65,6 @@ interface PluginActionHost {
 
 const C_HIDDEN = 'u-hidden';
 const C_DISABLED = 'is-disabled';
-const C_CLICK = 'click';
 const PLUGIN_FILTER_ACTIVE = 'active';
 
 const CONCURRENT_PLUGINS_SLIDER: Readonly<{ MIN: number; DEFAULT_MAX: number; MAX_LIMIT: number }> = Object.freeze({
@@ -166,6 +165,6 @@ const METRIC_BADGE_HANDLERS: Readonly<Record<string, (host: PluginActionHost, pl
     }
 });
 
-export { C_CLICK, C_DISABLED, C_HIDDEN, CONCURRENT_PLUGINS_SLIDER, METRIC_BADGE_HANDLERS, PLUGIN_ACTION_HANDLERS, PLUGIN_FILTER_ACTIVE, setElementDisabledState };
+export { C_DISABLED, C_HIDDEN, CONCURRENT_PLUGINS_SLIDER, METRIC_BADGE_HANDLERS, PLUGIN_ACTION_HANDLERS, PLUGIN_FILTER_ACTIVE, setElementDisabledState };
 
 export type { DisableControlHost, PluginActionHost };

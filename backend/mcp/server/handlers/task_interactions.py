@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from core.errors.payload import ErrorPublicPayload
 from core.tasks.enums import TaskStatus
 from core.tasks.type_catalog import (
     TASK_TYPE_MCP_ELICITATION,
@@ -46,6 +47,9 @@ async def expire_host_interaction(
         task.task_id,
         504,
         HOST_INTERACTION_TIMEOUT_MESSAGE,
+        public_error=ErrorPublicPayload(
+            code=504, message=HOST_INTERACTION_TIMEOUT_MESSAGE, http_status=504
+        ),
     )
     finalized = await server_ref.task.get_task(task.task_id)
     if finalized is not None and finalized.status == TaskStatus.FAILED:

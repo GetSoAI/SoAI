@@ -40,7 +40,7 @@ def build_inline_file_content_text(*, header: str | None, content: str, truncate
     lines = [
         *_header_line(header),
         INLINE_FILE_CONTENT_BEGIN_MARKER,
-        content,
+        content.replace(INLINE_FILE_CONTENT_END_MARKER, f"\\{INLINE_FILE_CONTENT_END_MARKER}"),
         INLINE_FILE_CONTENT_END_MARKER,
     ]
     if truncated:

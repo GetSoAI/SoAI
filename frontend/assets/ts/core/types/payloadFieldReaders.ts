@@ -1,55 +1,36 @@
 /* SoAI - Shared types payload field readers [frontend/assets/ts/core/types/payloadFieldReaders.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { hasOwn } from '@core/typeGuards.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
-import { readRequiredJsonObjectArrayValue, requireRecord } from '@core/types/payloadRecordReaders.ts';
-import { readRequiredFiniteNumberValue } from '@core/types/payloadNumberReaders.ts';
+import { readRequiredJsonObjectArrayValue } from '@core/types/payloadRecordReaders.ts';
+import { readRequiredNonNegativeIntegerValue, readNullableNonNegativeIntegerValue } from '@core/types/payloadNumberReaders.ts';
 import { readNullableTrimmedStringValue, readRequiredTrimmedStringValue } from '@core/types/payloadValueReaders.ts';
 
 type IndexedPayloadRecord<TValue> = {
     [key: string]: TValue | undefined;
 };
 
-const hasOwnField = <TValue>(record: IndexedPayloadRecord<TValue>, key: string): boolean => Object.prototype.hasOwnProperty.call(record, key);
-
 const readRequiredRecordArrayField = <TValue>(record: IndexedPayloadRecord<TValue>, key: string, label: string): JsonObject[] => {
-    if (!hasOwnField(record, key)) {
+    if (!hasOwn(record, key)) {
         throw new Error(`${label} is required.`);
     }
     return readRequiredJsonObjectArrayValue(record[key], label);
 };
 
 const readOptionalRecordArrayField = <TValue>(record: IndexedPayloadRecord<TValue>, key: string, label: string): JsonObject[] => {
-    if (!hasOwnField(record, key) || record[key] === null || record[key] === undefined) {
+    if (!hasOwn(record, key) || record[key] === null || record[key] === undefined) {
         return [];
     }
     return readRequiredJsonObjectArrayValue(record[key], label);
 };
 
-const readRequiredTrimmedStringField = <TValue>(record: IndexedPayloadRecord<TValue>, key: string, label: string): string => {
-    if (!hasOwnField(record, key)) {
-        throw new Error(`${label} is required.`);
-    }
-    return readRequiredTrimmedStringValue(record[key], label);
-};
+const readTrimmedStringField = (record: JsonObject, field: string, label: string): string => readRequiredTrimmedStringValue(record[field], `${label}.${field}`);
 
-const readRequiredFiniteNumberField = <TValue>(record: IndexedPayloadRecord<TValue>, key: string, label: string): number => {
-    if (!hasOwnField(record, key)) {
-        throw new Error(`${label} is required.`);
-    }
-    return readRequiredFiniteNumberValue(record[key], label);
-};
+const readNullableTrimmedStringField = (record: JsonObject, field: string, label: string): string | null => readNullableTrimmedStringValue(record[field], `${label}.${field}`);
 
-const readRequiredNullableTrimmedStringField = <TValue>(record: IndexedPayloadRecord<TValue>, key: string, label: string): string | null => {
-    if (!hasOwnField(record, key)) {
-        throw new Error(`${label} is required.`);
-    }
-    return readNullableTrimmedStringValue(record[key], label);
-};
+const readRequiredCountField = (record: JsonObject, field: string, label: string): number => readRequiredNonNegativeIntegerValue(record[field], `${label}.${field}`);
 
-const readCreatedIdField = <T>(value: T, key: string, label: string): string => {
-    const record = requireRecord(value, label);
-    return readRequiredTrimmedStringField(record, key, `${label}.${key}`);
-};
+const readNullableCountField = (record: JsonObject, field: string, label: string): number | null => readNullableNonNegativeIntegerValue(record[field], `${label}.${field}`);
 
-export { readCreatedIdField, readOptionalRecordArrayField, readRequiredFiniteNumberField, readRequiredNullableTrimmedStringField, readRequiredRecordArrayField, readRequiredTrimmedStringField };
+export { readTrimmedStringField, readNullableTrimmedStringField, readNullableCountField, readRequiredCountField, readOptionalRecordArrayField, readRequiredRecordArrayField };

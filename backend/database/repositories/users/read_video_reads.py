@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import aiosqlite
 
 from core.read_video.records import (
@@ -23,6 +25,9 @@ from database.repositories.users.read_video_rows import (
     parse_read_video_job_row,
 )
 
+if TYPE_CHECKING:
+    from core.read_video.operations import ReadVideoFrameCompletion
+
 __all__ = (
     "read_audio_chunks",
     "read_audio_segments",
@@ -31,8 +36,8 @@ __all__ = (
     "read_completed_frames",
     "read_count_audio_segments",
     "read_count_completed_frames",
-    "read_count_running_jobs",
     "read_expired_jobs",
+    "read_frame_references_artifact",
     "read_get_job_by_id",
     "read_get_job_by_key",
 )
@@ -62,24 +67,6 @@ async def read_get_job_by_key(
     return parse_read_video_job_row(row) if row is not None else None
 
 
-async def read_count_running_jobs(
-    database: aiosqlite.Connection,
-    owner_key: str,
-    now_ms: int,
-) -> int:
-    row = await query_one_to_dict(
-        database,
-        """
-        SELECT COUNT(*) AS count FROM read_video_jobs
-        WHERE owner_key = ? AND status = 'running'
-          AND lease_token IS NOT NULL AND lease_expires_at_ms >= ?
-        """,
-        (owner_key, now_ms),
-    )
-    value = row.get("count") if row is not None else None
-    return value if isinstance(value, int) else 0
-
-
 async def read_completed_frame_indices(
     database: aiosqlite.Connection,
     job_id: str,
@@ -90,6 +77,20 @@ async def read_completed_frame_indices(
         (job_id,),
     )
     return frozenset(value for row in rows if isinstance((value := row.get("frame_index")), int))
+
+
+async def read_frame_references_artifact(
+    database: aiosqlite.Connection, completion: ReadVideoFrameCompletion
+) -> bool:
+    row = await query_one_to_dict(
+        database,
+        """
+        SELECT 1 FROM read_video_frames
+        WHERE job_id = ? AND frame_index = ? AND status = 'completed' AND artifact_path = ?
+        """,
+        (completion.job_id, completion.frame_index, completion.artifact_path),
+    )
+    return row is not None
 
 
 async def read_completed_frames(
@@ -183,8 +184,9 @@ async def read_expired_jobs(
         database,
         f"""
         SELECT {READ_VIDEO_JOB_COLUMNS} FROM read_video_jobs
-        WHERE expires_at_ms < ? ORDER BY expires_at_ms LIMIT ?
+        WHERE expires_at_ms < ? AND (lease_expires_at_ms IS NULL OR lease_expires_at_ms < ?)
+        ORDER BY expires_at_ms LIMIT ?
         """,
-        (now_ms, limit),
+        (now_ms, now_ms, limit),
     )
     return tuple(parse_read_video_job_row(row) for row in rows)

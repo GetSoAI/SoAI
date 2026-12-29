@@ -56,6 +56,8 @@ async def collect_wallpaper_metadata(
     mime, _ = mimetypes.guess_type(file_path)
     if mime:
         metadata["type"] = mime
+    if mime is None or not mime.startswith("image/"):
+        return metadata
     size = await read_image_size(file_path=file_path, mime_type=mime, logger=logger)
     if size:
         width, height = size

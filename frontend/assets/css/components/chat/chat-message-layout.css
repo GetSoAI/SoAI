@@ -4,23 +4,53 @@
 @layer components {
     @property --chat-messages-padding-top {
         syntax: '<length>';
-        inherits: true;
+        inherits: false;
+        initial-value: 0;
+    }
+
+    @property --chat-messages-padding-bottom {
+        syntax: '<length>';
+        inherits: false;
+        initial-value: 0;
+    }
+
+    @property --chat-transcript-comfort-gutter {
+        syntax: '<length>';
+        inherits: false;
+        initial-value: 0;
+    }
+
+    @property --chat-transcript-gutter {
+        syntax: '<length>';
+        inherits: false;
+        initial-value: 0;
+    }
+
+    @property --chat-transcript-sidebar-progress {
+        syntax: '<number>';
+        inherits: false;
+        initial-value: 0;
+    }
+
+    @property --chat-floating-input-inset {
+        syntax: '<length>';
+        inherits: false;
+        initial-value: 0;
+    }
+
+    @property --chat-messages-avatar-header-offset {
+        syntax: '<length>';
+        inherits: false;
+        initial-value: 0;
+    }
+
+    @property --chat-messages-sticky-top {
+        syntax: '<length>';
+        inherits: false;
         initial-value: 0;
     }
 
     @property --chat-plan-overlay-height {
-        syntax: '<length>';
-        inherits: true;
-        initial-value: 0;
-    }
-
-    @property --chat-plan-header-height {
-        syntax: '<length>';
-        inherits: true;
-        initial-value: 0;
-    }
-
-    @property --chat-plan-divider-height {
         syntax: '<length>';
         inherits: true;
         initial-value: 0;
@@ -32,80 +62,135 @@
     }
 
     :where(.chat-container) .chat-messages-area-shell {
+        --chat-messages-surface: var(--recessed-surface-fill-background);
+        --chat-floating-input-inset: var(--chat-floating-input-resting-inset);
         position: relative;
         z-index: var(--z-base);
         display: flex;
         flex-direction: column;
         flex: 1;
         min-height: 0;
-        border-radius: var(--border-radius);
+        border-radius: var(--chat-pane-edge-radius);
         overflow: clip;
+        background-color: var(--chat-messages-surface);
+        background-image: var(--recessed-surface-fill);
+        background-size: var(--recessed-surface-texture-size);
+        background-blend-mode: var(--recessed-surface-texture-blend);
+        -webkit-backdrop-filter: var(--recessed-surface-backdrop-filter);
+        backdrop-filter: var(--recessed-surface-backdrop-filter);
+        box-shadow: var(--recessed-surface-shadow);
+        transition:
+            background-color var(--transition-normal),
+            clip-path var(--chat-sidebar-dock-motion),
+            border-radius var(--chat-sidebar-motion);
     }
 
     :where(.chat-container) .chat-messages-area {
         --chat-messages-content-padding-top: var(--space-6);
-        --chat-messages-padding-top: calc(var(--chat-conversation-header-height) + var(--chat-plan-overlay-height) + var(--chat-messages-content-padding-top));
-        --chat-messages-avatar-top-inset: calc(var(--space-3) - var(--border-width-1));
-        --chat-messages-sticky-top: calc(var(--chat-conversation-header-offset) + var(--chat-plan-overlay-height) + var(--chat-messages-avatar-top-inset) - var(--chat-messages-padding-top));
-        --chat-messages-surface: var(--chat-sidebar-strip-background);
+        --chat-transcript-comfort-gutter: calc(var(--space-9) * (1 - var(--chat-transcript-beside-sidebar)));
+        --chat-transcript-sidebar-progress: var(--chat-transcript-beside-sidebar);
+        --chat-messages-padding-top: calc(var(--chat-conversation-header-extent) + var(--chat-plan-overlay-height) + var(--chat-messages-content-padding-top));
+        --chat-messages-avatar-top-inset: var(--space-4);
+        --chat-messages-avatar-header-offset: var(--chat-conversation-header-rendered-offset);
+        --chat-messages-sticky-top: calc(var(--chat-messages-avatar-header-offset) + var(--chat-plan-overlay-height) + var(--chat-messages-avatar-top-inset));
+        --chat-floating-input-inset: inherit;
+        --control-scrollbar-track-surface: var(--glass-surface-darker);
         flex: 1;
         min-height: 0;
+        overflow-x: hidden;
         overflow-y: auto;
+        overscroll-behavior-x: none;
         overflow-anchor: none;
         scrollbar-gutter: stable;
-        background:
-            linear-gradient(var(--glass-border-strong), var(--glass-border-strong)) right 0 top calc(var(--chat-conversation-header-offset) + var(--chat-plan-header-height)) / var(--chat-native-scrollbar-gutter-width) var(--chat-plan-divider-height) no-repeat,
-            linear-gradient(to bottom, var(--glass-border-strong) 0, var(--glass-border-strong) var(--border-width-1), var(--chat-plan-overlay-surface) var(--border-width-1), var(--chat-plan-overlay-surface) calc(100% - var(--border-width-1)), var(--glass-border-strong) calc(100% - var(--border-width-1)), var(--glass-border-strong) 100%) right 0 top calc(var(--chat-conversation-header-offset) - var(--border-width-1)) / var(--chat-native-scrollbar-gutter-width) calc(var(--chat-plan-overlay-height) + var(--border-width-1)) no-repeat,
-            var(--chat-messages-surface);
-        -webkit-backdrop-filter: var(--glass-blur-base);
-        backdrop-filter: var(--glass-blur-base);
-        padding: var(--chat-messages-padding-top) calc(var(--space-16) + var(--space-16)) var(--chat-messages-padding-bottom);
-        scroll-padding-top: var(--chat-messages-padding-top);
+        transition:
+            var(--transition-scrollbar-track),
+            --chat-transcript-comfort-gutter var(--chat-sidebar-motion),
+            --chat-transcript-sidebar-progress var(--chat-sidebar-motion);
+        scroll-padding-top: calc(var(--chat-conversation-header-rendered-offset) + var(--chat-plan-overlay-height));
         font-size: calc(var(--font-size-base) * var(--chat-text-scale));
         position: relative;
         color: var(--text-primary);
     }
 
     :where(.chat-container) .chat-messages-area.widescreen-mode {
-        padding-inline-start: var(--space-8);
-        padding-inline-end: var(--space-8);
+        --chat-transcript-comfort-gutter: 0;
+    }
+
+    :where(.page-workspace[data-pane-resizing] .chat-container) .chat-messages-area {
+        transition: var(--transition-scrollbar-track);
+    }
+
+    :where(.chat-container) .chat-messages-area:has(> .chat-conversation-header:focus-within) {
+        scroll-padding-block-start: 0;
+    }
+
+    :where(.chat-container) .chat-transcript-content {
+        --chat-messages-padding-bottom: var(--chat-floating-input-resting-inset);
+        --chat-floating-input-inset: inherit;
+        --chat-messages-padding-top: inherit;
+        --chat-messages-sticky-top: inherit;
+        --chat-conversation-header-extent: inherit;
+        --chat-transcript-comfort-gutter: inherit;
+        --chat-transcript-sidebar-progress: inherit;
+        --chat-transcript-gutter: calc(clamp(calc(0 * var(--space-1)), (100cqi - 600px - 300px * var(--chat-transcript-sidebar-progress)) / 4, var(--space-14) + var(--space-10) * 2 * (1 - var(--chat-transcript-sidebar-progress))) + clamp(calc(0 * var(--space-1)), (100cqi - 1200px) * 0.06, var(--chat-transcript-comfort-gutter)));
+
+        padding-block: var(--chat-messages-padding-top) var(--chat-messages-padding-bottom);
+        padding-inline: var(--chat-transcript-gutter);
+        min-inline-size: 0;
+    }
+
+    :where(.chat-container .chat-content-wrapper) .chat-page-empty-state {
+        max-inline-size: calc(100% - var(--chat-transcript-sidebar-offset));
+        margin-inline: auto;
+        translate: calc(var(--chat-transcript-sidebar-offset) * var(--dir-sign) / 2);
+        transition:
+            translate var(--chat-sidebar-motion),
+            max-inline-size var(--chat-sidebar-motion),
+            bottom var(--duration-300) var(--ease-smooth);
     }
 
     :where(.chat-container) .chat-messages-area .message-avatar {
+        --chat-messages-sticky-top: inherit;
+
         top: var(--chat-messages-sticky-top);
     }
 
-    :where(.chat-container) .chat-messages-area:has(> .chat-messages[data-conversation-color]) {
+    :where(.chat-container) .chat-messages-area-shell[data-conversation-color] {
         --chat-messages-conversation-accent: var(--accent-blue);
         --chat-messages-conversation-tint-amount: 7%;
-        --chat-messages-surface: color-mix(in srgb, var(--chat-messages-conversation-accent) var(--chat-messages-conversation-tint-amount), var(--chat-sidebar-strip-background));
+        --chat-messages-surface: color-mix(in srgb, var(--chat-messages-conversation-accent) var(--chat-messages-conversation-tint-amount), var(--recessed-surface-fill-background));
     }
 
-    :where(.chat-container) .chat-messages-area:has(> .chat-messages[data-conversation-color='Red' i]) {
+    :where(.chat-container) .chat-messages-area-shell[data-conversation-color='Red' i] {
         --chat-messages-conversation-accent: var(--prompts-color-red);
     }
 
-    :where(.chat-container) .chat-messages-area:has(> .chat-messages[data-conversation-color='Yellow' i]) {
+    :where(.chat-container) .chat-messages-area-shell[data-conversation-color='Yellow' i] {
         --chat-messages-conversation-accent: var(--prompts-color-yellow);
     }
 
-    :where(.chat-container) .chat-messages-area:has(> .chat-messages[data-conversation-color='Purple' i]) {
+    :where(.chat-container) .chat-messages-area-shell[data-conversation-color='Purple' i] {
         --chat-messages-conversation-accent: var(--prompts-color-purple);
     }
 
-    :where(.chat-container) .chat-messages-area:has(> .chat-messages[data-conversation-color='Green' i]) {
+    :where(.chat-container) .chat-messages-area-shell[data-conversation-color='Green' i] {
         --chat-messages-conversation-accent: var(--prompts-color-green);
     }
 
-    :where(.chat-container) .chat-messages-area:has(> .chat-messages[data-conversation-color='Blue' i]) {
+    :where(.chat-container) .chat-messages-area-shell[data-conversation-color='Blue' i] {
         --chat-messages-conversation-accent: var(--prompts-color-blue);
     }
 
-    .theme-dark :where(.chat-container) .chat-messages-area:has(> .chat-messages[data-conversation-color]) {
+    .theme-dark :where(.chat-container) .chat-messages-area-shell[data-conversation-color] {
         --chat-messages-conversation-tint-amount: 5%;
     }
 
     :where(.chat-container) .chat-messages {
+        --chat-floating-input-inset: inherit;
+        --chat-messages-sticky-top: inherit;
+        --chat-conversation-header-extent: inherit;
+
+        container: chat-transcript / inline-size;
         width: 100%;
         max-width: 100%;
         display: flex;
@@ -134,8 +219,13 @@
     }
 
     :where(.chat-container) .chat-message {
+        --chat-messages-sticky-top: inherit;
+        --chat-message-gap: var(--space-4);
+        --chat-pointer-size: 7px;
+        --chat-pointer-stroke: 1.5px;
+
         display: flex;
-        gap: var(--space-4);
+        gap: var(--chat-message-gap);
         position: relative;
         flex-direction: row;
     }
@@ -157,6 +247,11 @@
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
         box-shadow: var(--shadow-lift-soft);
+    }
+
+    :where(.chat-container) .chat-messages-area .chat-message.user > .message-content--with-header,
+    :where(.chat-container) :is(.message-avatar, .inline-activity, .assistant-news-widget, .assistant-plan-widget, .assistant-weather-widget, .assistant-image-widget) {
+        box-shadow: var(--glass-shadow-base);
     }
 
     :where(.chat-container) .message-content.message-content--deleted {

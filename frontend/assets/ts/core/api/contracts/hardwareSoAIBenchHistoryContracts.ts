@@ -2,23 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { GpuSoAIBenchHistoryRun, GpuSoAIBenchSettingsSnapshot } from '@core/api/contracts/hardwareSoAIBenchTypes.ts';
-import { readSoAIBenchClassification, readSoAIBenchOptionalNumber, readSoAIBenchOptionalString } from '@core/api/contracts/hardwareSoAIBenchReaders.ts';
+import { readSoAIBenchOptionalNonNullableBoolean, readSoAIBenchOptionalTimestamp, readSoAIBenchClassification, readSoAIBenchOptionalNumber, readSoAIBenchOptionalString, readSoAIBenchOptionalNullableText } from '@core/api/contracts/hardwareSoAIBenchReaders.ts';
 import { decodeGpuSoAIBenchSummary, serializeGpuSoAIBenchSummary } from '@core/api/contracts/hardwareSoAIBenchSummaryContracts.ts';
 import { toJsonCompatibleObject } from '@core/primitives/clone.ts';
 import { hasOwn, isNonNegativeInteger } from '@core/typeGuards.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 import { requireRecord } from '@core/types/payloadRecordReaders.ts';
-import { readNullableTrimmedStringValue, readRequiredBooleanValue, readRequiredTrimmedStringValue } from '@core/types/payloadValueReaders.ts';
-
-const optionalText = (record: JsonObject, key: string, label: string): string | null | undefined => {
-    if (!hasOwn(record, key)) return undefined;
-    return readNullableTrimmedStringValue(record[key], `${label}.${key}`);
-};
-
-const optionalBoolean = (record: JsonObject, key: string, label: string): boolean | undefined => {
-    if (!hasOwn(record, key)) return undefined;
-    return readRequiredBooleanValue(record[key], `${label}.${key}`);
-};
+import { readRequiredBooleanValue, readRequiredTrimmedStringValue } from '@core/types/payloadValueReaders.ts';
 
 const requiredNonNegativeInteger = (record: JsonObject, key: string, label: string): number => {
     const value = readSoAIBenchOptionalNumber(record, key, label);
@@ -29,13 +19,6 @@ const requiredNonNegativeInteger = (record: JsonObject, key: string, label: stri
 const requiredPositiveTimestamp = (record: JsonObject, key: string, label: string): number => {
     const value = readSoAIBenchOptionalNumber(record, key, label);
     if (!Number.isSafeInteger(value) || value === null || value === undefined || value <= 0) throw new TypeError(`${label}.${key} must be a positive epoch millisecond integer`);
-    return value;
-};
-
-const optionalTimestamp = (record: JsonObject, key: string, label: string): number | null | undefined => {
-    const value = readSoAIBenchOptionalNumber(record, key, label);
-    if (value === undefined || value === null) return value;
-    if (!Number.isSafeInteger(value) || value <= 0) throw new TypeError(`${label}.${key} must be a positive epoch millisecond integer or null`);
     return value;
 };
 
@@ -71,17 +54,17 @@ const decodeGpuSoAIBenchHistoryRun = (value: JsonValue, label: string): GpuSoAIB
         createdByUserId: requiredNonNegativeInteger(record, 'created_by_user_id', label),
         createdByTool: readRequiredTrimmedStringValue(record['created_by_tool'], `${label}.created_by_tool`),
         deviceId: readRequiredTrimmedStringValue(record['device_id'], `${label}.device_id`),
-        gpuName: optionalText(record, 'gpu_name', label),
-        gpuModelKey: optionalText(record, 'gpu_model_key', label),
-        vendor: optionalText(record, 'vendor', label),
-        driverVersion: optionalText(record, 'driver_version', label),
-        gpuUuid: optionalText(record, 'gpu_uuid', label),
-        pciBdf: optionalText(record, 'pci_bdf', label),
+        gpuName: readSoAIBenchOptionalNullableText(record, 'gpu_name', label),
+        gpuModelKey: readSoAIBenchOptionalNullableText(record, 'gpu_model_key', label),
+        vendor: readSoAIBenchOptionalNullableText(record, 'vendor', label),
+        driverVersion: readSoAIBenchOptionalNullableText(record, 'driver_version', label),
+        gpuUuid: readSoAIBenchOptionalNullableText(record, 'gpu_uuid', label),
+        pciBdf: readSoAIBenchOptionalNullableText(record, 'pci_bdf', label),
         gpuIndex: readSoAIBenchOptionalNumber(record, 'gpu_index', label),
         profile: readRequiredTrimmedStringValue(record['profile'], `${label}.profile`),
         benchmarkMode: readRequiredTrimmedStringValue(record['benchmark_mode'], `${label}.benchmark_mode`),
         status: readRequiredTrimmedStringValue(record['status'], `${label}.status`),
-        scoreVersion: optionalText(record, 'score_version', label),
+        scoreVersion: readSoAIBenchOptionalNullableText(record, 'score_version', label),
         overallScore: readSoAIBenchOptionalNumber(record, 'overall_score', label),
         computeScore: readSoAIBenchOptionalNumber(record, 'compute_score', label),
         memoryScore: readSoAIBenchOptionalNumber(record, 'memory_score', label),
@@ -94,9 +77,9 @@ const decodeGpuSoAIBenchHistoryRun = (value: JsonValue, label: string): GpuSoAIB
         latencyUs: readSoAIBenchOptionalNumber(record, 'latency_us', label),
         latencyDispatchesPerSecond: readSoAIBenchOptionalNumber(record, 'latency_dispatches_per_second', label),
         startedAtMs: requiredPositiveTimestamp(record, 'started_at_ms', label),
-        completedAtMs: optionalTimestamp(record, 'completed_at_ms', label),
-        lastHeartbeatAtMs: optionalTimestamp(record, 'last_heartbeat_at_ms', label),
-        stopRequestedAtMs: optionalTimestamp(record, 'stop_requested_at_ms', label),
+        completedAtMs: readSoAIBenchOptionalTimestamp(record, 'completed_at_ms', label),
+        lastHeartbeatAtMs: readSoAIBenchOptionalTimestamp(record, 'last_heartbeat_at_ms', label),
+        stopRequestedAtMs: readSoAIBenchOptionalTimestamp(record, 'stop_requested_at_ms', label),
         updateSeq: requiredNonNegativeInteger(record, 'update_seq', label),
         durationMs: readSoAIBenchOptionalNumber(record, 'duration_ms', label),
         sampleCount: readSoAIBenchOptionalNumber(record, 'sample_count', label),
@@ -106,16 +89,16 @@ const decodeGpuSoAIBenchHistoryRun = (value: JsonValue, label: string): GpuSoAIB
         environment: decodeOpaqueObject(record['environment'], `${label}.environment`),
         certification: decodeOpaqueObject(record['certification'], `${label}.certification`),
         leaderboardEligible: readRequiredBooleanValue(record['leaderboard_eligible'], `${label}.leaderboard_eligible`),
-        leaderboardRejectionReason: optionalText(record, 'leaderboard_rejection_reason', label),
+        leaderboardRejectionReason: readSoAIBenchOptionalNullableText(record, 'leaderboard_rejection_reason', label),
         scoreClassification: classification.scoreClassification,
         legacyScore: classification.legacyScore,
         publicationEligible: classification.publicationEligible,
         scoreVariancePercent: readSoAIBenchOptionalNumber(record, 'score_variance_percent', label),
-        failureReason: optionalText(record, 'failure_reason', label),
-        unsupportedReason: optionalText(record, 'unsupported_reason', label),
+        failureReason: readSoAIBenchOptionalNullableText(record, 'failure_reason', label),
+        unsupportedReason: readSoAIBenchOptionalNullableText(record, 'unsupported_reason', label),
         matchBasis: readSoAIBenchOptionalString(record, 'match_basis', label),
-        staleHardware: optionalBoolean(record, 'stale_hardware', label),
-        taskId: optionalText(record, 'task_id', label)
+        staleHardware: readSoAIBenchOptionalNonNullableBoolean(record, 'stale_hardware', label),
+        taskId: readSoAIBenchOptionalNullableText(record, 'task_id', label)
     };
 };
 

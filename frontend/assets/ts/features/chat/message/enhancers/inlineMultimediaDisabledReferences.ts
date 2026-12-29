@@ -1,14 +1,14 @@
 /* SoAI - Non-preview reference rendering for canonical preview tokens when inline previews are disabled [frontend/assets/ts/features/chat/message/enhancers/inlineMultimediaDisabledReferences.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { parentVirtualPath, toVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
+import { toVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { createCopyButton, createOpenSourceAction } from '@features/chat/message/enhancers/inlineMultimediaCardActions.ts';
 import { buildCardRoot } from '@features/chat/message/enhancers/inlineMultimediaCardLayout.ts';
 import { type PreviewReferenceToken, type PreviewReferenceType } from '@features/chat/message/enhancers/inlineMultimediaPreviewContract.ts';
 import { resolveInlineMultimediaReferenceTitle } from '@features/chat/message/enhancers/inlineMultimediaReferenceTitle.ts';
-import { buildFileExplorerDeepLink } from '@features/chat/message/enhancers/inlineMultimediaUrls.ts';
+import { buildFileExplorerDeepLink, fileExplorerRevealTarget } from '@core/fileexplorerbrowser/deepLinks.ts';
 
 interface InlineMediaDisabledReferenceDescriptor {
     type: PreviewReferenceType | null;
@@ -62,16 +62,7 @@ const createDisabledReferenceCard = (doc: Document, descriptor: InlineMediaDisab
 
     if (descriptor.type === 'virtual_path') {
         const virtualPath = toVirtualPath(descriptor.target);
-        shell.actions.appendChild(
-            createOpenSourceAction(
-                doc,
-                buildFileExplorerDeepLink({
-                    directoryPath: parentVirtualPath(virtualPath),
-                    highlightPath: virtualPath,
-                    search: null
-                })
-            )
-        );
+        shell.actions.appendChild(createOpenSourceAction(doc, buildFileExplorerDeepLink(fileExplorerRevealTarget(virtualPath))));
         shell.actions.appendChild(createCopyButton(doc, virtualPath));
         return shell.root;
     }

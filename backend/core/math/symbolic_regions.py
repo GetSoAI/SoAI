@@ -7,23 +7,19 @@ from typing import TYPE_CHECKING
 
 from sympy import (
     Basic,
+    Contains,
     Dummy,
     Eq,
     Expr,
-    Gt,
     Integer,
-    Lt,
     Piecewise,
-    Poly,
     Rational,
     Rel,
+    S,
     Symbol,
-    ceiling,
     cos,
-    diff,
-    expand,
+    exp,
     false,
-    floor,
     fraction,
     limit,
     piecewise_fold,
@@ -35,31 +31,33 @@ from sympy import (
 )
 from sympy.logic.boolalg import And, Boolean, Not, Or, simplify_logic
 
+from core.math.symbolic_bindings import substitute_symbols
+from core.math.symbolic_factors import zero_factors
+from core.math.symbolic_guard_logic import settle_connective
+from core.math.symbolic_integer_budget import prepare_symbolic_transformation
+from core.math.symbolic_integer_lattice import integer_lattice_interior, integer_lattice_operand
 from core.math.symbolic_piecewise_forms import (
-    floor_form,
     is_analytic,
-    jump_functions,
     real_piecewise,
 )
-from core.math.symbolic_values import SYMBOLIC_FAILURES
+from core.math.symbolic_polynomial_coefficients import sparse_polynomial_coefficients
+from core.math.symbolic_rounding import settle_jumps
+from core.math.symbolic_values import SYMBOLIC_FAILURES, require_boolean_condition
 from core.math.symbolic_vanishing import (
     UNDECIDED_CONDITION_MESSAGE,
-    exponential_order,
+    exponential_coefficients,
     expression_of,
     identically_zero,
     leading_signs,
     vanishing_cases,
     vanishing_coefficients,
-    zero_factors,
 )
 
 if TYPE_CHECKING:
     type Signs = tuple[Boolean, Boolean, Boolean]
 
 __all__ = (
-    "connect_condition",
     "near_condition",
-    "settle_jumps",
     "simplest_condition",
 )
 
@@ -73,16 +71,30 @@ def near_condition(condition: Boolean, symbol: Symbol, target: Expr, side: str) 
     if symbol not in condition.free_symbols:
         return condition
     if isinstance(condition, And | Or | Not):
-        return connect_condition(
+        return settle_connective(
             condition,
-            [
-                near_condition(argument, symbol, target, side)
-                for argument in condition.args
-                if isinstance(argument, Boolean)
-            ],
+            lambda argument: near_condition(argument, symbol, target, side),
         )
+    if isinstance(condition, Contains) and condition.args[1] == S.Complexes:
+        element = condition.args[0]
+        if isinstance(element, Expr) and _finite_rational(
+            element.exp if isinstance(element, exp) else element, symbol
+        ):
+            return true
     if not isinstance(condition, Rel):
         raise ValueError(UNDECIDED_CONDITION_MESSAGE)
+    operand = integer_lattice_operand(condition)
+    if operand is not None and (target.is_extended_real is True or target.is_finite is True):
+        coordinate = Dummy(symbol.name, real=True)
+        replacement = coordinate if target.is_extended_real is True else target + coordinate
+        approached = expression_of(substitute_symbols(operand, {symbol: replacement}))
+        interior = integer_lattice_interior(approached, coordinate)
+        if interior is not None:
+            if (target.is_finite is True and approached.is_polynomial(coordinate)) or (
+                _approached(operand, symbol, target, side).is_finite is True
+            ):
+                return interior
+            raise ValueError(UNDECIDED_CONDITION_MESSAGE)
     difference = condition.lhs - condition.rhs
     if condition.rel_op in ("==", "!="):
         vanishes = _near_zero(difference, symbol, target, side)
@@ -97,24 +109,10 @@ def near_condition(condition: Boolean, symbol: Symbol, target: Expr, side: str) 
     return ordering[condition.rel_op]
 
 
-def settle_jumps(expression: Expr, symbol: Symbol, target: Expr, side: str) -> Expr:
-    if target.free_symbols:
-        return expression
-    current = floor_form(expression, symbol)
-    while True:
-        settled: dict[Basic, Basic] = {}
-        for jump in jump_functions(current, symbol):
-            value = _settled(jump, symbol, target, side)
-            if value is not None:
-                settled[jump] = value
-        if not settled:
-            return current
-        current = expression_of(current.xreplace(settled))
-
-
 def simplest_condition(condition: Boolean) -> Boolean:
     if len(condition.atoms(Rel)) > _MAX_SIMPLIFIED_RELATIONS:
         return condition
+    condition = require_boolean_condition(prepare_symbolic_transformation(condition))
     try:
         simplified = simplify_logic(condition)
     except SYMBOLIC_FAILURES:
@@ -122,31 +120,26 @@ def simplest_condition(condition: Boolean) -> Boolean:
     return simplified if isinstance(simplified, Boolean) else condition
 
 
-def connect_condition(connective: Boolean, parts: list[Boolean]) -> Boolean:
-    if isinstance(connective, And):
-        return And(*parts)
-    if isinstance(connective, Or):
-        return Or(*parts)
-    return Not(parts[0])
-
-
 def _near_signs(difference: Expr, symbol: Symbol, target: Expr, side: str) -> Signs:
     shaped = piecewise_fold(
-        settle_jumps(piecewise_fold(real_piecewise(difference, symbol)), symbol, target, side)
+        settle_jumps(
+            piecewise_fold(real_piecewise(difference, symbol)),
+            symbol,
+            target,
+            side,
+            near=near_condition,
+            parameter_cases=True,
+        )
     )
     if isinstance(shaped, Piecewise):
         signs: Signs = (false, false, false)
-        remaining: Boolean = true
-        for pair in shaped.args:
-            reached = near_condition(pair.cond, symbol, target, side)
-            branch = _near_signs(pair.expr, symbol, target, side)
-            chosen = And(remaining, reached)
+        for branch_value, chosen in _reached_branches(shaped, symbol, target, side):
+            branch = _near_signs(branch_value, symbol, target, side)
             signs = (
                 Or(signs[0], And(chosen, branch[0])),
                 Or(signs[1], And(chosen, branch[1])),
                 Or(signs[2], And(chosen, branch[2])),
             )
-            remaining = And(remaining, Not(reached))
         return signs
     shaped = expression_of(
         shaped.xreplace(
@@ -175,36 +168,65 @@ def _near_signs(difference: Expr, symbol: Symbol, target: Expr, side: str) -> Si
 
 def _polynomial_signs(polynomial: Expr, symbol: Symbol, target: Expr, side: str) -> Signs:
     try:
+        sparse = sparse_polynomial_coefficients(polynomial, symbol)
+        if max(sparse, default=0) > _MAX_DEGREE:
+            constant = sparse.get(0)
+            if (
+                target.is_zero is True
+                and constant is not None
+                and (constant.is_positive is True or constant.is_negative is True)
+                and all(coefficient.is_real is True for coefficient in sparse.values())
+            ):
+                return (
+                    _truth(constant.is_positive is True),
+                    _truth(constant.is_negative is True),
+                    false,
+                )
+            raise ValueError(UNDECIDED_CONDITION_MESSAGE)
         if target.is_infinite:
-            oriented = (
-                polynomial.subs(symbol, -symbol) if target.is_extended_negative else polynomial
-            )
-            coefficients = Poly(expression_of(oriented), symbol).all_coeffs()
+            coefficients = [
+                -sparse[degree] if target.is_extended_negative and degree % 2 else sparse[degree]
+                for degree in sorted(sparse, reverse=True)
+            ]
         else:
             step = Dummy("step")
-            shifted = polynomial.subs(symbol, target + (step if side == "+" else -step))
-            coefficients = Poly(expand(expression_of(shifted)), step).all_coeffs()[::-1]
-        if len(coefficients) > _MAX_DEGREE + 1:
-            raise ValueError(UNDECIDED_CONDITION_MESSAGE)
+            admitted = sum(
+                (coefficient * symbol**degree for degree, coefficient in sparse.items()), Integer(0)
+            )
+            shifted = substitute_symbols(
+                admitted, {symbol: target + (step if side == "+" else -step)}
+            )
+            translated = sparse_polynomial_coefficients(expression_of(shifted), step)
+            coefficients = [translated[degree] for degree in sorted(translated)]
     except SYMBOLIC_FAILURES as exception:
         raise ValueError(UNDECIDED_CONDITION_MESSAGE) from exception
     return leading_signs(coefficients)
 
 
 def _analytic_signs(value: Expr, symbol: Symbol, target: Expr, side: str) -> Signs:
-    order = exponential_order(value, symbol, _MAX_DEGREE + 1)
-    if order is None:
+    coefficients = exponential_coefficients(value, symbol, target, _MAX_DEGREE + 1)
+    if coefficients is None:
         raise ValueError(UNDECIDED_CONDITION_MESSAGE)
-    coefficients: list[Expr] = []
-    derivative = value
-    for index in range(order):
-        coefficient = expression_of(derivative.subs(symbol, target))
-        coefficients.append(-coefficient if side == "-" and index % 2 else coefficient)
-        derivative = diff(derivative, symbol)
-    return leading_signs(coefficients)
+    return leading_signs(
+        [
+            -coefficient if side == "-" and index % 2 else coefficient
+            for index, coefficient in enumerate(coefficients)
+        ]
+    )
 
 
 def _near_zero(difference: Expr, symbol: Symbol, target: Expr, side: str) -> Boolean:
+    shaped = settle_jumps(
+        difference, symbol, target, side, near=near_condition, parameter_cases=True
+    )
+    if isinstance(shaped, Piecewise):
+        return Or(
+            *(
+                And(reached, _near_zero(value, symbol, target, side))
+                for value, reached in _reached_branches(shaped, symbol, target, side)
+            )
+        )
+    difference = shaped
     numerator, _denominator = fraction(together(difference))
     factors = zero_factors(numerator)
     if factors != [numerator]:
@@ -213,23 +235,53 @@ def _near_zero(difference: Expr, symbol: Symbol, target: Expr, side: str) -> Boo
         return Eq(numerator, Integer(0))
     if numerator.is_polynomial(symbol):
         return vanishing_coefficients(numerator, symbol)
-    samples = _near_samples(target, side)
-    if (numerator.free_symbols | target.free_symbols) - {symbol}:
-        return vanishing_cases(
-            numerator,
-            samples,
-            symbol,
-            lambda values: _near_zero(
-                expression_of(numerator.subs(values)),
-                symbol,
-                expression_of(target.subs(values)),
-                side,
-            )
-            == true,
+    if isinstance(numerator, exp):
+        if _finite_rational(numerator.exp, symbol):
+            return false
+    if (
+        target.is_finite is True
+        and is_analytic(numerator, symbol)
+        and all(
+            expression_of(substitute_symbols(term, {symbol: target})).is_finite is True
+            for term in numerator.atoms(Expr)
+            if symbol in term.free_symbols
         )
-    if is_analytic(numerator, symbol):
+    ):
+        samples = _near_samples(target, side)
+        if (numerator.free_symbols | target.free_symbols) - {symbol}:
+            coefficients = exponential_coefficients(numerator, symbol, target, _MAX_DEGREE + 1)
+            if coefficients is not None:
+                return And(*(Eq(coefficient, Integer(0)) for coefficient in coefficients))
+            return vanishing_cases(
+                numerator,
+                samples,
+                symbol,
+                lambda values: _near_zero(
+                    expression_of(substitute_symbols(numerator, values)),
+                    symbol,
+                    expression_of(substitute_symbols(target, values)),
+                    side,
+                )
+                == true,
+            )
         return _truth(identically_zero(numerator, symbol, samples))
     return _near_signs(numerator, symbol, target, side)[2]
+
+
+def _reached_branches(
+    expression: Piecewise, symbol: Symbol, target: Expr, side: str
+) -> list[tuple[Expr, Boolean]]:
+    remaining: Boolean = true
+    reached: list[tuple[Expr, Boolean]] = []
+    for branch in expression.args:
+        if remaining == false:
+            break
+        local = near_condition(branch.cond, symbol, target, side)
+        chosen = And(remaining, local)
+        remaining = And(remaining, Not(local))
+        if chosen != false:
+            reached.append((branch.expr, chosen))
+    return reached
 
 
 def _near_samples(target: Expr, side: str) -> list[Expr]:
@@ -239,35 +291,6 @@ def _near_samples(target: Expr, side: str) -> list[Expr]:
         target + Rational(1 if side == "+" else -1, denominator)
         for denominator in _NEAR_DENOMINATORS
     ]
-
-
-def _settled(jump: Expr, symbol: Symbol, target: Expr, side: str) -> Expr | None:
-    argument = jump.args[0]
-    if (
-        not isinstance(argument, Expr)
-        or symbol not in argument.free_symbols
-        or argument.has(Piecewise)
-        or jump_functions(argument, symbol)
-    ):
-        return None
-    try:
-        start = limit(argument, symbol, target, side)
-    except SYMBOLIC_FAILURES:
-        return None
-    if not (start.is_number and start.is_finite and start.is_extended_real):
-        return None
-    rounding = floor if isinstance(jump, floor) else ceiling
-    if start.is_integer is not True:
-        return rounding(start)
-    above = near_condition(Gt(argument, start), symbol, target, side)
-    below = near_condition(Lt(argument, start), symbol, target, side)
-    if above == true:
-        return start if rounding is floor else start + 1
-    if below == true:
-        return start - 1 if rounding is floor else start
-    if above == false and below == false:
-        return start
-    return None
 
 
 def _sign_limit(difference: Expr, symbol: Symbol, target: Expr, side: str) -> int:
@@ -298,3 +321,15 @@ def _approached(value: Basic, symbol: Symbol, target: Expr, side: str) -> Expr:
 
 def _truth(value: bool) -> Boolean:
     return true if value else false
+
+
+def _finite_rational(expression: Expr, symbol: Symbol) -> bool:
+    return (
+        expression.free_symbols <= {symbol}
+        and expression.is_rational_function(symbol) is True
+        and all(
+            coefficient.is_finite is True
+            for polynomial in fraction(together(expression))
+            for coefficient in sparse_polynomial_coefficients(polynomial, symbol).values()
+        )
+    )

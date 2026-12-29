@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from core.models.discovery_declaration import normalize_model_discovery_declaration
 from plugins.manifest.class_field_contract import (
     PLUGIN_FIELD_ALIASES,
     PLUGIN_FIELD_AUTHOR_SOAIPLUGIN,
@@ -15,6 +16,7 @@ from plugins.manifest.class_field_contract import (
     PLUGIN_FIELD_LOCAL_MODELS,
     PLUGIN_FIELD_LOCAL_RESOURCES,
     PLUGIN_FIELD_MAX_CONCURRENT_REQUESTS,
+    PLUGIN_FIELD_MODEL_DISCOVERY,
     PLUGIN_FIELD_MODEL_REPOSITORY,
     PLUGIN_FIELD_MODEL_TYPES,
     PLUGIN_FIELD_NAME,
@@ -23,6 +25,7 @@ from plugins.manifest.class_field_contract import (
     PLUGIN_FIELD_PLUGIN_DEPENDENCIES,
     PLUGIN_FIELD_REQUIRED_SOAI_VERSION,
     PLUGIN_FIELD_REQUIRED_SYSTEM_CAPABILITIES,
+    PLUGIN_FIELD_STARTS_BACKEND_ON_DEMAND,
     PLUGIN_FIELD_SUPPORTED_MODALITIES,
     PLUGIN_FIELD_SUPPORTS_BACKEND_INSTALLATION,
     PLUGIN_FIELD_SUPPORTS_BACKEND_PROCESS_TRACKING,
@@ -81,6 +84,9 @@ def apply_proxy_surface_fields(
     target.MODEL_REPOSITORY = read_optional_str_surface_field(
         surface, PLUGIN_FIELD_MODEL_REPOSITORY
     )
+    target.MODEL_DISCOVERY = normalize_model_discovery_declaration(
+        surface.field(PLUGIN_FIELD_MODEL_DISCOVERY)
+    )
     target.MODEL_TYPES = read_string_tuple_surface_field(
         surface,
         PLUGIN_FIELD_MODEL_TYPES,
@@ -110,6 +116,8 @@ def apply_proxy_surface_fields(
     target.LOCAL_RESOURCES = read_bool_surface_field(surface, PLUGIN_FIELD_LOCAL_RESOURCES)
     target.LOCAL_MODELS = read_bool_surface_field(surface, PLUGIN_FIELD_LOCAL_MODELS)
     target.PERSISTENT = read_bool_surface_field(surface, PLUGIN_FIELD_PERSISTENT)
+    target.STARTS_BACKEND_ON_DEMAND = surface.field(PLUGIN_FIELD_STARTS_BACKEND_ON_DEMAND) is True
+    target.SUPPORTS_BACKEND_INSTALL_REBOOT = surface.supports_backend_install_reboot
     target.SUPPORTS_BACKEND_INSTALLATION = read_bool_surface_field(
         surface,
         PLUGIN_FIELD_SUPPORTS_BACKEND_INSTALLATION,

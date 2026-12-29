@@ -1,6 +1,9 @@
 /* SoAI - Keyed chat attachment preview reconciler [frontend/assets/ts/features/chat/chatuimanager/attachmentPreviewReconciler.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { replaceContentWithFade } from '@core/animations/contentReplacement.ts';
+import { dom } from '@core/dom/dom.ts';
+import { insertWithPresence, isPresenceExiting, removeWithPresence } from '@core/animations/presence/public.ts';
 import { parseSingleRootElement } from '@core/dom/parseSingleRootElement.ts';
 import { reconcileChildNodes } from '@core/dom/childNodeReconciliation.ts';
 import { computeHash } from '@core/primitives/hash.ts';
@@ -23,6 +26,7 @@ type AttachmentPreviewEntry = {
 
 type AttachmentPreviewReconciliation = {
     thumbnailsChanged: boolean;
+    structureChanged: boolean;
 };
 
 const ATTACHMENT_UI_ID_ATTRIBUTE = 'data-attachment-ui-id';
@@ -33,7 +37,7 @@ const PRESENCE_VISUAL_ONLY_ATTRIBUTE = 'data-presence-visual-only';
 
 const resolveEntrySignature = (entry: AttachmentPreviewEntry): string => `${String(entry.html.html.length)}:${computeHash(entry.html.html).toString(36)}`;
 
-const createEntryElement = (context: AttachmentPreviewReconcilerContext, entry: AttachmentPreviewEntry, signature: string): HTMLElement => {
+const createEntryElement = (context: AttachmentPreviewReconcilerContext, entry: AttachmentPreviewEntry, signature: string, layoutMotion: boolean): HTMLElement => {
     const documentRef = context.dependencies.dom.getDocument();
     const element = parseSingleRootElement({ documentRef, html: entry.html, context: documentRef });
     if (element === null) {
@@ -43,7 +47,7 @@ const createEntryElement = (context: AttachmentPreviewReconcilerContext, entry: 
     context.dependencies.updateAttribute(element, ATTACHMENT_SIGNATURE_ATTRIBUTE, signature);
     context.dependencies.updateAttribute(element, PRESENCE_ATTRIBUTE, '');
     context.dependencies.updateAttribute(element, PRESENCE_ATOMIC_ATTRIBUTE, '');
-    context.dependencies.updateAttribute(element, PRESENCE_VISUAL_ONLY_ATTRIBUTE, '');
+    if (!layoutMotion) context.dependencies.updateAttribute(element, PRESENCE_VISUAL_ONLY_ATTRIBUTE, '');
     return element;
 };
 
@@ -55,7 +59,7 @@ const collectExistingElements = (preview: HTMLElement): Map<string, HTMLElement>
         }
         const id = child.getAttribute(ATTACHMENT_UI_ID_ATTRIBUTE);
         if (id === null || !id.trim()) {
-            child.remove();
+            removeWithPresence(child);
             continue;
         }
         elements.set(id, child);
@@ -69,7 +73,7 @@ const patchEntryElement = (context: AttachmentPreviewReconcilerContext, current:
         throw new Error(`Attachment preview entry root element type changed for ${entryId}: ${current.tagName} -> ${next.tagName}`);
     }
     for (const name of current.getAttributeNames()) {
-        if (!next.hasAttribute(name)) {
+        if (!next.hasAttribute(name) && name !== 'style' && name !== 'data-presence-state' && name !== 'inert') {
             context.dependencies.updateAttribute(current, name, null);
         }
     }
@@ -80,51 +84,57 @@ const patchEntryElement = (context: AttachmentPreviewReconcilerContext, current:
         }
         context.dependencies.updateAttribute(current, name, value);
     }
-    if (!hasAttachmentThumbnail(current) && !hasAttachmentThumbnail(next)) {
-        reconcileChildNodes(current, Array.from(next.childNodes));
-        return false;
+    const thumbnailPreserved = hasAttachmentThumbnail(current) && preserveStableAttachmentThumbnailVisuals(current, next, 'clone') > 0;
+    const status = dom.resolve('.file-status', current);
+    const nextStatus = dom.resolve('.file-status', next);
+    reconcileChildNodes(current, Array.from(next.childNodes), {
+        patchChildren: (target, source) => (target === status && source === nextStatus ? false : null)
+    });
+    if (status && nextStatus) {
+        if (current.contains(nextStatus)) nextStatus.replaceWith(status);
+        replaceContentWithFade(status, nextStatus.innerHTML, () => reconcileChildNodes(status, Array.from(nextStatus.childNodes)), status.innerHTML);
     }
-    const thumbnailPreserved = preserveStableAttachmentThumbnailVisuals(current, next, 'clone') > 0;
-    reconcileChildNodes(current, Array.from(next.childNodes));
     return !thumbnailPreserved && hasAttachmentThumbnail(current);
 };
 
-const reconcileAttachmentPreview = (context: AttachmentPreviewReconcilerContext, preview: HTMLElement, entries: readonly AttachmentPreviewEntry[], detached: Map<string, HTMLElement> = new Map()): AttachmentPreviewReconciliation => {
+const reconcileAttachmentPreview = (context: AttachmentPreviewReconcilerContext, preview: HTMLElement, entries: readonly AttachmentPreviewEntry[], animate = false): AttachmentPreviewReconciliation => {
+    const layoutMotion = preview.classList.contains('chat-draft-items');
     const existing = collectExistingElements(preview);
-    for (const [id, element] of detached.entries()) {
-        if (!existing.has(id)) {
-            existing.set(id, element);
-        }
-    }
-    const retainedIds = new Set<string>();
+    const retainedIds = new Set(entries.map(({ id }) => id));
     let thumbnailsChanged = false;
-    for (const [index, entry] of entries.entries()) {
-        retainedIds.add(entry.id);
+    let structureChanged = false;
+    for (const [id, element] of existing) {
+        if (retainedIds.has(id) || isPresenceExiting(element)) continue;
+        removeWithPresence(element);
+        structureChanged = true;
+    }
+    let anchor = preview.firstElementChild;
+    for (const entry of entries) {
+        while (anchor instanceof HTMLElement && isPresenceExiting(anchor)) anchor = anchor.nextElementSibling;
         const current = existing.get(entry.id);
         const signature = resolveEntrySignature(entry);
-        let element = current ?? createEntryElement(context, entry, signature);
+        const element = current ?? createEntryElement(context, entry, signature, layoutMotion);
         if (current === undefined) {
             thumbnailsChanged = hasAttachmentThumbnail(element) || thumbnailsChanged;
-        }
-        if (current && current.getAttribute(ATTACHMENT_SIGNATURE_ATTRIBUTE) !== signature) {
-            thumbnailsChanged = patchEntryElement(context, current, createEntryElement(context, entry, signature)) || thumbnailsChanged;
-            element = current;
-        }
-        const expectedCurrent = preview.children.item(index);
-        if (expectedCurrent !== element) {
-            preview.insertBefore(element, expectedCurrent);
-        }
-    }
-    for (const [id, element] of existing.entries()) {
-        if (!retainedIds.has(id)) {
-            element.remove();
-            detached.set(id, element);
+            insertWithPresence(preview, element, anchor, animate);
+            structureChanged = true;
         } else {
-            detached.delete(id);
+            if (isPresenceExiting(current)) {
+                insertWithPresence(preview, current, anchor, animate);
+                structureChanged = true;
+            }
+            if (current.getAttribute(ATTACHMENT_SIGNATURE_ATTRIBUTE) !== signature) {
+                thumbnailsChanged = patchEntryElement(context, current, createEntryElement(context, entry, signature, layoutMotion)) || thumbnailsChanged;
+            }
+            if (anchor !== current) {
+                preview.insertBefore(current, anchor);
+                structureChanged = true;
+            }
         }
+        anchor = element.nextElementSibling;
     }
-    return { thumbnailsChanged };
+    return { thumbnailsChanged, structureChanged };
 };
 
-export { reconcileAttachmentPreview };
+export { ATTACHMENT_UI_ID_ATTRIBUTE, reconcileAttachmentPreview };
 export type { AttachmentPreviewEntry, AttachmentPreviewReconciliation };

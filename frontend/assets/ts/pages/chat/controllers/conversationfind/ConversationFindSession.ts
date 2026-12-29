@@ -53,9 +53,12 @@ class ConversationFindSession {
             resources: dependencies.page.pageResources.tracker,
             captureContext: () => this.#context(),
             scan: (query, signal) => {
+                const people = dependencies.domain.conversationState.peopleSession;
+                const documentRef = dependencies.platform.dom.getDocument();
+                const thread = people?.transcript.thread;
+                if (people && thread) return scanConversationFindHistory(people.api, { conversationId: thread.id, query, documentRef, signal });
                 const conversation = dependencies.conversationView.current();
                 if (!conversation) throw new Error('Conversation find requires a displayed conversation');
-                const documentRef = dependencies.platform.dom.getDocument();
                 return scanConversationFindHistory(dependencies.domain.conversationRuntime.requireStorage(), { conversationId: conversation.id, query, documentRef, projection: dependencies.domain.conversationRuntime.requireMessages().createSearchTextProjection(documentRef), signal });
             },
             runTask: (operationId, task) => dependencies.domain.taskScope.run(operationId, task),
@@ -72,7 +75,11 @@ class ConversationFindSession {
         const { domain, conversationView } = this.#dependencies;
         const conversation = conversationView.current();
         const signal = this.#signal;
-        if (!this.#active || !conversation || !signal || signal.aborted || domain.viewState.conversationRenderCache?.viewState !== 'messages' || domain.viewState.conversationRenderCache.conversationKey !== conversation.id) return null;
+        if (!this.#active || !signal || signal.aborted) return null;
+        const people = domain.conversationState.peopleSession;
+        const thread = people?.transcript.thread;
+        if (people && thread) return { conversationId: 'people:' + thread.id, revision: thread.revision, presentationKey: JSON.stringify([thread.bootId, thread.clearedThrough]), executionActive: false, signal: people.signal, isCurrent: () => this.#active && domain.conversationState.peopleSession === people && !people.signal.aborted };
+        if (!conversation || domain.viewState.conversationRenderCache?.viewState !== 'messages' || domain.viewState.conversationRenderCache.conversationKey !== conversation.id) return null;
         const activation = domain.taskScope.captureConversationActivation();
         return {
             conversationId: conversation.id,
@@ -125,7 +132,7 @@ class ConversationFindSession {
             root,
             search: this.search,
             resources: page.pageResources.tracker,
-            current: () => conversationView.current(),
+            current: () => domain.conversationState.peopleSession?.transcript ?? conversationView.current(),
             createProjection: () => domain.conversationRuntime.requireMessages().createSearchTextProjection(root.ownerDocument),
             isPendingDeletion: (conversation, messageId) => domain.conversationRuntime.requireMessages().isMessagePendingDeletion(conversation, messageId),
             runTask: (id, task) => domain.taskScope.run(id, task)
@@ -134,8 +141,7 @@ class ConversationFindSession {
         this.#view = new ConversationFindView(
             root,
             () => this.#runSearch(),
-            () => this.search.replaceQuery(''),
-            page.pageResources.tracker
+            () => this.search.replaceQuery('')
         );
         this.#reveal = new ConversationFindRevealController({
             search: this.search,
@@ -145,12 +151,19 @@ class ConversationFindSession {
             mounted: timeline.mounted,
             root: timeline.messages,
             current: () => conversationView.current(),
+            people: () => domain.conversationState.peopleSession,
             hasModal: () => requireModalPresenter().hasOpenModals(),
             isEditing: () => domain.conversationRuntime.requireMessages().isMessageEditing(),
             prepareScroll: () => {
                 const release = timeline.highlights.beginMovement();
-                domain.composerSurface.requireUi().prepareUserScrollReveal();
-                return release;
+                const complete = domain.composerSurface.requireUi().prepareUserScrollReveal();
+                return () => {
+                    try {
+                        release();
+                    } finally {
+                        complete();
+                    }
+                };
             },
             load: (id, options) => domain.conversationRuntime.requireStorage().loadConversationMessages(id, options),
             render: (canCommit) => conversationView.renderCurrent({ canCommit, viewportStabilityScope: 'caller' }),
@@ -177,7 +190,9 @@ class ConversationFindSession {
     observePresentation(): void {
         this.#view?.render(this.search.snapshot, this.#status);
         const context = this.#context();
-        this.search.pruneQueries(new Set(this.#dependencies.domain.conversationState.conversations.keys()));
+        const ids = new Set(this.#dependencies.domain.conversationState.conversations.keys());
+        if (context) ids.add(context.conversationId);
+        this.search.pruneQueries(ids);
         this.search.observeAuthority(this.#wasExecuting && context?.executionActive === false);
         this.#wasExecuting = context?.executionActive ?? false;
         this.#timeline?.scheduleRefresh();
@@ -249,6 +264,7 @@ class ConversationFindSession {
         const wasOpen = this.search.snapshot.open;
         this.#view?.searchBar.cancelPendingSearch();
         this.search.close();
+        if (wasOpen) this.#dependencies.domain.conversationState.peopleSession?.leaveSearch();
         if (restoreFocus && wasOpen && isPresentationOwnerFocused(this.#dependencies.page.services.mountScope) && !requireModalPresenter().hasOpenModals()) {
             const focus = this.#returnFocus;
             const style = focus?.ownerDocument.defaultView?.getComputedStyle(focus);

@@ -139,6 +139,8 @@ class PluginWorkerRuntime:
             ),
             runtime=runtime_services,
         )
+        if self._plugin.STARTS_BACKEND_ON_DEMAND is True:
+            self._ipc_client.enable_demand_backend_cancellation()
 
     async def close(self) -> None:
         await self._http_client.aclose()

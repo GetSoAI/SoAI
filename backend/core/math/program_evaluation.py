@@ -7,7 +7,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from core.math.errors import MathExpressionError
+from core.math.errors import MathExpressionError, statement_errors
 
 if TYPE_CHECKING:
     from core.math.expression_parsing import MathStatement
@@ -25,12 +25,14 @@ __all__ = (
 class MathAssignment[ValueT]:
     name: str
     value: ValueT
+    statement_index: int = 1
 
 
 @dataclass(frozen=True, slots=True)
 class MathEvaluation[ValueT]:
     value: ValueT
     assignments: tuple[MathAssignment[ValueT], ...]
+    statement_count: int = 1
 
 
 def run_math_program[ValueT](
@@ -42,17 +44,15 @@ def run_math_program[ValueT](
     assignments: list[MathAssignment[ValueT]] = []
     value: ValueT | None = None
     for index, statement in enumerate(statements, 1):
-        try:
+        with statement_errors(index, len(statements)):
             value = evaluate_statement(statement)
-        except MathExpressionError as exception:
-            if len(statements) == 1:
-                raise
-            raise MathExpressionError(
-                f"Statement {index} of {len(statements)} failed, so no results were returned: {exception.message}"
-            ) from exception
         if statement.target is not None:
             scope[statement.target] = value
-            assignments.append(MathAssignment(name=statement.target, value=value))
+            assignments.append(
+                MathAssignment(name=statement.target, value=value, statement_index=index)
+            )
     if value is None:
         raise MathExpressionError("expression must contain at least one calculation")
-    return MathEvaluation(value=value, assignments=tuple(assignments))
+    return MathEvaluation(
+        value=value, assignments=tuple(assignments), statement_count=len(statements)
+    )

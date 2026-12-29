@@ -1,6 +1,11 @@
 /* SoAI - Plugins feature clone modal manager [frontend/assets/ts/features/plugins/modals/CloneModalManager.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { OperationProgressReporter } from '@core/operationprogress/types.ts';
+import type { ClonePort } from '@core/api/contracts/pluginManagementContracts.ts';
+import { isPresentationOwnerActive } from '@core/presentationOwner.ts';
+import { readBoundedPositiveIntegerTextOrNullValue } from '@core/types/payloadNumberReaders.ts';
+import { setPresenceHidden } from '@core/animations/presence/public.ts';
 import { requireButtonElement, requireInputElement } from '@core/dom/typedElements.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
@@ -8,37 +13,41 @@ import { i18n } from '@core/i18n/index.ts';
 import { modalUiId, modalUiSelector } from '@core/modals/uiIds.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import { validateClassNames } from '@core/ui/classNames.ts';
-import { setElementDisabledState } from '@features/plugins/contracts/pluginPageSupport.ts';
+import { setControlDisabledState } from '@core/ui/controls/disabledState.ts';
 import { CLONE_PLUGIN_MODAL_ID } from '@features/plugins/modals/clonePluginModal.ts';
-import { executePluginCloneAction } from '@features/plugins/modals/clone/effects.ts';
+import { executePluginCloneAction, reportCloneFailure } from '@features/plugins/modals/clone/effects.ts';
 import { isCloneProgressReporter } from '@features/plugins/modals/clone/guards.ts';
 import { createInitialCloneState, isPluginCloneSupported, isValidCloneTargetName, resolveCloneTargetName, resolvePluginDisplayName } from '@features/plugins/modals/clone/service.ts';
-import type { CloneManagerOptions, CloneOptions, CloneProgressReporter, CloneState } from '@features/plugins/modals/clone/types.ts';
-import { renderClonePluginInfoMarkup } from '@features/plugins/modals/clone/view.ts';
+import type { CloneManagerOptions, CloneOptions, CloneState } from '@features/plugins/modals/clone/types.ts';
+import { renderClonePluginInfoMarkup, renderClonePorts } from '@features/plugins/modals/clone/view.ts';
 
 class CloneModalManager {
     readonly modalId = CLONE_PLUGIN_MODAL_ID;
     readonly #host: CloneManagerOptions['host'];
-    private classNames: Pick<Required<CloneManagerOptions['classNames']>, 'hidden' | 'disabled'>;
+    private classNames: Pick<Required<CloneManagerOptions['classNames']>, 'disabled'>;
     private security: CloneManagerOptions['security'];
     state: CloneState;
-    #cloneProgressReporter: CloneProgressReporter | null = null;
+    #cloneProgressReporter: OperationProgressReporter | null = null;
+    #cloneInProgress = false;
+    readonly #getClonePorts: CloneManagerOptions['getClonePorts'];
+    #ports: ClonePort[] | null = null;
     #listenerDisposers: Array<() => void> = [];
 
-    constructor({ host, classNames, security }: CloneManagerOptions) {
+    constructor({ host, classNames, security, getClonePorts }: CloneManagerOptions) {
         if (!host) {
             throw new Error('CloneManager requires a host');
         }
         this.#host = host;
+        this.#getClonePorts = getClonePorts;
         this.state = createInitialCloneState();
-        this.classNames = validateClassNames(classNames, ['hidden', 'disabled'], 'CloneManager');
+        this.classNames = validateClassNames(classNames, ['disabled'], 'CloneManager');
         if (!security) {
             throw new Error('CloneManager requires a security module');
         }
         this.security = security;
     }
 
-    #requireCloneProgressReporter(): CloneProgressReporter {
+    #requireCloneProgressReporter(): OperationProgressReporter {
         if (this.#cloneProgressReporter) {
             return this.#cloneProgressReporter;
         }
@@ -84,6 +93,7 @@ class CloneModalManager {
         if (progressContainer) {
             progressContainer.replaceChildren();
         }
+        this.#ports = null;
         this.state.currentCloningPlugin = null;
         this.#cloneProgressReporter = null;
     }
@@ -100,8 +110,9 @@ class CloneModalManager {
         this.#clearCloneModal();
     }
 
-    setCloneControlDisabled(element: Element, disabled: boolean): void {
-        setElementDisabledState(this.#host.view, element, disabled, this.classNames.disabled);
+    setCloneControlDisabled(element: HTMLButtonElement | HTMLInputElement, disabled: boolean): void {
+        setControlDisabledState(element, disabled);
+        this.#host.view.toggleClassName(element, this.classNames.disabled, disabled);
     }
 
     openCloneModal = (plugin: PluginRecord): void => {
@@ -117,6 +128,11 @@ class CloneModalManager {
             return;
         }
 
+        if (this.#cloneInProgress) {
+            this.#host.policy.showNotification(i18n.t('plugins.loading.cloningPlugin'), 'info');
+            return;
+        }
+        this.#ports = null;
         this.state.currentCloningPlugin = plugin;
         const modalRoot = this.#host.view.modals.requireElement(this.modalId);
 
@@ -149,44 +165,86 @@ class CloneModalManager {
         }
         this.#host.policy.statusManager.updateIndicator(infoLed, pluginStatus);
 
-        const customNameToggle = requireInputElement(this.#host.view, modalUiSelector(this.modalId, 'custom-name-toggle'), 'CloneManager custom name toggle', modalRoot);
         this.#disposeListeners();
-        const dispose = this.#host.view.on(customNameToggle, 'change', (event: Event) => this.handleCloneCustomNameToggle(event));
-        this.#listenerDisposers.push(dispose);
+        for (const control of ['plugin-toggle', 'models-toggle', 'custom-name-toggle']) {
+            const toggle = requireInputElement(this.#host.view, modalUiSelector(this.modalId, control), 'CloneManager option toggle', modalRoot);
+            this.#listenerDisposers.push(this.#host.view.on(toggle, 'change', (event: Event) => this.#handleCloneOptionChange(event)));
+        }
 
         this.resetCloneModalState();
         this.#host.view.modals.open(this.modalId, { owner: this.#host.owner });
+        const controller = new AbortController();
+        this.#listenerDisposers.push(() => controller.abort());
+        void this.#loadPorts(plugin.name, controller.signal).catch((error) => {
+            if (controller.signal.aborted || !isPresentationOwnerActive(this.#host.owner)) return;
+            reportCloneFailure(this.#host, ensureError(error));
+            this.#host.view.modals.close(this.modalId);
+        });
     };
+
+    async #loadPorts(pluginName: string, signal: AbortSignal): Promise<void> {
+        const ports = await this.#getClonePorts(pluginName, { signal });
+        if (signal.aborted || !isPresentationOwnerActive(this.#host.owner)) return;
+        const modalRoot = this.#host.view.modals.requireElement(this.modalId);
+        const container = this.#host.view.requireHTMLElement(modalUiSelector(this.modalId, 'ports'), modalRoot);
+        this.#host.view.updateHTML(container, renderClonePorts(this.modalId, ports));
+        this.#ports = ports;
+        setPresenceHidden(container, ports.length === 0);
+        this.#syncCloneControls();
+    }
 
     resetCloneModalState(): void {
         const modalRoot = this.#host.view.modals.requireElement(this.modalId);
+        const clonePluginToggle = requireInputElement(this.#host.view, modalUiSelector(this.modalId, 'plugin-toggle'), 'CloneManager clone plugin toggle', modalRoot);
         const cloneModelsToggle = requireInputElement(this.#host.view, modalUiSelector(this.modalId, 'models-toggle'), 'CloneManager clone models toggle', modalRoot);
         const customNameToggle = requireInputElement(this.#host.view, modalUiSelector(this.modalId, 'custom-name-toggle'), 'CloneManager custom name toggle', modalRoot);
         const nameInput = requireInputElement(this.#host.view, modalUiSelector(this.modalId, 'name-input'), 'CloneManager name input', modalRoot);
         const nameInputContainer = this.#host.view.requireHTMLElement(modalUiSelector(this.modalId, 'name-input-container'), modalRoot);
-        const startButton = requireButtonElement(this.#host.view, modalUiSelector(this.modalId, 'start'), 'CloneManager start button', modalRoot);
         const hasActiveCloneOperations = this.#hasActiveCloneOperations();
 
+        clonePluginToggle.checked = false;
         cloneModelsToggle.checked = false;
         customNameToggle.checked = false;
         nameInput.value = '';
 
-        this.#host.view.addClassName(nameInputContainer, this.classNames.hidden);
-        this.setCloneControlDisabled(startButton, hasActiveCloneOperations);
+        setPresenceHidden(nameInputContainer, true, { animate: false });
+        this.#syncCloneControls();
         if (!hasActiveCloneOperations) {
             this.#host.view.requireHTMLElement(modalUiSelector(this.modalId, 'progress-container'), modalRoot).replaceChildren();
         }
     }
 
-    handleCloneCustomNameToggle(event: Event): void {
-        if (!(event.target instanceof HTMLInputElement)) {
-            throw new Error('CloneManager custom name toggle requires an input event target');
-        }
-        const isChecked = event.target.checked === true;
+    #syncCloneControls(): void {
         const modalRoot = this.#host.view.modals.requireElement(this.modalId);
+        const clonePluginToggle = requireInputElement(this.#host.view, modalUiSelector(this.modalId, 'plugin-toggle'), 'CloneManager clone plugin toggle', modalRoot);
+        const busy = this.#cloneInProgress || this.#hasActiveCloneOperations();
+        for (const control of ['plugin-toggle', 'models-toggle', 'custom-name-toggle', 'name-input', ...(this.#ports ?? []).map((_port, index) => `port-${index}`)]) {
+            const input = requireInputElement(this.#host.view, modalUiSelector(this.modalId, control), 'CloneManager option', modalRoot);
+            this.setCloneControlDisabled(input, busy);
+        }
+        const startButton = requireButtonElement(this.#host.view, modalUiSelector(this.modalId, 'start'), 'CloneManager start button', modalRoot);
+        this.setCloneControlDisabled(startButton, busy || !clonePluginToggle.checked || this.#ports === null);
+        this.#host.view.updateText(startButton, this.#ports === null ? i18n.t('plugins.modal.config.loading') : i18n.t('plugins.modal.clonePlugin.clone'));
+    }
+
+    #handleCloneOptionChange(event: Event): void {
+        if (!(event.target instanceof HTMLInputElement)) {
+            throw new Error('CloneManager option requires an input event target');
+        }
+        if (this.#cloneInProgress) return;
+        const modalRoot = this.#host.view.modals.requireElement(this.modalId);
+        const clonePluginToggle = requireInputElement(this.#host.view, modalUiSelector(this.modalId, 'plugin-toggle'), 'CloneManager clone plugin toggle', modalRoot);
+        const customNameToggle = requireInputElement(this.#host.view, modalUiSelector(this.modalId, 'custom-name-toggle'), 'CloneManager custom name toggle', modalRoot);
+        if (event.target === clonePluginToggle && !clonePluginToggle.checked) {
+            requireInputElement(this.#host.view, modalUiSelector(this.modalId, 'models-toggle'), 'CloneManager clone models toggle', modalRoot).checked = false;
+            customNameToggle.checked = false;
+        } else if (event.target.checked) {
+            clonePluginToggle.checked = true;
+        }
         const nameInputContainer = this.#host.view.requireHTMLElement(modalUiSelector(this.modalId, 'name-input-container'), modalRoot);
-        this.#host.view.toggleClassName(nameInputContainer, this.classNames.hidden, !isChecked);
-        if (isChecked) {
+        setPresenceHidden(nameInputContainer, !customNameToggle.checked);
+        this.#syncCloneControls();
+        if (event.target === customNameToggle && customNameToggle.checked) {
             requireInputElement(this.#host.view, modalUiSelector(this.modalId, 'name-input'), 'CloneManager name input', modalRoot).focus();
         }
     }
@@ -202,30 +260,49 @@ class CloneModalManager {
         const customNameToggle = requireInputElement(this.#host.view, modalUiSelector(this.modalId, 'custom-name-toggle'), 'CloneManager custom name toggle', modalRoot);
         const nameInput = requireInputElement(this.#host.view, modalUiSelector(this.modalId, 'name-input'), 'CloneManager name input', modalRoot);
 
+        const clonePluginToggle = requireInputElement(this.#host.view, modalUiSelector(this.modalId, 'plugin-toggle'), 'CloneManager clone plugin toggle', modalRoot);
+        if (!this.#ports || !clonePluginToggle.checked || this.#cloneInProgress || this.#hasActiveCloneOperations()) return;
+
         const cloneModels = cloneModelsToggle.checked === true;
         const useCustomName = customNameToggle.checked === true;
         const targetName = resolveCloneTargetName(useCustomName, nameInput.value);
 
-        if (useCustomName && targetName !== null && !isValidCloneTargetName(targetName)) {
+        if (useCustomName && (!targetName || !isValidCloneTargetName(targetName))) {
             this.#host.policy.showNotification(i18n.t('plugins.notifications.cloneInvalidName'), 'warning');
             return;
         }
 
-        await this.startPluginClone(plugin, { cloneModels, targetName });
+        const overrides = new Map<string, number>();
+        const reserved = new Set(this.#ports.map((port) => port.source));
+        for (const [index, port] of this.#ports.entries()) {
+            const input = requireInputElement(this.#host.view, modalUiSelector(this.modalId, `port-${index}`), 'Clone port', modalRoot);
+            const value = readBoundedPositiveIntegerTextOrNullValue(input.value, 65535);
+            if (value === null || reserved.has(value)) {
+                input.focus();
+                this.#host.policy.showNotification(i18n.t('plugins.errors.clonePort'), 'warning');
+                return;
+            }
+            reserved.add(value);
+            overrides.set(port.name, value);
+        }
+        await this.startPluginClone(plugin, { cloneModels, targetName, fieldOverrides: overrides.size ? Object.fromEntries(overrides) : null });
     }
 
-    async startPluginClone(plugin: PluginRecord, cloneOptions: CloneOptions = {}): Promise<void> {
-        const modalRoot = this.#host.view.modals.requireElement(this.modalId);
-        const startButton = requireButtonElement(this.#host.view, modalUiSelector(this.modalId, 'start'), 'CloneManager start button', modalRoot);
-        await executePluginCloneAction({
-            host: this.#host,
-            plugin,
-            cloneOptions,
-            modalId: this.modalId,
-            startButton,
-            setCloneControlDisabled: (element: Element, disabled: boolean) => this.setCloneControlDisabled(element, disabled),
-            requireCloneProgressReporter: () => this.#requireCloneProgressReporter()
-        });
+    private async startPluginClone(plugin: PluginRecord, cloneOptions: CloneOptions): Promise<void> {
+        this.#cloneInProgress = true;
+        try {
+            this.#syncCloneControls();
+            await executePluginCloneAction({
+                host: this.#host,
+                plugin,
+                cloneOptions,
+                modalId: this.modalId,
+                progressReporter: this.#requireCloneProgressReporter()
+            });
+        } finally {
+            this.#cloneInProgress = false;
+            if (this.state.currentCloningPlugin) this.#syncCloneControls();
+        }
     }
 }
 

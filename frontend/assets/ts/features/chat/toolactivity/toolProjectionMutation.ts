@@ -2,12 +2,17 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { i18n } from '@core/i18n/index.ts';
+import { isString } from '@core/typeGuards.ts';
 import { arraysEqual } from '@core/primitives/equality.ts';
 import { isJsonObject, isJsonValue, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import type { ChatMessage, ToolActivityItem } from '@features/chat/ChatTypes.ts';
 import { TOOL_IMAGE_BASE64_FIELD, TOOL_IMAGE_BASE64_OMITTED_FIELD, TOOL_IMAGE_BASE64_TOTAL_CHARS_FIELD, resolveOmittedToolImageDescriptor, resolveToolImageDescriptor, type OmittedToolImageDescriptor, type ToolImageDescriptor } from '@features/chat/toolactivity/toolImagePayload.ts';
 import { TOOL_VIDEO_BASE64_FIELD, TOOL_VIDEO_BASE64_OMITTED_FIELD, TOOL_VIDEO_BASE64_TOTAL_CHARS_FIELD, resolveOmittedToolVideoDescriptor, resolveToolVideoDescriptor, type OmittedToolVideoDescriptor, type ToolVideoDescriptor } from '@features/chat/toolactivity/toolVideoPayload.ts';
-import { shouldReplaceToolProjection } from '@features/chat/toolactivity/toolProjectionFreshness.ts';
+import { isSubagentStatusValue } from '@core/realtime/eventcontracts/agentparsing/subagentFields.ts';
+import { isTerminalSubagentStatus } from '@features/chat/agent/agentSubagentStateRules.ts';
+import { isTerminalToolActivityStatus } from '@features/chat/toolactivity/toolActivityStatus.ts';
+import { normalizeToolLeafName } from '@features/chat/toolactivity/toolLeafName.ts';
+import { compareProjectionFreshness, shouldReplaceToolProjection } from '@features/chat/toolactivity/toolProjectionFreshness.ts';
 
 const findAssistantMessageByTimestamp = (messages: readonly ChatMessage[], assistantAtMs: number): ChatMessage | null => {
     for (const message of messages) {
@@ -26,14 +31,6 @@ const findToolProjectionByCallId = (message: ChatMessage, callId: string): ToolA
         return null;
     }
     return message.toolCallProjections.find((entry) => entry.callId === callId) ?? null;
-};
-
-const cloneJsonObject = (record: JsonObject): JsonObject => {
-    const cloned: JsonObject = {};
-    for (const [key, value] of Object.entries(record)) {
-        cloned[key] = value;
-    }
-    return cloned;
 };
 
 interface InlineMediaDescriptorCompatibility {
@@ -108,9 +105,7 @@ const replaceRecordAtPath = (root: JsonValue | undefined, path: readonly string[
     if (replacement === undefined) {
         return root;
     }
-    const updatedRoot = cloneJsonObject(root);
-    updatedRoot[fieldName] = replacement;
-    return updatedRoot;
+    return { ...root, [fieldName]: replacement };
 };
 
 const mergeToolResultImagePayload = (existing: JsonValue | undefined, incoming: JsonValue | undefined, toolName: string): JsonValue | undefined => {
@@ -175,7 +170,32 @@ const mergeToolResultMediaPayload = (existing: JsonValue | undefined, incoming: 
     throw new Error('Tool projection media merge produced a non-JSON result.');
 };
 
+const mergeTerminalSubagentDetails = (target: ToolActivityItem, source: ToolActivityItem): ToolActivityItem | null => {
+    if (target.toolName !== source.toolName || normalizeToolLeafName(target.toolName) !== 'subagent_spawn' || !isTerminalToolActivityStatus(target.status) || source.status !== target.status) {
+        return null;
+    }
+    const result = source.result;
+    if (!isJsonObject(result) || !isJsonObject(result['subagent']) || !isJsonObject(result['subagentStream'])) {
+        return null;
+    }
+    const status = result['subagent']['status'];
+    if (!isString(status) || !isSubagentStatusValue(status) || !isTerminalSubagentStatus(status)) {
+        return null;
+    }
+    const freshness = compareProjectionFreshness(target, source);
+    if (freshness < 0 || (freshness === 0 && isJsonObject(result['subagentStream']['preview']))) {
+        return null;
+    }
+    const merged: ToolActivityItem = { ...target, result };
+    if (source.liveRevision !== undefined) merged.liveRevision = source.liveRevision;
+    if (source.lastLiveSequence !== undefined) merged.lastLiveSequence = source.lastLiveSequence;
+    if (source.lastLiveEventAtMs !== undefined) merged.lastLiveEventAtMs = source.lastLiveEventAtMs;
+    return merged;
+};
+
 const mergeHydratedToolResultIntoProjection = (target: ToolActivityItem, source: ToolActivityItem): ToolActivityItem | null => {
+    const subagentDetails = mergeTerminalSubagentDetails(target, source);
+    if (subagentDetails !== null) return subagentDetails;
     const result = mergeToolResultMediaPayload(source.result, target.result, source.toolName);
     if (result === target.result) {
         return null;

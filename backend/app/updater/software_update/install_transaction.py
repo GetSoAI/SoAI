@@ -10,9 +10,13 @@ from app.updater.software_update.activation_state import (
     read_update_activation_identity,
 )
 from app.updater.software_update.install_transaction_cleanup import cleanup_update_transaction
-from app.updater.software_update.install_transaction_inventory import require_rollback_inventory
+from app.updater.software_update.install_transaction_inventory import (
+    plan_replacement_roots,
+    require_rollback_inventory,
+)
 from app.updater.software_update.install_transaction_managed_data import (
     install_staged_managed_data,
+    validate_staged_managed_data,
 )
 from app.updater.software_update.install_transaction_preparation import prepare_update_rollback
 from app.updater.software_update.install_transaction_recovery import (
@@ -39,7 +43,7 @@ from app.updater.software_update.install_transaction_state_transfer import (
     install_persisted_update_directories,
 )
 from core.bootstrap.filename_normalization import validate_filename_destinations
-from core.bootstrap.install_payload_transaction import replace_install_entry
+from core.bootstrap.install_payload_transaction import publish_staged_install_entry
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import (
     InsufficientDiskSpaceError,
@@ -49,7 +53,9 @@ from core.errors.exceptions import (
 )
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.filesystem.atomic_write_primitives import fsync_directory
+from core.filesystem.install_tree_sync import fsync_install_tree
 from core.logging.protocols import LoggerProtocol
+from core.platform.os import is_linux
 
 __all__ = (
     "AppliedUpdateTransaction",
@@ -84,13 +90,19 @@ def commit_staged_update(
     staged_directories: dict[str, str] | None = None,
 ) -> AppliedUpdateTransaction:
     try:
+        identity = read_update_activation_identity(paths)
+        replacement_roots = plan_replacement_roots(paths, identity.edition)
+        validate_staged_managed_data(paths)
         prepare_update_rollback(
             paths,
-            identity=read_update_activation_identity(paths),
+            identity=identity,
+            replacement_roots=replacement_roots,
             state_files=state_files,
             state_directories=state_directories,
         )
         write_marker(paths.transaction_path, ROLLBACK_REQUIRED_MARKER)
+        if is_linux():
+            fsync_install_tree(paths.staged_new_path)
         if staged_directories:
             inventory = require_rollback_inventory(paths, old_complete=True, verify_content=False)
             if inventory is None:
@@ -100,7 +112,7 @@ def commit_staged_update(
             )
         install_staged_managed_data(paths)
         for item_name in os.listdir(paths.staged_new_path):
-            replace_install_entry(
+            publish_staged_install_entry(
                 os.path.join(paths.staged_new_path, item_name),
                 paths.base_path,
                 staging_root=paths.transaction_path,

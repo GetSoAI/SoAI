@@ -23,6 +23,7 @@ from core.users.username_rename import (
 )
 from database.core.query_execution import query_one_to_dict
 from database.repositories.dependencies import DatabaseRepositoryDependencies
+from database.repositories.users.account_change_notifications import AccountChangeNotifier
 from database.repositories.users.domain_event_outbox_dispatch_signal import (
     notify_domain_event_outbox_dispatch_requested,
 )
@@ -160,6 +161,7 @@ class DatabaseUserMutations:
             result = await self.core.writer.queue_write_operation(
                 sync_change_user_password,
                 transaction,
+                AccountChangeNotifier(self._deps.config),
                 enqueue_timeout=remaining_seconds,
                 operation_timeout=remaining_seconds,
             )

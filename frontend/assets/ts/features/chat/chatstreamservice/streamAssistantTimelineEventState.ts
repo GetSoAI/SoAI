@@ -21,6 +21,7 @@ const buildIncomingItem = (event: ChatStreamTimelineEvent, payload: AssistantTim
     sequence: event.sequence,
     assistantRevision,
     eventType: event.eventType,
+    ...(event.createdAtMs === undefined ? {} : { createdAtMs: event.createdAtMs }),
     payload
 });
 

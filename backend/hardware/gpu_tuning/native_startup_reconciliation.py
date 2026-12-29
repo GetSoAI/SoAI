@@ -10,9 +10,9 @@ from core.errors.exceptions import ValidationError
 from core.hardware.gpu_physical_identity import GPUPhysicalDevice
 from core.hardware.gpu_recovery_records import GPURecoveryRecord
 from core.validation.strings import require_canonical_trimmed_json_text
+from hardware.gpu_tuning.control_recovery_admission import freeze_recorded_recovery_target
 from hardware.gpu_tuning.control_recovery_records import (
     require_application_targets,
-    require_record_target,
 )
 from hardware.gpu_tuning.control_recovery_serialization import recovery_scope_digest
 from hardware.gpu_tuning.native_backend_observations import (
@@ -98,8 +98,8 @@ def derive_startup_record_promotion(
         acquisition_id, error_message="GPU startup promotion acquisition is invalid."
     )
     original_record, legacy_record = copy.deepcopy(original_record), copy.deepcopy(legacy_record)
-    require_record_target(original_record, target)
-    require_record_target(legacy_record, target)
+    original_target = freeze_recorded_recovery_target(original_record, target)
+    legacy_target = freeze_recorded_recovery_target(legacy_record, target)
     require_application_targets(legacy_record)
     if original_record.operation_id == legacy_record.operation_id:
         raise ValidationError("GPU startup promotion requires distinct original and legacy scopes.")
@@ -120,11 +120,11 @@ def derive_startup_record_promotion(
         goal="original",
     ) as boundary:
         protected = tuple(
-            acquire_native_actuator_footprint(boundary, original_record, target, member)
+            acquire_native_actuator_footprint(boundary, original_record, original_target, member)
             for member in original_record.members
         )
         actuators = tuple(
-            acquire_native_actuator_footprint(boundary, legacy_record, target, member)
+            acquire_native_actuator_footprint(boundary, legacy_record, legacy_target, member)
             for member in legacy_record.members
         )
     protected_fields = {field for footprint in protected for field in footprint.affected_fields}
@@ -138,7 +138,7 @@ def derive_startup_record_promotion(
             "GPU startup legacy setter footprint overlaps original-governed scope."
         )
     return GPUStartupPromotionProof(
-        target,
+        legacy_target,
         recovery_scope_digest(original_record),
         recovery_scope_digest(legacy_record),
         acquisition_id,

@@ -7,6 +7,7 @@ import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { createModalElementResolver } from '@core/modals/modalElementResolver.ts';
 import { modalUiSelector } from '@core/modals/uiIds.ts';
+import { splitModelVariantInput } from '@core/modelactions/variantInput.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import type { DownloadModalManagerRuntime } from '@features/models/modals/downloadmodal/manager/contracts.ts';
 import { scrollDownloadModalSectionIntoView } from '@features/models/modals/downloadmodal/manager/scrolling.ts';
@@ -16,7 +17,8 @@ const handleVariantCheck = async (runtime: DownloadModalManagerRuntime, _event?:
     const modalRoot = runtime.host.session.modals.requireElement(modalId);
     const resolver = createModalElementResolver(modalRoot, 'Download modal');
     const plugin = toTrimmedString(requireSelectElement(resolver, modalUiSelector(modalId, 'download-plugin-select'), 'Download modal download-plugin-select', modalRoot).value);
-    const modelId = toTrimmedString(requireInputElement(resolver, modalUiSelector(modalId, 'model-id'), 'Download modal model-id', modalRoot).value);
+    const modelInput = requireInputElement(resolver, modalUiSelector(modalId, 'model-id'), 'Download modal model-id', modalRoot);
+    const { modelId } = splitModelVariantInput(modelInput.value);
     if (!plugin || !modelId) {
         return;
     }

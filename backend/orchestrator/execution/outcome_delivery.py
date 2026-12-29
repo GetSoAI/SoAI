@@ -26,7 +26,7 @@ from core.tasks.orchestration_context import OrchestrationContext
 from core.tasks.protocols import TaskRegistryProtocol
 from core.tasks.task import Task
 from core.timing.constants import LOCAL_IO_TIMEOUT_SEC, RESPONSIVE_TIMEOUT_SEC
-from orchestrator.execution.event_context import is_streaming_request
+from orchestrator.execution.event_context import is_streaming_request, resolve_request_trace_id
 from orchestrator.execution.internal_protocols import DeliveryManagerProtocol
 from orchestrator.queueing.internal_protocols import QueueServiceView
 
@@ -123,12 +123,7 @@ async def try_publish_error_event(
                 error_type=error_type,
                 public_error=public_error,
                 context=event_context,
-                trace_id=(
-                    event.trace_id
-                    or (event_context.trace_id if event_context is not None else None)
-                    if event is not None
-                    else None
-                ),
+                trace_id=resolve_request_trace_id(context),
             )
         return await try_deliver_terminal_reply_event(
             reply_queue=reply_queue,

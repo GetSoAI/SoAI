@@ -3,133 +3,308 @@
 
 from __future__ import annotations
 
+import asyncio
 import secrets
 import string
+import sys
 import uuid
+from decimal import Decimal, DecimalException
+from functools import partial
+from heapq import nlargest
 from typing import TYPE_CHECKING
 
-from mcp.tools.argument_fields import reject_unexpected_parameters
-from mcp.tools.error import MCPToolError, get_arg
-from mcp.tools.internal_protocols import MCPUtilityToolsProtocol
+from core.concurrency.bounded_blocking import run_bounded_blocking_call
+from core.concurrency.cancellation import CancellationToken, check_cancellation_deadline
+from core.concurrency.context import create_system_cancellation_id
+from core.concurrency.deadlines import deadline_after
+from core.config.byte_sizes import MIB_BYTES
+from core.errors.exceptions import SoAITimeoutError, ValidationError
+from core.errors.payload import ErrorPublicPayload
+from core.errors.public_projection import apply_public_error_payload
+from core.serialization.json import (
+    serialize_json_compact_stable_strict,
+    serialize_json_string_strict,
+)
+from core.serialization.json_numbers import JSONDecimalNumber, exact_json_decimal_integer
+from core.state.access import AccessAction
+from core.timing.constants import CONTROL_TIMEOUT_SEC
+from core.validation.decimal_tokens import parse_exact_decimal_token
+from core.validation.integers import coerce_exact_int_or_none
+from core.validation.strict_numbers import require_finite_float_strict
+from mcp.tools.access_control import require_tool_action
+from mcp.tools.argument_fields import require_string
+from mcp.tools.error import build_invalid_params_error, get_arg
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from core.concurrency.deadlines import MonotonicDeadline
     from core.types.json import JSONDict, JSONValue
+    from mcp.tools.internal_protocols import MCPUtilityToolsProtocol
 
-__all__ = ("tool_random_generate",)
+__all__ = (
+    "CHOICE_BUDGET_MIB",
+    "DEFAULT_CHARSET",
+    "DEFAULT_COUNT",
+    "DEFAULT_FLOAT_MAXIMUM",
+    "DEFAULT_INTEGER_MAXIMUM",
+    "DEFAULT_LENGTH",
+    "DEFAULT_MINIMUM",
+    "MAX_COUNT",
+    "MAX_LENGTH",
+    "RANDOM_CHARSETS",
+    "RANDOM_TYPES",
+    "tool_random_generate",
+)
 
-_ALLOWED_KEYS: frozenset[str] = frozenset(
-    {"type", "min", "max", "length", "charset", "choices", "count"},
+RANDOM_TYPES = ("integer", "float", "uuid", "string", "choice")
+DEFAULT_COUNT = 1
+MAX_COUNT = 100
+DEFAULT_LENGTH = 16
+MAX_LENGTH = 1024
+DEFAULT_CHARSET = "alphanumeric"
+DEFAULT_MINIMUM = 0
+DEFAULT_INTEGER_MAXIMUM = 100
+DEFAULT_FLOAT_MAXIMUM = 1
+CHOICE_BUDGET_MIB = 1
+CHOICE_BUDGET_BYTES = CHOICE_BUDGET_MIB * MIB_BYTES
+RANDOM_CHARSETS = (
+    ("alphanumeric", (string.ascii_letters, string.digits)),
+    ("alpha", (string.ascii_letters,)),
+    ("numeric", (string.digits,)),
+    ("hex", (string.digits, "abcdef")),
+    ("password", (string.ascii_letters, string.digits, "!@#$%^&*()-_=+[]{}|;:,.<>?")),
+)
+_INTEGER_MAX_DIGITS = sys.int_info.default_max_str_digits
+_FLOAT_DRAW_BITS = 53
+_CHOICE_INPUT_ERROR = "choices exceeds the encoded size limit. Use fewer or shorter entries."
+_CHOICE_OUTPUT_ERROR = (
+    "The possible choice result exceeds the encoded size limit. Reduce count or shorten entries."
 )
 
 
 async def tool_random_generate(
-    _utility_tools: MCPUtilityToolsProtocol,
-    arguments: JSONDict,
+    utility_tools: MCPUtilityToolsProtocol, arguments: JSONDict
 ) -> JSONDict:
-    reject_unexpected_parameters(arguments, _ALLOWED_KEYS)
-    gen_type_value = get_arg(arguments, "type")
-    if not isinstance(gen_type_value, str):
-        raise MCPToolError(-32602, f"type must be a string, got {type(gen_type_value).__name__}")
-    gen_type = gen_type_value
-    count_raw = arguments.get("count", 1)
-    if isinstance(count_raw, bool) or not isinstance(count_raw, int | float):
-        raise MCPToolError(-32602, f"count must be a number, got {type(count_raw).__name__}")
-    count = min(100, max(1, int(count_raw)))
-    values: list[JSONValue] = []
-    if gen_type == "integer":
-        values = _generate_integers(arguments, count)
-    elif gen_type == "float":
-        values = _generate_floats(arguments, count)
-    elif gen_type == "uuid":
-        for _ in range(count):
-            values.append(str(uuid.uuid4()))
-    elif gen_type == "string":
-        values = _generate_strings(arguments, count)
-    elif gen_type == "choice":
-        values = _generate_choices(arguments, count)
+    await require_tool_action(
+        utility_tools, action=AccessAction.MCP_USE, tool_name="random_generate"
+    )
+    cancellation = CancellationToken(create_system_cancellation_id("mcp.random_generate"))
+    deadline = deadline_after(CONTROL_TIMEOUT_SEC)
+    try:
+        return await run_bounded_blocking_call(
+            utility_tools.random_generation_pool,
+            _generate,
+            arguments,
+            cancellation,
+            deadline,
+            total_timeout_sec=CONTROL_TIMEOUT_SEC,
+        )
+    except asyncio.CancelledError:
+        cancellation.cancel("Random generation cancelled.")
+        raise
+    except TimeoutError as exception:
+        cancellation.cancel("Random generation deadline expired.")
+        message = "Random generation timed out. Reduce the request size or retry when the tool is available."
+        failure = SoAITimeoutError(message)
+        apply_public_error_payload(
+            failure,
+            ErrorPublicPayload(code=failure.code, message=message, http_status=failure.http_status),
+        )
+        raise failure from exception
+
+
+def _generate(
+    arguments: JSONDict, cancellation: CancellationToken, deadline: MonotonicDeadline
+) -> JSONDict:
+    checkpoint = partial(
+        check_cancellation_deadline,
+        cancellation.thread_event,
+        deadline,
+        operation="mcp.random_generate",
+    )
+    checkpoint()
+    generation_type = require_string(get_arg(arguments, "type"), key="type")
+    if generation_type not in RANDOM_TYPES:
+        raise build_invalid_params_error(f"type must be one of {', '.join(RANDOM_TYPES)}")
+    count = _require_integer(arguments.get("count", DEFAULT_COUNT), field="count")
+    if generation_type == "choice":
+        values = _generate_choices(arguments, count, checkpoint)
     else:
-        raise MCPToolError(-32602, f"Unknown type: {gen_type}")
-    return {"values": values, "type": gen_type, "count": len(values)}
+        if "replacement" in arguments:
+            raise build_invalid_params_error("replacement is only valid when type is choice")
+        draw: Callable[[], JSONValue]
+        if generation_type == "integer":
+            draw = _integer_draw(arguments)
+        elif generation_type == "float":
+            draw = _float_draw(arguments)
+        elif generation_type == "string":
+            draw = _string_draw(arguments)
+        else:
+            draw = _draw_uuid
+        values = _draw_values(draw, _clamp_count(count), checkpoint)
+    checkpoint()
+    return {"values": values, "type": generation_type, "count": len(values)}
 
 
-def _generate_integers(arguments: JSONDict, count: int) -> list[JSONValue]:
-    min_raw, max_raw = (arguments.get("min", 0), arguments.get("max", 100))
-    if (
-        isinstance(min_raw, bool)
-        or isinstance(max_raw, bool)
-        or (not isinstance(min_raw, int | float))
-        or (not isinstance(max_raw, int | float))
-    ):
-        raise MCPToolError(-32602, "min and max must be numbers")
-    min_val, max_val = (int(min_raw), int(max_raw))
-    if min_val > max_val:
-        raise MCPToolError(-32602, "min must be less than or equal to max")
+def _draw_values(
+    draw: Callable[[], JSONValue], count: int, checkpoint: Callable[[], None]
+) -> list[JSONValue]:
     values: list[JSONValue] = []
     for _ in range(count):
-        values.append(secrets.randbelow(max_val - min_val + 1) + min_val)
+        checkpoint()
+        values.append(draw())
     return values
 
 
-def _generate_floats(arguments: JSONDict, count: int) -> list[JSONValue]:
-    min_raw, max_raw = (arguments.get("min", 0.0), arguments.get("max", 1.0))
-    if (
-        isinstance(min_raw, bool)
-        or isinstance(max_raw, bool)
-        or (not isinstance(min_raw, int | float))
-        or (not isinstance(max_raw, int | float))
-    ):
-        raise MCPToolError(-32602, "min and max must be numbers")
-    min_float, max_float = (float(min_raw), float(max_raw))
-    if min_float > max_float:
-        raise MCPToolError(-32602, "min must be less than or equal to max")
-    random_generator = secrets.SystemRandom()
-    values: list[JSONValue] = []
-    for _ in range(count):
-        values.append(random_generator.uniform(min_float, max_float))
-    return values
+def _clamp_count(count: int) -> int:
+    return min(MAX_COUNT, max(1, count))
 
 
-def _generate_strings(arguments: JSONDict, count: int) -> list[JSONValue]:
-    length_raw = arguments.get("length", 16)
-    if isinstance(length_raw, bool) or not isinstance(length_raw, int | float):
-        raise MCPToolError(
-            -32602,
-            f"length must be a number, got {type(length_raw).__name__}",
+def _require_integer(value: JSONValue, *, field: str) -> int:
+    if isinstance(value, JSONDecimalNumber):
+        integer = exact_json_decimal_integer(value)
+    elif isinstance(value, int | float):
+        integer = coerce_exact_int_or_none(value)
+    else:
+        integer = None
+    if integer is None:
+        raise build_invalid_params_error(f"{field} must be an integer (a whole JSON number)")
+    return integer
+
+
+def _integer_draw(arguments: JSONDict) -> Callable[[], int]:
+    lower = _require_integer(arguments.get("min", DEFAULT_MINIMUM), field="min")
+    upper = _require_integer(arguments.get("max", DEFAULT_INTEGER_MAXIMUM), field="max")
+    if lower > upper:
+        raise build_invalid_params_error("min must be less than or equal to max")
+    if max(abs(lower), abs(upper)) >= 10**_INTEGER_MAX_DIGITS:
+        raise build_invalid_params_error("min and max must be within the integer JSON size limit")
+    try:
+        serialize_json_compact_stable_strict([lower, upper])
+    except ValueError as exception:
+        raise build_invalid_params_error(
+            "min and max must be within the integer JSON size limit"
+        ) from exception
+    if lower == upper:
+        return lambda: lower
+    width = upper - lower + 1
+    return lambda: lower + secrets.randbelow(width)
+
+
+def _exact_float_bound(value: int | float) -> int | Decimal:
+    if isinstance(value, JSONDecimalNumber):
+        return parse_exact_decimal_token(value.decimal_text)
+    return Decimal.from_float(value) if isinstance(value, float) else value
+
+
+def _float_draw(arguments: JSONDict) -> Callable[[], float]:
+    lower_raw = arguments.get("min", DEFAULT_MINIMUM)
+    upper_raw = arguments.get("max", DEFAULT_FLOAT_MAXIMUM)
+    if not isinstance(lower_raw, int | float) or not isinstance(upper_raw, int | float):
+        raise build_invalid_params_error("min and max must be finite JSON numbers")
+    try:
+        lower = require_finite_float_strict(
+            lower_raw, error_message="min must be a finite JSON number"
         )
-    length = min(1024, max(1, int(length_raw)))
-    charset_name_raw = arguments.get("charset", "alphanumeric")
-    if not isinstance(charset_name_raw, str):
-        raise MCPToolError(
-            -32602,
-            f"charset must be a string, got {type(charset_name_raw).__name__}",
+        upper = require_finite_float_strict(
+            upper_raw, error_message="max must be a finite JSON number"
         )
-    charset_name = charset_name_raw
-    charset_map = {
-        "alphanumeric": string.ascii_letters + string.digits,
-        "alpha": string.ascii_letters,
-        "numeric": string.digits,
-        "hex": string.hexdigits[:16],
-        "password": "".join((string.ascii_letters, string.digits, "!@#$%^&*()-_=+[]{}|;:,.<>?")),
-    }
-    charset = charset_map.get(charset_name)
-    if charset is None:
-        raise MCPToolError(
-            -32602,
-            f"Unknown charset: {charset_name}. Valid: {', '.join(charset_map.keys())}",
-        )
-    values: list[JSONValue] = []
-    for _ in range(count):
-        values.append("".join(secrets.choice(charset) for _ in range(length)))
-    return values
+        reversed_bounds = _exact_float_bound(lower_raw) > _exact_float_bound(upper_raw)
+    except ValidationError as exception:
+        raise build_invalid_params_error(exception.message) from exception
+    except DecimalException as exception:
+        raise build_invalid_params_error(
+            "min and max must be comparable finite JSON numbers"
+        ) from exception
+    if reversed_bounds:
+        raise build_invalid_params_error("min must be less than or equal to max")
+    if lower == upper:
+        return lambda: lower
+    lower_numerator, lower_denominator = lower.as_integer_ratio()
+    upper_numerator, upper_denominator = upper.as_integer_ratio()
+    denominator = max(lower_denominator, upper_denominator)
+    scaled_lower = lower_numerator * (denominator // lower_denominator)
+    scaled_upper = upper_numerator * (denominator // upper_denominator)
+    base = scaled_lower << _FLOAT_DRAW_BITS
+    span = scaled_upper - scaled_lower
+    divisor = denominator << _FLOAT_DRAW_BITS
+
+    def draw() -> float:
+        step = secrets.randbits(_FLOAT_DRAW_BITS)
+        return (base + span * step) / divisor if step else lower
+
+    return draw
 
 
-def _generate_choices(arguments: JSONDict, count: int) -> list[JSONValue]:
+def _string_draw(arguments: JSONDict) -> Callable[[], str]:
+    length = _require_integer(arguments.get("length", DEFAULT_LENGTH), field="length")
+    length = min(MAX_LENGTH, max(1, length))
+    charset_name = require_string(arguments.get("charset", DEFAULT_CHARSET), key="charset")
+    alphabet_parts = dict(RANDOM_CHARSETS).get(charset_name)
+    if alphabet_parts is None:
+        valid_charsets = ", ".join(name for name, _ in RANDOM_CHARSETS)
+        raise build_invalid_params_error(f"charset must be one of {valid_charsets}")
+    charset = "".join(alphabet_parts)
+    return lambda: "".join(secrets.choice(charset) for _ in range(length))
+
+
+def _draw_uuid() -> str:
+    return str(uuid.uuid4())
+
+
+def _generate_choices(
+    arguments: JSONDict, count: int, checkpoint: Callable[[], None]
+) -> list[JSONValue]:
+    replacement = arguments.get("replacement", True)
+    if not isinstance(replacement, bool):
+        raise build_invalid_params_error("replacement must be a boolean")
     choices = arguments.get("choices")
-    if not choices or not isinstance(choices, list) or not choices:
-        raise MCPToolError(-32602, "choices must be a non-empty array")
-    if not all(isinstance(choice, str) for choice in choices):
-        raise MCPToolError(-32602, "All choices must be strings")
-    values: list[JSONValue] = []
-    for _ in range(count):
-        values.append(secrets.choice(choices))
-    return values
+    if not isinstance(choices, list) or not choices:
+        raise build_invalid_params_error("choices must be a non-empty array of strings")
+    if replacement:
+        count = _clamp_count(count)
+    elif not 1 <= count <= min(MAX_COUNT, len(choices)):
+        raise build_invalid_params_error(
+            f"count without replacement must be between 1 and {MAX_COUNT} and cannot exceed the number of choices"
+        )
+    population, encoded_sizes = _validate_choice_population(choices, checkpoint)
+    selected_size = (
+        count * max(encoded_sizes) if replacement else sum(nlargest(count, encoded_sizes))
+    )
+    if selected_size + count + 1 > CHOICE_BUDGET_BYTES:
+        raise build_invalid_params_error(_CHOICE_OUTPUT_ERROR)
+    if replacement:
+        return _draw_values(lambda: secrets.choice(population), count, checkpoint)
+    checkpoint()
+    return list(secrets.SystemRandom().sample(population, count))
+
+
+def _validate_choice_population(
+    choices: list[JSONValue], checkpoint: Callable[[], None]
+) -> tuple[list[str], list[int]]:
+    encoded_size = len(choices) + 1
+    if encoded_size + 2 * len(choices) > CHOICE_BUDGET_BYTES:
+        raise build_invalid_params_error(_CHOICE_INPUT_ERROR)
+    population: list[str] = []
+    encoded_sizes: list[int] = []
+    for index, choice in enumerate(choices):
+        if index % 256 == 0:
+            checkpoint()
+        if not isinstance(choice, str):
+            raise build_invalid_params_error("choices must contain only strings")
+        if encoded_size + len(choice) + 2 > CHOICE_BUDGET_BYTES:
+            raise build_invalid_params_error(_CHOICE_INPUT_ERROR)
+        try:
+            choice.encode("utf-8")
+        except UnicodeEncodeError as exception:
+            raise build_invalid_params_error(
+                "choices must contain valid Unicode strings"
+            ) from exception
+        size = len(serialize_json_string_strict(choice))
+        encoded_size += size
+        if encoded_size > CHOICE_BUDGET_BYTES:
+            raise build_invalid_params_error(_CHOICE_INPUT_ERROR)
+        population.append(choice)
+        encoded_sizes.append(size)
+    return population, encoded_sizes

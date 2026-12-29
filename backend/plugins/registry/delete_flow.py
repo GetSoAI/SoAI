@@ -10,16 +10,21 @@ from typing import TYPE_CHECKING
 from core.concurrency.deadlines import is_deadline_expired
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import ServiceUnavailableError, StateError, ValidationError
+from core.errors.public_projection import project_public_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.events.completion_waiting import publication_completion_deadline
 from core.events.types_plugins import DeletePluginCommand, RemovePluginBackendCommand
 from core.events.types_system import TriggerConfigReconciliationCommand
 from core.state.state_names import (
-    PLUGIN_STATE_BACKEND_NOT_INSTALLED,
+    ORCH_STATE_DISABLED,
+    ORCH_STATE_QUARANTINED,
     PLUGIN_STATE_DELETE_ERROR,
     PLUGIN_STATE_DELETING,
+    PLUGIN_STATE_INCOMPATIBLE,
     PLUGIN_STATE_NOT_DETECTED,
+    PLUGIN_STATE_STOPPED,
 )
+from core.state.state_transition_graph import get_valid_state_transitions
 from core.state.state_transition_sets import RUNTIME_TERMINATED_STATES
 from core.timing.constants import SHORT_POLL_INTERVAL_SEC
 from plugins.actions.backend_lifecycle_execution import execute_lifecycle_task
@@ -31,6 +36,7 @@ from plugins.filesystem.runtime_artifacts import (
 )
 from plugins.manager.artifacts import purge_plugin_from_memory
 from plugins.manager.compatibility import compatibility_from_record
+from plugins.manager.windows_guest import retire_orphaned_guest
 from plugins.path_safety import get_plugin_file_path
 from plugins.state.transition_publication import transition_plugin_state_and_wait
 
@@ -109,6 +115,7 @@ async def resolve_delete_plugin_start_state(
     supports_backend_installation = bool(
         plugin_info_at_start.get("supports_backend_installation", False),
     )
+    await self.dependencies.infrastructure.state_aggregator.clear_purged_status(plugin_name)
     return plugin_info_at_start, initial_state, is_incompatible, supports_backend_installation
 
 
@@ -123,6 +130,16 @@ async def restore_state_after_delete_cancel_noncritical(
     display_name: str,
 ) -> None:
     try:
+        current_record = await self.database_plugins.get_plugin_by_name(plugin_name)
+        if not current_record:
+            return
+        state_aggregator = self.dependencies.infrastructure.state_aggregator
+        await state_aggregator.clear_purged_status(plugin_name)
+        if current_record.get("state") != PLUGIN_STATE_DELETING:
+            return
+        await _wait_for_authoritative_delete_start_state(
+            self, plugin_name, PLUGIN_STATE_DELETING, publication_completion_deadline()
+        )
         state_value = plugin_info_at_start.get("state")
         restored_state = (
             require_runtime_state(
@@ -134,6 +151,12 @@ async def restore_state_after_delete_cancel_noncritical(
             if isinstance(state_value, str) and state_value
             else PLUGIN_STATE_NOT_DETECTED
         )
+        if restored_state not in RUNTIME_TERMINATED_STATES and restored_state not in (
+            ORCH_STATE_DISABLED,
+            ORCH_STATE_QUARANTINED,
+            PLUGIN_STATE_INCOMPATIBLE,
+        ):
+            restored_state = PLUGIN_STATE_STOPPED
         await transition_plugin_state_and_wait(
             self,
             plugin_name,
@@ -191,7 +214,12 @@ async def perform_plugin_deletion(
         context,
         completion_deadline_monotonic=publication_deadline,
     )
-    if supports_backend_installation and (not is_incompatible) and plugin_archive_exists:
+    can_remove_backend = (
+        supports_backend_installation and not is_incompatible and plugin_archive_exists
+    )
+    if not can_remove_backend:
+        await retire_orphaned_guest(plugin_name, context)
+    if can_remove_backend:
         await progress_callback(25, "Permanently deleting backend...")
         backend_removed = await execute_lifecycle_task(
             self,
@@ -258,19 +286,18 @@ async def handle_delete_failure_noncritical(
 ) -> None:
     try:
         plugin_exists = await self.database_plugins.get_plugin_by_name(plugin_name)
-        target_state = (
-            PLUGIN_STATE_DELETE_ERROR if plugin_exists else PLUGIN_STATE_BACKEND_NOT_INSTALLED
-        )
-        target_message = (
-            f"Deletion failed critically: {exception}"
-            if plugin_exists
-            else "Deletion completed despite error state."
-        )
+        if not plugin_exists:
+            return
+        state_aggregator = self.dependencies.infrastructure.state_aggregator
+        await state_aggregator.clear_purged_status(plugin_name)
+        current_state = await state_aggregator.get_plugin_status(plugin_name)
+        if PLUGIN_STATE_DELETE_ERROR not in get_valid_state_transitions(current_state):
+            return
         await transition_plugin_state_and_wait(
             self,
             plugin_name,
-            target_state,
-            target_message,
+            PLUGIN_STATE_DELETE_ERROR,
+            project_public_exception(exception).message,
             context,
         )
     except PLUGIN_DELETE_RECOVERY_EXCEPTIONS as final_exception:

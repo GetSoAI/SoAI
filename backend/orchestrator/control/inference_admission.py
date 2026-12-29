@@ -22,13 +22,13 @@ from core.orchestrator.protocols_lifecycle import (
     InferenceAdmissionRequest,
 )
 from core.runtime.shutdown_errors import SERVER_SHUTTING_DOWN_MESSAGE, ServerShuttingDownError
+from core.studio.image_execution import ImageExecutionPolicy
 from core.tasks.enums import TaskStatus
-from core.tasks.notifications import publish_event
+from core.tasks.notifications import build_task_created_event, publish_event
 from core.tasks.orchestration_context import OrchestrationContext
 from core.tasks.task import Task
 from core.timing.durations import days_to_ms
 from orchestrator.control.inference_admission_persistence import (
-    build_task_created_event,
     persist_admission,
     run_admission_side_effects,
 )
@@ -39,27 +39,31 @@ from orchestrator.control.inference_admission_primitives import (
     serialize_request_context,
     validate_model_reference,
 )
+from orchestrator.control.local_image_admission import accept_local_image_request
 from orchestrator.execution.event_context import is_streaming_request
 from orchestrator.queueing.execution_plan_context import (
     apply_execution_plan_context,
     resolve_execution_plan_routing_key,
 )
+from orchestrator.queueing.execution_reservations import change_execution_reservation
 
 if TYPE_CHECKING:
     from orchestrator.control.internal_protocols import (
         OrchestratorControlInferenceAdmissionProtocol,
     )
 
-__all__ = ("accept_inference_request",)
+__all__ = ("accept_inference_request", "prepare_inference_request")
 
 LOGGER_NAME = "SoAI.orchestrator.control.inference_admission"
 OPERATION_ACCEPT_INFERENCE_REQUEST = "orchestrator.control.inference_admission.accept"
 
 
-async def accept_inference_request(
+async def prepare_inference_request(
     control: OrchestratorControlInferenceAdmissionProtocol,
     request: InferenceAdmissionRequest,
-) -> InferenceAdmissionReceipt:
+    *,
+    image_policy: ImageExecutionPolicy | None = None,
+) -> Task:
     if control.is_quiescent():
         raise ServerShuttingDownError(SERVER_SHUTTING_DOWN_MESSAGE)
     await require_ordinary_licensing(control.deps.licensing_status)
@@ -71,7 +75,11 @@ async def accept_inference_request(
     virtual_model_names, resolved_universal_id = await validate_model_reference(control, model_name)
     reply_queue = resolve_reply_queue(request)
     retention_days = control.queue.routing_config.inference_task_retention_days
-    ttl_ms = None if retention_days <= 0 else days_to_ms(retention_days)
+    ttl_ms = (
+        None
+        if image_policy is ImageExecutionPolicy.STUDIO or retention_days <= 0
+        else days_to_ms(retention_days)
+    )
     task = Task.create(
         task_type=request.task_type,
         user_id=request.user_id,
@@ -108,8 +116,24 @@ async def accept_inference_request(
         required_modalities=tuple(request.required_modalities),
         request_source=request.request_source,
         delivery_mode=request.delivery_mode,
+        stream_retention_limits=request.stream_retention_limits,
     )
-    persisted = False
+    return task.with_orchestration_context(context)
+
+
+async def accept_inference_request(
+    control: OrchestratorControlInferenceAdmissionProtocol,
+    request: InferenceAdmissionRequest,
+) -> InferenceAdmissionReceipt:
+    task = await prepare_inference_request(control, request)
+    context = task.require_orchestration_context()
+    reply_queue = task.reply_queue
+    reservation_retained = False
+
+    def retain_reservation() -> None:
+        nonlocal reservation_retained
+        reservation_retained = True
+
     try:
         context = await _enrich_orchestration_context(
             control=control,
@@ -117,8 +141,16 @@ async def accept_inference_request(
             context=context,
         )
         task = task.with_orchestration_context(context)
+        if context.image_binding is not None and context.execution_universal_ids:
+            selected = await control.deps.model_information_service.model_get_info(
+                context.execution_universal_ids[0]
+            )
+            if selected is not None and "local_image_execution" in selected:
+                return await accept_local_image_request(
+                    control, control.local_images, task, retain_reservation=retain_reservation
+                )
         await persist_admission(control, task)
-        persisted = True
+        reservation_retained = True
         await run_admission_side_effects(control, task, reply_queue)
         created_event = build_task_created_event(task)
         await publish_event(
@@ -128,8 +160,10 @@ async def accept_inference_request(
         )
         control.queue.notify_durable_queue_wakeup()
     except asyncio.CancelledError:
-        if not persisted:
-            await control.queue.execution_reservations.release(context.tracking_id)
+        if not reservation_retained:
+            await change_execution_reservation(
+                control.queue, task.with_orchestration_context(context), None
+            )
         raise
     except Exception as exception:
         logger = get_logger(LOGGER_NAME)
@@ -137,7 +171,7 @@ async def accept_inference_request(
             exception,
             operation=OPERATION_ACCEPT_INFERENCE_REQUEST,
         )
-        if persisted or not isinstance(coerced, ValidationError):
+        if reservation_retained or not isinstance(coerced, ValidationError):
             log_exception(
                 logger,
                 coerced,
@@ -145,8 +179,10 @@ async def accept_inference_request(
                 operation=OPERATION_ACCEPT_INFERENCE_REQUEST,
                 details={"tracking_id": context.tracking_id},
             )
-        if not persisted:
-            await control.queue.execution_reservations.release(context.tracking_id)
+        if not reservation_retained:
+            await change_execution_reservation(
+                control.queue, task.with_orchestration_context(context), None
+            )
         raise
     return InferenceAdmissionReceipt(task=task, reply_queue=reply_queue)
 
@@ -160,6 +196,7 @@ async def _enrich_orchestration_context(
     event = context.event
     if event is None:
         return context
+    task = task.with_orchestration_context(context)
     plan = await control.scheduler.planner.resolve_execution_plan(task, context, None)
     validation_error = resolve_execution_plan_validation_error(plan)
     if validation_error is not None:

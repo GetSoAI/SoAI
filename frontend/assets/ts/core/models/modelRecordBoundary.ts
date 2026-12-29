@@ -1,6 +1,7 @@
 /* SoAI - Frontend model collection V1 boundary contract [frontend/assets/ts/core/models/modelRecordBoundary.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { decodeImageModelSupport } from '@core/api/contracts/imageModelContracts.ts';
 import { isJsonArray, isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import type { ModelRecord } from '@core/types/modelTypes.ts';
 import { readOptionalBooleanValue, readOptionalFiniteNumberValue, readOptionalStringValue } from '@core/types/payloadValueReaders.ts';
@@ -27,6 +28,7 @@ const decodeProviderMetadata = (value: JsonValue | undefined, label: string): Js
     const apiUrl = readOptionalStringValue(value['api_url'], `${label}.api_url`);
     const status = readOptionalStringValue(value['status'], `${label}.status`);
     const lastError = readOptionalStringValue(value['last_error'], `${label}.last_error`);
+    const lastErrorPayload = readOptionalObject(value['last_error_payload'], `${label}.last_error_payload`);
     const lastCheckedAtMs = readOptionalFiniteNumberValue(value['last_checked_at_ms'], `${label}.last_checked_at_ms`);
     const contextWindowTokens = readOptionalFiniteNumberValue(value['context_window_tokens'], `${label}.context_window_tokens`);
     const createdAtMs = readOptionalFiniteNumberValue(value['created_at_ms'], `${label}.created_at_ms`);
@@ -35,6 +37,7 @@ const decodeProviderMetadata = (value: JsonValue | undefined, label: string): Js
     if (apiUrl !== undefined) decoded['apiUrl'] = apiUrl;
     if (status !== undefined) decoded['status'] = status;
     if (lastError !== undefined) decoded['lastError'] = lastError;
+    if (lastErrorPayload !== undefined) decoded['lastErrorPayload'] = lastErrorPayload;
     if (lastCheckedAtMs !== undefined) decoded['lastCheckedAtMs'] = lastCheckedAtMs;
     if (contextWindowTokens !== undefined) decoded['contextWindowTokens'] = contextWindowTokens;
     if (createdAtMs !== undefined) decoded['createdAtMs'] = createdAtMs;
@@ -58,6 +61,8 @@ const decodeModelRecord = (record: JsonObject): ModelRecord => {
     const id = readOptionalStringValue(record['id'], 'models.collection model.id');
     const name = readOptionalStringValue(record['name'], 'models.collection model.name');
     const universalId = readOptionalStringValue(record['universal_id'], 'models.collection model.universal_id');
+    const discoveryArtifactId = readOptionalStringValue(record['discovery_artifact_id'], 'models.collection model.discovery_artifact_id');
+    const conflictingModelId = readOptionalStringValue(record['conflicting_model_id'], 'models.collection model.conflicting_model_id');
     const modelId = readOptionalStringValue(record['model_id'], 'models.collection model.model_id');
     const sourceModelId = readOptionalStringValue(record['source_model_id'], 'models.collection model.source_model_id');
     const rawUpstreamModelId = readOptionalStringValue(record['raw_upstream_model_id'], 'models.collection model.raw_upstream_model_id');
@@ -81,6 +86,8 @@ const decodeModelRecord = (record: JsonObject): ModelRecord => {
     if (id !== undefined) decoded.id = id;
     if (name !== undefined) decoded.name = name;
     if (universalId !== undefined) decoded.universalId = universalId;
+    if (discoveryArtifactId !== undefined) decoded.discoveryArtifactId = discoveryArtifactId;
+    if (conflictingModelId !== undefined) decoded.conflictingModelId = conflictingModelId;
     if (modelId !== undefined) decoded.modelId = modelId;
     if (sourceModelId !== undefined) decoded.sourceModelId = sourceModelId;
     if (rawUpstreamModelId !== undefined) decoded.rawUpstreamModelId = rawUpstreamModelId;
@@ -109,12 +116,14 @@ const decodeModelRecord = (record: JsonObject): ModelRecord => {
     const isEnabled = readOptionalBooleanValue(record['is_enabled'], 'models.collection model.is_enabled');
     const isAvailable = readOptionalBooleanValue(record['is_available'], 'models.collection model.is_available');
     const isOrphaned = readOptionalBooleanValue(record['is_orphaned'], 'models.collection model.is_orphaned');
+    const isBuiltIn = readOptionalBooleanValue(record['is_built_in'], 'models.collection model.is_built_in');
     const modelHasCustomParameters = readOptionalBooleanValue(record['model_has_custom_parameters'], 'models.collection model.model_has_custom_parameters');
     if (hasAlias !== undefined) decoded.hasAlias = hasAlias;
     if (isLoaded !== undefined) decoded.isLoaded = isLoaded;
     if (isEnabled !== undefined) decoded.isEnabled = isEnabled;
     if (isAvailable !== undefined) decoded.isAvailable = isAvailable;
     if (isOrphaned !== undefined) decoded.isOrphaned = isOrphaned;
+    if (isBuiltIn !== undefined) decoded.isBuiltIn = isBuiltIn;
     if (modelHasCustomParameters !== undefined) decoded.modelHasCustomParameters = modelHasCustomParameters;
 
     const parameterVersion = readOptionalFiniteNumberValue(record['parameter_version'], 'models.collection model.parameter_version');
@@ -144,6 +153,7 @@ const decodeModelRecord = (record: JsonObject): ModelRecord => {
     const openaiCapabilities = readOptionalObject(record['openai_capabilities'], 'models.collection model.openai_capabilities');
     const openaiBaseProfile = readOptionalObject(record['openai_base_profile'], 'models.collection model.openai_base_profile');
     const openaiCapabilitiesOverrides = readOptionalObject(record['openai_capabilities_overrides'], 'models.collection model.openai_capabilities_overrides');
+    const capabilityInspection = readOptionalObject(record['capability_inspection'], 'models.collection model.capability_inspection');
     const openaiCapabilityEvidence = readOptionalObject(record['openai_capability_evidence'], 'models.collection model.openai_capability_evidence');
     const models = decodeVirtualModelConstituents(record['models']);
     if (provider !== undefined) decoded.provider = provider;
@@ -155,8 +165,11 @@ const decodeModelRecord = (record: JsonObject): ModelRecord => {
     if (openaiBaseProfile !== undefined) decoded.openaiBaseProfile = openaiBaseProfile;
     if (record['openai_capabilities_overrides'] === null) decoded.openaiCapabilitiesOverrides = null;
     else if (openaiCapabilitiesOverrides !== undefined) decoded.openaiCapabilitiesOverrides = openaiCapabilitiesOverrides;
+    if (capabilityInspection !== undefined) decoded.capabilityInspection = capabilityInspection;
     if (openaiCapabilityEvidence !== undefined) decoded.openaiCapabilityEvidence = openaiCapabilityEvidence;
     if (models !== undefined) decoded.models = models;
+    const imageSupport = decodeImageModelSupport(record);
+    if (imageSupport !== undefined) decoded.imageSupport = imageSupport;
     return decoded;
 };
 

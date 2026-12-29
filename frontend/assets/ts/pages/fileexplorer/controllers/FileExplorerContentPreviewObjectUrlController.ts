@@ -1,7 +1,7 @@
 /* SoAI - File Explorer content preview object URL controller [frontend/assets/ts/pages/fileexplorer/controllers/FileExplorerContentPreviewObjectUrlController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { revokeFileExplorerContentPreviewMediaUrl } from '@pages/fileexplorer/controllers/FileExplorerContentPreviewMediaController.ts';
+import { revokeFileExplorerContentPreviewMediaUrl } from '@pages/fileexplorer/controllers/fileExplorerContentPreviewMediaController.ts';
 
 class FileExplorerContentPreviewObjectUrlController {
     #url: string | null = null;

@@ -1,0 +1,313 @@
+/* SoAI - Search landing presentation [frontend/assets/css/pages/search/landing.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer pages {
+    :where([data-section='search'], [data-page-scope='search']).search-container--landing {
+        overflow: hidden;
+    }
+
+    :where([data-section='search'], [data-page-scope='search']).search-container--landing .search-content {
+        container: search-landing-viewport / size;
+        flex: 0 0 auto;
+        min-block-size: 0;
+        block-size: var(--search-landing-viewport-height);
+        margin-block-start: var(--search-landing-viewport-inset);
+        overflow: hidden auto;
+        transition:
+            block-size var(--transition-slow),
+            var(--transition-scrollbar-track);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-landing {
+        --search-landing-column-width: 36rem;
+        --search-landing-recent-max-width: 15rem;
+        --search-landing-panel-height: 28rem;
+        --search-landing-icon-size: calc((var(--control-icon-size) + var(--control-icon-size-lg)) / 2);
+        --search-landing-footer-padding: var(--space-2);
+        --search-landing-panel-clearance: var(--space-8);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        min-block-size: 100%;
+        gap: var(--space-5);
+        padding: var(--space-4);
+        transition:
+            gap var(--transition-slow),
+            padding var(--transition-slow);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-landing::before {
+        content: '';
+        flex: 2;
+        transition: flex-grow var(--transition-slow);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-landing::after {
+        content: '';
+        flex: 3;
+        transition: flex-grow var(--transition-slow);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-landing__panel {
+        --search-panel-padding-max: calc(2 * var(--space-12));
+        --search-panel-padding-inline: clamp(var(--space-3), calc(12cqi - var(--space-6)), var(--search-panel-padding-max));
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: inherit;
+        inline-size: min(100%, calc(var(--search-landing-column-width) + 2 * var(--search-panel-padding-inline) + 2 * var(--border-width-1)));
+        padding-inline: var(--search-panel-padding-inline);
+        padding-block: clamp(var(--space-2), calc(16cqb - var(--space-8)), var(--search-panel-padding-max));
+        border-radius: var(--border-radius);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-landing__brand {
+        text-align: center;
+        flex-shrink: 0;
+        max-block-size: calc(6 * var(--space-16));
+        overflow: clip;
+        transition:
+            max-block-size var(--transition-slow),
+            opacity var(--transition-slow);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-landing__logo {
+        --motion-logo-transition: opacity var(--transition-fast), inline-size var(--transition-slow);
+        inline-size: min(100%, calc(6 * var(--space-16)));
+        block-size: auto;
+        margin-inline: auto;
+        display: block;
+        object-fit: contain;
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-landing__title {
+        margin: var(--space-3) 0;
+        color: var(--text-primary);
+        font-size: var(--font-size-2xl);
+        font-weight: var(--font-weight-medium);
+        transition:
+            font-size var(--transition-slow),
+            margin var(--transition-slow);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) :is(.search-landing__column, .search-landing__recent) {
+        inline-size: min(100%, var(--search-landing-column-width));
+        min-inline-size: 0;
+        position: relative;
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-landing__recent {
+        margin-block-start: var(--space-6);
+        transition:
+            margin-block-start var(--transition-slow),
+            opacity var(--duration-150) var(--ease-out),
+            visibility var(--duration-150) var(--ease-out);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-landing__column .searchbar-clear {
+        border-radius: var(--border-radius-pill);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-landing__column .searchbar-container {
+        --searchbar-height: var(--space-12);
+        --searchbar-padding-inline: var(--space-6);
+        --searchbar-font-size: var(--font-size-base);
+        min-inline-size: 0;
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-landing__column .searchbar-input {
+        border-radius: var(--border-radius-pill);
+        min-inline-size: 0;
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-suggestions--landing {
+        position: absolute;
+        inset-block-start: calc(100% + var(--space-2));
+        inset-inline: 0;
+        z-index: var(--z-dropdown);
+        max-block-size: min(calc(48 * var(--ui-viewport-dynamic-height-unit)), calc(var(--search-landing-panel-height) - var(--space-2) - var(--search-landing-panel-clearance)));
+        overflow: hidden auto;
+        overscroll-behavior: contain;
+        touch-action: pan-y;
+        scroll-padding-block-end: calc(2 * var(--search-landing-footer-padding) + 1lh + var(--border-width-1));
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-suggestions__content {
+        transform: translateZ(0);
+        border-radius: inherit;
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-suggestions--landing > * {
+        transition: opacity var(--duration-150) var(--ease-out);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-suggestions--landing[inert] > * {
+        opacity: var(--ui-button-busy-opacity);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-suggestions--landing .search-item {
+        padding: var(--space-3) var(--space-4);
+        gap: var(--space-4);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-suggestions--landing .search-item-icon {
+        inline-size: var(--control-height);
+        block-size: var(--control-height);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-suggestions--landing .search-item-description {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+        -webkit-box-orient: vertical;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) :is(.search-category-link, .search-suggestions__footer) {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        inline-size: 100%;
+        padding: var(--space-2) var(--space-3);
+        border: none;
+        border-radius: var(--border-radius);
+        background: transparent;
+        color: var(--text-primary);
+        font: inherit;
+        text-align: start;
+        cursor: pointer;
+        transition: background-color var(--transition-fast);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) :is(.search-category-link, .search-suggestions__footer):is(:hover, :focus-visible) {
+        background-color: var(--ui-button-neutral-bg-hover);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) :is(.search-category-link, .search-suggestions__footer):focus-visible {
+        outline: var(--border-width-2) solid var(--accent-primary);
+        outline-offset: calc(-1 * var(--border-width-2));
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-suggestions--landing .section-header:where(:has(.search-category-link)) {
+        padding-block: 0;
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-category-link svg {
+        margin-inline-start: auto;
+        scale: var(--dir-sign) 1;
+        inline-size: var(--control-icon-size);
+        block-size: var(--control-icon-size);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-suggestions--landing .search-item-icon svg {
+        inline-size: var(--search-landing-icon-size);
+        block-size: var(--search-landing-icon-size);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-category-link__count {
+        color: var(--text-secondary);
+        font-size: var(--font-size-xs);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-suggestions__footer {
+        position: sticky;
+        inset-block-end: 0;
+        z-index: var(--z-raised);
+        padding: var(--search-landing-footer-padding) var(--space-4);
+        font-size: var(--font-size-sm);
+        border-block-start: var(--border-width-1) solid var(--glass-border-strong);
+        border-start-start-radius: 0;
+        border-start-end-radius: 0;
+        border-end-start-radius: inherit;
+        border-end-end-radius: inherit;
+        background-color: var(--soai-dropdown-surface);
+        -webkit-backdrop-filter: var(--glass-blur-base);
+        backdrop-filter: var(--glass-blur-base);
+        overflow-wrap: anywhere;
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-landing__recent .section-header {
+        background: transparent;
+        border: none;
+        box-shadow: none;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+        padding: 0 0 var(--space-2);
+        min-block-size: 0;
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-landing__recent .section-title {
+        color: var(--text-tertiary);
+        font-size: var(--font-size-xs);
+        font-weight: var(--font-weight-regular);
+        text-transform: none;
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-landing__recent-items {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: var(--space-1) var(--space-2);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-landing__recent .recent-search-item {
+        margin: 0;
+        inline-size: auto;
+        max-inline-size: min(100%, var(--search-landing-recent-max-width));
+        padding: var(--space-2) var(--space-3);
+        border-radius: var(--border-radius-pill);
+        background: transparent;
+        border-color: transparent;
+        box-shadow: none;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-landing__recent .recent-search-item:is(:hover, :focus-visible) {
+        background-color: var(--glass-surface-hover-strong);
+        border-color: var(--glass-border-subtle);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-landing__recent .recent-search-item:focus-visible {
+        outline: var(--border-width-2) solid var(--accent-primary);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-landing__recent .search-item-title {
+        font-size: var(--font-size-sm);
+        font-weight: var(--font-weight-regular);
+        color: var(--text-secondary);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-landing__recent :is(.search-item-description, .search-item-icon) {
+        display: none;
+    }
+
+    @keyframes search-landing-enter {
+        from {
+            opacity: 0;
+            translate: 0 calc(-1 * var(--space-3));
+        }
+        to {
+            opacity: 1;
+            translate: 0 0;
+        }
+    }
+
+    :where([data-section='search'], [data-page-scope='search']).page-content-ready :is(.search-landing__brand, .search-landing__column, .search-landing__recent) {
+        animation: search-landing-enter var(--effect-page-enter-duration) var(--ease-emphasized) backwards;
+    }
+
+    :where([data-section='search'], [data-page-scope='search']).page-content-ready .search-landing__column {
+        animation-delay: var(--duration-050);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']).page-content-ready .search-landing__recent {
+        animation-delay: var(--duration-100);
+    }
+
+    :where([data-section='search'], [data-page-scope='search']) .search-landing:has(.search-suggestions--landing:not(.u-hidden)) .search-landing__recent {
+        opacity: 0;
+        visibility: hidden;
+    }
+}

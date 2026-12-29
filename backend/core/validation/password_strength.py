@@ -16,6 +16,7 @@ __all__ = (
     "PasswordStrengthResult",
     "evaluate_password_strength",
     "validate_password_strength",
+    "validate_password_bounds",
 )
 
 
@@ -221,6 +222,17 @@ class PasswordStrengthEvaluator:
 
 def evaluate_password_strength(password: str) -> PasswordStrengthResult:
     return PasswordStrengthEvaluator().evaluate(password)
+
+
+def validate_password_bounds(password: str) -> None:
+    if (
+        not PasswordStrengthEvaluator.MIN_LENGTH
+        <= len(password)
+        <= PasswordStrengthEvaluator.MAX_LENGTH
+    ):
+        raise ValidationError(
+            f"Password must contain {PasswordStrengthEvaluator.MIN_LENGTH}-{PasswordStrengthEvaluator.MAX_LENGTH} characters."
+        )
 
 
 def validate_password_strength(

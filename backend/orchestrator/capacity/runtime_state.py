@@ -18,7 +18,15 @@ if TYPE_CHECKING:
     from core.orchestrator.protocols_queue import QueueCycleManagerProtocol
     from core.tasks.task import Task
 
-__all__ = ("CapacityRuntimeState",)
+
+__all__ = ("CapacityRuntimeState", "ModelExecutionCapacityBinding")
+
+
+@dataclass(frozen=True, slots=True)
+class ModelExecutionCapacityBinding:
+    owner: PluginConcurrencyLimiter
+    owner_epoch: int
+    limiter: PluginConcurrencyLimiter
 
 
 @dataclass(slots=True)
@@ -31,3 +39,4 @@ class CapacityRuntimeState:
     stale_plugin_names: set[str]
     plugin_queue_lock: asyncio.Lock
     plugin_queue_locks: TTLAsyncLockRegistry[str]
+    model_limiters: dict[tuple[str, str], ModelExecutionCapacityBinding]

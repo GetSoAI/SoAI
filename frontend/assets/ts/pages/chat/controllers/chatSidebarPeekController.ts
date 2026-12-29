@@ -5,7 +5,7 @@ import { finishPresenceAnimations } from '@core/animations/presence/public.ts';
 import { dom } from '@core/dom/dom.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
-import { SIDEBAR_PEEK_CLOSE_DELAY_MS, SIDEBAR_PEEK_OPEN_DELAY_MS } from '@core/layout/sidebar/hoverPeek.ts';
+import { SIDEBAR_PEEK_CLOSE_DELAY_MS, SIDEBAR_PEEK_OPEN_DELAY_MS, isMousePointerEvent } from '@core/layout/sidebar/hoverPeek.ts';
 import type { PageDom } from '@core/routing/pages/basepagecore/PageDom.ts';
 import { isElementNode } from '@core/typeGuards.ts';
 import { CHAT_SELECTORS } from '@features/chat/public.ts';
@@ -15,7 +15,7 @@ import type { SidebarListReadiness } from '@pages/chat/controllers/chatpage/conv
 const CHAT_SIDEBAR_PEEK_CLASS = 'is-peeking';
 const CHAT_SIDEBAR_HEADER_TOGGLE_SELECTOR = '.chat-sidebar-header-toggle-btn';
 const CHAT_SIDEBAR_PEEK_TRIGGER_SELECTOR = '.chat-header-left .chat-sidebar-toggle-btn';
-const CHAT_SIDEBAR_PEEK_HOLD_SELECTOR = 'input:focus, textarea:focus, .conversation-item.color-picker-open, .chat-model-control-primary.is-open, .chat-model-slot.is-open, .chat-toolbar-batch-actions:not(.u-hidden)';
+const CHAT_SIDEBAR_PEEK_HOLD_SELECTOR = 'input:focus, textarea:focus, .conversation-item:has(.page-actions__menu--open), .chat-model-control-primary.is-open, .chat-model-slot.is-open, .chat-toolbar-batch-actions:not(.u-hidden)';
 const CARRIED_HOVER_ATTRIBUTE = 'data-hover-carried';
 
 interface ChatSidebarPeekHost {
@@ -37,8 +37,6 @@ const syncSidebarHeaderToggle = (pageDom: PageDom, sidebar: Element, visible: bo
     const toggle = pageDom.optional(CHAT_SIDEBAR_HEADER_TOGGLE_SELECTOR, sidebar);
     if (toggle && toggle.classList.contains('u-hidden') === visible) pageDom.toggleClass(toggle, 'u-hidden', !visible);
 };
-
-const isMousePointerEvent = (event: Event): boolean => !(event instanceof PointerEvent) || event.pointerType === 'mouse';
 
 class ChatSidebarPeekController {
     readonly #host: ChatSidebarPeekHost;

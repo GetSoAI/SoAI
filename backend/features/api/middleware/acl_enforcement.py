@@ -210,6 +210,7 @@ def require_actions(
                 status.HTTP_403_FORBIDDEN,
                 "forbidden_error",
                 "You are not authorized to perform this action.",
+                extra={"missing_actions": sorted(action.value for action in missing)},
             )
         return state
 

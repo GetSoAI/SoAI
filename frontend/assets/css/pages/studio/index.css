@@ -1,0 +1,21 @@
+/* SoAI - Studio page styles [frontend/assets/css/pages/studio/index.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@import url('./shell.css') layer(pages);
+@import url('./composer.css') layer(pages);
+@import url('./choices.css') layer(pages);
+@import url('./advanced.css') layer(pages);
+@import url('./references.css') layer(pages);
+@import url('./generate-bar.css') layer(pages);
+@import url('./results-header.css') layer(pages);
+@import url('./lists.css') layer(pages);
+@import url('./job-rows.css') layer(pages);
+@import url('./outputs.css') layer(pages);
+@import url('./output-pending.css') layer(pages);
+@import url('./history-cards.css') layer(pages);
+@import url('./history-stacks.css') layer(pages);
+@import url('./tasks.css') layer(pages);
+@import url('./mask-editor.css') layer(pages);
+@import url('./states.css') layer(pages);
+@import url('./touch.css') layer(pages);
+@import url('./responsive.css') layer(pages);

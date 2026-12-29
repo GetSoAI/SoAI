@@ -46,13 +46,16 @@ def _project_text_run(events: list[JSONDict]) -> JSONDict:
     projected_payload["delta"] = "".join(deltas)
     if usage_preview_observed:
         projected_payload["usage_preview"] = latest_usage_preview
-    return {
+    projected_event: JSONDict = {
         "source_sequence_start": first_sequence,
         "sequence": last_sequence,
         "assistant_revision": last_revision,
         "event_type": _TEXT_EVENT_TYPE,
         "payload": projected_payload,
     }
+    if "created_at_ms" in first:
+        projected_event["created_at_ms"] = first["created_at_ms"]
+    return projected_event
 
 
 def _project_single_event(event: JSONDict) -> JSONDict:

@@ -1,6 +1,7 @@
 /* SoAI - Active chat stream status snapshot parsing [frontend/assets/ts/features/chat/chatstreamservice/activeStreamStatus.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { ChatTokenRateSnapshot } from '@core/api/contracts/chatTokenRateContracts.ts';
 import type { ConversationStreamStatusResponse } from '@core/api/contracts/webuiChatOperationContracts.ts';
 import { isEpochMsValue } from '@core/time/epochMs.ts';
 import { toTrimmedStringOrNull } from '@core/normalize.ts';
@@ -27,6 +28,7 @@ type ChatStreamAdmissionStatus = {
 };
 
 type ActiveChatStreamStatus = ActiveChatStreamIdentity & {
+    tokenRate?: ChatTokenRateSnapshot | undefined;
     active: true;
     conversationId: string;
     admission: ChatStreamAdmissionStatus;
@@ -132,6 +134,7 @@ const mapChatStreamStatusSnapshot = (value: ConversationStreamStatusResponse): C
     }
     return {
         active: true,
+        tokenRate: value.tokenRate,
         conversationId,
         admission,
         requestId: requestIdValue.trim(),

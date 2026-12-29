@@ -96,6 +96,8 @@ const getOrCreateElementCache = (context: ChatStreamingControllerContext, messag
         return cached;
     }
     const nextCache = createStreamingElementCache({
+        signal: context.presentationAbort.signal,
+        isPresentationCurrent: () => !context.disposed && context.presentationActive && normalizeConversationId(context.dependencies.state.getCurrentConversationId()) === normalizedConversationId && context.dependencies.presentation.optionalUI(CHAT_SELECTORS.MESSAGES) === messagesArea,
         conversationId: normalizedConversationId,
         messagesArea,
         messageDomId

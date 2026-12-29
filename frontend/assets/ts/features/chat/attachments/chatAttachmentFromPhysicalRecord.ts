@@ -3,12 +3,11 @@
 
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { ChatAttachment } from '@features/chat/ChatTypes.ts';
-import { decodePhysicalAttachmentRecord } from '@core/realtime/eventcontracts/attachmentContracts.ts';
+import { decodePhysicalAttachmentRecord, type PhysicalAttachmentPayload } from '@core/realtime/eventcontracts/attachmentContracts.ts';
 import { applyPhysicalAttachmentPayloadToChatAttachment } from '@features/chat/attachments/physicalAttachmentPayload.ts';
 
-const chatAttachmentFromPhysicalRecord = (conversationId: string, record: JsonValue | null | undefined): ChatAttachment => {
-    const payload = decodePhysicalAttachmentRecord(record);
-    if (payload.parseState !== 'ready' || payload.state !== 'staged') {
+const chatAttachmentFromPhysicalPayload = (conversationId: string, payload: PhysicalAttachmentPayload): ChatAttachment => {
+    if (payload.state !== 'staged') {
         throw new Error('Draft physical attachment is not restorable.');
     }
     const attachment: ChatAttachment = {
@@ -24,4 +23,6 @@ const chatAttachmentFromPhysicalRecord = (conversationId: string, record: JsonVa
     return attachment;
 };
 
-export { chatAttachmentFromPhysicalRecord };
+const chatAttachmentFromPhysicalRecord = (conversationId: string, record: JsonValue | null | undefined): ChatAttachment => chatAttachmentFromPhysicalPayload(conversationId, decodePhysicalAttachmentRecord(record));
+
+export { chatAttachmentFromPhysicalRecord, chatAttachmentFromPhysicalPayload };

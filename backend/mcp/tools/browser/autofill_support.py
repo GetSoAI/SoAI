@@ -27,6 +27,12 @@ __all__ = (
 )
 
 
+_DECLARED_USERNAME_FIELDS = (
+    "input[autocomplete='username'], input[type='email'], input[autocomplete='email']"
+)
+_EDITABLE_TEXT_FIELDS = "input:is(:not([type]), [type='text'], [type='email'], [type='tel']):enabled:not([readonly]):visible"
+
+
 class PasswordFieldNotFoundError(MCPToolError): ...
 
 
@@ -101,18 +107,30 @@ async def heuristic_password_locator(page: Page) -> Locator:
     )
 
 
-async def heuristic_username_locator(page: Page) -> Locator | None:
-    username_locator = page.locator(
-        "input[autocomplete='username'], input[type='email'], input[autocomplete='email']",
-    )
-    count = await username_locator.count()
-    if count == 1:
-        return username_locator.first
-    if count == 0:
-        return None
+async def heuristic_username_locator(page: Page, password_locator: Locator) -> Locator | None:
+    editable_fields = page.locator(_EDITABLE_TEXT_FIELDS)
+    declared_fields = editable_fields.and_(page.locator(_DECLARED_USERNAME_FIELDS))
+    preceding_fields = editable_fields.and_(password_locator.locator("xpath=preceding::input"))
+    form_locator = password_locator.locator("xpath=ancestor::form[1]")
+    if await form_locator.count():
+        candidates = preceding_fields.and_(form_locator.locator("input"))
+        uncertain_fields = declared_fields
+    else:
+        candidates = declared_fields
+        uncertain_fields = preceding_fields
+    candidate_count = await candidates.count()
+    if candidate_count == 1:
+        return candidates.first
+    if candidate_count == 0:
+        if await uncertain_fields.count() == 0:
+            return None
+    else:
+        declared_candidates = candidates.and_(declared_fields)
+        if await declared_candidates.count() == 1:
+            return declared_candidates.first
     raise MCPToolError(
         -32602,
-        "Multiple username fields found. Call browser_snapshot and provide username_ref.",
+        "The username field could not be identified. Call browser_snapshot and provide username_ref and password_ref.",
     )
 
 

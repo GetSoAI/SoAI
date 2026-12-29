@@ -26,25 +26,9 @@
         --presence-translate-from: 0 var(--space-3);
     }
 
-    :where([data-section='updates'], [data-page-scope='updates']) .page-actions:not(.page-actions--dropdown) .page-actions__menu > .updates-check-button.ui-button {
-        width: auto;
-        min-width: var(--control-height);
-        padding: var(--control-padding-block-sm) var(--control-padding-inline);
-        aspect-ratio: auto;
-    }
-
-    :where([data-section='updates'], [data-page-scope='updates']) .page-actions__menu > .updates-check-button.ui-button > [data-button-text] {
-        display: inline;
-    }
-
-    :where([data-section='updates'], [data-page-scope='updates']) .page-actions:not(.page-actions--dropdown) .page-actions__menu > .updates-check-button.ui-button > :is(svg, .ui-icon) {
-        position: static;
-        margin: 0;
-    }
-
     @container ui-viewport (width <= 768px) {
-        :where([data-section='updates'], [data-page-scope='updates']) .update-summary-card {
-            padding: var(--space-5);
+        :where([data-section='updates'], [data-page-scope='updates']) .updates-layout {
+            --updates-card-inset: var(--space-4);
         }
 
         :where([data-section='updates'], [data-page-scope='updates']) .update-summary-header {
@@ -57,10 +41,6 @@
         }
 
         :where([data-section='updates'], [data-page-scope='updates']) .update-actions .ui-button {
-            width: 100%;
-        }
-
-        :where([data-section='updates'], [data-page-scope='updates']) .metadata-item {
             width: 100%;
         }
 

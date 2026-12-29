@@ -46,6 +46,7 @@ export type PluginsNotificationsTranslationKey =
     | 'plugins.notifications.restartButton'
     | 'plugins.notifications.restartRequired'
     | 'plugins.notifications.selectFile'
+    | 'plugins.notifications.setupUnavailable'
     | 'plugins.notifications.stopAllSuccess'
     | 'plugins.notifications.stopSuccess'
     | 'plugins.notifications.updateCheckFailed'

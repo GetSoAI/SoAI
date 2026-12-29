@@ -12,6 +12,7 @@ import type { StatusInput } from '@core/state/statusTypes.ts';
 import type { ErrorHandler } from '@core/state/types.ts';
 import { hasFunctionProperty, isFunction, isObject } from '@core/typeGuards.ts';
 import { ensureError } from '@core/errors/coerce.ts';
+import { hasWebuiAction } from '@core/access/webuiPermissions.ts';
 
 const resolveStreamManager = (streamManagerProvider: () => StreamManager): StreamManager => {
     const candidate = streamManagerProvider();
@@ -42,6 +43,7 @@ const startStatusMonitor = ({ streamManager, streamId, onStatus, onError }: { st
 };
 
 const loadDefinitionsFromApi = async ({ apiClientProvider, reportError }: { apiClientProvider: () => Promise<ApiClient | null>; reportError: ErrorLogger }): Promise<BackendPayload | null> => {
+    if (!(await hasWebuiAction('SYSTEM_STATUS_READ'))) return null;
     const api = await apiClientProvider();
     if (!api || !isFunction(api.system?.stateDefinitions)) {
         return null;
@@ -64,20 +66,20 @@ const refreshDefinitionsFromBackend = async ({ state, isAuthenticated, apiClient
         return existing;
     }
 
-    const next = (async (): Promise<StatusManagerState['definitions']> => {
+    const next = Promise.resolve().then(async (): Promise<StatusManagerState['definitions']> => {
         try {
             const payload = await loadDefinitionsFromApi({
                 apiClientProvider,
                 reportError
             });
-            if (payload) {
+            if (payload && isAuthenticated() && getDefinitionsPromise() === next) {
                 applyBackendPayload(state, payload);
             }
         } finally {
-            setDefinitionsPromise(null);
+            if (getDefinitionsPromise() === next) setDefinitionsPromise(null);
         }
         return state.definitions;
-    })();
+    });
     setDefinitionsPromise(next);
     return next;
 };

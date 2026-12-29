@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { i18n } from '@core/i18n/index.ts';
-import { fahrenheitToCelsius, formatLocalizedDate, formatLocalizedNumber, formatTemperature, formatWindSpeed, getLocalizationSnapshot, milesPerHourToKilometersPerHour } from '@core/localization/public.ts';
+import { celsiusToFahrenheit, fahrenheitToCelsius, formatLocalizedDate, formatLocalizedNumber, formatWindSpeed, getLocalizationSnapshot, milesPerHourToKilometersPerHour } from '@core/localization/public.ts';
 import { toIsoDate } from '@core/time/localCalendar.ts';
-import type { ToolResultWeatherPayload, WeatherDailyPayload, WeatherHourlyPayload } from '@features/chat/message/messageview/toolResultWeatherPayload.ts';
+import type { ToolResultWeatherPayload, WeatherDailyPayload } from '@features/chat/message/messageview/toolResultWeatherPayload.ts';
 
 type UnitSystem = ToolResultWeatherPayload['unitSystem'];
 
@@ -23,15 +23,19 @@ const translateCompassKey = (key: CompassKey): string => {
     return i18n.t('chat.weather.compass.nw');
 };
 
-const formatWeatherTemperature = (value: number, unitSystem: UnitSystem): string => {
+const formatWeatherDegreeValue = (value: number, unitSystem: UnitSystem): string => {
     const celsius = unitSystem === 'imperial' ? fahrenheitToCelsius(value) : value;
-    return formatTemperature(celsius, 0);
+    const displayed = Math.round(getLocalizationSnapshot().measurementUnits === 'imperial' ? celsiusToFahrenheit(celsius) : celsius) + 0;
+    return formatLocalizedNumber(displayed, { maximumFractionDigits: 0 });
 };
 
-const formatWind = (value: number, unitSystem: UnitSystem): string => {
-    const kilometersPerHour = unitSystem === 'imperial' ? milesPerHourToKilometersPerHour(value) : value;
-    return formatWindSpeed(kilometersPerHour, 0);
-};
+const formatWeatherDegrees = (value: number, unitSystem: UnitSystem): string => `${formatWeatherDegreeValue(value, unitSystem)}°`;
+
+const formatWeatherTemperatureUnit = (): string => (getLocalizationSnapshot().measurementUnits === 'imperial' ? '°F' : '°C');
+
+const resolveWindKilometersPerHour = (value: number, unitSystem: UnitSystem): number => (unitSystem === 'imperial' ? milesPerHourToKilometersPerHour(value) : value);
+
+const formatWind = (value: number, unitSystem: UnitSystem): string => formatWindSpeed(resolveWindKilometersPerHour(value, unitSystem), 0);
 
 const formatWholePercent = (value: number): string => formatLocalizedNumber(Math.round(value) / 100, { style: 'percent', maximumFractionDigits: 0 });
 
@@ -55,12 +59,6 @@ const formatCompass = (degrees: number): string => {
     return translateCompassKey(key);
 };
 
-const formatWindWithDirection = (speed: number, direction: number, unitSystem: UnitSystem): string => {
-    const compass = formatCompass(direction);
-    const speedText = formatWind(speed, unitSystem);
-    return compass === '' ? speedText : `${compass} ${speedText}`;
-};
-
 const formatDayLabel = (dateValue: string): string => {
     const timestamp = new Date(`${dateValue}T12:00:00`).getTime();
     if (!Number.isFinite(timestamp)) {
@@ -75,14 +73,6 @@ const formatHourLabel = (timeValue: string): string => {
         return timeValue;
     }
     return formatLocalizedDate(new Date(timestamp), { hour: 'numeric' });
-};
-
-const formatDayNumber = (dateValue: string): string => {
-    const timestamp = new Date(`${dateValue}T12:00:00`).getTime();
-    if (!Number.isFinite(timestamp)) {
-        return '';
-    }
-    return formatLocalizedDate(new Date(timestamp), { day: 'numeric', month: 'short' });
 };
 
 const formatDailyRange = (entries: readonly WeatherDailyPayload[]): string => {
@@ -104,30 +94,11 @@ const formatDailyRange = (entries: readonly WeatherDailyPayload[]): string => {
     return entries.length === 1 ? startLabel : `${startLabel} - ${endLabel}`;
 };
 
-const formatHourlyRange = (entries: readonly WeatherHourlyPayload[]): string => {
-    if (entries.length === 0) {
-        return '';
-    }
-    const first = entries[0];
-    const last = entries[entries.length - 1];
-    if (first === undefined || last === undefined) {
-        return '';
-    }
-    const start = new Date(first.time);
-    const end = new Date(last.time);
-    if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) {
-        return '';
-    }
-    const startLabel = formatLocalizedDate(start, { weekday: 'short', hour: 'numeric' });
-    const endLabel = formatLocalizedDate(end, { weekday: 'short', hour: 'numeric' });
-    return entries.length === 1 ? startLabel : `${startLabel} - ${endLabel}`;
-};
+const resolveWeatherRangeRatio = (value: number, min: number, max: number): number => (max > min ? Math.min(Math.max((value - min) / (max - min), 0), 1) : 0);
 
-const normalizeConditionAttribute = (conditionType: string): string => conditionType.trim().toLowerCase();
+const formatWeatherRatioPercent = (ratio: number): string => `${(ratio * 100).toFixed(1)}%`;
 
 const resolveLocalIsoDate = (): string => toIsoDate(new Date());
 
-const MIN_VISIBLE_PRECIP_PERCENT = 5;
-
-export { COMPASS_KEYS, MIN_VISIBLE_PRECIP_PERCENT, formatCompass, formatDailyRange, formatDayLabel, formatDayNumber, formatHourLabel, formatHourlyRange, formatWeatherForecastDayCount, formatWeatherMeasurementUnitsLabel, formatWeatherTemperature, formatWholePercent, formatWind, formatWindWithDirection, normalizeConditionAttribute, resolveLocalIsoDate };
+export { formatCompass, formatDailyRange, formatDayLabel, formatHourLabel, formatWeatherDegreeValue, formatWeatherDegrees, formatWeatherForecastDayCount, formatWeatherMeasurementUnitsLabel, formatWeatherRatioPercent, formatWeatherTemperatureUnit, formatWholePercent, formatWind, resolveLocalIsoDate, resolveWeatherRangeRatio, resolveWindKilometersPerHour };
 export type { UnitSystem };

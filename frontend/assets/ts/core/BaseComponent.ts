@@ -158,20 +158,6 @@ class BaseComponent<TOptions = ComponentOptions> extends LifecycleModel {
         return this.queryUI(selector);
     }
 
-    getOption<TKey extends Extract<keyof TOptions, string>>(key: TKey): ComponentOptionsRecord<TOptions>[TKey] {
-        return this.#options[key];
-    }
-
-    setOption<TKey extends Extract<keyof TOptions, string>>(key: TKey, value: TOptions[TKey]): void {
-        this.#options[key] = value;
-        this.emit('optionChanged', { key, value });
-    }
-
-    setOptions(newOptions: ComponentOptionsRecord<TOptions>): void {
-        Object.assign(this.#options, newOptions);
-        this.emit('optionsChanged', newOptions);
-    }
-
     isValid(): boolean {
         return Boolean(this.#element) && this.isInitialized && !this.isDestroyed;
     }

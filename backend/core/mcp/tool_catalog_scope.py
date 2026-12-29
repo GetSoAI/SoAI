@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 __all__ = (
+    "AUTOMATION_MCP_TOOL_CATALOG_SCOPE",
     "CONVERSATION_MCP_TOOL_CATALOG_SCOPE",
     "INTERNAL_ADMIN_MCP_TOOL_CATALOG_SCOPE",
     "PUBLIC_MCP_TOOL_CATALOG_SCOPE",
@@ -14,6 +15,7 @@ __all__ = (
 MCPToolCatalogScope = str
 
 PUBLIC_MCP_TOOL_CATALOG_SCOPE: MCPToolCatalogScope = "public"
+AUTOMATION_MCP_TOOL_CATALOG_SCOPE: MCPToolCatalogScope = "automation"
 CONVERSATION_MCP_TOOL_CATALOG_SCOPE: MCPToolCatalogScope = "conversation"
 INTERNAL_ADMIN_MCP_TOOL_CATALOG_SCOPE: MCPToolCatalogScope = "internal_admin"
 

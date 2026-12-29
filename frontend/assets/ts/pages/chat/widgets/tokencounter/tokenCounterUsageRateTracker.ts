@@ -1,6 +1,8 @@
 /* SoAI - Chat page token counter usage rate tracker [frontend/assets/ts/pages/chat/widgets/tokencounter/tokenCounterUsageRateTracker.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { ChatTokenRateSnapshot } from '@core/api/contracts/chatTokenRateContracts.ts';
+import { monotonicMs } from '@core/time/clock.ts';
 import type { TokenUsageSnapshot } from '@core/api/contracts/tokenUsageContracts.ts';
 
 class TokenCounterUsageRateTracker {
@@ -8,6 +10,8 @@ class TokenCounterUsageRateTracker {
     #steeringPreview: TokenUsageSnapshot | null = null;
     #activeStreamRevision: number | null = null;
     #streamActive = false;
+    #tokenRate: ChatTokenRateSnapshot | null = null;
+    #tokenRateReceivedAtMs = 0;
 
     get isStreamActive(): boolean {
         return this.#streamActive;
@@ -34,6 +38,7 @@ class TokenCounterUsageRateTracker {
 
     resetStreamTracking(): void {
         this.clearSteeringPreview();
+        this.#tokenRate = null;
         this.#activeStreamRevision = null;
         this.#streamActive = false;
     }
@@ -41,6 +46,7 @@ class TokenCounterUsageRateTracker {
     beginActiveStream(): void {
         this.clearSteeringPreview();
         this.#streamActive = true;
+        this.#tokenRate = null;
         this.#activeStreamRevision = null;
     }
 
@@ -66,6 +72,7 @@ class TokenCounterUsageRateTracker {
 
     completeActiveStream(): void {
         this.clearSteeringPreview();
+        this.#tokenRate = null;
         this.#activeStreamRevision = null;
         this.#streamActive = false;
     }
@@ -74,14 +81,22 @@ class TokenCounterUsageRateTracker {
         return this.#lastTokenUsage;
     }
 
+    invalidateTokenRate(): void {
+        this.#tokenRate = null;
+    }
+
+    applyTokenRateSnapshot(snapshot: ChatTokenRateSnapshot, receivedAtMs: number): boolean {
+        if (!this.#streamActive) return false;
+        if (this.#tokenRate?.measurementId === snapshot.measurementId && snapshot.rateRevision <= this.#tokenRate.rateRevision) return false;
+        this.#tokenRate = snapshot;
+        this.#tokenRateReceivedAtMs = receivedAtMs;
+        return true;
+    }
+
     resolveTokensPerSecond(): number | null {
-        if (this.#lastTokenUsage === null) {
-            return 0;
-        }
-        if (!this.#streamActive || this.#activeStreamRevision === null) {
-            return 0;
-        }
-        return this.#lastTokenUsage.completionRateTokensPerSecond;
+        if (!this.#streamActive) return 0;
+        if (this.#tokenRate === null || monotonicMs() - this.#tokenRateReceivedAtMs > 3000) return null;
+        return this.#tokenRate.deliveredRate5s;
     }
 }
 

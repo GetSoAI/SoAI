@@ -1,9 +1,13 @@
 /* SoAI - Shared log validation contracts [frontend/assets/ts/core/logvalidation/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { JsonValue } from '@core/types/jsonValues.ts';
+import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 
-export interface LogEntry {
+export type LogEntry = JsonObject & {
+    recordId?: string;
+    handlerId?: string;
+    sequence?: number;
+    traceId?: string;
     timestamp: string;
     component: string;
     level: string;
@@ -13,8 +17,8 @@ export interface LogEntry {
         hostname?: string;
         pid?: number;
     };
-    context?: Record<string, JsonValue | null | undefined>;
-}
+    context?: Record<string, JsonValue>;
+};
 
 export interface ValidationResult {
     valid: boolean;

@@ -69,6 +69,7 @@ const createGpuSlotsResource = (options: CreateGpuSlotsResourceOptions): Partial
     }
 
     return {
+        websocketOnly: true,
         fetch: options.fetch,
         transform: (value) => {
             if (!isGpuSlotsBuilderResult(value)) throw new TypeError('GPU slots resource must contain decoded slot state');

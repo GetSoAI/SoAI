@@ -7,7 +7,9 @@ import sqlite3
 
 from core.database.mutation_requests import MutationClaim
 from core.errors.exceptions import ValidationError
+from core.plugins.backend_install_reboot import BackendInstallReboot
 from core.tasks.constants import MUTATION_MAX_ATTEMPTS
+from core.tasks.type_catalog import TASK_TYPE_BACKEND_INSTALL
 from core.validation.strict_numbers import (
     coerce_optional_positive_int_strict,
     require_non_negative_int_strict,
@@ -17,6 +19,8 @@ from core.validation.strings import (
     coerce_optional_trimmed_str,
     require_canonical_trimmed_json_text,
 )
+from database.core.savepoints import SQLiteSavepoint
+from database.repositories.tasks.backend_install_reboot import require_installation_access
 
 __all__ = (
     "sync_claim_mutation",
@@ -88,7 +92,8 @@ def _claim_row(
         WHERE request_id = ? AND fencing_token = ? AND (
             lifecycle_status = 'accepted'
             OR (lifecycle_status = 'running' AND lease_expires_at_ms <= ?)
-        ) AND attempt_count < ?""",
+        ) AND attempt_count < ?
+            AND NOT (operation_type='plugin_backend_install' AND execution_phase='awaiting_host_reboot')""",
         (
             worker_id,
             now_ms + lease_duration_ms,
@@ -123,7 +128,42 @@ def _claim_row(
         attempt_count=row["attempt_count"] + 1,
         execution_phase=row["execution_phase"],
         execution_state=row["execution_state"],
+        claim_owner=worker_id,
     )
+
+
+def _start_prepared_install(
+    connection: sqlite3.Connection,
+    task_id: str,
+    fencing_token: int,
+    expected_phase: str,
+    execution_state: str,
+    now_ms: int,
+) -> bool:
+    with SQLiteSavepoint(connection, "start_prepared_install"):
+        row = connection.execute(
+            """UPDATE mutation_admissions SET execution_phase='execution_started'
+               WHERE accepted_task_id=? AND operation_type='plugin_backend_install'
+               AND execution_phase=? AND execution_state=? AND lifecycle_status='running'
+               AND fencing_token=? AND lease_expires_at_ms>? AND claim_owner IS NOT NULL
+               AND EXISTS (SELECT 1 FROM unified_tasks WHERE task_id=accepted_task_id
+                 AND task_type=? AND status='working' AND completed_at_ms IS NULL
+                 AND cancellation_requested_at_ms IS NULL AND owner_id=mutation_admissions.owner_id)
+               RETURNING target_identity""",
+            (
+                task_id,
+                expected_phase,
+                execution_state,
+                fencing_token,
+                now_ms,
+                TASK_TYPE_BACKEND_INSTALL,
+            ),
+        ).fetchone()
+        if row is None:
+            return False
+        checkpoint = BackendInstallReboot.decode(row["target_identity"], execution_state)
+        require_installation_access(connection, task_id, checkpoint)
+        return True
 
 
 def sync_advance_mutation_execution(
@@ -138,6 +178,12 @@ def sync_advance_mutation_execution(
     _require_lifecycle_identity(task_id, "task")
     _require_lifecycle_identity(expected_phase, "expected phase")
     _require_lifecycle_identity(next_phase, "next phase")
+    if (
+        "awaiting_host_reboot" in (expected_phase, next_phase)
+        or next_phase == "resume_after_host_reboot"
+        or (next_phase == "preparing_windows_guest" and expected_phase != "accepted")
+    ):
+        raise ValidationError("Host reboot phases require atomic installation settlement.")
     require_canonical_trimmed_json_text(
         execution_state,
         error_message="Mutation execution state must be canonical JSON.",
@@ -150,6 +196,10 @@ def sync_advance_mutation_execution(
         now_ms,
         error_message="Mutation execution checkpoint requires a valid server time.",
     )
+    if expected_phase in {"preparing_windows_guest", "resume_after_host_reboot"}:
+        return next_phase == "execution_started" and _start_prepared_install(
+            connection, task_id, fencing_token, expected_phase, execution_state, now_ms
+        )
     return (
         connection.execute(
             """UPDATE mutation_admissions
@@ -184,7 +234,8 @@ def sync_claim_mutation(
         WHERE request_id = ? AND (
             lifecycle_status = 'accepted'
             OR (lifecycle_status = 'running' AND lease_expires_at_ms <= ?)
-        ) AND attempt_count < ?""",
+        ) AND attempt_count < ?
+            AND NOT (operation_type='plugin_backend_install' AND execution_phase='awaiting_host_reboot')""",
         (request_id, now_ms, MUTATION_MAX_ATTEMPTS),
     ).fetchone()
     if row is None:
@@ -208,6 +259,7 @@ def sync_claim_next_mutation(
     row = connection.execute(
         """SELECT * FROM mutation_admissions
         WHERE lifecycle_status = 'accepted' AND attempt_count < ?
+            AND NOT (operation_type='plugin_backend_install' AND execution_phase='awaiting_host_reboot')
         ORDER BY accepted_at_ms, request_id LIMIT 1""",
         (MUTATION_MAX_ATTEMPTS,),
     ).fetchone()

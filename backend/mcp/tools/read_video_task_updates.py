@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from core.tasks.status_transitions import update_progress
 from core.tool_calls.live_update_identity import ToolCallLiveUpdateIdentity
 from core.tool_calls.live_update_publishing import publish_tool_call_live_update
+from mcp.tools.tool_call_row_scope import active_tool_call_lacks_persisted_row
 
 if TYPE_CHECKING:
     from core.read_video.operations import ReadVideoProgressUpdate
@@ -88,7 +89,7 @@ async def publish_read_video_progress(
             percent_override=round(progress.percent_complete),
         )
     identity = utility_tools.active_tool_call_context.get(None)
-    if identity is None:
+    if identity is None or active_tool_call_lacks_persisted_row(utility_tools):
         return
     request_context = utility_tools.active_request_context.get(None)
     payload = _progress_payload(progress, task_id=task_id)

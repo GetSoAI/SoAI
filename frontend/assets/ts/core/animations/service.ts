@@ -35,4 +35,3 @@ const getAnimations = (): Animations => {
 const getPageHeaderAnimator = (): PageHeaderAnimatorProxy => getAnimations().getPageHeaderAnimator();
 
 export { Animations, getAnimations, getPageHeaderAnimator };
-export type { PageHeaderAnimatorProxy };

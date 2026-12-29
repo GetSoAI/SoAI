@@ -5,7 +5,7 @@ import { formatPercent } from '@core/primitives/percent.ts';
 import { formatPower, formatTemperature } from '@core/localization/public.ts';
 import { isFunction } from '@core/typeGuards.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { CHART_FULL_VALUE_LIMIT, DEFAULT_CHART_PADDING, DEFAULT_CHART_TYPE_SEQUENCE, DEFAULT_PRIMARY_BOTTOM_AXIS_PADDING } from '@core/charts/constants.ts';
+import { CHART_FULL_VALUE_LIMIT } from '@core/charts/constants.ts';
 import { formatCompactNumber } from '@core/primitives/compactNumber.ts';
 import { hardwareFormatters } from '@features/hardware/Formatters.ts';
 
@@ -197,34 +197,5 @@ const METRIC_CONFIG: MetricConfigType = Object.freeze({
     }
 });
 
-interface ChartPadding {
-    top: number;
-    right: number;
-    bottom: number;
-    left: number;
-}
-
-interface ChartDefaults {
-    typeSequence: readonly string[];
-    primaryPadding: Readonly<ChartPadding>;
-    primaryBottomAxisPadding: number;
-}
-
-const CHART_DEFAULTS: Readonly<ChartDefaults> = Object.freeze({
-    typeSequence: DEFAULT_CHART_TYPE_SEQUENCE,
-    primaryPadding: DEFAULT_CHART_PADDING,
-    primaryBottomAxisPadding: DEFAULT_PRIMARY_BOTTOM_AXIS_PADDING
-});
-
-interface MetricsConfigModule {
-    METRIC_CONFIG: MetricConfigType;
-    CHART_DEFAULTS: Readonly<ChartDefaults>;
-}
-
-const metricsConfig: Readonly<MetricsConfigModule> = Object.freeze({
-    METRIC_CONFIG,
-    CHART_DEFAULTS
-});
-
-export { metricsConfig, METRIC_CONFIG, CHART_DEFAULTS };
-export type { MetricDefinition, MetricBounds, MetricConfigType, ChartDefaults, MetricsConfigModule };
+export { METRIC_CONFIG };
+export type { MetricDefinition, MetricBounds, MetricConfigType };

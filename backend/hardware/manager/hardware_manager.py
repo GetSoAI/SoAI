@@ -14,6 +14,7 @@ from core.lifecycle.protocols import Shutdownable
 from core.logging.protocols import TraceLogger
 from core.logging.trace import get_logger
 from core.runtime.platform import get_runtime_platform
+from core.timing.epoch import epoch_ms
 from core.types.protocols import HttpClientProtocol
 from hardware.cpu_rapl import RaplEnergyCache
 from hardware.info_gpu import get_gpu_info
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
         DatabaseHardwareProtocol,
         HardwareGpuTuningProtocol,
         HardwareMonitoringCoordinatorProtocol,
+        HardwareMonitoringScope,
         NvidiaCapabilitiesCacheServiceProtocol,
         NvmlGateProtocol,
     )
@@ -74,6 +76,7 @@ class HardwareManager(Shutdownable):
         self._computed: HardwareManagerComputedConfig = compute_hardware_manager_config(deps)
         self.base_dir = self._computed.base_dir
         self.state = HardwareManagerState()
+        self._runtime_started_at_ms = epoch_ms()
         self.main_loop: asyncio.AbstractEventLoop | None = self.state.main_loop
         self.monitoring_stop_event: threading.Event = self.state.monitoring_stop_event
         self.last_network_stats: dict[str, JSONDict] = self.state.last_network_stats
@@ -120,6 +123,10 @@ class HardwareManager(Shutdownable):
     def nvidia_nvml_gate(self) -> NvmlGateProtocol:
         return self._nvidia_nvml_gate
 
+    @property
+    def storage_space_low(self) -> bool:
+        return self.monitoring_coordinator.storage_space_low
+
     def get_network_info(self) -> JSONDict:
         return get_network_info(self._executor)
 
@@ -141,6 +148,7 @@ class HardwareManager(Shutdownable):
         include_gpu_capabilities: bool = True,
         components: Sequence[str] | None = None,
         refresh_static_inventory: bool = False,
+        monitoring_scope: HardwareMonitoringScope | None = None,
     ) -> JSONDict:
         return sync_query_system_info(
             state=self.state,
@@ -161,6 +169,7 @@ class HardwareManager(Shutdownable):
             components=components,
             cache=cache,
             include_gpu_capabilities=include_gpu_capabilities,
+            monitoring_scope=monitoring_scope,
             nvidia_settings_controller=self._nvidia_settings_controller,
             adl_runtime=self._adl_runtime,
             windows_static_inventory=(
@@ -257,8 +266,20 @@ class HardwareManager(Shutdownable):
     async def start_monitoring(self) -> bool:
         async with self.state.lifecycle_lock:
             require_hardware_monitoring_start_ready(state=self.state)
+            if not (self.state.monitoring_thread and self.state.monitoring_thread.is_alive()):
+                self.monitoring_coordinator.require_observations_start_ready()
+                if self.enabled and self._computed.history_enabled and self.database_hardware:
+                    await self.database_hardware.record_history_runtime_start(
+                        self._runtime_started_at_ms, self._computed.db_retention_hours
+                    )
             self.state.system_capability_stopping = False
             self._gpu_info_cache_service.start()
+            if self.enabled and not (
+                self.state.monitoring_thread and self.state.monitoring_thread.is_alive()
+            ):
+                self.monitoring_coordinator.start_observations(
+                    cadence_seconds=max(0.001, float(self.monitoring_interval_ms) / 1000.0)
+                )
             started = start_hardware_monitoring(
                 manager=self,
                 min_specs_manager=self,
@@ -282,6 +303,9 @@ class HardwareManager(Shutdownable):
             await shutdown_system_capability_acquisition(self.state)
             await shutdown_hardware_monitoring(
                 state=self.state, logger=self.logger, deadline=deadline
+            )
+            await self.monitoring_coordinator.shutdown_observations(
+                timeout_sec=deadline.remaining_seconds() if deadline is not None else 5.0
             )
             await run_joined_thread_call(
                 self._gpu_info_cache_service.shutdown,

@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    :where(.chat-container) .file-preview-item.document.chat-attachment-summary-card--removable {
+    :where(.chat-container, .chat-draft-modal-items) .file-preview-item.document.chat-attachment-summary-card--removable {
         position: relative;
         align-items: stretch;
         gap: 0;
@@ -10,7 +10,7 @@
         cursor: default;
     }
 
-    :where(.chat-container) .chat-attachment-summary-card-body {
+    :where(.chat-container, .chat-draft-modal-items) .chat-attachment-summary-card-body {
         display: flex;
         align-items: center;
         gap: var(--space-2);
@@ -26,7 +26,7 @@
         cursor: pointer;
     }
 
-    :where(.chat-container) .chat-attachment-summary-card-delete.ui-round-button {
+    :where(.chat-container, .chat-draft-modal-items) .chat-attachment-summary-card-delete.ui-round-button {
         position: absolute;
         top: -6px;
         inset-inline-end: -6px;
@@ -34,7 +34,7 @@
     }
 
     @container ui-viewport (width <= 900px) {
-        :where(.chat-container) .chat-attachment-summary-card-body {
+        :where(.chat-container, .chat-draft-modal-items) .chat-attachment-summary-card-body {
             padding-block: var(--space-1) var(--space-1);
             padding-inline: var(--space-2) calc(var(--control-round-button-size) + var(--space-1));
         }

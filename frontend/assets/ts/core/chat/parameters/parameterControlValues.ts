@@ -1,7 +1,7 @@
 /* SoAI - Canonical chat request parameter control values [frontend/assets/ts/core/chat/parameters/parameterControlValues.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { readTrimmedInputValue } from '@core/dom/formValues.ts';
+import { readOptionalTrimmedInputValue, readTrimmedInputValue } from '@core/dom/formValues.ts';
 import { splitTrimmedList } from '@core/normalize.ts';
 import { normalizeNumericParameter } from '@core/chat/parameters/chatParameterDefaults.ts';
 import { CHAT_WIRE_TO_PARAMETER_KEYS } from '@core/chat/parameters/chatParameterKeySets.ts';
@@ -33,6 +33,8 @@ const readChatParameterControlValue = (element: Element, domParameter: string | 
         value = element.checked;
     } else if (parameter === 'stop') {
         value = splitTrimmedList(element.value, ',');
+    } else if (parameter === 'voiceTtsVoice') {
+        value = readOptionalTrimmedInputValue(element);
     } else if (element.type === 'number' && !element.validity.valid) {
         return 'invalid';
     } else if (readTrimmedInputValue(element) === '' && NULLABLE_NUMERIC_PARAMETERS.has(parameter)) {

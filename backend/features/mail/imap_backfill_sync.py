@@ -43,6 +43,7 @@ def run_imap_backfill_batch_sync(
         connect_timeout_sec=connect_timeout_sec,
         connect_host=connect_host,
         remote_mailbox=remote_mailbox,
+        read_only=True,
     ) as connection:
         uidvalidity = read_imap_uidvalidity(connection)
         search_criteria = _build_backfill_search_criteria(before_ms=before_ms)

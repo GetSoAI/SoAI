@@ -30,11 +30,7 @@ const loadAvailableLogSources = async (apiClient: LogSourcesApiClient): Promise<
     if (payload === null) {
         throw new Error('Log sources response is unavailable');
     }
-    const normalized = normalizeLogSources(payload.sources);
-    if (normalized.length === 0) {
-        throw new Error('Log sources response must include at least one source');
-    }
-    return normalized;
+    return normalizeLogSources(payload.sources);
 };
 
 export { loadAvailableLogSources };

@@ -95,13 +95,21 @@ def open_managed_file_descriptor(
             storage_root,
             parts[:-1],
             missing_segment_returns_none=False,
+            search_only=True,
         )
         if file_descriptor_stack is None:
             raise FileStorageSecurityError("Managed file storage path is missing.")
+        opened_file: ManagedFileDescriptor | None = None
         try:
-            return _open_regular_file_via_dir_fd(file_descriptor_stack[-1], parts[-1])
+            opened_file = _open_regular_file_via_dir_fd(file_descriptor_stack[-1], parts[-1])
+            return opened_file
         finally:
-            close_file_descriptor_stack(file_descriptor_stack)
+            try:
+                close_file_descriptor_stack(file_descriptor_stack)
+            except FileStorageSecurityError:
+                if opened_file is not None:
+                    close_file_descriptor_stack([opened_file.descriptor])
+                raise
     raise FileStorageSecurityError(
         "Managed file descriptors are unavailable on this platform.",
     )

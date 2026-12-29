@@ -8,7 +8,7 @@ import { LifecycleDomAccess } from '@core/lifecyclemodel/LifecycleDomAccess.ts';
 import { LifecycleResources } from '@core/lifecyclemodel/LifecycleResources.ts';
 import { LifecycleStreamSession } from '@core/lifecyclemodel/LifecycleStreamSession.ts';
 import { LifecycleCancellationError, isLifecycleCancellationError } from '@core/errors/lifecycleCancellation.ts';
-import type { EnsureStreamResourcesOptions, HandleErrorOptions, LifecycleModelMeta, LifecycleState, NotificationService, ResourceSnapshot, StreamRuntimeOwners, TimerOptions } from '@core/lifecyclemodel/types.ts';
+import type { EnsureStreamResourcesOptions, HandleErrorOptions, LifecycleModelMeta, LifecycleState, NotificationService, StreamRuntimeOwners } from '@core/lifecyclemodel/types.ts';
 import { notifyHandledOperationError } from '@core/operationErrorNotifier.ts';
 import { PageContext } from '@core/pagecontext/public.ts';
 import type { ResourceTracker } from '@core/resourcetracker/service.ts';
@@ -26,6 +26,7 @@ class LifecycleModel {
     #pageContext: PageContext | null;
     #notifications: NotificationService | null = null;
     #state: LifecycleState = { initialized: false, destroyed: false, cleanupPerformed: false };
+    #invokingHook: 'initialize' | 'destroy' | 'cleanup' | null = null;
     #destroying = false;
     #destruction: Promise<boolean> | null = null;
     #cleanupTask: Promise<void> | null = null;
@@ -97,7 +98,24 @@ class LifecycleModel {
         return (isString(this.#meta.moduleId) && this.#meta.moduleId) || (isString(this.#meta.name) && this.#meta.name) || this.constructor.name || LIFECYCLE_MODEL_TAG;
     }
 
+    #invokeHook(transition: 'initialize' | 'destroy' | 'cleanup', hook: () => Promise<void>): Promise<void> {
+        const previous = this.#invokingHook;
+        this.#invokingHook = transition;
+        try {
+            return hook();
+        } finally {
+            this.#invokingHook = previous;
+        }
+    }
+
+    protected async restartLifecycle(): Promise<void> {
+        if (this.isInitialized && !this.isDestroyed) await this.destroy();
+        if (this.isDestroyed) this.resetLifecycleState();
+        await this.initializeLifecycle();
+    }
+
     async initializeLifecycle(...inputArguments: (JsonValue | null)[]): Promise<boolean> {
+        if (this.#invokingHook === 'initialize') return false;
         if (this.#destroying) throw new LifecycleCancellationError(`${this.constructor.name} initialization rejected during destruction`, 'lifecycle-model-destroying');
         if (this.#cleanupTask) throw new LifecycleCancellationError(`${this.constructor.name} initialization rejected during cleanup`, 'lifecycle-model-cleanup');
         if (this.#initialization) return this.#initialization;
@@ -118,11 +136,11 @@ class LifecycleModel {
 
     async #runInitialization(inputArguments: (JsonValue | null)[], generation: number): Promise<boolean> {
         try {
-            await this.beforeInitialize(...inputArguments);
+            await this.#invokeHook('initialize', () => this.beforeInitialize(...inputArguments));
             this.#requireActiveInitialization(generation);
-            await this.onInitialize(...inputArguments);
+            await this.#invokeHook('initialize', () => this.onInitialize(...inputArguments));
             this.#requireActiveInitialization(generation);
-            await this.afterInitialize(...inputArguments);
+            await this.#invokeHook('initialize', () => this.afterInitialize(...inputArguments));
             this.#requireActiveInitialization(generation);
             this.isInitialized = true;
             this.#state.cleanupPerformed = false;
@@ -137,7 +155,7 @@ class LifecycleModel {
 
     async #rollbackInitialization(inputArguments: (JsonValue | null)[]): Promise<void> {
         try {
-            await this.onDestroy(...inputArguments);
+            await this.#invokeHook('destroy', () => this.onDestroy(...inputArguments));
         } catch (error) {
             errorHandler.error(LIFECYCLE_MODEL_TAG, `${this.constructor.name} initialization rollback hook failed`, ensureError(error));
         }
@@ -156,6 +174,7 @@ class LifecycleModel {
     }
 
     async destroy(...inputArguments: (JsonValue | null)[]): Promise<boolean> {
+        if (this.#invokingHook === 'destroy') return false;
         if (this.isDestroyed) return false;
         if (this.#destruction) {
             await this.#destruction;
@@ -187,8 +206,8 @@ class LifecycleModel {
             }
             if (this.isDestroyed) return false;
             try {
-                await this.beforeDestroy(...inputArguments);
-                await this.onDestroy(...inputArguments);
+                await this.#invokeHook('destroy', async () => await this.beforeDestroy(...inputArguments));
+                await this.#invokeHook('destroy', () => this.onDestroy(...inputArguments));
             } catch (error) {
                 errorHandler.error(LIFECYCLE_MODEL_TAG, `${this.constructor.name} destroy hooks failed`, ensureError(error));
             }
@@ -203,12 +222,13 @@ class LifecycleModel {
     }
 
     async cleanup(): Promise<boolean> {
+        if (this.#invokingHook === 'cleanup') return false;
         if (this.#state.cleanupPerformed) return false;
         if (this.#cleanupTask) {
             await this.#cleanupTask;
             return false;
         }
-        const cleanupTask = this.cleanupResources();
+        const cleanupTask = this.#invokeHook('cleanup', () => this.cleanupResources());
         this.#cleanupTask = cleanupTask;
         try {
             await cleanupTask;
@@ -226,8 +246,8 @@ class LifecycleModel {
 
     resetLifecycleState(): void {
         if (this.#destroying) throw new Error(`Cannot reset ${this.constructor.name} while destruction is active`);
-        if (this.#initialization) throw new Error(`Cannot reset ${this.constructor.name} while initialization is active`);
-        if (this.#cleanupTask) throw new Error(`Cannot reset ${this.constructor.name} while cleanup is active`);
+        if (this.#initialization || this.#invokingHook === 'initialize') throw new Error(`Cannot reset ${this.constructor.name} while initialization is active`);
+        if (this.#cleanupTask || this.#invokingHook === 'cleanup') throw new Error(`Cannot reset ${this.constructor.name} while cleanup is active`);
         this.#generation += 1;
         this.#state = { initialized: false, destroyed: false, cleanupPerformed: false };
     }
@@ -296,4 +316,4 @@ class LifecycleModel {
 }
 
 export { LIFECYCLE_MODEL_TAG, LifecycleModel };
-export type { HandleErrorOptions, LifecycleModelMeta, NotificationService, PageContext, ResourceSnapshot, StreamRuntimeOwners, TimerOptions };
+export type { LifecycleModelMeta, NotificationService, PageContext, StreamRuntimeOwners };

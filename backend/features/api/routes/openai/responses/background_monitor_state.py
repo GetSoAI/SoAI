@@ -18,3 +18,4 @@ class BackgroundResponsesState:
     created_at: int
     event_sequence: int
     stream_enabled: bool
+    previous_response_id: str | None = None

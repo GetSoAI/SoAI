@@ -54,7 +54,6 @@ const setupLifecycleUiEventRuntime = (dependencies: AppLifecycleDependencies, ui
     const tracker = uiTracker ?? new ResourceTracker();
     setupLifecycleEventListeners({
         tracker,
-        taskManager: dependencies.taskManager,
         state: dependencies.state,
         recoverFreshInstallSession: getFreshInstallRecovery(dependencies)
     });
@@ -66,13 +65,11 @@ const monitorLifecycleConnectionRuntime = (dependencies: AppLifecycleDependencie
         return connectionSubscription;
     }
     const serverVersionMonitor = createServerVersionMonitor({ ...dependencies, frontendVersion: __SOAI_FRONTEND_VERSION__ });
-    void serverVersionMonitor.verify().catch((error) => errorHandler.warn('AppLifecycle', 'Server version baseline probe failed', ensureError(error)));
     const unsubscribe = monitorLifecycleConnectionStatus({
         connectionStatus: dependencies.connectionStatus,
-        restartOverlay: dependencies.restartOverlay,
         mainStateIndicator: dependencies.mainStateIndicator,
-        maintenanceCoordinator: dependencies.maintenanceCoordinator,
         recoverFreshInstallSession: getFreshInstallRecovery(dependencies),
+        refreshPreferences: dependencies.storage.refresh,
         verifyServerVersion: serverVersionMonitor.verify
     });
     return () => {

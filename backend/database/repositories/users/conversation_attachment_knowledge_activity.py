@@ -10,11 +10,12 @@ import aiosqlite
 from core.attachments.knowledge_attachment_statuses import (
     KNOWLEDGE_ACTIVE_ITEM_STATUSES,
 )
-from database.core.query_execution import query_to_dicts
+from database.core.query_execution import query_to_dicts, sync_fetch_one_as_dict
 
 __all__ = (
     "list_active_knowledge_attachment_task_ids_query",
     "sync_knowledge_attachment_has_active_items",
+    "sync_knowledge_attachment_producer_status",
 )
 
 
@@ -66,3 +67,16 @@ def sync_knowledge_attachment_has_active_items(
         (conv_id, user_id, knowledge_attachment_id, *KNOWLEDGE_ACTIVE_ITEM_STATUSES),
     ).fetchone()
     return row is not None
+
+
+def sync_knowledge_attachment_producer_status(
+    connection: sqlite3.Connection,
+    task_id: str | None,
+) -> str | None:
+    if task_id is None:
+        return None
+    row = sync_fetch_one_as_dict(
+        connection.execute("SELECT status FROM unified_tasks WHERE task_id = ?", (task_id,))
+    )
+    status = row.get("status") if row is not None else None
+    return status if isinstance(status, str) else None

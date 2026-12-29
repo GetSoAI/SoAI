@@ -10,7 +10,7 @@ import type { PageUi } from '@core/routing/pages/basepagecore/PageUi.ts';
 import type { PageStreaming } from '@core/routing/pages/basepagestreams/PageStreaming.ts';
 import type { HistoryChartRuntime } from '@features/charts/public.ts';
 import type { SoAIBenchHistoryModal, SoAIBenchRunModal } from '@features/hardware/public.ts';
-import type { HardwareLayoutStorage } from '@pages/hardware/controllers/page/hardwareLayoutController.ts';
+import type { HardwareLayoutStorage } from '@pages/hardware/contracts/hardwarePageSupport.ts';
 import type { HardwarePageState } from '@pages/hardware/state/state.ts';
 
 interface HardwareServiceOwners {

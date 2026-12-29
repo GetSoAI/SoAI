@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from core.elicitation_vault_secret_request import require_vault_secret_request_scope
 from core.tasks.enums import TaskStatus
+from core.tool_calls.error_payloads import TOOL_CALL_INPUT_DECLINED_ERROR_MESSAGE
 from core.web.site_scope import SiteScope
 from mcp.tools.error import MCPToolError
 
@@ -66,7 +67,7 @@ async def decode_vault_secret_request_task_completion(
             "saved_credential_id": saved_credential_id or None,
         }
     if completed_task.status == TaskStatus.CANCELLED:
-        message = completed_task.error_message or "vault_secret_request was cancelled by the user"
+        message = completed_task.error_message or TOOL_CALL_INPUT_DECLINED_ERROR_MESSAGE
         raise MCPToolError(-32603, message)
     if completed_task.status == TaskStatus.FAILED:
         message = completed_task.error_message or "vault_secret_request task failed"

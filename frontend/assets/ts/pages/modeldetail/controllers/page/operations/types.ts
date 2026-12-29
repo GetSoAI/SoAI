@@ -43,7 +43,7 @@ interface ModelDetailOperationsHost extends PageDomOwnerHost, PageResourcesOwner
         release: (id: string) => void;
     };
     getModelDisplayName: () => string;
-    getPluginStatus: () => string | null;
+    isPluginPersistent: () => boolean;
     requireModelId: () => string;
     isVirtualModel: () => boolean;
     api: {

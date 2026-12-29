@@ -16,6 +16,7 @@ from orchestrator.failover_cooldowns import TransientFailureCooldowns
 from orchestrator.lifecycle.dependencies import OrchestratorLifecycleDependencies
 from orchestrator.lifecycle.service import OrchestratorLifecycle
 from orchestrator.lifecycle.state_accessor import LifecycleStateAccessor
+from orchestrator.model_pool_notifications import ModelPoolNotifications
 from orchestrator.queueing.cycles import (
     QueueCycleManager,
     QueueCycleManagerDependencies,
@@ -57,7 +58,16 @@ def build_orchestrator_core(
         ),
     )
     transient_failures = TransientFailureCooldowns(config.failover_cooldown)
-    virtual_model_health = VirtualModelHealth(config.failover_cooldown)
+    virtual_model_health = VirtualModelHealth(
+        config.failover_cooldown,
+        notifications=(
+            ModelPoolNotifications(
+                notifications=deps.database_notifications, routing_config=deps.routing_config_holder
+            )
+            if deps.database_notifications is not None
+            else None
+        ),
+    )
     virtual_model_rotation = VirtualModelRotation(
         VirtualModelRotationDependencies(config=config),
     )

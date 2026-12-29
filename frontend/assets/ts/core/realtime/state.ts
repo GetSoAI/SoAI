@@ -12,16 +12,6 @@ type RealtimeIdentifier = string | { id?: string | null; streamId?: string | nul
 const log: ModuleLogger = createModuleLogger('Realtime', { defaultLevel: 'warn' });
 const stateByOwner = new WeakMap<WeakKey, OwnerState>();
 
-const ensureOwnerState = (owner: WeakKey): OwnerState => {
-    const existing = stateByOwner.get(owner);
-    if (existing) {
-        return existing;
-    }
-    const created: OwnerState = { subscriptions: new Map() };
-    stateByOwner.set(owner, created);
-    return created;
-};
-
 const getOwnerState = (owner: WeakKey): OwnerState | null => stateByOwner.get(owner) ?? null;
 
 const deleteOwnerState = (owner: WeakKey): void => {
@@ -79,5 +69,5 @@ const normalizeIdentifier = (identifier: RealtimeIdentifier): string => {
     throw new Error('Realtime unsubscribe requires a stream identifier');
 };
 
-export { ensureOwnerState, getOwnerState, deleteOwnerState, selectStreamManager, ensureManager, ensureResourceStarted, normalizeIdentifier };
+export { getOwnerState, deleteOwnerState, selectStreamManager, ensureManager, ensureResourceStarted, normalizeIdentifier };
 export type { RealtimeIdentifier };

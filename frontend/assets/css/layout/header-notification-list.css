@@ -16,7 +16,7 @@
         border-bottom-color: color-mix(in srgb, var(--notification-item-accent) var(--notification-item-outline-opacity), transparent);
     }
 
-    .notification-item.dropdown-item > * {
+    :is(.notification-item, .header-log-row).dropdown-item > * {
         position: relative;
         z-index: var(--z-raised);
     }
@@ -40,7 +40,7 @@
     .notification-item-title {
         font-size: var(--font-size-072);
         font-weight: 600;
-        color: var(--text-primary);
+        color: var(--feedback-title-color);
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -139,10 +139,6 @@
     }
 
     .header-notification-manager:not(.header-notification-manager--expanded) .notification-clear-all-btn.ui-icon-button {
-        display: none;
-    }
-
-    .settings-logout-item {
         display: none;
     }
 }

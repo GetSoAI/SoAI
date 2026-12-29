@@ -5,13 +5,15 @@ import { SequenceToken } from '@core/concurrency/sequenceToken.ts';
 import { createAbortSignalScope, isAbortError } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { containsSoaiPathToken, extractSoaiPathTokenTexts, requireSoaiVirtualPath, stripSoaiPathTokensForDisplay } from '@core/soailinks/codec.ts';
+import { containsSoaiPathToken, extractSoaiPathTokenTexts, requireSoaiVirtualPath, stripSoaiPathTokensForDisplay, type SoaiPathTokenText } from '@core/soailinks/codec.ts';
 import { setFieldErrorMessage } from '@core/ui/forms/fieldError.ts';
 import type { AttachDraftListController } from '@features/attachmodal/AttachDraftListController.ts';
 import type { AttachLinkElements } from '@features/attachmodal/contracts.ts';
 
 interface AttachLinkConsumer {
-    captureLookup(): (value: string, signal: AbortSignal, isCurrent: () => boolean) => Promise<boolean>;
+    captureLookup(): (value: string, signal: AbortSignal, isCurrent: () => boolean, tokens: readonly SoaiPathTokenText[]) => Promise<boolean>;
+    invalidMessage?(): string;
+    accepted?(): void;
     run(task: () => Promise<void>): void;
 }
 
@@ -19,12 +21,12 @@ class AttachLinkController {
     readonly #consumer: AttachLinkConsumer;
     readonly #elements: AttachLinkElements;
     readonly #signal: AbortSignal;
-    readonly #drafts: AttachDraftListController;
+    readonly #drafts: AttachDraftListController | undefined;
     readonly #sequence = new SequenceToken();
     #controller: AbortController | null = null;
     #active = false;
 
-    constructor(consumer: AttachLinkConsumer, elements: AttachLinkElements, signal: AbortSignal, drafts: AttachDraftListController) {
+    constructor(consumer: AttachLinkConsumer, elements: AttachLinkElements, signal: AbortSignal, drafts?: AttachDraftListController) {
         this.#consumer = consumer;
         this.#elements = elements;
         this.#signal = signal;
@@ -47,7 +49,7 @@ class AttachLinkController {
     activate(): void {
         const wasActive = this.#active;
         this.#active = true;
-        this.#drafts.activate();
+        this.#drafts?.activate();
         if (!wasActive) this.#input();
     }
     readonly deactivate = (): void => {
@@ -55,40 +57,42 @@ class AttachLinkController {
         this.#sequence.invalidate();
         this.#controller?.abort();
         this.#controller = null;
-        this.#drafts.deactivate();
+        this.#drafts?.deactivate();
     };
     readonly #input = (): void => {
         this.#controller?.abort();
         const token = this.#sequence.next();
         const value = this.#elements.input.value;
-        let complete = false;
+        let tokens: SoaiPathTokenText[] = [];
         try {
-            const tokens = extractSoaiPathTokenTexts(value);
-            for (const item of tokens) requireSoaiVirtualPath(item.virtualPath);
-            complete = tokens.length > 0 && !containsSoaiPathToken(stripSoaiPathTokensForDisplay(value));
+            if (!containsSoaiPathToken(stripSoaiPathTokensForDisplay(value))) {
+                tokens = extractSoaiPathTokenTexts(value);
+                for (const item of tokens) requireSoaiVirtualPath(item.virtualPath);
+            }
         } catch {
-            complete = false;
+            tokens = [];
         }
-        setFieldErrorMessage(this.#elements.input, this.#elements.error, value.trim() && !complete ? i18n.t('chat.attachModal.soaiLinkSubtitle') : null);
-        if (!complete || !this.#active || this.#signal.aborted) return;
+        setFieldErrorMessage(this.#elements.input, this.#elements.error, value.trim() && tokens.length === 0 ? (this.#consumer.invalidMessage?.() ?? i18n.t('chat.attachModal.soaiLinkSubtitle')) : null);
+        if (tokens.length === 0 || !this.#active || this.#signal.aborted) return;
         const lookup = this.#consumer.captureLookup();
         const controller = new AbortController();
         this.#controller = controller;
         const scope = createAbortSignalScope([this.#signal, controller.signal]);
         const isCurrent = (): boolean => this.#active && !scope.signal.aborted && this.#sequence.isActive(token) && this.#elements.input.value === value;
         this.#consumer.run(async () => {
+            let accepted = false;
             try {
-                if (!isCurrent()) return;
-                const accepted = await lookup(value, scope.signal, isCurrent);
-                if (!accepted || !isCurrent()) return;
-                this.#elements.input.value = '';
-                setFieldErrorMessage(this.#elements.input, this.#elements.error, null);
+                if (isCurrent()) accepted = await lookup(value, scope.signal, isCurrent, tokens);
             } catch (error) {
                 if (isCurrent() && !isAbortError(error)) throw ensureError(error);
             } finally {
                 scope.cleanup();
                 if (this.#controller === controller) this.#controller = null;
             }
+            if (!accepted || !isCurrent()) return;
+            this.#elements.input.value = '';
+            setFieldErrorMessage(this.#elements.input, this.#elements.error, null);
+            this.#consumer.accepted?.();
         });
     };
 

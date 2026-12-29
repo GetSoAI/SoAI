@@ -22,6 +22,7 @@ __all__ = (
     "resolve_catalog_model",
     "resolve_catalog_model_name",
     "resolve_catalog_submission_identity",
+    "resolve_catalog_vendor",
 )
 
 _CATALOG_FILE = "gpu_model_catalog.json"
@@ -75,6 +76,14 @@ def _catalog_data() -> tuple[tuple[GpuModelCatalogEntry, ...], dict[str, tuple[s
 
 def catalog_entries() -> tuple[GpuModelCatalogEntry, ...]:
     return _catalog_data()[0]
+
+
+def resolve_catalog_vendor(vendor: str | None) -> str | None:
+    vendor_key = _catalog_match_key(vendor or "")
+    for canonical_vendor, vendor_names in _catalog_data()[1].items():
+        if vendor_key in vendor_names:
+            return canonical_vendor
+    return None
 
 
 def resolve_catalog_model(

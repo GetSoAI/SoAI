@@ -3,10 +3,13 @@
 
 import { resolveChatMessageActiveStreamingSignature, resolveChatMessageRenderCacheSignature, resolveChatMessageRenderSignature } from '@features/chat/message/messageRenderSignature.ts';
 import type { ComparisonTurnRenderEntry, ConversationRenderEntry, MessageRenderEntry } from '@features/chat/conversation/rendering/conversationEntries.ts';
+import type { ChatMessageRenderPresentation } from '@features/chat/message/messageRenderPresentation.ts';
 import type { ChatMessage } from '@features/chat/ChatTypes.ts';
 import type { ChatComparisonTurnRenderModel } from '@features/chat/comparisonTurnRenderModel.ts';
 
 const resolveSettledMessageFingerprint = (message: ChatMessage, comparisonTurn: ChatComparisonTurnRenderModel | null): string => resolveChatMessageRenderSignature(message, comparisonTurn);
+
+const resolveMessagePresentationSignature = (presentation: ChatMessageRenderPresentation | null): string => `delete:${presentation?.deletionState ?? ''}|resend:${String(presentation?.canResendUserMessage ?? false)}|trigger:${presentation?.assistantTriggerUserTimestamp ?? ''}|inputFailure:${JSON.stringify(presentation?.inputFailure ?? null)}`;
 
 const resolveConversationEntrySignature = (entry: MessageRenderEntry, inputArguments: { isCurrentStreaming: boolean }): string => {
     if (inputArguments.isCurrentStreaming && entry.isActiveStreamingEntry) {
@@ -23,15 +26,16 @@ const resolveComparisonTurnEntrySignature = (entry: ComparisonTurnRenderEntry, i
             continue;
         }
         const messageSignature = inputArguments.isCurrentStreaming && variant.isActiveStreamingEntry ? resolveChatMessageActiveStreamingSignature(variant.message, variant.comparisonTurn) : resolveChatMessageRenderSignature(variant.message, variant.comparisonTurn);
-        variants.push(`v:${String(variant.variantIndex)}:${variant.domId ?? ''}:${messageSignature}`);
+        variants.push(`v:${String(variant.variantIndex)}:${variant.domId ?? ''}:${messageSignature}|${resolveMessagePresentationSignature(variant.presentation)}`);
     }
     return `${entry.domId}|turn:${String(entry.assistantTurnTimestamp)}|count:${String(entry.variantCount)}|invalid:${entry.invalidReason ?? ''}|${variants.join('||')}`;
 };
 
 const resolveConversationRenderEntrySignature = (entry: ConversationRenderEntry, inputArguments: { isCurrentStreaming: boolean }): string => {
     if (entry.type === 'message') {
-        return resolveConversationEntrySignature(entry, inputArguments);
+        return `${resolveConversationEntrySignature(entry, inputArguments)}|${resolveMessagePresentationSignature(entry.presentation)}`;
     }
+    if (entry.type === 'inputFailure') return JSON.stringify(entry.failure);
     return resolveComparisonTurnEntrySignature(entry, inputArguments);
 };
 

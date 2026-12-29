@@ -25,6 +25,7 @@ from database.repositories.hardware.history_row_processing import (
     process_ohlc_rows,
     process_standard_rows,
 )
+from database.repositories.hardware.history_runtime_starts import include_hardware_runtime_starts
 from database.repositories.hardware.history_tables import hardware_history_table_for_component
 
 if TYPE_CHECKING:
@@ -46,6 +47,8 @@ async def get_historical_hardware_data_aggregated(
     max_points: int,
     identifier: str | None = None,
     availability: HistoryAvailabilityQuery | None = None,
+    *,
+    include_runtime_starts: bool = False,
 ) -> JSONDict:
     table_name = hardware_history_table_for_component(component)
     if table_name is None:
@@ -70,6 +73,8 @@ async def get_historical_hardware_data_aggregated(
             aggregation,
             max_points,
             normalized_identifier,
+            observation_metric=availability.metric if availability is not None else None,
+            include_runtime_starts=include_runtime_starts,
         )
 
     if availability is None:
@@ -94,6 +99,9 @@ async def _query_aggregated_history(
     aggregation: str,
     max_points: int,
     normalized_identifier: str | None,
+    *,
+    observation_metric: str | None,
+    include_runtime_starts: bool,
 ) -> JSONDict:
     valid_aggregations = {"avg", "min", "max", "ohlc"}
     sanitized_interval, sanitized_max_points, agg_lower, anchor_ts = normalize_historical_query(
@@ -117,6 +125,15 @@ async def _query_aggregated_history(
     if not metric_cols:
         raise ValidationError(f"No metrics configured for component '{component}'")
     metric_columns_sql = ", ".join(metric_cols)
+    observation_bounds_sql = ""
+    if include_runtime_starts and observation_metric is not None:
+        metric_column = validate_sql_identifier(observation_metric, label="metric column")
+        observation_bounds_sql = (
+            f", MIN(CASE WHEN {metric_column} IS NOT NULL THEN observed_at_ms END) "
+            "AS first_metric_observed_at_ms, "
+            f"MAX(CASE WHEN {metric_column} IS NOT NULL THEN observed_at_ms END) "
+            "AS last_metric_observed_at_ms"
+        )
     if agg_lower == "ohlc":
         aggregation_parts = [
             item
@@ -149,7 +166,7 @@ async def _query_aggregated_history(
             f"{metric_rankings_sql} "
             "FROM base"
             ") "
-            "SELECT bin_start_ts, COUNT(*) AS sample_count, "
+            f"SELECT bin_start_ts, COUNT(*) AS sample_count{observation_bounds_sql}, "
             f"{', '.join(aggregation_parts)} "
             "FROM ranked "
             "GROUP BY bin_start_ts "
@@ -166,11 +183,11 @@ async def _query_aggregated_history(
         )
         sql = (
             "WITH base AS ("
-            f"SELECT {bin_start_sql} AS bin_start_ts, {metric_columns_sql} "
+            f"SELECT {bin_start_sql} AS bin_start_ts, observed_at_ms, {metric_columns_sql} "
             f"FROM {table_name} "
             f"WHERE observed_at_ms >= ? AND observed_at_ms < ?{where_clause}"
             ") "
-            f"SELECT bin_start_ts, {value_selects} "
+            f"SELECT bin_start_ts, {value_selects}{observation_bounds_sql} "
             "FROM base "
             "GROUP BY bin_start_ts "
             "ORDER BY bin_start_ts DESC "
@@ -249,6 +266,8 @@ async def _query_aggregated_history(
         "component": component,
         "device_id": normalized_identifier,
     }
+    if include_runtime_starts:
+        await include_hardware_runtime_starts(database, metadata, row_map, sanitized_interval)
     result: JSONDict = {
         "timestamps_ms": expected_timestamps,
         "data": data_rows,

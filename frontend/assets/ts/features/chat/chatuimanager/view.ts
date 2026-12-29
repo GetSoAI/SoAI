@@ -3,12 +3,12 @@
 
 import { i18n } from '@core/i18n/index.ts';
 import { reconcileRepeatedElementChildrenFromTrustedHtml } from '@core/dom/childNodeReconciliation.ts';
-import { toTrustedUiHtml } from '@core/security/public.ts';
+import { toTrustedUiHtml, type TrustedHtml } from '@core/security/public.ts';
 import { syncAttributeValue } from '@core/dom/patching.ts';
-import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
+import { getTooltipText, setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
 import { CHAT_ICON_SIZE_MD, CHAT_SELECTORS } from '@features/chat/chatConstants.ts';
 import { resolveComposerControlState, settleUserStoppedTurn, type ChatComposerControlState } from '@features/chat/chatuimanager/composerControlState.ts';
-import { getElement } from '@features/chat/chatuimanager/dom.ts';
+import { getComposerInput, getElement } from '@features/chat/chatuimanager/dom.ts';
 import { updateAttachmentsPreview } from '@features/chat/chatuimanager/attachmentsPreview.ts';
 import { resolveConversationAuthorityLock } from '@core/chat/conversationAuthorityLock.ts';
 import type { ChatUIManagerContext } from '@features/chat/chatuimanager/types.ts';
@@ -16,6 +16,8 @@ import { isAgentModeRequiringTools } from '@features/chat/conversationsettings/m
 import { applyMcpToolsToggleButtonState } from '@features/chat/conversationsettings/mcpToolsToggleButtonState.ts';
 
 export const COMPOSER_STOP_MODE_CLASS = 'is-stop-mode';
+
+const executionIconsByButton = new WeakMap<HTMLElement, { send: string; stop: string; markup: TrustedHtml }>();
 
 const renderExecutionControls = (context: ChatUIManagerContext, controlState: ChatComposerControlState): void => {
     const nextIsExecuting = controlState.isExecuting;
@@ -48,10 +50,15 @@ const renderExecutionControls = (context: ChatUIManagerContext, controlState: Ch
 
     const sendIcon = context.dependencies.getCachedIcon('arrow-up', CHAT_ICON_SIZE_MD);
     const stopIcon = context.dependencies.getCachedIcon('stop', CHAT_ICON_SIZE_MD);
-    reconcileRepeatedElementChildrenFromTrustedHtml({ target: actionBtn, html: toTrustedUiHtml(`<span class="ui-icon chat-action-icon chat-action-icon--send" aria-hidden="true">${sendIcon.html}</span><span class="ui-icon chat-action-icon chat-action-icon--stop" aria-hidden="true">${stopIcon.html}</span>`) });
+    let icons = executionIconsByButton.get(actionBtn);
+    if (icons?.send !== sendIcon.html || icons.stop !== stopIcon.html) {
+        icons = { send: sendIcon.html, stop: stopIcon.html, markup: toTrustedUiHtml(`<span class="ui-icon chat-action-icon chat-action-icon--send" aria-hidden="true">${sendIcon.html}</span><span class="ui-icon chat-action-icon chat-action-icon--stop" aria-hidden="true">${stopIcon.html}</span>`) };
+        executionIconsByButton.set(actionBtn, icons);
+    }
+    reconcileRepeatedElementChildrenFromTrustedHtml({ target: actionBtn, html: icons.markup });
 
     const label = mode === 'stop' ? i18n.t('chat.input.stop') : mode === 'steer' ? i18n.t('chat.input.steer') : mode === 'queue' ? i18n.t('chat.input.queue') : mode === 'resume' ? i18n.t('chat.input.resumeQueue') : i18n.t('chat.input.send');
-    setTooltipText(actionBtn, label);
+    if (getTooltipText(actionBtn) !== label) setTooltipText(actionBtn, label);
     syncAttributeValue(actionBtn, 'aria-label', label);
 };
 
@@ -91,7 +98,7 @@ function resolveSingleLineInputHeight(inputElement: HTMLTextAreaElement): number
 }
 
 export function updateInputState(context: ChatUIManagerContext): void {
-    const input = getElement(context, 'input');
+    const input = getComposerInput(context);
     if (!input) {
         return;
     }

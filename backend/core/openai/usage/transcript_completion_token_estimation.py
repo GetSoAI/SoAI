@@ -23,20 +23,17 @@ def estimate_transcript_completion_tokens(
     token_estimation_profile: TokenEstimationProfile | None = None,
 ) -> int:
     completion_tokens = 0
-    visible_text = transcript.get_visible_text()
-    if visible_text:
-        completion_tokens += prompt_token_counter.count_text_tokens(
-            visible_text,
-            model_name=model_name,
-            profile=token_estimation_profile,
-        )
-    thinking_text = transcript.get_thinking_text()
-    if thinking_text:
-        completion_tokens += prompt_token_counter.count_text_tokens(
-            thinking_text,
-            model_name=model_name,
-            profile=token_estimation_profile,
-        )
+    for text in (
+        transcript.get_visible_text(),
+        transcript.get_thinking_text(),
+        transcript.get_separate_commentary_text(),
+    ):
+        if text:
+            completion_tokens += prompt_token_counter.count_text_tokens(
+                text,
+                model_name=model_name,
+                profile=token_estimation_profile,
+            )
     tool_calls = transcript.get_tool_calls()
     if tool_calls:
         completion_tokens += count_openai_tool_call_tokens(

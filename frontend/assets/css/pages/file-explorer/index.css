@@ -8,3 +8,4 @@
 @import url('./animations.css') layer(pages);
 @import url('./icon-mode.css') layer(pages);
 @import url('./compact-list-mode.css') layer(pages);
+@import url('./folder-picker.css') layer(pages);

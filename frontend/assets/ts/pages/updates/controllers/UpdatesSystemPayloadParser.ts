@@ -5,6 +5,7 @@ import { extractApiErrorMessage } from '@core/errors/coerce.ts';
 import { toString } from '@core/normalize.ts';
 import type { SoftwareUpdateCheckResponse } from '@core/api/contracts/softwareContracts.ts';
 import type { NormalizedUpdatePayload } from '@pages/updates/types.ts';
+import { collapseWhitespace } from '@core/primitives/text.ts';
 
 const normalizeUpdateText = (value: string | null): string => toString(value).trim();
 
@@ -29,7 +30,7 @@ const normalizeUpdatePayload = (payload: SoftwareUpdateCheckResponse | null): No
 };
 
 const normalizeUpdatesSystemErrorMessage = (error: Error | null, maxLength: number): string => {
-    const message = extractUpdatesSystemErrorMessage(error).replace(/\s+/g, ' ').trim();
+    const message = collapseWhitespace(extractUpdatesSystemErrorMessage(error));
     if (!message) {
         return '';
     }

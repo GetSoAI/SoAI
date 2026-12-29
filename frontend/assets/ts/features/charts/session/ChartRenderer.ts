@@ -13,7 +13,7 @@ interface ChartRendererDependencies {
     viewport: ChartAnimationPort;
     painter: { paint(): void };
     preview: { isAnimating(now: number): boolean };
-    morph: { advance(now: number): boolean };
+    morph: { readonly active: boolean; advance(now: number): boolean; affectsFrame(): boolean };
 }
 
 interface ChartAnimationPort {
@@ -35,6 +35,7 @@ class ChartRenderer {
     #cancelTheme: (() => void) | null = null;
     #unsubscribeRedraw: (() => void) | null = null;
     #active = false;
+    #runningFrame = false;
 
     constructor({ redraw, viewport, painter, preview, morph }: ChartRendererDependencies) {
         this.#redraw = redraw;
@@ -62,6 +63,12 @@ class ChartRenderer {
         this.#cancelRender = scheduleRequiredRender((outcome) => this.#runFrame(outcome));
     }
 
+    flush(): void {
+        if (!this.#active || this.#runningFrame || !this.#redraw.hasPending) return;
+        this.#cancelRender?.();
+        this.#runFrame('frame');
+    }
+
     scheduleThemeUpdate(callback: () => void): void {
         if (!this.#active || this.#cancelTheme !== null) return;
         this.#cancelTheme = scheduleRequiredRender(() => {
@@ -84,13 +91,19 @@ class ChartRenderer {
     #runFrame(outcome: PresentationFrameOutcome): void {
         this.#cancelRender = null;
         if (!this.#active) return;
-        const now = monotonicMs();
-        this.#viewport.advanceAnimation(now);
-        if (this.#morph.advance(now)) this.#redraw.request(PREVIEW_REDRAW);
-        if (this.#redraw.hasPending) this.#painter.paint();
-        if (outcome === 'hidden') return;
-        if (this.#viewport.status.isAnimating) this.#redraw.request(ANIMATION_REDRAW);
-        else if (this.#preview.isAnimating(now)) this.#redraw.request(PREVIEW_REDRAW);
+        this.#runningFrame = true;
+        try {
+            const now = monotonicMs();
+            this.#viewport.advanceAnimation(now);
+            if (this.#morph.advance(now) && this.#morph.affectsFrame()) this.#redraw.request(PREVIEW_REDRAW);
+            if (this.#redraw.hasPending) this.#painter.paint();
+            if (this.#morph.active) this.schedule();
+            if (outcome === 'hidden') return;
+            if (this.#viewport.status.isAnimating) this.#redraw.request(ANIMATION_REDRAW);
+            else if (this.#preview.isAnimating(now)) this.#redraw.request(PREVIEW_REDRAW);
+        } finally {
+            this.#runningFrame = false;
+        }
     }
 }
 

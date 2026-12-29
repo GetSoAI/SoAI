@@ -4,7 +4,7 @@
 import { getLogValidation, TEXT_ZOOM_MAX, TEXT_ZOOM_MIN } from '@core/logvalidation/public.ts';
 import { CHAT_TEXT_ZOOM_DEFAULT, CHAT_TEXT_ZOOM_MAX, CHAT_TEXT_ZOOM_MIN } from '@core/chat/parameters/textZoom.ts';
 import type { TextZoomResult } from '@core/logvalidation/types.ts';
-import type { JsonValue } from '@core/types/jsonValues.ts';
+
 import { isFunction } from '@core/typeGuards.ts';
 import type { PageDomOwnerHost } from '@core/routing/pages/basepagecore/PageDom.ts';
 
@@ -99,19 +99,6 @@ class TextZoomController {
         }
         this.applyZoom(page);
         return this.currentZoom;
-    }
-
-    scheduleInitialize(page: PageInterface, readyPromise: Promise<JsonValue | null | undefined>): void {
-        if (!readyPromise || !isFunction(readyPromise.then)) {
-            return;
-        }
-        readyPromise
-            .then(() => {
-                this.initialize(page);
-            })
-            .catch((error) => {
-                this.log('warn', 'Failed to refresh text zoom after storage readiness', error);
-            });
     }
 
     adjust(page: PageInterface, delta: number): number {

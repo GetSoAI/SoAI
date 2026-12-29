@@ -1,0 +1,115 @@
+/* SoAI - Responsive image preview drawing controls [frontend/assets/css/components/modals/content-preview-drawing-toolbar.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    .content-preview-modal--editable-image .prompt-modal-content-editor {
+        --content-preview-tool-rows: 1;
+
+        container: content-preview-image / inline-size;
+    }
+
+    .content-preview-image-drawing-tools .drawing-toolbar {
+        --drawing-swatch-columns: 5;
+
+        block-size: 100%;
+    }
+
+    .content-preview-image-drawing-tools .drawing-toolbar__panel:not([hidden]) {
+        align-content: center;
+        row-gap: var(--space-1);
+        overflow: visible;
+    }
+
+    .content-preview-image-drawing-tools [data-drawing-tools] > :first-child {
+        flex: 0 0 auto;
+    }
+
+    .content-preview-image-drawing-tools .drawing-toolbar__text > .drawing-toolbar__text-fields {
+        flex-wrap: wrap;
+        row-gap: var(--space-1);
+        block-size: auto;
+        overflow: visible;
+    }
+
+    .content-preview-image-drawing-tools [data-drawing-tools] > .drawing-size {
+        --drawing-size-track-min: var(--space-8);
+
+        flex: 0 1 auto;
+        min-inline-size: calc(var(--icon-button-size) + var(--drawing-size-track-min) + 2 * var(--space-2) + var(--space-1) + 3ch + 2 * var(--border-width-1));
+    }
+
+    .content-preview-image-drawing-tools [data-drawing-tools] .drawing-size-input {
+        flex: 0 1 112px;
+        min-inline-size: var(--drawing-size-track-min);
+    }
+
+    .content-preview-image-drawing-tools [data-drawing-tools] .drawing-size-value {
+        min-inline-size: 3ch;
+    }
+
+    .content-preview-image-drawing-tools .drawing-swatches {
+        display: flex;
+        align-items: center;
+    }
+
+    .drawing-swatch-column:not([hidden]) {
+        display: grid;
+        grid-template: repeat(2, var(--drawing-swatch-size)) / var(--drawing-swatch-size);
+        gap: var(--drawing-swatch-gap);
+    }
+
+    @container content-preview-image (54rem <= inline-size < 59rem) {
+        .content-preview-image-drawing-tools .drawing-toolbar {
+            --drawing-swatch-columns: 4;
+        }
+    }
+
+    @container content-preview-image (54rem <= inline-size < 57rem) {
+        .content-preview-image-drawing-tools .drawing-toolbar {
+            --drawing-swatch-columns: 3;
+        }
+    }
+
+    @container content-preview-image (54rem <= inline-size < 55rem) {
+        .content-preview-image-drawing-tools .drawing-toolbar {
+            --drawing-swatch-columns: 2;
+        }
+    }
+
+    @container content-preview-image (inline-size < 54rem) {
+        .content-preview-modal--editable-image .content-preview-image-info {
+            --content-preview-tool-rows: 2;
+        }
+
+        .content-preview-image-drawing-tools .drawing-toolbar__panel:not([hidden]) {
+            flex-wrap: wrap;
+        }
+
+        .content-preview-image-drawing-tools [data-drawing-tools] > :first-child {
+            flex-basis: 100%;
+        }
+
+        .content-preview-image-drawing-tools [data-drawing-tools] .drawing-size-input {
+            flex-basis: clamp(var(--space-8), 8cqi, 112px);
+        }
+    }
+
+    @container content-preview-image (inline-size < 28rem) {
+        .content-preview-image-drawing-tools {
+            --icon-button-size: var(--icon-button-size-dense);
+        }
+
+        .content-preview-image-drawing-tools [data-drawing-tools] > :first-child {
+            flex-wrap: wrap;
+            row-gap: var(--space-1);
+        }
+
+        .content-preview-image-drawing-tools .drawing-toolbar__separator {
+            display: none;
+        }
+
+        .content-preview-image-drawing-tools .drawing-toolbar__text > .drawing-toolbar__text-fields {
+            flex-basis: 100%;
+        }
+    }
+}

@@ -3,10 +3,13 @@
 
 from __future__ import annotations
 
+import asyncio
+
+from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
 from core.errors.exception_logging import log_exception
-from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.events.types_plugins import DownloadPluginPackageCommand
-from core.progress.formatting import format_transfer_details
+from core.network.urls import redact_url_for_logging
 from plugins.action_response import PluginActionResponse
 from plugins.actions.progress import (
     create_task_progress_sender,
@@ -16,8 +19,7 @@ from plugins.context_ids import resolve_task_id_from_context
 from plugins.protocols_internal.runtime.internal_protocols import (
     PluginManagerRuntimeProtocol,
 )
-from plugins.state.download_execution import execute_plugin_download
-from plugins.state.download_request_validation import prepare_plugin_download
+from plugins.state.download_failures import project_plugin_download_failure
 
 __all__ = ("process_plugin_package_download_async",)
 
@@ -38,16 +40,28 @@ async def _send_download_failure(
     message: str,
     error_code: int,
     cancelled: bool = False,
+    error_type: str = "plugin_download_failed",
 ) -> None:
+    if error_type not in {
+        "offline_mode",
+        "insufficient_disk_space",
+        "file_access_denied",
+        "file_operation_failed",
+        "file_in_use",
+    } and not error_type.startswith("plugin_download_"):
+        error_type = f"plugin_download_{error_type}"
+    public_error = project_plugin_download_failure(error_type, trace_id=task_id)
     await send_completion_with_task_for_plugin_manager(
         manager,
         command.reply_channel,
         task_id,
         success=False,
         cancelled=cancelled,
-        message=message,
+        message=public_error.message if not cancelled else message,
         error_code=error_code,
-        error_message=message,
+        error_message=public_error.message,
+        error_type=error_type,
+        public_error=public_error if not cancelled else None,
     )
 
 
@@ -58,7 +72,6 @@ async def _send_download_response(
     response: PluginActionResponse,
 ) -> None:
     if response.success:
-        manager.start_initial_reconciliation()
         payload = dict(response.payload or {})
         payload["status"] = "completed"
         await send_completion_with_task_for_plugin_manager(
@@ -69,6 +82,17 @@ async def _send_download_response(
             message=str(payload.get("message") or "Plugin download completed."),
             result=payload,
         )
+        try:
+            manager.start_initial_reconciliation()
+        except HANDLED_RUNTIME_EXCEPTIONS as exception:
+            log_exception(
+                manager.logger,
+                exception,
+                message="Downloaded plugin is awaiting reconciliation.",
+                operation=OPERATION_PLUGIN_PACKAGE_DOWNLOAD,
+                details={"task_id": task_id},
+                level="warning",
+            )
         return
     await _send_download_failure(
         manager,
@@ -77,6 +101,11 @@ async def _send_download_response(
         cancelled=_is_cancelled_status(response.status_code, response.error_type),
         message=response.error_message or "Plugin download failed.",
         error_code=response.status_code,
+        error_type=(
+            f"plugin_download_{response.extra["download_failure_type"]}"
+            if response.extra and isinstance(response.extra.get("download_failure_type"), str)
+            else response.error_type or "plugin_download_failed"
+        ),
     )
 
 
@@ -93,72 +122,56 @@ async def process_plugin_package_download_async(
         manager.dependencies.infrastructure.task_helpers.send_task_progress_event,
     )
     try:
-        await progress(1, "Preparing plugin download")
-        prep = await prepare_plugin_download(
-            manager,
-            command.url,
-            enforce_initial_network_policy=False,
-        )
-        if isinstance(prep, PluginActionResponse):
-            await _send_download_failure(
-                manager,
-                command,
-                task_id,
-                message=prep.error_message or "Plugin download failed.",
-                error_code=prep.status_code,
-            )
-            return
         http_client = manager.http_client
         if http_client is None:
             await _send_download_failure(
                 manager,
                 command,
                 task_id,
-                message="Plugin download requires an HTTP client.",
-                error_code=500,
+                message="Plugin downloads are unavailable. Check server diagnostics and retry.",
+                error_code=503,
             )
             return
-
-        async def on_progress(
-            bytes_written: int,
-            declared_total: int | None,
-            bytes_per_second: float,
-            eta_seconds: float,
-        ) -> None:
-            percent = 5
-            if declared_total is not None and declared_total > 0:
-                percent = max(5, min(90, int(bytes_written / declared_total * 90)))
-            details = format_transfer_details(
-                bytes_written,
-                declared_total,
-                speed=bytes_per_second,
-                eta_seconds=eta_seconds,
-            )
-            await progress(percent, f"Downloading {prep.filename}", details)
-
-        response = await execute_plugin_download(
-            manager=manager,
-            prep=prep,
-            temp_directory=manager.paths.temp_directory,
-            cancellation_token_scope=manager.dependencies.infrastructure.task_helpers.cancellation_token_scope,
-            logger=manager.logger,
-            context=command.context,
-            http_client=http_client,
-            on_progress=on_progress,
+        response = await manager.state.download.download_agent.download_package(
+            manager,
+            command.url,
+            command.context,
+            http_client,
+            progress=progress,
         )
-        await _send_download_response(manager, command, task_id, response)
-    except RECOVERABLE_EXCEPTIONS as exception:
+        if not response.success:
+            await _send_download_response(manager, command, task_id, response)
+            return
+    except asyncio.CancelledError:
+        await uncancel_then_cleanup(
+            _send_download_failure(
+                manager,
+                command,
+                task_id,
+                message="Plugin download was cancelled.",
+                error_code=499,
+                cancelled=True,
+            )
+        )
+        raise
+    except HANDLED_RUNTIME_EXCEPTIONS as exception:
         log_exception(
             manager.logger,
             exception,
             message="Plugin package download failed.",
             operation=OPERATION_PLUGIN_PACKAGE_DOWNLOAD,
-            details={"url": command.url, "task_id": task_id},
+            details={"url": redact_url_for_logging(command.url), "task_id": task_id},
         )
         await _send_download_failure(
             manager,
             command,
             task_id,
-            message=str(exception) or "Plugin download failed.",
+            message="The plugin download could not finish. Check Tasks and server diagnostics before retrying.",
             error_code=500,
         )
+        return
+    await uncancel_then_cleanup(
+        _send_download_response(manager, command, task_id, response),
+        retain_resources_until_complete=True,
+        propagate_cancellation=True,
+    )

@@ -3,17 +3,21 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
 
 from core.errors.exceptions import ValidationError
 from core.events.types_plugins import ProviderStatusUpdatedEvent
+from core.platform.os import is_windows
+from core.plugins.windows_guest_layout import is_guest_plugin_name
 from core.serialization.json import normalize_for_json
 from core.types.json import JSONDict, JSONValue
 from plugins.manager.configuration import (
     get_plugin_configuration,
     set_plugin_configuration,
 )
+from plugins.manager.windows_guest import retire_windows_guest
 from plugins.protocols_internal.runtime.internal_protocols import (
     PluginManagerRuntimeProtocol,
 )
@@ -49,13 +53,39 @@ class PluginWorkerHostRouter:
         self._manager = manager
         self._resolve_plugin_name_for_worker = resolve_plugin_name_for_worker
         self._storage_reservations = PluginWorkerHostStorageReservations()
+        self._removals: dict[int, str | None] = {}
+
+    @contextmanager
+    def removal_scope(
+        self, worker_id: int, plugin_name: str, delete_models: bool
+    ) -> Generator[JSONDict]:
+        payload: JSONDict = {"delete_models": delete_models}
+        if not is_windows() or not is_guest_plugin_name(plugin_name):
+            yield payload
+            return
+        if worker_id in self._removals:
+            raise ValidationError("Backend removal is already active.")
+        ticket = uuid.uuid4().hex
+        self._removals[worker_id] = ticket
+        payload["retirement_id"] = ticket
+        try:
+            yield payload
+        finally:
+            self._removals.pop(worker_id, None)
 
     async def handle_request(self, worker_id: int, method: str, payload: JSONDict) -> JSONDict:
         resolved_plugin_name = await self._resolve_plugin_name_for_worker(worker_id)
         if resolved_plugin_name is None:
             raise ValidationError("Plugin worker host request received unknown worker_id.")
         value: JSONValue
-        if method == "plugin_manager.get_plugin_configuration":
+        if method == "plugin_manager.retire_backend_resources":
+            active = self._removals.get(worker_id)
+            if active is None or payload != {"retirement_id": active}:
+                raise ValidationError("Invalid backend retirement request.")
+            self._removals[worker_id] = None
+            await retire_windows_guest(resolved_plugin_name)
+            value = True
+        elif method == "plugin_manager.get_plugin_configuration":
             enforce_plugin_scope(payload, resolved_plugin_name)
             value = await get_plugin_configuration(self._manager, resolved_plugin_name)
         elif method == "plugin_manager.set_plugin_configuration":
@@ -281,6 +311,9 @@ class PluginWorkerHostRouter:
                 provider_id,
                 read_required_named_str_field(payload, "status", label=HOST_FIELD_LABEL),
                 read_optional_str_field(payload, "error", label=HOST_FIELD_LABEL),
+                read_optional_str_field(
+                    payload, "expected_configuration_fingerprint", label=HOST_FIELD_LABEL
+                ),
             )
             return None
         if method == "model_registry.upsert_plugin_managed_provider":

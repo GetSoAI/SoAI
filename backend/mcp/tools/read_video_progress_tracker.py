@@ -8,7 +8,7 @@ import time
 from typing import TYPE_CHECKING
 
 from core.read_video.operations import ReadVideoProgressUpdate
-from mcp.tools.error import MCPToolError
+from mcp.tools.read_video_engine_lease import require_read_video_lease_write
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -129,8 +129,8 @@ class ReadVideoProgressTracker:
     async def _flush(self, force: bool) -> None:
         now_ms = self._clock()
         update = self._build_update(now_ms)
-        await self._repository.update_progress(update)
         await self._renew_lease(now_ms)
+        require_read_video_lease_write(await self._repository.update_progress(update))
         if not self._should_publish(force):
             return
         await self._on_progress(update)
@@ -143,5 +143,4 @@ class ReadVideoProgressTracker:
             now_ms + resolve_read_video_lease_ttl_ms(self._config),
             now_ms,
         )
-        if not renewed:
-            raise MCPToolError(-32603, "read_video lost its durable processing lease.")
+        require_read_video_lease_write(renewed)

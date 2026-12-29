@@ -12,7 +12,7 @@
     .archived-toolbar-container {
         display: flex;
         align-items: center;
-        gap: var(--space-2);
+        gap: var(--control-action-gap);
         min-height: var(--control-height);
     }
 
@@ -30,7 +30,7 @@
     .archived-toolbar-batch-actions {
         display: inline-flex;
         align-items: center;
-        gap: var(--space-2);
+        gap: var(--control-action-gap);
         flex-shrink: 0;
     }
 
@@ -79,7 +79,9 @@
         pointer-events: none;
         z-index: var(--z-base);
         opacity: var(--archived-conversation-hover-overlay-opacity);
-        transition: opacity var(--transition-fast);
+        transition:
+            opacity var(--transition-fast),
+            inset-inline-start var(--transition-fast);
         background: var(--glass-surface-interactive-hover);
     }
 
@@ -89,7 +91,9 @@
         inset: 0;
         pointer-events: none;
         z-index: var(--z-base);
-        background: linear-gradient(calc(90deg * var(--dir-sign)), var(--archived-conversation-inline-start-rail-color) 0, var(--archived-conversation-inline-start-rail-color) var(--border-width-3), transparent var(--border-width-3)), var(--archived-conversation-before-surface);
+        color: var(--archived-conversation-inline-start-rail-color);
+        transition: color var(--transition-fast);
+        background: linear-gradient(calc(90deg * var(--dir-sign)), currentcolor 0, currentcolor var(--border-width-3), transparent var(--border-width-3)), var(--archived-conversation-before-surface);
     }
 
     .archived-conversation-item:last-child {
@@ -98,7 +102,7 @@
 
     .archived-conversation-item[data-conversation-color]:not(.is-selected) {
         --archived-conversation-inline-start-rail-color: var(--archived-conversation-overlay-accent);
-        --archived-conversation-before-surface: linear-gradient(135deg, color-mix(in srgb, var(--archived-conversation-overlay-accent) var(--archived-conversation-overlay-strong), var(--glass-underlay-surface)), color-mix(in srgb, var(--archived-conversation-overlay-accent) var(--archived-conversation-overlay-soft), var(--glass-underlay-surface)));
+        --archived-conversation-before-surface: linear-gradient(135deg, color-mix(in srgb, var(--archived-conversation-overlay-accent) var(--archived-conversation-overlay-strong), var(--surface-item-underlay)), color-mix(in srgb, var(--archived-conversation-overlay-accent) var(--archived-conversation-overlay-soft), var(--surface-item-underlay)));
     }
 
     .archived-conversation-item:not(.is-selected):hover {

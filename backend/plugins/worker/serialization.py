@@ -157,6 +157,8 @@ def encode_model_context(context: ModelContextProtocol) -> JSONDict:
         "model_path": context.model_path,
         "parameters": dict(context.parameters),
         "provider_details": context.provider_details,
+        "reasoning_effort_omitted": context.reasoning_effort_omitted,
+        "artifact_evidence": context.artifact_evidence,
     }
 
 
@@ -198,4 +200,13 @@ def decode_model_context(payload: JSONDict) -> ModelContext:
         ),
         parameters=parameters,
         provider_details=provider_details,
+        artifact_evidence=require_optional_json_object(
+            payload.get("artifact_evidence"),
+            label="Model context artifact evidence",
+            build_error=ValidationError,
+            invalid_message="Model context artifact evidence must be a JSON object.",
+        ),
+        reasoning_effort_omitted=read_bool_field(
+            payload, "reasoning_effort_omitted", label=SERIALIZED_CONTEXT_FIELD_LABEL
+        ),
     )

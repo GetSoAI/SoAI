@@ -7,7 +7,7 @@ import { readNumber, readOptionalTrimmedString, readString } from '@core/types/p
 import { isEpochMsNumber } from '@core/time/epochMs.ts';
 import { parseAgentCodeDiffsFromRecord } from '@core/realtime/eventcontracts/agentparsing/codeDiffs.ts';
 import { readAgentItemEventBase } from '@core/realtime/eventcontracts/agentparsing/state.ts';
-import type { AgentItemCompletedPayload, AgentItemDeltaPayload, AgentItemStartedPayload, AgentToolCallCompletedPayload, AgentToolCallCreatedPayload, AgentToolCallRunningPayload, AgentToolCallStartedPayload } from '@core/chat/agentTypes.ts';
+import type { AgentItemCompletedPayload, AgentItemDeltaPayload, AgentItemStartedPayload, AgentToolCallCompletedPayload, AgentToolCallCreatedPayload, AgentToolCallStartedPayload } from '@core/chat/agentTypes.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 
 const parseAgentItemStartedPayload = (data: JsonValue): AgentItemStartedPayload | null => {
@@ -150,31 +150,6 @@ const parseAgentToolCallStartedPayload = (data: JsonValue): AgentToolCallStarted
     };
 };
 
-const parseAgentToolCallRunningPayload = (data: JsonValue): AgentToolCallRunningPayload | null => {
-    const base = readAgentItemEventBase(data);
-    if (!base || !isObject(data)) {
-        return null;
-    }
-    if (base.status !== 'running' || base.eventType !== 'item/toolCall/running') {
-        return null;
-    }
-    const toolCallId = readString(data, 'tool_call_id');
-    const toolName = readString(data, 'tool_name');
-    const startedAtMs = readNumber(data, 'started_at_ms');
-    const durationMs = readNumber(data, 'duration_ms');
-    if (toolCallId === null || toolName === null || startedAtMs === null || !Number.isInteger(startedAtMs) || !isEpochMsNumber(startedAtMs) || durationMs === null || !Number.isInteger(durationMs) || durationMs < 0) {
-        return null;
-    }
-    return {
-        ...base,
-        toolCallId,
-        toolName,
-        startedAtMs,
-        durationMs,
-        status: 'running'
-    };
-};
-
 const parseAgentToolCallCompletedPayload = (data: JsonValue): AgentToolCallCompletedPayload | null => {
     const base = readToolCallEventBase(data, 'ToolCallCompletedEvent');
     if (!base || !isObject(data)) {
@@ -213,4 +188,4 @@ const parseAgentToolCallCompletedPayload = (data: JsonValue): AgentToolCallCompl
     };
 };
 
-export { parseAgentItemCompletedPayload, parseAgentItemDeltaPayload, parseAgentItemStartedPayload, parseAgentToolCallCompletedPayload, parseAgentToolCallCreatedPayload, parseAgentToolCallRunningPayload, parseAgentToolCallStartedPayload };
+export { parseAgentItemCompletedPayload, parseAgentItemDeltaPayload, parseAgentItemStartedPayload, parseAgentToolCallCompletedPayload, parseAgentToolCallCreatedPayload, parseAgentToolCallStartedPayload };

@@ -6,8 +6,7 @@ import { TRANSCRIPTION_CANCELLATION_UNCONFIRMED_CODE, TRANSCRIPTION_DEADLINE_EXC
 import type { RequestOptions } from '@core/api/types/request.ts';
 import { APIError } from '@core/apiError.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { resolveOperationCauseMessage } from '@core/errors/operationCausePresentation.ts';
-import { notifyHandledOperationError } from '@core/operationErrorNotifier.ts';
+import { notifyHandledOperationError, resolveHandledOperationCause } from '@core/operationErrorNotifier.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
 import { isFunction, isObject } from '@core/typeGuards.ts';
 
@@ -143,7 +142,7 @@ const transcribeAudioBlob = async (inputArguments: TranscribeAudioBlobArguments)
 const resolveTranscriptionFailureText = (error: Error, fallback: string): string => {
     if (!(error instanceof APIError)) return fallback;
     if (error.code === TRANSCRIPTION_DEADLINE_EXCEEDED_CODE) return i18n.t('chat.audio.transcriptionDeadlineExceeded');
-    if (error.code !== TRANSCRIPTION_CANCELLATION_UNCONFIRMED_CODE) return resolveOperationCauseMessage(error.code ?? null, error) ?? fallback;
+    if (error.code !== TRANSCRIPTION_CANCELLATION_UNCONFIRMED_CODE) return resolveHandledOperationCause(error) ?? fallback;
     return error.taskId ? i18n.t('chat.audio.transcriptionCancellationUnconfirmedReference', { reference: error.taskId }) : i18n.t('chat.audio.transcriptionCancellationUnconfirmed');
 };
 

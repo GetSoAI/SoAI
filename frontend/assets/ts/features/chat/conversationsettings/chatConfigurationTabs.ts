@@ -25,8 +25,6 @@ const CHAT_CONFIGURATION_TAB_DEFINITIONS: ReadonlyArray<ChatConfigurationTabDefi
     { id: 'presets', contentId: modalUiId(CHAT_CONFIGURATION_MODAL_ID, 'presets-content') }
 ]);
 
-const CHAT_CONFIGURATION_PARAMETER_TAB_IDS: ReadonlySet<ChatConfigurationTabId> = new Set(['general', 'appearance', 'completion', 'voice']);
-
 const isChatConfigurationTabId = (value: string): value is ChatConfigurationTabId => CHAT_CONFIGURATION_TAB_DEFINITIONS.some((entry) => entry.id === value);
 
 const resolveChatConfigurationTabId = (candidate: string): ChatConfigurationTabId => (isChatConfigurationTabId(candidate) ? candidate : 'general');
@@ -56,10 +54,5 @@ const resolveChatConfigurationTabLabel = (tabId: ChatConfigurationTabId): string
     }
 };
 
-const isChatConfigurationParameterTabId = (tabId: string): boolean => {
-    const resolved = resolveChatConfigurationTabId(tabId);
-    return CHAT_CONFIGURATION_PARAMETER_TAB_IDS.has(resolved);
-};
-
-export { CHAT_CONFIGURATION_TAB_DEFINITIONS, isChatConfigurationParameterTabId, resolveChatConfigurationTabId, resolveChatConfigurationTabLabel };
+export { CHAT_CONFIGURATION_TAB_DEFINITIONS, resolveChatConfigurationTabId, resolveChatConfigurationTabLabel };
 export type { ChatConfigurationTabDefinition, ChatConfigurationTabId };

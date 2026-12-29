@@ -19,7 +19,6 @@ const DASHBOARD_REQUIRED_STREAMS: ReadonlyArray<{
 ]);
 
 const PAGE_ID = 'dashboard';
-const PAGE_MODULE_ID = 'pages.DashboardPage';
 
-export { DASHBOARD_REQUIRED_STREAMS, DASHBOARD_SECTION_RENDER_ORDER, PAGE_ID, PAGE_MODULE_ID, isStatusManagerContract };
-export type { DashboardLiveDataKey, DashboardSectionId, StatusManagerContract };
+export { DASHBOARD_REQUIRED_STREAMS, DASHBOARD_SECTION_RENDER_ORDER, PAGE_ID, isStatusManagerContract };
+export type { StatusManagerContract };

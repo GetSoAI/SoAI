@@ -83,9 +83,9 @@ class AiSetupInteractionsController {
         this.#refresh();
     }
 
-    handleSubmit(form: HTMLFormElement): boolean {
+    handleSubmit(form: HTMLFormElement, signal: AbortSignal): boolean {
         if (form.id === AI_PROVIDER_FORM_ID) {
-            this.#run('provider connection', this.#connect(form));
+            this.#run('provider connection', this.#connect(form, signal));
             return true;
         }
         if (form.id === AI_SEARCH_FORM_ID) {
@@ -129,8 +129,10 @@ class AiSetupInteractionsController {
         }
     }
 
-    async #connect(form: HTMLFormElement): Promise<void> {
-        const connected = await this.#host.controller.cloud.connect({ ...this.#readProviderForm(form), apiKey: readFormValue(form, 'api-key') });
+    async #connect(form: HTMLFormElement, signal: AbortSignal): Promise<void> {
+        const isCurrent = (): boolean => !signal.aborted && form.isConnected;
+        const connected = await this.#host.controller.cloud.connect({ ...this.#readProviderForm(form), apiKey: readFormValue(form, 'api-key') }, { signal, isFormCurrent: isCurrent });
+        if (signal.aborted || (!connected && !form.isConnected)) return;
         this.#host.flow.refreshNow();
         if (!connected) this.#host.focusCloudError();
     }

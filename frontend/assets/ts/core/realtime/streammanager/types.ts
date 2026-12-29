@@ -47,6 +47,7 @@ export interface ResourceConfig<ResourceValue extends JsonValue = JsonValue> {
     transform: (data: JsonValue | null, context?: ResourceContext) => ResourceValue | null;
     skipUnchangedTransform?: boolean;
     websocketOnly?: boolean;
+    snapshotParameters?: JsonObject;
 }
 
 export interface ResourceRegistrationConfig<ResourceValue extends JsonValue = JsonValue> extends Partial<ResourceConfig<ResourceValue>> {
@@ -243,17 +244,6 @@ export interface StreamManagerMaintenanceState {
     active: boolean;
     reason?: string | null;
     resources: string[];
-}
-
-export interface _SubscribeHandlers {
-    onOpen?: () => void;
-    onConnect?: () => void;
-    onMessage?: (payload: JsonValue | null, event: MessageEvent) => void;
-    onInitial?: (payload: JsonValue | null, raw: JsonValue | null) => void;
-    onUpdate?: (payload: JsonValue | null, type: string | null, raw: JsonValue | null) => void;
-    onError?: (error: Error | string | null) => void;
-    onClose?: () => void;
-    onDisconnect?: () => void;
 }
 
 export interface ResourceFactoryManager {

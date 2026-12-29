@@ -38,5 +38,6 @@ class ReadVideoArtifactStatus(str, Enum):
 class ReadVideoLeaseResult(str, Enum):
     ACQUIRED = "acquired"
     BUSY = "busy"
+    CAPACITY_REACHED = "capacity_reached"
     COMPLETED = "completed"
     NOT_FOUND = "not_found"

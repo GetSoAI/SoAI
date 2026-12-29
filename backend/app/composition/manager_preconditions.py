@@ -66,6 +66,7 @@ if TYPE_CHECKING:
         AuthoritativePluginStateTransitionsProtocol,
         StateAggregatorProtocol,
     )
+    from core.studio.protocols_execution import ImageExecutionPersistenceProtocol
     from core.system.protocols import CommandExecutorProtocol
     from core.tasks.protocols import (
         CancellationCoordinatorProtocol,
@@ -126,6 +127,7 @@ class ManagerPreconditions:
     database_conversation_knowledge_attachments: DatabaseConversationKnowledgeAttachmentsProtocol
     database_knowledge_prompt_state: DatabaseKnowledgePromptStateProtocol
     database_tasks: DatabaseTasksProtocol
+    database_image_execution: ImageExecutionPersistenceProtocol
     database_mcp: DatabaseMCPProtocol
     database_memory: DatabaseMemory
     database_agent_event_sequences: DatabaseAgentEventSequencesProtocol

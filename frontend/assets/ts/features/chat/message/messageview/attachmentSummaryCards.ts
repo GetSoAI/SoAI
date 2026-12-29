@@ -1,6 +1,7 @@
 /* SoAI - Sent chat attachment summary card rendering [frontend/assets/ts/features/chat/message/messageview/attachmentSummaryCards.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { renderFileShareSource } from '@core/ui/modals/contentpreview/fileShareSource.ts';
 import { buildWebuiConversationAttachmentContentPath, buildWebuiConversationAttachmentThumbnailPath, buildWebuiConversationSoaiPathContentPath, buildWebuiConversationSoaiPathThumbnailPath } from '@core/api/endpoints/webuiConversationPaths.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { formatBytes } from '@core/primitives/byteSize.ts';
@@ -113,7 +114,7 @@ const renderSoaiFileCard = (host: ChatAttachmentCardRenderHost, segment: SoaiFil
             contentType: segment.mimeType,
             contentLength: segment.sizeBytes,
             sourceReference: resolveChatMultimediaPreviewSourceReferenceForUrl(previewUrl),
-            attributes: ` data-soai-attachment-id="${attachmentId}" data-soai-file-id="${fileId}"`,
+            attributes: `${renderFileShareSource({ type: 'attachment', conversationId, attachmentId: segment.attachmentId }).html} data-soai-attachment-id="${attachmentId}" data-soai-file-id="${fileId}"`,
             iconName
         });
     }
@@ -148,7 +149,7 @@ const renderImageAttachmentCard = (host: ChatAttachmentCardRenderHost, segment: 
         contentType: null,
         contentLength: null,
         sourceReference: resolveChatMultimediaPreviewSourceReferenceForUrl(previewUrl),
-        attributes: '',
+        attributes: previewUrl.startsWith('data:') ? renderFileShareSource({ type: 'inline', url: previewUrl, filename: title }).html : '',
         iconName: resolveFileEntryIconName({ name: title, isDirectory: false, mimeType: 'image/*' })
     });
 };
@@ -259,14 +260,16 @@ const renderOverflowCard = (host: ChatAttachmentCardRenderHost, hiddenCount: num
     return `<button type="button" class="file-preview-item document chat-attachment-summary-card chat-attachment-summary-card--overflow glass-surface-light glass-surface--bordered glass-surface--rounded" data-action="${host.escapeAttribute(CHAT_ACTIONS.OPEN_ATTACHMENT_OVERFLOW)}" data-hidden-attachment-count="${host.escapeAttribute(String(hiddenCount))}" aria-label="${label}" data-tooltip="${label}">${body}</button>`;
 };
 
-const renderAttachmentStrip = (host: ChatAttachmentCardRenderHost, segments: AttachmentSummarySegment[], options: MessageRenderOptions): string => {
+const renderAttachmentCards = <Segment>(host: ChatAttachmentCardRenderHost, segments: readonly Segment[], card: (segment: Segment) => string): string => {
     const visible = segments.slice(0, CHAT_ATTACHMENT_INLINE_LIMIT);
     const hiddenCount = Math.max(0, segments.length - visible.length);
-    const cards = visible.map((segment) => renderAttachmentCard(host, segment, options));
+    const cards = visible.map(card);
     if (hiddenCount > 0) {
         cards.push(renderOverflowCard(host, hiddenCount));
     }
     return `<div class="message-attachment-strip" data-presence-suspended data-attachment-count="${host.escapeAttribute(String(segments.length))}">${cards.join('')}</div>`;
 };
 
-export { isAttachmentSummarySegment, renderAttachmentCard, renderAttachmentStrip };
+const renderAttachmentStrip = (host: ChatAttachmentCardRenderHost, segments: AttachmentSummarySegment[], options: MessageRenderOptions): string => renderAttachmentCards(host, segments, (segment) => renderAttachmentCard(host, segment, options));
+
+export { renderAttachmentCards, isAttachmentSummarySegment, renderAttachmentCard, renderAttachmentStrip };

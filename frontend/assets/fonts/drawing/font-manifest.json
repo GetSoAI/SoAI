@@ -1,0 +1,89 @@
+{
+    "schema_version": 1,
+    "fonts": [
+        {
+            "id": "atkinson-hyperlegible-next",
+            "family": "Atkinson Hyperlegible Next",
+            "upstream_repository": "googlefonts/atkinson-hyperlegible-next",
+            "source_revision": "7925f50f649b3813257faf2f4c0b381011f434f1",
+            "source_path": "fonts/webfonts/AtkinsonHyperlegibleNext-Regular.woff2",
+            "path": "atkinson-hyperlegible-next/atkinson-hyperlegible-next.woff2",
+            "sha256": "378aea0f5c1d179f4e0b5382c06bfc87571b98cfcc4fd1352bc979e2e2259c54",
+            "license_path": "atkinson-hyperlegible-next/OFL.txt",
+            "license_sha256": "aca6a428580965d2297d1b718042dd427c2a9443ece3b0d02d758e161e0c4030",
+            "license_source_path": "OFL.txt"
+        },
+        {
+            "id": "barlow-condensed",
+            "family": "Barlow Condensed",
+            "upstream_repository": "jpt/barlow",
+            "source_revision": "dc2940e2e04ef4ec96c07e23e0f02aefbddd343b",
+            "source_path": "fonts/woff2/BarlowCondensed-Regular.woff2",
+            "path": "barlow-condensed/barlow-condensed.woff2",
+            "sha256": "0b0a7245da629cf6f3af6e6e68176f2d474b227fcd4ade5180c94ded16538cad",
+            "license_path": "barlow-condensed/OFL.txt",
+            "license_sha256": "186d750eb496a4c17a76385f82be6aea2ac1cf2de074a811d63786cf374ea73f",
+            "license_source_path": "OFL.txt"
+        },
+        {
+            "id": "archivo-black",
+            "family": "Archivo Black",
+            "upstream_repository": "Omnibus-Type/ArchivoBlack",
+            "source_revision": "39fc14632edc46bffeddc944cedacf8f440c077f",
+            "source_path": "fonts/webfonts/woff2/ArchivoBlack-Regular.woff2",
+            "path": "archivo-black/archivo-black.woff2",
+            "sha256": "0dbc82a813545033b262ec997055417e05375b78f73f4b7779e31895ee02fe92",
+            "license_path": "archivo-black/OFL.txt",
+            "license_sha256": "427ffa501968f3e61220c0cf72a102b9e64872c648c01003fe0f894e180b9318",
+            "license_source_path": "OFL.txt"
+        },
+        {
+            "id": "fraunces",
+            "family": "Fraunces",
+            "upstream_repository": "undercasetype/Fraunces",
+            "source_revision": "7ccdec31c6028118dce3e47fe864e3744460371d",
+            "source_path": "fonts/webfonts/variable/Fraunces[SOFT,WONK,opsz,wght].woff2",
+            "path": "fraunces/fraunces.woff2",
+            "sha256": "e6638ea113d0027354a08f957a4068975c8066395a0d0f7bb7861f6409621be3",
+            "license_path": "fraunces/OFL.txt",
+            "license_sha256": "bdf4c22802eaf804f998195871c6b8938aac2ac14b2d78a8bd66a6f1eced833b",
+            "license_source_path": "OFL.txt"
+        },
+        {
+            "id": "caveat",
+            "family": "Caveat",
+            "upstream_repository": "googlefonts/caveat",
+            "source_revision": "fc2a58c4d2ec864d8a2ab7e434f427b01dbe89e5",
+            "source_path": "fonts/ttf/Caveat-Regular.ttf",
+            "path": "caveat/caveat.ttf",
+            "sha256": "7af58d70e539c9195cc328617a68c9961ed804a4404b0b818989ba7c013e8776",
+            "license_path": "caveat/OFL.txt",
+            "license_sha256": "1f9d81d094273d82f3898a1ee8b598a717d050ecbf5ff7bede105b704880157b",
+            "license_source_path": "OFL.txt"
+        },
+        {
+            "id": "jetbrains-mono",
+            "family": "JetBrains Mono",
+            "upstream_repository": "JetBrains/JetBrainsMono",
+            "source_revision": "19371302b95d218af43299bce79ddbddd0bc364d",
+            "source_path": "fonts/webfonts/JetBrainsMono-Regular.woff2",
+            "path": "jetbrains-mono/jetbrains-mono.woff2",
+            "sha256": "f1a7a03672cdd494ce0d5543fac6e4360fe22403c6de297fdc2e55a815f7baff",
+            "license_path": "jetbrains-mono/OFL.txt",
+            "license_sha256": "a76abf002c49097d146e86740a3105a5d00450b1592e820a1109a8c5680cd697",
+            "license_source_path": "OFL.txt"
+        },
+        {
+            "id": "cinzel",
+            "family": "Cinzel",
+            "upstream_repository": "NDISCOVER/Cinzel",
+            "source_revision": "dd598495b0fb2ad84270d5cc75d642d2f1e8eabf",
+            "source_path": "fonts/ttf/Cinzel-Regular.ttf",
+            "path": "cinzel/cinzel.ttf",
+            "sha256": "af0031129f27dc752e8629a80b793d27abea94027faa27cc660c3fc33f607a1f",
+            "license_path": "cinzel/OFL.txt",
+            "license_sha256": "a46624198eeb4c2e442c38b0ff3bd8f52caeefd76675c36f410e2fb69014a239",
+            "license_source_path": "OFL.txt"
+        }
+    ]
+}

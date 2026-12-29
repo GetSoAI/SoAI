@@ -12,7 +12,10 @@ from core.filesystem.open_files import open_text
 from core.hardware.gpu_identity_normalization import normalize_observed_full_pci_bdf
 from core.hardware.gpu_physical_identity import GPUInventoryReadState
 from hardware.gpu_inventory.identity import normalize_pci_bdf
-from hardware.vendors.amd.overdrive_observations import parse_amd_overdrive_observation
+from hardware.vendors.amd.overdrive_observations import (
+    AmdOverdriveObservation,
+    parse_amd_overdrive_observation,
+)
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -33,13 +36,6 @@ class AmdgpuOverdrivePaths:
     device_dir: str
     overdrive_path: str
     performance_level_path: str
-
-
-@dataclass(frozen=True, slots=True)
-class AmdgpuOverdriveState:
-    sclk_levels: dict[int, int]
-    mclk_levels: dict[int, int]
-    ranges: dict[str, tuple[int, int]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,11 +109,6 @@ def build_amdgpu_overdrive_capabilities(pci_bdf: str | None) -> AmdgpuOverdriveP
         if not output.strip():
             raise ValidationError("AMDGPU OverDrive returned empty native state.")
         observed = parse_amd_overdrive_observation(output, paths.overdrive_path)
-        state = AmdgpuOverdriveState(
-            dict(observed.sclk_levels),
-            dict(observed.mclk_levels),
-            {name: (minimum, maximum) for name, minimum, maximum in observed.ranges},
-        )
     except FileNotFoundError as exception:
         return AmdgpuOverdriveProbeResult(
             GPUInventoryReadState.RUNTIME_UNAVAILABLE, "device_disappeared", None, exception
@@ -142,46 +133,31 @@ def build_amdgpu_overdrive_capabilities(pci_bdf: str | None) -> AmdgpuOverdriveP
         "pci_bdf_full": pci_bdf,
         "pci_bdf_observations": [pci_bdf],
     }
-    core_caps = _clock_capability(
-        state.sclk_levels,
-        state.ranges.get("SCLK"),
-        numeric_supported=not observed.additional_rows and max(state.sclk_levels, default=-1) == 1,
-    )
-    if core_caps is not None:
-        capabilities["core_clock_mhz"] = core_caps
-    mem_caps = _clock_capability(
-        state.mclk_levels, state.ranges.get("MCLK"), numeric_supported=False
-    )
-    if mem_caps is not None:
-        capabilities["mem_clock_mhz"] = mem_caps
+    for field, capability_key in (("core_clock", "core_clock_mhz"), ("mem_clock", "mem_clock_mhz")):
+        section = _clock_capability(observed, field)
+        if section is not None:
+            capabilities[capability_key] = section
     return AmdgpuOverdriveProbeResult(GPUInventoryReadState.OBSERVED, None, capabilities, None)
 
 
-def _clock_capability(
-    levels: dict[int, int], value_range: tuple[int, int] | None, *, numeric_supported: bool
-) -> JSONDict | None:
-    if value_range is None or not levels:
+def _clock_capability(observed: AmdOverdriveObservation, field: str) -> JSONDict | None:
+    levels = observed.sclk_levels if field == "core_clock" else observed.mclk_levels
+    offset = observed.core_offset if field == "core_clock" else None
+    if offset is None and not levels:
         return None
-    high_level = max(levels)
-    current = levels.get(high_level)
-    if current is None:
-        return None
-    minimum, maximum = value_range
+    limits = observed.adjustable_range(field)
     return {
-        "supported": numeric_supported,
-        "numeric_supported": numeric_supported,
-        "auto_supported": False,
-        "min": minimum,
-        "max": maximum,
-        "default": None,
-        "current": current,
+        "supported": limits is not None,
+        "numeric_supported": limits is not None,
+        "auto_supported": limits is not None and offset is not None,
+        "min": limits[0] if limits is not None else None,
+        "max": limits[1] if limits is not None else None,
+        "default": 0 if offset is not None else None,
+        "current": offset if offset is not None else levels[-1][1],
         "step": 1,
         "requires_admin": True,
-        "control_backend": AMDGPU_OVERDRIVE_BACKEND if numeric_supported else None,
-        "unsupported_reason": None if numeric_supported else "native_control_unavailable",
+        "control_backend": AMDGPU_OVERDRIVE_BACKEND if limits is not None else None,
+        "unsupported_reason": None if limits is not None else "native_control_unavailable",
         "auto_requires_apply": True,
-        "levels": [
-            {"level": level, "mhz": value}
-            for level, value in sorted(levels.items(), key=lambda item: item[0])
-        ],
+        "levels": [{"level": level, "mhz": value} for level, value in levels],
     }

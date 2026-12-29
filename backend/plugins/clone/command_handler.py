@@ -7,7 +7,7 @@ import asyncio
 
 from core.concurrency.cancellation_cleanup import uncancel_and_wait
 from core.errors.exception_logging import log_exception, log_handled_exception
-from core.errors.exceptions import InsufficientDiskSpaceError, StateError
+from core.errors.exceptions import InsufficientDiskSpaceError, StateError, ValidationError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.events.types_plugins import ClonePluginCommand
 from core.logging.trace import get_logger
@@ -17,7 +17,7 @@ from plugins.actions.backend_lifecycle_validation import validate_action_for_sta
 from plugins.actions.progress import (
     create_task_progress_sender,
     notify_operation_cancelled,
-    send_completion_with_task,
+    send_unexpected_error_completion_for_plugin_manager,
 )
 from plugins.clone.clone_execution import cleanup_failed_clone, execute_clone
 from plugins.clone.clone_replay import (
@@ -184,7 +184,7 @@ async def process_clone_command_async(
                         plan.source_display_name or plugin_name if plan is not None else plugin_name
                     ),
                 }
-                if isinstance(exception, InsufficientDiskSpaceError):
+                if isinstance(exception, InsufficientDiskSpaceError | ValidationError):
                     log_handled_exception(
                         logger,
                         exception,
@@ -206,28 +206,12 @@ async def process_clone_command_async(
                     task_id=task_id,
                     fencing_token=fencing_token,
                 )
-                await send_completion_with_task(
+                await send_unexpected_error_completion_for_plugin_manager(
+                    plugin_manager,
                     reply_channel,
                     task_id,
-                    success=False,
-                    message=(
-                        str(exception.message)
-                        if isinstance(exception, InsufficientDiskSpaceError)
-                        else f"Failed to clone plugin: {exception}"
-                    ),
-                    error_code=(
-                        exception.http_status
-                        if isinstance(exception, InsufficientDiskSpaceError)
-                        else None
-                    ),
-                    error_message=(
-                        str(exception.message)
-                        if isinstance(exception, InsufficientDiskSpaceError)
-                        else None
-                    ),
+                    exception,
                     mutation_fencing_token=fencing_token,
-                    task_registry=plugin_manager.dependencies.infrastructure.task_registry,
-                    send_task_complete_event_callable=plugin_manager.dependencies.infrastructure.task_helpers.send_task_complete_event,
                 )
     except TaskIDCollisionError as exception:
         await handle_task_id_collision_error(

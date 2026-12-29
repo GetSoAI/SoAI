@@ -21,6 +21,9 @@ const setNotificationHeadSnapshot = (state: NotificationCenterPagingState, snaps
     if (snapshot == null) {
         return createNotificationCenterPagingState();
     }
+    if (state.headSnapshot?.totalCount !== snapshot.totalCount || state.olderNotifications.some((notification) => notification.source === 'chat.people')) {
+        return resetNotificationHistory({ ...state, headSnapshot: snapshot });
+    }
     const headIds = new Set(snapshot.notifications.map((notification) => notification.id));
     const olderNotifications = state.olderNotifications.filter((notification) => !headIds.has(notification.id));
     const nextCursor = olderNotifications.length > 0 ? state.nextCursor : snapshot.nextCursor;

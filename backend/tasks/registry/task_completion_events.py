@@ -31,9 +31,7 @@ class TaskCompletionEvents:
             event = self.events.get(task_id)
             if set_if_terminal:
                 if event is not None:
-                    event.set()
-                    self.events.pop(task_id, None)
-                    self._waiter_counts.pop(task_id, None)
+                    self.signal_locked(task_id)
                     return event
                 terminal_event = asyncio.Event()
                 terminal_event.set()
@@ -56,12 +54,15 @@ class TaskCompletionEvents:
                 return
             self._waiter_counts[task_id] = count - 1
 
+    def signal_locked(self, task_id: str) -> None:
+        event = self.events.pop(task_id, None)
+        self._waiter_counts.pop(task_id, None)
+        if event is not None:
+            event.set()
+
     async def clear(self, task_id: str) -> None:
         async with self.lock:
-            event = self.events.pop(task_id, None)
-            self._waiter_counts.pop(task_id, None)
-            if event is not None:
-                event.set()
+            self.signal_locked(task_id)
 
     def _evict_if_needed(self) -> None:
         current_size = len(self.events)

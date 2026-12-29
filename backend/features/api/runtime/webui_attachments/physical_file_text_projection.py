@@ -6,25 +6,20 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING
 
+from core.attachments.physical_attachment_files import (
+    open_verified_soai_file_descriptor,
+)
 from core.files.managed_storage_errors import FileStorageSecurityError
 from core.text.chunked_reads import slice_chunked_text
 from core.timing.constants import INTERACTIVE_TIMEOUT_SEC
-from features.api.runtime.webui_attachments.physical_file_snapshot import (
-    open_verified_soai_file_descriptor,
-)
-from features.api.runtime.webui_attachments.provider_descriptor_snapshot import (
-    close_provider_descriptor_snapshot,
-)
 from features.api.runtime.webui_attachments.provider_text_rendering import (
     build_file_content_unavailable_text,
     build_inline_file_content_text,
     build_missing_text_extraction_text,
 )
-from features.api.runtime.webui_attachments.verified_provider_snapshot import (
-    load_verified_provider_descriptor_snapshot,
-)
 
 if TYPE_CHECKING:
+    from core.attachments.attachment_descriptor_snapshot import AttachmentDescriptorSnapshot
     from core.files.database_types import FileCatalogRecordWithPath
     from core.types.json import JSONDict
     from features.api.runtime.webui_attachments.projection_context import (
@@ -72,34 +67,18 @@ def ready_file_text_part(
 async def pending_file_text_part(
     context: WebuiAttachmentProjectionContext,
     *,
-    record: FileCatalogRecordWithPath,
+    snapshot: AttachmentDescriptorSnapshot,
     attachment: JSONDict,
 ) -> JSONDict:
-    snapshot = await load_verified_provider_descriptor_snapshot(
-        context.storage_root,
-        file_content_pool=context.dependencies.file_content_pool,
-        record=record,
-        attachment=attachment,
+    outcome = await context.video_session.classify_snapshot(
+        user_id=context.user_id,
+        snapshot=snapshot,
+        filename=str(attachment.get("filename") or ""),
+        mime_type=str(attachment.get("mime_type") or ""),
+        max_chars=context.provider_text_char_budget,
+        parse_timeout_sec=float(INTERACTIVE_TIMEOUT_SEC),
+        allow_image_input=attachment.get("vision_input_allowed") is not False,
     )
-    if snapshot is None:
-        return {
-            "type": "text",
-            "text": build_file_content_unavailable_text(
-                header=file_content_header(attachment),
-                reason="Attachment file content changed.",
-            ),
-        }
-    try:
-        outcome = await context.video_session.classify_descriptor(
-            user_id=context.user_id,
-            descriptor=snapshot.descriptor,
-            filename=str(attachment.get("filename") or ""),
-            mime_type=str(attachment.get("mime_type") or ""),
-            max_chars=context.provider_text_char_budget,
-            parse_timeout_sec=float(INTERACTIVE_TIMEOUT_SEC),
-        )
-    finally:
-        close_provider_descriptor_snapshot(snapshot)
     if isinstance(outcome.provider_text, str) and outcome.provider_text.strip():
         return {
             "type": "text",

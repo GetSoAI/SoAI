@@ -6,10 +6,17 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
+from core.errors.exceptions import ValidationError
 from core.validation.integers import is_strict_int
+from features.api.routes.system.events.internal_protocols import WebSocketEventTypes
+from features.api.routes.system.events.websocket_errors import enqueue_websocket_error
 from features.api.routes.system.events.websocket_log_stream.streams import (
     start_log_stream,
     stop_log_stream,
+)
+from features.api.routes.system.events.websocket_log_stream.subscription import (
+    parse_scoped_log_subscription,
+    read_log_subscription_error_identity,
 )
 from features.api.routes.system.events.websocket_subscription_validation import (
     require_history_limit,
@@ -53,6 +60,19 @@ async def handle_log_stream_subscribe_message(
     )
     if "history_limit" in data and history_limit is None:
         return
+    try:
+        subscription = parse_scoped_log_subscription(data, source_name, subscribing=True)
+    except ValidationError as exception:
+        await enqueue_websocket_error(
+            enqueue_warning_tracker,
+            connection.queue,
+            trace_id,
+            WebSocketEventTypes.LOG_STREAM_ERROR,
+            exception.message,
+            code="invalid_request_error",
+            details=read_log_subscription_error_identity(data),
+        )
+        return
     await start_log_stream(
         source_name,
         connection=connection,
@@ -60,6 +80,7 @@ async def handle_log_stream_subscribe_message(
         enqueue_warning_tracker=enqueue_warning_tracker,
         trace_id=trace_id,
         history_limit=history_limit,
+        subscription=subscription,
     )
 
 
@@ -79,11 +100,25 @@ async def handle_log_stream_unsubscribe_message(
     )
     if source_name is None:
         return
+    try:
+        subscription = parse_scoped_log_subscription(data, source_name, subscribing=False)
+    except ValidationError as exception:
+        await enqueue_websocket_error(
+            enqueue_warning_tracker,
+            connection.queue,
+            trace_id,
+            WebSocketEventTypes.LOG_STREAM_ERROR,
+            exception.message,
+            code="invalid_request_error",
+            details=read_log_subscription_error_identity(data),
+        )
+        return
     await stop_log_stream(
         source_name,
         connection=connection,
         enqueue_warning_tracker=enqueue_warning_tracker,
         trace_id=trace_id,
+        subscription=subscription,
     )
 
 

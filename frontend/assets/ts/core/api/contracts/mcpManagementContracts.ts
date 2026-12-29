@@ -147,9 +147,8 @@ const decodeMcpServerConnection = (value: ApiResponsePayload): McpServerConnecti
 
 const decodeMcpOauthStart = (value: ApiResponsePayload): McpOauthStartResponse => {
     const record = requireRecord(value, 'MCP OAuth start response');
-    const status = readRequiredEnumValue(record['status'], 'MCP OAuth start response.status', ['not_required', 'manual_required', 'redirect', 'error']);
+    const status = readRequiredEnumValue(record['status'], 'MCP OAuth start response.status', ['not_required', 'manual_required', 'redirect']);
     if (status === 'redirect') return { status, redirectUrl: readRequiredTrimmedString(record, 'redirect_url', 'MCP OAuth start response.redirect_url') };
-    if (status === 'error') return { status, error: record['error'] === undefined ? null : record['error'] };
     return { status };
 };
 

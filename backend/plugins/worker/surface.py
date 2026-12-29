@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from core.types.json import JSONDict, JSONValue
 from plugins.worker.payload_fields import (
+    read_bool_field,
     read_dict_field,
     read_non_empty_str_field,
     read_optional_str_field,
@@ -23,6 +24,8 @@ class PluginRuntimeSurface:
     openai_capabilities: JSONDict
     models_directory: str
     log_file_path: str | None
+    supports_image_step_progress: bool = False
+    supports_backend_install_reboot: bool = False
 
     @classmethod
     def from_payload(cls, payload: JSONDict) -> PluginRuntimeSurface:
@@ -57,6 +60,14 @@ class PluginRuntimeSurface:
                 "log_file_path",
                 label="Plugin worker surface field",
             ),
+            supports_backend_install_reboot=(
+                read_bool_field(
+                    payload, "supports_backend_install_reboot", label="Plugin worker surface field"
+                )
+                if "supports_backend_install_reboot" in payload
+                else False
+            ),
+            supports_image_step_progress=payload.get("supports_image_step_progress") is True,
         )
 
     def field(self, name: str) -> JSONValue | None:

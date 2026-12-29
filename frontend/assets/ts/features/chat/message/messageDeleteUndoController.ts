@@ -1,6 +1,9 @@
 /* SoAI - Chat feature message delete undo controller [frontend/assets/ts/features/chat/message/messageDeleteUndoController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { createDeferred, type Deferred } from '@core/runtime/deferred.ts';
+import { raceWithAbortSignal, throwIfAborted } from '@core/errors/abort.ts';
+import { waitForTimerDelay } from '@core/concurrency/timerDelay.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { clampNumber } from '@core/primitives/clampNumber.ts';
 import type { ConversationExecutionRunResult } from '@core/chat/protocols.ts';
@@ -9,7 +12,7 @@ import type { NotificationType } from '@core/ui/notifications/notifications.ts';
 import type { ChatMessage, ConversationContract } from '@features/chat/ChatTypes.ts';
 import { ChatMessageDeleteUndoCommitQueue } from '@features/chat/message/messageDeleteUndoCommitQueue.ts';
 import { ChatMessageDeleteUndoConversationResolver } from '@features/chat/message/messageDeleteUndoConversationResolver.ts';
-import { ChatMessageDeleteUndoPendingRegistry, type PendingDeleteDescriptor } from '@features/chat/message/messageDeleteUndoPendingRegistry.ts';
+import { ChatMessageDeleteUndoPendingRegistry, type DeleteCountdownHold, type MessageDeletionState, type PendingDeleteDescriptor } from '@features/chat/message/messageDeleteUndoPendingRegistry.ts';
 import { normalizeMessageDomId } from '@features/chat/message/messageDomIds.ts';
 import { buildPersistedMessageCursorKey, resolvePersistedMessageCursor } from '@features/chat/message/persistedMessageIdentity.ts';
 import type { ResolvedMessageReference } from '@features/chat/message/messageReferenceResolution.ts';
@@ -17,6 +20,7 @@ import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 
 interface ChatMessageDeleteUndoControllerDependencies {
+    getPeopleThreadId?(): string | null;
     getCurrentConversation: () => ConversationContract | null;
     resolveConversationById: (conversationId: string) => ConversationContract | null;
     runWithBoundary: <T>(name: string, functionValue: () => Promise<T>) => Promise<T>;
@@ -39,19 +43,20 @@ class ChatMessageDeleteUndoController {
     readonly #commitQueue: ChatMessageDeleteUndoCommitQueue;
     readonly #resources = new ResourceTracker();
     #isDisposed: boolean;
+    #deletionRevision = 0;
+    #navigationWaiters = 0;
+    #settled: Deferred<void> | null = null;
 
     constructor(dependencies: ChatMessageDeleteUndoControllerDependencies, options?: { deleteDelayMs?: number }) {
         this.#dependencies = dependencies;
-        this.#conversationResolver = new ChatMessageDeleteUndoConversationResolver({
-            getCurrentConversation: () => this.#dependencies.getCurrentConversation(),
-            resolveConversationById: (conversationId) => this.#dependencies.resolveConversationById(conversationId)
-        });
+        this.#conversationResolver = new ChatMessageDeleteUndoConversationResolver({ getPeopleThreadId: () => dependencies.getPeopleThreadId?.() ?? null, getCurrentConversation: () => this.#dependencies.getCurrentConversation(), resolveConversationById: (conversationId) => this.#dependencies.resolveConversationById(conversationId) });
         this.#commitQueue = new ChatMessageDeleteUndoCommitQueue();
         this.#isDisposed = false;
         const delayMsRaw = options?.deleteDelayMs;
         const delayMs = typeof delayMsRaw === 'number' && Number.isFinite(delayMsRaw) && delayMsRaw > 0 ? Math.floor(delayMsRaw) : 5000;
         this.#pendingRegistry = new ChatMessageDeleteUndoPendingRegistry({
             deleteDelayMs: delayMs,
+            onChange: () => this.#resolveSettledIfIdle(),
             onCommitTimer: (conversationKey, targetKey, nonce) => this.#handleCommitTimer(conversationKey, targetKey, nonce),
             timers: {
                 setTimeout: (callback, delay) => this.#resources.setTimeout(callback, delay),
@@ -69,81 +74,81 @@ class ChatMessageDeleteUndoController {
         this.#commitQueue.dispose();
         this.#conversationResolver.dispose();
         this.#resources.cleanup();
+        this.#resolveSettledIfIdle();
+    }
+
+    hasPendingDeletes(): boolean {
+        return this.#pendingRegistry.hasPendingDeletes() || !this.#commitQueue.isIdle();
+    }
+
+    getDeletionRevision(): number {
+        return this.#deletionRevision;
+    }
+
+    async waitForPendingDeletes(windowRef: Window, navigationSignal: AbortSignal): Promise<boolean> {
+        if (!this.hasPendingDeletes()) return true;
+        throwIfAborted(navigationSignal);
+        const deadline = new AbortController();
+        this.#navigationWaiters += 1;
+        try {
+            this.#settled ??= createDeferred();
+            this.#pendingRegistry.setNavigationWaiting(true);
+            await raceWithAbortSignal(Promise.race([this.#settled.promise, waitForTimerDelay(windowRef, 10000, deadline.signal)]), navigationSignal);
+            return !this.hasPendingDeletes();
+        } finally {
+            deadline.abort();
+            this.#navigationWaiters -= 1;
+            if (this.#navigationWaiters === 0) this.#pendingRegistry.setNavigationWaiting(false);
+        }
+    }
+
+    #resolveSettledIfIdle(): void {
+        if (this.hasPendingDeletes()) return;
+        this.#settled?.resolve();
+        this.#settled = null;
     }
 
     async #rerenderCurrentConversationIfMatching(conversationKey: string): Promise<boolean> {
-        if (!this.#conversationResolver.isCurrentConversationKey(conversationKey)) {
+        if (this.#isDisposed || !this.#conversationResolver.isCurrentConversationKey(conversationKey)) {
             return false;
         }
         await this.#dependencies.renderCurrentConversation();
         return true;
     }
 
-    isPendingForConversation(conversation: ConversationContract | null, messageDomId: string): boolean {
-        if (this.#isDisposed) {
-            return false;
-        }
-        if (!conversation) {
-            return false;
-        }
-        const normalizedMessageDomId = normalizeMessageDomId(messageDomId);
-        if (!normalizedMessageDomId) {
-            return false;
-        }
-        const key = this.#conversationResolver.resolveKey(conversation);
-        return this.#pendingRegistry.isPending(key, normalizedMessageDomId);
+    resolveDeletionState(conversation: ConversationContract | string | null, messageDomId: string): MessageDeletionState {
+        if (this.#isDisposed || conversation === null) return null;
+        return this.#pendingRegistry.resolveDeletionState(this.#conversationResolver.resolveKey(conversation), messageDomId);
     }
 
-    pauseDeleteCountdown(conversation: ConversationContract, messageDomId: string): void {
-        if (this.#isDisposed) {
-            return;
-        }
-        const normalizedMessageDomId = normalizeMessageDomId(messageDomId);
-        if (!normalizedMessageDomId) {
-            return;
-        }
-        const conversationKey = this.#conversationResolver.resolveKey(conversation);
-        this.#pendingRegistry.pauseDeleteCountdown(conversationKey, normalizedMessageDomId);
+    setCountdownHold(conversation: ConversationContract | string, messageDomId: string, hold: DeleteCountdownHold, active: boolean): void {
+        if (this.#isDisposed) return;
+        this.#pendingRegistry.setCountdownHold(this.#conversationResolver.resolveKey(conversation), messageDomId, hold, active);
     }
 
-    resumeDeleteCountdown(conversation: ConversationContract, messageDomId: string): void {
-        if (this.#isDisposed) {
-            return;
-        }
+    async requestDelete(conversation: ConversationContract | { threadId: string; remove(): Promise<void> }, messageDomId: string): Promise<void> {
         const normalizedMessageDomId = normalizeMessageDomId(messageDomId);
-        if (!normalizedMessageDomId) {
-            return;
+        if (this.#isDisposed || !normalizedMessageDomId) return;
+        const participant = 'threadId' in conversation;
+        const conversationKey = this.#conversationResolver.resolveKey(participant ? conversation.threadId : conversation);
+        let cursor = null;
+        if (!participant) {
+            const reference = this.#dependencies.resolveMessageReference(conversation, normalizedMessageDomId);
+            cursor = reference.message === null ? null : resolvePersistedMessageCursor(reference.message);
+            if (reference.message === null || (cursor === null && conversation.history !== undefined)) throw new Error('Persisted deleted message cursor is missing.');
         }
-        const conversationKey = this.#conversationResolver.resolveKey(conversation);
-        this.#pendingRegistry.resumeDeleteCountdown(conversationKey, normalizedMessageDomId);
-    }
-
-    async requestDelete(conversation: ConversationContract, messageDomId: string): Promise<void> {
-        if (this.#isDisposed) {
-            return;
-        }
-        const normalizedMessageDomId = normalizeMessageDomId(messageDomId);
-        if (!normalizedMessageDomId) {
-            return;
-        }
-        const conversationKey = this.#conversationResolver.resolveKey(conversation);
-        const reference = this.#dependencies.resolveMessageReference(conversation, normalizedMessageDomId);
-        const cursor = reference.message === null ? null : resolvePersistedMessageCursor(reference.message);
-        if (reference.message === null || (cursor === null && conversation.history !== undefined)) {
-            throw new Error('Persisted deleted message cursor is missing.');
-        }
-        const created = this.#pendingRegistry.requestDelete(conversationKey, normalizedMessageDomId, cursor);
+        const created = this.#pendingRegistry.requestDelete(conversationKey, normalizedMessageDomId, cursor, participant ? conversation.remove : undefined);
         if (!created) {
             return;
         }
-        this.#dependencies.invalidateChatMarkup('current');
+        this.#deletionRevision += 1;
         try {
             await this.#dependencies.renderCurrentConversation();
             if (this.#isDisposed) return;
             if (this.#conversationResolver.isCurrentConversationKey(conversationKey)) {
                 this.#pendingRegistry.markPresented(conversationKey, normalizedMessageDomId, created);
-            } else if (this.#cancelPendingDelete(conversationKey, normalizedMessageDomId, created)) {
-                this.#dependencies.invalidateChatMarkup('current');
+            } else {
+                this.#cancelPendingDelete(conversationKey, normalizedMessageDomId, created);
             }
         } catch (error) {
             this.#cancelPendingDelete(conversationKey, normalizedMessageDomId, created);
@@ -152,21 +157,19 @@ class ChatMessageDeleteUndoController {
         }
     }
 
-    async undoDelete(conversation: ConversationContract, messageDomId: string): Promise<void> {
-        if (this.#isDisposed) {
-            return;
-        }
+    async undoDelete(conversation: ConversationContract | string, messageDomId: string): Promise<void> {
         const normalizedMessageDomId = normalizeMessageDomId(messageDomId);
-        if (!normalizedMessageDomId) {
-            return;
-        }
+        if (this.#isDisposed || !normalizedMessageDomId) return;
         const conversationKey = this.#conversationResolver.resolveKey(conversation);
-        const wasPending = this.#cancelPendingDelete(conversationKey, normalizedMessageDomId);
+        const wasPending = this.#pendingRegistry.undoDelete(conversationKey, normalizedMessageDomId);
         if (!wasPending) {
             return;
         }
-        this.#dependencies.invalidateChatMarkup('current');
-        await this.#dependencies.renderCurrentConversation();
+        try {
+            await this.#rerenderCurrentConversationIfMatching(conversationKey);
+        } finally {
+            if (!this.#pendingRegistry.isConversationActive(conversationKey)) this.#conversationResolver.releaseLocalConversationKey(conversationKey);
+        }
     }
 
     #cancelPendingDelete(conversationKey: string, messageDomId: string, nonce?: string): boolean {
@@ -175,31 +178,27 @@ class ChatMessageDeleteUndoController {
         return true;
     }
 
-    async commitDeleteNow(conversation: ConversationContract, messageDomId: string): Promise<void> {
-        if (this.#isDisposed) {
-            return;
-        }
+    async commitDeleteNow(conversation: ConversationContract | string, messageDomId: string): Promise<void> {
         const normalizedMessageDomId = normalizeMessageDomId(messageDomId);
-        if (!normalizedMessageDomId) {
-            return;
-        }
+        if (this.#isDisposed || !normalizedMessageDomId) return;
         const conversationKey = this.#conversationResolver.resolveKey(conversation);
-        await this.#enqueueCommit(conversationKey, () => this.#pendingRegistry.commitNowByRenderIdentity(conversationKey, normalizedMessageDomId), { requireExecutionLease: true });
+        const descriptor = this.#pendingRegistry.getUndoable(conversationKey, normalizedMessageDomId);
+        if (descriptor === null) return;
+        await this.#enqueueCommit(conversationKey, () => this.#pendingRegistry.commit(conversationKey, descriptor), { requireExecutionLease: true });
     }
 
-    async commitAllPendingDeletes(conversation: ConversationContract): Promise<void> {
+    async commitAllPendingDeletes(conversation: ConversationContract | string): Promise<void> {
         if (this.#isDisposed) {
             return;
         }
         const conversationKey = this.#conversationResolver.resolveKey(conversation);
-        const pendingTargetKeys = this.#pendingRegistry.listPendingTargetKeys(conversationKey);
-        for (const targetKey of pendingTargetKeys) {
-            await this.#enqueueCommit(conversationKey, () => this.#pendingRegistry.commitNow(conversationKey, targetKey));
+        for (const descriptor of this.#pendingRegistry.listUndoable(conversationKey)) {
+            await this.#enqueueCommit(conversationKey, () => this.#pendingRegistry.commit(conversationKey, descriptor));
         }
         await this.#commitQueue.waitForIdle(conversationKey);
     }
 
-    resumePausedDeletesForConversation(conversation: ConversationContract): void {
+    resumePausedDeletesForConversation(conversation: ConversationContract | string): void {
         if (this.#isDisposed) return;
         this.#pendingRegistry.resumeAllPaused(this.#conversationResolver.resolveKey(conversation));
     }
@@ -211,7 +210,7 @@ class ChatMessageDeleteUndoController {
         terminateHandledPromise(this.#enqueueCommit(conversationKey, () => this.#pendingRegistry.commitIfCurrent(conversationKey, targetKey, nonce), { throwOnFailure: false, requireExecutionLease: true, onBusy: () => this.#pendingRegistry.deferIfCurrent(conversationKey, targetKey, nonce) }));
     }
 
-    async #enqueueCommit(conversationKey: string, commit: () => { descriptor: PendingDeleteDescriptor | null }, options?: { throwOnFailure?: boolean; requireExecutionLease?: boolean; onBusy?: () => void }): Promise<void> {
+    async #enqueueCommit(conversationKey: string, commit: () => PendingDeleteDescriptor | null, options?: { throwOnFailure?: boolean; requireExecutionLease?: boolean; onBusy?: () => void }): Promise<void> {
         const throwOnFailure = options?.throwOnFailure ?? true;
         await this.#commitQueue.enqueue(
             conversationKey,
@@ -221,14 +220,13 @@ class ChatMessageDeleteUndoController {
                         if (this.#isDisposed) {
                             return;
                         }
-                        const commitResult = commit();
-                        const descriptor = commitResult.descriptor;
+                        const descriptor = commit();
                         if (descriptor === null) {
                             return;
                         }
 
                         const conversation = this.#conversationResolver.resolveConversationByKey(conversationKey);
-                        if (!conversation) {
+                        if (!conversation && !descriptor.remove) {
                             this.#pendingRegistry.settle(conversationKey, descriptor.targetKey);
                             await this.#rerenderCurrentConversationIfMatching(conversationKey);
                             return;
@@ -237,12 +235,15 @@ class ChatMessageDeleteUndoController {
                         let rerenderedCurrentConversation = false;
                         let removedLocalMessage: { index: number; message: ChatMessage } | null = null;
                         try {
-                            if (descriptor.cursor !== null && conversation.id) {
+                            await this.#rerenderCurrentConversationIfMatching(conversationKey);
+                            if (this.#isDisposed) return;
+                            if (descriptor.remove) await descriptor.remove();
+                            else if (conversation && descriptor.cursor !== null && conversation.id) {
                                 await this.#dependencies.deleteMessageByCursor(conversation, {
                                     createdAtMs: descriptor.cursor.createdAtMs,
                                     messageId: descriptor.cursor.id
                                 });
-                            } else if (descriptor.cursor === null) {
+                            } else if (conversation && descriptor.cursor === null) {
                                 const reference = this.#dependencies.resolveMessageReference(conversation, descriptor.renderIdentity);
                                 if (reference.message === null || reference.index < 0) {
                                     this.#pendingRegistry.settle(conversationKey, descriptor.targetKey);
@@ -255,7 +256,7 @@ class ChatMessageDeleteUndoController {
                             }
                         } catch (error) {
                             const runtimeError = ensureError(error);
-                            if (removedLocalMessage !== null) {
+                            if (conversation && removedLocalMessage !== null) {
                                 const insertIndex = clampNumber(removedLocalMessage.index, 0, conversation.messages.length);
                                 conversation.messages.splice(insertIndex, 0, removedLocalMessage.message);
                             }
@@ -282,7 +283,7 @@ class ChatMessageDeleteUndoController {
                             return;
                         }
                         this.#pendingRegistry.settle(conversationKey, descriptor.targetKey);
-                        if (descriptor.cursor !== null) {
+                        if (conversation && descriptor.cursor !== null) {
                             const deletedCursorKey = buildPersistedMessageCursorKey(descriptor.cursor);
                             conversation.messages = conversation.messages.filter((message) => {
                                 const messageCursor = resolvePersistedMessageCursor(message);
@@ -292,7 +293,7 @@ class ChatMessageDeleteUndoController {
                         rerenderedCurrentConversation = await this.#rerenderCurrentConversationIfMatching(conversationKey);
                         this.#dependencies.invalidateChatMarkup('list');
                         await this.#dependencies.renderConversationList();
-                        if (conversation.id && rerenderedCurrentConversation) {
+                        if (conversation?.id && rerenderedCurrentConversation) {
                             try {
                                 this.#dependencies.notifyConversationContentCommitted();
                             } catch (error) {
@@ -312,8 +313,10 @@ class ChatMessageDeleteUndoController {
                 await executeCommit();
             },
             {
-                isKeyActive: (key: string): boolean => this.#pendingRegistry.isConversationActive(key),
-                onKeyIdle: (key: string): void => this.#conversationResolver.releaseLocalConversationKey(key)
+                onKeyIdle: (key: string): void => {
+                    if (!this.#pendingRegistry.isConversationActive(key)) this.#conversationResolver.releaseLocalConversationKey(key);
+                    this.#resolveSettledIfIdle();
+                }
             }
         );
     }

@@ -91,7 +91,7 @@ const formatRun = (run: SoAIBenchPanelRun): string => {
 const renderSoAIBenchActionButton = (context: SoAIBenchActionRenderContext, index: string, action: string, label: string, variant: string, disabled: boolean): string => {
     const labelAttr = escAttr(label, context.security);
     const gpuIndexAttr = escAttr(index, context.security);
-    return `<button type="button" class="ui-button ui-button--sm ${variant} gpu-soaibench-btn" data-action="${escAttr(action, context.security)}" data-gpu-index="${gpuIndexAttr}" aria-label="${labelAttr}" data-tooltip="${labelAttr}"${disabled ? ' disabled' : ''}>${esc(label, context.security)}</button>`;
+    return `<button type="button" class="ui-button ui-button--sm ${variant} gpu-soaibench-btn" data-action="${escAttr(action, context.security)}" data-gpu-index="${gpuIndexAttr}" aria-label="${labelAttr}" data-tooltip="${labelAttr}"${disabled ? ' disabled' : ''}><span data-button-text>${esc(label, context.security)}</span></button>`;
 };
 
 const resolveSoAIBenchActionLabel = (action: SoAIBenchActionId): string => {
@@ -113,7 +113,7 @@ const renderSoAIBenchHistoryButton = (context: SoAIBenchActionRenderContext, ind
     const labelAttr = escAttr(label, context.security);
     const gpuIndexAttr = escAttr(index, context.security);
     const historyIcon = context.getIconSync('clock', { size: 14, strokeWidth: 1.7 }).html;
-    return `<button type="button" class="ui-round-button ui-round-button--neutral gpu-history-round-btn" data-action="hardware.gpu.soaibench.history" data-gpu-index="${gpuIndexAttr}" aria-label="${labelAttr}" data-tooltip="${labelAttr}"${state.pending ? ' disabled' : ''}>${historyIcon}</button>`;
+    return `<button type="button" class="ui-round-button ui-round-button--inline ui-round-button--neutral gpu-history-round-btn" data-action="hardware.gpu.soaibench.history" data-gpu-index="${gpuIndexAttr}" aria-label="${labelAttr}" data-tooltip="${labelAttr}"${state.pending ? ' disabled' : ''}>${historyIcon}</button>`;
 };
 
 const isSoAIBenchToggleDisabled = (state: GpuUiState): boolean => state.pending || state.saveMode || hasPendingGpuApplyAction(state);
@@ -123,7 +123,7 @@ const renderSoAIBenchToggleButton = (context: SoAIBenchActionRenderContext, inde
     const labelAttr = escAttr(label, context.security);
     const gpuIndexAttr = escAttr(index, context.security);
     const disabled = isSoAIBenchToggleDisabled(state);
-    return `<button type="button" class="ui-button ui-button--sm ui-variant-primary gpu-test-btn" data-action="hardware.gpu.soaibench.toggle" data-gpu-index="${gpuIndexAttr}" aria-label="${labelAttr}" data-tooltip="${labelAttr}"${disabled ? ' disabled' : ''}>${esc(label, context.security)}</button>`;
+    return `<button type="button" class="ui-button ui-button--sm ui-variant-primary gpu-test-btn" data-action="hardware.gpu.soaibench.toggle" data-gpu-index="${gpuIndexAttr}" aria-label="${labelAttr}" data-tooltip="${labelAttr}"${disabled ? ' disabled' : ''}><span data-button-text>${esc(label, context.security)}</span></button>`;
 };
 
 const renderSoAIBenchActions = (context: SoAIBenchActionRenderContext, index: string, state: GpuUiState, payload: JsonValue | null | undefined): string => {
@@ -147,7 +147,7 @@ const renderSoAIBenchState = (context: SoAIBenchActionRenderContext, payload: Js
     }
     const label = formatRun(run);
     const labelAttr = escAttr(label, context.security);
-    return `<span class="gpu-soaibench-state ui-status-badge warning" aria-label="${labelAttr}" data-tooltip="${labelAttr}">${esc(label, context.security)}</span>`;
+    return `<span class="gpu-soaibench-state ui-status-badge warning" aria-label="${labelAttr}" data-tooltip="${labelAttr}"><span class="gpu-soaibench-state__label">${esc(label, context.security)}</span></span>`;
 };
 
 const isCertifiedSoAIBenchRunLocked = (activity: SoAIBenchActivityProjection, state: GpuUiState): boolean => activity.deviceActivity(state.deviceId) !== null;

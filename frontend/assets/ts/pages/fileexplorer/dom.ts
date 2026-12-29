@@ -17,6 +17,7 @@ const requireFileExplorerUi = (host: FileExplorerDomHost): FileExplorerUiRefs =>
         breadcrumb: host.requireHTMLElement('#file-explorer-current-path'),
         currentPathInput: requireInputElement(host, '#file-explorer-current-path-input', 'File Explorer #file-explorer-current-path-input'),
         currentPathSaveButton: requireButtonElement(host, '.ui-inline-text-edit__save', 'File Explorer current path save button'),
+        resultBadge: host.requireHTMLElement('#file-explorer-result-badge'),
         resultCount: host.requireHTMLElement('#file-explorer-result-count'),
         listingStatus: host.requireHTMLElement('#file-explorer-listing-status'),
         selectionCount: host.requireHTMLElement('#file-explorer-selection-count'),
@@ -63,6 +64,4 @@ const requireFileExplorerUi = (host: FileExplorerDomHost): FileExplorerUiRefs =>
     };
 };
 
-const optionalFileExplorerRoot = (host: FileExplorerDomHost): HTMLElement | null => host.optionalHTMLElement('#file-explorer-root');
-
-export { optionalFileExplorerRoot, requireFileExplorerRoot, requireFileExplorerUi };
+export { requireFileExplorerRoot, requireFileExplorerUi };

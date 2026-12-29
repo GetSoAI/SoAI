@@ -25,7 +25,7 @@ const applyImmediateTextContent = (target: Element | DocumentFragment, value: st
     return true;
 };
 
-const isFadingTextTarget = (target: Element): boolean => target.matches('.toggle-label, .ui-collection-card__toggle-label, .page-header-title');
+const isFadingTextTarget = (target: Element): boolean => target.matches('.toggle-label, .ui-collection-card__toggle-label, .page-header-title, .inline-loading-status-text, [data-text-fade]');
 
 const applyTextContent = (target: Element | DocumentFragment, value: string): boolean => {
     if (target instanceof Element && isFadingTextTarget(target)) {
@@ -36,4 +36,4 @@ const applyTextContent = (target: Element | DocumentFragment, value: string): bo
     return applyImmediateTextContent(target, value);
 };
 
-export { applyTextContent, isFadingTextTarget };
+export { applyImmediateTextContent, applyTextContent, isFadingTextTarget };

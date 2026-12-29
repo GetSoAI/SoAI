@@ -102,6 +102,7 @@ async def teardown_plugin_runtime(
 
 async def purge_plugin_from_memory(self: PluginManagerRuntimeProtocol, plugin_name: str) -> None:
     logger = get_logger(LOGGER_NAME)
+    self.state.catalog.installed_backends.invalidate(plugin_name)
     display_name = await self.get_plugin_display_name(plugin_name)
     logger.debug("Purging plugin '%s' (%s) from memory.", display_name, plugin_name)
     orchestrator_lifecycle = self.orchestrator_lifecycle

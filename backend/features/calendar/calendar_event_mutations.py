@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 
 from core.errors.exception_logging import log_exception
-from core.errors.exceptions import ValidationError
+from core.errors.exceptions import SoAIError, ValidationError
 from core.errors.public_projection import project_public_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
@@ -212,7 +212,7 @@ async def respond_to_calendar_invite(
                 response_action=response_action,
                 comment=comment,
             )
-        except RECOVERABLE_EXCEPTIONS as exception:
+        except (SoAIError, TimeoutError) as exception:
             log_exception(
                 _calendar_event_mutations_logger(),
                 exception,

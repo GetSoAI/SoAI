@@ -5,7 +5,7 @@ import type { PageDomOwnerHost } from '@core/routing/pages/basepagecore/PageDom.
 import { createTaskOperationPanel, type TaskOperationPanel } from '@core/tasks/operationpanel/service.ts';
 import type { TaskOperationEntry } from '@core/tasks/protocols.ts';
 import { setVisibilityState } from '@core/ui/visibility.ts';
-import { MODEL_DOWNLOAD_OPERATION_FILTER } from '@features/models/public.ts';
+import { MODEL_DOWNLOAD_OPERATION_FILTER, modelDownloadPendingOperations } from '@features/models/public.ts';
 import { requireModelsUi } from '@pages/models/dom.ts';
 
 interface ModelsDownloadProgressControllerDependencies {
@@ -34,7 +34,8 @@ class ModelsDownloadProgressController {
         const operationPanel = createTaskOperationPanel({
             container: this.#progressSection,
             filter: MODEL_DOWNLOAD_OPERATION_FILTER,
-            onOperationsChanged: (operations) => this.#acceptOperations(operations)
+            pendingSource: modelDownloadPendingOperations,
+            onOperationsChanged: (operations, pendingCount) => this.#acceptOperations(operations, pendingCount)
         });
         this.#operationPanel = operationPanel;
         try {
@@ -76,11 +77,11 @@ class ModelsDownloadProgressController {
         this.#authoritativeModelCount = 0;
     }
 
-    #acceptOperations(operations: readonly TaskOperationEntry[]): void {
+    #acceptOperations(operations: readonly TaskOperationEntry[], pendingCount: number): void {
         if (this.#destroyed) {
             return;
         }
-        const hasActiveDownloads = operations.length > 0;
+        const hasActiveDownloads = operations.length + pendingCount > 0;
         const presenceChanged = hasActiveDownloads !== this.#hasActiveDownloads;
         this.#hasActiveDownloads = hasActiveDownloads;
         this.#syncProgressVisibility();

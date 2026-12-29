@@ -24,7 +24,7 @@ _ORIGINAL_CHARS_SUFFIX: str = "_original_chars"
 
 def _json_dumps_compact(value: JSONValue) -> str | None:
     try:
-        return serialize_json_compact_stable(value, ensure_ascii=False)
+        return serialize_json_compact_stable(value, ensure_ascii=False, sort_keys=False)
     except (TypeError, ValueError, ValidationError):
         return None
 

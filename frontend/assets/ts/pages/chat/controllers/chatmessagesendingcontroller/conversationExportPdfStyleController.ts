@@ -28,6 +28,7 @@ body { margin: 0; background: #eef1f4; }
 a { color: ${PDF_COLOR_ACCENT}; overflow-wrap: anywhere; text-decoration: none; }
 a[href]::after { content: " (" attr(href) ")"; color: #687382; font-size: 10px; }
 svg { max-width: 100%; height: auto; }
+.mermaid-container { break-inside: avoid; }
 img, video { max-width: 100%; }
 table { width: 100%; border-collapse: separate; border-spacing: 0; margin: 12px 0; break-inside: avoid; border: ${BORDER}; border-radius: ${RADIUS_BLOCK}; }
 th, td { border: 0; border-inline-end: ${BORDER}; border-bottom: ${BORDER}; padding: 6px 8px; vertical-align: top; }
@@ -57,6 +58,8 @@ blockquote { margin: 10px 0; padding: 8px 12px; border: 1px solid #c6d2e0; borde
   widows: 3;
 }
 .chat-export-message--user { background: #f3f8ec; border-color: #d4e3bd; }
+.chat-export-message--peer { background: #edf5fd; border-color: #c4dcf3; }
+.chat-export-message:has(.chat-export-private-text) .chat-export-message-role { text-transform: none; letter-spacing: normal; }
 .chat-export-message--assistant { background: ${PDF_COLOR_ASSISTANT_SURFACE}; border-color: #d9d9d9; }
 .chat-export-message--compaction-boundary { background: #f5f7f2; border-color: #c9d7bd; }
 .chat-export-message-header {
@@ -100,6 +103,7 @@ blockquote { margin: 10px 0; padding: 8px 12px; border: 1px solid #c6d2e0; borde
   text-transform: uppercase;
 }
 .chat-export-compaction-fallback { color: #445466; }
+.chat-export-private-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-export-message-body > :first-child { margin-top: 0; }
 .chat-export-message-body > :last-child { margin-bottom: 0; }
 .chat-export-message-body p { margin: 0 0 9px; }

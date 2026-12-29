@@ -4,41 +4,33 @@
 import { ensureError } from '@core/errors/coerce.ts';
 import { isAbortError } from '@core/errors/abort.ts';
 import { i18n } from '@core/i18n/index.ts';
+import { shouldToggleSelectionForClick } from '@core/selection/clickGesture.ts';
 import { requireModalPresenter } from '@core/modals/modalPresenter.ts';
 import { toTrimmedString } from '@core/normalize.ts';
-import { ResourceTracker } from '@core/resourcetracker/service.ts';
+import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
+import { debounce } from '@core/primitives/timing.ts';
 import { resolveDelegatedActionElementResult } from '@core/dom/dataAction.ts';
 import { ARCHIVED_CONVERSATIONS_MODAL_ID, limitConversationTitleLength } from '@features/chat/public.ts';
 import { resolveArchivedConversationsModalRefs } from '@pages/chat/controllers/modals/archivedconversations/ArchivedConversationsRefsModal.ts';
-import { isArchivedConversationAction, requireArchivedConversationActionId, resolveArchivedConversationActionErrorMessage } from '@pages/chat/controllers/modals/archivedconversations/actions.ts';
-import { loadArchivedConversationsPage, resetArchivedConversationState, searchArchivedConversations } from '@pages/chat/controllers/modals/archivedconversations/pagination/service.ts';
+import { type ArchivedConversationActionId, isArchivedConversationActionId, requireArchivedConversationTarget, resolveArchivedConversationActionErrorMessage } from '@pages/chat/controllers/modals/archivedconversations/actions.ts';
+import { createArchiveState, loadArchivedConversationsPage } from '@pages/chat/controllers/modals/archivedconversations/pagination/service.ts';
 import { renderArchivedConversationsModal } from '@pages/chat/controllers/modals/archivedconversations/view.ts';
-import { batchDeleteArchivedConversations, batchUnarchiveConversations, deleteArchivedConversation, saveArchivedConversationRename, startArchivedConversationRename, toggleArchivedConversationFavorite, unarchiveConversation, updateArchivedConversationColor } from '@pages/chat/controllers/modals/archivedconversations/service.ts';
-import type { ArchivedConversationAction, ArchivedConversationsModalHost, ArchivedConversationsModalRefs, ArchivedConversationsModalState } from '@pages/chat/controllers/modals/archivedconversations/types.ts';
+import { removeArchivedConversations, saveArchivedConversationRename, startArchivedConversationRename, toggleArchivedConversationFavorite, updateArchivedConversationColor } from '@pages/chat/controllers/modals/archivedconversations/service.ts';
+import type { ArchivedConversationsModalHost, ArchivedConversationsModalRefs } from '@pages/chat/controllers/modals/archivedconversations/types.ts';
 
 const SCROLL_LOAD_THRESHOLD_PX = 64;
 const SEARCH_DELAY_MS = 180;
 
 class ArchivedConversationsModalController implements EventListenerObject {
     readonly #host: ArchivedConversationsModalHost;
-    readonly #timers = new ResourceTracker();
     #abortController: AbortController | null = null;
     #refs: ArchivedConversationsModalRefs | null = null;
-    #searchTimer: number | null = null;
-    #state: ArchivedConversationsModalState = {
-        conversations: [],
-        totalCount: 0,
-        nextCursor: null,
-        query: '',
-        loading: false,
-        requestVersion: 0,
-        searchMode: false,
-        selectedIds: new Set(),
-        selectionActive: false,
-        renamingId: null,
-        renameDraft: '',
-        colorPickerOpenId: null
-    };
+    #mutating = false;
+    #state = createArchiveState('');
+    readonly #search = debounce(() => {
+        const refs = this.#refs;
+        if (refs) terminateHandledPromise(this.#load(refs, toTrimmedString(refs.searchInput.value)));
+    }, SEARCH_DELAY_MS);
 
     constructor(host: ArchivedConversationsModalHost) {
         this.#host = host;
@@ -53,15 +45,15 @@ class ArchivedConversationsModalController implements EventListenerObject {
         this.#abortController = new AbortController();
         this.#refs = refs;
         this.#bind(refs);
-        resetArchivedConversationState(this.#state, '');
-        await this.#loadFirstPage(refs);
+        refs.searchInput.value = '';
+        await this.#load(refs, '');
     }
 
     dispose(): void {
-        if (this.#searchTimer !== null) {
-            this.#timers.clearTimeout(this.#searchTimer);
-            this.#searchTimer = null;
-        }
+        this.#search.cancel();
+        this.#mutating = false;
+        this.#state.request.abort();
+        this.#state = createArchiveState('');
         this.#abortController?.abort();
         this.#abortController = null;
         this.#refs = null;
@@ -73,7 +65,6 @@ class ArchivedConversationsModalController implements EventListenerObject {
         refs.root.addEventListener('change', this, { signal });
         refs.root.addEventListener('input', this, { signal });
         refs.root.addEventListener('core.modal.close', this, { signal });
-        refs.searchInput.addEventListener('input', this, { signal });
         refs.scrollContainer.addEventListener('scroll', this, { signal });
     }
 
@@ -90,9 +81,8 @@ class ArchivedConversationsModalController implements EventListenerObject {
         }
         const refs = this.#refs;
         if (event.type === 'click') this.#handleClick(refs, event);
-        else if (event.type === 'change') this.#handleChange(event);
-        else if (event.type === 'input' && event.target === refs.searchInput) this.#scheduleSearch(refs);
-        else if (event.type === 'input') this.#handleInput(event);
+        else if (event.type === 'input' && event.target === refs.searchInput) this.#search();
+        else if ((event.type === 'input' || event.type === 'change') && event.target instanceof HTMLInputElement && event.target.classList.contains('archived-conversation-title-input')) this.#syncRenameDraftInput(event.target);
         else if (event.type === 'scroll') this.#handleScroll(refs);
         else if (event.type === 'core.modal.close') this.dispose();
     }
@@ -105,20 +95,20 @@ class ArchivedConversationsModalController implements EventListenerObject {
         this.#state.renameDraft = draft;
     }
 
-    async #loadFirstPage(refs: ArchivedConversationsModalRefs): Promise<void> {
+    async #load(refs: ArchivedConversationsModalRefs, query?: string): Promise<void> {
+        if (this.#mutating) return;
         try {
-            await loadArchivedConversationsPage(this.#host, this.#state, this.#requireSignal());
-            if (!this.#abortController || this.#abortController.signal.aborted) {
-                return;
-            }
-            renderArchivedConversationsModal(this.#host, refs, this.#state);
+            const next = await loadArchivedConversationsPage(this.#host, this.#state, this.#requireSignal(), query);
+            if (!next || refs !== this.#refs) return;
+            this.#state = next;
+            this.#renderIfActive(refs);
         } catch (error) {
-            const runtimeError = ensureError(error);
-            this.#handleError(runtimeError, i18n.t('chat.archive.errors.loadFailed'));
+            if (refs === this.#refs) this.#handleError(ensureError(error), i18n.t('chat.archive.errors.loadFailed'));
         }
     }
 
     #handleClick(refs: ArchivedConversationsModalRefs, event: Event): void {
+        if (this.#mutating) return;
         const actionResult = resolveDelegatedActionElementResult({
             root: refs.root,
             event,
@@ -132,12 +122,15 @@ class ArchivedConversationsModalController implements EventListenerObject {
             return;
         }
         const action = actionResult.actionElement.dataset.action;
-        if (!isArchivedConversationAction(action)) {
+        if (!isArchivedConversationActionId(action)) {
             throw new Error(`Archived conversations modal received unsupported action ${action}`);
         }
         const item = actionResult.actionElement.closest('.archived-conversation-item');
-        const conversationId = requireArchivedConversationActionId(action, item instanceof HTMLElement ? item.dataset['id'] : null);
-        void this.#dispatchAction(refs, action, conversationId, actionResult.actionElement).catch((error) => this.#handleError(error, resolveArchivedConversationActionErrorMessage(action)));
+        const conversationId = requireArchivedConversationTarget(action, item instanceof HTMLElement ? item.dataset['id'] : null);
+        if (action === 'archive:open' && this.#state.selectionActive && !shouldToggleSelectionForClick(event, this.#state.selectedIds.has(conversationId))) return;
+        void this.#dispatchAction(refs, action, conversationId, actionResult.actionElement).catch((error) => {
+            if (refs === this.#refs) this.#handleError(ensureError(error), resolveArchivedConversationActionErrorMessage(action));
+        });
     }
 
     #closeColorPickerOnOutsideClick(refs: ArchivedConversationsModalRefs, event: Event): void {
@@ -152,7 +145,7 @@ class ArchivedConversationsModalController implements EventListenerObject {
         this.#renderIfActive(refs);
     }
 
-    async #dispatchAction(refs: ArchivedConversationsModalRefs, action: ArchivedConversationAction, conversationId: string, target: HTMLElement): Promise<void> {
+    async #dispatchAction(refs: ArchivedConversationsModalRefs, action: ArchivedConversationActionId, conversationId: string, target: HTMLElement): Promise<void> {
         if (action === 'archive:open-color-picker') {
             this.#state.colorPickerOpenId = this.#state.colorPickerOpenId === conversationId ? null : conversationId;
             this.#renderIfActive(refs);
@@ -167,34 +160,28 @@ class ArchivedConversationsModalController implements EventListenerObject {
             this.#state.selectionActive = false;
             this.#state.selectedIds.clear();
         } else if (action === 'archive:select') this.#toggleSelection(conversationId);
-        else if (action === 'archive:batch-unarchive') await batchUnarchiveConversations(this.#host, this.#state);
-        else if (action === 'archive:batch-delete') await batchDeleteArchivedConversations(this.#host, this.#state);
         else if (action === 'archive:open') this.#handleRowOpen(conversationId, target);
-        else if (action === 'archive:unarchive') await unarchiveConversation(this.#host, this.#state, conversationId);
-        else if (action === 'archive:delete') await deleteArchivedConversation(this.#host, this.#state, conversationId);
-        else if (action === 'archive:favorite') await toggleArchivedConversationFavorite(this.#host, this.#state, conversationId);
-        else if (action === 'archive:select-color') await updateArchivedConversationColor(this.#host, this.#state, conversationId, target.dataset['color'] ?? '');
         else if (action === 'archive:rename-start') startArchivedConversationRename(this.#state, conversationId);
         else if (action === 'archive:rename-cancel') this.#cancelRename(conversationId);
-        else if (action === 'archive:rename-save') await saveArchivedConversationRename(this.#host, this.#state, conversationId);
-        this.#renderIfActive(refs);
-    }
-
-    #handleChange(event: Event): void {
-        const target = event.target;
-        if (!(target instanceof HTMLInputElement)) {
+        else {
+            this.#mutating = true;
+            this.#state.request.abort();
+            try {
+                if (action === 'archive:unarchive' || action === 'archive:batch-unarchive') await removeArchivedConversations(this.#host, this.#state, 'unarchive', conversationId);
+                else if (action === 'archive:delete' || action === 'archive:batch-delete') await removeArchivedConversations(this.#host, this.#state, 'delete', conversationId);
+                else if (action === 'archive:favorite') await toggleArchivedConversationFavorite(this.#host, this.#state, conversationId);
+                else if (action === 'archive:select-color') await updateArchivedConversationColor(this.#host, this.#state, conversationId, target.dataset['color'] ?? '');
+                else if (action === 'archive:rename-save') await saveArchivedConversationRename(this.#host, this.#state, conversationId);
+            } finally {
+                if (refs === this.#refs) {
+                    this.#mutating = false;
+                    this.#renderIfActive(refs);
+                    if (toTrimmedString(refs.searchInput.value) !== this.#state.query) this.#search();
+                }
+            }
             return;
         }
-        if (target.classList.contains('archived-conversation-title-input')) {
-            this.#syncRenameDraftInput(target);
-        }
-    }
-
-    #handleInput(event: Event): void {
-        const target = event.target;
-        if (target instanceof HTMLInputElement && target.classList.contains('archived-conversation-title-input')) {
-            this.#syncRenameDraftInput(target);
-        }
+        this.#renderIfActive(refs);
     }
 
     #handleScroll(refs: ArchivedConversationsModalRefs): void {
@@ -202,20 +189,7 @@ class ArchivedConversationsModalController implements EventListenerObject {
         if (remaining > SCROLL_LOAD_THRESHOLD_PX) {
             return;
         }
-        void loadArchivedConversationsPage(this.#host, this.#state, this.#requireSignal())
-            .then(() => this.#renderIfActive(refs))
-            .catch((error) => this.#handleError(error, i18n.t('chat.archive.errors.loadFailed')));
-    }
-
-    #scheduleSearch(refs: ArchivedConversationsModalRefs): void {
-        if (this.#searchTimer !== null) this.#timers.clearTimeout(this.#searchTimer);
-        this.#searchTimer = this.#timers.setTimeout(() => {
-            this.#searchTimer = null;
-            const query = toTrimmedString(refs.searchInput.value);
-            resetArchivedConversationState(this.#state, query);
-            const task = query ? searchArchivedConversations(this.#host, this.#state, this.#requireSignal()) : loadArchivedConversationsPage(this.#host, this.#state, this.#requireSignal());
-            void task.then(() => this.#renderIfActive(refs)).catch((error) => this.#handleError(error, i18n.t('chat.archive.errors.loadFailed')));
-        }, SEARCH_DELAY_MS);
+        terminateHandledPromise(this.#load(refs));
     }
 
     #handleRowOpen(conversationId: string, target: HTMLElement): void {
@@ -249,7 +223,7 @@ class ArchivedConversationsModalController implements EventListenerObject {
     }
 
     #renderIfActive(refs: ArchivedConversationsModalRefs): void {
-        if (!this.#abortController || this.#abortController.signal.aborted) {
+        if (refs !== this.#refs) {
             return;
         }
         renderArchivedConversationsModal(this.#host, refs, this.#state);

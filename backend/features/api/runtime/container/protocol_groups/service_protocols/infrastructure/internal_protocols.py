@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Protocol
 if TYPE_CHECKING:
     import httpx2
 
+    from core.agent.protocols import SubagentBackgroundChildRegistryProtocol
     from core.app.protocols import CommunicationsServicesProtocol
     from core.app.service_groups import HardwareRuntimeServices
     from core.browser.playwright_session_resources import PlaywrightSessionResources
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
     from core.secrets.handle_store import SecretHandleStore
     from core.state.protocols import StateAggregatorProtocol
     from core.system.protocols import CommandExecutorProtocol
+    from features.conversation_export.leases import ConversationPdfExportLeases
 
 __all__ = ("InfrastructureServicesProtocol",)
 
@@ -28,6 +30,9 @@ __all__ = ("InfrastructureServicesProtocol",)
 class InfrastructureServicesProtocol(Protocol):
     @property
     def playwright_sessions(self) -> PlaywrightSessionResources: ...
+
+    @property
+    def conversation_pdf_export_leases(self) -> ConversationPdfExportLeases: ...
 
     @property
     def event_bus(self) -> EventBusProtocol: ...
@@ -67,3 +72,6 @@ class InfrastructureServicesProtocol(Protocol):
 
     @property
     def conversation_attention(self) -> ConversationAttentionCoordinatorProtocol: ...
+
+    @property
+    def subagent_background_children(self) -> SubagentBackgroundChildRegistryProtocol: ...

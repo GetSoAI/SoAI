@@ -64,6 +64,12 @@ const addRootScroll = (root: CollectionScrollRoot, delta: number): void => {
     root.scrollTo({ top: root.scrollY + delta });
 };
 
+const readCollectionAnchorOffset = (root: CollectionScrollRoot, row: HTMLElement): number => measureLayoutBox(row).top - (root instanceof HTMLElement ? measureLayoutBox(root).top : 0);
+
+const restoreCollectionAnchorOffset = (root: CollectionScrollRoot, row: HTMLElement, offset: number): void => {
+    addRootScroll(root, readCollectionAnchorOffset(root, row) - offset);
+};
+
 const resetRootScroll = (root: CollectionScrollRoot): void => {
     if (root instanceof HTMLElement) {
         root.scrollTop = 0;
@@ -73,5 +79,5 @@ const resetRootScroll = (root: CollectionScrollRoot): void => {
     root.scrollTo({ top: 0 });
 };
 
-export { addRootScroll, measureCollectionBoundaries, readRootPosition, resetRootScroll, resolveCollectionScrollRoot };
+export { readCollectionAnchorOffset, restoreCollectionAnchorOffset, addRootScroll, measureCollectionBoundaries, readRootPosition, resetRootScroll, resolveCollectionScrollRoot };
 export type { CollectionBoundaryMeasurement, CollectionScrollRoot };

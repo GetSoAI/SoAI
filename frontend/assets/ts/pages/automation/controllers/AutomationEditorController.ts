@@ -1,6 +1,7 @@
 /* SoAI - Automation page editor controller [frontend/assets/ts/pages/automation/controllers/AutomationEditorController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { FileBrowserTaskObserver } from '@core/fileexplorerbrowser/types.ts';
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import { APIError } from '@core/apiError.ts';
 import type { ModalPresenterApi } from '@core/modals/modalPresenter.ts';
@@ -32,6 +33,7 @@ interface AutomationEditorControllerDependencies {
     requireHTMLElement: (selector: string, context?: Element | Document | null) => HTMLElement;
     modalPresenter: ModalPresenterApi;
     dataService: AutomationDataService;
+    awaitListingTask: FileBrowserTaskObserver;
     storage: StorageService;
     getIconSync: (icon: IconName, options?: IconOptions) => TrustedHtml;
     getSelectedDateUtcMs: () => number;
@@ -176,7 +178,7 @@ class AutomationEditorController {
         await this.#saveSession.runChildModal(async (signal, isCurrent) => {
             const workspaceAccess = await raceWithAbortSignal(this.#dependencies.dataService.getWorkspaceAccess(signal), signal);
             if (!isCurrent()) return false;
-            return await this.#modal.openWorkspaceModal(workspaceAccess.browserApi, signal);
+            return await this.#modal.openWorkspaceModal(workspaceAccess.browserApi, this.#dependencies.awaitListingTask, signal);
         });
     }
 

@@ -52,6 +52,14 @@ interface FileExplorerMetadataResponse {
     sha256: string | null;
 }
 
+interface FileExplorerPreviewResponse extends FileExplorerReadResponse {
+    encoding: string;
+    sizeBytes: number;
+    truncated: boolean;
+    editable: boolean;
+    sha256: string | null;
+}
+
 interface FileExplorerReadResponse {
     path: string;
     content: string;
@@ -125,4 +133,4 @@ interface FileExplorerBatchUploadResponse {
     results: FileExplorerBatchUploadItemResponse[];
 }
 
-export type { FileExplorerBatchItemResponse, FileExplorerBatchMetadataItemResponse, FileExplorerBatchMetadataResponse, FileExplorerBatchResponse, FileExplorerBatchUploadItemResponse, FileExplorerBatchUploadResponse, FileExplorerEntryResponse, FileExplorerListResponse, FileExplorerMetadataResponse, FileExplorerMoveMutationResponse, FileExplorerPathMutationResponse, FileExplorerReadResponse, FileExplorerSearchEntryResponse, FileExplorerSearchResponse, FileExplorerTaskAcceptedResponse, FileExplorerUploadResponse };
+export type { FileExplorerBatchItemResponse, FileExplorerBatchMetadataItemResponse, FileExplorerBatchMetadataResponse, FileExplorerBatchResponse, FileExplorerBatchUploadItemResponse, FileExplorerBatchUploadResponse, FileExplorerEntryResponse, FileExplorerListResponse, FileExplorerMetadataResponse, FileExplorerMoveMutationResponse, FileExplorerPathMutationResponse, FileExplorerReadResponse, FileExplorerPreviewResponse, FileExplorerSearchEntryResponse, FileExplorerSearchResponse, FileExplorerTaskAcceptedResponse, FileExplorerUploadResponse };

@@ -1,6 +1,7 @@
 /* SoAI - Shared storage presentation preferences actions [frontend/assets/ts/core/storage/service/presentationpreferences/actions.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isNotificationVolume } from '@core/ui/sound/volume.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { dispatchCustomEvent, getBody, getDocumentElement } from '@core/environment/public.ts';
 import { ANIMATION_SPEED_ATTRIBUTE } from '@core/animations/speed.ts';
@@ -14,9 +15,11 @@ import { trimHexColorOrNull } from '@core/theme/hexColor.ts';
 import { applySurfaceColor, normalizeSurfaceColorPreference } from '@core/theme/surfaceColor.ts';
 import type { JsonValue, JsonObject } from '@core/types/jsonValues.ts';
 import { isNumber, isObject, isString } from '@core/typeGuards.ts';
+import { applyGlassMode } from '@core/storage/service/presentationpreferences/domEffects.ts';
 import { createChatPresentationPreferenceActions } from '@core/storage/service/presentationpreferences/chatActions.ts';
 import { CHANGED_EVENTS } from '@core/storage/service/constants.ts';
 import { applyInterfaceScaleAttribute, dispatchInterfaceScaleChanged, isInterfaceScalePercent } from '@core/layout/interfaceScale.ts';
+import { applyInterfaceFontAttribute, type InterfaceFontId } from '@core/theme/interfaceFont.ts';
 
 const dispatch = (name: string, detail?: JsonObject): void => {
     dispatchCustomEvent(name, detail ?? null);
@@ -27,6 +30,7 @@ const createPresentationPreferenceActions = (
 ): {
     setTerminalPreferences: (patch: JsonValue | null | undefined) => void;
     setTerminalTextZoom: (zoom: number) => void;
+    setNotificationVolume: (volume: number) => void;
     setNotificationDuration: (duration: number) => void;
     setCodeRecognitionEnabled: (enabled: boolean) => void;
     setReduceMotions: (enabled: boolean) => void;
@@ -35,15 +39,16 @@ const createPresentationPreferenceActions = (
     setHeaderAutoHide: (enabled: boolean) => void;
     setShowScrollToTopButton: (enabled: boolean) => void;
     setGlassEnabled: (enabled: boolean) => void;
+    setTransparencyEnabled: (enabled: boolean) => void;
     setPageAnimation: (value: string) => void;
     setModalAnimation: (value: string) => void;
     setNotificationAnimation: (value: string) => void;
     setAnimationSpeed: (value: string) => void;
     setInterfaceScale: (value: number) => void;
+    setInterfaceFont: (value: InterfaceFontId) => void;
     setSoundEffects: (enabled: boolean) => void;
     setLiveStatusOverlayEnabled: (enabled: boolean) => void;
     setModalState: (modalId: string, patch: ModalState) => void;
-    clearModalState: (modalId: string) => void;
     clearAllModalStates: () => void;
     setWallpaperOverlay: (value: number) => void;
     setSolidBackground: (color: string | null) => void;
@@ -139,11 +144,18 @@ const createPresentationPreferenceActions = (
     };
 
     const setGlassEnabled = (enabled: boolean): void => {
-        const normalized = enabled !== false;
-        state.cache.ui.glassEnabled = normalized;
+        state.cache.ui.glassEnabled = enabled !== false;
         terminateHandledPromise(core.queuePersist('ui'));
-        core.setGlassDisabled(!normalized);
-        dispatch('soai:glass:changed', { enabled: normalized });
+        dispatch('soai:glass:changed', { enabled: applyGlassMode(state.cache.ui, core) });
+    };
+
+    const setTransparencyEnabled = (enabled: boolean): void => {
+        const normalized = enabled !== false;
+        state.cache.ui.transparencyEnabled = normalized;
+        terminateHandledPromise(core.queuePersist('ui'));
+        applyGlassMode(state.cache.ui, core);
+        core.setDocumentModeClass('transparency-disabled', !normalized);
+        dispatch('soai:transparency:changed', { enabled: normalized });
     };
 
     const setPageAnimation = (value: string): void => {
@@ -201,6 +213,16 @@ const createPresentationPreferenceActions = (
         }
     };
 
+    const setInterfaceFont = (value: InterfaceFontId): void => {
+        if (applyInterfaceFontAttribute(getDocumentElement(), value, core.setAttr)) {
+            dispatchInterfaceScaleChanged(state.cache.ui.interfaceScale);
+        }
+        if (state.cache.ui.interfaceFont !== value) {
+            state.cache.ui.interfaceFont = value;
+            terminateHandledPromise(core.queuePersist('ui'));
+        }
+    };
+
     const setSoundEffects = (enabled: boolean): void => {
         state.cache.ui.soundEffects = !!enabled;
         terminateHandledPromise(core.queuePersist('ui'));
@@ -232,13 +254,6 @@ const createPresentationPreferenceActions = (
         const existingState = normalizeModalState(state.cache.ui.modalStates[trimmed]) ?? {};
         state.cache.ui.modalStates[trimmed] = { ...existingState, ...core.clone(patch) };
         terminateHandledPromise(core.queuePersist('ui'));
-    };
-
-    const clearModalState = (modalId: string): void => {
-        if (modalId && state.cache.ui.modalStates) {
-            delete state.cache.ui.modalStates[modalId];
-            terminateHandledPromise(core.queuePersist('ui'));
-        }
     };
 
     const setWallpaperOverlay = (value: number): void => {
@@ -278,6 +293,12 @@ const createPresentationPreferenceActions = (
     return {
         setTerminalPreferences,
         setTerminalTextZoom,
+        setNotificationVolume: (volume: number): void => {
+            if (!isNotificationVolume(volume)) throw new TypeError('Invalid notification volume');
+            if (state.cache.ui.notificationVolume === volume) return;
+            state.cache.ui.notificationVolume = volume;
+            terminateHandledPromise(core.queuePersist('ui'));
+        },
         setNotificationDuration,
         setCodeRecognitionEnabled,
         setReduceMotions,
@@ -286,15 +307,16 @@ const createPresentationPreferenceActions = (
         setHeaderAutoHide,
         setShowScrollToTopButton,
         setGlassEnabled,
+        setTransparencyEnabled,
         setPageAnimation,
         setModalAnimation,
         setNotificationAnimation,
         setAnimationSpeed,
         setInterfaceScale,
+        setInterfaceFont,
         setSoundEffects,
         setLiveStatusOverlayEnabled,
         setModalState,
-        clearModalState,
         clearAllModalStates,
         setWallpaperOverlay,
         setSolidBackground,

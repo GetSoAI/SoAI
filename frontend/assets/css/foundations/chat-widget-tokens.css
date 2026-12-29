@@ -1,0 +1,52 @@
+/* SoAI - Responsive chat activity widget sizing tokens [frontend/assets/css/foundations/chat-widget-tokens.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer foundations {
+    :root {
+        --chat-widget-size: 720px;
+        --chat-widget-block-size: 480px;
+        --chat-widget-min-block-size: 272px;
+        --chat-widget-line-height: 1.3;
+        --chat-widget-line-height-compact: 1.15;
+        --chat-widget-unit: min(1.1px, calc(100cqi / 418));
+        --chat-widget-text: max(12px, calc(15 * var(--chat-widget-unit)));
+        --chat-widget-text-small: max(11px, calc(13 * var(--chat-widget-unit)));
+        --chat-widget-text-caption: max(11px, calc(12 * var(--chat-widget-unit)));
+        --chat-widget-text-meta: max(10px, calc(11 * var(--chat-widget-unit)));
+        --chat-widget-text-heading: max(14px, calc(17 * var(--chat-widget-unit)));
+        --chat-widget-text-headline: calc(21 * var(--chat-widget-unit));
+        --chat-widget-gap-xs: calc(2 * var(--chat-widget-unit));
+        --chat-widget-gap-sm: calc(3 * var(--chat-widget-unit));
+        --chat-widget-gap: calc(7 * var(--chat-widget-unit));
+        --chat-widget-gap-md: calc(5 * var(--chat-widget-unit));
+        --chat-widget-gap-lg: calc(10 * var(--chat-widget-unit));
+        --chat-widget-padding: calc(16 * var(--chat-widget-unit));
+        --chat-widget-indent: calc(30 * var(--chat-widget-unit));
+        --chat-widget-title-icon-box: calc(32 * var(--chat-widget-unit));
+        --chat-widget-icon: calc(16 * var(--chat-widget-unit));
+        --chat-widget-icon-title-weather: calc(20 * var(--chat-widget-unit));
+        --chat-widget-icon-action: calc(13 * var(--chat-widget-unit));
+        --chat-widget-icon-placeholder: calc(26 * var(--chat-widget-unit));
+        --chat-widget-temperature: calc(54 * var(--chat-widget-unit));
+        --chat-widget-temperature-wide: calc(60 * var(--chat-widget-unit));
+        --chat-widget-temperature-hero: calc(76 * var(--chat-widget-unit));
+        --chat-widget-icon-weather: calc(60 * var(--chat-widget-unit));
+        --chat-widget-icon-weather-wide: calc(74 * var(--chat-widget-unit));
+        --chat-widget-icon-weather-hero: calc(94 * var(--chat-widget-unit));
+        --chat-widget-icon-forecast: calc(26 * var(--chat-widget-unit));
+        --chat-widget-forecast-marker-radius: calc(var(--border-radius-inset) - var(--chat-widget-gap-sm));
+        --chat-widget-meter-track: calc(2.5 * var(--chat-widget-unit));
+        --chat-widget-meter-thumb: calc(7 * var(--chat-widget-unit));
+        --chat-widget-chart-block-size: calc(58 * var(--chat-widget-unit));
+        --chat-widget-chart-axis: max(14px, calc(17 * var(--chat-widget-unit)));
+        --chat-widget-chart-line: calc(1.2 * var(--chat-widget-unit));
+        --chat-widget-chart-marker: calc(6 * var(--chat-widget-unit));
+        --chat-widget-chart-marker-active: calc(9 * var(--chat-widget-unit));
+        --chat-widget-chart-bar: calc(7 * var(--chat-widget-unit));
+        --chat-widget-chart-reading: calc(250 * var(--chat-widget-unit));
+        --chat-widget-plan-marker: calc(20 * var(--chat-widget-unit));
+        --chat-widget-plan-bullet: calc(5 * var(--chat-widget-unit));
+        --chat-widget-scroll-fade: calc(22 * var(--chat-widget-unit));
+        --chat-widget-logo: calc(14 * var(--chat-widget-unit));
+    }
+}

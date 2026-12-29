@@ -26,10 +26,6 @@ const readPort = (value: JsonValue | undefined, field: string): number => {
     return value;
 };
 
-const isRuntimeEndpointReachableStatus = (value: JsonValue | undefined): boolean => {
-    return isString(value) && (value.toLowerCase() === 'ok' || value.toLowerCase() === 'degraded');
-};
-
 const decodeRuntimeEndpointPayload = (value: JsonValue): RuntimeEndpointPayload => {
     if (!isObject(value)) {
         throw new Error('Runtime endpoint payload must be an object');
@@ -97,5 +93,5 @@ const decodeRuntimeEndpointHealthPayload = (value: JsonValue): RuntimeEndpointPa
     };
 };
 
-export { decodeRuntimeEndpointHealthPayload, decodeRuntimeEndpointPayload, isRuntimeEndpointReachableStatus };
+export { decodeRuntimeEndpointHealthPayload, decodeRuntimeEndpointPayload };
 export type { RuntimeEndpointPayload };

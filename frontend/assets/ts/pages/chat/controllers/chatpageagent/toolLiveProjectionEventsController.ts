@@ -167,7 +167,9 @@ const resolveLiveProjectionMessage = (host: ChatPageAgentHost, payload: ToolCall
     if (!conversation) {
         return null;
     }
-    return findAssistantMessageByTimestamp(conversation.messages, payload.assistantAtMs);
+    const message = findAssistantMessageByTimestamp(conversation.messages, payload.assistantAtMs);
+    if (payload.tool.toolName === 'wait' && (message?.assistantTurnAtMs !== payload.assistantTurnAtMs || message.modelVariantIndex !== payload.modelVariantIndex)) return null;
+    return message;
 };
 
 const queueMissingLiveProjectionTarget = (options: ToolCallLiveProjectionApplyOptions | undefined, payload: ToolCallLiveUpdatedPayload, value: ToolCallLiveUpdatedEvent): ToolCallLiveProjectionApplyResult => {
@@ -191,11 +193,17 @@ const applyToolCallLiveProjectionEvent = async (host: ChatPageAgentHost, value: 
     }
     const existing = findToolProjectionByCallId(message, payload.callId);
     const previousSequence = existing?.lastLiveSequence;
+    const runningWait = payload.tool.toolName === 'wait' && payload.tool.status === 'running';
+    if (runningWait && previousSequence !== undefined && previousSequence >= payload.liveSequence) return 'none';
     const hasSequenceGap = previousSequence === undefined ? payload.liveSequence > 0 : payload.liveSequence !== previousSequence + 1;
     let changed = false;
     if (hasSequenceGap) {
         payload.tool.syncStatus = 'out_of_sync';
         changed = upsertLiveToolCallProjection(message, payload.tool);
+        if (runningWait && changed && host.conversation.getCurrentConversationId() === payload.convId && host.conversation.isChatStreamingConversation(payload.convId)) {
+            host.rendering.messages.invalidateMessageProjectionCache(message);
+            host.rendering.scheduleStreamingTimelineRender(payload.convId, message);
+        }
         const resynced = await requestProjectionResyncNoncritical(payload);
         if (options?.isDisposed()) {
             return 'none';
@@ -207,7 +215,8 @@ const applyToolCallLiveProjectionEvent = async (host: ChatPageAgentHost, value: 
         if (resynced !== null) {
             resynced.syncStatus = 'in_sync';
             const current = findToolProjectionByCallId(message, payload.callId);
-            if ((current === null || !hasProjectionCaughtUpToTool(current, resynced)) && canApplyToolCallProjectionWithoutSequenceGap(message, resynced)) {
+            const confirmsCurrentWait = runningWait && current?.syncStatus === 'out_of_sync' && current.status === 'running' && current.lastLiveSequence === resynced.lastLiveSequence && current.liveRevision === resynced.liveRevision;
+            if ((current === null || confirmsCurrentWait || !hasProjectionCaughtUpToTool(current, resynced)) && canApplyToolCallProjectionWithoutSequenceGap(message, resynced)) {
                 changed = upsertLiveToolCallProjection(message, resynced) || changed;
             }
         }

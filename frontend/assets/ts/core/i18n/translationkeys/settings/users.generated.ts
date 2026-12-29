@@ -4,7 +4,6 @@
 export type SettingsUsersTranslationKey =
     | 'settings.users.addUserButton'
     | 'settings.users.addUserModal.invalidUsername'
-    | 'settings.users.addUserModal.noRegularUser'
     | 'settings.users.addUserModal.passwordPrompt'
     | 'settings.users.addUserModal.roleMessage'
     | 'settings.users.addUserModal.roleTitle'

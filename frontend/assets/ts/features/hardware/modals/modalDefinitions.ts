@@ -110,7 +110,8 @@ const createSoAIBenchRunModalElement = (): HTMLElement => {
     const newBenchmarkButton = renderModalFooterActionButton({ text: newBenchmarkText, ariaLabel: i18n.t('hardware.modals.soaibenchRun.ariaLabels.newBenchmark'), variant: 'accent', action: HARDWARE_SOAIBENCH_RUN_NEW_ACTION });
     const body = renderModalBody(uiHtml`<div class="hardware-soaibench-run-body"><div id="${modalUiId(modalId, 'toolbar')}" class="hardware-soaibench-run-toolbar u-hidden" data-presence>${newBenchmarkButton}</div><div id="${modalUiId(modalId, 'composer')}" class="hardware-soaibench-composer u-hidden"></div><div id="${modalUiId(modalId, 'runs')}" class="hardware-soaibench-run-list"></div></div>`);
     const footer = renderSplitModalFooter({
-        left: renderModalFooterCloseButton({ modalId, id: modalUiId(modalId, 'close'), text: i18n.t('hardware.modals.soaibenchRun.close'), ariaLabel: closeAriaLabel })
+        left: renderModalFooterCloseButton({ modalId, id: modalUiId(modalId, 'close'), text: i18n.t('hardware.modals.soaibenchRun.close'), ariaLabel: closeAriaLabel }),
+        right: uiHtml`<div id="${modalUiId(modalId, 'composer-actions')}" class="hardware-soaibench-run-actions u-hidden" data-presence></div><div id="${modalUiId(modalId, 'result-actions')}" class="u-hidden" data-presence></div>`
     });
     return createModalElement({
         id: modalId,

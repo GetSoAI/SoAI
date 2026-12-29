@@ -1,7 +1,6 @@
 /* SoAI - Chat page tool approval actions [frontend/assets/ts/pages/chat/controllers/actionhandlers/toolapproval/actions.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { createActionIdSet } from '@core/dom/actions/actionIdGuard.ts';
 import { CHAT_ACTIONS } from '@features/chat/public.ts';
 import { createResolvedNamedTaskActionHandler, type TaskActionResolutionHost } from '@pages/chat/controllers/actionhandlers/taskActionResolutionController.ts';
 import type { ChatComposerActionPort } from '@pages/chat/controllers/actionhandlers/core/contracts.ts';
@@ -18,10 +17,6 @@ const createToolApprovalResolutionAction = (host: ChatToolApprovalActionHandlers
     });
 };
 
-const chatToolApprovalActionIds = createActionIdSet(CHAT_ACTIONS.TOOL_APPROVAL_APPROVE, CHAT_ACTIONS.TOOL_APPROVAL_DENY);
-
-const isChatToolApprovalActionId = chatToolApprovalActionIds.guard;
-
 const createChatToolApprovalActionHandlers = (host: ChatToolApprovalActionHandlersHost): Record<ChatToolApprovalActionId, ChatActionHandler> => {
     const approveAction = createToolApprovalResolutionAction(host, 'chat:toolApprovalApprove', 'approve');
     const denyAction = createToolApprovalResolutionAction(host, 'chat:toolApprovalDeny', 'deny');
@@ -31,4 +26,4 @@ const createChatToolApprovalActionHandlers = (host: ChatToolApprovalActionHandle
     };
 };
 
-export { createChatToolApprovalActionHandlers, isChatToolApprovalActionId };
+export { createChatToolApprovalActionHandlers };

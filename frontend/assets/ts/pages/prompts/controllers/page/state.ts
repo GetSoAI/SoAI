@@ -8,7 +8,6 @@ import type { StoreItemRecord } from '@core/CollectionsStore.ts';
 import { isPlainObject } from '@core/typeGuards.ts';
 import { buildPromptDownloadText, normalizePromptRecord, type PromptRecord } from '@features/prompts/public.ts';
 import type { ColorToolkitInterface } from '@pages/prompts/contracts/contracts.ts';
-import { formatRelativeTime } from '@pages/prompts/mappers/mappers.ts';
 import { PromptDataAdapter } from '@pages/prompts/services/service.ts';
 import type { PromptsRuntimeOperations, PromptsRuntimeOwners } from '@pages/prompts/controllers/page/contracts.ts';
 import type { PromptsPageSession } from '@pages/prompts/controllers/page/PromptsPageSession.ts';
@@ -72,8 +71,6 @@ const buildPromptDownloadEntry = (prompt: PromptRecord): string => buildPromptDo
 
 const buildSelectionDownloadFilename = (host: PromptsPageStateHost): string => ensureDataAdapter(host).buildSelectionDownloadFilename();
 
-const formatDate = (timestamp: number): string => formatRelativeTime(timestamp);
-
 const upsertPromptRecord = (host: PromptsPageStateHost, record: PromptRecord | null): PromptRecord | null => {
     if (!record || !host.owners.collections.runtime) {
         return null;
@@ -83,5 +80,5 @@ const upsertPromptRecord = (host: PromptsPageStateHost, record: PromptRecord | n
     return host.operations.findPromptById(normalized.id) ?? normalized;
 };
 
-export { buildPromptDownloadEntry, buildSelectionDownloadFilename, ensureDataAdapter, ensureDataAdapterReady, formatDate, normalizeCollectionPrompt, normalizeCollectionPromptId, toPromptResourceItem, upsertPromptRecord };
+export { buildPromptDownloadEntry, buildSelectionDownloadFilename, ensureDataAdapter, ensureDataAdapterReady, normalizeCollectionPrompt, normalizeCollectionPromptId, toPromptResourceItem, upsertPromptRecord };
 export type { PromptsPageStateHost };

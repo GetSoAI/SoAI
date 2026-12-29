@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import signal
 import sys
 from dataclasses import dataclass
@@ -13,11 +14,13 @@ import psutil
 
 from core.errors.exception_logging import log_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.platform.os import is_linux
 from core.runtime.process_descendants import list_process_descendants
 from core.runtime.process_identity_signals import (
     process_identity_matches,
     send_signal_to_process_matching_identity_blocking,
 )
+from core.system.process_birth import read_linux_zombie_parent_pid
 
 if TYPE_CHECKING:
     from core.logging.protocols import LoggerProtocol
@@ -26,6 +29,7 @@ __all__ = (
     "ProcessTreeKillResult",
     "force_kill_process_tree_matching_identity",
     "force_kill_process_tree_matching_identity_blocking",
+    "is_verified_unreaped_exit",
 )
 
 OPERATION_CORE_RUNTIME_PROCESS_IDENTITY_KILL = (
@@ -38,6 +42,21 @@ class ProcessTreeKillResult:
     success: bool
     process_not_found: bool
     identity_mismatched: bool
+
+
+def is_verified_unreaped_exit(pid: int, expected_create_time_ms: int) -> bool:
+    if not is_linux():
+        return False
+    try:
+        process = psutil.Process(pid)
+        if not process_identity_matches(process, expected_create_time_ms):
+            return False
+        parent_pid = read_linux_zombie_parent_pid(pid)
+        if parent_pid is None or parent_pid <= 0 or parent_pid == os.getpid():
+            return False
+        return process_identity_matches(psutil.Process(pid), expected_create_time_ms)
+    except (OSError, psutil.Error):
+        return False
 
 
 def _kill_identity_checked_process(process: psutil.Process, expected_create_time_ms: int) -> bool:
@@ -56,6 +75,8 @@ def force_kill_process_tree_matching_identity_blocking(
     expected_create_time_ms: int,
     name_for_logging: str,
     logger: LoggerProtocol,
+    *,
+    allow_unreaped_exit: bool = False,
 ) -> ProcessTreeKillResult:
     if pid <= 0:
         return ProcessTreeKillResult(
@@ -107,6 +128,14 @@ def force_kill_process_tree_matching_identity_blocking(
                 identity_mismatched=False,
             )
         _, remaining_processes = psutil.wait_procs(killed_processes, timeout=3.0)
+        if remaining_processes and allow_unreaped_exit and is_linux():
+            expected_times = {child.pid: created for child, created in children}
+            expected_times[pid] = expected_create_time_ms
+            remaining_processes = [
+                member
+                for member in remaining_processes
+                if not is_verified_unreaped_exit(member.pid, expected_times[member.pid])
+            ]
         if remaining_processes:
             logger.error(
                 "Identity-verified process cleanup for '%s' left %s processes running.",
@@ -187,6 +216,8 @@ async def force_kill_process_tree_matching_identity(
     expected_create_time_ms: int,
     name_for_logging: str,
     logger: LoggerProtocol,
+    *,
+    allow_unreaped_exit: bool = False,
 ) -> ProcessTreeKillResult:
     if not pid:
         logger.warning("Cannot force-kill '%s': Invalid PID (None or 0).", name_for_logging)
@@ -201,4 +232,5 @@ async def force_kill_process_tree_matching_identity(
         expected_create_time_ms,
         name_for_logging,
         logger,
+        allow_unreaped_exit=allow_unreaped_exit,
     )

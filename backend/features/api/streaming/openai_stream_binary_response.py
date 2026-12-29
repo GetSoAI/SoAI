@@ -9,6 +9,7 @@ from starlette.responses import Response, StreamingResponse
 
 from core.events.types_files import FileContentQuery
 from core.events.types_models_requests import TextToSpeechRequestReceived
+from core.openai.tts_media_types import resolve_observed_tts_media_type
 from core.runtime.request_context import RequestContext
 from features.api.openai.openai_error_responses import (
     build_openai_error_json_response_for_soai_payload,
@@ -46,12 +47,19 @@ async def build_binary_streaming_response(
     stream_format: str | None,
     resolved_model_id: str | None,
 ) -> Response:
+    normalized_stream_format = (stream_format or "").strip().lower()
+    speech_request = request_event_class is TextToSpeechRequestReceived
     stream_dependencies = build_stream_dependencies(api_context.dependencies)
     stream_preparation = await prepare_binary_stream_payload(
         reply_queue=reply_queue,
         stream_dependencies=stream_dependencies,
         context=context,
         trace_id=trace_id,
+        minimum_prefix_bytes=(
+            4
+            if speech_request and media_type == "audio/opus" and normalized_stream_format != "sse"
+            else 0
+        ),
     )
     if stream_preparation.stream is None:
         if stream_preparation.public_error is not None:
@@ -72,8 +80,7 @@ async def build_binary_streaming_response(
             headers=None,
         )
 
-    normalized_stream_format = (stream_format or "").strip().lower()
-    if normalized_stream_format == "sse" and request_event_class is TextToSpeechRequestReceived:
+    if normalized_stream_format == "sse" and speech_request:
         additional_headers = build_task_operation_headers(task_id=task_id, operation_id=None)
         if resolved_model_id is not None:
             additional_headers["X-SoAI-Resolved-Model"] = resolved_model_id
@@ -81,6 +88,8 @@ async def build_binary_streaming_response(
             stream_sse_audio_chunks(stream_preparation.stream, trace_id or "no-trace"),
             additional_headers=additional_headers,
         )
+    if speech_request:
+        media_type = resolve_observed_tts_media_type(media_type, stream_preparation.first_chunk)
     response = StreamingResponse(stream_preparation.stream, media_type=media_type)
     apply_task_id_header(response, task_id)
     if resolved_model_id is not None:

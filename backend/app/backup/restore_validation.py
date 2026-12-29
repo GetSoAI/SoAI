@@ -18,8 +18,11 @@ from app.backup.restore_destinations import (
     resolve_restore_destination,
 )
 from app.backup.restore_manifest import load_manifest_for_backup
+from app.backup.sqlite_backup_source import get_sqlite_source_physical_size_bytes
 from app.backup.validated_manifest_entries import build_validated_manifest_entries
 from core.backup.manifest import validate_backup_id
+from core.backup.paths import get_backup_relative_database_path
+from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import NotFoundError, SecurityError, StateError, ValidationError
@@ -56,6 +59,8 @@ class ValidatedRestoreContext:
     manifest: JSONDict
     restore_required_bytes: int
     snapshot_required_bytes: int
+    database_required_bytes: int
+    write_required_bytes_by_path: dict[str, int]
     operations_lock: BaseFileLock
 
 
@@ -66,6 +71,8 @@ class RestorePreflightContext:
     manifest: JSONDict
     restore_required_bytes: int
     snapshot_required_bytes: int
+    database_required_bytes: int
+    write_required_bytes_by_path: dict[str, int]
 
 
 async def prepare_restore_preflight(
@@ -91,12 +98,29 @@ async def prepare_restore_preflight(
     restore_destinations = build_restore_destinations(config, files)
     snapshot_required_bytes = 0
     restore_required_bytes = 0
+    database_required_bytes = 0
+    write_required_bytes_by_path: dict[str, int] = {}
     for entry in validated_entries:
-        restore_required_bytes += entry.size_bytes
         destination_path = resolve_restore_destination(
             entry.rel_path,
             restore_destinations=restore_destinations,
         )
+        if entry.rel_path == get_backup_relative_database_path():
+            live_database_bytes = await run_joined_thread_call(
+                get_sqlite_source_physical_size_bytes,
+                destination_path,
+                task_name="backup-restore-preflight-database-size",
+            )
+            snapshot_required_bytes += live_database_bytes
+            database_required_bytes = (
+                2 * entry.size_bytes
+                + live_database_bytes
+                + max(0, entry.size_bytes - live_database_bytes)
+            )
+            write_required_bytes_by_path[destination_path] = database_required_bytes
+            continue
+        restore_required_bytes += entry.size_bytes
+        write_required_bytes_by_path[destination_path] = entry.size_bytes
         if not await async_path_exists(destination_path):
             continue
         destination_size = await get_path_size(destination_path)
@@ -111,6 +135,8 @@ async def prepare_restore_preflight(
         manifest=manifest,
         restore_required_bytes=restore_required_bytes,
         snapshot_required_bytes=snapshot_required_bytes,
+        database_required_bytes=database_required_bytes,
+        write_required_bytes_by_path=write_required_bytes_by_path,
     )
 
 
@@ -169,5 +195,7 @@ async def validate_and_prepare_restore(
         manifest=preflight.manifest,
         restore_required_bytes=preflight.restore_required_bytes,
         snapshot_required_bytes=preflight.snapshot_required_bytes,
+        database_required_bytes=preflight.database_required_bytes,
+        write_required_bytes_by_path=preflight.write_required_bytes_by_path,
         operations_lock=operations_lock,
     )

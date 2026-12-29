@@ -20,7 +20,9 @@ else:
 
 __all__ = (
     "is_json_dict",
+    "is_json_dict_candidate",
     "is_json_list",
+    "is_json_mapping_candidate",
     "is_json_value",
     "is_str_list",
 )
@@ -28,11 +30,11 @@ __all__ = (
 
 def is_json_value[T](value: T, _value_type: type[T] | None = None) -> TypeGuard[JSONValue]:
     _ = _value_type
-    if value is None or isinstance(value, str | int | bool):
+    if value is None or isinstance(value, str | int):
         return True
     if isinstance(value, float):
         return math.isfinite(value)
-    if _is_mapping_candidate(value):
+    if is_json_mapping_candidate(value):
         return all(isinstance(key, str) and is_json_value(item) for key, item in value.items())
     if _is_list_candidate(value):
         return all(is_json_value(item) for item in value)
@@ -41,7 +43,7 @@ def is_json_value[T](value: T, _value_type: type[T] | None = None) -> TypeGuard[
 
 def is_json_dict[T](value: T, _value_type: type[T] | None = None) -> TypeGuard[JSONDict]:
     _ = _value_type
-    if not _is_dict_candidate(value):
+    if not is_json_dict_candidate(value):
         return False
     return all(isinstance(key, str) and is_json_value(item) for key, item in value.items())
 
@@ -60,7 +62,7 @@ def is_str_list[T](value: T, _value_type: type[T] | None = None) -> TypeGuard[li
     return all(isinstance(item, str) for item in value)
 
 
-def _is_mapping_candidate[T](
+def is_json_mapping_candidate[T](
     value: T,
     _value_type: type[T] | None = None,
 ) -> TypeGuard[Mapping[Hashable, JSONValue]]:
@@ -68,7 +70,7 @@ def _is_mapping_candidate[T](
     return isinstance(value, Mapping)
 
 
-def _is_dict_candidate[T](
+def is_json_dict_candidate[T](
     value: T,
     _value_type: type[T] | None = None,
 ) -> TypeGuard[dict[Hashable, JSONValue]]:

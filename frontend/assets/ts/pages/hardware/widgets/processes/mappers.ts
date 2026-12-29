@@ -40,14 +40,6 @@ const readFiniteProcessNumber = (value: JsonValue | null | undefined): number | 
     return isFiniteNumber(value) && value >= 0 ? value : null;
 };
 
-const buildProcessTableCacheKey = (processes: readonly ProcessDisplayRow[], sortColumn: ProcessSortColumn, sortDirection: SortDirection): string => {
-    let cacheKey = '';
-    for (const processRow of processes) {
-        cacheKey += `${processRow.pid}|${processRow.cpu}|${processRow.mem}|${processRow.swap}|${processRow.swapKnown ? 1 : 0}|${processRow.user}|${processRow.name}|${processRow.time};`;
-    }
-    return `${cacheKey}::${sortColumn}:${sortDirection}`;
-};
-
 const selectTopCpuProcess = (processes: readonly ProcessDisplayRow[]): ProcessDisplayRow | null => {
     let topCpuProcess: ProcessDisplayRow | null = null;
     for (const processRow of processes) {
@@ -77,4 +69,4 @@ const sortProcessRows = (processes: readonly ProcessDisplayRow[], column: Proces
     });
 };
 
-export { buildProcessTableCacheKey, normalizeProcessRecord, resolveProcessDisplayName, selectTopCpuProcess, sortProcessRows };
+export { normalizeProcessRecord, resolveProcessDisplayName, selectTopCpuProcess, sortProcessRows };

@@ -1,4 +1,4 @@
-"""SoAI - Finite ADL shared-memory sensor acquisition [backend/hardware/vendors/amd/adl_pmlog.py]"""
+"""SoAI - Finite ADL shared-memory and snapshot sensor acquisition [backend/hardware/vendors/amd/adl_pmlog.py]"""
 # SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from core.errors.exceptions import StateError, ValidationError
 from core.logging.trace import get_logger
 from core.timing.epoch import epoch_ms
 from core.types.json import JSONDict
-from hardware.vendors.amd.adl_abi import AdlAdapterObservation
+from hardware.vendors.amd.adl_observations import AdlAdapterObservation
 from hardware.vendors.amd.adl_pmlog_abi import AdlPMLogLease, AdlPMLogOutput
 from hardware.vendors.amd.adl_session import AdlSession
 
@@ -92,16 +92,14 @@ def read_adl_pmlog(session: AdlSession, adapter: AdlAdapterObservation) -> JSOND
     library = session.library
     try:
         _bind_pmlog(library)
-    except AttributeError as exception:
-        raise StateError(
-            "ADL supported sensor exports are unavailable.",
-            details={"reason_code": "sensor_export_unavailable"},
-            cause=exception,
-        ) from exception
+    except AttributeError:
+        return _read_snapshot(session, adapter)
     supported = ctypes.c_int32()
     status = library.ADL2_Overdrive8_PMLog_ShareMemory_Support(
         session.context, adapter.adapter_index, ctypes.byref(supported), 0
     )
+    if status == -8 or (status == 0 and supported.value == 0):
+        return _read_snapshot(session, adapter)
     if status != 0 or supported.value != 1:
         raise StateError(
             "ADL shared sensor acquisition is unsupported.",
@@ -197,6 +195,33 @@ def read_adl_pmlog(session: AdlSession, adapter: AdlAdapterObservation) -> JSOND
         )
     finally:
         _release_pmlog(session, lease)
+
+
+def _read_snapshot(session: AdlSession, adapter: AdlAdapterObservation) -> JSONDict:
+    try:
+        query = session.library.ADL2_New_QueryPMLogData_Get
+    except AttributeError as exception:
+        raise StateError(
+            "ADL snapshot sensor export is unavailable.",
+            details={"reason_code": "sensor_export_unavailable"},
+            cause=exception,
+        ) from exception
+    query.argtypes = [ctypes.c_void_p, ctypes.c_int32, ctypes.POINTER(AdlPMLogOutput)]
+    query.restype = ctypes.c_int32
+    output = AdlPMLogOutput(size=ctypes.sizeof(AdlPMLogOutput))
+    status = query(session.context, adapter.adapter_index, ctypes.byref(output))
+    if status != 0:
+        raise StateError("ADL sensor snapshot failed.", details={"native_status": status})
+    if any(entry.supported not in (0, 1) for entry in output.sensors):
+        raise ValidationError("ADL sensor snapshot has a malformed support flag.")
+    supported = tuple(index for index, entry in enumerate(output.sensors) if entry.supported == 1)
+    metrics = _validated_sample(output, supported)
+    if not metrics:
+        raise StateError("ADL sensor snapshot contains no supported measurements.")
+    if adapter not in session.read_adapters():
+        raise StateError("ADL sensor physical relation changed.")
+    metrics["telemetry_observed_at_ms"] = epoch_ms()
+    return metrics
 
 
 def _validated_sample(output: AdlPMLogOutput, supported: tuple[int, ...]) -> JSONDict:

@@ -31,6 +31,7 @@ from core.logging.trace import get_logger
 from core.mutations.edition_composition import DurableMutationComposition
 from core.plugins.protocols_database import DatabasePluginsProtocol
 from core.runtime.soai_identifiers import create_system_id
+from core.state.protocols import SystemRestartRequesterProtocol
 from core.tasks.progress import await_background_task_shutdown
 from core.tasks.protocols import (
     TaskCancellationBinderProtocol,
@@ -51,10 +52,12 @@ __all__ = (
 
 LOGGER_NAME = "SoAI.app.background.mutation_command_supervisor"
 OPERATION = "mutation_command_supervisor.worker"
+MUTATION_WORKER_EXCEPTIONS: tuple[type[Exception], ...] = (SoAIError, *RECOVERABLE_EXCEPTIONS)
 
 
 @dataclass(frozen=True, slots=True)
 class MutationCommandSupervisorDependencies:
+    restart_requester: SystemRestartRequesterProtocol
     startup_ready_event: asyncio.Event
     database_tasks: DatabaseTasksProtocol
     database_plugins: DatabasePluginsProtocol
@@ -68,6 +71,7 @@ class MutationCommandSupervisorDependencies:
     def __post_init__(self) -> None:
         require_dependencies(
             owner="MutationCommandSupervisorDependencies",
+            restart_requester=self.restart_requester,
             startup_ready_event=self.startup_ready_event,
             database_tasks=self.database_tasks,
             database_plugins=self.database_plugins,
@@ -132,6 +136,7 @@ class MutationCommandSupervisor:
         )
         self._shutdown_event = asyncio.Event()
         self._dispatch_event = asyncio.Event()
+        self._refresh_install_reboot = True
         self._dispatch_lock = asyncio.Lock()
         self._workers: set[asyncio.Task[None]] = set()
         self._task: asyncio.Task[None] | None = None
@@ -194,15 +199,7 @@ class MutationCommandSupervisor:
                 heartbeat_interval_sec=self._heartbeat_interval_sec,
                 shutdown_event=self._shutdown_event,
             )
-        except SoAIError as exception:
-            log_exception(
-                get_logger(LOGGER_NAME),
-                exception,
-                message="Durable mutation worker failed; its lease remains recoverable.",
-                operation=OPERATION,
-                level="error",
-            )
-        except RECOVERABLE_EXCEPTIONS as exception:
+        except MUTATION_WORKER_EXCEPTIONS as exception:
             log_exception(
                 get_logger(LOGGER_NAME),
                 exception,
@@ -218,6 +215,10 @@ class MutationCommandSupervisor:
                 operation=OPERATION,
                 level="error",
             )
+        finally:
+            if claim.operation_type == "plugin_backend_install":
+                self._refresh_install_reboot = True
+                self._dispatch_event.set()
 
     async def dispatch_available(self) -> int:
         started = 0
@@ -240,6 +241,24 @@ class MutationCommandSupervisor:
         await self._deps.startup_ready_event.wait()
         while not self._shutdown_event.is_set():
             await self.dispatch_available()
+            if self._shutdown_event.is_set():
+                return
+            if self._refresh_install_reboot:
+                self._refresh_install_reboot = False
+                try:
+                    required = await self.recovery_health.installation_needs_reboot()
+                    await self._deps.restart_requester.set_backend_reboot_required(required)
+                except RECOVERABLE_EXCEPTIONS:
+                    self._refresh_install_reboot = True
+                    raise
+                except SoAIError as exception:
+                    log_exception(
+                        get_logger(LOGGER_NAME),
+                        exception,
+                        message="Unable to verify pending installation reboot requirements.",
+                        operation=OPERATION,
+                        level="warning",
+                    )
             try:
                 await asyncio.wait_for(
                     self._dispatch_event.wait(),

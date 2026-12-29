@@ -10,17 +10,16 @@ import { resetGpuSettings } from '@pages/hardware/controllers/gpucontrol/gpucont
 import { handleGpuBootToggle } from '@pages/hardware/controllers/gpucontrol/gpucontrolactions/payloads.ts';
 import { handleGpuApplyClick, handleGpuSlotClick } from '@pages/hardware/controllers/gpucontrol/gpucontrolactions/service.ts';
 import type { ControlContext } from '@pages/hardware/controllers/gpucontrol/gpucontrolactions/types.ts';
-import { GPU_CONTROL_TYPES, GPU_PREVIEW_KEY_MAP, GPU_SETTING_KEYS, GPU_SLIDER_CONFIG } from '@pages/hardware/controllers/gpucontrol/gpuControlConfig.ts';
-import { getSliderElements, getSliderSnapshot, markGpuStateHydrated, resetGpuUiControls, setSliderToAuto, setSliderToManual, updateSliderAutoState } from '@pages/hardware/controllers/gpucontrol/gpuControlDomControls.ts';
+import { GPU_CONTROL_TYPES } from '@pages/hardware/controllers/gpucontrol/gpuControlConfig.ts';
+import { getSliderElements, getSliderSnapshot, markGpuStateHydrated, setSliderToAuto, setSliderToManual, updateSliderAutoState } from '@pages/hardware/controllers/gpucontrol/gpuControlDomControls.ts';
 import { refreshGpuApplyState } from '@pages/hardware/controllers/gpucontrol/gpuControlApplyStateRefreshController.ts';
 import { resolveGpuPrimaryAction } from '@pages/hardware/controllers/gpucontrol/gpuControlPrimaryActionController.ts';
 import { validateGpuControlManagerDependencies } from '@pages/hardware/controllers/gpucontrol/gpuControlManagerValidationController.ts';
 import { buildGpuControlActionContext, buildGpuControlDomContext, buildGpuControlManagerViewContext } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/adapters.ts';
 import { buildGpuCapabilitiesLookup } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/gpuCapabilitiesDomain.ts';
 import type { GpuCapabilitiesByIndex, GpuCapabilitiesResource } from '@core/realtime/streammanager/resources/gpuCapabilitiesContracts.ts';
-import { clearGpuControlsPanel, syncGpuControlsPanelVisibility } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/dom.ts';
+import { clearGpuControlsPanel, syncGpuControlsLoading, syncGpuControlsPanelVisibility } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/dom.ts';
 import { computeApplyCapability } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/effects.ts';
-import { hasAnyActionableGpuControls } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/guards.ts';
 import type { GpuControlManagerViewContext } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/internalContracts.ts';
 import { markGpuSettingsEdited } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/gpuControlLifecycleManager.ts';
 import { parseSavedSettingsState } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/mappers.ts';
@@ -28,14 +27,13 @@ import { buildGpuCapabilitiesRenderSignature, buildGpuSlotsRenderSignature } fro
 import { cancelAllGpuSaveModes, findFirstPendingGpuIndex, hasActiveGpuSaveMode, hasUnsavedGpuChanges, setGpuSaveMode } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/state.ts';
 import { syncGpuControlSoAIBenchUi } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/soaibenchPatchController.ts';
 import { renderGpuControls } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/view.ts';
-import { createDefaultGpuUiState, GpuControlUiStateStore, isCurrentGpuControlState } from '@pages/hardware/controllers/gpucontrol/gpuControlState.ts';
+import { GpuControlUiStateStore, isCurrentGpuControlState } from '@pages/hardware/controllers/gpucontrol/gpuControlState.ts';
 import { normalizeGpuControlTelemetryMap, updateGpuControlTelemetryLabels, type GpuControlTelemetry } from '@pages/hardware/controllers/gpucontrol/gpuControlTelemetryController.ts';
 import { getSlotEntryByIndex, syncAllGpuUiStates } from '@pages/hardware/controllers/gpucontrol/gpuControlSync.ts';
 import type { ConstructorOptions, GpuControlManagerDependencies, GpuSavedSettingsState, GpuSlotEntry, GpuSnapshot, GpuUiState, SecurityService } from '@pages/hardware/controllers/gpucontrol/gpuControlTypes.ts';
 import { GpuSoAIBenchController } from '@pages/hardware/controllers/gpucontrol/soaibench/GpuSoAIBenchController.ts';
 import { isCertifiedSoAIBenchRunLocked } from '@pages/hardware/controllers/gpucontrol/soaibench/soaibenchRenderController.ts';
 import { resolveGpuDisplayIndex } from '@pages/hardware/controllers/gpucontrol/gpuDisplayLabelManager.ts';
-import { renderGpuResourceStatus } from '@pages/hardware/rendering/gpuResourceStatusWidget.ts';
 import type { HardwareGpuResourceState } from '@pages/hardware/controllers/realtime/gpuResourceState.ts';
 import { HARDWARE_GPU_CAPABILITIES, HARDWARE_GPU_SLOTS } from '@core/realtime/streammanager/resources/ids.ts';
 import { discardGpuValueEdit, hasInvalidGpuValueEdits } from '@pages/hardware/controllers/gpucontrol/gpuControlValueEditorController.ts';
@@ -62,9 +60,6 @@ class GpuControlManager {
             ensureUiState: (index: string | number) => this.#uiStateStore.ensure(String(index)),
             syncSoAIBenchUi: (options?: { only?: string[] | null }) => this.#syncSoAIBenchUi(options)
         });
-    }
-    get gpuUiState(): Map<string, GpuUiState> {
-        return this.#uiStateStore.states;
     }
     hasUnsavedGpuChanges(): boolean {
         return hasUnsavedGpuChanges(this.#uiStateStore.states) || hasInvalidGpuValueEdits(this.#dependencies.pageDom.resolveContext(), this.gpuCapabilities);
@@ -107,7 +102,7 @@ class GpuControlManager {
     }
     setResourceFreshness(state: HardwareGpuResourceState): void {
         this.#resourceState = state;
-        renderGpuResourceStatus(this.#dependencies.pageDom.resolveContext(), state, this.#domRequired, this.#dependencies.getIconSync);
+        if (this.#domRequired) this.renderGpuControls();
     }
     async retryResources(): Promise<void> {
         const streams = await this.#dependencies.resolveStreamManager();
@@ -124,12 +119,11 @@ class GpuControlManager {
     setDomRequired(required: boolean): void {
         this.#domRequired = required;
         if (!required) this.#resourceState?.invalidate();
-        if (this.#resourceState) renderGpuResourceStatus(this.#dependencies.pageDom.resolveContext(), this.#resourceState, required, this.#dependencies.getIconSync);
         if (!required && this.hasActiveGpuSaveMode()) {
             this.cancelAllGpuSaveModes();
         }
-        syncGpuControlsPanelVisibility(this.#dependencies.pageDom.resolveContext(), required && hasAnyActionableGpuControls(this.gpuCapabilities));
-        if (required && this.gpuCapabilities !== null) {
+        syncGpuControlsPanelVisibility(this.#dependencies.pageDom.resolveContext(), required);
+        if (required) {
             this.renderGpuControls();
         } else if (!required) {
             clearGpuControlsPanel(this.#dependencies.pageDom.resolveContext());
@@ -153,13 +147,16 @@ class GpuControlManager {
         if (!this.#domRequired) {
             return;
         }
-        const controlsVisible = hasAnyActionableGpuControls(this.gpuCapabilities);
-        syncGpuControlsPanelVisibility(this.#dependencies.pageDom.resolveContext(), controlsVisible);
-        if (!controlsVisible) {
-            clearGpuControlsPanel(this.#dependencies.pageDom.resolveContext());
+        syncGpuControlsPanelVisibility(this.#dependencies.pageDom.resolveContext(), true);
+        if (this.gpuCapabilities === null && (this.#resourceState?.controlsLoading ?? true)) {
+            syncGpuControlsLoading(this.#dependencies.pageDom.resolveContext(), true, false);
             return;
         }
         renderGpuControls(this.#buildViewContext(), { only });
+        this.#syncControlsLoading();
+    }
+    #syncControlsLoading(): void {
+        if (this.#domRequired) syncGpuControlsLoading(this.#dependencies.pageDom.resolveContext(), this.#resourceState?.controlsLoading ?? false, this.#resourceState === null || (this.#resourceState.usable('capabilities') && this.#resourceState.usable('slots')));
     }
     isCertifiedRunLocked(index: string | number): boolean {
         return isCertifiedSoAIBenchRunLocked(this.#dependencies.soaibenchActivity, this.ensureGpuUiState(index));
@@ -197,9 +194,6 @@ class GpuControlManager {
     updateSliderAutoState(index: string | number, type: string, isAuto: boolean): void {
         updateSliderAutoState(this.#getDomContext(), index, type, isAuto);
     }
-    resetGpuUiControls(index: string | number): void {
-        resetGpuUiControls(this.#getDomContext(), index);
-    }
     markGpuSettingsEdited(index: string | number): void {
         markGpuSettingsEdited(this.ensureGpuUiState(index));
     }
@@ -222,6 +216,7 @@ class GpuControlManager {
             },
             index
         );
+        this.#syncControlsLoading();
     }
     async handleGpuApplyClick(index: string | number): Promise<void> {
         if (hasInvalidGpuValueEdits(this.#dependencies.pageDom.resolveContext(), this.gpuCapabilities, index)) return;
@@ -303,9 +298,6 @@ class GpuControlManager {
     hasActiveGpuSaveMode(): boolean {
         return hasActiveGpuSaveMode(this.#uiStateStore.states);
     }
-    cancelGpuSaveMode(index: string | number): void {
-        this.setGpuSaveMode(index, false);
-    }
     cancelAllGpuSaveModes(): void {
         cancelAllGpuSaveModes(this.#uiStateStore.states, (indices: string[]) => this.renderGpuControls({ only: indices }));
     }
@@ -321,5 +313,5 @@ class GpuControlManager {
         return buildGpuControlActionContext({ dependencies: this.#dependencies, capabilitiesByIndex: this.gpuCapabilities, ensureUiState: (index: string | number) => this.ensureGpuUiState(index), renderGpuControls: (options?: { only?: string[] | null }) => this.renderGpuControls(options), syncSoAIBenchUi: (options?: { only?: string[] | null }) => this.#syncSoAIBenchUi(options), getSlotEntryByIndex: (index: string | number) => this.getSlotEntryByIndex(index), setSliderToAuto: (index: string | number, controlType: string) => this.setSliderToAuto(index, controlType), setSliderToManual: (index: string | number, controlType: string, manualValue: string | number | null) => this.setSliderToManual(index, controlType, manualValue), refreshApplyState: (index: string | number) => this.refreshApplyState(index), isCertifiedRunLocked: (index: string | number) => this.isCertifiedRunLocked(index) });
     }
 }
-export { GPU_CONTROL_TYPES, GPU_PREVIEW_KEY_MAP, GPU_SETTING_KEYS, GPU_SLIDER_CONFIG, GpuControlManager, createDefaultGpuUiState };
-export type { GpuControlManagerDependencies, SecurityService };
+export { GpuControlManager };
+export type { GpuControlManagerDependencies };

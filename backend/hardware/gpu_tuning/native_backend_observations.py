@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import ctypes
+import os
 from dataclasses import replace
 from typing import Literal
 
@@ -32,9 +33,11 @@ from hardware.gpu_tuning.startup_scope_types import (
     GPUStartupRecordedGoal,
 )
 from hardware.vendors.amd.adl_capabilities import bind_adl_controls
-from hardware.vendors.amd.adl_settings import observe_adl_clock_member
+from hardware.vendors.amd.adl_control_members import observe_adl_control_member
 from hardware.vendors.amd.control_member_observations import read_amd_member_state
-from hardware.vendors.intel.i915_frequency import read_i915_frequency_pair
+from hardware.vendors.intel.i915_controls import read_i915_control
+from hardware.vendors.intel.igcl_frequency_control import read_igcl_frequency_footprint
+from hardware.vendors.intel.igcl_power import read_igcl_power_footprint
 from hardware.vendors.intel.native_control_observations import read_intel_frequency_pair
 from hardware.vendors.nvidia.nvapi_control_observations import (
     nvapi_member_goal_matches,
@@ -125,16 +128,20 @@ def _read_native_member(
     if member.backend == "amd_adl":
         if boundary.adl_session is None:
             raise StateError("ADL configured readback session is unavailable.")
-        return observe_adl_clock_member(
-            bind_adl_controls(boundary.adl_session, boundary.executor, target), member, goal=goal
+        return observe_adl_control_member(
+            bind_adl_controls(boundary.adl_session, target), member, goal=goal
         )[0]
     if member.backend in ("amd_smi", "amd_overdrive"):
         return read_amd_member_state(
             boundary.executor, record, target, member, goal=goal, stage=False
         ).observation
-    if member.backend in ("intel_xpum", "intel_i915"):
-        if member.backend == "intel_i915":
-            _, members, observations = read_i915_frequency_pair(record, target, member, goal=goal)
+    if member.backend in ("intel_xpum", "intel_i915", "intel_igcl", "intel_igcl_frequency"):
+        if member.backend == "intel_igcl":
+            members, observations = read_igcl_power_footprint(record, target, member, goal=goal)
+        elif member.backend == "intel_igcl_frequency":
+            members, observations = read_igcl_frequency_footprint(record, target, member, goal=goal)
+        elif member.backend == "intel_i915":
+            _, members, observations = read_i915_control(record, target, member, goal=goal)
         else:
             _, members, observations, _ = read_intel_frequency_pair(
                 boundary.executor,
@@ -165,9 +172,15 @@ def acquire_native_actuator_footprint(
     if member not in record.members:
         raise ValidationError("Native footprint omits its selected immutable member.")
     affected: tuple[GPURecoveryMember, ...] = (member,)
-    if member.backend == "intel_i915":
-        _, affected, _ = read_i915_frequency_pair(record, target, member, goal="original")
-        actuator = "rps_max_freq_mhz"
+    if member.backend == "intel_igcl":
+        affected, _ = read_igcl_power_footprint(record, target, member, goal="original")
+        actuator = "ctlPowerSetLimits"
+    elif member.backend == "intel_igcl_frequency":
+        affected, _ = read_igcl_frequency_footprint(record, target, member, goal="original")
+        actuator = "ctlFrequencySetRange"
+    elif member.backend == "intel_i915":
+        control, affected, _ = read_i915_control(record, target, member, goal="original")
+        actuator = os.path.basename(control.path)
     elif member.backend == "intel_xpum":
         _, affected, _, _ = read_intel_frequency_pair(
             boundary.executor,
@@ -206,7 +219,8 @@ def acquire_native_actuator_footprint(
                 if item.backend == "nvidia_settings"
                 and (item.member_id == "gpu_fan_policy" or item.field == "fan_speed")
             )
-            if len(affected) < 2:
+            always_automatic = member.original_mode == member.requested_mode == 0
+            if len(affected) < 2 and not always_automatic:
                 raise StateError(
                     "NVIDIA settings shared fan policy has unproved physical coverage."
                 )

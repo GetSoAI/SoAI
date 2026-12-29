@@ -8,7 +8,7 @@ from starlette.responses import Response
 
 from core.errors.exceptions import StateError
 from core.openai.responses_events import (
-    build_response_status_event,
+    build_response_event_from_json,
     build_response_status_json,
 )
 from core.runtime.soai_identifiers import create_prefixed_hex_id
@@ -50,6 +50,7 @@ async def start_background_response_request(
     model: str,
     effective_input_items: tuple[JSONDict, ...],
     stream_enabled: bool,
+    previous_response_id: str | None = None,
 ) -> Response:
     context = request.state.context
     response_id = create_prefixed_hex_id("resp")
@@ -61,6 +62,8 @@ async def start_background_response_request(
         model=model,
         created_at=created_at,
     )
+    if previous_response_id is not None:
+        response_json["previous_response_id"] = previous_response_id
     requesting_api_key_id, requesting_user_id = resolve_responses_storage_owner(request)
     persisted = await api_context.dependencies.database_openai_responses.upsert_response_artifacts(
         response_id=response_id,
@@ -78,11 +81,9 @@ async def start_background_response_request(
         input_items_created_at_ms=now_ms,
         event_payloads=(
             {
-                **build_response_status_event(
-                    response_id=response_id,
-                    status="queued",
-                    model=model,
-                    created_at=created_at,
+                **build_response_event_from_json(
+                    response_json=response_json,
+                    default_status="queued",
                 ),
                 "sequence_number": 0,
             },
@@ -103,6 +104,7 @@ async def start_background_response_request(
         created_at=created_at,
         event_sequence=1,
         stream_enabled=stream_enabled,
+        previous_response_id=previous_response_id,
     )
     scheduled_monitor = api_context.dependencies.application_control.schedule_background_task(
         monitor_background_responses_task(

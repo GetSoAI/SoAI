@@ -1,6 +1,7 @@
 /* SoAI - Chat conversation batch deletion operations [frontend/assets/ts/features/chat/conversation/conversationBatchDeletionOperations.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { uniqueStringsPreserveOrder } from '@core/normalize.ts';
 import type { ConversationBatchDeleteResponse } from '@core/api/contracts/webuiConversationContracts.ts';
 import { isConversationEmpty } from '@features/chat/conversationFormatting.ts';
 import type { Conversation } from '@features/chat/storage/storageModels.ts';
@@ -16,24 +17,11 @@ interface ConversationBatchDeletionDependencies {
     getDefaultTitle(): string;
 }
 
-const normalizeConversationIds = (conversationIds: readonly string[]): string[] => {
-    const normalizedIds: string[] = [];
-    const seen = new Set<string>();
-    for (const conversationId of conversationIds) {
-        const normalizedConversationId = requireConversationId(conversationId, 'Conversation');
-        if (seen.has(normalizedConversationId)) {
-            continue;
-        }
-        seen.add(normalizedConversationId);
-        normalizedIds.push(normalizedConversationId);
-    }
-    return normalizedIds;
-};
-
 const deleteConversations = async (dependencies: ConversationBatchDeletionDependencies, conversationIds: readonly string[]): Promise<readonly string[]> => {
     const localDeletedIds: string[] = [];
     const persistedIds: string[] = [];
-    for (const conversationId of normalizeConversationIds(conversationIds)) {
+    const validatedIds = conversationIds.map((id) => requireConversationId(id, 'Conversation'));
+    for (const conversationId of uniqueStringsPreserveOrder(validatedIds)) {
         const conversation = dependencies.conversations.get(conversationId) ?? null;
         if (conversation && dependencies.conversations.size === 1 && isConversationEmpty(conversation, dependencies.getDefaultTitle())) {
             continue;

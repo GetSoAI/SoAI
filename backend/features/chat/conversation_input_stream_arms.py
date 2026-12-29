@@ -15,6 +15,7 @@ from features.agent.runtime.streaming_inference_admission import (
 )
 from features.agent.runtime.turn_iteration_policy_types import AgentOutputPublicationMode
 from features.api.runtime.chat_execution.preview_contract import (
+    build_non_agent_preview_output_validator,
     build_preview_contract_validation_callback,
 )
 from features.api.runtime.chat_execution.task_metadata import (
@@ -59,7 +60,7 @@ async def execute_prepared_conversation_input_stream(
     on_inference_admitted: Callable[[], Awaitable[None]],
 ) -> None:
     effective_request = (
-        dict(prepared.prepared_agent_request.final_payload)
+        dict(prepared.prepared_agent_request.provider_payload)
         if prepared.prepared_agent_request is not None
         else build_inference_request_payload(prepared.request_json)
     )
@@ -74,7 +75,6 @@ async def execute_prepared_conversation_input_stream(
         virtual_model_get=api_dependencies.model_virtual_model_service.virtual_model_get,
         model_parameter_service=api_dependencies.model_parameter_service,
         plugin_manager=api_dependencies.plugin_manager,
-        state_aggregator=api_dependencies.state_aggregator,
         orchestrator_lifecycle=api_dependencies.orchestrator_lifecycle,
         chat_template_role_policy_resolver=api_dependencies.chat_template_role_policy_resolver,
         request_context=request_context,
@@ -91,6 +91,12 @@ async def execute_prepared_conversation_input_stream(
         await on_inference_admitted()
 
     if prepared.tool_context is None or prepared.prepared_agent_request is None:
+        runtime.validate_non_agent_visible_output = build_non_agent_preview_output_validator(
+            api_dependencies=api_dependencies,
+            runtime=runtime,
+            request_json=prepared.request_json,
+            access_actions=None,
+        )
         bundle = await create_streaming_inference_task(
             api_dependencies,
             context=request_context,
@@ -144,6 +150,7 @@ async def execute_prepared_conversation_input_stream(
             api_dependencies=api_dependencies,
             runtime=runtime,
             request_json=prepared.request_json,
+            access_actions=None,
         ),
         initial_output_publication_mode=(
             AgentOutputPublicationMode.VALIDATE_BEFORE_PUBLISH

@@ -4,7 +4,6 @@
 import { STORAGE_LOCAL_KEYS } from '@core/storage/keys.ts';
 import { windowIdentity } from '@core/runtime/windowIdentity.ts';
 import { createStorageDefaults } from '@core/storage/defaults.ts';
-import type { StorageSyncSnapshot } from '@core/storage/service/syncSnapshot.ts';
 import { createStorageAdapters } from '@core/storage/service/adapters.ts';
 import { createStorageEffects } from '@core/storage/service/effects.ts';
 import { createStorageEvents } from '@core/storage/service/events/public.ts';
@@ -37,7 +36,7 @@ const createStorageState = (readAuthEpoch: () => number): StorageRuntimeState =>
     };
 };
 
-const createStorageRuntime = ({ apiClient, stateManager, readAuthEpoch }: StorageRuntimeDependencies): StorageRuntime => {
+const createStorageRuntime = ({ apiClient, stateManager, readAuthEpoch, bootstrapSignal }: StorageRuntimeDependencies): StorageRuntime => {
     const state = createStorageState(readAuthEpoch);
     const adapters = createStorageAdapters(state);
     const effects = createStorageEffects();
@@ -47,7 +46,8 @@ const createStorageRuntime = ({ apiClient, stateManager, readAuthEpoch }: Storag
         dependencies: {
             readAuthEpoch,
             apiClient,
-            stateManager
+            stateManager,
+            bootstrapSignal
         },
         createDefaults,
         adapters,
@@ -77,7 +77,7 @@ const createStorageRuntime = ({ apiClient, stateManager, readAuthEpoch }: Storag
         scheduleBroadcast: events.scheduleBroadcast,
         applyTheme: events.applyTheme,
         bodyClass: effects.bodyClass,
-        setGlassDisabled: effects.setGlassDisabled,
+        setDocumentModeClass: effects.setDocumentModeClass,
         setAttr: effects.setAttr,
         reapplyHeaderStats: effects.reapplyHeaderStats,
         normalizeLimit: adapters.normalizeLimit,
@@ -87,4 +87,3 @@ const createStorageRuntime = ({ apiClient, stateManager, readAuthEpoch }: Storag
 };
 
 export { createStorageRuntime };
-export type { StorageSyncSnapshot };

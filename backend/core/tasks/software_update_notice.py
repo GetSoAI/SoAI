@@ -14,6 +14,7 @@ from core.meta.paths import join_data_abs
 from core.serialization.json_parsing import parse_json_dict
 from core.tasks.identifiers import validate_optional_task_id
 from core.tasks.software_update_versions import require_software_update_version
+from core.validation.strict_numbers import require_non_negative_int_strict
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
@@ -72,9 +73,9 @@ def software_update_notice_path(base_path: str) -> str:
 
 
 def _require_non_negative_int(value: JSONValue, *, field: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise ValidationError(f"{field} must be a non-negative integer.")
-    return value
+    return require_non_negative_int_strict(
+        value, error_message=f"{field} must be a non-negative integer."
+    )
 
 
 def _validated_notice(

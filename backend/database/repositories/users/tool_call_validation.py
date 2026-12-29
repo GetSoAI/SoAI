@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
-from core.logging.trace import get_logger
 from core.tool_calls.chronology import (
     resolve_optional_non_negative_integer,
     resolve_required_non_negative_integer,
@@ -45,8 +44,6 @@ __all__ = (
     "validate_terminal_status_error_message",
     "validate_tool_call_write_fields",
 )
-
-LOGGER_NAME = "SoAI.database.repositories.tool_call_validation"
 
 
 _VALID_TOOL_CALL_STATUSES: frozenset[str] = TOOL_CALL_PERSISTED_STATUSES
@@ -111,17 +108,10 @@ def validate_optional_string(value: JSONValue | None, field_name: str) -> str | 
 
 def validate_status(status: str, *, operation: str, call_id: str) -> str:
     if status not in _VALID_TOOL_CALL_STATUSES:
-        logger = get_logger(LOGGER_NAME)
-        logger.error(
-            "Invalid tool call status %r for call_id=%r (%s). Valid: %s",
-            status,
-            call_id,
-            operation,
-            sorted(_VALID_TOOL_CALL_STATUSES),
-            stack_info=True,
-        )
         raise ValidationError(
             f"Invalid tool call status {status!r}. Allowed: {', '.join(sorted(_VALID_TOOL_CALL_STATUSES))}",
+            operation=operation,
+            details={"call_id": call_id, "status": status},
         )
     return status
 

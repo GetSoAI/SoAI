@@ -77,5 +77,3 @@ export const requirePromptsUi = (dependencies: { requireHTMLElement: (selector: 
         selectedPromptsCard
     };
 };
-
-export const optionalPromptsRoot = (dependencies: { optionalHTMLElement: (selector: string, context?: Element) => HTMLElement | null }): HTMLElement | null => dependencies.optionalHTMLElement('[data-section="prompts"]');

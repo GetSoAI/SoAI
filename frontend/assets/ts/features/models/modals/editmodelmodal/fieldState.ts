@@ -13,7 +13,7 @@ const createEditModelFieldStateTracker = (modalRoot: HTMLElement): FieldStateTra
     new FieldStateTracker({
         getElement: (key: string) => {
             if (key === EDIT_MODEL_ENABLED_FIELD_KEY) {
-                return dom.resolve(modalUiSelector(MODELS_EDIT_MODEL_MODAL_ID, 'enabled-field'), modalRoot);
+                return dom.resolve(modalUiSelector(MODELS_EDIT_MODEL_MODAL_ID, 'enabled-checkbox'), modalRoot);
             }
             return null;
         }

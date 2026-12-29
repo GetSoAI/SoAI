@@ -7,7 +7,7 @@
         padding-bottom: calc(var(--layout-container-padding) + var(--space-5));
     }
 
-    :where([data-section='hardware'], [data-page-scope='hardware']) :is(.hardware-content, .hardware-card-content, .hardware-placeholder, .hardware-core, .hardware-meter, .gpu-control-section, .gpu-control-body, .hardware-gpu-card, .hardware-gpu-metric, .hardware-insight-content, .gpu-control-panel) {
+    :where([data-section='hardware'], [data-page-scope='hardware']) :is(.hardware-content, .hardware-card-content, .hardware-placeholder, .gpu-control-section, .gpu-control-body, .hardware-insight-content, .gpu-control-panel) {
         display: flex;
         flex-direction: column;
     }
@@ -47,9 +47,9 @@
         min-height: auto;
     }
 
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-insights-card .card-title-bar .u-text-muted,
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-content .metrics-panel .card-title-bar .u-text-muted,
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-content .hardware-section .section-header .u-text-muted {
+    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-insights-card .card-title-bar .u-text-tertiary,
+    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-content .metrics-panel .card-title-bar .u-text-tertiary,
+    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-content .hardware-section .section-header .u-text-tertiary {
         font-size: var(--font-size-compact);
         letter-spacing: var(--tracking-04px);
         text-transform: var(--text-case-label);
@@ -57,28 +57,6 @@
 
     :where([data-section='hardware'], [data-page-scope='hardware']) .metrics-panel.card {
         padding: 0;
-    }
-
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-section > .section-header {
-        gap: var(--space-15);
-        padding: var(--space-15) var(--space-35);
-    }
-
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-section > .section-header .section-header-main {
-        display: flex;
-        align-items: baseline;
-        gap: var(--space-2);
-        flex: 1 1 auto;
-        min-width: 0;
-    }
-
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-section > .section-header .section-controls {
-        display: flex;
-        align-items: center;
-        gap: var(--space-15);
-        margin-inline-start: auto;
-        max-width: 100%;
-        row-gap: var(--space-15);
     }
 
     :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-section > .section-content {
@@ -99,6 +77,7 @@
         width: 100%;
         max-width: none;
         visibility: visible;
+        transform: none;
     }
 
     :where([data-section='hardware'], [data-page-scope='hardware']) .gpu-control-section.metrics-panel.card {
@@ -118,8 +97,8 @@
         grid-auto-columns: minmax(var(--gpu-panel-min), var(--gpu-panel-max));
         grid-template-rows: minmax(0, 1fr);
         grid-template-columns: none;
-        gap: var(--space-35);
-        padding: var(--space-3);
+        gap: var(--space-3);
+        padding: var(--space-4);
         place-content: stretch start;
         align-items: stretch;
         justify-items: stretch;
@@ -149,14 +128,63 @@
         overflow: visible;
     }
 
+    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-overflow-row-wrapper--widgets {
+        display: flex;
+        flex: 1 1 0;
+        min-height: 0;
+    }
+
+    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-widgets-container .hardware-widget {
+        width: var(--layout-hardware-widget-width);
+        min-width: var(--layout-hardware-widget-width);
+        height: var(--layout-hardware-widget-height);
+        min-height: var(--layout-hardware-widget-height);
+        zoom: var(--hardware-widget-layout-large-scale);
+    }
+
     :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-widgets-section .hardware-widgets-container {
+        --hardware-widget-layout-large-scale: 1;
+        --hardware-widget-layout-compact-scale: 1;
         align-items: center;
         flex: 1 1 auto;
+        gap: var(--space-3);
+        padding: var(--space-4);
         flex-wrap: nowrap;
         height: 100%;
         justify-content: flex-start;
         min-height: 0;
         overflow: auto hidden;
+    }
+
+    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-widgets-container[data-widget-layout='compact'] {
+        display: grid;
+        grid-auto-flow: column;
+        grid-template-rows: repeat(2, minmax(0, 1fr));
+        grid-auto-columns: max-content;
+    }
+
+    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-widgets-container[data-widget-layout='compact'] .hardware-widget {
+        zoom: var(--hardware-widget-layout-compact-scale);
+    }
+
+    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-widget-layout-dots {
+        display: grid;
+        grid-template-columns: repeat(3, var(--space-05));
+        gap: var(--space-05);
+        place-content: center;
+        position: absolute;
+        inset: 0;
+    }
+
+    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-widget-layout-dots > span {
+        width: var(--space-05);
+        height: var(--space-05);
+        border-radius: var(--border-round);
+        background: currentColor;
+    }
+
+    :where([data-section='hardware'], [data-page-scope='hardware']) [data-action='hardware.widgets.layout.toggle'][aria-pressed='false'] .hardware-widget-layout-dots > :nth-child(n + 4) {
+        display: none;
     }
 
     :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-core-grid,
@@ -166,71 +194,13 @@
         grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
     }
 
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-core {
-        background: var(--surface-card);
-        border: var(--border-width-1) solid var(--surface-card-border);
-        border-radius: var(--border-radius);
-        padding: var(--space-2);
-        gap: var(--space-15);
-    }
-
-    :where([data-section='hardware'], [data-page-scope='hardware']) :is(.hardware-core-header, .hardware-temperature, .hardware-meter-header, .hardware-meter-footer, .hardware-gpu-header) {
-        display: flex;
-        justify-content: space-between;
-    }
-
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-core-header,
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-temperature,
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-meter-header,
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-meter-footer {
-        font-size: var(--font-size-xs);
-        color: var(--text-secondary);
-    }
-
-    :where([data-section='hardware'], [data-page-scope='hardware']) :is(.hardware-core-bar, .hardware-meter-bar) {
-        position: relative;
-        border-radius: var(--border-radius);
-        background: var(--surface-card-border);
-        overflow: hidden;
-    }
-
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-core-bar {
-        height: 6px;
-    }
-
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-meter-bar {
-        height: 8px;
-    }
-
-    :where([data-section='hardware'], [data-page-scope='hardware']) :is(.hardware-core-bar-fill, .hardware-meter-fill) {
-        position: absolute;
-        inset: 0;
-        transform-origin: var(--inline-start-percent) center;
-    }
-
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-core-bar-fill {
-        background: var(--accent-green);
-    }
-
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-meter-fill {
-        background: linear-gradient(90deg, var(--accent-green), var(--accent-green-light));
-    }
-
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-meter {
-        gap: var(--space-2);
-    }
-
     @container ui-viewport (width <= 1200px) {
         :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-grid.movable-sections-grid.is-collapsed .hardware-section.is-collapsed {
             max-height: none;
         }
 
-        :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-grid.movable-sections-grid.is-collapsed :is(.hardware-memory-swap-card, .hardware-process-card, .history-chart-card).hardware-section.is-collapsed {
+        :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-grid.movable-sections-grid.is-collapsed :is(.hardware-process-card, .history-chart-card).hardware-section.is-collapsed {
             min-height: min(34rem, calc(calc(100 * var(--ui-viewport-small-height-unit)) - var(--layout-container-padding) * 2));
-        }
-
-        :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-grid.movable-sections-grid.is-collapsed .hardware-memory-swap-card.hardware-section.is-collapsed {
-            min-height: min(31rem, calc(calc(100 * var(--ui-viewport-small-height-unit)) - var(--layout-container-padding) * 2));
         }
     }
 }

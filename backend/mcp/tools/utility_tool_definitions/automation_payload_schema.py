@@ -33,6 +33,42 @@ def schema_required(schema: JSONDict) -> list[str]:
     return [field for field in required if isinstance(field, str)]
 
 
+def _build_model_settings_schema(*, model_description: str, required: list[str]) -> JSONDict:
+    agent_schema: JSONDict = {
+        "type": ["object", "null"],
+        "description": "Agent settings. Automation runs support execute mode only.",
+        "additionalProperties": True,
+        "properties": {
+            "mode": {"type": "string", "enum": ["execute"]},
+        },
+    }
+    return {
+        "description": (
+            "OpenAI-style model settings for automation runs. "
+            "Automation runs use execute agent mode. "
+            "To enable tools for automation runs, set mcp.tools_enabled=true."
+        ),
+        "type": "object",
+        "additionalProperties": True,
+        "properties": {
+            "model": {"type": "string", "description": model_description},
+            "agent": agent_schema,
+            "mcp": {
+                "type": ["object", "null"],
+                "description": "MCP tool configuration for execute-mode automation runs.",
+                "additionalProperties": True,
+                "properties": {
+                    "tools_enabled": {
+                        "type": ["boolean", "null"],
+                        "description": "Whether the automation agent can use tools.",
+                    },
+                },
+            },
+        },
+        "required": required,
+    }
+
+
 def build_automation_create_payload_schema() -> JSONDict:
     start_local_schema: JSONDict = {
         "type": "string",
@@ -70,39 +106,6 @@ def build_automation_create_payload_schema() -> JSONDict:
             "maximum": AUTOMATION_HARD_MAX_RUN_MINUTES,
         },
     }
-    agent_schema: JSONDict = {
-        "type": ["object", "null"],
-        "description": "Agent settings. Automation runs support execute mode only.",
-        "additionalProperties": True,
-        "properties": {
-            "mode": {"type": "string", "enum": ["execute"]},
-        },
-    }
-    model_settings_schema: JSONDict = {
-        "description": (
-            "OpenAI-style model settings for automation runs. "
-            "Automation runs use execute agent mode. "
-            "To enable tools for automation runs, set mcp.tools_enabled=true."
-        ),
-        "type": "object",
-        "additionalProperties": True,
-        "properties": {
-            "model": {"type": "string", "description": "Model id for the automation runs."},
-            "agent": agent_schema,
-            "mcp": {
-                "type": ["object", "null"],
-                "description": "MCP tool configuration for execute-mode automation runs.",
-                "additionalProperties": True,
-                "properties": {
-                    "tools_enabled": {
-                        "type": ["boolean", "null"],
-                        "description": "Whether the automation agent can use tools.",
-                    },
-                },
-            },
-        },
-        "required": ["model"],
-    }
     return {
         "type": "object",
         "description": (
@@ -126,7 +129,13 @@ def build_automation_create_payload_schema() -> JSONDict:
                 "type": "boolean",
                 "description": "Whether to require interactive approval for tools during automation runs.",
             },
-            "model_settings": model_settings_schema,
+            "model_settings": _build_model_settings_schema(
+                model_description=(
+                    "Model id for the automation runs. "
+                    "Omit it to use the model of the current conversation."
+                ),
+                required=[],
+            ),
         },
         "required": [
             "title",
@@ -147,5 +156,11 @@ def build_automation_update_payload_schema() -> JSONDict:
         "type": "object",
         "description": "Partial automation update payload. Omit fields you do not want to change.",
         "additionalProperties": False,
-        "properties": schema_properties(create_payload_schema),
+        "properties": {
+            **schema_properties(create_payload_schema),
+            "model_settings": _build_model_settings_schema(
+                model_description="Model id for the automation runs.",
+                required=["model"],
+            ),
+        },
     }

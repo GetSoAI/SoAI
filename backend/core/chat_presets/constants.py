@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from core.agent.iteration_limits import MAX_AGENT_MAX_ITERATIONS
 from core.rag.config_values import RAG_CONFIG_VALUE_FIELDS
-from core.validation.javascript_integer import JAVASCRIPT_SAFE_INTEGER_MAX
 
 __all__ = (
     "CHAT_PRESET_APPEARANCE_FIELDS",
@@ -14,7 +13,6 @@ __all__ = (
     "CHAT_PRESET_GENERAL_FIELDS",
     "CHAT_PRESET_KNOWLEDGE_FIELDS",
     "CHAT_PRESET_MAX_AGENT_ITERATIONS",
-    "CHAT_PRESET_MAX_NAME_CODE_POINTS",
     "CHAT_PRESET_MAX_SECTIONS_JSON_BYTES",
     "CHAT_PRESET_MAX_STOP_ENTRIES",
     "CHAT_PRESET_MOBILE_AUXILIARY_ACTIONS",
@@ -25,11 +23,9 @@ __all__ = (
     "CHAT_PRESET_TOOL_MODES",
     "CHAT_PRESET_TOOLS_FIELDS",
     "CHAT_PRESET_VOICE_FIELDS",
-    "JAVASCRIPT_SAFE_INTEGER_MAX",
     "chat_preset_section_fields",
 )
 
-CHAT_PRESET_MAX_NAME_CODE_POINTS = 255
 CHAT_PRESET_MAX_SECTIONS_JSON_BYTES = 65_536
 CHAT_PRESET_MAX_STOP_ENTRIES = 50
 CHAT_PRESET_MAX_AGENT_ITERATIONS = MAX_AGENT_MAX_ITERATIONS
@@ -85,6 +81,7 @@ CHAT_PRESET_COMPLETION_FIELDS = frozenset(
         "max_completion_tokens_send_enabled",
         "agent_max_iterations",
         "temperature",
+        "temperature_send_enabled",
         "top_p",
         "top_p_send_enabled",
         "frequency_penalty",
@@ -98,7 +95,7 @@ CHAT_PRESET_COMPLETION_FIELDS = frozenset(
         "service_tier",
     },
 )
-CHAT_PRESET_VOICE_FIELDS = frozenset({"voice_tts_model", "voice_stt_model"})
+CHAT_PRESET_VOICE_FIELDS = frozenset({"voice_tts_model", "voice_stt_model", "voice_tts_voice"})
 CHAT_PRESET_KNOWLEDGE_FIELDS = RAG_CONFIG_VALUE_FIELDS
 CHAT_PRESET_FILES_FIELDS = frozenset({"workspace_path"})
 CHAT_PRESET_SKILLS_FIELDS = frozenset({"skill_ids"})

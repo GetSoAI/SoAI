@@ -13,6 +13,7 @@ from core.state.state_names import (
     ORCH_STATE_QUARANTINED,
     ORCH_STATE_STOPPING,
     ORCH_STATE_UNKNOWN,
+    PLUGIN_STATE_BACKEND_INSTALLING,
     PLUGIN_STATE_STOPPED,
     resolve_plugin_runtime_state_name,
 )
@@ -71,6 +72,10 @@ async def recover_startup_stale_plugin_states(manager: PluginManagerRuntimeProto
         status_value = resolved_state
         if status_value in {ORCH_STATE_DISABLED, ORCH_STATE_QUARANTINED}:
             continue
+        if status_value == PLUGIN_STATE_BACKEND_INSTALLING:
+            database = manager.dependencies.infrastructure.task_registry.database_tasks
+            if await database.get_plugin_install_suspension(normalized_name) is not None:
+                continue
         if status_value in STARTUP_INTERRUPTED_ACTION_STATES:
             recovery_state = resolve_startup_interrupted_action_recovery_state(
                 normalized_name,

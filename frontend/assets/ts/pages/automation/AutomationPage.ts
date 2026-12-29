@@ -1,6 +1,7 @@
 /* SoAI - Automation routed page [frontend/assets/ts/pages/automation/AutomationPage.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { createDirectoryListingTaskObserver } from '@core/fileexplorerbrowser/directoryListingTask.ts';
 import type { BasePageDependencies } from '@core/routing/pages/pagetypes/public.ts';
 import { AUTOMATION_RUN_QUERY_KEY } from '@core/routeregistry/reconstruction.ts';
 import { errorHandler } from '@core/errorHandler.ts';
@@ -15,8 +16,9 @@ import type { TrustedHtml } from '@core/security/public.ts';
 import { StaticBasePage, type RenderContext } from '@core/StaticBasePage.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
 import { requireModalPresenter } from '@core/modals/modalPresenter.ts';
+import { handleSegmentedControlEvent } from '@core/ui/controls/segmentedcontrol/interaction.ts';
 import { showOperationFailureNotification } from '@core/ui/notifications/operationFailure.ts';
-import { AUTOMATION_CALENDAR_SETTINGS_MODAL_ID, AUTOMATION_CONFIGURATION_MODAL_ID, AUTOMATION_OCCURRENCE_MODAL_ID, type AutomationRunActivityServiceContract, type AutomationDataService } from '@features/automation/public.ts';
+import { AUTOMATION_CALENDAR_SETTINGS_MODAL_ID, AUTOMATION_CONFIGURATION_MODAL_ID, AUTOMATION_OCCURRENCE_MODAL_ID, AUTOMATION_ACTION_SET_VIEW, type AutomationRunActivityServiceContract, type AutomationDataService } from '@features/automation/public.ts';
 import { isAutomationActionId, type AutomationActionId } from '@pages/automation/actions.ts';
 import { AutomationPageController } from '@pages/automation/controllers/AutomationPageController.ts';
 import { AutomationUserNotifiedError } from '@pages/automation/controllers/AutomationUserNotifiedError.ts';
@@ -42,7 +44,7 @@ class AutomationPage extends StaticBasePage {
 
     constructor(dependencies: AutomationPageDependencies, basePageDependencies: BasePageDependencies) {
         super(PAGE_ID, { dependencies: basePageDependencies });
-        this.layout.configure({ getActionsMenuBreakpoint: () => 900, collapseActionsMenuToFit: false });
+        this.layout.configure({ getActionsMenuBreakpoint: () => 900 });
         this.#dependencies = dependencies;
     }
 
@@ -92,6 +94,7 @@ class AutomationPage extends StaticBasePage {
                 ui: this.#ui,
                 storage: this.dependencies.storage,
                 dataService,
+                awaitListingTask: createDirectoryListingTaskObserver(async () => await this.streaming.ensureRuntime()),
                 initialSelection,
                 runActivity: this.#dependencies.runActivity,
                 modalPresenter,
@@ -177,7 +180,7 @@ class AutomationPage extends StaticBasePage {
             if (!this.#isAutomationActionFormControl(actionElement)) {
                 return;
             }
-            controller.handleAction(action, actionElement);
+            controller.handleAction(action, actionElement, event);
             return;
         }
 
@@ -188,7 +191,7 @@ class AutomationPage extends StaticBasePage {
             if (shouldPreventDefaultForActionElement(actionElement)) {
                 event.preventDefault();
             }
-            controller.handleAction(action, actionElement);
+            controller.handleAction(action, actionElement, event);
             return;
         }
 
@@ -198,6 +201,10 @@ class AutomationPage extends StaticBasePage {
     #dispatchAutomationKeyboardAction(controller: AutomationPageController, event: Event, action: AutomationActionId, actionElement: HTMLElement): void {
         const keyboardEvent = event instanceof KeyboardEvent ? event : null;
         if (!keyboardEvent) {
+            return;
+        }
+        if (action === AUTOMATION_ACTION_SET_VIEW && this.#ui !== null) {
+            handleSegmentedControlEvent(keyboardEvent, this.#ui.viewToggle, action, (_value, option) => controller.handleAction(action, option, keyboardEvent));
             return;
         }
         if (keyboardEvent.key !== 'Enter' && keyboardEvent.key !== ' ') {
@@ -211,7 +218,7 @@ class AutomationPage extends StaticBasePage {
             return;
         }
         event.preventDefault();
-        controller.handleAction(action, actionElement);
+        controller.handleAction(action, actionElement, event);
     }
 
     #isAutomationActionFormControl(actionElement: HTMLElement): boolean {

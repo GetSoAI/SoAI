@@ -6,12 +6,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.concurrency.joined_thread_call import run_joined_thread_call
+from core.filesystem.descriptor_io import read_exclusive_regular_descriptor
 from core.filesystem.open_files import open_binary
 from core.read_video.enums import ReadVideoArtifactStatus
 from core.serialization.base64_values import encode_base64_ascii
 from mcp.tools.error import MCPToolError
 
 if TYPE_CHECKING:
+    from core.concurrency.bounded_blocking import BoundedBlockingPool
     from core.read_video.protocols_database import DatabaseReadVideoJobsProtocol
     from core.read_video.records import (
         ReadVideoAudioChunkRecord,
@@ -49,19 +52,24 @@ def _next_offset(start_index: int, limit: int, total: int) -> int | None:
 
 
 def _read_frame_bytes(record: ReadVideoFrameRecord) -> bytes:
-    if record.artifact_path is None:
+    size = record.byte_size
+    if record.artifact_path is None or size is None or size <= 0:
         raise MCPToolError(
             -32603,
             f"read_video frame {record.frame_index} is missing its artifact path.",
         )
     try:
         with open_binary(record.artifact_path, mode="rb") as handle:
-            return handle.read()
+            data = read_exclusive_regular_descriptor(handle.fileno(), size)
     except OSError as exception:
         raise MCPToolError(
             -32603,
             f"read_video could not read frame {record.frame_index} artifact.",
         ) from exception
+
+    if len(data) != size:
+        raise MCPToolError(-32603, "read_video frame differs from its accepted byte size.")
+    return data
 
 
 def _frame_to_dict(record: ReadVideoFrameRecord) -> JSONDict:
@@ -80,16 +88,28 @@ def _frame_to_dict(record: ReadVideoFrameRecord) -> JSONDict:
     }
 
 
+def _materialize_frames(records: tuple[ReadVideoFrameRecord, ...]) -> tuple[JSONDict, ...]:
+    return tuple(_frame_to_dict(record) for record in records)
+
+
 async def read_frame_page(
     repository: DatabaseReadVideoJobsProtocol,
     job: ReadVideoJobRecord,
     *,
     start_index: int,
     limit: int,
+    pool: BoundedBlockingPool | None,
 ) -> ReadVideoFramePage:
     records = await repository.read_completed_frames(job.job_id, start_index, limit)
     total = await repository.count_completed_frames(job.job_id)
-    frames = tuple(_frame_to_dict(record) for record in records)
+    frames = await run_joined_thread_call(
+        _materialize_frames,
+        records,
+        task_name="read-video-frame-page",
+        pool=pool,
+        retain_resources_until_complete=True,
+        preserve_cancellation_requests=True,
+    )
     return ReadVideoFramePage(
         frames=frames,
         total_frames=total,

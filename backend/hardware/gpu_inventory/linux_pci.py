@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import StateError, ValidationError
+from core.hardware.device_identity import create_device_id
 from core.timing.epoch import epoch_ms
 from hardware.gpu_inventory.display_adapters import classify_display_adapter
 from hardware.gpu_inventory.entries import build_gpu_entry
@@ -18,7 +19,6 @@ from hardware.gpu_inventory.linux_physical_acquisition import (
 )
 from hardware.gpu_inventory.memory_metrics import bytes_to_mebibytes
 from hardware.gpu_inventory.pci_function_relationships import read_pci_function_relationship
-from hardware.operations import create_device_id
 from hardware.vendors.amd.sysfs_telemetry import read_amd_sysfs_telemetry
 from hardware.vendors.intel.i915_frequency import read_i915_telemetry
 from hardware.vendors.vendor_types import NVIDIA_VENDOR, UNKNOWN_VENDOR
@@ -127,6 +127,8 @@ def _build_pci_entry(
             "pci_class_id": record.pci_class_id,
             "pci_vendor_id": record.pci_vendor_id,
             "pci_device_id": record.pci_device_id,
+            "pci_revision": record.pci_revision,
+            "pci_database_name": record.device_name,
             "kernel_driver": record.kernel_driver,
             "platform_driver": record.kernel_driver,
             "kernel_modules": list(record.kernel_modules),
@@ -162,17 +164,18 @@ def _read_legacy_metrics(
             gpu.update(metrics)
             gpu["temperature"] = metrics.get("temperature_celsius")
             gpu["utilization"] = metrics.get("core_utilization_percent")
-            capacity = metrics.get("memory_total_bytes")
-            if isinstance(capacity, int) and capacity > 0:
-                gpu["memory_total_mb"] = bytes_to_mebibytes(capacity)
-                gpu["memory_total_status"] = "available"
-                gpu["memory_total_source"] = (
-                    metrics.get("memory_total_source") or "drm.sysfs.mem_info_vram_total"
-                )
         elif record.vendor == "intel" and record.kernel_driver == "i915":
-            gpu.update(read_i915_telemetry(record.slot, executor))
+            metrics = read_i915_telemetry(record.slot, executor)
+            gpu.update(metrics)
         else:
             return
+        capacity = metrics.get("memory_total_bytes")
+        if isinstance(capacity, int) and capacity > 0:
+            gpu["memory_total_mb"] = bytes_to_mebibytes(capacity)
+            gpu["memory_total_status"] = "available"
+            gpu["memory_total_source"] = (
+                metrics.get("memory_total_source") or "drm.sysfs.mem_info_vram_total"
+            )
     except FileNotFoundError:
         return
     except PermissionError:

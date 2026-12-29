@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from core.errors.exceptions import ValidationError
 from core.mcp.catalog_merging import merge_named_catalog_items
 from core.mcp.tool_catalog_scope import (
+    AUTOMATION_MCP_TOOL_CATALOG_SCOPE,
     CONVERSATION_MCP_TOOL_CATALOG_SCOPE,
     INTERNAL_ADMIN_MCP_TOOL_CATALOG_SCOPE,
     MCPToolCatalogScope,
@@ -23,6 +24,7 @@ from mcp.tools.utility_definitions import (
     build_internal_utility_tool_definitions,
     build_public_utility_tool_definitions,
 )
+from mcp.tools.utility_tool_definitions.convert_file import build_convert_file_tool_definitions
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -97,6 +99,15 @@ def _extend_tool_definitions(
 
 
 @lru_cache(maxsize=1)
+def _build_automation_tool_definitions_cached() -> MappingProxyType[str, JSONDict]:
+    return _extend_tool_definitions(
+        _build_public_tool_definitions_cached(),
+        build_convert_file_tool_definitions(),
+        incoming_label="automation_utility_tool_definitions",
+    )
+
+
+@lru_cache(maxsize=1)
 def _build_internal_tool_definitions_cached() -> MappingProxyType[str, JSONDict]:
     return _extend_tool_definitions(
         _build_conversation_tool_definitions_cached(),
@@ -112,4 +123,6 @@ def build_tool_definitions(
         return _build_internal_tool_definitions_cached()
     if local_scope == CONVERSATION_MCP_TOOL_CATALOG_SCOPE:
         return _build_conversation_tool_definitions_cached()
+    if local_scope == AUTOMATION_MCP_TOOL_CATALOG_SCOPE:
+        return _build_automation_tool_definitions_cached()
     return _build_public_tool_definitions_cached()

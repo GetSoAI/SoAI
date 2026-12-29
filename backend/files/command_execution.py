@@ -9,8 +9,10 @@ from collections.abc import Awaitable, Callable
 from core.errors.error_types import ErrorType
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import NotFoundError
+from core.errors.public_projection import project_public_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.events.types_base import Event
+from core.files.protected_subtrees import ProtectedFileAccessError
 from core.logging.trace import get_logger
 from core.tasks.failure_events import send_error_event_and_finalize
 from core.tasks.protocols import TaskRegistryProtocol
@@ -31,6 +33,15 @@ async def execute_or_error(
     logger = get_logger(LOGGER_NAME)
     try:
         await action()
+    except ProtectedFileAccessError as exception:
+        public = project_public_exception(exception)
+        await send_error_event_and_finalize(
+            reply_channel,
+            public.message,
+            ErrorType.FORBIDDEN,
+            registry=task_registry,
+            public_error=public,
+        )
     except (NotFoundError, FileNotFoundError) as exception:
         await send_error_event_and_finalize(
             reply_channel,

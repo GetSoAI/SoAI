@@ -13,7 +13,6 @@ import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import { getBadgeColorClass } from '@core/ui/badgeColors.ts';
 import { getIconSync } from '@core/ui/icons/iconservice/public.ts';
-import { renderIconSlot } from '@core/ui/icons/view.ts';
 import type { InfoManagerHost, PluginCapabilityDescriptor, SecurityService } from '@features/plugins/modals/info/types.ts';
 
 interface PluginInfoRenderContext {
@@ -46,9 +45,11 @@ const renderBasicInfoSection = (plugin: PluginRecord, context: PluginInfoRenderC
                         <h3 class="plugin-info-title">${name}<span class="plugin-info-title-suffix">${i18n.t('plugins.modal.info.titleSuffix')}</span></h3>
                         <span class="plugin-info-version">${version}</span>
                     </div>
-                    ${author ? `<div class="plugin-info-row"><span class="plugin-info-label">${i18n.t('plugins.modal.info.author')}</span><span class="plugin-info-value">${author}</span></div>` : ''}
-                    ${licenseSoaiplugin ? `<div class="plugin-info-row"><span class="plugin-info-label">${i18n.t('plugins.modal.info.license_soaiplugin')}</span><span class="plugin-info-value">${licenseSoaiplugin}</span></div>` : ''}
-                    ${licenseManagedBackend ? `<div class="plugin-info-row"><span class="plugin-info-label">${i18n.t('plugins.modal.info.license_managed_backend')}</span><span class="plugin-info-value">${licenseManagedBackend}</span></div>` : ''}
+                    <div class="plugin-info-grid">
+                        ${author ? `<div class="plugin-info-row"><span class="plugin-info-label">${i18n.t('plugins.modal.info.author')}</span><span class="plugin-info-value">${author}</span></div>` : ''}
+                        ${licenseSoaiplugin ? `<div class="plugin-info-row"><span class="plugin-info-label">${i18n.t('plugins.modal.info.license_soaiplugin')}</span><span class="plugin-info-value">${licenseSoaiplugin}</span></div>` : ''}
+                        ${licenseManagedBackend ? `<div class="plugin-info-row"><span class="plugin-info-label">${i18n.t('plugins.modal.info.license_managed_backend')}</span><span class="plugin-info-value">${licenseManagedBackend}</span></div>` : ''}
+                    </div>
                     ${description ? `<p class="plugin-info-description">${description}</p>` : ''}
                 </div>
             `;
@@ -56,32 +57,15 @@ const renderBasicInfoSection = (plugin: PluginRecord, context: PluginInfoRenderC
 const renderLinksSection = (plugin: PluginRecord, context: PluginInfoRenderContext): string => {
     const { security } = context;
     const links: string[] = [];
-    const externalLinkIcon = renderIconSlot(getIconSync('external-link', { size: 14, strokeWidth: 1.5 }), { className: 'plugin-info-link-icon' });
-
-    if (plugin.websiteSoaiplugin) {
-        const safeUrl = security.resolveHttpsWebsiteUrl(plugin.websiteSoaiplugin);
-        if (safeUrl) {
-            const urlAttr = security.escapeAttribute(safeUrl);
-            links.push(`<a href="${urlAttr}" target="_blank" rel="noopener noreferrer" class="plugin-info-link external-link-confirmation">${i18n.t('plugins.modal.info.website_soaiplugin')}${externalLinkIcon}</a>`);
-        }
-    }
-
-    if (plugin.websiteBackend) {
-        const safeUrl = security.resolveHttpsWebsiteUrl(plugin.websiteBackend);
-        if (safeUrl) {
-            const urlAttr = security.escapeAttribute(safeUrl);
-            links.push(`<a href="${urlAttr}" target="_blank" rel="noopener noreferrer" class="plugin-info-link external-link-confirmation">${i18n.t('plugins.modal.info.website_backend')}${externalLinkIcon}</a>`);
-        }
-    }
-
-    const modelRepositoryUrl = resolvePluginModelRepositoryUrl(plugin.modelRepository);
-    if (modelRepositoryUrl) {
-        const safeUrl = security.resolveHttpsWebsiteUrl(modelRepositoryUrl);
-        if (safeUrl) {
-            const urlAttr = security.escapeAttribute(safeUrl);
-            links.push(`<a href="${urlAttr}" target="_blank" rel="noopener noreferrer" class="plugin-info-link external-link-confirmation">${i18n.t('plugins.modal.info.model_repository')}${externalLinkIcon}</a>`);
-        }
-    }
+    const icon = getIconSync('external-link', { size: 16, strokeWidth: 1.5 }).html;
+    const addLink = (url: string | null | undefined, label: string): void => {
+        const safeUrl = security.resolveHttpsWebsiteUrl(url);
+        if (!safeUrl) return;
+        links.push(`<a class="ui-icon-link external-link-confirmation" href="${security.escapeAttribute(safeUrl)}" target="_blank" rel="noopener noreferrer">${icon}<span>${security.escapeHtml(label)}</span></a>`);
+    };
+    addLink(plugin.websiteSoaiplugin, i18n.t('plugins.modal.info.website_soaiplugin'));
+    addLink(plugin.websiteBackend, i18n.t('plugins.modal.info.website_backend'));
+    addLink(resolvePluginModelRepositoryUrl(plugin.modelRepository), i18n.t('plugins.modal.info.model_repository'));
 
     if (!links.length) {
         return '';
@@ -90,7 +74,7 @@ const renderLinksSection = (plugin: PluginRecord, context: PluginInfoRenderConte
     return `
                 <div class="plugin-info-section">
                     <h4 class="plugin-info-section-title">${i18n.t('plugins.modal.info.links')}</h4>
-                    <div class="plugin-info-links">
+                    <div class="plugin-info-grid">
                         ${links.join('')}
                     </div>
                 </div>
@@ -212,9 +196,9 @@ const renderTechnicalSection = (plugin: PluginRecord, context: PluginInfoRenderC
     return `
                 <div class="plugin-info-section">
                     <h4 class="plugin-info-section-title">${i18n.t('plugins.modal.info.technical')}</h4>
-                    <div class="plugin-info-grid">
-                        ${filePath ? `<div class="plugin-info-row plugin-info-row-full"><span class="plugin-info-label">${i18n.t('plugins.modal.info.file_path')}</span><span dir="ltr" class="plugin-info-value plugin-info-value-mono">${filePath}</span></div>` : ''}
-                        ${fileHash ? `<div class="plugin-info-row plugin-info-row-full"><span class="plugin-info-label">${i18n.t('plugins.modal.info.file_hash')}</span><span dir="ltr" class="plugin-info-value plugin-info-value-mono">${fileHash}</span></div>` : ''}
+                    <div class="plugin-info-technical">
+                        ${filePath ? `<div class="plugin-info-row plugin-info-row-wide"><span class="plugin-info-label">${i18n.t('plugins.modal.info.file_path')}</span><span dir="ltr" class="plugin-info-value plugin-info-value-mono">${filePath}</span></div>` : ''}
+                        ${fileHash ? `<div class="plugin-info-row plugin-info-row-wide"><span class="plugin-info-label">${i18n.t('plugins.modal.info.file_hash')}</span><span dir="ltr" class="plugin-info-value plugin-info-value-mono">${fileHash}</span></div>` : ''}
                         ${maxConcurrent ? `<div class="plugin-info-row"><span class="plugin-info-label">${i18n.t('plugins.modal.info.maxConcurrent')}</span><span class="plugin-info-value">${maxConcurrent}</span></div>` : ''}
                         ${firstSeen ? `<div class="plugin-info-row"><span class="plugin-info-label">${i18n.t('plugins.modal.info.firstSeen')}</span><span class="plugin-info-value">${firstSeen}</span></div>` : ''}
                         ${lastSeen ? `<div class="plugin-info-row"><span class="plugin-info-label">${i18n.t('plugins.modal.info.last_seen')}</span><span class="plugin-info-value">${lastSeen}</span></div>` : ''}

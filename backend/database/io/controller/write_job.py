@@ -8,9 +8,10 @@ import sqlite3
 import threading
 from collections.abc import Callable
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from core.database.write_storage import DatabaseWriteStorage
+from core.errors.exceptions import ConflictError
 from core.hardware.reservation_claims import claim_reserved_write
 from core.logging.trace import get_logger
 from core.state.errors import DatabaseUnavailableError
@@ -34,10 +35,17 @@ class DatabaseWriteJob[*Ts, T]:
     operation_id: str
     operation_name: str
     storage: DatabaseWriteStorage | None = None
+    completed: asyncio.Future[None] | None = None
+    return_committed_result: bool = False
+    claim_outcome: tuple[T] | ConflictError | None = field(default=None, init=False)
 
     def release_resources(self) -> None:
         if self.storage is not None:
             self.storage.completed.set()
+        if self.completed is not None:
+            resolve_future_result_threadsafe(
+                self.completed, logger=get_logger(LOGGER_NAME), result=None
+            )
 
     def is_cancelled(self) -> bool:
         cancelled = self.cancelled
@@ -80,12 +88,19 @@ class DatabaseWriteJob[*Ts, T]:
                 resources.enter_context(
                     claim_reserved_write(lease, size_bytes=self.storage.required_bytes)
                 )
-            result = manager.process_single_operation(
-                conn,
-                self.func,
-                self.args,
-                self.operation_id,
-            )
+            try:
+                result = manager.process_single_operation(
+                    conn,
+                    self.func,
+                    self.args,
+                    self.operation_id,
+                )
+            except ConflictError as exception:
+                if self.return_committed_result:
+                    self.claim_outcome = exception
+                raise
+        if self.return_committed_result:
+            self.claim_outcome = (result,)
         future = self.future
         if future is None:
             return

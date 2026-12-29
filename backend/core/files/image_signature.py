@@ -5,8 +5,6 @@ from __future__ import annotations
 
 __all__ = ("validate_image_signature",)
 
-ALLOWED_IMAGE_EXTENSIONS: frozenset[str] = frozenset((".png", ".jpg", ".jpeg", ".gif", ".webp"))
-
 ALLOWED_IMAGE_CONTENT_TYPES: frozenset[str] = frozenset(
     ("image/png", "image/jpeg", "image/gif", "image/webp"),
 )

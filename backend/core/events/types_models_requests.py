@@ -102,6 +102,12 @@ class ImageEditRequestReceived(ReplyableUserCommand):
     original_filenames: tuple[str, ...]
     prompt: str
     mask_temp_path: str | None = None
+    negative_prompt: str | None = None
+    num_inference_steps: int | None = None
+    guidance_scale: float | None = None
+    true_cfg_scale: float | None = None
+    seed: int | None = None
+    strength: float | None = None
     model: str | None = None
     image_count: int | None = None
     size: str | None = None

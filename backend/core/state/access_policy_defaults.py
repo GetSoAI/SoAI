@@ -16,6 +16,7 @@ ADMIN_REQUIRED_ACTIONS: frozenset[AccessAction] = frozenset(
 STANDARD_GRANTABLE_ACTIONS: frozenset[AccessAction] = frozenset(
     {
         AccessAction.AUTH_COOKIE,
+        AccessAction.PEOPLE_CHAT,
         AccessAction.NOTIFICATIONS,
         AccessAction.SYSTEM_STATUS_READ,
         AccessAction.HARDWARE_READ,
@@ -26,6 +27,7 @@ STANDARD_GRANTABLE_ACTIONS: frozenset[AccessAction] = frozenset(
         AccessAction.OPENAI_API,
         AccessAction.TASK_MANAGEMENT,
         AccessAction.FILE_EXPLORER_READ,
+        AccessAction.FILE_EXPLORER_WRITE,
         AccessAction.FILE_EXPLORER_HASH,
         AccessAction.WEB_SEARCH,
         AccessAction.RAG_USE,
@@ -43,6 +45,7 @@ STANDARD_DEFAULT_ACTIONS: frozenset[AccessAction] = frozenset(
         AccessAction.OPENAI_API,
         AccessAction.TASK_MANAGEMENT,
         AccessAction.FILE_EXPLORER_READ,
+        AccessAction.FILE_EXPLORER_WRITE,
         AccessAction.FILE_EXPLORER_HASH,
         AccessAction.WEB_SEARCH,
         AccessAction.RAG_USE,

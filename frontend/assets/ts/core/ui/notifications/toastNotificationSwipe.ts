@@ -3,7 +3,6 @@
 
 import { inlineDelta } from '@core/layout/direction.ts';
 import { dom } from '@core/dom/dom.ts';
-import { NOTIFICATION_DISMISS_FADE_MS } from '@core/ui/notifications/constants.ts';
 import { isNotificationPointerEventForGesture, isSupportedNotificationPointerStart } from '@core/ui/notifications/toastNotificationPointerEvents.ts';
 import { findTouchByIdentifier, preventCancelableEventDefault } from '@core/ui/notifications/toastNotificationTouchEvents.ts';
 import type { ToastNotificationGestureStart, ToastNotificationGestureState, ToastNotificationSwipeOptions } from '@core/ui/notifications/types.ts';
@@ -56,7 +55,7 @@ const bindToastNotificationSwipeDismissal = (options: ToastNotificationSwipeOpti
         dom.removeClass(notification, 'ui-notification--swipe-dragging');
         dom.addClass(notification, 'ui-notification--swipe-dismissed');
         setSwipeOffset(notification, Math.max(deltaX, resolveSwipeThreshold(notification)));
-        setTimeout(lifecycle.dismiss, NOTIFICATION_DISMISS_FADE_MS);
+        lifecycle.dismiss();
     };
 
     const stopGestureListeners = (): void => {

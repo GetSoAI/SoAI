@@ -5,14 +5,13 @@ import { isWhitespaceTextNode } from '@core/dom/domEnvironment.ts';
 
 type OrderedChildPatchArguments<KeyType extends string> = {
     existingParent: HTMLElement;
-    createdParent: HTMLElement;
     resolveChildKey: (child: HTMLElement) => KeyType | null;
     insertChild: (parent: HTMLElement, child: HTMLElement, anchor: ChildNode | null) => HTMLElement;
     patchChild: (existingChild: HTMLElement, createdChild: HTMLElement, key: KeyType) => boolean;
     removeChild: (child: HTMLElement) => void;
     replaceUnsupportedChildren: () => boolean;
     isChildDetaching?: (child: HTMLElement) => boolean;
-};
+} & ({ createdParent: HTMLElement; desiredChildren?: never } | { desiredChildren: readonly HTMLElement[]; createdParent?: never });
 
 type OrderedChildren<KeyType extends string> = {
     childrenByKey: Map<KeyType, HTMLElement>;
@@ -21,10 +20,10 @@ type OrderedChildren<KeyType extends string> = {
 
 const isNeverDetaching = (): boolean => false;
 
-const collectOrderedChildren = <KeyType extends string>(parent: HTMLElement, resolveChildKey: (child: HTMLElement) => KeyType | null, isChildDetaching: (child: HTMLElement) => boolean): OrderedChildren<KeyType> | null => {
+const collectOrderedChildren = <KeyType extends string>(nodes: readonly ChildNode[], resolveChildKey: (child: HTMLElement) => KeyType | null, isChildDetaching: (child: HTMLElement) => boolean): OrderedChildren<KeyType> | null => {
     const childrenByKey = new Map<KeyType, HTMLElement>();
     const children: HTMLElement[] = [];
-    for (const child of Array.from(parent.childNodes)) {
+    for (const child of nodes) {
         if (!(child instanceof HTMLElement)) {
             if (isWhitespaceTextNode(child)) {
                 continue;
@@ -46,15 +45,15 @@ const collectOrderedChildren = <KeyType extends string>(parent: HTMLElement, res
 
 const patchOrderedChildren = <KeyType extends string>(inputArguments: OrderedChildPatchArguments<KeyType>): boolean => {
     const isChildDetaching = inputArguments.isChildDetaching ?? isNeverDetaching;
-    const existing = collectOrderedChildren(inputArguments.existingParent, inputArguments.resolveChildKey, isChildDetaching);
-    const created = collectOrderedChildren(inputArguments.createdParent, inputArguments.resolveChildKey, isNeverDetaching);
+    const existing = collectOrderedChildren(Array.from(inputArguments.existingParent.childNodes), inputArguments.resolveChildKey, isChildDetaching);
+    const created = collectOrderedChildren(inputArguments.desiredChildren ?? Array.from(inputArguments.createdParent.childNodes), inputArguments.resolveChildKey, isNeverDetaching);
     if (existing === null || created === null) {
         return inputArguments.replaceUnsupportedChildren();
     }
     const pendingRemovals = new Set(Array.from(existing.childrenByKey).flatMap(([key, child]) => (created.childrenByKey.has(key) ? [] : [child])));
     const skipDetachingChildren = (node: ChildNode | null): ChildNode | null => {
         let current = node;
-        while (current instanceof HTMLElement && (isChildDetaching(current) || pendingRemovals.has(current))) {
+        while (current !== null && (isWhitespaceTextNode(current) || (current instanceof HTMLElement && (isChildDetaching(current) || pendingRemovals.has(current))))) {
             current = current.nextSibling;
         }
         return current;

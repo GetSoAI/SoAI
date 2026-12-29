@@ -18,5 +18,5 @@ const primitives: Primitives = Object.freeze({
     collection
 });
 
-export { createCollectionLayoutFactory, primitives };
-export type { AriaProps, AttributeProps, BuildConfig, BuildResult, ButtonConfig, CardConfig, CollectionFactory, DatasetProps, EmptyStateConfig, GridConfig, IconConfig, IconOptions, NodeConfig, NotifyOptions, PageInstance, ParagraphConfig, Primitives, StatusLineConfig } from '@core/uiprimitives/types.ts';
+export { primitives };
+export type { ButtonConfig, DatasetProps } from '@core/uiprimitives/types.ts';

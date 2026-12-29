@@ -2,14 +2,17 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { createAbortError } from '@core/errors/abort.ts';
+import { dom } from '@core/dom/dom.ts';
 import { isAvailableFocusTarget } from '@core/dom/focusTarget.ts';
+import { syncAttributeValue } from '@core/dom/patching.ts';
+import { createWheelScrollHandoff } from '@core/dom/wheelScrollHandoff.ts';
 import { isPresentationOwnerCurrent, isPresentationOwnerFocused } from '@core/presentationOwner.ts';
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import { animateElementScroll } from '@core/animations/scrollMotion.ts';
-import { beginMainTimelineProgrammaticScroll, isMainTimelineKeyboardScrollForArea } from '@features/chat/mainTimelineScroll.ts';
+import { beginMainTimelineProgrammaticScroll, isMainTimelineKeyboardScrollForArea, measureMainTimelineScroll, type MainTimelineScrollMeasurement } from '@features/chat/mainTimelineScroll.ts';
 
 type TimelineFrameWrite = () => void;
-type TimelineFrameMeasure = () => TimelineFrameWrite | null;
+type TimelineFrameMeasure = (readScroll: () => MainTimelineScrollMeasurement, readScrollTop: () => number) => TimelineFrameWrite | null;
 type TimelineResizeListener = (entries: readonly ResizeObserverEntry[]) => void;
 type TimelineMutationListener = (records: readonly MutationRecord[]) => void;
 type NativeGesturePhase = 'idle' | 'touching' | 'settling';
@@ -32,11 +35,18 @@ type MainTimelineCoordinatorState = {
     coordinator: MainTimelineCoordinator;
     owner: PresentationOwner;
     messagesRoot: HTMLElement;
+    isScrolling: () => boolean;
     retain: () => void;
 };
 
 const NATIVE_GESTURE_SETTLE_DELAY_MS = 100;
 const coordinatorByArea = new WeakMap<HTMLElement, MainTimelineCoordinatorState>();
+const isMainTimelineScrollInProgress = (messagesArea: HTMLElement): boolean => coordinatorByArea.get(messagesArea)?.isScrolling() ?? false;
+
+const syncTranscriptStatus = (messagesArea: HTMLElement, messagesRoot: HTMLElement): void => {
+    const status = dom.resolve(':scope > .chat-page-empty-state', messagesRoot);
+    syncAttributeValue(messagesArea, 'data-transcript-status', status ? (status.getAttribute('data-state') ?? 'empty') : null);
+};
 
 const createMainTimelineCoordinatorState = (messagesArea: HTMLElement, messagesRoot: HTMLElement, windowRef: Window & typeof globalThis, owner: PresentationOwner): MainTimelineCoordinatorState => {
     const resizeListeners = new Set<TimelineResizeListener>();
@@ -49,6 +59,7 @@ const createMainTimelineCoordinatorState = (messagesArea: HTMLElement, messagesR
     let frameId: number | null = null;
     let nativeGestureSettleTimerId: number | null = null;
     let nativeGesturePhase: NativeGesturePhase = 'idle';
+    let scrollSettlesAt = 0;
     let disposed = false;
 
     const ResizeObserverCtor = windowRef.ResizeObserver;
@@ -63,13 +74,15 @@ const createMainTimelineCoordinatorState = (messagesArea: HTMLElement, messagesR
         }
     });
     const mutationObserver = new MutationObserverCtor((records: MutationRecord[]) => {
+        if (records.some((record) => record.type === 'childList' && record.target === messagesRoot)) syncTranscriptStatus(messagesArea, messagesRoot);
         for (const listener of mutationListeners) {
             listener(records);
         }
     });
 
+    syncTranscriptStatus(messagesArea, messagesRoot);
     mutationObserver.observe(messagesRoot, {
-        attributeFilter: ['class', 'data-collapsed', 'data-collapsing', 'data-stream-segment-key', 'style'],
+        attributeFilter: ['class', 'data-id', 'data-collapsed', 'data-collapsing', 'data-stream-segment-key', 'style'],
         attributeOldValue: true,
         attributes: true,
         characterData: true,
@@ -89,8 +102,12 @@ const createMainTimelineCoordinatorState = (messagesArea: HTMLElement, messagesR
         const measures = Array.from(pendingFrameMeasures.values());
         pendingFrameMeasures.clear();
         const writes: TimelineFrameWrite[] = [];
+        let scroll: MainTimelineScrollMeasurement | null = null;
+        let scrollTop: number | undefined;
+        const readScrollTop = (): number => (scrollTop ??= messagesArea.scrollTop);
+        const readScroll = (): MainTimelineScrollMeasurement => (scroll ??= measureMainTimelineScroll(messagesArea, readScrollTop()));
         for (const measure of measures) {
-            const write = measure();
+            const write = measure(readScroll, readScrollTop);
             if (write) {
                 writes.push(write);
             }
@@ -173,17 +190,23 @@ const createMainTimelineCoordinatorState = (messagesArea: HTMLElement, messagesR
         scheduleNativeGestureSettled();
     };
     const handleScroll = (): void => {
+        scrollSettlesAt = windowRef.performance.now() + NATIVE_GESTURE_SETTLE_DELAY_MS;
         if (nativeGesturePhase === 'settling') {
             scheduleNativeGestureSettled();
         }
     };
-    const handleWheel = (): void => {
+    const markScrollGesture = (): void => {
         if (nativeGesturePhase === 'touching') return;
         nativeGesturePhase = 'settling';
         scheduleNativeGestureSettled();
     };
+    const wheelScrollHandoff = createWheelScrollHandoff(messagesArea, windowRef);
+    const handleWheel = (event: WheelEvent): void => {
+        markScrollGesture();
+        wheelScrollHandoff.handleWheel(event);
+    };
     const handleKeyboardScroll = (event: Event): void => {
-        if (isPresentationOwnerFocused(owner) && isAvailableFocusTarget(messagesArea) && isMainTimelineKeyboardScrollForArea(event, messagesArea)) handleWheel();
+        if (isPresentationOwnerFocused(owner) && isAvailableFocusTarget(messagesArea) && isMainTimelineKeyboardScrollForArea(event, messagesArea)) markScrollGesture();
     };
     messagesArea.ownerDocument.addEventListener('keydown', handleKeyboardScroll, { passive: true });
     messagesArea.addEventListener('wheel', handleWheel, { passive: true });
@@ -217,6 +240,7 @@ const createMainTimelineCoordinatorState = (messagesArea: HTMLElement, messagesR
         pendingFrameMeasures.clear();
         messagesArea.ownerDocument.removeEventListener('keydown', handleKeyboardScroll);
         messagesArea.removeEventListener('wheel', handleWheel);
+        wheelScrollHandoff.dispose();
         messagesArea.removeEventListener('touchstart', handleTouchStart);
         messagesArea.removeEventListener('touchend', handleTouchEnd);
         messagesArea.removeEventListener('touchcancel', handleTouchEnd);
@@ -259,7 +283,7 @@ const createMainTimelineCoordinatorState = (messagesArea: HTMLElement, messagesR
         isNativeGestureActive: () => nativeGesturePhase !== 'idle',
         release
     };
-    return { coordinator, owner, messagesRoot, retain };
+    return { coordinator, owner, messagesRoot, isScrolling: () => nativeGesturePhase !== 'idle' || windowRef.performance.now() < scrollSettlesAt, retain };
 };
 
 const acquireMainTimelineCoordinator = (messagesArea: HTMLElement, messagesRoot: HTMLElement, owner: PresentationOwner): MainTimelineCoordinator => {
@@ -286,5 +310,5 @@ const acquireMainTimelineCoordinator = (messagesArea: HTMLElement, messagesRoot:
     return created.coordinator;
 };
 
-export { acquireMainTimelineCoordinator };
+export { acquireMainTimelineCoordinator, isMainTimelineScrollInProgress };
 export type { MainTimelineCoordinator, TimelineFrameMeasure, TimelineFrameWrite };

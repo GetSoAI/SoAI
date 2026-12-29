@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { SearchItem, SearchOptions } from '@core/search/searchTypes.ts';
+import { SEARCH_SUGGESTION_RESULT_LIMIT } from '@core/search/searchSuggestions.ts';
 import { isFunction } from '@core/typeGuards.ts';
 import type { SearchComponentContract } from '@pages/search/contracts/contracts.ts';
 
@@ -23,9 +24,21 @@ class SearchDataController {
         this.#searchComponent = searchComponent;
     }
 
+    isSearchReady(): boolean {
+        return isFunction(this.#searchComponent.isSystemReady) ? this.#searchComponent.isSystemReady() : true;
+    }
+
+    async executeSuggestionSearch(query: string, options: SearchOptions): Promise<SearchItem[]> {
+        return await this.#searchComponent.search(query, SEARCH_SUGGESTION_RESULT_LIMIT, { immediate: true, ...options });
+    }
+
+    async executeSuggestionFileSearch(query: string, signal: AbortSignal): Promise<SearchItem[]> {
+        return await this.#searchComponent.searchFiles(query, SEARCH_SUGGESTION_RESULT_LIMIT, { signal });
+    }
+
     async executeSearch(query: string, options: SearchOptions = {}): Promise<SearchExecutionResult> {
         const items = await this.#searchComponent.search(query, 20, { ...options, presentation: 'page' });
-        const searchReady = isFunction(this.#searchComponent.isSystemReady) ? this.#searchComponent.isSystemReady() : true;
+        const searchReady = this.isSearchReady();
 
         return {
             items,

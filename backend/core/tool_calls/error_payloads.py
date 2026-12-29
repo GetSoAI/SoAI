@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
 
 __all__ = (
+    "TOOL_CALL_INPUT_DECLINED_ERROR_MESSAGE",
     "TOOL_CALL_USER_DENIED_ERROR_CODE",
     "TOOL_CALL_USER_DENIED_ERROR_MESSAGE",
     "build_tool_call_error_payload",
@@ -18,6 +19,10 @@ __all__ = (
 
 TOOL_CALL_USER_DENIED_ERROR_CODE = "user_denied"
 TOOL_CALL_USER_DENIED_ERROR_MESSAGE = "Tool call denied by the user."
+TOOL_CALL_INPUT_DECLINED_ERROR_MESSAGE = (
+    "The user declined to provide this information. Do not ask for it again; "
+    "continue without it or say what could not be done."
+)
 
 
 def build_tool_call_error_payload(

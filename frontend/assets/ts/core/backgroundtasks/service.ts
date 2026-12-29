@@ -1,6 +1,8 @@
 /* SoAI - Shared background tasks service [frontend/assets/ts/core/backgroundtasks/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { LifecycleScope } from '@core/lifecycle/lifecycleScope.ts';
+import { createAbortError, raceWithAbortSignal, throwIfAborted } from '@core/errors/abort.ts';
 import { EXCLUDED_ROUTES } from '@core/backgroundtasks/constants.ts';
 import { applyBackgroundRoute, initializeBackgroundTasks, refreshBackgroundTasks, resetBackgroundState } from '@core/backgroundtasks/actions.ts';
 import type { BackgroundTasksInitializationOptions, BackgroundTasksRuntime } from '@core/backgroundtasks/internalContracts.ts';
@@ -14,82 +16,76 @@ interface BackgroundTasksService {
 }
 
 const createBackgroundTasksRuntime = (): BackgroundTasksRuntime => ({
-    wallpaperContentCheckTimerId: null,
-    solidBgContentCheckTimerId: null,
-    wallpaperAnimationTimerId: null,
-    solidBgAnimationTimerId: null,
-    wallpaperUrl: null,
-    wallpaperAvailable: false,
-    solidBackgroundColor: null,
-    solidBackgroundAvailable: false,
+    contentReadiness: null,
+    animationTimerId: null,
+    selection: { type: 'none' },
     initialized: false,
     animationShown: false,
     excludedRoutes: new Set(EXCLUDED_ROUTES),
-    navigationUnsubscribe: null
+    navigationUnsubscribe: null,
+    releasePlaybackPolicy: null
 });
 
 class BackgroundTasks implements BackgroundTasksService {
     #runtime: BackgroundTasksRuntime;
     #initialization: Promise<void> | null = null;
-    #initializationController: AbortController | null = null;
-    #refreshQueue: Promise<void> = Promise.resolve();
+    readonly #scope = new LifecycleScope();
+    #lifetime = this.#scope.begin('background-document');
+    #queue: Promise<void> = Promise.resolve();
     #route: BackgroundRoute | undefined;
 
     constructor() {
         this.#runtime = createBackgroundTasksRuntime();
     }
 
-    initialize(options: BackgroundTasksInitializationOptions = {}): Promise<void> {
-        if (this.#runtime.initialized && options.force !== true) {
-            return Promise.resolve();
-        }
-        if (this.#initialization && options.force !== true) {
-            return this.#initialization;
-        }
-        this.#initializationController?.abort('background-reinitialize');
-        const controller = new AbortController();
-        this.#initializationController = controller;
-        let task: Promise<void> | null = null;
-        task = initializeBackgroundTasks(this.#runtime, { ...options, signal: controller.signal })
-            .then(() => {
-                if (!controller.signal.aborted) {
-                    applyBackgroundRoute(this.#runtime, this.#route);
-                }
-            })
-            .finally(() => {
-                if (this.#initialization === task) {
-                    this.#initialization = null;
-                }
-                if (this.#initializationController === controller) {
-                    this.#initializationController = null;
-                }
-            });
-        this.#initialization = task;
+    #replaceGeneration(reason: string): void {
+        this.#lifetime = this.#scope.begin(reason);
+        this.#queue = Promise.resolve();
+        this.#initialization = null;
+    }
+
+    #enqueue(operation: (signal: AbortSignal) => Promise<void>): Promise<void> {
+        const lifetime = this.#lifetime;
+        const execute = async (): Promise<void> => {
+            throwIfAborted(lifetime.signal);
+            await operation(lifetime.signal);
+            throwIfAborted(lifetime.signal);
+        };
+        const task = this.#queue.then(execute, execute);
+        this.#queue = task;
         return task;
+    }
+
+    initialize(options: BackgroundTasksInitializationOptions = {}): Promise<void> {
+        if (options.signal?.aborted) return Promise.reject(createAbortError());
+        if (this.#runtime.initialized && !this.#initialization && options.force !== true) return Promise.resolve();
+        if (options.force === true) this.#replaceGeneration('background-reinitialize');
+        if (!this.#initialization) {
+            const task = this.#enqueue(async (signal) => {
+                await initializeBackgroundTasks(this.#runtime, { force: options.force, signal });
+                throwIfAborted(signal);
+                applyBackgroundRoute(this.#runtime, this.#route);
+            }).finally(() => {
+                if (this.#initialization === task) this.#initialization = null;
+            });
+            this.#initialization = task;
+        }
+        return options.signal ? raceWithAbortSignal(this.#initialization, options.signal) : this.#initialization;
     }
 
     applyForRoute(route: BackgroundRoute): void {
         this.#route = route;
-        if (this.#runtime.initialized) {
+        if (this.#runtime.initialized && !this.#initialization) {
             applyBackgroundRoute(this.#runtime, route);
         }
     }
 
     refresh(): Promise<void> {
-        const refreshTask = this.#refreshQueue.then(async () => {
-            await refreshBackgroundTasks(this.#runtime);
-        });
-        this.#refreshQueue = refreshTask.then(
-            () => undefined,
-            () => undefined
-        );
-        return refreshTask;
+        return this.#enqueue((signal) => refreshBackgroundTasks(this.#runtime, signal));
     }
 
     reset(): void {
-        this.#initializationController?.abort('background-reset');
-        this.#initializationController = null;
-        this.#initialization = null;
+        this.#replaceGeneration('background-reset');
         this.#route = undefined;
         if (this.#runtime.navigationUnsubscribe) {
             this.#runtime.navigationUnsubscribe();

@@ -17,7 +17,7 @@ __all__ = ("parse_auto_title",)
 _MAX_TITLE_CHARS = 100
 _TRUNCATED_TITLE_CHARS = 97
 _MIN_TITLE_WORDS = 2
-_MAX_TITLE_WORDS = 5
+_MAX_TITLE_WORDS = 8
 LOGGER_NAME = "SoAI.features.api.title_parser"
 
 

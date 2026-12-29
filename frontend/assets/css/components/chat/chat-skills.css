@@ -15,7 +15,7 @@
         font-size: var(--font-size-xs);
     }
 
-    .chat-skills-metadata .chat-configuration-hint {
+    .chat-skills-metadata .configuration-hint {
         margin: 0;
     }
 
@@ -28,18 +28,6 @@
     .chat-skills-details pre {
         overflow: auto;
         max-height: 24rem;
-    }
-
-    @container (width >= 640px) {
-        .chat-skills-list {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-    }
-
-    @container (width >= 1200px) {
-        .chat-skills-list {
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-        }
     }
 
     @container ui-viewport (width <= 640px) {

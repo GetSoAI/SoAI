@@ -1,17 +1,18 @@
 /* SoAI - Shared routing base page layout actions [frontend/assets/ts/core/routing/pages/basepagelayout/actions.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { observeUiViewport } from '@core/layout/uiViewportObservation.ts';
+import { ensureError } from '@core/errors/coerce.ts';
+import { runCleanupStepCollectingFailure, throwCollectedCleanupFailures } from '@core/lifecycle/cleanup.ts';
 import { dom } from '@core/dom/dom.ts';
 import { registerUnsavedChangesGuard } from '@core/navigationGuards.ts';
 import { showUnsavedChangesConfirmation } from '@core/modals/unsavedChangesConfirmation.ts';
 import { err } from '@core/routing/pages/basepagecore/actions.ts';
 import { REMOTE_SEARCH_DEBOUNCE_MS } from '@core/search/searchDebounce.ts';
 import type { BasePageLayoutState } from '@core/routing/pages/basepagelayout/state.ts';
-import { getWindow } from '@core/environment/public.ts';
-import { uiAttr, uiHtml } from '@core/security/uiHtml.ts';
 import { isFunction, isNullOrUndefined, isString } from '@core/typeGuards.ts';
 import { TabsComponent } from '@core/ui/controls/Tabs.ts';
-import { renderSearchFieldActions } from '@core/ui/searchField.ts';
+import { renderSearchField } from '@core/ui/searchField.ts';
 import type { TabsOptions } from '@core/ui/controls/tabs/types.ts';
 import type { AttachViewportResizeOptions, CreateStandardSearchOptions, GridPosition, StandardSearchResult, UnsavedChangesGuardOptions } from '@core/routing/pages/pagetypes/public.ts';
 import type { BasePageLayoutHost } from '@core/routing/pages/basepagelayout/contracts.ts';
@@ -78,7 +79,7 @@ const createStandardSearch = (page: BasePageLayoutHost, _state: BasePageLayoutSt
         throw err('Search placeholder is required');
     }
     const searchActionClass = showIconOnMobile ? '' : 'u-hide-mobile-portrait';
-    page.updateHTML(container, uiHtml`<div class="searchbar-container searchbar-container--control wide u-stretch"><input type="text" class="searchbar-input" placeholder="${uiAttr(placeholder.trim())}" id="${uiAttr(inputId)}">${renderSearchFieldActions(searchActionClass)}</div>`, { escape: false });
+    page.updateHTML(container, renderSearchField({ inputId, placeholder: placeholder.trim(), actionClassName: searchActionClass }), { escape: false });
     page.setDataAttribute(container, 'searchInitialized', 'true');
     page.flushDOMUpdates();
     const resolvedInput = dom.resolve('input.searchbar-input', container);
@@ -100,16 +101,29 @@ const createStandardSearch = (page: BasePageLayoutHost, _state: BasePageLayoutSt
     return { input, setValue: (value: string) => page.updateProperty(input, 'value', value) };
 };
 
-const attachViewportResize = (page: BasePageLayoutHost, _state: BasePageLayoutState, handler: () => void, { debounceMs, options }: AttachViewportResizeOptions = {}): (() => void) => {
-    const callback = isNullOrUndefined(debounceMs) ? handler : page.services.createDebouncedHandler(handler, debounceMs);
-    const win = getWindow();
-    const disposers: Array<() => void> = [page.on(win, 'resize', callback, options)];
-    if (win.visualViewport) {
-        disposers.push(page.on(win.visualViewport, 'resize', callback, options));
-    }
-    return () => {
-        disposers.forEach((dispose) => dispose());
+const attachViewportResize = (page: BasePageLayoutHost, section: Element, handler: () => void, { debounceMs, options }: AttachViewportResizeOptions = {}): (() => void) => {
+    if (!(section instanceof HTMLElement)) throw err('Viewport resize requires a mounted page element');
+    const scheduled = isNullOrUndefined(debounceMs) || debounceMs === 0 ? null : page.services.createDebouncedHandler(handler, debounceMs);
+    const callback = scheduled ?? handler;
+    let releaseViewport: (() => void) | null = null;
+    const cleanup = (): void => {
+        const failures: Error[] = [];
+        options?.signal?.removeEventListener('abort', cleanup);
+        runCleanupStepCollectingFailure(() => releaseViewport?.(), failures);
+        releaseViewport = null;
+        runCleanupStepCollectingFailure(() => scheduled?.cancel(), failures);
+        throwCollectedCleanupFailures(failures);
     };
+    try {
+        releaseViewport = observeUiViewport(section, callback, options);
+        options?.signal?.addEventListener('abort', cleanup, { once: true });
+        if (options?.signal?.aborted) cleanup();
+    } catch (error) {
+        const failures = [ensureError(error)];
+        runCleanupStepCollectingFailure(cleanup, failures);
+        throwCollectedCleanupFailures(failures);
+    }
+    return cleanup;
 };
 
 export { attachViewportResize, createStandardSearch, getTabsComponent, initializeTabs, registerUnsavedChangesProtection, updateGridPosition };

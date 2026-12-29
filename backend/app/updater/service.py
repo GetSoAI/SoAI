@@ -86,6 +86,24 @@ class Updater:
         config = self.config
         if config is None:
             raise ValidationError("Updater configuration is not initialized.")
+        action: str | None
+        if self.args.check_update_software:
+            action = "check-software"
+        elif self.args.check_update_plugins:
+            action = "check-plugins"
+        elif self.args.check_update_venv:
+            action = "check-venv"
+        elif self.args.update_plugins:
+            action = "update-plugins"
+        elif self.args.update_software:
+            action = "update-software"
+        else:
+            action = None
+        if action == "check-venv":
+            return check_venv_updates(base_path=self.base_path, logger=self.logger)
+        if action is None:
+            self.logger.warning("No valid action specified. Use --help to see options.")
+            return 1
         api_client_deps = UpdaterApiClientDependencies(
             logger=self.logger,
             module_dependencies=self.module_dependencies,
@@ -95,14 +113,18 @@ class Updater:
             edition=self.updater.edition,
         )
         api_client = UpdaterApiClient(api_client_deps)
-        plugin_update_deps = PluginUpdateServiceDependencies(
-            args=self.args,
-            logger=self.logger,
-            api_client=api_client,
-            api_timeout=self.api_timeout,
-            stream_timeout=self.stream_timeout,
-        )
-        plugin_update_service = PluginUpdateService(plugin_update_deps)
+        if action in ("check-plugins", "update-plugins"):
+            plugin_update_deps = PluginUpdateServiceDependencies(
+                args=self.args,
+                logger=self.logger,
+                api_client=api_client,
+                api_timeout=self.api_timeout,
+                stream_timeout=self.stream_timeout,
+            )
+            plugin_update_service = PluginUpdateService(plugin_update_deps)
+            if action == "check-plugins":
+                return plugin_update_service.run_plugin_update_check()
+            return plugin_update_service.run_plugin_update()
         storage_manager = StorageManager(
             StorageManagerDependencies(
                 config=config,
@@ -130,18 +152,9 @@ class Updater:
             updater=self.updater,
         )
         software_update_service = SoftwareUpdateService(software_update_deps)
-        if self.args.check_update_software:
+        if action == "check-software":
             return software_update_service.run_software_update_check()
-        if self.args.check_update_plugins:
-            return plugin_update_service.run_plugin_update_check()
-        if self.args.check_update_venv:
-            return check_venv_updates(base_path=self.base_path, logger=self.logger)
-        if self.args.update_plugins:
-            return plugin_update_service.run_plugin_update()
-        if self.args.update_software:
-            return software_update_service.run_software_update()
-        self.logger.warning("No valid action specified. Use --help to see options.")
-        return 1
+        return software_update_service.run_software_update()
 
     def _initialize(self) -> bool:
         if not os.path.exists(self.config_path):

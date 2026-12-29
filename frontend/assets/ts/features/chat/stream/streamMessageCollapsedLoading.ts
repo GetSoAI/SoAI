@@ -8,7 +8,6 @@ import { formatAssistantBodySegmentSignature } from '@features/chat/message/assi
 import { applyAssistantMessageTextMarkup } from '@features/chat/message/assistantMessageTextDomApply.ts';
 import { captureAssistantViewportStability, restoreAssistantViewportStability } from '@features/chat/message/assistantViewportStability.ts';
 import { COLLAPSED_LOADING_CONTENT_SELECTOR } from '@features/chat/message/messageview/loadingActivityCollapsePolicy.ts';
-import { resolveCollapsedLoadingContentSegments } from '@features/chat/message/messageview/collapsedLoadingSummaryRendering.ts';
 import { collectMermaidContainersByKey, resetStreamingActivityCacheState, restoreMermaidContainersByKey } from '@features/chat/stream/streamDomCache.ts';
 import { syncActiveStreamingTextRun } from '@features/chat/stream/streamMessageActiveTextSync.ts';
 import { patchCollapsedLoadingChrome, patchTimelineChildren } from '@features/chat/stream/streamMessageTimelineChildren.ts';
@@ -23,9 +22,9 @@ const patchCollapsedLoadingStreamingContent = (inputArguments: RenderStreamingMe
     if (!(currentContent instanceof HTMLElement)) {
         return { supported: true, changed: false };
     }
-    const segments = resolveCollapsedLoadingContentSegments(resolvedSegments ?? inputArguments.messageManager.resolveMessageContentSegments(inputArguments.message));
+    const segments = resolvedSegments ?? inputArguments.messageManager.resolveMessageContentSegments(inputArguments.message);
     const { streamSegments } = ensureStreamingSegmentsContainer(currentContent, inputArguments.cached);
-    const timelineResult = patchTimelineChildren(inputArguments.message, inputArguments.cached, inputArguments.messageManager, streamSegments, segments, false);
+    const timelineResult = patchTimelineChildren(inputArguments.message, inputArguments.cached, inputArguments.messageManager, streamSegments, segments);
     if (!timelineResult.supported) {
         return { supported: false, changed: false };
     }
@@ -97,7 +96,7 @@ const renderCollapsedLoadingMessageContent = (inputArguments: RenderStreamingMes
     inputArguments.cached.lastCollapsedLoadingHtml = contentHtml;
     resetStreamingActivityCacheState(inputArguments.cached);
     inputArguments.cached.renderMode = 'collapsedLoading';
-    if (rebuiltChrome || streamingContentPatch.changed || patchResult.widgetsChanged === true) {
+    if (rebuiltChrome || streamingContentPatch.changed) {
         inputArguments.messageManager.postRender(target);
     } else if (patchResult.changed && patchResult.summary !== null) {
         inputArguments.messageManager.postRenderRequest(patchResult.summary, 'streamingTimeline');

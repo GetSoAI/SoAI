@@ -7,6 +7,7 @@ import { supportsOpenAIEndpointForModel, isOpenAICapabilityEnabled } from '@core
 import { toJsonCompatibleValue } from '@core/primitives/clone.ts';
 import { MODELS } from '@core/realtime/streammanager/resources/ids.ts';
 import { PLUGIN_STATUS_BACKEND_NOT_INSTALLED, PLUGIN_STATUS_DISABLED, PLUGIN_STATUS_INSTALL_ERROR } from '@core/state/pluginStatus.ts';
+import { isSelectableSpeechSynthesisModel } from '@core/speechsetup/modelSelector.ts';
 import type { SpeechSetupCandidate, SpeechSetupProtocol, SpeechSetupScope, SpeechSetupSnapshot } from '@core/speechsetup/protocols.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
 
@@ -41,7 +42,10 @@ const createSpeechSetupService = (hub: Pick<ClientDataHub, 'snapshot' | 'ensureR
         const candidates = plugins.map(candidate).sort((first, second) => (first.pluginName < second.pluginName ? -1 : first.pluginName > second.pluginName ? 1 : 0));
         const decoded = readDecodedModelCollection(toJsonCompatibleValue(collection.items));
         const capableModels = (decoded ?? []).filter((model) => {
-            if (!supportsOpenAIEndpointForModel(model, endpoint)) return false;
+            if (scope === 'synthesis') {
+                if (!isSelectableSpeechSynthesisModel(model)) return false;
+                if (model.isBuiltIn === true) return true;
+            } else if (!supportsOpenAIEndpointForModel(model, endpoint)) return false;
             if (scope === 'media' && (model.type !== 'local' || model.providerId)) return false;
             if (scope !== 'media' && model.type === 'virtual') return true;
             return plugins.some((plugin) => plugin.name === (model.pluginName ?? model.plugin) && !backendMissing(plugin.state ?? '') && plugin.state !== PLUGIN_STATUS_DISABLED);

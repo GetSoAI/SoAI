@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from core.tasks.enums import TaskStatus
 from core.tasks.finalization import finalize
-from plugins.clone.clone_committed_integrity import verify_committed_clone_transactions
 from plugins.clone.clone_rollback import rollback_clone_transaction
 from plugins.clone.operation_locks import clone_operation_locks
 from plugins.protocols_internal.runtime.internal_protocols import PluginManagerRuntimeProtocol
@@ -17,7 +16,6 @@ async def recover_interrupted_clone_transactions(
     manager: PluginManagerRuntimeProtocol,
 ) -> int:
     repository = manager.dependencies.databases.plugins.clone_transactions
-    await verify_committed_clone_transactions(manager)
     transactions = await repository.list_recoverable()
     for transaction in transactions:
         async with clone_operation_locks(manager, (transaction.target_plugin_name,)):

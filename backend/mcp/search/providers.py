@@ -9,7 +9,6 @@ from functools import lru_cache
 from mcp.search.clients.brave import BraveSearchClient
 from mcp.search.clients.client_base import SearchClientBase
 from mcp.search.clients.duckduckgo import DuckDuckGoSearchClient
-from mcp.search.clients.google import GoogleCustomSearchClient
 from mcp.search.clients.searxng import SearXNGSearchClient
 from mcp.search.clients.serper import SerperSearchClient
 from mcp.search.clients.tavily import TavilySearchClient
@@ -47,10 +46,7 @@ def get_search_provider_specs() -> tuple[SearchProviderSpec, ...]:
             provider_name="duckduckgo",
             client_class=DuckDuckGoSearchClient,
             tool_title="Search DuckDuckGo",
-            tool_description=(
-                "Search using DuckDuckGo. Free, no API key required. Privacy-focused "
-                "search with results from DuckDuckGo's index."
-            ),
+            tool_description=("Search the web using DuckDuckGo. No API key required."),
             handler_source="DuckDuckGo",
             string_arguments=("region",),
             list_arguments=(),
@@ -69,8 +65,7 @@ def get_search_provider_specs() -> tuple[SearchProviderSpec, ...]:
             client_class=SearXNGSearchClient,
             tool_title="Search SearXNG",
             tool_description=(
-                "Search using a self-hosted SearXNG metasearch instance. Aggregates results "
-                "from multiple search engines. Requires TOOLS.RAG.SEARXNG.BASE_URL configuration."
+                "Search multiple engines through a self-hosted SearXNG instance. Requires TOOLS.RAG.SEARXNG.BASE_URL."
             ),
             handler_source="SearXNG",
             string_arguments=("categories", "engines"),
@@ -80,7 +75,7 @@ def get_search_provider_specs() -> tuple[SearchProviderSpec, ...]:
                     "categories",
                     {
                         "type": "string",
-                        "description": "Search categories (default general)",
+                        "description": "Search categories (defaults to configured categories)",
                     },
                 ),
                 (
@@ -97,8 +92,7 @@ def get_search_provider_specs() -> tuple[SearchProviderSpec, ...]:
             client_class=BraveSearchClient,
             tool_title="Search Brave",
             tool_description=(
-                "Search using Brave Search API. Privacy-focused search with independent index. "
-                "Requires a configured Brave Search API key."
+                "Search the web using Brave Search. Requires a configured Brave Search API key."
             ),
             handler_source="Brave",
             string_arguments=("country", "search_lang", "freshness"),
@@ -106,11 +100,17 @@ def get_search_provider_specs() -> tuple[SearchProviderSpec, ...]:
             input_properties=(
                 (
                     "country",
-                    {"type": "string", "description": "Country code for results (default us)"},
+                    {
+                        "type": "string",
+                        "description": "Country code for results (defaults to the configured country)",
+                    },
                 ),
                 (
                     "search_lang",
-                    {"type": "string", "description": "Search language (default en)"},
+                    {
+                        "type": "string",
+                        "description": "Search language (defaults to the configured language)",
+                    },
                 ),
                 (
                     "freshness",
@@ -128,10 +128,7 @@ def get_search_provider_specs() -> tuple[SearchProviderSpec, ...]:
             provider_name="tavily",
             client_class=TavilySearchClient,
             tool_title="Search Tavily",
-            tool_description=(
-                "AI-optimized search using Tavily API. Designed for LLM and RAG applications. "
-                "Requires a configured Tavily API key."
-            ),
+            tool_description=("Search the web using Tavily. Requires a configured Tavily API key."),
             handler_source="Tavily",
             string_arguments=("search_depth",),
             list_arguments=("include_domains", "exclude_domains"),
@@ -140,7 +137,7 @@ def get_search_provider_specs() -> tuple[SearchProviderSpec, ...]:
                     "search_depth",
                     {
                         "type": "string",
-                        "description": "Search depth: basic or advanced (default basic)",
+                        "description": "Search depth: basic or advanced (defaults to configured depth)",
                     },
                 ),
                 (
@@ -166,34 +163,24 @@ def get_search_provider_specs() -> tuple[SearchProviderSpec, ...]:
             client_class=SerperSearchClient,
             tool_title="Search Serper",
             tool_description=(
-                "Search using Serper.dev Google SERP API. Returns Google search results. "
-                "Requires a configured Serper API key."
+                "Search Google through Serper.dev. Requires a configured Serper API key."
             ),
             handler_source="Serper",
             string_arguments=("gl", "hl"),
             list_arguments=(),
             input_properties=(
-                ("gl", {"type": "string", "description": "Geolocation code (default us)"}),
-                ("hl", {"type": "string", "description": "Language code (default en)"}),
-            ),
-        ),
-        SearchProviderSpec(
-            provider_name="google",
-            client_class=GoogleCustomSearchClient,
-            tool_title="Search Google",
-            tool_description=(
-                "Search using Google Custom Search JSON API. 100 free queries/day. Requires "
-                "a configured Google API key and TOOLS.RAG.GOOGLE.SEARCH_ENGINE_ID."
-            ),
-            handler_source="Google Custom Search",
-            string_arguments=("safe",),
-            list_arguments=(),
-            input_properties=(
                 (
-                    "safe",
+                    "gl",
                     {
                         "type": "string",
-                        "description": "Safe search level: off, medium, high (default off)",
+                        "description": "Geolocation code (defaults to the configured location)",
+                    },
+                ),
+                (
+                    "hl",
+                    {
+                        "type": "string",
+                        "description": "Language code (defaults to the configured language)",
                     },
                 ),
             ),

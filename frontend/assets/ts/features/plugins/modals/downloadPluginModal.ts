@@ -79,6 +79,7 @@ const createDownloadPluginModalElement = (): HTMLElement => {
             </div>
         `
     });
+    const renderSecurityDisclaimer = (id: 'url-disclaimer' | 'file-disclaimer') => uiHtml`<div id="${modalUiId(modalId, id)}" class="form-disclaimer" role="status" data-presence data-presence-atomic hidden data-modal-localize="text">${i18n.t('plugins.modal.addPlugin.securityDisclaimer')}</div>`;
     const body = renderModalBody(uiHtml`
         <div id="${modalUiId(modalId, 'operation-progress-list')}" class="ui-operation-progress-list"></div>
         ${renderModalTabPanel({
@@ -101,7 +102,7 @@ const createDownloadPluginModalElement = (): HTMLElement => {
                         placeholder="${uiAttr(i18n.t('plugins.modal.addPlugin.urlPlaceholder'))}"
                     / data-modal-localize="placeholder">
                 </div>
-                <div id="${modalUiId(modalId, 'url-disclaimer')}" class="form-disclaimer u-hidden" data-modal-localize="text">${i18n.t('plugins.modal.addPlugin.securityDisclaimer')}</div>
+                ${renderSecurityDisclaimer('url-disclaimer')}
             `
         })}
         ${renderModalTabPanel({
@@ -141,7 +142,7 @@ const createDownloadPluginModalElement = (): HTMLElement => {
                         })}
                     </div>
                 </div>
-                <div id="${modalUiId(modalId, 'file-disclaimer')}" class="form-disclaimer u-hidden" data-modal-localize="text">${i18n.t('plugins.modal.addPlugin.securityDisclaimer')}</div>
+                ${renderSecurityDisclaimer('file-disclaimer')}
             `
         })}
         ${renderModalTabPanel({

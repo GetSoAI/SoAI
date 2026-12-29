@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
@@ -28,13 +29,14 @@ from app.mcp_stdio_proxy_tasks import (
 )
 from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
 from core.concurrency.ephemeral_tasks import create_ephemeral_task
-from core.errors.exception_logging import log_exception, log_handled_exception
-from core.errors.exceptions import ValidationError
+from core.errors.exception_logging import log_handled_exception
+from core.errors.exceptions import SoAIError, ValidationError
 from core.errors.http_recoverable import HTTP_RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
-from core.network.http_transport import PinnedHost, PolicyPinnedAsyncHTTPTransport
+from core.network.http_transport import PolicyPinnedAsyncHTTPTransport
 from core.network.outbound_http_profiles import build_outbound_request_headers
-from core.network.policy import enforce_url_local_only_policy
+from core.network.pinned_connections import PinnedHost
+from core.network.policy import resolve_url_local_only_policy_addresses
 from core.timing.constants import BACKGROUND_TIMEOUT_SEC, INTERACTIVE_TIMEOUT_SEC, SETUP_TIMEOUT_SEC
 
 if TYPE_CHECKING:
@@ -50,18 +52,17 @@ OPERATION_PROXY_WRITER_TASK = "app.mcp_stdio_proxy_runtime.writer_task"
 
 async def run_mcp_stdio_proxy(config: McpProxyConfig) -> int:
     logger = get_logger(LOGGER_NAME)
-    pinned_host = await enforce_url_local_only_policy(
+    addresses = await resolve_url_local_only_policy_addresses(
         config.endpoint,
         source="MCP stdio proxy endpoint",
     )
     original_host = urlparse(config.endpoint).hostname
-    if pinned_host and not original_host:
+    if not original_host:
         raise ValidationError("MCP stdio proxy endpoint must include a hostname.")
+    pinned = PinnedHost(addresses=addresses, original_host=original_host)
 
     async def request_pinner(_request: httpx2.Request) -> PinnedHost | None:
-        if not pinned_host or not original_host:
-            return None
-        return PinnedHost(pinned_ip=pinned_host, original_host=original_host)
+        return pinned
 
     state = McpProxyState(session_id=None, protocol_version=None, session_ready=asyncio.Event())
     stdout_queue: asyncio.Queue[str] = asyncio.Queue(maxsize=config.stdout_queue_size)
@@ -122,13 +123,18 @@ async def run_mcp_stdio_proxy(config: McpProxyConfig) -> int:
         except asyncio.CancelledError:
             cancelled = True
             raise
-        except HTTP_RECOVERABLE_EXCEPTIONS as exception:
-            log_exception(
+        except (SoAIError, TimeoutError, httpx2.RequestError) as exception:
+            log_handled_exception(
                 logger,
                 exception,
                 message="MCP stdio proxy run failed.",
                 operation=OPERATION_PROXY_RUN,
+                level="debug",
             )
+            reasons = (exception, exception.__cause__)
+            detail = " ".join(str(reason) for reason in reasons if reason)
+            sys.stderr.write(f"{detail}\n")
+            sys.stderr.flush()
             had_error = True
             return 1
         finally:

@@ -45,6 +45,8 @@ def enqueue_provider_invalidations(
     new_status: str,
     provider_revision: int,
     created_at_ms: int,
+    *,
+    provider_configuration_fingerprint: str | None = None,
 ) -> None:
     enqueue_provider_status_invalidation(
         connection,
@@ -59,6 +61,7 @@ def enqueue_provider_invalidations(
             "plugin_name": plugin_name,
             "provider_id": provider_id,
             "provider_revision": provider_revision,
+            "provider_configuration_fingerprint": provider_configuration_fingerprint,
         },
         event_id=f"{operation_id}:provider-discovery",
         timestamp_unix=created_at_ms / 1000,

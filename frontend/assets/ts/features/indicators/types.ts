@@ -1,11 +1,7 @@
 /* SoAI - Indicators feature public contracts [frontend/assets/ts/features/indicators/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { DiagnosticsSnapshot, LogLevel, StorageInterface, StreamManagerInterface, TelemetryEvent, TelemetryMetricState, TelemetryMetric, SetEnabledOptions, BundleInfo, TelemetryServiceInterface } from '@features/indicators/contracts.ts';
-
-interface LiveStatusOverlaySettingChangedEventDetail {
-    enabled: boolean;
-}
+import type { DiagnosticsSnapshot, StorageInterface, StreamManagerInterface, TelemetryEvent, TelemetryMetricState, TelemetryMetric, TelemetryServiceInterface } from '@features/indicators/contracts.ts';
 
 type LiveStatusOverlaySettingChangeHandler = (event: Event) => void;
 
@@ -51,4 +47,4 @@ interface LiveStatusOverlayDragState {
     disposers: Array<() => void>;
 }
 
-export type { DiagnosticsSnapshot, BundleInfo, LogLevel, TelemetryEvent, TelemetryMetric, LiveStatusOverlayDragState, LiveStatusOverlayErrorLevel, LiveStatusOverlayErrorReporter, LiveStatusOverlayPosition, LiveStatusOverlayState, TelemetryMetricState, TelemetryServiceInterface, SetEnabledOptions, LiveStatusOverlaySettingChangeHandler, LiveStatusOverlaySettingChangedEventDetail, StorageInterface, StreamManagerInterface };
+export type { DiagnosticsSnapshot, TelemetryEvent, TelemetryMetric, LiveStatusOverlayDragState, LiveStatusOverlayErrorLevel, LiveStatusOverlayErrorReporter, LiveStatusOverlayPosition, LiveStatusOverlayState, TelemetryServiceInterface, LiveStatusOverlaySettingChangeHandler, StorageInterface, StreamManagerInterface };

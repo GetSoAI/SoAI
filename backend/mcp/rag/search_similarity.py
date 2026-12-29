@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from core.errors.exceptions import StateError
 from core.logging.protocols import LoggerProtocol
+from mcp.rag.configuration import get_rag_config_metadata
 from mcp.rag.reranking_policy import rerank_if_enabled
 from mcp.storage.search_operations import query_chroma_similarity_results
 
@@ -31,20 +32,19 @@ async def run_similarity_search(
     filtered = await query_chroma_similarity_results(
         rag.storage,
         conv_id=conv_id,
+        query=query,
         query_embedding=query_embedding,
         top_k=top_k,
         similarity_threshold=similarity_threshold,
         where_filter=None,
         length_mismatch_error=StateError,
     )
-    filtered = await rerank_if_enabled(
+    return await rerank_if_enabled(
         context=rag,
         logger=logger,
-        conv_id=conv_id,
         query=query,
-        results=filtered,
-        failure_log_message="Reranking failed; returning un-reranked results (non-critical).",
+        search_result={"query": query, "results": filtered, "count": len(filtered)},
+        rerank_config=await get_rag_config_metadata(rag, conv_id),
         operation=OPERATION,
         failure_details={"conv_id": conv_id},
     )
-    return {"query": query, "results": filtered, "count": len(filtered)}

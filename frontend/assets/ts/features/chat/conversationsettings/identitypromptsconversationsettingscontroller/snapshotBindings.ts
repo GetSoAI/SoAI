@@ -1,30 +1,37 @@
 /* SoAI - Chat feature snapshot bindings [frontend/assets/ts/features/chat/conversationsettings/identitypromptsconversationsettingscontroller/snapshotBindings.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isAgentMode, type AgentMode } from '@core/chat/agentMode.ts';
 import { dom } from '@core/dom/dom.ts';
 import { toTrimmedStringOrNull } from '@core/normalize.ts';
 import { updateToggleLabel } from '@core/toggleSwitch.ts';
-import type { ConversationContract } from '@features/chat/ChatTypes.ts';
+import { modalUiSelector } from '@core/modals/uiIds.ts';
+import { resolveAgentModeLabel } from '@features/chat/agent/agentModeLabels.ts';
+import { CHAT_CONFIGURATION_MODAL_ID } from '@features/chat/modals/constants.ts';
 import type { ConversationSettingsHost } from '@features/chat/conversationsettings/conversationSettingsHost.ts';
 import type { IdentityPromptsSnapshot } from '@features/chat/conversationsettings/identitypromptsconversationsettingscontroller/identityPromptsSnapshot.ts';
 
-const applyIdentityPromptsSnapshotToConversation = (conversation: ConversationContract, snapshot: IdentityPromptsSnapshot): void => {
-    const modelSettingsValue = conversation.modelSettings;
-    const modelSettings = modelSettingsValue ?? { model: null };
-    modelSettings.identity = {
-        ...modelSettings.identity,
-        userDisplayName: snapshot.userDisplayName,
-        assistantDisplayName: snapshot.assistantDisplayName
-    };
-    modelSettings.prompts = {
-        ...modelSettings.prompts,
-        userSystemPrompt: snapshot.userSystemPrompt,
-        soaiSystemPromptEnabled: snapshot.soaiSystemPromptEnabled
-    };
-    conversation.modelSettings = modelSettings;
+const renderManagedMode = (modal: Element, mode: AgentMode, reason: string | null): void => {
+    const managed = dom.resolve(modalUiSelector(CHAT_CONFIGURATION_MODAL_ID, 'managed-agent-mode'), modal);
+    if (!(managed instanceof HTMLElement)) return;
+    managed.hidden = reason === null;
+    if (reason !== null) {
+        managed.dataset['agentMode'] = mode;
+        managed.textContent = resolveAgentModeLabel(mode);
+        managed.title = reason;
+    }
 };
 
 const applyIdentityPromptsSnapshotToForm = (host: ConversationSettingsHost, modal: Element, snapshot: IdentityPromptsSnapshot): void => {
+    const select = dom.resolve('[data-setting="agent.mode"]', modal);
+    if (select instanceof HTMLSelectElement) {
+        select.hidden = snapshot.agentMode === null;
+        if (snapshot.agentMode !== null) {
+            select.value = snapshot.agentMode;
+            select.dataset['agentMode'] = snapshot.agentMode;
+        }
+    }
+
     const setText = (path: string, value: string | null): void => {
         const element = dom.resolve(`[data-setting="${path}"]`, modal);
         if (!(element instanceof HTMLInputElement) && !(element instanceof HTMLTextAreaElement)) {
@@ -71,7 +78,10 @@ const readIdentityPromptsSnapshotFromForm = (modal: Element | null): IdentityPro
         }
         return defaultValue;
     };
+    const select = modal ? dom.resolve('[data-setting="agent.mode"]', modal) : null;
+    const mode = select instanceof HTMLSelectElement && !select.hidden ? select.value : null;
     return {
+        agentMode: isAgentMode(mode) ? mode : null,
         userDisplayName: readText('identity.user_display_name'),
         assistantDisplayName: readText('identity.assistant_display_name'),
         userSystemPrompt: readText('prompts.user_system_prompt'),
@@ -80,4 +90,4 @@ const readIdentityPromptsSnapshotFromForm = (modal: Element | null): IdentityPro
     };
 };
 
-export { applyIdentityPromptsSnapshotToConversation, applyIdentityPromptsSnapshotToForm, readIdentityPromptsSnapshotFromForm };
+export { applyIdentityPromptsSnapshotToForm, readIdentityPromptsSnapshotFromForm, renderManagedMode };

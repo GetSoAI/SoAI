@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { stableModelFingerprint } from '@core/models/modelFingerprint.ts';
+import { isModelInManagementInventory } from '@core/models/modelIdentity.ts';
 import { isArray, isObject } from '@core/typeGuards.ts';
-import { isJsonValue, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
+import { isJsonObject, isJsonValue, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import { isJsonObjectMapValue } from '@core/types/runtimeCollectionGuards.ts';
 import type { HardwareData, HardwareSnapshot } from '@features/hardware/public.ts';
 import { resolveDashboardStatusMetrics } from '@pages/dashboard/mappers/statusMetricsDomain.ts';
@@ -52,7 +53,7 @@ const computeDashboardSectionFingerprint = (context: DashboardLiveDataContext, s
                 installedPlugins: statusMetrics.installedPlugins,
                 installedModels: statusMetrics.installedModels,
                 totalTokens: statusMetrics.totalTokens,
-                uptimeSeconds: statusMetrics.uptimeSeconds,
+                uptimeMinutes: Math.floor(statusMetrics.uptimeSeconds / 60),
                 completed: statusMetrics.completedFingerprintValue,
                 failed: statusMetrics.failedFingerprintValue
             });
@@ -144,7 +145,7 @@ const applyDashboardLiveDataUpdate = (context: DashboardLiveDataContext, type: D
             context.state.plugins = isArray(payload) ? payload : [];
             break;
         case 'models':
-            context.state.models = isArray(payload) ? payload : [];
+            context.state.models = isArray(payload) ? payload.filter((model) => isJsonObject(model) && isModelInManagementInventory(model)) : [];
             break;
     }
 

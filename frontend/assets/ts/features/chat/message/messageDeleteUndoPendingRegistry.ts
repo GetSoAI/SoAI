@@ -10,33 +10,35 @@ type TimerHost = {
     clearTimer: (timerId: number) => void;
 };
 
-type PendingDeletePhase = 'countdown' | 'paused' | 'committing';
+type MessageDeletionState = 'undoable' | 'committing' | null;
+type DeleteCountdownHold = 'pointer' | 'focus';
 
 type PendingDeleteDescriptor = {
+    remove?: () => Promise<void>;
     targetKey: string;
     cursor: MessageCursor | null;
     renderIdentity: string;
     nonce: string;
     timerId: number | null;
-    phase: PendingDeletePhase;
+    state: Exclude<MessageDeletionState, null>;
+    holds: Set<DeleteCountdownHold>;
     presentationReady: boolean;
-};
-
-type CommitResult = {
-    descriptor: PendingDeleteDescriptor | null;
 };
 
 class ChatMessageDeleteUndoPendingRegistry {
     readonly #pendingByConversationKey = new Map<string, Map<string, PendingDeleteDescriptor>>();
     #nextNonceId = 1;
+    #navigationWaiting = false;
     readonly #deleteDelayMs: number;
+    readonly #onChange: () => void;
     readonly #onCommitTimer: (conversationKey: string, targetKey: string, nonce: string) => void;
     readonly #timers: TimerHost;
 
-    constructor(dependencies: { deleteDelayMs: number; onCommitTimer: (conversationKey: string, targetKey: string, nonce: string) => void; timers: TimerHost }) {
+    constructor(dependencies: { deleteDelayMs: number; onCommitTimer: (conversationKey: string, targetKey: string, nonce: string) => void; onChange: () => void; timers: TimerHost }) {
         this.#deleteDelayMs = dependencies.deleteDelayMs;
         this.#onCommitTimer = dependencies.onCommitTimer;
         this.#timers = dependencies.timers;
+        this.#onChange = dependencies.onChange;
     }
 
     dispose(): void {
@@ -48,103 +50,106 @@ class ChatMessageDeleteUndoPendingRegistry {
         this.#pendingByConversationKey.clear();
     }
 
+    hasPendingDeletes(): boolean {
+        return this.#pendingByConversationKey.size > 0;
+    }
+
+    setNavigationWaiting(waiting: boolean): void {
+        if (this.#navigationWaiting === waiting) return;
+        this.#navigationWaiting = waiting;
+        for (const [conversationKey, pending] of this.#pendingByConversationKey) {
+            for (const [targetKey, descriptor] of pending) {
+                if (descriptor.state !== 'undoable' || descriptor.holds.size === 0) continue;
+                if (waiting) this.#schedule(conversationKey, targetKey, descriptor);
+                else this.#pause(descriptor);
+            }
+        }
+    }
+
     isConversationActive(conversationKey: string): boolean {
         return this.#pendingByConversationKey.has(conversationKey);
     }
 
-    listPendingTargetKeys(conversationKey: string): string[] {
-        const pendingByCursor = this.#pendingByConversationKey.get(conversationKey);
-        if (!pendingByCursor) return [];
-        return Array.from(pendingByCursor.entries())
-            .filter(([, descriptor]) => descriptor.phase !== 'committing')
-            .map(([targetKey]) => targetKey);
+    listUndoable(conversationKey: string): readonly PendingDeleteDescriptor[] {
+        const pending = this.#pendingByConversationKey.get(conversationKey);
+        return pending ? Array.from(pending.values()).filter((descriptor) => descriptor.state === 'undoable') : [];
     }
 
-    isPending(conversationKey: string, messageDomId: string): boolean {
-        const renderIdentity = normalizeMessageDomId(messageDomId);
-        if (!renderIdentity) return false;
-        const pendingByCursor = this.#pendingByConversationKey.get(conversationKey);
-        if (!pendingByCursor) return false;
-        for (const descriptor of pendingByCursor.values()) {
-            if (descriptor.renderIdentity === renderIdentity) return true;
-        }
-        return false;
+    getUndoable(conversationKey: string, messageDomId: string): PendingDeleteDescriptor | null {
+        const descriptor = this.#resolveByRenderIdentity(conversationKey, messageDomId)?.descriptor;
+        return descriptor?.state === 'undoable' ? descriptor : null;
     }
 
-    requestDelete(conversationKey: string, messageDomId: string, cursor: MessageCursor | null): string | null {
+    resolveDeletionState(conversationKey: string, messageDomId: string): MessageDeletionState {
+        return this.#resolveByRenderIdentity(conversationKey, messageDomId)?.descriptor.state ?? null;
+    }
+
+    requestDelete(conversationKey: string, messageDomId: string, cursor: MessageCursor | null, remove?: () => Promise<void>): string | null {
         const renderIdentity = normalizeMessageDomId(messageDomId);
         if (!renderIdentity) return null;
         const targetKey = cursor === null ? `local:${renderIdentity}` : `persisted:${buildPersistedMessageCursorKey(cursor)}`;
         const pendingByCursor = this.#pendingByConversationKey.get(conversationKey) ?? new Map<string, PendingDeleteDescriptor>();
         if (pendingByCursor.has(targetKey)) return null;
         const nonce = this.#createNonce();
-        pendingByCursor.set(targetKey, { targetKey, cursor: cursor === null ? null : { ...cursor }, renderIdentity, nonce, timerId: null, phase: 'countdown', presentationReady: false });
+        pendingByCursor.set(targetKey, { ...(remove ? { remove } : {}), targetKey, cursor: cursor === null ? null : { ...cursor }, renderIdentity, nonce, timerId: null, state: 'undoable', holds: new Set(), presentationReady: false });
         this.#pendingByConversationKey.set(conversationKey, pendingByCursor);
         return nonce;
     }
 
     markPresented(conversationKey: string, messageDomId: string, nonce: string): void {
         const resolved = this.#resolveByRenderIdentity(conversationKey, messageDomId);
-        if (resolved === null || resolved.descriptor.nonce !== nonce || resolved.descriptor.phase === 'committing') return;
+        if (resolved === null || resolved.descriptor.nonce !== nonce || resolved.descriptor.state === 'committing') return;
         resolved.descriptor.presentationReady = true;
-        if (resolved.descriptor.phase === 'countdown') this.#schedule(conversationKey, resolved.targetKey, resolved.descriptor);
+        this.#schedule(conversationKey, resolved.targetKey, resolved.descriptor);
     }
 
     undoDelete(conversationKey: string, messageDomId: string, expectedNonce?: string): boolean {
         const resolved = this.#resolveByRenderIdentity(conversationKey, messageDomId);
-        if (resolved === null || (expectedNonce !== undefined && resolved.descriptor.nonce !== expectedNonce) || resolved.descriptor.phase === 'committing') return false;
+        if (resolved === null || (expectedNonce !== undefined && resolved.descriptor.nonce !== expectedNonce) || resolved.descriptor.state === 'committing') return false;
         this.#remove(conversationKey, resolved.targetKey, resolved.descriptor);
         return true;
     }
 
-    pauseDeleteCountdown(conversationKey: string, messageDomId: string): boolean {
+    setCountdownHold(conversationKey: string, messageDomId: string, hold: DeleteCountdownHold, active: boolean): void {
         const resolved = this.#resolveByRenderIdentity(conversationKey, messageDomId);
-        if (resolved === null || resolved.descriptor.phase === 'committing') return false;
-        if (resolved.descriptor.timerId !== null) this.#timers.clearTimer(resolved.descriptor.timerId);
-        resolved.descriptor.timerId = null;
-        if (resolved.descriptor.presentationReady) resolved.descriptor.nonce = this.#createNonce();
-        resolved.descriptor.phase = 'paused';
-        return true;
-    }
-
-    resumeDeleteCountdown(conversationKey: string, messageDomId: string): boolean {
-        const resolved = this.#resolveByRenderIdentity(conversationKey, messageDomId);
-        if (resolved === null || resolved.descriptor.phase === 'committing') return false;
-        this.#schedule(conversationKey, resolved.targetKey, resolved.descriptor);
-        return true;
+        if (resolved === null || resolved.descriptor.state === 'committing') return;
+        const { descriptor, targetKey } = resolved;
+        if (active) {
+            if (descriptor.holds.has(hold)) return;
+            descriptor.holds.add(hold);
+            if (!this.#navigationWaiting) this.#pause(descriptor);
+        } else if (descriptor.holds.delete(hold) && !this.#navigationWaiting) {
+            this.#schedule(conversationKey, targetKey, descriptor);
+        }
     }
 
     resumeAllPaused(conversationKey: string): void {
         const pendingByCursor = this.#pendingByConversationKey.get(conversationKey);
         if (!pendingByCursor) return;
         for (const [targetKey, descriptor] of pendingByCursor) {
-            if (descriptor.phase === 'paused') this.#schedule(conversationKey, targetKey, descriptor);
+            if (descriptor.holds.size === 0 || descriptor.state === 'committing') continue;
+            descriptor.holds.clear();
+            this.#schedule(conversationKey, targetKey, descriptor);
         }
     }
 
-    commitIfCurrent(conversationKey: string, targetKey: string, nonce: string): CommitResult {
-        const descriptor = this.#pendingByConversationKey.get(conversationKey)?.get(targetKey) ?? null;
-        if (descriptor === null || descriptor.nonce !== nonce || descriptor.phase === 'committing') return { descriptor: null };
-        return { descriptor: this.#markCommitting(descriptor) };
+    commitIfCurrent(conversationKey: string, targetKey: string, nonce: string): PendingDeleteDescriptor | null {
+        const descriptor = this.#pendingByConversationKey.get(conversationKey)?.get(targetKey);
+        if (descriptor?.nonce !== nonce) return null;
+        return this.commit(conversationKey, descriptor);
     }
 
-    deferIfCurrent(conversationKey: string, targetKey: string, nonce: string): boolean {
-        const descriptor = this.#pendingByConversationKey.get(conversationKey)?.get(targetKey) ?? null;
-        if (descriptor === null || descriptor.nonce !== nonce || descriptor.phase === 'committing') return false;
-        this.#schedule(conversationKey, targetKey, descriptor);
-        return true;
+    deferIfCurrent(conversationKey: string, targetKey: string, nonce: string): void {
+        const descriptor = this.#pendingByConversationKey.get(conversationKey)?.get(targetKey);
+        if (descriptor?.nonce === nonce && descriptor.state === 'undoable') this.#schedule(conversationKey, targetKey, descriptor);
     }
 
-    commitNow(conversationKey: string, targetKey: string): CommitResult {
-        const descriptor = this.#pendingByConversationKey.get(conversationKey)?.get(targetKey) ?? null;
-        if (descriptor === null || descriptor.phase === 'committing') return { descriptor: null };
-        return { descriptor: this.#markCommitting(descriptor) };
-    }
-
-    commitNowByRenderIdentity(conversationKey: string, messageDomId: string): CommitResult {
-        const resolved = this.#resolveByRenderIdentity(conversationKey, messageDomId);
-        if (resolved === null || resolved.descriptor.phase === 'committing') return { descriptor: null };
-        return { descriptor: this.#markCommitting(resolved.descriptor) };
+    commit(conversationKey: string, descriptor: PendingDeleteDescriptor): PendingDeleteDescriptor | null {
+        if (this.#pendingByConversationKey.get(conversationKey)?.get(descriptor.targetKey) !== descriptor || descriptor.state === 'committing') return null;
+        if (descriptor.timerId !== null) this.#timers.clearTimer(descriptor.timerId);
+        descriptor.timerId = null;
+        descriptor.state = 'committing';
+        return descriptor;
     }
 
     settle(conversationKey: string, targetKey: string): void {
@@ -152,16 +157,14 @@ class ChatMessageDeleteUndoPendingRegistry {
         if (descriptor !== null) this.#remove(conversationKey, targetKey, descriptor);
     }
 
-    #markCommitting(descriptor: PendingDeleteDescriptor): PendingDeleteDescriptor {
+    #pause(descriptor: PendingDeleteDescriptor): void {
         if (descriptor.timerId !== null) this.#timers.clearTimer(descriptor.timerId);
         descriptor.timerId = null;
-        descriptor.phase = 'committing';
-        return { ...descriptor, cursor: descriptor.cursor === null ? null : { ...descriptor.cursor } };
+        if (descriptor.presentationReady) descriptor.nonce = this.#createNonce();
     }
 
     #schedule(conversationKey: string, targetKey: string, descriptor: PendingDeleteDescriptor): void {
-        descriptor.phase = 'countdown';
-        if (!descriptor.presentationReady) return;
+        if (!descriptor.presentationReady || (!this.#navigationWaiting && descriptor.holds.size > 0)) return;
         if (descriptor.timerId !== null) this.#timers.clearTimer(descriptor.timerId);
         const nonce = this.#createNonce();
         descriptor.nonce = nonce;
@@ -185,6 +188,7 @@ class ChatMessageDeleteUndoPendingRegistry {
         if (!pendingByCursor) return;
         pendingByCursor.delete(cursorKey);
         if (pendingByCursor.size === 0) this.#pendingByConversationKey.delete(conversationKey);
+        this.#onChange();
     }
 
     #createNonce(): string {
@@ -195,4 +199,4 @@ class ChatMessageDeleteUndoPendingRegistry {
 }
 
 export { ChatMessageDeleteUndoPendingRegistry };
-export type { PendingDeleteDescriptor };
+export type { DeleteCountdownHold, MessageDeletionState, PendingDeleteDescriptor };

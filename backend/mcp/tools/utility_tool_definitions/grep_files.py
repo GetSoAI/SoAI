@@ -29,10 +29,9 @@ def build_grep_files_tool_definitions() -> dict[str, JSONDict]:
         "grep_files": {
             "title": "Search Files",
             "description": (
-                "Search files under workspace_path with a regex pattern. "
-                "Returns matching file paths, per-file match counts, or matching "
-                "lines with line numbers and optional context, depending on "
-                "output_mode. Backed by a managed ripgrep binary."
+                "Search workspace files by regex. Return matching paths, per-file counts, or "
+                "matching lines with optional context. Counts cover returned files in files_with_matches mode and returned matching lines otherwise. Long excerpts use zero-based Unicode offsets within the source record. match_start and exclusive match_end span the first match. "
+                "For matches splitting a character, the span encloses whole characters and match_start_byte and exclusive match_end_byte give exact UTF-8 offsets."
             ),
             "icons": [build_tool_icon_entry(ICON_SEARCH)],
             "input_schema": build_file_search_input_schema(
@@ -50,7 +49,7 @@ def build_grep_files_tool_definitions() -> dict[str, JSONDict]:
                         "type": "string",
                         "enum": ["content", "files_with_matches", "count"],
                         "default": "files_with_matches",
-                        "description": "How to shape the result. 'files_with_matches' returns file paths only; 'count' returns per-file match totals; 'content' returns matching lines with line numbers and optional context.",
+                        "description": "How to shape the result. 'files_with_matches' returns file paths only; 'count' returns the number of matching lines in each file; 'content' returns matching lines with line numbers and optional context.",
                     },
                     "case_insensitive": {
                         "type": "boolean",
@@ -139,6 +138,15 @@ def build_grep_files_tool_definitions() -> dict[str, JSONDict]:
                                         "properties": {
                                             "line_number": {"type": "integer"},
                                             "text": {"type": "string"},
+                                            "text_truncated": {"type": "boolean"},
+                                            "end_line_number": {"type": "integer"},
+                                            "match_start_byte": {"type": "integer"},
+                                            "match_end_byte": {"type": "integer"},
+                                            "excerpt_offset": {"type": "integer"},
+                                            "source_length": {"type": "integer"},
+                                            "match_start": {"type": "integer"},
+                                            "match_end": {"type": "integer"},
+                                            "continuation": {"type": "string"},
                                             "is_context": {"type": "boolean"},
                                         },
                                     },

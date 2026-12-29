@@ -65,7 +65,8 @@ const refreshPageHeaderTitleTightStateForElement = (element: Element | null): vo
 };
 
 const refreshPageHeaderTitleTightStateAfterActionMotion = (headerActions: HTMLElement): void => {
-    const animations = headerActions.getAnimations({ subtree: true }).filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime));
+    const inlineActions = headerActions.closest('.page-header .page-actions:not(.page-actions--dropdown)');
+    const animations = inlineActions ? headerActions.getAnimations({ subtree: true }).filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime)) : [];
     if (!animations.length) {
         refreshPageHeaderTitleTightStateForElement(headerActions);
         return;
@@ -118,7 +119,7 @@ const affectsHeaderActionVisibility = (classes: string | string[]): boolean => s
 
 const targetsHeaderActions = (resolveContext: HeaderActionContextResolver, target: HeaderActionTarget, context?: Element | null): boolean => getHeaderActionElements(resolveContext, target, context).some((element) => Boolean(element.closest('.page-actions__menu')));
 
-const shouldUpdateHeaderActionLayout = (resolveContext: HeaderActionContextResolver, target: HeaderActionTarget, classes: string | string[], context: Element | null | undefined): boolean => targetsHeaderActions(resolveContext, target, context) && affectsHeaderActionVisibility(classes);
+const shouldUpdateHeaderActionLayout = (resolveContext: HeaderActionContextResolver, target: HeaderActionTarget, classes: string | string[], context: Element | null | undefined): boolean => affectsHeaderActionVisibility(classes) && targetsHeaderActions(resolveContext, target, context);
 
 const refreshHeaderActionsLayout = (getHeaderActionsRoot: HeaderActionsRootResolver): void => {
     const headerActions = getHeaderActionsRoot();

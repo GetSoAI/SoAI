@@ -71,6 +71,7 @@ interface ModalTabPanelConfig {
     content: ModalScaffoldContent;
     active?: boolean | undefined;
     className?: string | undefined;
+    pageScope?: string | undefined;
 }
 
 interface ModalTabIntroConfig {
@@ -185,7 +186,7 @@ const renderStandardModalHeader = (config: StandardModalHeaderConfig): TrustedHt
     const descriptionHiddenClassName = typeof config.description === 'string' && !descriptionText ? ' u-hidden' : '';
     const descriptionClassName = `modal-header-description${descriptionHiddenClassName}`;
     const descriptionMarkup = shouldRenderDescription ? uiHtml`<p id="${uiAttr(descriptionId)}" class="${uiAttr(descriptionClassName)}" data-modal-localize="text">${toHtml(config.description ?? '')}</p>` : EMPTY_UI_HTML;
-    const titleMarkup = uiHtml`<div class="modal-header-title-copy"><h3 class="modal-title" id="${uiAttr(titleId)}"${uiAttributes({ 'data-modal-localize': config.localizeTitle === false ? undefined : 'text', 'data-modal-localization-owner': config.localizeTitle === false ? 'session' : undefined })}>${toHtml(config.title)}</h3>${descriptionMarkup}</div>`;
+    const titleMarkup = uiHtml`<div class="modal-header-title-copy"><h3 data-tooltip-overflow="text" class="modal-title" id="${uiAttr(titleId)}"${uiAttributes({ 'data-modal-localize': config.localizeTitle === false ? undefined : 'text', 'data-modal-localization-owner': config.localizeTitle === false ? 'session' : undefined })}>${toHtml(config.title)}</h3>${descriptionMarkup}</div>`;
     const titleGroup = config.titleGroupClassName ? uiHtml`<div class="${uiAttr(config.titleGroupClassName)}">${leading}${titleMarkup}${trailing}</div>` : joinUiHtml([leading, titleMarkup, trailing]);
 
     return uiHtml`<div class="${uiAttr(headerClassName)}"><div class="${uiAttr(topClassName)}">${titleGroup}${headerActions}</div>${sections}</div>`;
@@ -199,7 +200,7 @@ const renderModalBody = (content: ModalScaffoldContent, options: { className?: s
 const renderModalTabPanel = (config: ModalTabPanelConfig): TrustedHtml => {
     const active = config.active === true;
     const className = `ui-modal-tab-panel${config.className ? ` ${config.className}` : ''}${active ? ' is-active' : ''}`;
-    const stateAttributes = uiAttributes({ 'aria-hidden': active ? 'false' : 'true', hidden: !active });
+    const stateAttributes = uiAttributes({ 'aria-hidden': active ? 'false' : 'true', hidden: !active, 'data-page-scope': config.pageScope });
     return uiHtml`<section id="${uiAttr(config.id)}" class="${uiAttr(className)}" role="tabpanel" aria-labelledby="${uiAttr(config.labelledBy)}"${stateAttributes}>${toHtml(config.content)}</section>`;
 };
 
@@ -253,5 +254,5 @@ const renderModalScaffoldMarkup = (config: ModalScaffoldConfig): TrustedHtml => 
     return uiHtml`<div id="${uiAttr(modalId)}" class="${uiAttr(className)}"${rootMarkerAttribute}${rootAttributes} aria-hidden="${uiAttr(ariaHidden)}" role="dialog" aria-modal="true" aria-labelledby="${uiAttr(labelledBy)}"><div class="${uiAttr(overlayClassName)}"></div><div class="${uiAttr(contentClassName)}" tabindex="-1"${contentAttributes}>${toHtml(config.header)}${toHtml(config.body)}${footer}</div></div>`;
 };
 
-export { MODAL_ROOT_MARKER_ATTR, renderDynamicSplitModalFooterContent, renderModalBody, renderModalCloseButton, renderModalFooter, renderModalFooterSection, renderModalLoadingState, renderModalScaffoldMarkup, renderModalTabIntro, renderModalTabPanel, renderSplitModalFooter, renderStandardModalHeader };
+export { renderDynamicSplitModalFooterContent, renderModalBody, renderModalCloseButton, renderModalFooter, renderModalFooterSection, renderModalLoadingState, renderModalScaffoldMarkup, renderModalTabIntro, renderModalTabPanel, renderSplitModalFooter, renderStandardModalHeader };
 export type { HtmlAttributeValue, ModalScaffoldConfig, ModalScaffoldContent };

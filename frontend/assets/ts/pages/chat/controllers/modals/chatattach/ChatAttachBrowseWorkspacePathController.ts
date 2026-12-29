@@ -7,8 +7,8 @@ import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError, requireErrorMessage } from '@core/errors/coerce.ts';
 import { APIError } from '@core/apiError.ts';
 import { showFolderPickerModal } from '@core/fileexplorerbrowser/folderPickerModal.ts';
+import { resolveAbsolutePath } from '@core/fileexplorerbrowser/paths.ts';
 import { resolveFolderPickerPathOverride } from '@core/fileexplorerbrowser/folderPickerPathOverride.ts';
-import { buildFolderPickerLabels } from '@core/fileexplorerbrowser/folderPickerLabels.ts';
 import { isAbsoluteFilesystemPath } from '@core/filePathResolution.ts';
 import { resolveWorkspaceBrowserAccess } from '@core/fileexplorerbrowser/workspaceBrowserAccess.ts';
 import { i18n } from '@core/i18n/index.ts';
@@ -24,6 +24,7 @@ class ChatAttachBrowseWorkspacePathController {
     readonly #syncToken = new SequenceToken();
     #active = false;
     #config: ConversationWorkspacePathConfig | null = null;
+    #directory = '/';
 
     constructor(host: ChatAttachWorkspacePathHost, elements: AttachBrowseElements, onChanged: () => Promise<void>) {
         this.#host = host;
@@ -41,7 +42,12 @@ class ChatAttachBrowseWorkspacePathController {
         this.#syncToken.invalidate();
     }
 
-    async refresh(): Promise<void> {
+    showDirectory(path: string): void {
+        this.#directory = path;
+        this.#elements.workspacePathInput.value = resolveAbsolutePath(this.#config?.effectiveWorkspacePath?.trim() || null, path) ?? path;
+    }
+
+    async refresh(retrySuperseded = true): Promise<void> {
         const conversation = this.#host.conversation.current();
         const conversationId = toTrimmedStringOrNull(conversation?.id);
         if (!isChatConversationSettingsWritable(conversation) || conversationId === null) {
@@ -51,16 +57,20 @@ class ChatAttachBrowseWorkspacePathController {
         }
         const scope = this.#host.attachments.captureIntake().scope;
         const token = this.#syncToken.next();
+        const ownsWorkspaceUpdate = this.#host.conversation.captureWorkspaceUpdate(conversationId);
         this.#renderLoading();
         try {
             const payload = await this.#host.shared.api.webui.chat.workspacePath.getConfig(conversationId);
-            if (!scope.isCurrent() || !this.#isCurrent(token, conversationId)) {
+            if (!scope.isCurrent() || !this.#isCurrent(token, conversationId)) return;
+            if (!ownsWorkspaceUpdate()) {
+                if (retrySuperseded) await this.refresh(false);
+                else this.#applyConfig();
                 return;
             }
             const config = parseConversationWorkspacePathConfig(payload);
             this.#config = config;
             this.#host.conversation.updateWorkspacePath(conversationId, config);
-            this.#applyConfig(config);
+            this.#applyConfig();
         } catch (error) {
             if (!scope.isCurrent() || !this.#isCurrent(token, conversationId)) {
                 return;
@@ -95,13 +105,9 @@ class ChatAttachBrowseWorkspacePathController {
         const initialPathIsAbsolute = initialPath ? isAbsoluteFilesystemPath(initialPath) : false;
         const result = await showFolderPickerModal({
             owner: this.#host.shared.owner,
-            source: { type: 'workspace', api: access.browserApi },
+            source: { type: 'workspace', api: access.browserApi, awaitTask: this.#host.shared.awaitListingTask },
             title: i18n.t('chat.configuration.filesFolder.pickerTitle'),
             message: i18n.t('chat.configuration.filesFolder.pickerMessage'),
-            labels: buildFolderPickerLabels({
-                chooseCurrent: i18n.t('common.save')
-            }),
-            allowManualPathEntry: true,
             ...(initialPath && initialPathIsAbsolute ? { initialAbsolutePathToBrowse: initialPath } : {}),
             ...(initialPath && !initialPathIsAbsolute ? { initialVirtualPath: initialPath } : {})
         });
@@ -146,7 +152,7 @@ class ChatAttachBrowseWorkspacePathController {
                 const config = parseConversationWorkspacePathConfig(payload);
                 this.#config = config;
                 this.#host.conversation.updateWorkspacePath(conversationId, config);
-                this.#applyConfig(config);
+                this.#applyConfig();
                 applied = true;
             });
         } catch (error) {
@@ -158,7 +164,7 @@ class ChatAttachBrowseWorkspacePathController {
             const apiMessage = runtimeError instanceof APIError && runtimeError.status === 422 ? requireErrorMessage(runtimeError, '') : '';
             this.#host.shared.feedback.show(apiMessage || i18n.t('chat.configuration.filesFolder.saveFailed'), 'error');
             if (this.#config !== null) {
-                this.#applyConfig(this.#config);
+                this.#applyConfig();
                 return;
             }
             this.#renderError();
@@ -171,9 +177,9 @@ class ChatAttachBrowseWorkspacePathController {
         this.#host.shared.feedback.show(nextOverride ? i18n.t('chat.configuration.filesFolder.savedOverride') : i18n.t('chat.configuration.filesFolder.savedInherited'), 'success');
     }
 
-    #applyConfig(config: ConversationWorkspacePathConfig): void {
+    #applyConfig(): void {
         this.#elements.workspacePathButton.disabled = false;
-        this.#elements.workspacePathInput.value = config.effectiveWorkspacePath?.trim() || '/';
+        this.showDirectory(this.#directory);
     }
 
     #renderNoConversation(): void {

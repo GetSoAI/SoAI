@@ -16,6 +16,7 @@ from mcp.handlers.tools.web_fetch import WebFetchTool
 from mcp.rag.internal_protocols import MCPRAGInternalProtocol
 
 if TYPE_CHECKING:
+    from core.runtime.request_context import RequestContext
     from core.types.json import JSONDict
 
 __all__ = ("build_mcp_rag_tool_handlers",)
@@ -26,11 +27,13 @@ def build_mcp_rag_tool_handlers(
     *,
     require_authenticated_user_id: Callable[[str], int],
     get_session_identity: Callable[[], tuple[int, str | None]] | None = None,
+    request_context_provider: Callable[[], RequestContext | None] | None = None,
 ) -> dict[str, Callable[[JSONDict], Awaitable[JSONDict]]]:
     deps = RAGToolHandlersDependencies(
         rag=rag,
         require_authenticated_user_id=require_authenticated_user_id,
         get_session_identity=get_session_identity,
+        request_context_provider=request_context_provider,
     )
     knowledge_search: Callable[[JSONDict], Awaitable[JSONDict]] = KnowledgeSearchTool(deps)
     knowledge_list: Callable[[JSONDict], Awaitable[JSONDict]] = KnowledgeListTool(deps)

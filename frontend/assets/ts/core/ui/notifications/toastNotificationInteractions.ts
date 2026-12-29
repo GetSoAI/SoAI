@@ -1,10 +1,19 @@
 /* SoAI - Shared UI toast notification interactions [frontend/assets/ts/core/ui/notifications/toastNotificationInteractions.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { animatePresenceMorph, measurePresenceSize, setPresenceHidden, insertWithPresence, stopPresenceAnimation } from '@core/animations/presence/public.ts';
+import { i18n } from '@core/i18n/index.ts';
+import { toTrustedUiHtml } from '@core/security/public.ts';
+import { renderDropdownChevron } from '@core/ui/dropdown/chevron.ts';
+import { getIconFromStringSync } from '@core/ui/icons/iconservice/public.ts';
+import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
 import { closest, dom } from '@core/dom/dom.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { bindToastNotificationSwipeDismissal } from '@core/ui/notifications/toastNotificationSwipe.ts';
 import type { NotificationInteractionLifecycle } from '@core/ui/notifications/types.ts';
+
+const TOAST_COLLAPSING_ATTRIBUTE = 'data-toast-collapsing';
+const expansionMotions = new WeakMap<HTMLElement, Animation>();
 
 const NOTIFICATION_CLICK_SUPPRESSION_MS = 350;
 const NOTIFICATION_DOUBLE_CLICK_DELAY_MS = 300;
@@ -17,13 +26,6 @@ interface ToastNotificationInteractionOptions {
 }
 
 const isNotificationControlTarget = (target: EventTarget | null): boolean => {
-    if (!(target instanceof Element)) {
-        return false;
-    }
-    return closest(target, '.ui-notification__close, .ui-notification__actions, button, a, input, select, textarea') !== null;
-};
-
-const isNotificationSwipeBlockedTarget = (target: EventTarget | null): boolean => {
     if (!(target instanceof Element)) {
         return false;
     }
@@ -43,6 +45,8 @@ const hasHiddenMessageContent = (notification: HTMLElement): boolean => {
         return false;
     }
     const wasExpanded = dom.hasClass(notification, 'ui-notification--expanded');
+    const wasCollapsing = notification.hasAttribute(TOAST_COLLAPSING_ATTRIBUTE);
+    notification.removeAttribute(TOAST_COLLAPSING_ATTRIBUTE);
     if (wasExpanded) {
         dom.removeClass(notification, 'ui-notification--expanded');
     }
@@ -50,7 +54,31 @@ const hasHiddenMessageContent = (notification: HTMLElement): boolean => {
     if (wasExpanded) {
         dom.addClass(notification, 'ui-notification--expanded');
     }
+    if (wasCollapsing) notification.setAttribute(TOAST_COLLAPSING_ATTRIBUTE, 'true');
     return hasHiddenContent;
+};
+
+const animateToastExpansion = (notification: HTMLElement, expanded: boolean): void => {
+    const previousSize = measurePresenceSize(notification);
+    expansionMotions.delete(notification);
+    stopPresenceAnimation(notification);
+    notification.removeAttribute(TOAST_COLLAPSING_ATTRIBUTE);
+    dom.toggleClass(notification, 'ui-notification--expanded', expanded);
+    dom.setAttribute(notification, 'aria-expanded', String(expanded));
+    const nextSize = measurePresenceSize(notification);
+    const animation = previousSize && nextSize ? animatePresenceMorph(notification, previousSize, nextSize, { fadeChildren: false, preserveWrapping: true }) : null;
+    if (!animation) return;
+    if (!expanded) notification.setAttribute(TOAST_COLLAPSING_ATTRIBUTE, 'true');
+    expansionMotions.set(notification, animation);
+    const complete = (): void => {
+        animation.removeEventListener('finish', complete);
+        animation.removeEventListener('cancel', complete);
+        if (expansionMotions.get(notification) !== animation) return;
+        expansionMotions.delete(notification);
+        notification.removeAttribute(TOAST_COLLAPSING_ATTRIBUTE);
+    };
+    animation.addEventListener('finish', complete);
+    animation.addEventListener('cancel', complete);
 };
 
 const selectionBelongsToNotification = (notification: HTMLElement, selection: Selection): boolean => {
@@ -71,6 +99,17 @@ const hasActiveNotificationTextSelection = (notification: HTMLElement): boolean 
     return Boolean(selection && selection.toString().trim().length > 0 && selectionBelongsToNotification(notification, selection));
 };
 
+const syncExpansionButton = (notification: HTMLElement): void => {
+    const button = dom.resolve('.ui-notification__expand', notification);
+    if (!(button instanceof HTMLButtonElement)) return;
+    const expanded = dom.hasClass(notification, 'ui-notification--expanded');
+    const label = expanded ? i18n.t('common.collapse') : i18n.t('common.expand');
+    button.setAttribute('aria-expanded', String(expanded));
+    button.setAttribute('aria-label', label);
+    setTooltipText(button, label);
+    setPresenceHidden(button, !dom.hasClass(notification, 'ui-notification--expandable'));
+};
+
 const refreshToastNotificationInteractivity = (notification: HTMLElement): void => {
     const expandable = hasHiddenMessageContent(notification);
     dom.toggleClass(notification, 'ui-notification--expandable', expandable);
@@ -78,6 +117,7 @@ const refreshToastNotificationInteractivity = (notification: HTMLElement): void 
         dom.removeClass(notification, 'ui-notification--expanded');
         dom.setAttribute(notification, 'aria-expanded', 'false');
     }
+    syncExpansionButton(notification);
 };
 
 const bindToastNotificationInteractions = (options: ToastNotificationInteractionOptions): void => {
@@ -86,6 +126,7 @@ const bindToastNotificationInteractions = (options: ToastNotificationInteraction
     let suppressNextClickTimer: ReturnType<typeof setTimeout> | null = null;
     let pendingSingleClickTimer: ReturnType<typeof setTimeout> | null = null;
 
+    const canInteract = (): boolean => notification.isConnected && !dom.hasClass(notification, 'ui-notification--closing') && !dom.hasClass(notification, 'ui-notification--swipe-dismissed');
     const isExpanded = (): boolean => dom.hasClass(notification, 'ui-notification--expanded');
     const isExpandable = (): boolean => dom.hasClass(notification, 'ui-notification--expandable');
 
@@ -111,28 +152,15 @@ const bindToastNotificationInteractions = (options: ToastNotificationInteraction
     };
 
     const toggleExpanded = (): void => {
+        if (!canInteract()) return;
         refreshToastNotificationInteractivity(notification);
         if (!isExpandable()) {
             return;
         }
         const nextExpanded = !isExpanded();
-        dom.toggleClass(notification, 'ui-notification--expanded', nextExpanded);
-        dom.setAttribute(notification, 'aria-expanded', nextExpanded ? 'true' : 'false');
-        if (nextExpanded) {
-            lifecycle.pauseAutoDismiss();
-            return;
-        }
+        animateToastExpansion(notification, nextExpanded);
+        syncExpansionButton(notification);
         lifecycle.resumeAutoDismiss();
-    };
-
-    const handleMouseEnter = (): void => {
-        lifecycle.pauseAutoDismiss();
-    };
-
-    const handleMouseLeave = (): void => {
-        if (!isExpanded()) {
-            lifecycle.resumeAutoDismiss();
-        }
     };
 
     const handleClick = (event: MouseEvent): void => {
@@ -167,7 +195,7 @@ const bindToastNotificationInteractions = (options: ToastNotificationInteraction
         clearPendingSingleClick();
         pendingSingleClickTimer = setTimeout(() => {
             pendingSingleClickTimer = null;
-            if (!notification.isConnected || dom.hasClass(notification, 'ui-notification--closing') || dom.hasClass(notification, 'ui-notification--swipe-dismissed')) {
+            if (!canInteract()) {
                 return;
             }
             toggleExpanded();
@@ -190,16 +218,25 @@ const bindToastNotificationInteractions = (options: ToastNotificationInteraction
         }
     };
 
+    const expandButton = notification.ownerDocument.createElement('button');
+    expandButton.type = 'button';
+    expandButton.className = 'ui-notification__expand ui-round-button';
+    expandButton.hidden = true;
+    dom.setHTML(expandButton, toTrustedUiHtml(renderDropdownChevron(getIconFromStringSync)), { escape: false });
+    expandButton.addEventListener('click', (event) => {
+        event.stopPropagation();
+        clearPendingSingleClick();
+        toggleExpanded();
+    });
+    insertWithPresence(notification, expandButton);
     dom.setAttribute(notification, 'aria-expanded', 'false');
     notification.addEventListener('click', handleClick);
     notification.addEventListener('dblclick', handleDoubleClick);
-    notification.addEventListener('mouseenter', handleMouseEnter);
-    notification.addEventListener('mouseleave', handleMouseLeave);
     bindToastNotificationSwipeDismissal({
         notification,
         lifecycle,
         isExpanded,
-        isBlockedTarget: isNotificationSwipeBlockedTarget,
+        isBlockedTarget: isNotificationControlTarget,
         suppressUpcomingClick
     });
 };

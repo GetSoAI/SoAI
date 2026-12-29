@@ -21,6 +21,7 @@ interface StopShellRequest {
     assistantTurnAtMs: number;
     modelVariantIndex: number;
     toolCallId: string;
+    subagentChildCallId: string | null;
 }
 
 interface ChatMessageRuntimeOperations {

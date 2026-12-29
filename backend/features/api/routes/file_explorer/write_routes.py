@@ -51,6 +51,8 @@ def register_routes(routers: ApiRouters) -> None:
                 root_scope,
                 canonical_path,
                 body.content,
+                expected_sha256=body.expected_sha256,
+                overwrite=body.overwrite,
             )
 
         return await run_single_path_mutation_route(

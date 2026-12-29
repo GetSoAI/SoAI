@@ -130,7 +130,11 @@ async def persist_cancelled_tool_call_noncritical(
         ),
         name=f"persist-cancelled-tool-call:{record.call_identifier}",
     )
-    await uncancel_and_wait(persistence_task)
+    await uncancel_and_wait(
+        persistence_task,
+        retain_resources_until_complete=persistence_context.request_context.parallel_read_batch
+        is not None,
+    )
 
 
 async def persist_mcp_error_tool_call_result(
@@ -145,6 +149,7 @@ async def persist_mcp_error_tool_call_result(
         rpc_code,
         exception.message,
         exception.rpc_data,
+        public_error=exception.public_error,
     )
     error_result = build_tool_call_error_payload(
         error_message=public_message,

@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
 __all__ = (
     "append_keyset_pagination_conditions",
+    "build_ascending_order",
     "build_content_disposition_attachment",
     "build_content_disposition_inline",
     "build_export_timestamp_conditions",
@@ -77,8 +78,12 @@ def _build_content_disposition(disposition: str, filename: str) -> str:
     sanitized = filename.replace('"', "")
     if not sanitized:
         raise ValidationError("filename is invalid after sanitization")
+    fallback = "".join(
+        character if 32 <= ord(character) < 127 and character not in "\\/%" else "_"
+        for character in sanitized
+    )
     utf8_filename = quote(sanitized, safe="")
-    return f"{disposition}; filename=\"{sanitized}\"; filename*=UTF-8''{utf8_filename}"
+    return f"{disposition}; filename=\"{fallback}\"; filename*=UTF-8''{utf8_filename}"
 
 
 def build_content_disposition_attachment(filename: str) -> str:
@@ -180,6 +185,10 @@ async def fetch_rows_as_dicts(
         await wait_for_aiosqlite_cleanup(cursor.close())
 
 
+def build_ascending_order(fields: Sequence[str]) -> str:
+    return ", ".join(f"{field} ASC" for field in fields)
+
+
 def build_keyset_pagination_clause(
     *,
     key_fields: Sequence[str],
@@ -192,20 +201,8 @@ def build_keyset_pagination_clause(
     if any(not field for field in key_fields):
         raise ValidationError("key_fields must not contain empty values")
 
-    clauses: list[str] = []
-    params: list[SQLParam] = []
-    for field_index, field in enumerate(key_fields):
-        prefix_conditions = [f"{prefix_field} = ?" for prefix_field in key_fields[:field_index]]
-        if prefix_conditions:
-            clause = f"({' AND '.join(prefix_conditions)} AND {field} > ?)"
-            params.extend(list(last_key[:field_index]))
-            params.append(last_key[field_index])
-        else:
-            clause = f"({field} > ?)"
-            params.append(last_key[field_index])
-        clauses.append(clause)
-
-    return " OR ".join(clauses), tuple(params)
+    placeholders = ", ".join("?" for _field in key_fields)
+    return f"({', '.join(key_fields)}) > ({placeholders})", tuple(last_key)
 
 
 def append_keyset_pagination_conditions(
@@ -216,7 +213,7 @@ def append_keyset_pagination_conditions(
     last_key: Sequence[SQLiteValue],
 ) -> None:
     clause, clause_params = build_keyset_pagination_clause(key_fields=key_fields, last_key=last_key)
-    conditions.append(f"({clause})")
+    conditions.append(clause)
     params_list.extend(list(clause_params))
 
 

@@ -6,7 +6,7 @@ import { ensureError } from '@core/errors/coerce.ts';
 import { serverEpochMs } from '@core/time/clock.ts';
 import { isArray } from '@core/typeGuards.ts';
 import { buildAgentAssistantEventTimeline, buildChronologicalToolActivity, combineIterationText, getTurnStateForConversation, hasChatStreamLoadingActivityTimeline, resolveAssistantMessageTarget, resolveCollapsedOverrideMap, type ChatMessage } from '@features/chat/public.ts';
-import { AgentExecutionStateController } from '@pages/chat/controllers/chatpageagent/AgentExecutionStateController.ts';
+import { AgentExecutionStateController, resolveAgentAssistantMessageTimestamp } from '@pages/chat/controllers/chatpageagent/AgentExecutionStateController.ts';
 import { isPersistedAuthoritativeAssistantMessage, resolvePersistedAuthoritativeAssistantMessage } from '@pages/chat/controllers/chatpageagent/persistedAssistantTimelineController.ts';
 import { patchAgentAssistantMessageDom } from '@pages/chat/controllers/chatpageagent/agentAssistantMessageDomPatchController.ts';
 import { mergeSubagentActivity } from '@pages/chat/controllers/chatpageagent/subagentTimelineManager.ts';
@@ -40,11 +40,6 @@ const resolveLastAssistantMessage = (messages: ChatMessage[]): ChatMessage | nul
         return message;
     }
     return null;
-};
-
-const resolveAgentAssistantMessageTimestamp = (message: ChatMessage): number | null => {
-    const value = message.assistantTurnAtMs ?? message.timestamp;
-    return typeof value === 'number' && Number.isFinite(value) ? value : null;
 };
 
 const buildHydrationRequestKey = (turnState: NonNullable<ReturnType<typeof getTurnStateForConversation>>): string => {

@@ -12,6 +12,15 @@ from core.licensing.storage_records import StoredLicensingDocument
 from database.core.sqlite_values import SQLiteValue
 
 
+def sync_has_pending_document(connection: sqlite3.Connection) -> bool:
+    return (
+        connection.execute(
+            "SELECT 1 FROM licensing_documents WHERE disposition = 'pending' LIMIT 1"
+        ).fetchone()
+        is not None
+    )
+
+
 async def read_active_document_query(
     connection: aiosqlite.Connection,
 ) -> StoredLicensingDocument | None:
@@ -99,6 +108,7 @@ def _record(row: sqlite3.Row | tuple[SQLiteValue, ...] | None) -> StoredLicensin
 
 
 __all__ = (
+    "sync_has_pending_document",
     "read_active_document_query",
     "read_active_status_query",
     "read_latest_document_query",

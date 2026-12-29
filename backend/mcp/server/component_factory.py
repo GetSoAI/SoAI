@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 
     from core.concurrency.task_groups import ManagedTaskGroup
     from core.mcp.protocols_main import MCPSearchProtocol
+    from core.media.vision_preparation_async import VisionPreparationResources
     from core.tasks.protocols import (
         CancellationEventBusProtocol,
         CancellationHistoryProtocol,
@@ -77,6 +78,7 @@ class ComponentFactoryInputs:
     database_users: DatabaseUsersProtocol
     database_conversations: DatabaseConversationsProtocol
     storage_manager: StorageManagerProtocol
+    vision_preparation: VisionPreparationResources
     task_registry: TaskRegistryProtocol
     task_registry_queries: TaskRegistryQueryView
     cancellation_history: CancellationHistoryProtocol

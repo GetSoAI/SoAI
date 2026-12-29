@@ -144,7 +144,7 @@ const openMemoryTextEditor = (host: MemoryMutationHost, entry: ManagedMemoryEntr
 };
 
 const deleteMemoryRecord = async (host: MemoryMutationHost, entry: ManagedMemoryEntry, child: { type: 'observation' | 'relation'; id: string } | null): Promise<boolean> => {
-    const confirmed = await requireDialogsService().showConfirmation({ owner: host.owner, title: i18n.t('common.delete'), message: child ? i18n.t('chat.memory.library.deleteFact') : i18n.t('chat.memory.library.deleteEntry', { title: entry.entity.name, facts: entry.observations.length, relations: entry.relations.length }), confirmText: i18n.t('common.delete'), cancelText: i18n.t('common.cancel') });
+    const confirmed = await requireDialogsService().showConfirmation({ owner: host.owner, title: i18n.t('common.delete'), message: child ? i18n.t('chat.memory.library.deleteFact') : i18n.t('chat.memory.library.deleteEntry', { title: entry.entity.name, facts: entry.observations.length, relations: entry.relations.length }), confirmText: i18n.t('common.delete'), cancelText: i18n.t('common.cancel'), variant: 'delete' });
     if (!confirmed || !host.isCurrent()) return false;
     const present = host.captureCommitPresentation();
     try {

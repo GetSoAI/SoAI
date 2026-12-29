@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from core.events.types_base import Event, EventDelivery
@@ -15,6 +15,7 @@ __all__ = (
     "ChatStreamActivityChangedEvent",
     "ChatStreamEvent",
     "ChatStreamStatusPreviewEvent",
+    "ChatStreamTokenRateEvent",
     "ConversationAttachmentChangedEvent",
     "ConversationCreatedEvent",
     "ConversationDeletedEvent",
@@ -37,6 +38,7 @@ __all__ = (
 class ChatStreamActivityChangedEvent(Event):
     user_id: int
     active_conversation_ids: list[str]
+    background_conversation_ids: list[str] = field(default_factory=list[str])
 
 
 @dataclass(slots=True)
@@ -194,6 +196,9 @@ class ToolCallOutputDeltaEvent(Event):
     call_id: str
     tool_name: str
     delta: str
+    session_id: int | None = None
+    output_offset_chars: int | None = None
+    next_output_offset_chars: int | None = None
     turn_id: str | None = None
     iteration_index: int | None = None
     delivery: EventDelivery = EventDelivery.DROPPABLE
@@ -246,6 +251,21 @@ class ChatStreamStatusPreviewEvent(Event):
     preview_cooldown_ms: int
     trigger: str
     delivery: EventDelivery = EventDelivery.DROPPABLE
+
+
+@dataclass(slots=True)
+class ChatStreamTokenRateEvent(Event):
+    user_id: int
+    conv_id: str
+    request_id: str
+    assistant_at_ms: int
+    assistant_turn_at_ms: int
+    model_variant_index: int
+    measurement_id: str
+    rate_revision: int
+    delivered_rate_5s: float
+    delivery: EventDelivery = EventDelivery.DROPPABLE
+    usage_preview: JSONDict | None = None
 
 
 @dataclass(slots=True)

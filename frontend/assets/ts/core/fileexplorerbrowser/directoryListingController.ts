@@ -1,8 +1,8 @@
 /* SoAI - Shared frontend file explorer browser directory listing controller [frontend/assets/ts/core/fileexplorerbrowser/directoryListingController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { FileExplorerListingSortColumn, FileExplorerListingSortDirection } from '@core/api/contracts/fileExplorerListingContractTypes.ts';
-import type { DirectoryListingApi, DirectoryListingSnapshot, DirectoryListingSelection, DirectoryListingReleaseRecovery } from '@core/fileexplorerbrowser/directoryListingContracts.ts';
+import type { FileExplorerListingEntryType, FileExplorerListingSortColumn, FileExplorerListingSortDirection } from '@core/api/contracts/fileExplorerListingContractTypes.ts';
+import { createInitialDirectoryListingState, type DirectoryListingApi, type DirectoryListingSnapshot, type DirectoryListingSelection, type DirectoryListingReleaseRecovery } from '@core/fileexplorerbrowser/directoryListingContracts.ts';
 import { FILE_EXPLORER_LISTING_EXPIRED_ERROR_CODE } from '@core/api/contracts/fileExplorerListingContracts.ts';
 import { ensureError, extractErrorCode } from '@core/errors/coerce.ts';
 import { parseDirectorySearchSnapshot } from '@core/fileexplorerbrowser/parsing.ts';
@@ -25,6 +25,7 @@ interface DirectoryListingControllerOptions {
     captureSelection?: () => DirectoryListingSelection;
     initialSort?: { column: FileExplorerListingSortColumn; direction: FileExplorerListingSortDirection };
     listingIdFactory?: () => string;
+    entryType?: FileExplorerListingEntryType;
     onError?: (error: Error) => void;
     onStateChange: (state: DirectoryListingBrowserState) => void;
 }
@@ -37,22 +38,8 @@ class DirectoryListingController {
     readonly #listingIdFactory: () => string;
     readonly #onError: ((error: Error) => void) | null;
     readonly #onStateChange: (state: DirectoryListingBrowserState) => void;
-    #state: DirectoryListingBrowserState = {
-        updatedAtMs: null,
-        currentPath: '/',
-        workspacePathResolved: null,
-        query: '',
-        entries: [],
-        truncated: false,
-        isLoading: false,
-        errorMessage: null,
-        sessionRevision: 0,
-        total: 0,
-        hasMore: false,
-        nextOffset: null,
-        isLoadingMore: false,
-        freshness: 'current'
-    };
+    readonly #entryType: FileExplorerListingEntryType;
+    #state: DirectoryListingBrowserState = createInitialDirectoryListingState();
     readonly #captureSelection: (() => DirectoryListingSelection) | null;
     readonly #reconciliation: DirectoryListingReconciliation;
     #listing: DirectoryListingSession | null = null;
@@ -70,6 +57,7 @@ class DirectoryListingController {
         this.#awaitTask = options.awaitTask;
         this.#errorResolver = options.errorResolver;
         this.#listingIdFactory = options.listingIdFactory ?? (() => generateSecureId('listing'));
+        this.#entryType = options.entryType ?? 'all';
         this.#onError = options.onError ?? null;
         this.#onStateChange = options.onStateChange;
         this.#sortColumn = options.initialSort?.column ?? 'name';
@@ -116,27 +104,26 @@ class DirectoryListingController {
             terminateHandledPromise(
                 session.releaseCompletion.then(
                     () => this.#sessions.delete(session),
-                    () => undefined
+                    (error) => {
+                        this.#sessions.delete(session);
+                        if (!this.#disposal) this.#onError?.(ensureError(error));
+                    }
                 )
             );
         }
-        terminateHandledPromise(
-            session.release().catch((error) => {
-                if (!this.#disposal) this.#onError?.(ensureError(error));
-            })
-        );
+        terminateHandledPromise(session.release());
     }
 
     #recoverReleases(): void {
-        for (const session of this.#sessions) if (session.releaseState === 'failed') this.#retire(session);
+        for (const session of this.#sessions) if (session.releaseState === 'retryable') this.#retire(session);
     }
 
     getState(): DirectoryListingBrowserState {
         return this.#state;
     }
 
-    async initialize(path: string = '/'): Promise<void> {
-        await this.navigate(path);
+    async initialize(path: string = '/', signal?: AbortSignal): Promise<void> {
+        await this.navigate(path, signal);
     }
 
     refresh(): Promise<boolean> {
@@ -148,21 +135,21 @@ class DirectoryListingController {
         return this.#reconciliation.invalidate();
     }
 
-    async navigate(path: string): Promise<void> {
+    async navigate(path: string, signal?: AbortSignal): Promise<boolean> {
         this.#recoverReleases();
-        await this.#reconciliation.read((canCommit) => this.#load(toVirtualPath(path), '', false, undefined, canCommit), true);
+        return await this.#reconciliation.read((canCommit) => this.#load(toVirtualPath(path), '', false, signal, canCommit), true);
     }
 
-    async search(query: string): Promise<void> {
+    async search(query: string, options: { force?: boolean; signal?: AbortSignal } = {}): Promise<boolean> {
         const normalizedQuery = query.trim();
-        if (normalizedQuery === this.#state.query) return;
+        if (normalizedQuery === this.#state.query && options.force !== true) return true;
         this.#recoverReleases();
-        await this.#reconciliation.read((canCommit) => this.#load(this.#state.currentPath, normalizedQuery, false, undefined, canCommit), true);
+        return await this.#reconciliation.read((canCommit) => this.#load(this.#state.currentPath, normalizedQuery, false, options.signal, canCommit), true);
     }
 
-    async clearSearch(): Promise<void> {
-        if (!this.#state.query) return;
-        await this.#reconciliation.read((canCommit) => this.#load(this.#state.currentPath, '', false, undefined, canCommit), true);
+    async clearSearch(): Promise<boolean> {
+        if (!this.#state.query) return true;
+        return await this.#reconciliation.read((canCommit) => this.#load(this.#state.currentPath, '', false, undefined, canCommit), true);
     }
 
     async setSort(sortColumn: FileExplorerListingSortColumn, sortDirection: FileExplorerListingSortDirection): Promise<void> {
@@ -218,17 +205,18 @@ class DirectoryListingController {
         return await runWithAbortSignalScope([sessionAbort.signal, signal], async (readSignal) => {
             try {
                 if (sessionAbort.signal.aborted || sequence !== this.#sequence) return false;
+                if (readSignal.aborted) return false;
                 if (query) {
                     return await this.#loadSearch(currentPath, query, readSignal, sequence, canCommit);
                 }
                 const listingId = this.#listingIdFactory();
                 if (sessionAbort.signal.aborted || sequence !== this.#sequence) return false;
-                listing = new DirectoryListingSession({ id: listingId, path: currentPath, api: this.#api, subscribeReleaseRecovery: this.#subscribeReleaseRecovery });
+                listing = new DirectoryListingSession({ id: listingId, path: currentPath, api: this.#api, subscribeReleaseRecovery: this.#subscribeReleaseRecovery, entryType: this.#entryType });
                 this.#sessions.add(listing);
                 if (!retained) this.#listing = listing;
                 const admission = await listing.start(readSignal);
                 await raceWithAbortSignal(this.#awaitTask(admission.taskId, readSignal), readSignal);
-                if (sessionAbort.signal.aborted || sequence !== this.#sequence || !canCommit()) {
+                if (readSignal.aborted || sequence !== this.#sequence || !canCommit()) {
                     this.#retire(listing);
                     return false;
                 }
@@ -237,7 +225,7 @@ class DirectoryListingController {
                     const read = listing.beginRead();
                     const snapshot = await raceWithAbortSignal(listing.readPrefix(this.#state.entries.length, this.#sort(), read, canCommit), readSignal);
                     const missing = await raceWithAbortSignal(listing.findMissing(selection?.paths ?? [], this.#sort(), read, canCommit), readSignal);
-                    if (sessionAbort.signal.aborted || sequence !== this.#sequence || !canCommit()) {
+                    if (readSignal.aborted || sequence !== this.#sequence || !canCommit()) {
                         this.#retire(listing);
                         return false;
                     }
@@ -248,7 +236,7 @@ class DirectoryListingController {
                 } else return await this.#loadListingPage({ offset: 0, append: false }, 1, canCommit);
                 return true;
             } catch (error) {
-                if (sessionAbort.signal.aborted || sequence !== this.#sequence || !canCommit()) {
+                if (readSignal.aborted || sequence !== this.#sequence || !canCommit()) {
                     if (listing) this.#retire(listing);
                     return false;
                 }
@@ -264,7 +252,7 @@ class DirectoryListingController {
     }
 
     async #loadSearch(currentPath: string, query: string, signal: AbortSignal, sequence: number, canCommit: () => boolean): Promise<boolean> {
-        const payload = await raceWithAbortSignal(this.#api.search({ path: currentPath, query, limit: DIRECTORY_LISTING_PAGE_LIMIT, includeTotal: false, signal }), signal);
+        const payload = await raceWithAbortSignal(this.#api.search({ path: currentPath, query, limit: DIRECTORY_LISTING_PAGE_LIMIT, includeTotal: false, ...(this.#entryType === 'all' ? {} : { entryType: this.#entryType }), signal }), signal);
         if (signal.aborted || sequence !== this.#sequence || !canCommit()) return false;
         this.#updateState(parseDirectorySearchSnapshot(payload, currentPath, query));
         return true;

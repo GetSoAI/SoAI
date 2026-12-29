@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { PresentationOwner } from '@core/routing/router/types.ts';
-import { isAutomationCalendarFirstDay, isAutomationCalendarRangeTitleFormat, isAutomationCalendarTimeFormat, isAutomationCalendarWeekNumbering } from '@core/automation/guards.ts';
+import { isAutomationCalendarRangeTitleFormat, isAutomationCalendarTimeFormat, isAutomationCalendarWeekNumbering } from '@core/automation/guards.ts';
 import { readTrimmedSelectValue } from '@core/dom/formValues.ts';
 import { narrowInput, narrowSelect } from '@core/dom/narrowElement.ts';
 import { setSelectValueAndSyncDefault } from '@core/dom/selectSelection.ts';
@@ -14,7 +14,6 @@ import { AUTOMATION_CALENDAR_SETTINGS_MODAL_ID } from '@features/automation/publ
 import type { AutomationCalendarSettings } from '@pages/automation/types.ts';
 
 interface ModalUi {
-    firstDaySelect: HTMLSelectElement;
     weekNumbersToggle: HTMLInputElement;
     weekNumberingSelect: HTMLSelectElement;
     timeFormatSelect: HTMLSelectElement;
@@ -38,7 +37,6 @@ class AutomationCalendarSettingsModalController {
         this.#dependencies = dependencies;
         const modal = dependencies.modalPresenter.requireElement(this.#modalId);
         this.#ui = {
-            firstDaySelect: narrowSelect(dependencies.requireHTMLElement(modalUiSelector(this.#modalId, 'first-day-select'), modal), 'Automation calendar settings first day'),
             weekNumbersToggle: narrowInput(dependencies.requireHTMLElement(modalUiSelector(this.#modalId, 'week-numbers-toggle'), modal), 'Automation calendar settings week numbers toggle'),
             weekNumberingSelect: narrowSelect(dependencies.requireHTMLElement(modalUiSelector(this.#modalId, 'week-numbering-select'), modal), 'Automation calendar settings week numbering'),
             timeFormatSelect: narrowSelect(dependencies.requireHTMLElement(modalUiSelector(this.#modalId, 'time-format-select'), modal), 'Automation calendar settings time format'),
@@ -58,7 +56,6 @@ class AutomationCalendarSettingsModalController {
     }
 
     open(settings: AutomationCalendarSettings): void {
-        setSelectValueAndSyncDefault(this.#ui.firstDaySelect, settings.firstDayOfWeek);
         this.#ui.weekNumbersToggle.checked = settings.showWeekNumbers;
         setSelectValueAndSyncDefault(this.#ui.weekNumberingSelect, settings.weekNumbering);
         setSelectValueAndSyncDefault(this.#ui.timeFormatSelect, settings.timeFormat);
@@ -79,7 +76,6 @@ class AutomationCalendarSettingsModalController {
 
     getSnapshotKey(): string {
         return JSON.stringify({
-            firstDayOfWeek: readTrimmedSelectValue(this.#ui.firstDaySelect),
             showWeekNumbers: this.#ui.weekNumbersToggle.checked,
             weekNumbering: readTrimmedSelectValue(this.#ui.weekNumberingSelect),
             timeFormat: readTrimmedSelectValue(this.#ui.timeFormatSelect),
@@ -89,27 +85,24 @@ class AutomationCalendarSettingsModalController {
     }
 
     isValid(): boolean {
-        const firstDay = isAutomationCalendarFirstDay(this.#ui.firstDaySelect.value);
         const weekNumbering = isAutomationCalendarWeekNumbering(this.#ui.weekNumberingSelect.value);
         const timeFormat = isAutomationCalendarTimeFormat(this.#ui.timeFormatSelect.value);
         const rangeTitleFormat = isAutomationCalendarRangeTitleFormat(this.#ui.rangeTitleFormatSelect.value);
-        return Boolean(firstDay && weekNumbering && timeFormat && rangeTitleFormat);
+        return Boolean(weekNumbering && timeFormat && rangeTitleFormat);
     }
 
-    readAndValidate(): AutomationCalendarSettings | null {
-        const firstDay = this.#ui.firstDaySelect.value;
+    readAndValidate(): Omit<AutomationCalendarSettings, 'firstDayOfWeek'> | null {
         const weekNumbering = this.#ui.weekNumberingSelect.value;
         const timeFormat = this.#ui.timeFormatSelect.value;
         const rangeTitleFormat = this.#ui.rangeTitleFormatSelect.value;
 
-        if (!isAutomationCalendarFirstDay(firstDay) || !isAutomationCalendarWeekNumbering(weekNumbering) || !isAutomationCalendarTimeFormat(timeFormat) || !isAutomationCalendarRangeTitleFormat(rangeTitleFormat)) {
+        if (!isAutomationCalendarWeekNumbering(weekNumbering) || !isAutomationCalendarTimeFormat(timeFormat) || !isAutomationCalendarRangeTitleFormat(rangeTitleFormat)) {
             this.#showError(i18n.t('automation.calendarSettings.validation.invalid'));
             return null;
         }
 
         this.#hideError();
         return {
-            firstDayOfWeek: firstDay,
             showWeekNumbers: this.#ui.weekNumbersToggle.checked,
             weekNumbering,
             timeFormat,

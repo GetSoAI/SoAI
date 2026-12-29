@@ -6,6 +6,8 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Collection
 
+from core.state.state_transition_sets import PLUGIN_MANAGER_TRANSIENT_STATES
+
 __all__ = (
     "FLAPPING_HISTORY_CAPACITY",
     "collect_recent_state_transitions",
@@ -69,5 +71,8 @@ def is_flapping(
     )
     if len(recent_states) - 1 < min_transitions:
         return False
-    failure_observations = sum(state in failure_states for state in recent_states)
+    failure_observations = sum(
+        state in failure_states and previous_state not in PLUGIN_MANAGER_TRANSIENT_STATES
+        for previous_state, state in zip((None, *recent_states), recent_states, strict=False)
+    )
     return len(set(recent_states)) >= 2 and 2 <= failure_observations < len(recent_states)

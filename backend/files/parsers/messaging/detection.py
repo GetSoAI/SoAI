@@ -34,7 +34,7 @@ def detect_messaging_platform(file_path: str) -> str | None:
     platform_from_extension = get_messaging_platform_extension_aliases().get(normalized_extension)
     if platform_from_extension is not None:
         return platform_from_extension
-    if ext == ".zip":
+    if ext in (".zip", ".skill"):
         try:
             with zipfile.ZipFile(file_path, "r") as zf:
                 names = zf.namelist()

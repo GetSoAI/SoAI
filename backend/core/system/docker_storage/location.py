@@ -4,13 +4,17 @@
 from __future__ import annotations
 
 import os
+import shutil
 import stat
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal, NoReturn
 
 from core.errors.backend_lifecycle import BackendPrerequisiteError
 from core.files.windows_reparse_points import is_windows_reparse_point
 from core.filesystem.windows_remote_paths import is_windows_remote_or_unmapped_path
+from core.serialization.json_parsing import parse_json_dict
+from core.system.commands import run_argv_capture
+from core.timing.constants import INTERACTIVE_TIMEOUT_SEC
 
 if TYPE_CHECKING:
     type DockerStorageType = Literal["native_directory", "desktop_virtual_disk"]
@@ -18,6 +22,7 @@ if TYPE_CHECKING:
 __all__ = (
     "DOCKER_CLI_MISSING",
     "DOCKER_ENGINE_UNAVAILABLE",
+    "DOCKER_NVIDIA_GPU_UNAVAILABLE",
     "DOCKER_STORAGE_ACCESS_DENIED",
     "DOCKER_STORAGE_CHANGED",
     "DOCKER_STORAGE_UNAVAILABLE",
@@ -30,6 +35,7 @@ __all__ = (
 
 DOCKER_CLI_MISSING = "backend_docker_cli_missing"
 DOCKER_ENGINE_UNAVAILABLE = "backend_docker_engine_unavailable"
+DOCKER_NVIDIA_GPU_UNAVAILABLE = "backend_docker_nvidia_gpu_unavailable"
 DOCKER_STORAGE_UNAVAILABLE = "backend_docker_storage_unavailable"
 DOCKER_STORAGE_UNMAPPED = "backend_docker_storage_unmapped"
 DOCKER_STORAGE_ACCESS_DENIED = "backend_docker_storage_access_denied"
@@ -46,9 +52,54 @@ class DockerStorageLocation:
     host_storage_identity: tuple[int, int]
     backing_image_path: str | None
     backing_image_identity: tuple[int, int] | None
+    additional_storage: tuple[tuple[str, tuple[int, int]], ...] = ()
+
+    def reservation_volume_paths(self) -> tuple[str, ...]:
+        paths = {self.host_storage_identity[0]: self.host_storage_path}
+        for path, (device, _inode) in self.additional_storage:
+            if device not in paths:
+                paths[device] = path
+        return tuple(paths.values())
+
+    def is_unchanged_in(self, current: DockerStorageLocation) -> bool:
+        if replace(current, additional_storage=self.additional_storage) != self:
+            return False
+        if len(current.additional_storage) != len(self.additional_storage):
+            return False
+        return all(
+            current_storage == admitted_storage
+            or (
+                os.path.dirname(current_storage[0]) == admitted_storage[0]
+                and current_storage[1][0] == admitted_storage[1][0]
+            )
+            for admitted_storage, current_storage in zip(
+                self.additional_storage, current.additional_storage, strict=True
+            )
+        )
 
     def docker_command(self, *arguments: str) -> tuple[str, ...]:
         return ("docker", "--host", self.endpoint, *arguments)
+
+    def require_nvidia_gpu(self) -> None:
+        if self.storage_type != "native_directory" or shutil.which("nvidia-container-runtime-hook"):
+            return
+        result = run_argv_capture(
+            self.docker_command("info", "--format", "{{json .}}"),
+            timeout=INTERACTIVE_TIMEOUT_SEC,
+        )
+        if result.return_code != 0:
+            reject_docker_storage(DOCKER_ENGINE_UNAVAILABLE, "gpu_access_query_failed")
+        info = parse_json_dict(result.stdout, field="docker info")
+        runtimes = info.get("Runtimes")
+        if isinstance(runtimes, dict) and "nvidia" in runtimes:
+            return
+        devices = info.get("DiscoveredDevices")
+        if isinstance(devices, list) and any(
+            isinstance(device, dict) and str(device.get("ID")).startswith("nvidia.com/gpu")
+            for device in devices
+        ):
+            return
+        reject_docker_storage(DOCKER_NVIDIA_GPU_UNAVAILABLE, "nvidia_container_toolkit_missing")
 
 
 @dataclass(frozen=True, slots=True)

@@ -19,5 +19,6 @@ class RuntimeMutationStopRequest:
     publish_state_changes: bool = True
     wait_for_state_changes: bool = True
     force: bool = False
+    expected_idle_since: float | None = None
     stop_timeout_sec: float | None = None
     lock_acquire_timeout_sec: float | None = None

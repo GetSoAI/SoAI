@@ -5,6 +5,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from features.api.routes.webui.conversation_attachments.events import (
+    publish_knowledge_attachment_changed,
+)
 from features.api.routes.webui.conversation_rag.documents.batch_upload.flow import (
     upload_rag_batch_parts,
 )
@@ -81,7 +84,7 @@ async def process_staged_batch_upload(
             error_message=failed_part.error_message,
         )
 
-    return await upload_rag_batch_parts(
+    result = await upload_rag_batch_parts(
         token=token,
         rag_engine=rag_engine,
         resolved_conv_id=resolved_conv_id,
@@ -99,3 +102,15 @@ async def process_staged_batch_upload(
         record_terminal_item=record_failed_batch_item,
         state=batch_state,
     )
+    completed = await api_context.dependencies.database_conversation_knowledge_attachments.complete_knowledge_attachment_submission(
+        conv_id=resolved_conv_id,
+        user_id=user_id,
+        knowledge_attachment_id=knowledge_attachment_id,
+        cancelled=False,
+    )
+    if completed is not None:
+        knowledge_state.latest_summary = completed
+        await publish_knowledge_attachment_changed(
+            api_context.dependencies.event_bus, summary=completed
+        )
+    return result

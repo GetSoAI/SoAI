@@ -8,8 +8,7 @@ import type { ConversationInputComposerOutcome, QueuedSendGuardContext, QueueCon
 import type { GeometryPoint } from '@core/layout/elementGeometry.ts';
 import { PushToTalkPresentationController } from '@pages/chat/controllers/chatpage/voice/PushToTalkPresentationController.ts';
 
-interface PushToTalkSessionDependencies {
-    audio: Pick<ChatAudioManager, 'cancelRecording' | 'startRecording' | 'state' | 'stopRecording'>;
+interface PushToTalkActivation {
     button: HTMLButtonElement;
     start: GeometryPoint;
     lifecycleSignal: AbortSignal;
@@ -24,6 +23,10 @@ interface PushToTalkSessionDependencies {
     insertTranscript(text: string): void;
     queueInput(options: QueueConversationInputOptions): Promise<ConversationInputComposerOutcome>;
     present(snapshot: AudioRecordingSnapshot): void;
+}
+
+interface PushToTalkSessionDependencies extends PushToTalkActivation {
+    audio: Pick<ChatAudioManager, 'cancelRecording' | 'startRecording' | 'state' | 'stopRecording'>;
     onFinished(session: PushToTalkSession): void;
 }
 
@@ -252,3 +255,5 @@ class PushToTalkSession {
 
 export { PushToTalkSession };
 export type { PushToTalkSessionDependencies };
+
+export type { PushToTalkActivation };

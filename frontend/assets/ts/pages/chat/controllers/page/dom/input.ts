@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isInstanceOf } from '@core/typeGuards.ts';
+import { animatePresenceMorph, stopPresenceAnimation } from '@core/animations/presence/public.ts';
 import { normalizeChatMobileAuxiliaryAction } from '@core/chat/parameters/mobileAuxiliaryAction.ts';
 import type { Conversation } from '@features/chat/public.ts';
 import type { PageDomOwnerHost } from '@core/routing/pages/basepagecore/PageDom.ts';
@@ -23,6 +24,7 @@ interface ChatInputMutationHost extends ChatInputUiStateHost {
 }
 
 interface ChatExportButtonHost extends PageDomOwnerHost {
+    exportCount?: number;
     currentConversation(): Conversation | null;
     isConversationExecuting(conversationId: string): boolean;
 }
@@ -74,29 +76,33 @@ const insertTranscription = (host: ChatInputMutationHost, input: HTMLTextAreaEle
     noteDraftChanged(newValue);
 };
 
-const resizeChatInput = (host: ChatPageDomHost, textarea: Element): void => {
+const resizeChatInput = (host: Pick<ChatPageDomHost, 'dom'>, textarea: Element): void => {
     if (!isInstanceOf(textarea, HTMLTextAreaElement)) {
         throw new TypeError('Chat input requires a textarea element');
     }
     const maxHeight = 120;
-    host.dom.setStyle(textarea, 'height', '');
+    const visibleHeight = textarea.offsetHeight;
+    stopPresenceAnimation(textarea);
+    host.dom.setStyle(textarea, '--chat-input-height', '');
     if (textarea.value.length === 0) {
         host.dom.setStyle(textarea, 'overflowY', 'hidden');
-        return;
+    } else {
+        const scrollHeight = textarea.scrollHeight;
+        const borderBlockSize = Math.max(textarea.offsetHeight - textarea.clientHeight, 0);
+        const requiredHeight = scrollHeight + borderBlockSize;
+        const needsExpansion = scrollHeight > textarea.clientHeight;
+        if (needsExpansion) {
+            host.dom.setStyle(textarea, '--chat-input-height', `${Math.min(requiredHeight, maxHeight)}px`);
+        }
+        host.dom.setStyle(textarea, 'overflowY', requiredHeight > maxHeight ? 'auto' : 'hidden');
     }
-    const scrollHeight = textarea.scrollHeight;
-    const borderBlockSize = Math.max(textarea.offsetHeight - textarea.clientHeight, 0);
-    const requiredHeight = scrollHeight + borderBlockSize;
-    const needsExpansion = scrollHeight > textarea.clientHeight;
-    if (needsExpansion) {
-        host.dom.setStyle(textarea, 'height', `${Math.min(requiredHeight, maxHeight)}px`);
-    }
-    host.dom.setStyle(textarea, 'overflowY', requiredHeight > maxHeight ? 'auto' : 'hidden');
+    const width = textarea.offsetWidth;
+    animatePresenceMorph(textarea, { width, height: visibleHeight }, { width, height: textarea.offsetHeight }, { preserveWrapping: true, fadeChildren: false });
 };
 
 const updateExportButtonVisibility = (host: ChatExportButtonHost): void => {
-    const conversation = host.currentConversation();
-    const messageCount = conversation?.history?.totalCount ?? conversation?.messageCount ?? conversation?.messages.length ?? 0;
+    const conversation = host.exportCount === undefined ? host.currentConversation() : null;
+    const messageCount = host.exportCount ?? conversation?.history?.totalCount ?? conversation?.messageCount ?? conversation?.messages.length ?? 0;
     const hasMessages = messageCount > 0;
     const isRunning = conversation?.id ? host.isConversationExecuting(conversation.id) : false;
     for (const candidate of host.pageDom.query('.export-btn')) {

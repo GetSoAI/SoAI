@@ -16,6 +16,9 @@ from features.api.routes.system.events.websocket_errors import enqueue_websocket
 from features.api.routes.system.events.websocket_log_stream.events import (
     build_log_stream_unsubscribed_payload,
 )
+from features.api.routes.system.events.websocket_log_stream.subscription import (
+    ScopedLogSubscription,
+)
 from features.api.runtime.container.enqueue_warning_tracker import EnqueueWarningTracker
 from features.api.runtime.event_enqueue import enqueue_event_or_warn
 from features.api.runtime.log_source_resolution import resolve_log_source_name
@@ -34,6 +37,8 @@ async def stop_log_stream(
     trace_id: str | None,
     emit_event: bool = True,
     suppress_closed_event: bool = False,
+    subscription: ScopedLogSubscription | None = None,
+    replacing: bool = False,
 ) -> None:
     normalized = (source_name or "").strip()
     if not normalized:
@@ -48,12 +53,22 @@ async def stop_log_stream(
         )
         return
     resolved_source_name = resolve_log_source_name(connection.api_context.dependencies, normalized)
-    existing = connection.log_streams.pop(resolved_source_name, None)
+    stream_key = subscription.key if subscription else resolved_source_name
+    if (
+        subscription
+        and not replacing
+        and connection.log_stream_subscription_ids.get(subscription.key)
+        != subscription.subscription_id
+    ):
+        return
+    existing = connection.log_streams.pop(stream_key, None)
+    if subscription:
+        connection.log_stream_subscription_ids.pop(subscription.key, None)
     if existing is None:
         return
     if existing is not None and not existing.done():
         if suppress_closed_event:
-            connection.log_stream_replacements.add(resolved_source_name)
+            connection.log_stream_replacements.add(stream_key)
         try:
             await uncancel_then_cleanup(
                 cancel_and_await(
@@ -67,12 +82,14 @@ async def stop_log_stream(
             )
         finally:
             if suppress_closed_event:
-                connection.log_stream_replacements.discard(resolved_source_name)
+                connection.log_stream_replacements.discard(stream_key)
     if not emit_event:
         return
     enqueue_event_or_warn(
         enqueue_warning_tracker,
         connection.queue,
-        build_log_stream_unsubscribed_payload(resolved_source_name),
+        build_log_stream_unsubscribed_payload(
+            resolved_source_name, subscription.subscription_id if subscription else None
+        ),
         "WebSocket log stream unsubscribed",
     )

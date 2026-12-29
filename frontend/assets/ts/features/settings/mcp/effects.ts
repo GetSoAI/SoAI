@@ -3,7 +3,6 @@
 
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
-import { i18n } from '@core/i18n/index.ts';
 import { MCP_SERVER_AUTH_OAUTH } from '@core/mcp/serverValues.ts';
 import type { McpServerUpdatePayload } from '@core/mcp/contracts.ts';
 import { validateMcpServerForm } from '@features/settings/mcp/mcpServerFormPayloadController.ts';
@@ -54,9 +53,8 @@ const performMcpServerModalSave = async (dependencies: McpServerModalSaveDepende
         } catch (error) {
             const runtimeError = ensureError(error);
             errorHandler.warn('SettingsPage', 'MCP server update failed during save', runtimeError);
-            return buildPartialCreateOrUpdateFailure(dependencies, server, { changed: false, shouldReload: false });
+            return buildPartialCreateOrUpdateFailure(dependencies, server, { error: runtimeError, changed: false, shouldReload: false });
         }
-        dependencies.host.execution.feedback.show(i18n.t('settings.mcp.notifications.serverUpdateSuccess'), 'success');
 
         let persistedServer = nextServer;
         let reloadSucceeded = false;
@@ -86,11 +84,11 @@ const performMcpServerModalSave = async (dependencies: McpServerModalSaveDepende
                     persistedServer = requireReloadedPersistedServer(dependencies, serverId);
                 }
                 return buildPartialCreateOrUpdateFailure(dependencies, persistedServer, {
+                    error: runtimeError,
                     changed: hasPendingChanges,
                     shouldReload: hasPendingChanges && !reloadSucceeded
                 });
             }
-            dependencies.host.execution.feedback.show(i18n.t('settings.mcp.notifications.serverConnectSuccess'), 'success');
             if (reloadAfterSave && hasPendingChanges) {
                 reloadSucceeded = await dependencies.reload();
                 if (reloadSucceeded) {
@@ -144,13 +142,13 @@ const performMcpServerModalSave = async (dependencies: McpServerModalSaveDepende
             const reloadSucceeded = await reloadAfterPartialSaveFailure(dependencies, reloadAfterSave, true);
             const persistedServer = reloadSucceeded ? requireReloadedPersistedServer(dependencies, createdId) : createdServer;
             return buildPartialCreateOrUpdateFailure(dependencies, persistedServer, {
+                error: runtimeError,
                 changed: true,
                 shouldReload: !reloadSucceeded
             });
         }
         createdServer = buildPersistedServerFromPayload(payload, createdId, createdServer);
     }
-    dependencies.host.execution.feedback.show(i18n.t('settings.mcp.notifications.serverCreateSuccess'), 'success');
 
     if (!payload.enabled) {
         let reloadSucceeded = false;
@@ -178,11 +176,11 @@ const performMcpServerModalSave = async (dependencies: McpServerModalSaveDepende
             const reloadSucceeded = await reloadAfterPartialSaveFailure(dependencies, reloadAfterSave, true);
             const persistedServer = reloadSucceeded ? requireReloadedPersistedServer(dependencies, createdId) : createdServer;
             return buildPartialCreateOrUpdateFailure(dependencies, persistedServer, {
+                error: runtimeError,
                 changed: true,
                 shouldReload: !reloadSucceeded
             });
         }
-        dependencies.host.execution.feedback.show(i18n.t('settings.mcp.notifications.serverConnectSuccess'), 'success');
         let reloadSucceeded = false;
         if (reloadAfterSave) {
             reloadSucceeded = await dependencies.reload();

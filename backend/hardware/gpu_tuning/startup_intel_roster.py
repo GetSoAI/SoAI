@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import SoAIError, StateError, ValidationError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
+from core.hardware.device_identity import create_device_id
+from core.hardware.gpu_control_operation_types import GPUControlUnsupportedError
 from core.hardware.gpu_physical_identity import (
     GPUInventoryReadState,
     GPUPhysicalDevice,
@@ -19,8 +21,9 @@ from hardware.gpu_tuning.startup_scope_accounting import (
     startup_darwin_intel_route_inapplicable,
 )
 from hardware.gpu_tuning.startup_scope_types import GPULegacyResetRoster
-from hardware.operations import create_device_id
-from hardware.vendors.intel.i915_frequency import acquire_i915_frequency_roster
+from hardware.vendors.intel.i915_frequency import acquire_i915_roster
+from hardware.vendors.intel.igcl_frequency_control import read_igcl_frequency_capability
+from hardware.vendors.intel.igcl_power import read_igcl_power
 from hardware.vendors.intel.physical_binding import acquire_intel_discovery_observations
 
 if TYPE_CHECKING:
@@ -45,6 +48,7 @@ OPERATION_HARDWARE_GPU_TUNING_STARTUP_INTEL_ROSTER_I915 = (
 __all__ = (
     "acquire_startup_intel_roster",
     "acquire_startup_i915_roster",
+    "acquire_startup_igcl_roster",
 )
 
 
@@ -206,17 +210,16 @@ def acquire_startup_i915_roster(
             "i915_control_platform_unavailable",
         )
     try:
-        states = acquire_i915_frequency_roster()
         devices = tuple(
             GPUPhysicalDevice(
-                create_device_id("gpu", f"intel-pci-{state.pci_bdf}"),
+                create_device_id("gpu", f"intel-pci-{pci_bdf}"),
                 "intel",
-                GPUPhysicalIdentity(None, state.pci_bdf),
+                GPUPhysicalIdentity(None, pci_bdf),
                 None,
                 None,
-                (state.pci_bdf,),
+                (pci_bdf,),
             )
-            for state in states
+            for pci_bdf in acquire_i915_roster()
         )
     except HANDLED_RUNTIME_EXCEPTIONS as exception:
         log_exception(
@@ -246,4 +249,51 @@ def acquire_startup_i915_roster(
         GPUInventoryReadState.OBSERVED,
         devices,
         None,
+    )
+
+
+def acquire_startup_igcl_roster(
+    logger: TraceLogger,
+    acquisition_id: str,
+    physical_snapshot: GPUPhysicalSnapshot,
+    *,
+    backend: str,
+) -> GPULegacyResetRoster:
+    read = {
+        "intel_igcl": read_igcl_power,
+        "intel_igcl_frequency": read_igcl_frequency_capability,
+    }.get(backend)
+    if read is None:
+        raise ValidationError("Intel Windows startup roster requires a supported native backend.")
+    devices: list[GPUPhysicalDevice] = []
+    for device in physical_snapshot.devices:
+        pci_bdf = device.identity.pci_bdf_full
+        if device.vendor != "intel" or pci_bdf is None:
+            continue
+        try:
+            read(pci_bdf)
+        except GPUControlUnsupportedError:
+            devices.append(device)
+        except (AttributeError, OSError, StateError, ValidationError) as exception:
+            log_exception(
+                logger,
+                exception,
+                message="Intel Windows native route is unavailable (non-critical).",
+                operation=OPERATION_HARDWARE_GPU_TUNING_STARTUP_INTEL_ROSTER,
+                details={"backend": backend},
+                level="trace",
+            )
+        else:
+            devices.append(device)
+    if not devices:
+        return GPULegacyResetRoster(
+            "intel",
+            backend,
+            acquisition_id,
+            GPUInventoryReadState.RUNTIME_UNAVAILABLE,
+            (),
+            "intel_igcl_route_unavailable",
+        )
+    return GPULegacyResetRoster(
+        "intel", backend, acquisition_id, GPUInventoryReadState.OBSERVED, tuple(devices), None
     )

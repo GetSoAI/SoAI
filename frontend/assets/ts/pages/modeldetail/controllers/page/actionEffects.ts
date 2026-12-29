@@ -11,7 +11,8 @@ import { deepClone, toJsonCompatibleValue } from '@core/primitives/clone.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { ModelRecord } from '@core/types/modelTypes.ts';
 import { discardOpenAICapabilityOverrideChanges, hasOpenAICapabilityOverrideChanges, isOpenAICapabilityOverrideConflict, saveOpenAICapabilityOverrideState, type OpenAICapabilityOverrideState } from '@features/models/public.ts';
-import type { Parameter } from '@pages/modeldetail/contracts/parameterTypes.ts';
+import type { Parameter } from '@core/models/modelParameterTypes.ts';
+import { showOperationFailureNotification } from '@core/ui/notifications/operationFailure.ts';
 import { sanitizeParameterValue } from '@pages/modeldetail/mappers/parameterValueNormalization.ts';
 import type { PageResourcesOwnerHost } from '@core/routing/pages/basepagecore/PageResources.ts';
 import type { PageFeedbackOwnerHost } from '@core/routing/pages/basepagecore/PageFeedback.ts';
@@ -122,6 +123,10 @@ const reconcileModelDetailParameterSave = async (host: ModelDetailActionsHost, i
     }
 };
 
+const reportModelDetailSaveFailure = (host: ModelDetailActionsHost, error: Error): void => {
+    showOperationFailureNotification({ error, rawMessage: true, showNotification: (message, level) => host.feedback.show(message, level) });
+};
+
 const saveModelDetailParameters = async (host: ModelDetailActionsHost): Promise<void> => {
     return host.runWithBoundary('modelDetail:saveParameters', async () => {
         const modifiedKeys = host.parameterView.getModifiedParameterKeys();
@@ -149,8 +154,12 @@ const saveModelDetailParameters = async (host: ModelDetailActionsHost): Promise<
         try {
             await host.api.models.updateParameters(modelId, toJsonCompatibleValue(payload));
         } catch (error) {
-            if (isCurrentSession()) await reconcileModelDetailParameterSave(host, isCurrentSession);
-            throw ensureError(error);
+            const runtimeError = ensureError(error);
+            if (isCurrentSession()) {
+                reportModelDetailSaveFailure(host, runtimeError);
+                await reconcileModelDetailParameterSave(host, isCurrentSession);
+            }
+            throw runtimeError;
         }
         if (!isCurrentSession()) return;
         host.feedback.show(i18n.t('modelDetail.notifications.paramsSaved'), 'success');
@@ -175,6 +184,7 @@ const saveModelDetailOpenAICapabilities = async (host: ModelDetailActionsHost): 
         } catch (error) {
             const normalizedError = ensureError(error);
             if (!isOpenAICapabilityOverrideConflict(normalizedError)) {
+                if (isCurrent()) reportModelDetailSaveFailure(host, normalizedError);
                 throw normalizedError;
             }
             errorHandler.debug('ModelDetailPage', 'Capability override save conflicted with a newer model revision', { modelId: model.id });

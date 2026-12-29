@@ -47,7 +47,7 @@ const composeChatPageRuntime = (owners: ChatPageRuntimeOwners, dependencies: Cha
         { pageDom: page.pageDom, pageElements: page.pageElements, pageResources: page.pageResources, pageLifecycle: page.pageLifecycle, layout: page.layout, streaming: page.streaming, services: page.services, feedback: page.feedback, pageHost: page.pageHost },
         { pageContext: platform.pageContext, stateManager: platform.stateManager, api: platform.api, router: platform.router, dom: platform.dom, storage: platform.storage },
         {
-            resizeChatInput: (textarea) => resizeChatInput({ services: page.services, pageElements: page.pageElements, pageDom: page.pageDom, dom: platform.dom }, textarea)
+            resizeChatInput: (textarea) => resizeChatInput({ dom: platform.dom }, textarea)
         }
     );
     const uiBehaviors = configureChatUiRuntime({

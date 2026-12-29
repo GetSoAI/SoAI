@@ -1,7 +1,6 @@
 /* SoAI - Realtime hardware metric resolver actions [frontend/assets/ts/pages/hardware/realtime/hardwarerealtimemetricresolvers/actions.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { createActionIdSet } from '@core/dom/actions/actionIdGuard.ts';
 import { clampPercent } from '@core/primitives/clampNumber.ts';
 import { readNonNegativeIntegerOrNullValue } from '@core/types/payloadNumberReaders.ts';
 import { isFiniteNumber, isNullOrUndefined } from '@core/typeGuards.ts';
@@ -10,14 +9,6 @@ import { getGpuDevices, getGpuOptionId } from '@features/hardware/public.ts';
 import type { HardwarePageSnapshot } from '@pages/hardware/types.ts';
 import { STR_GPU } from '@pages/hardware/realtime/hardwarerealtimemetricresolvers/constants.ts';
 import type { ChartOhlcNumericContract, DeviceSelection } from '@pages/hardware/realtime/hardwarerealtimemetricresolvers/types.ts';
-
-export const HARDWARE_REALTIME_METRIC_RESOLVER_ACTION_NOOP = 'hardware.realtimeMetricResolvers.noop';
-
-export type HardwareRealtimeMetricResolverActionId = typeof HARDWARE_REALTIME_METRIC_RESOLVER_ACTION_NOOP;
-
-const hardwareRealtimeMetricResolverActionIds = createActionIdSet(HARDWARE_REALTIME_METRIC_RESOLVER_ACTION_NOOP);
-
-const isHardwareRealtimeMetricResolverActionId = hardwareRealtimeMetricResolverActionIds.guard;
 
 const resolveGpuMetricFromDevice = (metricKey: string | undefined, gpu: HardwareGpuSnapshot, chartOhlc: ChartOhlcNumericContract): number | null => {
     const key = String(metricKey);
@@ -69,4 +60,4 @@ const resolveGpuMetric = (metricKey: string | undefined, payload: HardwarePageSn
     return resolveGpuMetricFromDevice(metricKey, device, chartOhlc);
 };
 
-export { isHardwareRealtimeMetricResolverActionId, resolveGpuMetric, resolveGpuMetricFromDevice };
+export { resolveGpuMetric, resolveGpuMetricFromDevice };

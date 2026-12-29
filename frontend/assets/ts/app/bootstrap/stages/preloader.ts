@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { restartVisibleWallpaperFadeIn, waitForActiveWallpaperReadiness } from '@core/backgroundtasks/wallpaperReadiness.ts';
-import { announceDesktopLauncherBootReveal } from '@core/desktophost/desktopLauncher.ts';
+import { stopPreloader } from '@app/critical/preloader.ts';
+import { announceDesktopLauncherBootReveal, resolveDesktopLauncherBootHandoff } from '@core/desktophost/desktopLauncher.ts';
 import { getPerformance, requireDocument } from '@core/environment/public.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { waitForElementAnimations } from '@core/pageTransitions.ts';
@@ -60,6 +61,15 @@ const runPreloaderFinalization = async (preloader: HTMLElement): Promise<void> =
             announceDesktopLauncherBootReveal();
             return;
         }
+        if (resolveDesktopLauncherBootHandoff()) {
+            removePreloader(preloader);
+            announceDesktopLauncherBootReveal();
+            if (readinessFailure) {
+                throw readinessFailure;
+            }
+            return;
+        }
+        stopPreloader();
         preloader.classList.add(PRELOADER_EXITING_CLASS);
         preloader.setAttribute('aria-hidden', 'true');
         announceDesktopLauncherBootReveal();

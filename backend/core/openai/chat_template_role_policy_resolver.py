@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -14,11 +13,13 @@ from core.di.validation import require_dependencies
 from core.errors.error_types import ErrorType
 from core.errors.exceptions import IpcRemoteRequestError
 from core.errors.external_service_exception import ExternalServiceError
+from core.models.model_compatibility_choices import ModelCompatibilityChoiceCache
 from core.openai.chat_template_role_policy import (
     CHAT_TEMPLATE_ROLE_POLICY_AUTO,
     CHAT_TEMPLATE_ROLE_POLICY_SEQUENCE,
     SOAI_CHAT_TEMPLATE_MAX_ROLE_PARAMETER,
     extract_chat_template_role_rejection_http_status,
+    has_separate_instructions,
     normalize_chat_template_role_policy,
     normalize_chat_template_role_policy_value,
     read_message_compatibility_mode,
@@ -77,8 +78,7 @@ class ChatTemplateRolePolicyCandidate:
 @dataclass(slots=True)
 class ChatTemplateRolePolicyResolver:
     deps: ChatTemplateRolePolicyResolverDependencies
-    _cache: dict[str, str] = field(default_factory=dict[str, str])
-    _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    _choices: ModelCompatibilityChoiceCache = field(default_factory=ModelCompatibilityChoiceCache)
 
     async def build_candidate_payloads(
         self,
@@ -105,9 +105,15 @@ class ChatTemplateRolePolicyResolver:
         mode = read_message_compatibility_mode(self.deps.config.get_str(_CONFIG_KEY))
         if mode != CHAT_TEMPLATE_ROLE_POLICY_AUTO:
             return (ChatTemplateRolePolicyChoice(policy=mode, cacheable=False),)
-        key = _cache_key(model_context)
-        async with self._lock:
-            cached = self._cache.get(key)
+        if has_separate_instructions(payload):
+            return tuple(
+                ChatTemplateRolePolicyChoice(policy=policy, cacheable=False)
+                for policy in (
+                    CHAT_TEMPLATE_ROLE_POLICY_AUTO,
+                    *CHAT_TEMPLATE_ROLE_POLICY_SEQUENCE[1:],
+                )
+            )
+        cached = await self._choices.get(model_context)
         candidates = list(CHAT_TEMPLATE_ROLE_POLICY_SEQUENCE)
         if cached in candidates:
             candidates.remove(cached)
@@ -121,8 +127,7 @@ class ChatTemplateRolePolicyResolver:
         normalized = normalize_chat_template_role_policy(policy)
         if normalized == CHAT_TEMPLATE_ROLE_POLICY_AUTO:
             return
-        async with self._lock:
-            self._cache[_cache_key(model_context)] = normalized
+        await self._choices.remember(model_context, normalized)
 
 
 def is_chat_template_role_policy_rejection(exception: Exception) -> bool:
@@ -194,18 +199,3 @@ def _resolve_explicit_policy(payload: JSONDict, parameters: JSONDict) -> str | N
             label=SOAI_CHAT_TEMPLATE_MAX_ROLE_PARAMETER,
         )
     return None
-
-
-def _cache_key(model_context: ModelContext) -> str:
-    provider_details = model_context.provider_details
-    provider_id = ""
-    if isinstance(provider_details, dict):
-        provider_value = provider_details.get("provider_id")
-        provider_id = provider_value.strip() if isinstance(provider_value, str) else ""
-    return "\n".join(
-        (
-            model_context.plugin,
-            model_context.source_model_id,
-            provider_id,
-        ),
-    )

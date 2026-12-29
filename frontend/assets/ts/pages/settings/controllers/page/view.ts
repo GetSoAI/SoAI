@@ -1,9 +1,12 @@
 /* SoAI - Settings page control layer rendering [frontend/assets/ts/pages/settings/controllers/page/view.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { applyPageHeaderTitleDisplay, readPageHeaderTitleText } from '@core/routing/pages/basepagelayout/pageHeaderTitle.ts';
+import { replaceContentWithFade } from '@core/animations/contentReplacement.ts';
+import { syncSegmentedControl } from '@core/ui/controls/segmentedcontrol/view.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import { narrowHTMLElement } from '@core/dom/narrowElement.ts';
-import { createFormManager, getFormManager } from '@core/formService.ts';
+import { FormManager } from '@core/formService.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { resolveSettingsConfigPathFromQuery } from '@core/settings/configPathDeepLink.ts';
 import type { GenerateStandardHeaderOptions } from '@core/routing/pages/pagetypes/public.ts';
@@ -19,7 +22,7 @@ import { UI_IDS } from '@features/settings/public.ts';
 import type { SettingsRuntimeContext } from '@pages/settings/controllers/page/contracts.ts';
 import { getElement, syncSettingsSectionActivity } from '@pages/settings/controllers/page/service.ts';
 import { applySecurityNotifyBadgeVariant, resolveSecurityFindingCount, SECURITY_TAB_ID } from '@pages/settings/controllers/page/securityTabBadgeController.ts';
-import { createAllTabs, createEmptyStateElement, materializeAdvancedSettings, renderAllContent, updateTabsVisibility } from '@pages/settings/controllers/page/settingsTabsController.ts';
+import { rememberSettingsTab, materializeAdvancedSettings, updateTabsVisibility } from '@pages/settings/controllers/page/settingsTabsController.ts';
 import type { SettingsPageState } from '@pages/settings/controllers/page/state.ts';
 import { filterSettingsPage, type SettingsSearchHost } from '@pages/settings/controllers/settingsSearchFiltering.ts';
 import { setupSettingsSearch } from '@pages/settings/controllers/settingsSearchSetup.ts';
@@ -47,27 +50,6 @@ const setupNavigationGuard = (page: SettingsRuntimeContext, state: SettingsPageS
     state.navigationGuardCleanup = typeof cleanup === 'function' ? cleanup : null;
 };
 
-const setModeAwareText = (page: SettingsRuntimeContext, element: Element | null, advanced: boolean, advancedText: string, basicText: string): void => {
-    if (!element) {
-        return;
-    }
-    page.owners.pageDom.updateText(element, advanced ? advancedText : basicText);
-};
-
-const updateAdvancedToggleButton = (page: SettingsRuntimeContext, button: Element | null, advanced: boolean): void => {
-    if (!button) {
-        return;
-    }
-    page.owners.pageDom.toggleClass(button, 'ui-variant-neutral', !advanced);
-    page.owners.pageDom.toggleClass(button, 'ui-variant-warning', advanced);
-    page.owners.pageDom.updateAttribute(button, 'aria-pressed', String(advanced));
-    const label = advanced ? i18n.t('settings.advancedMode') : i18n.t('settings.basicMode');
-    const labelElement = button.lastElementChild;
-    page.owners.pageDom.updateText(labelElement ?? button, label);
-    page.owners.pageDom.updateAttribute(button, 'aria-label', label);
-    page.owners.pageDom.updateAttribute(button, 'data-tooltip', label);
-};
-
 const createSettingsSearchHostRuntime = (page: SettingsRuntimeContext, state: SettingsPageState): SettingsSearchHost => {
     if (!state.settingsSearchHost) {
         state.settingsSearchHost = {
@@ -83,6 +65,7 @@ const createSettingsSearchHostRuntime = (page: SettingsRuntimeContext, state: Se
                 return state.currentSection;
             },
             getData: (element: Element, key: string): string | null => page.owners.dom.getData(element, key),
+            searchUsers: (query) => state.usersManager?.search(query) ?? null,
             queryTabContents: (): Element[] => page.owners.pageDom.query('.tab-content'),
             getEmptyStateElement: (): Element | null => getElement(page, state, UI_IDS.EMPTY_STATE),
             getTabsComponent: () => page.owners.layout.getTabs(),
@@ -99,8 +82,13 @@ const applyAdvancedModeChange = async (page: SettingsRuntimeContext, state: Sett
     page.owners.storage.setAdvancedMode(state.advancedMode);
     const title = page.owners.pageDom.optional('.page-header-title');
     const button = getElement(page, state, UI_IDS.ADVANCED_TOGGLE_BTN);
-    setModeAwareText(page, title, state.advancedMode, i18n.t('settings.advancedTitle'), i18n.t('settings.title'));
-    updateAdvancedToggleButton(page, button, state.advancedMode);
+    if (title instanceof HTMLElement) replaceContentWithFade(title, state.advancedMode ? i18n.t('settings.advancedTitle') : i18n.t('settings.title'), (value) => applyPageHeaderTitleDisplay(title, value), readPageHeaderTitleText(title));
+    const control = button?.parentElement;
+    if (control) {
+        syncSegmentedControl(control, state.advancedMode ? 'advanced' : 'basic');
+        page.owners.pageDom.toggleClass(control, 'ui-variant-neutral', !state.advancedMode);
+        page.owners.pageDom.toggleClass(control, 'ui-variant-warning', state.advancedMode);
+    }
     if (state.advancedMode && (await materializeAdvancedSettings(page, state))) {
         rebindConfigForm();
     }
@@ -113,16 +101,19 @@ const onTabChange = (page: SettingsRuntimeContext, state: SettingsPageState, new
     if (!isString(newTab) || !newTab) {
         throw new TypeError('Settings tab change requires a non-empty tab id');
     }
+    if (state.currentSection === 'users' && newTab !== 'users') state.usersManager?.setSectionActive(false);
     state.currentSection = newTab;
-    syncSettingsSectionActivity(state, newTab);
+    rememberSettingsTab(page, state);
     const currentQueryParameters = page.owners.router.getQueryParameters();
     page.owners.router.replaceCurrentRoute(buildQueryRoute('settings', { ...currentQueryParameters, tab: newTab }));
-    page.owners.pageDom.query('.tab-content').forEach((tabContent) => {
-        if (!(tabContent instanceof HTMLElement)) {
-            throw new TypeError('Settings tab content must be an HTMLElement');
-        }
-        page.owners.pageDom.toggleClass(tabContent, 'is-active', tabContent.id === `${newTab}-content`);
-    });
+    const previous = page.owners.pageDom.optional('.tab-content.is-active');
+    const next = getElement(page, state, `${newTab}-content`);
+    if (previous !== next) {
+        if (previous) page.owners.pageDom.removeClass(previous, 'is-active');
+        if (next) page.owners.pageDom.addClass(next, 'is-active');
+    }
+    page.owners.pageDom.flush();
+    syncSettingsSectionActivity(state, newTab);
     page.owners.layout.queueResponsive();
 };
 const requireSettingsSearchContainer = (page: SettingsRuntimeContext): HTMLElement => page.owners.pageDom.requireHTMLElement(`#${UI_IDS.SEARCH_CONTAINER}`);
@@ -172,10 +163,11 @@ const setupFormIntegration = (page: SettingsRuntimeContext, state: SettingsPageS
         return;
     }
     const container = narrowHTMLElement(containerCandidate, 'Settings content container');
-    const existing = getFormManager(UI_IDS.CONTENT);
-    const manager = existing ?? createFormManager(container);
-    manager.cleanup();
+    if (state.formManager?.container === container) return;
+    state.formManager?.cleanup();
+    const manager = new FormManager(container);
+    state.formManager = manager;
     manager.bindToConfiguration(state.configManager);
     manager.onChange((data) => onChanged(data.path, data.valid, data.composing));
 };
-export { applyAdvancedModeChange, applyConfigPathDeepLink, createAllTabs, createEmptyStateElement, filterSettings, onTabChange, renderAllContent, renderView, setupFormIntegration, setupNavigationGuard, setupSearch, updateTabsVisibility };
+export { applyAdvancedModeChange, applyConfigPathDeepLink, filterSettings, onTabChange, renderView, setupFormIntegration, setupNavigationGuard, setupSearch };

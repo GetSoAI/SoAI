@@ -55,6 +55,8 @@ class AttachmentParseTaskRegistryProtocol(Protocol):
     @property
     def active_count(self) -> int: ...
 
+    def wake_recovery(self) -> None: ...
+
     async def schedule(
         self,
         attachment_id: str,

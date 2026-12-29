@@ -13,6 +13,7 @@
         position: relative;
         z-index: calc(var(--z-modal) + 1);
         background-color: var(--modal-surface-background);
+        background-image: var(--modal-surface-lighting);
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
         border: var(--border-width-1) solid var(--glass-border-strong);
@@ -28,6 +29,10 @@
         transform: translate(var(--motion-modal-translate-x), var(--motion-modal-translate-y));
         pointer-events: auto;
         isolation: isolate;
+    }
+
+    .modal-content:has(.drawing-canvas) {
+        overflow: clip;
     }
 
     .modal-content[data-modal-size='md'] {
@@ -54,14 +59,9 @@
     }
 
     .ui-modal:not([data-modal-presentation='viewport']) > .modal-content {
-        --presence-enter-duration: var(--effect-modal-enter-duration);
-        --presence-exit-duration: var(--effect-modal-exit-duration);
-        --presence-enter-ease: var(--ease-emphasized);
-        --presence-exit-ease: var(--ease-smooth);
         --presence-scale-from: var(--motion-modal-scale-from);
         --presence-translate-from: var(--motion-modal-inline-from) var(--motion-modal-block-from);
-        --presence-opacity-from: 1;
-        --presence-blur-from: 0;
+        --presence-opacity-from: 0;
     }
 
     .modal-content > * {
@@ -69,6 +69,11 @@
     }
 
     @container ui-viewport (width <= 768px) {
+        html:not([data-modal-animation='fade']) .ui-modal:not([data-modal-presentation='viewport']) > .modal-content {
+            --presence-scale-from: 1;
+            --presence-translate-from: 0 var(--motion-modal-sheet-offset);
+        }
+
         .modal-content[data-modal-size] {
             width: 100%;
             min-width: 0;

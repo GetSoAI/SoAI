@@ -1,6 +1,7 @@
 /* SoAI - Settings feature MCP roots [frontend/assets/ts/features/settings/mcp/mcpRoots.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { renderSettingsRecordActions } from '@core/settings/recordActions.ts';
 import { readOptionalTrimmedInputValue, readTrimmedInputValue } from '@core/dom/formValues.ts';
 import { i18n } from '@core/i18n/index.ts';
 import type { McpRootEntry } from '@core/mcp/contracts.ts';
@@ -82,37 +83,38 @@ class McpRootsManager {
         }
     }
 
-    renderSubgroup(resolveExpanded: McpSectionExpansionResolver): string {
-        const mcpData = this.#host.data.getMcpData();
+    renderFormSection(resolveExpanded: McpSectionExpansionResolver): string {
         const editIndex = this.#host.editing.getMcpRootEditIndex();
         const form = this.#renderRootForm();
         const formTitle = editIndex !== null ? i18n.t('settings.mcp.roots.editTitle') : i18n.t('settings.mcp.roots.form.title');
 
-        return (
-            renderMcpCollapsibleSection({
-                id: 'roots-form',
-                title: formTitle,
-                description: i18n.t('settings.mcp.roots.description'),
-                className: 'settings-section--mcp settings-section--mcp-roots-form',
-                content: form,
-                resolveExpanded
-            }) +
-            renderMcpCollapsibleSection({
-                id: 'roots-list',
-                title: i18n.t('settings.mcp.roots.listTitle'),
-                className: 'settings-section--mcp settings-section--mcp-roots-list',
-                content: renderSettingsRecordList({
-                    id: UI_IDS.MCP_ROOT_LIST,
-                    items: mcpData.roots.map((root, index) => this.#renderRootItem(root, index)),
-                    empty: renderEmptyState({ title: i18n.t('settings.mcp.roots.empty'), className: 'ui-empty-state--simple' }).html
-                }),
-                expanded: mcpData.roots.length > 0,
-                resolveExpanded
-            })
-        );
+        return renderMcpCollapsibleSection({
+            id: 'roots-form',
+            title: formTitle,
+            description: i18n.t('settings.mcp.roots.description'),
+            className: 'settings-section--mcp settings-section--mcp-roots-form',
+            content: form,
+            resolveExpanded
+        });
     }
 
-    async saveRoot(options: { reloadAfterSave?: boolean } = {}): Promise<boolean> {
+    renderListSection(resolveExpanded: McpSectionExpansionResolver): string {
+        const mcpData = this.#host.data.getMcpData();
+        return renderMcpCollapsibleSection({
+            id: 'roots-list',
+            title: i18n.t('settings.mcp.roots.listTitle'),
+            className: 'settings-section--mcp settings-section--mcp-roots-list',
+            content: renderSettingsRecordList({
+                id: UI_IDS.MCP_ROOT_LIST,
+                items: mcpData.roots.map((root, index) => this.#renderRootItem(root, index)),
+                empty: renderEmptyState({ title: i18n.t('settings.mcp.roots.empty'), className: 'ui-empty-state--simple' }).html
+            }),
+            expanded: mcpData.roots.length > 0,
+            resolveExpanded
+        });
+    }
+
+    async saveRoot(): Promise<boolean> {
         let shouldReload = false;
         await this.#host.execution.runWithBoundary('settings:saveMcpRoot', async () => {
             const uriInput = this.#requireInput('mcp-root-uri-input');
@@ -136,13 +138,14 @@ class McpRootsManager {
             }
 
             await this.#host.services.api.mcp.roots.update({ roots });
-            this.#host.execution.feedback.show(i18n.t('settings.mcp.notifications.rootsUpdated'), 'success');
 
+            if (editIndex === null && readTrimmedInputValue(uriInput) === uri && readOptionalTrimmedInputValue(nameInput) === name) {
+                uriInput.value = '';
+                nameInput.value = '';
+                this.syncPendingFieldStates();
+            }
             this.resetRootFormState();
             shouldReload = true;
-            if (options.reloadAfterSave !== false) {
-                await this.#reload();
-            }
         });
         return shouldReload;
     }
@@ -172,9 +175,10 @@ class McpRootsManager {
             {
                 title: i18n.t('settings.mcp.confirmDeleteRoot.title'),
                 message: i18n.t('settings.mcp.confirmDeleteRoot.message'),
+                irreversible: true,
                 confirmText: i18n.t('settings.mcp.roots.actions.delete'),
                 cancelText: i18n.t('common.cancel'),
-                variant: 'danger'
+                variant: 'delete'
             },
             () => this.#host.services.api.mcp.roots.update({ roots }),
             i18n.t('settings.mcp.notifications.rootDeleted'),
@@ -221,7 +225,7 @@ class McpRootsManager {
         const cancelLabel = i18n.t('settings.mcp.roots.actions.cancel');
         const cancelLabelAttr = sanitizer.attribute(cancelLabel);
 
-        return `${renderSettingsGroup(items)}<div class="mcp-form-actions"><button type="button" id="${UI_IDS.MCP_ROOT_CANCEL}" data-action="${MCP_ACTION_ROOT_CANCEL}" class="ui-button ui-button--sm ui-variant-neutral${cancelHidden}" aria-label="${cancelLabelAttr}" data-tooltip="${cancelLabelAttr}">${cancelLabel}</button></div>`;
+        return `${renderSettingsGroup(items)}<div class="mcp-form-actions"><button type="button" id="${UI_IDS.MCP_ROOT_CANCEL}" data-action="${MCP_ACTION_ROOT_CANCEL}" class="ui-button ui-variant-neutral${cancelHidden}" aria-label="${cancelLabelAttr}" data-tooltip="${cancelLabelAttr}">${cancelLabel}</button></div>`;
     }
 
     #renderRootItem(root: McpRootEntry, index: number): string {
@@ -237,14 +241,11 @@ class McpRootsManager {
     }
 
     #buildRootActions(index: number): string {
-        const sanitizer = this.#host.services.pageContext.sanitizer;
-        const editLabel = i18n.t('settings.mcp.roots.actions.edit');
-        const deleteLabel = i18n.t('settings.mcp.roots.actions.delete');
-        const editLabelAttr = sanitizer.attribute(editLabel);
-        const deleteLabelAttr = sanitizer.attribute(deleteLabel);
-        const editButton = `<button type="button" data-action="${MCP_ACTION_ROOT_EDIT}" class="ui-button ui-button--sm mcp-root-edit-btn" data-index="${index}" aria-label="${editLabelAttr}" data-tooltip="${editLabelAttr}">${editLabel}</button>`;
-        const deleteButton = `<button type="button" data-action="${MCP_ACTION_ROOT_DELETE}" class="ui-button ui-button--sm ui-variant-danger mcp-root-delete-btn" data-index="${index}" aria-label="${deleteLabelAttr}" data-tooltip="${deleteLabelAttr}">${deleteLabel}</button>`;
-        return `<div class="settings-record-actions mcp-root-actions">${editButton}${deleteButton}</div>`;
+        const attributes = { 'data-index': index };
+        return renderSettingsRecordActions([
+            { action: MCP_ACTION_ROOT_EDIT, label: i18n.t('settings.mcp.roots.actions.edit'), icon: 'rename', attributes },
+            { action: MCP_ACTION_ROOT_DELETE, label: i18n.t('settings.mcp.roots.actions.delete'), icon: 'delete', variant: 'ui-variant-danger', attributes }
+        ]).html;
     }
 }
 

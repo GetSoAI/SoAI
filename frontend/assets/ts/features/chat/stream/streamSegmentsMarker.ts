@@ -6,6 +6,7 @@ import { dom } from '@core/dom/dom.ts';
 const STREAM_SEGMENTS_ATTRIBUTE = 'data-stream-segments';
 const STREAM_SEGMENTS_ATTRIBUTE_VALUE = 'true';
 const STREAM_SEGMENTS_SELECTOR = `[${STREAM_SEGMENTS_ATTRIBUTE}="${STREAM_SEGMENTS_ATTRIBUTE_VALUE}"]`;
+const STREAM_SEGMENTS_CLASS = 'message-streaming-segments';
 
 const markStreamSegments = (element: Element): void => {
     element.setAttribute(STREAM_SEGMENTS_ATTRIBUTE, STREAM_SEGMENTS_ATTRIBUTE_VALUE);
@@ -23,7 +24,7 @@ const resolveStreamSegments = (root: Element): HTMLElement | null => {
 const resolveDirectStreamSegments = (root: Element): HTMLElement | null => {
     let streamSegments: HTMLElement | null = null;
     for (const child of Array.from(root.children)) {
-        if (!(child instanceof HTMLElement) || !isStreamSegmentsElement(child)) {
+        if (!(child instanceof HTMLElement) || (!isStreamSegmentsElement(child) && !child.classList.contains(STREAM_SEGMENTS_CLASS))) {
             continue;
         }
         if (streamSegments !== null) {
@@ -38,4 +39,4 @@ const hasStreamSegments = (root: Element): boolean => {
     return resolveStreamSegments(root) !== null;
 };
 
-export { STREAM_SEGMENTS_ATTRIBUTE, STREAM_SEGMENTS_SELECTOR, hasStreamSegments, isStreamSegmentsElement, markStreamSegments, resolveDirectStreamSegments, resolveStreamSegments };
+export { STREAM_SEGMENTS_ATTRIBUTE, STREAM_SEGMENTS_CLASS, STREAM_SEGMENTS_SELECTOR, hasStreamSegments, isStreamSegmentsElement, markStreamSegments, resolveDirectStreamSegments, resolveStreamSegments };

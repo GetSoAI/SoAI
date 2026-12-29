@@ -6,6 +6,7 @@ import { dom } from '@core/dom/dom.ts';
 import { RestartHandoffController } from '@features/overlays/restart/handoff.ts';
 import { LifecycleModel } from '@core/LifecycleModel.ts';
 import { startPollingLoop, type PollingLoopHandle } from '@core/concurrency/pollingLoop.ts';
+import { SequenceToken } from '@core/concurrency/sequenceToken.ts';
 import { requireDocument } from '@core/environment/public.ts';
 import { getMaintenanceCoordinator } from '@core/maintenanceCoordinator.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
@@ -26,6 +27,7 @@ class RestartOverlay extends LifecycleModel {
     #api: ApiInterface | null = null;
     #dom: DomInterface | null = null;
     #resolver: RestartKernelResolver | null = null;
+    readonly #statusSequence = new SequenceToken();
     isVisible: boolean;
     currentType: OperationType | null;
     pollingLoop: PollingLoopHandle | null;
@@ -85,14 +87,8 @@ class RestartOverlay extends LifecycleModel {
         return this.#dom;
     }
 
-    async initialize(): Promise<void> {
-        if (this.isInitialized || this.isDestroyed) {
-            if (!this.isDestroyed) {
-                await this.destroy();
-            }
-            this.resetLifecycleState();
-        }
-        await this.initializeLifecycle();
+    initialize(): Promise<void> {
+        return this.restartLifecycle();
     }
 
     override async onInitialize(): Promise<void> {
@@ -115,17 +111,7 @@ class RestartOverlay extends LifecycleModel {
     }
 
     override async onDestroy(): Promise<void> {
-        this.stopPolling();
-        if (this.successTimer) {
-            this.lifecycleResources.clearTimer(this.successTimer);
-            this.successTimer = null;
-        }
-
-        this.isVisible = false;
-        this.currentType = null;
-        this.transitionTracker.stop();
-        this.#handoff.stop();
-        this.#releaseMaintenance();
+        this.hide();
     }
 
     show(type: OperationType, options: RestartOverlayShowOptions = {}): void {
@@ -200,6 +186,7 @@ class RestartOverlay extends LifecycleModel {
     }
 
     stopPolling(): void {
+        this.#statusSequence.invalidate();
         if (this.pollingLoop) {
             this.pollingLoop.stop('restart-overlay-stop');
             this.pollingLoop = null;
@@ -210,6 +197,7 @@ class RestartOverlay extends LifecycleModel {
         if (!this.isVisible || this.currentType === null) {
             return;
         }
+        const statusToken = this.#statusSequence.next();
         const result = await checkRestartBackendStatus({
             currentRetry: this.currentRetry,
             currentType: this.currentType,
@@ -219,6 +207,9 @@ class RestartOverlay extends LifecycleModel {
             observeTransition: this.transitionTracker.observeTransition,
             updateText: (element, value) => this.lifecycleDom.updateText(element, value)
         });
+        if (!this.#statusSequence.isActive(statusToken)) {
+            return;
+        }
         this.currentRetry = result.currentRetry;
         this.transitionTracker.restoreInterruption(result.interruptionObserved);
         if (result.interruptionObserved) this.#handoff.markInterrupted();

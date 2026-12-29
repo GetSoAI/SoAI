@@ -22,15 +22,17 @@ from features.agent.runtime.turn_engine import AgentTurnEngineDependencies
 from features.agent.runtime.turn_iteration_policy_types import AgentOutputPublicationMode
 
 if TYPE_CHECKING:
+    from core.errors.payload import ErrorPublicPayload
     from core.openai.token_accounting import PromptOccupancy
+    from core.preview_contract.preview_contract import (
+        PreviewContractOutputValidationResult,
+    )
     from core.streaming.protocols import StreamGeneratorStateProtocol
     from features.agent.runtime.context_compaction.activity_result import (
         PreparedAutoCompactionSnapshot,
     )
+    from features.agent.runtime.turn_engine import TurnPrimitives
     from features.api.runtime.container.types import ApiDependencies
-    from features.api.runtime.preview_contract_output_validation import (
-        PreviewContractOutputValidationResult,
-    )
 
 __all__ = ("execute_claimed_prepared_stream",)
 
@@ -48,7 +50,6 @@ async def execute_claimed_prepared_stream(
     initial_boundary_source_messages: list[JSONDict],
     base_request_payload: JSONDict,
     owner_id: str,
-    cancellation_id: str,
     metadata: JSONDict,
     request_source: RequestSource,
     on_bytes: Callable[[bytes], Awaitable[None] | None],
@@ -60,9 +61,7 @@ async def execute_claimed_prepared_stream(
     include_usage_in_result: bool,
     summarize_messages: Callable[[list[JSONDict]], Awaitable[str]] | None,
     prepared_auto_compaction: PreparedAutoCompactionSnapshot | None,
-    turn_id: str | None,
-    initial_active_inference_cancellation_id: str | None,
-    on_claimed: Callable[[], Awaitable[None] | None] | None,
+    on_claimed: Callable[[TurnPrimitives], Awaitable[None] | None] | None,
     operation: str,
     cancelled_log_message: str,
     validate_visible_assistant_output: (
@@ -70,10 +69,12 @@ async def execute_claimed_prepared_stream(
     ) = None,
     initial_output_publication_mode: AgentOutputPublicationMode | None = None,
     public_error_state: StreamGeneratorStateProtocol | None = None,
+    on_completion_progress: Callable[[int, int], None] | None = None,
+    on_malformed_stream: Callable[[ErrorPublicPayload], Awaitable[None]] | None = None,
 ) -> PreparedStreamingTurnExecution:
     execution: PreparedStreamingTurnExecution | None = None
 
-    async def execute_stream() -> None:
+    async def execute_stream(cancellation_id: str) -> None:
         nonlocal execution
         execution = await execute_prepared_streaming_turn(
             api_dependencies,
@@ -98,10 +99,12 @@ async def execute_claimed_prepared_stream(
             include_usage_in_result=include_usage_in_result,
             summarize_messages=summarize_messages,
             prepared_auto_compaction=prepared_auto_compaction,
-            turn_id=turn_id,
+            turn_id=context.agent_turn_id,
             validate_visible_assistant_output=validate_visible_assistant_output,
             initial_output_publication_mode=initial_output_publication_mode,
             public_error_state=public_error_state,
+            on_completion_progress=on_completion_progress,
+            on_malformed_stream=on_malformed_stream,
         )
 
     await execute_claimed_stream(
@@ -114,7 +117,6 @@ async def execute_claimed_prepared_stream(
         todo_state=todo_state,
         conv_id=tool_context.conv_id,
         user_id=tool_context.user_id,
-        initial_active_inference_cancellation_id=initial_active_inference_cancellation_id,
         execute_stream=execute_stream,
         on_claimed=on_claimed,
         shutdown_event=api_dependencies.shutdown_event,

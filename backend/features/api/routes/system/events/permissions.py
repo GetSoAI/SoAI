@@ -11,7 +11,10 @@ from core.events.types_base import Event
 from core.events.types_chat_libraries import (
     ChatPresetLibraryChangedEvent,
     MemoryLibraryChangedEvent,
+    PeopleChatChangedEvent,
+    StudioPresetLibraryChangedEvent,
 )
+from core.events.types_conversation import ChatStreamTokenRateEvent
 from core.events.types_conversation_durable import (
     ConversationAttentionChangedEvent,
     ConversationInputTerminalEvent,
@@ -41,6 +44,7 @@ from core.events.types_system import (
     ToolCallStartedEvent,
 )
 from core.events.types_tasks import (
+    StudioCreationsChangedEvent,
     TaskCompleteEvent,
     TaskCreatedEvent,
     TaskProgressEvent,
@@ -60,9 +64,9 @@ from core.events.types_webui import (
     UserPasswordChangedEvent,
     UserSessionInvalidatedEvent,
     UserUsernameChangedEvent,
+    UserWorkspaceChangedEvent,
 )
 from core.mcp.protocols_main import MCPServerProtocol
-from core.state.access import AccessAction
 from core.users.user_id import coerce_optional_user_id
 from features.api.routes.system.events.agent_event_types import (
     is_user_scoped_agent_event,
@@ -76,66 +80,6 @@ if TYPE_CHECKING:
     from core.types.json import JSONValue
 
 __all__ = ("event_visible_to_user", "resolve_current_user_id")
-
-SNAPSHOT_PERMISSION_RULES: tuple[tuple[str, AccessAction], ...] = (
-    ("memory.library", AccessAction.AUTH_COOKIE),
-    ("chat.presets", AccessAction.AUTH_COOKIE),
-    ("skills.library", AccessAction.AUTH_COOKIE),
-    ("skills.selection", AccessAction.AUTH_COOKIE),
-    ("models.collection", AccessAction.MODEL_READ),
-    ("models.last_used", AccessAction.MODEL_READ),
-    ("plugins.collection", AccessAction.PLUGIN_READ),
-    ("plugins.last_used", AccessAction.PLUGIN_READ),
-    ("plugins.capabilities.manifest", AccessAction.PLUGIN_READ),
-    ("prompts.collection", AccessAction.AUTH_COOKIE),
-    ("models.parameters", AccessAction.MODEL_READ),
-    ("routing.config", AccessAction.MODEL_ROUTING_READ),
-    ("routing.virtualModels", AccessAction.MODEL_ROUTING_READ),
-    ("system.metrics", AccessAction.AUTH_COOKIE),
-    ("system.metrics.capabilities", AccessAction.AUTH_COOKIE),
-    ("system.metrics.history", AccessAction.AUTH_COOKIE),
-    ("system.metrics.export", AccessAction.AUTH_COOKIE),
-    ("providers.collection", AccessAction.PLUGIN_READ),
-    ("hardware.snapshot", AccessAction.HARDWARE_READ),
-    ("hardware.capabilities", AccessAction.HARDWARE_READ),
-    ("hardware.gpu.capabilities", AccessAction.HARDWARE_READ),
-    ("hardware.gpu.soaibench.start", AccessAction.HW_GPU_TUNING),
-    ("hardware.gpu.soaibench.status", AccessAction.HARDWARE_READ),
-    ("hardware.gpu.soaibench.stop", AccessAction.RECOVERY_ADMIN),
-    ("hardware.gpu.soaibench.history", AccessAction.HARDWARE_READ),
-    ("hardware.gpu.soaibench.runs", AccessAction.HARDWARE_READ),
-    ("hardware.gpu.settings.update", AccessAction.HW_GPU_TUNING),
-    ("hardware.gpu.slots", AccessAction.HARDWARE_READ),
-    ("hardware.gpu.slots.preview", AccessAction.HW_GPU_TUNING),
-    ("hardware.gpu.slots.apply", AccessAction.HW_GPU_TUNING),
-    ("hardware.gpu.slots.store", AccessAction.HW_GPU_TUNING),
-    ("hardware.processes", AccessAction.HW_PROCESS_VIEW),
-    ("hardware.process.kill", AccessAction.RECOVERY_ADMIN),
-    ("tasks.active", AccessAction.AUTH_COOKIE),
-    ("tasks.by_id", AccessAction.AUTH_COOKIE),
-    ("tasks.cancellations", AccessAction.REQUEST_CANCELLATION_ADMIN),
-    ("hardware.history", AccessAction.HARDWARE_READ),
-    ("hardware.export", AccessAction.HARDWARE_READ),
-    ("system.info", AccessAction.SYSTEM_STATUS_READ),
-    ("system.health", AccessAction.SYSTEM_STATUS_READ),
-    ("system.status", AccessAction.SYSTEM_STATUS_READ),
-    ("system.power.operations", AccessAction.SYSTEM_POWER),
-    ("system.logs.core", AccessAction.LOG_ACCESS),
-    ("webui.wallpaper.status", AccessAction.AUTH_COOKIE),
-    ("webui.permissions", AccessAction.AUTH_COOKIE),
-    ("webui.notifications", AccessAction.NOTIFICATIONS),
-    ("webui.chat.attention", AccessAction.AUTH_COOKIE),
-    ("webui.chat.activity", AccessAction.AUTH_COOKIE),
-    ("webui.chat.tool_calls.by_call_id", AccessAction.AUTH_COOKIE),
-    ("webui.chat.tool_call_live_events.page", AccessAction.AUTH_COOKIE),
-    ("webui.chat.agent.checkpoint", AccessAction.AUTH_COOKIE),
-    ("webui.chat.agent.todo", AccessAction.AUTH_COOKIE),
-    ("webui.chat.agent.plan", AccessAction.AUTH_COOKIE),
-    ("file_explorer.list", AccessAction.FILE_EXPLORER_READ),
-    ("openai_api_keys.quota.status", AccessAction.OPENAI_API_ADMIN),
-    ("openai_api_keys.usage", AccessAction.OPENAI_API_ADMIN),
-    ("openai.models", AccessAction.OPENAI_API),
-)
 
 
 def resolve_current_user_id(current_user: Mapping[str, JSONValue]) -> int:
@@ -157,8 +101,11 @@ def event_visible_to_user(
     user_id = resolve_current_user_id(current_user)
     if isinstance(
         event,
-        MemoryLibraryChangedEvent
+        PeopleChatChangedEvent
+        | MemoryLibraryChangedEvent
         | ChatPresetLibraryChangedEvent
+        | StudioPresetLibraryChangedEvent
+        | StudioCreationsChangedEvent
         | SkillLibraryChangedEvent
         | ConversationSkillsChangedEvent,
     ):
@@ -169,7 +116,10 @@ def event_visible_to_user(
         return event.user_id == user_id
     if isinstance(
         event,
-        UserPasswordChangedEvent | UserUsernameChangedEvent | UserSessionInvalidatedEvent,
+        UserPasswordChangedEvent
+        | UserUsernameChangedEvent
+        | UserSessionInvalidatedEvent
+        | UserWorkspaceChangedEvent,
     ):
         return event.user_id == user_id
     if isinstance(
@@ -214,7 +164,7 @@ def event_visible_to_user(
         return event.user_id == user_id
     if isinstance(event, ChatStreamEvent | ChatStreamActivityChangedEvent):
         return event.user_id == user_id
-    if isinstance(event, ChatStreamStatusPreviewEvent):
+    if isinstance(event, ChatStreamStatusPreviewEvent | ChatStreamTokenRateEvent):
         return event.user_id == user_id
     if isinstance(event, KnowledgePromptStateChangedEvent):
         return event.user_id == user_id

@@ -6,8 +6,6 @@ import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { createHeaderActionController, type HeaderActionController } from '@core/headerActionBus.ts';
 import { isPresentationOwnerActive } from '@core/presentationOwner.ts';
-import type { PresentationOwner } from '@core/routing/router/types.ts';
-import { getHeaderActions } from '@core/headeractions/public.ts';
 import { createMicrotaskScheduler } from '@core/primitives/microtaskScheduler.ts';
 import { connectSaveAutoNotify } from '@core/save/autoNotifyBinding.ts';
 import { SAVE_HEADER_PRIORITY_PAGE } from '@core/save/constants.ts';
@@ -94,10 +92,6 @@ const requestSaveSafely = async (scope: SaveScope, context: string): Promise<Sav
     scope.notifyChanged();
 
     return await state.promise;
-};
-
-const resetSaveHeaderActionState = (owner: PresentationOwner): void => {
-    getHeaderActions().resetActionState('save', owner);
 };
 
 const bindSaveScope = (options: BindSaveScopeOptions): SaveBinding => {
@@ -206,6 +200,7 @@ const bindSaveScope = (options: BindSaveScopeOptions): SaveBinding => {
                 }
             }
             applyDisabledState(button, !canSave || busy);
+            if (options.hideButtonWhenClean) button.classList.toggle('u-hidden', !hasChanges && !busy);
             if (dirtyClassName) {
                 button.classList.toggle(dirtyClassName, hasChanges);
             }
@@ -266,4 +261,4 @@ const bindSaveScope = (options: BindSaveScopeOptions): SaveBinding => {
     };
 };
 
-export { bindSaveScope, requestSaveSafely, resetSaveHeaderActionState };
+export { bindSaveScope, requestSaveSafely };

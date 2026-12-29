@@ -10,19 +10,13 @@ import { createDeferred } from '@core/runtime/deferred.ts';
 import { monotonicMs } from '@core/time/clock.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { isFiniteNumber } from '@core/typeGuards.ts';
 import { isJsonObject } from '@core/types/jsonValues.ts';
 import { SnapshotError, SnapshotProtocolError } from '@core/websocketclient/service.ts';
 import { PARAMETER_SNAPSHOT_CACHE, PARAMETER_STORAGE_PREFIX, readSnapshotEntry } from '@pages/modeldetail/contracts/modelDetailPageSupport.ts';
 import type { ModelDetailEffectsHost, ParametersData } from '@pages/modeldetail/controllers/page/effects/types.ts';
-import { decodeModelDetailParameterPayload } from '@pages/modeldetail/mappers/ModelDetailParameterPayloadDomain.ts';
+import { decodeModelParameterPayload } from '@core/api/contracts/modelParameterContracts.ts';
 import { fetchParametersViaWebSocketSnapshot } from '@pages/modeldetail/services/modelDetailSnapshotFetch.ts';
 import type { ParameterSnapshotOutcome, ParameterUnavailableReason } from '@pages/modeldetail/state/ModelDetailParameterAuthorityState.ts';
-
-interface CachedModelDetailParameters {
-    payload: ParametersData;
-    timestampMs: number | null;
-}
 
 const PARAMETER_RECOVERY_DELAYS_MS: readonly number[] = [1000, 2000];
 const RETRYABLE_SNAPSHOT_ERROR_CODES = new Set(['model_parameter_schema_unavailable', 'service_unavailable', 'timeout_error']);
@@ -41,13 +35,11 @@ const isRetryableParameterFailure = (error: Error): boolean => {
     return !(error instanceof SnapshotProtocolError || error instanceof TypeError);
 };
 
-const readCachedModelDetailParameters = (modelId: string): CachedModelDetailParameters | null => {
+const readCachedModelDetailParameters = (modelId: string): ParametersData | null => {
     const entry = readSnapshotEntry(PARAMETER_STORAGE_PREFIX, modelId);
-    const memoryPayload = entry === null ? PARAMETER_SNAPSHOT_CACHE.get(modelId) : null;
-    if (entry === null) return memoryPayload ? { payload: memoryPayload, timestampMs: null } : null;
+    if (entry === null) return PARAMETER_SNAPSHOT_CACHE.get(modelId) ?? null;
     try {
-        const timestampMs = isFiniteNumber(entry.timestamp) && entry.timestamp <= Date.now() ? entry.timestamp : null;
-        return { payload: decodeModelDetailParameterPayload(entry.value), timestampMs };
+        return decodeModelParameterPayload(entry.value);
     } catch (error) {
         errorHandler.warn('ModelDetailPage', 'Discarding invalid cached parameter snapshot', { id: modelId, error: ensureError(error) });
         return null;
@@ -56,22 +48,21 @@ const readCachedModelDetailParameters = (modelId: string): CachedModelDetailPara
 
 const isParameterSessionCurrent = (host: ModelDetailEffectsHost, token: number, modelId: string): boolean => host.state.signal?.aborted !== true && !host.state.isDestroyed && host.state.parameterAuthority.reads.isActive(token) && host.state.modelId === modelId;
 
-const applyModelDetailParameters = (host: ModelDetailEffectsHost, payload: ParametersData, displayedAtMs: number | null, validated: boolean): void => {
-    host.state.parameterAuthority.recordApplied(payload, displayedAtMs, validated);
+const applyModelDetailParameters = (host: ModelDetailEffectsHost, payload: ParametersData, validated: boolean): void => {
+    host.state.parameterAuthority.recordApplied(payload, validated);
     host.rendering.applyParametersPayload(payload);
     if (host.state.activeTab === 'parameters') host.rendering.renderParametersInterface();
     host.rendering.renderParameterAvailability();
     host.rendering.notifySaveChanged();
 };
 
-const showCachedModelDetailParameters = (host: ModelDetailEffectsHost, cached: CachedModelDetailParameters): void => {
+const showCachedModelDetailParameters = (host: ModelDetailEffectsHost, cached: ParametersData): void => {
     host.state.parameterAuthority.status = 'stale';
-    applyModelDetailParameters(host, cached.payload, cached.timestampMs, false);
+    applyModelDetailParameters(host, cached, false);
 };
 
 const acceptModelDetailParameters = (host: ModelDetailEffectsHost, token: number, modelId: string, payload: ParametersData): void => {
     const authority = host.state.parameterAuthority;
-    const receivedAtMs = Date.now();
     PARAMETER_SNAPSHOT_CACHE.set(modelId, payload);
     host.rendering.persistSnapshots(null, payload);
     authority.status = 'current';
@@ -79,19 +70,19 @@ const acceptModelDetailParameters = (host: ModelDetailEffectsHost, token: number
     authority.exhaustionNotified = false;
     if (!authority.saving && host.state.parametersData !== null && authority.matchesAppliedSchema(payload)) {
         host.rendering.mergeParametersPayload(payload);
-        authority.recordApplied(payload, receivedAtMs, true);
+        authority.recordApplied(payload, true);
         host.rendering.renderParameterAvailability();
         host.rendering.notifySaveChanged();
         return;
     }
     if (authority.saving || (host.state.parametersData !== null && host.state.isParameterEditorDirty())) {
         authority.validated = true;
-        authority.holdPending(token, payload, receivedAtMs);
+        authority.holdPending(token, payload);
         host.rendering.renderParameterAvailability();
         host.rendering.notifySaveChanged();
         return;
     }
-    applyModelDetailParameters(host, payload, receivedAtMs, true);
+    applyModelDetailParameters(host, payload, true);
 };
 
 const markModelDetailParametersUnavailable = (host: ModelDetailEffectsHost, modelId: string, error: Error): void => {
@@ -221,9 +212,8 @@ const applyPendingModelDetailParameters = (host: ModelDetailEffectsHost, options
     const pending = authority.pending;
     if (pending === null || authority.saving || !authority.reads.isActive(pending.token)) return false;
     if (!options.discard && host.state.isParameterEditorDirty()) return false;
-    applyModelDetailParameters(host, pending.payload, pending.receivedAtMs, true);
+    applyModelDetailParameters(host, pending.payload, true);
     return true;
 };
 
 export { applyPendingModelDetailParameters, beginModelDetailParameterSave, finishModelDetailParameterSave, invalidateModelDetailParameters, markModelDetailParametersStale, readCachedModelDetailParameters, refreshModelDetailParameters, showCachedModelDetailParameters };
-export type { CachedModelDetailParameters };

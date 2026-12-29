@@ -33,7 +33,7 @@ const buildConstituentPickerMarkup = ({ modalId, token }: ConstituentPickerMarku
                 </div>
             </div>
             <div class="form-help" data-modal-localize="text">${i18n.t('models.modal.virtualModels.selectModels')}</div>
-            <div class="constituent-results" id="${resultsId}"></div>
+            <div class="constituent-results ui-modal-grid" id="${resultsId}"></div>
             <select id="${storeId}" class="constituent-store" multiple hidden></select>
         </div>
     `;

@@ -3,8 +3,6 @@
 
 import { dom } from '@core/dom/dom.ts';
 import { getWindow } from '@core/environment/public.ts';
-import { isString } from '@core/typeGuards.ts';
-import { HEADER_SELECTORS, type HeaderDomKey } from '@core/layout/header/state.ts';
 
 const optionalChildHTMLElement = (parent: Element, selector: string): HTMLElement | SVGElement | null => {
     const element = dom.resolve(selector, parent);
@@ -24,16 +22,4 @@ const optionalDocumentHTMLElement = (selector: string): HTMLElement | null => {
     throw new Error(`Header expected HTMLElement for selector: ${selector}`);
 };
 
-const optionalHeaderDom = (key: HeaderDomKey): HTMLElement | null => {
-    const selector = HEADER_SELECTORS[key];
-    if (!isString(selector) || !selector.trim()) throw new Error(`Header selector missing for key '${key}'`);
-    return optionalDocumentHTMLElement(selector);
-};
-
-const requireHeaderDom = (key: HeaderDomKey): HTMLElement => {
-    const resolved = optionalHeaderDom(key);
-    if (!resolved) throw new Error(`Header missing required element '${key}'`);
-    return resolved;
-};
-
-export { optionalHeaderDom, requireHeaderDom, optionalChildHTMLElement, optionalChildElement, optionalDocumentHTMLElement };
+export { optionalChildHTMLElement, optionalChildElement, optionalDocumentHTMLElement };

@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from core.wallpaper.protocols import AuthGuardProtocol
+from core.auth.protocols import AuthGuardProtocol
 
 __all__ = (
     "register_auth_guard_failure",

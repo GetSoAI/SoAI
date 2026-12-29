@@ -174,6 +174,7 @@ def _build_deterministic_compaction_outcome(
         prompt_token_counter=prompt_token_counter,
         base_request_payload=base_request_payload,
         max_prompt_tokens=resolved_max,
+        maximum_prompt_tokens=resolved_maximum,
         token_estimation_profile=token_estimation_profile,
     )
     memory_compacted_messages = apply_user_message_memory_to_compacted_history(

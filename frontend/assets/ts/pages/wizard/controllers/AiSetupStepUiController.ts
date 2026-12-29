@@ -1,6 +1,7 @@
 /* SoAI - Wizard AI setup step incremental presentation [frontend/assets/ts/pages/wizard/controllers/AiSetupStepUiController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setCalloutMessage } from '@core/ui/callout.ts';
 import { setWizardDisclosureExpanded } from '@pages/wizard/widgets/WizardDisclosureWidget.ts';
 import { animatePresenceMorph, measurePresenceSize, stopPresenceAnimation, insertWithPresence, removeWithPresence, isPresenceExiting } from '@core/animations/presence/public.ts';
 import { createHtmlFragment } from '@core/dom/html.ts';
@@ -14,9 +15,9 @@ import { toTrustedUiHtml, type TrustedHtml } from '@core/security/public.ts';
 import type { AiSetupWizardStepId } from '@features/wizard/public.ts';
 import { applyModelSearchCheckerboard, applyVariantCheckerboard, highlightVariantProbeSelection } from '@features/models/public.ts';
 import type { AiSetupConnectView, AiSetupModelsView } from '@pages/wizard/contracts/aisetup/types.ts';
-import { AI_ENGINE_INPUT_NAME, AI_ENGINE_MODE_INPUT_NAME, renderCloudRegion, resolveCloudRegionMode } from '@pages/wizard/rendering/aisetup/connect/view.ts';
+import { AI_ENGINE_INPUT_NAME, AI_ENGINE_MODE_INPUT_NAME, readConnectedStatusText, renderCloudRegion, resolveCloudRegionMode } from '@pages/wizard/rendering/aisetup/connect/view.ts';
 import { AI_CLOUD_FILTER_ID, cloudSelectionKey, itemSelectionKey, localSelectionKey, renderAiCloudModels, renderAiPickedModels } from '@pages/wizard/rendering/aisetup/models/view.ts';
-import { describeAiSetupRow, visibleAiProgressRows, readReadyCountText, renderAiProgressRow, renderAiRowActions } from '@pages/wizard/rendering/aisetup/progress/view.ts';
+import { describeAiSetupRow, visibleAiProgressRows, renderAiProgressRow, renderAiRowActions } from '@pages/wizard/rendering/aisetup/progress/view.ts';
 import { renderAiSearchResults, renderAiSearchVariants } from '@pages/wizard/rendering/aisetup/search/view.ts';
 import { renderAiSetupLoadFailedStep } from '@pages/wizard/rendering/aisetup/view.ts';
 import type { AiSetupProgressSummary } from '@pages/wizard/services/aisetup/progress/mappers.ts';
@@ -97,6 +98,13 @@ class AiSetupStepUiController {
             region.dataset['aiMode'] = mode;
         }
         if (mode === 'form') this.#syncProviderForm(region, view);
+        else if (mode === 'summary') this.#syncConnectedStatus(region, view);
+    }
+
+    #syncConnectedStatus(region: HTMLElement, view: AiSetupConnectView): void {
+        const status = optionalElement('.wizard-ai-connected .variant-check-badge-text', region);
+        const text = readConnectedStatusText(view);
+        if (status !== null && status.textContent !== text) this.#host.updateText(status, text);
     }
 
     syncModels(view: AiSetupModelsView): void {
@@ -208,9 +216,6 @@ class AiSetupStepUiController {
                 if (hadFocus) (optionalElement('button', actions) ?? item).focus({ preventScroll: true });
             }
         }
-        const readyCount = optionalElement('[data-ai-ready-count]', content);
-        const readyText = readReadyCountText(summary);
-        if (readyCount !== null && readyCount.textContent !== readyText) this.#host.updateText(readyCount, readyText);
     }
 
     focusCloudError(): void {
@@ -254,8 +259,7 @@ class AiSetupStepUiController {
         }
         const error = optionalElement('[data-ai-cloud-error]', region);
         if (error !== null) {
-            this.#host.updateText(error, view.connection.error?.message ?? '');
-            this.#host.toggleHidden(error, view.connection.error === null);
+            setCalloutMessage({ surface: error, message: view.connection.error?.message ?? null });
         }
     }
 

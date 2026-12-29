@@ -1,7 +1,7 @@
 /* SoAI - Shared storage merge remote preferences contracts [frontend/assets/ts/core/storage/persistence/mergeremotepreferences/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { ChatCache, ChatPreferencesManager, HardwareCache, LogsCache, ModalState, StorageCache, TerminalCache, UiPreferences } from '@core/storage/types.ts';
+import type { ChatCache, ChatPreferencesManager, DocumentModeClass, HardwareCache, LogsCache, StorageCache, TerminalCache, UiPreferences } from '@core/storage/types.ts';
 
 interface ThemeApplyOptions {
     persist?: boolean | undefined;
@@ -22,9 +22,9 @@ interface MergeRemoteContext {
     syncLocal: (group: string) => void;
     applyTheme: (preference: string, options?: ThemeApplyOptions) => string;
     bodyClass: (className: string, enabled: boolean) => void;
-    setGlassDisabled: (disabled: boolean) => void;
+    setDocumentModeClass: (className: DocumentModeClass, enabled: boolean) => void;
     setAttr: (name: string, value: string) => void;
     ensureMainState: () => void;
 }
 
-export type { ChatCache, ChatPreferencesManager, HardwareCache, LogsCache, MergeRemoteContext, ModalState, StorageCache, TerminalCache, ThemeApplyOptions, UiPreferences };
+export type { ChatCache, ChatPreferencesManager, HardwareCache, LogsCache, MergeRemoteContext, StorageCache, TerminalCache, ThemeApplyOptions, UiPreferences };

@@ -2,12 +2,30 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isString } from '@core/typeGuards.ts';
+import { MIDDLE_ELLIPSIS, middleEllipsisText } from '@core/primitives/text.ts';
 import type { ColorPalette, ThemeStyles } from '@features/charts/chartTypes.ts';
 import type { CornerRadii } from '@features/charts/rendering/renderingModels.ts';
 
 const { max } = Math;
 
 const DEFAULT_CORNER_RADIUS = 10;
+
+const fitCanvasText = (context: CanvasRenderingContext2D, text: string, width: number): string => {
+    if (context.measureText(text).width <= width) return text;
+    if (context.measureText(MIDDLE_ELLIPSIS).width > width) return '';
+    let lowerLength = 0;
+    let upperLength = Array.from(text).length;
+    let fitted = MIDDLE_ELLIPSIS;
+    while (lowerLength <= upperLength) {
+        const length = Math.floor((lowerLength + upperLength) / 2);
+        const candidate = middleEllipsisText(text, length);
+        if (context.measureText(candidate).width <= width) {
+            fitted = candidate;
+            lowerLength = length + 1;
+        } else upperLength = length - 1;
+    }
+    return fitted;
+};
 
 const getChartCornerRadii = (element: HTMLElement): CornerRadii => {
     const fallback = DEFAULT_CORNER_RADIUS;
@@ -164,4 +182,4 @@ const hexToRgba = (hexColor: string, alpha: number = 1): string => {
     return `rgba(${redChannel},${greenChannel},${secondValue},${alpha})`;
 };
 
-export { getChartCornerRadii, getChartCornerRadius, drawRoundedRect, drawCoordinateLabel, resolveThemeColor, requireThemeColor, hexToRgba };
+export { getChartCornerRadii, getChartCornerRadius, drawRoundedRect, drawCoordinateLabel, fitCanvasText, resolveThemeColor, requireThemeColor, hexToRgba };

@@ -1,6 +1,8 @@
 /* SoAI - Chat sidebar bounded conversation presentation [frontend/assets/ts/pages/chat/controllers/page/renderer/ConversationListPresentationController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { dom } from '@core/dom/dom.ts';
+import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
 import { parseConversationId } from '@core/chat/conversationIdentifier.ts';
 import { BoundedCollectionRenderer, type BoundedCollectionCommitContext } from '@core/data/boundedcollectionrenderer/public.ts';
 import { createHtmlFragment } from '@core/dom/html.ts';
@@ -11,8 +13,8 @@ import { createDeferred } from '@core/runtime/deferred.ts';
 import { EMPTY_UI_HTML } from '@core/security/uiHtml.ts';
 import { renderEmptyState } from '@core/ui/emptyState.ts';
 import { CHAT_SELECTORS } from '@features/chat/public.ts';
-import { resolveSidebarConversationOrder } from '@pages/chat/controllers/page/conversationListOrderingController.ts';
-import { renderConversationListRow, resolveConversationListRow, type ConversationListRowPresentation } from '@pages/chat/controllers/page/renderer/conversationList.ts';
+import { resolveSidebarConversationOrder, resolveSidebarPeopleOrder } from '@pages/chat/controllers/page/conversationListOrderingController.ts';
+import { buildConversationTitleEditorHtml, renderConversationListRow, resolveConversationListRow, type ConversationListRowPresentation } from '@pages/chat/controllers/page/renderer/conversationList.ts';
 import { readConversationListScrollState, resolveConversationListScrollAnchor, writeConversationListScrollState, type ConversationListScrollState } from '@pages/chat/controllers/page/renderer/conversationListScrollState.ts';
 import type { ChatConversationListRenderDependencies } from '@pages/chat/controllers/page/renderer/contracts.ts';
 import type { SidebarListReadiness } from '@pages/chat/controllers/chatpage/conversations/contracts.ts';
@@ -57,7 +59,7 @@ class ConversationListPresentationController {
         this.#renderer = new BoundedCollectionRenderer({
             resolveContainer: () => this.#resolveContainer(),
             resolveEmptyState: () => this.#resolveEmptyState(),
-            resolveItemIdentifier: (element) => element.dataset['id'] ?? null,
+            resolveItemIdentifier: (element) => element.dataset['peopleKey'] ?? element.dataset['id'] ?? null,
             renderItem: (presentation) => this.#renderRow(presentation),
             patchMountedItems: true,
             loadingLabel: () => i18n.t('chat.conversation.loadingMore'),
@@ -74,17 +76,45 @@ class ConversationListPresentationController {
         const conversations = resolveSidebarConversationOrder(this.#host);
         const lookup = new Map<string, ConversationListRowPresentation>();
         const signatures = new Map<string, string>();
+        const hidePeople = this.#host.settings.parameters.hidePeopleConversations === true;
+        for (const row of resolveSidebarPeopleOrder(this.#host)) {
+            const titleEditorHtml = buildConversationTitleEditorHtml(this.#host, row.key);
+            const isSelected = !!row.threadId && this.#host.conversationToolbarSession.isConversationSelected(row.key);
+            const signature = JSON.stringify([row, isSelected, Boolean(titleEditorHtml)]);
+            const item = {
+                id: row.key,
+                isSelected,
+                color: row.color ?? null,
+                isFavorite: row.favorite === true,
+                colorTitle: this.#host.presentation.conversationColorLabel(row.color ?? null) ?? undefined,
+                titleHtml: this.#host.pageContext.sanitizer.html(row.title),
+                titleLabel: row.title + ' · ' + row.subtitle,
+                dateLabel: '',
+                messageLabel: this.#host.pageContext.sanitizer.html(row.subtitle),
+                people: { thread: Boolean(row.threadId) }
+            };
+            lookup.set(row.key, { item: titleEditorHtml ? { ...item, isRenaming: true, titleEditorHtml } : item, signature });
+            signatures.set(row.key, signature);
+        }
         for (const conversation of conversations) {
             const presentation = resolveConversationListRow(this.#host, conversation);
             lookup.set(conversation.id, presentation);
             signatures.set(conversation.id, presentation.signature);
         }
-        const ids = conversations.map((conversation) => conversation.id);
+        const favorites: string[] = [];
+        const regular: string[] = [];
+        for (const [id, { item }] of lookup) {
+            if (this.#host.viewState.showFavoritesAtTop && item.isFavorite) favorites.push(id);
+            else regular.push(id);
+        }
+        const ids = favorites.concat(regular);
+        const activeActionsId = this.#host.viewState.activeColorPickerConversationId;
+        if (activeActionsId !== null && (!ids.includes(activeActionsId) || this.#host.conversationState.conversationRenameState !== null || this.#resolveContainer()?.classList.contains('selection-mode'))) this.#host.presentation.hideConversationColorPicker();
         const dirtyIds = new Set<string>();
         for (const identifier of ids) {
             if (this.#invalidated || this.#committedSignatures.get(identifier) !== signatures.get(identifier)) dirtyIds.add(identifier);
         }
-        const criteriaSignature = `${this.#host.viewState.searchQueryLower}|${parseConversationId(this.#host.viewState.searchQuery) ?? ''}|${this.#host.viewState.showFavoritesAtTop ? '1' : '0'}|${this.#host.settings.parameters.hideAutomationRuns === true ? '1' : '0'}|${this.#host.settings.parameters.hideMessagingConversations === true ? '1' : '0'}`;
+        const criteriaSignature = `${this.#host.viewState.searchQueryLower}|${parseConversationId(this.#host.viewState.searchQuery) ?? ''}|${this.#host.viewState.showFavoritesAtTop ? '1' : '0'}|${this.#host.settings.parameters.hideAutomationRuns === true ? '1' : '0'}|${this.#host.settings.parameters.hideMessagingConversations === true ? '1' : '0'}|${hidePeople ? '1' : '0'}`;
         const resetScroll = criteriaSignature !== this.#criteriaSignature;
         const orderChanged = !arraysEqual(ids, this.#committedIds);
         const container = this.#resolveContainer();
@@ -111,6 +141,7 @@ class ConversationListPresentationController {
         }
         const generation = this.#visibilityGeneration;
         if (!visible) {
+            this.#host.presentation.hideConversationColorPicker();
             this.#persistScrollPosition();
             this.#detachScrollListener();
             this.#pendingWhileHidden = true;
@@ -137,6 +168,7 @@ class ConversationListPresentationController {
 
     dispose(): void {
         if (this.#disposed) return;
+        this.#host.presentation.hideConversationColorPicker();
         this.#disposed = true;
         this.#persistScrollPosition();
         this.#detachScrollListener();
@@ -170,7 +202,38 @@ class ConversationListPresentationController {
         if (container === null) throw new Error('Conversation list rendering surface is unavailable');
         const fragment = createHtmlFragment({ documentRef: container.ownerDocument, html: renderConversationListRow(this.#host, presentation), context: container });
         if (fragment.childElementCount !== 1 || !(fragment.firstElementChild instanceof HTMLElement)) throw new Error(`Conversation row markup must contain exactly one element for ${presentation.item.id}`);
-        return fragment.firstElementChild;
+        const row = fragment.firstElementChild;
+        const picker = this.#host.viewState.activeColorPickerElement;
+        if (presentation.item.id === this.#host.viewState.activeColorPickerConversationId && picker !== null) {
+            const copy = picker.cloneNode(true);
+            if (!(copy instanceof HTMLElement)) throw new Error('Conversation action layer must be an element');
+            const color = dom.resolve('select[data-action="select-conversation-color"]', copy);
+            if (color instanceof HTMLSelectElement) {
+                const value = (presentation.item.color ?? '').toLowerCase();
+                for (const option of color.options) option.defaultSelected = option.value.toLowerCase() === value;
+            }
+            const favorite = dom.resolve('[data-action="toggle-conversation-favorite"]', copy);
+            if (favorite instanceof HTMLButtonElement) {
+                const label = presentation.item.isFavorite ? i18n.t('chat.colors.removeFavorite') : i18n.t('chat.colors.favorite');
+                favorite.classList.toggle('ui-variant-danger', presentation.item.isFavorite === true);
+                favorite.classList.toggle('ui-variant-neutral', presentation.item.isFavorite !== true);
+                favorite.setAttribute('aria-pressed', String(presentation.item.isFavorite === true));
+                favorite.setAttribute('aria-label', label);
+                setTooltipText(favorite, label);
+                const text = dom.resolve('[data-button-text]', favorite);
+                if (text) text.textContent = label;
+            }
+            const exportButton = dom.resolve('button[data-action="chat:export-conversation-item"]', copy);
+            if (exportButton instanceof HTMLButtonElement) exportButton.disabled = this.#host.conversationView.isExecuting(presentation.item.id);
+            const deleteButton = dom.resolve('button[data-action="chat:delete-conversation"]', copy);
+            if (deleteButton instanceof HTMLButtonElement) deleteButton.disabled = presentation.item.deleteDisabled === true;
+            const actions = dom.resolve('.conversation-item-actions', row);
+            if (!(actions instanceof HTMLElement)) throw new Error('Conversation actions are required');
+            actions.classList.add('page-actions--dropdown');
+            actions.append(copy);
+            dom.resolve('.color-picker-trigger', row)?.setAttribute('aria-expanded', 'true');
+        }
+        return row;
     }
 
     #updateEmptyState(showSearchEmptyState: boolean): void {
@@ -189,6 +252,14 @@ class ConversationListPresentationController {
     #commitPresentation(context: BoundedCollectionCommitContext): void {
         const container = context.container;
         this.#syncActiveRows(container);
+        if (this.#host.viewState.activeColorPickerConversationId !== null) {
+            const row = Array.from(container.children).find((element) => element instanceof HTMLElement && (element.dataset['peopleKey'] ?? element.dataset['id']) === this.#host.viewState.activeColorPickerConversationId);
+            const picker = row ? dom.resolve('[data-conversation-actions]', row) : null;
+            if (picker instanceof HTMLElement) {
+                this.#host.viewState.activeColorPickerElement = picker;
+                this.#host.viewState.activeColorPickerManager?.updateDropdownState();
+            } else this.#host.presentation.hideConversationColorPicker();
+        }
         this.#committedContainer = container;
         this.#surfaceSuspended = false;
         this.#host.pageDom.toggleClass(container, CONVERSATION_LIST_STRIPE_OFFSET_CLASS, Math.max(0, context.totalCount - context.rangeEnd) % 2 === 1);
@@ -206,7 +277,8 @@ class ConversationListPresentationController {
     #syncActiveRows(container: HTMLElement): void {
         for (const row of container.children) {
             if (row instanceof HTMLElement && row.classList.contains('conversation-item')) {
-                row.classList.toggle('is-active', row.dataset['id'] === this.#host.conversationState.currentConversationId);
+                const state = this.#host.conversationState;
+                row.classList.toggle('is-active', state.peopleThreadId ? row.dataset['peopleKey'] === 'people:' + state.peopleThreadId : row.dataset['id'] === state.currentConversationId);
             }
         }
     }

@@ -1,10 +1,11 @@
 /* SoAI - Frontend OS updates response contracts [frontend/assets/ts/core/api/contracts/osUpdatesContracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { copyApiContractArray, decodeApiContractArray } from '@core/api/contracts/apiContractArrays.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
 import { requireRecord } from '@core/types/payloadRecordReaders.ts';
 import { readRequiredFiniteNumberValue } from '@core/types/payloadNumberReaders.ts';
-import { readRequiredBooleanValue, readRequiredStringValue } from '@core/types/payloadValueReaders.ts';
+import { readRequiredBooleanValue, readRequiredStringValue, readNullableStringValue } from '@core/types/payloadValueReaders.ts';
 
 interface OsUpgradablePackage {
     name: string;
@@ -49,16 +50,10 @@ interface OsRebootRequiredResponse {
     rebootRequired: boolean;
 }
 
-const nullableString = (value: ApiResponsePayload, label: string): string | null => (value === null ? null : readRequiredStringValue(value, label));
 const nullableNumber = (value: ApiResponsePayload, label: string): number | null => (value === null ? null : readRequiredFiniteNumberValue(value, label));
-const array = (value: ApiResponsePayload, label: string): ApiResponsePayload[] => {
-    if (!Array.isArray(value)) throw new TypeError(`${label} must be an array`);
-    return [...value];
-};
-const strings = (value: ApiResponsePayload, label: string): string[] => array(value, label).map((entry, index) => readRequiredStringValue(entry, `${label}[${String(index)}]`));
 const decodePackage = (value: ApiResponsePayload, label: string): OsUpgradablePackage => {
     const record = requireRecord(value, label);
-    return { name: readRequiredStringValue(record['name'], `${label}.name`), currentVersion: nullableString(record['current_version'] ?? null, `${label}.current_version`), newVersion: nullableString(record['new_version'] ?? null, `${label}.new_version`), isSecurity: readRequiredBooleanValue(record['is_security'], `${label}.is_security`), downloadSize: readRequiredFiniteNumberValue(record['download_size'], `${label}.download_size`) };
+    return { name: readRequiredStringValue(record['name'], `${label}.name`), currentVersion: readNullableStringValue(record['current_version'] ?? null, `${label}.current_version`), newVersion: readNullableStringValue(record['new_version'] ?? null, `${label}.new_version`), isSecurity: readRequiredBooleanValue(record['is_security'], `${label}.is_security`), downloadSize: readRequiredFiniteNumberValue(record['download_size'], `${label}.download_size`) };
 };
 const decodeOsUpdatesStatus = (value: ApiResponsePayload): OsUpdatesStatusResponse => {
     const record = requireRecord(value, 'OS updates status');
@@ -66,23 +61,23 @@ const decodeOsUpdatesStatus = (value: ApiResponsePayload): OsUpdatesStatusRespon
 };
 const decodeOsUpgradablePackages = (value: ApiResponsePayload): OsUpgradablePackagesResponse => {
     const record = requireRecord(value, 'OS upgradable packages');
-    return { checkedAtMs: nullableNumber(record['checked_at_ms'] ?? null, 'OS upgradable packages.checked_at_ms'), availableUpdatesCount: readRequiredFiniteNumberValue(record['available_updates_count'], 'OS upgradable packages.available_updates_count'), securityUpdatesCount: readRequiredFiniteNumberValue(record['security_updates_count'], 'OS upgradable packages.security_updates_count'), packages: array(record['packages'], 'OS upgradable packages.packages').map((entry, index) => decodePackage(entry, `OS upgradable packages.packages[${String(index)}]`)) };
+    return { checkedAtMs: nullableNumber(record['checked_at_ms'] ?? null, 'OS upgradable packages.checked_at_ms'), availableUpdatesCount: readRequiredFiniteNumberValue(record['available_updates_count'], 'OS upgradable packages.available_updates_count'), securityUpdatesCount: readRequiredFiniteNumberValue(record['security_updates_count'], 'OS upgradable packages.security_updates_count'), packages: copyApiContractArray(record['packages'], 'OS upgradable packages.packages').map((entry, index) => decodePackage(entry, `OS upgradable packages.packages[${String(index)}]`)) };
 };
 const decodeOsInstalledPackages = (value: ApiResponsePayload): OsInstalledPackagesResponse => {
     const record = requireRecord(value, 'OS installed packages');
     return {
-        packages: array(record['packages'], 'OS installed packages.packages').map((entry, index) => {
+        packages: copyApiContractArray(record['packages'], 'OS installed packages.packages').map((entry, index) => {
             const packageRecord = requireRecord(entry, `OS installed packages.packages[${String(index)}]`);
-            return { name: readRequiredStringValue(packageRecord['name'], 'OS installed package.name'), version: readRequiredStringValue(packageRecord['version'], 'OS installed package.version'), architecture: nullableString(packageRecord['architecture'] ?? null, 'OS installed package.architecture') };
+            return { name: readRequiredStringValue(packageRecord['name'], 'OS installed package.name'), version: readRequiredStringValue(packageRecord['version'], 'OS installed package.version'), architecture: readNullableStringValue(packageRecord['architecture'] ?? null, 'OS installed package.architecture') };
         })
     };
 };
 const decodeOsUpdateHistory = (value: ApiResponsePayload): OsUpdateHistoryResponse => {
     const record = requireRecord(value, 'OS update history');
     return {
-        entries: array(record['entries'], 'OS update history.entries').map((entry, index) => {
+        entries: copyApiContractArray(record['entries'], 'OS update history.entries').map((entry, index) => {
             const history = requireRecord(entry, `OS update history.entries[${String(index)}]`);
-            return { startDate: nullableString(history['start_date'] ?? null, 'OS update history.start_date'), endDate: nullableString(history['end_date'] ?? null, 'OS update history.end_date'), commandline: nullableString(history['commandline'] ?? null, 'OS update history.commandline'), installed: strings(history['installed'], 'OS update history.installed'), upgraded: strings(history['upgraded'], 'OS update history.upgraded'), removed: strings(history['removed'], 'OS update history.removed') };
+            return { startDate: readNullableStringValue(history['start_date'] ?? null, 'OS update history.start_date'), endDate: readNullableStringValue(history['end_date'] ?? null, 'OS update history.end_date'), commandline: readNullableStringValue(history['commandline'] ?? null, 'OS update history.commandline'), installed: decodeApiContractArray(history['installed'], 'OS update history.installed', readRequiredStringValue), upgraded: decodeApiContractArray(history['upgraded'], 'OS update history.upgraded', readRequiredStringValue), removed: decodeApiContractArray(history['removed'], 'OS update history.removed', readRequiredStringValue) };
         })
     };
 };

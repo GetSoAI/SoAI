@@ -13,6 +13,7 @@ from core.concurrency.deadlines import deadline_after
 from core.config.numeric_lenient import coerce_timeout_seconds
 from core.errors.exceptions import ValidationError
 from core.network.outbound_http_profiles import build_browser_document_headers
+from core.network.pinned_connections import PinnedHost
 from core.network.redirect_headers import resolve_redirect_url
 from core.timing.retry_backoff import compute_exponential_backoff_seconds
 from mcp.rag.scraper.fetch_progress import invoke_progress_callback
@@ -62,20 +63,19 @@ async def fetch_with_redirect_policy(
     )
     dns_timeout_sec = resolve_dns_timeout_seconds(self)
     for _redirect_index in range(max_redirects):
-        current_url, pinned_ip = await validate_fetch_url(
+        current_url, addresses = await validate_fetch_url(
             self.runtime_flags,
             dns_timeout_sec,
             current_url,
             source=source,
         )
-        parsed = urlparse(current_url)
-        original_host = parsed.hostname or ""
-        async with get_http_client(
-            self,
-            current_url,
-            pinned_ip=pinned_ip,
-            original_host=original_host,
-        ) as client:
+        original_host = urlparse(current_url).hostname or ""
+        pinned = (
+            PinnedHost(addresses=addresses, original_host=original_host)
+            if addresses and original_host
+            else None
+        )
+        async with get_http_client(self, current_url, pinned=pinned) as client:
             async with client.stream(
                 "GET",
                 current_url,

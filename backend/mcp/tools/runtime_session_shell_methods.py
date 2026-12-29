@@ -146,13 +146,28 @@ def append_shell_output(
         return
     touch_shell_session(session)
     self.append_shell_transcript_output(session_id, data)
-    session.output.append(data)
-    session.output_bytes += len(data)
+    _append_decoded_shell_output(self, session, data)
+
+
+def _append_decoded_shell_output(
+    self: MCPToolRuntimeSessionShellStoreProtocol,
+    session: ShellSession,
+    data: bytes,
+    *,
+    final: bool = False,
+) -> None:
+    span = session.output_text.append(data, final=final)
+    if not span.output:
+        return
+    encoded = span.output.encode("utf-8")
+    session.output.append(encoded)
+    session.output_bytes += len(encoded)
     session.output_next_sequence += 1
     while session.output and session.output_bytes > self.SHELL_SESSION_MAX_OUTPUT_BYTES:
         removed = session.output.popleft()
         session.output_bytes = max(0, session.output_bytes - len(removed))
         session.output_start_sequence += 1
+        session.output_start_offset_chars += len(removed.decode("utf-8"))
     session.output_drain_sequence = max(
         session.output_drain_sequence,
         session.output_start_sequence,
@@ -160,6 +175,12 @@ def append_shell_output(
     session.output_drain_sequence = min(
         session.output_drain_sequence,
         session.output_next_sequence,
+    )
+    if session.output_drain_offset_chars < session.output_start_offset_chars:
+        session.output_delivery_stale = True
+    session.output_drain_offset_chars = max(
+        session.output_drain_offset_chars,
+        session.output_start_offset_chars,
     )
 
 
@@ -173,6 +194,10 @@ def mark_shell_exit(
         return
     touch_shell_session(session)
     session.exit_code = int(exit_code)
+    _append_decoded_shell_output(self, session, b"", final=True)
+    transcript = self.shell_transcripts.get(session_id)
+    if transcript is not None:
+        transcript.finish()
 
 
 def peek_shell_session_exit(

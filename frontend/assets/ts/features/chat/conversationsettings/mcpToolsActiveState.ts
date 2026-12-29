@@ -11,14 +11,6 @@ const resolveActiveToolListForMode = (mcpSettings: ConversationMcpSettings, mode
     return mcpSettings[field];
 };
 
-const isToolsEffectivelyEnabled = (modelSettings: ConversationModelSettings | undefined): boolean => {
-    const mcpSettings = modelSettings?.mcp;
-    if (!mcpSettings || mcpSettings.toolsEnabled !== true) {
-        return false;
-    }
-    return hasSelectedToolsForActiveMode(modelSettings);
-};
-
 const hasSelectedToolsForActiveMode = (modelSettings: ConversationModelSettings | undefined): boolean => {
     if (!modelSettings?.mcp) return false;
     return resolveActiveToolListForMode(modelSettings.mcp, modelSettings).length > 0;
@@ -29,13 +21,4 @@ const isAgentModeRequiringTools = (modelSettings: ConversationModelSettings | un
     return doesAgentModeRequireMcpTools(mode);
 };
 
-const isAgentModeRequiringToolsWithToolsDisabled = (modelSettings: ConversationModelSettings | undefined): boolean => {
-    const mcpSettings = modelSettings?.mcp;
-    if (!mcpSettings) {
-        return false;
-    }
-    const mode = resolveAgentModeFromModelSettings(modelSettings);
-    return doesAgentModeRequireMcpTools(mode) && mcpSettings.toolsEnabled !== true;
-};
-
-export { hasSelectedToolsForActiveMode, isAgentModeRequiringTools, isAgentModeRequiringToolsWithToolsDisabled, isToolsEffectivelyEnabled };
+export { hasSelectedToolsForActiveMode, isAgentModeRequiringTools };

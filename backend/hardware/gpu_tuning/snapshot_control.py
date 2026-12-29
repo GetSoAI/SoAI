@@ -46,6 +46,7 @@ from hardware.gpu_tuning.direct_prepared_apply import (
 )
 from hardware.gpu_tuning.effective_control_state import build_apply_settings_for_modes
 from hardware.gpu_tuning.setting_modes import derive_field_modes_from_settings
+from hardware.gpu_tuning.slot_capabilities import snapshot_tuning_inventory
 from hardware.validate import sanitize_settings
 
 if TYPE_CHECKING:
@@ -75,6 +76,17 @@ async def apply_snapshot_gpu_controls(
     if selected is None:
         raise ValidationError(f"GPU capabilities are unavailable for {device_id}.")
     binding = resolve_gpu_physical_binding(selected, [selected])
+    if binding.state == GPUPhysicalBindingState.IDENTITY_UNAVAILABLE:
+        inventory = await asyncio.to_thread(
+            snapshot_tuning_inventory,
+            executor=deps.executor,
+            detailed_gpu_info=deps.detailed_gpu_info,
+            gpu_services=deps.gpu_services,
+        )
+        selected = inventory.get(device_id)
+        if selected is None:
+            raise ValidationError(f"GPU device is not available: {device_id}")
+        binding = resolve_gpu_physical_binding(selected, [selected])
     if binding.state != GPUPhysicalBindingState.BOUND or binding.device is None:
         raise ValidationError("GPU control has no unique physical target.")
     gpu_index = normalize_gpu_index(selected.get("index"))

@@ -14,7 +14,7 @@ from core.validation.record_fields import require_int, require_non_empty_str
 from database.core.query_execution import sync_fetch_one_as_dict
 from database.repositories.users.conversation_input_constants import TERMINAL_INPUT_STATES
 from database.repositories.users.conversation_input_dispatch_holds import (
-    sync_release_conversation_input_holds,
+    sync_release_conversation_input_holds_after_terminal,
 )
 from database.repositories.users.conversation_input_row_mapping import (
     format_conversation_input_row,
@@ -22,9 +22,6 @@ from database.repositories.users.conversation_input_row_mapping import (
 from database.repositories.users.conversation_input_terminal_events import (
     sync_ensure_conversation_input_terminal_event,
     sync_require_existing_conversation_input_terminal_event,
-)
-from database.repositories.users.conversation_stream_cancellation_state import (
-    sync_has_chat_stream_cancellation_for_input,
 )
 
 if TYPE_CHECKING:
@@ -95,16 +92,14 @@ def sync_terminalize_conversation_input(
             created_at_ms=terminal_at_ms,
         )
         request_id = formatted.get("request_id")
-        if terminal_state == "completed" and not (
-            isinstance(request_id, str)
-            and sync_has_chat_stream_cancellation_for_input(
-                sqlite_conn,
-                user_id,
-                conv_id,
-                request_id,
-            )
-        ):
-            sync_release_conversation_input_holds(sqlite_conn, conv_id, user_id)
+        sync_release_conversation_input_holds_after_terminal(
+            sqlite_conn,
+            conv_id=conv_id,
+            user_id=user_id,
+            request_id=request_id if isinstance(request_id, str) else None,
+            terminal_state=terminal_state,
+            is_chat_input=formatted.get("transport_origin") == "chat",
+        )
         return formatted
     existing = sync_fetch_one_as_dict(
         sqlite_conn.execute(

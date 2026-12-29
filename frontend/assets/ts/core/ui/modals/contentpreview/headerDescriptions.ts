@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { resolveFileEntryTypeLabel } from '@core/fileexplorerbrowser/entryTypeLabels.ts';
-import { classifyFileBrowserMimeType, normalizeFileBrowserMimeType } from '@core/fileexplorerbrowser/mediaClassification.ts';
+import { classifyFileBrowserMimeType } from '@core/fileexplorerbrowser/mediaClassification.ts';
 import type { FileBrowserMetadata } from '@core/fileexplorerbrowser/types.ts';
+import { normalizeMimeType } from '@core/media/mimeTypes.ts';
 import { i18n } from '@core/i18n/index.ts';
 import type { ContentPreviewType } from '@core/ui/modals/contentpreview/types.ts';
 
@@ -16,14 +17,14 @@ const resolveFileExplorerPreviewHeaderDescriptionForFile = (mimeType: string): s
 };
 
 const combineLabelAndMimeType = (label: string, mimeType: string | null): string => {
-    const normalizedMimeType = mimeType ? normalizeFileBrowserMimeType(mimeType) : '';
+    const normalizedMimeType = mimeType ? normalizeMimeType(mimeType) : '';
     if (!normalizedMimeType) {
         return label;
     }
     return `${label} - ${normalizedMimeType}`;
 };
 
-const resolveFileExplorerPreviewHeaderDescription = (metadata: FileBrowserMetadata): string => {
+const resolveFileExplorerPreviewHeaderDescription = (metadata: Pick<FileBrowserMetadata, 'typeId' | 'mimeType'>): string => {
     return combineLabelAndMimeType(resolveFileEntryTypeLabel(metadata.typeId), metadata.mimeType);
 };
 
@@ -48,5 +49,6 @@ const resolveChatPreviewTypeLabel = (type: ChatPreviewHeaderDescriptionType): st
 
 const resolveChatPreviewHeaderDescription = (type: ChatPreviewHeaderDescriptionType, contentType: string | null): string => combineLabelAndMimeType(resolveChatPreviewTypeLabel(type), contentType);
 
-export { resolveChatPreviewHeaderDescription, resolveFileExplorerPreviewHeaderDescription, resolveFileExplorerPreviewHeaderDescriptionForFile };
+const describeTextPreview = (description: string | null, encoding: string, truncated: boolean, editable: boolean): string => [description, encoding.toUpperCase(), editable ? null : i18n.t('chat.people.readOnly'), truncated ? i18n.t('chat.attachments.status.largeTruncated') : null].filter(Boolean).join(' · ');
+export { describeTextPreview, resolveChatPreviewHeaderDescription, resolveFileExplorerPreviewHeaderDescription, resolveFileExplorerPreviewHeaderDescriptionForFile };
 export type { ChatPreviewHeaderDescriptionType };

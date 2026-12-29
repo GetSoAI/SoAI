@@ -1,0 +1,30 @@
+/* SoAI - Shared drawing brush hover preview [frontend/assets/css/components/modals/drawing-brush-preview.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    :is(.drawing-canvas, canvas)[data-drawing-brush-preview] {
+        cursor: none;
+    }
+
+    .drawing-brush-preview {
+        position: absolute;
+        inset: 0;
+        z-index: var(--z-above-sibling);
+        overflow: clip;
+        pointer-events: none;
+        container-type: size;
+        direction: ltr;
+    }
+
+    .drawing-brush-preview__ring {
+        --drawing-brush-ring-width: calc(var(--border-width-1) / var(--drawing-brush-scale));
+
+        position: absolute;
+        inset-block-start: 0;
+        inset-inline-start: 0;
+        border-radius: var(--border-round);
+        box-shadow:
+            0 0 0 var(--drawing-brush-ring-width) var(--color-white),
+            0 0 0 calc(2 * var(--drawing-brush-ring-width)) var(--color-black);
+    }
+}

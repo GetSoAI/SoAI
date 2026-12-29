@@ -5,10 +5,14 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sqlite3
 import time
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING
 
+from app.backup.backup_damage import BackupDamagedError
+from app.backup.restore_bindings import validate_private_files
 from app.backup.restore_destinations import resolve_restore_destination
 from app.backup.restore_staging import (
     StagedRestorePaths,
@@ -24,9 +28,11 @@ from app.backup.validated_manifest_entries import (
     ValidatedManifestEntry,
     build_validated_manifest_entries,
 )
+from core.backup.paths import get_backup_relative_files_path
 from core.concurrency.cancellation_cleanup import wait_for_task_completion
 from core.concurrency.deadlines import deadline_after
 from core.concurrency.ephemeral_tasks import create_ephemeral_task
+from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.errors.exception_logging import log_handled_exception
 from core.errors.exceptions import StateError
 from core.errors.public_projection import project_public_exception
@@ -68,6 +74,9 @@ async def restore_backup_internal(
     progress_interval_seconds: float,
     task_registry: TaskRegistryProtocol,
     event_bus: EventBusProtocol,
+    database_gate: sqlite3.Connection | None = None,
+    staged_database: StagedRestorePaths | None = None,
+    base_path: str | None = None,
 ) -> JSONDict:
     logger = get_logger(LOGGER_NAME)
     files_restored: list[str] = []
@@ -79,7 +88,8 @@ async def restore_backup_internal(
         "success": False,
     }
     registry: TaskRegistryProtocol | None = task_registry if update_task_registry else None
-    validated_entries = build_validated_manifest_entries(manifest.get("files"))
+    manifest_files = manifest.get("files")
+    validated_entries = build_validated_manifest_entries(manifest_files) if manifest_files else []
     total = len(validated_entries)
     prepared: list[_PreparedRestore] = []
     failure_path = "restore"
@@ -97,6 +107,25 @@ async def restore_backup_internal(
                 task_id=task_id,
             )
             prepared.append(staged)
+        if database_gate is not None:
+            if not base_path:
+                raise StateError("Missing restore project root.")
+            failure_path = get_backup_relative_files_path()
+            await run_joined_thread_call(
+                partial(
+                    validate_private_files,
+                    database_gate=database_gate,
+                    staged_database=staged_database,
+                    staged={item.rel_path: item.staged_paths for item in prepared},
+                    destinations=restore_destinations,
+                    entries=validated_entries,
+                    base_path=base_path,
+                    timeout=copy_timeout_seconds,
+                    logger=logger,
+                ),
+                task_name="restore-private-file-verification",
+                retain_resources_until_complete=True,
+            )
         for index, staged in enumerate(prepared, start=1):
             failure_path = staged.rel_path
             await commit_staged_item(
@@ -148,7 +177,7 @@ async def _stage_verified_entry(
     rel_path = entry.rel_path
     source_item_path = os.path.join(backup_path, rel_path)
     if not await async_path_exists(source_item_path):
-        raise StateError(
+        raise BackupDamagedError(
             f"Backup is missing required item: {rel_path}",
             details={"path": rel_path},
         )

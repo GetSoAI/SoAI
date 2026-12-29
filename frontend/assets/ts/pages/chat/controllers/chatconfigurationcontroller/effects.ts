@@ -70,7 +70,7 @@ interface CommitConfigurationEditStateResult {
     toolsEnabledChanged: boolean;
     toolApprovalRequiredChanged: boolean;
     conversationListFiltersChanged: boolean;
-    activityDurationDisplayChanged: boolean;
+    activityPresentationChanged: boolean;
 }
 
 const createConfigurationEditSession = (host: Pick<ConfigurationControllerHost, 'pageDom' | 'root'>, stateAccess: ConfigurationControllerStateAccess): ConfigurationEditSession => {
@@ -105,7 +105,7 @@ const commitConfigurationEditState = ({ stateAccess, host, editingParameters, pa
             toolsEnabledChanged: false,
             toolApprovalRequiredChanged: false,
             conversationListFiltersChanged: false,
-            activityDurationDisplayChanged: false
+            activityPresentationChanged: false
         };
     }
 
@@ -115,6 +115,7 @@ const commitConfigurationEditState = ({ stateAccess, host, editingParameters, pa
     const previousHideRealModel = previousPresentationParameters.hideRealModel === true;
     const previousHideAutomationRuns = previousPresentationParameters.hideAutomationRuns === true;
     const previousHideMessagingConversations = previousPresentationParameters.hideMessagingConversations === true;
+    const previousHidePeopleConversations = previousPresentationParameters.hidePeopleConversations === true;
     const previousToolsEnabled = previousParameters.toolsEnabled === true;
     const previousToolApprovalRequired = previousParameters.toolApprovalRequired === true;
     const previousNewConversationInheritLastSettings = previousParameters.newConversationInheritLastSettings === true;
@@ -143,6 +144,7 @@ const commitConfigurationEditState = ({ stateAccess, host, editingParameters, pa
     const nextHideRealModel = nextParameters.hideRealModel === true;
     const nextHideAutomationRuns = nextParameters.hideAutomationRuns === true;
     const nextHideMessagingConversations = nextParameters.hideMessagingConversations === true;
+    const nextHidePeopleConversations = nextParameters.hidePeopleConversations === true;
     const nextToolsEnabled = nextParameters.toolsEnabled === true;
     const nextToolApprovalRequired = nextParameters.toolApprovalRequired === true;
     const nextNewConversationInheritLastSettings = nextParameters.newConversationInheritLastSettings === true;
@@ -157,8 +159,8 @@ const commitConfigurationEditState = ({ stateAccess, host, editingParameters, pa
         sendHotkeyChanged: haveParametersChanged(previousPresentationParameters, nextParameters, SEND_HOTKEY_PARAMETER_KEYS),
         toolsEnabledChanged: previousToolsEnabled !== nextToolsEnabled,
         toolApprovalRequiredChanged: previousToolApprovalRequired !== nextToolApprovalRequired,
-        conversationListFiltersChanged: previousHideAutomationRuns !== nextHideAutomationRuns || previousHideMessagingConversations !== nextHideMessagingConversations,
-        activityDurationDisplayChanged: previousShowActivityElapsedTime !== nextShowActivityElapsedTime
+        conversationListFiltersChanged: previousHideAutomationRuns !== nextHideAutomationRuns || previousHideMessagingConversations !== nextHideMessagingConversations || previousHidePeopleConversations !== nextHidePeopleConversations,
+        activityPresentationChanged: previousShowActivityElapsedTime !== nextShowActivityElapsedTime || previousPresentationParameters.showActivities !== nextParameters.showActivities || previousPresentationParameters.groupSimilarActivities !== nextParameters.groupSimilarActivities
     };
 };
 

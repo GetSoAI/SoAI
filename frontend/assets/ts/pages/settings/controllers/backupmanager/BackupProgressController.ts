@@ -9,7 +9,7 @@ import { ensureError } from '@core/errors/coerce.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import type { BackupOperationState } from '@core/settings/contracts.ts';
 import { parseBackupCompletionPayload, parseBackupProgressPayload } from '@pages/settings/controllers/backupmanager/mappers.ts';
-import { resolveBackupFailureNotification, resolveBackupProgressLabel, resolveBackupSuccessNotification } from '@pages/settings/controllers/backupmanager/backupOperationMessagesController.ts';
+import { requestBackupReload, resolveBackupFailureNotification, resolveBackupProgressLabel, resolveBackupSuccessNotification } from '@pages/settings/controllers/backupmanager/backupOperationMessagesController.ts';
 import type { PageFeedbackOwnerHost } from '@core/routing/pages/basepagecore/PageFeedback.ts';
 import type { OperationType } from '@features/overlays/public.ts';
 import type { StreamActionResult } from '@core/realtime/streammanager/types.ts';
@@ -162,13 +162,13 @@ class BackupProgressController {
             if (payload.message) {
                 errorHandler.warn('Settings', 'Backup task reported failure', { taskId: payload.taskId, message: payload.message });
             }
-            this.#host.feedback.show(resolveBackupFailureNotification(operation.type), 'error');
+            this.#host.feedback.show(resolveBackupFailureNotification(operation.type, payload.errorType), 'error');
         }
         if (operation.type === 'restore' && payload.success) {
             this.#host.showRestartOverlay('restore-backup');
             return;
         }
-        this.#requestReloadSafely();
+        requestBackupReload(this.#requestReload);
     }
 
     #handleTrackingError(tracking: BackupTaskTracking, runtimeError: Error): void {
@@ -186,17 +186,10 @@ class BackupProgressController {
         this.#renderProgress();
         errorHandler.warn('Settings', 'Backup task tracking lost', runtimeError);
         if (shouldRecover) {
-            this.#requestReloadSafely();
+            requestBackupReload(this.#requestReload);
         } else {
             this.#host.feedback.show(i18n.t('settings.availability.unavailable'), 'warning');
         }
-    }
-
-    #requestReloadSafely(): void {
-        void this.#requestReload().catch((error) => {
-            const runtimeError = ensureError(error);
-            errorHandler.warn('Settings', 'Backup manager reload failed', runtimeError);
-        });
     }
 }
 

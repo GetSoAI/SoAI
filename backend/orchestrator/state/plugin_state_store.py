@@ -29,7 +29,6 @@ from core.state.state_names import (
 )
 from core.timing.epoch import epoch_ms
 from core.types.json import JSONDict
-from core.validation.strict_numbers import require_non_negative_int_strict
 from orchestrator.state.dependencies import PluginStateStoreDependencies
 from orchestrator.state.plugin_state_queries import (
     get_all_plugin_store_states,
@@ -40,6 +39,7 @@ from orchestrator.state.plugin_state_queries import (
 from orchestrator.state.purged_plugin_retention import prune_purged_plugins
 from orchestrator.state.snapshot_builder import (
     get_or_create_plugin_state,
+    project_authoritative_database_state_row,
 )
 
 if TYPE_CHECKING:
@@ -83,34 +83,18 @@ class PluginStateStore:
 
     async def bootstrap_from_database(self) -> None:
         all_plugins = await self._database_plugins.get_authoritative_plugin_states()
-        records: list[tuple[str, str, int]] = []
-        for plugin_record in all_plugins:
-            plugin_name = plugin_record.get("plugin_name")
-            persisted_state = plugin_record.get("state")
-            if not isinstance(plugin_name, str) or not plugin_name:
-                raise StateError("The stored plugin identity is invalid.")
-            if not isinstance(persisted_state, str) or not persisted_state:
-                raise StateError("The stored plugin state is invalid.")
-            sequence = require_non_negative_int_strict(
-                plugin_record.get("publication_sequence", 0),
-                error_message="The stored state publication position is invalid.",
-            )
-            records.append((plugin_name, persisted_state, sequence))
         now_ms = int(epoch_ms())
         now_monotonic = time.monotonic()
+        records = [
+            project_authoritative_database_state_row(
+                record, now_ms=now_ms, now_monotonic=now_monotonic
+            )
+            for record in all_plugins
+        ]
         async with self.global_lock:
-            for plugin_name, persisted_state, sequence in records:
+            for plugin_name, fields in records:
                 plugin_state = get_or_create_plugin_state(self.plugin_states, plugin_name)
-                plugin_state.update(
-                    {
-                        "status": persisted_state,
-                        "publication_sequence": sequence,
-                        "authority": "database_bootstrap",
-                        "reason": "Bootstrapped from database on startup",
-                        "last_updated_ms": now_ms,
-                        "last_updated_monotonic": now_monotonic,
-                    },
-                )
+                plugin_state.update(fields)
             if records:
                 self.state_version += 1
                 self.invalidate_snapshot_cache()
@@ -120,15 +104,6 @@ class PluginStateStore:
         self,
         event: PluginInstallationStateChangedEvent | PluginRuntimeStateChangedEvent,
     ) -> bool:
-        async with self.global_lock:
-            current_monotonic = time.monotonic()
-            self._prune_purged_plugins(current_monotonic)
-            if event.plugin_name in self._purged_plugins:
-                self.logger.trace(
-                    "Ignoring state change for purged plugin '%s'",
-                    event.plugin_name,
-                )
-                return False
         async with self.plugin_locks.lock(event.plugin_name):
             async with self.global_lock:
                 current_monotonic = time.monotonic()
@@ -219,6 +194,23 @@ class PluginStateStore:
                     )
                 return status_changed
 
+    async def is_applied_state_transition(
+        self,
+        event: PluginInstallationStateChangedEvent | PluginRuntimeStateChangedEvent,
+    ) -> bool:
+        if event.previous_state == event.new_state:
+            return False
+        async with self.global_lock:
+            self._prune_purged_plugins(time.monotonic())
+            current_state = self.plugin_states.get(event.plugin_name)
+            return (
+                event.plugin_name not in self._purged_plugins
+                and current_state is not None
+                and not is_stale_authoritative_state_event(event, current_state)
+                and current_state.get("status") == event.new_state
+                and current_state.get("publication_sequence") == event.publication_sequence
+            )
+
     async def apply_purge(self, plugin_name: str) -> bool:
         async with self.plugin_locks.lock(plugin_name), self.global_lock:
             current_monotonic = time.monotonic()
@@ -231,9 +223,26 @@ class PluginStateStore:
                 return True
             return False
 
-    async def clear_purged_status(self, plugin_name: str) -> None:
-        async with self.global_lock:
-            self._purged_plugins.pop(plugin_name, None)
+    async def clear_purged_status(self, plugin_name: str) -> bool:
+        async with self.plugin_locks.lock(plugin_name):
+            async with self.global_lock:
+                if plugin_name not in self._purged_plugins:
+                    return False
+            record = await self._database_plugins.get_authoritative_plugin_state(plugin_name)
+            fields: JSONDict | None = None
+            if record is not None:
+                restored_name, fields = project_authoritative_database_state_row(
+                    record, now_ms=int(epoch_ms()), now_monotonic=time.monotonic()
+                )
+                if restored_name != plugin_name:
+                    raise StateError("The recovered plugin state has an invalid identity.")
+            async with self.global_lock:
+                self._purged_plugins.pop(plugin_name, None)
+                if fields is not None:
+                    get_or_create_plugin_state(self.plugin_states, plugin_name).update(fields)
+                    self.state_version += 1
+                    self.invalidate_snapshot_cache()
+            return fields is not None
 
     async def get_state_version(self) -> int:
         async with self.global_lock:

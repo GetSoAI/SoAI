@@ -23,9 +23,11 @@ from mcp.tools.admin_privileges import require_admin_user
 from mcp.tools.argument_fields import require_non_empty_string, require_string_choice
 from mcp.tools.argument_runtime import require_authenticated_user_id
 from mcp.tools.argument_scalars import parse_clamped_int, parse_optional_number_strict
+from mcp.tools.error import MCPToolError
 from mcp.tools.hardware_internal_context import (
     require_hardware_internal_execute_context,
 )
+from mcp.tools.tool_call_row_scope import active_tool_call_lacks_persisted_row
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -34,6 +36,10 @@ if TYPE_CHECKING:
 __all__ = ("tool_hardware_benchmark",)
 
 _LOGGER_NAME = "SoAI.mcp.tools.hardware_benchmark"
+_SUBAGENT_START_REJECTED_MESSAGE = (
+    "SoAI Bench runs are long parent-owned work and cannot be started by a subagent. "
+    "Ask the parent agent to start the run; status, stop and history remain available here."
+)
 
 
 async def tool_hardware_benchmark(
@@ -49,6 +55,8 @@ async def tool_hardware_benchmark(
     await require_admin_user(utility_tools, user_id=user_id, tool_name="hardware_benchmark")
     require_hardware_internal_execute_context(utility_tools, tool_name="hardware_benchmark")
     if action == "start":
+        if active_tool_call_lacks_persisted_row(utility_tools):
+            raise MCPToolError(-32602, _SUBAGENT_START_REJECTED_MESSAGE)
         profile = _required_profile(arguments)
         result = await utility_tools.hardware_soaibench.start_run(
             device_id=require_non_empty_string(arguments.get("device_id"), key="device_id"),

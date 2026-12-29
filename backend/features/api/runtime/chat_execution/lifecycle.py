@@ -34,5 +34,5 @@ def build_prepared_chat_task_metadata(
 def build_prepared_inference_payload(prepared_execution: PreparedChatExecution) -> JSONDict:
     prepared_agent_request = prepared_execution.prepared_agent_request
     if prepared_agent_request is not None:
-        return copy_json_dict(prepared_agent_request.final_payload)
+        return copy_json_dict(prepared_agent_request.provider_payload)
     return dict(prepared_execution.inference_payload)

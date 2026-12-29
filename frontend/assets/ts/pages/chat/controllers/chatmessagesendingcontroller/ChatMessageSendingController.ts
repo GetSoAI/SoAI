@@ -13,16 +13,17 @@ import { refreshComposerState, resolveCurrentConversationSelection } from '@page
 import { resolveEffectiveModelsForChatModelControl } from '@pages/chat/controllers/chatmodelcontrol/chatModelControlStateManager.ts';
 import { ChatRagAttachmentSession } from '@pages/chat/controllers/chatmessagesendingcontroller/ChatRagAttachmentSession.ts';
 import { resolveComposerSoaiLinksFromInput } from '@pages/chat/controllers/chatmessagesendingcontroller/soaiLinkInputController.ts';
-import type { AttachmentManager, ChatMessageSendingPort, ChatStreamingController, ConversationManager, MessageSendingHost, ConversationInputComposerOutcome, QueueConversationInputOptions, QueuedSendGuardContext, QueuedSendGuardResult, QueuedSendOutcome, SendMessageOptions, StorageManager } from '@pages/chat/controllers/chatmessagesendingcontroller/types.ts';
+import type { ChatMessageSendingPort, MessageSendingHost, ConversationInputComposerOutcome, QueueConversationInputOptions, QueuedSendGuardContext, QueuedSendGuardResult, QueuedSendOutcome, SendMessageOptions } from '@pages/chat/controllers/chatmessagesendingcontroller/types.ts';
 
 class ChatMessageSendingController implements ChatMessageSendingPort {
     #host: MessageSendingHost;
-    #sendLocks = new ConversationSendLockManager();
+    readonly #sendLocks: ConversationSendLockManager;
     readonly rag: ChatRagAttachmentSession;
-    #disposed = false;
+    readonly #lifetime = new AbortController();
 
-    constructor(host: MessageSendingHost) {
+    constructor(host: MessageSendingHost, sendLocks = new ConversationSendLockManager()) {
         this.#host = host;
+        this.#sendLocks = sendLocks;
         this.rag = new ChatRagAttachmentSession(host);
     }
 
@@ -30,12 +31,13 @@ class ChatMessageSendingController implements ChatMessageSendingPort {
         this.#requireActive();
         return this.#host.services.getAttachmentManager().hasPendingAttachmentProcessing();
     }
-    async sendMessage(options: SendMessageOptions = {}): Promise<void> {
+    async sendMessage(options: SendMessageOptions = {}): Promise<ConversationInputComposerOutcome> {
         this.#requireActive();
         await this.#ensureInitialized();
-        await sendMessageFromComposer({
+        return await sendMessageFromComposer({
             host: this.#host,
             manager: this.#sendLocks,
+            composerScope: options.composerScope,
             onEffectiveSendCommitted: options.onEffectiveSendCommitted,
             afterAdmission: (conversationId) => this.rag.clearKnowledgeDraftCache(conversationId)
         });
@@ -107,12 +109,13 @@ class ChatMessageSendingController implements ChatMessageSendingPort {
             signal: options.signal,
             beforeSend: options.beforeSend,
             onAdmissionStarted: options.onAdmissionStarted,
+            composerScope: options.composerScope,
             onEffectiveSendCommitted: options.onEffectiveSendCommitted,
             afterAdmission: (conversationId) => this.rag.clearKnowledgeDraftsAndRender(conversationId)
         });
     }
 
-    async steerActiveStream(): Promise<ConversationInputComposerOutcome> {
+    async steerActiveStream(options: SendMessageOptions = {}): Promise<ConversationInputComposerOutcome> {
         this.#requireActive();
         await this.#ensureInitialized();
         const effective = resolveEffectiveModelsForChatModelControl({
@@ -122,7 +125,10 @@ class ChatMessageSendingController implements ChatMessageSendingPort {
         return await sendConversationInputFromComposer({
             host: this.#host,
             manager: this.#sendLocks,
-            intent: effective.comparison.length > 0 ? 'prompt' : 'steer',
+            intent: effective.comparison.length > 0 || options.steeringTargetRequestId === null ? 'prompt' : 'steer',
+            ...(options.steeringTargetRequestId === undefined ? {} : { steeringTargetRequestId: options.steeringTargetRequestId }),
+            composerScope: options.composerScope,
+            onEffectiveSendCommitted: options.onEffectiveSendCommitted,
             afterAdmission: (conversationId) => this.rag.clearKnowledgeDraftsAndRender(conversationId)
         });
     }
@@ -143,12 +149,12 @@ class ChatMessageSendingController implements ChatMessageSendingPort {
         this.rag.handleKnowledgeChanged(summary);
     }
 
-    exportConversation(conversationId: string | null): void {
+    exportConversation(conversationId: string | null, selected?: readonly string[]): void {
         this.#requireActive();
         this.#host.platform
             .runWithBoundary('chat:exportConversationInitialize', async () => {
                 await this.#ensureInitialized();
-                exportConversation(this.#host, conversationId);
+                exportConversation(this.#host, this.#lifetime.signal, conversationId, selected);
             })
             .catch((error: Error) => this.#host.platform.handleError(error, 'Chat export initialization failed'));
     }
@@ -187,10 +193,10 @@ class ChatMessageSendingController implements ChatMessageSendingPort {
     }
 
     dispose(): void {
-        if (this.#disposed) {
+        if (this.#lifetime.signal.aborted) {
             return;
         }
-        this.#disposed = true;
+        this.#lifetime.abort();
         this.#sendLocks.clear();
         this.rag.dispose();
     }
@@ -200,13 +206,13 @@ class ChatMessageSendingController implements ChatMessageSendingPort {
     }
 
     #requireActive(): void {
-        if (this.#disposed) {
+        if (this.#lifetime.signal.aborted) {
             throw new Error('Chat message sending controller has been disposed');
         }
     }
 }
 
-export type { MessageSendingHost, AttachmentManager, StorageManager, ChatStreamingController, ConversationManager, ConversationExecutionRunResult };
+export type { MessageSendingHost };
 export { ChatMessageSendingController };
 export interface ChatMessageSendingOwner {
     messageSending: ChatMessageSendingPort;

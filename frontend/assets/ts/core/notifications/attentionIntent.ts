@@ -6,7 +6,7 @@ type NotificationAttentionIntent = {
     notificationId: string;
 };
 
-const activeIntents: Map<string, NotificationAttentionIntent> = new Map();
+let activeIntent: { key: string; isCurrent: () => boolean } | null = null;
 
 const buildIntentKey = (intent: NotificationAttentionIntent): string | null => {
     const conversationId = intent.conversationId.trim();
@@ -17,31 +17,22 @@ const buildIntentKey = (intent: NotificationAttentionIntent): string | null => {
     return `${conversationId}\u0000${notificationId}`;
 };
 
-const setNotificationAttentionIntent = (intent: NotificationAttentionIntent): void => {
+const setNotificationAttentionIntent = (intent: NotificationAttentionIntent, isCurrent: () => boolean): (() => void) => {
     const key = buildIntentKey(intent);
-    if (!key) {
-        return;
-    }
-    activeIntents.set(key, {
-        conversationId: intent.conversationId.trim(),
-        notificationId: intent.notificationId.trim()
-    });
-};
-
-const clearNotificationAttentionIntent = (intent: NotificationAttentionIntent): void => {
-    const key = buildIntentKey(intent);
-    if (key) {
-        activeIntents.delete(key);
-    }
+    if (!key) throw new Error('Notification attention requires conversation and notification identifiers');
+    const entry = { key, isCurrent };
+    activeIntent = entry;
+    return () => {
+        if (activeIntent === entry) activeIntent = null;
+    };
 };
 
 const consumeNotificationAttentionIntent = (intent: NotificationAttentionIntent): boolean => {
     const key = buildIntentKey(intent);
-    if (!key || !activeIntents.has(key)) {
-        return false;
-    }
-    activeIntents.delete(key);
-    return true;
+    const current = activeIntent;
+    if (current?.key !== key) return false;
+    activeIntent = null;
+    return current.isCurrent();
 };
 
-export { clearNotificationAttentionIntent, consumeNotificationAttentionIntent, setNotificationAttentionIntent };
+export { consumeNotificationAttentionIntent, setNotificationAttentionIntent };

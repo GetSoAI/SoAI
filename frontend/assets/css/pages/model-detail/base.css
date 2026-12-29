@@ -4,6 +4,18 @@
 @layer pages {
     .model-detail-container:where([data-section='modelDetail'], [data-page-scope='modelDetail']) {
         --model-detail-overview-padding: calc(var(--layout-container-padding) + var(--ui-safe-area-inset-bottom));
+        --model-detail-sticky-top: calc(var(--page-header-sticky-offset) - var(--layout-section-padding) + var(--space-4));
+        --model-detail-sticky-transition: top var(--header-fold-duration) var(--header-fold-easing);
+
+        @container ui-viewport (width > 1024px) {
+            --model-detail-sticky-top: calc(var(--page-header-sticky-offset) + var(--layout-top-offset) + var(--space-4));
+        }
+
+        :is(.modeldetail-overview-side, .model-parameter-rail) {
+            position: sticky;
+            top: var(--model-detail-sticky-top);
+        }
+
         &.page-content-ready.page-scrollable,
         &.page-scrollable {
             padding-bottom: 0;
@@ -64,8 +76,7 @@
             min-width: 0;
         }
         .modeldetail-overview-side {
-            position: sticky;
-            top: var(--space-4);
+            transition: var(--model-detail-sticky-transition);
         }
         .modeldetail-card-body {
             overflow: hidden;

@@ -3,7 +3,7 @@
 
 import { withAssistantViewportStability } from '@features/chat/message/assistantViewportStability.ts';
 import { animatePresenceExit } from '@core/animations/presence/public.ts';
-import { STREAM_SPINNER_HAS_PREVIEW_ATTRIBUTE, STREAM_SPINNER_VISIBLE_ATTRIBUTE } from '@features/chat/stream/streamMessageSpinnerStatusAttributes.ts';
+import { STREAM_SPINNER_VISIBLE_ATTRIBUTE } from '@features/chat/stream/streamMessageSpinnerStatusAttributes.ts';
 import { requireStatusTextBodyElement, requireStatusTextElement, resolveActionButtonsLeftElement, resolveMessageId, resolveOwningMessageRoot, resolveSpinnerElement, resolveStreamingStatusElement } from '@features/chat/stream/streamMessageSpinnerStatusDomPolicy.ts';
 import { FIRST_REVEAL_ATTRIBUTE } from '@features/chat/stream/streamMessageSpinnerStatusFirstReveal.ts';
 import { clearStateTimers, createSpinnerStatusState, getRuntimeStateByMessageId, setRuntimeStateByMessageId, type SpinnerStatusState } from '@features/chat/stream/streamMessageSpinnerStatusState.ts';
@@ -19,7 +19,7 @@ const resolveTerminalState = (actions: HTMLElement, status: HTMLElement): Spinne
     if (view === null) return null;
     const label = requireStatusTextElement(status);
     const text = requireStatusTextBodyElement(label);
-    const state = createSpinnerStatusState({ messageId, messageRoot: root, statusElement: status, labelElement: label, textElement: text, actionsElement: actions, spinnerElement: resolveSpinnerElement(actions), view, visibilityRevealAtServerMs: 0, placeholderKey: chooseNextKey(null), lastShownText: text.textContent ?? '', hasShownRealPreview: actions.getAttribute(STREAM_SPINNER_HAS_PREVIEW_ATTRIBUTE) === 'true' });
+    const state = createSpinnerStatusState({ messageId, messageRoot: root, statusElement: status, labelElement: label, textElement: text, actionsElement: actions, spinnerElement: resolveSpinnerElement(actions), view, visibilityRevealAtServerMs: 0, placeholderKey: chooseNextKey(null), lastShownText: text.textContent ?? '' });
     setRuntimeStateByMessageId(actions.ownerDocument, messageId, state);
     return state;
 };

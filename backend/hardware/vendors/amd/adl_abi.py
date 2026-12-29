@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import ctypes
 import os
-from dataclasses import dataclass
 from types import EllipsisType
 
 from _ctypes import FUNCFLAG_CDECL, CFuncPtr
@@ -22,9 +21,7 @@ __all__ = (
     "validate_adl_layouts",
     "load_adl_library",
     "bind_adl_functions",
-    "AdlAdapterObservation",
-    "AdlFeatureObservation",
-    "AdlControlObservation",
+    "bind_adl_control_functions",
 )
 
 
@@ -240,6 +237,14 @@ def bind_adl_functions(library: ctypes.CDLL) -> None:
             ctypes.c_int32,
         ]
         library.ADL2_Adapter_AdapterInfo_Get.restype = ctypes.c_int32
+    except AttributeError as exception:
+        raise StateError(
+            "ADL required native export is unavailable.", cause=exception
+        ) from exception
+
+
+def bind_adl_control_functions(library: ctypes.CDLL) -> None:
+    try:
         library.ADL2_Overdrive_Caps.argtypes = [
             ctypes.c_void_p,
             ctypes.c_int32,
@@ -272,34 +277,5 @@ def bind_adl_functions(library: ctypes.CDLL) -> None:
         library.ADL2_Overdrive8_Setting_Set.restype = ctypes.c_int32
     except AttributeError as exception:
         raise StateError(
-            "ADL required native export is unavailable.", cause=exception
+            "ADL control native export is unavailable.", cause=exception
         ) from exception
-
-
-@dataclass(frozen=True, slots=True)
-class AdlAdapterObservation:
-    adapter_index: int
-    bus: int
-    device: int
-    function: int
-    vendor: int
-    present: bool
-    exists: bool
-    udid: str
-    pnp_instance: str
-
-
-@dataclass(frozen=True, slots=True)
-class AdlFeatureObservation:
-    feature_bit: int
-    minimum: int
-    maximum: int
-    default: int
-
-
-@dataclass(frozen=True, slots=True)
-class AdlControlObservation:
-    adapter: AdlAdapterObservation
-    capabilities: int
-    features: tuple[AdlFeatureObservation, ...]
-    current: tuple[int, ...]

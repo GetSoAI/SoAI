@@ -16,6 +16,7 @@ from app.config.schema_disk_reconciliation import (
     ConfigPayloadTransformResult,
     reconcile_config_payload_on_disk,
 )
+from app.updater.clone_package_upgrade import finalize_clone_package_publications
 from app.updater.config_timeout_default_upgrade import upgrade_selected_timeout_defaults
 from app.updater.config_upgrade_state import (
     SavedConfigUpgrade,
@@ -41,6 +42,7 @@ from app.updater.windows_service_upgrade import (
     upgrade_windows_service_paths,
 )
 from core.bootstrap.disk_reservation_provider import create_bootstrap_disk_reservation_provider
+from core.bootstrap.install_locks import FRESH_INSTALLATION_TARGET_ENV
 from core.config.file_permissions import (
     runtime_config_atomic_file_mode,
     secure_runtime_config_paths,
@@ -48,15 +50,20 @@ from core.config.file_permissions import (
 from core.config.remote_storage import find_remote_storage_settings
 from core.config.runtime_config import Config
 from core.errors.exception_logging import log_exception
-from core.errors.exceptions import SoAIError, StateError
+from core.errors.exceptions import SoAIError, StateError, ValidationError
 from core.filesystem.atomic_writes import atomic_write_text_content
 from core.filesystem.open_files import open_text
 from core.logging.configuration_constants import DEFAULT_LOG_DATE_FORMAT
 from core.logging.formatters import UnifiedFormatter
 from core.logging.trace import get_logger
+from core.meta.software_upgrade_support import (
+    SOFTWARE_UPGRADE_BRIDGE_REQUIRED_CODE,
+    require_software_upgrade_baseline,
+)
 from core.meta.version import __version__
 from core.platform.os import is_windows
 from core.tasks.type_catalog import TaskTypeCatalog, build_base_task_catalog
+from database.fresh_database import create_fresh_installation_database
 from database.migrations.runtime import upgrade_database_path
 
 if TYPE_CHECKING:
@@ -175,6 +182,10 @@ def main(task_catalog: TaskTypeCatalog, *, edition: str = "soai-core") -> int:
                 prepared_update.config_path
             ):
                 raise StateError("Update hook configuration does not match protected update state.")
+            if prepared_update is not None:
+                require_software_upgrade_baseline(
+                    prepared_update.from_version, prepared_update.to_version
+                )
             pending_upgrades, upgrade_transforms = _begin_pending_config_upgrades(
                 config_path, repo_root
             )
@@ -221,13 +232,26 @@ def main(task_catalog: TaskTypeCatalog, *, edition: str = "soai-core") -> int:
                     config_path=config_path,
                     directories=plugin_directories,
                     lock_directory=locks_dir,
+                    source_version=prepared_update.from_version if prepared_update else __version__,
                     target_version=__version__,
                     reservation_provider=create_bootstrap_disk_reservation_provider(repo_root),
                     logger=logger,
                     retained_packages=protected_plugins,
                 )
             )
+            if protected_plugins is not None:
+                finalize_clone_package_publications(
+                    db_path, tuple(protected_plugins), retained_sources=protected_plugins
+                )
 
+            if (
+                prepared_update is None
+                and os.environ.get(FRESH_INSTALLATION_TARGET_ENV, "0") == "1"
+            ):
+                if create_fresh_installation_database(
+                    db_path, lock_path=lock_path, task_catalog=task_catalog
+                ):
+                    logger.info("Created the fresh installation database (db=%s).", db_path)
             logger.info("Running database upgrade hook (db=%s)...", db_path)
             from_version, to_version = upgrade_database_path(
                 db_path=db_path,
@@ -272,12 +296,16 @@ def main(task_catalog: TaskTypeCatalog, *, edition: str = "soai-core") -> int:
                 operation=OPERATION_POST_UPDATE_HOOK_RESTORE_CONFIG,
                 level="error",
             )
+        requires_bridge = (
+            isinstance(exception, ValidationError)
+            and exception.code == SOFTWARE_UPGRADE_BRIDGE_REQUIRED_CODE
+        )
         log_exception(
             logger,
             exception,
             message="Post-update hook failed.",
             operation=OPERATION_POST_UPDATE_HOOK,
-            level="error",
+            level="warning" if requires_bridge else "error",
         )
         return 1
 

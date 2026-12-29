@@ -3,6 +3,10 @@
 
 @layer pages {
     @container ui-viewport (width <= 1200px) {
+        :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-process-table-wrapper {
+            --process-secondary-columns: 3;
+        }
+
         :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-process-table-wrapper .table-compact th:nth-child(5),
         :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-process-table-wrapper .table-compact td:nth-child(5) {
             display: none;
@@ -32,18 +36,7 @@
         }
     }
 
-    @container ui-viewport (width <= 640px) {
-        :where([data-section='hardware'], [data-page-scope='hardware']) .gpu-controls-container {
-            padding: var(--space-2);
-        }
-    }
     @container ui-viewport (width <= 900px) {
-        :where([data-section='hardware'], [data-page-scope='hardware']) .table-compact th,
-        :where([data-section='hardware'], [data-page-scope='hardware']) .table-compact td {
-            padding: var(--space-15);
-            font-size: var(--font-size-compact);
-        }
-
         :where([data-section='hardware'], [data-page-scope='hardware']) .process-name {
             max-width: calc(100% - 2.5rem);
         }
@@ -75,6 +68,7 @@
     @container ui-viewport (width <= 640px) {
         :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-process-table-wrapper {
             --process-primary-column: 39%;
+            --process-secondary-columns: 4;
         }
 
         :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-insights-grid {
@@ -84,10 +78,6 @@
 
         :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-process-card.metrics-panel.card .hardware-process-table-wrapper {
             max-height: 100%;
-            -webkit-overflow-scrolling: touch;
-            scrollbar-color: color-mix(in srgb, var(--accent-green) 72%, var(--surface-card-border)) color-mix(in srgb, var(--surface-card-border) 48%, transparent);
-            scrollbar-gutter: stable both-edges;
-            scrollbar-width: thin;
         }
 
         :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-process-table-wrapper .table-compact {
@@ -96,14 +86,8 @@
             table-layout: fixed;
         }
 
-        :where([data-section='hardware'], [data-page-scope='hardware']) .table-compact th,
-        :where([data-section='hardware'], [data-page-scope='hardware']) .table-compact td {
-            padding: var(--space-1) var(--space-15);
-            font-size: var(--font-size-caption);
-        }
-
-        :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-process-card.metrics-panel.card > .section-header .u-text-muted,
-        :where([data-section='hardware'], [data-page-scope='hardware']) .gpu-control-section.metrics-panel.card > .section-header .u-text-muted {
+        :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-process-card.metrics-panel.card > .section-header .u-text-tertiary,
+        :where([data-section='hardware'], [data-page-scope='hardware']) .gpu-control-section.metrics-panel.card > .section-header .u-text-tertiary {
             display: none;
         }
 
@@ -125,7 +109,7 @@
         :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-process-table-wrapper .table-compact th:nth-child(5),
         :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-process-table-wrapper .table-compact td:nth-child(5) {
             display: table-cell;
-            width: calc((100% - var(--process-primary-column)) / 4);
+            width: calc((100% - var(--process-primary-column)) / var(--process-secondary-columns));
             min-width: 0;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -160,16 +144,9 @@
         }
 
         :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-memory-swap-gauge {
+            --ui-gauge-dial-size: 6rem;
             grid-template-rows: minmax(7.25rem, auto) auto;
             padding: var(--space-1);
-        }
-
-        :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-memory-swap-ring-shell {
-            inline-size: min(6rem, 100%);
-        }
-
-        :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-memory-swap-ring {
-            --memory-swap-center-inset: var(--space-35);
         }
 
         :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-memory-swap-stat-row {

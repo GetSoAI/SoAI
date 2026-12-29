@@ -11,7 +11,7 @@ interface FileExplorerPageSearchControllerHost {
     requireHTMLElement: (selector: string) => HTMLElement;
     createStandardSearch: (container: HTMLElement, options: { placeholder: string; onSearch: (query: string) => void; onClear: () => void; showIconOnMobile?: boolean }) => StandardSearchResult;
     runUiTask: (operation: string, task: () => Promise<void> | void) => Promise<void>;
-    search: (query: string) => Promise<void>;
+    search: (query: string, signal?: AbortSignal) => Promise<boolean>;
     clearSearch: () => Promise<void>;
     isDisposed: () => boolean;
 }
@@ -39,13 +39,13 @@ class FileExplorerPageSearchController {
         this.#searchResult.setValue('');
     }
 
-    async applyInitialSearch(query: string): Promise<void> {
+    async applyInitialSearch(query: string, signal: AbortSignal): Promise<boolean> {
         if (this.#host.isDisposed()) {
-            return;
+            return false;
         }
         this.#sequence += 1;
         this.#searchResult.setValue(query);
-        await this.#host.search(query);
+        return await this.#host.search(query, signal);
     }
 
     #handleSearch(query: string): void {

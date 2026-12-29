@@ -1,12 +1,13 @@
 /* SoAI - Tasks feature task manager store constants [frontend/assets/ts/features/tasks/taskmanagerstore/constants.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { PLUGIN_ACTIVE_STATUSES, PLUGIN_BLOCKING_STATUSES, PLUGIN_STATUS_PERSISTENT_READY } from '@core/state/pluginStatus.ts';
+import { PLUGIN_ACTIVE_STATUSES, PLUGIN_STATUS_PERSISTENT_READY } from '@core/state/pluginStatus.ts';
 import type { OperationDefinition } from '@features/tasks/taskmanager/taskManagerModels.ts';
 
 const OPERATION_TYPE_CONFIG: Record<string, OperationDefinition> = Object.freeze({
     'plugin-download': { cancelable: true },
     'model-download': { cancelable: true },
+    'model-discovery': { cancelable: true },
     'backend-install': { cancelable: true },
     'backend-update': { cancelable: true },
     'backend-update-all': { cancelable: true },
@@ -32,12 +33,12 @@ const OPERATION_TYPE_CONFIG: Record<string, OperationDefinition> = Object.freeze
     'backup-restore': { cancelable: false },
     'backup-verify': { cancelable: false },
     'backup-delete': { cancelable: true },
-    'chat-request': { cancelable: true }
+    'chat-request': { cancelable: true },
+    'conversation-pdf-export': { cancelable: true },
+    'text-translation': { cancelable: true }
 });
 
 const ACTIVE_STATUSES: ReadonlySet<string> = PLUGIN_ACTIVE_STATUSES;
-const BLOCKING_PLUGIN_STATUSES = PLUGIN_BLOCKING_STATUSES;
 const PERSISTENT_STATUS = PLUGIN_STATUS_PERSISTENT_READY;
-const PROGRESS_STATUSES: ReadonlySet<string> = new Set(['STARTING', 'LOADING', 'READY_PENDING_DISPATCH', 'PROCESSING']);
 
-export { ACTIVE_STATUSES, BLOCKING_PLUGIN_STATUSES, OPERATION_TYPE_CONFIG, PERSISTENT_STATUS, PROGRESS_STATUSES };
+export { ACTIVE_STATUSES, OPERATION_TYPE_CONFIG, PERSISTENT_STATUS };

@@ -1,7 +1,7 @@
 /* SoAI - Chat feature parameter manager [frontend/assets/ts/features/chat/ChatParameterManager.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { i18n, type TranslationKey } from '@core/i18n/index.ts';
+import { i18n } from '@core/i18n/index.ts';
 import { updateToggleLabel } from '@core/toggleSwitch.ts';
 import { isArray } from '@core/typeGuards.ts';
 import { cloneChatParameters, formatParameterForInput, type ChatParameters } from '@core/chat/parameters/chatParameterDefaults.ts';
@@ -30,7 +30,6 @@ interface ChatParameterManagerDependencies {
     updateParameterValue: (parameter: string, value: JsonValue) => void;
     setParameterValidity: (parameter: string, valid: boolean) => void;
     isParameterLocked: (parameter: string) => boolean;
-    resolveParameterLockHint: (parameter: string) => TranslationKey | null;
     resolveParameterControlValue: (parameter: string, value: JsonValue) => JsonValue;
     stageDefaultParameters: (parameters: ChatParameters) => Readonly<{ skippedToolParameters: number }>;
     getTextZoom: () => number;

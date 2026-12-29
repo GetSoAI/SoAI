@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from contextlib import AbstractContextManager
 from types import TracebackType
 from typing import Protocol
 
@@ -13,6 +14,7 @@ __all__ = (
     "DownloadReservationScopeFactoryProtocol",
     "DownloadReservationScopeProtocol",
     "ProxySurfaceTarget",
+    "RemovalScopeFactoryProtocol",
 )
 
 
@@ -32,6 +34,10 @@ class DownloadReservationScopeFactoryProtocol(Protocol):
         worker_id: int,
         plan: JSONDict | None,
     ) -> DownloadReservationScopeProtocol: ...
+
+
+class RemovalScopeFactoryProtocol(Protocol):
+    def __call__(self, delete_models: bool, /) -> AbstractContextManager[JSONDict]: ...
 
 
 class ProxySurfaceTarget(PluginSurfaceMetadataProtocol, Protocol): ...

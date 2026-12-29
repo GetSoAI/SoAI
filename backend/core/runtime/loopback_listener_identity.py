@@ -4,10 +4,18 @@
 from __future__ import annotations
 
 import ipaddress
+import socket
+import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import psutil
+
+from core.concurrency.deadlines import deadline_after
+from core.meta.paths import get_project_root
+from core.runtime.managed_script_identity import matches_managed_script
+from core.runtime.process_identity import is_soai_owned_process_markers
+from core.runtime.process_identity_signals import read_process_create_time_ms
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -35,6 +43,7 @@ class LoopbackListenerResolution:
     listener_found: bool
     ownership_verified: bool
     reason: str
+    other_program: bool = False
 
 
 def resolve_verified_loopback_listener_identity(
@@ -43,6 +52,8 @@ def resolve_verified_loopback_listener_identity(
     port: int,
     expected_command_parts: Sequence[str],
     logger: LoggerProtocol,
+    probe_endpoint: bool = False,
+    expected_executable_and_script: tuple[str, str] | None = None,
 ) -> LoopbackListenerResolution:
     normalized_host = host.strip()
     if not _is_loopback_host(normalized_host):
@@ -52,7 +63,7 @@ def resolve_verified_loopback_listener_identity(
             ownership_verified=False,
             reason=f"Host '{host}' is not loopback.",
         )
-    if port <= 0:
+    if not 0 < port <= 65535:
         return LoopbackListenerResolution(
             identity=None,
             listener_found=True,
@@ -60,12 +71,26 @@ def resolve_verified_loopback_listener_identity(
             reason=f"Invalid listener port '{port}'.",
         )
     normalized_expected = tuple(part for part in expected_command_parts if part)
-    if not normalized_expected:
+    if not normalized_expected and expected_executable_and_script is None and not probe_endpoint:
         return LoopbackListenerResolution(
             identity=None,
             listener_found=True,
             ownership_verified=False,
             reason="No expected command identity parts were provided.",
+        )
+    if probe_endpoint and _loopback_connections_refused(normalized_host, port):
+        return LoopbackListenerResolution(
+            identity=None,
+            listener_found=False,
+            ownership_verified=False,
+            reason=f"No loopback listener found on {host}:{port}.",
+        )
+    if not normalized_expected and expected_executable_and_script is None:
+        return LoopbackListenerResolution(
+            identity=None,
+            listener_found=True,
+            ownership_verified=False,
+            reason=f"Loopback endpoint {host}:{port} is occupied or could not be verified.",
         )
     try:
         connections = psutil.net_connections(kind="tcp")
@@ -103,13 +128,37 @@ def resolve_verified_loopback_listener_identity(
             host=host,
             port=port,
             expected_command_parts=normalized_expected,
+            expected_executable_and_script=expected_executable_and_script,
         )
     return LoopbackListenerResolution(
         identity=None,
-        listener_found=False,
+        listener_found=probe_endpoint,
         ownership_verified=False,
-        reason=f"No loopback listener found on {host}:{port}.",
+        reason=(
+            f"Loopback endpoint {host}:{port} could not be verified."
+            if probe_endpoint
+            else f"No loopback listener found on {host}:{port}."
+        ),
     )
+
+
+def _loopback_connections_refused(host: str, port: int) -> bool:
+    deadline = deadline_after(5.0 if sys.platform == "win32" else 1.0)
+    try:
+        addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        for family, socket_type, protocol, _, address in addresses:
+            if not _is_loopback_host(str(address[0])) or deadline.expired():
+                return False
+            with socket.socket(family, socket_type, protocol) as probe:
+                probe.settimeout(deadline.remaining_seconds())
+                try:
+                    probe.connect(address)
+                except ConnectionRefusedError:
+                    continue
+                return False
+    except OSError:
+        return False
+    return bool(addresses)
 
 
 def _resolve_process_identity(
@@ -118,11 +167,12 @@ def _resolve_process_identity(
     host: str,
     port: int,
     expected_command_parts: tuple[str, ...],
+    expected_executable_and_script: tuple[str, str] | None = None,
 ) -> LoopbackListenerResolution:
     try:
         process = psutil.Process(pid)
         command_line = tuple(process.cmdline())
-        create_time_ms = int(process.create_time() * 1000.0)
+        create_time_ms = read_process_create_time_ms(process)
     except psutil.NoSuchProcess:
         return LoopbackListenerResolution(
             identity=None,
@@ -137,12 +187,18 @@ def _resolve_process_identity(
             ownership_verified=False,
             reason=f"Access denied while inspecting listener process {pid} on {host}:{port}.",
         )
-    if not _command_contains_expected_parts(command_line, expected_command_parts):
+    matches_command = (
+        matches_managed_script(command_line, expected_executable_and_script)
+        if expected_executable_and_script is not None
+        else _command_contains_expected_parts(command_line, expected_command_parts)
+    )
+    if not matches_command:
         return LoopbackListenerResolution(
             identity=None,
             listener_found=True,
             ownership_verified=False,
             reason=f"Listener process {pid} on {host}:{port} is not the expected worker.",
+            other_program=_is_other_program(process, command_line),
         )
     return LoopbackListenerResolution(
         identity=LoopbackListenerIdentity(
@@ -153,6 +209,18 @@ def _resolve_process_identity(
         listener_found=True,
         ownership_verified=True,
         reason="OK",
+    )
+
+
+def _is_other_program(process: psutil.Process, command_line: tuple[str, ...]) -> bool:
+    if not command_line:
+        return False
+    try:
+        working_directory = process.cwd()
+    except psutil.Error:
+        return False
+    return not is_soai_owned_process_markers(
+        (*command_line, working_directory), base_dir=get_project_root()
     )
 
 
@@ -174,7 +242,7 @@ def resolve_verified_loopback_listener_process_identity(
         return resolution
     try:
         process = psutil.Process(pid)
-        if int(process.create_time() * 1000.0) != identity.create_time_ms:
+        if read_process_create_time_ms(process) != identity.create_time_ms:
             return LoopbackListenerResolution(
                 identity=None,
                 listener_found=True,

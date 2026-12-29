@@ -7,7 +7,11 @@ from core.events.types_base import Event
 from core.events.types_chat_libraries import (
     ChatPresetLibraryChangedEvent,
     MemoryLibraryChangedEvent,
+    PeopleChatChangedEvent,
+    PeopleDirectoryChangedEvent,
+    StudioPresetLibraryChangedEvent,
 )
+from core.events.types_conversation import ChatStreamTokenRateEvent
 from core.events.types_conversation_durable import (
     ConversationAttentionChangedEvent,
     ConversationInputTerminalEvent,
@@ -27,7 +31,9 @@ from core.events.types_mcp import (
     MCPToolsListChangedEvent,
 )
 from core.events.types_models_model_events import (
+    InitialModelSetupCompletedEvent,
     ModelDatabaseChangeEvent,
+    ModelDiscoveryChangedEvent,
     ModelLastUsedChangedEvent,
     ModelLoadedEvent,
     ModelParametersChangedEvent,
@@ -73,10 +79,12 @@ from core.events.types_system import (
     ProcessListUpdatedEvent,
     SoAIBenchRunUpdatedEvent,
     SoAIMainStateChangedEvent,
+    StorageSpaceStateChangedEvent,
     SystemRestartRequiredEvent,
     ToolCallLiveUpdatedEvent,
 )
 from core.events.types_tasks import (
+    StudioCreationsChangedEvent,
     TaskCompleteEvent,
     TaskCreatedEvent,
     TaskProgressEvent,
@@ -97,18 +105,25 @@ from core.events.types_webui import (
     UserPasswordChangedEvent,
     UserSessionInvalidatedEvent,
     UserUsernameChangedEvent,
+    UserWorkspaceChangedEvent,
     WallpaperChangedEvent,
 )
 from core.state.access import AccessAction
+from core.studio.account_access import STUDIO_READ_ACTIONS
 from features.api.routes.system.events.agent_event_types import (
     REALTIME_AGENT_ACTION_EVENT_TYPES,
     REALTIME_AGENT_DELTA_EVENT_TYPES,
 )
+from features.api.routes.system.events.people_chat import PEOPLE_ACTIONS
 
-__all__ = ("build_websocket_event_permission_rules",)
+__all__ = ("STUDIO_WEBSOCKET_READ_ACTIONS", "build_websocket_event_permission_rules")
+
+STUDIO_WEBSOCKET_READ_ACTIONS = frozenset((*STUDIO_READ_ACTIONS, AccessAction.AUTH_COOKIE))
 
 
-def build_websocket_event_permission_rules() -> tuple[tuple[type[Event], AccessAction], ...]:
+def build_websocket_event_permission_rules() -> (
+    tuple[tuple[type[Event], AccessAction | frozenset[AccessAction]], ...]
+):
     agent_event_permission_rules = tuple(
         (event_type, AccessAction.AUTH_COOKIE)
         for event_type in (REALTIME_AGENT_ACTION_EVENT_TYPES + REALTIME_AGENT_DELTA_EVENT_TYPES)
@@ -118,9 +133,11 @@ def build_websocket_event_permission_rules() -> tuple[tuple[type[Event], AccessA
         (MetricsUpdatedEvent, AccessAction.AUTH_COOKIE),
         (MetricsHistoryResetEvent, AccessAction.AUTH_COOKIE),
         (HardwareHistoryResetEvent, AccessAction.HARDWARE_READ),
+        (InitialModelSetupCompletedEvent, AccessAction.AUTH_COOKIE),
         (ModelDatabaseChangeEvent, AccessAction.MODEL_READ),
         (ModelLoadedEvent, AccessAction.MODEL_READ),
         (ModelLastUsedChangedEvent, AccessAction.MODEL_READ),
+        (ModelDiscoveryChangedEvent, AccessAction.MODEL_READ),
         (SoAIMainStateChangedEvent, AccessAction.SYSTEM_STATUS_READ),
         (CircuitBreakerStateChangedEvent, AccessAction.PLUGIN_READ),
         (ProcessListUpdatedEvent, AccessAction.HW_PROCESS_VIEW),
@@ -128,6 +145,7 @@ def build_websocket_event_permission_rules() -> tuple[tuple[type[Event], AccessA
         (ModelParametersChangedEvent, AccessAction.MODEL_READ),
         (ModelParametersRequireReloadEvent, AccessAction.MODEL_READ),
         (SystemRestartRequiredEvent, AccessAction.SYSTEM_STATUS_READ),
+        (StorageSpaceStateChangedEvent, AccessAction.SYSTEM_STATUS_READ),
         (PowerOperationChangedEvent, AccessAction.SYSTEM_POWER),
         (ProviderStatusUpdatedEvent, AccessAction.PLUGIN_READ),
         (PluginRuntimeStateChangedEvent, AccessAction.PLUGIN_READ),
@@ -171,8 +189,12 @@ def build_websocket_event_permission_rules() -> tuple[tuple[type[Event], AccessA
         (KnowledgePromptStateChangedEvent, AccessAction.AUTH_COOKIE),
         (ConversationCreatedEvent, AccessAction.AUTH_COOKIE),
         (ConversationUpdatedEvent, AccessAction.AUTH_COOKIE),
+        (PeopleChatChangedEvent, PEOPLE_ACTIONS),
+        (PeopleDirectoryChangedEvent, PEOPLE_ACTIONS),
         (MemoryLibraryChangedEvent, AccessAction.AUTH_COOKIE),
         (ChatPresetLibraryChangedEvent, AccessAction.AUTH_COOKIE),
+        (StudioPresetLibraryChangedEvent, STUDIO_WEBSOCKET_READ_ACTIONS),
+        (StudioCreationsChangedEvent, STUDIO_WEBSOCKET_READ_ACTIONS),
         (SkillLibraryChangedEvent, AccessAction.AUTH_COOKIE),
         (ConversationSkillsChangedEvent, AccessAction.AUTH_COOKIE),
         (ConversationDeletedEvent, AccessAction.AUTH_COOKIE),
@@ -186,6 +208,7 @@ def build_websocket_event_permission_rules() -> tuple[tuple[type[Event], AccessA
         (ChatStreamEvent, AccessAction.AUTH_COOKIE),
         (ChatStreamActivityChangedEvent, AccessAction.AUTH_COOKIE),
         (ChatStreamStatusPreviewEvent, AccessAction.AUTH_COOKIE),
+        (ChatStreamTokenRateEvent, AccessAction.AUTH_COOKIE),
         (ToolCallLiveUpdatedEvent, AccessAction.AUTH_COOKIE),
         (ModelTestStreamEvent, AccessAction.AUTH_COOKIE),
         *agent_event_permission_rules,
@@ -194,5 +217,6 @@ def build_websocket_event_permission_rules() -> tuple[tuple[type[Event], AccessA
         (WallpaperChangedEvent, AccessAction.AUTH_COOKIE),
         (UserPasswordChangedEvent, AccessAction.AUTH_COOKIE),
         (UserUsernameChangedEvent, AccessAction.AUTH_COOKIE),
+        (UserWorkspaceChangedEvent, AccessAction.AUTH_COOKIE),
         (UserSessionInvalidatedEvent, AccessAction.AUTH_COOKIE),
     )

@@ -11,6 +11,7 @@ import type { SearchRecentTranslationKey } from '@core/i18n/translationkeys/sear
 import type { SearchRemoteTranslationKey } from '@core/i18n/translationkeys/search/remote.generated.ts';
 import type { SearchSearchPlaceholderTranslationKey } from '@core/i18n/translationkeys/search/searchPlaceholder.generated.ts';
 import type { SearchStatusTranslationKey } from '@core/i18n/translationkeys/search/status.generated.ts';
+import type { SearchSuggestionsTranslationKey } from '@core/i18n/translationkeys/search/suggestions.generated.ts';
 import type { SearchTabsTranslationKey } from '@core/i18n/translationkeys/search/tabs.generated.ts';
 
-export type SearchTranslationKey = SearchCategoriesTranslationKey | SearchDescriptionTranslationKey | SearchDeviceDescriptionsTranslationKey | SearchErrorsTranslationKey | SearchNoResultsTranslationKey | SearchPagesTranslationKey | SearchRecentTranslationKey | SearchRemoteTranslationKey | SearchSearchPlaceholderTranslationKey | SearchStatusTranslationKey | SearchTabsTranslationKey;
+export type SearchTranslationKey = SearchCategoriesTranslationKey | SearchDescriptionTranslationKey | SearchDeviceDescriptionsTranslationKey | SearchErrorsTranslationKey | SearchNoResultsTranslationKey | SearchPagesTranslationKey | SearchRecentTranslationKey | SearchRemoteTranslationKey | SearchSearchPlaceholderTranslationKey | SearchStatusTranslationKey | SearchSuggestionsTranslationKey | SearchTabsTranslationKey;

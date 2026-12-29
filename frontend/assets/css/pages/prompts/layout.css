@@ -2,24 +2,8 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer pages {
-    :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card-title {
-        font-weight: 500;
-        color: var(--text-primary);
-        font-size: var(--font-size-base);
-        margin: 0;
-        flex: 1;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        display: flex;
-        align-items: center;
-        max-width: 100%;
-        position: relative;
-    }
-
-    :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card:not(.is-editing) .prompt-card-title {
-        padding-inline-end: calc(var(--control-round-button-size) + var(--space-3));
+    :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card:not(.is-editing) .prompt-card-header {
+        padding-inline-end: var(--control-round-button-reserve);
     }
 
     :where([data-section='prompts'], [data-page-scope='prompts']) :is(.prompt-card-open, .prompts-list-open) {
@@ -47,7 +31,6 @@
         white-space: nowrap;
         flex: 1;
         min-width: 0;
-        max-width: 100%;
         transition: opacity var(--transition-fast);
         font-size: var(--font-size-105);
     }
@@ -67,8 +50,8 @@
         border-radius: var(--border-radius);
     }
 
-    :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card-content.fade {
-        mask-image: linear-gradient(to bottom, var(--color-black) 68%, color-mix(in srgb, var(--color-black) 55%, transparent) 84%, color-mix(in srgb, var(--color-black) 25%, transparent) 93%, color-mix(in srgb, var(--color-black) 8%, transparent) 97%, transparent 100%);
+    :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card:not(.is-editing) .prompt-card-content {
+        mask-image: linear-gradient(to bottom, var(--color-black) calc(100% - var(--space-6)), transparent 100%);
     }
 
     :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card-text {
@@ -94,6 +77,7 @@
     }
 
     :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card-date {
+        white-space: nowrap;
         font-size: var(--font-size-xs);
         color: var(--text-tertiary);
         display: flex;
@@ -114,15 +98,17 @@
     }
 
     :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card.is-selected {
+        --surface-lighting-color: var(--ui-tone-green);
+        --surface-lighting-tint-strength: 65%;
         border-color: var(--ui-tone-green-border-selected);
-        box-shadow: 0 0 0 var(--border-width-1) var(--ui-tone-green-border-selected);
-        background: var(--ui-tone-green-surface-selected);
+        box-shadow: var(--glass-shadow-base);
+        background-color: var(--ui-tone-green-surface-selected);
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
     }
 
     :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card.is-selected::before {
-        background: linear-gradient(135deg, color-mix(in srgb, var(--ui-tone-green) var(--prompt-card-overlay-strong), transparent), color-mix(in srgb, var(--ui-tone-green) var(--prompt-card-overlay-soft), transparent));
+        background: linear-gradient(135deg, color-mix(in srgb, var(--ui-tone-green) var(--ui-color-surface-overlay-strong), transparent), color-mix(in srgb, var(--ui-tone-green) var(--ui-color-surface-overlay-soft), transparent));
         opacity: 1;
     }
 
@@ -182,6 +168,56 @@
     :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card.is-editing .prompt-card-footer .prompt-color-picker .prompt-color-option {
         width: var(--control-icon-size-compact);
         height: var(--control-icon-size-compact);
+    }
+
+    :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card-date-compact {
+        display: none;
+    }
+
+    @container ui-viewport (width < 480px) {
+        :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card:not(.is-editing) .prompt-card-footer {
+            gap: var(--space-1);
+            padding-inline: var(--space-2);
+        }
+
+        :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card-date :is(.ui-icon, .prompt-card-date-full) {
+            display: none;
+        }
+
+        :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card-date-compact {
+            display: inline;
+        }
+    }
+
+    @container prompt-card (width <= 220px) {
+        :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card-header {
+            padding: var(--space-2);
+        }
+
+        :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card-title-text {
+            font-size: var(--font-size-sm);
+        }
+
+        :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card-content {
+            padding-inline: var(--space-2);
+        }
+
+        :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card-text {
+            font-size: var(--font-size-xs);
+        }
+
+        :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card-footer {
+            gap: var(--space-2);
+            padding: var(--space-1) var(--space-2);
+        }
+
+        :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card-date {
+            min-width: 0;
+        }
+
+        :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card-footer .ui-round-button {
+            flex-shrink: 0;
+        }
     }
 
     @container prompt-card (width <= 300px) {

@@ -2,6 +2,22 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
+    @property --cell-height {
+        syntax: '*';
+        inherits: false;
+        initial-value: 533px;
+    }
+
+    @property --movable-section-content-scale {
+        syntax: '*';
+        inherits: false;
+    }
+
+    @property --movable-section-content-scale-inverse {
+        syntax: '*';
+        inherits: false;
+    }
+
     .movable-sections-grid {
         --movable-section-content-scale: 1;
         --movable-section-content-scale-inverse: 1;
@@ -21,24 +37,70 @@
     }
 
     .movable-section {
+        --cell-height: inherit;
+
         display: flex;
         flex-direction: column;
         min-height: var(--cell-height);
         transition:
             border-color var(--transition-normal),
-            box-shadow var(--transition-normal);
+            box-shadow var(--transition-normal),
+            scale var(--reorder-motion-duration) var(--ease-reorder-motion);
+    }
+
+    .movable-section[hidden] {
+        display: none;
+    }
+
+    .movable-section .section-controls {
+        transition: opacity var(--transition-normal);
+    }
+
+    .movable-section:is(.is-pressed, .is-dragging) {
+        z-index: var(--z-modal);
+        box-shadow: var(--shadow-lift-strong);
+    }
+
+    .movable-section.is-pressed.is-locked {
+        transition:
+            border-color var(--transition-normal),
+            box-shadow var(--movable-press-raise-duration) var(--ease-linear),
+            scale var(--movable-press-raise-duration) var(--ease-linear);
     }
 
     .movable-section.is-dragging {
-        z-index: var(--z-modal);
         pointer-events: none;
-        box-shadow: var(--shadow-lift-strong);
-        transition: transform var(--transition-fast);
-        will-change: transform;
+        will-change: translate, scale;
+    }
+
+    .movable-section.is-settling {
+        z-index: var(--z-modal);
     }
 
     .movable-section.is-displaced {
-        will-change: transform;
+        will-change: translate;
+    }
+
+    .movable-sections-grid[data-layout-editing] .movable-section {
+        scale: var(--movable-edit-scale);
+    }
+
+    .movable-sections-grid[data-layout-editing] .movable-section :is(.section-content, .section-controls) {
+        pointer-events: none;
+    }
+
+    .movable-sections-grid[data-layout-editing] .movable-section .section-controls {
+        opacity: var(--ui-button-disabled-opacity);
+    }
+
+    .movable-section-drop-indicator {
+        position: relative;
+        z-index: var(--z-base);
+        min-width: 0;
+        border: var(--border-width-2) dashed var(--accent-primary);
+        border-radius: var(--border-radius);
+        background: var(--glass-surface-light);
+        pointer-events: none;
     }
 
     .movable-sections-grid.is-collapsed {
@@ -61,6 +123,7 @@
     .movable-section .section-header {
         cursor: grab;
         user-select: none;
+        -webkit-touch-callout: none;
     }
 
     .movable-section .section-header:active {
@@ -70,5 +133,16 @@
     .movable-section.is-locked .section-header,
     .movable-section.is-locked .section-header:active {
         cursor: default;
+    }
+
+    .movable-sections-grid[data-layout-editing] .movable-section .section-header {
+        touch-action: none;
+    }
+}
+
+@layer overrides {
+    .movable-sections-grid[data-layout-editing] .ui-recessed-section > .section-content {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
     }
 }

@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from core.mcp.protocols_main import MCPServicesCoordinatorProtocol
     from core.models.protocols import (
         ModelInformationServiceProtocol,
+        ModelManagerProtocol,
         ModelParameterServiceProtocol,
         ModelProviderCoordinatorProtocol,
         ModelResolutionServiceProtocol,
@@ -22,6 +23,9 @@ __all__ = (
 
 
 class ModelServicesProtocol(Protocol):
+    @property
+    def model_coordinator(self) -> ModelManagerProtocol: ...
+
     @property
     def model_resolution_service(self) -> ModelResolutionServiceProtocol: ...
 

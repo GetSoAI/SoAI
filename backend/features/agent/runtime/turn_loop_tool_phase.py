@@ -4,16 +4,21 @@
 from __future__ import annotations
 
 import asyncio
+from collections import defaultdict, deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.agent.prompt_replay import AgentInferencePromptReplay
 from core.errors.exceptions import StateError
+from core.mcp.tool_schema_search import TOOL_SCHEMA_SEARCH_NAME, TOOL_SCHEMA_SEARCH_PERMITTED_FIELD
+from core.media.vision_preparation_async import VisionPreparationResources
 from core.openai.agent_tool_messages import build_post_tool_prompt_messages
+from core.skills.execution_policy import skill_tool_is_permitted
 from core.tool_calls.conversation_stop_signal import (
     STOP_CONVERSATION_TOOL_NAME,
     is_stop_conversation_signal,
 )
+from core.tool_calls.visibility import should_persist_visible_tool_call_rows
 from features.agent.runtime.skill_activation import build_skill_activation_callback
 from features.agent.runtime.tool_call_execution_support import (
     AgentToolCallExecutionOutcome,
@@ -31,11 +36,14 @@ from features.agent.runtime.tool_phase_execution_context import (
 from features.agent.runtime.turn_tool_result_postprocessors import (
     build_turn_tool_result_postprocessor,
 )
+from features.agent.session.compaction_budget import resolve_agent_prompt_admission_limit
 
 if TYPE_CHECKING:
     from core.agent.settings_types import AgentSettings
     from core.logging.protocols import LoggerProtocol
+    from core.openai.provider_replay import ProviderReplay
     from core.openai.token_counter import PromptTokenCounter
+    from core.runtime.request_context import RequestContext
     from core.tool_calls.tool_result_prompt_cache import ToolResultPromptShapeCache
     from core.types.json import JSONDict, JSONValue
 
@@ -58,27 +66,19 @@ def build_persisted_tool_calls(
     tool_outcomes: list[AgentToolCallExecutionOutcome],
 ) -> list[JSONDict]:
     persisted_tool_calls: list[JSONDict] = []
-    used_outcome_indexes: set[int] = set()
+    outcomes_by_id: dict[str, deque[AgentToolCallExecutionOutcome]] = defaultdict(deque)
+    for outcome in tool_outcomes:
+        outcomes_by_id[str(outcome.tool_call_id or "").strip()].append(outcome)
     for tool_call in tool_calls:
         persisted_tool_call = dict(tool_call)
         tool_call_id = str(tool_call.get("id") or "").strip()
-        if not tool_call_id:
-            persisted_tool_calls.append(persisted_tool_call)
-            continue
-        for outcome_index, tool_outcome in enumerate(tool_outcomes):
-            if outcome_index in used_outcome_indexes:
-                continue
-            outcome_tool_call_id = str(tool_outcome.tool_call_id or "").strip()
-            if outcome_tool_call_id != tool_call_id:
-                continue
-            started_at_ms = tool_outcome.started_at_ms
-            duration_ms = tool_outcome.duration_ms
-            if started_at_ms >= 0:
-                persisted_tool_call["started_at_ms"] = started_at_ms
-            if duration_ms >= 0:
-                persisted_tool_call["duration_ms"] = duration_ms
-            used_outcome_indexes.add(outcome_index)
-            break
+        matching = outcomes_by_id.get(tool_call_id)
+        if tool_call_id and matching:
+            outcome = matching.popleft()
+            if outcome.started_at_ms >= 0:
+                persisted_tool_call["started_at_ms"] = outcome.started_at_ms
+            if outcome.duration_ms >= 0:
+                persisted_tool_call["duration_ms"] = outcome.duration_ms
         persisted_tool_calls.append(persisted_tool_call)
     return persisted_tool_calls
 
@@ -169,6 +169,7 @@ async def execute_turn_tool_phase(
             next_action_sequence=phase_context.sequence_tracker.next_sequence,
             publish_event=phase_context.emit_event,
             deadline_monotonic=None,
+            parallel_reads_enabled=base_request_payload.get("parallel_tool_calls") is not False,
             persist_progress=persist_tool_progress,
             postprocess_tool_result=build_turn_tool_result_postprocessor(
                 primitives=phase_context.primitives,
@@ -196,12 +197,31 @@ async def execute_turn_tool_phase(
     stop_requested = _has_stop_conversation_outcome(tool_outcomes)
     post_tool_messages = []
     if not stop_requested:
+        base_request_payload = dict(base_request_payload)
+        base_request_payload[TOOL_SCHEMA_SEARCH_PERMITTED_FIELD] = skill_tool_is_permitted(
+            phase_context.request_context.skill_execution_context, TOOL_SCHEMA_SEARCH_NAME
+        )
         post_tool_messages = await build_post_tool_messages(
+            vision_preparation=phase_context.vision_preparation,
+            request_context=phase_context.request_context,
+            recovery_iteration=(
+                phase_context.iteration_index
+                if (
+                    "memory_conversation_history" in phase_context.tool_context.tool_map
+                    and should_persist_visible_tool_call_rows(phase_context.request_context)
+                    and skill_tool_is_permitted(
+                        phase_context.request_context.skill_execution_context,
+                        "memory_conversation_history",
+                    )
+                )
+                else None
+            ),
             message_history=phase_context.message_history,
             persisted_tool_calls=persisted_tool_calls,
             tool_results=tool_results,
             assistant_text=phase_context.assistant_text,
             reasoning_text=phase_context.reasoning_text,
+            provider_replay=phase_context.turn_state_writer.latest_provider_replay,
             logger=phase_context.logger,
             prompt_token_counter=prompt_token_counter,
             base_request_payload=base_request_payload,
@@ -230,29 +250,36 @@ async def execute_turn_tool_phase(
 
 async def build_post_tool_messages(
     *,
+    vision_preparation: VisionPreparationResources,
+    request_context: RequestContext,
     message_history: list[JSONDict],
     persisted_tool_calls: list[JSONDict],
     tool_results: list[JSONValue],
     assistant_text: str | None,
     reasoning_text: str,
+    provider_replay: ProviderReplay | None = None,
     logger: LoggerProtocol,
     prompt_token_counter: PromptTokenCounter,
     base_request_payload: JSONDict,
     settings: AgentSettings,
     shape_cache: ToolResultPromptShapeCache,
+    recovery_iteration: int | None = None,
 ) -> list[JSONDict]:
     post_tool_messages = build_post_tool_prompt_messages(
         tool_calls=persisted_tool_calls,
+        recovery_iteration=recovery_iteration,
         tool_results=tool_results,
         assistant_text=assistant_text,
         reasoning_content=reasoning_text,
+        provider_replay=provider_replay,
         settings=settings,
         shape_cache=shape_cache,
     )
     prior_history = list(message_history)
-    if not settings.tool_result_image_relay_enabled:
-        return post_tool_messages
     relay_message = await build_tool_image_relay_message_for_prompt(
+        resources=vision_preparation,
+        context=request_context,
+        relay_enabled=settings.tool_result_image_relay_enabled,
         logger=logger,
         prompt_token_counter=prompt_token_counter,
         base_request_payload=base_request_payload,
@@ -260,7 +287,7 @@ async def build_post_tool_messages(
         pending_messages=post_tool_messages,
         tool_calls=persisted_tool_calls,
         tool_results=tool_results,
-        max_prompt_tokens=settings.compaction_trigger_prompt_tokens,
+        max_prompt_tokens=resolve_agent_prompt_admission_limit(settings),
         max_encoded_chars=settings.tool_result_image_relay_max_encoded_chars,
         token_estimation_profile=settings.token_estimation_profile,
         max_pixels=settings.tool_result_image_relay_max_pixels,

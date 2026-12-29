@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
+from contextlib import nullcontext
 
 from fastapi import Request, Response, status
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -57,6 +59,7 @@ FETCH_METADATA_BLOCK_MESSAGE = "Cross-site browser request was blocked."
 class AuthMiddleware:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
+        self._inference_auth_slots = asyncio.Semaphore(2)
 
     async def _call_next_and_capture_status(
         self,
@@ -190,12 +193,17 @@ class AuthMiddleware:
             if primary_signing_secret is None or not verification_secrets:
                 raise_service_unavailable(request, "Authentication secret key is not configured.")
             try:
-                auth_decision = await evaluate_and_apply_request_authentication(
-                    request,
-                    webui_manager,
-                    verification_secrets=verification_secrets,
-                    algorithm=auth_config.algorithm,
-                )
+                async with (
+                    self._inference_auth_slots
+                    if is_public_inference_api_request_path(path)
+                    else nullcontext()
+                ):
+                    auth_decision = await evaluate_and_apply_request_authentication(
+                        request,
+                        webui_manager,
+                        verification_secrets=verification_secrets,
+                        algorithm=auth_config.algorithm,
+                    )
             except ApiError as exception:
                 authentication_error_response = build_boundary_error_json_response_for_soai_error(
                     request,

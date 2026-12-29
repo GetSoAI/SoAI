@@ -26,6 +26,7 @@ MCP_SERVER_HOST_COMMAND_TOOLS: tuple[str, ...] = (
     "shell_output_read",
     "shell_output_search",
     "shell_write_stdin",
+    "shell_wait",
 )
 
 MCP_SERVER_FILESYSTEM_TOOLS: tuple[str, ...] = FILESYSTEM_MCP_TOOL_NAMES
@@ -85,6 +86,8 @@ MCP_SERVER_PRIVATE_CONTEXT_TOOLS: tuple[str, ...] = (
 
 MCP_SERVER_RESOURCE_INTENSIVE_TOOLS: tuple[str, ...] = (
     "generate_image",
+    "edit_image",
+    "upscale_image",
     "knowledge_reindex",
     "read_audio",
     "read_document",

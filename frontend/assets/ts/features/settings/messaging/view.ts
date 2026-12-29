@@ -1,6 +1,7 @@
 /* SoAI - Messaging account list rendering [frontend/assets/ts/features/settings/messaging/view.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { renderSettingsRecordActions } from '@core/settings/recordActions.ts';
 import type { MessagingAccount } from '@core/api/contracts/messagingAccountContracts.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { securityApi } from '@core/security/public.ts';
@@ -11,14 +12,18 @@ import { MESSAGING_ACTION_ADD_ACCOUNT, MESSAGING_ACTION_DISABLE_ACCOUNT, MESSAGI
 import { resolveMessagingHealthLabel, resolveMessagingProviderDescription, resolveMessagingProviderTitle, resolveMessagingStatusLabel } from '@features/settings/messaging/labels.ts';
 
 const renderAccountActions = (account: MessagingAccount): string => {
-    const accountId = securityApi.escapeAttribute(account.accountId);
+    const attributes = { 'data-account-id': account.accountId };
     const edit = i18n.t('settings.messaging.accounts.actions.edit');
     const remove = i18n.t('settings.messaging.accounts.actions.remove');
     const enabled = account.lifecycleState === 'enabled' || account.lifecycleState === 'degraded';
     const toggleAction = enabled ? MESSAGING_ACTION_DISABLE_ACCOUNT : MESSAGING_ACTION_ENABLE_ACCOUNT;
     const toggleLabel = enabled ? i18n.t('settings.messaging.accounts.actions.disable') : i18n.t('settings.messaging.accounts.actions.enable');
-    const disabled = account.lifecycleState === 'deleting' ? ' disabled' : '';
-    return `<div class="settings-record-actions"><button type="button" class="ui-button ui-button--sm ui-variant-warning" data-action="${MESSAGING_ACTION_EDIT_ACCOUNT}" data-account-id="${accountId}" aria-label="${edit}" data-tooltip="${edit}"${disabled}>${edit}</button><button type="button" class="ui-button ui-button--sm" data-action="${toggleAction}" data-account-id="${accountId}" aria-label="${toggleLabel}" data-tooltip="${toggleLabel}"${disabled}>${toggleLabel}</button><button type="button" class="ui-button ui-button--sm ui-variant-danger" data-action="${MESSAGING_ACTION_REMOVE_ACCOUNT}" data-account-id="${accountId}" aria-label="${remove}" data-tooltip="${remove}"${disabled}>${remove}</button></div>`;
+    const disabled = account.lifecycleState === 'deleting';
+    return renderSettingsRecordActions([
+        { action: MESSAGING_ACTION_EDIT_ACCOUNT, label: edit, icon: 'rename', variant: 'ui-variant-warning', attributes, disabled },
+        { action: toggleAction, label: toggleLabel, icon: 'power', attributes, disabled },
+        { action: MESSAGING_ACTION_REMOVE_ACCOUNT, label: remove, icon: 'delete', variant: 'ui-variant-danger', attributes, disabled }
+    ]).html;
 };
 
 const renderAccountCard = (account: MessagingAccount): string => {

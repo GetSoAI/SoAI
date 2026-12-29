@@ -13,6 +13,7 @@ from core.database.mutation_requests import (
     MutationRecoveryRequiredAdmission,
 )
 from core.database.task_requests import CreateUnifiedTaskRequest
+from core.plugins.backend_install_reboot import BackendInstallReboot
 from core.plugins.backend_update_child import BackendUpdateChild
 
 __all__ = ("DatabaseMutationTasksProtocol",)
@@ -118,3 +119,27 @@ class DatabaseMutationTasksProtocol(Protocol):
         execution_state: str,
         now_ms: int,
     ) -> bool: ...
+
+    async def suspend_backend_install(
+        self, claim: MutationClaim, checkpoint: BackendInstallReboot
+    ) -> bool: ...
+
+    async def mark_backend_install_recovery_required(
+        self, task_id: str, checkpoint: BackendInstallReboot
+    ) -> bool: ...
+
+    async def wake_backend_install(
+        self, task_id: str, checkpoint: BackendInstallReboot
+    ) -> bool: ...
+
+    async def get_suspended_backend_install(
+        self, task_id: str, *, claim_fence: int, plugin_name: str | None
+    ) -> BackendInstallReboot | None: ...
+
+    async def get_plugin_install_suspension(
+        self, plugin_name: str
+    ) -> BackendInstallReboot | None: ...
+
+    async def query_suspended_backend_installs(
+        self, after_task_id: str
+    ) -> tuple[tuple[str, str, int], ...]: ...

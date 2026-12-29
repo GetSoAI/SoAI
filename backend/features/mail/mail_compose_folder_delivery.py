@@ -10,11 +10,11 @@ from typing import TYPE_CHECKING
 
 from core.concurrency.bounded_blocking import run_bounded_blocking_call
 from core.errors.exception_logging import log_exception
-from core.errors.exceptions import ValidationError
+from core.errors.exceptions import SoAIError
 from core.errors.public_projection import project_public_exception
-from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
 from core.types.json import JSONDict
+from features.external_accounts.server_errors import build_account_request_error
 from features.mail.imap_mutations import append_imap_message_sync
 from features.mail.internal_protocols import MailRuntimeServiceProtocol
 from features.mail.mail_cache_sync import sync_mail_account_cache
@@ -103,7 +103,7 @@ async def save_draft_message(
         draft=True,
     )
     if folder_id is None or remote_mailbox is None:
-        raise ValidationError("Draft saving requires a configured Drafts folder.")
+        raise build_account_request_error("Draft saving requires a configured Drafts folder.")
     await run_bounded_blocking_call(
         self.mail_blocking_pool,
         partial(
@@ -134,7 +134,7 @@ async def save_draft_message(
             folder_id=folder_id,
             rfc822_message_id=rfc822_message_id,
         )
-    except RECOVERABLE_EXCEPTIONS as exception:
+    except (SoAIError, TimeoutError) as exception:
         log_exception(
             _mail_compose_folder_delivery_logger(),
             exception,
@@ -179,8 +179,12 @@ async def _resolve_special_folder_target(
     )
     if remote_mailbox is None:
         if draft:
-            raise ValidationError("Draft saving requires a configured Drafts folder.")
-        raise ValidationError("A configured Sent folder is required to store a Sent copy.")
+            raise build_account_request_error(
+                "Draft saving requires a configured Drafts folder.",
+            )
+        raise build_account_request_error(
+            "A configured Sent folder is required to store a Sent copy.",
+        )
     timeout_sec = prepared.connect_timeout_sec + float(
         self.config.get_float("INTEGRATIONS.MAIL.TIMEOUTS.COMMAND_SEC"),
     )

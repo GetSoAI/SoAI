@@ -5,6 +5,7 @@ import { isJsonArray, isJsonObject, type JsonObject, type JsonValue } from '@cor
 import { tryParseJsonText } from '@core/serialization/json.ts';
 import { hasOwn, isString } from '@core/typeGuards.ts';
 import { parseSsePayload } from '@features/chat/toolactivity/ssePayloadParsing.ts';
+import { collapseWhitespace } from '@core/primitives/text.ts';
 
 type ToolActivityQueryField = { key: string; value: string };
 
@@ -77,8 +78,6 @@ const isCompleteJsonPayloadText = (payload: string): boolean => {
     return trimmedPayload.charAt(lastNonWhitespaceIndex) === expectedClose;
 };
 
-const compactQueryWhitespace = (value: string): string => value.replace(/\s+/g, ' ').trim();
-
 const clampQueryValue = (value: string, maxLength: number): string => (value.length > maxLength ? `${value.slice(0, maxLength - 3)}...` : value);
 
 const clampToolHeaderPreview = (value: string): string => clampQueryValue(value, 280);
@@ -88,7 +87,7 @@ const normalizeQueryValue = (value: JsonValue | undefined): string | null => {
         return null;
     }
     if (isString(value)) {
-        const compacted = compactQueryWhitespace(value);
+        const compacted = collapseWhitespace(value);
         return compacted ? compacted : null;
     }
     if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
@@ -191,7 +190,7 @@ const parseToolActivityQueryPayload = (payload: string): JsonValue => {
 const resolveToolActivityQueryModel = (payload: JsonValue | undefined): ToolActivityQueryModel | null => {
     const resolved = isString(payload) ? parseToolActivityQueryPayload(payload) : payload;
     if (isString(resolved)) {
-        const compacted = compactQueryWhitespace(resolved);
+        const compacted = collapseWhitespace(resolved);
         if (!compacted) {
             return null;
         }
@@ -214,5 +213,5 @@ const resolveToolActivityQueryModel = (payload: JsonValue | undefined): ToolActi
     return normalized ? { primary: clampQueryValue(normalized, 280), fields: [] } : null;
 };
 
-export { clampToolHeaderPreview, compactQueryWhitespace, isCompleteJsonPayloadText, parseToolActivityQueryPayload, resolveToolActivityQueryModel };
+export { clampToolHeaderPreview, isCompleteJsonPayloadText, parseToolActivityQueryPayload, resolveToolActivityQueryModel };
 export type { ToolActivityQueryModel };

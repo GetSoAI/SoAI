@@ -170,6 +170,17 @@ async def execute_mutation_claim(
                 raise StateError("Accepted mutation task disappeared during execution.")
             if current_task.status.is_terminal():
                 return
+            if (
+                current_task.status == TaskStatus.INPUT_REQUIRED
+                and claim.operation_type == "plugin_backend_install"
+                and await deps.database_tasks.get_suspended_backend_install(
+                    claim.task_id,
+                    claim_fence=claim.fencing_token,
+                    plugin_name=claim.target_identity,
+                )
+                is not None
+            ):
+                return
             storage_recovery = mutation_command_is_storage_recovery(
                 command,
                 claim.attempt_count,

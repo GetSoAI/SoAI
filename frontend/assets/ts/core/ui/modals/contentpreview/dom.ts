@@ -22,13 +22,6 @@ const requireButton = (selector: string, context: HTMLElement, description: stri
     return resolved;
 };
 
-export const requireContentPreviewModalRoot = (modalRoot: HTMLElement): HTMLElement => {
-    if (modalRoot.id !== CONTENT_PREVIEW_MODAL_ID) {
-        throw new Error('Content preview modal root does not match expected modal id');
-    }
-    return modalRoot;
-};
-
 export const requireContentPreviewTitleHost = (modalRoot: HTMLElement): HTMLElement => {
     return requireElement(modalUiSelector(CONTENT_PREVIEW_MODAL_ID, CONTENT_PREVIEW_UI_TOKENS.TITLE), modalRoot, 'title host');
 };
@@ -73,12 +66,28 @@ export const requireContentPreviewAttachButton = (modalRoot: HTMLElement): HTMLB
     return requireButton(modalUiSelector(CONTENT_PREVIEW_MODAL_ID, CONTENT_PREVIEW_UI_TOKENS.ATTACH), modalRoot, 'attach button');
 };
 
+export const requireContentPreviewImageActions = (modalRoot: HTMLElement): HTMLElement => {
+    return requireElement(modalUiSelector(CONTENT_PREVIEW_MODAL_ID, CONTENT_PREVIEW_UI_TOKENS.IMAGE_ACTIONS), modalRoot, 'image actions');
+};
+
 export const requireContentPreviewOpenSourceButton = (modalRoot: HTMLElement): HTMLButtonElement => {
     return requireButton(modalUiSelector(CONTENT_PREVIEW_MODAL_ID, CONTENT_PREVIEW_UI_TOKENS.OPEN_SOURCE), modalRoot, 'open source button');
 };
 
 export const requireContentPreviewEditButton = (modalRoot: HTMLElement): HTMLButtonElement => {
     return requireButton(modalUiSelector(CONTENT_PREVIEW_MODAL_ID, CONTENT_PREVIEW_UI_TOKENS.EDIT), modalRoot, 'edit button');
+};
+
+export const requireContentPreviewEditMenu = (modalRoot: HTMLElement): HTMLElement => {
+    return requireElement(modalUiSelector(CONTENT_PREVIEW_MODAL_ID, CONTENT_PREVIEW_UI_TOKENS.EDIT_MENU), modalRoot, 'edit menu');
+};
+
+export const requireContentPreviewEditInStudioButton = (modalRoot: HTMLElement): HTMLButtonElement => {
+    return requireButton(modalUiSelector(CONTENT_PREVIEW_MODAL_ID, CONTENT_PREVIEW_UI_TOKENS.EDIT_IN_STUDIO), modalRoot, 'edit in Studio button');
+};
+
+export const requireContentPreviewDrawOnImageButton = (modalRoot: HTMLElement): HTMLButtonElement => {
+    return requireButton(modalUiSelector(CONTENT_PREVIEW_MODAL_ID, CONTENT_PREVIEW_UI_TOKENS.DRAW_ON_IMAGE), modalRoot, 'draw on image button');
 };
 
 export const requireContentPreviewSaveButton = (modalRoot: HTMLElement): HTMLButtonElement => {

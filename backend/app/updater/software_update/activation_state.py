@@ -36,6 +36,7 @@ from core.errors.exceptions import StateError
 from core.filesystem.atomic_writes import atomic_create_text_content_exclusive
 from core.filesystem.open_files import read_regular_file_no_symlink
 from core.meta.paths import join_data_abs
+from core.meta.software_upgrade_support import require_software_upgrade_baseline
 from core.runtime.instance_record import (
     RuntimeInstanceRecord,
     canonicalize_runtime_base_dir,
@@ -56,7 +57,7 @@ __all__ = (
     "claim_pending_update_activation",
     "find_pending_update_activation",
     "persist_committed_activation_result",
-    "persist_failed_activation_result",
+    "persist_interrupted_activation_result",
     "prepare_update_activation",
     "read_pending_update_activation",
     "read_update_activation_identity",
@@ -141,6 +142,7 @@ def record_update_activation_identity(
             "config_path": config_path,
         },
     )
+    require_software_upgrade_baseline(identity.from_version, identity.to_version)
     try:
         atomic_create_text_content_exclusive(
             os.path.join(paths.transaction_path, ACTIVATION_IDENTITY_FILENAME),
@@ -304,17 +306,27 @@ def persist_committed_activation_result(paths: UpdateTransactionPaths) -> None:
     write_runtime_instance_record(activation_receipt_path(pending), record)
 
 
-def persist_failed_activation_result(paths: UpdateTransactionPaths) -> None:
+def persist_interrupted_activation_result(
+    paths: UpdateTransactionPaths, *, installer_cancelled: bool = False
+) -> None:
     if not os.path.lexists(os.path.join(paths.transaction_path, ACTIVATION_IDENTITY_FILENAME)):
         return
     pending = read_update_activation_identity(paths)
     if os.path.exists(marker_path(paths.transaction_path, SUCCESS_COMPLETE_MARKER)):
         raise StateError("A committed activation cannot be reported as a failed update.")
+    if installer_cancelled and not os.path.isfile(
+        marker_path(paths.transaction_path, ROLLBACK_COMPLETE_MARKER)
+    ):
+        raise StateError("Installer cancellation requires completed restoration.")
     write_software_update_result(
         paths.base_path,
         task_id=pending.task_id,
         from_version=pending.from_version,
         to_version=pending.to_version,
-        status="failed",
-        message="The update was interrupted before activation. The previous installation was retained or restored.",
+        status="cancelled" if installer_cancelled else "failed",
+        message=(
+            "The update was cancelled. The previous installation was restored."
+            if installer_cancelled
+            else "The update was interrupted before activation. The previous installation was retained or restored."
+        ),
     )

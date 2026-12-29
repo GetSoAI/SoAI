@@ -10,6 +10,8 @@ interface AssistantChronologyRenderEntry {
     eventSequence: number;
     revisionSequence: number;
     sameAnchorOrder?: number;
+    appearedAtMs?: number;
+    completedAtMs?: number;
     segment: MessageSegment;
 }
 

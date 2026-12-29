@@ -3,10 +3,13 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.concurrency.joined_thread_call import run_joined_thread_call
+from core.files.workspace_path import resolve_existing_workspace_directory
 from core.files.workspace_path_value import (
     coerce_workspace_path_value,
     require_workspace_path_value,
@@ -28,6 +31,7 @@ from mcp.bridge.executor import (
 )
 from mcp.bridge.handlers import build_builtin_tool_handlers
 from mcp.registry.tool_execution_context import activate_openai_tool_context
+from mcp.registry.tool_handler_execution import resolve_tool_timeout_sec
 from mcp.registry.tool_result_envelopes import extract_queued_task_id
 from mcp.workspace_resolution import (
     ensure_runtime_workspace_path_from_user,
@@ -92,33 +96,35 @@ async def execute_openai_tool_call_bridge(
         request_context=request_context,
         tool_call_identity=tool_call_identity,
     ):
-        workspace_value = request_context.agent_workspace_path
-        resolved_workspace_path = coerce_workspace_path_value(workspace_value)
-        if resolved_workspace_path is not None:
-            set_runtime_workspace_path_for_owner_keys(
-                runtime_sessions=utility_tools.runtime_sessions,
-                workspace_path=resolved_workspace_path,
-                owner_keys=(owner_key,),
-            )
-        else:
-            resolved_workspace_path = await ensure_runtime_workspace_path_from_user(
-                runtime_sessions=utility_tools.runtime_sessions,
-                database_users=utility_tools.database_users,
-                config=utility_tools.config,
-                user_id=int(user_id),
+        parallel = request_context.parallel_read_batch
+        if parallel is None:
+            workspace_value = request_context.agent_workspace_path
+            resolved_workspace_path = coerce_workspace_path_value(workspace_value)
+            if resolved_workspace_path is not None:
+                set_runtime_workspace_path_for_owner_keys(
+                    runtime_sessions=utility_tools.runtime_sessions,
+                    workspace_path=resolved_workspace_path,
+                    owner_keys=(owner_key,),
+                )
+            else:
+                resolved_workspace_path = await ensure_runtime_workspace_path_from_user(
+                    runtime_sessions=utility_tools.runtime_sessions,
+                    database_users=utility_tools.database_users,
+                    config=utility_tools.config,
+                    user_id=int(user_id),
+                    owner_key=owner_key,
+                )
+                require_workspace_path_value(
+                    resolved_workspace_path,
+                    error_message="workspace_path is not configured for MCP tool execution.",
+                )
+            propagate_runtime_workspace_path_for_tool_execution(
+                utility_tools=utility_tools,
+                tool_name=tool_name,
+                arguments=arguments,
                 owner_key=owner_key,
+                workspace_path=str(resolved_workspace_path),
             )
-            require_workspace_path_value(
-                resolved_workspace_path,
-                error_message="workspace_path is not configured for MCP tool execution.",
-            )
-        propagate_runtime_workspace_path_for_tool_execution(
-            utility_tools=utility_tools,
-            tool_name=tool_name,
-            arguments=arguments,
-            owner_key=owner_key,
-            workspace_path=str(resolved_workspace_path),
-        )
         handlers = build_builtin_tool_handlers(
             request_context,
             user_id=user_id,
@@ -129,6 +135,19 @@ async def execute_openai_tool_call_bridge(
             utility_tools=utility_tools,
             core_tool_handlers=core_tool_handlers,
         )
+        if parallel is not None:
+            timeout = resolve_tool_timeout_sec(mcp_server.tasks_tool_timeout_sec)
+            async with asyncio.timeout(timeout):
+                if tool_name == "datetime_current":
+                    await run_joined_thread_call(
+                        resolve_existing_workspace_directory,
+                        parallel.workspace_path,
+                        task_name="mcp.datetime.workspace",
+                        retain_resources_until_complete=True,
+                        pool=utility_tools.file_content_pool,
+                        admission_lock=parallel.file_admission,
+                    )
+                return await execute_mcp_tool(mcp_remote, handlers, tool_name, arguments)
         result = await execute_mcp_tool(mcp_remote, handlers, tool_name, arguments)
         proxied_task_id = extract_queued_task_id(result)
         if proxied_task_id:

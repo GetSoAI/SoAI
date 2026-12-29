@@ -24,7 +24,6 @@ type HardwareUi = {
     storageContent: HTMLElement;
     storageSummary: HTMLElement;
     memorySwapContent: HTMLElement;
-    memorySwapSummary: HTMLElement;
 };
 
 const requireHardwareUi = (pageDom: PageDom, root: Element): HardwareUi => {
@@ -50,8 +49,7 @@ const requireHardwareUi = (pageDom: PageDom, root: Element): HardwareUi => {
         networkSummary: pageDom.requireHTMLElement('#hardwareNetworkSummary', root),
         storageContent: pageDom.requireHTMLElement('#hardwareStorageContent', root),
         storageSummary: pageDom.requireHTMLElement('#hardwareStorageSummary', root),
-        memorySwapContent: pageDom.requireHTMLElement('#hardwareMemorySwapContent', root),
-        memorySwapSummary: pageDom.requireHTMLElement('#hardwareMemorySwapSummary', root)
+        memorySwapContent: pageDom.requireHTMLElement('#hardwareMemorySwapContent', root)
     };
 };
 

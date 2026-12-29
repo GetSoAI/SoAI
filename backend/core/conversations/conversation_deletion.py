@@ -14,3 +14,4 @@ __all__ = ("DeletedConversationRecord",)
 class DeletedConversationRecord:
     conv_id: str
     linked_knowledge_summaries: tuple[JSONDict, ...] = field(default_factory=tuple)
+    private: bool = False

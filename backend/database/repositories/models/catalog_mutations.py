@@ -66,16 +66,28 @@ def sync_set_model_status_for_plugin(
         )
         if isinstance((universal_id := row.get("universal_id")), str)
     ]
-    if not universal_ids_to_change:
-        return (0, [])
-    for start in range(0, len(universal_ids_to_change), SQLITE_BATCH_SIZE):
-        batch = universal_ids_to_change[start : start + SQLITE_BATCH_SIZE]
-        placeholders = ",".join("?" for _ in batch)
-        conn.execute(
-            f"UPDATE models_catalog SET status = ? WHERE universal_id IN ({placeholders})",
-            [status] + batch,
-        )
+    sync_set_model_status_for_ids(conn, universal_ids_to_change, status)
     return (len(universal_ids_to_change), universal_ids_to_change)
+
+
+def sync_set_model_status_for_ids(
+    conn: sqlite3.Connection, universal_ids: list[str], status: str
+) -> list[str]:
+    updated: list[str] = []
+    for start in range(0, len(universal_ids), SQLITE_BATCH_SIZE - 2):
+        batch = universal_ids[start : start + SQLITE_BATCH_SIZE - 2]
+        placeholders = ",".join("?" for _ in batch)
+        updated.extend(
+            identifier
+            for row in sync_fetch_all_as_dicts(
+                conn.execute(
+                    f"UPDATE models_catalog SET status = ? WHERE status != ? AND universal_id IN ({placeholders}) RETURNING universal_id",
+                    [status, status, *batch],
+                )
+            )
+            if isinstance((identifier := row.get("universal_id")), str)
+        )
+    return sorted(updated)
 
 
 def sync_update_model_alias(conn: sqlite3.Connection, universal_id: str, updates: JSONDict) -> bool:

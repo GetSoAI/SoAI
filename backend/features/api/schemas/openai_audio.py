@@ -9,6 +9,12 @@ from pydantic import Field, field_validator
 
 from core.errors.exceptions import ValidationError
 from core.meta.soai_v1 import SoAIV1StrictModel
+from core.openai.tts_media_types import (
+    OPENAI_TTS_MAX_INPUT_CHARS,
+    TTS_MAXIMUM_SPEED,
+    TTS_MINIMUM_SPEED,
+    WEBUI_TTS_MAX_INPUT_CHARS,
+)
 from core.types.json import JSONValue
 from features.api.schemas.openai_numeric_validation import reject_boolean_numeric_value
 
@@ -19,8 +25,6 @@ __all__ = (
     "WebuiTextToSpeechRequest",
     "normalize_audio_voice_reference",
 )
-
-TTS_INPUT_MAX_CHARS: int = 4_096
 
 
 class CustomVoiceReference(SoAIV1StrictModel):
@@ -50,19 +54,24 @@ class TextToSpeechRequestFields(SoAIV1StrictModel):
     input: str = Field(
         ...,
         min_length=1,
-        max_length=TTS_INPUT_MAX_CHARS,
+        max_length=OPENAI_TTS_MAX_INPUT_CHARS,
         description="The text to generate audio for.",
     )
     instructions: str | None = Field(
         None,
-        max_length=TTS_INPUT_MAX_CHARS,
+        max_length=OPENAI_TTS_MAX_INPUT_CHARS,
         description="Additional instructions for the voice.",
     )
     response_format: Literal["mp3", "opus", "aac", "flac", "wav", "pcm"] = Field(
         "mp3",
         description="The audio output format.",
     )
-    speed: float = Field(1.0, ge=0.25, le=4.0, description="The speed of the generated audio.")
+    speed: float = Field(
+        1.0,
+        ge=TTS_MINIMUM_SPEED,
+        le=TTS_MAXIMUM_SPEED,
+        description="The speed of the generated audio.",
+    )
 
     @field_validator("speed", mode="before")
     @classmethod
@@ -89,6 +98,12 @@ class TextToSpeechRequest(TextToSpeechRequestFields):
 
 
 class WebuiTextToSpeechRequest(TextToSpeechRequestFields):
+    input: str = Field(
+        ...,
+        min_length=1,
+        max_length=WEBUI_TTS_MAX_INPUT_CHARS,
+        description="The text to generate audio for.",
+    )
     voice: str | CustomVoiceReference | None = Field(
         None,
         description="Built-in voice name or custom voice reference.",

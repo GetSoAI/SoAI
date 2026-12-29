@@ -14,14 +14,9 @@ from core.openai.token_accounting import (
     count_prompt_occupancy_async,
 )
 from core.prompts.system_prompts import get_text_prompt_v1
-from core.runtime.cancellation_ids import (
-    build_agent_iteration_cancellation_id,
-    build_agent_turn_cancellation_id,
-)
 from core.runtime.request_context import RequestContext
 from core.runtime.request_sources import REQUEST_SOURCE_SUBAGENT
 from core.serialization.json import serialize_json_compact_stable_strict
-from core.tasks.cancellation_ids import normalize_cancellation_id
 from core.types.json_value import coerce_json_dict
 from features.agent.runtime.claimed_prepared_stream_execution import (
     execute_claimed_prepared_stream,
@@ -36,6 +31,7 @@ from features.agent.runtime.openai_payload import coerce_usage_dict
 from features.agent.runtime.streaming_inference_admission import (
     AgentStreamingTaskBundle,
 )
+from features.agent.runtime.tool_schema_disclosure import prepare_provider_request
 from features.agent.subagents.token_usage import (
     build_actual_subagent_token_usage,
     read_subagent_prompt_token_metadata,
@@ -82,6 +78,9 @@ async def execute_subagent_stream(
     on_visible_deltas: Callable[[tuple[str, ...]], Awaitable[None]],
     on_raw_bytes: Callable[[bytes], Awaitable[None]],
 ) -> SubagentStreamExecutionOutcome:
+    subagent_turn_id = str(subagent_context.agent_turn_id or "").strip()
+    if not subagent_turn_id:
+        raise ValidationError("Subagent background execution requires an assigned turn.")
     deps = build_headless_agent_turn_engine_dependencies_from_api_dependencies(
         api_dependencies=api_dependencies,
         logger=logger,
@@ -116,24 +115,17 @@ async def execute_subagent_stream(
         summarize_messages=None,
     )
     payload = dict(prepared_request.final_payload)
-    subagent_turn_cancellation_id = _build_subagent_turn_cancellation_id(
-        subagent_context=subagent_context,
-        mode=settings.mode,
-    )
-    first_iteration_cancellation_id = build_agent_iteration_cancellation_id(
-        turn_cancellation_id=subagent_turn_cancellation_id,
-        iteration_index=0,
-        mode=settings.mode,
-    )
     metadata: JSONDict = {
         "turn_scope": TURN_SCOPE_SUBAGENT,
-        "agent_turn_id": str(subagent_context.agent_turn_id or "").strip(),
+        "agent_turn_id": subagent_turn_id,
     }
     metadata.update(
         build_prompt_occupancy_metadata(
             await count_prompt_occupancy_async(
                 prompt_token_counter=api_dependencies.prompt_token_counter,
-                request_payload=payload,
+                request_payload=await api_dependencies.prompt_token_counter.run_blocking(
+                    prepare_provider_request, payload
+                ),
                 token_estimation_profile=settings.token_estimation_profile,
             ),
         ),
@@ -162,7 +154,6 @@ async def execute_subagent_stream(
         initial_boundary_source_messages=prepared_request.boundary_source_messages,
         base_request_payload=payload,
         owner_id=subagent_tool_context.conv_id,
-        cancellation_id=first_iteration_cancellation_id,
         metadata=metadata,
         request_source=REQUEST_SOURCE_SUBAGENT,
         on_bytes=on_raw_bytes,
@@ -174,8 +165,6 @@ async def execute_subagent_stream(
         include_usage_in_result=True,
         summarize_messages=None,
         prepared_auto_compaction=prepared_request.prepared_auto_compaction,
-        turn_id=subagent_context.agent_turn_id,
-        initial_active_inference_cancellation_id=first_iteration_cancellation_id,
         on_claimed=None,
         operation="agent.subagents.stream_execution.turn_cleanup",
         cancelled_log_message="Failed to finalize subagent turn after cancellation (non-critical).",
@@ -195,22 +184,6 @@ async def execute_subagent_stream(
             prompt_tokens_precision=prompt_metadata.precision,
         ),
         reached_max_iterations=execution.result.reached_max_iterations,
-    )
-
-
-def _build_subagent_turn_cancellation_id(
-    *,
-    subagent_context: RequestContext,
-    mode: str,
-) -> str:
-    base_cancellation_id = normalize_cancellation_id(subagent_context.cancellation_id)
-    subagent_turn_id = str(subagent_context.agent_turn_id or "").strip()
-    if not base_cancellation_id or not subagent_turn_id:
-        raise ValidationError("Subagent background execution requires subagent cancellation state.")
-    return build_agent_turn_cancellation_id(
-        base_cancellation_id=base_cancellation_id,
-        turn_id=subagent_turn_id,
-        mode=mode,
     )
 
 

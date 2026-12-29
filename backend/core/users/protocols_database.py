@@ -7,6 +7,9 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
+    from core.concurrency.bounded_blocking import BoundedBlockingPool
+    from core.concurrency.deadlines import MonotonicDeadline
+    from core.files.file_identity import FileIdentity
     from core.types.json import JSONDict
     from core.users.bootstrap_state import BootstrapState
 
@@ -59,14 +62,16 @@ class DatabaseUsersProtocol(Protocol):
         user_id: int,
         workspace_path: str | None,
         workspace_real_path: str,
+        *,
+        expected_identity: FileIdentity,
+        expected_account: JSONDict | None = None,
+        actor_id: int | None = None,
+        authority_changed: bool = True,
+        pool: BoundedBlockingPool,
+        deadline: MonotonicDeadline,
     ) -> JSONDict | None: ...
     async def delete_user(self, user_id: int) -> bool: ...
     async def get_user_preferences(self, user_id: int) -> JSONDict | None: ...
     async def merge_user_preferences(self, user_id: int, patch: JSONDict) -> JSONDict | None: ...
-    async def set_default_assistant_name(
-        self,
-        user_id: int,
-        assistant_name: str | None,
-    ) -> JSONDict | None: ...
     async def clear_tool_approval_permissions(self, user_id: int) -> JSONDict | None: ...
     async def reset_user_preferences(self, user_id: int) -> bool: ...

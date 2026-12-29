@@ -8,14 +8,15 @@ from typing import TYPE_CHECKING
 
 from core.errors.exception_logging import log_exception, log_handled_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.runtime.plugin_process_termination import (
+    force_kill_plugin_backend_processes,
+)
 from core.state.state_names import ORCH_STATE_STOPPED, ORCH_STATE_STOPPING
+from core.timing.constants import CONTROL_TIMEOUT_SEC
 from orchestrator.lifecycle.model_loading_transitions import (
     publish_model_load_stopped_terminal_state_if_valid,
     publish_stopping_if_valid,
     publish_terminal_state_if_valid,
-)
-from orchestrator.lifecycle.plugin_process_termination import (
-    force_kill_plugin_backend_processes,
 )
 from orchestrator.lifecycle.tracked_backend_processes import (
     perform_tracked_plugin_stop_logic,
@@ -58,6 +59,8 @@ async def stop_plugin_for_model_load_cleanup(
     publish_state_changes: bool,
     logger: LoggerProtocol,
     shutdown_event: asyncio.Event | None = None,
+    graceful_budget_sec: float = 0.0,
+    force_kill_budget_sec: float = CONTROL_TIMEOUT_SEC,
 ) -> bool:
     terminated = True
     state_publication_owned = publish_state_changes and (
@@ -79,7 +82,8 @@ async def stop_plugin_for_model_load_cleanup(
                 plugin_instance,
                 plugin_name=plugin_name,
                 database_plugins=database_plugins,
-                graceful_budget_sec=0.0,
+                graceful_budget_sec=graceful_budget_sec,
+                force_kill_budget_sec=force_kill_budget_sec,
                 logger=logger,
             )
             terminated = bool(stop_outcome.terminated)

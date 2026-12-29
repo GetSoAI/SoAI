@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from core.logging.protocols import LoggerProtocol
     from core.types.json import JSONDict, JSONValue
 
-__all__ = ("execute_single_tool_call_with_agent_events",)
+__all__ = ("execute_single_tool_call_with_agent_events", "finish_tool_call_with_agent_events")
 
 OPERATION_AGENT_TOOL_EXECUTION_POSTPROCESS_TOOL_RESULT = (
     "agent.tool_execution.postprocess_tool_result"
@@ -71,9 +71,6 @@ async def execute_single_tool_call_with_agent_events(
         model_variant_index=tool_context.model_variant_index,
         user_interaction_timeout_ms=tool_context.user_interaction_timeout_ms,
     )
-    tool_call_id = str(tool_call.get("id") or "").strip()
-    tool_name = str(tool_call.get("name") or "").strip()
-    result_payload: JSONValue
     single_results = await tool_call_processor.execute_tool_calls_with_events(
         request_context=request_context,
         tool_context=updated_tool_context,
@@ -81,8 +78,46 @@ async def execute_single_tool_call_with_agent_events(
         logger=logger,
         deadline_monotonic=deadline_monotonic,
     )
-    first_result = single_results[0] if single_results else None
-    result_payload = coerce_in_progress_tool_result_to_error(first_result)
+    return await finish_tool_call_with_agent_events(
+        result=single_results[0] if single_results else None,
+        tool_call_id=str(tool_call.get("id") or "").strip(),
+        tool_name=str(tool_call.get("name") or "").strip(),
+        tool_arguments=tool_arguments,
+        started_at_ms=started_at_ms,
+        started_at_monotonic=started_at_monotonic,
+        logger=logger,
+        turn_id=turn_id,
+        iteration_index=iteration_index,
+        user_id=user_id,
+        conv_id=conv_id,
+        next_action_sequence=next_action_sequence,
+        publish_event=publish_event,
+        postprocess_tool_result=postprocess_tool_result,
+    )
+
+
+async def finish_tool_call_with_agent_events(
+    *,
+    result: JSONValue,
+    tool_call_id: str,
+    tool_name: str,
+    tool_arguments: str | None,
+    started_at_ms: int,
+    started_at_monotonic: float | None = None,
+    duration_ms: int = 0,
+    logger: LoggerProtocol,
+    turn_id: str,
+    iteration_index: int,
+    user_id: int,
+    conv_id: str,
+    next_action_sequence: Callable[[], Awaitable[int]],
+    publish_event: Callable[[Event], Awaitable[None]],
+    postprocess_tool_result: (
+        Callable[[AgentToolCallPostprocessContext], Awaitable[AgentToolCallPostprocessResult]]
+        | None
+    ),
+) -> AgentToolCallExecutionOutcome:
+    result_payload = coerce_in_progress_tool_result_to_error(result)
     code_diffs = (
         normalize_code_diffs_payload(result_payload.get("code_diffs"))
         if isinstance(result_payload, dict)
@@ -171,7 +206,11 @@ async def execute_single_tool_call_with_agent_events(
         tool_name=tool_name,
         tool_arguments=tool_arguments,
         started_at_ms=int(started_at_ms),
-        duration_ms=max(0, int((time.monotonic() - started_at_monotonic) * 1000)),
+        duration_ms=(
+            max(0, int((time.monotonic() - started_at_monotonic) * 1000))
+            if started_at_monotonic is not None
+            else duration_ms
+        ),
         result_payload=result_payload,
         code_diffs=code_diffs,
     )

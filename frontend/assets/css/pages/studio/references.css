@@ -1,0 +1,97 @@
+/* SoAI - Studio reference images [frontend/assets/css/pages/studio/references.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer pages {
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-reference-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+        gap: var(--space-3);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-source-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-reference {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-15);
+        min-width: 0;
+        margin: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-reference[data-role='primary'] {
+        grid-column: 1 / -1;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-reference.is-dragging {
+        opacity: 0.4;
+        transition: opacity var(--transition-fast);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-reference-frame {
+        aspect-ratio: 1;
+        border: var(--border-width-1) solid var(--glass-border-strong);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-source-grid .studio-reference-frame {
+        max-block-size: 18rem;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-reference[data-role='primary'] .studio-reference-frame {
+        aspect-ratio: 4 / 3;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-reference[draggable='true'] .studio-reference-frame {
+        cursor: grab;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-reference-mask {
+        opacity: 0.55;
+        mix-blend-mode: screen;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-reference-preview > .studio-output-image {
+        filter: var(--media-processed-filter);
+        transition: filter var(--duration-500) var(--ease-out);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-reference-frame:has(> .studio-reference-upload:not([hidden])) > .studio-reference-preview > .studio-output-image {
+        filter: var(--media-processing-filter);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-reference-frame:has(> .studio-reference-upload:not([hidden])) > .studio-output-backdrop {
+        opacity: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-reference-upload {
+        background-color: color-mix(in srgb, var(--color-black) 20%, transparent);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-reference-caption {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: var(--space-2);
+        min-width: 0;
+        font-size: var(--font-size-xs);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-reference-role {
+        font-weight: var(--font-weight-semibold);
+        color: var(--text-secondary);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-reference-meta {
+        color: var(--text-tertiary);
+        white-space: nowrap;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-reference-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--control-action-gap);
+        margin-block-start: var(--space-2);
+    }
+}

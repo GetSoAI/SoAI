@@ -29,6 +29,8 @@ async def publish_conversation_deletion_side_effects(
     deleted_records: tuple[DeletedConversationRecord, ...],
 ) -> None:
     for record in deleted_records:
+        if record.private:
+            continue
         await api_context.dependencies.event_bus.publish(
             ConversationDeletedEvent(user_id=user_id, conv_id=record.conv_id),
         )

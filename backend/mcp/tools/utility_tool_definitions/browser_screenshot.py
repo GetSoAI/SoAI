@@ -26,7 +26,10 @@ def build_browser_screenshot_tool_definitions() -> dict[str, JSONDict]:
     return {
         "browser_screenshot": {
             "title": "Browser Screenshot",
-            "description": "Take a PNG screenshot of the page or an element by ref.",
+            "description": (
+                "Capture the viewport, full page, or a referenced element as a base64 PNG. Set "
+                "filename to also write it in the browser workspace."
+            ),
             "icons": [build_tool_icon_entry(ICON_BROWSER_SCREENSHOT)],
             "input_schema": {
                 "type": "object",

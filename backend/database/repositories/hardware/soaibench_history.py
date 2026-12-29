@@ -7,9 +7,11 @@ from typing import TYPE_CHECKING
 
 import aiosqlite
 
+from core.serialization.json import serialize_json_compact_stable
 from database.core.query_execution import query_to_dicts
 from database.repositories.hardware.soaibench_rows import (
     RUN_COLUMNS,
+    identity_model_keys,
     identity_text_or_empty,
     materialize_row,
     with_history_match,
@@ -77,8 +79,8 @@ def _history_query_sql(*, limit: bool) -> str:
         "(? != '' AND gpu_uuid IS NOT NULL AND gpu_uuid = ?) "
         "OR ("
         "? = '' "
-        "AND ? != '' AND gpu_model_key IS NOT NULL AND gpu_model_key = ? "
-        "AND (? = '' OR vendor = ?) "
+        "AND gpu_model_key IN (SELECT value FROM json_each(?)) "
+        "AND (? = '' OR vendor = ? COLLATE NOCASE) "
         "AND ("
         "(? != '' AND device_id = ?) "
         "OR (? != '' AND pci_bdf IS NOT NULL AND pci_bdf = ?)"
@@ -93,9 +95,9 @@ def _history_query_parameters(
     *,
     user_id: int,
     identity: JSONDict,
-) -> tuple[int, str, str, str, str, str, str, str, str, str, str, str]:
+) -> tuple[int, str, str, str, str, str, str, str, str, str, str]:
     gpu_uuid = identity_text_or_empty(identity.get("gpu_uuid"))
-    model_key = "" if gpu_uuid else identity_text_or_empty(identity.get("gpu_model_key"))
+    model_keys = [] if gpu_uuid else identity_model_keys(identity)
     vendor = "" if gpu_uuid else identity_text_or_empty(identity.get("vendor"))
     device_id = "" if gpu_uuid else identity_text_or_empty(identity.get("device_id"))
     pci_bdf = "" if gpu_uuid else identity_text_or_empty(identity.get("pci_bdf"))
@@ -104,8 +106,7 @@ def _history_query_parameters(
         gpu_uuid,
         gpu_uuid,
         gpu_uuid,
-        model_key,
-        model_key,
+        serialize_json_compact_stable(model_keys),
         vendor,
         vendor,
         device_id,

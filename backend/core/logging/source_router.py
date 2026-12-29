@@ -7,6 +7,7 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator, Callable
 
+from core.concurrency.bounded_blocking import BoundedBlockingPool
 from core.config.clamped_numeric import read_config_int_min_clamped
 from core.config.protocols import ConfigProtocol
 from core.errors.exceptions import ValidationError
@@ -109,8 +110,13 @@ async def stream_source_log_batches(
     idle_ping_interval: float,
     min_batch_interval: float,
     history_limit: int | None,
+    minimum_level: str | None = None,
+    scoped: bool = False,
+    history_pool: BoundedBlockingPool | None = None,
     get_current_handler: Callable[[str], StreamingLogHandler | None],
 ) -> AsyncGenerator[JSONDict]:
+    if scoped and source != "core":
+        raise ValidationError("Scoped log streams require the Core source.")
     plugin_log_path = _resolve_plugin_log(config, source)
     if plugin_log_path is not None:
         async for payload in stream_plugin_log_batches(
@@ -133,6 +139,10 @@ async def stream_source_log_batches(
         shutdown_event=shutdown_event,
         idle_ping_interval=idle_ping_interval,
         min_batch_interval=min_batch_interval,
+        history_limit=history_limit,
+        minimum_level=minimum_level,
+        scoped=scoped,
+        history_pool=history_pool,
         get_current_handler=get_current_handler,
     ):
         yield payload

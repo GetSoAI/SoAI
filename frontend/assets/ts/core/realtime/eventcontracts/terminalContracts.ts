@@ -22,6 +22,7 @@ interface PtyConnectedEvent {
     columns: number;
     rows: number;
     processId: number;
+    windowsBuild: number | null;
 }
 
 interface PtyOutputEvent {
@@ -72,7 +73,8 @@ const decodeConnected = (payload: JsonValue): PtyConnectedEvent => {
         shell: readRequiredTrimmedStringValue(record['shell'], 'PTY connected event.shell'),
         columns: readRequiredPositiveIntegerValue(record['cols'], 'PTY connected event.cols'),
         rows: readRequiredPositiveIntegerValue(record['rows'], 'PTY connected event.rows'),
-        processId: readRequiredPositiveIntegerValue(record['pid'], 'PTY connected event.pid')
+        processId: readRequiredPositiveIntegerValue(record['pid'], 'PTY connected event.pid'),
+        windowsBuild: record['windows_build'] === undefined ? null : readRequiredPositiveIntegerValue(record['windows_build'], 'PTY connected event.windows_build')
     };
 };
 

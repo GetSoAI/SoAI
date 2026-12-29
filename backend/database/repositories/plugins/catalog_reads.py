@@ -17,10 +17,24 @@ if TYPE_CHECKING:
 __all__ = (
     "get_all_listable_plugins_query",
     "get_all_plugins_query",
+    "get_authoritative_plugin_state_query",
     "get_authoritative_plugin_states_query",
     "get_latest_plugin_usage_query",
     "get_plugin_by_name_query",
 )
+
+_AUTHORITATIVE_PLUGIN_STATE_QUERY = """SELECT plugin.plugin_name, plugin.state,
+    COALESCE(publication.publication_sequence, 0) AS publication_sequence
+FROM plugins_catalog AS plugin
+LEFT JOIN (
+    SELECT plugin_name, MAX(id) AS publication_sequence
+    FROM plugin_authoritative_state_outbox GROUP BY plugin_name
+) AS publication ON publication.plugin_name = plugin.plugin_name
+WHERE plugin.state NOT IN (?, 'ACTIVATING')
+    AND NOT EXISTS (
+        SELECT 1 FROM plugin_clone_target_reservations AS reservation
+        WHERE reservation.target_plugin_name = plugin.plugin_name
+    )"""
 
 
 def _remove_internal_usage_revision(row: JSONDict) -> JSONDict:
@@ -35,7 +49,7 @@ async def get_all_listable_plugins_query(
     rows = await query_to_dicts(
         database,
         """SELECT * FROM plugins_catalog AS plugin
-        WHERE plugin.state NOT IN (?, ?, 'ACTIVATING')
+        WHERE plugin.state NOT IN (?, ?, 'ACTIVATING') AND plugin.name IS NOT NULL
             AND NOT EXISTS (
                 SELECT 1 FROM plugin_clone_target_reservations AS reservation
                 WHERE reservation.target_plugin_name = plugin.plugin_name
@@ -92,18 +106,7 @@ async def get_authoritative_plugin_states_query(
 ) -> list[JSONDict]:
     rows = await query_to_dicts(
         database,
-        """SELECT plugin.plugin_name, plugin.state,
-            COALESCE(publication.publication_sequence, 0) AS publication_sequence
-        FROM plugins_catalog AS plugin
-        LEFT JOIN (
-            SELECT plugin_name, MAX(id) AS publication_sequence
-            FROM plugin_authoritative_state_outbox GROUP BY plugin_name
-        ) AS publication ON publication.plugin_name = plugin.plugin_name
-        WHERE plugin.state NOT IN (?, ?, 'ACTIVATING')
-            AND NOT EXISTS (
-                SELECT 1 FROM plugin_clone_target_reservations AS reservation
-                WHERE reservation.target_plugin_name = plugin.plugin_name
-            )""",
+        f"{_AUTHORITATIVE_PLUGIN_STATE_QUERY} AND plugin.state != ?",
         (PLUGIN_STATE_ABSENT, PLUGIN_STATE_DELETING),
     )
     return [
@@ -112,3 +115,21 @@ async def get_authoritative_plugin_states_query(
         )
         for row in rows
     ]
+
+
+async def get_authoritative_plugin_state_query(
+    database: aiosqlite.Connection,
+    plugin_name: str,
+) -> JSONDict | None:
+    rows = await query_to_dicts(
+        database,
+        f"{_AUTHORITATIVE_PLUGIN_STATE_QUERY} AND plugin.plugin_name = ?",
+        (PLUGIN_STATE_ABSENT, plugin_name),
+    )
+    return (
+        filter_json_mapping_strict(
+            rows[0], error_message="The authoritative plugin state snapshot is invalid."
+        )
+        if rows
+        else None
+    )

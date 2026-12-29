@@ -6,10 +6,15 @@ from __future__ import annotations
 import os
 import zipfile
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from core.archives.constants import CHUNK_READ_SIZE, ensure_parent_exists
 from core.archives.zip_plan import ValidatedZipMember, ValidatedZipPlan
 from core.filesystem.open_files import open_binary
+from core.hardware.reserved_writes import write_reserved_bytes
+
+if TYPE_CHECKING:
+    from core.hardware.protocols_storage import DiskSpaceReservationLeaseProtocol
 
 __all__ = ("extract_validated_zip_members", "extract_validated_zip_plan")
 
@@ -35,6 +40,7 @@ def extract_validated_zip_members(
     destination: str,
     *,
     progress_check: Callable[[], None] | None = None,
+    reservation: DiskSpaceReservationLeaseProtocol | None = None,
 ) -> list[str]:
     extracted: list[str] = []
     for member in members:
@@ -54,6 +60,6 @@ def extract_validated_zip_members(
                     chunk = source_stream.read(CHUNK_READ_SIZE)
                     if not chunk:
                         break
-                    destination_stream.write(chunk)
+                    write_reserved_bytes(destination_stream, chunk, reservation=reservation)
         extracted.append(member.archive_path)
     return extracted

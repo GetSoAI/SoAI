@@ -2,16 +2,14 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { TrustedHtml } from '@core/security/public.ts';
-import type { JsonValue } from '@core/types/jsonValues.ts';
 import { i18n } from '@core/i18n/index.ts';
 import type { RequestDistributionSource } from '@core/models/requestDistribution.ts';
 import { resolveRequestDistributionSourceToggleLabel } from '@core/models/requestDistributionRendering.ts';
 import { uiHtml } from '@core/security/uiHtml.ts';
-import { renderDashboardTitlebarButton } from '@pages/dashboard/rendering/titlebar/view.ts';
-import { DASHBOARD_ACTION_LOGS_AUTOSCROLL_TOGGLE, DASHBOARD_ACTION_LOGS_SIZE_DECREASE, DASHBOARD_ACTION_LOGS_SIZE_INCREASE, DASHBOARD_ACTION_REQUEST_DISTRIBUTION_SOURCE_TOGGLE, DASHBOARD_REQUEST_DISTRIBUTION_SOURCE_TOGGLE_ID } from '@pages/dashboard/actions.ts';
-import { formatLogsAutoScrollLabel } from '@pages/dashboard/widgets/logs/LogsLabelsWidget.ts';
+import { renderSectionButton } from '@core/ui/sectionButton.ts';
+import { DASHBOARD_ACTION_LOGS_SIZE_DECREASE, DASHBOARD_ACTION_LOGS_SIZE_INCREASE, DASHBOARD_ACTION_RECENT_CHATS_NEW, DASHBOARD_ACTION_REQUEST_DISTRIBUTION_SOURCE_TOGGLE, DASHBOARD_REQUEST_DISTRIBUTION_SOURCE_TOGGLE_ID } from '@pages/dashboard/actions.ts';
 
-type DashboardBlueprintId = 'status' | 'logs' | 'plugins' | 'models' | 'hardwareWidgets' | 'network' | 'storage' | 'imagecard' | 'memo' | 'requests' | 'productCapabilities' | 'clock' | 'throughput' | 'quickActions';
+type DashboardBlueprintId = 'status' | 'logs' | 'plugins' | 'models' | 'hardwareWidgets' | 'network' | 'storage' | 'imagecard' | 'memo' | 'requests' | 'productCapabilities' | 'clock' | 'throughput' | 'quickActions' | 'recentChats';
 
 const isDashboardBlueprintId = (value: string): value is DashboardBlueprintId => {
     switch (value) {
@@ -29,6 +27,7 @@ const isDashboardBlueprintId = (value: string): value is DashboardBlueprintId =>
         case 'clock':
         case 'throughput':
         case 'quickActions':
+        case 'recentChats':
             return true;
         default:
             return false;
@@ -48,12 +47,14 @@ interface DashboardBlueprintRendererSet {
     renderClockSection: () => void;
     renderThroughputSection: () => void;
     renderQuickActionsSection: () => void;
+    renderRecentChatsSection: () => void;
     renderRequestsSection: () => void;
     renderLogs: () => void;
     getRequestDistributionSource: () => RequestDistributionSource;
     getRequestDistributionNextSource: () => RequestDistributionSource;
     buildImageCardControls: () => TrustedHtml;
     buildMemoControls: () => TrustedHtml;
+    buildThroughputControls: () => TrustedHtml;
 }
 
 interface DashboardBlueprintsDependencies {
@@ -66,21 +67,6 @@ interface DashboardBlueprint {
     render: () => void | Promise<void>;
     showSubtitle: boolean;
     controls?: () => TrustedHtml;
-}
-
-interface CollectionSectionConfig {
-    contentId: string;
-    dataType: 'plugins' | 'models';
-    items: JsonValue[];
-    emptyKey: string;
-    itemType: string;
-    totalLabelKey: string;
-    countedLabelKey: string;
-    isCounted: (item: JsonValue) => boolean;
-    statusGetter: (item: JsonValue) => string;
-    nameKeys: string[];
-    idKeys: string[];
-    unknownNameKey: string;
 }
 
 const createDashboardBlueprints = (dependencies: DashboardBlueprintsDependencies): Map<DashboardBlueprintId, DashboardBlueprint> => {
@@ -102,11 +88,9 @@ const createDashboardBlueprints = (dependencies: DashboardBlueprintsDependencies
                 controls: () => {
                     const sizeDecreaseLabel = i18n.t('dashboard.sections.logs.sizeDecrease');
                     const sizeIncreaseLabel = i18n.t('dashboard.sections.logs.sizeIncrease');
-                    const autoScrollLabel = formatLogsAutoScrollLabel(true);
-                    const sizeDecrease = renderDashboardTitlebarButton({ id: 'logs-size-decrease', action: DASHBOARD_ACTION_LOGS_SIZE_DECREASE, label: sizeDecreaseLabel, icon: 'minus' });
-                    const sizeIncrease = renderDashboardTitlebarButton({ id: 'logs-size-increase', action: DASHBOARD_ACTION_LOGS_SIZE_INCREASE, label: sizeIncreaseLabel, icon: 'add' });
-                    const autoScroll = renderDashboardTitlebarButton({ id: 'logs-autoscroll', action: DASHBOARD_ACTION_LOGS_AUTOSCROLL_TOGGLE, label: autoScrollLabel, icon: 'chevron-down', variant: 'ui-variant-accent', pressed: true });
-                    return uiHtml`${sizeIncrease}${sizeDecrease}${autoScroll}`;
+                    const sizeDecrease = renderSectionButton({ id: 'logs-size-decrease', action: DASHBOARD_ACTION_LOGS_SIZE_DECREASE, label: sizeDecreaseLabel, icon: 'minus' });
+                    const sizeIncrease = renderSectionButton({ id: 'logs-size-increase', action: DASHBOARD_ACTION_LOGS_SIZE_INCREASE, label: sizeIncreaseLabel, icon: 'add', variant: 'ui-round-button--dark' });
+                    return uiHtml`${sizeDecrease}${sizeIncrease}`;
                 }
             }
         ],
@@ -140,7 +124,7 @@ const createDashboardBlueprints = (dependencies: DashboardBlueprintsDependencies
                 layout: { x: 1, y: 2, width: 2, height: 1 },
                 render: () => dependencies.renderers.renderNetworkInterfacesSection(),
                 showSubtitle: false,
-                controls: () => uiHtml`<span class="u-text-muted" id="dashboardNetworkSummary">${i18n.t('hardware.common.detecting')}</span>`
+                controls: () => uiHtml`<span class="u-text-tertiary" id="dashboardNetworkSummary">${i18n.t('hardware.common.detecting')}</span>`
             }
         ],
         [
@@ -149,7 +133,7 @@ const createDashboardBlueprints = (dependencies: DashboardBlueprintsDependencies
                 layout: { x: 3, y: 2, width: 2, height: 1 },
                 render: () => dependencies.renderers.renderStorageSection(),
                 showSubtitle: false,
-                controls: () => uiHtml`<span class="u-text-muted" id="dashboardStorageSummary">${i18n.t('hardware.common.detecting')}</span>`
+                controls: () => uiHtml`<span class="u-text-tertiary" id="dashboardStorageSummary">${i18n.t('hardware.common.detecting')}</span>`
             }
         ],
         [
@@ -179,7 +163,7 @@ const createDashboardBlueprints = (dependencies: DashboardBlueprintsDependencies
                 controls: () => {
                     const source = dependencies.renderers.getRequestDistributionSource();
                     const label = resolveRequestDistributionSourceToggleLabel(dependencies.renderers.getRequestDistributionNextSource());
-                    return renderDashboardTitlebarButton({ id: DASHBOARD_REQUEST_DISTRIBUTION_SOURCE_TOGGLE_ID, action: DASHBOARD_ACTION_REQUEST_DISTRIBUTION_SOURCE_TOGGLE, label, icon: 'request-distribution-source', pressed: source !== 'model' });
+                    return renderSectionButton({ id: DASHBOARD_REQUEST_DISTRIBUTION_SOURCE_TOGGLE_ID, action: DASHBOARD_ACTION_REQUEST_DISTRIBUTION_SOURCE_TOGGLE, label, icon: 'request-distribution-source', pressed: source !== 'model' });
                 }
             }
         ],
@@ -196,7 +180,8 @@ const createDashboardBlueprints = (dependencies: DashboardBlueprintsDependencies
             {
                 layout: { x: 0, y: 4, width: 1, height: 1 },
                 render: () => dependencies.renderers.renderThroughputSection(),
-                showSubtitle: false
+                showSubtitle: false,
+                controls: () => dependencies.renderers.buildThroughputControls()
             }
         ],
         [
@@ -205,6 +190,15 @@ const createDashboardBlueprints = (dependencies: DashboardBlueprintsDependencies
                 layout: { x: 1, y: 4, width: 1, height: 1 },
                 render: () => dependencies.renderers.renderQuickActionsSection(),
                 showSubtitle: false
+            }
+        ],
+        [
+            'recentChats',
+            {
+                layout: { x: 0, y: 5, width: 1, height: 1 },
+                render: () => dependencies.renderers.renderRecentChatsSection(),
+                showSubtitle: false,
+                controls: () => renderSectionButton({ id: 'dashboard-recent-chats-new', action: DASHBOARD_ACTION_RECENT_CHATS_NEW, label: i18n.t('chat.sidebar.newChat'), icon: 'add', variant: 'ui-round-button--success' })
             }
         ]
     ]);
@@ -222,4 +216,4 @@ const createDashboardBlueprints = (dependencies: DashboardBlueprintsDependencies
 
 export { createDashboardBlueprints };
 export { isDashboardBlueprintId };
-export type { CollectionSectionConfig, DashboardBlueprint, DashboardBlueprintId };
+export type { DashboardBlueprint, DashboardBlueprintId };

@@ -1,6 +1,7 @@
 /* SoAI - Localized licensing settings value presentation [frontend/assets/ts/pages/settings/controllers/licensing/view.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { renderInlineLoadingStatusMarkup } from '@core/ui/loadingStatus.ts';
 import type { LicensingSettingsStatus } from '@core/api/contracts/licensingSettingsContracts.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { licensingStateNeedsAttention, licensingStateRequiresRepair } from '@core/licensing/licensingState.ts';
@@ -8,37 +9,25 @@ import { canReconcileLicensingOperation, isLicensingOperationInProgress } from '
 import { presentDeclaration, presentEdition, presentEntitlementType, presentLicensingState } from '@core/licensing/valuePresentation.ts';
 import { formatNullableEpochMsMinuteWithFallback } from '@core/primitives/dateTime.ts';
 import { renderLabelAttributes, securityApi, toTrustedUiHtml, type TrustedHtml } from '@core/security/public.ts';
-import { renderSection, renderSelectControl, renderSettingItem, renderSettingsGroup, renderSettingsSubgroup, renderSettingsTextValue } from '@core/settings/settingsMarkup.ts';
+import { buildFilterMarkup } from '@core/routing/pages/basepagelayout/view.ts';
+import { renderSettingsRecordActions, type SettingsRecordAction } from '@core/settings/recordActions.ts';
+import type { SettingsStatusBadgeTone } from '@core/settings/contracts.ts';
+import { renderSettingsStatusBadge, renderSection, renderSelectControl, renderSettingItem, renderSettingsGroup, renderSettingsSubgroup, renderSettingsTextValue } from '@core/settings/settingsMarkup.ts';
 import { renderSecretInputControl, resolveSecretInputType } from '@core/ui/secretInput.ts';
 
 const escaped = (value: string): string => securityApi.escapeHtml(value);
 const formatTimeMinute = (value: number | null): string => formatNullableEpochMsMinuteWithFallback(value, i18n.t('common.notAvailable'));
-const actionButton = (action: string, label: string, variant = 'neutral', disabled = false): string => `<button type="button" class="ui-button ui-button--sm ui-variant-${variant}" data-action="${action}" ${renderLabelAttributes(label)}${disabled ? ' disabled' : ''}>${escaped(label)}</button>`;
+const actionButton = (action: string, label: string, variant = 'neutral', disabled = false): string => `<button type="button" class="ui-button ui-variant-${variant}" data-action="${action}" ${renderLabelAttributes(label)}${disabled ? ' disabled' : ''}>${escaped(label)}</button>`;
 
-type LicensingStatusTone = 'active' | 'warning' | 'danger' | 'neutral';
-
-const LICENSING_STATUS_TONE_CLASSES: Readonly<Record<LicensingStatusTone, string>> = Object.freeze({
-    active: 'settings-licensing-status--active',
-    warning: 'settings-licensing-status--warning',
-    danger: 'settings-licensing-status--danger',
-    neutral: 'settings-licensing-status--neutral'
-});
-
-const statusTone = (status: LicensingSettingsStatus): LicensingStatusTone => {
+const statusTone = (status: LicensingSettingsStatus, operationInProgress: boolean): SettingsStatusBadgeTone => {
     if (licensingStateRequiresRepair(status.state)) return 'danger';
-    if (licensingStateNeedsAttention(status.state)) return 'warning';
-    if (status.operation && !['succeeded', 'failed', 'cancelled'].includes(status.operation.state)) return 'warning';
+    if (licensingStateNeedsAttention(status.state) || operationInProgress) return 'warning';
     return status.entitlement || status.state === 'personal_declared' ? 'active' : 'neutral';
 };
 
 const statusLabel = (status: LicensingSettingsStatus): string => {
     if (['evaluation_active', 'commercial_active', 'commercial_continuity', 'personal_os_perpetual_active', 'commercial_perpetual_active'].includes(status.state)) return i18n.t('settings.licensing.values.states.active');
     return presentLicensingState(status.state);
-};
-
-const statusValue = (status: LicensingSettingsStatus): string => {
-    const tone = statusTone(status);
-    return `<strong class="settings-licensing-status ${LICENSING_STATUS_TONE_CLASSES[tone]}">${escaped(statusLabel(status))}</strong>`;
 };
 
 const declarationEntitlement = (status: LicensingSettingsStatus): string => {
@@ -49,7 +38,7 @@ const declarationEntitlement = (status: LicensingSettingsStatus): string => {
 };
 
 const licensingRestartItems = (status: LicensingSettingsStatus): string[] => {
-    if (!status.requiresRepairPlane || licensingStateRequiresRepair(status.state)) return [];
+    if (!status.requiresRepairPlane || status.licenseAcceptedAtMs === null || status.declaration === null || status.state === 'evaluation_pending' || licensingStateRequiresRepair(status.state)) return [];
     return [
         renderSettingItem({
             label: i18n.t('settings.licensing.restartRequired'),
@@ -60,6 +49,22 @@ const licensingRestartItems = (status: LicensingSettingsStatus): string[] => {
 };
 
 const renderDeclarationAction = (status: LicensingSettingsStatus, operationInProgress: boolean): string => {
+    if (status.edition === 'soai-core' && status.declaration === null && status.entitlement === null) {
+        const disabled = operationInProgress || status.licenseAcceptedAtMs === null;
+        return renderSettingItem({
+            label: i18n.t('settings.licensing.declarePersonal'),
+            help: escaped(status.personalAttestationText),
+            className: 'full-width',
+            control: renderSettingsRecordActions(
+                [
+                    { action: 'licensing-declare-personal', label: i18n.t('settings.licensing.declarePersonal'), icon: 'user', disabled },
+                    { action: 'licensing-declare-organization', label: i18n.t('settings.licensing.declareOrganization'), icon: 'file-document', disabled }
+                ],
+                undefined,
+                'button'
+            ).html
+        });
+    }
     if (status.declaration === 'personal') {
         return renderSettingItem({ label: i18n.t('settings.licensing.declareOrganization'), help: escaped(i18n.t('licensing.base.unavailableTooltip')), className: 'full-width', control: actionButton('licensing-declare-organization', i18n.t('settings.licensing.changeLicenseType'), 'neutral', true) });
     }
@@ -121,16 +126,12 @@ const entitlementItems = (status: LicensingSettingsStatus): string[] => {
     return items;
 };
 
-const environmentControl = (id: string, selected: 'production' | 'non_production' = 'production'): string =>
-    renderSelectControl({
-        id,
-        selected,
-        compact: true,
-        options: [
-            { value: 'production', label: i18n.t('settings.licensing.production') },
-            { value: 'non_production', label: i18n.t('settings.licensing.nonProduction') }
-        ]
-    });
+const environmentOptions = () => [
+    { value: 'production', label: i18n.t('settings.licensing.production') },
+    { value: 'non_production', label: i18n.t('settings.licensing.nonProduction') }
+];
+
+const environmentControl = (id: string): string => renderSelectControl({ id, selected: 'production', options: environmentOptions() });
 
 const organizationControls = (): string =>
     `<div class="settings-licensing-organization-controls"><input id="settings-organization-legal-name" class="setting-input" autocomplete="organization" maxlength="256" placeholder="${securityApi.escapeAttribute(i18n.t('settings.licensing.organizationLegalName'))}"><input id="settings-organization-country" class="setting-input" autocomplete="country" maxlength="2" placeholder="${securityApi.escapeAttribute(i18n.t('settings.licensing.organizationCountry'))}"><input id="settings-organization-tax-id" class="setting-input" maxlength="256" placeholder="${securityApi.escapeAttribute(i18n.t('settings.licensing.organizationTaxId'))}"><input id="settings-authorized-acceptor-name" class="setting-input" autocomplete="name" maxlength="256" placeholder="${securityApi.escapeAttribute(i18n.t('settings.licensing.authorizedAcceptorName'))}"><input dir="ltr" id="settings-authorized-acceptor-email" class="setting-input" type="email" autocomplete="email" maxlength="320" placeholder="${securityApi.escapeAttribute(i18n.t('settings.licensing.authorizedAcceptorEmail'))}"></div>`;
@@ -151,7 +152,8 @@ const entitlementTransitionItems = (status: LicensingSettingsStatus, operationIn
     }
     if (entitlement.deploymentEnvironment !== null && ['commercial_term', 'commercial_continuity', 'commercial_full_perpetual'].includes(entitlement.entitlementType)) {
         const destination = entitlement.deploymentEnvironment === 'production' ? 'non_production' : 'production';
-        items.push(renderSettingItem({ label: i18n.t('settings.licensing.reclassify'), help: i18n.t('settings.licensing.reclassifyHelp'), className: 'full-width', control: `<div class="settings-licensing-action-controls">${environmentControl('settings-reclassification-environment', destination)}${actionButton('licensing-reclassify', i18n.t('settings.licensing.reclassify'), 'warning')}</div>` }));
+        const environment = buildFilterMarkup({ type: 'select', id: 'settings-reclassification-environment', attributes: { 'aria-label': i18n.t('settings.licensing.environment') }, options: environmentOptions().map((option) => ({ ...option, selected: option.value === destination })) });
+        items.push(renderSettingItem({ label: i18n.t('settings.licensing.reclassify'), help: i18n.t('settings.licensing.reclassifyHelp'), className: 'full-width', control: renderSettingsRecordActions([{ action: 'licensing-reclassify', label: i18n.t('settings.licensing.reclassify'), icon: 'arrow-right', variant: 'ui-variant-warning' }], environment, 'button').html }));
     }
     if (entitlement.entitlementType === 'commercial_term' || entitlement.entitlementType === 'commercial_continuity') {
         items.push(renderSettingItem({ label: i18n.t('settings.licensing.retrieveTerm'), help: i18n.t('settings.licensing.retrieveTermHelp'), className: 'full-width', control: actionButton('licensing-retrieve-term', i18n.t('settings.licensing.retrieveTerm')) }));
@@ -160,33 +162,38 @@ const entitlementTransitionItems = (status: LicensingSettingsStatus, operationIn
 };
 
 const recoveryItem = (status: LicensingSettingsStatus, operationInProgress: boolean): string | null => {
-    const reconcile = canReconcileLicensingOperation(status.operation) ? actionButton('licensing-reconcile', i18n.t('settings.licensing.reconcile')) : '';
-    const offline = status.licenseAcceptedAtMs !== null && status.productAccessRequired && !operationInProgress ? `${actionButton('licensing-export-offline', i18n.t('settings.licensing.exportOffline'))}${actionButton('licensing-import-offline', i18n.t('settings.licensing.importOffline'))}<input id="settings-offline-certificate" class="visually-hidden" type="file" accept=".soailicense,application/vnd.soai.offline-entitlement+json,application/json,application/octet-stream">` : '';
-    const deactivate =
-        status.entitlement?.onlineMaintenanceAvailable === true && !operationInProgress
-            ? `${renderSelectControl({
-                  id: 'settings-licensing-deactivation-reason',
-                  selected: 'rehost',
-                  compact: true,
-                  options: [
-                      { value: 'rehost', label: i18n.t('settings.licensing.reasonRehost') },
-                      { value: 'retired', label: i18n.t('settings.licensing.reasonRetired') },
-                      { value: 'disaster_recovery', label: i18n.t('settings.licensing.reasonDisaster') },
-                      { value: 'other', label: i18n.t('settings.licensing.reasonOther') }
-                  ]
-              })}${actionButton('licensing-deactivate', i18n.t('settings.licensing.deactivate'), 'danger')}`
-            : '';
-    const controls = `${reconcile}${offline}${deactivate}`;
-    return controls ? renderSettingItem({ label: i18n.t('settings.licensing.recovery'), help: i18n.t('settings.licensing.reconcileHelp'), className: 'full-width', control: `<div class="settings-licensing-action-controls">${controls}</div>` }) : null;
+    const actions: SettingsRecordAction[] = [];
+    if (canReconcileLicensingOperation(status.operation)) actions.push({ action: 'licensing-reconcile', label: i18n.t('settings.licensing.reconcile'), icon: 'refresh' });
+    const offline = status.licenseAcceptedAtMs !== null && status.productAccessRequired && !operationInProgress;
+    if (offline) actions.push({ action: 'licensing-export-offline', label: i18n.t('settings.licensing.exportOffline'), icon: 'download' }, { action: 'licensing-import-offline', label: i18n.t('settings.licensing.importOffline'), icon: 'folder' });
+    let reason: TrustedHtml | undefined;
+    if (status.entitlement?.onlineMaintenanceAvailable && !operationInProgress) {
+        const label = i18n.t('settings.licensing.deactivate');
+        reason = buildFilterMarkup({
+            type: 'select',
+            id: 'settings-licensing-deactivation-reason',
+            attributes: { 'aria-label': label },
+            options: [
+                { value: 'rehost', label: i18n.t('settings.licensing.reasonRehost'), selected: true },
+                { value: 'retired', label: i18n.t('settings.licensing.reasonRetired') },
+                { value: 'disaster_recovery', label: i18n.t('settings.licensing.reasonDisaster') },
+                { value: 'other', label: i18n.t('settings.licensing.reasonOther') }
+            ]
+        });
+        actions.push({ action: 'licensing-deactivate', label, icon: 'close', variant: 'ui-variant-danger' });
+    }
+    if (!actions.length) return null;
+    const certificate = offline ? '<input id="settings-offline-certificate" hidden type="file" accept=".soailicense,application/vnd.soai.offline-entitlement+json,application/json,application/octet-stream">' : '';
+    return renderSettingItem({ label: i18n.t('settings.licensing.recovery'), help: i18n.t('settings.licensing.reconcileHelp'), className: 'full-width', control: renderSettingsRecordActions(actions, reason, 'button').html + certificate });
 };
 
 const renderLicensingSettings = (status: LicensingSettingsStatus | null, soaiVersion: string | null): TrustedHtml => {
-    if (status === null) return toTrustedUiHtml(renderSection({ title: i18n.t('settings.licensing.title'), description: i18n.t('settings.licensing.description'), className: 'settings-section--licensing', content: `<p class="setting-help">${escaped(i18n.t('common.loading'))}</p>` }));
+    if (status === null) return toTrustedUiHtml(renderSection({ title: i18n.t('settings.licensing.title'), description: i18n.t('settings.licensing.description'), className: 'settings-section--licensing', content: `<p class="setting-help">${renderInlineLoadingStatusMarkup({ text: i18n.t('common.loading'), loading: true }).html}</p>` }));
     const operationInProgress = status.operation !== null && isLicensingOperationInProgress(status.operation.state);
     const summary = renderSettingsSubgroup({
         title: i18n.t('settings.licensing.summary'),
         content: renderSettingsGroup([
-            renderSettingItem({ label: i18n.t('settings.licensing.status'), help: i18n.t('settings.licensing.statusHelp'), control: statusValue(status) }),
+            renderSettingItem({ label: i18n.t('settings.licensing.status'), help: i18n.t('settings.licensing.statusHelp'), control: renderSettingsStatusBadge(statusLabel(status), statusTone(status, operationInProgress)) }),
             renderSettingItem({ label: i18n.t('settings.licensing.edition'), help: escaped(status.licenseDocumentName), control: renderSettingsTextValue(`${presentEdition(status.edition)} v${soaiVersion ?? i18n.t('common.notAvailable')}`) }),
             renderSettingItem({ label: i18n.t('settings.licensing.accepted'), help: escaped(status.licenseFingerprint), className: 'settings-licensing-fingerprint', control: renderSettingsTextValue(formatTimeMinute(status.licenseAcceptedAtMs)) }),
             renderSettingItem({ label: i18n.t('settings.licensing.declarationEffective'), help: i18n.t('settings.licensing.declarationEffectiveHelp'), control: renderSettingsTextValue(formatTimeMinute(status.declarationEffectiveAtMs)) }),
@@ -196,7 +203,22 @@ const renderLicensingSettings = (status: LicensingSettingsStatus | null, soaiVer
         ])
     });
     const actions: string[] = [];
-    if (status.licenseAcceptedAtMs === null) actions.push(renderSettingItem({ label: i18n.t('about.licenseTitle'), help: i18n.t('licensing.errors.licenseChanged'), className: 'full-width', control: `<div class="settings-licensing-action-controls">${actionButton('licensing-review-license', i18n.t('about.licenseTitle'))}${actionButton('licensing-accept-license', i18n.t('wizard.navigation.acceptLicense'), 'success')}</div>` }));
+    if (status.licenseAcceptedAtMs === null)
+        actions.push(
+            renderSettingItem({
+                label: i18n.t('about.licenseTitle'),
+                help: i18n.t('licensing.errors.licenseChanged'),
+                className: 'full-width',
+                control: renderSettingsRecordActions(
+                    [
+                        { action: 'licensing-review-license', label: i18n.t('about.licenseTitle'), icon: 'file-document' },
+                        { action: 'licensing-accept-license', label: i18n.t('wizard.navigation.acceptLicense'), icon: 'check', variant: 'ui-variant-success' }
+                    ],
+                    undefined,
+                    'button'
+                ).html
+            })
+        );
     if (status.licenseAcceptedAtMs !== null && !operationInProgress && status.entitlement === null && status.productAccessRequired) {
         const input = `<input dir="ltr" id="settings-license-key" name="license-key" type="${resolveSecretInputType()}" class="setting-input setting-input--wide secret-input" autocomplete="off" spellcheck="false">`;
         const environment = status.declaration === 'organization_commercial' ? environmentControl('settings-activation-environment') : '';

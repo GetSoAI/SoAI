@@ -6,6 +6,7 @@ import { resolveAssistantVariantIdentity, type AssistantVariantIdentity } from '
 import { resolveAssistantTimelineProgress } from '@features/chat/chatstreamservice/assistantStreamMessageState.ts';
 import type { StreamUpdate } from '@features/chat/chatstreamservice/controller/types.ts';
 import { isChatMessage } from '@features/chat/message/chatMessageGuards.ts';
+import { resolveDurableAssistantTerminalState } from '@features/chat/message/assistantTerminalState.ts';
 import type { Conversation } from '@features/chat/storage/storageModels.ts';
 
 const findCanonicalAssistantMessage = (conversation: Conversation | null | undefined, assistantMessage: ChatMessage | null): ChatMessage | null => {
@@ -21,6 +22,16 @@ const findCanonicalAssistantMessage = (conversation: Conversation | null | undef
         }
     }
     return null;
+};
+
+const resolveCanonicalInitialTimelineUpdate = (conversation: Conversation | undefined, update: StreamUpdate): StreamUpdate => {
+    if (update.mutation.type !== 'initial-timeline') return update;
+    const canonical = findCanonicalAssistantMessage(conversation, update.message);
+    if (canonical === null || canonical.timestamp !== update.assistantTimestamp) return update;
+    const assistantRevision = resolveAssistantTimelineProgress(canonical).assistantRevision;
+    if (assistantRevision <= update.assistantRevision) return update;
+    const status = resolveDurableAssistantTerminalState(canonical) ?? update.status;
+    return { ...update, message: canonical, assistantRevision, status, countsAsStreaming: status === 'streaming' && update.countsAsStreaming };
 };
 
 const isObsoleteStreamingUpdate = (conversation: Conversation | undefined, update: StreamUpdate): boolean => {
@@ -46,4 +57,4 @@ const isObsoleteStreamingUpdate = (conversation: Conversation | undefined, updat
     return currentAssistant !== undefined && resolveAssistantTimelineProgress(currentAssistant).assistantRevision > update.assistantRevision;
 };
 
-export { findCanonicalAssistantMessage, isObsoleteStreamingUpdate };
+export { findCanonicalAssistantMessage, isObsoleteStreamingUpdate, resolveCanonicalInitialTimelineUpdate };

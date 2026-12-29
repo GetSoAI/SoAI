@@ -50,10 +50,14 @@ from files.handlers.response import deliver_reply_event_with_warnings
 from files.upload_acceptance import UploadAcceptance
 
 if TYPE_CHECKING:
-    from core.hardware.protocols_storage import StorageManagerProtocol
+    from core.concurrency.protocols import CancellationTokenProtocol
+    from core.hardware.protocols_storage import (
+        DiskSpaceReservationProviderProtocol,
+        StorageManagerProtocol,
+    )
     from core.types.json import JSONDict
 
-__all__ = ("handle_file_upload",)
+__all__ = ("handle_file_upload", "new_upload_file_id", "publish_upload")
 
 LOGGER_NAME = "SoAI.files.handlers.upload"
 OPERATION = "files.handlers.upload.handle_file_upload"
@@ -100,6 +104,71 @@ async def _send_cancellation_complete_reply(
             logger.warning("Failed to deliver cancellation event for '%s'", filename)
 
 
+def new_upload_file_id() -> str:
+    return f"file-{uuid.uuid4().hex}"
+
+
+async def publish_upload(
+    acceptance: UploadAcceptance,
+    storage_manager: DiskSpaceReservationProviderProtocol,
+    token: CancellationTokenProtocol,
+    *,
+    storage_root: str,
+    safe_filename: str,
+    temp_file_size: int,
+    purpose: str,
+    content_sha256: str,
+) -> tuple[int, int]:
+    permanent_filename = generated_upload_filename(acceptance.file_id, safe_filename, storage_root)
+    permanent_filepath = os.path.join(storage_root, permanent_filename)
+    acceptance.permanent_path = permanent_filepath
+    with storage_manager.reserve_disk_space(
+        path=permanent_filepath,
+        required_bytes=temp_file_size,
+        operation="files.handlers.upload.handle_file_upload",
+        details={
+            "purpose": "openai_file_upload_storage",
+            "filename": safe_filename,
+            "required_bytes": temp_file_size,
+        },
+    ) as reservation:
+        with claim_reserved_write(reservation, size_bytes=temp_file_size):
+            try:
+                await move_file_with_cancellation(
+                    acceptance.temporary_path,
+                    permanent_filepath,
+                    token,
+                    allow_overwrite=False,
+                )
+            except (MoveFileCommittedError, MoveFileCommittedAfterCancellationError):
+                acceptance.published = True
+                raise
+            acceptance.published = True
+    token.raise_if_cancelled()
+    file_stats = await asyncio.to_thread(os.stat, normalize_filesystem_path(permanent_filepath))
+    token.raise_if_cancelled()
+    created_at_ms = int(epoch_ms())
+    acceptance.database_write_task = asyncio.create_task(
+        acceptance.database_files.add_file(
+            file_id=acceptance.file_id,
+            filename=safe_filename,
+            purpose=purpose,
+            size_bytes=file_stats.st_size,
+            content_sha256=content_sha256,
+            created_at_ms=created_at_ms,
+            file_path=permanent_filepath,
+            user_id=acceptance.user_id,
+            api_key_id=acceptance.api_key_id,
+            status=FileStatus.UPLOADED.value,
+            status_details=None,
+        ),
+        name="files.handlers.upload.accept",
+    )
+    await asyncio.shield(acceptance.database_write_task)
+    acceptance.record_accepted = True
+    return file_stats.st_size, created_at_ms
+
+
 async def handle_file_upload(
     command: FileUploadCommand,
     *,
@@ -113,7 +182,6 @@ async def handle_file_upload(
     task_registry: TaskRegistryProtocol,
 ) -> None:
     logger = get_logger(LOGGER_NAME)
-    permanent_filepath: str | None = None
     acceptance = UploadAcceptance(
         database_files=database_files,
         database_operation_status=database_operation_status,
@@ -128,11 +196,7 @@ async def handle_file_upload(
                 "Provided filename is invalid or results in an empty string after sanitization.",
             )
         cancellation_id = require_command_cancellation_id(command)
-        file_id = f"file-{uuid.uuid4().hex}"
-        permanent_filename = generated_upload_filename(file_id, safe_filename, storage_root)
-        permanent_filepath = os.path.join(storage_root, permanent_filename)
-        acceptance.file_id = file_id
-        acceptance.permanent_path = permanent_filepath
+        acceptance.file_id = new_upload_file_id()
         temp_file_size = int(os.stat(normalize_filesystem_path(command.temp_file_path)).st_size)
         async with cancellation_token_scope(
             token_collection,
@@ -142,58 +206,24 @@ async def handle_file_upload(
             owner="file_upload",
             metadata={"filename": safe_filename},
         ) as token:
-            with storage_manager.reserve_disk_space(
-                path=permanent_filepath,
-                required_bytes=temp_file_size,
-                operation="files.handlers.upload.handle_file_upload",
-                details={
-                    "purpose": "openai_file_upload_storage",
-                    "filename": safe_filename,
-                    "required_bytes": temp_file_size,
-                },
-            ) as reservation:
-                with claim_reserved_write(reservation, size_bytes=temp_file_size):
-                    await move_file_with_cancellation(
-                        command.temp_file_path,
-                        permanent_filepath,
-                        token,
-                        allow_overwrite=False,
-                    )
-                    acceptance.published = True
-            token.raise_if_cancelled()
-            file_stats = await asyncio.to_thread(
-                os.stat, normalize_filesystem_path(permanent_filepath)
+            size_bytes, created_at_ms = await publish_upload(
+                acceptance,
+                storage_manager,
+                token,
+                storage_root=storage_root,
+                safe_filename=safe_filename,
+                temp_file_size=temp_file_size,
+                purpose=command.purpose,
+                content_sha256=command.content_sha256,
             )
-            token.raise_if_cancelled()
-            created_at_ms = int(epoch_ms())
-            created_at = ms_to_seconds_floor(created_at_ms)
-            status = FileStatus.UPLOADED.value
-            acceptance.database_write_task = asyncio.create_task(
-                database_files.add_file(
-                    file_id=file_id,
-                    filename=safe_filename,
-                    purpose=command.purpose,
-                    size_bytes=file_stats.st_size,
-                    content_sha256=command.content_sha256,
-                    created_at_ms=created_at_ms,
-                    file_path=permanent_filepath,
-                    user_id=command.user_id,
-                    api_key_id=command.api_key_id,
-                    status=status,
-                    status_details=None,
-                ),
-                name="files.handlers.upload.accept",
-            )
-            await asyncio.shield(acceptance.database_write_task)
-            acceptance.record_accepted = True
             response_payload: JSONDict = format_openai_file_object(
                 {
-                    "id": file_id,
-                    "size_bytes": file_stats.st_size,
-                    "created_at": created_at,
+                    "id": acceptance.file_id,
+                    "size_bytes": size_bytes,
+                    "created_at": ms_to_seconds_floor(created_at_ms),
                     "filename": safe_filename,
                     "purpose": command.purpose,
-                    "status": status,
+                    "status": FileStatus.UPLOADED.value,
                     "status_details": None,
                 },
             )
@@ -212,12 +242,26 @@ async def handle_file_upload(
                     registry=task_registry,
                 )
                 return
-    except MoveFileCommittedAfterCancellationError as exception:
-        acceptance.published = True
-        logger.info(
-            "File upload for '%s' cancelled after destination commit.",
-            command.original_filename,
-        )
+    except (TaskCancelledError, asyncio.CancelledError) as exception:
+        message = "File upload cancelled."
+        if isinstance(exception, TaskCancelledError):
+            message = str(exception) or message
+            if isinstance(exception, MoveFileCommittedAfterCancellationError):
+                logger.info(
+                    "File upload for '%s' cancelled after destination commit.",
+                    command.original_filename,
+                )
+            else:
+                logger.info(
+                    "File upload for '%s' cancelled: %s",
+                    command.original_filename,
+                    str(exception),
+                )
+        else:
+            logger.info(
+                "File upload for '%s' cancelled by user request.",
+                command.original_filename,
+            )
         cleanup_error = await run_idempotent_current_task_operation(
             acceptance.cleanup, restore_cancellation_requests=False
         )
@@ -227,42 +271,10 @@ async def handle_file_upload(
             acceptance_error=cleanup_error,
             logger=logger,
             filename=command.original_filename,
-            message=str(exception) or "File upload cancelled.",
+            message=message,
         )
-    except TaskCancelledError as exception:
-        logger.info(
-            "File upload for '%s' cancelled: %s",
-            command.original_filename,
-            str(exception),
-        )
-        cleanup_error = await run_idempotent_current_task_operation(
-            acceptance.cleanup, restore_cancellation_requests=False
-        )
-        await _send_cancellation_complete_reply(
-            command.reply_channel,
-            registry=task_registry,
-            acceptance_error=cleanup_error,
-            logger=logger,
-            filename=command.original_filename,
-            message=str(exception) or "File upload cancelled.",
-        )
-    except asyncio.CancelledError:
-        logger.info(
-            "File upload for '%s' cancelled by user request.",
-            command.original_filename,
-        )
-        cleanup_error = await run_idempotent_current_task_operation(
-            acceptance.cleanup, restore_cancellation_requests=False
-        )
-        await _send_cancellation_complete_reply(
-            command.reply_channel,
-            registry=task_registry,
-            acceptance_error=cleanup_error,
-            logger=logger,
-            filename=command.original_filename,
-            message="File upload cancelled.",
-        )
-        raise
+        if isinstance(exception, asyncio.CancelledError):
+            raise
     except InsufficientDiskSpaceError as exception:
         cleanup_error = await run_idempotent_current_task_operation(
             acceptance.cleanup, restore_cancellation_requests=False
@@ -285,8 +297,6 @@ async def handle_file_upload(
             registry=task_registry,
         )
     except HANDLED_RUNTIME_EXCEPTIONS as exception:
-        if isinstance(exception, MoveFileCommittedError):
-            acceptance.published = True
         cleanup_error = await run_idempotent_current_task_operation(
             acceptance.cleanup, restore_cancellation_requests=False
         )

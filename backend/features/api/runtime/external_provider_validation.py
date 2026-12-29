@@ -5,10 +5,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 import httpx2
 
 from core.errors.exceptions import ValidationError
+from core.network.errors import NetworkPolicyDeniedError, NetworkPolicyResolutionError
 from core.openai.provider_transport import (
     build_openai_provider_headers,
     compose_openai_provider_url,
@@ -58,7 +60,7 @@ async def validate_external_provider_live(
             message="Provider api_url is required.",
             details={"ok": False},
         )
-    trimmed_url = normalized_url.rstrip("/")
+    trimmed_url = urlsplit(normalized_url).path.rstrip("/")
     entered_endpoint_suffix = next(
         (
             suffix
@@ -123,16 +125,32 @@ async def validate_external_provider_live(
                 details=details,
             )
 
-        endpoints_outcome = await probe_supported_endpoints(
-            client=client,
-            normalized_url=normalized_url,
-            query_params=query_params,
-            probe_headers=probe_headers,
-        )
+        try:
+            endpoints_outcome = await probe_supported_endpoints(
+                client=client,
+                normalized_url=normalized_url,
+                query_params=query_params,
+                probe_headers=probe_headers,
+            )
+        except NetworkPolicyDeniedError:
+            details["reason"] = "network_policy_blocked"
+            return ExternalProviderValidationResult(
+                ok=False,
+                message="Provider inference probe blocked by network policy. Review network settings.",
+                details=details,
+            )
+        except NetworkPolicyResolutionError:
+            details["reason"] = "provider_unreachable"
+            return ExternalProviderValidationResult(
+                ok=False,
+                message="Provider address could not be resolved during inference validation.",
+                details=details,
+            )
         endpoints = endpoints_outcome.endpoints
         details["endpoints"] = endpoints
 
         if not endpoints_outcome.present_any:
+            details["reason"] = "no_supported_endpoints"
             return ExternalProviderValidationResult(
                 ok=False,
                 message="Provider responded to GET /models but does not appear to expose any supported OpenAI inference endpoints at this base URL.",
@@ -150,6 +168,7 @@ async def validate_external_provider_live(
                 for entry in non_missing
             )
             if auth_failed_all:
+                details["reason"] = "inference_authentication_failed"
                 return ExternalProviderValidationResult(
                     ok=False,
                     message="Authentication failed for provider endpoints (HTTP 401/403).",

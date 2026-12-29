@@ -12,6 +12,7 @@ from core.di.validation import require_dependencies
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from core.concurrency.bounded_blocking import BoundedBlockingPool
     from core.config.protocols import ConfigProtocol
     from core.events.protocols import EventBusProtocol
     from core.files.protocols import DatabaseFilesProtocol
@@ -40,6 +41,7 @@ class MCPStorageDependencies:
     task_registry: TaskRegistryProtocol
     metrics_manager: MetricsManagerProtocol
     embedding_timeout: int
+    retrieval_pool: BoundedBlockingPool
     model_resolution_service: ModelResolutionServiceProtocol | None
     model_information_service: ModelInformationServiceProtocol | None
 
@@ -50,6 +52,7 @@ class MCPStorageDependencies:
             config=self.config,
             database_files=self.database_files,
             embedding_timeout=self.embedding_timeout,
+            retrieval_pool=self.retrieval_pool,
             event_bus=self.event_bus,
             managed_ipc_worker_builder=self.managed_ipc_worker_builder,
             metrics_manager=self.metrics_manager,

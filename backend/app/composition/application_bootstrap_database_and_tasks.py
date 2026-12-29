@@ -35,16 +35,21 @@ from app.composition.startup_reconciliation import (
 from app.config.dependencies import ConfigManagerDependencies
 from app.config.service import ConfigManager
 from app.types_services_database import DatabaseServices
+from core.bootstrap.disk_reservation_provider import create_bootstrap_disk_reservation_provider
 from core.config.protocols import ConfigProtocol
 from core.errors.exceptions import ValidationError
 from core.errors.http_recoverable import HTTP_RECOVERABLE_EXCEPTIONS
 from core.events.protocols import EventBusProtocol
+from core.files.conversion_publication import resolve_conversion_storage_root
+from core.files.storage_root_resolution import resolve_managed_files_storage_root
 from core.logging.protocols import LoggerProtocol
 from core.mutations.storage_composition import MutationStorageComposition
 from core.orchestrator.routing_config import RoutingConfig
 from core.plugins.protocols_instance import FilesProtocol
 from core.runtime.flags_service import RuntimeFlagsService
 from core.tasks.type_catalog import TaskTypeCatalog
+from features.file_explorer.secure_ops.staged_upload_destination import reconcile_staged_publication
+from files.conversion_recovery import ConversionStartupRecovery
 from hardware.soaibench.startup_reconciliation import (
     reconcile_soaibench_process_boundary,
 )
@@ -94,6 +99,9 @@ async def build_database_config_manager_tasks_and_http_client(
             finalizer_tracker=cancellation_system.finalizer_tracker,
             mutation_storage=mutation_storage,
             task_catalog=task_catalog,
+            vacuum_reservation_provider=create_bootstrap_disk_reservation_provider(
+                environment.base_dir
+            ),
         )
         runtime_foundation.runtime_state.set_database_maintenance(
             database_services.core.vacuum.startup_result
@@ -149,8 +157,18 @@ async def build_database_config_manager_tasks_and_http_client(
             cancellation_system.binder,
             cancellation_system.finalizer_tracker,
             task_catalog,
+            database_operation_status=database_services.operation_status,
             **resolve_task_registry_init_values(config),
         )
+        await ConversionStartupRecovery(
+            scratch=resolve_conversion_storage_root(files),
+            registry=task_registry_result.registry,
+            queries=task_registry_result.queries,
+            tools=database_services.tool_calls,
+            verify=reconcile_staged_publication,
+            database_files=database_services.files,
+            storage_root=resolve_managed_files_storage_root(config, files),
+        ).reconcile()
         await reconcile_task_registry(
             task_registry=task_registry_result.registry,
             logger=application_logger,

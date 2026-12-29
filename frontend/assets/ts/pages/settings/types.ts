@@ -1,7 +1,7 @@
 /* SoAI - Settings page public contracts [frontend/assets/ts/pages/settings/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { GenerateStandardHeaderOptions, HeaderActionDefinition } from '@core/routing/pages/pagetypes/public.ts';
+import type { GenerateStandardHeaderOptions } from '@core/routing/pages/pagetypes/public.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import type { IconOptions } from '@core/ui/icons/iconservice/public.ts';
@@ -22,5 +22,3 @@ export type SettingsViewDependencies = {
     canAccessAdvanced: boolean;
     advancedMode: boolean;
 };
-
-export type SettingsHeaderAction = HeaderActionDefinition;

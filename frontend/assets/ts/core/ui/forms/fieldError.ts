@@ -1,6 +1,7 @@
 /* SoAI - Shared inline form field error messages [frontend/assets/ts/core/ui/forms/fieldError.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setCalloutMessage } from '@core/ui/callout.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import { uiAttr, uiHtml } from '@core/security/uiHtml.ts';
 
@@ -15,8 +16,7 @@ const setFieldErrorMessage = (control: HTMLElement, messageElement: HTMLElement,
     if (!messageId) {
         throw new Error('Field error message element requires an id');
     }
-    messageElement.textContent = message ?? '';
-    messageElement.classList.toggle('u-hidden', message === null);
+    setCalloutMessage({ surface: messageElement, message });
     const describedBy = readDescribedByTokens(control).filter((token) => token !== messageId);
     if (message !== null) {
         describedBy.push(messageId);

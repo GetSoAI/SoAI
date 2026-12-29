@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from contextlib import AbstractAsyncContextManager
 from typing import TYPE_CHECKING
 
 from core.concurrency.cancellation_cleanup import run_idempotent_current_task_operation
@@ -20,10 +21,12 @@ from plugins.clone.clone_admission_occupancy import snapshot_clone_target_occupa
 from plugins.loader.override import set_incompatibility_override
 from plugins.manager.backend_variants import (
     get_backend_variants,
+    get_installed_backend_variant,
     save_backend_variant_selection,
     snapshot_backend_variant_selection,
 )
 from plugins.manager.capabilities import ensure_plugin_capability
+from plugins.manager.catalog_reads import borrow_model_catalog_plugin
 from plugins.manager.compatibility import (
     ensure_plugin_compatible,
     ensure_system_capabilities,
@@ -143,6 +146,14 @@ class PluginManagerOperations(PluginManagerTransferOperations):
             discover_installed_variant=discover_installed_variant,
         )
 
+    async def get_installed_backend_variant(
+        self: PluginManagerRuntimeProtocol,
+        plugin_name: str,
+    ) -> JSONDict:
+        return await get_installed_backend_variant(
+            self, normalize_required_plugin_name(self, plugin_name)
+        )
+
     async def save_backend_variant_selection(
         self: PluginManagerRuntimeProtocol,
         plugin_name: str,
@@ -190,6 +201,15 @@ class PluginManagerOperations(PluginManagerTransferOperations):
         plugin_name: str,
     ) -> PluginInstanceProtocol | None:
         return await call_with_optional_plugin_name(self, plugin_name, None, get_plugin_instance)
+
+    def borrow_model_catalog_plugin(
+        self: PluginManagerRuntimeProtocol, plugin_name: str, *, already_serialized: bool = False
+    ) -> AbstractAsyncContextManager[PluginInstanceProtocol]:
+        return borrow_model_catalog_plugin(
+            self,
+            normalize_required_plugin_name(self, plugin_name),
+            already_serialized=already_serialized,
+        )
 
     async def snapshot_clone_target_occupancy(
         self: PluginManagerRuntimeProtocol,
@@ -259,6 +279,7 @@ class PluginManagerOperations(PluginManagerTransferOperations):
         plugin_name: str,
         *,
         expected_instance: PluginInstanceProtocol | None = None,
+        retain_during_operation: bool = False,
     ) -> None:
         normalized_plugin_name = normalize_required_plugin_name(self, plugin_name)
         plugin_record = await self.dependencies.databases.plugins.get_plugin_by_name(
@@ -279,7 +300,10 @@ class PluginManagerOperations(PluginManagerTransferOperations):
             if expected_instance is None:
                 return
         await clear_loaded_plugin_state(
-            self, normalized_plugin_name, expected_instance=expected_instance
+            self,
+            normalized_plugin_name,
+            expected_instance=expected_instance,
+            retain_during_operation=retain_during_operation,
         )
 
     async def ensure_plugin_compatible(

@@ -10,27 +10,34 @@ from pydantic import (
     BaseModel,
     Field,
     StrictBool,
+    StrictFloat,
     StrictInt,
     model_validator,
 )
 
 from core.errors.exceptions import ValidationError
 from core.meta.soai_v1 import SoAIV1StrictModel
-from core.openai.image_model_validation import (
-    validate_image_edit_json_model,
-    validate_image_generation_model_fields,
-)
 from core.timing.epoch import epoch_seconds
+from core.validation.javascript_integer import JAVASCRIPT_SAFE_INTEGER_MAX
 
 __all__ = (
     "ImageEditJsonRequest",
+    "ImageInferenceParameters",
     "ImageGenerationRequest",
     "ImageGenerationResponse",
     "ImageRefParam",
 )
 
 
-class ImageGenerationRequest(SoAIV1StrictModel):
+class ImageInferenceParameters(SoAIV1StrictModel):
+    negative_prompt: str | None = Field(None, max_length=32000)
+    num_inference_steps: StrictInt | None = Field(None, ge=1, le=JAVASCRIPT_SAFE_INTEGER_MAX)
+    guidance_scale: StrictFloat | None = Field(None, ge=0, allow_inf_nan=False)
+    true_cfg_scale: StrictFloat | None = Field(None, ge=0, allow_inf_nan=False)
+    seed: StrictInt | None = Field(None, ge=0, le=JAVASCRIPT_SAFE_INTEGER_MAX)
+
+
+class ImageGenerationRequest(ImageInferenceParameters):
     prompt: str = Field(
         ...,
         min_length=1,
@@ -81,18 +88,6 @@ class ImageGenerationRequest(SoAIV1StrictModel):
     stream: StrictBool | None = None
     partial_images: StrictInt | None = Field(None, ge=0, le=3)
 
-    @model_validator(mode="after")
-    def validate_image_request(self) -> ImageGenerationRequest:
-        validate_image_generation_model_fields(
-            self.model or "",
-            has_response_format=self.response_format is not None,
-            has_style=self.style is not None,
-            has_background=self.background is not None,
-            has_output_format=self.output_format is not None,
-            has_output_compression=self.output_compression is not None,
-        )
-        return self
-
 
 class ImageData(BaseModel):
     b64_json: str | None = None
@@ -121,7 +116,9 @@ class ImageRefParam(SoAIV1StrictModel):
         return self
 
 
-class ImageEditJsonRequest(SoAIV1StrictModel):
+class ImageEditJsonRequest(ImageInferenceParameters):
+    strength: StrictFloat | None = Field(None, ge=0, le=1, allow_inf_nan=False)
+    response_format: Literal["url", "b64_json"] | None = None
     model: str = Field(..., min_length=1)
     images: list[ImageRefParam] = Field(..., min_length=1, max_length=16)
     mask: ImageRefParam | None = None
@@ -129,7 +126,7 @@ class ImageEditJsonRequest(SoAIV1StrictModel):
     completion_count: StrictInt | None = Field(1, ge=1, le=10, alias="n")
     quality: Literal["low", "medium", "high", "auto"] | None = "auto"
     input_fidelity: Literal["high", "low"] | None = None
-    size: Literal["auto", "1024x1024", "1536x1024", "1024x1536"] | None = "auto"
+    size: str | None = "auto"
     user: str | None = None
     output_format: Literal["png", "jpeg", "webp"] | None = "png"
     output_compression: StrictInt | None = Field(None, ge=0, le=100)
@@ -137,8 +134,3 @@ class ImageEditJsonRequest(SoAIV1StrictModel):
     background: Literal["transparent", "opaque", "auto"] | None = "auto"
     stream: StrictBool | None = False
     partial_images: StrictInt | None = Field(None, ge=0, le=3)
-
-    @model_validator(mode="after")
-    def reject_dalle_models(self) -> ImageEditJsonRequest:
-        validate_image_edit_json_model(self.model or "")
-        return self

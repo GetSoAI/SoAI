@@ -35,6 +35,7 @@ const activeStatusPrecedesSession = (identity: ChatStreamMessageOrderIdentity, s
 
 const discardOwnerSession = (inputArguments: ActiveStatusCleanupArguments, conversationId: string, session: ChatStreamSession): void => {
     session.active = false;
+    inputArguments.runtime.activityChanged?.();
     inputArguments.ownerDispatch.unregisterConversation(conversationId, session.requestId);
     inputArguments.notificationQueue.clearRequest(conversationId, session.requestId);
     inputArguments.retainedToolTimeline.clearRequest(conversationId, session.requestId);

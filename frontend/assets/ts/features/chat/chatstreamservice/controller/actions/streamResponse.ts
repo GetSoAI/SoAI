@@ -136,8 +136,8 @@ export async function streamResponse(context: ChatStreamingControllerContext, co
             const onFirstServerEvent =
                 variantIndex === 0
                     ? async (): Promise<void> => {
-                          if (contentPreviewFeedbackMessage !== null) {
-                              markContentPreviewFeedbackDelivered(contentPreviewFeedbackMessage);
+                          if (contentPreviewFeedbackMessage !== null && contentPreviewFeedback !== null) {
+                              markContentPreviewFeedbackDelivered(contentPreviewFeedbackMessage, contentPreviewFeedback);
                           }
                           if (options.onFirstServerEvent) {
                               await options.onFirstServerEvent();

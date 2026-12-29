@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import errno
-import io
 import os
 import sys
+from collections.abc import Generator
+from contextlib import ExitStack, contextmanager
 from typing import TYPE_CHECKING
 
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
+from core.files.commit_preconditions import FileCommitPreconditions
 from core.files.commit_receipt import FileCommitReceipt, FilePublicationUncertainError
 from core.files.content_errors import FileContentChangedError
 from core.files.content_snapshot import iter_snapshot_chunks
@@ -26,10 +28,9 @@ from core.filesystem.file_sync import flush_and_fsync_file
 from core.hardware.reservation_claims import claim_reserved_write
 from features.file_explorer.secure_ops.staged_upload_commit_outcomes import (
     destination_exists_error,
-    raise_if_cancelled,
+    manage_upload_copy_resources,
     raise_if_commit_cancelled,
     raise_publication_failure,
-    settle_upload_copy_resources,
 )
 
 if TYPE_CHECKING:
@@ -38,6 +39,28 @@ if TYPE_CHECKING:
     from core.hardware.protocols_storage import StorageManagerProtocol
 
 __all__ = ("commit_windows_staged_upload",)
+
+
+@contextmanager
+def _open_destination_parent(
+    root: WindowsAnchoredDirectory,
+    destination_root: str,
+    destination: str,
+    preconditions: FileCommitPreconditions | None,
+    token: CancellationTokenProtocol,
+) -> Generator[WindowsAnchoredDirectory]:
+    with ExitStack() as directories:
+        if preconditions is None:
+            parent = open_windows_anchored_directory(os.path.dirname(destination))
+            directories.callback(parent.close)
+        else:
+            preconditions.validate_destination_root(root.identity, token)
+            parent = root
+            relative = os.path.relpath(os.path.dirname(destination), destination_root)
+            for component in (() if relative == "." else relative.split(os.sep)):
+                parent = parent.open_directory(component)
+                directories.callback(parent.close)
+        yield parent
 
 
 def commit_windows_staged_upload(
@@ -50,6 +73,7 @@ def commit_windows_staged_upload(
     token: CancellationTokenProtocol,
     storage_manager: StorageManagerProtocol,
     allow_symlinks: bool,
+    preconditions: FileCommitPreconditions | None = None,
 ) -> FileCommitReceipt:
     _ = allow_symlinks
     published = False
@@ -57,8 +81,9 @@ def commit_windows_staged_upload(
     try:
         root = open_windows_anchored_directory(destination_root)
         try:
-            parent = open_windows_anchored_directory(os.path.dirname(destination_path))
-            try:
+            with _open_destination_parent(
+                root, destination_root, destination_path, preconditions, token
+            ) as parent:
                 source_parent = open_windows_anchored_directory(os.path.dirname(source_path))
                 try:
                     source = source_parent.open_file(
@@ -70,14 +95,24 @@ def commit_windows_staged_upload(
                             raise FileContentChangedError(
                                 "The staged file changed. Upload it again."
                             )
+                        if preconditions is not None:
+                            preconditions.validate_source(
+                                source_path, identity, source_parent.identity
+                            )
                         os.fsync(source)
-                        raise_if_cancelled(token)
+                        token.raise_if_cancelled()
                         require_descriptor_content(
                             source,
                             expected_size=expected_size,
                             expected_sha256=expected_sha256,
                             cancellation=token,
+                            deadline=preconditions.deadline if preconditions is not None else None,
                         )
+                        if preconditions is not None:
+                            preconditions.validate_destination_root(root.identity, token)
+                            preconditions.validate_destination_parent(
+                                os.path.dirname(destination_path), parent.identity, token
+                            )
                         copy_required = False
                         try:
                             parent.publish_file_descriptor(
@@ -100,6 +135,11 @@ def commit_windows_staged_upload(
                                 source,
                                 expected_size=expected_size,
                                 expected_sha256=expected_sha256,
+                                deadline=(
+                                    preconditions.publication_verification_deadline
+                                    if preconditions is not None
+                                    else None
+                                ),
                             )
                             receipt = FileCommitReceipt(
                                 os.path.abspath(destination_root),
@@ -119,9 +159,14 @@ def commit_windows_staged_upload(
                                 token,
                                 storage_manager,
                                 expected_sha256,
+                                preconditions=preconditions,
                             )
                             published = True
                             mark_windows_file_descriptor_for_deletion(source)
+                        if preconditions is not None:
+                            preconditions.validate_destination_parent(
+                                os.path.dirname(destination_path), parent.identity, None
+                            )
                     finally:
                         close_windows_path_resources(
                             [], leaf_file_descriptor=source, primary_exception=sys.exception()
@@ -129,8 +174,6 @@ def commit_windows_staged_upload(
                     source_parent.flush()
                 finally:
                     source_parent.close()
-            finally:
-                parent.close()
         finally:
             root.close()
     except HANDLED_RUNTIME_EXCEPTIONS as exception:
@@ -151,7 +194,10 @@ def _copy_publish(
     token: CancellationTokenProtocol,
     storage_manager: StorageManagerProtocol,
     expected_sha256: str,
+    *,
+    preconditions: FileCommitPreconditions | None = None,
 ) -> FileCommitReceipt:
+    deadline = preconditions.deadline if preconditions is not None else None
     identity = FileIdentity.from_stat(os.fstat(source))
     if not identity.is_regular_file or identity.size != expected_size:
         raise FileContentChangedError("The staged file changed. Upload it again.")
@@ -161,22 +207,23 @@ def _copy_publish(
         operation="file_explorer.upload.commit_copy",
         details={"size_bytes": expected_size},
     )
-    handle: io.BufferedRandom | None = None
-    temporary_path: str | None = None
-    descriptor = -1
-    published = False
-    try:
-        handle, temporary_path = create_secure_temp_binary_handle(
+    with manage_upload_copy_resources(reservation, delete_by_handle=True) as resources:
+        resources.handle, resources.temporary_path = create_secure_temp_binary_handle(
             directory=os.path.dirname(destination),
             prefix=".soai-upload-",
             suffix=".partial",
             directory_authority=parent,
             delete_access=True,
         )
-        descriptor = handle.fileno()
+        resources.descriptor = resources.handle.fileno()
+        if preconditions is not None and preconditions.destination_parent is not None:
+            preconditions.record_copy_identity(
+                FileIdentity.from_stat(os.fstat(resources.descriptor)),
+                relative_name=os.path.basename(resources.temporary_path),
+            )
         content = write_chunks_to_descriptor(
-            descriptor,
-            iter_snapshot_chunks(source, identity, token, None),
+            resources.descriptor,
+            iter_snapshot_chunks(source, identity, token, deadline),
             on_chunk_write_scope=lambda byte_count: claim_reserved_write(
                 reservation, size_bytes=byte_count
             ),
@@ -184,22 +231,32 @@ def _copy_publish(
             expected_size=expected_size,
             expected_sha256=expected_sha256,
         )
-        flush_and_fsync_file(handle)
-        raise_if_cancelled(token)
+        flush_and_fsync_file(resources.handle)
+        if preconditions is not None:
+            if preconditions.destination_parent is None:
+                preconditions.record_copy_identity(
+                    FileIdentity.from_stat(os.fstat(resources.descriptor))
+                )
+            preconditions.validate_destination_parent(
+                os.path.dirname(destination), parent.identity, token
+            )
+        token.raise_if_cancelled()
+        if deadline is not None and deadline.expired():
+            raise TimeoutError("Owned upload publication exceeded its deadline.")
         try:
-            parent.publish_file_descriptor(descriptor, os.path.basename(destination))
+            parent.publish_file_descriptor(resources.descriptor, os.path.basename(destination))
         except FileExistsError as exception:
             raise destination_exists_error(exception) from exception
-        published = True
-        temporary_path = None
-        written = FileIdentity.from_stat(os.fstat(descriptor))
-        closing_handle = handle
-        handle = None
-        descriptor = -1
+        resources.published = True
+        resources.temporary_path = None
+        written = FileIdentity.from_stat(os.fstat(resources.descriptor))
+        closing_handle = resources.handle
+        resources.handle = None
+        resources.descriptor = -1
         closing_handle.close()
         parent.flush()
-        descriptor = parent.open_file(os.path.basename(destination))
-        final_identity = FileIdentity.from_stat(os.fstat(descriptor))
+        resources.descriptor = parent.open_file(os.path.basename(destination))
+        final_identity = FileIdentity.from_stat(os.fstat(resources.descriptor))
         if (written.device, written.inode, written.size) != (
             final_identity.device,
             final_identity.inode,
@@ -207,9 +264,14 @@ def _copy_publish(
         ):
             raise FilePublicationUncertainError("The published file changed during commit.")
         final_identity = require_descriptor_content(
-            descriptor,
+            resources.descriptor,
             expected_size=expected_size,
             expected_sha256=content.sha256_hex,
+            deadline=(
+                preconditions.publication_verification_deadline
+                if preconditions is not None
+                else None
+            ),
         )
         return FileCommitReceipt(
             os.path.abspath(root),
@@ -218,21 +280,3 @@ def _copy_publish(
             final_identity,
             content.sha256_hex,
         )
-    except HANDLED_RUNTIME_EXCEPTIONS as exception:
-        raise_publication_failure(exception, published=published)
-    finally:
-        try:
-            if handle is None and descriptor >= 0:
-                close_windows_path_resources(
-                    [], leaf_file_descriptor=descriptor, primary_exception=sys.exception()
-                )
-        except HANDLED_RUNTIME_EXCEPTIONS as exception:
-            raise_publication_failure(exception, published=published)
-        finally:
-            settle_upload_copy_resources(
-                handle,
-                reservation,
-                published=published,
-                temporary_path=temporary_path,
-                delete_by_handle=True,
-            )

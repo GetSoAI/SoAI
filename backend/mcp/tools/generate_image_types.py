@@ -6,7 +6,23 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-__all__ = ("ImageGenerationDeadline", "ImageGenerationRequest", "ImageGenerationResult")
+__all__ = (
+    "ImageGenerationArguments",
+    "ImageGenerationDeadline",
+    "ImageGenerationRequest",
+    "ImageGenerationResult",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ImageGenerationArguments:
+    prompt: str
+    negative_prompt: str | None
+    width: int | None
+    height: int | None
+    steps: int | None
+    cfg_scale: float | None
+    seed: int | None
 
 
 @dataclass(frozen=True, slots=True)

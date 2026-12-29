@@ -14,6 +14,7 @@ from core.metrics.keyspace_paths_mcp_server import (
     MCP_SERVER_COUNTER_TOOLS_CALLS_SUCCEEDED,
 )
 from core.types.json_value import coerce_json_dict, is_json_value
+from mcp.protocol.connection_failures import build_unanswered_request_error
 from mcp.protocol.types import MCPJSONRPCError, MCPServerStatus
 from mcp.registry.internal_protocols import MCPRegistryManagerProtocol
 from mcp.registry.tool_name_candidates import build_registry_unknown_tool_error
@@ -58,7 +59,7 @@ async def try_route_to_remote_server_tool(
     )
     if result is None:
         manager.metrics_manager.increment_counter(*MCP_SERVER_COUNTER_TOOLS_CALLS_FAILED)
-        raise MCPJSONRPCError(-32603, f"No response from server {potential_server_id}")
+        raise build_unanswered_request_error(connection)
     if not is_json_value(result):
         raise StateError("Remote tool response must be JSON-compatible.")
     result_dict = coerce_json_dict(result)

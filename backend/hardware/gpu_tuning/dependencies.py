@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -72,6 +73,7 @@ class HardwareGpuTuningServiceDependencies:
     native_control_recovery: NativeControlRecovery
     control_operation_state: GPUControlOperationState
     adl_runtime: AdlRuntime | None = None
+    remember_until_restart: Callable[[str, str], str] | None = None
 
     def __post_init__(self) -> None:
         require_dependencies(

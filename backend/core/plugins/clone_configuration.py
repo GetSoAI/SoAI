@@ -3,11 +3,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import socket
+from collections.abc import Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, TypeGuard
 
 from core.errors.exceptions import ValidationError
+from core.errors.payload import ErrorPublicPayload
+from core.errors.public_projection import apply_public_error_payload
 from core.types.json import JSONDict, JSONValue
+from core.validation.integers import coerce_positive_exact_int_or_none
 
 if TYPE_CHECKING:
     from typing import Literal
@@ -16,7 +20,11 @@ if TYPE_CHECKING:
 
     type CloneFieldType = Literal["path", "port", "string"]
 
-__all__ = ("validate_clone_configuration_inputs",)
+__all__ = (
+    "suggest_clone_ports",
+    "require_distinct_clone_ports",
+    "validate_clone_configuration_inputs",
+)
 
 _FIELD_TYPES = frozenset({"path", "port", "string"})
 
@@ -71,3 +79,63 @@ def validate_clone_configuration_inputs(
             )
         _validate_override(field_name, override_field_type, value)
     return tuple(validated_fields)
+
+
+def _required_ports(clonable_fields: Sequence[JSONDict]) -> Iterator[tuple[str, str]]:
+    for field in clonable_fields:
+        if field.get("field_type") != "port" or field.get("required") is not True:
+            continue
+        name = field.get("name")
+        display_name = field.get("display_name")
+        if not isinstance(name, str) or not isinstance(display_name, str):
+            raise ValidationError("Clone field metadata is malformed.")
+        yield name, display_name
+
+
+def suggest_clone_ports(
+    clonable_fields: Sequence[JSONDict], source_config: Mapping[str, JSONValue]
+) -> list[JSONDict]:
+    ports = [
+        (name, coerce_positive_exact_int_or_none(source_config.get(name)))
+        for name, _display_name in _required_ports(clonable_fields)
+    ]
+    excluded = {port for _, port in ports}
+    suggestions: list[JSONDict] = []
+    for name, source in ports:
+        for _attempt in range(8):
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as candidate:
+                candidate.bind(("127.0.0.1", 0))
+                port = int(candidate.getsockname()[1])
+            if port not in excluded:
+                excluded.add(port)
+                suggestions.append({"name": name, "source": source, "suggested": port})
+                break
+        else:
+            raise ValidationError("Could not select a distinct port for the clone.")
+    return suggestions
+
+
+def require_distinct_clone_ports(
+    clonable_fields: Sequence[JSONDict],
+    clone_values: Mapping[str, JSONValue],
+    source_config: Mapping[str, JSONValue],
+) -> None:
+    for name, display_name in _required_ports(clonable_fields):
+        clone_port = coerce_positive_exact_int_or_none(clone_values.get(name))
+        source_port = coerce_positive_exact_int_or_none(source_config.get(name))
+        if clone_port is not None and clone_port <= 65535 and clone_port != source_port:
+            continue
+        error = ValidationError(f"Clone field '{name}' must not reuse the active source port.")
+        apply_public_error_payload(
+            error,
+            ErrorPublicPayload(
+                code="clone_port_inherited",
+                message=(
+                    f"Choose a different {display_name} for the clone. The active source "
+                    "plugin requires its configured port, so the clone cannot inherit it."
+                ),
+                details={"reason": "clone_port_inherited", "field": name},
+                http_status=422,
+            ),
+        )
+        raise error

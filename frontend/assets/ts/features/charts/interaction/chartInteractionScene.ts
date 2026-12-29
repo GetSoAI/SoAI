@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { ChartOptions, CrosshairState, Dataset, OhlcValues, PointerState } from '@features/charts/chartTypes.ts';
-import type { CanvasLayers, OhlcData, PanState, RedrawRequest, Scale, VisibleRange, XAxisDragState, YAxisDragState } from '@features/charts/component/chartComponentTypes.ts';
-import type { ChartEventDetail } from '@features/charts/component/effects.ts';
+import type { CanvasLayers, OhlcData, PanState, RedrawRequest, Scale, VisibleRange, XAxisDragState, YAxisDragState, ChartEventDetail } from '@features/charts/component/chartComponentTypes.ts';
 import type { ChartDimensions, RenderGeometry } from '@features/charts/rendering/renderingModels.ts';
 import type { WheelPayload } from '@features/charts/types.ts';
 import type { TimeViewportState } from '@features/charts/viewport/timeViewport.ts';

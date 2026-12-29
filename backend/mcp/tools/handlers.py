@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from functools import partial
 
 from core.types.json import JSONDict, JSONValue
 from mcp.shared.exception_boundary import build_jsonrpc_error_from_mcp_error
@@ -18,6 +19,7 @@ from mcp.tools.automation_tools import (
 )
 from mcp.tools.browser_handler_registration import build_browser_utility_tool_handlers
 from mcp.tools.calculator import tool_calculator
+from mcp.tools.convert_file import tool_convert_file
 from mcp.tools.datetime_tools import tool_datetime_current
 from mcp.tools.encoding import tool_base64
 from mcp.tools.error import MCPToolError, guarded_tool_call
@@ -35,6 +37,7 @@ from mcp.tools.hardware_control import tool_hardware_control
 from mcp.tools.hardware_snapshot import tool_hardware_snapshot
 from mcp.tools.hashing import tool_hash
 from mcp.tools.http_request import tool_http_request
+from mcp.tools.image_operations import execute_image_operation
 from mcp.tools.internal_protocols import MCPUtilityToolsProtocol
 from mcp.tools.mcp_resource_tools import (
     tool_mcp_resource_read,
@@ -62,6 +65,7 @@ from mcp.tools.read_video import tool_read_video
 from mcp.tools.rss import tool_rss_read
 from mcp.tools.shell import tool_shell
 from mcp.tools.shell_output_tools import tool_shell_output_read, tool_shell_output_search
+from mcp.tools.shell_wait import tool_shell_wait
 from mcp.tools.shell_write_stdin import tool_shell_write_stdin
 from mcp.tools.skill_materialize import tool_skill_materialize
 from mcp.tools.skill_read import tool_skill_read
@@ -74,6 +78,7 @@ from mcp.tools.subagent_tools import (
 )
 from mcp.tools.text_stats import tool_text_stats
 from mcp.tools.todo_write_tools import tool_todo_write
+from mcp.tools.tool_search import tool_search
 from mcp.tools.unit_conversion import tool_unit_convert
 from mcp.tools.utility_definitions import (
     build_internal_utility_tool_definitions,
@@ -179,6 +184,12 @@ def _build_utility_tool_handlers(
         "unit_convert": build_handler("unit_convert", bind_tool(tool_unit_convert)),
         "message_parse": build_handler("message_parse", bind_tool(tool_message_parse)),
         "generate_image": build_handler("generate_image", bind_tool(tool_generate_image)),
+        "edit_image": build_handler(
+            "edit_image", bind_tool(partial(execute_image_operation, tool_name="edit_image"))
+        ),
+        "upscale_image": build_handler(
+            "upscale_image", bind_tool(partial(execute_image_operation, tool_name="upscale_image"))
+        ),
         "shell": build_handler("shell", bind_tool(tool_shell)),
         "shell_output_read": build_handler(
             "shell_output_read",
@@ -189,6 +200,7 @@ def _build_utility_tool_handlers(
             bind_tool(tool_shell_output_search),
         ),
         "shell_write_stdin": build_handler("shell_write_stdin", bind_tool(tool_shell_write_stdin)),
+        "shell_wait": build_handler("shell_wait", bind_tool(tool_shell_wait)),
         "read_file": build_handler("read_file", bind_tool(tool_read_file)),
         "read_image": build_handler("read_image", bind_tool(tool_read_image)),
         "read_video": build_handler("read_video", bind_tool(tool_read_video)),
@@ -222,6 +234,8 @@ def _build_utility_tool_handlers(
         ),
     }
     if include_internal:
+        handlers["convert_file"] = build_handler("convert_file", bind_tool(tool_convert_file))
+        handlers["tool_search"] = build_handler("tool_search", bind_tool(tool_search))
         handlers["skill_read"] = build_handler("skill_read", bind_tool(tool_skill_read))
         handlers["skill_materialize"] = build_handler(
             "skill_materialize", bind_tool(tool_skill_materialize)

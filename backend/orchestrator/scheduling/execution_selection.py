@@ -206,7 +206,6 @@ class SchedulerActionExecutionSelection:
                 actions_to_execute.append(action)
                 committed_plugins.add(plugin)
                 committed_plugins.add(victim)
-                needs_followup = True
         if (fairness_active and actions_to_execute and waiting_plugins) or needs_followup:
             self._schedule_followup()
         return actions_to_execute

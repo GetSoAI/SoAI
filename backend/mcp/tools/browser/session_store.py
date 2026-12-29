@@ -32,6 +32,7 @@ from mcp.tools.browser.session_store_shutdown import (
     shutdown,
 )
 from mcp.tools.browser.types import BrowserSessionState
+from mcp.tools.session_owner import normalize_tool_session_owner
 
 if TYPE_CHECKING:
     from core.runtime.protocols import RuntimeFlagsViewProtocol
@@ -98,10 +99,7 @@ class BrowserSessionStore:
         )
 
     def current_owner_key(self) -> str:
-        value = self._active_client_context.get()
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-        return "default"
+        return normalize_tool_session_owner(self._active_client_context.get())
 
     async def prune(self) -> None:
         await prune(self)

@@ -1,49 +1,41 @@
 /* SoAI - Archived conversations modal action contract [frontend/assets/ts/pages/chat/controllers/modals/archivedconversations/actions.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { peopleThreadId } from '@core/chat/conversationIdentifier.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { isString } from '@core/typeGuards.ts';
+import { hasOwn, isString } from '@core/typeGuards.ts';
 import { requireConversationId } from '@features/chat/public.ts';
-import type { ArchivedConversationAction } from '@pages/chat/controllers/modals/archivedconversations/types.ts';
 
-const ARCHIVED_CONVERSATION_ACTIONS: readonly ArchivedConversationAction[] = ['archive:batch-delete', 'archive:batch-unarchive', 'archive:delete', 'archive:enter-select-mode', 'archive:exit-select-mode', 'archive:favorite', 'archive:open', 'archive:open-color-picker', 'archive:rename-cancel', 'archive:rename-save', 'archive:rename-start', 'archive:select', 'archive:select-color', 'archive:unarchive'];
-
-const ARCHIVED_ROW_ACTIONS: readonly ArchivedConversationAction[] = ['archive:delete', 'archive:favorite', 'archive:open', 'archive:open-color-picker', 'archive:rename-cancel', 'archive:rename-save', 'archive:rename-start', 'archive:select', 'archive:select-color', 'archive:unarchive'];
-
-type ArchivedConversationDeleteAction = Extract<ArchivedConversationAction, 'archive:delete' | 'archive:batch-delete'>;
-
-type ArchivedConversationDeleteConfirmation = {
-    title: () => string;
-    message: (count: number) => string;
+const ACTION_SCOPE = {
+    'archive:batch-delete': 'toolbar',
+    'archive:batch-unarchive': 'toolbar',
+    'archive:enter-select-mode': 'toolbar',
+    'archive:exit-select-mode': 'toolbar',
+    'archive:delete': 'row',
+    'archive:favorite': 'row',
+    'archive:open': 'row',
+    'archive:open-color-picker': 'row',
+    'archive:rename-cancel': 'row',
+    'archive:rename-save': 'row',
+    'archive:rename-start': 'row',
+    'archive:select': 'row',
+    'archive:select-color': 'row',
+    'archive:unarchive': 'row'
 };
 
-const ARCHIVED_CONVERSATION_DELETE_CONFIRMATION_MAP: Record<ArchivedConversationDeleteAction, ArchivedConversationDeleteConfirmation> = Object.freeze({
-    'archive:delete': {
-        title: () => i18n.t('chat.conversation.deleteTitle'),
-        message: () => i18n.t('chat.conversation.deleteConfirm')
-    },
-    'archive:batch-delete': {
-        title: () => i18n.t('chat.toolbar.batchDeleteTitle'),
-        message: (count: number) => i18n.t('chat.toolbar.batchDeleteConfirm', { count })
-    }
-});
+export type ArchivedConversationActionId = keyof typeof ACTION_SCOPE;
 
-export type ArchivedConversationActionId = ArchivedConversationAction;
+const isArchivedConversationActionId = (value: string | undefined): value is ArchivedConversationActionId => isString(value) && hasOwn(ACTION_SCOPE, value);
 
-export const isArchivedConversationActionId = (value: string | undefined): value is ArchivedConversationActionId => {
-    return isString(value) && ARCHIVED_CONVERSATION_ACTIONS.some((action) => action === value);
-};
-
-const isArchivedConversationAction = isArchivedConversationActionId;
-
-const requireArchivedConversationActionId = (action: ArchivedConversationAction, value: string | null | undefined): string => {
-    if (!ARCHIVED_ROW_ACTIONS.some((rowAction) => rowAction === action)) {
+const requireArchivedConversationTarget = (action: ArchivedConversationActionId, value: string | null | undefined): string => {
+    if (ACTION_SCOPE[action] === 'toolbar') {
         return '';
     }
+    if (value && peopleThreadId(value)) return value;
     return requireConversationId(value, 'Archived conversation action');
 };
 
-const resolveArchivedConversationActionErrorMessage = (action: ArchivedConversationAction): string => {
+const resolveArchivedConversationActionErrorMessage = (action: ArchivedConversationActionId): string => {
     if (action === 'archive:batch-unarchive' || action === 'archive:unarchive') {
         return i18n.t('chat.archive.errors.unarchiveFailed');
     }
@@ -65,13 +57,4 @@ const resolveArchivedConversationActionErrorMessage = (action: ArchivedConversat
     return i18n.t('chat.archive.errors.loadFailed');
 };
 
-const resolveArchivedConversationDeleteConfirmation = (action: ArchivedConversationDeleteAction, count: number): { message: string; title: string } => {
-    const confirmation = ARCHIVED_CONVERSATION_DELETE_CONFIRMATION_MAP[action];
-    const normalizedCount = count <= 1 ? 1 : count;
-    return {
-        title: confirmation.title(),
-        message: confirmation.message(normalizedCount)
-    };
-};
-
-export { isArchivedConversationAction, requireArchivedConversationActionId, resolveArchivedConversationActionErrorMessage, resolveArchivedConversationDeleteConfirmation };
+export { isArchivedConversationActionId, requireArchivedConversationTarget, resolveArchivedConversationActionErrorMessage };

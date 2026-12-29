@@ -1,6 +1,12 @@
 /* SoAI - Frontend core Translation declarations for `chat` namespace section 04 [frontend/assets/ts/core/i18n/translationkeys/chat__section04.generated.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { ChatSidebarTranslationKey } from '@core/i18n/translationkeys/chat/sidebar.generated.ts';
+import type { ChatSketchTranslationKey } from '@core/i18n/translationkeys/chat/sketch.generated.ts';
+import type { ChatStatusTranslationKey } from '@core/i18n/translationkeys/chat/status.generated.ts';
+import type { ChatStreamComparisonModelsUnavailableTranslationKey } from '@core/i18n/translationkeys/chat/stream__comparisonModelsUnavailable.generated.ts';
+import type { ChatStreamComparisonModelUnavailableTranslationKey } from '@core/i18n/translationkeys/chat/stream__comparisonModelUnavailable.generated.ts';
+import type { ChatStreamErrorCodeTranslationKey } from '@core/i18n/translationkeys/chat/stream__error_code.generated.ts';
 import type { ChatStreamErrorsTranslationKey } from '@core/i18n/translationkeys/chat/stream__errors.generated.ts';
 import type { ChatStreamFailedToGetResponseTranslationKey } from '@core/i18n/translationkeys/chat/stream__failedToGetResponse.generated.ts';
 import type { ChatStreamModelUnavailableTranslationKey } from '@core/i18n/translationkeys/chat/stream__modelUnavailable.generated.ts';
@@ -22,4 +28,4 @@ import type { ChatVoiceCallModalTranslationKey } from '@core/i18n/translationkey
 import type { ChatWaitForUserTranslationKey } from '@core/i18n/translationkeys/chat/waitForUser.generated.ts';
 import type { ChatWeatherTranslationKey } from '@core/i18n/translationkeys/chat/weather.generated.ts';
 
-export type ChatSection04TranslationKey = ChatStreamErrorsTranslationKey | ChatStreamFailedToGetResponseTranslationKey | ChatStreamModelUnavailableTranslationKey | ChatStreamNoModelSelectedTranslationKey | ChatStreamPreviewTranslationKey | ChatStreamStatusMessagesTranslationKey | ChatSuggestionsTranslationKey | ChatSyncTranslationKey | ChatThinkingTranslationKey | ChatTimeTranslationKey | ChatTokenCounterTranslationKey | ChatToolActivityTranslationKey | ChatToolApprovalTranslationKey | ChatToolbarTranslationKey | ChatToolCallOutputModalTranslationKey | ChatUploadTranslationKey | ChatVoiceCallTranslationKey | ChatVoiceCallModalTranslationKey | ChatWaitForUserTranslationKey | ChatWeatherTranslationKey;
+export type ChatSection04TranslationKey = ChatSidebarTranslationKey | ChatSketchTranslationKey | ChatStatusTranslationKey | ChatStreamComparisonModelsUnavailableTranslationKey | ChatStreamComparisonModelUnavailableTranslationKey | ChatStreamErrorCodeTranslationKey | ChatStreamErrorsTranslationKey | ChatStreamFailedToGetResponseTranslationKey | ChatStreamModelUnavailableTranslationKey | ChatStreamNoModelSelectedTranslationKey | ChatStreamPreviewTranslationKey | ChatStreamStatusMessagesTranslationKey | ChatSuggestionsTranslationKey | ChatSyncTranslationKey | ChatThinkingTranslationKey | ChatTimeTranslationKey | ChatTokenCounterTranslationKey | ChatToolActivityTranslationKey | ChatToolApprovalTranslationKey | ChatToolbarTranslationKey | ChatToolCallOutputModalTranslationKey | ChatUploadTranslationKey | ChatVoiceCallTranslationKey | ChatVoiceCallModalTranslationKey | ChatWaitForUserTranslationKey | ChatWeatherTranslationKey;

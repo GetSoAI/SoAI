@@ -9,6 +9,7 @@ import logging
 from core.concurrency.lock_registry import TTLAsyncLockRegistry, TTLAsyncLockRegistryDependencies
 from core.concurrency.protocols import QueueGetNowaitProtocol
 from core.concurrency.task_groups import cancel_and_await
+from core.errors.error_types import ErrorType
 from core.logging.rate_limited_logger import RateLimitedLogger
 from core.logging.trace import get_logger
 from core.runtime.soai_identifiers import build_soai_id, safe_or_hashed_segment
@@ -21,6 +22,7 @@ from orchestrator.scheduling.dispatch_shutdown import finalize_plugin_queue_shut
 from orchestrator.scheduling.dispatching_dependencies import (
     SchedulerDispatchingDependencies,
 )
+from orchestrator.scheduling.image_materialization_handoff import schedule_image_materialization
 from orchestrator.scheduling.plugin_queue_dispatcher import (
     PluginQueueDispatcherDependencies,
     PluginQueueDispatcherLoop,
@@ -86,8 +88,16 @@ class SchedulerDispatching:
     async def finish_global_purge(self) -> None:
         await self._purge_state.finish_global_purge()
 
-    async def begin_plugin_purge(self, plugin_name: str, *, reason: str) -> None:
-        await self._purge_state.begin_plugin_purge(plugin_name, reason=reason)
+    async def begin_plugin_purge(
+        self,
+        plugin_name: str,
+        *,
+        reason: str,
+        error_type: ErrorType = ErrorType.SERVER_ERROR,
+    ) -> None:
+        await self._purge_state.begin_plugin_purge(
+            plugin_name, reason=reason, error_type=error_type
+        )
 
     async def finish_plugin_purge(self, plugin_name: str) -> None:
         await self._purge_state.finish_plugin_purge(plugin_name)
@@ -98,12 +108,19 @@ class SchedulerDispatching:
             plugin_queue_dispatchers=self._plugin_queue_dispatchers,
         )
 
-    async def cancel_and_drain_plugin_queue(self, plugin_name: str, *, reason: str) -> None:
+    async def cancel_and_drain_plugin_queue(
+        self,
+        plugin_name: str,
+        *,
+        reason: str,
+        error_type: ErrorType = ErrorType.SERVER_ERROR,
+    ) -> None:
         await dispatching_purge.cancel_and_drain_plugin_queue(
             dispatcher_lock=self._dispatcher_lock,
             plugin_queue_dispatchers=self._plugin_queue_dispatchers,
             plugin_name=plugin_name,
             reason=reason,
+            error_type=error_type,
             drain_plugin_queue=self._deps.capacity.drain_plugin_queue,
             outcomes=self._deps.outcomes,
         )
@@ -125,6 +142,14 @@ class SchedulerDispatching:
             pending_key=pending_key,
             plugin_name=plugin_name,
             model_info=model_info,
+        )
+
+    async def schedule_image_materialization(self, task: Task) -> None:
+        await schedule_image_materialization(
+            self._deps,
+            task,
+            owner_admission_locks=self._owner_admission_locks,
+            purge_state=self._purge_state,
         )
 
     async def dispatch_task_to_plugin_queue(self, task: Task, plugin_name: str) -> None:
@@ -197,11 +222,13 @@ class SchedulerDispatching:
         plugin_name: str,
         queue: QueueGetNowaitProtocol[Task] | None,
         active_tasks: list[Task],
+        dispatcher: asyncio.Task[None],
     ) -> None:
         await finalize_plugin_queue_shutdown(
             plugin_name=plugin_name,
             queue=queue,
             active_tasks=active_tasks,
+            dispatcher=dispatcher,
             deps=self._deps,
             snapshot_purge_state=self._snapshot_purge_state,
             plugin_queue_dispatchers=self._plugin_queue_dispatchers,

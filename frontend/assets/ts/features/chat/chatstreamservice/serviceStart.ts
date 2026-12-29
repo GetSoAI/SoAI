@@ -64,6 +64,7 @@ const startChatStreamSession = async (inputArguments: StartChatStreamSessionArgu
             throw new Error(`Chat stream already active for conversation ${identity.convId}`);
         }
         activeSession.active = false;
+        inputArguments.runtime.activityChanged?.();
         activeSession.abortController.abort();
         inputArguments.ownerDispatch.unregisterConversation(identity.convId, activeSession.requestId);
         inputArguments.notificationQueue.clearRequest(identity.convId, activeSession.requestId);
@@ -103,6 +104,7 @@ const startChatStreamSession = async (inputArguments: StartChatStreamSessionArgu
         onFirstServerEvent: options.onFirstServerEvent
     });
     inputArguments.sessions.set(identity.convId, session);
+    inputArguments.runtime.activityChanged?.();
     session.promise = runStreamSession(
         session,
         options.requestBody,

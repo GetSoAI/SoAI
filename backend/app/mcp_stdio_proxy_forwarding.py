@@ -15,10 +15,12 @@ from app.mcp_stdio_proxy_config import McpProxyConfig
 from app.mcp_stdio_proxy_http import post_json
 from core.errors.exceptions import StateError, ValidationError
 from core.mcp.jsonrpc_messages import classify_jsonrpc_message
+from core.mcp.jsonrpc_responses import build_error_response
 from core.mcp.mcp_2025_11_25 import MCP_PROTOCOL_VERSION_HEADER, MCP_SESSION_ID_HEADER
 from core.mcp.protocol_versions import validate_protocol_version
-from core.serialization.json import serialize_json_compact_stable_strict
-from core.serialization.json_parsing import parse_json_value
+from core.mcp.tool_call_arguments import parse_mcp_json_body
+from core.serialization.json_decimal_serialization import serialize_json_preserving_decimal_tokens
+from core.serialization.json_parsing import StrictJSONDuplicateKeyError, parse_json_value
 from core.streaming.sse_events import iter_sse_events
 from core.types.json import is_json_dict
 from core.validation.record_fields import require_json_object
@@ -105,9 +107,11 @@ async def _handle_inbound_message(
             raise StateError("Upstream MCP notification was not accepted.")
         return
     if response.status_code != 200:
-        raise StateError("Upstream MCP request failed.")
+        raise StateError(f"Upstream MCP request failed (HTTP {response.status_code}).")
     parsed_response = require_json_object(
-        parse_json_value(response.text, field="Upstream MCP response"),
+        parse_json_value(
+            response.text, field="Upstream MCP response", preserve_decimal_tokens=True
+        ),
         label="Upstream MCP response",
         build_error=StateError,
         invalid_message="Upstream MCP response is not a JSON object.",
@@ -120,7 +124,7 @@ async def _handle_inbound_message(
         state.protocol_version = _resolve_response_protocol_version(dict(parsed_response))
     await put_stdout_line(
         stdout_queue,
-        serialize_json_compact_stable_strict(dict(parsed_response)),
+        serialize_json_preserving_decimal_tokens(dict(parsed_response)),
     )
     if is_initialize:
         state.session_ready.set()
@@ -158,8 +162,20 @@ async def stdin_loop(
         stripped = line.strip()
         if not stripped:
             continue
+        try:
+            parsed = parse_mcp_json_body(stripped, field="NDJSON input")
+        except ValidationError as exception:
+            if not isinstance(exception.__cause__, StrictJSONDuplicateKeyError):
+                raise
+            await put_stdout_line(
+                stdout_queue,
+                serialize_json_preserving_decimal_tokens(
+                    build_error_response(None, -32700, "Invalid JSON body.")
+                ),
+            )
+            continue
         payload = require_json_object(
-            parse_json_value(stripped, field="NDJSON input"),
+            parsed,
             label="NDJSON input",
             build_error=ValidationError,
             invalid_message="NDJSON input must contain JSON objects.",
@@ -198,17 +214,19 @@ async def sse_loop(
     }
     async with client.stream("GET", config.endpoint, headers=headers) as response:
         if response.status_code != 200:
-            raise StateError("Upstream MCP SSE stream failed.")
+            raise StateError(f"Upstream MCP SSE stream failed (HTTP {response.status_code}).")
         async for event in iter_sse_events(response.aiter_lines()):
             if event.event != "message":
                 continue
             parsed_event = require_json_object(
-                parse_json_value(event.data, field="Upstream MCP SSE message"),
+                parse_json_value(
+                    event.data, field="Upstream MCP SSE message", preserve_decimal_tokens=True
+                ),
                 label="Upstream MCP SSE message",
                 build_error=StateError,
                 invalid_message="Upstream MCP SSE message is not a JSON object.",
             )
             await put_stdout_line(
                 stdout_queue,
-                serialize_json_compact_stable_strict(dict(parsed_event)),
+                serialize_json_preserving_decimal_tokens(dict(parsed_event)),
             )

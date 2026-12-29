@@ -69,7 +69,7 @@ const renderAudioRecordingPreviewShell = (context: ChatUIManagerContext): Truste
             <span dir="auto" class="file-name voice-recording-preview-title"></span>
             <span class="file-status voice-recording-preview-status"><span class="loading-spinner voice-recording-preview-spinner u-hidden" aria-hidden="true"></span><span class="voice-recording-preview-status-text"></span></span>
         </div>
-        <button type="button" class="remove-file-btn voice-recording-preview-cancel" data-action="${uiAttr(CHAT_ACTIONS.CANCEL_RECORDING)}" aria-label="${uiAttr(actionLabel)}" data-tooltip="${uiAttr(actionLabel)}">${actionIcon}</button>
+        <button type="button" class="ui-round-button ui-round-button--delete remove-file-btn voice-recording-preview-cancel" data-action="${uiAttr(CHAT_ACTIONS.CANCEL_RECORDING)}" aria-label="${uiAttr(actionLabel)}" data-tooltip="${uiAttr(actionLabel)}">${actionIcon}</button>
     </div>`;
 };
 
@@ -86,7 +86,6 @@ const updateAudioRecordingPreview = (context: ChatUIManagerContext, snapshot: Au
         return;
     }
     if (snapshot.state === 'idle' && !snapshot.errorText && snapshot.presentation === 'default') {
-        context.dependencies.updateHTML(preview, '');
         setElementVisibility(context, 'voiceRecordingPreview', false);
         return;
     }

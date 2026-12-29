@@ -20,6 +20,7 @@ from database.repositories.files.rag_chunks import (
     get_rag_chunks_for_document_cleanup_query,
     get_rag_chunks_for_document_page_query,
     get_rag_chunks_for_document_query,
+    get_rag_completed_chunk_count_query,
     get_rag_counts_for_conversation_query,
 )
 from database.repositories.files.rag_config import (
@@ -60,6 +61,7 @@ __all__ = (
     "get_rag_collection_metadata",
     "get_rag_config",
     "get_rag_counts_for_conversation",
+    "get_rag_completed_chunk_count",
     "get_rag_counts_for_conversation_with_active_links",
     "get_rag_document_by_id",
     "get_rag_documents_for_conversation",
@@ -252,6 +254,10 @@ async def get_rag_chunks_for_conversation_page(
         after_chunk_index=after_chunk_index,
         limit=limit,
     )
+
+
+async def get_rag_completed_chunk_count(self: DatabaseFilesRagProtocol, conv_id: str) -> int:
+    return await self.core.reader.execute_read(get_rag_completed_chunk_count_query, conv_id)
 
 
 async def get_rag_counts_for_conversation(

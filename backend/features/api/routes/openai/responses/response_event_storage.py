@@ -36,6 +36,7 @@ class ResponseStorageTarget:
     created_at: int
     is_background: bool
     stream_enabled: bool
+    previous_response_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +66,7 @@ def normalize_stored_response_event(
         model=target.model,
         created_at=target.created_at,
         public_error=public_error,
+        previous_response_id=target.previous_response_id,
     )
     response_created_at = coerce_response_created_at(
         response_json.get("created_at"),

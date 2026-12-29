@@ -7,6 +7,7 @@ import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from core.chat.execution_identity import execution_owns_request
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import ConflictError
@@ -51,6 +52,7 @@ class ChatStreamCancellationAcceptance:
     request_id: str
     status: Literal["cancellation_requested", "already_terminal", "superseded"]
     forced_input_created: bool = False
+    terminal_status: str | None = None
 
 
 async def accept_chat_stream_cancellation(
@@ -61,65 +63,85 @@ async def accept_chat_stream_cancellation(
     conv_id: str,
     request_id: str,
     force_pending_steers: bool,
-    allow_unregistered_target: bool = False,
     reason: str = CANCELLATION_REASON,
+    agent_turn_id: str | None = None,
 ) -> ChatStreamCancellationAcceptance:
     registry = api_dependencies.chat_stream_registry
     async with registry.lifecycle_lock(user_id=user_id, conv_id=conv_id):
         snapshot = await registry.snapshot(user_id=user_id, conv_id=conv_id)
         runtime = snapshot.runtime
+        if (
+            runtime is not None
+            and agent_turn_id is not None
+            and runtime.agent_turn_id != agent_turn_id
+        ):
+            return ChatStreamCancellationAcceptance(conv_id, request_id, "superseded")
         reservation = snapshot.reservation
         pending_intent = snapshot.cancellation_intent
-        if pending_intent is not None and pending_intent.request_id != request_id:
+        execution_request_id = request_id
+        if reservation is not None:
+            if not execution_owns_request(reservation.request_id, request_id):
+                return ChatStreamCancellationAcceptance(conv_id, request_id, "superseded")
+            execution_request_id = reservation.request_id
+        if pending_intent is not None and pending_intent.request_id != execution_request_id:
             return ChatStreamCancellationAcceptance(conv_id, request_id, "superseded")
-        if runtime is not None and not execution_owns_runtime(request_id, runtime):
+        owns_runtime = runtime is not None and execution_owns_runtime(request_id, runtime)
+        if runtime is not None and not execution_owns_runtime(execution_request_id, runtime):
             return ChatStreamCancellationAcceptance(conv_id, request_id, "superseded")
-        if runtime is None and reservation is not None and reservation.request_id != request_id:
-            return ChatStreamCancellationAcceptance(conv_id, request_id, "superseded")
-        allow_unpersisted_target = (
-            runtime is not None or reservation is not None or allow_unregistered_target
+        allow_unpersisted_target = owns_runtime or (
+            agent_turn_id is None and reservation is not None and request_id == execution_request_id
         )
-        shell_sessions = api_dependencies.mcp_server.snapshot_openai_shell_sessions(
-            user_id=user_id,
-            conv_id=conv_id,
-        )
-        automation_run_ids = tuple(
-            await api_dependencies.database_automation_runs.list_active_run_ids_for_conversation(
-                user_id,
-                conv_id=conv_id,
-            ),
-        )
+        automation_run_ids: tuple[str, ...] = ()
+        if runtime is not None or reservation is not None or agent_turn_id is not None:
+            automation_run_ids = tuple(
+                await api_dependencies.database_automation_runs.list_active_run_ids_for_conversation(
+                    user_id,
+                    conv_id=conv_id,
+                ),
+            )
         try:
             persisted = await asyncio.wait_for(
                 api_dependencies.database_stream_cancellations.accept(
                     conv_id=conv_id,
                     user_id=user_id,
-                    request_id=request_id,
+                    request_id=execution_request_id if allow_unpersisted_target else request_id,
                     force_pending_steers=force_pending_steers,
                     allow_unpersisted_target=allow_unpersisted_target,
+                    agent_turn_id=agent_turn_id,
                 ),
                 timeout=LOCAL_IO_TIMEOUT_SEC,
             )
         except ConflictError:
             return ChatStreamCancellationAcceptance(conv_id, request_id, "superseded")
+        persisted_target = persisted.get("request_id")
+        if isinstance(persisted_target, str):
+            execution_request_id = persisted_target
         status_value = persisted.get("status")
         if status_value == "already_terminal":
             await registry.clear_cancellation_intent_if_same(
                 user_id=user_id,
                 conv_id=conv_id,
-                request_id=request_id,
+                request_id=execution_request_id,
             )
-            return ChatStreamCancellationAcceptance(conv_id, request_id, "already_terminal")
+            terminal_status = persisted.get("terminal_status")
+            return ChatStreamCancellationAcceptance(
+                conv_id,
+                request_id,
+                "already_terminal",
+                terminal_status=terminal_status if isinstance(terminal_status, str) else None,
+            )
         forced_input_created = persisted.get("forced_input_created") is True
         cancellation_code = (
             STEER_INTERRUPTED_ERROR_TYPE if forced_input_created else USER_STOPPED_CANCELLATION_CODE
         )
         terminal_reason = STEER_CANCELLATION_REASON if forced_input_created else reason
-        if persisted.get("terminal_completed") is not True:
+        if persisted.get("terminal_completed") is not True and (
+            runtime is not None or reservation is not None or agent_turn_id is None
+        ):
             intent = ChatStreamCancellationIntent(
                 user_id=user_id,
                 conv_id=conv_id,
-                request_id=request_id,
+                request_id=execution_request_id,
                 force_pending_steers=bool(
                     persisted.get("force_pending_steers", force_pending_steers)
                 ),
@@ -146,7 +168,8 @@ async def accept_chat_stream_cancellation(
                     operation=OPERATION_SCHEDULE_INPUT_PUBLICATION,
                     details={"conv_id": conv_id, "request_id": request_id},
                 )
-        if runtime is not None and execution_owns_runtime(request_id, runtime):
+        runtime_cancellation_scheduled = False
+        if runtime is not None:
             cancellation_claimed = await claim_conversation_stream_runtime_cancellation(
                 runtime,
                 terminal_reason,
@@ -159,9 +182,9 @@ async def accept_chat_stream_cancellation(
                         context=context,
                         runtime=runtime,
                         automation_run_ids=automation_run_ids,
-                        shell_sessions=shell_sessions,
                         reason=reason,
                     )
+                    runtime_cancellation_scheduled = True
                 except HANDLED_RUNTIME_EXCEPTIONS as exception:
                     log_exception(
                         get_logger(LOGGER_NAME),
@@ -173,17 +196,23 @@ async def accept_chat_stream_cancellation(
                         operation=OPERATION_SCHEDULE_RUNTIME,
                         details={"conv_id": conv_id, "request_id": request_id},
                     )
-        else:
+        agent_scope_ids = persisted.get("agent_cancellation_ids")
+        agent_cancellation_ids = (
+            tuple(value for value in agent_scope_ids if isinstance(value, str))
+            if isinstance(agent_scope_ids, list)
+            else ()
+        )
+        if not runtime_cancellation_scheduled and (automation_run_ids or agent_cancellation_ids):
             try:
                 await schedule_captured_cancellation_cleanup(
                     api_dependencies=api_dependencies,
                     context=context,
                     user_id=user_id,
                     conv_id=conv_id,
-                    request_id=request_id,
+                    request_id=execution_request_id,
                     automation_run_ids=automation_run_ids,
-                    shell_sessions=shell_sessions,
                     reason=reason,
+                    agent_cancellation_ids=agent_cancellation_ids,
                 )
             except HANDLED_RUNTIME_EXCEPTIONS as exception:
                 log_exception(

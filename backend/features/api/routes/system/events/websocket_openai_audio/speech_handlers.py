@@ -194,6 +194,7 @@ async def handle_openai_audio_speech_start(
         run_openai_audio_speech_stream(
             run_id=run_id,
             runtime=runtime,
+            media_type=prepared.media_type,
             connection=connection,
             reply_queue=reply_queue,
             stream_dependencies=stream_dependencies,
@@ -220,16 +221,17 @@ async def handle_openai_audio_speech_start(
         )
         return
     runtime.runner_task = runner_task
-    enqueue_event_or_warn(
-        enqueue_warning_tracker,
-        connection.queue,
-        build_openai_audio_speech_started(
-            run_id=run_id,
-            task_id=task.task_id,
-            media_type=prepared.media_type,
-        ),
-        "OpenAI audio speech started",
-    )
+    if prepared.media_type != "audio/opus":
+        enqueue_event_or_warn(
+            enqueue_warning_tracker,
+            connection.queue,
+            build_openai_audio_speech_started(
+                run_id=run_id,
+                task_id=task.task_id,
+                media_type=prepared.media_type,
+            ),
+            "OpenAI audio speech started",
+        )
 
 
 async def handle_openai_audio_speech_cancel(

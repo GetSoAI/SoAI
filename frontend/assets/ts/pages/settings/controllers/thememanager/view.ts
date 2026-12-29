@@ -6,11 +6,12 @@ import { renderSection } from '@core/settings/settingsMarkup.ts';
 import { renderSecondaryThemeSubgroups } from '@pages/settings/controllers/thememanager/adapters.ts';
 import { renderAppearanceSubgroup, renderCodeBlocksSubgroup } from '@pages/settings/controllers/thememanager/appearanceWidget.ts';
 import { renderEffectsSubgroup } from '@pages/settings/controllers/thememanager/effectsWidget.ts';
+import { renderStyleSubgroup } from '@pages/settings/controllers/thememanager/styleWidget.ts';
 import type { ThemeViewContext } from '@pages/settings/controllers/thememanager/contracts.ts';
 import { renderSolidBackgroundSubgroup, renderWallpaperSubgroup } from '@pages/settings/controllers/thememanager/wallpaperWidget.ts';
 
 const renderThemeSection = (context: ThemeViewContext): string => {
-    const subgroups = [renderAppearanceSubgroup(context), renderEffectsSubgroup(context)];
+    const subgroups = [renderStyleSubgroup(), renderAppearanceSubgroup(context), renderEffectsSubgroup(context)];
     if (context.canManageWallpaper) {
         subgroups.push(renderWallpaperSubgroup(context));
     } else if (context.canManageSolidBackground) {

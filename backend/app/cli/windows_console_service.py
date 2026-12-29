@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from core.di.validation import require_dependencies
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_handled_exception
+from core.errors.exceptions import StateError
 from core.logging.protocols import LoggerProtocol
 from core.system.subprocess_platform import windows_isolated_process_creationflags
 
@@ -67,7 +68,7 @@ class WindowsConsoleService:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         signal.signal(WINDOWS_SIGBREAK, signal.SIG_IGN)
 
-    def register_ctrl_handler(self, handler: Callable[[], None]) -> None:
+    def register_ctrl_handler(self, handler: Callable[[], None], *, required: bool = False) -> None:
         if sys.platform != "win32":
             return
 
@@ -85,6 +86,10 @@ class WindowsConsoleService:
             if not set_console_ctrl_handler(callback, True):
                 raise ctypes.WinError()
         except (AttributeError, TypeError, ValueError, OSError) as exception:
+            if required:
+                raise StateError(
+                    "Windows management signal handling could not be registered."
+                ) from exception
             coerced = coerce_to_soai_error(exception, operation=OPERATION_REGISTER_CTRL_HANDLER)
             log_handled_exception(
                 self._logger,
@@ -96,7 +101,7 @@ class WindowsConsoleService:
             return
         self._ctrl_handler_reference = callback
 
-    def release_ctrl_handler(self) -> None:
+    def release_ctrl_handler(self, *, required: bool = False) -> None:
         if sys.platform != "win32":
             return
         callback = self._ctrl_handler_reference
@@ -108,6 +113,10 @@ class WindowsConsoleService:
             if not set_console_ctrl_handler(callback, False):
                 raise ctypes.WinError()
         except (AttributeError, TypeError, ValueError, OSError) as exception:
+            if required:
+                raise StateError(
+                    "Windows management signal handling could not be released."
+                ) from exception
             coerced = coerce_to_soai_error(exception, operation=OPERATION_RELEASE_CTRL_HANDLER)
             log_handled_exception(
                 self._logger,

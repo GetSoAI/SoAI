@@ -26,6 +26,17 @@ const isClearActivationCurrent = (runtime: ChatConversationActionsControllerRunt
     return runtime.concurrencyScope.isConversationActivationSnapshotLive(activation) && runtime.state.getCurrentConversationId() === null;
 };
 
+const hideOutgoingConversation = async (runtime: ChatConversationActionsControllerRuntime, activation: ConversationActivationSnapshot, destinationId: string | null): Promise<void> => {
+    runtime.pendingConversationExit = { activation, destinationId };
+    runtime.uiManager.beginConversationTransition(activation.sequence);
+    await runtime.uiManager.setConversationTransitionContentPhase(activation.sequence, 'hidden', activation.signal);
+    if (!activation.signal.aborted) await runtime.host.navigation.leaveRecipient?.(activation.signal);
+};
+
+const releasePendingConversationExit = (runtime: ChatConversationActionsControllerRuntime, activation: ConversationActivationSnapshot): void => {
+    if (runtime.pendingConversationExit?.activation === activation) runtime.pendingConversationExit = null;
+};
+
 const finishConversationPresentation = async (runtime: ChatConversationActionsControllerRuntime, conversationId: string, activation: ConversationActivationSnapshot, options: ConversationOperationOptions, isVisualActivation: boolean): Promise<void> => {
     if (options.syncRoute !== false) {
         await runtime.host.navigation.replaceConversationRoute(conversationId, { signal: activation.signal });
@@ -33,6 +44,8 @@ const finishConversationPresentation = async (runtime: ChatConversationActionsCo
     }
     if (isVisualActivation) {
         await renderActivatedConversationWindow(runtime);
+        if (!isConversationActivationCurrent(runtime, conversationId, activation)) return;
+        await runtime.uiManager.setConversationTransitionContentPhase(activation.sequence, 'ready', activation.signal);
         if (!isConversationActivationCurrent(runtime, conversationId, activation)) return;
         await runtime.host.view.refreshConversationListAndHeader();
         if (!isConversationActivationCurrent(runtime, conversationId, activation)) return;
@@ -47,16 +60,19 @@ const activateConversationById = async (runtime: ChatConversationActionsControll
     if (!runtime.state.hasConversation(conversationId)) throw new Error(`Conversation not found: ${conversationId}`);
     const isVisualActivation = options.refreshUi !== false;
     const previousConversationId = runtime.state.getCurrentConversationId();
-    let transitionActive = isVisualActivation;
     let draftTransfer: ComposerDraftTransfer | null = null;
-    if (transitionActive) runtime.uiManager.beginConversationTransition(activation.sequence);
     try {
+        if (isVisualActivation) {
+            await hideOutgoingConversation(runtime, activation, conversationId);
+            if (!runtime.concurrencyScope.isConversationActivationSnapshotLive(activation) || !runtime.state.hasConversation(conversationId)) return;
+            releasePendingConversationExit(runtime, activation);
+        }
         cancelConversationRenameState(runtime.host, runtime.state);
         commitConversationSwitchOperation(createOperationDependencies(runtime), conversationId);
         const shouldHydrate = prepareSelectedConversationHydrationState(runtime, conversationId, isVisualActivation, options.knownEmpty !== true);
         draftTransfer = runtime.getComposerDraftManager()?.beginComposerTransfer(conversationId, { mode: options.transferMode ?? 'restore', signal: activation.signal, knownEmpty: options.knownEmpty === true }) ?? null;
         if (!isConversationActivationCurrent(runtime, conversationId, activation)) return;
-        if (isVisualActivation) {
+        if (isVisualActivation && shouldHydrate) {
             runtime.host.view.invalidateChatMarkup('current');
             await runtime.host.view.renderCurrentConversation();
             if (!isConversationActivationCurrent(runtime, conversationId, activation)) return;
@@ -65,21 +81,18 @@ const activateConversationById = async (runtime: ChatConversationActionsControll
         }
         const hydrationResult = shouldHydrate ? await hydrateSelectedConversationAfterActivation(runtime, conversationId, activation) : 'ready';
         if (hydrationResult === 'cancelled' || !isConversationActivationCurrent(runtime, conversationId, activation)) return;
-        if (!shouldHydrate) runtime.state.setSelectedConversationHydrationState({ conversationId, status: 'idle' });
         await completeDraftTransfer(draftTransfer);
         draftTransfer = null;
         if (!isConversationActivationCurrent(runtime, conversationId, activation)) return;
+        runtime.state.setSelectedConversationHydrationState({ conversationId, status: hydrationResult === 'ready' ? 'idle' : 'error' });
         await finishConversationPresentation(runtime, conversationId, activation, options, isVisualActivation);
         if (!isConversationActivationCurrent(runtime, conversationId, activation)) return;
         if (hydrationResult === 'ready' && shouldHydrate) schedulePostHydrationConversationPreparation(runtime, conversationId, activation);
         runtime.chatStreamingController.refreshCurrentConversationActivityClock();
-        if (transitionActive) {
-            transitionActive = false;
-            runtime.uiManager.completeConversationTransition(activation.sequence);
-        }
     } finally {
+        releasePendingConversationExit(runtime, activation);
         draftTransfer?.cancel();
-        if (transitionActive) runtime.uiManager.completeConversationTransition(activation.sequence);
+        if (isVisualActivation) runtime.uiManager.completeConversationTransition(activation.sequence);
         releasePreviousConversationTranscript(runtime, previousConversationId);
     }
 };
@@ -87,32 +100,42 @@ const activateConversationById = async (runtime: ChatConversationActionsControll
 const clearConversationSelection = async (runtime: ChatConversationActionsControllerRuntime, options: ConversationOperationOptions = {}): Promise<void> => {
     const activation = runtime.concurrencyScope.beginConversationActivation();
     const isVisualActivation = options.refreshUi !== false;
-    let transitionActive = isVisualActivation;
-    if (transitionActive) runtime.uiManager.beginConversationTransition(activation.sequence);
     const previousConversationId = runtime.state.getCurrentConversationId();
     let draftTransfer: ComposerDraftTransfer | null = null;
     try {
+        if (isVisualActivation) {
+            await hideOutgoingConversation(runtime, activation, null);
+            if (!runtime.concurrencyScope.isConversationActivationSnapshotLive(activation)) return;
+            releasePendingConversationExit(runtime, activation);
+        }
         cancelConversationRenameState(runtime.host, runtime.state);
         commitConversationClearOperation(createOperationDependencies(runtime));
         draftTransfer = runtime.getComposerDraftManager()?.beginComposerTransfer(null, { mode: 'restore', signal: activation.signal }) ?? null;
         await completeDraftTransfer(draftTransfer);
         if (!isClearActivationCurrent(runtime, activation)) return;
-        if (options.syncRoute !== false) {
+        if (options.presentRecipient) {
+            await awaitConversationLoadingVisualCommit(runtime, null, activation);
+            if (!isClearActivationCurrent(runtime, activation)) return;
+            await options.presentRecipient(activation.signal);
+            if (!isClearActivationCurrent(runtime, activation)) return;
+        } else if (options.syncRoute !== false) {
             await runtime.host.navigation.replaceConversationRoute(null, { signal: activation.signal });
             if (!isClearActivationCurrent(runtime, activation)) return;
         }
         if (isVisualActivation) {
             runtime.host.view.invalidateChatMarkup('current');
-            await runtime.host.view.refreshConversationsUI();
+            if (!options.presentRecipient) await runtime.host.view.refreshConversationsUI();
             if (!isClearActivationCurrent(runtime, activation)) return;
-        }
-        if (transitionActive) {
-            transitionActive = false;
-            runtime.uiManager.completeConversationTransition(activation.sequence);
+            await runtime.uiManager.setConversationTransitionContentPhase(activation.sequence, 'ready', activation.signal);
+            if (options.presentRecipient && isClearActivationCurrent(runtime, activation)) {
+                await runtime.host.view.refreshConversationListAndHeader();
+                if (isClearActivationCurrent(runtime, activation)) runtime.host.view.applyInputActionVisibility();
+            }
         }
     } finally {
+        releasePendingConversationExit(runtime, activation);
         draftTransfer?.cancel();
-        if (transitionActive) runtime.uiManager.completeConversationTransition(activation.sequence);
+        if (isVisualActivation) runtime.uiManager.completeConversationTransition(activation.sequence);
         releasePreviousConversationTranscript(runtime, previousConversationId);
     }
 };
@@ -121,7 +144,10 @@ const createConversation = async (runtime: ChatConversationActionsControllerRunt
     const activation = activationSnapshot ?? runtime.concurrencyScope.beginConversationActivation();
     let conversation: Conversation | null;
     try {
+        const permission = runtime.host.navigation.canLeaveRecipient?.();
+        if (permission && (!(await permission) || !runtime.concurrencyScope.isConversationActivationSnapshotLive(activation))) return null;
         conversation = await runtime.conversationManager.createNewConversation();
+        if (options.prepareNew && runtime.concurrencyScope.isConversationActivationSnapshotLive(activation)) await options.prepareNew(conversation);
     } catch (error) {
         if (isAbortError(error) || !runtime.concurrencyScope.isConversationActivationSnapshotLive(activation)) return null;
         throw error;
@@ -133,14 +159,13 @@ const createConversation = async (runtime: ChatConversationActionsControllerRunt
 };
 
 const switchConversationById = (runtime: ChatConversationActionsControllerRuntime, conversationId: string): void => {
-    if (!runtime.state.hasConversation(conversationId) || isConversationActivationRedundant(runtime, conversationId)) return;
-    const activation = runtime.concurrencyScope.beginConversationActivation();
-    const activationPromise = activateConversationById(runtime, conversationId, {}, activation);
+    const recipient = conversationId.startsWith('people:') ? runtime.host.navigation.openRecipient?.(conversationId) : undefined;
+    if (!recipient && (!runtime.state.hasConversation(conversationId) || isConversationActivationRedundant(runtime, conversationId))) return;
+    const activation = recipient ? runtime.concurrencyScope.captureConversationActivationSnapshot() : runtime.concurrencyScope.beginConversationActivation();
+    const activationPromise = recipient ?? activateConversationById(runtime, conversationId, {}, activation);
     enqueueOperation(runtime, CONVERSATION_SWITCH_OPERATION_ID, {
         scope: 'chat:switchConversation',
-        task: async () => {
-            await activationPromise;
-        },
+        task: () => activationPromise,
         logMessage: 'Conversation switch failed',
         errorMessage: i18n.t('chat.conversation.switchFailed'),
         shouldNotifyError: () => runtime.concurrencyScope.isConversationActivationSnapshotLive(activation)
@@ -163,10 +188,10 @@ const openConversationEnsuringLoaded = (runtime: ChatConversationActionsControll
     });
 };
 
-const openOrCreateNewConversation = async (runtime: ChatConversationActionsControllerRuntime): Promise<string | null> => {
+const openOrCreateNewConversation = async (runtime: ChatConversationActionsControllerRuntime, options: ConversationOperationOptions): Promise<string | null> => {
     const reusableConversationId = resolveReusableNewConversationId(runtime.state.getConversations(), i18n.t('chat.conversation.newTitle'));
-    if (reusableConversationId === null) return (await createConversation(runtime, { transferMode: 'restore' }))?.id ?? null;
-    await activateConversationById(runtime, reusableConversationId, { transferMode: 'restore' });
+    if (reusableConversationId === null) return (await createConversation(runtime, options))?.id ?? null;
+    await activateConversationById(runtime, reusableConversationId, options);
     return reusableConversationId;
 };
 
@@ -177,7 +202,7 @@ const handleNewConversationClick = (runtime: ChatConversationActionsControllerRu
         scope: 'chat:createConversation',
         task: async () => {
             try {
-                const conversationId = await openOrCreateNewConversation(runtime);
+                const conversationId = await openOrCreateNewConversation(runtime, { transferMode: 'restore' });
                 if (conversationId !== null) await runtime.host.view.revealConversationInList(conversationId);
             } finally {
                 clearLoading?.();
@@ -189,4 +214,4 @@ const handleNewConversationClick = (runtime: ChatConversationActionsControllerRu
     collapseSidebarIfNarrowViewport(createOperationDependencies(runtime));
 };
 
-export { activateConversationById, clearConversationSelection, createConversation, handleNewConversationClick, openConversationEnsuringLoaded, switchConversationById };
+export { activateConversationById, clearConversationSelection, createConversation, handleNewConversationClick, openConversationEnsuringLoaded, openOrCreateNewConversation, switchConversationById };

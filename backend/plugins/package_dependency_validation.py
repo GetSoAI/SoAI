@@ -14,7 +14,7 @@ from packaging.requirements import InvalidRequirement, Requirement
 from core.errors.exceptions import SecurityError
 from plugins.environments.baseline import read_plugin_worker_baseline_package_names
 
-__all__ = ("ensure_declared_package_dependencies",)
+__all__ = ("ensure_declared_package_dependencies", "ensure_managed_package_dependencies")
 
 
 def _normalize_package_name(value: str) -> str:
@@ -23,10 +23,10 @@ def _normalize_package_name(value: str) -> str:
 
 
 def _declared_package_import_aliases(distribution_name: str) -> tuple[str, ...]:
-    if distribution_name == "pyyaml":
-        return ("yaml",)
     if distribution_name == "piper_tts":
         return ("piper",)
+    if distribution_name == "pyyaml":
+        return ("yaml",)
     return ()
 
 
@@ -84,8 +84,12 @@ def _distribution_import_roots(distribution_name: str) -> frozenset[str]:
 
 
 @lru_cache(maxsize=1024)
-def _resolve_declared_package_import_roots(packages: tuple[str, ...]) -> frozenset[str]:
-    declared_distribution_names: set[str] = set(_baseline_distribution_names())
+def _resolve_declared_package_import_roots(
+    packages: tuple[str, ...], *, include_worker_baseline: bool = True
+) -> frozenset[str]:
+    declared_distribution_names: set[str] = (
+        set(_baseline_distribution_names()) if include_worker_baseline else set()
+    )
     declared_import_roots: set[str] = set()
     for package_spec in packages:
         candidate = str(package_spec or "").strip()
@@ -115,16 +119,38 @@ def ensure_declared_package_dependencies(
     tree: ast.Module,
     packages: list[str],
 ) -> None:
-    declared_import_roots = _resolve_declared_package_import_roots(tuple(packages))
+    declared_import_roots = _resolve_declared_package_import_roots(tuple(packages)) | {"plugin_sdk"}
+    _ensure_import_roots(plugin_name, tree, declared_import_roots, "PACKAGE_DEPENDENCIES")
+
+
+def ensure_managed_package_dependencies(
+    plugin_name: str,
+    tree: ast.Module,
+    packages: tuple[str, ...],
+    local_roots: frozenset[str],
+) -> None:
+    if "plugin_sdk" in _collect_import_roots(tree):
+        raise SecurityError("Managed Python runtimes cannot import the host plugin SDK.")
+    declared_import_roots = _resolve_declared_package_import_roots(
+        packages, include_worker_baseline=False
+    ) | frozenset(_normalize_package_name(root) for root in local_roots)
+    _ensure_import_roots(plugin_name, tree, declared_import_roots, "managed runtime requirements")
+
+
+def _ensure_import_roots(
+    plugin_name: str,
+    tree: ast.Module,
+    declared_import_roots: frozenset[str],
+    declaration: str,
+) -> None:
     undeclared_imports = sorted(
         _normalize_package_name(import_root)
         for import_root in _collect_import_roots(tree)
         if not _is_stdlib_import_root(import_root)
-        and import_root != "plugin_sdk"
         and _normalize_package_name(import_root) not in declared_import_roots
     )
     if undeclared_imports:
         raise SecurityError(
-            f"Plugin '{plugin_name}' imports third-party modules without matching PACKAGE_DEPENDENCIES: "
+            f"Plugin '{plugin_name}' imports third-party modules without matching {declaration}: "
             + ", ".join(undeclared_imports),
         )

@@ -8,7 +8,12 @@ from typing import TYPE_CHECKING
 from core.errors.exceptions import ValidationError
 from core.openai.message_fields import OPENAI_MESSAGE_FIELDS_REQUEST
 from core.openai.message_payload_access import get_openai_payload_message_dicts
+from core.openai.reasoning_text import normalize_request_reasoning_fields
 from core.openai.request_field_validation import select_first_field_name
+from core.tool_calls.chronology import (
+    resolve_explicit_call_chronology,
+    resolve_optional_thinking_duration_before_ms,
+)
 
 if TYPE_CHECKING:
     from core.logging.protocols import LoggerProtocol
@@ -28,12 +33,33 @@ def sanitize_openai_tool_call_payload(
     logger: LoggerProtocol | None,
     trace_id: str | None,
 ) -> JSONDict:
-    extra_call_keys = [key for key in call if key not in {"id", "type", "function"}]
+    extra_call_keys = [
+        key
+        for key in call
+        if key
+        not in {
+            "id",
+            "type",
+            "function",
+            "sequence_index",
+            "content_index_before",
+            "thinking_index_before",
+            "thinking_duration_before_ms",
+        }
+    ]
     if extra_call_keys:
         field = select_first_field_name(list(extra_call_keys))
         raise ValidationError(
             f"Unsupported field: '{field}'.",
             details={"param": f"messages[{message_index}].tool_calls[{call_index}].{field}"},
+            trace_id=trace_id,
+        )
+    chronology = resolve_explicit_call_chronology(call)
+    resolve_optional_thinking_duration_before_ms(call)
+    if "thinking_duration_before_ms" in call and chronology is None:
+        raise ValidationError(
+            "Tool call thinking duration requires complete chronology fields.",
+            details={"param": f"messages[{message_index}].tool_calls[{call_index}]"},
             trace_id=trace_id,
         )
     call_id = call.get("id")
@@ -129,7 +155,8 @@ def sanitize_openai_request_messages(
     if messages is None:
         return payload
     sanitized_messages: list[JSONDict] = []
-    for index, message in enumerate(messages):
+    for index, raw_message in enumerate(messages):
+        message = normalize_request_reasoning_fields(raw_message)
         extra_message_keys = [key for key in message if key not in OPENAI_MESSAGE_FIELDS_REQUEST]
         if extra_message_keys:
             field = select_first_field_name(list(extra_message_keys))

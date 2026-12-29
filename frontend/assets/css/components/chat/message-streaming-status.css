@@ -2,24 +2,12 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    @keyframes chat-streaming-status-previous-text-fade {
+    @keyframes chat-streaming-status-text-fade-out {
         0% {
-            opacity: 1;
+            opacity: var(--status-outgoing-opacity);
         }
         100% {
             opacity: 0;
-        }
-    }
-
-    @keyframes chat-streaming-status-text-shimmer {
-        0% {
-            background-position: 140% 50%;
-        }
-        66.666% {
-            background-position: -140% 50%;
-        }
-        100% {
-            background-position: -140% 50%;
         }
     }
 
@@ -37,6 +25,7 @@
     }
 
     :where(.chat-container) .message-streaming-status {
+        font-variant-numeric: tabular-nums;
         min-width: 0;
         flex: 1 1 0;
         max-width: min(36rem, calc(78 * var(--ui-viewport-width-unit)));
@@ -71,6 +60,9 @@
     }
 
     :where(.chat-container) .message-streaming-status-label.inline-activity-preview-text .message-streaming-status-label-text {
+        --chat-stream-status-text-swap-duration: var(--duration-400);
+        --status-outgoing-opacity: 1;
+        --status-outgoing-width: 100%;
         min-width: 0;
         flex: 0 1 auto;
         display: inline-flex;
@@ -88,7 +80,8 @@
     :where(.chat-container) .message-streaming-status-label.inline-activity-preview-text .message-streaming-status-label-text-body {
         display: block;
         max-width: 100%;
-        overflow: hidden;
+        min-width: 0;
+        overflow: clip visible;
         text-overflow: ellipsis;
         white-space: nowrap;
         line-height: inherit;
@@ -102,25 +95,31 @@
     }
 
     :where(.chat-container) .message-streaming-status-label.inline-activity-preview-text .message-streaming-status-label-text::before {
-        content: attr(data-stream-spinner-previous-text-value);
         position: absolute;
-        inset: 0;
-        padding-inline-start: inherit;
+        inset-block: 0;
+        inset-inline-start: 0;
+        width: var(--status-outgoing-width);
         pointer-events: none;
         display: inline-block;
         font: inherit;
         line-height: inherit;
         letter-spacing: inherit;
         white-space: inherit;
-        overflow: hidden;
+        overflow: clip visible;
         text-overflow: ellipsis;
+        content: attr(data-stream-spinner-previous-text-value);
+        padding-inline-start: inherit;
         color: inherit;
         opacity: 0;
         z-index: var(--z-above-sibling);
     }
 
-    :where(.chat-container) .message-streaming-status-label.inline-activity-preview-text .message-streaming-status-label-text.message-streaming-status-label-text-fading::before {
-        animation: chat-streaming-status-previous-text-fade var(--chat-stream-spinner-fade-duration) var(--ease-in-out) both;
+    :where(.chat-container) .message-streaming-status-label.inline-activity-preview-text .message-streaming-status-label-text[data-stream-spinner-previous-text-value]::before {
+        animation: chat-streaming-status-text-fade-out var(--chat-stream-status-text-swap-duration) var(--ease-in) both;
+    }
+
+    :where(.chat-container) .message-streaming-status-label.inline-activity-preview-text [data-stream-spinner-previous-text-value] > .message-streaming-status-label-text-body {
+        animation: ui-shimmer-text-enter var(--chat-stream-status-text-swap-duration) var(--ease-out) both;
     }
 
     :where(.chat-container) .message-streaming-spinner-indicator.message-streaming-status-label-text-fading {
@@ -136,7 +135,6 @@
     }
 
     :where(.chat-container) .message-streaming-status-label.inline-activity-preview-text .message-streaming-status-label-text::after {
-        content: attr(data-stream-spinner-text-value);
         position: absolute;
         inset: 0;
         pointer-events: none;
@@ -145,8 +143,9 @@
         line-height: inherit;
         letter-spacing: inherit;
         white-space: inherit;
-        overflow: hidden;
+        overflow: clip visible;
         text-overflow: ellipsis;
+        content: attr(data-stream-spinner-text-value);
         color: transparent;
         background-image: linear-gradient(100deg, transparent 0%, transparent 38%, color-mix(in srgb, var(--chat-streaming-status-shimmer-highlight) 55%, transparent) 47%, var(--chat-streaming-status-shimmer-highlight) 50%, color-mix(in srgb, var(--chat-streaming-status-shimmer-highlight) 55%, transparent) 53%, transparent 62%, transparent 100%);
         background-repeat: no-repeat;
@@ -156,7 +155,13 @@
         -webkit-text-fill-color: transparent;
         opacity: 1;
         z-index: calc(var(--z-above-sibling) + 1);
-        animation: chat-streaming-status-text-shimmer var(--duration-3000) var(--ease-linear) infinite;
+        animation: ui-shimmer-text-paint var(--duration-3000) var(--ease-linear) infinite;
+    }
+
+    :where(.chat-container) .message-streaming-status-label.inline-activity-preview-text .message-streaming-status-label-text[data-stream-spinner-previous-text-value]::after {
+        animation:
+            ui-shimmer-text-paint var(--duration-3000) var(--ease-linear) infinite,
+            ui-shimmer-text-enter var(--chat-stream-status-text-swap-duration) var(--ease-out) both;
     }
 
     :where(.chat-container) .message-running-activity-summary {
@@ -177,11 +182,31 @@
         padding-inline-end: 0;
         padding-block: 0;
         text-align: start;
-        transition: color var(--transition-fast);
+        font-variant-numeric: tabular-nums;
+        max-block-size: 1.25em;
+        transition:
+            color var(--transition-fast),
+            max-block-size var(--duration-350) var(--ease-emphasized),
+            opacity var(--duration-350) var(--ease-emphasized),
+            visibility var(--duration-350),
+            display var(--duration-350) allow-discrete;
     }
 
     :where(.chat-container) .message-running-activity-summary[data-running-activity-summary-visible='false'] {
         display: none;
+        visibility: hidden;
+        pointer-events: none;
+        opacity: 0;
+        max-block-size: 0;
+    }
+    :where(.chat-container) .message-running-activity-summary[data-running-activity-summary-visible='false'] .message-running-activity-summary-label::before {
+        content: attr(data-exit-text);
+    }
+    @starting-style {
+        :where(.chat-container) .message-running-activity-summary[data-running-activity-summary-visible='true'] {
+            opacity: 0;
+            max-block-size: 0;
+        }
     }
 
     :where(.chat-container) .message-running-activity-summary-text {
@@ -265,10 +290,12 @@
         }
 
         :where(.chat-container) .message-streaming-status-label.inline-activity-preview-text .message-streaming-status-label-text {
+            --chat-stream-status-text-swap-duration: 0ms;
             transition: none;
         }
 
-        :where(.chat-container) .message-streaming-status-label.inline-activity-preview-text .message-streaming-status-label-text.message-streaming-status-label-text-fading::before {
+        :where(.chat-container) [data-stream-spinner-previous-text-value] > .message-streaming-status-label-text-body,
+        :where(.chat-container) .message-streaming-status-label.inline-activity-preview-text .message-streaming-status-label-text[data-stream-spinner-previous-text-value]::before {
             animation: none;
         }
     }
@@ -278,6 +305,7 @@
         transition: none;
     }
 
+    :where(.chat-container) .message-actions[data-message-streaming='false'][data-stream-spinner-visible='true'] .message-streaming-status-label-text-body,
     :where(.chat-container) .message-actions[data-message-streaming='false'][data-stream-spinner-visible='true'] .message-streaming-status-label-text::before,
     :where(.chat-container) .message-actions[data-message-streaming='false'][data-stream-spinner-visible='true'] .message-streaming-status-label-text::after {
         animation-play-state: paused;
@@ -288,10 +316,7 @@
         display: none;
     }
 
-    :where(.chat-container) .message-actions[data-stream-spinner-visible='true'] .message-streaming-spinner-indicator {
-        display: inline-flex;
-    }
-
+    :where(.chat-container) .message-actions[data-stream-spinner-visible='true'] .message-streaming-spinner-indicator,
     :where(.chat-container) .message-actions[data-stream-spinner-visible='true'] .message-streaming-status {
         display: inline-flex;
     }

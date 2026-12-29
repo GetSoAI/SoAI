@@ -167,7 +167,6 @@ const createPluginsModalManagers = (dependencies: PluginsModalManagersDependenci
                 getBackendStatus: presentation.getBackendStatus,
                 getBackendVersion: presentation.getBackendVersion,
                 getPluginStatus: presentation.getPluginStatus,
-                handleBackendWebsiteLinkClick: presentation.handleBackendWebsiteLinkClick,
                 getStatusManager: (): StatusManager | null => foundation.statusManager,
                 subscribeModalLedUpdates: state.subscribeModalLedUpdates,
                 unsubscribeModalLedUpdates: state.unsubscribeModalLedUpdates,
@@ -177,6 +176,7 @@ const createPluginsModalManagers = (dependencies: PluginsModalManagersDependenci
             },
             operations: {
                 checkBackendUpdate: updates.checkBackendUpdate,
+                getBackendLicense: updates.getBackendLicense,
                 getBackendVariants: updates.getBackendVariants,
                 saveBackendVariantSelection: updates.saveBackendVariantSelection,
                 streams: foundation.streams,
@@ -193,6 +193,7 @@ const createPluginsModalManagers = (dependencies: PluginsModalManagersDependenci
     });
 
     const cloneManager = new CloneModalManager({
+        getClonePorts: foundation.api.plugins.getClonePorts,
         host: {
             owner: foundation.owner,
             view: {
@@ -221,14 +222,7 @@ const createPluginsModalManagers = (dependencies: PluginsModalManagersDependenci
                 startTaskAction: (endpoint, options) => operations.startTaskAction(endpoint, options),
                 streams: foundation.streams,
                 consumePluginProgressMeta: progress.consumePluginProgressMeta,
-                createOperationProgressReporter: (containerId, options) => {
-                    const reporterOptions = {
-                        ...(options.onCancel ? { onCancel: options.onCancel } : {}),
-                        ...(options.backgroundButtonId === undefined ? {} : { backgroundButtonId: options.backgroundButtonId })
-                    };
-                    const reporter = operations.createOperationProgressReporter(containerId, reporterOptions);
-                    return typeof reporter === 'object' && reporter !== null ? reporter : null;
-                }
+                createOperationProgressReporter: operations.createOperationProgressReporter
             }
         },
         classNames: backendClassNames,
@@ -260,4 +254,3 @@ const createPluginsModalManagers = (dependencies: PluginsModalManagersDependenci
     };
 };
 export { createPluginsModalManagers };
-export type { PluginsModalManagers, PluginsModalManagersDependencies };

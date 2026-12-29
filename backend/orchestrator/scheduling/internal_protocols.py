@@ -34,10 +34,17 @@ if TYPE_CHECKING:
 __all__ = (
     "DispatchRuntimeInvariantDependenciesProtocol",
     "MetricsProtocol",
+    "ModelDrainAdmissionProtocol",
     "PluginQueueDispatcherDependenciesProtocol",
     "PluginStateProtocol",
     "SchedulerCapacityProtocol",
 )
+
+
+class ModelDrainAdmissionProtocol(Protocol):
+    async def should_defer(
+        self, queue: OrchestratorQueueProtocol, plugin: str, task: Task
+    ) -> bool: ...
 
 
 class SchedulerCapacityProtocol(Protocol):
@@ -113,7 +120,9 @@ class PluginQueueDispatcherDependenciesProtocol(Protocol):
     @property
     def finalize_plugin_queue_shutdown(
         self,
-    ) -> Callable[[str, QueueGetNowaitProtocol[Task] | None, list[Task]], Awaitable[None]]: ...
+    ) -> Callable[
+        [str, QueueGetNowaitProtocol[Task] | None, list[Task], asyncio.Task[None]], Awaitable[None]
+    ]: ...
 
     @property
     def claim_plugin_queue_dispatcher_idle_exit(self) -> Callable[[str], Awaitable[bool]]: ...

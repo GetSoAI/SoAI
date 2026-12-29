@@ -10,12 +10,14 @@ import type { ChatConversationActionsControllerRuntime } from '@pages/chat/contr
 const resolveRenameDraftTitle = (conversation: Conversation): string => resolveConversationDisplayTitleFromConversation(conversation, i18n.t('chat.conversation.untitled'));
 
 const startConversationRenameById = async (runtime: ChatConversationActionsControllerRuntime, conversationId: string): Promise<void> => {
-    const conversation = runtime.state.getConversation(conversationId);
-    if (!conversation) {
+    const person = runtime.state.participantTitle?.(conversationId);
+    const conversation = person ? null : runtime.state.getConversation(conversationId);
+    if (!conversation && !person) {
         return;
     }
     await cancelConversationRename(runtime.host, runtime.state);
-    await startConversationRenameSession(runtime.host, runtime.state, 'sidebar', conversationId, resolveRenameDraftTitle(conversation));
+    if (person) await startConversationRenameSession(runtime.host, runtime.state, 'sidebar', person.key, person.title, person.save);
+    else if (conversation) await startConversationRenameSession(runtime.host, runtime.state, 'sidebar', conversationId, resolveRenameDraftTitle(conversation));
     const input = runtime.host.view.getConversationListTitleInputElement();
     if (input) {
         focusAndSelectInlineTextEditInput(input);
@@ -23,12 +25,14 @@ const startConversationRenameById = async (runtime: ChatConversationActionsContr
 };
 
 const startCurrentConversationTitleEdit = async (runtime: ChatConversationActionsControllerRuntime): Promise<void> => {
-    const conversation = runtime.host.view.getCurrentConversation();
-    if (!conversation) {
+    const person = runtime.state.participantTitle?.();
+    const conversation = person ? null : runtime.host.view.getCurrentConversation();
+    if (!conversation && !person) {
         return;
     }
     await cancelConversationRename(runtime.host, runtime.state);
-    await startConversationRenameSession(runtime.host, runtime.state, 'header', conversation.id, resolveRenameDraftTitle(conversation));
+    if (person) await startConversationRenameSession(runtime.host, runtime.state, 'header', person.key, person.title, person.save);
+    else if (conversation) await startConversationRenameSession(runtime.host, runtime.state, 'header', conversation.id, resolveRenameDraftTitle(conversation));
     const input = runtime.host.view.getConversationTitleInputElement();
     if (input) {
         focusAndSelectInlineTextEditInput(input);

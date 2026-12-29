@@ -16,7 +16,6 @@ interface WebuiSkillEndpoints {
     details(skillId: string, options?: RequestOptions): Promise<SkillDetails>;
     resource(skillId: string, path: string): Promise<BufferedApiResponse>;
     importSkill(file: File, uploadId: string): Promise<SkillImportReceipt>;
-    importReceipt(uploadId: string, options?: RequestOptions): Promise<SkillImportReceipt>;
     importBatch(file: File, uploadId: string): Promise<SkillBatchImportReceipt>;
     importBatchReceipt(uploadId: string, options?: RequestOptions): Promise<SkillBatchImportReceipt>;
     remove(skillId: string): Promise<{ removed: boolean; revision: number }>;
@@ -33,7 +32,6 @@ const createWebuiSkillEndpoints = (api: ApiClientContext): WebuiSkillEndpoints =
         details: async (skillId, options = {}) => decodeSkillDetails(await getJsonResponse(api, skillPath(skillId), options)),
         resource: async (skillId, path) => decodeBufferedFileResponse(await api.get(`/api/v1/webui/skills/${requireSkillId(skillId)}/resources`, { query: { path }, rawResponse: true, bufferRawResponse: true })),
         importSkill: async (file, uploadId) => decodeSkillImportReceipt(await requireJsonResponse(api.uploadFile('/api/v1/webui/skills/import', file, { 'upload_id': uploadId }), 'POST', `${libraryPath}/import`)),
-        importReceipt: async (uploadId, options = {}) => decodeSkillImportReceipt(await getJsonResponse(api, `${libraryPath}/imports/${api.encodePathSegment(uploadId)}`, options)),
         importBatch: async (file, uploadId) => decodeSkillBatchImportReceipt(await requireJsonResponse(api.uploadFile('/api/v1/webui/skills/import-batch', file, { 'upload_id': uploadId }), 'POST', `${libraryPath}/import-batch`)),
         importBatchReceipt: async (uploadId, options = {}) => decodeSkillBatchImportReceipt(await getJsonResponse(api, `${libraryPath}/import-batches/${api.encodePathSegment(uploadId)}`, options)),
         remove: async (skillId) => decodeSkillRemoval(await requireJsonResponse(api.delete(skillPath(skillId)), 'DELETE', skillPath(skillId))),

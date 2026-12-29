@@ -21,6 +21,8 @@ from core.files.temp_files import create_secure_temp_directory
 from core.filesystem.atomic_write_primitives import fsync_directory
 from core.filesystem.atomic_writes import atomic_write_text_content
 from core.filesystem.open_files import read_regular_file_no_symlink
+from core.plugins.builtin_names import builtin_plugin_names
+from core.plugins.file_suffixes import PLUGIN_FILE_SUFFIX
 from core.runtime.process_identity import SOAI_BACKEND_MAIN_SUBPATH
 
 __all__ = (
@@ -68,14 +70,6 @@ CORE_REQUIRED_UPDATE_PATHS = (
     "frontend/index.html",
     "frontend/detached.html",
     "frontend/assets/build/manifest.json",
-    "plugins/external.soaiplugin",
-    "plugins/ollama.soaiplugin",
-    "plugins/vllm.soaiplugin",
-    "plugins/llamacpp.soaiplugin",
-    "plugins/ctranslate2.soaiplugin",
-    "plugins/embedding.soaiplugin",
-    "plugins/whisper.soaiplugin",
-    "plugins/melotts.soaiplugin",
 )
 EXECUTABLE_UPDATE_FILES = (
     "install-soai-macos.command",
@@ -85,6 +79,7 @@ EXECUTABLE_UPDATE_FILES = (
     "install-soai-from-release.command",
     "install-soai-from-release.sh",
     "uninstall-soai-linux.sh",
+    "uninstall_soai_macos.command",
 )
 UPDATE_COMPONENT_IGNORE_PATTERNS = ("__pycache__", "*.pyc", "node_modules")
 
@@ -144,6 +139,7 @@ def required_update_paths(platform_id: str) -> tuple[str, ...]:
     elif platform_id in {"darwin-x64", "darwin-arm64"}:
         platform_paths = (
             "install-soai-macos.command",
+            "uninstall_soai_macos.command",
             "soai.sh",
             "soai.command",
             "install-soai-from-release.sh",
@@ -165,6 +161,7 @@ def required_update_paths(platform_id: str) -> tuple[str, ...]:
         raise ValueError(f"Unsupported update platform: {platform_id}")
     return (
         *CORE_REQUIRED_UPDATE_PATHS,
+        *(f"plugins/{name}{PLUGIN_FILE_SUFFIX}" for name in builtin_plugin_names()),
         *(packaged_filename(name) for name in MANAGED_DOCUMENT_ENTRIES),
         managed_config_default_path,
         managed_vendor_metadata_path,

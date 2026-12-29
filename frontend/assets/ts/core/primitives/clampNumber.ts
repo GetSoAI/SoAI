@@ -24,12 +24,8 @@ const clampInteger = (value: number, fallback: number, min: number | undefined, 
     return clampNumber(Math.round(normalized), minInteger, maxInteger);
 };
 
-const clampNonNegative = (value: number, fallback: number = 0): number => {
-    return clampFiniteNumber(value, fallback, 0, undefined);
-};
-
 const clampPercent = (value: number, fallback: number = 0): number => {
     return clampFiniteNumber(value, fallback, 0, 100);
 };
 
-export { clampFiniteNumber, clampInteger, clampNonNegative, clampNumber, clampPercent };
+export { clampFiniteNumber, clampInteger, clampNumber, clampPercent };

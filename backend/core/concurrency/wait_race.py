@@ -98,8 +98,8 @@ async def wait_for_awaitable_or_event[T](
         if not wait_succeeded:
             await _cancel_and_gather_tasks(awaitable_task, event_task)
     if awaitable_task in done and not awaitable_task.cancelled():
-        token = awaitable_task.result()
         await _cancel_and_gather_tasks(awaitable_task, event_task)
+        token = awaitable_task.result()
         return WaitRaceResult(outcome=token.outcome, value=token.value)
     if event_task in done:
         settled_token = await _settle_race_token_task(awaitable_task)
@@ -110,8 +110,8 @@ async def wait_for_awaitable_or_event[T](
                 value=settled_token.value,
             )
         return WaitRaceResult(outcome=WaitRaceOutcome.EVENT_TRIGGERED, value=None)
-    token = awaitable_task.result()
     await _cancel_and_gather_tasks(awaitable_task, event_task)
+    token = awaitable_task.result()
     return WaitRaceResult(outcome=token.outcome, value=token.value)
 
 

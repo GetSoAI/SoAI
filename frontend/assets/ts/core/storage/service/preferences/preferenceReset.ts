@@ -33,6 +33,8 @@ const resetUiPreferences = (core: StorageRuntime, mutations: PreferenceResetMuta
         () => mutations.setRegionalLocale(defaults.ui.regionalLocale),
         () => mutations.setDateFormat(defaults.ui.dateFormat),
         () => mutations.setMeasurementUnits(defaults.ui.measurementUnits),
+        () => mutations.setFirstDayOfWeek(defaults.ui.firstDayOfWeek),
+        () => mutations.setNotificationVolume(defaults.ui.notificationVolume),
         () => mutations.setNotificationDuration(defaults.ui.notificationDuration),
         () => mutations.setCodeRecognitionEnabled(defaults.ui.codeRecognitionEnabled),
         () => mutations.setClockPreferences(defaults.ui.headerClockEnabled, defaults.ui.clockSecondsEnabled),
@@ -43,6 +45,7 @@ const resetUiPreferences = (core: StorageRuntime, mutations: PreferenceResetMuta
         () => mutations.setSoundEffects(defaults.ui.soundEffects),
         () => mutations.setLiveStatusOverlayEnabled(defaults.ui.liveStatusOverlayEnabled),
         () => mutations.setGlassEnabled(defaults.ui.glassEnabled),
+        () => mutations.setTransparencyEnabled(defaults.ui.transparencyEnabled),
         () => mutations.setWallpaperOverlay(defaults.ui.wallpaperOverlay),
         () => mutations.setSolidBackground(defaults.ui.solidBackground),
         () => mutations.setDefaultWallpaper(defaults.ui.defaultWallpaper),
@@ -63,6 +66,7 @@ const resetUiPreferences = (core: StorageRuntime, mutations: PreferenceResetMuta
         () => mutations.setNotificationAnimation(defaults.ui.notificationAnimation),
         () => mutations.setAnimationSpeed(defaults.ui.animationSpeed),
         () => mutations.setInterfaceScale(defaults.ui.interfaceScale),
+        () => mutations.setInterfaceFont(defaults.ui.interfaceFont),
         () => mutations.clearAllModalStates()
     ];
     for (const operation of operations) {

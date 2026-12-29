@@ -12,13 +12,13 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
 from app.backup.backup_removal import sync_remove_tree_no_symlinks
 from app.updater.disk_space import require_disk_space_for_update
-from core.bootstrap.install_payload_transaction import copy_install_entry, install_entry_copy_size
+from core.bootstrap.install_payload_copy import copy_install_entry, install_entry_copy_size
 from core.errors.exceptions import ValidationError
 from core.files.file_identity import FileIdentity
 from core.files.staged_transfer import compute_file_sha256
 from core.hardware.reservation_claims import claim_reserved_write
 from core.meta.versioning import NormalizedVersion, parse_semantic_version
-from core.plugins.builtin_names import BUILTIN_PLUGIN_NAMES
+from core.plugins.builtin_names import BUILTIN_PLUGIN_INTRODUCTIONS
 from core.plugins.file_suffixes import PLUGIN_CONFIG_FILE_SUFFIX, PLUGIN_FILE_SUFFIX
 from plugins.manifest.ast_contracts import (
     eval_required_literal,
@@ -53,7 +53,6 @@ __all__ = (
 class UpdatePluginIdentity:
     name: str
     author: str
-    website: str
     version: NormalizedVersion
     sha256: str
     file_identity: FileIdentity
@@ -90,18 +89,20 @@ def _read_compatible_package(path: str, target_version: str) -> UpdatePluginIden
         raise ValidationError(
             f"Plugin {os.path.basename(path)} requires SoAI {required_version}; install a compatible package before updating to {target_version}."
         )
+    name = normalize_required_non_empty_string_field(
+        eval_required_literal(assignments, PLUGIN_FIELD_NAME), field_name=PLUGIN_FIELD_NAME
+    )
+    author = normalize_required_string_field(
+        eval_required_literal(assignments, PLUGIN_FIELD_AUTHOR_SOAIPLUGIN),
+        field_name=PLUGIN_FIELD_AUTHOR_SOAIPLUGIN,
+    )
+    normalize_required_string_field(
+        eval_required_literal(assignments, PLUGIN_FIELD_WEBSITE_SOAIPLUGIN),
+        field_name=PLUGIN_FIELD_WEBSITE_SOAIPLUGIN,
+    )
     return UpdatePluginIdentity(
-        name=normalize_required_non_empty_string_field(
-            eval_required_literal(assignments, PLUGIN_FIELD_NAME), field_name=PLUGIN_FIELD_NAME
-        ),
-        author=normalize_required_string_field(
-            eval_required_literal(assignments, PLUGIN_FIELD_AUTHOR_SOAIPLUGIN),
-            field_name=PLUGIN_FIELD_AUTHOR_SOAIPLUGIN,
-        ),
-        website=normalize_required_string_field(
-            eval_required_literal(assignments, PLUGIN_FIELD_WEBSITE_SOAIPLUGIN),
-            field_name=PLUGIN_FIELD_WEBSITE_SOAIPLUGIN,
-        ),
+        name=name,
+        author=author,
         version=parse_semantic_version(
             normalize_required_non_empty_string_field(
                 eval_required_literal(assignments, PLUGIN_FIELD_VERSION_SOAIPLUGIN),
@@ -117,6 +118,7 @@ def plan_plugin_reconciliation(
     *,
     installed_plugins: str,
     staged_plugins: str,
+    source_version: str,
     target_version: str,
     existing_installation: bool = True,
 ) -> PluginReconciliationPlan:
@@ -127,6 +129,12 @@ def plan_plugin_reconciliation(
         for name in os.listdir(staged_plugins)
         if name.endswith(PLUGIN_FILE_SUFFIX)
     }
+    baseline = parse_semantic_version(parse_semantic_version(source_version).base_version)
+    previous_builtins = frozenset(
+        name
+        for name, introduced in BUILTIN_PLUGIN_INTRODUCTIONS
+        if existing_installation and parse_semantic_version(introduced) <= baseline
+    )
     if not os.path.lexists(installed_plugins):
         return PluginReconciliationPlan(
             (),
@@ -136,8 +144,7 @@ def plan_plugin_reconciliation(
             tuple(
                 name
                 for name in target_packages
-                if existing_installation
-                and name.removesuffix(PLUGIN_FILE_SUFFIX) in BUILTIN_PLUGIN_NAMES
+                if name.removesuffix(PLUGIN_FILE_SUFFIX) in previous_builtins
             ),
         )
     if os.path.islink(installed_plugins) or not os.path.isdir(installed_plugins):
@@ -188,8 +195,7 @@ def plan_plugin_reconciliation(
     deleted = tuple(
         name
         for name in target_packages
-        if existing_installation
-        and name.removesuffix(PLUGIN_FILE_SUFFIX) in BUILTIN_PLUGIN_NAMES
+        if name.removesuffix(PLUGIN_FILE_SUFFIX) in previous_builtins
         and name not in installed_packages
     )
     return PluginReconciliationPlan(
@@ -220,6 +226,7 @@ def reconcile_staged_plugins(
     *,
     installed_plugins: str,
     staged_plugins: str,
+    source_version: str,
     target_version: str,
     reservation_provider: StorageManagerProtocol,
     existing_installation: bool = True,
@@ -229,6 +236,7 @@ def reconcile_staged_plugins(
     plan = plan_plugin_reconciliation(
         installed_plugins=installed_plugins,
         staged_plugins=staged_plugins,
+        source_version=source_version,
         target_version=target_version,
         existing_installation=existing_installation,
     )
@@ -280,6 +288,7 @@ def stage_configured_plugins(
     installed_plugins: str,
     bundled_plugins: str,
     staging_parent: str,
+    source_version: str,
     target_version: str,
     reservation_provider: StorageManagerProtocol,
 ) -> str:
@@ -299,6 +308,7 @@ def stage_configured_plugins(
     reconcile_staged_plugins(
         installed_plugins=installed_plugins,
         staged_plugins=staged_plugins,
+        source_version=source_version,
         target_version=target_version,
         reservation_provider=reservation_provider,
     )

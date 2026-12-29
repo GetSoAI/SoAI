@@ -22,6 +22,7 @@ interface ConversationFindRevealDependencies {
     mounted: MountedConversationFindIndex;
     root: HTMLElement;
     current(): Conversation | null;
+    people?(): import('@pages/chat/controllers/people/PeopleSession.ts').PeopleSession | null;
     hasModal(): boolean;
     isEditing(): boolean;
     prepareScroll(): () => void;
@@ -84,7 +85,8 @@ class ConversationFindRevealController {
     async #reveal(desired: { target: ConversationFindTarget; generation: number }, requestSignal: AbortSignal, ownsRequest: () => boolean): Promise<void> {
         const dependencies = this.#dependencies;
         const conversation = dependencies.current();
-        if (!conversation || !ownsRequest() || dependencies.hasModal()) return;
+        const people = dependencies.people?.();
+        if ((!conversation && !people) || !ownsRequest() || dependencies.hasModal()) return;
         const deadlineAt = monotonicMs() + 30_000;
         const deadline = new AbortController();
         const timer = dependencies.resources.setTimeout(() => deadline.abort(), 30_000);
@@ -98,7 +100,7 @@ class ConversationFindRevealController {
         const cancellationSignals = [requestSignal, intent.signal, deadline.signal];
         for (const signal of cancellationSignals) signal.addEventListener('abort', rollback, { once: true });
         const scrollScope: { release: (() => void) | null } = { release: null };
-        const isCurrent = (): boolean => ownsRequest() && intent.isCurrent() && !deadline.signal.aborted && monotonicMs() < deadlineAt && dependencies.current() === conversation && !dependencies.hasModal();
+        const isCurrent = (): boolean => ownsRequest() && intent.isCurrent() && !deadline.signal.aborted && monotonicMs() < deadlineAt && dependencies.current() === conversation && dependencies.people?.() === people && !dependencies.hasModal();
         const canReplaceWindow = (): boolean => isCurrent() && !dependencies.isEditing();
         try {
             this.#setStatus('loading');
@@ -114,57 +116,62 @@ class ConversationFindRevealController {
                         return;
                     }
                     scrollScope.release ??= dependencies.prepareScroll();
-                    let requiresRender = dependencies.mounted.body(entry.messageId) === null;
-                    if (!conversation.messages.some((message, index) => resolveMessageDomId(message, index) === entry.messageId)) {
-                        const loaded = await this.#loadTarget(conversation, entry, signal, canReplaceWindow, (history, previousWindow) => {
-                            appliedHistory = history;
-                            const appliedMessages = conversation.messages;
-                            const appliedEntries = [...appliedMessages];
-                            rollbackWindow = () => {
-                                if (dependencies.isWindowRendered(history) || conversation.history !== history || conversation.messages !== appliedMessages || appliedMessages.length !== appliedEntries.length || appliedMessages.some((message, index) => message !== appliedEntries[index])) return;
-                                conversation.messages = previousWindow.messages;
-                                if (previousWindow.history === undefined) delete conversation.history;
-                                else conversation.history = previousWindow.history;
-                                if (previousWindow.messagesHydrated === undefined) delete conversation.messagesHydrated;
-                                else conversation.messagesHydrated = previousWindow.messagesHydrated;
-                            };
-                            if (!isCurrent()) rollback();
-                        });
+                    if (people) {
+                        await people.revealPosition(entry.messageId, entry.orderTimestamp, signal);
                         if (!isCurrent()) return;
-                        if (!loaded || appliedHistory === undefined || conversation.history !== appliedHistory) {
-                            if (dependencies.isEditing()) this.#setStatus('editing');
-                            else this.#setStatus('missing');
-                            return;
-                        }
-                    }
-                    const identity = entry.comparison;
-                    if (identity !== null) {
-                        const currentVariant = dependencies.comparison.resolveActiveVariantIndexByAssistantTurnTimestamp().get(identity.assistantTurnTimestamp) ?? 0;
-                        if (currentVariant !== identity.modelVariantIndex) {
-                            if (dependencies.isEditing()) {
-                                this.#setStatus('editing');
+                    } else if (conversation) {
+                        let requiresRender = dependencies.mounted.body(entry.messageId) === null;
+                        if (!conversation.messages.some((message, index) => resolveMessageDomId(message, index) === entry.messageId)) {
+                            const loaded = await this.#loadTarget(conversation, entry, signal, canReplaceWindow, (history, previousWindow) => {
+                                appliedHistory = history;
+                                const appliedMessages = conversation.messages;
+                                const appliedEntries = [...appliedMessages];
+                                rollbackWindow = () => {
+                                    if (dependencies.isWindowRendered(history) || conversation.history !== history || conversation.messages !== appliedMessages || appliedMessages.length !== appliedEntries.length || appliedMessages.some((message, index) => message !== appliedEntries[index])) return;
+                                    conversation.messages = previousWindow.messages;
+                                    if (previousWindow.history === undefined) delete conversation.history;
+                                    else conversation.history = previousWindow.history;
+                                    if (previousWindow.messagesHydrated === undefined) delete conversation.messagesHydrated;
+                                    else conversation.messagesHydrated = previousWindow.messagesHydrated;
+                                };
+                                if (!isCurrent()) rollback();
+                            });
+                            if (!isCurrent()) return;
+                            if (!loaded || appliedHistory === undefined || conversation.history !== appliedHistory) {
+                                if (dependencies.isEditing()) this.#setStatus('editing');
+                                else this.#setStatus('missing');
                                 return;
                             }
-                            const analysis = analyzeConversationProjection(conversation, { isCurrentStreaming: false, activeComparisonRun: null, activeStreamIdentity: null, isMessagePendingDeletion: () => false });
-                            if (!dependencies.comparison.showVariant(analysis, identity.assistantTurnTimestamp, identity.modelVariantIndex)) break;
-                            requiresRender = true;
                         }
-                    }
-                    if (requiresRender) {
-                        await work.checkpoint(true);
-                        if (!canReplaceWindow()) {
-                            if (dependencies.isEditing()) this.#setStatus('editing');
-                            return;
+                        const identity = entry.comparison;
+                        if (identity !== null) {
+                            const currentVariant = dependencies.comparison.resolveActiveVariantIndexByAssistantTurnTimestamp().get(identity.assistantTurnTimestamp) ?? 0;
+                            if (currentVariant !== identity.modelVariantIndex) {
+                                if (dependencies.isEditing()) {
+                                    this.#setStatus('editing');
+                                    return;
+                                }
+                                const analysis = analyzeConversationProjection(conversation, { isCurrentStreaming: false, activeComparisonRun: null, activeStreamIdentity: null, resolveMessageDeletionState: () => null });
+                                if (!dependencies.comparison.showVariant(analysis, identity.assistantTurnTimestamp, identity.modelVariantIndex)) break;
+                                requiresRender = true;
+                            }
                         }
-                        const renderingHistory = conversation.history;
-                        await dependencies.render(canReplaceWindow);
-                        if (!isCurrent() || conversation.history !== renderingHistory) return;
-                        await work.checkpoint(true);
-                        if (!isCurrent()) return;
-                    }
-                    if (identity !== null) {
-                        const settled = await dependencies.comparison.waitForVariantSettled(dependencies.root, identity.assistantTurnTimestamp, identity.modelVariantIndex, signal, Math.max(0, deadlineAt - monotonicMs()));
-                        if (!isCurrent() || !settled) return;
+                        if (requiresRender) {
+                            await work.checkpoint(true);
+                            if (!canReplaceWindow()) {
+                                if (dependencies.isEditing()) this.#setStatus('editing');
+                                return;
+                            }
+                            const renderingHistory = conversation.history;
+                            await dependencies.render(canReplaceWindow);
+                            if (!isCurrent() || conversation.history !== renderingHistory) return;
+                            await work.checkpoint(true);
+                            if (!isCurrent()) return;
+                        }
+                        if (identity !== null) {
+                            const settled = await dependencies.comparison.waitForVariantSettled(dependencies.root, identity.assistantTurnTimestamp, identity.modelVariantIndex, signal, Math.max(0, deadlineAt - monotonicMs()));
+                            if (!isCurrent() || !settled) return;
+                        }
                     }
                     await dependencies.refreshMounted(signal);
                     if (!isCurrent()) return;

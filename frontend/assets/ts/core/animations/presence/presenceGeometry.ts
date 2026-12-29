@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 type PresenceAxis = 'inline' | 'block';
-type PresenceGapSide = 'start' | 'end' | null;
+type PresenceSide = 'start' | 'end';
+type PresenceGapSide = PresenceSide | null;
+type PresenceKeyframe = Record<string, string | number>;
 
 interface PresenceGeometry {
     axis: PresenceAxis;
     size: number;
     gap: number;
     gapSide: PresenceGapSide;
+    collapseSide: PresenceSide;
 }
 
 interface PresenceAxisProperties {
@@ -69,7 +72,9 @@ const isLayoutParentRendered = (element: Element): boolean => {
 
 const hasRenderedItem = (items: readonly Element[]): boolean =>
     items.some((item) => {
-        if (readComputedStyle(item)?.display === 'contents') {
+        const style = readComputedStyle(item);
+        if (style?.position === 'absolute' || style?.position === 'fixed') return false;
+        if (style?.display === 'contents') {
             return hasRenderedItem(Array.from(item.children));
         }
         return isRendered(item);
@@ -98,6 +103,14 @@ const resolveGapSide = (element: Element): PresenceGapSide => {
     }
     return null;
 };
+
+const FLEX_END_JUSTIFIED = /(^|\s)flex-end$/;
+const END_JUSTIFIED = /(^|\s)end$/;
+const START_JUSTIFIED = /(^|\s)start$/;
+
+const toLogicalSide = (side: PresenceSide, reversed: boolean): PresenceSide => (reversed ? (side === 'start' ? 'end' : 'start') : side);
+
+const isPackedAtMainEnd = (justifyContent: string, reversed: boolean): boolean => FLEX_END_JUSTIFIED.test(justifyContent) || (reversed ? START_JUSTIFIED : END_JUSTIFIED).test(justifyContent);
 
 const resolvePresenceAxis = (style: CSSStyleDeclaration, parentStyle: CSSStyleDeclaration | null): PresenceAxis | null => {
     if (style.position === 'absolute' || style.position === 'fixed') {
@@ -132,8 +145,46 @@ const measurePresenceGeometry = (element: HTMLElement): PresenceGeometry | null 
     const size = parsePixels(rawSize);
     const isFlex = parentStyle.display.includes('flex');
     const gap = isFlex ? parsePixels(axis === 'inline' ? parentStyle.columnGap : parentStyle.rowGap) : 0;
-    return { axis, size, gap, gapSide: gap > 0 ? resolveGapSide(element) : null };
+    const reversed = isFlex && parentStyle.flexDirection.endsWith('-reverse');
+    const gapSide = gap > 0 ? resolveGapSide(element) : null;
+    const collapseSide = (isFlex && isPackedAtMainEnd(parentStyle.justifyContent, reversed)) || gapSide === 'start' ? 'start' : 'end';
+    return { axis, size, gap, gapSide: gapSide && toLogicalSide(gapSide, reversed), collapseSide: toLogicalSide(collapseSide, reversed) };
 };
 
-export { isLayoutParentRendered, isRendered, measurePresenceGeometry, parsePixels, readComputedStyle, resolveAxisProperties };
-export type { PresenceAxis, PresenceAxisProperties, PresenceGeometry };
+const capturePresenceLayoutFrame = (style: CSSStyleDeclaration, geometry: PresenceGeometry | null): PresenceKeyframe | null => {
+    if (!geometry) return null;
+    return Object.fromEntries(Object.values(resolveAxisProperties(geometry.axis)).map((property) => [property, style[property]]));
+};
+
+const buildPresenceLayoutKeyframes = (element: HTMLElement, geometry: PresenceGeometry | null): { collapsed: PresenceKeyframe; expanded: PresenceKeyframe } => {
+    if (!geometry) return { collapsed: {}, expanded: {} };
+    const properties = resolveAxisProperties(geometry.axis);
+    const expanded = { flexShrink: 0, [properties.size]: `${geometry.size}px` };
+    if (element.hasAttribute('data-presence-collapse-size')) return { collapsed: { ...expanded, [properties.size]: '0px' }, expanded };
+    const style = readComputedStyle(element);
+    if (!style) return { collapsed: {}, expanded: {} };
+    if (geometry.axis === 'block' && style.getPropertyValue('--presence-collapse-block').trim() === '1') {
+        const frame = { ...expanded, minHeight: '0px', overflow: 'clip' };
+        const collapsed = {
+            ...frame,
+            height: '0px',
+            paddingBlock: '0px',
+            borderBlockWidth: '0px',
+            marginBlockStart: geometry.gapSide === 'start' ? `${-geometry.gap}px` : '0px',
+            marginBlockEnd: geometry.gapSide === 'end' ? `${-geometry.gap}px` : '0px'
+        };
+        return { collapsed, expanded: frame };
+    }
+    const marginStart = parsePixels(style[properties.marginStart]);
+    const marginEnd = parsePixels(style[properties.marginEnd]);
+    const padding = parsePixels(style[properties.paddingStart]) + parsePixels(style[properties.paddingEnd]);
+    const border = parsePixels(style[properties.borderStart]) + parsePixels(style[properties.borderEnd]);
+    const outerSize = geometry.size + (style.boxSizing === 'border-box' ? 0 : padding + border);
+    const gap = geometry.gapSide ? geometry.gap : 0;
+    const margin = geometry.collapseSide === 'start' ? properties.marginStart : properties.marginEnd;
+    const otherMargin = geometry.collapseSide === 'start' ? marginEnd : marginStart;
+    return { collapsed: { ...expanded, [margin]: `${-outerSize - otherMargin - gap}px` }, expanded };
+};
+
+export { buildPresenceLayoutKeyframes, capturePresenceLayoutFrame, isLayoutParentRendered, isRendered, measurePresenceGeometry, parsePixels, readComputedStyle };
+export type { PresenceKeyframe };

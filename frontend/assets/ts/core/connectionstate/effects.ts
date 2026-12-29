@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isNullOrUndefined, isObject } from '@core/typeGuards.ts';
-import { requireStateManager } from '@core/state/runtime.ts';
+import { resolveKernelService } from '@core/runtime/runtimeContext.ts';
 import { applyStorageSnapshot } from '@core/connectionstate/actions.ts';
 import type { StateManager, UpdateOptions } from '@core/connectionstate/contracts.ts';
 import type { ConnectionStateState } from '@core/connectionstate/state.ts';
@@ -18,7 +18,7 @@ interface SnapshotBridgeCallbacks {
 }
 
 const resolveStateManager = async (): Promise<StateManager> => {
-    const manager = requireStateManager();
+    const manager = resolveKernelService('core.state');
     if (!isStateManager(manager)) {
         throw new Error('State manager must expose tab state accessors for connection state');
     }

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, AsyncExitStack
@@ -12,6 +13,8 @@ from typing import TYPE_CHECKING, Self
 import httpx2
 
 from core.concurrency.cancellation_cleanup import cancellation_cleanup
+from core.concurrency.ephemeral_tasks import create_ephemeral_task
+from core.concurrency.task_groups import cancel_and_await
 from core.errors.exceptions import ValidationError
 from core.hardware.reservation_exceptions import preserve_primary_exception_cleanup_failure
 from core.network.http_download_progress import emit_download_activity
@@ -27,6 +30,8 @@ if TYPE_CHECKING:
     from core.network.http_download_progress import DownloadActivityCallback
 
 __all__ = ("ResumableHTTPStream",)
+
+SILENT_TRANSFER_REPORT_INTERVAL_SECONDS = 2.0
 
 
 class ResumableHTTPStream:
@@ -45,9 +50,14 @@ class ResumableHTTPStream:
         self._stack = AsyncExitStack()
         self._reader: AsyncIterator[bytes] | None = None
         self._pending: bytes | None = None
+        self._silence_reports: asyncio.Task[None] | None = None
 
     async def __aenter__(self) -> Self:
         self.cursor.enter()
+        if self._on_activity is not None:
+            self._silence_reports = create_ephemeral_task(
+                self._report_silence(), name="artifact-transfer-silence"
+            )
         prepared = False
         try:
             await self._connect()
@@ -57,8 +67,7 @@ class ResumableHTTPStream:
             return self
         finally:
             if not prepared:
-                self.cursor.closed = True
-                await self._close_response(sys.exception())
+                await self._close(sys.exception())
 
     async def __aexit__(
         self,
@@ -66,8 +75,23 @@ class ResumableHTTPStream:
         exception: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
+        await self._close(exception)
+
+    async def _close(self, primary_exception: BaseException | None) -> None:
         self.cursor.closed = True
-        await self._close_response(exception)
+        try:
+            await cancellation_cleanup(cancel_and_await((self._silence_reports,)))
+        finally:
+            await self._close_response(primary_exception)
+
+    async def _report_silence(self) -> None:
+        while True:
+            position = self.cursor.position
+            await asyncio.sleep(SILENT_TRANSFER_REPORT_INTERVAL_SECONDS)
+            if position == self.cursor.position and not self.cursor.replay_pending:
+                await emit_download_activity(
+                    self._on_activity, "downloading", position, self.cursor.total_length
+                )
 
     def __aiter__(self) -> AsyncIterator[bytes]:
         self.cursor.begin_iteration()
@@ -171,6 +195,10 @@ class ResumableHTTPStream:
         delay = self.cursor.attempts.retry_delay(exception)
         if delay is None:
             raise exception
+        if not self.cursor.replay_pending:
+            await emit_download_activity(
+                self._on_activity, "downloading", self.cursor.position, self.cursor.total_length
+            )
         await wait_for_transfer_retry(delay, interruption=self._interruption)
 
     async def _close_response(self, primary_exception: BaseException | None) -> None:

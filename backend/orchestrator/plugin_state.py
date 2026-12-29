@@ -23,4 +23,5 @@ class PluginState:
     active_tasks: set[str] = field(default_factory=set[str])
     avg_processing_time_ema: float = 1.0
     model_load_time: float | None = None
+    served_since_model_load: bool = False
     finalize_pending: bool = False

@@ -10,6 +10,7 @@ from core.errors.error_types import ErrorType
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import IpcRemoteRequestError, SoAITimeoutError, ValidationError
 from core.errors.external_service_exception import ExternalServiceError
+from core.errors.public_projection import project_public_error
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.ipc.remote_error_metadata import REMOTE_ERROR_CODE_KEY
 from core.logging.trace import get_logger
@@ -36,6 +37,7 @@ from features.api.runtime.errors import (
     raise_gateway_timeout,
     raise_not_found,
     raise_offline_mode,
+    raise_public_error,
     raise_server_error,
     raise_unauthorized,
 )
@@ -131,13 +133,18 @@ def register_routes(routers: ApiRouters) -> None:
             if remote_code == ErrorType.INVALID_REQUEST.value:
                 raise_bad_request(
                     request,
-                    "The model selection was rejected. Check the model identifier, repository token, and access permissions, then retry.",
+                    exception.public_message
+                    or "The model selection was rejected. Check the model identifier, repository token, and access permissions, then retry.",
                 )
             if remote_code == ErrorType.NOT_FOUND.value:
                 raise_not_found(
                     request,
                     MODEL_REPOSITORY_UNAVAILABLE_MESSAGE,
                     error_type=MODEL_REPOSITORY_UNAVAILABLE_CODE,
+                )
+            if exception.public_message is not None:
+                raise_public_error(
+                    project_public_error(exception), error_type=ErrorType.SERVER_ERROR
                 )
             if remote_code == ExternalServiceError.code:
                 raise_bad_gateway(
@@ -213,6 +220,10 @@ def register_routes(routers: ApiRouters) -> None:
                 operation=OPERATION_API_PLUGIN_SEARCH_REMOTE_MODELS_FOR_PLUGIN,
                 details={"plugin": plugin_name},
             )
+            if isinstance(exception, IpcRemoteRequestError) and exception.public_message:
+                raise_public_error(
+                    project_public_error(exception), error_type=ErrorType.SERVER_ERROR
+                )
             raise_server_error(
                 request,
                 "The plugin failed to process the search request.",

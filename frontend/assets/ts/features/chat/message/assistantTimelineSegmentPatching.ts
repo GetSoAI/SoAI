@@ -1,14 +1,16 @@
 /* SoAI - Chat feature assistant timeline segment patching [frontend/assets/ts/features/chat/message/assistantTimelineSegmentPatching.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { MORPH_ATTRIBUTE } from '@features/chat/message/messageview/inlineActivityHeaderMotion.ts';
+import { canAnimateGroupRows, collectGroupOutcomes, presentActivityGroupPatch, resolveGroupPromotionDurationMs } from '@features/chat/message/activityGroupMotion.ts';
 import { CHAT_MESSAGE_ENTER_PRESERVED_CLASS_NAMES } from '@features/chat/message/messageMotion.ts';
 import { createHtmlFragment } from '@core/dom/html.ts';
 import { preserveBoundedVerticalResizeState } from '@core/dom/boundedVerticalResize.ts';
-import { haveEqualChildNodes, syncAttributeValue, syncAttributes, syncClass } from '@core/dom/patching.ts';
+import { resolveHTMLElement, haveEqualChildNodes, syncAttributeValue, syncAttributes, syncClass } from '@core/dom/patching.ts';
 import { patchAssistantBodyChildrenInPlace } from '@features/chat/message/assistantBodyKeyedReconciler.ts';
 import { reconcileAssistantDom } from '@features/chat/message/assistantDomReconciler.ts';
 import type { AssistantDomStatePreservation } from '@features/chat/message/assistantDomState.ts';
-import { collectCanonicalStreamingTextChildNodes } from '@features/chat/message/assistantStreamingDomState.ts';
+import { ASSISTANT_TEXT_FRAGMENT_SELECTOR, collectCanonicalStreamingTextChildNodes, hasMountedHtmlCodePreview, resolveAssistantTextFragment, retainAssistantTextFragments } from '@features/chat/message/assistantStreamingDomState.ts';
 import { formatAssistantBodySegmentSignature } from '@features/chat/message/assistantMessageMarkupParts.ts';
 import { ASSISTANT_ACTIVITY_WIDGETS_ATTRIBUTE } from '@features/chat/message/assistantResponseMarkup.ts';
 import { patchInlineActivityHeaderChildrenInPlace } from '@features/chat/message/messageview/inlineActivityHeaderChildrenPatching.ts';
@@ -18,12 +20,12 @@ import { INLINE_ACTIVITY_DETAILS_OPEN_REQUESTED_ATTRIBUTE } from '@features/chat
 import { INLINE_ACTIVITY_DETAILS_EXPANDING_ATTRIBUTE, isInlineActivityDetailsClosing } from '@features/chat/message/inlineActivityDetailsMotion.ts';
 import { INLINE_ACTIVITY_DETAILS_LOADING_ATTRIBUTE, INLINE_ACTIVITY_DETAILS_OPEN_PENDING_ATTRIBUTE } from '@features/chat/message/inlineActivityDetailsPendingState.ts';
 import { resolveDirectStreamSegments } from '@features/chat/stream/streamSegmentsMarker.ts';
-import { patchRevealedRichTextContent } from '@features/chat/stream/streamRichTextPatching.ts';
+import { patchRichTextContent } from '@features/chat/stream/streamRichTextPatching.ts';
 import { patchStreamingPlainTextContinuation } from '@features/chat/stream/streamRichTextTailContinuation.ts';
 import { wrapStreamingTextFadeTailHtml } from '@features/chat/stream/streamingTextFadeTail.ts';
 import { normalizeStreamingRevealTree } from '@features/chat/stream/streamingTextFadeWrap.ts';
 
-const PRESERVED_INLINE_ACTIVITY_ATTRIBUTE_NAMES = new Set<string>([INLINE_ACTIVITY_DETAILS_EXPANDING_ATTRIBUTE, 'data-collapsing', 'data-collapsed', INLINE_ACTIVITY_DETAILS_OPEN_REQUESTED_ATTRIBUTE, INLINE_ACTIVITY_DETAILS_OPEN_PENDING_ATTRIBUTE, INLINE_ACTIVITY_DETAILS_LOADING_ATTRIBUTE]);
+const PRESERVED_INLINE_ACTIVITY_ATTRIBUTE_NAMES = new Set<string>([MORPH_ATTRIBUTE, INLINE_ACTIVITY_DETAILS_EXPANDING_ATTRIBUTE, 'data-collapsing', 'data-collapsed', INLINE_ACTIVITY_DETAILS_OPEN_REQUESTED_ATTRIBUTE, INLINE_ACTIVITY_DETAILS_OPEN_PENDING_ATTRIBUTE, INLINE_ACTIVITY_DETAILS_LOADING_ATTRIBUTE]);
 
 const resolveDirectInlineActionUpdateText = (root: HTMLElement): HTMLElement | null => {
     for (const child of Array.from(root.children)) {
@@ -112,9 +114,10 @@ const resolveDirectStreamingTextContainers = (root: HTMLElement): { settled: HTM
         if (!(child instanceof HTMLElement)) {
             continue;
         }
-        if (child.getAttribute('data-stream-text-settled') === 'true') {
+        const fragment = resolveAssistantTextFragment(child);
+        if (fragment === 'settled') {
             settled = child;
-        } else if (child.getAttribute('data-stream-text-tail') === 'true') {
+        } else if (fragment === 'tail') {
             tail = child;
         }
     }
@@ -127,17 +130,19 @@ const patchCompletedStreamingTextRoot = (inputArguments: { existing: HTMLElement
         return false;
     }
     const { settled, tail } = containers;
+    const retainFragments = hasMountedHtmlCodePreview(inputArguments.existing);
     const proofMatches = inputArguments.proof !== null && proofMatchesStreamingContainers(inputArguments.proof, settled, tail);
-    const immutableNodeCount = settled.childNodes.length;
     const createdChildren = Array.from(inputArguments.created.childNodes);
-    if (createdChildren.length < immutableNodeCount) {
+    if (createdChildren.length < settled.childNodes.length && !retainFragments) {
         return false;
     }
+    const immutableNodeCount = Math.min(settled.childNodes.length, createdChildren.length);
     const createdTail = createChildNodeSourceRoot(inputArguments.created, createdChildren.slice(immutableNodeCount));
     if (!proofMatches) {
         const createdImmutable = createChildNodeSourceRoot(inputArguments.created, createdChildren.slice(0, immutableNodeCount));
         if (!normalizedRevealChildrenEqual(settled, createdImmutable)) {
-            return false;
+            if (!retainFragments) return false;
+            reconcileAssistantDom({ target: settled, source: createdImmutable, mode: 'streamingRichText', state: inputArguments.assistantDomState ?? null });
         }
     }
     if (!normalizedRevealChildrenEqual(tail, createdTail)) {
@@ -145,7 +150,8 @@ const patchCompletedStreamingTextRoot = (inputArguments: { existing: HTMLElement
     }
     normalizeStreamingRevealTree(settled);
     normalizeStreamingRevealTree(tail);
-    inputArguments.existing.replaceChildren(...Array.from(settled.childNodes), ...Array.from(tail.childNodes));
+    if (retainFragments) retainAssistantTextFragments(inputArguments.existing);
+    else inputArguments.existing.replaceChildren(...Array.from(settled.childNodes), ...Array.from(tail.childNodes));
     return true;
 };
 
@@ -191,7 +197,7 @@ const patchInlineActionUpdateMarkup = (existing: HTMLElement, created: HTMLEleme
     const nextTextHtml = applyStreamingReveal && !appendedInPlace ? wrapStreamingTextFadeTailHtml(createdTextHtml, existingText) : createdTextHtml;
     if (!appendedInPlace && existingTextHtml !== nextTextHtml) {
         if (applyStreamingReveal) {
-            patchRevealedRichTextContent(existingText, nextTextHtml);
+            patchRichTextContent(existingText, nextTextHtml);
         } else {
             reconcileAssistantDom({ target: existingText, source: createRichTextSourceRoot(existingText, createdTextHtml), mode: 'streamingRichText' });
         }
@@ -237,6 +243,21 @@ export const patchStreamingTimelineSegmentInPlace = (inputArguments: { preserveA
     if (inputArguments.preserveActiveStreamingText === true && isStreamingTextRoot(existing) && isTimelineTextRoot(created)) {
         return { patched: true, detailsChanged: false, retainedSignature: formatAssistantBodySegmentSignature(existing.innerHTML) };
     }
+    if (existing.classList.contains('inline-activity-group') && created.classList.contains('inline-activity-group')) {
+        const summary = existing.firstElementChild;
+        const next = created.firstElementChild;
+        const members = resolveHTMLElement(':scope > .inline-activity-group-reveal > .inline-activity-group-members', existing);
+        const incoming = resolveHTMLElement(':scope > .inline-activity-group-reveal > .inline-activity-group-members', created);
+        if (!(summary instanceof HTMLElement) || !(next instanceof HTMLElement) || !members || !incoming) return { patched: false, detailsChanged: false };
+        const outcomes = collectGroupOutcomes(incoming, members, summary);
+        const formingHeight = existing.hasAttribute('data-forming') ? members.offsetHeight : null;
+        const promotionDurationMs = resolveGroupPromotionDurationMs(summary, incoming);
+        if (!patchStreamingTimelineSegmentInPlace({ ...inputArguments, existing: summary, created: next }).patched) return { patched: false, detailsChanged: false };
+        const changed = patchAssistantBodyChildrenInPlace({ container: members, nextContainer: incoming, assistantDomState: inputArguments.assistantDomState ?? null, disableInsertAnimation: inputArguments.disableInsertAnimation === true || !canAnimateGroupRows(existing), patchExistingChild: patchStreamingTimelineSegmentInPlace });
+        if (changed === null) return { patched: false, detailsChanged: false };
+        presentActivityGroupPatch(existing, summary, { formingHeight, promotionDurationMs, outcomes });
+        return { patched: true, detailsChanged: changed };
+    }
     if (!existing.classList.contains('inline-activity') || !created.classList.contains('inline-activity')) {
         if (existing.classList.contains('inline-action-update') && created.classList.contains('inline-action-update')) {
             const detailsChanged = patchInlineActionUpdateMarkup(existing, created, applyStreamingReveal);
@@ -253,7 +274,7 @@ export const patchStreamingTimelineSegmentInPlace = (inputArguments: { preserveA
         }
         let changed = false;
         let completedStreamingTextInPlace = false;
-        if (isTimelineTextRoot(existing) && isTimelineTextRoot(created) && isStreamingTextRoot(existing) && !isStreamingTextRoot(created)) {
+        if (isTimelineTextRoot(existing) && isTimelineTextRoot(created) && (isStreamingTextRoot(existing) || existing.firstElementChild?.matches(ASSISTANT_TEXT_FRAGMENT_SELECTOR)) && !isStreamingTextRoot(created)) {
             const completedInPlace = patchCompletedStreamingTextRoot({ existing, created, assistantDomState: inputArguments.assistantDomState ?? null, proof: inputArguments.streamingTextSettlementProof ?? null });
             if (completedInPlace) {
                 changed = true;

@@ -42,7 +42,7 @@ const resolveSettingsOauthFailureMessage = (baseMessage: string, oauthStatus: Oa
     if (statusMessage === null) {
         return baseMessage;
     }
-    return `${baseMessage} ${statusMessage}.`;
+    return `${baseMessage} — ${statusMessage}`;
 };
 
 export { resolveSettingsOauthFailureMessage, resolveSettingsOauthStatusLabel };

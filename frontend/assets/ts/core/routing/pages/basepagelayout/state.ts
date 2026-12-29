@@ -11,6 +11,7 @@ interface HeaderStatsLayout {
 interface BasePageLayoutState {
     tabs: TabsComponent | null;
     layoutResizeObserver: ResizeObserver | null;
+    viewportCleanup: (() => void) | null;
     pendingLayoutFrame: number | null;
     pendingHeaderStatsFrame: number | null;
     headerStatsLayouts: HeaderStatsLayout[] | null;
@@ -18,13 +19,14 @@ interface BasePageLayoutState {
     responsiveSetup: boolean;
     pendingHeaderActionsFrame: number | null;
     pageActionsMenu: PageActionsMenuManager | null;
+    pageActionsMenuStyleScope: { menu: HTMLElement; release: () => void } | null;
     prefixedSelectObserver: MutationObserver | null;
-    externalLinkTargets: WeakSet<Element> | null;
 }
 
 const createBasePageLayoutState = (): BasePageLayoutState => ({
     tabs: null,
     layoutResizeObserver: null,
+    viewportCleanup: null,
     pendingLayoutFrame: null,
     pendingHeaderStatsFrame: null,
     headerStatsLayouts: null,
@@ -32,8 +34,8 @@ const createBasePageLayoutState = (): BasePageLayoutState => ({
     responsiveSetup: false,
     pendingHeaderActionsFrame: null,
     pageActionsMenu: null,
-    prefixedSelectObserver: null,
-    externalLinkTargets: null
+    pageActionsMenuStyleScope: null,
+    prefixedSelectObserver: null
 });
 
 export type { HeaderStatsLayout, BasePageLayoutState };

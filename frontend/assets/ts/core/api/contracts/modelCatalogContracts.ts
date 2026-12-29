@@ -1,12 +1,14 @@
 /* SoAI - Model catalog response validation and decoding [frontend/assets/ts/core/api/contracts/modelCatalogContracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { decodeImageModelSupport } from '@core/api/contracts/imageModelContracts.ts';
+import { decodeVirtualModelConstituent, decodeVirtualModelStrategy } from '@core/api/contracts/virtualModelContracts.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
-import type { LocalModelCatalogEntry, ModelCatalogEntry, ModelCatalogProvider, ModelCatalogResponse, VirtualModelCatalogConstituent, VirtualModelCatalogEntry } from '@core/api/contracts/modelCatalogContractTypes.ts';
+import type { LocalModelCatalogEntry, ModelCatalogEntry, ModelCatalogProvider, ModelCatalogResponse, VirtualModelCatalogEntry } from '@core/api/contracts/modelCatalogContractTypes.ts';
 import { readNullableNonNegativeIntegerValue, readRequiredNonNegativeIntegerValue, readRequiredPositiveIntegerValue } from '@core/types/payloadNumberReaders.ts';
-import { requireRecord } from '@core/types/payloadRecordReaders.ts';
-import { readNullableTrimmedStringValue, readRequiredBooleanValue, readRequiredEnumValue, readRequiredStringValue, readRequiredTrimmedString } from '@core/types/payloadValueReaders.ts';
-import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
+import { requireRecord, readNullableJsonObjectValue } from '@core/types/payloadRecordReaders.ts';
+import { readNullableTrimmedStringValue, readOptionalBooleanValue, readRequiredBooleanValue, readRequiredEnumValue, readRequiredStringValue, readRequiredTrimmedString } from '@core/types/payloadValueReaders.ts';
+import type { JsonValue } from '@core/types/jsonValues.ts';
 
 const decodeJsonArray = (value: JsonValue | undefined, label: string): JsonValue[] => {
     if (!Array.isArray(value)) throw new TypeError(`${label} must be an array.`);
@@ -15,11 +17,6 @@ const decodeJsonArray = (value: JsonValue | undefined, label: string): JsonValue
 
 const decodeStringArray = (value: JsonValue | undefined, label: string): string[] => {
     return decodeJsonArray(value, label).map((entry, index) => readRequiredTrimmedString({ entry }, 'entry', `${label}[${String(index)}]`));
-};
-
-const decodeNullableRecord = (value: JsonValue | undefined, label: string): JsonObject | null => {
-    if (value === null || value === undefined) return null;
-    return requireRecord(value, label);
 };
 
 const decodeNullablePositiveInteger = (value: JsonValue | undefined, label: string): number | null => {
@@ -36,6 +33,7 @@ const decodeProvider = (value: JsonValue | undefined, label: string): ModelCatal
         apiUrl: readNullableTrimmedStringValue(record['api_url'], `${label}.api_url`),
         status: readNullableTrimmedStringValue(record['status'], `${label}.status`),
         lastError: readNullableTrimmedStringValue(record['last_error'], `${label}.last_error`),
+        lastErrorPayload: readNullableJsonObjectValue(record['last_error_payload'], `${label}.last_error_payload`),
         lastCheckedAtMs: readNullableNonNegativeIntegerValue(record['last_checked_at_ms'], `${label}.last_checked_at_ms`),
         contextWindowTokens: decodeNullablePositiveInteger(record['context_window_tokens'], `${label}.context_window_tokens`),
         createdAtMs: readNullableNonNegativeIntegerValue(record['created_at_ms'], `${label}.created_at_ms`)
@@ -44,12 +42,20 @@ const decodeProvider = (value: JsonValue | undefined, label: string): ModelCatal
 
 const decodeLocalModel = (value: JsonValue, label: string): LocalModelCatalogEntry => {
     const record = requireRecord(value, label);
+    const imageSupport = decodeImageModelSupport(record);
+    const discoveryArtifactId = readNullableTrimmedStringValue(record['discovery_artifact_id'], `${label}.discovery_artifact_id`);
+    const conflictingModelId = readNullableTrimmedStringValue(record['conflicting_model_id'], `${label}.conflicting_model_id`);
+    const capabilityEvidence = readNullableJsonObjectValue(record['openai_capability_evidence'], `${label}.openai_capability_evidence`);
+    const isBuiltIn = readOptionalBooleanValue(record['is_built_in'], `${label}.is_built_in`);
     return {
         id: readRequiredTrimmedString(record, 'id', `${label}.id`),
         name: readRequiredTrimmedString(record, 'name', `${label}.name`),
         plugin: readRequiredTrimmedString(record, 'plugin', `${label}.plugin`),
         modelId: readRequiredTrimmedString(record, 'model_id', `${label}.model_id`),
         universalId: readRequiredTrimmedString(record, 'universal_id', `${label}.universal_id`),
+        ...(discoveryArtifactId === null ? {} : { discoveryArtifactId }),
+        ...(isBuiltIn === undefined ? {} : { isBuiltIn }),
+        ...(conflictingModelId === null ? {} : { conflictingModelId }),
         type: readRequiredTrimmedString(record, 'type', `${label}.type`),
         hasAlias: readRequiredBooleanValue(record['has_alias'], `${label}.has_alias`),
         modelRepository: readNullableTrimmedStringValue(record['model_repository'], `${label}.model_repository`),
@@ -81,19 +87,13 @@ const decodeLocalModel = (value: JsonValue, label: string): LocalModelCatalogEnt
         providerMetadata: decodeProvider(record['provider_metadata'], `${label}.provider_metadata`),
         sourceModelId: readRequiredTrimmedString(record, 'source_model_id', `${label}.source_model_id`),
         rawUpstreamModelId: readNullableTrimmedStringValue(record['raw_upstream_model_id'], `${label}.raw_upstream_model_id`),
-        openaiCapabilitiesOverrides: decodeNullableRecord(record['openai_capabilities_overrides'], `${label}.openai_capabilities_overrides`),
+        openaiCapabilitiesOverrides: readNullableJsonObjectValue(record['openai_capabilities_overrides'], `${label}.openai_capabilities_overrides`),
+        ...(capabilityEvidence !== null ? { openaiCapabilityEvidence: capabilityEvidence } : {}),
         modalities: record['modalities'] === undefined ? [] : decodeStringArray(record['modalities'], `${label}.modalities`),
-        openaiCapabilities: decodeNullableRecord(record['openai_capabilities'], `${label}.openai_capabilities`),
+        openaiCapabilities: readNullableJsonObjectValue(record['openai_capabilities'], `${label}.openai_capabilities`),
+        ...(imageSupport !== undefined ? { imageSupport } : {}),
         modelType: readNullableTrimmedStringValue(record['model_type'], `${label}.model_type`),
         contextWindowTokens: decodeNullablePositiveInteger(record['context_window_tokens'], `${label}.context_window_tokens`)
-    };
-};
-
-const decodeVirtualConstituent = (value: JsonValue, label: string): VirtualModelCatalogConstituent => {
-    const record = requireRecord(value, label);
-    return {
-        universalId: readRequiredTrimmedString(record, 'universal_id', `${label}.universal_id`),
-        parameters: requireRecord(record['parameters'], `${label}.parameters`)
     };
 };
 
@@ -103,16 +103,18 @@ const decodeVirtualModel = (value: JsonValue, label: string): VirtualModelCatalo
     if (!Array.isArray(models)) throw new TypeError(`${label}.models must be an array.`);
     const type = readRequiredEnumValue(record['type'], `${label}.type`, ['virtual']);
     const modelType = readRequiredEnumValue(record['model_type'], `${label}.model_type`, ['virtual']);
+    const imageSupport = decodeImageModelSupport(record);
     return {
         id: readRequiredTrimmedString(record, 'id', `${label}.id`),
         name: readRequiredTrimmedString(record, 'name', `${label}.name`),
         type,
         modelType,
-        strategy: readRequiredEnumValue(record['strategy'], `${label}.strategy`, ['load_balancing', 'failover']),
-        models: models.map((entry, index) => decodeVirtualConstituent(entry, `${label}.models[${String(index)}]`)),
+        ...(imageSupport !== undefined ? { imageSupport } : {}),
+        strategy: decodeVirtualModelStrategy(record['strategy'], `${label}.strategy`),
+        models: models.map((entry, index) => decodeVirtualModelConstituent(entry, `${label}.models[${String(index)}]`)),
         isEnabled: readRequiredBooleanValue(record['is_enabled'], `${label}.is_enabled`),
         modalities: record['modalities'] === undefined ? [] : decodeStringArray(record['modalities'], `${label}.modalities`),
-        openaiCapabilities: decodeNullableRecord(record['openai_capabilities'], `${label}.openai_capabilities`),
+        openaiCapabilities: readNullableJsonObjectValue(record['openai_capabilities'], `${label}.openai_capabilities`),
         contextWindowTokens: decodeNullablePositiveInteger(record['context_window_tokens'], `${label}.context_window_tokens`)
     };
 };
@@ -133,4 +135,4 @@ const decodeModelCatalogResponse = (value: ApiResponsePayload): ModelCatalogResp
 };
 
 export { decodeModelCatalogResponse, isLocalModelCatalogEntry };
-export type { LocalModelCatalogEntry, ModelCatalogEntry, ModelCatalogProvider, ModelCatalogResponse, VirtualModelCatalogConstituent, VirtualModelCatalogEntry } from '@core/api/contracts/modelCatalogContractTypes.ts';
+export type { LocalModelCatalogEntry, ModelCatalogEntry, ModelCatalogResponse, VirtualModelCatalogEntry } from '@core/api/contracts/modelCatalogContractTypes.ts';

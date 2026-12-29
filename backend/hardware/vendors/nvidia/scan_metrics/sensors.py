@@ -9,7 +9,10 @@ from collections.abc import Callable
 import pynvml
 
 from core.logging.protocols import TraceLogger
-from hardware.vendors.nvidia.nvml_metric_reading import read_nvidia_metric_value
+from hardware.vendors.nvidia.nvml_metric_reading import (
+    read_nvidia_metric_value,
+    read_recent_power_milliwatts,
+)
 
 __all__ = (
     "read_core_clock_mhz",
@@ -138,6 +141,8 @@ def read_power_draw_watts(
         device_index,
         logger=logger,
     )
+    if raw_power_usage is None:
+        raw_power_usage = read_recent_power_milliwatts(handle)
     return (raw_power_usage / 1000.0) if raw_power_usage is not None else None
 
 

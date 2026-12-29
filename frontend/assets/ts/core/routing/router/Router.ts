@@ -7,8 +7,7 @@ import type { NavigationResultType, NavigationContext, NavigationOptions, Naviga
 import type { NotificationApi, PageContext } from '@core/pagecontext/public.ts';
 import { getRouteDefinitions, getSidebarComponentTargets } from '@core/routeregistry/service.ts';
 import type { SidebarComponentTargets } from '@core/routeregistry/contracts.ts';
-import { RouterComponentLoader } from '@core/routing/router/componentLoader.ts';
-import { resolveDefaultAuthenticatedRoute } from '@core/routing/router/authRouteTarget.ts';
+import { isAuthRouteComponent, loadDefaultAuthenticatedRoute } from '@core/routing/router/authRouteTarget.ts';
 import { normalizeNavigationRequest } from '@core/routing/router/navigationRequest.ts';
 import { assertRouterDependencies } from '@core/routing/router/contracts.ts';
 import { registerRouterInitializationEvents, reportNavigationEventFailure, type BrowserNavigationTarget, type RouterBrowserNavigation } from '@core/routing/router/events.ts';
@@ -18,7 +17,6 @@ import type { ResourceTrackerInstance, RouterDependencies } from '@core/routing/
 import type { PageOutletService, PageHostInstance } from '@core/pageoutlet/types.ts';
 import { createBeforeNavigateMiddleware, useRouterNavigationMiddleware, type RouterMiddleware } from '@core/routing/router/guards.ts';
 import { renderRouterError, resolveContainerTarget, isSidebarServiceContract, resolveSidebarService } from '@core/routing/router/routerInternals.ts';
-import { createRouterLifecycleDependencies } from '@core/routing/router/service.ts';
 import { createRouterComposition, reloadHandler } from '@core/routing/router/routerComposition.ts';
 
 import { isFunction, isHTMLElement } from '@core/typeGuards.ts';
@@ -31,13 +29,12 @@ import { RoutePane } from '@core/routing/router/RoutePane.ts';
 import { generateSecureId } from '@core/primitives/idGenerator.ts';
 import { getLanguageService } from '@core/languageservice/service.ts';
 import { resolveRouteTitle } from '@core/routing/router/navigation.ts';
-import { runCleanupStepCollectingFailure } from '@core/lifecycle/cleanup.ts';
-import { projectFocusedPane, updateSidebarActiveState } from '@core/routing/router/pageOutlet.ts';
+import { runCleanupStepCollectingFailure, throwCollectedCleanupFailures } from '@core/lifecycle/cleanup.ts';
+import { type RouterLifecycleDependencies, projectFocusedPane, updateSidebarActiveState } from '@core/routing/router/pageOutlet.ts';
 
 class Router {
-    #componentLoader: RouterComponentLoader;
     #getSidebarService: RouterDependencies['getSidebarService'];
-    #lifecycleDependencies: ReturnType<typeof createRouterLifecycleDependencies>;
+    #lifecycleDependencies: RouterLifecycleDependencies;
     #sidebarTargets: SidebarComponentTargets;
     dom: RouterDependencies['dom'];
     storage: RouterDependencies['storage'];
@@ -45,7 +42,6 @@ class Router {
     api: RouterDependencies['api'];
     streamManager: RouterDependencies['streamManager'];
     stateManager: RouterDependencies['state'];
-    cleanupManager: RouterDependencies['cleanupManager'];
     sectionTracker: { cleanup: () => void; initialize: () => void };
     errorHandler: RouterDependencies['errorHandler'];
     pageContext: PageContext;
@@ -76,7 +72,6 @@ class Router {
         this.api = composition.api;
         this.streamManager = composition.streamManager;
         this.stateManager = composition.stateManager;
-        this.cleanupManager = composition.cleanupManager;
         this.sectionTracker = composition.sectionTracker;
         this.#createPaneResources = composition.createPaneResources;
         this.resources = composition.resources;
@@ -84,7 +79,6 @@ class Router {
         this.navigationMiddleware = composition.navigationMiddleware;
         this.#browserNavigation = composition.browserNavigation;
         this.#getSidebarService = composition.getSidebarService;
-        this.#componentLoader = composition.componentLoader;
         this.#lifecycleDependencies = composition.lifecycleDependencies;
         this.#sidebarTargets = getSidebarComponentTargets();
         this.#primaryPane = this.#createPane();
@@ -104,6 +98,8 @@ class Router {
                     reportFailure: (error) => reportNavigationEventFailure({ errorHandler: this.errorHandler }, 'Navigation failed on language change', error)
                 }),
 
+            readAuthEpoch: () => this.auth.authEpoch,
+            isCurrentFocusIntent: (intent) => this.pagePanes.isCurrentFocusIntent(intent),
             captureFocusIntent: (_request, pane) => {
                 if (this.pagePanes.getFocusedPane() !== pane) return null;
                 const intent = this.pagePanes.claimFocusIntent();
@@ -121,7 +117,8 @@ class Router {
                         router: this,
                         auth: this.auth,
                         navigationMiddleware: this.navigationMiddleware,
-                        componentLoader: this.#componentLoader,
+                        streamManager: this.streamManager,
+                        errorHandler: this.errorHandler,
                         lifecycle: this.#lifecycleDependencies,
                         sectionTracker: this.sectionTracker,
                         sidebarTargets: this.#sidebarTargets,
@@ -179,7 +176,6 @@ class Router {
             this.initialized = true;
             this.setContentContainer(targetContainer);
             this.registerRoutes(routeDefinitions);
-            this.#componentLoader.initializeNavigationPrefetch();
             this.resources.track(this.pagePanes.subscribeFocusIntent((intent) => this.#browserNavigation.claim(intent)));
             this.resources.track(
                 this.pagePanes.subscribeFocus((userIntent) => {
@@ -241,8 +237,8 @@ class Router {
     readonly parseRoute = (routePath: string): { route: RouteEntry; parameters: RouteParameters } | null => {
         return parseRoutePath(routePath, this.routes, this.dynamicRoutes);
     };
-    getDefaultRoute(): string {
-        return resolveDefaultAuthenticatedRoute(this.storage.getDefaultPage(), this.auth);
+    getDefaultRoute(signal?: AbortSignal): Promise<string> {
+        return loadDefaultAuthenticatedRoute(this.auth, this.storage, signal);
     }
     back(): void {
         this.ensureInitialized();
@@ -255,8 +251,21 @@ class Router {
         const pane = this.pagePanes.getPanes().find((candidate) => candidate.id === intent.paneId && !candidate.isDisposed) ?? this.#focusedPane;
         return this.routerBoundary.execute(() => pane.navigate(normalizeNavigationRequest(target, options), intent.focusIntent), 'navigate');
     }
-    invalidateSession(): void {
-        this.pagePanes.invalidateSession();
+    invalidateSession(retainPublicAuthView = false): boolean {
+        const pane = retainPublicAuthView ? this.pagePanes.getFocusedPane() : null;
+        const current = pane?.outlet.peekPageHost()?.getCurrent();
+        const retainedPane = pane && pane.presentation.isVisible() && pane.outlet.getState?.() === 'ready' && current && isAuthRouteComponent(current.name) ? pane : null;
+        const failures: Error[] = [];
+        if (retainedPane) {
+            runCleanupStepCollectingFailure(() => {
+                for (const input of this.dom.resolveAll('input.secret-input, input[type="password"]', retainedPane.outlet.getContainer())) {
+                    if (input instanceof HTMLInputElement) input.value = '';
+                }
+            }, failures);
+        }
+        runCleanupStepCollectingFailure(() => this.pagePanes.invalidateSession(failures.length ? null : retainedPane), failures);
+        throwCollectedCleanupFailures(failures);
+        return retainedPane !== null;
     }
     setBrowserNavigationSuspended(suspended: boolean): void {
         this.#browserNavigationSuspended = suspended;
@@ -290,10 +299,9 @@ class Router {
         }
     }
     async destroyCurrentPage(): Promise<void> {
-        const outcomes = await Promise.allSettled(this.pagePanes.getPanes().map((pane) => pane.outlet.destroyCurrent({ force: true })));
+        const outcomes = await Promise.allSettled(this.pagePanes.getPanes().map((pane) => pane.retireSession()));
         const failures = outcomes.flatMap((outcome) => (outcome.status === 'rejected' ? [ensureError(outcome.reason)] : []));
         if (failures.length) throw new AggregateError(failures, 'Workspace page destruction incomplete');
-        await this.cleanupManager.cleanupAll();
     }
 
     async destroy(): Promise<void> {
@@ -306,7 +314,6 @@ class Router {
         failures.push(...outcomes.flatMap((outcome) => (outcome.status === 'rejected' ? [ensureError(outcome.reason)] : [])));
         if (failures.length) throw new AggregateError(failures, 'Workspace destruction incomplete');
         await this.pagePanes.detach();
-        await this.cleanupManager.cleanupAll();
         this.sectionTracker.cleanup();
         this.currentRoute = null;
         this.contentContainer = null;

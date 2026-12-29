@@ -25,6 +25,7 @@ from core.events.types_models_model_commands import (
 )
 from core.events.types_models_model_events import (
     ModelDatabaseChangeEvent,
+    ModelLoadedEvent,
     ModelParametersRequireReloadEvent,
 )
 from core.events.types_models_routing_events import RoutingConfigChangedEvent
@@ -59,7 +60,7 @@ from models.manager.coordinator.plugin_event_handlers import (
 )
 
 if TYPE_CHECKING:
-    from core.types.json import JSONValue
+    from core.types.json import JSONDict, JSONValue
 
 __all__ = (
     "ModelManager",
@@ -129,6 +130,10 @@ class ModelManager(Shutdownable):
         self.startup_discovery_complete_event = (
             self._deps.model_discovery_service.startup_discovery_complete_event
         )
+
+    @property
+    def discovery_snapshot(self) -> JSONDict:
+        return self._deps.model_discovery_service.discovery_snapshot
 
     @property
     def startup_discovery_result(self) -> StartupPhaseResult:
@@ -212,6 +217,7 @@ class ModelManager(Shutdownable):
             ModelDeleteCommand: self._command_handlers.handle_delete_model_command,
             PurgeModelsForPluginCommand: self._command_handlers.handle_purge_models_for_plugin_command,
             TriggerModelDiscoveryCommand: self._command_handlers.handle_discover_models_command,
+            ModelLoadedEvent: self._plugin_handlers.handle_model_loaded,
             InstalledPluginsChangedEvent: self._plugin_handlers.handle_installed_plugins_changed,
             UpdateModelParametersCommand: self._command_handlers.handle_parameter_command,
             DeleteModelParametersCommand: self._command_handlers.handle_parameter_command,
@@ -271,5 +277,10 @@ class ModelManager(Shutdownable):
     async def shutdown(self) -> None:
         self.shutdown_event.set()
         self._unsubscribe_events()
-        await self._deps.model_parameter_mutations.shutdown()
-        await self._background_tasks.cancel()
+        try:
+            await self._deps.model_parameter_mutations.shutdown()
+        finally:
+            try:
+                await self._background_tasks.cancel()
+            finally:
+                self._deps.shutdown_discovery_storage_probes()

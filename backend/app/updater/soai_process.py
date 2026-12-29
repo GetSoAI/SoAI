@@ -14,11 +14,22 @@ from app.updater.software_update_task_logging import log_software_update_task_fo
 from core.bootstrap.venv_paths import get_venv_path, get_venv_python_executable
 from core.concurrency.deadlines import deadline_after
 from core.errors.exception_logging import log_exception
+from core.errors.exceptions import ConfigurationError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.protocols import LoggerProtocol
+from core.runtime.environment_flags import (
+    REQUIRE_EXTERNAL_API_AUTH_ENV,
+    read_require_openai_api_key,
+)
+from core.runtime.instance_record import read_verified_openai_api_key_requirement
 from core.system.pid_liveness import pid_is_running
 from core.system.process_launcher import DEVNULL_STREAM, spawn_handoff_process
 from core.system.subprocess_platform import windows_isolated_process_creationflags
+from core.system.systemd_service_control import (
+    StartedSystemdProcess,
+    read_handoff_systemd_service_context,
+    start_systemd_service,
+)
 from core.timing.constants import (
     BACKGROUND_TIMEOUT_SEC,
     CONTROL_TIMEOUT_SEC,
@@ -34,6 +45,7 @@ if TYPE_CHECKING:
 
 __all__ = (
     "InstanceStopResult",
+    "require_standalone_update_restart_policy",
     "stop_running_instance",
     "start_soai",
     "stop_soai",
@@ -53,6 +65,7 @@ def wait_for_instance_shutdown(
     pid: int,
     base_path: str,
     allow_force: bool = True,
+    expected_process: psutil.Process | None = None,
 ) -> bool:
     logger.info("Waiting for SoAI process (PID: %s) to shut down gracefully...", pid)
     if _wait_for_pid_exit(logger=logger, pid=pid, timeout_sec=LONG_REQUEST_TIMEOUT_SEC):
@@ -68,7 +81,7 @@ def wait_for_instance_shutdown(
             "SoAI process (PID: %s) did not shut down in time. Attempting forceful termination.",
             pid,
         )
-        if not stop_soai(logger=logger, soai_pid=pid):
+        if not stop_soai(logger=logger, soai_pid=pid, expected_process=expected_process):
             return False
     if not wait_for_instance_lock_release(logger=logger, base_path=base_path):
         logger.error("SoAI instance lock remains held after handoff shutdown. Update aborted.")
@@ -93,14 +106,15 @@ def stop_soai(
     *,
     logger: LoggerProtocol,
     soai_pid: int | None,
+    expected_process: psutil.Process | None = None,
 ) -> bool:
     if not soai_pid:
         return True
     try:
         logger.info("Sending termination signal to PID %s...", soai_pid)
         try:
-            proc = psutil.Process(int(soai_pid))
-            proc.terminate()
+            process = expected_process or psutil.Process(soai_pid)
+            process.terminate()
         except psutil.NoSuchProcess:
             logger.warning("Process with PID %s not found via psutil.", soai_pid)
         except RECOVERABLE_EXCEPTIONS as psutil_error:
@@ -130,13 +144,15 @@ def stop_soai(
     try:
         logger.warning("SoAI did not stop gracefully. Force killing process tree...")
         try:
-            proc = psutil.Process(int(soai_pid))
-            for child in proc.children(recursive=True):
+            process = expected_process or psutil.Process(soai_pid)
+            for child in process.children(recursive=True):
                 try:
                     child.kill()
                 except psutil.NoSuchProcess:
                     continue
-            proc.kill()
+            process.kill()
+        except psutil.NoSuchProcess:
+            return not pid_is_running(soai_pid)
         except RECOVERABLE_EXCEPTIONS as psutil_error:
             log_exception(
                 logger,
@@ -169,7 +185,7 @@ def start_soai(
     base_path: str,
     main_py_path: str | None,
     config_path: str,
-) -> ManagedProcess | None:
+) -> ManagedProcess | StartedSystemdProcess | None:
     if not main_py_path:
         logger.warning("Main application path is not initialized.")
         return None
@@ -180,6 +196,10 @@ def start_soai(
     environment = dict(os.environ)
     environment["SOAI_CONFIG_PATH"] = config_path
     try:
+        if platform_name == "Linux":
+            service_context = read_handoff_systemd_service_context()
+            if service_context is not None:
+                return start_systemd_service(service_context)
         if platform_name == "Windows":
             process_handle = spawn_handoff_process(
                 [get_venv_python_executable(get_venv_path(base_path)), main_py_path],
@@ -217,11 +237,46 @@ class InstanceStopResult:
     cancelled: bool = False
 
 
+def require_standalone_update_restart_policy(
+    deps: SoftwareUpdateServiceDependencies,
+    running_pid: int,
+) -> psutil.Process | None:
+    updater_requires_keys = read_require_openai_api_key()
+    try:
+        process = psutil.Process(running_pid)
+    except psutil.Error:
+        process = None
+    running_requires_keys = (
+        read_verified_openai_api_key_requirement(
+            os.path.join(deps.temp_path, "soai.pid"),
+            base_dir=deps.base_path,
+            expected_edition=deps.updater.edition,
+            process=process,
+        )
+        if process is not None
+        else None
+    )
+    if not updater_requires_keys and running_requires_keys is False:
+        return process
+    if deps.platform_name == "Windows" or (
+        deps.platform_name == "Linux" and read_handoff_systemd_service_context() is not None
+    ):
+        raise ConfigurationError(
+            f"Automatic restart was suppressed because the backend service environment could not be verified. Use --no-restart, set {REQUIRE_EXTERNAL_API_AUTH_ENV} to 1 in the backend service environment, and start SoAI through that service."
+        )
+    if not updater_requires_keys:
+        raise ConfigurationError(
+            f"Automatic restart was suppressed because the running API-key policy requires a protected launch or could not be verified. Set {REQUIRE_EXTERNAL_API_AUTH_ENV} to 1 for the updater, or use --no-restart and start SoAI through the configured service."
+        )
+    return process
+
+
 def stop_running_instance(
     deps: SoftwareUpdateServiceDependencies,
     *,
     task_id: str,
     latest_version: str,
+    handoff_process: psutil.Process | None = None,
 ) -> InstanceStopResult:
     should_restart = True
     if deps.args.wait_for_pid is not None:
@@ -230,6 +285,7 @@ def stop_running_instance(
             pid=deps.args.wait_for_pid,
             base_path=deps.base_path,
             allow_force=deps.args.task_id is None,
+            expected_process=handoff_process,
         )
         return InstanceStopResult(can_continue=stopped, should_restart=stopped)
     is_running, running_pid = resolve_running_soai_pid(
@@ -245,7 +301,7 @@ def stop_running_instance(
         deps.logger.error(
             "SoAI appears to be running (instance lock is held), but updater could not determine its PID. Please stop SoAI manually and run updater again.",
         )
-        return InstanceStopResult(can_continue=False, should_restart=should_restart)
+        return InstanceStopResult(can_continue=False, should_restart=False)
     deps.logger.info("SoAI is running with PID: %s", running_pid)
     if (not deps.args.silent) and input(
         "SoAI must be stopped to continue. Stop it now? (y/n): ",
@@ -256,6 +312,13 @@ def stop_running_instance(
             should_restart=should_restart,
             cancelled=True,
         )
+    expected_process = None
+    if deps.args.task_id is None and not deps.args.no_restart:
+        try:
+            expected_process = require_standalone_update_restart_policy(deps, running_pid)
+        except ConfigurationError as exception:
+            deps.logger.error("%s", str(exception))
+            return InstanceStopResult(can_continue=False, should_restart=False)
     log_software_update_task_for_dependencies(
         deps,
         task_id=task_id,
@@ -266,6 +329,7 @@ def stop_running_instance(
     if not stop_soai(
         logger=deps.logger,
         soai_pid=running_pid,
+        expected_process=expected_process,
     ):
         deps.logger.warning(
             "Failed to stop SoAI. Please stop it manually and run the updater again.",

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from enum import Enum
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 if TYPE_CHECKING:
@@ -13,7 +14,7 @@ if TYPE_CHECKING:
         "SHUTDOWN",
     ]
 
-__all__ = ("SchedulerWorkItem",)
+__all__ = ("SchedulerWait", "SchedulerWorkItem")
 
 SCHEDULER_WORK_TYPE_EVALUATE_ALL: SchedulerWorkType = "EVALUATE_ALL"
 SCHEDULER_WORK_TYPE_EVALUATE_PLUGIN: SchedulerWorkType = "EVALUATE_PLUGIN"
@@ -24,3 +25,9 @@ SCHEDULER_WORK_TYPE_SHUTDOWN: SchedulerWorkType = "SHUTDOWN"
 class SchedulerWorkItem(NamedTuple):
     work_type: SchedulerWorkType
     key: str
+
+
+class SchedulerWait(Enum):
+    CAPACITY = "capacity"
+    TRANSITION = "transition"
+    UNRESOLVED = "unresolved"

@@ -30,7 +30,7 @@ async def schedule_guardian_recovery_tasks(
     accepted_plugins: set[str] = set()
     async with self.recovery_initiation_lock:
         for plugin_name, reason in plugins_to_recover.items():
-            if self.plugin_manager.lifecycle.is_plugin_locked(plugin_name):
+            if self.plugin_manager.lifecycle.is_engine_locked(plugin_name):
                 logger.info(
                     "Skipping recovery for '%s' as it is under a lifecycle operation.",
                     plugin_name,

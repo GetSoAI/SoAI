@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 from core.errors.exception_logging import log_exception, log_handled_exception
 from core.errors.exceptions import StateError, ValidationError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.hardware.device_identity import create_device_id
 from core.hardware.gpu_identity_normalization import normalize_observed_full_pci_bdf
 from core.logging.trace import get_logger
 from core.validation.integers import coerce_non_negative_exact_int_or_none
@@ -17,13 +19,14 @@ from hardware.gpu_inventory.memory_metrics import (
     bytes_to_mebibytes,
     memory_percent_used,
 )
-from hardware.operations import create_device_id
 from hardware.vendors.intel.capability_parsing import extract_intel_dump_devices
 from hardware.vendors.intel.commands import (
     IntelReadError,
     execute_intel_dump_json,
+    execute_intel_metrics_dump,
     resolve_intel_read_dialect,
 )
+from hardware.vendors.intel.metrics_dump import apply_intel_metrics_dump
 from hardware.vendors.intel.physical_binding import (
     IntelDiscoveryObservations,
     acquire_intel_discovery_observations,
@@ -63,15 +66,17 @@ def query_intel_gpus(
                 executor, executable=dialect.executable
             )
             gpus.extend(_discovery_candidates(discovery))
-        payload = execute_intel_dump_json(executor, dialect=dialect)
-        devices = extract_intel_dump_devices(payload)
-        for device_index, device_value in enumerate(devices):
-            _append_intel_gpu_entry(gpus, device_index, device_value, detailed, intel_logger)
-        if isinstance(payload, dict) and "level_zero_version" in payload:
-            drivers["Level Zero"] = {
-                "version": payload["level_zero_version"],
-                "driver_version": payload.get("driver_version"),
-            }
+            apply_intel_metrics_dump(gpus, execute_intel_metrics_dump(executor, dialect))
+        else:
+            payload = execute_intel_dump_json(executor, dialect=dialect)
+            devices = extract_intel_dump_devices(payload)
+            for device_index, device_value in enumerate(devices):
+                _append_intel_gpu_entry(gpus, device_index, device_value, detailed, intel_logger)
+            if isinstance(payload, dict) and "level_zero_version" in payload:
+                drivers["Level Zero"] = {
+                    "version": payload["level_zero_version"],
+                    "driver_version": payload.get("driver_version"),
+                }
     except IntelReadError as exception:
         failure = exception
         for gpu in gpus:
@@ -110,12 +115,13 @@ def _discovery_candidates(discovery: IntelDiscoveryObservations) -> list[JSONDic
         locator = identity.uuid if identity.uuid is not None else identity.pci_bdf_full
         if locator is None:
             continue
+        name = device.device_name
         entry = build_gpu_entry(
             vendor="intel",
             index=len(gpus),
             vendor_id=device.native_device_id,
             device_id=create_device_id("gpu", f"intel-{locator}"),
-            name="Intel GPU",
+            name=name if name is not None and name != "N/A" else "Intel GPU",
             memory_used_mb=0,
             memory_total_mb=0,
             percent_used=0.0,
@@ -132,13 +138,19 @@ def _discovery_candidates(discovery: IntelDiscoveryObservations) -> list[JSONDic
                 "telemetry_available": False,
                 "telemetry_unavailable_reason": (
                     "device_recovery_required"
-                    if device.device_state is not None or device.recovery_action is not None
+                    if device.requires_recovery
                     else "unsupported_protocol"
                 ),
             }
         )
         if identity.uuid is not None:
             entry["gpu_uuid"] = identity.uuid
+            try:
+                rendered_soc_uuid = UUID(identity.uuid)
+            except ValueError:
+                rendered_soc_uuid = None
+            if rendered_soc_uuid is not None:
+                entry["level_zero_uuid"] = str(UUID(bytes=rendered_soc_uuid.bytes[::-1]))
         gpus.append(entry)
     return gpus
 

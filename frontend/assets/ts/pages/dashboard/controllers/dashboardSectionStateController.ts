@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { ElementOptions } from '@core/dom/dom.ts';
+import { reconcileChildNodes } from '@core/dom/childNodeReconciliation.ts';
 import { narrowHTMLElement } from '@core/dom/narrowElement.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 
@@ -13,7 +14,7 @@ interface DashboardSectionStateHost {
 
 const renderDashboardSectionState = (host: DashboardSectionStateHost, content: HTMLElement, className: string, text: string): void => {
     const node = host.createElement('div', { className }, text);
-    host.replaceElementContent(content, narrowHTMLElement(node, 'dashboard section state'), { escape: false });
+    reconcileChildNodes(content, [narrowHTMLElement(node, 'dashboard section state')]);
     host.flushDOMUpdates();
 };
 

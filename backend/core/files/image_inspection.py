@@ -14,7 +14,36 @@ from PIL import Image
 from core.errors.exceptions import PayloadTooLargeError, ValidationError
 from core.validation.strict_numbers import require_positive_int_strict
 
-__all__ = ("InspectedImage", "open_inspected_image")
+__all__ = (
+    "InspectedImage",
+    "open_inspected_image",
+    "read_png_sample_depth",
+    "read_webp_canvas_size",
+    "require_image_content_type",
+    "require_image_pixel_limit",
+)
+
+
+def read_png_sample_depth(data: bytes) -> int | None:
+    return data[24] if len(data) > 24 else None
+
+
+def read_webp_canvas_size(prefix: bytes) -> tuple[int, int] | None:
+    chunk = prefix[12:16]
+    if chunk == b"VP8X" and len(prefix) >= 30:
+        return (
+            int.from_bytes(prefix[24:27], "little") + 1,
+            int.from_bytes(prefix[27:30], "little") + 1,
+        )
+    if chunk == b"VP8L" and len(prefix) >= 25 and prefix[20] == 0x2F:
+        packed = int.from_bytes(prefix[21:25], "little")
+        return (packed & 0x3FFF) + 1, ((packed >> 14) & 0x3FFF) + 1
+    if chunk == b"VP8 " and len(prefix) >= 30 and prefix[23:26] == b"\x9d\x01\x2a":
+        return (
+            int.from_bytes(prefix[26:28], "little") & 0x3FFF,
+            int.from_bytes(prefix[28:30], "little") & 0x3FFF,
+        )
+    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,12 +57,30 @@ class InspectedImage:
     animated: bool
 
 
-def _validate_dimensions(image: Image.Image, maximum_pixels: int) -> None:
+def require_image_pixel_limit(image: Image.Image, maximum_pixels: int) -> None:
     width, height = image.size
     if width <= 0 or height <= 0:
         raise ValidationError("The image has invalid dimensions.")
     if width * height > maximum_pixels:
         raise PayloadTooLargeError("The image exceeds the permitted decoded pixel limit.")
+
+
+def require_image_content_type(
+    content_type: str | None, allowed_content_types: frozenset[str] | None
+) -> None:
+    if allowed_content_types is not None and content_type not in allowed_content_types:
+        raise ValidationError("This image format is not supported for this operation.")
+
+
+def _verify_image_header(
+    image_bytes: bytes, maximum_pixels: int, allowed_content_types: frozenset[str] | None
+) -> str | None:
+    with Image.open(io.BytesIO(image_bytes)) as header:
+        require_image_pixel_limit(header, maximum_pixels)
+        content_type = Image.MIME.get(header.format or "")
+        require_image_content_type(content_type, allowed_content_types)
+        header.verify()
+        return content_type
 
 
 @contextmanager
@@ -54,26 +101,18 @@ def open_inspected_image(
         raise ValidationError("Image orientation policy is invalid.")
     if len(image_bytes) > maximum_bytes:
         raise PayloadTooLargeError("The image exceeds the permitted encoded byte limit.")
-    with Image.open(io.BytesIO(image_bytes)) as header:
-        _validate_dimensions(header, maximum_pixels)
-        content_type = Image.MIME.get(header.format or "")
-        if allowed_content_types is not None and (
-            content_type is None or content_type not in allowed_content_types
-        ):
-            raise ValidationError("This image format is not supported for this operation.")
-        header.verify()
-    with Image.open(io.BytesIO(image_bytes)) as decoded:
-        _validate_dimensions(decoded, maximum_pixels)
+    content_type = _verify_image_header(image_bytes, maximum_pixels, allowed_content_types)
+    with Image.open(io.BytesIO(image_bytes)) as probe:
         try:
-            decoded.seek(1)
+            probe.seek(1)
         except EOFError:
             animated = False
         else:
             animated = True
-        if animated and animation == "reject":
-            raise ValidationError("Animated images are not supported for this operation.")
-        decoded.seek(0)
-        _validate_dimensions(decoded, maximum_pixels)
+    if animated and animation == "reject":
+        raise ValidationError("Animated images are not supported for this operation.")
+    with Image.open(io.BytesIO(image_bytes)) as decoded:
+        require_image_pixel_limit(decoded, maximum_pixels)
         decoded.load()
         orientation_value = decoded.getexif().get(274, 1)
         if not isinstance(orientation_value, int) or orientation_value not in range(1, 9):

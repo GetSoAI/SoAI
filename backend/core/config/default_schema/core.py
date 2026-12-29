@@ -58,6 +58,7 @@ def build_core_defaults() -> ConfigDict:
                 "WATCHDOG_TIMEOUT_SEC": 1050,
             },
             "UPDATER": {
+                "AUTO_CHECK": False,
                 "TIMEOUT_SEC": 10,
                 "API_TIMEOUT_SEC": 30,
                 "DOWNLOAD_TIMEOUT_SEC": 3600,

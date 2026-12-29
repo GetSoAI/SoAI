@@ -37,7 +37,6 @@ from features.agent.runtime.model_tool_calling import (
     build_supports_tool_calling_callable,
 )
 from features.agent.runtime.request_message_source import AgenticRequestMessageSource
-from features.agent.runtime.request_messages import strip_internal_message_metadata
 from features.agent.session.runtime_resolution import resolve_agent_runtime_settings
 from features.api.runtime.chat_prompt_augmentation import (
     build_webui_chat_extra_system_messages,
@@ -101,7 +100,7 @@ async def prepare_conversation_input_turn(
     assistant_turn_at_ms: int,
     model_variant_index: int,
     request_id: str,
-    regeneration_request: JSONDict | None,
+    feedback_payload: JSONDict,
 ) -> PreparedConversationInputTurn:
     runtime_settings = await resolve_agent_runtime_settings(
         api_dependencies,
@@ -152,15 +151,12 @@ async def prepare_conversation_input_turn(
         user_id=user_id,
         model_id=requested_model,
     )
-    projected_history = await projector(canonical_history)
-    prompt_history = strip_internal_message_metadata(projected_history)
     request_json = build_openai_stream_request_json(
         openai_request=build_chat_execution_openai_request(model_settings_snapshot),
         logger=get_logger(LOGGER_NAME),
         trace_id=request_context.trace_id,
         forbidden_fields=OPENAI_STREAM_FORBIDDEN_FIELDS_WITHOUT_MESSAGES,
         conv_id=conv_id,
-        messages=prompt_history,
     )
     conversation = await _prepare_tool_conversation_context(
         api_dependencies,
@@ -211,7 +207,6 @@ async def prepare_conversation_input_turn(
         mode="real_send",
         request_id=request_id,
     )
-    feedback_payload = regeneration_request or {}
     chat_system_messages = build_webui_chat_extra_system_messages(
         persisted_messages=canonical_history,
         content_preview_feedback=parse_content_preview_feedback(feedback_payload),

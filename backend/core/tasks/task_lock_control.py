@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
 from core.di.validation import require_dependencies
+from core.tasks.orchestration_authority import is_current_routing_binding
 from core.tasks.protocols import TaskLockView, TaskRegistryLifecycleView
 
 if TYPE_CHECKING:
@@ -54,10 +55,16 @@ async def load_task_with_drop_control(
     registry: TaskRegistryLifecycleView,
     lock_control: TaskLockControl,
     task_id: str,
+    *,
+    expected_task: Task | None = None,
 ) -> Task | None:
     task = await registry.get(task_id)
     if task is None:
         lock_control.request_drop_after_exit()
+        return None
+    if expected_task is not None and (
+        not is_current_routing_binding(expected_task, task) or expected_task.status != task.status
+    ):
         return None
     if task.status.is_terminal():
         lock_control.request_drop_after_exit()

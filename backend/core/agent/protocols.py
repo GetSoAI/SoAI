@@ -9,6 +9,10 @@ from typing import TYPE_CHECKING, Protocol
 from core.execution.protocols import AgentTurnIdentityFields
 
 if TYPE_CHECKING:
+    from core.agent.subagent_child_tool_calls import (
+        SubagentBackgroundChildUpdate,
+        SubagentParentToolCallKey,
+    )
     from core.events.types_base import Event
     from core.execution.protocols import SubagentSnapshot
     from core.types.json import JSONDict, JSONValue
@@ -20,6 +24,8 @@ __all__ = (
     "AgentTurnCoreFields",
     "PersistedAgentStateProtocol",
     "SubagentAcceptedExecution",
+    "SubagentBackgroundChildRegistryProtocol",
+    "SubagentBackgroundChildSinkProtocol",
     "SubagentCancelResult",
     "SubagentSpawnRequest",
 )
@@ -74,6 +80,43 @@ class AgentSubagentServiceProtocol(Protocol):
     ) -> SubagentSnapshot | None: ...
 
     async def cancel_subagent(self, *, subagent_id: str) -> SubagentCancelResult: ...
+
+
+class SubagentBackgroundChildSinkProtocol(Protocol):
+
+    async def accept_background_child(
+        self,
+        *,
+        child_call_id: str,
+        owner_task_id: str,
+        accepted_result: JSONValue,
+    ) -> bool: ...
+
+    async def update_background_child(
+        self,
+        *,
+        child_call_id: str,
+        update: SubagentBackgroundChildUpdate,
+    ) -> bool: ...
+
+
+class SubagentBackgroundChildRegistryProtocol(Protocol):
+    def register(
+        self,
+        key: SubagentParentToolCallKey,
+        sink: SubagentBackgroundChildSinkProtocol,
+    ) -> None: ...
+
+    def unregister(
+        self,
+        key: SubagentParentToolCallKey,
+        sink: SubagentBackgroundChildSinkProtocol,
+    ) -> None: ...
+
+    def resolve(
+        self,
+        key: SubagentParentToolCallKey,
+    ) -> SubagentBackgroundChildSinkProtocol | None: ...
 
 
 class AgentChronologySequencerProtocol(Protocol):

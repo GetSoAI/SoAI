@@ -6,11 +6,13 @@ from __future__ import annotations
 from core.errors.exceptions import ConfigurationError, ValidationError
 from core.hardware.gpu_physical_identity import (
     GPUPhysicalBindingState,
+    GPUPhysicalIdentity,
     compare_gpu_physical_identities,
 )
-from core.hardware.gpu_physical_observations import read_gpu_physical_identity
+from core.hardware.gpu_physical_observations import read_gpu_physical_identity, read_gpu_vendor
 from core.types.json import JSONDict, is_json_dict
 from core.validation.numbers import coerce_int_from_json
+from core.validation.strings import coerce_optional_trimmed_str
 from plugin_sdk.contracts.accelerator_device_identity import (
     accelerator_field_value,
     normalize_accelerator_hex_id,
@@ -74,12 +76,15 @@ def _match_vulkan_device(
     label = _gpu_label(gpu)
     try:
         selected_identity = read_gpu_physical_identity(gpu)
+        comparable_identity = _vulkan_comparable_identity(gpu, selected_identity)
     except ValidationError as exception:
         raise vulkan_binding_error(VulkanBindingFailure.IDENTITY_CONFLICT, label=label) from (
             exception
         )
     if selected_identity is None:
         raise vulkan_binding_error(VulkanBindingFailure.IDENTITY_UNAVAILABLE, label=label)
+    if comparable_identity is None:
+        return None
     selected_vendor_device = _gpu_vendor_device_key(gpu)
     matches: list[VulkanPhysicalDevice] = []
     incomparable = False
@@ -88,7 +93,7 @@ def _match_vulkan_device(
         relation = (
             GPUPhysicalBindingState.IDENTITY_UNAVAILABLE
             if device_identity is None
-            else compare_gpu_physical_identities(selected_identity, device_identity)
+            else compare_gpu_physical_identities(comparable_identity, device_identity)
         )
         device_vendor_device = device.vendor_device_key()
         if (
@@ -116,6 +121,19 @@ def _match_vulkan_device(
     if incomparable:
         return None
     raise vulkan_binding_error(VulkanBindingFailure.DEVICE_UNAVAILABLE, label=label)
+
+
+def _vulkan_comparable_identity(
+    gpu: JSONDict, identity: GPUPhysicalIdentity | None
+) -> GPUPhysicalIdentity | None:
+    if identity is None:
+        return None
+    vulkan_uuid = coerce_optional_trimmed_str(gpu.get("level_zero_uuid"))
+    if vulkan_uuid is None and (read_gpu_vendor(gpu) or "").casefold() == "nvidia":
+        vulkan_uuid = identity.uuid
+    if vulkan_uuid is None and identity.pci_bdf_full is None:
+        return None
+    return GPUPhysicalIdentity(uuid=vulkan_uuid, pci_bdf_full=identity.pci_bdf_full)
 
 
 def _distinct_vulkan_observations(

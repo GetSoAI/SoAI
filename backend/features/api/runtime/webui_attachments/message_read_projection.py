@@ -12,15 +12,15 @@ from core.attachments.attachment_content_validation import (
     validate_soai_file_content_part,
     validate_soai_knowledge_content_part,
 )
+from core.attachments.physical_attachment_files import (
+    load_soai_file_attachment,
+    load_soai_file_record,
+    open_authorized_soai_file_descriptor,
+)
 from core.errors.exceptions import ValidationError
 from core.files.managed_storage_errors import FileStorageSecurityError
 from core.files.storage_root_resolution import resolve_managed_files_storage_root
 from core.types.json_value import copy_json_dict
-from features.api.runtime.webui_attachments.physical_file_snapshot import (
-    load_soai_file_attachment,
-    load_soai_file_record,
-    open_verified_soai_file_descriptor,
-)
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
@@ -94,11 +94,11 @@ async def project_message_attachments_for_read(
                     dependencies.files,
                 )
             try:
-                managed = await open_verified_soai_file_descriptor(
+                managed = await open_authorized_soai_file_descriptor(
                     storage_root,
+                    file_record,
+                    attachment,
                     file_content_pool=dependencies.file_content_pool,
-                    record=file_record,
-                    attachment=attachment,
                 )
             except (TimeoutError, FileStorageSecurityError):
                 content[part_index] = content_part_from_unavailable_file(canonical_part)

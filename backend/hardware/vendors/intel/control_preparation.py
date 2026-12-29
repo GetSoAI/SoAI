@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from dataclasses import replace
 
 from core.errors.exceptions import StateError, ValidationError
@@ -19,6 +20,11 @@ from hardware.gpu_tuning.control_recovery_records import (
     create_prepared_recovery_record,
 )
 from hardware.vendors.intel.i915_frequency import acquire_i915_frequency_state
+from hardware.vendors.intel.i915_power import (
+    MICROWATTS_PER_WATT,
+    acquire_i915_power_state,
+    resolve_i915_power_default,
+)
 from hardware.vendors.intel.native_control_observations import acquire_intel_control_state
 
 __all__ = (
@@ -33,19 +39,89 @@ def prepare_i915_control_record(
     operation_id: str,
     requested_settings: JSONDict,
     requested_modes: JSONDict,
+    remember_until_restart: Callable[[str, str], str] | None = None,
 ) -> GPURecoveryRecord:
     require_canonical_trimmed_json_text(operation_id, error_message="i915 operation ID is invalid.")
     if (
         target.vendor != "intel"
         or target.identity.pci_bdf_full is None
-        or set(requested_settings) != {"core_clock"}
-        or requested_modes != {"core_clock": "manual"}
+        or set(requested_settings)
+        not in ({"core_clock"}, {"power_limit"}, {"core_clock", "power_limit"})
+        or set(requested_modes) != set(requested_settings)
+        or not set(requested_modes.values()).issubset(("auto", "manual"))
     ):
-        raise StateError("i915 supports only physically scoped manual maximum frequency.")
-    requested = require_positive_int_strict(
-        requested_settings["core_clock"], error_message="i915 requested frequency is invalid."
+        raise StateError(
+            "i915 supports only its physically scoped maximum frequency and power limit."
+        )
+    settings = copy.deepcopy(requested_settings)
+    members: list[GPURecoveryMember] = []
+    if "core_clock" in settings:
+        members.extend(
+            _prepare_i915_frequency(target.identity.pci_bdf_full, settings, requested_modes)
+        )
+    if "power_limit" in settings:
+        members.append(
+            _prepare_i915_power(
+                target.identity.pci_bdf_full, settings, requested_modes, remember_until_restart
+            )
+        )
+    return create_prepared_recovery_record(
+        operation_id=operation_id,
+        backend="intel_i915",
+        requested_settings=settings,
+        requested_modes=copy.deepcopy(requested_modes),
+        requested_units={
+            field: {"core_clock": "MHz", "power_limit": "W"}[field] for field in settings
+        },
+        members=tuple(members),
+        target=target,
     )
-    state = acquire_i915_frequency_state(target.identity.pci_bdf_full)
+
+
+def _prepare_i915_power(
+    pci_bdf: str,
+    settings: JSONDict,
+    requested_modes: JSONDict,
+    remember_until_restart: Callable[[str, str], str] | None,
+) -> GPURecoveryMember:
+    state = acquire_i915_power_state(pci_bdf)
+    default = resolve_i915_power_default(state, remember_until_restart)
+    if requested_modes["power_limit"] == "auto":
+        if default is None:
+            raise StateError("The i915 driver publishes no default power limit.")
+        settings["power_limit"] = default
+    requested = require_positive_int_strict(
+        settings["power_limit"], error_message="i915 requested power limit is invalid."
+    )
+    if not state.writable:
+        raise PermissionError("The selected i915 power limit is not writable.")
+    if requested > max(default or 0, state.limit_microwatts // MICROWATTS_PER_WATT):
+        raise ValidationError("i915 requested power limit exceeds the limit of this GPU.")
+    return create_observed_recovery_member(
+        field="power_limit",
+        member_id="power:limit",
+        domain_id=None,
+        pstate_id=None,
+        original_value=state.limit_microwatts,
+        original_mode=None,
+        native_unit="uW",
+        backend="intel_i915",
+        requested_value=requested * MICROWATTS_PER_WATT,
+        requested_mode=None,
+    )
+
+
+def _prepare_i915_frequency(
+    pci_bdf: str, settings: JSONDict, requested_modes: JSONDict
+) -> tuple[GPURecoveryMember, ...]:
+    state = acquire_i915_frequency_state(pci_bdf)
+    if requested_modes["core_clock"] == "auto":
+        if state.default_maximum_mhz is None:
+            raise StateError("The i915 driver publishes no default maximum frequency.")
+        settings["core_clock"] = state.default_maximum_mhz
+    requested = require_positive_int_strict(
+        settings["core_clock"], error_message="i915 requested frequency is invalid."
+    )
     if not state.writable:
         raise PermissionError("The selected i915 maximum frequency is not writable.")
     if not state.minimum_mhz <= requested <= state.upper_bound_mhz:
@@ -62,22 +138,14 @@ def prepare_i915_control_record(
         requested_value=requested,
         requested_mode=None,
     )
-    return create_prepared_recovery_record(
-        operation_id=operation_id,
-        backend="intel_i915",
-        requested_settings=copy.deepcopy(requested_settings),
-        requested_modes=copy.deepcopy(requested_modes),
-        requested_units={"core_clock": "MHz"},
-        members=(
-            replace(
-                member,
-                member_id="frequency:min",
-                original_value=state.minimum_mhz,
-                requested_value=state.minimum_mhz,
-            ),
+    return (
+        replace(
             member,
+            member_id="frequency:min",
+            original_value=state.minimum_mhz,
+            requested_value=state.minimum_mhz,
         ),
-        target=target,
+        member,
     )
 
 

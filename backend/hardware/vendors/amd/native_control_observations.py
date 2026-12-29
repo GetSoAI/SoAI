@@ -11,11 +11,15 @@ from core.errors.exceptions import StateError, ValidationError
 from core.hardware.gpu_identity_normalization import normalize_observed_full_pci_bdf
 from core.hardware.gpu_settings_contract import AMD_NATIVE_PERFORMANCE_MODES
 from core.validation.strict_integer import is_strict_int
+from hardware.vendors.amd.fan_curve_observations import (
+    AmdFanCurveObservation,
+    parse_amd_fan_curve,
+)
 from hardware.vendors.amd.overdrive_observations import (
     AmdOverdriveObservation,
     parse_amd_overdrive_observation,
 )
-from hardware.vendors.amd.physical_binding import AmdBoundDevice, acquire_amd_physical_binding
+from hardware.vendors.amd.physical_binding import acquire_amd_physical_binding
 
 if TYPE_CHECKING:
     from core.hardware.gpu_physical_identity import GPUPhysicalDevice
@@ -28,12 +32,16 @@ __all__ = (
     "acquire_amd_control_state",
 )
 
+_FAN_CURVE_CONTROL = "gpu_od/fan_ctrl/fan_curve"
 _READ_CONTROL_SCRIPT = """
 set -eu
 root="$1"
 test -d "$root"
-for relative in uevent power_dpm_force_performance_level pp_od_clk_voltage; do
-    test "$relative" = uevent || test "$4" = 1 || continue
+for relative in uevent power_dpm_force_performance_level pp_od_clk_voltage gpu_od/fan_ctrl/fan_curve; do
+    case "$relative" in
+        p*) test "$4" = 1 || continue ;;
+        gpu_od/*) test "$3" = 1 || continue ;;
+    esac
     if test -e "$root/$relative"; then
         printf 'BEGIN %s\n' "$relative"
         cat -- "$root/$relative"
@@ -76,11 +84,13 @@ class AmdFanDomain:
     maximum: int
     path: str
     policy_path: str
+    curve: AmdFanCurveObservation | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class AmdNativeControlState:
-    bound: AmdBoundDevice
+    device: GPUPhysicalDevice
+    monitor_observed: bool
     power_domains: tuple[AmdPowerDomain, ...]
     fans: tuple[AmdFanDomain, ...]
     overdrive: AmdOverdriveObservation | None
@@ -89,7 +99,11 @@ class AmdNativeControlState:
 
 
 def acquire_amd_control_state(
-    executor: CommandExecutorProtocol, *, target: GPUPhysicalDevice, fields: tuple[str, ...]
+    executor: CommandExecutorProtocol,
+    *,
+    target: GPUPhysicalDevice,
+    fields: tuple[str, ...],
+    control_backend: str,
 ) -> AmdNativeControlState:
     if (
         not isinstance(fields, tuple)
@@ -99,8 +113,14 @@ def acquire_amd_control_state(
         )
     ):
         raise ValidationError("AMD native query requires its explicit selected field scope.")
-    bound = acquire_amd_physical_binding(executor, target=target)
-    observed_pci = bound.device.identity.pci_bdf_full
+    if target.vendor != "amd" or control_backend not in ("amd_overdrive", "amd_smi"):
+        raise ValidationError("AMD native query requires its explicit AMD device and backend.")
+    device = (
+        acquire_amd_physical_binding(executor, target=target).device
+        if control_backend == "amd_smi"
+        else target
+    )
+    observed_pci = device.identity.pci_bdf_full
     pci = normalize_observed_full_pci_bdf(observed_pci) if observed_pci is not None else None
     if pci is None:
         raise StateError("AMD sysfs controls require the actual complete physical PCI relation.")
@@ -137,7 +157,7 @@ def acquire_amd_control_state(
             },
         )
     try:
-        return _interpret_control_state(bound, root, pci, result.stdout)
+        return _interpret_control_state(device, root, pci, result.stdout, control_backend)
     except (StateError, ValidationError) as exception:
         error_type = StateError if isinstance(exception, StateError) else ValidationError
         raise error_type(
@@ -148,7 +168,7 @@ def acquire_amd_control_state(
 
 
 def _interpret_control_state(
-    bound: AmdBoundDevice, root: str, pci: str, output: str
+    device: GPUPhysicalDevice, root: str, pci: str, output: str, control_backend: str
 ) -> AmdNativeControlState:
     sections = _parse_sections(output)
     uevent = sections.get("uevent")
@@ -166,6 +186,7 @@ def _interpret_control_state(
         normalize_observed_full_pci_bdf(identity.get("PCI_SLOT_NAME", "")) != pci
         or len(vendor_id) != 2
         or vendor_id[0].casefold() != "1002"
+        or (control_backend == "amd_overdrive" and identity.get("DRIVER") != "amdgpu")
     ):
         raise StateError("AMD native control path conflicts with actual physical identity.")
     monitors = tuple(
@@ -240,6 +261,9 @@ def _interpret_control_state(
                         f"{root}/{key}",
                     )
                 )
+    curve = sections.get(_FAN_CURVE_CONTROL)
+    if curve is not None:
+        fans = [_interpret_fan_curve(parse_amd_fan_curve(curve), f"{root}/{_FAN_CURVE_CONTROL}")]
     table = sections.get("pp_od_clk_voltage")
     overdrive = (
         parse_amd_overdrive_observation(table, f"{root}/pp_od_clk_voltage")
@@ -250,13 +274,19 @@ def _interpret_control_state(
     if performance is not None and performance not in AMD_NATIVE_PERFORMANCE_MODES:
         raise ValidationError("AMD actual performance policy is invalid.")
     return AmdNativeControlState(
-        bound,
+        device,
+        bool(monitors),
         tuple(powers),
         tuple(fans),
         overdrive,
         performance,
         f"{root}/power_dpm_force_performance_level",
     )
+
+
+def _interpret_fan_curve(curve: AmdFanCurveObservation, path: str) -> AmdFanDomain:
+    minimum, maximum = ((percent * 255 + 99) // 100 for percent in curve.speed_range)
+    return AmdFanDomain(1, 2 if curve.automatic else 1, None, minimum, maximum, path, path, curve)
 
 
 def _parse_sections(output: str) -> dict[str, str]:
@@ -270,7 +300,7 @@ def _parse_sections(output: str) -> dict[str, str]:
             name = line.removeprefix("BEGIN ")
             if (
                 not re.fullmatch(
-                    r"(?:uevent|pp_od_clk_voltage|power_dpm_force_performance_level|hwmon/hwmon\d+/[a-z][a-z0-9_]*)",
+                    r"(?:uevent|gpu_od/fan_ctrl/fan_curve|pp_od_clk_voltage|power_dpm_force_performance_level|hwmon/hwmon\d+/[a-z][a-z0-9_]*)",
                     name,
                 )
                 or name in sections

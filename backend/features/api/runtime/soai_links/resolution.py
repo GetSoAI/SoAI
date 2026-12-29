@@ -12,6 +12,7 @@ from core.workspaces.soai_path_resolution import (
 )
 
 if TYPE_CHECKING:
+    from core.concurrency.deadlines import MonotonicDeadline
     from core.types.json import JSONDict
     from core.workspaces.soai_path_link_codec import DecodedSoaiPathToken
     from features.api.runtime.conversation_workspace_scope import (
@@ -25,6 +26,7 @@ def resolve_soai_path_token(
     *,
     scope: ConversationWorkspaceScope,
     token: DecodedSoaiPathToken,
+    deadline: MonotonicDeadline | None = None,
 ) -> JSONDict:
     conversation_virtual_path = conversation_virtual_path_for_user_token(
         user_root=scope.user_root_scope.root_path,
@@ -35,6 +37,7 @@ def resolve_soai_path_token(
         effective_workspace_root=scope.effective_root_real,
         root_fingerprint=scope.root_fingerprint,
         conversation_virtual_path=conversation_virtual_path,
+        deadline=deadline,
     )
 
 
@@ -42,10 +45,12 @@ def resolve_soai_path_draft_token(
     *,
     scope: ConversationWorkspaceScope,
     token: DecodedSoaiPathToken,
+    deadline: MonotonicDeadline | None = None,
 ) -> JSONDict:
     return build_soai_path_draft_record(
         user_root=scope.user_root_scope.root_path,
         effective_workspace_root=scope.effective_root_real,
         root_fingerprint=scope.root_fingerprint,
         token=token,
+        deadline=deadline,
     )

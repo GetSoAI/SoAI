@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import StateError, ValidationError
-from core.network.urls import require_absolute_http_url
+from core.network.errors import NetworkPolicyResolutionError
+from core.network.urls import parse_http_url_host_port, require_absolute_http_url
 from core.runtime.network_policy import validate_runtime_url
 from core.serialization.base64_values import encode_base64_ascii
 from core.types.json import JSONDict
@@ -21,6 +22,7 @@ from features.external_accounts.authentication import (
 from features.external_accounts.linked_external_account_loading import (
     load_linked_external_account,
 )
+from features.external_accounts.server_errors import build_account_connect_error
 
 if TYPE_CHECKING:
     from core.calendar.protocols import DatabaseCalendarProtocol
@@ -36,6 +38,8 @@ __all__ = (
     "prepare_calendar_transport_context",
     "validate_calendar_endpoint",
 )
+
+OPERATION = "features.calendar.calendar_caldav_context"
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +86,7 @@ async def prepare_calendar_transport_context(
         external_accounts=external_accounts,
         external_account=runtime_state.external_account,
         user_id=user_id,
+        service="CalDAV",
         missing_access_token_message="OAuth access token is required.",
         build_xoauth2_sasl=False,
     )
@@ -148,11 +153,22 @@ async def validate_calendar_endpoint(
         normalized_base_url = require_absolute_http_url(base_url)
     except ValidationError as exception:
         raise ValidationError("caldav_base_url is invalid.") from exception
-    await validate_runtime_url(
-        runtime_flags,
-        normalized_base_url,
-        source="calendar caldav endpoint",
-    )
+    try:
+        await validate_runtime_url(
+            runtime_flags,
+            normalized_base_url,
+            source="calendar caldav endpoint",
+        )
+    except NetworkPolicyResolutionError as exception:
+        host, port = parse_http_url_host_port(normalized_base_url)
+        raise build_account_connect_error(
+            exception,
+            message=f"Could not resolve CalDAV server {host}.",
+            service="CalDAV",
+            host=host,
+            port=port,
+            operation=OPERATION,
+        ) from exception
 
 
 def _build_calendar_auth_headers(

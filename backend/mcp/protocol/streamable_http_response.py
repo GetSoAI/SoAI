@@ -23,6 +23,7 @@ from mcp.protocol.jsonrpc import (
 
 __all__ = (
     "OPERATION_MCP_PROTOCOL_SEND_STREAM_REQUEST",
+    "MCPStreamAccessError",
     "MCPStreamAuthorizationError",
     "MCPStreamInsufficientScopeError",
     "raise_for_streamable_http_auth_status",
@@ -33,84 +34,52 @@ __all__ = (
 OPERATION_MCP_PROTOCOL_SEND_STREAM_REQUEST = "mcp.protocol.send_stream_request"
 
 
-class MCPStreamAuthorizationError(ExternalServiceError):
+class MCPStreamAccessError(ExternalServiceError):
+    is_transient = False
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int,
+        www_authenticate: str | None,
+    ) -> None:
+        super().__init__(
+            message,
+            details={
+                "status_code": int(status_code),
+                **({"www_authenticate": www_authenticate} if www_authenticate else {}),
+            },
+            operation=OPERATION_MCP_PROTOCOL_SEND_STREAM_REQUEST,
+        )
+
+    @override
+    def __str__(self) -> str:
+        return self.message
+
+    @override
+    def __getnewargs_ex__(
+        self,
+    ) -> tuple[
+        tuple[JSONValue | BaseException | None, ...], Mapping[str, JSONValue | BaseException | None]
+    ]:
+        return (
+            (self.message,),
+            {
+                "status_code": (self.details or {}).get("status_code"),
+                "www_authenticate": (self.details or {}).get("www_authenticate"),
+            },
+        )
+
+
+class MCPStreamAuthorizationError(MCPStreamAccessError):
     code: str | int = "mcp_authorization_required"
     http_status = 401
-    is_transient = False
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        status_code: int,
-        www_authenticate: str | None,
-    ) -> None:
-        super().__init__(
-            message,
-            details={
-                "status_code": int(status_code),
-                **({"www_authenticate": www_authenticate} if www_authenticate else {}),
-            },
-            operation=OPERATION_MCP_PROTOCOL_SEND_STREAM_REQUEST,
-        )
-
-    @override
-    def __str__(self) -> str:
-        return self.message
-
-    @override
-    def __getnewargs_ex__(
-        self,
-    ) -> tuple[
-        tuple[JSONValue | BaseException | None, ...], Mapping[str, JSONValue | BaseException | None]
-    ]:
-        return (
-            (self.message,),
-            {
-                "status_code": (self.details or {}).get("status_code"),
-                "www_authenticate": (self.details or {}).get("www_authenticate"),
-            },
-        )
 
 
-class MCPStreamInsufficientScopeError(ExternalServiceError):
+class MCPStreamInsufficientScopeError(MCPStreamAccessError):
     code: str | int = "mcp_insufficient_scope"
     http_status = 403
-    is_transient = False
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        status_code: int,
-        www_authenticate: str | None,
-    ) -> None:
-        super().__init__(
-            message,
-            details={
-                "status_code": int(status_code),
-                **({"www_authenticate": www_authenticate} if www_authenticate else {}),
-            },
-            operation=OPERATION_MCP_PROTOCOL_SEND_STREAM_REQUEST,
-        )
-
-    @override
-    def __str__(self) -> str:
-        return self.message
-
-    @override
-    def __getnewargs_ex__(
-        self,
-    ) -> tuple[
-        tuple[JSONValue | BaseException | None, ...], Mapping[str, JSONValue | BaseException | None]
-    ]:
-        return (
-            (self.message,),
-            {
-                "status_code": (self.details or {}).get("status_code"),
-                "www_authenticate": (self.details or {}).get("www_authenticate"),
-            },
-        )
 
 
 def raise_for_streamable_http_auth_status(

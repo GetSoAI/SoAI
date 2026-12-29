@@ -54,7 +54,7 @@ class FailoverConfig:
 
 @dataclass(slots=True)
 class RoutingConfig:
-    max_concurrent_plugins: int = 2
+    max_concurrent_plugins: int = 1
     task_queue_max_size: int = 1000
     scheduler_safety_net_delay_sec: float = 0.5
     durable_queue_lease_ttl_sec: float = 30.0

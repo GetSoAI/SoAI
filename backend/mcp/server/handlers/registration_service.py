@@ -119,6 +119,11 @@ class MCPRegistrationService:
             self._state.mcp_rag,
             require_authenticated_user_id=self._require_authenticated_user_id,
             get_session_identity=self._current_session_identity,
+            request_context_provider=(
+                self._utility_tools.active_request_context.get
+                if self._utility_tools is not None
+                else None
+            ),
         ).items():
             handlers[name] = handler
         return handlers

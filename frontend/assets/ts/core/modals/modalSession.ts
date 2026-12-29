@@ -25,7 +25,7 @@ type ModalSessionContext<TResult> = {
 type ModalSessionInitializer<TResult> = (context: ModalSessionContext<TResult>) => { dispose: () => void | Promise<void> };
 type AlreadyOpenPolicy = 'replace' | 'error';
 
-const runModalSession = async <TResult>(options: { owner: PresentationOwner; presenter: ModalPresenterApi; modalId: string; signal?: AbortSignal | undefined; openOptions?: ModalCreationOptions | undefined; onAlreadyOpen?: AlreadyOpenPolicy | undefined; initialResult: TResult; initialize: ModalSessionInitializer<TResult> }): Promise<TResult> => {
+const runModalSession = async <TResult>(options: { owner: PresentationOwner; presenter: ModalPresenterApi; modalId: string; signal?: AbortSignal | undefined; openOptions?: ModalCreationOptions | undefined; focusRestoreFallback?: HTMLElement | undefined; onAlreadyOpen?: AlreadyOpenPolicy | undefined; initialResult: TResult; initialize: ModalSessionInitializer<TResult> }): Promise<TResult> => {
     if (options.signal?.aborted) return options.initialResult;
     const presenter = options.presenter;
     const modalId = options.modalId;
@@ -156,7 +156,7 @@ const runModalSession = async <TResult>(options: { owner: PresentationOwner; pre
                 initializing = false;
             }
             if (finalizationRequested) finalize();
-            else presenter.open(modalId, openOptions, ownership);
+            else presenter.open(modalId, { ...openOptions, focusRestoreFallback: options.focusRestoreFallback }, ownership);
         } catch (error) {
             failures.push(ensureError(error));
             initialized.resolve({ dispose: () => {} });

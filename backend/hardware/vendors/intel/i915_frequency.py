@@ -10,6 +10,7 @@ from typing import Literal
 
 from core.errors.exceptions import StateError, ValidationError
 from core.filesystem.open_files import open_text
+from core.hardware.gpu_control_operation_types import GPUControlUnsupportedError
 from core.hardware.gpu_control_types import NativeMemberObservation
 from core.hardware.gpu_identity_normalization import normalize_observed_full_pci_bdf
 from core.hardware.gpu_physical_identity import GPUPhysicalDevice
@@ -20,6 +21,7 @@ from core.validation.strict_integer import is_strict_int
 from hardware.gpu_inventory.drm_physical_observations import parse_drm_uevent
 from hardware.gpu_inventory.sysfs_metrics import read_hwmon_scaled, read_sysfs_metric
 from hardware.gpu_tuning.control_recovery_records import require_record_target
+from hardware.vendors.intel.i915_memory import read_i915_device_memory
 from hardware.vendors.intel.i915_tool_telemetry import read_i915_tool_telemetry
 
 __all__ = (
@@ -27,7 +29,7 @@ __all__ = (
     "i915_drm_directory",
     "acquire_i915_frequency_state",
     "acquire_i915_physical_card",
-    "acquire_i915_frequency_roster",
+    "acquire_i915_roster",
     "read_i915_frequency_member",
     "read_i915_frequency_pair",
     "read_i915_telemetry",
@@ -44,6 +46,7 @@ class I915FrequencyState:
     maximum_mhz: int
     current_mhz: int
     upper_bound_mhz: int
+    default_maximum_mhz: int | None
     writable: bool
 
 
@@ -89,8 +92,16 @@ def acquire_i915_physical_card(pci_bdf: str) -> tuple[str, str, str]:
 def acquire_i915_frequency_state(pci_bdf: str) -> I915FrequencyState:
     card_directory, device_directory, observed_pci = acquire_i915_physical_card(pci_bdf)
     gt_parent = os.path.join(card_directory, "gt")
-    if tuple(sorted(os.listdir(gt_parent))) != ("gt0",):
-        raise StateError("The selected i915 frequency control requires its actual single GT0.")
+    try:
+        graphics_units = tuple(sorted(os.listdir(gt_parent)))
+    except FileNotFoundError as exception:
+        raise GPUControlUnsupportedError(
+            "The i915 driver publishes no frequency control for this GPU."
+        ) from exception
+    if graphics_units != ("gt0",):
+        raise GPUControlUnsupportedError(
+            "The selected i915 frequency control requires its actual single GT0."
+        )
     gt_directory = os.path.join(gt_parent, "gt0")
     minimum = _read_frequency(gt_directory, "rps_min_freq_mhz")
     maximum = _read_frequency(gt_directory, "rps_max_freq_mhz")
@@ -107,13 +118,14 @@ def acquire_i915_frequency_state(pci_bdf: str) -> I915FrequencyState:
         maximum,
         current,
         upper,
+        _read_default_maximum(gt_directory),
         os.access(os.path.join(gt_directory, "rps_max_freq_mhz"), os.W_OK),
     )
 
 
-def acquire_i915_frequency_roster() -> tuple[I915FrequencyState, ...]:
+def acquire_i915_roster() -> tuple[str, ...]:
     directory = i915_drm_directory()
-    states: list[I915FrequencyState] = []
+    observations: list[str] = []
     identities: set[str] = set()
     for name in sorted(os.listdir(directory)):
         if re.fullmatch(r"card[0-9]+", name) is None:
@@ -128,8 +140,15 @@ def acquire_i915_frequency_roster() -> tuple[I915FrequencyState, ...]:
         if not canonical or canonical in identities:
             raise ValidationError("The actual i915 roster has unresolved physical identity.")
         identities.add(canonical)
-        states.append(acquire_i915_frequency_state(pci))
-    return tuple(states)
+        observations.append(acquire_i915_physical_card(pci)[2])
+    return tuple(observations)
+
+
+def _read_default_maximum(gt_directory: str) -> int | None:
+    defaults_directory = os.path.join(gt_directory, ".defaults")
+    if not os.path.isfile(os.path.join(defaults_directory, "rps_max_freq_mhz")):
+        return None
+    return _read_frequency(defaults_directory, "rps_max_freq_mhz")
 
 
 def _read_frequency(directory: str, filename: str) -> int:
@@ -221,7 +240,7 @@ def read_i915_frequency_pair(
 
 def read_i915_telemetry(pci_bdf: str, executor: CommandExecutorProtocol) -> JSONDict:
     card_directory, device_directory, observed_pci = acquire_i915_physical_card(pci_bdf)
-    metrics: JSONDict = {"memory_type": "shared"}
+    metrics: JSONDict = {}
     fields = (
         ("gt_act_freq_mhz", "rps_act_freq_mhz", "core_clock_mhz"),
         ("gt_cur_freq_mhz", "rps_cur_freq_mhz", "requested_core_clock_mhz"),
@@ -242,6 +261,14 @@ def read_i915_telemetry(pci_bdf: str, executor: CommandExecutorProtocol) -> JSON
             "permission_denied"
             if isinstance(exception, PermissionError)
             else "native_sensor_query_failed"
+        )
+    try:
+        metrics.update(read_i915_device_memory(device_directory, pci_bdf))
+    except (OSError, StateError, ValidationError) as exception:
+        metrics["memory_total_unavailable_reason"] = (
+            "permission_denied"
+            if isinstance(exception, PermissionError)
+            else "native_memory_unavailable"
         )
     if acquire_i915_physical_card(pci_bdf) != (card_directory, device_directory, observed_pci):
         raise StateError("i915 physical relation changed during sensor acquisition.")

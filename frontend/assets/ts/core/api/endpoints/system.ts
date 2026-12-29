@@ -10,10 +10,10 @@ import { decodeAcceptedPowerActionResponse, decodeActivePowerOperationResponse, 
 import { decodeSuccessfulMutationResponse, type SuccessfulMutationResponse } from '@core/api/contracts/successfulMutationContract.ts';
 import { decodeSystemMetricsResponse, type SystemMetricsResponse } from '@core/api/contracts/systemMetricsContracts.ts';
 import { decodeSystemLimits, type SystemLimits } from '@core/api/contracts/systemLimitsContracts.ts';
-import { decodeCancellationRegistryReset, decodeCancellationRegistrySweep, decodeCircuitBreakerSnapshot, decodeInstanceNameResponse, decodeRawResponse, decodeRequirementsText, decodeResetMessage, decodeSecurityHardeningAudit, decodeSystemHealth, decodeSystemInfo, decodeSystemLicense, decodeSystemLogSnapshot, decodeSystemLogSources, decodeSystemStateDefinitions, decodeSystemStatus, decodeTaskCancellation, serializeInstanceNameUpdateRequest, type CancellationRegistryResetResponse, type CancellationRegistrySweepResponse, type CircuitBreakerSnapshot, type InstanceNameResponse, type MessageResponse, type SecurityHardeningAudit, type SystemHealthResponse, type SystemInfoResponse, type SystemLicenseResponse, type SystemLogSnapshot, type SystemLogSourcesResponse, type SystemStateDefinitionsResponse, type SystemStatusResponse, type TaskCancellationResponse } from '@core/api/contracts/systemContracts.ts';
+import { decodeCancellationRegistryReset, decodeCancellationRegistrySweep, decodeCircuitBreakerSnapshot, decodeInstanceNameResponse, decodeRawResponse, decodeRequirementsText, decodeResetMessage, decodeSecurityHardeningAudit, decodeSystemHealth, decodeSystemInfo, decodeSystemLicense, decodeSystemLogSnapshot, decodeSystemLogSources, decodeSystemStateDefinitions, decodeSystemStatus, serializeInstanceNameUpdateRequest, type CancellationRegistryResetResponse, type CancellationRegistrySweepResponse, type CircuitBreakerSnapshot, type InstanceNameResponse, type MessageResponse, type SecurityHardeningAudit, type SystemHealthResponse, type SystemInfoResponse, type SystemLicenseResponse, type SystemLogSnapshot, type SystemLogSourcesResponse, type SystemStateDefinitionsResponse, type SystemStatusResponse, type TaskCancellationResponse } from '@core/api/contracts/systemContracts.ts';
+import { requestTaskCancellation } from '@core/api/endpoints/taskCancellation.ts';
 import type { ApiClientContext } from '@core/api/types/apiClientContext.ts';
 import type { RequestOptions } from '@core/api/types/request.ts';
-import { toTrimmedString } from '@core/normalize.ts';
 import { getUserCancellationReason } from '@core/tasks/cancellationReasons.ts';
 import { createMutationRequestId } from '@core/mutations/mutationIdentity.ts';
 
@@ -27,7 +27,7 @@ interface SystemEndpoints {
     status: () => Promise<SystemStatusResponse>;
     securityHardeningAudit: (options?: RequestOptions) => Promise<SecurityHardeningAudit>;
     metrics: () => Promise<SystemMetricsResponse>;
-    limits: () => Promise<SystemLimits>;
+    limits: (options?: Pick<RequestOptions, 'signal' | 'timeoutMs'>) => Promise<SystemLimits>;
     stateDefinitions: () => Promise<SystemStateDefinitionsResponse>;
     resetMetrics: () => Promise<MessageResponse>;
     resetHardwareHistory: () => Promise<MessageResponse>;
@@ -53,7 +53,7 @@ const createSystemEndpoints = (api: ApiClientContext): SystemEndpoints => {
         status: async (): Promise<SystemStatusResponse> => decodeSystemStatus(await api.get('/api/v1/system/status')),
         securityHardeningAudit: async (options: RequestOptions = {}): Promise<SecurityHardeningAudit> => decodeSecurityHardeningAudit(await api.get('/api/v1/system/security/hardening', options)),
         metrics: async (): Promise<SystemMetricsResponse> => decodeSystemMetricsResponse(await api.get('/api/v1/metrics')),
-        limits: async (): Promise<SystemLimits> => decodeSystemLimits(await api.get('/api/v1/system/limits')),
+        limits: async (options = {}): Promise<SystemLimits> => decodeSystemLimits(await api.get('/api/v1/system/limits', { ...options, cache: 'no-store' })),
         stateDefinitions: async (): Promise<SystemStateDefinitionsResponse> => decodeSystemStateDefinitions(await api.get('/api/v1/system/states')),
         resetMetrics: async (): Promise<MessageResponse> => decodeResetMessage(await api.post('/api/v1/system/metrics/reset'), 'System metrics reset response'),
         resetHardwareHistory: async (): Promise<MessageResponse> => decodeResetMessage(await api.post('/api/v1/system/hardware/history/reset'), 'Hardware history reset response'),
@@ -65,15 +65,7 @@ const createSystemEndpoints = (api: ApiClientContext): SystemEndpoints => {
                 throw new Error('Cancel-all is disabled in WebUI for safety. Use REST API: POST /api/v1/tasks/cancel-all');
             }
         },
-        cancelTask: async (taskId: string, reason: string | null = null): Promise<TaskCancellationResponse> => {
-            const trimmedId = toTrimmedString(taskId);
-            if (!trimmedId) throw new Error('cancelTask requires a taskId');
-            return decodeTaskCancellation(
-                await api.post(`/api/v1/tasks/${api.encodePathSegment(trimmedId)}/cancel`, {
-                    reason: normalizeNonEmptyString(reason) || getUserCancellationReason()
-                })
-            );
-        },
+        cancelTask: (taskId: string, reason: string | null = null): Promise<TaskCancellationResponse> => requestTaskCancellation(api, taskId, normalizeNonEmptyString(reason) || getUserCancellationReason()),
         checkCircuitBreaker: async (pluginName: string): Promise<CircuitBreakerSnapshot> => decodeCircuitBreakerSnapshot(await api.get(`/api/v1/system/plugins/${api.encodePathSegment(pluginName)}/check-circuit-breaker`)),
         logs: async (source: string, options: RequestOptions = {}): Promise<SystemLogSnapshot> => decodeSystemLogSnapshot(await api.get(`/api/v1/system/logs/${api.encodePathSegment(source)}`, options)),
         logSources: async (options: RequestOptions = {}): Promise<SystemLogSourcesResponse> => decodeSystemLogSources(await api.get('/api/v1/system/logs/sources', options)),

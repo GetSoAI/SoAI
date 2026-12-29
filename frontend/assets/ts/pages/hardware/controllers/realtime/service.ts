@@ -7,7 +7,7 @@ import { requestWebSocketSnapshotRecord } from '@core/websocketclient/snapshotPa
 import { serializeHardwareHistoryRequest } from '@core/api/contracts/hardwareRequestContracts.ts';
 import type { CandlestickPoint, HistoryChartControlsManager } from '@features/charts/public.ts';
 import type { ChartOhlcContract } from '@pages/hardware/contracts/contracts.ts';
-import { buildHardwareHistorySeries, buildHistoryRequestParameters, isCandlestickActive, resolveHistoryPointLimit, trimCandlestickData, trimHistoryData, updateRealtimeCandlestick, type HardwareHistoryContext } from '@pages/hardware/controllers/data/effects.ts';
+import { buildHardwareHistorySeries, buildHistoryRequestParameters, isCandlestickActive, resolveHistoryPointLimit, resolveHistorySeriesMetric, trimCandlestickData, trimHistoryData, updateRealtimeCandlestick, type HardwareHistoryContext } from '@pages/hardware/controllers/data/effects.ts';
 import type { HardwareDataController } from '@pages/hardware/controllers/dataController.ts';
 import { createHardwareHistoryMetadataHost, createHardwareHistoryRealtimeHost } from '@pages/hardware/controllers/hardwarehistoryhostbuilders/service.ts';
 import { applyChartDataLimits, buildHardwareDisplaySeries, updateMainChart } from '@pages/hardware/controllers/render/effects.ts';
@@ -103,10 +103,21 @@ const createHardwareOlderHistoryHost = (dependencies: HardwareHistoryHostDepende
     const context = buildHistoryContext(dependencies);
     return {
         state: dependencies.state,
-        buildHistoryRequestParameters: (): HistoryRequestParameters => buildHistoryRequestParameters(context),
+        buildHistoryRequestParameters: (): HistoryRequestParameters => {
+            const parameters = buildHistoryRequestParameters(context);
+            const availabilityMetric = resolveHistorySeriesMetric(dependencies.state, context.getSelectedHistoryTarget());
+            return availabilityMetric === undefined ? parameters : { ...parameters, availabilityMetric };
+        },
         requestHistory: (parameters: HistoryRequestParameters, signal: AbortSignal): Promise<HardwareHistoryResponse> => requestHardwareHistory(parameters, signal),
         buildHistorySeriesFromPayload: (payload: HardwareHistoryResponse) => buildHardwareHistorySeries(context, payload),
-        buildDisplaySeries: (source: readonly HistoryDataPoint[], candlestick: boolean) => buildHardwareDisplaySeries(dependencies.renderController.chartContext, source, candlestick)
+        buildDisplaySeries: (source: readonly HistoryDataPoint[], candlestick: boolean) => buildHardwareDisplaySeries(dependencies.renderController.chartContext, source, candlestick),
+        includeOlderOfflineGaps: (gaps, oldestTimestamp, candlestick) => {
+            const metadata = candlestick ? dependencies.state.candlestickMetadata : dependencies.state.historyMetadata;
+            const retained = gaps.filter(([previous]) => previous !== undefined && previous >= oldestTimestamp);
+            if (!metadata || !retained.length) return;
+            metadata.offlineGapsMs = [...retained, ...(metadata.offlineGapsMs ?? [])];
+            dependencies.state.mainChart?.settings.update({ offlineGapsMs: metadata.offlineGapsMs });
+        }
     };
 };
 

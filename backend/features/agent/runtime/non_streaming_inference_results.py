@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from core.openai.provider_replay import read_provider_replay
 from features.agent.runtime.openai_payload import extract_finish_reason, extract_usage
 from features.agent.runtime.turn_loop_models import TurnLoopInferenceResult
 
@@ -23,6 +24,7 @@ def build_successful_non_streaming_inference_result(
 ) -> TurnLoopInferenceResult:
     return TurnLoopInferenceResult(
         payload=payload,
+        provider_replay=read_provider_replay(payload),
         assistant_text=assistant_text,
         reasoning_text=reasoning_text,
         finish_reason=extract_finish_reason(payload),

@@ -1,4 +1,4 @@
-"""SoAI - Speech-to-text setup and option failure types [backend/core/media/speech_errors.py]"""
+"""SoAI - Speech setup, option and request failure types [backend/core/media/speech_errors.py]"""
 # SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ __all__ = (
     "TRANSCRIPTION_OPTION_UNSUPPORTED_CODE",
     "SpeechToTextUnavailableError",
     "TranscriptionOptionUnsupportedError",
+    "build_speech_request_error",
     "build_speech_unavailable_error",
     "build_transcription_option_error",
     "without_setup_candidates",
@@ -38,6 +39,17 @@ class SpeechToTextUnavailableError(ValidationError):
     def reason(self) -> str:
         value = (self.details or {}).get("reason")
         return value if isinstance(value, str) else ""
+
+
+def build_speech_request_error(message: str, *, param: str) -> ValidationError:
+    error = ValidationError(message, details={"param": param})
+    apply_public_error_payload(
+        error,
+        ErrorPublicPayload(
+            code=error.code, message=message, param=param, http_status=error.http_status
+        ),
+    )
+    return error
 
 
 def build_speech_unavailable_error(

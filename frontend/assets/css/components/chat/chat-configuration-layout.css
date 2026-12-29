@@ -2,89 +2,76 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    .chat-configuration-modal .tab-content {
-        max-width: 100%;
-        min-width: 0;
-    }
-
-    .chat-configuration-modal .modal-body {
-        --chat-configuration-loading-display: none;
-        --chat-configuration-content-visibility: visible;
-
+    .chat-configuration-modal .chat-config-mode-field {
         position: relative;
         display: flex;
-        flex-direction: column;
-        overflow: hidden;
-        padding: 0;
+        align-items: center;
+        align-self: start;
+        block-size: var(--control-height);
+    }
+
+    .chat-configuration-modal .chat-config-mode-field:has(> select:not([hidden]))::after {
+        content: '';
+        position: absolute;
+        inset-inline-end: var(--control-padding-inline);
+        inline-size: var(--control-icon-size);
+        block-size: var(--control-icon-size);
+        background-color: var(--chat-agent-mode-chevron-color);
+        mask: var(--control-select-arrow-image) center / contain no-repeat;
+        pointer-events: none;
+    }
+
+    .chat-configuration-modal select.chat-config-mode-control {
+        --control-select-arrow-image: none;
+    }
+
+    .chat-configuration-modal .chat-config-mode-control:not([hidden]) {
+        inline-size: 100%;
+        block-size: calc(var(--control-height) - var(--border-width-1) * 2);
+        min-block-size: calc(var(--control-height) - var(--border-width-1) * 2);
+        padding-block: 0;
+        padding-inline-start: var(--space-25);
+        font-size: var(--control-font-size);
+    }
+
+    .chat-configuration-modal span.chat-config-mode-control:not([hidden]) {
+        display: flex;
+        align-items: center;
+        border-width: var(--border-width-1);
+        border-style: solid;
+        border-radius: var(--border-radius);
+    }
+
+    .chat-config-general-tab .configuration-grid > :is(.chat-config-general-primary, .chat-config-general-name) {
+        align-self: start;
+    }
+
+    .chat-config-general-tab .chat-config-general-primary > .model-selector {
+        width: 100%;
+        min-width: 0;
         max-width: 100%;
-        min-width: 0;
     }
 
-    .chat-configuration-scroll {
-        visibility: var(--chat-configuration-content-visibility);
-        overflow-x: clip;
-        overflow-y: auto;
-        min-height: 0;
-        flex: 1;
-        padding: var(--modal-body-padding);
-    }
-
-    .chat-configuration-modal .chat-configuration-loading {
-        display: var(--chat-configuration-loading-display);
-    }
-
-    .chat-configuration-modal:is([data-chat-configuration-opening='true'], :has(.tab-content.is-active[data-chat-settings-hydration-scope='true'], .tab-content.is-active [data-chat-settings-hydration-scope='true'], .tab-content.is-active [data-chat-library-loading='true'], .tab-content.is-active[data-chat-library-loading='true'])) .modal-body {
-        --chat-configuration-loading-display: flex;
-        --chat-configuration-content-visibility: hidden;
-    }
-
-    .chat-configuration-modal .form-group,
-    .chat-configuration-modal .setting-change-surface,
-    .chat-configuration-modal :is(.form-input, textarea, select, .ui-range) {
-        max-width: 100%;
-        min-width: 0;
-    }
-
-    .chat-configuration-modal .chat-config-grid {
-        display: grid;
-        grid-template-columns: 1fr;
-        gap: var(--space-4);
-        max-width: 100%;
-        min-width: 0;
-    }
-
-    .chat-configuration-modal .chat-config-grid > :where(.form-group) {
-        margin-bottom: 0;
-    }
-
-    .chat-configuration-modal .chat-config-grid > * {
-        min-width: 0;
-    }
-
-    @container ui-viewport (width >= 900px) {
-        .chat-configuration-modal .chat-config-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-
-        .chat-configuration-modal .chat-config-span-2 {
-            grid-column: 1 / -1;
-        }
-
-        .chat-configuration-modal .chat-config-grid > :where(.chat-configuration-section-header) {
-            grid-column: 1 / -1;
+    @container (width >= 640px) {
+        .chat-config-general-tab .configuration-grid > :is(.chat-config-general-primary, .chat-config-general-name) {
+            display: grid;
+            grid-template-rows: subgrid;
+            grid-row: span 2;
+            row-gap: 0;
         }
     }
 
-    @container ui-viewport (width <= 640px) {
-        .chat-configuration-modal .chat-config-grid {
-            gap: var(--space-3);
+    @container (960px <= width < 1280px) {
+        .chat-config-general-tab .configuration-grid > .chat-config-general-name:has(> .user-display-name-input) {
+            display: flex;
+            flex-direction: column;
+            grid-row: auto;
         }
     }
 
-    @container ui-viewport (width <= 480px) {
-        .chat-configuration-modal .chat-config-grid {
-            gap: var(--space-25);
-        }
+    .chat-configuration-modal:is([data-chat-configuration-opening='true'], :has(.tab-content.is-active[data-chat-settings-hydration-scope='true'], .tab-content.is-active [data-chat-settings-hydration-scope='true'])) .modal-body {
+        --configuration-modal-loading-display: flex;
+        --configuration-modal-content-visibility: hidden;
     }
 
     .chat-configuration-modal .form-row-split {
@@ -113,11 +100,7 @@
 
     .chat-configuration-modal .form-row-split--with-action {
         align-items: flex-end;
-    }
-
-    .chat-configuration-modal .chat-config-field-header > :is(label, .form-label) {
-        min-width: 0;
-        overflow-wrap: anywhere;
+        gap: var(--control-action-gap);
     }
 
     .chat-configuration-modal .chat-config-field-hide-model {
@@ -130,7 +113,7 @@
         display: flex;
         align-items: center;
         gap: var(--space-15);
-        flex: 0 0 auto;
+        flex: 0 1 auto;
         min-width: 0;
     }
 
@@ -154,7 +137,7 @@
         flex-shrink: 0;
     }
 
-    .chat-configuration-modal .chat-config-field-header > .chat-config-field-toggle {
+    .chat-configuration-modal .configuration-field-header > .chat-config-field-toggle {
         flex: 0 0 auto;
     }
 
@@ -195,27 +178,7 @@
         }
     }
 
-    .chat-configuration-modal .chat-configuration-hint {
-        display: block;
-        margin-top: var(--space-15);
-        font-size: var(--font-size-xs);
-        color: var(--text-tertiary);
-    }
-
-    .chat-configuration-modal .chat-config-field-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--space-3);
-        max-width: 100%;
-        min-width: 0;
-    }
-
-    .chat-configuration-modal .chat-config-field-header > * {
-        min-width: 0;
-    }
-
-    .chat-configuration-modal .chat-config-field-header--context-window {
+    .chat-configuration-modal .configuration-field-header--context-window {
         flex-wrap: wrap;
         row-gap: var(--space-15);
         margin-block-end: var(--space-1);
@@ -242,46 +205,9 @@
         opacity: 0.7;
     }
 
-    .chat-configuration-modal .chat-configuration-section-header {
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        gap: var(--space-2);
-        margin: var(--space-8) 0 var(--space-4);
-    }
-
-    .chat-configuration-modal .chat-configuration-section-header:first-child {
-        margin-top: 0;
-    }
-
-    .chat-configuration-modal .chat-configuration-mcp-content > .chat-config-grid > .chat-configuration-section-header {
+    .chat-configuration-modal .chat-configuration-mcp-content > .configuration-grid > .configuration-section-header {
         border-radius: var(--border-radius);
         padding: var(--space-2);
-    }
-
-    .chat-configuration-modal .chat-configuration-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: var(--space-3);
-        align-items: center;
-        margin: var(--space-4) 0;
-    }
-
-    .chat-configuration-modal .chat-configuration-actions--split {
-        justify-content: flex-start;
-    }
-
-    .chat-configuration-modal .preset-controls-actions {
-        justify-self: start;
-        justify-content: flex-start;
-        min-width: 0;
-        width: auto;
-    }
-
-    .chat-configuration-modal .preset-controls-actions > .ui-button {
-        flex: 0 0 auto;
-        min-width: 0;
-        justify-content: center;
     }
 
     .message-info-modal .chat-configuration-modal .rag-documents-list {

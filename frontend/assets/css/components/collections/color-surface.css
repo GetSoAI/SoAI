@@ -1,0 +1,82 @@
+/* SoAI - Shared user color surface styling [frontend/assets/css/components/collections/color-surface.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    :is(.ui-color-surface, [data-surface-color]) {
+        --ui-color-surface-overlay-strong: 28%;
+        --ui-color-surface-overlay-soft: 16%;
+    }
+
+    .theme-dark :is(.ui-color-surface, [data-surface-color]) {
+        --ui-color-surface-overlay-strong: 16%;
+        --ui-color-surface-overlay-soft: 8%;
+    }
+
+    [data-surface-color] {
+        --ui-color-surface-accent: var(--accent-blue);
+        --ui-color-surface-underlay: var(--surface-item-underlay);
+        --ui-color-surface-tint: linear-gradient(135deg, color-mix(in srgb, var(--ui-color-surface-accent) var(--ui-color-surface-overlay-strong), var(--ui-color-surface-underlay)), color-mix(in srgb, var(--ui-color-surface-accent) var(--ui-color-surface-overlay-soft), var(--ui-color-surface-underlay)));
+    }
+
+    [data-surface-color='red' i] {
+        --ui-color-surface-accent: var(--prompts-color-red);
+    }
+
+    [data-surface-color='yellow' i] {
+        --ui-color-surface-accent: var(--prompts-color-yellow);
+    }
+
+    [data-surface-color='purple' i] {
+        --ui-color-surface-accent: var(--prompts-color-purple);
+    }
+
+    [data-surface-color='green' i] {
+        --ui-color-surface-accent: var(--prompts-color-green);
+    }
+
+    [data-surface-color='blue' i] {
+        --ui-color-surface-accent: var(--prompts-color-blue);
+    }
+
+    .ui-color-surface {
+        --ui-color-surface-lighting: var(--surface-raised-background);
+        position: relative;
+        isolation: isolate;
+    }
+
+    .ui-color-surface::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity var(--transition-fast);
+        z-index: var(--z-base);
+    }
+
+    .ui-color-surface > :not(.ui-round-button) {
+        position: relative;
+        z-index: var(--z-raised);
+    }
+
+    .ui-color-surface > .ui-round-button {
+        z-index: var(--z-raised);
+    }
+
+    .ui-color-surface[data-surface-color] {
+        --surface-lighting-color: var(--ui-color-surface-accent);
+        --surface-lighting-tint-strength: 65%;
+    }
+
+    .ui-color-surface[data-surface-color]:not(.is-selected) {
+        border-width: var(--border-collection-highlight-width);
+        border-color: color-mix(in srgb, var(--ui-color-surface-accent) var(--border-collection-highlight-color-strength), var(--glass-border-strong));
+        box-shadow: var(--glass-shadow-base);
+    }
+
+    .ui-color-surface[data-surface-color]:not(.is-selected)::before {
+        background: var(--ui-color-surface-lighting), var(--ui-color-surface-tint);
+        opacity: 1;
+    }
+}

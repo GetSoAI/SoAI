@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { createDocumentScopedStringKeyMap } from '@core/dom/documentScopedStringKeyMap.ts';
-import { clearFadingTextTimers } from '@features/chat/stream/fadingTextScheduler.ts';
+import { clearCheckpointTimer } from '@features/chat/stream/fadingTextScheduler.ts';
 import type { ChatStreamStatusMessagesTranslationKey } from '@core/i18n/translationkeys/chat/stream__statusMessages.generated.ts';
 
 const STREAM_SPINNER_VISIBILITY_DELAY_MS = 15_000;
@@ -28,15 +28,13 @@ interface SpinnerStatusState {
     terminalTransitionActive: boolean;
     pendingSettledActions: (() => void) | null;
     checkpointTimer: number | null;
-    fadeTimer: number | null;
+    disposeWaitReactivation: (() => void) | null;
     nextCheckpointAt: number;
-    pendingText: string | null;
-    realPreviewCooldownMs: number;
-    lastRealPreviewTransitionStartedAtMs: number;
+    lastStatusTextTransitionStartedAtMs: number;
     placeholderKey: ChatStreamStatusMessagesTranslationKey;
+    displayedOverrideActive: boolean;
     lastShownText: string;
     lastReconcileSignature: string;
-    hasShownRealPreview: boolean;
     hasRevealedOnce: boolean;
 }
 
@@ -44,12 +42,10 @@ type SpinnerStatusStateMap = Map<string, SpinnerStatusState>;
 
 const stateByDocument = createDocumentScopedStringKeyMap<SpinnerStatusState>();
 
-const clearSpinnerStatusTextTimers = (state: SpinnerStatusState): void => {
-    clearFadingTextTimers(state);
-};
-
 const clearStateTimers = (state: SpinnerStatusState): void => {
-    clearSpinnerStatusTextTimers(state);
+    clearCheckpointTimer(state);
+    state.disposeWaitReactivation?.();
+    state.disposeWaitReactivation = null;
     state.visibilityTransitionSequence += 1;
     if (state.visibilityRevealFrame !== null && state.view !== null) {
         state.view.cancelAnimationFrame(state.visibilityRevealFrame);
@@ -74,7 +70,7 @@ const clearStateTimers = (state: SpinnerStatusState): void => {
     state.placeholderRotationTimer = null;
 };
 
-const createSpinnerStatusState = (inputArguments: { messageId: string; messageRoot: HTMLElement; statusElement: HTMLElement; labelElement: HTMLElement; textElement: HTMLElement; actionsElement: HTMLElement; spinnerElement: HTMLElement | null; view: Window; visibilityRevealAtServerMs: number; placeholderKey: ChatStreamStatusMessagesTranslationKey; lastShownText: string; hasShownRealPreview: boolean }): SpinnerStatusState => {
+const createSpinnerStatusState = (inputArguments: { messageId: string; messageRoot: HTMLElement; statusElement: HTMLElement; labelElement: HTMLElement; textElement: HTMLElement; actionsElement: HTMLElement; spinnerElement: HTMLElement | null; view: Window; visibilityRevealAtServerMs: number; placeholderKey: ChatStreamStatusMessagesTranslationKey; lastShownText: string }): SpinnerStatusState => {
     return {
         messageId: inputArguments.messageId,
         messageRoot: inputArguments.messageRoot,
@@ -96,15 +92,13 @@ const createSpinnerStatusState = (inputArguments: { messageId: string; messageRo
         terminalTransitionActive: false,
         pendingSettledActions: null,
         checkpointTimer: null,
-        fadeTimer: null,
+        disposeWaitReactivation: null,
         nextCheckpointAt: 0,
-        pendingText: null,
-        realPreviewCooldownMs: 0,
-        lastRealPreviewTransitionStartedAtMs: -1,
+        lastStatusTextTransitionStartedAtMs: -1,
         placeholderKey: inputArguments.placeholderKey,
+        displayedOverrideActive: false,
         lastShownText: inputArguments.lastShownText,
         lastReconcileSignature: '',
-        hasShownRealPreview: inputArguments.hasShownRealPreview,
         hasRevealedOnce: false
     };
 };
@@ -128,6 +122,6 @@ const clearRuntimeStateByDocument = (documentRef: Document): void => {
     stateByDocument.clear(documentRef);
 };
 
-export { clearRuntimeStateByDocument, clearSpinnerStatusTextTimers, clearStateTimers, createSpinnerStatusState, getRuntimeStateByMessageId, getRuntimeStateByMessageIdMap, removeRuntimeStateByMessageId, setRuntimeStateByMessageId };
+export { clearRuntimeStateByDocument, clearStateTimers, createSpinnerStatusState, getRuntimeStateByMessageId, getRuntimeStateByMessageIdMap, removeRuntimeStateByMessageId, setRuntimeStateByMessageId };
 export type { SpinnerStatusState, SpinnerStatusStateMap };
 export { STREAM_SPINNER_VISIBILITY_DELAY_MS };

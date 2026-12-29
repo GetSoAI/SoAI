@@ -2,26 +2,26 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { i18n } from '@core/i18n/index.ts';
-import { joinVirtualPath, parentVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
 import { resolveFileExplorerPreviewHeaderDescription } from '@core/ui/modals/contentpreview/headerDescriptions.ts';
 import type { FileBrowserMetadata } from '@core/fileexplorerbrowser/types.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { isAbortError } from '@core/errors/abort.ts';
 import { resolveFileEntryTypeLabel } from '@core/fileexplorerbrowser/entryTypeLabels.ts';
 import { requireContentPreviewModalService } from '@core/ui/modals/contentpreview/service.ts';
-import type { ContentPreviewTextDraftSnapshot, ContentPreviewTextSaveResult } from '@core/ui/modals/contentpreview/types.ts';
+import type { ContentPreviewTextSaveResult } from '@core/ui/modals/contentpreview/types.ts';
 import type { NotificationType } from '@core/ui/notifications/notifications.ts';
 import { filenameFromPath } from '@pages/fileexplorer/controllers/fileExplorerOperations.ts';
-import { downloadFileExplorerContentPreviewPath } from '@pages/fileexplorer/controllers/FileExplorerContentPreviewTransferController.ts';
+import { downloadFileExplorerContentPreviewPath } from '@pages/fileexplorer/controllers/fileExplorerContentPreviewTransferController.ts';
 import { FileExplorerContentPreviewValidationController } from '@pages/fileexplorer/controllers/FileExplorerContentPreviewValidationController.ts';
 import { errorHandler } from '@core/errorHandler.ts';
-import { commitExistingFileTextSaveTransaction } from '@core/fileexplorerbrowser/fileTextSaveTransaction.ts';
+import { type FileTextSaveDraft, resolveFileTextDestination, commitExistingFileTextSaveTransaction, confirmFileTextWrite } from '@core/fileexplorerbrowser/fileTextSaveTransaction.ts';
 
 interface FileExplorerContentPreviewModalStateHost {
     showNotification(message: string, type: NotificationType): void;
-    writeFile(path: string, content: string): Promise<void>;
+    readPath(path: string): Promise<{ path: string; sha256: string | null }>;
+    writeFile(path: string, content: string, digest: string): Promise<void>;
     createFile(path: string, content: string): Promise<void>;
-    movePath(sourcePath: string, destinationPath: string): Promise<void>;
+    movePath(sourcePath: string, destinationPath: string, digest: string): Promise<void>;
     downloadPath(path: string): Promise<void>;
     loadMetadata(path: string): Promise<FileBrowserMetadata>;
 }
@@ -90,7 +90,7 @@ class FileExplorerContentPreviewModalStateController {
         });
     }
 
-    async applySave(draft: ContentPreviewTextDraftSnapshot): Promise<ContentPreviewTextSaveResult | null> {
+    async applySave(draft: FileTextSaveDraft, expectedSha256: string | null): Promise<ContentPreviewTextSaveResult | null> {
         const path = this.#path;
         if (!path) {
             throw new Error('File content preview modal cannot save before a file is opened');
@@ -98,45 +98,44 @@ class FileExplorerContentPreviewModalStateController {
         if (this.#saveInProgress) {
             return null;
         }
-        this.#saveInProgress = true;
+
         const stateRevision = this.#stateRevision;
         const isNewFile = this.#isNewFile;
         const normalizedTitle = draft.title.trim();
         const requestedFilename = normalizedTitle ? filenameFromPath(normalizedTitle) : '';
-        const requestedPath = requestedFilename ? joinVirtualPath(parentVirtualPath(path), requestedFilename) : path;
+        if (!requestedFilename) return null;
+        const requestedPath = resolveFileTextDestination(path, draft.title);
         const content = draft.content;
 
+        this.#saveInProgress = true;
         try {
             let committedPath = requestedPath;
+            let renameFailed = false;
             if (isNewFile) {
-                await this.#host.createFile(requestedPath, content);
+                await confirmFileTextWrite({ readSource: (source) => this.#host.readPath(source), sha256: draft.sha256 }, requestedPath, () => this.#host.createFile(requestedPath, content));
             } else {
+                if (!expectedSha256) throw new Error('Missing source fingerprint');
                 const outcome = await commitExistingFileTextSaveTransaction({
+                    sha256: draft.sha256,
+                    readSource: (source) => this.#host.readPath(source),
                     sourcePath: path,
+                    expectedSha256,
                     destinationPath: requestedPath,
                     content,
-                    writeFile: (writePath, writeContent) => this.#host.writeFile(writePath, writeContent),
-                    movePath: (sourcePath, destinationPath) => this.#host.movePath(sourcePath, destinationPath)
+                    writeFile: (writePath, writeContent, digest) => this.#host.writeFile(writePath, writeContent, digest),
+                    movePath: (sourcePath, destinationPath, digest) => this.#host.movePath(sourcePath, destinationPath, digest)
                 });
                 committedPath = outcome.committedPath;
-                if (outcome.renameError) {
-                    if (this.#stateRevision !== stateRevision) {
-                        return null;
-                    }
-                    this.#path = path;
-                    this.#baselineContent = content;
-                    this.#isNewFile = false;
-                    this.#host.showNotification(i18n.t('fileExplorer.modal.saveRenameFailed'), 'warning');
-                    return await this.#committedResult(path, content, stateRevision);
-                }
+                renameFailed = outcome.renameError !== null;
             }
             if (this.#stateRevision !== stateRevision) {
                 return null;
             }
             this.#path = committedPath;
-            this.#baselineContent = content;
+            this.#baselineContent = draft.editorContent;
             this.#isNewFile = false;
-            this.#host.showNotification(i18n.t('fileExplorer.modal.saveSuccess'), 'success');
+            if (renameFailed) this.#host.showNotification(i18n.t('fileExplorer.modal.saveRenameFailed'), 'warning');
+            else this.#host.showNotification(i18n.t('fileExplorer.modal.saveSuccess'), 'success');
             return await this.#committedResult(committedPath, content, stateRevision);
         } finally {
             this.#saveInProgress = false;

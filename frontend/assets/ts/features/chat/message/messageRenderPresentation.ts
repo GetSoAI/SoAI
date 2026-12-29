@@ -10,23 +10,26 @@ import { resolveNormalizedMessageRole } from '@features/chat/message/messageRole
 import { isEmptyAssistantPlaceholderMessage } from '@features/chat/message/placeholderAssistantMessage.ts';
 import { resolveActiveStreamingAssistantSelection, type ActiveComparisonRun, type TerminalRenderStateResolver } from '@features/chat/message/activeStreamingAssistantMessage.ts';
 import type { ChatTurnAdmissionStreamIdentity } from '@features/chat/chatstreamservice/types.ts';
+import type { MessageDeletionState } from '@features/chat/message/messageDeleteUndoPendingRegistry.ts';
 import { normalizeConversationId } from '@features/chat/validation/ids.ts';
+import type { ConversationInputFailure } from '@core/api/contracts/chatQueueDraftContracts.ts';
 
 type ChatMessageRenderPresentation = {
     normalizedRole: string;
-    isPendingDeletion: boolean;
+    deletionState: MessageDeletionState;
     isActiveStreamingAssistant: boolean;
     assistantTriggerUserTimestamp: number | null;
     canResendUserMessage: boolean;
+    inputFailure?: ConversationInputFailure;
 };
 
-type MessagePendingDeletionPredicate = (messageDomId: string) => boolean;
+type MessageDeletionStateResolver = (messageDomId: string) => MessageDeletionState;
 
 const resolveConversationMessageRenderPresentations = (
     conversation: ConversationContract | null,
     inputArguments: {
         activeStreamingAssistantDomIds: ReadonlySet<string>;
-        isMessagePendingDeletion: MessagePendingDeletionPredicate;
+        resolveMessageDeletionState: MessageDeletionStateResolver;
     }
 ): readonly ChatMessageRenderPresentation[] => {
     if (conversation === null || !isArray(conversation.messages)) {
@@ -50,7 +53,7 @@ const resolveConversationMessageRenderPresentations = (
         }
         presentations[messageIndex] = {
             normalizedRole,
-            isPendingDeletion: inputArguments.isMessagePendingDeletion(messageDomId),
+            deletionState: inputArguments.resolveMessageDeletionState(messageDomId),
             isActiveStreamingAssistant: normalizedRole === 'assistant' && inputArguments.activeStreamingAssistantDomIds.has(messageDomId),
             assistantTriggerUserTimestamp,
             canResendUserMessage: false
@@ -71,7 +74,7 @@ const resolveConversationMessageRenderPresentations = (
         if (presentation.normalizedRole !== 'assistant' || !isChatMessage(message) || isEmptyAssistantPlaceholderMessage(message)) {
             continue;
         }
-        if (!presentation.isPendingDeletion) {
+        if (!presentation.deletionState) {
             hasAssistantMessageAfter = true;
         }
     }
@@ -84,7 +87,7 @@ const resolveMessageRenderPresentation = (
     messageIndex: number,
     inputArguments: {
         activeStreamingAssistantDomIds: ReadonlySet<string>;
-        isMessagePendingDeletion: MessagePendingDeletionPredicate;
+        resolveMessageDeletionState: MessageDeletionStateResolver;
     }
 ): ChatMessageRenderPresentation => {
     if (conversation === null || conversation.messages[messageIndex] !== message) {
@@ -111,7 +114,7 @@ const resolveMessageRenderPresentation = (
                 continue;
             }
             const candidateDomId = resolveMessageDomId(candidate, index);
-            if (!inputArguments.isMessagePendingDeletion(candidateDomId)) {
+            if (!inputArguments.resolveMessageDeletionState(candidateDomId)) {
                 canResendUserMessage = false;
                 break;
             }
@@ -119,7 +122,7 @@ const resolveMessageRenderPresentation = (
     }
     return {
         normalizedRole,
-        isPendingDeletion: inputArguments.isMessagePendingDeletion(messageDomId),
+        deletionState: inputArguments.resolveMessageDeletionState(messageDomId),
         isActiveStreamingAssistant: normalizedRole === 'assistant' && inputArguments.activeStreamingAssistantDomIds.has(messageDomId),
         assistantTriggerUserTimestamp,
         canResendUserMessage
@@ -135,7 +138,7 @@ const resolveLiveMessageRenderPresentation = (
         activeComparisonRun: ActiveComparisonRun | null;
         activeStreamIdentity: ChatTurnAdmissionStreamIdentity | null;
         resolveTerminalRenderState: TerminalRenderStateResolver;
-        isMessagePendingDeletion: MessagePendingDeletionPredicate;
+        resolveMessageDeletionState: MessageDeletionStateResolver;
     }
 ): ChatMessageRenderPresentation => {
     const activeStreamingSelection = resolveActiveStreamingAssistantSelection(conversation, {
@@ -146,7 +149,7 @@ const resolveLiveMessageRenderPresentation = (
     });
     return resolveMessageRenderPresentation(conversation, message, messageIndex, {
         activeStreamingAssistantDomIds: activeStreamingSelection.domIds,
-        isMessagePendingDeletion: inputArguments.isMessagePendingDeletion
+        resolveMessageDeletionState: inputArguments.resolveMessageDeletionState
     });
 };
 
@@ -164,7 +167,7 @@ type LiveMessageRenderPresentationResolverOptions = {
     getActiveComparisonRun: (conversationId: string) => ActiveComparisonRun | null;
     getActiveStreamIdentity: (conversationId: string) => ChatTurnAdmissionStreamIdentity | null;
     resolveTerminalRenderState: TerminalRenderStateResolver;
-    isMessagePendingDeletion: (conversation: ConversationContract | null, messageDomId: string) => boolean;
+    resolveMessageDeletionState: (conversation: ConversationContract | null, messageDomId: string) => MessageDeletionState;
 };
 
 class LiveMessageRenderPresentationResolver {
@@ -181,7 +184,7 @@ class LiveMessageRenderPresentationResolver {
             activeComparisonRun: conversationId === null ? null : this.#options.getActiveComparisonRun(conversationId),
             activeStreamIdentity: conversationId === null ? null : this.#options.getActiveStreamIdentity(conversationId),
             resolveTerminalRenderState: this.#options.resolveTerminalRenderState,
-            isMessagePendingDeletion: (messageDomId) => this.#options.isMessagePendingDeletion(conversation, messageDomId)
+            resolveMessageDeletionState: (messageDomId) => this.#options.resolveMessageDeletionState(conversation, messageDomId)
         });
     }
 
@@ -196,8 +199,8 @@ class LiveMessageRenderPresentationResolver {
 
 const resolveActiveStreamMessageRenderPresentation = (message: ChatMessage): ChatMessageRenderPresentation => {
     const normalizedRole = resolveNormalizedMessageRole(message, 'user');
-    return { normalizedRole, isPendingDeletion: false, isActiveStreamingAssistant: normalizedRole === 'assistant', assistantTriggerUserTimestamp: null, canResendUserMessage: false };
+    return { normalizedRole, deletionState: null, isActiveStreamingAssistant: normalizedRole === 'assistant', assistantTriggerUserTimestamp: null, canResendUserMessage: false };
 };
 
 export { resolveActiveStreamMessageRenderPresentation, LiveMessageRenderPresentationResolver, requireCanonicalMessageIndex, resolveConversationMessageRenderPresentations, resolveLiveMessageRenderPresentation, resolveMessageRenderPresentation };
-export type { ChatMessageRenderPresentation, MessagePendingDeletionPredicate };
+export type { ChatMessageRenderPresentation, MessageDeletionStateResolver };

@@ -43,8 +43,7 @@ const DEFAULT_BUNDLES: Array<[string, BundleDefinitionConfig]> = [
                 metrics: METRICS,
                 hardware: HARDWARE,
                 plugins: PLUGINS,
-                models: MODELS,
-                logs: LOGS_CORE
+                models: MODELS
             }
         }
     ],

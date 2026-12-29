@@ -11,9 +11,9 @@ import pynvml
 from core.errors.exception_logging import log_handled_exception
 from core.errors.exceptions import StateError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.hardware.device_identity import create_device_id
 from core.hardware.gpu_identity_normalization import normalize_observed_full_pci_bdf
 from hardware.gpu_inventory.identity import normalize_pci_bdf
-from hardware.operations import create_device_id
 from hardware.vendors.nvidia.discovery import normalize_gpu_name
 from hardware.vendors.nvidia.internal_protocols import (
     NvmlDeviceGetNameProtocol,

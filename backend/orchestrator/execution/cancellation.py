@@ -3,19 +3,25 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict
 
-from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
+from core.concurrency.cancellation_cleanup import uncancel_then_cleanup, wait_for_task_completion
 from core.concurrency.context import create_system_cancellation_id
 from core.errors.error_types import ErrorType
 from core.errors.exception_logging import log_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
+from core.studio.execution_policy import resolve_task_image_execution
 from core.tasks.asyncio_task_spawner import spawn_tracked_task
 from core.tasks.enums import TaskStatus
 from core.tasks.finalization import finalize
+from core.tasks.orchestration_authority import (
+    is_current_routing_binding,
+    is_current_translation_invocation,
+)
 from core.tasks.orchestration_context import OrchestrationContext
 from core.tasks.protocols import (
     TaskCancellationBinderProtocol,
@@ -30,6 +36,7 @@ from orchestrator.execution.internal_protocols import ActiveInferenceRegistryPro
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
+    from orchestrator.execution.invocation_outcome import InferenceExecutionOutcome
 
 __all__ = (
     "CancelledInferenceCleanupInfo",
@@ -48,6 +55,9 @@ class CancelledInferenceCleanupInfo(TypedDict):
     plugin_name: str
     tracking_id: str
     task_id: str
+    execution_task: asyncio.Task[InferenceExecutionOutcome]
+    expected_task: Task
+    cleanup_complete: asyncio.Future[bool]
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +159,9 @@ class InflightCancellationManager:
                 "plugin_name": plugin_name,
                 "tracking_id": tracking_id,
                 "task_id": task_id,
+                "execution_task": task,
+                "expected_task": info["expected_task"],
+                "cleanup_complete": info["cleanup_complete"],
             }
             cleanup_cancellation_id = create_system_cancellation_id(
                 f"orchestrator_cancel_cleanup:{plugin_name}:{tracking_id}",
@@ -207,14 +220,27 @@ class InflightCancellationManager:
         plugin_name = info["plugin_name"]
         tracking_id = info["tracking_id"]
         task_id = info["task_id"]
+        await wait_for_task_completion(
+            info["cleanup_complete"], retain_resources_until_complete=True
+        )
+        cleanup_succeeded = info["cleanup_complete"].result()
         intent = self._cleanup_intents.get(tracking_id)
         reason = intent.reason if intent is not None else "Cancelled"
+        if not cleanup_succeeded:
+            reason = "Inference execution cleanup did not settle successfully."
         should_fail = intent.should_fail if intent is not None else False
-        allow_failover = intent.allow_failover if intent is not None else False
+        allow_failover = bool(cleanup_succeeded and intent is not None and intent.allow_failover)
         error_type = intent.error_type if intent is not None else ErrorType.SERVER_ERROR
         try:
             if tracking_id:
-                await self._active_inferences.pop(tracking_id)
+                settled_info = await self._active_inferences.pop(
+                    tracking_id, execution_task=info["execution_task"]
+                )
+                if (
+                    settled_info is not None
+                    and resolve_task_image_execution(info["expected_task"]) is not None
+                ):
+                    info["expected_task"] = settled_info["expected_task"]
         except RECOVERABLE_EXCEPTIONS as exception:
             log_exception(
                 logger,
@@ -242,7 +268,10 @@ class InflightCancellationManager:
                                 status_message=cancel_reason,
                             ),
                         )
-                    elif not task.status.is_terminal():
+                    elif not task.status.is_terminal() and (
+                        is_current_routing_binding(info["expected_task"], task)
+                        or is_current_translation_invocation(info["expected_task"], task)
+                    ):
                         if is_orchestrated_inference_task_type(task.task_type):
                             if task.orchestration_context is None:
                                 task = task.with_orchestration_context(

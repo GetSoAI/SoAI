@@ -1,7 +1,7 @@
 /* SoAI - Chat stream terminal event application [frontend/assets/ts/features/chat/chatstreamservice/streamTerminalEventApplication.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { CHAT_STREAM_STEER_INTERRUPTED_CODE } from '@core/chat/protocols.ts';
+import { CHAT_STREAM_STEER_INTERRUPTED_CODE, CHAT_STREAM_USER_STOPPED_CODE } from '@core/chat/protocols.ts';
 import type { AssistantTimelinePayload } from '@core/realtime/eventcontracts/assistantTimelineTypes.ts';
 import { resolveLatestLoadingActivityFromTimeline } from '@features/chat/assistanteventtimeline/activityState.ts';
 import type { StreamRuntime } from '@features/chat/chatstreamservice/contracts.ts';
@@ -61,7 +61,7 @@ const applyCancelledStreamEvent = (inputArguments: { session: ChatStreamSession;
         session: inputArguments.session,
         runtime: inputArguments.runtime,
         hydrated: inputArguments.hydrated === true,
-        notifyUser: inputArguments.notifyUser && code !== CHAT_STREAM_STEER_INTERRUPTED_CODE
+        notifyUser: inputArguments.notifyUser && code !== CHAT_STREAM_STEER_INTERRUPTED_CODE && code !== CHAT_STREAM_USER_STOPPED_CODE
     });
     inputArguments.markDone();
 };

@@ -7,6 +7,7 @@ import os
 import shutil
 import tempfile
 import zipfile
+from collections.abc import Callable
 
 import httpx2
 
@@ -40,6 +41,7 @@ from core.hardware.protocols_storage import StorageManagerProtocol
 from core.meta.paths import join_data_abs
 
 __all__ = (
+    "tika_runtime_installation_directory",
     "ensure_tika_server_jar_installed",
     "has_verified_packaged_tika_distribution",
     "is_tika_server_jar_installed",
@@ -50,12 +52,14 @@ def _compute_tika_dir(repo_root_path: str) -> str:
     return join_data_abs(repo_root_path, "state", "tika")
 
 
-def _compute_install_dir(repo_root_path: str) -> str:
+def tika_runtime_installation_directory(repo_root_path: str) -> str:
     return os.path.join(_compute_tika_dir(repo_root_path), TIKA_SERVER_VERSION)
 
 
 def _compute_jar_path(repo_root_path: str) -> str:
-    return os.path.join(_compute_install_dir(repo_root_path), "runtime", TIKA_SERVER_JAR_NAME)
+    return os.path.join(
+        tika_runtime_installation_directory(repo_root_path), "runtime", TIKA_SERVER_JAR_NAME
+    )
 
 
 def _resolve_packaged_paths(repo_root_path: str) -> tuple[str, str] | None:
@@ -81,7 +85,7 @@ def _resolve_packaged_paths(repo_root_path: str) -> tuple[str, str] | None:
 def is_tika_server_jar_installed(repo_root_path: str) -> bool:
     runtime_verified = True
     try:
-        validate_tika_runtime(_compute_install_dir(repo_root_path))
+        validate_tika_runtime(tika_runtime_installation_directory(repo_root_path))
     except (OSError, StateError, ValueError, zipfile.BadZipFile):
         runtime_verified = False
     return runtime_verified
@@ -99,11 +103,30 @@ def has_verified_packaged_tika_distribution(repo_root_path: str) -> bool:
     return distribution_verified
 
 
-def ensure_tika_server_jar_installed(repo_root_path: str) -> tuple[str, str]:
+def ensure_tika_server_jar_installed(
+    repo_root_path: str,
+    *,
+    retain_backup_for: Callable[[str], bool] | None = None,
+    validate_retained_directory: Callable[[str, str], None] | None = None,
+) -> tuple[str, str]:
     lock_path = join_data_abs(repo_root_path, "state", "locks", "soai.tika_jar.lock")
     with acquire_interprocess_lock(lock_path, timeout_sec=1800.0):
-        install_directory = _compute_install_dir(repo_root_path)
-        recover_runtime_directory_publication(install_directory, validate_tika_runtime)
+        install_directory = tika_runtime_installation_directory(repo_root_path)
+        retain_backup = (
+            retain_backup_for(install_directory) if retain_backup_for is not None else False
+        )
+
+        def validate_retained_generation(directory: str) -> None:
+            validate_tika_runtime(directory)
+            if validate_retained_directory is not None:
+                validate_retained_directory(directory, install_directory)
+
+        recover_runtime_directory_publication(
+            install_directory,
+            validate_tika_runtime,
+            validate_retained_directory=validate_retained_generation,
+            retain_backup=retain_backup,
+        )
         if is_tika_server_jar_installed(repo_root_path):
             return _installed_paths(repo_root_path)
         packaged_paths = _resolve_packaged_paths(repo_root_path)
@@ -140,14 +163,22 @@ def ensure_tika_server_jar_installed(repo_root_path: str) -> tuple[str, str]:
                 TIKA_SERVER_CONFIG,
                 reservation_provider,
             )
-            publish_runtime_directory(staging, install_directory, validate_tika_runtime)
+            publish_runtime_directory(
+                staging,
+                install_directory,
+                validate_tika_runtime,
+                validate_retained_directory=validate_retained_generation,
+                retain_backup=retain_backup,
+            )
         return _installed_paths(repo_root_path)
 
 
 def _installed_paths(repo_root_path: str) -> tuple[str, str]:
     return (
         _compute_jar_path(repo_root_path),
-        os.path.join(_compute_install_dir(repo_root_path), f"{TIKA_DISTRIBUTION_NAME}.sha512"),
+        os.path.join(
+            tika_runtime_installation_directory(repo_root_path), f"{TIKA_DISTRIBUTION_NAME}.sha512"
+        ),
     )
 
 

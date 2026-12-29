@@ -1,0 +1,27 @@
+${managed_header}[Unit]
+Description=SoAI - Smart Orchestrator for Artificial Intelligence
+Documentation=https://soai.to/documentation/
+After=network-online.target docker.service nvidia-persistenced.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=${working_directory}
+ExecStart=${launcher_path} start
+Restart=on-failure
+RestartSec=10
+OOMPolicy=continue
+KillSignal=SIGTERM
+KillMode=mixed
+TimeoutStartSec=0
+TimeoutStopSec=90
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=soai
+Environment="SOAI_NO_BROWSER=1"
+Environment="PYTHONUNBUFFERED=1"
+
+[Install]
+WantedBy=multi-user.target

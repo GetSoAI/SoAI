@@ -8,7 +8,7 @@ import os
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
-from core.files.path_policy import ensure_path_within_base
+from core.files.rooted_paths import resolve_rooted_existing_file
 from mcp.tools.argument_fields import optional_non_empty_string, require_allowed_keys
 from mcp.tools.browser.ref_lookup import locator_by_ref, require_ref
 from mcp.tools.browser.session_access import (
@@ -20,7 +20,7 @@ from mcp.tools.browser.session_action_lock import (
     locked_browser_action_page,
 )
 from mcp.tools.browser.timeouts import resolve_action_timeout_sec
-from mcp.tools.error import MCPToolError, get_arg
+from mcp.tools.error import MCPToolError, get_arg, tool_error_from_soai_error
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -59,16 +59,15 @@ def _resolve_upload_paths(
         else:
             candidate = os.path.join(base_dir, raw_name)
         try:
-            path = ensure_path_within_base(
-                base_dir,
-                candidate,
+            path = resolve_rooted_existing_file(
+                os.path.abspath(candidate),
+                base_path=base_dir,
                 description="browser upload file",
                 error_cls=ValidationError,
+                protected_paths=utility_tools.protected_paths,
             )
         except ValidationError as exception:
-            raise MCPToolError(-32602, str(exception)) from exception
-        if not os.path.isfile(path):
-            raise MCPToolError(-32602, f"Upload file not found: {raw_name}")
+            raise tool_error_from_soai_error(exception) from exception
         resolved.append(path)
     return resolved
 

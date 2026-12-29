@@ -151,7 +151,6 @@ class PromptsPickerModalController implements EventListenerObject {
         const session = this.#session;
         try {
             const result = this.#host.openLibrary();
-            requireModalPresenter().close(PROMPTS_PICKER_MODAL_ID, { restoreFocus: false });
             if (isThenable(result)) {
                 Promise.resolve(result).catch((error) => {
                     if (this.#isActiveSession(session)) this.#handleManageError(error);

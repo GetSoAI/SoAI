@@ -226,6 +226,7 @@ class StreamTaskRuntime implements StreamTaskRuntimeContract {
             handlers?: StreamActionHandlers;
             operation?: Partial<OperationMetadata> | null;
             timeoutMs?: number;
+            runId?: string;
         } = {}
     ): StreamActionResult {
         const ws = this.#getWebSocket();
@@ -292,6 +293,10 @@ class StreamTaskRuntime implements StreamTaskRuntimeContract {
             return await handler.requestCancellation(reason);
         }
         return await this.#requestTaskCancellation(normalizedTaskId, reason);
+    }
+
+    hasRunningOperationsOfType(types: readonly string[]): boolean {
+        return hasActiveTrackedOperationType(this.#state.trackedTasks, types, true);
     }
 
     hasActiveOperationsOfType(types: string | string[]): boolean {

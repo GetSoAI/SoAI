@@ -3,7 +3,7 @@
 
 import type { CollectionLayout } from '@core/collectionpage/publicContracts.ts';
 import { buildModelsLayoutDom } from '@pages/models/dom.ts';
-import type { BuildLayoutFunctionValue, ModelsLayoutBuildDependencies } from '@pages/models/types.ts';
+import type { ModelsLayoutBuildDependencies } from '@pages/models/types.ts';
 
 const buildModelsLayout = ({ getIconSync, buildLayout, viewMode, sortBy, sortOrder, onSortChange }: ModelsLayoutBuildDependencies): CollectionLayout => {
     const viewHost = {
@@ -23,4 +23,3 @@ const buildModelsLayout = ({ getIconSync, buildLayout, viewMode, sortBy, sortOrd
 };
 
 export { buildModelsLayout };
-export type { BuildLayoutFunctionValue };

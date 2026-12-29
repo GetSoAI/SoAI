@@ -4,7 +4,7 @@
 import type { ResourceIncomingValue } from '@core/data/ClientDataHub.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
-import { resetPluginCircuitBreaker, setPluginCompatibilityOverride, stopPluginProcess, togglePluginEnabledState, type PluginsStateActionHost } from '@pages/plugins/state/pluginsStateActions.ts';
+import { resetPluginCircuitBreaker, setPluginCompatibilityOverride, stopPluginProcess, changePluginEnabledState, type PluginsStateActionHost } from '@pages/plugins/state/pluginsStateActions.ts';
 import type { PageFeedbackOwnerHost } from '@core/routing/pages/basepagecore/PageFeedback.ts';
 
 interface PluginsStateActionsControllerDependencies extends PageFeedbackOwnerHost {
@@ -60,7 +60,11 @@ class PluginsStateActionsController {
     }
 
     async togglePluginEnabled(plugin: PluginRecord, event?: Event): Promise<void> {
-        return togglePluginEnabledState(this.#stateActionHost, plugin, event);
+        return changePluginEnabledState(this.#stateActionHost, plugin, event);
+    }
+
+    async enablePlugin(plugin: PluginRecord, isCurrent: () => boolean): Promise<void> {
+        return changePluginEnabledState(this.#stateActionHost, plugin, undefined, 'enable', isCurrent);
     }
 
     async setCompatibilityOverride(plugin: PluginRecord, override: boolean, event?: Event): Promise<void> {

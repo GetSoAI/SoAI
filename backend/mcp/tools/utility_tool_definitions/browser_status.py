@@ -25,10 +25,8 @@ def build_browser_status_tool_definitions() -> dict[str, JSONDict]:
         "browser_status": {
             "title": "Browser Status",
             "description": (
-                "Return the current browser session status, including active tab metadata, "
-                "dialog and log counters, persistence mode, and storage_state health. If no "
-                "session exists, return disconnected status and instruct the caller to call "
-                "browser_navigate first."
+                "Check browser connection, active tab, dialogs, logs, and persistence health. "
+                "If disconnected, open a page with browser_navigate."
             ),
             "icons": icons,
             "input_schema": build_browser_session_input_schema(session_params=session_params),

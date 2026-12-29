@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from core.openai.content_text_coercion import coerce_openai_content_text
 from core.openai.stream_transcript.text_classifier import OpenAIStreamTextClassifier
+from core.openai.tool_calls import is_incomplete_tool_call_finish_reason
 from core.openai.usage.resolution import normalize_provider_usage
 from features.agent.runtime.turn_iteration_policy_types import (
     FINISH_REASON_INVALID_TOOL_CALL_JSON_CONTRACT_VIOLATION,
@@ -25,7 +26,6 @@ __all__ = (
     "extract_assistant_text_channels",
     "extract_finish_reason",
     "extract_usage",
-    "remove_length_truncated_assistant_tool_calls",
     "remove_rejected_assistant_tool_calls",
     "remove_suppressed_assistant_tool_calls",
     "replace_assistant_content_visible",
@@ -126,15 +126,17 @@ def remove_suppressed_assistant_tool_calls(
     return _remove_assistant_tool_calls(payload, finish_reason=finish_reason)
 
 
-def remove_rejected_assistant_tool_calls(payload: JSONDict) -> bool:
+def remove_rejected_assistant_tool_calls(
+    payload: JSONDict, *, finish_reason: str | None = None
+) -> bool:
     return _remove_assistant_tool_calls(
         payload,
-        finish_reason=FINISH_REASON_TOOL_CALL_PROTOCOL_VIOLATION,
+        finish_reason=(
+            finish_reason
+            if finish_reason is not None and is_incomplete_tool_call_finish_reason(finish_reason)
+            else FINISH_REASON_TOOL_CALL_PROTOCOL_VIOLATION
+        ),
     )
-
-
-def remove_length_truncated_assistant_tool_calls(payload: JSONDict) -> bool:
-    return _remove_assistant_tool_calls(payload, finish_reason="length")
 
 
 def complete_assistant_tool_calls_as_stopped(

@@ -96,78 +96,71 @@ async def capture_page_snapshot(
         except Error:
             prep_failed = True
         locator = frame.locator("body")
-        raw_text: str | None = None
+        raw_text = ""
         selector_overrides: tuple[SnapshotSelectorOverride, ...] = ()
         supplemental_refs: tuple[SnapshotSupplementalRef, ...] = ()
         restore_failed = False
         try:
-            raw_text = await locator.aria_snapshot(timeout=int(action_timeout_sec) * 1000)
             try:
-                selector_overrides, supplemental_refs = await collect_snapshot_selector_metadata(
-                    frame,
-                )
-            except Error:
-                metadata_failed = True
-        except Error as exception:
-            if is_transient_snapshot_error(exception):
-                if not frame_path:
-                    raise MainFrameSnapshotTransientError(str(exception)) from exception
-                continue
-            if not frame_path:
-                raw_text = await capture_accessibility_snapshot_text(
-                    page,
-                    action_timeout_sec=action_timeout_sec,
-                )
-                if raw_text is None:
+                raw_text = await locator.aria_snapshot(timeout=int(action_timeout_sec) * 1000)
+            except Error as exception:
+                if is_transient_snapshot_error(exception):
+                    if not frame_path:
+                        raise MainFrameSnapshotTransientError(str(exception)) from exception
+                    continue
+                if frame_path:
+                    rendered_sections_full.append(
+                        f"--- Frame {format_frame_label(frame, frame_path=frame_path)} ---",
+                    )
+                    if prep_failed:
+                        rendered_sections_full.append(
+                            "(snapshot note: browser preparation failed)",
+                        )
                     rendered_sections_full.append(
                         "(snapshot unavailable: browser accessibility snapshot failed)",
                     )
                     continue
-                try:
-                    selector_overrides, supplemental_refs = (
-                        await collect_snapshot_selector_metadata(frame)
-                    )
-                except Error:
-                    metadata_failed = True
-            else:
-                rendered_sections_full.append(
-                    f"--- Frame {format_frame_label(frame, frame_path=frame_path)} ---",
+                fallback_text = await capture_accessibility_snapshot_text(
+                    page,
+                    action_timeout_sec=action_timeout_sec,
                 )
-                if prep_failed:
+                if fallback_text is None:
                     rendered_sections_full.append(
-                        "(snapshot note: browser preparation failed)",
+                        "(snapshot unavailable: browser accessibility snapshot failed)",
                     )
-                rendered_sections_full.append(
-                    "(snapshot unavailable: browser accessibility snapshot failed)",
+                    continue
+                raw_text = fallback_text
+            if not raw_text.strip():
+                if frame_path:
+                    continue
+                fallback_text = await capture_accessibility_snapshot_text(
+                    page,
+                    action_timeout_sec=action_timeout_sec,
                 )
-                continue
+                if fallback_text is None:
+                    rendered_sections_full.append("(snapshot unavailable: empty aria snapshot)")
+                    continue
+                raw_text = fallback_text
+            try:
+                selector_overrides, supplemental_refs = await collect_snapshot_selector_metadata(
+                    frame,
+                    raw_text,
+                )
+            except Error:
+                metadata_failed = True
         finally:
             try:
                 await frame.evaluate(SNAPSHOT_RESTORE_SCRIPT)
             except Error:
                 restore_failed = True
-        if not isinstance(raw_text, str) or not raw_text.strip():
-            if not frame_path:
-                raw_text = await capture_accessibility_snapshot_text(
-                    page,
-                    action_timeout_sec=action_timeout_sec,
-                )
-                if raw_text is None:
-                    rendered_sections_full.append("(snapshot unavailable: empty aria snapshot)")
-                    continue
-            else:
-                continue
         remaining_refs = max(0, max_refs - len(active_refs))
-        snapshot_lines: set[str] = set(raw_text.splitlines())
         res = collect_actionable_snapshot_refs(
             raw_text,
             state,
             frame_path=frame_path,
             max_refs=remaining_refs,
             selector_overrides=selector_overrides,
-            supplemental_refs=tuple(
-                item for item in supplemental_refs if item.rendered_line not in snapshot_lines
-            ),
+            supplemental_refs=supplemental_refs,
         )
         (
             rendered_text_full,

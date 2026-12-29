@@ -4,15 +4,20 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+from typing import TYPE_CHECKING
 
 from core.math.errors import MathExpressionError
 from core.math.expression_limits import MAX_INTEGER_BITS
+from core.validation.decimal_tokens import parse_exact_decimal_token
 from core.validation.integers import is_strict_int
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 __all__ = (
     "integer_budget_error",
+    "normalize_dyadic",
     "coerce_integral_argument",
     "coerce_non_negative_integral_argument",
     "ensure_binomial_within_budget",
@@ -26,6 +31,7 @@ __all__ = (
 
 _RESULT_SUBJECT = "Result is too large"
 _POWER_SUBJECT = "Invalid power operation"
+_DECIMAL_SUBJECT = "Number has too many digits"
 _ESTIMATE_SLACK_BITS = 64
 _MAX_ESTIMATED_ARGUMENT_BITS = 32
 
@@ -41,14 +47,34 @@ def ensure_integer_within_budget(value: int, *, subject: str = _RESULT_SUBJECT) 
 
 
 def exact_decimal_ratio(token: str) -> tuple[int, int]:
-    number = Decimal(token)
+    try:
+        number = parse_exact_decimal_token(token)
+    except InvalidOperation as exception:
+        raise integer_budget_error(_DECIMAL_SUBJECT) from exception
     digits_and_exponent = number.as_tuple()
     exponent = digits_and_exponent.exponent
     if not isinstance(exponent, int):
         raise MathExpressionError("Numbers must be finite")
-    if (len(digits_and_exponent.digits) + abs(exponent)) * math.log2(10) > MAX_INTEGER_BITS:
-        raise integer_budget_error("Number has too many digits")
-    return number.as_integer_ratio()
+    if number.is_zero():
+        return 0, 1
+    digits = digits_and_exponent.digits
+    significant_digits = len(digits)
+    while digits[significant_digits - 1] == 0:
+        significant_digits -= 1
+    exponent += len(digits) - significant_digits
+    if -exponent >= MAX_INTEGER_BITS or 3 * (significant_digits + exponent - 1) >= MAX_INTEGER_BITS:
+        raise integer_budget_error(_DECIMAL_SUBJECT)
+    normalized = Decimal((digits_and_exponent.sign, digits[:significant_digits], exponent))
+    numerator, denominator = normalized.as_integer_ratio()
+    return (
+        ensure_integer_within_budget(numerator, subject=_DECIMAL_SUBJECT),
+        ensure_integer_within_budget(denominator, subject=_DECIMAL_SUBJECT),
+    )
+
+
+def normalize_dyadic(mantissa: int, exponent: int) -> tuple[int, int]:
+    shift = (mantissa & -mantissa).bit_length() - 1 if mantissa else 0
+    return mantissa >> shift, exponent + shift
 
 
 def exact_integer_power(base: int, exponent: int) -> int:
@@ -59,8 +85,11 @@ def exact_integer_power(base: int, exponent: int) -> int:
 
 
 def exact_least_common_multiple(values: Iterable[int]) -> int:
+    integers = tuple(values)
+    if 0 in integers:
+        return 0
     result = 1
-    for value in values:
+    for value in integers:
         result = ensure_integer_within_budget(math.lcm(result, value))
     return result
 

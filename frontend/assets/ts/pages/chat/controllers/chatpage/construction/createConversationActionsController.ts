@@ -1,6 +1,7 @@
 /* SoAI - Chat page create conversation actions controller [frontend/assets/ts/pages/chat/controllers/chatpage/construction/createConversationActionsController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { participantActions } from '@pages/chat/controllers/people/PeopleCatalogController.ts';
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import { ChatConversationActionsController } from '@pages/chat/controllers/chatconversationactionscontroller/ChatConversationActionsController.ts';
 import { setCurrentConversationIdForChatPage, setCurrentModelForChatPage } from '@pages/chat/controllers/chatpage/construction/stateTransitions.ts';
@@ -76,7 +77,7 @@ const createChatConversationActionsController = (page: ChatConversationActionsDe
                 refreshConversationListAndHeader: () => ui.conversationView.refreshListAndHeader(),
                 renderConversationList: () => ui.conversationView.renderList(),
                 revealConversationInList: (conversationId) => ui.conversationView.revealInList(conversationId),
-                renderCurrentConversation: () => ui.conversationView.renderCurrent(),
+                renderCurrentConversation: (options) => ui.conversationView.renderCurrent(options),
                 flushDOMUpdates: () => page.page.pageDom.flush(),
                 invalidateChatMarkup: (scope) => ui.conversationView.invalidate(scope),
                 updateModelUI: () => state.modelSession.updateUi(),
@@ -88,6 +89,9 @@ const createChatConversationActionsController = (page: ChatConversationActionsDe
                 applySidebarState: () => ui.uiBehaviors.layout.applySidebarState()
             },
             navigation: {
+                openRecipient: (key) => state.conversationState.peopleCatalog?.open(key),
+                canLeaveRecipient: () => state.conversationState.peopleSession?.canLeave(),
+                leaveRecipient: (signal) => (state.conversationState.peopleThreadId ? state.conversationState.recipients?.leave(signal) : undefined),
                 replaceConversationRoute: (conversationId, options) => ui.conversationView.replaceRoute(conversationId, options),
                 captureConversationDeleteFallbackSnapshot: (activeConversationId) => captureConversationDeleteFallbackSnapshot({ conversationRuntime: runtime.conversationRuntime, conversationState: state.conversationState, settings: state.settings, viewState: state.viewState }, activeConversationId),
                 resolveConversationDeleteFallbackId: (snapshot: ConversationDeleteFallbackSnapshot, deletedConversationIds) => resolveConversationDeleteFallbackId(snapshot, deletedConversationIds, state.conversationState.conversations)
@@ -119,6 +123,12 @@ const createChatConversationActionsController = (page: ChatConversationActionsDe
                 state.viewState.sidebarOpen = open;
             },
             getViewportWidth: () => ui.uiBehaviors.presentation.getViewportWidth(),
+            participantTitle: (key) => {
+                const session = state.conversationState.peopleSession;
+                const current = session?.transcript.thread;
+                if (current && session && (!key || key === 'people:' + current.id)) return participantActions(session.api, current, current.bootId, session.signal, state.conversationState);
+                return key ? (state.conversationState.peopleCatalog?.participant(key) ?? null) : null;
+            },
             getConversationRenameState: () => state.conversationState.conversationRenameState,
             setConversationRenameState: (renameState) => {
                 state.conversationState.conversationRenameState = renameState;

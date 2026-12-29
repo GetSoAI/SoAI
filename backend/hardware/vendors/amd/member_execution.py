@@ -142,7 +142,9 @@ def invoke_amd_prepared_member(
         )
     commands = states[0].commands
     if compound_clock:
-        commands = tuple(state.commands[0] for state in states) + (states[0].commands[1],)
+        commands = tuple(
+            state.commands[0] for state in states if not state.observation.target_matched
+        ) + (states[0].commands[1],)
     failures: list[Exception] = []
     failure = None
     try:

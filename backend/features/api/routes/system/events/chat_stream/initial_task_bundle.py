@@ -98,11 +98,13 @@ async def create_ws_chat_stream_initial_task_bundle(
                 requested_model=prepared_agent_request.requested_model,
                 todo_state=parse_agent_todo_state_payload(prepared_agent_request.todo_state),
             )
-            runtime.agent_turn_id = context.agent_turn_id
-            runtime.agent_turn_execution_token = context.agent_turn_execution_token
-            runtime.agent_turn_cancellation_id = turn_primitives.turn_cancellation_id
+            runtime.bind_agent_turn(
+                turn_id=turn_primitives.turn_id,
+                execution_token=context.agent_turn_execution_token,
+                cancellation_id=turn_primitives.turn_cancellation_id,
+            )
             admission_request_json = _with_ws_usage_reporting(
-                dict(prepared_agent_request.final_payload),
+                dict(prepared_agent_request.provider_payload),
             )
             admission_cancellation_id = first_iteration_cancellation_id
         else:

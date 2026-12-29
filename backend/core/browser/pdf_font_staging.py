@@ -8,6 +8,7 @@ import io
 import os
 import re
 import unicodedata
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import cache
 
@@ -65,7 +66,9 @@ def _requires_font_coverage(character: str) -> bool:
     return unicodedata.category(character) != "Cf"
 
 
-def _select_entries(entries: tuple[PdfFontEntry, ...], text: str) -> tuple[PdfFontEntry, ...]:
+def _select_entries(
+    entries: tuple[PdfFontEntry, ...], text: Iterable[str]
+) -> tuple[PdfFontEntry, ...]:
     selected: list[PdfFontEntry] = list(entries[:_BASE_FONT_COUNT])
     covered = {
         codepoint
@@ -196,12 +199,24 @@ def _build_stylesheet(staged_fonts: tuple[_StagedPdfFont, ...]) -> str:
     )
 
 
-def stage_pdf_fonts(*, text: str, cache_dir: str, css_path: str) -> None:
+def stage_pdf_fonts(
+    *,
+    text: Iterable[str],
+    cache_dir: str,
+    css_path: str,
+    check_stopped: Callable[[], None] | None = None,
+) -> None:
     os.makedirs(cache_dir, exist_ok=True)
     entries = _select_entries(load_pdf_font_manifest(), text)
     source_root = resolve_pdf_font_source_root()
-    staged = tuple(_stage_font(entry, source_root, cache_dir) for entry in entries)
-    atomic_write_text_content(css_path, _build_stylesheet(staged))
+    staged: list[_StagedPdfFont] = []
+    for entry in entries:
+        if check_stopped is not None:
+            check_stopped()
+        staged.append(_stage_font(entry, source_root, cache_dir))
+    if check_stopped is not None:
+        check_stopped()
+    atomic_write_text_content(css_path, _build_stylesheet(tuple(staged)))
 
 
 def prune_pdf_font_cache(cache_dir: str) -> int:

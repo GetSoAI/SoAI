@@ -41,12 +41,12 @@ const hasPageContentInputBarrier = (content: Element): boolean => {
     return state ? state.inputBlocks.size > 0 || state.isolation !== null || state.inertWhenAvailable : content.hasAttribute('inert');
 };
 
-const setPageContentAvailable = (content: Element, available: boolean): void => {
+const setPageContentAvailable = (content: Element, available: boolean, retainVisibility = false): void => {
     const state = getContentState(content);
     captureAvailableInertState(content, state);
     state.available = available;
     synchronizeContentInteractivity(content, state);
-    content.classList.toggle(CSS_CLASSES.HIDDEN, !available);
+    content.classList.toggle(CSS_CLASSES.HIDDEN, !available && !retainVisibility);
 };
 
 const setPageContentReady = (content: Element, ready: boolean): void => {

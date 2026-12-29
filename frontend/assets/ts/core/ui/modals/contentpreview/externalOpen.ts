@@ -8,43 +8,21 @@ import { ensureError } from '@core/errors/coerce.ts';
 import { requireDialogsService } from '@core/ui/modals/dialogs/service.ts';
 import type { ContentPreviewExternalOpenBehavior, ContentPreviewScope } from '@core/ui/modals/contentpreview/types.ts';
 
-const resolveExternal = (url: string): boolean => {
-    const trimmed = url.trim();
-    if (!trimmed) {
-        return false;
-    }
-    if (trimmed.startsWith('/')) {
-        return false;
-    }
+const maybeConfirmExternalOpen = async (inputArguments: { owner: PresentationOwner; scope: ContentPreviewScope; behavior: ContentPreviewExternalOpenBehavior; url: string }): Promise<boolean> => {
+    const { owner, scope, behavior, url } = inputArguments;
     const location = getLocation();
+    let resolved: URL;
     try {
-        const resolved = new URL(trimmed, location.href);
-        return resolved.origin !== location.origin;
+        resolved = new URL(url, location.origin);
     } catch (error) {
         errorHandler.debug('ContentPreviewModal', 'Failed to parse external open URL', ensureError(error));
-        return true;
+        return false;
     }
-};
-
-const maybeConfirmExternalOpen = async (inputArguments: { owner: PresentationOwner; scope: ContentPreviewScope; behavior: ContentPreviewExternalOpenBehavior; url: string }): Promise<boolean> => {
-    const dialogsService = requireDialogsService();
-    const behavior = inputArguments.behavior;
-    if (behavior === 'neverConfirm') {
-        return true;
-    }
-    if (behavior === 'alwaysConfirm') {
-        if (inputArguments.scope === 'chat') {
-            return await dialogsService.showChatExternalLinkModal({ owner: inputArguments.owner, url: inputArguments.url });
-        }
-        return await dialogsService.showExternalLinkModal({ owner: inputArguments.owner, url: inputArguments.url });
-    }
-    if (!resolveExternal(inputArguments.url)) {
-        return true;
-    }
-    if (inputArguments.scope === 'chat') {
-        return await dialogsService.showChatExternalLinkModal({ owner: inputArguments.owner, url: inputArguments.url });
-    }
-    return await dialogsService.showExternalLinkModal({ owner: inputArguments.owner, url: inputArguments.url });
+    const webLink = resolved.protocol === 'https:' || resolved.protocol === 'http:';
+    if (behavior !== 'alwaysConfirm' && (resolved.origin === location.origin || (behavior === 'neverConfirm' && !webLink))) return true;
+    const dialogs = requireDialogsService();
+    const confirm = scope === 'chat' ? dialogs.showChatExternalLinkModal : dialogs.showExternalLinkModal;
+    return await confirm({ owner, url: resolved.href });
 };
 
 export { maybeConfirmExternalOpen };

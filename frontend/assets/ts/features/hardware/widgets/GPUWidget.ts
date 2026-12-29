@@ -50,10 +50,6 @@ class GPUWidget extends BaseHardwareWidget<GPUDeviceData> {
         return 'gpu';
     }
 
-    override getDefaultMetric(): string {
-        return 'core';
-    }
-
     override getMetricsConfig(): MetricsConfigMap {
         return GPU_METRICS_MAP;
     }

@@ -1,10 +1,11 @@
 /* SoAI - File explorer page control layer content preview request controller [frontend/assets/ts/pages/fileexplorer/controllers/FileExplorerContentPreviewRequestController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { LifecycleRun } from '@core/lifecycle/lifecycleScope.ts';
+
 class FileExplorerContentPreviewRequestController {
-    #sequence = 0;
+    #run: LifecycleRun | null = null;
     #path: string | null = null;
-    #abort = new AbortController();
 
     requirePath(path: string, message: string): string {
         if (!path.trim()) {
@@ -14,19 +15,18 @@ class FileExplorerContentPreviewRequestController {
     }
 
     signal(): AbortSignal {
-        return this.#abort.signal;
+        if (!this.#run) throw new Error('No preview session');
+        return this.#run.signal;
     }
 
-    begin(path: string): number {
-        this.#abort.abort();
-        this.#abort = new AbortController();
-        this.#sequence += 1;
+    begin(path: string, run: LifecycleRun): void {
         this.#path = path;
-        return this.#sequence;
+        this.#run?.controller.abort();
+        this.#run = run;
     }
 
-    isCurrent(sequence: number): boolean {
-        return sequence === this.#sequence;
+    isCurrent(run: LifecycleRun): boolean {
+        return this.#run === run && !run.signal.aborted;
     }
 
     currentPath(): string | null {
@@ -38,9 +38,9 @@ class FileExplorerContentPreviewRequestController {
     }
 
     clear(): void {
-        this.#abort.abort();
-        this.#sequence += 1;
         this.#path = null;
+        this.#run?.controller.abort();
+        this.#run = null;
     }
 }
 

@@ -79,6 +79,7 @@ async def persist_mcp_error_result_or_return_payload(
     tool_name: str,
     call_identifier: str,
     storage_call_identifier: str,
+    require_persistence: bool = False,
 ) -> JSONValue:
     if int(exception.rpc_code) == -32603:
         log_handled_exception(
@@ -101,6 +102,8 @@ async def persist_mcp_error_result_or_return_payload(
             exception=exception,
         )
     except HANDLED_RUNTIME_EXCEPTIONS as persistence_exception:
+        if require_persistence:
+            raise
         persistence_error = coerce_to_soai_error(
             persistence_exception,
             operation=OPERATION_EXECUTE_SINGLE_TOOL_CALL,
@@ -121,6 +124,7 @@ async def persist_mcp_error_result_or_return_payload(
             exception.rpc_code,
             exception.message,
             exception.rpc_data,
+            public_error=exception.public_error,
         )
         return build_tool_call_error_payload(
             error_message=public_message,
@@ -140,6 +144,7 @@ async def persist_execution_error_result_or_return_payload(
     call_identifier: str,
     storage_call_identifier: str,
     log_message: str,
+    require_persistence: bool = False,
 ) -> JSONValue:
     coerced = coerce_to_soai_error(
         exception,
@@ -161,6 +166,8 @@ async def persist_execution_error_result_or_return_payload(
             exception=coerced,
         )
     except HANDLED_RUNTIME_EXCEPTIONS as persistence_exception:
+        if require_persistence:
+            raise
         persistence_error = coerce_to_soai_error(
             persistence_exception,
             operation=OPERATION_EXECUTE_SINGLE_TOOL_CALL,

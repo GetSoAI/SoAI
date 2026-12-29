@@ -9,11 +9,6 @@ const WEBSOCKET_SESSION_ROTATED_REASON = 'session_rotated';
 
 type WebSocketSessionClosure = 'invalidate' | 'none' | 'rotate';
 
-const readWebSocketSessionClosure = (value: JsonValue | undefined): WebSocketSessionClosure => {
-    if (value === 'invalidate' || value === 'rotate' || value === 'none') return value;
-    return 'none';
-};
-
 const resolveWebSocketSessionClosure = (code: JsonValue | undefined, reason: JsonValue | undefined): WebSocketSessionClosure => {
     if (code !== WEBSOCKET_AUTHENTICATION_CLOSE_CODE) {
         return 'none';
@@ -26,5 +21,5 @@ const createWebSocketSessionClosureResolver = (mode: 'session' | 'setup-status')
     return (code, reason) => (authEpoch !== null && authEpoch !== requireAuthManager().authEpoch ? 'none' : resolveWebSocketSessionClosure(code, reason));
 };
 
-export { createWebSocketSessionClosureResolver, readWebSocketSessionClosure, resolveWebSocketSessionClosure };
+export { createWebSocketSessionClosureResolver, resolveWebSocketSessionClosure };
 export type { WebSocketSessionClosure };

@@ -62,6 +62,7 @@ class LifecycleStateAccessor:
         self._circuit_breakers: dict[str, CircuitBreaker] = {}
         self._dirty_circuit_breakers: set[str] = set()
         self._virtual_models_lock = asyncio.Lock()
+        self._virtual_model_revision = 0
         self._virtual_model_map: dict[str, VirtualModelConfig] = {}
         self._virtual_model_dependency_map: defaultdict[str, set[str]] = defaultdict(set)
         self._finalize_events = _FinalizeEventRegistry()
@@ -136,9 +137,29 @@ class LifecycleStateAccessor:
         async with self._plugin_status_lock:
             return self._plugin_recovery_attempts.pop(plugin_name, None)
 
-    async def get_virtual_model_map(self) -> dict[str, VirtualModelConfig]:
+    async def get_virtual_model_map(
+        self, *, name: str | None = None
+    ) -> dict[str, VirtualModelConfig]:
         async with self._virtual_models_lock:
-            return dict(self._virtual_model_map)
+            if name is None:
+                return dict(self._virtual_model_map)
+            selected = self._virtual_model_map.get(name)
+            return {name: selected} if selected is not None else {}
+
+    async def get_virtual_model_revision(self) -> int:
+        async with self._virtual_models_lock:
+            return self._virtual_model_revision
+
+    async def is_current_virtual_model_member(
+        self, virtual_model_name: str, universal_id: str
+    ) -> bool:
+        async with self._virtual_models_lock:
+            virtual_model = self._virtual_model_map.get(virtual_model_name)
+            return bool(
+                virtual_model is not None
+                and virtual_model.is_enabled
+                and any(model.universal_id == universal_id for model in virtual_model.models)
+            )
 
     async def set_virtual_model_maps(
         self,
@@ -147,6 +168,7 @@ class LifecycleStateAccessor:
     ) -> None:
         async with self._virtual_models_lock:
             self._virtual_model_map = virtual_model_map
+            self._virtual_model_revision += 1
             self._virtual_model_dependency_map = defaultdict(set, dependency_map)
 
     async def get_virtual_model_dependencies(self, universal_id: str) -> set[str]:

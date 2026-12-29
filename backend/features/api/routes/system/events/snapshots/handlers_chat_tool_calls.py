@@ -9,6 +9,7 @@ from fastapi import WebSocket
 
 from core.errors.exceptions import ValidationError
 from core.tool_calls.live_event_paging import resolve_tool_call_live_event_page_limit
+from core.tool_calls.shell_output_window import project_tool_call_output_window
 from core.validation.integers import is_strict_int
 from core.validation.strict_numbers import (
     coerce_optional_non_negative_int_strict,
@@ -70,7 +71,7 @@ async def snapshot_webui_chat_tool_calls_by_call_id(
     )
     if tool_call is None:
         raise ValidationError("Tool call not found.")
-    return tool_call
+    return project_tool_call_output_window(tool_call, data.get("output_window"))
 
 
 async def snapshot_webui_chat_tool_call_live_events_page(

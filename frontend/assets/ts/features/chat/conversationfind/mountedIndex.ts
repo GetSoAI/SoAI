@@ -1,6 +1,8 @@
 /* SoAI - Mounted message text indexing and fresh occurrence ranges [frontend/assets/ts/features/chat/conversationfind/mountedIndex.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { peopleFindEntry } from '@features/chat/conversationfind/historyScan.ts';
+import type { PeopleMessage } from '@core/api/contracts/peopleChat.ts';
 import { dom } from '@core/dom/dom.ts';
 import { createSearchTextRange, visitSearchTextBlocks, type SearchTextBlock } from '@core/search/domTextIndex.ts';
 import { scanLiteralOccurrences, type LiteralSearchQuery } from '@core/search/literalOccurrences.ts';
@@ -23,7 +25,7 @@ interface MountedFindMessage {
     body: HTMLElement | null;
     blocks: readonly SearchTextBlock[];
     pendingDeletion: boolean;
-    sourceMessage: ChatMessage;
+    sourceMessage: ChatMessage | PeopleMessage;
     assistantRevision: number;
 }
 
@@ -62,45 +64,70 @@ class MountedConversationFindIndex {
         return body && isPresentedFindBody(body) ? body : null;
     }
 
-    async refresh(conversation: Conversation, query: LiteralSearchQuery, dirty: ReadonlySet<string> | null, signal: AbortSignal, isCurrent: () => boolean): Promise<{ entries: readonly ConversationFindEntry[]; mountedIds: ReadonlySet<string> } | null> {
+    async refresh(conversation: Conversation | { root: HTMLElement; privateMessages: ReadonlyMap<string, PeopleMessage> }, query: LiteralSearchQuery, dirty: ReadonlySet<string> | null, signal: AbortSignal, isCurrent: () => boolean): Promise<{ entries: readonly ConversationFindEntry[]; mountedIds: ReadonlySet<string> } | null> {
         const budget = new SearchWorkBudget(this.#dependencies.root.ownerDocument.defaultView, signal);
         const queryChanged = query.foldedText !== this.#query.foldedText;
         let project: MessageSearchTextProjection | null = null;
         const next = new Map<string, MountedFindMessage>();
-        const rows = new Map(dom.resolveAll('.chat-message[data-id]', this.#dependencies.root).map((row) => [row.getAttribute('data-id'), row]));
-        for (const { message, orderMessage } of resolveConversationFindMessages(conversation.messages)) {
-            await budget.checkpoint();
-            if (!isCurrent()) return null;
-            const messageId = resolveStableMessageDomId(message);
-            if (messageId === null) throw new Error('Mounted conversation search requires a stable identity');
-            const previous = queryChanged ? undefined : this.#messages.get(messageId);
-            const row = rows.get(messageId);
-            const candidate = row ? dom.resolve('.message-text', row) : null;
-            const body = candidate instanceof HTMLElement && isPresentedFindBody(candidate) ? candidate : null;
-            const pending = this.#dependencies.isPendingDeletion(conversation, messageId);
-            const assistantRevision = resolveAssistantMessageRevisionNumberFromMessage(message);
-            if (previous && previous.sourceMessage === message && previous.assistantRevision === assistantRevision && previous.pendingDeletion === pending && previous.body === body && previous.entry.cursor?.id === (typeof message.id === 'number' ? message.id : undefined) && !dirty?.has(messageId) && dirty !== null) {
-                next.set(messageId, previous);
-                continue;
-            }
-            const identity = createConversationFindEntry(message, 0, orderMessage);
-            const blocks: SearchTextBlock[] = [];
-            let count = 0;
-            const countBlock = async (block: SearchTextBlock): Promise<boolean> => {
-                count += (await scanLiteralOccurrences(block.text, query, budget)).count;
-                if (body !== null) blocks.push(block);
-                return true;
-            };
-            if (!pending) {
-                if (body !== null) await visitSearchTextBlocks(body, presentedChatSearchTextTraversalPolicy, budget, countBlock);
-                else {
-                    project ??= this.#dependencies.createProjection();
-                    await project(message, budget, countBlock);
+        const privateThread = 'privateMessages' in conversation;
+        const rows = new Map(dom.resolveAll('.chat-message[data-id]', privateThread ? conversation.root : this.#dependencies.root).map((row) => [row.getAttribute('data-id'), row]));
+        if (privateThread) {
+            for (const [id, message] of conversation.privateMessages) {
+                await budget.checkpoint();
+                if (!isCurrent()) return null;
+                const row = rows.get(id);
+                const body = row ? dom.resolve('.message-text', row) : null;
+                if (!(body instanceof HTMLElement) || !isPresentedFindBody(body)) continue;
+                const previous = this.#messages.get(id);
+                if (!queryChanged && previous?.sourceMessage === message && previous.body === body) {
+                    next.set(id, previous);
+                    continue;
                 }
+                const blocks: SearchTextBlock[] = [];
+                let count = 0;
+                if (!message.deleted)
+                    await visitSearchTextBlocks(body, presentedChatSearchTextTraversalPolicy, budget, async (block) => {
+                        count += (await scanLiteralOccurrences(block.text, query, budget)).count;
+                        blocks.push(block);
+                        return true;
+                    });
+                next.set(id, { entry: peopleFindEntry(message, count), body, blocks, pendingDeletion: false, sourceMessage: message, assistantRevision: 0 });
             }
             if (!isCurrent()) return null;
-            next.set(identity.messageId, { entry: { ...identity, count }, body, blocks, pendingDeletion: pending, sourceMessage: message, assistantRevision });
-        }
+        } else
+            for (const { message, orderMessage } of resolveConversationFindMessages(conversation.messages)) {
+                await budget.checkpoint();
+                if (!isCurrent()) return null;
+                const messageId = resolveStableMessageDomId(message);
+                if (messageId === null) throw new Error('Mounted conversation search requires a stable identity');
+                const previous = queryChanged ? undefined : this.#messages.get(messageId);
+                const row = rows.get(messageId);
+                const candidate = row ? dom.resolve('.message-text', row) : null;
+                const body = candidate instanceof HTMLElement && isPresentedFindBody(candidate) ? candidate : null;
+                const pending = this.#dependencies.isPendingDeletion(conversation, messageId);
+                const assistantRevision = resolveAssistantMessageRevisionNumberFromMessage(message);
+                if (previous && previous.sourceMessage === message && previous.assistantRevision === assistantRevision && previous.pendingDeletion === pending && previous.body === body && previous.entry.cursor?.id === (typeof message.id === 'number' ? message.id : undefined) && !dirty?.has(messageId) && dirty !== null) {
+                    next.set(messageId, previous);
+                    continue;
+                }
+                const identity = createConversationFindEntry(message, 0, orderMessage);
+                const blocks: SearchTextBlock[] = [];
+                let count = 0;
+                const countBlock = async (block: SearchTextBlock): Promise<boolean> => {
+                    count += (await scanLiteralOccurrences(block.text, query, budget)).count;
+                    if (body !== null) blocks.push(block);
+                    return true;
+                };
+                if (!pending) {
+                    if (body !== null) await visitSearchTextBlocks(body, presentedChatSearchTextTraversalPolicy, budget, countBlock);
+                    else {
+                        project ??= this.#dependencies.createProjection();
+                        await project(message, budget, countBlock);
+                    }
+                }
+                if (!isCurrent()) return null;
+                next.set(identity.messageId, { entry: { ...identity, count }, body, blocks, pendingDeletion: pending, sourceMessage: message, assistantRevision });
+            }
         throwIfAborted(signal);
         if (!isCurrent()) return null;
         this.#query = query;

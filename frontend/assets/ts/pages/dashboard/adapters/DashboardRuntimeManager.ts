@@ -7,7 +7,9 @@ import { hasWebuiAction } from '@core/access/webuiPermissions.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { getLogValidation } from '@core/logvalidation/public.ts';
 import { ElementResizeRedrawWatcher } from '@core/layout/elementResizeRedraw.ts';
-import { DASHBOARD_REQUEST_DISTRIBUTION_SOURCE_STORAGE_KEY, createRequestDistributionViewState } from '@core/models/requestDistributionRendering.ts';
+import { getDocument, getWindow } from '@core/environment/public.ts';
+import { INTERFACE_SCALE_CHANGED_EVENT } from '@core/layout/interfaceScale.ts';
+import { createRequestDistributionViewState } from '@core/models/requestDistributionRendering.ts';
 import { MovableLayoutEditController } from '@core/routing/pages/movablesections/layoutEditController.ts';
 import { MovableSectionLayout } from '@core/routing/pages/movablesections/service.ts';
 import type { ElementOptions } from '@core/dom/dom.ts';
@@ -16,6 +18,7 @@ import type { JsonValue } from '@core/types/jsonValues.ts';
 import { requestWebSocketSnapshotPayload } from '@core/websocketclient/snapshotPayload.ts';
 import type { HardwareData, HardwareSnapshot } from '@features/hardware/public.ts';
 import type { DashboardHost, DashboardRuntime, DashboardRuntimeDependencies, StatusManagerContract } from '@pages/dashboard/contracts/contracts.ts';
+import { buildChatActionRoute, buildChatConversationRoute } from '@core/chat/chatRoutes.ts';
 import { createDashboardBlueprints, type DashboardBlueprint, type DashboardBlueprintId } from '@pages/dashboard/controllers/dashboardBlueprints.ts';
 import { DashboardClockController } from '@pages/dashboard/controllers/dashboardClockWidget.ts';
 import { createDashboardCollectionsRenderers } from '@pages/dashboard/controllers/dashboardCollectionsSection.ts';
@@ -23,6 +26,7 @@ import { DashboardHardwareSectionsController } from '@pages/dashboard/controller
 import { DashboardImageCardController } from '@pages/dashboard/controllers/dashboardImageCardController.ts';
 import { DashboardMemoController } from '@pages/dashboard/controllers/dashboardMemoController.ts';
 import { createDashboardQuickActionsSectionRenderer } from '@pages/dashboard/controllers/dashboardQuickActionsWidget.ts';
+import { DashboardRecentChatsController } from '@pages/dashboard/controllers/dashboardRecentChatsWidget.ts';
 import { DashboardThroughputController } from '@pages/dashboard/controllers/dashboardThroughputWidget.ts';
 import type { DashboardLiveDataContext, DashboardLiveDataKey } from '@pages/dashboard/controllers/dashboardLiveData.ts';
 import { createDashboardRequestsSectionRenderer, syncDashboardRequestDistributionSourceToggle, type DashboardRequestsRenderOptions } from '@pages/dashboard/controllers/dashboardRequestsSection.ts';
@@ -31,6 +35,7 @@ import { createDashboardSectionRenderQueue } from '@pages/dashboard/controllers/
 import { createDashboardActionHandlers } from '@pages/dashboard/controllers/events.ts';
 import { createDashboardMovableLayoutConfig } from '@pages/dashboard/rendering/layout/service.ts';
 import { renderDashboardSection, resolveDashboardStatusManager } from '@pages/dashboard/services/service.ts';
+import { DashboardStatusActivitySession } from '@pages/dashboard/services/statusActivitySession.ts';
 import { createInitialDashboardState } from '@pages/dashboard/state/dashboardStateModel.ts';
 import { DashboardLogs } from '@pages/dashboard/widgets/logs/index.ts';
 
@@ -58,23 +63,21 @@ const createDashboardRuntime = (dependencies: DashboardRuntimeDependencies, owne
         sectionDataFingerprints: new Map()
     };
     const sectionRenderQueue = createDashboardSectionRenderQueue({
-        renderSection: async (sectionId): Promise<void> => await renderDashboardSection(dependencies.getBlueprints(), sectionId),
-        isDestroyed: (): boolean => dependencies.isDestroyed()
+        renderSection: async (sectionId): Promise<void> => {
+            if (!layout.isSectionVisible(sectionId)) return;
+            await renderDashboardSection(dependencies.state.getBlueprints(), sectionId);
+        },
+        isDestroyed: (): boolean => dependencies.state.isDestroyed()
     });
     const productSection =
         dependencies.edition?.createSection({
             host,
-            isDestroyed: (): boolean => dependencies.isDestroyed()
+            isDestroyed: (): boolean => dependencies.state.isDestroyed()
         }) ?? null;
     const requestDistributionViewState = createRequestDistributionViewState({
         includeApiKeys: dependencies.isAdmin(),
-        storageKey: DASHBOARD_REQUEST_DISTRIBUTION_SOURCE_STORAGE_KEY,
-        storage: {
-            get: (key, defaultValue): JsonValue => dependencies.genericStorage.get(key, defaultValue),
-            set: (key, value): void => {
-                dependencies.genericStorage.set(key, value ?? null);
-            }
-        }
+        page: 'dashboard',
+        storage: dependencies.genericStorage
     });
     const requestDistributionChartSizeWatcher = new ElementResizeRedrawWatcher();
     let apiKeyUsagePermissionRequest: Promise<boolean> | null = null;
@@ -86,15 +89,31 @@ const createDashboardRuntime = (dependencies: DashboardRuntimeDependencies, owne
     let apiKeyUsageSnapshotLoaded = false;
     let apiKeyUsageSnapshotRequest: Promise<void> | null = null;
     const sectionHasData = (key: DashboardLiveDataKey): boolean => liveDataContext.dataReceived.has(key);
-    const statusManager = (): StatusManagerContract | null => resolveDashboardStatusManager({ status: dependencies.getCurrentStatus() });
+    const statusManager = (): StatusManagerContract | null => resolveDashboardStatusManager({ status: dependencies.state.getCurrentStatus() });
     const statusValueSizeWatcher = new ElementResizeRedrawWatcher();
+    const refreshStatusFitting = (): void => {
+        if (dependencies.state.isDestroyed() || !host.optionalUI('dashboard-status-content')) return;
+        renderStatusSection();
+        statusValueSizeWatcher.refresh();
+    };
+    dependencies.on(getWindow(), INTERFACE_SCALE_CHANGED_EVENT, refreshStatusFitting);
+    dependencies.on(getWindow(), 'soai:localization:changed', refreshStatusFitting);
+    dependencies.on(getWindow(), 'themeChanged', refreshStatusFitting);
+    const fonts = getDocument().fonts;
+    if (fonts) dependencies.on(fonts, 'loadingdone', refreshStatusFitting);
+    const statusActivity = new DashboardStatusActivitySession({
+        requestRender: (): void => sectionRenderQueue.queueSectionRender('status'),
+        isDestroyed: (): boolean => dependencies.state.isDestroyed(),
+        logDebug: (message: string, detail?: Error): void => dependencies.logDebug(message, detail)
+    });
     const renderStatusSection = createDashboardStatusSectionRenderer({
         host,
         sizeWatcher: statusValueSizeWatcher,
+        activity: statusActivity,
         getMetrics: (): JsonValue => liveDataContext.state.metrics,
+        hasData: sectionHasData,
         getPlugins: (): readonly JsonValue[] => liveDataContext.state.plugins,
-        getModels: (): readonly JsonValue[] => liveDataContext.state.models,
-        getStatusManager: (): StatusManagerContract | null => statusManager()
+        getModels: (): readonly JsonValue[] => liveDataContext.state.models
     });
     const renderRequestsSection = (options: DashboardRequestsRenderOptions = {}): void => {
         createDashboardRequestsSectionRenderer({
@@ -105,13 +124,13 @@ const createDashboardRuntime = (dependencies: DashboardRuntimeDependencies, owne
             hasApiKeyUsage: (): boolean => apiKeyUsageSnapshotLoaded,
             hasMetrics: (): boolean => sectionHasData('metrics'),
             requestApiKeyUsage: (): void => {
-                if (!dependencies.isAdmin() || dependencies.isDestroyed() || apiKeyUsageSnapshotRequest) {
+                if (!dependencies.isAdmin() || dependencies.state.isDestroyed() || apiKeyUsageSnapshotRequest) {
                     return;
                 }
                 apiKeyUsageSnapshotRequest = requestApiKeyUsagePermission()
                     .then((allowed) => (allowed ? requestWebSocketSnapshotPayload('openai_api_keys.usage') : null))
                     .then((snapshot): void => {
-                        if (dependencies.isDestroyed()) {
+                        if (dependencies.state.isDestroyed()) {
                             return;
                         }
                         apiKeyUsageSnapshot = snapshot;
@@ -119,7 +138,7 @@ const createDashboardRuntime = (dependencies: DashboardRuntimeDependencies, owne
                         renderRequestsSection();
                     })
                     .catch((error): void => {
-                        if (!dependencies.isDestroyed()) {
+                        if (!dependencies.state.isDestroyed()) {
                             apiKeyUsageSnapshot = null;
                             apiKeyUsageSnapshotLoaded = true;
                             renderRequestsSection();
@@ -137,7 +156,7 @@ const createDashboardRuntime = (dependencies: DashboardRuntimeDependencies, owne
     const collectionsRenderers = createDashboardCollectionsRenderers({
         host,
         getStatusManager: (): StatusManagerContract | null => statusManager(),
-        isDestroyed: (): boolean => dependencies.isDestroyed()
+        isDestroyed: (): boolean => dependencies.state.isDestroyed()
     });
     const hardwareSections = new DashboardHardwareSectionsController({
         host,
@@ -145,37 +164,48 @@ const createDashboardRuntime = (dependencies: DashboardRuntimeDependencies, owne
             hasHardware: (): boolean => sectionHasData('hardware'),
             getRawHardwareSnapshot: (): HardwareSnapshot | HardwareData | null => liveDataContext.rawHardwareSnapshot
         },
-        isDestroyed: (): boolean => dependencies.isDestroyed()
+        isDestroyed: (): boolean => dependencies.state.isDestroyed()
     });
     const imageCard = new DashboardImageCardController({
         host,
         storage: dependencies.imageCardStorage,
-        isDestroyed: (): boolean => dependencies.isDestroyed()
+        timers: dependencies.timers,
+        isDestroyed: (): boolean => dependencies.state.isDestroyed()
     });
     const memo = new DashboardMemoController({
         owner,
         host,
         storage: dependencies.memoStorage,
-        isDestroyed: (): boolean => dependencies.isDestroyed()
+        isDestroyed: (): boolean => dependencies.state.isDestroyed()
     });
     const clock = new DashboardClockController({
         host,
         timers: dependencies.timers,
+        storage: dependencies.genericStorage,
         on: dependencies.on,
+        getFirstDayOfWeek: dependencies.getFirstDayOfWeek,
         getClockSecondsEnabled: (): boolean => dependencies.getClockSecondsEnabled(),
-        isDestroyed: (): boolean => dependencies.isDestroyed()
+        isDestroyed: (): boolean => dependencies.state.isDestroyed()
     });
     const throughput = new DashboardThroughputController({
         host,
         timers: dependencies.timers,
+        storage: dependencies.genericStorage,
         getMetrics: (): JsonValue => liveDataContext.state.metrics,
-        isDestroyed: (): boolean => dependencies.isDestroyed()
+        isDestroyed: (): boolean => dependencies.state.isDestroyed()
     });
     const renderQuickActionsSection = createDashboardQuickActionsSectionRenderer({
         host,
         productActions: dependencies.edition?.quickActions ?? []
     });
+    const recentChats = new DashboardRecentChatsController({
+        host,
+        timers: dependencies.timers,
+        listConversations: dependencies.listConversations,
+        logDebug: dependencies.logDebug
+    });
     const layout = new MovableSectionLayout({
+        owner,
         host: dependencies.sectionLayoutHost,
         storage: dependencies.sectionLayoutStorage,
         config: createDashboardMovableLayoutConfig(dependencies.edition)
@@ -184,8 +214,6 @@ const createDashboardRuntime = (dependencies: DashboardRuntimeDependencies, owne
         owner,
         layout,
         contextId: 'dashboard.layout',
-        saveUnitId: 'dashboard.layout',
-        requestContextLabel: 'Dashboard layout save',
         isCustomizationDisabled: (): boolean => dependencies.getDashboardLocked()
     });
     const logs = new DashboardLogs({
@@ -193,7 +221,7 @@ const createDashboardRuntime = (dependencies: DashboardRuntimeDependencies, owne
         validator: getLogValidation()
     });
     const actionHandlers = createDashboardActionHandlers({
-        onLogsAction: dependencies.onLogsAction,
+        onLogFontChange: dependencies.onLogFontChange,
         onImageUploadOpen: dependencies.imageActions.onUploadOpen,
         onImageDelete: dependencies.imageActions.onDelete,
         onImageToggleFit: dependencies.imageActions.onToggleFit,
@@ -205,6 +233,12 @@ const createDashboardRuntime = (dependencies: DashboardRuntimeDependencies, owne
         onClockModeCycle: (): void => {
             clock.cycleMode();
         },
+        onThroughputMetricCycle: (): void => {
+            throughput.cycleMetric();
+        },
+        onThroughputViewCycle: (): void => {
+            throughput.cycleView();
+        },
         onRequestDistributionSourceToggle: (): void => {
             requestDistributionViewState.toggleSource();
             syncDashboardRequestDistributionSourceToggle(host, requestDistributionViewState);
@@ -212,6 +246,12 @@ const createDashboardRuntime = (dependencies: DashboardRuntimeDependencies, owne
         },
         onQuickActionNavigate: (pageId: string): void => {
             dependencies.navigate(pageId);
+        },
+        onRecentChatOpen: (conversationId: string): void => {
+            dependencies.navigate(buildChatConversationRoute(conversationId));
+        },
+        onRecentChatAction: (action): void => {
+            dependencies.navigate(buildChatActionRoute(action));
         }
     });
     const createBlueprints = (): Map<DashboardBlueprintId, DashboardBlueprint> => {
@@ -235,12 +275,14 @@ const createDashboardRuntime = (dependencies: DashboardRuntimeDependencies, owne
                 renderClockSection: () => clock.renderSection(),
                 renderThroughputSection: () => throughput.renderSection(),
                 renderQuickActionsSection: () => renderQuickActionsSection(),
+                renderRecentChatsSection: () => recentChats.renderSection(),
                 renderRequestsSection: () => renderRequestsSection(),
                 renderLogs: () => logs.render(),
                 getRequestDistributionSource: () => requestDistributionViewState.getSource(),
                 getRequestDistributionNextSource: () => requestDistributionViewState.getNextSource(),
                 buildImageCardControls: () => imageCard.buildControlsMarkup(),
-                buildMemoControls: () => memo.buildControlsMarkup()
+                buildMemoControls: () => memo.buildControlsMarkup(),
+                buildThroughputControls: () => throughput.buildControlsMarkup()
             }
         });
     };
@@ -249,6 +291,7 @@ const createDashboardRuntime = (dependencies: DashboardRuntimeDependencies, owne
         sectionRenderQueue,
         collectionsRenderers,
         renderStatusSection,
+        statusActivity,
         renderRequestsSection,
         requestDistributionChartSizeWatcher,
         statusValueSizeWatcher,
@@ -256,6 +299,7 @@ const createDashboardRuntime = (dependencies: DashboardRuntimeDependencies, owne
         imageCard,
         clock,
         throughput,
+        recentChats,
         layoutEdit,
         memo,
         layout,
@@ -263,7 +307,6 @@ const createDashboardRuntime = (dependencies: DashboardRuntimeDependencies, owne
         actionHandlers,
         liveDataContext,
         productSection,
-        hasDashboardLiveData: (key: DashboardLiveDataKey): boolean => sectionHasData(key),
         createBlueprints
     };
 };

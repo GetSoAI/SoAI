@@ -8,15 +8,23 @@ import threading
 from dataclasses import dataclass, field
 from typing import Literal
 
-__all__ = ("DirectoryListingAdmissionOutcome", "DirectoryListingRecord")
+from core.files.directory_listing_models import DirectoryListingAuthorityDomain
+
+__all__ = (
+    "DirectoryListingAdmissionOutcome",
+    "DirectoryListingRecord",
+    "DirectoryListingTombstone",
+)
 
 
 @dataclass(slots=True)
 class DirectoryListingRecord:
     listing_id: str
     user_id: int
-    workspace_path: str
+    authority_domain: DirectoryListingAuthorityDomain
+    root_path: str
     virtual_path: str
+    allow_symlinks: bool
     status: Literal["building", "failed", "ready", "released"]
     should_start: bool
     last_accessed_at_ms: int
@@ -25,6 +33,13 @@ class DirectoryListingRecord:
     task_event: asyncio.Event = field(default_factory=asyncio.Event)
     cancellation_event: threading.Event = field(default_factory=threading.Event)
     io_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+@dataclass(frozen=True, slots=True)
+class DirectoryListingTombstone:
+    user_id: int
+    authority_domain: DirectoryListingAuthorityDomain
+    created_at_ms: int
 
 
 @dataclass(frozen=True, slots=True)

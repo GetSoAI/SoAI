@@ -41,6 +41,10 @@ from features.agent.runtime.tool_call_projection_persistence import (
     persist_pending_visible_tool_call_projection,
     persist_user_denied_visible_tool_call,
 )
+from features.agent.runtime.tool_execution_parallel_reads import (
+    execute_parallel_read_group,
+    find_parallel_read_group,
+)
 from features.agent.runtime.tool_execution_single_call import (
     execute_single_tool_call_with_agent_events,
 )
@@ -92,6 +96,7 @@ async def execute_tool_calls_with_agent_events(
     next_action_sequence: Callable[[], Awaitable[int]],
     publish_event: Callable[[Event], Awaitable[None]],
     deadline_monotonic: float | None = None,
+    parallel_reads_enabled: bool = False,
     persist_progress: (
         Callable[[list[JSONDict], list[AgentToolCallExecutionOutcome]], Awaitable[None]] | None
     ) = None,
@@ -119,17 +124,55 @@ async def execute_tool_calls_with_agent_events(
         approval_context.approved_tool_permissions if approval_context is not None else None
     )
     outcomes: list[AgentToolCallExecutionOutcome] = []
-    for tool_call in raw_tool_calls:
+
+    async def can_admit() -> bool:
         if cancellation_history is not None and await cancellation_history.is_cancelled(
-            cancellation_id,
+            cancellation_id
         ):
             raise asyncio.CancelledError()
-        if await should_interrupt_turn_for_steer(
+        return not await should_interrupt_turn_for_steer(
             request_context=request_context,
             database_input_queue=database_input_queue,
             tool_context=tool_context,
-        ):
+        )
+
+    call_index = 0
+    while call_index < len(raw_tool_calls):
+        if not await can_admit():
             raise AgentTurnInterruptedBySteer(len(outcomes))
+        workspace_path = iteration_request_context.agent_workspace_path
+        if parallel_reads_enabled and persist_visible_rows and workspace_path is not None:
+            end, ripgrep_binary = await find_parallel_read_group(
+                raw_tool_calls,
+                call_index,
+                request_context=iteration_request_context,
+                tool_context=tool_context,
+                tool_call_processor=tool_call_processor,
+            )
+            if end - call_index > 1:
+                await execute_parallel_read_group(
+                    group=raw_tool_calls[call_index:end],
+                    all_calls=raw_tool_calls,
+                    outcomes=outcomes,
+                    workspace_path=workspace_path,
+                    ripgrep_binary=ripgrep_binary,
+                    request_context=iteration_request_context,
+                    tool_context=tool_context,
+                    tool_call_processor=tool_call_processor,
+                    logger=logger,
+                    deadline_monotonic=deadline_monotonic,
+                    can_admit=can_admit,
+                    persist_progress=persist_progress,
+                    next_action_sequence=next_action_sequence,
+                    publish_event=publish_event,
+                    postprocess_tool_result=postprocess_tool_result,
+                )
+                call_index = end
+                continue
+            if not await can_admit():
+                raise AgentTurnInterruptedBySteer(len(outcomes))
+        tool_call = raw_tool_calls[call_index]
+        call_index += 1
         tool_call_id = str(tool_call.get("id") or "").strip()
         if not tool_call_id:
             tool_call_id = create_prefixed_hex_id("call")

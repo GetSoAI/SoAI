@@ -14,14 +14,6 @@ from hardware.soaibench.runtime import (
     CERTIFIED_WARMUP_PASSES,
     STANDARD_PHASE_TIMEOUT_SECONDS,
 )
-from hardware.soaibench.worker_execution import (
-    run_alu_phase,
-    run_compute_phase,
-    run_latency_phase,
-    run_matrix_phase,
-    run_memory_phase,
-    run_mixed_phase,
-)
 from hardware.soaibench.workload import (
     SoAIBenchStandardPhases,
     SoAIBenchWorkloadResult,
@@ -77,10 +69,8 @@ async def run_certified_pass(
         runtime_context,
         telemetry_accumulator,
         opencl_pool,
-        run_compute_phase(
-            opencl_pool=opencl_pool,
-            identity=identity,
-            timeout_sec=STANDARD_PHASE_TIMEOUT_SECONDS,
+        opencl_pool.phase(
+            "compute", identity, stress=False, timeout_sec=STANDARD_PHASE_TIMEOUT_SECONDS
         ),
         "soaibench-certified-compute",
         pass_telemetry_accumulator,
@@ -99,10 +89,8 @@ async def run_certified_pass(
         runtime_context,
         telemetry_accumulator,
         opencl_pool,
-        run_alu_phase(
-            opencl_pool=opencl_pool,
-            identity=identity,
-            timeout_sec=STANDARD_PHASE_TIMEOUT_SECONDS,
+        opencl_pool.phase(
+            "alu", identity, stress=False, timeout_sec=STANDARD_PHASE_TIMEOUT_SECONDS
         ),
         "soaibench-certified-alu",
         pass_telemetry_accumulator,
@@ -121,10 +109,8 @@ async def run_certified_pass(
         runtime_context,
         telemetry_accumulator,
         opencl_pool,
-        run_matrix_phase(
-            opencl_pool=opencl_pool,
-            identity=identity,
-            timeout_sec=STANDARD_PHASE_TIMEOUT_SECONDS,
+        opencl_pool.phase(
+            "matrix", identity, stress=False, timeout_sec=STANDARD_PHASE_TIMEOUT_SECONDS
         ),
         "soaibench-certified-matrix",
         pass_telemetry_accumulator,
@@ -143,10 +129,8 @@ async def run_certified_pass(
         runtime_context,
         telemetry_accumulator,
         opencl_pool,
-        run_latency_phase(
-            opencl_pool=opencl_pool,
-            identity=identity,
-            timeout_sec=STANDARD_PHASE_TIMEOUT_SECONDS,
+        opencl_pool.phase(
+            "latency", identity, stress=False, timeout_sec=STANDARD_PHASE_TIMEOUT_SECONDS
         ),
         "soaibench-certified-latency",
         pass_telemetry_accumulator,
@@ -165,10 +149,8 @@ async def run_certified_pass(
         runtime_context,
         telemetry_accumulator,
         opencl_pool,
-        run_memory_phase(
-            opencl_pool=opencl_pool,
-            identity=identity,
-            timeout_sec=STANDARD_PHASE_TIMEOUT_SECONDS,
+        opencl_pool.phase(
+            "memory", identity, stress=False, timeout_sec=STANDARD_PHASE_TIMEOUT_SECONDS
         ),
         "soaibench-certified-memory",
         pass_telemetry_accumulator,
@@ -187,11 +169,8 @@ async def run_certified_pass(
         runtime_context,
         telemetry_accumulator,
         opencl_pool,
-        run_mixed_phase(
-            opencl_pool=opencl_pool,
-            identity=identity,
-            stress=False,
-            timeout_sec=STANDARD_PHASE_TIMEOUT_SECONDS,
+        opencl_pool.phase(
+            "mixed", identity, stress=False, timeout_sec=STANDARD_PHASE_TIMEOUT_SECONDS
         ),
         "soaibench-certified-mixed",
         pass_telemetry_accumulator,

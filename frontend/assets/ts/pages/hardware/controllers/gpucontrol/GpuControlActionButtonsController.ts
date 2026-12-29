@@ -5,7 +5,6 @@ import { dom } from '@core/dom/dom.ts';
 import { isPresenceExiting } from '@core/animations/presence/public.ts';
 import { getBusyDisabledToken } from '@core/ui/controls/busyDisabledState.ts';
 import { setControlDisabledState } from '@core/ui/controls/disabledState.ts';
-import { setLoadingButtonState } from '@core/ui/loadingbuttons/service.ts';
 import { type GpuPrimaryAction, hasPendingGpuApplyAction } from '@pages/hardware/controllers/gpucontrol/gpuControlPrimaryActionController.ts';
 import { normalizeSnapshot } from '@pages/hardware/controllers/gpucontrol/gpuControlNormalization.ts';
 import { hasGpuResettableSettings } from '@pages/hardware/controllers/gpucontrol/gpuControlValidation.ts';
@@ -86,10 +85,7 @@ export const GpuControlActionButtonsController = (input: SyncGpuControlActionBut
     }
     const applyButton = resolveIndexedButton(input.root, 'gpu-apply-btn', input.index);
     if (applyButton) {
-        setLoadingButtonState(dom, applyButton, input.pending);
-        if (!input.pending) {
-            setControlDisabledState(applyButton, !canApply || invalidValue);
-        }
+        setControlDisabledState(applyButton, input.pending || input.locked || !canApply || invalidValue);
     }
     for (const slotButton of resolveIndexedButtons(input.root, 'gpu-slot-button', input.index)) {
         const slotId = slotButton.dataset['slotId'] ?? null;

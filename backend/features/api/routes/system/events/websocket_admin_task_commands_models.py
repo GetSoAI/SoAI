@@ -11,6 +11,7 @@ from core.runtime.ownership import resolve_http_owner_id
 from core.state.access import AccessAction
 from core.state.state_names import ORCH_STATE_DISABLED
 from core.validation.strings import coerce_optional_trimmed_str
+from features.api.routes.system.events.internal_protocols import WebSocketMessageTypes
 from features.api.routes.system.events.websocket_admin_plugin_action_support import (
     PluginAdminDispatchContext,
     dispatch_plugin_admin_command_accepted_for_context,
@@ -24,6 +25,9 @@ from features.api.routes.system.events.websocket_errors import (
     enqueue_websocket_forbidden_error,
     enqueue_websocket_invalid_request_error,
     enqueue_websocket_not_found_error,
+)
+from features.api.routes.system.events.websocket_run_payloads import (
+    resolve_generated_run_id,
 )
 from features.api.runtime.container.enqueue_warning_tracker import EnqueueWarningTracker
 
@@ -156,6 +160,11 @@ async def handle_model_download(
         task_id=task_id if wizard_download else None,
         requires_mutation_id=wizard_download,
         admission=admission,
+        correlation_run_id=(
+            None
+            if wizard_download
+            else resolve_generated_run_id(run_id, command_type=WebSocketMessageTypes.MODEL_DOWNLOAD)
+        ),
     )
     await dispatch_plugin_admin_command_accepted_for_context(
         dispatch_context,

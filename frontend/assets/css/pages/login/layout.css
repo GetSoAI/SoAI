@@ -77,7 +77,6 @@
 
         :where([data-section='login'], [data-page-scope='login']) .form-input {
             padding: var(--space-25) var(--space-35);
-            font-size: var(--font-size-body-sm);
         }
 
         :where([data-section='login'], [data-page-scope='login']) .secret-input-container.ui-inline-action-field > .form-input.secret-input {
@@ -88,7 +87,6 @@
 
         :where([data-section='login'], [data-page-scope='login']) .login-button {
             padding: var(--space-25) var(--space-4);
-            font-size: var(--font-size-body-sm);
         }
 
         :where([data-section='login'], [data-page-scope='login']) .login-footer {

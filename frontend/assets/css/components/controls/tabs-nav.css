@@ -3,15 +3,13 @@
 
 @layer components {
     .tabs-container {
-        --tabs-selected-bg: color-mix(in srgb, var(--ui-button-neutral-bg-hover) 85%, var(--ui-button-neutral-bg));
-        --tabs-selected-bg-hover: var(--tabs-selected-bg);
-
         display: flex;
-        align-items: center;
+        align-items: flex-end;
         justify-content: space-between;
         border-bottom: none;
         position: relative;
         flex-shrink: 0;
+        min-height: fit-content;
         margin-bottom: 0;
         background: transparent;
         gap: var(--space-25);
@@ -26,10 +24,16 @@
         min-width: 0;
     }
 
+    .tabs-nav-wrapper.is-overflowing {
+        padding-inline: var(--space-15);
+    }
+
     .tabs-nav {
         display: flex;
+        flex-wrap: nowrap;
         gap: var(--space-1);
         overflow: auto visible;
+        min-height: fit-content;
         padding: 0 var(--space-5);
         flex: 1;
         position: relative;
@@ -38,109 +42,27 @@
     }
 
     .tabs-tab {
-        --tabs-tab-bg: var(--ui-button-neutral-bg);
-        --tabs-tab-border-color: var(--ui-button-neutral-color);
-        --tabs-tab-color: var(--ui-button-neutral-color);
-        --tabs-tab-active-bg: var(--tabs-selected-bg);
-        --tabs-tab-active-border-color: var(--ui-button-neutral-color-hover);
-        --tabs-tab-active-color: var(--ui-button-neutral-color-hover);
-        --tabs-tab-active-inset-color: color-mix(in srgb, var(--tabs-tab-active-border-color) 28%, transparent);
-        --tabs-tab-hover-bg: var(--ui-button-neutral-bg-hover);
-        --tabs-tab-hover-border-color: var(--ui-button-neutral-color-hover);
-        --tabs-tab-hover-color: var(--ui-button-neutral-color-hover);
-        --tabs-tab-active-hover-bg: var(--tabs-selected-bg-hover);
-        --tabs-tab-active-hover-border-color: var(--ui-button-neutral-color-hover);
-        --tabs-tab-active-hover-color: var(--ui-button-neutral-color-hover);
-
-        display: flex;
-        align-items: center;
         gap: var(--space-2);
-        padding: var(--space-3) var(--space-5);
-        background: var(--tabs-tab-bg);
-        -webkit-backdrop-filter: var(--glass-blur-base);
-        backdrop-filter: var(--glass-blur-base);
-        color: var(--tabs-tab-color);
-        font-size: var(--font-size-body-balanced);
+        padding: var(--control-tab-padding-block) var(--control-tab-padding-inline);
+        font-size: var(--control-tab-font-size);
         font-weight: 500;
         white-space: nowrap;
-        border: var(--border-width-1) solid color-mix(in srgb, var(--tabs-tab-border-color) var(--control-button-border-strength), transparent);
         border-radius: var(--border-radius) var(--border-radius) 0 0;
-        box-shadow: var(--glass-shadow-base);
-        transition:
-            background var(--transition-fast),
-            color var(--transition-fast),
-            box-shadow var(--transition-fast);
-        position: relative;
         margin-bottom: 0;
         text-decoration: none;
     }
 
-    .tabs-tab--tone-green {
-        --tabs-tab-tone-color: var(--ui-tone-green);
-        --tabs-tab-bg: var(--ui-tone-green-surface-subtle);
-        --tabs-tab-border-color: var(--ui-tone-green-border-subtle);
-        --tabs-tab-color: var(--ui-tone-green-text);
-        --tabs-tab-active-bg: var(--ui-tone-green-surface-selected);
-        --tabs-tab-active-border-color: var(--ui-tone-green-border-selected);
-        --tabs-tab-active-color: var(--ui-tone-green-text-selected);
-    }
-
-    .tabs-tab--tone-orange {
-        --tabs-tab-tone-color: var(--ui-tone-orange);
-        --tabs-tab-bg: var(--ui-tone-orange-surface-subtle);
-        --tabs-tab-border-color: var(--ui-tone-orange-border-subtle);
-        --tabs-tab-color: var(--ui-tone-orange-text);
-        --tabs-tab-active-bg: var(--ui-tone-orange-surface-selected);
-        --tabs-tab-active-border-color: var(--ui-tone-orange-border-selected);
-        --tabs-tab-active-color: var(--ui-tone-orange-text-selected);
-    }
-
-    .tabs-tab--tone-red {
-        --tabs-tab-tone-color: var(--ui-tone-red);
-        --tabs-tab-bg: var(--ui-tone-red-surface-subtle);
-        --tabs-tab-border-color: var(--ui-tone-red-border-subtle);
-        --tabs-tab-color: var(--ui-tone-red-text);
-        --tabs-tab-active-bg: var(--ui-tone-red-surface-selected);
-        --tabs-tab-active-border-color: var(--ui-tone-red-border-selected);
-        --tabs-tab-active-color: var(--ui-tone-red-text-selected);
-    }
-
-    .tabs-tab--tone-blue {
-        --tabs-tab-tone-color: var(--ui-tone-blue);
-        --tabs-tab-bg: var(--ui-tone-blue-surface-subtle);
-        --tabs-tab-border-color: var(--ui-tone-blue-border-subtle);
-        --tabs-tab-color: var(--ui-tone-blue-text);
-        --tabs-tab-active-bg: var(--ui-tone-blue-surface-selected);
-        --tabs-tab-active-border-color: var(--ui-tone-blue-border-selected);
-        --tabs-tab-active-color: var(--ui-tone-blue-text-selected);
-    }
-
-    .tabs-tab:is(.tabs-tab--tone-green, .tabs-tab--tone-orange, .tabs-tab--tone-red, .tabs-tab--tone-blue) {
-        --tabs-tab-hover-bg: color-mix(in srgb, var(--tabs-tab-bg) var(--hover-layer-moderate-base), var(--hover-layer-mix-base) var(--hover-layer-moderate));
-        --tabs-tab-hover-border-color: color-mix(in srgb, var(--tabs-tab-border-color) var(--hover-layer-strong-base), var(--hover-layer-mix-base) var(--hover-layer-strong));
-        --tabs-tab-hover-color: var(--tabs-tab-active-color);
-        --tabs-tab-active-hover-bg: color-mix(in srgb, var(--tabs-selected-bg-hover) var(--ui-tone-surface-base), var(--tabs-tab-tone-color) var(--ui-tone-surface-opacity));
-        --tabs-tab-active-hover-border-color: color-mix(in srgb, var(--border-color) var(--ui-tone-border-base), var(--tabs-tab-tone-color) var(--ui-tone-border-opacity));
-        --tabs-tab-active-hover-color: var(--tabs-tab-active-color);
-    }
-
-    .tabs-tab.is-active,
-    .tabs-tab[aria-selected='true'] {
-        color: var(--tabs-tab-active-color);
-        background: var(--tabs-tab-active-bg);
-        -webkit-backdrop-filter: var(--glass-blur-base);
-        backdrop-filter: var(--glass-blur-base);
-        border-color: color-mix(in srgb, var(--tabs-tab-active-border-color) var(--control-button-border-strength), transparent);
-        border-bottom: none;
-        box-shadow:
-            var(--glass-shadow-base),
-            inset 0 0 0 var(--border-width-1) var(--tabs-tab-active-inset-color);
+    .tabs-tab:is(.is-active, [aria-selected='true']) {
+        background-color: var(--ui-button-bg-hover);
+        border-color: color-mix(in srgb, var(--ui-button-border-hover) var(--control-button-border-strength), transparent);
+        color: var(--ui-button-color-hover);
+        border-bottom-color: transparent;
         z-index: var(--z-dropdown);
     }
 
     .tabs-tab svg {
-        width: 15.2px;
-        height: 15.2px;
+        width: 1em;
+        height: 1em;
         flex-shrink: 0;
     }
 
@@ -148,46 +70,32 @@
         color: inherit;
     }
 
-    .tabs-tab.is-active .tabs-tab-label,
-    .tabs-tab[aria-selected='true'] .tabs-tab-label {
-        color: inherit;
-    }
-
     .tabs-tab:focus-visible {
-        border-color: color-mix(in srgb, var(--ui-button-border-hover) var(--control-button-border-strength), transparent);
-        box-shadow: var(--glass-shadow-base);
+        outline: var(--control-focus-ring-width) solid var(--ui-button-focus-ring);
+        outline-offset: calc(-1 * var(--control-focus-ring-width));
     }
 
     .tabs-tab[aria-disabled='true']:not([aria-busy='true']) {
         pointer-events: auto;
     }
 
-    .tabs-tab:hover:not(:disabled, [aria-disabled='true']) {
-        color: var(--tabs-tab-hover-color);
-        background: var(--tabs-tab-hover-bg);
-        border-color: color-mix(in srgb, var(--tabs-tab-hover-border-color) var(--control-button-border-strength), transparent);
+    .tabs-tab:hover:not(:disabled, [aria-disabled='true'], [data-toggle-disabled='true']) {
         z-index: var(--z-raised);
     }
 
-    .tabs-tab:is(.is-active, [aria-selected='true']):hover:not(:disabled, [aria-disabled='true']) {
-        background: var(--tabs-tab-active-hover-bg);
-        border-color: color-mix(in srgb, var(--tabs-tab-active-hover-border-color) var(--control-button-border-strength), transparent);
-        color: var(--tabs-tab-active-hover-color);
+    .tabs-tab:is(.is-active, [aria-selected='true']):hover {
+        border-bottom-color: transparent;
     }
 
-    [role='tab'][aria-selected='true']:not(.tabs-tab) {
-        background: var(--ui-button-bg-hover);
-        border-color: color-mix(in srgb, var(--ui-button-border-hover) var(--control-button-border-strength), transparent);
-        color: var(--ui-button-color-hover);
+    body.reduce-motions :is(.tabs-tab, .tabs-nav) {
+        transition: none;
+        scroll-behavior: auto;
     }
 
-    [role='tab'][aria-selected='true']:not(.tabs-tab):is(:hover, :focus-visible) {
-        background: var(--ui-button-bg-hover);
-        border-color: color-mix(in srgb, var(--ui-button-border-hover) var(--control-button-border-strength), transparent);
-        color: var(--ui-button-color-hover);
-    }
-
-    .modal-header :is(.tabs-container, .tabs-nav-wrapper, .tabs-nav) {
-        background-color: transparent;
+    @media (prefers-reduced-motion: reduce) {
+        :is(.tabs-tab, .tabs-nav) {
+            transition: none;
+            scroll-behavior: auto;
+        }
     }
 }

@@ -11,12 +11,15 @@ from core.notifications.notification_record_models import (
     NotificationsListResponse,
     NotificationsMarkReadRequest,
 )
-from core.notifications.notification_source_visibility import (
-    resolve_notification_excluded_sources,
+from core.notifications.notification_source_visibility import PEOPLE_NOTIFICATION_SOURCE
+from core.notifications.notification_transport import (
+    notification_transport_exclusions,
+    project_notification_record,
 )
-from core.notifications.notification_transport import project_notification_record
+from core.people_chat.identity import PeopleSession
 from core.state.access import AccessAction
-from features.api.middleware.acl_enforcement import request_has_action
+from features.api.middleware.acl_enforcement import resolve_request_effective_actions
+from features.api.routes.webui.people_chat_access import browser_people_session
 from features.api.runtime.access_dependencies import require_action_dependencies
 from features.api.runtime.container.api_routers import ApiRouters
 from features.api.runtime.context import ApiContext, resolve_api_context
@@ -29,9 +32,14 @@ __all__ = ("register_routes",)
 
 
 async def _resolve_excluded_notification_sources(request: Request) -> frozenset[str]:
-    return resolve_notification_excluded_sources(
-        can_read_plugins=await request_has_action(request, AccessAction.PLUGIN_READ),
+    return notification_transport_exclusions(
+        accepted_templates=request.headers.get("X-SoAI-Notification-Templates"),
+        granted_actions=await resolve_request_effective_actions(request),
     )
+
+
+def _session(request: Request, user: CurrentUser, excluded: frozenset[str]) -> PeopleSession | None:
+    return None if PEOPLE_NOTIFICATION_SOURCE in excluded else browser_people_session(request, user)
 
 
 def register_routes(routers: ApiRouters) -> None:
@@ -67,10 +75,7 @@ def register_routes(routers: ApiRouters) -> None:
             before_id=list_request.before_id,
             unread_only=list_request.unread_only,
             excluded_sources=excluded_sources,
-        )
-        total_count, unread_count = await database_notifications.get_notification_counts(
-            current_user["id"],
-            excluded_sources=excluded_sources,
+            people_session=_session(request, current_user, excluded_sources),
         )
         return NotificationsListResponse(
             notifications=[
@@ -79,14 +84,14 @@ def register_routes(routers: ApiRouters) -> None:
                 )
                 for record in notifications_page.notifications
             ],
-            total_count=int(total_count),
-            unread_count=int(unread_count),
+            total_count=notifications_page.total_count,
+            unread_count=notifications_page.unread_count,
             next_cursor=notifications_page.next_cursor,
         )
 
     @router.post("/notifications/mark-read", status_code=204, dependencies=notifications_deps)
     async def mark_notifications_read(
-        _request: Request,
+        request: Request,
         payload: NotificationsMarkReadRequest,
         current_user: CurrentUser = Depends(get_current_user),
         api_context: ApiContext = Depends(resolve_api_context),
@@ -95,6 +100,9 @@ def register_routes(routers: ApiRouters) -> None:
         await database_notifications.mark_notifications_read(
             current_user["id"],
             notification_ids=payload.notification_ids,
+            people_session=_session(
+                request, current_user, await _resolve_excluded_notification_sources(request)
+            ),
         )
         return create_no_content_response()
 
@@ -116,6 +124,7 @@ def register_routes(routers: ApiRouters) -> None:
             current_user["id"],
             notification_id=normalized_id,
             excluded_sources=excluded_sources,
+            people_session=_session(request, current_user, excluded_sources),
         )
         if notification is None:
             raise_not_found(request, "Notification not found.")
@@ -141,6 +150,9 @@ def register_routes(routers: ApiRouters) -> None:
             database_notifications.delete_notification(
                 current_user["id"],
                 notification_id=normalized_id,
+                people_session=_session(
+                    request, current_user, await _resolve_excluded_notification_sources(request)
+                ),
             ),
             message="Notification not found.",
         )
@@ -148,10 +160,15 @@ def register_routes(routers: ApiRouters) -> None:
 
     @router.delete("/notifications", status_code=204, dependencies=notifications_deps)
     async def clear_notifications(
-        _request: Request,
+        request: Request,
         current_user: CurrentUser = Depends(get_current_user),
         api_context: ApiContext = Depends(resolve_api_context),
     ) -> Response:
         database_notifications = api_context.dependencies.database_notifications
-        await database_notifications.clear_notifications(current_user["id"])
+        await database_notifications.clear_notifications(
+            current_user["id"],
+            people_session=_session(
+                request, current_user, await _resolve_excluded_notification_sources(request)
+            ),
+        )
         return create_no_content_response()

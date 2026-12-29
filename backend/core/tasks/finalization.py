@@ -18,18 +18,29 @@ from core.logging.trace import get_logger
 from core.serialization.json import serialize_json_compact_stable
 from core.tasks.enums import TaskStatus
 from core.tasks.errors import TaskFinalizationPersistenceError
-from core.tasks.finalization_notifications import publish_terminal_notifications
+from core.tasks.finalization_notifications import (
+    publish_terminal_notifications,
+    signal_terminal_completion,
+)
+from core.tasks.image_terminal_state import build_image_finalization_claim
+from core.tasks.orchestration_authority import is_current_routing_binding
 from core.tasks.protocols import TaskRegistryLifecycleView
 from core.tasks.status_policy import TERMINAL_TASK_STATUS_VALUES
 from core.tasks.task import Task
 from core.tasks.task_lock_control import load_task_with_drop_control, task_lock_control
-from core.tasks.task_registry_cache import resolve_cached_task_locked
+from core.tasks.task_registry_cache import load_task_for_finalization
 from core.tasks.task_state_merge import merge_task_state
+from core.tasks.type_catalog import (
+    TASK_TYPE_CONVERSATION_PDF_EXPORT,
+    TASK_TYPE_MODEL_DISCOVERY,
+    TASK_TYPE_TEXT_TO_SPEECH,
+)
+from core.translation.lifecycle import TranslationFinalizationClaim
 from core.types.json_value import copy_json_value, filter_json_mapping_strict
 
 if TYPE_CHECKING:
     from core.errors.payload import ErrorPublicPayload
-    from core.logging.protocols import LoggerProtocol
+    from core.notifications.model_pool_observations import ModelPoolObservation
     from core.tasks.interaction_mutations import ConversationInteractionMutation
     from core.types.json import JSONValue
 
@@ -37,7 +48,6 @@ __all__ = ("finalize",)
 
 LOGGER_NAME_TASKS_REGISTRY_LIFECYCLE = "SoAI.core.tasks.registry_lifecycle"
 OPERATION_DROP_TASK_LOCK = "core.tasks.finalization.drop_task_lock"
-OPERATION_SIGNAL_COMPLETION = "core.tasks.finalization.signal_completion"
 
 
 async def finalize(
@@ -46,6 +56,7 @@ async def finalize(
     status: TaskStatus,
     *,
     prefetched_task: Task | None = None,
+    expected_task: Task | None = None,
     result: Mapping[str, JSONValue] | None = None,
     error_code: int | None = None,
     error_type: str | None = None,
@@ -56,6 +67,7 @@ async def finalize(
     delivery_version: int | None = None,
     mutation_fencing_token: int | None = None,
     interaction_mutation: ConversationInteractionMutation | None = None,
+    pool_observation: ModelPoolObservation | None = None,
 ) -> Task | None:
     return await uncancel_then_cleanup(
         _finalize(
@@ -63,6 +75,7 @@ async def finalize(
             task_id,
             status,
             prefetched_task=prefetched_task,
+            expected_task=expected_task,
             result=result,
             error_code=error_code,
             error_type=error_type,
@@ -73,6 +86,7 @@ async def finalize(
             delivery_version=delivery_version,
             mutation_fencing_token=mutation_fencing_token,
             interaction_mutation=interaction_mutation,
+            pool_observation=pool_observation,
         ),
     )
 
@@ -83,6 +97,7 @@ async def _finalize(
     status: TaskStatus,
     *,
     prefetched_task: Task | None,
+    expected_task: Task | None,
     result: Mapping[str, JSONValue] | None,
     error_code: int | None,
     error_type: str | None,
@@ -93,6 +108,7 @@ async def _finalize(
     delivery_version: int | None,
     mutation_fencing_token: int | None,
     interaction_mutation: ConversationInteractionMutation | None,
+    pool_observation: ModelPoolObservation | None,
 ) -> Task | None:
     logger = get_logger(LOGGER_NAME_TASKS_REGISTRY_LIFECYCLE)
     if not status.is_terminal():
@@ -109,16 +125,17 @@ async def _finalize(
             raise ValidationError("prefetched_task must be a Task instance or None.")
         if prefetched_task.task_id != task_id:
             raise ValidationError("prefetched_task.task_id must match task_id.")
-    result_task: Task | None = None
     notification_task: Task | None = None
     old_status: TaskStatus | None = None
     final_message = ""
     reply_queue = None
     async with task_lock_control(registry, task_id) as lock_control:
         if prefetched_task is None:
-            task = await load_task_with_drop_control(registry, lock_control, task_id)
+            task = await load_task_with_drop_control(
+                registry, lock_control, task_id, expected_task=expected_task
+            )
         else:
-            task = await _load_task_for_finalization(
+            task = await load_task_for_finalization(
                 registry,
                 task_id,
                 prefetched_task=prefetched_task,
@@ -129,11 +146,34 @@ async def _finalize(
             if task.status.is_terminal():
                 lock_control.request_drop_after_exit()
                 return task
+            if expected_task is not None and (
+                not is_current_routing_binding(expected_task, task)
+                or expected_task.status != task.status
+            ):
+                return None
         if task is None:
             return None
         if task.status.is_terminal():
             return task
+        if (
+            task.task_type == TASK_TYPE_MODEL_DISCOVERY
+            and task.cancellation_requested_at_ms is not None
+            and status is TaskStatus.COMPLETED
+        ):
+            status = TaskStatus.CANCELLED
+            result = {**(result or {}), "outcome": "cancelled"}
+            error_code = None
+            error_type = error_message = public_error_message = status_message = None
         orchestration_context = task.orchestration_context
+        image_finalization = build_image_finalization_claim(task, public_error=public_error)
+        translation_finalization = (
+            TranslationFinalizationClaim(
+                orchestration_context.tracking_id, orchestration_context.translation_checkpoint
+            )
+            if orchestration_context is not None
+            and orchestration_context.translation_checkpoint is not None
+            else None
+        )
         if orchestration_context is not None and orchestration_context.delivery_in_progress:
             if delivery_version != orchestration_context.delivery_version:
                 raise ConcurrencyError(
@@ -180,6 +220,9 @@ async def _finalize(
             status_message=status_message,
             mutation_fencing_token=mutation_fencing_token,
             interaction_mutation=interaction_mutation,
+            pool_observation=pool_observation,
+            image_finalization=image_finalization,
+            translation_finalization=translation_finalization,
         )
         if not isinstance(write_result, UnifiedTaskFinalizationWriteResult):
             raise TaskFinalizationPersistenceError(
@@ -195,7 +238,7 @@ async def _finalize(
                         "Terminal task state could not be reconciled after a competing finalization.",
                         details={"task_id": task_id, "database_status": current_status},
                     )
-                await _signal_terminal_completion_noncritical(
+                await signal_terminal_completion(
                     registry,
                     task_id,
                     logger=logger,
@@ -206,16 +249,45 @@ async def _finalize(
                 async with registry.tasks_lock:
                     registry.tasks.pop(task_id, None)
                     registry.terminal_cache.pop(task_id, None)
+            pending_timeout = (
+                current_status == TaskStatus.AWAITING_SCHEDULER
+                and status is TaskStatus.FAILED
+                and error_code == 504
+            )
+            if (
+                pending_timeout
+                or translation_finalization is not None
+                or (task.task_type == TASK_TYPE_TEXT_TO_SPEECH and status is TaskStatus.COMPLETED)
+            ):
+                refreshed = await registry.get(task_id, force_refresh=True)
+                if refreshed is not None and refreshed.cancellation_requested_at_ms is not None:
+                    return None
             raise TaskFinalizationPersistenceError(
                 "Task terminal state was not persisted.",
                 details={"task_id": task_id, "database_status": current_status},
             )
+        if (
+            task.task_type == TASK_TYPE_CONVERSATION_PDF_EXPORT
+            and write_result.current_status == TaskStatus.CANCELLED
+            and status is not TaskStatus.CANCELLED
+        ):
+            status = TaskStatus.CANCELLED
+            normalized_result = None
+            error_code = error_type = error_message = public_error_message = None
+            status_message = "PDF export cancelled"
         completed_at_ms = write_result.completed_at_ms
         if completed_at_ms is None:
             raise TaskFinalizationPersistenceError(
                 "Task finalization database omitted the committed timestamp.",
                 details={"task_id": task_id},
             )
+        if image_finalization is not None or translation_finalization is not None:
+            if write_result.committed_result is None:
+                raise TaskFinalizationPersistenceError(
+                    "Committed task ownership facts are missing."
+                )
+        if write_result.committed_result is not None:
+            normalized_result = write_result.committed_result
         task = dataclasses.replace(
             task,
             status=status,
@@ -241,11 +313,12 @@ async def _finalize(
             registry.try_log_terminal_progress(task, old_status=old_status)
         notification_task = task
         task = notification_task.snapshot()
+        if image_finalization is not None and notification_task.execution_timeout_pending:
+            task = merge_task_state(cached=notification_task, incoming=task)
         async with registry.tasks_lock:
             registry.tasks.pop(task_id, None)
             registry.terminal_cache[task_id] = (task, time.monotonic())
-        await _signal_terminal_completion_noncritical(registry, task_id, logger=logger)
-        result_task = task
+        await signal_terminal_completion(registry, task_id, logger=logger)
     try:
         await registry.drop_task_lock(task_id)
     except HANDLED_RUNTIME_EXCEPTIONS as exception:
@@ -270,39 +343,4 @@ async def _finalize(
             reply_queue=reply_queue,
             emit_reply_completion_event=emit_reply_completion_event,
         )
-    return result_task
-
-
-async def _load_task_for_finalization(
-    registry: TaskRegistryLifecycleView,
-    task_id: str,
-    *,
-    prefetched_task: Task,
-) -> Task | None:
-    now = time.monotonic()
-    async with registry.tasks_lock:
-        cached = resolve_cached_task_locked(registry, task_id, now=now)
-    return merge_task_state(cached=cached, incoming=prefetched_task)
-
-
-async def _signal_terminal_completion_noncritical(
-    registry: TaskRegistryLifecycleView,
-    task_id: str,
-    *,
-    logger: LoggerProtocol,
-) -> None:
-    try:
-        await registry.ensure_completion_event(task_id, set_if_terminal=True)
-    except HANDLED_RUNTIME_EXCEPTIONS as exception:
-        coerced = coerce_to_soai_error(
-            exception,
-            operation=OPERATION_SIGNAL_COMPLETION,
-        )
-        log_exception(
-            logger,
-            coerced,
-            message="Failed to signal terminal task completion.",
-            operation=OPERATION_SIGNAL_COMPLETION,
-            details={"task_id": task_id},
-            level="warning",
-        )
+    return task

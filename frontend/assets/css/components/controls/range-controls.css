@@ -2,20 +2,41 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
+    @property --range-thumb-offset {
+        syntax: '<number>';
+        inherits: true;
+        initial-value: 0;
+    }
+
     input[type='range'] {
         --range-track-height: var(--control-progress-height);
         --range-thumb-size: var(--control-icon-size);
-        --range-thumb-radius: var(--border-radius);
-        --range-thumb-accent: color-mix(in srgb, var(--accent-primary) 88%, var(--glass-surface-medium-base));
-        --range-thumb-border: color-mix(in srgb, var(--range-thumb-accent) 55%, var(--glass-border-strong) 45%);
-        --range-thumb-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-white) 35%, transparent), inset 0 -1px 1px color-mix(in srgb, var(--color-black) 16%, transparent), 0 2px 4px color-mix(in srgb, var(--color-black) 22%, transparent), 0 0 0 1px color-mix(in srgb, var(--color-black) 6%, transparent);
+        --range-thumb-settle-duration: var(--duration-150);
         appearance: none;
         background: transparent;
+        cursor: pointer;
+        transition:
+            border-color var(--range-focus-transition),
+            box-shadow var(--range-focus-transition),
+            opacity var(--transition-fast),
+            --range-thumb-offset var(--range-thumb-settle-duration) var(--ease-out);
+    }
+
+    input[type='range']:not(.ui-range) {
+        --range-focus-transition: 0s;
+    }
+
+    input[type='range'][data-range-dragging] {
+        --range-thumb-settle-duration: 0s;
     }
 
     input[type='range']::-webkit-slider-runnable-track {
         height: var(--range-track-height);
-        background: var(--control-progress-track-background);
+        background-color: var(--recessed-surface-fill-background);
+        background-image: var(--recessed-surface-fill);
+        background-size: var(--recessed-surface-texture-size);
+        background-blend-mode: var(--recessed-surface-texture-blend);
+        box-shadow: var(--recessed-surface-compact-shadow);
         border: var(--border-width-1) solid var(--control-progress-track-border);
         border-radius: var(--control-progress-radius);
     }
@@ -25,13 +46,13 @@
         width: var(--range-thumb-size);
         height: var(--range-thumb-size);
         margin-top: calc((var(--range-track-height) - var(--range-thumb-size)) / 2 - var(--border-width-1));
-        background: linear-gradient(180deg, color-mix(in srgb, var(--range-thumb-accent) 78%, var(--color-white) 22%), var(--range-thumb-accent));
-        border: var(--border-width-1) solid var(--range-thumb-border);
-        border-radius: var(--range-thumb-radius);
-        box-shadow: var(--range-thumb-shadow);
-        cursor: pointer;
+        background: var(--control-range-thumb-background);
+        border: none;
+        border-radius: var(--border-radius);
+        box-shadow: var(--control-range-thumb-shadow);
+        cursor: inherit;
+        translate: calc(var(--range-thumb-offset) * var(--dir-sign) * 1px);
         transition:
-            transform var(--transition-fast),
             background var(--transition-fast),
             border-color var(--transition-fast),
             box-shadow var(--transition-fast);
@@ -39,7 +60,11 @@
 
     input[type='range']::-moz-range-track {
         height: var(--range-track-height);
-        background: var(--control-progress-track-background);
+        background-color: var(--recessed-surface-fill-background);
+        background-image: var(--recessed-surface-fill);
+        background-size: var(--recessed-surface-texture-size);
+        background-blend-mode: var(--recessed-surface-texture-blend);
+        box-shadow: var(--recessed-surface-compact-shadow);
         border: var(--border-width-1) solid var(--control-progress-track-border);
         border-radius: var(--control-progress-radius);
     }
@@ -47,27 +72,24 @@
     input[type='range']::-moz-range-thumb {
         width: var(--range-thumb-size);
         height: var(--range-thumb-size);
-        background: linear-gradient(180deg, color-mix(in srgb, var(--range-thumb-accent) 78%, var(--color-white) 22%), var(--range-thumb-accent));
-        border: var(--border-width-1) solid var(--range-thumb-border);
-        border-radius: var(--range-thumb-radius);
-        box-shadow: var(--range-thumb-shadow);
-        cursor: pointer;
+        background: var(--control-range-thumb-background);
+        border: none;
+        border-radius: var(--border-radius);
+        box-shadow: var(--control-range-thumb-shadow);
+        cursor: inherit;
+        translate: calc(var(--range-thumb-offset) * var(--dir-sign) * 1px);
         transition:
-            transform var(--transition-fast),
             background var(--transition-fast),
             border-color var(--transition-fast),
             box-shadow var(--transition-fast);
     }
 
     .ui-range {
+        --range-focus-transition: var(--transition-fast);
         width: 100%;
         height: var(--range-track-height);
         margin: var(--space-2) 0;
         border-radius: var(--border-radius);
-        appearance: none;
-        transition:
-            border-color var(--transition-fast),
-            box-shadow var(--transition-fast);
     }
 
     .ui-range:focus-visible {

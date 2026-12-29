@@ -9,7 +9,6 @@ import type { HardwareDescriptionTranslationKey } from '@core/i18n/translationke
 import type { HardwareDevicesTranslationKey } from '@core/i18n/translationkeys/hardware/devices.generated.ts';
 import type { HardwareErrorsTranslationKey } from '@core/i18n/translationkeys/hardware/errors.generated.ts';
 import type { HardwareGpuTranslationKey } from '@core/i18n/translationkeys/hardware/gpu.generated.ts';
-import type { HardwareGpuResourcesTranslationKey } from '@core/i18n/translationkeys/hardware/gpuResources.generated.ts';
 import type { HardwareMetricsTranslationKey } from '@core/i18n/translationkeys/hardware/metrics.generated.ts';
 import type { HardwareModalsTranslationKey } from '@core/i18n/translationkeys/hardware/modals.generated.ts';
 import type { HardwareObservationsTranslationKey } from '@core/i18n/translationkeys/hardware/observations.generated.ts';
@@ -20,4 +19,4 @@ import type { HardwareSystemInfoTranslationKey } from '@core/i18n/translationkey
 import type { HardwareTitleTranslationKey } from '@core/i18n/translationkeys/hardware/title.generated.ts';
 import type { HardwareWidgetsTranslationKey } from '@core/i18n/translationkeys/hardware/widgets.generated.ts';
 
-export type HardwareTranslationKey = HardwareActionsTranslationKey | HardwareCardsTranslationKey | HardwareCommonTranslationKey | HardwareComponentsTranslationKey | HardwareDescriptionTranslationKey | HardwareDevicesTranslationKey | HardwareErrorsTranslationKey | HardwareGpuTranslationKey | HardwareGpuResourcesTranslationKey | HardwareMetricsTranslationKey | HardwareModalsTranslationKey | HardwareObservationsTranslationKey | HardwareProcessesTranslationKey | HardwareSoaibenchPublicationTranslationKey | HardwareSummaryTranslationKey | HardwareSystemInfoTranslationKey | HardwareTitleTranslationKey | HardwareWidgetsTranslationKey;
+export type HardwareTranslationKey = HardwareActionsTranslationKey | HardwareCardsTranslationKey | HardwareCommonTranslationKey | HardwareComponentsTranslationKey | HardwareDescriptionTranslationKey | HardwareDevicesTranslationKey | HardwareErrorsTranslationKey | HardwareGpuTranslationKey | HardwareMetricsTranslationKey | HardwareModalsTranslationKey | HardwareObservationsTranslationKey | HardwareProcessesTranslationKey | HardwareSoaibenchPublicationTranslationKey | HardwareSummaryTranslationKey | HardwareSystemInfoTranslationKey | HardwareTitleTranslationKey | HardwareWidgetsTranslationKey;

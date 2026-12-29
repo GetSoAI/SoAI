@@ -33,10 +33,12 @@ __all__ = (
     "GenerateImageSettings",
     "HordeImageSettings",
     "resolve_generate_image_settings",
+    "resolve_generate_image_engine",
+    "resolve_generate_image_max_bytes",
 )
 
 _PREFIX = "TOOLS.MCP.GENERATE_IMAGE"
-_ENGINES = frozenset({"automatic1111", "comfyui", "ai_horde"})
+_ENGINES = frozenset({"soai", "automatic1111", "comfyui", "ai_horde"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,10 +84,33 @@ class GenerateImageSettings:
     ai_horde: HordeImageSettings
 
 
-def resolve_generate_image_settings(config: ConfigProtocol) -> GenerateImageSettings:
+def resolve_generate_image_max_bytes(config: ConfigProtocol) -> int:
+    return coerce_lenient_positive_int(
+        config.get(f"{_PREFIX}.MAX_IMAGE_BYTES"),
+        default=mib_to_bytes(128),
+        minimum=1,
+        maximum=mib_to_bytes(128),
+    )
+
+
+def resolve_generate_image_engine(config: ConfigProtocol, arguments: JSONDict | None = None) -> str:
+    if arguments is not None and "engine" in arguments:
+        if arguments["engine"] != "soai":
+            raise MCPToolError(
+                -32602,
+                "The API engine selector must be soai; omit it for the configured external engine.",
+            )
+        return "soai"
     engine = _read_string(config, "ENGINE", "automatic1111").lower()
     if engine not in _ENGINES:
         raise MCPToolError(-32602, "TOOLS.MCP.GENERATE_IMAGE.ENGINE is invalid.")
+    return engine
+
+
+def resolve_generate_image_settings(config: ConfigProtocol) -> GenerateImageSettings:
+    engine = resolve_generate_image_engine(config)
+    if engine == "soai":
+        raise MCPToolError(-32602, "The soai engine uses Studio admission settings.")
     return GenerateImageSettings(
         engine=engine,
         default_width=_read_dimension(config, "DEFAULT_WIDTH", 704),
@@ -115,12 +140,7 @@ def resolve_generate_image_settings(config: ConfigProtocol) -> GenerateImageSett
             minimum=0.25,
             maximum=30.0,
         ),
-        max_image_bytes=coerce_lenient_positive_int(
-            config.get(f"{_PREFIX}.MAX_IMAGE_BYTES"),
-            default=mib_to_bytes(128),
-            minimum=1,
-            maximum=mib_to_bytes(128),
-        ),
+        max_image_bytes=resolve_generate_image_max_bytes(config),
         automatic1111=_resolve_automatic1111_settings(config),
         comfyui=_resolve_comfyui_settings(config),
         ai_horde=_resolve_horde_settings(config),

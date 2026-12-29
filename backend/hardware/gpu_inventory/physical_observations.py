@@ -35,6 +35,7 @@ def require_gpu_discovery_available(payload: JSONDict) -> None:
     for source in outcomes:
         if isinstance(source, dict) and source.get("reason_code") in (
             "wmi_query_timeout",
+            "pnp_query_timeout",
             "platform_acquisition_deadline_expired",
             "pci_sysfs_acquisition_deadline_expired",
         ):

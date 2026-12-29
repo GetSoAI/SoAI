@@ -1,0 +1,206 @@
+/* SoAI - Studio pending, notice and compact output tiles [frontend/assets/css/pages/studio/output-pending.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer pages {
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-pending {
+        --presence-exit-duration: var(--duration-300);
+        --presence-exit-ease: var(--ease-out);
+        --presence-translate-from: 0 0;
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-2);
+        padding: var(--space-4);
+        text-align: center;
+        color: var(--text-tertiary);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-pending:not(.studio-output-pending--notice) {
+        display: grid;
+        container: studio-pending / inline-size;
+        grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+        align-items: start;
+        justify-items: center;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-pending--notice {
+        color: var(--text-secondary);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-pending--notice > .ui-icon > :is(.ui-icon, svg) {
+        inline-size: var(--space-10);
+        block-size: var(--space-10);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-pending--rejected {
+        color: var(--feedback-error-highlight);
+        font-size: var(--font-size-sm);
+        overflow-wrap: anywhere;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-pending > :not(.studio-breathing-grid) {
+        position: relative;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-pending > .ui-icon {
+        display: inline-grid;
+        opacity: 0.7;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-pending > .studio-breathing-grid {
+        position: absolute;
+        inset: 0;
+        container-type: inline-size;
+        overflow: hidden;
+        border-radius: inherit;
+        pointer-events: none;
+        contain: strict;
+        background: color-mix(in srgb, var(--text-primary) 14%, transparent);
+        mask-image: radial-gradient(circle, var(--color-black) 0.85px, transparent 1.25px);
+        mask-position: center;
+        mask-size: 12px 12px;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-breathing-grid-wave {
+        display: none;
+    }
+
+    @keyframes studio-dot-wave {
+        from {
+            transform: translateX(calc(-100% * var(--dir-sign)));
+        }
+
+        to {
+            transform: translateX(calc(100cqi * var(--dir-sign)));
+        }
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-pending-label {
+        --studio-pending-spinner-size: calc(var(--control-icon-size-compact) + var(--space-1));
+        grid-row: 2;
+        align-items: flex-start;
+        gap: var(--space-15);
+        max-inline-size: 100%;
+        font-size: var(--font-size-130);
+        line-height: var(--line-height-tight);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-pending-label > .inline-loading-status-spinner.loading-spinner {
+        --soai-spinner-stroke: var(--border-width-2);
+        flex: none;
+        inline-size: var(--studio-pending-spinner-size);
+        block-size: var(--studio-pending-spinner-size);
+        margin-block-start: calc((1lh - var(--studio-pending-spinner-size)) / 2);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-pending-label .inline-loading-status-text {
+        font-size: inherit;
+        line-height: inherit;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-pending-size {
+        grid-row: 3;
+        color: var(--text-tertiary);
+        font-size: var(--font-size-body-xs);
+        white-space: nowrap;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-notice {
+        max-inline-size: 18rem;
+        color: var(--text-secondary);
+        font-size: var(--font-size-sm);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-notice-title {
+        display: inline-flex;
+        align-items: center;
+        column-gap: var(--space-1);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-notice-detail {
+        display: block;
+        margin-block-start: var(--space-1);
+        max-inline-size: 18rem;
+        color: var(--text-tertiary);
+        font-size: var(--font-size-body-xs);
+    }
+
+    @container studio-pending (width <= 26rem) {
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-output-pending {
+            gap: var(--space-1);
+            padding: var(--space-2);
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-output-pending-label {
+            --studio-pending-spinner-size: var(--control-icon-size-compact);
+            gap: var(--space-1);
+            font-size: var(--font-size-sm);
+        }
+    }
+
+    @container studio-pending (width <= 14rem) {
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-output-pending-label {
+            --studio-pending-spinner-size: calc(var(--control-icon-size-compact) - var(--space-1));
+            font-size: var(--font-size-xs);
+        }
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-outputs[data-compact='true'] .studio-output-frame {
+        --studio-compact-output-block-size: 6.5rem;
+        aspect-ratio: auto;
+        block-size: var(--studio-compact-output-block-size);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-outputs[data-compact='true'] .studio-output-frame:has(> .studio-output-pending:not([data-presence-state='exiting'])) {
+        display: flex;
+        flex-direction: column;
+        block-size: auto;
+        min-block-size: var(--studio-compact-output-block-size);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-outputs[data-compact='true'] .studio-output-pending {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-content: center;
+        gap: var(--space-1) var(--space-2);
+        padding: var(--space-3);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-outputs[data-compact='true'] .studio-output-pending:not([data-presence-state='exiting']) {
+        position: relative;
+        inset: auto;
+        flex: 1 1 auto;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        :where(body:not(.reduce-motions)) :where([data-section='studio'], [data-page-scope='studio']) .studio-breathing-grid-wave {
+            display: block;
+            position: absolute;
+            inset-block: 0;
+            inset-inline-start: 0;
+            inline-size: 40%;
+            background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text-primary) 13%, transparent) 22%, color-mix(in srgb, var(--text-primary) 29%, transparent) 42% 58%, color-mix(in srgb, var(--text-primary) 13%, transparent) 78%, transparent);
+            animation: studio-dot-wave var(--duration-5000) var(--ease-linear) infinite;
+        }
+
+        :where(body:not(.reduce-motions)) :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-output-pending-label, .studio-output-pending-size, .studio-output-pending--notice) {
+            animation: effect-fade-enter var(--duration-300) var(--ease-out) both;
+        }
+
+        :where(body:not(.reduce-motions)) :where([data-section='studio'], [data-page-scope='studio']) .studio-output-pending[data-studio-pending-delayed] > :is(.studio-breathing-grid, .studio-output-pending-label, .studio-output-pending-size) {
+            animation: effect-fade-enter var(--duration-300) var(--ease-out) var(--duration-300) both;
+        }
+
+        :where(body:not(.reduce-motions)) :where([data-section='studio'], [data-page-scope='studio']) .studio-output .studio-output-pending[data-presence-state='exiting'] > :is(.studio-breathing-grid, .studio-output-pending-label, .studio-output-pending-size) {
+            animation-play-state: paused;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-output-pending[data-presence-state='exiting'] :is(.studio-breathing-grid-wave, .inline-loading-status-spinner) {
+            animation-play-state: paused;
+        }
+    }
+}

@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from core.logging.trace import get_logger
 from core.openai.capability_taxonomy import OpenAIChatFeature, OpenAIModality
 from core.openai.modalities import collect_message_modalities
@@ -10,12 +12,28 @@ from core.types.json import JSONDict
 from core.validation.boolean_coercion import coerce_payload_bool
 from core.validation.string_sequences import normalize_string_sequence
 
+if TYPE_CHECKING:
+    from core.media.image_contracts import ImageOperation
+
 __all__ = (
     "augment_openai_capability_requirements",
     "infer_responses_capability_requirements",
+    "resolve_image_operation_requirements",
 )
 
 LOGGER_NAME = "SoAI.core.openai.capability_requirements"
+
+
+def resolve_image_operation_requirements(
+    operation: ImageOperation,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    match operation:
+        case "image_generation":
+            return ("images",), ()
+        case "image_edit":
+            return ("image_edits",), (OpenAIModality.VISION.value,)
+        case "image_upscale":
+            return ("image_upscale",), (OpenAIModality.VISION.value,)
 
 
 def augment_openai_capability_requirements(

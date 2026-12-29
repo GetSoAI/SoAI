@@ -7,6 +7,7 @@ import type { ClientDataHub, ResourceItem, ResourceSnapshot } from '@core/data/C
 type CollectionItem = ResourceItem;
 type TrackByFunction = (item: CollectionItem) => string | null;
 type PresentationFingerprintFunction = (item: CollectionItem) => string;
+type ProjectItemsFunction = (items: readonly CollectionItem[]) => CollectionItem[];
 type FilterFunction = (item: CollectionItem) => boolean;
 type SortFunction = (firstValue: CollectionItem, secondValue: CollectionItem) => number;
 type RenderItemFunction = (item: CollectionItem, id: string) => HTMLElement;
@@ -45,7 +46,9 @@ interface CollectionViewOptions {
     resource: string;
     host: CollectionViewHost;
     trackBy?: TrackByFunction | undefined;
+    presentationKey?: TrackByFunction | undefined;
     presentationFingerprint?: PresentationFingerprintFunction | undefined;
+    projectItems?: ProjectItemsFunction | undefined;
     hub?: ClientDataHub | undefined;
     renderItem: RenderItemFunction;
     loadingLabel: LoadingLabelFunction;
@@ -94,4 +97,4 @@ interface CollectionRendererOptions {
     onCommit?: ((context: BoundedCollectionCommitContext) => void) | null | undefined;
 }
 
-export type { CollectionCriteria, CollectionPresentationContext, CollectionRuntime, CollectionRuntimeHost, CollectionItem, CollectionRendererOptions, CollectionViewHost, CollectionViewOptions, FilterFunction, LoadingLabelFunction, PreparePresentationFunction, PresentationFingerprintFunction, RefreshContext, RenderItemFunction, ResolveContainerFunction, ResolveEmptyStateFunction, ResolveItemIdentifierFunction, SortFunction, TrackByFunction };
+export type { CollectionCriteria, CollectionPresentationContext, CollectionRuntime, CollectionRuntimeHost, CollectionItem, CollectionRendererOptions, CollectionViewHost, CollectionViewOptions, FilterFunction, LoadingLabelFunction, PreparePresentationFunction, PresentationFingerprintFunction, ProjectItemsFunction, RefreshContext, RenderItemFunction, ResolveContainerFunction, ResolveEmptyStateFunction, ResolveItemIdentifierFunction, SortFunction, TrackByFunction };

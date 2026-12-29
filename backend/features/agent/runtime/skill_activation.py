@@ -7,14 +7,16 @@ import asyncio
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import StateError
+from core.mcp.tool_schema_search import TOOL_SCHEMA_SEARCH_NAME, TOOL_SCHEMA_SEARCH_PERMITTED_FIELD
 from core.openai.agent_tool_messages import build_post_tool_prompt_messages
 from core.openai.token_accounting import count_prompt_occupancy_async
 from core.skills.checkpoint import SkillActivationCheckpoint
 from core.skills.errors import build_skill_error
 from core.skills.execution import SkillExecutionContext, propose_skill_activation
+from core.skills.execution_policy import skill_tool_is_permitted
 from core.skills.prompt_projection import project_skill_context
-from features.agent.runtime.request_messages import strip_internal_message_metadata
-from features.agent.session.compaction_budget import resolve_compaction_budget_from_agent_settings
+from features.agent.runtime.tool_schema_disclosure import prepare_provider_request
+from features.agent.session.compaction_budget import resolve_agent_prompt_admission_limit
 
 if TYPE_CHECKING:
     from core.agent.settings_types import AgentSettings
@@ -58,17 +60,20 @@ def build_skill_activation_callback(
             settings=settings,
             shape_cache=phase.shape_cache,
         )
-        budget = resolve_compaction_budget_from_agent_settings(settings)
-        if budget is None:
-            raise StateError("Skill activation requires a resolved prompt budget.")
+        prompt_admission_limit = resolve_agent_prompt_admission_limit(settings)
         request = dict(base_request_payload)
-        request["messages"] = strip_internal_message_metadata([*projected, *pending_messages])
+        request[TOOL_SCHEMA_SEARCH_PERMITTED_FIELD] = skill_tool_is_permitted(
+            proposed, TOOL_SCHEMA_SEARCH_NAME
+        )
+        request["messages"] = [*projected, *pending_messages]
         occupancy = await count_prompt_occupancy_async(
             prompt_token_counter=prompt_token_counter,
-            request_payload=request,
+            request_payload=await prompt_token_counter.run_blocking(
+                prepare_provider_request, request
+            ),
             token_estimation_profile=settings.token_estimation_profile,
         )
-        if occupancy.prompt_tokens > budget.maximum_prompt_tokens:
+        if occupancy.capped or occupancy.prompt_tokens > prompt_admission_limit:
             raise build_skill_error("skill_context_full")
         if await phase.turn_cancelled():
             raise asyncio.CancelledError()

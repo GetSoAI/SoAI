@@ -10,7 +10,7 @@ const SIDEBAR_TASK_BUSY_PAGE_IDS: readonly SidebarTaskBusyPageId[] = Object.free
 
 const SIDEBAR_TASK_BUSY_OPERATION_TYPES: Readonly<Record<SidebarTaskBusyPageId, readonly string[]>> = Object.freeze({
     plugins: Object.freeze(['backend-install', 'backend-update', 'backend-update-all', 'plugin-clone']),
-    models: Object.freeze(['model-download']),
+    models: Object.freeze(['model-download', 'model-discovery']),
     fileExplorer: Object.freeze(['file-explorer-op'])
 });
 

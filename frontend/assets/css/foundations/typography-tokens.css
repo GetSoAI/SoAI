@@ -4,9 +4,20 @@
 @layer foundations {
     :root {
         --text-case-label: uppercase;
+        --truncate-overflow: hidden;
         --font-style-emphasis: italic;
-        --font-sans: 'SoAIType', 'SoAI Arabic', system-ui, -apple-system, 'Segoe UI', roboto, 'Noto Sans', sans-serif;
+        --font-family-interface-fallback: 'SoAI Arabic', system-ui, -apple-system, 'Segoe UI', roboto, 'Noto Sans', sans-serif;
+        --font-sans: 'SoAIType', var(--font-family-interface-fallback);
         --font-family-sans: var(--font-sans);
+        --font-family-drawing-fallback: 'SoAI Arabic', 'Drawing Noto Hebrew', 'Drawing Noto Devanagari', 'Drawing Noto Thai', 'Drawing Noto Sans', sans-serif;
+        --font-family-drawing-default: 'SoAIType', var(--font-family-drawing-fallback);
+        --font-family-drawing-atkinson: 'Atkinson Hyperlegible Next', var(--font-family-drawing-fallback);
+        --font-family-drawing-barlow-condensed: 'Barlow Condensed', var(--font-family-drawing-fallback);
+        --font-family-drawing-archivo-black: 'Archivo Black', var(--font-family-drawing-fallback);
+        --font-family-drawing-fraunces: 'Fraunces', var(--font-family-drawing-fallback);
+        --font-family-drawing-caveat: 'Caveat', var(--font-family-drawing-fallback);
+        --font-family-drawing-jetbrains-mono: 'JetBrains Mono', var(--font-family-drawing-fallback);
+        --font-family-drawing-cinzel: 'Cinzel', var(--font-family-drawing-fallback);
         --font-family-generic-sans: sans-serif;
         --font-family-generic-serif: serif;
         --font-mono: ui-monospace, 'JetBrains Mono', sfmono-regular, sfmono, menlo, monaco, consolas, 'Liberation Mono', 'Courier New', monospace;
@@ -39,6 +50,7 @@
         --tracking-04em: 0.04em;
         --tracking-05em: 0.05em;
         --tracking-08em: 0.08em;
+        --tracking-018em: 0.18em;
         --tracking-015px: 0.15px;
         --tracking-03px: 0.3px;
         --tracking-035px: 0.35px;
@@ -51,7 +63,6 @@
         --font-size-055: 0.55rem;
         --font-size-056: 0.5625rem;
         --font-size-057: 0.575rem;
-        --font-size-059: 0.59rem;
         --font-size-060: 0.6rem;
         --font-size-062: 0.62rem;
         --font-size-063: 0.625rem;
@@ -69,7 +80,6 @@
         --font-size-082: 0.82rem;
         --font-size-083: 0.83rem;
         --font-size-085: 0.85rem;
-        --font-size-086: 0.86rem;
         --font-size-088: 0.875rem;
         --font-size-090: 0.9rem;
         --font-size-092: 0.92rem;
@@ -88,7 +98,6 @@
         --font-size-150: 1.5rem;
         --font-size-163: 1.625rem;
         --font-size-175: 1.75rem;
-        --font-size-188: 1.875rem;
         --font-size-190: 1.9rem;
         --font-size-200: 2rem;
         --font-size-225: 2.25rem;
@@ -97,7 +106,6 @@
         --font-size-micro-tight: var(--font-size-055);
         --font-size-micro-plus: var(--font-size-056);
         --font-size-micro-extended: var(--font-size-057);
-        --font-size-micro-fluid: var(--font-size-059);
         --font-size-compact-sm: var(--font-size-060);
         --font-size-compact: var(--font-size-063);
         --font-size-compact-plus: var(--font-size-065);
@@ -109,7 +117,6 @@
         --font-size-body-compact: var(--font-size-082);
         --font-size-body-balanced: var(--font-size-083);
         --font-size-body: var(--font-size-085);
-        --font-size-body-relaxed: var(--font-size-086);
         --font-size-body-md: var(--font-size-090);
         --font-size-body-lg: var(--font-size-094);
         --font-size-body-xl: var(--font-size-095);
@@ -122,18 +129,30 @@
         --font-size-sm: var(--font-size-088);
         --font-size-base: var(--font-size-100);
         --font-size-lg: var(--font-size-112);
-        --font-size-3xl: var(--font-size-188);
-        --font-size-4xl: var(--font-size-225);
         --font-size-zero: 0;
         --font-size-em-058: 0.58em;
         --font-size-em-070: 0.7em;
         --font-size-em-080: 0.8em;
         --font-size-em-085: 0.85em;
         --font-size-em-100: 1em;
-        --font-size-em-120: 1.2em;
         --font-size-relative-label: var(--font-size-em-070);
         --font-size-relative-body-sm: var(--font-size-em-085);
         --font-size-relative-base: var(--font-size-em-100);
-        --font-size-relative-lg: var(--font-size-em-120);
+    }
+
+    :root[data-interface-font='system-ui'] {
+        --font-sans: var(--font-family-interface-fallback);
+    }
+
+    :root[data-interface-font='atkinson-hyperlegible-next'] {
+        --font-sans: 'Atkinson Hyperlegible Next', var(--font-family-interface-fallback);
+    }
+
+    :root[data-interface-font='fraunces'] {
+        --font-sans: 'Fraunces', var(--font-family-interface-fallback);
+    }
+
+    :root[data-interface-font='jetbrains-mono'] {
+        --font-sans: 'JetBrains Mono', var(--font-family-interface-fallback);
     }
 }

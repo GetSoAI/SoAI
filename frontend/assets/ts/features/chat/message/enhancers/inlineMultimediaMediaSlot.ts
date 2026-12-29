@@ -1,6 +1,7 @@
 /* SoAI - Chat feature inline multimedia media slot [frontend/assets/ts/features/chat/message/enhancers/inlineMultimediaMediaSlot.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setPresenceHidden } from '@core/animations/presence/public.ts';
 import { dom } from '@core/dom/dom.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { setAriaBusy } from '@core/ui/controls/ariaBusy.ts';
@@ -35,18 +36,8 @@ const setInlineMediaSlotLoadState = (slot: HTMLElement, state: MediaLoadState): 
     const errorElement = candidateErrorElement !== null && isHTMLElementInOwnDocument(candidateErrorElement) ? candidateErrorElement : null;
     const previousErrorHidden = errorElement !== null ? errorElement.hidden : null;
     slot.dataset['mediaLoadState'] = state;
-    if (state === 'loading') {
-        setAriaBusy(slot, true);
-        if (errorElement !== null) {
-            errorElement.hidden = true;
-        }
-        const nextErrorHidden = errorElement !== null ? errorElement.hidden : null;
-        return previousState !== state || previousAriaBusy !== slot.getAttribute('aria-busy') || previousErrorHidden !== nextErrorHidden;
-    }
-    setAriaBusy(slot, false);
-    if (errorElement !== null) {
-        errorElement.hidden = state !== 'error';
-    }
+    setAriaBusy(slot, state === 'loading');
+    if (errorElement !== null) setPresenceHidden(errorElement, state !== 'error', { visualOnly: true });
     const nextErrorHidden = errorElement !== null ? errorElement.hidden : null;
     return previousState !== state || previousAriaBusy !== slot.getAttribute('aria-busy') || previousErrorHidden !== nextErrorHidden;
 };
@@ -139,6 +130,9 @@ const createMediaSlot = <TMedia extends HTMLElement>(doc: Document, media: TMedi
     const error = doc.createElement('div');
     error.className = 'chat-inline-media-card__media-error';
     error.textContent = options.errorMessage;
+    error.setAttribute('data-presence', '');
+    error.setAttribute('data-presence-atomic', '');
+    error.setAttribute('data-presence-visual-only', '');
     error.hidden = true;
 
     slot.appendChild(spinner);

@@ -9,17 +9,34 @@ import { drawCrosshair, drawLegend } from '@features/charts/rendering/overlays.t
 import { drawHistoryPreview } from '@features/charts/rendering/preview/historyPreview.ts';
 import { drawChartData } from '@features/charts/rendering/series/service.ts';
 import { renderChartDataState } from '@features/charts/rendering/stateRenderer.ts';
+import { getChartCornerRadii } from '@features/charts/rendering/primitives.ts';
 
-const renderStaticLayer = (scene: ChartRenderingScene): void => {
+interface StaticLayerFrame {
+    signature: string;
+    context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+    targetContext: CanvasRenderingContext2D | null;
+}
+
+const staticFrames = new WeakMap<ChartRenderingScene, StaticLayerFrame>();
+
+const renderStaticLayer = (scene: ChartRenderingScene, reuseUnchanged = false): void => {
     const { width, height } = scene.geometry.getCanvasSize();
     if (!width || !height) return;
 
     const context = scene.surface.offscreenContext || scene.surface.contexts['static'];
     if (!context) return;
     const usingOffscreen = context === scene.surface.offscreenContext && scene.surface.offscreenCanvas;
-    context.clearRect(0, 0, width, height);
-
+    const targetContext = scene.surface.contexts.static;
     const baseBg = scene.buffers.resolveCanvasBaseBackground() ?? scene.surface.canvasBaseBackground;
+    const dims = scene.geometry.getChartDimensions();
+    const geometry = scene.geometry.getRenderGeometry(dims);
+    const axis = computeAxisCache(scene, context, dims, geometry);
+    const element = scene.state.element;
+    const signature = JSON.stringify([width, height, dims, baseBg, resolvePlotBackground(scene), scene.geometry.getThemeStyles(), scene.state.chartOptions.colors, scene.geometry.getCssPixelSize?.(1) ?? 1, element ? getChartCornerRadii(element) : null, axis.xTicks.map((tick) => tick.x), axis.yTicks.map((tick) => tick.y)]);
+    const previous = staticFrames.get(scene);
+    if (reuseUnchanged && previous?.signature === signature && previous.context === context && previous.targetContext === targetContext) return;
+    staticFrames.delete(scene);
+    context.clearRect(0, 0, width, height);
     if (baseBg) {
         context.save();
         context.fillStyle = baseBg;
@@ -27,18 +44,14 @@ const renderStaticLayer = (scene: ChartRenderingScene): void => {
         context.restore();
     }
 
-    const dims = scene.geometry.getChartDimensions();
-    const geometry = scene.geometry.getRenderGeometry(dims);
     if (dims.chartWidth > 0 && dims.chartHeight > 0) {
         context.save();
         const area = clipToPlotArea(scene, context, dims);
         context.fillStyle = resolvePlotBackground(scene);
         context.fillRect(area.x, area.y, area.width, area.height);
-        computeAxisCache(scene, context, dims, geometry);
         drawGrid(scene, context, dims, geometry);
         context.restore();
     } else {
-        computeAxisCache(scene, context, dims, geometry);
         drawGrid(scene, context, dims, geometry);
     }
 
@@ -47,6 +60,7 @@ const renderStaticLayer = (scene: ChartRenderingScene): void => {
         targetContext.clearRect(0, 0, width, height);
         targetContext.drawImage(scene.surface.offscreenCanvas, 0, 0, width, height);
     }
+    staticFrames.set(scene, { signature, context, targetContext });
 };
 
 const renderDataLayer = (scene: ChartRenderingScene): void => {

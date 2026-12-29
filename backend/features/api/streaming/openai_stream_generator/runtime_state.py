@@ -30,7 +30,11 @@ class OpenAIStreamRuntimeState:
     stream_object: str | None
     quota_completion_token_budget: StreamingTokenBudgetTracker | None
     collect_tool_calls: bool
-    tool_call_ids_by_index: dict[int, str] = field(default_factory=dict[int, str])
-    tool_call_ids_by_ordinal: dict[int, str] = field(default_factory=dict[int, str])
+    tool_call_ids_by_index: dict[tuple[int, int], str] = field(
+        default_factory=dict[tuple[int, int], str]
+    )
+    tool_call_ids_by_ordinal: dict[tuple[int, int], tuple[int, str]] = field(
+        default_factory=dict[tuple[int, int], tuple[int, str]]
+    )
     withheld_provider_usage: JSONDict | None = None
     public_usage_projection: OpenAIPublicUsageProjection | None = None

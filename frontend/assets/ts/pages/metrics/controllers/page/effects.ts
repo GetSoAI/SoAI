@@ -8,7 +8,7 @@ import { METRIC_TYPE_OPTIONS } from '@pages/metrics/contracts/metricsPageConstan
 import type { MetricsPageActionsHost, MetricsPageEffectsHost } from '@pages/metrics/controllers/page/contracts.ts';
 import { resetMetricsData, updateMetricsMainChart } from '@pages/metrics/controllers/page/metricsUpdateProcessing.ts';
 import { persistMetricsPageControls } from '@pages/metrics/controllers/page/metricsPageControlsController.ts';
-import { getMetricsMetricScaleBounds, isMetricsCandlestickActive, recalculateMetricsHistoryPointBudget, updateMetricsChartConfiguration } from '@pages/metrics/controllers/page/state.ts';
+import { getMetricsMetricScaleBounds, isMetricsCandlestickActive, updateMetricsChartConfiguration } from '@pages/metrics/controllers/page/state.ts';
 import { requireMetricsUi } from '@pages/metrics/dom.ts';
 import { applyFrontendTelemetrySort } from '@pages/metrics/widgets/events.ts';
 import { updateDistributionChart } from '@pages/metrics/widgets/effects.ts';
@@ -68,7 +68,6 @@ const setupMetricsPage = async (host: MetricsPageEffectsHost): Promise<void> => 
                     return;
                 }
                 resetMetricsData(host);
-                recalculateMetricsHistoryPointBudget(host);
                 host.owners.pageLifecycle.runDetached('metrics:chartTypeChanged', async () => {
                     await syncMetricsChartControls(host, { candles: true, range: false });
                     await reloadMetricsChartData(host);
@@ -98,7 +97,6 @@ const setupMetricsPage = async (host: MetricsPageEffectsHost): Promise<void> => 
                 host.state.timeRange = next;
                 resetMetricsData(host);
                 persistMetricsPageControls(host.state);
-                recalculateMetricsHistoryPointBudget(host);
                 host.owners.pageLifecycle.runDetached('metrics:timeRangeChanged', async () => {
                     await syncMetricsChartControls(host, { candles: true, range: false });
                     await reloadMetricsChartData(host);
@@ -117,7 +115,6 @@ const setupMetricsPage = async (host: MetricsPageEffectsHost): Promise<void> => 
                     return;
                 }
                 host.history.dispose();
-                recalculateMetricsHistoryPointBudget(host);
                 host.owners.pageLifecycle.runDetached('metrics:candleIntervalChanged', async () => {
                     await reloadMetricsChartData(host);
                 });
@@ -190,7 +187,6 @@ const syncMetricsChartControls = async (host: MetricsPageEffectsHost, { range = 
             onSelection: (selection) => {
                 host.state.timeRange = selection.selected;
                 host.state.availableTimeRanges = selection.options;
-                recalculateMetricsHistoryPointBudget(host);
             },
             isCurrent
         });
@@ -248,7 +244,6 @@ const initializeMetricsMainChart = async (host: MetricsPageEffectsHost, signal: 
     host.state.mainChart = chart;
     chart.settings.update({ maxDataPoints, scaleBounds: getMetricsMetricScaleBounds(host.state.currentMetricType) });
     updateMetricsChartConfiguration(host);
-    recalculateMetricsHistoryPointBudget(host);
     updateMetricsMainChart(host, { resetView: true });
     updateDistributionChart(host);
 };

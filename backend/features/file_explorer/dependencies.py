@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from core.concurrency.bounded_blocking import BoundedBlockingPool
 from core.concurrency.path_tree_lock import AsyncPathTreeLock
 from core.config.protocols import ConfigProtocol
 from core.di.validation import require_dependencies
@@ -38,6 +39,9 @@ class FileExplorerManagerDependencies:
     storage_manager: StorageManagerProtocol
     secure_ops: SecureFileOpsProtocol
     mutation_locks: AsyncPathTreeLock
+    protected_paths: tuple[str, ...]
+    allow_symlinks: bool
+    file_content_pool: BoundedBlockingPool
 
     def __post_init__(self) -> None:
         require_dependencies(
@@ -48,12 +52,16 @@ class FileExplorerManagerDependencies:
             mutation_locks=self.mutation_locks,
             secure_ops=self.secure_ops,
             storage_manager=self.storage_manager,
+            protected_paths=self.protected_paths,
+            allow_symlinks=self.allow_symlinks,
+            file_content_pool=self.file_content_pool,
         )
 
 
 @dataclass(frozen=True, slots=True)
 class FileExplorerBatchServiceDependencies:
     core: FileExplorerCoreProtocol
+    pool: BoundedBlockingPool | None = None
 
     def __post_init__(self) -> None:
         require_dependencies(
@@ -84,13 +92,14 @@ class FileExplorerTaskLauncherDependencies:
 @dataclass(frozen=True, slots=True)
 class FileExplorerHashWorkerDependencies:
     task_registry: TaskRegistryProtocol
-    allow_symlinks: bool
+    core: FileExplorerCoreProtocol
+    pool: BoundedBlockingPool | None = None
 
     def __post_init__(self) -> None:
         require_dependencies(
             owner="FileExplorerHashWorkerDependencies",
-            allow_symlinks=self.allow_symlinks,
             task_registry=self.task_registry,
+            core=self.core,
         )
 
 
@@ -98,12 +107,10 @@ class FileExplorerHashWorkerDependencies:
 class FileExplorerDeleteBatchWorkerDependencies:
     task_registry: TaskRegistryProtocol
     core: FileExplorerCoreProtocol
-    allow_symlinks: bool
 
     def __post_init__(self) -> None:
         require_dependencies(
             owner="FileExplorerDeleteBatchWorkerDependencies",
-            allow_symlinks=self.allow_symlinks,
             core=self.core,
             task_registry=self.task_registry,
         )
@@ -113,12 +120,11 @@ class FileExplorerDeleteBatchWorkerDependencies:
 class FileExplorerTransferBatchWorkerDependencies:
     task_registry: TaskRegistryProtocol
     core: FileExplorerCoreProtocol
-    allow_symlinks: bool
+    pool: BoundedBlockingPool | None = None
 
     def __post_init__(self) -> None:
         require_dependencies(
             owner="FileExplorerTransferBatchWorkerDependencies",
-            allow_symlinks=self.allow_symlinks,
             core=self.core,
             task_registry=self.task_registry,
         )

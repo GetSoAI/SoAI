@@ -1,11 +1,12 @@
 /* SoAI - Chat page initializers contracts [frontend/assets/ts/pages/chat/controllers/chatpage/construction/initializers/contracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { PageStreamingOwnerHost } from '@core/routing/pages/basepagestreams/PageStreaming.ts';
 import type { DOMTarget, SetHTMLOptions } from '@core/dom/dom.ts';
 import type { ModuleLogger } from '@core/moduleContext.ts';
 import type { SanitizerApi } from '@core/pagecontext/public.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
-import type { ChatMessageManagerDependencies, ChatPageApi, ChatStreamingControllerDependencies, ToolImageHydrationCoordinator } from '@features/chat/public.ts';
+import type { ChatPageApi, ToolImageHydrationCoordinator } from '@features/chat/public.ts';
 import type { ChatComposerSurfaceRuntimeOwner } from '@pages/chat/controllers/chatpage/runtime/ChatComposerSurfaceRuntime.ts';
 import type { ChatConfigurationRuntimeOwner } from '@pages/chat/controllers/chatpage/runtime/ChatConfigurationRuntime.ts';
 import type { ChatConversationRuntimeOwner } from '@pages/chat/controllers/chatpage/runtime/ChatConversationRuntime.ts';
@@ -64,6 +65,7 @@ interface ChatControllerInitializationContext {
         services: PageServicesOwnerHost['services'];
         pageLifecycle: PageLifecycleOwnerHost['pageLifecycle'];
         pageResources: PageResourcesOwnerHost['pageResources'];
+        streaming: PageStreamingOwnerHost['streaming'];
         feedback: PageFeedbackOwnerHost['feedback'];
         pageDom: PageDomOwnerHost['pageDom'];
         pageElements: PageUiOwnerHost['pageElements'];
@@ -82,5 +84,4 @@ interface ChatControllerInitializationContext {
     pageId: string;
 }
 
-export type { ChatControllerInitializationContext, ChatStreamingControllerDependencies, ChatMessageManagerDependencies, Logger };
-export type { ChatPreferencesManager, ConversationSettingsHost } from '@features/chat/public.ts';
+export type { ChatControllerInitializationContext, Logger };

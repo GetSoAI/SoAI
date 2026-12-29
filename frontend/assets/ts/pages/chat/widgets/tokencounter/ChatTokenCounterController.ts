@@ -1,11 +1,13 @@
 /* SoAI - Chat page token counter controller [frontend/assets/ts/pages/chat/widgets/tokencounter/ChatTokenCounterController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { SelectionStorage } from '@core/storage/storedCycle.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import type { WebSocketEventBatchSubscribe } from '@core/realtime/websocketBatchSubscription.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
+import { resolveContextBudgetErrorMessage } from '@features/chat/public.ts';
 import { normalizeTokenCounterId, shouldRequestTokenCountForConversationEvent } from '@pages/chat/widgets/tokencounter/guards.ts';
 import type { ChatTokenCountErrorEvent, ChatTokenCountResultEvent, ConversationBoundEvent } from '@core/realtime/eventcontracts/chatControlContracts.ts';
 import type { ConversationUpdatedEvent } from '@core/realtime/eventcontracts/conversationContracts.ts';
@@ -28,12 +30,13 @@ class ChatTokenCounterController {
     readonly #usageTracker = new TokenCounterUsageRateTracker();
     readonly #requestCoordinator: TokenCounterRequestCoordinator;
     readonly #streamController: TokenCounterStreamController;
-    readonly #sessionState = new TokenCounterSessionStateManager();
+    readonly #sessionState: TokenCounterSessionStateManager;
     readonly #subscriptions = new ResourceTracker();
     readonly #eventSubscribe: WebSocketEventBatchSubscribe | undefined;
     #initialized: boolean = false;
 
-    constructor(options: { getSteeringTargetInputId: () => string | null; host: TokenCounterHost; ws: TokenCounterWebSocket; eventSubscribe?: WebSocketEventBatchSubscribe }) {
+    constructor(options: { storage?: SelectionStorage; getSteeringTargetInputId: () => string | null; host: TokenCounterHost; ws: TokenCounterWebSocket; eventSubscribe?: WebSocketEventBatchSubscribe }) {
+        this.#sessionState = new TokenCounterSessionStateManager(options.storage);
         this.#host = options.host;
         this.#getSteeringTargetInputId = options.getSteeringTargetInputId;
         this.#requestCoordinator = new TokenCounterRequestCoordinator({ getSteeringTargetInputId: options.getSteeringTargetInputId, host: options.host, ws: options.ws, usageTracker: this.#usageTracker });
@@ -131,7 +134,7 @@ class ChatTokenCounterController {
         this.#sessionState.reset();
     }
 
-    #resetTokenCounterState(options: { resetActiveRequestId?: boolean; resetNotificationSuppression?: boolean; resetPendingPersistence?: boolean; clearUsage?: boolean; preserveActiveStream?: boolean } = {}): void {
+    #resetTokenCounterState(options: { resetActiveRequestId?: boolean; resetNotificationSuppression?: boolean; resetCompactionWarningSuppression?: boolean; resetPendingPersistence?: boolean; clearUsage?: boolean; preserveActiveStream?: boolean } = {}): void {
         if (options.resetActiveRequestId !== false) {
             this.#requestCoordinator.resetActiveRequestId();
         }
@@ -143,7 +146,10 @@ class ChatTokenCounterController {
         if (options.clearUsage === true && !preserveActiveStream) {
             this.#usageTracker.clearUsage();
         }
-        this.#sessionState.reset(options);
+        this.#sessionState.reset({
+            ...options,
+            resetCompactionWarningSuppression: options.resetCompactionWarningSuppression ?? options.resetNotificationSuppression !== false
+        });
     }
 
     syncEnabledState(): void {
@@ -216,8 +222,9 @@ class ChatTokenCounterController {
         this.#requestIfEnabledAndActive('draftAttachmentsChanged');
     }
 
-    noteRequestParametersChanged(): void {
-        this.#resetTokenCounterState({ resetNotificationSuppression: false, preserveActiveStream: true });
+    noteRequestParametersChanged(reason?: 'modelRuntimeChanged'): void {
+        this.#resetTokenCounterState({ resetNotificationSuppression: false, clearUsage: reason === 'modelRuntimeChanged', preserveActiveStream: true });
+        if (reason === 'modelRuntimeChanged' && this.#sessionState.isActive) this.#render('parametersChanged');
         this.#requestIfEnabledAndActive('parametersChanged');
     }
 
@@ -240,6 +247,22 @@ class ChatTokenCounterController {
             this.#sessionState.markNotificationShown();
             this.#host.feedback.show(message, 'warning', 5000);
         }
+    }
+
+    #showCompactionWarning(code: string | null): void {
+        if (code === null) {
+            this.#sessionState.clearCompactionWarningSuppression();
+            return;
+        }
+        if (this.#host.isPageTerminating() || this.#sessionState.compactionWarningSuppressed) {
+            return;
+        }
+        const message = resolveContextBudgetErrorMessage(code, null);
+        if (message === null) {
+            return;
+        }
+        this.#sessionState.markCompactionWarningShown();
+        this.#host.feedback.show(message, 'warning', 5000);
     }
 
     #render(_reason: string): void {
@@ -296,6 +319,7 @@ class ChatTokenCounterController {
             return;
         }
         this.#sessionState.clearNotificationSuppression();
+        this.#showCompactionWarning(event.compactionWarning);
         this.#render('tokenCountResult');
     }
 

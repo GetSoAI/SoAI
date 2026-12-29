@@ -61,14 +61,13 @@ const focusAskUserPrompt = (preview: Element | null): void => {
     if (!(preview instanceof HTMLElement)) {
         return;
     }
-    const input = dom.resolve(ASK_USER_TEXT_INPUT_SELECTOR, preview);
-    if (input instanceof HTMLInputElement && !input.disabled) {
-        input.focus({ preventScroll: true });
+    const question = dom.resolve(ASK_USER_QUESTION_SELECTOR, preview);
+    if (!(question instanceof HTMLElement)) {
         return;
     }
-    const option = dom.resolve(ASK_USER_PREDEFINED_OPTION_SELECTOR, preview);
-    if (option instanceof HTMLButtonElement && !option.disabled) {
-        option.focus({ preventScroll: true });
+    const target = question.getAttribute('data-answer-mode') === 'options' ? getAskUserPredefinedOptionButtons(question)[0] : optionalAskUserTextInput(question);
+    if (target && !target.disabled) {
+        target.focus({ preventScroll: true });
     }
 };
 

@@ -9,6 +9,9 @@ import aiosqlite
 
 from core.errors.exceptions import StateError
 from database.core.query_execution import query_to_dicts
+from database.repositories.users.conversation_attachment_cleanup_eligibility import (
+    attachment_input_reclaimable_sql,
+)
 from database.repositories.users.conversation_attachment_draft_reference_sql import (
     attachment_not_referenced_by_draft_sql,
 )
@@ -66,16 +69,12 @@ async def list_unbound_attachment_cleanup_query(
         FROM webui_conversation_attachments a
         JOIN files_catalog f
           ON f.id = a.file_id AND f.user_id IS a.user_id AND f.api_key_id IS NULL
-        LEFT JOIN webui_conversation_inputs p
-          ON p.input_id = a.conversation_input_id
-         AND p.conv_id = a.conv_id
-         AND p.user_id = a.user_id
         WHERE (
             a.state = 'unused'
             OR (
                 a.state IN ('staged', 'queued')
                 AND a.expires_at_ms <= ?
-                AND (a.conversation_input_id IS NULL OR p.state != 'pending')
+                {attachment_input_reclaimable_sql("a")}
                 {attachment_not_referenced_by_draft_sql("a")}
             )
         )
@@ -111,6 +110,10 @@ async def list_pending_parse_attachments_query(
           ON f.id = a.file_id AND f.user_id IS a.user_id AND f.api_key_id IS NULL
         WHERE a.state = 'staged'
           AND a.parse_state = 'pending'
+          AND (
+            a.upload_origin IN ('legacy_composer', 'composer_picker', 'composer_camera')
+            OR (a.upload_origin IS NULL AND a.client_attachment_id NOT GLOB 'msg_*')
+          )
           {cursor_filter}
         ORDER BY a.created_at_ms ASC, a.id ASC
         LIMIT ?
@@ -145,15 +148,11 @@ async def list_reclaimable_knowledge_attachments_query(
         f"""
         SELECT k.*
         FROM webui_conversation_knowledge_attachments k
-        LEFT JOIN webui_conversation_inputs p
-          ON p.input_id = k.conversation_input_id
-         AND p.conv_id = k.conv_id
-         AND p.user_id = k.user_id
         WHERE (
             (
                 k.state IN ('draft', 'queued')
                 AND k.expires_at_ms <= ?
-                AND (k.conversation_input_id IS NULL OR p.state != 'pending')
+                {attachment_input_reclaimable_sql("k")}
             )
             OR (k.state = 'unused' AND k.expires_at_ms <= ?)
         )

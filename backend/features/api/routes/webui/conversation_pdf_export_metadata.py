@@ -7,6 +7,7 @@ import string
 from dataclasses import dataclass
 
 from core.errors.exceptions import ValidationError
+from core.people_chat.identity import PeopleSession
 from core.validation.epoch import require_unix_epoch_ms
 from core.validation.integers import coerce_exact_int_or_none
 
@@ -31,6 +32,8 @@ class ConversationPdfExportMetadata:
     expected_last_modified_at_ms: int
     footer_note_label: str
     footer_pages_label: str
+    people_snapshot: str | None = None
+    people_session: PeopleSession | None = None
 
 
 def _single_value(fields: dict[str, tuple[str, ...]], name: str) -> str:
@@ -113,6 +116,7 @@ def parse_conversation_pdf_export_metadata(
         ),
         expected_html_sha256=_optional_sha256_field(fields, "html_sha256"),
         expected_cover_sha256=_optional_sha256_field(fields, "cover_sha256"),
+        people_snapshot=_optional_field(fields, "people_snapshot", max_length=256),
         conversation_id=_field(fields, "conversation_id", max_length=120),
         expected_last_modified_at_ms=_parse_epoch_ms_field(
             fields,

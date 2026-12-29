@@ -5,7 +5,7 @@ import { isFiniteNumber } from '@core/typeGuards.ts';
 import type { Metrics } from '@features/metrics/metricsSnapshot.ts';
 
 const resolveMetricsCurrentTokenRateOrNull = (metrics: Metrics): number | null => {
-    const currentRate = metrics.tokenRates?.total?.effectiveRate;
+    const currentRate = metrics.tokenRates?.total?.deliveredRate5s;
     return isFiniteNumber(currentRate) && currentRate >= 0 ? currentRate : null;
 };
 

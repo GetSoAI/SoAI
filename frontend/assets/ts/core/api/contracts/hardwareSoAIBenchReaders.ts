@@ -3,7 +3,7 @@
 
 import { hasOwn, isBoolean, isFiniteNumber, isString } from '@core/typeGuards.ts';
 import { isJsonObject, type JsonObject } from '@core/types/jsonValues.ts';
-import { readRequiredBooleanValue, readRequiredTrimmedStringValue } from '@core/types/payloadValueReaders.ts';
+import { readNullableTrimmedStringValue, readRequiredBooleanValue, readRequiredTrimmedStringValue } from '@core/types/payloadValueReaders.ts';
 
 interface SoAIBenchClassification {
     scoreClassification: 'current' | 'legacy' | 'unsupported_legacy';
@@ -56,5 +56,22 @@ const readSoAIBenchOptionalStringList = (record: JsonObject, key: string, label:
     return value;
 };
 
-export { readSoAIBenchClassification, readSoAIBenchOptionalBoolean, readSoAIBenchOptionalNumber, readSoAIBenchOptionalString, readSoAIBenchOptionalStringList };
+const readSoAIBenchOptionalNonNullableBoolean = (record: JsonObject, key: string, label: string): boolean | undefined => {
+    if (!hasOwn(record, key)) return undefined;
+    return readRequiredBooleanValue(record[key], `${label}.${key}`);
+};
+
+const readSoAIBenchOptionalTimestamp = (record: JsonObject, key: string, label: string): number | null | undefined => {
+    const value = readSoAIBenchOptionalNumber(record, key, label);
+    if (value === undefined || value === null) return value;
+    if (!Number.isSafeInteger(value) || value <= 0) throw new TypeError(`${label}.${key} must be a positive epoch millisecond integer or null`);
+    return value;
+};
+
+const readSoAIBenchOptionalNullableText = (record: JsonObject, key: string, label: string): string | null | undefined => {
+    if (!hasOwn(record, key)) return undefined;
+    return readNullableTrimmedStringValue(record[key], `${label}.${key}`);
+};
+
+export { readSoAIBenchOptionalNullableText, readSoAIBenchClassification, readSoAIBenchOptionalBoolean, readSoAIBenchOptionalNumber, readSoAIBenchOptionalString, readSoAIBenchOptionalStringList, readSoAIBenchOptionalNonNullableBoolean, readSoAIBenchOptionalTimestamp };
 export type { SoAIBenchClassification };

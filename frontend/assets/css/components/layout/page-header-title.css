@@ -3,6 +3,7 @@
 
 @layer components {
     .page-header-title-section {
+        --page-title-trim: trim-start;
         display: flex;
         align-items: flex-start;
         gap: var(--space-4);
@@ -10,33 +11,39 @@
     }
 
     .page-header-title-section .page-header-icon {
-        width: 40px;
-        height: 40px;
-        flex-shrink: 0;
         display: none;
-        align-items: center;
-        justify-content: center;
-        border-radius: var(--border-radius);
-        background: var(--glass-surface-light);
     }
 
     .page-header-title {
-        font-size: var(--font-size-163);
+        font-size: var(--page-title-font-size);
         font-weight: var(--page-title-font-weight);
         color: var(--text-primary);
         margin: var(--page-title-margin);
-        line-height: 1.25;
+        line-height: var(--page-title-line-height);
         min-width: 0;
         transition: font-size var(--transition-fast);
+    }
+
+    :is(.page-header-title, .page-header-title-segment--leading, .page-header-title-ellipsis, .page-header-title-segment--trailing) {
+        text-box-trim: var(--page-title-trim);
+        text-box-edge: cap alphabetic;
     }
 
     .page-header-copy {
         min-width: 0;
     }
 
+    .page-header:has(.page-actions--dropdown) .page-header-title {
+        overflow-wrap: anywhere;
+    }
+
+    .page-header-copy > :is(.page-header-description, .page-header-stats-summary) {
+        margin-block-start: calc(var(--space-05) + var(--space-025));
+    }
+
     .page-header-title[data-page-header-title-middle-ellipsis='true'] {
         display: inline-grid;
-        grid-template-columns: minmax(0, 1fr) auto auto;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, auto);
         column-gap: 0.08em;
         align-items: baseline;
         min-width: 0;
@@ -45,25 +52,35 @@
 
     .page-header-title-segment--leading {
         min-width: 0;
-        overflow: hidden;
+        overflow-x: clip;
+        overflow-y: visible;
         white-space: nowrap;
     }
 
-    .page-header-title-ellipsis,
+    .page-header-title-ellipsis {
+        display: block;
+        white-space: nowrap;
+    }
+
     .page-header-title-segment--trailing {
-        display: inline-block;
+        display: block;
+        text-align: end;
+        min-width: 0;
+        overflow-x: clip;
+        overflow-y: visible;
         white-space: nowrap;
     }
 
-    .page-header.page-header--tight-actions .page-header-title {
-        font-size: var(--font-size-150);
+    .page-header.page-header--tight-actions {
+        --page-title-font-size: var(--font-size-100);
     }
 
-    .page-header.page-header--tight-actions-strong .page-header-title {
-        font-size: var(--font-size-137);
+    .page-header.page-header--tight-actions-strong {
+        --page-title-font-size: var(--font-size-sm);
     }
     .page-header-description {
-        font-size: var(--font-size-sm);
+        overflow-wrap: anywhere;
+        font-size: var(--page-description-font-size);
         font-weight: var(--page-title-font-weight);
         color: var(--text-secondary);
         margin: 0;
@@ -80,22 +97,37 @@
         }
     }
 
-    @container ui-viewport (width <= 768px) {
+    @container ui-viewport (width <= 1024px) {
         .page-header-title-section {
+            flex: 1 1 0;
             gap: var(--space-2);
-            align-items: center;
+        }
+        .page-header-title-section:has(> .page-header-icon) {
+            --page-title-trim: trim-both;
+            display: grid;
+            grid-template-columns: auto minmax(0, 1fr);
+            grid-template-rows: auto auto;
+            align-items: start;
+            row-gap: 0;
+        }
+        .page-header-title-section:has(> .page-header-icon) .page-header-copy {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-rows: subgrid;
+            grid-column: 2;
+            grid-row: 1 / span 2;
+        }
+        .page-header-title-section:has(> .page-header-icon) .page-header-title {
+            align-self: center;
         }
         .page-header-title-section .page-header-icon {
-            width: 1.25rem;
-            height: 1.25rem;
-            background: none;
-            border: none;
-            border-radius: 0;
-            padding: 0;
+            width: var(--page-title-icon-size);
+            height: var(--page-title-icon-size);
+            grid-column: 1;
+            grid-row: 1;
+            align-self: center;
             display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            flex-shrink: 0;
+            color: var(--text-primary);
         }
         .page-header-title-section .page-header-icon :is(svg, .ui-icon, .sidebar-icon, span) {
             width: 100%;

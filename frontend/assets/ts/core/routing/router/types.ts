@@ -36,7 +36,7 @@ interface NavigationRequest {
 
 interface NavigationRouterHost {
     parseRoute: (route: string) => { route: RouteEntry; parameters: RouteParameters } | null;
-    getDefaultRoute: () => string;
+    getDefaultRoute: (signal?: AbortSignal) => string | Promise<string>;
 }
 
 interface NavigationContext {
@@ -162,7 +162,7 @@ export interface PageRouting {
     getQueryParameters(): RouteParameters;
     replaceCurrentRoute(target: string | NavigationTarget): void;
     parseRoute(path: string): { route: RouteEntry; parameters: RouteParameters } | null;
-    getDefaultRoute(): string;
+    getDefaultRoute(signal?: AbortSignal): string | Promise<string>;
 }
 
 interface NavigationResultContinue {
@@ -186,6 +186,7 @@ type NavigationResultType = NavigationResultContinue | NavigationResultBlocked |
 
 interface NavigationProtectionApproval {
     isCurrent(): boolean;
+    isExtended?(): boolean;
 }
 
 export type { NavigationResultContinue, NavigationResultBlocked, NavigationResultRedirect, NavigationResultType, NavigationProtectionApproval };

@@ -12,11 +12,11 @@ from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.serialization.json import serialize_json_compact_stable_strict
 from core.timing.epoch import epoch_ms
-from core.validation.integers import is_strict_int
-from features.agent.runtime.stale_turn_tool_call_finalization import (
+from core.tool_calls.status_values import (
     resolve_terminal_root_tool_call_error_message,
     resolve_terminal_root_tool_call_status,
 )
+from core.validation.integers import is_strict_int
 from features.agent.subagents.parent_tool_call_persistence import (
     build_terminal_tool_result,
     resolve_parent_tool_call_error_message,
@@ -207,6 +207,21 @@ async def _repair_active_tool_calls_for_terminal_root_turns(
                 )
 
 
+async def _repair_background_children_of_terminal_subagents(
+    *,
+    database_agent_turn_process_boundary: DatabaseAgentTurnProcessBoundaryProtocol,
+    database_tool_calls: DatabaseToolCallsProtocol,
+    logger: LoggerProtocol,
+    failures: list[SoAIError] | None,
+    limit: int,
+) -> None:
+    _ = database_agent_turn_process_boundary, logger, failures
+    await database_tool_calls.fail_running_subagent_background_children(
+        completed_at_ms=epoch_ms(),
+        limit=limit,
+    )
+
+
 async def repair_active_tool_calls_for_terminal_turns(
     *,
     database_agent_turn_process_boundary: DatabaseAgentTurnProcessBoundaryProtocol,
@@ -218,6 +233,7 @@ async def repair_active_tool_calls_for_terminal_turns(
     for group_name, repair in (
         ("Subagent Parent Tool Calls", _repair_active_parent_tool_calls_for_terminal_subagents),
         ("Root Turn Tool Calls", _repair_active_tool_calls_for_terminal_root_turns),
+        ("Subagent Background Children", _repair_background_children_of_terminal_subagents),
     ):
         try:
             await repair(

@@ -25,9 +25,7 @@ from features.api.openai.openai_error_responses import (
     build_openai_error_json_response_for_soai_payload,
     build_openai_error_json_response_for_status,
 )
-from features.api.routes.openai.chat.chat_ops import (
-    resolve_non_streaming_timeout_from_request_json,
-)
+from features.api.routes.openai.chat.chat_ops import resolve_non_streaming_timeout_from_request_json
 from features.api.routes.openai.chat.inference_payload import (
     handle_inference_payload_response,
 )

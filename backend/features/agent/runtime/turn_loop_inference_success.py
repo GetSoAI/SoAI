@@ -10,10 +10,10 @@ from features.agent.runtime.openai_payload import replace_assistant_content_visi
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from core.types.json import JSONDict
-    from features.api.runtime.preview_contract_output_validation import (
+    from core.preview_contract.preview_contract import (
         PreviewContractOutputValidationResult,
     )
+    from core.types.json import JSONDict
 
 __all__ = ("resolve_preview_validated_assistant_text",)
 

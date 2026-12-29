@@ -1,0 +1,129 @@
+/* SoAI - Shared analog clock styles [frontend/assets/css/components/feedback/analog-clock.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    .ui-analog-clock-face {
+        --ui-analog-clock-accent: var(--accent-primary);
+        --surface-lighting-highlight: var(--color-white);
+        --surface-lighting-shadow: var(--color-black);
+        align-self: start;
+        position: relative;
+        inline-size: 100%;
+        aspect-ratio: 1;
+        user-select: none;
+        border: var(--border-width-1) solid color-mix(in srgb, var(--surface-aluminium-shade) 30%, var(--color-black));
+        border-radius: var(--border-round);
+        background: linear-gradient(135deg, color-mix(in srgb, var(--surface-aluminium-shade) 50%, var(--color-black)), color-mix(in srgb, var(--surface-aluminium-body) 82%, var(--color-black)) 18%, color-mix(in srgb, var(--surface-aluminium-shade) 58%, var(--color-black)) 46%, color-mix(in srgb, var(--surface-aluminium-shade) 38%, var(--color-black)) 72%, color-mix(in srgb, var(--surface-aluminium-body) 72%, var(--color-black)));
+        box-shadow:
+            inset 0 var(--border-width-1) 0 color-mix(in srgb, var(--color-white) 70%, transparent),
+            inset 0 calc(-1 * var(--border-width-1)) var(--border-width-1) color-mix(in srgb, var(--color-black) 30%, transparent);
+    }
+
+    .ui-analog-clock-face::before {
+        content: '';
+        position: absolute;
+        inset: 1.875%;
+        border-radius: inherit;
+        background: linear-gradient(color-mix(in srgb, var(--color-black) 34%, transparent), color-mix(in srgb, var(--color-black) 34%, transparent)), var(--surface-brushed-aluminium);
+        box-shadow:
+            0 0 0 var(--border-width-1) color-mix(in srgb, var(--color-black) 22%, transparent),
+            inset 0 var(--border-width-1) 0 color-mix(in srgb, var(--color-white) 60%, transparent);
+    }
+
+    .ui-analog-clock-inset {
+        position: absolute;
+        inset: 5.9167%;
+        border: var(--border-width-1) solid var(--border-clock-lip);
+        border-radius: inherit;
+        background-color: var(--surface-analog-clock-face);
+        background-image: var(--surface-inset-background);
+        box-shadow:
+            var(--recessed-surface-shadow),
+            0 0 0 var(--border-width-150) color-mix(in srgb, var(--color-black) 55%, transparent),
+            0 var(--border-width-150) 0 var(--border-width-2) color-mix(in srgb, var(--color-white) 65%, transparent),
+            0 calc(-1 * var(--border-width-1)) 0 var(--border-width-2) color-mix(in srgb, var(--color-black) 18%, transparent);
+    }
+
+    .ui-analog-clock-face::after {
+        content: '';
+        position: absolute;
+        inset: 5.9167%;
+        border-radius: inherit;
+        pointer-events: none;
+        background: radial-gradient(ellipse 72% 58% at 30% 14%, color-mix(in srgb, var(--color-white) 9%, transparent), color-mix(in srgb, var(--color-white) 3%, transparent) 45%, transparent 70%), radial-gradient(closest-side, transparent 90%, color-mix(in srgb, var(--color-black) 10%, transparent));
+        box-shadow: inset var(--border-width-1) var(--border-width-150) 0 color-mix(in srgb, var(--color-white) 22%, transparent);
+    }
+
+    .ui-analog-clock-dial {
+        position: absolute;
+        inset: 0;
+        inline-size: 100%;
+        block-size: 100%;
+        pointer-events: none;
+        font-family: var(--font-family-sans);
+        fill: var(--text-analog-clock);
+    }
+
+    :is(.ui-analog-clock-labels, .ui-analog-clock-brand) {
+        text-anchor: middle;
+        dominant-baseline: central;
+    }
+
+    .ui-analog-clock-labels {
+        font-size: var(--font-size-clock-label);
+        font-weight: 500;
+    }
+
+    .ui-analog-clock-brand {
+        font-size: var(--font-size-clock-brand);
+        font-weight: 500;
+        opacity: 0.7;
+    }
+
+    .ui-analog-clock-indices {
+        fill: var(--text-analog-clock);
+        stroke: var(--text-analog-clock);
+        mask-image: var(--surface-clock-index-mask);
+    }
+
+    .ui-analog-clock-tick {
+        stroke-width: 0.8;
+        opacity: 0.55;
+    }
+
+    .ui-analog-clock-hands {
+        filter: drop-shadow(var(--shadow-clock-hands));
+    }
+
+    .ui-analog-clock-hand-ridge {
+        fill: none;
+        stroke: color-mix(in srgb, var(--text-analog-clock) 76%, var(--color-white));
+        stroke-width: 0.65;
+        stroke-linecap: round;
+    }
+
+    .ui-analog-clock-hand-second {
+        fill: var(--ui-analog-clock-accent);
+        stroke: var(--ui-analog-clock-accent);
+        stroke-width: 1;
+    }
+
+    .ui-analog-clock-signal {
+        stroke: color-mix(in srgb, var(--ui-analog-clock-accent) 65%, var(--color-black));
+        stroke-width: 0.4;
+    }
+
+    .ui-analog-clock-signal-highlight {
+        fill: color-mix(in srgb, var(--ui-analog-clock-accent) 58%, var(--color-white));
+        stroke: none;
+    }
+
+    .ui-analog-clock-cap {
+        stroke: var(--surface-analog-clock-face);
+        stroke-width: 1.2;
+    }
+
+    .ui-analog-clock-pin {
+        fill: var(--ui-analog-clock-accent);
+    }
+}

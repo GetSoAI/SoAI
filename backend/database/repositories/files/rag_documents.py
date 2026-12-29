@@ -117,6 +117,7 @@ def sync_create_rag_document_with_knowledge_item(
     knowledge_attachment_id: str,
     item_index: int,
     operation_type: str,
+    notification_max_per_user: int = 1000,
 ) -> tuple[RAGDocumentRecord, JSONDict]:
     record = sync_create_rag_document(
         conn,
@@ -151,6 +152,7 @@ def sync_create_rag_document_with_knowledge_item(
         operation_type,
         None,
         epoch_ms(),
+        notification_max_per_user,
     )
     _require_knowledge_item_created(
         conn,

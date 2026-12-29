@@ -28,6 +28,9 @@ from database.repositories.files.rag_maintenance_locks import (
     sync_release_rag_maintenance_lock,
     sync_renew_rag_maintenance_lock,
 )
+from database.repositories.users.notifications_value_validation import (
+    read_max_notifications_per_user,
+)
 
 __all__ = (
     "acquire_rag_job_lease",
@@ -50,6 +53,7 @@ async def update_rag_document_status_for_job(
     return await self.core.writer.queue_write_operation(
         sync_update_rag_document_status_for_job,
         request,
+        read_max_notifications_per_user(self.config),
     )
 
 

@@ -3,7 +3,7 @@
 
 import { inlineDelta } from '@core/layout/direction.ts';
 import { resolveMaxCssTransitionTotalMs } from '@core/animations/parseMaxCssDurationMs.ts';
-import { createAbortError, runWithAbortSignalScope, throwIfAborted } from '@core/errors/abort.ts';
+import { createAbortError, raceWithAbortSignal, runWithAbortSignalScope, throwIfAborted } from '@core/errors/abort.ts';
 import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
 import { withAbortableTimeout } from '@core/primitives/withAbortableTimeout.ts';
 import { computeFitScale } from '@core/ui/modals/contentpreview/imageViewerGeometry.ts';
@@ -19,39 +19,20 @@ const loadContentPreviewImage = async (sourceUrl: string, title: string, documen
     image.draggable = false;
     await withAbortableTimeout(
         (timeoutSignal) =>
-            runWithAbortSignalScope(
-                [signal, timeoutSignal],
-                (loadSignal) =>
-                    new Promise<void>((resolve, reject) => {
-                        throwIfAborted(loadSignal);
-                        const cleanup = (): void => {
-                            image.removeEventListener('load', handleLoad);
-                            image.removeEventListener('error', handleError);
-                            loadSignal.removeEventListener('abort', handleAbort);
-                        };
-                        const handleLoad = (): void => {
-                            cleanup();
-                            if (image.naturalWidth > 0 && image.naturalHeight > 0) {
-                                resolve();
-                            } else {
-                                reject(new Error('Preview image has no displayable geometry'));
-                            }
-                        };
-                        const handleError = (): void => {
-                            cleanup();
-                            reject(new Error('Preview image failed to load'));
-                        };
-                        const handleAbort = (): void => {
-                            cleanup();
-                            image.removeAttribute('src');
-                            reject(createAbortError());
-                        };
-                        image.addEventListener('load', handleLoad);
-                        image.addEventListener('error', handleError);
-                        loadSignal.addEventListener('abort', handleAbort, { once: true });
-                        image.src = sourceUrl;
-                    })
-            ),
+            runWithAbortSignalScope([signal, timeoutSignal], async (loadSignal) => {
+                throwIfAborted(loadSignal);
+                image.src = sourceUrl;
+                try {
+                    await raceWithAbortSignal(image.decode(), loadSignal);
+                } catch (error) {
+                    if (loadSignal.aborted) {
+                        image.removeAttribute('src');
+                        throw error;
+                    }
+                    throw new Error('Preview image failed to load', { cause: error });
+                }
+                if (image.naturalWidth <= 0 || image.naturalHeight <= 0) throw new Error('Preview image has no displayable geometry');
+            }),
         { timeoutMs: 30000, timeoutMessage: 'Preview image load exceeded its deadline' }
     );
     return image;

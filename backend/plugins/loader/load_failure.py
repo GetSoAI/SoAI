@@ -7,7 +7,7 @@ import sys
 from typing import Never
 
 from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
-from core.errors.exception_logging import log_exception
+from core.errors.exception_logging import log_exception, resolve_failure_log_level
 from core.errors.exceptions import StateError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.events.completion_waiting import publication_completion_deadline
@@ -42,7 +42,8 @@ async def handle_plugin_load_failure(
         exception,
         message=f"Failed to load plugin '{plugin_name}'",
         operation=OPERATION_PLUGIN_LOADER_LOAD_PLUGIN,
-        details={"plugin": plugin_name},
+        details={"plugin_name": plugin_name},
+        level=resolve_failure_log_level(exception),
     )
     load_error_transition_failure: BaseException | None = None
     receipt = None

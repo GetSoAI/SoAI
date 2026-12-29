@@ -39,10 +39,24 @@ const mapPhysicalAttachmentResponse = (response: PhysicalAttachmentResponse): Ph
     downloadUrl: response.downloadUrl
 });
 
-const applyPhysicalAttachmentPayloadToChatAttachment = (attachment: ChatAttachment, conversationId: string, payload: PhysicalAttachmentPayload): boolean => {
+const physicalAttachmentUpdateDisposition = (attachment: ChatAttachment, conversationId: string | undefined, identity: Pick<ChatAttachment, 'clientAttachmentId' | 'attachmentId' | 'attachmentRevision'>): 'ignore' | 'equal' | 'advance' => {
+    if (conversationId === undefined || (attachment.conversationId !== undefined && attachment.conversationId !== conversationId) || (attachment.clientAttachmentId ?? attachment.id) !== identity.clientAttachmentId || identity.attachmentId === undefined || (attachment.attachmentId !== undefined && attachment.attachmentId !== identity.attachmentId) || !isNonNegativeInteger(identity.attachmentRevision)) return 'ignore';
     const currentRevision = attachment.attachmentRevision;
-    if (isNonNegativeInteger(currentRevision) && payload.attachmentRevision < currentRevision) {
-        return false;
+    if (isNonNegativeInteger(currentRevision) && identity.attachmentRevision < currentRevision) return 'ignore';
+    return identity.attachmentRevision === currentRevision ? 'equal' : 'advance';
+};
+
+const applyPhysicalAttachmentPayloadToChatAttachment = (attachment: ChatAttachment, conversationId: string, payload: PhysicalAttachmentPayload): boolean => {
+    const disposition = physicalAttachmentUpdateDisposition(attachment, conversationId, payload);
+    if (disposition === 'ignore') return false;
+    if (disposition === 'equal') {
+        const addPreview = attachment.previewUrl === undefined && payload.previewUrl !== null;
+        const addDownload = attachment.downloadUrl === undefined && payload.downloadUrl !== null;
+        const wasUnavailable = attachment.statusCheckUnavailable === true;
+        if (addPreview && payload.previewUrl !== null) attachment.previewUrl = payload.previewUrl;
+        if (addDownload && payload.downloadUrl !== null) attachment.downloadUrl = payload.downloadUrl;
+        attachment.statusCheckUnavailable = false;
+        return addPreview || addDownload || wasUnavailable;
     }
     attachment.conversationId = conversationId;
     attachment.clientAttachmentId = payload.clientAttachmentId;
@@ -64,14 +78,16 @@ const applyPhysicalAttachmentPayloadToChatAttachment = (attachment: ChatAttachme
     attachment.createdAtMs = payload.createdAtMs;
     attachment.updatedAtMs = payload.updatedAtMs;
     attachment.parseError = payload.parseError ?? '';
+    attachment.statusCheckUnavailable = false;
+    attachment.uploadAcceptanceUnconfirmed = false;
     if (payload.previewUrl !== null) {
         attachment.previewUrl = payload.previewUrl;
     }
     if (payload.downloadUrl !== null) {
         attachment.downloadUrl = payload.downloadUrl;
     }
-    attachment.parseStatus = payload.parseState === 'ready' ? 'ready' : payload.parseState === 'failed' ? 'error' : 'processing';
+    attachment.parseStatus = payload.state !== 'staged' || payload.parseState === 'failed' ? 'error' : payload.parseState === 'ready' ? 'ready' : 'processing';
     return true;
 };
 
-export { applyPhysicalAttachmentPayloadToChatAttachment, mapPhysicalAttachmentResponse };
+export { applyPhysicalAttachmentPayloadToChatAttachment, mapPhysicalAttachmentResponse, physicalAttachmentUpdateDisposition };

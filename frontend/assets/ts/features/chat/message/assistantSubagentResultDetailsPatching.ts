@@ -2,22 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { resolveHTMLElement, syncElementShell } from '@core/dom/patching.ts';
-import { patchOrderedChildren } from '@core/dom/orderedChildPatching.ts';
 import { patchStreamingKeyedChildren } from '@features/chat/message/assistantBodyKeyedReconciler.ts';
-import { insertClonedElementWithAssistantState, patchElementChildren, removeElementWithAssistantState, replaceElementWithClonedAssistantState } from '@features/chat/message/assistantElementPatching.ts';
-import type { StreamChildItem } from '@features/chat/message/assistantKeyedPatchContracts.ts';
+import { patchElementChildren, replaceElementWithClonedAssistantState } from '@features/chat/message/assistantElementPatching.ts';
+import { type StreamChildItem, type ActivityPatchContext, type ActivityPatchHandler } from '@features/chat/message/assistantKeyedPatchContracts.ts';
 import { ASSISTANT_BODY_KEY_ATTRIBUTE_NAME, ASSISTANT_BODY_SIGNATURE_ATTRIBUTE_NAME } from '@features/chat/message/assistantMessageMarkupParts.ts';
-import { type ActivityPatchContext, type ActivityPatchHandler } from '@features/chat/message/assistantNestedActivityPatching.ts';
 import { applyKeyedScrollableStateWithBottomDefault, readKeyedScrollableState } from '@features/chat/stream/streamScrollableState.ts';
 
-type SubagentResultSectionType = 'status' | 'stream';
 type TimelineItemCollection = { items: StreamChildItem[]; signatureByKey: Map<string, string> };
-
-const resolveSubagentResultSectionType = (section: HTMLElement): SubagentResultSectionType | null => {
-    if (section.classList.contains('inline-tool-subagent-status')) return 'status';
-    if (section.classList.contains('inline-tool-subagent-stream')) return 'stream';
-    return null;
-};
 
 const resolveStreamTimeline = (section: HTMLElement): HTMLElement | null => {
     return resolveHTMLElement(':scope > .inline-tool-subagent-stream-timeline', section);
@@ -118,23 +109,14 @@ const patchSubagentResultSection = (existingSection: HTMLElement, createdSection
         replaceElementWithClonedAssistantState(existingSection, createdSection, context);
         return true;
     }
+    const existingStream = resolveHTMLElement(':scope > .inline-tool-subagent-stream:only-child', existingMeta);
+    const createdStream = resolveHTMLElement(':scope > .inline-tool-subagent-stream:only-child', createdMeta);
+    if (existingStream === null || createdStream === null) {
+        return patchElementChildren(existingSection, createdSection, context);
+    }
     const sectionChanged = syncElementShell({ target: existingSection, source: createdSection });
     const metaChanged = syncElementShell({ target: existingMeta, source: createdMeta });
-    return (
-        patchOrderedChildren({
-            existingParent: existingMeta,
-            createdParent: createdMeta,
-            resolveChildKey: resolveSubagentResultSectionType,
-            insertChild: (parent, child, anchor) => insertClonedElementWithAssistantState(parent, child, anchor, context),
-            patchChild: (existingChild, createdChild, key) => (key === 'stream' ? patchSubagentStreamSection(existingChild, createdChild, patchActivity, context, applyStreamingReveal) : patchElementChildren(existingChild, createdChild, context)),
-            removeChild: (existingChild) => removeElementWithAssistantState(existingChild, context),
-            replaceUnsupportedChildren: () => {
-                return patchElementChildren(existingSection, createdSection, context);
-            }
-        }) ||
-        sectionChanged ||
-        metaChanged
-    );
+    return patchSubagentStreamSection(existingStream, createdStream, patchActivity, context, applyStreamingReveal) || sectionChanged || metaChanged;
 };
 
 export { patchSubagentResultSection };

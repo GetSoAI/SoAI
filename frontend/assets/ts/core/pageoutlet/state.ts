@@ -1,7 +1,6 @@
 /* SoAI - Shared page outlet state [frontend/assets/ts/core/pageoutlet/state.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { dom } from '@core/dom/dom.ts';
 import { formatCompactMillisecondsAsSecondsUnit } from '@core/primitives/duration.ts';
 import { isFiniteNumber, isObject, isString } from '@core/typeGuards.ts';
 import { PAGE_OUTLET_TIMEOUT_ERROR_NAME, PAGE_OUTLET_RENDER_STAGES } from '@core/pageoutlet/constants.ts';
@@ -31,16 +30,8 @@ const isTimeoutError = (value: Error | JsonValue | null): value is PageOutletTim
     return isString(value.stage) && isString(value.component) && isFiniteNumber(value.timeoutMs) && isString(value.message);
 };
 
-const resolveDocument = (element: Element | null): Document => {
-    const ownerDocument = element?.ownerDocument || dom.getDocument();
-    if (!ownerDocument) {
-        throw new Error('PageOutlet requires a DOM document');
-    }
-    return ownerDocument;
-};
-
 const createTimeoutError = (component: string, stage: string, timeoutMs: number): TimeoutError => {
     return new PageOutletTimeoutError(`Page ${component} did not become ready within ${formatCompactMillisecondsAsSecondsUnit(timeoutMs)}.`, component, stage, timeoutMs);
 };
 
-export { PageOutletTimeoutError, createTimeoutError, isTimeoutError, resolveDocument };
+export { PageOutletTimeoutError, createTimeoutError, isTimeoutError };

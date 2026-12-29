@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from core.chat.execution_identity import resolve_conversation_input_request_id
 from core.validation.strings import coerce_required_non_empty_str
 from database.repositories.users.conversation_input_claim_deferral import (
     sync_defer_conversation_input_claim,
@@ -84,13 +85,13 @@ class DatabaseConversationInputExecution:
             query_dispatchable_conversation_input_head, excluded_conversation_ids
         ):
             return None
-        return await queue_storage_backed_write(
-            self.core,
+        return await self.core.writer.queue_write_operation(
             sync_claim_next_conversation_input,
             normalized_owner,
             normalized_boot_id,
             now_ms(),
             excluded_conversation_ids,
+            return_committed_result=True,
         )
 
     async def defer_claim(
@@ -126,7 +127,7 @@ class DatabaseConversationInputExecution:
             claim_generation,
             coerce_required_non_empty_str(claim_owner, label="claim_owner"),
             coerce_required_non_empty_str(server_boot_id, label="server_boot_id"),
-            f"chat_{normalized_input_id}",
+            resolve_conversation_input_request_id(normalized_input_id),
             self.storage_root,
             self.files,
         )
@@ -174,10 +175,21 @@ class DatabaseConversationInputExecution:
             coerce_required_non_empty_str(server_boot_id, label="server_boot_id"),
         )
 
-    async def reconcile_abandoned_input_claims(self) -> list[JSONDict]:
+    async def reconcile_abandoned_input_claims(
+        self,
+        *,
+        claim_owner: str | None = None,
+        server_boot_id: str | None = None,
+        input_id: str | None = None,
+        claim_generation: int | None = None,
+    ) -> list[JSONDict]:
         recovered = await queue_storage_backed_write(
             self.core,
             sync_reconcile_abandoned_conversation_input_claims,
+            claim_owner,
+            server_boot_id,
+            input_id,
+            claim_generation,
         )
         notify_domain_event_outbox_dispatch_requested(self.event_bus)
         return recovered

@@ -5,13 +5,11 @@ import { isElementNode } from '@core/typeGuards.ts';
 import { updateToggleLabel } from '@core/toggleSwitch.ts';
 import { CHAT_ACTIONS, isMarkdownTableHeaderLinkTarget, optionalSecretPromptRootFromChild, resolveChatParameterControlElement, setSecretPromptLabelVisibility, type ChatActionId } from '@features/chat/public.ts';
 import { hasInputSoaiPathToken } from '@pages/chat/controllers/chatmessagesendingcontroller/soaiLinkInputController.ts';
-import { CHAT_MODEL_CONTROL_ROOT_SELECTOR } from '@pages/chat/controllers/chatmodelcontrol/chatModelControlDomController.ts';
 import { CHAT_MODEL_MENU_SEARCH_INPUT_SELECTOR } from '@pages/chat/controllers/chatmodelcontrol/ChatModelControlMenuSearchWidget.ts';
-import { resolveChatMessageHoverTransition } from '@pages/chat/controllers/page/events/chatMessageHoverTransitions.ts';
+import { resolveChatMessageCountdownHoldTransition } from '@pages/chat/controllers/page/events/chatMessageHoverTransitions.ts';
 import { resolveChatInputTarget } from '@pages/chat/controllers/page/events/chatInputTargetController.ts';
 import { refreshChatInputUiState } from '@pages/chat/controllers/page/dom/input.ts';
 import { handleConversationRenameBlur, handleConversationRenameInput } from '@pages/chat/controllers/page/events/events.ts';
-import { handleRootKeydown } from '@pages/chat/controllers/page/events/keyboardController.ts';
 import type { ChatRootEventsHost } from '@pages/chat/controllers/page/events/contracts.ts';
 import { dispatchResolvedActionCandidate, isPrimaryPointerInteraction } from '@pages/chat/controllers/page/events/dispatch.ts';
 import { resolveNormalizedMessageIdForTarget } from '@pages/chat/controllers/page/events/messageTargetResolutionController.ts';
@@ -85,7 +83,11 @@ const handleRootPointerHoverChange = (host: ChatRootEventsHost, event: Event, ho
     } else {
         host.shell.sidebarPeek.handlePointerOut(event);
     }
-    const transition = resolveChatMessageHoverTransition(event, hovering);
+    handleRootMessageCountdownHold(host, event, hovering);
+};
+
+const handleRootMessageCountdownHold = (host: ChatRootEventsHost, event: Event, active: boolean): void => {
+    const transition = resolveChatMessageCountdownHoldTransition(event);
     if (!transition) {
         return;
     }
@@ -93,11 +95,11 @@ const handleRootPointerHoverChange = (host: ChatRootEventsHost, event: Event, ho
     if (!normalizedMessageId) {
         return;
     }
-    host.shell.handleChatMessageHoverChange(normalizedMessageId, hovering);
+    host.shell.handleChatMessageCountdownHold(normalizedMessageId, transition.hold, active);
 };
 
 const handleRootBackgroundClick = (host: ChatRootEventsHost, target: Element): void => {
-    if (!target.closest('.chat-conversation-color-picker') && !target.closest('.color-picker-trigger')) {
+    if (!target.closest('.chat-conversation-color-picker, [data-conversation-actions]') && !target.closest('.color-picker-trigger')) {
         host.shell.hideConversationColorPicker();
     }
     host.shell.handleMobileSidebarClickAway(target);
@@ -108,9 +110,6 @@ const handleRootBackgroundPointerDown = (host: ChatRootEventsHost, event: Event)
     if (!isElementNode(target)) {
         return;
     }
-    if (!target.closest(CHAT_MODEL_CONTROL_ROOT_SELECTOR)) {
-        host.shell.closeChatModelControlMenu();
-    }
     host.shell.sidebarPeek.handlePointerDown(target);
     handleRootBackgroundClick(host, target);
 };
@@ -119,6 +118,7 @@ const handleRootActionClick = (host: ChatRootEventsHost, event: Event, action: C
     if (event.defaultPrevented) {
         return;
     }
+    if ((action === CHAT_ACTIONS.DELETE_UNDO || action === CHAT_ACTIONS.DELETE_NOW) && actionElement.getAttribute('aria-disabled') === 'true') return;
     if (action === CHAT_ACTIONS.SORT_MARKDOWN_TABLE && isMarkdownTableHeaderLinkTarget(event.target, actionElement)) {
         return;
     }
@@ -185,6 +185,10 @@ const handleRootChange = (host: ChatRootEventsHost, event: Event): void => {
     if (!target) {
         return;
     }
+    if (target instanceof HTMLSelectElement && target.dataset.action === CHAT_ACTIONS.SELECT_CONVERSATION_COLOR) {
+        dispatchResolvedActionCandidate(host, event, { actionElement: target, action: CHAT_ACTIONS.SELECT_CONVERSATION_COLOR });
+        return;
+    }
     for (const route of ROOT_CHANGE_ROUTES) {
         if (runMatchedChangeTask(host, target, route, event)) {
             return;
@@ -202,4 +206,4 @@ const handleRootBlur = (host: ChatRootEventsHost, event: Event): void => {
     handleConversationRenameBlur(host, event.target, event);
 };
 
-export { handleRootActionClick, handleRootBlur, handleRootChange, handleRootInput, handleRootKeydown, handleRootPointerDown, handleRootPointerOut, handleRootPointerOver };
+export { handleRootMessageCountdownHold, handleRootActionClick, handleRootBlur, handleRootChange, handleRootInput, handleRootPointerDown, handleRootPointerOut, handleRootPointerOver };

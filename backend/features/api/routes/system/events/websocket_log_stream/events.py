@@ -8,6 +8,7 @@ from core.types.json import JSONDict
 from features.api.routes.system.events.internal_protocols import WebSocketEventTypes
 
 __all__ = (
+    "build_log_stream_identity",
     "build_log_batch_payload",
     "build_log_stream_closed_payload",
     "build_log_stream_reconfigured_payload",
@@ -16,36 +17,57 @@ __all__ = (
 )
 
 
-def build_log_batch_payload(source_name: str, mode: str, entries: list[JSONDict]) -> JSONDict:
+def build_log_stream_identity(source_name: str, subscription_id: str | None = None) -> JSONDict:
+    identity: JSONDict = {"source_name": source_name}
+    if subscription_id is not None:
+        identity["subscription_id"] = subscription_id
+    return identity
+
+
+def build_log_batch_payload(
+    source_name: str, mode: str, entries: list[JSONDict], subscription_id: str | None = None
+) -> JSONDict:
     return build_websocket_event_payload(
         WebSocketEventTypes.LOG_BATCH,
-        {"source_name": source_name, "mode": mode, "entries": entries},
+        {
+            **build_log_stream_identity(source_name, subscription_id),
+            "mode": mode,
+            "entries": entries,
+        },
     )
 
 
-def build_log_stream_reconfigured_payload(source_name: str) -> JSONDict:
+def build_log_stream_reconfigured_payload(
+    source_name: str, subscription_id: str | None = None
+) -> JSONDict:
     return build_websocket_event_payload(
         WebSocketEventTypes.LOG_STREAM_RECONFIGURED,
-        {"source_name": source_name},
+        build_log_stream_identity(source_name, subscription_id),
     )
 
 
-def build_log_stream_closed_payload(source_name: str) -> JSONDict:
+def build_log_stream_closed_payload(
+    source_name: str, subscription_id: str | None = None
+) -> JSONDict:
     return build_websocket_event_payload(
         WebSocketEventTypes.LOG_STREAM_CLOSED,
-        {"source_name": source_name},
+        build_log_stream_identity(source_name, subscription_id),
     )
 
 
-def build_log_stream_subscribed_payload(source_name: str) -> JSONDict:
+def build_log_stream_subscribed_payload(
+    source_name: str, subscription_id: str | None = None
+) -> JSONDict:
     return build_websocket_event_payload(
         WebSocketEventTypes.LOG_STREAM_SUBSCRIBED,
-        {"source_name": source_name},
+        build_log_stream_identity(source_name, subscription_id),
     )
 
 
-def build_log_stream_unsubscribed_payload(source_name: str) -> JSONDict:
+def build_log_stream_unsubscribed_payload(
+    source_name: str, subscription_id: str | None = None
+) -> JSONDict:
     return build_websocket_event_payload(
         WebSocketEventTypes.LOG_STREAM_UNSUBSCRIBED,
-        {"source_name": source_name},
+        build_log_stream_identity(source_name, subscription_id),
     )

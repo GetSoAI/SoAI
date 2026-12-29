@@ -20,101 +20,184 @@
 
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-overview {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr) auto;
-        grid-auto-rows: auto;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr) auto;
         gap: var(--space-3);
         height: 100%;
         min-width: 0;
     }
 
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-stat-strip {
-        --ui-mini-stat-strip-padding: var(--space-25);
-        --dashboard-status-value-size: var(--font-size-2xl);
-        --ui-mini-stat-strip-label-size: var(--font-size-xs);
-        grid-column: 1 / span 2;
-        min-height: 0;
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-overview > .ui-mini-stat-strip {
         min-width: 0;
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-stat-strip {
+        --ui-mini-stat-strip-columns: 3;
     }
 
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-item {
-        position: relative;
+        align-items: flex-start;
+        justify-content: flex-end;
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-value--compact {
+        --ui-mini-stat-strip-value-size: var(--font-size-xl);
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-value--dense {
+        --ui-mini-stat-strip-value-size: var(--font-size-lg);
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-value--tight {
+        --ui-mini-stat-strip-value-size: var(--font-size-base);
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-activity {
+        --ui-mini-stat-strip-columns: 1;
+        --ui-mini-stat-strip-value-size: var(--font-size-2xl);
+        --status-activity-color: var(--status-green);
+        min-height: 0;
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-activity[data-series='tokens'] {
+        --status-activity-color: var(--accent-blue);
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-activity > .ui-mini-stat-strip__card {
+        justify-content: flex-start;
+        gap: var(--space-2);
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-activity__head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: var(--space-2);
+        min-width: 0;
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) :is(.status-activity__total, .status-activity__aside) {
         display: flex;
         flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        padding: var(--space-2);
-        border: var(--border-width-1) solid var(--surface-card-border);
-        border-radius: var(--border-radius);
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-stat-strip .status-item {
-        align-items: center;
-        padding: var(--ui-mini-stat-strip-padding);
-        border: none;
-        border-radius: 0;
-        background: transparent;
-        box-shadow: none;
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-stat-strip:has(.status-value--uptime) {
-        --dashboard-status-value-size: var(--font-size-xl);
-        --ui-mini-stat-strip-columns: 1;
-        --ui-mini-stat-strip-padding: var(--space-2);
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-stat-strip:has(.status-value--uptime) .status-item + .status-item::before {
-        inset-block: 0 auto;
-        inset-inline: 0;
-        width: auto;
-        height: var(--border-width-1);
-        background: var(--surface-card-border);
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-value {
-        font-size: var(--font-size-xl);
-        font-weight: 600;
-        color: var(--text-primary);
-        margin-bottom: var(--space-1);
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-stat-strip .status-value {
-        font-size: var(--dashboard-status-value-size);
-        margin-bottom: 0;
-        width: 100%;
         min-width: 0;
-        max-width: 100%;
-        line-height: 1.1;
-        text-align: center;
-        white-space: nowrap;
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-activity__aside {
+        align-items: flex-end;
+        text-align: end;
+        transition:
+            opacity var(--duration-300) var(--ease-in-out),
+            display var(--duration-300) var(--ease-in-out) allow-discrete;
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-activity__aside[hidden] {
+        display: none;
+        opacity: 0;
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-activity__aside[data-tone='error'] .ui-mini-stat-strip__value {
+        color: color-mix(in srgb, var(--status-error-text) 60%, var(--text-tertiary));
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-activity__aside[data-tone='tertiary'] .ui-mini-stat-strip__value {
+        color: var(--text-tertiary);
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) :is(.status-activity__bars, .status-activity__axis) {
+        position: relative;
+        display: grid;
+        grid-template-columns: repeat(24, minmax(0, 1fr));
+        column-gap: var(--space-05);
+        direction: ltr;
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-activity__bars {
+        flex: 1;
+        min-height: var(--space-10);
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-activity__slot {
+        --status-activity-failure-level: 0;
+        --status-activity-track-tint: color-mix(in srgb, var(--status-red) calc(var(--status-activity-failure-level) * 45%), transparent);
+        display: flex;
+        align-items: flex-end;
+        min-width: 0;
         overflow: hidden;
-        text-overflow: ellipsis;
+        border: var(--border-width-1) solid color-mix(in srgb, var(--status-red) calc(var(--status-activity-failure-level) * 80%), var(--control-progress-track-border));
+        border-radius: var(--border-radius-flag);
+        background: linear-gradient(var(--status-activity-track-tint), var(--status-activity-track-tint)), var(--control-progress-track-background);
     }
 
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-stat-strip .status-value--compact {
-        --dashboard-status-value-size: var(--font-size-xl);
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-activity__slot[data-state='offline'] {
+        border-style: dashed;
+        background: transparent;
     }
 
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-stat-strip .status-value--dense {
-        --dashboard-status-value-size: var(--font-size-lg);
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-activity__bar {
+        --status-activity-level: 0%;
+        position: relative;
+        width: 100%;
+        height: var(--status-activity-level);
+        min-height: min(100%, var(--space-1));
+        overflow: hidden;
+        border-radius: var(--border-round) / var(--border-radius-flag);
+        background-image: linear-gradient(90deg, color-mix(in srgb, var(--status-activity-color), var(--color-black) 22%), color-mix(in srgb, var(--status-activity-color), var(--color-white) 18%) 35%, var(--status-activity-color) 62%, color-mix(in srgb, var(--status-activity-color), var(--color-black) 28%));
+        transition:
+            height var(--duration-300) var(--ease-in-out),
+            opacity var(--duration-300) var(--ease-in-out);
     }
 
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-stat-strip .status-value--tight {
-        --dashboard-status-value-size: var(--font-size-base);
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-activity__bar::before {
+        content: '';
+        position: absolute;
+        inset-block-start: 0;
+        inset-inline: 0;
+        height: min(100%, var(--space-1));
+        border-radius: var(--border-round);
+        background-image: radial-gradient(ellipse at 38% 20%, color-mix(in srgb, var(--status-activity-color), var(--color-white) 44%), color-mix(in srgb, var(--status-activity-color), var(--color-white) 18%));
+        box-shadow: inset 0 calc(-1 * var(--border-width-1)) 0 var(--control-progress-fill-highlight);
     }
 
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-stat-strip .status-value--uptime {
-        white-space: nowrap;
-        overflow-wrap: normal;
-        line-height: var(--line-height-body-compact);
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-activity__slot:is([data-state='idle'], [data-state='offline']) .status-activity__bar {
+        display: none;
     }
 
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-stat-strip .status-label {
-        margin-top: var(--space-2);
-        max-width: 100%;
-        line-height: 1.2;
-        white-space: normal;
-        overflow-wrap: anywhere;
-        text-overflow: clip;
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-activity__slot[data-state='current'] .status-activity__bar {
+        opacity: 0.55;
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) :is(.status-activity__note, .status-activity__axis) {
+        color: var(--text-tertiary);
+        font-size: var(--font-size-compact);
+        line-height: 1;
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-activity__note {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        font-size: var(--font-size-xs);
+        text-align: center;
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-activity__tick:not(:last-child) {
+        grid-column: span 6;
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-activity__tick:last-child {
+        position: absolute;
+        inset-inline-end: 0;
+    }
+
+    @starting-style {
+        :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-activity__bar {
+            height: 0;
+            min-height: 0;
+        }
+
+        :where([data-section='dashboard'], [data-page-scope='dashboard']) .status-activity__aside:not([hidden]) {
+            opacity: 0;
+        }
     }
 }

@@ -33,11 +33,6 @@ interface PasswordVaultResetResponse extends MessageResponse {
     clearedSecretHandles: number;
 }
 
-const decodeMessageResponse = (value: ApiResponsePayload, label: string): MessageResponse => {
-    const record = requireRecord(value, label);
-    return { message: readRequiredStringValue(record['message'], `${label}.message`) };
-};
-
 const decodeWebuiUser = (value: ApiResponsePayload, label: string): WebuiUser => {
     const record = requireRecord(value, label);
     const username = readRequiredStringValue(record['username'], `${label}.username`);
@@ -80,5 +75,5 @@ const decodePasswordVaultResetResponse = (value: ApiResponsePayload): PasswordVa
 
 const decodeOpaquePreferencesResponse = (value: ApiResponsePayload, label: string): OpaqueJsonObject => requireRecord(value, label);
 
-export { decodeMessageResponse, decodeOpaquePreferencesResponse, decodePasswordVaultResetResponse, decodeWebuiUser, decodeWebuiUsers, decodeWizardCompleteResponse, decodeWizardStatusLookupResponse, decodeWizardStatusResponse };
+export { decodeOpaquePreferencesResponse, decodePasswordVaultResetResponse, decodeWebuiUser, decodeWebuiUsers, decodeWizardCompleteResponse, decodeWizardStatusLookupResponse, decodeWizardStatusResponse };
 export type { MessageResponse, PasswordVaultResetResponse, WebuiUser, WizardCompleteResponse, WizardStatusLookupResponse, WizardStatusResponse };

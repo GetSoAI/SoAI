@@ -5,20 +5,23 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sympy import And, Basic, Not, Piecewise, Rel, S, default_sort_key, false, true
+from sympy import Basic, Float, Not, Piecewise, Rel, S, Symbol, default_sort_key, false, oo, true
+from sympy.logic.boolalg import And
 
 from core.math.symbolic_domain import (
     active_restrictions,
-    describe_condition,
     substitute_restrictions,
 )
-from core.math.symbolic_solution_sets import conditional_outcome, substitute_target
+from core.math.symbolic_solution_sets import conditional_outcome
+from core.math.symbolic_solver_certificates import substitute_target
+from core.math.symbolic_text import describe_condition
+from core.math.symbolic_undefined import condition_at
 from core.math.symbolic_values import SYMBOLIC_FAILURES
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from sympy import Expr, Symbol
+    from sympy import Expr
     from sympy.logic.boolalg import Boolean
 
     from core.math.symbolic_parameter_cases import Assumptions, CaseSolver
@@ -34,12 +37,14 @@ def resolve_condition_cases(
     assumptions: Assumptions,
     *,
     solve_case: CaseSolver | None,
+    source_targets: Sequence[Expr | Boolean],
 ) -> SymbolicOutcome | None:
     relation = _undecided_relation(targets, active_restrictions(restrictions, targets), unknowns)
     if relation is None or solve_case is None:
         return None
     parts = [
         *targets,
+        *source_targets,
         *(part for item in restrictions for part in (item.term, item.zero, item.condition)),
     ]
     cases: list[tuple[str, SymbolicOutcome]] = []
@@ -51,12 +56,17 @@ def resolve_condition_cases(
             [substitute_target(target, decision) for target in targets],
             substitute_restrictions(restrictions, decision),
             (*assumptions, condition),
+            [substitute_target(target, decision) for target in source_targets],
         )
         shown = condition.canonical if isinstance(condition, Rel) else condition
         cases.append((describe_condition(shown), case))
     if len(cases) == 1:
         return cases[0][1]
-    return conditional_outcome(cases) if cases else None
+    return (
+        conditional_outcome(cases, approximate_numbers=tuple(relation.atoms(Float)))
+        if cases
+        else None
+    )
 
 
 def _undecided_relation(
@@ -90,7 +100,32 @@ def _decision(relation: Rel, *, holds: bool, parts: Sequence[Basic]) -> dict[Bas
 
 
 def _feasible(conditions: Assumptions) -> bool:
+    combined = And(*conditions)
+    if combined == false:
+        return False
+    parameters = combined.free_symbols
+    real_parameters = {parameter for parameter in parameters if parameter.is_extended_real is True}
+    real_parameters.update(_ordered_parameters(combined))
+    if not parameters <= real_parameters:
+        return True
     try:
-        return And(*conditions).as_set() != S.EmptySet
+        if combined.as_set() != S.EmptySet:
+            return True
     except SYMBOLIC_FAILURES:
         return True
+    return any(
+        condition_at(combined, {parameter: infinity}) != false
+        for parameter in parameters
+        if parameter.is_real is not True
+        for infinity in (oo, -oo)
+    )
+
+
+def _ordered_parameters(condition: Basic) -> set[Symbol]:
+    if isinstance(condition, And):
+        return {symbol for argument in condition.args for symbol in _ordered_parameters(argument)}
+    if isinstance(condition, Rel) and condition.rel_op in ("<", "<=", ">", ">="):
+        return {
+            operand for operand in (condition.lhs, condition.rhs) if isinstance(operand, Symbol)
+        }
+    return set()

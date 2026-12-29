@@ -7,12 +7,11 @@ from typing import TYPE_CHECKING
 
 from core.mcp.schema import build_tool_annotation_flags, build_tool_icon_entry
 from mcp.tools.icons import ICON_TERMINAL
-from mcp.tools.shell_output_arguments import (
-    DEFAULT_SHELL_OUTPUT_PAGE_LINES,
-    MAX_SHELL_OUTPUT_PAGE_LINES,
-)
 from mcp.tools.utility_tool_definitions.shell_output import (
     build_shell_output_schema,
+)
+from mcp.tools.utility_tool_definitions.terminal_session_schema import (
+    build_shell_output_request_properties,
 )
 
 if TYPE_CHECKING:
@@ -26,13 +25,9 @@ def build_shell_tool_definitions() -> dict[str, JSONDict]:
         "shell": {
             "title": "Shell",
             "description": (
-                "Run a real host shell command. The process starts in workspace_path or workdir, "
-                "but command execution is not filesystem-sandboxed. Foreground commands stream "
-                "output during yield_time_ms, then either return exit_code when complete or return "
-                "status=running with session_id for shell_write_stdin/polling while the tracked "
-                "PTY session continues server-side. COMMAND_BLACKLIST provides best-effort "
-                "accidental-misuse checks; it is not a security boundary because interpreters "
-                "and executed programs retain the caller's terminal authority."
+                "Run a host shell command with the caller’s terminal permissions, including "
+                "access outside the workspace. Returns an exit code or a running session_id. "
+                "Use shell_wait to observe it or shell_write_stdin to interact."
             ),
             "icons": [build_tool_icon_entry(ICON_TERMINAL)],
             "input_schema": {
@@ -50,7 +45,14 @@ def build_shell_tool_definitions() -> dict[str, JSONDict]:
                             "(or an absolute path within it)."
                         ),
                     },
-                    "shell": {"type": "string", "description": "Shell executable (e.g. bash)."},
+                    "shell": {
+                        "type": "string",
+                        "description": (
+                            "Shell executable. Defaults to bash, or on Windows to the "
+                            "system command interpreter (cmd.exe); powershell.exe is "
+                            "also supported there."
+                        ),
+                    },
                     "login": {
                         "type": "boolean",
                         "default": True,
@@ -104,18 +106,7 @@ def build_shell_tool_definitions() -> dict[str, JSONDict]:
                         "type": "integer",
                         "description": "Terminal rows for the PTY session (1-200). Must be paired with cols.",
                     },
-                    "max_output_tokens": {
-                        "type": "integer",
-                        "description": (
-                            "Maximum output length in tokens (multiplied by 4 for character "
-                            "limit). Defaults to internal limit."
-                        ),
-                    },
-                    "limit": {
-                        "type": "integer",
-                        "default": DEFAULT_SHELL_OUTPUT_PAGE_LINES,
-                        "description": f"Maximum transcript lines to return in this call (max {MAX_SHELL_OUTPUT_PAGE_LINES}).",
-                    },
+                    **build_shell_output_request_properties(),
                 },
                 "required": ["cmd"],
             },

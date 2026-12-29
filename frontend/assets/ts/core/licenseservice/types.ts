@@ -3,7 +3,6 @@
 
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
-import type { NotificationType } from '@core/ui/notifications/notifications.ts';
 
 interface ClipboardCopyOptions {
     successMessage?: string | undefined;
@@ -21,13 +20,6 @@ interface InitializableLanguageService {
 
 interface LicenseData {
     licenseText?: string;
-}
-
-interface CreateButtonOptions {
-    readonly owner: PresentationOwner;
-    text?: string;
-    className?: string;
-    id?: string | null;
 }
 
 type TextModalKey = 'license' | 'credits';
@@ -51,4 +43,4 @@ interface LicenseServiceInterface {
     handleCopy(key: TextModalKey): Promise<void>;
 }
 
-export type { ClipboardCopyOptions, ClipboardServiceInterface, CreateButtonOptions, InitializableLanguageService, LicenseData, LicenseServiceInterface, ModalButtonRefs, NotificationType, TextModalConfig, TextModalKey };
+export type { ClipboardCopyOptions, ClipboardServiceInterface, InitializableLanguageService, LicenseData, LicenseServiceInterface, ModalButtonRefs, TextModalConfig, TextModalKey };

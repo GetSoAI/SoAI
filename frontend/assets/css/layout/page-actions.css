@@ -4,15 +4,24 @@
 @layer layout {
     .page-actions__menu {
         display: flex;
-        gap: var(--space-35);
+        gap: var(--control-action-gap);
         align-items: center;
         flex-wrap: nowrap;
         flex-shrink: 0;
         justify-content: flex-start;
     }
 
-    .page-actions__menu--split {
-        gap: var(--header-button-gap);
+    .round-action-menu {
+        display: inline-flex;
+        pointer-events: auto;
+    }
+
+    :where(.round-action-menu) > .page-actions__menu {
+        margin: 0;
+    }
+
+    :where(.round-action-menu:not(.page-actions--dropdown)) > .page-actions__menu {
+        display: none;
     }
 
     :is(.page-actions__menu .ui-button, .ui-button--page-action) {
@@ -21,28 +30,28 @@
         padding: var(--control-padding-block-sm) var(--control-padding-inline);
     }
 
-    :is(.page-actions__menu .ui-button:not(.ui-icon-button), .ui-button--page-action:not(.ui-icon-button)) :is(svg, .ui-icon) {
+    :is(.page-actions__menu .ui-button:not(.ui-icon-button, .page-actions__item--compact), .ui-button--page-action:not(.ui-icon-button)) :is(svg, .ui-icon) {
         width: var(--control-icon-size);
         height: var(--control-icon-size);
-    }
-
-    .page-actions__menu > .ui-variant-accent.ui-button {
-        order: 1;
     }
 
     .page-actions__menu--split > .ui-variant-accent.ui-button {
         margin-inline-start: auto;
     }
 
+    .page-actions:not(.page-actions--dropdown) .page-actions__menu > .ui-variant-accent.ui-button {
+        order: 1;
+    }
+
     .page-actions__menu :is(.u-hidden, .u-invisible) {
         display: none;
     }
 
-    .page-actions__menu > .ui-variant-neutral.ui-button > span:not(.ui-icon) {
+    :where(.page-actions:not(.page-actions--dropdown)) .page-actions__menu > .ui-variant-neutral.ui-button > span:not(.ui-icon, [aria-hidden='true']) {
         display: none;
     }
 
-    .page-actions__menu > .ui-variant-neutral.ui-button {
+    :where(.page-actions:not(.page-actions--dropdown)) .page-actions__menu > .ui-variant-neutral.ui-button {
         width: var(--control-height);
         min-width: var(--control-height);
         padding: 0;
@@ -51,35 +60,19 @@
         aspect-ratio: 1 / 1;
     }
 
-    .page-actions__menu > .external-link-confirmation.ui-variant-neutral.ui-button {
+    .page-actions:not(.page-actions--dropdown) .page-actions__menu > .page-actions__item--labelled.ui-variant-neutral.ui-button {
         width: auto;
         min-width: 0;
         padding: var(--control-padding-block-sm) var(--control-padding-inline);
         aspect-ratio: auto;
     }
 
-    .page-actions__menu > .external-link-confirmation.ui-variant-neutral.ui-button > span:not(.ui-icon) {
-        display: inline;
-    }
-
-    .page-actions--dropdown .page-actions__menu > .ui-variant-neutral.ui-button > span:not(.ui-icon) {
-        display: inline;
-    }
-
-    .page-actions--dropdown .page-actions__menu > .ui-variant-neutral.ui-button {
-        width: 100%;
-        min-width: 0;
-        padding: var(--space-2) var(--space-3);
-        justify-content: flex-start;
-        aspect-ratio: auto;
-    }
-
-    .page-actions:not(.page-actions--dropdown) .page-actions__menu > .ui-variant-neutral.ui-button:not(.external-link-confirmation) {
+    .page-actions:not(.page-actions--dropdown) .page-actions__menu > .ui-variant-neutral.ui-button:not(.page-actions__item--labelled) {
         display: inline-flex;
         position: relative;
     }
 
-    .page-actions:not(.page-actions--dropdown) .page-actions__menu > .ui-variant-neutral.ui-button:not(.external-link-confirmation) > :is(svg, .ui-icon) {
+    .page-actions:not(.page-actions--dropdown) .page-actions__menu > .ui-variant-neutral.ui-button:not(.page-actions__item--labelled) > :is(svg, .ui-icon) {
         position: absolute;
         inset: 0;
         display: inline-grid;
@@ -90,14 +83,21 @@
         margin: auto;
     }
 
-    .page-actions:not(.page-actions--dropdown) .page-actions__menu > .ui-variant-neutral.ui-button:not(.external-link-confirmation) > svg {
+    .page-actions:not(.page-actions--dropdown) .page-actions__menu > .ui-variant-neutral.ui-button:not(.page-actions__item--labelled) > svg {
         display: block;
     }
 
-    .page-actions:not(.page-actions--dropdown) .page-actions__menu > .ui-variant-neutral.ui-button:not(.external-link-confirmation) > .ui-icon > svg {
+    .page-actions:not(.page-actions--dropdown) .page-actions__menu > .ui-variant-neutral.ui-button:not(.page-actions__item--labelled) > .ui-icon > svg {
         width: 100%;
         height: 100%;
         display: block;
+    }
+
+    .page-header--measuring-actions {
+        position: absolute;
+        inset-inline-start: 0;
+        visibility: hidden;
+        pointer-events: none;
     }
 
     .page-actions {
@@ -113,11 +113,6 @@
     .page-actions--dropdown {
         flex: 0 0 auto;
         margin-inline-start: auto;
-        z-index: var(--z-dropdown);
-    }
-
-    .page-header:has(.page-actions--dropdown .page-actions__menu--open) {
-        z-index: calc(var(--z-overlay) + 1);
     }
 
     .page-actions--dropdown .page-actions__trigger {
@@ -131,107 +126,69 @@
     }
 
     .page-actions--dropdown .page-actions__menu {
-        --page-actions-menu-left: 0;
-        --page-actions-menu-top: 0;
-        --page-actions-menu-max-width: 300px;
-
-        position: fixed;
-        top: var(--page-actions-menu-top);
-
-        /* direction: physical — menu position is computed in physical viewport coordinates */
-        left: var(--page-actions-menu-left);
-
-        /* direction: physical — menu position is computed in physical viewport coordinates */
-        right: auto;
         display: none;
         flex-direction: column;
-        gap: var(--space-2);
-        padding: var(--space-2);
-        z-index: calc(var(--z-overlay) + 2);
-        min-width: min(220px, var(--page-actions-menu-max-width));
-        max-width: min(300px, var(--page-actions-menu-max-width));
+        gap: 0;
+        scroll-padding-block: var(--space-2);
     }
 
-    .page-actions--dropdown .page-actions__menu--open {
+    .page-actions--dropdown .page-actions__menu--open:popover-open {
         display: flex;
     }
 
-    .header .page-actions--dropdown .page-actions__menu {
-        top: calc(var(--header-height) + var(--header-menu-gap));
-        max-height: calc(100 * var(--ui-viewport-dynamic-height-unit) - var(--header-height) - var(--header-menu-gap) - var(--space-2));
-        overflow-y: auto;
+    .page-actions__item--compact {
+        width: var(--icon-button-size);
+        height: var(--icon-button-size);
+        min-width: var(--icon-button-size);
+        min-height: var(--icon-button-size);
+        padding: 0;
+        border-radius: var(--border-radius);
+        justify-content: center;
+        align-items: center;
     }
 
-    .page-actions--dropdown .page-actions__menu--open .page-header-search .searchbar-icon {
-        inset-inline-end: 1rem;
-        width: var(--control-icon-size);
-        height: var(--control-icon-size);
+    .page-actions__item--compact > [data-button-text] {
+        display: none;
+    }
+
+    .page-actions__item--compact :is(.ui-icon, svg) {
+        width: var(--icon-size);
+        height: var(--icon-size);
+        flex: 0 0 auto;
     }
 
     .page-actions--dropdown .page-actions__menu > * {
         width: 100%;
+        min-width: 0;
+        flex-shrink: 0;
         margin-inline-start: 0;
     }
 
-    .page-actions--dropdown .page-actions__menu > .ui-button,
-    .page-actions--dropdown .page-actions__menu > .ui-icon-button {
-        display: flex;
-        justify-content: flex-start;
-        text-align: start;
+    .page-actions--dropdown .page-actions__menu .page-header-search {
         width: 100%;
         min-width: 0;
-        height: auto;
-        min-height: var(--control-height);
-        padding: var(--space-2) var(--space-3);
-    }
-
-    .page-actions--dropdown .page-actions__menu > .ui-icon-button > :is(.ui-icon, svg) {
-        position: static;
-        inset: auto;
-        margin: 0;
-    }
-
-    .page-actions--dropdown .page-actions__menu--open :is(.ui-button, .ui-icon-button) {
-        border-radius: var(--border-radius);
-        transition:
-            background-color var(--transition-fast),
-            border-color var(--transition-fast),
-            color var(--transition-fast),
-            filter var(--transition-fast),
-            opacity var(--transition-fast);
-    }
-
-    .page-actions--dropdown .page-actions__menu .advanced-toggle-container {
-        padding: 0;
-        background: none;
-        margin-inline-start: 0;
         order: 0;
     }
 
-    .page-actions--dropdown .page-actions__menu .advanced-toggle-container .advanced-toggle-btn {
-        display: flex;
+    .page-actions--dropdown .page-actions__menu :is(.page-header-search .searchbar-container, .page-header-search .searchbar-input, .page-header-filter-select-shell, .page-header-filter-select, .page-header-filter-input, .dropdown-select) {
         width: 100%;
-        justify-content: flex-start;
-    }
-
-    .page-actions:not(.page-actions--dropdown) .page-actions__menu > .advanced-toggle-container > .ui-button.advanced-toggle-btn {
-        display: inline-flex;
-        width: auto;
         min-width: 0;
-        aspect-ratio: auto;
-        padding: var(--control-padding-block-sm) var(--control-padding-inline);
+        max-width: 100%;
     }
 
-    .page-actions__menu > .advanced-toggle-container > .ui-button.advanced-toggle-btn > span:not(.ui-icon) {
+    .page-actions--dropdown .page-actions__menu .searchbar-container--control {
+        --searchbar-padding-inline-end: var(--space-10);
+    }
+
+    .page-actions--dropdown .page-actions__menu :is(.searchbar-icon, .searchbar-clear) {
+        display: flex;
+    }
+
+    .page-actions:not(.page-actions--dropdown) .page-actions__menu > .page-actions__item--labelled.ui-variant-neutral.ui-button > span:not(.ui-icon, [aria-hidden='true']) {
         display: inline;
     }
 
-    .page-actions:not(.page-actions--dropdown) .page-actions__menu > .advanced-toggle-container > .ui-button.advanced-toggle-btn > :is(svg, .ui-icon) {
-        position: static;
-        inset: auto;
-        margin: 0;
-    }
-
+    .page-actions--dropdown .page-actions__menu .page-actions__item:is(.u-hidden, .u-invisible, [hidden]),
     .page-actions--dropdown .page-actions__menu > .u-hidden,
     .page-actions--dropdown .page-actions__menu > .u-invisible,
     .page-actions--dropdown .page-actions__menu > [hidden] {

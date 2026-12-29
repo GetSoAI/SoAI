@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { requireNonNegativeIntegerAttribute } from '@core/dom/attributes.ts';
-import { applyStatusText, FADING_CLASS, finishStatusTextTransitionElement } from '@features/chat/stream/streamMessageSpinnerStatusRuntimeTransition.ts';
+import { applyStatusText, finishStatusTextTransitionElement } from '@features/chat/stream/streamMessageSpinnerStatusRuntimeTransition.ts';
 import { STREAM_SPINNER_VISIBILITY_DELAY_MS, clearStateTimers, createSpinnerStatusState, setRuntimeStateByMessageId, type SpinnerStatusState } from '@features/chat/stream/streamMessageSpinnerStatusState.ts';
 import { chooseNextKey, getStatusMessageText } from '@features/chat/stream/streamMessageSpinnerStatusText.ts';
 import { STREAM_SPINNER_TRIGGER_USER_AT_MS_ATTRIBUTE } from '@features/chat/stream/streamMessageSpinnerStatusAttributes.ts';
@@ -24,6 +24,11 @@ const bindSpinnerStatusState = (state: SpinnerStatusState, messageRoot: HTMLElem
     if (state.actionsElement !== actionsElement || state.textElement !== textElement) {
         clearStateTimers(state);
     }
+    if (state.textElement !== textElement) {
+        if (state.textElement) finishStatusTextTransitionElement(state.textElement);
+        state.textElement = textElement;
+        applyStatusText(state, state.lastShownText);
+    }
     state.messageRoot = messageRoot;
     state.statusElement = statusElement;
     state.labelElement = labelElement;
@@ -31,18 +36,6 @@ const bindSpinnerStatusState = (state: SpinnerStatusState, messageRoot: HTMLElem
     state.actionsElement = actionsElement;
     state.spinnerElement = spinnerElement;
     state.view = statusElement.ownerDocument.defaultView;
-    textElement.classList.toggle(FADING_CLASS, state.pendingText !== null && state.fadeTimer !== null);
-    if (state.pendingText === null || state.fadeTimer === null) {
-        finishStatusTextTransitionElement(textElement);
-    }
-};
-
-const applyImmediateSpinnerStatusText = (state: SpinnerStatusState, text: string): void => {
-    state.pendingText = null;
-    if (state.textElement) {
-        finishStatusTextTransitionElement(state.textElement);
-    }
-    applyStatusText(state, text);
 };
 
 const createSpinnerStatusRuntimeState = (inputArguments: CreateSpinnerStatusRuntimeStateArguments): SpinnerStatusState => {
@@ -64,13 +57,12 @@ const createSpinnerStatusRuntimeState = (inputArguments: CreateSpinnerStatusRunt
         view,
         visibilityRevealAtServerMs: triggerUserTimestamp === 0 ? 0 : triggerUserTimestamp + STREAM_SPINNER_VISIBILITY_DELAY_MS,
         placeholderKey,
-        lastShownText: initialText,
-        hasShownRealPreview: inputArguments.hasPreview && inputArguments.previewText !== null
+        lastShownText: initialText
     });
     bindSpinnerStatusState(state, inputArguments.messageRoot, inputArguments.statusElement, inputArguments.labelElement, inputArguments.bodyElement, inputArguments.actionsElement, inputArguments.spinnerElement);
-    applyImmediateSpinnerStatusText(state, initialText);
+    applyStatusText(state, initialText);
     setRuntimeStateByMessageId(inputArguments.documentRef, inputArguments.messageId, state);
     return state;
 };
 
-export { applyImmediateSpinnerStatusText, bindSpinnerStatusState, createSpinnerStatusRuntimeState };
+export { bindSpinnerStatusState, createSpinnerStatusRuntimeState };

@@ -20,6 +20,11 @@ from mcp.protocol.connection_request_state import cancel_all_pending_requests
 from mcp.protocol.connection_state import MCPServerConnection
 from mcp.protocol.inbound_dispatch import dispatch_inbound_message_for_reader
 from mcp.protocol.inbound_reader_dependencies import MCPInboundReaderDependencies
+from mcp.protocol.streamable_http_response import (
+    MCPStreamAccessError,
+    MCPStreamAuthorizationError,
+    raise_for_streamable_http_auth_status,
+)
 from mcp.protocol.types import MCPServerStatus
 
 __all__ = ("streamable_http_reader",)
@@ -28,15 +33,19 @@ LOGGER_NAME = "SoAI.mcp.protocol.transport_streamable_http_reader"
 OPERATION_MCP_CONNECT_STREAMABLE_HTTP = "mcp.connect.streamable_http"
 
 
-async def _cleanup_connection_without_self_cancel(
-    *,
-    connection: MCPServerConnection,
-    cleanup_connection_resources: Callable[[MCPServerConnection], Awaitable[None]],
-) -> None:
+def _release_current_reader_task(connection: MCPServerConnection) -> None:
     current_task = asyncio.current_task()
     if current_task is not None and connection.task_state.reader_task is current_task:
         connection.task_state.reader_task = None
-    await cleanup_connection_resources(connection)
+
+
+async def _renew_or_raise(
+    connection: MCPServerConnection,
+    rejection: MCPStreamAuthorizationError,
+    renew_rejected_authorization: Callable[[MCPServerConnection], Awaitable[bool]],
+) -> None:
+    if not await renew_rejected_authorization(connection):
+        raise rejection
 
 
 async def streamable_http_reader(
@@ -44,15 +53,19 @@ async def streamable_http_reader(
     http_client: httpx2.AsyncClient,
     connection: MCPServerConnection,
     url: str,
-    headers: dict[str, str],
+    build_headers: Callable[[], dict[str, str]],
     inbound: MCPInboundReaderDependencies,
     cleanup_connection_resources: Callable[[MCPServerConnection], Awaitable[None]],
-    on_transport_auth_error: Callable[[MCPServerConnection, int, str | None], Awaitable[None]],
+    renew_rejected_authorization: Callable[[MCPServerConnection], Awaitable[bool]],
+    record_authorization_failure: Callable[
+        [MCPServerConnection, MCPStreamAccessError], Awaitable[None]
+    ],
 ) -> None:
     logger = get_logger(LOGGER_NAME)
     if http_client is None:
         connection.last_error = "HTTP client not configured"
         return
+    rejection: MCPStreamAuthorizationError | None = None
     while True:
         if inbound.shutdown_event.is_set():
             return
@@ -60,7 +73,9 @@ async def streamable_http_reader(
             if connection.task_state.user_disconnected:
                 return
         try:
-            request_headers = dict(headers)
+            if rejection is not None:
+                await _renew_or_raise(connection, rejection, renew_rejected_authorization)
+            request_headers = build_headers()
             if connection.last_event_id:
                 request_headers["Last-Event-ID"] = connection.last_event_id
             async with http_client.stream(
@@ -72,7 +87,12 @@ async def streamable_http_reader(
                 },
                 timeout=None,
             ) as response:
+                raise_for_streamable_http_auth_status(
+                    response.status_code,
+                    response.headers.get("WWW-Authenticate"),
+                )
                 response.raise_for_status()
+                rejection = None
                 async for sse in iter_sse_events(response.aiter_lines()):
                     if inbound.shutdown_event.is_set():
                         return
@@ -101,28 +121,21 @@ async def streamable_http_reader(
                     )
         except asyncio.CancelledError:
             return
+        except MCPStreamAccessError as exception:
+            if rejection is None and isinstance(exception, MCPStreamAuthorizationError):
+                rejection = exception
+                continue
+            _release_current_reader_task(connection)
+            await record_authorization_failure(connection, exception)
+            return
         except httpx2.HTTPStatusError as exception:
             if exception.response.status_code == 405:
-                return
-            if exception.response.status_code in (401, 403):
-                status_code = int(exception.response.status_code)
-                www_authenticate = exception.response.headers.get("WWW-Authenticate")
-                connection.last_error = f"Streamable HTTP authorization failed (HTTP {status_code})"
-                connection.status = MCPServerStatus.AUTH_REQUIRED
-                await cancel_all_pending_requests(connection.request_state)
-                await _cleanup_connection_without_self_cancel(
-                    connection=connection,
-                    cleanup_connection_resources=cleanup_connection_resources,
-                )
-                await on_transport_auth_error(connection, status_code, www_authenticate)
                 return
             if exception.response.status_code == 404:
                 connection.last_error = "Streamable HTTP session terminated (HTTP 404)"
                 await cancel_all_pending_requests(connection.request_state)
-                await _cleanup_connection_without_self_cancel(
-                    connection=connection,
-                    cleanup_connection_resources=cleanup_connection_resources,
-                )
+                _release_current_reader_task(connection)
+                await cleanup_connection_resources(connection)
                 if connection.config.auto_reconnect and not connection.task_state.user_disconnected:
                     reconnect_task = connection.task_state.reconnect_task
                     if not reconnect_task or reconnect_task.done():

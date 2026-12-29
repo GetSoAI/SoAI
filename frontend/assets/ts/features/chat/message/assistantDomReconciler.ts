@@ -2,10 +2,15 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { dom } from '@core/dom/dom.ts';
+import { preserveChatImageWidgetLoadState } from '@features/chat/attachments/chatImageLoadLifecycle.ts';
+import { retainSvgCodePreviews } from '@core/richtextrenderer/svgCodePreview.ts';
+import { captureTextSelection, restoreTextSelection } from '@core/dom/textSelection.ts';
 import { reconcileChildNodes } from '@core/dom/childNodeReconciliation.ts';
+import { syncElementShell } from '@core/dom/patching.ts';
 import { cloneInlineMediaCardsIntoPreservedPositions, restoreInlineMediaCardsFromPreservation } from '@features/chat/message/assistantInlineMediaCardPreservation.ts';
 import { collectAssistantDomState, discardInlineMediaCardsFromAssistantDomState, restoreAssistantDomState, type AssistantDomStatePreservation } from '@features/chat/message/assistantDomState.ts';
 import { readPreviewImageOpenSource, readPreviewImageSource } from '@features/chat/message/multimediaPreviewImageIdentity.ts';
+import { collectMermaidContainersByKey } from '@features/chat/stream/streamDomCache.ts';
 
 type AssistantDomReconcileMode = 'streamingRichText' | 'retainedChildren' | 'terminalFinalize' | 'messageBodyPatch';
 type ConnectedReplacementCommit = {
@@ -77,6 +82,7 @@ const preserveExistingRemoteImageProxyAttributes = (target: HTMLElement, sourceR
             sourceImage.setAttribute('src', existingSource);
         }
         copyImageDataset(sourceImage, existingImage);
+        preserveChatImageWidgetLoadState(existingImage, sourceImage);
     }
 };
 
@@ -98,30 +104,47 @@ const reconcileConnectedReplacement = (target: HTMLElement, source: HTMLElement,
     restoreAssistantDomState(target, state);
 };
 
-const reconcileRetainedChildren = (target: HTMLElement, source: HTMLElement, state: AssistantDomStatePreservation): void => {
+const reconcileRetainedChildren = (target: HTMLElement, source: HTMLElement, state: AssistantDomStatePreservation, preservedPreviews: Map<Element, Element>): void => {
     if (target === source) {
         throw new Error('Assistant incremental DOM reconciliation requires separate target and source elements.');
     }
     const sourceRoot = target.ownerDocument.createElement('div');
     sourceRoot.append(...Array.from(source.childNodes));
-    cloneInlineMediaCardsIntoPreservedPositions(sourceRoot, state.inlineMediaCards);
+    const retainedCards = cloneInlineMediaCardsIntoPreservedPositions(sourceRoot, state.inlineMediaCards, target);
     preserveExistingRemoteImageProxyAttributes(target, sourceRoot);
-    reconcileChildNodes(target, Array.from(sourceRoot.childNodes));
+    const requestedDiagrams = collectMermaidContainersByKey(sourceRoot);
+    const preservedSourceByElement = new Map<Element, Element | null>(preservedPreviews);
+    for (const [card, clone] of retainedCards) preservedSourceByElement.set(card, clone);
+    for (const [key, diagrams] of state.mermaidContainers) {
+        for (const [index, diagram] of diagrams.entries()) {
+            preservedSourceByElement.set(diagram, requestedDiagrams.get(key)?.[index] ?? null);
+        }
+    }
+    reconcileChildNodes(target, Array.from(sourceRoot.childNodes), { preservedSourceByElement });
+    for (const [card, clone] of retainedCards) {
+        if (target.contains(clone)) clone.replaceWith(card);
+        if (target.contains(card)) syncElementShell({ target: card, source: clone });
+    }
     restoreAssistantDomState(target, state);
 };
 
 const reconcileAssistantDom = (inputArguments: { target: HTMLElement; source: HTMLElement; mode: AssistantDomReconcileMode; state?: AssistantDomStatePreservation | null }): void => {
+    const selection = captureTextSelection(inputArguments.target);
     const state = resolveAssistantDomState(inputArguments.target, inputArguments.state);
-    if (inputArguments.mode === 'streamingRichText' || inputArguments.mode === 'retainedChildren') {
-        reconcileRetainedChildren(inputArguments.target, inputArguments.source, state);
-        return;
+    const inPlace = inputArguments.mode === 'streamingRichText' || inputArguments.mode === 'retainedChildren';
+    const preservedPreviews = retainSvgCodePreviews(inputArguments.target, inputArguments.source, inPlace);
+    if (inPlace) {
+        reconcileRetainedChildren(inputArguments.target, inputArguments.source, state, preservedPreviews);
+    } else {
+        reconcileConnectedReplacement(inputArguments.target, inputArguments.source, state);
     }
-    reconcileConnectedReplacement(inputArguments.target, inputArguments.source, state);
+    restoreTextSelection(inputArguments.target, selection);
 };
 
 const insertOrReplaceAssistantDomChild = (inputArguments: { parent: Node; element: HTMLElement; anchor: ChildNode | null; state: AssistantDomStatePreservation; target?: HTMLElement | null }): HTMLElement => {
     const target = inputArguments.target ?? null;
     if (target !== null) {
+        retainSvgCodePreviews(target, inputArguments.element);
         preserveExistingRemoteImageProxyAttributes(target, inputArguments.element);
     }
     inputArguments.parent.insertBefore(inputArguments.element, inputArguments.anchor);

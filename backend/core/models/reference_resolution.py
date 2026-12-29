@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from core.models.model_info_fields import is_model_info_active_and_enabled
+from core.types.json import JSONDict
+from core.types.json_value import copy_json_dict
 from core.validation.strings import coerce_optional_trimmed_str
 
 if TYPE_CHECKING:
@@ -18,7 +20,6 @@ if TYPE_CHECKING:
         ModelResolutionServiceProtocol,
     )
     from core.orchestrator.routing_config import VirtualModelConfig
-    from core.types.json import JSONDict
 
 __all__ = (
     "ModelReferenceInfoRecord",
@@ -39,6 +40,9 @@ class ResolvedModelReference:
     universal_ids: tuple[str, ...]
     is_virtual: bool
     is_enabled: bool = True
+    parameter_overrides: dict[str, JSONDict] = field(
+        default_factory=dict[str, JSONDict], repr=False, hash=False
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +69,7 @@ async def resolve_model_reference(
     *,
     model_name: str,
     model_resolution_service: ModelResolutionServiceProtocol,
+    catalog_universal_id: str | None = None,
     virtual_model_get: (
         Callable[[str], Awaitable[VirtualModelConfig | None] | VirtualModelConfig | None] | None
     ) = None,
@@ -86,9 +91,16 @@ async def resolve_model_reference(
                 universal_ids=collect_virtual_model_universal_ids(virtual_model),
                 is_virtual=True,
                 is_enabled=virtual_model.is_enabled,
+                parameter_overrides={
+                    member.universal_id: copy_json_dict(member.parameters)
+                    for member in virtual_model.models
+                    if member.parameters
+                },
             )
-    universal_id = await model_resolution_service.model_resolve_to_universal_id(
-        normalized_model_name,
+    universal_id = (
+        catalog_universal_id
+        if catalog_universal_id is not None
+        else await model_resolution_service.model_resolve_to_universal_id(normalized_model_name)
     )
     if universal_id is None:
         return None

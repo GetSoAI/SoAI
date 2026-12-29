@@ -23,7 +23,7 @@ from core.events.types_tasks import TaskCompleteEvent, TaskProgressEvent
 from core.files.upload_staging import cleanup_temp_files
 from core.openai.openai_error_objects import (
     build_openai_error_payload,
-    normalize_openai_error_code_subtype,
+    normalize_openai_error_code,
 )
 from core.openai.sse_events import format_openai_sse_bytes, format_openai_stream_error_chunk
 from core.openai.sse_frames import sse_done_chunk, sse_keepalive_chunk
@@ -209,10 +209,7 @@ async def _stream_transcription_events(
                             message=public_error.message,
                             error_type=canonical_error_type,
                             param=param,
-                            code=normalize_openai_error_code_subtype(
-                                code=str(public_error.code),
-                                canonical_error_type=canonical_error_type,
-                            ),
+                            code=normalize_openai_error_code(code=str(public_error.code)),
                         )
                     )
                     yield sse_done_chunk()

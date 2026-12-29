@@ -28,9 +28,8 @@ def build_browser_downloads_tool_definitions() -> dict[str, JSONDict]:
         "browser_downloads": {
             "title": "Browser List Downloads",
             "description": (
-                "Return downloads captured for the current browser session, including file path "
-                "when available and terminal status such as completed, canceled, or failed. A download "
-                "is finished when status='completed' and file_path is present."
+                "List downloads in the current browser session. Use a file once its status is "
+                "completed and file_path is present."
             ),
             "icons": icon,
             "input_schema": build_browser_session_input_schema(session_params=session_params),

@@ -1,7 +1,7 @@
 /* SoAI - Charts feature chart component types [frontend/assets/ts/features/charts/component/chartComponentTypes.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { ChartThemeFlagInput, CrosshairState, VisiblePointsCache } from '@features/charts/chartTypes.ts';
+import type { ChartThemeFlagInput, CrosshairState } from '@features/charts/chartTypes.ts';
 import type { LayerName } from '@features/charts/Runtime.ts';
 
 interface ThemeColorFlags extends ChartThemeFlagInput {
@@ -86,12 +86,6 @@ interface CanvasDimensions {
     dpr: number;
 }
 
-interface NeedsRedraw {
-    static: boolean;
-    data: boolean;
-    interaction: boolean;
-}
-
 interface ChartPadding {
     top: number;
     right: number;
@@ -136,4 +130,6 @@ interface ColorComponents {
     alpha: number;
 }
 
-export type { CanvasContexts, CanvasDimensions, CanvasLayers, ChartPadding, ChartRuntimeInstance, ColorComponents, ComponentEventDetail, EventHandler, NeedsRedraw, OhlcData, PanState, RedrawRequest, RenderBuffers, RuntimeLayer, Scale, ThemeColorFlags, TimeRange, VisiblePointsCache, VisibleRange, VisibleRangeStats, XAxisDragState, YAxisDragState };
+type ChartEventDetail = ComponentEventDetail | undefined;
+
+export type { ChartEventDetail, CanvasContexts, CanvasDimensions, CanvasLayers, ChartPadding, ChartRuntimeInstance, ColorComponents, ComponentEventDetail, EventHandler, OhlcData, PanState, RedrawRequest, RenderBuffers, RuntimeLayer, Scale, ThemeColorFlags, TimeRange, VisibleRange, VisibleRangeStats, XAxisDragState, YAxisDragState };

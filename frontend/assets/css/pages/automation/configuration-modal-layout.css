@@ -2,66 +2,63 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer pages {
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-turns-container {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-turns-container {
         display: flex;
         flex-direction: column;
         gap: var(--space-3);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-editor-form > .modal-body-section {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-editor-form > .modal-body-section {
         margin-top: var(--space-4);
         display: flex;
         flex-direction: column;
         gap: var(--space-3);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-editor-form > .modal-body-section:first-child {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-editor-form > .modal-body-section:first-child {
         margin-top: 0;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .form-row-split {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .form-row-split {
         display: flex;
         gap: var(--space-4);
         align-items: flex-start;
         flex-wrap: wrap;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .form-row-split--with-action {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .form-row-split--with-action {
         align-items: flex-end;
+        gap: var(--control-action-gap);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .form-col-main {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .form-col-main {
         flex: 7;
         min-width: 260px;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .form-col-action {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .form-col-action {
         flex: 0 0 auto;
         min-width: 0;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-modal-settings-field {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-modal-settings-field {
         margin-bottom: 0;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-modal-settings-row {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-modal-settings-row {
         display: grid;
         grid-template-columns: minmax(0, 1fr) minmax(max-content, calc(var(--control-height) * 4));
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-modal-settings-main {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal :is(.automation-modal-settings-main, .automation-modal-settings-action) {
         min-width: 0;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-modal-settings-action {
-        min-width: 0;
-    }
-
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-modal-settings-action > .ui-button {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-modal-settings-action > .ui-button {
         width: 100%;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-editor-notice {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-editor-notice {
         display: flex;
         flex-direction: column;
         gap: var(--space-3);
@@ -69,30 +66,30 @@
         margin-bottom: var(--space-4);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-editor-notice.u-hidden {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-editor-notice.u-hidden {
         display: var(--hidden-display);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-editor-notice-message {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-editor-notice-message {
         margin: 0;
         white-space: pre-line;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-editor-notice-actions {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-editor-notice-actions {
         display: flex;
         flex-wrap: wrap;
-        gap: var(--space-2);
+        gap: var(--control-action-gap);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-editor-form[inert] {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-editor-form[inert] {
         opacity: 0.55;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-schedule-summary {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-schedule-summary {
         white-space: pre-line;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-configuration-modal .automation-schedule-summary:empty {
+    :where([data-section='automation'], [data-page-scope='automation']).automation-configuration-modal .automation-schedule-summary:empty {
         display: none;
     }
 }

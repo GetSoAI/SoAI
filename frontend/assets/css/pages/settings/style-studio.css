@@ -1,0 +1,285 @@
+/* SoAI - Settings theme style studio styles [frontend/assets/css/pages/settings/style-studio.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer pages {
+    :where([data-section='settings'], [data-page-scope='settings']) .style-presets-item > .setting-control:empty {
+        display: none;
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset {
+        --style-preset-accent: var(--accent-green-default);
+        --style-preset-tint-light: var(--bg-secondary-base);
+        --style-preset-tint-dark: var(--bg-secondary-base);
+        --style-preset-tint: var(--style-preset-tint-light);
+        --style-preset-ink: color-mix(in srgb, var(--text-primary) 34%, transparent);
+        --style-preset-surface: color-mix(in srgb, color-mix(in srgb, var(--style-preset-tint) 50%, var(--bg-secondary-base)) 88%, transparent);
+        --style-preset-control: color-mix(in srgb, var(--text-primary) 9%, transparent);
+        --style-preset-edge: color-mix(in srgb, var(--text-primary) 14%, transparent);
+        flex: 0 0 auto;
+        flex-direction: column;
+        align-items: stretch;
+        gap: var(--space-15);
+        inline-size: calc(var(--space-16) * 3.25);
+        padding: var(--space-15);
+        scroll-snap-align: start;
+    }
+
+    :root.theme-dark :where([data-section='settings'], [data-page-scope='settings']) .style-preset {
+        --style-preset-tint: var(--style-preset-tint-dark);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset[aria-pressed='true'] {
+        border-color: var(--control-focus-ring-color);
+        outline: var(--control-focus-ring-width) solid var(--control-focus-ring-color);
+        outline-offset: calc(var(--control-focus-ring-width) * -1);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-scene {
+        --style-preset-rail-size: 11cqi;
+        --style-preset-button-size: 6.4cqi;
+        position: relative;
+        container-type: inline-size;
+        display: grid;
+        place-items: center;
+        aspect-ratio: 16 / 10;
+        overflow: hidden;
+        border-radius: var(--border-radius-inset);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-wallpaper {
+        position: absolute;
+        inset: 0;
+        display: block;
+        inline-size: 100%;
+        block-size: 100%;
+        object-fit: cover;
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-wallpaper--default {
+        background:
+            var(--app-background-gradient-image) center / cover,
+            var(--app-background-base-raw);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-app {
+        position: relative;
+        display: grid;
+        grid-template-columns: var(--style-preset-rail-size) minmax(0, 1fr);
+        grid-template-rows: 15% minmax(0, 1fr);
+        inline-size: 100%;
+        block-size: 100%;
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) :is(.style-preset-rail, .style-preset-header, .style-preset-card) {
+        background: var(--style-preset-surface);
+        border: var(--border-width-1) solid var(--style-preset-edge);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-rail {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: var(--space-1);
+        padding-block: var(--space-1);
+        border-block: 0;
+        border-inline-start: 0;
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-logo {
+        inline-size: var(--style-preset-button-size);
+        aspect-ratio: 1;
+        margin-block-end: var(--space-05);
+        border: var(--border-width-2) solid var(--text-primary);
+        border-radius: var(--border-radius-pill);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-nav {
+        display: grid;
+        flex: 0 0 auto;
+        place-items: center;
+        inline-size: var(--style-preset-button-size);
+        aspect-ratio: 1;
+        background: var(--style-preset-control);
+        border: var(--border-width-1) solid var(--style-preset-edge);
+        border-radius: var(--space-05);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-nav::before {
+        content: '';
+        inline-size: 50%;
+        aspect-ratio: 1;
+        border: var(--border-width-1) solid var(--style-preset-ink);
+        border-radius: var(--border-radius-pill);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-nav--active::before {
+        border-color: var(--style-preset-accent);
+        background: color-mix(in srgb, var(--style-preset-accent) 35%, transparent);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-header {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        gap: var(--space-15);
+        padding-inline: calc((var(--style-preset-rail-size) - var(--style-preset-button-size)) / 2);
+        border-inline: 0;
+        border-block-start: 0;
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-actions {
+        display: flex;
+        gap: var(--space-05);
+        margin-inline-start: auto;
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-cards {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: repeat(2, minmax(0, 1fr));
+        gap: var(--space-1);
+        padding: var(--space-15);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-card {
+        display: flex;
+        flex-direction: column;
+        min-block-size: 0;
+        overflow: hidden;
+        border-radius: var(--space-1);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-card--wide {
+        grid-column: 1 / -1;
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-card-head {
+        display: flex;
+        align-items: center;
+        flex: 0 0 auto;
+        padding: var(--space-05) var(--space-1);
+        background: var(--style-preset-control);
+        border-block-end: var(--border-width-1) solid var(--style-preset-edge);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-card-body {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-05);
+        min-block-size: 0;
+        padding: var(--space-05) var(--space-1);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-line {
+        inline-size: 100%;
+        block-size: var(--space-05);
+        background: var(--style-preset-ink);
+        border-radius: var(--border-radius-pill);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-line--title {
+        inline-size: 45%;
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-line--heading {
+        inline-size: 32%;
+        block-size: var(--space-1);
+        background: color-mix(in srgb, var(--text-primary) 70%, transparent);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-line--short {
+        inline-size: 55%;
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-card--stats > .style-preset-card-body {
+        flex-direction: row;
+        align-items: stretch;
+        gap: var(--space-05);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-stat {
+        display: flex;
+        flex: 1 1 0;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-05);
+        background: var(--style-preset-control);
+        border-radius: var(--space-05);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-stat-value {
+        inline-size: 45%;
+        block-size: var(--space-1);
+        background: color-mix(in srgb, var(--text-primary) 70%, transparent);
+        border-radius: var(--border-radius-pill);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-days {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: var(--space-05);
+        inline-size: 100%;
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-day {
+        aspect-ratio: 1;
+        border: var(--border-width-1) solid transparent;
+        border-radius: var(--space-05);
+        background: radial-gradient(circle, var(--style-preset-ink) 30%, transparent 32%);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-day--today {
+        border-color: color-mix(in srgb, var(--style-preset-accent) 55%, transparent);
+        background-color: color-mix(in srgb, var(--style-preset-accent) 16%, transparent);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-row {
+        display: flex;
+        align-items: center;
+        gap: var(--space-1);
+        inline-size: 100%;
+        padding: var(--space-05);
+        background: var(--style-preset-control);
+        border-radius: var(--space-05);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-badge {
+        flex: 0 0 26%;
+        block-size: var(--space-15);
+        border: var(--border-width-1) solid var(--style-preset-ink);
+        border-radius: var(--border-radius-pill);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-check {
+        position: absolute;
+        inset-block-start: var(--space-1);
+        inset-inline-end: var(--space-1);
+        display: grid;
+        place-items: center;
+        inline-size: var(--space-5);
+        block-size: var(--space-5);
+        color: var(--color-white);
+        background: var(--control-focus-ring-color);
+        border-radius: var(--border-radius-pill);
+        box-shadow: var(--shadow-lift-soft);
+        opacity: 0;
+        transition: opacity var(--duration-300) var(--ease-in-out);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset[aria-pressed='true'] .style-preset-check {
+        opacity: 1;
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .style-preset-name {
+        overflow: hidden;
+        font-size: var(--font-size-caption-plus);
+        font-weight: var(--font-weight-semibold);
+        text-align: center;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+}

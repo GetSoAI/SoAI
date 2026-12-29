@@ -14,6 +14,8 @@ const KNOWN_HELP_TEXT_RESOLVERS: Readonly<Record<string, () => string>> = Object
     'TOOLS.MCP.SECRET_PROMPT.HANDLE_STORE_MAX_TOTAL': () => i18n.t('settings.mcp.configHelp.secretPromptHandleStoreMaxTotal'),
     'TOOLS.MCP.SECRET_PROMPT.HANDLE_STORE_MAX_PER_USER': () => i18n.t('settings.mcp.configHelp.secretPromptHandleStoreMaxPerUser'),
     'TOOLS.MCP.SHELL.ENABLED': () => i18n.t('settings.mcp.configHelp.shellEnabled'),
+    'TOOLS.MCP.SHELL.WAIT_DEFAULT_TIMEOUT_MS': () => i18n.t('settings.mcp.configHelp.shellWaitDefaultTimeoutMs'),
+    'TOOLS.MCP.SHELL.WAIT_MAX_TIMEOUT_MS': () => i18n.t('settings.mcp.configHelp.shellWaitMaxTimeoutMs'),
     'TOOLS.MCP.SHELL.COMMAND_BLACKLIST': () => i18n.t('settings.mcp.configHelp.shellBlacklist'),
     'TOOLS.MCP.FILE_GUARD_READ_BEFORE_WRITE.ENABLED': () => i18n.t('settings.mcp.configHelp.fileGuardReadBeforeWriteEnabled'),
     'TOOLS.MCP.BROWSER.ENABLED': () => i18n.t('settings.mcp.configHelp.browserEnabled'),

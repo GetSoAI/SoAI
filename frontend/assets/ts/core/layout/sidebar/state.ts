@@ -2,21 +2,19 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 interface SidebarState {
-    collapsed: boolean;
+    desktopCollapsed: boolean;
     peeking: boolean;
     mobile: boolean;
-    open: boolean;
-    lastDesktopCollapsed: boolean;
+    mobileOpen: boolean;
     grantedActions: ReadonlySet<string>;
     permissionsUnavailable: boolean;
 }
 
 const createInitialSidebarState = (): SidebarState => ({
-    collapsed: true,
+    desktopCollapsed: true,
     peeking: false,
     mobile: false,
-    open: false,
-    lastDesktopCollapsed: true,
+    mobileOpen: false,
     grantedActions: new Set(),
     permissionsUnavailable: false
 });

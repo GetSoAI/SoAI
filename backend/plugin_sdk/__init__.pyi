@@ -4,19 +4,30 @@
 from __future__ import annotations
 
 from core.archives.errors import ArchiveLinkTargetNotFoundError
-from core.concurrency.cancellation_cleanup import run_idempotent_current_task_operation
+from core.concurrency.cancellation import CancellationToken
+from core.concurrency.cancellation_cleanup import (
+    cancellation_cleanup,
+    run_idempotent_current_task_operation,
+)
 from core.concurrency.deadlines import MonotonicDeadline, deadline_after
 from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.config.gpu_binding import gpu_binding_selected_device_ids
 from core.config.protocols import ConfigProtocol
-from core.errors.backend_lifecycle import IpcCancellationCleanupError, NativeProbeTerminationError
+from core.errors.backend_lifecycle import (
+    BackendRebootRequired,
+    IpcCancellationCleanupError,
+    NativeProbeTerminationError,
+)
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception, log_handled_exception
 from core.errors.memory_exhaustion import (
     classify_memory_exhaustion,
     raise_for_memory_exhaustion,
 )
+from core.errors.public_projection import project_public_error
 from core.events.protocols import EventBusProtocol
+from core.files.file_identity import FileIdentity
+from core.files.inline_image_payload import estimate_inline_image_base64_chars
 from core.files.locking import guarded_file_lock
 from core.files.temp_files import create_persistent_staging_directory
 from core.files.windows_reparse_points import is_windows_reparse_point
@@ -33,7 +44,12 @@ from core.filesystem.hashing import (
     calculate_file_hash,
     calculate_file_hash_sync,
 )
-from core.filesystem.operation_errors import build_filesystem_operation_error
+from core.filesystem.install_tree_sync import fsync_install_tree
+from core.filesystem.open_files import open_regular_binary_no_symlink
+from core.filesystem.operation_errors import (
+    build_filesystem_operation_error,
+    raise_for_exhausted_storage,
+)
 from core.filesystem.size_calculation import get_path_size
 from core.hardware.disk_reservation_records import DiskSpaceReservationRequest
 from core.hardware.gpu_inventory_errors import require_gpu_discovery_capabilities
@@ -46,9 +62,87 @@ from core.hardware.native_compatibility_assessment import (
     assess_native_compatibility,
     has_native_runtime_evidence,
     require_native_compatibility,
+    resolve_cuda_device_uuids,
+    resolve_xpu_device_uuids,
 )
 from core.hardware.native_execution_devices import native_execution_devices_unchanged
+from core.ipc.settings import resolve_ipc_max_message_bytes_from_env
+from core.media.image_capability_inspection import build_local_image_capability_inspection
+from core.media.image_contracts import (
+    ImageDimensionGrid,
+    ImageEditIntent,
+    ImageFixedSizes,
+    ImageGenerationIntent,
+    ImageGeometry,
+    ImageInputReference,
+    ImageMaskConstraint,
+    ImageModelDescriptor,
+    ImageOperationDescriptor,
+    ImageOutputConstraint,
+    ImagePromptConstraint,
+    ImageReferenceConstraint,
+    ImageSourcePreparation,
+    ImageTokenizerBudget,
+    ImageUpscaleConstraint,
+    ImageUpscaleIntent,
+)
+from core.media.image_descriptor_decoding import decode_image_model_descriptor
+from core.media.image_descriptor_encoding import encode_image_model_descriptor
+from core.media.image_execution_binding import image_descriptor_fingerprint
+from core.media.image_geometry import encode_image_size_constraint
+from core.media.image_local_execution import LocalImageExecutionDeclaration
+from core.media.image_outcome_fields import encode_image_failure
+from core.media.image_request_codec import decode_image_request, encode_image_request
+from core.media.image_request_errors import build_image_request_validation_error
+from core.media.image_result_codec import decode_image_runtime_result, encode_image_runtime_result
+from core.media.image_runtime_result import (
+    ImageBlockedOutput,
+    ImageExecutionProvenance,
+    ImageFailedOutput,
+    ImageProducedOutput,
+    ImageRuntimeResult,
+)
+from core.media.image_source_constraints import (
+    encode_image_source_preparation,
+    preserved_image_source_preparation,
+)
+from core.media.process_runtime import resolve_managed_media_executables
+from core.models.artifact_observation import (
+    capture_model_artifact_observation,
+    index_model_artifact_records,
+    model_artifact_observation_metadata,
+    model_discovery_artifact_id,
+    read_cached_model_artifact,
+)
+from core.models.capability_inspection import (
+    build_model_capability_inspection,
+    degrade_provider_model_capability_inspections,
+    model_capability_inspection_fingerprint,
+    read_cached_model_capability_inspection,
+)
+from core.models.context_window import extract_context_window_tokens_from_metadata
+from core.models.discovery_context import ModelDiscoveryContext
+from core.models.discovery_snapshot import ModelDiscoverySnapshot
+from core.models.execution_declarations import validate_model_execution_declarations
+from core.models.gguf_capability_metadata import GgufModelMetadata, read_gguf_metadata
+from core.models.image_parameter_profile import (
+    ImageParameterProfile,
+    resolve_image_parameter_profile,
+)
+from core.models.image_request_parameters import (
+    project_image_role_parameters,
+    validate_image_operation_parameters,
+)
+from core.models.metadata_json import ModelMetadataJSON, read_model_metadata_json
+from core.models.provider_backing import select_provider_model_records
+from core.models.provider_catalog_observation import (
+    provider_catalog_conditional_headers as provider_catalog_conditional_headers,
+)
+from core.models.provider_catalog_observation import (
+    read_provider_catalog_validators as read_provider_catalog_validators,
+)
 from core.models.remote_model_search_payloads import normalize_model_search_payload
+from core.models.verified_artifact import ModelChecksumEvidence, verify_model_artifact_file
 from core.network.errors import HTTPReadUnavailableError
 from core.network.retryable_reads import run_retryable_http_read
 from core.openai.audio_upload_responses import (
@@ -57,7 +151,13 @@ from core.openai.audio_upload_responses import (
     is_audio_upload_error_response,
     read_audio_upload_error_response,
 )
-from core.openai.capability_evidence import build_openai_model_capability_profile
+from core.openai.capability_evidence import (
+    build_openai_model_capability_profile,
+    build_openai_model_unknown_defaults,
+)
+from core.openai.capability_evidence_contract import (
+    extract_openai_model_capability_facts as extract_openai_model_capability_facts,
+)
 from core.openai.context_overflow_validation import (
     build_context_overflow_validation_error,
     extract_context_overflow_validation,
@@ -108,7 +208,21 @@ from core.plugins.runtime_services import (
     PluginPathResolver,
     PluginRuntimeServices,
 )
+from core.plugins.windows_guest_layout import (
+    require_windows_guest_model_storage,
+    windows_guest_command,
+    windows_guest_directory,
+    windows_guest_ownership,
+    windows_guest_retirement_pending,
+)
 from core.security.public_text_redaction import sanitize_public_diagnostic_text
+from core.serialization.base64_values import decode_base64_ascii
+from core.serialization.json import serialize_json_compact_stable
+from core.serialization.json_parsing import parse_json_value
+from core.streaming.bounded_stream import bounded_byte_stream
+from core.studio.image_attempt_authority import ImageAttemptAuthority
+from core.studio.image_non_execution import ImageNonExecutionProof
+from core.system.async_process_capture import run_argv_capture_async
 from core.system.commands import run_argv_capture
 from core.system.docker_storage.location import DockerStorageLocation
 from core.system.docker_storage.resolver import resolve_docker_storage, revalidate_docker_storage
@@ -126,7 +240,8 @@ from core.system.native_runtime_probes import (
 from core.system.subprocess_env import build_minimal_subprocess_env
 from core.tasks.periodic import run_periodic_task
 from core.types.dict import freeze_json_dict
-from core.types.json import JSONDict, JSONValue
+from core.types.json import JSONDict, JSONValue, is_json_dict
+from core.types.json_value import filter_json_mapping_strict
 from core.types.protocols import HttpClientProtocol
 from plugin_sdk.config import Config, ConfigError
 from plugin_sdk.config_building import build_config, safe_config_float, safe_config_int
@@ -135,6 +250,10 @@ from plugin_sdk.contracts.accelerator_inventory import snapshot_accelerator_inve
 from plugin_sdk.contracts.archive_extraction import (
     async_safe_tar_extractall,
     async_safe_zip_extractall,
+)
+from plugin_sdk.contracts.artifact_directory import (
+    collect_artifact_directories,
+    walk_artifact_directory,
 )
 from plugin_sdk.contracts.backend_variant_resources import load_backend_variant_options
 from plugin_sdk.contracts.chat_template_role_policy import (
@@ -150,15 +269,17 @@ from plugin_sdk.contracts.config_access import (
     get_config_int,
     get_config_str,
 )
-from plugin_sdk.contracts.downloads import async_stream_download_to_file
+from plugin_sdk.contracts.downloads import DownloadInterruption, async_stream_download_to_file
 from plugin_sdk.contracts.errors import (
     ErrorType,
     PluginConfigurationError,
     error_type_to_status_code,
 )
+from plugin_sdk.contracts.local_artifact_removal import delete_local_model_artifact
 from plugin_sdk.contracts.loopback_listener_processes import (
     LoopbackListenerIdentity,
     LoopbackListenerResolution,
+    reconcile_managed_script_processes,
     resolve_verified_loopback_listener_identity,
     terminate_verified_loopback_listener,
 )
@@ -169,16 +290,12 @@ from plugin_sdk.contracts.model_artifacts import (
     RemoteArtifactFile,
     build_artifact_directory_name,
     build_direct_artifact_directory,
-    collect_artifact_directories,
     group_remote_artifact_files,
     inspect_artifact_directory,
     parse_artifact_shard_filename,
+    select_artifact_reference,
 )
-from plugin_sdk.contracts.model_variants import (
-    build_model_variant,
-    normalize_variant_name,
-    resolve_model_download_required_bytes,
-)
+from plugin_sdk.contracts.model_variants import build_model_variant, normalize_variant_name
 from plugin_sdk.contracts.native_runtime_probe import (
     NativeRuntimeProbeResult,
     classify_llama_server_probe,
@@ -276,6 +393,7 @@ from plugin_sdk.errors import (
     FeatureDisabledError,
     ModelOutputContractError,
     NotFoundError,
+    PayloadTooLargeError,
     ProcessError,
     SecurityError,
     SoAIError,
@@ -324,7 +442,51 @@ from plugin_sdk.runtime_network import (
     validate_runtime_host_port,
 )
 
-__all__ = (
+__all__: tuple[str, ...] = (
+    "ImageInputReference",
+    "ImageGenerationIntent",
+    "ImageEditIntent",
+    "ImageUpscaleIntent",
+    "decode_image_request",
+    "encode_image_request",
+    "ImageExecutionProvenance",
+    "ImageProducedOutput",
+    "ImageBlockedOutput",
+    "ImageFailedOutput",
+    "ImageRuntimeResult",
+    "decode_image_runtime_result",
+    "encode_image_runtime_result",
+    "ImageGeometry",
+    "ImageFixedSizes",
+    "ImageDimensionGrid",
+    "ImageSourcePreparation",
+    "ImageReferenceConstraint",
+    "ImageMaskConstraint",
+    "ImageTokenizerBudget",
+    "ImagePromptConstraint",
+    "ImageOutputConstraint",
+    "ImageUpscaleConstraint",
+    "ImageOperationDescriptor",
+    "ImageModelDescriptor",
+    "ImageAttemptAuthority",
+    "ImageNonExecutionProof",
+    "LocalImageExecutionDeclaration",
+    "image_descriptor_fingerprint",
+    "encode_image_size_constraint",
+    "encode_image_source_preparation",
+    "preserved_image_source_preparation",
+    "project_image_role_parameters",
+    "validate_image_operation_parameters",
+    "decode_base64_ascii",
+    "bounded_byte_stream",
+    "estimate_inline_image_base64_chars",
+    "resolve_ipc_max_message_bytes_from_env",
+    "parse_json_value",
+    "serialize_json_compact_stable",
+    "decode_image_model_descriptor",
+    "encode_image_model_descriptor",
+    "ImageParameterProfile",
+    "resolve_image_parameter_profile",
     "load_backend_variant_options",
     "LOGO_FILENAMES",
     "MAX_LOGO_SOURCE_BYTES",
@@ -335,6 +497,7 @@ __all__ = (
     "sanitize_plugin_logo",
     "AcceleratorMemoryExhaustedError",
     "BackendPrerequisiteError",
+    "BackendRebootRequired",
     "ArchiveLinkTargetNotFoundError",
     "AUTO_BACKEND_VARIANT_ID",
     "BasePlugin",
@@ -362,7 +525,16 @@ __all__ = (
     "FilesProtocol",
     "JSONDict",
     "JSONValue",
+    "is_json_dict",
     "ModelContext",
+    "ModelDiscoveryContext",
+    "ModelChecksumEvidence",
+    "verify_model_artifact_file",
+    "capture_model_artifact_observation",
+    "index_model_artifact_records",
+    "model_discovery_artifact_id",
+    "read_cached_model_artifact",
+    "model_artifact_observation_metadata",
     "OfflineModeError",
     "ModelMetadataStore",
     "NoDefault",
@@ -375,6 +547,7 @@ __all__ = (
     "ModelOutputContractError",
     "OpenAIChatFeature",
     "NotFoundError",
+    "PayloadTooLargeError",
     "OpenAIEndpoint",
     "ProcessError",
     "OpenAIImageFeature",
@@ -403,6 +576,25 @@ __all__ = (
     "build_openai_upstream_error_details",
     "build_openai_provider_http_error",
     "build_openai_model_capability_profile",
+    "build_openai_model_unknown_defaults",
+    "read_model_metadata_json",
+    "ModelMetadataJSON",
+    "FileIdentity",
+    "open_regular_binary_no_symlink",
+    "GgufModelMetadata",
+    "ModelDiscoverySnapshot",
+    "select_provider_model_records",
+    "provider_catalog_conditional_headers",
+    "read_provider_catalog_validators",
+    "build_model_capability_inspection",
+    "build_local_image_capability_inspection",
+    "validate_model_execution_declarations",
+    "extract_openai_model_capability_facts",
+    "degrade_provider_model_capability_inspections",
+    "model_capability_inspection_fingerprint",
+    "read_cached_model_capability_inspection",
+    "read_gguf_metadata",
+    "extract_context_window_tokens_from_metadata",
     "compose_openai_provider_url",
     "extract_context_overflow_validation",
     "normalize_openai_provider_query_params",
@@ -445,6 +637,7 @@ __all__ = (
     "async_remove",
     "async_safe_tar_extractall",
     "async_safe_zip_extractall",
+    "DownloadInterruption",
     "async_stream_download_to_file",
     "run_retryable_http_read",
     "run_idempotent_current_task_operation",
@@ -459,9 +652,12 @@ __all__ = (
     "build_artifact_directory_name",
     "build_direct_artifact_directory",
     "collect_artifact_directories",
+    "delete_local_model_artifact",
+    "walk_artifact_directory",
     "group_remote_artifact_files",
     "inspect_artifact_directory",
     "parse_artifact_shard_filename",
+    "select_artifact_reference",
     "build_model_variant",
     "build_parameter_schema",
     "build_schema_cli_arguments",
@@ -470,14 +666,22 @@ __all__ = (
     "snapshot_accelerator_inventory",
     "gpu_binding_selected_device_ids",
     "freeze_json_dict",
+    "filter_json_mapping_strict",
     "require_cpu_instruction_features",
     "require_cuda_13_device_support",
     "NativeCompatibilityAssessment",
     "require_native_compatibility",
     "assess_native_compatibility",
     "has_native_runtime_evidence",
+    "resolve_cuda_device_uuids",
+    "resolve_xpu_device_uuids",
     "native_execution_devices_unchanged",
     "require_gpu_discovery_capabilities",
+    "windows_guest_command",
+    "windows_guest_directory",
+    "windows_guest_ownership",
+    "windows_guest_retirement_pending",
+    "require_windows_guest_model_storage",
     "build_repository_artifact_directory",
     "build_repository_artifact_model_identifier",
     "resolve_repository_artifact_model_identifier",
@@ -485,6 +689,7 @@ __all__ = (
     "calculate_eta",
     "calculate_file_hash",
     "calculate_file_hash_sync",
+    "fsync_install_tree",
     "enforce_offline_policy",
     "ensure_dirs_exist",
     "ensure_parent_dirs_exist",
@@ -520,12 +725,13 @@ __all__ = (
     "wait_for_process_output_drained",
     "classify_memory_exhaustion",
     "raise_for_memory_exhaustion",
+    "raise_for_exhausted_storage",
     "require_online_mode",
     "require_backend_variant_id",
-    "resolve_model_download_required_bytes",
     "resolve_embedding_batch_limit",
     "run_periodic_task",
     "run_argv_capture",
+    "run_argv_capture_async",
     "NativeImageAllowance",
     "native_image_allowance",
     "RuntimeVerificationTimeoutError",
@@ -544,6 +750,7 @@ __all__ = (
     "resolve_docker_storage",
     "revalidate_docker_storage",
     "build_minimal_subprocess_env",
+    "resolve_managed_media_executables",
     "runtime_flags",
     "safe_config_float",
     "safe_config_int",
@@ -552,6 +759,7 @@ __all__ = (
     "ManagedProcessSession",
     "LoopbackListenerIdentity",
     "LoopbackListenerResolution",
+    "reconcile_managed_script_processes",
     "resolve_verified_loopback_listener_identity",
     "spawn_logged_process",
     "terminate_verified_loopback_listener",
@@ -571,4 +779,9 @@ __all__ = (
     "run_native_runtime_probe",
     "classify_llama_server_probe",
     "build_filesystem_operation_error",
+    "cancellation_cleanup",
+    "CancellationToken",
+    "project_public_error",
+    "encode_image_failure",
+    "build_image_request_validation_error",
 )

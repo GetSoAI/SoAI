@@ -199,6 +199,7 @@ def run_native_probe(
     return run_argv_capture(
         argv,
         timeout=max(1, math.ceil(remaining)),
+        deadline=budget.deadline if os.name == "nt" else None,
         env=env,
         cwd=cwd,
         encoding=encoding,

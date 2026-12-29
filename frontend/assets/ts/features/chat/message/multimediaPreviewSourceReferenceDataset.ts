@@ -1,6 +1,7 @@
 /* SoAI - Chat multimedia preview source reference dataset mapping [frontend/assets/ts/features/chat/message/multimediaPreviewSourceReferenceDataset.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { encodeVirtualPathAttribute, decodeVirtualPathAttribute } from '@core/fileexplorerbrowser/paths.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { isAbsoluteHttpUrl, type TrustedHtml } from '@core/security/public.ts';
 import { EMPTY_UI_HTML, uiAttributes } from '@core/security/uiHtml.ts';
@@ -30,7 +31,7 @@ const resolveChatMultimediaPreviewSourceReferenceForUrl = (value: string): Conte
     if (isAbsoluteHttpUrl(trimmed)) {
         return Object.freeze({ type: 'url', value: trimmed });
     }
-    return Object.freeze({ type: 'path', value: trimmed });
+    return Object.freeze({ type: 'path', value });
 };
 
 const normalizeChatMultimediaPreviewSourceReference = (sourceReference: ContentPreviewSourceReference | null): ContentPreviewSourceReference | null => {
@@ -55,13 +56,14 @@ const normalizeChatMultimediaPreviewSourceReference = (sourceReference: ContentP
 
 const readChatMultimediaPreviewSourceReference = (actionElement: HTMLElement): ContentPreviewSourceReference | null => {
     const type = toTrimmedString(actionElement.dataset['mediaSourceType'] ?? '');
-    const value = toTrimmedString(actionElement.dataset['mediaSourceValue'] ?? '');
+    const raw = actionElement.dataset['mediaSourceValue'] ?? '';
+    const value = type === 'url' ? raw : decodeVirtualPathAttribute(raw);
     const conversationId = toTrimmedString(actionElement.dataset['mediaSourceConversationId'] ?? '');
     const rootFingerprint = toTrimmedString(actionElement.dataset['mediaSourceRootFingerprint'] ?? '');
     if (!type && !value && !conversationId && !rootFingerprint) {
         return null;
     }
-    if (!value) {
+    if (!value.trim()) {
         throw new Error('Chat multimedia preview data-media-source-value is required when data-media-source-type is set');
     }
     if (type === 'conversation_soai_path') {
@@ -86,7 +88,7 @@ const applyChatMultimediaPreviewSourceReferenceDataset = (element: HTMLElement, 
         return;
     }
     element.dataset['mediaSourceType'] = normalized.type;
-    element.dataset['mediaSourceValue'] = normalized.value;
+    element.dataset['mediaSourceValue'] = encodeVirtualPathAttribute(normalized.value);
     if (normalized.type === 'conversation_soai_path') {
         element.dataset['mediaSourceConversationId'] = normalized.conversationId;
         element.dataset['mediaSourceRootFingerprint'] = normalized.rootFingerprint;
@@ -103,7 +105,7 @@ const renderChatMultimediaPreviewSourceReferenceAttributes = (sourceReference: C
     }
     return uiAttributes({
         [CHAT_MULTIMEDIA_PREVIEW_SOURCE_DATASET.sourceType.attributeName]: normalized.type,
-        [CHAT_MULTIMEDIA_PREVIEW_SOURCE_DATASET.sourceValue.attributeName]: normalized.value,
+        [CHAT_MULTIMEDIA_PREVIEW_SOURCE_DATASET.sourceValue.attributeName]: encodeVirtualPathAttribute(normalized.value),
         [CHAT_MULTIMEDIA_PREVIEW_SOURCE_DATASET.sourceConversationId.attributeName]: normalized.type === 'conversation_soai_path' ? normalized.conversationId : undefined,
         [CHAT_MULTIMEDIA_PREVIEW_SOURCE_DATASET.sourceRootFingerprint.attributeName]: normalized.type === 'conversation_soai_path' ? normalized.rootFingerprint : undefined
     });

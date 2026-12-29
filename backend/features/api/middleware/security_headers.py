@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from core.files.content_types import normalize_content_type
 from core.runtime.proxy_headers import (
     normalize_scheme_value,
     parse_forwarded_proto,
@@ -30,6 +31,8 @@ class SecurityHeadersMiddleware:
             "insecure_policy",
             "permissions_policy",
             "secure_policy",
+            "secure_pdf_frame_policy",
+            "insecure_pdf_frame_policy",
         )
 
         def __init__(self) -> None:
@@ -37,6 +40,8 @@ class SecurityHeadersMiddleware:
             self.secure_policy = ""
             self.insecure_policy = ""
             self.permissions_policy = ""
+            self.secure_pdf_frame_policy = ""
+            self.insecure_pdf_frame_policy = ""
 
     DEFAULT_CSP_DIRECTIVES: tuple[str, ...] = (
         "default-src 'self'",
@@ -140,6 +145,29 @@ class SecurityHeadersMiddleware:
                 return candidate
         return cls.DEFAULT_PERMISSIONS_POLICY
 
+    @staticmethod
+    def _pdf_frame_policy(policy: str) -> str:
+        ancestors = "frame-ancestors 'self'"
+        directives = [
+            ancestors if directive.split(maxsplit=1)[0].lower() == "frame-ancestors" else directive
+            for part in policy.split(";")
+            if (directive := part.strip())
+        ]
+        return "; ".join(normalize_string_sequence([*directives, ancestors]))
+
+    @staticmethod
+    def _is_inline_pdf_response(status: int, headers: Headers) -> bool:
+        if status not in (200, 206):
+            return False
+        types = headers.getlist("content-type")
+        dispositions = headers.getlist("content-disposition")
+        return (
+            len(types) == 1
+            and normalize_content_type(types[0]) == "application/pdf"
+            and len(dispositions) == 1
+            and dispositions[0].partition(";")[0].strip().lower() == "inline"
+        )
+
     @classmethod
     def configure_state(
         cls,
@@ -158,6 +186,8 @@ class SecurityHeadersMiddleware:
         state.hsts_enabled = bool(hsts_enabled)
         state.secure_policy = secure_policy
         state.insecure_policy = cls._without_upgrade_directive(secure_policy)
+        state.secure_pdf_frame_policy = cls._pdf_frame_policy(secure_policy)
+        state.insecure_pdf_frame_policy = cls._pdf_frame_policy(state.insecure_policy)
         state.permissions_policy = cls._normalize_permissions_policy(permissions_policy)
         return state
 
@@ -180,21 +210,23 @@ class SecurityHeadersMiddleware:
                 setter(response_headers, "X-Content-Type-Options", "nosniff")
                 setter(response_headers, "X-Robots-Tag", ROBOTS_POLICY)
                 setter(response_headers, "Referrer-Policy", "same-origin")
-                setter(response_headers, "X-Frame-Options", "DENY")
+                inline_pdf = self._is_inline_pdf_response(message["status"], response_headers)
+                setter(response_headers, "X-Frame-Options", "SAMEORIGIN" if inline_pdf else "DENY")
                 setter(response_headers, "Cross-Origin-Resource-Policy", "same-origin")
                 setter(
                     response_headers,
                     "Permissions-Policy",
                     self._config_state.permissions_policy,
                 )
-                if response_headers.get("Content-Security-Policy") is None:
+                state = self._config_state
+                if scheme == "https":
+                    policy = state.secure_pdf_frame_policy if inline_pdf else state.secure_policy
+                else:
                     policy = (
-                        self._config_state.secure_policy
-                        if scheme == "https"
-                        else self._config_state.insecure_policy
+                        state.insecure_pdf_frame_policy if inline_pdf else state.insecure_policy
                     )
-                    if policy:
-                        response_headers["Content-Security-Policy"] = policy
+                if policy:
+                    setter(response_headers, "Content-Security-Policy", policy)
                 if self._config_state.hsts_enabled and scheme == "https":
                     response_headers["Strict-Transport-Security"] = (
                         f"max-age={HSTS_MAX_AGE_SECONDS}; includeSubDomains"

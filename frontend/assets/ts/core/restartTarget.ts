@@ -2,9 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
-import type { RestartState } from '@core/restartStateGateway.ts';
-
-type RestartTargetAction = 'restartApplication' | 'rebootSystem';
+import type { RestartState, RestartTargetAction } from '@core/restartStateGateway.ts';
 
 interface RestartTargetRouter {
     navigate: (route: string) => Promise<void>;
@@ -15,6 +13,7 @@ const SYSTEM_RESTART_SOURCE_PREFIX = 'soai_os.';
 
 const resolveRestartTargetAction = (state: RestartState): RestartTargetAction | null => {
     if (!state.required) return null;
+    if (state.effectiveTarget !== undefined) return state.effectiveTarget;
     return state.notifications.some((notification) => notification.path !== null && notification.path.startsWith(SYSTEM_RESTART_SOURCE_PREFIX)) ? 'rebootSystem' : 'restartApplication';
 };
 

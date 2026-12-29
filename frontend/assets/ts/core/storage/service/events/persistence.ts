@@ -83,6 +83,7 @@ const createStoragePersistenceHandlers = ({ state, dependencies, adapters, broad
             adapters.writeStorage('localStorage', keys.language, state.cache.ui.language);
             adapters.writeStorage('localStorage', keys.animationSpeed, state.cache.ui.animationSpeed);
             adapters.writeStorage('localStorage', keys.interfaceScale, state.cache.ui.interfaceScale);
+            adapters.writeStorage('localStorage', keys.interfaceFont, state.cache.ui.interfaceFont);
             return;
         }
         if (group === 'chat') {

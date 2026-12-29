@@ -5,4 +5,6 @@ const normalizeToolLeafName = (toolName: string): string => {
     return toolName.split('.').slice(-1)[0]?.trim().toLowerCase().replace(/\s+/g, '_') ?? '';
 };
 
-export { normalizeToolLeafName };
+const isImageOperationToolName = (toolName: string): boolean => ['generate_image', 'edit_image', 'upscale_image'].includes(normalizeToolLeafName(toolName));
+
+export { isImageOperationToolName, normalizeToolLeafName };

@@ -54,6 +54,7 @@ async def finalize_task_noncritical(
     message: str,
     result: Mapping[str, JSONValue] | None = None,
     error_code: int | None = None,
+    error_type: str | None = None,
     error_message: str | None = None,
     level: str = "warning",
 ) -> bool:
@@ -64,6 +65,7 @@ async def finalize_task_noncritical(
             status,
             result=result,
             error_code=error_code,
+            error_type=error_type,
             error_message=error_message,
         ),
         log=log,

@@ -19,11 +19,13 @@ from app.updater.release_contract import (
     checksum_asset_name,
     macos_release_manifest_asset_name,
     release_manifest_asset_name,
+    release_signing_policy,
     require_canonical_release_version,
     windows_release_manifest_asset_name,
 )
 from app.updater.release_manifest import parse_release_manifest_bytes
 from app.updater.release_signature import (
+    MAX_RELEASE_SIGNATURE_BYTES,
     release_public_key_fingerprint,
     verify_release_manifest_signature,
 )
@@ -41,7 +43,6 @@ if TYPE_CHECKING:
 __all__ = ("main", "verify_offline_release")
 
 MAX_MANIFEST_BYTES = 64 * 1024 * 1024
-MAX_SIGNATURE_BYTES = 1024
 MAX_CHECKSUM_BYTES = 1024
 MAX_UPLOAD_INVENTORY_BYTES = 64 * 1024
 
@@ -150,7 +151,8 @@ def verify_offline_release(
     output_prefix = "SoAI" if edition == "soai-core" else "SoAI-OS"
     inventory_name = f"{output_prefix}-{version}-upload-inventory.txt"
     require_regular_release_file(public_key_path, label="Release public key")
-    fingerprint = release_public_key_fingerprint(public_key_path)
+    policy = release_signing_policy(version, edition)
+    fingerprint = release_public_key_fingerprint(public_key_path, policy)
     if fingerprint != expected_public_key_sha256:
         raise ValidationError("Release public key fingerprint does not match the trusted value.")
     primary_manifest_spec = (
@@ -182,14 +184,17 @@ def verify_offline_release(
         )
         signature_bytes = read_bounded_release_file(
             os.path.join(artifacts_directory, signature_name),
-            maximum_bytes=MAX_SIGNATURE_BYTES,
+            maximum_bytes=MAX_RELEASE_SIGNATURE_BYTES,
             label="Release manifest signature",
         )
-        verify_release_manifest_signature(
+        signer_fingerprint = verify_release_manifest_signature(
             manifest_bytes=manifest_bytes,
             signature_bytes=signature_bytes,
             public_key_path=public_key_path,
+            policy=policy,
         )
+        if signer_fingerprint != expected_public_key_sha256:
+            raise ValidationError("Release signing key changed during verification.")
         manifest = parse_release_manifest_bytes(
             manifest_bytes,
             expected_version=version,

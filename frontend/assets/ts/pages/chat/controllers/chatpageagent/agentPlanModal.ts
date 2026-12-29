@@ -1,6 +1,8 @@
 /* SoAI - Chat page agent plan modal [frontend/assets/ts/pages/chat/controllers/chatpageagent/agentPlanModal.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { collectMarkdownCodeFences } from '@core/richtextrenderer/richTextBlockSyntax.ts';
+import { prepareSvgCodePreviews } from '@core/richtextrenderer/svgCodePreview.ts';
 import { toTrustedUiHtml } from '@core/security/public.ts';
 import type { AgentPlanStep } from '@core/chat/agentTypes.ts';
 import { dom } from '@core/dom/dom.ts';
@@ -13,6 +15,7 @@ import { downloadFile, sanitizeDownloadFilename } from '@core/primitives/downloa
 import { AGENT_PLAN_MODAL_ID } from '@features/chat/public.ts';
 import { copyCodeBlock, type CopyCodeBlockHost } from '@pages/chat/controllers/page/actions/copyCodeBlock.ts';
 import type { ChatPageAgentHost } from '@pages/chat/controllers/chatpageagent/contracts.ts';
+import { collapseWhitespace } from '@core/primitives/text.ts';
 
 type AgentPlanModalArguments = {
     host: ChatPageAgentHost;
@@ -24,7 +27,6 @@ type AgentPlanModalArguments = {
     onModalClose: () => void;
 };
 
-const FENCED_CODE_BLOCK_PATTERN = /```([^\n`]*)\s*\n([\s\S]*?)```/g;
 const PLAN_DOWNLOAD_FALLBACK_FILENAME = 'agent-plan.md';
 
 const createCopyCodeBlockHost = (host: ChatPageAgentHost): CopyCodeBlockHost => {
@@ -37,15 +39,9 @@ const createCopyCodeBlockHost = (host: ChatPageAgentHost): CopyCodeBlockHost => 
 
 const extractFencedCodeBlocks = (markdown: string): string[] => {
     const normalizedMarkdown = String(markdown ?? '').replace(/\r\n?/g, '\n');
-    const codeBlocks: string[] = [];
-    let match: RegExpExecArray | null;
-    while ((match = FENCED_CODE_BLOCK_PATTERN.exec(normalizedMarkdown)) !== null) {
-        const fullMatch = match[0];
-        if (fullMatch) {
-            codeBlocks.push(fullMatch);
-        }
-    }
-    return codeBlocks;
+    return collectMarkdownCodeFences(normalizedMarkdown)
+        .filter((fence) => fence.closed)
+        .map((fence) => normalizedMarkdown.slice(fence.start, fence.end));
 };
 
 const bindPlanCodeBlockCopyButtons = (host: ChatPageAgentHost, contentRoot: Element, markdown: string): void => {
@@ -79,8 +75,6 @@ const buildPlanDownloadFilename = (title: string | null): string => {
     return sanitizeDownloadFilename(filename, PLAN_DOWNLOAD_FALLBACK_FILENAME);
 };
 
-const normalizePlanLine = (value: string): string => value.replace(/\s+/g, ' ').trim();
-
 const resolveTodoStatusLabel = (status: AgentPlanStep['status']): string => {
     if (status === 'completed') {
         return i18n.t('chat.toolActivity.status.completed');
@@ -92,9 +86,9 @@ const resolveTodoStatusLabel = (status: AgentPlanStep['status']): string => {
 };
 
 const renderTodoPlanMarkdown = (inputArguments: { title: string | null; explanation: string | null; todo: AgentPlanStep[] }): string => {
-    const title = normalizePlanLine(inputArguments.title ?? '') || i18n.t('chat.agent.plan.modalTitle');
+    const title = collapseWhitespace(inputArguments.title ?? '') || i18n.t('chat.agent.plan.modalTitle');
     const lines: string[] = [`# ${title}`];
-    const explanation = normalizePlanLine(inputArguments.explanation ?? '');
+    const explanation = collapseWhitespace(inputArguments.explanation ?? '');
     if (explanation) {
         lines.push('', explanation);
     }
@@ -102,7 +96,7 @@ const renderTodoPlanMarkdown = (inputArguments: { title: string | null; explanat
         lines.push('');
     }
     for (const item of inputArguments.todo) {
-        const step = normalizePlanLine(item.step);
+        const step = collapseWhitespace(item.step);
         if (!step) {
             continue;
         }
@@ -153,6 +147,7 @@ const openAgentPlanModal = (inputArguments: AgentPlanModalArguments): void => {
     const renderedHtml = toTrustedUiHtml(rendered);
     dom.setHTML(content, renderedHtml, { escape: false });
     bindPlanCodeBlockCopyButtons(inputArguments.host, content, markdown);
+    prepareSvgCodePreviews(content);
 
     const copyButton = dom.resolve(`#${copyButtonId}`, modal);
     if (!(copyButton instanceof HTMLButtonElement)) {

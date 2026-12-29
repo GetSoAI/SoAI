@@ -14,7 +14,7 @@
         display: none;
     }
 
-    :where(.chat-container) .inline-activity[data-details-loading='true'] > .inline-activity-header .inline-activity-close-button.ui-round-button > .inline-activity-details-loading-spinner.loading-spinner {
+    :where(.chat-container) .inline-activity-close-button > .inline-activity-details-loading-spinner.loading-spinner {
         --soai-spinner-active-color: var(--text-secondary);
         --soai-spinner-stroke: var(--border-width-1);
         width: calc(var(--control-round-button-icon-size) - 2px);

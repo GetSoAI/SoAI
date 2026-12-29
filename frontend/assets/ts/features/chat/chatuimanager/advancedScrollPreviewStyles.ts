@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { CSS_CLASSES } from '@core/cssConstants.ts';
+import { syncStyleProperty } from '@core/dom/patching.ts';
 import type { LayoutMetrics, ThumbRect } from '@features/chat/chatuimanager/advancedScrollPreviewLayout.ts';
 import type { ChatUIManagerContext } from '@features/chat/chatuimanager/types.ts';
 
@@ -14,17 +15,17 @@ interface AdvancedScrollPreviewStyleElements {
 
 const resetAdvancedScrollPreviewStyles = (context: ChatUIManagerContext, elements: AdvancedScrollPreviewStyleElements): void => {
     context.dependencies.toggleClassName(elements.overlay, CSS_CLASSES.HOVER, false);
-    context.dependencies.dom.setStyle(elements.viewport, 'top', '0px');
-    context.dependencies.dom.setStyle(elements.viewport, 'height', '0px');
-    context.dependencies.dom.setStyle(elements.fadeTop, 'height', '0px');
-    context.dependencies.dom.setStyle(elements.fadeBottom, 'height', '0px');
+    syncStyleProperty(elements.viewport, 'top', '');
+    syncStyleProperty(elements.viewport, 'height', '');
+    syncStyleProperty(elements.fadeTop, 'height', '');
+    syncStyleProperty(elements.fadeBottom, 'height', '');
 };
 
-const applyAdvancedScrollPreviewThumbStyles = (context: ChatUIManagerContext, elements: Omit<AdvancedScrollPreviewStyleElements, 'overlay'>, layout: LayoutMetrics, thumb: ThumbRect): void => {
-    context.dependencies.dom.setStyle(elements.viewport, 'top', `${thumb.thumbTop}px`);
-    context.dependencies.dom.setStyle(elements.viewport, 'height', `${thumb.thumbHeight}px`);
-    context.dependencies.dom.setStyle(elements.fadeTop, 'height', `${Math.max(0, thumb.thumbTop)}px`);
-    context.dependencies.dom.setStyle(elements.fadeBottom, 'height', `${Math.max(0, layout.grooveHeight - thumb.thumbTop - thumb.thumbHeight)}px`);
+const applyAdvancedScrollPreviewThumbStyles = (elements: Omit<AdvancedScrollPreviewStyleElements, 'overlay'>, layout: LayoutMetrics, thumb: ThumbRect): void => {
+    syncStyleProperty(elements.viewport, 'top', `${thumb.thumbTop}px`);
+    syncStyleProperty(elements.viewport, 'height', `${thumb.thumbHeight}px`);
+    syncStyleProperty(elements.fadeTop, 'height', `${Math.max(0, thumb.thumbTop)}px`);
+    syncStyleProperty(elements.fadeBottom, 'height', `${Math.max(0, layout.grooveHeight - thumb.thumbTop - thumb.thumbHeight)}px`);
 };
 
 export { applyAdvancedScrollPreviewThumbStyles, resetAdvancedScrollPreviewStyles };

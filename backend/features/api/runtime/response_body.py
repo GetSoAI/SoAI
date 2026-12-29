@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 __all__ = (
     "create_json_body_response",
+    "create_serialized_json_body_response",
     "parse_response_body_json_dict",
     "parse_response_body_json_value",
     "read_response_body_bytes",
@@ -34,11 +35,35 @@ def create_json_body_response(
     headers: Mapping[str, str] | None = None,
     no_store: bool = False,
 ) -> JSONResponse:
+    return JSONResponse(
+        status_code=status_code,
+        content=content,
+        headers=_json_response_headers(headers, no_store=no_store),
+    )
+
+
+def create_serialized_json_body_response(
+    *,
+    serialized_content: str,
+    status_code: int = 200,
+    headers: Mapping[str, str] | None = None,
+    no_store: bool = False,
+) -> Response:
+    return Response(
+        content=serialized_content,
+        status_code=status_code,
+        headers=_json_response_headers(headers, no_store=no_store),
+        media_type="application/json",
+    )
+
+
+def _json_response_headers(
+    headers: Mapping[str, str] | None, *, no_store: bool
+) -> dict[str, str] | None:
     response_headers = dict(headers) if headers is not None else {}
     if no_store and all(header_name.lower() != "cache-control" for header_name in response_headers):
         response_headers[_CACHE_CONTROL_HEADER] = _NO_STORE_CACHE_CONTROL
-    normalized_headers = response_headers if response_headers else None
-    return JSONResponse(status_code=status_code, content=content, headers=normalized_headers)
+    return response_headers if response_headers else None
 
 
 def read_response_body_bytes(response: Response) -> bytes | None:

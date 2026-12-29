@@ -2,16 +2,19 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isFiniteNumber } from '@core/typeGuards.ts';
-import { inlineDelta, readScrollInlineStart, scrollToInlineStart } from '@core/layout/direction.ts';
+import { readScrollInlineStart, scrollToInlineStart } from '@core/layout/direction.ts';
 import { normalizeWheelDeltaPx } from '@core/ui/controls/wheelDelta.ts';
 
 const TAB_WHEEL_SCROLL_EPSILON = 4;
 
 const resolveTabsWheelScrollDelta = (scroller: HTMLElement, event: WheelEvent): number => {
+    const deltaMode = event.deltaMode;
     const deltaX = isFiniteNumber(event.deltaX) ? event.deltaX : 0;
     const deltaY = isFiniteNumber(event.deltaY) ? event.deltaY : 0;
-    const selectedDelta = event.shiftKey && deltaY !== 0 ? deltaY : Math.abs(deltaX) > Math.abs(deltaY) ? inlineDelta(deltaX, scroller) : deltaY;
-    return normalizeWheelDeltaPx(selectedDelta, event.deltaMode, scroller.clientWidth);
+    if (Math.abs(deltaX) > Math.abs(deltaY) && !(event.shiftKey && deltaY !== 0)) {
+        return 0;
+    }
+    return normalizeWheelDeltaPx(deltaY, deltaMode, scroller.clientWidth);
 };
 
 const applyTabsWheelScroll = (scroller: HTMLElement, event: WheelEvent, epsilon = TAB_WHEEL_SCROLL_EPSILON): boolean => {

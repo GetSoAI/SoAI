@@ -16,11 +16,13 @@ from core.platform.os import is_windows
 from core.timing.constants import SHORT_POLL_INTERVAL_SEC
 
 if TYPE_CHECKING:
+    from core.system.protocols import CommandExecutorProtocol
     from core.types.json import JSONDict
 
 __all__ = (
     "get_process_list",
     "kill_process_psutil",
+    "kill_process_native",
 )
 
 LOGGER_NAME = "SoAI.core.system.processes"
@@ -152,3 +154,27 @@ def kill_process_psutil(
             level="warning",
         )
     return (False, f"Failed to kill process {pid} using psutil.")
+
+
+def kill_process_native(
+    executor: CommandExecutorProtocol,
+    pid: int,
+    signal_to_send: int,
+    use_sudo: bool,
+) -> tuple[bool, str]:
+    command = (
+        ["taskkill", "/F", "/PID", str(pid)]
+        if is_windows()
+        else ["kill", f"-{signal_to_send}", str(pid)]
+    )
+    result = executor.execute(command, timeout=5, shell=False, use_sudo=use_sudo)
+    if result.return_code == 0:
+        return (
+            True,
+            (
+                f"Process {pid} terminated."
+                if is_windows()
+                else f"Signal {signal_to_send} sent to process {pid}."
+            ),
+        )
+    return (False, f"Failed to kill process {pid}: {result.stderr}")

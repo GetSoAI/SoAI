@@ -14,6 +14,7 @@ from core.errors.exceptions import (
     ValidationError,
 )
 from core.hardware.gpu_operation_results import build_gpu_operation_error, gpu_operation_status_code
+from core.hardware.gpu_recovery_failures import GPURecoveryUnresolvedError
 from core.validation.strict_integer import is_strict_int
 from core.validation.strings import require_bounded_trimmed_text
 
@@ -40,8 +41,13 @@ class GPUSettingOutOfRangeError(GPUControlInputValidationError):
 def build_gpu_range_validation_error(
     field: str, requested: int, minimum: int | None, maximum: int | None, unit: str
 ) -> GPUSettingOutOfRangeError:
-    units = {"power_limit": "W", "fan_speed": "%", "core_clock": "MHz", "mem_clock": "MHz"}
-    if field not in units or units[field] != unit:
+    units = {
+        "power_limit": ("W", "%"),
+        "fan_speed": ("%",),
+        "core_clock": ("MHz",),
+        "mem_clock": ("MHz",),
+    }
+    if unit not in units.get(field, ()):
         raise ValidationError("GPU range failure has invalid public field or unit.")
     if not is_strict_int(requested) or any(
         value is not None and not is_strict_int(value) for value in (minimum, maximum)
@@ -111,6 +117,10 @@ def _gpu_failure_response(code: JSONValue) -> tuple[str, str]:
             return "boot_unchanged", "The GPU slot already has this startup setting."
         case "slot_requires_apply":
             return "slot_requires_apply", "Apply the GPU slot before enabling it at startup."
+        case "recovery_reconciled":
+            return code, "Previous GPU settings were restored. Apply the new settings again."
+        case "recovery_unresolved":
+            return code, str(GPURecoveryUnresolvedError.public_message)
         case "gpu_control_preparation_failed":
             return (
                 code,
@@ -124,7 +134,7 @@ def _gpu_failure_response(code: JSONValue) -> tuple[str, str]:
         case "gpu_clock_combination_unsupported":
             return (
                 code,
-                "This GPU cannot combine the selected clock controls. Apply one clock control at a time.",
+                "This GPU does not support the selected core and memory clocks together. Choose a different combination or apply one clock control at a time.",
             )
         case "gpu_clock_conversion_unavailable":
             return (
@@ -202,7 +212,7 @@ def build_gpu_settings_failure_error(
     result: JSONDict = {
         "code": outcome.error_type or "gpu_error",
         "error": outcome.error_message,
-        "details": outcome.error_detail,
+        "details": outcome.payload.get("details", outcome.error_detail),
         "result": outcome.payload,
         "device_id": outcome.audit_details.get("device_id") or outcome.payload.get("device_id"),
     }

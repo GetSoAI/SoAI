@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import os
 import time
+from contextlib import AsyncExitStack
 
 from app.backup.archive_io import get_soai_version
 from app.backup.backup_completion_logging import log_backup_completion_summary
@@ -31,6 +32,7 @@ from app.backup.backup_targets import (
 )
 from app.backup.backup_targets_user import backup_logs_target, backup_user_data_target
 from app.backup.backup_timeout_settings import get_stale_part_threshold_seconds
+from app.backup.backup_verification import verify_captured_people_files
 from app.backup.copy_no_symlinks.permissions import ensure_backup_directory_permissions
 from app.backup.internal_protocols import (
     BackupServiceContext,
@@ -42,13 +44,14 @@ from app.backup.size_format import format_size
 from core.backup.types import BackupCreateResult, BackupManifest, BackupManifestFiles
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
-from core.errors.exceptions import StateError, ValidationError
+from core.errors.exceptions import SoAITimeoutError, StateError, ValidationError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.filesystem.async_queries import async_isdir
 from core.hardware.protocols_storage import DiskSpaceReservationLeaseProtocol
 from core.logging.protocols import LoggerProtocol
 from core.logging.trace import get_logger
 from core.runtime.platform import get_runtime_platform
+from core.timing.constants import LOCAL_IO_TIMEOUT_SEC
 from core.timing.epoch import epoch_ms
 from core.timing.formatting import utc_now_iso
 
@@ -125,20 +128,37 @@ async def _build_backup_manifest(
 
 async def _run_backup_targets(self: BackupServiceContext, params: BackupTargetParams) -> None:
     completed_target_count = 0
-    completed_target_count = await backup_database_target(self, params, completed_target_count)
-    completed_target_count = await backup_config_target(self, params, completed_target_count)
-    completed_target_count = await backup_encryption_key_target(
-        self,
-        params,
-        completed_target_count,
-    )
-    completed_target_count = await backup_plugin_configs_target(
-        self,
-        params,
-        completed_target_count,
-    )
-    completed_target_count = await backup_gpu_settings_target(self, params, completed_target_count)
-    completed_target_count = await backup_user_data_target(self, params, completed_target_count)
+    async with AsyncExitStack() as authority:
+        if params.enabled_targets_map.get("DATABASE") or params.enabled_targets_map.get(
+            "USER_DATA"
+        ):
+            try:
+                async with asyncio.timeout(LOCAL_IO_TIMEOUT_SEC):
+                    await authority.enter_async_context(
+                        self.runtime_dependencies.image_assets_lease()
+                    )
+            except TimeoutError as exception:
+                failure = SoAITimeoutError(
+                    "Backup could not acquire private asset storage ownership.", cause=exception
+                )
+                failure.public_message = "Backup could not lock private asset storage before its deadline. Wait for active image storage operations to settle and retry."
+                raise failure from exception
+        completed_target_count = await backup_database_target(self, params, completed_target_count)
+        completed_target_count = await backup_config_target(self, params, completed_target_count)
+        completed_target_count = await backup_encryption_key_target(
+            self,
+            params,
+            completed_target_count,
+        )
+        completed_target_count = await backup_plugin_configs_target(
+            self,
+            params,
+            completed_target_count,
+        )
+        completed_target_count = await backup_gpu_settings_target(
+            self, params, completed_target_count
+        )
+        completed_target_count = await backup_user_data_target(self, params, completed_target_count)
     completed_target_count = await backup_logs_target(self, params, completed_target_count)
 
 
@@ -235,6 +255,7 @@ async def create_backup_internal(
             user_data_sources=user_data_sources,
         )
         await _run_backup_targets(self, params)
+        await verify_captured_people_files(params.backup_dir, manifest["files"])
         manifest["licensing_recovery"] = await asyncio.to_thread(
             build_licensing_recovery_summary,
             part_path,
@@ -286,28 +307,24 @@ async def create_backup_internal(
             if isinstance(timestamp_value, int | float) and not isinstance(timestamp_value, bool):
                 self.record_backup_timestamp_ms(int(timestamp_value))
     except asyncio.CancelledError:
-        await safe_cleanup_path(
-            part_path,
-            operation="application_backup.create_backup_internal",
-            is_directory=True,
-            log=logger,
-        )
         logger.info("Backup was cancelled.")
         raise
     except RECOVERABLE_EXCEPTIONS as exception:
-        coerced = coerce_to_soai_error(
+        raise coerce_to_soai_error(
             exception,
             operation="application_backup.create_backup_internal",
-        )
-        await safe_cleanup_path(
-            part_path,
-            operation="application_backup.create_backup_internal",
-            is_directory=True,
-            log=logger,
-        )
-        raise coerced from exception
+        ) from exception
     finally:
-        backup_reservation.release()
+        try:
+            if final_path is None:
+                await safe_cleanup_path(
+                    part_path,
+                    operation="application_backup.create_backup_internal",
+                    is_directory=True,
+                    log=logger,
+                )
+        finally:
+            backup_reservation.release()
     await _apply_retention_policy_noncritical(self, logger=logger)
     if final_path is None:
         raise StateError("Backup path was not finalized.")
@@ -323,5 +340,6 @@ async def create_backup_internal(
         "success": backup_success,
         "targets_enabled": dict(targets_enabled),
         "targets_completed": dict(targets_completed),
+        "failure": params.failures[0] if params.failures and not backup_success else None,
     }
     return result

@@ -3,7 +3,6 @@
 
 import { SyntaxHighlighter } from '@core/syntaxhighlighter/SyntaxHighlighter.ts';
 import { resolveKernelService } from '@core/runtime/runtimeContext.ts';
-import type { GrammarRule, HighlightOptions, LanguageDefinition, LanguageMetadata, ShebangInfo, Token } from '@core/syntaxhighlighter/types.ts';
 
 const SYNTAX_HIGHLIGHTER_SERVICE_ID = 'core.syntaxHighlighter';
 
@@ -16,4 +15,3 @@ const requireSyntaxHighlighter = (): SyntaxHighlighter => {
 };
 
 export { SYNTAX_HIGHLIGHTER_SERVICE_ID, SyntaxHighlighter, requireSyntaxHighlighter };
-export type { GrammarRule, HighlightOptions, LanguageDefinition, LanguageMetadata, ShebangInfo, Token };

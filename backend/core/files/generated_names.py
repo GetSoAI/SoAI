@@ -14,7 +14,7 @@ __all__ = ("generated_upload_filename", "normalize_upload_suffix")
 def normalize_upload_suffix(filename: str) -> str:
     extension = os.path.splitext(filename)[1].lower()
     value = extension[1:]
-    if not value or len(value) > 16 or not value.isalnum():
+    if not value or len(value) > 16 or not value.isascii() or not value.isalnum():
         return ""
     return extension
 

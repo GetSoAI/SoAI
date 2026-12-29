@@ -174,11 +174,19 @@ abstract class BasePage {
 
     async prepareInitialContent(_parameters?: JsonObject | null, _context?: { signal?: AbortSignal } | null): Promise<void> {}
 
-    async commitInitialContent({ signal }: { signal?: AbortSignal } = {}): Promise<void> {
-        await commitPageInitialVisualState({ pageId: this.pageId, section: this.getPageSection(), flushDOMUpdates: () => this.pageDom.flush() }, signal ?? null);
+    protected get initialLayoutDependsOnContent(): boolean {
+        return true;
     }
 
-    async afterPageReveal(_context: { signal?: AbortSignal } = {}): Promise<void> {}
+    async commitInitialContent({ signal }: { signal?: AbortSignal } = {}): Promise<void> {
+        const collectionCommit = this.pageLifecycle.prepareCollectionReveal(this.getPageSection(), signal ?? null);
+        if (collectionCommit !== null) await collectionCommit;
+        await commitPageInitialVisualState({ pageId: this.pageId, section: this.getPageSection(), contentSized: this.initialLayoutDependsOnContent, flushDOMUpdates: () => this.pageDom.flush() }, signal ?? null);
+    }
+
+    async afterPageReveal({ signal }: { signal?: AbortSignal } = {}): Promise<void> {
+        this.pageLifecycle.releaseCollectionReveal(this.getPageSection(), signal ?? null);
+    }
 
     protected async afterInitialization(_parameters: JsonObject | null, _context: { signal?: AbortSignal } = {}): Promise<void> {}
 

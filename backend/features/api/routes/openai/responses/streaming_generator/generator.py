@@ -11,7 +11,8 @@ from fastapi import Request
 from core.concurrency.async_iterators import close_async_iterator_if_supported
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
-from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.errors.public_projection import project_specific_public_exception
+from core.errors.unexpected_exceptions import TERMINAL_RUNTIME_EXCEPTIONS
 from core.events.types_models_streaming import StreamChunkEvent, StreamEndEvent
 from core.events.types_plugins import ErrorEvent
 from core.events.types_tasks import TaskCompleteEvent, TaskProgressEvent
@@ -58,7 +59,7 @@ from features.api.streaming.stream_iteration import (
 __all__ = ()
 
 LOGGER_NAME = "SoAI.features.api.streaming_generator_generator"
-OPERATION_OPENAI_RESPONSES_STREAM_GENERATOR_PERSISTENCE = "openai.responses.streaming.persistence"
+OPERATION = "openai.responses.streaming.generate"
 
 
 async def responses_passthrough_stream_generator(
@@ -259,29 +260,36 @@ async def responses_passthrough_stream_generator(
                 task_id=task.task_id,
             )
         raise
-    except RECOVERABLE_EXCEPTIONS as exception:
+    except TERMINAL_RUNTIME_EXCEPTIONS as exception:
         coerced = coerce_to_soai_error(
             exception,
-            operation=OPERATION_OPENAI_RESPONSES_STREAM_GENERATOR_PERSISTENCE,
+            operation=OPERATION,
             trace_id=context.trace_id,
         )
         log_exception(
             logger,
             coerced,
-            message="Failed to persist response events.",
-            operation=OPERATION_OPENAI_RESPONSES_STREAM_GENERATOR_PERSISTENCE,
+            message="OpenAI Responses stream failed.",
+            operation=OPERATION,
             trace_id=context.trace_id,
             details={
                 "task_id": str(task.task_id),
                 "response_id": persistence.recorded_response_id,
             },
         )
+        if stream_completed:
+            return
+        public_error = project_specific_public_exception(coerced, trace_id=context.trace_id)
         failed_chunk, terminal_chunk = await persist_failure_after_stream_error(
             persistence=persistence,
             logger=logger,
             context=context,
             task_id=task.task_id,
             done_chunk=done_chunk,
+            message=(
+                public_error.message if public_error is not None else "The Responses stream failed."
+            ),
+            public_error=public_error,
         )
         yield failed_chunk
         yield terminal_chunk

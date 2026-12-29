@@ -48,6 +48,7 @@ class LinuxPciGpuRecord:
     pci_class_id: str
     pci_vendor_id: str
     pci_device_id: str | None
+    pci_revision: str
     vendor: str
     vendor_name: str
     device_name: str
@@ -241,6 +242,7 @@ def _append_record(records: list[LinuxPciGpuRecord], raw_record: dict[str, list[
             pci_class_id=pci_class_id,
             pci_vendor_id=pci_vendor_id,
             pci_device_id=_last_pci_id(device_text),
+            pci_revision=_first_value(raw_record, "Rev").lower() or "00",
             vendor=_vendor_from_pci_id(pci_vendor_id),
             vendor_name=_strip_pci_id(vendor_text),
             device_name=_strip_pci_id(device_text),

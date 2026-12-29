@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import aiosqlite
 
-from database.core.query_execution import query_one_to_dict, query_to_dicts
+from core.errors.exceptions import ValidationError
+from database.core.query_execution import query_to_dicts
 
 __all__ = (
     "resolve_by_plugin_and_source_model_id_query",
@@ -18,11 +19,15 @@ async def resolve_by_plugin_and_source_model_id_query(
     plugin_name: str,
     source_model_id: str,
 ) -> str | None:
-    sql = "SELECT universal_id FROM models_catalog WHERE plugin_name = ? AND source_model_id = ? AND status = 'active' ORDER BY universal_id LIMIT 1"
-    row = await query_one_to_dict(database, sql, (plugin_name, source_model_id))
-    if row is None:
+    sql = "SELECT universal_id FROM models_catalog WHERE plugin_name = ? AND source_model_id = ? AND status = 'active' LIMIT 2"
+    rows = await query_to_dicts(database, sql, (plugin_name, source_model_id))
+    if len(rows) > 1:
+        raise ValidationError(
+            "Multiple providers offer this model. Use a provider-qualified name or universal ID."
+        )
+    if not rows:
         return None
-    universal_id = row.get("universal_id")
+    universal_id = rows[0].get("universal_id")
     return universal_id if isinstance(universal_id, str) else None
 
 

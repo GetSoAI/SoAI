@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
+from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Protocol, override, runtime_checkable
 
 from core.agent.protocols import AgentSubagentServiceProtocol
+from core.agent.subagent_child_tool_calls import SubagentChildToolCallTarget
 from core.browser_adblock.protocols import EasyListAdblockServiceProtocol
 from core.events.protocols import EventBusProtocol
 from core.mcp.protocols_runtime import (
@@ -28,6 +30,7 @@ from core.plugins.protocols_database import DatabasePluginsProtocol
 from core.runtime.request_context import RequestContext
 from core.tasks.protocols import TaskRegistryProtocol
 from core.terminal.protocols import TerminalServiceProtocol
+from core.terminal.shell_output_policy import DEFAULT_SHELL_OUTPUT_CHARS
 from core.tool_calls.current_tool_call import CurrentToolCallIdentity
 from core.tool_calls.protocols import ToolCallExecutorProtocol
 
@@ -38,13 +41,19 @@ if TYPE_CHECKING:
         ExternalAccountsServiceProtocol,
         LinkedAccountQueryProtocol,
     )
+    from core.files.protocols import FileConversionToolProtocol
     from core.licensing.protocols import LicensingStatusProtocol
     from core.mail.protocols import MailServiceProtocol
     from core.mcp.protocols_rag import FetchedContentProtocol, MCPRAGProtocol
+    from core.media.audio_extraction import ExtractedAudioChunk
     from core.media.speech_selection import ResolvedSpeechModel
     from core.media.speech_setup import SpeechTask
     from core.media.transcription_contracts import SpeechTranscriptionOptions
+    from core.media.types import TranscriptionChunkResult
     from core.runtime.protocols import RuntimeFlagsViewProtocol
+    from core.state.access import AccessAction
+    from core.studio.tool_intent import StudioConversationLineage
+    from core.studio.tool_services import StudioToolServices
     from core.types.json import JSONDict, JSONValue
 
 __all__ = (
@@ -73,6 +82,15 @@ class ReadAudioGatewayProtocol(Protocol):
         task: SpeechTask,
     ) -> ResolvedSpeechModel: ...
 
+    async def transcribe_extracted_chunk(
+        self,
+        audio: ExtractedAudioChunk,
+        *,
+        chunk_index: int,
+        model: ResolvedSpeechModel,
+        request_context: RequestContext,
+    ) -> TranscriptionChunkResult: ...
+
     async def read_audio(
         self,
         *,
@@ -84,20 +102,48 @@ class ReadAudioGatewayProtocol(Protocol):
 
 
 class ShellTranscriptProtocol(Protocol):
+    incremental_request_lock: asyncio.Lock
+
     def append(self, data: bytes) -> None: ...
 
-    def read_incremental(self, *, limit: int) -> JSONDict: ...
+    def finish(self) -> None: ...
 
-    def read_lines(self, *, offset: int, limit: int, from_end: bool) -> JSONDict: ...
+    def retain(self) -> AbstractContextManager[None]: ...
 
-    def search(self, *, query: str, offset: int, limit: int, case_sensitive: bool) -> JSONDict: ...
+    def read_incremental(self, *, limit: int, max_chars: int | None = None) -> JSONDict: ...
 
-    def snapshot_page(self, *, limit: int) -> JSONDict: ...
+    def read_incremental_transaction(
+        self, *, limit: int, max_chars: int | None = None
+    ) -> AbstractContextManager[JSONDict]: ...
+
+    def read_lines(
+        self,
+        *,
+        offset: int,
+        limit: int,
+        from_end: bool,
+        max_chars: int = DEFAULT_SHELL_OUTPUT_CHARS,
+        output_offset_bytes: int | None = None,
+    ) -> JSONDict: ...
+
+    def search(
+        self,
+        *,
+        query: str,
+        offset: int,
+        limit: int,
+        case_sensitive: bool,
+        max_chars: int = DEFAULT_SHELL_OUTPUT_CHARS,
+    ) -> JSONDict: ...
+
+    def snapshot_page(self, *, limit: int, max_chars: int | None = None) -> JSONDict: ...
 
     def remove(self) -> None: ...
 
 
 class MCPToolRuntimeSessionStoreProtocol(Protocol):
+    protected_paths: tuple[str, ...]
+
     def current_owner_key(self) -> str: ...
 
     def current_user_id(self) -> int: ...
@@ -132,11 +178,17 @@ class MCPToolRuntimeSessionStoreProtocol(Protocol):
 
     def create_shell_transcript(self, session_id: int, transcript_root: str) -> None: ...
 
+    def get_shell_transcript(self, session_id: int) -> ShellTranscriptProtocol | None: ...
+
     def remove_shell_transcript(self, session_id: int) -> None: ...
 
-    def read_shell_transcript_incremental(self, session_id: int, limit: int) -> JSONDict: ...
+    def read_shell_transcript_incremental(
+        self, session_id: int, limit: int, max_chars: int | None = None
+    ) -> JSONDict: ...
 
-    def snapshot_shell_transcript_page(self, session_id: int, limit: int) -> JSONDict: ...
+    def snapshot_shell_transcript_page(
+        self, session_id: int, limit: int, max_chars: int | None = None
+    ) -> JSONDict: ...
 
     def read_shell_transcript_lines(
         self,
@@ -220,7 +272,23 @@ class ShellBackgroundServiceProtocol(Protocol):
         output_limit: int,
         trace_id: str,
         accepted_result: JSONValue,
+        child_target: SubagentChildToolCallTarget | None,
     ) -> JSONDict: ...
+
+    def begin_conversation_shell_teardown(self, conv_ids: tuple[str, ...]) -> None: ...
+
+    def end_conversation_shell_teardown(self, conv_ids: tuple[str, ...]) -> None: ...
+
+    def is_conversation_shell_teardown_active(self, conv_id: str) -> bool: ...
+
+    async def close_conversation_shell_sessions(
+        self,
+        *,
+        runtime_sessions: MCPToolRuntimeSessionStoreProtocol,
+        terminal: TerminalServiceProtocol,
+        owner_key: str,
+        include_watched_sessions: bool,
+    ) -> None: ...
 
     async def shutdown(self) -> None: ...
 
@@ -281,6 +349,33 @@ class MCPSearchApiKeysProtocol(Protocol):
 
 
 class MCPUtilityToolsSurfaceProtocol(Protocol):
+    def attach_studio(self, services: StudioToolServices) -> None: ...
+
+    def attach_file_conversion(self, service: FileConversionToolProtocol) -> None: ...
+
+    async def user_has_tool_action(
+        self,
+        *,
+        user_id: int,
+        action: AccessAction,
+        credential_actions: frozenset[AccessAction] | None,
+    ) -> bool: ...
+
+    async def prepare_image_tool_intent(
+        self,
+        arguments: JSONDict,
+        tool_name: str = "generate_image",
+        lineage: StudioConversationLineage | None = None,
+    ) -> JSONDict | None: ...
+
+    async def project_image_tool_definitions(
+        self,
+        definitions: Mapping[str, JSONDict],
+        *,
+        user_id: int,
+        credential_actions: frozenset[AccessAction] | None,
+    ) -> dict[str, JSONDict]: ...
+
     @property
     def active_tool_call_context(
         self,
@@ -290,6 +385,15 @@ class MCPUtilityToolsSurfaceProtocol(Protocol):
     def active_request_context(
         self,
     ) -> contextvars.ContextVar[RequestContext | None]: ...
+
+    @property
+    def runtime_sessions(self) -> MCPToolRuntimeSessionStoreProtocol: ...
+
+    @property
+    def terminal(self) -> TerminalServiceProtocol: ...
+
+    @property
+    def shell_background_service(self) -> ShellBackgroundServiceProtocol | None: ...
 
     def attach_subagent_service(self, service: AgentSubagentServiceProtocol) -> None: ...
     def attach_shell_background_service(self, service: ShellBackgroundServiceProtocol) -> None: ...
@@ -342,6 +446,8 @@ class MCPServerProtocol(ToolCallExecutorProtocol, Protocol):
     @property
     def task_registry(self) -> TaskRegistryProtocol: ...
     @property
+    def tasks_tool_timeout_sec(self) -> float: ...
+    @property
     def task_proxy_timeout_seconds(self) -> float | None: ...
     @property
     def model_information_service(self) -> ModelInformationServiceProtocol | None: ...
@@ -360,6 +466,8 @@ class MCPServerProtocol(ToolCallExecutorProtocol, Protocol):
         client_id: str,
         session_id: str | None = None,
         protocol_version: str | None = None,
+        *,
+        credential_actions: frozenset[AccessAction] = frozenset(),
     ) -> JSONDict: ...
     @override
     async def execute_openai_tool_call(
@@ -380,20 +488,6 @@ class MCPServerProtocol(ToolCallExecutorProtocol, Protocol):
         content_index_before: int,
         thinking_index_before: int,
     ) -> JSONValue: ...
-    def snapshot_openai_shell_sessions(
-        self,
-        *,
-        user_id: int,
-        conv_id: str,
-    ) -> tuple[tuple[int, str], ...]: ...
-
-    async def cancel_captured_openai_shell_sessions(
-        self,
-        *,
-        user_id: int,
-        conv_id: str,
-        sessions: tuple[tuple[int, str], ...],
-    ) -> int: ...
     async def cancel_user_shell_sessions(self, *, user_id: int) -> int: ...
     async def notify_resource_updated(self, uri: str) -> None: ...
 

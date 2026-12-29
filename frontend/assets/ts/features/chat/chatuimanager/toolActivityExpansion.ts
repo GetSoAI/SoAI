@@ -3,14 +3,17 @@
 
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
+import { resolveHTMLElement } from '@core/dom/patching.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { serverEpochMs } from '@core/time/clock.ts';
 import { isNonNegativeInteger, isString } from '@core/typeGuards.ts';
+import { resolveActivityGroupCollapsedKey } from '@features/chat/assistanteventtimeline/timelineIndexResolution.ts';
 import type { ChatMessage } from '@features/chat/ChatTypes.ts';
 import type { ChatUIManagerContext } from '@features/chat/chatuimanager/types.ts';
 import { detailsRootHasPopulatedContent, inlineActivityDetailsIdentitiesMatch, readInlineActivityDetailsRootSignature, readInlineActivityDetailsSignature, resolveInlineActivityDetailsIdentity, writeInlineActivityDetailsSignature } from '@features/chat/message/inlineActivityDetailsLifecycle.ts';
 import { INLINE_ACTIVITY_DETAILS_OPEN_REQUESTED_ATTRIBUTE, resolveDirectInlineActivityDetailsRoot, resolveInlineActivityDetailsSignatureFromMessage, type InlineActivityDetailsIdentity } from '@features/chat/message/inlineActivityDetailsIdentity.ts';
+import { cancelInlineActivityDetailsMotion } from '@features/chat/message/inlineActivityDetailsMotion.ts';
 import { withAssistantViewportStability } from '@features/chat/message/assistantViewportStability.ts';
 import { beginInlineActivityDetailsPendingState, completeInlineActivityDetailsOpenState, resetInlineActivityDetailsClosedState } from '@features/chat/message/inlineActivityDetailsPendingState.ts';
 import { normalizeMessageDomId } from '@features/chat/message/messageDomIds.ts';
@@ -20,12 +23,15 @@ import { messageContainsToolMediaHydrationCandidate } from '@features/chat/toola
 
 type InlineActivityExpectedType = 'inline_tool_activity' | 'inline_thinking_activity';
 
-interface ResolvedActivityToggleContext {
-    item: HTMLElement;
+interface ToolMediaOwner {
     callId: string;
     conversationId: string;
     messageId: string;
     message: ChatMessage;
+}
+
+interface ResolvedActivityToggleContext extends ToolMediaOwner {
+    item: HTMLElement;
     expectedType: InlineActivityExpectedType;
     identity: InlineActivityDetailsIdentity;
 }
@@ -53,16 +59,11 @@ const resolveActivityItemByIdentity = (context: ChatUIManagerContext, identity: 
     return null;
 };
 
-const resolveActivityToggleContext = (context: ChatUIManagerContext, item: HTMLElement): ResolvedActivityToggleContext | null => {
+const resolveActivityMessage = (context: ChatUIManagerContext, item: HTMLElement): Omit<ToolMediaOwner, 'callId'> | null => {
     const messageElement = item.closest('.chat-message.assistant');
     if (!(messageElement instanceof HTMLElement)) {
         return null;
     }
-    const callIdValue = item.getAttribute('data-call-id');
-    if (!isString(callIdValue) || !callIdValue.trim()) {
-        return null;
-    }
-    const callId = callIdValue.trim();
     const conversation = context.dependencies.session.getCurrentConversation();
     const conversationId = conversation?.id;
     if (!conversation || !isString(conversationId) || !conversationId.trim()) {
@@ -70,19 +71,23 @@ const resolveActivityToggleContext = (context: ChatUIManagerContext, item: HTMLE
     }
     const messageId = normalizeMessageDomId(context.dependencies.dom.getData(messageElement, 'id') ?? '');
     const reference = messageId ? context.dependencies.messageManager.resolveMessageReference(conversation, messageId) : { message: null };
-    if (!reference.message) {
+    return reference.message ? { conversationId: conversationId.trim(), messageId, message: reference.message } : null;
+};
+
+const resolveActivityToggleContext = (context: ChatUIManagerContext, item: HTMLElement): ResolvedActivityToggleContext | null => {
+    const callId = toTrimmedString(item.getAttribute('data-call-id'));
+    const owner = callId ? resolveActivityMessage(context, item) : null;
+    if (owner === null) {
         return null;
     }
-    const identity = resolveInlineActivityDetailsIdentity(item, conversationId.trim());
+    const identity = resolveInlineActivityDetailsIdentity(item, owner.conversationId);
     if (identity === null) {
         return null;
     }
     return {
         item,
         callId,
-        conversationId: conversationId.trim(),
-        messageId,
-        message: reference.message,
+        ...owner,
         expectedType: identity.expectedType,
         identity
     };
@@ -93,39 +98,28 @@ const resolveCurrentActivityToggleContext = (context: ChatUIManagerContext, iden
     return currentItem === null ? null : resolveActivityToggleContext(context, currentItem);
 };
 
-const toolActivityNeedsImageHydration = (resolved: ResolvedActivityToggleContext): boolean => {
-    if (resolved.expectedType !== 'inline_tool_activity') {
-        return false;
-    }
-    if (!canRequestPersistedToolCallSnapshot(resolved.callId)) {
-        return false;
-    }
-    return messageContainsToolMediaHydrationCandidate(resolved.message, resolved.callId);
-};
+const toolNeedsMediaHydration = (owner: ToolMediaOwner): boolean => canRequestPersistedToolCallSnapshot(owner.callId) && messageContainsToolMediaHydrationCandidate(owner.message, owner.callId);
 
-const hydrateOmittedToolImageForExpansion = async (context: ChatUIManagerContext, resolved: ResolvedActivityToggleContext): Promise<void> => {
-    if (!toolActivityNeedsImageHydration(resolved)) {
-        return;
-    }
-    const assistantTurnAtMs = resolved.message.assistantTurnAtMs;
-    const modelVariantIndex = resolved.message.modelVariantIndex;
+const toolActivityNeedsImageHydration = (resolved: ResolvedActivityToggleContext): boolean => resolved.expectedType === 'inline_tool_activity' && toolNeedsMediaHydration(resolved);
+
+const hydrateOmittedToolMedia = async (context: ChatUIManagerContext, owner: ToolMediaOwner): Promise<boolean> => {
+    const assistantTurnAtMs = owner.message.assistantTurnAtMs;
+    const modelVariantIndex = owner.message.modelVariantIndex;
     if (!isNonNegativeInteger(assistantTurnAtMs) || !isNonNegativeInteger(modelVariantIndex)) {
-        return;
+        return false;
     }
     const hydrated = await context.dependencies.hydrateToolImageProjection({
-        conversationId: resolved.conversationId,
-        callId: resolved.callId,
+        conversationId: owner.conversationId,
+        callId: owner.callId,
         assistantTurnAtMs,
         modelVariantIndex
     });
-    if (hydrated === null) {
-        return;
+    if (hydrated === null || !upsertToolCallProjection(owner.message, hydrated)) {
+        return false;
     }
-    if (!upsertToolCallProjection(resolved.message, hydrated)) {
-        return;
-    }
-    context.dependencies.messageManager.invalidateMessageProjectionCache(resolved.message);
-    context.dependencies.messageManager.invalidateMessageCache(resolved.message);
+    context.dependencies.messageManager.invalidateMessageProjectionCache(owner.message);
+    context.dependencies.messageManager.invalidateMessageCache(owner.message);
+    return true;
 };
 
 const updateCollapsedStateMap = (message: ChatMessage, fieldName: 'inlineToolCollapsedByCallId' | 'inlineThinkingCollapsedByCallId', callId: string, collapsed: boolean): void => {
@@ -142,6 +136,16 @@ const updateInlineActivityCollapsedState = (context: ChatUIManagerContext, resol
         updateCollapsedStateMap(resolved.message, 'inlineToolCollapsedByCallId', resolved.callId, collapsed);
     }
     context.dependencies.messageManager.invalidateMessageCache(resolved.message);
+};
+
+const updateActivityGroupCollapsedState = (context: ChatUIManagerContext, group: HTMLElement, collapsed: boolean): void => {
+    const firstCallId = toTrimmedString(resolveHTMLElement('.inline-activity-group-members > [data-call-id]', group)?.getAttribute('data-call-id'));
+    const owner = firstCallId ? resolveActivityMessage(context, group) : null;
+    if (owner === null) {
+        return;
+    }
+    updateCollapsedStateMap(owner.message, 'inlineToolCollapsedByCallId', resolveActivityGroupCollapsedKey(firstCallId), collapsed);
+    context.dependencies.messageManager.invalidateMessageCache(owner.message);
 };
 
 const applyPendingStateToCurrentActivity = (originalItem: HTMLElement, currentItem: HTMLElement): void => {
@@ -200,7 +204,7 @@ const renderCurrentActivityDetails = (context: ChatUIManagerContext, resolved: R
 };
 
 const expandActivityDetailsAfterHydration = async (context: ChatUIManagerContext, resolved: ResolvedActivityToggleContext): Promise<void> => {
-    await hydrateOmittedToolImageForExpansion(context, resolved);
+    await hydrateOmittedToolMedia(context, resolved);
     const currentResolved = resolveCurrentActivityToggleContext(context, resolved.identity);
     if (currentResolved === null) {
         clearExpansionIntent(resolved.item);
@@ -233,9 +237,9 @@ const renderExpandedActivityDetails = (context: ChatUIManagerContext, resolved: 
     if (!needsHydration && !needsInitialRender) {
         return false;
     }
+    cancelInlineActivityDetailsMotion(resolved.item);
     resolved.item.setAttribute('data-collapsed', 'true');
     resolved.item.setAttribute(INLINE_ACTIVITY_DETAILS_OPEN_REQUESTED_ATTRIBUTE, 'true');
-    resolved.item.removeAttribute('data-collapsing');
     beginInlineActivityDetailsPendingState(resolved.item);
     if (needsHydration) {
         terminateHandledPromise(
@@ -253,5 +257,5 @@ const renderExpandedActivityDetails = (context: ChatUIManagerContext, resolved: 
     return renderCurrentActivityDetails(context, resolved, currentResolved);
 };
 
-export { renderExpandedActivityDetails, resolveActivityToggleContext, resolveCurrentActivityToggleContext, updateInlineActivityCollapsedState };
-export type { ResolvedActivityToggleContext };
+export { hydrateOmittedToolMedia, renderExpandedActivityDetails, resolveActivityMessage, resolveActivityToggleContext, resolveCurrentActivityToggleContext, toolNeedsMediaHydration, updateActivityGroupCollapsedState, updateInlineActivityCollapsedState };
+export type { ResolvedActivityToggleContext, ToolMediaOwner };

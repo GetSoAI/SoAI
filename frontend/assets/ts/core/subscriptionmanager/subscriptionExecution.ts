@@ -44,21 +44,5 @@ const normalizeUnsubscribe = (manager: Pick<SubscriptionManagerContract, 'unsubs
     return () => {};
 };
 
-const buildHandlers = <T>(handlers: T, decorator?: (height: T) => T | undefined): T => {
-    if (!decorator) return handlers;
-    const transformed = decorator(handlers);
-    return transformed ?? handlers;
-};
-
-const executeSubscription = (manager: Pick<SubscriptionManagerContract, 'subscribe' | 'subscribeResourceState'>, options: { endpoint?: string; resource?: string; subscribeOptions?: SubscriptionExecutionOptions }, handlers: ResourceSubscriptionHandler): UnsubscribeEntry => {
-    if (options.resource && typeof manager.subscribeResourceState === 'function') {
-        return manager.subscribeResourceState(options.resource, handlers, options.subscribeOptions);
-    }
-    if (options.endpoint && typeof manager.subscribe === 'function') {
-        return manager.subscribe(options.endpoint, handlers, options.subscribeOptions);
-    }
-    return undefined;
-};
-
-export { buildHandlers, executeSubscription, normalizeUnsubscribe };
+export { normalizeUnsubscribe };
 export type { SubscriptionManagerContract };

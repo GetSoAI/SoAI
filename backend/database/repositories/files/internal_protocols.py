@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from core.config.protocols import ConfigProtocol
 from core.database.protocols import DatabaseCoreProtocol
 
 __all__ = (
@@ -19,3 +20,4 @@ class DatabaseFilesCatalogProtocol(Protocol):
 
 class DatabaseFilesRagProtocol(Protocol):
     core: DatabaseCoreProtocol
+    config: ConfigProtocol

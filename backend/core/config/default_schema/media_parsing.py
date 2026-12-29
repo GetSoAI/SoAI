@@ -14,6 +14,7 @@ __all__ = ("build_media_parsing_defaults",)
 def build_media_parsing_defaults() -> ConfigDict:
     return {
         "MEDIA_PARSING": {
+            "PDF_OCR_DPI": 300,
             "VIDEO_OCR_FRAMES_PER_SECOND": 1.0,
             "VIDEO_OCR_MAX_FRAMES": 360,
             "VIDEO_OCR_MAX_TEXT_CHARS": 250_000,

@@ -18,6 +18,7 @@ interface CardRendererHost {
 }
 
 interface RoundButtonConfig {
+    menuOrder?: number;
     className?: string;
     action?: string;
     iconName?: IconName;
@@ -100,6 +101,7 @@ class BaseCardRenderer<TItem = JsonValue | null | undefined, TData = JsonObject 
                 options: safeIconOptions
             }
         };
+        if (config.menuOrder !== undefined) button.attributes = { 'data-page-actions-menu-order': config.menuOrder };
         if (className) {
             button.className = className;
         }

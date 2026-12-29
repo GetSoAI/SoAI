@@ -113,6 +113,8 @@ class PluginManagerCoreDependenciesProtocol(Protocol):
 
 class PluginManagerInfrastructureDependenciesProtocol(Protocol):
     @property
+    def backend_license_pool(self) -> BoundedBlockingPool: ...
+    @property
     def logo_preparation_pool(self) -> BoundedBlockingPool: ...
     @property
     def logo_cache(self) -> TTLCache[tuple[str, FileIdentity], PluginLogoResult]: ...
@@ -170,6 +172,8 @@ class PluginManagerModelDependenciesProtocol(Protocol):
 
 
 class PluginManagerDependenciesProtocol(Protocol):
+    @property
+    def plugin_directory(self) -> str: ...
     @property
     def core(self) -> PluginManagerCoreDependenciesProtocol: ...
     @property

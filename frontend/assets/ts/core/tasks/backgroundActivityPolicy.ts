@@ -8,7 +8,9 @@ import { isString } from '@core/typeGuards.ts';
 const FILE_EXPLORER_OPERATION_TYPE = 'file-explorer-op';
 const FILE_EXPLORER_UPLOAD_OPERATIONS = Object.freeze(new Set<string>(['file_explorer_upload', 'file_explorer_upload_batch']));
 
-const CORE_BACKGROUND_ACTIVITY_OPERATION_TYPES = Object.freeze(['soaibench', 'backend-install', 'backend-update', 'backend-update-all', 'model-download', 'plugin-download', 'plugin-upload', 'plugin-clone', 'rag-document-upload', 'rag-url-fetch', 'rag-folder-scan', 'software-update', 'backup-create', 'backup-restore', FILE_EXPLORER_OPERATION_TYPE]);
+export const DOWNLOAD_INSTALL_TYPES: readonly string[] = Object.freeze(['model-download', 'plugin-download', 'plugin-upload', 'backend-install', 'backend-update', 'backend-update-all', 'software-update']);
+
+const CORE_BACKGROUND_ACTIVITY_OPERATION_TYPES = Object.freeze(['soaibench', 'backend-install', 'backend-update', 'backend-update-all', 'model-download', 'model-discovery', 'plugin-download', 'plugin-upload', 'plugin-clone', 'rag-document-upload', 'rag-url-fetch', 'rag-folder-scan', 'software-update', 'backup-create', 'backup-restore', FILE_EXPLORER_OPERATION_TYPE]);
 
 const createBackgroundActivityOperationFilter = (): TaskOperationFilter => ({
     types: resolveEditionBackgroundActivityOperationTypes()

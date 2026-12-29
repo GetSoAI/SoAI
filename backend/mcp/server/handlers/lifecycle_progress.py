@@ -24,7 +24,7 @@ async def handle_task_progress_event(
     event: TaskProgressEvent,
 ) -> None:
     logger = get_logger(LOGGER_NAME)
-    if not tasks_enabled:
+    if not tasks_enabled or event.studio_inference_progress is not None:
         return
     child_task_id = str(event.task_id or "").strip()
     if not child_task_id:

@@ -20,12 +20,11 @@ from core.serialization.base64_values import encode_base64_ascii
 from core.serialization.json_type_guards import (
     is_json_defaultdict_candidate,
     is_json_deque_candidate,
-    is_json_dict_candidate,
-    is_json_mapping_candidate,
     is_json_pathlike_candidate,
     is_json_sequence_candidate,
     is_json_set_candidate,
 )
+from core.types.json import is_json_dict_candidate, is_json_mapping_candidate
 from core.types.json_value import coerce_json_dict
 
 if TYPE_CHECKING:
@@ -155,14 +154,16 @@ def normalize_to_json_dict(value: JSONValue, *, message: str) -> JSONDict:
     return result
 
 
-def serialize_json_compact_stable(value: JSONValue, *, ensure_ascii: bool = True) -> str:
+def serialize_json_compact_stable(
+    value: JSONValue, *, ensure_ascii: bool = True, sort_keys: bool = True
+) -> str:
     return json.dumps(
         value,
         default=json_compat_serializer,
         allow_nan=False,
         ensure_ascii=bool(ensure_ascii),
         separators=(",", ":"),
-        sort_keys=True,
+        sort_keys=sort_keys,
     )
 
 
@@ -186,13 +187,15 @@ def serialize_json_pretty_sorted(value: JSONValue, *, ensure_ascii: bool = True)
     )
 
 
-def serialize_json_compact_stable_strict(value: JSONValue, *, ensure_ascii: bool = True) -> str:
+def serialize_json_compact_stable_strict(
+    value: JSONValue, *, ensure_ascii: bool = True, sort_keys: bool = True
+) -> str:
     return json.dumps(
         value,
         allow_nan=False,
         ensure_ascii=bool(ensure_ascii),
         separators=(",", ":"),
-        sort_keys=True,
+        sort_keys=sort_keys,
     )
 
 

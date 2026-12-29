@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from core.agent.tool_call_fields import resolve_tool_call_name
 from core.events.types_conversation import ToolCallCreatedEvent
+from core.openai.model_output_contract_errors import is_malformed_provider_stream_error
 from core.tool_calls.chronology import resolve_required_non_negative_integer
 from core.validation.strict_numbers import coerce_optional_non_negative_int_strict
 from core.validation.strings import coerce_required_non_empty_str
@@ -34,10 +35,14 @@ from features.agent.runtime.turn_runtime_execution import execute_agent_turn_run
 
 if TYPE_CHECKING:
     from core.agent.settings_types import AgentSettings
+    from core.errors.payload import ErrorPublicPayload
     from core.openai.streaming_usage import OpenAIPublicUsageProjection
     from core.openai.token_accounting import PromptOccupancy
     from core.openai.usage.models import CanonicalUsage
     from core.orchestrator.types import MCPToolContext
+    from core.preview_contract.preview_contract import (
+        PreviewContractOutputValidationResult,
+    )
     from core.runtime.request_context import RequestContext
     from core.streaming.protocols import StreamGeneratorStateProtocol
     from core.types.json import JSONDict
@@ -52,9 +57,6 @@ if TYPE_CHECKING:
     from features.agent.runtime.turn_engine import (
         AgentTurnEngineDependencies,
         AgentTurnResult,
-    )
-    from features.api.runtime.preview_contract_output_validation import (
-        PreviewContractOutputValidationResult,
     )
 
 __all__ = ("run_streaming_turn",)
@@ -93,6 +95,7 @@ async def run_streaming_turn(
     initial_output_publication_mode: AgentOutputPublicationMode | None = None,
     public_usage_projection: OpenAIPublicUsageProjection | None = None,
     stream_result_state: StreamGeneratorStateProtocol | None = None,
+    on_malformed_stream: Callable[[ErrorPublicPayload], Awaitable[None]] | None = None,
 ) -> AgentTurnResult:
     inference_on_bytes = bind_public_usage_projection(on_bytes, public_usage_projection)
 
@@ -186,12 +189,19 @@ async def run_streaming_turn(
             content_index_base=bootstrap.tool_sequence_state.content_index_offset,
         )
         outcome = step_result.outcome
+        if (
+            on_malformed_stream is not None
+            and outcome.public_error is not None
+            and is_malformed_provider_stream_error(
+                code=outcome.error_type, details=outcome.public_error.details
+            )
+        ):
+            await on_malformed_stream(outcome.public_error)
         assistant_text = step_result.assistant_text
         resolved_tool_calls = [dict(tool_call) for tool_call in outcome.tool_calls]
         resolved_visible_text_chars = outcome.visible_text_chars
         resolved_thinking_text_chars = outcome.thinking_text_chars
-        if not step_result.assistant_output_published:
-            resolved_tool_calls = []
+        if not step_result.assistant_output_published and not resolved_tool_calls:
             resolved_visible_text_chars = 0
             resolved_thinking_text_chars = 0
         step_usage = await resolve_streaming_step_usage(
@@ -207,6 +217,7 @@ async def run_streaming_turn(
                     await usage_awaitable
         return TurnLoopInferenceResult(
             payload=outcome.payload,
+            provider_replay=outcome.provider_replay,
             assistant_text=assistant_text,
             finish_reason=extract_finish_reason(outcome.payload) if outcome.payload else None,
             usage=step_usage,
@@ -258,6 +269,7 @@ async def run_streaming_turn(
         stream_id=runtime_execution.stream_id,
         base_request_payload=base_request_payload,
         turn_status=runtime_execution.final_status,
+        public_error=runtime_execution.result.public_error,
         on_bytes=on_bytes,
         public_usage_projection=public_usage_projection,
         stream_result_state=stream_result_state,

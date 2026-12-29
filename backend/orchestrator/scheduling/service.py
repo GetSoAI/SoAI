@@ -70,6 +70,7 @@ class OrchestratorScheduler:
         self._work_queue_state = SchedulerWorkQueueState()
         self._planner = SchedulerPlanning(
             SchedulerPlanningDependencies(
+                eligibility=deps.eligibility,
                 queue=self._queue,
                 lifecycle=self._lifecycle,
                 transient_failures=deps.transient_failures,
@@ -78,6 +79,7 @@ class OrchestratorScheduler:
                 capacity=self._capacity,
                 model_information_service=self._orchestrator_deps.model_information_service,
                 model_resolution_service=self._orchestrator_deps.model_resolution_service,
+                plugin_manager=self._orchestrator_deps.plugin_manager,
                 state_aggregator=self._orchestrator_deps.state_aggregator,
             ),
         )
@@ -111,7 +113,6 @@ class OrchestratorScheduler:
         return SchedulerCapacity(
             SchedulerCapacityDependencies(
                 capacity=self._capacity,
-                lifecycle=self._lifecycle,
                 plugin_manager=self._orchestrator_deps.plugin_manager,
                 concurrency_config=config.concurrency_config,
             ),
@@ -119,13 +120,13 @@ class OrchestratorScheduler:
 
     def _get_lifecycle_locks_snapshot(self, plugin_names: set[str]) -> dict[str, bool]:
         lifecycle = self._orchestrator_deps.plugin_manager.lifecycle
-        return {name: lifecycle.is_plugin_locked(name) for name in plugin_names}
+        return {name: lifecycle.is_invocation_locked(name) for name in plugin_names}
 
     def _build_action_generation(
         self,
         config: OrchestratorRuntimeConfig,
     ) -> SchedulerActionGeneration:
-        return SchedulerActionGeneration(
+        generation = SchedulerActionGeneration(
             SchedulerActionGenerationDependencies(
                 queue=self._queue,
                 lifecycle=self._lifecycle,
@@ -133,18 +134,21 @@ class OrchestratorScheduler:
                 state_aggregator=self._orchestrator_deps.state_aggregator,
                 plugin_manager=self._orchestrator_deps.plugin_manager,
                 model_information_service=self._orchestrator_deps.model_information_service,
-                param_manager=self._orchestrator_deps.param_manager,
                 task_registry=self._task_registry,
                 max_concurrent_plugins=config.max_concurrent_plugins,
                 resolve_execution_plan=self._planner.resolve_execution_plan,
-                snapshot_outstanding_counts=self._capacity_service.snapshot_outstanding_counts,
                 get_lifecycle_locks_snapshot=self._get_lifecycle_locks_snapshot,
+                scheduler_start_task_tracker=self._orchestrator_deps.scheduler_start_task_tracker,
             ),
         )
+
+        generation.model_drains.configure(config.fair_dispatch_enabled, config.fair_dispatch_cap)
+        return generation
 
     def _build_dispatching(self) -> SchedulerDispatching:
         return SchedulerDispatching(
             SchedulerDispatchingDependencies(
+                model_drains=self._action_generation.model_drains,
                 queue=self._queue,
                 lifecycle=self._lifecycle,
                 inference_executor=self._inference_executor,
@@ -175,6 +179,7 @@ class OrchestratorScheduler:
                 finalizer_tracker=self._orchestrator_deps.task_finalizer_tracker,
                 queue_scheduler_work=self.queue_scheduler_work,
                 dispatch_waiters=self._dispatching.dispatch_waiters,
+                materialize_pending_image_outputs=self._dispatching.schedule_image_materialization,
                 action_generation=self._action_generation,
                 capacity_service=self._capacity_service,
                 scheduler_start_task_tracker=(self._orchestrator_deps.scheduler_start_task_tracker),
@@ -188,6 +193,9 @@ class OrchestratorScheduler:
         self._scheduler_safety_net_delay = config.scheduler_safety_net_delay
         self._capacity_service.update_config(config.concurrency_config)
         self._action_generation.update_config(config.max_concurrent_plugins)
+        self._action_generation.model_drains.configure(
+            config.fair_dispatch_enabled, config.fair_dispatch_cap
+        )
         self._decisions.update_config(
             config.max_concurrent_plugins,
             config.fair_dispatch_enabled,

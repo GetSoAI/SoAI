@@ -9,12 +9,15 @@ from fastapi import WebSocket
 
 from core.errors.exceptions import ValidationError
 from core.models.universal_id import is_universal_id
+from features.api.routes.system.events.snapshots.payload_validation import (
+    require_supported_snapshot_payload_keys,
+)
 from features.api.streaming.websocket import WebsocketConnection
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
 
-__all__ = ("snapshot_model_parameters",)
+__all__ = ("snapshot_model_parameters", "snapshot_models_discovery")
 
 
 async def snapshot_model_parameters(
@@ -31,3 +34,13 @@ async def snapshot_model_parameters(
     return await connection.api_context.dependencies.model_information_service.model_get_formatted_parameters(
         normalized,
     )
+
+
+async def snapshot_models_discovery(
+    payload: JSONDict,
+    connection: WebsocketConnection,
+    websocket: WebSocket,
+) -> JSONValue:
+    require_supported_snapshot_payload_keys(payload, allowed_keys=set())
+    _ = websocket
+    return connection.api_context.dependencies.model_coordinator.discovery_snapshot

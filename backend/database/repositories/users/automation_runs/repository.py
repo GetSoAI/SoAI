@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from core.automation.run_limits import load_max_concurrent_automation_runs_per_user
 from database.core.flags import FEATURE_PROMPTS
 from database.repositories.users.automation_run_creation import sync_create_run_now
 from database.repositories.users.automation_run_read_queries import (
@@ -31,7 +32,6 @@ from database.repositories.users.domain_event_outbox_dispatch_signal import (
 )
 
 if TYPE_CHECKING:
-    from core.notifications.protocols_database import DatabaseNotificationsProtocol
     from core.types.json import JSONDict
     from database.repositories.dependencies import DatabaseRepositoryDependencies
 
@@ -42,12 +42,10 @@ class DatabaseAutomationRuns:
     def __init__(
         self,
         deps: DatabaseRepositoryDependencies,
-        database_notifications: DatabaseNotificationsProtocol,
     ) -> None:
         self._deps = deps
         self.core = deps.core
         self.config = deps.config
-        self._database_notifications = database_notifications
 
     async def get_run(self, run_id: str, user_id: int) -> JSONDict | None:
         self.core.features.ensure_feature_enabled(FEATURE_PROMPTS)
@@ -98,6 +96,7 @@ class DatabaseAutomationRuns:
             automation_id,
             user_id,
             now_ms,
+            load_max_concurrent_automation_runs_per_user(self.config),
         )
         notify_domain_event_outbox_dispatch_requested(self._deps.event_bus)
         return result
@@ -158,7 +157,6 @@ class DatabaseAutomationRuns:
         self.core.features.ensure_feature_enabled(FEATURE_PROMPTS)
         return await complete_automation_run_completed(
             self._deps,
-            self._database_notifications,
             self.config,
             run_id=run_id,
             user_id=user_id,
@@ -178,7 +176,6 @@ class DatabaseAutomationRuns:
         self.core.features.ensure_feature_enabled(FEATURE_PROMPTS)
         return await complete_automation_run_cancelled(
             self._deps,
-            self._database_notifications,
             self.config,
             run_id=run_id,
             user_id=user_id,
@@ -199,7 +196,6 @@ class DatabaseAutomationRuns:
         self.core.features.ensure_feature_enabled(FEATURE_PROMPTS)
         return await complete_automation_run_error(
             self._deps,
-            self._database_notifications,
             self.config,
             run_id=run_id,
             user_id=user_id,
@@ -220,7 +216,6 @@ class DatabaseAutomationRuns:
         self.core.features.ensure_feature_enabled(FEATURE_PROMPTS)
         return await complete_automation_run_abandoned(
             self._deps,
-            self._database_notifications,
             self.config,
             run_id=run_id,
             user_id=user_id,

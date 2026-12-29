@@ -8,7 +8,7 @@ interface RouterHost {
     initialized: boolean;
     isBrowserNavigationSuspended(): boolean;
     getCurrentRoute(): string | null;
-    getDefaultRoute(): string;
+    getDefaultRoute(): Promise<string>;
     getRouteFromHash(): string | null;
     getLatestNavigationCompletion(): Promise<void> | null;
     navigate(route: string, options: NavigationOptions): Promise<void>;

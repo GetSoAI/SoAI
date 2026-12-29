@@ -1,7 +1,9 @@
 /* SoAI - Non-rotating identity mutation status recovery [frontend/assets/ts/core/mutations/identityMutationPolling.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { IdentityMutationStatus, IdentityMutationSuccess } from '@core/api/contracts/webuiIdentityMutationContracts.ts';
+import { waitForTimerDelay } from '@core/concurrency/timerDelay.ts';
+import { throwIfAborted } from '@core/errors/abort.ts';
+import { identityMutationFailure, type IdentityMutationStatus, type IdentityMutationSuccess } from '@core/api/contracts/webuiIdentityMutationContracts.ts';
 import { APIError, isNetworkError } from '@core/apiError.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { requirePerformanceNow } from '@core/environment/public.ts';
@@ -15,30 +17,11 @@ interface IdentityMutationPollingRequest {
     signal: AbortSignal;
 }
 
-const statusFailure = (status: Extract<IdentityMutationStatus, { status: 'failed' }>): APIError => new APIError(409, 'Identity mutation failed.', status.traceId === null ? { code: status.errorCode } : { code: status.errorCode, traceId: status.traceId });
-
 const classifyStatus = async (request: IdentityMutationPollingRequest, status: IdentityMutationStatus): Promise<IdentityMutationSuccess | null> => {
     if (status.status === 'not_found') return null;
     if (status.operationId !== request.operationId) throw new APIError(409, 'Identity operation binding changed.', { code: 'operation_id_conflict' });
-    if (status.status === 'failed') throw statusFailure(status);
+    if (status.status === 'failed') throw identityMutationFailure(status);
     return { operationId: status.operationId, user: await request.resolveCommittedUser(request.signal) };
-};
-
-const sleep = async (milliseconds: number, signal: AbortSignal): Promise<void> => {
-    if (signal.aborted) throw new DOMException('Identity mutation polling was cancelled.', 'AbortError');
-    await new Promise<void>((resolve, reject) => {
-        const finish = (): void => {
-            signal.removeEventListener('abort', abort);
-            resolve();
-        };
-        const abort = (): void => {
-            globalThis.clearTimeout(timer);
-            signal.removeEventListener('abort', abort);
-            reject(new DOMException('Identity mutation polling was cancelled.', 'AbortError'));
-        };
-        const timer = globalThis.setTimeout(finish, milliseconds);
-        signal.addEventListener('abort', abort, { once: true });
-    });
 };
 
 const pollOnce = async (request: IdentityMutationPollingRequest, finalizeAbsence: boolean): Promise<IdentityMutationSuccess | null> => {
@@ -71,7 +54,8 @@ const runIdentityMutationWithStatusRecovery = async (request: IdentityMutationPo
         }
         const remainingMs = deadline - now();
         if (remainingMs <= 0) break;
-        await sleep(Math.min(backoffMs, remainingMs), request.signal);
+        await waitForTimerDelay(globalThis, Math.min(backoffMs, remainingMs), request.signal);
+        throwIfAborted(request.signal, 'Identity mutation polling was cancelled.');
         backoffMs = Math.min(backoffMs * 2, 2_000);
     }
     const finalController = new AbortController();

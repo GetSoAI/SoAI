@@ -30,11 +30,9 @@ def build_hardware_control_tool_definitions() -> dict[str, JSONDict]:
         "hardware_control": build_hardware_tool_definition(
             title="Hardware Control",
             description=(
-                "Inspect GPU control capabilities and apply supported power/fan/clock settings. "
-                "Call list first to inspect each GPU's supported controls and capability ranges, "
-                "then set only supported controls. Tune one control at a time in small steps, use "
-                "'auto' or reset_clocks to undo clock changes, then validate with "
-                "hardware_benchmark before choosing final settings. Requires approval."
+                "List supported GPU power, fan, and clock controls and their ranges before "
+                "changing a setting. Adjust one control at a time and validate with "
+                "hardware_benchmark. Requires approval."
             ),
             properties={
                 "action": {
@@ -55,9 +53,13 @@ def build_hardware_control_tool_definitions() -> dict[str, JSONDict]:
                         "Use only controls marked supported by hardware_control list."
                     ),
                     "properties": {
-                        "power_limit": _numeric_or_auto_property("Power limit in watts."),
+                        "power_limit": _numeric_or_auto_property(
+                            "Power limit in the listed unit: watts or percent of the default."
+                        ),
                         "fan_speed": _numeric_or_auto_property("Fan speed percent."),
-                        "core_clock": _numeric_or_auto_property("Core clock in MHz."),
+                        "core_clock": _numeric_or_auto_property(
+                            "Core clock in MHz, or an offset in MHz when the listed default is 0."
+                        ),
                         "mem_clock": _numeric_or_auto_property("Memory clock in MHz."),
                         "reset_clocks": {
                             "type": "boolean",

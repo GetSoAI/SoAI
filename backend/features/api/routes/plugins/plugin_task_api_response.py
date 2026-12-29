@@ -37,6 +37,7 @@ async def raise_prepared_plugin_task_error(
         operation=operation,
         trace_id=prepared_task.trace_id,
         error_code=status_code,
+        error_type=error_type,
         error_message=error_message,
         details=details,
     )

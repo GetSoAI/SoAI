@@ -1,6 +1,7 @@
 /* SoAI - Chat elicitation preview DOM ownership [frontend/assets/ts/features/chat/elicitation/ChatElicitationPreview.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { deferUntilPresenceExitsSettle } from '@core/animations/presence/public.ts';
 import { CSS_CLASSES } from '@core/cssConstants.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import { CHAT_SELECTORS } from '@features/chat/chatConstants.ts';
@@ -20,6 +21,19 @@ const ELICITATION_SELECTORS: Record<ElicitationType, string> = {
     toolApproval: CHAT_SELECTORS.TOOL_APPROVAL_PREVIEW
 };
 
+const syncUserInputRequired = (dependencies: Pick<ChatElicitationPreviewDependencies, 'optionalUI' | 'queryUI' | 'updateAttribute'>): void => {
+    const messages = dependencies.optionalUI(CHAT_SELECTORS.MESSAGES_CONTAINER);
+    if (!(messages instanceof HTMLElement)) return;
+    const requiresInput = Object.values(ELICITATION_SELECTORS).some((selector) => {
+        const element = dependencies.optionalUI(selector);
+        return element instanceof HTMLElement && !element.classList.contains(CSS_CLASSES.HIDDEN);
+    });
+    dependencies.updateAttribute(messages, 'data-user-input-required', requiresInput ? 'true' : null);
+    const actions = dependencies.queryUI('.chat-message.assistant .message-content.message-content--with-header > .message-actions', messages);
+    const lastRequiredAction = requiresInput ? actions.at(-1) : undefined;
+    for (const action of actions) dependencies.updateAttribute(action, 'data-user-input-required', action === lastRequiredAction ? 'true' : null);
+};
+
 class ChatElicitationPreview {
     readonly #dependencies: ChatElicitationPreviewDependencies;
 
@@ -30,36 +44,26 @@ class ChatElicitationPreview {
     update(type: ElicitationType, markup: TrustedHtml | null): void {
         const target = this.#dependencies.optionalUI(ELICITATION_SELECTORS[type]);
         if (target instanceof HTMLElement) {
-            this.#dependencies.updateHtml(target, markup ?? '');
             const visible = Boolean(markup?.html.trim());
+            if (visible && markup !== null) this.#dependencies.updateHtml(target, markup);
             this.#dependencies.toggleClass(target, CSS_CLASSES.HIDDEN, !visible);
             this.#dependencies.updateAttribute(target, 'aria-hidden', visible ? 'false' : 'true');
+            if (!visible && target.hasChildNodes()) this.#clearHiddenPreview(target);
         }
-        this.#syncLayout();
+        syncUserInputRequired(this.#dependencies);
         const previewsContainer = this.#dependencies.optionalUI('.chat-previews-container');
-        if (previewsContainer instanceof HTMLElement && !previewsContainer.classList.contains(CSS_CLASSES.HIDDEN)) previewsContainer.scrollTop = 0;
+        if (markup?.html.trim() && previewsContainer instanceof HTMLElement) previewsContainer.scrollTop = 0;
     }
 
-    #syncLayout(): void {
-        const container = this.#dependencies.optionalUI('.chat-previews-container');
-        if (!(container instanceof HTMLElement)) return;
-        const visible = (selector: string): boolean => {
-            const element = this.#dependencies.optionalUI(selector);
-            return element instanceof HTMLElement && !element.classList.contains(CSS_CLASSES.HIDDEN);
+    #clearHiddenPreview(target: HTMLElement): void {
+        const clear = (): void => {
+            if (target.classList.contains(CSS_CLASSES.HIDDEN)) this.#dependencies.updateHtml(target, '');
         };
-        const requiresInput = visible(CHAT_SELECTORS.TOOL_APPROVAL_PREVIEW) || visible(CHAT_SELECTORS.ASK_USER_PREVIEW) || visible(CHAT_SELECTORS.SECRET_PROMPT_PREVIEW);
-        const eitherVisible = requiresInput || visible(CHAT_SELECTORS.PREVIEW) || visible(CHAT_SELECTORS.INPUT_QUEUE_PREVIEW) || visible(CHAT_SELECTORS.VOICE_RECORDING_PREVIEW);
-        const messages = this.#dependencies.optionalUI(CHAT_SELECTORS.MESSAGES_CONTAINER);
-        if (messages instanceof HTMLElement) {
-            this.#dependencies.updateAttribute(messages, 'data-user-input-required', requiresInput ? 'true' : null);
-            const actions = this.#dependencies.queryUI('.chat-message.assistant .message-content.message-content--with-header > .message-actions', messages);
-            for (const action of actions) this.#dependencies.updateAttribute(action, 'data-user-input-required', null);
-            const lastAction = actions[actions.length - 1];
-            if (requiresInput && lastAction) this.#dependencies.updateAttribute(lastAction, 'data-user-input-required', 'true');
-        }
-        this.#dependencies.toggleClass(container, CSS_CLASSES.HIDDEN, !eitherVisible);
+        queueMicrotask(() => {
+            if (!deferUntilPresenceExitsSettle(target, clear)) clear();
+        });
     }
 }
 
-export { ChatElicitationPreview };
+export { ChatElicitationPreview, syncUserInputRequired };
 export type { ChatElicitationPreviewDependencies };

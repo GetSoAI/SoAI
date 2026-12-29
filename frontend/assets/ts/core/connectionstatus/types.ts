@@ -3,10 +3,6 @@
 
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 
-type SubscribeContext = JsonObject & {
-    type?: string;
-};
-
 interface SnapshotMeta {
     cached: boolean | null;
     source: string | null;
@@ -72,4 +68,4 @@ interface StatusSnapshot {
 type StatusSubscriber = (event: ConnectionEvent) => void;
 type RestartSubscriber = (info: RestartInfo) => void;
 
-export type { SubscribeContext, SnapshotMeta, SystemInfo, RestartNotification, RestartInfo, ConnectionHold, ConnectionEvent, Waiter, StatusSnapshot, StatusSubscriber, RestartSubscriber };
+export type { SnapshotMeta, SystemInfo, RestartNotification, RestartInfo, ConnectionHold, ConnectionEvent, Waiter, StatusSnapshot, StatusSubscriber, RestartSubscriber };

@@ -14,6 +14,7 @@ from core.hardware.gpu_recovery_records import (
 )
 from core.logging.protocols import TraceLogger
 from core.system.protocols import CommandExecutorProtocol
+from hardware.gpu_tuning.control_recovery_admission import freeze_recorded_recovery_target
 from hardware.gpu_tuning.control_recovery_records import recovery_member_key
 from hardware.gpu_tuning.native_backend_observations import acquire_native_actuator_footprint
 from hardware.gpu_tuning.native_backend_resources import native_backend_resources
@@ -54,6 +55,7 @@ def acquire_recorded_startup_facilities(
             state = GPUOriginalObservationState.OBSERVED
             reason: str | None = None
             try:
+                recorded_target = freeze_recorded_recovery_target(record, target)
                 with native_backend_resources(
                     executor=executor,
                     logger=logger,
@@ -65,7 +67,7 @@ def acquire_recorded_startup_facilities(
                     goal="original",
                 ) as boundary:
                     for member in record.members:
-                        acquire_native_actuator_footprint(boundary, record, target, member)
+                        acquire_native_actuator_footprint(boundary, record, recorded_target, member)
             except HANDLED_RUNTIME_EXCEPTIONS as exception:
                 state = GPUOriginalObservationState.UNAVAILABLE
                 reason = "recorded_native_footprint_unavailable"

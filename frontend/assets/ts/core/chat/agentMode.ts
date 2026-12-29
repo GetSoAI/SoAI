@@ -20,5 +20,5 @@ const NEXT_MODE_MAP: Readonly<Record<AgentMode, AgentMode>> = Object.freeze({
 
 const cycleAgentMode = (current: AgentMode): AgentMode => NEXT_MODE_MAP[current];
 
-export { cycleAgentMode, isAgentMode, isToolAgentMode };
+export { AGENT_MODES, cycleAgentMode, isAgentMode, isToolAgentMode };
 export type { AgentMode };

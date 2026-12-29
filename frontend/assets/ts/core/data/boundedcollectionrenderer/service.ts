@@ -1,15 +1,19 @@
 /* SoAI - Bounded contiguous collection renderer [frontend/assets/ts/core/data/boundedcollectionrenderer/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setCollectionEmptyStateVisibility } from '@core/ui/collectionFeedback.ts';
+
 import { captureReorderMotion } from '@core/animations/reorderMotion.ts';
+import { selectVisibleCollectionItems } from '@core/collectionpage/cardReveal.ts';
 import { COLLECTION_BUILD_FRAME_BUDGET_MS, DEFAULT_COLLECTION_RANGE_POLICY, createTargetRange, isRetainedRangeFull, validateCollectionSequence, type CollectionRange, type CollectionRangePolicy } from '@core/data/boundedcollectionrenderer/range.ts';
 import { planCollectionBuild, planEdgeRange, planGeometryRange, planUpdateRange, resetCollectionBuildPlan, resolveCollectionRangePolicy, type CollectionRangePlan } from '@core/data/boundedcollectionrenderer/buildPlanning.ts';
 import { CollectionCommitAwaiter } from '@core/data/boundedcollectionrenderer/commitAwaiter.ts';
-import { captureViewportAnchor, commitPlannedNodes, createEdgeLoader, createPlannedNode, indexExistingCollectionNodes, removeBuildLoader, restoreKeyedViewportAnchor, restoreViewportAnchor, startCollectionExit } from '@core/data/boundedcollectionrenderer/transaction.ts';
+import { commitPlannedNodes, createPlannedNode, indexExistingCollectionNodes, restoreCollectionBuildStatus, restoreKeyedViewportAnchor, startCollectionExit } from '@core/data/boundedcollectionrenderer/transaction.ts';
 import type { BoundedCollectionCommitContext, BoundedCollectionRendererOptions, BoundedCollectionUpdate, CollectionBuild, CollectionEdge, CollectionFocusOwner, CollectionRevealOptions, CollectionSequenceState, CollectionViewportAnchor } from '@core/data/boundedcollectionrenderer/types.ts';
 import { CollectionRevealTracker } from '@core/data/boundedcollectionrenderer/revealTracker.ts';
 import { CollectionViewportCoordinator } from '@core/data/boundedcollectionrenderer/viewportCoordinator.ts';
 import { CollectionGridScrollExtent } from '@core/data/boundedcollectionrenderer/gridScrollExtent.ts';
+import { resolveCollectionScrollRoot } from '@core/data/boundedcollectionrenderer/scrollRoot.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { claimErrorReporting } from '@core/errors/reportingOwnership.ts';
@@ -58,8 +62,9 @@ class BoundedCollectionRenderer<TItem> {
         const previousLookup = this.#activeBuild?.previousLookup ?? this.#lookup;
         const previousRange = this.#committedRange;
         const requestedViewportAnchor = input.restoreViewportAnchor ?? null;
-        const restorePreparedViewModeAnchor = this.#viewModeAnchorPrepared || requestedViewportAnchor !== null;
-        const viewportAnchor = requestedViewportAnchor ?? (this.#viewModeAnchorPrepared ? this.#preparedViewModeAnchor : this.#resolveVisibleAnchor());
+        const viewModeChanged = !input.resetScroll && (this.#viewModeAnchorPrepared || this.#activeBuild?.viewModeChanged === true);
+        const anchorReason = viewModeChanged ? 'view-mode' : requestedViewportAnchor !== null ? 'geometry' : null;
+        const viewportAnchor = requestedViewportAnchor ?? (this.#viewModeAnchorPrepared ? this.#preparedViewModeAnchor : viewModeChanged ? (this.#activeBuild?.modeAnchor ?? null) : this.#resolveVisibleAnchor());
         this.#preparedViewModeAnchor = null;
         this.#viewModeAnchorPrepared = false;
         const anchorId = viewportAnchor?.identifier ?? null;
@@ -71,9 +76,9 @@ class BoundedCollectionRenderer<TItem> {
         const anchorIndex = anchorId === null ? -1 : identifiers.indexOf(anchorId);
         const resetScroll = input.resetScroll === true || !this.#hasCommitted;
         const planRange = planUpdateRange({ total: identifiers.length, previousRange, anchorIndex, restoreAnchor: requestedViewportAnchor, resetScroll, extendVisibleEnd });
-        const animateLayout = (input.animateLayout === true || pendingLayoutAnimation) && this.#hasCommitted && !restorePreparedViewModeAnchor;
+        const animateLayout = (input.animateLayout === true || pendingLayoutAnimation) && this.#hasCommitted && anchorReason === null;
         this.#layoutInvariantReported = false;
-        if (!this.#scheduleBuild(planRange, dirtyIds, null, resetScroll, null, viewportAnchor, { ids: previousIds, lookup: previousLookup }, restorePreparedViewModeAnchor, animateLayout)) {
+        if (!this.#scheduleBuild(planRange, dirtyIds, null, resetScroll, null, viewportAnchor, { ids: previousIds, lookup: previousLookup }, anchorReason, animateLayout)) {
             if (!this.#hasCommitted) this.#commitAwaiter.settle(false);
             this.#report(new Error('Collection rendering surface is unavailable'));
         }
@@ -88,13 +93,13 @@ class BoundedCollectionRenderer<TItem> {
         const dirtyIds = activeBuild?.dirtyIds ?? new Set<string>();
         this.#supersede();
         const result = this.#reveals.begin(this.#generation, signal, () => this.#supersede());
-        if (!this.#scheduleBuild((policy) => createTargetRange(targetIndex, this.#ids.length, policy), dirtyIds, null, false, identifier, null, { ids: activeBuild?.previousIds ?? this.#ids, lookup: activeBuild?.previousLookup ?? this.#lookup }, false, activeBuild?.animateLayout === true, options.focusOwner ?? 'renderer')) this.#reveals.settle(false);
+        if (!this.#scheduleBuild((policy) => createTargetRange(targetIndex, this.#ids.length, policy), dirtyIds, null, false, identifier, null, { ids: activeBuild?.previousIds ?? this.#ids, lookup: activeBuild?.previousLookup ?? this.#lookup }, activeBuild?.viewModeChanged === true ? 'view-mode' : null, activeBuild?.animateLayout === true, options.focusOwner ?? 'renderer')) this.#reveals.settle(false);
         return await result;
     }
 
     prepareForViewModeChange(): void {
         if (this.#disposed) return;
-        this.#preparedViewModeAnchor = this.#resolveVisibleAnchor();
+        this.#preparedViewModeAnchor = this.#activeBuild?.viewModeChanged === true ? this.#activeBuild.modeAnchor : this.#resolveVisibleAnchor();
         this.#viewModeAnchorPrepared = true;
     }
 
@@ -137,14 +142,14 @@ class BoundedCollectionRenderer<TItem> {
         return anchor === null || !anchor.atStart || this.#committedRange.start === 0 ? anchor : { ...anchor, atStart: false };
     }
 
-    #scheduleBuild(planRange: CollectionRangePlan, dirtyIds: ReadonlySet<string>, edge: CollectionEdge | null, resetScroll: boolean, revealId: string | null, viewportAnchor: CollectionViewportAnchor | null, previousState: CollectionSequenceState<TItem>, restorePreparedViewModeAnchor: boolean, animateLayout: boolean, focusOwner: CollectionFocusOwner = 'renderer'): boolean {
+    #scheduleBuild(planRange: CollectionRangePlan, dirtyIds: ReadonlySet<string>, edge: CollectionEdge | null, resetScroll: boolean, revealId: string | null, viewportAnchor: CollectionViewportAnchor | null, previousState: CollectionSequenceState<TItem>, anchorReason: 'view-mode' | 'geometry' | null, animateLayout: boolean, focusOwner: CollectionFocusOwner = 'renderer'): boolean {
         const container = this.#options.resolveContainer();
         if (container === null) return false;
         const retiredContainer = this.#viewport.attach(container);
         if (retiredContainer !== null) this.#retiredContainers.add(retiredContainer);
         const gridScrollExtent = this.#gridScrollExtent;
-        const resolvedPlan = gridScrollExtent === null ? planRange : (policy: CollectionRangePolicy) => gridScrollExtent.range(container, this.#ids.length, policy, resetScroll || revealId !== null || restorePreparedViewModeAnchor ? planRange(policy) : null);
-        const build: CollectionBuild<TItem> = { generation: this.#generation, container, ids: this.#ids, lookup: this.#lookup, planRange: resolvedPlan, policy: null, range: null, dirtyIds, existingNodes: indexExistingCollectionNodes(container), plannedNodes: [], itemPatches: [], enteringElements: [], cursor: 0, loader: null, edge, resetScroll, animateLayout: animateLayout && retiredContainer === null, exitStarted: false, revealId, focusOwner, modeAnchor: restorePreparedViewModeAnchor || retiredContainer !== null ? viewportAnchor : null, previousIds: previousState.ids, previousLookup: previousState.lookup, gridScrollExtent };
+        const resolvedPlan = gridScrollExtent === null ? planRange : (policy: CollectionRangePolicy) => gridScrollExtent.range(container, this.#ids.length, policy, resetScroll || revealId !== null || anchorReason !== null ? planRange(policy) : null);
+        const build: CollectionBuild<TItem> = { generation: this.#generation, container, ids: this.#ids, lookup: this.#lookup, planRange: resolvedPlan, policy: null, range: null, dirtyIds, existingNodes: indexExistingCollectionNodes(container), plannedNodes: [], itemPatches: [], enteringElements: [], cursor: 0, loadingState: null, edge, resetScroll, animateLayout: animateLayout && retiredContainer === null, exitStarted: false, revealId, focusOwner, modeAnchor: anchorReason !== null || retiredContainer !== null ? viewportAnchor : null, viewModeChanged: anchorReason === 'view-mode', previousIds: previousState.ids, previousLookup: previousState.lookup, gridScrollExtent };
         this.#activeBuild = build;
         this.#queueBuildFrame();
         return true;
@@ -166,14 +171,14 @@ class BoundedCollectionRenderer<TItem> {
         const build = this.#activeBuild;
         if (build !== null) {
             if (build.policy === null || build.policy.rowSize === policy.rowSize) return;
-            removeBuildLoader(build);
+            restoreCollectionBuildStatus(build);
             resetCollectionBuildPlan(build);
             return;
         }
         if (!this.#hasCommitted || this.#committedPolicy.rowSize === policy.rowSize) return this.#handleGridScroll();
         const anchor = this.#resolveVisibleAnchor();
         const planRange = planGeometryRange(anchor, anchor === null ? -1 : this.#ids.indexOf(anchor.identifier), this.#committedRange, this.#ids.length);
-        this.#scheduleBuild(planRange, new Set(), null, false, null, anchor, { ids: this.#ids, lookup: this.#lookup }, true, false);
+        this.#scheduleBuild(planRange, new Set(), null, false, null, anchor, { ids: this.#ids, lookup: this.#lookup }, 'geometry', false);
     }
 
     #handleGridScroll(): void {
@@ -182,7 +187,7 @@ class BoundedCollectionRenderer<TItem> {
         try {
             const range = this.#gridScrollExtent.range(container, this.#ids.length, this.#committedPolicy, null);
             if (range.start === this.#committedRange.start && range.end === this.#committedRange.end) return;
-            this.#scheduleBuild(() => range, new Set(), null, false, null, null, { ids: this.#ids, lookup: this.#lookup }, false, false);
+            this.#scheduleBuild(() => range, new Set(), null, false, null, null, { ids: this.#ids, lookup: this.#lookup }, null, false);
         } catch (error) {
             this.#report(ensureError(error));
         }
@@ -194,12 +199,10 @@ class BoundedCollectionRenderer<TItem> {
         try {
             const range = planCollectionBuild(build, this.#options.alignRows === true);
             if (range === null) return;
-            if (build.edge !== null && build.loader === null) {
-                const anchor = build.edge === 'backward' ? captureViewportAnchor(build.container) : null;
-                build.loader = createEdgeLoader(build.container, build.edge, this.#options.loadingLabel());
-                if (build.edge === 'backward') build.container.prepend(build.loader);
-                else build.container.append(build.loader);
-                if (anchor !== null) restoreViewportAnchor(build.container, anchor);
+            if (build.edge !== null && build.loadingState === null) {
+                build.loadingState = { ariaBusy: build.container.getAttribute('aria-busy'), ariaLabel: build.container.getAttribute('aria-label') };
+                build.container.setAttribute('aria-busy', 'true');
+                build.container.setAttribute('aria-label', this.#options.loadingLabel());
             }
             if (build.cursor >= range.end) {
                 this.#commit(build);
@@ -238,7 +241,7 @@ class BoundedCollectionRenderer<TItem> {
             this.#failBuild(build, commitFailure);
             return;
         }
-        build.loader = null;
+        restoreCollectionBuildStatus(build);
         if (build.resetScroll) this.#viewport.resetScroll();
         if (build.modeAnchor !== null) {
             if (this.#gridScrollExtent !== null) this.#gridScrollExtent.restore(build.container, build.modeAnchor, build.ids, policy);
@@ -253,10 +256,12 @@ class BoundedCollectionRenderer<TItem> {
         }
         this.#retiredContainers.clear();
         const emptyState = this.#options.resolveEmptyState?.() ?? null;
-        emptyState?.classList.toggle('u-hidden', build.ids.length > 0);
-        build.container.classList.toggle('u-hidden', build.ids.length === 0 && this.#gridScrollExtent === null);
-        const context: BoundedCollectionCommitContext = { container: build.container, rangeStart: range.start, rangeEnd: range.end, totalCount: build.ids.length, mountedElements: build.plannedNodes.slice(), enteringElements: motion === null ? build.enteringElements.slice() : [] };
+        if (emptyState) setCollectionEmptyStateVisibility(emptyState, build.ids.length === 0);
+        build.container.classList.toggle('u-hidden', build.ids.length === 0 && this.#gridScrollExtent === null && !this.#options.keepContainerVisibleWhenEmpty);
         try {
+            const mountedElements = build.plannedNodes.slice();
+            const enteringElements = build.viewModeChanged ? selectVisibleCollectionItems(build.container, resolveCollectionScrollRoot(build.container), mountedElements, this.#options.viewModeRevealSelection) : motion === null ? build.enteringElements.slice() : [];
+            const context: BoundedCollectionCommitContext = { container: build.container, rangeStart: range.start, rangeEnd: range.end, totalCount: build.ids.length, mountedElements, enteringElements };
             this.#options.onCommit?.(context);
         } catch (error) {
             this.#report(ensureError(error));
@@ -281,7 +286,7 @@ class BoundedCollectionRenderer<TItem> {
         const planRange = planEdgeRange(edge, committedRange, this.#ids.length);
         const preview = planRange(this.#committedPolicy);
         if (preview.start === committedRange.start && preview.end === committedRange.end) return;
-        this.#scheduleBuild(planRange, new Set(), edge, false, null, null, { ids: this.#ids, lookup: this.#lookup }, false, false);
+        this.#scheduleBuild(planRange, new Set(), edge, false, null, null, { ids: this.#ids, lookup: this.#lookup }, null, false);
     }
 
     #requestUnderfill(): void {
@@ -301,14 +306,14 @@ class BoundedCollectionRenderer<TItem> {
         this.#generation += 1;
         if (this.#cancelBuild !== null) this.#cancelBuild();
         this.#cancelBuild = null;
-        if (this.#activeBuild !== null) removeBuildLoader(this.#activeBuild);
+        if (this.#activeBuild !== null) restoreCollectionBuildStatus(this.#activeBuild);
         this.#activeBuild = null;
         this.#queuedEdge = null;
         this.#reveals.settle(false);
     }
 
     #failBuild(build: CollectionBuild<TItem>, error: Error): void {
-        removeBuildLoader(build);
+        restoreCollectionBuildStatus(build);
         if (this.#activeBuild === build) {
             this.#ids = build.previousIds;
             this.#lookup = build.previousLookup;

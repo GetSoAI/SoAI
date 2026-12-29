@@ -1,6 +1,7 @@
 /* SoAI - File explorer page control layer runtime [frontend/assets/ts/pages/fileexplorer/controllers/page/runtime.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { minutesToMs } from '@core/time/durations.ts';
 import { subscribeFileExplorerListingEvents } from '@pages/fileexplorer/realtime/events.ts';
 import { buildSignalRequestOptions } from '@core/api/requestOptions.ts';
 import { getEventHub } from '@core/environment/public.ts';
@@ -10,7 +11,7 @@ import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { runAsyncCleanupStepCollectingFailure, throwCollectedCleanupFailures } from '@core/lifecycle/cleanup.ts';
 import { claimErrorReporting } from '@core/errors/reportingOwnership.ts';
-import { toVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
+import { parentVirtualPath, toVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
 import { consumeRepeatableDropdownSelection } from '@core/ui/dropdown/selectControl.ts';
 import { normalizeSearchDisplayQuery } from '@core/search/searchQuery.ts';
 import { getWebUiUserCancellationReason } from '@core/tasks/cancellationReasons.ts';
@@ -19,13 +20,14 @@ import { FileExplorerCommandsController } from '@pages/fileexplorer/controllers/
 import { FileExplorerBatchController } from '@pages/fileexplorer/controllers/FileExplorerBatchController.ts';
 import { FileExplorerDataController } from '@pages/fileexplorer/controllers/FileExplorerDataController.ts';
 import { FileExplorerOperationsController } from '@pages/fileexplorer/controllers/FileExplorerOperationsController.ts';
-import { FileExplorerNavigationHistoryController } from '@pages/fileexplorer/controllers/FileExplorerNavigationHistoryController.ts';
+import { FileBrowserNavigationHistory } from '@core/fileexplorerbrowser/navigationHistory.ts';
 import { FileExplorerPageInteractionController } from '@pages/fileexplorer/controllers/FileExplorerPageInteractionController.ts';
 import { FileExplorerRecentUploadController } from '@pages/fileexplorer/controllers/FileExplorerRecentUploadController.ts';
 import { FileExplorerContentPreviewModalController } from '@pages/fileexplorer/controllers/FileExplorerContentPreviewModalController.ts';
 import { FileExplorerTaskProgressController } from '@pages/fileexplorer/controllers/FileExplorerTaskProgressController.ts';
-import { FileExplorerViewModeController } from '@pages/fileexplorer/controllers/FileExplorerViewModeController.ts';
-import { FileExplorerRowsRevealController } from '@pages/fileexplorer/controllers/fileExplorerRowsRevealController.ts';
+import { FileBrowserViewMode } from '@core/fileexplorerbrowser/viewMode.ts';
+import { CollectionRowsReveal } from '@core/collectionpage/rowsReveal.ts';
+import { FILE_EXPLORER_VIEW_MODE_STORAGE_KEY } from '@pages/fileexplorer/contracts/contracts.ts';
 import { FileExplorerSelectionModel } from '@pages/fileexplorer/state/FileExplorerSelectionState.ts';
 import { createFileExplorerUiTaskScheduler } from '@pages/fileexplorer/controllers/fileExplorerUiTaskSchedulerController.ts';
 import { createFileExplorerDeeplinkHighlightController } from '@pages/fileexplorer/controllers/page/deeplinkHighlightController.ts';
@@ -37,6 +39,8 @@ import { FileExplorerPageSearchController } from '@pages/fileexplorer/controller
 import { createFileExplorerControllerHost } from '@pages/fileexplorer/controllers/page/service.ts';
 import { requireFileExplorerUi } from '@pages/fileexplorer/dom.ts';
 import type { FileExplorerSelectionProvider } from '@pages/fileexplorer/types.ts';
+
+const EDITED_IMAGE_TRANSFER_IDLE_MS = minutesToMs(1);
 
 const createFileExplorerPageRuntime = (host: FileExplorerPageRuntimeHost, initialization: FileExplorerRuntimeInitializationOptions): FileExplorerPageRuntime => {
     const ui = requireFileExplorerUi({
@@ -78,16 +82,13 @@ const createFileExplorerPageRuntime = (host: FileExplorerPageRuntimeHost, initia
         }
     });
     taskProgressController.initialize();
-    const rowsRevealController = new FileExplorerRowsRevealController({
-        root: ui.root,
-        rowsBody: ui.rowsBody
-    });
+    const rowsRevealController = new CollectionRowsReveal(ui.root, 'tr[data-file-browser-entry]');
     const recentUploadController = new FileExplorerRecentUploadController();
     let selectionRenderer: (() => void) | null = null;
     const selectionModel = new FileExplorerSelectionModel({ onChange: () => selectionRenderer?.() });
 
     let invalidatePreparedImages: (() => void) | null = null;
-    let navigationHistoryController: FileExplorerNavigationHistoryController | null = null;
+    let navigationHistoryController: FileBrowserNavigationHistory<string> | null = null;
     const dataController = new FileExplorerDataController({
         host: dataHost,
         ui,
@@ -99,7 +100,7 @@ const createFileExplorerPageRuntime = (host: FileExplorerPageRuntimeHost, initia
         onStateChanged: (currentPath, isLoading, directoryAvailable) => {
             commandsController.setDirectoryAvailable(directoryAvailable);
             invalidatePreparedImages?.();
-            navigationHistoryController?.handleBrowserState(currentPath, isLoading);
+            navigationHistoryController?.handleBrowserState(toVirtualPath(currentPath), isLoading);
             deeplinkHighlight.apply();
         },
         onRowsCommitted: () => deeplinkHighlight.apply()
@@ -114,11 +115,12 @@ const createFileExplorerPageRuntime = (host: FileExplorerPageRuntimeHost, initia
             });
     };
     eventHub.addEventListener('pagehide', releaseListingOnPageHide, { passive: true });
-    const viewModeController = new FileExplorerViewModeController({
+    const viewModeController = new FileBrowserViewMode({
         root: ui.root,
         button: ui.viewModeToggleButton,
         sortSelect: ui.sortSelect,
         sortShell: ui.sortShell,
+        storageKey: FILE_EXPLORER_VIEW_MODE_STORAGE_KEY,
         getIconSync: (name, options) => host.services.getIconSync(name, options),
         labels: {
             list: i18n.t('fileExplorer.actions.listView'),
@@ -136,14 +138,20 @@ const createFileExplorerPageRuntime = (host: FileExplorerPageRuntimeHost, initia
         requireHTMLElement: (selector) => host.pageDom.requireHTMLElement(selector),
         createStandardSearch: (container, options) => host.layout.createSearch(container, options),
         runUiTask: (operation, task) => uiTaskScheduler.runAsync(operation, task),
-        search: (query) => dataController.search(query),
+        search: (query, signal) => dataController.search(query, signal),
         clearSearch: () => dataController.clearSearch(),
         isDisposed: () => disposed
     });
-    const resetSearchOnNavigation = (): void => searchController.resetOnNavigation();
-    navigationHistoryController = new FileExplorerNavigationHistoryController({
+    const resetSearchOnNavigation = (): void => {
+        deeplinkPreview.clear();
+        deeplinkHighlight.clear();
+        searchController.resetOnNavigation();
+    };
+    navigationHistoryController = new FileBrowserNavigationHistory<string>({
         host: {
-            navigate: (path) => dataController.navigate(path),
+            navigate: async (path) => {
+                await dataController.navigate(path);
+            },
             resetSearchOnNavigation
         },
         buttons: {
@@ -151,7 +159,11 @@ const createFileExplorerPageRuntime = (host: FileExplorerPageRuntimeHost, initia
             previous: ui.navigatePreviousButton,
             next: ui.navigateNextButton,
             up: ui.navigateUpButton
-        }
+        },
+        initialLocation: '/',
+        home: '/',
+        equals: (first, second) => first === second,
+        parentOf: (path) => (path === '/' ? null : parentVirtualPath(path))
     });
     const navigationHistory = navigationHistoryController;
 
@@ -174,20 +186,24 @@ const createFileExplorerPageRuntime = (host: FileExplorerPageRuntimeHost, initia
         host: controllerHost,
         selection,
         selectionModel,
-        waitForDeletionTask: host.waitForDeletionTask
+        waitForBatchTask: host.waitForBatchTask
     });
     const contentPreviewModalController = new FileExplorerContentPreviewModalController({
         owner: host.owner,
         requireHTMLElement: (selector, context) => host.pageDom.requireHTMLElement(selector, context),
         modalPresenter: host.modalPresenter,
-        showNotification: (message, type) => host.feedback.show(message, type),
-        readPath: (path) => dataController.readPath(path),
+        showNotification: controllerHost.showNotification,
+        handleError: controllerHost.handleError,
+        readPath: (path, signal, encoding) => dataController.readPath(path, signal, encoding),
         loadMetadata: (path, signal) => dataController.loadMetadata(path, signal),
         downloadResponse: async (path, signal) => controllerHost.api.download(toVirtualPath(path), buildSignalRequestOptions({ signal })),
         downloadPath: (path) => operationsController.downloadPath(path),
-        writeFile: (path, content) => operationsController.writeFile(path, content),
+        uploadImage: (file, directory, signal) => controllerHost.api.upload(file, directory, { signal, idleTimeoutMs: EDITED_IMAGE_TRANSFER_IDLE_MS }),
+        downloadEditedImage: (path, signal) => controllerHost.api.download(path, { signal, idleTimeoutMs: EDITED_IMAGE_TRANSFER_IDLE_MS }),
+        refreshImageListing: () => dataController.refreshList(),
+        writeFile: (path, content, digest) => operationsController.writeFile(path, content, digest),
         createFile: (path, content) => operationsController.createFile(path, content),
-        movePath: (sourcePath, destinationPath) => operationsController.movePath(sourcePath, destinationPath),
+        movePath: (sourcePath, destinationPath, digest) => operationsController.movePath(sourcePath, destinationPath, digest),
         getCurrentFolderImagePaths: () => dataController.getCurrentFolderImagePaths(),
         runWithBoundary: (operation, task) => host.pageLifecycle.run(operation, task)
     });
@@ -195,7 +211,8 @@ const createFileExplorerPageRuntime = (host: FileExplorerPageRuntimeHost, initia
     const interactionController = new FileExplorerPageInteractionController({
         host: {
             owner: host.owner,
-            showNotification: (message, type) => host.feedback.show(message, type),
+            showNotification: controllerHost.showNotification,
+            handleError: controllerHost.handleError,
             requireHTMLElement: (selector, context) => host.pageDom.requireHTMLElement(selector, context),
             modalPresenter: host.modalPresenter,
             runUiTask: (operation, task) => uiTaskScheduler.runAsync(operation, task)
@@ -219,14 +236,14 @@ const createFileExplorerPageRuntime = (host: FileExplorerPageRuntimeHost, initia
         initialSearch,
         isDisposed: () => disposed,
         runTask: (task) => host.pageLifecycle.run('fileExplorer:initialLoad', task),
-        initialize: async (path) => {
+        initialize: async (path, signal) => {
             const runtime = await host.streaming.ensureRuntime();
-            if (disposed) return;
+            if (disposed || signal?.aborted) return;
             if (!listingEventsCleanup) listingEventsCleanup = subscribeFileExplorerListingEvents({ connection: runtime.connection, signal: host.pageLifecycle.signal(), isCurrent: () => !disposed && host.services.mountScope.admission.isCurrent(), invalidate: () => dataController.invalidateListing(), recover: () => dataController.refreshList() });
-            await dataController.initialize(path);
+            await dataController.initialize(path, signal ?? undefined);
         },
         revealPath: (path) => dataController.revealPath(path),
-        applyInitialSearch: (query) => searchController.applyInitialSearch(query),
+        applyInitialSearch: (query, signal) => searchController.applyInitialSearch(query, signal),
         openPreview: () => deeplinkPreview.open()
     });
     const navigateHome = async (): Promise<void> => {
@@ -269,7 +286,7 @@ const createFileExplorerPageRuntime = (host: FileExplorerPageRuntimeHost, initia
             if (disposed) {
                 return;
             }
-            await navigationHistory.navigate(path);
+            await navigationHistory.navigate(toVirtualPath(path));
         });
     };
     const applyCurrentSortSelection = async (): Promise<void> => {
@@ -298,6 +315,7 @@ const createFileExplorerPageRuntime = (host: FileExplorerPageRuntimeHost, initia
         releaseInitialReveal: () => {
             rowsRevealController.releaseNow();
             rowsRevealController.resumeAutoRelease();
+            if (initialSearch || initialization.highlightPath || initialization.previewPath) host.pageLifecycle.runDetached('fileExplorer:initialTarget', (signal) => initialContentController.reveal(signal));
         },
         navigateHome,
         navigatePrevious,

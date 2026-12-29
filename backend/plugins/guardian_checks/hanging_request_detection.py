@@ -28,7 +28,10 @@ async def check_hanging_requests(
 ) -> dict[str, str]:
     logger = get_logger(GUARDIAN_LOGGER_NAME)
     plugins_to_recover: dict[str, str] = {}
+    refreshed_inferences = None
     for info in check_context.active_inferences:
+        if info.get("plugin_response_complete") is True:
+            continue
         plugin_name_value = info.get("plugin_name")
         if not isinstance(plugin_name_value, str) or not plugin_name_value:
             continue
@@ -74,6 +77,21 @@ async def check_hanging_requests(
             timeout = max(0.0, float(budget_deadline) - dispatch_time)
         if now - last_event <= timeout:
             continue
+        tracking_id = info.get("tracking_id")
+        if isinstance(tracking_id, str):
+            if refreshed_inferences is None:
+                refreshed_inferences = {
+                    tracking_key: snapshot
+                    for snapshot in await self.executor.get_active_inferences_snapshot()
+                    if isinstance(tracking_key := snapshot.get("tracking_id"), str)
+                }
+            current = refreshed_inferences.get(tracking_id)
+            if (
+                current is None
+                or current.get("plugin_response_complete") is True
+                or current.get("last_progress_time") != info.get("last_progress_time")
+            ):
+                continue
         reason = (
             f"{'Streaming task idle' if streaming_task else 'Non-streaming task processing'} "
             f"for over {timeout}s."

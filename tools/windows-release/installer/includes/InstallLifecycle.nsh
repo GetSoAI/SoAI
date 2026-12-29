@@ -1,8 +1,7 @@
 ; SoAI - Windows installer lifecycle [tools/windows-release/installer/includes/InstallLifecycle.nsh]
 ; SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-!define SOAI_RESTORE_UPGRADE_COMMAND '"${SOAI_NATIVE_POWERSHELL}" -NoProfile -ExecutionPolicy Bypass -NonInteractive -File "$PLUGINSDIR\Preserve-SoAIUpgrade.ps1" -InstallRoot "$INSTDIR" -BackupRoot "$UpgradeBackupRoot" -Mode Restore -StageRoot "$InstallerCandidateStage" -CandidateManifestPath "$PLUGINSDIR\installed-files.txt" -ControlLauncherPath "$PLUGINSDIR\soai-control.exe"'
-!define SOAI_CLEANUP_UPGRADE_BACKUP_COMMAND '"${SOAI_NATIVE_POWERSHELL}" -NoProfile -ExecutionPolicy Bypass -NonInteractive -File "$PLUGINSDIR\Preserve-SoAIUpgrade.ps1" -InstallRoot "$INSTDIR" -BackupRoot "$UpgradeBackupRoot" -Mode Cleanup -ControlLauncherPath "$PLUGINSDIR\soai-control.exe"'
+!define SOAI_RESTORE_UPGRADE_COMMAND '"${SOAI_NATIVE_POWERSHELL}" -NoProfile -ExecutionPolicy Bypass -NonInteractive -File "$PLUGINSDIR\Preserve-SoAIUpgrade.ps1" -InstallRoot "$INSTDIR" -Mode Restore -StageRoot "$InstallerCandidateStage" -CandidateManifestPath "$PLUGINSDIR\installed-files.txt" -ControlLauncherPath "$PLUGINSDIR\soai-control.exe"'
 !define SOAI_REMOVE_FAILED_INSTALL_COMMAND '"${SOAI_NATIVE_POWERSHELL}" -NoProfile -ExecutionPolicy Bypass -NonInteractive -File "$PLUGINSDIR\Remove-SoAI.ps1" -InstallRoot "$INSTDIR" -Mode Uninstall -ControlLauncherPath "$PLUGINSDIR\soai-control.exe" -ManifestPath "$PLUGINSDIR\installed-files.txt"$InstallerFailureDataArgument -InstallerRollback'
 
 !macro RemoveInstallerDataSkeleton PREFIX
@@ -48,9 +47,9 @@ Function .onInit
     Abort
   ${EndIf}
   SetRegView 64
-  StrCpy $UpgradeBackupRoot ""
   StrCpy $UpgradePrepared 0
   StrCpy $InstallMutationStarted 0
+  StrCpy $InstallerCandidateStage ""
   StrCpy $UpdateStageRoot ""
   ${GetParameters} $0
   ClearErrors
@@ -214,9 +213,6 @@ Function .onInstSuccess
     Return
   ${EndIf}
   Call ReleaseInstallerPayloadDirectories
-  ${If} ${Silent}
-    Call CleanupUpgradeBackup
-  ${EndIf}
   Call ReleaseInstallerTarget
   Call MarkInstallerDiagnosticsDisposable
 FunctionEnd
@@ -257,7 +253,6 @@ Function RecoverFailedInstallation
   SetDetailsPrint both
   Call BeginInstallationRecovery
   ${If} $UpgradePrepared == 1
-  ${AndIf} $InstallMutationStarted == 1
     Call RestoreExistingInstallRoot
   ${ElseIf} $InstallMutationStarted == 1
     Call CleanupFailedFreshInstall
@@ -694,6 +689,84 @@ Function InstallCandidateLauncher
     !insertmacro FailInstallerStep "" "${SOAI_LAUNCHER_INSTALL_FAILURE}"
   ${EndIf}
 FunctionEnd
+Function CopyStagedInstallerPayloadFile
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  Push $6
+  Push "$InstallerCandidateStage\$InstallerPayloadEntry"
+  Call InstallerFilesystemPath
+  Pop $0
+  StrCpy $4 "failed"
+  System::Call 'kernel32::CreateFileW(w r0,i 0x80000000,i 1,p 0,i 3,i 0x02200000,p 0) p .r1'
+  ${If} $1 != -1
+    System::Call '*(i 0,i 0) p .r2'
+    ${If} $2 != 0
+      System::Call 'kernel32::GetFileInformationByHandleEx(p r1,i 9,p r2,i 8) i .r3'
+      ${If} $3 != 0
+        System::Call '*$2(i .r5,i)'
+      ${Else}
+        StrCpy $5 -1
+      ${EndIf}
+      System::Free $2
+      IntOp $3 $5 & 0x410
+      ${If} $5 != -1
+      ${AndIf} $3 == 0
+        System::Call 'kernel32::GetFileAttributesW(w "$InstallerFilesystemRoot\$InstallerPayloadEntry") i .r3 ?e'
+        Pop $6
+        ${If} $3 == -1
+        ${AndIf} $6 == 2
+          IntOp $3 $5 & 0x4000
+          ${If} $3 == 0
+            System::Call 'kernel32::CopyFileW(w r0,w "$InstallerFilesystemRoot\$InstallerPayloadEntry",i 1) i .r3'
+            ${If} $3 != 0
+              StrCpy $4 "copied"
+            ${EndIf}
+          ${Else}
+            StrCpy $4 "extract"
+          ${EndIf}
+        ${ElseIf} $3 != -1
+          System::Call 'kernel32::CreateFileW(w "$InstallerFilesystemRoot\$InstallerPayloadEntry",i 0x80,i 3,p 0,i 3,i 0x02200000,p 0) p .r2'
+          ${If} $2 != -1
+            System::Call '*(i,l,l,l,i,i,i,i,i,i) p .r6'
+            ${If} $6 != 0
+              System::Call 'kernel32::GetFileInformationByHandle(p r2,p r6) i .r3'
+              ${If} $3 != 0
+                System::Call '*$6(i .r3,l,l,l,i,i,i,i .r5,i,i)'
+                IntOp $3 $3 & 0x410
+                ${If} $3 == 0
+                ${AndIf} $5 == 1
+                  StrCpy $4 "extract"
+                ${EndIf}
+              ${EndIf}
+              System::Free $6
+            ${EndIf}
+            System::Call 'kernel32::CloseHandle(p r2) i .r3'
+            ${If} $3 == 0
+              StrCpy $4 "failed"
+            ${EndIf}
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    System::Call 'kernel32::CloseHandle(p r1) i .r3'
+    ${If} $3 == 0
+      StrCpy $4 "failed"
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
+  StrCpy $0 $4
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Exch $0
+FunctionEnd
 Function StageInstallerCandidate
   StrCpy $InstallerCandidateStage "$PLUGINSDIR\candidate"
   CreateDirectory "$InstallerCandidateStage"
@@ -704,6 +777,8 @@ Function StageInstallerCandidate
   ${If} $0 != 0
     !insertmacro FailInstallerScript "" "The candidate application could not be staged" "The previous installation has been retained."
   ${EndIf}
+  Push "$InstallerCandidateStage"
+  Call RetainInstallerAncestors
 FunctionEnd
 Function PrepareExistingInstallRoot
   ${If} $InstallerTargetClassification == "fresh"
@@ -720,11 +795,6 @@ Function PrepareExistingInstallRoot
   ${If} $InstallFailed == 1
     Return
   ${EndIf}
-  nsExec::ExecToLog '"${SOAI_NATIVE_POWERSHELL}" -NoProfile -ExecutionPolicy Bypass -NonInteractive -File "$PLUGINSDIR\Preserve-SoAIUpgrade.ps1" -InstallRoot "$INSTDIR" -BackupRoot "$UpgradeBackupRoot" -StageRoot "$InstallerCandidateStage" -Mode Prepare -ControlLauncherPath "$PLUGINSDIR\soai-control.exe"'
-  Pop $0
-  ${If} $0 != 0
-    !insertmacro FailInstallerScript "" "The original installation could not be protected before replacement" "The previous installation has been retained."
-  ${EndIf}
   DetailPrint "Cleaning files from the previous SoAI installation..."
   StrCpy $InstallMutationStarted 1
   nsExec::ExecToLog '"${SOAI_NATIVE_POWERSHELL}" -NoProfile -ExecutionPolicy Bypass -NonInteractive -File "$PLUGINSDIR\Remove-SoAI.ps1" -InstallRoot "$INSTDIR" -Mode Upgrade -ControlLauncherPath "$PLUGINSDIR\soai-control.exe"'
@@ -734,49 +804,24 @@ Function PrepareExistingInstallRoot
   ${EndIf}
 FunctionEnd
 Function PreserveExistingInstallRoot
-  GetTempFileName $UpgradeBackupRoot "$TEMP"
-  Delete "$UpgradeBackupRoot"
-  StrCpy $UpgradeBackupRoot "$UpgradeBackupRoot-SoAI-Upgrade-${PRODUCT_VERSION}"
-  CreateDirectory "$UpgradeBackupRoot"
-  DetailPrint "Preserving the current SoAI application files for rollback..."
-  nsExec::ExecToLog '"${SOAI_NATIVE_POWERSHELL}" -NoProfile -ExecutionPolicy Bypass -NonInteractive -File "$PLUGINSDIR\Preserve-SoAIUpgrade.ps1" -InstallRoot "$INSTDIR" -BackupRoot "$UpgradeBackupRoot" -Mode Backup -ControlLauncherPath "$PLUGINSDIR\soai-control.exe"'
+  DetailPrint "Protecting the current SoAI installation in its update transaction..."
+  nsExec::ExecToLog '"${SOAI_NATIVE_POWERSHELL}" -NoProfile -ExecutionPolicy Bypass -NonInteractive -File "$PLUGINSDIR\Preserve-SoAIUpgrade.ps1" -InstallRoot "$INSTDIR" -StageRoot "$InstallerCandidateStage" -Mode Prepare -ControlLauncherPath "$PLUGINSDIR\soai-control.exe"'
   Pop $0
   ${If} $0 != 0
-    RMDir /r "$UpgradeBackupRoot"
-    StrCpy $UpgradeBackupRoot ""
-    !insertmacro FailInstallerScript "" "The current SoAI installation could not be preserved for rollback" "Setup has not changed it."
+    !insertmacro FailInstallerScript "" "The original installation could not be protected before replacement" "The previous installation has been retained."
   ${EndIf}
   StrCpy $UpgradePrepared 1
-  System::Call 'kernel32::SetEnvironmentVariableW(w "SOAI_INSTALL_RETAINED_ROOT", w "$UpgradeBackupRoot")'
 FunctionEnd
 Function RestoreExistingInstallRoot
   DetailPrint "Restoring the previous SoAI application files..."
   nsExec::ExecToLog '${SOAI_RESTORE_UPGRADE_COMMAND}'
   Pop $0
   Call CompleteUpgradeRestore
-  ${If} $0 == 0
-    Call CleanupUpgradeBackup
-  ${EndIf}
 FunctionEnd
 Function CompleteUpgradeRestore
   ${If} $0 == 0
     StrCpy $UpgradeFilesRestored 1
-  ${Else}
-    SetErrorLevel 1
-  ${EndIf}
-FunctionEnd
-Function CleanupUpgradeBackup
-  ${If} $UpgradePrepared != 1
-    Return
-  ${EndIf}
-  nsExec::ExecToLog '${SOAI_CLEANUP_UPGRADE_BACKUP_COMMAND}'
-  Pop $0
-  Call CompleteUpgradeBackupCleanup
-FunctionEnd
-Function CompleteUpgradeBackupCleanup
-  ${If} $0 == 0
     StrCpy $UpgradePrepared 0
-    StrCpy $UpgradeBackupRoot ""
   ${Else}
     SetErrorLevel 1
   ${EndIf}

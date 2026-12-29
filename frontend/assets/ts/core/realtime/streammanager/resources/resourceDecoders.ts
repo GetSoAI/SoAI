@@ -92,7 +92,7 @@ const decodeRoutingConfigResource = (payload: JsonValue | null): RoutingConfigRe
     const decoded: RoutingConfigResource = {};
     const traceId = payload['trace_id'];
     const eventId = payload['event_id'];
-    if (traceId !== undefined) {
+    if (traceId !== undefined && traceId !== null) {
         if (!isString(traceId)) throw new TypeError('routing.config trace_id must be a string');
         decoded.traceId = traceId;
     }

@@ -1,6 +1,7 @@
 /* SoAI - OAuth popup flow controller [frontend/assets/ts/features/settings/oauthPopupFlowController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { APIError } from '@core/apiError.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import type { OauthStatus } from '@core/api/contracts/oauthContracts.ts';
@@ -13,7 +14,7 @@ import { isTerminalSettingsOauthStatus } from '@features/settings/oauthValues.ts
 
 interface OAuthPopupResult {
     ok: boolean;
-    oauthStatus: OauthStatus | null;
+    oauthStatus: OauthStatus;
 }
 
 interface OAuthPopupFlowOptions {
@@ -25,29 +26,21 @@ interface OAuthPopupFlowOptions {
 }
 
 const MAX_CONSECUTIVE_STATUS_FAILURES = 5;
+const MAX_CONSECUTIVE_ATTENDED_POLLS = 5;
 
 const openOauthPopupAndWait = async (options: OAuthPopupFlowOptions): Promise<OAuthPopupResult> => {
     const sanitizedUrl = securityApi.sanitizeAbsoluteHttpUrl(options.redirectUrl);
     if (!sanitizedUrl) {
         throw new Error(options.startFailureMessage);
     }
-    const popup = window.open(sanitizedUrl, '_blank', 'popup=yes,width=600,height=700,noopener,noreferrer');
-    if (!popup) {
-        throw new Error(options.startFailureMessage);
-    }
+    window.open(sanitizedUrl, '_blank', 'popup=yes,width=600,height=700,noopener,noreferrer');
     const completion = createDeferred<OAuthPopupResult>();
     const resources = new ResourceTracker();
     let settled = false;
-    let lastOauthStatus: OauthStatus | null = null;
     let consecutiveStatusFailures = 0;
+    let consecutiveAttendedPolls = 0;
+    let pageLostFocus = false;
     let pollingHandle: PollingLoopHandle | null = null;
-    const closePopupSafe = (context: string): void => {
-        try {
-            popup.close();
-        } catch (error) {
-            errorHandler.warn(options.logContext, `Failed to close OAuth popup (${context})`, ensureError(error));
-        }
-    };
     const resolveCompletion = (result: OAuthPopupResult, context: string): void => {
         if (settled) {
             return;
@@ -56,7 +49,6 @@ const openOauthPopupAndWait = async (options: OAuthPopupFlowOptions): Promise<OA
         pollingHandle?.stop(`oauth-popup-${context}`);
         pollingHandle = null;
         resources.cleanup();
-        closePopupSafe(context);
         completion.resolve(result);
     };
     const rejectCompletion = (error: Error, context: string): void => {
@@ -67,15 +59,9 @@ const openOauthPopupAndWait = async (options: OAuthPopupFlowOptions): Promise<OA
         pollingHandle?.stop(`oauth-popup-${context}`);
         pollingHandle = null;
         resources.cleanup();
-        closePopupSafe(context);
         completion.reject(error);
     };
-    const handleStatusFailure = (error: Error, phase: string): 'continue' | 'stop' => {
-        if (popup.closed) {
-            errorHandler.warn(options.logContext, `OAuth popup closed after ${phase} status poll failure`, error);
-            resolveCompletion({ ok: false, oauthStatus: lastOauthStatus }, `closed-after-${phase}-error`);
-            return 'stop';
-        }
+    const handleStatusFailure = (error: Error): 'continue' | 'stop' => {
         consecutiveStatusFailures += 1;
         errorHandler.warn(options.logContext, `OAuth status poll failed (${String(consecutiveStatusFailures)}/${String(MAX_CONSECUTIVE_STATUS_FAILURES)})`, error);
         if (consecutiveStatusFailures < MAX_CONSECUTIVE_STATUS_FAILURES) {
@@ -94,42 +80,29 @@ const openOauthPopupAndWait = async (options: OAuthPopupFlowOptions): Promise<OA
         intervalMs: 1000,
         initialDelayMs: 1000,
         run: async (): Promise<'continue' | 'stop'> => {
-            if (popup.closed) {
-                resolveCompletion({ ok: false, oauthStatus: lastOauthStatus }, 'closed-before-poll');
-                return 'stop';
-            }
-            let pollPromise: Promise<OauthStatus>;
+            const pageHasFocus = document.hasFocus();
+            pageLostFocus ||= !pageHasFocus;
+            consecutiveAttendedPolls = pageHasFocus ? consecutiveAttendedPolls + 1 : 0;
+            let status: OauthStatus;
             try {
-                pollPromise = options.pollStatus();
+                status = await options.pollStatus();
             } catch (error) {
-                return handleStatusFailure(ensureError(error), 'synchronous');
-            }
-            let normalized: OauthStatus;
-            try {
-                normalized = await pollPromise;
-            } catch (error) {
-                return handleStatusFailure(ensureError(error), 'asynchronous');
-            }
-            if (settled) {
-                return 'stop';
+                return handleStatusFailure(ensureError(error));
             }
             consecutiveStatusFailures = 0;
-            lastOauthStatus = normalized;
-            if (!isTerminalSettingsOauthStatus(normalized)) {
-                if (popup.closed) {
-                    resolveCompletion({ ok: false, oauthStatus: lastOauthStatus }, 'closed');
+            if (!isTerminalSettingsOauthStatus(status)) {
+                if (consecutiveAttendedPolls < MAX_CONSECUTIVE_ATTENDED_POLLS) {
+                    return 'continue';
+                }
+                if (!pageLostFocus) {
+                    rejectCompletion(new APIError(0, options.startFailureMessage, { code: 'oauth_popup_blocked' }), 'blocked');
                     return 'stop';
                 }
-                return 'continue';
             }
-            resolveCompletion({ ok: normalized === 'ready', oauthStatus: normalized }, 'completed');
+            resolveCompletion({ ok: status === 'ready', oauthStatus: status }, 'completed');
             return 'stop';
         }
     });
-
-    if (popup.closed) {
-        resolveCompletion({ ok: false, oauthStatus: lastOauthStatus }, 'closed-immediately');
-    }
 
     return await completion.promise;
 };

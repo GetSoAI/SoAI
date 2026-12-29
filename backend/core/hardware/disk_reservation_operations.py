@@ -4,15 +4,22 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import override
+from typing import TYPE_CHECKING, override
 
 from core.hardware.disk_reservation_ledger import DiskSpaceReservationLedger
-from core.hardware.disk_reservation_records import DiskSpaceReservationRequest
+from core.hardware.disk_reservation_records import (
+    DiskReservationHeadroom,
+    DiskSpaceReservationRequest,
+)
 from core.hardware.protocols_storage import (
     DiskSpaceReservationLeaseProtocol,
     StorageManagerProtocol,
 )
+from core.hardware.storage_space_episodes import is_storage_space_low
 from core.types.json import JSONValue
+
+if TYPE_CHECKING:
+    from core.concurrency.deadlines import MonotonicDeadline
 
 __all__ = (
     "DiskReservationBackedStorage",
@@ -31,6 +38,20 @@ class DiskReservationBackedStorage(StorageManagerProtocol):
     ) -> None:
         self.base_dir = base_dir
         self._reservation_ledger = reservation_ledger
+
+    @override
+    def inspect_disk_headroom(self, paths: Sequence[str]) -> tuple[DiskReservationHeadroom, ...]:
+        return self._reservation_ledger.inspect_headroom(paths)
+
+    def _installation_storage_paths(self) -> tuple[str, ...]:
+        return (self.base_dir,)
+
+    @override
+    def is_installation_space_low(self) -> bool:
+        return any(
+            is_storage_space_low(headroom)
+            for headroom in self.inspect_disk_headroom(self._installation_storage_paths())
+        )
 
     @override
     def reserve_disk_space(
@@ -54,10 +75,12 @@ class DiskReservationBackedStorage(StorageManagerProtocol):
         self,
         *,
         requests: Sequence[DiskSpaceReservationRequest],
+        deadline: MonotonicDeadline | None = None,
     ) -> DiskSpaceReservationLeaseProtocol:
         return reserve_many_disk_spaces_with_ledger(
             self._reservation_ledger,
             requests=requests,
+            deadline=deadline,
         )
 
     @override
@@ -99,8 +122,9 @@ def reserve_many_disk_spaces_with_ledger(
     ledger: DiskSpaceReservationLedger,
     *,
     requests: Sequence[DiskSpaceReservationRequest],
+    deadline: MonotonicDeadline | None = None,
 ) -> DiskSpaceReservationLeaseProtocol:
-    return ledger.reserve_many(requests)
+    return ledger.reserve_many(requests, deadline=deadline)
 
 
 def reserve_install_volume_disk_space(

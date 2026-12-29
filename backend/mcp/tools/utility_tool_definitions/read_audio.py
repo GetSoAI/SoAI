@@ -19,11 +19,9 @@ def build_read_audio_tool_definitions() -> dict[str, JSONDict]:
         "read_audio": {
             "title": "Read Audio",
             "description": (
-                "Read audio for model analysis with a local speech-to-text model provided by "
-                "an installed plugin, plus local file metadata. Returns transcript text, timing, "
-                "source/container metadata, speech pacing, silence gaps, and speech model "
-                "confidence diagnostics when the model reports them. If speech-to-text is not "
-                "set up, the error explains which plugin backend or model to install."
+                "Transcribe or translate speech from an uploaded or workspace audio file using "
+                "a local speech model. Returns text, timing, file metadata, and available "
+                "speech diagnostics."
             ),
             "icons": [build_tool_icon_entry(ICON_AUDIO)],
             "input_schema": {
@@ -48,7 +46,7 @@ def build_read_audio_tool_definitions() -> dict[str, JSONDict]:
                         "type": "string",
                         "description": (
                             "Local speech-to-text model. Omit to use the speech model setting. "
-                            "Accepts 'auto' (first installed local model), a Whisper size "
+                            "Accepts 'auto' (first eligible local model for the requested task, ordered by model ID), a Whisper size "
                             "(tiny, base, small, medium, large, large-v2, large-v3), or an "
                             "installed model ID."
                         ),

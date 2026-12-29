@@ -9,6 +9,7 @@ const MODEL_STATUS_LOADING_VALUES: ReadonlySet<string> = new Set(['downloading',
 const PLUGIN_STATUS_ERROR_VALUES: ReadonlySet<string> = new Set(['ERROR', PLUGIN_STATUS_INSTALL_ERROR, PLUGIN_STATUS_LOAD_ERROR, PLUGIN_STATUS_UPDATE_ERROR, PLUGIN_STATUS_BACKEND_UNINSTALL_ERROR, PLUGIN_STATUS_DELETE_ERROR, PLUGIN_STATUS_QUARANTINED]);
 const PLUGIN_STATUS_LOADING_VALUES: ReadonlySet<string> = new Set([PLUGIN_STATUS_BACKEND_INSTALLING, PLUGIN_STATUS_BACKEND_UPDATING, 'STARTING', 'LOADING', 'REMOVING_BACKEND', 'DELETING']);
 const PLUGIN_STATUS_READY_VALUES: ReadonlySet<string> = new Set(['READY_DIRTY', 'READY']);
+const MODEL_LOADED_PHASES: ReadonlySet<string> = new Set(['READY_PENDING_DISPATCH', 'PROCESSING', ...PLUGIN_STATUS_READY_VALUES]);
 
 type ModelStatusNormalizer = {
     normalizeStatus(status: JsonValue | undefined): string;
@@ -64,13 +65,7 @@ const resolveModelCatalogPhase = (statusManager: ModelStatusNormalizer | null, m
     if (pluginStatus === 'NOT_DETECTED' || pluginStatus === 'ABSENT') {
         return pluginStatus;
     }
-    if (pluginStatus === 'READY_PENDING_DISPATCH' && isLoaded) {
-        return 'READY_PENDING_DISPATCH';
-    }
-    if (pluginStatus === 'PROCESSING' && isLoaded) {
-        return 'PROCESSING';
-    }
-    if (PLUGIN_STATUS_READY_VALUES.has(pluginStatus) && isLoaded) {
+    if (MODEL_LOADED_PHASES.has(pluginStatus) && isLoaded) {
         return pluginStatus;
     }
     if (pluginStatus === PLUGIN_STATUS_PERSISTENT_READY) {
@@ -90,5 +85,7 @@ const resolveModelStatus = (statusManager: ModelStatusNormalizer | null, model: 
     return phase;
 };
 
-export { MODEL_STATUS_LOADING_VALUES, PLUGIN_STATUS_ERROR_VALUES, PLUGIN_STATUS_LOADING_VALUES, PLUGIN_STATUS_READY_VALUES, resolveModelCatalogPhase, resolveModelStatus };
+const isModelRuntimeLoaded = (statusManager: ModelStatusNormalizer | null, model: ModelRecord): boolean => MODEL_LOADED_PHASES.has(resolveModelCatalogPhase(statusManager, model));
+
+export { MODEL_STATUS_LOADING_VALUES, PLUGIN_STATUS_ERROR_VALUES, PLUGIN_STATUS_LOADING_VALUES, PLUGIN_STATUS_READY_VALUES, isModelRuntimeLoaded, resolveModelCatalogPhase, resolveModelStatus };
 export type { ModelStatusNormalizer };

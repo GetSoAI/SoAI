@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import ast
-import hashlib
 import zipfile
 from collections.abc import Sequence
 
@@ -18,6 +17,7 @@ from core.plugins.backend_variant_resources import (
 from core.types.json import JSONDict
 from plugins.manifest.ast_contracts import extract_class_assignments, get_plugin_class_node
 from plugins.manifest.class_field_contract import PLUGIN_FIELD_BACKEND_VARIANT_OPTIONS
+from plugins.manifest.static_resources import read_verified_static_resource
 from plugins.package_content import PluginPackageMemberDigest
 
 __all__ = ("read_static_backend_variant_resource",)
@@ -60,22 +60,13 @@ def read_static_backend_variant_resource(
     ):
         raise ValidationError(message)
     name = require_backend_variant_resource_name(resource_name.value)
-    member = next((member for member in plan.members if member.archive_path == name), None)
-    if (
-        member is None
-        or member.is_directory
-        or member.file_size > MAX_BACKEND_VARIANT_RESOURCE_BYTES
-    ):
-        raise ValidationError(
-            "Backend variant metadata resource is missing, invalid or exceeds 1 MiB."
-        )
-    with archive.open(member.zip_info) as source:
-        content = source.read(MAX_BACKEND_VARIANT_RESOURCE_BYTES + 1)
-    digest = next((digest for digest in digests if digest.logical_path == name), None)
-    if (
-        digest is None
-        or len(content) != digest.file_size
-        or hashlib.sha256(content).hexdigest() != digest.sha256_hex
-    ):
-        raise ValidationError("Backend variant metadata changed during package inspection.")
+    content = read_verified_static_resource(
+        archive,
+        plan,
+        digests,
+        name,
+        max_bytes=MAX_BACKEND_VARIANT_RESOURCE_BYTES,
+        invalid_message="Backend variant metadata resource is missing, invalid or exceeds 1 MiB.",
+        changed_message="Backend variant metadata changed during package inspection.",
+    )
     return parse_backend_variant_resource(content)

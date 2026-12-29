@@ -11,11 +11,13 @@ from core.errors.exception_logging import log_exception
 from core.errors.public_projection import project_public_error
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
+from core.openai.tts_media_types import resolve_observed_tts_media_type
 from core.serialization.base64_values import encode_base64_ascii
 from features.api.routes.system.events.websocket_openai_audio.payloads import (
     build_openai_audio_speech_chunk,
     build_openai_audio_speech_completed,
     build_openai_audio_speech_error,
+    build_openai_audio_speech_started,
 )
 from features.api.routes.system.events.websocket_openai_runner_failure_handling import (
     openai_ws_detach_event_is_set,
@@ -48,6 +50,7 @@ async def run_openai_audio_speech_stream(
     *,
     run_id: str,
     runtime: OpenAiAudioSpeechRuntime,
+    media_type: str,
     connection: WebsocketConnection,
     reply_queue: asyncio.Queue[Event],
     stream_dependencies: StreamDependencies,
@@ -57,12 +60,14 @@ async def run_openai_audio_speech_stream(
     shutdown_event: asyncio.Event,
 ) -> None:
     logger = get_logger(LOGGER_NAME)
+    prepared = None
     try:
         prepared = await prepare_binary_stream_payload(
             reply_queue,
             stream_dependencies,
             request_context,
             trace_id=request_context.trace_id,
+            minimum_prefix_bytes=4 if media_type == "audio/opus" else 0,
         )
         if prepared.stream is None:
             message = prepared.error_message or "Speech stream failed."
@@ -72,13 +77,33 @@ async def run_openai_audio_speech_stream(
                 build_openai_audio_speech_error(
                     run_id=run_id,
                     message=message,
-                    code=prepared.error_type or "server_error",
+                    code=(
+                        str(prepared.public_error.code)
+                        if prepared.public_error is not None
+                        else prepared.error_type or "server_error"
+                    ),
                     task_id=runtime.task_id,
                 ),
                 shutdown_event,
                 "OpenAI audio speech error",
             )
             return
+        if media_type == "audio/opus":
+            if openai_ws_detach_event_is_set(runtime.detach_event):
+                return
+            started = await enqueue_correlated_event(
+                enqueue_warning_tracker,
+                connection.queue,
+                build_openai_audio_speech_started(
+                    run_id=run_id,
+                    task_id=runtime.task_id,
+                    media_type=resolve_observed_tts_media_type(media_type, prepared.first_chunk),
+                ),
+                shutdown_event,
+                "OpenAI audio speech started",
+            )
+            if not started:
+                return
         sequence = 0
         async for chunk in prepared.stream:
             if openai_ws_detach_event_is_set(runtime.detach_event):
@@ -156,5 +181,9 @@ async def run_openai_audio_speech_stream(
             context_label="OpenAI audio speech error",
         )
     finally:
-        if connection.openai_audio_speech_streams.get(run_id) is runtime:
-            connection.openai_audio_speech_streams.pop(run_id, None)
+        try:
+            if prepared is not None:
+                await prepared.aclose()
+        finally:
+            if connection.openai_audio_speech_streams.get(run_id) is runtime:
+                connection.openai_audio_speech_streams.pop(run_id, None)

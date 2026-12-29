@@ -4,7 +4,7 @@
 import { isFunction } from '@core/typeGuards.ts';
 import { resolveCandlestickIntervalMs, resolveCandlestickSelection, resolveTimeRangeSelection } from '@features/charts/historychartcontrols/actions.ts';
 import { requireChartRuntime } from '@features/charts/historychartcontrols/guards.ts';
-import type { CandlestickSelectionOptions, ChartDataTransformsApi, HistoryChartControlsManagerConfig, HistoryChartRuntimeContract, ResolveCandlestickIntervalMsOptions, SyncCandlestickControlsOptions, SyncTimeRangeControlsOptions, TimeRangeOptions } from '@features/charts/historychartcontrols/types.ts';
+import type { HistoryChartControlsManagerConfig, HistoryChartRuntimeContract, ResolveCandlestickIntervalMsOptions, SyncCandlestickControlsOptions, SyncTimeRangeControlsOptions } from '@features/charts/historychartcontrols/types.ts';
 import type { CandlestickSelection, TimeRangeSelection } from '@features/charts/controlsTypes.ts';
 
 class HistoryChartControlsManager {
@@ -60,4 +60,3 @@ class HistoryChartControlsManager {
 }
 
 export { HistoryChartControlsManager };
-export type { CandlestickSelectionOptions, ChartDataTransformsApi, HistoryChartControlsManagerConfig, HistoryChartRuntimeContract, ResolveCandlestickIntervalMsOptions, SyncCandlestickControlsOptions, SyncTimeRangeControlsOptions, TimeRangeOptions };

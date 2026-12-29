@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import ctypes
 import sys
-from collections.abc import Callable
 from struct import calcsize, pack, unpack_from
 
 from core.errors.exceptions import StateError
@@ -22,7 +21,6 @@ __all__ = (
     "open_relative_windows_entry",
     "windows_directory_identity",
     "flush_windows_directory",
-    "remove_windows_entry",
     "list_windows_directory",
 )
 
@@ -56,6 +54,7 @@ def open_relative_windows_entry(
     create: bool = False,
     writable: bool = False,
     delete: bool = False,
+    write_attributes: bool = False,
 ) -> int:
     require_direct_entry_name(name)
     if len(name.encode("utf-16-le")) > 510 or ":" in name:
@@ -69,6 +68,7 @@ def open_relative_windows_entry(
                 create=True,
                 writable=True,
                 delete=delete,
+                write_attributes=write_attributes,
                 security=security,
             )
     return _open_relative_entry(
@@ -78,6 +78,7 @@ def open_relative_windows_entry(
         create=False,
         writable=writable,
         delete=delete,
+        write_attributes=write_attributes,
         security=None,
     )
 
@@ -90,6 +91,7 @@ def _open_relative_entry(
     create: bool,
     writable: bool,
     delete: bool,
+    write_attributes: bool,
     security: ctypes.c_void_p | None,
 ) -> int:
     name_buffer = ctypes.create_string_buffer(name.encode("utf-16-le") + b"\0\0")
@@ -127,6 +129,8 @@ def _open_relative_entry(
     )
     create_file.restype = ctypes.c_int32
     access = 0x00100081 | (0x00000116 if writable else 0) | (0x00010000 if delete else 0)
+    if write_attributes:
+        access |= 0x100
     options = 0x00200020 | (0x00000001 if directory else 0x00000040) | (2 if writable else 0)
     result = int(
         create_file(
@@ -183,45 +187,6 @@ def flush_windows_directory(handle: int) -> None:
     flush.restype = ctypes.c_int32
     status = ctypes.create_string_buffer(calcsize("@PP"))
     raise_windows_status(int(flush(handle, ctypes.byref(status))))
-
-
-def remove_windows_entry(
-    parent_handle: int, name: str, *, directory: bool, opener: Callable[[], int] | None = None
-) -> None:
-    handle = (
-        opener()
-        if opener is not None
-        else open_relative_windows_entry(parent_handle, name, directory=directory, delete=True)
-    )
-    try:
-        library = load_windows_library("ntdll")
-        remove = library.NtSetInformationFile
-        remove.argtypes = (
-            ctypes.c_void_p,
-            ctypes.c_void_p,
-            ctypes.c_void_p,
-            ctypes.c_uint32,
-            ctypes.c_int32,
-        )
-        remove.restype = ctypes.c_int32
-        status = ctypes.create_string_buffer(calcsize("@PP"))
-        readonly = bool(query_windows_handle_attributes(handle) & 1)
-        disposition = ctypes.c_uint32(0x11) if readonly else ctypes.c_ubyte(1)
-        raise_windows_status(
-            int(
-                remove(
-                    handle,
-                    ctypes.byref(status),
-                    ctypes.byref(disposition),
-                    ctypes.sizeof(disposition),
-                    64 if readonly else 13,
-                )
-            )
-        )
-    finally:
-        close_windows_path_resources(
-            [handle], leaf_file_descriptor=-1, primary_exception=sys.exception()
-        )
 
 
 def list_windows_directory(handle: int) -> tuple[str, ...]:

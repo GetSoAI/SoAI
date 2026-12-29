@@ -36,11 +36,7 @@ const configureCanvas = (canvas: HTMLCanvasElement, name: LayerName): void => {
 const createLayer = (documentRef: Document, name: LayerName): LayerEntry => {
     const canvas = documentRef.createElement('canvas');
     configureCanvas(canvas, name);
-    const contextOptions: CanvasRenderingContext2DSettings = { desynchronized: true, alpha: true };
-    let context: CanvasRenderingContext2D | null = canvas.getContext('2d', contextOptions);
-    if (!context) {
-        context = canvas.getContext('2d');
-    }
+    const context = canvas.getContext('2d');
     if (!context) {
         throw new Error('Chart runtime failed to acquire 2D context');
     }

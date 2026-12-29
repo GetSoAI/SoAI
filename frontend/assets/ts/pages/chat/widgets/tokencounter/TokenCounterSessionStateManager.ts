@@ -1,12 +1,14 @@
 /* SoAI - Chat page token counter session state manager [frontend/assets/ts/pages/chat/widgets/tokencounter/TokenCounterSessionStateManager.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { StoredCycle, type SelectionStorage } from '@core/storage/storedCycle.ts';
 import { isString } from '@core/typeGuards.ts';
 import type { TokenCounterMode } from '@pages/chat/widgets/tokencounter/contracts.ts';
 import { normalizeTokenCounterId } from '@pages/chat/widgets/tokencounter/guards.ts';
 
 interface TokenCounterResetOptions {
     resetNotificationSuppression?: boolean;
+    resetCompactionWarningSuppression?: boolean;
     resetPendingPersistence?: boolean;
 }
 
@@ -16,15 +18,21 @@ interface TokenCounterCycleResult {
 }
 
 class TokenCounterSessionStateManager {
-    #mode: TokenCounterMode = 'inactive';
+    readonly #display: StoredCycle<'tokens' | 'rate'>;
+    #active = false;
     #draftText = '';
     #activeConversationId: string | null = null;
     #activeModelId: string | null = null;
     #pendingPersistenceConversationId: string | null = null;
     #notificationSuppressed = false;
+    #compactionWarningSuppressed = false;
+
+    constructor(storage?: SelectionStorage) {
+        this.#display = new StoredCycle(storage, 'chat_token_counter_mode', ['tokens', 'rate']);
+    }
 
     get mode(): TokenCounterMode {
-        return this.#mode;
+        return this.#active ? this.#display.current : 'inactive';
     }
 
     get draftText(): string {
@@ -39,8 +47,12 @@ class TokenCounterSessionStateManager {
         return this.#notificationSuppressed;
     }
 
+    get compactionWarningSuppressed(): boolean {
+        return this.#compactionWarningSuppressed;
+    }
+
     get isActive(): boolean {
-        return this.#mode !== 'inactive';
+        return this.#active;
     }
 
     reset(options: TokenCounterResetOptions = {}): void {
@@ -50,16 +62,19 @@ class TokenCounterSessionStateManager {
         if (options.resetNotificationSuppression !== false) {
             this.#notificationSuppressed = false;
         }
+        if (options.resetCompactionWarningSuppression !== false) {
+            this.#compactionWarningSuppressed = false;
+        }
     }
 
     syncEnabledState(enabled: boolean): string | null {
         if (!enabled) {
-            this.#mode = 'inactive';
+            this.#active = false;
             this.reset();
             return null;
         }
-        if (this.#mode === 'inactive') {
-            this.#mode = 'tokens';
+        if (!this.#active) {
+            this.#active = true;
             return 'autoActivate';
         }
         return null;
@@ -95,6 +110,7 @@ class TokenCounterSessionStateManager {
         }
         this.#activeModelId = normalized;
         this.#notificationSuppressed = false;
+        this.#compactionWarningSuppressed = false;
         return true;
     }
 
@@ -109,12 +125,12 @@ class TokenCounterSessionStateManager {
 
     cycleMode(): TokenCounterCycleResult {
         this.#notificationSuppressed = false;
-        if (this.#mode === 'inactive') {
-            this.#mode = 'tokens';
+        if (!this.#active) {
+            this.#active = true;
             return { renderReason: 'activate', requestReason: 'activate' };
         }
-        this.#mode = this.#mode === 'tokens' ? 'rate' : 'tokens';
-        return { renderReason: 'cycle', requestReason: this.#mode === 'tokens' ? 'cycleToTokens' : null };
+        const mode = this.#display.advance();
+        return { renderReason: 'cycle', requestReason: mode === 'tokens' ? 'cycleToTokens' : null };
     }
 
     markAwaitingPersistence(conversationId: string): void {
@@ -127,6 +143,14 @@ class TokenCounterSessionStateManager {
 
     clearNotificationSuppression(): void {
         this.#notificationSuppressed = false;
+    }
+
+    markCompactionWarningShown(): void {
+        this.#compactionWarningSuppressed = true;
+    }
+
+    clearCompactionWarningSuppression(): void {
+        this.#compactionWarningSuppressed = false;
     }
 }
 

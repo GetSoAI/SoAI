@@ -1,14 +1,10 @@
 /* SoAI - Hardware widget domain contracts [frontend/assets/ts/features/hardware/widgets/internalContracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { HardwareCpuSnapshot, HardwareMemorySnapshot, HardwareNetworkInterface } from '@core/api/contracts/hardwareContractTypes.ts';
-import type { HardwareHistoryResponse, HardwareGpuSnapshot } from '@core/api/contracts/hardwareContracts.ts';
+import type { HardwareMemorySnapshot } from '@core/api/contracts/hardwareContractTypes.ts';
+import type { HardwareHistoryResponse } from '@core/api/contracts/hardwareContracts.ts';
 import type { HardwareSnapshot } from '@features/hardware/models/types.ts';
 import type { HardwareComponentObservation } from '@core/api/contracts/hardwareComponentObservationContracts.ts';
-
-type CPURawData = HardwareCpuSnapshot;
-type GPURawData = HardwareGpuSnapshot;
-type NetworkRawData = HardwareNetworkInterface;
 type MemoryData = HardwareMemorySnapshot;
 type HardwareData = HardwareSnapshot;
 
@@ -71,9 +67,6 @@ interface WidgetHistoryRequest {
     points: number;
     signal: AbortSignal;
 }
-interface HardwareApi {
-    history: (config: { component: string; startTsMs: number; endTsMs: number; points: number; options: { signal: AbortSignal }; gpuIndex?: number | undefined; identifier?: string | undefined }) => Promise<HardwareHistoryResponse | null>;
-}
 type HardwareSnapshotInput = HardwareSnapshot;
 
-export { type CPURawData, type GPURawData, type NetworkRawData, type MemoryData, type HardwareSnapshot, type HardwareData, type CPUDeviceData, type GPUDeviceData, type NetworkDeviceData, type CPUDevice, type GPUDevice, type NetworkDevice, type HistoryResponse, type WidgetHistoryWindow, type WidgetHistoryRequest, type HardwareApi, type HardwareSnapshotInput };
+export { type MemoryData, type HardwareSnapshot, type HardwareData, type CPUDeviceData, type GPUDeviceData, type NetworkDeviceData, type CPUDevice, type GPUDevice, type NetworkDevice, type HistoryResponse, type WidgetHistoryWindow, type WidgetHistoryRequest, type HardwareSnapshotInput };

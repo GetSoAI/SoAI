@@ -11,12 +11,12 @@ import type { HeaderActionDefinition, HeaderConfig } from '@pages/modeldetail/re
 
 const buildHeaderConfig = (): HeaderConfig => {
     const renderButton = (id: string, action: string, label: string, variant: string, hidden: boolean) => {
-        const className = `ui-button ${variant}${hidden ? ` ${CSS_CLASSES.HIDDEN}` : ''}`;
-        return uiHtml`<button type="button" class="${uiAttr(className)}" id="${uiAttr(id)}" data-action="${uiAttr(action)}" ${action === 'reset-openai-capabilities' ? uiHtml`data-openai-capability-reset="true"` : EMPTY_UI_HTML} ${renderLabelAttributes(label)}>${label}</button>`;
+        const className = `ui-button page-actions__item ${variant}${hidden ? ` ${CSS_CLASSES.HIDDEN}` : ''}`;
+        return uiHtml`<button type="button" data-page-actions-menu-order="${action === 'save-parameters' ? 10 : action === 'test-model' ? 20 : 40}" class="${uiAttr(className)}" id="${uiAttr(id)}" data-action="${uiAttr(action)}" ${action === 'reset-openai-capabilities' ? uiHtml`data-openai-capability-reset="true"` : EMPTY_UI_HTML} ${renderLabelAttributes(label)}><span data-button-text>${label}</span></button>`;
     };
 
     const actions: HeaderActionDefinition[] = [
-        { type: 'search', class: CSS_CLASSES.HIDDEN },
+        { type: 'search', class: CSS_CLASSES.HIDDEN, attributes: { 'data-page-actions-menu-order': 30 } },
         { type: 'custom', html: renderButton('modeldetail-openai-capabilities-reset', 'reset-openai-capabilities', i18n.t('modelDetail.buttons.resetAll'), 'ui-variant-danger', false) },
         { type: 'custom', html: renderButton('reset-all-params-header', 'reset-all-parameters', i18n.t('modelDetail.buttons.resetAll'), 'ui-variant-danger', true) },
         { type: 'custom', html: renderButton('save-params-header', 'save-parameters', i18n.t('modelDetail.buttons.saveParameters'), 'ui-variant-accent', false) },

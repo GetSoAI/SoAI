@@ -18,12 +18,14 @@ from core.hardware.gpu_inventory_errors import (
     gpu_inventory_query_failure,
 )
 from core.logging.trace import get_logger
+from hardware.gpu_inventory.vulkan_physical_acquisition import VulkanDeviceRoster
 from hardware.gpu_observation import (
     GPUInfoCacheState,
     GPUInfoObservation,
     capture_gpu_info_observation,
     complete_retained_gpu_probe,
 )
+from hardware.vendors.intel.level_zero_windows import LevelZeroRoster
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -41,26 +43,32 @@ class GPUInfoCacheService:
         "_executor_factory",
         "_lock",
         "_worker_lock",
+        "_shutdown_lock",
         "_worker_condition",
         "_state",
         "_singleflight",
         "_probe_timeout_seconds",
         "cache_ttl",
-        "windows_gpu_enricher",
+        "windows_gpu_performance",
         "adl_monitoring_runtime",
+        "vulkan_device_roster",
+        "level_zero_roster",
     )
 
     def __init__(self, dependencies: GPUInfoCacheServiceDependencies) -> None:
         self.cache_ttl: float = dependencies.cache_ttl_seconds
-        self.windows_gpu_enricher = dependencies.windows_gpu_enricher
+        self.windows_gpu_performance = dependencies.windows_gpu_performance
         self.adl_monitoring_runtime = dependencies.adl_monitoring_runtime
-        self._state = GPUInfoCacheState()
+        self.vulkan_device_roster = VulkanDeviceRoster()
+        self.level_zero_roster = LevelZeroRoster()
+        self._state = GPUInfoCacheState(dependencies.probe_timeout_seconds)
         self._admission = threading.BoundedSemaphore(1)
         self._executor_factory = dependencies.probe_executor_factory
         self._executor = self._executor_factory()
         self._probe_timeout_seconds = dependencies.probe_timeout_seconds
         self._lock: threading.RLock = threading.RLock()
         self._worker_lock: threading.RLock = threading.RLock()
+        self._shutdown_lock = threading.Lock()
         self._worker_condition = threading.Condition(self._worker_lock)
         self._singleflight = SyncSingleflight[tuple[bool, int], GPUInfoObservation]()
 
@@ -141,7 +149,7 @@ class GPUInfoCacheService:
                 )
                 if recovering is not None:
                     return recovering
-                sequence = self.begin_acquisition(cache_key)
+                sequence = self.begin_acquisition(cache_key, caller_deadline=caller_deadline)
             sampled_here = True
             with self._lock, self._worker_lock:
                 if probe_revision != self._state.revision:
@@ -159,8 +167,10 @@ class GPUInfoCacheService:
                             cache_key, monotonic_clock_ms() / 1000.0, exception
                         )
                 raise
-            with self._lock:
-                if probe_revision == self._state.revision:
+            with self._lock, self._worker_lock:
+                if probe_revision == self._state.revision and self.is_current_acquisition(
+                    cache_key, sequence
+                ):
                     self._state.record_observation(cache_key, monotonic_clock_ms() / 1000.0, result)
             return result
 
@@ -221,29 +231,41 @@ class GPUInfoCacheService:
             )
 
     def shutdown(self) -> None:
-        with self._worker_lock:
-            self._state.stopping = True
-        self._executor.shutdown(wait=True, cancel_futures=False)
-        drain_deadline = deadline_after(self._probe_timeout_seconds)
-        with self._worker_condition:
-            while self._state.admissions_pending and not drain_deadline.expired():
-                self._worker_condition.wait(timeout=drain_deadline.remaining_seconds())
-            if self._state.admissions_pending or any(
-                not worker.done() for worker in self._state.probe_leader_timed_out
-            ):
-                raise StateError("GPU inventory shutdown ownership did not settle.")
+        with self._shutdown_lock:
+            with self._worker_lock:
+                self._state.stopping = True
+                self._state.shutdown_complete = False
+            self._executor.shutdown(wait=True, cancel_futures=False)
+            drain_deadline = deadline_after(self._probe_timeout_seconds)
+            with self._worker_condition:
+                while self._state.admissions_pending and not drain_deadline.expired():
+                    self._worker_condition.wait(timeout=drain_deadline.remaining_seconds())
+                if self._state.admissions_pending or any(
+                    not worker.done() for worker in self._state.probe_leader_timed_out
+                ):
+                    raise StateError("GPU inventory shutdown ownership did not settle.")
+
+            if self.windows_gpu_performance is not None:
+                self.windows_gpu_performance.shutdown()
+            with self._worker_lock:
+                self._state.shutdown_complete = True
 
     def start(self) -> None:
         with self._lock, self._worker_lock:
             if not self._state.stopping:
                 return
+            if not self._state.shutdown_complete:
+                raise StateError("Previous GPU inventory shutdown must complete before restart.")
             if self._state.admissions_pending or any(
                 not worker.done() for worker in self._state.probe_leader_timed_out
             ):
                 raise StateError("Previous GPU inventory probes must settle before restart.")
+            if self.windows_gpu_performance is not None:
+                self.windows_gpu_performance.start()
             executor = self._executor_factory()
             self._executor = executor
             self._state.invalidate(owner="hardware.gpu_inventory", reason="monitoring_restarted")
+            self._state.shutdown_complete = False
             self._state.stopping = False
 
     @property
@@ -254,13 +276,19 @@ class GPUInfoCacheService:
         with self._lock:
             self.cache_ttl = cache_ttl_seconds
 
-    def begin_acquisition(self, cache_key: bool) -> int:
+    def begin_acquisition(
+        self, cache_key: bool, *, caller_deadline: MonotonicDeadline | None = None
+    ) -> int:
+        deadline = deadline_after(self._probe_timeout_seconds)
+        if (
+            caller_deadline is not None
+            and caller_deadline.deadline_monotonic < deadline.deadline_monotonic
+        ):
+            deadline = caller_deadline
         with self._lock:
             sequence = self._state.acquisition_sequences.get(cache_key, 0) + 1
             self._state.acquisition_sequences[cache_key] = sequence
-            self._state.acquisition_deadlines[cache_key] = deadline_after(
-                self._probe_timeout_seconds
-            )
+            self._state.acquisition_deadlines[cache_key] = deadline
             return sequence
 
     def is_current_acquisition(self, cache_key: bool, sequence: int) -> bool:
@@ -283,10 +311,6 @@ class GPUInfoCacheService:
                 return None
             return self._state.valid_observation(cache_key, now, self.cache_ttl)
 
-    def get_cached_with_gpus(self, now: float) -> JSONDict | None:
-        with self._lock:
-            return self._state.valid_payload_with_gpus(now, self.cache_ttl)
-
     def get_retained_observation(self) -> GPUInfoObservation | None:
         entries = self.get_retained_observations()
         return entries[0] if entries else None
@@ -294,12 +318,6 @@ class GPUInfoCacheService:
     def get_retained_observations(self) -> tuple[GPUInfoObservation, ...]:
         with self._lock:
             return self._state.retained_observations()
-
-    def set_cached(self, cache_key: bool, now: float, payload: JSONDict) -> None:
-        observation = capture_gpu_info_observation(payload)
-        with self._lock:
-            self._state.cache_entries[cache_key] = (now, observation)
-            self._state.refresh_required.discard(cache_key)
 
     def publish_acquisition(
         self, cache_key: bool, now: float, payload: JSONDict, *, revision: int, sequence: int
@@ -322,10 +340,6 @@ class GPUInfoCacheService:
         with self._lock:
             diagnostic = self._state.invalidate(owner=owner, reason=reason)
         get_logger(LOGGER_NAME).debug("GPU inventory invalidated: %s", diagnostic)
-
-    def observation_diagnostics(self) -> JSONDict:
-        with self._lock, self._worker_lock:
-            return self._state.diagnostics()
 
     def revision(self) -> int:
         with self._lock:

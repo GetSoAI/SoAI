@@ -223,18 +223,6 @@ const normalizeDataPoint = (point: ChartPointCandidate): NormalizedDataPoint | n
     };
 };
 
-const getOpenValue = (chart: OhlcHost, index: number): number | undefined => {
-    return getRenderableOhlcBuffers(chart)?.open[index] ?? chart.values[index];
-};
-
-const getHighValue = (chart: OhlcHost, index: number): number | undefined => {
-    return getRenderableOhlcBuffers(chart)?.high[index] ?? chart.values[index];
-};
-
-const getLowValue = (chart: OhlcHost, index: number): number | undefined => {
-    return getRenderableOhlcBuffers(chart)?.low[index] ?? chart.values[index];
-};
-
 const getCloseValue = (chart: OhlcHost, index: number): number | undefined => {
     return getRenderableOhlcBuffers(chart)?.close[index] ?? chart.values[index];
 };
@@ -259,4 +247,4 @@ const getOhlcForIndex = (chart: OhlcHost, index: number, target: OhlcValues | nu
     return ohlc;
 };
 
-export { discardHeikin, downgradeToValue, ensureHeikinComputed, ensureHeikinStorage, ensureOhlcStorage, getCloseValue, getEffectiveDataLength, getHighValue, getLowValue, getOhlcForIndex, getOpenValue, getRenderableOhlcBuffers, getValueBufferForRendering, hasOhlcData, invalidateHeikinFrom, isOhlcPoint, isOhlcRenderingType, normalizeDataPoint, supportsDerivedHeikin, upgradeToOhlc };
+export { discardHeikin, downgradeToValue, ensureHeikinComputed, ensureHeikinStorage, ensureOhlcStorage, getCloseValue, getEffectiveDataLength, getOhlcForIndex, getRenderableOhlcBuffers, getValueBufferForRendering, hasOhlcData, invalidateHeikinFrom, isOhlcPoint, isOhlcRenderingType, normalizeDataPoint, supportsDerivedHeikin, upgradeToOhlc };

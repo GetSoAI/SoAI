@@ -30,6 +30,7 @@ interface SearchViewDependencies {
 interface SearchNavigationDependencies {
     navigate: (path: string) => void;
     navigateWithQuery: (path: string, query: Record<string, string>, options?: { force?: boolean }) => void;
+    cancelFilePreview(): void;
     openFilePreview: (path: string) => Promise<boolean>;
     openPromptPreview: (promptId: string) => Promise<boolean>;
 }

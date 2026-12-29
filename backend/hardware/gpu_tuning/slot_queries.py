@@ -81,15 +81,10 @@ def sync_list_gpu_slots(
     executor: CommandExecutorProtocol,
     storage: GpuSlotStorageManagerProtocol,
     detailed_gpu_info: bool,
-    logger: TraceLogger,
     device_id: str | None,
     gpu_services: GpuServiceDependencies,
+    capabilities: JSONDict,
 ) -> JSONDict:
-    capabilities = get_tuning_capabilities_for_services(
-        executor=executor,
-        gpu_services=gpu_services,
-        logger=logger,
-    )
     observation = observe_locked_slot_inventory(
         executor=executor,
         storage=storage,
@@ -208,7 +203,9 @@ def sync_preview_gpu_slot(
                 selected_nvml_clock_facilities(device_caps or {}, settings)
             )
         except GPUClockCombinationUnsupportedError as exception:
-            return apply_failed_error(device_id, slot_id, {"code": str(exception.code)})
+            return apply_failed_error(
+                device_id, slot_id, {"code": str(exception.code), "changed": False}
+            )
     boot = entry.get("boot")
     boot_payload = copy.deepcopy(boot) if isinstance(boot, dict) else default_boot_payload()
     return {

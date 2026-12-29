@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ctypes
 import errno
+import io
 import ntpath
 import os
 from collections.abc import Mapping, Sequence
@@ -24,19 +25,24 @@ if TYPE_CHECKING:
     from core.system.protocols import StartupInfoProtocol
 
 __all__ = (
+    "SubprocessLaunchOptions",
     "SubprocessPaths",
     "WINDOWS_CREATE_BREAKAWAY_FROM_JOB",
     "WINDOWS_CREATE_NEW_PROCESS_GROUP",
     "WINDOWS_CREATE_NO_WINDOW",
+    "WINDOWS_CREATE_SUSPENDED",
     "resolve_subprocess_creationflags",
     "resolve_subprocess_environment",
+    "resolve_subprocess_launch_options",
     "resolve_subprocess_paths",
     "resolve_subprocess_startupinfo",
+    "resolve_subprocess_stream_target",
     "resolve_windows_process_path",
     "windows_isolated_process_creationflags",
     "windows_no_window_creationflags",
 )
 
+WINDOWS_CREATE_SUSPENDED: int = 0x00000004
 WINDOWS_CREATE_NEW_PROCESS_GROUP: int = 0x00000200
 WINDOWS_CREATE_NO_WINDOW: int = 0x08000000
 WINDOWS_CREATE_BREAKAWAY_FROM_JOB: int = 0x01000000
@@ -46,6 +52,29 @@ WINDOWS_CREATE_BREAKAWAY_FROM_JOB: int = 0x01000000
 class SubprocessPaths:
     executable: str | None
     working_directory: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class SubprocessLaunchOptions:
+    paths: SubprocessPaths
+    environment: dict[str, str] | None
+
+
+def resolve_subprocess_stream_target(
+    target: int | io.BufferedIOBase | io.RawIOBase | None,
+) -> int | None:
+    if target is None or isinstance(target, int):
+        return target
+    return target.fileno()
+
+
+def resolve_subprocess_launch_options(
+    command: Sequence[str], cwd: str | None, environment: Mapping[str, str] | None
+) -> SubprocessLaunchOptions:
+    return SubprocessLaunchOptions(
+        paths=resolve_subprocess_paths(command, cwd),
+        environment=resolve_subprocess_environment(environment),
+    )
 
 
 def resolve_windows_process_path(

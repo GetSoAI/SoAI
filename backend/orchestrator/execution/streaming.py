@@ -35,27 +35,40 @@ class InvalidStreamingChunk(StateError):
 
 
 class StreamingIdleTimeoutError(SoAITimeoutError):
+    public_message: str | None = (
+        "The model stopped sending output before it finished (idle stream timeout). Retry, or choose another model."
+    )
+
     def __init__(self, idle_timeout_seconds: float) -> None:
         super().__init__(
             f"Plugin stream stalled: no meaningful output received for {idle_timeout_seconds:.1f}s.",
             operation="orchestrator.streaming_idle_timeout",
         )
+        self.public_details = {"reason": "provider_stream_idle"}
 
 
 class StreamingSourceTimeoutError(SoAITimeoutError):
+    public_message: str | None = (
+        "The model stream exceeded its time limit before it finished. Retry, or choose another model."
+    )
+
     def __init__(self, timeout_seconds: float) -> None:
         super().__init__(
             f"Plugin stream raised a timeout while producing a chunk (configured wait limit: {timeout_seconds:.1f}s).",
             operation="orchestrator.streaming_source_timeout",
         )
+        self.public_details = {"reason": "provider_stream_timeout"}
 
 
 class ChunkDeliveryTimeoutError(SoAITimeoutError):
+    public_message: str | None = "Response delivery timed out."
+
     def __init__(self, delivery_timeout_seconds: float) -> None:
         super().__init__(
             f"Timed out delivering streaming chunk after {delivery_timeout_seconds:.1f}s.",
             operation="orchestrator.stream_chunk_delivery",
         )
+        self.public_details = {"reason": "response_delivery_timeout"}
 
 
 def build_stream_timeout_error(

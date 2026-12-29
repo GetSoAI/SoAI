@@ -113,7 +113,9 @@ def open_workspace_directory_fd(
     if is_disallowed_workspace_link(stat_before):
         _raise(error_cls, "SoAI path traversal through symbolic links is not allowed.")
     if not stat.S_ISDIR(stat_before.st_mode):
-        _raise(error_cls, "SoAI path parent segment is not a directory.")
+        raise error_cls("SoAI path parent segment is not a directory.") from NotADirectoryError(
+            "Workspace entry is not a directory."
+        )
     try:
         descriptor = open_descriptor(segment, _directory_open_flags(), dir_fd=dir_fd)
     except OSError as exception:
@@ -201,8 +203,9 @@ def stat_workspace_entry(
             ) as opened_path:
                 return _descriptor_from_stat(opened_path.stat_result, parts[-1])
         except FileStorageSecurityError as exception:
-            if isinstance(exception.__cause__, FileNotFoundError):
-                raise error_cls("SoAI path target is missing.") from exception
+            cause = exception.__cause__
+            if isinstance(cause, FileNotFoundError):
+                raise error_cls("SoAI path target is missing.") from cause
             raise error_cls("SoAI path target could not be inspected securely.") from exception
         except ValueError as exception:
             raise error_cls(str(exception)) from exception

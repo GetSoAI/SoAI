@@ -5,6 +5,7 @@ import { CSS_CLASSES } from '@core/cssConstants.ts';
 import { resolve } from '@core/dom/dom.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { SelectionState } from '@core/selection/state.ts';
+import { shouldToggleSelectionForClick } from '@core/selection/clickGesture.ts';
 import { syncSelectionActionVisibility, syncSelectionToolbarVisibility } from '@core/selection/toolbarVisibility.ts';
 import { queryAutomationWindowRunItems } from '@pages/automation/controllers/windowrunstoolbar/dom.ts';
 import type { AutomationWindowRunsToolbarUiRefs } from '@pages/automation/controllers/windowrunstoolbar/types.ts';
@@ -32,6 +33,10 @@ class AutomationWindowRunsSelectionManager {
         this.#ui = refs;
         this.#syncToolbarUi();
         this.#syncRunItemSelection();
+    }
+
+    unbindUi(): void {
+        this.#ui = null;
     }
 
     isActive(): boolean {
@@ -107,7 +112,7 @@ class AutomationWindowRunsSelectionManager {
         this.#syncToolbarUi();
     }
 
-    toggleOccurrence(zoneKey: string): void {
+    toggleOccurrence(zoneKey: string, event: Event | null): void {
         if (!this.#selection.isActive()) {
             return;
         }
@@ -115,6 +120,7 @@ class AutomationWindowRunsSelectionManager {
         if (!key) {
             throw new Error('Automation window run selection requires a zone key');
         }
+        if (!shouldToggleSelectionForClick(event, this.#selection.has(key))) return;
         this.#selection.toggle(key);
         this.#syncToolbarUi();
         this.#syncRunItemSelection(key);
@@ -125,6 +131,7 @@ class AutomationWindowRunsSelectionManager {
         if (!ui) {
             return;
         }
+        ui.totalRunsLabel.textContent = i18n.t('automation.pane.windowRuns.toolbar.totalRuns', { count: this.#totalRunsCount });
         const active = this.#selection.isActive();
         syncSelectionToolbarVisibility(
             {

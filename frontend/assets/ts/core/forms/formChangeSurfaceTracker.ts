@@ -28,10 +28,10 @@ const resolveControlKey = (control: NamedFormField): string => {
     throw new Error('Tracked form control must define an id or name');
 };
 
-const collectControls = (root: Element): Map<string, NamedFormField> => {
+const collectControls = (root: Element, excludeControl?: NamedFormField): Map<string, NamedFormField> => {
     const controls = new Map<string, NamedFormField>();
     for (const element of dom.resolveAll(CONTROL_SELECTOR, root)) {
-        if (!isNamedFormField(element)) {
+        if (!isNamedFormField(element) || element === excludeControl) {
             continue;
         }
         controls.set(resolveControlKey(element), element);
@@ -39,27 +39,46 @@ const collectControls = (root: Element): Map<string, NamedFormField> => {
     return controls;
 };
 
-const createFormChangeSurfaceTracker = (root: Element): FormChangeSurfaceTracker => {
-    let controls = collectControls(root);
+const createBaselineFieldStateTracker = (options: { keys: readonly string[]; getElement: (key: string) => Element | null; read: (key: string) => string }) => {
+    let baseline = new Map<string, string>();
+    const tracker = new FieldStateTracker({
+        getElement: options.getElement,
+        getCurrentValue: options.read,
+        getOriginalValue: (key) => baseline.get(key) ?? ''
+    });
+    return {
+        tracker,
+        captureBaseline(): void {
+            baseline = new Map(options.keys.map((key) => [key, options.read(key)]));
+        },
+        clear(): void {
+            tracker.clearAll();
+            baseline.clear();
+        }
+    };
+};
+
+const createFormChangeSurfaceTracker = (root: Element, readValue: (control: NamedFormField) => JsonValue = readFormControlValue, excludeControl?: NamedFormField): FormChangeSurfaceTracker => {
+    let controls = collectControls(root, excludeControl);
     const baselineValues = new Map<string, JsonValue>();
     const tracker = new FieldStateTracker({
         getElement: (key: string): Element | null => controls.get(key) ?? null,
         getCurrentValue: (key: string): JsonValue | null => {
             const control = controls.get(key);
-            return control ? readFormControlValue(control) : null;
+            return control ? readValue(control) : null;
         },
         getOriginalValue: (key: string): JsonValue | null => baselineValues.get(key) ?? null
     });
 
     const refreshControls = (): void => {
-        controls = collectControls(root);
+        controls = collectControls(root, excludeControl);
     };
 
     const captureBaseline = (): void => {
         refreshControls();
         baselineValues.clear();
         for (const [key, control] of controls) {
-            baselineValues.set(key, readFormControlValue(control));
+            baselineValues.set(key, readValue(control));
         }
         tracker.clearAll();
         for (const key of controls.keys()) {
@@ -72,7 +91,7 @@ const createFormChangeSurfaceTracker = (root: Element): FormChangeSurfaceTracker
         for (const key of controls.keys()) {
             if (!baselineValues.has(key)) {
                 const control = controls.get(key);
-                baselineValues.set(key, control ? readFormControlValue(control) : null);
+                baselineValues.set(key, control ? readValue(control) : null);
             }
             tracker.update(key);
         }
@@ -89,5 +108,5 @@ const createFormChangeSurfaceTracker = (root: Element): FormChangeSurfaceTracker
     };
 };
 
-export { createFormChangeSurfaceTracker };
+export { createBaselineFieldStateTracker, createFormChangeSurfaceTracker };
 export type { FormChangeSurfaceTracker };

@@ -125,7 +125,7 @@ const patchAssistantMessageActionsInPlace = (existingActions: HTMLElement, creat
     const revealingSettledControls = !isStreamingActionsElement(createdActions) && existingButtons !== null && createdButtons !== null && requiresAssistantActionLayoutPatching(existingButtons, createdButtons) && !hasSettledMessageControls(existingButtons) && hasSettledMessageControls(createdButtons);
     const preservedAttributeNames = resolveActionRuntimeAttributePreservation(existingActions, createdActions);
     const preserveRuntimeStatusText = preservedAttributeNames !== undefined;
-    if (startingStream && existingButtons && requiresAssistantActionLayoutPatching(existingButtons, existingButtons)) {
+    if (startingStream && existingButtons && requiresAssistantActionLayoutPatching(existingButtons, existingButtons) && hasSettledMessageControls(existingButtons)) {
         const group = requireAssistantActionButtonGroups(existingButtons).left;
         const view = existingActions.ownerDocument.defaultView;
         if (view === null) throw new Error('Streaming controls require their owning window.');

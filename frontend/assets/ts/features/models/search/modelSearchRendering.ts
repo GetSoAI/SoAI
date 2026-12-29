@@ -28,7 +28,7 @@ export const buildModelSearchEmptyMarkup = (iconMarkup: TrustedHtml): TrustedHtm
 
 export const buildModelSearchErrorMarkup = (message: string | null): TrustedHtml => {
     const detail = message || i18n.t('models.modal.addModel.searchError');
-    return uiHtml`<div class="form-disclaimer form-disclaimer-error">${detail}</div>`;
+    return uiHtml`<div class="form-disclaimer form-disclaimer-error" data-presence data-presence-atomic>${detail}</div>`;
 };
 
 const requireContainer = (host: DownloadModalHost, modalId: string, modalRoot: Element): Element => {
@@ -74,7 +74,7 @@ export const buildModelSearchEntry = (inputArguments: { sanitizer: Sanitizer; en
     const vCount = Array.isArray(variants) ? variants.length : 0;
     const vLabel = toTrimmedString(i18n.t('models.modal.addModel.searchResultVariants', { count: vCount }));
     if (vLabel) metas.push(vLabel);
-    const metaHtml = metas.length ? `<div class="u-text-muted">${inputArguments.sanitizer.html(metas.join(' | '))}</div>` : '';
+    const metaHtml = metas.length ? `<div class="u-text-tertiary">${inputArguments.sanitizer.html(metas.join(' | '))}</div>` : '';
     let titleHtml: string;
     if (name.includes('/')) {
         const parts = name.split('/');
@@ -101,7 +101,7 @@ export const buildModelSearchEntry = (inputArguments: { sanitizer: Sanitizer; en
     const indexAttr = inputArguments.sanitizer.attribute(toString(inputArguments.index));
     const labelAttr = inputArguments.sanitizer.attribute(tooltipLines.join('\n'));
     const actionAttr = inputArguments.action === undefined ? '' : ` data-action="${inputArguments.sanitizer.attribute(inputArguments.action)}"`;
-    return `<button type="button" class="search-item search-item--card" data-result-index="${indexAttr}"${actionAttr} data-tooltip="${labelAttr}" aria-label="${labelAttr}"><span class="search-item-content"><div class="search-item-header"><span class="search-item-title">${titleHtml}</span>${badgeHtml}</div>${descHtml}${metaHtml}</span></button>`;
+    return `<button type="button" class="search-item search-item--card" data-presence-visual-only data-result-index="${indexAttr}"${actionAttr} data-tooltip="${labelAttr}" aria-label="${labelAttr}"><span class="search-item-content"><div class="search-item-header"><span class="search-item-title">${titleHtml}</span>${badgeHtml}</div>${descHtml}${metaHtml}</span></button>`;
 };
 
 export const highlightModelSearchSelection = (inputArguments: { host: DownloadModalHost; selectedIndex: number | null; modalId: string; modalRoot: Element }): void => {

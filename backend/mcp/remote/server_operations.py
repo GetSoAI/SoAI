@@ -15,6 +15,7 @@ from core.events.types_mcp import (
     MCPToolInvokedEvent,
 )
 from core.mcp.protocols_storage import DatabaseMCPProtocol
+from mcp.protocol.connection_failures import build_unanswered_request_error
 from mcp.protocol.connection_state import MCPServerConnection
 from mcp.protocol.types import (
     MCPJSONRPCError,
@@ -133,7 +134,7 @@ async def invoke_tool(
         {"name": tool_name, "arguments": arguments},
     )
     if response is None or not isinstance(response, dict):
-        raise MCPJSONRPCError(-32603, "No response from server")
+        raise build_unanswered_request_error(connection)
     await event_bus.publish(
         MCPToolInvokedEvent(
             server_id=server_id,
@@ -157,5 +158,5 @@ async def read_resource(
     connection = await get_connected_server(connection_registry, server_id)
     response = await send_request(connection, "resources/read", {"uri": uri})
     if response is None or not isinstance(response, dict):
-        raise MCPJSONRPCError(-32603, "No response from server")
+        raise build_unanswered_request_error(connection)
     return response

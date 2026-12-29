@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from core.openai.responses_commentary import read_responses_commentary
 from core.openai.sse_frame_payloads import parse_openai_sse_frame_payloads
 from core.openai.stream_transcript.payload_segments import (
     build_choice_text_source,
@@ -100,6 +101,9 @@ def extract_openai_streaming_output_deltas(
                         deltas.append(segment.text)
             delta_value = choice_item.get("delta")
             if isinstance(delta_value, dict):
+                commentary = read_responses_commentary(delta_value)
+                if commentary is not None and commentary.text:
+                    deltas.append(commentary.text)
                 refusal_value = delta_value.get("refusal")
                 if isinstance(refusal_value, str) and refusal_value:
                     deltas.append(refusal_value)

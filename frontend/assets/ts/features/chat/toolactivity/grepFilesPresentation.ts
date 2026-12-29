@@ -1,6 +1,7 @@
 /* SoAI - Grep files tool result presentation model [frontend/assets/ts/features/chat/toolactivity/grepFilesPresentation.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { partitionToolPreviewSequence } from '@core/chat/toolPreviewOmission.ts';
 import { isJsonArray, isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import { isNonEmptyString, isNonNegativeInteger, isPositiveInteger, isString } from '@core/typeGuards.ts';
 
@@ -39,7 +40,7 @@ const parseGrepFile = (value: JsonValue | undefined): GrepFile | null => {
         return null;
     }
     const parsedLines: GrepLine[] = [];
-    for (const line of lines) {
+    for (const line of partitionToolPreviewSequence(lines).items) {
         const parsedLine = parseGrepLine(line);
         if (parsedLine === null) {
             return null;
@@ -58,7 +59,7 @@ const parseGrepFiles = (value: JsonValue | undefined): GrepFile[] | null => {
         return null;
     }
     const files: GrepFile[] = [];
-    for (const entry of value) {
+    for (const entry of partitionToolPreviewSequence(value).items) {
         const parsedFile = parseGrepFile(entry);
         if (parsedFile === null) {
             return null;

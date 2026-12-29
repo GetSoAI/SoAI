@@ -4,7 +4,6 @@
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import { isArray, isFunction, isObject } from '@core/typeGuards.ts';
 import { readRuntimeFiniteNumberOrFallbackValue } from '@core/types/numberCoercionReaders.ts';
-import { reduceSeriesDensity } from '@features/charts/datatransforms/density.ts';
 import type { BuildValueSeriesOptions, DataPoint } from '@features/charts/datatransforms/types.ts';
 
 const sanitizePoints = (data: ReadonlyArray<JsonValue | DataPoint | null | undefined> | null | undefined, { assumeSorted = false }: { assumeSorted?: boolean } = {}): DataPoint[] => {
@@ -67,10 +66,6 @@ const estimateIntervalMs = (points: DataPoint[]): number | null => {
     return Math.max(1, Math.round(median));
 };
 
-const downsampleSeries = (points: DataPoint[], limit: number): DataPoint[] => {
-    return reduceSeriesDensity(points, limit);
-};
-
 const buildValueSeriesFromPairs = (timestamps: JsonValue | null | undefined, values: JsonValue | null | undefined, { valueTransform = null }: BuildValueSeriesOptions = {}): DataPoint[] => {
     const timestampList = isArray(timestamps) ? timestamps : [];
     const valueList = isArray(values) ? values : [];
@@ -93,4 +88,4 @@ const buildValueSeriesFromPairs = (timestamps: JsonValue | null | undefined, val
     return sanitizePoints(mapped, { assumeSorted: true });
 };
 
-export { buildValueSeriesFromPairs, downsampleSeries, estimateIntervalMs, sanitizePoints };
+export { buildValueSeriesFromPairs, estimateIntervalMs, sanitizePoints };

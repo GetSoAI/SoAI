@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
-import { isNonNegativeInteger, isString } from '@core/typeGuards.ts';
+import { isNonNegativeInteger, isPositiveInteger, isString } from '@core/typeGuards.ts';
+import { collectToolMediaRecordSignatures, findToolMediaDescriptor, buildToolMediaPathType } from '@features/chat/toolactivity/toolMediaTraversal.ts';
 import { hashToolMediaPayloadString } from '@features/chat/toolactivity/toolMediaPayloadHash.ts';
 
 interface ToolVideoPayload {
@@ -37,8 +38,6 @@ const TOOL_VIDEO_BASE64_FIELD = 'video_base64';
 const TOOL_VIDEO_BASE64_OMITTED_FIELD = 'video_base64_omitted';
 const TOOL_VIDEO_BASE64_TOTAL_CHARS_FIELD = 'video_base64_total_chars';
 const TOOL_VIDEO_CONTAINER_FIELDS: readonly string[] = ['video_preview', 'preview', 'video', 'media', 'result'];
-
-const buildInlineVideoDataUrl = (contentType: string, videoBase64: string): string => `data:${contentType};base64,${videoBase64}`;
 
 const resolveOptionalContentLength = (record: JsonObject): number | null => {
     const byteSize = record['byte_size'];
@@ -81,10 +80,8 @@ const resolveToolVideoPayload = (payload: JsonValue | undefined): ToolVideoPaylo
 
 const resolveOmittedTotalChars = (record: JsonObject): number | null => {
     const totalChars = record[TOOL_VIDEO_BASE64_TOTAL_CHARS_FIELD];
-    return typeof totalChars === 'number' && Number.isFinite(totalChars) && Number.isInteger(totalChars) && totalChars > 0 ? totalChars : null;
+    return isPositiveInteger(totalChars) ? totalChars : null;
 };
-
-const buildPathType = (path: readonly string[]): string => (path.length === 0 ? 'flat' : path.join('.'));
 
 const buildConsumedKeys = (path: readonly string[]): string[] => {
     if (path.length === 0) {
@@ -107,12 +104,12 @@ const resolveOmittedToolVideoSignature = (pathType: string, record: JsonObject):
     return ['omitted-video', pathType, contentType, totalChars === null ? '' : String(totalChars)].join(':');
 };
 
-const buildToolVideoDescriptor = (path: string[], record: JsonObject): ToolVideoDescriptor | null => {
+const buildToolVideoDescriptor = (record: JsonObject, path: string[]): ToolVideoDescriptor | null => {
     const payload = resolveToolVideoPayload(record);
     if (payload === null) {
         return null;
     }
-    const pathType = buildPathType(path);
+    const pathType = buildToolMediaPathType(path);
     return {
         consumedKeys: buildConsumedKeys(path),
         path,
@@ -122,8 +119,8 @@ const buildToolVideoDescriptor = (path: string[], record: JsonObject): ToolVideo
     };
 };
 
-const buildOmittedToolVideoDescriptor = (path: string[], record: JsonObject): OmittedToolVideoDescriptor | null => {
-    const pathType = buildPathType(path);
+const buildOmittedToolVideoDescriptor = (record: JsonObject, path: string[]): OmittedToolVideoDescriptor | null => {
+    const pathType = buildToolMediaPathType(path);
     const signature = resolveOmittedToolVideoSignature(pathType, record);
     if (signature === null) {
         return null;
@@ -139,64 +136,17 @@ const buildOmittedToolVideoDescriptor = (path: string[], record: JsonObject): Om
     };
 };
 
-const findToolVideoDescriptor = (payload: JsonValue | undefined, path: string[]): ToolVideoDescriptor | null => {
-    if (!isJsonObject(payload)) {
-        return null;
-    }
-    for (const fieldName of TOOL_VIDEO_CONTAINER_FIELDS) {
-        const child = payload[fieldName];
-        if (isJsonObject(child)) {
-            const nested = findToolVideoDescriptor(child, [...path, fieldName]);
-            if (nested !== null) {
-                return nested;
-            }
-        }
-    }
-    return buildToolVideoDescriptor(path, payload);
-};
-
-const findOmittedToolVideoDescriptor = (payload: JsonValue | undefined, path: string[]): OmittedToolVideoDescriptor | null => {
-    if (!isJsonObject(payload)) {
-        return null;
-    }
-    for (const fieldName of TOOL_VIDEO_CONTAINER_FIELDS) {
-        const child = payload[fieldName];
-        if (isJsonObject(child)) {
-            const nested = findOmittedToolVideoDescriptor(child, [...path, fieldName]);
-            if (nested !== null) {
-                return nested;
-            }
-        }
-    }
-    return buildOmittedToolVideoDescriptor(path, payload);
-};
-
 const collectToolVideoStateSignatures = (payload: JsonValue | undefined, path: string[] = []): string[] => {
-    if (!isJsonObject(payload)) {
-        return [];
-    }
-    const signatures: string[] = [];
-    const inline = buildToolVideoDescriptor(path, payload);
-    if (inline !== null) {
-        signatures.push(buildToolVideoPayloadSignature(inline.pathType, inline.payload));
-    } else {
-        const omitted = buildOmittedToolVideoDescriptor(path, payload);
-        if (omitted !== null) {
-            signatures.push(omitted.signature);
-        }
-    }
-    for (const fieldName of TOOL_VIDEO_CONTAINER_FIELDS) {
-        const child = payload[fieldName];
-        if (isJsonObject(child)) {
-            signatures.push(...collectToolVideoStateSignatures(child, [...path, fieldName]));
-        }
-    }
-    return signatures;
+    return collectToolMediaRecordSignatures(payload, path, TOOL_VIDEO_CONTAINER_FIELDS, (record, recordPath) => {
+        const inline = buildToolVideoDescriptor(record, recordPath);
+        if (inline !== null) return buildToolVideoPayloadSignature(inline.pathType, inline.payload);
+        return buildOmittedToolVideoDescriptor(record, recordPath)?.signature ?? null;
+    });
 };
 
-const resolveToolVideoDescriptor = (payload: JsonValue | undefined): ToolVideoDescriptor | null => findToolVideoDescriptor(payload, []);
+const resolveToolVideoDescriptor = (payload: JsonValue | undefined): ToolVideoDescriptor | null => findToolMediaDescriptor(payload, [], TOOL_VIDEO_CONTAINER_FIELDS, buildToolVideoDescriptor);
 
-const resolveOmittedToolVideoDescriptor = (payload: JsonValue | undefined): OmittedToolVideoDescriptor | null => findOmittedToolVideoDescriptor(payload, []);
+const resolveOmittedToolVideoDescriptor = (payload: JsonValue | undefined): OmittedToolVideoDescriptor | null => findToolMediaDescriptor(payload, [], TOOL_VIDEO_CONTAINER_FIELDS, buildOmittedToolVideoDescriptor);
 
 const resolveToolVideoHydrationRank = (payload: JsonValue | undefined): number => {
     if (resolveToolVideoDescriptor(payload) !== null) {
@@ -208,5 +158,5 @@ const resolveToolVideoHydrationRank = (payload: JsonValue | undefined): number =
     return 0;
 };
 
-export { TOOL_VIDEO_BASE64_FIELD, TOOL_VIDEO_BASE64_OMITTED_FIELD, TOOL_VIDEO_BASE64_TOTAL_CHARS_FIELD, buildInlineVideoDataUrl, collectToolVideoStateSignatures, resolveOmittedToolVideoDescriptor, resolveToolVideoDescriptor, resolveToolVideoHydrationRank };
+export { TOOL_VIDEO_BASE64_FIELD, TOOL_VIDEO_BASE64_OMITTED_FIELD, TOOL_VIDEO_BASE64_TOTAL_CHARS_FIELD, collectToolVideoStateSignatures, resolveOmittedToolVideoDescriptor, resolveToolVideoDescriptor, resolveToolVideoHydrationRank };
 export type { OmittedToolVideoDescriptor, ToolVideoDescriptor, ToolVideoPayload };

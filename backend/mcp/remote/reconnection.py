@@ -11,10 +11,14 @@ from typing import TYPE_CHECKING
 from core.di.validation import require_dependencies
 from core.errors.exception_logging import log_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
-from core.events.types_mcp import MCPServerConnectedEvent
+from core.events.types_mcp import (
+    MCPServerConnectedEvent,
+    MCPServerReconnectionExhaustedEvent,
+)
 from core.logging.trace import get_logger
 from core.timing.epoch import epoch_seconds_float
 from mcp.protocol.connection_state import MCPServerConnection
+from mcp.protocol.streamable_http_response import MCPStreamAccessError
 from mcp.protocol.types import MCPServerStatus
 
 if TYPE_CHECKING:
@@ -36,6 +40,9 @@ class MCPReconnectionHandlerDependencies:
     event_bus: EventBusProtocol
     shutdown_event: asyncio.Event
     connect_by_transport: Callable[[MCPServerConnection], Awaitable[bool]]
+    record_authorization_failure: Callable[
+        [MCPServerConnection, MCPStreamAccessError], Awaitable[None]
+    ]
     max_reconnect_attempts: int = 3
     reconnect_delay: float = 5.0
 
@@ -47,6 +54,7 @@ class MCPReconnectionHandlerDependencies:
             event_bus=self.event_bus,
             max_reconnect_attempts=self.max_reconnect_attempts,
             reconnect_delay=self.reconnect_delay,
+            record_authorization_failure=self.record_authorization_failure,
             shutdown_event=self.shutdown_event,
         )
 
@@ -58,6 +66,7 @@ class MCPReconnectionHandler:
         self._event_bus = deps.event_bus
         self._shutdown_event = deps.shutdown_event
         self._connect_by_transport = deps.connect_by_transport
+        self._record_authorization_failure = deps.record_authorization_failure
         self._max_reconnect_attempts = deps.max_reconnect_attempts
         self._reconnect_delay = deps.reconnect_delay
 
@@ -101,6 +110,7 @@ class MCPReconnectionHandler:
                     async with connection.request_state.lock:
                         connection.status = MCPServerStatus.CONNECTED
                         connection.connected_at = epoch_seconds_float()
+                        connection.last_error = None
                         connection.reconnect_attempts = 0
                         connection.task_state.user_disconnected = False
                     await self._db_mcp.update_mcp_server_status(
@@ -117,6 +127,9 @@ class MCPReconnectionHandler:
                     )
                     logger.info("Reconnected to MCP server: %s", connection.config.name)
                     return True
+            except MCPStreamAccessError as exception:
+                await self._record_authorization_failure(connection, exception)
+                return False
             except RECOVERABLE_EXCEPTIONS as exception:
                 async with connection.request_state.lock:
                     connection.last_error = str(exception)
@@ -140,4 +153,11 @@ class MCPReconnectionHandler:
             "Max reconnection attempts exceeded for MCP server: %s",
             connection.config.name,
         )
+        if not self._shutdown_event.is_set():
+            await self._event_bus.publish(
+                MCPServerReconnectionExhaustedEvent(
+                    server_id=connection.config.id,
+                    server_name=connection.config.name,
+                )
+            )
         return False

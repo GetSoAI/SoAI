@@ -4,7 +4,10 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Generator
+from contextlib import contextmanager
 
+from core.concurrency.cancellation_cleanup import current_task_has_pending_cancellation
 from core.concurrency.context import create_system_cancellation_id
 from core.errors.cancellation import raise_cancelled_error
 from core.errors.exception_coercion import coerce_to_soai_error
@@ -31,6 +34,31 @@ def scheduler_start_cancellation_id(plugin_name: str) -> str:
 class SchedulerStartTaskTracker:
     def __init__(self) -> None:
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._stop_depth: dict[str, int] = {}
+        self._stop_generation = 0
+        self._last_stop: dict[str, int] = {}
+
+    @property
+    def stop_generation(self) -> int:
+        return self._stop_generation
+
+    def stopped_since(self, plugin_name: str, generation: int) -> bool:
+        return self._last_stop.get(plugin_name, 0) > generation
+
+    @contextmanager
+    def stop_scope(self, plugin_name: str) -> Generator[None]:
+        self._stop_depth[plugin_name] = self._stop_depth.get(plugin_name, 0) + 1
+        try:
+            yield
+        finally:
+            self._stop_depth[plugin_name] -= 1
+            if not self._stop_depth[plugin_name]:
+                del self._stop_depth[plugin_name]
+                self._stop_generation += 1
+                self._last_stop[plugin_name] = self._stop_generation
+
+    def is_stopping(self, plugin_name: str) -> bool:
+        return plugin_name in self._stop_depth
 
     def get_running(self, plugin_name: str) -> asyncio.Task[None] | None:
         task = self._tasks.get(plugin_name)
@@ -57,11 +85,14 @@ class SchedulerStartTaskTracker:
         timeout_sec: float,
         logger: LoggerProtocol,
     ) -> bool:
-        cancellation_id = scheduler_start_cancellation_id(plugin_name)
-        await cancellation_coordinator.cancel_scope(cancellation_id, reason)
-        task = self._tasks.get(plugin_name)
-        if task is None or task.done():
+        task = self.get_running(plugin_name)
+        if task is None:
             return True
+        await cancellation_coordinator.cancel_scope(
+            scheduler_start_cancellation_id(plugin_name),
+            reason,
+        )
+        task.cancel()
         started_at_ms = monotonic_ms()
         try:
             await asyncio.wait_for(asyncio.shield(task), timeout=timeout_sec)
@@ -75,6 +106,8 @@ class SchedulerStartTaskTracker:
             )
             return False
         except asyncio.CancelledError as exception:
+            if task.cancelled() and not current_task_has_pending_cancellation():
+                return True
             raise_cancelled_error(exception)
         except RECOVERABLE_EXCEPTIONS as exception:
             log_handled_exception(

@@ -74,19 +74,7 @@ class PluginsPageDomain {
             pageId: 'plugins',
             config,
             state: this.state,
-            owners: {
-                pageDom: infrastructure.pageDom,
-                pageResources: infrastructure.pageResources,
-                streaming: collectionOwners.streaming,
-                layout: collectionOwners.layout,
-                services: infrastructure.services,
-                pageElements: infrastructure.pageElements,
-                feedback: infrastructure.feedback,
-                storage,
-                pageHost,
-                pageLifecycle,
-                createFragment: (markup) => infrastructure.dom.createFragment(markup)
-            },
+            owners: { ...infrastructure, ...collectionOwners, storage, pageHost, pageLifecycle },
             behavior: this.#behavior
         });
         this.collections = collection.collections;
@@ -142,6 +130,7 @@ class PluginsPageDomain {
                 return this.#groupingController.preparePresentation(plugins);
             },
             onRefresh: (_summary: RefreshContext) => {
+                this.runtime.coreControllers.statsController.updateStats();
                 this.runtime.presentationController.renderItems();
                 this.runtime.presentationController.revealRecentItem();
             },

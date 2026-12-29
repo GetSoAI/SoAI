@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { ToggleLabelState } from '@core/toggleSwitch.ts';
-import type { JsonValue } from '@core/types/jsonValues.ts';
 
 type NormalTabRendererId = 'preferences' | 'theme' | 'users' | 'security' | 'licensing' | 'connect' | 'acl' | 'apiKeys' | 'mcp' | 'externalAccounts' | 'backup' | 'system' | 'messaging' | 'product';
 type SettingsCapabilityStatus = 'pending' | 'ready' | 'partial' | 'stale' | 'unavailable';
@@ -29,33 +28,6 @@ interface AdvancedTabDefinition {
     actions?: readonly string[];
 }
 type TabDefinition = NormalTabDefinition | AdvancedTabDefinition;
-interface PreferenceToggleConfig {
-    id: string;
-    notifyKey: string;
-    notifyStates: { enabled: string; disabled: string } | null;
-    getValue: () => boolean;
-    setValue: (value: boolean) => string | boolean | null | undefined;
-    externalEvent: { name: string; getValue: (error: CustomEvent) => boolean } | null;
-    label: string;
-    help: string;
-}
-interface ExternalEventConfig {
-    target?: Window | EventTarget;
-    event: string;
-    getValue?: (error: Event, element?: Element) => JsonValue | null | undefined;
-    handler?: (error: Event, element?: Element, value?: JsonValue | null) => void;
-}
-interface BindControlOptions {
-    id: string;
-    type?: string;
-    eventType?: string;
-    initialValue: JsonValue | null | undefined;
-    normalize?: (value: JsonValue | null | undefined, error?: Event) => JsonValue | null | undefined;
-    extractValue?: (target: EventTarget, error: Event) => JsonValue | null | undefined;
-    onChange?: (value: JsonValue | null | undefined, error: Event, element?: Element) => Promise<void> | void;
-    afterChange?: (value: JsonValue | null | undefined, element: Element, error?: Event) => void;
-    external?: ExternalEventConfig[];
-}
 interface ToggleControlOptions {
     id: string;
     checked: boolean;
@@ -74,10 +46,10 @@ interface SelectControlOptions {
     selected: string | number | null | undefined;
     disabled?: boolean;
     wide?: boolean;
-    compact?: boolean;
     flagPrefix?: boolean;
 }
 interface SliderControlOptions {
+    disabled?: boolean;
     id: string;
     valueId: string;
     min: number;
@@ -87,6 +59,7 @@ interface SliderControlOptions {
     valueLabel: string;
 }
 interface SettingItemOptions {
+    controlId?: string;
     label: string;
     help?: string;
     control: string;
@@ -124,13 +97,6 @@ interface SettingsRecordListOptions {
     attributes?: Record<string, SettingsAttributeValue>;
 }
 type SettingsStatusBadgeTone = 'active' | 'inactive' | 'warning' | 'danger' | 'neutral';
-interface ResetActionOptions {
-    titleKey: string;
-    messageKey: string;
-    descriptionKey?: string;
-    confirmTextKey?: string;
-    cancelTextKey?: string;
-}
 interface ApiKey {
     keyId: string;
     label?: string;
@@ -192,6 +158,7 @@ interface BackupApiEntry {
     totalSizeBytes: number | null;
     targetsCompleted: Record<string, boolean>;
     licensingRecoveryState: 'not_applicable' | 'complete' | 'incomplete';
+    damaged: boolean;
 }
 interface BackupEntry {
     backupId: string;
@@ -209,4 +176,4 @@ interface BackupOperationState {
     message: string;
     tracking?: { status: 'current' | 'recovering' | 'unavailable'; updatedAtMs: number };
 }
-export type { TabDefinition, NormalTabDefinition, AdvancedTabDefinition, SettingsCapabilityStatus, SettingsCapabilityAvailability, PreferenceToggleConfig, ExternalEventConfig, BindControlOptions, ToggleControlOptions, SelectControlOptions, SliderControlOptions, SettingItemOptions, SectionOptions, SettingsSubgroupOptions, SettingsGroupOptions, SettingsRecordListOptions, SettingsStatusBadgeTone, ResetActionOptions, ApiKey, ApiKeyQuotaMode, ApiKeyQuotaLimit, ApiKeyQuotaHourlyLimit, ApiKeyQuotaConfig, ApiKeyQuotaWindowStatus, ApiKeyQuotaStatus, ApiKeyQuotaSummary, WallpaperMetadata, BackupApiEntry, BackupEntry, BackupListLoadStatus, BackupOperationState };
+export type { TabDefinition, NormalTabDefinition, AdvancedTabDefinition, SettingsCapabilityStatus, SettingsCapabilityAvailability, ToggleControlOptions, SelectControlOptions, SliderControlOptions, SettingItemOptions, SectionOptions, SettingsSubgroupOptions, SettingsGroupOptions, SettingsRecordListOptions, SettingsStatusBadgeTone, ApiKey, ApiKeyQuotaMode, ApiKeyQuotaLimit, ApiKeyQuotaHourlyLimit, ApiKeyQuotaConfig, ApiKeyQuotaWindowStatus, ApiKeyQuotaStatus, ApiKeyQuotaSummary, WallpaperMetadata, BackupApiEntry, BackupEntry, BackupListLoadStatus, BackupOperationState };

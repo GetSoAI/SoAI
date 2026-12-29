@@ -1,6 +1,9 @@
 /* SoAI - Settings page backup operation messages controller [frontend/assets/ts/pages/settings/controllers/backupmanager/backupOperationMessagesController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { errorHandler } from '@core/errorHandler.ts';
+import { ensureError } from '@core/errors/coerce.ts';
+import { resolveOperationCauseMessage } from '@core/errors/operationCausePresentation.ts';
 import { i18n } from '@core/i18n/index.ts';
 import type { BackupOperationState } from '@core/settings/contracts.ts';
 
@@ -38,10 +41,14 @@ const resolveBackupSuccessNotification = (taskType: BackupOperationState['type']
     }
 };
 
-const resolveBackupFailureNotification = (taskType: BackupOperationState['type']): string => {
+const DATABASE_MISSING_ERROR_TYPE = 'database_missing';
+
+const resolveBackupFailureNotification = (taskType: BackupOperationState['type'], errorType = ''): string => {
+    const cause = resolveOperationCauseMessage(errorType);
+    if (cause !== null) return cause;
     switch (taskType) {
         case 'create':
-            return i18n.t('settings.backup.notifications.createFailed');
+            return errorType === DATABASE_MISSING_ERROR_TYPE ? i18n.t('settings.backup.notifications.databaseMissing') : i18n.t('settings.backup.notifications.createFailed');
         case 'restore':
             return i18n.t('settings.backup.notifications.restoreFailed');
         case 'verify':
@@ -55,4 +62,8 @@ const resolveBackupFailureNotification = (taskType: BackupOperationState['type']
     }
 };
 
-export { resolveBackupFailureNotification, resolveBackupProgressLabel, resolveBackupSuccessNotification };
+const requestBackupReload = (reload: () => Promise<void>): void => {
+    void reload().catch((error) => errorHandler.warn('Settings', 'Backup manager reload failed', ensureError(error)));
+};
+
+export { requestBackupReload, resolveBackupFailureNotification, resolveBackupProgressLabel, resolveBackupSuccessNotification };

@@ -24,7 +24,7 @@ const renderMetricsPageView = ({ getIconSync, generateStandardHeader }: MetricsP
     const exportLabel = i18n.t('common.export');
     const moreLabel = i18n.t('metrics.advanced.moreButton');
     const exportIcon = getIconSync('download', { size: 24, strokeWidth: 1.5 });
-    const moreIcon = getIconSync('ellipsis', { size: 24, strokeWidth: 1.5 });
+    const moreIcon = getIconSync('metrics', { size: 24, strokeWidth: 1.5 });
     const header = generateStandardHeader({
         title: i18n.t('metrics.header.title'),
         description: i18n.t('metrics.header.description'),

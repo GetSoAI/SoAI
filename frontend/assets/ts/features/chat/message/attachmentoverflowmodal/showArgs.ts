@@ -3,11 +3,12 @@
 
 import type { MessageSegment } from '@features/chat/message/messageSegments.ts';
 
-type AttachmentOverflowShowArguments = {
-    source: 'message';
-    conversationId: string;
-    segments: readonly MessageSegment[];
-    knowledgeAttachmentId?: string | null;
-};
-
+type AttachmentOverflowShowArguments =
+    | {
+          source: 'message';
+          conversationId: string;
+          segments: readonly MessageSegment[];
+          knowledgeAttachmentId?: string | null;
+      }
+    | { source: 'people'; conversationId: string; files: import('@core/api/contracts/peopleChat.ts').PeopleMessage['files']; attachment(id: string): string };
 export type { AttachmentOverflowShowArguments };

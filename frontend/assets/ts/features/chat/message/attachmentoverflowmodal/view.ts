@@ -1,6 +1,7 @@
 /* SoAI - Chat attachment overflow modal content view [frontend/assets/ts/features/chat/message/attachmentoverflowmodal/view.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { updateCallout } from '@core/ui/callout.ts';
 import { dom } from '@core/dom/dom.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
@@ -133,8 +134,10 @@ class AttachmentOverflowModalShell {
     }
 
     #updateError(message: string | null): void {
-        this.#error.hidden = message === null;
-        this.#errorText.textContent = message ?? '';
+        updateCallout(this.#error, message !== null, () => {
+            this.#error.hidden = message === null;
+            this.#errorText.textContent = message ?? '';
+        });
     }
 
     #updateEmpty(state: AttachmentOverflowModalViewState): void {

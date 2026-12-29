@@ -23,13 +23,11 @@
         }
     }
 
-    :where(.chat-container) .chat-page-indicator-row .chat-page-model-indicator:has(.chat-model-menu.is-open) {
-        position: relative;
-        z-index: calc(var(--z-overlay) + 5);
+    :is(.chat-page-mode-indicator, .chat-config-mode-field) {
+        --chat-agent-mode-chevron-color: var(--ui-button-neutral-text-color);
     }
 
     :where(.chat-container) .chat-page-indicator-row .chat-page-mode-indicator {
-        --chat-page-mode-chevron-color: var(--ui-button-neutral-color);
         --chat-page-mode-chevron-size: calc(1em + (var(--button-icon-scale) * 1rem));
         --chat-page-mode-select-height: calc(var(--control-height) - 2px);
 
@@ -47,7 +45,7 @@
         width: var(--chat-page-mode-chevron-size);
         height: var(--chat-page-mode-chevron-size);
         pointer-events: none;
-        color: var(--chat-page-mode-chevron-color);
+        color: var(--chat-agent-mode-chevron-color);
         z-index: calc(var(--z-overlay) + 4);
     }
 
@@ -56,12 +54,12 @@
         height: var(--chat-page-mode-chevron-size);
     }
 
-    :where(.chat-container) .chat-page-indicator-row .chat-page-mode-indicator:has(.chat-page-mode-indicator-select[data-agent-mode='plan']) {
-        --chat-page-mode-chevron-color: color-mix(in srgb, var(--accent-purple) 80%, var(--text-primary) 20%);
+    :is(.chat-page-mode-indicator, .chat-config-mode-field):has(> select.chat-agent-mode-control[data-agent-mode='plan']) {
+        --chat-agent-mode-chevron-color: color-mix(in srgb, var(--accent-purple) 80%, var(--text-primary) 20%);
     }
 
-    :where(.chat-container) .chat-page-indicator-row .chat-page-mode-indicator:has(.chat-page-mode-indicator-select[data-agent-mode='execute']) {
-        --chat-page-mode-chevron-color: color-mix(in srgb, var(--status-orange) 80%, var(--text-primary) 20%);
+    :is(.chat-page-mode-indicator, .chat-config-mode-field):has(> select.chat-agent-mode-control[data-agent-mode='execute']) {
+        --chat-agent-mode-chevron-color: color-mix(in srgb, var(--status-orange) 80%, var(--text-primary) 20%);
     }
 
     :where(.chat-container) .chat-page-indicator-row .chat-page-model-indicator-select.page-header-filter-select[data-chat-model-control='true'] {
@@ -99,65 +97,120 @@
         border-radius: var(--border-radius);
         font-size: inherit;
         line-height: normal;
-        background-image: none;
+        background-image: var(--control-button-raised-surface);
+        background-clip: padding-box;
         transition:
-            background-color var(--transition-fast),
-            border-color var(--transition-fast),
-            box-shadow var(--transition-fast),
-            color var(--transition-fast);
+            var(--transition-control-surface),
+            box-shadow var(--transition-fast);
     }
 
-    :where(.chat-container) select.chat-page-mode-indicator-select.page-header-filter-select[data-agent-mode='chat'] {
+    :is(select, span).chat-agent-mode-control[data-agent-mode='chat'] {
         --filter-control-bg: var(--ui-button-neutral-bg);
         --filter-control-border: var(--ui-button-neutral-color);
-        --filter-control-color: var(--ui-button-neutral-color);
+        --filter-control-color: var(--ui-button-neutral-text-color);
 
         background-color: var(--filter-control-bg);
         border-color: color-mix(in srgb, var(--filter-control-border) var(--control-button-border-strength), transparent);
         color: var(--filter-control-color);
     }
 
-    :where(.chat-container) select.chat-page-mode-indicator-select.page-header-filter-select[data-agent-mode='chat']:is(:hover, :focus-visible) {
+    select.chat-agent-mode-control[data-agent-mode='chat']:is(:hover, :focus-visible) {
         --filter-control-bg: var(--ui-button-neutral-bg-hover);
         --filter-control-border: var(--ui-button-neutral-color-hover);
-        --filter-control-color: var(--ui-button-neutral-color-hover);
+        --filter-control-color: var(--ui-button-neutral-text-color);
 
         background-color: var(--filter-control-bg);
         border-color: color-mix(in srgb, var(--filter-control-border) var(--control-button-border-strength), transparent);
         color: var(--filter-control-color);
     }
 
-    :where(.chat-container) select.chat-page-mode-indicator-select.page-header-filter-select[data-agent-mode='plan'] {
+    .chat-agent-mode-control[data-agent-mode='plan'] {
         --agent-mode-color: var(--accent-purple);
-
-        color: color-mix(in srgb, var(--agent-mode-color) 80%, var(--text-primary) 20%);
-        border-color: color-mix(in srgb, var(--agent-mode-color) 45%, var(--glass-border-strong));
-        background-color: color-mix(in srgb, var(--agent-mode-color) 10%, var(--ui-button-surface-strong));
     }
 
-    :where(.chat-container) select.chat-page-mode-indicator-select.page-header-filter-select[data-agent-mode='execute'] {
+    .chat-agent-mode-control[data-agent-mode='execute'] {
         --agent-mode-color: var(--status-orange);
+    }
+
+    :is(select, span).chat-agent-mode-control:is([data-agent-mode='plan'], [data-agent-mode='execute']) {
+        --surface-lighting-color: var(--agent-mode-color);
+        --surface-lighting-tint-strength: 65%;
+        --filter-control-border: var(--agent-mode-color);
+        --filter-control-border-hover: var(--agent-mode-color);
+        --control-button-border-hover-strength: var(--control-button-border-tinted-hover-strength);
 
         color: color-mix(in srgb, var(--agent-mode-color) 80%, var(--text-primary) 20%);
-        border-color: color-mix(in srgb, var(--agent-mode-color) 45%, var(--glass-border-strong));
+        border-color: color-mix(in srgb, var(--filter-control-border) var(--control-button-border-strength), transparent);
         background-color: color-mix(in srgb, var(--agent-mode-color) 10%, var(--ui-button-surface-strong));
     }
 
-    :where(.chat-container) select.chat-page-mode-indicator-select.page-header-filter-select:is([data-agent-mode='plan'], [data-agent-mode='execute']):is(:hover, :focus-visible) {
+    select.chat-agent-mode-control:is([data-agent-mode='plan'], [data-agent-mode='execute']):is(:hover, :focus-visible) {
         color: color-mix(in srgb, var(--agent-mode-color) 92%, var(--text-primary) 8%);
-        border-color: color-mix(in srgb, var(--agent-mode-color) 65%, var(--glass-border-strong));
         background-color: color-mix(in srgb, var(--agent-mode-color) 16%, var(--ui-button-surface-strong));
     }
 
-    :where(.chat-container) .chat-page-indicator-row .chat-page-mode-indicator:has(select[data-agent-mode='chat']:is(:hover, :focus-visible)) {
-        --chat-page-mode-chevron-color: var(--ui-button-neutral-color-hover);
+    :is(.chat-page-mode-indicator, .chat-config-mode-field):has(> select.chat-agent-mode-control[data-agent-mode='chat']:is(:hover, :focus-visible)) {
+        --chat-agent-mode-chevron-color: var(--ui-button-neutral-text-color);
     }
 
-    :where(.chat-container) .chat-page-indicator-row .chat-page-mode-indicator:has(select[data-agent-mode='plan']:is(:hover, :focus-visible)) {
-        --chat-page-mode-chevron-color: color-mix(in srgb, var(--accent-purple) 92%, var(--text-primary) 8%);
+    :is(.chat-page-mode-indicator, .chat-config-mode-field):has(> select.chat-agent-mode-control[data-agent-mode='plan']:is(:hover, :focus-visible)) {
+        --chat-agent-mode-chevron-color: color-mix(in srgb, var(--accent-purple) 92%, var(--text-primary) 8%);
     }
 
-    :where(.chat-container) .chat-page-indicator-row .chat-page-mode-indicator:has(select[data-agent-mode='execute']:is(:hover, :focus-visible)) {
-        --chat-page-mode-chevron-color: color-mix(in srgb, var(--status-orange) 92%, var(--text-primary) 8%);
+    :is(.chat-page-mode-indicator, .chat-config-mode-field):has(> select.chat-agent-mode-control[data-agent-mode='execute']:is(:hover, :focus-visible)) {
+        --chat-agent-mode-chevron-color: color-mix(in srgb, var(--status-orange) 92%, var(--text-primary) 8%);
+    }
+
+    @container ui-viewport (width <= 480px) {
+        :where(.chat-container) .chat-page-empty-state:not([data-state]) > .chat-page-indicator-row {
+            position: sticky;
+            inset-block-start: 0;
+            z-index: var(--z-raised);
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            gap: var(--space-2);
+            inline-size: 100%;
+            max-inline-size: none;
+            margin-block-start: 0;
+            padding-block: var(--space-2);
+            border-block-end: var(--border-width-1) solid var(--glass-border-subtle);
+            background: var(--bg-secondary);
+        }
+
+        :where(.chat-container) .chat-page-empty-state .chat-page-indicator-row :is(.chat-page-model-indicator, .chat-page-mode-indicator) {
+            display: grid;
+            grid-template-columns: auto minmax(calc(var(--space-12) + var(--space-1)), auto) minmax(0, 1fr);
+            gap: var(--space-2);
+            inline-size: 100%;
+            min-inline-size: 0;
+            max-inline-size: none;
+            margin: 0;
+            padding: var(--space-1) var(--space-2);
+            text-align: start;
+        }
+
+        :where(.chat-container) .chat-page-empty-state .chat-page-indicator-row :is(.chat-page-model-indicator-label, .chat-page-mode-indicator-label) {
+            overflow-wrap: anywhere;
+        }
+
+        :where(.chat-container) .chat-page-empty-state .chat-page-indicator-row .chat-page-mode-indicator-chevron {
+            inset-block: 50% auto;
+            inset-inline-end: calc(var(--space-2) + var(--space-25));
+            translate: 0 -50%;
+        }
+    }
+
+    @container ui-viewport (width <= 480px) and (height <= 540px) {
+        :where(.chat-container) .chat-page-empty-state:not([data-state]) > .chat-page-indicator-row {
+            gap: var(--space-1);
+            padding-block: var(--space-1);
+        }
+    }
+
+    @container chat-empty-state (height < 160px) {
+        :where(.chat-container) .chat-page-empty-state:not([data-state]) > .chat-page-indicator-row {
+            position: relative;
+            inset-block-start: auto;
+        }
     }
 }

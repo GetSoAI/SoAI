@@ -123,13 +123,18 @@ def discover_running_instance_pids(
     current_pid = os.getpid()
     base_dir_str = os.path.realpath(base_dir)
     pids: set[int] = set()
-    if pid_hint and pid_hint != current_pid and is_process_running(pid_hint):
-        if pid_hint in lock_holder_pids or _pid_hint_is_soai_instance(pid_hint, base_dir_str):
-            pids.add(pid_hint)
+    hinted_pids = set(lock_holder_pids)
+    if pid_hint is not None:
+        hinted_pids.add(pid_hint)
+    for hinted_pid in hinted_pids:
+        if hinted_pid == current_pid or not is_process_running(hinted_pid):
+            continue
+        if _pid_hint_is_soai_instance(hinted_pid, base_dir_str):
+            pids.add(hinted_pid)
         else:
             logger.warning(
                 "PID file suggests PID %s, but it does not appear to belong to a running SoAI instance in this base directory; refusing automatic termination.",
-                pid_hint,
+                hinted_pid,
             )
     for proc in psutil.process_iter(attrs=["pid", "cmdline", "cwd", "exe", "name"]):
         pid = proc.info.get("pid")

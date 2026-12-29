@@ -57,5 +57,5 @@ const scaleAnimationDurationMs = (baseDurationMs: number, scope?: Document | Ele
     return Math.max(0, Math.round(baseDurationMs * factor));
 };
 
-export { ANIMATION_SPEED_ATTRIBUTE, ANIMATION_SPEED_STORAGE_KEY, DEFAULT_ANIMATION_SPEED, isAnimationSpeed, isReducedAnimationScope, resolveAnimationSpeed, resolveAnimationSpeedFromRoot, resolveAnimationSpeedFromScope, scaleAnimationDurationMs };
+export { ANIMATION_SPEED_ATTRIBUTE, ANIMATION_SPEED_STORAGE_KEY, DEFAULT_ANIMATION_SPEED, REDUCED_MOTION_MEDIA_QUERY, isAnimationSpeed, isReducedAnimationScope, resolveAnimationSpeed, resolveAnimationSpeedFromRoot, resolveAnimationSpeedFromScope, scaleAnimationDurationMs };
 export type { AnimationSpeed };

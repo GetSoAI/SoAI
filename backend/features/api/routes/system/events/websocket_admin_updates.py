@@ -5,27 +5,25 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from core.errors.exceptions import StateError, ValidationError
+from core.errors.exceptions import SoAIError
 from core.state.access import AccessAction
 from core.system_api.websocket_payloads import build_websocket_event_payload
 from core.timing.epoch import epoch_ms
 from core.types.json_value import coerce_json_dict
+from core.users.user_id import require_strict_user_id
 from core.validation.integers import is_strict_int
+from core.validation.javascript_integer import JAVASCRIPT_SAFE_INTEGER_MAX
 from core.validation.strings import coerce_optional_trimmed_str
-from core.workspaces.user_workspace_path import (
-    require_user_record_username,
-    resolve_user_workspace_update,
-)
 from features.api.routes.system.events.internal_protocols import WebSocketEventTypes
 from features.api.routes.system.events.websocket_command_payloads import (
     resolve_body_or_root_value,
 )
 from features.api.routes.system.events.websocket_errors import (
-    enqueue_websocket_error,
     enqueue_websocket_forbidden_error,
     enqueue_websocket_invalid_request_error,
-    enqueue_websocket_not_found_error,
+    enqueue_websocket_soai_error,
 )
+from features.api.routes.webui.user_workspace_change import change_user_workspace
 from features.api.routes.webui.users_common import serialize_user_response
 from features.api.runtime.audit import log_audit_event
 from features.api.runtime.event_enqueue import enqueue_event_or_warn
@@ -151,66 +149,35 @@ async def handle_update_user_workspace_path(
             "update_user_workspace_path requires workspace_path to be a string or null.",
         )
         return
-    database_users = api_context.dependencies.webui_manager.database_users
-    target_user = await database_users.get_human_user_by_id(user_id)
-    if not target_user:
-        await enqueue_websocket_not_found_error(
-            enqueue_warning_tracker,
-            connection.queue,
-            trace_id,
-            "User not found.",
-        )
-        return
-    try:
-        username = require_user_record_username(target_user)
-        default_workspace_path = target_user.get("default_workspace_path")
-        if not isinstance(default_workspace_path, str):
-            raise StateError("User record is missing default_workspace_path.")
-    except StateError:
-        await enqueue_websocket_error(
-            enqueue_warning_tracker,
-            connection.queue,
-            trace_id,
-            "server_error",
-            "User record is missing a username.",
-            code="internal_error",
-        )
-        return
-    try:
-        resolved_update = resolve_user_workspace_update(
-            api_context.dependencies.files,
-            default_workspace_path=default_workspace_path,
-            requested_value=workspace_value,
-            require_existing_directory=True,
-        )
-    except ValidationError as exception:
+    revision = resolve_body_or_root_value(data, "expected_identity_revision")
+    if revision is not None and (
+        not is_strict_int(revision) or not 1 <= revision <= JAVASCRIPT_SAFE_INTEGER_MAX
+    ):
         await enqueue_websocket_invalid_request_error(
             enqueue_warning_tracker,
             connection.queue,
             trace_id,
-            exception.message,
+            "expected_identity_revision must be a positive safe integer.",
         )
         return
-    updated_user = await database_users.update_user_workspace_path(
-        user_id,
-        resolved_update.workspace_path,
-        resolved_update.workspace_real_path,
-    )
-    if updated_user is None:
-        await enqueue_websocket_error(
-            enqueue_warning_tracker,
-            connection.queue,
-            trace_id,
-            "server_error",
-            "Failed to update user workspace path.",
-            code="internal_error",
+    try:
+        updated_user = await change_user_workspace(
+            api_context,
+            actor_id=require_strict_user_id(connection.user.get("id")),
+            user_id=user_id,
+            requested=workspace_value,
+            expected_identity_revision=revision,
+        )
+    except SoAIError as exception:
+        await enqueue_websocket_soai_error(
+            enqueue_warning_tracker, connection.queue, trace_id, exception
         )
         return
     log_audit_event(
         request_adapter,
         "UPDATE_USER_WORKSPACE_PATH",
-        f"user:{username}",
-        {"workspace_path": resolved_update.workspace_path, "via": "websocket"},
+        f"user:{updated_user['username']}",
+        {"via": "websocket"},
     )
     payload = build_websocket_event_payload(
         "user_workspace_path_updated",

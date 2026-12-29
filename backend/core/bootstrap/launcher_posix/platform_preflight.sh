@@ -26,8 +26,27 @@ soai_launcher__ensure_linux_host_dependencies() {
     if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
         required_packages+=("curl")
     fi
-    if [ "${#required_packages[@]}" -eq 0 ]; then
+    local -a chromium_transition_packages=()
+    local package_name=""
+    if [ "${SOAI_LAUNCHER_COMMAND:-}" = "install-deps" ]; then
+        for package_name in libcairo2 libdbus-1-3 libdrm2 libgbm1 libnspr4 libnss3 libpango-1.0-0 \
+            libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2; do
+            if ! soai_launcher__package_installed "$package_name"; then
+                required_packages+=("$package_name")
+            fi
+        done
+        for package_name in libasound2 libatk-bridge2.0-0 libatk1.0-0 libatspi2.0-0 libcups2 libglib2.0-0; do
+            if ! soai_launcher__package_installed "${package_name}t64" && ! soai_launcher__package_installed "$package_name"; then
+                chromium_transition_packages+=("$package_name")
+            fi
+        done
+    fi
+    local -a missing_packages=("${required_packages[@]}" "${chromium_transition_packages[@]}")
+    if [ "${#missing_packages[@]}" -eq 0 ]; then
         return 0
+    fi
+    if [ "$OFFLINE_MODE_ENABLED" = "1" ]; then
+        soai_managed_runtime__die "STAY_OFFLINE=true and required system packages are missing (${missing_packages[*]}). Install them from approved local packages before starting SoAI." || return 1
     fi
 
     local elevate=()
@@ -35,15 +54,23 @@ soai_launcher__ensure_linux_host_dependencies() {
         if soai_launcher__select_root_elevation env DEBIAN_FRONTEND=noninteractive apt-get update; then
             elevate=(soai_launcher__run_as_root default-environment)
         else
-            soai_managed_runtime__die "Missing system dependencies (${required_packages[*]}) and neither sudo nor su can provide root privileges. Re-run as root or install the packages manually." || return 1
+            soai_managed_runtime__die "Missing system dependencies (${missing_packages[*]}) and neither sudo nor su can provide root privileges. Re-run as root or install the packages manually." || return 1
         fi
     fi
 
-    soai_launcher__info "Installing required system packages via apt-get: ${required_packages[*]}..."
+    soai_launcher__info "Refreshing apt-get package metadata for missing system dependencies..."
     if ! soai_install__run_noisy_command "${elevate[@]}" env DEBIAN_FRONTEND=noninteractive apt-get update; then
         soai_managed_runtime__die "apt-get update failed while installing SoAI system dependencies." || return 1
     fi
-    if ! soai_install__run_noisy_command "${elevate[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${required_packages[@]}"; then
+    for package_name in "${chromium_transition_packages[@]}"; do
+        if [ -n "$(LC_ALL=C soai_launcher__apt_candidate_version "${package_name}t64")" ]; then
+            required_packages+=("${package_name}t64")
+        else
+            required_packages+=("$package_name")
+        fi
+    done
+    soai_launcher__info "Installing required system packages via apt-get: ${required_packages[*]}..."
+    if ! soai_install__run_noisy_command "${elevate[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recommends "${required_packages[@]}"; then
         soai_managed_runtime__die "apt-get install failed while installing SoAI system dependencies: ${required_packages[*]}." || return 1
     fi
     return 0
@@ -82,11 +109,11 @@ soai_launcher__detect_pci_vendor_gpus() {
 }
 
 soai_launcher__detect_amd_gpu() {
-    soai_launcher__detect_pci_vendor_gpus "AMD" "AMD|Advanced Micro Devices|\\[AMD/ATI\\]" "amd-smi" "amd-smi not found. AMD GPU monitoring/control will be unavailable."
+    soai_launcher__detect_pci_vendor_gpus "AMD" "AMD|Advanced Micro Devices|\\[AMD/ATI\\]" "amd-smi" "amd-smi not found. AMD GPU monitoring and controls are limited to what the installed driver provides."
 }
 
 soai_launcher__detect_intel_gpu() {
-    soai_launcher__detect_pci_vendor_gpus "Intel" "Intel" "xpu-smi" "xpu-smi not found. Intel GPU monitoring/control will be unavailable."
+    soai_launcher__detect_pci_vendor_gpus "Intel" "Intel" "xpu-smi" "xpu-smi not found. Intel GPU monitoring and controls are limited to what the installed driver provides."
 }
 
 soai_launcher__run_startup_preflight() {

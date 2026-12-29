@@ -2,28 +2,80 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer pages {
+    @property --chat-advanced-scroll-composer-clearance {
+        syntax: '<length>';
+        inherits: false;
+        initial-value: 0;
+    }
+
+    @property --chat-advanced-scroll-bottom-offset {
+        syntax: '<length>';
+        inherits: false;
+        initial-value: 0;
+    }
+
+    @property --chat-minimap-occupied-inline-size {
+        syntax: '<length>';
+        inherits: false;
+        initial-value: 0;
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-plan-messages-region {
+        --chat-minimap-clearance: max(calc(var(--space-1) * 0), calc(var(--chat-floating-surface-inset) + var(--chat-advanced-scroll-width) - var(--ui-scrollbar-inline-size)));
+        --chat-minimap-occupied-inline-size: 0;
+        transition: none;
+
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+        position: relative;
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-plan-messages-region > :is(.agent-todo-panel-container, .chat-messages-area-shell) {
+        --chat-minimap-occupied-inline-size: inherit;
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-messages-area-shell {
+        --chat-advanced-scroll-composer-clearance: 0;
+        --chat-advanced-scroll-resting-inset: calc(var(--chat-floating-surface-inset) + var(--ui-safe-area-inset-bottom));
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-messages-area-shell > :is(.chat-advanced-scroll, .conversation-find-spatial--after) {
+        --chat-advanced-scroll-composer-clearance: inherit;
+        --chat-minimap-occupied-inline-size: inherit;
+        --chat-advanced-scroll-bottom-offset: max(var(--chat-advanced-scroll-resting-inset), calc(var(--chat-advanced-scroll-composer-clearance) - var(--chat-input-wrapper-padding) + var(--chat-floating-surface-inset)));
+    }
+
     :where([data-section='chat'], [data-page-scope='chat']) .chat-advanced-scroll {
         position: absolute;
-        top: calc(var(--chat-conversation-header-offset) + var(--chat-plan-overlay-height) + var(--space-2));
+        top: calc(var(--chat-conversation-header-rendered-offset) + var(--chat-plan-overlay-height) + var(--chat-floating-surface-inset));
         bottom: var(--chat-advanced-scroll-bottom-offset);
-        inset-inline-end: calc(var(--chat-composer-inset-inline) + var(--chat-input-wrapper-padding));
+        inset-inline-end: var(--chat-floating-surface-inset);
+        translate: calc((var(--chat-minimap-clearance) - var(--chat-minimap-occupied-inline-size)) * var(--dir-sign)) 0;
         width: var(--chat-advanced-scroll-width);
-        opacity: 0.5;
+        opacity: 0.6;
         transition:
-            opacity var(--transition-fast),
+            --chat-conversation-header-rendered-inset var(--chat-sidebar-dock-motion),
+            translate var(--header-fold-duration) var(--header-fold-easing),
+            opacity var(--header-fold-duration) var(--header-fold-easing),
             bottom var(--header-fold-duration) var(--header-fold-easing);
-        transform: translateZ(0);
-        will-change: opacity;
+        will-change: opacity, translate;
         contain: layout paint;
         border-radius: var(--border-radius);
         border: var(--border-width-1) solid color-mix(in srgb, var(--ui-button-neutral-color) var(--control-button-border-strength), transparent);
-        background: color-mix(in srgb, var(--glass-surface-light) 75%, transparent);
-        box-shadow: var(--glass-shadow-base);
+        background: color-mix(in srgb, var(--glass-surface-light) 82%, transparent);
+        background-image: var(--surface-inset-background);
+        box-shadow: inset 0 var(--border-width-1) var(--space-2) var(--surface-drop-shadow-soft);
         overflow: hidden;
         user-select: none;
         touch-action: none;
         cursor: pointer;
         z-index: var(--z-sticky);
+    }
+
+    :where(body:not(.glass-disabled, .transparency-disabled)) :where([data-section='chat'], [data-page-scope='chat']) .chat-advanced-scroll {
+        opacity: 1;
     }
 
     :where([data-section='chat'], [data-page-scope='chat']) .chat-advanced-scroll:hover,
@@ -36,17 +88,28 @@
         pointer-events: none;
     }
 
-    :where([data-section='chat'], [data-page-scope='chat']) .chat-main-container:has(.chat-input-wrapper--auto-hidden:not(.chat-input-wrapper--floating-stop)) :is(.chat-advanced-scroll, .conversation-find-spatial--after) {
-        bottom: var(--space-2);
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-main-container:has(> :where(.chat-input-area) > :where(.input-container) > .chat-input-wrapper--auto-hidden:not(.chat-input-wrapper--floating-stop)) :is(.chat-advanced-scroll, .conversation-find-spatial--after) {
+        bottom: var(--chat-advanced-scroll-resting-inset);
     }
 
     @container ui-viewport (width > 1200px) {
-        :where([data-section='chat'], [data-page-scope='chat']) .chat-main-container:has(.chat-advanced-scroll:not(.chat-advanced-scroll--hidden)) .chat-previews-container {
-            inset-inline-end: max(var(--chat-previews-container-inline-end), calc(var(--chat-composer-inset-inline) + var(--chat-input-wrapper-padding) + var(--chat-advanced-scroll-width) + var(--chat-previews-container-gap)));
+        :where([data-section='chat'], [data-page-scope='chat']) .chat-plan-messages-region:has(> :where(.chat-messages-area-shell) > .chat-advanced-scroll:not(.chat-advanced-scroll--hidden)) {
+            --chat-minimap-occupied-inline-size: var(--chat-minimap-clearance);
+        }
+
+        :where([data-section='chat'], [data-page-scope='chat']) .chat-main-container:has(> :where(.chat-plan-messages-region) > :where(.chat-messages-area-shell) > .chat-advanced-scroll:not(.chat-advanced-scroll--hidden)) .chat-previews-container {
+            inset-inline-end: max(var(--chat-previews-container-inline-end), calc((var(--chat-floating-surface-inset) * 2) + var(--chat-advanced-scroll-width)));
         }
     }
 
     @container ui-viewport (width <= 1200px) {
+        :where([data-section='chat'], [data-page-scope='chat']) .chat-advanced-scroll:not(.chat-advanced-scroll--hidden) {
+            opacity: 0;
+            pointer-events: none;
+        }
+    }
+
+    @container ui-viewport (width < 640px) {
         :where([data-section='chat'], [data-page-scope='chat']) .chat-advanced-scroll {
             display: none;
         }
@@ -61,6 +124,21 @@
         pointer-events: none;
         overflow: hidden;
         contain: paint;
+        transition: opacity var(--header-fold-duration) var(--header-fold-easing);
+    }
+
+    :where(body:not(.glass-disabled, .transparency-disabled)) :where([data-section='chat'], [data-page-scope='chat']) .chat-advanced-scroll:not(:hover, .is-hover) > .chat-advanced-scroll-canvas {
+        opacity: 0.6;
+    }
+
+    body.reduce-motions :where([data-section='chat'], [data-page-scope='chat']) :is(.chat-plan-messages-region, .chat-advanced-scroll, .chat-advanced-scroll-canvas, .agent-todo-panel-container) {
+        transition: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        :where([data-section='chat'], [data-page-scope='chat']) :is(.chat-plan-messages-region, .chat-advanced-scroll, .chat-advanced-scroll-canvas, .agent-todo-panel-container) {
+            transition: none;
+        }
     }
 
     :where([data-section='chat'], [data-page-scope='chat']) .chat-advanced-scroll-minimap-root {
@@ -92,8 +170,9 @@
         margin: 0;
         padding: 0;
         border-radius: var(--border-radius);
-        border: var(--border-width-1) solid color-mix(in srgb, var(--glass-border-strong-base) 14%, transparent);
-        background: color-mix(in srgb, var(--glass-surface-chat-message) 36%, transparent);
+        border: var(--border-width-1) solid color-mix(in srgb, var(--glass-border-strong-base) 20%, transparent);
+        background: color-mix(in srgb, var(--glass-surface-chat-message) 40%, transparent);
+        background-image: var(--surface-raised-background);
         overflow: hidden;
         contain: strict;
         transition:
@@ -109,23 +188,20 @@
     }
 
     :where([data-section='chat'], [data-page-scope='chat']) .chat-advanced-scroll-canvas .chat-advanced-scroll-minimap-message.user {
-        background: color-mix(in srgb, var(--accent-green) 14%, transparent);
+        background-color: color-mix(in srgb, var(--accent-green) 18%, transparent);
     }
 
     :where([data-section='chat'], [data-page-scope='chat']) .chat-advanced-scroll-canvas .chat-advanced-scroll-minimap-message.assistant {
-        background: color-mix(in srgb, var(--accent-blue) 8%, color-mix(in srgb, var(--glass-surface-chat-message) 36%, transparent));
+        background-color: color-mix(in srgb, var(--accent-blue) 12%, color-mix(in srgb, var(--glass-surface-chat-message) 40%, transparent));
     }
 
-    :where([data-section='chat'], [data-page-scope='chat']) .chat-advanced-scroll-canvas .chat-advanced-scroll-minimap-message > span {
-        display: block;
-        width: 72%;
-        height: 100%;
-        opacity: 0.1;
-        background: currentcolor;
-    }
-
-    :where([data-section='chat'], [data-page-scope='chat']) .chat-advanced-scroll-canvas .chat-advanced-scroll-minimap-message.user > span {
-        margin-inline-start: auto;
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-advanced-scroll-canvas .chat-advanced-scroll-minimap-message > canvas {
+        position: absolute;
+        inset: 0;
+        margin: auto;
+        width: calc(100% - var(--space-2));
+        height: max(50%, calc(100% - var(--space-2)));
+        pointer-events: none;
     }
 
     :where([data-section='chat'], [data-page-scope='chat']) .chat-advanced-scroll-fade {
@@ -159,7 +235,8 @@
         border: var(--border-width-1) solid color-mix(in srgb, var(--text-primary) 45%, transparent);
         border-radius: var(--border-radius);
         background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-        box-shadow: inset 0 0 0 var(--border-width-1) color-mix(in srgb, var(--glass-border-strong-base) 18%, transparent);
+        background-image: var(--surface-raised-background);
+        box-shadow: var(--control-button-shadow);
         pointer-events: none;
     }
 }

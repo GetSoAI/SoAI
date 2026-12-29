@@ -5,7 +5,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from core.serialization.json import serialize_json_compact_stable_strict
+from core.errors.exceptions import StateError
+from core.openai.tool_call_arguments import normalize_openai_tool_call_arguments
 from core.types.json import JSONDict
 
 __all__ = (
@@ -148,12 +149,17 @@ def anthropic_content_events(
             name = block.get("name")
             if not isinstance(call_id, str) or not isinstance(name, str):
                 continue
+            _arguments, arguments_json, arguments_error = normalize_openai_tool_call_arguments(
+                block.get("input"), tool_name=name
+            )
+            if arguments_error is not None:
+                raise StateError("Anthropic tool call arguments are invalid.")
             events.append(anthropic_tool_start_event(event, index, call_id, name))
             events.append(
                 anthropic_tool_delta_event(
                     event,
                     index,
-                    serialize_json_compact_stable_strict(block.get("input")),
+                    arguments_json,
                 )
             )
         else:

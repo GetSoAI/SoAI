@@ -1,15 +1,19 @@
 /* SoAI - Shared frontend storage persistence merge remote preferences mapping [frontend/assets/ts/core/storage/persistence/mergeremotepreferences/mappers.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isFirstDayOfWeek } from '@core/time/localCalendar.ts';
+import { isNotificationVolume } from '@core/ui/sound/volume.ts';
 import { isAnimationSpeed, isAnimationType, isChartColorModeType, isClockFormatType, isDateFormatPreference, isImageFitType, isInterfaceScalePercent, isMeasurementUnitsPreference, isRegionalLocalePreference, isThemeType } from '@core/storage/guards.ts';
 import { normalizeModalStatesRecord } from '@core/storage/modalState.ts';
 import { normalizeNonBlankStringOrNull, normalizeStringArray } from '@core/storage/normalization.ts';
 import type { UiPreferences } from '@core/storage/persistence/mergeremotepreferences/types.ts';
 import { normalizeAccentColorPreference } from '@core/theme/accentColor.ts';
 import { isDefaultWallpaperId } from '@core/theme/defaultWallpapers.ts';
+import { isInterfaceFontId } from '@core/theme/interfaceFont.ts';
 import { normalizeSurfaceColorPreference } from '@core/theme/surfaceColor.ts';
 import { isJsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import { isArray, isBoolean, isNumber, isObject, isString } from '@core/typeGuards.ts';
+import { resolveSidebarHiddenPages } from '@core/storage/sidebarPreferences.ts';
 
 const applyUiPatch = (patch: JsonValue | undefined, target: UiPreferences): void => {
     if (!isObject(patch)) {
@@ -56,6 +60,11 @@ const applyUiPatch = (patch: JsonValue | undefined, target: UiPreferences): void
         target.interfaceScale = interfaceScale;
     }
 
+    const interfaceFont = patch['interface_font'];
+    if (isInterfaceFontId(interfaceFont)) {
+        target.interfaceFont = interfaceFont;
+    }
+
     const language = patch['language'];
     if (isString(language) && language.trim()) {
         target.language = language;
@@ -91,6 +100,16 @@ const applyUiPatch = (patch: JsonValue | undefined, target: UiPreferences): void
         target.measurementUnits = measurementUnits;
     }
 
+    const volume = patch['notification_volume'];
+    if (volume !== undefined) {
+        if (!isNotificationVolume(volume)) throw new TypeError('Invalid notification volume');
+        target.notificationVolume = volume;
+    }
+    const firstDay = patch['first_day_of_week'];
+    if (firstDay !== undefined) {
+        if (!isFirstDayOfWeek(firstDay)) throw new TypeError('Invalid first day of week');
+        target.firstDayOfWeek = firstDay;
+    }
     const notificationDuration = patch['notification_duration'];
     if (isNumber(notificationDuration) && Number.isFinite(notificationDuration)) {
         target.notificationDuration = notificationDuration;
@@ -142,10 +161,13 @@ const applyUiPatch = (patch: JsonValue | undefined, target: UiPreferences): void
         target.glassEnabled = glassEnabled;
     }
 
-    const hiddenSidebarPages = patch['hidden_sidebar_pages'];
-    if (isArray(hiddenSidebarPages)) {
-        target.hiddenSidebarPages = normalizeStringArray(hiddenSidebarPages, 200);
+    const transparencyEnabled = patch['transparency_enabled'];
+    if (isBoolean(transparencyEnabled)) {
+        target.transparencyEnabled = transparencyEnabled;
     }
+
+    const hiddenSidebarPages = patch['hidden_sidebar_pages'];
+    target.hiddenSidebarPages = resolveSidebarHiddenPages(isArray(hiddenSidebarPages) ? normalizeStringArray(hiddenSidebarPages, 200) : target.hiddenSidebarPages, patch['sidebar_opt_in_visibility'], target.hiddenSidebarPages);
 
     const showMainStatusIndicator = patch['show_main_status_indicator'];
     if (isBoolean(showMainStatusIndicator)) {

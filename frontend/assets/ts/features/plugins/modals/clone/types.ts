@@ -1,11 +1,13 @@
 /* SoAI - Plugins feature clone contracts [frontend/assets/ts/features/plugins/modals/clone/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { ClonePort } from '@core/api/contracts/pluginManagementContracts.ts';
+import type { ClonePluginRequestInput } from '@core/plugins/pluginMutationContracts.ts';
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import type { DomPropertyValue } from '@core/dom/propertyValues.ts';
 import type { StreamActionHandle } from '@core/routing/pages/pagetypes/public.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
-import type { OperationProgressData } from '@core/operationprogress/types.ts';
+import type { OperationProgressReporter, OperationProgressOptions } from '@core/operationprogress/types.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import type { StreamActionHandlers } from '@core/types/streamTypes.ts';
 import type { BaseClassNames } from '@core/ui/classNames.ts';
@@ -17,18 +19,7 @@ interface SecurityService {
     escapeHtml(value: string): string;
 }
 
-interface CloneProgressReporter {
-    update(key: string, data: OperationProgressData): void;
-    remove(key: string): void;
-    clear(): void;
-    destroy(): void;
-    hasActiveOperations(): boolean;
-}
-
-interface CloneOptions {
-    cloneModels?: boolean;
-    targetName?: string | null;
-}
+type CloneOptions = Omit<ClonePluginRequestInput, 'taskId'>;
 
 interface CloneState {
     currentCloningPlugin: PluginRecord | null;
@@ -98,7 +89,7 @@ interface CloneExecutionPort {
     startTaskAction: (url: string, options: CloneTaskActionOptions) => Promise<StreamActionHandle>;
     streams: CloneManagerStreams;
     consumePluginProgressMeta(key: string): Record<string, JsonValue | null | undefined> | null;
-    createOperationProgressReporter(container: string, options: { onCancel?: (key: string) => void; backgroundButtonId?: string; cancelSelector?: string | null; showCancel?: boolean }): CloneProgressReporter | null;
+    createOperationProgressReporter(container: string, options: OperationProgressOptions): OperationProgressReporter | null | undefined;
 }
 
 interface CloneManagerHost {
@@ -109,6 +100,7 @@ interface CloneManagerHost {
 }
 
 interface CloneManagerOptions {
+    getClonePorts(pluginName: string, options: { signal: AbortSignal }): Promise<ClonePort[]>;
     host: CloneManagerHost;
     classNames: BaseClassNames;
     security: SecurityService;
@@ -119,9 +111,7 @@ interface CloneActionContext {
     plugin: PluginRecord;
     cloneOptions: CloneOptions;
     modalId: string;
-    startButton: HTMLButtonElement;
-    setCloneControlDisabled: (element: Element, disabled: boolean) => void;
-    requireCloneProgressReporter: () => CloneProgressReporter;
+    progressReporter: OperationProgressReporter;
 }
 
-export type { CloneActionContext, CloneManagerHost, CloneManagerOptions, CloneOptions, CloneProgressReporter, CloneState, SecurityService };
+export type { CloneActionContext, CloneManagerHost, CloneManagerOptions, CloneOptions, CloneState, SecurityService };

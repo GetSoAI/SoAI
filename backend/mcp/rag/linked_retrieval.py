@@ -12,6 +12,7 @@ from mcp.rag.linked_strategy_queries import (
     LinkedRetrievalParameters,
     query_linked_documents,
 )
+from mcp.storage.identifier_ranking import identifier_match
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -76,6 +77,7 @@ def _result_chunk_index(result: JSONDict) -> int:
 def _merge_results(
     *,
     conv_id: str,
+    query: str,
     native_results: list[JSONDict],
     linked_results: list[JSONDict],
     top_k: int,
@@ -88,8 +90,10 @@ def _merge_results(
             continue
         seen.add(key)
         merged.append(result)
+    matches = identifier_match(query)
     merged.sort(
         key=lambda result: (
+            matches is not None and not matches(result.get("content")),
             -_result_similarity(result),
             str(result.get("source_conv_id") or conv_id),
             str(result.get("document_id") or ""),
@@ -147,6 +151,7 @@ async def augment_results_with_linked_knowledge(
     merged_results = [result for result in native_results if is_json_dict(result)]
     final_results = _merge_results(
         conv_id=request.conv_id,
+        query=request.parameters.query,
         native_results=merged_results,
         linked_results=linked_results,
         top_k=request.parameters.top_k,

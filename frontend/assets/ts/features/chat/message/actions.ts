@@ -127,6 +127,19 @@ class ChatMessageActions {
     }
 
     async #executeAction(messageId: string, action: string | null | undefined, data?: ChatMessageActionData): Promise<void> {
+        const participant = data?.participant;
+        if (participant) {
+            const { message, threadId, attachment } = participant;
+            if (message.id !== messageId) return;
+            if (action === CHAT_ACTIONS.COPY_TIMESTAMP && data.timestamp) return copyTimestamp(createCopyDependencies(this.#dependencies), data.timestamp);
+            if (message.deleted !== null) return;
+            if (action === CHAT_ACTIONS.COPY) return copyMessageText(createCopyDependencies(this.#dependencies), message.body);
+            if (action === CHAT_ACTIONS.DELETE) return this.#dependencies.interaction.requestMessageDelete(participant, messageId);
+            if (action === CHAT_ACTIONS.DELETE_UNDO) return this.#dependencies.interaction.undoMessageDelete(threadId, messageId);
+            if (action === CHAT_ACTIONS.DELETE_NOW) return this.#dependencies.interaction.commitMessageDeleteNow(threadId, messageId);
+            if (action === CHAT_ACTIONS.OPEN_ATTACHMENT_OVERFLOW) this.#dependencies.interaction.showAttachmentOverflowModal({ source: 'people', conversationId: threadId, files: message.files, attachment });
+            return;
+        }
         const conversation = this.#dependencies.session.getCurrentConversation();
         if (!conversation) {
             return;

@@ -8,6 +8,8 @@ interface ConversationOperationOptions {
     syncRoute?: boolean;
     transferMode?: ComposerDraftTransferMode;
     knownEmpty?: boolean;
+    prepareNew?(conversation: Conversation): Promise<void>;
+    presentRecipient?(signal: AbortSignal): Promise<void>;
 }
 
 interface ConversationDeleteOperationOptions {
@@ -49,6 +51,7 @@ interface ChatConversationActionsContract {
     toggleConversationFavoriteById(conversationId: string, actionElement?: HTMLElement | null): void;
     archiveConversationById(conversationId: string): void;
     openConversationEnsuringLoaded(conversationId: string): void;
+    openOrCreateNewConversation(options?: ConversationOperationOptions): Promise<string | null>;
     handleNewConversationClick(actionElement?: HTMLElement | null): void;
     collapseSidebarIfNarrowViewport(): void;
     startConversationRenameById(conversationId: string): Promise<void>;

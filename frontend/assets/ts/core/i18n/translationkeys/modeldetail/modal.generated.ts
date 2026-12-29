@@ -5,6 +5,7 @@ export type ModelDetailModalTranslationKey =
     | 'modelDetail.modal.test.cancelled'
     | 'modelDetail.modal.test.copyLogs'
     | 'modelDetail.modal.test.elapsedTime'
+    | 'modelDetail.modal.test.emptyResponse'
     | 'modelDetail.modal.test.errorGeneric'
     | 'modelDetail.modal.test.errorPlugin'
     | 'modelDetail.modal.test.hideLogs'
@@ -35,5 +36,4 @@ export type ModelDetailModalTranslationKey =
     | 'modelDetail.modal.test.success'
     | 'modelDetail.modal.test.title'
     | 'modelDetail.modal.test.titlePlaceholder'
-    | 'modelDetail.modal.test.toggleLogsAriaLabel'
-    | 'modelDetail.modal.test.unknownModel';
+    | 'modelDetail.modal.test.toggleLogsAriaLabel';

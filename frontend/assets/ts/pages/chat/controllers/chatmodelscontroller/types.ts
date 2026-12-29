@@ -36,7 +36,7 @@ export interface ModelsConversationHost {
 
 export interface ModelsCallbacks {
     updateModelUI: () => void;
-    notifyModelStreamUpdate: (models: ModelData[]) => void;
+    notifyModelStreamUpdate: (models: ModelData[], countInputsChanged: boolean) => void;
     notifyAmbiguousModelSelection: (modelKey: string) => void;
 }
 

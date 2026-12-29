@@ -93,3 +93,4 @@ const setModalFooterButtonLabel = (button: HTMLButtonElement, text: string, opti
 };
 
 export { renderModalFooterActionButton, renderModalFooterCloseButton, renderModalFooterDismissAttribute, setModalFooterButtonLabel };
+export type { FooterButtonVariant };

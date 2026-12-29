@@ -1,4 +1,4 @@
-"""SoAI - Stable tree hash format primitives (no symlinks) [backend/app/backup/copy_no_symlinks/tree_hash_format.py]"""
+"""SoAI - Stable tree hash format primitives [backend/app/backup/copy_no_symlinks/tree_hash_format.py]"""
 # SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ __all__ = (
     "ByteHasherProtocol",
     "update_tree_hasher_for_relative_directory",
     "update_tree_hasher_for_relative_file",
+    "update_tree_hasher_for_relative_link",
 )
 
 
@@ -17,7 +18,7 @@ def update_tree_hasher_for_relative_directory(
     relative_root: str,
 ) -> None:
     hasher.update(b"D")
-    hasher.update(relative_root.encode("utf-8"))
+    hasher.update(relative_root.encode("utf-8", "surrogatepass"))
     hasher.update(b"\0")
 
 
@@ -27,7 +28,19 @@ def update_tree_hasher_for_relative_file(
     file_hash: str,
 ) -> None:
     hasher.update(b"F")
-    hasher.update(relative_file.encode("utf-8"))
+    hasher.update(relative_file.encode("utf-8", "surrogatepass"))
     hasher.update(b"\0")
     hasher.update(file_hash.encode("ascii"))
+    hasher.update(b"\0")
+
+
+def update_tree_hasher_for_relative_link(
+    hasher: ByteHasherProtocol,
+    relative_link: str,
+    link_target: str,
+) -> None:
+    hasher.update(b"L")
+    hasher.update(relative_link.encode("utf-8", "surrogatepass"))
+    hasher.update(b"\0")
+    hasher.update(link_target.encode("utf-8", "surrogatepass"))
     hasher.update(b"\0")

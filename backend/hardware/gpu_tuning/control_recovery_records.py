@@ -66,6 +66,18 @@ def recovery_member_key(member: GPURecoveryMember) -> GPUControlMemberKey:
     return member.backend, member.field, member.member_id, member.domain_id, member.pstate_id
 
 
+def native_control_vendor(backend: str | None) -> str | None:
+    match backend:
+        case "nvml" | "nvapi" | "nvidia_settings":
+            return "nvidia"
+        case "amd_smi" | "amd_adl" | "amd_overdrive":
+            return "amd"
+        case "intel_xpum" | "intel_i915" | "intel_igcl" | "intel_igcl_frequency":
+            return "intel"
+        case _:
+            return None
+
+
 def require_record_target(record: GPURecoveryRecord, target: GPUPhysicalDevice) -> None:
     expected, actual = record.physical_identity, target.identity
     expected_uuid = expected.uuid.casefold() if expected.uuid is not None else None

@@ -10,6 +10,8 @@ import { createModelsEndpoints } from '@core/api/endpoints/models.ts';
 import { createOpenAIEndpoints } from '@core/api/endpoints/openai.ts';
 import { createPluginsEndpoints } from '@core/api/endpoints/plugins.ts';
 import { createRoutingEndpoints } from '@core/api/endpoints/routing.ts';
+import { createStudioEndpoints } from '@core/api/endpoints/studio.ts';
+import { createTranslationEndpoints } from '@core/api/endpoints/translation.ts';
 import { createSoftwareEndpoints } from '@core/api/endpoints/software.ts';
 import { createSystemEndpoints } from '@core/api/endpoints/system.ts';
 import { createTasksEndpoints } from '@core/api/endpoints/tasks.ts';
@@ -26,7 +28,7 @@ import { populateApiErrorDetail } from '@core/api/mappers.ts';
 import { ApiRequestRuntime } from '@core/api/requestRuntime.ts';
 import { ApiBaseUrlCoordinator } from '@core/api/baseUrlCoordinator.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
-import { decodeSearchResults, type SearchResultsResponse } from '@core/api/contracts/searchContracts.ts';
+import { decodeSearchResults, serializeSearchQuery, type SearchRequestOptions, type SearchResultsResponse } from '@core/api/contracts/searchContracts.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { isAbortError } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
@@ -159,8 +161,8 @@ class ApiClient {
     delete = (endpoint: string, options: RequestOptions = {}): Promise<ApiResponsePayload> => this.request('DELETE', endpoint, undefined, options);
     uploadFile = (endpoint: string, file: Blob, additionalData: Record<string, string | Blob> = {}, options: RequestOptions = {}, filenameOverride: string | null = null): Promise<ApiResponsePayload> => this.post(endpoint, buildUploadFormData(file, additionalData, filenameOverride), { ...options, headers: {} });
     fetchAsset = (path: string, options: { timeout?: number; responseType?: 'text' | 'json' | 'blob'; signal?: AbortSignal } = {}): Promise<ApiResponsePayload> => fetchApiAsset(path, options);
-    search = async (query: string, limit: number = 20, options: { signal?: AbortSignal | null | undefined } = {}): Promise<SearchResultsResponse> => {
-        return decodeSearchResults(await this.get('/api/v1/search', buildQueryRequestOptions({ q: query, limit }, options.signal)));
+    search = async (query: string, limit: number = 20, options: SearchRequestOptions = {}): Promise<SearchResultsResponse> => {
+        return decodeSearchResults(await this.get('/api/v1/search', buildQueryRequestOptions(serializeSearchQuery(query, limit, options), options.signal)));
     };
     reset = (): void => {
         this.#networkRecoveryAbort?.abort();
@@ -180,6 +182,8 @@ class ApiClient {
     webui = createWebuiEndpoints(this);
     mcp = createMcpEndpoints(this);
     routing = createRoutingEndpoints(this);
+    translation = createTranslationEndpoints(this);
+    studio = createStudioEndpoints(this);
     software = createSoftwareEndpoints(this);
     models = createModelsEndpoints(this);
     plugins = createPluginsEndpoints(this);

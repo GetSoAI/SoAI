@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { OpaqueJsonObject } from '@core/api/contracts/opaquePayload.ts';
+import { readStudioInferenceProgress } from '@core/api/contracts/studioInferenceProgress.ts';
 import { defineWebSocketEventContract } from '@core/realtime/eventcontracts/contracts.ts';
 import { readNullableFiniteIntegerValue, readRequiredFiniteNumberValue, readRequiredNonNegativeIntegerValue } from '@core/types/payloadNumberReaders.ts';
 import { requireRecord } from '@core/types/payloadRecordReaders.ts';
@@ -80,6 +81,14 @@ const decodeTaskComplete = (payload: JsonValue): TaskCompleteEvent => {
 
 const TASK_EVENT_CONTRACTS = Object.freeze({
     created: defineWebSocketEventContract(WEBSOCKET_EVENT_TYPES.TASK_CREATED, decodeTaskCreated),
+    progress: defineWebSocketEventContract(WEBSOCKET_EVENT_TYPES.TASK_PROGRESS, (payload) => {
+        const record = requireRecord(payload, 'Task progress event');
+        const percent = readRequiredNonNegativeIntegerValue(record['percent'], 'Task progress percent');
+        if (percent > 100) throw new TypeError('Task progress percent exceeds 100.');
+        const studioInferenceProgress = readStudioInferenceProgress(record['studio_inference_progress']);
+        if (record['studio_inference_progress'] !== undefined && studioInferenceProgress === null) throw new TypeError('Studio inference progress is invalid.');
+        return { ...decodeTaskBase(payload), taskId: readNullableTrimmedStringValue(record['task_id'], 'Task progress task ID'), percent, studioInferenceProgress };
+    }),
     complete: defineWebSocketEventContract(WEBSOCKET_EVENT_TYPES.TASK_COMPLETE, decodeTaskComplete)
 });
 

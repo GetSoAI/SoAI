@@ -5,15 +5,12 @@ import { dom } from '@core/dom/dom.ts';
 import { isHTMLElement } from '@core/typeGuards.ts';
 import { PAGE_CLASS_PREFIX, SOLID_BACKGROUND_STYLE_ID, WALLPAPER_LAYER_CLASS } from '@core/backgroundtasks/constants.ts';
 import { getCspNonce } from '@core/security/cspNonce.ts';
+import { isPresentedWallpaperLayer, presentWallpaperMedia, resolveWallpaperLayer, resolveWallpaperLayers, retireWallpaperLayers, type WallpaperLayerStage } from '@core/backgroundtasks/wallpaperLayerStage.ts';
+import { syncWallpaperVideoPlayback, type WallpaperMedia } from '@core/theme/wallpaperMedia.ts';
 
 const resolveStyleElement = (selector: string): HTMLStyleElement | null => {
     const element = dom.resolve(selector);
     return element instanceof HTMLStyleElement ? element : null;
-};
-
-const resolveWallpaperLayer = (): HTMLImageElement | null => {
-    const element = dom.resolve(`.${WALLPAPER_LAYER_CLASS}`);
-    return element instanceof HTMLImageElement ? element : null;
 };
 
 const requireBody = (): HTMLElement => {
@@ -23,6 +20,8 @@ const requireBody = (): HTMLElement => {
     }
     return body;
 };
+
+const resolveAppWallpaperStage = (): WallpaperLayerStage => ({ container: requireBody(), layerClass: WALLPAPER_LAYER_CLASS });
 
 const requireHead = (): HTMLElement => {
     const head = dom.resolve('head');
@@ -62,33 +61,24 @@ const updateBodyRouteClass = (body: HTMLElement, route: string): void => {
     }
 };
 
-const ensureWallpaperLayer = (): HTMLImageElement => {
-    const existing = resolveWallpaperLayer();
-    if (existing) {
-        return existing;
-    }
-    const created = dom.create('img', {
-        className: WALLPAPER_LAYER_CLASS,
-        alt: '',
-        decoding: 'sync',
-        draggable: false,
-        'aria-hidden': 'true'
-    });
-    if (!(created instanceof HTMLImageElement)) {
-        throw new Error('Wallpaper layer element must be an HTMLImageElement');
-    }
-    const body = requireBody();
-    dom.insertBefore(body, created, body.firstElementChild);
-    dom.flush();
-    return created;
-};
-
-const applyWallpaperImage = (url: string): void => {
-    const layer = ensureWallpaperLayer();
-    if (layer.getAttribute('src') === url) {
+const syncWallpaperLayerPlayback = (): void => {
+    const layer = resolveWallpaperLayer(resolveAppWallpaperStage());
+    if (!(layer instanceof HTMLVideoElement)) {
         return;
     }
-    layer.src = url;
+    if (!dom.hasClass(requireBody(), 'has-wallpaper')) {
+        layer.pause();
+        return;
+    }
+    syncWallpaperVideoPlayback(layer);
+};
+
+const applyWallpaperMedia = async (url: string, media: WallpaperMedia, signal: AbortSignal): Promise<void> => {
+    const stage = resolveAppWallpaperStage();
+    if (!isPresentedWallpaperLayer(resolveWallpaperLayer(stage), url, media)) {
+        await presentWallpaperMedia(stage, url, media, signal);
+    }
+    syncWallpaperLayerPlayback();
 };
 
 const applyWallpaperOverlay = (overlay: number): void => {
@@ -121,7 +111,7 @@ const applySolidBackgroundCSS = (color: string): void => {
     }
 
     styleElement.textContent = `
-            body.has-solid-background::before {
+            body::before {
                 background-color: ${color};
             }
         `;
@@ -129,15 +119,12 @@ const applySolidBackgroundCSS = (color: string): void => {
 };
 
 const removeWallpaperStyles = (): void => {
-    resolveWallpaperLayer()?.removeAttribute('src');
+    retireWallpaperLayers(resolveWallpaperLayers(resolveAppWallpaperStage()));
 
     const solidBgStyle = resolveStyleElement(`#${SOLID_BACKGROUND_STYLE_ID}`);
     if (solidBgStyle) {
         solidBgStyle.remove();
     }
 };
-
-const getBody = (): HTMLElement => requireBody();
-const getHead = (): HTMLElement => requireHead();
 const getMainContainer = (): HTMLElement => requireMainContainer();
-export { applySolidBackgroundCSS, applyWallpaperImage, applyWallpaperOverlay, clearBackgroundClasses, getBody, getHead, getMainContainer, removeWallpaperStyles, requireBody, requireMainContainer, requireHead, updateBodyRouteClass };
+export { applySolidBackgroundCSS, applyWallpaperMedia, applyWallpaperOverlay, clearBackgroundClasses, getMainContainer, removeWallpaperStyles, requireBody, requireMainContainer, requireHead, syncWallpaperLayerPlayback, updateBodyRouteClass };

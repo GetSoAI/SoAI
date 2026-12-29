@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isCurrentHardwareObservationSample, isHardwareObservationFresh, shouldDimHardwareObservation, type HardwareComponentObservation } from '@core/api/contracts/hardwareComponentObservationContracts.ts';
+import { prepareEnterWithPresence } from '@core/animations/presence/public.ts';
 import { dom } from '@core/dom/dom.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
 import { resolveOperationCauseMessage } from '@core/errors/operationCausePresentation.ts';
@@ -30,6 +31,7 @@ class BaseHardwareWidget<TData = JsonObject> {
     #container: HTMLElement;
     #config: WidgetConfig<TData>;
     #currentMetric: string;
+    #observedMetrics = new Set<string>();
     #dataPoints: DataPoint[] = [];
     #animationTimeouts: Map<HTMLElement, number> = new Map();
     #units: Record<string, UnitConfig>;
@@ -93,6 +95,7 @@ class BaseHardwareWidget<TData = JsonObject> {
     }
 
     #createStructure(): void {
+        this.#observedMetrics = new Set(this.getAvailableMetrics());
         const nameData: DeviceNameParts = this.getDeviceNameParts();
         const widgetId = this.#config.id ?? 'hardware-widget';
         this.#elements = createWidgetStructure({
@@ -132,7 +135,7 @@ class BaseHardwareWidget<TData = JsonObject> {
             this.#elements,
             this.#currentMetric,
             metric,
-            () => this.getAvailableMetrics(),
+            () => [...this.#observedMetrics],
             (value: string) => {
                 this.#currentMetric = value;
             },
@@ -180,6 +183,13 @@ class BaseHardwareWidget<TData = JsonObject> {
 
     updateData(data: TData): void {
         this.#config.data = { ...data };
+        for (const metric of this.getAvailableMetrics()) {
+            this.#observedMetrics.add(metric);
+            const row = this.#elements.metricRows?.[metric];
+            if (!row?.classList.contains('u-hidden')) continue;
+            row.classList.remove('u-hidden');
+            prepareEnterWithPresence(row, true)();
+        }
         const nativePoint = this.createDataPoint(data);
         const aggregateTimestamp = this.#observationTimestamp ?? nativePoint.timestamp;
         const samples = new Map<number, DataPoint>();
@@ -281,10 +291,6 @@ class BaseHardwareWidget<TData = JsonObject> {
 
     getWidgetType(): string {
         throw new Error('getWidgetType must be implemented by subclass');
-    }
-
-    getDefaultMetric(): string {
-        throw new Error('getDefaultMetric must be implemented by subclass');
     }
 
     getMetricsConfig(): Record<string, MetricConfig> {

@@ -41,16 +41,17 @@
         touch-action: pan-y;
         user-select: none;
 
-        --toggle-track-lighting: linear-gradient(180deg, color-mix(in srgb, var(--color-black) 8%, transparent), transparent 45%, color-mix(in srgb, var(--color-white) 5%, transparent));
+        --toggle-track-lighting: var(--control-round-button-raised-surface);
         position: relative;
         width: var(--toggle-width);
         height: var(--toggle-height);
-        background: var(--toggle-track-lighting), var(--toggle-track-bg-off);
+        background-color: var(--toggle-track-bg-off);
+        background-image: var(--recessed-surface-fill);
+        background-size: var(--recessed-surface-texture-size);
+        background-blend-mode: var(--recessed-surface-texture-blend);
         border: var(--toggle-border-width) solid var(--toggle-track-border-off);
         border-radius: var(--border-radius);
-        box-shadow:
-            inset 0 1px 2px color-mix(in srgb, var(--color-black) 18%, transparent),
-            inset 0 -1px 1px color-mix(in srgb, var(--color-white) 11%, transparent);
+        box-shadow: var(--recessed-surface-compact-shadow);
         flex-shrink: 0;
         transition:
             background var(--transition-toggle),
@@ -58,8 +59,6 @@
             box-shadow var(--transition-toggle);
     }
     .toggle-switch .slider::before {
-        --toggle-handle-surface: var(--toggle-handle-bg-off);
-        --toggle-handle-relief: inset 0 1px 1px color-mix(in srgb, var(--color-white) 50%, transparent), inset 0 -1px 1px color-mix(in srgb, var(--color-black) 22%, transparent);
         content: '';
         display: block;
         position: absolute;
@@ -69,32 +68,25 @@
         width: var(--toggle-handle-size);
         height: var(--toggle-handle-size);
         border-radius: var(--border-radius);
-        background: linear-gradient(180deg, color-mix(in srgb, var(--toggle-handle-surface) 80%, var(--color-white)), var(--toggle-handle-surface) 40%, color-mix(in srgb, var(--toggle-handle-surface) 72%, var(--color-black)));
+        background: var(--control-range-thumb-background);
         transition:
             transform var(--transition-toggle),
             background-color var(--transition-fast),
             box-shadow var(--transition-fast);
-        box-shadow:
-            var(--toggle-handle-relief),
-            0 1px 2px color-mix(in srgb, var(--color-black) 20%, transparent),
-            0 0 0 1px color-mix(in srgb, var(--color-black) 5%, transparent);
+        box-shadow: var(--control-range-thumb-shadow);
         transform: none;
         transform-origin: center;
     }
 
     .toggle-switch.toggle-switch--checked > .slider,
     .toggle-switch input:checked + .slider {
-        background: var(--toggle-track-lighting), var(--toggle-track-bg-on);
+        background: var(--toggle-track-weave), var(--toggle-track-lighting), var(--toggle-track-bg-on);
         border-color: var(--toggle-track-border-on);
+        box-shadow: var(--control-button-shadow);
     }
     .toggle-switch.toggle-switch--checked > .slider::before,
     .toggle-switch input:checked + .slider::before {
-        --toggle-handle-surface: var(--toggle-handle-bg-on);
         transform: translateX(calc(var(--toggle-handle-translate) * var(--dir-sign)));
-        box-shadow:
-            var(--toggle-handle-relief),
-            0 4px 6px color-mix(in srgb, var(--color-black) 18%, transparent),
-            0 0 0 1px color-mix(in srgb, var(--color-black) 4%, transparent);
     }
 
     .toggle-switch:is(:focus-visible, :has(> input[type='checkbox']:focus-visible)) > .slider {
@@ -134,13 +126,12 @@
 
     .toggle-switch:is([data-toggle-dragging], [data-toggle-drag-settling]) > input[type='checkbox'] + .slider {
         cursor: grabbing;
-        background: var(--toggle-track-lighting), color-mix(in srgb, var(--toggle-track-bg-on) calc(var(--toggle-drag-progress) * 100%), var(--toggle-track-bg-off));
+        background-color: color-mix(in srgb, var(--toggle-track-bg-on) calc(var(--toggle-drag-progress) * 100%), var(--toggle-track-bg-off));
         border-color: color-mix(in srgb, var(--toggle-track-border-on) calc(var(--toggle-drag-progress) * 100%), var(--toggle-track-border-off));
         transition: none;
     }
 
     .toggle-switch:is([data-toggle-dragging], [data-toggle-drag-settling]) > input[type='checkbox'] + .slider::before {
-        --toggle-handle-surface: color-mix(in srgb, var(--toggle-handle-bg-on) calc(var(--toggle-drag-progress) * 100%), var(--toggle-handle-bg-off));
         transform: translateX(calc(var(--toggle-drag-progress) * var(--toggle-handle-translate) * var(--dir-sign)));
         transition: none;
     }

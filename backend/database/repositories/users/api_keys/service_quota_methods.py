@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import DatabaseError
+from core.quotas.api_key_quota_windows import resolve_max_hourly_window_hours
 from core.timing.epoch import epoch_ms
 from database.core.flags import FEATURE_AUTH
 from database.repositories.users.api_key_quota_config import sync_set_quota_config
@@ -23,6 +24,9 @@ from database.repositories.users.api_keys.quota_error_propagation import (
     raise_database_cause_if_needed,
 )
 from database.repositories.users.api_keys.quota_reads import get_quota_config
+from database.repositories.users.notifications_value_validation import (
+    read_max_notifications_per_user,
+)
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -48,9 +52,7 @@ async def set_quota_config_method(
     reset_usage: bool = True,
 ) -> JSONDict:
     self.core.features.ensure_feature_enabled(FEATURE_AUTH)
-    max_hourly_window_hours = int(
-        self.config.get_int("API.OPENAI.KEY_QUOTAS.MAX_HOURLY_WINDOW_HOURS"),
-    )
+    max_hourly_window_hours = resolve_max_hourly_window_hours(self.config)
     try:
         return await self.core.writer.queue_write_operation(
             sync_set_quota_config,
@@ -104,6 +106,7 @@ async def reserve_quota_units_for_mode_method(
                 int(now_ts),
                 int(ttl_ms),
                 resolved_ip,
+                read_max_notifications_per_user(self.config),
             )
         return await self.core.writer.queue_write_operation(
             sync_reserve_quota_units_for_mode,
@@ -112,6 +115,7 @@ async def reserve_quota_units_for_mode_method(
             int(estimate_units),
             int(now_ts),
             int(ttl_ms),
+            read_max_notifications_per_user(self.config),
         )
     except DatabaseError as exception:
         raise_database_cause_if_needed(exception)

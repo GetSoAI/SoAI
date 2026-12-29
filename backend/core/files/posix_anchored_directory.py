@@ -10,6 +10,7 @@ import sys
 
 from core.errors.exceptions import StateError
 from core.files.commit_receipt import FileCleanupIncompleteError
+from core.files.file_identity import FileIdentity
 from core.files.managed_storage_traversal import close_file_descriptor_stack
 from core.files.secure_open_flags import secure_read_only_open_flags
 from core.files.workspace_descriptor import open_workspace_directory_fd
@@ -27,6 +28,10 @@ __all__ = ("PosixAnchoredDirectory", "open_posix_anchored_directory")
 class PosixAnchoredDirectory:
     def __init__(self, descriptor: int) -> None:
         self._descriptor = descriptor
+
+    @property
+    def descriptor(self) -> int:
+        return self._descriptor
 
     @property
     def identity(self) -> tuple[int, int]:
@@ -139,8 +144,41 @@ class PosixAnchoredDirectory:
                 names.append(entry.name)
         return tuple(sorted(names))
 
-    def remove_file(self, name: str) -> None:
-        os.unlink(require_direct_entry_name(name), dir_fd=self._descriptor)
+    def remove_file(self, name: str, *, expected_identity: FileIdentity | None = None) -> None:
+        if expected_identity is not None:
+            try:
+                self.require_file_identity(name, expected_identity)
+            except FileNotFoundError:
+                return
+            except (OSError, StateError) as exception:
+                raise FileCleanupIncompleteError(
+                    "Temporary file ownership changed; its replacement was retained.",
+                    details={"retained_names": [name]},
+                    cause=exception,
+                ) from exception
+        try:
+            os.unlink(require_direct_entry_name(name), dir_fd=self._descriptor)
+        except FileNotFoundError:
+            if expected_identity is None:
+                raise
+            return
+
+    def _stat_entry(self, name: str) -> os.stat_result:
+        return os.stat(
+            require_direct_entry_name(name), dir_fd=self._descriptor, follow_symlinks=False
+        )
+
+    def has_entry(self, name: str) -> bool:
+        try:
+            self._stat_entry(name)
+        except FileNotFoundError:
+            return False
+        return True
+
+    def require_file_identity(self, name: str, expected: FileIdentity) -> None:
+        current = FileIdentity.from_stat(self._stat_entry(name))
+        if not expected.matches_file_object(current):
+            raise StateError("Anchored file identity changed during publication or cleanup.")
 
     def remove_directory(
         self, name: str, *, expected_identity: tuple[int, int] | None = None
@@ -156,12 +194,22 @@ class PosixAnchoredDirectory:
         else:
             os.rmdir(require_direct_entry_name(name), dir_fd=self._descriptor)
 
-    def publish_directory(self, source: str, destination: str) -> None:
+    def publish_directory(
+        self,
+        source: str,
+        destination: str,
+        *,
+        destination_directory: PosixAnchoredDirectory | None = None,
+    ) -> None:
         rename_file_without_replacement(
             require_direct_entry_name(source),
             require_direct_entry_name(destination),
             source_dir_fd=self._descriptor,
-            destination_dir_fd=self._descriptor,
+            destination_dir_fd=(
+                self._descriptor
+                if destination_directory is None
+                else destination_directory.descriptor
+            ),
         )
 
     def flush(self) -> None:

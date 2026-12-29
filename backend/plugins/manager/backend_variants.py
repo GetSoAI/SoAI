@@ -7,7 +7,6 @@ from core.concurrency.cancellation_cleanup import cancellation_cleanup, uncancel
 from core.errors.exception_logging import log_handled_exception
 from core.errors.exceptions import StateError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
-from core.plugins.backend_variant_status import read_installed_backend_variant_id
 from core.plugins.backend_variants import (
     AUTO_BACKEND_VARIANT_ID,
     count_available_backend_variant_options,
@@ -23,24 +22,27 @@ from core.state.state_names import (
     PLUGIN_STATE_DELETING,
     PLUGIN_STATE_REMOVING_BACKEND,
 )
-from core.timing.constants import RESPONSIVE_TIMEOUT_SEC
+from core.timing.constants import INTERACTIVE_TIMEOUT_SEC
 from core.types.json import JSONDict, JSONValue
+from core.validation.strings import coerce_optional_trimmed_str
 from plugins.lifecycle_advisory_lock import plugin_lifecycle_advisory_lock
 from plugins.manager.backend_variant_compatibility import load_backend_variant_compatibility
 from plugins.manager.backend_variant_counts import persist_backend_variant_count
 from plugins.manager.backend_variant_option_loading import load_backend_variant_options
 from plugins.manager.load_serialization import serialized_plugin_load_scope
+from plugins.manager.windows_guest_staging import has_retained_guest
 from plugins.protocols_internal.runtime.internal_protocols import (
     PluginManagerRuntimeProtocol,
 )
+from plugins.protocols_internal.state.installed_backend_truth import VerifiedInstalledBackend
 
 __all__ = (
     "get_backend_variants",
+    "get_installed_backend_variant",
     "save_backend_variant_selection",
     "snapshot_backend_variant_selection",
 )
 
-INSTALLED_VARIANT_RESOLUTION_RESOLVED = "resolved"
 INSTALLED_VARIANT_RESOLUTION_NOT_INSTALLED = "not_installed"
 INSTALLED_VARIANT_RESOLUTION_UNAVAILABLE = "unavailable"
 INSTALLED_VARIANT_RESOLUTION_NOT_REQUESTED = "not_requested"
@@ -67,25 +69,60 @@ async def snapshot_backend_variant_selection(
     return require_known_backend_variant_id(variant_id, options)
 
 
+def _read_package_hash(plugin_record: JSONDict | None) -> str | None:
+    if plugin_record is None:
+        return None
+    return coerce_optional_trimmed_str(plugin_record.get("file_hash"))
+
+
+def _read_durable_state(plugin_record: JSONDict | None) -> str | None:
+    state_value = plugin_record.get("state") if plugin_record is not None else None
+    return state_value if isinstance(state_value, str) else None
+
+
 async def resolve_installed_backend_variant(
     manager: PluginManagerRuntimeProtocol,
     plugin_name: str,
-    durable_state: str | None = None,
+    plugin_record: JSONDict | None,
 ) -> JSONDict:
     unavailable: JSONDict = {
         "installed_variant_id": None,
         "installed_variant_resolution": INSTALLED_VARIANT_RESOLUTION_UNAVAILABLE,
     }
-    if durable_state in (
+    mutating_states = (
         PLUGIN_STATE_BACKEND_INSTALLING,
         PLUGIN_STATE_BACKEND_UPDATING,
         PLUGIN_STATE_REMOVING_BACKEND,
         PLUGIN_STATE_DELETING,
-    ):
+    )
+    durable_state = _read_durable_state(plugin_record)
+    if durable_state in mutating_states:
         return unavailable
+    truth = manager.state.catalog.installed_backends
+    package_hash = _read_package_hash(plugin_record)
+    reusable = durable_state in manager.policy.installed_states
+    verified = truth.read(plugin_name, package_hash) if reusable else None
+    if verified is not None:
+        return verified.to_resolution()
+    epoch = truth.capture_epoch(plugin_name)
     async with manager.dependencies.infrastructure.lifecycle.bounded_plugin_lock_scope(
-        plugin_name, timeout_seconds=RESPONSIVE_TIMEOUT_SEC
+        plugin_name, timeout_seconds=INTERACTIVE_TIMEOUT_SEC
     ) as admission:
+        if admission.acquired and truth.capture_epoch(plugin_name) != epoch:
+            plugin_record = await manager.dependencies.databases.plugins.get_plugin_by_name(
+                plugin_name
+            )
+            durable_state = _read_durable_state(plugin_record)
+            if durable_state in mutating_states:
+                return unavailable
+            package_hash = _read_package_hash(plugin_record)
+            reusable = durable_state in manager.policy.installed_states
+            epoch = truth.capture_epoch(plugin_name)
+        if truth.capture_epoch(plugin_name) != epoch:
+            return unavailable
+        verified = truth.read(plugin_name, package_hash) if reusable else None
+        if verified is not None:
+            return verified.to_resolution()
         if not admission.acquired:
             return unavailable
         instance = await manager.get_plugin_instance(plugin_name)
@@ -105,6 +142,9 @@ async def resolve_installed_backend_variant(
             except StateError:
                 return unavailable
         try:
+            verified = truth.read(plugin_name, package_hash) if reusable else None
+            if verified is not None:
+                return verified.to_resolution()
             try:
                 status_payload = await get_plugin_status_payload(
                     instance,
@@ -124,15 +164,26 @@ async def resolve_installed_backend_variant(
                     details={"plugin": plugin_name},
                 )
                 return unavailable
-            return {
-                "installed_variant_id": read_installed_backend_variant_id(status_payload),
-                "installed_variant_resolution": INSTALLED_VARIANT_RESOLUTION_RESOLVED,
-            }
+            discovered = VerifiedInstalledBackend.from_status(
+                status_payload, package_hash=package_hash or "", epoch=epoch
+            )
+            if truth.capture_epoch(plugin_name) != epoch:
+                return unavailable
+            if reusable and package_hash is not None and not truth.publish(plugin_name, discovered):
+                return unavailable
+            return discovered.to_resolution()
         finally:
             if release_after_discovery:
                 await uncancel_then_cleanup(
                     manager.release_discovery_plugin_instance(plugin_name),
                 )
+
+
+async def get_installed_backend_variant(
+    manager: PluginManagerRuntimeProtocol, plugin_name: str
+) -> JSONDict:
+    plugin_record = await manager.dependencies.databases.plugins.get_plugin_by_name(plugin_name)
+    return await resolve_installed_backend_variant(manager, plugin_name, plugin_record)
 
 
 async def get_backend_variants(
@@ -154,7 +205,7 @@ async def get_backend_variants(
         installed_variant_resolution = await resolve_installed_backend_variant(
             manager,
             plugin_name,
-            durable_state,
+            plugin_record,
         )
     else:
         installed_variant_resolution = {
@@ -169,6 +220,15 @@ async def get_backend_variants(
     }
     if durable_state is not None:
         await persist_backend_variant_count(manager, plugin_name, durable_state, options)
+    if (
+        durable_state == PLUGIN_STATE_BACKEND_NOT_INSTALLED
+        and (
+            result.get("installed_variant_resolution") == INSTALLED_VARIANT_RESOLUTION_NOT_INSTALLED
+            or result.get("backend_installed") is False
+        )
+        and await has_retained_guest(plugin_name)
+    ):
+        result["backend_cleanup_available"] = True
     return result
 
 
@@ -185,7 +245,7 @@ async def save_backend_variant_selection(
     installed_variant_resolution = await resolve_installed_backend_variant(
         manager,
         plugin_name,
-        durable_state,
+        plugin_record,
     )
     if durable_state is not None:
         await persist_backend_variant_count(manager, plugin_name, durable_state, options)

@@ -4,6 +4,8 @@
 @import url('./base.css') layer(pages);
 @import url('./layout.css') layer(pages);
 @import url('./toolbar.css') layer(pages);
+@import url('./style-studio.css') layer(pages);
+@import url('./wallpaper-upload-prompt.css') layer(pages);
 @import url('./panels.css') layer(pages);
 @import url('./mcp.css') layer(pages);
 @import url('./security.css') layer(pages);

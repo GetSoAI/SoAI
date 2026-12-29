@@ -33,7 +33,7 @@ const renderBackendModalFooterActions = (modalId: string) => {
         ${renderModalFooterActionButton({ text: i18n.t('common.retry'), id: modalUiId(modalId, 'retry-variants'), action: PLUGINS_ACTION_BACKEND_VARIANTS_RETRY, className: 'u-hidden', variant: 'neutral' })}
         ${renderModalFooterActionButton({ text: i18n.t('plugins.modal.installBackend.startInstall'), id: modalUiId(modalId, 'start-install'), action: PLUGINS_ACTION_BACKEND_INSTALL_START, className: 'u-hidden', variant: 'accent' })}
         ${renderModalFooterActionButton({ id: modalUiId(modalId, 'uninstall'), text: i18n.t('plugins.modal.manageBackend.uninstall'), action: PLUGINS_ACTION_BACKEND_UNINSTALL, variant: 'danger' })}
-        ${renderModalFooterActionButton({ id: modalUiId(modalId, 'check-update'), text: i18n.t('plugins.modal.manageBackend.checkUpdates'), action: PLUGINS_ACTION_BACKEND_UPDATE_CHECK, variant: 'neutral' })}
+        ${renderModalFooterActionButton({ id: modalUiId(modalId, 'check-update'), text: i18n.t('plugins.modal.manageBackend.checkUpdates'), action: PLUGINS_ACTION_BACKEND_UPDATE_CHECK, variant: 'neutral', attributes: { 'data-busy-spinner': 'overlay' } })}
     `;
 };
 

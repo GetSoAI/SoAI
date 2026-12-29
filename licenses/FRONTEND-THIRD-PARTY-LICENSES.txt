@@ -1,5 +1,5 @@
 SoAI Frontend Third-Party Licenses
-Generated: 2026-11-01T12:21:51.401Z
+Generated: 2026-12-22T21:27:30.315Z
 
 This file contains third-party license texts for npm packages used by the shipped frontend bundle.
 
@@ -2803,7 +2803,7 @@ THIS SOFTWARE.
 ----- END frontend/node_modules/delaunator/LICENSE -----
 
 ================================================================
-Package: dompurify@3.4.17
+Package: dompurify@3.5.1
 Path: frontend/node_modules/dompurify
 ----------------------------------------------------------------
 License-File: frontend/node_modules/dompurify/LICENSE
@@ -3392,7 +3392,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 ----- END frontend/node_modules/dompurify/LICENSE-MPL -----
 
 ================================================================
-Package: es-toolkit@1.51.0
+Package: es-toolkit@1.54.0
 Path: frontend/node_modules/es-toolkit
 ----------------------------------------------------------------
 License-File: frontend/node_modules/es-toolkit/LICENSE

@@ -22,6 +22,8 @@ const mergeStreamMutation = (current: StreamMutation | null, next: StreamMutatio
     if (current === null || current.type === 'replay') {
         return next;
     }
+    if (next.type === 'token-rate') return current;
+    if (current.type === 'token-rate') return next;
     if (next.type === 'terminal') {
         return next;
     }
@@ -92,6 +94,10 @@ class ChatStreamNotificationQueue {
             return;
         }
         flushPendingNotifications(this.#pendingMutationByConversationId, this.#sessions, this.#listeners);
+    }
+
+    activate(): void {
+        this.#disposed = false;
     }
 
     dispose(): void {

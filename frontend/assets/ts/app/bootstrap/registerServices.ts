@@ -1,6 +1,10 @@
 /* SoAI - Application service construction and registration [frontend/assets/ts/app/bootstrap/registerServices.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { initializeDesktopDelivery } from '@core/notifications/desktopDelivery.ts';
+import { bindNotificationCenterWebSocketToasts } from '@features/notifications/notificationCenterWebSocketToasts.ts';
+import { ScreenWakeLock } from '@core/environment/screenWakeLock.ts';
+import { observeActiveWork } from '@app/bootstrap/stages/activeWork.ts';
 import { createBootstrapDisplayServices } from '@app/bootstrap/serviceconstruction/display.ts';
 import visualizationWorkerUrl from '@app/entrypoints/visualization/visualizationWorker.ts?worker&url';
 import { registerCoreBootstrapServices } from '@app/bootstrap/serviceconstruction/coreRegistrations.ts';
@@ -22,8 +26,10 @@ import { dom } from '@core/dom/dom.ts';
 import { loadingState } from '@core/loadingState.ts';
 import { ErrorBoundary } from '@core/ErrorBoundary.ts';
 import { errorHandler } from '@core/errorHandler.ts';
-import { setApiNotificationBridge } from '@core/api/notificationBridge.ts';
+import { getAbortControllerCtor } from '@core/environment/public.ts';
+import { resetApiNotificationBridge, setApiNotificationBridge } from '@core/api/notificationBridge.ts';
 import type { APIErrorMetadataValue } from '@core/apiError.ts';
+import { bindExternalLinks } from '@core/ui/modals/dialogs/externalLinkNavigation.ts';
 import { createModalPresenterService } from '@core/modals/modalPresenter.ts';
 import { OperationErrorNotifier, notifyHandledOperationError } from '@core/operationErrorNotifier.ts';
 import { PageOutlet } from '@core/pageoutlet/public.ts';
@@ -41,6 +47,9 @@ import { createSecretInputToggleService } from '@core/ui/secretInput.ts';
 import { createSearchFieldActionService } from '@core/ui/searchField.ts';
 import { createDisabledInteractionService } from '@core/ui/controls/disabledInteraction.ts';
 import { createPointerFocusService } from '@core/ui/controls/pointerFocus.ts';
+import { bindRangeThumbDrag } from '@core/ui/controls/rangeThumbDrag.ts';
+import { bindPressMotion } from '@core/animations/pressMotion.ts';
+import { createSegmentedControlDragRuntime } from '@core/ui/controls/segmentedcontrol/dragRuntime.ts';
 import { createToggleSwitchDragRuntime } from '@core/ui/controls/toggleswitch/dragRuntime.ts';
 import { createTabsOverflowRuntime } from '@core/ui/controls/tabs/overflowRuntime.ts';
 import { createTooltipService } from '@core/ui/tooltips/public.ts';
@@ -52,8 +61,10 @@ import { ClientDataHub } from '@core/data/ClientDataHub.ts';
 import { COLLECTION_CHANNEL_CATALOG } from '@core/data/clientdatahub/channelCatalog.ts';
 import { createCatalogStore } from '@features/catalog/state.ts';
 import { createSpeechSetupService } from '@core/speechsetup/catalog.ts';
+import type { CleanupStack } from '@core/lifecycle/cleanupStack.ts';
+import { runCleanup } from '@core/lifecycle/cleanup.ts';
 
-export function registerAllServices(languageService: LanguageService): void {
+export function registerAllServices(languageService: LanguageService, bootstrapResources: Pick<CleanupStack, 'add'>): void {
     initializeSoundEffectsUnlock();
 
     const foundation = createBootstrapFoundationServices();
@@ -69,6 +80,12 @@ export function registerAllServices(languageService: LanguageService): void {
 
     registerService('core.maintenanceCoordinator', foundation.maintenanceCoordinator);
     registerService('core.branding', foundation.branding);
+    bootstrapResources.add(() =>
+        runCleanup(
+            () => foundation.branding.dispose(),
+            (error) => errorHandler.warn('Bootstrap', 'Logo resource disposal failed', error)
+        )
+    );
     const tooltipService = createTooltipService();
     registerService('core.tooltipService', tooltipService);
     const secretInputToggleService = createSecretInputToggleService({ documentRef: dom.getDocument() });
@@ -84,21 +101,33 @@ export function registerAllServices(languageService: LanguageService): void {
         initialized: true
     });
     const disabledInteractionService = createDisabledInteractionService(dom.getDocument());
+    bootstrapResources.add(() => disabledInteractionService.destroy());
     disabledInteractionService.initialize();
     registerService('core.disabledInteraction', disabledInteractionService, {
         moduleId: 'core.disabledInteraction',
         initialized: true
     });
     const pointerFocusService = createPointerFocusService(dom.getDocument());
+    bootstrapResources.add(() => pointerFocusService.destroy());
     pointerFocusService.initialize();
     registerService('core.pointerFocus', pointerFocusService, {
         moduleId: 'core.pointerFocus',
         initialized: true
     });
+    bootstrapResources.add(bindRangeThumbDrag(dom.getDocument()));
+    bootstrapResources.add(bindPressMotion(dom.getDocument()));
     const toggleSwitchDragService = createToggleSwitchDragRuntime(dom.getDocument());
+    bootstrapResources.add(() => toggleSwitchDragService.destroy());
     toggleSwitchDragService.initialize();
     registerService('core.toggleSwitchDrag', toggleSwitchDragService, {
         moduleId: 'core.toggleSwitchDrag',
+        initialized: true
+    });
+    const segmentedControlDragService = createSegmentedControlDragRuntime(dom.getDocument());
+    bootstrapResources.add(() => segmentedControlDragService.destroy());
+    segmentedControlDragService.initialize();
+    registerService('core.segmentedControlDrag', segmentedControlDragService, {
+        moduleId: 'core.segmentedControlDrag',
         initialized: true
     });
     const presenceMotionService = createPresenceRuntime(dom.getDocument());
@@ -107,7 +136,9 @@ export function registerAllServices(languageService: LanguageService): void {
         moduleId: 'core.presenceMotion',
         initialized: true
     });
+    bootstrapResources.add(() => presenceMotionService.dispose());
     const tabsOverflowService = createTabsOverflowRuntime(dom.getDocument());
+    bootstrapResources.add(() => tabsOverflowService.dispose());
     tabsOverflowService.initialize();
     registerService('core.tabsOverflow', tabsOverflowService, {
         moduleId: 'core.tabsOverflow',
@@ -119,8 +150,13 @@ export function registerAllServices(languageService: LanguageService): void {
         notifyHandledOperationError: (error: APIErrorMetadataValue) => notifyHandledOperationError(error)
     });
 
+    bootstrapResources.add(() => resetApiNotificationBridge());
+
     const authManager = new AuthManager();
+    const storageBootstrap = new (getAbortControllerCtor())();
+    bootstrapResources.add(() => storageBootstrap.abort());
     const storage = createStorageService({
+        bootstrapSignal: storageBootstrap.signal,
         readAuthEpoch: () => authManager.authEpoch,
         apiClient: createStorageApiService(foundation.apiClient),
         stateManager: createStorageStateService(foundation.stateManager)
@@ -145,23 +181,17 @@ export function registerAllServices(languageService: LanguageService): void {
         auth: createStreamAuthService(authManager),
         connectionState
     });
+    bootstrapResources.add(() => streamManager.dispose());
     const clientDataHub = new ClientDataHub({
         definitions: COLLECTION_CHANNEL_CATALOG,
         subscribeResourceState: (resource, listener) => streamManager.subscriptions.subscribeResourceState(resource, listener),
         ensureResourceReady: async (resource) => streamManager.resources.ensureResourceStarted(resource),
         refreshResource: async (resource) => streamManager.resources.refresh(resource, { allowDiscovery: true, throwOnError: true })
     });
+    bootstrapResources.add(() => clientDataHub.dispose());
     const catalogStore = createCatalogStore(clientDataHub, streamManager.tasks);
     const speechSetup = createSpeechSetupService(clientDataHub, catalogStore);
     registerService('core.speechSetup', speechSetup, { initialized: true });
-    configureAuthenticatedSessionPresentation({
-        resources: streamManager.resources,
-        catalog: catalogStore,
-        updateBackendBadge: (available) => displayServices.sidebarComponent.setPluginBackendUpdateAvailable(available),
-        notifyOffline: (message) => {
-            showNotification(message, 'error', 6000);
-        }
-    });
     const dashboardIntroDriverPresence = createDashboardIntroDriverPresenceState();
     const dashboardIntroProduct = requireFrontendEditionComposition().createDashboardIntro(foundation.apiClient.os, soaiOsCapabilities);
     const dashboardIntroFirstRunRegistration = createDashboardIntroFirstRunRegistration({
@@ -169,7 +199,7 @@ export function registerAllServices(languageService: LanguageService): void {
         product: dashboardIntroProduct
     });
     const modalDefinitions = getAppModalDefinitions({ storage, apiClient: foundation.apiClient, dashboardIntroDriverPresence, dashboardIntroProduct, streamManager: streamManager.resources });
-    const modalPresenter = createModalPresenterService({ storage: createModalStorageService(storage), definitions: modalDefinitions });
+    const modalPresenter = createModalPresenterService({ storage: createModalStorageService(storage), definitions: modalDefinitions, bindSession: bindExternalLinks });
     const pagePanes = new PagePaneService();
     const router = new Router({
         pagePanes,
@@ -179,7 +209,6 @@ export function registerAllServices(languageService: LanguageService): void {
         api: foundation.apiClient,
         streamManager: streamManager.resources,
         state: createRouterStateService(foundation.stateManager),
-        cleanupManager: foundation.cleanupManager,
         ResourceTracker,
         errorHandler,
         PageOutlet,
@@ -190,6 +219,12 @@ export function registerAllServices(languageService: LanguageService): void {
         pageRegistry: foundation.pageRegistry,
         getSidebarService: () => displayServices.sidebarComponent
     });
+    bootstrapResources.add(() =>
+        runCleanup(
+            () => router.resources.cleanup({ requireComplete: true }),
+            (error) => errorHandler.warn('Bootstrap', 'Router resource cleanup failed during rollback', error)
+        )
+    );
     pagePanes.persistence.configure({
         storage: storage.optionalRecords,
         readIdentity: () => {
@@ -201,6 +236,12 @@ export function registerAllServices(languageService: LanguageService): void {
     });
     const operationErrorNotifier = new OperationErrorNotifier(streamManager.tasks);
     const pagePaneControls = createBootstrapPagePaneControls({ workspace: pagePanes, router, auth: authManager, presenter: modalPresenter });
+    bootstrapResources.add(() =>
+        runCleanup(
+            () => pagePaneControls.dispose(),
+            (error) => errorHandler.warn('Bootstrap', 'Pane control cleanup failed during rollback', error)
+        )
+    );
     const firstRunModals = createFirstRunModalsService({
         modalPresenter,
         storage,
@@ -238,6 +279,21 @@ export function registerAllServices(languageService: LanguageService): void {
         sidebarComponent: displayServices.sidebarComponent,
         overlay: displayServices.overlay,
         countdownOverlay: displayServices.countdownOverlay
+    });
+    const screenWakeLock = new ScreenWakeLock();
+    configureAuthenticatedSessionPresentation({
+        initializeBrowserPreferences: storage.browserPreferences.initialize,
+        observeWork: (signal) => {
+            observeActiveWork(signal, storage, streamManager.tasks, interactiveFeatures.chatStreamService, screenWakeLock);
+            initializeDesktopDelivery(signal, storage, streamManager.tasks);
+            signal.addEventListener('abort', bindNotificationCenterWebSocketToasts('session'), { once: true });
+        },
+        resources: streamManager.resources,
+        catalog: catalogStore,
+        updateBackendBadge: (available) => displayServices.sidebarComponent.setPluginBackendUpdateAvailable(available),
+        notifyOffline: (message) => {
+            showNotification(message, 'error', 6000);
+        }
     });
     registerFeatureBootstrapServices({
         basePageDependencies: {

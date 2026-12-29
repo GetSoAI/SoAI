@@ -1,6 +1,8 @@
 /* SoAI - Chat feature stream message rendering contracts [frontend/assets/ts/features/chat/stream/streamMessageRenderingContracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { StreamingMarkdownPresentationOptions } from '@core/richtextrenderer/streamingMarkdownPresentation.ts';
+import type { TimelineImageRenderer } from '@features/chat/message/messageTimelineRenderItems.ts';
 import type { ChatMessage } from '@features/chat/ChatTypes.ts';
 import type { ChatPostRenderCommit, ChatPostRenderRequestType } from '@features/chat/message/types.ts';
 import type { MessageSegment } from '@features/chat/message/messageSegments.ts';
@@ -11,15 +13,16 @@ import type { RunningActivitySummary } from '@features/chat/toolactivity/running
 
 export interface StreamMessageManager {
     resolveMessageContentSegments(message: ChatMessage | null | undefined): MessageSegment[];
-    renderAssistantActivityWidgets(segments: readonly MessageSegment[], visibility: 'active' | 'settled'): string;
+    renderGeneratedImageWidget: TimelineImageRenderer;
     renderSegments(segments: MessageSegment[], options?: MessageRenderOptions): string;
     renderActiveStreamMessageTextContent(message: ChatMessage): RenderedMessageTextContent;
     renderMarkdownContent(content: string, options?: { sortableTables?: boolean }): string;
-    renderStreamingMarkdownContent(content: string): string;
+    renderStreamingMarkdownContent(content: string, options?: StreamingMarkdownPresentationOptions): string;
     getWorkerRenderEpoch(): number;
     resolveRunningActivitySummary(message: ChatMessage, nowMs: number): RunningActivitySummary;
     getLoadingActivityCollapsedState(message: ChatMessage): boolean | null;
     isShowActivitiesEnabled(): boolean;
+    isActivityGroupingEnabled(): boolean;
     postRender(container: Element | null): void;
     postRenderRequest(container: Element | null, type: ChatPostRenderRequestType, onCommitted?: ChatPostRenderCommit): void;
 }

@@ -7,6 +7,7 @@ import type { ChatMessage } from '@features/chat/ChatTypes.ts';
 import type { ParsedRunningActivitySnapshot } from '@features/chat/storage/messageWindowPersistence.ts';
 import type { ConversationRunningActivitySnapshot, MessageCursor, RunningActivityTargetSnapshot } from '@features/chat/storage/storageModels.ts';
 import { resolveRunningActivitySummary, type RunningActivityTarget } from '@features/chat/toolactivity/runningActivitySummary.ts';
+import { newerRunningActivityTarget } from '@features/chat/toolactivity/runningActivitySummaryCounting.ts';
 
 const isNonNegativeInteger = (value: number | string | null | undefined): value is number => {
     return typeof value === 'number' && Number.isFinite(value) && Number.isInteger(value) && value >= 0;
@@ -46,13 +47,6 @@ const resolveSnapshotTarget = (message: ChatMessage, target: RunningActivityTarg
     };
 };
 
-const newerSnapshotTarget = (current: RunningActivityTargetSnapshot | null, candidate: RunningActivityTargetSnapshot): RunningActivityTargetSnapshot => {
-    if (current === null || candidate.startedAtMs >= current.startedAtMs) {
-        return candidate;
-    }
-    return current;
-};
-
 const computeRunningActivitySnapshot = (parsed: ParsedRunningActivitySnapshot, nowMs: number = serverEpochMs()): ConversationRunningActivitySnapshot => {
     let activityCount = 0;
     let backgroundActivityCount = 0;
@@ -72,13 +66,13 @@ const computeRunningActivitySnapshot = (parsed: ParsedRunningActivitySnapshot, n
         if (summary.target !== null) {
             const streamTarget = resolveSnapshotTarget(candidate, summary.target);
             if (streamTarget !== null) {
-                target = newerSnapshotTarget(target, streamTarget);
+                target = newerRunningActivityTarget(target, streamTarget);
             }
         }
         if (summary.backgroundTarget !== null) {
             const activeBackgroundTarget = resolveSnapshotTarget(candidate, summary.backgroundTarget);
             if (activeBackgroundTarget !== null) {
-                backgroundTarget = newerSnapshotTarget(backgroundTarget, activeBackgroundTarget);
+                backgroundTarget = newerRunningActivityTarget(backgroundTarget, activeBackgroundTarget);
             }
         }
     }

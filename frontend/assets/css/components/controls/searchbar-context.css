@@ -5,7 +5,7 @@
     .ui-collection-search-row {
         display: flex;
         flex-wrap: wrap;
-        gap: var(--space-2);
+        gap: var(--control-action-gap);
         align-items: stretch;
     }
 
@@ -22,12 +22,5 @@
         --searchbar-backdrop: var(--glass-blur-base);
         --searchbar-padding-inline: var(--space-25);
         margin-bottom: 0;
-    }
-
-    .collection-actions .searchbar-container {
-        order: -1;
-        width: 66.6667%;
-        max-width: 66.6667%;
-        flex: 0 0 66.6667%;
     }
 }

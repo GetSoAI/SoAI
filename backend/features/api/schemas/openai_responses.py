@@ -16,6 +16,8 @@ from pydantic import (
 
 from core.errors.exceptions import ValidationError
 from core.meta.soai_v1 import SoAIV1StrictModel
+from core.openai.function_tool_schemas import validate_function_tool_schemas
+from core.openai.structured_output import validate_structured_output_schema
 from core.types.json import JSONValue
 from features.api.schemas.json_fields import PydanticJSONValue
 from features.api.schemas.openai_base import StreamOptions
@@ -77,6 +79,23 @@ class ResponsesRequest(SoAIV1StrictModel):
     safety_identifier: StrictStr | None = None
     service_tier: StrictStr | None = None
     user: StrictStr | None = None
+
+    @field_validator("tools")
+    @classmethod
+    def validate_tool_argument_schemas(
+        cls, value: list[dict[str, PydanticJSONValue]] | None
+    ) -> list[dict[str, PydanticJSONValue]] | None:
+        validate_function_tool_schemas(value, request_format="responses")
+        return value
+
+    @field_validator("text")
+    @classmethod
+    def validate_text_format(
+        cls, value: dict[str, PydanticJSONValue] | None
+    ) -> dict[str, PydanticJSONValue] | None:
+        if value is not None:
+            validate_structured_output_schema(value.get("format"), request_format="responses")
+        return value
 
     @field_validator("temperature", "top_p", mode="before")
     @classmethod

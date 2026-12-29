@@ -16,8 +16,9 @@ from core.network.dns_cache import DnsResolutionCache
 from core.network.hosts import normalize_host
 from core.network.ip import is_local_network_ip
 from core.network.policy import (
-    enforce_url_local_only_policy,
-    enforce_url_network_policy,
+    resolve_url_local_only_policy_addresses,
+    resolve_url_network_policy_addresses,
+    select_primary_address,
 )
 from core.network.urls import build_host_port_url, is_local_url, redact_url_for_logging
 from core.runtime.protocols import RuntimeFlagsViewProtocol
@@ -33,6 +34,10 @@ __all__ = (
     "is_loopback_host",
     "is_offline_mode_enabled",
     "require_online_mode",
+    "require_runtime_http_pin",
+    "resolve_local_only_url_addresses",
+    "resolve_outbound_http_request_addresses",
+    "resolve_runtime_url_addresses",
     "validate_local_only_url",
     "validate_runtime_host_port",
     "validate_runtime_url",
@@ -52,7 +57,9 @@ OPERATION_PLUGIN_SDK_RUNTIME_VALIDATE_LOCAL_ONLY_URL_LOCAL_ONLY_POLICY_FAILED = 
 _LOOPBACK_HOSTNAMES = ("localhost", "127.0.0.1", "::1")
 
 
-class OfflineModeError(FeatureDisabledError): ...
+class OfflineModeError(FeatureDisabledError):
+    code: str | int = "offline_mode"
+    public_message: str | None = "The operation is unavailable while offline mode is active."
 
 
 def _offline_mode_message(
@@ -116,6 +123,21 @@ def require_online_mode(flags: RuntimeFlagsViewProtocol, *, source: str) -> None
         raise OfflineModeError(_offline_mode_message(source=source))
 
 
+def require_runtime_http_pin(
+    flags: RuntimeFlagsViewProtocol, addresses: tuple[str, ...], *, url: str, source: str
+) -> None:
+    if not is_offline_mode_enabled(flags):
+        return
+    message = _offline_mode_message(source=source, url=url)
+    for pinned_ip in addresses:
+        try:
+            address = ipaddress.ip_address(pinned_ip)
+        except ValueError as exception:
+            raise OfflineModeError(message) from exception
+        if not is_local_network_ip(address):
+            raise OfflineModeError(message)
+
+
 async def guard_outbound_http_request(
     flags: RuntimeFlagsViewProtocol,
     request: httpx2.Request,
@@ -123,6 +145,20 @@ async def guard_outbound_http_request(
     source: str = "http_client",
     dns_cache: DnsResolutionCache | None = None,
 ) -> str | None:
+    return select_primary_address(
+        await resolve_outbound_http_request_addresses(
+            flags, request, source=source, dns_cache=dns_cache
+        )
+    )
+
+
+async def resolve_outbound_http_request_addresses(
+    flags: RuntimeFlagsViewProtocol,
+    request: httpx2.Request,
+    *,
+    source: str = "http_client",
+    dns_cache: DnsResolutionCache | None = None,
+) -> tuple[str, ...]:
     logger = get_logger(LOGGER_NAME)
     url_text = ""
     try:
@@ -142,7 +178,7 @@ async def guard_outbound_http_request(
                 _offline_mode_message(source=source, details="missing request URL"),
             )
         try:
-            return await enforce_url_local_only_policy(
+            return await resolve_url_local_only_policy_addresses(
                 url_text,
                 dns_timeout_sec=get_dns_validation_timeout_sec(flags),
                 source=source,
@@ -160,14 +196,19 @@ async def guard_outbound_http_request(
                 _offline_mode_message(source=source, url=url_text),
             ) from exception
     if is_block_private_network_egress_enabled(flags) and url_text:
-        return await enforce_url_network_policy(
+        addresses = await resolve_url_network_policy_addresses(
             url_text,
             block_private_networks=True,
             dns_timeout_sec=get_dns_validation_timeout_sec(flags),
             source=source,
             dns_cache=dns_cache,
         )
-    return None
+        if is_offline_mode_enabled(flags):
+            return await resolve_local_only_url_addresses(
+                flags, url_text, source=source, dns_cache=dns_cache
+            )
+        return addresses
+    return ()
 
 
 async def validate_local_only_url(
@@ -177,10 +218,22 @@ async def validate_local_only_url(
     source: str,
     dns_cache: DnsResolutionCache | None = None,
 ) -> str | None:
+    return select_primary_address(
+        await resolve_local_only_url_addresses(flags, url, source=source, dns_cache=dns_cache)
+    )
+
+
+async def resolve_local_only_url_addresses(
+    flags: RuntimeFlagsViewProtocol,
+    url: str,
+    *,
+    source: str,
+    dns_cache: DnsResolutionCache | None = None,
+) -> tuple[str, ...]:
     if not is_offline_mode_enabled(flags):
-        return None
+        return ()
     try:
-        return await enforce_url_local_only_policy(
+        return await resolve_url_local_only_policy_addresses(
             url,
             dns_timeout_sec=get_dns_validation_timeout_sec(flags),
             source=source,
@@ -206,8 +259,27 @@ async def validate_runtime_url(
     dns_cache: DnsResolutionCache | None = None,
     block_private_networks: bool | None = None,
 ) -> str | None:
+    return select_primary_address(
+        await resolve_runtime_url_addresses(
+            flags,
+            url,
+            source=source,
+            dns_cache=dns_cache,
+            block_private_networks=block_private_networks,
+        )
+    )
+
+
+async def resolve_runtime_url_addresses(
+    flags: RuntimeFlagsViewProtocol,
+    url: str,
+    *,
+    source: str,
+    dns_cache: DnsResolutionCache | None = None,
+    block_private_networks: bool | None = None,
+) -> tuple[str, ...]:
     if is_offline_mode_enabled(flags):
-        return await validate_local_only_url(
+        return await resolve_local_only_url_addresses(
             flags,
             url,
             source=source,
@@ -219,8 +291,8 @@ async def validate_runtime_url(
         else bool(block_private_networks)
     )
     if not should_block_private_networks:
-        return None
-    return await enforce_url_network_policy(
+        return ()
+    return await resolve_url_network_policy_addresses(
         url,
         block_private_networks=True,
         dns_timeout_sec=get_dns_validation_timeout_sec(flags),

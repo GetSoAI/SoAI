@@ -5,13 +5,13 @@ import type { CollectionResourceOwners } from '@core/collectionpage/ownership.ts
 import { setupStandardFiltersAction, setupStandardSearchAction } from '@core/collectionpage/actions.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { bindActionHandlers, bindDelegatedHandlers } from '@core/routing/pages/collections/actions.ts';
-import { getMetricBadgeType, handleMetricBadgeNavigation, isMetricBadgeClick } from '@core/routing/pages/collections/resource/events.ts';
+import { getMetricBadgeType, handleMetricBadgeNavigation } from '@core/routing/pages/collections/resource/events.ts';
 import { DEFAULT_GRID_WAIT_TIMEOUT_MS, DEFAULT_LOADING_WAIT_TIMEOUT_MS } from '@core/routing/pages/collections/resource/constants.ts';
 import { getEmptyStateElement, getFilterBindings, getGridElement, getLoadingTargetElement, resolveEmptyStateId, resolveGridId } from '@core/routing/pages/collections/resource/dom.ts';
-import { createCollectionLayoutState, resolveCollectionConfig, resolveCollectionLayout, resolveWaitBudget, waitForLayoutElement } from '@core/routing/pages/collections/resource/state.ts';
+import { createCollectionLayoutState, resolveCollectionLayout, resolveWaitBudget, waitForLayoutElement } from '@core/routing/pages/collections/resource/state.ts';
 import { withLoading } from '@core/routing/pages/collections/resource/actions.ts';
 import type { ActionHandlerConfig, DelegatedHandlerConfig, ManagerConfig, RawCollectionLayout, ResolvedCollectionLayout } from '@core/routing/pages/collections/types.ts';
-import type { CollectionConfig, CollectionLayoutState, HostInterface, LayoutElements, ModelInterface, RouterInterface, WaitOptions, WithLoadingOptions } from '@core/routing/pages/collections/resource/types.ts';
+import type { CollectionLayoutState, HostInterface, LayoutElements, ModelInterface, RouterInterface, WaitOptions, WithLoadingOptions } from '@core/routing/pages/collections/resource/types.ts';
 import type { PageDom } from '@core/routing/pages/basepagecore/PageDom.ts';
 import type { PageResources } from '@core/routing/pages/basepagecore/PageResources.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
@@ -73,10 +73,6 @@ class CollectionLayoutRuntime {
             headerConfig: layout.header,
             content: layout.content
         });
-    }
-
-    getCollectionConfig(): CollectionConfig | null {
-        return resolveCollectionConfig(this.#dependencies.host);
     }
 
     getGridId(): string | null {
@@ -188,10 +184,6 @@ class CollectionLayoutRuntime {
 
     getMetricBadgeType(element: Element | null): string | null {
         return getMetricBadgeType(element);
-    }
-
-    isMetricBadgeClick(element: Element | null, targetType: string): boolean {
-        return isMetricBadgeClick(element, targetType);
     }
 
     handleMetricBadgeNavigation(element: Element | null, model: ModelInterface, router: RouterInterface | null): boolean {

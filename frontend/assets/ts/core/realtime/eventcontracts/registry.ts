@@ -1,8 +1,9 @@
 /* SoAI - Frontend canonical WebSocket event contract registry [frontend/assets/ts/core/realtime/eventcontracts/registry.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { CHAT_LIBRARY_EVENT_CONTRACTS } from '@core/realtime/eventcontracts/chatLibraryContracts.ts';
+import { LIBRARY_EVENT_CONTRACTS } from '@core/realtime/eventcontracts/libraryContracts.ts';
 import { SKILL_EVENT_CONTRACTS } from '@core/realtime/eventcontracts/skillContracts.ts';
+import { STUDIO_CREATION_EVENT_CONTRACTS } from '@core/realtime/eventcontracts/studioCreationContracts.ts';
 import { AGENT_EVENT_CONTRACTS } from '@core/realtime/eventcontracts/agentContracts.ts';
 import { ATTACHMENT_EVENT_CONTRACTS } from '@core/realtime/eventcontracts/attachmentContracts.ts';
 import { AUTOMATION_EVENT_CONTRACTS } from '@core/realtime/eventcontracts/automationContracts.ts';
@@ -22,8 +23,9 @@ import { TOOL_LIVE_EVENT_CONTRACTS } from '@core/realtime/eventcontracts/toolLiv
 import { FILE_SYSTEM_EVENT_CONTRACTS } from '@core/realtime/eventcontracts/fileSystemContracts.ts';
 
 const WEBSOCKET_EVENT_CONTRACTS = Object.freeze({
-    chatLibraries: CHAT_LIBRARY_EVENT_CONTRACTS,
+    libraries: LIBRARY_EVENT_CONTRACTS,
     skills: SKILL_EVENT_CONTRACTS,
+    studio: STUDIO_CREATION_EVENT_CONTRACTS,
     agent: AGENT_EVENT_CONTRACTS,
     automation: AUTOMATION_EVENT_CONTRACTS,
     chat: CHAT_CONTROL_EVENT_CONTRACTS,
@@ -45,8 +47,12 @@ const WEBSOCKET_EVENT_CONTRACTS = Object.freeze({
 
 const listWebSocketEventContracts = () =>
     Object.freeze([
-        WEBSOCKET_EVENT_CONTRACTS.chatLibraries.memoryChanged,
-        WEBSOCKET_EVENT_CONTRACTS.chatLibraries.presetsChanged,
+        WEBSOCKET_EVENT_CONTRACTS.libraries.peopleChanged,
+        WEBSOCKET_EVENT_CONTRACTS.libraries.directoryChanged,
+        WEBSOCKET_EVENT_CONTRACTS.libraries.memoryChanged,
+        WEBSOCKET_EVENT_CONTRACTS.libraries.chatPresetsChanged,
+        WEBSOCKET_EVENT_CONTRACTS.libraries.studioPresetsChanged,
+        WEBSOCKET_EVENT_CONTRACTS.studio.creationsChanged,
         WEBSOCKET_EVENT_CONTRACTS.skills.libraryChanged,
         WEBSOCKET_EVENT_CONTRACTS.skills.selectionChanged,
         WEBSOCKET_EVENT_CONTRACTS.agent.turnStarted,
@@ -92,6 +98,7 @@ const listWebSocketEventContracts = () =>
         WEBSOCKET_EVENT_CONTRACTS.historyReset.hardware,
         WEBSOCKET_EVENT_CONTRACTS.lifecycle.connected,
         WEBSOCKET_EVENT_CONTRACTS.lifecycle.disconnected,
+        WEBSOCKET_EVENT_CONTRACTS.lifecycle.userWorkspaceChanged,
         WEBSOCKET_EVENT_CONTRACTS.licensing.statusChanged,
         WEBSOCKET_EVENT_CONTRACTS.terminal.connected,
         WEBSOCKET_EVENT_CONTRACTS.terminal.output,
@@ -109,7 +116,9 @@ const listWebSocketEventContracts = () =>
         WEBSOCKET_EVENT_CONTRACTS.mcp.serverConnected,
         WEBSOCKET_EVENT_CONTRACTS.mcp.serverDisconnected,
         WEBSOCKET_EVENT_CONTRACTS.mcp.toolInvoked,
+        WEBSOCKET_EVENT_CONTRACTS.model.initialSetupCompleted,
         WEBSOCKET_EVENT_CONTRACTS.model.databaseChanged,
+        WEBSOCKET_EVENT_CONTRACTS.model.discoveryChanged,
         WEBSOCKET_EVENT_CONTRACTS.model.parametersChanged,
         WEBSOCKET_EVENT_CONTRACTS.fileSystem.changed,
         WEBSOCKET_EVENT_CONTRACTS.notification.created,
@@ -117,6 +126,7 @@ const listWebSocketEventContracts = () =>
         WEBSOCKET_EVENT_CONTRACTS.notification.deleted,
         WEBSOCKET_EVENT_CONTRACTS.provider.statusUpdated,
         WEBSOCKET_EVENT_CONTRACTS.task.created,
+        WEBSOCKET_EVENT_CONTRACTS.task.progress,
         WEBSOCKET_EVENT_CONTRACTS.task.complete,
         WEBSOCKET_EVENT_CONTRACTS.toolLive.updated
     ]);

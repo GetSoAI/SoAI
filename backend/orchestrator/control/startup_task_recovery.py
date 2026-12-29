@@ -15,16 +15,19 @@ from core.runtime.service_termination_evidence import (
     resolve_previous_service_termination,
 )
 from core.tasks.task import Task
+from core.timing.epoch import epoch_ms
 from orchestrator.control.task_recovery_actions import (
     durably_requeue_and_refresh_task,
     recover_cancelled_task_without_context,
     recover_failed_task_without_context,
+    recover_interrupted_studio_output,
 )
 from orchestrator.control.task_recovery_dependencies import (
     OrchestratedTaskRecoveryDependencies,
 )
 from orchestrator.control.task_recovery_policy import is_startup_orphan_recoverable
 from orchestrator.control.task_recovery_resolver import OrchestratedTaskRecoveryResolver
+from orchestrator.image_deadline_settlement import settle_unusable_image_deadline
 
 __all__ = ("OrchestratedStartupTaskRecovery",)
 
@@ -43,16 +46,24 @@ class OrchestratedStartupTaskRecovery:
         previous_termination: ServiceTerminationEvidence | None = None
         tasks = await self._resolver.query_active_orchestrated_tasks()
         for task in tasks:
-            if not is_startup_orphan_recoverable(
-                task,
-                started_at_epoch_ms=started_at_epoch_ms,
-            ):
-                continue
-            if previous_termination is None:
-                previous_termination = await asyncio.to_thread(
-                    resolve_previous_service_termination,
-                )
             try:
+                orphan = is_startup_orphan_recoverable(
+                    task, started_at_epoch_ms=started_at_epoch_ms
+                )
+                if orphan and await recover_interrupted_studio_output(self._deps, task):
+                    recovered += 1
+                    continue
+                if await settle_unusable_image_deadline(
+                    self._deps.outcomes, task, now_ms=epoch_ms()
+                ):
+                    recovered += 1
+                    continue
+                if not orphan:
+                    continue
+                if previous_termination is None:
+                    previous_termination = await asyncio.to_thread(
+                        resolve_previous_service_termination,
+                    )
                 if await self._recover_startup_orphan(task, previous_termination):
                     recovered += 1
             except RECOVERABLE_EXCEPTIONS as exception:
@@ -81,6 +92,14 @@ class OrchestratedStartupTaskRecovery:
                     reason,
                 )
             await self._deps.outcomes.cancel_task(task, reason)
+            return True
+        context = task.orchestration_context
+        if (
+            context is not None
+            and context.translation_checkpoint is not None
+            and not context.translation_checkpoint.can_replay
+        ):
+            await self._deps.inference_executor.reconcile_translation(task)
             return True
         memory_exhausted = previous_termination.attributes_memory_exhaustion(task.updated_at_ms)
         if task.orchestration_context is None:

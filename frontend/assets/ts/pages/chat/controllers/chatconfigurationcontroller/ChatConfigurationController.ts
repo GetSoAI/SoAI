@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { JsonValue } from '@core/types/jsonValues.ts';
-import { createSaveController, SAVE_HEADER_PRIORITY_MODAL, type SaveController } from '@core/save/public.ts';
-import type { ChatParameters, ConversationSettingsSavePlanInput } from '@features/chat/public.ts';
+import { configureModelParameterNavigation } from '@core/chat/parameters/modelParameterNavigationMarkup.ts';
+import { createSaveController, OperationGate, SAVE_HEADER_PRIORITY_MODAL, type SaveController } from '@core/save/public.ts';
+import { CHAT_ACTIONS, type ChatParameters, type ConversationSettingsSavePlanInput } from '@features/chat/public.ts';
 import { FieldStateTracker } from '@core/forms/fieldStateTracker.ts';
 import { ConfigurationEditSessionStateManager, type EditableConfigurationSessionState } from '@pages/chat/controllers/chatconfigurationcontroller/ConfigurationEditSessionStateManager.ts';
 import { commitConfigurationEditState, createConfigurationEditSession, hasPendingConfigurationParameterChanges } from '@pages/chat/controllers/chatconfigurationcontroller/effects.ts';
 import { applyConfigurationCommitSideEffects, applyConfigurationParameterSideEffects, refreshConfigurationParameterUi, type ConfigurationProjectionEffect } from '@pages/chat/controllers/chatconfigurationcontroller/service.ts';
 import type { ConfigurationControllerHost, ConfigurationControllerStateAccess, ConversationSettingsSavePlan } from '@pages/chat/controllers/chatconfigurationcontroller/types.ts';
-import { ConfigurationOperationGate } from '@pages/chat/controllers/chatconfigurationcontroller/configurationOperationGateDomain.ts';
 import { ConfigurationModelSelectionStateManager, type ConfigurationModelSnapshot } from '@pages/chat/controllers/chatconfigurationcontroller/ConfigurationModelSelectionStateManager.ts';
 import { ChatModelControlController } from '@pages/chat/controllers/chatmodelcontrol/ChatModelControlController.ts';
 import { resolveEffectiveModelsForChatModelControl } from '@pages/chat/controllers/chatmodelcontrol/chatModelControlStateManager.ts';
@@ -25,6 +25,8 @@ import { isChatPresetModelParameterStateValid } from '@pages/chat/controllers/ch
 import { ChatConfigurationSaveOutcomeTracker } from '@pages/chat/controllers/chatconfigurationcontroller/chatConfigurationSaveOutcomeDomain.ts';
 import { resolveRestoredDisabledParameterValues } from '@pages/chat/controllers/chatconfigurationcontroller/configurationDisabledParameterStateDomain.ts';
 
+type ChatConfigurationOperation = 'save' | 'preset';
+
 class ChatConfigurationController implements EditableConfigurationSessionState {
     #host: ConfigurationControllerHost;
     #state: ConfigurationControllerStateAccess;
@@ -33,7 +35,7 @@ class ChatConfigurationController implements EditableConfigurationSessionState {
     #settingsPlan: ConversationSettingsSavePlan = { conversation: null, knowledge: null, skills: null, tools: null };
     #parameterChangeTracker: FieldStateTracker | null = null;
     readonly #save: SaveController;
-    readonly #operationGate = new ConfigurationOperationGate();
+    readonly #operationGate = new OperationGate<ChatConfigurationOperation>('ChatConfigurationOperationGate');
     readonly #operationGateDisposer: () => void;
     readonly model: ConfigurationModelSelectionStateManager;
     readonly modelControl: ChatModelControlController;
@@ -132,14 +134,14 @@ class ChatConfigurationController implements EditableConfigurationSessionState {
         this.#parameterChangeTracker = null;
         this.editingParameters = null;
         this.parameterEditBaseline = null;
-        this.modelControl.closeMenu();
+        this.modelControl.dispose();
         this.model.cancel();
     }
 
     hideHeaderSaveAction(): void {
         this.#save.attach({ resolveSaveButtons: () => [], enableHeaderAction: false, autoNotifyRoot: null });
     }
-    operationGate(): ConfigurationOperationGate {
+    operationGate(): OperationGate<ChatConfigurationOperation> {
         return this.#operationGate;
     }
     hasPendingChanges(): boolean {
@@ -161,8 +163,9 @@ class ChatConfigurationController implements EditableConfigurationSessionState {
     }
     commitPresetWorkingState(parameters: ChatParameters, model: ConfigurationModelSnapshot): void {
         if (!this.editingParameters) throw new Error('Chat configuration edit session is not active.');
-        this.editingParameters = cloneChatParameters(parameters);
-        this.model.commitSnapshot(model);
+        const nextParameters = cloneChatParameters(parameters);
+        if (model.model !== this.model.workingModel()) this.model.commitSnapshot(model);
+        this.editingParameters = nextParameters;
     }
 
     refreshPresetWorkingPresentation(): void {
@@ -258,7 +261,7 @@ class ChatConfigurationController implements EditableConfigurationSessionState {
     };
 
     async #retryProjectionEffects(): Promise<boolean> {
-        const emptyCommit = { committed: false, backendDefaultsChanged: false, richTextChanged: false, senderLabelChanged: false, inputActionsChanged: false, sendHotkeyChanged: false, toolsEnabledChanged: false, toolApprovalRequiredChanged: false, conversationListFiltersChanged: false, activityDurationDisplayChanged: false };
+        const emptyCommit = { committed: false, backendDefaultsChanged: false, richTextChanged: false, senderLabelChanged: false, inputActionsChanged: false, sendHotkeyChanged: false, toolsEnabledChanged: false, toolApprovalRequiredChanged: false, conversationListFiltersChanged: false, activityPresentationChanged: false };
         this.#pendingProjectionEffects = await applyConfigurationCommitSideEffects(emptyCommit, { stateAccess: this.#state, host: this.#host }, this.#pendingProjectionEffects, false);
         this.updateConfigurationSaveState();
         return this.#pendingProjectionEffects.length > 0;
@@ -315,6 +318,7 @@ class ChatConfigurationController implements EditableConfigurationSessionState {
     }
 
     updateConfigurationSaveState(): void {
+        if (this.isEditingConfiguration()) configureModelParameterNavigation(this.#host.root, this.model.modelDetailId(), CHAT_ACTIONS.GOTO_MODEL_SETTINGS);
         this.#save.notifyChanged();
     }
 

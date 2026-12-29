@@ -285,13 +285,13 @@ class LicensingManager {
         if (control instanceof HTMLButtonElement) beginLoadingButton(control);
         try {
             const status = await operation(currentStatus, run.signal);
-            if (!this.#lifecycle.isReloadCurrent(run)) return;
+            if (!this.#lifecycle.isCurrent(run)) return;
             this.#status = status;
             this.#rerender();
             this.#operationPoll?.update(status);
             this.#host.page.notify(i18n.t('settings.licensing.updated'), 'success');
         } catch (error) {
-            if (!this.#lifecycle.isReloadCurrent(run)) return;
+            if (!this.#lifecycle.isCurrent(run)) return;
             if (isAbortError(error)) return;
             this.#host.page.notify(presentLicensingError(ensureError(error)), 'error');
         } finally {

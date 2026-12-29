@@ -41,19 +41,19 @@ const triggerDownloadLink = (options: { href: string; filename?: string; forceDo
     }, 0);
 };
 
+const downloadBlob = (blob: Blob, filename: string): void => {
+    const href = URL.createObjectURL(blob);
+    try {
+        triggerDownloadLink({ href, ...(filename ? { filename } : { forceDownload: true }), revokeObjectUrl: true });
+    } catch (error) {
+        URL.revokeObjectURL(href);
+        throw error;
+    }
+};
+
 export const downloadFile = (data: string | JsonValue, filename: string, type: string = 'application/json'): void => {
     const blob = new Blob([isString(data) ? data : JSON.stringify(data, null, 2)], { type });
-    triggerDownloadLink({
-        href: URL.createObjectURL(blob),
-        filename,
-        revokeObjectUrl: true
-    });
+    downloadBlob(blob, filename);
 };
 
-export const downloadUrl = (url: string): void => {
-    const href = toTrimmedString(url);
-    if (!href) throw new Error('downloadUrl requires a url');
-    triggerDownloadLink({ href, forceDownload: true });
-};
-
-export { sanitizeDownloadFilename, triggerDownloadLink };
+export { downloadBlob, sanitizeDownloadFilename, triggerDownloadLink };

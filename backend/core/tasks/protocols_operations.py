@@ -124,6 +124,7 @@ class TaskRegistryFinalizeCallable(Protocol):
         *,
         result: Mapping[str, JSONValue] | None = None,
         error_code: int | None = None,
+        error_type: str | None = None,
         error_message: str | None = None,
         public_error: ErrorPublicPayload | None = None,
         status_message: str | None = None,

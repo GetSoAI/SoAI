@@ -4,7 +4,7 @@
 import { bindDataActionListener } from '@core/dom/dataActionBinding.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { narrowSelect } from '@core/dom/narrowElement.ts';
-import { requireButtonElement, requireSelectElement } from '@core/dom/typedElements.ts';
+import { waitForElementAnimations } from '@core/pageTransitions.ts';
 import { applyMcpToolGroupToggle } from '@core/mcp/toolGroupToggle.ts';
 import { UI_IDS } from '@features/settings/contracts/SettingsPageSupport.ts';
 import { isMcpChangeActionId, isMcpClickActionId, MCP_ACTION_ACCESS_TOKEN_CREATE, MCP_ACTION_ACCESS_TOKEN_REVOKE, MCP_ACTION_INTERACTION_ACTION_CHANGE, MCP_ACTION_INTERACTION_RESOLVE, MCP_ACTION_REFRESH, MCP_ACTION_ROOT_CANCEL, MCP_ACTION_ROOT_DELETE, MCP_ACTION_ROOT_EDIT, MCP_ACTION_SEARCH_DELETE, MCP_ACTION_SEARCH_EDIT, MCP_ACTION_SEARCH_PROVIDER_CHANGE, MCP_ACTION_SECTION_TOGGLE, MCP_ACTION_SERVER_ADD, MCP_ACTION_SERVER_AUTHORIZE, MCP_ACTION_SERVER_CLEAR_AUTH, MCP_ACTION_SERVER_CONNECT, MCP_ACTION_SERVER_DELETE, MCP_ACTION_SERVER_DISCONNECT, MCP_ACTION_SERVER_EDIT, MCP_ACTION_SERVER_ENABLED_CHANGE, type McpChangeActionId, type McpClickActionId } from '@features/settings/mcp/actions.ts';
@@ -21,6 +21,7 @@ type McpContainerHandlersHost = Pick<McpManagerHost, 'execution' | 'view'>;
 type McpContainerHandlersDependencies = {
     host: McpContainerHandlersHost;
     container: HTMLElement;
+    signal: AbortSignal;
     isAdmin: boolean;
     reload: () => Promise<boolean>;
     accessTokens: McpAccessTokensManager;
@@ -34,20 +35,9 @@ type McpContainerHandlersDependencies = {
     requireNonNegativeIndex: (element: Element, key: string) => number;
 };
 
-const bindMcpContainerHandlers = (dependencies: McpContainerHandlersDependencies): Array<() => void> => {
-    const { host, container } = dependencies;
-    const cleanups: Array<() => void> = [];
-
-    requireButtonElement(host.view.pageDom, UI_IDS.MCP_ACCESS_TOKEN_CREATE, 'MCP control', container);
-
-    if (dependencies.isAdmin) {
-        requireButtonElement(host.view.pageDom, UI_IDS.MCP_REFRESH, 'MCP control', container);
-        requireButtonElement(host.view.pageDom, UI_IDS.MCP_SERVER_ADD, 'MCP control', container);
-        requireButtonElement(host.view.pageDom, UI_IDS.MCP_ROOT_CANCEL, 'MCP control', container);
-
-        const searchProviderSelect = requireSelectElement(host.view.pageDom, UI_IDS.MCP_SEARCH_PROVIDER_SELECT, 'MCP control', container);
-        dependencies.searchKeys.syncSearchProviderFields(searchProviderSelect);
-    }
+const bindMcpContainerHandlers = (dependencies: McpContainerHandlersDependencies): void => {
+    const { container, signal } = dependencies;
+    const transitions = new WeakMap<HTMLElement, Promise<void>>();
 
     const clickHandlers: Partial<Record<McpClickActionId, (actionElement: HTMLElement, eventObject: Event) => Promise<void>>> = {
         [MCP_ACTION_SECTION_TOGGLE]: async (actionElement: HTMLElement, eventObject: Event) => {
@@ -56,6 +46,18 @@ const bindMcpContainerHandlers = (dependencies: McpContainerHandlersDependencies
             }
             const result = applyMcpToolGroupToggle(actionElement);
             dependencies.persistSectionExpansion(result.serverId, result.expanded);
+            const { body } = result;
+            body.classList.add('is-toggling');
+            const transition = waitForElementAnimations(body, { signal, ensureStarted: false });
+            transitions.set(body, transition);
+            try {
+                await transition;
+            } finally {
+                if (transitions.get(body) === transition) {
+                    transitions.delete(body);
+                    body.classList.remove('is-toggling');
+                }
+            }
         },
         [MCP_ACTION_ACCESS_TOKEN_CREATE]: async () => {
             await dependencies.accessTokens.openCreateFlow();
@@ -104,11 +106,10 @@ const bindMcpContainerHandlers = (dependencies: McpContainerHandlersDependencies
         };
     }
 
-    const actionController = new AbortController();
     bindDataActionListener({
         root: container,
         eventType: 'click',
-        signal: actionController.signal,
+        signal,
         isAction: isMcpClickActionId,
         preventDefault: 'always',
         mouseButton: 'primary',
@@ -125,7 +126,7 @@ const bindMcpContainerHandlers = (dependencies: McpContainerHandlersDependencies
     bindDataActionListener({
         root: container,
         eventType: 'change',
-        signal: actionController.signal,
+        signal,
         isAction: isMcpChangeActionId,
         preventDefault: 'never',
         onAction: async ({ action, actionElement }): Promise<void> => {
@@ -136,9 +137,7 @@ const bindMcpContainerHandlers = (dependencies: McpContainerHandlersDependencies
             await handler(actionElement);
         }
     });
-    cleanups.push(() => actionController.abort());
     if (dependencies.isAdmin) {
-        const formController = new AbortController();
         const syncPendingFields = (eventObject: Event): void => {
             const target = eventObject.target;
             if (!(target instanceof HTMLElement)) {
@@ -151,12 +150,9 @@ const bindMcpContainerHandlers = (dependencies: McpContainerHandlersDependencies
                 dependencies.searchKeys.syncPendingFieldStates();
             }
         };
-        container.addEventListener('input', syncPendingFields, { signal: formController.signal, capture: true });
-        container.addEventListener('change', syncPendingFields, { signal: formController.signal, capture: true });
-        cleanups.push(() => formController.abort());
+        container.addEventListener('input', syncPendingFields, { signal, capture: true });
+        container.addEventListener('change', syncPendingFields, { signal, capture: true });
     }
-
-    return cleanups;
 };
 
 export { bindMcpContainerHandlers };

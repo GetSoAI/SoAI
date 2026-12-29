@@ -24,6 +24,7 @@ from plugins.manifest.class_field_contract import (
     PLUGIN_FIELD_LOCAL_MODELS,
     PLUGIN_FIELD_LOCAL_RESOURCES,
     PLUGIN_FIELD_MAX_CONCURRENT_REQUESTS,
+    PLUGIN_FIELD_MODEL_DISCOVERY,
     PLUGIN_FIELD_MODEL_REPOSITORY,
     PLUGIN_FIELD_MODEL_TYPES,
     PLUGIN_FIELD_NAME,
@@ -32,6 +33,7 @@ from plugins.manifest.class_field_contract import (
     PLUGIN_FIELD_PLUGIN_DEPENDENCIES,
     PLUGIN_FIELD_REQUIRED_SOAI_VERSION,
     PLUGIN_FIELD_REQUIRED_SYSTEM_CAPABILITIES,
+    PLUGIN_FIELD_STARTS_BACKEND_ON_DEMAND,
     PLUGIN_FIELD_SUPPORTED_MODALITIES,
     PLUGIN_FIELD_SUPPORTS_BACKEND_INSTALLATION,
     PLUGIN_FIELD_SUPPORTS_BACKEND_PROCESS_TRACKING,
@@ -80,6 +82,9 @@ def class_fields(plugin_class: type[BasePlugin]) -> JSONDict:
         PLUGIN_FIELD_REQUIRED_SOAI_VERSION: _json_field(plugin_class.REQUIRED_SOAI_VERSION),
         PLUGIN_FIELD_MODEL_REPOSITORY: _json_field(plugin_class.MODEL_REPOSITORY),
         PLUGIN_FIELD_MODEL_TYPES: _json_field(plugin_class.MODEL_TYPES),
+        PLUGIN_FIELD_MODEL_DISCOVERY: _json_field(
+            dict(plugin_class.MODEL_DISCOVERY) if plugin_class.MODEL_DISCOVERY else None
+        ),
         PLUGIN_FIELD_WEBSITE_BACKEND: _json_field(plugin_class.WEBSITE_BACKEND),
         PLUGIN_FIELD_LICENSE_MANAGED_BACKEND: _json_field(plugin_class.LICENSE_MANAGED_BACKEND),
         PLUGIN_FIELD_MAX_CONCURRENT_REQUESTS: _json_field(plugin_class.MAX_CONCURRENT_REQUESTS),
@@ -95,6 +100,7 @@ def class_fields(plugin_class: type[BasePlugin]) -> JSONDict:
         PLUGIN_FIELD_LOCAL_RESOURCES: _json_field(plugin_class.LOCAL_RESOURCES),
         PLUGIN_FIELD_LOCAL_MODELS: _json_field(plugin_class.LOCAL_MODELS),
         PLUGIN_FIELD_PERSISTENT: _json_field(plugin_class.PERSISTENT),
+        PLUGIN_FIELD_STARTS_BACKEND_ON_DEMAND: _json_field(plugin_class.STARTS_BACKEND_ON_DEMAND),
         PLUGIN_FIELD_SUPPORTS_BACKEND_INSTALLATION: _json_field(
             plugin_class.SUPPORTS_BACKEND_INSTALLATION,
         ),

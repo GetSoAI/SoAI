@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from core.errors.exceptions import ValidationError
 from core.hardware.gpu_control_types import GPURecoveryAdmission, GPURecoveryAdmissionState
 from core.hardware.gpu_identity_normalization import normalize_observed_full_pci_bdf
@@ -18,8 +20,10 @@ from core.hardware.gpu_recovery_records import (
 )
 from core.types.json import JSONDict
 from hardware.gpu_inventory.physical_binding import match_gpu_physical_identity
+from hardware.gpu_tuning.control_recovery_records import require_record_target
 
 __all__ = (
+    "freeze_recorded_recovery_target",
     "inspect_recovery_records",
     "require_distinct_control_targets",
 )
@@ -116,3 +120,27 @@ def require_distinct_control_targets(targets: tuple[GPUPhysicalDevice, ...]) -> 
             uuids.add(uuid)
         if address:
             addresses.add(address)
+
+
+def freeze_recorded_recovery_target(
+    record: GPURecoveryRecord, current: GPUPhysicalDevice
+) -> GPUPhysicalDevice:
+    expected = record.physical_identity
+    observed = current.identity
+    frozen = replace(
+        current,
+        identity=GPUPhysicalIdentity(
+            uuid=observed.uuid if expected.uuid is not None else None,
+            pci_bdf_full=observed.pci_bdf_full if expected.pci_bdf_full is not None else None,
+            native_device_path=(
+                observed.native_device_path if expected.native_device_path is not None else None
+            ),
+            windows_pnp_instance_id=(
+                observed.windows_pnp_instance_id
+                if expected.windows_pnp_instance_id is not None
+                else None
+            ),
+        ),
+    )
+    require_record_target(record, frozen)
+    return frozen

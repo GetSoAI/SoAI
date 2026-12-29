@@ -5,29 +5,37 @@ from __future__ import annotations
 
 import asyncio
 import os
+from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING
 
+from core.attachments.attachment_descriptor_snapshot import (
+    close_attachment_descriptor_snapshot,
+    load_attachment_descriptor_snapshot,
+)
 from core.concurrency.deadlines import MonotonicDeadline, deadline_after
 from core.concurrency.joined_thread_call import run_joined_thread_call
-from core.errors.exceptions import ValidationError
+from core.errors.exceptions import InsufficientDiskSpaceError, ValidationError
+from core.errors.external_service_exception import ExternalServiceError
+from core.errors.public_projection import project_public_error
+from core.files.content_errors import FileContentChangedError
+from core.files.content_verification import require_descriptor_content
+from core.files.descriptor_reading import read_descriptor_at
 from core.files.document_type_detection import extract_extension, is_image_type
+from core.files.file_mime_metadata import MIME_SAMPLE_BYTES
+from core.files.mime_detection import detect_mime_type
+from core.files.workspace_descriptor import open_workspace_file_descriptor
+from core.media_preview.media_preview_classification import classify_mime_type_for_file_preview
 from core.timing.constants import INTERACTIVE_TIMEOUT_SEC, YIELD_CONTROL_SEC
 from core.validation.integers import is_strict_int
-from core.workspaces.soai_path_part_fields import target_fingerprint_value
-from features.api.runtime.webui_attachments.provider_descriptor_snapshot import (
-    close_provider_descriptor_snapshot,
-    load_provider_descriptor_snapshot,
-)
+from core.workspaces.soai_path_part_fields import source_reference_value, target_fingerprint_value
 from features.api.runtime.webui_attachments.provider_image_projection import (
-    shape_descriptor_image_for_provider,
+    project_descriptor_image_for_provider,
+    provider_image_source_byte_limit,
 )
 from features.api.runtime.webui_attachments.provider_text_rendering import (
     build_file_content_unavailable_text,
     build_missing_text_extraction_text,
-)
-from features.api.runtime.webui_attachments.provider_video_budget import (
-    provider_video_part_key,
 )
 from features.api.runtime.webui_attachments.soai_path_provider_text import (
     build_soai_path_file_content_text,
@@ -36,29 +44,25 @@ from features.api.runtime.webui_attachments.soai_path_provider_text import (
     require_soai_path_projection_str,
     resolve_optional_soai_path_title,
 )
-from features.api.runtime.webui_attachments.soai_path_snapshot import (
-    open_verified_soai_path_file_descriptor,
+from features.api.runtime.webui_attachments.soai_path_tool_access import resolve_soai_path_reader
+from features.api.runtime.webui_attachments.soai_path_workspace_resolution import (
+    soai_path_tool_workspace_matches,
 )
 
 if TYPE_CHECKING:
+    from core.attachments.attachment_descriptor_snapshot import (
+        AttachmentDescriptorSnapshot,
+    )
     from core.attachments.attachment_parse_classification import AttachmentParseOutcome
-    from core.concurrency.bounded_blocking import BoundedBlockingPool
     from core.types.json import JSONDict
     from features.api.runtime.webui_attachments.projection_context import (
         WebuiAttachmentProjectionContext,
     )
-    from features.api.runtime.webui_attachments.provider_descriptor_snapshot import (
-        ProviderDescriptorSnapshot,
-    )
+    from features.api.runtime.webui_attachments.provider_video_budget import ProviderVideoAllocation
 
 __all__ = ("project_soai_path_file_for_provider",)
 
 READ_TIMEOUT_SEC_KEY = "SERVER.WEBUI.SOAI_LINKS.PROJECTION_READ_TIMEOUT_SEC"
-
-
-def _close_cancelled_descriptor(descriptor: int | None) -> None:
-    if descriptor is not None:
-        os.close(descriptor)
 
 
 def _unavailable_part(
@@ -79,51 +83,79 @@ def _video_note(reason: str | None) -> list[JSONDict]:
     return [] if reason is None else [{"type": "text", "text": reason}]
 
 
-async def _snapshot_descriptor(
+@dataclass(frozen=True, slots=True)
+class _VerifiedLinkedFile:
+    part: JSONDict
+    snapshot: AttachmentDescriptorSnapshot | None
+    failure_reason: str | None = None
+    reader: str | None = None
+
+
+def _close_linked_snapshot(verified: _VerifiedLinkedFile | None) -> None:
+    if verified is not None:
+        close_attachment_descriptor_snapshot(verified.snapshot)
+
+
+def _verify_linked_file(
+    context: WebuiAttachmentProjectionContext,
     *,
-    canonical: JSONDict,
-    file_content_pool: BoundedBlockingPool,
+    stored: JSONDict,
     effective_root: str,
-    title: str,
-    size_bytes: int,
-    verification_deadline: MonotonicDeadline | None = None,
-) -> ProviderDescriptorSnapshot | None:
-    deadline = verification_deadline or deadline_after(float(INTERACTIVE_TIMEOUT_SEC))
-    source_descriptor = await run_joined_thread_call(
-        partial(
-            open_verified_soai_path_file_descriptor,
-            effective_root=effective_root,
-            canonical=canonical,
-            deadline=deadline,
-        ),
-        admission_deadline=deadline,
-        task_name="webui-soai-path-provider-open",
-        pool=file_content_pool,
-        retain_resources_until_complete=True,
-        cancelled_result_cleanup=_close_cancelled_descriptor,
-    )
-    if source_descriptor is None:
-        return None
+    deadline: MonotonicDeadline,
+) -> _VerifiedLinkedFile | None:
+    virtual_path = source_reference_value(stored)
+    title = virtual_path.rsplit("/", 1)[-1]
+    opened = open_workspace_file_descriptor(effective_root, virtual_path, error_cls=ValidationError)
     try:
-        deadline = deadline_after(float(INTERACTIVE_TIMEOUT_SEC))
-        snapshot_loader = partial(
-            load_provider_descriptor_snapshot,
-            deadline=deadline,
-            source_descriptor=source_descriptor,
+        expected_size = stored.get("size_bytes")
+        if not is_strict_int(expected_size) or opened.size_bytes != expected_size:
+            return None
+        sample = read_descriptor_at(opened.descriptor, MIME_SAMPLE_BYTES, 0)
+        mime_type = detect_mime_type(sample, filename=title) or "application/octet-stream"
+        preview_type = classify_mime_type_for_file_preview(mime_type)
+        canonical = {**stored, "title": title, "mime_type": mime_type, "preview_type": preview_type}
+        image = is_image_type(mime_type, extract_extension(title))
+        vision_native = context.vision_supported and (image or preview_type == "video")
+        if (
+            context.vision_supported
+            and image
+            and expected_size > provider_image_source_byte_limit(context.dependencies.config)
+        ):
+            return _VerifiedLinkedFile(
+                part=canonical,
+                snapshot=None,
+                failure_reason="Image source exceeded the size limit.",
+            )
+        expected_digest = target_fingerprint_value(stored).removeprefix("sha256:")
+        tool_access = context.soai_path_tool_access
+        if (
+            not vision_native
+            and tool_access is not None
+            and (reader := resolve_soai_path_reader(tool_access, canonical)) is not None
+            and soai_path_tool_workspace_matches(context, effective_root=effective_root)
+        ):
+            require_descriptor_content(
+                opened.descriptor,
+                expected_size=expected_size,
+                expected_sha256=expected_digest,
+                deadline=deadline,
+            )
+            return _VerifiedLinkedFile(part=canonical, snapshot=None, reader=reader)
+        snapshot = load_attachment_descriptor_snapshot(
+            source_descriptor=opened.descriptor,
             filename=title,
-            expected_size_bytes=size_bytes,
-            expected_sha256=target_fingerprint_value(canonical).removeprefix("sha256:"),
+            expected_size_bytes=expected_size,
+            expected_sha256=expected_digest,
+            storage_manager=context.dependencies.storage_manager,
+            deadline=deadline,
         )
-        return await run_joined_thread_call(
-            snapshot_loader,
-            admission_deadline=deadline,
-            task_name="webui-soai-path-provider-snapshot",
-            pool=file_content_pool,
-            retain_resources_until_complete=True,
-            cancelled_result_cleanup=close_provider_descriptor_snapshot,
+        return (
+            _VerifiedLinkedFile(part=canonical, snapshot=snapshot) if snapshot is not None else None
         )
+    except FileContentChangedError:
+        return None
     finally:
-        os.close(source_descriptor)
+        os.close(opened.descriptor)
 
 
 async def project_soai_path_file_for_provider(
@@ -132,76 +164,76 @@ async def project_soai_path_file_for_provider(
     canonical: JSONDict,
     effective_root: str,
     verification_deadline: MonotonicDeadline | None = None,
+    video_allocation: ProviderVideoAllocation | None = None,
 ) -> list[JSONDict]:
-    mime_type = require_soai_path_projection_str(canonical.get("mime_type"), field="mime_type")
-    title = require_soai_path_projection_str(canonical.get("title"), field="title")
-    size_bytes = canonical.get("size_bytes")
-    if not is_strict_int(size_bytes):
-        raise ValidationError("WebUI SoAI path projection field 'size_bytes' must be an integer.")
-    image = is_image_type(mime_type, extract_extension(title))
-    video = canonical.get("preview_type") == "video"
+    deadline = verification_deadline or deadline_after(float(INTERACTIVE_TIMEOUT_SEC))
     try:
-        snapshot = await _snapshot_descriptor(
-            file_content_pool=context.dependencies.file_content_pool,
-            canonical=canonical,
-            effective_root=effective_root,
-            title=title,
-            size_bytes=size_bytes,
-            verification_deadline=verification_deadline,
+        verified = await run_joined_thread_call(
+            partial(
+                _verify_linked_file,
+                context,
+                stored=canonical,
+                effective_root=effective_root,
+                deadline=deadline,
+            ),
+            admission_deadline=deadline,
+            task_name="webui-soai-path-provider-verify",
+            pool=context.dependencies.file_content_pool,
+            retain_resources_until_complete=True,
+            cancelled_result_cleanup=_close_linked_snapshot,
         )
-    except TimeoutError:
-        return _unavailable_part(
-            canonical,
-            note="File verification is temporarily unavailable. Retry this attachment read.",
-        )
-    if snapshot is None:
+    except (ExternalServiceError, InsufficientDiskSpaceError) as exception:
+        return _unavailable_part(canonical, note=project_public_error(exception).message)
+    if verified is None:
         return _unavailable_part(canonical)
+    canonical = verified.part
+    if verified.failure_reason is not None:
+        return _unavailable_part(canonical, note=verified.failure_reason)
+    snapshot = verified.snapshot
+    if snapshot is None:
+        return [
+            {
+                "type": "text",
+                "text": build_soai_path_reference_text(canonical, reader=verified.reader),
+            }
+        ]
     image_shape_failure_reason: str | None = None
     video_parts: list[JSONDict] = []
     video_reason: str | None = None
     try:
+        mime_type = require_soai_path_projection_str(canonical.get("mime_type"), field="mime_type")
+        title = require_soai_path_projection_str(canonical.get("title"), field="title")
+        image = is_image_type(mime_type, extract_extension(title))
+        video = canonical.get("preview_type") == "video"
         if image and context.vision_supported:
-            image_shaper = partial(
-                shape_descriptor_image_for_provider,
+            shaped = await project_descriptor_image_for_provider(
                 descriptor=snapshot.descriptor,
-                declared_content_type=mime_type,
                 config=context.dependencies.config,
-                max_encoded_chars=context.dependencies.config.get_int(
-                    "SERVER.WEBUI.PROVIDER_IMAGE.MAX_ENCODED_CHARS",
-                ),
+                resources=context.dependencies.vision_preparation,
+                animation_budget=context.animation_budget,
+                request_context=context.request_context,
             )
-            shaped = await run_joined_thread_call(
-                image_shaper,
-                task_name="webui-soai-path-provider-image-shape",
-                pool=context.dependencies.file_content_pool,
-                retain_resources_until_complete=True,
-            )
-            if shaped.part is not None:
-                return [shaped.part]
+            if shaped.parts:
+                return list(shaped.parts)
             image_shape_failure_reason = shaped.failure_reason
-        content_identity = f"{target_fingerprint_value(canonical)}:{size_bytes}"
+        content_identity = f"{target_fingerprint_value(canonical)}:{canonical.get('size_bytes')}"
         if video and context.vision_supported:
-            projection_key = provider_video_part_key(canonical)
-            allocation = (
-                context.video_allocations.get(projection_key)
-                if projection_key is not None
-                else None
-            )
-            if allocation is None:
+            if video_allocation is None:
                 video_reason = "Video frames were omitted by the request projection limit."
             else:
                 video_projection = await context.video_session.project_video(
                     content_identity=content_identity,
                     source_path=snapshot.temp_path,
-                    allocation=allocation,
+                    allocation=video_allocation,
+                    request_context=context.request_context,
                 )
                 video_parts = video_projection.copy_parts()
                 video_reason = video_projection.reason
 
         async def classify_file() -> AttachmentParseOutcome:
-            return await context.video_session.classify_descriptor(
+            return await context.video_session.classify_snapshot(
                 user_id=context.user_id,
-                descriptor=snapshot.descriptor,
+                snapshot=snapshot,
                 filename=title,
                 mime_type=mime_type,
                 max_chars=context.provider_text_char_budget,
@@ -217,7 +249,7 @@ async def project_soai_path_file_for_provider(
             else await classify_file()
         )
     finally:
-        close_provider_descriptor_snapshot(snapshot)
+        close_attachment_descriptor_snapshot(snapshot)
         await asyncio.sleep(YIELD_CONTROL_SEC)
     if outcome.provider_text is not None and outcome.provider_text.strip():
         return [

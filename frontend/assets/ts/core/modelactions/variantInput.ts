@@ -43,11 +43,11 @@ const readModelVariantRepository = (variant: Pick<ModelVariantResponse, 'id'>): 
     return separator < 0 ? '' : toTrimmedString(id.slice(0, separator));
 };
 
-const readModelVariantDownloadReference = (variant: Pick<ModelVariantResponse, 'id' | 'name' | 'normalizedName' | 'quantization'>): string => {
+const readModelVariantDownloadReference = (variant: Pick<ModelVariantResponse, 'id' | 'name'>): string => {
     const id = toTrimmedString(variant.id);
     const separator = id.indexOf(VARIANT_REFERENCE_SEPARATOR);
     const reference = separator < 0 ? '' : toTrimmedString(id.slice(separator + 1));
-    return reference || toTrimmedString(variant.name) || toTrimmedString(variant.normalizedName) || toTrimmedString(variant.quantization);
+    return reference || toTrimmedString(variant.name);
 };
 
 export { canInlineModelVariantToken, readModelVariantDownloadReference, readModelVariantRepository, splitModelVariantInput };

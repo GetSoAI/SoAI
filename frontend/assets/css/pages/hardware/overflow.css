@@ -23,8 +23,9 @@
         visibility: hidden;
         transform: translateY(-50%);
         transition:
+            var(--transition-control-surface),
             opacity var(--transition-fast),
-            visibility 0s var(--ease-linear) var(--duration-150);
+            visibility var(--transition-fast);
     }
 
     :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-overflow-nav--left {
@@ -40,9 +41,6 @@
         opacity: var(--ui-control-opacity);
         pointer-events: auto;
         visibility: visible;
-        transition:
-            opacity var(--transition-fast),
-            visibility 0s;
     }
 
     :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-overflow-row-wrapper:is(:hover, :focus-within) .hardware-overflow-nav.is-active {

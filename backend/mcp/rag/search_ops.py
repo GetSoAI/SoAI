@@ -139,9 +139,12 @@ async def search(
             ),
             native_result=result,
         )
+        task_result: JSONDict = {"count": result.get("count", 0)}
+        if "reranking" in result:
+            task_result["reranking"] = result["reranking"]
         await self.worker.complete_task(
             task.task_id,
-            result={"count": result.get("count", 0)},
+            result=task_result,
             message="Search completed",
         )
         search_succeeded = True

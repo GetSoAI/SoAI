@@ -1,10 +1,17 @@
 /* SoAI - Localized operation failure causes [frontend/assets/ts/core/errors/operationCausePresentation.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { resolveBackendLifecycleError } from '@core/plugins/backendLifecycleErrors.ts';
+import { resolvePluginPackageErrorMessage } from '@core/plugins/packageErrorPresentation.ts';
+import { resolveExternalAccountErrorMessage } from '@core/errors/externalAccountErrorPresentation.ts';
+import { resolveMcpServerErrorMessage } from '@core/errors/mcpServerErrorPresentation.ts';
+import { resolveMemoryErrorMessage } from '@core/errors/memoryErrorPresentation.ts';
+import { resolveProviderValidationErrorMessage } from '@core/models/providerSetupErrors.ts';
+import { resolveImageErrorMessage } from '@core/models/imageErrorPresentation.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { readApiErrorField } from '@core/apiError.ts';
-import { isFiniteInteger, isFiniteNumber, isStringArray } from '@core/typeGuards.ts';
-import { readApiErrorDetail, readApiErrorMetadataPath } from '@core/api/errorPayloads.ts';
+import { isFiniteInteger, isFiniteNumber, isNonEmptyString, isStringArray } from '@core/typeGuards.ts';
+import { readApiErrorDetail, readApiErrorMetadataPath, readTaskOrApiErrorDetail } from '@core/api/errorPayloads.ts';
 import { FILE_EXPLORER_LISTING_EXPIRED_ERROR_CODE } from '@core/api/contracts/fileExplorerListingContracts.ts';
 import { formatBytes } from '@core/primitives/byteSize.ts';
 import { readSpeechSetupReason } from '@core/speechsetup/failure.ts';
@@ -12,7 +19,38 @@ import { speechSetupReasonMessage } from '@core/speechsetup/presentation.ts';
 import { resolveObservedSpeechReason } from '@core/speechsetup/service.ts';
 
 const resolveOperationCauseMessage = <T>(code: string | null, failure?: T): string | null => {
+    const memoryMessage = resolveMemoryErrorMessage(code);
+    if (memoryMessage !== null) return memoryMessage;
+    const pluginMessage = resolvePluginPackageErrorMessage(code, failure);
+    if (pluginMessage !== null) return pluginMessage;
+    const providerMessage = resolveProviderValidationErrorMessage(code, failure);
+    if (providerMessage !== null) return providerMessage;
+    const accountMessage = resolveExternalAccountErrorMessage(code, failure);
+    if (accountMessage !== null) return accountMessage;
+    const mcpServerMessage = resolveMcpServerErrorMessage(code);
+    if (mcpServerMessage !== null) return mcpServerMessage;
+    const imageMessage = resolveImageErrorMessage(failure);
+    if (imageMessage !== null) return imageMessage;
+    if (code === 'model_output_contract_error' && readApiErrorDetail(failure, 'failure_type') === 'missing_terminal') return i18n.t('chat.stream.errors.providerDisconnected');
     switch (code) {
+        case 'model_parameter_invalid':
+            return readApiErrorDetail(failure, 'reason') === 'unknown_parameter' ? i18n.t('models.errors.parameterUnknown') : i18n.t('models.errors.parameterValueInvalid');
+        case 'input_audio_endpoint_unsupported':
+            return i18n.t('models.errors.inputAudioChatOnly');
+        case 'plugin_quarantined_error':
+            return i18n.t('models.errors.backendQuarantined');
+        case 'plugin_disabled_error':
+            return i18n.t('models.errors.backendDisabled');
+        case 'software_upgrade_bridge_required': {
+            const bridgeVersion = readApiErrorDetail(failure, 'bridge_version');
+            return isNonEmptyString(bridgeVersion) ? i18n.t('updates.errors.bridgeRequired', { bridgeVersion }) : null;
+        }
+        case 'oauth_popup_blocked':
+            return i18n.t('common.errors.oauthPopupBlocked');
+        case 'oauth_public_origin_invalid':
+            return i18n.t('common.errors.oauthPublicOrigin');
+        case 'username_conflict':
+            return i18n.t('settings.users.rename.errors.conflict');
         case 'webui_permissions_unavailable':
             return i18n.t('common.errors.permissionsUnavailable');
         case 'page_resource_release_unconfirmed':
@@ -38,6 +76,15 @@ const resolveOperationCauseMessage = <T>(code: string | null, failure?: T): stri
 
         case 'runtime_verification_failed':
             return readApiErrorDetail(failure, 'reason') === 'runtime_probe_illegal_instruction' ? i18n.t('plugins.errors.runtimeIllegalInstruction') : i18n.t('plugins.errors.runtimeVerificationFailed');
+        case 'translation_invalid_request':
+        case 'translation_failed': {
+            const capacity = readApiErrorDetail(failure, 'reason');
+            if (capacity === 'context_limit') return i18n.t('translation.errors.contextLimit');
+            if (capacity === 'payload_limit') return i18n.t('translation.errors.payloadLimit');
+            if (capacity === 'output_limit') return i18n.t('translation.errors.outputLimit');
+            const reason = readApiErrorField(failure, 'message');
+            return isNonEmptyString(reason) ? i18n.t('translation.errors.failed', { reason }) : null;
+        }
         case 'invalid_request_error':
         case 'context_window_exceeded': {
             const requested = readApiErrorDetail(failure, 'requested_tokens');
@@ -59,8 +106,18 @@ const resolveOperationCauseMessage = <T>(code: string | null, failure?: T): stri
             return readApiErrorDetail(failure, 'reason') === 'native_timeout' ? i18n.t('hardware.errors.gpuDiscoveryNativeTimeout') : readApiErrorDetail(failure, 'reason') === 'admission_deadline' ? i18n.t('hardware.errors.gpuDiscoveryBusy') : i18n.t('hardware.errors.gpuDiscoveryTimeout');
         case 'gpu_inventory_query_failed':
             return resolveGpuDiscoveryMessage(readApiErrorDetail(failure, 'reason'));
+        case 'file_name_too_long':
+            return i18n.t('fileExplorer.errors.nameTooLong');
+        case 'file_symbolic_link_not_allowed':
+            return i18n.t('fileExplorer.errors.symbolicLinkNotAllowed');
+        case 'linked_file_missing':
+            return i18n.t('chat.inlinePreviews.notFoundMessage');
         case 'file_destination_exists':
             return i18n.t('fileExplorer.errors.destinationExists');
+        case 'binary_file_content':
+        case 'ambiguous_text_encoding':
+        case 'unsupported_text_encoding':
+            return i18n.t('fileExplorer.errors.unsupportedEncoding');
         case 'file_content_changed':
             return i18n.t('fileExplorer.errors.contentChanged');
         case 'file_cleanup_incomplete':
@@ -79,6 +136,8 @@ const resolveOperationCauseMessage = <T>(code: string | null, failure?: T): stri
             return i18n.t('plugins.errors.ollamaResponsesSettingsUnsupported');
         case 'gpu_control_preparation_failed':
             return i18n.t('hardware.gpu.errors.controlPreparationFailed');
+        case 'recovery_unresolved':
+            return i18n.t('hardware.gpu.errors.recoveryUnresolved');
         case 'gpu_sensor_permission_denied':
             return i18n.t('hardware.errors.gpuSensorPermissionDenied');
         case 'gpu_observation_unavailable':
@@ -101,6 +160,8 @@ const resolveOperationCauseMessage = <T>(code: string | null, failure?: T): stri
             return i18n.t('chat.errors.ragDocumentsNotIndexed');
         case 'model_repository_unavailable':
             return i18n.t('models.errors.repositoryUnavailable');
+        case 'model_image_contract_invalid':
+            return i18n.t('models.errors.imageContractInvalid');
         case 'model_parameter_schema_unavailable':
             return readApiErrorDetail(failure, 'reason') === 'plugin_operation_in_progress' ? i18n.t('models.errors.parameterSchemaBusy') : i18n.t('models.errors.parameterSchemaUnavailable');
         case 'model_parameters_apply_failed':
@@ -185,38 +246,18 @@ const resolveOperationCauseMessage = <T>(code: string | null, failure?: T): stri
             return i18n.t('common.errors.runtimeStartupTimeout');
         case 'runtime_verification_timeout':
             return i18n.t('common.errors.runtimeVerificationTimeout');
+        case 'download_checksum_mismatch':
+            return i18n.t('common.errors.downloadDamaged');
+        case 'server_restarted':
+            return i18n.t('common.errors.serverRestarted');
+        case 'offline_mode':
+            return i18n.t('common.errors.offlinePolicy');
         case 'gpu_recovery_identity_conflict':
             return i18n.t('hardware.errors.gpuRecoveryIdentityConflict');
         case 'gpu_slot_alias_conflict':
             return i18n.t('hardware.errors.gpuSlotAliasConflict');
-        case 'model_conversion_failed':
-            return i18n.t('plugins.errors.modelConversionFailed');
-        case 'model_conversion_dependency_missing':
-            return i18n.t('plugins.errors.modelConversionDependencyMissing');
-        case 'backend_docker_cli_missing':
-            return i18n.t('plugins.errors.backendDockerCliMissing');
-        case 'plugin_lifecycle_locked':
-            return i18n.t('plugins.errors.backendLifecycleLocked');
-        case 'backend_docker_engine_unavailable':
-            return i18n.t('plugins.errors.backendDockerEngineUnavailable');
-        case 'backend_docker_buildx_unavailable':
-            return i18n.t('plugins.errors.backendDockerBuildxUnavailable');
-        case 'backend_docker_builder_unavailable':
-            return i18n.t('plugins.errors.backendDockerBuilderUnavailable');
-        case 'backend_docker_storage_unavailable':
-            return i18n.t('plugins.errors.backendDockerStorageUnavailable');
-        case 'backend_docker_storage_unmapped':
-            return i18n.t('plugins.errors.backendDockerStorageUnmapped');
-        case 'backend_docker_storage_access_denied':
-            return i18n.t('plugins.errors.backendDockerStorageAccessDenied');
-        case 'backend_docker_storage_changed':
-            return i18n.t('plugins.errors.backendDockerStorageChanged');
-        case 'ipc_cancellation_cleanup_failed':
-            return i18n.t('plugins.errors.backendCancellationCleanupFailed');
-        case 'melotts_container_cleanup_failed':
-            return i18n.t('plugins.errors.melottsContainerCleanupFailed');
         default:
-            return null;
+            return resolveBackendLifecycleError(code);
     }
 };
 
@@ -276,26 +317,21 @@ const resolveGpuRangeMessage = <T>(details: T): string => {
     const maximum = readApiErrorField(details, 'maximum');
     const unit = readApiErrorField(details, 'unit');
     let label: string | null = null;
-    let expectedUnit: string | null = null;
     switch (field) {
         case 'core_clock':
             label = i18n.t('hardware.metrics.labels.coreClock');
-            expectedUnit = 'MHz';
             break;
         case 'mem_clock':
             label = i18n.t('hardware.metrics.labels.memoryClock');
-            expectedUnit = 'MHz';
             break;
         case 'power_limit':
             label = i18n.t('hardware.gpu.controls.power_limit');
-            expectedUnit = 'W';
             break;
         case 'fan_speed':
             label = i18n.t('hardware.gpu.controls.fan_speed');
-            expectedUnit = '%';
             break;
     }
-    if (label !== null && unit === expectedUnit && typeof unit === 'string' && isFiniteInteger(requested) && isFiniteInteger(minimum) && isFiniteInteger(maximum) && minimum <= maximum && (requested < minimum || requested > maximum)) {
+    if (label !== null && isNonEmptyString(unit) && isFiniteInteger(requested) && isFiniteInteger(minimum) && isFiniteInteger(maximum) && minimum <= maximum && (requested < minimum || requested > maximum)) {
         return i18n.t('hardware.errors.gpuSettingRange', { field: label, requested, minimum, maximum, unit });
     }
     return i18n.t('hardware.errors.gpuSettingOutOfRange');
@@ -305,8 +341,8 @@ const resolveBackendCompatibilityMessage = (reasons: readonly string[]): string 
 
 const resolveStorageHeadroomMessage = <T>(failure: T): string => {
     const message = i18n.t('common.errors.storageHeadroomInsufficient');
-    const required = readApiErrorDetail(failure, 'required_with_tolerance_bytes');
-    const available = readApiErrorDetail(failure, 'available_bytes');
+    const required = readTaskOrApiErrorDetail(failure, 'required_with_tolerance_bytes');
+    const available = readTaskOrApiErrorDetail(failure, 'available_bytes');
     if (!isFiniteInteger(required) || !isFiniteInteger(available) || !Number.isSafeInteger(required) || !Number.isSafeInteger(available) || available < 0 || required <= available) return message;
     return `${message} ${i18n.t('common.errors.storageHeadroomValues', { required: formatBytes(required), available: formatBytes(available) })}`;
 };

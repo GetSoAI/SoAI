@@ -20,8 +20,9 @@ interface ModalHostState {
     activeStack: string[];
     ownership: Map<string, ModalOwnership>;
     ownershipLifetimes: Map<ModalOwnership, ModalOwnershipLifetime>;
+    readonly bindSession: ((modal: HTMLElement, owner: ModalOwnership['owner'], signal: AbortSignal) => void) | undefined;
     readonly onOwnershipRevoked: (ownership: ModalOwnership) => void;
-    focusMemory: Map<string, Element>;
+    focusMemory: Map<string, { target: HTMLElement | null; fallback: HTMLElement | undefined }>;
     viewportInertSnapshots: Map<HTMLElement, boolean>;
     viewportBodyObserver: MutationObserver | null;
     dragState: Map<string, DragState>;
@@ -36,7 +37,8 @@ interface ModalHostState {
 
     pageLockSnapshot: ModalPageLockSnapshot | null;
     viewportRefreshScheduled: boolean;
-    layoutGeneration: number;
+    layoutGenerations: Map<string, number>;
+    pendingEntries: Map<string, { readonly animations: readonly Animation[] }>;
     mobileBreakpoint: number;
     isMobileViewportState: boolean;
     previousMobileViewportState: boolean;
@@ -44,7 +46,7 @@ interface ModalHostState {
     initialized: boolean;
 }
 
-const createModalHostState = ({ storage, resolveModalElement, ensureModalElement, onOwnershipRevoked }: { storage: ModalStorageApi; resolveModalElement: (id: string) => HTMLElement | null; ensureModalElement: (id: string) => HTMLElement; onOwnershipRevoked: (ownership: ModalOwnership) => void }): ModalHostState => {
+const createModalHostState = ({ storage, resolveModalElement, ensureModalElement, onOwnershipRevoked, bindSession }: { bindSession?: ModalHostState['bindSession']; storage: ModalStorageApi; resolveModalElement: (id: string) => HTMLElement | null; ensureModalElement: (id: string) => HTMLElement; onOwnershipRevoked: (ownership: ModalOwnership) => void }): ModalHostState => {
     return {
         registry: new ModalRegistry(),
         storage,
@@ -55,6 +57,7 @@ const createModalHostState = ({ storage, resolveModalElement, ensureModalElement
         ownership: new Map(),
         ownershipLifetimes: new Map(),
         onOwnershipRevoked,
+        bindSession,
         focusMemory: new Map(),
         viewportInertSnapshots: new Map(),
         viewportBodyObserver: null,
@@ -69,7 +72,8 @@ const createModalHostState = ({ storage, resolveModalElement, ensureModalElement
         dockHintVisibilityToken: 0,
         pageLockSnapshot: null,
         viewportRefreshScheduled: false,
-        layoutGeneration: 0,
+        layoutGenerations: new Map(),
+        pendingEntries: new Map(),
         mobileBreakpoint: 768,
         isMobileViewportState: false,
         previousMobileViewportState: false,

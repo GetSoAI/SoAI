@@ -18,6 +18,7 @@ from core.rag.bm25_options import (
     DEFAULT_BM25_STOPWORDS_MODE,
     DEFAULT_BM25_TOKENIZER,
 )
+from core.rag.sparse_index_errors import SparseIndexRebuildRequiredError
 from core.sqlite.connections import connect_sqlite
 from core.sqlite.file_permissions import secure_sqlite_file_permissions
 from core.sqlite.policy import SQLITE_FTS_PRAGMAS, configure_sqlite_connection
@@ -28,6 +29,7 @@ from mcp.rag.indexing.sqlite_fts_schema import (
     set_fts_meta_value,
     set_fts_required_meta,
 )
+from mcp.storage.identifier_ranking import identifier_match
 
 __all__ = ("SQLiteFTS5BM25Index",)
 
@@ -61,13 +63,6 @@ class SQLiteFTS5BM25Index:
         configure_sqlite_connection(connection, SQLITE_FTS_PRAGMAS)
         return connection
 
-    def ensure_ready(self) -> None:
-        connection = self._connect()
-        try:
-            self._ensure_ready_on_connection(connection)
-        finally:
-            connection.close()
-
     def _ensure_ready_on_connection(self, connection: sqlite3.Connection) -> None:
         ensure_fts_schema_ready(
             connection,
@@ -75,22 +70,10 @@ class SQLiteFTS5BM25Index:
             stopwords_mode=self.stopwords_mode,
         )
 
-    def recorded_chunk_count(self) -> int | None:
-        if not os.path.exists(self.db_path):
-            return None
-        connection = self._connect()
-        try:
-            value = get_fts_meta_value(connection, "chunk_count")
-            if value is None:
-                return None
-            return int(value)
-        finally:
-            connection.close()
-
-    def _stopwords_set(self) -> set[str]:
+    def _stopwords_set(self) -> frozenset[str]:
         if self.stopwords_mode == "en":
-            return set(BM25_EN_STOPWORDS)
-        return set()
+            return frozenset(BM25_EN_STOPWORDS)
+        return frozenset()
 
     def _query_tokens(self, query: str) -> list[str]:
         tokens = [token.lower() for token in self._TOKEN_RE.findall(query.lower())]
@@ -140,7 +123,9 @@ class SQLiteFTS5BM25Index:
         finally:
             connection.close()
 
-    def remove_documents(self, chunk_ids: list[str]) -> None:
+    def remove_documents(
+        self, chunk_ids: list[str], *, expected_chunk_count: int | None = None
+    ) -> None:
         if not chunk_ids:
             return
         if not os.path.exists(self.db_path):
@@ -161,7 +146,12 @@ class SQLiteFTS5BM25Index:
                     connection.execute("DELETE FROM chunks_fts WHERE rowid = ?", (rowid,))
                     connection.execute("DELETE FROM chunk_map WHERE chunk_id = ?", (chunk_id,))
                 row = connection.execute("SELECT COUNT(*) FROM chunk_map").fetchone()
-                set_fts_meta_value(connection, "chunk_count", str(int(row[0]) if row else 0))
+                remaining_count = int(row[0]) if row else 0
+                if expected_chunk_count is not None and remaining_count != expected_chunk_count:
+                    raise SparseIndexRebuildRequiredError(
+                        "Sparse index count disagrees with completed chunks after removal."
+                    )
+                set_fts_meta_value(connection, "chunk_count", str(remaining_count))
                 connection.execute("COMMIT")
             except RECOVERABLE_EXCEPTIONS:
                 connection.execute("ROLLBACK")
@@ -174,13 +164,18 @@ class SQLiteFTS5BM25Index:
         query: str,
         top_k: int = 10,
         chunk_id_prefix: str | None = None,
+        *,
+        expected_chunk_count: int | None = None,
     ) -> list[tuple[str, float]]:
         if not os.path.exists(self.db_path):
+            if expected_chunk_count is not None:
+                raise SparseIndexRebuildRequiredError("Sparse index does not exist.")
             return []
         match_query = self._fts_match_query(query)
-        if not match_query or top_k <= 0:
+        searchable = bool(match_query) and top_k > 0
+        if not searchable and expected_chunk_count is None:
             return []
-        prefix = chunk_id_prefix
+        prefix = chunk_id_prefix if searchable else None
         if prefix is not None and not isinstance(prefix, str):
             raise ValidationError("chunk_id_prefix must be a string or None")
         if isinstance(prefix, str):
@@ -192,7 +187,24 @@ class SQLiteFTS5BM25Index:
         connection = self._connect()
         try:
             self._ensure_ready_on_connection(connection)
-            if prefix is None:
+            if expected_chunk_count is not None and get_fts_meta_value(
+                connection, "chunk_count"
+            ) != str(expected_chunk_count):
+                raise SparseIndexRebuildRequiredError(
+                    "Sparse index count disagrees with completed chunks."
+                )
+            if not searchable:
+                return []
+            matches = identifier_match(query)
+            if matches is not None:
+                connection.create_function("identifier_match", 1, matches, deterministic=True)
+                rows = connection.execute(
+                    """SELECT chunk_id, -bm25(chunks_fts) FROM chunks_fts
+                       WHERE chunks_fts MATCH ? AND (? IS NULL OR chunk_id GLOB ?)
+                       ORDER BY identifier_match(content) DESC, bm25(chunks_fts) LIMIT ?""",
+                    (match_query, prefix, f"{prefix}*", int(top_k)),
+                ).fetchall()
+            elif prefix is None:
                 rows = connection.execute(
                     "SELECT chunk_id, -bm25(chunks_fts) AS score FROM chunks_fts WHERE chunks_fts MATCH ? ORDER BY bm25(chunks_fts) LIMIT ?",
                     (match_query, int(top_k)),

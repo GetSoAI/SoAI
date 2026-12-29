@@ -200,9 +200,6 @@ class RagConversationSettingsController {
         this.#callbacks.onBaselineConfigChange(config);
         this.refreshWorkingPresentation();
     }
-    async applyConfig(capturedConfig: RagConfig | null = null): Promise<void> {
-        await this.prepareConfigApply(capturedConfig)();
-    }
 
     prepareConfigApply(capturedConfig: RagConfig | null = null, isPresentationActive: () => boolean = () => true): () => Promise<boolean> {
         const conversationId = this.#conversationId;

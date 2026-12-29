@@ -1,22 +1,23 @@
 /* SoAI - Chat feature render inline activity [frontend/assets/ts/features/chat/message/messageview/renderInlineActivity.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { CHAT_ACTIONS } from '@features/chat/chatActionIds.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { isString } from '@core/typeGuards.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
-import { compactQueryWhitespace } from '@features/chat/toolactivity/payloadTextParsing.ts';
 import { resolveCancellationCodeNotice } from '@features/chat/message/assistantOutputNotice.ts';
 import { renderInlineActivityChrome } from '@features/chat/message/messageview/inlineActivityChrome.ts';
 import { renderInlineStatusActivityLifecycleKeyAttribute } from '@features/chat/message/inlineStatusActivityIdentity.ts';
 import { resolveInlineActivityName } from '@features/chat/message/messageview/inlineActivityName.ts';
 import { renderInlineToolActivityMarkup } from '@features/chat/message/messageview/inlineToolActivityMarkup.ts';
 import { resolveInlineToolActivityPresentation } from '@features/chat/message/messageview/inlineToolActivityPresentation.ts';
-import { renderMarkdownContent } from '@features/chat/message/messageview/renderMarkdown.ts';
+import { renderMarkdownContent, renderMessageCodeBlock } from '@features/chat/message/messageview/renderMarkdown.ts';
 import { clampInlineLabel, formatThinkingPreviewLabel, resolveThinkingInitialPreview, resolveThinkingLatestCompletePreview } from '@features/chat/message/messageview/inlineActivityText.ts';
 import { renderInlineActivityHeaderRow, renderInlineActivityLeadingIcon, renderInlineActivityStreamedPreview } from '@features/chat/message/messageview/inlineActivityHeaderRow.ts';
-import type { ChatMessageRenderHost, InlineActionUpdateSegment, InlineLoadingActivitySegment, InlineProcessingActivitySegment, InlineThinkingActivitySegment, InlineToolActivitySegment, InlineWaitForUserActivitySegment, MessageRenderOptions } from '@features/chat/message/messageview/types.ts';
+import type { ActivityGroupSummary, ChatMessageRenderHost, InlineActionUpdateSegment, InlineLoadingActivitySegment, InlineProcessingActivitySegment, InlineThinkingActivitySegment, InlineToolActivitySegment, InlineWaitForUserActivitySegment, MessageRenderOptions } from '@features/chat/message/messageview/types.ts';
 import { INLINE_ACTIVITY_DETAILS_OPEN_REQUESTED_ATTRIBUTE, INLINE_ACTIVITY_DETAILS_SIGNATURE_ATTRIBUTE } from '@features/chat/message/inlineActivityDetailsIdentity.ts';
 import { resolveInlineActivityDetailsSignature } from '@features/chat/message/messageSegmentSignatures.ts';
+import { collapseWhitespace } from '@core/primitives/text.ts';
 
 const HOURGLASS_LEADING_ICON_SIZE_PX = 8;
 
@@ -34,8 +35,8 @@ const renderInlineSimpleActivity = (
         throw new Error('Inline activity has invalid status');
     }
     const leadingIconHtml = renderInlineActivityLeadingIcon(host, { variant: 'hourglass', iconName: 'hourglass', options: { size: HOURGLASS_LEADING_ICON_SIZE_PX, strokeWidth: 1.5 } });
-    const reason = isString(segment.reason) ? compactQueryWhitespace(segment.reason) : '';
-    const errorType = isString(segment.errorType) ? compactQueryWhitespace(segment.errorType) : '';
+    const reason = isString(segment.reason) ? collapseWhitespace(segment.reason) : '';
+    const errorType = isString(segment.errorType) ? collapseWhitespace(segment.errorType) : '';
     const cancellationNotice = segment.status === 'cancelled' ? resolveCancellationCodeNotice(errorType) : null;
     const detailText = cancellationNotice ?? [reason, errorType].filter((value) => value.length > 0).join(' · ');
     const detailPreview = detailText ? clampInlineLabel(detailText, 120) : inputArguments.extraClassName === 'inline-activity-type-loading' ? i18n.t('chat.loading.modelPreview') : '';
@@ -62,7 +63,7 @@ const renderInlineActionUpdate = (host: ChatMessageRenderHost, segment: InlineAc
         throw new Error(`Inline action update text is required for call id: ${segment.callId}`);
     }
     const inlineActionUpdateClass = 'inline-action-update';
-    const contentHtml = renderMarkdownContent(host, content);
+    const contentHtml = renderMarkdownContent(host, content, { allowPreviewCards: false });
     return `<div class="${inlineActionUpdateClass}" data-call-id="${host.escapeAttribute(segment.callId)}" data-timeline-sequence-index="${host.escapeAttribute(String(segment.timelineSequenceIndex))}"><div class="inline-action-update-text">${contentHtml}</div></div>`;
 };
 const renderThinkingHeaderQuery = (host: ChatMessageRenderHost, status: 'running' | 'completed' | 'cancelled' | 'error', text: string): string => {
@@ -77,13 +78,13 @@ const renderThinkingDetailsContent = (host: ChatMessageRenderHost, content: stri
         const escaped = host.escapeHtml(content);
         return `<p>${escaped.replace(/\n/g, '<br>')}</p>`;
     }
-    return host.renderRichText(content, (descriptor) => descriptor.html);
+    return host.renderRichText(content, (descriptor) => renderMessageCodeBlock(host, descriptor));
 };
 
 const renderInlineThinkingDetails = (host: ChatMessageRenderHost, segment: InlineThinkingActivitySegment, detailsSignature: string = resolveInlineActivityDetailsSignature({ ...segment, collapsed: false }, host.nowMs())): string => {
     const contentHtml = segment.text.trim().length > 0 ? renderThinkingDetailsContent(host, segment.text) : '<p></p>';
     const scrollKey = `thinking:${segment.callId}:details`;
-    return `<div class="inline-activity-details" ${INLINE_ACTIVITY_DETAILS_SIGNATURE_ATTRIBUTE}="${host.escapeAttribute(detailsSignature)}" data-scroll-key="${host.escapeAttribute(scrollKey)}"><div class="message-thinking-phase">${contentHtml}</div></div>`;
+    return `<div class="inline-activity-details ui-recessed-surface" ${INLINE_ACTIVITY_DETAILS_SIGNATURE_ATTRIBUTE}="${host.escapeAttribute(detailsSignature)}" data-scroll-key="${host.escapeAttribute(scrollKey)}"><div class="message-thinking-phase">${contentHtml}</div></div>`;
 };
 
 const renderInlineThinkingActivity = (host: ChatMessageRenderHost, segment: InlineThinkingActivitySegment): string => {
@@ -111,18 +112,18 @@ const renderInlineThinkingActivity = (host: ChatMessageRenderHost, segment: Inli
         name: resolveInlineActivityName(segment),
         previewHtml: chrome.previewHtml,
         durationHtml: chrome.durationHtml,
-        actionId: 'chat:toggle-tool-activity-item',
+        actionId: CHAT_ACTIONS.TOGGLE_TOOL_ACTIVITY_ITEM,
         callId: segment.callId,
-        toggleEnabled: true,
-        expandedCloseButton: true
+        toggleEnabled: true
     });
     return `<div class="inline-activity ${chrome.statusClass} inline-activity-type-thinking" data-call-id="${host.escapeAttribute(segment.callId)}" data-timeline-sequence-index="${host.escapeAttribute(String(segment.timelineSequenceIndex))}" ${INLINE_ACTIVITY_DETAILS_SIGNATURE_ATTRIBUTE}="${host.escapeAttribute(detailsSignature)}"${openRequestedAttr} data-collapsed="true"${chrome.startedAtAttr}${chrome.settledDurationAttr}>${headerHtml}</div>`;
 };
-const renderInlineToolActivity = (host: ChatMessageRenderHost, segment: InlineToolActivitySegment): string => {
+const renderInlineToolActivity = (host: ChatMessageRenderHost, segment: InlineToolActivitySegment, group?: ActivityGroupSummary): string => {
     const presentation = resolveInlineToolActivityPresentation(segment);
-    const detailsSignature = resolveInlineActivityDetailsSignature({ ...segment, collapsed: false }, host.nowMs());
+    const detailsSignature = group ? '' : resolveInlineActivityDetailsSignature({ ...segment, collapsed: false }, host.nowMs());
     return renderInlineToolActivityMarkup(host, segment, {
         presentation,
+        ...(group ? { group } : {}),
         detailsSignature
     });
 };

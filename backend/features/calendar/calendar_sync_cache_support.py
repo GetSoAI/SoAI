@@ -9,13 +9,13 @@ from typing import TYPE_CHECKING
 from core.errors.exception_logging import log_exception
 from core.errors.public_projection import project_public_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.external_accounts.sync_warnings import append_sync_warning
 from core.logging.trace import get_logger
 from core.timing.epoch import epoch_ms
 from core.types.json import JSONDict
 from features.calendar.calendar_caldav_client import read_calendar_window_events
 from features.calendar.calendar_event_cache import sync_window_events_to_cache
 from features.calendar.calendar_record_context import require_calendar_remote_href
-from features.calendar.calendar_sync_warning_support import append_sync_warning
 
 if TYPE_CHECKING:
     import httpx2

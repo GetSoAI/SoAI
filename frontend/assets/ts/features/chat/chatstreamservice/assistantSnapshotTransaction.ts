@@ -6,7 +6,7 @@ import { deepEqual } from '@core/primitives/equality.ts';
 import { createAssistantTimelineIndexState, type AssistantTimelineIndexState } from '@features/chat/assistanteventtimeline/timelineIndexState.ts';
 import { updateAssistantTimelineIndexState } from '@features/chat/assistanteventtimeline/timelineIndexUpdate.ts';
 import { hasTerminalThinkingActivityStatusRegression } from '@features/chat/assistanteventtimeline/activityState.ts';
-import { preserveAssistantCollapsedOverrideRecords } from '@features/chat/assistanteventtimeline/collapsedOverrideRecords.ts';
+import { preserveAssistantPresentationState } from '@features/chat/message/assistantPresentationState.ts';
 import type { AssistantEventTimelineItem, ChatMessage } from '@features/chat/ChatTypes.ts';
 import { resolveAssistantTimelineProgress } from '@features/chat/chatstreamservice/assistantStreamMessageState.ts';
 import { preserveChatStreamStatusPreview } from '@features/chat/chatstreamservice/streamStatusPreviewMessageState.ts';
@@ -69,8 +69,9 @@ const prepareAssistantSnapshot = (session: ChatStreamSession, incoming: ChatMess
         throw new Error('Assistant stream snapshot identity does not match the active session.');
     }
     const candidate: ChatMessage = { ...incoming };
-    preserveAssistantCollapsedOverrideRecords(session.assistantMessage, candidate);
+    preserveAssistantPresentationState(session.assistantMessage, candidate);
     preserveChatStreamStatusPreview(session.assistantMessage, candidate, session.assistantRevision);
+    if (session.assistantMessage.streamWaitTimingRecovery !== undefined) candidate.streamWaitTimingRecovery = session.assistantMessage.streamWaitTimingRecovery;
     const progress = resolveAssistantTimelineProgress(candidate);
     if (progress.assistantRevision < session.assistantRevision) return null;
     if (progress.assistantRevision === session.assistantRevision && !equalRevisionSnapshotCanReplace(session.assistantMessage, candidate)) return null;

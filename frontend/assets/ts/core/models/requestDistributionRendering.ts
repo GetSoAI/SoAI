@@ -1,14 +1,12 @@
 /* SoAI - Shared models request distribution rendering [frontend/assets/ts/core/models/requestDistributionRendering.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { errorHandler } from '@core/errorHandler.ts';
-import { ensureError } from '@core/errors/coerce.ts';
+import { StoredCycle, type SelectionStorage } from '@core/storage/storedCycle.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { buildRequestDistributionDatasetFromEntries, type RequestDistributionDataset, type RequestDistributionEntry, type RequestDistributionSource } from '@core/models/requestDistribution.ts';
 import { resolveRequestDistributionColor, toSurfaceColor } from '@core/models/requestDistributionColors.ts';
 import { getRequestDistributionVisibleEntryCapacity, REQUEST_DISTRIBUTION_CHART_KINDS, REQUEST_DISTRIBUTION_MAX_VISIBLE_ENTRIES, type RequestDistributionChartKind } from '@core/models/requestDistributionKind.ts';
 import { formatPercentFromFraction } from '@core/primitives/percent.ts';
-import type { JsonValue } from '@core/types/jsonValues.ts';
 import { CHART_COLOR_COUNT } from '@core/ui/chartColors.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
 
@@ -34,15 +32,10 @@ interface RequestDistributionViewState {
     attachChartKindCycle: (element: HTMLElement, onCycle: () => void, options?: RequestDistributionChartKindCycleOptions) => void;
 }
 
-interface RequestDistributionStorage {
-    get: (key: string, defaultValue?: JsonValue | null | undefined) => JsonValue | null | undefined;
-    set: (key: string, value: JsonValue | null | undefined) => void;
-}
-
 interface RequestDistributionViewStateOptions {
     includeApiKeys?: boolean;
-    storage?: RequestDistributionStorage;
-    storageKey?: string;
+    storage: SelectionStorage;
+    page: 'dashboard' | 'metrics';
 }
 
 interface RequestDistributionChartKindCycleOptions {
@@ -56,65 +49,17 @@ interface RequestDistributionChartKindCycleBinding {
 
 const STANDARD_REQUEST_DISTRIBUTION_SOURCES: readonly RequestDistributionSource[] = ['model', 'plugin', 'token'];
 const ADMIN_REQUEST_DISTRIBUTION_SOURCES: readonly RequestDistributionSource[] = ['model', 'plugin', 'apiKey', 'token'];
-const DASHBOARD_REQUEST_DISTRIBUTION_SOURCE_STORAGE_KEY = 'dashboard_request_distribution_source';
-const METRICS_REQUEST_DISTRIBUTION_SOURCE_STORAGE_KEY = 'metrics_request_distribution_source';
-
-const resolveNextChartKind = (current: RequestDistributionChartKind): RequestDistributionChartKind => {
-    const currentIndex = REQUEST_DISTRIBUTION_CHART_KINDS.indexOf(current);
-    const nextIndex = (currentIndex + 1) % REQUEST_DISTRIBUTION_CHART_KINDS.length;
-    const next = REQUEST_DISTRIBUTION_CHART_KINDS[nextIndex];
-    if (!next) {
-        throw new Error('Request distribution chart cycle list is empty');
-    }
-    return next;
-};
-
-const resolveNextSource = (sources: readonly RequestDistributionSource[], current: RequestDistributionSource): RequestDistributionSource => {
-    const sourceIndex = sources.indexOf(current);
-    return sources[(sourceIndex + 1) % sources.length] ?? 'model';
-};
-
-const isRequestDistributionSource = (value: JsonValue | null | undefined): value is RequestDistributionSource => value === 'model' || value === 'plugin' || value === 'apiKey' || value === 'token';
-
-const readStoredRequestDistributionSource = (storage: RequestDistributionStorage | undefined, storageKey: string | undefined, sources: readonly RequestDistributionSource[]): RequestDistributionSource => {
-    if (!storage || !storageKey) {
-        return 'model';
-    }
-    try {
-        const stored = storage.get(storageKey, 'model');
-        return isRequestDistributionSource(stored) && sources.includes(stored) ? stored : 'model';
-    } catch (error) {
-        errorHandler.warn('RequestDistribution', 'Failed to read persisted source', ensureError(error));
-        return 'model';
-    }
-};
-
-const writeStoredRequestDistributionSource = (storage: RequestDistributionStorage | undefined, storageKey: string | undefined, source: RequestDistributionSource): void => {
-    if (!storage || !storageKey) {
-        return;
-    }
-    try {
-        storage.set(storageKey, source);
-    } catch (error) {
-        errorHandler.warn('RequestDistribution', 'Failed to persist source', ensureError(error));
-    }
-};
-
-const createRequestDistributionViewState = (options: RequestDistributionViewStateOptions = {}): RequestDistributionViewState => {
-    let chartKind: RequestDistributionChartKind = 'pie3d';
-    const sources = options.includeApiKeys === true ? ADMIN_REQUEST_DISTRIBUTION_SOURCES : STANDARD_REQUEST_DISTRIBUTION_SOURCES;
-    const storageKey = options.storageKey?.trim() ? options.storageKey.trim() : undefined;
-    let source: RequestDistributionSource = readStoredRequestDistributionSource(options.storage, storageKey, sources);
+const createRequestDistributionViewState = (options?: RequestDistributionViewStateOptions): RequestDistributionViewState => {
+    const sources = options?.includeApiKeys === true ? ADMIN_REQUEST_DISTRIBUTION_SOURCES : STANDARD_REQUEST_DISTRIBUTION_SOURCES;
+    const prefix = options ? `${options.page}_request_distribution` : 'request_distribution';
+    const source = new StoredCycle(options?.storage, `${prefix}_source`, sources);
+    const chart = new StoredCycle(options?.storage, `${prefix}_chart`, REQUEST_DISTRIBUTION_CHART_KINDS);
     const attachedElements = new WeakMap<HTMLElement, RequestDistributionChartKindCycleBinding>();
     return {
-        getChartKind: (): RequestDistributionChartKind => chartKind,
-        getSource: (): RequestDistributionSource => source,
-        getNextSource: (): RequestDistributionSource => resolveNextSource(sources, source),
-        toggleSource: (): RequestDistributionSource => {
-            source = resolveNextSource(sources, source);
-            writeStoredRequestDistributionSource(options.storage, storageKey, source);
-            return source;
-        },
+        getChartKind: (): RequestDistributionChartKind => chart.current,
+        getSource: (): RequestDistributionSource => source.current,
+        getNextSource: (): RequestDistributionSource => source.next,
+        toggleSource: (): RequestDistributionSource => source.advance(),
         attachChartKindCycle: (element: HTMLElement, onCycle: () => void, cycleOptions: RequestDistributionChartKindCycleOptions = {}): void => {
             setTooltipText(element, resolveRequestDistributionChartToggleLabel());
             const existingBinding = attachedElements.get(element);
@@ -134,7 +79,7 @@ const createRequestDistributionViewState = (options: RequestDistributionViewStat
                 }
                 event.preventDefault();
                 event.stopPropagation();
-                chartKind = resolveNextChartKind(chartKind);
+                chart.advance();
                 binding.onCycle();
             });
         }
@@ -256,5 +201,5 @@ const buildRequestDistributionPresentation = (dataset: RequestDistributionDatase
     };
 };
 
-export { DASHBOARD_REQUEST_DISTRIBUTION_SOURCE_STORAGE_KEY, METRICS_REQUEST_DISTRIBUTION_SOURCE_STORAGE_KEY, buildRequestDistributionLegendItems, buildRequestDistributionPresentation, createRequestDistributionViewState, resolveRequestDistributionChartToggleLabel, resolveRequestDistributionEmptyStateText, resolveRequestDistributionOthersColor, resolveRequestDistributionPalette, resolveRequestDistributionSourceToggleLabel, resolveRequestDistributionTitle };
-export type { RequestDistributionChartKind, RequestDistributionLegendItem, RequestDistributionPresentation, RequestDistributionStorage, RequestDistributionViewState };
+export { buildRequestDistributionLegendItems, buildRequestDistributionPresentation, createRequestDistributionViewState, resolveRequestDistributionChartToggleLabel, resolveRequestDistributionEmptyStateText, resolveRequestDistributionOthersColor, resolveRequestDistributionPalette, resolveRequestDistributionSourceToggleLabel, resolveRequestDistributionTitle };
+export type { RequestDistributionChartKind, RequestDistributionLegendItem, RequestDistributionPresentation, RequestDistributionViewState };

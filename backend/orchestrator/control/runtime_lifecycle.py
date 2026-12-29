@@ -119,7 +119,8 @@ async def start_orchestrator_runtime(
 ) -> OrchestratorRuntimeStartResult:
     logger = get_logger(LOGGER_NAME)
     startup_epoch_ms = epoch_ms()
-    if not subscriptions_registered:
+    initial_start = not subscriptions_registered
+    if initial_start:
         subscribe_many(deps.orchestrator.bus, deps.event_handlers)
         subscriptions_registered = True
     await deps.lifecycle.runtime_mutations.start()
@@ -159,6 +160,13 @@ async def start_orchestrator_runtime(
         stale_task_recovery_loop=deps.stale_task_recovery.recovery_loop,
         num_planner_workers=num_planner_workers,
         config_deps=deps.config_deps,
+    )
+    _ = await deps.spawn_tracked_background_task(
+        coro=deps.stale_task_recovery.terminal_image_recovery_loop(
+            deps.shutdown_event, deps.orchestrator.metrics
+        ),
+        owner="terminal_image_recovery",
+        name="orchestrator-terminal_image_recovery",
     )
     invariant_interval_seconds = coerce_positive_float(
         health_check_config.get("INVARIANT_MONITOR_INTERVAL_SEC", 60.0),

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isAutomationRecurrence } from '@core/automation/guards.ts';
-import { AUTOMATION_RECURRENCES } from '@core/automation/protocols.ts';
 import { normalizeColor } from '@core/ui/colorToolkitBase.ts';
 import type { AutomationColor } from '@features/automation/public.ts';
 import type { AutomationRecurrence } from '@pages/automation/types.ts';
@@ -14,7 +13,6 @@ interface AutomationConfigurationLimits {
 const HARD_MAX_TURNS = 1000;
 const HARD_MAX_TURN_CHARS = 100000;
 const HARD_MAX_RUN_MINUTES = 1440;
-const AUTOMATION_RECURRENCE_VALUES: readonly AutomationRecurrence[] = AUTOMATION_RECURRENCES;
 
 const DEFAULT_AUTOMATION_CONFIGURATION_LIMITS: AutomationConfigurationLimits = {
     maxRunMinutes: 30
@@ -32,5 +30,5 @@ const normalizeAutomationColorSelection = (value: string): AutomationColor => {
     throw new Error('Automation color selection is invalid');
 };
 
-export { AUTOMATION_RECURRENCE_VALUES, DEFAULT_AUTOMATION_CONFIGURATION_LIMITS, HARD_MAX_RUN_MINUTES, HARD_MAX_TURN_CHARS, HARD_MAX_TURNS, normalizeAutomationColorSelection, resolveAutomationRecurrence };
+export { DEFAULT_AUTOMATION_CONFIGURATION_LIMITS, HARD_MAX_RUN_MINUTES, HARD_MAX_TURN_CHARS, HARD_MAX_TURNS, normalizeAutomationColorSelection, resolveAutomationRecurrence };
 export type { AutomationConfigurationLimits };

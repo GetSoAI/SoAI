@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from core.errors.exceptions import ValidationError
+from core.models.discovery_snapshot import ModelDiscoverySnapshot
 from core.types.json import JSONDict, JSONValue
 from core.validation.record_fields import (
     require_bool,
@@ -44,7 +45,9 @@ def require_bool_text_tuple(
     raise ValidationError(f"Plugin worker {label} response is malformed.")
 
 
-def require_discovered_models(value: JSONValue) -> dict[str, JSONDict] | None:
+def require_discovered_models(
+    value: JSONValue,
+) -> dict[str, JSONDict] | ModelDiscoverySnapshot | None:
     if value is None:
         return None
     model_map = require_json_object(
@@ -53,6 +56,8 @@ def require_discovered_models(value: JSONValue) -> dict[str, JSONDict] | None:
         build_error=ValidationError,
         invalid_message="Plugin worker model discovery response is malformed.",
     )
+    if model_map.get("type") == "guarded_model_discovery":
+        return ModelDiscoverySnapshot.from_dict(model_map)
     discovered: dict[str, JSONDict] = {}
     for key, item in model_map.items():
         discovered[key] = require_json_object(

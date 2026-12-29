@@ -72,7 +72,7 @@ const renderConfigGridMarkup = (config: JsonObject, security: SecurityService, o
         .filter(([key]) => !options.hideGpuBindingField || key !== PLUGIN_GPU_BINDING_KEY)
         .map(([key, value]) => renderConfigField({ key, value, security }))
         .join('');
-    return renderConfigWithGpuBindingMarkup(security, `<div class="plugin-config-grid">${fields}</div>`, options);
+    return renderConfigWithGpuBindingMarkup(security, `<div class="plugin-config-grid ui-modal-grid">${fields}</div>`, options);
 };
 
 export { renderConfigEmptyMarkup, renderConfigGridMarkup, renderConfigLoadingMarkup };

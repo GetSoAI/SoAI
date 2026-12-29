@@ -26,6 +26,7 @@ from core.runtime.request_context import create_system_context
 from core.runtime.request_sources import REQUEST_SOURCE_MODEL_TEST
 from core.state.state_names import ORCH_STATE_ERROR
 from core.tasks.task import Task
+from core.timing.constants import CONTROL_TIMEOUT_SEC
 from orchestrator.lifecycle.model_loading_cleanup import (
     publish_cancelled_model_load_terminal_state_if_valid,
     stop_plugin_for_model_load_cleanup,
@@ -45,6 +46,7 @@ from orchestrator.lifecycle.model_loading_result import (
 )
 from orchestrator.lifecycle.model_loading_start import start_plugin_process_with_model
 from orchestrator.lifecycle.plugin_readiness import wait_for_plugin_ready
+from orchestrator.lifecycle.shutdown_stop_logic import resolve_stop_budget_split
 from orchestrator.lifecycle.tracked_backend_processes import (
     perform_tracked_plugin_stop_logic,
     supports_backend_process_tracking,
@@ -62,6 +64,7 @@ if TYPE_CHECKING:
 
 __all__ = ("execute_start_plugin_and_load_model",)
 
+STOP_PROCESS_BUDGET_FRACTION = 0.9
 LOGGER_NAME = "SoAI.orchestrator.lifecycle.model_loading_execution"
 OPERATION = "orchestrator.start_plugin_and_load_model"
 _MODEL_LOAD_FAILURE_EXCEPTIONS: tuple[type[Exception], ...] = (
@@ -91,7 +94,7 @@ async def execute_start_plugin_and_load_model(
         is_model_test_request = context.request_source == REQUEST_SOURCE_MODEL_TEST
         if context.event is None:
             raise StateError("Missing inference event for task during model load.")
-        start_with_lock = deps.orchestrator.plugin_manager.lifecycle.plugin_lock_scope(plugin_name)
+        start_with_lock = deps.orchestrator.plugin_manager.lifecycle.engine_lock_scope(plugin_name)
         supports_process_tracking = False
         persisted_identities: list[BackendProcessIdentity] = []
         plugin_instance_value = None
@@ -207,7 +210,7 @@ async def execute_start_plugin_and_load_model(
         parameter_version = (
             context.parameter_version if context.parameter_version is not None else 0
         )
-        async with deps.orchestrator.plugin_manager.lifecycle.plugin_lock_scope(plugin_name):
+        async with deps.orchestrator.plugin_manager.lifecycle.engine_lock_scope(plugin_name):
             async with deps.state.plugins_context() as plugin_context:
                 plugin_state = plugin_context.plugin_states.get(plugin_name)
                 if plugin_state is None:
@@ -216,6 +219,7 @@ async def execute_start_plugin_and_load_model(
                 plugin_state.loaded_model_universal_id = universal_id
                 plugin_state.last_activity = time.monotonic()
                 plugin_state.model_load_time = time.monotonic()
+                plugin_state.served_since_model_load = False
                 plugin_state.loaded_parameters = loaded_parameters
                 plugin_state.parameter_version = parameter_version
             handoff_confirmed = False
@@ -243,6 +247,7 @@ async def execute_start_plugin_and_load_model(
                 context=create_system_context("model_load"),
                 plugin_name=plugin_name,
                 universal_id=universal_id,
+                needs_capability_refinement=context.image_execution is None,
             ),
         )
         deps.orchestrator.metrics.increment_counter(*DIRECTOR_MODEL_LOADS_SUCCESSFUL)
@@ -250,6 +255,12 @@ async def execute_start_plugin_and_load_model(
     except asyncio.CancelledError:
         if starting_state_confirmed:
             if plugin_instance is not None:
+                cancel_timeout = deps.orchestrator.config.get_float(
+                    "PLUGINS.STOP_START_TASK_CANCEL_TIMEOUT_SEC"
+                )
+                graceful, force_kill = resolve_stop_budget_split(
+                    min(cancel_timeout, CONTROL_TIMEOUT_SEC) * STOP_PROCESS_BUDGET_FRACTION
+                )
                 await uncancel_then_cleanup(
                     stop_plugin_for_model_load_cleanup(
                         plugin_instance=plugin_instance,
@@ -261,7 +272,10 @@ async def execute_start_plugin_and_load_model(
                         publish_state_changes=not deps.shutdown_event.is_set(),
                         logger=logger,
                         shutdown_event=deps.shutdown_event,
+                        graceful_budget_sec=graceful,
+                        force_kill_budget_sec=force_kill,
                     ),
+                    retain_resources_until_complete=True,
                 )
             else:
                 if not deps.shutdown_event.is_set():

@@ -6,7 +6,8 @@ import { i18n } from '@core/i18n/index.ts';
 import { EMPTY_UI_HTML } from '@core/security/uiHtml.ts';
 import type { ApiKeyQuotaSummary } from '@core/settings/contracts.ts';
 import type { ApiKeysViewRenderHost } from '@features/settings/apikeys/types.ts';
-import { QUOTA_WINDOWS, renderQuotaWindowStatus } from '@features/settings/apikeys/quotaPresentation.ts';
+import { QUOTA_WINDOWS } from '@core/settings/quotaWindows.ts';
+import { renderQuotaWindowStatus } from '@features/settings/apikeys/quotaPresentation.ts';
 import { serverEpochMs } from '@core/time/clock.ts';
 
 const getQuotaModeBadgeClass = (unit: string): string => {

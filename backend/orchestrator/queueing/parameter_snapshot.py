@@ -6,23 +6,34 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from core.errors.exceptions import StateError
+from core.media.image_execution_binding import ImageRequestParameterSnapshot
+from core.media.image_request_errors import build_image_request_validation_error
 from core.models.model_info_fields import coerce_plugin_name
-from core.models.parameter_context import classify_parameters_and_build_fingerprint
+from core.models.parameter_context import (
+    classify_parameter_values,
+    classify_parameters_and_build_fingerprint,
+)
 from core.models.parameter_request_overrides import extract_payload_request_overrides
 from core.orchestrator.protocols_queue import OrchestratorQueueProtocol
+from core.studio.execution_policy import resolve_task_image_assets
+from core.studio.image_recipe import ImageRecipeRecord
 from core.tasks.orchestration_context import (
     OrchestrationContext,
+    build_startup_param_fingerprint,
     with_parameter_snapshot_state,
 )
 from core.tasks.orchestration_context_cache import merge_orchestration_context_snapshot
 from core.tasks.task import Task
 from core.types.json_value import copy_json_value
+from orchestrator.image_request_resolution import resolve_candidate_image_request
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
 
 __all__ = (
     "apply_parameter_snapshot_state_to_context",
+    "apply_image_parameter_snapshot_to_context",
     "build_parameter_snapshot",
     "copy_parameter_overrides",
     "rebuild_requeued_parameter_state",
@@ -51,6 +62,11 @@ async def build_parameter_snapshot(
     raw_params, version = (
         await queue.orchestrator_deps.model_parameter_service.model_get_parameters_and_version(
             universal_id,
+            request_endpoint=(
+                "embeddings"
+                if "embeddings" in context.request_requirements["capabilities"]
+                else None
+            ),
         )
     )
     params = {
@@ -65,6 +81,27 @@ async def build_parameter_snapshot(
     return (params, version)
 
 
+def apply_image_parameter_snapshot_to_context(
+    context: OrchestrationContext,
+    snapshot: ImageRequestParameterSnapshot,
+    plugin_name: str | None,
+) -> OrchestrationContext:
+    parameters = dict(snapshot.parameters)
+    if plugin_name is None:
+        raise StateError("Image parameter snapshot requires a plugin identity.")
+    startup, inference = classify_parameter_values(dict(snapshot.parameter_definitions), parameters)
+    fingerprint = build_startup_param_fingerprint(startup)
+    return replace(
+        context,
+        image_binding=snapshot.binding,
+        parameter_snapshot=(parameters, snapshot.parameter_version),
+        startup_params=startup,
+        inference_params=inference,
+        parameter_version=snapshot.parameter_version,
+        startup_param_fingerprint=fingerprint,
+    )
+
+
 async def apply_parameter_snapshot_state_to_context(
     *,
     queue: OrchestratorQueueProtocol,
@@ -72,7 +109,42 @@ async def apply_parameter_snapshot_state_to_context(
     context: OrchestrationContext,
     plugin_name: str | None,
 ) -> OrchestrationContext:
-    parameter_snapshot = await build_parameter_snapshot(queue, task)
+    image_request = None
+    assets = resolve_task_image_assets(task)
+    image_payload = context.event.payload if context.event is not None else context.request_payload
+    if context.execution_universal_ids and image_payload.get("_request_type") in (
+        "image_generation",
+        "image_edit",
+        "image_upscale",
+    ):
+        universal_id = context.execution_universal_ids[0]
+        model_info = await queue.orchestrator_deps.model_information_service.model_get_info(
+            universal_id
+        )
+        if model_info is not None:
+            image_request = await resolve_candidate_image_request(
+                queue,
+                universal_id,
+                model_info,
+                task.require_orchestration_context() if assets is not None else context,
+                context.parameter_overrides.get(universal_id, {}),
+                captured_inputs=assets.inputs if assets is not None else None,
+                image_recipe=(
+                    ImageRecipeRecord.from_dict(task.metadata["image_recipe"])
+                    if assets is not None
+                    else None
+                ),
+            )
+    if image_request is not None:
+        return apply_image_parameter_snapshot_to_context(context, image_request, plugin_name)
+    if assets is not None:
+        raise build_image_request_validation_error(
+            "The accepted image model is unavailable. Review the operation and select an available model before submitting new work.",
+            reason="image_contract_changed",
+        )
+    parameter_snapshot = await build_parameter_snapshot(
+        queue, task.with_orchestration_context(context, mark_updated=False)
+    )
     startup_params: dict[str, JSONValue] = {}
     inference_params: dict[str, JSONValue] = {}
     parameter_version: int | None = None
@@ -128,6 +200,8 @@ async def rebuild_requeued_parameter_state(
     task: Task,
 ) -> tuple[Task, tuple[JSONDict, int] | None]:
     context = task.require_orchestration_context()
+    if context.translation_checkpoint is not None:
+        return task, context.parameter_snapshot
     plugin_name: str | None = None
     if context.execution_universal_ids:
         model_info = await queue.orchestrator_deps.model_information_service.model_get_info(

@@ -10,6 +10,7 @@ from core.hardware.protocols import GpuSlotStorageManagerProtocol
 from hardware.gpu_tuning.service_dependencies import GpuServiceDependencies
 from hardware.gpu_tuning.slot_payload import observe_locked_slot_inventory
 from hardware.gpu_tuning.slot_state import build_live_state
+from hardware.vendors.intel.i915_power import complete_i915_power_capabilities
 from hardware.vendors.vendor_types import NVIDIA_VENDOR
 
 if TYPE_CHECKING:
@@ -37,6 +38,7 @@ def enrich_gpu_capabilities_with_slots(
     raw_gpus = capabilities.get("gpus")
     if not isinstance(raw_gpus, dict):
         return capabilities
+    complete_i915_power_capabilities(capabilities, gpu_services.remember_until_restart, None)
     observation = observe_locked_slot_inventory(
         executor=executor,
         storage=storage,

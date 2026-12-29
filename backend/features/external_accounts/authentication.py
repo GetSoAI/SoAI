@@ -7,12 +7,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
+from core.oauth.types import OAuthError
 from core.validation.strings import coerce_trimmed_str_or_empty
 from features.external_accounts.external_account_fields import (
     require_external_account_auth_type,
     require_external_account_id,
     require_external_account_username,
 )
+from features.external_accounts.server_errors import build_account_authentication_error
 
 if TYPE_CHECKING:
     from core.external_accounts.protocols import ExternalAccountsServiceProtocol
@@ -39,6 +41,7 @@ async def resolve_external_account_authentication(
     external_accounts: ExternalAccountsServiceProtocol,
     external_account: JSONDict,
     user_id: int,
+    service: str,
     missing_access_token_message: str,
     build_xoauth2_sasl: bool,
 ) -> ExternalAccountAuthentication:
@@ -80,10 +83,17 @@ async def resolve_external_account_authentication(
                 access_token=None,
                 xoauth2_sasl=None,
             )
-        access_token_payload = await external_accounts.get_access_token(
-            user_id=user_id,
-            external_account_id=external_account_id,
-        )
+        try:
+            access_token_payload = await external_accounts.get_access_token(
+                user_id=user_id,
+                external_account_id=external_account_id,
+            )
+        except OAuthError as exception:
+            raise build_account_authentication_error(
+                f"The {service} OAuth sign-in is no longer valid. Reconnect the account.",
+                service=service,
+                cause=exception,
+            ) from exception
         access_token = coerce_trimmed_str_or_empty(access_token_payload.get("access_token"))
         if not access_token:
             raise ValidationError(missing_access_token_message)

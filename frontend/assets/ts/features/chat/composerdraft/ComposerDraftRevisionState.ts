@@ -6,6 +6,7 @@ import type { ComposerDraftManagerDependencies } from '@features/chat/composerdr
 
 class ComposerDraftRevisionState {
     readonly #revisionByConversation = new Map<string, number>();
+    readonly #savedByConversation = new Map<string, { mutationToken: number; revision: number; restored: boolean }>();
     readonly #conflictWarningConversations = new Set<string>();
     readonly #showNotification: ComposerDraftManagerDependencies['showNotification'];
 
@@ -21,8 +22,18 @@ class ComposerDraftRevisionState {
         if (revision > this.get(conversationId)) this.#revisionByConversation.set(conversationId, revision);
     }
 
+    saveSubmissionRevision(conversationId: string, mutationToken: number, revision: number, restored: boolean): void {
+        this.#savedByConversation.set(conversationId, { mutationToken, revision, restored });
+    }
+
+    submissionRevision(conversationId: string, mutationToken: number): { revision: number; restored: boolean } | null {
+        const saved = this.#savedByConversation.get(conversationId);
+        return saved?.mutationToken === mutationToken && saved.revision > 0 && saved.revision === this.get(conversationId) ? saved : null;
+    }
+
     discard(conversationId: string): void {
         this.#revisionByConversation.delete(conversationId);
+        this.#savedByConversation.delete(conversationId);
         this.#conflictWarningConversations.delete(conversationId);
     }
 

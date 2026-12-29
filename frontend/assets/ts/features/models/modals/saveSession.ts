@@ -6,7 +6,7 @@ import { i18n } from '@core/i18n/index.ts';
 import { attachBeforeCloseConfirmationGuard } from '@core/modals/closeGuard.ts';
 import type { ModalPresenterApi } from '@core/modals/modalPresenter.ts';
 import { showUnsavedChangesConfirmation } from '@core/modals/unsavedChangesConfirmation.ts';
-import { createSaveController, SAVE_HEADER_PRIORITY_MODAL, type SaveController } from '@core/save/public.ts';
+import { createSaveController, SAVE_HEADER_PRIORITY_MODAL, type SaveController, type SaveUnitResult } from '@core/save/public.ts';
 import type { NotificationType } from '@core/ui/notifications/notifications.ts';
 
 interface ModelModalSaveHost {
@@ -24,7 +24,8 @@ interface ModelModalSaveSessionArguments {
     requestContextLabel: string;
     resolveSaveButtons: () => HTMLButtonElement[];
     hasChanges: () => boolean;
-    save: () => Promise<void>;
+    isValid?: () => boolean;
+    save: () => Promise<SaveUnitResult>;
     onBusyChange?: (busy: boolean) => void;
     busyRoots?: HTMLElement[];
 }
@@ -52,6 +53,7 @@ const createModelModalSaveSession = (inputArguments: ModelModalSaveSessionArgume
             {
                 id: inputArguments.saveUnitId ?? inputArguments.headerContextId,
                 hasChanges: inputArguments.hasChanges,
+                isValid: () => inputArguments.isValid?.() ?? true,
                 save: inputArguments.save
             }
         ]

@@ -3,6 +3,7 @@
 
 import type { AgentCanonicalPlan } from '@core/chat/agentTypes.ts';
 import { ensureError } from '@core/errors/coerce.ts';
+import { isAbortError } from '@core/errors/abort.ts';
 import { serverEpochMs } from '@core/time/clock.ts';
 import { isArray, isObject, isString } from '@core/typeGuards.ts';
 import { runBoundedRequests } from '@features/chat/messagerenderworker/boundedRequestScheduler.ts';
@@ -25,6 +26,7 @@ interface ChatMessageAssistantBodyWorkerDependencies {
     isCodeRecognitionEnabled: () => boolean;
     isThinkingFeatureEnabled: () => boolean;
     isShowActivitiesEnabled: () => boolean;
+    isActivityGroupingEnabled: () => boolean;
     getActivityDurationDisplayMode: () => ChatActivityDurationDisplayMode;
     isInlineMultimediaPreviewsEnabled: () => boolean;
     shouldCacheSettledAssistantBody: (message: ChatMessage) => boolean;
@@ -89,6 +91,7 @@ class ChatMessageAssistantBodyWorkerRenderer {
                     activityDurationDisplayMode: this.#dependencies.getActivityDurationDisplayMode(),
                     isCurrentConversationExecuting: this.#dependencies.isConversationExecuting(conversationId),
                     canonicalPlan: this.#dependencies.getCanonicalPlan(),
+                    groupSimilarActivities: this.#dependencies.isActivityGroupingEnabled(),
                     suppressAssistantActivityWidgets: false,
                     nowMs: serverEpochMs(),
                     message,
@@ -108,7 +111,7 @@ class ChatMessageAssistantBodyWorkerRenderer {
         try {
             await runBoundedRequests({ factories, maxInFlight, signal: inputArguments.signal });
         } catch (error) {
-            if (inputArguments.signal?.aborted) {
+            if (inputArguments.signal?.aborted || isAbortError(error)) {
                 return;
             }
             const runtimeError = ensureError(error);

@@ -19,6 +19,7 @@ __all__ = (
     "MCPServerAddedEvent",
     "MCPServerConnectedEvent",
     "MCPServerDisconnectedEvent",
+    "MCPServerReconnectionExhaustedEvent",
     "MCPServerRemovedEvent",
     "MCPServerStartedEvent",
     "MCPToolInvokedEvent",
@@ -58,6 +59,12 @@ class MCPServerConnectedEvent(Event):
 class MCPServerDisconnectedEvent(Event):
     server_id: str
     reason: str
+
+
+@dataclass(slots=True)
+class MCPServerReconnectionExhaustedEvent(Event):
+    server_id: str
+    server_name: str
 
 
 @dataclass(slots=True)

@@ -6,16 +6,14 @@ from __future__ import annotations
 from fastapi import Depends, Request, Response, status
 from fastapi.responses import JSONResponse
 
-from core.errors.exceptions import ConflictError, StateError, ValidationError
+from core.errors.exceptions import ConflictError, ValidationError
 from core.state.access import AccessAction
 from core.state.access_policy_overrides import get_effective_access_policy
 from core.state.errors import CannotDeleteLastAdminError, CannotDemoteLastAdminError
 from core.users.user_id import require_strict_user_id
-from core.workspaces.user_workspace_path import (
-    resolve_user_workspace_update,
-)
 from features.api.routes.webui.session_invalidation import publish_user_session_invalidation
 from features.api.routes.webui.user_password_changes import change_webui_user_password
+from features.api.routes.webui.user_workspace_change import change_user_workspace
 from features.api.routes.webui.users_common import serialize_user_response
 from features.api.routes.webui.webui_auth_resource_locking import (
     lock_webui_auth_resources,
@@ -100,7 +98,7 @@ def register_routes(routers: ApiRouters) -> None:
                 status_code=status.HTTP_201_CREATED,
             )
         except ConflictError as exception:
-            raise_conflict(request, str(exception))
+            raise_conflict(request, str(exception), error_type="username_conflict")
 
     @router.patch(
         "/users/{user_id}",
@@ -197,40 +195,24 @@ def register_routes(routers: ApiRouters) -> None:
         request: Request,
         user_id: int,
         payload: AdminUserWorkspacePathUpdate,
+        current_user: CurrentUser = Depends(get_current_user),
         api_context: ApiContext = Depends(resolve_api_context),
     ) -> Response:
-        webui_manager = api_context.dependencies.webui_manager
-        target_user = await webui_fetch_or_404(
-            request,
-            webui_manager.database_users.get_human_user_by_id(user_id),
-            message="User not found.",
-        )
         try:
-            default_workspace_path = target_user.get("default_workspace_path")
-            if not isinstance(default_workspace_path, str):
-                raise StateError("User record is missing default_workspace_path.")
-            resolved_update = resolve_user_workspace_update(
-                api_context.dependencies.files,
-                default_workspace_path=default_workspace_path,
-                requested_value=payload.workspace_path,
-                require_existing_directory=True,
+            updated_user = await change_user_workspace(
+                api_context,
+                actor_id=current_user["id"],
+                user_id=user_id,
+                requested=payload.workspace_path,
+                expected_identity_revision=payload.expected_identity_revision,
             )
         except ValidationError as exception:
             raise_invalid_request(request, exception.message)
-        except StateError as exception:
-            raise_server_error(request, exception.message)
-        updated_user = await webui_manager.database_users.update_user_workspace_path(
-            user_id,
-            resolved_update.workspace_path,
-            resolved_update.workspace_real_path,
-        )
-        if updated_user is None:
-            raise_server_error(request, "Failed to update user workspace path.")
         log_audit_event(
             request,
             "UPDATE_USER_WORKSPACE_PATH",
-            f"user:{target_user['username']}",
-            {"workspace_path": resolved_update.workspace_path, "via": "rest"},
+            f"user:{updated_user['username']}",
+            {"via": "rest"},
         )
         return JSONResponse(content=serialize_user_response(api_context, updated_user))
 

@@ -13,7 +13,7 @@ import { runWithAbortSignalScope } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
-import { DeferredButtonLoading } from '@core/ui/loadingbuttons/deferredLoadingButton.ts';
+import { DEFERRED_BUTTON_LOADING_DELAY_MS, DeferredButtonLoading } from '@core/ui/loadingbuttons/deferredLoadingButton.ts';
 import { showNotification } from '@core/ui/notifications/notifications.ts';
 import { PowerActionService } from '@features/power/actionService.ts';
 import { isPowerActionId } from '@features/power/actionDefinitions.ts';
@@ -176,9 +176,9 @@ class PowerModeController {
         const resolver = createElementResolver(modal, 'Power mode');
         const back = requireButtonElement(resolver, '#power-mode-back', 'Power Back');
         resolver.requireHTMLElement('.modal-content').focus({ preventScroll: true });
-        this.#loading.begin(back);
-        this.#exitPending = this.#motion
-            .exit(modal)
+        const exiting = this.#motion.exit(modal);
+        this.#loading.begin(back, DEFERRED_BUTTON_LOADING_DELAY_MS + this.#motion.remainingMs());
+        this.#exitPending = exiting
             .then(() => {
                 if (this.#session === session) this.#dependencies.presenter.close(POWER_MODE_MODAL_ID, { force: true, reason: 'power-exit' });
             })

@@ -9,16 +9,24 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.di.validation import require_dependencies
+from core.errors.error_types import ErrorType
+from core.errors.exception_logging import log_exception
+from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.events.types_base import Event
+from core.events.types_models_routing_commands import UpdateRoutingConfigCommand
 from core.events.types_models_routing_events import RoutingConfigChangedEvent
 from core.logging.trace import get_logger
 from core.orchestrator.protocols_scheduler import OrchestratorSchedulerProtocol
 from core.orchestrator.routing_config import RoutingConfig
 from core.plugins.protocols_guardian import DirectorComponentContext
+from core.tasks.failure_events import send_error_event_and_finalize
 from core.tasks.periodic import run_periodic_task
 from core.tasks.protocols import CancelTaskCallable, SpawnTrackedTaskCallable
 from orchestrator.config import build_runtime_config
 from orchestrator.control.context_holder import ComponentContextHolder
+from orchestrator.control.plugin_command_dependencies import (
+    OrchestratorPluginCommandDependencies,
+)
 from orchestrator.internal_protocols import (
     GuardianRefProtocol,
     OrchestratorCapacityProtocol,
@@ -42,10 +50,12 @@ __all__ = (
     "handle_routing_config_changed",
     "queue_monitor_loop",
     "transient_failure_cleanup_loop",
+    "schedule_routing_update",
     "update_component_context",
 )
 
 LOGGER_NAME = "SoAI.orchestrator.control.config_management"
+OPERATION_SCHEDULE_ROUTING_UPDATE = "orchestrator.control.schedule_routing_update"
 
 
 _ROUTING_CONFIG_LIMIT_RESOLUTION_CONCURRENCY: int = 8
@@ -123,6 +133,40 @@ def update_component_context(
         guardian.update_component_context(updated_context)
 
 
+async def schedule_routing_update(
+    event: Event,
+    *,
+    deps: OrchestratorPluginCommandDependencies,
+) -> None:
+    if not isinstance(event, UpdateRoutingConfigCommand):
+        return
+    update = deps.lifecycle.routing.handle_update_routing_config(event)
+    try:
+        _ = await deps.spawn_background_task(
+            coro=update,
+            owner="orchestrator_routing_update",
+            name="orchestrator-routing-update",
+            cancellation_id=event.context.cancellation_id if event.context else None,
+        )
+    except asyncio.CancelledError:
+        update.close()
+        raise
+    except HANDLED_RUNTIME_EXCEPTIONS as exception:
+        update.close()
+        log_exception(
+            get_logger(LOGGER_NAME),
+            exception,
+            message="Failed to schedule routing configuration update.",
+            operation=OPERATION_SCHEDULE_ROUTING_UPDATE,
+        )
+        await send_error_event_and_finalize(
+            event.reply_channel,
+            "Failed to schedule routing configuration update.",
+            ErrorType.SERVER_ERROR,
+            registry=deps.task_registry,
+        )
+
+
 async def handle_routing_config_changed(
     event: Event,
     *,
@@ -152,6 +196,7 @@ async def handle_routing_config_changed(
         component_context_holder=component_context_holder,
         routing_config=updated_config,
     )
+    await deps.virtual_model_health.reconcile_pool_notification_ownership()
     await deps.orchestrator.model_information_service.model_invalidate_list_caches()
     await deps.orchestrator.model_resolution_service.model_invalidate_resolution_cache()
     runtime_config = build_runtime_config(

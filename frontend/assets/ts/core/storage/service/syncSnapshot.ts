@@ -1,9 +1,12 @@
 /* SoAI - Shared storage sync snapshot [frontend/assets/ts/core/storage/service/syncSnapshot.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isFirstDayOfWeek } from '@core/time/localCalendar.ts';
+import { isNotificationVolume } from '@core/ui/sound/volume.ts';
 import { isAnimationSpeed } from '@core/animations/speed.ts';
 import { isDateFormatPreference, isMeasurementUnitsPreference, isRegionalLocalePreference } from '@core/localization/public.ts';
 import { isInterfaceScalePercent } from '@core/layout/interfaceScale.ts';
+import { isInterfaceFontId } from '@core/theme/interfaceFont.ts';
 import { normalizeSessionData } from '@core/storage/normalization.ts';
 import { isBoolean, isObject, isString } from '@core/typeGuards.ts';
 import { normalizeCrossTabRevision, serializeCrossTabRevision, type CrossTabRevision } from '@core/crosstab/revision.ts';
@@ -59,10 +62,16 @@ const normalizeStorageSyncSnapshot = (value: JsonValue | undefined): StorageSync
         if (interfaceScale !== undefined && !isInterfaceScalePercent(interfaceScale)) {
             return null;
         }
+        const interfaceFont = uiCache['interface_font'];
+        if (interfaceFont !== undefined && !isInterfaceFontId(interfaceFont)) {
+            return null;
+        }
         const regionalLocale = uiCache['regional_locale'];
         if (regionalLocale !== undefined && !isRegionalLocalePreference(regionalLocale)) {
             return null;
         }
+        if (uiCache['notification_volume'] !== undefined && !isNotificationVolume(uiCache['notification_volume'])) return null;
+        if (uiCache['first_day_of_week'] !== undefined && !isFirstDayOfWeek(uiCache['first_day_of_week'])) return null;
         const dateFormat = uiCache['date_format'];
         if (dateFormat !== undefined && !isDateFormatPreference(dateFormat)) {
             return null;

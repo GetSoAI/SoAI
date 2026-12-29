@@ -10,6 +10,7 @@ from core.errors.exception_logging import log_exception
 from core.errors.messages import resolve_exception_error_message
 from core.errors.public_projection import project_public_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.external_accounts.sync_warnings import append_sync_warning
 from core.logging.trace import get_logger
 from core.validation.strings import coerce_trimmed_str_or_empty
 from features.calendar.calendar_sync_notifications import (
@@ -19,7 +20,6 @@ from features.calendar.calendar_sync_notifications import (
     resolve_calendar_event_start,
     resolve_calendar_event_summary,
 )
-from features.calendar.calendar_sync_warning_support import append_sync_warning
 
 if TYPE_CHECKING:
     from core.calendar.protocols import DatabaseCalendarProtocol

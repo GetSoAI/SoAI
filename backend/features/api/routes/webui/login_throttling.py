@@ -13,13 +13,13 @@ from core.auth.auth_guard_throttling import (
     reset_auth_guard_failures,
     resolve_auth_guard_throttle,
 )
+from core.auth.protocols import AuthGuardProtocol
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import SoAIError
 from core.logging.trace import get_logger
 from core.timing.durations import ms_to_seconds_ceil
 from core.timing.epoch import epoch_ms
-from core.wallpaper.protocols import AuthGuardProtocol
 from features.api.runtime.errors import raise_rate_limit
 
 if TYPE_CHECKING:

@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from core.conversations.archived_conversation_models import (
@@ -85,7 +87,16 @@ class SearchResultPrompt(BaseModel):
     color: str | None = None
 
 
+class SearchResultStudioTask(BaseModel):
+    task_id: str
+    title: str | None
+    operation: Literal["image_generation", "image_edit", "image_upscale"] | None
+    created_at_ms: int
+
+
 class SearchResults(BaseModel):
+    studio_tasks: list[SearchResultStudioTask] = Field(default_factory=list[SearchResultStudioTask])
+    studio_search_error: str | None = None
     plugins: list[SearchResultPlugin] = Field(default_factory=list[SearchResultPlugin])
     models: list[SearchResultModel] = Field(default_factory=list[SearchResultModel])
     devices: list[SearchResultDevice] = Field(default_factory=list[SearchResultDevice])

@@ -33,6 +33,7 @@ def normalize_responses_event_for_storage(
     model: str,
     created_at: int,
     public_error: ErrorPublicPayload | None = None,
+    previous_response_id: str | None = None,
 ) -> tuple[JSONDict, JSONDict, str, bool]:
     error_value = payload.get("error")
     if isinstance(error_value, dict):
@@ -81,6 +82,8 @@ def normalize_responses_event_for_storage(
             created_at=created_at,
             public_error=public_error,
         )["error"]
+    if previous_response_id is not None:
+        response_json["previous_response_id"] = previous_response_id
     enriched["response"] = dict(response_json)
     return enriched, response_json, status, is_terminal_response_payload(enriched)
 

@@ -1,8 +1,10 @@
 /* SoAI - Chat page lifecycle [frontend/assets/ts/pages/chat/controllers/page/lifecycle.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { observeUserMessagePreviews } from '@pages/chat/controllers/userMessagePreviewController.ts';
+import { setBackDismissal } from '@core/backDismissal.ts';
 import { fetchSystemLimits } from '@core/api/systemLimitsService.ts';
-import { raceWithAbortSignal } from '@core/errors/abort.ts';
+import { isAbortError, raceWithAbortSignal } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { prepareInterfaceEmphasisFont } from '@core/layout/typographyReadiness.ts';
 import { waitForElementAnimations } from '@core/pageTransitions.ts';
@@ -10,7 +12,8 @@ import { createHeaderActionController } from '@core/headerActionBus.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { runAbortable, signalAborted } from '@core/lifecycle/abortSignals.ts';
 import { isJsonValue, type JsonObject } from '@core/types/jsonValues.ts';
-import { normalizeConversationId, readConversationIdFromRouteParameters, resolveMostRecentConversation, type ModelStreamReadiness } from '@features/chat/public.ts';
+import { CHAT_ACTION_BROWSE_CONVERSATIONS, CHAT_ACTION_NEW_CONVERSATION, readConversationIdFromRouteParameters } from '@core/chat/chatRoutes.ts';
+import { CHAT_SELECTORS, normalizeConversationId, resolveMostRecentConversation, type ModelStreamReadiness } from '@features/chat/public.ts';
 import { setupAutoSave, type ChatUiBehaviorsOwner } from '@pages/chat/controllers/chatUiBehaviors.ts';
 import { normalizeDetachedBootstrapParameters } from '@pages/chat/controllers/detached/chatDetachedBootstrap.ts';
 import { configureDetachedEnvironment, type DetachedWindowHost } from '@pages/chat/controllers/detached/chatDetachedWindow.ts';
@@ -104,7 +107,15 @@ const prepareChatPageInitialContent = async (host: ChatLiveUpdatesHost, paramete
     const requestedConversationId = readConversationIdFromRouteParameters(Object.fromEntries(Object.entries(parameters).flatMap(([key, value]) => (typeof value === 'string' ? [[key, value]] : []))));
     const hasDetachedConversationId = detachedConversationId !== null && host.conversationState.conversations.has(detachedConversationId);
     const requestedOrDetachedConversationId = hasDetachedConversationId ? detachedConversationId : requestedConversationId;
-    if (requestedOrDetachedConversationId) {
+    if (parameters['action'] === CHAT_ACTION_BROWSE_CONVERSATIONS) host.uiBehaviors.conversations.setSidebarOpen(true);
+    if (parameters['action'] === CHAT_ACTION_NEW_CONVERSATION) {
+        const openedNewConversation = await runStep(async () => {
+            await host.conversationView.requireActions().openOrCreateNewConversation({ refreshUi: false, syncRoute: false });
+        });
+        if (!openedNewConversation) return;
+    } else if (host.conversationState.peopleThreadId) {
+        if (!(await runStep(() => host.conversationView.requireActions().clearConversationSelection({ syncRoute: false, refreshUi: false })))) return;
+    } else if (requestedOrDetachedConversationId) {
         if (host.conversationState.conversations.has(requestedOrDetachedConversationId)) {
             if (!(await runStep(() => host.conversationView.requireActions().activateConversationById(requestedOrDetachedConversationId, { refreshUi: false, syncRoute: false })))) {
                 return;
@@ -135,6 +146,7 @@ const prepareChatPageInitialContent = async (host: ChatLiveUpdatesHost, paramete
     }
     host.conversationRuntime.requireStorage().saveChatState(true);
     host.composerSurface.requireUi().initialize();
+    observeUserMessagePreviews(host.uiBehaviors.presentation.pageDom.requireHTMLElement(CHAT_SELECTORS.MESSAGES_AREA), host.services.mountScope, signal);
     host.lifecycleResources.autoSaveCleanup?.();
     host.lifecycleResources.autoSaveCleanup = null;
     const autoSave = setupAutoSave(host.uiBehaviors);
@@ -153,8 +165,13 @@ const prepareChatPageInitialContent = async (host: ChatLiveUpdatesHost, paramete
     if (
         !(await runStep(async () => {
             await host.uiBehaviors.layout.applySidebarState();
-            const mainContainer = host.uiBehaviors.presentation.pageDom.require('.chat-main-container');
-            await waitForElementAnimations(mainContainer, { signal });
+            const { pageDom, isMobileSidebarViewport } = host.uiBehaviors.presentation;
+            const sidebar = pageDom.optional(CHAT_SELECTORS.SIDEBAR);
+            if (sidebar) host.uiBehaviors.persistence.pageResources.track(() => setBackDismissal(sidebar, null));
+            const sidebarMotionSurface = pageDom.require(isMobileSidebarViewport() ? '.chat-main-container' : '.chat-messages-area-shell');
+            await waitForElementAnimations(sidebarMotionSurface, { signal }).catch((error) => {
+                if (!isAbortError(error)) chatLogger('warn', 'Chat sidebar motion did not complete', ensureError(error));
+            });
         }))
     ) {
         return;
@@ -219,7 +236,7 @@ const prepareChatPageInitialContent = async (host: ChatLiveUpdatesHost, paramete
                     const model = host.conversationState.modelIndex.get(modelId);
                     return model !== undefined && isChatSelectableModel(model);
                 },
-                updateConversationSettings: (conversationId, patch) => host.conversationRuntime.requireConversation().updateConversationSettings(conversationId, patch),
+                applyTrialSettings: (conversationId, patch) => host.conversationRuntime.requireConversation().updateConversationSettings(conversationId, patch, false, false),
                 refreshConversationSettings: (conversationId) => host.conversationView.requireActions().handleConversationSettingsAuthorityChangedEvent(conversationId)
             },
             parameters

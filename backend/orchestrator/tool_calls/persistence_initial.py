@@ -172,6 +172,8 @@ def _build_tool_call_create_request(
         created_at_ms=row_created_at_ms,
         completed_at_ms=terminal_completed_at_ms,
         exclusive_claim=exclusive_claim,
+        return_committed_claim=exclusive_claim
+        and context.request_context.parallel_read_batch is not None,
     )
 
 

@@ -7,12 +7,14 @@ from typing import TYPE_CHECKING
 
 from core.mcp.qualified_name import encode_qualified_tool_name
 from core.mcp.tool_entries import build_remote_tool_entry, build_tool_entry
+from core.studio.tool_operations import LOCAL_IMAGE_TOOL_NAMES
 from mcp.protocol.types import MCPServerStatus
 from mcp.registry.internal_protocols import MCPRegistryManagerProtocol
 from mcp.registry.tools_definitions import build_tool_definitions
 from mcp.tools.openai_owner_context import has_openai_conversation_owner
 
 if TYPE_CHECKING:
+    from core.state.access import AccessAction
     from core.types.json import JSONDict
 
 __all__ = ("handle_tools_list",)
@@ -33,14 +35,36 @@ def _should_expose_local_tool(
     ) or has_openai_conversation_owner(str(session.session_id or ""))
 
 
-async def handle_tools_list(manager: MCPRegistryManagerProtocol, parameters: JSONDict) -> JSONDict:
+async def handle_tools_list(
+    manager: MCPRegistryManagerProtocol,
+    parameters: JSONDict,
+    *,
+    credential_actions: frozenset[AccessAction] = frozenset(),
+) -> JSONDict:
     tools: list[JSONDict] = []
     tool_definitions = build_tool_definitions()
-    local_tool_names = sorted(manager.state.registration.registered_tools.keys())
+    local_tool_names = [
+        name
+        for name in sorted(manager.state.registration.registered_tools.keys())
+        if _should_expose_local_tool(manager, tool_name=name)
+    ]
+    image_definitions = {
+        name: tool_definitions[name]
+        for name in local_tool_names
+        if name in LOCAL_IMAGE_TOOL_NAMES and name in tool_definitions
+    }
+    utility_tools = manager.utility_tools
+    projected = (
+        await utility_tools.project_image_tool_definitions(
+            image_definitions,
+            user_id=manager.context.current_session_identity()[0],
+            credential_actions=credential_actions,
+        )
+        if utility_tools is not None and image_definitions
+        else {}
+    )
     for name in local_tool_names:
-        if not _should_expose_local_tool(manager, tool_name=name):
-            continue
-        definition = tool_definitions.get(name, {})
+        definition = projected.get(name, tool_definitions.get(name, {}))
         tools.append(build_tool_entry(name=name, definition=definition))
     async with manager.connection_registry.connections_lock:
         for connection in manager.connection_registry.connections.values():

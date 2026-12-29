@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { BufferedApiResponse } from '@core/api/bufferedResponse.ts';
-import { sanitizeDownloadFilename, triggerDownloadLink } from '@core/primitives/download.ts';
+import { downloadBlob, sanitizeDownloadFilename } from '@core/primitives/download.ts';
+import { throwIfAborted } from '@core/errors/abort.ts';
+import { resolvePathExtension } from '@core/filePathResolution.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
@@ -33,7 +35,8 @@ const parseContentDispositionFilename = (headerValue: string | null): string | n
     return null;
 };
 
-const downloadAuthenticatedResponse = async <ResponseValue>(responseValue: ResponseValue, options: { filename?: string | null } = {}): Promise<string> => {
+const downloadAuthenticatedResponse = async <ResponseValue>(responseValue: ResponseValue, options: { filename?: string | null; filenameStem?: string; requireFilename?: boolean; signal?: AbortSignal | undefined } = {}): Promise<string> => {
+    throwIfAborted(options.signal);
     let blob: Blob;
     let headers: Headers;
     if (responseValue instanceof BufferedApiResponse) {
@@ -47,19 +50,12 @@ const downloadAuthenticatedResponse = async <ResponseValue>(responseValue: Respo
     }
     const headerFilename = parseContentDispositionFilename(headers.get('content-disposition'));
     const fallbackFilename = typeof options.filename === 'string' ? toTrimmedString(options.filename) : '';
-    const filenameCandidate = headerFilename || fallbackFilename;
-    const filename = filenameCandidate ? sanitizeDownloadFilename(filenameCandidate, 'download') : '';
-    const href = URL.createObjectURL(blob);
-    try {
-        triggerDownloadLink({
-            href,
-            ...(filename ? { filename } : { forceDownload: true }),
-            revokeObjectUrl: true
-        });
-    } catch (error) {
-        URL.revokeObjectURL(href);
-        throw error;
-    }
+    const extension = options.filenameStem === undefined ? null : resolvePathExtension(headerFilename);
+    const filenameCandidate = extension === null ? headerFilename || fallbackFilename : `${options.filenameStem}.${extension}`;
+    const filename = filenameCandidate ? sanitizeDownloadFilename(filenameCandidate, options.requireFilename === true ? '' : 'download') : '';
+    if (options.requireFilename === true && filename === '') return '';
+    throwIfAborted(options.signal);
+    downloadBlob(blob, filename);
     return filename || '';
 };
 

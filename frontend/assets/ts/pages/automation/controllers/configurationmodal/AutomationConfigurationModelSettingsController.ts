@@ -12,7 +12,7 @@ import { cloneStructured } from '@core/primitives/clone.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import type { IconOptions } from '@core/ui/icons/iconservice/public.ts';
-import type { ReadOnlyFileBrowserApi } from '@core/fileexplorerbrowser/types.ts';
+import type { FileBrowserTaskObserver, ReadOnlyFileBrowserApi } from '@core/fileexplorerbrowser/types.ts';
 import { WorkspacePathDraft } from '@core/fileexplorerbrowser/workspacePathDraft.ts';
 import type { ModalPresenterApi } from '@core/modals/modalPresenter.ts';
 import { McpFormController } from '@core/mcp/mcpFormController.ts';
@@ -101,7 +101,7 @@ class AutomationConfigurationModelSettingsController {
         this.#mcp.destroy();
     }
 
-    async openWorkspaceModal(api: ReadOnlyFileBrowserApi, canApply: () => boolean, signal?: AbortSignal): Promise<boolean> {
+    async openWorkspaceModal(api: ReadOnlyFileBrowserApi, awaitTask: FileBrowserTaskObserver, canApply: () => boolean, signal?: AbortSignal): Promise<boolean> {
         if (
             await this.#workspace.open({
                 owner: this.#ui.owner,
@@ -109,13 +109,13 @@ class AutomationConfigurationModelSettingsController {
                     currentWorkspacePath: this.#workspace.getCurrentWorkspacePath(),
                     browserApi: api
                 },
+                awaitTask,
                 readOnly: this.#readOnly,
                 canApply,
                 signal,
                 strings: {
                     title: i18n.t('automation.modal.workspace.title'),
-                    message: i18n.t('automation.modal.workspace.description'),
-                    chooseCurrent: i18n.t('common.save')
+                    message: i18n.t('automation.modal.workspace.description')
                 }
             })
         ) {
@@ -223,15 +223,9 @@ class AutomationConfigurationModelSettingsController {
                       options: models.map((model) => createOption(model))
                   }))
                 : this.#availableModels.map((model) => createOption(model));
-        replaceSelectOptions(select, selectedModel ? entries : [placeholderOption, ...entries]);
         const normalizedSelectedModel = toTrimmedString(selectedModel);
-        if (normalizedSelectedModel && !this.#availableModels.some((model) => model.id === normalizedSelectedModel)) {
-            const option = document.createElement('option');
-            option.value = normalizedSelectedModel;
-            option.textContent = i18n.t('automation.modal.unavailableModelOption', { model: normalizedSelectedModel });
-            option.disabled = true;
-            select.append(option);
-        }
+        const unavailableOption: SelectOptionDefinition[] = normalizedSelectedModel && !this.#availableModels.some((model) => model.id === normalizedSelectedModel) ? [{ value: normalizedSelectedModel, label: i18n.t('automation.modal.unavailableModelOption', { model: normalizedSelectedModel }), disabled: true }] : [];
+        replaceSelectOptions(select, [...(selectedModel ? [] : [placeholderOption]), ...entries, ...unavailableOption]);
         if (!normalizedSelectedModel) {
             setSelectValueAndSyncDefault(select, this.#resolveDefaultModel());
             return;

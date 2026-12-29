@@ -1,6 +1,7 @@
 /* SoAI - Frontend OS operation response contracts [frontend/assets/ts/core/api/contracts/osOperationContracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { decodeApiContractArray } from '@core/api/contracts/apiContractArrays.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
 import { requireRecord } from '@core/types/payloadRecordReaders.ts';
 import { readRequiredFiniteNumberValue } from '@core/types/payloadNumberReaders.ts';
@@ -41,21 +42,14 @@ interface OsDryRunDisplay {
     warnings: string[];
 }
 
-const readStringArray = (value: ApiResponsePayload, label: string): string[] => {
-    if (!Array.isArray(value)) throw new TypeError(`${label} must be an array`);
-    return value.map((entry, index) => readRequiredStringValue(entry, `${label}[${String(index)}]`));
-};
-
 const decodeOsOperationResponse = (value: ApiResponsePayload, label: string): OsOperationResponse => {
     const record = requireRecord(value, label);
     if (record['dry_run'] === true) {
-        const commandsValue = record['planned_commands'];
-        if (!Array.isArray(commandsValue)) throw new TypeError(`${label}.planned_commands must be an array`);
         return {
             dryRun: true,
-            plannedCommands: commandsValue.map((command, index) => readStringArray(command, `${label}.planned_commands[${String(index)}]`)),
-            predictedEffects: readStringArray(record['predicted_effects'], `${label}.predicted_effects`),
-            warnings: readStringArray(record['warnings'], `${label}.warnings`)
+            plannedCommands: decodeApiContractArray(record['planned_commands'], `${label}.planned_commands`, (command, commandLabel) => decodeApiContractArray(command, commandLabel, readRequiredStringValue)),
+            predictedEffects: decodeApiContractArray(record['predicted_effects'], `${label}.predicted_effects`, readRequiredStringValue),
+            warnings: decodeApiContractArray(record['warnings'], `${label}.warnings`, readRequiredStringValue)
         };
     }
     if (record['status'] === 'accepted') {

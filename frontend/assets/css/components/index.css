@@ -2,10 +2,13 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @import url('./feedback/spinner.css') layer(components);
-@import url('./feedback/ring-gauge.css') layer(components);
+@import url('./feedback/preloader-wordmark.css') layer(components);
+@import url('./feedback/gauge-dial.css') layer(components);
+@import url('./feedback/gauge-dial-knob.css') layer(components);
+@import url('./feedback/analog-clock.css') layer(components);
+@import url('./feedback/throughput-recorder.css') layer(components);
 @import url('./controls/button-base.css') layer(components);
 @import url('./controls/label-base.css') layer(components);
-@import url('./data/parameter-descriptions.css') layer(components);
 @import url('./collections/collection-card-metrics.css') layer(components);
 @import url('./chat/chat-toolbar-layers.css') layer(components);
 @import url('./controls/button-variants.css') layer(components);
@@ -40,6 +43,7 @@
 @import url('./controls/batch-toolbar.css') layer(components);
 @import url('./controls/toggle-selection-mode.css') layer(components);
 @import url('./data/model-plugin-controls.css') layer(components);
+@import url('./data/svg-code-preview.css') layer(components);
 @import url('./layout/glass-surfaces.css') layer(components);
 @import url('./layout/blur-blob-background.css') layer(components);
 @import url('./layout/menus.css') layer(components);
@@ -51,6 +55,7 @@
 @import url('./layout/title-bars.css') layer(components);
 @import url('./collections/tables.css') layer(components);
 @import url('./collections/search-item.css') layer(components);
+@import url('./collections/search-suggestions.css') layer(components);
 @import url('./modals/modal-body.css') layer(components);
 @import url('./data/log-entries.css') layer(components);
 @import url('./charts/pie-colors.css') layer(components);
@@ -76,6 +81,7 @@
 @import url('./layout/page-header-toolbars.css') layer(components);
 @import url('./feedback/mini-stat-cards.css') layer(components);
 @import url('./layout/page-header-title.css') layer(components);
+@import url('./layout/page-header-summary.css') layer(components);
 @import url('./layout/page-header-filters.css') layer(components);
 @import url('./controls/toggle-switch.css') layer(components);
 @import url('./modals/modal-shell.css') layer(components);
@@ -83,8 +89,10 @@
 @import url('./modals/modal-chrome.css') layer(components);
 @import url('./modals/folder-picker.css') layer(components);
 @import url('./modals/prompt-delete-and-view-modal.css') layer(components);
-@import url('./modals/prompt-color-surface.css') layer(components);
+@import url('./collections/color-surface.css') layer(components);
 @import url('./modals/content-preview-modal.css') layer(components);
+@import url('./modals/content-preview-comparison.css') layer(components);
+@import url('./modals/content-preview-drawing-toolbar.css') layer(components);
 @import url('./modals/content-preview-info.css') layer(components);
 @import url('./modals/content-preview-image-viewer.css') layer(components);
 @import url('./modals/prompt-enhancer-modal.css') layer(components);
@@ -98,7 +106,6 @@
 @import url('./controls/tabs-nav.css') layer(components);
 @import url('./controls/tabs-buttons.css') layer(components);
 @import url('./controls/tabs-content.css') layer(components);
-@import url('./modals/modal-tabs.css') layer(components);
 @import url('./modals/modal-tab-panels.css') layer(components);
 @import url('./charts/chart-canvas.css') layer(components);
 @import url('./charts/chart-states.css') layer(components);
@@ -119,10 +126,13 @@
 @import url('./prompts/picker-modal.css') layer(components);
 @import url('./chat/chat-character-map-modal.css') layer(components);
 @import url('./chat/chat-sketch-modal.css') layer(components);
+@import url('./modals/drawing-editor.css') layer(components);
+@import url('./modals/drawing-text-selection.css') layer(components);
+@import url('./modals/drawing-brush-preview.css') layer(components);
 @import url('./chat/chat-composer-buttons.css') layer(components);
 @import url('./chat/chat-configuration-avatar.css') layer(components);
 @import url('./chat/chat-configuration-modal.css') layer(components);
-@import url('./chat/chat-configuration-presets.css') layer(components);
+@import url('./modals/preset-library.css') layer(components);
 @import url('./chat/chat-empty-state-mode-indicator.css') layer(components);
 @import url('./chat/chat-empty-state-suggestions.css') layer(components);
 @import url('./chat/chat-voice-call-modal.css') layer(components);
@@ -137,15 +147,15 @@
 @import url('./chat/chat-news-widget-list.css') layer(components);
 @import url('./chat/chat-plan-widget.css') layer(components);
 @import url('./chat/chat-weather-widget.css') layer(components);
+@import url('./chat/chat-weather-widget-chart.css') layer(components);
+@import url('./chat/chat-weather-widget-chart-reading.css') layer(components);
 @import url('./chat/chat-weather-widget-forecast.css') layer(components);
-@import url('./chat/chat-weather-widget-forecast-days.css') layer(components);
+@import url('./chat/chat-weather-widget-scene.css') layer(components);
 @import url('./chat/chat-weather-widget-motion.css') layer(components);
 @import url('./chat/chat-message-layout.css') layer(components);
 @import url('./chat/chat-messages-base.css') layer(components);
 @import url('./chat/chat-messages-responsive.css') layer(components);
 @import url('./chat/chat-model-selector.css') layer(components);
-@import url('./chat/chat-model-menu-search.css') layer(components);
-@import url('./chat/chat-model-menu-overlays.css') layer(components);
 @import url('./chat/chat-authority-lock.css') layer(components);
 @import url('./controls/color-picker-options.css') layer(components);
 @import url('./chat/composer-and-input-actions.css') layer(components);
@@ -158,12 +168,16 @@
 @import url('./layout/header-overflow-menu.css') layer(components);
 @import url('./chat/chat-composer-model-selector.css') layer(components);
 @import url('./chat/inline-activity-badge.css') layer(components);
+@import url('./chat/inline-activity-groups.css') layer(components);
 @import url('./chat/inline-activity-duration.css') layer(components);
 @import url('./chat/inline-activity-header-actions.css') layer(components);
 @import url('./chat/inline-activity-details.css') layer(components);
 @import url('./chat/inline-activity-pending.css') layer(components);
 @import url('./chat/inline-tool-activity.css') layer(components);
+@import url('./chat/inline-tool-directory.css') layer(components);
 @import url('./chat/inline-tool-ansi.css') layer(components);
+@import url('./chat/inline-tool-shell.css') layer(components);
+@import url('./chat/inline-tool-detail-layouts.css') layer(components);
 @import url('./chat/inline-tool-code-blocks.css') layer(components);
 @import url('./chat/inline-tool-code-diffs.css') layer(components);
 @import url('./chat/inline-tool-status-values.css') layer(components);
@@ -176,6 +190,8 @@
 @import url('./chat/message-editing-and-prompt-previews.css') layer(components);
 @import url('./chat/message-error-states.css') layer(components);
 @import url('./chat/message-info-modal.css') layer(components);
+@import url('./modals/modal-metadata.css') layer(components);
+@import url('./modals/configuration-modal.css') layer(components);
 @import url('./chat/chat-configuration-layout.css') layer(components);
 @import url('./chat/message-markdown-basics.css') layer(components);
 @import url('./chat/message-markdown-table-sorting.css') layer(components);
@@ -186,9 +202,18 @@
 @import url('./modals/secret-prompt-and-memory-modals.css') layer(components);
 @import url('./layout/sidebar-shell.css') layer(components);
 @import url('./chat/chat-sidebar-state.css') layer(components);
-@import url('./feedback/suggestions-and-previews.css') layer(components);
+@import url('./chat/chat-previews-and-todo.css') layer(components);
+@import url('./feedback/suggestion-cards.css') layer(components);
+@import url('./feedback/media-reveal.css') layer(components);
+@import url('./feedback/agent-todo-menu.css') layer(components);
 @import url('./data/tool-approval-preview.css') layer(components);
 @import url('./layout/toolbar-and-header-actions.css') layer(components);
 @import url('./feedback/prompts-highlight.css') layer(components);
-@import url('./chat/chat-configuration-library.css') layer(components);
+@import url('./modals/configuration-library.css') layer(components);
+@import url('./chat/chat-memory-library.css') layer(components);
 @import url('./chat/chat-skills.css') layer(components);
+
+@import url('./controls/choice-chips.css') layer(components);
+@import url('./controls/segmented-control.css') layer(components);
+@import url('./modals/modal-grids.css') layer(components);
+@import url('./feedback/callouts.css') layer(components);

@@ -15,6 +15,10 @@ const isConversationActivationCurrent = (runtime: ChatConversationActionsControl
 };
 
 const isConversationActivationRedundant = (runtime: ChatConversationActionsControllerRuntime, conversationId: string): boolean => {
+    const pendingExit = runtime.pendingConversationExit;
+    if (pendingExit !== null && runtime.concurrencyScope.isConversationActivationSnapshotLive(pendingExit.activation)) {
+        return pendingExit.destinationId === conversationId;
+    }
     if (runtime.state.getCurrentConversationId() !== conversationId) {
         return false;
     }
@@ -28,17 +32,6 @@ const isConversationActivationRedundant = (runtime: ChatConversationActionsContr
     return hydrationState.status === 'idle';
 };
 
-const presentConversationActivationFailure = (runtime: ChatConversationActionsControllerRuntime, conversationId: string, activation: ConversationActivationSnapshot): boolean => {
-    if (!isConversationActivationCurrent(runtime, conversationId, activation)) {
-        return false;
-    }
-    runtime.state.setSelectedConversationHydrationState({
-        conversationId,
-        status: 'error'
-    });
-    return true;
-};
-
 const prepareSelectedConversationHydrationState = (runtime: ChatConversationActionsControllerRuntime, conversationId: string, isVisualActivation: boolean, hydrate: boolean): boolean => {
     const conversation = runtime.state.getConversation(conversationId);
     const shouldHydrate = hydrate && runtime.conversationManager.isConversationPersisted(conversationId);
@@ -49,23 +42,24 @@ const prepareSelectedConversationHydrationState = (runtime: ChatConversationActi
     }
     runtime.state.setSelectedConversationHydrationState({
         conversationId,
-        status: isVisualActivation ? 'loading' : 'idle'
+        status: isVisualActivation && shouldHydrate ? 'loading' : 'idle'
     });
     return shouldHydrate;
 };
 
 const renderActivatedConversationWindow = async (runtime: ChatConversationActionsControllerRuntime): Promise<void> => {
     runtime.host.view.invalidateChatMarkup('current');
-    await runtime.host.view.renderCurrentConversation();
+    await runtime.host.view.renderCurrentConversation({ untilShown: true });
     runtime.chatStreamingController.refreshCurrentConversationActivityClock();
 };
 
-const awaitConversationLoadingVisualCommit = async (runtime: ChatConversationActionsControllerRuntime, conversationId: string, activation: ConversationActivationSnapshot): Promise<void> => {
-    if (!isConversationActivationCurrent(runtime, conversationId, activation)) {
+const awaitConversationLoadingVisualCommit = async (runtime: ChatConversationActionsControllerRuntime, conversationId: string | null, activation: ConversationActivationSnapshot): Promise<void> => {
+    if (conversationId === null ? !runtime.concurrencyScope.isConversationActivationSnapshotLive(activation) || runtime.state.getCurrentConversationId() !== null : !isConversationActivationCurrent(runtime, conversationId, activation)) {
         return;
     }
     runtime.host.view.flushDOMUpdates();
     try {
+        await runtime.uiManager.setConversationTransitionContentPhase(activation.sequence, 'loading', activation.signal);
         await awaitPresentationFrame(activation.signal, 'Chat conversation loading visual commit aborted.');
     } catch (error) {
         if (isAbortError(error)) {
@@ -109,10 +103,6 @@ const schedulePostHydrationConversationPreparation = (runtime: ChatConversationA
 };
 
 const hydrateSelectedConversationAfterActivation = async (runtime: ChatConversationActionsControllerRuntime, conversationId: string, activation: ConversationActivationSnapshot): Promise<'ready' | 'error' | 'cancelled'> => {
-    if (!runtime.conversationManager.isConversationPersisted(conversationId)) {
-        runtime.state.setSelectedConversationHydrationState({ conversationId, status: 'idle' });
-        return 'ready';
-    }
     try {
         const scrollAnchor = runtime.uiManager.resolveConversationScrollRestoreCursor(conversationId);
         try {
@@ -131,17 +121,14 @@ const hydrateSelectedConversationAfterActivation = async (runtime: ChatConversat
         if (!isConversationActivationCurrent(runtime, conversationId, activation)) {
             return 'cancelled';
         }
-        runtime.state.setSelectedConversationHydrationState({ conversationId, status: 'idle' });
     } catch (error) {
-        if (isAbortError(error)) {
+        if (isAbortError(error) || !isConversationActivationCurrent(runtime, conversationId, activation)) {
             return 'cancelled';
         }
         const runtimeError = ensureError(error);
         errorHandler.warn('ChatConversationActionsController', 'Conversation hydration failed', runtimeError);
         runtime.host.workflow.handleError?.(runtimeError, 'Conversation hydration failed', { notify: false });
-        if (presentConversationActivationFailure(runtime, conversationId, activation)) {
-            runtime.host.workflow.feedback.show(i18n.t('chat.errors.conversationLoadFailed'), 'error');
-        }
+        runtime.host.workflow.feedback.show(i18n.t('chat.errors.conversationLoadFailed'), 'error');
         return 'error';
     }
     if (!isConversationActivationCurrent(runtime, conversationId, activation)) {
@@ -150,4 +137,4 @@ const hydrateSelectedConversationAfterActivation = async (runtime: ChatConversat
     return 'ready';
 };
 
-export { awaitConversationLoadingVisualCommit, hydrateSelectedConversationAfterActivation, isConversationActivationCurrent, isConversationActivationRedundant, prepareSelectedConversationHydrationState, presentConversationActivationFailure, renderActivatedConversationWindow, schedulePostHydrationConversationPreparation };
+export { awaitConversationLoadingVisualCommit, hydrateSelectedConversationAfterActivation, isConversationActivationCurrent, isConversationActivationRedundant, prepareSelectedConversationHydrationState, renderActivatedConversationWindow, schedulePostHydrationConversationPreparation };

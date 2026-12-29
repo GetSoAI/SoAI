@@ -88,10 +88,6 @@ export const formatPositiveEpochMsSecondWithFallback = (timestampMs: number | nu
     return formatPositiveEpochMsWithFallback(timestampMs, fallback, { ...DATE_TIME_SECOND_OPTIONS });
 };
 
-export const formatNullableEpochMsSecondWithFallback = (timestampMs: number | null | undefined, fallback: string): string => {
-    return formatNullableEpochMsWithFallback(timestampMs, fallback, { ...DATE_TIME_SECOND_OPTIONS });
-};
-
 export const formatNullableEpochMsSecondOrNull = (timestampMs: number | null | undefined): string | null => {
     if (!isFiniteNumber(timestampMs)) {
         return null;

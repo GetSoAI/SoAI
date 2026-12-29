@@ -1,12 +1,14 @@
 /* SoAI - Settings page users manager contracts [frontend/assets/ts/pages/settings/controllers/usersmanager/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { UserSnapshot } from '@pages/settings/controllers/usersmanager/state.ts';
+import type { DirectoryListingTransport } from '@core/api/contracts/fileExplorerListingContractTypes.ts';
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import type { DomEventHost, DomMutationHost, DomQueryHost, ExecutionHost, NotificationHost } from '@core/ui/controllerHosts.ts';
 import type { OsOperationResponse } from '@core/api/contracts/osOperationContracts.ts';
 import type { OsSystemUserInfo, OsUserMappingResponse, OsUserSyncStatus } from '@core/api/contracts/osSystemContracts.ts';
 import type { FileExplorerListResponse, FileExplorerSearchResponse } from '@core/api/contracts/fileExplorerContractTypes.ts';
-import type { HostFileBrowserListOptions, HostFileBrowserSearchOptions } from '@core/fileexplorerbrowser/types.ts';
+import type { FileBrowserTaskObserver, HostFileBrowserListOptions, HostFileBrowserSearchOptions } from '@core/fileexplorerbrowser/types.ts';
 import type { HostFilesystemLocateResponse, HostFilesystemRootsResponse } from '@core/api/contracts/hostFilesystemBrowserContracts.ts';
 import type { SignalOptions } from '@core/api/requestOptions.ts';
 import type { WebuiSession } from '@core/api/contracts/webuiSessionContracts.ts';
@@ -20,21 +22,27 @@ interface UsersManagerDependencies {
     productContribution: SettingsUsersContribution | null;
 }
 
+interface WorkspacePathPickerHost {
+    listWorkspaceBrowserRoots: (options?: SignalOptions) => Promise<HostFilesystemRootsResponse>;
+    locateWorkspaceBrowserPath: (path: string, options?: SignalOptions) => Promise<HostFilesystemLocateResponse>;
+    listWorkspaceBrowser: (options: HostFileBrowserListOptions) => Promise<FileExplorerListResponse>;
+    searchWorkspaceBrowser: (options: HostFileBrowserSearchOptions) => Promise<FileExplorerSearchResponse>;
+    workspaceBrowserListings: (rootPath: string) => DirectoryListingTransport;
+    awaitWorkspaceBrowserTask: FileBrowserTaskObserver;
+}
+
 interface UsersManagerApiHost {
-    listUsers: () => Promise<WebuiUser[]>;
+    listUsers: (options: SignalOptions) => Promise<WebuiUser[]>;
     createUser: (username: string, password: string, isAdmin: boolean) => Promise<WebuiUser>;
     updateUser: (userId: number, isAdmin: boolean) => Promise<WebuiUser>;
     changeOwnPassword: (operationId: string, current: string, newPassword: string) => Promise<IdentityMutationSuccess>;
     changeUserPassword: (userId: number, operationId: string, current: string, newPassword: string, signal: AbortSignal) => Promise<IdentityMutationSuccess>;
     renameOwnUsername: (operationId: string, newUsername: string, currentPassword: string) => Promise<IdentityMutationSuccess>;
     renameUser: (userId: number, operationId: string, newUsername: string, currentPassword: string, signal: AbortSignal) => Promise<IdentityMutationSuccess>;
-    listWorkspaceBrowserRoots: (options?: SignalOptions) => Promise<HostFilesystemRootsResponse>;
-    locateWorkspaceBrowserPath: (path: string, options?: SignalOptions) => Promise<HostFilesystemLocateResponse>;
-    listWorkspaceBrowser: (options: HostFileBrowserListOptions) => Promise<FileExplorerListResponse>;
-    searchWorkspaceBrowser: (options: HostFileBrowserSearchOptions) => Promise<FileExplorerSearchResponse>;
-    updateUserWorkspacePath: (userId: number, workspacePath: string | null) => Promise<WebuiUser>;
+    updateUserWorkspacePath: (userId: number, workspacePath: string | null, expectedIdentityRevision: number) => Promise<WebuiUser>;
     deleteUser: (userId: number) => Promise<void>;
     logout: () => Promise<void>;
+    getAuthEpoch: () => number;
     invalidateSession: () => Promise<void>;
     listSessions: (options?: SignalOptions) => Promise<WebuiSession[]>;
     revokeSession: (jti: string) => Promise<MessageResponse>;
@@ -59,7 +67,8 @@ interface UsersManagerExecutionHost extends ExecutionHost {
 
 interface UsersManagerStateHost {
     getUsers: () => WebuiUser[];
-    setUsers: (users: WebuiUser[]) => void;
+    getSnapshot: () => UserSnapshot;
+    setSnapshot: (snapshot: UserSnapshot) => void;
     getUsersAvailability: () => SettingsCapabilityAvailability;
     setUsersAvailability: (availability: SettingsCapabilityAvailability) => void;
     getCurrentUserId: () => string | null;
@@ -73,6 +82,7 @@ interface UsersManagerViewHost extends UsersManagerDomHost {
 interface UsersManagerHost extends SettingsUsersControllerHost {
     readonly owner: PresentationOwner;
     api: UsersManagerApiHost;
+    workspaceBrowser: WorkspacePathPickerHost;
     view: UsersManagerViewHost;
     execution: UsersManagerExecutionHost;
     notifications: NotificationHost;
@@ -94,11 +104,6 @@ interface UsersManagerInteractionContext extends UsersManagerActionContext {
     applyUserResult: (user: WebuiUser) => void;
 }
 
-interface UserStats {
-    totalUsers: number;
-    adminCount: number;
-}
-
 type UserRole = 'admin' | 'user';
 
-export { type UsersManagerActionContext, type UsersManagerDependencies, type UsersManagerDomHost, type UsersManagerExecutionHost, type UsersManagerHost, type UsersManagerInteractionContext, type UserRole, type UserStats, type UsersManagerApiHost, type UsersManagerStateHost, type UsersManagerOsUsersApiHost };
+export { type UsersManagerActionContext, type UsersManagerDependencies, type UsersManagerDomHost, type UsersManagerExecutionHost, type UsersManagerHost, type UsersManagerInteractionContext, type UserRole, type WorkspacePathPickerHost, type UsersManagerStateHost, type UsersManagerOsUsersApiHost };

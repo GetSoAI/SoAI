@@ -61,10 +61,10 @@ async def ensure_chromium_available_for_launch(
     install_lock: asyncio.Lock | None,
 ) -> None:
     if install_lock is None:
-        await ensure_playwright_chromium_available(config, runtime_flags, force=True)
+        await ensure_playwright_chromium_available(config, runtime_flags)
         return
     async with install_lock:
-        await ensure_playwright_chromium_available(config, runtime_flags, force=True)
+        await ensure_playwright_chromium_available(config, runtime_flags)
 
 
 async def launch_local_chromium_browser(

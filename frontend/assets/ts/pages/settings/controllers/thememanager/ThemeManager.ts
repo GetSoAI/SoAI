@@ -8,8 +8,9 @@ import { runDetachedWithBoundary } from '@pages/settings/controllers/page/detach
 import type { ThemeManagerDependencies, ThemeManagerHost } from '@pages/settings/controllers/thememanager/contracts.ts';
 import { ThemeCustomizationController } from '@pages/settings/controllers/thememanager/controller.ts';
 import { ThemeEventsController } from '@pages/settings/controllers/thememanager/events.ts';
-import { ThemeSolidBackgroundController } from '@pages/settings/controllers/thememanager/solidBackgroundController.ts';
+import { syncSolidBackgroundControl, ThemeSolidBackgroundController } from '@pages/settings/controllers/thememanager/solidBackgroundController.ts';
 import { ThemeWallpaperController } from '@pages/settings/controllers/thememanager/service.ts';
+import { ThemeStyleController } from '@pages/settings/controllers/thememanager/styleController.ts';
 import { renderThemeSection } from '@pages/settings/controllers/thememanager/view.ts';
 
 class ThemeManager {
@@ -20,9 +21,10 @@ class ThemeManager {
     readonly #customizationController: ThemeCustomizationController;
     readonly #solidBackgroundController: ThemeSolidBackgroundController;
     readonly #wallpaperController: ThemeWallpaperController;
+    readonly #styleController: ThemeStyleController;
     readonly #lifecycle: SettingsSectionLifecycle = new SettingsSectionLifecycle();
 
-    constructor({ host, canManageSolidBackground, getGrantedActions, dashboardProductTitle, updatePreferenceToggleLabel }: ThemeManagerDependencies) {
+    constructor({ host, canManageSolidBackground, getGrantedActions, updatePreferenceToggleLabel }: ThemeManagerDependencies) {
         if (!host) {
             throw new Error('ThemeManager requires a host');
         }
@@ -32,6 +34,7 @@ class ThemeManager {
         this.#getGrantedActions = getGrantedActions;
         this.#eventsController = new ThemeEventsController({
             host,
+            getGrantedActions,
             addCleanup: (cleanup) => {
                 this.#lifecycle.addCleanup(cleanup);
             },
@@ -39,7 +42,7 @@ class ThemeManager {
         });
         this.#customizationController = new ThemeCustomizationController({
             host,
-            dashboardProductTitle,
+            getGrantedActions,
             addCleanup: (cleanup) => {
                 this.#lifecycle.addCleanup(cleanup);
             }
@@ -48,7 +51,8 @@ class ThemeManager {
             host,
             addCleanup: (cleanup) => {
                 this.#lifecycle.addCleanup(cleanup);
-            }
+            },
+            syncThemeProjections: () => this.#syncProjections()
         });
         this.#wallpaperController = new ThemeWallpaperController({
             host,
@@ -58,7 +62,16 @@ class ThemeManager {
             runDetachedWithBoundary: (operationName, task) => {
                 runDetachedWithBoundary(host, operationName, task);
             },
-            isMounted: () => this.#lifecycle.isMounted
+            isMounted: () => this.#lifecycle.isMounted,
+            syncThemeProjections: () => this.#syncProjections()
+        });
+        this.#styleController = new ThemeStyleController({
+            host,
+            addCleanup: (cleanup) => {
+                this.#lifecycle.addCleanup(cleanup);
+            },
+            syncThemeProjections: () => this.#syncProjections(),
+            selectBackground: (commit) => this.#wallpaperController.selectBackground(commit)
         });
     }
 
@@ -84,14 +97,24 @@ class ThemeManager {
         if (this.#host.canManageWallpaper()) {
             this.#wallpaperController.setupEventListeners();
         }
-        this.#customizationController.setupCustomizationSection('sidebar');
-        this.#customizationController.setupCustomizationSection('dashboard');
+        this.#customizationController.setupSidebarCustomization();
+        this.#styleController.setupEventListeners();
     }
 
     syncUiPreferences(): void {
+        this.#syncProjections();
+    }
+
+    #syncProjections(): void {
         if (!this.#lifecycle.isMounted) return;
         this.#eventsController.syncUiPreferences();
-        if (this.#host.canManageWallpaper()) this.#wallpaperController.syncOverlay();
+        const canManageWallpaper = this.#host.canManageWallpaper();
+        if (canManageWallpaper) {
+            this.#wallpaperController.syncOverlay();
+            this.#wallpaperController.syncView();
+        }
+        if (canManageWallpaper || this.#canManageSolidBackground) syncSolidBackgroundControl(this.#host);
+        this.#styleController.sync();
     }
 
     async reload(): Promise<void> {

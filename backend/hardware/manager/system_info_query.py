@@ -40,6 +40,7 @@ from hardware.vendors.nvidia.smi import NvidiaSettingsController
 if TYPE_CHECKING:
     from core.hardware.protocols import (
         HardwareGpuTuningProtocol,
+        HardwareMonitoringScope,
         NvidiaCapabilitiesCacheServiceProtocol,
         NvmlGateProtocol,
     )
@@ -80,12 +81,17 @@ def sync_query_system_info(
     components: Sequence[str] | None,
     cache: bool,
     include_gpu_capabilities: bool,
+    monitoring_scope: HardwareMonitoringScope | None = None,
     adl_runtime: AdlRuntime | None = None,
     windows_static_inventory: JSONDict | None = None,
 ) -> JSONDict:
     now_monotonic = time.monotonic()
     now_ts_ms = int(epoch_ms())
     needed_keys = resolve_needed_keys(components) - {"cpu", "timestamp_ms"}
+    if monitoring_scope == "gpu":
+        needed_keys.intersection_update({"gpu", "summary", "capabilities"})
+    elif monitoring_scope == "host":
+        needed_keys.discard("gpu")
     if include_gpu_capabilities and "gpu" in needed_keys:
         needed_keys.add("gpu_capabilities")
     with state.cache_lock:
@@ -103,8 +109,6 @@ def sync_query_system_info(
             sequence = state.issued_component_sequences.get(component, 0) + 1
             state.issued_component_sequences[component] = sequence
             sequences[component] = sequence
-        if "network" in sequences:
-            state.issued_network_query_sequence = sequences["network"]
         cached_os_info = state.os_info.copy() if state.os_info else None
         os_observation = state.component_observations.get("os")
         cached_os_observed_at = (
@@ -144,7 +148,7 @@ def sync_query_system_info(
         rapl_energy_cache=rapl_energy_cache,
         nvidia_settings_controller=nvidia_settings_controller,
         adl_runtime=adl_runtime,
-        components=components,
+        components=components if monitoring_scope is None else tuple(sorted(needed_keys)),
         current_time_ms=now_ts_ms,
         manager=manager,
         include_gpu_capabilities=include_gpu_capabilities,
@@ -192,8 +196,6 @@ def sync_query_system_info(
                 )
         if "os" in accepted and cached_os_info is not None:
             state.os_info = deepcopy(cached_os_info)
-        if "network" in accepted:
-            state.committed_network_query_sequence = sequences["network"]
         if accepted or not sequences:
             previous_timestamp = state.last_full_info.get("timestamp_ms")
             derived_checked_at_ms = max(

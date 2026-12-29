@@ -6,23 +6,26 @@ type WithTimeoutOptions = {
     timeoutMessage: string;
 };
 
-const withTimeout = async <T>(promise: Promise<T>, options: WithTimeoutOptions): Promise<T> => {
+const raceWithDeadline = async <T>(operation: () => Promise<T>, options: WithTimeoutOptions, context: string, onTimeout?: () => void): Promise<T> => {
     const timeoutMs = options.timeoutMs;
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-        throw new Error('withTimeout requires a positive finite timeoutMs value');
+        throw new Error(`${context} requires a positive finite timeoutMs value`);
     }
     const timeoutMessage = options.timeoutMessage.trim();
     if (!timeoutMessage) {
-        throw new Error('withTimeout requires a non-empty timeoutMessage');
+        throw new Error(`${context} requires a non-empty timeoutMessage`);
     }
 
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
     const timeoutPromise = new Promise<never>((_unusedValue, reject) => {
-        timeoutId = setTimeout(() => reject(new Error(timeoutMessage)), timeoutMs);
+        timeoutId = setTimeout(() => {
+            reject(new Error(timeoutMessage));
+            onTimeout?.();
+        }, timeoutMs);
     });
 
     try {
-        return await Promise.race([promise, timeoutPromise]);
+        return await Promise.race([operation(), timeoutPromise]);
     } finally {
         if (timeoutId !== null) {
             clearTimeout(timeoutId);
@@ -30,5 +33,7 @@ const withTimeout = async <T>(promise: Promise<T>, options: WithTimeoutOptions):
     }
 };
 
-export { withTimeout };
+const withTimeout = <T>(promise: Promise<T>, options: WithTimeoutOptions): Promise<T> => raceWithDeadline(() => promise, options, 'withTimeout');
+
+export { raceWithDeadline, withTimeout };
 export type { WithTimeoutOptions };

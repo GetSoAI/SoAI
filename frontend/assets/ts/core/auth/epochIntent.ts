@@ -22,12 +22,14 @@ const notifyEpochIntent = (state: AuthManagerStateHandle, type: AuthEpochIntent[
 };
 
 const beginAuthenticatedEpoch = (state: AuthManagerStateHandle): number => {
+    state.authenticationAttempts.abort('authenticated-session-changed');
     state.authEpoch += 1;
     state.terminalEpoch = null;
     return notifyEpochIntent(state, 'authenticated');
 };
 
 const beginTerminalAuthIntent = (state: AuthManagerStateHandle): number => {
+    state.authenticationAttempts.abort('authentication-ended');
     state.authEpoch += 1;
     state.terminalEpoch = state.authEpoch;
     state.isLoggingOut = true;

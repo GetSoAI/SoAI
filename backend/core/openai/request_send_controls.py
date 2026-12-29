@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 __all__ = ("apply_request_send_controls",)
 
 _SEND_CONTROL_GROUPS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("temperature",), "temperature_send_enabled"),
     (("reasoning_effort",), "reasoning_effort_send_enabled"),
     (OUTPUT_TOKEN_CAP_FIELDS, "max_completion_tokens_send_enabled"),
     (("top_p",), "top_p_send_enabled"),

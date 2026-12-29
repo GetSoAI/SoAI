@@ -1,0 +1,574 @@
+{
+    "format": "webp-lossless",
+    "width": 96,
+    "height": 72,
+    "artwork_aspect_ratio": "4:3",
+    "rasterization": {
+        "scale": 8,
+        "resampling": "lanczos",
+        "adaptation": "4:3 framing with centered emblems, padding or adjusted field proportions. Adapted images retain their individual licenses."
+    },
+    "artwork": {
+        "abkhazia": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Abkhazia.svg",
+            "author": "Drawn by User:Achim1999",
+            "license": "public-domain",
+            "source_sha256": "9144345c73fe6494ffe2750c979f0b10aaf432fd4796f04f419c00e252b8fd9e",
+            "sha256": "855a09419690132241027a43e3f85273576a02324fb2481f38acf323c157ae1e"
+        },
+        "aceh": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Aceh,_Indonesia.svg",
+            "author": "Germenfer",
+            "license": "CC0",
+            "source_sha256": "611113aedab0cefb6a5dea42554e2a634901d9f3523f1f54dc0b87b5fa094ed3",
+            "source_width": 960,
+            "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+            "sha256": "7098ad56e428355787fa4115fcd4a4be240368c7a87ff8f1e8dd4e4b11bbaa5c"
+        },
+        "afar": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_the_Afar_Region.svg",
+            "author": "Goran tek-en",
+            "license": "public-domain",
+            "source_sha256": "c7fd6a5b67c0130dae6c7916f53f33fc4b0965d3a98b5d3a80fca1c14689345e",
+            "sha256": "250d9ebda1d349235beb7787341ab648473afef565ca49c8bab8b4d514c040bf"
+        },
+        "alaska": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Alaska.svg",
+            "author": "Benny Benson",
+            "license": "public-domain",
+            "source_sha256": "6acace46543ad78958a2d35832d5a4d507b810e9e3cf4d906d21cdee966158ca",
+            "sha256": "daed0eba21086eccac7870770449b83586c6187887ce3093cbe10f6ffe89f87d"
+        },
+        "amazigh": {
+            "source": "https://commons.wikimedia.org/wiki/File:Berber_flag.svg",
+            "author": "Mysid",
+            "license": "public-domain",
+            "source_sha256": "4c49f99b3cf4020859f6d846dd6ab5672d07eef9e40acd9c26f8682e9973e039",
+            "sha256": "a6975bb479a15fe36ac36afd4f6680e02767014687e236702bfbd0f8cfef42a2"
+        },
+        "aragon": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Aragon.svg",
+            "author": "Willtron",
+            "license": "CC BY-SA 3.0",
+            "source_sha256": "3f307c6c87d8bbe4538c4edd9ef7e9a7b03ab80127390d14dca2d9a067495735",
+            "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+            "sha256": "c3efb1e7084027f4b23a944feddf9f35fa0609c8e11853643bc13907ac250c7d"
+        },
+        "asturias": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Asturias.svg",
+            "author": "Banderas",
+            "license": "public-domain",
+            "source_sha256": "be2f50662f94b85fb4fc9635b943000d7b12ed9073b3caafa571371d995a3b8b",
+            "sha256": "256d7e7768ed7cbc3e212edc25b2760a211743bbbd81a21710345b7537b0e215"
+        },
+        "bali": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Bali.svg",
+            "author": "AnonyLog, Gunkarta, Muffin Wizard",
+            "license": "public-domain",
+            "source_sha256": "44f6783619619624fba8fc684c12c8dd2a16c92a20167d1cc507079ebe90f4db",
+            "source_width": 960,
+            "sha256": "ba9266ddd0728becc29bf3df40c3ec7c9f16d3f8134266d77f8c7ff29881a9ec"
+        },
+        "bashkortostan": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Bashkortostan.svg",
+            "author": "multiple Автор: Conscious",
+            "license": "public-domain",
+            "source_sha256": "44f7e4f547d508c3406928f7db2a61a6d078c42798ea17561a9f0e32ef1c7084",
+            "sha256": "4d0ea3044e88ed20adf6def0751087b08a438ada795e8be26accb9e6bed496a0"
+        },
+        "basque": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_the_Basque_Country.svg",
+            "author": "Daniele Schirmo aka Frankie688",
+            "license": "CC BY-SA 2.5",
+            "source_sha256": "f282e4ea7981c707c5db8a10094e5cd3094c3e9689b384d6882cdda89c91b255",
+            "license_url": "https://creativecommons.org/licenses/by-sa/2.5",
+            "sha256": "e7e3235c6c5ece32e3c1fcc719c569b96a7430c50f23c44baadae7ce1746585f"
+        },
+        "brittany": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Brittany.svg",
+            "author": "Lexicon and GwenofGwened",
+            "license": "CC BY-SA 4.0",
+            "source_sha256": "ceca0f9f4623f703eb30e7df0adc55ca203fc449c11ff05b56db770bfb02bcf0",
+            "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+            "sha256": "adf68cfa984e2fa9732e6c59672822c1b06d9999e3c63f84a612c40832c9df8f"
+        },
+        "buryatia": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Buryatia.svg",
+            "author": "Elvonudinium",
+            "license": "public-domain",
+            "source_sha256": "567a9b6a3a01002846d2b8cd1ec628762cfc6ea0ade5dbbd3f4737ce6ae2ece5",
+            "source_width": 960,
+            "sha256": "b6922b160ae573e47e5339205f5596cb39fb11647d29f6c3db753e38a67a1a9c"
+        },
+        "cebu": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Cebu_Province.svg",
+            "author": "IllationGroup2000",
+            "license": "CC0",
+            "source_sha256": "c75f6c6847e7c41c786e1209fa83e51fb37f3f1afad09b876bdf657af412c374",
+            "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+            "source_width": 960,
+            "sha256": "a31660e1d124337522a0ad80903c7843a62c39f5976439379f7cdcbc7b527fcf"
+        },
+        "central-java": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Central_Java.svg",
+            "author": "Indonesian Government",
+            "license": "public-domain",
+            "source_sha256": "1db0c9ed595fa6a6e5e840d3cd224c4d7e608719728139ef21d1183efd20d1a8",
+            "sha256": "d7c5ae0785472d647d15fac2430ca01859323bd73c7a7ec05b76da085c6b1297"
+        },
+        "chechnya": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Chechnya.svg",
+            "author": "Lokal Profil",
+            "license": "public-domain",
+            "source_sha256": "e518f68bf07b16a5d061ca6aa5b5db1d017ade7c46f75f472cc8cd6074c0f555",
+            "sha256": "065c257df3dd7b20b9c13dd679b2b86a065516fc36eb5e6dd3ffbd417fcdd640"
+        },
+        "chuuk": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Chuuk.svg",
+            "author": "Froztbyte, & others",
+            "license": "CC BY-SA 3.0",
+            "source_sha256": "6448a45a52cd371a0b628b3e271d145a9bc73d9e046f0a2113df71cbab4a1ba8",
+            "source_width": 960,
+            "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+            "sha256": "fa78aaaefb1d9f3dfdfef6c5f7582b8916d187fcaf3987c3ec9bb5430fc151aa"
+        },
+        "chuvashia": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Chuvashia.svg",
+            "author": "English: Elli Mikhailovich Yuriev Чӑвашла: Элли Михаил ывӑлӗ Русский: Элли Михайлович Юрьев",
+            "license": "public-domain",
+            "source_sha256": "a0640ca9aaf2fff343ce4a2f2ec8d1d57de185f23e2080f0afa23d54906919ac",
+            "sha256": "a782fe829477c6e859fee14ab16138968039098753c8ce78985c5e1f80aca164"
+        },
+        "cornwall": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Cornwall.svg",
+            "author": "Jon Harald Søby",
+            "license": "public-domain",
+            "source_sha256": "3d257c4f792664b3215e7e46c8ac625cb9949dd53e932cfea0f2517f1d036a3c",
+            "sha256": "ab13246a2a6e1338edecf833ca166b3bb905b4c2b4dd2ff70f713301e343786e"
+        },
+        "corsica": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Corsica.svg",
+            "author": "Patricia.fidi",
+            "license": "CC0",
+            "source_sha256": "8638e8534f72ac35e40518b989d51d4f52636c94785c378c5501ef5c2c0d3be8",
+            "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+            "sha256": "0dd965167e490d6c8456edaceb75c9ac3f486973f3a3ae0a8431bae5f5c34acd"
+        },
+        "crimean-tatar": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_the_Crimean_Tatar_people.svg",
+            "author": "Riwnodennyk",
+            "license": "public-domain",
+            "source_sha256": "a725a10d12642996c9a0cf13237f1d734766df26f32b77b469f2c09488e7b965",
+            "source_width": 960,
+            "sha256": "40070e3d7935969870f4de56b24f963996d453182d15b9b6a9213e6e4ee602b3"
+        },
+        "dagestan": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Dagestan.svg",
+            "author": "Stianbh",
+            "license": "public-domain",
+            "source_sha256": "b5dbfcbb146f0f654fa9246bc141b0d169d38225c539415a72a1990c77b1a07c",
+            "sha256": "b6caf18c348b772d52c7d0a3f043302b681d5883a87da2aaf4a521d9254940aa"
+        },
+        "eo": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Esperanto.svg",
+            "author": "Richard H. Geoghegan",
+            "license": "public-domain",
+            "colors": ["#009900", "#ffffff"],
+            "view_box": "0 0 533.333333333333 400",
+            "source_sha256": "62d95eba5c75fb2eaa8ea1bc14f27f1654f7205c8242984c19388360de355e67",
+            "sha256": "552c4bed69990df8011aec3e381203483cf3361b6cff13f92f5814881e685e7a"
+        },
+        "friesland": {
+            "source": "https://commons.wikimedia.org/wiki/File:Frisian_flag.svg",
+            "author": "P.H. Wagemakers and Joh. Koopmans",
+            "license": "public-domain",
+            "source_sha256": "5225c8b1b18882a51a76a1cc7e52cc7e369e353ee48c3c82a0a0a00d64f2abf5",
+            "sha256": "8cab315d4ea9fa28f68301ddf722d5ad1ecbc23f2803f93bff5cd1edefd6f7ff"
+        },
+        "friuli": {
+            "source": "https://commons.wikimedia.org/wiki/File:Bandiere_dal_Fri%C3%BBl.svg",
+            "author": "Unknown",
+            "license": "Copyrighted free use",
+            "source_sha256": "58ffa2278b5dee70a1540f1de517578181090c7c5c28ca2c5f70d2f51f558b31",
+            "source_width": 960,
+            "sha256": "b2b49177ad790e76515039b7a9959786635db0741c4447f38cda2d69833d9bbd"
+        },
+        "galicia": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Galicia_(civil).svg",
+            "author": "IgnisFatuus",
+            "license": "public-domain",
+            "source_sha256": "8f23c05955350ccfe6684e72b40e8fa812d854e2397ecff8aec5c52ceea99db1",
+            "source_width": 960,
+            "sha256": "ff6be977589f174ecf4b89e4983535b17ac2b30425e23eb616730ebe01c098b9"
+        },
+        "graubuenden": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Canton_of_Graub%C3%BCnden.svg",
+            "author": "Unknown",
+            "license": "public-domain",
+            "source_sha256": "1a3a4080f1c72cff16ddaa7ade3078682c9171c63c57c42485f55570cb524f45",
+            "sha256": "f2ffb631424de7329d9f719c8ae35ada23d7da45ad41f7227f804eef7d6a9931"
+        },
+        "hawaii": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Hawaii.svg",
+            "author": "Dbenbenn",
+            "license": "public-domain",
+            "source_sha256": "9f071c15532670bdf336ca979c95d860dee89b5369e33a5fbfc199cd37022932",
+            "source_width": 960,
+            "sha256": "82919ca8a2ca8f8092f2cd41a48f8366cc06189b568ce4a346fa6dfc5282b953"
+        },
+        "hmong-unpo": {
+            "source": "https://commons.wikimedia.org/wiki/File:Hmong_Flag_(UNPO).svg",
+            "author": "Original: Unknown Vector: Chainwit.",
+            "license": "public-domain",
+            "source_sha256": "6969ac9e2dbb314fc9c5973e5565f96b47fc6aa1b11b42a1ad93a3f31c139ddf",
+            "sha256": "2b5ac07e949f74d5e78b63a22477acb0594f1bcda66ae2cb247a62c7a2fa2156"
+        },
+        "ia": {
+            "source": "https://www.interlingua.com/novas/2026-01-18-bandiera-de-interlingua/",
+            "author": "Union Mundial pro Interlingua",
+            "license": "public-domain-simple-geometry",
+            "colors": ["#003399", "#ffcc00"],
+            "view_box": "0 0 16 12",
+            "star_points": [
+                [0, 6],
+                [7, 7],
+                [8, 12],
+                [9, 7],
+                [16, 6],
+                [9, 5],
+                [8, 0],
+                [7, 5]
+            ],
+            "sha256": "0e806703a4c2d0248b118b47e779f532d214f8683c3e3643c2110247a15d8306"
+        },
+        "interlingue": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Interlingue.svg",
+            "author": "António Martins",
+            "license": "CC BY-SA 3.0",
+            "source_sha256": "6267e063df490e1db4d38eea1f1605501c0b5f7c726a57c4f490e38ce6527bd1",
+            "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+            "sha256": "b83e5c7e33d5725125fc932228c3f1f95347373a3020519df447101757cce980"
+        },
+        "io": {
+            "source": "https://commons.wikimedia.org/wiki/File:Standardised_Ido_Flag.svg",
+            "author": "Francucelo",
+            "license": "CC0-1.0",
+            "colors": ["#007fff", "#ffffff"],
+            "view_box": "166.666666666667 0 2666.666666666667 2000",
+            "source_sha256": "d6a5d3cf28b0e109c3b51dbe4fe3a3889a4241f455fffae5f54be7ed79016e22",
+            "sha256": "a3d2d3f31f0d195f3eb2b3e32691bc99609b9499f3f82ae7a2458c1a0643bfef"
+        },
+        "jakarta": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Jakarta_(vectorised).svg",
+            "author": "Indonesian Government",
+            "license": "public-domain",
+            "source_sha256": "f84bb0ed4703cb682e0fae8472a1ab98bd47361d0df98a6cea8037b73e87124a",
+            "source_width": 960,
+            "sha256": "14c9dd7325144a5430607644aead94f52956ba4524f90de73ab909a412cad5f9"
+        },
+        "kachin": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Kachin_State.svg",
+            "author": "Original: Unknown Vector: UnreifeKirsche",
+            "license": "public-domain",
+            "source_sha256": "0d7fa96515e6f59a9451cb5b8975fca1bbf5d35c6e9eb12c783ef44be4ec041a",
+            "source_width": 960,
+            "sha256": "5cf3fced171fc4aa986e399e5b9a5f0d0f9eb39b484767e37d0df4a808fb6ff0"
+        },
+        "kannada": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_the_Kannada_people.svg",
+            "author": "Urmas",
+            "license": "public-domain",
+            "source_sha256": "9492a64566e9fecf3f68febf7195394a9196f22a0f4759b0f01cc9781d6f5c27",
+            "source_width": 960,
+            "sha256": "886e4b78e44e9d05dd16c798f1d4d1fc66459a70059b6262c844fccdb956e21c"
+        },
+        "komi": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Komi.svg",
+            "author": "В. Я. Сердитов",
+            "license": "public-domain",
+            "source_sha256": "effffe6cc2a9046939bd75c264631d2e30c769105e536f3b81aac28617508ebe",
+            "sha256": "34c33bc07c70e5ea6bbe9dc09a08cfcfb138113a2f0e04e367a276f713ac1cc5"
+        },
+        "kurdistan": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Kurdistan.svg",
+            "author": "Unknown",
+            "license": "public-domain",
+            "source_sha256": "92010569ec725e1308d13adcc134d33f58d78969ef5a3448cde84e3d73320f45",
+            "sha256": "d50ab1c79d7779f433847c42eab09035ec849215ef757d97e5c9c13d1fd2f484"
+        },
+        "latgale": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Latgale.svg",
+            "author": "Original: President of Latvia Vector: Great Brightstar",
+            "license": "public-domain",
+            "source_sha256": "91e656a2f13659ff56b932305cf6650d4799b71edeabedfb35188e74379805b7",
+            "source_width": 960,
+            "sha256": "512fe456cfb08b319a7a495dab909680a34aefc8201d645c4e0941d9034c03b9"
+        },
+        "liguria": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Liguria.svg",
+            "author": "F l a n k e r",
+            "license": "public-domain",
+            "source_sha256": "a0a79b5f715234d1416e73deb766838470fc24f54c384b7a06eaaa0789724f17",
+            "source_width": 960,
+            "sha256": "87689773d58097c86c1543af2bcd52b88f3fb4b77f5ae4988394795720d637f2"
+        },
+        "limburg": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Limburg_(Netherlands).svg",
+            "author": "Louis Maris, SVG by User:GeeKaa , and SVG revision bij User:D'Arch",
+            "license": "public-domain",
+            "source_sha256": "f7724b497ac6e6390e2072a505896c4fdae7d0d199ea9d0001de95dabcfa0e32",
+            "sha256": "094482a81a7befb1705908b084b689a8ae3be3b12dac94fb54544326ab760989"
+        },
+        "lombardy": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Lombardy.svg",
+            "author": "Pino Tovaglia, Bob Noorda, Roberto Sambonet and Bruno Munari",
+            "license": "public-domain",
+            "source_sha256": "4ec472d8820baa7a48b2f3813000a7827d462d409e0488946779a9da6f5aa6d2",
+            "source_width": 960,
+            "sha256": "5bfd10d43c8691a346602098d6835c55b64cdfebed92a05853f8d435988f0c9c"
+        },
+        "maori": {
+            "source": "https://commons.wikimedia.org/wiki/File:Tino_Rangatiratanga_Maori_sovereignty_movement_flag.svg",
+            "author": "of code: cs:User:-xfi-; of flag, Linda Munn, Jan Dobson and Hiraina Marsden. Linda Munn was the only one still alive in 2026.[3]",
+            "license": "public-domain",
+            "source_sha256": "2c000f438953e7cd6b2cb75844300d04fd70f533f9ecc11559cd245af35a52dd",
+            "sha256": "69694b7db313f9af8c53b5c23087095ed294880e34a8c7758b990a2ca732cfd0"
+        },
+        "mari-el": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Mari_El.svg",
+            "author": "Urmas",
+            "license": "public-domain",
+            "source_sha256": "8f1571aa09c3ed32bc74e3983e9d1db5d387336f969845e9cee35a9c4bebb0c8",
+            "source_width": 960,
+            "sha256": "82a53c5788cda26f76b0f1454a65511fbad314a208b45d6eb419c2e276554021"
+        },
+        "meitei": {
+            "source": "https://commons.wikimedia.org/wiki/File:Salai_Taret_Flag.svg",
+            "author": "SandrangLabs",
+            "license": "CC BY-SA 4.0",
+            "source_sha256": "24a7f9ee1a195d01bf459c5db66784df02a0262157250d8f0e7e7ff5057cbdec",
+            "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+            "sha256": "bb81ec41a0f77a07655ff50d8e09e8b49ad5ec27e69c4c00656477a98f3fc724"
+        },
+        "naples": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Naples.svg",
+            "author": "Ninane",
+            "license": "public-domain",
+            "source_sha256": "6cae1719e25a562035f2a110b65463a8c69f232c1a5ceec002838e694141b350",
+            "sha256": "65144f5edae026d1b56ef57eccd82f8de7c3d482d8f07554397fd3b3ff7c3141"
+        },
+        "navajo": {
+            "source": "https://commons.wikimedia.org/wiki/File:Navajo_flag.svg",
+            "author": "original flag rendered in Inkscape by Himasaram",
+            "license": "public-domain",
+            "source_sha256": "e1d140a241c1044b9f9cd50f602b4a9fb9096b175006a292674682e9a0e075a4",
+            "sha256": "d128ad209a8c40e1d743208d9945f5f3691038fe40c0bdf029450dc873a84071"
+        },
+        "nunavut": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Nunavut.svg",
+            "author": "Original: Andrew Qappik Vector: Kooma",
+            "license": "public-domain",
+            "source_sha256": "801ba5d3ae52b8e7d0026568b63a22d373dd9235f733e2fbebe64e565cbffd2e",
+            "sha256": "170b98884e8a81c83e16e254a895dc820fe5b87738fdebfd2e63fd7dfb0debce"
+        },
+        "occitan": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Occitania.svg",
+            "author": "Nimlar",
+            "license": "public-domain",
+            "source_sha256": "6b32038e4807f336807daca18323a475b7b672aaf6d3da37faa26f1ae833d10e",
+            "sha256": "0eacdb295e28519029e4dff536f7f45174f1df92c7dc744603ada0660d901f56"
+        },
+        "oromia": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_the_Oromia_Region.svg",
+            "author": "Unknown",
+            "license": "public-domain",
+            "source_sha256": "e2adac450d92b6d229269e527d6f43ab854927e631f29c5b79c877bb4d735ff8",
+            "sha256": "013fb4199160af899b765e2faac24de01c7ae2a10777e47b0327d555d172a10f"
+        },
+        "ossetia": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_South_Ossetia.svg",
+            "author": "Various",
+            "license": "public-domain",
+            "source_sha256": "6a418feb6836cda55d17becf102fdd79e4273dd7c2b50034d0387272926cd90c",
+            "sha256": "8d7b3fd7f03ad9a091ae065604751f0cf8cbc501ca169b7514e39a0c2b230ba3"
+        },
+        "romani": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_the_Romani_people.svg",
+            "author": "AdiJapan",
+            "license": "public-domain",
+            "source_sha256": "35e481b58fb1211b7744c01885b2e40bbdea015d941cd501bc82a770a09f7114",
+            "source_width": 960,
+            "sha256": "d4f111e1c95f32c1c555e4b1c2a1de8684e019019b2cbaebf6a1254c16e76458"
+        },
+        "sakha": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Sakha.svg",
+            "author": "Lyudmila Sleptsova, Mikhail Starostin, Pyotr Zakharov (Людмила Слепцова, Михаил Старостин, Пётр Захаров)",
+            "license": "public-domain",
+            "source_sha256": "5d4b02bb8d0a999b22c6c557e0042cf4cac07eaa50f00b19d1f68f1a0d020659",
+            "source_width": 960,
+            "sha256": "fe841af48a44408f5ce076e955b27d2d4bd5a79dd4913442890325d5c98021ab"
+        },
+        "sami": {
+            "source": "https://commons.wikimedia.org/wiki/File:Sami_flag.svg",
+            "author": "Jeltz",
+            "license": "public-domain",
+            "source_sha256": "5c3e16b6a6af76e26285a086cc9841b81d68a1e2a6eb1043c16af55b7b76efb2",
+            "sha256": "96024fafbf6d4d270c9a225d2d8c45a39aa9ead2ee3dd397647759099b42774c"
+        },
+        "sarawak": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Sarawak.svg",
+            "author": "Matthew A. Lockhart",
+            "license": "CC BY-SA 3.0",
+            "source_sha256": "5efafcfbb566f152dd66b65b76ef56a7ef7744e59fe67d45cf892c7b20f8e6ec",
+            "source_width": 960,
+            "license_url": "http://creativecommons.org/licenses/by-sa/3.0/",
+            "sha256": "1f7b30f216d3f4af4d7715f2d81aad78c7c9bdffbf60732d02fab39de90efed8"
+        },
+        "sardinia": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Sardinia.svg",
+            "author": "Bandiera ufficiale RAS.svg: icnussa / derivative work: Xander89",
+            "license": "CC BY-SA 3.0",
+            "source_sha256": "7cf92f609cc628bd2465ede781f2bfe486982d240595eae0a3db9ae660a60551",
+            "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+            "sha256": "d662241fa57e97074a5af3ce132312d409be4495ad9226d712e86faeea74dc06"
+        },
+        "scotland": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Scotland.svg",
+            "author": "none known",
+            "license": "public-domain",
+            "source_sha256": "ab2e2b8d86b1e3e1584e97519cafba9ffb41464502e7114cb159ece7217a3a71",
+            "sha256": "cb87b6013ba2667da3b9d5dea2fd4ea49ccdf3fd6e6d5580ca4aac12997ba049"
+        },
+        "senyera": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Catalonia.svg",
+            "author": "Motoroil",
+            "license": "public-domain",
+            "source_sha256": "d3b5ce110cdf2642d4d74954818064f1c1c8723ff6a7720550dcd3061a5283de",
+            "sha256": "de9c62afd6c3554c77937947930f6d696f58d66ee81c783c697766adda12ebcc"
+        },
+        "shan": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Shan_State.svg",
+            "author": "derivative work from Flag of Myanmar.svg",
+            "license": "CC BY-SA 2.5",
+            "source_sha256": "1b6cd09cb289850b0974a4b3a82d5e54625ab4a387db8abb05083365f39e8093",
+            "source_width": 960,
+            "license_url": "https://creativecommons.org/licenses/by-sa/2.5",
+            "sha256": "8c1eea96bf8745cc61266e8e83f0388af753fd3de373a0573b3e33e055c44500"
+        },
+        "sicily": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Sicily.svg",
+            "author": "Angelo Romano",
+            "license": "public-domain",
+            "source_sha256": "9027f675b8ee4f696e2c43649d647ca2eeb3fb1de48bad3a0188af33ab2f41bf",
+            "sha256": "63be41825c95ea2410fa70d5d53c6dc55e151899e5c0469077f9b560b8eda921"
+        },
+        "silesia": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Upper_Silesia.svg",
+            "author": "Andrew J.Kurbiko",
+            "license": "CC0",
+            "source_sha256": "5a1e19ad102bce063f3469f138f87f5529901d993655657751ec6d3a6f343d53",
+            "source_width": 960,
+            "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+            "sha256": "730b3f5817bc0d44f8af52f6eefceea7c52fcd4020575d90df71ae6bfd3ea01c"
+        },
+        "sindh": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Sindh.svg",
+            "author": "User:Baba66",
+            "license": "CC0",
+            "source_sha256": "aa55b7260d67501d2b350cd9195a8fb9841fefdaeafb4ec0dd2e50c7802e74cf",
+            "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+            "sha256": "e6e74a8c9df979c16003f3739ac7eaa60fea93f358309ad474e9569c1ca50eff"
+        },
+        "tatarstan": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Tatarstan.svg",
+            "author": "Urmas",
+            "license": "public-domain",
+            "source_sha256": "2851a3dc3e37b5107821e9a87b6ca2bf55a5cb332ad729fcf396b65e683d0124",
+            "sha256": "bea10c9199f8c987094ebba4dd4f78efac57d10311b6374280bfc21a1c6913d4"
+        },
+        "tibet": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Tibet.svg",
+            "author": "Unknown",
+            "license": "public-domain",
+            "source_sha256": "a2fb7b71e149aa60fedb884e232dbb1019802ec6dd5af7d98dfe419abfa7b0b8",
+            "sha256": "55812d0e2585058ee9c7dfd3419571980abd12212d4cbf29c7c2a912d7789fe6"
+        },
+        "tuva": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Tuva.svg",
+            "author": "Mysid",
+            "license": "public-domain",
+            "source_sha256": "ca2a6cfc9e51c144ce9309d677281e4161165cb6943217baec4ba2c1cba2f735",
+            "source_width": 960,
+            "sha256": "968bfd2c1d5754e656d10f41264a5c734b5d590d9bf59cf29f56a12e0c6b7df3"
+        },
+        "udmurtia": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Udmurtia.svg",
+            "author": "Fibonacci",
+            "license": "public-domain",
+            "source_sha256": "c456c6a6e71007db9ae0520dcb9543f8617fb08ccffa8bef1950c51f8e2f9340",
+            "source_width": 960,
+            "sha256": "09efb2fb43b52b00b4183a9afcf51eccfe8fd858e8d71e7b92fd2f9dec8019f3"
+        },
+        "uyghur": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_East_Turkestan.svg",
+            "author": "User:Tarkan",
+            "license": "public-domain",
+            "source_sha256": "dbfa59ec0213f6f6c35c6fdaf9828c9d5ca6399013d72c0e2c40870d57e6bb32",
+            "sha256": "886b1092a8ade158eba21e31c4745cb9567acc8dd22ca3bf0b086e4140752320"
+        },
+        "veneto": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Veneto.svg",
+            "author": "Derivative work: F l a n k e r",
+            "license": "CC BY-SA 3.0",
+            "source_sha256": "7e8a663264f67bdc5bc6754f502d626972b382a1808b6d2ebd344b37bb6bba99",
+            "source_width": 960,
+            "license_url": "http://creativecommons.org/licenses/by-sa/3.0/",
+            "sha256": "3d24f428c48baebd6afc8be35f039a8087b90f77d68d596aad6f8d6d0e532a9a"
+        },
+        "vo": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Volap%C3%BCk.svg",
+            "author": "Michael Everson; Robin van der Vliet",
+            "license": "public-domain-simple-geometry",
+            "colors": ["#660066", "#fff55f"],
+            "view_box": "0 0 533.333333333333 400",
+            "status": "unofficial",
+            "source_sha256": "3f56caaaedac5cd98657c2e84317dcb7d09ba5321921accdfe3e29c653d2054a",
+            "sha256": "df686011609414d9e2ac8a63bcb5fa8d11c9259ee198e9130bf9e6512755f359"
+        },
+        "wales": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Wales.svg",
+            "author": "Unknown Vector graphics by Tobias Jakobs",
+            "license": "public-domain",
+            "source_sha256": "aa47032bdca0ff8aa9eee914f28cff130ecf19f8207ebea5125c76f77ada3643",
+            "sha256": "3b8411c19b8de5214c87daad17dc99278bbe469112381e39af2a0e17a13c8b2b"
+        },
+        "wallonia": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_Wallonia.svg",
+            "author": "Tom Lemmens",
+            "license": "CC0",
+            "source_sha256": "0d8dd085216df49082c3bb1d54df043f916ebbe8d155dd1774206d6c73e2c076",
+            "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+            "sha256": "88cb8b2d7673ecf4296fb13f8a4b4f82e7bf397455f0066d4feb93dcc1c74b40"
+        },
+        "west-java": {
+            "source": "https://commons.wikimedia.org/wiki/File:Flag_of_West_Java.svg",
+            "author": "Indonesian Government",
+            "license": "public-domain",
+            "source_sha256": "d10747ab53c00565c88db3a3a05110a4926c8dead2e1bb4d81a926b59883aadb",
+            "sha256": "562177b75384b00a91d53fb1f9c56afb1c639be057279bb98a8a8ae528848090"
+        },
+        "wiphala": {
+            "source": "https://commons.wikimedia.org/wiki/File:Banner_of_the_Qulla_Suyu.svg",
+            "author": "Huhsunqu",
+            "license": "public-domain",
+            "source_sha256": "f8a1ee406aea8dcbecfd6b07b9b51d84d898f8558289f0f9f9b53fc653962b37",
+            "sha256": "9917bba374bb46375a26f793afbaf47adbb583c30b868806bf4ba82119fc437e"
+        },
+        "yiddish-komets-alef": {
+            "symbol": "אָ",
+            "reference": "https://www.yivo.org/Yiddish-Alphabet",
+            "license": "LicenseRef-SoAI-Source-1.0",
+            "sha256": "5d51b7d0f1ebd289b3c79f19201ca86f623ad69aade2dcff924ac929f4d47c50"
+        }
+    }
+}

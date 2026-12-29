@@ -34,6 +34,7 @@ def write_regular_zip_file(
     cancellation_event: Event,
     deadline: MonotonicDeadline | None = None,
     operation: str = "file_explorer.download_archive",
+    compression_level: int | None = None,
 ) -> None:
     validated_path = ensure_path_within_base_lexical(
         root_path,
@@ -75,7 +76,9 @@ def write_regular_zip_file(
         source = opened_source
         opened_identity = FileIdentity.from_stat(os.fstat(source.fileno()))
         _require_identity(entry.identity, opened_identity, entry.archive_path, operation)
-        with archive.open(build_zip_info(entry), mode="w", force_zip64=True) as destination:
+        with archive.open(
+            build_zip_info(entry, compression_level), mode="w", force_zip64=True
+        ) as destination:
             remaining_bytes = entry.identity.size
             while remaining_bytes > 0:
                 check_cancellation_deadline(cancellation_event, deadline, operation=operation)
@@ -116,12 +119,13 @@ def _require_identity(
     )
 
 
-def build_zip_info(entry: ZipArchiveEntry) -> ZipInfo:
+def build_zip_info(entry: ZipArchiveEntry, compression_level: int | None = None) -> ZipInfo:
     zip_info = ZipInfo(
         filename=entry.archive_path,
         date_time=_zip_timestamp(entry.identity.modified_ns),
     )
     zip_info.compress_type = ZIP_DEFLATED
+    zip_info.compress_level = compression_level
     zip_info.create_system = 3
     zip_info.external_attr = (entry.identity.mode & 0xFFFF) << 16
     if entry.is_directory:

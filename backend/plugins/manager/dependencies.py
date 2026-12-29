@@ -33,7 +33,7 @@ from core.models.protocols_database import ModelDatabasePurgeServiceProtocol
 from core.orchestrator.routing_config import RoutingConfig
 from core.plugins.logo_contract import PluginLogoResult
 from core.plugins.protocols_database import DatabasePluginsProtocol
-from core.plugins.protocols_instance import FilesProtocol
+from core.plugins.protocols_instance import FilesProtocol, PluginInstanceProtocol
 from core.plugins.protocols_lifecycle import PluginLifecycleProtocol
 from core.plugins.protocols_manager_dependencies import PluginUpdaterProtocol
 from core.plugins.protocols_manager_environment import PluginEnvironmentManagerProtocol
@@ -150,6 +150,7 @@ class PluginManagerInfrastructureDependencies:
     environment_manager: PluginEnvironmentManagerProtocol
     managed_ipc_worker_factory: ManagedIpcWorkerFactoryProtocol
     ipc_encoding_pool: BoundedBlockingPool
+    backend_license_pool: BoundedBlockingPool
     logo_preparation_pool: BoundedBlockingPool
     logo_cache: TTLCache[tuple[str, FileIdentity], PluginLogoResult]
 
@@ -171,6 +172,7 @@ class PluginManagerInfrastructureDependencies:
             task_registry=self.task_registry,
             environment_manager=self.environment_manager,
             ipc_encoding_pool=self.ipc_encoding_pool,
+            backend_license_pool=self.backend_license_pool,
             logo_preparation_pool=self.logo_preparation_pool,
             logo_cache=self.logo_cache,
             managed_ipc_worker_factory=self.managed_ipc_worker_factory,
@@ -213,6 +215,7 @@ class PluginManagerDependencies:
     databases: PluginManagerDatabaseDependencies
     models: PluginManagerModelDependencies
     policy: PluginManagerPolicy
+    built_in_speech: PluginInstanceProtocol
     plugin_directory: str
     backends_directory: str
     updater: PluginUpdaterProtocol
@@ -225,6 +228,7 @@ class PluginManagerDependencies:
         require_dependencies(
             owner="PluginManagerDependencies",
             backends_directory=self.backends_directory,
+            built_in_speech=self.built_in_speech,
             core=self.core,
             databases=self.databases,
             infrastructure=self.infrastructure,

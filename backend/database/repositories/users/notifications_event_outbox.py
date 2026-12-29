@@ -23,7 +23,6 @@ if TYPE_CHECKING:
 __all__ = (
     "sync_enqueue_notification_created_domain_event",
     "sync_enqueue_notification_deleted_domain_event",
-    "sync_enqueue_notifications_cleared_domain_event",
     "sync_enqueue_notifications_marked_read_domain_event",
 )
 
@@ -142,26 +141,6 @@ def sync_enqueue_notification_deleted_domain_event(
     sync_enqueue_domain_event_payload(
         conn,
         event_type="NotificationDeletedEvent",
-        payload=payload,
-        created_at_ms=created_at_ms,
-    )
-
-
-def sync_enqueue_notifications_cleared_domain_event(
-    conn: sqlite3.Connection,
-    *,
-    created_at_ms: int,
-    user_id: int,
-) -> None:
-    normalized_user_id = _require_notification_outbox_user_id(user_id)
-    payload = build_domain_event_payload(
-        fields={
-            "user_id": normalized_user_id,
-        },
-    )
-    sync_enqueue_domain_event_payload(
-        conn,
-        event_type="NotificationsClearedEvent",
         payload=payload,
         created_at_ms=created_at_ms,
     )

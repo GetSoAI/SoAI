@@ -4,8 +4,6 @@
 import { ensureError } from '@core/errors/coerce.ts';
 import { isAbortError } from '@core/errors/abort.ts';
 import { errorHandler } from '@core/errorHandler.ts';
-import { resolveUrlPathExtension } from '@core/filePathResolution.ts';
-import { i18n } from '@core/i18n/index.ts';
 import { headFetch } from '@core/api/headFetch.ts';
 import { formatBytes } from '@core/primitives/byteSize.ts';
 import { isFiniteNumber } from '@core/typeGuards.ts';
@@ -72,24 +70,7 @@ const loadContentPreviewImageMetadata = async (url: string, signal: AbortSignal)
     }
 };
 
-const resolveContentPreviewImageFormatLabel = (contentType: string | null, sourceUrl: string): string => {
-    if (contentType) {
-        const normalized = contentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
-        if (normalized.startsWith('image/')) {
-            const subtype = normalized.slice('image/'.length);
-            const primary = (subtype.split('+', 1)[0] ?? '').trim();
-            if (primary) {
-                return primary.toUpperCase();
-            }
-        }
-        return contentType;
-    }
-
-    const ext = resolveUrlPathExtension(sourceUrl);
-    return ext ? ext.toUpperCase() : i18n.t('common.unknown');
-};
-
 const resolveContentPreviewImageSizeLabel = (contentLength: number | null): string => formatBytes(contentLength);
 
-export { loadContentPreviewImageMetadata, resolveContentPreviewImageFormatLabel, resolveContentPreviewImageSizeLabel };
+export { loadContentPreviewImageMetadata, resolveContentPreviewImageSizeLabel };
 export type { ContentPreviewImageMetadata };

@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from features.api.route_modules_webui import WEBUI_ROUTE_REGISTRARS
+from features.api.routes import studio, studio_preset_routes, translation
 from features.api.routes.actions import actions, software
 from features.api.routes.anthropic import messages
 from features.api.routes.automations import (
@@ -71,6 +72,7 @@ from features.api.routes.openai.responses import (
     responses_endpoint_routes,
 )
 from features.api.routes.plugins import (
+    plugin_backend_license_routes,
     plugin_backend_routes,
     plugin_catalog_routes,
     plugin_download_routes,
@@ -109,6 +111,9 @@ __all__ = ("ROUTE_REGISTRARS", "get_route_registrars")
 
 ROUTE_REGISTRARS: tuple[Callable[[ApiRouters], None], ...] = (
     actions.register_routes,
+    translation.register_routes,
+    studio.register_routes,
+    studio_preset_routes.register_routes,
     software.register_routes,
     backup_routes.register_routes,
     configs.register_routes,
@@ -163,6 +168,7 @@ ROUTE_REGISTRARS: tuple[Callable[[ApiRouters], None], ...] = (
     plugin_backend_routes.register_routes,
     plugin_catalog_routes.register_routes,
     plugin_logo_routes.register_routes,
+    plugin_backend_license_routes.register_routes,
     plugin_download_routes.register_routes,
     plugin_package_routes.register_routes,
     plugin_provider_create_list_routes.register_routes,

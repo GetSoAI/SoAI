@@ -13,6 +13,7 @@ import httpx2
 
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import ValidationError
+from core.network.errors import HTTPReadUnavailableError
 from core.network.http_json import read_http_json_value
 from core.network.outbound_http_profiles import build_model_registry_headers
 from core.network.transfer_retry import (
@@ -110,10 +111,10 @@ async def _hf_request_json(
                 details=details,
                 level="debug",
             )
-        raise RemoteModelSearchError(
-            "Hugging Face request failed",
-            retryable=True,
-        ) from exception
+        unreachable = RemoteModelSearchError("Hugging Face request failed", retryable=True)
+        unreachable.code = HTTPReadUnavailableError.code
+        unreachable.public_message = HTTPReadUnavailableError.public_message
+        raise unreachable from exception
     except ValidationError as exception:
         if logger:
             log_exception(

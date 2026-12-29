@@ -5,13 +5,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from core.attachments.attachment_event_payloads import (
-    conversation_attachment_changed_event,
-    knowledge_attachment_changed_event,
-)
+from core.attachments.attachment_deletion import cleanup_unbound_attachment
+from core.attachments.attachment_event_payloads import knowledge_attachment_changed_event
 from core.errors.exception_logging import log_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
-from core.files.managed_file_deletion import delete_managed_file
 from core.timing.epoch import epoch_ms
 from database.core.sqlite_row_scalars import (
     require_sqlite_row_int,
@@ -22,7 +19,7 @@ from database.repositories.users.conversation_attachment_knowledge_deletion impo
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Awaitable, Callable, Mapping
 
     from core.attachments.protocols_database import (
         DatabaseConversationAttachmentsProtocol,
@@ -72,6 +69,7 @@ async def _cleanup_expired_physical_attachments(
     logger: LoggerProtocol,
     storage_root: str,
     batch_limit: int,
+    cancel_attachment_parse: Callable[[str], Awaitable[bool]],
 ) -> int:
     cleaned = 0
     cursor_expires_at_ms: int | None = None
@@ -96,28 +94,13 @@ async def _cleanup_expired_physical_attachments(
                     attachment_id=cursor_attachment_id,
                     updated_at_ms=now_ms,
                 )
-                if deletion_mark is None:
-                    continue
-                await event_bus.publish(conversation_attachment_changed_event(deletion_mark))
-                deletion_plan = await database_attachments.prepare_unbound_attachment_deletion(
-                    conv_id=_attachment_cleanup_str(attachment, "conv_id"),
-                    user_id=_attachment_cleanup_int(attachment, "user_id"),
-                    attachment_id=cursor_attachment_id,
-                )
-                if deletion_plan is None:
-                    continue
-                if not deletion_plan.requires_file_deletion:
-                    cleaned += 1
-                    continue
-                await delete_managed_file(
-                    storage_root, _attachment_cleanup_str(attachment, "file_path")
-                )
-                finalized = await database_attachments.finalize_unbound_attachment_deletion(
-                    conv_id=_attachment_cleanup_str(attachment, "conv_id"),
-                    user_id=_attachment_cleanup_int(attachment, "user_id"),
-                    attachment_id=cursor_attachment_id,
-                )
-                if finalized is not None:
+                if deletion_mark is not None and await cleanup_unbound_attachment(
+                    deletion_mark,
+                    database_attachments=database_attachments,
+                    event_bus=event_bus,
+                    cancel_attachment_parse=cancel_attachment_parse,
+                    storage_root=storage_root,
+                ):
                     cleaned += 1
             except RECOVERABLE_EXCEPTIONS as exception:
                 log_exception(
@@ -164,6 +147,7 @@ async def _expire_draft_knowledge_attachments(
                         _attachment_cleanup_str(summary, "conv_id"),
                         _attachment_cleanup_int(summary, "user_id"),
                         cursor_knowledge_attachment_id,
+                        now_ms,
                     )
                     if deleted is not None:
                         expired_count += 1
@@ -176,6 +160,7 @@ async def _expire_draft_knowledge_attachments(
                     terminal_item_status="cancelled",
                     error_message="Knowledge attachment expired before claim.",
                     state="unused",
+                    reclaimable_at_ms=now_ms,
                 )
                 if updated is not None:
                     await event_bus.publish(knowledge_attachment_changed_event(updated))
@@ -200,13 +185,16 @@ async def run_webui_attachment_cleanup(
     logger: LoggerProtocol,
     storage_root: str,
     batch_limit: int,
+    cancel_attachment_parse: Callable[[str], Awaitable[bool]],
 ) -> tuple[int, int]:
+    await database_attachments.prune_attachment_upload_withdrawals(limit=batch_limit)
     physical_count = await _cleanup_expired_physical_attachments(
         database_attachments=database_attachments,
         event_bus=event_bus,
         logger=logger,
         storage_root=storage_root,
         batch_limit=batch_limit,
+        cancel_attachment_parse=cancel_attachment_parse,
     )
     knowledge_count = await _expire_draft_knowledge_attachments(
         database_core=database_core,

@@ -1,11 +1,12 @@
 /* SoAI - Frontend WebUI attachment response contracts [frontend/assets/ts/core/api/contracts/webuiAttachmentContracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { readTrimmedStringField, readNullableTrimmedStringField, readNullableCountField, readRequiredCountField } from '@core/types/payloadFieldReaders.ts';
 import { readTrimmedStringArrayOrEmptyValue } from '@core/types/payloadArrayReaders.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
 import { decodeWebuiMessageContentPart, type WebuiMessageContentPart } from '@core/api/contracts/webuiMessageContentPartContract.ts';
 import { requireRecord } from '@core/types/payloadRecordReaders.ts';
-import { readRequiredBooleanValue, readRequiredEpochMsValue, readRequiredTrimmedStringValue, readNullableEpochMsValue, readNullableTrimmedStringValue } from '@core/types/payloadValueReaders.ts';
+import { readRequiredBooleanValue, readRequiredEpochMsValue, readRequiredTrimmedStringValue, readNullableEpochMsValue } from '@core/types/payloadValueReaders.ts';
 import { readRequiredNonNegativeIntegerValue } from '@core/types/payloadNumberReaders.ts';
 import { isJsonArray, isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 
@@ -130,10 +131,6 @@ interface KnowledgeAttachmentUseResponse {
     idempotent: boolean;
 }
 
-const requiredString = (record: JsonObject, field: string, label: string): string => readRequiredTrimmedStringValue(record[field], `${label}.${field}`);
-const nullableString = (record: JsonObject, field: string, label: string): string | null => readNullableTrimmedStringValue(record[field], `${label}.${field}`);
-const requiredCount = (record: JsonObject, field: string, label: string): number => readRequiredNonNegativeIntegerValue(record[field], `${label}.${field}`);
-const nullableCount = (record: JsonObject, field: string, label: string): number | null => (record[field] === null || record[field] === undefined ? null : readRequiredNonNegativeIntegerValue(record[field], `${label}.${field}`));
 const requiredJsonObject = (record: JsonObject, field: string, label: string): JsonObject => {
     const value = record[field];
     if (!isJsonObject(value)) throw new TypeError(`${label}.${field} must be an object.`);
@@ -149,53 +146,53 @@ const decodeStatusCounts = (record: JsonObject, field: string, label: string): R
 const decodePhysicalAttachment = (value: ApiResponsePayload): PhysicalAttachmentResponse => {
     const record = requireRecord(value, 'Physical attachment response');
     return {
-        clientAttachmentId: nullableString(record, 'client_attachment_id', 'Physical attachment response'),
-        attachmentId: requiredString(record, 'attachment_id', 'Physical attachment response'),
-        fileId: requiredString(record, 'file_id', 'Physical attachment response'),
-        filename: requiredString(record, 'filename', 'Physical attachment response'),
-        mimeType: requiredString(record, 'mime_type', 'Physical attachment response'),
-        sizeBytes: requiredCount(record, 'size_bytes', 'Physical attachment response'),
-        previewType: requiredString(record, 'preview_type', 'Physical attachment response'),
-        providerMode: nullableString(record, 'provider_mode', 'Physical attachment response'),
+        clientAttachmentId: readNullableTrimmedStringField(record, 'client_attachment_id', 'Physical attachment response'),
+        attachmentId: readTrimmedStringField(record, 'attachment_id', 'Physical attachment response'),
+        fileId: readTrimmedStringField(record, 'file_id', 'Physical attachment response'),
+        filename: readTrimmedStringField(record, 'filename', 'Physical attachment response'),
+        mimeType: readTrimmedStringField(record, 'mime_type', 'Physical attachment response'),
+        sizeBytes: readRequiredCountField(record, 'size_bytes', 'Physical attachment response'),
+        previewType: readTrimmedStringField(record, 'preview_type', 'Physical attachment response'),
+        providerMode: readNullableTrimmedStringField(record, 'provider_mode', 'Physical attachment response'),
         providerTextTruncated: record['provider_text_truncated'] === null || record['provider_text_truncated'] === undefined ? null : readRequiredBooleanValue(record['provider_text_truncated'], 'Physical attachment response.provider_text_truncated'),
         missingCapabilities: readTrimmedStringArrayOrEmptyValue(record['missing_capabilities'], 'Physical attachment.missing_capabilities'),
-        parseState: requiredString(record, 'parse_state', 'Physical attachment response'),
-        parseError: nullableString(record, 'parse_error', 'Physical attachment response'),
+        parseState: readTrimmedStringField(record, 'parse_state', 'Physical attachment response'),
+        parseError: readNullableTrimmedStringField(record, 'parse_error', 'Physical attachment response'),
         createdAtMs: readRequiredEpochMsValue(record['created_at_ms'], 'Physical attachment response.created_at_ms'),
         updatedAtMs: readRequiredEpochMsValue(record['updated_at_ms'], 'Physical attachment response.updated_at_ms'),
-        attachmentRevision: requiredCount(record, 'attachment_revision', 'Physical attachment response'),
-        state: requiredString(record, 'state', 'Physical attachment response'),
-        previewUrl: requiredString(record, 'preview_url', 'Physical attachment response'),
-        downloadUrl: requiredString(record, 'download_url', 'Physical attachment response')
+        attachmentRevision: readRequiredCountField(record, 'attachment_revision', 'Physical attachment response'),
+        state: readTrimmedStringField(record, 'state', 'Physical attachment response'),
+        previewUrl: readTrimmedStringField(record, 'preview_url', 'Physical attachment response'),
+        downloadUrl: readTrimmedStringField(record, 'download_url', 'Physical attachment response')
     };
 };
 const decodeKnowledgeSummary = (value: JsonValue, label = 'Knowledge attachment summary'): KnowledgeAttachmentSummary => {
     const record = requireRecord(value, label);
     return {
         missingCapabilities: readTrimmedStringArrayOrEmptyValue(record['missing_capabilities'], `${label}.missing_capabilities`),
-        knowledgeAttachmentId: requiredString(record, 'knowledge_attachment_id', label),
-        summaryId: requiredString(record, 'summary_id', label),
-        convId: requiredString(record, 'conv_id', label),
-        userId: requiredCount(record, 'user_id', label),
-        state: requiredString(record, 'state', label),
-        conversationInputId: nullableString(record, 'conversation_input_id', label),
+        knowledgeAttachmentId: readTrimmedStringField(record, 'knowledge_attachment_id', label),
+        summaryId: readTrimmedStringField(record, 'summary_id', label),
+        convId: readTrimmedStringField(record, 'conv_id', label),
+        userId: readRequiredCountField(record, 'user_id', label),
+        state: readTrimmedStringField(record, 'state', label),
+        conversationInputId: readNullableTrimmedStringField(record, 'conversation_input_id', label),
         messageCreatedAtMs: readNullableEpochMsValue(record['message_created_at_ms'], `${label}.message_created_at_ms`),
-        processingState: requiredString(record, 'processing_state', label),
-        sourceType: requiredString(record, 'source_type', label),
-        operationType: requiredString(record, 'operation_type', label),
-        title: requiredString(record, 'title', label),
-        rootLabel: nullableString(record, 'root_label', label),
-        rootVirtualPath: nullableString(record, 'root_virtual_path', label),
-        taskId: nullableString(record, 'task_id', label),
-        clientBatchId: nullableString(record, 'client_batch_id', label),
-        firstEventId: nullableCount(record, 'first_event_id', label),
-        lastEventId: nullableCount(record, 'last_event_id', label),
-        stateSignature: nullableString(record, 'state_signature', label),
-        totalCount: requiredCount(record, 'total_count', label),
-        visibleCount: requiredCount(record, 'visible_count', label),
-        hiddenCount: requiredCount(record, 'hidden_count', label),
+        processingState: readTrimmedStringField(record, 'processing_state', label),
+        sourceType: readTrimmedStringField(record, 'source_type', label),
+        operationType: readTrimmedStringField(record, 'operation_type', label),
+        title: readTrimmedStringField(record, 'title', label),
+        rootLabel: readNullableTrimmedStringField(record, 'root_label', label),
+        rootVirtualPath: readNullableTrimmedStringField(record, 'root_virtual_path', label),
+        taskId: readNullableTrimmedStringField(record, 'task_id', label),
+        clientBatchId: readNullableTrimmedStringField(record, 'client_batch_id', label),
+        firstEventId: readNullableCountField(record, 'first_event_id', label),
+        lastEventId: readNullableCountField(record, 'last_event_id', label),
+        stateSignature: readNullableTrimmedStringField(record, 'state_signature', label),
+        totalCount: readRequiredCountField(record, 'total_count', label),
+        visibleCount: readRequiredCountField(record, 'visible_count', label),
+        hiddenCount: readRequiredCountField(record, 'hidden_count', label),
         statusCounts: decodeStatusCounts(record, 'status_counts', label),
-        attachmentRevision: requiredCount(record, 'attachment_revision', label),
+        attachmentRevision: readRequiredCountField(record, 'attachment_revision', label),
         createdAtMs: readRequiredEpochMsValue(record['created_at_ms'], `${label}.created_at_ms`),
         updatedAtMs: readRequiredEpochMsValue(record['updated_at_ms'], `${label}.updated_at_ms`),
         finalizedAtMs: readNullableEpochMsValue(record['finalized_at_ms'], `${label}.finalized_at_ms`),
@@ -206,7 +203,7 @@ const decodeSummaryCollection = (value: ApiResponsePayload): KnowledgeAttachment
     const record = requireRecord(value, 'Knowledge attachment collection response');
     const items = record['items'];
     if (!isJsonArray(items)) throw new TypeError('Knowledge attachment collection response.items must be an array.');
-    return { items: items.map((entry, index) => decodeKnowledgeSummary(entry, `Knowledge attachment collection response.items[${String(index)}]`)), useMaxItems: record['use_max_items'] === undefined ? null : requiredCount(record, 'use_max_items', 'Knowledge attachment collection response') };
+    return { items: items.map((entry, index) => decodeKnowledgeSummary(entry, `Knowledge attachment collection response.items[${String(index)}]`)), useMaxItems: record['use_max_items'] === undefined ? null : readRequiredCountField(record, 'use_max_items', 'Knowledge attachment collection response') };
 };
 const decodeClaim = (value: ApiResponsePayload): KnowledgeAttachmentClaimResponse => {
     const record = requireRecord(value, 'Knowledge attachment claim response');
@@ -216,28 +213,28 @@ const decodeClaim = (value: ApiResponsePayload): KnowledgeAttachmentClaimRespons
 };
 const decodeItem = (value: JsonValue, label: string): KnowledgeAttachmentItem => {
     const record = requireRecord(value, label);
-    return { missingCapabilities: readTrimmedStringArrayOrEmptyValue(record['missing_capabilities'], `${label}.missing_capabilities`), id: requiredCount(record, 'id', label), knowledgeAttachmentId: requiredString(record, 'knowledge_attachment_id', label), documentId: nullableString(record, 'document_id', label), eventId: nullableCount(record, 'event_id', label), itemIndex: requiredCount(record, 'item_index', label), filename: requiredString(record, 'filename', label), fileType: nullableString(record, 'file_type', label), fileSizeBytes: nullableCount(record, 'file_size_bytes', label), ragStatus: nullableString(record, 'rag_status', label), operationType: requiredString(record, 'operation_type', label), errorMessage: nullableString(record, 'error_message', label), createdAtMs: readRequiredEpochMsValue(record['created_at_ms'], `${label}.created_at_ms`) };
+    return { missingCapabilities: readTrimmedStringArrayOrEmptyValue(record['missing_capabilities'], `${label}.missing_capabilities`), id: readRequiredCountField(record, 'id', label), knowledgeAttachmentId: readTrimmedStringField(record, 'knowledge_attachment_id', label), documentId: readNullableTrimmedStringField(record, 'document_id', label), eventId: readNullableCountField(record, 'event_id', label), itemIndex: readRequiredCountField(record, 'item_index', label), filename: readTrimmedStringField(record, 'filename', label), fileType: readNullableTrimmedStringField(record, 'file_type', label), fileSizeBytes: readNullableCountField(record, 'file_size_bytes', label), ragStatus: readNullableTrimmedStringField(record, 'rag_status', label), operationType: readTrimmedStringField(record, 'operation_type', label), errorMessage: readNullableTrimmedStringField(record, 'error_message', label), createdAtMs: readRequiredEpochMsValue(record['created_at_ms'], `${label}.created_at_ms`) };
 };
 const decodePreview = (value: ApiResponsePayload): KnowledgeAttachmentPreviewResponse => {
     const record = requireRecord(value, 'Knowledge attachment preview response');
     const document = requireRecord(record['document'], 'Knowledge attachment preview response.document');
     return {
         state: 'available',
-        previewType: requiredString(record, 'preview_type', 'Knowledge attachment preview response'),
+        previewType: readTrimmedStringField(record, 'preview_type', 'Knowledge attachment preview response'),
         document: {
             missingCapabilities: readTrimmedStringArrayOrEmptyValue(document['missing_capabilities'], 'Knowledge preview.missing_capabilities'),
-            sourceConvId: requiredString(document, 'source_conv_id', 'Knowledge attachment preview document'),
-            sourceUserId: requiredCount(document, 'source_user_id', 'Knowledge attachment preview document'),
-            sourceKnowledgeAttachmentId: requiredString(document, 'source_knowledge_attachment_id', 'Knowledge attachment preview document'),
-            sourceItemId: requiredCount(document, 'source_item_id', 'Knowledge attachment preview document'),
-            sourceDocumentId: requiredString(document, 'source_document_id', 'Knowledge attachment preview document'),
-            filename: requiredString(document, 'filename', 'Knowledge attachment preview document'),
-            fileType: requiredString(document, 'file_type', 'Knowledge attachment preview document'),
-            fileSizeBytes: requiredCount(document, 'file_size_bytes', 'Knowledge attachment preview document'),
-            documentStatus: requiredString(document, 'document_status', 'Knowledge attachment preview document'),
-            itemRagStatus: nullableString(document, 'item_rag_status', 'Knowledge attachment preview document'),
+            sourceConvId: readTrimmedStringField(document, 'source_conv_id', 'Knowledge attachment preview document'),
+            sourceUserId: readRequiredCountField(document, 'source_user_id', 'Knowledge attachment preview document'),
+            sourceKnowledgeAttachmentId: readTrimmedStringField(document, 'source_knowledge_attachment_id', 'Knowledge attachment preview document'),
+            sourceItemId: readRequiredCountField(document, 'source_item_id', 'Knowledge attachment preview document'),
+            sourceDocumentId: readTrimmedStringField(document, 'source_document_id', 'Knowledge attachment preview document'),
+            filename: readTrimmedStringField(document, 'filename', 'Knowledge attachment preview document'),
+            fileType: readTrimmedStringField(document, 'file_type', 'Knowledge attachment preview document'),
+            fileSizeBytes: readRequiredCountField(document, 'file_size_bytes', 'Knowledge attachment preview document'),
+            documentStatus: readTrimmedStringField(document, 'document_status', 'Knowledge attachment preview document'),
+            itemRagStatus: readNullableTrimmedStringField(document, 'item_rag_status', 'Knowledge attachment preview document'),
             documentCreatedAtMs: readRequiredEpochMsValue(document['document_created_at_ms'], 'Knowledge attachment preview document.document_created_at_ms'),
-            chunkCount: nullableCount(document, 'chunk_count', 'Knowledge attachment preview document')
+            chunkCount: readNullableCountField(document, 'chunk_count', 'Knowledge attachment preview document')
         },
         text: record['text'] === null || record['text'] === undefined ? null : readRequiredTrimmedStringValue(record['text'], 'Knowledge attachment preview response.text')
     };
@@ -250,9 +247,9 @@ const decodeItems = (value: ApiResponsePayload): KnowledgeAttachmentItemsRespons
     let nextCursor: KnowledgeAttachmentItemsResponse['nextCursor'] = null;
     if (cursorValue !== null && cursorValue !== undefined) {
         const cursor = requireRecord(cursorValue, 'Knowledge attachment items response.next_cursor');
-        nextCursor = { itemIndex: requiredCount(cursor, 'item_index', 'Knowledge attachment items response.next_cursor'), id: requiredCount(cursor, 'id', 'Knowledge attachment items response.next_cursor') };
+        nextCursor = { itemIndex: readRequiredCountField(cursor, 'item_index', 'Knowledge attachment items response.next_cursor'), id: readRequiredCountField(cursor, 'id', 'Knowledge attachment items response.next_cursor') };
     }
-    return { items: items.map((item, index) => decodeItem(item, `Knowledge attachment items response.items[${String(index)}]`)), count: requiredCount(record, 'count', 'Knowledge attachment items response'), limit: requiredCount(record, 'limit', 'Knowledge attachment items response'), nextCursor: nextCursor, attachmentRevision: requiredCount(record, 'attachment_revision', 'Knowledge attachment items response') };
+    return { items: items.map((item, index) => decodeItem(item, `Knowledge attachment items response.items[${String(index)}]`)), count: readRequiredCountField(record, 'count', 'Knowledge attachment items response'), limit: readRequiredCountField(record, 'limit', 'Knowledge attachment items response'), nextCursor: nextCursor, attachmentRevision: readRequiredCountField(record, 'attachment_revision', 'Knowledge attachment items response') };
 };
 const decodeSummary = (value: ApiResponsePayload): KnowledgeAttachmentSummary => decodeKnowledgeSummary(requireRecord(value, 'Knowledge attachment summary'));
 const decodeKnowledgeAttachmentChangedEvent = (value: JsonValue): KnowledgeAttachmentSummary => {
@@ -260,13 +257,13 @@ const decodeKnowledgeAttachmentChangedEvent = (value: JsonValue): KnowledgeAttac
     const record = requireRecord(value, label);
     const summary = decodeKnowledgeSummary(requireRecord(record['summary'], `${label}.summary`), `${label}.summary`);
     const envelope = {
-        userId: requiredCount(record, 'user_id', label),
-        convId: requiredString(record, 'conv_id', label),
-        knowledgeAttachmentId: requiredString(record, 'knowledge_attachment_id', label),
-        taskId: nullableString(record, 'task_id', label),
-        processingState: requiredString(record, 'processing_state', label),
-        state: requiredString(record, 'state', label),
-        attachmentRevision: requiredCount(record, 'attachment_revision', label),
+        userId: readRequiredCountField(record, 'user_id', label),
+        convId: readTrimmedStringField(record, 'conv_id', label),
+        knowledgeAttachmentId: readTrimmedStringField(record, 'knowledge_attachment_id', label),
+        taskId: readNullableTrimmedStringField(record, 'task_id', label),
+        processingState: readTrimmedStringField(record, 'processing_state', label),
+        state: readTrimmedStringField(record, 'state', label),
+        attachmentRevision: readRequiredCountField(record, 'attachment_revision', label),
         updatedAtMs: readRequiredEpochMsValue(record['updated_at_ms'], `${label}.updated_at_ms`)
     };
     const matchingFields = envelope.userId === summary.userId && envelope.convId === summary.convId && envelope.knowledgeAttachmentId === summary.knowledgeAttachmentId && envelope.taskId === summary.taskId && envelope.processingState === summary.processingState && envelope.state === summary.state && envelope.attachmentRevision === summary.attachmentRevision && envelope.updatedAtMs === summary.updatedAtMs;

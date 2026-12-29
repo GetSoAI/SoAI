@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from core.di.validation import require_dependencies
 from core.errors.error_types import ErrorType
 from core.errors.exception_logging import log_handled_exception
-from core.errors.exceptions import ServiceUnavailableError
+from core.errors.exceptions import ServiceUnavailableError, StateError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.logging.trace import get_logger
 from core.orchestrator.protocols_queue import QueueCycleType
@@ -19,6 +19,7 @@ from core.tasks.orchestration_context_cache import merge_orchestration_context_s
 from core.tasks.periodic import run_periodic_task
 from core.tasks.protocols import TaskRegistryProtocol
 from core.tasks.task import Task
+from core.tasks.task_lock_control import load_task_with_drop_control, task_lock_control
 from orchestrator.queueing.deduplication import QueueDeduplication
 from orchestrator.queueing.internal_protocols import (
     QueueRequestTrackingProtocol,
@@ -36,6 +37,7 @@ __all__ = (
 
 LOGGER_NAME = "SoAI.orchestrator.queueing.dedup_requeue"
 OPERATION = "orchestrator_queue.requeue_stale_dedup_waiters"
+SUPERSEDED_LEAD_REASON = "Deduplication lead was re-planned for different models."
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +75,24 @@ class QueueDeduplicationRequeue:
         )
         return list(combined.values())
 
+    async def release_superseded_lead(self, dedup_hash: str, *, lead_task_id: str) -> None:
+        waiters = await self._deps.deduplication.resolve_future(
+            dedup_hash,
+            lead_task_id=lead_task_id,
+            exception=StateError(SUPERSEDED_LEAD_REASON),
+        )
+        if not waiters:
+            return
+        unresolved_waiter_ids = waiters
+        try:
+            unresolved_waiter_ids = await self.requeue_stale_dedup_waiters(
+                waiters,
+                reason=SUPERSEDED_LEAD_REASON,
+                expected_lead_task_id=lead_task_id,
+            )
+        finally:
+            await self._deps.deduplication.complete_resolution(waiters, unresolved_waiter_ids)
+
     async def dedup_cleanup_loop(self) -> None:
         logger = get_logger(LOGGER_NAME)
         await run_periodic_task(
@@ -100,6 +120,7 @@ class QueueDeduplicationRequeue:
         task_ids: list[str],
         *,
         reason: str,
+        expected_lead_task_id: str | None = None,
     ) -> list[str]:
         logger = get_logger(LOGGER_NAME)
         registry = self._deps.task_registry
@@ -111,7 +132,18 @@ class QueueDeduplicationRequeue:
         unresolved_waiter_ids: list[str] = []
         for task_id in unique_task_ids:
             try:
-                task = await self._deps.task_index.get_task_by_id(task_id)
+                if expected_lead_task_id is None:
+                    task = await self._deps.task_index.get_task_by_id(task_id)
+                else:
+                    async with task_lock_control(registry, task_id) as lock:
+                        task = await load_task_with_drop_control(registry, lock, task_id)
+                    if (
+                        task is None
+                        or task.orchestration_context is None
+                        or task.orchestration_context.dedup_lead_task_id != expected_lead_task_id
+                        or await self._deps.task_queue.is_task_cancelled(task)
+                    ):
+                        continue
                 if task is None or task.status.is_terminal():
                     continue
                 if task.status != TaskStatus.DEDUPED:
@@ -162,6 +194,8 @@ class QueueDeduplicationRequeue:
                         prepare_task=True,
                     ),
                 )
+                if requeue_result.superseded:
+                    continue
                 requeued_task = requeue_result.task
                 context = requeued_task.orchestration_context
                 if (
@@ -170,10 +204,9 @@ class QueueDeduplicationRequeue:
                     failures.append(requeued_task)
                     continue
                 if requeue_result.requeued:
-                    logger.warning(
-                        "Re-queued deduplicated task [%s] after dedup lead timeout: %s",
+                    logger.info(
+                        "Re-queued deduplicated task [%s].",
                         task.task_id,
-                        reason,
                     )
                     continue
                 if task.status.is_terminal():
@@ -185,7 +218,7 @@ class QueueDeduplicationRequeue:
                 log_handled_exception(
                     logger,
                     exception,
-                    message="Failed to re-queue deduplicated task after lead timeout (non-critical).",
+                    message="Failed to re-queue deduplicated task (non-critical).",
                     operation=OPERATION,
                     details={"task_id": task.task_id, "reason": reason},
                     level="debug",

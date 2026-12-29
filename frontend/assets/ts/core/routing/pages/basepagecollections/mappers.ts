@@ -4,7 +4,6 @@
 import { err } from '@core/routing/pages/basepagecore/actions.ts';
 import { matchesCollectionSearchFields, normalizeCollectionSearchQuery } from '@core/collectionpage/search.ts';
 import { getLanguageService } from '@core/languageservice/service.ts';
-import { normalizeResourceItem } from '@core/data/clientdatahub/guards.ts';
 import type { ResourceIncomingValue, ResourceItem } from '@core/data/ClientDataHub.ts';
 import { isArray, isBigInt, isFiniteNumber, isFunction, isNode, isNullOrUndefined, isObject, isString } from '@core/typeGuards.ts';
 import type { CollectionConfigurationOptions } from '@core/routing/pages/pagetypes/public.ts';
@@ -54,17 +53,6 @@ const createRenderItemFactory = (behavior: PageCollectionBehavior, config: Colle
     }
 
     throw err('renderItem renderer is required');
-};
-
-const createCollectionNormalizer = (config: CollectionConfigurationOptions): ((item: ResourceIncomingValue) => ResourceItem) => {
-    return (item: ResourceIncomingValue): ResourceItem => {
-        const normalizer = config.collectionOptions?.normalize;
-        if (!isFunction(normalizer)) {
-            return normalizeResourceItem(item, 'Collection item');
-        }
-        const normalized = normalizer(item);
-        return normalizeResourceItem(normalized, 'Collection normalize() result');
-    };
 };
 
 const getCollectionFilter = (behavior: PageCollectionBehavior): ((item: ResourceItem) => boolean) => {
@@ -128,4 +116,4 @@ const getCollectionSorter = (behavior: PageCollectionBehavior): ((firstValue: Re
     };
 };
 
-export { createRenderItemFactory, createCollectionNormalizer, getCollectionFilter, getCollectionSorter };
+export { createRenderItemFactory, getCollectionFilter, getCollectionSorter };

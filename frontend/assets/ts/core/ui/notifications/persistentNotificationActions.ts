@@ -6,6 +6,7 @@ import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
+import { setCalloutMessage } from '@core/ui/callout.ts';
 import type { NotificationButton } from '@core/ui/notifications/types.ts';
 
 interface PersistentNotificationActionOptions {
@@ -31,9 +32,7 @@ const setActionFailureVisible = (notification: HTMLElement, visible: boolean): v
     if (!(failure instanceof HTMLElement)) {
         throw new Error('Persistent notification action error element is required');
     }
-    dom.setText(failure, visible ? i18n.t('common.notifications.actionFailed') : '');
-    failure.hidden = !visible;
-    dom.toggleClass(failure, 'u-hidden', !visible);
+    setCalloutMessage({ surface: failure, message: visible ? i18n.t('common.notifications.actionFailed') : null, visibility: 'hiddenAttribute' });
 };
 
 const bindPersistentNotificationActions = (options: PersistentNotificationActionOptions): void => {

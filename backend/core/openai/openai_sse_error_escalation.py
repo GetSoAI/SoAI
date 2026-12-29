@@ -17,7 +17,7 @@ from core.openai.chat_template_role_rejection import (
 from core.openai.context_overflow_validation import extract_context_overflow_validation
 from core.openai.openai_error_objects import (
     build_openai_error_payload,
-    normalize_openai_error_code_subtype,
+    normalize_openai_error_code,
 )
 from core.openai.provider_error_explanations import (
     UpstreamFailureType,
@@ -108,10 +108,7 @@ def raise_openai_streaming_error(
         local_error_type = local_error_type or ErrorType.SERVER_ERROR.value
         raise OpenAIStreamError(
             upstream_message,
-            code=normalize_openai_error_code_subtype(
-                code=upstream_code, canonical_error_type=local_error_type
-            )
-            or local_error_type,
+            code=normalize_openai_error_code(code=upstream_code) or local_error_type,
             http_status=_resolve_openai_sse_error_http_status(local_error_type),
             operation=operation,
             diagnostic=StreamErrorDiagnostic.from_error(

@@ -1,8 +1,10 @@
 /* SoAI - Shared API WebUI resource endpoints [frontend/assets/ts/core/api/endpoints/webuiResourceEndpoints.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { NOTIFICATION_NEGOTIATED_TEMPLATES } from '@core/notifications/contracts.ts';
+import { NOTIFICATION_HEADERS } from '@core/notifications/contracts.ts';
 
+import { createSystemEndpoints } from '@core/api/endpoints/system.ts';
+import { requireUploadSizeWithinLimit } from '@core/errors/uploadSizeError.ts';
 import type { ApiClientContext } from '@core/api/types/apiClientContext.ts';
 import { decodePromptBatchDeleteResponse, decodePromptListResponse, decodePromptResponse, serializePromptBatchDeleteRequest, serializePromptRequest, type PromptBatchDeleteResponse, type PromptRequest, type PromptResponse } from '@core/api/contracts/promptContracts.ts';
 import { decodeMcpAccessTokenCreateResponse, decodeMcpAccessTokenRevokeResponse, decodeMcpAccessTokensListResponse, serializeMcpAccessTokenCreateRequest, type McpAccessTokenCreateRequest, type McpAccessTokenCreateResponse, type McpAccessTokenRevokeResponse, type McpAccessTokensListResponse } from '@core/api/contracts/mcpAccessTokenContracts.ts';
@@ -10,7 +12,7 @@ import { decodeWallpaperDownloadResponse, decodeWallpaperInfoResponse, decodeWal
 import { decodeAclPolicyResponse, serializeAclPolicyUpdateRequest, type AclPolicyOverrides, type AclPolicyResponse } from '@core/api/contracts/aclPolicyContracts.ts';
 import { decodeApiKeyAssignmentResponse, decodeApiKeyDeleteAllResponse, decodeApiKeyListResponse, decodeApiKeyRevokeResponse, decodeApiKeySecretResponse, serializeApiKeyAssignmentRequest, serializeApiKeyCreateRequest, type ApiKeyAssignmentResponse, type ApiKeyCreateRequest, type ApiKeyDeleteAllResponse, type ApiKeyRevokeResponse, type ApiKeySecretResponse } from '@core/api/contracts/apiKeyContracts.ts';
 import { decodeNoContentResponse } from '@core/api/contracts/noContentContract.ts';
-import { decodeApiKeyQuotaResponse, decodeApiKeyQuotaStatusListResponse, serializeApiKeyQuotaUpdateRequest, type ApiKeyQuotaUpdateRequest } from '@core/api/contracts/apiKeyQuotaContracts.ts';
+import { decodeApiKeyQuotaEditorResponse, decodeApiKeyQuotaResponse, decodeApiKeyQuotaStatusListResponse, serializeApiKeyQuotaUpdateRequest, type ApiKeyQuotaEditorData, type ApiKeyQuotaUpdateRequest } from '@core/api/contracts/apiKeyQuotaContracts.ts';
 import type { ApiKey, ApiKeyQuotaSummary } from '@core/settings/contracts.ts';
 import { buildSignalRequestOptions, type SignalOptions } from '@core/api/requestOptions.ts';
 import { FILE_TRANSFER_REQUEST_TIMEOUT_MS } from '@core/api/fileTransferTimeout.ts';
@@ -39,7 +41,7 @@ interface WebuiResourceEndpoints {
         rotate(keyId: string, payload?: ApiKeyCreateRequest): Promise<ApiKeySecretResponse>;
         delete(keyId: string): Promise<void>;
         deleteAll(): Promise<ApiKeyDeleteAllResponse>;
-        getQuota(keyId: string): Promise<ApiKeyQuotaSummary>;
+        getQuota(keyId: string): Promise<ApiKeyQuotaEditorData>;
         updateQuota(keyId: string, payload: ApiKeyQuotaUpdateRequest): Promise<ApiKeyQuotaSummary>;
         listQuotaStatus(options?: SignalOptions): Promise<Record<string, ApiKeyQuotaSummary>>;
         assignUser(keyId: string, userId: number): Promise<ApiKeyAssignmentResponse>;
@@ -73,7 +75,11 @@ const createWebuiResourceEndpoints = (api: ApiClientContext): WebuiResourceEndpo
     },
     wallpaper: {
         getStatus: async (): Promise<WallpaperInfoResponse> => decodeWallpaperInfoResponse(await api.get('/api/v1/webui/wallpaper')),
-        upload: async (file): Promise<WallpaperUploadResponse> => decodeWallpaperUploadResponse(await api.uploadFile('/api/v1/webui/wallpaper/upload', file, { 'size_bytes': String(file.size) }, { timeoutMs: FILE_TRANSFER_REQUEST_TIMEOUT_MS })),
+        upload: async (file): Promise<WallpaperUploadResponse> => {
+            const limits = await createSystemEndpoints(api).limits();
+            requireUploadSizeWithinLimit(file, limits.maxWallpaperUploadBytes ?? null);
+            return decodeWallpaperUploadResponse(await api.uploadFile('/api/v1/webui/wallpaper/upload', file, { 'size_bytes': String(file.size) }, { timeoutMs: FILE_TRANSFER_REQUEST_TIMEOUT_MS }));
+        },
         download: async (url): Promise<WallpaperDownloadResponse> => decodeWallpaperDownloadResponse(await api.post('/api/v1/webui/wallpaper/download', { url })),
         delete: async (): Promise<void> => {
             decodeNoContentResponse(await api.delete('/api/v1/webui/wallpaper'), 'Wallpaper delete response');
@@ -88,7 +94,7 @@ const createWebuiResourceEndpoints = (api: ApiClientContext): WebuiResourceEndpo
             decodeNoContentResponse(await api.delete(`/api/v1/webui/openai-api-keys/${api.encodePathSegment(keyId)}`), 'API key delete response');
         },
         deleteAll: async (): Promise<ApiKeyDeleteAllResponse> => decodeApiKeyDeleteAllResponse(await api.delete('/api/v1/webui/openai-api-keys')),
-        getQuota: async (keyId): Promise<ApiKeyQuotaSummary> => decodeApiKeyQuotaResponse(await api.get(`/api/v1/webui/openai-api-keys/${api.encodePathSegment(keyId)}/quota`)),
+        getQuota: async (keyId): Promise<ApiKeyQuotaEditorData> => decodeApiKeyQuotaEditorResponse(await api.get(`/api/v1/webui/openai-api-keys/${api.encodePathSegment(keyId)}/quota`)),
         updateQuota: async (keyId, payload): Promise<ApiKeyQuotaSummary> => decodeApiKeyQuotaResponse(await api.patch(`/api/v1/webui/openai-api-keys/${api.encodePathSegment(keyId)}/quota`, serializeApiKeyQuotaUpdateRequest(payload))),
         listQuotaStatus: async (options: SignalOptions = {}): Promise<Record<string, ApiKeyQuotaSummary>> => decodeApiKeyQuotaStatusListResponse(await api.get('/api/v1/webui/openai-api-keys/quota/status', buildSignalRequestOptions(options))),
         assignUser: async (keyId, userId): Promise<ApiKeyAssignmentResponse> => decodeApiKeyAssignmentResponse(await api.patch(`/api/v1/webui/openai-api-keys/${api.encodePathSegment(keyId)}/assignment`, serializeApiKeyAssignmentRequest(userId))),
@@ -111,7 +117,7 @@ const createWebuiResourceEndpoints = (api: ApiClientContext): WebuiResourceEndpo
         }
     },
     notifications: {
-        open: async (notificationId): Promise<NotificationRecord> => decodeNotificationRecord(await api.post(notificationOpenPath(notificationId), {}, { headers: { 'X-SoAI-Notification-Templates': NOTIFICATION_NEGOTIATED_TEMPLATES } }))
+        open: async (notificationId): Promise<NotificationRecord> => decodeNotificationRecord(await api.post(notificationOpenPath(notificationId), {}, { headers: NOTIFICATION_HEADERS }))
     }
 });
 

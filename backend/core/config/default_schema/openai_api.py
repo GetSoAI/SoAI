@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from core.config.byte_sizes import mib_to_bytes
+from core.tool_calls.tool_result_prompt_settings import DEFAULT_TOOL_RESULT_PROMPT_MAX_CHARS
 
 if TYPE_CHECKING:
     from core.config.value_types import ConfigDict
@@ -31,13 +32,13 @@ def build_openai_api_defaults() -> ConfigDict:
                 "DEFAULT_CONTEXT_WINDOW_TOKENS": 65_536,
                 "EMPTY_OUTPUT_MAX_RETRIES": 3,
                 "EMPTY_OUTPUT_SILENT_MAX_RETRIES": 2,
-                "TOOL_RESULT_PROMPT_MAX_CHARS": 20_000,
+                "TOOL_RESULT_PROMPT_MAX_CHARS": DEFAULT_TOOL_RESULT_PROMPT_MAX_CHARS,
                 "TOOL_RESULT_PROMPT_MAX_TOTAL_CHARS_PER_TOOL_BLOCK": 60_000,
                 "TOOL_RESULT_PROMPT_MAX_DEPTH": 6,
                 "TOOL_RESULT_PROMPT_MAX_ITEMS": 200,
                 "TOOL_RESULT_PROMPT_MAX_KEYS": 200,
                 "TOOL_RESULT_IMAGE_RELAY_MAX_ENCODED_CHARS": mib_to_bytes(128),
-                "TOOL_RESULT_IMAGE_RELAY_MAX_PIXELS": 4_000_000,
+                "TOOL_RESULT_IMAGE_RELAY_MAX_PIXELS": 8_000_000,
             },
             "PROMPTS": {
                 "SOAI_SYSTEM_PROMPT_MODE": "auto",

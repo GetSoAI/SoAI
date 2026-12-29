@@ -6,13 +6,14 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from core.plugins.sdk_public_exports import MODEL_ARTIFACT_EXPORTS
+from core.errors.exceptions import ValidationError
+from core.filesystem.directory_walk import raise_directory_walk_error
 from plugin_sdk.contracts.safe_paths import safe_join_under_base
 
-__all__ = MODEL_ARTIFACT_EXPORTS
+__all__ = ("normalize_artifact_suffix", "select_artifact_reference")
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,12 +53,50 @@ class _PendingArtifact:
     files: tuple[RemoteArtifactFile, ...]
 
 
+def select_artifact_reference[Artifact](
+    artifacts: Sequence[Artifact],
+    selector: str,
+    *,
+    reference: Callable[[Artifact], str],
+    aliases: Callable[[Artifact], Sequence[str]],
+    allow_partial: bool = False,
+) -> Artifact | None:
+    selected_reference = selector.strip()
+    if not selected_reference:
+        return None
+    matches = [artifact for artifact in artifacts if reference(artifact) == selected_reference]
+    if not matches:
+        normalized = selected_reference.lower()
+        names = [
+            (
+                artifact,
+                tuple(name.strip().lower() for name in (reference(artifact), *aliases(artifact))),
+            )
+            for artifact in artifacts
+        ]
+        matches = [
+            artifact for artifact, names_for_artifact in names if normalized in names_for_artifact
+        ]
+        if not matches and allow_partial:
+            matches = [
+                artifact
+                for artifact, names_for_artifact in names
+                if any(normalized in name for name in names_for_artifact)
+            ]
+    if len(matches) > 1:
+        message = "The model variant is ambiguous. Select an exact artifact reference."
+        error = ValidationError(message)
+        error.public_message = message
+        raise error
+    return matches[0] if matches else None
+
+
 def parse_artifact_shard_filename(
     filename: str,
     *,
     file_suffix: str,
 ) -> tuple[str, int, int] | None:
-    normalized_suffix = _normalize_suffix(file_suffix)
+    normalized_suffix = normalize_artifact_suffix(file_suffix)
     pattern = rf"(.+?)-(\d{{5}})-of-(\d{{5}}){re.escape(normalized_suffix)}$"
     match = re.match(pattern, filename or "", re.IGNORECASE)
     if match is None:
@@ -69,7 +108,7 @@ def parse_artifact_shard_filename(
 
 
 def build_artifact_directory_name(name: str, *, file_suffix: str) -> str:
-    normalized_suffix = _normalize_suffix(file_suffix)
+    normalized_suffix = normalize_artifact_suffix(file_suffix)
     candidate = (name or "").strip()
     if not candidate:
         candidate = "model"
@@ -103,26 +142,15 @@ def build_direct_artifact_directory(
     )
 
 
-def collect_artifact_directories(root_dir: str, *, directory_suffix: str) -> list[str]:
-    normalized_suffix = _normalize_suffix(directory_suffix)
-    if not os.path.isdir(root_dir):
-        return []
-    directories: list[str] = []
-    for current_root, child_dirs, _filenames in os.walk(root_dir):
-        if os.path.basename(current_root).lower().endswith(normalized_suffix):
-            directories.append(current_root)
-            child_dirs[:] = []
-    directories.sort()
-    return directories
-
-
 def inspect_artifact_directory(directory_path: str, *, file_suffix: str) -> LocalArtifact:
-    normalized_suffix = _normalize_suffix(file_suffix)
+    normalized_suffix = normalize_artifact_suffix(file_suffix)
     if not os.path.isdir(directory_path):
         raise ValueError(f"Artifact directory does not exist: {directory_path}")
     remote_files: list[RemoteArtifactFile] = []
     path_by_relative: dict[str, str] = {}
-    for current_root, _child_dirs, filenames in os.walk(directory_path):
+    for current_root, _child_dirs, filenames in os.walk(
+        directory_path, onerror=raise_directory_walk_error
+    ):
         for filename in sorted(filenames):
             if not filename.lower().endswith(normalized_suffix):
                 continue
@@ -160,7 +188,7 @@ def group_remote_artifact_files(
     *,
     file_suffix: str,
 ) -> tuple[RemoteArtifact, ...]:
-    normalized_suffix = _normalize_suffix(file_suffix)
+    normalized_suffix = normalize_artifact_suffix(file_suffix)
     grouped: dict[tuple[str, str, int], list[RemoteArtifactFile]] = {}
     for entry in files:
         path = (entry.path or "").strip()
@@ -260,7 +288,7 @@ def _indexed_directory_name(directory_name: str, index: int) -> str:
     return f"{stem}--{index}{extension}"
 
 
-def _normalize_suffix(value: str) -> str:
+def normalize_artifact_suffix(value: str) -> str:
     normalized = str(value or "").strip().lower()
     if not normalized:
         raise ValueError("file_suffix must not be empty.")

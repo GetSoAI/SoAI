@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from core.mcp.agent_config_normalization import NormalizedAgentMCPConfig
     from core.mcp.protocols import MCPToolCatalogSourcesProtocol
     from core.orchestrator.types import MCPToolContext
+    from core.state.access import AccessAction
     from core.types.json import JSONDict
 
 __all__ = ("prepare_mcp_tool_context",)
@@ -33,6 +34,7 @@ async def prepare_mcp_tool_context(
     normalized_mcp: NormalizedAgentMCPConfig,
     conv_id: str,
     user_id: int,
+    credential_actions: frozenset[AccessAction] | None = None,
     message_index: int,
     assistant_at_ms: int,
     assistant_turn_at_ms: int,
@@ -59,6 +61,7 @@ async def prepare_mcp_tool_context(
         normalized_mcp=normalized_mcp,
         conv_id=conv_id,
         user_id=user_id,
+        credential_actions=credential_actions,
         message_index=message_index,
         assistant_at_ms=assistant_at_ms,
         assistant_turn_at_ms=assistant_turn_at_ms,

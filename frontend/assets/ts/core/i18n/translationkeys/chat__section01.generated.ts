@@ -42,12 +42,14 @@ import type { ChatConfigurationDeleteTranslationKey } from '@core/i18n/translati
 import type { ChatConfigurationFilesFolderTranslationKey } from '@core/i18n/translationkeys/chat/configuration__filesFolder.generated.ts';
 import type { ChatConfigurationFrequencyPenaltyTranslationKey } from '@core/i18n/translationkeys/chat/configuration__frequencyPenalty.generated.ts';
 import type { ChatConfigurationFrequencyPenaltyHintTranslationKey } from '@core/i18n/translationkeys/chat/configuration__frequencyPenaltyHint.generated.ts';
+import type { ChatConfigurationGroupSimilarActivitiesTranslationKey } from '@core/i18n/translationkeys/chat/configuration__groupSimilarActivities.generated.ts';
 import type { ChatConfigurationHideRealModelTranslationKey } from '@core/i18n/translationkeys/chat/configuration__hide_real_model.generated.ts';
 import type { ChatConfigurationHideAutomationRunsTranslationKey } from '@core/i18n/translationkeys/chat/configuration__hideAutomationRuns.generated.ts';
 import type { ChatConfigurationHideAutomationRunsHintTranslationKey } from '@core/i18n/translationkeys/chat/configuration__hideAutomationRunsHint.generated.ts';
 import type { ChatConfigurationHideMessagingConversationsTranslationKey } from '@core/i18n/translationkeys/chat/configuration__hideMessagingConversations.generated.ts';
 import type { ChatConfigurationHideMessagingConversationsHintTranslationKey } from '@core/i18n/translationkeys/chat/configuration__hideMessagingConversationsHint.generated.ts';
-import type { ChatConfigurationHideRealModelHintTranslationKey } from '@core/i18n/translationkeys/chat/configuration__hideRealModelHint.generated.ts';
+import type { ChatConfigurationHidePeopleConversationsTranslationKey } from '@core/i18n/translationkeys/chat/configuration__hidePeopleConversations.generated.ts';
+import type { ChatConfigurationHidePeopleConversationsHintTranslationKey } from '@core/i18n/translationkeys/chat/configuration__hidePeopleConversationsHint.generated.ts';
 import type { ChatConfigurationIdentityNameInvalidTranslationKey } from '@core/i18n/translationkeys/chat/configuration__identityNameInvalid.generated.ts';
 import type { ChatConfigurationInlineMultimediaPreviewsTranslationKey } from '@core/i18n/translationkeys/chat/configuration__inlineMultimediaPreviews.generated.ts';
 import type { ChatConfigurationInlineMultimediaPreviewsHintTranslationKey } from '@core/i18n/translationkeys/chat/configuration__inlineMultimediaPreviewsHint.generated.ts';
@@ -59,8 +61,6 @@ import type { ChatConfigurationMaxTokensTranslationKey } from '@core/i18n/transl
 import type { ChatConfigurationMaxTokensHintTranslationKey } from '@core/i18n/translationkeys/chat/configuration__maxTokensHint.generated.ts';
 import type { ChatConfigurationMcpTranslationKey } from '@core/i18n/translationkeys/chat/configuration__mcp.generated.ts';
 import type { ChatConfigurationMemoryTranslationKey } from '@core/i18n/translationkeys/chat/configuration__memory.generated.ts';
-import type { ChatConfigurationMicrophoneSoundEffectsTranslationKey } from '@core/i18n/translationkeys/chat/configuration__microphoneSoundEffects.generated.ts';
-import type { ChatConfigurationMicrophoneSoundEffectsHintTranslationKey } from '@core/i18n/translationkeys/chat/configuration__microphoneSoundEffectsHint.generated.ts';
 
 export type ChatSection01TranslationKey =
     | ChatActivityWidgetsTranslationKey
@@ -104,12 +104,14 @@ export type ChatSection01TranslationKey =
     | ChatConfigurationFilesFolderTranslationKey
     | ChatConfigurationFrequencyPenaltyTranslationKey
     | ChatConfigurationFrequencyPenaltyHintTranslationKey
+    | ChatConfigurationGroupSimilarActivitiesTranslationKey
     | ChatConfigurationHideRealModelTranslationKey
     | ChatConfigurationHideAutomationRunsTranslationKey
     | ChatConfigurationHideAutomationRunsHintTranslationKey
     | ChatConfigurationHideMessagingConversationsTranslationKey
     | ChatConfigurationHideMessagingConversationsHintTranslationKey
-    | ChatConfigurationHideRealModelHintTranslationKey
+    | ChatConfigurationHidePeopleConversationsTranslationKey
+    | ChatConfigurationHidePeopleConversationsHintTranslationKey
     | ChatConfigurationIdentityNameInvalidTranslationKey
     | ChatConfigurationInlineMultimediaPreviewsTranslationKey
     | ChatConfigurationInlineMultimediaPreviewsHintTranslationKey
@@ -120,6 +122,4 @@ export type ChatSection01TranslationKey =
     | ChatConfigurationMaxTokensTranslationKey
     | ChatConfigurationMaxTokensHintTranslationKey
     | ChatConfigurationMcpTranslationKey
-    | ChatConfigurationMemoryTranslationKey
-    | ChatConfigurationMicrophoneSoundEffectsTranslationKey
-    | ChatConfigurationMicrophoneSoundEffectsHintTranslationKey;
+    | ChatConfigurationMemoryTranslationKey;

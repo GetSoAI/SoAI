@@ -8,12 +8,13 @@ import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { IdentityPromptsSnapshot } from '@features/chat/conversationsettings/identitypromptsconversationsettingscontroller/identityPromptsSnapshot.ts';
 import { readIdentityPromptsSnapshotFromForm } from '@features/chat/conversationsettings/identitypromptsconversationsettingscontroller/snapshotBindings.ts';
 
-const IDENTITY_PROMPT_SETTING_KEYS = Object.freeze(['identity.user_display_name', 'identity.assistant_display_name', 'prompts.user_system_prompt', 'prompts.user_system_prompt_lock_enabled', 'prompts.soai_system_prompt_enabled']);
+const IDENTITY_PROMPT_SETTING_KEYS = Object.freeze(['agent.mode', 'identity.user_display_name', 'identity.assistant_display_name', 'prompts.user_system_prompt', 'prompts.user_system_prompt_lock_enabled', 'prompts.soai_system_prompt_enabled']);
 
 const readSnapshotValue = (snapshot: IdentityPromptsSnapshot | null, key: string): JsonValue => {
     if (!snapshot) {
         return null;
     }
+    if (key === 'agent.mode') return snapshot.agentMode;
     if (key === 'identity.user_display_name') {
         return snapshot.userDisplayName;
     }

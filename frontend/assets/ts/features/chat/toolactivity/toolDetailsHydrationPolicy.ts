@@ -3,7 +3,7 @@
 
 import type { ChatMessage, ToolActivityItem } from '@features/chat/ChatTypes.ts';
 import { mapDecodedAssistantTimelineTool } from '@features/chat/assistanteventtimeline/toolPayloadMapper.ts';
-import { toolRunningResultIsDetailHydrated } from '@features/chat/toolactivity/toolLiveResultPolicy.ts';
+import { toolRunningResultIsDetailHydrated, toolUsesShellOutputWindow } from '@features/chat/toolactivity/toolLiveResultPolicy.ts';
 import { toolProjectionHasHydratedInlineMedia, toolProjectionNeedsMediaHydration } from '@features/chat/toolactivity/toolResultMediaHydration.ts';
 
 const toolProjectionNeedsDetailHydration = (projection: ToolActivityItem | null): boolean => {
@@ -39,4 +39,6 @@ const messageContainsToolMediaHydrationCandidate = (message: ChatMessage, callId
 
 const messageContainsToolDetailHydrationCandidate = (message: ChatMessage, callId: string): boolean => messageContainsToolHydrationCandidate(message, callId, toolProjectionNeedsDetailHydration);
 
-export { messageContainsToolDetailHydrationCandidate, messageContainsToolMediaHydrationCandidate, toolProjectionNeedsDetailHydration, toolProjectionProvidesHydratedDetails };
+const messageContainsShellOutputActivity = (message: ChatMessage, callId: string): boolean => messageContainsToolHydrationCandidate(message, callId, (projection) => projection !== null && toolUsesShellOutputWindow(projection.toolName));
+
+export { messageContainsToolDetailHydrationCandidate, messageContainsToolMediaHydrationCandidate, messageContainsShellOutputActivity, toolProjectionNeedsDetailHydration, toolProjectionProvidesHydratedDetails };

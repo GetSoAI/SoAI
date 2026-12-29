@@ -1,10 +1,11 @@
 /* SoAI - Settings routed page [frontend/assets/ts/pages/settings/SettingsPage.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { handleSegmentedControlEvent } from '@core/ui/controls/segmentedcontrol/interaction.ts';
 import type { BasePageDependencies } from '@core/routing/pages/pagetypes/public.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { bindPageActionDispatcher } from '@core/dom/dataActionBinding.ts';
-import { destroyFormManager } from '@core/formService.ts';
+
 import { signalAborted } from '@core/lifecycle/abortSignals.ts';
 import type { SaveController } from '@core/save/public.ts';
 import { resolveSettingsConfigPathFromQuery } from '@core/settings/configPathDeepLink.ts';
@@ -12,10 +13,11 @@ import type { TrustedHtml } from '@core/security/public.ts';
 import { StaticBasePage, type RenderContext } from '@core/StaticBasePage.ts';
 import { isFunction } from '@core/typeGuards.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
-import { composeNormalTabDefinitions, PAGE_ID, PAGE_MODULE_ID } from '@features/settings/public.ts';
-import { isSettingsActionId } from '@pages/settings/actions.ts';
+import { composeNormalTabDefinitions, PAGE_ID } from '@features/settings/public.ts';
+import { isSettingsActionId, SETTINGS_ACTION_TOGGLE_ADVANCED_MODE } from '@pages/settings/actions.ts';
 import { isSettingsNormalTabVisibleById, refreshAccessState } from '@pages/settings/controllers/page/settingsAccessController.ts';
 import type { SettingsPageDependencies, SettingsRuntimeContext } from '@pages/settings/controllers/page/contracts.ts';
+import { rememberSettingsTab } from '@pages/settings/controllers/page/settingsTabsController.ts';
 import { disposeManagers, loadData, resetElementCache, setupManagersEventListeners } from '@pages/settings/controllers/page/service.ts';
 import { SettingsDirtyStateManager } from '@pages/settings/controllers/page/SettingsDirtyStateManager.ts';
 import { SettingsSaveController } from '@pages/settings/controllers/page/SettingsSaveController.ts';
@@ -36,7 +38,7 @@ class SettingsPage extends StaticBasePage {
     readonly #operations: SettingsPageOperationsController;
     #hasPreparedAccessSnapshot = false;
 
-    constructor({ restartOverlay, product, dashboardTitle, subscribeModelCatalog }: SettingsPageDependencies, basePageDependencies: BasePageDependencies) {
+    constructor({ restartOverlay, product, subscribeModelCatalog }: SettingsPageDependencies, basePageDependencies: BasePageDependencies) {
         super(PAGE_ID, { dependencies: basePageDependencies });
         this.layout.configure({ onTabChange: (newTab) => this.#onTabChange(newTab) });
         if (!restartOverlay || !isFunction(restartOverlay.show)) {
@@ -47,7 +49,6 @@ class SettingsPage extends StaticBasePage {
         this.#runtime = {
             edition: {
                 product,
-                dashboardTitle,
                 normalTabs: composeNormalTabDefinitions(product?.tabs)
             },
             owners: {
@@ -85,8 +86,9 @@ class SettingsPage extends StaticBasePage {
     }
 
     override async beforeRender(parameters: JsonObject): Promise<JsonObject> {
+        const signal = this.pageLifecycle.initializationSignal;
         await super.beforeRender(parameters);
-        await refreshAccessState(this.#runtime, this.#state);
+        await refreshAccessState(this.#runtime, this.#state, signal);
         this.#hasPreparedAccessSnapshot = true;
         let advancedMode = this.dependencies.storage.getAdvancedMode();
         if (!this.#state.advancedAccessEnabled) {
@@ -122,7 +124,7 @@ class SettingsPage extends StaticBasePage {
             );
         };
         this.pageResources.on(window, 'focus', refreshOcr, { signal });
-        this.#save.attach({ resolveSaveButtons: () => this.#resolveSaveButtons(ui), autoNotifyRoot: ui.root });
+        this.#save.attach({ resolveSaveButtons: () => this.#resolveSaveButtons(ui), autoNotifyRoot: ui.root, hideButtonWhenClean: true });
 
         const handlers = createSettingsActionHandlers({
             refreshOcr,
@@ -133,11 +135,13 @@ class SettingsPage extends StaticBasePage {
                 if (!this.#state.advancedAccessEnabled) {
                     return;
                 }
-                if (event.type !== 'click' || element !== ui.advancedModeToggleButton) {
+                if (event.type !== 'click' || !ui.advancedModeToggleButton || element.parentElement !== ui.advancedModeToggleButton.parentElement) {
                     return;
                 }
 
-                this.#state.advancedMode = !this.#state.advancedMode;
+                const advanced = element === ui.advancedModeToggleButton;
+                if (advanced === this.#state.advancedMode) return;
+                this.#state.advancedMode = advanced;
                 terminateHandledPromise(
                     this.pageLifecycle.run('settings:toggleAdvancedMode', async () => {
                         await applyAdvancedModeChange(this.#runtime, this.#state, this.#operations.rebindConfigForm);
@@ -160,6 +164,12 @@ class SettingsPage extends StaticBasePage {
                         handlers[action](event, actionElement);
                     }
                 },
+                keydown: {
+                    preventDefault: 'never',
+                    onAction: ({ event, action }): void => {
+                        if (action === SETTINGS_ACTION_TOGGLE_ADVANCED_MODE) handleSegmentedControlEvent(event, ui.pageActionRoot, action, (_value, option) => option.click());
+                    }
+                },
                 change: {
                     preventDefault: 'never',
                     onAction: ({ event, action, actionElement }): void => {
@@ -180,23 +190,29 @@ class SettingsPage extends StaticBasePage {
         const refreshAccess = !this.#hasPreparedAccessSnapshot;
         this.#hasPreparedAccessSnapshot = false;
         await loadData(this.#runtime, this.#state, this.#operations, { signal: context.signal ?? null, refreshAccess });
+        if (signalAborted(context.signal ?? null)) return;
         await handleSettingsInitialModal({ router: this.dependencies.router }, isSettingsNormalTabVisibleById(this.#runtime, this.#state, 'mcp') ? this.#state.mcpManager : null);
     }
 
     override async afterPageReveal(context: { signal?: AbortSignal } = {}): Promise<void> {
         await super.afterPageReveal(context);
+        if (signalAborted(context.signal ?? null)) return;
         applyConfigPathDeepLink(this.#runtime, this.#state);
+        rememberSettingsTab(this.#runtime, this.#state);
         this.pageLifecycle.runDetached('settings:initialReloads', async (signal) => {
             await InitialReloadsController(this.#runtime, this.#state, signal);
         });
     }
 
     protected override beforePageRefreshCleanup(): void {
+        resetElementCache(this.#state);
+        this.#state.ui = null;
+        this.#state.settingsSearchHost = null;
         disposeManagers(this.#state);
     }
 
-    override async onRefresh(parameters?: JsonObject | null): Promise<void> {
-        await super.onRefresh(parameters);
+    override async onRefresh(parameters?: JsonObject | null, context: { signal?: AbortSignal } = {}): Promise<void> {
+        await super.onRefresh(parameters, context);
         this.#state.navigationGuardCleanup?.();
         this.#state.navigationGuardCleanup = null;
     }
@@ -220,7 +236,6 @@ class SettingsPage extends StaticBasePage {
         this.#state.advancedTabs = [];
         this.#state.settingsSearchHost = null;
         this.#state.initialRouteParameters = null;
-        destroyFormManager('settings-content');
     }
 
     protected override onCancel(_reason: string): void {
@@ -253,4 +268,4 @@ class SettingsPage extends StaticBasePage {
         return [ui.saveButton];
     }
 }
-export { SettingsPage, PAGE_ID, PAGE_MODULE_ID };
+export { SettingsPage };

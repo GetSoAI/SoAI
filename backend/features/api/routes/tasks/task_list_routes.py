@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 from fastapi import Depends, Query, Request
+from starlette.responses import Response
 
 from core.state.access import AccessAction
 from core.tasks.api_models import TaskQueryResponse
 from core.tasks.api_queries import query_active_tasks_for_user, task_to_response
 from core.tasks.list_limits import resolve_task_list_limits
+from core.tasks.metadata_json import serialize_task_payload
 from features.api.routes.tasks.task_query_models import TaskListResponse
 from features.api.routes.tasks.task_visibility_rules import (
     parse_task_type_filter,
@@ -19,6 +21,7 @@ from features.api.runtime.container.api_routers import ApiRouters
 from features.api.runtime.context import ApiContext, resolve_api_context
 from features.api.runtime.current_user import CurrentUser, get_current_user
 from features.api.runtime.errors import raise_invalid_request, raise_not_found
+from features.api.runtime.response_body import create_serialized_json_body_response
 
 __all__ = ("register_routes",)
 
@@ -40,7 +43,7 @@ def register_routes(routers: ApiRouters) -> None:
         ),
         current_user: CurrentUser = Depends(get_current_user),
         api_context: ApiContext = Depends(resolve_api_context),
-    ) -> TaskListResponse:
+    ) -> Response:
         max_limit, default_limit, _ = resolve_task_list_limits(api_context.dependencies.config)
         effective_limit = default_limit if limit is None else int(limit)
         if effective_limit > max_limit:
@@ -63,11 +66,14 @@ def register_routes(routers: ApiRouters) -> None:
         )
         task_responses = [task_to_response(task) for task in all_tasks]
         api_context.dependencies.metrics_manager.increment_counter("api", "tasks", "list_active")
-        return TaskListResponse(
+        response = TaskListResponse(
             tasks=task_responses,
             total_count=total_count,
             limit=effective_limit,
             offset=0,
+        )
+        return create_serialized_json_body_response(
+            serialized_content=serialize_task_payload(response.model_dump())
         )
 
     @routers.tasks.get(
@@ -89,7 +95,7 @@ def register_routes(routers: ApiRouters) -> None:
         offset: int = Query(0, ge=0, description="Number of tasks to skip"),
         current_user: CurrentUser = Depends(get_current_user),
         api_context: ApiContext = Depends(resolve_api_context),
-    ) -> TaskListResponse:
+    ) -> Response:
         max_limit, _, max_offset = resolve_task_list_limits(api_context.dependencies.config)
         if int(limit) > max_limit:
             raise_invalid_request(
@@ -118,11 +124,14 @@ def register_routes(routers: ApiRouters) -> None:
         )
         task_responses = [task_to_response(task) for task in all_tasks]
         api_context.dependencies.metrics_manager.increment_counter("api", "tasks", "list")
-        return TaskListResponse(
+        response = TaskListResponse(
             tasks=task_responses,
             total_count=total_count,
             limit=limit,
             offset=offset,
+        )
+        return create_serialized_json_body_response(
+            serialized_content=serialize_task_payload(response.model_dump())
         )
 
     @routers.tasks.get(
@@ -135,11 +144,13 @@ def register_routes(routers: ApiRouters) -> None:
         task_id: str,
         current_user: CurrentUser = Depends(get_current_user),
         api_context: ApiContext = Depends(resolve_api_context),
-    ) -> TaskQueryResponse:
+    ) -> Response:
         registry = api_context.dependencies.task_registry
         task = await registry.get(task_id)
         if not task:
             raise_not_found(request, f"Task not found: {task_id}")
         require_task_visibility(request, task, current_user)
         api_context.dependencies.metrics_manager.increment_counter("api", "tasks", "get")
-        return task_to_response(task)
+        return create_serialized_json_body_response(
+            serialized_content=serialize_task_payload(task_to_response(task).model_dump())
+        )

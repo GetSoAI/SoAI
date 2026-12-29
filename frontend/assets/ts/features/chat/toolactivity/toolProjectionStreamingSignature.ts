@@ -3,13 +3,13 @@
 
 import { resolveGeneratedImagePresentation } from '@features/chat/toolactivity/generatedImagePresentation.ts';
 import { isJsonArray, isJsonObject, type JsonValue } from '@core/types/jsonValues.ts';
-import { isString } from '@core/typeGuards.ts';
+import { isArray, isString } from '@core/typeGuards.ts';
 import type { ToolActivityItem } from '@features/chat/ChatTypes.ts';
 import { resolveInlineToolActivityHeaderPreviewSignature } from '@features/chat/message/messageSegmentSignatures.ts';
 import type { InlineToolActivitySegment } from '@features/chat/message/messageview/types.ts';
 import { resolveSubagentResultSignature } from '@features/chat/message/subagentResultSignature.ts';
 import { resolveToolResultMediaStateSignature } from '@features/chat/toolactivity/toolMediaSignatures.ts';
-import { normalizeToolLeafName } from '@features/chat/toolactivity/toolLeafName.ts';
+import { isImageOperationToolName, normalizeToolLeafName } from '@features/chat/toolactivity/toolLeafName.ts';
 import { toolRunningResultIsDetailHydrated } from '@features/chat/toolactivity/toolLiveResultPolicy.ts';
 
 const buildInlineToolActivitySegment = (projection: ToolActivityItem): InlineToolActivitySegment => {
@@ -38,6 +38,7 @@ const buildInlineToolActivitySegment = (projection: ToolActivityItem): InlineToo
     if (projection.startedAtMs !== undefined) {
         segment.startedAtMs = projection.startedAtMs;
     }
+    if (projection.syncStatus === 'out_of_sync') segment.waitTimingRecovering = true;
     if (projection.codeDiffs !== undefined) {
         segment.codeDiffs = projection.codeDiffs;
     }
@@ -89,7 +90,7 @@ const resolveToolProjectionVisibleStructureStreamingSignature = (projection: Too
 };
 
 const resolveToolProjectionVisibleStreamingSignature = (projection: ToolActivityItem): string => {
-    return [resolveToolProjectionVisibleStructureStreamingSignature(projection), resolveInlineToolActivityHeaderPreviewSignature(buildInlineToolActivitySegment(projection)), ...(normalizeToolLeafName(projection.toolName) === 'generate_image' ? [resolveGeneratedImagePresentation(projection)?.signature ?? ''] : [])].join('|');
+    return [resolveToolProjectionVisibleStructureStreamingSignature(projection), resolveInlineToolActivityHeaderPreviewSignature(buildInlineToolActivitySegment(projection)), ...(isImageOperationToolName(projection.toolName) ? [resolveGeneratedImagePresentation(projection)?.signature ?? ''] : [])].join('|');
 };
 
 const resolveToolProjectionActiveStreamingSignature = (projection: ToolActivityItem): string => {
@@ -99,4 +100,12 @@ const resolveToolProjectionActiveStreamingSignature = (projection: ToolActivityI
     return [resolveToolProjectionVisibleStreamingSignature(projection), String(projection.liveRevision ?? 0), String(projection.lastLiveSequence ?? -1), String(projection.lastLiveEventAtMs ?? 0), resolveJsonShapeSignature(projection.inputArguments), isJsonArray(projection.codeDiffs) ? String(projection.codeDiffs.length) : '0', resolveToolProjectionResultSignature(projection)].join('|');
 };
 
-export { resolveToolProjectionActiveStreamingSignature, resolveToolProjectionVisibleStreamingSignature, resolveToolProjectionVisibleStructureStreamingSignature };
+const joinToolProjectionStreamingSignatures = (projections: readonly ToolActivityItem[] | undefined, mode: 'active' | 'visible'): string => {
+    if (!isArray(projections) || projections.length === 0) {
+        return '';
+    }
+    const resolveSignature = mode === 'active' ? resolveToolProjectionActiveStreamingSignature : resolveToolProjectionVisibleStreamingSignature;
+    return projections.map((projection) => resolveSignature(projection)).join('|');
+};
+
+export { joinToolProjectionStreamingSignatures, resolveToolProjectionActiveStreamingSignature, resolveToolProjectionVisibleStreamingSignature, resolveToolProjectionVisibleStructureStreamingSignature };

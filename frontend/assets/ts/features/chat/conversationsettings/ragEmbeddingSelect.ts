@@ -3,6 +3,8 @@
 
 import type { DomPropertyValue } from '@core/dom/propertyValues.ts';
 import type { ElementOptions } from '@core/dom/dom.ts';
+import { resolveModelAlias, resolveModelIdentityMatch, resolveModelSelectionId } from '@core/models/modelIdentity.ts';
+import type { ModelData } from '@core/types/modelTypes.ts';
 import { isString } from '@core/typeGuards.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { AUTO_EMBEDDING_MODEL_SELECTOR } from '@core/chat/protocols.ts';
@@ -23,9 +25,10 @@ interface RenderEmbeddingSelectDependencies {
     embeddingModels: string[];
     embeddingModelsLoading: boolean;
     selectedValue: string;
+    models: readonly ModelData[];
 }
 
-const renderRagEmbeddingModelOptions = ({ host, select, config, embeddingModels, embeddingModelsLoading, selectedValue }: RenderEmbeddingSelectDependencies): void => {
+const renderRagEmbeddingModelOptions = ({ host, select, config, embeddingModels, embeddingModelsLoading, selectedValue, models }: RenderEmbeddingSelectDependencies): void => {
     host.updateHTML(select, '');
     const autoOption = host.createElement('option', { value: AUTO_EMBEDDING_MODEL_SELECTOR });
     host.updateText(autoOption, i18n.t('chat.configuration.rag.embeddingAuto'));
@@ -43,15 +46,18 @@ const renderRagEmbeddingModelOptions = ({ host, select, config, embeddingModels,
         host.appendToElement(select, option);
     }
 
-    if (selectedValue && selectedValue !== AUTO_EMBEDDING_MODEL_SELECTOR && !embeddingModels.includes(selectedValue) && config) {
+    const selectedModel = resolveModelIdentityMatch(models, selectedValue);
+    const selectedCanonicalId = selectedModel ? resolveModelSelectionId(selectedModel) : selectedValue;
+    if (selectedValue && selectedValue !== AUTO_EMBEDDING_MODEL_SELECTOR && !embeddingModels.includes(selectedCanonicalId) && config) {
         const option = host.createElement('option', { value: selectedValue });
         host.updateText(option, i18n.t('chat.configuration.rag.embeddingUnavailable', { model: selectedValue }));
         host.appendToElement(select, option);
     }
 
     embeddingModels.forEach((modelId) => {
-        const option = host.createElement('option', { value: modelId });
-        host.updateText(option, modelId);
+        const option = host.createElement('option', { value: modelId === selectedCanonicalId ? selectedValue : modelId });
+        const model = resolveModelIdentityMatch(models, modelId);
+        host.updateText(option, model ? resolveModelAlias(model) || model.id || modelId : modelId);
         host.appendToElement(select, option);
     });
 

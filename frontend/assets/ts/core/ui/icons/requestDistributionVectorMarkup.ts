@@ -14,11 +14,9 @@ const rimPath = (definition: string, className: string): TrustedHtml => uiHtml`<
 
 const rimEllipse = (centerX: number, centerY: number, radiusX: number, radiusY: number, className: string): TrustedHtml => uiHtml`<ellipse cx="${formatVectorNumber(centerX)}" cy="${formatVectorNumber(centerY)}" rx="${formatVectorNumber(radiusX)}" ry="${formatVectorNumber(radiusY)}" class="${className}" fill="none" />`;
 
-const rimCircle = (centerX: number, centerY: number, radius: number, className: string): TrustedHtml => uiHtml`<circle cx="${formatVectorNumber(centerX)}" cy="${formatVectorNumber(centerY)}" r="${formatVectorNumber(radius)}" class="${className}" fill="none" />`;
-
 const vectorOverlayMarkup = (width: number, height: number, defs: TrustedHtml, rims: TrustedHtml): TrustedHtml => {
     const defsBlock = defs.html ? uiHtml`<defs>${defs}</defs>` : EMPTY_UI_HTML;
     return uiHtml`<svg class="${VECTOR_CLASS}" viewBox="0 0 ${formatVectorNumber(width)} ${formatVectorNumber(height)}" preserveAspectRatio="none" aria-hidden="true" focusable="false">${defsBlock}${rims}</svg>`;
 };
 
-export { clipPathDef, rimCircle, rimEllipse, rimPath, vectorOverlayMarkup };
+export { clipPathDef, formatVectorNumber, rimEllipse, rimPath, vectorOverlayMarkup };

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { clampNumber } from '@core/primitives/clampNumber.ts';
-import { isArray, isFunction, isNullOrUndefined, isObject, hasOwn } from '@core/typeGuards.ts';
-import type { ChartThemeManagedPaletteInput, ColorPalette } from '@features/charts/chartTypes.ts';
+import { isNullOrUndefined } from '@core/typeGuards.ts';
+import type { ColorPalette } from '@features/charts/chartTypes.ts';
 
 const CHART_EVENT_NAMES = new Set(['timeRangeChange', 'datapointHover']);
 const SUPPORTED_CHART_TYPES = new Set(['area', 'bar', 'candlestick', 'heikin-ashi', 'spline', 'deviation', 'precision-line']);
@@ -52,52 +52,9 @@ const MIN_VERTICAL_PIXEL_PADDING = 14;
 const DEFAULT_BOTTOM_AXIS_PADDING = 40;
 const SECOND_MS = 1000;
 const MINUTE_MS = 60000;
-const HOUR_MS = 3600000;
-const DAY_MS = 86400000;
-const WEEK_MS = 604800000;
 const YEAR_MS = 31536000000;
-const MAX_DATE_FORMATTER_CACHE_SIZE = 128;
-
-const dateTimeFormatterCache = new Map<string, Intl.DateTimeFormat | null>();
 
 const isFin = Number.isFinite;
-
-const normalizeCacheValue = (value: string | number | boolean | undefined | null): string => {
-    if (value === undefined) return 'undefined';
-    if (value === null) return 'null';
-    return String(value);
-};
-
-const buildFormatterCacheKey = (options: Intl.DateTimeFormatOptions): string => {
-    return [
-        `calendar:${normalizeCacheValue(options.calendar)}`,
-        `day:${normalizeCacheValue(options.day)}`,
-        `dayPeriod:${normalizeCacheValue(options.dayPeriod)}`,
-        `dateStyle:${normalizeCacheValue(options.dateStyle)}`,
-        `era:${normalizeCacheValue(options.era)}`,
-        `formatMatcher:${normalizeCacheValue(options.formatMatcher)}`,
-        `fractionalSecondDigits:${normalizeCacheValue(options.fractionalSecondDigits)}`,
-        `hour:${normalizeCacheValue(options.hour)}`,
-        `hour12:${normalizeCacheValue(options.hour12)}`,
-        `hourCycle:${normalizeCacheValue(options.hourCycle)}`,
-        `localeMatcher:${normalizeCacheValue(options.localeMatcher)}`,
-        `minute:${normalizeCacheValue(options.minute)}`,
-        `month:${normalizeCacheValue(options.month)}`,
-        `numberingSystem:${normalizeCacheValue(options.numberingSystem)}`,
-        `second:${normalizeCacheValue(options.second)}`,
-        `timeStyle:${normalizeCacheValue(options.timeStyle)}`,
-        `timeZone:${normalizeCacheValue(options.timeZone)}`,
-        `timeZoneName:${normalizeCacheValue(options.timeZoneName)}`,
-        `weekday:${normalizeCacheValue(options.weekday)}`,
-        `year:${normalizeCacheValue(options.year)}`
-    ].join('|');
-};
-
-const registerFormatterInCache = (key: string, fileValue: Intl.DateTimeFormat | null): void => {
-    if (dateTimeFormatterCache.has(key)) return;
-    dateTimeFormatterCache.set(key, fileValue);
-    if (dateTimeFormatterCache.size > MAX_DATE_FORMATTER_CACHE_SIZE) dateTimeFormatterCache.clear();
-};
 
 const normalizeNumberStr = (currentTime: string | null | undefined): number | null => {
     const value = String(currentTime).trim();
@@ -128,36 +85,6 @@ const normalizePercent = (currentTime: string | null | undefined): number | null
     return count !== null ? clampNumber(count, 0, 1) : null;
 };
 
-const tryReadCssVariable = (src: CSSStyleDeclaration[], ids: string | string[]): string => {
-    for (const stringValue of src) {
-        for (const candidateValue of isArray(ids) ? ids : [ids]) {
-            const value = stringValue.getPropertyValue(candidateValue)?.trim();
-            if (value) return value;
-        }
-    }
-    return '';
-};
-
-const getStyleSourcesForElement = (element: HTMLElement): CSSStyleDeclaration[] => {
-    if (!element) {
-        throw new Error('getStyleSourcesForElement requires an element');
-    }
-    const doc = element.ownerDocument;
-    const win = doc.defaultView;
-    if (!win || !isFunction(win.getComputedStyle)) {
-        throw new Error('getStyleSourcesForElement requires window.getComputedStyle');
-    }
-    const currentTime = element.parentElement || doc.documentElement;
-    const styles: CSSStyleDeclaration[] = [win.getComputedStyle(element)];
-    if (currentTime !== element) {
-        styles.push(win.getComputedStyle(currentTime));
-    }
-    if (currentTime !== doc.documentElement) {
-        styles.push(win.getComputedStyle(doc.documentElement));
-    }
-    return styles;
-};
-
 const isTransparentColor = (candidateValue: string | null | undefined): boolean => {
     const count = String(candidateValue).trim().toLowerCase();
     if (!count || ['transparent', 'inherit', 'initial', 'unset', 'none'].includes(count)) return true;
@@ -165,6 +92,4 @@ const isTransparentColor = (candidateValue: string | null | undefined): boolean 
     return match ? parseFloat(match[1] ?? '0') <= 0 : false;
 };
 
-const hasPaletteMetadata = (value: ChartThemeManagedPaletteInput | null | undefined): value is ChartThemeManagedPaletteInput => isObject(value) && hasOwn(value, '__themeManaged');
-
-export { CHART_EVENT_NAMES, SUPPORTED_CHART_TYPES, INTERACTION_BOOLEAN_OPTIONS, DEFAULT_CHART_COLORS, CSS_COLOR_VAR_MAP, THEME_DEPENDENT_COLOR_KEYS, DEFAULT_MAX_DATA_POINTS, MAX_DATA_POINTS_HARD_LIMIT, TIMESTAMP_EPSILON, DEFAULT_MIN_HEIGHT, DEFAULT_VERTICAL_SCALE_PADDING_RATIO, MIN_VERTICAL_PIXEL_PADDING, DEFAULT_BOTTOM_AXIS_PADDING, SECOND_MS, MINUTE_MS, HOUR_MS, DAY_MS, WEEK_MS, YEAR_MS, dateTimeFormatterCache, MAX_DATE_FORMATTER_CACHE_SIZE, isFin, buildFormatterCacheKey, registerFormatterInCache, normalizeNumberStr, normalizeRgb, normalizeAlpha, normalizeHue, normalizePercent, tryReadCssVariable, getStyleSourcesForElement, isTransparentColor, hasPaletteMetadata };
+export { CHART_EVENT_NAMES, SUPPORTED_CHART_TYPES, INTERACTION_BOOLEAN_OPTIONS, DEFAULT_CHART_COLORS, CSS_COLOR_VAR_MAP, THEME_DEPENDENT_COLOR_KEYS, DEFAULT_MAX_DATA_POINTS, MAX_DATA_POINTS_HARD_LIMIT, TIMESTAMP_EPSILON, DEFAULT_MIN_HEIGHT, DEFAULT_VERTICAL_SCALE_PADDING_RATIO, MIN_VERTICAL_PIXEL_PADDING, DEFAULT_BOTTOM_AXIS_PADDING, SECOND_MS, MINUTE_MS, YEAR_MS, isFin, normalizeNumberStr, normalizeRgb, normalizeAlpha, normalizeHue, normalizePercent, isTransparentColor };

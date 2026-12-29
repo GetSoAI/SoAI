@@ -23,9 +23,4 @@ const CSS_CLASSES = Object.freeze({
     VALID: 'is-valid'
 });
 
-type CSSClassKey = keyof typeof CSS_CLASSES;
-type CSSClassValue = (typeof CSS_CLASSES)[CSSClassKey];
-
 export { CSS_CLASSES };
-
-export type { CSSClassKey, CSSClassValue };

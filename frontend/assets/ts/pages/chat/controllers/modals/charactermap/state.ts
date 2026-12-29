@@ -4,7 +4,7 @@
 import type { CollectionViewportAnchor } from '@core/data/boundedcollectionrenderer/types.ts';
 import { isFiniteNumber } from '@core/typeGuards.ts';
 import { isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
-import { isCharacterMapFontId, type CharacterMapFontId } from '@features/chat/public.ts';
+import { isCharacterMapFontId, type UiFontId } from '@core/ui/fontCatalog.ts';
 
 const CHARACTER_MAP_VIEW_STATE_STORAGE_KEY = 'chat_character_map_view_state';
 const VIEW_STATE_KEYS = Object.freeze(['anchor', 'fontId', 'schemaVersion', 'selectorId']);
@@ -16,7 +16,7 @@ interface CharacterMapViewStateStorage {
 }
 
 interface CharacterMapViewState {
-    fontId: CharacterMapFontId;
+    fontId: UiFontId;
     selectorId: string;
     anchor: CollectionViewportAnchor | null;
 }

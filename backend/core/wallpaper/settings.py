@@ -13,6 +13,7 @@ from core.errors.exceptions import ConfigurationError
 __all__ = (
     "WallpaperDownloadSettings",
     "WallpaperSettings",
+    "resolve_wallpaper_max_size_bytes",
     "resolve_wallpaper_settings",
 )
 
@@ -32,7 +33,7 @@ class WallpaperSettings:
     download: WallpaperDownloadSettings
 
 
-def _resolve_wallpaper_max_size_bytes(config: ConfigProtocol) -> int:
+def resolve_wallpaper_max_size_bytes(config: ConfigProtocol) -> int:
     return require_config_mib_to_bytes(
         config.get("SERVER.WEBUI.WALLPAPER_MAX_SIZE_MB"),
         field="SERVER.WEBUI.WALLPAPER_MAX_SIZE_MB",
@@ -81,7 +82,7 @@ def _resolve_wallpaper_download_settings(
 
 def resolve_wallpaper_settings(config: ConfigProtocol) -> WallpaperSettings:
     return WallpaperSettings(
-        max_size_bytes=_resolve_wallpaper_max_size_bytes(config),
+        max_size_bytes=resolve_wallpaper_max_size_bytes(config),
         storage_path=_resolve_wallpaper_storage_path(config),
         temp_path=_resolve_temp_path(config),
         download=_resolve_wallpaper_download_settings(config),

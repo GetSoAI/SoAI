@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { HardwareComponentObservation } from '@core/api/contracts/hardwareComponentObservationContracts.ts';
-import type { HistoryAvailability } from '@core/realtime/historyAvailabilityContracts.ts';
+import type { HistoryMetadata } from '@core/realtime/historyPayloads.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
 import type { GpuIdentity, GpuSoAIBenchHistoryRun, GpuSoAIBenchRun, GpuSoAIBenchStartRequest } from '@core/api/contracts/hardwareSoAIBenchTypes.ts';
 
@@ -117,7 +117,7 @@ interface HardwareGpuSnapshot {
     gpuUuid?: string | undefined;
     kernelDriver?: string | undefined;
     telemetryUnavailableReason?: string | undefined;
-    computeCapable?: boolean | undefined;
+    computeCapable?: boolean | null | undefined;
     telemetryAvailable?: boolean | undefined;
     utilization?: number | undefined;
     percentUsed?: number | undefined;
@@ -152,36 +152,14 @@ interface HardwareSnapshotResponse {
     networkSpeed?: Record<string, HardwareNetworkSpeed>;
     diskSpeed?: { status: string; observedAtMs?: number } | null;
 }
-interface HardwareHistoryMetadata {
+interface HardwareHistoryMetadata extends HistoryMetadata {
     identityObservation?: HardwareComponentObservation | undefined;
-    aggregation: string;
-    intervalMs: number;
-    requestedIntervalMs: number | null;
-    intervalSource: string;
-    startTsMs: number;
-    requestedStartTsMs: number;
-    endTsMs: number;
-    requestedEndTsMs: number;
-    alignedStartTsMs: number;
-    alignedEndTsMs: number;
-    durationMs: number;
-    requestedDurationMs: number;
-    points: number;
-    requestedPoints: number;
-    effectivePoints: number;
-    maxPoints: number;
-    bucketCount: number;
-    bucketGapCount: number;
-    loggingIntervalMs: number;
+    runtimeStartsMs?: number[] | undefined;
+    offlineGapsMs?: number[][] | undefined;
     monitoringIntervalMs: number;
-    supportsOhlc: boolean;
-    retentionApplied: boolean;
-    retentionStartTsMs: number | null;
-    supportedIntervalsMs: number[];
     component: string;
     deviceId: string | null;
     identifier: string | null;
-    availability: HistoryAvailability | null;
 }
 interface HardwareHistoryResponse {
     aggregation: string;

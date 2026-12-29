@@ -1,12 +1,40 @@
 /* SoAI - Frontend plugin management contracts [frontend/assets/ts/core/api/contracts/pluginManagementContracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { readOmittedOrRequiredTrimmedStringArrayValue } from '@core/types/payloadArrayReaders.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
 import { decodePluginIncompatibility } from '@core/plugins/collectionSnapshot.ts';
-import { readRequiredNonNegativeIntegerValue } from '@core/types/payloadNumberReaders.ts';
+import { readRequiredNonNegativeIntegerValue, readRequiredPositiveIntegerValue } from '@core/types/payloadNumberReaders.ts';
 import { requireRecord } from '@core/types/payloadRecordReaders.ts';
-import { readNullableTrimmedStringValue, readRequiredBooleanValue, readRequiredTrimmedString } from '@core/types/payloadValueReaders.ts';
+import { readNullableTrimmedStringValue, readRequiredBooleanValue, readRequiredStringValue, readRequiredTrimmedString } from '@core/types/payloadValueReaders.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
+
+export interface ClonePort {
+    name: string;
+    source: number | null;
+    suggested: number;
+}
+
+const readClonePort = (value: JsonValue | undefined): number => {
+    const port = readRequiredPositiveIntegerValue(value, 'Clone port');
+    if (port > 65535) throw new TypeError('Clone port exceeds the valid range');
+    return port;
+};
+
+const decodeClonePorts = (payload: ApiResponsePayload): ClonePort[] => {
+    if (!Array.isArray(payload)) throw new TypeError('Clone ports must be an array');
+    const names = new Set<string>();
+    return payload.map((entry: JsonValue) => {
+        const record = requireRecord(entry, 'Clone port');
+        const name = readRequiredTrimmedString(record, 'name', 'Clone port name');
+        if (names.has(name)) throw new TypeError('Duplicate clone port name');
+        names.add(name);
+        const source = record['source'] === null ? null : readClonePort(record['source']);
+        const suggested = readClonePort(record['suggested']);
+        if (source === suggested) throw new TypeError('Clone port must differ from the source');
+        return { name, source, suggested };
+    });
+};
 
 type BackendVariantAvailability = 'available' | 'hardware_warning' | 'unavailable';
 
@@ -35,6 +63,9 @@ type InstalledBackendVariantResolution = 'resolved' | 'not_installed' | 'unavail
 
 interface BackendVariantsResponse {
     installedVariantResolution?: InstalledBackendVariantResolution;
+    installedBackendVersion?: string | null;
+    backendInstalled?: boolean;
+    backendCleanupAvailable?: boolean;
     selectedVariantId: string;
     installedVariantId: string | null;
     options: BackendVariantOptionResponse[];
@@ -63,12 +94,6 @@ interface PluginBackendUpdateStatus {
 
 type PluginBackendUpdatesResponse = Record<string, PluginBackendUpdateStatus>;
 
-const decodeStringArray = (value: JsonValue | undefined, label: string): string[] => {
-    if (value === undefined) return [];
-    if (!Array.isArray(value)) throw new TypeError(`${label} must be an array.`);
-    return value.map((entry, index) => readRequiredTrimmedString({ entry }, 'entry', `${label}[${String(index)}]`));
-};
-
 const decodeAvailability = (value: JsonValue | undefined, label: string): BackendVariantAvailability => {
     if (value !== 'available' && value !== 'hardware_warning' && value !== 'unavailable') {
         throw new TypeError(`${label} is invalid.`);
@@ -89,9 +114,9 @@ const decodeBackendVariantOption = (value: JsonValue, index: number): BackendVar
         availabilityType: decodeAvailability(record['availability_type'], `${label}.availability_type`),
         unavailableReason: readNullableTrimmedStringValue(record['unavailable_reason'], `${label}.unavailable_reason`),
         platformLabel: readNullableTrimmedStringValue(record['platform_label'], `${label}.platform_label`),
-        supportedOs: decodeStringArray(record['supported_os'], `${label}.supported_os`),
-        supportedArch: decodeStringArray(record['supported_arch'], `${label}.supported_arch`),
-        supportedPlatforms: decodeStringArray(record['supported_platforms'], `${label}.supported_platforms`),
+        supportedOs: readOmittedOrRequiredTrimmedStringArrayValue(record['supported_os'], `${label}.supported_os`),
+        supportedArch: readOmittedOrRequiredTrimmedStringArrayValue(record['supported_arch'], `${label}.supported_arch`),
+        supportedPlatforms: readOmittedOrRequiredTrimmedStringArrayValue(record['supported_platforms'], `${label}.supported_platforms`),
         gpuBindingRuntimeFamily: readNullableTrimmedStringValue(record['gpu_binding_runtime_family'], `${label}.gpu_binding_runtime_family`)
     };
 };
@@ -100,7 +125,7 @@ const decodeBackendVariantCompatibility = (value: JsonValue, label: string): Bac
     const record = requireRecord(value, label);
     const status = record['status'];
     if (status !== 'compatible' && status !== 'incompatible' && status !== 'unknown') throw new TypeError(`${label}.status is invalid.`);
-    return { status, reasons: decodeStringArray(record['reasons'], `${label}.reasons`) };
+    return { status, reasons: readOmittedOrRequiredTrimmedStringArrayValue(record['reasons'], `${label}.reasons`) };
 };
 
 const decodeInstalledBackendVariantResolution = (value: JsonValue): InstalledBackendVariantResolution => {
@@ -116,10 +141,17 @@ const decodeBackendVariantsResponse = (value: ApiResponsePayload): BackendVarian
     const decodedOptions = options.map(decodeBackendVariantOption);
     const selected = readRequiredTrimmedString(record, 'selected_variant_id', `${label}.selected_variant_id`);
     if (!decodedOptions.some((option) => option.id === selected)) throw new TypeError(`${label}.selected_variant_id must identify an option.`);
+    const installedVariantId = readNullableTrimmedStringValue(record['installed_variant_id'], `${label}.installed_variant_id`);
+    const installedBackendVersion = readNullableTrimmedStringValue(record['installed_backend_version'], `${label}.installed_backend_version`);
+    const backendInstalled = record['backend_installed'] === undefined ? undefined : readRequiredBooleanValue(record['backend_installed'], `${label}.backend_installed`);
+    if (backendInstalled === false && (installedVariantId !== null || installedBackendVersion !== null)) throw new TypeError(`${label} reports installed details for an absent backend.`);
     return {
+        ...(backendInstalled === undefined ? {} : { backendInstalled }),
+        ...(record['backend_cleanup_available'] === undefined ? {} : { backendCleanupAvailable: readRequiredBooleanValue(record['backend_cleanup_available'], `${label}.backend_cleanup_available`) }),
         ...(record['installed_variant_resolution'] === undefined ? {} : { installedVariantResolution: decodeInstalledBackendVariantResolution(record['installed_variant_resolution']) }),
+        ...(record['installed_backend_version'] === undefined ? {} : { installedBackendVersion }),
         selectedVariantId: selected,
-        installedVariantId: readNullableTrimmedStringValue(record['installed_variant_id'], `${label}.installed_variant_id`),
+        installedVariantId,
         options: decodedOptions,
         availableCount: readRequiredNonNegativeIntegerValue(record['available_count'], `${label}.available_count`)
     };
@@ -169,5 +201,12 @@ const decodePluginBackendUpdatesResponse = (value: ApiResponsePayload): PluginBa
 
 const serializeBackendVariantSelectionRequest = (variantId: string): JsonObject => ({ 'backend_variant_id': variantId });
 
-export { decodeBackendVariantsResponse, decodePluginBackendUpdateResponse, decodePluginBackendUpdatesResponse, decodePluginCompatibilityOverrideResponse, serializeBackendVariantSelectionRequest };
+const decodePluginBackendLicenseResponse = (payload: ApiResponsePayload): string | null => {
+    const record = requireRecord(payload, 'Backend license');
+    if (record['license_text'] === null) return null;
+    const text = readRequiredStringValue(record['license_text'], 'Backend license text');
+    return text.trim() && !text.includes('\0') ? text : null;
+};
+
+export { decodeClonePorts, decodeBackendVariantsResponse, decodePluginBackendLicenseResponse, decodePluginBackendUpdateResponse, decodePluginBackendUpdatesResponse, decodePluginCompatibilityOverrideResponse, serializeBackendVariantSelectionRequest };
 export type { BackendVariantOptionResponse, BackendVariantsResponse, PluginBackendUpdateError, PluginBackendUpdatesResponse, PluginBackendUpdateStatus, PluginCompatibilityOverrideResponse };

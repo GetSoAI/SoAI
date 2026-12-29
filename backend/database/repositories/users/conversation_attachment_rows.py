@@ -130,6 +130,13 @@ def format_attachment_row(row: SQLiteRow | None) -> JSONDict | None:
             minimum=EPOCH_MS_MIN,
         ),
         "missing_capabilities": _missing_capabilities(row),
+        "upload_origin": sqlite_row_optional_str(
+            row, "upload_origin", label=ATTACHMENT_ROW_FIELD_LABEL
+        ),
+        "vision_input_allowed": sqlite_row_optional_bool_from_int(
+            row, "vision_input_allowed", label=ATTACHMENT_ROW_FIELD_LABEL
+        )
+        is not False,
         "state": require_sqlite_row_non_empty_str(row, "state", label=ATTACHMENT_ROW_FIELD_LABEL),
         "conversation_input_id": sqlite_row_optional_str(
             row,

@@ -20,7 +20,7 @@ from database.core.query_execution import query_one_to_dict, query_to_dicts
 from database.core.read_transaction import run_read_transaction
 from database.core.sqlite_values import SQLiteValue
 from database.repositories.files.record_parsing import parse_file_catalog_record
-from database.repositories.owner_scope import normalize_owner_scope
+from database.repositories.owner_scope import OwnerScope, normalize_owner_scope
 
 __all__ = ("list_files_query",)
 
@@ -54,8 +54,7 @@ async def list_files_query(
         raise ValidationError(f"limit must be <= {OPENAI_FILE_LIST_MAX_LIMIT}.")
     filters = _build_file_list_filters(
         enforce_owner=enforce_owner,
-        user_id=scope.user_id,
-        api_key_id=scope.api_key_id,
+        scope=scope,
         purpose=normalized_purpose,
     )
 
@@ -119,8 +118,7 @@ def _normalize_file_list_order(order: str) -> str:
 def _build_file_list_filters(
     *,
     enforce_owner: bool,
-    user_id: int | None,
-    api_key_id: str | None,
+    scope: OwnerScope,
     purpose: str | None,
 ) -> FileListSqlFilters:
     clauses: list[str] = []
@@ -128,7 +126,8 @@ def _build_file_list_filters(
     if enforce_owner:
         clauses.append("user_id IS ?")
         clauses.append("api_key_id IS ?")
-        params.extend((user_id, api_key_id))
+        clauses.append("anonymous_owner_id IS ?")
+        params.extend((scope.user_id, scope.api_key_id, scope.anonymous_owner_id))
     if purpose is not None:
         clauses.append("purpose = ?")
         params.append(purpose)

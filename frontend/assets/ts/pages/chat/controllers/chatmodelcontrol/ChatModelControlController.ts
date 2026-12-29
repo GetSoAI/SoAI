@@ -1,7 +1,9 @@
 /* SoAI - Shared chat model-control interaction ownership [frontend/assets/ts/pages/chat/controllers/chatmodelcontrol/ChatModelControlController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { PeopleMenuController, type PeopleMenuHost, type PeopleMenuState } from '@pages/chat/controllers/chatmodelcontrol/PeopleMenuController.ts';
 import { hasDataActionElement } from '@core/dom/dataAction.ts';
+import { dom } from '@core/dom/dom.ts';
 import { MODELS_ACTION_DOWNLOAD_MODEL } from '@core/models/pageActions.ts';
 import { windowIdentity } from '@core/runtime/windowIdentity.ts';
 import { isChatSelectableModel } from '@core/models/chatModelAvailability.ts';
@@ -11,20 +13,23 @@ import type { ModelData } from '@core/types/modelTypes.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import type { IconOptions } from '@core/ui/icons/iconservice/public.ts';
 import { CHAT_COMPARISON_MAX_EFFECTIVE_MODELS } from '@core/chat/comparisonModels.ts';
-import type { Conversation } from '@features/chat/public.ts';
+import { CHAT_ACTIONS, type Conversation } from '@features/chat/public.ts';
 import { CHAT_MODEL_CONTROL_ACTION_ADD_MODEL, CHAT_MODEL_CONTROL_ACTION_REMOVE_MODEL, CHAT_MODEL_CONTROL_ACTION_SELECT_MODEL, CHAT_MODEL_CONTROL_ACTION_TOGGLE_MENU, type ModelControlMenuOpenState, type ModelControlScope } from '@pages/chat/controllers/chatmodelcontrol/ChatModelControlWidget.ts';
 import { parseChatModelControlSlotIndex, requireChatModelControlScopeFromRoot, resolveClosestChatModelControlRoot } from '@pages/chat/controllers/chatmodelcontrol/chatModelControlDomController.ts';
 import { ChatModelControlRenderController } from '@pages/chat/controllers/chatmodelcontrol/ChatModelControlRenderController.ts';
 import { applyChatModelMenuSearchInput, CHAT_MODEL_MENU_SEARCH_INPUT_SELECTOR } from '@pages/chat/controllers/chatmodelcontrol/ChatModelControlMenuSearchWidget.ts';
-import { normalizeChatModelId, resolveNextComparisonModelId, type EffectiveModels } from '@pages/chat/controllers/chatmodelcontrol/chatModelControlStateManager.ts';
+import { resolveNextComparisonModelId, type EffectiveModels } from '@pages/chat/controllers/chatmodelcontrol/chatModelControlStateManager.ts';
 import type { PageDomOwnerHost } from '@core/routing/pages/basepagecore/PageDom.ts';
+import { toTrimmedStringOrNull } from '@core/normalize.ts';
 
 type ModelControlHost = PageDomOwnerHost & {
+    people?: PeopleMenuHost;
     pageContext: { sanitizer: SanitizerApi };
     getCachedIcon(name: IconName, options?: IconOptions): TrustedHtml;
     models: ModelData[];
     modelIndex: Map<string, ModelData>;
     modelStreamHasPayload: boolean;
+    recipientName?(): string | null;
     hasSelectableModels(): boolean;
     getCurrentConversation(): Conversation | null;
     navigateWithQuery(page: string, query: Record<string, string>): void;
@@ -38,36 +43,92 @@ type ModelControlHost = PageDomOwnerHost & {
 };
 
 export class ChatModelControlController {
+    readonly #people: PeopleMenuController | null;
     readonly #host: ModelControlHost;
     readonly #renderController: ChatModelControlRenderController;
     #openMenu: ModelControlMenuOpenState = null;
+    #recipientMenu: HTMLElement | null = null;
     #menuSearchQuery = '';
+    #selectionPending = false;
+    #disposed = false;
 
     constructor(host: ModelControlHost) {
+        this.#people = host.people ? new PeopleMenuController(host.people, () => this.#render()) : null;
         this.#host = host;
-        this.#renderController = new ChatModelControlRenderController(host);
+        this.#renderController = new ChatModelControlRenderController(host, { close: () => this.#close(), back: () => this.#people?.back() });
     }
 
     render(): void {
-        this.#openMenu = this.#renderController.render(this.#openMenu, this.#menuSearchQuery);
+        this.#render();
+    }
+
+    #render(): void {
+        if (this.#disposed) return;
+        this.#people?.prefetch();
+        this.#openMenu = this.#renderController.render(this.#openMenu, this.#menuSearchQuery, this.#people?.available() === true);
         this.#resetSearchWhenClosed();
+        const menu = this.#renderController.openMenuElement();
+        if (menu === this.#recipientMenu) return;
+        this.#recipientMenu = menu;
+        this.#people?.close();
+        if (this.#openMenu?.recipients) {
+            this.#openMenu.recipients = null;
+            this.render();
+        } else if (menu) this.#openRecipients(menu);
+    }
+
+    #openRecipients(menu: HTMLElement): void {
+        const state = this.#openMenu;
+        if (!this.#people || !state || state.scope === 'configuration' || state.slotIndex !== 0) return;
+        this.#people.open({
+            menu,
+            render: (recipients: PeopleMenuState | null, query?: string): void => {
+                if (state !== this.#openMenu || this.#disposed) return;
+                state.recipients = recipients;
+                if (query !== undefined) {
+                    this.#menuSearchQuery = query;
+                    const input = dom.resolve(CHAT_MODEL_MENU_SEARCH_INPUT_SELECTOR, menu);
+                    if (input instanceof HTMLInputElement) input.value = query;
+                }
+                this.render();
+            },
+            transition: (view, commit) => {
+                if (state !== this.#openMenu || this.#disposed) return;
+                this.#renderController.transitionMenuView(view, () => {
+                    if (state === this.#openMenu && !this.#disposed) commit();
+                });
+            }
+        });
     }
 
     closeMenu(): void {
-        if (this.#openMenu === null) {
-            this.#menuSearchQuery = '';
-            return;
-        }
+        this.#close();
+    }
+
+    #close(): void {
+        this.#menuSearchQuery = '';
+        if (this.#disposed || this.#openMenu === null) return;
+        this.#openMenu = null;
+        this.render();
+    }
+
+    dispose(): void {
+        if (this.#disposed) return;
+        this.#people?.dispose();
+        this.#disposed = true;
         this.#openMenu = null;
         this.#menuSearchQuery = '';
-        this.#openMenu = this.#renderController.renderOpenMenuState(this.#openMenu, this.#menuSearchQuery);
-        this.#resetSearchWhenClosed();
+        this.#renderController.dispose();
     }
 
     handleAction(actionElement: HTMLElement): Promise<void> | void {
-        if (!hasDataActionElement(actionElement) || this.#host.isModelSelectionLocked()) {
+        if (this.#disposed || !hasDataActionElement(actionElement) || this.#selectionPending || this.#host.isModelSelectionLocked()) {
             return;
         }
+        if (actionElement.dataset.action === CHAT_ACTIONS.MODEL_CONTROL_RECIPIENT) {
+            return this.#people?.activate(actionElement, this.#menuSearchQuery, () => this.closeMenu());
+        }
+        this.#people?.supersede();
         const action = actionElement.dataset.action;
         if (action === CHAT_MODEL_CONTROL_ACTION_TOGGLE_MENU) {
             this.#handleToggleMenu(actionElement);
@@ -85,6 +146,7 @@ export class ChatModelControlController {
     }
 
     handleSearchInput(input: HTMLInputElement): void {
+        if (this.#disposed) return;
         if (!input.matches(CHAT_MODEL_MENU_SEARCH_INPUT_SELECTOR)) {
             throw new Error('Chat model control search requires the menu search input');
         }
@@ -92,6 +154,7 @@ export class ChatModelControlController {
             throw new Error('Chat model control search requires an open menu');
         }
         this.#menuSearchQuery = applyChatModelMenuSearchInput(input);
+        this.#people?.search(this.#menuSearchQuery);
     }
 
     #handleToggleMenu(actionElement: HTMLElement): void {
@@ -110,15 +173,14 @@ export class ChatModelControlController {
             }
             this.#openMenu = { scope, slotIndex };
         }
-        this.#openMenu = this.#renderController.renderOpenMenuState(this.#openMenu, this.#menuSearchQuery);
-        this.#resetSearchWhenClosed();
+        this.render();
     }
 
     async #handleSelectModel(actionElement: HTMLElement): Promise<void> {
         if (this.#renderController.isCurrentConversationExecuting()) {
             return;
         }
-        const nextModelId = normalizeChatModelId(actionElement.getAttribute('data-model-id'));
+        const nextModelId = toTrimmedStringOrNull(actionElement.getAttribute('data-model-id'));
         if (!nextModelId) {
             throw new Error('Chat model selection requires a model id');
         }
@@ -146,12 +208,13 @@ export class ChatModelControlController {
     }
 
     async selectPrimaryModel(modelId: string): Promise<boolean> {
+        this.#people?.supersede();
+        if (this.#disposed) return false;
         const model = this.#host.modelIndex.get(modelId);
         if (!model || !isChatSelectableModel(model) || this.#host.isModelSelectionLocked()) {
             return false;
         }
-        await this.#applyModels({ primary: modelId, comparison: [] }, null);
-        return true;
+        return await this.#applyModels({ primary: modelId, comparison: [] }, null);
     }
 
     async #handleAddModel(actionElement: HTMLElement): Promise<void> {
@@ -172,7 +235,7 @@ export class ChatModelControlController {
         }
         const effective = host.resolveEffectiveModels();
         const effectiveSlotCount = 1 + effective.comparison.length;
-        const primary = normalizeChatModelId(effective.primary);
+        const primary = toTrimmedStringOrNull(effective.primary);
         if (!primary || effectiveSlotCount >= CHAT_COMPARISON_MAX_EFFECTIVE_MODELS) {
             return;
         }
@@ -192,13 +255,13 @@ export class ChatModelControlController {
         const slotIndex = parseChatModelControlSlotIndex(actionElement);
         const scope = this.#requireActionScope(actionElement);
         const effective = this.#host.resolveEffectiveModels();
-        const primary = normalizeChatModelId(effective.primary);
+        const primary = toTrimmedStringOrNull(effective.primary);
         if (!primary) {
             return;
         }
         let nextModels: EffectiveModels;
         if (slotIndex === 0) {
-            const nextPrimary = normalizeChatModelId(effective.comparison[0] ?? null);
+            const nextPrimary = toTrimmedStringOrNull(effective.comparison[0] ?? null);
             if (!nextPrimary) {
                 return;
             }
@@ -215,18 +278,25 @@ export class ChatModelControlController {
         if (preserveInlineEnd) this.#renderController.scrollScopeToInlineEnd(scope);
     }
 
-    async #applyModels(models: EffectiveModels, openMenu: ModelControlMenuOpenState): Promise<void> {
-        await this.#host.applyEffectiveModels(models);
-        this.#openMenu = openMenu;
-        this.#menuSearchQuery = '';
-        this.render();
-        this.#host.updateModelUI();
+    async #applyModels(models: EffectiveModels, openMenu: ModelControlMenuOpenState): Promise<boolean> {
+        if (this.#selectionPending || this.#host.isModelSelectionLocked() || this.#renderController.isCurrentConversationExecuting()) return false;
+        this.#selectionPending = true;
+        const conversationId = this.#host.getCurrentConversation()?.id ?? null;
+        try {
+            await this.#host.applyEffectiveModels(models);
+            if (this.#disposed) return true;
+            this.#openMenu = (this.#host.getCurrentConversation()?.id ?? null) === conversationId ? openMenu : null;
+            this.#menuSearchQuery = '';
+            this.render();
+            this.#host.updateModelUI();
+            return true;
+        } finally {
+            this.#selectionPending = false;
+        }
     }
 
     #resetSearchWhenClosed(): void {
-        if (this.#openMenu === null) {
-            this.#menuSearchQuery = '';
-        }
+        if (this.#openMenu === null) this.#menuSearchQuery = '';
     }
 
     #requireActionScope(actionElement: HTMLElement): ModelControlScope {

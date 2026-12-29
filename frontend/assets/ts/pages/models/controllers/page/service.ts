@@ -8,7 +8,7 @@ import { METRICS } from '@core/realtime/streammanager/resources/ids.ts';
 import { unwrap } from '@core/realtime/streammanager/resources/normalizers.ts';
 import { executeStreamItemDeletion } from '@core/routing/pages/collections/streamItemDeletion.ts';
 import { stableJsonStringify } from '@core/serialization/json.ts';
-import { isJsonObject, isJsonValue, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
+import { isJsonObject, type JsonObject } from '@core/types/jsonValues.ts';
 import type { ModelsItemDeletionConfig, ModelsItemDeletionHost } from '@pages/models/controllers/page/types.ts';
 import type { PageStreamingOwnerHost } from '@core/routing/pages/basepagestreams/PageStreaming.ts';
 import type { PageResourcesOwnerHost } from '@core/routing/pages/basepagecore/PageResources.ts';
@@ -81,41 +81,17 @@ const executeModelsItemDeletion = async (host: ModelsItemDeletionHost, config: M
     );
 };
 
-const readModelsMetricsSnapshot = (host: ModelsMetricsSubscriptionHost): JsonObject => {
-    const streamResources = host.streaming.runtime().resources;
-    const resource = streamResources.getResource(METRICS);
-    const rawSnapshot = isJsonObject(resource) && 'value' in resource ? resource['value'] : resource;
-    const snapshot = unwrap(isJsonValue(rawSnapshot) ? rawSnapshot : null);
-    if (!isJsonObject(snapshot)) {
-        throw new Error('Models page metrics snapshot requires an object payload');
-    }
-    return snapshot;
-};
-
-const syncModelsMetricsSnapshot = (host: ModelsMetricsSubscriptionHost): void => {
-    const snapshot = readModelsMetricsSnapshot(host);
-    host.currentMetrics = snapshot;
-    host.metricsPresentationSignature = resolveModelsMetricsPresentationSignature(snapshot);
-};
-
-const applyModelsMetricsPayload = (host: ModelsMetricsSubscriptionHost, payload: JsonValue): void => {
-    const snapshot = unwrap(payload);
-    if (!isJsonObject(snapshot)) {
-        throw new Error('Models page metrics subscription requires an object payload');
-    }
-    const signature = resolveModelsMetricsPresentationSignature(snapshot);
-    const presentationChanged = signature !== host.metricsPresentationSignature;
-    host.currentMetrics = snapshot;
-    host.metricsPresentationSignature = signature;
-    if (presentationChanged && host.collections.runtime) {
-        host.metricsPatchController.queue();
-    }
-};
-
 const setupModelsMetricsSubscription = (host: ModelsMetricsSubscriptionHost): void => {
     host.pageResources.track(
-        host.streaming.subscribeResourceValue(METRICS, (payload: JsonValue): void => {
-            applyModelsMetricsPayload(host, payload);
+        host.streaming.runtime().subscriptions.subscribeResourceState(METRICS, ({ status, value }): void => {
+            if (status !== 'ready') return;
+            const metrics = unwrap(value);
+            if (!isJsonObject(metrics)) throw new Error('Models page metrics subscription requires an object payload');
+            const signature = resolveModelsMetricsPresentationSignature(metrics);
+            const presentationChanged = signature !== host.metricsPresentationSignature;
+            host.currentMetrics = metrics;
+            host.metricsPresentationSignature = signature;
+            if (presentationChanged && host.collections.runtime) host.metricsPatchController.queue();
         })
     );
 };
@@ -135,4 +111,4 @@ const destroyModelsPageFromRuntime = async (runtime: ModelsPageDestroyRuntime): 
 
 const createModelsItemDeletionHost = (host: Omit<ModelsItemDeletionHost, 'cancelLabel'>): ModelsItemDeletionHost => ({ ...host, cancelLabel: i18n.t('common.cancel') });
 
-export { createModelsItemDeletionHost, destroyModelsPageFromRuntime, executeModelsItemDeletion, setupModelsMetricsSubscription, syncModelsMetricsSnapshot };
+export { createModelsItemDeletionHost, destroyModelsPageFromRuntime, executeModelsItemDeletion, setupModelsMetricsSubscription };

@@ -6,7 +6,7 @@ import type { KnowledgeAttachmentSummary } from '@core/api/contracts/webuiAttach
 import { ChangeNotificationSource } from '@core/primitives/changeNotificationSource.ts';
 import type { ChatPageApi, RagIngestionStatus } from '@features/chat/public.ts';
 import { RagIngestionController } from '@features/chat/ragingestion/RagIngestionController.ts';
-import { syncRagIngestionTaskOperation } from '@features/chat/ragingestion/RagIngestionTaskOperationManager.ts';
+import { syncRagUploadProgress } from '@features/chat/conversationsettings/ragconversationsettings/uploadProgress.ts';
 
 type ChatRagIngestionServiceDependencies = {
     api: ChatPageApi;
@@ -49,7 +49,7 @@ class ChatRagIngestionService implements ChatRagIngestionServiceContract {
     }
 
     #handleStatusChange(status: RagIngestionStatus | null): void {
-        syncRagIngestionTaskOperation(status, (conversationId) => this.#controller.cancel(conversationId));
+        if (status !== null) syncRagUploadProgress(status.conversationId, status, () => this.#controller.cancel(status.conversationId));
         this.#statusChanges.notify();
     }
 }

@@ -14,6 +14,7 @@ from app.backup.backup_removal import (
 )
 from app.backup.restore_staging_cleanup import cleanup_stale_restore_staging_artifacts
 from app.backup.stale_artifact_scanning import sync_collect_stale_paths_by_mtime
+from app.installation_transaction_admission import RESTORE_JOURNAL_RELATIVE_PATH
 from core.backup.manifest import validate_backup_id
 from core.concurrency.deadlines import MonotonicDeadline, deadline_after
 from core.errors.exception_logging import log_exception
@@ -21,6 +22,7 @@ from core.errors.exceptions import ConflictError, SecurityError, StateError, Val
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.filesystem.async_queries import async_isdir, async_islink, async_path_exists
 from core.logging.protocols import LoggerProtocol
+from core.meta.paths import join_data_abs
 from core.timing.durations import days_to_seconds
 from core.timing.epoch import epoch_seconds_float
 
@@ -191,6 +193,7 @@ async def release_operations_lock(lock: BaseFileLock, *, log: LoggerProtocol) ->
 async def startup_housekeeping_backups_root(
     backups_path: str,
     *,
+    project_root: str,
     log: LoggerProtocol,
 ) -> None:
     if not isinstance(backups_path, str) or not backups_path.strip():
@@ -205,7 +208,9 @@ async def startup_housekeeping_backups_root(
 
         snapshot_path = os.path.join(backups_path, ".pre_restore_snapshot")
         try:
-            if await async_path_exists(snapshot_path):
+            if await async_path_exists(join_data_abs(project_root, *RESTORE_JOURNAL_RELATIVE_PATH)):
+                log.warning("Retained the pre-restore snapshot because a restore journal owns it.")
+            elif await async_path_exists(snapshot_path):
                 await remove_tree_no_symlinks(snapshot_path)
                 log.info("Removed stale pre-restore snapshot at %s", snapshot_path)
         except RECOVERABLE_EXCEPTIONS as exception:

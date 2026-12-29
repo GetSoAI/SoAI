@@ -16,6 +16,7 @@ from core.errors.exception_logging import log_handled_exception
 from core.errors.exceptions import ValidationError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.filesystem.open_files import open_text
+from core.hardware.native_compatibility import CPU_FEATURE_OBSERVATION_WINDOWS_X86
 from core.serialization.json_parsing import parse_json_dict
 from hardware.cpu_inventory.linux_topology import read_cpu_mask
 
@@ -279,6 +280,13 @@ def detect_cpu_instruction_features(
     features: set[str]
     if runtime_platform.is_windows:
         features = _detect_windows_features(logger)
+        if "sse2" in features:
+            version = platform.version().split(".")
+            if len(version) >= 3 and version[0] == "10" and version[2].isdecimal():
+                if int(version[2]) >= 19041:
+                    return CpuInstructionFeatures(
+                        frozenset(features), CPU_FEATURE_OBSERVATION_WINDOWS_X86
+                    )
     elif runtime_platform.is_macos:
         features = _detect_macos_features(executor, logger=logger)
     else:

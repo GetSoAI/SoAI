@@ -36,6 +36,7 @@ _SOAI_POLICY_PROMPT_ID_ENTRIES: tuple[tuple[str, str], ...] = (
     ("browser_commerce", "soai.policy.browser_commerce.v1"),
     ("browser_recovery", "soai.policy.browser_recovery.v1"),
     ("credentials", "soai.policy.credentials.v1"),
+    ("action_authorization", "soai.policy.action_authorization.v1"),
     ("execution_completion", "soai.policy.execution_completion.v1"),
     ("ambiguity_and_reversibility", "soai.policy.ambiguity_and_reversibility.v1"),
     ("failure_strategy", "soai.policy.failure_strategy.v1"),

@@ -4,15 +4,19 @@
 from __future__ import annotations
 
 import secrets
+from functools import partial
 from typing import TYPE_CHECKING
 
+from core.concurrency.deadlines import deadline_after
 from core.errors.exceptions import SoAIError, StateError, ValidationError
-from core.media.probing import probe_video
+from core.files.content_errors import FileContentChangedError
+from core.media.probing import probe_video_descriptor
+from core.media.process_runtime import resolve_managed_media_executable
 from mcp.tools.error import MCPToolError
 from mcp.tools.read_video_identity import (
     compute_config_signature,
     compute_job_key,
-    compute_source_signature,
+    open_read_video_source,
 )
 from mcp.tools.read_video_job_builder import build_new_job_record
 from mcp.tools.read_video_range import resolve_effective_range
@@ -39,12 +43,30 @@ async def resolve_new_job(
 ) -> ReadVideoJobRecord:
     if request.resolved_path is None:
         raise MCPToolError(-32602, "file_path is required to start a new read_video job.")
+    if request.user_id is None:
+        raise MCPToolError(-32602, "read_video requires an authenticated user.")
     resolved_path = request.resolved_path
+    deadline = deadline_after(deps.config.probe_timeout_sec)
     try:
-        probe = await probe_video(
+        async with open_read_video_source(
             resolved_path,
-            timeout_seconds=deps.config.probe_timeout_sec,
-        )
+            workspace=deps.workspace,
+            protected_paths=deps.protected_paths,
+            pool=deps.file_content_pool,
+            deadline=deadline,
+        ) as source:
+            probe_executable = await resolve_managed_media_executable("ffprobe", deadline=deadline)
+            probe, _, _ = await probe_video_descriptor(
+                await source.prepare_input(deadline),
+                executable=probe_executable,
+                deadline=deadline,
+                pool=source.pool,
+                source_path=resolved_path,
+            )
+            await source.verify()
+            source_signature = source.signature
+    except FileContentChangedError as exception:
+        raise MCPToolError(-32602, "read_video source changed; start a new job.") from exception
     except ValidationError as exception:
         raise MCPToolError(-32602, exception.message) from exception
     except SoAIError as exception:
@@ -57,9 +79,9 @@ async def resolve_new_job(
         config=deps.config,
     )
     include_audio = _resolve_include_audio(request, deps)
-    source_signature = compute_source_signature(resolved_path)
     config_signature = compute_config_signature(deps.config)
-    job_key = compute_job_key(
+    job_key_for_owner = partial(
+        compute_job_key,
         config_signature=config_signature,
         resolved_path=resolved_path,
         source_signature=source_signature,
@@ -68,8 +90,11 @@ async def resolve_new_job(
         frames_per_second=resolved_range.frames_per_second,
         include_audio=include_audio,
     )
+    job_key = job_key_for_owner(user_id=request.user_id)
     existing = await deps.repository.get_job_by_key(job_key)
-    if existing is not None:
+    if existing is None:
+        existing = await deps.repository.get_job_by_key(job_key_for_owner())
+    if existing is not None and existing.user_id == request.user_id:
         return existing
     record = build_new_job_record(
         probe=probe,
@@ -92,6 +117,6 @@ async def resolve_new_job(
     )
     await deps.repository.create_job(record)
     created = await deps.repository.get_job_by_key(job_key)
-    if created is None:
+    if created is None or created.user_id != request.user_id:
         raise StateError("read_video job vanished immediately after creation.")
     return created

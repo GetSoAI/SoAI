@@ -10,12 +10,17 @@ from core.database.mutation_requests import (
     MutationRecoveryRequiredAdmission,
 )
 from core.tasks.constants import MUTATION_MAX_ATTEMPTS
+from core.tasks.enums import TaskStatus
+from core.tasks.task_public_fields import TaskTerminalFields
 from core.validation.requirements import require_nonempty_str
 from core.validation.strict_numbers import (
     require_non_negative_int_strict,
     require_positive_int_strict,
 )
 from database.core.savepoints import SQLiteSavepoint
+from database.repositories.tasks.download_notifications import (
+    sync_create_model_download_terminal_notification,
+)
 
 __all__ = (
     "sync_has_unsettled_backend_update",
@@ -50,6 +55,7 @@ def sync_has_unsettled_backend_update(
 def sync_quarantine_exhausted_mutations(
     connection: sqlite3.Connection,
     now_ms: int,
+    notification_max_per_user: int = 1000,
 ) -> tuple[str, ...]:
     require_non_negative_int_strict(
         now_ms,
@@ -83,19 +89,39 @@ def sync_quarantine_exhausted_mutations(
                 END
             WHERE task_id IN (
                 SELECT accepted_task_id FROM mutation_admissions
-                WHERE operation_type != 'skill_materialize' AND attempt_count >= ? AND (
+                WHERE operation_type != 'skill_materialize' AND attempt_count >= ?
+                    AND NOT (operation_type='plugin_backend_install' AND execution_phase='awaiting_host_reboot')
+                    AND (
                     lifecycle_status = 'accepted'
                     OR (lifecycle_status = 'running' AND lease_expires_at_ms <= ?)
                 )
             ) AND status NOT IN ('completed', 'failed', 'cancelled')
-            RETURNING task_id""",
+            RETURNING *""",
             (now_ms, now_ms, MUTATION_MAX_ATTEMPTS, now_ms),
         ).fetchall()
+        for task_row in task_rows:
+            sync_create_model_download_terminal_notification(
+                connection,
+                dict(task_row),
+                terminal_fields=TaskTerminalFields(
+                    status=TaskStatus.FAILED,
+                    error_code=503,
+                    error_type="service_unavailable",
+                    error_message="Mutation recovery attempts were exhausted.",
+                    status_message="Mutation requires operator recovery.",
+                    public_error_message="Download recovery attempts were exhausted. Open Models to review the download before retrying.",
+                ),
+                result=None,
+                created_at_ms=now_ms,
+                max_per_user=notification_max_per_user,
+            )
         connection.execute(
             """UPDATE mutation_admissions
             SET lifecycle_status = 'recovery_required', claim_owner = NULL,
                 lease_expires_at_ms = NULL, completed_at_ms = ?
-            WHERE attempt_count >= ? AND (
+            WHERE attempt_count >= ?
+                AND NOT (operation_type='plugin_backend_install' AND execution_phase='awaiting_host_reboot')
+                AND (
                 lifecycle_status = 'accepted'
                 OR (lifecycle_status = 'running' AND lease_expires_at_ms <= ?)
             )""",

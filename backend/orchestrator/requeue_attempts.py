@@ -3,15 +3,20 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
+from core.errors.exception_logging import log_exception
 from core.errors.exceptions import StateError
+from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.tasks.enums import TaskStatus
 from core.tasks.errors import TASK_STATE_PERSISTENCE_FAILED_MESSAGE
-from core.tasks.orchestration_persistence import cache_and_persist_orchestration_state
-from core.tasks.status_transitions import update_status
+from core.tasks.orchestration_authority import is_current_routing_binding
+from core.tasks.orchestration_persistence import persist_orchestration_snapshot_under_lock
+from core.tasks.status_transitions import update_status_under_task_lock
 from core.tasks.task import Task
+from core.tasks.task_lock_control import load_task_with_drop_control, task_lock_control
 from orchestrator.durable_requeue import durably_requeue_task
 from orchestrator.prompt_slot_lifecycle import release_prompt_slot_and_update_cache
 from orchestrator.requeue_ownership import (
@@ -23,6 +28,7 @@ from orchestrator.requeue_preparation import (
     RequeueAttemptResult,
     is_requeue_blocked_by_delivery,
     prepare_task_for_requeue,
+    resolve_current_requeue_task,
 )
 
 if TYPE_CHECKING:
@@ -36,6 +42,8 @@ __all__ = (
     "build_scheduler_requeue_attempt_spec",
     "execute_requeue_attempt",
 )
+
+OPERATION_PERSIST_REQUEUE_STATE = "orchestrator.requeue.persist_state"
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,8 +80,10 @@ async def execute_requeue_attempt(
     spec: RequeueAttemptSpec,
     outcomes: OrchestratorTaskOutcomesProtocol | None = None,
 ) -> RequeueAttemptResult:
-    cached_task = await task_registry.get(task.task_id)
-    task = cached_task if cached_task is not None else task
+    resolution = await resolve_current_requeue_task(task_registry, task)
+    if resolution.rejection is not None:
+        return resolution.rejection
+    task = resolution.task
     prepared_task = (
         prepare_task_for_requeue(
             task,
@@ -86,9 +96,15 @@ async def execute_requeue_attempt(
         queue,
         task_registry,
         prepared_task,
+        expected_task=task,
         spec=spec,
     )
-    if result.requeued or not spec.fail_on_failure or result.task.status.is_terminal():
+    if (
+        result.requeued
+        or result.superseded
+        or not spec.fail_on_failure
+        or result.task.status.is_terminal()
+    ):
         return result
     if outcomes is None:
         raise StateError("Requeue attempt failure handling requires outcomes.")
@@ -120,10 +136,9 @@ async def _persist_and_enqueue_requeue(
     task_registry: TaskRegistryProtocol,
     task: Task,
     *,
+    expected_task: Task,
     spec: RequeueAttemptSpec,
 ) -> RequeueAttemptResult:
-    cached_task = await task_registry.get(task.task_id)
-    task = cached_task if cached_task is not None else task
     context = task.orchestration_context
     if context is not None and is_requeue_blocked_by_delivery(context):
         return RequeueAttemptResult(task=task, requeued=False, blocked_by_delivery=True)
@@ -131,10 +146,20 @@ async def _persist_and_enqueue_requeue(
         queue,
         task_registry,
         task,
+        expected_task=expected_task,
         spec=spec,
     )
     if not enqueue_ready:
-        return RequeueAttemptResult(task=task, requeued=False, blocked_by_delivery=False)
+        current = await task_registry.get(task.task_id)
+        superseded = (
+            current is None
+            or not is_current_routing_binding(expected_task, current)
+            or current.status.is_terminal()
+            or await queue.is_task_cancelled(current)
+        )
+        return RequeueAttemptResult(
+            task=task, requeued=False, blocked_by_delivery=False, superseded=superseded
+        )
     requeued = await durably_requeue_task(
         queue,
         task_registry,
@@ -142,7 +167,16 @@ async def _persist_and_enqueue_requeue(
         logger=spec.logger,
         operation=spec.operation,
     )
-    return RequeueAttemptResult(task=task, requeued=requeued, blocked_by_delivery=False)
+    current = await task_registry.get(task.task_id)
+    superseded = (
+        current is None
+        or not is_current_routing_binding(task, current)
+        or current.status.is_terminal()
+        or await queue.is_task_cancelled(current)
+    )
+    return RequeueAttemptResult(
+        task=task, requeued=requeued, blocked_by_delivery=False, superseded=superseded
+    )
 
 
 async def _persist_task_for_requeue(
@@ -150,6 +184,49 @@ async def _persist_task_for_requeue(
     task_registry: TaskRegistryProtocol,
     task: Task,
     *,
+    expected_task: Task,
+    spec: RequeueAttemptSpec,
+) -> tuple[Task, bool]:
+    async with task_lock_control(task_registry, task.task_id) as lock_control:
+        current = await load_task_with_drop_control(task_registry, lock_control, task.task_id)
+        if current is None:
+            return (task, False)
+        if (
+            current.status.is_terminal()
+            or current.status != expected_task.status
+            or not is_current_routing_binding(expected_task, current)
+            or current.execution_timeout_pending
+            or await queue.is_task_cancelled(current)
+        ):
+            return (task, False)
+        context = current.require_orchestration_context()
+        if is_requeue_blocked_by_delivery(context):
+            return (current, False)
+        prepared = task.require_orchestration_context()
+        parameter_context = prepared if spec.clear_parameter_snapshot else context
+        task = current.with_orchestration_context(
+            replace(
+                context,
+                is_requeued=prepared.is_requeued,
+                parameter_snapshot=parameter_context.parameter_snapshot,
+                startup_params=parameter_context.startup_params,
+                inference_params=parameter_context.inference_params,
+                parameter_version=parameter_context.parameter_version,
+                startup_param_fingerprint=parameter_context.startup_param_fingerprint,
+                execution_generation=parameter_context.execution_generation,
+            )
+        )
+        return await uncancel_then_cleanup(
+            _persist_locked_requeue(queue, task_registry, task, spec),
+            retain_resources_until_complete=True,
+            propagate_cancellation=True,
+        )
+
+
+async def _persist_locked_requeue(
+    queue: OrchestratorQueueProtocol,
+    task_registry: TaskRegistryProtocol,
+    task: Task,
     spec: RequeueAttemptSpec,
 ) -> tuple[Task, bool]:
     await close_task_queue_cycles(
@@ -158,21 +235,25 @@ async def _persist_task_for_requeue(
         close_priority_cycle=spec.close_priority_cycle,
         close_plugin_cycle=spec.close_plugin_cycle,
     )
-    success, _ = await cache_and_persist_orchestration_state(
-        task_registry,
-        task,
-        logger=spec.logger,
-        operation=spec.operation,
-    )
-    status_updated = False
-    if success:
-        updated_task = await update_status(task_registry, task.task_id, TaskStatus.QUEUED)
-        if updated_task is not None:
-            task = updated_task
-            status_updated = not task.status.is_terminal()
-        else:
-            refreshed_task = await task_registry.get(task.task_id, force_refresh=True)
-            if refreshed_task is not None:
-                task = refreshed_task
-    task = await release_prompt_slot_and_update_cache(queue.priority, task_registry, task)
-    return (task, bool(success and status_updated and (not task.status.is_terminal())))
+    try:
+        success = await persist_orchestration_snapshot_under_lock(
+            task_registry, task, reject_cancelled=True
+        )
+    except RECOVERABLE_EXCEPTIONS as exception:
+        log_exception(
+            spec.logger,
+            exception,
+            message="Failed to persist requeue state.",
+            operation=OPERATION_PERSIST_REQUEUE_STATE,
+        )
+        return (task, False)
+    if not success:
+        current = await task_registry.get(task.task_id, force_refresh=True)
+        return (current or task, False)
+    await task_registry.update_task_cache(task)
+    updated = await update_status_under_task_lock(task_registry, task.task_id, TaskStatus.QUEUED)
+    if updated is None:
+        refreshed = await task_registry.get(task.task_id, force_refresh=True)
+        return (refreshed or task, False)
+    updated = await release_prompt_slot_and_update_cache(queue.priority, task_registry, updated)
+    return (updated, not updated.status.is_terminal())

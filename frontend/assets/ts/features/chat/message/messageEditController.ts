@@ -3,6 +3,7 @@
 
 import { dom } from '@core/dom/dom.ts';
 import { readTrimmedInputValue } from '@core/dom/formValues.ts';
+import { isAbortError } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
@@ -18,6 +19,7 @@ import type { ChatMessageEditControllerDependencies } from '@features/chat/messa
 import { normalizeMessageDomId } from '@features/chat/message/messageDomIds.ts';
 import { readEditableUserText, userMessageHasNonTextContent } from '@features/chat/message/messageEditing.ts';
 import { hasRemainingEditedMessageContent } from '@features/chat/message/messageEditValidity.ts';
+import { observeMessageEditLayout } from '@features/chat/message/messageEditLayout.ts';
 
 class ChatMessageEditController {
     readonly #dependencies: ChatMessageEditControllerDependencies;
@@ -192,10 +194,6 @@ class ChatMessageEditController {
         return hasRemainingEditedMessageContent(textarea, this.#baselineHasNonTextContent);
     }
 
-    async commitSave(): Promise<void> {
-        await this.#commitSave();
-    }
-
     async #commitSave(): Promise<void> {
         const textarea = this.#resolveActiveTextarea();
         const messageId = this.#activeMessageId;
@@ -255,6 +253,7 @@ class ChatMessageEditController {
                 (error): void => {
                     const runtimeError = ensureError(error);
                     if (!editWasCommitted) {
+                        if (!isAbortError(runtimeError)) this.#reportRequestFailure(runtimeError);
                         committedSignal.reject(runtimeError);
                         return;
                     }
@@ -269,6 +268,7 @@ class ChatMessageEditController {
         this.#abortEditInput();
         const controller = new AbortController();
         this.#inputAbort = controller;
+        observeMessageEditLayout(container, controller.signal);
         const handleEditInput = (): void => this.#save.notifyChanged();
         textarea.addEventListener('input', handleEditInput, { signal: controller.signal });
         const handleEditChange = (): void => this.#save.notifyChanged();

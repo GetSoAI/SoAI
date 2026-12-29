@@ -12,8 +12,9 @@ import { isChatConversationSettingsWritable } from '@features/chat/conversation/
 import { isChatMessage } from '@features/chat/message/chatMessageGuards.ts';
 import type { ChatMessageMutationDependencies } from '@features/chat/message/messageMutationControllerContracts.ts';
 import { resolvePersistedMessageCursor } from '@features/chat/message/persistedMessageIdentity.ts';
-import { ChatExecutionModelPreflightBlockedError, normalizeChatExecutionModelId, requireChatExecutionModelPreflight, showChatExecutionModelPreflightBlockedError } from '@features/chat/modelExecutionPreflight.ts';
+import { ChatExecutionModelPreflightBlockedError, requireChatExecutionModelPreflight, showChatExecutionModelPreflightBlockedError } from '@features/chat/modelExecutionPreflight.ts';
 import { requireConversationId } from '@features/chat/validation/ids.ts';
+import { toTrimmedStringOrNull } from '@core/normalize.ts';
 
 interface ChatMessageRegenerationDependencies extends ChatMessageMutationDependencies {
     regenerateConversation: (conversationId: string, payload: { expectedLastModifiedAtMs: number; target: { createdAtMs: number; messageId: number }; contentPreviewFeedback: JsonObject | null; previewContractFeedback: JsonObject | null }) => Promise<void>;
@@ -61,7 +62,7 @@ class ChatMessageRegenerationController {
                         throw error;
                     }
                     if (primaryModelId === null) return;
-                    if (isChatConversationSettingsWritable(activeConversation) && normalizeChatExecutionModelId(activeConversation.modelSettings?.model) !== primaryModelId) {
+                    if (isChatConversationSettingsWritable(activeConversation) && toTrimmedStringOrNull(activeConversation.modelSettings?.model) !== primaryModelId) {
                         await this.#dependencies.updateConversationModel(conversationId, primaryModelId);
                     }
                     if (!this.#isTargetStillActive(conversationId, cursor.createdAtMs, cursor.id)) return;
@@ -76,7 +77,7 @@ class ChatMessageRegenerationController {
                         contentPreviewFeedback: contentPreviewFeedback === null ? null : serializeContentPreviewFeedback(contentPreviewFeedback),
                         previewContractFeedback: previewContractFeedback === null ? null : serializePreviewContractFeedback(previewContractFeedback)
                     });
-                    markContentPreviewFeedbackDelivered(activeTarget);
+                    if (contentPreviewFeedback !== null) markContentPreviewFeedbackDelivered(activeTarget, contentPreviewFeedback);
                     if (!this.#isTargetStillActive(conversationId, cursor.createdAtMs, cursor.id)) return;
                     await this.#dependencies.loadConversationMessages(conversationId, { force: true });
                     if (this.#dependencies.getCurrentConversation()?.id !== conversationId) return;

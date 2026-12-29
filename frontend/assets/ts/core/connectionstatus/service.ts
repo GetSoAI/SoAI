@@ -9,7 +9,7 @@ import { isFunction, isNumber, isObject, isString } from '@core/typeGuards.ts';
 import { readTimer, requireAuthManager } from '@core/connectionstatus/deps.ts';
 import { STATUS } from '@core/realtime/streammanager/resources/ids.ts';
 import { clearDisconnectTimer, clearRestartTimer, hasActiveConsumers, scheduleDisconnectEvaluation, scheduleStreamRestart, retainConnection, releaseConnection, resetRestartInfoState } from '@core/connectionstatus/actions.ts';
-import { emitConnectionStatus, getStatusSnapshot, notifyRestartSubscribers, rejectWaiters, subscribeConnectionStatus, subscribeRestartUpdates } from '@core/connectionstatus/events.ts';
+import { emitConnectionStatus, getStatusSnapshot, notifyRestartSubscribers, rejectWaiters, subscribeConnectionStatus } from '@core/connectionstatus/events.ts';
 import { emitConnectionStatusTelemetry } from '@core/connectionstatus/effects.ts';
 import { DEFAULT_INITIAL_SNAPSHOT_TIMEOUT_MS, DISCONNECT_EVAL_DELAY_MS, MODULE_NAME, REASON_MAIN, SRC } from '@core/connectionstatus/constants.ts';
 import { ensureConnectionStatusStream, stopConnectionStatusStream } from '@core/connectionstatus/adapters.ts';
@@ -20,12 +20,13 @@ import { emitConnectionStatusServiceError, publishStatusMetricState, readConnect
 import { createConnectionStatusServiceHosts, type ConnectionStatusServiceHosts } from '@core/connectionstatus/serviceHosts.ts';
 import { resetConnectionStatusSession } from '@core/connectionstatus/sessionReset.ts';
 import { createConnectionStatusState, type ConnectionStatusState } from '@core/connectionstatus/state.ts';
-import type { HoldOptions, InitialSnapshotOptions, MaintenanceState, SubscribeConnectionOptions, SubscribeRestartOptions } from '@core/connectionstatus/contracts.ts';
-import type { RestartSubscriber, StatusSnapshot, StatusSubscriber } from '@core/connectionstatus/types.ts';
+import type { HoldOptions, InitialSnapshotOptions, MaintenanceState, SubscribeConnectionOptions } from '@core/connectionstatus/contracts.ts';
+import type { StatusSnapshot, StatusSubscriber } from '@core/connectionstatus/types.ts';
 import { clearDeferredSessionActivation } from '@core/auth/sessionActivation.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { isLifecycleCancellationError } from '@core/errors/lifecycleCancellation.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
+import { hasWebuiAction } from '@core/access/webuiPermissions.ts';
 const log: ModuleLogger = createModuleLogger(MODULE_NAME, { defaultLevel: 'debug' });
 class ConnectionStatus extends LifecycleModel {
     #state: ConnectionStatusState;
@@ -157,9 +158,11 @@ class ConnectionStatus extends LifecycleModel {
         return getStatusSnapshot(this.#state);
     }
     async getInitialSnapshot(options: InitialSnapshotOptions = {}): Promise<StatusSnapshot | null> {
+        if (!requireAuthManager().isAuthenticated) return null;
         const timeout = isNumber(options.timeout) && Number.isFinite(options.timeout) ? options.timeout : DEFAULT_INITIAL_SNAPSHOT_TIMEOUT_MS;
         return waitForInitialConnectionSnapshot({
             timeout,
+            checkAccess: (signal) => hasWebuiAction('SYSTEM_STATUS_READ', { signal }),
             hasCurrentStatus: () => this.#state.currentStatus !== null,
             getSnapshot: () => this.getSnapshot(),
             isAuthenticated: () => requireAuthManager().isAuthenticated,
@@ -167,12 +170,13 @@ class ConnectionStatus extends LifecycleModel {
             clearTimer: (timerId) => this.lifecycleResources.clearTimer(timerId),
             addWaiter: (waiter) => {
                 this.#state.waiters.push(waiter);
+                return () => {
+                    const index = this.#state.waiters.indexOf(waiter);
+                    if (index >= 0) this.#state.waiters.splice(index, 1);
+                };
             },
             ensureStream: () => this.ensureStream()
         });
-    }
-    subscribeRestart(callback: RestartSubscriber, options: SubscribeRestartOptions = {}): () => void {
-        return subscribeRestartUpdates(this.#state, callback, options, { publishStatusMetric: (stage, extra) => publishStatusMetricState(this.#state, stage, extra || {}) });
     }
     retainConnection(label: string = 'anonymous', options: HoldOptions = {}): symbol {
         const safeLabel = isString(label) && label.trim() ? label.trim() : 'anonymous';
@@ -251,9 +255,7 @@ class ConnectionStatus extends LifecycleModel {
             this.#state.maintenanceUnsubscribe();
             this.#state.maintenanceUnsubscribe = null;
         }
-        this.releaseAllConnectionHolds('destroy');
-        this.clearDisconnectTimer();
-        this.clearRestartTimer();
+        this.reset();
         await super.onDestroy();
     }
 }

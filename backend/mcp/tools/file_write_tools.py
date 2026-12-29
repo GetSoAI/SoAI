@@ -13,6 +13,7 @@ from mcp.tools.argument_scalars import parse_int
 from mcp.tools.error import MCPToolError, get_arg
 from mcp.tools.file_guard import record_file_written, require_fresh_read
 from mcp.tools.file_replace_operation import execute_replace_in_file_io
+from mcp.tools.file_write_common import require_mutable_workspace_file
 from mcp.tools.file_write_operation import execute_write_file_io
 from mcp.tools.files_access import resolve_existing_file, resolve_workspace_path
 
@@ -41,6 +42,7 @@ async def tool_write_file(utility_tools: MCPUtilityToolsProtocol, arguments: JSO
     overwrite = parse_bool_flag_with_default(arguments.get("overwrite"), default=False)
     dry_run = parse_bool_flag_with_default(arguments.get("dry_run"), default=False)
     resolved_path = resolve_workspace_path(utility_tools, file_path, description="file_path")
+    require_mutable_workspace_file(utility_tools, resolved_path)
     owner_key = utility_tools.runtime_sessions.current_owner_key()
     files_state = utility_tools.runtime_sessions.get_or_create_workspace_state(owner_key)
     expected_signature: FileSignature | None = None
@@ -54,16 +56,17 @@ async def tool_write_file(utility_tools: MCPUtilityToolsProtocol, arguments: JSO
         if stamp is not None:
             expected_signature = stamp.signature
 
-    existed_before, changed, committed, code_diffs = await asyncio.to_thread(
-        execute_write_file_io,
-        resolved_path,
-        file_path.strip(),
-        content,
-        overwrite,
-        dry_run,
-        expected_signature,
-        utility_tools.storage_manager,
-    )
+    async with utility_tools.mutation_locks.lock(resolved_path):
+        existed_before, changed, committed, code_diffs = await asyncio.to_thread(
+            execute_write_file_io,
+            resolved_path,
+            file_path.strip(),
+            content,
+            overwrite,
+            dry_run,
+            expected_signature,
+            utility_tools.storage_manager,
+        )
     if committed and os.path.isfile(resolved_path):
         record_file_written(files_state, resolved_path)
     byte_count = len(content.encode("utf-8", errors="replace"))
@@ -118,6 +121,7 @@ async def tool_replace_in_file(
         expected = expected_parsed
 
     resolved_path = resolve_existing_file(utility_tools, file_path, description="file_path")
+    require_mutable_workspace_file(utility_tools, resolved_path)
     owner_key = utility_tools.runtime_sessions.current_owner_key()
     files_state = utility_tools.runtime_sessions.get_or_create_workspace_state(owner_key)
     expected_signature: FileSignature | None = None
@@ -130,19 +134,20 @@ async def tool_replace_in_file(
     if stamp is not None:
         expected_signature = stamp.signature
 
-    replacements, changed, committed, code_diffs = await asyncio.to_thread(
-        execute_replace_in_file_io,
-        resolved_path,
-        file_path.strip(),
-        find_text,
-        replace_text,
-        replace_all,
-        allow_noop,
-        dry_run,
-        expected,
-        expected_signature,
-        utility_tools.storage_manager,
-    )
+    async with utility_tools.mutation_locks.lock(resolved_path):
+        replacements, changed, committed, code_diffs = await asyncio.to_thread(
+            execute_replace_in_file_io,
+            resolved_path,
+            file_path.strip(),
+            find_text,
+            replace_text,
+            replace_all,
+            allow_noop,
+            dry_run,
+            expected,
+            expected_signature,
+            utility_tools.storage_manager,
+        )
     if committed and os.path.isfile(resolved_path):
         record_file_written(files_state, resolved_path)
     return {

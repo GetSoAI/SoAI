@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { toTrustedUiHtml } from '@core/security/public.ts';
-import { checkerboardService } from '@core/dom/dom.ts';
+import { checkerboardService, dom } from '@core/dom/dom.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { toTrimmedLower } from '@core/normalize.ts';
 import { uiAttr, uiHtml } from '@core/security/uiHtml.ts';
 import { renderSearchFieldActions } from '@core/ui/searchField.ts';
 import { createPluginGpuBindingConfigValue, PLUGIN_GPU_ALL_ID, PLUGIN_GPU_BINDING_KEY, type PluginGpuBindingEntry, type PluginGpuBindingSelectorState } from '@features/plugins/modals/config/gpuBindingTypes.ts';
 import type { ConfigManagerHost, ConfigurationManager, SecurityService } from '@features/plugins/modals/config/types.ts';
+
+type GpuBindingHost = Pick<ConfigManagerHost, 'on' | 'requireHTMLElement' | 'updateText'>;
 
 interface PluginGpuBindingSelectorTargets {
     root: HTMLElement;
@@ -20,37 +22,23 @@ interface PluginGpuBindingSelectorTargets {
 }
 
 interface BindPluginGpuBindingSelectorListenersOptions {
-    host: ConfigManagerHost;
+    host: GpuBindingHost;
     form: HTMLElement;
-    security: SecurityService;
     state: PluginGpuBindingSelectorState | null;
-    manager: ConfigurationManager;
+    manager: Pick<ConfigurationManager, 'updateValue'>;
     onValueChanged: (key: string) => void;
 }
 
-const PLUGIN_GPU_QUERY_ATTR = 'data-plugin-gpu-query';
-const PLUGIN_GPU_CARD_SELECTOR = '.plugin-gpu-binding-card';
+const PLUGIN_GPU_CARD_SELECTOR = '.plugin-gpu-binding-card:not([hidden])';
 
 const selectedIdSet = (selectedIds: readonly string[]): Set<string> => new Set(selectedIds.length > 0 ? selectedIds : [PLUGIN_GPU_ALL_ID]);
 
-const hasSpecificPluginGpuSelection = (selectedIds: Set<string>): boolean => Array.from(selectedIds).some((id) => id !== PLUGIN_GPU_ALL_ID);
-
 const renderPluginGpuBindingCard = (entry: PluginGpuBindingEntry, selectedIds: Set<string>, security: SecurityService): string => {
-    const isSelected = selectedIds.has(entry.id);
-    const isAllUnavailable = entry.id === PLUGIN_GPU_ALL_ID && hasSpecificPluginGpuSelection(selectedIds);
+    const isSelected = selectedIds.has(PLUGIN_GPU_ALL_ID) || selectedIds.has(entry.id);
     const selectedClass = isSelected ? ' is-selected' : '';
-    const unavailableClass = isAllUnavailable ? ' is-unavailable' : '';
     const labelAttr = security.escapeAttribute(entry.label);
     const keyAttr = security.escapeAttribute(PLUGIN_GPU_BINDING_KEY);
-    return `<button type="button" class="search-item search-item--card plugin-gpu-binding-card setting-change-surface${selectedClass}${unavailableClass}" data-config-key="${keyAttr}" data-plugin-gpu-id="${security.escapeAttribute(entry.id)}" aria-label="${labelAttr}" data-tooltip="${labelAttr}" aria-pressed="${isSelected ? 'true' : 'false'}" aria-disabled="${isAllUnavailable ? 'true' : 'false'}"><span class="search-item-content"><div class="search-item-header"><span class="search-item-title"><span class="search-item-model">${security.escapeHtml(entry.label)}</span></span><span class="search-item-badge plugin-gpu-binding-badge plugin-gpu-binding-badge--${entry.badgeTone}">${security.escapeHtml(entry.badge)}</span></div><div class="search-item-description">${security.escapeHtml(entry.description)}</div><div class="u-text-muted plugin-gpu-binding-detail">${security.escapeHtml(entry.detail)}</div></span></button>`;
-};
-
-const renderPluginGpuBindingCards = (entries: readonly PluginGpuBindingEntry[], selectedIds: Set<string>, query: string, security: SecurityService): string => {
-    const normalizedQuery = toTrimmedLower(query);
-    return entries
-        .filter((entry) => entry.id === PLUGIN_GPU_ALL_ID || selectedIds.has(entry.id) || normalizedQuery.length === 0 || entry.haystack.includes(normalizedQuery))
-        .map((entry) => renderPluginGpuBindingCard(entry, selectedIds, security))
-        .join('');
+    return `<button type="button" class="search-item search-item--card plugin-gpu-binding-card setting-change-surface${selectedClass}" data-config-key="${keyAttr}" data-plugin-gpu-id="${security.escapeAttribute(entry.id)}" aria-label="${labelAttr}" data-tooltip="${labelAttr}" aria-pressed="${isSelected ? 'true' : 'false'}"><span class="search-item-content"><div class="search-item-header"><span class="search-item-title"><span class="search-item-model">${security.escapeHtml(entry.label)}</span></span><span class="search-item-badge plugin-gpu-binding-badge plugin-gpu-binding-badge--${entry.badgeTone}">${security.escapeHtml(entry.badge)}</span></div><div class="search-item-description">${security.escapeHtml(entry.description)}</div><div class="u-text-tertiary plugin-gpu-binding-detail">${security.escapeHtml(entry.detail)}</div></span></button>`;
 };
 
 const renderPluginGpuBindingStoreOptions = (state: PluginGpuBindingSelectorState, security: SecurityService): string => {
@@ -94,13 +82,13 @@ const renderPluginGpuBindingSelector = (state: PluginGpuBindingSelectorState | n
                 </div>
             </div>
             <div class="form-help plugin-gpu-binding-help">${i18n.t('plugins.modal.config.gpuBindingHelp')}</div>
-            <div class="plugin-gpu-binding-results">${toTrustedUiHtml(renderPluginGpuBindingCards(state.entries, selectedIds, '', security))}</div>
+            <div class="plugin-gpu-binding-results ui-modal-grid" data-presence-suspended>${toTrustedUiHtml(state.entries.map((entry) => renderPluginGpuBindingCard(entry, selectedIds, security)).join(''))}</div>
             <select class="plugin-gpu-binding-store" multiple hidden aria-hidden="true">${toTrustedUiHtml(renderPluginGpuBindingStoreOptions(state, security))}</select>
         </section>
     `.html;
 };
 
-const requireTypedTarget = <T extends HTMLElement>(host: ConfigManagerHost, selector: string, context: Element, predicate: (element: HTMLElement) => element is T): T => {
+const requireTypedTarget = <T extends HTMLElement>(host: GpuBindingHost, selector: string, context: Element, predicate: (element: HTMLElement) => element is T): T => {
     const element = host.requireHTMLElement(selector, context);
     if (!predicate(element)) {
         throw new TypeError(`Plugin GPU binding selector target ${selector} has unexpected element type`);
@@ -113,7 +101,7 @@ const isButton = (element: HTMLElement): element is HTMLButtonElement => element
 const isDiv = (element: HTMLElement): element is HTMLDivElement => element instanceof HTMLDivElement;
 const isSelect = (element: HTMLElement): element is HTMLSelectElement => element instanceof HTMLSelectElement;
 
-const resolvePluginGpuBindingTargets = (host: ConfigManagerHost, form: HTMLElement): PluginGpuBindingSelectorTargets => {
+const resolvePluginGpuBindingTargets = (host: GpuBindingHost, form: HTMLElement): PluginGpuBindingSelectorTargets => {
     const root = host.requireHTMLElement('[data-plugin-gpu-binding-selector]', form);
     return {
         root,
@@ -155,16 +143,32 @@ const bindPluginGpuBindingSelectorListeners = (options: BindPluginGpuBindingSele
     targets.root.dataset['pluginGpuBindingBound'] = 'true';
     checkerboardService.applyCheckerboard(targets.results, PLUGIN_GPU_CARD_SELECTOR);
     const entries = options.state.entries;
-    const render = (): void => {
-        ensurePluginGpuDefaultSelection(targets.store);
+    const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
+    const cards = dom.resolveAll(PLUGIN_GPU_CARD_SELECTOR, targets.results).map((card) => {
+        if (!(card instanceof HTMLButtonElement)) throw new TypeError('Expected GPU binding button');
+        const entry = entriesById.get(card.dataset['pluginGpuId'] ?? '');
+        if (!entry) throw new Error('Plugin GPU binding card has no matching entry');
+        return { card, entry };
+    });
+    const refreshCards = (): void => {
         const selectedIds = readSelectedPluginGpuIds(targets.store);
-        const cardsMarkup = toTrustedUiHtml(renderPluginGpuBindingCards(entries, selectedIds, targets.root.getAttribute(PLUGIN_GPU_QUERY_ATTR) ?? '', options.security));
-        options.host.updateText(targets.memoryCounter, formatPluginGpuBindingMemory(entries, selectedIds));
-        options.host.updateHTML(targets.results, cardsMarkup);
-        checkerboardService.applyCheckerboard(targets.results, PLUGIN_GPU_CARD_SELECTOR);
+        const query = toTrimmedLower(targets.searchInput.value);
+        let visibilityChanged = false;
+        for (const { card, entry } of cards) {
+            const selected = selectedIds.has(PLUGIN_GPU_ALL_ID) || selectedIds.has(entry.id);
+            card.classList.toggle('is-selected', selected);
+            if (card.getAttribute('aria-pressed') !== String(selected)) card.setAttribute('aria-pressed', String(selected));
+            const hidden = entry.id !== PLUGIN_GPU_ALL_ID && !selectedIds.has(entry.id) && !entry.haystack.includes(query);
+            if (card.hidden !== hidden) {
+                card.hidden = hidden;
+                visibilityChanged = true;
+            }
+        }
+        if (visibilityChanged) checkerboardService.updateCheckerboard(targets.results, PLUGIN_GPU_CARD_SELECTOR);
     };
     const commitSelection = (): void => {
         const selectedIds = readSelectedPluginGpuIds(targets.store);
+        options.host.updateText(targets.memoryCounter, formatPluginGpuBindingMemory(entries, selectedIds));
         options.manager.updateValue(PLUGIN_GPU_BINDING_KEY, createPluginGpuBindingConfigValue(selectedIds));
         options.onValueChanged(PLUGIN_GPU_BINDING_KEY);
     };
@@ -177,26 +181,24 @@ const bindPluginGpuBindingSelectorListeners = (options: BindPluginGpuBindingSele
         if (!id) {
             throw new Error('Plugin GPU binding card requires data-plugin-gpu-id');
         }
-        if (card.getAttribute('aria-disabled') === 'true') {
-            return;
-        }
+        const wasAll = readSelectedPluginGpuIds(targets.store).has(PLUGIN_GPU_ALL_ID);
+        if (wasAll && id === PLUGIN_GPU_ALL_ID) return;
         for (const option of Array.from(targets.store.options)) {
             if (id === PLUGIN_GPU_ALL_ID) {
                 option.selected = option.value === PLUGIN_GPU_ALL_ID;
             } else if (option.value === PLUGIN_GPU_ALL_ID) {
                 option.selected = false;
+            } else if (wasAll) {
+                option.selected = option.value !== id;
             } else if (option.value === id) {
                 option.selected = !option.selected;
             }
         }
-        render();
+        ensurePluginGpuDefaultSelection(targets.store);
+        refreshCards();
         commitSelection();
     };
-    const applySearch = (): void => {
-        targets.root.setAttribute(PLUGIN_GPU_QUERY_ATTR, targets.searchInput.value);
-        render();
-    };
-    return [options.host.on(targets.results, 'click', handleCardClick), options.host.on(targets.searchInput, 'input', applySearch), options.host.on(targets.searchButton, 'click', applySearch), () => checkerboardService.disconnect(checkerboardService.getContainerId(targets.results))];
+    return [options.host.on(targets.results, 'click', handleCardClick), options.host.on(targets.searchInput, 'input', refreshCards), options.host.on(targets.searchButton, 'click', refreshCards), () => checkerboardService.disconnect(checkerboardService.getContainerId(targets.results))];
 };
 
 export { bindPluginGpuBindingSelectorListeners, renderPluginGpuBindingSelector };

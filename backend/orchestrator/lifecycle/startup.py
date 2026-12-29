@@ -89,6 +89,8 @@ class OrchestratorLifecycleStartup:
             ),
         )
         self.get_virtual_model_map = deps.state.get_virtual_model_map
+        self.get_virtual_model_revision = deps.state.get_virtual_model_revision
+        self.is_current_virtual_model_member = deps.state.is_current_virtual_model_member
 
     def bind_runtime_mutations(
         self,

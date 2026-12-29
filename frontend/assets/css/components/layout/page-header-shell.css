@@ -2,24 +2,33 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    .page-header-icon {
-        border: var(--border-width-1) solid var(--glass-border-strong);
+    @property --page-header-scrollbar {
+        syntax: '<length>';
+        inherits: true;
+        initial-value: 0;
     }
 
-    .page-header-icon svg {
-        width: var(--control-icon-size-lg);
-        height: var(--control-icon-size-lg);
-        color: var(--text-primary);
+    @property --page-header-fold-offset {
+        syntax: '<length-percentage>';
+        inherits: false;
+        initial-value: 0;
     }
 
     .page-header-panel {
-        --page-header-fold-offset: 0;
+        --presence-exit-duration: var(--duration-100);
+        --presence-morph-duration: var(--duration-240);
+        --presence-enter-ease: var(--ease-emphasized);
+        --page-header-anchor-offset: 0;
+        --page-header-content-gap: var(--layout-container-padding);
+        --page-header-padding-block-end: var(--space-6);
+        flex-shrink: 0;
         z-index: var(--z-sticky);
-        margin: 0 calc(-1 * var(--layout-container-padding)) var(--layout-container-padding);
+        margin: 0 calc(-1 * var(--layout-container-padding)) calc(var(--page-header-content-gap) + var(--page-header-anchor-offset));
         margin-top: calc(-1 * var(--layout-section-padding));
-        padding: var(--layout-container-padding);
-        padding-bottom: var(--space-6);
+        padding-block: var(--layout-container-padding) var(--page-header-padding-block-end);
+        padding-inline: var(--layout-header-action-inset);
         background: var(--glass-surface-darker);
+        background-image: var(--surface-raised-background);
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
         box-shadow: var(--glass-shadow-base);
@@ -31,19 +40,26 @@
         overflow: visible;
         user-select: none;
     }
-    .page-header-panel > * {
+
+    .page-header-panel > :not(.header-hit-area) {
         position: relative;
         z-index: var(--z-raised);
     }
 
     .page-header-panel.is-floating {
+        --page-header-fold-overflow: calc(-100 * max(var(--ui-viewport-width-unit), var(--ui-viewport-height-unit)));
+        --page-header-fold-clip: inset(calc(-1 * var(--page-header-fold-offset)) var(--page-header-fold-overflow) var(--page-header-fold-overflow));
         position: sticky;
         top: var(--page-header-top);
         translate: 0 var(--page-header-fold-offset);
-        transition: translate var(--header-fold-duration) var(--header-fold-easing);
+        clip-path: var(--page-header-fold-clip);
+        transition: --page-header-fold-offset var(--header-fold-duration) var(--header-fold-easing);
+    }
+    .page-pane[data-pane-chrome='true'] :where(.page-header-panel.is-floating) {
+        top: calc(-1 * var(--layout-section-padding));
     }
     .page-header-panel.is-static {
-        position: static;
+        position: relative;
         top: auto;
         transition: none;
     }
@@ -62,6 +78,24 @@
         transition: none;
     }
 
+    @container ui-viewport (width > 1024px) {
+        .page-header-panel.is-floating {
+            --page-header-anchor-offset: var(--layout-top-offset);
+            margin-top: 0;
+            top: var(--page-header-anchor-offset);
+        }
+    }
+
+    @container ui-viewport (width < 640px) {
+        .app-container .page-scrollable > .page-header-panel {
+            --page-header-scrollbar: var(--ui-scrollbar-inline-size);
+        }
+
+        .app-container .page-header-panel > .page-header:has(> .page-actions--dropdown) {
+            margin-inline-end: calc(var(--layout-header-buttons-end) - var(--layout-header-action-inset) - var(--page-header-scrollbar));
+        }
+    }
+
     .page-header {
         display: flex;
         justify-content: space-between;
@@ -69,5 +103,9 @@
         position: relative;
         margin-bottom: var(--space-8);
         gap: var(--space-8);
+    }
+
+    .page-header-panel > .page-header:last-child {
+        margin-bottom: 0;
     }
 }

@@ -4,6 +4,7 @@
 import { i18n } from '@core/i18n/index.ts';
 import { toTrimmedLower } from '@core/normalize.ts';
 import { securityApi } from '@core/security/public.ts';
+import type { ModalHeroIconName } from '@core/ui/icons/heroIcons.ts';
 import { resolveVariantIcon, VARIANT_CLASS_MAP } from '@core/ui/modals/dialogs/constants.ts';
 import { copyTextToClipboard, resolveClipboardService } from '@core/ui/modals/dialogs/clipboardCopy.ts';
 import type { ConfirmationActionButtons, ConfirmationFlowApi } from '@core/ui/modals/dialogs/confirmationFlow.ts';
@@ -17,12 +18,12 @@ interface CopyTextModalApi {
 
 const createCopyTextModal = (dependencies: { confirmationFlow: ConfirmationFlowApi }): CopyTextModalApi => {
     const showCopyTextModal = async (options: CopyTextModalOptions): Promise<boolean> => {
-        const config = {
+        const config: CopyTextModalOptions & { icon: ModalHeroIconName | false } = {
             confirmText: i18n.t('common.close'),
             copyText: i18n.t('common.copy'),
             copyVariant: 'ui-variant-primary',
             variant: 'info',
-            icon: 'copy-modal',
+            icon: 'modal-copy',
             ...options
         };
 

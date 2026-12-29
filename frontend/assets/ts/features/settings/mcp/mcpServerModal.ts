@@ -20,6 +20,7 @@ import { syncMcpFormDefaultsToCurrent } from '@features/settings/mcp/mcpFormDefa
 import { hasMcpServerFormPendingChanges, isMcpServerFormPendingChangesValid } from '@features/settings/mcp/mcpServerFormPendingController.ts';
 import type { McpServerFormHost } from '@features/settings/mcp/mcpServerFormSnapshot.ts';
 import { clearMcpServerModalSummary, setMcpServerModalFormValues, setMcpServerModalSummary, syncMcpServerModalFormState, type McpServerModalMode } from '@features/settings/mcp/mcpServerModalUiController.ts';
+import { resolveServerSaveFailureMessage } from '@features/settings/mcp/mcpServerModalSaveController.ts';
 import type { McpServersHost } from '@features/settings/mcp/types.ts';
 import { createMcpServerModalElement } from '@features/settings/mcp/view.ts';
 
@@ -162,6 +163,7 @@ const openMcpServerModal = async (host: McpServersHost, options: McpServerModalO
     );
 
     const performSave = async (): Promise<void> => {
+        const savingMode = mode;
         const result = await performMcpServerModalSave(
             {
                 host,
@@ -186,6 +188,7 @@ const openMcpServerModal = async (host: McpServersHost, options: McpServerModalO
         syncEditSession(result.finalMode, result.persistedServer);
         syncPendingState();
         if (result.shouldClose) {
+            host.execution.feedback.show(savingMode === 'create' ? i18n.t('settings.mcp.notifications.serverCreateSuccess') : i18n.t('settings.mcp.notifications.serverUpdateSuccess'), 'success');
             closeModal();
         }
     };
@@ -205,7 +208,7 @@ const openMcpServerModal = async (host: McpServersHost, options: McpServerModalO
             }
             const runtimeError = ensureError(error);
             errorHandler.warn('SettingsPage', 'MCP server modal save failed', runtimeError);
-            const message = i18n.t('settings.mcp.notifications.serverSaveFailed');
+            const message = resolveServerSaveFailureMessage(runtimeError, false);
             host.execution.feedback.show(message, 'error');
             setMcpServerModalSummary(elements.summary, message);
         }

@@ -10,6 +10,8 @@ from core.files.protocols import FileParserProtocol
 if TYPE_CHECKING:
     import asyncio
 
+    import httpx2
+
     from core.attachments.protocols_database import (
         DatabaseConversationKnowledgeAttachmentsProtocol,
     )
@@ -51,6 +53,7 @@ class MCPWorkerProtocol(Protocol):
     database_knowledge_prompt_state: DatabaseKnowledgePromptStateProtocol
     event_bus: EventBusProtocol
     mcp_search: MCPSearchProtocol
+    http_client: httpx2.AsyncClient
     shutdown_event: asyncio.Event
     storage: MCPStorageProtocol
     storage_manager: StorageManagerProtocol

@@ -3,15 +3,10 @@
 
 from __future__ import annotations
 
-from asyncio import CancelledError
 from typing import TYPE_CHECKING
 
-from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
+from core.concurrency.cancellation_cleanup import cancellation_cleanup
 from core.errors.exceptions import ValidationError
-from core.errors.unexpected_exceptions import (
-    HANDLED_RUNTIME_EXCEPTIONS,
-    UNEXPECTED_RUNTIME_EXCEPTIONS,
-)
 from core.runtime.request_context_cloning import clone_request_context
 from features.api.runtime.chat_execution.contracts import (
     PreparedChatExecutionFailure,
@@ -89,111 +84,47 @@ async def prepare_websocket_chat_execution_start(
     prepared_request_json = prepared_tools.request_json
     prepared_agent_request = prepared_tools.prepared_agent_request
     effective_request_json = (
-        prepared_agent_request.final_payload
+        prepared_agent_request.provider_payload
         if prepared_agent_request is not None
         else prepared_request_json
     )
+    claim_transferred = False
     try:
-        model_resolution = resolve_effective_inference_model_resolution(
-            request_json=effective_request_json,
-            request_context=request_context,
-            prepared_agent_request=prepared_agent_request,
-            apply_to_request_json=True,
-        )
-        effective_model_id = require_effective_inference_model_id(
-            resolution=model_resolution,
-            error_message="Chat stream start requires a resolved model.",
-        )
-    except ValidationError as exception:
-        await uncancel_then_cleanup(
-            release_knowledge_prompt_claim_noncritical(
-                api_dependencies=api_context.dependencies,
-                claim=prepared_tools.knowledge_prompt_claim,
-                logger=logger,
-                trace_id=trace_id,
-            ),
-        )
-        return PreparedChatExecutionFailure(
-            error_code="invalid_request_error",
-            error_message=str(exception),
-        )
-    except CancelledError:
-        await uncancel_then_cleanup(
-            release_knowledge_prompt_claim_noncritical(
-                api_dependencies=api_context.dependencies,
-                claim=prepared_tools.knowledge_prompt_claim,
-                logger=logger,
-                trace_id=trace_id,
-            ),
-        )
-        raise
-    except HANDLED_RUNTIME_EXCEPTIONS:
-        await uncancel_then_cleanup(
-            release_knowledge_prompt_claim_noncritical(
-                api_dependencies=api_context.dependencies,
-                claim=prepared_tools.knowledge_prompt_claim,
-                logger=logger,
-                trace_id=trace_id,
-            ),
-        )
-        raise
-    except UNEXPECTED_RUNTIME_EXCEPTIONS:
-        await uncancel_then_cleanup(
-            release_knowledge_prompt_claim_noncritical(
-                api_dependencies=api_context.dependencies,
-                claim=prepared_tools.knowledge_prompt_claim,
-                logger=logger,
-                trace_id=trace_id,
-            ),
-        )
-        raise
-    try:
+        try:
+            model_resolution = resolve_effective_inference_model_resolution(
+                request_json=effective_request_json,
+                request_context=request_context,
+                prepared_agent_request=prepared_agent_request,
+                apply_to_request_json=True,
+            )
+            effective_model_id = require_effective_inference_model_id(
+                resolution=model_resolution,
+                error_message="Chat stream start requires a resolved model.",
+            )
+        except ValidationError as exception:
+            return PreparedChatExecutionFailure(
+                error_code="invalid_request_error",
+                error_message=str(exception),
+            )
         quota_key_id, quota_token_reservation, quota_error = await _reserve_user_quota(
             api_context=api_context,
             user_id=user_id,
             request_json=model_resolution.request_json,
             logger=logger,
         )
-    except CancelledError:
-        await uncancel_then_cleanup(
-            release_knowledge_prompt_claim_noncritical(
-                api_dependencies=api_context.dependencies,
-                claim=prepared_tools.knowledge_prompt_claim,
-                logger=logger,
-                trace_id=trace_id,
-            ),
-        )
-        raise
-    except HANDLED_RUNTIME_EXCEPTIONS:
-        await uncancel_then_cleanup(
-            release_knowledge_prompt_claim_noncritical(
-                api_dependencies=api_context.dependencies,
-                claim=prepared_tools.knowledge_prompt_claim,
-                logger=logger,
-                trace_id=trace_id,
-            ),
-        )
-        raise
-    except UNEXPECTED_RUNTIME_EXCEPTIONS:
-        await uncancel_then_cleanup(
-            release_knowledge_prompt_claim_noncritical(
-                api_dependencies=api_context.dependencies,
-                claim=prepared_tools.knowledge_prompt_claim,
-                logger=logger,
-                trace_id=trace_id,
-            ),
-        )
-        raise
-    if quota_error is not None:
-        await uncancel_then_cleanup(
-            release_knowledge_prompt_claim_noncritical(
-                api_dependencies=api_context.dependencies,
-                claim=prepared_tools.knowledge_prompt_claim,
-                logger=logger,
-                trace_id=trace_id,
-            ),
-        )
-        return quota_error
+        if quota_error is not None:
+            return quota_error
+        claim_transferred = True
+    finally:
+        if not claim_transferred:
+            await cancellation_cleanup(
+                release_knowledge_prompt_claim_noncritical(
+                    api_dependencies=api_context.dependencies,
+                    claim=prepared_tools.knowledge_prompt_claim,
+                    logger=logger,
+                    trace_id=trace_id,
+                ),
+            )
     return PreparedWebSocketChatExecutionStart(
         request_context=request_context,
         request_json=model_resolution.request_json,

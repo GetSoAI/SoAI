@@ -40,6 +40,18 @@ def decide_tool_call_protocol_action(
     violation: ToolCallProtocolViolation,
     output_publication_mode: AgentOutputPublicationMode,
 ) -> TurnIterationDecision:
+    if violation.received_argument_type == "truncated" and not (
+        config.length_finish_reason_retries_enabled
+    ):
+        return build_terminal_invalid_tool_call_json_contract_decision(
+            state=state,
+            error_message=(
+                "The model reached its output limit while writing a tool call. The incomplete "
+                "call was not executed."
+            ),
+            error_type=MODEL_OUTPUT_CONTRACT_ERROR_CODE,
+            next_output_publication_mode=output_publication_mode,
+        )
     if state.tool_call_protocol_retry_signature == violation.signature:
         current_retry_count = state.tool_call_protocol_retries
     else:

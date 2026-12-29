@@ -8,14 +8,21 @@ import re
 from contextlib import ExitStack
 
 from core.bootstrap.install_locks import lock_dir_has_live_owner
-from core.errors.exceptions import SoAIError, StateError, ValidationError
+from core.bootstrap.runtime_directories import SOAI_STATE_DIR_ENV, resolve_runtime_directory_path
+from core.bootstrap.stage0_environment import resolve_stage0_config_path
+from core.bootstrap.venv_paths import get_venv_path
+from core.errors.exceptions import SecurityError, SoAIError, StateError, ValidationError
 from core.files.temp_files import create_secure_temp_binary_handle
-from core.files.windows_managed_path_handles import open_windows_managed_path_handles
 from core.files.windows_reparse_points import is_windows_reparse_point
 from core.files.windows_reserved_names import WINDOWS_RESERVED_DEVICE_NAMES
+from core.filesystem.local_file_trust import retain_trusted_local_path
 from core.filesystem.open_files import read_regular_file_no_symlink
 from core.filesystem.path_coercion import normalize_filesystem_path
 from core.meta.paths import join_data_abs
+from core.meta.software_upgrade_window import (
+    OLDEST_SOFTWARE_UPGRADE_SOURCE,
+    minimum_source_release,
+)
 from core.runtime.instance_record import read_verified_runtime_instance_record
 from core.runtime.process_identity import SOAI_BACKEND_MAIN_SUBPATH
 
@@ -24,6 +31,7 @@ __all__ = (
     "recognizable_windows_install_target",
     "reject_running_windows_target",
     "validate_windows_install_target",
+    "validate_windows_upgrade_access",
 )
 
 
@@ -97,6 +105,56 @@ def validate_windows_install_target(target_root: str, *, create: bool = True) ->
     _require_writable_directory(target_root)
 
 
+def _stable_release(version: str) -> tuple[int, int, int]:
+    if len(version) > 64 or not re.fullmatch(r"[1-9][0-9]*(?:\.(?:0|[1-9][0-9]*)){2}", version):
+        raise ValidationError("Repair the SoAI version metadata before reusing retained data.")
+    major, minor, patch = version.split(".")
+    return int(major), int(minor), int(patch)
+
+
+def _require_retained_upgrade(target_root: str, target_version: str) -> None:
+    marker = os.path.join(target_root, ".soai-install-root")
+    if os.path.isfile(os.path.join(target_root, "backend", "main.py")) or os.path.isfile(
+        os.path.join(target_root, ".soai_install_manifest.json")
+    ):
+        return
+    if not os.path.lexists(marker):
+        return
+    contents = read_regular_file_no_symlink(marker, max_bytes=128)
+    match = re.fullmatch(rb"SoAI Windows Installer Root\r\nVersion=([0-9.]+)(?:\r\n)?", contents)
+    if match is None:
+        raise ValidationError(
+            "Restore the versioned SoAI installation marker before reusing retained data."
+        )
+    installed = _stable_release(match.group(1).decode("ascii"))
+    candidate = _stable_release(target_version)
+    if candidate < installed:
+        raise ValidationError("This release is older than the retained SoAI installation.")
+    if installed < _stable_release(minimum_source_release(*candidate)):
+        bridge = (
+            OLDEST_SOFTWARE_UPGRADE_SOURCE
+            if installed < _stable_release(OLDEST_SOFTWARE_UPGRADE_SOURCE)
+            else f"{installed[0] + 1}.0.0"
+        )
+        raise ValidationError(f"Install SoAI {bridge} first, then retry. Keep the retained data.")
+
+
+def validate_windows_upgrade_access(target_root: str, *, target_version: str) -> None:
+    _require_retained_upgrade(normalize_filesystem_path(target_root), target_version)
+    state_path = resolve_runtime_directory_path(
+        target_root, SOAI_STATE_DIR_ENV, join_data_abs(target_root, "state")
+    )
+    with ExitStack() as resources:
+        try:
+            retain_trusted_local_path(resolve_stage0_config_path(target_root), resources)
+            retain_trusted_local_path(get_venv_path(target_root), resources)
+            retain_trusted_local_path(state_path, resources)
+        except SecurityError as exception:
+            raise SecurityError(
+                "The ZIP installer cannot trust the existing configuration or runtime. Check permissions and run the verified SoAI Windows Setup for the same folder."
+            ) from exception
+
+
 def recognizable_windows_install_target(target_root: str) -> bool:
     target_root = normalize_filesystem_path(target_root)
     if not os.path.exists(target_root):
@@ -148,14 +206,11 @@ def reject_running_windows_target(target_root: str, *, expected_edition: str) ->
 
 def _target_pid_is_running(target_root: str, expected_edition: str) -> bool:
     pid_path = os.path.join(_target_temp_dir(target_root), "soai.pid")
-    try:
-        record = read_verified_runtime_instance_record(
-            pid_path,
-            base_dir=target_root,
-            expected_edition=expected_edition,
-        )
-    except (OSError, SoAIError):
-        record = None
+    record = read_verified_runtime_instance_record(
+        pid_path,
+        base_dir=target_root,
+        expected_edition=expected_edition,
+    )
     return record is not None
 
 
@@ -252,32 +307,3 @@ def validate_windows_launcher_configuration(source_root: str, target_root: str) 
     raise ValidationError(
         "A custom launcher configuration conflicts with this installation; existing bytes have been retained."
     )
-
-
-def retain_windows_install_ancestors(directory: str, resources: ExitStack) -> None:
-    if os.name != "nt":
-        return
-    ancestor = os.path.abspath(directory)
-    while not os.path.lexists(normalize_filesystem_path(ancestor)):
-        parent = os.path.dirname(ancestor)
-        if parent == ancestor:
-            raise ValidationError("Install target volume is unavailable.")
-        ancestor = parent
-    volume_root = os.path.splitdrive(ancestor)[0] + os.sep
-    resources.enter_context(
-        open_windows_managed_path_handles(volume_root, ancestor, require_directory=True)
-    )
-
-
-def create_windows_install_directories(directory: str, resources: ExitStack) -> None:
-    if os.name != "nt":
-        return
-    missing: list[str] = []
-    ancestor = os.path.abspath(directory)
-    while not os.path.lexists(normalize_filesystem_path(ancestor)):
-        missing.append(ancestor)
-        ancestor = os.path.dirname(ancestor)
-    retain_windows_install_ancestors(ancestor, resources)
-    for segment_path in reversed(missing):
-        os.mkdir(normalize_filesystem_path(segment_path))
-        retain_windows_install_ancestors(segment_path, resources)

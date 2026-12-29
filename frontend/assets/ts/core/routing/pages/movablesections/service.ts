@@ -1,84 +1,90 @@
 /* SoAI - Shared routing movable sections service [frontend/assets/ts/core/routing/pages/movablesections/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { dom } from '@core/dom/dom.ts';
+import { isPresenceExiting, setPresenceHidden } from '@core/animations/presence/public.ts';
+import { isPresentationOwnerMutationAllowed } from '@core/presentationOwner.ts';
 import type { GridPosition } from '@core/routing/pages/pagetypes/public.ts';
-import type { MovableLayoutChange, MovableDragState, MovableGridMetrics, MovableSectionBlueprint, MovableSectionId, MovableSectionLayoutConfig, MovableSectionLayoutDependencies, MovableSectionLayoutHost, MovableSectionLayoutStorage } from '@core/routing/pages/movablesections/types.ts';
+import type { PresentationOwner } from '@core/routing/router/types.ts';
+import type { MovableDragState, MovableGridMetrics, MovableLongPressHandler, MovableSectionBlueprint, MovableSectionId, MovableSectionLayoutConfig, MovableSectionLayoutDependencies, MovableSectionLayoutHost, MovableSectionLayoutStorage } from '@core/routing/pages/movablesections/types.ts';
 import { cancelMovableSectionDrag, registerMovableSectionDrag } from '@core/routing/pages/movablesections/drag.ts';
-import { applyMovableGridLayout, applyMovableGridMetrics, movableGridMetricsEqual, toggleMovableGridMode } from '@core/routing/pages/movablesections/grid.ts';
-import { compactLayout, filterLayoutBySectionIds, getDisplayLayout, normalizeLayout, toStoredSectionsMap } from '@core/routing/pages/movablesections/normalization.ts';
-import { createInitialMovableGridPresentation, resolveMovableGridMetricsForColumns, resolveMovableGridPresentation, validateMovableGridSettings } from '@core/routing/pages/movablesections/responsive.ts';
+import { finishMovableDropIndicators } from '@core/routing/pages/movablesections/dropIndicator.ts';
+import { MovableEditWiggle } from '@core/routing/pages/movablesections/editMotion.ts';
+import { applyMovableGridLayout, applyMovableGridMetrics, movableGridMetricsEqual, resolveMovableSectionElement, resolveMovableSectionElements, toggleMovableGridMode } from '@core/routing/pages/movablesections/grid.ts';
+import { readMovableHiddenSectionIds, readMovableLayoutDocument, writeMovableHiddenSectionIds, writeMovableLayoutDocument } from '@core/routing/pages/movablesections/layoutDocument.ts';
+import { movableLayoutsEqual, normalizeLayout, resolveDisplayLayout, resolveDraggedLayout } from '@core/routing/pages/movablesections/normalization.ts';
+import { createInitialMovableGridPresentation, isMovableCollapsedColumns, resolveMovableGridMetricsForColumns, resolveMovableGridPresentation, validateMovableGridSettings } from '@core/routing/pages/movablesections/responsive.ts';
 import { createMovableSectionElement, renderMovableSections } from '@core/routing/pages/movablesections/rendering.ts';
 import { disposeMovableSectionBindings, initializeMovableSectionRuntimeBindings, resetMovableSectionRuntimeBindings, type MovableSectionRuntimeBindingTarget } from '@core/routing/pages/movablesections/runtimeBindings.ts';
-import { isObject } from '@core/typeGuards.ts';
-import type { JsonValue } from '@core/types/jsonValues.ts';
+import { presentMovableSectionVisibility, resolveMovableHideButton, settleMovableLayout } from '@core/routing/pages/movablesections/sectionVisibility.ts';
 import type { AutoScroller } from '@core/ui/AutoScroller.ts';
 import type { GridAnimator } from '@core/ui/GridAnimator.ts';
 
+const LAYOUT_EDITING_ATTRIBUTE = 'data-layout-editing';
+
 class MovableSectionLayout<TSectionId extends MovableSectionId> implements MovableSectionRuntimeBindingTarget<TSectionId> {
+    readonly owner: PresentationOwner;
     host: MovableSectionLayoutHost;
     storage: MovableSectionLayoutStorage;
     config: MovableSectionLayoutConfig<TSectionId>;
-    positions: Map<TSectionId, GridPosition>;
-    gridElement: HTMLElement | null;
-    metrics: MovableGridMetrics | null;
-    dragState: MovableDragState<TSectionId> | null;
-    sectionDisposers: Array<() => void>;
-    savedPositions: Map<TSectionId, GridPosition>;
-    changeListener: ((change: MovableLayoutChange) => void) | null;
-    collapsed: boolean;
-    locked: boolean;
-    responsiveDisposers: Array<() => void>;
-    gridAnimator: GridAnimator | null;
-    autoScroller: AutoScroller | null;
-    blueprints: Map<TSectionId, MovableSectionBlueprint>;
-    visibleSectionIds: Set<TSectionId>;
+    positions: Map<TSectionId, GridPosition> = new Map();
+    columnLayouts: Map<number, Map<TSectionId, GridPosition>> = new Map();
+    hidden: Set<TSectionId> = new Set();
+    gridElement: HTMLElement | null = null;
+    metrics: MovableGridMetrics | null = null;
+    dragState: MovableDragState<TSectionId> | null = null;
+    sectionDisposers: Array<() => void> = [];
+    collapsed = false;
+    locked = true;
+    suppressNextClick = false;
+    longPressHandler: MovableLongPressHandler | null = null;
+    longPressCancel: (() => void) | null = null;
+    readonly editMotion = new MovableEditWiggle();
+    responsiveDisposers: Array<() => void> = [];
+    gridAnimator: GridAnimator | null = null;
+    autoScroller: AutoScroller | null = null;
+    blueprints: Map<TSectionId, MovableSectionBlueprint> = new Map();
     currentColumns: number;
+    #hasMeasuredLayout = false;
+    #persistable = true;
+    #storedHiddenIds: readonly string[] = [];
+    #sectionShownListener: ((id: TSectionId, section: HTMLElement) => void) | null = null;
 
-    constructor({ host, storage, config }: MovableSectionLayoutDependencies<TSectionId>) {
+    constructor({ owner, host, storage, config }: MovableSectionLayoutDependencies<TSectionId>) {
         validateMovableGridSettings(config.settings);
+        this.owner = owner;
         this.host = host;
         this.storage = storage;
         this.config = config;
-        this.positions = new Map();
-        this.gridElement = null;
-        this.metrics = null;
-        this.dragState = null;
-        this.sectionDisposers = [];
-        this.savedPositions = new Map();
-        this.changeListener = null;
-        this.collapsed = false;
-        this.locked = false;
-        this.responsiveDisposers = [];
-        this.gridAnimator = null;
-        this.autoScroller = null;
-        this.blueprints = new Map();
-        this.visibleSectionIds = new Set();
         this.currentColumns = config.settings.columns;
     }
 
-    setLocked(locked: boolean): void {
-        this.locked = locked;
-        if (this.locked) {
-            cancelMovableSectionDrag(this);
+    setEditing(editing: boolean): void {
+        this.locked = !editing;
+        if (!editing) cancelMovableSectionDrag(this);
+        const grid = this.gridElement;
+        if (grid) {
+            const sections = resolveMovableSectionElements(grid, this.config.sectionSelector);
+            if (editing) this.editMotion.start(grid, sections);
+            else this.editMotion.stop();
+            grid.toggleAttribute(LAYOUT_EDITING_ATTRIBUTE, editing);
+            for (const section of sections) section.classList.toggle('is-locked', !editing);
         }
-        if (!this.gridElement) return;
-        const sections = dom.resolveAll(this.config.sectionSelector, this.gridElement);
-        Array.from(sections).forEach((section: Element): void => {
-            if (section instanceof HTMLElement) {
-                section.classList.toggle('is-locked', this.locked);
-            }
-        });
+        this.longPressCancel?.();
+        this.syncHideButtons();
+    }
+
+    setLongPressHandler(handler: MovableLongPressHandler | null): void {
+        this.longPressHandler = handler;
+        if (!handler) this.longPressCancel?.();
+    }
+
+    setSectionShownListener(listener: ((id: TSectionId, section: HTMLElement) => void) | null): void {
+        this.#sectionShownListener = listener;
     }
 
     load(blueprints: ReadonlyMap<TSectionId, MovableSectionBlueprint>): void {
         this.blueprints = new Map(blueprints);
-        const stored = this.storage.getLayout();
-        const storedLayout = isObject(stored) ? stored : null;
-        const storedSections = storedLayout ? storedLayout['sections'] : null;
-        const saved = toStoredSectionsMap(storedSections, this.config.isSectionId);
-        this.positions = normalizeLayout(saved, this.blueprints, this.config.settings.columns);
-        this.savedPositions = cloneMovablePositions(this.positions);
+        this.#readStorage();
     }
 
     initialize(): void {
@@ -86,23 +92,17 @@ class MovableSectionLayout<TSectionId extends MovableSectionId> implements Movab
     }
 
     renderSections(): { fragment: DocumentFragment; rendered: Array<{ id: TSectionId; section: HTMLElement }> } {
+        this.longPressCancel?.();
         cancelMovableSectionDrag(this);
         disposeMovableSectionBindings(this);
-        const hiddenElements = new Set<TSectionId>(this.storage.getHiddenSectionIds().filter((value: string): value is TSectionId => this.config.isSectionId(value) && this.blueprints.has(value)));
-        const result = renderMovableSections(this.blueprints, this.positions, hiddenElements, this.config, {
-            createSection: (sectionId: TSectionId, blueprint: MovableSectionBlueprint, position: GridPosition): HTMLElement => this.createSection(sectionId, blueprint, position)
-        });
-        this.visibleSectionIds = new Set(result.rendered.map(({ id }) => id));
-        return result;
-    }
-
-    createSection(id: TSectionId, blueprint: MovableSectionBlueprint, layout: GridPosition): HTMLElement {
-        return createMovableSectionElement(id, blueprint, layout, {
-            config: this.config,
-            createSection: (sectionId: string, options) => this.host.createSection(sectionId, options),
-            registerDrag: (section: HTMLElement, sectionId: TSectionId): void => registerMovableSectionDrag(this, section, sectionId),
-            locked: this.locked,
-            collapsed: this.collapsed
+        return renderMovableSections(this.blueprints, this.positions, this.config, {
+            createSection: (sectionId: TSectionId, blueprint: MovableSectionBlueprint, position: GridPosition): HTMLElement =>
+                createMovableSectionElement(sectionId, blueprint, position, {
+                    config: this.config,
+                    createSection: (id: string, options) => this.host.createSection(id, options),
+                    registerDrag: (section: HTMLElement, id: TSectionId): void => registerMovableSectionDrag(this, section, id),
+                    state: { locked: this.locked, collapsed: this.collapsed, hidden: this.hidden.has(sectionId) }
+                })
         });
     }
 
@@ -118,10 +118,12 @@ class MovableSectionLayout<TSectionId extends MovableSectionId> implements Movab
         if (!presentation) {
             return;
         }
+        const firstMeasurement = !this.#hasMeasuredLayout;
+        this.#hasMeasuredLayout = true;
         const columnsChanged = presentation.metrics.columns !== this.currentColumns;
         const collapsedChanged = presentation.collapsed !== this.collapsed;
         const metricsChanged = !movableGridMetricsEqual(this.metrics, presentation.metrics);
-        if (!columnsChanged && !collapsedChanged && !metricsChanged) {
+        if (!firstMeasurement && !columnsChanged && !collapsedChanged && !metricsChanged) {
             return;
         }
         if (this.dragState) {
@@ -133,8 +135,9 @@ class MovableSectionLayout<TSectionId extends MovableSectionId> implements Movab
             this.toggleGridMode(this.collapsed);
         }
         if (columnsChanged || collapsedChanged) {
+            this.gridAnimator?.clearAllAnimations();
+            finishMovableDropIndicators(this.gridElement);
             this.applyLayout(this.getDisplayLayout(), presentation.metrics);
-            this.notifyLayoutChanged('presentation');
             return;
         }
         this.commitMetrics(presentation.metrics);
@@ -167,9 +170,7 @@ class MovableSectionLayout<TSectionId extends MovableSectionId> implements Movab
     }
 
     getDisplayLayout(): Map<TSectionId, GridPosition> {
-        const requiresVisibleProjection = this.config.settings.responsive.type === 'content-scale' && this.currentColumns !== this.config.settings.columns;
-        const source = requiresVisibleProjection ? filterLayoutBySectionIds(this.positions, this.visibleSectionIds) : this.positions;
-        return getDisplayLayout(source, this.currentColumns, this.collapsed, this.config.settings.columns);
+        return this.#resolveDisplayLayout(this.currentColumns, this.collapsed);
     }
 
     refreshMetrics(): void {
@@ -181,33 +182,83 @@ class MovableSectionLayout<TSectionId extends MovableSectionId> implements Movab
         }
     }
 
-    saveLayout(): void {
-        cancelMovableSectionDrag(this);
-        this.positions = compactLayout(this.positions, this.config.settings.columns);
-        this.applyLayout(this.getDisplayLayout());
-        const sections: Record<string, JsonValue> = {};
-        for (const [id, position] of this.positions.entries()) {
-            sections[id] = { x: position.x, y: position.y, width: position.width, height: position.height };
+    getSectionIds(): TSectionId[] {
+        return Array.from(this.blueprints.keys());
+    }
+
+    isSectionVisible(id: TSectionId): boolean {
+        return this.blueprints.has(id) && !this.hidden.has(id);
+    }
+
+    canHideSection(id: TSectionId): boolean {
+        return this.isSectionVisible(id) && !this.config.fixedSectionIds.has(id) && this.#visibleIds().length > 1;
+    }
+
+    commitDisplayLayout(layout: Map<TSectionId, GridPosition>): void {
+        const changed = !movableLayoutsEqual(layout, this.getDisplayLayout());
+        if (changed && this.currentColumns === this.config.settings.columns && !this.collapsed) {
+            for (const [id, position] of layout.entries()) this.positions.set(id, position);
+        } else if (changed) {
+            this.columnLayouts.set(this.currentColumns, new Map([...(this.columnLayouts.get(this.currentColumns) ?? []), ...layout]));
         }
-        this.storage.saveLayout({ sections });
-        this.savedPositions = cloneMovablePositions(this.positions);
-        this.notifyLayoutChanged();
+        this.applyLayout(this.getDisplayLayout());
+        if (changed) this.#persist({ layout: true, hidden: false });
     }
 
-    hasUnsavedChanges(): boolean {
-        return !movablePositionsEqual(this.positions, this.savedPositions);
+    hideSection(id: TSectionId): boolean {
+        const section = this.#resolveSection(id);
+        if (!section || this.dragState || !this.canHideSection(id)) return false;
+        this.hidden.add(id);
+        this.#persist({ layout: false, hidden: true });
+        presentMovableSectionVisibility(this, section, false);
+        this.syncHideButtons();
+        return true;
     }
 
-    isEditableLayoutMode(): boolean {
-        return this.currentColumns === this.config.settings.columns && !this.collapsed;
+    showSection(id: TSectionId): boolean {
+        const section = this.#resolveSection(id);
+        const remembered = this.positions.get(id);
+        if (!section || !remembered || this.dragState || !this.hidden.has(id)) return false;
+        const settings = this.config.settings;
+        const scopes: Array<[number, boolean, Map<TSectionId, GridPosition>]> = [[settings.columns, false, this.positions], ...Array.from(this.columnLayouts, ([columns, target]): [number, boolean, Map<TSectionId, GridPosition>] => [columns, isMovableCollapsedColumns(settings, columns), target])];
+        for (const [columns, collapsed, target] of scopes) {
+            const display = this.#resolveDisplayLayout(columns, collapsed);
+            for (const [placedId, placed] of resolveDraggedLayout(display, id, target.get(id) ?? remembered, columns).entries()) target.set(placedId, placed);
+        }
+        this.hidden.delete(id);
+        this.#persist({ layout: true, hidden: true });
+        this.#revealSection(id, section);
+        this.syncHideButtons();
+        return true;
     }
 
-    setChangeListener(listener: ((change: MovableLayoutChange) => void) | null): void {
-        this.changeListener = listener;
+    reloadFromStorage(): void {
+        if (this.dragState || !this.gridElement) return;
+        const previousHidden = new Set(this.hidden);
+        const previousLayout = this.getDisplayLayout();
+        this.#readStorage();
+        const toggled = this.getSectionIds().filter((id): boolean => previousHidden.has(id) !== this.hidden.has(id));
+        for (const id of toggled) {
+            const section = this.#resolveSection(id);
+            if (!section) continue;
+            if (this.hidden.has(id)) presentMovableSectionVisibility(this, section, false);
+            else this.#revealSection(id, section);
+        }
+        if (toggled.length === 0 && !movableLayoutsEqual(previousLayout, this.getDisplayLayout())) {
+            settleMovableLayout(this, (): void => this.applyLayout(this.getDisplayLayout()));
+        }
+        this.syncHideButtons();
     }
 
-    notifyLayoutChanged(change: MovableLayoutChange = 'draft'): void {
-        this.changeListener?.(change);
+    syncHideButtons(): void {
+        for (const id of this.getSectionIds()) {
+            const section = this.#resolveSection(id);
+            const button = section ? resolveMovableHideButton(section) : null;
+            if (!button) continue;
+            if (this.locked || !this.canHideSection(id)) setPresenceHidden(button, true);
+            else if (isPresenceExiting(button)) setPresenceHidden(button, false);
+            else button.hidden = false;
+        }
     }
 
     getActiveColumns(): number {
@@ -219,7 +270,9 @@ class MovableSectionLayout<TSectionId extends MovableSectionId> implements Movab
         if (!grid) {
             throw new Error('Movable grid must exist before responsive initialization');
         }
-        const presentation = resolveMovableGridPresentation(grid, this.config.settings) ?? createInitialMovableGridPresentation(this.config.settings);
+        const measured = resolveMovableGridPresentation(grid, this.config.settings);
+        this.#hasMeasuredLayout = measured !== null;
+        const presentation = measured ?? createInitialMovableGridPresentation(this.config.settings);
         this.currentColumns = presentation.metrics.columns;
         this.collapsed = presentation.collapsed;
         this.toggleGridMode(this.collapsed);
@@ -231,11 +284,13 @@ class MovableSectionLayout<TSectionId extends MovableSectionId> implements Movab
     }
 
     destroy(): void {
+        this.longPressHandler = null;
+        this.#sectionShownListener = null;
         resetMovableSectionRuntimeBindings(this);
-        this.changeListener = null;
+        this.editMotion.dispose();
         this.positions.clear();
-        this.savedPositions.clear();
-        this.visibleSectionIds.clear();
+        this.columnLayouts.clear();
+        this.hidden.clear();
     }
 
     private commitMetrics(metrics: MovableGridMetrics): void {
@@ -250,31 +305,44 @@ class MovableSectionLayout<TSectionId extends MovableSectionId> implements Movab
         }
         this.metrics = metrics;
     }
+
+    #readStorage(): void {
+        const stored = this.storage.read();
+        const columns = this.config.settings.columns;
+        const document = readMovableLayoutDocument(stored.layout, this.config.isSectionId, columns);
+        this.#persistable = document.supported;
+        this.positions = normalizeLayout(document.sections, this.blueprints, columns);
+        this.columnLayouts = document.columnLayouts;
+        this.#storedHiddenIds = [...stored.hiddenSectionIds];
+        this.hidden = readMovableHiddenSectionIds(stored.hiddenSectionIds, this.getSectionIds(), this.config.fixedSectionIds);
+    }
+
+    #persist(change: { layout: boolean; hidden: boolean }): void {
+        if (!this.#persistable || !isPresentationOwnerMutationAllowed(this.owner)) return;
+        const hiddenSectionIds = writeMovableHiddenSectionIds(this.#storedHiddenIds, this.getSectionIds(), this.hidden);
+        if (change.hidden) this.#storedHiddenIds = hiddenSectionIds;
+        this.storage.save({
+            ...(change.layout ? { layout: writeMovableLayoutDocument(this.positions, this.columnLayouts) } : {}),
+            ...(change.hidden ? { hiddenSectionIds } : {})
+        });
+    }
+
+    #visibleIds(): TSectionId[] {
+        return this.getSectionIds().filter((id): boolean => !this.hidden.has(id));
+    }
+
+    #resolveDisplayLayout(columns: number, collapsed: boolean): Map<TSectionId, GridPosition> {
+        return resolveDisplayLayout({ positions: this.positions, columnLayouts: this.columnLayouts, visibleIds: this.#visibleIds(), columns, desktopColumns: this.config.settings.columns, collapsed });
+    }
+
+    #revealSection(id: TSectionId, section: HTMLElement): void {
+        presentMovableSectionVisibility(this, section, true);
+        this.#sectionShownListener?.(id, section);
+    }
+
+    #resolveSection(id: TSectionId): HTMLElement | null {
+        return this.gridElement ? resolveMovableSectionElement(this.gridElement, this.config.sectionIdAttribute, id) : null;
+    }
 }
-
-const cloneMovablePositions = <TSectionId extends MovableSectionId>(source: Map<TSectionId, GridPosition>): Map<TSectionId, GridPosition> => {
-    const cloned = new Map<TSectionId, GridPosition>();
-    for (const [id, position] of source.entries()) {
-        cloned.set(id, { ...position });
-    }
-    return cloned;
-};
-
-const movablePositionsEqual = <TSectionId extends MovableSectionId>(left: Map<TSectionId, GridPosition>, right: Map<TSectionId, GridPosition>): boolean => {
-    if (left.size !== right.size) {
-        return false;
-    }
-    for (const [id, leftPosition] of left.entries()) {
-        const rightPosition = right.get(id);
-        if (!rightPosition) {
-            return false;
-        }
-        const positionsMatch = leftPosition.x === rightPosition.x && leftPosition.y === rightPosition.y && leftPosition.width === rightPosition.width && leftPosition.height === rightPosition.height;
-        if (!positionsMatch) {
-            return false;
-        }
-    }
-    return true;
-};
 
 export { MovableSectionLayout };

@@ -3,32 +3,27 @@
 
 from __future__ import annotations
 
-import asyncio
-import getpass
 import logging
 import os
-import threading
-from collections.abc import Awaitable, Callable
 
 from ruamel.yaml import YAML
 
+from app.cli.credential_input import read_confirmed_password
+from app.cli.offline_database import close_offline_database
 from app.cli.offline_mode import resolve_config_path
+from app.cli.process_control import finalize_and_force_exit
+from app.composition.build_cancellation_system import build_cancellation_system
 from app.config.schema_disk_reconciliation import coerce_config_yaml_mapping
-from core.concurrency.protocols import CancellationTokenProtocol
+from app.installation_transaction_admission import guard_installation_transaction_admission
 from core.config.runtime_config import Config
 from core.errors.exception_logging import log_exception
+from core.errors.exceptions import DatabaseQuiescenceError, ValidationError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
-from core.events.protocols import EventCompletionSignal
-from core.events.types_base import Event
 from core.filesystem.open_files import open_text
 from core.logging.bootstrap import setup_bootstrap_logger
-from core.logging.protocols import LoggerProtocol
-from core.metrics.protocols import MetricsManagerProtocol
 from core.runtime.event_loop_runner import run_coroutine_in_new_event_loop
 from core.security.password_hashing import PasswordContext
 from core.tasks.type_catalog import TaskTypeCatalog
-from core.timing.constants import YIELD_CONTROL_SEC
-from core.types.json import JSONValue
 from core.users.protocols_database import DatabaseUsersProtocol
 from core.users.username import require_canonical_username
 from database.core.factory import create_database_core
@@ -40,113 +35,6 @@ __all__ = ("run_password_reset",)
 OPERATION_APP_CLI_CREDENTIAL_RESET = "app.cli.password_reset"
 
 
-class _NoopEventBus:
-    def __init__(self) -> None:
-        self.metrics_recorder: MetricsManagerProtocol | None = None
-        self.shutdown_event = asyncio.Event()
-
-    def subscribe(
-        self,
-        event_type: type[Event],
-        callback: Callable[[Event], Awaitable[None]],
-    ) -> None:
-        del event_type, callback
-
-    def unsubscribe(
-        self,
-        event_type: type[Event],
-        callback: Callable[[Event], Awaitable[None]],
-    ) -> None:
-        del event_type, callback
-
-    def has_subscribers(self, event_type: type[Event]) -> bool:
-        del event_type
-        return False
-
-    async def publish(
-        self,
-        event: Event,
-        wait_for_completion: EventCompletionSignal | None = None,
-    ) -> None:
-        del event, wait_for_completion
-
-    def try_publish_nowait(
-        self,
-        event: Event,
-        wait_for_completion: EventCompletionSignal | None = None,
-    ) -> bool:
-        del event, wait_for_completion
-        return True
-
-    def start(self) -> None:
-        return
-
-    async def shutdown(self) -> None:
-        return
-
-    def set_metrics_recorder(self, recorder: MetricsManagerProtocol | None) -> None:
-        self.metrics_recorder = recorder
-
-
-class _NoopCancellationToken:
-    def __init__(
-        self,
-        *,
-        cancellation_id: str,
-        owner: str,
-        metadata: dict[str, JSONValue] | None,
-    ) -> None:
-        self.cancellation_id = cancellation_id
-        self.owner = owner
-        self.metadata = dict(metadata) if metadata is not None else {}
-        self.thread_event = threading.Event()
-        self.cancellation_reason: str | None = None
-
-    async def wait(self) -> None:
-        await asyncio.sleep(YIELD_CONTROL_SEC)
-
-    def is_cancelled(self) -> bool:
-        return False
-
-    def raise_if_cancelled(self) -> None:
-        return
-
-    def cancel(self, reason: str) -> bool:
-        del reason
-        return False
-
-
-class _NoopTaskCancellationBinder:
-    async def bind_task[TaskResult](
-        self,
-        cancellation_id: str,
-        task: asyncio.Task[TaskResult],
-        *,
-        owner: str,
-        metadata: dict[str, JSONValue] | None = None,
-    ) -> CancellationTokenProtocol:
-        del task
-        return _NoopCancellationToken(
-            cancellation_id=cancellation_id,
-            owner=owner,
-            metadata=metadata,
-        )
-
-
-class _NoopTaskFinalizerTracker:
-    def track_finalizer(self, task: asyncio.Task[None]) -> None:
-        del task
-
-    async def await_all_finalizers(
-        self,
-        *,
-        timeout: float = 5.0,
-        logger: LoggerProtocol | None = None,
-    ) -> bool:
-        del timeout, logger
-        return True
-
-
 def run_password_reset(
     username: str,
     *,
@@ -154,8 +42,7 @@ def run_password_reset(
     task_catalog: TaskTypeCatalog,
 ) -> None:
     logger = setup_bootstrap_logger("SoAI.CLI.PasswordReset", level=logging.INFO)
-    cancellation_binder = _NoopTaskCancellationBinder()
-    finalizer_tracker = _NoopTaskFinalizerTracker()
+    cancellation_system = build_cancellation_system(logger=logger)
 
     async def _async_reset_password(
         database_path: str,
@@ -168,8 +55,8 @@ def run_password_reset(
             config=config,
             database_path=database_path,
             logger=logger,
-            cancellation_binder=cancellation_binder,
-            finalizer_tracker=finalizer_tracker,
+            cancellation_binder=cancellation_system.binder,
+            finalizer_tracker=cancellation_system.finalizer_tracker,
             metrics_recorder=None,
             task_catalog=task_catalog,
         )
@@ -178,7 +65,6 @@ def run_password_reset(
                 core=database_core_instance,
                 config=config,
                 fernet=(),
-                event_bus=_NoopEventBus(),
             ),
         )
         try:
@@ -196,9 +82,13 @@ def run_password_reset(
                 f"Failed to update password for user '{target_username}'. No rows affected.",
             )
         finally:
-            await database_core_instance.vacuum.shutdown()
-            await database_core_instance.reader.shutdown()
-            await database_core_instance.writer.shutdown()
+            failures = await close_offline_database(
+                database_core_instance,
+                finalizer_tracker=cancellation_system.finalizer_tracker,
+                logger=logger,
+            )
+            if failures:
+                raise failures[0]
 
     logger.info("--- SoAI: Admin Password Reset Utility ---")
     try:
@@ -224,16 +114,21 @@ def run_password_reset(
         raise SystemExit(
             f"ERROR: Could not read configuration to find database: {exception}",
         ) from exception
-    new_password = getpass.getpass("Enter new password: ")
-    if new_password != getpass.getpass("Confirm new password: "):
-        raise SystemExit("Passwords do not match. Aborting.")
+    try:
+        new_password = read_confirmed_password()
+    except ValidationError as exception:
+        raise SystemExit(exception.message) from exception
     if len(new_password) < 8:
         raise SystemExit("Password must be at least 8 characters. Aborting.")
     hashed_password = PasswordContext().hash(new_password)
     try:
-        success, error_message = run_coroutine_in_new_event_loop(
-            _async_reset_password(database_path, username, hashed_password, config),
-        )
+        with guard_installation_transaction_admission(base_dir):
+            try:
+                success, error_message = run_coroutine_in_new_event_loop(
+                    _async_reset_password(database_path, username, hashed_password, config),
+                )
+            except DatabaseQuiescenceError:
+                finalize_and_force_exit(1, logger=logger)
         if success:
             logger.info(
                 "Successfully reset password for user '%s'. All previous sessions have been invalidated.",

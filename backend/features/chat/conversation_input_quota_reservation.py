@@ -35,7 +35,7 @@ async def reserve_conversation_input_turn_quota(
         api_dependencies=api_dependencies,
         user_id=user_id,
         request_json=(
-            prepared.prepared_agent_request.final_payload
+            prepared.prepared_agent_request.provider_payload
             if prepared.prepared_agent_request is not None
             else prepared.request_json
         ),

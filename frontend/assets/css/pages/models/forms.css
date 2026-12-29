@@ -70,12 +70,15 @@
     }
 
     :where([data-section='models'], [data-page-scope='models']) .provider-status-badge {
+        white-space: normal;
+
+        --status-badge-color: var(--provider-status-color);
         justify-self: start;
         max-width: 100%;
         padding: var(--space-05) var(--space-2);
         border-radius: var(--border-radius);
         border: var(--border-width-1) solid color-mix(in srgb, var(--provider-status-color) 28%, var(--glass-underlay-surface));
-        background: color-mix(in srgb, var(--provider-status-color) 12%, var(--glass-underlay-surface));
+        background-color: color-mix(in srgb, var(--provider-status-color) 12%, var(--glass-underlay-surface));
         color: var(--provider-status-color);
         font-size: var(--font-size-compact);
         font-weight: 600;
@@ -109,36 +112,8 @@
         gap: var(--space-5);
     }
 
-    :where([data-section='models'], [data-page-scope='models']) .model-rename-source-value {
-        min-height: var(--control-height);
-        padding: var(--control-padding-block) var(--control-padding-inline);
-        border: var(--border-width-1) solid var(--border-color);
-        border-radius: var(--border-radius);
-        background: var(--glass-surface-medium);
-        color: var(--text-primary);
-        font-family: var(--font-family-mono);
-        font-size: var(--font-size-sm);
-        overflow-wrap: anywhere;
-    }
-
-    :where([data-section='models'], [data-page-scope='models']) .model-rename-source {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-2);
-    }
-
-    :where([data-section='models'], [data-page-scope='models']) .models-empty,
-    :where([data-section='models'], [data-page-scope='models']) .models-filtered-empty {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        min-height: 400px;
-        padding: var(--space-8);
-    }
-
-    :where([data-section='models'], [data-page-scope='models']) .models-empty.u-hidden,
-    :where([data-section='models'], [data-page-scope='models']) .models-filtered-empty.u-hidden {
-        display: none;
+    :where([data-section='models'], [data-page-scope='models']) .model-rename-form > .form-group {
+        margin-bottom: 0;
     }
 
     @container ui-viewport (width <= 1200px) {

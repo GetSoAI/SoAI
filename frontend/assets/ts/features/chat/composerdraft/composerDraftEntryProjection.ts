@@ -6,7 +6,7 @@ import { MAX_CHAT_COMPOSER_TEXT_LENGTH } from '@core/chat/protocols.ts';
 import { unicodeCodePointLength } from '@core/primitives/text.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { ChatAttachment } from '@features/chat/ChatTypes.ts';
-import { buildSoaiFileContentPartFromAttachment, isSoaiFileAttachmentReadyForSend, serializeSoaiFileContentPart } from '@features/chat/attachments/soaiFileContentPart.ts';
+import { buildSoaiFileContentPartFromAttachment, hasCanonicalSoaiFileMetadata, serializeSoaiFileContentPart } from '@features/chat/attachments/soaiFileContentPart.ts';
 import { isSoaiPathDraftRecord, serializeSoaiPathDraftRecord } from '@features/chat/attachments/soaiPathDraftRecords.ts';
 import type { ComposerDraftProjection } from '@features/chat/composerdraft/composerDraftTypes.ts';
 
@@ -17,7 +17,7 @@ const projectDraftEntries = (attachments: readonly ChatAttachment[]): JsonValue[
             entries.push(serializeSoaiPathDraftRecord(attachment.soaiPathRecord));
             continue;
         }
-        if (attachment.parseStatus === 'ready' && isSoaiFileAttachmentReadyForSend(attachment)) {
+        if (attachment.state === 'staged' && hasCanonicalSoaiFileMetadata(attachment)) {
             entries.push(serializeSoaiFileContentPart(buildSoaiFileContentPartFromAttachment(attachment)));
         }
     }
@@ -28,6 +28,8 @@ const buildProjectionSignature = (text: string, sourceText: string, attachmentCo
 
 const isProjectionEmpty = (projection: ComposerDraftProjection): boolean => projection.text === '' && projection.attachmentContent.length === 0;
 
+const composerTextTooLong = (text: string): boolean => unicodeCodePointLength(text) > MAX_CHAT_COMPOSER_TEXT_LENGTH;
+
 const projectComposerDraft = (inputArguments: { conversationId: string | null; text: string; sourceText: string; attachments: readonly ChatAttachment[] }): ComposerDraftProjection => {
     const attachmentContent = projectDraftEntries(inputArguments.attachments);
     return {
@@ -36,8 +38,8 @@ const projectComposerDraft = (inputArguments: { conversationId: string | null; t
         sourceText: inputArguments.sourceText,
         attachmentContent,
         signature: buildProjectionSignature(inputArguments.text, inputArguments.sourceText, attachmentContent),
-        textTooLong: unicodeCodePointLength(inputArguments.text) > MAX_CHAT_COMPOSER_TEXT_LENGTH || unicodeCodePointLength(inputArguments.sourceText) > MAX_CHAT_COMPOSER_TEXT_LENGTH
+        textTooLong: composerTextTooLong(inputArguments.text) || composerTextTooLong(inputArguments.sourceText)
     };
 };
 
-export { buildProjectionSignature, isProjectionEmpty, projectComposerDraft };
+export { composerTextTooLong, buildProjectionSignature, isProjectionEmpty, projectComposerDraft };

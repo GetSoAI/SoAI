@@ -120,12 +120,12 @@ const recordContentPreviewFeedback = (message: ConversationMessage | null | unde
     };
 };
 
-const markContentPreviewFeedbackDelivered = (message: ConversationMessage | null | undefined): void => {
+const markContentPreviewFeedbackDelivered = (message: ConversationMessage | null | undefined, delivered: ContentPreviewFeedbackPayload): void => {
     if (!isCanonicalAssistantMessage(message)) {
         return;
     }
     const state = resolveCurrentFeedbackState(message);
-    if (state === null) {
+    if (state === null || state.assistantAtMs !== delivered.assistantAtMs || state.assistantTurnAtMs !== delivered.assistantTurnAtMs || !haveSameFeedbackItems(state.items, delivered.items)) {
         return;
     }
     message.contentPreviewFeedbackState = {
@@ -151,6 +151,25 @@ const resolvePendingContentPreviewFeedback = (message: ConversationMessage | nul
     };
 };
 
+const preserveContentPreviewFeedback = (source: ChatMessage, target: ChatMessage): void => {
+    if (!isCanonicalAssistantMessage(source) || !isCanonicalAssistantMessage(target) || source.timestamp !== target.timestamp || source.assistantTurnAtMs !== target.assistantTurnAtMs) return;
+    const feedback = resolveCurrentFeedbackState(source);
+    if (feedback !== null) target.contentPreviewFeedbackState = feedback;
+};
+
+const preserveContentPreviewFeedbackAcrossWindow = (currentMessages: readonly ConversationMessage[], incomingMessages: readonly ConversationMessage[]): void => {
+    const currentByAssistantTimestamp = new Map<number, ChatMessage>();
+    for (const message of currentMessages) {
+        if (message.contentPreviewFeedbackState !== undefined && isCanonicalAssistantMessage(message)) currentByAssistantTimestamp.set(message.timestamp, message);
+    }
+    if (currentByAssistantTimestamp.size === 0) return;
+    for (const message of incomingMessages) {
+        if (!isCanonicalAssistantMessage(message)) continue;
+        const previous = currentByAssistantTimestamp.get(message.timestamp);
+        if (previous !== undefined) preserveContentPreviewFeedback(previous, message);
+    }
+};
+
 const resolveLatestPendingContentPreviewFeedback = (conversation: ConversationContract | null | undefined): { message: ChatMessage; feedback: ContentPreviewFeedbackPayload } | null => {
     if (!conversation || !isArray(conversation.messages)) {
         return null;
@@ -169,4 +188,4 @@ const resolveLatestPendingContentPreviewFeedback = (conversation: ConversationCo
     return null;
 };
 
-export { isCanonicalAssistantMessage, markContentPreviewFeedbackDelivered, recordContentPreviewFeedback, resolveLatestPendingContentPreviewFeedback, resolvePendingContentPreviewFeedback };
+export { isCanonicalAssistantMessage, markContentPreviewFeedbackDelivered, preserveContentPreviewFeedback, preserveContentPreviewFeedbackAcrossWindow, recordContentPreviewFeedback, resolveLatestPendingContentPreviewFeedback, resolvePendingContentPreviewFeedback };

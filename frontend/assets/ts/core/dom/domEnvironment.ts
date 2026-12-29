@@ -105,15 +105,10 @@ const ensureDomEnvironment = (): DomEnvironment => {
     return domEnvironment;
 };
 
-const initializeDomEnvironment = (scopeCandidate: GlobalScopeType | null | undefined = getGlobalScope()): DomEnvironment => {
-    domEnvironment = createDomEnvironment(scopeCandidate);
-    return domEnvironment;
-};
-
 const getDomWindow = (): Window => ensureDomEnvironment().window;
 const getDomDocument = (): Document => ensureDomEnvironment().document;
 
 const isElement = (value: DOMRuntimeCandidate): value is Element | Document | Window => !isNullOrUndefined(value) && (isWindow(value) || isDocument(value) || isElementNodeLike(value));
 
-export { SVG_NAMESPACE, createDomEnvironment, getDomDocument, getDomWindow, initializeDomEnvironment, isDocument, isDocumentFragment, isElement, isElementNodeLike, isHTMLElementNodeLike, isWhitespaceTextNode, isWindow };
+export { SVG_NAMESPACE, createDomEnvironment, getDomDocument, getDomWindow, isDocument, isDocumentFragment, isElement, isElementNodeLike, isHTMLElementNodeLike, isWhitespaceTextNode, isWindow };
 export type { DomEnvironment };

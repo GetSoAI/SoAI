@@ -4,7 +4,7 @@
 import { type ClientDataHub, type ResourceOperation, type ResourceSnapshot } from '@core/data/ClientDataHub.ts';
 import { requireClientDataHub } from '@core/data/clientdatahub/runtime.ts';
 import { createCollectionRuntime, createCollectionRenderer, resolveCollectionTrackBy, resolveRefreshReason } from '@core/data/collectionview/effects.ts';
-import type { CollectionCriteria, CollectionRuntime, CollectionRuntimeHost, CollectionItem, CollectionViewHost, CollectionViewOptions, FilterFunction, PreparePresentationFunction, PresentationFingerprintFunction, RefreshContext, SortFunction, TrackByFunction } from '@core/data/collectionview/types.ts';
+import type { CollectionCriteria, CollectionRuntime, CollectionRuntimeHost, CollectionItem, CollectionViewHost, CollectionViewOptions, FilterFunction, PreparePresentationFunction, PresentationFingerprintFunction, ProjectItemsFunction, RefreshContext, SortFunction, TrackByFunction } from '@core/data/collectionview/types.ts';
 import { scheduleRequiredRender } from '@core/runtime/animationFrames.ts';
 import { isArray, isFunction, isNullOrUndefined, isObject, isString } from '@core/typeGuards.ts';
 
@@ -14,7 +14,10 @@ class CollectionView implements CollectionRuntimeHost {
     resource: string;
     host: CollectionViewHost;
     trackBy: TrackByFunction;
+    presentationKey: TrackByFunction;
+    presentationKeys = new Map<string, string>();
     presentationFingerprint: PresentationFingerprintFunction | null;
+    projectItems: ProjectItemsFunction | null;
     hub: ClientDataHub;
     filterFunctionValue: FilterFunction | null = null;
     sortFunctionValue: SortFunction | null = null;
@@ -36,13 +39,15 @@ class CollectionView implements CollectionRuntimeHost {
     authoritativeRevision = -1;
     hasPresentedSnapshot = false;
 
-    constructor({ resource, host, trackBy, presentationFingerprint, hub, renderItem, loadingLabel, resolveContainer, resolveItemIdentifier, resolveEmptyState, onSnapshot = null, preparePresentation = null, onRefresh = null, onCommit = null }: CollectionViewOptions) {
+    constructor({ resource, host, trackBy, presentationKey, presentationFingerprint, projectItems, hub, renderItem, loadingLabel, resolveContainer, resolveItemIdentifier, resolveEmptyState, onSnapshot = null, preparePresentation = null, onRefresh = null, onCommit = null }: CollectionViewOptions) {
         if (!isString(resource) || !resource.trim()) throw new Error('CollectionView requires a resource identifier');
         if (!isObject(host)) throw new Error('CollectionView requires a host reference');
         this.resource = resource.trim();
         this.host = host;
         this.trackBy = resolveCollectionTrackBy(trackBy);
+        this.presentationKey = presentationKey ?? this.trackBy;
         this.presentationFingerprint = isFunction(presentationFingerprint) ? presentationFingerprint : null;
+        this.projectItems = projectItems ?? null;
         this.hub = hub ?? requireClientDataHub();
         this.onSnapshot = isFunction(onSnapshot) ? onSnapshot : null;
         this.preparePresentation = isFunction(preparePresentation) ? preparePresentation : null;
@@ -65,11 +70,13 @@ class CollectionView implements CollectionRuntimeHost {
         this.filterFunctionValue = null;
         this.sortFunctionValue = null;
         this.preparePresentation = null;
+        this.projectItems = null;
         this.allItems = [];
         this.filteredItems = [];
         this.orderedIds = [];
         this.authoritativeIds = [];
         this.itemLookup.clear();
+        this.presentationKeys.clear();
         this.presentationFingerprints.clear();
         this.pendingDirtyIds.clear();
     }
@@ -86,7 +93,7 @@ class CollectionView implements CollectionRuntimeHost {
         const orderedIds: string[] = [];
         const filteredLookup = new Map<string, CollectionItem>();
         for (const item of filtered) {
-            const identifier = this.trackBy(item);
+            const identifier = this.presentationKey(item);
             if (identifier === null) throw new Error(`CollectionView ${this.resource} item identity is required`);
             if (filteredLookup.has(identifier)) throw new Error(`CollectionView ${this.resource} item identity is duplicate: ${identifier}`);
             orderedIds.push(identifier);
@@ -94,7 +101,8 @@ class CollectionView implements CollectionRuntimeHost {
         }
         const reason = resolveRefreshReason(context.reason);
         const preparedDirtyIds = this.preparePresentation?.({ filtered: Object.freeze(filtered.slice()), orderedIds: Object.freeze(orderedIds.slice()), itemLookup: filteredLookup, reason }) ?? [];
-        for (const identifier of preparedDirtyIds) {
+        for (const preparedIdentifier of preparedDirtyIds) {
+            const identifier = this.presentationKeys.get(preparedIdentifier) ?? preparedIdentifier;
             if (!filteredLookup.has(identifier)) throw new Error(`CollectionView ${this.resource} presentation preparation returned unknown item identity: ${identifier}`);
             this.pendingDirtyIds.add(identifier);
         }
@@ -127,7 +135,10 @@ class CollectionView implements CollectionRuntimeHost {
 
     removeLocal(id: string): boolean {
         if (isNullOrUndefined(id)) return false;
-        this.hub.applyLocalOperation(this.resource, { type: 'remove', id });
+        const item = this.itemLookup.get(id);
+        const sourceId = item ? this.trackBy(item) : id;
+        if (sourceId === null) throw new Error(`CollectionView ${this.resource} source identity is required`);
+        this.hub.applyLocalOperation(this.resource, { type: 'remove', id: sourceId });
         return true;
     }
 
@@ -143,13 +154,13 @@ class CollectionView implements CollectionRuntimeHost {
 
     markDirty(ids: string[] = []): void {
         if (ids.length === 0) return;
-        for (const identifier of ids) this.pendingDirtyIds.add(identifier);
+        for (const identifier of ids) this.pendingDirtyIds.add(this.presentationKeys.get(identifier) ?? identifier);
         this.#scheduleRefresh({ reason: 'presentation-dirty' });
     }
 
     async revealItem(id: string): Promise<boolean> {
         this.flushPendingRefresh();
-        return await this.renderer.reveal(id);
+        return await this.renderer.reveal(this.presentationKeys.get(id) ?? id);
     }
 
     rebuildForViewMode(): void {
@@ -174,22 +185,32 @@ class CollectionView implements CollectionRuntimeHost {
         return await this.renderer.awaitInitialCommit(signal);
     }
 
-    #syncSnapshot(snapshot: ResourceSnapshot): void {
+    refreshProjection(): void {
+        this.#syncSnapshot(this.hub.snapshot(this.resource), true);
+    }
+
+    #syncSnapshot(snapshot: ResourceSnapshot, forceProjection = false): void {
         const authoritativeChanged = snapshot.authoritativeRevision !== this.authoritativeRevision;
         const hasItemChanges = snapshot.diff.added.length > 0 || snapshot.diff.updated.length > 0 || snapshot.diff.removed.length > 0;
-        if (!snapshot.hasAuthoritativeSnapshot && !hasItemChanges) return;
-        if (!authoritativeChanged && !hasItemChanges) return;
-        const nextItems = isArray(snapshot.items) ? snapshot.items.slice() : [];
+        if (!forceProjection && !snapshot.hasAuthoritativeSnapshot && !hasItemChanges) return;
+        if (!forceProjection && !authoritativeChanged && !hasItemChanges) return;
+        const sourceItems = isArray(snapshot.items) ? snapshot.items.slice() : [];
+        const nextItems = this.projectItems ? this.projectItems(sourceItems) : sourceItems;
         const nextLookup = new Map<string, CollectionItem>();
         const nextFingerprints = new Map<string, string>();
+        const nextPresentationKeys = new Map<string, string>();
         const nextAuthoritativeIds: string[] = [];
         const dirtyIds: string[] = [];
         for (const item of nextItems) {
-            const identifier = this.trackBy(item);
-            if (identifier === null) throw new Error(`CollectionView ${this.resource} item identity is required`);
-            if (nextLookup.has(identifier)) throw new Error(`CollectionView ${this.resource} item identity is duplicate: ${identifier}`);
+            const sourceIdentifier = this.trackBy(item);
+            const identifier = this.presentationKey(item);
+            if (sourceIdentifier === null || identifier === null) throw new Error(`CollectionView ${this.resource} item identity is required`);
+            if (nextLookup.has(identifier) || nextPresentationKeys.has(sourceIdentifier) || (sourceIdentifier !== identifier && nextLookup.has(sourceIdentifier))) throw new Error(`CollectionView ${this.resource} item identity is duplicate: ${identifier}`);
             nextLookup.set(identifier, item);
+            nextLookup.set(sourceIdentifier, item);
+            nextPresentationKeys.set(sourceIdentifier, identifier);
             nextAuthoritativeIds.push(identifier);
+            if (this.presentationFingerprint === null && this.presentationKeys.get(sourceIdentifier) !== identifier) dirtyIds.push(identifier);
             if (this.presentationFingerprint !== null) {
                 const fingerprint = this.presentationFingerprint(item);
                 if (!isString(fingerprint)) throw new Error(`CollectionView ${this.resource} presentation fingerprint must be a string`);
@@ -201,17 +222,18 @@ class CollectionView implements CollectionRuntimeHost {
         this.authoritativeRevision = snapshot.authoritativeRevision;
         this.allItems = nextItems;
         this.itemLookup = nextLookup;
+        this.presentationKeys = nextPresentationKeys;
         this.authoritativeIds = nextAuthoritativeIds;
         this.presentationFingerprints = nextFingerprints;
         const presentationChanged = !this.hasPresentedSnapshot || identitiesChanged || dirtyIds.length > 0;
         this.hasPresentedSnapshot = true;
+        for (const identifier of dirtyIds) this.pendingDirtyIds.add(identifier);
         if (this.presentationFingerprint === null) {
-            for (const identifier of snapshot.diff.updated) this.pendingDirtyIds.add(identifier);
-        } else {
-            for (const identifier of dirtyIds) this.pendingDirtyIds.add(identifier);
+            for (const identifier of snapshot.diff.updated) this.pendingDirtyIds.add(this.presentationKeys.get(identifier) ?? identifier);
         }
         if (presentationChanged || this.presentationFingerprint === null) {
             this.#scheduleRefresh({ reason: snapshot.authoritativeReason ?? 'collection-update' });
+            if (identitiesChanged && this.presentationKey !== this.trackBy && this.orderedIds.length > 0) this.flushPendingRefresh();
             return;
         }
         this.#synchronizeEquivalentSnapshot();
@@ -255,4 +277,4 @@ class CollectionView implements CollectionRuntimeHost {
 }
 
 export { CollectionView };
-export type { CollectionCriteria, CollectionRuntime, CollectionItem, CollectionViewOptions, FilterFunction, RefreshContext, SortFunction, TrackByFunction };
+export type { CollectionRuntime, CollectionItem, CollectionViewOptions, RefreshContext, TrackByFunction };

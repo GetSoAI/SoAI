@@ -20,6 +20,7 @@ from core.errors.exceptions import ProcessError, StateError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.platform.os import is_windows
 from core.system.async_process_spawning import spawn_async_process
+from plugin_sdk.contracts.loopback_listener_processes import reconcile_managed_script_processes
 from plugin_sdk.contracts.process_lifecycle import (
     check_process_alive,
     terminate_managed_process,
@@ -211,8 +212,9 @@ async def terminate_logged_process(
     shutdown_timeout_sec: float = 30.0,
     kill_wait_sec: float = 10.0,
     use_process_group: bool = True,
+    managed_script: tuple[str, str] | None = None,
 ) -> bool:
-    return await terminate_managed_process(
+    stopped = await terminate_managed_process(
         process=session.process,
         process_group_id=session.process_group_id,
         logger=logger,
@@ -222,6 +224,15 @@ async def terminate_logged_process(
         use_process_group=use_process_group,
         log_consumer_tasks=session.log_consumer_tasks,
         log_file_handle=session.log_file_handle,
+    )
+    if not stopped or managed_script is None:
+        return stopped
+    return await reconcile_managed_script_processes(
+        managed_script,
+        plugin_name=plugin_label,
+        logger=logger,
+        graceful_timeout_sec=shutdown_timeout_sec,
+        force_timeout_sec=kill_wait_sec,
     )
 
 

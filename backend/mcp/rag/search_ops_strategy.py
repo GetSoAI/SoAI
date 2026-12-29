@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from core.logging.protocols import LoggerProtocol
 from mcp.rag.configuration import get_rag_config_metadata
 from mcp.rag.hybrid_search.hybrid_search import hybrid_search
-from mcp.rag.mmr_reranking import maybe_rerank_mmr_results
+from mcp.rag.reranking_policy import rerank_if_enabled
 from mcp.rag.search_similarity import run_similarity_search
 from mcp.storage.search_operations import mmr_search
 
@@ -54,17 +54,15 @@ async def run_search_strategy(
             similarity_threshold,
         )
         rerank_config = await get_rag_config_metadata(self, conv_id)
-        await maybe_rerank_mmr_results(
-            runtime_flags=self.mcp_search.runtime_flags,
+        return await rerank_if_enabled(
+            context=self,
             logger=logger,
             query=query,
-            mmr_result=mmr_result,
+            search_result=mmr_result,
             rerank_config=rerank_config,
             operation=OPERATION,
-            details={"conv_id": conv_id},
-            failure_message="Reranking failed; returning un-reranked results (non-critical).",
+            failure_details={"conv_id": conv_id},
         )
-        return mmr_result
     return await run_similarity_search(
         self,
         logger,

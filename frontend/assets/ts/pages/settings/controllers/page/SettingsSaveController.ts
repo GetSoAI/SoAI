@@ -4,6 +4,7 @@
 import { isPresentationOwnerMutationAllowed } from '@core/presentationOwner.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { createSaveController, SAVE_HEADER_PRIORITY_PAGE, type SaveController } from '@core/save/public.ts';
+import { showOperationFailureNotification } from '@core/ui/notifications/operationFailure.ts';
 import { hasUnsavedChanges, prepareSettingsSave, saveSettings, type PreparedSettingsSave } from '@pages/settings/controllers/page/pageActions.ts';
 import type { SettingsRuntimeContext } from '@pages/settings/controllers/page/contracts.ts';
 import type { SettingsPageState } from '@pages/settings/controllers/page/state.ts';
@@ -29,6 +30,9 @@ const SettingsSaveController = (page: SettingsRuntimeContext, state: SettingsPag
         requestContextLabel: 'Settings save',
         onSaveSettled: () => state.preferencesManager?.syncOcrDirtyState(),
         onSaveComplete: (): void => page.owners.feedback.show(i18n.t('settings.notifications.saveSuccess'), 'success'),
+        onSaveFailed: (error): void => {
+            showOperationFailureNotification({ error, rawMessage: true, showNotification: (message) => page.owners.feedback.error(message) });
+        },
         units: [
             {
                 id: 'settings-ocr-language',

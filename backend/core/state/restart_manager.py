@@ -52,27 +52,55 @@ class RestartStateManager:
         self._notifications: list[JSONDict] = []
         self._connection_transition: ConnectionTransition | None = None
         self._connection_transition_revision = 0
+        self._application_required = False
+        self._host_required = False
+        self._backend_required = False
         self._lock = asyncio.Lock()
 
-    async def require_restart(self, reason: str, source: str = "unknown") -> None:
+    async def require_restart(
+        self, reason: str, source: str = "unknown", *, host_reboot: bool = False
+    ) -> None:
         async with self._lock:
-            if not self._restart_pending.is_set():
-                self._restart_pid = os.getpid()
-                self._restart_timestamp_unix = epoch_seconds_float()
-                self._restart_timestamp_monotonic = time.monotonic()
-                self._logger.warning(
-                    "Restart required: %s (source: %s, PID: %s)",
-                    reason,
-                    source,
-                    self._restart_pid,
-                )
-                self._restart_pending.set()
-                self._last_reminder_monotonic = self._restart_timestamp_monotonic
+            if host_reboot:
+                self._host_required = True
+            else:
+                self._application_required = True
+            self._mark_pending(reason, source)
             self._register_notification(
                 reason=reason,
                 changed_path=source,
                 timestamp=epoch_seconds_float(),
             )
+
+    def _mark_pending(self, reason: str, source: str) -> None:
+        if not self._restart_pending.is_set():
+            self._restart_pid = os.getpid()
+            self._restart_timestamp_unix = epoch_seconds_float()
+            self._restart_timestamp_monotonic = time.monotonic()
+            self._logger.warning(
+                "Restart required: %s (source: %s, PID: %s)",
+                reason,
+                source,
+                self._restart_pid,
+            )
+            self._restart_pending.set()
+            self._last_reminder_monotonic = self._restart_timestamp_monotonic
+
+    def effective_target(self) -> str | None:
+        if self._host_required or self._backend_required:
+            return "rebootSystem"
+        return "restartApplication" if self._application_required else None
+
+    async def set_backend_reboot_required(self, required: bool) -> bool:
+        async with self._lock:
+            if required == self._backend_required:
+                return False
+            self._backend_required = required
+            if required:
+                self._mark_pending("Backend installation", "plugins")
+            elif self.effective_target() is None:
+                self._clear_restart_state_internal("backend_installation_reconciled")
+            return True
 
     async def record_connection_transition(self, transition: ConnectionTransition) -> bool:
         async with self._lock:
@@ -119,6 +147,9 @@ class RestartStateManager:
             self._restart_timestamp_monotonic = None
             self._reasons.clear()
         self._notifications.clear()
+        self._application_required = False
+        if self._backend_required or self._host_required:
+            self._mark_pending("Host reboot pending", "system")
 
     async def clear_restart_requirement(self, reason: str = "restart_completed") -> None:
         async with self._lock:
@@ -190,6 +221,7 @@ class RestartStateManager:
         transition = self._connection_transition
         return {
             "required": required,
+            "effective_target": self.effective_target(),
             "timestamp": timestamp,
             "pid": pid,
             "reasons": reasons,

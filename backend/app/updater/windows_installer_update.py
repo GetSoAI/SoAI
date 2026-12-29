@@ -131,6 +131,7 @@ def perform_windows_installer_update(
             timeout=download_timeout,
             temp_path=temp_path,
             max_download_bytes=installer_record.size_bytes,
+            config_path=config_path,
             reservation_provider=reservation_provider,
             suffix=".exe",
             on_progress=partial(report_download_progress, base_path, task_id, report_preparation),

@@ -64,15 +64,9 @@
             line-height: 1.4;
         }
         .json-validation {
-            font-size: var(--font-size-xs);
-            padding: var(--space-2) var(--space-3);
-            border-radius: var(--border-radius);
             display: none;
             &.error {
                 display: block;
-                color: var(--status-red);
-                background: var(--badge-bg-red);
-                border: var(--border-width-1) solid var(--badge-border-red);
             }
         }
     }

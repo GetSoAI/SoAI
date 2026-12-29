@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { clampNumber } from '@core/primitives/clampNumber.ts';
-import { cloneMinimapMessage, type MinimapCloneLayout, mutationTouchesMessageList, patchMinimapCloneInPlace, resolveMinimapCloneStateSignature } from '@features/chat/chatuimanager/advancedScrollPreviewDomClones.ts';
+import { collectSourceEntries, invalidateMinimapContent, type StreamingBlocks, measureMinimapContent, cloneMinimapMessage, type MinimapCloneLayout, mutationTouchesMessageList, patchMinimapCloneInPlace, resolveMinimapCloneStateSignature } from '@features/chat/chatuimanager/advancedScrollPreviewDomClones.ts';
+import type { LayoutMetrics } from '@features/chat/chatuimanager/advancedScrollPreviewLayout.ts';
+import type { ChatUIManagerContext } from '@features/chat/chatuimanager/types.ts';
 import type { MainTimelineCoordinator } from '@features/chat/mainTimelineCoordinator.ts';
 
 export type AdvancedScrollPreviewDomMinimapRuntime = {
     markDirtyFromMutations: (mutations: MutationRecord[]) => boolean;
     markDirtyFromResize: (entries: readonly ResizeObserverEntry[]) => void;
-    measure: () => AdvancedScrollPreviewDomMinimapMeasurement | null;
+    measure: (layout: LayoutMetrics) => AdvancedScrollPreviewDomMinimapMeasurement | null;
     apply: (measurement: AdvancedScrollPreviewDomMinimapMeasurement) => boolean;
     hasVisibleContent: () => boolean;
     dispose: () => void;
@@ -22,6 +24,7 @@ type MinimapMeasuredEntry = {
 
 type AdvancedScrollPreviewDomMinimapMeasurement = {
     entries: readonly MinimapMeasuredEntry[];
+    paints: Map<string, (marker: HTMLElement) => void>;
     orderedIds: readonly string[] | null;
 };
 
@@ -29,18 +32,8 @@ const isMessageId = (value: string | null): value is string => typeof value === 
 
 const projectAdvancedScrollPosition = (topPx: number, scrollHeight: number, overlayHeight: number): number => (scrollHeight > 0 ? clampNumber(topPx / scrollHeight, 0, 1) * Math.max(0, overlayHeight) : 0);
 
-const collectSourceEntries = (messagesRoot: HTMLElement): HTMLElement[] => {
-    const entries: HTMLElement[] = [];
-    for (const child of Array.from(messagesRoot.children)) {
-        if (child instanceof HTMLElement && (child.classList.contains('chat-message') || child.classList.contains('chat-comparison-turn'))) {
-            entries.push(child);
-        }
-    }
-    return entries;
-};
-
-export const createAdvancedScrollPreviewDomMinimapRuntime = (input: { coordinator: MainTimelineCoordinator; doc: Document; messagesArea: HTMLElement; messagesRoot: HTMLElement; overlay: HTMLElement; host: HTMLElement }): AdvancedScrollPreviewDomMinimapRuntime => {
-    const { coordinator, doc, messagesArea, messagesRoot, overlay, host } = input;
+export const createAdvancedScrollPreviewDomMinimapRuntime = (input: { runtime: ChatUIManagerContext['dependencies']['runtime']; requestContent: () => void; coordinator: MainTimelineCoordinator; doc: Document; messagesArea: HTMLElement; messagesRoot: HTMLElement; overlay: HTMLElement; host: HTMLElement }): AdvancedScrollPreviewDomMinimapRuntime => {
+    const { runtime, requestContent, coordinator, doc, messagesArea, messagesRoot, overlay, host } = input;
 
     const observedSourceById = new Map<string, HTMLElement>();
     let observedMessageIdBySource = new WeakMap<HTMLElement, string>();
@@ -56,6 +49,32 @@ export const createAdvancedScrollPreviewDomMinimapRuntime = (input: { coordinato
 
     const cloneById = new Map<string, HTMLElement>();
     const cloneStateSignatureById = new Map<string, string>();
+
+    let streams = new WeakMap<HTMLElement, StreamingBlocks>();
+    const dirty = new Set<HTMLElement>();
+    let timer: number | null = null;
+    const invalidate = (source: HTMLElement): void => {
+        const pending = dirty.size > 0;
+        dirty.add(source);
+        if (pending || timer !== null) return;
+        timer = runtime.setTimer(() => {
+            timer = null;
+            requestContent();
+        }, 180);
+    };
+    const refreshAll = (): void => {
+        streams = new WeakMap();
+        for (const source of orderedSources) invalidate(source);
+    };
+    const clearTheme = runtime.on(doc.defaultView ?? doc, 'themeChanged', refreshAll);
+    const clearLoad = runtime.on(
+        messagesRoot,
+        'load',
+        (event) => {
+            if (event.target instanceof HTMLImageElement) markContent(event.target);
+        },
+        { capture: true }
+    );
 
     const root = doc.createElement('div');
     root.className = 'chat-advanced-scroll-minimap-root';
@@ -77,23 +96,14 @@ export const createAdvancedScrollPreviewDomMinimapRuntime = (input: { coordinato
             return;
         }
         if (existing) {
+            dirty.delete(existing);
             resizeDisposerById.get(messageId)?.();
         }
+        streams.delete(source);
+        dirty.add(source);
         observedSourceById.set(messageId, source);
         observedMessageIdBySource.set(source, messageId);
         resizeDisposerById.set(messageId, coordinator.observeResize(source));
-    };
-
-    const resolveCloneLayout = (geometry: { topPx: number; heightPx: number }, overlayWidth: number, overlayHeight: number, scrollHeight: number): MinimapCloneLayout => {
-        if (scrollHeight <= 0) {
-            return { topRatio: 0, heightRatio: 0, projectedHeightPx: 0 };
-        }
-        const projectedScale = overlayWidth > 0 && overlayHeight > 0 ? clampNumber(overlayHeight / scrollHeight, 0.001, 1) : 0;
-        return {
-            topRatio: projectAdvancedScrollPosition(geometry.topPx, scrollHeight, 1),
-            heightRatio: clampNumber(geometry.heightPx / scrollHeight, 0, 1),
-            projectedHeightPx: geometry.heightPx * projectedScale
-        };
     };
 
     const reconcileSources = (): void => {
@@ -125,26 +135,13 @@ export const createAdvancedScrollPreviewDomMinimapRuntime = (input: { coordinato
         return dirtyIndex;
     };
 
-    const measure = (): AdvancedScrollPreviewDomMinimapMeasurement | null => {
+    const measure = (layout: LayoutMetrics): AdvancedScrollPreviewDomMinimapMeasurement | null => {
         if (isDisposed || !host.isConnected || !messagesArea.isConnected || !messagesRoot.isConnected || !overlay.isConnected) {
             return null;
         }
-        const widthPx = Math.max(0, overlay.clientWidth);
-        const heightPx = Math.max(0, overlay.clientHeight);
-        const scrollHeight = messagesArea.scrollHeight;
-        const hasUsableWidth = widthPx > 0;
+        const { grooveHeight: heightPx, scrollHeight } = layout;
+        const hasUsableWidth = overlay.clientWidth > 0;
         if (needsFullReconcile) reconcileSources();
-        for (let index = 0; index < orderedSources.length; index += 1) {
-            const source = orderedSources[index];
-            if (!source) continue;
-            const rawMessageId = source.getAttribute('data-id');
-            const messageId = isMessageId(rawMessageId) ? rawMessageId.trim() : null;
-            const observedMessageId = observedMessageIdBySource.get(source) ?? null;
-            if (observedMessageId !== null && observedMessageId !== messageId) {
-                cloneOrderDirty = true;
-                earliestDirtyIndex = earliestDirtyIndex === null ? index : Math.min(earliestDirtyIndex, index);
-            }
-        }
         const projectionViewportChanged = lastProjection === null || lastProjection.heightPx !== heightPx || lastProjection.hasUsableWidth !== hasUsableWidth;
         const scrollHeightChanged = lastProjection === null || lastProjection.scrollHeight !== scrollHeight;
         const projectionChanged = projectionViewportChanged || scrollHeightChanged;
@@ -152,9 +149,20 @@ export const createAdvancedScrollPreviewDomMinimapRuntime = (input: { coordinato
         const geometryDirtyIndex = refreshDirtyGeometry();
         const projectionDirtyIndex = projectionChanged ? 0 : geometryDirtyIndex;
         lastProjection = { hasUsableWidth, heightPx, scrollHeight };
+        const paints = new Map<string, (marker: HTMLElement) => void>();
+        if (timer === null) {
+            for (const source of dirty) {
+                dirty.delete(source);
+                const messageId = observedMessageIdBySource.get(source);
+                if (!messageId || source.parentElement !== messagesRoot || observedSourceById.get(messageId) !== source) continue;
+                paints.set(messageId, measureMinimapContent(source, streams));
+                if (paints.size >= 8) break;
+            }
+        }
+        if (projectionDirtyIndex === null && !cloneOrderDirty) return paints.size ? { entries: [], orderedIds: null, paints } : null;
         const entries: MinimapMeasuredEntry[] = [];
         const orderedIds: string[] | null = cloneOrderDirty ? [] : null;
-        for (let index = 0; index < orderedSources.length; index += 1) {
+        for (let index = projectionDirtyIndex ?? 0; index < orderedSources.length; index += 1) {
             const source = orderedSources[index];
             if (!source) continue;
             const rawMessageId = source.getAttribute('data-id');
@@ -163,7 +171,6 @@ export const createAdvancedScrollPreviewDomMinimapRuntime = (input: { coordinato
             }
             const messageId = rawMessageId.trim();
             orderedIds?.push(messageId);
-            if (projectionDirtyIndex === null || index < projectionDirtyIndex) continue;
             const geometry = sourceGeometryById.get(messageId);
             if (!geometry) {
                 throw new Error('Advanced scroll preview source geometry is incomplete after reconciliation.');
@@ -171,17 +178,17 @@ export const createAdvancedScrollPreviewDomMinimapRuntime = (input: { coordinato
             entries.push({
                 messageId,
                 source,
-                layout: resolveCloneLayout(geometry, widthPx, heightPx, scrollHeight)
+                layout: {
+                    topRatio: projectAdvancedScrollPosition(geometry.topPx, scrollHeight, 1),
+                    heightRatio: projectAdvancedScrollPosition(geometry.heightPx, scrollHeight, 1)
+                }
             });
         }
-        return { entries, orderedIds };
+        return { entries, orderedIds, paints };
     };
 
     const apply = (measurement: AdvancedScrollPreviewDomMinimapMeasurement): boolean => {
-        if (isDisposed) {
-            return false;
-        }
-        let removedThisSync = false;
+        if (isDisposed) return false;
         if (measurement.orderedIds !== null) {
             const present = new Set(measurement.orderedIds);
             for (const [existingId, existingClone] of cloneById) {
@@ -193,7 +200,6 @@ export const createAdvancedScrollPreviewDomMinimapRuntime = (input: { coordinato
                 resizeDisposerById.delete(existingId);
                 observedSourceById.delete(existingId);
                 sourceGeometryById.delete(existingId);
-                removedThisSync = true;
             }
         }
 
@@ -213,7 +219,6 @@ export const createAdvancedScrollPreviewDomMinimapRuntime = (input: { coordinato
             createdThisSync += 1;
         }
 
-        const shouldReorder = cloneOrderDirty || removedThisSync || createdThisSync > 0;
         for (const entry of measurement.entries) {
             const clone = cloneById.get(entry.messageId);
             if (!clone) continue;
@@ -227,7 +232,7 @@ export const createAdvancedScrollPreviewDomMinimapRuntime = (input: { coordinato
                 cloneStateSignatureById.set(entry.messageId, stateSignature);
             }
         }
-        if (shouldReorder && measurement.orderedIds !== null) {
+        if (measurement.orderedIds !== null) {
             let currentClone = minimapMessages.firstElementChild;
             for (const messageId of measurement.orderedIds) {
                 const clone = cloneById.get(messageId);
@@ -241,26 +246,24 @@ export const createAdvancedScrollPreviewDomMinimapRuntime = (input: { coordinato
         }
         cloneOrderDirty = hasPendingClones;
 
-        return hasPendingClones || earliestDirtyIndex !== null;
+        for (const [messageId, paint] of measurement.paints) {
+            const marker = cloneById.get(messageId);
+            if (marker) paint(marker);
+        }
+        return hasPendingClones || earliestDirtyIndex !== null || (timer === null && dirty.size > 0);
     };
 
     const hasVisibleContent = (): boolean => {
-        if (isDisposed) {
-            return false;
-        }
-        const clones = minimapMessages.children;
-        if (clones.length === 0) {
-            return false;
-        }
-        for (let index = 0; index < clones.length; index += 1) {
-            const clone = clones[index];
-            if (!(clone instanceof HTMLElement) || clone.hidden) {
-                continue;
-            }
-            return true;
+        for (const clone of minimapMessages.children) {
+            if (clone instanceof HTMLElement && !clone.hidden) return true;
         }
         return false;
     };
+
+    function markContent(target: Node, attributes = false): void {
+        const source = invalidateMinimapContent(target, messagesRoot, streams, attributes);
+        if (source && observedMessageIdBySource.has(source)) invalidate(source);
+    }
 
     const markDirtyFromMutations = (mutations: MutationRecord[]): boolean => {
         if (isDisposed || mutations.length === 0) {
@@ -268,10 +271,20 @@ export const createAdvancedScrollPreviewDomMinimapRuntime = (input: { coordinato
         }
         let changed = false;
         for (const mutation of mutations) {
+            if (mutation.type === 'attributes' && mutation.attributeName && mutation.target instanceof Element && mutation.oldValue === mutation.target.getAttribute(mutation.attributeName)) continue;
+            if (mutation.attributeName === 'data-id' && mutation.target.parentElement === messagesRoot) {
+                cloneOrderDirty = true;
+                earliestDirtyIndex = 0;
+                changed = true;
+                continue;
+            }
             if (mutationTouchesMessageList(mutation, messagesRoot)) {
                 needsFullReconcile = true;
                 changed = true;
             }
+            if (mutation.target === messagesRoot) continue;
+            const attributes = mutation.type === 'attributes';
+            if (!attributes || mutation.attributeName === 'data-collapsed' || mutation.attributeName === 'class' || (mutation.attributeName === 'style' && mutation.target instanceof HTMLElement && mutation.target.classList.contains('chat-comparison-turn-track'))) markContent(mutation.target, attributes);
         }
         return changed;
     };
@@ -286,7 +299,11 @@ export const createAdvancedScrollPreviewDomMinimapRuntime = (input: { coordinato
                 continue;
             }
             const index = entry.target instanceof HTMLElement ? (sourceIndexByElement.get(entry.target) ?? -1) : -1;
-            if (index >= 0) dirtyIndex = dirtyIndex === null ? index : Math.min(dirtyIndex, index);
+            if (index >= 0 && entry.target instanceof HTMLElement) {
+                if (!dirty.has(entry.target)) streams.delete(entry.target);
+                invalidate(entry.target);
+                dirtyIndex = dirtyIndex === null ? index : Math.min(dirtyIndex, index);
+            }
         }
         if (dirtyIndex !== null) earliestDirtyIndex = earliestDirtyIndex === null ? dirtyIndex : Math.min(earliestDirtyIndex, dirtyIndex);
         else if (rootResized) needsFullReconcile = true;
@@ -297,6 +314,10 @@ export const createAdvancedScrollPreviewDomMinimapRuntime = (input: { coordinato
             return;
         }
         isDisposed = true;
+        clearTheme();
+        clearLoad();
+        if (timer !== null) runtime.clearTimer(timer);
+        dirty.clear();
         host.replaceChildren();
         cloneById.clear();
         cloneStateSignatureById.clear();

@@ -9,19 +9,37 @@ import { isArray, isPlainObject } from '@core/typeGuards.ts';
 import { readNullableTrimmedStringValue } from '@core/types/payloadValueReaders.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 import type { AgentSubagentState } from '@core/chat/agentSubagentTypes.ts';
+import { isToolPreviewOmissionSummary, partitionToolPreviewSequence } from '@core/chat/toolPreviewOmission.ts';
 import { decodeSubagentStreamTextBlocks, decodeSubagentStreamToolCalls } from '@features/chat/agent/agentSubagentStreamParsing.ts';
 import { isSubagentModeValue, isSubagentStatusValue } from '@core/realtime/eventcontracts/agentparsing/subagentFields.ts';
 
-type BackendSubagentToolResultParseOutcome = { ok: true; subagentRecord: JsonObject; toolCalls: ReadonlyArray<JsonValue | null>; textBlocks: ReadonlyArray<JsonValue | null> } | { ok: false; error: Error };
-type SubagentStreamPayload = { toolCalls: ReadonlyArray<JsonValue | null>; textBlocks: ReadonlyArray<JsonValue | null> };
+type BackendSubagentToolResultParseOutcome = { ok: true; subagentRecord: JsonObject; toolCalls: ReadonlyArray<JsonValue | null>; textBlocks: ReadonlyArray<JsonValue | null>; omittedToolCalls: number; omittedTextBlocks: number; streamOmitted: boolean } | { ok: false; error: Error };
+type SubagentStreamPayload = { toolCalls: ReadonlyArray<JsonValue | null>; textBlocks: ReadonlyArray<JsonValue | null>; preview: JsonObject | null };
 
-const buildCanonicalParentToolCallResultPayload = (subagentPayload: JsonObject, toolCalls: ReadonlyArray<JsonValue | null> = [], textBlocks: ReadonlyArray<JsonValue | null> = []): JsonObject => {
+const buildCanonicalParentToolCallResultPayload = (subagentPayload: JsonObject, toolCalls: ReadonlyArray<JsonValue | null> = [], textBlocks: ReadonlyArray<JsonValue | null> = [], preview: JsonObject | null = null): JsonObject => {
+    const subagentStream: JsonObject = {
+        toolCalls: [...toolCalls],
+        textBlocks: [...textBlocks]
+    };
+    if (preview !== null) {
+        subagentStream['preview'] = preview;
+    }
     return {
         subagent: subagentPayload,
-        subagentStream: {
-            toolCalls: [...toolCalls],
-            textBlocks: [...textBlocks]
-        }
+        subagentStream
+    };
+};
+
+const buildSubagentStreamPreview = (resolved: { omittedToolCalls: number; omittedTextBlocks: number; streamOmitted: boolean }, textBlocks: ReadonlyArray<JsonObject>): JsonObject | null => {
+    const truncatedTextBlocks = textBlocks.filter((textBlock) => textBlock['originalLength'] !== undefined).length;
+    if (resolved.omittedToolCalls === 0 && resolved.omittedTextBlocks === 0 && truncatedTextBlocks === 0 && !resolved.streamOmitted) {
+        return null;
+    }
+    return {
+        omittedToolCalls: resolved.omittedToolCalls,
+        omittedTextBlocks: resolved.omittedTextBlocks,
+        truncatedTextBlocks,
+        streamOmitted: resolved.streamOmitted
     };
 };
 
@@ -66,23 +84,25 @@ const buildSubagentPayloadFromState = (subagent: AgentSubagentState, convId: str
 
 const resolveExistingSubagentStreamPayload = (existingResult: JsonValue | null): SubagentStreamPayload => {
     if (!isPlainObject(existingResult)) {
-        return { toolCalls: [], textBlocks: [] };
+        return { toolCalls: [], textBlocks: [], preview: null };
     }
     const streamValue = existingResult['subagentStream'];
     if (!isPlainObject(streamValue)) {
-        return { toolCalls: [], textBlocks: [] };
+        return { toolCalls: [], textBlocks: [], preview: null };
     }
     const toolCalls = streamValue['toolCalls'];
     const textBlocks = streamValue['textBlocks'];
+    const preview = streamValue['preview'];
     return {
         toolCalls: isArray(toolCalls) ? toolCalls : [],
-        textBlocks: isArray(textBlocks) ? textBlocks : []
+        textBlocks: isArray(textBlocks) ? textBlocks : [],
+        preview: isPlainObject(preview) ? preview : null
     };
 };
 
 const buildParentToolCallResultPayload = (subagent: AgentSubagentState, convId: string, existingResult: JsonValue | null = null): JsonObject => {
     const streamPayload = resolveExistingSubagentStreamPayload(existingResult);
-    return buildCanonicalParentToolCallResultPayload(buildSubagentPayloadFromState(subagent, convId), streamPayload.toolCalls, streamPayload.textBlocks);
+    return buildCanonicalParentToolCallResultPayload(buildSubagentPayloadFromState(subagent, convId), streamPayload.toolCalls, streamPayload.textBlocks, streamPayload.preview);
 };
 
 const readOptionalSubagentText = (value: JsonValue | undefined, label: string): string | null | undefined => {
@@ -134,6 +154,9 @@ const tryResolveBackendSubagentToolResultRecord = (toolResult: JsonValue | null 
         return { ok: false, error: new Error('Subagent tool result is missing subagent.') };
     }
     const subagentStreamValue = parsedToolResult['subagent_stream'];
+    if (subagentStreamValue === undefined && isToolPreviewOmissionSummary(parsedToolResult)) {
+        return { ok: true, subagentRecord: subagentValue, toolCalls: [], textBlocks: [], omittedToolCalls: 0, omittedTextBlocks: 0, streamOmitted: true };
+    }
     if (!isPlainObject(subagentStreamValue)) {
         return { ok: false, error: new Error('Subagent tool result is missing subagent_stream.') };
     }
@@ -145,11 +168,16 @@ const tryResolveBackendSubagentToolResultRecord = (toolResult: JsonValue | null 
     if (!isArray(textBlocksValue)) {
         return { ok: false, error: new Error('Subagent tool result is missing subagent_stream.text_blocks.') };
     }
+    const toolCalls = partitionToolPreviewSequence(toolCallsValue);
+    const textBlocks = partitionToolPreviewSequence(textBlocksValue);
     return {
         ok: true,
         subagentRecord: subagentValue,
-        toolCalls: toolCallsValue,
-        textBlocks: textBlocksValue
+        toolCalls: toolCalls.items,
+        textBlocks: textBlocks.items,
+        omittedToolCalls: toolCalls.omittedCount,
+        omittedTextBlocks: textBlocks.omittedCount,
+        streamOmitted: false
     };
 };
 
@@ -207,7 +235,8 @@ const buildCanonicalSubagentToolResult = (toolResult: JsonValue | null | undefin
         if (tokenUsage !== null && !isPlainObject(tokenUsage)) throw new Error('Subagent tool result field token_usage is invalid.');
         subagentPayload['tokenUsage'] = tokenUsage;
     }
-    return buildCanonicalParentToolCallResultPayload(subagentPayload, decodeSubagentStreamToolCalls(resolved.toolCalls), decodeSubagentStreamTextBlocks(resolved.textBlocks));
+    const textBlocks = decodeSubagentStreamTextBlocks(resolved.textBlocks);
+    return buildCanonicalParentToolCallResultPayload(subagentPayload, decodeSubagentStreamToolCalls(resolved.toolCalls), textBlocks, buildSubagentStreamPreview(resolved, textBlocks));
 };
 
 const buildAcceptedParentToolCallResult = (toolResult: JsonValue | null | undefined): JsonObject | null => {

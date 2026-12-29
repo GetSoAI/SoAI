@@ -3,8 +3,12 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationInfo, ValidatorFunctionWrapHandler, field_validator
 from pydantic.types import JsonValue
+
+from core.tasks.metadata_json import restore_calculator_task_decimal_tokens
+from core.tasks.type_catalog import TASK_TYPE_MCP_TOOL_CALL
+from core.types.json import JSONValue, is_json_dict
 
 __all__ = ("TaskQueryResponse",)
 
@@ -28,3 +32,17 @@ class TaskQueryResponse(BaseModel):
     error_code: int | None = None
     error_type: str | None = None
     error_message: str | None = None
+
+    @field_validator("metadata", mode="wrap")
+    @classmethod
+    def preserve_calculator_numbers(
+        cls,
+        value: JSONValue,
+        handler: ValidatorFunctionWrapHandler,
+        info: ValidationInfo[JSONValue],
+    ) -> dict[str, JsonValue]:
+        validated: dict[str, JsonValue] = handler(value)
+        task_type = info.data.get("task_type")
+        if task_type == TASK_TYPE_MCP_TOOL_CALL and is_json_dict(value):
+            restore_calculator_task_decimal_tokens(validated, value, task_type=task_type)
+        return validated

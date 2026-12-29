@@ -18,6 +18,7 @@ from core.archives.reservations import (
 )
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import (
+    ConfigurationError,
     InsufficientDiskSpaceError,
     PayloadTooLargeError,
     StateError,
@@ -40,6 +41,7 @@ from core.network.outbound_http_profiles import build_outbound_request_headers
 from core.network.resumable_downloads import DownloadStreamState
 from core.network.resumable_http_stream_sync import ResumableHTTPStreamSync
 from core.network.transfer_retry import build_http_transfer_retry_policy
+from core.runtime.network_policy import OfflineModeError
 from core.streaming.byte_chunks import iter_batched_byte_chunks
 from core.timing.constants import BACKGROUND_TIMEOUT_SEC
 
@@ -66,6 +68,7 @@ def download_update_file(
     timeout: float,
     temp_path: str,
     max_download_bytes: int,
+    config_path: str,
     reservation_provider: StorageManagerProtocol,
     suffix: str = ".zip",
     on_progress: Callable[[int, int], None] | None = None,
@@ -79,7 +82,7 @@ def download_update_file(
             request.Request(validated_url, headers=dict(headers)),
             timeout=io_timeout,
             offline_mode=False,
-            artifact_download=True,
+            artifact_config_path=config_path,
         )
 
     def read_metadata(headers: Mapping[str, str]) -> HTTPDownloadResponseMetadata:
@@ -97,7 +100,9 @@ def download_update_file(
     )
     recoverable_exceptions = HTTP_RECOVERABLE_EXCEPTIONS + (
         httpx2.HTTPError,
+        ConfigurationError,
         InsufficientDiskSpaceError,
+        OfflineModeError,
         PayloadTooLargeError,
         StateError,
         ValidationError,

@@ -1,0 +1,261 @@
+/* SoAI - Shared drawing editor controls [frontend/assets/css/components/modals/drawing-editor.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    .drawing-toolbar {
+        --drawing-toolbar-item-gap: var(--header-button-gap);
+        --drawing-toolbar-separator-margin: calc((var(--drawing-toolbar-item-gap) + var(--border-width-1)) / -2);
+        --drawing-swatch-gap: var(--space-05);
+        --drawing-swatch-size: calc((var(--icon-button-size) - var(--drawing-swatch-gap)) / 2 - 1px);
+
+        position: relative;
+        container-type: inline-size;
+        min-inline-size: 0;
+        block-size: calc(var(--icon-button-size) + 2 * var(--space-1));
+    }
+
+    .drawing-toolbar__panel {
+        position: absolute;
+        inset: 0;
+    }
+
+    .drawing-toolbar__panel:not([hidden]) {
+        display: flex;
+        align-items: center;
+        gap: var(--drawing-toolbar-item-gap);
+        block-size: 100%;
+        overflow-x: auto;
+        overflow-y: hidden;
+        padding-inline: var(--space-1);
+    }
+
+    .drawing-toolbar__panel > * {
+        flex: 0 0 auto;
+    }
+
+    .drawing-toolbar__group {
+        display: flex;
+        align-items: center;
+        gap: var(--drawing-toolbar-item-gap);
+        min-width: 0;
+    }
+
+    .drawing-toolbar__history {
+        margin-inline-start: auto;
+    }
+
+    .drawing-toolbar__separator {
+        align-self: stretch;
+        width: var(--border-width-1);
+        margin-inline: var(--drawing-toolbar-separator-margin);
+        margin-block: var(--space-2);
+        background: var(--ui-separator-gradient-vertical);
+    }
+
+    .drawing-tool[aria-pressed='true'] {
+        border-color: var(--accent-primary);
+        background-color: color-mix(in srgb, var(--accent-primary) 18%, transparent);
+        color: var(--accent-primary);
+    }
+
+    .drawing-palette {
+        align-items: stretch;
+        height: var(--icon-button-size);
+    }
+
+    .drawing-swatches {
+        display: grid;
+        grid-template-columns: repeat(5, var(--drawing-swatch-size));
+        grid-template-rows: repeat(2, var(--drawing-swatch-size));
+        align-content: center;
+        gap: var(--drawing-swatch-gap);
+    }
+
+    .drawing-swatch {
+        width: 100%;
+        height: 100%;
+        border: var(--border-width-1) solid var(--surface-card-border);
+        border-radius: var(--border-round);
+        padding: 0;
+        cursor: pointer;
+        appearance: none;
+        background: var(--drawing-swatch-color);
+        transition: transform var(--transition-fast);
+    }
+
+    .drawing-swatch:hover {
+        transform: scale(1.12);
+    }
+
+    .drawing-swatch[aria-pressed='true'] {
+        border-color: var(--surface-card);
+        box-shadow: 0 0 0 var(--border-width-2) var(--accent-primary);
+    }
+
+    .drawing-color-input {
+        width: var(--icon-button-size);
+        height: var(--icon-button-size);
+        border: none;
+        border-radius: var(--border-round);
+        padding: var(--space-1);
+        cursor: pointer;
+        appearance: none;
+        background: var(--drawing-spectrum);
+    }
+
+    .drawing-swatch:focus-visible,
+    .drawing-color-input:focus-visible {
+        outline: var(--border-width-2) solid var(--accent-primary);
+        outline-offset: var(--border-width-2);
+    }
+
+    .drawing-color-input::-webkit-color-swatch-wrapper {
+        padding: 0;
+    }
+
+    .drawing-color-input::-webkit-color-swatch {
+        border: var(--border-width-2) solid var(--surface-card);
+        border-radius: var(--border-round);
+    }
+
+    .drawing-color-input::-moz-color-swatch {
+        border: var(--border-width-2) solid var(--surface-card);
+        border-radius: var(--border-round);
+    }
+
+    .drawing-size {
+        gap: var(--space-2);
+        height: var(--icon-button-size);
+        border: var(--border-width-1) solid var(--surface-card-border);
+        border-radius: var(--border-radius);
+        padding-inline: var(--space-1) var(--space-3);
+    }
+
+    .drawing-size-preview {
+        --drawing-size: 2px;
+        --drawing-swatch-color: currentColor;
+
+        display: grid;
+        flex: 0 0 auto;
+        place-items: center;
+        width: calc(var(--icon-button-size) - var(--space-3));
+        height: calc(var(--icon-button-size) - var(--space-3));
+        border: var(--border-width-1) solid var(--surface-card-border);
+        border-radius: var(--border-round);
+        background: var(--color-white);
+    }
+
+    .drawing-size-preview::before {
+        --drawing-size-dot: min(var(--drawing-size), calc(var(--icon-button-size) - var(--space-3) - var(--space-1)));
+
+        width: var(--drawing-size-dot);
+        height: var(--drawing-size-dot);
+        border-radius: var(--border-round);
+        background: var(--drawing-swatch-color);
+        content: '';
+    }
+
+    .drawing-size-preview[data-drawing-tool='highlighter']::before {
+        opacity: 0.4;
+    }
+
+    .drawing-size-preview[data-drawing-tool='eraser']::before {
+        border: var(--border-width-1) solid var(--color-grey-400);
+        background: var(--color-white);
+    }
+
+    .drawing-size-input {
+        flex: 0 0 auto;
+        width: 112px;
+        margin: 0;
+    }
+
+    .drawing-size-value {
+        min-width: 2ch;
+        color: var(--text-tertiary);
+        font-size: var(--font-size-sm);
+        font-variant-numeric: tabular-nums;
+        text-align: end;
+    }
+
+    .drawing-toolbar__text:not([hidden]) {
+        overflow: hidden;
+    }
+
+    .drawing-toolbar__text > .drawing-toolbar__text-fields {
+        flex: 0 1 auto;
+        block-size: 100%;
+        overflow-x: auto;
+        overflow-y: hidden;
+        padding-inline-start: var(--border-width-2);
+    }
+
+    .drawing-toolbar__text-fields > * {
+        flex: 0 0 auto;
+    }
+
+    .drawing-toolbar__text-fields .drawing-size-input {
+        inline-size: clamp(var(--space-6), 10cqi, 112px);
+    }
+
+    .drawing-text-value.form-input {
+        inline-size: clamp(7ch, 21cqi, 28ch);
+        block-size: var(--icon-button-size);
+        min-block-size: 0;
+        padding-block: calc((var(--icon-button-size) - 1lh) / 2 - var(--border-width-1));
+        padding-inline: var(--space-2);
+        font-family: inherit;
+        overflow-x: hidden;
+        white-space: pre;
+        resize: none;
+    }
+
+    .drawing-text-value.form-input[data-multiline] {
+        padding-block: var(--border-width-1);
+        line-height: 1.2;
+    }
+
+    .drawing-toolbar__text-fields > .dropdown-select {
+        flex-basis: clamp(5.5rem, 16cqi, 10rem);
+        min-inline-size: 0;
+    }
+
+    .drawing-toolbar__text-fields > .dropdown-select > select {
+        text-overflow: ellipsis;
+    }
+
+    .drawing-status:not([hidden]) {
+        position: absolute;
+        z-index: var(--z-above-sibling);
+        inset-block-start: 100%;
+        inset-inline: 0;
+        border-radius: var(--border-radius);
+        padding: var(--space-1) var(--space-2);
+        background: var(--surface-card);
+        color: var(--text-primary);
+        pointer-events: none;
+    }
+
+    .drawing-canvas {
+        cursor: crosshair;
+        touch-action: none;
+        user-select: none;
+    }
+
+    .drawing-canvas[data-drawing-tool='eraser'] {
+        cursor: cell;
+    }
+
+    .drawing-canvas[data-drawing-tool='text'] {
+        cursor: text;
+    }
+
+    .drawing-canvas[data-drawing-tool='text']:focus-visible {
+        outline: var(--border-width-2) solid var(--control-focus-ring-color);
+        outline-offset: calc(-1 * var(--border-width-2));
+    }
+
+    .drawing-canvas[data-drawing-tool='pan'] {
+        pointer-events: none;
+    }
+}

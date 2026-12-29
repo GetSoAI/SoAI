@@ -14,7 +14,7 @@ from app.installation_transaction_admission import (
 from app.updater.software_update.activation_state import (
     activation_commit_lock_path,
     persist_committed_activation_result,
-    persist_failed_activation_result,
+    persist_interrupted_activation_result,
     require_update_candidate_stopped,
     validate_update_recovery_evidence,
 )
@@ -57,6 +57,7 @@ from core.bootstrap.lock import acquire_interprocess_lock
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import (
     ConflictError,
+    ProcessError,
     SecurityError,
     SoAIError,
     StateError,
@@ -81,6 +82,7 @@ LOGGER_NAME = "SoAI.app.updater.install_transaction_recovery"
 RECOVERY_OPERATION_EXCEPTIONS = RECOVERABLE_EXCEPTIONS + (
     OSError,
     ConflictError,
+    ProcessError,
     SecurityError,
     StateError,
     ValidationError,
@@ -110,7 +112,7 @@ def restore_transaction(
                 if os.path.exists(marker_path(paths.transaction_path, SUCCESS_COMPLETE_MARKER)):
                     persist_committed_activation_result(paths)
                 else:
-                    persist_failed_activation_result(paths)
+                    persist_interrupted_activation_result(paths)
                 cleaned = cleanup_update_transaction(
                     paths, logger, retain_storage=not cleanup_after_recovery
                 )
@@ -144,7 +146,7 @@ def restore_transaction(
             restore_application_update_state(paths, persisted_state_present=inventory is not None)
             fsync_directory(paths.base_path, strict=True)
             write_marker(paths.transaction_path, ROLLBACK_COMPLETE_MARKER)
-            persist_failed_activation_result(paths)
+            persist_interrupted_activation_result(paths)
             if cleanup_after_recovery and not cleanup_update_transaction(paths, logger):
                 return False
             if cleanup_after_recovery:
@@ -173,6 +175,7 @@ def recover_interrupted_update_transactions(
     defer_to_inherited_installer: bool = False,
     retained_installation_root: str | None = None,
     installation_lock_held: bool = False,
+    cancelled_installer_transaction: str | None = None,
 ) -> bool:
     resolved_base_path = os.path.abspath(base_path)
     if not os.path.isdir(resolved_base_path):
@@ -258,7 +261,9 @@ def recover_interrupted_update_transactions(
                     )
                     recovered = False
                     continue
-                persist_failed_activation_result(paths)
+                persist_interrupted_activation_result(
+                    paths, installer_cancelled=transaction_path == cancelled_installer_transaction
+                )
                 if cleanup_after_recovery:
                     recovered = cleanup_update_transaction(paths, logger) and recovered
             return recovered
@@ -298,7 +303,7 @@ def recover_unarmed_update_transaction(
             )
             if action is not UpdateRecoveryAction.CLEAN_INTERRUPTED:
                 raise StateError("Installer abort is no longer an unarmed preparation.")
-            persist_failed_activation_result(paths)
+            persist_interrupted_activation_result(paths)
             if cleanup_after_recovery and (
                 not cleanup_update_transaction(paths, logger)
                 or os.path.lexists(paths.transaction_path)

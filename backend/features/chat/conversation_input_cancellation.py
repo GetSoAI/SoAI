@@ -11,9 +11,6 @@ from core.runtime.request_context import RequestContext
 from core.runtime.soai_identifiers import create_system_id
 from core.tasks.task_cancellation import cancel
 from core.validation.strings import coerce_optional_trimmed_str
-from features.api.routes.webui.conversation_input_queue_events import (
-    publish_current_input_queue_changed,
-)
 from features.chat.conversation_stream_cancellation import (
     cancel_conversation_stream_runtime,
     mark_conversation_stream_runtime_cancellation_requested,
@@ -23,36 +20,9 @@ from features.chat.conversation_stream_cancellation import (
 if TYPE_CHECKING:
     from features.api.runtime.container.types import ApiDependencies
 
-__all__ = (
-    "cancel_active_conversation_input",
-    "prepare_forced_steers_before_cancellation",
-)
+__all__ = ("cancel_active_conversation_input",)
 
 LOGGER_NAME = "SoAI.features.chat.conversation_input_cancellation"
-
-
-async def prepare_forced_steers_before_cancellation(
-    api_dependencies: ApiDependencies,
-    *,
-    user_id: int,
-    conv_id: str,
-    request_id: str | None = None,
-    agent_turn_id: str | None = None,
-) -> bool:
-    result = await api_dependencies.database_input_queue.force_pending_steers(
-        conv_id=conv_id,
-        user_id=user_id,
-        request_id=request_id,
-        agent_turn_id=agent_turn_id,
-    )
-    if result.get("created") is not True:
-        return False
-    await publish_current_input_queue_changed(
-        api_dependencies=api_dependencies,
-        user_id=user_id,
-        conv_id=conv_id,
-    )
-    return True
 
 
 async def _publish_persisted_input_cancellation(

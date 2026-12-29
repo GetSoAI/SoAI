@@ -12,18 +12,6 @@
         }
     }
 
-    @keyframes slide-up {
-        from {
-            transform: translateY(100%);
-            opacity: 0;
-        }
-
-        to {
-            transform: translateY(0);
-            opacity: 1;
-        }
-    }
-
     @keyframes soai-running-surface-pulse {
         0%,
         100% {
@@ -134,9 +122,17 @@
         }
     }
 
+    @keyframes effect-paint-enter {
+        from {
+            background-color: transparent;
+            -webkit-backdrop-filter: none;
+            backdrop-filter: none;
+        }
+    }
+
     @keyframes effect-fade-enter {
         from {
-            opacity: 0;
+            opacity: var(--motion-effect-enter-opacity);
         }
 
         to {
@@ -146,8 +142,8 @@
 
     @keyframes effect-slide-enter {
         from {
-            opacity: 0;
-            transform: translateY(16px);
+            opacity: var(--motion-effect-enter-opacity);
+            transform: translateY(calc(-1 * var(--space-3)));
         }
 
         to {
@@ -158,7 +154,7 @@
 
     @keyframes effect-scale-enter {
         from {
-            opacity: 0;
+            opacity: var(--motion-effect-enter-opacity);
             transform: scale(0.96);
         }
 
@@ -170,13 +166,13 @@
 
     @keyframes effect-zoom-enter {
         0% {
-            opacity: 0;
-            transform: scale(0.85);
+            opacity: var(--motion-effect-enter-opacity);
+            transform: scale(0.94);
         }
 
         70% {
             opacity: 1;
-            transform: scale(1.02);
+            transform: scale(1.006);
         }
 
         100% {
@@ -187,8 +183,8 @@
 
     @keyframes effect-lateral-enter {
         from {
-            opacity: 0;
-            transform: translateX(calc(24px * var(--dir-sign)));
+            opacity: var(--motion-effect-enter-opacity);
+            transform: translateX(calc(var(--space-5) * var(--dir-sign)));
         }
 
         to {

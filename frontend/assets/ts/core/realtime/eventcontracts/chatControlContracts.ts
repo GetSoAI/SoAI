@@ -34,6 +34,7 @@ interface ChatTokenCountResultEvent extends ConversationBoundEvent {
     type: 'chat_token_count_result';
     requestId: string;
     usagePreview: TokenUsageSnapshot;
+    compactionWarning: 'context_budget_unavailable' | null;
 }
 interface PromptBudgetDetails {
     type: 'prompt_budget_capped' | 'prompt_budget_exceeded';
@@ -88,7 +89,11 @@ const requireType = <Type extends string>(record: OpaqueJsonObject, expected: Ty
 
 const decodeTokenCountResult = (payload: JsonValue): ChatTokenCountResultEvent => {
     const record = requireRecord(payload, 'Chat token count result');
-    return { type: requireType(record, WEBSOCKET_EVENT_TYPES.CHAT_TOKEN_COUNT_RESULT), convId: readRequiredTrimmedStringValue(record['conv_id'], 'Chat token count result.conv_id'), requestId: readRequiredTrimmedStringValue(record['request_id'], 'Chat token count result.request_id'), usagePreview: decodeTokenUsageSnapshot(record['usage_preview'] ?? null) };
+    const compactionWarning = record['compaction_warning'];
+    if (compactionWarning !== undefined && compactionWarning !== null && compactionWarning !== 'context_budget_unavailable') {
+        throw new TypeError('Chat token count result.compaction_warning is invalid');
+    }
+    return { type: requireType(record, WEBSOCKET_EVENT_TYPES.CHAT_TOKEN_COUNT_RESULT), convId: readRequiredTrimmedStringValue(record['conv_id'], 'Chat token count result.conv_id'), requestId: readRequiredTrimmedStringValue(record['request_id'], 'Chat token count result.request_id'), usagePreview: decodeTokenUsageSnapshot(record['usage_preview'] ?? null), compactionWarning: compactionWarning === 'context_budget_unavailable' ? compactionWarning : null };
 };
 
 const decodeTokenCountError = (payload: JsonValue): ChatTokenCountErrorEvent => {

@@ -1,11 +1,10 @@
 /* SoAI - Wizard licensing mutation and document contracts [frontend/assets/ts/core/api/contracts/wizardLicensingMutations.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { requireFingerprint } from '@core/api/contracts/wizardLicensingContracts.ts';
+import { requireString } from '@core/api/contracts/licensingEntitlementContracts.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
 import { assertExactRecordKeys, requireRecord } from '@core/types/payloadRecordReaders.ts';
-import type { JsonValue } from '@core/types/jsonValues.ts';
-
-type WizardLicensingPayloadValue = JsonValue | undefined;
 
 interface WizardLicensingDocumentResponse {
     schemaVersion: 1;
@@ -14,17 +13,6 @@ interface WizardLicensingDocumentResponse {
     fingerprint: string;
     licenseText: string;
 }
-
-const requireString = (value: WizardLicensingPayloadValue, label: string): string => {
-    if (typeof value !== 'string' || !value.trim()) throw new TypeError(`${label} must be a non-empty string.`);
-    return value;
-};
-
-const requireFingerprint = (value: WizardLicensingPayloadValue, label: string): string => {
-    const fingerprint = requireString(value, label);
-    if (!/^sha256:[a-f0-9]{64}$/.test(fingerprint)) throw new TypeError(`${label} must be a SHA-256 fingerprint.`);
-    return fingerprint;
-};
 
 const decodeWizardLicensingDocument = (value: ApiResponsePayload): WizardLicensingDocumentResponse => {
     const record = requireRecord(value, 'Wizard licensing document');

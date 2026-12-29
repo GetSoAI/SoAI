@@ -3,6 +3,7 @@
 
 import type { AcceptedPowerActionResponse, PowerOperationResponse } from '@core/api/contracts/powerContracts.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
+import type { ModalHeroIconName } from '@core/ui/icons/heroIcons.ts';
 import type { PowerActionId } from '@features/power/actions.ts';
 
 export interface CountdownPresentation {
@@ -62,7 +63,7 @@ export interface ActionDefinition {
         title: string;
         message: string;
         warning: string;
-        icon: IconName;
+        icon: ModalHeroIconName;
     };
 }
 

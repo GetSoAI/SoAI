@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from core.errors.exceptions import ConflictError, StateError
+from core.errors.exceptions import ConflictError, SecurityError, StateError
 from core.tasks.type_catalog import TASK_TYPE_CHAT_COMPLETION
 from core.validation.epoch import require_unix_epoch_ms
 from features.api.runtime.chat_stream_registry import (
@@ -13,13 +13,14 @@ from features.api.runtime.chat_stream_registry import (
 )
 
 if TYPE_CHECKING:
+    from core.people_chat.identity import PeopleSession
     from core.types.json import JSONValue
     from features.api.routes.webui.conversation_pdf_export_metadata import (
         ConversationPdfExportMetadata,
     )
     from features.api.runtime.context import ApiContext
 
-__all__ = ("validate_conversation_pdf_export_snapshot",)
+__all__ = ("validate_conversation_pdf_export_snapshot", "validate_people_export_snapshot")
 
 
 def _require_conversation_version(value: JSONValue | bytes) -> int:
@@ -52,12 +53,45 @@ async def _require_no_active_chat_runtime(
         raise ConflictError("Conversation is currently running and cannot be exported.")
 
 
+async def validate_people_export_snapshot(
+    api_context: ApiContext,
+    user_id: int,
+    session: PeopleSession | None,
+    thread_id: str,
+    expected: str,
+) -> None:
+    if session is None or session.user_id != user_id:
+        raise SecurityError("A browser session is required.")
+    thread = await api_context.dependencies.database_people_chat.detail(session, thread_id)
+    version = ":".join(
+        str(thread[key])
+        for key in (
+            "boot_id",
+            "revision",
+            "archive_revision",
+            "cleared_through",
+            "directory_revision",
+        )
+    )
+    if thread["thread_id"] != thread_id or version != expected:
+        raise ConflictError("Conversation has changed since the export snapshot was created.")
+
+
 async def validate_conversation_pdf_export_snapshot(
     *,
     api_context: ApiContext,
     user_id: int,
     metadata: ConversationPdfExportMetadata,
 ) -> None:
+    if metadata.people_snapshot is not None:
+        await validate_people_export_snapshot(
+            api_context,
+            user_id,
+            metadata.people_session,
+            metadata.conversation_id,
+            metadata.people_snapshot,
+        )
+        return
     record = await api_context.dependencies.database_conversations.get_conversation(
         metadata.conversation_id,
         user_id,

@@ -59,9 +59,7 @@ def _format_latest_run(row: SQLiteRowDict) -> JSONDict | None:
     }
 
 
-def format_automation_row(row: SQLiteRowDict | None) -> JSONDict | None:
-    if not row:
-        return None
+def _read_schedule(row: SQLiteRowDict) -> tuple[str, str, str, str, str, str | None]:
     automation_id = require_automation_str_field(
         row,
         "id",
@@ -98,6 +96,13 @@ def format_automation_row(row: SQLiteRowDict | None) -> JSONDict | None:
         build_error=StateError,
         label_prefix=_LABEL_PREFIX,
     )
+    return automation_id, title, timezone_value, start_local, recurrence, color
+
+
+def format_automation_row(row: SQLiteRowDict | None) -> JSONDict | None:
+    if not row:
+        return None
+    automation_id, title, timezone_value, start_local, recurrence, color = _read_schedule(row)
     turns = decode_automation_row_str_list(
         row,
         "turns",
@@ -185,42 +190,7 @@ def format_automation_row(row: SQLiteRowDict | None) -> JSONDict | None:
 def format_automation_window_source_row(row: SQLiteRowDict | None) -> JSONDict | None:
     if not row:
         return None
-    automation_id = require_automation_str_field(
-        row,
-        "id",
-        build_error=StateError,
-        label_prefix=_LABEL_PREFIX,
-    )
-    title = require_automation_str_field(
-        row,
-        "title",
-        build_error=StateError,
-        label_prefix=_LABEL_PREFIX,
-    )
-    timezone_value = require_automation_str_field(
-        row,
-        "timezone",
-        build_error=StateError,
-        label_prefix=_LABEL_PREFIX,
-    )
-    start_local = require_automation_str_field(
-        row,
-        "start_local",
-        build_error=StateError,
-        label_prefix=_LABEL_PREFIX,
-    )
-    recurrence = require_automation_str_field(
-        row,
-        "recurrence",
-        build_error=StateError,
-        label_prefix=_LABEL_PREFIX,
-    )
-    color = require_automation_optional_color_field(
-        row,
-        "color",
-        build_error=StateError,
-        label_prefix=_LABEL_PREFIX,
-    )
+    automation_id, title, timezone_value, start_local, recurrence, color = _read_schedule(row)
     return {
         "id": automation_id,
         "title": title,

@@ -52,6 +52,7 @@ from features.api.runtime.conversation_mcp_state_merge import (
     resolve_effective_conversation_mcp_config,
 )
 from features.api.runtime.conversation_model_settings import (
+    require_conversation_workspace_revision,
     update_conversation_model_settings,
 )
 from features.api.runtime.conversation_settings_mutation import (
@@ -219,6 +220,12 @@ async def update_conversation_settings_record(
             conv_id=resolved_conv_id,
             user_id=current_user["id"],
             model_settings=normalized_merged_settings,
+            use_for_new_conversations=payload.use_for_new_conversations,
+            expected_workspace_revision=(
+                require_conversation_workspace_revision(current_user)
+                if "workspace_path" in model_settings_patch
+                else None
+            ),
         )
         if previous_mode != next_mode:
             await publish_agent_mode_changed_event(

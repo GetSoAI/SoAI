@@ -9,13 +9,16 @@ __all__ = ("build_ffmpeg_extraction_prefix",)
 
 
 def build_ffmpeg_extraction_prefix(
-    source_path: str,
     timestamp_seconds: float,
+    *,
+    executable: str = "ffmpeg",
 ) -> tuple[str, ...]:
     return (
-        *media_process_base_argv(),
+        *media_process_base_argv(executable),
         "-ss",
         f"{timestamp_seconds:.6f}",
+        "-protocol_whitelist",
+        "fd",
         "-i",
-        source_path,
+        "fd:",
     )

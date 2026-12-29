@@ -68,8 +68,16 @@ def build_sqlite_read_pragmas(read_mmap_size_mb: int) -> tuple[str, ...]:
     return _build_sqlite_mmap_pragmas(SQLITE_READ_PRAGMAS, read_mmap_size_mb)
 
 
-def build_sqlite_write_pragmas(write_mmap_size_mb: int) -> tuple[str, ...]:
-    return _build_sqlite_mmap_pragmas(SQLITE_WRITE_PRAGMAS, write_mmap_size_mb)
+def build_sqlite_write_pragmas(
+    write_mmap_size_mb: int, *, full_durability: bool = False
+) -> tuple[str, ...]:
+    pragmas = SQLITE_WRITE_PRAGMAS
+    if full_durability:
+        pragmas = tuple(
+            "PRAGMA synchronous = FULL;" if pragma == "PRAGMA synchronous = NORMAL;" else pragma
+            for pragma in pragmas
+        )
+    return _build_sqlite_mmap_pragmas(pragmas, write_mmap_size_mb)
 
 
 def configure_sqlite_connection(
@@ -97,7 +105,19 @@ def resolve_sqlite_database_target(
     *,
     is_shared_memory_mode: bool,
     read_only: bool,
+    immutable: bool = False,
+    require_existing: bool = False,
 ) -> tuple[str, bool]:
+    if immutable or require_existing:
+        if is_shared_memory_mode or (immutable and not read_only):
+            raise ValueError("SQLite file inspection requires a compatible local file mode.")
+        absolute_path = os.path.abspath(db_path)
+        if os.name == "nt":
+            absolute_path = absolute_path.replace("\\", "/")
+        normalized_path = quote(absolute_path, safe="/:")
+        mode = "ro" if read_only else "rw"
+        immutable_parameter = "&immutable=1" if immutable else ""
+        return (f"file:{normalized_path}?mode={mode}{immutable_parameter}", True)
     if is_shared_memory_mode:
         return (db_path, True)
     if not read_only or os.name == "nt":

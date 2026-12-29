@@ -14,6 +14,7 @@ from app.installation_transaction_admission import (
 )
 from app.updater.software_update.activation_state import (
     activation_commit_lock_path,
+    activation_receipt_path,
     find_pending_update_activation,
     persist_committed_activation_result,
     read_update_activation_identity,
@@ -46,6 +47,7 @@ from core.errors.exceptions import ConflictError, SecurityError, StateError, Val
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.filesystem.atomic_write_primitives import fsync_directory
 from core.logging.protocols import LoggerProtocol
+from core.tasks.software_update_notice import read_software_update_notice
 from core.tasks.software_update_result import (
     clear_software_update_result,
     read_software_update_result,
@@ -178,7 +180,27 @@ def dispose_committed_update_storage_once(base_path: str, logger: LoggerProtocol
             cleanup_path = os.path.join(resolved_base_path, name)
             finish_update_cleanup(resolved_base_path, cleanup_path, logger)
         for paths in committed:
-            persist_committed_activation_result(paths)
+            identity = read_update_activation_identity(paths)
+            expected = (identity.task_id, identity.from_version, identity.to_version)
+            notice = read_software_update_notice(resolved_base_path)
+            reconciled = (
+                notice is not None
+                and notice.status == "completed"
+                and (notice.task_id, notice.from_version, notice.to_version) == expected
+            )
+            if reconciled:
+                result = read_software_update_result(resolved_base_path)
+                if result is not None and (
+                    result.status != "completed"
+                    or (result.task_id, result.from_version, result.to_version) != expected
+                ):
+                    raise StateError(
+                        "Committed update cleanup conflicts with its durable result; evidence was retained."
+                    )
+            if not reconciled or not os.path.isfile(activation_receipt_path(identity)):
+                persist_committed_activation_result(paths)
+            if reconciled:
+                clear_software_update_result(resolved_base_path)
             disposed = (
                 cleanup_update_transaction(paths, logger, deferrable=True, log_deferral=False)
                 and disposed

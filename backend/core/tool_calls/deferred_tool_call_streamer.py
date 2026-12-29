@@ -26,6 +26,8 @@ from core.tool_calls.deferred_tool_call_row import (
     create_deferred_tool_call_identity,
     load_deferred_tool_call_row_noncritical,
 )
+from core.tool_calls.live_update_identity import ToolCallLiveUpdateIdentity
+from core.tool_calls.live_update_publishing import publish_tool_call_live_update
 from core.tool_calls.status_values import (
     is_terminal_tool_call_status,
     normalize_tool_call_status,
@@ -160,19 +162,53 @@ class DeferredToolCallStreamer:
                     details={"call_id": self.deps.call_id},
                 )
 
-    async def finalize(
+    async def update(
         self,
         *,
         status: str,
         duration_ms: int,
         error_message: str | None,
         result_payload: JSONValue | None,
+        activity_output: JSONDict | None = None,
     ) -> None:
         async with self._transition_lock:
             if self._finalized:
                 return
             row = await self._load_tool_call_row()
             if row is None:
+                return
+            if activity_output is not None:
+                result_payload = {
+                    **(result_payload if isinstance(result_payload, dict) else {}),
+                    "activity_output": activity_output,
+                }
+            if not is_terminal_tool_call_status(status):
+                projection = await self.deps.database_tool_calls.get_tool_call_by_storage_id(
+                    row.storage_call_id
+                )
+                if projection is None or is_terminal_tool_call_status(
+                    str(projection.get("status"))
+                ):
+                    return
+                await publish_tool_call_live_update(
+                    event_bus=self.deps.event_bus,
+                    database_tool_calls=self.deps.database_tool_calls,
+                    identity=ToolCallLiveUpdateIdentity(
+                        user_id=self.deps.user_id,
+                        conv_id=row.conv_id,
+                        request_id=None,
+                        assistant_at_ms=row.assistant_at_ms,
+                        assistant_turn_at_ms=self.deps.assistant_turn_at_ms,
+                        model_variant_index=self.deps.model_variant_index,
+                    ),
+                    call_id=self.deps.call_id,
+                    event_type="tool_call_updated",
+                    tool_payload=projection,
+                    status=status,
+                    duration_ms=duration_ms,
+                    started_at_ms=None,
+                    tool_result=result_payload,
+                )
                 return
             completed_at_ms = epoch_ms()
             persisted = await persist_deferred_tool_call_terminal_state(

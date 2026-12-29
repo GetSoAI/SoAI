@@ -6,6 +6,7 @@ import { AccountManager, type AccountManagerHost } from '@core/layout/header/Acc
 import { ActionZoneManager, type ActionZoneManagerHost } from '@core/layout/header/actionzonemanager/service.ts';
 import { ClockManager, type ClockManagerHost } from '@core/layout/header/ClockManager.ts';
 import { LicensingShortcutController } from '@core/layout/header/LicensingShortcutController.ts';
+import { LowDiskSpaceController } from '@core/layout/header/LowDiskSpaceController.ts';
 import { ResponsiveManager } from '@core/layout/header/ResponsiveManager.ts';
 import { RestartReminderManager, type RestartReminderHost } from '@core/layout/header/RestartReminderManager.ts';
 import { HeaderSearchManager } from '@core/layout/header/searchmanager/service.ts';
@@ -167,6 +168,7 @@ const createHeaderControllerBundle = ({ dom, lifecycle, services, presentation }
     const clock = new ClockManager({ header: clockHost });
     const restart = new RestartReminderManager({ header: restartHost });
     const licensing = new LicensingShortcutController();
+    const lowDiskSpace = new LowDiskSpaceController();
     const account = new AccountManager({ header: accountHost });
     const titleHost: TitleManagerHost = {
         on: (target, event, handler) => lifecycle.on(target, event, handler),
@@ -192,8 +194,8 @@ const createHeaderControllerBundle = ({ dom, lifecycle, services, presentation }
         }
     });
 
-    const controllers = { actions, search, menu, user, theme, clock, restart, licensing, account, responsive, title };
-    const order = [actions, licensing, search, menu, user, theme, clock, restart, account, responsive, title];
+    const controllers = { actions, search, menu, user, theme, clock, restart, licensing, lowDiskSpace, account, responsive, title };
+    const order = [actions, licensing, lowDiskSpace, search, menu, user, theme, clock, restart, account, responsive, title];
     return { controllers, order };
 };
 

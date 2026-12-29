@@ -19,6 +19,7 @@ from app.updater.release_assets import (
     resolve_manifest_assets,
     resolve_release_assets,
 )
+from app.updater.release_contract import release_signing_policy
 from app.updater.release_gateway import (
     build_update_archive_gateway_url,
     build_update_installer_gateway_url,
@@ -29,7 +30,7 @@ from app.updater.release_manifest import (
 )
 from app.updater.release_manifest_types import ReleaseInstaller, ReleaseManifestV1
 from app.updater.release_signature import (
-    release_public_key_fingerprint,
+    MAX_RELEASE_SIGNATURE_BYTES,
     verify_release_manifest_signature,
 )
 from core.errors.exceptions import ValidationError
@@ -52,7 +53,6 @@ __all__ = (
 )
 
 MAX_RELEASE_MANIFEST_BYTES = 64 * 1024 * 1024
-MAX_RELEASE_SIGNATURE_BYTES = 1024
 MAX_RELEASE_CHECKSUM_BYTES = 1024
 
 
@@ -66,8 +66,10 @@ class PreparedReleaseBundle:
     updater: UpdaterComposition
 
 
-def release_public_key_path() -> str:
-    return os.path.join(os.path.dirname(__file__), "release_public_key.txt")
+def release_public_key_path(version: str, edition: str) -> str:
+    return os.path.join(
+        os.path.dirname(__file__), release_signing_policy(version, edition).public_key_file
+    )
 
 
 def _download_bounded_asset(
@@ -76,6 +78,7 @@ def _download_bounded_asset(
     timeout: float,
     maximum_bytes: int,
     label: str,
+    config_path: str,
 ) -> bytes:
     def read_metadata(headers: Mapping[str, str]) -> HTTPDownloadResponseMetadata:
         content_length = headers.get("Content-Length")
@@ -96,7 +99,7 @@ def _download_bounded_asset(
             request.Request(url, headers=dict(headers)),
             timeout=io_timeout,
             offline_mode=False,
-            artifact_download=True,
+            artifact_config_path=config_path,
         )
 
     state = DownloadStreamState(
@@ -146,6 +149,7 @@ def prepare_release_bundle(
     version: str,
     platform_id: str,
     timeout: float,
+    config_path: str,
     public_key_path: str | None = None,
     updater: UpdaterComposition,
 ) -> PreparedReleaseBundle:
@@ -160,12 +164,14 @@ def prepare_release_bundle(
         timeout=timeout,
         maximum_bytes=MAX_RELEASE_MANIFEST_BYTES,
         label="Release manifest",
+        config_path=config_path,
     )
     signature_bytes = _download_bounded_asset(
         url=manifest_assets.signature.url,
         timeout=timeout,
         maximum_bytes=MAX_RELEASE_SIGNATURE_BYTES,
         label="Release manifest signature",
+        config_path=config_path,
     )
     _require_asset_size(
         manifest_bytes,
@@ -177,11 +183,13 @@ def prepare_release_bundle(
         expected_size=manifest_assets.signature.size_bytes,
         label="Release manifest signature",
     )
-    selected_public_key_path = public_key_path or release_public_key_path()
-    verify_release_manifest_signature(
+    policy = release_signing_policy(version, updater.edition)
+    selected_public_key_path = public_key_path or release_public_key_path(version, updater.edition)
+    signer_fingerprint = verify_release_manifest_signature(
         manifest_bytes=manifest_bytes,
         signature_bytes=signature_bytes,
         public_key_path=selected_public_key_path,
+        policy=policy,
     )
     manifest = parse_release_manifest_bytes(
         manifest_bytes,
@@ -193,9 +201,7 @@ def prepare_release_bundle(
             else None
         ),
     )
-    if manifest.public_trust.release_signing_key_sha256 != release_public_key_fingerprint(
-        selected_public_key_path
-    ):
+    if manifest.public_trust.release_signing_key_sha256 != signer_fingerprint:
         raise ValidationError("Release manifest public trust does not match the signing key.")
     artifact_record = select_release_artifact(manifest, platform_id=platform_id)
     assets = resolve_release_assets(
@@ -212,6 +218,7 @@ def prepare_release_bundle(
         timeout=timeout,
         maximum_bytes=MAX_RELEASE_CHECKSUM_BYTES,
         label="Release checksum",
+        config_path=config_path,
     )
     _require_asset_size(
         checksum_bytes,

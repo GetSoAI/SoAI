@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from core.serialization.json_parsing import parse_json_value
+from core.tool_calls.tool_result_omission import result_continuation
 from core.tool_calls.tool_result_prompt_settings import (
     DEFAULT_TOOL_RESULT_PROMPT_MAX_CHARS,
     DEFAULT_TOOL_RESULT_PROMPT_MAX_DEPTH,
@@ -67,7 +68,18 @@ def _shape_tool_message(
     if result is None:
         return dict(message)
     tool_name = _resolve_tool_name(message, tool_names_by_id)
+    continuation = result_continuation(tool_name, result, None)
+    if result.get("__soai_tool_result_omitted__") is True or "__soai_continuation__" in result:
+        field = (
+            "continuation"
+            if result.get("__soai_tool_result_omitted__") is True
+            else "__soai_continuation__"
+        )
+        result.pop(field, None)
+        if continuation:
+            result[field] = continuation
     shaped_json = shape_cache.shape(
+        continuation=continuation,
         tool_name=tool_name,
         tool_result=result,
         max_chars=DEFAULT_TOOL_RESULT_PROMPT_MAX_CHARS,

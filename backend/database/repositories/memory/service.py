@@ -26,9 +26,6 @@ from database.repositories.memory.relation_mutations import (
     sync_delete_relation,
     sync_update_relation,
 )
-from database.repositories.memory.write_queries import (
-    sync_replace_entity_observations_for_source,
-)
 from database.repositories.memory.write_queries_graph_delete import sync_delete_graph
 from database.repositories.memory.write_queries_graph_store import sync_store_graph
 from database.repositories.users.domain_event_outbox_dispatch_signal import (
@@ -86,27 +83,6 @@ class DatabaseMemory:
 
     async def list_entities(self, user_id: int) -> list[JSONDict]:
         return await self.core.reader.execute_read(read_list_entities, user_id)
-
-    async def replace_entity_observations_for_source(
-        self,
-        user_id: int,
-        entity_name: str,
-        source: str,
-        contents: list[str],
-        entity_type: str | None = None,
-        delete_entity_if_empty: bool = False,
-    ) -> None:
-        normalized_entity_type = entity_type
-        await self.core.writer.queue_write_operation(
-            sync_replace_entity_observations_for_source,
-            user_id,
-            entity_name,
-            source,
-            contents,
-            normalized_entity_type,
-            delete_entity_if_empty,
-        )
-        notify_domain_event_outbox_dispatch_requested(self._event_bus)
 
     async def delete_graph(
         self,

@@ -7,12 +7,6 @@ import { isFunction, isObject } from '@core/typeGuards.ts';
 import type { CollectionRuntime, CollectionTargets } from '@core/routing/pages/pagetypes/public.ts';
 import type { BasePageCollectionsState } from '@core/routing/pages/basepagecollections/state.ts';
 import type { BasePageCollectionsCollectionViewContract } from '@core/routing/pages/basepagecollections/contracts.ts';
-import type { JsonValue } from '@core/types/jsonValues.ts';
-
-interface ItemCardIdentifierCandidate {
-    id?: string | number | undefined;
-    name?: string | number | undefined;
-}
 
 const getCollectionTargets = (state: BasePageCollectionsState, getUI: (selector: string) => Element | null): CollectionTargets | null => {
     const { emptyStateId, gridId } = state.collectionConfig || {};
@@ -34,21 +28,6 @@ const getCollectionRuntime = (state: BasePageCollectionsState): CollectionRuntim
     return isCollectionRuntime(resolved) ? resolved : null;
 };
 
-const getItemCardId = (item: ItemCardIdentifierCandidate | JsonValue | null | undefined): string | null => {
-    if (!item || !isObject(item)) {
-        return null;
-    }
-    const idValue = 'id' in item ? item.id : null;
-    if (typeof idValue === 'string' || typeof idValue === 'number') {
-        return String(idValue);
-    }
-    const nameValue = 'name' in item ? item.name : null;
-    if (typeof nameValue === 'string' || typeof nameValue === 'number') {
-        return String(nameValue);
-    }
-    return null;
-};
-
 const disposeCollectionView = (collectionView: BasePageCollectionsCollectionViewContract | null): void => {
     if (!collectionView || !isFunction(collectionView.dispose)) {
         return;
@@ -65,4 +44,4 @@ const cleanupCollectionState = (state: BasePageCollectionsState): void => {
     state.collection = null;
 };
 
-export { getCollectionTargets, getCollectionRuntime, getItemCardId, disposeCollectionView, cleanupCollectionState };
+export { getCollectionTargets, getCollectionRuntime, disposeCollectionView, cleanupCollectionState };

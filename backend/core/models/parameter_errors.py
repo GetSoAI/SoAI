@@ -3,12 +3,15 @@
 
 from __future__ import annotations
 
-from core.errors.exceptions import ServiceUnavailableError, StateError
+from core.errors.exceptions import ServiceUnavailableError, StateError, ValidationError
 from core.errors.payload import ErrorPublicPayload
 from core.errors.public_projection import apply_public_error_payload
+from core.types.json import JSONDict
 
 __all__ = (
     "MODEL_PARAMETERS_APPLY_FAILED_CODE",
+    "apply_model_parameter_value_guidance",
+    "apply_model_parameter_key_guidance",
     "MODEL_PARAMETER_SCHEMA_BUSY_REASON",
     "MODEL_PARAMETER_SCHEMA_UNAVAILABLE_CODE",
     "MODEL_PARAMETER_SCHEMA_UNREGISTERED_REASON",
@@ -72,3 +75,38 @@ def build_model_parameters_apply_failed_error(universal_id: str) -> ModelParamet
         ),
     )
     return error
+
+
+def apply_model_parameter_value_guidance(
+    error: ValidationError, *, parameter_name: str, expected_type: str
+) -> None:
+    _apply_parameter_guidance(
+        error,
+        parameter_name=parameter_name,
+        message="The model parameter value does not match its declared schema. Check its type, allowed values, and bounds, then retry.",
+        details={"expected_type": expected_type},
+    )
+
+
+def apply_model_parameter_key_guidance(error: ValidationError, *, parameter_name: str) -> None:
+    _apply_parameter_guidance(
+        error,
+        parameter_name=parameter_name,
+        message="Some model parameters are not declared by this backend. Remove unsupported parameters or refresh model settings, then retry.",
+        details={"reason": "unknown_parameter"},
+    )
+
+
+def _apply_parameter_guidance(
+    error: ValidationError, *, parameter_name: str, message: str, details: JSONDict
+) -> None:
+    apply_public_error_payload(
+        error,
+        ErrorPublicPayload(
+            code="model_parameter_invalid",
+            message=message,
+            param=parameter_name if parameter_name.isidentifier() else "parameters",
+            details=details,
+            http_status=error.http_status,
+        ),
+    )

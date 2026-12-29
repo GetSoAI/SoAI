@@ -101,6 +101,7 @@ interface AssistantEventTimelineItem {
     sequence: number;
     assistantRevision: number;
     eventType: string;
+    createdAtMs?: number;
     payload: AssistantTimelinePayload;
 }
 

@@ -1,6 +1,8 @@
 /* SoAI - Chat page selection manager [frontend/assets/ts/pages/chat/widgets/conversationtoolbar/selectionManager.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { peopleThreadId } from '@core/chat/conversationIdentifier.ts';
+import { dom } from '@core/dom/dom.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
@@ -47,8 +49,8 @@ class ConversationSelectionManager {
         this.#selection.clear();
     }
 
-    activate(): void {
-        this.#setSelectionMode(true);
+    activate(conversationId?: string): void {
+        this.#setSelectionMode(true, conversationId);
     }
 
     deactivate(): void {
@@ -58,7 +60,7 @@ class ConversationSelectionManager {
 
     toggleConversation(conversationId: string): void {
         this.#selection.toggle(conversationId);
-        this.#refreshUi();
+        this.#refreshUi(conversationId);
         this.#scheduleRender();
     }
 
@@ -67,8 +69,9 @@ class ConversationSelectionManager {
         this.#refreshUi();
     }
 
-    #setSelectionMode(active: boolean): void {
+    #setSelectionMode(active: boolean, conversationId?: string): void {
         const ui = this.#requireUi();
+        if (conversationId !== undefined && !this.#selection.has(conversationId)) this.#selection.toggle(conversationId);
         this.#selection.setActive(active);
         syncSelectionToolbarVisibility(
             {
@@ -81,7 +84,7 @@ class ConversationSelectionManager {
             active
         );
         syncSelectionActionVisibility(ui.openArchivedButton, !active);
-        this.#refreshUi();
+        this.#refreshUi(conversationId);
         this.#scheduleRender();
     }
 
@@ -92,7 +95,7 @@ class ConversationSelectionManager {
         });
     }
 
-    #refreshUi(): void {
+    #refreshUi(conversationId?: string): void {
         const ui = this.#ui;
         if (!ui) {
             return;
@@ -102,7 +105,10 @@ class ConversationSelectionManager {
         ui.selectedCountLabel.textContent = i18n.t('chat.toolbar.selectedCount', { count });
         this.#syncBatchActionButton(ui.batchArchiveButton, hasSelection);
         this.#syncBatchActionButton(ui.batchDeleteButton, hasSelection);
-        this.#syncBatchActionButton(ui.batchCloneButton, hasSelection);
+        this.#syncBatchActionButton(ui.batchCloneButton, hasSelection && !this.#selection.list().some(peopleThreadId));
+        const row = conversationId === undefined ? undefined : Array.from(ui.conversationsList.children).find((element) => element instanceof HTMLElement && (element.dataset['peopleKey'] ?? element.dataset['id']) === conversationId);
+        const control = row ? dom.resolve('button.conversation-info', row) : null;
+        if (control instanceof HTMLElement) control.focus({ preventScroll: true });
     }
 
     #syncBatchActionButton(button: HTMLButtonElement, hasSelection: boolean): void {

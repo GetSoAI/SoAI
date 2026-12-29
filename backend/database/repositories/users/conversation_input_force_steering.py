@@ -6,6 +6,7 @@ from __future__ import annotations
 import sqlite3
 from typing import TYPE_CHECKING
 
+from core.chat.execution_identity import execution_owns_request
 from core.errors.exceptions import StateError
 from core.runtime.soai_identifiers import create_prefixed_hex_id
 from core.serialization.json import serialize_json_compact_stable
@@ -30,10 +31,13 @@ from database.repositories.users.conversation_input_row_mapping import (
 from database.repositories.users.conversation_input_terminal_events import (
     sync_ensure_conversation_input_terminal_event,
 )
+from database.repositories.users.conversation_input_transition_resolution import (
+    read_executing_conversation_input,
+    read_executing_conversation_input_request_id,
+)
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
-    from database.core.sqlite_values import SQLiteRowDict
 
 __all__ = ("sync_force_pending_conversation_steers",)
 
@@ -43,29 +47,6 @@ FORCED_TERMINAL_CODE = "batched_into_forced_steer"
 
 def _no_forced_input_result() -> JSONDict:
     return {"forced": False, "created": False, "input": None, "source_input_ids": []}
-
-
-def _read_executing_input(
-    conn: sqlite3.Connection,
-    *,
-    conv_id: str,
-    user_id: int,
-    request_id: str | None,
-    agent_turn_id: str | None,
-) -> SQLiteRowDict | None:
-    return sync_fetch_one_as_dict(
-        conn.execute(
-            """
-            SELECT * FROM webui_conversation_inputs
-            WHERE conv_id = ? AND user_id = ?
-              AND state IN ('materializing', 'running', 'input_required')
-              AND ((? IS NOT NULL AND (request_id = ? OR ? GLOB request_id || ':variant:[0-9]*'))
-                   OR (? IS NOT NULL AND agent_turn_id = ?))
-            LIMIT 1
-            """,
-            (conv_id, user_id, request_id, request_id, request_id, agent_turn_id, agent_turn_id),
-        ),
-    )
 
 
 def _read_pending_steers(
@@ -269,13 +250,17 @@ def sync_force_pending_conversation_steers(
     request_id: str | None,
     agent_turn_id: str | None,
 ) -> JSONDict:
-    executing_row = _read_executing_input(
-        conn,
-        conv_id=conv_id,
-        user_id=user_id,
-        request_id=request_id,
-        agent_turn_id=agent_turn_id,
+    executing_row = read_executing_conversation_input(conn, conv_id=conv_id, user_id=user_id)
+    if executing_row is None:
+        return _no_forced_input_result()
+    owns_execution = request_id is not None and execution_owns_request(
+        read_executing_conversation_input_request_id(executing_row), request_id
     )
+    owns_agent_turn = (
+        agent_turn_id is not None and executing_row.get("agent_turn_id") == agent_turn_id
+    )
+    if not (owns_execution or owns_agent_turn):
+        return _no_forced_input_result()
     executing = format_conversation_input_row(executing_row)
     if executing is None:
         return _no_forced_input_result()

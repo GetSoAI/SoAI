@@ -39,8 +39,10 @@ from core.backup.paths import (
     get_backup_relative_encryption_key_path,
     get_backup_relative_gpu_settings_path,
 )
+from core.errors.public_projection import project_public_error
 from core.filesystem.async_queries import async_path_exists
 from core.logging.trace import get_logger
+from core.state.errors import DatabaseMissingError
 
 __all__ = (
     "backup_config_target",
@@ -69,10 +71,7 @@ async def backup_database_target(
     logger.debug("Backing up DATABASE target...")
     db_source_path = get_db_path(context.config, context.files)
 
-    if not await async_path_exists(db_source_path):
-        sections.targets_completed["DATABASE"] = True
-        logger.debug("DATABASE: database file not present; skipping")
-    else:
+    try:
         db_result = await backup_sqlite_database(
             db_path=db_source_path,
             dest_dir=params.backup_dir,
@@ -85,6 +84,11 @@ async def backup_database_target(
             task_registry=context.runtime_dependencies.task_registry,
             task_id=params.task_id,
         )
+    except DatabaseMissingError as exception:
+        sections.targets_completed["DATABASE"] = False
+        params.failures.append(project_public_error(exception).to_dict())
+        logger.warning("DATABASE: database file is missing; backup is incomplete")
+    else:
         if db_result:
             sections.files_section[get_backup_relative_database_path()] = db_result
             sqlite_integrity_ok = require_backup_bool_field(

@@ -6,8 +6,11 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
+from core.concurrency.cancellation_cleanup import cancellation_cleanup
+from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import NotFoundError, StateError, ValidationError
+from core.errors.public_projection import project_public_error
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.events.types_plugins import DeletePluginCommand
 from core.logging.trace import get_logger
@@ -122,23 +125,31 @@ async def process_delete_plugin_async(
                     display_name or plugin_name,
                 )
                 if plugin_info_at_start:
-                    await restore_state_after_delete_cancel_noncritical(
-                        self,
-                        plugin_name=plugin_name,
-                        plugin_info_at_start=plugin_info_at_start,
-                        trace_id=trace_id,
-                        context=context,
-                        logger=logger,
-                        display_name=display_name,
+                    await cancellation_cleanup(
+                        restore_state_after_delete_cancel_noncritical(
+                            self,
+                            plugin_name=plugin_name,
+                            plugin_info_at_start=plugin_info_at_start,
+                            trace_id=trace_id,
+                            context=context,
+                            logger=logger,
+                            display_name=display_name,
+                        ),
+                        retain_resources_until_complete=True,
                     )
-                await notify_operation_cancelled(
-                    "Plugin deletion",
-                    reply_channel,
-                    task_id,
-                    self.task_registry,
+                await cancellation_cleanup(
+                    notify_operation_cancelled(
+                        "Plugin deletion",
+                        reply_channel,
+                        task_id,
+                        self.task_registry,
+                    ),
+                    retain_resources_until_complete=True,
                 )
                 raise
             except PLUGIN_DELETE_FLOW_EXCEPTIONS as exception:
+                failure = coerce_to_soai_error(exception, operation=OPERATION, trace_id=trace_id)
+                public_error = project_public_error(failure)
                 log_exception(
                     logger,
                     exception,
@@ -160,7 +171,11 @@ async def process_delete_plugin_async(
                     reply_channel,
                     task_id,
                     success=False,
-                    message=f"Deletion failed and was aborted to prevent corruption. Please check logs. Error: {exception}",
+                    message=public_error.message,
+                    error_code=int(failure.http_status),
+                    error_type=str(public_error.code),
+                    error_message=public_error.message,
+                    public_error=public_error,
                     task_registry=self.task_registry,
                     send_task_complete_event_callable=self.dependencies.infrastructure.task_helpers.send_task_complete_event,
                 )

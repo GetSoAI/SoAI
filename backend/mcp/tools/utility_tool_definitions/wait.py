@@ -20,8 +20,8 @@ def build_wait_tool_definitions() -> dict[str, JSONDict]:
         "wait": {
             "title": "Wait",
             "description": (
-                "Wait or sleep for a duration or until a specific date/time, up to 1 week. "
-                "Use this to intentionally pause the current agent step when time must pass."
+                "Pause the current agent step for a duration or until a specified time, up to "
+                "one week."
             ),
             "icons": [build_tool_icon_entry(ICON_CLOCK)],
             "input_schema": {

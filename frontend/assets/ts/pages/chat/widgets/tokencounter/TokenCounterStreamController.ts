@@ -117,6 +117,14 @@ class TokenCounterStreamController {
         if (!this.#canAcceptIdentity(updateIdentity)) {
             return;
         }
+        if (update.mutation.type === 'token-rate' && update.tokenRate === undefined) {
+            this.#usageTracker.invalidateTokenRate();
+            this.#render('streamTokenRateUnavailable');
+        }
+        if (update.tokenRate !== undefined && update.tokenRateReceivedAtMs !== undefined && this.#usageTracker.applyTokenRateSnapshot(update.tokenRate, update.tokenRateReceivedAtMs)) {
+            this.#startRenderTicker();
+            this.#render('streamTokenRate');
+        }
         if (update.usagePreview !== null) {
             const applied = this.#usageTracker.applyStreamUsageSnapshot(update.usagePreview);
             if (applied) {

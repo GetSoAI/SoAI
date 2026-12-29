@@ -6,10 +6,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from core.openai.chat_role_sets import OPENAI_PINNED_ROLES
+from core.openai.internal_message_metadata import is_tool_image_relay_message
 from core.skills.prompt_projection import is_skill_context_message
-from features.agent.runtime.tool_image_relay_messages import (
-    is_tool_image_relay_message,
-)
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict

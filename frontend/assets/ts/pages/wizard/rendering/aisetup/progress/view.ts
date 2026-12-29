@@ -3,6 +3,8 @@
 
 import { resolveOperationCauseMessage } from '@core/errors/operationCausePresentation.ts';
 import { i18n } from '@core/i18n/index.ts';
+import { resolveProviderInferenceErrorMessage } from '@core/models/providerSetupErrors.ts';
+import { resolveBackendInstallationError } from '@core/plugins/backendLifecycleErrors.ts';
 import type { OperationProgressData } from '@core/operationprogress/types.ts';
 import type { AiSetupCompletionView } from '@pages/wizard/contracts/aisetup/types.ts';
 import { renderAiSetupHeading, renderIcon } from '@pages/wizard/rendering/aisetup/view.ts';
@@ -30,6 +32,13 @@ const readFailureMessage = (failure: AiSetupRowFailure): string => {
         case 'disconnected':
             return i18n.t('wizard.aiSetup.progress.error.disconnected');
     }
+};
+
+const readRowFailureMessage = (row: AiSetupRow): string => {
+    const code = row.failureMetadata?.code ?? null;
+    const providerMessage = row.source === 'cloud' ? resolveProviderInferenceErrorMessage(code) : null;
+    const installationMessage = row.failure === 'install_failed' ? resolveBackendInstallationError(code) : null;
+    return resolveOperationCauseMessage(code) ?? providerMessage ?? installationMessage ?? readFailureMessage(row.failure ?? 'download_failed');
 };
 
 const readActionLabel = (action: AiSetupRowAction): string => {
@@ -84,7 +93,7 @@ const describeAiSetupRow = (row: AiSetupRow): OperationProgressData => {
         case 'stale':
             return { message: row.label, state: 'pending', progress: 100, indeterminate: false, cancelable: false, details: '', badge: '' };
         case 'failed':
-            return { message: resolveOperationCauseMessage(row.failureMetadata?.code ?? null) ?? readFailureMessage(row.failure ?? 'download_failed'), state: 'error', progress: 0, indeterminate: false, cancelable: false, details: row.failureMetadata?.runId ? `${row.label} · ${i18n.t('app.errors.reference', { reference: row.failureMetadata.runId })}` : row.label, badge: '' };
+            return { message: readRowFailureMessage(row), state: 'error', progress: 0, indeterminate: false, cancelable: false, details: row.failureMetadata?.runId ? `${row.label} · ${i18n.t('app.errors.reference', { reference: row.failureMetadata.runId })}` : row.label, badge: '' };
     }
 };
 
@@ -98,15 +107,13 @@ const renderAiRowActions = (context: WizardViewContext, row: AiSetupRow): string
 
 const renderAiProgressRow = (context: WizardViewContext, row: AiSetupRow): string => `<div class="wizard-ai-progress-item" data-presence-visual-only data-presence-atomic data-ai-row="${context.sanitizer.attribute(row.key)}" tabindex="-1"><div class="wizard-ai-progress-slot" data-ai-row-progress></div><div class="wizard-ai-row-actions${row.actions.length === 0 ? ' u-hidden' : ''}" data-ai-row-actions data-ai-actions="${context.sanitizer.attribute(row.actions.join(','))}">${renderAiRowActions(context, row)}</div></div>`;
 
-const readReadyCountText = (summary: AiSetupProgressSummary): string => i18n.t('wizard.aiSetup.progress.readyCount', { ready: summary.readyCount, total: summary.modelCount });
-
 const visibleAiProgressRows = (summary: AiSetupProgressSummary, shownKeys: readonly string[] = []): AiSetupRow[] => summary.rows.filter((row) => row.phase !== 'installed' || shownKeys.includes(row.key));
 
 const renderAiProgressStep = (context: WizardViewContext, summary: AiSetupProgressSummary): string => {
     const rows = visibleAiProgressRows(summary)
         .map((row) => renderAiProgressRow(context, row))
         .join('');
-    return `<div class="wizard-step wizard-step--ai">${renderAiSetupHeading(context, i18n.t('wizard.aiSetup.progress.heading'), i18n.t('wizard.aiSetup.progress.description'))}<p class="wizard-ai-ready-count" role="status" aria-live="polite" data-ai-ready-count>${context.sanitizer.html(readReadyCountText(summary))}</p><div class="ui-operation-progress-list wizard-ai-progress" data-ai-progress-list>${rows}</div></div>`;
+    return `<div class="wizard-step wizard-step--ai">${renderAiSetupHeading(context, i18n.t('wizard.aiSetup.progress.heading'), i18n.t('wizard.aiSetup.progress.description'))}<div class="ui-operation-progress-list wizard-ai-progress" data-ai-progress-list>${rows}</div></div>`;
 };
 
 const renderAiCompletionSummary = (context: WizardViewContext, view: AiSetupCompletionView): string => {
@@ -116,4 +123,4 @@ const renderAiCompletionSummary = (context: WizardViewContext, view: AiSetupComp
     return `<div class="wizard-summary-item"><div class="wizard-summary-icon">${renderIcon(context, 'model-default', 24)}</div><div><h3>${context.sanitizer.html(i18n.t('wizard.aiSetup.completion.modelsTitle'))}</h3><p>${context.sanitizer.html(ready)}</p>${detail ? `<p class="wizard-summary-detail">${context.sanitizer.html(detail)}</p>` : ''}</div></div>`;
 };
 
-export { visibleAiProgressRows, describeAiSetupRow, readReadyCountText, renderAiCompletionSummary, renderAiProgressRow, renderAiProgressStep, renderAiRowActions };
+export { visibleAiProgressRows, describeAiSetupRow, renderAiCompletionSummary, renderAiProgressRow, renderAiProgressStep, renderAiRowActions };

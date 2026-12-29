@@ -1,6 +1,7 @@
 /* SoAI - Chat feature tool payload mapper [frontend/assets/ts/features/chat/assistanteventtimeline/toolPayloadMapper.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isToolPreviewOmissionSummary } from '@core/chat/toolPreviewOmission.ts';
 import { isJsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import type { ToolActivityItem } from '@features/chat/ChatTypes.ts';
 import { buildCanonicalSubagentToolResult } from '@features/chat/agent/agentSubagentToolResult.ts';
@@ -39,6 +40,16 @@ const assertToolActivityChronologyMetadata = (existing: ToolActivityItem, incomi
     }
 };
 
+const mapAssistantTimelineToolResult = (toolName: string, result: JsonValue): JsonValue | undefined => {
+    if (normalizeToolLeafName(toolName) !== 'subagent_spawn' || !isJsonObject(result)) {
+        return result;
+    }
+    if (isJsonObject(result['subagent'])) {
+        return buildCanonicalSubagentToolResult(result);
+    }
+    return isToolPreviewOmissionSummary(result) ? undefined : result;
+};
+
 const mapDecodedAssistantTimelineTool = (value: AssistantTimelineTool): ToolActivityItem => {
     const mapped: ToolActivityItem = {
         callId: value.callId,
@@ -51,8 +62,8 @@ const mapDecodedAssistantTimelineTool = (value: AssistantTimelineTool): ToolActi
     };
     if (value.inputArguments !== undefined) mapped.inputArguments = value.inputArguments;
     if (value.result !== undefined) {
-        const result = value.result;
-        mapped.result = normalizeToolLeafName(mapped.toolName) === 'subagent_spawn' && isJsonObject(result) && isJsonObject(result['subagent']) ? buildCanonicalSubagentToolResult(result) : result;
+        const result = mapAssistantTimelineToolResult(mapped.toolName, value.result);
+        if (result !== undefined) mapped.result = result;
     }
     if (value.error !== undefined) mapped.error = value.error;
     if (value.durationMs !== undefined) mapped.durationMs = value.durationMs;

@@ -6,7 +6,7 @@ import type { StatusManager } from '@core/state/statusmanager/service.ts';
 import { PLUGIN_STATUS_BACKEND_INSTALLING, PLUGIN_STATUS_BACKEND_UPDATING } from '@core/state/pluginStatus.ts';
 import { matches } from '@core/dom/dom.ts';
 import type { PageDomOwnerHost } from '@core/routing/pages/basepagecore/PageDom.ts';
-import { syncDeterminateProgress } from '@core/ui/progressWidths.ts';
+import { COLLECTION_CARD_PROGRESS_PROPERTY, syncDeterminateProgress } from '@core/ui/progressWidths.ts';
 import { formatPercent } from '@core/primitives/percent.ts';
 import { resolveTaskOperationTypeLabelText } from '@core/tasks/operationText.ts';
 
@@ -18,7 +18,6 @@ const CARD_ACTIVE_OPERATION_ATTRIBUTE = 'data-operation-active';
 const METRIC_VALUE_SELECTOR = '.ui-metric-value';
 const METRIC_PROGRESS_ATTRIBUTE = 'data-progress';
 const STATUS_BADGE_CLASS_PREFIX = 'ui-metric-badge--status-';
-const CARD_PROGRESS_STYLE_PROPERTY = '--ui-collection-card-progress';
 
 interface PluginOperationProjection {
     type: string;
@@ -63,7 +62,9 @@ class PluginOperationProgressPresentationController {
             this.#restoreOperationBadges(card);
             return;
         }
-        this.#syncCardProgress(statusLine, operation.progress);
+        const isBackendOperation = operation.type === 'backend-install' || operation.type === 'backend-update' || operation.type === 'backend-remove';
+        if (isBackendOperation) this.#syncCardProgress(statusLine, operation.progress);
+        else this.#clearCardProgress(statusLine);
         this.#applyOperationBadges(card, operation);
     }
 
@@ -109,7 +110,8 @@ class PluginOperationProgressPresentationController {
             progress,
             progressbarElement: element,
             colorize: true,
-            setStyle: (target, property, value) => this.#dependencies.pageDom.updateStyle(target, property === 'width' ? CARD_PROGRESS_STYLE_PROPERTY : property, value),
+            widthProperty: COLLECTION_CARD_PROGRESS_PROPERTY,
+            setStyle: (target, property, value) => this.#dependencies.pageDom.updateStyle(target, property, value),
             setAttribute: (target, name, value) => this.#dependencies.pageDom.updateAttribute(target, name, value)
         });
     }
@@ -118,7 +120,7 @@ class PluginOperationProgressPresentationController {
         if (!element.classList.contains(CARD_PROGRESS_CLASS)) return;
         this.#dependencies.pageDom.removeClass(element, CARD_PROGRESS_CLASS);
         this.#dependencies.pageDom.updateStyle(element, '--soai-progress-color', null);
-        this.#dependencies.pageDom.updateStyle(element, CARD_PROGRESS_STYLE_PROPERTY, null);
+        this.#dependencies.pageDom.updateStyle(element, COLLECTION_CARD_PROGRESS_PROPERTY, null);
         for (const name of ['role', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow']) this.#dependencies.pageDom.updateAttribute(element, name, null);
     }
 

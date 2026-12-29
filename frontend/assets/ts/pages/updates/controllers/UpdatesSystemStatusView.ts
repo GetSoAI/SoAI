@@ -1,6 +1,7 @@
 /* SoAI - Updates page system status view [frontend/assets/ts/pages/updates/controllers/UpdatesSystemStatusView.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { prepareSvgCodePreviews } from '@core/richtextrenderer/svgCodePreview.ts';
 import { i18n } from '@core/i18n/index.ts';
 import type { UpdatesSystemControllerHost } from '@pages/updates/controllers/UpdatesSystemControllerContract.ts';
 import { buildUpdatesReleaseNotesMarkup, buildUpdatesSummaryMarkup } from '@pages/updates/controllers/UpdatesSystemMarkupBuilder.ts';
@@ -56,10 +57,8 @@ const renderUpdatesSystemDetails = (host: UpdatesSystemControllerHost, ui: Syste
         installActionLabel: i18n.t('updates.actions.installUpdate'),
         installActionAriaLabel: i18n.t('updates.ariaLabels.installUpdate'),
         sanitizeHtml: host.sanitizeHtml,
-        sanitizeAttribute: host.sanitizeAttribute,
         sanitizeUrl: host.sanitizeUrl,
-        getIconSync: host.getIconSync,
-        iconOptions: { size: 12, strokeWidth: 1.2 }
+        getIconSync: host.getIconSync
     });
     host.updateHTML(ui.summaryContainer, markup, { escape: false });
     const notes = buildUpdatesReleaseNotesMarkup({
@@ -69,6 +68,7 @@ const renderUpdatesSystemDetails = (host: UpdatesSystemControllerHost, ui: Syste
         partialLabel: i18n.t('updates.notes.partial')
     });
     host.updateHTML(ui.notesBody, notes.html, { escape: false });
+    prepareSvgCodePreviews(ui.notesBody);
     host.toggleHidden(ui.notesContainer, !notes.hasNotes);
 };
 

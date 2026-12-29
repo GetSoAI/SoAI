@@ -13,6 +13,10 @@ from typing import TYPE_CHECKING
 from app.backup.backup_removal import sync_remove_tree_no_symlinks
 from app.backup.restore_destinations import ensure_restore_destination_is_safe
 from app.config.io import ConfigIO, ConfigIODependencies
+from app.updater.bundled_plugin_retirement import (
+    plan_bundled_plugin_retirement,
+    retire_bundled_plugins,
+)
 from app.updater.plugin_backend_limit_upgrade_records import (
     DeclaredPluginBackendLimit,
     PluginBackendLimitRefreshResult,
@@ -20,8 +24,7 @@ from app.updater.plugin_backend_limit_upgrade_records import (
 )
 from app.updater.software_update.plugin_reconciliation import reconcile_staged_plugins
 from core.bootstrap.install_diagnostics import read_install_diagnostics_context
-from core.bootstrap.install_payload_transaction import copy_install_entry
-from core.bootstrap.install_target_windows import retain_windows_install_ancestors
+from core.bootstrap.install_payload_copy import copy_install_entry
 from core.config.locks import ConfigLockTimeout, get_lock_path, get_plugin_config_mutation_lock_path
 from core.config.value_validation import is_config_dict
 from core.config.yaml_factory import build_roundtrip_yaml
@@ -29,6 +32,7 @@ from core.errors.exceptions import ConfigurationError, StateError, ValidationErr
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.files.locking import guarded_file_lock
 from core.files.temp_files import create_secure_temp_directory
+from core.files.windows_managed_path_handles import retain_windows_path_ancestors
 from core.filesystem.atomic_binary_writes import atomic_write_binary_content
 from core.filesystem.atomic_write_primitives import fsync_directory
 from core.filesystem.file_sync import fsync_install_entry
@@ -59,7 +63,9 @@ __all__ = ("refresh_plugin_backend_limits",)
 BACKEND_LIMIT_KEY = "MAX_SUPPORTED_BACKEND_VERSION"
 
 
-def _inspect_declarations(directories: tuple[str, ...]) -> tuple[DeclaredPluginBackendLimit, ...]:
+def _inspect_declarations(
+    directories: tuple[str, ...], excluded_packages: frozenset[str]
+) -> tuple[DeclaredPluginBackendLimit, ...]:
     declarations: list[DeclaredPluginBackendLimit] = []
     seen: set[tuple[int, int]] = set()
     for directory in directories:
@@ -77,6 +83,8 @@ def _inspect_declarations(directories: tuple[str, ...]) -> tuple[DeclaredPluginB
             if not name.endswith(PLUGIN_FILE_SUFFIX):
                 continue
             path = os.path.join(directory, name)
+            if path in excluded_packages:
+                continue
             snapshot, identity = inspect_plugin_package_file(path)
             assignments = extract_class_assignments(
                 get_plugin_class_node(snapshot.content.entrypoint.parsed_source)
@@ -203,6 +211,7 @@ def refresh_plugin_backend_limits(
     config_path: str,
     directories: tuple[str, ...],
     lock_directory: str,
+    source_version: str,
     target_version: str,
     reservation_provider: StorageManagerProtocol,
     logger: LoggerProtocol,
@@ -212,7 +221,7 @@ def refresh_plugin_backend_limits(
         ordered_paths = sorted(set(directories), key=lambda path: (os.path.normcase(path), path))
         directories = tuple(ordered_paths)
         for directory in directories:
-            retain_windows_install_ancestors(directory, locks)
+            retain_windows_path_ancestors(directory, locks)
             locks.enter_context(
                 guarded_file_lock(
                     get_plugin_config_mutation_lock_path(directory, lock_directory=lock_directory),
@@ -227,11 +236,13 @@ def refresh_plugin_backend_limits(
                 reconcile_staged_plugins(
                     installed_plugins=original,
                     staged_plugins=directory,
+                    source_version=source_version,
                     target_version=target_version,
                     reservation_provider=reservation_provider,
                     preserve_configurations=False,
                 )
-        declarations = _inspect_declarations(directories)
+        retirement = plan_bundled_plugin_retirement(directories, target_version)
+        declarations = _inspect_declarations(directories, frozenset(retirement.archives))
         for path in sorted(
             {f"{declaration.package_path}.yaml" for declaration in declarations},
             key=lambda path: (os.path.normcase(path), path),
@@ -255,6 +266,7 @@ def refresh_plugin_backend_limits(
         )
         if not prepared:
             yield PluginBackendLimitRefreshResult((), None)
+            retire_bundled_plugins(retirement, logger)
             return
         diagnostics = read_install_diagnostics_context()
         originals = create_secure_temp_directory(
@@ -324,6 +336,7 @@ def refresh_plugin_backend_limits(
                 yield PluginBackendLimitRefreshResult(
                     tuple(entry.config_path for entry in prepared), originals
                 )
+                retire_bundled_plugins(retirement, logger)
                 rollback.pop_all()
         try:
             sync_remove_tree_no_symlinks(originals)

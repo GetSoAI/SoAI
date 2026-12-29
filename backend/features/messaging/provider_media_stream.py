@@ -14,7 +14,7 @@ from core.errors.exceptions import SecurityError, ServiceUnavailableError, Valid
 from core.network.http_download_metadata import read_http_download_response_metadata
 from core.network.http_transport import build_pinned_host_extensions
 from core.network.redirect_headers import REDIRECT_STATUS_CODES
-from core.runtime.network_policy import validate_runtime_url
+from core.runtime.network_policy import resolve_runtime_url_addresses
 from core.runtime.protocols import RuntimeFlagsViewProtocol
 
 __all__ = ("ProviderMediaStream", "open_provider_media_stream")
@@ -77,15 +77,13 @@ async def open_provider_media_stream(
 ) -> ProviderMediaStream:
     validated_url = _require_allowed_provider_url(url, allowed_host_suffixes)
     parsed = urlsplit(validated_url)
-    pinned_host = await validate_runtime_url(
+    addresses = await resolve_runtime_url_addresses(
         runtime_flags,
         validated_url,
         source="Messaging provider media",
     )
     extensions = (
-        build_pinned_host_extensions(pinned_host, parsed.hostname or "")
-        if pinned_host is not None
-        else None
+        build_pinned_host_extensions(addresses, parsed.hostname or "") if addresses else None
     )
     request = http_client.build_request(
         "GET",

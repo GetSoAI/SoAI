@@ -23,6 +23,14 @@ def serialize_request_context_payload(context: RequestContext) -> dict[str, JSON
     }
     if context.client_ip is not None:
         result["client_ip"] = context.client_ip
+    if context.vision_image_policies:
+        result["vision_image_policies"] = [
+            policy.to_payload() for policy in context.vision_image_policies
+        ]
+    if context.vision_encoded_allowances:
+        result["vision_encoded_allowances"] = [
+            allowance.to_payload() for allowance in context.vision_encoded_allowances
+        ]
     if context.agent_mode is not None:
         result["agent_mode"] = context.agent_mode
     if context.agent_turn_id is not None:

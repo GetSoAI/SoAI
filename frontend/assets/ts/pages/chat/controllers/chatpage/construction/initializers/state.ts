@@ -4,6 +4,7 @@
 import { errorHandler } from '@core/errorHandler.ts';
 import { WEBSOCKET_EVENT_CONTRACTS } from '@core/realtime/eventcontracts/registry.ts';
 import { createWebSocketContractBinding, subscribeManagedWebSocketContract, subscribeManagedWebSocketContracts } from '@core/realtime/websocketBatchSubscription.ts';
+import { showNotification } from '@core/ui/notifications/notifications.ts';
 import { ChatComposerDraftManager, ChatConversationInputsManager, ChatStorageManager, ChatStreamingController, preflightComparisonTurn, type ChatStreamingControllerDependencies } from '@features/chat/public.ts';
 import type { ChatControllerInitializationContext } from '@pages/chat/controllers/chatpage/construction/initializers/contracts.ts';
 import { setCurrentConversationIdForChatPage, setCurrentModelForChatPage } from '@pages/chat/controllers/chatpage/construction/stateTransitions.ts';
@@ -156,18 +157,23 @@ const initializeConversationInputsManager = (page: ChatControllerInitializationC
             conversationInputsApi,
             regenerationApi: page.platform.api.webui.chat.messages,
             getCurrentConversationId: () => page.state.conversationState.currentConversationId,
+            notifyQueueFailure: (message) => page.page.feedback.show(message, 'error'),
+            notifyQueueRefreshWarning: (message, signal) => {
+                showNotification(message, 'warning', null, undefined, signal);
+            },
             logWarning: (message, error) => {
                 errorHandler.warn('ConversationInputs', message, error);
             },
             updateInputQueuePreview: () => {
                 page.runtime.composerSurface.requireUi().updateInputQueuePreview();
                 page.sessions.composer.refreshTokenCounterPreview();
+                page.sessions.taskScope.run('chat:renderCurrentConversation', () => page.sessions.conversationView.renderCurrent());
             },
             reconcileSettledConversationInputs: async (conversationId) => await page.runtime.turnRuntime.requireStreaming().reconcileConversationInputSettlement(conversationId),
             subscribeConversationInputEvents: (listeners) =>
                 subscribeManagedWebSocketContracts({
                     label: 'ConversationInputs',
-                    events: [createWebSocketContractBinding({ contract: WEBSOCKET_EVENT_CONTRACTS.chat.inputsChanged, handler: listeners.inputsChanged }), createWebSocketContractBinding({ contract: WEBSOCKET_EVENT_CONTRACTS.chat.inputTerminal, handler: listeners.inputTerminal })]
+                    events: [createWebSocketContractBinding({ contract: WEBSOCKET_EVENT_CONTRACTS.lifecycle.connected, handler: listeners.connected }), createWebSocketContractBinding({ contract: WEBSOCKET_EVENT_CONTRACTS.lifecycle.disconnected, handler: listeners.disconnected }), createWebSocketContractBinding({ contract: WEBSOCKET_EVENT_CONTRACTS.chat.inputsChanged, handler: listeners.inputsChanged, onInvalidPayload: listeners.invalidated }), createWebSocketContractBinding({ contract: WEBSOCKET_EVENT_CONTRACTS.chat.inputTerminal, handler: listeners.inputTerminal, onInvalidPayload: listeners.invalidated })]
                 })
         })
     );

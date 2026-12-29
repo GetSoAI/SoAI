@@ -8,6 +8,7 @@ import { i18n } from '@core/i18n/index.ts';
 import type { BackupOperationState } from '@core/settings/contracts.ts';
 import { EMPTY_UI_HTML } from '@core/security/uiHtml.ts';
 import { renderOperationProgress } from '@core/ui/operationProgress.ts';
+import { applyProgressWidths } from '@core/ui/progressWidths.ts';
 import { UI_IDS } from '@features/settings/public.ts';
 import { optionalHTMLElement } from '@pages/settings/controllers/backupmanager/dom.ts';
 import { resolveBackupProgressLabel } from '@pages/settings/controllers/backupmanager/backupOperationMessagesController.ts';
@@ -15,6 +16,7 @@ import type { PageDomOwnerHost } from '@core/routing/pages/basepagecore/PageDom.
 
 type BackupProgressWidgetHost = PageDomOwnerHost;
 
+const PROGRESS_FILL_PROPERTIES: ReadonlySet<string> = new Set(['width', '--soai-progress-color']);
 const PROGRESS_TRACKED_BACKUP_TYPES: ReadonlySet<BackupOperationState['type']> = new Set<BackupOperationState['type']>(['create', 'restore']);
 
 class BackupProgressWidget {
@@ -56,7 +58,8 @@ class BackupProgressWidget {
                   statusText: staleTracking ? (staleTracking.status === 'recovering' ? i18n.t('statusCatalog.main.reconnecting') : i18n.t('statusCatalog.default.unknown')) : i18n.t('settings.operationProgress.running')
               })
             : EMPTY_UI_HTML;
-        reconcileElementChildrenFromTrustedHtml({ target: container, html: markup });
+        reconcileElementChildrenFromTrustedHtml({ target: container, html: markup, options: { preservedStyleProperties: PROGRESS_FILL_PROPERTIES } });
+        applyProgressWidths(container, (element, property, value) => this.#host.pageDom.updateStyle(element, property, value));
         this.#host.pageDom.flush();
     }
 }

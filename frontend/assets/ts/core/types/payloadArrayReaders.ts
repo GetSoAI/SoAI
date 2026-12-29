@@ -1,6 +1,14 @@
 /* SoAI - Shared types payload array readers [frontend/assets/ts/core/types/payloadArrayReaders.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { readRequiredTrimmedStringValue } from '@core/types/payloadValueReaders.ts';
+
+const readOmittedOrRequiredTrimmedStringArrayValue = <T>(value: T, label: string): string[] => {
+    if (value === undefined) return [];
+    if (!Array.isArray(value)) throw new TypeError(`${label} must be an array.`);
+    return value.map((entry, index) => readRequiredTrimmedStringValue(entry, `${label}[${String(index)}]`));
+};
+
 const readStringArrayEntries = <T>(value: T[], label: string): string[] => {
     const normalized: string[] = [];
     value.forEach((entry) => {
@@ -41,13 +49,6 @@ const readRequiredStringArrayValue = <T>(value: T, label: string): string[] => {
     return readStringArrayEntries(value, label);
 };
 
-const readStringArrayOrEmptyValue = <T>(value: T, label: string): string[] => {
-    if (value === null || value === undefined) {
-        return [];
-    }
-    return readRequiredStringArrayValue(value, label);
-};
-
 const readTrimmedStringArrayOrEmptyValue = <T>(value: T, label: string): string[] => {
     if (value === null || value === undefined) {
         return [];
@@ -82,4 +83,4 @@ const readNullableStringArrayValue = <T>(value: T, label: string): string[] | nu
     return readStringArrayEntries(value, label);
 };
 
-export { filterNonEmptyStringArrayValue, filterStringArrayValue, filterTrimmedStringArrayValue, readNullableStringArrayValue, readRequiredStringArrayValue, readRequiredTrimmedStringArrayValue, readStringArrayOrEmptyValue, readTrimmedStringArrayOrEmptyValue };
+export { readOmittedOrRequiredTrimmedStringArrayValue, filterNonEmptyStringArrayValue, filterStringArrayValue, filterTrimmedStringArrayValue, readNullableStringArrayValue, readRequiredStringArrayValue, readRequiredTrimmedStringArrayValue, readTrimmedStringArrayOrEmptyValue };

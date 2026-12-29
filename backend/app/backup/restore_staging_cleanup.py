@@ -7,6 +7,7 @@ import asyncio
 import os
 
 from app.backup.backup_removal import sync_remove_tree_no_symlinks
+from app.backup.restore_replaced_directories import RESTORE_STAGING_PREFIX
 from app.backup.stale_artifact_scanning import sync_collect_stale_paths_by_mtime
 from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.errors.exception_logging import log_exception
@@ -20,12 +21,11 @@ __all__ = ("cleanup_stale_restore_staging_artifacts",)
 OPERATION_APP_BACKUP_RESTORE_STAGING_CLEANUP_SCAN = "app.backup.restore_staging_cleanup.scan"
 OPERATION_APP_BACKUP_RESTORE_STAGING_CLEANUP_REMOVE = "app.backup.restore_staging_cleanup.remove"
 
-_STAGING_PREFIX = ".soai_restore_staging."
 _DEFAULT_MAX_STAGING_AGE_SECONDS = 21_600
 
 
 def _is_restore_staging_entry(entry: os.DirEntry[str]) -> bool:
-    return entry.name.startswith(_STAGING_PREFIX)
+    return entry.name.startswith(RESTORE_STAGING_PREFIX)
 
 
 def _resolve_parent_directories(

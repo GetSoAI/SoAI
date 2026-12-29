@@ -12,10 +12,16 @@
         padding: 0;
         border: var(--border-width-1) solid var(--glass-border-strong);
         border-radius: var(--border-radius);
-        background: var(--glass-surface-strong);
-        -webkit-backdrop-filter: var(--glass-blur-base);
-        backdrop-filter: var(--glass-blur-base);
-        box-shadow: var(--glass-shadow-base);
+    }
+
+    :is(.ui-collection-list__title, .ui-collection-list__description) {
+        display: block;
+        min-width: 0;
+    }
+
+    .ui-collection-list__description {
+        color: var(--text-secondary);
+        font-size: var(--font-size-caption-plus);
     }
 
     .page-scrollable[data-view-mode='list'] .page-content-area--card-grid:has(> .ui-collection-list) {
@@ -98,8 +104,6 @@
     }
 
     .ui-collection-list__table th {
-        background: var(--glass-surface-darker);
-        color: var(--text-secondary);
         font-size: var(--font-size-caption-plus);
         font-weight: 700;
     }
@@ -120,18 +124,6 @@
         overflow-y: auto;
     }
 
-    .ui-collection-list__table tbody tr:nth-of-type(odd) {
-        --surface-collection-row-background: var(--alternating-grey-light);
-    }
-
-    .ui-collection-list__table tbody tr:nth-of-type(even) {
-        --surface-collection-row-background: var(--alternating-grey-dark);
-    }
-
-    .ui-collection-list__table tbody tr:hover {
-        --surface-collection-row-background: var(--table-row-hover-background);
-    }
-
     .ui-collection-list__table td {
         border-bottom-color: var(--border-collection-row);
         color: var(--text-primary);
@@ -139,36 +131,22 @@
     }
 
     .ui-collection-list__table tbody tr > td {
-        background: var(--surface-collection-row-background);
+        background: transparent;
+    }
+
+    :is(.ui-collection-list__actions, .ui-collection-list__state) {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        flex-wrap: wrap;
     }
 
     .ui-collection-list__actions {
-        display: flex;
-        align-items: center;
         justify-content: flex-end;
-        gap: var(--space-2);
-        flex-wrap: wrap;
     }
 
     .ui-collection-list__state {
-        display: flex;
-        align-items: center;
-        gap: var(--space-2);
         min-width: 0;
-        flex-wrap: wrap;
-    }
-
-    .ui-collection-list__table th.sortable {
-        cursor: pointer;
-        user-select: none;
-        transition:
-            background-color var(--transition-fast),
-            color var(--transition-fast);
-    }
-
-    .ui-collection-list__table th.sortable.is-active {
-        color: var(--text-primary);
-        font-weight: 700;
     }
 
     @container ui-viewport (width <= 640px) {
@@ -190,7 +168,6 @@
             padding: var(--space-3) var(--space-2);
             border-top: 0;
             border-bottom: var(--border-width-1) solid var(--border-collection-row);
-            background: var(--surface-collection-row-background);
         }
 
         .ui-collection-list__table tbody tr:first-child {
@@ -210,9 +187,31 @@
             row-gap: var(--space-1);
             column-gap: var(--space-2);
         }
+    }
 
-        .ui-collection-list__table tbody tr:is(:nth-of-type(odd), :nth-of-type(even), :hover) td {
-            background: transparent;
-        }
+    .page-scrollable[data-view-mode='list']:has(.ui-collection-list) :is(.page-content-area--card-grid, .ui-collection-list-layout) {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: hidden;
+        padding-bottom: calc(var(--layout-container-padding) + var(--ui-safe-area-inset-bottom));
+        scroll-padding-bottom: calc(var(--layout-container-padding) + var(--ui-safe-area-inset-bottom));
+    }
+
+    .page-scrollable[data-view-mode='list']:has(.ui-collection-list) :is(.page-content-area--card-grid, .ui-collection-list-layout) > .ui-collection-grid {
+        display: none;
+    }
+
+    .page-scrollable[data-view-mode='list']:has(.ui-collection-list) :is(.page-content-area--card-grid, .ui-collection-list-layout) > .ui-collection-list {
+        display: flex;
+    }
+
+    .page-scrollable[data-view-mode='list'] .ui-collection-list .ui-collection-list__table tbody tr {
+        position: static;
+        min-height: 0;
+        box-shadow: none;
+    }
+
+    .page-scrollable[data-view-mode='list'] .ui-collection-list .ui-collection-list__table tbody tr[data-action] {
+        cursor: pointer;
     }
 }

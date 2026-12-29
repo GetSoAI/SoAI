@@ -114,7 +114,7 @@ def register_routes(routers: ApiRouters) -> None:
         except ConflictError as exception:
             raise_conflict(request, str(exception))
         except ValidationError as exception:
-            raise_invalid_request(request, str(exception))
+            raise_invalid_request(request, str(exception), error_type=str(exception.code))
         except ValueError as exception:
             raise_not_found(request, str(exception))
         await _publish_write_result(
@@ -162,7 +162,7 @@ def register_routes(routers: ApiRouters) -> None:
         except ConflictError as exception:
             raise_conflict(request, str(exception))
         except ValidationError as exception:
-            raise_invalid_request(request, str(exception))
+            raise_invalid_request(request, str(exception), error_type=str(exception.code))
         if serialized_messages:
             api_context.dependencies.metrics_manager.increment_counter(
                 "api",
@@ -217,7 +217,7 @@ def register_routes(routers: ApiRouters) -> None:
         except ConflictError as exception:
             raise_conflict(request, str(exception))
         except ValidationError as exception:
-            raise_invalid_request(request, str(exception))
+            raise_invalid_request(request, str(exception), error_type=str(exception.code))
         await _publish_write_result(
             api_context,
             user_id=current_user["id"],

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from mcp.tools.error import MCPToolError
@@ -44,9 +45,9 @@ def execute_replace_in_file_io(
         file_path_label=file_path_label,
         expected_signature=expected_signature,
     )
+    find_pattern = _build_find_pattern(find_text)
     count = _validate_replacement_count(
-        original,
-        find_text,
+        len(find_pattern.findall(original)),
         expected=expected,
         replace_all=replace_all,
         allow_noop=allow_noop,
@@ -59,9 +60,11 @@ def execute_replace_in_file_io(
             expected_signature=expected_signature,
         )
         return (0, False, False, [])
-    updated = original.replace(find_text, replace_text)
+    if "\r\n" in original and "\r" not in find_text + replace_text:
+        replace_text = replace_text.replace("\n", "\r\n")
+    updated = find_pattern.sub(lambda _match: replace_text, original)
     code_diffs = _build_replace_diffs(file_path_label, original, updated)
-    changed = bool(code_diffs)
+    changed = updated != original
     if dry_run or not changed:
         verify_existing_file_signature(
             resolved_path,
@@ -90,16 +93,20 @@ def _read_replace_source(resolved_path: str, file_path_label: str) -> str:
         ) from exception
 
 
+def _build_find_pattern(find_text: str) -> re.Pattern[str]:
+    if "\r" in find_text:
+        return re.compile(re.escape(find_text))
+    return re.compile(r"\r?\n".join(re.escape(line) for line in find_text.split("\n")))
+
+
 def _validate_replacement_count(
-    original: str,
-    find_text: str,
+    count: int,
     *,
     expected: int | None,
     replace_all: bool,
     allow_noop: bool,
     file_path_label: str,
 ) -> int:
-    count = original.count(find_text)
     if expected is not None and count != expected:
         raise MCPToolError(
             -32602,

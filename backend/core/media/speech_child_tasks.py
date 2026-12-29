@@ -107,7 +107,7 @@ def _stage_chunk(source_path: str, staged_path: str) -> None:
 def _timestamp_granularities(request: SpeechChunkRequest) -> list[str]:
     if request.options.include_word_timestamps:
         return ["segment", "word"]
-    return ["segment"]
+    return []
 
 
 def _build_event(

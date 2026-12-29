@@ -1,0 +1,4 @@
+/* SoAI - Frontend core Translation declarations for key group `studio.output` [frontend/assets/ts/core/i18n/translationkeys/studio/output.generated.ts] */
+// SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
+
+export type StudioOutputTranslationKey = 'studio.output.automaticSize' | 'studio.output.centerCrop' | 'studio.output.closeEditor' | 'studio.output.custom' | 'studio.output.errorAspect' | 'studio.output.errorBuiltIn' | 'studio.output.errorInvalid' | 'studio.output.errorUnfittable' | 'studio.output.errorUpscaler' | 'studio.output.errorUpscalerUnavailable' | 'studio.output.executionSize' | 'studio.output.helpBuiltIn' | 'studio.output.helpDownscale' | 'studio.output.helpUpscaler' | 'studio.output.label' | 'studio.output.limit' | 'studio.output.megapixels' | 'studio.output.native' | 'studio.output.openEditor' | 'studio.output.original' | 'studio.output.originalAria' | 'studio.output.originalTooltip' | 'studio.output.upscaleHelp' | 'studio.output.warningChained';

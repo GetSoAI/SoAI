@@ -35,7 +35,7 @@ interface FileExplorerPageRuntimeHost {
     layout: PageLayout;
     modalPresenter: ModalPresenterApi;
     waitForTask: (taskId: string, signal: AbortSignal) => Promise<void>;
-    waitForDeletionTask: (taskId: string, signal: AbortSignal) => Promise<JsonObject | null>;
+    waitForBatchTask: (taskId: string, signal: AbortSignal) => Promise<JsonObject | null>;
 }
 
 interface FileExplorerPageRuntime {

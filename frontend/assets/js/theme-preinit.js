@@ -8,6 +8,8 @@
     const ANIMATION_SPEED_ATTRIBUTE = 'data-animation-speed';
     const INTERFACE_SCALE_STORAGE_KEY = 'soai.ui.interface_scale';
     const INTERFACE_SCALE_ATTRIBUTE = 'data-interface-scale';
+    const INTERFACE_FONT_STORAGE_KEY = 'soai.ui.interface_font';
+    const INTERFACE_FONT_ATTRIBUTE = 'data-interface-font';
     const THEME_FAVICON_HREFS = {
         light: './assets/img/soai/soai-favicon-light.svg',
         dark: './assets/img/soai/soai-favicon-dark.svg'
@@ -17,6 +19,8 @@
     const DEFAULT_ANIMATION_SPEED = 'normal';
     const DEFAULT_INTERFACE_SCALE_PERCENT = 100;
     const INTERFACE_SCALE_PERCENT_STEPS = [50, 75, 100, 125, 150];
+    const DEFAULT_INTERFACE_FONT = 'soai-sans';
+    const INTERFACE_FONT_IDS = ['soai-sans', 'system-ui', 'atkinson-hyperlegible-next', 'fraunces', 'jetbrains-mono'];
     const isThemePreference = (value) => {
         if (value === 'light' || value === 'dark' || value === 'auto') {
             return true;
@@ -30,6 +34,7 @@
         return false;
     };
     const isInterfaceScalePercent = (value) => INTERFACE_SCALE_PERCENT_STEPS.some((step) => step === value);
+    const isInterfaceFontId = (value) => INTERFACE_FONT_IDS.some((id) => id === value);
     const getGlobalScope = () => (typeof window !== 'undefined' ? window : null);
     const preinitIssueReporter = {
         report: (reason) => {
@@ -98,6 +103,10 @@
         const numericValue = Number(normalizedValue);
         return isInterfaceScalePercent(numericValue) ? numericValue : null;
     };
+    const normalizeStoredInterfaceFont = (value) => {
+        const normalizedValue = normalizeStoredScalar(value);
+        return normalizedValue && isInterfaceFontId(normalizedValue) ? normalizedValue : null;
+    };
     const readThemePreference = (scope) => {
         if (!scope) {
             preinitIssueReporter.report('no-window-scope');
@@ -155,6 +164,21 @@
             return DEFAULT_INTERFACE_SCALE_PERCENT;
         }
     };
+    const readInterfaceFont = (scope) => {
+        if (!scope) {
+            return DEFAULT_INTERFACE_FONT;
+        }
+        const storage = safeGetLocalStorage(scope);
+        if (!storage) {
+            return DEFAULT_INTERFACE_FONT;
+        }
+        try {
+            return normalizeStoredInterfaceFont(storage.getItem(INTERFACE_FONT_STORAGE_KEY)) ?? DEFAULT_INTERFACE_FONT;
+        } catch {
+            preinitIssueReporter.report('interface-font-storage-read-failed');
+            return DEFAULT_INTERFACE_FONT;
+        }
+    };
     const resolveTheme = (scope, preference) => {
         if (preference === 'light' || preference === 'dark') {
             return preference;
@@ -202,12 +226,14 @@
         const preference = readThemePreference(scope);
         const animationSpeed = readAnimationSpeed(scope);
         const interfaceScale = readInterfaceScale(scope);
+        const interfaceFont = readInterfaceFont(scope);
         const actualTheme = resolveTheme(scope, preference);
         const documentElement = scope?.document?.documentElement;
         if (documentElement && documentElement instanceof HTMLElement) {
             applyTheme(documentElement, preference, actualTheme);
             applyAnimationSpeed(documentElement, animationSpeed);
             applyInterfaceScale(documentElement, interfaceScale);
+            documentElement.setAttribute(INTERFACE_FONT_ATTRIBUTE, interfaceFont);
             appendThemeFavicon(documentElement);
         }
     };

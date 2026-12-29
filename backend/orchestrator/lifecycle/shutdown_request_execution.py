@@ -7,8 +7,6 @@ import asyncio
 from collections.abc import Awaitable, Callable
 
 from core.concurrency.context import create_system_cancellation_id
-from core.concurrency.lock_types import BoundedLockResult
-from core.concurrency.protocols import AsyncContextManagerProtocol
 from core.errors.error_types import ErrorType
 from core.errors.exception_logging import log_exception
 from core.errors.public_projection import project_public_exception
@@ -21,10 +19,11 @@ from core.runtime.backend_process_tracking_db import (
 )
 from core.state.state_names import (
     ORCH_STATE_ERROR,
+    ORCH_STATE_QUARANTINED,
     ORCH_STATE_STOPPED,
     ORCH_STATE_STOPPING,
 )
-from core.state.state_transition_sets import STOP_PROHIBITIVE_STATES
+from core.state.state_transition_sets import INTERRUPTIBLE_IDLE_STATES, STOP_PROHIBITIVE_STATES
 from core.tasks.api_events import send_task_complete_event
 from core.tasks.creation import create
 from core.tasks.enums import TaskStatus
@@ -86,22 +85,23 @@ async def execute_stop_plugin_request(
             },
             reply_queue=request.reply_channel,
         )
-    cancel_completed = await deps.orchestrator.scheduler_start_task_tracker.cancel_and_wait(
-        plugin_name=plugin_name,
-        cancellation_coordinator=deps.orchestrator.cancellation_coordinator,
-        reason=request.reason,
-        timeout_sec=deps.orchestrator.config.get_float(
-            "PLUGINS.STOP_START_TASK_CANCEL_TIMEOUT_SEC",
-        ),
-        logger=logger,
-    )
-    if not cancel_completed:
-        logger.error(
-            "Scheduler start task for plugin '%s' did not finish before stop continued.",
-            plugin_name,
+    if request.expected_idle_since is None:
+        cancel_completed = await deps.orchestrator.scheduler_start_task_tracker.cancel_and_wait(
+            plugin_name=plugin_name,
+            cancellation_coordinator=deps.orchestrator.cancellation_coordinator,
+            reason=request.reason,
+            timeout_sec=deps.orchestrator.config.get_float(
+                "PLUGINS.STOP_START_TASK_CANCEL_TIMEOUT_SEC",
+            ),
+            logger=logger,
         )
+        if not cancel_completed:
+            logger.error(
+                "Scheduler start task for plugin '%s' did not finish before stop continued.",
+                plugin_name,
+            )
     plugin_status = await deps.orchestrator.state_aggregator.get_plugin_status(plugin_name)
-    if plugin_status in STOP_PROHIBITIVE_STATES:
+    if request.expected_idle_since is None and plugin_status in STOP_PROHIBITIVE_STATES:
         record = await deps.orchestrator.database_plugins.get_plugin_by_name(plugin_name)
         supports_process_tracking = bool(record and record.get("supports_backend_process_tracking"))
         if supports_process_tracking:
@@ -143,20 +143,15 @@ async def execute_stop_plugin_request(
             message=message,
         )
     lifecycle = deps.orchestrator.plugin_manager.lifecycle
+    publish_state_changes = request.publish_state_changes
     starting_receipt = None
     lock_failure_outcome: PluginStopOutcome | None = None
     pre_stop_outcome: PluginStopOutcome | None = None
     pre_stop_error_type: ErrorType | None = None
-    lock_scope: (
-        AsyncContextManagerProtocol[None] | AsyncContextManagerProtocol[BoundedLockResult]
-    ) = lifecycle.plugin_lock_scope(plugin_name)
-    if request.lock_acquire_timeout_sec is not None:
-        lock_scope = lifecycle.bounded_plugin_lock_scope(
-            plugin_name,
-            timeout_seconds=request.lock_acquire_timeout_sec,
-        )
-    async with lock_scope as lock_result:
-        if lock_result is not None and not lock_result.acquired:
+    async with lifecycle.engine_lock_scope(
+        plugin_name, timeout_seconds=request.lock_acquire_timeout_sec
+    ) as lock_result:
+        if not lock_result.acquired:
             message = (
                 f"Shutdown stop for plugin '{plugin_name}' could not acquire its lifecycle lock "
                 f"within {request.lock_acquire_timeout_sec:.2f}s."
@@ -181,6 +176,17 @@ async def execute_stop_plugin_request(
             else:
                 async with deps.state.plugins_context() as plugin_context:
                     plugin_state = plugin_context.plugin_states.get(plugin_name)
+                    plugin_busy = plugin_state is None or plugin_state.is_busy
+                    if request.expected_idle_since is not None and (
+                        request.force
+                        or plugin_status not in INTERRUPTIBLE_IDLE_STATES
+                        or plugin_busy
+                        or plugin_context.idle_plugins.get(plugin_name)
+                        != request.expected_idle_since
+                    ):
+                        return PluginStopOutcome(
+                            False, f"Plugin '{plugin_name}' is no longer eligible for idle unload."
+                        )
                     active_count = len(plugin_state.active_tasks) if plugin_state is not None else 0
                     finalize_pending = bool(plugin_state and plugin_state.finalize_pending)
                 queue_sizes = await deps.capacity.get_queue_sizes([plugin_name])
@@ -207,7 +213,15 @@ async def execute_stop_plugin_request(
                             queued_count,
                             finalize_pending,
                         )
-                    if request.publish_state_changes:
+                    if (
+                        publish_state_changes
+                        and plugin_status == ORCH_STATE_QUARANTINED
+                        and await deps.orchestrator.plugin_manager.is_clone_integrity_quarantined(
+                            plugin_name
+                        )
+                    ):
+                        publish_state_changes = False
+                    if publish_state_changes:
                         starting_receipt = (
                             await deps.lifecycle_publisher.publish_runtime_state_change(
                                 plugin_name,
@@ -244,7 +258,7 @@ async def execute_stop_plugin_request(
         await await_publication_receipt(starting_receipt)
     try:
         stop_outcome = await perform_plugin_stop_logic(plugin_name)
-        if request.publish_state_changes:
+        if publish_state_changes:
             final_state = ORCH_STATE_STOPPED if stop_outcome.terminated else ORCH_STATE_ERROR
             final_reason = (
                 "Plugin stop process completed."
@@ -279,7 +293,7 @@ async def execute_stop_plugin_request(
             operation=OPERATION,
         )
         public_message = project_public_exception(exception).message
-        if request.publish_state_changes:
+        if publish_state_changes:
             await deps.lifecycle_publisher.publish_runtime_state_change(
                 plugin_name,
                 ORCH_STATE_ERROR,

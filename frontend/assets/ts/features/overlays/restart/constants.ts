@@ -26,49 +26,51 @@ const getRestartContent = (type: OperationType, targetVersion: string | null = n
             return {
                 message: i18n.t('restartOverlay.messages.restarting'),
                 description: i18n.t('restartOverlay.descriptions.restarting'),
-                statusIcon: 'restart-application'
+                statusIcon: 'overlay-restart-application'
             };
         case 'system-reboot':
             return {
                 message: i18n.t('restartOverlay.messages.rebooting'),
                 description: i18n.t('restartOverlay.descriptions.rebooting'),
-                statusIcon: 'restart'
+                statusIcon: 'overlay-restart'
             };
         case 'system-shutdown':
             return {
                 message: i18n.t('restartOverlay.messages.shutdown'),
                 description: i18n.t('restartOverlay.descriptions.shutdown'),
-                statusIcon: 'system-power-cycle'
+                statusIcon: 'overlay-system-power-cycle'
             };
         case 'system-sleep':
             return {
                 message: i18n.t('restartOverlay.messages.sleep'),
                 description: i18n.t('restartOverlay.descriptions.sleep'),
-                statusIcon: 'system-power-cycle'
+                statusIcon: 'overlay-system-power-cycle'
             };
         case 'update-soai':
             return {
                 message: targetVersion === null ? i18n.t('restartOverlay.messages.updating') : i18n.t('restartOverlay.messages.installingVersion', { version: targetVersion }),
                 description: isDesktopLauncherHost() ? i18n.t('restartOverlay.descriptions.updatingDesktop') : i18n.t('restartOverlay.descriptions.updating'),
-                statusIcon: 'application-power-cycle'
+                statusIcon: 'overlay-application-power-cycle'
             };
         case 'connection-lost':
             return {
                 message: i18n.t('restartOverlay.messages.connectionLost'),
                 description: i18n.t('restartOverlay.descriptions.connectionLost'),
-                statusIcon: 'connection-offline'
+                statusIcon: 'overlay-connection-offline'
             };
         case 'restore-backup':
             return {
                 message: i18n.t('restartOverlay.messages.pleaseWait'),
                 description: i18n.t('restartOverlay.descriptions.generic'),
-                statusIcon: 'application-power-cycle'
+                statusIcon: 'overlay-application-power-cycle'
             };
     }
 };
 
 const shouldPollForRestartOperation = (type: OperationType): boolean => type !== 'system-shutdown' && type !== 'system-sleep' && type !== 'connection-lost';
 
+const shouldReloadPageAfterRestartOperation = (type: OperationType): boolean => type === 'update-soai' || type === 'restore-backup';
+
 const shouldPersistRestartOperation = (type: OperationType): type is PersistentRestartOperationType => type !== 'connection-lost';
 
-export { DEFAULT_MAX_RETRIES, REBOOT_MAX_RETRIES, RESTART_CACHE_TTL_MS, RESTART_OVERLAY_SERVICE_ID, RESTART_STATUS_ICON_HIDDEN_CLASS, UPDATE_MAX_RETRIES, UPDATE_SLOW_NOTICE_RETRIES, getRestartContent, resolveRestartMaxRetries, shouldPersistRestartOperation, shouldPollForRestartOperation };
+export { DEFAULT_MAX_RETRIES, REBOOT_MAX_RETRIES, RESTART_CACHE_TTL_MS, RESTART_OVERLAY_SERVICE_ID, RESTART_STATUS_ICON_HIDDEN_CLASS, UPDATE_MAX_RETRIES, UPDATE_SLOW_NOTICE_RETRIES, getRestartContent, resolveRestartMaxRetries, shouldPersistRestartOperation, shouldPollForRestartOperation, shouldReloadPageAfterRestartOperation };

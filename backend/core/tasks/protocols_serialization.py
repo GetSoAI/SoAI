@@ -5,13 +5,18 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from core.media.image_execution_binding import ImageExecutionBinding
+from core.openai.stream_transcript.retention_budget import OpenAIStreamRetentionLimits
 from core.orchestrator.request_priority import RequestPriorityAssignment
+from core.studio.image_execution import ImageExecutionRecord
 from core.tasks.enums import TaskStatus
 from core.tasks.type_catalog import TaskTypeId
+from core.translation.checkpoint import TranslationCheckpoint
 from core.types.dict import FrozenJsonDict
 from core.types.json import JSONValue
 
 __all__ = (
+    "ImageParameterSnapshotSurfaceProtocol",
     "OrchestrationContextPersistenceViewProtocol",
     "OrchestrationContextSerializationSurfaceProtocol",
     "TaskSerializationSurfaceProtocol",
@@ -19,7 +24,44 @@ __all__ = (
 )
 
 
-class OrchestrationContextSerializationSurfaceProtocol(Protocol):
+class ImageParameterSnapshotSurfaceProtocol(Protocol):
+    @property
+    def parameter_snapshot(self) -> tuple[dict[str, JSONValue], int] | None: ...
+
+    @property
+    def execution_universal_ids(self) -> tuple[str, ...]: ...
+
+    @property
+    def startup_params(self) -> dict[str, JSONValue]: ...
+
+    @property
+    def inference_params(self) -> dict[str, JSONValue]: ...
+
+    @property
+    def image_binding(self) -> ImageExecutionBinding | None: ...
+
+    @property
+    def image_execution(self) -> ImageExecutionRecord | None: ...
+
+    @property
+    def parameter_version(self) -> int | None: ...
+
+    @property
+    def startup_param_fingerprint(self) -> str | None: ...
+
+
+class OrchestrationContextSerializationSurfaceProtocol(
+    ImageParameterSnapshotSurfaceProtocol, Protocol
+):
+    @property
+    def request_payload(self) -> dict[str, JSONValue]: ...
+
+    @property
+    def translation_checkpoint(self) -> TranslationCheckpoint | None: ...
+
+    @property
+    def event(self) -> InferenceEventSerializationSurfaceProtocol | None: ...
+
     @property
     def tracking_id(self) -> str: ...
 
@@ -30,12 +72,20 @@ class OrchestrationContextSerializationSurfaceProtocol(Protocol):
     def virtual_model_name(self) -> str | None: ...
 
 
-class OrchestrationContextPersistenceViewProtocol(Protocol):
+class InferenceEventSerializationSurfaceProtocol(Protocol):
     @property
-    def parameter_snapshot(self) -> tuple[dict[str, JSONValue], int] | None: ...
+    def payload(self) -> dict[str, JSONValue]: ...
+
+
+class OrchestrationContextPersistenceViewProtocol(ImageParameterSnapshotSurfaceProtocol, Protocol):
+    @property
+    def execution_generation(self) -> int: ...
 
     @property
-    def execution_universal_ids(self) -> tuple[str, ...]: ...
+    def translation_checkpoint(self) -> TranslationCheckpoint | None: ...
+
+    @property
+    def stream_retention_limits(self) -> OpenAIStreamRetentionLimits | None: ...
 
     @property
     def parameter_overrides(self) -> dict[str, dict[str, JSONValue]]: ...
@@ -69,18 +119,6 @@ class OrchestrationContextPersistenceViewProtocol(Protocol):
 
     @property
     def delivery_mode(self) -> str | None: ...
-
-    @property
-    def startup_params(self) -> dict[str, JSONValue]: ...
-
-    @property
-    def inference_params(self) -> dict[str, JSONValue]: ...
-
-    @property
-    def parameter_version(self) -> int | None: ...
-
-    @property
-    def startup_param_fingerprint(self) -> str | None: ...
 
     @property
     def excluded_universal_ids(self) -> frozenset[str]: ...
@@ -138,6 +176,7 @@ class TaskSerializationSurfaceProtocol(TaskTerminalFieldsProtocol, Protocol):
     poll_interval_ms: int
     progress_current: int | None
     progress_total: int | None
+    progress_details: str | None
     cancellation_requested_at_ms: int | None
     metadata: FrozenJsonDict
     result: dict[str, JSONValue] | None

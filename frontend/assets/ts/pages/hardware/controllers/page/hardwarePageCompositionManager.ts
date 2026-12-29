@@ -18,13 +18,15 @@ import { windowIdentity } from '@core/runtime/windowIdentity.ts';
 import { HistoryChartControlsManager, HistoryChartRuntime, HistoryRangeAvailability } from '@features/charts/public.ts';
 import type { ExportPreviewModal } from '@features/exportpreview/public.ts';
 import { HistoryStateManager, type SoAIBenchHistoryModal, type SoAIBenchHistoryPagePanel, type SoAIBenchRunModal, type SystemInfoModal } from '@features/hardware/public.ts';
-import type { HardwarePageDependencies } from '@pages/hardware/contracts/hardwarePageSupport.ts';
+import type { HardwareLayoutStorage, HardwarePageDependencies } from '@pages/hardware/contracts/hardwarePageSupport.ts';
 import { buildHistoryRequestParameters, type HardwareHistoryContext } from '@pages/hardware/controllers/data/effects.ts';
 import { HardwareDataController } from '@pages/hardware/controllers/dataController.ts';
 import type { GpuControlManager } from '@pages/hardware/controllers/gpucontrol/GpuControlManager.ts';
 import { HardwareInteractionController } from '@pages/hardware/controllers/interactionController.ts';
 import { HardwareOverflowNavController } from '@pages/hardware/controllers/hardwareOverflowNavController.ts';
-import { HardwareLayoutController, type HardwareLayoutPageHost, type HardwareLayoutStorage } from '@pages/hardware/controllers/page/hardwareLayoutController.ts';
+import { createRoutedMovablePanelHost, createStoredMovablePanelLayout, MovablePanelLayoutController } from '@core/routing/pages/movablesections/panelLayoutController.ts';
+import { createHardwareMovableLayoutConfig } from '@pages/hardware/rendering/layout/service.ts';
+import type { HardwarePanelBlueprint, HardwarePanelId } from '@pages/hardware/rendering/layout/types.ts';
 import { applyHardwarePageControls, persistHardwarePageControls } from '@pages/hardware/controllers/page/hardwarePageControlsController.ts';
 import { HardwareRealtimeController } from '@pages/hardware/controllers/realtimeController.ts';
 import { HardwareRenderController } from '@pages/hardware/controllers/renderController.ts';
@@ -77,7 +79,7 @@ interface HardwarePageRuntime {
     realtimeController: HardwareRealtimeController;
     interactionController: HardwareInteractionController;
     overflowNavController: HardwareOverflowNavController;
-    layoutController: HardwareLayoutController;
+    layoutController: MovablePanelLayoutController<HardwarePanelId, HardwarePanelBlueprint>;
 }
 
 const composeHardwarePageRuntime = (owners: HardwareCompositionOwners, dependencies: HardwarePageDependencies, logger: ModuleLoggerFunctionValue): HardwarePageRuntime => {
@@ -105,7 +107,14 @@ const composeHardwarePageRuntime = (owners: HardwareCompositionOwners, dependenc
         createElement: (tag: string, attrs?: ElementOptions) => owners.pageElements.createElement(tag, attrs),
         setStyle: (element: Element, property: string, value: string) => owners.dom.setStyle(element, property, value)
     });
-    const layoutController = new HardwareLayoutController(createHardwareLayoutDependencies(owners, state, logger));
+    const layoutController = new MovablePanelLayoutController<HardwarePanelId, HardwarePanelBlueprint>({
+        owner: owners.services.mountScope,
+        host: createRoutedMovablePanelHost(owners, logger),
+        storage: createStoredMovablePanelLayout(owners.storage, 'hardware_layout'),
+        config: createHardwareMovableLayoutConfig(),
+        contextId: 'hardware.layout',
+        isCustomizationDisabled: () => owners.services.isDetached() || owners.storage.getDashboardLocked()
+    });
     const persistPageControls = (): void => persistHardwarePageControls(owners.storage, state, { column: processController.sortColumn, direction: processController.sortDirection });
     const rangeAvailability = new HistoryRangeAvailability();
     const renderController = new HardwareRenderController({
@@ -176,24 +185,6 @@ const composeHardwarePageRuntime = (owners: HardwareCompositionOwners, dependenc
     });
     return { state, chartRuntime, historyControlsManager, historyStateManager, gpuController, processController, memorySwapController, networkCardRenderer: ui.networkCardRenderer, storageCardRenderer: ui.storageCardRenderer, systemInfoModal: ui.systemInfoModal, exportPreviewModal: ui.exportPreviewModal, soaibenchHistoryModal: ui.soaibenchHistoryModal, soaibenchHistoryPagePanel: ui.soaibenchHistoryPagePanel, soaibenchRunModal: ui.soaibenchRunModal, dataController, renderController, realtimeController, interactionController, overflowNavController, layoutController };
 };
-
-const createHardwareLayoutDependencies = (owners: HardwareCompositionOwners, state: HardwarePageState, logger: ModuleLoggerFunctionValue): HardwareLayoutPageHost => ({
-    owner: owners.services.mountScope,
-    state,
-    storage: owners.storage,
-    logger,
-    optionalUI: (selector, context) => owners.pageDom.optional(selector, context ?? undefined),
-    optionalHTMLElement: (selector, context) => owners.pageDom.optionalHTMLElement(selector, context ?? undefined),
-    requireHTMLElement: (selector, context) => owners.pageDom.requireHTMLElement(selector, context ?? undefined),
-    replaceElementContent: (target, content, options) => owners.pageDom.replaceContent(target, content, options),
-    flushDOMUpdates: () => owners.pageDom.flush(),
-    isDetached: () => owners.services.isDetached(),
-    on: (target, event, handler, options) => owners.pageResources.on(target, event, handler, options),
-    updateStyle: (element, property, value) => owners.pageDom.updateStyle(element, property, value),
-    updateStyles: (element, styles) => owners.pageDom.updateStyles(element, styles),
-    applyGridPosition: (element, position) => owners.layout.applyGridPosition(element, position),
-    createSection: (id, options) => owners.pageElements.createSection(id, options)
-});
 
 const openHardwareExportPreview = async (state: HardwarePageState, chartRuntime: HistoryChartRuntime, historyControlsManager: HistoryChartControlsManager, dataController: HardwareDataController, exportPreviewModal: ExportPreviewModal): Promise<void> => {
     const historyContext: HardwareHistoryContext = { state, chartOhlc: chartRuntime.getOhlc(), historyControlsManager, getSelectedHistoryTarget: () => dataController.getSelectedHistoryTarget(), resolveSupportedHistoryComponent: (component) => dataController.resolveSupportedHistoryComponent(component) };

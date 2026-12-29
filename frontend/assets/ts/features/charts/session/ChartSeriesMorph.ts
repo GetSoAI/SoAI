@@ -91,6 +91,24 @@ class ChartSeriesMorph {
         this.#redraw.request({ data: true });
     }
 
+    get active(): boolean {
+        return this.#active;
+    }
+
+    affectsFrame(): boolean {
+        const length = this.#store.dataLength;
+        const offset = findFirstIndexAtOrAfter(this.#store.timestamps, length, this.#anchorTs);
+        if (offset === -1 || this.#store.timestamps[offset] !== this.#anchorTs) return true;
+        const values = this.#store.renderableValues();
+        const end = Math.min(length, offset + this.#length);
+        for (let index = offset; index < end; index++) {
+            const from = this.#from[index - offset] ?? Number.NaN;
+            const value = values[index] ?? Number.NaN;
+            if (Number.isFinite(from) && Number.isFinite(value) && from !== value) return true;
+        }
+        return false;
+    }
+
     advance(now: number): boolean {
         if (!this.#active) return false;
         const progress = scaleChartAnimationDurationMs(this.#durationMs, this.#element) === 0 ? 1 : (now - this.#startTime) / this.#durationMs;

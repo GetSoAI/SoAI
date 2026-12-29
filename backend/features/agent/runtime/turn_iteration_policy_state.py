@@ -19,6 +19,7 @@ def copy_turn_iteration_policy_state(
     tool_call_protocol_retries: int | None = None,
     tool_call_protocol_retry_signature: str = "",
     preview_contract_retries: int | None = None,
+    background_work_reminded: bool | None = None,
 ) -> TurnIterationPolicyState:
     resolved_tool_call_protocol_retry_signature = (
         tool_call_protocol_retry_signature
@@ -57,5 +58,10 @@ def copy_turn_iteration_policy_state(
             state.preview_contract_retries
             if preview_contract_retries is None
             else preview_contract_retries
+        ),
+        background_work_reminded=(
+            state.background_work_reminded
+            if background_work_reminded is None
+            else background_work_reminded
         ),
     )

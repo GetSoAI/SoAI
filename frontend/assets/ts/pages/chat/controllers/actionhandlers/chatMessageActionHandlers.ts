@@ -6,10 +6,13 @@ import { i18n } from '@core/i18n/index.ts';
 import { dom } from '@core/dom/dom.ts';
 import { optionalClosestElement, requireTrimmedDataAttribute, requireNonNegativeIntegerAttribute } from '@core/dom/attributes.ts';
 import { parseRequiredJsonObjectText } from '@core/serialization/json.ts';
-import { CHAT_CONVERSATION_INPUT_MODAL_ID, CHAT_ACTIONS, ChatSoaiFileContentPreview, ChatSoaiPathContentPreview, isSoaiFilePreviewType, normalizeSoaiPathStoragePart, openKnowledgeAttachmentFirstPreview, type ChatActionId } from '@features/chat/public.ts';
+import { CHAT_CONVERSATION_INPUT_MODAL_ID, CHAT_ACTIONS, captureSoaiLinkWorkspaceSnapshot, matchesSoaiLinkWorkspaceSnapshot, ChatSoaiFileContentPreview, ChatSoaiPathContentPreview, isSoaiFilePreviewType, normalizeSoaiPathStoragePart, openKnowledgeAttachmentFirstPreview, type ChatActionId } from '@features/chat/public.ts';
+import { openChatFileExplorerPreview } from '@pages/chat/controllers/actionhandlers/chatFileExplorerPreviewActionController.ts';
 import { handleOpenMultimediaPreviewAction, type ChatMultimediaPreviewActionHost } from '@pages/chat/controllers/actionhandlers/chatMultimediaPreviewActionController.ts';
+import { decodeAttachmentPreview } from '@core/api/contracts/fileExplorerContracts.ts';
+import { fetchJson } from '@core/api/jsonRequestGate.ts';
 import type { SoaiPathOperationRequest } from '@core/api/contracts/webuiChatOperationContracts.ts';
-import type { ChatConfigurationActionPort, ChatConversationActionPort, ChatExecutionActionPort, ChatPresentationActionPort, ChatRagActionPort, ChatSharedActionPort } from '@pages/chat/controllers/actionhandlers/core/contracts.ts';
+import type { ChatAttachmentActionPort, ChatConfigurationActionPort, ChatConversationActionPort, ChatExecutionActionPort, ChatPresentationActionPort, ChatRagActionPort, ChatSharedActionPort } from '@pages/chat/controllers/actionhandlers/core/contracts.ts';
 
 type ChatActionHandler = (actionElement: HTMLElement, event: Event) => void;
 
@@ -17,6 +20,7 @@ type ChatMessageActionId =
     | typeof CHAT_ACTIONS.SELECT_CONVERSATION_COLOR
     | typeof CHAT_ACTIONS.TOGGLE_CONVERSATION_FAVORITE
     | typeof CHAT_ACTIONS.ARCHIVE_CONVERSATION
+    | typeof CHAT_ACTIONS.TOGGLE_USER_MESSAGE
     | typeof CHAT_ACTIONS.COPY_TIMESTAMP
     | typeof CHAT_ACTIONS.DELETE
     | typeof CHAT_ACTIONS.DELETE_NOW
@@ -32,6 +36,7 @@ type ChatMessageActionId =
     | typeof CHAT_ACTIONS.REMOVE_COMPACTION_BOUNDARY
     | typeof CHAT_ACTIONS.STOP_SHELL
     | typeof CHAT_ACTIONS.OPEN_TOOL_CALL_OUTPUT
+    | typeof CHAT_ACTIONS.OPEN_FILE_EXPLORER_PREVIEW
     | typeof CHAT_ACTIONS.OPEN_MULTIMEDIA_PREVIEW
     | typeof CHAT_ACTIONS.COPY_INLINE_MEDIA_REFERENCE
     | typeof CHAT_ACTIONS.OPEN_INLINE_LOCAL_FOLDER
@@ -42,7 +47,7 @@ type ChatMessageActionId =
     | typeof CHAT_ACTIONS.REVEAL_RUNNING_ACTIVITY
     | typeof CHAT_ACTIONS.TOGGLE_LOADING_ACTIVITY_ITEM;
 
-type DispatchOnlyMessageActionId = typeof CHAT_ACTIONS.COPY_TIMESTAMP | typeof CHAT_ACTIONS.DELETE | typeof CHAT_ACTIONS.DELETE_NOW | typeof CHAT_ACTIONS.DELETE_UNDO | typeof CHAT_ACTIONS.COPY | typeof CHAT_ACTIONS.SPEAK | typeof CHAT_ACTIONS.RESEND | typeof CHAT_ACTIONS.EDIT | typeof CHAT_ACTIONS.EDIT_SAVE | typeof CHAT_ACTIONS.EDIT_CANCEL | typeof CHAT_ACTIONS.INFO | typeof CHAT_ACTIONS.REGENERATE | typeof CHAT_ACTIONS.REMOVE_COMPACTION_BOUNDARY | typeof CHAT_ACTIONS.STOP_SHELL | typeof CHAT_ACTIONS.OPEN_ATTACHMENT_OVERFLOW | typeof CHAT_ACTIONS.REVEAL_RUNNING_ACTIVITY | typeof CHAT_ACTIONS.TOGGLE_LOADING_ACTIVITY_ITEM;
+type DispatchOnlyMessageActionId = typeof CHAT_ACTIONS.TOGGLE_USER_MESSAGE | typeof CHAT_ACTIONS.COPY_TIMESTAMP | typeof CHAT_ACTIONS.DELETE | typeof CHAT_ACTIONS.DELETE_NOW | typeof CHAT_ACTIONS.DELETE_UNDO | typeof CHAT_ACTIONS.COPY | typeof CHAT_ACTIONS.SPEAK | typeof CHAT_ACTIONS.RESEND | typeof CHAT_ACTIONS.EDIT | typeof CHAT_ACTIONS.EDIT_SAVE | typeof CHAT_ACTIONS.EDIT_CANCEL | typeof CHAT_ACTIONS.INFO | typeof CHAT_ACTIONS.REGENERATE | typeof CHAT_ACTIONS.REMOVE_COMPACTION_BOUNDARY | typeof CHAT_ACTIONS.STOP_SHELL | typeof CHAT_ACTIONS.OPEN_ATTACHMENT_OVERFLOW | typeof CHAT_ACTIONS.REVEAL_RUNNING_ACTIVITY | typeof CHAT_ACTIONS.TOGGLE_LOADING_ACTIVITY_ITEM;
 
 type ConversationActionsController = {
     toggleConversationFavoriteById(conversationId: string): void;
@@ -51,6 +56,7 @@ type ConversationActionsController = {
 };
 
 interface ChatMessageActionHandlersHost {
+    attachments: ChatAttachmentActionPort;
     configuration: ChatConfigurationActionPort;
     conversation: ChatConversationActionPort;
     execution: ChatExecutionActionPort;
@@ -89,6 +95,7 @@ const createDispatchMessageActionHandler = (host: ChatMessageActionHandlersHost,
 
 const createDispatchMessageActionHandlers = (host: ChatMessageActionHandlersHost): Record<DispatchOnlyMessageActionId, ChatActionHandler> => {
     return {
+        [CHAT_ACTIONS.TOGGLE_USER_MESSAGE]: createDispatchMessageActionHandler(host, CHAT_ACTIONS.TOGGLE_USER_MESSAGE),
         [CHAT_ACTIONS.COPY_TIMESTAMP]: createDispatchMessageActionHandler(host, CHAT_ACTIONS.COPY_TIMESTAMP),
         [CHAT_ACTIONS.DELETE]: createDispatchMessageActionHandler(host, CHAT_ACTIONS.DELETE),
         [CHAT_ACTIONS.DELETE_NOW]: createDispatchMessageActionHandler(host, CHAT_ACTIONS.DELETE_NOW),
@@ -123,14 +130,6 @@ const createChatMultimediaPreviewActionHost = (host: ChatMessageActionHandlersHo
         showNotification: (message, type) => host.shared.feedback.show(message, type),
         requestConversationSoaiPathToken: (conversationId: string, payload: SoaiPathOperationRequest) => host.shared.api.webui.chat.soaiPaths.token(conversationId, payload)
     };
-};
-
-const fetchSoaiFilePreviewText = async (host: ChatMessageActionHandlersHost, url: string, signal: AbortSignal): Promise<string> => {
-    const response = await host.shared.api.request('GET', url, null, { rawResponse: true, signal });
-    if (!(typeof Response === 'function' && response instanceof Response)) {
-        throw new Error('Chat SoAI file text preview did not return a Response');
-    }
-    return response.text();
 };
 
 const resolveAttachmentPreviewOrigin = (host: ChatMessageActionHandlersHost, actionElement: HTMLElement, conversationId: string | null): (() => boolean) => {
@@ -176,13 +175,31 @@ const openSoaiFilePreview = (host: ChatMessageActionHandlersHost, preview: ChatS
     const downloadUrl = host.presentation.actionData(actionElement, 'soaiFileDownloadUrl');
     const title = host.presentation.actionData(actionElement, 'soaiFileTitle');
     const conversationId = host.presentation.actionData(actionElement, 'soaiFileConversationId');
-    if (!previewType || !isSoaiFilePreviewType(previewType) || !previewUrl || !downloadUrl || !title || !conversationId) {
+    const attachmentId = host.presentation.actionData(actionElement, 'soaiAttachmentId');
+    if (actionElement.hasAttribute('data-people-file')) {
+        const thread = host.conversation.privateThreadId();
+        if (!thread || !title || !attachmentId || !actionElement.isConnected) return;
+        const url = host.shared.api.webui.chat.people.attachment(thread, attachmentId);
+        preview.open({
+            title,
+            shareSource: { type: 'download', url, filename: title },
+            previewUrl: url,
+            downloadUrl: url,
+            contentLength: requireNonNegativeIntegerAttribute(actionElement, 'data-soai-file-content-length', 'Chat file preview'),
+            isCurrent: () => actionElement.isConnected && host.conversation.privateThreadId() === thread,
+            contentType: null,
+            previewType: 'file'
+        });
+        return;
+    }
+    if (!previewType || !isSoaiFilePreviewType(previewType) || !previewUrl || !downloadUrl || !title || !conversationId || !attachmentId) {
         throw new Error('Chat SoAI file preview requires a complete preview dataset');
     }
     const isCurrent = resolveAttachmentPreviewOrigin(host, actionElement, conversationId);
     if (!isCurrent()) return;
     const contentLength = requireNonNegativeIntegerAttribute(actionElement, 'data-soai-file-content-length', 'Chat SoAI file preview');
     preview.open({
+        shareSource: { type: 'attachment', conversationId, attachmentId },
         title,
         previewType,
         previewUrl,
@@ -200,6 +217,23 @@ const openSoaiPathPreview = (host: ChatMessageActionHandlersHost, preview: ChatS
     }
     const isCurrent = resolveAttachmentPreviewOrigin(host, actionElement, conversationId);
     if (!isCurrent()) return;
+    const toolFilePath = host.presentation.actionData(actionElement, 'soaiToolFilePath');
+    if (toolFilePath) {
+        const workspaceSnapshot = captureSoaiLinkWorkspaceSnapshot(host.conversation.current());
+        preview.openFile(
+            {
+                conversationId,
+                path: toolFilePath,
+                isCurrent: () => isCurrent() && matchesSoaiLinkWorkspaceSnapshot(host.conversation.current(), workspaceSnapshot),
+                attach: (record) => {
+                    const count = host.attachments.addSoaiPaths([record], 'browse');
+                    if (count > 0) host.shared.feedback.show(i18n.plural('chat.attachments.soaiPathLinkAdded', count, { count }), 'success');
+                }
+            },
+            host.shared.api
+        );
+        return;
+    }
     const contentPartText = host.presentation.actionData(actionElement, 'soaiPathContentPart');
     if (!contentPartText) {
         throw new Error('Chat SoAI path preview requires a content part');
@@ -224,7 +258,7 @@ const createChatMessageActionHandlers = (host: ChatMessageActionHandlersHost): R
     const soaiFilePreview = new ChatSoaiFileContentPreview({
         owner: host.shared.owner,
         runWithBoundary: (name, functionValue) => host.execution.boundary(name, functionValue),
-        fetchText: (url, signal) => fetchSoaiFilePreviewText(host, url, signal),
+        fetchPreview: async (url, signal, windows1252) => decodeAttachmentPreview(await fetchJson(host.shared.api, `${url}${url.includes('?') ? '&' : '?'}preview=true${windows1252 ? '&encoding=windows-1252' : ''}`, { signal })),
         hasClipboardSupport: () => host.presentation.hasClipboardSupport(),
         copyToClipboard: (text, options) => host.presentation.copyToClipboard(text, options),
         showNotification: (message, type) => host.shared.feedback.show(message, type)
@@ -239,9 +273,8 @@ const createChatMessageActionHandlers = (host: ChatMessageActionHandlersHost): R
     });
     return {
         [CHAT_ACTIONS.SELECT_CONVERSATION_COLOR]: createColorPickerConversationActionHandler(host, (controller, conversationId, actionElement) => {
-            const colorValue = host.presentation.actionData(actionElement, 'color');
-            const color = isString(colorValue) && colorValue ? colorValue : null;
-            controller.updateConversationColorById(conversationId, color);
+            if (!(actionElement instanceof HTMLSelectElement)) throw new Error('Conversation color select is required');
+            controller.updateConversationColorById(conversationId, actionElement.value || null);
         }),
         [CHAT_ACTIONS.TOGGLE_CONVERSATION_FAVORITE]: createColorPickerConversationActionHandler(host, (controller, conversationId) => {
             controller.toggleConversationFavoriteById(conversationId);
@@ -273,8 +306,27 @@ const createChatMessageActionHandlers = (host: ChatMessageActionHandlersHost): R
             host.execution.run(`chat:copyInlineMediaReference:${String(event.timeStamp)}`, () => host.presentation.copyInlineMediaReference(actionElement));
         },
         [CHAT_ACTIONS.OPEN_INLINE_LOCAL_FOLDER]: (actionElement: HTMLElement, event: Event): void => {
+            const path = host.presentation.actionData(actionElement, 'soaiToolFolderPath');
+            if (path) {
+                const conversationId = host.conversation.currentId();
+                if (!conversationId) throw new Error('Chat tool folder action requires an active conversation');
+                const workspaceSnapshot = captureSoaiLinkWorkspaceSnapshot(host.conversation.current());
+                const originIsCurrent = resolveAttachmentPreviewOrigin(host, actionElement, conversationId);
+                const isCurrent = () => originIsCurrent() && matchesSoaiLinkWorkspaceSnapshot(host.conversation.current(), workspaceSnapshot);
+                soaiPathPreview.openFolder(
+                    {
+                        conversationId,
+                        path,
+                        isCurrent,
+                        openFolder: (folderPath, operationIsCurrent) => host.presentation.openInlineMediaLocalFolder({ folderPath, displayPath: path, isCurrent: operationIsCurrent })
+                    },
+                    host.shared.api
+                );
+                return;
+            }
             host.execution.run(`chat:openInlineLocalFolder:${String(event.timeStamp)}`, () => host.presentation.openInlineMediaLocalFolder(actionElement));
         },
+        [CHAT_ACTIONS.OPEN_FILE_EXPLORER_PREVIEW]: (actionElement: HTMLElement): void => openChatFileExplorerPreview(host, actionElement, resolveAttachmentPreviewOrigin(host, actionElement, host.conversation.currentId())),
         [CHAT_ACTIONS.OPEN_MULTIMEDIA_PREVIEW]: (actionElement: HTMLElement): void => {
             const conversationId = host.conversation.currentId();
             if (!resolveAttachmentPreviewOrigin(host, actionElement, conversationId)()) return;

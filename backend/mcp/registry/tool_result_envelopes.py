@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from core.serialization.json import serialize_json_compact_stable_strict
 from core.tasks.enums import TaskStatus
 
 if TYPE_CHECKING:
@@ -13,32 +12,10 @@ if TYPE_CHECKING:
 
 __all__ = (
     "build_background_task_envelope",
-    "build_inline_tool_result",
     "build_proxied_task_completion_payload",
     "build_proxied_task_error_payload",
-    "build_tool_task_completion_result",
     "extract_queued_task_id",
 )
-
-
-def build_inline_tool_result(result_payload: JSONValue) -> JSONDict:
-    return {
-        "content": [
-            {
-                "type": "text",
-                "text": serialize_json_compact_stable_strict(result_payload),
-            },
-        ],
-        "structuredContent": result_payload,
-        "isError": False,
-    }
-
-
-def build_tool_task_completion_result(result_payload: JSONValue) -> JSONDict:
-    return {
-        "content": [{"type": "text", "text": serialize_json_compact_stable_strict(result_payload)}],
-        "isError": False,
-    }
 
 
 def extract_queued_task_id(result: JSONValue) -> str | None:

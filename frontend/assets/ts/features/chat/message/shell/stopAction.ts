@@ -7,6 +7,7 @@ import { isString } from '@core/typeGuards.ts';
 import type { ConversationContract } from '@features/chat/ChatTypes.ts';
 import type { ChatMessageActionData, ChatMessageActionsDependencies } from '@features/chat/message/actionDeps.ts';
 import { resolveToolCallActionIdentity } from '@features/chat/message/toolCallActionIdentity.ts';
+import { parseSubagentChildToolCallId } from '@features/chat/message/messageview/subagentToolCallSegments.ts';
 
 const INLINE_ACTIVITY_STOP_BUTTON_CLASS = 'inline-activity-stop-button';
 const INLINE_ACTIVITY_STOP_REQUESTED_ATTRIBUTE = 'data-inline-activity-stop-requested';
@@ -41,11 +42,13 @@ const stopShell = async (dependencies: ChatMessageActionsDependencies, conversat
     }
     setStopButtonDisabled(data, true);
     try {
+        const subagentChild = parseSubagentChildToolCallId(identity.toolCallId);
         const response = await dependencies.runtime.stopShell({
             conversationId,
             assistantTurnAtMs: identity.assistantTurnAtMs,
             modelVariantIndex: identity.modelVariantIndex,
-            toolCallId: identity.toolCallId
+            toolCallId: subagentChild?.parentCallId ?? identity.toolCallId,
+            subagentChildCallId: subagentChild?.childCallId ?? null
         });
         if (response.status === 'already_terminal') {
             await dependencies.runtime.loadConversationMessages(conversationId, { force: true });

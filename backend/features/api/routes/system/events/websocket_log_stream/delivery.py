@@ -18,6 +18,7 @@ from core.metrics.keyspace_paths_event_streaming import (
     WEBSOCKET_COUNTER_LOG_STREAM_DROPS,
     WEBSOCKET_GAUGE_QUEUE_DEPTH,
 )
+from core.users.user_id import require_strict_user_id
 
 if TYPE_CHECKING:
     from core.logging.protocols import TraceLogger
@@ -32,13 +33,9 @@ __all__ = (
 
 
 def update_log_queue_metrics(connection: WebsocketConnection, queue_depth: int) -> None:
-    user_key_value = connection.user.get("username")
-    user_key = (
-        user_key_value if isinstance(user_key_value, str) and user_key_value.strip() else "unknown"
-    )
     connection.api_context.dependencies.metrics_manager.set_gauge(
         *WEBSOCKET_GAUGE_QUEUE_DEPTH,
-        user_key,
+        str(require_strict_user_id(connection.user.get("id"))),
         value=queue_depth,
     )
 
@@ -55,10 +52,7 @@ def record_log_drop(
 ) -> None:
     if entry_count <= 0:
         return
-    user_key_value = connection.user.get("username")
-    user_key = (
-        user_key_value if isinstance(user_key_value, str) and user_key_value.strip() else "unknown"
-    )
+    user_key = str(require_strict_user_id(connection.user.get("id")))
     connection.api_context.dependencies.metrics_manager.increment_counter(
         *WEBSOCKET_COUNTER_LOG_STREAM_DROPS,
         user_key,
@@ -89,7 +83,7 @@ async def enqueue_log_batch(
         connection.queue,
         payload,
         shutdown_event,
-        overwrite_attempts=1,
+        overwrite_attempts=0,
         backpressure_timeout=0.0,
     )
     if delivery.status in (

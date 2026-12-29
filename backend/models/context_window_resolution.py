@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING
 from core.models.context_window import (
     PARAMETER_SEMANTIC_ROLE_CONTEXT_WINDOW,
     coerce_positive_context_tokens,
+)
+from core.models.parameter_schema_contract import (
     definition_has_default,
     resolve_semantic_parameter_name,
 )
@@ -22,13 +24,11 @@ if TYPE_CHECKING:
     from core.models.protocols import ParameterManagerProtocol
     from core.models.protocols_database import DatabaseModelsProtocol
     from core.types.json import JSONDict
-    from models.catalog import CatalogSnapshot
 
     type PluginContextBinding = tuple[str | None, int | None]
 
 __all__ = (
     "resolve_context_window_for_model",
-    "resolve_context_windows_for_catalog_snapshot",
     "resolve_context_windows_for_models",
 )
 
@@ -42,38 +42,55 @@ async def resolve_context_window_for_model(
         ExternalProviderRecord | ExternalProviderInternalRecord | JSONDict | None
     ) = None,
     plugin_context_cache: dict[str, PluginContextBinding] | None = None,
+    effective_parameters: JSONDict | None = None,
 ) -> int | None:
     plugin_name = coerce_optional_trimmed_str(model_data.get("plugin"))
-    model_context_tokens = coerce_positive_context_tokens(model_data.get("context_window_tokens"))
-    if not plugin_name:
-        if model_context_tokens is not None:
-            return model_context_tokens
-        if provider_record is None:
-            return None
-        return coerce_positive_context_tokens(provider_record.get("context_window_tokens"))
-    context_parameter_name: str | None = None
-    context_default: int | None = None
-    context_parameter_name, context_default = await _resolve_plugin_context_binding(
-        plugin_name=plugin_name,
-        param_manager=param_manager,
-        plugin_context_cache=plugin_context_cache,
-    )
-    if context_parameter_name:
-        universal_id = coerce_optional_trimmed_str(model_data.get("universal_id"))
-        if universal_id:
-            custom_parameters = await database_models.get_model_custom_parameters(universal_id)
-            custom_value = custom_parameters.get(context_parameter_name)
-            if custom_tokens := coerce_positive_context_tokens(custom_value):
-                return custom_tokens
-    if model_context_tokens is not None:
-        return model_context_tokens
-    if provider_record is not None:
-        provider_context_tokens = coerce_positive_context_tokens(
-            provider_record.get("context_window_tokens"),
+    binding = (
+        await _resolve_plugin_context_binding(
+            plugin_name=plugin_name,
+            param_manager=param_manager,
+            plugin_context_cache=plugin_context_cache,
         )
-        if provider_context_tokens is not None:
-            return provider_context_tokens
-    return context_default
+        if plugin_name
+        else (None, None)
+    )
+    parameter_name, _ = binding
+    if (
+        parameter_name
+        and effective_parameters is not None
+        and parameter_name in effective_parameters
+    ):
+        return coerce_positive_context_tokens(effective_parameters[parameter_name])
+
+    universal_id = coerce_optional_trimmed_str(model_data.get("universal_id"))
+    saved = (
+        await database_models.get_model_custom_parameters(universal_id)
+        if parameter_name and universal_id and effective_parameters is None
+        else {}
+    )
+    return _resolve_context_tokens(model_data, provider_record, binding, saved)
+
+
+def _resolve_context_tokens(
+    model_data: JSONDict,
+    provider_record: ExternalProviderInternalRecord | ExternalProviderRecord | JSONDict | None,
+    binding: PluginContextBinding,
+    saved_parameters: JSONDict,
+) -> int | None:
+    parameter_name, default_tokens = binding
+    if parameter_name and (
+        saved_tokens := coerce_positive_context_tokens(saved_parameters.get(parameter_name))
+    ):
+        return saved_tokens
+    if model_tokens := coerce_positive_context_tokens(model_data.get("context_window_tokens")):
+        return model_tokens
+    if provider_record is not None and (
+        provider_tokens := coerce_positive_context_tokens(
+            provider_record.get("context_window_tokens")
+        )
+    ):
+        return provider_tokens
+    return default_tokens
 
 
 async def resolve_context_windows_for_models(
@@ -83,40 +100,42 @@ async def resolve_context_windows_for_models(
     database_models: DatabaseModelsProtocol,
     param_manager: ParameterManagerProtocol,
 ) -> dict[str, int]:
-    resolved: dict[str, int] = {}
-    plugin_context_cache: dict[str, PluginContextBinding] = {}
+    bindings: dict[str, PluginContextBinding] = {}
+    candidates: list[tuple[str, JSONDict, PluginContextBinding]] = []
+    parameter_ids: dict[str, None] = {}
     for model_data in model_rows:
         universal_id = coerce_optional_trimmed_str(model_data.get("universal_id"))
         if not universal_id:
             continue
-        provider_record: JSONDict | None = None
+        plugin_name = coerce_optional_trimmed_str(model_data.get("plugin"))
+        binding = (
+            await _resolve_plugin_context_binding(
+                plugin_name=plugin_name, param_manager=param_manager, plugin_context_cache=bindings
+            )
+            if plugin_name
+            else (None, None)
+        )
+        candidates.append((universal_id, model_data, binding))
+        if binding[0]:
+            parameter_ids[universal_id] = None
+
+    saved = (
+        await database_models.get_model_custom_parameters_batch(list(parameter_ids))
+        if parameter_ids
+        else {}
+    )
+    resolved: dict[str, int] = {}
+    for universal_id, model_data, binding in candidates:
         provider_id = coerce_optional_trimmed_str(model_data.get("provider_id"))
-        if provider_id:
-            provider_record = provider_map.get(provider_id)
-        context_tokens = await resolve_context_window_for_model(
-            model_data=model_data,
-            provider_record=provider_record,
-            database_models=database_models,
-            param_manager=param_manager,
-            plugin_context_cache=plugin_context_cache,
+        context_tokens = _resolve_context_tokens(
+            model_data,
+            provider_map.get(provider_id) if provider_id else None,
+            binding,
+            saved.get(universal_id, {}),
         )
         if context_tokens is not None:
             resolved[universal_id] = context_tokens
     return resolved
-
-
-async def resolve_context_windows_for_catalog_snapshot(
-    catalog_snapshot: CatalogSnapshot,
-    *,
-    database_models: DatabaseModelsProtocol,
-    param_manager: ParameterManagerProtocol,
-) -> dict[str, int]:
-    return await resolve_context_windows_for_models(
-        model_rows=catalog_snapshot.database_models,
-        provider_map=catalog_snapshot.providers_map,
-        database_models=database_models,
-        param_manager=param_manager,
-    )
 
 
 async def _resolve_plugin_context_binding(

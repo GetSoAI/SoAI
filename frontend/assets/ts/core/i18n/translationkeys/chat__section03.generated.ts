@@ -1,6 +1,11 @@
 /* SoAI - Frontend core Translation declarations for `chat` namespace section 03 [frontend/assets/ts/core/i18n/translationkeys/chat__section03.generated.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { ChatConfigurationTemperatureBalancedTranslationKey } from '@core/i18n/translationkeys/chat/configuration__temperatureBalanced.generated.ts';
+import type { ChatConfigurationTemperatureCreativeTranslationKey } from '@core/i18n/translationkeys/chat/configuration__temperatureCreative.generated.ts';
+import type { ChatConfigurationTemperatureFocusedTranslationKey } from '@core/i18n/translationkeys/chat/configuration__temperatureFocused.generated.ts';
+import type { ChatConfigurationTemperatureHintTranslationKey } from '@core/i18n/translationkeys/chat/configuration__temperatureHint.generated.ts';
+import type { ChatConfigurationTextZoomTranslationKey } from '@core/i18n/translationkeys/chat/configuration__text_zoom.generated.ts';
 import type { ChatConfigurationTextZoomLargeTranslationKey } from '@core/i18n/translationkeys/chat/configuration__textZoomLarge.generated.ts';
 import type { ChatConfigurationTextZoomNormalTranslationKey } from '@core/i18n/translationkeys/chat/configuration__textZoomNormal.generated.ts';
 import type { ChatConfigurationTextZoomSmallTranslationKey } from '@core/i18n/translationkeys/chat/configuration__textZoomSmall.generated.ts';
@@ -50,19 +55,19 @@ import type { ChatModelsTranslationKey } from '@core/i18n/translationkeys/chat/m
 import type { ChatNewsTranslationKey } from '@core/i18n/translationkeys/chat/itemNews.generated.ts';
 import type { ChatNotificationsTranslationKey } from '@core/i18n/translationkeys/chat/notifications.generated.ts';
 import type { ChatParametersTranslationKey } from '@core/i18n/translationkeys/chat/parameters.generated.ts';
+import type { ChatPeopleTranslationKey } from '@core/i18n/translationkeys/chat/people.generated.ts';
 import type { ChatPlanWidgetTranslationKey } from '@core/i18n/translationkeys/chat/planWidget.generated.ts';
 import type { ChatProcessingTranslationKey } from '@core/i18n/translationkeys/chat/processing.generated.ts';
 import type { ChatPromptHistoryTranslationKey } from '@core/i18n/translationkeys/chat/promptHistory.generated.ts';
 import type { ChatSearchTranslationKey } from '@core/i18n/translationkeys/chat/search.generated.ts';
 import type { ChatSecretPromptTranslationKey } from '@core/i18n/translationkeys/chat/secretPrompt.generated.ts';
-import type { ChatSidebarTranslationKey } from '@core/i18n/translationkeys/chat/sidebar.generated.ts';
-import type { ChatSketchTranslationKey } from '@core/i18n/translationkeys/chat/sketch.generated.ts';
-import type { ChatStatusTranslationKey } from '@core/i18n/translationkeys/chat/status.generated.ts';
-import type { ChatStreamComparisonModelsUnavailableTranslationKey } from '@core/i18n/translationkeys/chat/stream__comparisonModelsUnavailable.generated.ts';
-import type { ChatStreamComparisonModelUnavailableTranslationKey } from '@core/i18n/translationkeys/chat/stream__comparisonModelUnavailable.generated.ts';
-import type { ChatStreamErrorCodeTranslationKey } from '@core/i18n/translationkeys/chat/stream__error_code.generated.ts';
 
 export type ChatSection03TranslationKey =
+    | ChatConfigurationTemperatureBalancedTranslationKey
+    | ChatConfigurationTemperatureCreativeTranslationKey
+    | ChatConfigurationTemperatureFocusedTranslationKey
+    | ChatConfigurationTemperatureHintTranslationKey
+    | ChatConfigurationTextZoomTranslationKey
     | ChatConfigurationTextZoomLargeTranslationKey
     | ChatConfigurationTextZoomNormalTranslationKey
     | ChatConfigurationTextZoomSmallTranslationKey
@@ -112,14 +117,9 @@ export type ChatSection03TranslationKey =
     | ChatNewsTranslationKey
     | ChatNotificationsTranslationKey
     | ChatParametersTranslationKey
+    | ChatPeopleTranslationKey
     | ChatPlanWidgetTranslationKey
     | ChatProcessingTranslationKey
     | ChatPromptHistoryTranslationKey
     | ChatSearchTranslationKey
-    | ChatSecretPromptTranslationKey
-    | ChatSidebarTranslationKey
-    | ChatSketchTranslationKey
-    | ChatStatusTranslationKey
-    | ChatStreamComparisonModelsUnavailableTranslationKey
-    | ChatStreamComparisonModelUnavailableTranslationKey
-    | ChatStreamErrorCodeTranslationKey;
+    | ChatSecretPromptTranslationKey;

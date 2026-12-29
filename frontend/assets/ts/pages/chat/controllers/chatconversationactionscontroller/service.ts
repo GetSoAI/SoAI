@@ -31,12 +31,13 @@ const renderConversationRenameScope = async (host: ConversationActionsHost, scop
     await host.view.renderConversationList();
 };
 
-const startConversationRenameSession = async (host: ConversationActionsHost, state: ConversationActionsStateAccess, scope: ChatConversationRenameScope, conversationId: string, title: string): Promise<void> => {
+const startConversationRenameSession = async (host: ConversationActionsHost, state: ConversationActionsStateAccess, scope: ChatConversationRenameScope, conversationId: string, title: string, saveParticipantTitle?: (title: string) => Promise<void>): Promise<void> => {
     const cappedTitle = limitConversationTitleLength(title);
     state.setConversationRenameState({
         scope,
         conversationId,
         originalTitle: title,
+        ...(saveParticipantTitle ? { saveParticipantTitle } : {}),
         draft: cappedTitle
     });
     host.workflow.notifySaveChanged();
@@ -82,7 +83,8 @@ const persistConversationRename = async (host: ConversationActionsHost, state: C
         return { type: 'stop' };
     }
     try {
-        await conversationManager.updateConversationTitle(renameState.conversationId, sanitized);
+        if (renameState.saveParticipantTitle) await renameState.saveParticipantTitle(sanitized);
+        else await conversationManager.updateConversationTitle(renameState.conversationId, sanitized);
     } catch (error) {
         if (isAbortError(error)) return { type: 'stop' };
         const runtimeError = ensureError(error);

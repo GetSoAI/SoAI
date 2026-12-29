@@ -1,15 +1,8 @@
 /* SoAI - Plugins page runtime support [frontend/assets/ts/pages/plugins/controllers/pluginsPageRuntimeSupport.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { JsonValue } from '@core/types/jsonValues.ts';
 import { pluginsPageConfig } from '@core/routing/pages/collections/collectionPageConfig.ts';
 import type { StreamActionHandle } from '@core/routing/pages/pagetypes/public.ts';
-
-interface SanitizerAdapter {
-    escapeHtml: (value: JsonValue) => string;
-    escapeAttribute: (value: JsonValue) => string;
-    sanitizeUrl: (value: JsonValue, options?: Record<string, JsonValue>) => string | null;
-}
 
 interface ExecuteItemDeletionOptions {
     identifier: string;
@@ -31,4 +24,4 @@ const PLUGIN_EMPTY_STATES = PLUGINS_GRID.emptyStateIds;
 
 export { PLUGIN_CARD_SELECTOR, PLUGIN_EMPTY_STATES, PLUGINS_GRID };
 
-export type { ExecuteItemDeletionOptions, SanitizerAdapter };
+export type { ExecuteItemDeletionOptions };

@@ -20,6 +20,9 @@ from database.core.sqlite_row_scalars import (
     require_sqlite_row_int,
     require_sqlite_row_non_empty_str,
 )
+from database.repositories.users.conversation_attachment_cleanup_eligibility import (
+    attachment_input_reclaimable_sql,
+)
 from database.repositories.users.conversation_attachment_knowledge_activity import (
     sync_knowledge_attachment_has_active_items,
 )
@@ -82,6 +85,7 @@ def _update_terminal_summary(
     terminal_item_status: str,
     error_message: str | None,
     state: str | None,
+    notification_max_per_user: int = 1000,
 ) -> JSONDict | None:
     knowledge_attachment_id = require_sqlite_row_non_empty_str(
         summary,
@@ -115,6 +119,7 @@ def _update_terminal_summary(
             finalized_at_ms=now,
             knowledge_attachment_id=knowledge_attachment_id,
             active_states=KNOWLEDGE_ACTIVE_ATTACHMENT_STATES,
+            notification_max_per_user=notification_max_per_user,
         )
     else:
         state_placeholders = ",".join("?" for _ in KNOWLEDGE_RECLAIMABLE_ATTACHMENT_STATES)
@@ -166,6 +171,7 @@ def _finalize_summary(
     terminal_item_status: str,
     error_message: str | None,
     state: str | None,
+    notification_max_per_user: int = 1000,
 ) -> JSONDict | None:
     current_processing_state = summary.get("processing_state")
     current_state = summary.get("state")
@@ -211,6 +217,7 @@ def _finalize_summary(
         terminal_item_status=terminal_item_status,
         error_message=error_message,
         state=state,
+        notification_max_per_user=notification_max_per_user,
     )
 
 
@@ -223,7 +230,21 @@ def sync_finalize_knowledge_attachment_by_id(
     terminal_item_status: str,
     error_message: str | None,
     state: str | None,
+    notification_max_per_user: int = 1000,
+    reclaimable_at_ms: int | None = None,
 ) -> JSONDict | None:
+    if reclaimable_at_ms is not None:
+        eligible = conn.execute(
+            f"""
+            SELECT 1 FROM webui_conversation_knowledge_attachments AS attachment
+            WHERE conv_id = ? AND user_id = ? AND id = ?
+              AND state IN ('draft', 'queued') AND expires_at_ms <= ?
+              {attachment_input_reclaimable_sql("attachment")}
+            """,
+            (conv_id, user_id, knowledge_attachment_id, reclaimable_at_ms),
+        ).fetchone()
+        if eligible is None:
+            return None
     summary = fetch_knowledge_attachment_by_id(
         conn,
         conv_id=conv_id,
@@ -239,6 +260,7 @@ def sync_finalize_knowledge_attachment_by_id(
         terminal_item_status=terminal_item_status,
         error_message=error_message,
         state=state,
+        notification_max_per_user=notification_max_per_user,
     )
 
 
@@ -248,6 +270,7 @@ def sync_finalize_knowledge_attachment_task(
     processing_state: str,
     terminal_item_status: str,
     error_message: str | None,
+    notification_max_per_user: int = 1000,
 ) -> JSONDict | None:
     summary = _fetch_summary_by_task_id(conn, task_id=task_id)
     if summary is None:
@@ -259,4 +282,5 @@ def sync_finalize_knowledge_attachment_task(
         terminal_item_status=terminal_item_status,
         error_message=error_message,
         state=None,
+        notification_max_per_user=notification_max_per_user,
     )

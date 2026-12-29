@@ -42,12 +42,14 @@ interface CollectionCompositionOwners {
     storage: StorageService;
     pageHost: PageHost;
     pageLifecycle: PageLifecycle;
-    createFragment(markup: TrustedHtml): DocumentFragment;
+    dom: { createFragment(markup: TrustedHtml): DocumentFragment };
 }
 
 interface CollectionCompositionBehavior extends CollectionDataBehavior {
     defineLayout(): RawCollectionLayout;
     onSnapshot(snapshot: ResourceSnapshot): ResourceIncomingValue;
+    presentationKey?(item: ResourceItem): string | null;
+    projectItems?(items: readonly ResourceItem[]): ResourceItem[];
     preparePresentation?(context: CollectionPresentationContext): readonly string[];
     onRefresh(summary: RefreshContext): void;
     onCommit(context: BoundedCollectionCommitContext): void;
@@ -98,6 +100,8 @@ const composeCollectionRuntime = (dependencies: CollectionCompositionDependencie
             },
             onCollectionSnapshot: behavior.onSnapshot,
             prepareCollectionPresentation: behavior.preparePresentation,
+            projectCollectionItems: behavior.projectItems,
+            resolvePresentationKey: behavior.presentationKey,
             onCollectionRefresh: behavior.onRefresh,
             onCollectionCommit: behavior.onCommit,
             renderItemCard: behavior.renderItemCard,
@@ -129,7 +133,7 @@ const composeCollectionRuntime = (dependencies: CollectionCompositionDependencie
         owners: { collections, streaming: owners.streaming, layout: owners.layout, services: owners.services, pageElements: owners.pageElements },
         pageDom: owners.pageDom,
         pageResources: owners.pageResources,
-        builderPage: { pageId, dom: { createFragment: owners.createFragment } },
+        builderPage: { pageId, dom: owners.dom },
         resolveHostContainer: () => owners.pageHost.resolveContainer(),
         defineLayout: behavior.defineLayout,
         setSearchQuery: (query) => {
@@ -141,6 +145,7 @@ const composeCollectionRuntime = (dependencies: CollectionCompositionDependencie
         }
     });
     const lifecycle = new CollectionPageLifecycle({ pageId, layout, collections, pageLifecycle: owners.pageLifecycle }, { checkerboardSelector: config.checkerboardSelector });
+    owners.pageLifecycle.registerCollectionReveal({ pageId, collections, layout, isDestroyed: () => owners.pageLifecycle.isDestroyed });
     return { collections, data, layout, lifecycle };
 };
 

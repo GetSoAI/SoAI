@@ -6,6 +6,7 @@ import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { isString } from '@core/typeGuards.ts';
 import { beginLoadingButton, clearLoadingButtonIfNeeded } from '@core/ui/loadingbuttons/service.ts';
+import { PASSWORD_MIN_LENGTH } from '@core/users/password.ts';
 import { isCanonicalUsernameInput, USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH } from '@core/users/username.ts';
 import { syncWizardSteps } from '@pages/wizard/contracts/constants.ts';
 import { readWizardAccountFields, type WizardAccountFields } from '@pages/wizard/guards/validation.ts';
@@ -35,7 +36,7 @@ const validatePasswordLive = (password: string, confirmPassword: string): string
     if (!hasPassword && !hasConfirm) {
         return null;
     }
-    if (hasPassword && password.length < 8) {
+    if (hasPassword && password.length < PASSWORD_MIN_LENGTH) {
         return i18n.t('wizard.userCreation.errors.passwordShort');
     }
     if (hasPassword && hasConfirm && password !== confirmPassword) {
@@ -45,7 +46,7 @@ const validatePasswordLive = (password: string, confirmPassword: string): string
 };
 
 const validatePasswordSubmit = (password: string, confirmPassword: string): string | null => {
-    if (password.length < 8) {
+    if (password.length < PASSWORD_MIN_LENGTH) {
         return i18n.t('wizard.userCreation.errors.passwordShort');
     }
     if (confirmPassword.length === 0 || password !== confirmPassword) {
@@ -54,19 +55,7 @@ const validatePasswordSubmit = (password: string, confirmPassword: string): stri
     return null;
 };
 
-const resolveLiveValidationError = (fields: WizardAccountFields, options: { validateUsername: boolean }): string | null => {
-    const passwordError = validatePasswordLive(fields.password, fields.confirmPassword);
-    if (passwordError) {
-        return passwordError;
-    }
-    if (options.validateUsername) {
-        const usernameError = validateUsername(fields.username, false);
-        if (usernameError) {
-            return usernameError;
-        }
-    }
-    return null;
-};
+const resolveLiveValidationError = (fields: WizardAccountFields): string | null => validateUsername(fields.username, false) ?? validatePasswordLive(fields.password, fields.confirmPassword);
 
 const resolveSubmitValidationError = (fields: WizardAccountFields): string | null => {
     const usernameError = validateUsername(fields.username, true);
@@ -88,9 +77,10 @@ const resolveAccountCreationErrorText = (result: WizardCompletionResult): string
     return errorMessage;
 };
 
-const createWizardAccount = async (host: WizardPageServiceHost, account: WizardAccountUi, fields: WizardAccountFields): Promise<boolean> => {
+const createWizardAccount = async (host: WizardPageServiceHost, account: WizardAccountUi, fields: WizardAccountFields, isCurrent: () => boolean): Promise<boolean> => {
     try {
         const result = await host.data.submitWizardAccount(fields.username, fields.password);
+        if (!isCurrent()) return false;
         if (isAccountCreated(result) && result.user !== null) {
             host.view.state.adminUser = result.user;
             host.view.state.completedSummary = result.completion;
@@ -104,6 +94,7 @@ const createWizardAccount = async (host: WizardPageServiceHost, account: WizardA
         host.view.syncAccountError(account, resolveAccountCreationErrorText(result));
         return false;
     } catch (error) {
+        if (!isCurrent()) return false;
         const runtimeError = ensureError(error);
         host.completion.logError('Failed to create admin user', runtimeError);
         host.view.syncAccountError(account, i18n.t('wizard.userCreation.errors.generic'));
@@ -112,6 +103,9 @@ const createWizardAccount = async (host: WizardPageServiceHost, account: WizardA
 };
 
 const handleWizardAccountSubmission = async (host: WizardPageServiceHost, account: WizardAccountUi, advance: () => Promise<void>): Promise<void> => {
+    const signal = host.view.getAbortSignal();
+    const isCurrent = (): boolean => !signal?.aborted && host.view.isDomUsable();
+    if (!isCurrent()) return;
     const ui = host.view.requireUi();
     const fields = readWizardAccountFields(account.form);
 
@@ -127,19 +121,21 @@ const handleWizardAccountSubmission = async (host: WizardPageServiceHost, accoun
     host.view.syncNavigation(ui, 'account');
 
     try {
-        if (await createWizardAccount(host, account, fields)) await advance();
+        if (await createWizardAccount(host, account, fields, isCurrent)) await advance();
     } finally {
         host.view.state.isBusy = false;
         host.view.state.accountSubmissionPending = false;
         clearLoadingButtonIfNeeded(ui.navNextButton);
-        host.view.syncCurrentNavigation();
-        host.completion.reconcileSetupCompletion();
+        if (isCurrent()) {
+            host.view.syncCurrentNavigation();
+            host.completion.reconcileSetupCompletion();
+        }
     }
 };
 
-const handleWizardAccountInput = (host: WizardPageServiceHost, account: WizardAccountUi, options: { validateUsername: boolean }): void => {
+const handleWizardAccountInput = (host: WizardPageServiceHost, account: WizardAccountUi): void => {
     const fields = readWizardAccountFields(account.form);
-    host.view.syncAccountError(account, resolveLiveValidationError(fields, options));
+    host.view.syncAccountError(account, resolveLiveValidationError(fields));
 };
 
 export { handleWizardAccountInput, handleWizardAccountSubmission };

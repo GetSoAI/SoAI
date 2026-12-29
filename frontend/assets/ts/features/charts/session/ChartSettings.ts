@@ -1,7 +1,7 @@
 /* SoAI - Chart settings ownership [frontend/assets/ts/features/charts/session/ChartSettings.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { INTERACTION_BOOLEAN_OPTIONS, MAX_DATA_POINTS_HARD_LIMIT, dateTimeFormatterCache } from '@features/charts/component/chartComponentStatics.ts';
+import { INTERACTION_BOOLEAN_OPTIONS, MAX_DATA_POINTS_HARD_LIMIT } from '@features/charts/component/chartComponentStatics.ts';
 import { normalizeTimestampFormat } from '@features/charts/component/data/timeFormatting.ts';
 import { normalizeChartType, normalizeClampedFloat, normalizeClampedInt, normalizeScaleBounds, normalizeScaleType, normalizeValuePrecision } from '@features/charts/component/state/actions.ts';
 import { deriveThemeFlags, mergeColorPalette, separatePaletteMetadata } from '@features/charts/component/state/service.ts';
@@ -152,6 +152,10 @@ class ChartSettings {
                 this.#configuration.options.expectedSampleIntervalMs = normalizeClampedInt(isString(value) || typeof value === 'number' ? value : null, this.#configuration.options.expectedSampleIntervalMs, 0);
                 this.#viewport.syncToSeries();
                 return;
+            case 'offlineGapsMs':
+                this.#configuration.options.offlineGapsMs = Array.isArray(value) ? value.filter(Array.isArray) : undefined;
+                this.#redraw.request({ data: true });
+                return;
             case 'scaleBounds':
                 this.#configuration.options.scaleBounds = normalizeScaleBounds({ yAxisMinRange: this.#viewport.yAxisMinRange }, isChartScaleBounds(value) ? value : null, this.#configuration.options.scaleType);
                 if (this.#configuration.options.scaleBounds) this.#viewport.enforceScaleBounds();
@@ -238,7 +242,6 @@ class ChartSettings {
         if (previous.mode === normalized.mode && previous.formatter === normalized.formatter && previous.timeZone === normalized.timeZone) return;
         this.#configuration.timestampFormatConfig = normalized;
         this.#configuration.options.timestampFormat = value ?? normalized;
-        dateTimeFormatterCache.clear();
         this.#redraw.request({ static: true, data: true, interaction: true });
     }
 }

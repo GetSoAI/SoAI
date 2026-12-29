@@ -52,22 +52,20 @@ interface TestModalLogStreamHandle {
 type TestModalLogEntry = JsonObject;
 
 interface TestModalStatusPresenter {
-    allowedColors: string[];
+    getColor: (value: string) => string;
     getDescription: (value: string) => string;
-    normalizeStatus: (value: string) => string;
     isError: (value: string) => boolean;
-    createStatusBadge: (value: string, description: string) => HTMLElement;
 }
 
 interface TestModalModelPort {
     getDocument: () => Document;
     getModel: () => ModelRecord | null;
-    readonly modelId: string | null;
     streamLogs: (source: string, handlers: TestModalLogStreamHandlers, options?: JsonObject) => TestModalLogStreamHandle;
     modalPresenter: ModalPresenterApi;
     getPluginStatus: () => string | null;
+    isModelLoaded: () => boolean;
+    canStopPlugin: () => boolean;
     getModelDisplayName: () => string;
-    getModelSourceModelId: () => string | undefined;
 }
 
 interface TestModalViewPort {
@@ -105,7 +103,6 @@ interface TestModalState {
     active: boolean;
     completed: boolean;
     hasPluginError: boolean;
-    errorMessage: string | null;
     logStartedAt: number | null;
     abortController: AbortController | null;
     logEntries: TestModalLogEntry[];

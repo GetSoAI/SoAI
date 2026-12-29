@@ -25,30 +25,24 @@ const CHECKERBOARD_CLASS_NAMES: ReadonlySet<string> = new Set(CHECKERBOARD_CLASS
 
 const countCheckerboardMatches = (rows: readonly HTMLElement[], offset: number): number => rows.reduce((count, row, index) => count + (row.classList.contains(resolveCheckerboardClass(index + offset)) ? 1 : 0), 0);
 
+const CHECKERBOARD_SURFACE_TRANSITION_PROPERTIES: ReadonlySet<string> = new Set(['background-color', 'background-image', 'box-shadow']);
+
+const isPendingCheckerboardSurfaceTransition = (animation: Animation): boolean => animation.pending && 'transitionProperty' in animation && typeof animation.transitionProperty === 'string' && CHECKERBOARD_SURFACE_TRANSITION_PROPERTIES.has(animation.transitionProperty);
+
 const applyCheckerboardClasses = (items: readonly Element[], assignments: readonly CheckerboardClassName[]): void => {
     const changes = items.flatMap((item, index) => {
         const assigned = assignments[index];
         if (assigned === undefined) throw new Error('Checkerboard assignment missing for item');
         const previous = invertCheckerboardClass(assigned);
         if (item.classList.contains(assigned) && !item.classList.contains(previous)) return [];
-        const animations = typeof item.getAnimations === 'function' ? item.getAnimations({ subtree: true }) : [];
-        return [{ item, assigned, previous, animations: new Set(animations) }];
+        return [{ item, assigned, previous }];
     });
     changes.forEach(({ item, assigned, previous }) => {
         item.classList.remove(previous);
         item.classList.add(assigned);
     });
-    const updatedAnimations = changes.map(({ item, animations }) => ({
-        animations,
-        current: typeof item.getAnimations === 'function' ? item.getAnimations({ subtree: true }) : []
-    }));
-    updatedAnimations.forEach(({ animations, current }) => {
-        for (const animation of current) {
-            if (!animations.has(animation) && 'transitionProperty' in animation && (animation.transitionProperty === 'background-color' || animation.transitionProperty === 'background-image' || animation.transitionProperty === 'box-shadow')) {
-                animation.finish();
-            }
-        }
-    });
+    const pendingSurfaceTransitions = changes.flatMap(({ item }) => (typeof item.getAnimations === 'function' ? item.getAnimations({ subtree: true }).filter(isPendingCheckerboardSurfaceTransition) : []));
+    pendingSurfaceTransitions.forEach((animation) => animation.finish());
 };
 
 const syncStableCheckerboardClasses = (rows: readonly HTMLElement[]): void => {

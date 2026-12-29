@@ -1,12 +1,15 @@
 /* SoAI - Hardware routed page [frontend/assets/ts/pages/hardware/HardwarePage.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { ensureHardwareWebuiPermissions } from '@pages/hardware/controllers/realtime/permissionsController.ts';
+import { createHardwarePanelBlueprints } from '@pages/hardware/rendering/layout/service.ts';
 import type { BasePageDependencies } from '@core/routing/pages/pagetypes/public.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
 import { createHeaderActionController, type HeaderActionController } from '@core/headerActionBus.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { awaitPresentationFrame } from '@core/runtime/animationFrames.ts';
 import { bindPageActionDispatcher, bindTypedResolvedDataActionListener } from '@core/dom/dataActionBinding.ts';
+import { bindGaugeDialGrip } from '@core/ui/icons/gaugedial/grip.ts';
 import { signalAborted } from '@core/lifecycle/abortSignals.ts';
 import { HARDWARE } from '@core/realtime/streammanager/resources/ids.ts';
 import { handleGpuValueFocusOut } from '@pages/hardware/controllers/gpucontrol/gpuControlValueEditorController.ts';
@@ -26,7 +29,6 @@ import { destroyWidgetManager, resetHistoryStatusElement } from '@pages/hardware
 import { initializeHardwarePageBootstrapController } from '@pages/hardware/controllers/page/hardwarePageBootstrapController.ts';
 import { renderHardwarePageView } from '@pages/hardware/view.ts';
 export const PAGE_ID = 'hardware';
-export const PAGE_MODULE_ID = 'pages.HardwarePage';
 const hardwareLogger = createModuleLogger('HardwarePage', { defaultLevel: 'warn' });
 class HardwarePage extends StaticBasePage {
     readonly #runtime: HardwarePageRuntime;
@@ -64,7 +66,10 @@ class HardwarePage extends StaticBasePage {
         return [HARDWARE];
     }
     override async setupPage(_parameters: JsonObject | null = null, context: { signal?: AbortSignal } = {}): Promise<void> {
-        await this.#runtime.layoutController.initialize();
+        await ensureHardwareWebuiPermissions({ state: this.#runtime.state, logger: hardwareLogger });
+        if (signalAborted(context.signal ?? null) || this.isDestroyed) return;
+        const actions = new Set(this.#runtime.state.webuiPermissions?.actions ?? []);
+        this.#runtime.layoutController.load(createHardwarePanelBlueprints({ canTuneGpu: actions.has('HW_GPU_TUNING'), canViewProcesses: actions.has('HW_PROCESS_VIEW') }));
         if (signalAborted(context.signal ?? null)) {
             return;
         }
@@ -156,13 +161,7 @@ class HardwarePage extends StaticBasePage {
                 }
             }
         });
-        this.pageResources.track(
-            this.layout.registerUnsavedChanges({
-                hasUnsavedChanges: (): boolean => this.#runtime.layoutController.hasChanges(),
-                confirmMessage: i18n.t('common.unsavedChanges'),
-                guardId: 'hardware-layout-dirty-guard'
-            })
-        );
+        bindGaugeDialGrip({ root, signal });
     }
     override async prepareInitialContent(_parameters?: JsonObject | null, context: { signal?: AbortSignal } | null = null): Promise<void> {
         const signal = context?.signal ?? null;

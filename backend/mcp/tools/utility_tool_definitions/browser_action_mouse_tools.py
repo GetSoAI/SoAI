@@ -40,7 +40,10 @@ def build_browser_action_mouse_tool_definitions(
     return {
         "browser_click": {
             "title": "Browser Click",
-            "description": "Click an element by ref from browser_snapshot or by selector. Requires TOOLS.MCP.BROWSER.ENABLED=true. If the page navigates or a dialog appears, refresh state with browser_snapshot or browser_dialog before retrying.",
+            "description": (
+                "Click an element by snapshot ref or selector. After navigation or a dialog, "
+                "inspect the new state before retrying."
+            ),
             "icons": [build_tool_icon_entry(ICON_BROWSER_CLICK)],
             "input_schema": {
                 "type": "object",
@@ -97,7 +100,10 @@ def build_browser_action_mouse_tool_definitions(
         },
         "browser_hover": {
             "title": "Browser Hover",
-            "description": "Hover an element by ref from browser_snapshot or by selector. Requires TOOLS.MCP.BROWSER.ENABLED=true. If navigation or a major page update occurred, refresh refs with browser_snapshot before retrying.",
+            "description": (
+                "Hover over an element by snapshot ref or selector. Refresh stale refs with "
+                "browser_snapshot."
+            ),
             "icons": [build_tool_icon_entry(ICON_BROWSER_HOVER)],
             "input_schema": {
                 "type": "object",

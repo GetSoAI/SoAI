@@ -63,8 +63,13 @@
         font-family: var(--font-family-mono);
     }
 
-    :where([data-section='settings'], [data-page-scope='settings']) :is(.setting-input, .setting-textarea) {
+    :where([data-section='settings'], [data-page-scope='settings']) :is(.speech-model-control, input.setting-input, .setting-textarea, .dropdown-select:has(> .setting-input), .setting-control > .secret-input-container) {
         width: 180px;
+        max-width: 100%;
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) input.setting-input:not([type='color'], [type='range'], [type='checkbox'], [type='radio']) {
+        height: var(--control-height);
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-instance-id .settings-control-code {
@@ -73,32 +78,12 @@
         overflow-wrap: anywhere;
     }
 
-    :where([data-section='settings'], [data-page-scope='settings']) .setting-control > .dropdown-select:has(> .setting-input) {
-        width: 180px;
+    :where([data-section='settings'], [data-page-scope='settings']) .speech-model-control {
+        grid-template-columns: minmax(0, 1fr);
     }
 
-    :where([data-section='settings'], [data-page-scope='settings']) .setting-control > .secret-input-container {
-        width: 180px;
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .setting-control > .secret-input-container:has(> .setting-input--wide) {
-        width: min(320px, 100%);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .setting-control > .secret-input-container:has(> .setting-input--full) {
+    :where([data-section='settings'], [data-page-scope='settings']) .speech-model-control > .dropdown-select {
         width: 100%;
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) :is(input.setting-input:not([type='color']), textarea.setting-textarea) {
-        background: var(--text-field-bg);
-        -webkit-backdrop-filter: var(--glass-blur-base);
-        backdrop-filter: var(--glass-blur-base);
-        border: var(--border-width-1) solid var(--text-field-border);
-        border-radius: var(--border-radius);
-        box-shadow: var(--text-field-shadow);
-        padding: var(--space-15) var(--space-3);
-        font-size: var(--font-size-sm);
-        color: var(--text-field-color);
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .secret-input-container.ui-inline-action-field > input.setting-input.secret-input {
@@ -124,28 +109,18 @@
         align-items: flex-start;
     }
 
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-section--messaging > .section-content > .settings-subgroup > .settings-group > div.setting-change-surface.setting-item > .setting-control {
-        width: min(180px, 100%);
-        max-width: 180px;
+    :where([data-section='settings'], [data-page-scope='settings']) :is(:is(.secret-input-container, .dropdown-select):has(> .setting-input--wide), .setting-input--wide, .setting-textarea--wide) {
+        width: 320px;
+        max-width: 100%;
     }
 
-    :where([data-section='settings'], [data-page-scope='settings']) .setting-input--wide,
-    :where([data-section='settings'], [data-page-scope='settings']) .setting-textarea--wide {
-        width: min(320px, 100%);
+    @container ui-viewport (width <= 768px) {
+        :where([data-section='settings'], [data-page-scope='settings']) :is(.setting-control, .speech-model-control, :is(.secret-input-container, .dropdown-select):has(> .setting-input), .setting-input, .setting-textarea) {
+            width: 100%;
+        }
     }
 
-    :where([data-section='settings'], [data-page-scope='settings']) .setting-control > .dropdown-select:has(> .setting-input--wide) {
-        width: min(320px, 100%);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-record-item--user > .settings-record-actions {
-        flex-shrink: 0;
-        margin-top: 0;
-        padding-top: 0;
-        border-top: 0;
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-record-list--sessions {
+    :where([data-section='settings'], [data-page-scope='settings']) :is(.settings-record-list--sessions, .settings-record-list--bounded) {
         max-height: 22rem;
         padding-inline-end: var(--space-2);
         overflow-y: auto;
@@ -154,6 +129,22 @@
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-record-list--sessions > .settings-record-item--session {
         flex-shrink: 0;
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .settings-record-rows {
+        display: flex;
+        flex-direction: column;
+        flex-shrink: 0;
+        gap: inherit;
+        min-width: 0;
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) :is(.settings-record-rows, .settings-record-status):empty {
+        display: none;
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .settings-record-list.settings-record-list--bounded {
+        display: flex;
     }
 
     @container ui-viewport (width >= 1024px) or ((width >= 768px) and (width <= 1024px) and (orientation: landscape)) {
@@ -183,12 +174,6 @@
     @container ui-viewport (width >= 768px) and (width <= 1024px) and (orientation: landscape) {
         :where([data-section='settings'], [data-page-scope='settings']) .settings-record-list--users {
             column-gap: var(--space-5);
-        }
-    }
-
-    @container ui-viewport (width <= 1200px) {
-        :where([data-section='settings'], [data-page-scope='settings']) .settings-record-item--user .settings-record-actions {
-            justify-content: flex-end;
         }
     }
 

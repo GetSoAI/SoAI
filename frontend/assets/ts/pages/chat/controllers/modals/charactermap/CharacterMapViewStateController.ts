@@ -5,7 +5,8 @@ import type { CollectionViewportAnchor } from '@core/data/boundedcollectionrende
 import { bindEventGroup } from '@core/dom/eventBindingGroup.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
-import { CHARACTER_MAP_DEFAULT_FONT_ID, CHARACTER_MAP_FONT_CLASSES, getCharacterMapFont, isCharacterMapFontId, type CharacterMapCatalogIndex, type CharacterMapFontId } from '@features/chat/public.ts';
+import { DEFAULT_UI_FONT, isCharacterMapFontId, projectUiFont, type UiFontId } from '@core/ui/fontCatalog.ts';
+import type { CharacterMapCatalogIndex } from '@features/chat/public.ts';
 import type { CharacterMapGridWidget } from '@pages/chat/controllers/modals/charactermap/CharacterMapGridWidget.ts';
 import type { CharacterMapViewState } from '@pages/chat/controllers/modals/charactermap/state.ts';
 import type { CharacterMapModalRefs } from '@pages/chat/controllers/modals/charactermap/types.ts';
@@ -25,7 +26,7 @@ interface CharacterMapViewStateControllerHost {
 class CharacterMapViewStateController {
     readonly #host: CharacterMapViewStateControllerHost;
     readonly #timers = new ResourceTracker();
-    #fontId: CharacterMapFontId;
+    #fontId: UiFontId;
     #selectorId: string;
     #latestAnchor: CollectionViewportAnchor | null;
     #restoreAnchor: CollectionViewportAnchor | null;
@@ -35,7 +36,7 @@ class CharacterMapViewStateController {
 
     constructor(host: CharacterMapViewStateControllerHost) {
         this.#host = host;
-        this.#fontId = host.initialState?.fontId ?? CHARACTER_MAP_DEFAULT_FONT_ID;
+        this.#fontId = host.initialState?.fontId ?? DEFAULT_UI_FONT;
         this.#selectorId = host.initialState?.selectorId ?? '';
         this.#latestAnchor = host.initialState?.anchor ?? null;
         this.#restoreAnchor = host.initialState?.anchor ?? null;
@@ -99,8 +100,7 @@ class CharacterMapViewStateController {
     }
 
     #applyFont(): void {
-        this.#host.refs.grid.classList.remove(...CHARACTER_MAP_FONT_CLASSES);
-        this.#host.refs.grid.classList.add(getCharacterMapFont(this.#fontId).className);
+        projectUiFont(this.#host.refs.grid, this.#fontId);
         this.#host.refs.font.value = this.#fontId;
     }
 

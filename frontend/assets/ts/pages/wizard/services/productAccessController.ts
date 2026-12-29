@@ -96,4 +96,4 @@ class WizardProductAccessController {
     }
 }
 
-export { WizardProductAccessController };
+export { WizardProductAccessController, readProductAccessFlow };

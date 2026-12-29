@@ -11,7 +11,7 @@ interface WebuiAgentEndpoints {
     startCompaction(id: string, payload: { model: string }): Promise<AgentCheckpointResponse>;
     regenerateCompaction(id: string, payload: { assistantTurnAtMs: number; clientId: string; clientRequestId: string; expectedLastModifiedAtMs: number }): Promise<AgentCheckpointResponse>;
     removeCompactionBoundary(id: string, payload: { assistantTurnAtMs: number; modelVariantIndex: number; toolCallId: string; expectedLastModifiedAtMs: number }): Promise<AgentMessageWriteResponse>;
-    stopShellToolCall(id: string, payload: { assistantTurnAtMs: number; modelVariantIndex: number; toolCallId: string }): Promise<AgentShellToolStopResponse>;
+    stopShellToolCall(id: string, payload: { assistantTurnAtMs: number; modelVariantIndex: number; toolCallId: string; subagentChildCallId: string | null }): Promise<AgentShellToolStopResponse>;
     todoWrite(id: string, payload: AgentTodoWriteRequest): Promise<AgentTodoStateResponse>;
     planWrite(id: string, payload: AgentPlanWriteRequest): Promise<AgentPlanStateResponse>;
 }
@@ -48,7 +48,7 @@ const createAgentEndpoints = (api: ApiClientContext, paths: WebuiConversationPat
             if (!payload.toolCallId.trim()) {
                 throw new Error('webui.chat.agent.stopShellToolCall requires a complete tool call identity');
             }
-            return decodeAgentShellToolStop(await api.post(paths.agentShellToolStop(id), serializeAgentShellToolStopRequest(payload.assistantTurnAtMs, payload.modelVariantIndex, payload.toolCallId.trim())));
+            return decodeAgentShellToolStop(await api.post(paths.agentShellToolStop(id), serializeAgentShellToolStopRequest(payload.assistantTurnAtMs, payload.modelVariantIndex, payload.toolCallId.trim(), payload.subagentChildCallId)));
         },
         todoWrite: async (id, payload): Promise<AgentTodoStateResponse> => decodeAgentTodoState(await api.patch(paths.agentTodo(id), serializeAgentTodoWriteRequest(payload))),
         planWrite: async (id, payload): Promise<AgentPlanStateResponse> => decodeAgentPlanState(await api.patch(paths.agentPlan(id), serializeAgentPlanWriteRequest(payload)))

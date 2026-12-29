@@ -9,7 +9,9 @@
         gap: var(--header-button-gap);
         flex: 0 1 auto;
         min-width: 0;
-        margin-inline-end: calc((var(--sidebar-collapsed-width) - var(--icon-button-size)) / 2 - var(--space-2));
+        margin-inline-end: var(--sidebar-collapsed-icon-button-margin-inline-start);
+        padding-inline-end: var(--layout-header-gutter);
+        transition: padding-inline-end var(--transition-normal);
     }
 
     .header-right > * {
@@ -33,17 +35,17 @@
     }
 
     :is(.header-right .header-badge, .sidebar .sidebar-plugin-indicator, .sidebar .sidebar-chat-indicator, .sidebar .sidebar-busy-indicator) {
+        --status-badge-color: var(--status-red);
         position: absolute;
         top: -2px;
         inset-inline-end: -2px;
-        background-color: var(--status-red);
         color: var(--color-white);
-        font-size: var(--font-size-compact);
+        font-size: var(--count-badge-font-size);
         font-weight: 600;
-        padding: var(--space-05) var(--space-15);
+        padding: var(--count-badge-padding);
         border-radius: var(--border-radius);
-        min-width: 18px;
-        height: 18px;
+        min-width: var(--count-badge-size);
+        height: var(--count-badge-size);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -52,14 +54,18 @@
         z-index: var(--z-raised);
     }
 
+    .header-right .header-badge {
+        --status-badge-color: var(--count-badge-color);
+    }
+
     .header-right .header-badge.header-badge--background-activity {
-        background-color: color-mix(in srgb, var(--status-orange) 55%, var(--color-black));
-        color: var(--color-white);
+        --status-badge-color: var(--status-orange);
+        --control-gel-color: color-mix(in srgb, var(--status-orange) 55%, var(--color-black));
     }
 
     .header-right .header-badge.header-badge--mixed-attention {
-        background-color: color-mix(in srgb, var(--status-yellow) 55%, var(--color-black));
-        color: var(--color-white);
+        --status-badge-color: var(--status-yellow);
+        --control-gel-color: color-mix(in srgb, var(--status-yellow) 55%, var(--color-black));
     }
 
     .header-right .clock-button {
@@ -89,13 +95,6 @@
         transform: none;
         width: auto;
         height: auto;
-    }
-
-    :is(.header-right .settings-wrapper, .header-right .notification-wrapper, .header-right .user-wrapper) {
-        position: relative;
-        display: flex;
-        align-items: center;
-        justify-content: center;
     }
 
     .header-right .notification-wrapper {

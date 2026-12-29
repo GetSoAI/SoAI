@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
-from core.openai.sse_frame_payloads import parse_openai_sse_frame_payloads
 from core.types.json import JSONDict, JSONValue
 
 __all__ = ("extract_openai_streaming_image_urls",)
@@ -41,11 +40,9 @@ def _iter_image_urls_from_choice(choice: JSONDict) -> Iterator[str]:
         yield from _iter_image_urls_from_content(message.get("content"))
 
 
-def extract_openai_streaming_image_urls(sse_frame: str) -> tuple[str, ...]:
-    if not sse_frame:
-        return ()
+def extract_openai_streaming_image_urls(payloads: tuple[JSONDict, ...]) -> tuple[str, ...]:
     urls: list[str] = []
-    for decoded_dict in parse_openai_sse_frame_payloads(sse_frame):
+    for decoded_dict in payloads:
         choices_value = decoded_dict.get("choices")
         if not isinstance(choices_value, list) or not choices_value:
             continue

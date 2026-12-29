@@ -13,6 +13,9 @@ from core.attachments.knowledge_attachment_states import (
 from core.attachments.knowledge_attachment_statuses import (
     KNOWLEDGE_ACTIVE_PROCESSING_STATES,
 )
+from database.repositories.users.knowledge_notifications import (
+    sync_notify_knowledge_attachment_terminal,
+)
 
 __all__ = (
     "sync_update_cancellable_knowledge_attachment_summary_status",
@@ -28,6 +31,7 @@ def sync_update_cancellable_knowledge_attachment_summary_status(
     updated_at_ms: int,
     finalized_at_ms: int | None,
     knowledge_attachment_id: str,
+    notification_max_per_user: int = 1000,
 ) -> bool:
     state_placeholders = ",".join("?" for _ in KNOWLEDGE_ACTIVE_PROCESSING_STATES)
     cursor = conn.execute(
@@ -55,7 +59,12 @@ def sync_update_cancellable_knowledge_attachment_summary_status(
             KNOWLEDGE_UNUSED_ATTACHMENT_STATE,
         ),
     )
-    return cursor.rowcount == 1
+    updated = cursor.rowcount == 1
+    if updated and processing_state in {"ready", "error"}:
+        sync_notify_knowledge_attachment_terminal(
+            conn, knowledge_attachment_id, updated_at_ms, notification_max_per_user
+        )
+    return updated
 
 
 def sync_update_active_knowledge_attachment_terminal_status(
@@ -67,6 +76,7 @@ def sync_update_active_knowledge_attachment_terminal_status(
     finalized_at_ms: int,
     knowledge_attachment_id: str,
     active_states: Collection[str],
+    notification_max_per_user: int = 1000,
 ) -> bool:
     state_placeholders = ",".join("?" for _ in active_states)
     cursor = conn.execute(
@@ -89,4 +99,9 @@ def sync_update_active_knowledge_attachment_terminal_status(
             *active_states,
         ),
     )
-    return cursor.rowcount == 1
+    updated = cursor.rowcount == 1
+    if updated and processing_state in {"ready", "error"}:
+        sync_notify_knowledge_attachment_terminal(
+            conn, knowledge_attachment_id, updated_at_ms, notification_max_per_user
+        )
+    return updated

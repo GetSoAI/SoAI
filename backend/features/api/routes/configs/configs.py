@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from ruamel.yaml.comments import CommentedMap
 from starlette.responses import Response
 
+from core.config.default_schema.schema import build_default_config_schema
 from core.config.merge import deep_merge_config, expand_dot_notation
 from core.config.protocols import ConfigManagerProtocol
 from core.config.redacted_patch_values import remove_redacted_sensitive_patch_values
@@ -170,7 +171,15 @@ def register_routes(routers: ApiRouters) -> None:
                     f"Configuration file for '{config_name}' does not exist or is empty.",
                 )
             normalized = _ensure_plain_config_mapping(request, config_name, payload)
-            redacted = redact_response_payload(normalized, preserve_empty_sensitive_strings=True)
+            redacted = redact_response_payload(
+                normalized,
+                preserve_empty_sensitive_strings=True,
+                shipped_defaults=(
+                    normalize_for_json(build_default_config_schema())
+                    if config_name == "core"
+                    else None
+                ),
+            )
             return JSONResponse(content=redacted)
         except RECOVERABLE_EXCEPTIONS as exception:
             trace_id = get_request_trace_id(request)

@@ -10,6 +10,7 @@ from core.state.repair_plane import REPAIR_PLANE_ACTIONS, restrict_to_repair_pla
 ORDINARY_ACTIONS: frozenset[AccessAction] = frozenset(
     {
         AccessAction.USER_ADMIN,
+        AccessAction.PEOPLE_CHAT,
         AccessAction.CONFIG_PATCH,
         AccessAction.TERMINAL_USE,
         AccessAction.HW_GPU_TUNING,

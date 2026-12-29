@@ -20,10 +20,6 @@ interface NavigationDetail {
     title?: string | null | undefined;
 }
 
-interface RouterInterface {
-    navigate: (route: string) => Promise<void>;
-}
-
 interface SoaiOsCapabilitiesInterface {
     isSoaiOsEnabled: () => boolean;
 }
@@ -43,4 +39,4 @@ interface SetCurrentPageTitleOptions {
 
 type TitleNavigationDirection = 'up' | 'down' | 'none';
 
-export type { NavigationDetail, RouterInterface, SetCurrentPageTitleOptions, SetHeaderCollapsedOptions, SoaiOsCapabilitiesInterface, TitleManagerHost, TitleManagerOptions, TitleNavigationDirection };
+export type { NavigationDetail, SetCurrentPageTitleOptions, SetHeaderCollapsedOptions, SoaiOsCapabilitiesInterface, TitleManagerHost, TitleManagerOptions, TitleNavigationDirection };

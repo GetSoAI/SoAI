@@ -9,159 +9,70 @@
     }
 
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-throughput {
-        --throughput-intensity: 0;
-        --dashboard-throughput-accent: color-mix(in srgb, var(--accent-red) calc(var(--throughput-intensity) * 100%), var(--accent-cyan));
+        --dashboard-throughput-tone-idle: var(--control-gauge-neutral);
+        --dashboard-throughput-tone-faint-blue: color-mix(in srgb, var(--accent-blue) 50%, var(--dashboard-throughput-tone-idle));
+        --dashboard-throughput-tone-blue: var(--accent-blue);
+        --dashboard-throughput-tone-cyan: color-mix(in srgb, var(--accent-cyan) 85%, var(--text-primary));
+        --dashboard-throughput-tone-green: color-mix(in srgb, var(--accent-green-default) 55%, var(--accent-cyan));
+        --dashboard-throughput-tone-lime: color-mix(in srgb, var(--accent-green-light-default) 50%, var(--accent-green-default));
+        --dashboard-throughput-tone-yellow: var(--status-yellow);
+        --dashboard-throughput-tone-gold: color-mix(in srgb, color-mix(in srgb, var(--status-orange) 18%, var(--status-yellow)) 84%, var(--color-black));
+        --ui-gauge-dial-size: var(--dashboard-dial-size);
+        --ui-throughput-recorder-size: var(--dashboard-dial-size);
         display: grid;
-        justify-items: stretch;
-        align-content: start;
-        gap: var(--space-2);
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        justify-items: center;
+        gap: var(--space-1);
         inline-size: 100%;
+        block-size: 100%;
         min-height: 0;
-        padding: var(--dashboard-dial-padding-block-start) var(--space-3) var(--space-3);
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-throughput-ring-shell {
-        position: relative;
-        display: grid;
-        place-items: center;
-        inline-size: min(15rem, 100%);
-        aspect-ratio: 1;
-        justify-self: center;
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-throughput-ring-shell::before {
-        content: '';
-        position: absolute;
-        inset: 0;
-        z-index: var(--z-base);
-        border-radius: var(--border-round);
-        box-shadow:
-            0 0.1rem 0 color-mix(in srgb, var(--dashboard-throughput-accent) 46%, var(--color-black)),
-            0 0.24rem 0 color-mix(in srgb, var(--dashboard-throughput-accent) 38%, var(--color-black)),
-            0 0.4rem 0 color-mix(in srgb, var(--dashboard-throughput-accent) 30%, var(--color-black)),
-            0 0.56rem 0 color-mix(in srgb, var(--dashboard-throughput-accent) 22%, var(--color-black)),
-            0 0.72rem 0 color-mix(in srgb, var(--dashboard-throughput-accent) 16%, var(--color-black)),
-            0 1.35rem 1.6rem -0.06rem color-mix(in srgb, var(--recessed-surface-shadow-dark) 60%, transparent);
-        pointer-events: none;
-        transition: box-shadow var(--transition-normal) var(--ease-material);
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-throughput-ring {
-        --throughput-center-inset: 22%;
-        position: relative;
-        z-index: var(--z-above-sibling);
-        display: grid;
-        place-items: center;
-        inline-size: 100%;
-        aspect-ratio: 1;
-        border: var(--border-width-1) solid color-mix(in srgb, var(--surface-card-border) 64%, transparent);
-        border-radius: var(--border-round);
-        background: color-mix(in srgb, var(--recessed-surface-fill-background) 88%, var(--chart-plot-background));
-        box-shadow:
-            inset 0 0.12rem 0.3rem color-mix(in srgb, var(--color-white) 4%, transparent),
-            inset 0 -0.26rem 0.46rem color-mix(in srgb, var(--color-black) 34%, transparent);
-        overflow: hidden;
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) :is(.dashboard-throughput-ring-arc, .dashboard-throughput-ring-face) {
-        position: absolute;
-        border-radius: inherit;
-        pointer-events: none;
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-throughput-ring-arc {
-        --ring-gauge-color: var(--dashboard-throughput-accent);
-
-        inset: var(--border-width-1);
-        z-index: var(--z-base);
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-throughput-ring-face {
-        inset: 0;
-        z-index: var(--z-above-sibling);
-        background: radial-gradient(circle at 33% 22%, color-mix(in srgb, var(--color-white) 4%, transparent) 0%, transparent 62%), radial-gradient(135% 135% at 50% 6%, color-mix(in srgb, var(--color-white) 7%, transparent) 0%, transparent 34%, transparent 50%, color-mix(in srgb, var(--color-black) 22%, transparent) 78%, color-mix(in srgb, var(--color-black) 36%, transparent) 100%);
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-throughput-center {
-        position: relative;
-        z-index: var(--z-sticky);
-        display: grid;
-        place-items: center;
-        gap: var(--space-025);
-        inline-size: calc(100% - 2 * var(--throughput-center-inset));
-        aspect-ratio: 1;
-        padding: var(--space-1);
-        border-radius: var(--border-round);
-        border: var(--border-width-1) solid var(--glass-border-subtle);
-        background-color: color-mix(in srgb, var(--glass-surface-medium) 74%, var(--recessed-surface-fill-background));
-        background-image: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--color-white) 7%, transparent) 0%, transparent 54%), radial-gradient(circle at 50% 76%, color-mix(in srgb, var(--color-black) 18%, transparent) 0%, transparent 64%);
-        -webkit-backdrop-filter: var(--glass-blur-base);
-        backdrop-filter: var(--glass-blur-base);
-        box-shadow:
-            inset 0 0.12rem 0.3rem color-mix(in srgb, var(--color-black) 24%, transparent),
-            inset 0 -0.08rem 0.18rem color-mix(in srgb, var(--color-white) 8%, transparent),
-            0 0.24rem 0.8rem color-mix(in srgb, var(--color-black) 24%, transparent);
-        text-align: center;
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-throughput-value {
-        color: var(--text-primary);
-        font-size: var(--font-size-2xl);
-        font-weight: 700;
-        line-height: var(--line-height-tight);
-        font-variant-numeric: tabular-nums;
-        letter-spacing: var(--tracking-tight);
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-throughput-unit {
-        color: var(--text-tertiary);
-        font-size: var(--font-size-xs);
-        font-weight: 600;
-        text-transform: var(--text-case-label);
-        letter-spacing: var(--tracking-04px);
+        padding: var(--dashboard-dial-padding-block-start) var(--dashboard-dial-footer-inset) var(--dashboard-dial-footer-inset);
     }
 
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-throughput-stats {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-2);
+        grid-row: 3;
+        display: grid;
+        gap: var(--space-15);
         inline-size: 100%;
     }
 
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) :is(.dashboard-throughput-active, .dashboard-throughput-detail) {
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-throughput-stat {
         display: flex;
-        align-items: center;
+        align-items: baseline;
         justify-content: space-between;
         gap: var(--space-2);
         inline-size: 100%;
-        padding: var(--space-2);
-        border: var(--border-width-1) solid var(--surface-card-border);
-        border-radius: var(--border-radius);
-        transition:
-            background-color var(--transition-fast),
-            border-color var(--transition-fast),
-            box-shadow var(--transition-fast);
+        padding-inline: var(--space-2);
     }
 
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-throughput-active {
-        margin-block-start: var(--space-16);
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) :is(.dashboard-throughput-active-label, .dashboard-throughput-detail-label) {
-        color: var(--text-secondary);
-        font-size: var(--font-size-compact);
-        font-weight: 600;
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-throughput-stat-label {
         flex: 1 1 auto;
         min-width: 0;
+        color: var(--text-tertiary);
+        font-size: var(--font-size-xs);
+        font-weight: 600;
+        line-height: var(--line-height-compact);
     }
 
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) :is(.dashboard-throughput-active-value, .dashboard-throughput-detail-value) {
-        color: var(--text-primary);
-        font-size: var(--font-size-compact);
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-throughput-stat-value {
+        flex-shrink: 0;
+        color: var(--text-secondary);
+        font-size: var(--font-size-sm);
         font-weight: 700;
         font-variant-numeric: tabular-nums;
         line-height: var(--line-height-compact);
-        flex-shrink: 0;
         text-align: end;
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-throughput-dial {
+        display: grid;
+        justify-items: center;
+        inline-size: 100%;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-throughput-dial > .ui-gauge-dial {
+        --ui-gauge-dial-face-cursor: pointer;
     }
 }

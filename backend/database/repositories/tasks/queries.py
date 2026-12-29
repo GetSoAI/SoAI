@@ -8,10 +8,12 @@ from typing import TYPE_CHECKING
 import aiosqlite
 
 from core.database.task_requests import UnifiedTaskQueryRequest
+from core.tasks.enums import TaskStatus
 from database.core.query_execution import query_one_to_dict, query_to_dicts
 from database.repositories.tasks.filters import (
     build_unified_tasks_where_clause,
 )
+from database.repositories.tasks.orchestrator_queue_phases import QUEUE_PHASE_READY
 from database.repositories.tasks.task_rows import format_unified_task_row
 
 if TYPE_CHECKING:
@@ -79,3 +81,20 @@ async def get_unified_tasks_by_ids_query(
         if isinstance(task_id, str) and task_id:
             rows_by_task_id[task_id] = formatted
     return [rows_by_task_id[task_id] for task_id in task_ids if task_id in rows_by_task_id]
+
+
+async def is_orchestrator_queue_item_ready_query(
+    database: aiosqlite.Connection, task_id: str
+) -> bool:
+    row = await query_one_to_dict(
+        database,
+        """
+        SELECT 1 AS ready
+          FROM orchestrator_queue_items queue
+          JOIN unified_tasks task ON task.task_id = queue.task_id
+         WHERE queue.task_id = ? AND queue.phase = ? AND task.status = ?
+           AND task.cancellation_requested_at_ms IS NULL
+        """,
+        (task_id, QUEUE_PHASE_READY, TaskStatus.QUEUED.value),
+    )
+    return row is not None

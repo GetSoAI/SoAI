@@ -11,8 +11,6 @@ import { PROMPTS_ACTION_TOGGLE_VIEW_MODE } from '@pages/prompts/actions.ts';
 import { createPromptsSortControlDefinition, normalizePromptsSortState } from '@pages/prompts/controllers/page/listSortingController.ts';
 import type { PromptsGetIconSync } from '@pages/prompts/rendering/internalContracts.ts';
 
-const withDataAction = (action: string): Record<string, string> => ({ 'data-action': action });
-
 const buildPromptsHeader = (getIconSync: PromptsGetIconSync, viewMode: CollectionDisplayMode, sortBy: string, sortOrder: SortDirection) => {
     const viewModeOption = getCollectionDisplayModeOption(viewMode);
     return buildCardGridHeader({
@@ -20,15 +18,15 @@ const buildPromptsHeader = (getIconSync: PromptsGetIconSync, viewMode: Collectio
         title: i18n.t('prompts.title'),
         description: i18n.t('prompts.description'),
         actions: [
-            { type: 'search' },
-            { type: 'custom', html: renderSortControl(createPromptsSortControlDefinition(normalizePromptsSortState({ sortBy, sortOrder }))) },
+            { type: 'search', attributes: { 'data-page-actions-menu-order': 20 } },
+            { type: 'custom', html: renderSortControl({ ...createPromptsSortControlDefinition(normalizePromptsSortState({ sortBy, sortOrder })), attributes: { 'data-page-actions-menu-order': 30, 'data-command-menu-group': 'view' } }) },
             {
                 type: 'button',
-                content: uiHtml`${getIconSync(viewModeOption.icon, { size: 24, strokeWidth: 1.5 })}<span>${viewModeOption.label}</span>`,
-                variant: 'ui-variant-neutral',
-                id: 'prompts-view-mode-toggle',
-                ariaLabel: viewModeOption.label,
-                attributes: { 'data-action': PROMPTS_ACTION_TOGGLE_VIEW_MODE, 'aria-pressed': String(viewModeOption.pressed) }
+                content: uiHtml`<span class="toggle-selection-mode-open-icon" aria-hidden="true">${getIconSync('select', { size: 24, strokeWidth: 1.5 })}</span><span class="toggle-selection-mode-label" data-button-text>${i18n.t('prompts.actions.selectionToggleLabel')}</span><span class="toggle-selection-mode-close-icon" aria-hidden="true">${getIconSync('close', { size: 24, strokeWidth: 1.5 })}</span>`,
+                id: 'toggle-selection-mode',
+                ariaLabel: i18n.t('prompts.actions.toggleSelection'),
+                class: 'toggle-selection-mode',
+                attributes: { 'data-page-actions-menu-order': 50, 'data-command-menu-group': 'selection', 'data-action': 'prompts.toggleSelectionMode', 'data-page-actions-menu-keep-open': 'true' }
             },
             {
                 type: 'button',
@@ -36,7 +34,7 @@ const buildPromptsHeader = (getIconSync: PromptsGetIconSync, viewMode: Collectio
                 id: 'select-all',
                 ariaLabel: i18n.t('prompts.actions.selectAllPrompts'),
                 class: 'u-hidden',
-                attributes: withDataAction('prompts.selectAll')
+                attributes: { 'data-page-actions-menu-order': 60, 'data-command-menu-group': 'selection', 'data-action': 'prompts.selectAll', 'data-page-actions-menu-keep-open': 'true' }
             },
             {
                 type: 'button',
@@ -44,15 +42,15 @@ const buildPromptsHeader = (getIconSync: PromptsGetIconSync, viewMode: Collectio
                 id: 'deselect-all',
                 ariaLabel: i18n.t('prompts.actions.deselectAllPrompts'),
                 class: 'u-hidden',
-                attributes: withDataAction('prompts.deselectAll')
+                attributes: { 'data-page-actions-menu-order': 70, 'data-command-menu-group': 'selection', 'data-action': 'prompts.deselectAll', 'data-page-actions-menu-keep-open': 'true' }
             },
             {
                 type: 'button',
-                content: uiHtml`<span class="toggle-selection-mode-open-icon" aria-hidden="true">${getIconSync('select', { size: 24, strokeWidth: 1.5 })}</span><span class="toggle-selection-mode-label">${i18n.t('prompts.actions.selectionToggleLabel')}</span><span class="toggle-selection-mode-close-icon" aria-hidden="true">${getIconSync('close', { size: 24, strokeWidth: 1.5 })}</span>`,
-                id: 'toggle-selection-mode',
-                ariaLabel: i18n.t('prompts.actions.toggleSelection'),
-                class: 'toggle-selection-mode',
-                attributes: withDataAction('prompts.toggleSelectionMode')
+                content: uiHtml`${getIconSync(viewModeOption.icon, { size: 24, strokeWidth: 1.5 })}<span>${viewModeOption.label}</span>`,
+                variant: 'ui-variant-neutral',
+                id: 'prompts-view-mode-toggle',
+                ariaLabel: viewModeOption.label,
+                attributes: { 'data-page-actions-menu-order': 40, 'data-command-menu-group': 'view', 'data-action': PROMPTS_ACTION_TOGGLE_VIEW_MODE, 'aria-pressed': String(viewModeOption.pressed) }
             },
             {
                 type: 'button',
@@ -61,7 +59,7 @@ const buildPromptsHeader = (getIconSync: PromptsGetIconSync, viewMode: Collectio
                 id: 'create-prompt',
                 ariaLabel: i18n.t('prompts.actions.createPrompt'),
                 class: 'create-prompt',
-                attributes: withDataAction('prompts.createPrompt')
+                attributes: { 'data-page-actions-menu-order': 10, 'data-action': 'prompts.createPrompt' }
             },
             {
                 type: 'button',
@@ -70,7 +68,7 @@ const buildPromptsHeader = (getIconSync: PromptsGetIconSync, viewMode: Collectio
                 id: 'duplicate-selected',
                 ariaLabel: i18n.t('prompts.actions.duplicateSelected'),
                 class: 'u-hidden',
-                attributes: withDataAction('prompts.duplicateSelected')
+                attributes: { 'data-page-actions-menu-order': 80, 'data-command-menu-group': 'selection', 'data-action': 'prompts.duplicateSelected' }
             },
             {
                 type: 'button',
@@ -79,7 +77,7 @@ const buildPromptsHeader = (getIconSync: PromptsGetIconSync, viewMode: Collectio
                 id: 'download-selected',
                 ariaLabel: i18n.t('prompts.actions.downloadSelected'),
                 class: 'u-hidden',
-                attributes: withDataAction('prompts.downloadSelected')
+                attributes: { 'data-page-actions-menu-order': 90, 'data-command-menu-group': 'selection', 'data-action': 'prompts.downloadSelected' }
             },
             {
                 type: 'button',
@@ -88,7 +86,7 @@ const buildPromptsHeader = (getIconSync: PromptsGetIconSync, viewMode: Collectio
                 id: 'delete-selected',
                 ariaLabel: i18n.t('prompts.actions.deleteSelected'),
                 class: 'u-hidden',
-                attributes: withDataAction('prompts.deleteSelected')
+                attributes: { 'data-page-actions-menu-order': 100, 'data-action': 'prompts.deleteSelected' }
             }
         ],
         stats: [

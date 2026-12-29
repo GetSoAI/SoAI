@@ -3,7 +3,7 @@
 
 type SettingsFieldKeyType = 'config' | 'ui' | 'manual';
 
-type UiPreferenceKey = 'accentColor' | 'animationSpeed' | 'chartColorMode' | 'chartStaticColor' | 'clockFormat' | 'clockSecondsEnabled' | 'codeRecognitionEnabled' | 'dashboardLocked' | 'dateFormat' | 'defaultPage' | 'glassEnabled' | 'headerAutoHide' | 'headerClockEnabled' | 'interfaceScale' | 'language' | 'measurementUnits' | 'modalAnimation' | 'notificationAnimation' | 'notificationDuration' | 'pageAnimation' | 'promptEnhancerModel' | 'reduceMotions' | 'regionalLocale' | 'showMainStatusIndicator' | 'showScrollToTopButton' | 'soundEffects' | 'surfaceColor' | 'liveStatusOverlayEnabled' | 'theme' | 'wallpaperOverlay';
+type UiPreferenceKey = 'accentColor' | 'animationSpeed' | 'chartColorMode' | 'chartStaticColor' | 'clockFormat' | 'clockSecondsEnabled' | 'codeRecognitionEnabled' | 'dashboardLocked' | 'dateFormat' | 'defaultPage' | 'glassEnabled' | 'headerAutoHide' | 'headerClockEnabled' | 'interfaceFont' | 'interfaceScale' | 'language' | 'measurementUnits' | 'modalAnimation' | 'notificationAnimation' | 'notificationDuration' | 'notificationVolume' | 'firstDayOfWeek' | 'desktopNotificationsEnabled' | 'keepScreenAwakeEnabled' | 'pageAnimation' | 'promptEnhancerModel' | 'reduceMotions' | 'regionalLocale' | 'showMainStatusIndicator' | 'showScrollToTopButton' | 'soundEffects' | 'surfaceColor' | 'liveStatusOverlayEnabled' | 'theme' | 'transparencyEnabled' | 'wallpaperOverlay';
 
 interface ParsedSettingsFieldKey {
     fieldType: SettingsFieldKeyType;

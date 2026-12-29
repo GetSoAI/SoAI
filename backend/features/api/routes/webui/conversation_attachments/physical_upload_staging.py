@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
 from core.logging.trace import get_logger
+from features.api.routes.internal_protocols import MultipartBytesReporter, MultipartFieldReporter
 from features.api.routes.upload_streaming_multipart_models import StreamingStagedPart
 from features.api.routes.upload_streaming_reservations import (
     StreamingUploadReservationPurpose,
@@ -51,10 +52,14 @@ async def stage_physical_attachment_upload(
     request: Request,
     *,
     api_context: ApiContext,
+    report_bytes: MultipartBytesReporter | None = None,
+    report_field: MultipartFieldReporter | None = None,
 ) -> PhysicalAttachmentStagedUpload:
     staged = await stage_single_file_upload_request(
         request,
         api_context=api_context,
+        report_bytes=report_bytes,
+        report_field=report_field,
         spec=SingleFileUploadRequestSpec(
             subsystem="attachment_upload",
             owner="physical_attachment_upload",

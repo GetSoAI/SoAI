@@ -100,7 +100,7 @@ class PageDisposal {
                 failures.push(ensureError(error));
             }
         }
-        if (failures.length) throw new AggregateError(failures, `Failed to release page ${name}`);
+        if (failures.length) throw new AggregateError(failures, `Failed to release page ${name}`, { cause: failures[0] });
         page.releaseMutationAdmission?.();
         page.releaseMutationAdmission = null;
     }
@@ -121,7 +121,8 @@ class PageDisposal {
                 const failures = outcomes.filter((outcome) => outcome.status === 'rejected').map((outcome) => ensureError(outcome.reason));
                 if (failures.length) {
                     retained.status = 'failed';
-                    completion.reject(new AggregateError(failures, 'Committed page cleanup incomplete'));
+                    const stage = failures.length === 2 ? 'page release and navigation' : previous && outcomes[0]?.status === 'rejected' ? 'page release' : 'navigation';
+                    completion.reject(new AggregateError(failures, `Committed page cleanup incomplete (${previous?.name ?? 'initial mount'}, ${stage})`, { cause: failures[0] }));
                 } else {
                     if (this.#commitCleanup === retained) this.#commitCleanup = null;
                     completion.resolve();

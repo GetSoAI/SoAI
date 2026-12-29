@@ -1,12 +1,26 @@
 /* SoAI - Plugins feature clone rendering [frontend/assets/ts/features/plugins/modals/clone/view.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { ClonePort } from '@core/api/contracts/pluginManagementContracts.ts';
+import { joinUiHtml, uiHtml } from '@core/security/uiHtml.ts';
 import { toTrustedUiHtml, type TrustedHtml } from '@core/security/public.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { modalUiId } from '@core/modals/uiIds.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import type { CloneManagerHost, SecurityService } from '@features/plugins/modals/clone/types.ts';
+
+const renderClonePorts = (modalId: string, ports: readonly ClonePort[]): TrustedHtml =>
+    joinUiHtml(
+        ports.map(
+            (port, index) => uiHtml`
+    <label class="plugin-clone-item">
+        <span class="plugin-clone-item-title">${i18n.t('plugins.modal.clonePlugin.port')}${ports.length > 1 ? ` (${port.name})` : ''}</span>
+        <input id="${modalUiId(modalId, `port-${index}`)}" class="form-input" type="number" dir="ltr" inputmode="numeric" min="1" max="65535" step="1" required value="${port.suggested}">
+    </label>
+`
+        )
+    );
 
 interface ClonePluginInfoMarkupOptions {
     modalId: string;
@@ -50,14 +64,24 @@ const renderClonePluginInfoMarkup = ({ modalId, plugin, host, security, pluginSt
                                 <span class="plugin-info-status">${statusHtml}</span>
                             </div>
                         </div>
-                        <div class="plugin-clone-controls">
+                        <div class="plugin-clone-controls" data-presence-morph>
+                            <div class="plugin-clone-item">
+                                <div class="plugin-clone-item-label">
+                                    <span class="plugin-clone-item-title">${security.escapeHtml(i18n.t('plugins.modal.clonePlugin.title'))}</span>
+                                </div>
+                                <label class="toggle-switch">
+                                    <input type="checkbox" id="${modalUiId(modalId, 'plugin-toggle')}" aria-label="${security.escapeHtml(i18n.t('plugins.modal.clonePlugin.title'))}">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            <div id="${modalUiId(modalId, 'ports')}" class="plugin-clone-ports" data-presence data-presence-atomic hidden></div>
                             <div class="plugin-clone-item">
                                 <div class="plugin-clone-item-label">
                                     <span class="plugin-clone-item-title">${cloneModelsLabel}</span>
                                     <span class="plugin-clone-item-description">${cloneModelsDescription}</span>
                                 </div>
                                 <label class="toggle-switch">
-                                    <input type="checkbox" id="${modalUiId(modalId, 'models-toggle')}">
+                                    <input type="checkbox" id="${modalUiId(modalId, 'models-toggle')}" aria-label="${cloneModelsLabel}">
                                     <span class="slider"></span>
                                 </label>
                             </div>
@@ -67,12 +91,15 @@ const renderClonePluginInfoMarkup = ({ modalId, plugin, host, security, pluginSt
                                     <span class="plugin-clone-item-description">${customNameDescription}</span>
                                 </div>
                                 <label class="toggle-switch">
-                                    <input type="checkbox" id="${modalUiId(modalId, 'custom-name-toggle')}">
+                                    <input type="checkbox" id="${modalUiId(modalId, 'custom-name-toggle')}" aria-label="${customNameLabel}">
                                     <span class="slider"></span>
                                 </label>
+                            </div>
+                            <div id="${modalUiId(modalId, 'name-input-container')}" class="plugin-clone-name-input" data-presence data-presence-atomic hidden>
+                                <input type="text" id="${modalUiId(modalId, 'name-input')}" class="form-input" aria-label="${customNameLabel}" placeholder="${security.escapeHtml(i18n.t('plugins.modal.clonePlugin.namePlaceholder'))}">
                             </div>
                         </div>
                     </div>`);
 };
 
-export { renderClonePluginInfoMarkup };
+export { renderClonePluginInfoMarkup, renderClonePorts };

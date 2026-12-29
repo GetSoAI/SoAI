@@ -3,14 +3,13 @@
 
 import { isString } from '@core/typeGuards.ts';
 import type { ThinkingTimelineItem } from '@features/chat/ChatTypes.ts';
+import { collapseWhitespace } from '@core/primitives/text.ts';
 
 interface ThinkingDisplayContract {
     prefaceText: string | null;
     thinkingText: string;
     renderThinkingActivity: boolean;
 }
-
-const normalizeInlineText = (value: string): string => value.replace(/\s+/g, ' ').trim();
 
 const resolveThinkingDisplayContract = (phase: ThinkingTimelineItem): ThinkingDisplayContract => {
     const prefaceText = isString(phase.prefaceText) ? phase.prefaceText.trim() : '';
@@ -25,7 +24,7 @@ const resolveThinkingDisplayContract = (phase: ThinkingTimelineItem): ThinkingDi
         throw new Error(`Thinking phase ${phase.phaseId} is missing preface_text.`);
     }
     return {
-        prefaceText: normalizeInlineText(prefaceText),
+        prefaceText: collapseWhitespace(prefaceText),
         thinkingText: phase.text,
         renderThinkingActivity: phase.renderMode !== 'preface_only'
     };

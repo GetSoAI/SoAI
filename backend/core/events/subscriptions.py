@@ -59,6 +59,7 @@ async def publish_config_apply_event(
                     path=event.path,
                     content_hash=event.content_hash,
                     source=event.source,
+                    changed_keys=event.changed_keys,
                 ),
             )
     except CONFIG_APPLY_EVENT_PUBLISH_EXCEPTIONS as exception:

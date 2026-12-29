@@ -37,7 +37,7 @@ __all__ = (
 
 
 @dataclass(frozen=True, slots=True)
-class StreamIterationRequest:
+class StreamIterationRequest[Processed]:
     queue: OrchestratorQueueProtocol
     active_inferences: ActiveInferenceRegistryProtocol
     task: Task
@@ -45,10 +45,12 @@ class StreamIterationRequest:
     tracking_id: str
     first_chunk_timeout: float
     streaming_idle_timeout: float
-    detect_progress: Callable[[bytes], bool]
+    prepare_chunk: Callable[[bytes], tuple[Processed, bool]]
 
 
-def build_stream_iterator(request: StreamIterationRequest) -> AsyncIterator[bytes]:
+def build_stream_iterator[Processed](
+    request: StreamIterationRequest[Processed],
+) -> AsyncIterator[Processed]:
     return iterate_stream_chunks(
         queue=request.queue,
         active_inferences=request.active_inferences,
@@ -57,11 +59,11 @@ def build_stream_iterator(request: StreamIterationRequest) -> AsyncIterator[byte
         tracking_id=request.tracking_id,
         first_chunk_timeout=request.first_chunk_timeout,
         streaming_idle_timeout=request.streaming_idle_timeout,
-        detect_progress=request.detect_progress,
+        prepare_chunk=request.prepare_chunk,
     )
 
 
-async def iterate_stream_chunks(
+async def iterate_stream_chunks[Processed](
     *,
     queue: OrchestratorQueueProtocol,
     active_inferences: ActiveInferenceRegistryProtocol,
@@ -70,8 +72,8 @@ async def iterate_stream_chunks(
     tracking_id: str,
     first_chunk_timeout: float,
     streaming_idle_timeout: float,
-    detect_progress: Callable[[bytes], bool],
-) -> AsyncIterator[bytes]:
+    prepare_chunk: Callable[[bytes], tuple[Processed, bool]],
+) -> AsyncIterator[Processed]:
     iterator = aiter(result)
     event_loop = asyncio.get_running_loop()
     timeout_seconds = first_chunk_timeout
@@ -113,11 +115,12 @@ async def iterate_stream_chunks(
             if await queue.is_task_cancelled(task):
                 raise asyncio.CancelledError()
             chunk_bytes = coerce_stream_chunk(raw_chunk)
-            if detect_progress(chunk_bytes):
+            prepared, progressed = prepare_chunk(chunk_bytes)
+            if progressed:
                 meaningful_output_seen = True
                 timeout_seconds = streaming_idle_timeout
                 progress_deadline = event_loop.time() + timeout_seconds
                 await active_inferences.update_progress(tracking_id)
-            yield chunk_bytes
+            yield prepared
     finally:
         await close_async_iterator_if_supported(iterator)

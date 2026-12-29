@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 
+from core.concurrency.deadlines import deadline_after
 from core.concurrency.ephemeral_tasks import create_ephemeral_task
 from core.concurrency.task_groups import cancel_and_await
 from core.errors.exception_logging import log_exception
@@ -63,6 +64,8 @@ async def run_periodic_task(
     logger: LoggerProtocol | None = None,
     task_name: str | None = None,
     run_immediately: bool = False,
+    wake_event: asyncio.Event | None = None,
+    wake_task: Callable[[], Awaitable[None]] | None = None,
 ) -> None:
     name = task_name
     if not name:
@@ -83,18 +86,25 @@ async def run_periodic_task(
                 message=f"Error in periodic task '{name}' during initial execution",
                 operation=OPERATION,
             )
+    deadline = deadline_after(effective_interval) if wake_task is not None else None
     while not stop_event.is_set():
         try:
             should_run = await wait_for_periodic_tick(
                 stop_event=stop_event,
-                interval_seconds=effective_interval,
+                interval_seconds=(
+                    max(0.001, deadline.remaining_seconds())
+                    if deadline is not None
+                    else effective_interval
+                ),
+                wake_event=wake_event,
             )
         except asyncio.CancelledError:
             break
         if not should_run:
             break
+        due = deadline is None or deadline.expired()
         try:
-            await task()
+            await (task if due or wake_task is None else wake_task)()
         except RECOVERABLE_EXCEPTIONS as exception:
             if logger:
                 log_exception(
@@ -103,5 +113,7 @@ async def run_periodic_task(
                     message=f"Error in periodic task '{name}'",
                     operation=OPERATION,
                 )
+        if due and deadline is not None:
+            deadline = deadline_after(effective_interval)
     if logger:
         logger.debug("Periodic task '%s' has shut down.", name)

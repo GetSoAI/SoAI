@@ -8,8 +8,11 @@
         readonly [key: string]: WallpaperCacheValue;
     }
 
+    type WallpaperMedia = 'image' | 'video';
+
     interface WallpaperCacheRecord {
         url: string;
+        media: WallpaperMedia;
         overlay: number;
     }
 
@@ -73,6 +76,13 @@
         return Math.min(100, Math.max(0, Math.round(value)));
     };
 
+    const normalizeWallpaperMedia = (value: WallpaperCacheValue | undefined): WallpaperMedia | null => {
+        if (value === undefined) {
+            return 'image';
+        }
+        return value === 'image' || value === 'video' ? value : null;
+    };
+
     const normalizeWallpaperUrl = (scope: Window, value: WallpaperCacheValue | undefined): string | null => {
         if (typeof value !== 'string') {
             return null;
@@ -98,7 +108,7 @@
         if (!storage) {
             return null;
         }
-        let stored: string | null = null;
+        let stored: string | null;
         try {
             stored = storage.getItem(WALLPAPER_STORAGE_KEY);
         } catch {
@@ -119,11 +129,12 @@
             return null;
         }
         const url = normalizeWallpaperUrl(scope, parsed['url']);
-        if (!url || typeof parsed['timestamp'] !== 'number' || !Number.isFinite(parsed['timestamp'])) {
+        const media = normalizeWallpaperMedia(parsed['media']);
+        if (!url || !media || typeof parsed['timestamp'] !== 'number' || !Number.isFinite(parsed['timestamp'])) {
             clearWallpaperCache(storage);
             return null;
         }
-        return { url, overlay: normalizeWallpaperOverlay(parsed['overlay']) };
+        return { url, media, overlay: normalizeWallpaperOverlay(parsed['overlay']) };
     };
 
     const appendWallpaperPreloadLink = (scope: Window, url: string): void => {
@@ -151,7 +162,9 @@
         }
         const wallpaper = readWallpaperCache(scope);
         if (wallpaper) {
-            appendWallpaperPreloadLink(scope, wallpaper.url);
+            if (wallpaper.media === 'image') {
+                appendWallpaperPreloadLink(scope, wallpaper.url);
+            }
             applyWallpaperPreinit(root);
         }
     };

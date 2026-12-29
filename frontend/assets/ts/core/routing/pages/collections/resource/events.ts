@@ -1,7 +1,7 @@
 /* SoAI - Shared routing resource events [frontend/assets/ts/core/routing/pages/collections/resource/events.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { encodeSegment } from '@core/identifiers.ts';
+import { buildModelDetailRoute } from '@core/models/modelDetailRoute.ts';
 import { isInstanceOf, isString } from '@core/typeGuards.ts';
 import { dom } from '@core/dom/dom.ts';
 import type { ModelInterface, RouterInterface } from '@core/routing/pages/collections/resource/types.ts';
@@ -21,10 +21,6 @@ const getMetricBadgeType = (element: Element | null): string | null => {
 
     const label = dom.resolve('.ui-metric-label', badge)?.textContent?.trim();
     return label ? label.toUpperCase() : null;
-};
-
-const isMetricBadgeClick = (element: Element | null, targetType: string): boolean => {
-    return getMetricBadgeType(element) === targetType;
 };
 
 const resolveModelId = (model: ModelInterface): string | null => {
@@ -50,13 +46,13 @@ const handleMetricBadgeNavigation = (element: Element | null, model: ModelInterf
         PARAMETERS: () => {
             const id = resolveModelId(model);
             if (id) {
-                void router.navigate(`model/${encodeSegment(id)}?tab=parameters`);
+                void router.navigate(buildModelDetailRoute(id, { tab: 'parameters' }));
             }
         },
         'MODEL SIZE': () => {
             const id = resolveModelId(model);
             if (id) {
-                void router.navigate(`model/${encodeSegment(id)}`);
+                void router.navigate(buildModelDetailRoute(id));
             }
         },
         TOKENS: () => void router.navigate('metrics'),
@@ -70,4 +66,4 @@ const handleMetricBadgeNavigation = (element: Element | null, model: ModelInterf
     return true;
 };
 
-export { getMetricBadgeType, handleMetricBadgeNavigation, isMetricBadgeClick };
+export { getMetricBadgeType, handleMetricBadgeNavigation };

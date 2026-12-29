@@ -1,6 +1,8 @@
 /* SoAI - Plugins page card renderer service [frontend/assets/ts/pages/plugins/rendering/cardrenderer/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { renderRoundActions } from '@core/roundActionMenu.ts';
+import { renderCollectionListFact, renderCollectionListStatus } from '@core/uiprimitives/listTable.ts';
 import { renderLabelAttributes, toTrustedUiHtml } from '@core/security/public.ts';
 import { getPluginFallbackLogoPath } from '@features/catalog/public.ts';
 import { i18n } from '@core/i18n/index.ts';
@@ -97,9 +99,9 @@ class PluginCardRenderer extends BaseCardRenderer<PluginRecord | null | undefine
                     <button type="button" class="plugins-list-open" data-action="${PLUGINS_ACTION_OPEN_PLUGIN}" ${renderLabelAttributes(listTitle)}>
                         <span class="plugins-list-title-row">
                             ${pluginLogo ? `<img src="${this.host.presentation.sanitizeText(pluginLogo)}" data-plugin-logo-fallback="${this.host.presentation.sanitizeText(pluginLogoFallback)}" alt="" class="plugin-logo-small" />` : ''}
-                            <span dir="auto" class="plugins-list-title" data-tooltip="${listTitle}">${listTitle}</span>
+                            <span dir="auto" class="plugins-list-title ui-collection-list__title u-truncate" data-tooltip="${listTitle}">${listTitle}</span>
                         </span>
-                        <span dir="auto" class="plugins-list-description">${description}</span>
+                        <span dir="auto" data-tooltip-overflow="text" class="plugins-list-description ui-collection-list__description u-truncate">${description}</span>
                     </button>
                 </td>
                 <td class="plugins-list-cell plugins-list-metrics">
@@ -117,9 +119,9 @@ class PluginCardRenderer extends BaseCardRenderer<PluginRecord | null | undefine
                         label: toggleLabel,
                         showLabel: true
                     })}
-                    <span class="ui-collection-list__status ${statusClass}"><span class="status-led status-led-sm status-led-no-margin" aria-hidden="true"></span><span>${this.host.presentation.sanitizeText(permanentlyDisabled ? i18n.t('plugins.status.incompatible') : quarantined ? i18n.t('plugins.status.quarantined') : data.statusLabel)}</span></span>
+                    ${renderCollectionListStatus(permanentlyDisabled ? i18n.t('plugins.status.incompatible') : quarantined ? i18n.t('plugins.status.quarantined') : data.statusLabel, statusClass)}
                 </td>
-                <td class="plugins-list-cell plugins-list-actions ui-collection-list__actions">${this.buildListActionButtons(plugin, actionState)}</td>
+                <td class="plugins-list-cell plugins-list-actions ui-collection-list__actions">${renderRoundActions(this.buildListActionButtons(plugin, actionState), 'end')}</td>
             </tr>
         `;
         return this.materializeTableRow(markup);
@@ -170,7 +172,7 @@ class PluginCardRenderer extends BaseCardRenderer<PluginRecord | null | undefine
                     }),
                     children: this.renderCardContent(plugin, data),
                     statusLine: {
-                        className: this.builder.combineClasses('plugin-status-line', statusClass)
+                        className: this.builder.combineClasses('plugin-status-line ui-collection-card__status-line--slide', statusClass)
                     }
                 })
             )
@@ -192,6 +194,7 @@ class PluginCardRenderer extends BaseCardRenderer<PluginRecord | null | undefine
 
         if (this.host.actions.isPluginStoppable(plugin)) {
             buttons.push({
+                menuOrder: 30,
                 action: PLUGINS_ACTION_STOP_PLUGIN,
                 className: 'ui-round-button ui-round-button--stop',
                 iconName: 'stop',
@@ -202,6 +205,7 @@ class PluginCardRenderer extends BaseCardRenderer<PluginRecord | null | undefine
 
         if (actionState.hasConfigAction) {
             buttons.push({
+                menuOrder: 10,
                 action: PLUGINS_ACTION_EDIT_CONFIG,
                 className: 'ui-round-button ui-round-button--edit ui-round-button--edit-config',
                 iconName: 'model-config',
@@ -212,6 +216,7 @@ class PluginCardRenderer extends BaseCardRenderer<PluginRecord | null | undefine
 
         if (actionState.hasCloneAction) {
             buttons.push({
+                menuOrder: 20,
                 action: PLUGINS_ACTION_CLONE_PLUGIN,
                 className: 'ui-round-button ui-round-button--clone',
                 iconName: 'copy',
@@ -251,14 +256,7 @@ class PluginCardRenderer extends BaseCardRenderer<PluginRecord | null | undefine
     }
 
     private renderListFact(fact: PluginListFact): string {
-        const tagName = fact.clickable ? 'button' : 'span';
-        const typeAttribute = fact.clickable ? ' type="button"' : '';
-        const actionAttribute = fact.clickable ? ` data-action="${PLUGINS_ACTION_METRIC_BADGE}"` : '';
-        const actionClass = fact.clickable ? ' ui-collection-list__fact--action' : '';
-        const metricKey = this.cards.escapeAttribute(fact.metricKey);
-        const label = this.cards.escapeHtml(fact.label);
-        const value = this.cards.escapeHtml(String(fact.value));
-        return `<${tagName}${typeAttribute} class="ui-collection-list__fact${actionClass}"${actionAttribute} data-metric-key="${metricKey}"><span class="ui-metric-label">${label}</span><span dir="auto" class="ui-metric-value">${value}</span></${tagName}>`;
+        return renderCollectionListFact(fact.metricKey, fact.label, String(fact.value), fact.clickable ? PLUGINS_ACTION_METRIC_BADGE : null);
     }
 }
 

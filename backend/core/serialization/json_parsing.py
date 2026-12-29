@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
 from core.serialization.json import normalize_for_json
+from core.serialization.json_numbers import JSONDecimalNumber
 from core.serialization.strict_json import (
     StrictJSONDuplicateKeyError,
     StrictJSONNonFiniteError,
@@ -16,6 +17,11 @@ from core.serialization.strict_json import (
 from core.types.json_value import coerce_str_list, is_json_value
 
 if TYPE_CHECKING:
+    from core.serialization.strict_json import (
+        StrictJSONIntegerParser,
+        StrictJSONIntegerTokenScope,
+        StrictJSONUniqueKeyObjects,
+    )
     from core.types.json import JSONDict, JSONValue
 
 __all__ = (
@@ -24,6 +30,7 @@ __all__ = (
     "StrictJSONNonFiniteError",
     "parse_json_dict",
     "parse_json_dict_with_messages",
+    "parse_native_json_preserving_decimal_tokens",
     "parse_json_str_list",
     "parse_json_value",
     "parse_json_value_or_none",
@@ -34,6 +41,11 @@ __all__ = (
 MAX_JSON_NESTING_DEPTH = 64
 
 
+def parse_native_json_preserving_decimal_tokens(raw: str | bytes) -> JSONValue:
+    parsed: JSONValue = json.loads(raw, parse_float=JSONDecimalNumber)
+    return parsed
+
+
 def parse_strict_json(
     raw: str | bytes,
     *,
@@ -41,6 +53,12 @@ def parse_strict_json(
     max_depth: int | None = None,
     strict_utf8: bool = False,
     reject_duplicate_keys: bool = False,
+    unique_key_objects: StrictJSONUniqueKeyObjects | None = None,
+    preserve_decimal_tokens: bool = False,
+    integer_parser: StrictJSONIntegerParser | None = None,
+    max_integer_token_digits: int | None = None,
+    max_integer_tokens: int = 0,
+    integer_token_scope: StrictJSONIntegerTokenScope | None = None,
 ) -> JSONValue:
     return decode_strict_json(
         raw,
@@ -49,6 +67,12 @@ def parse_strict_json(
         max_depth=max_depth,
         strict_utf8=strict_utf8,
         reject_duplicate_keys=reject_duplicate_keys,
+        unique_key_objects=unique_key_objects,
+        preserve_decimal_tokens=preserve_decimal_tokens,
+        integer_parser=integer_parser,
+        max_integer_token_digits=max_integer_token_digits,
+        max_integer_tokens=max_integer_tokens,
+        integer_token_scope=integer_token_scope,
     )
 
 
@@ -59,6 +83,11 @@ def parse_json_value(
     max_depth: int | None = None,
     strict_utf8: bool = False,
     reject_duplicate_keys: bool = False,
+    unique_key_objects: StrictJSONUniqueKeyObjects | None = None,
+    preserve_decimal_tokens: bool = False,
+    integer_parser: StrictJSONIntegerParser | None = None,
+    max_integer_token_digits: int | None = None,
+    max_integer_tokens: int = 0,
 ) -> JSONValue:
     normalized_field = str(field or "").strip() or "json"
     try:
@@ -68,6 +97,11 @@ def parse_json_value(
             max_depth=max_depth,
             strict_utf8=strict_utf8,
             reject_duplicate_keys=reject_duplicate_keys,
+            unique_key_objects=unique_key_objects,
+            preserve_decimal_tokens=preserve_decimal_tokens,
+            integer_parser=integer_parser,
+            max_integer_token_digits=max_integer_token_digits,
+            max_integer_tokens=max_integer_tokens,
         )
     except ValueError as exception:
         raise ValidationError(

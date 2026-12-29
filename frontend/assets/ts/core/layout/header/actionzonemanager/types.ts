@@ -1,7 +1,6 @@
 /* SoAI - Shared frontend layout header action zone manager public contracts [frontend/assets/ts/core/layout/header/actionzonemanager/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { ActionSnapshot, Renderable } from '@core/headeractions/public.ts';
 import type { IconApplyConfig } from '@core/layout/HeaderInterface.ts';
 import type { TelemetryValue } from '@core/telemetry/contracts.ts';
 
@@ -63,7 +62,5 @@ interface ActionZoneManagerState {
 }
 
 type HeaderActionInputValue = string | number | boolean | ((event: Event) => void) | null | undefined;
-type NormalizeActionArray = (value: readonly Renderable[] | null | undefined) => Action[];
-type ReadActionSnapshot = () => ActionSnapshot;
 
-export type { Action, ActionEntry, ActionZoneIconsService, ActionZoneManagerHost, ActionZoneManagerOptions, ActionZoneManagerState, HeaderActionInputValue, NormalizeActionArray, ReadActionSnapshot };
+export type { Action, ActionEntry, ActionZoneIconsService, ActionZoneManagerHost, ActionZoneManagerOptions, ActionZoneManagerState, HeaderActionInputValue };

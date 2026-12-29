@@ -3,12 +3,13 @@
 
 import { ensureError } from '@core/errors/coerce.ts';
 import { createAbortError } from '@core/errors/abort.ts';
+import { WEB_SEARCH_FAVICON_IMAGE_CLASS } from '@features/chat/message/messageview/webSearchFaviconRendering.ts';
 import { deepClone } from '@core/primitives/clone.ts';
 import { serverEpochMs } from '@core/time/clock.ts';
 import type { SyntaxHighlighter } from '@core/syntaxhighlighter/public.ts';
-import { buildInlineActivityDetailsRequestKey, resolveInlineActivityDetailsSignatureFromMessage, type InlineActivityDetailsCancelRequest, type InlineActivityDetailsRenderRequest, type InlineActivityDetailsSignatureCheckRequest } from '@features/chat/message/inlineActivityDetailsIdentity.ts';
+import { INLINE_ACTIVITY_DETAILS_SIGNATURE_ATTRIBUTE, resolveDirectInlineActivityDetailsRoot, buildInlineActivityDetailsRequestKey, inlineToolDetailsSourceIsUnchanged, isInlineThinkingDetailsProgress, resolveInlineActivityDetailsSignatureFromMessage, type InlineActivityDetailsCancelRequest, type InlineActivityDetailsRenderRequest, type InlineActivityDetailsSignatureCheckRequest } from '@features/chat/message/inlineActivityDetailsIdentity.ts';
 import { inlineActivityDetailsIdentitiesMatch, readInlineActivityDetailsSignature, resolveInlineActivityDetailsIdentity } from '@features/chat/message/inlineActivityDetailsLifecycle.ts';
-import { clearInlineActivityDetailsPendingState } from '@features/chat/message/inlineActivityDetailsPendingState.ts';
+import { clearInlineActivityDetailsPendingState, isInlineActivityDetailsPending } from '@features/chat/message/inlineActivityDetailsPendingState.ts';
 import { resolveMessageDomIdFromElement } from '@features/chat/message/messageDomIds.ts';
 import { resolveAssistantMessageRevisionNumberFromMessage } from '@features/chat/message/messageSegmentsResolution.ts';
 import type { ChatMessage, ConversationContract } from '@features/chat/ChatTypes.ts';
@@ -16,7 +17,10 @@ import type { ChatMessageRenderWorkerClient } from '@features/chat/message/rende
 import { commitInlineActivityDetailsRenderFailure, commitInlineActivityDetailsRenderSuccess } from '@features/chat/message/renderworkers/inlineActivityDetailsDomCommit.ts';
 import { hydrateInlineToolDetailsMessage } from '@features/chat/message/renderworkers/inlineActivityDetailsToolHydration.ts';
 import { isWorkerRenderContextCurrent } from '@features/chat/message/renderworkers/renderContextGuards.ts';
+import type { RenderContext } from '@features/chat/messagerenderworker/protocol.ts';
 import type { ChatActivityDurationDisplayMode } from '@features/chat/message/messageview/activityDurationDisplay.ts';
+import { ShellOutputHydration } from '@features/chat/toolactivity/shellOutputHydration.ts';
+import { messageContainsShellOutputActivity } from '@features/chat/toolactivity/toolDetailsHydrationPolicy.ts';
 
 interface ChatMessageInlineActivityDetailsRendererDependencies {
     client: ChatMessageRenderWorkerClient;
@@ -38,13 +42,16 @@ interface ChatMessageInlineActivityDetailsRendererDependencies {
 
 interface PendingInlineDetailsRender {
     controller: AbortController;
+    conversationId: string;
     signature: string;
     item: HTMLElement;
+    queuedRequest: InlineActivityDetailsRenderRequest | null;
 }
 
 class ChatMessageInlineActivityDetailsRenderer {
     readonly #dependencies: ChatMessageInlineActivityDetailsRendererDependencies;
     readonly #abortByRequestKey: Map<string, PendingInlineDetailsRender>;
+    readonly #shellOutputHydration = new ShellOutputHydration();
 
     constructor(inputArguments: { dependencies: ChatMessageInlineActivityDetailsRendererDependencies }) {
         this.#dependencies = inputArguments.dependencies;
@@ -52,6 +59,7 @@ class ChatMessageInlineActivityDetailsRenderer {
     }
 
     dispose(): void {
+        this.#shellOutputHydration.dispose();
         for (const pending of this.#abortByRequestKey.values()) {
             pending.controller.abort();
             clearInlineActivityDetailsPendingState(pending.item);
@@ -63,11 +71,23 @@ class ChatMessageInlineActivityDetailsRenderer {
         this.dispose();
     }
 
+    forgetConversation(conversationId: string): void {
+        this.#shellOutputHydration.forgetConversation(conversationId);
+        for (const [requestKey, pending] of this.#abortByRequestKey) {
+            if (pending.conversationId !== conversationId) continue;
+            pending.controller.abort();
+            clearInlineActivityDetailsPendingState(pending.item);
+            this.#abortByRequestKey.delete(requestKey);
+        }
+    }
+
     #clearAbortController(requestKey: string, controller: AbortController): void {
         const pending = this.#abortByRequestKey.get(requestKey) ?? null;
         if (pending === null || pending.controller !== controller) {
             return;
         }
+        if (!pending.item.isConnected) this.#shellOutputHydration.forget(requestKey);
+        if (pending.queuedRequest !== null) return;
         this.#abortByRequestKey.delete(requestKey);
     }
 
@@ -79,7 +99,7 @@ class ChatMessageInlineActivityDetailsRenderer {
     #hasCurrentDetailsSignature(inputArguments: InlineActivityDetailsSignatureCheckRequest, nowMs: number): boolean {
         const activitySignature = readInlineActivityDetailsSignature(inputArguments.item);
         if (activitySignature !== inputArguments.signature) {
-            return false;
+            return this.#shellOutputHydration.hasWindow(buildInlineActivityDetailsRequestKey({ conversationId: this.#dependencies.getCurrentConversationId() ?? '', messageDomId: resolveMessageDomIdFromElement(inputArguments.item) ?? '', expectedType: inputArguments.expectedType, callId: inputArguments.callId, timelineSequenceIndex: inputArguments.timelineSequenceIndex }));
         }
         return (
             resolveInlineActivityDetailsSignatureFromMessage({
@@ -92,38 +112,13 @@ class ChatMessageInlineActivityDetailsRenderer {
         );
     }
 
-    #resolveCurrentOwnedMessage(inputArguments: { requestKey: string; controller: AbortController; item: HTMLElement; identity: InlineActivityDetailsRenderRequest['identity']; conversationId: string; messageDomId: string; expectedType: InlineActivityDetailsRenderRequest['expectedType']; callId: string; signature: string; nowMs: number }): ChatMessage | null {
-        if (!this.#isCurrentRequest(inputArguments.requestKey, inputArguments.controller) || inputArguments.controller.signal.aborted || !inputArguments.item.isConnected) {
-            return null;
-        }
-        if (this.#dependencies.getCurrentConversationId() !== inputArguments.conversationId) {
-            return null;
-        }
-        const currentIdentity = resolveInlineActivityDetailsIdentity(inputArguments.item, inputArguments.conversationId);
-        if (currentIdentity === null || !inlineActivityDetailsIdentitiesMatch(currentIdentity, inputArguments.identity)) {
-            return null;
-        }
+    #resolveCurrentOwnedMessage(requestKey: string, controller: AbortController, item: HTMLElement, identity: InlineActivityDetailsRenderRequest['identity']): ChatMessage | null {
+        if (!this.#isCurrentRequest(requestKey, controller) || controller.signal.aborted || !item.isConnected) return null;
         const conversation = this.#dependencies.getCurrentConversation();
-        if (conversation === null || conversation.id !== inputArguments.conversationId) {
-            return null;
-        }
-        const message = this.#dependencies.resolveMessageForDomId(conversation, inputArguments.messageDomId);
-        if (message === null) {
-            return null;
-        }
-        return this.#hasCurrentDetailsSignature(
-            {
-                item: inputArguments.item,
-                message,
-                expectedType: inputArguments.expectedType,
-                callId: inputArguments.callId,
-                timelineSequenceIndex: inputArguments.identity.timelineSequenceIndex,
-                signature: inputArguments.signature
-            },
-            inputArguments.nowMs
-        )
-            ? message
-            : null;
+        if (conversation === null || conversation.id !== identity.conversationId || this.#dependencies.getCurrentConversationId() !== conversation.id) return null;
+        const currentIdentity = resolveInlineActivityDetailsIdentity(item, conversation.id);
+        if (currentIdentity === null || !inlineActivityDetailsIdentitiesMatch(currentIdentity, identity)) return null;
+        return this.#dependencies.resolveMessageForDomId(conversation, identity.messageDomId);
     }
 
     #retryPendingRenderOnNextPostRender(requestKey: string, controller: AbortController, item: HTMLElement): void {
@@ -170,18 +165,25 @@ class ChatMessageInlineActivityDetailsRenderer {
             callId,
             timelineSequenceIndex: identity.timelineSequenceIndex
         });
+        const isRunningThinking = (): boolean => identity.expectedType === 'inline_thinking_activity' && inputArguments.item.classList.contains('inline-activity-status-running');
         const previous = this.#abortByRequestKey.get(requestKey) ?? null;
         if (previous !== null && previous.signature === signature && previous.item === inputArguments.item) {
+            if (isRunningThinking() && previous.queuedRequest !== null) previous.queuedRequest = inputArguments;
+            return;
+        }
+        if (previous !== null && previous.item === inputArguments.item && (isRunningThinking() || messageContainsShellOutputActivity(inputArguments.message, callId))) {
+            previous.queuedRequest = inputArguments;
             return;
         }
         if (previous !== null) {
             previous.controller.abort();
+            this.#shellOutputHydration.forget(requestKey);
             if (previous.item !== inputArguments.item) {
                 clearInlineActivityDetailsPendingState(previous.item);
             }
         }
         const controller = new AbortController();
-        this.#abortByRequestKey.set(requestKey, { controller, signature, item: inputArguments.item });
+        this.#abortByRequestKey.set(requestKey, { controller, conversationId, signature, item: inputArguments.item, queuedRequest: null });
 
         const epoch = this.#dependencies.getWorkerRenderEpoch();
         const nowMs = serverEpochMs();
@@ -195,18 +197,30 @@ class ChatMessageInlineActivityDetailsRenderer {
         const messageSnapshot = deepClone(inputArguments.message);
         const messageRevision = resolveAssistantMessageRevisionNumberFromMessage(messageSnapshot);
         const context = { epoch, conversationId, messageDomId, messageRevision, stateSignature: `inline-details:${signature}` };
-        const isCurrentContext = (message: ChatMessage): boolean => isWorkerRenderContextCurrent(this.#dependencies, { expected: context, messageDomId, messageRevision: resolveAssistantMessageRevisionNumberFromMessage(message), stateSignature: context.stateSignature, signal: controller.signal }) && this.#renderSettingsAreCurrent(renderSettings);
+        const resolveOwnedMessage = (): ChatMessage | null => this.#resolveCurrentOwnedMessage(requestKey, controller, inputArguments.item, identity);
+        const isCurrentContext = (message: ChatMessage, workerContext: RenderContext, acceptance: 'strict' | 'thinking-progress' | 'search-result'): boolean => {
+            if (workerContext.epoch !== epoch || !this.#renderSettingsAreCurrent(renderSettings)) return false;
+            if (!isWorkerRenderContextCurrent(this.#dependencies, { expected: workerContext, messageDomId, messageRevision, stateSignature: context.stateSignature, signal: controller.signal })) return false;
+            const currentRevision = resolveAssistantMessageRevisionNumberFromMessage(message);
+            const signatureCheck = { item: inputArguments.item, message, expectedType: identity.expectedType, callId, timelineSequenceIndex: identity.timelineSequenceIndex, signature };
+            const detailsRevisionIsCurrent = currentRevision === messageRevision || (acceptance === 'search-result' && currentRevision > messageRevision && inlineToolDetailsSourceIsUnchanged(messageSnapshot, message, { ...identity, nowMs }));
+            if (detailsRevisionIsCurrent && this.#hasCurrentDetailsSignature(signatureCheck, nowMs)) return true;
+            const canShowThinkingProgress = acceptance === 'thinking-progress' && isRunningThinking() && currentRevision >= messageRevision;
+            return canShowThinkingProgress && isInlineThinkingDetailsProgress(messageSnapshot, message, { ...identity, nowMs });
+        };
 
         void hydrateInlineToolDetailsMessage({
             conversationId,
             message: messageSnapshot,
             expectedType: inputArguments.expectedType,
             callId,
+            shellOutputHydration: this.#shellOutputHydration,
+            shellOutputViewKey: requestKey,
             signal: controller.signal
         })
             .then((renderMessage) => {
-                const currentMessage = this.#resolveCurrentOwnedMessage({ requestKey, controller, item: inputArguments.item, identity, conversationId, messageDomId, expectedType: inputArguments.expectedType, callId, signature, nowMs });
-                if (currentMessage === null || !isCurrentContext(currentMessage)) {
+                const currentMessage = resolveOwnedMessage();
+                if (currentMessage === null || !isCurrentContext(currentMessage, context, 'thinking-progress')) {
                     throw createAbortError('Inline activity details render was superseded.');
                 }
                 return this.#dependencies.client.renderInlineDetailsFromMessage({
@@ -235,34 +249,26 @@ class ChatMessageInlineActivityDetailsRenderer {
                     this.#clearAbortController(requestKey, controller);
                     return;
                 }
-                const currentMessage = this.#resolveCurrentOwnedMessage({ requestKey, controller, item: inputArguments.item, identity, conversationId, messageDomId, expectedType: inputArguments.expectedType, callId, signature, nowMs });
-                if (currentMessage === null) {
-                    this.#retryPendingRenderOnNextPostRender(requestKey, controller, inputArguments.item);
-                    return;
-                }
-                if (
-                    !isWorkerRenderContextCurrent(this.#dependencies, {
-                        expected: result.context,
-                        messageDomId,
-                        messageRevision: resolveAssistantMessageRevisionNumberFromMessage(currentMessage),
-                        stateSignature: context.stateSignature,
-                        signal: controller.signal
-                    })
-                ) {
-                    this.#retryPendingRenderOnNextPostRender(requestKey, controller, inputArguments.item);
-                    return;
-                }
-                if (!this.#renderSettingsAreCurrent(renderSettings)) {
+                const currentMessage = resolveOwnedMessage();
+                const acceptance = result.html.includes(WEB_SEARCH_FAVICON_IMAGE_CLASS) ? 'search-result' : 'thinking-progress';
+                if (currentMessage === null || !isCurrentContext(currentMessage, result.context, acceptance)) {
                     this.#retryPendingRenderOnNextPostRender(requestKey, controller, inputArguments.item);
                     return;
                 }
 
+                this.#shellOutputHydration.prepareCommit(requestKey);
                 commitInlineActivityDetailsRenderSuccess({
                     item: inputArguments.item,
                     signature,
                     html: result.html,
                     syntaxHighlighter: this.#dependencies.syntaxHighlighter,
-                    postRenderEffects: this.#dependencies.postRenderEffects
+                    postRenderEffects: this.#dependencies.postRenderEffects,
+                    beforeOpen: () => {
+                        this.#shellOutputHydration.bindOutputView(inputArguments.item, requestKey, () => {
+                            resolveDirectInlineActivityDetailsRoot(inputArguments.item)?.removeAttribute(INLINE_ACTIVITY_DETAILS_SIGNATURE_ATTRIBUTE);
+                            this.#dependencies.retryPendingRender(inputArguments.item);
+                        });
+                    }
                 });
                 this.#clearAbortController(requestKey, controller);
             })
@@ -274,8 +280,8 @@ class ChatMessageInlineActivityDetailsRenderer {
                 if (!this.#isCurrentRequest(requestKey, controller)) {
                     return;
                 }
-                const currentMessage = this.#resolveCurrentOwnedMessage({ requestKey, controller, item: inputArguments.item, identity, conversationId, messageDomId, expectedType: inputArguments.expectedType, callId, signature, nowMs });
-                if (currentMessage === null || !isCurrentContext(currentMessage)) {
+                const currentMessage = resolveOwnedMessage();
+                if (currentMessage === null || !isCurrentContext(currentMessage, context, 'strict')) {
                     this.#retryPendingRenderOnNextPostRender(requestKey, controller, inputArguments.item);
                     return;
                 }
@@ -283,6 +289,13 @@ class ChatMessageInlineActivityDetailsRenderer {
                 this.#clearAbortController(requestKey, controller);
                 this.#dependencies.handleError(runtimeError, 'chat:inlineActivityDetailsRender');
                 commitInlineActivityDetailsRenderFailure({ item: inputArguments.item, signature });
+            })
+            .finally(() => {
+                const pending = this.#abortByRequestKey.get(requestKey);
+                if (pending?.controller !== controller) return;
+                this.#abortByRequestKey.delete(requestKey);
+                if (!pending.item.isConnected) this.#shellOutputHydration.forget(requestKey);
+                if (pending.queuedRequest !== null && pending.item.isConnected && (pending.item.getAttribute('data-collapsed') !== 'true' || isInlineActivityDetailsPending(pending.item))) this.renderInlineActivityDetailsAsync(pending.queuedRequest);
             });
     }
 
@@ -294,6 +307,13 @@ class ChatMessageInlineActivityDetailsRenderer {
             return;
         }
         const requestKey = buildInlineActivityDetailsRequestKey({ conversationId, messageDomId, expectedType: inputArguments.expectedType, callId, timelineSequenceIndex: inputArguments.timelineSequenceIndex });
+        const clearReleasedOutputSignature = (released: HTMLElement | null): void => {
+            if (released !== null) resolveDirectInlineActivityDetailsRoot(released)?.removeAttribute(INLINE_ACTIVITY_DETAILS_SIGNATURE_ATTRIBUTE);
+        };
+        const deferRelease = inputArguments.deferShellOutputRelease;
+        const forgetAfterClose = deferRelease ? this.#shellOutputHydration.deferForget(requestKey) : null;
+        if (deferRelease && forgetAfterClose !== null) deferRelease(() => clearReleasedOutputSignature(forgetAfterClose()));
+        else clearReleasedOutputSignature(this.#shellOutputHydration.forget(requestKey));
         const pending = this.#abortByRequestKey.get(requestKey) ?? null;
         if (pending === null) {
             return;

@@ -16,22 +16,26 @@ from core.errors.exceptions import ConfigurationError
 if TYPE_CHECKING:
     from core.config.value_types import ConfigDict, ConfigValue
 
-__all__ = ("read_yaml_scalar_key",)
+__all__ = ("read_yaml_scalar_key", "read_yaml_scalar_keys")
 
 
 def read_yaml_scalar_key(config_path: str, *, key: str) -> str | None:
-    if not os.path.exists(config_path):
-        return None
-    parts = _split_dotted_key(key)
-    if not parts:
-        return None
+    return read_yaml_scalar_keys(config_path, keys=(key,)).get(key)
+
+
+def read_yaml_scalar_keys(config_path: str, *, keys: tuple[str, ...]) -> dict[str, str]:
+    key_parts = {key: parts for key in keys if (parts := _split_dotted_key(key))}
+    if not key_parts or not os.path.exists(config_path):
+        return {}
     config_data = _load_yaml_mapping(config_path)
     if config_data is None:
-        return None
-    found, value = _resolve_dotted_value(config_data, parts)
-    if not found:
-        return None
-    return _coerce_scalar_value(value, key=key)
+        return {}
+    results: dict[str, str] = {}
+    for key, parts in key_parts.items():
+        found, value = _resolve_dotted_value(config_data, parts)
+        if found:
+            results[key] = _coerce_scalar_value(value, key=key)
+    return results
 
 
 def _split_dotted_key(key: str) -> tuple[str, ...]:

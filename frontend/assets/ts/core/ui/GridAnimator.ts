@@ -1,9 +1,8 @@
 /* SoAI - Shared UI grid animator [frontend/assets/ts/core/ui/GridAnimator.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { glideReorderTarget } from '@core/animations/reorderMotion.ts';
 import { inlineDelta } from '@core/layout/direction.ts';
-import { clampNumber } from '@core/primitives/clampNumber.ts';
-import { findCompactedPosition, reserveCells } from '@core/ui/gridCollision.ts';
 
 interface GridPosition {
     x: number;
@@ -25,16 +24,6 @@ interface GridMetrics {
     cellHeight: number;
     columnGap: number;
     rowGap: number;
-}
-
-interface SpanConfig {
-    width: number;
-    height: number;
-}
-
-interface TargetPosition {
-    x: number;
-    y: number;
 }
 
 interface GridAnimatorOptions {
@@ -92,72 +81,6 @@ class GridAnimator {
         return snapshot;
     }
 
-    computePreviewLayout(currentPositions: Map<string, GridPosition>, draggedId: string, targetPosition: TargetPosition, span: SpanConfig, columns: number): Map<string, GridPosition> {
-        const preview = new Map<string, GridPosition>();
-        preview.set(draggedId, {
-            x: targetPosition.x,
-            y: targetPosition.y,
-            width: span.width,
-            height: span.height
-        });
-        for (const [id, position] of currentPositions.entries()) {
-            if (id !== draggedId) {
-                preview.set(id, { ...position });
-            }
-        }
-        return this.resolveCollisions(preview, draggedId, columns);
-    }
-
-    resolveCollisions(layout: Map<string, GridPosition>, priorityId: string, columns: number): Map<string, GridPosition> {
-        const resolved = new Map<string, GridPosition>();
-        const occupied = new Set<string>();
-        const priorityPosition = layout.get(priorityId);
-        if (priorityPosition) {
-            const priorityX = clampNumber(priorityPosition.x, 0, columns - priorityPosition.width);
-            resolved.set(priorityId, { ...priorityPosition, x: priorityX, y: Math.max(0, priorityPosition.y) });
-            reserveCells(occupied, priorityX, Math.max(0, priorityPosition.y), priorityPosition.width, priorityPosition.height);
-        }
-
-        const sorted = Array.from(layout.entries())
-            .filter(([id]) => id !== priorityId)
-            .sort(([firstId, firstPosition], [secondId, secondPosition]) => {
-                if (firstPosition.y !== secondPosition.y) {
-                    return firstPosition.y - secondPosition.y;
-                }
-                if (firstPosition.x !== secondPosition.x) {
-                    return firstPosition.x - secondPosition.x;
-                }
-                return firstId.localeCompare(secondId, 'en');
-            });
-
-        for (const [id, position] of sorted) {
-            const { x: xCoordinate, y: yCoordinate } = findCompactedPosition(occupied, position.x, position.y, position.width, position.height, columns);
-            resolved.set(id, { x: xCoordinate, y: yCoordinate, width: position.width, height: position.height });
-            reserveCells(occupied, xCoordinate, yCoordinate, position.width, position.height);
-        }
-        return this.removeEmptyRows(resolved);
-    }
-
-    removeEmptyRows(layout: Map<string, GridPosition>): Map<string, GridPosition> {
-        const occupiedRows = new Set<number>();
-        for (const position of layout.values()) {
-            for (let row = position.y; row < position.y + position.height; row += 1) {
-                occupiedRows.add(row);
-            }
-        }
-        const compacted = new Map<string, GridPosition>();
-        for (const [id, position] of layout.entries()) {
-            let emptyRowsAbove = 0;
-            for (let row = 0; row < position.y; row += 1) {
-                if (!occupiedRows.has(row)) {
-                    emptyRowsAbove += 1;
-                }
-            }
-            compacted.set(id, { ...position, y: position.y - emptyRowsAbove });
-        }
-        return compacted;
-    }
-
     animateToPreview(previewLayout: Map<string, GridPosition>, metrics: GridMetrics | null | undefined): void {
         if (!metrics) {
             return;
@@ -188,22 +111,39 @@ class GridAnimator {
 
     displaceElement(element: HTMLElement, deltaX: number, deltaY: number): void {
         element.classList.add('is-displaced');
-        element.style.transform = `translate(${deltaX}px, ${deltaY}px)`;
+        glideReorderTarget(element, { x: deltaX, y: deltaY });
         this.displacedElements.add(element);
     }
 
     clearElementDisplacement(element: HTMLElement): void {
-        element.style.transform = '';
+        if (!this.displacedElements.delete(element)) return;
+        glideReorderTarget(element, { x: 0, y: 0 });
         element.classList.remove('is-displaced');
-        this.displacedElements.delete(element);
     }
 
     clearAllAnimations(): void {
-        for (const element of this.displacedElements) {
-            element.style.transform = '';
+        for (const element of new Set([...this.resolveSections(), ...this.displacedElements])) {
+            glideReorderTarget(element, { x: 0, y: 0 }, undefined, false);
             element.classList.remove('is-displaced');
         }
         this.displacedElements.clear();
+    }
+
+    settleLayout(commit: () => void): ReadonlyMap<HTMLElement, Animation> {
+        const slots = this.resolveSections().map((section) => ({ section, left: section.offsetLeft, top: section.offsetTop }));
+        commit();
+        const glides = new Map<HTMLElement, Animation>();
+        for (const { section, left, top } of slots) {
+            const glide = section.isConnected && !section.hidden ? glideReorderTarget(section, { x: 0, y: 0 }, { x: left - section.offsetLeft, y: top - section.offsetTop }) : null;
+            if (glide !== null) glides.set(section, glide);
+        }
+        for (const element of this.displacedElements) element.classList.remove('is-displaced');
+        this.displacedElements.clear();
+        return glides;
+    }
+
+    resolveSections(): HTMLElement[] {
+        return this.gridElement && this.getSections ? this.getSections(this.gridElement) : [];
     }
 
     clearSnapshot(): void {

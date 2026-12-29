@@ -84,7 +84,7 @@ const patchGpuControlPanel = (existing: HTMLElement, created: HTMLElement): void
     if (!(footer instanceof HTMLElement) || !(nextFooter instanceof HTMLElement)) throw new Error('GPU footer is required');
     nextActions.replaceWith(actions.cloneNode(true));
     nextFooter.replaceWith(footer.cloneNode(true));
-    syncElementShell({ target: existing, source: created });
+    syncElementShell({ target: existing, source: created, preservedAttributeNames: PRESERVED_PRESENCE_ATTRIBUTES });
     reconcileChildNodes(existing, Array.from(created.childNodes));
     patchGpuPrimaryActionGroup(actions, nextActions);
     patchGpuFooter(footer, nextFooter);
@@ -96,20 +96,30 @@ const reconcileGpuControlPanels = (container: HTMLElement, markup: string): void
     patchOrderedChildren({
         existingParent: container,
         createdParent: created,
-        resolveChildKey: (panel) => panel.dataset['gpuIndex'] ?? null,
+        resolveChildKey: (panel) => panel.dataset['gpuIndex'] ?? (panel.classList.contains('hardware-placeholder-text') ? 'empty' : null),
         insertChild(parent, panel, anchor): HTMLElement {
-            parent.insertBefore(panel, anchor);
+            insertWithPresence(parent, panel, anchor);
             return panel;
         },
         patchChild(existing, next): boolean {
-            patchGpuControlPanel(existing, next);
+            if (next.classList.contains('gpu-control-panel')) patchGpuControlPanel(existing, next);
+            else {
+                syncElementShell({ target: existing, source: next, preservedAttributeNames: PRESERVED_PRESENCE_ATTRIBUTES });
+                reconcileChildNodes(existing, Array.from(next.childNodes));
+            }
             return true;
         },
-        removeChild: (panel) => panel.remove(),
+        removeChild: removeWithPresence,
         replaceUnsupportedChildren(): boolean {
-            container.replaceChildren(...Array.from(created.childNodes));
+            for (const child of Array.from(container.children)) {
+                if (child instanceof HTMLElement) removeWithPresence(child);
+            }
+            for (const child of Array.from(created.children)) {
+                if (child instanceof HTMLElement) insertWithPresence(container, child);
+            }
             return true;
-        }
+        },
+        isChildDetaching: isPresenceExiting
     });
 };
 

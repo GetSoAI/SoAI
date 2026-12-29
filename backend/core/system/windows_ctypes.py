@@ -17,6 +17,8 @@ __all__ = (
     "load_windows_library",
     "load_windows_system_library",
     "resolve_windll",
+    "windows_system_directory",
+    "windows_system_library_is_installed",
 )
 
 
@@ -45,6 +47,14 @@ def load_windows_system_library(name: str) -> ctypes.CDLL:
         or not name.casefold().endswith(".dll")
     ):
         raise StateError("Windows system library requires a DLL filename.")
+    return ctypes.CDLL(os.path.join(windows_system_directory(), name), winmode=0x00000900)
+
+
+def windows_system_library_is_installed(name: str) -> bool:
+    return os.path.isfile(os.path.join(windows_system_directory(), name))
+
+
+def windows_system_directory() -> str:
     kernel = load_kernel32()
     kernel.GetSystemDirectoryW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32]
     kernel.GetSystemDirectoryW.restype = ctypes.c_uint32
@@ -52,7 +62,7 @@ def load_windows_system_library(name: str) -> ctypes.CDLL:
     length = kernel.GetSystemDirectoryW(directory, len(directory))
     if length == 0 or length >= len(directory) or not os.path.isabs(directory.value):
         raise StateError("Windows trusted native library directory is unavailable.")
-    return ctypes.CDLL(os.path.join(directory.value, name), winmode=0x00000900)
+    return directory.value
 
 
 def last_windows_error() -> int:

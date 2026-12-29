@@ -23,13 +23,8 @@ def build_write_file_tool_definitions() -> dict[str, JSONDict]:
         "write_file": {
             "title": "Write File",
             "description": (
-                "Create or overwrite a UTF-8 text file under workspace_path. "
-                "Overwriting requires overwrite=true. When the read-before-write file guard is enabled, "
-                "overwriting an existing file requires a prior read_file of the target file in line-based "
-                "mode; "
-                "the server rejects overwrites when the file changed since it was last read. "
-                "code_diffs contains unified diffs; it is truncated when over the response budget and empty when content is unchanged. "
-                "Set dry_run=true to validate and preview diffs without writing to disk."
+                "Create a workspace UTF-8 file or replace it with overwrite=true. When guarded, "
+                "read the current file before overwriting. Use dry_run to preview the diff."
             ),
             "icons": [build_tool_icon_entry(ICON_FILE_WRITE)],
             "input_schema": {

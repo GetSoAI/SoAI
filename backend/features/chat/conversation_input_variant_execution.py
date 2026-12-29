@@ -119,6 +119,7 @@ async def execute_conversation_input_variant(
     input_record: JSONDict,
     claim_owner: str,
     server_boot_id: str,
+    terminal_args: JSONDict,
 ) -> tuple[InputVariantTerminalState, str]:
     execution = await create_conversation_input_runtime(
         api_dependencies,
@@ -135,7 +136,7 @@ async def execute_conversation_input_variant(
     logger = get_logger(LOGGER_NAME)
     try:
         if runtime.cancellation_requested:
-            raise asyncio.CancelledError
+            return ("cancelled", runtime.cancellation_code or "cancelled")
         await persist_streaming_assistant_placeholder(
             database_messages=api_dependencies.database_messages,
             runtime=runtime,
@@ -146,12 +147,9 @@ async def execute_conversation_input_variant(
             database_messages=api_dependencies.database_messages,
         )
         await publish_chat_stream_message_events(api_dependencies.event_bus, runtime)
-        regeneration_request_value = input_record.get("regeneration_request")
-        regeneration_request = (
-            dict(regeneration_request_value)
-            if isinstance(regeneration_request_value, dict)
-            else None
-        )
+        feedback_payload = input_record.get("regeneration_request")
+        if feedback_payload is None and input_record.get("transport_origin") == "chat":
+            feedback_payload = input_record.get("source_metadata")
         prepared = await prepare_conversation_input_turn(
             api_dependencies,
             request_context=context,
@@ -163,7 +161,7 @@ async def execute_conversation_input_variant(
             assistant_turn_at_ms=runtime.assistant_turn_at_ms,
             model_variant_index=runtime.model_variant_index,
             request_id=runtime.request_id,
-            regeneration_request=regeneration_request,
+            feedback_payload=feedback_payload if isinstance(feedback_payload, dict) else {},
         )
         status_preview_request_json = (
             prepared.prepared_agent_request.final_payload
@@ -216,6 +214,21 @@ async def execute_conversation_input_variant(
             return ("effect_unknown", runtime.input_terminal_code or "effect_unknown")
         return ("completed", runtime.input_terminal_code or "completed")
     except (TaskCancelledError, asyncio.CancelledError) as exception:
+        if (
+            isinstance(exception, asyncio.CancelledError)
+            and runtime.terminal_outcome_claim != "cancelled"
+        ):
+            if inference_admitted:
+                await uncancel_then_cleanup(
+                    _cancel_admitted_inference_noncritical(
+                        api_dependencies,
+                        context=context,
+                        runtime=runtime,
+                        logger=logger,
+                        reason=SERVER_SHUTDOWN_MESSAGE,
+                    ),
+                )
+            raise
         if session is None:
             session = create_assistant_timeline_session(
                 api_dependencies=api_dependencies,
@@ -244,6 +257,12 @@ async def execute_conversation_input_variant(
         coerced = coerce_to_soai_error(exception, operation=OPERATION)
         public_error = project_public_error(coerced)
         effect_unknown = isinstance(exception, InteractionSecretEffectUnknownError)
+        if (
+            not effect_unknown
+            and (public_error.details or {}).get("upstream_failure_type") == "invalid_parameter"
+            and public_error.param is not None
+        ):
+            terminal_args["rejected_parameter"] = public_error.param
         if isinstance(coerced, OpenAIStreamError):
             log_handled_exception(
                 logger,

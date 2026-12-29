@@ -2,15 +2,16 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer pages {
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-soaibench-run-modal .modal-body {
+    :where([data-section='hardware'], [data-page-scope='hardware']).hardware-soaibench-run-modal .modal-body {
         overflow: auto;
     }
 
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-soaibench-run-modal[data-soaibench-layout='runs'] .modal-content {
+    :where([data-section='hardware'], [data-page-scope='hardware']).hardware-soaibench-run-modal[data-soaibench-layout='runs'] .modal-content {
         height: min(calc(85 * var(--ui-viewport-height-unit)), 800px);
     }
 
     :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-soaibench-run-body {
+        container-type: inline-size;
         display: flex;
         flex-direction: column;
         gap: var(--space-4);
@@ -122,8 +123,6 @@
     }
 
     :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-soaibench-run-grid {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: var(--space-3);
     }
 
@@ -146,16 +145,6 @@
         margin: 0;
         padding-inline-start: var(--space-4);
         color: var(--text-secondary);
-        font-size: var(--font-size-body-sm);
-    }
-
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-soaibench-run-warning,
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-soaibench-run-reason {
-        padding: var(--space-3);
-        border: var(--border-width-1) solid color-mix(in srgb, var(--status-orange) 42%, var(--surface-card-border));
-        border-radius: var(--border-radius);
-        background: color-mix(in srgb, var(--status-orange) 12%, var(--glass-surface-medium));
-        color: var(--text-primary);
         font-size: var(--font-size-body-sm);
     }
 
@@ -201,8 +190,6 @@
     }
 
     :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-soaibench-report-grid {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
         overflow: hidden;
         border: var(--border-width-1) solid var(--surface-card-border);
         border-radius: var(--border-radius);
@@ -256,12 +243,7 @@
         color: var(--status-red);
     }
 
-    @container ui-viewport (width <= 768px) {
-        :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-soaibench-run-grid,
-        :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-soaibench-report-grid {
-            grid-template-columns: 1fr;
-        }
-
+    @container (width <= 640px) {
         :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-soaibench-run-summary,
         :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-soaibench-report-band {
             align-items: flex-start;

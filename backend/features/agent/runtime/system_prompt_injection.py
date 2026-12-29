@@ -18,11 +18,12 @@ from core.model_settings.normalization import (
     extract_agent_mode,
     read_optional_agent_settings,
 )
-from core.openai.chat_role_sets import OPENAI_PINNED_ROLES
 from core.openai.internal_message_metadata import (
     SOAI_PROMPT_PROJECTION_MESSAGE_TYPE,
     SOAI_RUNTIME_CONTEXT_MESSAGE_TYPE,
 )
+from core.openai.message_sequence_normalization import require_pinned_text
+from core.openai.pinned_prefix import split_leading_pinned_prefix
 from core.openai.request_fields import resolve_optional_model_name
 from core.openai.system_prompt_support import (
     detect_timezone_label,
@@ -162,23 +163,10 @@ async def inject_soai_and_user_system_prompts(
     )
     assistant_name = coerce_optional_trimmed_str(resolved.identity.assistant_display_name)
     user_name = coerce_optional_trimmed_str(resolved.identity.user_display_name)
-    leading_system_texts: list[str] = []
-    leading_end_index = 0
-    for index, candidate in enumerate(messages):
-        role = candidate.get("role")
-        if role in OPENAI_PINNED_ROLES:
-            leading_end_index = index + 1
-            continue
-        break
-    for leading_message in messages[:leading_end_index]:
-        role = leading_message.get("role")
-        if role not in OPENAI_PINNED_ROLES:
-            continue
-        content = leading_message.get("content")
-        if isinstance(content, str) and content.strip():
-            leading_system_texts.append(content.strip())
-    if leading_end_index > 0:
-        messages[:] = list(messages[leading_end_index:])
+    pinned, messages = split_leading_pinned_prefix(messages)
+    leading_system_texts = [
+        text for message in pinned if (text := require_pinned_text(message.get("content")))
+    ]
     injected_fragments: list[str] = []
     if soai_enabled:
         rendered = render_soai_system_prompt_v1(

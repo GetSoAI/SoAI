@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ConflictError, ValidationError
+from core.files.content_types import normalize_content_type
 from core.files.operations import secure_filename
 from core.validation.integers import is_strict_int
 from core.validation.strings import require_bounded_trimmed_text
@@ -18,6 +20,7 @@ __all__ = (
     "ensure_existing_direct_upload_matches",
     "normalize_direct_upload_declared_size",
     "normalize_direct_upload_mime_type",
+    "matches_released_upload_filename",
     "require_direct_upload_client_id",
     "resolve_direct_upload_display_name",
     "resolve_direct_upload_preview_type",
@@ -42,10 +45,27 @@ def resolve_direct_upload_display_name(
     candidate = display_name.strip() if isinstance(display_name, str) else ""
     if not candidate and isinstance(source_filename, str):
         candidate = source_filename.strip()
-    safe_filename = secure_filename(candidate)
-    if not safe_filename:
+    if (
+        not candidate
+        or len(candidate) > 512
+        or candidate in {".", ".."}
+        or any(character in candidate for character in ("/", "\\", ":"))
+        or any(
+            ord(character) < 32
+            or 127 <= ord(character) <= 159
+            or 0xD800 <= ord(character) <= 0xDFFF
+            for character in candidate
+        )
+    ):
         raise ValidationError("display_name is invalid.")
-    return safe_filename
+    return candidate
+
+
+def matches_released_upload_filename(stored_filename: str, display_name: str) -> bool:
+    legacy_filename = secure_filename(display_name, empty_name="")
+    if legacy_filename:
+        return stored_filename == legacy_filename
+    return re.fullmatch(r"file_[0-9a-f]{12}", stored_filename) is not None
 
 
 def ensure_existing_direct_upload_matches(
@@ -75,9 +95,7 @@ def normalize_direct_upload_declared_size(value: int | None) -> int | None:
 
 
 def normalize_direct_upload_mime_type(content_type: str | None) -> str:
-    if isinstance(content_type, str) and content_type.strip():
-        return content_type.strip().lower()
-    return "application/octet-stream"
+    return normalize_content_type(content_type) or "application/octet-stream"
 
 
 def resolve_direct_upload_preview_type(filename: str, mime_type: str) -> str:

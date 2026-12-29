@@ -11,7 +11,7 @@ from core.archives.resource_limits import ArchivePlanningBudget, ArchiveResource
 from core.errors.exceptions import ValidationError
 from core.filesystem.open_files import open_binary
 
-__all__ = ("validate_zip_directory_budget",)
+__all__ = ("END_RECORD_SIGNATURE", "validate_zip_directory_budget")
 
 END_RECORD_SIGNATURE = b"PK\x05\x06"
 ZIP64_END_RECORD_SIGNATURE = b"PK\x06\x06"

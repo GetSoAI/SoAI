@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
@@ -18,7 +17,6 @@ if TYPE_CHECKING:
 __all__ = (
     "build_model_variant",
     "normalize_variant_name",
-    "resolve_model_download_required_bytes",
 )
 
 
@@ -88,51 +86,3 @@ def build_model_variant(
     if metadata:
         payload.update(metadata)
     return payload
-
-
-def resolve_model_download_required_bytes(
-    variants: Sequence[JSONDict],
-    quantization: str | None,
-) -> int:
-    normalized_quantization = (quantization or "").strip().lower()
-    if not variants:
-        return 0
-    if not normalized_quantization:
-        return _single_variant_size_bytes(variants)
-    for variant in variants:
-        if not _variant_matches_quantization(
-            variant,
-            normalized_quantization,
-        ):
-            continue
-        size_int = _normalize_positive_int_safely(variant.get("size_bytes"))
-        if size_int is not None:
-            return size_int
-    return 0
-
-
-def _single_variant_size_bytes(variants: Sequence[JSONDict]) -> int:
-    if len(variants) != 1:
-        return 0
-    size_int = _normalize_positive_int_safely(variants[0].get("size_bytes"))
-    return size_int if size_int is not None else 0
-
-
-def _variant_matches_quantization(
-    variant: JSONDict,
-    normalized_quantization: str,
-) -> bool:
-    for key in ("id", "name", "quantization", "normalized_name"):
-        value = variant.get(key)
-        if isinstance(value, str):
-            candidate = value.strip().lower()
-            if candidate == normalized_quantization or normalized_quantization in candidate:
-                return True
-    return False
-
-
-def _normalize_positive_int_safely(value: JSONValue) -> int | None:
-    try:
-        return _normalize_positive_int(value)
-    except (InvalidOperation, TypeError, ValueError, ValidationError):
-        return None

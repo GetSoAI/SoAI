@@ -1,13 +1,12 @@
 /* SoAI - Settings page system manager contracts [frontend/assets/ts/pages/settings/controllers/systemmanager/contracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { ConversationDeleteAllResponse } from '@core/api/contracts/webuiConversationContracts.ts';
 import type { MessageResponse } from '@core/api/contracts/systemContracts.ts';
 import type { FactoryResetResponse } from '@core/api/contracts/adminContracts.ts';
 import type { ApplicationRestartResponse } from '@core/api/contracts/powerContracts.ts';
 import type { PasswordVaultResetResponse } from '@core/api/contracts/webuiUserContracts.ts';
-import type { WebuiChatPresetResetResponse } from '@core/api/contracts/webuiChatPresetContracts.ts';
+import type { PresetResetResponse } from '@core/presets/contracts.ts';
 import type { DomEventHost, DomMutationHost, DomQueryHost, ExecutionHost, NotificationHost } from '@core/ui/controllerHosts.ts';
 
 type SettingsPreferenceResetType = 'preferences' | 'appearance';
@@ -40,7 +39,7 @@ interface SystemManagerApiHost {
     resetMetrics: () => Promise<MessageResponse>;
     resetHardwareHistory: () => Promise<MessageResponse>;
     resetMovablePageLayouts: () => void;
-    resetChatPresets: () => Promise<WebuiChatPresetResetResponse>;
+    resetChatPresets: () => Promise<PresetResetResponse>;
     resetRecentSearches: () => void;
     clearPromptHistory: () => Promise<void>;
     deleteAllConversations: () => Promise<ConversationDeleteAllResponse>;
@@ -70,7 +69,6 @@ interface SystemManagerWorkflowHost {
     refreshWallpaperPreview: () => void;
     scheduleWallpaperRefresh: () => void;
     preparePreferencesResetRefresh: (type: SettingsPreferenceResetType) => () => Promise<void>;
-    navigate: (route: string, options?: Record<string, JsonValue>) => void;
     filterSettings: () => void;
     showRestartOverlay: (value: string) => void;
 }
@@ -83,17 +81,18 @@ interface SystemManagerHost {
     workflow: SystemManagerWorkflowHost;
 }
 
-interface ManagedTimerState {
-    value: number | null;
-}
-
 interface ResetActionExecutionContext {
     host: SystemManagerHost;
     button: HTMLButtonElement;
 }
 
-interface FactoryResetExecutionContext extends ResetActionExecutionContext {
-    timerState: ManagedTimerState;
-}
+export type { ResetActionExecutionContext, SystemActionConfig, SystemManagerActionId, SystemManagerApiHost, SystemManagerDependencies, SystemManagerDomHost, SystemManagerExecutionHost, SystemManagerHost };
 
-export type { FactoryResetExecutionContext, ManagedTimerState, ResetActionExecutionContext, SystemActionConfig, SystemManagerActionId, SystemManagerApiHost, SystemManagerDependencies, SystemManagerDomHost, SystemManagerExecutionHost, SystemManagerHost };
+export class BrowserPreferenceResetFailure extends AggregateError {
+    constructor(
+        readonly failedFields: string[],
+        errors: Error[]
+    ) {
+        super(errors, 'Browser preferences could not be reset');
+    }
+}

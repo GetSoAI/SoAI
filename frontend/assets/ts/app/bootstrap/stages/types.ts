@@ -9,7 +9,6 @@ type BootstrapPhase = 'prime' | 'core' | 'feature';
 interface BootstrapApi {
     applyTheme: () => Theme;
     start: () => BootstrapApi;
-    getPhase: () => BootstrapPhase;
 }
 
 export type { BootstrapApi, BootstrapPhase, Theme, ThemePreference };

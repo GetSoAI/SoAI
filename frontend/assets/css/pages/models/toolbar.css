@@ -19,6 +19,7 @@
 
     :where([data-section='models'], [data-page-scope='models']) .form-row-split--search {
         align-items: flex-end;
+        gap: var(--control-action-gap);
     }
 
     :where([data-section='models'], [data-page-scope='models']) .form-row-split--search .form-col-action {
@@ -27,6 +28,7 @@
 
     :where([data-section='models'], [data-page-scope='models']) .form-row-split--with-action {
         align-items: flex-end;
+        gap: var(--control-action-gap);
     }
 
     :where([data-section='models'], [data-page-scope='models']) .form-row-split .form-input {
@@ -109,24 +111,6 @@
         :where([data-section='models'], [data-page-scope='models']) .variant-check-entry {
             padding: var(--space-25);
         }
-    }
-
-    :where([data-section='models'], [data-page-scope='models']) .model-card .ui-operation-progress.model-card-progress-overlay {
-        position: absolute;
-        top: 50%;
-
-        /* direction: physical — centering uses physical negative half-width translation */
-        left: 50%;
-        transform: translate(-50%, -50%);
-        width: calc(100% - 2rem);
-        max-width: 220px;
-        margin: 0;
-        z-index: var(--z-modal);
-        background: var(--glass-surface-progress);
-        -webkit-backdrop-filter: var(--glass-blur-base);
-        backdrop-filter: var(--glass-blur-base);
-        border: var(--border-width-2) solid var(--accent-green);
-        box-shadow: var(--glass-shadow-base);
     }
 
     :where([data-section='models'], [data-page-scope='models']) .ui-operation-progress .ui-round-button--delete {

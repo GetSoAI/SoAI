@@ -12,6 +12,7 @@ from core.hardware.gpu_control_operation_types import (
     GPUControlCommitIntent,
     GPUControlPreflightRejection,
 )
+from core.hardware.gpu_inventory_errors import GPUObservationSupersededError
 from core.hardware.gpu_physical_identity import GPUPhysicalBindingState
 from core.hardware.gpu_recovery_records import GPUStartupRecoveryRecord
 from core.types.json import JSONDict
@@ -33,6 +34,7 @@ from hardware.gpu_tuning.direct_prepared_apply import (
     GPUPreparedSettingsPlan,
     prepare_gpu_settings_plan,
     rejected_gpu_settings_outcome,
+    unbound_gpu_settings_outcome,
 )
 from hardware.gpu_tuning.effective_control_state import build_apply_settings_for_modes
 from hardware.gpu_tuning.native_startup_reconciliation import derive_startup_record_promotion
@@ -44,6 +46,7 @@ from hardware.gpu_tuning.slot_capabilities import (
 )
 from hardware.gpu_tuning.startup_scope_acquisition import build_gpu_control_startup_scope
 from hardware.gpu_tuning.startup_scope_types import GPUStartupRecordedGoal
+from hardware.presets.inventory_snapshot import canonical_gpu_inventory
 
 if TYPE_CHECKING:
     from core.concurrency.protocols import CancellationTokenProtocol
@@ -83,10 +86,12 @@ def require_fresh_startup_scope(
         or scope.physical_snapshot.vendors != fresh.physical_snapshot.vendors
         or recorded != fresh_recorded
     ):
-        raise ValidationError("GPU startup physical scope changed before effects.")
+        raise GPUObservationSupersededError("GPU startup physical scope changed before effects.")
     if scope.legacy_plan is not None:
         if fresh.legacy_plan is None:
-            raise ValidationError("GPU startup native routes disappeared before effects.")
+            raise GPUObservationSupersededError(
+                "GPU startup native routes disappeared before effects."
+            )
         routes = tuple(
             (row.vendor, row.backend, row.state, row.devices, row.reason_code)
             for row in scope.legacy_plan.rosters
@@ -102,7 +107,9 @@ def require_fresh_startup_scope(
             (row.target, row.facilities, row.rejection) for row in fresh.legacy_plan.devices
         )
         if routes != fresh_routes or facilities != fresh_facilities:
-            raise ValidationError("GPU startup native facility scope changed before effects.")
+            raise GPUObservationSupersededError(
+                "GPU startup native facility scope changed before effects."
+            )
     with deps.storage.lock:
         if deps.storage.read_payload() != initial_read:
             raise ValidationError("GPU startup saved authority changed before effects.")
@@ -263,13 +270,14 @@ def prepare_startup_boot_slots(
         if instructions
         else {}
     )
+    physical_devices = list(canonical_gpu_inventory(inventory).values())
     plans: list[GPUPreparedSettingsPlan] = []
     for device_id, slot_id, signature, settings, modes in instructions:
         cancellation_token.raise_if_cancelled()
         device_info = inventory[device_id]
-        binding = resolve_gpu_physical_binding(device_info, list(inventory.values()))
+        binding = resolve_gpu_physical_binding(device_info, physical_devices)
         if binding.state != GPUPhysicalBindingState.BOUND or binding.device is None:
-            raise ValidationError("GPU boot application lacks unique actual physical scope.")
+            return unbound_gpu_settings_outcome(device_id)
         index = normalize_gpu_index(device_info.get("gpu_index"))
         if index is None:
             raise ValidationError("GPU startup target index changed during preparation.")

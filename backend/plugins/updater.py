@@ -15,9 +15,14 @@ from core.meta.software_update_platforms import (
     delivery_type_for_platform,
     supported_update_platforms_for_edition,
 )
+from core.meta.software_upgrade_support import (
+    SOFTWARE_UPGRADE_BRIDGE_REQUIRED_CODE,
+    require_software_upgrade_baseline,
+)
 from core.meta.versioning import build_update_status, get_core_version
 from core.plugins.protocols_guardian import UpdaterModuleDependenciesProtocol
 from core.runtime.platform import get_runtime_platform
+from core.validation.requirements import require_str
 from plugins.protocols_internal.runtime.internal_protocols import (
     FetchLatestSoAIReleaseAsyncProtocol,
     FetchSoAIReleaseHistoryAsyncProtocol,
@@ -80,6 +85,9 @@ class Updater:
         try:
             current_version = get_core_version()
             status = build_update_status(current_version, release_info)
+            require_software_upgrade_baseline(
+                current_version, require_str(status.get("latest_version"), field="latest_version")
+            )
             history, complete = await self.fetch_release_history_async(
                 self.http_client,
                 timeout=self.timeout,
@@ -95,6 +103,11 @@ class Updater:
                 **platform_status,
             }
         except (SoAIError, TypeError, ValueError) as exception:
+            if (
+                isinstance(exception, ValidationError)
+                and exception.code == SOFTWARE_UPGRADE_BRIDGE_REQUIRED_CODE
+            ):
+                raise
             log_exception(
                 logger,
                 exception,

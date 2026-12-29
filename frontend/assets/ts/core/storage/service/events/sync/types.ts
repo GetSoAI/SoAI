@@ -1,7 +1,7 @@
 /* SoAI - Shared storage sync contracts [frontend/assets/ts/core/storage/service/events/sync/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { StorageAdapters, StorageRuntimeDependencies, StorageRuntimeState, StorageUiEffects, ThemeApplyOptions } from '@core/storage/service/types.ts';
+import type { StorageAdapters, StorageRuntimeDependencies, StorageRuntimeEvents, StorageRuntimeState, StorageUiEffects, ThemeApplyOptions } from '@core/storage/service/types.ts';
 import type { StorageCache } from '@core/storage/types.ts';
 import type { StorageSyncSnapshot } from '@core/storage/service/syncSnapshot.ts';
 
@@ -19,6 +19,7 @@ interface StorageSyncHandlers {
 
 interface StorageSyncDependencies extends StorageSyncState {
     state: StorageRuntimeState;
+    queuePersist: StorageRuntimeEvents['queuePersist'];
     dependencies: StorageRuntimeDependencies;
     createDefaults: () => StorageCache;
     adapters: StorageAdapters;
@@ -46,6 +47,7 @@ interface StorageSyncApplyLocalContext {
 
 interface StorageSyncBootstrapContext {
     state: StorageRuntimeState;
+    bootstrapSignal: AbortSignal | undefined;
     adapters: StorageAdapters;
     effects: StorageUiEffects;
     flushPending: () => Promise<void>;

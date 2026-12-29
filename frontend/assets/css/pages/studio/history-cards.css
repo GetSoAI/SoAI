@@ -1,0 +1,109 @@
+/* SoAI - Studio history card layout [frontend/assets/css/pages/studio/history-cards.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer pages {
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-list[data-view-mode='cards'] .studio-history-group-items {
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 11.5rem), 1fr));
+        align-content: start;
+        gap: var(--space-3);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-list[data-view-mode='cards'] .studio-history-item {
+        display: flex;
+        flex-direction: column;
+        min-inline-size: 0;
+        background-color: var(--checkerboard-surface);
+        background-image: var(--surface-raised-background);
+        box-shadow: var(--glass-shadow-base);
+        overflow: hidden;
+        transition:
+            border-color var(--transition-fast),
+            box-shadow var(--transition-fast);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-list[data-view-mode='cards'] .studio-history-item:is(:hover, :focus-within) {
+        border-color: color-mix(in srgb, var(--text-primary) 22%, var(--glass-border-strong));
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-list[data-view-mode='cards'] .studio-history-thumb {
+        flex: 0 0 auto;
+        inline-size: 100%;
+        block-size: auto;
+        aspect-ratio: 4 / 3;
+        border-radius: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-list[data-view-mode='cards'] .studio-history-item > .ui-status-badge:is(:not([hidden]), [data-presence-state='exiting']) {
+        position: absolute;
+        inset-block-start: var(--studio-item-edge);
+        inset-inline-start: var(--studio-item-edge);
+        z-index: var(--z-raised);
+        display: inline-block;
+        max-inline-size: calc(100% - 2 * var(--studio-item-edge) - var(--control-round-button-size) - var(--control-round-button-gap));
+        overflow: hidden;
+        text-overflow: ellipsis;
+        pointer-events: none;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-list[data-view-mode='cards'] .studio-history-item-body {
+        gap: var(--space-05);
+        padding: var(--space-2) var(--studio-item-inset) 0;
+        line-height: var(--line-height-body-compact);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-list[data-view-mode='cards'] .studio-history-item:has([data-action='studio:download-history']) .studio-history-item-body {
+        padding-inline-end: calc(var(--studio-item-edge) + var(--control-round-button-size) + var(--control-round-button-gap));
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-list[data-view-mode='cards'] .studio-history-details {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-list[data-view-mode='cards'] .studio-history-item .studio-job-row-meta {
+        margin-block-start: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-list[data-view-mode='cards'] .studio-history-date {
+        display: flex;
+        align-items: center;
+        gap: var(--space-15);
+        margin-block-start: auto;
+        padding-block: var(--space-2);
+        color: var(--text-tertiary);
+        font-size: var(--font-size-xs);
+        white-space: nowrap;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-list[data-view-mode='cards'] .studio-history-date-separator {
+        display: none;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-list[data-view-mode='cards'] .studio-history-date .ui-icon {
+        flex-shrink: 0;
+        color: var(--text-secondary);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-history-list[data-view-mode='cards'] .studio-history-item, .studio-task-item) > .studio-history-actions {
+        position: absolute;
+        inset-block: var(--studio-item-edge);
+        inset-inline-end: var(--studio-item-edge);
+        flex-direction: column;
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        pointer-events: none;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-history-list[data-view-mode='cards'] .studio-history-item, .studio-task-item) > .studio-history-actions > .ui-round-button.ui-round-button--inline {
+        inset: auto;
+        pointer-events: auto;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-list[data-view-mode='cards'] .studio-history-actions > [data-action='studio:download-history'] {
+        margin-block-start: auto;
+    }
+}

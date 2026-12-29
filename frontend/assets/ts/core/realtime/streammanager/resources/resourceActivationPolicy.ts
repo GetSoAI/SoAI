@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isSubscriptionOwnedResource, isResourceRecoveryBlocked } from '@core/realtime/streammanager/resources/resourceReconciliationPolicy.ts';
+import { MODELS_DISCOVERY } from '@core/realtime/streammanager/resources/ids.ts';
 import type { ResourceEntry } from '@core/realtime/streammanager/types.ts';
 interface AutoResourceStart {
     name: string;
@@ -15,6 +16,8 @@ const hasResourceSubscribers = (resource: ResourceEntry): boolean => resource.li
 const hasResourceLiveDemand = (resource: ResourceEntry): boolean => resource.config.autoStart || hasResourceSubscribers(resource);
 
 const hasResourceDemand = (resource: ResourceEntry): boolean => hasResourceLiveDemand(resource) || (!isSubscriptionOwnedResource(resource.name) && resource.pendingStart !== null);
+
+const needsSubscribedStart = (resource: ResourceEntry): boolean => resource.status === 'unavailable' || (resource.name === MODELS_DISCOVERY && resource.status === 'recovering' && resource.reconciler.snapshot.authoritativeSource === null);
 
 const releaseResourceDemand = (resource: ResourceEntry): void => {
     const active = hasResourceLiveDemand(resource);
@@ -41,7 +44,7 @@ const listAutoResourceStarts = (resources: ReadonlyMap<string, ResourceEntry>): 
 
 const startListenedResources = (resources: ReadonlyMap<string, ResourceEntry>, startOwned: (name: string) => void): void => {
     resources.forEach((resource, name) => {
-        if (hasResourceSubscribers(resource) && resource.status === 'unavailable' && resource.pendingStart === null) startOwned(name);
+        if (hasResourceSubscribers(resource) && needsSubscribedStart(resource) && resource.pendingStart === null) startOwned(name);
     });
 };
 
@@ -53,5 +56,5 @@ const listReconnectResources = (resources: ReadonlyMap<string, ResourceEntry>): 
     return names;
 };
 
-export { invalidateResourceDemand, releaseResourceDemand, hasResourceDemand, hasResourceLiveDemand, hasResourceSubscribers, listAutoResourceStarts, listReconnectResources, startListenedResources };
+export { invalidateResourceDemand, releaseResourceDemand, hasResourceDemand, hasResourceLiveDemand, hasResourceSubscribers, needsSubscribedStart, listAutoResourceStarts, listReconnectResources, startListenedResources };
 export type { AutoResourceStart };

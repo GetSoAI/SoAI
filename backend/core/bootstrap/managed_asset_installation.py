@@ -8,6 +8,7 @@ import shutil
 import stat
 
 from core.bootstrap.archive_extraction import download_and_verify_sha256
+from core.bootstrap.download_stream import BootstrapDownloadScope
 from core.bootstrap.files import compute_sha256
 from core.bootstrap.managed_archive_extraction import extract_managed_asset_archive
 from core.errors.exceptions import StateError
@@ -21,7 +22,7 @@ def install_managed_asset_archive(
     *,
     install_dir: str,
     managed_asset: str,
-    download_url: str,
+    download_url: str | None,
     expected_sha256: str,
     user_agent: str,
     archive_format: str,
@@ -29,6 +30,7 @@ def install_managed_asset_archive(
     download_prefix: str | None = None,
     max_download_bytes: int | None = None,
     packaged_archive_path: str | None = None,
+    download_scope: BootstrapDownloadScope | None = None,
 ) -> str:
     if packaged_archive_path is not None:
         try:
@@ -47,18 +49,14 @@ def install_managed_asset_archive(
             raise StateError(f"Packaged {managed_asset} archive is unreadable.") from exception
         if packaged_sha256 != expected_sha256:
             raise StateError(f"Packaged {managed_asset} archive digest is invalid.")
-    if os.path.isdir(install_dir):
-        try:
-            shutil.rmtree(install_dir)
-        except OSError as exception:
+        _prepare_install_directory(install_dir, managed_asset)
+        download_path = packaged_archive_path
+    else:
+        if download_url is None:
             raise StateError(
-                f"Failed to remove existing managed {managed_asset} directory.",
-            ) from exception
-    os.makedirs(install_dir, exist_ok=True)
-
-    download_path = packaged_archive_path
-    remove_download = False
-    if download_path is None:
+                f"Packaged {managed_asset} archive is missing. Repair SoAI with its installer."
+            )
+        _prepare_install_directory(install_dir, managed_asset)
         download_path = download_and_verify_sha256(
             download_url,
             expected_sha256=expected_sha256,
@@ -66,11 +64,13 @@ def install_managed_asset_archive(
             prefix=download_prefix if download_prefix is not None else "",
             max_bytes=max_download_bytes,
             reservation_provider=reservation_provider,
+            download_scope=download_scope,
         )
-        remove_download = True
     extracted_root = os.path.join(install_dir, "runtime")
-    os.makedirs(extracted_root, exist_ok=True)
     try:
+        if download_scope is not None and download_scope.deadline.expired():
+            raise TimeoutError("The managed asset installation deadline expired.")
+        os.makedirs(extracted_root, exist_ok=True)
         extract_managed_asset_archive(
             download_path,
             extracted_root=extracted_root,
@@ -79,6 +79,17 @@ def install_managed_asset_archive(
             reservation_provider=reservation_provider,
         )
     finally:
-        if remove_download and os.path.exists(download_path):
+        if packaged_archive_path is None and os.path.exists(download_path):
             os.unlink(download_path)
     return extracted_root
+
+
+def _prepare_install_directory(install_dir: str, managed_asset: str) -> None:
+    if os.path.isdir(install_dir):
+        try:
+            shutil.rmtree(install_dir)
+        except OSError as exception:
+            raise StateError(
+                f"Failed to remove existing managed {managed_asset} directory.",
+            ) from exception
+    os.makedirs(install_dir, exist_ok=True)

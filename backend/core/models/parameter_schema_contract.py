@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
+from core.openai.capability_taxonomy import OpenAIEndpoint
 from core.types.json import is_json_dict, is_json_list, is_json_value
 from core.validation.integers import is_strict_int
 from core.validation.record_fields import require_number
@@ -16,7 +18,11 @@ if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
 
 __all__ = (
+    "definition_has_default",
+    "resolve_semantic_parameter_name",
     "read_legacy_string_separator",
+    "read_parameter_bounds",
+    "read_parameter_enum",
     "validate_parameter_definition",
     "validate_parameter_definitions",
     "validate_parameter_value",
@@ -46,7 +52,7 @@ def _require_bound(value: JSONValue, parameter_type: str, label: str) -> int | f
     return number
 
 
-def _read_bounds(
+def read_parameter_bounds(
     definition: JSONDict, parameter_type: str, label: str
 ) -> tuple[int | float | None, int | float | None]:
     range_present = "range" in definition
@@ -85,7 +91,7 @@ def _json_values_equal(left: JSONValue, right: JSONValue) -> bool:
     return type(left) is type(right) and left == right
 
 
-def _read_enum(definition: JSONDict, label: str) -> list[JSONValue] | None:
+def read_parameter_enum(definition: JSONDict, label: str) -> list[JSONValue] | None:
     enum_present = "enum" in definition
     choices_present = "choices" in definition
     enum_value = definition.get("enum")
@@ -200,9 +206,9 @@ def validate_parameter_definition(parameter_name: str, definition: JSONDict) -> 
         raise ValidationError(f"{label} has an invalid type.")
     parameter_type = parameter_type_value
     read_legacy_string_separator(definition, label)
-    enum_values = _read_enum(definition, label)
+    enum_values = read_parameter_enum(definition, label)
     if parameter_type in {"integer", "float"}:
-        _read_bounds(definition, parameter_type, label)
+        read_parameter_bounds(definition, parameter_type, label)
     elif any(field_name in definition for field_name in ("range", "minimum", "maximum")):
         raise ValidationError(f"{label} numeric bounds require an integer or float type.")
     numeric_string_bounds = _read_numeric_string_bounds(definition, label)
@@ -222,6 +228,16 @@ def validate_parameter_definition(parameter_name: str, definition: JSONDict) -> 
         if "item_type" in definition or "value_count" in definition:
             raise ValidationError(f"{label} array metadata requires an array type.")
         _validate_enum_items(enum_values, parameter_type, label)
+    if "request_defaults" in definition:
+        request_defaults = definition["request_defaults"]
+        if not is_json_dict(request_defaults):
+            raise ValidationError(f"{label}.request_defaults must be an object.")
+        for endpoint, value in request_defaults.items():
+            if endpoint not in OpenAIEndpoint:
+                raise ValidationError(f"{label}.request_defaults has an invalid endpoint.")
+            validate_parameter_value(
+                definition=definition, value=value, label=f"{label}.request_defaults.{endpoint}"
+            )
     has_default = definition.get("has_default")
     if not isinstance(has_default, bool):
         raise ValidationError(f"{label}.has_default must be a boolean.")
@@ -251,7 +267,7 @@ def validate_parameter_value(*, definition: JSONDict, value: JSONValue, label: s
     parameter_type = parameter_type_value
     if not _matches_type(value, parameter_type):
         raise ValidationError(f"{label} must have type '{parameter_type}'.")
-    enum_values = _read_enum(definition, label)
+    enum_values = read_parameter_enum(definition, label)
     if parameter_type == "array":
         if not isinstance(value, list):
             raise ValidationError(f"{label} must be an array.")
@@ -272,7 +288,7 @@ def validate_parameter_value(*, definition: JSONDict, value: JSONValue, label: s
     if parameter_type in {"integer", "float"}:
         if not isinstance(value, int | float) or isinstance(value, bool):
             raise ValidationError(f"{label} must be numeric.")
-        minimum, maximum = _read_bounds(definition, parameter_type, label)
+        minimum, maximum = read_parameter_bounds(definition, parameter_type, label)
         if minimum is not None and value < minimum:
             raise ValidationError(f"{label} is below the minimum value {minimum}.")
         if maximum is not None and value > maximum:
@@ -293,3 +309,33 @@ def validate_parameter_value(*, definition: JSONDict, value: JSONValue, label: s
             return
     if enum_values is not None and not _value_in_enum(value, enum_values):
         raise ValidationError(f"{label} is not an allowed value.")
+
+
+def definition_has_default(definition: Mapping[str, JSONValue]) -> bool:
+    has_default_field = definition.get("has_default")
+    if isinstance(has_default_field, bool):
+        return has_default_field
+    return "default" in definition
+
+
+def resolve_semantic_parameter_name(
+    schema: Mapping[str, JSONValue],
+    semantic_role: str,
+) -> str | None:
+    normalized_role = semantic_role.strip().lower()
+    if not normalized_role:
+        return None
+    matched_name: str | None = None
+    for parameter_name, definition in schema.items():
+        if not isinstance(parameter_name, str) or not isinstance(definition, Mapping):
+            continue
+        semantic_value = definition.get("semantic_role")
+        semantic_text = semantic_value.strip().lower() if isinstance(semantic_value, str) else ""
+        if semantic_text != normalized_role:
+            continue
+        if matched_name is not None and matched_name != parameter_name:
+            raise ValidationError(
+                f"Parameter schema defines duplicate semantic role '{semantic_role}' for '{matched_name}' and '{parameter_name}'.",
+            )
+        matched_name = parameter_name
+    return matched_name

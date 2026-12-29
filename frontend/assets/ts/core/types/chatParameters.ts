@@ -7,6 +7,7 @@ import type { JsonValue } from '@core/types/jsonValues.ts';
 
 interface ChatRequestParameters {
     temperature: number;
+    temperatureSendEnabled: boolean;
     contextWindowTokens: number | null;
     maxCompletionTokens: number | null;
     topP: number;
@@ -39,7 +40,9 @@ interface ChatUiParameters extends ChatRequestParameters {
     autoTitleGeneration: boolean;
     hideAutomationRuns: boolean;
     hideMessagingConversations: boolean;
+    hidePeopleConversations: boolean;
     showActivities?: boolean;
+    groupSimilarActivities?: boolean;
     showActivityElapsedTime?: boolean;
     notifyOnCompletion: boolean;
     notifyOnError: boolean;
@@ -56,6 +59,7 @@ interface ChatUiParameters extends ChatRequestParameters {
     inputActionFindEnabled: boolean;
     inputActionMobileAuxiliaryAction: ChatMobileAuxiliaryAction;
     conversationPdfExportEnabled: boolean;
+    showPeople: boolean;
     ctrlEnterSendEnabled: boolean;
     toolsEnabled: boolean;
     toolApprovalRequired: boolean;

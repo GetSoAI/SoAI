@@ -57,6 +57,7 @@ def build_skill_error(
     measured: int | None = None,
     limit: int | None = None,
     source_position: tuple[int, int] | None = None,
+    skill_name: str | None = None,
 ) -> SoAIError:
     failures: dict[SkillErrorCode, tuple[type[SoAIError], str]] = {
         "skill_invalid_package": (
@@ -200,6 +201,11 @@ def build_skill_error(
         details["column"] = require_int(
             column, label="Skill source column", build_error=ValueError, minimum=1
         )
+    if skill_name is not None:
+        if code != "skill_invocation_unavailable" or reason is not None:
+            raise ValueError("Skill names require an unavailable skill invocation.")
+        details["skill_name"] = skill_name
+        message = f"'${skill_name}' requests a skill that is not enabled in this chat or does not allow direct invocation. Review this chat's Skills selection, or write '\\${skill_name}' to send it as text."
     error = error_type(message, details=details or None)
     apply_public_error_payload(
         error,

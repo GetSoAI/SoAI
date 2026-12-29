@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from core.agent.status_values import (
@@ -55,6 +55,9 @@ if TYPE_CHECKING:
     from core.logging.protocols import LoggerProtocol
     from core.orchestrator.types import MCPToolContext
     from core.types.json import JSONDict
+    from features.agent.subagents.parent_tool_call_updates import (
+        SubagentParentToolCallUpdateBridge,
+    )
     from features.api.runtime.container.types import ApiDependencies
 
 __all__ = (
@@ -143,6 +146,7 @@ class SubagentBackgroundExecutor:
             ),
         )
         tool_event_forwarder = None
+        registered_bridge: SubagentParentToolCallUpdateBridge | None = None
         final_owned_status: str | None = None
         final_owned_status_message: str | None = None
         final_owned_error_message: str | None = None
@@ -153,6 +157,12 @@ class SubagentBackgroundExecutor:
                 subagent_context=subagent_context,
                 subagent_tool_context=subagent_tool_context,
             )
+            if runtime_state.parent_tool_call_update_bridge is not None:
+                registered_bridge = runtime_state.parent_tool_call_update_bridge
+                self._api_dependencies.subagent_background_children.register(
+                    registered_bridge.parent_key(),
+                    registered_bridge,
+                )
             await prime_parent_update_bridge_noncritical(
                 api_dependencies=self._api_dependencies,
                 logger=self._logger,
@@ -175,7 +185,16 @@ class SubagentBackgroundExecutor:
                 api_dependencies=self._api_dependencies,
                 logger=self._logger,
                 subagent_context=subagent_context,
-                subagent_tool_context=subagent_tool_context,
+                subagent_tool_context=(
+                    replace(
+                        subagent_tool_context,
+                        running_background_shell_ids_reader=(
+                            registered_bridge.running_background_shell_ids
+                        ),
+                    )
+                    if registered_bridge is not None
+                    else subagent_tool_context
+                ),
                 requested_model=requested_model,
                 settings=settings,
                 execution_request=execution_request,
@@ -284,6 +303,11 @@ class SubagentBackgroundExecutor:
                     runtime_state=runtime_state,
                 ),
             )
+            if registered_bridge is not None:
+                self._api_dependencies.subagent_background_children.unregister(
+                    registered_bridge.parent_key(),
+                    registered_bridge,
+                )
             if final_owned_status is not None and final_owned_status_message is not None:
                 await uncancel_then_cleanup(
                     finalize_owned_execution_task(

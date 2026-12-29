@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Literal
 
 from core.errors.error_types import ErrorType
 from core.errors.payload import ErrorPublicPayload
-from core.events.types_base import Event, ReplyableUserCommand, UserCommand
+from core.events.types_base import BaseCommand, Event, ReplyableUserCommand, UserCommand
 from core.runtime.request_context import RequestContext
 from core.types.json import JSONDict, JSONValue
 
@@ -43,6 +43,7 @@ __all__ = (
     "RequestPluginEnableCommand",
     "RequestPluginStopAndWaitCommand",
     "StopAllPluginsCommand",
+    "UnloadIdleModelsCommand",
     "UpdateAllPluginBackendsCommand",
     "UpdatePluginBackendCommand",
     "UploadPluginCommand",
@@ -100,6 +101,7 @@ class InstallPluginBackendCommand(ReplyableUserCommand):
     plugin_name: str
     backend_variant_id: str | None = None
     context: RequestContext | None = None
+    mutation_claim: MutationClaim | None = None
 
 
 @dataclass(slots=True)
@@ -130,6 +132,11 @@ class ClonePluginCommand(ReplyableUserCommand):
 class UpdateAllPluginBackendsCommand(ReplyableUserCommand):
     plugin_name: str | None = None
     context: RequestContext | None = None
+
+
+@dataclass(slots=True)
+class UnloadIdleModelsCommand(BaseCommand):
+    idle_before: float
 
 
 @dataclass(slots=True)
@@ -206,6 +213,7 @@ class ProviderStatusUpdatedEvent(PluginScopedEvent):
 class ProviderDiscoveryRequestedEvent(PluginScopedEvent):
     provider_id: str
     provider_revision: int
+    provider_configuration_fingerprint: str | None = field(default=None, kw_only=True)
 
 
 @dataclass(slots=True)

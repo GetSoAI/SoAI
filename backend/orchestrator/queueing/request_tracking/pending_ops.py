@@ -6,10 +6,19 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Callable, Iterable
 
+from core.studio.execution_policy import resolve_task_image_execution
+from core.tasks.orchestration_authority import is_current_routing_binding
 from core.tasks.orchestration_context import OrchestrationContext
 from core.tasks.task import Task
+from core.tasks.task_state_merge import merge_task_state
+from core.timing.monotonic import monotonic_ms
 from orchestrator.queueing.request_scheduling import request_scheduling_key
-from orchestrator.queueing.request_tracking.state import QueueRequestTrackingState
+from orchestrator.queueing.request_tracking.state import (
+    PendingWait,
+    QueueRequestTrackingState,
+    resolve_tracking_id,
+    tracking_references_are_owned,
+)
 
 __all__ = (
     "cleanup_final_pending_token_refs_locked",
@@ -36,12 +45,26 @@ def register_pending_task(
     key: str,
     task: Task,
     insert_left: bool,
-) -> None:
+) -> bool:
     context = require_orchestration_context(task)
     token = context.tracking_id
     existing_pending = state.pending_entries.get(token)
+    current = merge_task_state(
+        cached=(
+            existing_pending
+            if existing_pending is not None and existing_pending.task_id == task.task_id
+            else None
+        ),
+        incoming=state.tasks_by_id.get(task.task_id) or task,
+    )
+    merged = merge_task_state(cached=current, incoming=task)
+    if not is_current_routing_binding(task, merged):
+        return False
+    if merged.status.is_terminal() and resolve_task_image_execution(merged) is not None:
+        return False
     if existing_pending is not None and existing_pending.task_id != task.task_id:
         unlink_pending_token_from_keys(state, token=token)
+        state.pending_waits.pop(existing_pending.task_id, None)
     existing_keys = state.pending_keys.get(token)
     if existing_keys:
         for existing_key in list(existing_keys):
@@ -49,28 +72,57 @@ def register_pending_task(
                 discard_pending_token_from_key(state, key=existing_key, token=token)
                 existing_keys.discard(existing_key)
     queue = state.pending_by_routing_key[key]
-    token_added = False
-    if token in queue:
+    previous_head = queue[0] if queue else None
+    token_added = existing_keys is None or key not in existing_keys
+    if not token_added:
         queue.remove(token)
+    if not queue:
+        state.pending_routes_with_changed_order.discard(key)
+    scheduling_order = _pending_order(task)
+    tail = state.pending_entries.get(queue[-1]) if queue else None
+    if (
+        tail is not None
+        and key not in state.pending_routes_with_changed_order
+        and not _inserts_before(scheduling_order, _pending_order(tail), insert_left)
+    ):
+        queue.append(token)
     else:
-        token_added = True
-    scheduling_key = request_scheduling_key(task)
-    scheduling_order = (scheduling_key.priority_order, scheduling_key.queued_at)
-    insertion_index = len(queue)
-    for index, queued_token in enumerate(queue):
-        queued_task = state.pending_entries.get(queued_token)
-        if queued_task is None:
-            continue
-        queued_key = request_scheduling_key(queued_task)
-        queued_order = (queued_key.priority_order, queued_key.queued_at)
-        if scheduling_order < queued_order or (insert_left and scheduling_order == queued_order):
-            insertion_index = index
-            break
-    queue.insert(insertion_index, token)
+        for index, queued_token in enumerate(queue):
+            queued_task = state.pending_entries.get(queued_token)
+            if queued_task is not None and _inserts_before(
+                scheduling_order, _pending_order(queued_task), insert_left
+            ):
+                queue.insert(index, token)
+                break
+        else:
+            queue.append(token)
+    if previous_head is not None and previous_head != queue[0]:
+        displaced = state.pending_entries.get(previous_head)
+        if displaced is not None:
+            displaced_wait = state.pending_waits.get(displaced.task_id)
+            if displaced_wait is not None:
+                displaced_wait.blocked_by = None
     if token_added:
         state.pending_total_count += 1
     state.pending_keys[token].add(key)
     state.pending_entries[token] = task
+    wait = state.pending_waits.get(task.task_id)
+    if wait is None or wait.generation != context.execution_generation or wait.tracking_id != token:
+        state.pending_waits[task.task_id] = PendingWait(
+            monotonic_ms(), context.execution_generation, token
+        )
+    return True
+
+
+def _pending_order(task: Task) -> tuple[float, float]:
+    key = request_scheduling_key(task)
+    return key.priority_order, key.queued_at
+
+
+def _inserts_before(
+    incoming: tuple[float, float], queued: tuple[float, float], insert_left: bool
+) -> bool:
+    return incoming < queued or (insert_left and incoming == queued)
 
 
 def remove_pending_universal_id_from_plugins(
@@ -115,6 +167,7 @@ def discard_pending_token_from_key(
     if queue:
         return True
     state.pending_by_routing_key.pop(key, None)
+    state.pending_routes_with_changed_order.discard(key)
     state.last_deferral_reason.pop(key, None)
     remove_pending_universal_id_from_plugins(state, key)
     return True
@@ -129,6 +182,10 @@ def cleanup_final_pending_token_refs_locked(
     if task_id is None:
         task = state.pending_entries.get(token)
         task_id = task.task_id if task else None
+    if task_id is not None:
+        wait = state.pending_waits.get(task_id)
+        if wait is not None and wait.tracking_id == token:
+            wait.blocked_by = None
     state.pending_keys.pop(token, None)
     state.pending_entries.pop(token, None)
 
@@ -165,7 +222,9 @@ def unregister_pending_task_by_token_locked(
     require_orchestration_context: Callable[[Task], OrchestrationContext],
     task: Task,
 ) -> None:
-    token = require_orchestration_context(task).tracking_id
+    if not tracking_references_are_owned(state, task_id=task.task_id, expected_task=task):
+        return
+    token = resolve_tracking_id(task, require_orchestration_context)
     unlink_pending_token_from_keys(state, token=token)
 
 
@@ -176,7 +235,9 @@ def unregister_pending_task_token_for_key(
     task: Task,
     key: str,
 ) -> None:
-    token = require_orchestration_context(task).tracking_id
+    if not tracking_references_are_owned(state, task_id=task.task_id, expected_task=task):
+        return
+    token = resolve_tracking_id(task, require_orchestration_context)
     unlink_pending_token_from_keys(state, token=token, keys=key)
 
 
@@ -186,6 +247,7 @@ def unregister_pending_queue_locked(
     key: str,
 ) -> deque[Task]:
     queue = state.pending_by_routing_key.pop(key, None)
+    state.pending_routes_with_changed_order.discard(key)
     if not queue:
         state.last_deferral_reason.pop(key, None)
         remove_pending_universal_id_from_plugins(state, key)

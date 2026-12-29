@@ -9,6 +9,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import SecurityError, ValidationError
+from core.models.discovery_declaration import normalize_model_discovery_declaration
 from core.openai.compatibility import ExternalProviderMode
 from core.plugins.backend_variant_option_validation import (
     require_backend_variant_options,
@@ -80,6 +81,7 @@ class PluginManifestPayloadSource:
     supports_model_search: bool = False
     supports_model_variant_discovery: bool = False
     supports_prompt_token_counting: bool = False
+    model_discovery: JSONValue = None
 
 
 def _resolve_openai_capability_payload(source: PluginManifestPayloadSource) -> JSONDict:
@@ -119,6 +121,7 @@ def build_plugin_manifest_payload(source: PluginManifestPayloadSource) -> JSONDi
             "Manifest field 'LICENSE_MANAGED_BACKEND' must be set when backend installation is supported.",
         )
     payload: JSONDict = {
+        "model_discovery": normalize_model_discovery_declaration(source.model_discovery),
         "plugin_name": source.plugin_name,
         "name": normalize_required_non_empty_string_field(source.name, field_name="NAME"),
         "version_soaiplugin": normalize_required_non_empty_string_field(

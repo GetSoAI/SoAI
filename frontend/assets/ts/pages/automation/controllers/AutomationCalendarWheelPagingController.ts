@@ -19,7 +19,7 @@ const WHEEL_ACCUM_RESET_MS = 160;
 
 class AutomationCalendarWheelPagingController {
     readonly #dependencies: AutomationCalendarWheelPagingControllerDependencies;
-    #lastWheelAtMs = 0;
+    #lastWheelAtMs = -Infinity;
     #wheelAccumPx = 0;
     #wheelAccumAtMs = 0;
 
@@ -27,8 +27,13 @@ class AutomationCalendarWheelPagingController {
         this.#dependencies = dependencies;
     }
 
+    reset(): void {
+        this.#wheelAccumPx = 0;
+        this.#wheelAccumAtMs = 0;
+    }
+
     handleWheel(event: WheelEvent): WheelPagingDecision | null {
-        if (event.ctrlKey || event.metaKey || this.#dependencies.isLocked() || this.#dependencies.isDragging()) {
+        if (event.defaultPrevented || event.ctrlKey || event.metaKey) {
             return null;
         }
 
@@ -38,27 +43,35 @@ class AutomationCalendarWheelPagingController {
         const absX = Math.abs(normalizeWheelDeltaPx(event.deltaX, event.deltaMode, pageSizePx));
         const absY = Math.abs(rawDy);
 
-        const pagingIntent = this.#resolvePagingWheelIntent({ event, absX, absY, rawDy });
-        if (pagingIntent.deltaPx === 0) {
+        if (absY === 0 || absX > absY || pageSizePx <= 0) {
+            this.#wheelAccumPx = 0;
+            return null;
+        }
+        if (this.#dependencies.isLocked() || this.#dependencies.isDragging()) {
+            event.preventDefault();
+            this.#wheelAccumPx = 0;
+            return null;
+        }
+        const pagingDeltaPx = this.#resolvePagingWheelDelta(event, rawDy);
+        if (pagingDeltaPx === 0) {
+            this.#wheelAccumPx = 0;
             return null;
         }
 
         const now = performance.now();
         event.preventDefault();
 
-        if (now - this.#wheelAccumAtMs > WHEEL_ACCUM_RESET_MS) {
+        if (now - this.#wheelAccumAtMs > WHEEL_ACCUM_RESET_MS || Math.sign(this.#wheelAccumPx) !== Math.sign(pagingDeltaPx)) {
             this.#wheelAccumPx = 0;
         }
         this.#wheelAccumAtMs = now;
-        this.#wheelAccumPx += pagingIntent.deltaPx;
+        this.#wheelAccumPx += pagingDeltaPx;
 
         if (Math.abs(this.#wheelAccumPx) < WHEEL_THRESHOLD_PX) {
             return null;
         }
         if (now - this.#lastWheelAtMs < WHEEL_DEBOUNCE_MS) {
-            return null;
-        }
-        if (pageSizePx <= 0) {
+            this.#wheelAccumPx = 0;
             return null;
         }
         this.#lastWheelAtMs = now;
@@ -67,42 +80,12 @@ class AutomationCalendarWheelPagingController {
         return { direction };
     }
 
-    #resolvePagingWheelIntent(options: { event: WheelEvent; absX: number; absY: number; rawDy: number }): { deltaPx: number } {
-        if (options.event.shiftKey && options.absX < options.absY) {
-            return { deltaPx: options.rawDy };
-        }
-        if (options.absX > options.absY) {
-            return { deltaPx: 0 };
-        }
+    #resolvePagingWheelDelta(event: WheelEvent, deltaPx: number): number {
         const center = resolveCenteredPeriod(this.#dependencies.calendarRoot);
-        if (center && isMonthPeriod(center)) {
-            return { deltaPx: options.rawDy };
-        }
-        const scrollTarget = this.#resolveVerticalScrollTarget(options.event.target);
-        if (!scrollTarget) {
-            return { deltaPx: 0 };
-        }
-        if (options.rawDy > 0 && isPeriodAtBottom(scrollTarget)) {
-            return { deltaPx: options.rawDy };
-        }
-        if (options.rawDy < 0 && isPeriodAtTop(scrollTarget)) {
-            return { deltaPx: options.rawDy };
-        }
-        return { deltaPx: 0 };
-    }
-
-    #resolveVerticalScrollTarget(target: EventTarget | null): HTMLElement | null {
-        if (!(target instanceof Element)) {
-            return null;
-        }
-        const period = target.closest('.automation-calendar-period');
-        if (!(period instanceof HTMLElement)) {
-            return null;
-        }
-        if (isWeekOrDayPeriod(period)) {
-            return period;
-        }
-        return null;
+        if (!center) return 0;
+        if (event.shiftKey || isMonthPeriod(center)) return deltaPx;
+        if (!(event.target instanceof Element) || event.target.closest('.automation-calendar-period') !== center || !isWeekOrDayPeriod(center)) return 0;
+        return (deltaPx > 0 && isPeriodAtBottom(center)) || (deltaPx < 0 && isPeriodAtTop(center)) ? deltaPx : 0;
     }
 }
 

@@ -1,18 +1,14 @@
 /* SoAI - Directory snapshot transport contracts [frontend/assets/ts/core/fileexplorerbrowser/directoryListingContracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { FileExplorerListingAcceptedResponse, FileExplorerListingLocateOptions, FileExplorerListingLocateResponse, FileExplorerListingPageOptions, FileExplorerListingPageResponse, FileExplorerListingReleasedResponse } from '@core/api/contracts/fileExplorerListingContractTypes.ts';
-import type { FileBrowserEntry } from '@core/fileexplorerbrowser/types.ts';
+import type { DirectoryListingTransport, FileExplorerListingEntryType } from '@core/api/contracts/fileExplorerListingContractTypes.ts';
+import type { DirectoryListingBrowserState, FileBrowserEntry } from '@core/fileexplorerbrowser/types.ts';
 import type { FileExplorerSearchResponse } from '@core/api/contracts/fileExplorerContractTypes.ts';
 
 type DirectoryListingReleaseRecovery = (recover: () => void, authEnded: () => void, failure: Error, listingId: string) => () => void;
 
-interface DirectoryListingApi {
-    startListing(listingId: string, path: string, signal?: AbortSignal): Promise<FileExplorerListingAcceptedResponse>;
-    getListingPage(listingId: string, options: FileExplorerListingPageOptions): Promise<FileExplorerListingPageResponse>;
-    locateListingEntry(listingId: string, name: string, options: FileExplorerListingLocateOptions): Promise<FileExplorerListingLocateResponse>;
-    releaseListing(listingId: string, signal?: AbortSignal): Promise<FileExplorerListingReleasedResponse>;
-    search(options: { path: string; query: string; limit: number; includeTotal: boolean; signal: AbortSignal }): Promise<FileExplorerSearchResponse>;
+interface DirectoryListingApi extends DirectoryListingTransport {
+    search(options: { path: string; query: string; limit: number; includeTotal: boolean; entryType?: FileExplorerListingEntryType; signal: AbortSignal }): Promise<FileExplorerSearchResponse>;
 }
 
 interface DirectoryListingSnapshot {
@@ -30,4 +26,22 @@ interface DirectoryListingSelection {
     readonly removeMissing: (paths: readonly string[]) => void;
 }
 
+const createInitialDirectoryListingState = (): DirectoryListingBrowserState => ({
+    updatedAtMs: null,
+    currentPath: '/',
+    workspacePathResolved: null,
+    query: '',
+    entries: [],
+    truncated: false,
+    isLoading: false,
+    errorMessage: null,
+    sessionRevision: 0,
+    total: 0,
+    hasMore: false,
+    nextOffset: null,
+    isLoadingMore: false,
+    freshness: 'current'
+});
+
+export { createInitialDirectoryListingState };
 export type { DirectoryListingReleaseRecovery, DirectoryListingApi, DirectoryListingSnapshot, DirectoryListingSelection };

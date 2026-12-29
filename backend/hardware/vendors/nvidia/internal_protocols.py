@@ -10,14 +10,11 @@ from typing import TYPE_CHECKING, Literal, Protocol, overload, runtime_checkable
 
 from core.errors.exceptions import StateError
 from core.system.commands import CommandResult
-from hardware.vendors.nvidia.nvapi_fan_types import NvApiFanControl, NvApiFanStatus
-from hardware.vendors.nvidia.nvapi_native_types import NvApiPstates
-from hardware.vendors.nvidia.nvapi_power_types import NvApiPowerInfo, NvApiPowerStatus
-from hardware.vendors.nvidia.nvapi_sensor_types import NvApiDynamicPstates
 
 __all__ = (
-    "NvApiFactoryProtocol",
-    "NvApiRuntimeProtocol",
+    "NvmlPowerSampleModuleProtocol",
+    "NvmlSampleProtocol",
+    "NvmlSampleValueProtocol",
     "NvmlDeviceGetHandleByIndexProtocol",
     "NvmlDeviceGetMinMaxClockOfPStateProtocol",
     "NvmlDeviceGetNameProtocol",
@@ -46,6 +43,7 @@ if TYPE_CHECKING:
         "nvmlDeviceSetGpcClkVfOffset",
         "nvmlDeviceSetMemClkVfOffset",
         "nvmlDeviceSetApplicationsClocks",
+        "nvmlDeviceResetApplicationsClocks",
         "nvmlDeviceSetFanSpeed_v2",
         "nvmlDeviceSetDefaultFanSpeed_v2",
     ]
@@ -74,6 +72,24 @@ class NvmlNativeHandleProtocol(Protocol):
     def contents(self) -> ctypes.Structure: ...
 
     def __bool__(self) -> bool: ...
+
+
+class NvmlSampleValueProtocol(Protocol):
+    uiVal: int
+
+
+class NvmlSampleProtocol(Protocol):
+    sampleValue: NvmlSampleValueProtocol
+
+
+@runtime_checkable
+class NvmlPowerSampleModuleProtocol(Protocol):
+    NVMLError: type[Exception]
+    NVML_TOTAL_POWER_SAMPLES: int
+    NVML_VALUE_TYPE_UNSIGNED_INT: int
+    nvmlDeviceGetSamples: Callable[
+        [ctypes.c_void_p, int, int], tuple[int, Sequence[NvmlSampleProtocol]]
+    ]
 
 
 @runtime_checkable
@@ -114,7 +130,15 @@ class NvmlFanQueryProtocol(Protocol):
 
 
 @runtime_checkable
-class NvmlControlModuleProtocol(NvmlIdentityModuleProtocol, NvmlFanQueryProtocol, Protocol):
+class NvmlP0ClockModuleProtocol(Protocol):
+    NVMLError: type[Exception]
+    nvmlDeviceGetMinMaxClockOfPState: Callable[[NvmlDeviceHandle, int, int], tuple[int, int]]
+
+
+@runtime_checkable
+class NvmlControlModuleProtocol(
+    NvmlIdentityModuleProtocol, NvmlFanQueryProtocol, NvmlP0ClockModuleProtocol, Protocol
+):
     nvmlDeviceGetPersistenceMode: Callable[[NvmlDeviceHandle], int]
     nvmlDeviceSetPersistenceMode: Callable[[NvmlDeviceHandle, int], None]
     nvmlDeviceGetPowerManagementLimit: Callable[[NvmlDeviceHandle], int]
@@ -123,7 +147,6 @@ class NvmlControlModuleProtocol(NvmlIdentityModuleProtocol, NvmlFanQueryProtocol
     nvmlDeviceSetPowerManagementLimit: Callable[[NvmlDeviceHandle, int], None]
     nvmlDeviceSetFanSpeed_v2: Callable[[NvmlDeviceHandle, int, int], int]
     nvmlDeviceSetDefaultFanSpeed_v2: Callable[[NvmlDeviceHandle, int], int]
-    nvmlDeviceGetMinMaxClockOfPState: Callable[[NvmlDeviceHandle, int, int], tuple[int, int]]
     nvmlDeviceGetGpcClkVfOffset: Callable[[NvmlDeviceHandle], int]
     nvmlDeviceGetGpcClkMinMaxVfOffset: Callable[[NvmlDeviceHandle], tuple[int, int]]
     nvmlDeviceGetMemClkVfOffset: Callable[[NvmlDeviceHandle], int]
@@ -149,6 +172,11 @@ class NvmlApplicationClockModuleProtocol(Protocol):
 @runtime_checkable
 class NvmlApplicationClockDefaultModuleProtocol(Protocol):
     nvmlDeviceGetDefaultApplicationsClock: Callable[[NvmlDeviceHandle, int], int]
+
+
+@runtime_checkable
+class NvmlApplicationClockResetModuleProtocol(Protocol):
+    nvmlDeviceResetApplicationsClocks: Callable[[NvmlDeviceHandle], None]
 
 
 class NvmlClockOffsetPointerProtocol(Protocol):
@@ -185,6 +213,11 @@ class NvmlNativeFunctionResolverProtocol(Protocol):
     def __call__(
         self, name: Literal["nvmlDeviceSetApplicationsClocks"], /
     ) -> Callable[[NvmlDeviceHandle, ctypes.c_uint, ctypes.c_uint], int]: ...
+
+    @overload
+    def __call__(
+        self, name: Literal["nvmlDeviceResetApplicationsClocks"], /
+    ) -> Callable[[NvmlDeviceHandle], int]: ...
 
     @overload
     def __call__(
@@ -238,94 +271,7 @@ class NvmlDeviceGetMinMaxClockOfPStateProtocol(Protocol):
     ) -> tuple[int, int]: ...
 
 
-@runtime_checkable
-class NvApiRuntimeProtocol(Protocol):
-    def get_driver_version(self) -> tuple[int, str]: ...
-
-
-class NvApiFactoryProtocol(Protocol):
-    def __call__(self) -> NvApiRuntimeProtocol: ...
-
-
 class NvidiaSettingsCaptureProtocol(Protocol):
     def __call__(
         self, argv: Sequence[str], *, timeout: int, env: Mapping[str, str] | None
     ) -> CommandResult: ...
-
-
-@runtime_checkable
-class NvApiNativeLibraryProtocol(Protocol):
-    nvapi_QueryInterface: Callable[[int], int | None]
-
-
-@runtime_checkable
-class NvApiNativeModuleProtocol(Protocol):
-    NvAPI: NvApiFactoryProtocol
-    nvapi: NvApiNativeLibraryProtocol
-    NvError: type[Exception]
-
-
-class NvApiDynamicPstatesPointerProtocol(Protocol):
-    contents: NvApiDynamicPstates
-
-
-class NvApiDynamicPstatesFunctionProtocol(Protocol):
-    def __call__(
-        self, handle: ctypes.c_void_p, output: NvApiDynamicPstatesPointerProtocol, /
-    ) -> int: ...
-
-
-class NvApiFanControlPointerProtocol(Protocol):
-    contents: NvApiFanControl
-
-
-class NvApiFanStatusPointerProtocol(Protocol):
-    contents: NvApiFanStatus
-
-
-class NvApiPstatesPointerProtocol(Protocol):
-    contents: NvApiPstates
-
-
-class NvApiPowerInfoPointerProtocol(Protocol):
-    contents: NvApiPowerInfo
-
-
-class NvApiPowerStatusPointerProtocol(Protocol):
-    contents: NvApiPowerStatus
-
-
-class NvApiUintPointerProtocol(Protocol):
-    contents: ctypes.c_uint32
-
-
-class NvApiFanControlFunctionProtocol(Protocol):
-    def __call__(self, handle: ctypes.c_void_p, info: NvApiFanControlPointerProtocol, /) -> int: ...
-
-
-class NvApiFanStatusFunctionProtocol(Protocol):
-    def __call__(self, handle: ctypes.c_void_p, info: NvApiFanStatusPointerProtocol, /) -> int: ...
-
-
-class NvApiPstatesFunctionProtocol(Protocol):
-    def __call__(self, handle: ctypes.c_void_p, info: NvApiPstatesPointerProtocol, /) -> int: ...
-
-
-class NvApiPowerInfoFunctionProtocol(Protocol):
-    def __call__(self, handle: ctypes.c_void_p, info: NvApiPowerInfoPointerProtocol, /) -> int: ...
-
-
-class NvApiPowerStatusFunctionProtocol(Protocol):
-    def __call__(
-        self, handle: ctypes.c_void_p, info: NvApiPowerStatusPointerProtocol, /
-    ) -> int: ...
-
-
-class NvApiEnumPhysicalGpusFunctionProtocol(Protocol):
-    def __call__(
-        self, handles: ctypes.Array[ctypes.c_void_p], count: NvApiUintPointerProtocol, /
-    ) -> int: ...
-
-
-class NvApiBusFunctionProtocol(Protocol):
-    def __call__(self, handle: ctypes.c_void_p, value: NvApiUintPointerProtocol, /) -> int: ...

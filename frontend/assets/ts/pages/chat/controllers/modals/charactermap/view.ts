@@ -5,7 +5,8 @@ import { i18n } from '@core/i18n/index.ts';
 import { setControlDisabledState, setControlDisabledStateForEach } from '@core/ui/controls/disabledState.ts';
 import { clearStatusSurface, setStatusSurface } from '@core/ui/statusSurface.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
-import { CHARACTER_MAP_DEFAULT_FONT_ID, CHARACTER_MAP_FONT_CLASSES, getCharacterMapFont, type CharacterMapCatalogIndex, type CharacterMapResultItem } from '@features/chat/public.ts';
+import { DEFAULT_UI_FONT, projectUiFont } from '@core/ui/fontCatalog.ts';
+import type { CharacterMapCatalogIndex, CharacterMapResultItem } from '@features/chat/public.ts';
 import type { CharacterMapModalRefs } from '@pages/chat/controllers/modals/charactermap/types.ts';
 
 const setVisible = (element: HTMLElement, visible: boolean): void => {
@@ -18,9 +19,8 @@ const resetCharacterMapView = (refs: CharacterMapModalRefs): void => {
     refs.cells.replaceChildren();
     refs.grid.scrollTop = 0;
     refs.grid.setAttribute('aria-busy', 'false');
-    refs.grid.classList.remove(...CHARACTER_MAP_FONT_CLASSES);
-    refs.grid.classList.add(getCharacterMapFont(CHARACTER_MAP_DEFAULT_FONT_ID).className);
-    refs.font.value = CHARACTER_MAP_DEFAULT_FONT_ID;
+    projectUiFont(refs.grid, DEFAULT_UI_FONT);
+    refs.font.value = DEFAULT_UI_FONT;
     refs.subset.replaceChildren();
     refs.codePoints.textContent = '';
     refs.name.textContent = '';

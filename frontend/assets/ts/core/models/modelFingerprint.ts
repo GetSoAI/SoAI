@@ -10,11 +10,14 @@ const stableModelFingerprint = (candidate: JsonValue): string => {
     if (!isJsonObject(candidate)) return '';
     const capabilities = isJsonObject(candidate['openaiCapabilities']) ? candidate['openaiCapabilities'] : null;
     const providerMetadata = isJsonObject(candidate['providerMetadata']) ? candidate['providerMetadata'] : null;
+    const providerErrorPayload = isJsonObject(providerMetadata?.['lastErrorPayload']) ? providerMetadata['lastErrorPayload'] : null;
     const modalities = isJsonArray(candidate['modalities']) ? candidate['modalities'].map((value) => String(value)) : [];
     const constituents = isNumber(candidate['constituents']) ? candidate['constituents'] : null;
     const virtualMembers = isJsonArray(candidate['models']) ? candidate['models'] : null;
     return stableJsonStringify({
         universalId: toTrimmedString(candidate['universalId']),
+        discoveryArtifactId: toTrimmedString(candidate['discoveryArtifactId']),
+        conflictingModelId: toTrimmedString(candidate['conflictingModelId']),
         id: toTrimmedString(candidate['id']),
         modelId: toTrimmedString(candidate['modelId']),
         sourceModelId: toTrimmedString(candidate['sourceModelId']),
@@ -33,6 +36,9 @@ const stableModelFingerprint = (candidate: JsonValue): string => {
         providerId: toTrimmedString(candidate['providerId']),
         providerName: toTrimmedString(candidate['providerName']),
         providerMetadataName: toTrimmedString(providerMetadata?.['name']),
+        providerMetadataStatus: toTrimmedString(providerMetadata?.['status']),
+        providerMetadataLastError: toTrimmedString(providerMetadata?.['lastError']),
+        providerMetadataLastErrorCode: toTrimmedString(providerErrorPayload?.['code']),
         status: toTrimmedString(candidate['status']),
         pluginStatus: toTrimmedString(candidate['pluginStatus']),
         strategy: toTrimmedString(candidate['strategy']),
@@ -42,6 +48,7 @@ const stableModelFingerprint = (candidate: JsonValue): string => {
         isLoaded: candidate['isLoaded'] === true,
         loaded: candidate['loaded'] === true,
         isOrphaned: candidate['isOrphaned'] === true,
+        isBuiltIn: candidate['isBuiltIn'] === true,
         hasAlias: candidate['hasAlias'] === true,
         modelHasCustomParameters: candidate['modelHasCustomParameters'] === true,
         sizeBytes: isNumber(candidate['sizeBytes']) ? candidate['sizeBytes'] : null,
@@ -49,6 +56,7 @@ const stableModelFingerprint = (candidate: JsonValue): string => {
         openaiCapabilities: capabilities,
         openaiBaseProfile: candidate['openaiBaseProfile'] ?? null,
         openaiCapabilitiesOverrides: candidate['openaiCapabilitiesOverrides'] ?? null,
+        capabilityInspection: candidate['capabilityInspection'] ?? null,
         openaiCapabilityEvidence: candidate['openaiCapabilityEvidence'] ?? null,
         modalities,
         constituents,

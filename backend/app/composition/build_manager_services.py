@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -14,7 +15,9 @@ from app.composition.build_manager_runtime_services import (
     build_manager_runtime_services,
 )
 from app.composition.build_model_bootstrap import build_model_bootstrap_components
+from app.composition.build_plugin_services import build_plugin_services
 from app.composition.build_webui import build_webui_manager
+from app.composition.image_execution_resources import ImageExecutionResources
 from app.composition.manager_dependencies.model_services_orchestrator import (
     build_model_services_and_orchestrator_dependencies,
 )
@@ -30,6 +33,7 @@ from app.composition.manager_precondition_resolution import (
     resolve_infrastructure_preconditions,
 )
 from app.composition.manager_preconditions import ManagerPreconditions
+from app.composition.storage_file_explorer_composition import build_file_explorer_core
 from app.internal_protocols import LifecycleCoordinatorProtocol
 from app.types_services_foundation import InfrastructureServices
 from app.types_services_runtime import (
@@ -40,20 +44,24 @@ from app.types_services_runtime import (
     StorageServices,
 )
 from core.concurrency.bounded_blocking import BoundedBlockingPool
+from core.concurrency.protocols import AsyncLockRegistryProtocol
 from core.config.protocols import ConfigManagerProtocol, ConfigProtocol
 from core.licensing.protocols import LicensingStatusProtocol
 from core.licensing.types import Edition
 from core.logging.trace import get_logger
+from core.media.audio_conversion import AudioConversionResources
+from core.media.vision_preparation_async import VisionPreparationResources
 from core.orchestrator.routing_config import RoutingConfig
 from core.plugins.protocols_instance import FilesProtocol
 from core.runtime.process_exit_deadline import ProcessExitDeadline
 from core.runtime.protocols import RuntimeFlagsViewProtocol, RuntimeStateStoreProtocol
+from core.studio.admission_allowance import (
+    IMAGE_PROMPT_PREFLIGHT_CAPACITY,
+    ImageAdmissionAllowance,
+)
+from core.studio.protocols import ImageRuntimeContextProtocol
 from core.timing.monotonic import monotonic_ms
 from core.webui_manager.protocols import WebUIManagerDatabaseDependencies
-from plugins.manager.backend_update_reconciliation import (
-    BackendUpdateReconciliation,
-    BackendUpdateReconciliationDependencies,
-)
 
 if TYPE_CHECKING:
     from app.composition.manager_bootstrap_types import ModelBootstrapComponents
@@ -84,6 +92,9 @@ async def build_manager_services(
     edition: Edition,
     process_exit_deadline: ProcessExitDeadline,
     logs_export_pool: BoundedBlockingPool,
+    file_content_pool: BoundedBlockingPool,
+    user_workspace_locks: AsyncLockRegistryProtocol[int],
+    image_runtime: ImageRuntimeContextProtocol,
 ) -> tuple[
     InfrastructureServices,
     PluginServices,
@@ -153,6 +164,7 @@ async def build_manager_services(
     )
     step_started_ms = monotonic_ms()
     plugin_manager_instance = await build_plugin_manager_instance(
+        speech_pool=file_content_pool,
         runtime_health=runtime_state,
         config=config,
         files=files,
@@ -167,13 +179,6 @@ async def build_manager_services(
         preconditions=preconditions,
         config_manager=config_manager,
         model_bootstrap_components=model_bootstrap_components,
-    )
-    backend_update_reconciliation = BackendUpdateReconciliation(
-        BackendUpdateReconciliationDependencies(
-            manager=plugin_manager_instance,
-            runtime=runtime_state,
-            notifications=database_notifications,
-        )
     )
     startup_timings.record_since_ms("assembly.manager.plugin_manager_instance_ms", step_started_ms)
     step_started_ms = monotonic_ms()
@@ -200,6 +205,17 @@ async def build_manager_services(
     )
     startup_timings.record_since_ms("assembly.manager.model_services_ms", step_started_ms)
     step_started_ms = monotonic_ms()
+    file_explorer = build_file_explorer_core(
+        config=config,
+        files=files,
+        event_bus=preconditions.event_bus,
+        storage_manager=infrastructure_services.hardware.storage,
+        lifecycle_coordinator=lifecycle_coordinator,
+        file_content_pool=file_content_pool,
+    )
+    vision_preparation = VisionPreparationResources(
+        ImageAdmissionAllowance(2), file_content_pool, infrastructure_services.hardware.storage
+    )
     orchestrator_control_instance, orchestrator_components = (
         build_orchestrator_components_and_register(
             config=config,
@@ -207,6 +223,21 @@ async def build_manager_services(
             lifecycle_coordinator=lifecycle_coordinator,
             plugin_manager=plugin_manager,
             orchestrator_dependencies=orchestrator_dependencies,
+            audio_resources=AudioConversionResources(
+                pool=file_content_pool,
+                storage=infrastructure_services.hardware.storage,
+                capacity=asyncio.BoundedSemaphore(1),
+            ),
+            image_resources=ImageExecutionResources(
+                database=preconditions.database_image_execution,
+                operation_status=preconditions.database_operation_status,
+                files=file_explorer,
+                pool=file_content_pool,
+                runtime_instance=image_runtime,
+                user_workspace_locks=user_workspace_locks,
+                preflight=ImageAdmissionAllowance(IMAGE_PROMPT_PREFLIGHT_CAPACITY),
+                vision_preparation=vision_preparation,
+            ),
         )
     )
     startup_timings.record_since_ms("assembly.manager.orchestrator_components_ms", step_started_ms)
@@ -234,6 +265,7 @@ async def build_manager_services(
     step_started_ms = monotonic_ms()
     get_logger(LOGGER_NAME).info("Loading SoAI components, please wait...")
     webui_manager = build_webui_manager(
+        file_content_pool=file_content_pool,
         config=config,
         files=files,
         runtime_flags=runtime_flags,
@@ -256,9 +288,12 @@ async def build_manager_services(
         storage_manager=infrastructure_services.hardware.storage,
     )
     startup_timings.record_since_ms("assembly.manager.webui_manager_ms", step_started_ms)
-    plugin_services = PluginServices(
-        plugin_manager=plugin_manager,
-        backend_update_reconciliation=backend_update_reconciliation,
+    plugin_services = build_plugin_services(
+        config=config,
+        runtime_state=runtime_state,
+        runtime_flags=runtime_flags,
+        preconditions=preconditions,
+        plugin_manager=plugin_manager_instance,
         webui_manager=webui_manager,
     )
     step_started_ms = monotonic_ms()
@@ -267,6 +302,8 @@ async def build_manager_services(
         storage_services,
         model_context_protocol_services,
     ) = build_manager_runtime_services(
+        vision_preparation=vision_preparation,
+        file_explorer=file_explorer,
         config=config,
         files=files,
         runtime_flags=runtime_flags,
@@ -285,6 +322,8 @@ async def build_manager_services(
         orchestrator_components=orchestrator_components,
         process_exit_deadline=process_exit_deadline,
         logs_export_pool=logs_export_pool,
+        file_content_pool=file_content_pool,
+        user_workspace_locks=user_workspace_locks,
         startup_timings=startup_timings,
         licensing_status=licensing_status,
         edition=edition,

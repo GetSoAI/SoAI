@@ -7,7 +7,7 @@ import type { CrossTabRevision } from '@core/crosstab/revision.ts';
 import type { CrossTabPublishOutcome } from '@core/crosstab/channel.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 import type { StorageLocalKeys } from '@core/storage/keys.ts';
-import type { SessionData, StorageCache, StorageType, SyncGroup } from '@core/storage/types.ts';
+import type { DocumentModeClass, SessionData, StorageCache, StorageType } from '@core/storage/types.ts';
 type PreferenceRequestIdentity = Readonly<{ userId: string; windowId: string; authEpoch: number }>;
 
 export type { PreferenceRequestIdentity };
@@ -77,7 +77,7 @@ interface StorageRuntimeEventDependencies {
 
 interface StorageUiEffects {
     bodyClass: (className: string, enabled: boolean) => void;
-    setGlassDisabled: (disabled: boolean) => void;
+    setDocumentModeClass: (className: DocumentModeClass, enabled: boolean) => void;
     setAttr: (name: string, value: string) => void;
     reapplyHeaderStats: () => void;
 }
@@ -104,6 +104,7 @@ interface TabStateManagerContract {
 
 interface StorageRuntimeState {
     readonly readAuthEpoch: () => number;
+    studioConfiguration?: JsonValue | undefined;
     defaults: StorageCache;
     cache: StorageCache;
     pendingGroups: Set<string>;
@@ -130,6 +131,7 @@ interface StorageRuntimeState {
 }
 
 interface StorageRuntimeDependencies {
+    bootstrapSignal?: AbortSignal | undefined;
     readAuthEpoch: () => number;
     apiClient: StorageApiClientContract;
     stateManager: TabStateManagerContract;
@@ -155,7 +157,7 @@ interface StorageRuntime extends OptionalStorageRecords {
     scheduleBroadcast: () => void;
     applyTheme: (preference: string, options?: ThemeApplyOptions) => string;
     bodyClass: (className: string, enabled: boolean) => void;
-    setGlassDisabled: (disabled: boolean) => void;
+    setDocumentModeClass: (className: DocumentModeClass, enabled: boolean) => void;
     setAttr: (name: string, value: string) => void;
     reapplyHeaderStats: () => void;
     normalizeLimit: (limit: number) => number;
@@ -163,10 +165,4 @@ interface StorageRuntime extends OptionalStorageRecords {
     ensureMainState: () => void;
 }
 
-interface StorageKeyBinding {
-    get: (defaultValue?: JsonValue | null) => JsonValue | null;
-    set: (value: JsonValue | null) => void;
-    syncGroup?: SyncGroup | undefined;
-}
-
-export type { StorageUiPreferenceChange, StorageApiClientContract, StorageRuntimeDependencies, StorageRuntime, StorageRuntimeState, StorageKeyBinding, TabStateManagerContract, ThemeApplyOptions, StorageAdapters, StorageRuntimeEvents, StorageRuntimeEventDependencies, StorageUiEffects, OptionalStorageRecords, OptionalStorageRead, OptionalStorageMutation };
+export type { StorageUiPreferenceChange, StorageApiClientContract, StorageRuntimeDependencies, StorageRuntime, StorageRuntimeState, TabStateManagerContract, ThemeApplyOptions, StorageAdapters, StorageRuntimeEvents, StorageRuntimeEventDependencies, StorageUiEffects, OptionalStorageRecords, OptionalStorageRead, OptionalStorageMutation };

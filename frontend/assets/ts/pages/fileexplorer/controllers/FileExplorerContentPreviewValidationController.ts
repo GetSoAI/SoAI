@@ -3,6 +3,7 @@
 
 import { filenameFromPath } from '@pages/fileexplorer/controllers/fileExplorerOperations.ts';
 import type { ContentPreviewTextDraftSnapshot } from '@core/ui/modals/contentpreview/types.ts';
+import { validateFileExplorerRenameLeaf } from '@core/fileexplorerbrowser/paths.ts';
 
 type ContentPreviewValidationArguments = Readonly<{
     path: string | null;
@@ -24,9 +25,7 @@ class FileExplorerContentPreviewValidationController {
         }
         const baselineContent = inputArguments.baselineContent ?? '';
         const baselineFilename = filenameFromPath(path);
-        const normalizedTitle = snapshot.title.trim();
-        const requestedFilename = normalizedTitle ? filenameFromPath(normalizedTitle) : '';
-        return inputArguments.isNewFile || snapshot.content !== baselineContent || requestedFilename !== baselineFilename;
+        return inputArguments.isNewFile || snapshot.content !== baselineContent || snapshot.title !== baselineFilename;
     }
 
     static isPendingEditValid(inputArguments: Pick<ContentPreviewValidationArguments, 'isEditing' | 'getDraftSnapshot'>): boolean {
@@ -38,6 +37,7 @@ class FileExplorerContentPreviewValidationController {
             return false;
         }
         const normalizedTitle = snapshot.title.trim();
+        if (validateFileExplorerRenameLeaf(snapshot.title, '') !== null) return false;
         return normalizedTitle ? filenameFromPath(normalizedTitle).length > 0 : false;
     }
 }

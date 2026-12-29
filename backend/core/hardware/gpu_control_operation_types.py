@@ -13,7 +13,9 @@ from core.validation.strings import require_canonical_trimmed_json_text
 
 __all__ = (
     "GPUClockCombinationUnsupportedError",
+    "GPUClockControlUnsupportedError",
     "GPUClockConversionUnavailableError",
+    "GPUControlUnsupportedError",
     "GPUControlPreflightRejection",
     "GPUControlCommitIntent",
 )
@@ -23,6 +25,7 @@ __all__ = (
 class GPUControlPreflightRejection:
     code: str
     diagnostic: str
+    control_unsupported: bool = False
     changed: Literal[False] = field(default=False, init=False)
 
     def __post_init__(self) -> None:
@@ -70,6 +73,14 @@ class GPUControlCommitIntent:
             or not self.slot_signature
         ):
             raise ValidationError("GPU slot commit requires its exact slot and saved signature.")
+
+
+class GPUControlUnsupportedError(StateError):
+    code: str | int = "gpu_control_unsupported"
+
+
+class GPUClockControlUnsupportedError(GPUControlUnsupportedError):
+    code: str | int = "gpu_clock_conversion_unavailable"
 
 
 class GPUClockConversionUnavailableError(StateError):

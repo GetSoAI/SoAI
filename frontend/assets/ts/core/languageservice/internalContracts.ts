@@ -24,9 +24,4 @@ interface LanguageServiceRuntime {
     setLanguage: (code: string) => Promise<void>;
 }
 
-interface LoadLanguageOptions {
-    service: LanguageServiceRuntime;
-    code: string;
-}
-
-export type { LanguageServiceRuntime, LoadLanguageOptions };
+export type { LanguageServiceRuntime };

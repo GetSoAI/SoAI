@@ -65,10 +65,6 @@
         overflow-wrap: anywhere;
     }
 
-    :where([data-section='wizard'], [data-page-scope='wizard']) .wizard-ai-choice-note {
-        margin-top: var(--space-1);
-    }
-
     :where([data-section='wizard'], [data-page-scope='wizard']) .wizard-choice-card > .wizard-ai-recommended {
         position: absolute;
         inset-block-start: 0;
@@ -83,22 +79,15 @@
         align-items: flex-start;
         gap: var(--space-2);
         margin-top: 0;
-        color: var(--status-orange);
     }
 
     :where([data-section='wizard'], [data-page-scope='wizard']) .wizard-ai-hint > svg {
         flex: 0 0 auto;
         margin-top: var(--space-05);
-        color: var(--status-orange);
     }
 
     :where([data-section='wizard'], [data-page-scope='wizard']) .wizard-ai-free-key a {
-        display: inline-flex;
-        align-items: center;
-        gap: var(--space-1);
         min-height: var(--space-6);
-        color: var(--accent-green);
-        font-weight: 600;
     }
 
     :where([data-section='wizard'], [data-page-scope='wizard']) .wizard-disclosure {
@@ -116,7 +105,7 @@
         border: none;
         border-radius: inherit;
         background: transparent;
-        color: var(--ui-button-neutral-color);
+        color: var(--ui-button-neutral-text-color);
         font: inherit;
         font-weight: 600;
         text-align: start;
@@ -162,7 +151,7 @@
         flex-wrap: wrap;
         align-items: center;
         justify-content: flex-end;
-        gap: var(--space-2);
+        gap: var(--control-action-gap);
     }
 
     :where([data-section='wizard'], [data-page-scope='wizard']) .wizard-ai-connected {
@@ -170,10 +159,6 @@
         flex-wrap: wrap;
         align-items: center;
         gap: var(--space-3);
-        padding: var(--space-3) var(--space-4);
-        border: var(--border-width-1) solid var(--glass-border-strong);
-        border-radius: var(--border-radius);
-        background: var(--glass-surface-medium);
     }
 
     :where([data-section='wizard'], [data-page-scope='wizard']) .wizard-ai-connected-name {
@@ -197,13 +182,6 @@
         outline-offset: var(--space-05);
     }
 
-    :where([data-section='wizard'], [data-page-scope='wizard']) .wizard-ai-ready-count {
-        margin: 0;
-        color: var(--text-secondary);
-        font-size: var(--font-size-body-sm);
-        font-weight: 600;
-    }
-
     :where([data-section='wizard'], [data-page-scope='wizard']) .ui-operation-progress--success .ui-operation-progress__badge {
         --status-badge-color: var(--status-green);
     }
@@ -223,28 +201,13 @@
         outline-offset: var(--space-05);
     }
 
-    :where([data-section='wizard'], [data-page-scope='wizard']) .wizard-ai-link-button {
-        display: inline-flex;
-        align-items: center;
-        min-height: var(--space-6);
-        padding: 0;
-        border: none;
-        background: none;
-        color: var(--accent-green);
-        font: inherit;
-        font-weight: 600;
-        text-align: start;
-        cursor: pointer;
-    }
-
     @container ui-viewport (width <= 480px) {
         :where([data-section='wizard'], [data-page-scope='wizard']) .wizard-step--ai .ui-inline-action-field {
             --inline-action-field-inset: 0;
             --inline-action-field-width: 44px;
         }
 
-        :where([data-section='wizard'], [data-page-scope='wizard']) .wizard-ai-free-key a,
-        :where([data-section='wizard'], [data-page-scope='wizard']) .wizard-ai-link-button {
+        :where([data-section='wizard'], [data-page-scope='wizard']) .wizard-ai-free-key a {
             min-height: 44px;
         }
 

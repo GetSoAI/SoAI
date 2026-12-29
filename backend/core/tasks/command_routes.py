@@ -6,7 +6,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from core.events.types_base import Event
-from core.events.types_models_model_commands import ModelDownloadCommand
+from core.events.types_models_model_commands import (
+    ModelDownloadCommand,
+    TriggerModelDiscoveryCommand,
+)
 from core.events.types_models_requests import (
     AudioTranscriptionRequestReceived,
     AudioTranslationRequestReceived,
@@ -34,6 +37,7 @@ from core.tasks.type_catalog import (
     TASK_TYPE_FORCE_CLEANUP,
     TASK_TYPE_IMAGE_EDIT,
     TASK_TYPE_IMAGE_VARIATION,
+    TASK_TYPE_MODEL_DISCOVERY,
     TASK_TYPE_MODEL_DOWNLOAD,
     TASK_TYPE_PLUGIN_CLONE,
     TASK_TYPE_PLUGIN_DELETE,
@@ -58,6 +62,7 @@ def build_base_task_command_routes() -> tuple[TaskCommandRoute, ...]:
         TaskCommandRoute(ImageEditRequestReceived, TASK_TYPE_IMAGE_EDIT),
         TaskCommandRoute(ImageVariationRequestReceived, TASK_TYPE_IMAGE_VARIATION),
         TaskCommandRoute(ModelDownloadCommand, TASK_TYPE_MODEL_DOWNLOAD),
+        TaskCommandRoute(TriggerModelDiscoveryCommand, TASK_TYPE_MODEL_DISCOVERY),
         TaskCommandRoute(InstallPluginBackendCommand, TASK_TYPE_BACKEND_INSTALL),
         TaskCommandRoute(UpdatePluginBackendCommand, TASK_TYPE_BACKEND_UPDATE),
         TaskCommandRoute(UpdateAllPluginBackendsCommand, TASK_TYPE_BACKEND_UPDATE_ALL),

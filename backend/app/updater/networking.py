@@ -4,14 +4,16 @@
 from __future__ import annotations
 
 import ssl
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from functools import partial
 from urllib import request
 from urllib.parse import urljoin, urlsplit
 
 import httpx2
 
-from core.errors.exceptions import ValidationError
+from core.bootstrap.offline_mode import read_yaml_boolean_key
+from core.errors.exceptions import ConfigurationError, ValidationError
 from core.network.outbound_http_profiles import (
     build_artifact_download_headers,
     build_outbound_request_headers,
@@ -19,6 +21,7 @@ from core.network.outbound_http_profiles import (
 )
 from core.network.policy import enforce_url_local_only_policy_sync
 from core.network.urls import replace_url_host, require_absolute_http_url
+from core.runtime.network_policy import OfflineModeError
 
 __all__ = (
     "open_url",
@@ -63,7 +66,7 @@ def open_url(
     require_https: bool = False,
     offline_mode: bool,
     default_headers: dict[str, str] | None = None,
-    artifact_download: bool = False,
+    artifact_config_path: str | None = None,
 ) -> Generator[httpx2.Response]:
     url = ""
     method = "GET"
@@ -94,10 +97,11 @@ def open_url(
             content = raw_data.encode("utf-8")
     else:
         url = str(target or "")
-    if artifact_download:
+    if artifact_config_path is not None:
+        if offline_mode:
+            raise OfflineModeError("Software update downloads are disabled in offline mode.")
         stream = True
         require_https = True
-        offline_mode = False
         default_headers = build_artifact_download_headers()
     validated = validate_updater_url(url)
     if require_https and urlsplit(validated).scheme.lower() != "https":
@@ -109,6 +113,11 @@ def open_url(
         )
         if pinned_host:
             validated = replace_url_host(validated, pinned_host)
+    event_hooks: dict[
+        str, list[Callable[[httpx2.Response], None] | Callable[[httpx2.Request], None]]
+    ] = ({"response": [_require_https_response]} if require_https else {})
+    if artifact_config_path is not None:
+        event_hooks["request"] = [partial(_require_online_artifact_request, artifact_config_path)]
     client = httpx2.Client(
         headers=(
             default_headers
@@ -119,7 +128,7 @@ def open_url(
         timeout=float(timeout),
         follow_redirects=not offline_mode,
         trust_env=not offline_mode,
-        event_hooks={"response": [_require_https_response]} if require_https else None,
+        event_hooks=event_hooks or None,
     )
     try:
         effective_headers = merge_outbound_headers({}, headers)
@@ -136,3 +145,16 @@ def open_url(
                 response.close()
     finally:
         client.close()
+
+
+def _require_online_artifact_request(config_path: str, _request: httpx2.Request) -> None:
+    try:
+        offline = read_yaml_boolean_key(
+            config_path, key="SYSTEM.RUNTIME.STAY_OFFLINE", require_file=True
+        )
+    except (OSError, ValueError) as exception:
+        raise ConfigurationError(
+            "Cannot read the offline setting for software updates. Check config.yaml and retry."
+        ) from exception
+    if offline:
+        raise OfflineModeError("Software update downloads are disabled in offline mode.")

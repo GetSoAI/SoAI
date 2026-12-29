@@ -22,12 +22,12 @@ from core.errors.exception_logging import log_exception, log_handled_exception
 from core.errors.exceptions import (
     RateLimitError,
     ServiceUnavailableError,
+    SoAIError,
     SoAITimeoutError,
     ValidationError,
 )
 from core.errors.external_service_exception import ExternalServiceError
 from core.errors.messages import resolve_exception_error_message
-from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.types.json import JSONValue
 from mcp.calendar.resource_uris import CALENDAR_RESOURCE_URI
 from mcp.mail.resource_uris import MAIL_RESOURCE_URI
@@ -85,7 +85,7 @@ async def _run_domain_sync_iteration(
     listed_all_users = True
     try:
         user_ids = extract_user_ids(await database_users.list_human_users())
-    except RECOVERABLE_EXCEPTIONS as exception:
+    except (SoAIError, TimeoutError) as exception:
         log_exception(
             logger,
             exception,
@@ -98,7 +98,7 @@ async def _run_domain_sync_iteration(
     for user_id in user_ids:
         try:
             accounts = extract_accounts(await list_accounts(user_id))
-        except RECOVERABLE_EXCEPTIONS as exception:
+        except (SoAIError, TimeoutError) as exception:
             listed_all_users = False
             log_exception(
                 logger,
@@ -114,7 +114,7 @@ async def _run_domain_sync_iteration(
             active_account_ids.add(account_id)
             try:
                 can_sync = supports_action(account, action="sync")
-            except RECOVERABLE_EXCEPTIONS as exception:
+            except (SoAIError, TimeoutError) as exception:
                 log_exception(
                     logger,
                     exception,
@@ -136,7 +136,7 @@ async def _run_domain_sync_iteration(
                 continue
             try:
                 await sync_account(user_id, account_id)
-            except RECOVERABLE_EXCEPTIONS as exception:
+            except (SoAIError, TimeoutError) as exception:
                 delay_ms = register_sync_backoff_failure(
                     backoff_state,
                     account_id=account_id,

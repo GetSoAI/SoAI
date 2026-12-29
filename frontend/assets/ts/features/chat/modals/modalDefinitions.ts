@@ -16,7 +16,7 @@ import { uiAttr, uiHtml } from '@core/security/uiHtml.ts';
 import type { FirstRunStateStorage } from '@core/firstrun/protocols.ts';
 import type { ApiClientContext } from '@core/api/types/apiClientContext.ts';
 import type { WebuiUserEndpoints } from '@core/api/endpoints/webuiUserEndpoints.ts';
-import { CHAT_CONVERSATION_INPUT_MODAL_ID, AGENT_PLAN_MODAL_ID, ARCHIVED_CONVERSATIONS_MODAL_ID, CHAT_ATTACHMENT_OVERFLOW_MODAL_ID, CHAT_CONFIGURATION_MODAL_ID, CHAT_MCP_DEFAULT_TOOLS_MODAL_ID, CHAT_TOOL_CALL_OUTPUT_MODAL_ID } from '@features/chat/modals/constants.ts';
+import { CHAT_DRAFT_PREVIEW_MODAL_ID, CHAT_CONVERSATION_INPUT_MODAL_ID, AGENT_PLAN_MODAL_ID, ARCHIVED_CONVERSATIONS_MODAL_ID, CHAT_ATTACHMENT_OVERFLOW_MODAL_ID, CHAT_CONFIGURATION_MODAL_ID, CHAT_MCP_DEFAULT_TOOLS_MODAL_ID, CHAT_TOOL_CALL_OUTPUT_MODAL_ID } from '@features/chat/modals/constants.ts';
 import { CHARACTER_MAP_MODAL_DEFINITION } from '@features/chat/charactermap/definition.ts';
 import { CHAT_SKETCH_MODAL_DEFINITION } from '@features/chat/sketch/definition.ts';
 import { createChatMemoryProfileModalDefinition } from '@features/chat/modals/chatMemoryProfileModal.ts';
@@ -28,6 +28,20 @@ import { createChatPageMarkupContext } from '@features/chat/modals/markup/chatPa
 import { buildChatMcpDefaultToolsModalMarkup } from '@features/chat/modals/markup/chatPageMcpDefaultToolsModalMarkup.ts';
 import { CHAT_ACTIONS } from '@features/chat/chatActionIds.ts';
 import { MESSAGE_INFO_MODAL_ID } from '@features/chat/message/messageinfomodal/constants.ts';
+
+const draftPreviewModalDefinition: ModalDefinition = {
+    id: CHAT_DRAFT_PREVIEW_MODAL_ID,
+    layout: 'md',
+    initialFocusSelector: MODAL_HEADER_CLOSE_SELECTOR,
+    createElement: (): HTMLElement => {
+        const modalId = CHAT_DRAFT_PREVIEW_MODAL_ID;
+        const closeLabel = i18n.t('common.close');
+        const header = renderStandardModalHeader({ modalId, title: i18n.t('chat.attachments.draftItems'), closeLabel, titleId: modalUiId(modalId, 'title') });
+        const body = renderModalBody(uiHtml`<div id="${uiAttr(modalUiId(modalId, 'items'))}" class="chat-draft-modal-items"></div>`);
+        const footer = renderSplitModalFooter({ left: renderModalFooterCloseButton({ modalId, text: closeLabel }) });
+        return createModalElement({ id: modalId, rootAttributes: { 'data-page-scope': 'chat' }, header, body, footer });
+    }
+};
 
 const conversationInputModalDefinition: ModalDefinition = {
     id: CHAT_CONVERSATION_INPUT_MODAL_ID,
@@ -77,6 +91,7 @@ const messageInfoModalDefinition: ModalDefinition = {
         });
         return createModalElement({
             id: modalId,
+            className: 'modal-metadata',
             rootAttributes: { 'data-page-scope': 'chat' },
             header,
             body,
@@ -231,7 +246,7 @@ const archivedConversationsModalDefinition: ModalDefinition = {
 };
 
 const createChatModalDefinitions = (dependencies: { storage: FirstRunStateStorage; apiClient: ApiClientContext & { webui?: Pick<WebuiUserEndpoints, 'memory'> | undefined } }): readonly ModalDefinition[] => {
-    return Object.freeze([conversationInputModalDefinition, messageInfoModalDefinition, toolCallOutputModalDefinition, attachmentOverflowModalDefinition, CHARACTER_MAP_MODAL_DEFINITION, CHAT_SKETCH_MODAL_DEFINITION, chatConfigurationModalDefinition, chatMcpDefaultToolsModalDefinition, agentPlanModalDefinition, archivedConversationsModalDefinition, createChatMemoryProfileModalDefinition(dependencies), CHAT_MEMORY_RECORD_MODAL_DEFINITION, createVoiceCallModalDefinition()]);
+    return Object.freeze([draftPreviewModalDefinition, conversationInputModalDefinition, messageInfoModalDefinition, toolCallOutputModalDefinition, attachmentOverflowModalDefinition, CHARACTER_MAP_MODAL_DEFINITION, CHAT_SKETCH_MODAL_DEFINITION, chatConfigurationModalDefinition, chatMcpDefaultToolsModalDefinition, agentPlanModalDefinition, archivedConversationsModalDefinition, createChatMemoryProfileModalDefinition(dependencies), CHAT_MEMORY_RECORD_MODAL_DEFINITION, createVoiceCallModalDefinition()]);
 };
 
 export { conversationInputModalDefinition, createChatModalDefinitions };

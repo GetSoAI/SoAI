@@ -8,7 +8,11 @@ import signal
 
 import psutil
 
-from app.cli.instance_control_pid import read_running_pid, read_running_process
+from app.cli.instance_control_pid import (
+    read_running_pid,
+    read_running_process,
+    resolve_pid_file_path,
+)
 from app.cli.instance_control_waits import (
     read_runtime_id,
     wait_for_api_health_up,
@@ -25,8 +29,10 @@ from app.cli.windows_lifecycle_request import (
 )
 from core.concurrency.deadlines import deadline_after
 from core.errors.exception_logging import log_exception
+from core.errors.exceptions import SoAIError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.platform.os import is_windows
+from core.runtime.instance_record import read_verified_openai_api_key_requirement
 from core.system.process_launcher import SUBPROCESS_RECOVERABLE_EXCEPTIONS
 from core.timing.constants import EXTENDED_TIMEOUT_SEC
 
@@ -43,7 +49,7 @@ SIGNAL_DELIVERY_EXCEPTIONS: tuple[type[Exception], ...] = (
 )
 
 STOP_TOTAL_TIMEOUT_SECONDS = 120.0
-RESTART_TOTAL_TIMEOUT_SECONDS = STOP_TOTAL_TIMEOUT_SECONDS
+RESTART_TOTAL_TIMEOUT_SECONDS = 200.0
 STOP_FORCE_KILL_TIMEOUT_SECONDS = 10.0
 
 
@@ -115,6 +121,7 @@ def _recover_timed_out_restart(
     *,
     restart_cli_module: str,
     expected_edition: str,
+    original_key_requirement: bool | None,
 ) -> bool:
     if (
         wait_for_api_health_up(
@@ -126,13 +133,32 @@ def _recover_timed_out_restart(
     ):
         logger.info("SoAI became healthy while restart recovery was being evaluated.")
         return True
-    target_process = read_running_process(
-        base_dir,
-        logger,
-        expected_edition=expected_edition,
-    )
-    if target_process is None:
-        target_process = process
+    try:
+        target_process = read_running_process(
+            base_dir, logger, expected_edition=expected_edition, require_verifiable_identity=True
+        )
+        target_key_requirement = (
+            read_verified_openai_api_key_requirement(
+                resolve_pid_file_path(base_dir, logger),
+                base_dir=base_dir,
+                expected_edition=expected_edition,
+                process=target_process,
+            )
+            if target_process is not None
+            else original_key_requirement
+        )
+    except (OSError, SoAIError, psutil.Error):
+        target_process = None
+        target_key_requirement = None
+    require_openai_api_key = original_key_requirement is True or target_key_requirement is True
+    if not require_openai_api_key and (
+        original_key_requirement is not False or target_key_requirement is not False
+    ):
+        logger.error(
+            "Automatic replacement was suppressed because the external API key policy could not be verified. Start SoAI through the configured service."
+        )
+        return False
+    target_process = target_process if target_process is not None else process
     target_pid = target_process.pid
     logger.critical(
         "SoAI restart did not complete within %s seconds. Force-terminating PID %s and launching a clean replacement.",
@@ -146,6 +172,7 @@ def _recover_timed_out_restart(
             base_dir=base_dir,
             lifecycle_logger=logger,
             cli_module=restart_cli_module,
+            require_openai_api_key=require_openai_api_key,
         )
     except (*RECOVERABLE_EXCEPTIONS, *SUBPROCESS_RECOVERABLE_EXCEPTIONS) as exception:
         log_exception(
@@ -177,37 +204,6 @@ def _recover_timed_out_restart(
     return True
 
 
-def _complete_restart_wait(
-    base_dir: str,
-    logger: logging.Logger,
-    *,
-    process: psutil.Process,
-    initial_runtime_id: str | None,
-    restart_cli_module: str,
-    expected_edition: str,
-) -> int:
-    if wait_for_restart(
-        base_dir,
-        logger,
-        pid=process.pid,
-        timeout_seconds=RESTART_TOTAL_TIMEOUT_SECONDS,
-        initial_runtime_id=initial_runtime_id,
-        expected_edition=expected_edition,
-    ):
-        logger.info("SoAI restart confirmed.")
-        return 0
-    if _recover_timed_out_restart(
-        base_dir,
-        process,
-        logger,
-        restart_cli_module=restart_cli_module,
-        expected_edition=expected_edition,
-    ):
-        return 0
-    logger.error("SoAI restart recovery failed.")
-    return 1
-
-
 def handle_restart(
     base_dir: str,
     logger: logging.Logger,
@@ -225,6 +221,12 @@ def handle_restart(
         logger,
         expected_edition=expected_edition,
     )
+    original_key_requirement = read_verified_openai_api_key_requirement(
+        resolve_pid_file_path(base_dir, logger),
+        base_dir=base_dir,
+        expected_edition=expected_edition,
+        process=process,
+    )
     if is_windows():
         request_path = write_windows_lifecycle_request(base_dir, process, "restart", logger)
         if request_path is None:
@@ -234,28 +236,34 @@ def handle_restart(
             pid,
             request_path,
         )
-        return _complete_restart_wait(
-            base_dir,
-            logger,
-            process=process,
-            initial_runtime_id=initial_runtime_id,
-            restart_cli_module=restart_cli_module,
-            expected_edition=expected_edition,
+    else:
+        if not _send_signal(process, signal.SIGUSR1, logger):
+            return 1
+        logger.info(
+            "Restart signal sent to SoAI instance (PID %s). Waiting for restart to complete...",
+            pid,
         )
-    if not _send_signal(process, signal.SIGUSR1, logger):
-        return 1
-    logger.info(
-        "Restart signal sent to SoAI instance (PID %s). Waiting for restart to complete...",
-        pid,
-    )
-    return _complete_restart_wait(
+    if wait_for_restart(
         base_dir,
         logger,
-        process=process,
+        pid=pid,
+        timeout_seconds=RESTART_TOTAL_TIMEOUT_SECONDS,
         initial_runtime_id=initial_runtime_id,
+        expected_edition=expected_edition,
+    ):
+        logger.info("SoAI restart confirmed.")
+        return 0
+    if _recover_timed_out_restart(
+        base_dir,
+        process,
+        logger,
         restart_cli_module=restart_cli_module,
         expected_edition=expected_edition,
-    )
+        original_key_requirement=original_key_requirement,
+    ):
+        return 0
+    logger.error("SoAI restart recovery failed.")
+    return 1
 
 
 def handle_stop(

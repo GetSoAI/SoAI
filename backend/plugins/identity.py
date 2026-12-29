@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from core.errors.exceptions import ValidationError
+from core.media.built_in_media_catalog import require_unreserved_plugin_name
 from core.plugins.file_suffixes import PLUGIN_FILE_SUFFIX
 from core.plugins.portable_identifiers import require_portable_plugin_identifier
 from core.types.json import JSONValue
@@ -50,6 +51,7 @@ def require_plugin_file_stem(filename: str, *, invalid_message: str) -> str:
     if normalized_name != raw_name:
         raise ValidationError(invalid_message)
     require_plugin_identifier(normalized_name, invalid_message=invalid_message)
+    require_unreserved_plugin_name(normalized_name, field_name="Plugin name")
     if normalized_name.startswith("_"):
         raise ValidationError(
             "Invalid plugin filename. Plugin names cannot start with an underscore.",

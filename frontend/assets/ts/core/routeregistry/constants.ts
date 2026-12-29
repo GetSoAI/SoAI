@@ -3,10 +3,11 @@
 
 import { i18n } from '@core/i18n/index.ts';
 import { HEADER_ACTION_IDS } from '@core/headeractions/constants.ts';
-import { CAPS, HARDWARE, LOGS_CORE, METRICS, MODELS, PLUGINS, PROMPTS, STATUS } from '@core/realtime/streammanager/resources/ids.ts';
+import { CAPS, HARDWARE, METRICS, MODELS, PLUGINS, PROMPTS, STATUS } from '@core/realtime/streammanager/resources/ids.ts';
 import type { RawRouteDefinition } from '@core/routeregistry/contracts.ts';
 import { resolveRouteSearchMetadata } from '@core/routeregistry/searchMetadata.ts';
-import { INITIAL_MODAL_QUERY_KEYS, AUTOMATION_RECONSTRUCTION_QUERY_KEYS, PLUGINS_INITIAL_MODAL_QUERY_KEYS, MODELS_INITIAL_ACTION_QUERY_KEYS, READ_ROUTE_RECONSTRUCTION, CLEAN_READ_ROUTE_RECONSTRUCTION } from '@core/routeregistry/reconstruction.ts';
+import { STUDIO_READ_ACTIONS } from '@core/studio/access.ts';
+import { CHAT_INITIAL_QUERY_KEYS, INITIAL_MODAL_QUERY_KEYS, STUDIO_DEEP_LINK_QUERY_KEYS, AUTOMATION_RECONSTRUCTION_QUERY_KEYS, PLUGINS_INITIAL_MODAL_QUERY_KEYS, MODELS_INITIAL_ACTION_QUERY_KEYS, READ_ROUTE_RECONSTRUCTION, CLEAN_READ_ROUTE_RECONSTRUCTION } from '@core/routeregistry/reconstruction.ts';
 
 const MOVABLE_LAYOUT_HEADER_ACTION_HANDOFF: readonly string[] = [HEADER_ACTION_IDS.edit];
 
@@ -26,7 +27,7 @@ const ROUTE_DEFINITIONS_RAW: RawRouteDefinition[] = [
     },
     {
         id: 'chat',
-        reconstruction: { discardQuery: INITIAL_MODAL_QUERY_KEYS },
+        reconstruction: { discardQuery: CHAT_INITIAL_QUERY_KEYS },
         path: 'chat',
         component: 'chat',
         getTitle: () => i18n.t('pages.chat.title'),
@@ -44,6 +45,40 @@ const ROUTE_DEFINITIONS_RAW: RawRouteDefinition[] = [
         auth: true,
         data: { streams: [MODELS] },
         sidebar: { include: false, parent: 'chat' }
+    },
+    {
+        id: 'chatPeople',
+        reconstruction: { discardQuery: INITIAL_MODAL_QUERY_KEYS },
+        path: 'chat/people/:threadId',
+        component: 'chat',
+        getTitle: () => i18n.t('pages.chat.title'),
+        auth: true,
+        data: { streams: [MODELS] },
+        sidebar: { include: false, parent: 'chat' }
+    },
+    {
+        id: 'studio',
+        reconstruction: { discardQuery: STUDIO_DEEP_LINK_QUERY_KEYS },
+        path: 'studio',
+        component: 'studio',
+        getTitle: () => i18n.t('studio.title'),
+        auth: true,
+        actions: [...STUDIO_READ_ACTIONS],
+        data: { streams: [MODELS] },
+        search: resolveRouteSearchMetadata('studio'),
+        sidebar: { include: true, getLabel: () => i18n.t('nav.studio'), icon: 'studio', section: null, order: 22 }
+    },
+    {
+        id: 'translate',
+        reconstruction: READ_ROUTE_RECONSTRUCTION,
+        path: 'translate',
+        component: 'translate',
+        getTitle: () => i18n.t('nav.translate'),
+        auth: true,
+        actions: ['AUTH_COOKIE', 'OPENAI_API', 'MODEL_READ', 'TASK_MANAGEMENT'],
+        data: { streams: [MODELS] },
+        search: resolveRouteSearchMetadata('translate'),
+        sidebar: { include: true, getLabel: () => i18n.t('nav.translate'), icon: 'translate', section: null, order: 23 }
     },
     {
         id: 'automation',
@@ -168,7 +203,7 @@ const ROUTE_DEFINITIONS_RAW: RawRouteDefinition[] = [
         getTitle: () => i18n.t('pages.logs.title'),
         auth: true,
         actions: ['LOG_ACCESS'],
-        data: { streams: [LOGS_CORE] },
+        data: { streams: [] },
         sidebar: {
             include: true,
             getLabel: () => i18n.t('pages.logs.title'),
@@ -206,15 +241,15 @@ const ROUTE_DEFINITIONS_RAW: RawRouteDefinition[] = [
         actions: ['SOFTWARE_UPDATE'],
         data: { streams: [] },
         search: resolveRouteSearchMetadata('updates'),
-        sidebar: { include: false, parent: null }
+        sidebar: { include: true, getLabel: () => i18n.t('pages.updates.title'), icon: 'updates', section: 'system', order: 118, parent: null }
     },
     {
         id: 'about',
+        reconstruction: CLEAN_READ_ROUTE_RECONSTRUCTION,
         path: 'about',
         component: 'about',
         getTitle: () => i18n.t('pages.about.title'),
         auth: true,
-        layout: { exclusive: true },
         actions: ['SYSTEM_STATUS_READ', 'HARDWARE_READ'],
         data: { streams: [] },
         search: resolveRouteSearchMetadata('about'),
@@ -228,7 +263,7 @@ const ROUTE_DEFINITIONS_RAW: RawRouteDefinition[] = [
         getTitle: () => i18n.t('pages.search.title'),
         auth: true,
         data: { streams: [] },
-        sidebar: { include: false, parent: null }
+        sidebar: { include: true, getLabel: () => i18n.t('pages.search.title'), icon: 'search', section: null, order: 26, parent: null }
     },
     {
         id: 'forbidden',

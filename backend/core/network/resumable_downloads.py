@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 import httpx2
 
 from core.errors.exceptions import ValidationError
-from core.network.errors import HTTPDownloadSizeLimitError
+from core.network.errors import DownloadChecksumError, HTTPDownloadSizeLimitError
 from core.network.http_download_metadata import (
     HTTPDownloadResponseMetadata,
     read_http_download_response_metadata,
@@ -105,6 +105,11 @@ class DownloadStreamState:
             raise ValidationError(
                 "Trusted continuation requires the inspected retained digest state."
             )
+        if self.expected_sha256 is not None and length == self.expected_size:
+            if sha256 != self.expected_sha256:
+                length = 0
+                sha256 = None
+                self._digest = hashlib.sha256()
         self.position = length
         self.resumed_bytes = length
         self._prefix_sha256 = sha256
@@ -286,7 +291,7 @@ class DownloadStreamState:
         ):
             raise httpx2.RemoteProtocolError("Artifact response ended before the declared size.")
         if self.expected_sha256 is not None and self._digest.hexdigest() != self.expected_sha256:
-            raise ValidationError("Artifact does not match its trusted SHA-256 checksum.")
+            raise DownloadChecksumError("Artifact does not match its trusted SHA-256 checksum.")
 
     def _restart_persisted_prefix(self) -> None:
         self.position = 0

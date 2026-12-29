@@ -1,7 +1,10 @@
 /* SoAI - Chat page conversation list action handlers [frontend/assets/ts/pages/chat/controllers/actionhandlers/core/conversationListActionHandlers.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { peopleThreadId } from '@core/chat/conversationIdentifier.ts';
+import { beginLoadingButtonWithClear } from '@core/ui/loadingbuttons/service.ts';
 import { isElementNode } from '@core/typeGuards.ts';
+import { shouldToggleSelectionForClick } from '@core/selection/clickGesture.ts';
 import { CHAT_ACTIONS } from '@features/chat/public.ts';
 import { createStoppedPropagationActionHandler, requireCurrentConversationId, runConversationControllerAction, runConversationControllerUiTask, withStoppedPropagation } from '@pages/chat/controllers/actionhandlers/core/effects.ts';
 import type { ChatActionHandler, ChatConversationActionPort, ChatConversationActionsControllerContract, ChatExecutionActionPort, ChatPresentationActionPort, ChatToolbarActionPort } from '@pages/chat/controllers/actionhandlers/core/contracts.ts';
@@ -13,10 +16,10 @@ interface ChatConversationListActionsHost {
     toolbar: ChatToolbarActionPort;
 }
 
-type ChatConversationListActionId = typeof CHAT_ACTIONS.DELETE_CONVERSATION | typeof CHAT_ACTIONS.EXPORT_CONVERSATION_ITEM | typeof CHAT_ACTIONS.OPEN_CONVERSATION_COLOR_PICKER | typeof CHAT_ACTIONS.TOGGLE_CURRENT_CONVERSATION_FAVORITE | typeof CHAT_ACTIONS.SWITCH_CONVERSATION | typeof CHAT_ACTIONS.CONVERSATION_TITLE_SAVE | typeof CHAT_ACTIONS.CONVERSATION_TITLE_CANCEL | typeof CHAT_ACTIONS.CONVERSATION_LIST_TITLE_SAVE | typeof CHAT_ACTIONS.CONVERSATION_LIST_TITLE_CANCEL | typeof CHAT_ACTIONS.START_CONVERSATION_RENAME | typeof CHAT_ACTIONS.START_CONVERSATION_TITLE_EDIT;
+type ChatConversationListActionId = typeof CHAT_ACTIONS.SELECT_CONVERSATION_ITEM | typeof CHAT_ACTIONS.CLONE_CONVERSATION_ITEM | typeof CHAT_ACTIONS.DELETE_CONVERSATION | typeof CHAT_ACTIONS.EXPORT_CONVERSATION_ITEM | typeof CHAT_ACTIONS.OPEN_CONVERSATION_COLOR_PICKER | typeof CHAT_ACTIONS.TOGGLE_CURRENT_CONVERSATION_FAVORITE | typeof CHAT_ACTIONS.SWITCH_CONVERSATION | typeof CHAT_ACTIONS.CONVERSATION_TITLE_SAVE | typeof CHAT_ACTIONS.CONVERSATION_TITLE_CANCEL | typeof CHAT_ACTIONS.CONVERSATION_LIST_TITLE_SAVE | typeof CHAT_ACTIONS.CONVERSATION_LIST_TITLE_CANCEL | typeof CHAT_ACTIONS.START_CONVERSATION_RENAME | typeof CHAT_ACTIONS.START_CONVERSATION_TITLE_EDIT;
 
 const requireConversationItemId = (host: ChatConversationListActionsHost, actionElement: HTMLElement): string => {
-    return host.conversation.requireId(actionElement, '.conversation-item');
+    return actionElement.closest<HTMLElement>('.conversation-item')?.dataset['peopleKey'] ?? host.conversation.requireId(actionElement, '.conversation-item');
 };
 
 const createStoppedPropagationConversationItemActionHandler = (host: ChatConversationListActionsHost, action: (actionElement: HTMLElement, conversationId: string) => void): ChatActionHandler => {
@@ -34,7 +37,7 @@ const shouldSkipConversationSwitch = (event: Event): boolean => {
     if (target.closest('.conversation-item-actions')) {
         return true;
     }
-    if (target.closest('.chat-conversation-color-picker')) {
+    if (target.closest('.chat-conversation-color-picker, [data-conversation-actions]')) {
         return true;
     }
     return Boolean(target.closest('.conversation-item-title-editor'));
@@ -63,7 +66,23 @@ const resolveTitleUiTaskHandlers = (host: ChatConversationListActionsHost): Reco
 const createChatConversationListActionHandlers = (host: ChatConversationListActionsHost): Record<ChatConversationListActionId, ChatActionHandler> => {
     const titleUiTaskHandlers = resolveTitleUiTaskHandlers(host);
     return {
+        [CHAT_ACTIONS.SELECT_CONVERSATION_ITEM]: createStoppedPropagationConversationItemActionHandler(host, (_actionElement, conversationId) => {
+            host.presentation.hideColorPicker();
+            host.toolbar.selectConversation(conversationId);
+        }),
+        [CHAT_ACTIONS.CLONE_CONVERSATION_ITEM]: createStoppedPropagationConversationItemActionHandler(host, (actionElement, conversationId) => {
+            host.execution.run(`chat:cloneConversation:${conversationId}`, async () => {
+                const clearLoading = actionElement instanceof HTMLButtonElement ? beginLoadingButtonWithClear(actionElement) : null;
+                try {
+                    await host.toolbar.cloneConversation(conversationId);
+                    if (host.presentation.activeColorPickerConversationId() === conversationId) host.presentation.hideColorPicker();
+                } finally {
+                    clearLoading?.();
+                }
+            });
+        }),
         [CHAT_ACTIONS.DELETE_CONVERSATION]: createStoppedPropagationConversationItemActionHandler(host, (_actionElement: HTMLElement, conversationId: string) => {
+            host.presentation.hideColorPicker();
             runConversationControllerAction(host, (controller) => controller.deleteConversationById(conversationId));
         }),
         [CHAT_ACTIONS.EXPORT_CONVERSATION_ITEM]: createStoppedPropagationConversationItemActionHandler(host, (_actionElement: HTMLElement, conversationId: string) => {
@@ -90,7 +109,8 @@ const createChatConversationListActionHandlers = (host: ChatConversationListActi
             }
             const conversationId = requireConversationItemId(host, actionElement);
             if (host.toolbar.selectionActive()) {
-                host.toolbar.toggleSelection(conversationId);
+                if (conversationId.startsWith('people:') && !peopleThreadId(conversationId)) return;
+                if (shouldToggleSelectionForClick(event, host.toolbar.isConversationSelected(conversationId))) host.toolbar.toggleSelection(conversationId);
                 return;
             }
             runConversationControllerAction(host, (controller) => {

@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import copy
 import threading
-from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
@@ -23,6 +22,7 @@ from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.hardware.gpu_inventory_errors import gpu_inventory_query_failure
 from core.logging.rate_limited_logger import RateLimitedLogger
 from core.logging.trace import get_logger
+from core.runtime.platform import get_runtime_platform
 from core.timing.epoch import epoch_ms
 from core.timing.retry_backoff import compute_exponential_backoff_seconds
 from core.validation.strict_numbers import (
@@ -30,14 +30,16 @@ from core.validation.strict_numbers import (
     require_non_negative_int_strict,
 )
 from core.validation.strings import require_canonical_trimmed_json_text
+from hardware.gpu_inventory.darwin_inventory import DARWIN_GPU_INVENTORY_TIMEOUT_SECONDS
 from hardware.gpu_inventory.physical_observations import require_gpu_discovery_available
 from hardware.internal_protocols import GPUInfoObservation, GPUProbeExecutorFactoryProtocol
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
+    from hardware.gpu_inventory.windows_gpu_performance import WindowsGpuPerformance
     from hardware.vendors.amd.adl_session import AdlRuntime
 
-__all__ = ("GPUInfoObservation", "GPUInfoCacheServiceDependencies")
+__all__ = ("GPUInfoObservation", "GPUInfoCacheServiceDependencies", "gpu_probe_timeout_seconds")
 
 LOGGER_NAME = "SoAI.hardware.gpu_observation"
 OPERATION_GPU_INVENTORY_ACQUISITION = "hardware.gpu_inventory.acquisition"
@@ -54,12 +56,16 @@ class GPUAcquisitionRetryState:
     diagnostics: RateLimitedLogger = field(default_factory=lambda: RateLimitedLogger(60))
 
 
+def gpu_probe_timeout_seconds() -> float:
+    return DARWIN_GPU_INVENTORY_TIMEOUT_SECONDS if get_runtime_platform().is_macos else 15.0
+
+
 @dataclass(frozen=True, slots=True)
 class GPUInfoCacheServiceDependencies:
     probe_executor_factory: GPUProbeExecutorFactoryProtocol
     cache_ttl_seconds: float = 1.0
-    probe_timeout_seconds: float = 15.0
-    windows_gpu_enricher: Callable[[list[JSONDict]], None] | None = None
+    probe_timeout_seconds: float = field(default_factory=gpu_probe_timeout_seconds)
+    windows_gpu_performance: WindowsGpuPerformance | None = None
     adl_monitoring_runtime: AdlRuntime | None = None
 
     def __post_init__(self) -> None:
@@ -80,6 +86,7 @@ class GPUInfoCacheServiceDependencies:
 
 @dataclass(slots=True)
 class GPUInfoCacheState:
+    evidence_validity_seconds: float
     acquisition_retries: dict[bool, GPUAcquisitionRetryState] = field(
         default_factory=dict[bool, GPUAcquisitionRetryState]
     )
@@ -96,6 +103,7 @@ class GPUInfoCacheState:
     )
     admissions_pending: int = 0
     stopping: bool = False
+    shutdown_complete: bool = False
     revision: int = 0
     last_invalidation: JSONDict | None = None
     last_caller_deadline: float | None = None
@@ -106,13 +114,14 @@ class GPUInfoCacheState:
         entry = self.cache_entries.get(cache_key)
         if entry is None:
             return None
-        remaining = cache_ttl - (now - entry[0])
-        if remaining < 0:
+        age = now - entry[0]
+        if age > cache_ttl:
             return None
+        evidence_remaining = max(cache_ttl, self.evidence_validity_seconds) - age
         return replace(
             copy.deepcopy(entry[1]),
             inventory_revision=self.revision,
-            valid_until_ms=epoch_ms() + int(remaining * 1000),
+            valid_until_ms=epoch_ms() + int(evidence_remaining * 1000),
         )
 
     def recovery_observation(self, cache_key: bool, now: float) -> GPUInfoObservation | None:
@@ -238,18 +247,6 @@ class GPUInfoCacheState:
     def retained_observations(self) -> tuple[GPUInfoObservation, ...]:
         entries = sorted(self.cache_entries.values(), key=lambda entry: entry[0], reverse=True)
         return tuple(copy.deepcopy(entry[1]) for entry in entries)
-
-    def valid_payload_with_gpus(self, now: float, cache_ttl: float) -> JSONDict | None:
-        for cache_key, (cached_time, observation) in self.cache_entries.items():
-            rows = observation.payload.get("gpus")
-            if (
-                cache_key not in self.refresh_required
-                and now - cached_time <= cache_ttl
-                and isinstance(rows, list)
-                and any(isinstance(entry, dict) for entry in rows)
-            ):
-                return copy.deepcopy(observation.payload)
-        return None
 
     def invalidate(self, *, owner: str, reason: str) -> JSONDict:
         require_canonical_trimmed_json_text(

@@ -13,6 +13,7 @@ from core.errors.exception_logging import log_handled_exception
 from core.errors.exceptions import ValidationError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
+from core.media.built_in_speech_catalog import BUILT_IN_SPEECH_RUNTIME, built_in_speech_capabilities
 from core.models.protocols_database import DatabaseModelsProtocol
 from core.plugins.name_validation import require_plugin_name
 from core.plugins.protocols_database import DatabasePluginsProtocol
@@ -110,12 +111,15 @@ class ModelRegistry:
         provider_id: str,
         status: str,
         error: str | None = None,
+        expected_configuration_fingerprint: str | None = None,
     ) -> None:
         if not provider_id:
             raise ValidationError("provider_id is required.")
         if not status:
             raise ValidationError("status is required.")
-        await self._deps.database_plugins.update_provider_status(provider_id, status, error)
+        await self._deps.database_plugins.update_provider_status(
+            provider_id, status, error, expected_configuration_fingerprint
+        )
 
     async def upsert_plugin_managed_provider(
         self,
@@ -140,6 +144,12 @@ class ModelRegistry:
         return provider
 
     async def get_plugin_info(self, plugin_name: str) -> JSONDict | None:
+        if plugin_name == BUILT_IN_SPEECH_RUNTIME:
+            return {
+                "persistent": True,
+                "modalities": ["audio"],
+                "openai_capabilities": built_in_speech_capabilities(),
+            }
         logger = get_logger(LOGGER_NAME)
         if not plugin_name:
             return None

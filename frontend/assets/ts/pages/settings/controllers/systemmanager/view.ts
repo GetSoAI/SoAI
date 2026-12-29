@@ -124,7 +124,7 @@ const resolveActionButtonLabel = (actionConfig: SystemActionConfig, resetLabel: 
 const renderSystemActionButton = (action: SystemActionConfig, resetLabel: string): string => {
     const disabledAttributes = renderControlDisabledAttributes(!action.enabled);
     const buttonLabel = resolveActionButtonLabel(action, resetLabel);
-    return `<button type="button" id="${action.id}" data-action="${action.actionId}" class="ui-button ui-button--sm ui-variant-danger" ${disabledAttributes} ${renderLabelAttributes(action.title)}>${buttonLabel}</button>`;
+    return `<button type="button" id="${action.id}" data-action="${action.actionId}" class="ui-button ui-variant-danger" ${disabledAttributes} ${renderLabelAttributes(action.title)}>${buttonLabel}</button>`;
 };
 
 const renderSystemManagerSection = (canRunSystemAction: (action: SystemActionConfig['actionId']) => boolean): string => {

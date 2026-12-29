@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from core.openai.token_accounting import build_prompt_occupancy_snapshot
 from core.system_api.websocket_payloads import build_websocket_event_payload
@@ -67,6 +67,7 @@ def _token_count_result_payload(
     context_window_tokens: int,
     source: str,
     context_window_unverified: bool,
+    compaction_warning: Literal["context_budget_unavailable"] | None,
 ) -> JSONDict:
     return build_websocket_event_payload(
         WebSocketEventTypes.CHAT_TOKEN_COUNT_RESULT,
@@ -79,6 +80,7 @@ def _token_count_result_payload(
                 source=source,
                 context_window_unverified=context_window_unverified,
             ),
+            "compaction_warning": compaction_warning,
         },
     )
 
@@ -93,6 +95,7 @@ def enqueue_token_count_result(
     context_window_tokens: int,
     source: str,
     context_window_unverified: bool,
+    compaction_warning: Literal["context_budget_unavailable"] | None = None,
 ) -> None:
     payload = _token_count_result_payload(
         conv_id=conv_id,
@@ -101,6 +104,7 @@ def enqueue_token_count_result(
         context_window_tokens=context_window_tokens,
         source=source,
         context_window_unverified=context_window_unverified,
+        compaction_warning=compaction_warning,
     )
     enqueue_event_or_warn(
         enqueue_warning_tracker,
@@ -115,6 +119,7 @@ def enqueue_token_count_profile_result(
     occupancy: PromptOccupancy,
     runtime_profile: OpenAIModelRuntimeProfile,
     source: str,
+    compaction_warning: Literal["context_budget_unavailable"] | None = None,
 ) -> None:
     enqueue_token_count_result(
         connection=delivery.connection,
@@ -125,6 +130,7 @@ def enqueue_token_count_profile_result(
         context_window_tokens=runtime_profile.context_window_tokens,
         source=source,
         context_window_unverified=runtime_profile.context_window_unverified,
+        compaction_warning=compaction_warning,
     )
 
 

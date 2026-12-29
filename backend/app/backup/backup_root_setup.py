@@ -14,6 +14,7 @@ __all__ = ("prepare_backup_root",)
 async def prepare_backup_root(
     backups_path: str,
     *,
+    project_root: str,
     is_windows: bool,
     log: LoggerProtocol,
 ) -> None:
@@ -23,4 +24,4 @@ async def prepare_backup_root(
         is_windows=is_windows,
         force_walk=True,
     )
-    await startup_housekeeping_backups_root(backups_path, log=log)
+    await startup_housekeeping_backups_root(backups_path, project_root=project_root, log=log)

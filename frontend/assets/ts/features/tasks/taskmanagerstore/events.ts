@@ -29,9 +29,9 @@ const derivePluginFromMeta = (meta: OperationMeta = {}, type: string | undefined
         return deriveTaskOperationPluginNameFromUniversalId(meta);
     } else if (type === 'plugin-download') {
         return toTrimmedStringOrNull(meta.pluginName) || toTrimmedStringOrNull(meta.url);
-    } else if (type === 'chat-request') {
+    } else if (type === 'chat-request' || type === 'conversation-pdf-export') {
         return i18n.t('taskManager.sources.chat');
-    } else if (type === 'embedding' || type === 'image-generation' || type === 'text-to-speech' || type === 'audio-transcription' || type === 'audio-translation' || type === 'image-edit' || type === 'image-variation') {
+    } else if (type === 'text-translation' || type === 'embedding' || type === 'image-generation' || type === 'text-to-speech' || type === 'audio-transcription' || type === 'audio-translation' || type === 'image-edit' || type === 'image-variation') {
         return i18n.t('taskManager.sources.inference');
     } else if (type === 'mcp-operation') {
         return i18n.t('taskManager.sources.mcp');
@@ -45,7 +45,7 @@ const derivePluginFromMeta = (meta: OperationMeta = {}, type: string | undefined
         return i18n.t('hardware.modals.soaibenchRun.title');
     } else if (type === 'software-update' || type === 'background-job') {
         return i18n.t('taskManager.sources.system');
-    } else if (type === 'backend-update-all' || type === 'force-cleanup') {
+    } else if (type === 'backend-update-all' || type === 'force-cleanup' || type === 'model-discovery') {
         return i18n.t('taskManager.sources.system');
     } else if (type?.startsWith('os-')) {
         return i18n.t('taskManager.sources.os');

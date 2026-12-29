@@ -73,6 +73,9 @@ def ensure_tesseract_runtime_installed(repo_root_path: str) -> tuple[str, str]:
                 directory,
                 manifest["archive_sha256"],
             ),
+            validate_retained_directory=lambda directory: _require_windows_install_directory(
+                directory, manifest["archive_sha256"]
+            ),
         )
         try:
             executable, data_directory = _resolve_windows_installed_candidate(repo_root_path)
@@ -174,6 +177,9 @@ def _install_windows_runtime(repo_root_path: str) -> tuple[str, str]:
             lambda directory: _require_windows_install_directory(
                 directory,
                 expected_sha256,
+            ),
+            validate_retained_directory=lambda directory: _require_windows_install_directory(
+                directory, expected_sha256
             ),
         )
     finally:

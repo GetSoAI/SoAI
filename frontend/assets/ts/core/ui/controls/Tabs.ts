@@ -5,7 +5,7 @@ import { BaseComponent } from '@core/BaseComponent.ts';
 import { dom } from '@core/dom/dom.ts';
 import { syncTextContent } from '@core/dom/patching.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
-import { clearNotifyBadges, resolveActiveTabAfterRemoval, setRightButtonVisibility, setTabDisabled, updateTabBadge, updateTabNotifyBadge } from '@core/ui/controls/tabs/actions.ts';
+import { clearNotifyBadges, setTabDisabled, updateTabBadge, updateTabNotifyBadge } from '@core/ui/controls/tabs/actions.ts';
 import { renderRightButtons, resolveTabsNav, scrollTabIntoView, updateActiveTabState } from '@core/ui/controls/tabs/effects.ts';
 import { findRightButtonConfig, normalizeTabsOptions } from '@core/ui/controls/tabs/service.ts';
 import type { RightButtonConfig, TabConfig, TabsOptions } from '@core/ui/controls/tabs/types.ts';
@@ -88,7 +88,7 @@ class TabsComponent extends BaseComponent<TabsOptions> {
         this.updateActiveTab();
         this.updateRightButtons();
         if (this.activeTab) {
-            this.scrollTabIntoView(this.activeTab);
+            this.scrollTabIntoView(this.activeTab, 'instant');
         }
     }
 
@@ -130,7 +130,7 @@ class TabsComponent extends BaseComponent<TabsOptions> {
 
         this.updateActiveTab();
         this.updateRightButtons();
-        this.scrollTabIntoView(tabId);
+        this.scrollTabIntoView(tabId, 'smooth');
 
         this.emit('tabChange', { activeTab: this.activeTab, previousTab });
         this.onTabChange?.(this.activeTab, previousTab);
@@ -155,23 +155,12 @@ class TabsComponent extends BaseComponent<TabsOptions> {
         buttonConfig?.action?.();
     }
 
-    scrollTabIntoView(tabId: string): void {
-        scrollTabIntoView(this.nav, tabId, (selector) => this.getUI(selector));
+    scrollTabIntoView(tabId: string, behavior: ScrollBehavior): void {
+        scrollTabIntoView(this.nav, tabId, (selector) => this.getUI(selector), behavior);
     }
 
     getActiveTab(): string | null {
         return this.activeTab;
-    }
-
-    addTab(tab: TabConfig): void {
-        this.tabs.push(tab);
-        this.render();
-    }
-
-    removeTab(tabId: string): void {
-        this.tabs = this.tabs.filter((tab) => tab.id !== tabId);
-        this.activeTab = resolveActiveTabAfterRemoval(this.tabs, this.activeTab, tabId);
-        this.render();
     }
 
     setRightButtons(tabId: string, buttons: RightButtonConfig[]): void {
@@ -221,14 +210,6 @@ class TabsComponent extends BaseComponent<TabsOptions> {
 
     disableTab(tabId: string, disabledLabel: string): void {
         this.setTabDisabledState(tabId, disabledLabel);
-    }
-
-    showRightButton(buttonId: string): void {
-        setRightButtonVisibility((selector) => this.getUI(selector), buttonId, true);
-    }
-
-    hideRightButton(buttonId: string): void {
-        setRightButtonVisibility((selector) => this.getUI(selector), buttonId, false);
     }
 }
 

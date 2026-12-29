@@ -4,7 +4,7 @@
 import { ConnectionStatus } from '@core/connectionstatus/service.ts';
 import { resolveOptionalKernelService, resolveKernelService } from '@core/runtime/runtimeContext.ts';
 
-export type { ConnectionEvent, RestartInfo, SystemInfo, StatusSnapshot, StatusSubscriber, RestartSubscriber } from '@core/connectionstatus/types.ts';
+export type { ConnectionEvent, SystemInfo, StatusSnapshot } from '@core/connectionstatus/types.ts';
 
 const CONNECTION_STATUS_SERVICE_ID = 'core.connectionStatus';
 

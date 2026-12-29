@@ -13,6 +13,8 @@ from core.errors.exceptions import NotFoundError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.files.temp_files import create_secure_temp_file_descriptor
 from core.filesystem.atomic_write_primitives import fsync_directory
+from core.filesystem.descriptor_io import write_all_descriptor_bytes
+from core.filesystem.exclusive_rename import rename_file_without_replacement
 from core.logging.trace import get_logger
 from features.file_explorer.secure_ops.fd_ops import open_directory_fd
 from features.file_explorer.secure_ops.secure_file_ops_mutations import (
@@ -26,6 +28,7 @@ from features.file_explorer.secure_ops.secure_file_ops_mutations import (
 from features.file_explorer.secure_ops.secure_read_ops import (
     read_bytes_sample,
     read_text_file,
+    require_source_identity,
 )
 from features.file_explorer.secure_ops.secure_text_writes import (
     write_text_no_symlink_atomic,
@@ -35,6 +38,7 @@ from features.file_explorer.secure_ops.temp_dir_policy import (
 )
 
 if TYPE_CHECKING:
+    from core.files.file_identity import FileIdentity
     from core.hardware.protocols_storage import DiskSpaceReservationLeaseProtocol
 
 __all__ = ("SecureFileOps",)
@@ -123,10 +127,18 @@ class SecureFileOps:
         content: str,
         *,
         temp_dir: str,
+        expected_identity: FileIdentity | None = None,
+        overwrite: bool = True,
         root_path: str,
     ) -> None:
         if os.name != "nt" and not self._allow_symlinks:
-            write_text_no_symlink_atomic(root_path, real_path, content)
+            write_text_no_symlink_atomic(
+                root_path,
+                real_path,
+                content,
+                expected_identity=expected_identity,
+                overwrite=overwrite,
+            )
             return
         logger = get_logger(LOGGER_NAME)
         parent_dir = os.path.dirname(real_path)
@@ -147,62 +159,30 @@ class SecureFileOps:
                     target_temp_dir = temp_dir
             except OSError:
                 target_temp_dir = parent_dir
-        fd = -1
         temp_path = ""
         try:
             fd, temp_path = create_secure_temp_file_descriptor(
                 directory=target_temp_dir,
                 prefix=".soai_fe_.",
             )
-            if existing_mode is not None:
-                os.chmod(temp_path, existing_mode)
-            offset = 0
-            while offset < len(encoded):
-                written = os.write(fd, encoded[offset:])
-                if written <= 0:
-                    raise OSError("Failed to write file content.")
-                offset += written
-            os.fsync(fd)
-        except RECOVERABLE_EXCEPTIONS as exception:
-            if fd >= 0:
-                try:
-                    os.close(fd)
-                except OSError as close_exception:
-                    logger.debug(
-                        "Non-critical: failed to close temp file descriptor during error cleanup: %s",
-                        str(close_exception),
-                    )
-                fd = -1
-            self._cleanup_temp_file(temp_path)
-            coerced = coerce_to_soai_error(
-                exception,
-                operation="file_explorer.write_text_atomic",
-            )
-            log_exception(
-                logger,
-                coerced,
-                message="Failed to write temporary file",
-                operation=OPERATION,
-            )
-            raise coerced from exception
-        finally:
-            if fd >= 0:
-                try:
-                    os.close(fd)
-                except OSError as close_exception:
-                    logger.debug(
-                        "Non-critical: failed to close temp file descriptor: %s",
-                        str(close_exception),
-                    )
-        try:
-            os.replace(temp_path, real_path)
+            try:
+                if existing_mode is not None:
+                    os.chmod(temp_path, existing_mode)
+                write_all_descriptor_bytes(
+                    fd, encoded, error_message="Failed to write file content."
+                )
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            if expected_identity is not None:
+                require_source_identity(real_path, expected_identity)
+            if overwrite:
+                os.replace(temp_path, real_path)
+            else:
+                rename_file_without_replacement(temp_path, real_path)
             fsync_directory(parent_dir)
         except RECOVERABLE_EXCEPTIONS as exception:
-            self._cleanup_temp_file(temp_path)
-            coerced = coerce_to_soai_error(
-                exception,
-                operation="file_explorer.write_text_atomic",
-            )
+            coerced = coerce_to_soai_error(exception, operation=OPERATION)
             log_exception(
                 logger,
                 coerced,
@@ -210,31 +190,54 @@ class SecureFileOps:
                 operation=OPERATION,
             )
             raise coerced from exception
+        finally:
+            self._cleanup_temp_file(temp_path)
 
-    def create_directory(self, real_path: str) -> None:
-        create_directory(real_path)
+    def create_directory(self, real_path: str, *, root_path: str) -> None:
+        create_directory(real_path, root_path=root_path, allow_symlinks=self._allow_symlinks)
 
-    def remove_file(self, real_path: str) -> None:
-        remove_file(real_path, allow_symlinks=self._allow_symlinks)
+    def remove_file(self, real_path: str, *, root_path: str) -> None:
+        remove_file(real_path, root_path=root_path, allow_symlinks=self._allow_symlinks)
 
-    def remove_directory_recursive(self, real_path: str) -> None:
-        remove_directory_recursive(real_path)
+    def remove_directory_recursive(self, real_path: str, *, root_path: str) -> None:
+        remove_directory_recursive(
+            real_path, root_path=root_path, allow_symlinks=self._allow_symlinks
+        )
 
-    def move_entry(self, source_path: str, destination_path: str) -> None:
-        move_entry(source_path, destination_path)
+    def move_entry(
+        self,
+        source_path: str,
+        destination_path: str,
+        *,
+        root_path: str,
+        overwrite: bool = False,
+        expected_identity: FileIdentity | None = None,
+    ) -> None:
+        move_entry(
+            source_path,
+            destination_path,
+            root_path=root_path,
+            allow_symlinks=self._allow_symlinks,
+            overwrite=overwrite,
+            expected_identity=expected_identity,
+        )
 
     def copy_file(
         self,
         source_path: str,
         destination_path: str,
         *,
+        root_path: str,
         write_reservation: DiskSpaceReservationLeaseProtocol | None = None,
+        overwrite: bool = False,
     ) -> None:
         copy_file(
             source_path,
             destination_path,
+            root_path=root_path,
             allow_symlinks=self._allow_symlinks,
             write_reservation=write_reservation,
+            overwrite=overwrite,
         )
 
     def copy_directory(
@@ -242,11 +245,13 @@ class SecureFileOps:
         source_path: str,
         destination_path: str,
         *,
+        root_path: str,
         write_reservation: DiskSpaceReservationLeaseProtocol | None = None,
     ) -> None:
         copy_directory(
             source_path,
             destination_path,
+            root_path=root_path,
             allow_symlinks=self._allow_symlinks,
             write_reservation=write_reservation,
         )

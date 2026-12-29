@@ -73,7 +73,7 @@ const setupDeterministicLifecycleForChatPage = (page: DeterministicLifecycleSour
         shell: {
             ensureRootElement: (): HTMLElement => requireRoot(),
             dispatchDataAction: (action, actionElement, event) => page.controllerInitialization.dispatch(action, actionElement, event),
-            handleChatMessageHoverChange: (messageId, hovering) => page.conversationRuntime.requireMessages().handleDeleteUndoHoverChange(messageId, hovering),
+            handleChatMessageCountdownHold: (messageId, hold, active) => page.conversationRuntime.requireMessages().handleDeleteCountdownHold(messageId, hold, active),
             handleAgentKeyDown: (event) => page.composer.handleAgentKeyDown(event),
             hideConversationColorPicker: () => page.presentation.hideConversationColorPicker(),
             collapseSidebarIfNarrowViewport,
@@ -117,12 +117,6 @@ const setupDeterministicLifecycleForChatPage = (page: DeterministicLifecycleSour
                 const conversationId = normalizeConversationId(page.conversationState.currentConversationId);
                 return conversationId ? page.turnRuntime.requireStreaming().getCachedTurnAdmission(conversationId) : null;
             },
-            resolveSyncedCurrentTurnAdmission: async (): Promise<ChatTurnAdmissionSnapshot | null> => {
-                const conversationId = normalizeConversationId(page.conversationState.currentConversationId);
-                return conversationId ? await page.turnRuntime.requireStreaming().resolveSyncedTurnAdmission(conversationId, page.pageLifecycle.signal()) : null;
-            },
-            sendMessage: async (options) => page.messageSending.sendMessage(options),
-            queueConversationInputFromComposer: async (intent, options) => page.messageSending.queueConversationInputFromComposer(intent, options),
             getComposerAttachmentCount: () => page.composerSurface.optionalAttachments()?.getAttachments().length ?? 0,
             isCurrentConversationStreaming: () => {
                 const conversationId = page.conversationState.currentConversationId;
@@ -135,6 +129,7 @@ const setupDeterministicLifecycleForChatPage = (page: DeterministicLifecycleSour
             isCtrlEnterSendRequired: () => page.settings.parameters.ctrlEnterSendEnabled === true
         },
         messages: {
+            revealElementFromUserAction: (target) => page.composerSurface.requireUi().revealElementFromUserAction(target, { block: 'nearest' }),
             resolveMessageIdForTarget: (target) => {
                 const messageRoot = target.closest('.chat-message');
                 return messageRoot instanceof Element ? page.dom.getData(messageRoot, 'id') : null;

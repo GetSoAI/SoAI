@@ -85,6 +85,7 @@ async def rollback_after_publish_failure(
                 outcome.lock_path,
                 timeout=5,
                 on_timeout=_on_timeout,
+                preserve_lock_file=True,
             ):
                 await _restore_from_disk()
     except ConfigurationError as rollback_exception:

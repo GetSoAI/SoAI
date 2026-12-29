@@ -39,6 +39,7 @@ class ZipArchivePlan:
     directories: tuple[ZipArchiveDirectory, ...]
     required_bytes: int
     download_filename: str
+    compression_level: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,3 +47,4 @@ class ZipArchiveResult:
     archive_path: str
     download_filename: str
     identity: FileIdentity
+    directory_identity: tuple[int, int]

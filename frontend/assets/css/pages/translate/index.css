@@ -1,0 +1,179 @@
+/* SoAI - Translate workspace layout [frontend/assets/css/pages/translate/index.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer pages {
+    :where([data-section='translate'], [data-page-scope='translate']).translate-workspace {
+        --translate-pane-chrome-block-size: calc((var(--control-height) + var(--space-2) + var(--space-3) + var(--border-width-1)) * 2);
+        --translate-editor-block-size: calc(var(--space-12) * 4.8 + var(--translate-pane-chrome-block-size) * 0.2);
+        --translate-editor-top-gap: var(--space-15);
+        --translate-footer-block-size: var(--space-4);
+        --translate-source-background: var(--glass-surface-strong);
+        --translate-output-background: var(--glass-surface-darker);
+        --translate-pane-background: var(--glass-surface-interactive);
+    }
+
+    .theme-dark :where([data-section='translate'], [data-page-scope='translate']).translate-workspace {
+        --translate-source-background: color-mix(in srgb, var(--ui-button-bg) 92%, var(--surface-shadow-tint-soft));
+        --translate-output-background: color-mix(in srgb, var(--ui-button-bg) 84%, var(--surface-shadow-tint-soft));
+        --translate-pane-background: color-mix(in srgb, var(--glass-surface-darker) 72%, var(--surface-shadow-tint-soft));
+    }
+
+    :where([data-section='translate'], [data-page-scope='translate']) .translate-content {
+        flex: none;
+    }
+
+    :where([data-section='translate'], [data-page-scope='translate']) .translate-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--control-action-gap);
+        margin-block-end: var(--space-3);
+    }
+
+    :where([data-section='translate'], [data-page-scope='translate']) .translate-model-field {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+        inline-size: min(100%, var(--space-12) * 7);
+    }
+
+    :where([data-section='translate'], [data-page-scope='translate']) .translate-panes {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        align-items: stretch;
+        gap: var(--space-2);
+    }
+
+    :where([data-section='translate'], [data-page-scope='translate']) .translate-pane {
+        background-color: var(--translate-pane-background);
+        -webkit-backdrop-filter: var(--glass-blur-base);
+        backdrop-filter: var(--glass-blur-base);
+        display: grid;
+        grid-template-columns: minmax(0, max-content) minmax(max-content, 1fr) auto;
+        grid-template-rows: var(--control-height) calc(var(--translate-editor-block-size) + var(--translate-editor-top-gap)) var(--translate-footer-block-size);
+        align-content: start;
+        gap: var(--space-1) var(--control-action-gap);
+        padding: var(--space-3);
+        padding-block-end: var(--space-05);
+    }
+
+    :where([data-section='translate'], [data-page-scope='translate']) .translate-pane > [data-action='clear'] {
+        grid-area: 1 / 2;
+        justify-self: start;
+    }
+
+    :where([data-section='translate'], [data-page-scope='translate']) .translate-task-actions {
+        grid-area: 1 / 3;
+        display: grid;
+        justify-self: end;
+    }
+
+    :where([data-section='translate'], [data-page-scope='translate']) .translate-task-actions > button {
+        grid-area: 1 / 1;
+        justify-self: end;
+    }
+
+    :where([data-section='translate'], [data-page-scope='translate']) .translate-source-count {
+        grid-area: 3 / 1 / 4 / -1;
+        align-self: center;
+        justify-self: end;
+        color: var(--text-tertiary);
+        font-size: var(--font-size-compact-plus);
+        white-space: nowrap;
+    }
+
+    :where([data-section='translate'], [data-page-scope='translate']) .dropdown-select--flag > .dropdown-select__prefix-icon {
+        color: var(--accent-primary);
+    }
+
+    :where([data-section='translate'], [data-page-scope='translate']) .dropdown-select--flag:not(:has(> select > option[value='auto']:checked)) > .dropdown-select__prefix-icon {
+        display: none;
+    }
+
+    :where([data-section='translate'], [data-page-scope='translate']) .translate-pane > .dropdown-select--flag {
+        max-inline-size: 100%;
+        align-self: start;
+        justify-self: start;
+    }
+
+    :where([data-section='translate'], [data-page-scope='translate']) .translate-pane > [data-action='copy'] {
+        grid-area: 1 / 3;
+        align-self: start;
+        justify-self: end;
+    }
+
+    :where([data-section='translate'], [data-page-scope='translate']) .translate-panes > button {
+        align-self: center;
+        position: relative;
+        z-index: var(--z-above-sibling);
+        -webkit-backdrop-filter: var(--glass-blur-base);
+        backdrop-filter: var(--glass-blur-base);
+
+        :where(body:not(.glass-disabled, .transparency-disabled)) &:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
+            opacity: 1;
+
+            & > :is(.ui-icon, [data-button-text]) {
+                opacity: var(--ui-control-opacity);
+            }
+        }
+    }
+
+    :where([data-section='translate'], [data-page-scope='translate']) .translate-pane > :is(textarea, .translate-output-spinner) {
+        grid-area: 2 / 1 / 3 / -1;
+        margin-block-start: var(--translate-editor-top-gap);
+    }
+
+    :where([data-section='translate'], [data-page-scope='translate']) .translate-pane > textarea {
+        --text-field-bg: var(--translate-source-background);
+        --text-field-inset-shade: color-mix(in srgb, var(--surface-shadow-tint-soft) 4%, transparent);
+        --text-field-inset-highlight: color-mix(in srgb, var(--surface-highlight-tint-soft) 2%, transparent);
+        --text-field-inset-surface: linear-gradient(to bottom, var(--text-field-inset-shade), transparent 52%, var(--text-field-inset-highlight));
+
+        block-size: var(--translate-editor-block-size);
+        resize: none;
+        font-family: inherit;
+    }
+
+    :where([data-section='translate'], [data-page-scope='translate']) .translate-output-spinner {
+        --presence-opacity-from: 0;
+        --presence-scale-from: 1;
+        --presence-blur-from: 0;
+        --presence-translate-from: none;
+
+        place-self: center;
+        z-index: var(--z-above-sibling);
+        pointer-events: none;
+    }
+
+    :where([data-section='translate'], [data-page-scope='translate']) .translate-pane > .translate-output {
+        --text-field-bg: var(--translate-output-background);
+        --text-field-hover-overlay: transparent;
+        --text-field-border-hover: var(--text-field-border);
+        --text-field-transition: none;
+    }
+
+    :where([data-section='translate'], [data-page-scope='translate']) .translate-output:hover:not(:focus) {
+        --text-field-color: inherit;
+    }
+
+    @container ui-viewport (width >= 900px) {
+        :where([data-section='translate'], [data-page-scope='translate']) .translate-panes > button {
+            --control-button-min-width: var(--control-height);
+            padding-inline: 0;
+        }
+
+        :where([data-section='translate'], [data-page-scope='translate']) .translate-panes > button > [data-button-text] {
+            display: none;
+        }
+    }
+
+    @container ui-viewport (width < 900px) {
+        :where([data-section='translate'], [data-page-scope='translate']) .translate-panes {
+            grid-template-columns: minmax(0, 1fr);
+        }
+
+        :where([data-section='translate'], [data-page-scope='translate']) .translate-panes > button {
+            justify-self: center;
+        }
+    }
+}

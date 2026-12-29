@@ -6,22 +6,33 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import AsyncIterable, Awaitable, Callable
+from typing import TYPE_CHECKING
 
+from core.concurrency.cancellation_cleanup import wait_for_task_completion
 from core.concurrency.ephemeral_tasks import create_ephemeral_task
 from core.concurrency.task_groups import cancel_and_await
+from core.concurrency.wait_race import wait_for_first_completed_tasks
 from core.errors.exceptions import ValidationError
 from core.ipc.multiplexed import MultiplexedIpcServer
-from core.timing.constants import LOCAL_IO_TIMEOUT_SEC, SETUP_TIMEOUT_SEC
+from core.studio.inference_progress import read_image_step_counts
+from core.timing.constants import RESPONSIVE_TIMEOUT_SEC, SETUP_TIMEOUT_SEC
 from core.types.json import JSONDict, JSONValue
 from core.validation.record_fields import require_json_object
 from plugins.worker.cancellation_settlement import (
     BACKEND_LIFECYCLE_WORKER_METHODS,
     CANCELLATION_SETTLED_WORKER_METHODS,
+    DEMAND_BACKEND_WORKER_METHODS,
+    DOWNLOAD_MODEL_WORKER_METHOD,
 )
 from plugins.worker.handle_request_payload_budget import (
     fit_handle_request_payload_to_ipc_budget,
+    require_handle_request_payload_fits,
 )
-from plugins.worker.proxy_payloads import payload_from_message, require_json_response_value
+from plugins.worker.proxy_payloads import (
+    decode_json_callback,
+    payload_from_message,
+    require_json_response_value,
+)
 from plugins.worker.proxy_streaming import (
     prepare_stream_or_json_response,
     settle_response_task,
@@ -34,6 +45,9 @@ from plugins.worker.stream_protocol import (
     is_stream_response_payload,
 )
 
+if TYPE_CHECKING:
+    from core.studio.inference_progress import ImageStepReporter, ImageStepSample
+
 __all__ = ("ProxyInvocationClient",)
 
 
@@ -44,10 +58,12 @@ class ProxyInvocationClient:
         plugin_name: str,
         worker_id: int,
         server: MultiplexedIpcServer,
+        starts_backend_on_demand: bool = False,
     ) -> None:
         self._plugin_name = plugin_name
         self._worker_id = worker_id
         self._server = server
+        self._starts_backend_on_demand = starts_backend_on_demand
 
     async def bool_call(
         self,
@@ -117,15 +133,7 @@ class ProxyInvocationClient:
         request_timeout_sec: float | None = None,
     ) -> tuple[bool, str] | tuple[bool, str, JSONDict | None]:
         async def event_handler(message: JSONDict) -> None:
-            _require_event_type(message, "event.callback_json")
-            message_value = payload_from_message(message).get("message")
-            callback_payload = require_json_object(
-                message_value,
-                label="Plugin worker JSON callback payload",
-                build_error=ValidationError,
-                invalid_message="Plugin worker JSON callback payload is malformed.",
-            )
-            await callback(callback_payload)
+            await callback(decode_json_callback(message))
 
         response = await self.request(
             method,
@@ -182,21 +190,20 @@ class ProxyInvocationClient:
             log_exceptions=False,
         )
         try:
-            while True:
-                done, _pending = await asyncio.wait(
-                    {call_task, shutdown_task},
-                    timeout=LOCAL_IO_TIMEOUT_SEC,
-                    return_when=asyncio.FIRST_COMPLETED,
-                )
-                if not done:
-                    continue
-                if shutdown_task in done and not call_task.done():
-                    await cancel_and_await((call_task,), task_label="plugin proxy call")
-                    raise asyncio.CancelledError()
-                return await call_task
+            done = await wait_for_first_completed_tasks(
+                {call_task, shutdown_task}, cancel_pending=False
+            )
+            if shutdown_task in done and not call_task.done():
+                raise asyncio.CancelledError
+            return await call_task
         except asyncio.CancelledError:
-            if not call_task.done():
-                await cancel_and_await((call_task,), task_label="plugin proxy call")
+            if not call_task.done() and not call_task.cancelling():
+                call_task.cancel()
+            await wait_for_task_completion(call_task, retain_resources_until_complete=True)
+            if method == DOWNLOAD_MODEL_WORKER_METHOD and not call_task.cancelled():
+                result = call_task.result()
+                if result[0]:
+                    return result
             raise
         finally:
             if not shutdown_task.done():
@@ -211,8 +218,14 @@ class ProxyInvocationClient:
         payload: JSONDict,
         *,
         expected_stream: bool,
+        image_step_reporter: ImageStepReporter | None = None,
     ) -> JSONDict | AsyncIterable[bytes]:
         queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+        samples: asyncio.Queue[ImageStepSample] = asyncio.Queue(maxsize=1)
+
+        async def forward_steps(reporter: ImageStepReporter) -> None:
+            while True:
+                await reporter(*(await samples.get()))
 
         async def event_handler(message: JSONDict) -> None:
             message_type = str(message.get("type") or "")
@@ -220,6 +233,15 @@ class ProxyInvocationClient:
                 queue.put_nowait(decode_stream_chunk_event(message))
             elif message_type == PLUGIN_STREAM_END_EVENT:
                 queue.put_nowait(None)
+            elif message_type == "event.callback_json" and image_step_reporter is not None:
+                try:
+                    counts = read_image_step_counts(decode_json_callback(message))
+                except ValidationError:
+                    return
+                if counts is not None:
+                    if samples.full():
+                        samples.get_nowait()
+                    samples.put_nowait(counts)
             else:
                 raise ValidationError(f"Unexpected plugin worker stream event '{message_type}'.")
 
@@ -227,24 +249,45 @@ class ProxyInvocationClient:
             self.request(method, payload, event_handler=event_handler, timeout_sec=None),
             name=f"plugin-proxy-stream-{self._plugin_name}",
         )
-        if expected_stream:
-            response_transferred = False
-            try:
-                response = await prepare_stream_or_json_response(
-                    queue,
-                    response_task,
-                    method=method,
-                )
-                response_transferred = True
-                return response
-            finally:
-                if not response_transferred:
-                    await settle_response_task(response_task)
-        response = await response_task
-        response_payload = payload_from_message(response)
-        if is_stream_response_payload(response_payload):
-            return stream_queue(queue, response_task)
-        return require_json_response_value(response_payload, method=method)
+        progress_task = (
+            create_ephemeral_task(
+                forward_steps(image_step_reporter), name="plugin-image-step-progress"
+            )
+            if image_step_reporter is not None
+            else None
+        )
+        try:
+            if expected_stream:
+                response_transferred = False
+                try:
+                    response = await prepare_stream_or_json_response(
+                        queue,
+                        response_task,
+                        method=method,
+                    )
+                    response_transferred = True
+                    return response
+                finally:
+                    if not response_transferred:
+                        await settle_response_task(response_task)
+            response = await response_task
+            response_payload = payload_from_message(response)
+            if is_stream_response_payload(response_payload):
+                return stream_queue(queue, response_task)
+            return require_json_response_value(response_payload, method=method)
+        finally:
+            if progress_task is not None:
+                await cancel_and_await((progress_task,), timeout_sec=RESPONSIVE_TIMEOUT_SEC)
+
+    def _new_request_id(self) -> str:
+        return f"plugin_{self._plugin_name}_{uuid.uuid4().hex}"
+
+    def validate_handle_request_size(self, payload: JSONDict) -> None:
+        require_handle_request_payload_fits(
+            request_id=self._new_request_id(),
+            payload=payload,
+            max_bytes=self._server.max_request_bytes,
+        )
 
     async def request(
         self,
@@ -254,7 +297,7 @@ class ProxyInvocationClient:
         event_handler: Callable[[JSONDict], Awaitable[None]] | None = None,
         timeout_sec: float | None = None,
     ) -> JSONDict:
-        request_id = f"plugin_{self._plugin_name}_{uuid.uuid4().hex}"
+        request_id = self._new_request_id()
         next_payload = dict(payload)
         if method == "call.handle_request":
             next_payload = fit_handle_request_payload_to_ipc_budget(
@@ -262,6 +305,11 @@ class ProxyInvocationClient:
                 payload=next_payload,
                 max_bytes=self._server.max_request_bytes,
             )
+        backend_lifecycle_call = method in BACKEND_LIFECYCLE_WORKER_METHODS
+        demand_backend_call = (
+            self._starts_backend_on_demand and method in DEMAND_BACKEND_WORKER_METHODS
+        )
+        download_call = method == DOWNLOAD_MODEL_WORKER_METHOD
         return await self._server.request(
             self._worker_id,
             method=method,
@@ -269,11 +317,15 @@ class ProxyInvocationClient:
             payload=next_payload,
             timeout_sec=timeout_sec,
             event_handler=event_handler,
-            require_cancellation_completion=method in CANCELLATION_SETTLED_WORKER_METHODS,
-            cancellation_completion_timeout_sec=(
-                SETUP_TIMEOUT_SEC if method in BACKEND_LIFECYCLE_WORKER_METHODS else None
+            require_cancellation_completion=(
+                demand_backend_call or method in CANCELLATION_SETTLED_WORKER_METHODS
             ),
-            completed_result_wins_cancellation=method in BACKEND_LIFECYCLE_WORKER_METHODS,
+            cancellation_completion_timeout_sec=(
+                SETUP_TIMEOUT_SEC
+                if backend_lifecycle_call or demand_backend_call or download_call
+                else None
+            ),
+            completed_result_wins_cancellation=backend_lifecycle_call or download_call,
         )
 
 

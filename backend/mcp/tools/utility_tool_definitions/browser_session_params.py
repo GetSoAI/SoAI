@@ -23,11 +23,11 @@ __all__ = (
 def build_browser_session_param_properties() -> JSONDict:
     return {
         "profile": nullable_non_empty_string_schema(
-            description="Browser profile name (must be configured under TOOLS.MCP.BROWSER.PROFILES).",
+            description="Built-in default or configured browser profile.",
         ),
         "session_scope": nullable_enum_schema(
             ("conversation", "user"),
-            description="Session ownership scope. conversation isolates sessions by conversation id; user shares across conversations for the same user.",
+            description="conversation: isolated per conversation. user: shared across this user’s conversations.",
         ),
     }
 

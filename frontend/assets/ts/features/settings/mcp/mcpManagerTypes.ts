@@ -2,11 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { PresentationOwner } from '@core/routing/router/types.ts';
-import type { DomPropertyValue } from '@core/dom/propertyValues.ts';
 import type { JsonValue, JsonObject } from '@core/types/jsonValues.ts';
 import type { ConfirmationOptions } from '@core/ui/modals/dialogs/types.ts';
 import type { PageSanitizer, SettingsPageApi } from '@features/settings/contracts/contracts.ts';
-import type { McpConnection, McpInteractionEntry, McpPromptEntry, McpResourceEntry, McpRootEntry, McpSearchKeyEntry, McpServer, McpStatus, McpToolEntry } from '@core/mcp/contracts.ts';
+import type { McpConnection, McpDataBundle, McpInteractionEntry, McpPromptEntry, McpResourceEntry, McpRootEntry, McpSearchKeyEntry, McpServer, McpStatus, McpToolEntry } from '@core/mcp/contracts.ts';
 import type { McpServerAuthType, McpServerTransportType } from '@core/mcp/serverValues.ts';
 import type { PageDomOwnerHost } from '@core/routing/pages/basepagecore/PageDom.ts';
 import type { PageResourcesOwnerHost } from '@core/routing/pages/basepagecore/PageResources.ts';
@@ -21,7 +20,7 @@ interface McpServerFormData {
     transportType: McpServerTransportType;
     endpoint: string;
     authType: McpServerAuthType;
-    timeoutMs: number | null;
+    timeoutMs: number;
     autoReconnect: boolean;
     enabled: boolean;
     inputArguments: string[] | null;
@@ -35,8 +34,6 @@ interface McpServerFormData {
 interface McpManagerServicesHost {
     api: SettingsPageApi;
     isAdmin: () => boolean;
-    getCurrentUserId: () => number;
-    hasSearchQuery: () => boolean;
     createDebouncedHandler: <TArguments extends JsonValue[]>(handler: (...inputArguments: TArguments) => void, debounceTime?: number) => ((...inputArguments: TArguments) => void) & { cancel: () => void };
     pageContext: { sanitizer: PageSanitizer };
     dom: { getData: (element: Element, key: string) => string | null };
@@ -45,7 +42,6 @@ interface McpManagerServicesHost {
 
 interface McpManagerDomHost extends PageDomOwnerHost, PageResourcesOwnerHost {
     updatePreferenceToggleLabel: (element: Element, checked?: boolean) => void;
-    updateProperty: (element: Element, property: string, value: DomPropertyValue) => void;
     warnAndFocus: (element: Element | null, message: string) => void;
 }
 
@@ -54,7 +50,6 @@ interface McpManagerExecutionHost extends PageFeedbackOwnerHost {
     withButtonDisabled: <T>(btn: Element | null, functionValue: () => Promise<T>, options?: { keepDisabled?: boolean }) => Promise<T>;
     confirmAndExecute: <Result>(boundaryName: string, confirmOptions: Omit<ConfirmationOptions, 'owner'> | null, action: () => Promise<Result>, successMessage: string | null, onSuccess: (() => Promise<void> | void) | null, onError: ((error: Error) => void) | null) => Promise<void>;
     notifySaveChanged: () => void;
-    requestSave: () => void;
     syncManualDirtyField: (key: string, modified: boolean, valid: boolean) => void;
     clearManualDirtyField: (key: string) => void;
 }
@@ -62,18 +57,7 @@ interface McpManagerExecutionHost extends PageFeedbackOwnerHost {
 interface McpManagerDataHost {
     canPatchCoreConfig: () => boolean;
     getCoreConfig: () => JsonObject;
-    getMcpData: () => {
-        status: McpStatus | null;
-        servers: McpServer[];
-        connections: McpConnection[];
-        searchKeys: McpSearchKeyEntry[];
-        searchProviders: string[];
-        roots: McpRootEntry[];
-        interactions: McpInteractionEntry[];
-        tools: McpToolEntry[];
-        resources: McpResourceEntry[];
-        prompts: McpPromptEntry[];
-    };
+    getMcpData: () => McpDataBundle;
     setMcpStatus: (status: McpStatus | null) => void;
     setMcpServers: (servers: McpServer[]) => void;
     setMcpConnections: (connections: McpConnection[]) => void;
@@ -93,7 +77,6 @@ interface McpManagerEditStateHost {
     setMcpServerEditBaseline: (server: McpServer | null) => void;
     getMcpRootEditIndex: () => number | null;
     setMcpRootEditIndex: (index: number | null) => void;
-    rebindConfigForm: () => void;
 }
 
 interface McpManagerHost {

@@ -12,7 +12,8 @@ from core.concurrency.cancellation_cleanup import (
     current_task_has_pending_cancellation,
     uncancel_and_wait,
 )
-from core.errors.exceptions import StateError
+from core.errors.exceptions import StateError, ValidationError
+from core.plugins.clone_configuration import require_distinct_clone_ports
 from core.plugins.file_suffixes import PLUGIN_CONFIG_FILE_SUFFIX, PLUGIN_FILE_SUFFIX
 from core.plugins.protocols_clone_database import DatabasePluginCloneTransactionsProtocol
 from core.runtime.request_context import RequestContext
@@ -73,6 +74,18 @@ async def _run_publication(call: Awaitable[None]) -> None:
     await uncancel_and_wait(call)
     if current_task_has_pending_cancellation():
         raise asyncio.CancelledError
+
+
+async def _require_current_distinct_ports(
+    plugin_manager: PluginManagerRuntimeProtocol, plan: ClonePlan, cloned_config: JSONDict
+) -> None:
+    config_manager = plugin_manager.dependencies.infrastructure.config_manager
+    source_snapshot = await config_manager.build_clone_configuration_snapshot(
+        plan.source_plugin_name
+    )
+    if source_snapshot is None:
+        raise ValidationError(f"Source plugin '{plan.source_display_name}' no longer exists.")
+    require_distinct_clone_ports(plan.clonable_fields, cloned_config, source_snapshot[0])
 
 
 async def materialize_clone(
@@ -216,6 +229,8 @@ async def materialize_clone(
     await _require_artifact_transition(
         repository, task_id, config_artifact, "intended", "materialized"
     )
+    if plan.clonable_fields:
+        await _require_current_distinct_ports(plugin_manager, plan, cloned_config)
     async with (
         plugin_manager.dependencies.infrastructure.config_manager.plugin_config_mutation_scope(
             plan.target_plugin_name, operation="plugin_clone.materialization"

@@ -4,7 +4,8 @@
 import path from 'path';
 import { readFileSync } from 'node:fs';
 import type { Plugin, UserConfig } from 'vite';
-import { buildBootMessages } from './bootMessages.ts';
+import { buildStartupMessageDefines } from './bootMessages.ts';
+import { createSelectorBucketingPlugin } from './selectorBucketing.ts';
 
 interface FrontendBuildDescriptor {
     readonly edition: 'soai-core' | 'soai-os';
@@ -84,7 +85,8 @@ const buildViteConfig = (descriptor: FrontendBuildDescriptor, mode: string): Use
         base: './',
         publicDir: false,
         plugins: [buildInputManifestPlugin(descriptor, workspaceRoot)],
-        define: { __SOAI_FRONTEND_VERSION__: JSON.stringify(frontendVersion), __SOAI_BOOT_MESSAGES__: JSON.stringify(buildBootMessages(path.join(workspaceRoot, 'frontend'))) },
+        css: { postcss: { plugins: [createSelectorBucketingPlugin()] } },
+        define: { __SOAI_FRONTEND_VERSION__: JSON.stringify(frontendVersion), ...buildStartupMessageDefines(path.join(workspaceRoot, 'frontend')) },
         build: {
             target: supportedBrowserTargets,
             manifest: 'manifest.json',

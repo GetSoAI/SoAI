@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isIndexedToPersistedMessageDomIdUpgrade, resolveAssistantSemanticIdentityKey, resolveIndexedMessageDomPosition, resolveConversationInputMessageIdentifierFromMessage, resolveMessageDomId, resolvePersistedMessageIdentifier, type ConversationRenderEntry } from '@features/chat/public.ts';
-import type { ConversationRenderCache } from '@pages/chat/controllers/page/renderer/contracts.ts';
-import { migrateConversationRenderCacheSignature } from '@pages/chat/controllers/page/renderer/currentConversationStateController.ts';
+import { migrateConversationRenderCacheSignature, type ConversationRenderCache } from '@pages/chat/state/ChatViewStateManager.ts';
 
 type ReusedMigratedMessageNode = { node: HTMLElement; previousDomId: string };
 

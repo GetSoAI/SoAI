@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
+from core.browser.chromium_redirect_policy import ChromiumRedirectPolicy
 from core.concurrency.queue_ops import put_nowait_with_overwrite
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_handled_exception
@@ -71,8 +72,21 @@ def make_route_handler(
     block_ads: bool,
     dns_timeout_sec: float,
     runtime_flags: RuntimeFlagsViewProtocol,
-) -> Callable[[Route, Request], Awaitable[None]]:
+) -> tuple[Callable[[Route, Request], Awaitable[None]], ChromiumRedirectPolicy]:
     logger = get_logger(LOGGER_NAME)
+
+    async def validate_request_url(request_url: str) -> None:
+        await asyncio.wait_for(
+            enforce_browser_request_policy(
+                config,
+                runtime_flags,
+                url=request_url,
+                source="MCP browser tool request",
+            ),
+            timeout=max(1.0, dns_timeout_sec + 2.0),
+        )
+
+    redirects = ChromiumRedirectPolicy(validate_request_url)
 
     async def _route_handler(route: Route, request: Request) -> None:
         evaluation = evaluate_request_routing_for_playwright_request(
@@ -94,16 +108,11 @@ def make_route_handler(
             await route.abort()
             return
         try:
-            await asyncio.wait_for(
-                enforce_browser_request_policy(
-                    config,
-                    runtime_flags,
-                    url=request_url,
-                    source="MCP browser tool request",
-                ),
-                timeout=max(1.0, dns_timeout_sec + 2.0),
-            )
-            await route.continue_()
+            await validate_request_url(request_url)
+            if urlparse(request_url).scheme.lower() in {"http", "https"}:
+                await redirects.continue_request(route, request)
+            else:
+                await route.continue_()
         except (FeatureDisabledError, ValidationError) as exception:
             normalized_message = normalize_browser_policy_error_message(str(exception))
             handled_error = ValidationError(normalized_message)
@@ -137,7 +146,7 @@ def make_route_handler(
             )
             await route.abort()
 
-    return _route_handler
+    return _route_handler, redirects
 
 
 def make_websocket_route_handler(

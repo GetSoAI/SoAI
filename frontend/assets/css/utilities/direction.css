@@ -8,7 +8,6 @@
     .message-code-block pre,
     .inline-tool-field-pre,
     .inline-tool-code-diff-path,
-    .inline-tool-code-diff,
     .tool-approval-arguments-pre,
     .tool-call-args,
     .tool-call-function,
@@ -21,7 +20,6 @@
     .log-timestamp,
     .model-test-logs,
     .file-explorer-breadcrumb,
-    .folder-picker-breadcrumb,
     .file-explorer-task-id,
     .model-universal-id,
     .model-id,
@@ -44,10 +42,6 @@
     .settings-licensing-fingerprint .setting-help,
     .backup-id,
     .settings-operation-preview__code,
-    .model-edit-source-value,
-    .model-rename-source-value,
-    .modeldetail-spec-value--mono,
-    .modeldetail-spec-label--mono,
     .metrics-advanced-value-mono,
     .chat-character-map-code-points,
     .clock-time,
@@ -58,7 +52,6 @@
     .dashboard-clock-mjd,
     .dashboard-clock-day-of-year,
     .chart-container,
-    .chart-legend,
     .dashboard-clock-face {
         --dir-sign: 1;
         --inline-start-percent: 0%;
@@ -111,7 +104,7 @@
         --layout-label-alignment: center;
     }
 
-    :root[dir='rtl'] :is(.message-text, .markdown-content, .rich-text-section, .first-run-rich-text, .help-intro) :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, td, th)[dir='auto'],
+    :root[dir='rtl'] :is(.message-text, .markdown-content, .rich-text-section, .first-run-rich-text, .help-intro) :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, td, th)[dir],
     :root[dir='rtl'] :is(.prompt-card-text, .prompts-list-preview, .model-description, .plugin-description, .plugins-list-description, .ui-collection-card__description, .ui-notification__message, .code-block, .code-block-plain, .inline-tool-field-pre, .tool-approval-arguments-pre, .u-ltr-island),
     :root[dir='rtl'] .message-code-block pre {
         text-align: start;

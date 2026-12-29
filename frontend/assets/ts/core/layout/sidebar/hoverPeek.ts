@@ -5,7 +5,7 @@ import { measureViewportBox, measureViewportPoint } from '@core/layout/elementGe
 import { resolveModalCloseTrigger } from '@core/modals/modalhost/guards.ts';
 import type { SidebarDisposerCandidate } from '@core/layout/sidebar/disposers.ts';
 
-const SIDEBAR_PEEK_OPEN_DELAY_MS = 250;
+const SIDEBAR_PEEK_OPEN_DELAY_MS = 350;
 const SIDEBAR_PEEK_CLOSE_DELAY_MS = 600;
 
 interface SidebarHoverPeekHost {
@@ -125,5 +125,5 @@ const bindSidebarHoverPeek = (host: SidebarHoverPeekHost): void => {
     });
 };
 
-export { SIDEBAR_PEEK_CLOSE_DELAY_MS, SIDEBAR_PEEK_OPEN_DELAY_MS, bindSidebarHoverPeek };
+export { SIDEBAR_PEEK_CLOSE_DELAY_MS, SIDEBAR_PEEK_OPEN_DELAY_MS, bindSidebarHoverPeek, isMousePointerEvent };
 export type { SidebarHoverPeekHost };

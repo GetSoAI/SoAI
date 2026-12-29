@@ -49,8 +49,8 @@ from database.repositories.users.read_video_reads import (
     read_completed_frames,
     read_count_audio_segments,
     read_count_completed_frames,
-    read_count_running_jobs,
     read_expired_jobs,
+    read_frame_references_artifact,
     read_get_job_by_id,
     read_get_job_by_key,
 )
@@ -78,9 +78,6 @@ class DatabaseReadVideoJobs:
 
     async def get_job_by_key(self, job_key: str) -> ReadVideoJobRecord | None:
         return await self.core.reader.execute_read(read_get_job_by_key, job_key)
-
-    async def count_running_jobs(self, owner_key: str, now_ms: int) -> int:
-        return await self.core.reader.execute_read(read_count_running_jobs, owner_key, now_ms)
 
     async def acquire_lease(self, request: ReadVideoLeaseRequest) -> ReadVideoLeaseOutcome:
         return await self.core.writer.queue_write_operation(
@@ -111,8 +108,8 @@ class DatabaseReadVideoJobs:
             now_ms,
         )
 
-    async def update_progress(self, progress: ReadVideoProgressUpdate) -> None:
-        await self.core.writer.queue_write_operation(
+    async def update_progress(self, progress: ReadVideoProgressUpdate) -> bool:
+        return await self.core.writer.queue_write_operation(
             sync_update_progress,
             progress,
         )
@@ -139,24 +136,34 @@ class DatabaseReadVideoJobs:
     async def reserve_frames(
         self,
         job_id: str,
+        lease_token: str,
         frames: tuple[ReadVideoFrameReservation, ...],
-    ) -> None:
-        await self.core.writer.queue_write_operation(
+    ) -> bool:
+        return await self.core.writer.queue_write_operation(
             sync_reserve_frames,
             job_id,
+            lease_token,
             frames,
         )
 
-    async def complete_frame(self, completion: ReadVideoFrameCompletion) -> None:
-        await self.core.writer.queue_write_operation(
+    async def complete_frame(self, completion: ReadVideoFrameCompletion, lease_token: str) -> bool:
+        return await self.core.writer.queue_write_operation(
             sync_complete_frame,
             completion,
+            lease_token,
+            return_committed_result=True,
         )
 
-    async def fail_frame(self, job_id: str, frame_index: int, error_message: str) -> None:
-        await self.core.writer.queue_write_operation(
+    async def frame_references_artifact(self, completion: ReadVideoFrameCompletion) -> bool:
+        return await self.core.reader.execute_read(read_frame_references_artifact, completion)
+
+    async def fail_frame(
+        self, job_id: str, lease_token: str, frame_index: int, error_message: str
+    ) -> bool:
+        return await self.core.writer.queue_write_operation(
             sync_fail_frame,
             job_id,
+            lease_token,
             frame_index,
             error_message,
         )
@@ -183,33 +190,40 @@ class DatabaseReadVideoJobs:
     async def reserve_audio_chunks(
         self,
         job_id: str,
+        lease_token: str,
         chunks: tuple[ReadVideoAudioChunkReservation, ...],
-    ) -> None:
-        await self.core.writer.queue_write_operation(
+    ) -> bool:
+        return await self.core.writer.queue_write_operation(
             sync_reserve_audio_chunks,
             job_id,
+            lease_token,
             chunks,
         )
 
     async def complete_audio_chunk(
         self,
         job_id: str,
+        lease_token: str,
         chunk_index: int,
         text: str,
         segments: tuple[ReadVideoAudioSegmentValue, ...],
-    ) -> None:
-        await self.core.writer.queue_write_operation(
+    ) -> bool:
+        return await self.core.writer.queue_write_operation(
             sync_complete_audio_chunk,
             job_id,
+            lease_token,
             chunk_index,
             text,
             segments,
         )
 
-    async def fail_audio_chunk(self, job_id: str, chunk_index: int, error_message: str) -> None:
-        await self.core.writer.queue_write_operation(
+    async def fail_audio_chunk(
+        self, job_id: str, lease_token: str, chunk_index: int, error_message: str
+    ) -> bool:
+        return await self.core.writer.queue_write_operation(
             sync_fail_audio_chunk,
             job_id,
+            lease_token,
             chunk_index,
             error_message,
         )
@@ -234,5 +248,5 @@ class DatabaseReadVideoJobs:
     async def list_expired_jobs(self, now_ms: int, limit: int) -> tuple[ReadVideoJobRecord, ...]:
         return await self.core.reader.execute_read(read_expired_jobs, now_ms, limit)
 
-    async def delete_job(self, job_id: str) -> None:
-        await self.core.writer.queue_write_operation(sync_delete_job, job_id)
+    async def delete_job(self, job_id: str, now_ms: int) -> None:
+        await self.core.writer.queue_write_operation(sync_delete_job, job_id, now_ms)

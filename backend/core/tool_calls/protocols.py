@@ -4,30 +4,56 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from core.database.requests import (
     CreateToolCallRequest,
     CreateToolCallResult,
     RecordToolCallLiveEventRequest,
+    UpdateSubagentChildToolCallRequest,
 )
 from core.logging.protocols import LoggerProtocol
 from core.orchestrator.types import MCPToolContext
 from core.runtime.request_context import RequestContext
 
 if TYPE_CHECKING:
+    from core.studio.tool_intent import StudioConversationLineage
+    from core.tool_calls.parallel_reads import ParallelReadResult
     from core.types.json import JSONDict, JSONValue
 
 __all__ = (
     "DatabaseToolCallsProtocol",
+    "DeferredToolCallResultSinkProtocol",
     "ToolCallExecutorProtocol",
     "ToolCallProcessingProtocol",
 )
 
 
+class DeferredToolCallResultSinkProtocol(Protocol):
+
+    async def update(
+        self,
+        *,
+        status: str,
+        duration_ms: int,
+        error_message: str | None,
+        result_payload: JSONValue | None,
+        activity_output: JSONDict | None = None,
+    ) -> None: ...
+
+
 @runtime_checkable
 class ToolCallExecutorProtocol(Protocol):
+    async def find_installed_ripgrep(self) -> str | None: ...
+
+    async def prepare_image_tool_intent(
+        self,
+        arguments: JSONDict,
+        tool_name: str = "generate_image",
+        lineage: StudioConversationLineage | None = None,
+    ) -> JSONDict | None: ...
+
     async def execute_openai_tool_call(
         self,
         tool_name: str,
@@ -51,6 +77,15 @@ class ToolCallExecutorProtocol(Protocol):
 
 
 class ToolCallProcessingProtocol(Protocol):
+    async def find_installed_ripgrep(self) -> str | None: ...
+
+    async def prepare_image_tool_intent(
+        self,
+        arguments: JSONDict,
+        tool_name: str = "generate_image",
+        lineage: StudioConversationLineage | None = None,
+    ) -> JSONDict | None: ...
+
     async def execute_tool_calls_with_events(
         self,
         *,
@@ -60,6 +95,18 @@ class ToolCallProcessingProtocol(Protocol):
         logger: LoggerProtocol,
         deadline_monotonic: float | None = None,
     ) -> list[JSONValue]: ...
+
+    async def execute_parallel_reads(
+        self,
+        *,
+        request_context: RequestContext,
+        tool_context: MCPToolContext,
+        raw_tool_calls: list[JSONDict],
+        logger: LoggerProtocol,
+        deadline_monotonic: float | None,
+        can_admit: Callable[[], Awaitable[bool]],
+        publish_prefix: Callable[[list[ParallelReadResult]], Awaitable[None]],
+    ) -> None: ...
 
     def schedule_tool_call_processing(
         self,
@@ -84,12 +131,13 @@ class DatabaseToolCallsProtocol(Protocol):
         started_at_ms: int | None = None,
         completed_at_ms: int | None = None,
         owner_task_id: str | None = None,
+        retain_active_owner: bool = False,
     ) -> JSONDict | None: ...
 
     async def record_tool_call_live_event(
         self,
         request: RecordToolCallLiveEventRequest,
-    ) -> JSONDict: ...
+    ) -> JSONDict | None: ...
 
     async def get_tool_call_live_events_page(
         self,
@@ -125,6 +173,18 @@ class DatabaseToolCallsProtocol(Protocol):
         status: str,
         error_message: str | None,
         completed_at_ms: int,
+    ) -> JSONDict | None: ...
+
+    async def fail_running_subagent_background_children(
+        self,
+        *,
+        completed_at_ms: int,
+        limit: int,
+    ) -> int: ...
+
+    async def update_subagent_child_tool_call(
+        self,
+        request: UpdateSubagentChildToolCallRequest,
     ) -> JSONDict | None: ...
 
     async def finalize_subagent_parent_tool_call_if_unfinished(

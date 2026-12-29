@@ -31,12 +31,14 @@ if TYPE_CHECKING:
     from orchestrator.lifecycle.service_interfaces.internal_protocols import (
         OrchestratorLifecycleCoordinatorProtocol,
     )
+    from orchestrator.scheduling.internal_protocols import ModelDrainAdmissionProtocol
 
 __all__ = ("SchedulerDispatchingDependencies",)
 
 
 @dataclass(frozen=True, slots=True)
 class SchedulerDispatchingDependencies:
+    model_drains: ModelDrainAdmissionProtocol
     queue: OrchestratorQueueProtocol
     lifecycle: OrchestratorLifecycleCoordinatorProtocol
     inference_executor: OrchestratorInferenceExecutorProtocol
@@ -69,6 +71,7 @@ class SchedulerDispatchingDependencies:
             model_information_service=self.model_information_service,
             outcomes=self.outcomes,
             plugin_manager=self.plugin_manager,
+            model_drains=self.model_drains,
             queue=self.queue,
             queue_scheduler_work=self.queue_scheduler_work,
             schedule_plugin_dispatch=self.schedule_plugin_dispatch,

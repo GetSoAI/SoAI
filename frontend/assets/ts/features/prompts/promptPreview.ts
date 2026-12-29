@@ -114,7 +114,7 @@ const presentPromptContentPreview = (host: PromptPreviewHost, session: PromptPre
             colorToolkit: {
                 mountHeaderColorToolkit: (container: HTMLElement): void => {
                     const modalRoot = host.requireModalElement(CONTENT_PREVIEW_MODAL_ID);
-                    const currentColor = colorToolkit.normalize(modalRoot.dataset['promptColor'] ?? null);
+                    const currentColor = colorToolkit.normalize(modalRoot.dataset['surfaceColor'] ?? null);
                     const picker = colorToolkit.renderPicker(currentColor, 'modal');
                     picker.addEventListener('click', (event) => {
                         const target = event.target;
@@ -235,15 +235,5 @@ const openPromptContentPreview = async (host: PromptPreviewHost, promptId: strin
     return presentPromptContentPreview(host, { promptId: normalizedId, prompt }, resolvePromptBaseline(prompt), options);
 };
 
-const openNewPromptContentPreview = (host: PromptPreviewHost): boolean => {
-    promptPreviewSequence += 1;
-    const baseline = Object.freeze({
-        title: i18n.t('prompts.unnamedPrompt'),
-        content: '',
-        promptColor: null
-    });
-    return presentPromptContentPreview(host, { promptId: null, prompt: null }, baseline, { edit: true });
-};
-
-export { openNewPromptContentPreview, openPromptContentPreview };
+export { openPromptContentPreview };
 export type { OpenPromptPreviewOptions, PromptPreviewHost };

@@ -57,7 +57,7 @@ const createEditAttachmentStrip = (messageTextNode: HTMLElement, removeIcon: Tru
         }
         const button = dom.getDocument().createElement('button');
         button.type = 'button';
-        button.className = 'remove-file-btn message-edit-remove-attachment-btn';
+        button.className = 'ui-round-button ui-round-button--delete remove-file-btn message-edit-remove-attachment-btn';
         button.setAttribute('aria-label', removeLabel);
         setTooltipText(button, removeLabel);
         replaceChildrenFromTrustedHtml({ element: button, html: removeIcon, context: button });

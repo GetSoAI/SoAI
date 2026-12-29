@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
-import { INTERFACE_SCALE_CHANGED_EVENT } from '@core/layout/interfaceScale.ts';
+import { observeUiViewport } from '@core/layout/uiViewportObservation.ts';
 import { PANE_RELAYOUT_EVENT } from '@core/layout/paneRelayout.ts';
 import { applyHeaderStatsLayout } from '@core/headerStatsLayout.ts';
 import { getCancelAnimationFrame, getComputedStyleStrict, getRequestAnimationFrame, getWindow } from '@core/environment/public.ts';
@@ -22,13 +22,16 @@ interface ResponsiveLayoutCallbacks {
 
 const queueHeaderStatsFrame = (state: BasePageLayoutState, rerender: () => void): void => {
     if (state.pendingHeaderStatsFrame) return;
-    state.pendingHeaderStatsFrame = getRequestAnimationFrame()(() => {
+    const frame = getRequestAnimationFrame()(() => {
+        if (state.pendingHeaderStatsFrame !== frame) return;
         state.pendingHeaderStatsFrame = null;
         rerender();
     });
+    state.pendingHeaderStatsFrame = frame;
 };
 
 const updateResponsiveLayout = (page: BasePageLayoutHost, state: BasePageLayoutState, callbacks: ResponsiveLayoutCallbacks): void => {
+    if (!page.mountScope.admission.isCurrent()) return;
     const contentArea = page.getUI('.page-scrollable') || page.getUI('[data-section]');
     if (!contentArea) {
         callbacks.onResponsiveLayout();
@@ -48,40 +51,37 @@ const updateResponsiveLayout = (page: BasePageLayoutHost, state: BasePageLayoutS
     callbacks.onResponsiveLayout();
 };
 
-const setupResponsiveLayout = (page: BasePageLayoutHost, state: BasePageLayoutState, callbacks: ResponsiveLayoutCallbacks): void => {
+const setupResponsiveLayout = (page: BasePageLayoutHost, state: BasePageLayoutState, callbacks: ResponsiveLayoutCallbacks, scope?: Element): void => {
     if (state.responsiveSetup) {
         return;
     }
+    const schedule = (): void => queueResponsiveLayoutUpdate(page, state, callbacks);
+    const contentArea = scope ?? page.getUI('.page-scrollable') ?? page.getUI('[data-section]');
+    if (!(contentArea instanceof HTMLElement)) throw new Error('Responsive layout requires a page context');
     state.responsiveSetup = true;
-    const requestAnimationFrame = getRequestAnimationFrame();
-    const schedule = (): void => {
-        if (!state.pendingLayoutFrame) {
-            state.pendingLayoutFrame = requestAnimationFrame(() => {
-                state.pendingLayoutFrame = null;
-                updateResponsiveLayout(page, state, callbacks);
-            });
-        }
-    };
-    const win = getWindow();
-    ['resize', 'orientationchange'].forEach((eventName) => page.on(win, eventName, schedule));
-    page.on(win, INTERFACE_SCALE_CHANGED_EVENT, schedule);
-    page.on(win, PANE_RELAYOUT_EVENT, () => {
-        if (state.pendingLayoutFrame !== null) getCancelAnimationFrame()(state.pendingLayoutFrame);
-        state.pendingLayoutFrame = null;
-        updateResponsiveLayout(page, state, callbacks);
+    const observer = new ResizeObserver((_entries, deliveredObserver) => {
+        if (state.layoutResizeObserver === deliveredObserver) schedule();
     });
-    if (win.visualViewport) {
-        page.on(win.visualViewport, 'resize', schedule);
-    }
-    const contentArea = page.getUI('.page-scrollable') || page.getUI('[data-section]') || getWindow().document.body;
-    if (contentArea) {
-        state.layoutResizeObserver = new ResizeObserver(schedule);
-        state.layoutResizeObserver.observe(contentArea);
-        for (const headerSurface of page.queryUI('.page-header-title-section, .page-actions__menu')) {
-            state.layoutResizeObserver.observe(headerSurface);
+    state.layoutResizeObserver = observer;
+    try {
+        const releaseViewport = observeUiViewport(contentArea, () => {
+            if (state.layoutResizeObserver !== observer) return;
+            if (state.pendingLayoutFrame !== null) getCancelAnimationFrame()(state.pendingLayoutFrame);
+            state.pendingLayoutFrame = null;
+            updateResponsiveLayout(page, state, callbacks);
+        });
+        if (state.layoutResizeObserver !== observer) {
+            releaseViewport();
+            return;
         }
+        state.viewportCleanup = releaseViewport;
+        for (const headerSurface of page.queryUI('.page-header-title-section, .page-actions__menu')) {
+            observer.observe(headerSurface);
+        }
+    } catch (error) {
+        if (state.layoutResizeObserver === observer) cleanupLayoutState(state, contentArea);
+        throw error;
     }
-    schedule();
 };
 
 const setupHeaderStatsLayout = (page: Pick<BasePageLayoutHost, 'queryUI' | 'trackDisposable' | 'on'>, state: BasePageLayoutState): void => {
@@ -95,7 +95,6 @@ const setupHeaderStatsLayout = (page: Pick<BasePageLayoutHost, 'queryUI' | 'trac
     const apply = (): void => {
         state.headerStatsLayouts?.forEach((layout) => {
             applyHeaderStatsLayout(layout.container);
-            applyAdaptiveNumbers(layout.container);
         });
     };
     const schedule = (): void => queueHeaderStatsFrame(state, apply);
@@ -104,9 +103,15 @@ const setupHeaderStatsLayout = (page: Pick<BasePageLayoutHost, 'queryUI' | 'trac
             throw new Error('Header stats containers must be HTMLElements');
         }
         const resizeObserver = new ResizeObserver(schedule);
-        const mutationObserver = new MutationObserver(schedule);
+        const mutationObserver = new MutationObserver((records) => {
+            if (container.dataset['statsSummary'] === 'true') applyHeaderStatsLayout(container);
+            else if (records.some((record) => record.type === 'childList')) schedule();
+        });
         resizeObserver.observe(container);
-        mutationObserver.observe(container, { childList: true });
+        const panel = container.closest('.page-header-panel');
+        const titleSection = panel ? dom.resolve('.page-header-title-section', panel) : null;
+        if (titleSection) resizeObserver.observe(titleSection);
+        mutationObserver.observe(container, { childList: true, subtree: true, characterData: true });
         page.trackDisposable(resizeObserver, () => resizeObserver.disconnect());
         page.trackDisposable(mutationObserver, () => mutationObserver.disconnect());
         return { container };
@@ -134,7 +139,6 @@ const applyHeaderStatsLayoutNow = (page: BasePageLayoutHost, _state: BasePageLay
     }
     containers.forEach((container) => {
         applyHeaderStatsLayout(container);
-        applyAdaptiveNumbers(container);
     });
 };
 
@@ -149,6 +153,8 @@ const cleanupLayoutState = (state: BasePageLayoutState, scope: Element | null): 
     if (state.pendingHeaderStatsFrame !== null) {
         cancelFrame(state.pendingHeaderStatsFrame);
     }
+    state.viewportCleanup?.();
+    state.viewportCleanup = null;
     state.layoutResizeObserver?.disconnect();
     state.prefixedSelectObserver?.disconnect();
     state.pendingLayoutFrame = null;
@@ -165,11 +171,13 @@ const cleanupLayoutState = (state: BasePageLayoutState, scope: Element | null): 
 };
 
 const queueResponsiveLayoutUpdate = (page: BasePageLayoutHost, state: BasePageLayoutState, callbacks: ResponsiveLayoutCallbacks): void => {
-    if (!state.pendingLayoutFrame) {
-        state.pendingLayoutFrame = getRequestAnimationFrame()(() => {
+    if (state.pendingLayoutFrame === null && page.mountScope.admission.isCurrent()) {
+        const frame = getRequestAnimationFrame()(() => {
+            if (state.pendingLayoutFrame !== frame) return;
             state.pendingLayoutFrame = null;
             updateResponsiveLayout(page, state, callbacks);
         });
+        state.pendingLayoutFrame = frame;
     }
 };
 

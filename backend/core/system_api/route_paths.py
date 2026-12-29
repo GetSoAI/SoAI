@@ -48,6 +48,8 @@ __all__ = (
     "SOAI_SYSTEM_PREFIX",
     "SOAI_SYSTEM_STATUS_PATH",
     "SOAI_TASKS_PREFIX",
+    "SOAI_TRANSLATION_PREFIX",
+    "SOAI_STUDIO_PREFIX",
     "SOAI_WEBUI_AUTH_LOGIN_PATH",
     "SOAI_WEBUI_PREFIX",
     "SOAI_WEBUI_WIZARD_COMPLETE_PATH",
@@ -83,6 +85,8 @@ SOAI_SEARCH_PREFIX: str = SOAI_API_PREFIX
 SOAI_SOFTWARE_PREFIX: str = "/api/v1/software"
 SOAI_SYSTEM_PREFIX: str = "/api/v1/system"
 SOAI_TASKS_PREFIX: str = "/api/v1/tasks"
+SOAI_STUDIO_PREFIX: str = "/api/v1/studio"
+SOAI_TRANSLATION_PREFIX: str = "/api/v1/translation"
 SOAI_WEBUI_PREFIX: str = "/api/v1/webui"
 
 SOAI_SYSTEM_HEALTH_PATH: str = "/api/v1/system/health"

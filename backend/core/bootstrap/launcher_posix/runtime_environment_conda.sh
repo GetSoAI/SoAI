@@ -7,11 +7,8 @@ SOAI_MANAGED_RUNTIME_PYTHON_VERSION="3.13.18"
 SOAI_MANAGED_RUNTIME_OPENSSL_VERSION="3.6.5"
 SOAI_MANAGED_RUNTIME_OPENSSL_LTS_VERSION="3.5.9"
 
-soai_managed_runtime__ensure_security_updates() {
+soai_managed_runtime__outdated_security_packages() {
     local env_dir="$1"
-    local state_dir="$2"
-    local micromamba_version="$3"
-    local offline_mode="$4"
     local security_probe="import importlib.metadata
 import platform
 import re
@@ -50,8 +47,16 @@ if python_outdated or openssl_outdated or crypto_outdated:
     print('openssl=' + openssl_target)
     if crypto_outdated:
         print('cryptography=' + crypto_target)"
+    "${env_dir}/bin/python" -B -c "$security_probe" "$SOAI_MANAGED_RUNTIME_PYTHON_VERSION" "$SOAI_MANAGED_RUNTIME_OPENSSL_VERSION" "$SOAI_MANAGED_RUNTIME_OPENSSL_LTS_VERSION" "${SOAI_LAUNCHER_MODULE_DIR}/darwin_x64_conda_runtime_packages.txt"
+}
+
+soai_managed_runtime__ensure_security_updates() {
+    local env_dir="$1"
+    local state_dir="$2"
+    local micromamba_version="$3"
+    local offline_mode="$4"
     local outdated_packages=""
-    outdated_packages="$("${env_dir}/bin/python" -c "$security_probe" "$SOAI_MANAGED_RUNTIME_PYTHON_VERSION" "$SOAI_MANAGED_RUNTIME_OPENSSL_VERSION" "$SOAI_MANAGED_RUNTIME_OPENSSL_LTS_VERSION" "${SOAI_LAUNCHER_MODULE_DIR}/darwin_x64_conda_runtime_packages.txt")" || {
+    outdated_packages="$(soai_managed_runtime__outdated_security_packages "$env_dir")" || {
         soai_managed_runtime__die "The managed runtime security versions could not be inspected. Repair its Python runtime before continuing." || return 1
     }
     if [ -z "$outdated_packages" ]; then
@@ -73,7 +78,7 @@ if python_outdated or openssl_outdated or crypto_outdated:
             soai_managed_runtime__die "The managed runtime security probe returned an invalid package identity." || return 1
         fi
     done <<< "$outdated_packages"
-    if ! soai_install__run_noisy_command "$micromamba_bin" install -y -p "$env_dir" \
+    if ! soai_managed_runtime__run_conda_package_command "$env_dir" "$mamba_root" "$micromamba_bin" install -y -p "$env_dir" \
             --root-prefix "$mamba_root" \
             --no-rc \
             --override-channels \
@@ -81,7 +86,7 @@ if python_outdated or openssl_outdated or crypto_outdated:
             "${security_packages[@]}"; then
         soai_managed_runtime__die "The managed runtime security update failed. Existing application data was retained; rerun online to complete runtime preparation." || return 1
     fi
-    outdated_packages="$("${env_dir}/bin/python" -c "$security_probe" "$SOAI_MANAGED_RUNTIME_PYTHON_VERSION" "$SOAI_MANAGED_RUNTIME_OPENSSL_VERSION" "$SOAI_MANAGED_RUNTIME_OPENSSL_LTS_VERSION" "${SOAI_LAUNCHER_MODULE_DIR}/darwin_x64_conda_runtime_packages.txt")" || {
+    outdated_packages="$(soai_managed_runtime__outdated_security_packages "$env_dir")" || {
         soai_managed_runtime__die "The managed runtime security versions could not be inspected after installation." || return 1
     }
     if [ -n "$outdated_packages" ]; then
@@ -98,11 +103,19 @@ soai_managed_runtime__tls_smoke_check() {
     return 0
 }
 
-soai_managed_runtime__ensure_posix_cli_dependencies() {
+soai_managed_runtime__ffmpeg_build() {
+    case "$1" in
+        linux-64) printf '%s\n' 'lgpl_hba35b7a_0' ;;
+        linux-aarch64) printf '%s\n' 'lgpl_h36263f1_0' ;;
+        osx-64) printf '%s\n' 'lgpl_hc8c78c0_0' ;;
+        osx-arm64) printf '%s\n' 'lgpl_ha3d7a35_0' ;;
+        *) return 1 ;;
+    esac
+}
+
+soai_managed_runtime__missing_posix_cli_binaries() {
     local env_dir="$1"
-    local state_dir="$2"
-    local micromamba_version="${3:-}"
-    local offline_mode="${4:-0}"
+    local offline_mode="$2"
     if [ -z "$env_dir" ] || [ ! -d "$env_dir" ]; then
         soai_managed_runtime__die "Managed env dir is missing: ${env_dir}" || return 1
     fi
@@ -112,7 +125,7 @@ soai_managed_runtime__ensure_posix_cli_dependencies() {
         linux-64|linux-aarch64|osx-64|osx-arm64) ;;
         *) return 0 ;;
     esac
-    local -a required_binaries=(rg sed awk grep find xargs jq curl wget ffmpeg)
+    local -a required_binaries=(rg sed awk grep find xargs jq curl wget ffmpeg ffprobe)
     local -a missing_binaries=()
     local binary_name=""
     for binary_name in "${required_binaries[@]}"; do
@@ -120,26 +133,59 @@ soai_managed_runtime__ensure_posix_cli_dependencies() {
             missing_binaries+=("$binary_name")
         fi
     done
-    if [ "${#missing_binaries[@]}" -eq 0 ]; then
+    if [ "$offline_mode" != "1" ]; then
+        local ffmpeg_build
+        ffmpeg_build="$(soai_managed_runtime__ffmpeg_build "$platform")" || return 1
+        if [ ! -f "${env_dir}/conda-meta/ffmpeg-9.1.0-${ffmpeg_build}.json" ]; then
+            missing_binaries+=("ffmpeg-9.1.0")
+        fi
+    fi
+    if [ "${#missing_binaries[@]}" -gt 0 ]; then
+        printf '%s' "${missing_binaries[*]}"
+    fi
+}
+
+soai_managed_runtime__ensure_posix_cli_dependencies() {
+    local env_dir="$1"
+    local state_dir="$2"
+    local micromamba_version="${3:-}"
+    local offline_mode="${4:-0}"
+    local missing_binaries=""
+    missing_binaries="$(soai_managed_runtime__missing_posix_cli_binaries "$env_dir" "$offline_mode")" || return 1
+    if [ -z "$missing_binaries" ]; then
         return 0
     fi
     if [ "$offline_mode" = "1" ]; then
-        soai_managed_runtime__die "STAY_OFFLINE=true but POSIX CLI dependencies are missing from the managed env (${missing_binaries[*]}). Disable STAY_OFFLINE and run once online." || return 1
+        soai_managed_runtime__die "STAY_OFFLINE=true but POSIX CLI dependencies are missing from the managed env (${missing_binaries}). Disable STAY_OFFLINE and run once online." || return 1
     fi
+    local platform
+    local ffmpeg_build
+    platform="$(soai_managed_runtime__detect_platform)" || return 1
+    ffmpeg_build="$(soai_managed_runtime__ffmpeg_build "$platform")" || return 1
     local micromamba_bin
     micromamba_bin="$(soai_managed_runtime__ensure_micromamba "$state_dir" "$micromamba_version" "$offline_mode")" || return 1
     local mamba_root="${state_dir}/managed_runtime/mamba_root"
     if ! mkdir -p "$mamba_root"; then
         soai_managed_runtime__die "Failed to create mamba root: ${mamba_root}" || return 1
     fi
-    if ! soai_install__run_noisy_command "${micromamba_bin}" install -y -p "$env_dir" \
+    if ! soai_managed_runtime__run_conda_package_command "$env_dir" "$mamba_root" "${micromamba_bin}" install -y -p "$env_dir" \
             --root-prefix "$mamba_root" \
             --no-rc \
             --override-channels \
             -c conda-forge \
-            ripgrep sed gawk grep findutils jq curl wget "ffmpeg=*=lgpl*"; then
+            ripgrep sed gawk grep findutils jq curl wget "ffmpeg=9.1.0=${ffmpeg_build}"; then
         soai_managed_runtime__die "micromamba POSIX CLI dependency install failed at: ${env_dir}" || return 1
     fi
+    missing_binaries="$(soai_managed_runtime__missing_posix_cli_binaries "$env_dir" "$offline_mode")" || return 1
+    if [ -n "$missing_binaries" ]; then
+        soai_managed_runtime__die "Managed POSIX CLI dependencies are still missing after installation (${missing_binaries}). Rerun SoAI setup to repair the managed environment." || return 1
+    fi
+}
+
+soai_managed_runtime__python_build_dependencies_match() {
+    local env_dir="$1"
+    [ -x "${env_dir}/bin/python" ] || return 1
+    "${env_dir}/bin/python" -B -c "import pip, setuptools, wheel; raise SystemExit(0 if setuptools.__version__ == '${SOAI_MANAGED_RUNTIME_SETUPTOOLS_VERSION}' else 1)" >/dev/null 2>&1
 }
 
 soai_managed_runtime__ensure_python_build_dependencies() {
@@ -150,7 +196,7 @@ soai_managed_runtime__ensure_python_build_dependencies() {
     if [ -z "$env_dir" ] || [ ! -x "${env_dir}/bin/python" ]; then
         soai_managed_runtime__die "Managed env python is missing for build dependency validation: ${env_dir}" || return 1
     fi
-    if "${env_dir}/bin/python" -c "import pip, setuptools, wheel; raise SystemExit(0 if setuptools.__version__ == '${SOAI_MANAGED_RUNTIME_SETUPTOOLS_VERSION}' else 1)" >/dev/null 2>&1; then
+    if soai_managed_runtime__python_build_dependencies_match "$env_dir"; then
         return 0
     fi
     if [ "$offline_mode" = "1" ]; then
@@ -162,7 +208,7 @@ soai_managed_runtime__ensure_python_build_dependencies() {
     if ! mkdir -p "$mamba_root"; then
         soai_managed_runtime__die "Failed to create mamba root: ${mamba_root}" || return 1
     fi
-    if ! soai_install__run_noisy_command "${micromamba_bin}" install -y -p "$env_dir" \
+    if ! soai_managed_runtime__run_conda_package_command "$env_dir" "$mamba_root" "${micromamba_bin}" install -y -p "$env_dir" \
             --root-prefix "$mamba_root" \
             --no-rc \
             --override-channels \
@@ -189,7 +235,7 @@ soai_managed_runtime__env_python_matches_version() {
         return 1
     fi
     local actual_major_minor=""
-    actual_major_minor="$("${env_dir}/bin/python" -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')" 2>/dev/null)" || return 1
+    actual_major_minor="$("${env_dir}/bin/python" -B -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')" 2>/dev/null)" || return 1
     [ "$actual_major_minor" = "$expected_major_minor" ]
 }
 
@@ -209,6 +255,37 @@ soai_managed_runtime__remove_default_env() {
     rm -rf "$env_abs"
 }
 
+soai_managed_runtime__environment_packages_are_current() {
+    local env_dir="$1"
+    local python_version="$2"
+    local offline_mode="$3"
+    soai_managed_runtime__is_conda_env_dir "$env_dir" || return 1
+    soai_managed_runtime__env_python_matches_version "$env_dir" "$python_version" || return 1
+    local outdated_packages=""
+    outdated_packages="$(soai_managed_runtime__outdated_security_packages "$env_dir")" || return 1
+    [ -z "$outdated_packages" ] || return 1
+    soai_managed_runtime__sqlite_runtime_matches "$env_dir" || return 1
+    local missing_binaries=""
+    missing_binaries="$(soai_managed_runtime__missing_posix_cli_binaries "$env_dir" "$offline_mode")" || return 1
+    [ -z "$missing_binaries" ] || return 1
+    soai_managed_runtime__tesseract_is_valid "$env_dir" || return 1
+    soai_managed_runtime__python_build_dependencies_match "$env_dir"
+}
+
+soai_managed_runtime__prepare_environment_components() {
+    local env_dir="$1"
+    local state_dir="$2"
+    local micromamba_version="$3"
+    local offline_mode="$4"
+    soai_managed_runtime__ensure_security_updates "$env_dir" "$state_dir" "$micromamba_version" "$offline_mode" || return 1
+    soai_managed_runtime__ensure_env_uses_system_ca "$env_dir"
+    soai_managed_runtime__ensure_sqlite_runtime "$env_dir" "$state_dir" "$micromamba_version" "$offline_mode" || return 1
+    soai_managed_runtime__ensure_posix_cli_dependencies "$env_dir" "$state_dir" "$micromamba_version" "$offline_mode" || return 1
+    soai_managed_runtime__ensure_tesseract "$env_dir" "$state_dir" "$micromamba_version" "$offline_mode" || return 1
+    soai_managed_runtime__ensure_python_build_dependencies "$env_dir" "$state_dir" "$micromamba_version" "$offline_mode" || return 1
+    soai_managed_runtime__ensure_security_updates "$env_dir" "$state_dir" "$micromamba_version" "$offline_mode" || return 1
+}
+
 soai_managed_runtime_ensure_env() {
     local env_dir="$1"
     local python_version="$2"
@@ -216,9 +293,14 @@ soai_managed_runtime_ensure_env() {
     local lock_base="$4"
     local micromamba_version="${5:-}"
     local offline_mode="${6:-0}"
+    local runtime_scope="${7:-full}"
     if [ -z "$env_dir" ] || [ -z "$python_version" ] || [ -z "$state_dir" ] || [ -z "$lock_base" ]; then
         soai_managed_runtime__die "Invalid managed runtime arguments." || return 1
     fi
+    case "$runtime_scope" in
+        full|certificates|none) ;;
+        *) soai_managed_runtime__die "Invalid managed runtime mutation scope." || return 1 ;;
+    esac
     if ! mkdir -p "$state_dir" "$lock_base"; then
         soai_managed_runtime__die "Failed to create managed runtime dirs." || return 1
     fi
@@ -233,39 +315,33 @@ soai_managed_runtime_ensure_env() {
             soai_managed_runtime__release_lock_dir "$lock_dir"
         fi
     }
+    if [ "$runtime_scope" != full ]; then
+        if ! soai_managed_runtime__environment_packages_are_current "$env_dir" "$python_version" "$offline_mode"; then
+            soai_managed_runtime__release_lock_dir_once
+            soai_managed_runtime__die "Managed runtime packages are missing, outdated or failed verification outside this update's protected state. Restore the update and rerun the installer to protect the complete runtime before repairing it." || return 1
+        fi
+        if [ "$runtime_scope" = certificates ]; then
+            soai_managed_runtime__ensure_env_uses_system_ca "$env_dir"
+        fi
+        soai_managed_runtime__release_lock_dir_once
+        return 0
+    fi
     if soai_managed_runtime__is_conda_env_dir "$env_dir"; then
         if ! soai_managed_runtime__env_python_matches_version "$env_dir" "$python_version"; then
             if [ "$offline_mode" = "1" ]; then
                 soai_managed_runtime__release_lock_dir_once
                 soai_managed_runtime__die "STAY_OFFLINE=true but managed env Python version does not match ${python_version}. Disable STAY_OFFLINE and run once online." || return 1
             fi
+            soai_managed_runtime__require_conda_package_space "$env_dir" "${state_dir}/managed_runtime/mamba_root" || {
+                soai_managed_runtime__release_lock_dir_once
+                return 1
+            }
             soai_managed_runtime__remove_default_env "$env_dir" || {
                 soai_managed_runtime__release_lock_dir_once
                 soai_managed_runtime__die "Managed env Python version does not match ${python_version}. Delete the stale env and re-run: ${env_dir}" || return 1
             }
         else
-            soai_managed_runtime__ensure_security_updates "$env_dir" "$state_dir" "$micromamba_version" "$offline_mode" || {
-                soai_managed_runtime__release_lock_dir_once
-                return 1
-            }
-            soai_managed_runtime__ensure_env_uses_system_ca "$env_dir"
-            soai_managed_runtime__ensure_sqlite_runtime "$env_dir" "$state_dir" "$micromamba_version" "$offline_mode" || {
-                soai_managed_runtime__release_lock_dir_once
-                return 1
-            }
-            soai_managed_runtime__ensure_posix_cli_dependencies "$env_dir" "$state_dir" "$micromamba_version" "$offline_mode" || {
-                soai_managed_runtime__release_lock_dir_once
-                return 1
-            }
-            soai_managed_runtime__ensure_tesseract "$env_dir" "$state_dir" "$micromamba_version" "$offline_mode" || {
-                soai_managed_runtime__release_lock_dir_once
-                return 1
-            }
-            soai_managed_runtime__ensure_python_build_dependencies "$env_dir" "$state_dir" "$micromamba_version" "$offline_mode" || {
-                soai_managed_runtime__release_lock_dir_once
-                return 1
-            }
-            soai_managed_runtime__ensure_security_updates "$env_dir" "$state_dir" "$micromamba_version" "$offline_mode" || {
+            soai_managed_runtime__prepare_environment_components "$env_dir" "$state_dir" "$micromamba_version" "$offline_mode" || {
                 soai_managed_runtime__release_lock_dir_once
                 return 1
             }
@@ -278,6 +354,12 @@ soai_managed_runtime_ensure_env() {
         soai_managed_runtime__die "Environment path exists but is not a directory: ${env_dir}" || return 1
     fi
     if [ -x "${env_dir}/bin/python" ] && [ ! -d "${env_dir}/conda-meta" ]; then
+        if [ "$offline_mode" != "1" ]; then
+            soai_managed_runtime__require_conda_package_space "$env_dir" "${state_dir}/managed_runtime/mamba_root" || {
+                soai_managed_runtime__release_lock_dir_once
+                return 1
+            }
+        fi
         if [ "$offline_mode" != "1" ] && soai_managed_runtime__remove_default_env "$env_dir"; then
             :
         else
@@ -286,6 +368,12 @@ soai_managed_runtime_ensure_env() {
         fi
     fi
     if [ -d "$env_dir" ] && ! soai_managed_runtime__is_conda_env_dir "$env_dir"; then
+        if [ "$offline_mode" != "1" ]; then
+            soai_managed_runtime__require_conda_package_space "$env_dir" "${state_dir}/managed_runtime/mamba_root" || {
+                soai_managed_runtime__release_lock_dir_once
+                return 1
+            }
+        fi
         if [ "$offline_mode" != "1" ] && soai_managed_runtime__remove_default_env "$env_dir"; then
             :
         else
@@ -311,7 +399,7 @@ soai_managed_runtime_ensure_env() {
         soai_managed_runtime__release_lock_dir_once
         soai_managed_runtime__die "Failed to create mamba root: ${mamba_root}" || return 1
     fi
-    if ! soai_install__run_noisy_command "${micromamba_bin}" create -y -p "$env_dir" \
+    if ! soai_managed_runtime__run_conda_package_command "$env_dir" "$mamba_root" "${micromamba_bin}" create -y -p "$env_dir" \
             --root-prefix "$mamba_root" \
             --no-rc \
             --override-channels \
@@ -351,7 +439,7 @@ soai_managed_runtime_ensure_env() {
             soai_managed_runtime__release_lock_dir_once
             soai_managed_runtime__die "Managed runtime conda requirements are empty: ${conda_requirements_path}" || return 1
         fi
-        if ! soai_install__run_noisy_command "${micromamba_bin}" install -y -p "$env_dir" \
+        if ! soai_managed_runtime__run_conda_package_command "$env_dir" "$mamba_root" "${micromamba_bin}" install -y -p "$env_dir" \
                 --root-prefix "$mamba_root" \
                 --no-rc \
                 --override-channels \
@@ -361,28 +449,7 @@ soai_managed_runtime_ensure_env() {
             soai_managed_runtime__die "micromamba platform runtime package install failed (${platform})." || return 1
         fi
     fi
-    soai_managed_runtime__ensure_security_updates "$env_dir" "$state_dir" "$micromamba_version" "$offline_mode" || {
-        soai_managed_runtime__release_lock_dir_once
-        return 1
-    }
-    soai_managed_runtime__ensure_env_uses_system_ca "$env_dir"
-    soai_managed_runtime__ensure_sqlite_runtime "$env_dir" "$state_dir" "$micromamba_version" "$offline_mode" || {
-        soai_managed_runtime__release_lock_dir_once
-        return 1
-    }
-    soai_managed_runtime__ensure_posix_cli_dependencies "$env_dir" "$state_dir" "$micromamba_version" "$offline_mode" || {
-        soai_managed_runtime__release_lock_dir_once
-        return 1
-    }
-    soai_managed_runtime__ensure_tesseract "$env_dir" "$state_dir" "$micromamba_version" "$offline_mode" || {
-        soai_managed_runtime__release_lock_dir_once
-        return 1
-    }
-    soai_managed_runtime__ensure_python_build_dependencies "$env_dir" "$state_dir" "$micromamba_version" "$offline_mode" || {
-        soai_managed_runtime__release_lock_dir_once
-        return 1
-    }
-    soai_managed_runtime__ensure_security_updates "$env_dir" "$state_dir" "$micromamba_version" "$offline_mode" || {
+    soai_managed_runtime__prepare_environment_components "$env_dir" "$state_dir" "$micromamba_version" "$offline_mode" || {
         soai_managed_runtime__release_lock_dir_once
         return 1
     }

@@ -91,7 +91,6 @@ def register_routes(routers: ApiRouters) -> None:
             provider_get_external=provider_coordinator.provider_get_external,
             plugin_manager=dependencies.plugin_manager,
             virtual_model_get=dependencies.model_virtual_model_service.virtual_model_get,
-            state_aggregator=dependencies.state_aggregator,
             orchestrator_lifecycle=dependencies.orchestrator_lifecycle,
             chat_template_role_policy_resolver=dependencies.chat_template_role_policy_resolver,
             request_context=require_request_context_instance(request),

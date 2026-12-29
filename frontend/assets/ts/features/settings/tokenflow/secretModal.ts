@@ -11,7 +11,7 @@ import { createModalElementResolver } from '@core/modals/modalElementResolver.ts
 import { renderModalBody, renderSplitModalFooter, renderStandardModalHeader } from '@core/modals/scaffold.ts';
 import { modalUiId, modalUiSelector } from '@core/modals/uiIds.ts';
 import { uiAttr, uiHtml } from '@core/security/uiHtml.ts';
-import { getIconSync } from '@core/ui/icons/iconservice/public.ts';
+import { renderModalHeroIcon } from '@core/ui/icons/heroIcons.ts';
 import { copyTextToClipboard, resolveClipboardService } from '@core/ui/modals/dialogs/clipboardCopy.ts';
 import { parseNotificationType } from '@core/ui/notifications/notificationTypeParsing.ts';
 import { showNotification } from '@core/ui/notifications/notifications.ts';
@@ -28,7 +28,7 @@ const createSettingsTokenSecretModalElement = (config: SettingsTokenSecretModalC
             modalId: config.modalId,
             title: config.title
         }),
-        body: renderModalBody(uiHtml`<div class="confirmation-body"><div class="confirmation-icon" aria-hidden="true">${getIconSync('copy-modal', { size: 28 })}</div><div class="confirmation-message" data-modal-localize="text">${config.title}</div><div class="confirmation-description" data-modal-localize="text">${config.message} <span class="settings-token-flow-modal__description-emphasis" data-modal-localize="text">${config.messageEmphasis}</span></div></div><div class="settings-token-secret-display form-row-split manual-path-row settings-token-flow-modal__field"><div class="form-col-main"><input dir="ltr" type="text" id="${uiAttr(modalUiId(config.modalId, 'value'))}" class="form-input settings-token-secret-field" aria-label="${uiAttr(config.title)}" readonly spellcheck="false" autocapitalize="off" autocomplete="off" data-modal-localize="aria-label"></div></div>`, { className: 'prompt-modal-content' }),
+        body: renderModalBody(uiHtml`<div class="confirmation-body"><div class="confirmation-icon" aria-hidden="true">${renderModalHeroIcon('modal-copy')}</div><div class="confirmation-message" data-modal-localize="text">${config.title}</div><div class="confirmation-description" data-modal-localize="text">${config.message} <span class="settings-token-flow-modal__description-emphasis" data-modal-localize="text">${config.messageEmphasis}</span></div></div><div class="settings-token-secret-display form-row-split manual-path-row settings-token-flow-modal__field"><div class="form-col-main"><input dir="ltr" type="text" id="${uiAttr(modalUiId(config.modalId, 'value'))}" class="form-input settings-token-secret-field" aria-label="${uiAttr(config.title)}" readonly spellcheck="false" autocapitalize="off" autocomplete="off" data-modal-localize="aria-label"></div></div>`, { className: 'prompt-modal-content' }),
         footer: renderSplitModalFooter({
             left: renderModalFooterCloseButton({ modalId: config.modalId, text: i18n.t('common.close') }),
             right: toTrustedUiHtml(

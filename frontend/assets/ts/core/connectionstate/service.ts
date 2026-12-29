@@ -205,4 +205,4 @@ const getConnectionState = (): ConnectionState => {
 };
 
 export { ConnectionState, CONNECTION_STATE_SERVICE_ID, createConnectionState, getConnectionState };
-export type { ConnectionEndpoint, ConnectionStateOptions, BaseUrlListener, OnChangeOptions, WhenReadyOptions };
+export type { ConnectionStateOptions, BaseUrlListener, OnChangeOptions };

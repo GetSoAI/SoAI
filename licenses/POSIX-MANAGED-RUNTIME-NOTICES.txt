@@ -1,0 +1,51 @@
+SoAI Linux and macOS Managed Runtime Notices
+===========================================
+
+SoAI prepares its managed runtime from conda-forge. The packages below are
+installed into the managed environment, along with dependencies selected by
+the package solver. Exact package identities are recorded in the environment's
+conda-meta directory. Refer to the selected package distributions for their
+license and attribution information. The desktop archives also include pinned
+micromamba and ripgrep archives with their upstream notices.
+
+  Package recipes and sources: https://conda-forge.org/
+
+Python and packaging tools
+--------------------------
+
+  CPython: Python Software Foundation terms. https://www.python.org/
+  OpenSSL: Apache-2.0. https://www.openssl.org/
+  pip, setuptools and wheel: MIT. https://www.pypa.io/
+
+Managed command-line tools
+--------------------------
+
+  ripgrep: MIT OR Unlicense. https://github.com/BurntSushi/ripgrep
+  sed: GPL-3.0-only per conda-forge. https://www.gnu.org/software/sed/
+  gawk: GPL-3.0-or-later. https://www.gnu.org/software/gawk/
+  grep: GPL-3.0-or-later. https://www.gnu.org/software/grep/
+  findutils (find and xargs): GPL-3.0-or-later. https://www.gnu.org/software/findutils/
+  wget: GPL-3.0-or-later. https://www.gnu.org/software/wget/
+  jq: MIT. https://jqlang.org/
+  curl: curl license. https://curl.se/
+
+FFmpeg
+------
+
+SoAI runs FFmpeg and FFprobe as separate executables. The managed packages
+are the conda-forge FFmpeg 9.1.0 LGPL variants.
+
+  Linux x86-64: lgpl_hba35b7a_0
+  Linux ARM64: lgpl_h36263f1_0
+  macOS Intel: lgpl_hc8c78c0_0
+  macOS Apple silicon: lgpl_ha3d7a35_0
+
+See the selected package for the applicable license files.
+FFmpeg source and licensing information: https://ffmpeg.org/
+
+macOS Intel packages
+--------------------
+
+The macOS Intel runtime also installs ONNX Runtime (MIT, https://onnxruntime.ai/)
+and cryptography (Apache-2.0 OR BSD-3-Clause, https://cryptography.io/) through
+conda-forge. See the selected packages for their third-party notices.

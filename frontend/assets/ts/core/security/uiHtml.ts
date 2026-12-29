@@ -44,6 +44,8 @@ const joinUiHtml = (values: readonly TrustedHtml[]): TrustedHtml => {
     return createTrustedHtmlValue(parts.join(''));
 };
 
+const repeatUiHtml = (count: number, render: (index: number) => TrustedHtml): TrustedHtml => joinUiHtml(Array.from(new Array(count).keys(), render));
+
 const uiAttributes = (attributes: Readonly<Record<string, UiAttributeValue>>): TrustedHtml => {
     const parts: string[] = [];
     for (const [name, value] of Object.entries(attributes)) {
@@ -80,5 +82,5 @@ const uiHtml = (strings: TemplateStringsArray, ...values: UiHtmlValue[]): Truste
     return createTrustedHtmlValue(parts.join(''));
 };
 
-export { EMPTY_UI_HTML, joinUiHtml, staticUiHtml, uiAttr, uiAttributes, uiHtml, uiText };
+export { EMPTY_UI_HTML, joinUiHtml, repeatUiHtml, staticUiHtml, uiAttr, uiAttributes, uiHtml, uiText };
 export type { UiAttributeValue };

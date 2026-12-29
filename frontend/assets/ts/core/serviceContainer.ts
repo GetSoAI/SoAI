@@ -3,7 +3,6 @@
 
 import { assertNonEmptyString } from '@core/assertions.ts';
 import { hasFunctionProperty, isObject, isString } from '@core/typeGuards.ts';
-import { ensureError } from '@core/errors/coerce.ts';
 
 interface ServiceMetadata {
     registeredAt: number;
@@ -26,13 +25,6 @@ interface ServiceInfo {
     name: string;
     instance: SoAIRegisteredService;
     metadata: ServiceMetadata | undefined;
-}
-
-interface InitializeResult {
-    name: string;
-    initialized?: boolean;
-    skipped?: boolean;
-    error?: Error | null;
 }
 
 interface InitializableService {
@@ -202,36 +194,6 @@ class ServiceContainer {
         return metadata?.initialized ?? false;
     }
 
-    markUninitialized(name: string): void {
-        const normalizedName = normalizeServiceName(name);
-        const metadata = this.#serviceMetadata.get(normalizedName);
-        if (!metadata) {
-            throw new Error(`Service ${normalizedName} is not registered`);
-        }
-        metadata.initialized = false;
-        delete metadata.initializedAt;
-        this.#pendingInitializations.delete(normalizedName);
-    }
-
-    async initializeAll(names: string[] | null = null): Promise<InitializeResult[]> {
-        const targetServices = names ?? Array.from(this.#services.keys());
-        const initializeTasks = targetServices.map((name) => {
-            if (this.isInitialized(name)) {
-                return Promise.resolve({ name, skipped: true });
-            }
-            const initializeService = async (): Promise<InitializeResult> => {
-                try {
-                    await this.initialize(name);
-                    return { name, initialized: true };
-                } catch (error) {
-                    throw ensureError(error);
-                }
-            };
-            return initializeService();
-        });
-        return Promise.all(initializeTasks);
-    }
-
     clear(): void {
         this.#services.clear();
         this.#serviceMetadata.clear();
@@ -295,4 +257,4 @@ const getServiceContainer = (): ServiceContainer => {
     return defaultServiceContainer;
 };
 
-export { ServiceContainer, getServiceContainer };
+export { ServiceContainer, getServiceContainer, isCanonicalServiceId };

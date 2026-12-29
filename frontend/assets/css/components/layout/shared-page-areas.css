@@ -56,22 +56,6 @@
         color: var(--text-secondary);
     }
 
-    .box-title {
-        font-weight: 600;
-        color: var(--text-secondary);
-        margin: 0;
-        font-size: var(--font-size-micro-extended);
-        text-transform: var(--text-case-label);
-        letter-spacing: var(--tracking-05px);
-    }
-    .box-subtitle {
-        font-size: var(--font-size-xs);
-        color: var(--text-tertiary);
-    }
-    .box-content {
-        padding: var(--space-2);
-    }
-
     .stat-value {
         font-size: var(--font-size-heading-lg);
         font-weight: 600;
@@ -80,42 +64,22 @@
         margin-bottom: var(--space-15);
     }
 
-    :where(.ui-surface-panel, .chat-configuration-modal .rag-document-item, .folder-picker-current-path, .automation-window-run-item, .automation-occurrence-summary, .automation-occurrence-excerpt, .automation-occurrence-plan, .automation-occurrence-todo, .automation-month-day, .automation-automation-row, .chat-page-suggestion-card, .inline-activity, .tool-call, .chat-comparison-chevron, .chat-avatar-preview.message-avatar, .chat-inline-media-card, .wizard-summary-item, .automation-week-column) {
+    :where(.ui-surface-panel, .chat-configuration-modal .rag-document-item, .folder-picker-current-path, .automation-window-run-item, .automation-occurrence-summary, .automation-occurrence-excerpt, .automation-occurrence-plan, .automation-occurrence-todo, .automation-month-day, .automation-automation-row, .inline-activity, .tool-call, .chat-comparison-chevron, .chat-avatar-preview.message-avatar, .chat-inline-media-card, .wizard-summary-item, .automation-week-column) {
         border-radius: var(--border-radius);
         border: var(--border-width-1) solid var(--glass-border-strong);
         background: var(--glass-surface-light);
     }
 
-    :where(.ui-caption-label, .stat-label, .card-title, .section-title, .gpu-control-title, .modeldetail-card-title, .automation-pane-section-title, .category-title, .model-test-logs-header .model-test-logs-title, .model-plugin-label) {
+    :where(.ui-surface-panel, .folder-picker-current-path, .wizard-summary-item, .automation-window-run-item, .automation-month-day, .automation-week-column, .automation-occurrence-summary, .automation-occurrence-excerpt, .automation-occurrence-plan, .automation-occurrence-todo) {
+        background-image: var(--surface-raised-background);
+    }
+
+    :where(.ui-caption-label, .stat-label, .ui-raised-header__title, .card-title, .section-title, .gpu-control-title, .modeldetail-card-title, .automation-pane-section-title, .category-title, .model-test-logs-header .model-test-logs-title, .model-plugin-label) {
         font-size: var(--font-size-xs);
         font-weight: 500;
         color: var(--text-secondary);
         text-transform: var(--text-case-label);
         letter-spacing: var(--tracking-05px);
-    }
-
-    .ui-caption-label--strong {
-        font-size: var(--font-size-caption-plus);
-        font-weight: 600;
-        letter-spacing: var(--tracking-05px);
-        text-transform: var(--text-case-label);
-    }
-
-    :where(.ui-caption-label--weather, .assistant-weather-widget__strip-title, .assistant-weather-widget__hour-label, .assistant-weather-widget__day-label, .assistant-weather-widget__location) {
-        font-size: var(--font-size-caption-plus);
-        font-weight: 600;
-        letter-spacing: var(--tracking-05em);
-        text-transform: var(--text-case-label);
-    }
-
-    .assistant-weather-widget__location {
-        --ui-caption-label-weather-font-size: var(--font-size-xs);
-    }
-
-    .collection-filters {
-        display: flex;
-        gap: var(--space-2);
-        align-items: center;
     }
 
     .page-content-area {
@@ -163,12 +127,6 @@
         scroll-padding-bottom: calc(var(--layout-container-padding) + var(--ui-safe-area-inset-bottom));
     }
 
-    .sections-page,
-    .analytics-page {
-        display: flex;
-        flex-direction: column;
-    }
-
     .analytics-stack {
         padding-bottom: var(--layout-container-padding);
     }
@@ -194,5 +152,24 @@
             flex-wrap: nowrap;
             justify-content: flex-end;
         }
+    }
+
+    :is(.ui-pane-content, .ui-pane-surface, .ui-pane-surface-body) {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    .ui-pane-content {
+        min-width: 0;
+    }
+
+    :is(.ui-pane-surface, .ui-pane-surface-body) {
+        flex: 1 1 auto;
+    }
+
+    .ui-pane-surface-body {
+        position: relative;
     }
 }

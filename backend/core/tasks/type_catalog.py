@@ -59,6 +59,8 @@ TASK_TYPE_IMAGE_VARIATION = "image_variation"
 TASK_TYPE_MCP_ELICITATION = "mcp_elicitation"
 TASK_TYPE_MCP_SAMPLING = "mcp_sampling"
 TASK_TYPE_MCP_TOOL_CALL = "mcp_tool_call"
+TASK_TYPE_MODEL_DISCOVERY = "model_discovery"
+TASK_OWNER_MODEL_DISCOVERY_AUTOMATIC = "models"
 TASK_TYPE_MODEL_DOWNLOAD = "model_download"
 TASK_TYPE_OPENAI_RESPONSE = "openai_response"
 TASK_TYPE_PLUGIN_CLONE = "plugin_clone"
@@ -70,12 +72,16 @@ TASK_TYPE_RAG_REINDEX = "rag_reindex"
 TASK_TYPE_RAG_SEARCH = "rag_search"
 TASK_TYPE_RAG_WEB_FETCH_INGEST = "rag_web_fetch_ingest"
 TASK_TYPE_SOFTWARE_UPDATE = "software_update"
+TASK_TYPE_STUDIO_JOB = "studio_job"
 TASK_TYPE_TEXT_TO_SPEECH = "text_to_speech"
+TASK_TYPE_TEXT_TRANSLATION = "text_translation"
 TASK_TYPE_WALLPAPER_UPDATE = "wallpaper_update"
 TASK_TYPE_WEB_FETCH = "web_fetch"
 TASK_TYPE_WEB_SEARCH = "web_search"
 
 TASK_OWNER_FILE_EXPLORER_COPY_BATCH = "file_explorer_copy:batch"
+TASK_OWNER_FILE_EXPLORER_CONVERT = "file_explorer_convert"
+FILE_CONVERSION_TASK_PREFIX = "file-conversion-"
 TASK_OWNER_FILE_EXPLORER_DELETE_BATCH = "file_explorer_delete:batch"
 TASK_OWNER_FILE_EXPLORER_MOVE_BATCH = "file_explorer_move:batch"
 TASK_OWNER_FILE_EXPLORER_UPLOAD_SINGLE = "file_explorer_upload:single"
@@ -112,10 +118,12 @@ ORCHESTRATED_INFERENCE_TASK_TYPES = frozenset(
         TASK_TYPE_EMBEDDING,
         TASK_TYPE_IMAGE_GENERATION,
         TASK_TYPE_TEXT_TO_SPEECH,
+        TASK_TYPE_TEXT_TRANSLATION,
         TASK_TYPE_AUDIO_TRANSCRIPTION,
         TASK_TYPE_AUDIO_TRANSLATION,
         TASK_TYPE_IMAGE_EDIT,
         TASK_TYPE_IMAGE_VARIATION,
+        TASK_TYPE_STUDIO_JOB,
     )
 )
 
@@ -143,6 +151,7 @@ BASE_TASK_TYPES = (
     TASK_TYPE_MCP_ELICITATION,
     TASK_TYPE_MCP_SAMPLING,
     TASK_TYPE_MCP_TOOL_CALL,
+    TASK_TYPE_MODEL_DISCOVERY,
     TASK_TYPE_MODEL_DOWNLOAD,
     TASK_TYPE_OPENAI_RESPONSE,
     TASK_TYPE_PLUGIN_CLONE,
@@ -154,7 +163,9 @@ BASE_TASK_TYPES = (
     TASK_TYPE_RAG_SEARCH,
     TASK_TYPE_RAG_WEB_FETCH_INGEST,
     TASK_TYPE_SOFTWARE_UPDATE,
+    TASK_TYPE_STUDIO_JOB,
     TASK_TYPE_TEXT_TO_SPEECH,
+    TASK_TYPE_TEXT_TRANSLATION,
     TASK_TYPE_WALLPAPER_UPDATE,
     TASK_TYPE_WEB_FETCH,
     TASK_TYPE_WEB_SEARCH,
@@ -178,7 +189,9 @@ def requires_owner_terminal_settlement(task_type: TaskTypeId, *, owner_id: str |
         is_orchestrated_inference_task_type(task_type)
         or task_type
         in (
+            TASK_TYPE_CONVERSATION_PDF_EXPORT,
             TASK_TYPE_HARDWARE_SOAIBENCH,
+            TASK_TYPE_MODEL_DISCOVERY,
             TASK_TYPE_SOFTWARE_UPDATE,
         )
         or (
@@ -186,6 +199,7 @@ def requires_owner_terminal_settlement(task_type: TaskTypeId, *, owner_id: str |
             and owner_id
             in (
                 TASK_OWNER_FILE_EXPLORER_COPY_BATCH,
+                TASK_OWNER_FILE_EXPLORER_CONVERT,
                 TASK_OWNER_FILE_EXPLORER_DELETE_BATCH,
                 TASK_OWNER_FILE_EXPLORER_MOVE_BATCH,
                 TASK_OWNER_FILE_EXPLORER_UPLOAD_SINGLE,

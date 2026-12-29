@@ -17,8 +17,6 @@ import type { PageDomOwnerHost } from '@core/routing/pages/basepagecore/PageDom.
 import type { PageLifecycleOwnerHost } from '@core/routing/pages/basepage/PageLifecycle.ts';
 import type { ChatPageEmptyState } from '@features/chat/public.ts';
 
-type ChatPageRenderScope = 'conversation-list' | 'conversation-current';
-
 interface ChatConversationListRenderDependencies extends ChatConversationRuntimeOwner, ChatConversationStateHost, ChatSettingsStateHost, ChatViewStateHost, ChatUiTaskScopeHost, ChatConversationViewHost, ChatPagePresentationHost, PageDomOwnerHost {
     conversationToolbarSession: {
         isConversationSelected(conversationId: string): boolean;
@@ -40,4 +38,4 @@ interface ChatSearchDependencies extends ChatViewStateHost, PageServicesOwnerHos
     renderConversationList(): Promise<void>;
 }
 
-export type { ChatConversationListRenderDependencies, ChatCurrentConversationRenderDependencies, ChatPageRenderScope, ChatSearchDependencies, ConversationRenderCache };
+export type { ChatConversationListRenderDependencies, ChatCurrentConversationRenderDependencies, ChatSearchDependencies, ConversationRenderCache };

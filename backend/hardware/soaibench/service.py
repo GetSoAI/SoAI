@@ -316,7 +316,9 @@ class SoAIBenchService:
         return identity_payload_for_history(snapshot, identity)
 
     async def _gpu_snapshot(self) -> JSONDict:
-        return await self._deps.hardware_manager.get_system_info(["gpu"], cache=False)
+        return await self._deps.hardware_manager.get_system_info(
+            ["gpu"], cache=True, include_gpu_capabilities=False
+        )
 
     def _require_ready(self) -> None:
         if self._ready.is_set():

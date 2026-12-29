@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from core.errors.exceptions import ValidationError
 from core.openai.request_field_filtering import build_inference_request_payload
@@ -49,6 +49,7 @@ __all__ = (
 @dataclass(frozen=True, slots=True)
 class PreparedChatUsagePreviewRequest:
     inference_request_json: JSONDict
+    compaction_warning: Literal["context_budget_unavailable"] | None
 
 
 def _require_request_model(inference_request_json: JSONDict) -> None:
@@ -138,8 +139,6 @@ async def prepare_chat_usage_preview_request(
         model_id=resolve_optional_model_name(request_json),
     )
 
-    messages = await project_agentic_prompt_messages(canonical_prompt_messages)
-    request_json["messages"] = messages
     token_count_context = clone_request_context(request.state.context)
     token_count_context.skill_execution_context = SkillExecutionContext(
         await api_context.dependencies.database_skills.preview(
@@ -152,7 +151,7 @@ async def prepare_chat_usage_preview_request(
         request_json=request_json,
         context=token_count_context,
         request_source=REQUEST_SOURCE_WEBUI_WS,
-        message_index=len(messages),
+        message_index=len(canonical_prompt_messages),
         assistant_at_ms=now_ms,
         assistant_turn_at_ms=now_ms,
         model_variant_index=0,
@@ -163,11 +162,12 @@ async def prepare_chat_usage_preview_request(
         ),
     )
     inference_request_json = (
-        dict(prepared_request.prepared_agent_request.final_payload)
+        dict(prepared_request.prepared_agent_request.provider_payload)
         if prepared_request.prepared_agent_request is not None
         else build_inference_request_payload(prepared_request.request_json)
     )
     _require_request_model(inference_request_json)
     return PreparedChatUsagePreviewRequest(
         inference_request_json=inference_request_json,
+        compaction_warning=prepared_request.compaction_warning,
     )

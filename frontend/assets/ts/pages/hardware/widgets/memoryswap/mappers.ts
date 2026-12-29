@@ -5,7 +5,7 @@ import { i18n } from '@core/i18n/index.ts';
 import { formatBytes } from '@core/primitives/byteSize.ts';
 import { clampPercent } from '@core/primitives/clampNumber.ts';
 import { isFiniteNumber } from '@core/typeGuards.ts';
-import { isJsonObject, type JsonValue } from '@core/types/jsonValues.ts';
+import type { JsonValue } from '@core/types/jsonValues.ts';
 import { formatProcessMemory } from '@features/hardware/public.ts';
 import type { HardwarePageSnapshot } from '@pages/hardware/types.ts';
 import { normalizeProcessRecord, resolveProcessDisplayName } from '@pages/hardware/widgets/processes/mappers.ts';
@@ -22,7 +22,6 @@ const buildMemorySwapRenderModel = (input: MemorySwapPanelInput): MemorySwapRend
     const processes = buildProcessUsageRows(input.mode, rows);
     const processStatus = resolveProcessStatus(input, rows, processes);
     return {
-        summary: formatTotalMemorySummary(resolveTotalMemoryGb(input)),
         mode: input.mode,
         ramUsage,
         swapUsage,
@@ -51,44 +50,6 @@ const buildUsage = (type: MemorySwapMode, raw: MemorySwapUsageSource): MemorySwa
 
 const formatMemoryGigabytes = (gigabytes: number): string => {
     return formatBytes(gigabytes * 1024 ** 3, 2);
-};
-
-const formatMemoryCapacity = (gigabytes: number | null): string => {
-    if (gigabytes === null) {
-        return i18n.t('common.notAvailableShort');
-    }
-    return formatMemoryGigabytes(gigabytes);
-};
-
-const formatTotalMemorySummary = (gigabytes: number | null): string => {
-    return i18n.t('hardware.cards.memorySwap.summary.totalRamVram', { total: formatMemoryCapacity(gigabytes) });
-};
-
-const resolveTotalRamGb = (input: MemorySwapPanelInput): number | null => {
-    const summary = isJsonObject(input.snapshot?.summary) ? input.snapshot.summary : {};
-    const capabilities = isJsonObject(input.snapshot?.capabilities) ? input.snapshot.capabilities : {};
-    return readFinite(summary.totalSystemRamGb ?? null) ?? readFinite(capabilities.systemRamGb ?? null) ?? readFinite(input.snapshot?.memory?.totalGb ?? null);
-};
-
-const resolveTotalVramGb = (input: MemorySwapPanelInput): number | null => {
-    const summary = isJsonObject(input.snapshot?.summary) ? input.snapshot.summary : {};
-    const capabilities = isJsonObject(input.snapshot?.capabilities) ? input.snapshot.capabilities : {};
-    return readFinite(summary.totalVramGb ?? null) ?? readFinite(capabilities.totalVramGb ?? null);
-};
-
-const resolveTotalMemoryGb = (input: MemorySwapPanelInput): number | null => {
-    const summary = isJsonObject(input.snapshot?.summary) ? input.snapshot.summary : {};
-    const capabilities = isJsonObject(input.snapshot?.capabilities) ? input.snapshot.capabilities : {};
-    const reported = readFinite(summary.totalSystemMemoryGb ?? null) ?? readFinite(capabilities.totalSystemMemoryGb ?? null);
-    if (reported !== null) {
-        return reported;
-    }
-    const ram = resolveTotalRamGb(input);
-    const vram = resolveTotalVramGb(input);
-    if (ram === null || vram === null) {
-        return null;
-    }
-    return ram + vram;
 };
 
 const buildProcessUsageRows = (mode: MemorySwapMode, rows: readonly ProcessDisplayRow[]): MemorySwapProcessUsage[] => {

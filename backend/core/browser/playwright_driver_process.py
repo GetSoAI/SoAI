@@ -4,15 +4,20 @@
 from __future__ import annotations
 
 import asyncio
+from asyncio.subprocess import Process
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 
+from core.concurrency.deadlines import deadline_after
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import ProcessError, ProcessGroupCleanupError
 from core.logging.trace import get_logger
 from core.platform.os import is_windows
 from core.process.termination import terminate_subprocess_gracefully
-from core.system.async_command_streams import close_managed_process_pipes
+from core.system.async_command_streams import (
+    AsyncProcessWithOwnedPipes,
+    close_managed_process_pipes,
+)
 from core.system.async_process_spawning import (
     ManagedAsyncProcess,
     retain_managed_process_cleanup,
@@ -46,6 +51,8 @@ class PlaywrightDriverProcess:
             return self._pipes_closed and self._cleanup_callback_index == len(
                 self._cleanup_callbacks
             )
+        if isinstance(process, AsyncProcessWithOwnedPipes):
+            return process.windows_tree_reaped
         return process is None or process.returncode is not None
 
     @property
@@ -87,6 +94,7 @@ class PlaywrightDriverProcess:
                     start_new_session=False,
                     creationflags=windows_no_window_creationflags(),
                     limit=32768,
+                    contain_windows_process=True,
                 )
             else:
                 self.process = await spawn_managed_async_process(
@@ -99,7 +107,11 @@ class PlaywrightDriverProcess:
                     limit=32768,
                 )
         except ProcessGroupCleanupError as exception:
-            self.process = retain_managed_process_cleanup(exception)
+            self.process = (
+                exception.process
+                if isinstance(exception.process, Process)
+                else retain_managed_process_cleanup(exception)
+            )
             self._cleanup_callbacks.extend(exception.owned_cleanup_callbacks)
             raise
 
@@ -115,6 +127,10 @@ class PlaywrightDriverProcess:
                 process = self.process
                 if isinstance(process, ManagedAsyncProcess):
                     await self._close_managed(process)
+                elif isinstance(process, AsyncProcessWithOwnedPipes):
+                    await process.close_windows_tree(
+                        deadline=deadline_after(CONTROL_TIMEOUT_SEC), terminate=True
+                    )
                 elif process is not None:
                     try:
                         await asyncio.wait_for(process.wait(), timeout=CONTROL_TIMEOUT_SEC)

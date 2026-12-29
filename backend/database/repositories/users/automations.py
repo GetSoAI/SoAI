@@ -167,9 +167,13 @@ class DatabaseAutomations:
         self.core.features.ensure_feature_enabled(FEATURE_PROMPTS)
         return await list_enabled_automation_window_sources(self.core, user_id=user_id)
 
-    async def list_due_automations(self, now_ms: int, limit: int) -> list[JSONDict]:
+    async def list_due_automations(
+        self, now_ms: int, limit: int, *, excluded_user_ids: list[int]
+    ) -> list[JSONDict]:
         self.core.features.ensure_feature_enabled(FEATURE_PROMPTS)
-        return await list_due_automations(self.core, now_ms=now_ms, limit=limit)
+        return await list_due_automations(
+            self.core, now_ms=now_ms, limit=limit, excluded_user_ids=excluded_user_ids
+        )
 
     async def claim_due_runs(
         self,

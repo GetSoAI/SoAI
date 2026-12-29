@@ -1,6 +1,7 @@
 /* SoAI - Automation page zone formatters [frontend/assets/ts/pages/automation/controllers/automationZoneFormatters.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { resolveAutomationRunStatusMessage } from '@core/automation/runStatusMessage.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { requireIsoDateToUtcMs } from '@core/time/localCalendar.ts';
 import { formatAutomationFullDate, formatAutomationTime } from '@pages/automation/formatting/service.ts';
@@ -81,7 +82,7 @@ const resolveAutomationRunExcerpt = (zone: AutomationOccurrenceResponse): string
         return zone.resultExcerpt;
     }
     if (zone.statusMessage) {
-        return zone.statusMessage;
+        return resolveAutomationRunStatusMessage(zone.statusMessage);
     }
     return null;
 };

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.errors.exception_logging import log_exception
-from core.hardware.gpu_operation_results import GPU_CLOCK_REJECTION_CODES, build_gpu_operation_error
+from core.hardware.gpu_operation_results import GPU_APPLY_CAUSE_CODES, build_gpu_operation_error
 from core.hardware.gpu_slot_failures import translate_gpu_slot_failure
 from core.hardware.protocols import GpuSlotStorageManagerProtocol
 from core.logging.protocols import TraceLogger
@@ -146,11 +146,14 @@ def apply_failed_error(
     details: JSONValue = None,
 ) -> JSONDict:
     details_payload = details if isinstance(details, dict) else None
-    if details_payload is not None and details_payload.get("code") in GPU_CLOCK_REJECTION_CODES:
+    if details_payload is not None and details_payload.get("code") in GPU_APPLY_CAUSE_CODES:
         _, code, message, _ = translate_gpu_slot_failure(details_payload)
-        return build_gpu_operation_error(
-            code, message, device_id=device_id, slot=slot_id, details=details_payload, changed=False
+        failed = build_gpu_operation_error(
+            code, message, device_id=device_id, slot=slot_id, details=details_payload
         )
+        if isinstance(details_payload.get("changed"), bool):
+            failed["changed"] = details_payload["changed"]
+        return failed
     return build_gpu_operation_error(
         "apply_failed",
         ("Failed to apply GPU slot settings." if slot_id else "Failed to apply GPU settings."),

@@ -81,6 +81,8 @@ interface DashboardWidgetRuntimeLifecycle {
     memo: DashboardDestroyable;
     clock: DashboardDestroyable;
     throughput: DashboardDestroyable;
+    recentChats: DashboardDestroyable;
+    statusActivity: DashboardDestroyable;
     layoutEdit: DashboardDestroyable;
     layout: DashboardDestroyable;
     statusValueSizeWatcher: ElementResizeRedrawWatcher;
@@ -93,6 +95,8 @@ const destroyDashboardWidgetRuntime = (runtime: DashboardWidgetRuntimeLifecycle)
     runtime.memo.destroy();
     runtime.clock.destroy();
     runtime.throughput.destroy();
+    runtime.recentChats.destroy();
+    runtime.statusActivity.destroy();
     runtime.layoutEdit.destroy();
     runtime.layout.destroy();
     runtime.requestDistributionChartSizeWatcher.disconnect();

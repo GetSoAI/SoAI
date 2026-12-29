@@ -23,6 +23,11 @@ from orchestrator.capacity.concurrency_limiter import (
     PluginConcurrencySnapshot,
 )
 from orchestrator.capacity.dependencies import OrchestratorCapacityDependencies
+from orchestrator.capacity.model_execution import (
+    acquire_model_execution_slot,
+    deactivate_model_execution_slots,
+    try_acquire_model_execution_slot,
+)
 from orchestrator.capacity.plugin_queue.capacity import calculate_plugin_queue_capacity
 from orchestrator.capacity.plugin_queue.errors import (
     OPERATION_ORCHESTRATOR_CAPACITY_ENQUEUE_PLUGIN_TASK,
@@ -46,6 +51,7 @@ class OrchestratorCapacity:
             metrics=deps.metrics,
             cycles=deps.cycles,
             plugin_limiters={},
+            model_limiters={},
             plugin_queue_resources={},
             stale_plugin_names=set(),
             plugin_queue_lock=asyncio.Lock(),
@@ -55,7 +61,13 @@ class OrchestratorCapacity:
     def update_config(self, config: OrchestratorRuntimeConfig) -> None:
         self._state.config = config
 
-    async def acquire_plugin_slot(self, plugin_name: str) -> PluginSlotLease:
+    async def acquire_plugin_slot(
+        self, plugin_name: str, *, model_info: JSONDict | None = None
+    ) -> PluginSlotLease:
+        if model_info is not None:
+            return await acquire_model_execution_slot(
+                self._state, plugin_name, model_info, self.acquire_plugin_slot
+            )
         limiter = self._state.plugin_limiters.get(plugin_name)
         if limiter is None:
             raise StateError(
@@ -63,10 +75,19 @@ class OrchestratorCapacity:
                 operation="orchestrator.capacity.acquire_plugin_slot",
             )
         await limiter.acquire()
-        return PluginSlotLease(
-            plugin_name,
-            lambda: self._release_limiter(plugin_name, limiter),
-        )
+        return limiter.issue_lease(lambda: self._release_limiter(plugin_name, limiter))
+
+    def try_acquire_plugin_slot(
+        self, plugin_name: str, *, model_info: JSONDict | None = None
+    ) -> PluginSlotLease | None:
+        if model_info is not None:
+            return try_acquire_model_execution_slot(
+                self._state, plugin_name, model_info, self.try_acquire_plugin_slot
+            )
+        limiter = self._state.plugin_limiters.get(plugin_name)
+        if limiter is None or not limiter.accepting or not limiter.try_acquire():
+            return None
+        return limiter.issue_lease(lambda: self._release_limiter(plugin_name, limiter))
 
     async def ensure_plugin_capacity(
         self,
@@ -237,6 +258,7 @@ class OrchestratorCapacity:
                 resource = self._state.plugin_queue_resources.pop(plugin_name, None)
                 if resource is not None:
                     resource.swap_event.set()
+                deactivate_model_execution_slots(self._state, plugin_name)
                 limiter = self._state.plugin_limiters.get(plugin_name)
                 if limiter is not None:
                     limiter.deactivate(publish=False)
@@ -246,6 +268,11 @@ class OrchestratorCapacity:
                 if limiter is not None:
                     limiter.publish_snapshot()
         await self._state.plugin_queue_locks.remove(plugin_name)
+
+    def get_plugin_lease_counts(self) -> dict[str, tuple[int, int]]:
+        return {
+            name: limiter.lease_counts() for name, limiter in self._state.plugin_limiters.items()
+        }
 
     async def get_status_snapshot(self) -> JSONDict:
         return {

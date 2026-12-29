@@ -18,16 +18,6 @@ const normalizeDataName = (name = ''): string => {
         .toLowerCase();
 };
 
-const toDatasetKey = (name = ''): string => {
-    const normalized = normalizeDataName(name);
-    if (!normalized) return '';
-    return normalized
-        .split('-')
-        .filter(Boolean)
-        .map((part, index) => (index === 0 ? part : part.charAt(0).toUpperCase() + part.slice(1)))
-        .join('');
-};
-
 const normalizeChildren = (input: DOMChildContent): Node[] => {
     if (isNullOrUndefined(input)) return [];
     if (Array.isArray(input)) return input.flatMap(normalizeChildren);
@@ -48,4 +38,4 @@ const buildFragmentFromNodes = (children: DOMChildContent): DocumentFragment => 
     return fragment;
 };
 
-export { buildFragmentFromNodes, normalizeChildren, normalizeDataName, toDatasetKey };
+export { buildFragmentFromNodes, normalizeChildren, normalizeDataName };

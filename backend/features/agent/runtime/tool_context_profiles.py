@@ -3,34 +3,52 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
+from core.mcp.browser_tool_names import BROWSER_RESEARCH_TOOLS
 from core.mcp.default_tool_names import (
     DEFAULT_CONVERSATION_MCP_FILESYSTEM_READ_WITH_STATE_TOOLS,
+    WEB_SEARCH_MCP_TOOLS,
 )
 from core.mcp.mail_calendar_tool_names import MAIL_CALENDAR_MCP_TOOL_NAMES
 from core.mcp.qualified_name import decode_qualified_tool_name
-from core.types.json import JSONDict
-from core.types.json_value import coerce_json_dict
+from core.mcp.tool_schema_search import TOOL_SCHEMA_DIRECT_FIELD
+from core.types.json import JSONDict, JSONValue
 
 __all__ = (
     "build_tool_payload_entries",
     "collect_profiles_from_tool_payloads",
 )
 
-_WEB_TOOL_NAMES: frozenset[str] = frozenset(
-    {
-        "web_fetch",
-        "knowledge_web_fetch",
-        "web_search_duckduckgo",
-        "news",
-        "knowledge_search",
-        "http_request",
-        "generate_image",
-        "weather",
-        "rss_read",
-    },
+_WEB_TOOL_NAMES: tuple[str, ...] = (
+    "web_fetch",
+    "knowledge_web_fetch",
+    *WEB_SEARCH_MCP_TOOLS,
+    "news",
+    "knowledge_search",
+    "http_request",
+    "generate_image",
+    "edit_image",
+    "upscale_image",
+    "weather",
+    "rss_read",
+)
+_LIVE_FACT_TOOL_NAMES: tuple[str, ...] = (
+    "web_fetch",
+    "knowledge_web_fetch",
+    *WEB_SEARCH_MCP_TOOLS,
+    "news",
+    "http_request",
+    "weather",
+    "rss_read",
+    *BROWSER_RESEARCH_TOOLS,
+    "browser_screenshot",
+    "browser_eval",
+    "browser_console",
+    "browser_network",
 )
 _SHELL_TOOL_NAMES: frozenset[str] = frozenset(
-    {"shell", "shell_output_read", "shell_output_search", "shell_write_stdin"},
+    {"shell", "shell_output_read", "shell_output_search", "shell_write_stdin", "shell_wait"},
 )
 _FS_READ_TOOL_NAMES: tuple[str, ...] = DEFAULT_CONVERSATION_MCP_FILESYSTEM_READ_WITH_STATE_TOOLS
 _FS_WRITE_TOOL_NAMES: frozenset[str] = frozenset({"apply_patch", "replace_in_file", "write_file"})
@@ -103,21 +121,30 @@ _BACKGROUND_WORKFLOW_TOOL_NAMES: frozenset[str] = frozenset(
 _AUTOMATION_TOOL_PREFIX = "automation_"
 _SUBAGENT_TOOL_PREFIX = "subagent_"
 _EXTERNAL_EFFECT_TOOL_NAMES: frozenset[str] = frozenset(
-    {"generate_image", "http_request", "memory_forget", "memory_store", "notify_user"},
+    {
+        "generate_image",
+        "edit_image",
+        "upscale_image",
+        "http_request",
+        "memory_forget",
+        "memory_store",
+        "notify_user",
+    },
 )
 
 
-def _extract_annotation_bool(tool_entry: JSONDict, annotation_name: str) -> bool | None:
-    raw = coerce_json_dict(tool_entry.get("raw"))
-    if raw is None:
-        return None
-    annotations = coerce_json_dict(raw.get("annotations"))
-    if annotations is None:
-        return None
+def _resolve_tool_annotations(tool_entry: JSONDict | None) -> Mapping[str, JSONValue]:
+    raw_definition = tool_entry.get("raw") if tool_entry is not None else None
+    annotations = raw_definition.get("annotations") if isinstance(raw_definition, Mapping) else None
+    return annotations if isinstance(annotations, Mapping) else {}
+
+
+def _read_annotation_bool(
+    annotations: Mapping[str, JSONValue],
+    annotation_name: str,
+) -> bool | None:
     annotation_value = annotations.get(annotation_name)
-    if isinstance(annotation_value, bool):
-        return annotation_value
-    return None
+    return annotation_value if isinstance(annotation_value, bool) else None
 
 
 def _classify_tool_category(decoded_name: str) -> str:
@@ -160,32 +187,22 @@ def build_tool_payload_entries(
     payload_entries: list[JSONDict] = []
     for original_name in tool_names:
         server_id, decoded_name = decode_qualified_tool_name(original_name)
-        entry = tool_entries.get(original_name)
-        read_only = (
-            _extract_annotation_bool(entry, "readOnlyHint") if isinstance(entry, dict) else None
-        )
-        destructive = (
-            _extract_annotation_bool(entry, "destructiveHint") if isinstance(entry, dict) else None
-        )
-        idempotent = (
-            _extract_annotation_bool(entry, "idempotentHint") if isinstance(entry, dict) else None
-        )
-        open_world = (
-            _extract_annotation_bool(entry, "openWorldHint") if isinstance(entry, dict) else None
-        )
+        annotations = _resolve_tool_annotations(tool_entries.get(original_name))
+        destructive = _read_annotation_bool(annotations, "destructiveHint")
         category = _classify_tool_category(decoded_name)
-        payload_entries.append(
-            {
-                "name": original_name,
-                "source": server_id if server_id else "local",
-                "category": category,
-                "read_only": read_only,
-                "destructive": destructive,
-                "idempotent": idempotent,
-                "open_world": open_world,
-                "external_effect": _tool_has_external_effect(decoded_name, category, destructive),
-            },
-        )
+        payload_entry: JSONDict = {
+            "name": original_name,
+            "source": server_id if server_id else "local",
+            "category": category,
+            "read_only": _read_annotation_bool(annotations, "readOnlyHint"),
+            "destructive": destructive,
+            "idempotent": _read_annotation_bool(annotations, "idempotentHint"),
+            "open_world": _read_annotation_bool(annotations, "openWorldHint"),
+            "external_effect": _tool_has_external_effect(decoded_name, category, destructive),
+        }
+        if tool_entries.get(original_name, {}).get(TOOL_SCHEMA_DIRECT_FIELD) is True:
+            payload_entry[TOOL_SCHEMA_DIRECT_FIELD] = True
+        payload_entries.append(payload_entry)
     return payload_entries
 
 
@@ -212,7 +229,7 @@ def collect_profiles_from_tool_payloads(tools: list[JSONDict]) -> JSONDict:
         "memory": has_memory,
         "credentials": bool(decoded_names & _CREDENTIAL_TOOL_NAMES),
         "local_execution": bool(has_shell or has_fs_read or has_fs_write),
-        "live_research": bool(has_browser or has_web),
+        "live_research": not decoded_names.isdisjoint(_LIVE_FACT_TOOL_NAMES),
         "browser_recovery": has_browser_recovery,
         "automation": has_automation,
         "interactive_checkpointing": bool(has_ask_user),

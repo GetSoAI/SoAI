@@ -12,6 +12,7 @@ from core.logging.trace import get_logger
 from core.plugins.errors import PluginIncompatibleError
 from core.runtime.soai_identifiers import create_system_id
 from core.state.state_names import (
+    PLUGIN_STATE_ABSENT,
     PLUGIN_STATE_INCOMPATIBLE,
     PLUGIN_STATE_LOAD_ERROR,
     PLUGIN_STATE_NOT_DETECTED,
@@ -25,6 +26,7 @@ from plugins.loader.incompatibility import (
 from plugins.loader.loading import PLUGIN_LOAD_FAILURE_EXCEPTIONS
 from plugins.loader.preflight import perform_plugin_preflight_checks
 from plugins.loader.record_data import build_plugin_record_data
+from plugins.manager.capability_support import supports_plugin_capability_from_record
 from plugins.manager.configuration import reconcile_plugin_configuration
 from plugins.manifest.dependency_assessment import (
     build_missing_dependency_compatibility,
@@ -54,14 +56,19 @@ async def _recover_stale_catalog_state(
     manager: PluginManagerRuntimeProtocol,
     plugin_name: str,
     existing_record: JSONDict | None,
+    plugin_data: JSONDict,
 ) -> None:
     persisted_state = existing_record.get("state") if existing_record else None
     if persisted_state == PLUGIN_STATE_LOAD_ERROR:
         target_state = PLUGIN_STATE_STOPPED
         message = "Catalog reconciliation succeeded after a previous plugin load failure."
-    elif persisted_state == PLUGIN_STATE_INCOMPATIBLE:
-        target_state = PLUGIN_STATE_NOT_DETECTED
-        message = "Catalog reconciliation confirmed that the plugin is now compatible."
+    elif persisted_state in (PLUGIN_STATE_INCOMPATIBLE, PLUGIN_STATE_ABSENT):
+        target_state = (
+            PLUGIN_STATE_STOPPED
+            if supports_plugin_capability_from_record(plugin_data, "SUPPORTS_BACKEND_INSTALLATION")
+            else PLUGIN_STATE_NOT_DETECTED
+        )
+        message = "Catalog reconciliation confirmed that the plugin is usable again."
     else:
         return
     await transition_plugin_state_and_wait(
@@ -220,6 +227,7 @@ async def _persist_catalog_for_order(
                     manager,
                     target,
                     preflight_result.existing_record,
+                    plugin_data,
                 )
             default_configuration = plugin_data.get("default_configuration")
             parameter_schema = plugin_data.get("parameter_schema")
@@ -235,10 +243,12 @@ async def _persist_catalog_for_order(
                 if not success:
                     return False
             if isinstance(parameter_schema, dict) and parameter_schema:
-                await manager.dependencies.models.parameter_manager.register_plugin_parameters(
-                    target,
-                    parameter_schema,
-                )
+                async with manager.state.locks.load_lock:
+                    if target not in manager.state.catalog.loaded_plugin_instances:
+                        await manager.dependencies.models.parameter_manager.register_plugin_parameters(
+                            target,
+                            parameter_schema,
+                        )
             return True
         except PluginIncompatibleError as exception:
             manifest = loaded_manifests.get(target)

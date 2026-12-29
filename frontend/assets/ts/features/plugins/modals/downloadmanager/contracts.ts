@@ -91,7 +91,7 @@ interface PluginDownloadExecutionPort {
     createOperationProgressReporter(
         containerId: string,
         options: {
-            onCancel?: (key: string) => void;
+            onCancel?: (key: string) => void | Promise<void>;
             backgroundButtonId?: string;
         }
     ): ProgressReporter | null | undefined;

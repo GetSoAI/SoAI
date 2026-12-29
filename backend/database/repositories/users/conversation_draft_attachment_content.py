@@ -15,7 +15,7 @@ from database.repositories.users.conversation_attachment_file_lookup import (
     fetch_file_attachment_by_id,
 )
 from database.repositories.users.conversation_attachment_reference_validation import (
-    sync_validate_nonqueued_attachment_references,
+    require_file_attachment_reference_metadata,
 )
 from database.repositories.users.conversation_attachment_references import (
     ConversationAttachmentReferences,
@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 __all__ = (
     "canonicalize_conversation_draft_attachment_content",
+    "is_restorable_draft_file",
     "require_non_empty_conversation_draft",
 )
 
@@ -48,13 +49,12 @@ def _require_draft_file_references(references: ConversationAttachmentReferences)
         attachment_ids.add(file_reference.attachment_id)
 
 
-def _require_draft_file_attachment(row: JSONDict) -> None:
-    if row.get("state") != "staged":
-        raise ConflictError("Draft file attachment must be staged.")
-    if row.get("parse_state") != "ready":
-        raise ConflictError("Draft file attachment must be ready.")
-    if row.get("conversation_input_id") is not None:
-        raise ConflictError("Draft file attachment is reserved by a conversation input.")
+def is_restorable_draft_file(row: JSONDict) -> bool:
+    return (
+        row.get("state") == "staged"
+        and row.get("conversation_input_id") is None
+        and row.get("parse_state") in ("pending", "ready", "failed")
+    )
 
 
 def _validate_draft_file_references(
@@ -68,13 +68,6 @@ def _validate_draft_file_references(
     if not references.files:
         return {}
     _require_draft_file_references(references)
-    sync_validate_nonqueued_attachment_references(
-        conn,
-        conv_id=conv_id,
-        user_id=user_id,
-        references=references,
-        storage_root=storage_root,
-    )
     attachments: dict[str, JSONDict] = {}
     for file_reference in references.files:
         attachment = fetch_file_attachment_by_id(
@@ -85,7 +78,9 @@ def _validate_draft_file_references(
         )
         if attachment is None:
             raise ConflictError("Draft file attachment is not available.")
-        _require_draft_file_attachment(attachment)
+        if not is_restorable_draft_file(attachment):
+            raise ConflictError("Draft file attachment must be staged and unbound.")
+        require_file_attachment_reference_metadata(file_reference, attachment, draft=True)
         sync_require_attachment_file_available(
             conn,
             file_id=file_reference.file_id,

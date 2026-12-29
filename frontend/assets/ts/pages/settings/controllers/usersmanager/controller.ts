@@ -13,6 +13,11 @@ import { parseUserRole } from '@pages/settings/controllers/usersmanager/guards.t
 import { openUserWorkspacePathPicker } from '@pages/settings/controllers/usersmanager/workspacePathPickerModal.ts';
 import type { UsersManagerInteractionContext } from '@pages/settings/controllers/usersmanager/types.ts';
 
+const requireActionUser = (context: UsersManagerInteractionContext, userId: string, revision: number, adminOnly = true): void => {
+    const user = context.getUserById(userId);
+    if (context.signal.aborted || !user || user.identityRevision !== revision || (!context.host.state.canAdministerUsers() && (adminOnly || !context.isCurrentUser(user)))) throw new Error('User or permission changed during confirmation');
+};
+
 const performChangeUserRoleAction = async (context: UsersManagerInteractionContext & { userId: string; targetRole: string }): Promise<void> => {
     const { host, userId, targetRole, getUserById, shouldPreventAdminDemotion, reloadUsers } = context;
     const user = getUserById(userId);
@@ -37,9 +42,17 @@ const performChangeUserRoleAction = async (context: UsersManagerInteractionConte
             message: i18n.t('settings.users.changeRoleModal.message', { role: newRole })
         },
         () =>
-            host.execution.runPageTask('settings.changeUserRole', () => host.api.updateUser(user.id, newRole === 'admin'), {
-                displayName: i18n.t('settings.users.changeRoleModal.title')
-            }),
+            host.execution.runPageTask(
+                'settings.changeUserRole',
+                () => {
+                    requireActionUser(context, userId, user.identityRevision);
+                    if (newRole === 'user' && shouldPreventAdminDemotion(userId)) throw new Error('User protection changed during confirmation');
+                    return host.api.updateUser(user.id, newRole === 'admin');
+                },
+                {
+                    displayName: i18n.t('settings.users.changeRoleModal.title')
+                }
+            ),
         i18n.t('settings.notifications.userRoleUpdateSuccess'),
         async () => {
             publishTerminalAccessPolicyInvalidation();
@@ -70,6 +83,7 @@ const performLogoutUserAction = async (context: UsersManagerInteractionContext &
             variant: 'warning'
         },
         action: async (): Promise<null> => {
+            if (!isCurrentUser(user) || !getUserById(userId)) throw new Error('Current user changed');
             await host.api.logout();
             return null;
         }
@@ -79,7 +93,7 @@ const performLogoutUserAction = async (context: UsersManagerInteractionContext &
 const performDeleteUserAction = async (context: UsersManagerInteractionContext & { userId: string; username: string }): Promise<void> => {
     const { host, userId, username, shouldPreventUserDeletion, reloadUsers, getUserById } = context;
     const user = getUserById(userId);
-    if (!user) return;
+    if (!user || user.username !== username) return;
     if (shouldPreventUserDeletion(userId)) {
         host.notifications.feedback.show(i18n.t('settings.users.lastUserWarning'), 'warning');
         return;
@@ -90,14 +104,23 @@ const performDeleteUserAction = async (context: UsersManagerInteractionContext &
         {
             title: i18n.t('settings.users.deleteUserModal.title'),
             message: i18n.t('settings.users.deleteUserModal.message', { username }),
+            irreversible: true,
             confirmText: i18n.t('settings.users.deleteButton'),
             cancelText: i18n.t('common.cancel'),
-            variant: 'danger'
+            variant: 'delete'
         },
         () =>
-            host.execution.runPageTask('settings.deleteUser', () => host.api.deleteUser(user.id), {
-                displayName: i18n.t('settings.users.deleteUserModal.title')
-            }),
+            host.execution.runPageTask(
+                'settings.deleteUser',
+                () => {
+                    requireActionUser(context, userId, user.identityRevision);
+                    if (shouldPreventUserDeletion(userId)) throw new Error('User protection changed during confirmation');
+                    return host.api.deleteUser(user.id);
+                },
+                {
+                    displayName: i18n.t('settings.users.deleteUserModal.title')
+                }
+            ),
         i18n.t('settings.notifications.userDeleteSuccess'),
         async () => {
             publishTerminalAccessPolicyInvalidation();
@@ -113,7 +136,7 @@ const performChangeUserWorkspacePathAction = async (context: UsersManagerInterac
     if (!user) {
         return;
     }
-    const nextWorkspacePath = await openUserWorkspacePathPicker(host.api, user, host.owner);
+    const nextWorkspacePath = await openUserWorkspacePathPicker(host.workspaceBrowser, user, host.owner);
     if (nextWorkspacePath === undefined) {
         return;
     }
@@ -121,9 +144,15 @@ const performChangeUserWorkspacePathAction = async (context: UsersManagerInterac
         'settings:changeUserWorkspacePath',
         null,
         async () => {
-            await host.execution.runPageTask('settings.updateUserWorkspacePath', () => host.api.updateUserWorkspacePath(user.id, nextWorkspacePath), {
-                displayName: i18n.t('settings.users.changeWorkspacePathModal.title')
-            });
+            try {
+                requireActionUser(context, userId, user.identityRevision);
+                await host.execution.runPageTask('settings.updateUserWorkspacePath', () => host.api.updateUserWorkspacePath(user.id, nextWorkspacePath, user.identityRevision), {
+                    displayName: i18n.t('settings.users.changeWorkspacePathModal.title')
+                });
+            } catch (error) {
+                if (error instanceof APIError && error.status === 409) await reloadUsers();
+                throw ensureError(error);
+            }
             await reloadUsers();
             return null;
         },
@@ -167,7 +196,9 @@ const performChangeUserPasswordAction = async (context: UsersManagerInteractionC
             submitText: i18n.t('settings.users.passwordModal.submitButton'),
             onSubmit: async (values) => {
                 try {
+                    requireActionUser(context, userId, user.identityRevision, false);
                     const result = isCurrentUser(user) ? await host.api.changeOwnPassword(values.operationId, values.currentPassword, values.newPassword) : await host.api.changeUserPassword(user.id, values.operationId, values.currentPassword, values.newPassword, context.signal);
+                    if (result.user.id !== user.id) throw new Error('Inconsistent user mutation result');
                     applyUserResult(result.user);
                     return null;
                 } catch (error) {
@@ -244,7 +275,9 @@ const performRenameUserAction = async (context: UsersManagerInteractionContext &
             updateFailed: i18n.t('settings.users.rename.errors.failed'),
             onSubmit: async (values) => {
                 try {
+                    requireActionUser(context, userId, user.identityRevision, false);
                     const result = isCurrentUser(user) ? await host.api.renameOwnUsername(values.operationId, values.newUsername, values.currentPassword) : await host.api.renameUser(user.id, values.operationId, values.newUsername, values.currentPassword, context.signal);
+                    if (result.user.id !== user.id) throw new Error('Inconsistent user mutation result');
                     applyUserResult(result.user);
                     return null;
                 } catch (error) {

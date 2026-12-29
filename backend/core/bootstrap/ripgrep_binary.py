@@ -10,6 +10,7 @@ import uuid
 from core.bootstrap.disk_reservation_provider import (
     create_bootstrap_disk_reservation_provider,
 )
+from core.bootstrap.download_stream import BootstrapDownloadScope
 from core.bootstrap.files import write_text_file_atomic
 from core.bootstrap.launcher_config import is_offline_mode_enabled
 from core.bootstrap.lock import acquire_interprocess_lock
@@ -28,6 +29,8 @@ from core.bootstrap.runtime_directory_publication import (
     publish_runtime_directory,
     recover_runtime_directory_publication,
 )
+from core.concurrency.cancellation import check_cancellation_deadline
+from core.concurrency.deadlines import MonotonicDeadline
 from core.config.byte_sizes import MIB_BYTES
 from core.errors.exceptions import StateError
 from core.files.windows_reparse_points import is_windows_reparse_point
@@ -37,7 +40,7 @@ from core.serialization.json import serialize_json_pretty_sorted_strict
 from core.system.native_runtime_probes import capture_native_probe, native_probe_budget
 from core.timing.constants import CONTROL_TIMEOUT_SEC
 
-__all__ = ("ensure_ripgrep_installed", "is_ripgrep_installed")
+__all__ = ("ensure_ripgrep_installed", "find_installed_ripgrep_binary", "is_ripgrep_installed")
 
 
 def _compute_state_dir(repo_root_path: str) -> str:
@@ -90,23 +93,40 @@ def _ensure_executable(binary_path: str) -> None:
 
 
 def is_ripgrep_installed(repo_root_path: str) -> bool:
-    platform_id = _detect_ripgrep_platform_id()
-    asset = get_ripgrep_assets()[platform_id]
-    install_directory = os.path.join(_compute_install_base(repo_root_path), platform_id)
-    installed = True
+    return find_installed_ripgrep_binary(repo_root_path) is not None
+
+
+def find_installed_ripgrep_binary(
+    repo_root_path: str, *, deadline: MonotonicDeadline | None = None
+) -> str | None:
     try:
-        _require_install_directory(
+        platform_id = _detect_ripgrep_platform_id()
+        asset = get_ripgrep_assets()[platform_id]
+        install_directory = os.path.join(_compute_install_base(repo_root_path), platform_id)
+        return _require_install_directory(
             install_directory,
             final_install_directory=install_directory,
             asset=asset,
             platform_id=platform_id,
+            probe_deadline=deadline,
         )
     except (OSError, StateError, ValueError):
-        installed = False
-    return installed
+        return None
 
 
-def ensure_ripgrep_installed(repo_root_path: str) -> str:
+def ensure_ripgrep_installed(
+    repo_root_path: str,
+    *,
+    lock_timeout_sec: float = 1800.0,
+    download_scope: BootstrapDownloadScope | None = None,
+    retained_asset: RipgrepAsset | None = None,
+) -> str:
+    deadline = download_scope.deadline if download_scope is not None else None
+
+    def check_deadline() -> None:
+        check_cancellation_deadline(None, deadline, operation="core.bootstrap.ripgrep")
+
+    check_deadline()
     platform_id = _detect_ripgrep_platform_id()
     asset = get_ripgrep_assets().get(platform_id)
     if asset is None:
@@ -123,18 +143,40 @@ def ensure_ripgrep_installed(repo_root_path: str) -> str:
             platform_id=platform_id,
         )
 
-    with acquire_interprocess_lock(_compute_lock_path(repo_root_path), timeout_sec=1800.0):
-        recover_runtime_directory_publication(install_directory, validate_install_directory)
+    def validate_retained_directory(directory: str) -> None:
+        _require_install_directory(
+            directory,
+            final_install_directory=install_directory,
+            asset=asset if retained_asset is None else retained_asset,
+            platform_id=platform_id,
+        )
+
+    if deadline is not None:
+        lock_timeout_sec = min(lock_timeout_sec, deadline.remaining_seconds())
+    with acquire_interprocess_lock(
+        _compute_lock_path(repo_root_path), timeout_sec=lock_timeout_sec
+    ):
+        check_deadline()
+        recover_runtime_directory_publication(
+            install_directory,
+            validate_install_directory,
+            validate_retained_directory=validate_retained_directory,
+        )
         existing_binary_path: str | None = None
         try:
-            validate_install_directory(install_directory)
-            marker = _read_required_marker(install_directory)
-            existing_binary_path = marker["rg_bin"]
+            existing_binary_path = _require_install_directory(
+                install_directory,
+                final_install_directory=install_directory,
+                asset=asset,
+                platform_id=platform_id,
+                probe_deadline=deadline,
+            )
             _ensure_executable(existing_binary_path)
         except (OSError, StateError, ValueError):
             existing_binary_path = None
         if existing_binary_path is not None:
             return existing_binary_path
+        check_deadline()
         packaged_archive_path = resolve_packaged_asset(
             repo_root_path,
             selected_directory=("runtime-assets", "ripgrep", platform_id),
@@ -162,10 +204,12 @@ def ensure_ripgrep_installed(repo_root_path: str) -> str:
                 max_download_bytes=32 * MIB_BYTES,
                 reservation_provider=reservation_provider,
                 packaged_archive_path=packaged_archive_path,
+                download_scope=download_scope,
             )
+            check_deadline()
             staged_binary = _find_ripgrep_binary(extracted_root)
             _ensure_executable(staged_binary)
-            _require_ripgrep_version(staged_binary)
+            _require_ripgrep_version(staged_binary, deadline=deadline)
             binary_relative_path = os.path.relpath(staged_binary, staging_directory)
             final_binary_path = os.path.abspath(
                 os.path.join(install_directory, binary_relative_path)
@@ -181,10 +225,12 @@ def ensure_ripgrep_installed(repo_root_path: str) -> str:
                 os.path.join(staging_directory, "install.json"),
                 f"{serialize_json_pretty_sorted_strict(marker_payload)}\n",
             )
+            check_deadline()
             publish_runtime_directory(
                 staging_directory,
                 install_directory,
                 validate_install_directory,
+                validate_retained_directory=validate_retained_directory,
             )
         finally:
             if os.path.isdir(staging_directory) and not os.path.islink(staging_directory):
@@ -209,7 +255,8 @@ def _require_install_directory(
     final_install_directory: str,
     asset: RipgrepAsset,
     platform_id: str,
-) -> None:
+    probe_deadline: MonotonicDeadline | None = None,
+) -> str:
     marker = _read_required_marker(directory)
     if set(marker) != {
         "release",
@@ -236,7 +283,8 @@ def _require_install_directory(
         raise StateError("Managed ripgrep binary path is outside its installation.")
     binary_path = os.path.abspath(os.path.join(directory, relative_binary_path))
     _require_regular_binary(binary_path)
-    _require_ripgrep_version(binary_path)
+    _require_ripgrep_version(binary_path, deadline=probe_deadline)
+    return binary_path
 
 
 def _require_regular_binary(binary_path: str) -> None:
@@ -252,10 +300,12 @@ def _require_regular_binary(binary_path: str) -> None:
         raise StateError("Managed ripgrep binary path is unsafe.")
 
 
-def _require_ripgrep_version(binary_path: str) -> None:
+def _require_ripgrep_version(
+    binary_path: str, *, deadline: MonotonicDeadline | None = None
+) -> None:
     result = capture_native_probe(
         [binary_path, "--version"],
-        budget=native_probe_budget(CONTROL_TIMEOUT_SEC, roots=(binary_path,)),
+        budget=native_probe_budget(CONTROL_TIMEOUT_SEC, roots=(binary_path,), ceiling=deadline),
         subject="The managed ripgrep version check",
     )
     first_line = result.stdout.splitlines()[0].strip() if result.stdout else ""

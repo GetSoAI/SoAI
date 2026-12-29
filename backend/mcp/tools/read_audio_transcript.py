@@ -88,7 +88,7 @@ def _build_segments(value: JSONValue, *, include_words: bool) -> list[JSONDict]:
     for item in value:
         if not isinstance(item, dict):
             continue
-        segment = _build_segment(copy_json_dict(item), include_words=include_words)
+        segment = _build_segment(item, include_words=include_words)
         segments.append(segment)
     return segments
 
@@ -115,13 +115,12 @@ def _build_words(value: JSONValue) -> list[JSONDict]:
     for item in value:
         if not isinstance(item, dict):
             continue
-        raw_word = copy_json_dict(item)
         words.append(
             {
-                "word": _json_text(raw_word.get("word")),
-                "start": json_float(raw_word.get("start"), default=0.0),
-                "end": json_float(raw_word.get("end"), default=0.0),
-                "probability": optional_json_float(raw_word.get("probability")),
+                "word": _json_text(item.get("word")),
+                "start": json_float(item.get("start"), default=0.0),
+                "end": json_float(item.get("end"), default=0.0),
+                "probability": optional_json_float(item.get("probability")),
             },
         )
     return words

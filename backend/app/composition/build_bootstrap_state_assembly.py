@@ -50,6 +50,10 @@ from app.background.plugin_circuit_breaker_notifications import (
     PluginCircuitBreakerNotificationService,
     PluginCircuitBreakerNotificationServiceDependencies,
 )
+from app.background.runtime_incident_notifications import (
+    RuntimeIncidentNotificationService,
+    RuntimeIncidentNotificationServiceDependencies,
+)
 from app.background.webui_attachment_sweeper import (
     WebuiAttachmentSweeper,
     WebuiAttachmentSweeperDependencies,
@@ -65,8 +69,14 @@ from app.types_services_foundation import (
     InfrastructureServices,
     TaskServices,
 )
+from core.agent.subagent_background_child_registry import (
+    SubagentBackgroundChildRegistry,
+    SubagentBackgroundChildRegistryDependencies,
+)
 from core.app.service_groups import HardwareRuntimeServices
 from core.browser.playwright_session_resources import PlaywrightSessionResources
+from core.concurrency.lock_registry import TTLAsyncLockRegistry, TTLAsyncLockRegistryDependencies
+from core.errors.exceptions import StateError
 from core.events.types_skills import MaterializeSkillCommand
 from core.logging.trace import get_logger
 from core.openai.chat_template_role_policy_resolver import (
@@ -82,6 +92,7 @@ from features.chat.attention.coordinator import (
     ConversationAttentionCoordinator,
     ConversationAttentionCoordinatorDependencies,
 )
+from features.conversation_export.leases import ConversationPdfExportLeases
 from hardware.control_service import (
     HardwareControlService,
     HardwareControlServiceDependencies,
@@ -144,7 +155,14 @@ def assemble_application_bootstrap_state(
         shutdown_event=deps.runtime_foundation.runtime_state.shutdown_event,
         http_client=deps.http_client,
     )
+    pdf_export_leases = ConversationPdfExportLeases(
+        TTLAsyncLockRegistry(TTLAsyncLockRegistryDependencies())
+    )
+    restart_requester = deps.runtime_foundation.runtime_state.system_restart_requester
+    if restart_requester is None:
+        raise StateError("System restart requester is unavailable.")
     infrastructure_services = InfrastructureServices(
+        conversation_pdf_export_leases=pdf_export_leases,
         playwright_sessions=PlaywrightSessionResources(),
         event_bus=deps.event_bus,
         domain_event_delivery=deps.domain_event_delivery,
@@ -184,7 +202,10 @@ def assemble_application_bootstrap_state(
         ),
         conversation_pdf_export_sweeper=ConversationPdfExportSweeper(
             ConversationPdfExportSweeperDependencies(
+                leases=pdf_export_leases,
+                queries=deps.task_registry_result.queries,
                 config=deps.config,
+                registry=deps.task_registry_result.registry,
                 cancellation_binder=deps.cancellation_system.binder,
                 finalizer_tracker=deps.cancellation_system.finalizer_tracker,
             ),
@@ -209,6 +230,7 @@ def assemble_application_bootstrap_state(
         ),
         mutation_command_supervisor=MutationCommandSupervisor(
             MutationCommandSupervisorDependencies(
+                restart_requester=restart_requester,
                 startup_ready_event=deps.runtime_foundation.runtime_state.startup_ready_event,
                 database_tasks=deps.database_services.tasks,
                 database_plugins=deps.database_services.plugins,
@@ -226,6 +248,14 @@ def assemble_application_bootstrap_state(
                 database_plugins=deps.database_services.plugins,
                 database_users=deps.database_services.users,
                 database_notifications=deps.database_services.notifications,
+            ),
+        ),
+        runtime_incident_notifications=RuntimeIncidentNotificationService(
+            RuntimeIncidentNotificationServiceDependencies(
+                event_bus=deps.event_bus,
+                database_notifications=deps.database_services.notifications,
+                cancellation_binder=deps.cancellation_system.binder,
+                finalizer_tracker=deps.cancellation_system.finalizer_tracker,
             ),
         ),
         automation_service=AutomationService(
@@ -276,6 +306,9 @@ def assemble_application_bootstrap_state(
         communications=communications_services,
         conversation_attention=ConversationAttentionCoordinator(
             ConversationAttentionCoordinatorDependencies(monotonic_clock=time.monotonic),
+        ),
+        subagent_background_children=SubagentBackgroundChildRegistry(
+            SubagentBackgroundChildRegistryDependencies(sinks={})
         ),
     )
     configuration_services = ConfigurationServices(

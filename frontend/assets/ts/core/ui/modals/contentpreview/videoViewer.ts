@@ -3,6 +3,7 @@
 
 import { dom } from '@core/dom/dom.ts';
 import { i18n } from '@core/i18n/index.ts';
+import { createMediaPreviewSurface } from '@core/ui/modals/contentpreview/mediaErrorBanner.ts';
 import { createContentPreviewMediaInfo, formatContentPreviewMediaDuration } from '@core/ui/modals/contentpreview/mediaInfo.ts';
 import type { ContentPreviewMediaRequest } from '@core/ui/modals/contentpreview/types.ts';
 
@@ -12,7 +13,7 @@ const stopVideoElement = (video: HTMLVideoElement): void => {
     video.load();
 };
 
-const createContentPreviewVideoViewer = (request: ContentPreviewMediaRequest, sourceUrl: string): Readonly<{ viewer: HTMLDivElement; video: HTMLVideoElement; cleanup: () => void }> => {
+const createContentPreviewVideoViewer = (request: ContentPreviewMediaRequest, sourceUrl: string): Readonly<{ viewer: HTMLDivElement; surface: HTMLDivElement; video: HTMLVideoElement; cleanup: () => void }> => {
     const documentRef = dom.getDocument();
     const viewer = documentRef.createElement('div');
     viewer.className = 'content-preview-media-viewer content-preview-video-viewer';
@@ -28,7 +29,7 @@ const createContentPreviewVideoViewer = (request: ContentPreviewMediaRequest, so
         sourceReference: request.sourceReference,
         metadata: request.imageMetadata,
         sourceUrl,
-        expectedPrefix: 'video/',
+        title: request.title,
         includeResolution: true
     });
     const resolution = mediaInfo.resolution;
@@ -56,11 +57,13 @@ const createContentPreviewVideoViewer = (request: ContentPreviewMediaRequest, so
         updateVideoMetadata();
     }
 
-    viewer.appendChild(video);
+    const surface = createMediaPreviewSurface(video);
+    viewer.appendChild(surface);
     viewer.appendChild(mediaInfo.info);
 
     return Object.freeze({
         viewer,
+        surface,
         video,
         cleanup: (): void => {
             video.removeEventListener('loadedmetadata', updateVideoMetadata);

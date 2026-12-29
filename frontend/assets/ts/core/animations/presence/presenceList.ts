@@ -3,13 +3,14 @@
 
 import { insertWithPresence, removeWithPresence } from '@core/animations/presence/presenceDom.ts';
 import { isRendered } from '@core/animations/presence/presenceGeometry.ts';
-import { deferUntilPresenceExitsSettle } from '@core/animations/presence/presenceMotion.ts';
-import { isPresenceExiting } from '@core/animations/presence/presenceTransitions.ts';
+import { deferUntilPresenceEntersSettle, deferUntilPresenceExitsSettle } from '@core/animations/presence/presenceMotion.ts';
+import { isPresenceExiting, reconcilePresenceExit } from '@core/animations/presence/presenceTransitions.ts';
+import { optionalTrimmedDataAttribute } from '@core/dom/attributes.ts';
 import { reconcileChildNodes } from '@core/dom/childNodeReconciliation.ts';
 import { CHECKERBOARD_CLASS_NAMES, syncStableCheckerboardClasses } from '@core/dom/checkerboardAssignment.ts';
 import { createHtmlFragment } from '@core/dom/html.ts';
 import { patchOrderedChildren } from '@core/dom/orderedChildPatching.ts';
-import { syncElementShell } from '@core/dom/patching.ts';
+import { syncElementShellAttributes } from '@core/dom/elementShellSynchronization.ts';
 import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 
@@ -18,10 +19,13 @@ interface PresenceListReconcileArguments {
     rowsHtml: TrustedHtml;
     emptyStateHtml: TrustedHtml;
     resolveRowKey: (row: HTMLElement) => string | null;
+    stripeRows?: boolean;
 }
 
-const MAX_ANIMATED_INSERTIONS = 3;
+const KEYED_CHILDREN_ATTRIBUTE = 'data-presence-keyed';
+const PRESENCE_SIGNATURE_ATTRIBUTE = 'data-presence-signature';
 const populatedLists = new WeakSet<HTMLElement>();
+const pendingKeyedSources = new WeakMap<HTMLElement, HTMLElement>();
 
 const canAnimateListInsertions = (list: HTMLElement): boolean => populatedLists.has(list) && isRendered(list);
 
@@ -33,14 +37,66 @@ const parseListChildren = (list: HTMLElement, html: TrustedHtml): HTMLElement =>
 
 const resolveSettledChildren = (list: HTMLElement): HTMLElement[] => Array.from(list.children).filter((child): child is HTMLElement => child instanceof HTMLElement && !isPresenceExiting(child));
 
-const patchListRow = (existingRow: HTMLElement, createdRow: HTMLElement): boolean => {
-    let changed = syncElementShell({ target: existingRow, source: createdRow, preservedClassNames: CHECKERBOARD_CLASS_NAMES });
-    if (existingRow.innerHTML !== createdRow.innerHTML) {
-        reconcileChildNodes(existingRow, Array.from(createdRow.childNodes));
-        changed = true;
-    }
-    return changed;
+interface PresenceChildrenPatch {
+    parent: HTMLElement;
+    createdParent: HTMLElement;
+    resolveKey: (child: HTMLElement) => string | null;
+    removeChild: (child: HTMLElement) => void;
+    animateInsertions: boolean;
+}
+
+const resolvePresenceKey = (child: HTMLElement): string | null => optionalTrimmedDataAttribute(child, 'presence-key') ?? null;
+
+const flushPendingKeyedChildren = (target: HTMLElement): void => {
+    const source = pendingKeyedSources.get(target);
+    pendingKeyedSources.delete(target);
+    if (source && target.isConnected && !isPresenceExiting(target)) patchKeyedChildren(target, source);
 };
+
+const patchNestedKeyedChildren = (target: Element, source: Element): boolean | null => {
+    if (!(target instanceof HTMLElement && source instanceof HTMLElement && target.hasAttribute(KEYED_CHILDREN_ATTRIBUTE))) return null;
+    const alreadyWaiting = pendingKeyedSources.has(target);
+    pendingKeyedSources.set(target, source);
+    if (alreadyWaiting || deferUntilPresenceEntersSettle(target, () => flushPendingKeyedChildren(target))) return false;
+    pendingKeyedSources.delete(target);
+    return patchKeyedChildren(target, source);
+};
+
+const hasMatchingPresenceSignature = (existingRow: HTMLElement, createdRow: HTMLElement): boolean => {
+    const signature = createdRow.getAttribute(PRESENCE_SIGNATURE_ATTRIBUTE);
+    return signature !== null && existingRow.getAttribute(PRESENCE_SIGNATURE_ATTRIBUTE) === signature;
+};
+
+const patchPresenceElement = (existingRow: HTMLElement, createdRow: HTMLElement): boolean => {
+    if (hasMatchingPresenceSignature(existingRow, createdRow)) {
+        reconcilePresenceExit(existingRow, createdRow);
+        return false;
+    }
+    const shellChanged = syncElementShellAttributes({ target: existingRow, source: createdRow, preservedClassNames: CHECKERBOARD_CLASS_NAMES });
+    reconcilePresenceExit(existingRow, createdRow);
+    const childrenChanged = patchNestedKeyedChildren(existingRow, createdRow) ?? (existingRow.innerHTML !== createdRow.innerHTML && reconcileChildNodes(existingRow, Array.from(createdRow.childNodes), { patchChildren: patchNestedKeyedChildren, reconcileElementShell: reconcilePresenceExit }));
+    return shellChanged || childrenChanged;
+};
+
+const patchPresenceChildren = (inputArguments: PresenceChildrenPatch): boolean =>
+    patchOrderedChildren({
+        existingParent: inputArguments.parent,
+        createdParent: inputArguments.createdParent,
+        resolveChildKey: inputArguments.resolveKey,
+        insertChild(parent, row, anchor): HTMLElement {
+            insertWithPresence(parent, row, anchor, inputArguments.animateInsertions);
+            return row;
+        },
+        patchChild: patchPresenceElement,
+        removeChild: inputArguments.removeChild,
+        replaceUnsupportedChildren(): boolean {
+            inputArguments.parent.replaceChildren(...Array.from(inputArguments.createdParent.children));
+            return true;
+        },
+        isChildDetaching: isPresenceExiting
+    });
+
+const patchKeyedChildren = (existingParent: HTMLElement, createdParent: HTMLElement): boolean => patchPresenceChildren({ parent: existingParent, createdParent, resolveKey: resolvePresenceKey, removeChild: removeWithPresence, animateInsertions: isRendered(existingParent) });
 
 const showEmptyState = (inputArguments: PresenceListReconcileArguments, animate: boolean): void => {
     const { list, resolveRowKey } = inputArguments;
@@ -54,7 +110,7 @@ const showEmptyState = (inputArguments: PresenceListReconcileArguments, animate:
     }
     const existingEmptyState = settledChildren.find((child) => resolveRowKey(child) === null);
     if (existingEmptyState) {
-        patchListRow(existingEmptyState, emptyState);
+        patchPresenceElement(existingEmptyState, emptyState);
         return;
     }
     const insertEmptyState = (): void => {
@@ -75,14 +131,9 @@ const reconcilePresenceList = (inputArguments: PresenceListReconcileArguments): 
         showEmptyState(inputArguments, animate);
         return;
     }
-    const settledKeys = new Set<string>();
     for (const child of resolveSettledChildren(list)) {
-        const key = resolveRowKey(child);
-        if (key === null) removeWithPresence(child);
-        else settledKeys.add(key);
+        if (resolveRowKey(child) === null) removeWithPresence(child);
     }
-    const insertedRowCount = Array.from(createdParent.children).filter((child) => child instanceof HTMLElement && !settledKeys.has(resolveRowKey(child) ?? '')).length;
-    const animateInsertions = animate && insertedRowCount <= MAX_ANIMATED_INSERTIONS;
     let listBounds: { top: number; bottom: number } | null = null;
     const removeListRow = (row: HTMLElement): void => {
         listBounds ??= measureLayoutBox(list);
@@ -90,24 +141,9 @@ const reconcilePresenceList = (inputArguments: PresenceListReconcileArguments): 
         if (rowBounds.bottom > listBounds.top && rowBounds.top < listBounds.bottom) removeWithPresence(row);
         else row.remove();
     };
-    patchOrderedChildren({
-        existingParent: list,
-        createdParent,
-        resolveChildKey: resolveRowKey,
-        insertChild(parent, row, anchor): HTMLElement {
-            insertWithPresence(parent, row, anchor, animateInsertions);
-            return row;
-        },
-        patchChild: patchListRow,
-        removeChild: removeListRow,
-        replaceUnsupportedChildren(): boolean {
-            list.replaceChildren(...Array.from(createdParent.children));
-            return true;
-        },
-        isChildDetaching: isPresenceExiting
-    });
-    syncStableCheckerboardClasses(resolveSettledChildren(list));
+    patchPresenceChildren({ parent: list, createdParent, resolveKey: resolveRowKey, removeChild: removeListRow, animateInsertions: animate });
+    if (inputArguments.stripeRows !== false) syncStableCheckerboardClasses(resolveSettledChildren(list));
 };
 
-export { reconcilePresenceList };
+export { PRESENCE_SIGNATURE_ATTRIBUTE, reconcilePresenceList };
 export type { PresenceListReconcileArguments };

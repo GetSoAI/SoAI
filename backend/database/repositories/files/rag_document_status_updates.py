@@ -126,6 +126,7 @@ def _apply_side_effects(
     status: str,
     error_message: str | None,
     updated_at_ms: int,
+    notification_max_per_user: int,
 ) -> tuple[list[JSONDict], JSONDict | None]:
     linked_summaries = sync_refresh_linked_knowledge_for_source_documents(
         conn,
@@ -138,6 +139,7 @@ def _apply_side_effects(
         rag_status=status,
         error_message=error_message,
         updated_at_ms=updated_at_ms,
+        notification_max_per_user=notification_max_per_user,
     )
     return linked_summaries, knowledge_summary
 
@@ -190,6 +192,7 @@ def _build_updates_from_request(
 def sync_update_rag_document_status(
     conn: sqlite3.Connection,
     request: RAGDocumentStatusUpdateRequest,
+    notification_max_per_user: int = 1000,
 ) -> tuple[list[JSONDict], JSONDict | None]:
     now = epoch_ms()
     updates = _build_updates_from_request(request, now=now)
@@ -212,6 +215,7 @@ def sync_update_rag_document_status(
             status=request.status,
             error_message=request.error_message,
             updated_at_ms=now,
+            notification_max_per_user=notification_max_per_user,
         )
     return [], None
 
@@ -219,6 +223,7 @@ def sync_update_rag_document_status(
 def sync_update_rag_document_status_for_job(
     conn: sqlite3.Connection,
     request: RAGDocumentStatusJobUpdateRequest,
+    notification_max_per_user: int = 1000,
 ) -> tuple[list[JSONDict], JSONDict | None]:
     now = epoch_ms()
     status_update = request.status_update
@@ -257,6 +262,7 @@ def sync_update_rag_document_status_for_job(
             status=status_update.status,
             error_message=status_update.error_message,
             updated_at_ms=now,
+            notification_max_per_user=notification_max_per_user,
         )
     raise DatabaseError(
         "RAG document update lost its processing job lease.",

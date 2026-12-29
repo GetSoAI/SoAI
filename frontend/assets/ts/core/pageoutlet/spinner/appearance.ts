@@ -36,7 +36,7 @@ const readSpinnerTrailAppearance = (spinner: HTMLElement, canvas: HTMLCanvasElem
     if (!view) throw new Error('Page loading trail requires a document window');
     const style = view.getComputedStyle(spinner);
     const surfaceStyle = canvas ? view.getComputedStyle(canvas) : style;
-    const trailStyle = view.getComputedStyle(spinner, '::before');
+    const trailStyle = view.getComputedStyle(spinner, '::after');
     const width = Number.parseFloat(surfaceStyle.width);
     const height = Number.parseFloat(surfaceStyle.height);
     const spinnerWidth = Number.parseFloat(style.width);

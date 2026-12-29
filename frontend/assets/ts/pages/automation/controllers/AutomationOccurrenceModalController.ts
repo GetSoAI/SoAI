@@ -38,6 +38,7 @@ interface RenderedOccurrence {
 }
 
 const STATUS_BADGE_CLASSES = ['status-green', 'status-red', 'status-orange', 'status-grey'];
+const AUTOMATION_RUN_EXCERPT_LANGUAGE = 'plaintext';
 
 class AutomationOccurrenceModalController {
     readonly #dependencies: AutomationOccurrenceModalControllerDependencies;
@@ -163,7 +164,7 @@ class AutomationOccurrenceModalController {
         this.#status.classList.add(resolveAutomationRunStatusBadgeClass(zone.status));
         const excerpt = resolveAutomationRunExcerpt(zone);
         if (excerpt) {
-            renderAutomationHighlightedContent(this.#excerpt, excerpt, this.#dependencies.syntaxHighlighter);
+            renderAutomationHighlightedContent(this.#excerpt, excerpt, this.#dependencies.syntaxHighlighter, AUTOMATION_RUN_EXCERPT_LANGUAGE);
         } else {
             this.#excerpt.textContent = i18n.t('automation.pane.details.noExcerpt');
             this.#excerpt.classList.add('is-empty');

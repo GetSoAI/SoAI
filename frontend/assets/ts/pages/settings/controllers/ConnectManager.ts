@@ -1,9 +1,8 @@
 /* SoAI - SoAI Connect settings lifecycle, QR rendering and actions [frontend/assets/ts/pages/settings/controllers/ConnectManager.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { resolveInlineArrowStep } from '@core/layout/direction.ts';
+import { handleChoiceChipEvent } from '@core/ui/controls/choicechips/interaction.ts';
 import type { ConnectPairingResponse } from '@core/api/contracts/systemConnectPairingContracts.ts';
-import { optionalNonNegativeIntegerDataAttribute } from '@core/dom/attributes.ts';
 import { dom, optionalButton } from '@core/dom/dom.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
@@ -21,16 +20,6 @@ import { resolveConnectCandidates, type ConnectCandidate } from '@pages/settings
 import { renderConnectSettings } from '@pages/settings/controllers/connect/view.ts';
 
 type ConnectReloadOutcome = 'loaded' | 'failed' | 'superseded';
-
-const ADDRESS_NAVIGATION_KEYS: ReadonlySet<string> = new Set(['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End']);
-
-const resolveNavigatedIndex = (key: string, currentIndex: number, count: number, element: Element): number => {
-    if (key === 'Home') return 0;
-    if (key === 'End') return count - 1;
-    const inlineStep = resolveInlineArrowStep(key, element);
-    const step = inlineStep !== 0 ? inlineStep : key === 'ArrowDown' ? 1 : -1;
-    return (currentIndex + step + count) % count;
-};
 
 class ConnectManager {
     readonly #host: ConnectManagerHost;
@@ -116,6 +105,9 @@ class ConnectManager {
 
     #rerender(): void {
         if (!this.#lifecycle.isMounted) return;
+        const container = this.#host.view.requireContainer();
+        const active = container.ownerDocument.activeElement;
+        const restoreChoiceFocus = active instanceof HTMLElement && container.contains(active) && active.hasAttribute('data-choice-value');
         renderSettingsSection({
             container: this.#host.view.requireContainer(),
             render: () => this.render(),
@@ -125,6 +117,10 @@ class ConnectManager {
             filter: () => this.#host.view.filter(),
             hasSearchQuery: () => this.#host.view.hasSearchQuery()
         });
+        if (restoreChoiceFocus) {
+            const selected = dom.resolve('button[role="radio"][aria-checked="true"]', container) ?? dom.resolve('[data-action="connect-copy-address"]', container);
+            if (selected instanceof HTMLButtonElement) selected.focus({ preventScroll: true });
+        }
     }
 
     #drawQr(): void {
@@ -144,31 +140,28 @@ class ConnectManager {
     }
 
     #handleClick(event: Event): void {
+        if (this.#handleChoice(event)) return;
         const target = event.target;
         if (!(target instanceof Element)) return;
         const button = optionalButton(target.closest('button[data-action]'), 'SoAI Connect action button');
         if (button === null) return;
         if (button.dataset.action === 'connect-refresh') this.#start(this.#refresh(button), 'refresh');
         if (button.dataset.action === 'connect-copy-address') this.#start(this.#copyAddress(button), 'address copy');
-        if (button.dataset.action === 'connect-select-address') this.#select(optionalNonNegativeIntegerDataAttribute(button, 'addressIndex', 'SoAI Connect address chip'));
     }
 
     #handleKeydown(event: Event): void {
-        if (!(event instanceof KeyboardEvent) || !ADDRESS_NAVIGATION_KEYS.has(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
-        const target = event.target;
-        if (!(target instanceof Element) || target.closest('[data-action="connect-select-address"]') === null || this.#candidates.length < 2) return;
-        event.preventDefault();
-        this.#select(resolveNavigatedIndex(event.key, this.#selectedIndex(), this.#candidates.length, this.#host.view.requireContainer()));
+        this.#handleChoice(event);
     }
 
-    #select(index: number | null): void {
-        const candidate = index === null ? undefined : this.#candidates[index];
-        if (candidate === undefined) return;
-        if (candidate.host !== this.#selectedHost) {
-            this.#selectedHost = candidate.host;
-            this.#rerender();
-        }
-        optionalButton(dom.resolve(`[data-action="connect-select-address"][data-address-index="${index}"]`, this.#host.view.requireContainer()), 'SoAI Connect address chip')?.focus();
+    #handleChoice(event: Event): boolean {
+        return handleChoiceChipEvent(event, this.#host.view.requireContainer(), 'connect-select-address', (host) => {
+            if (!this.#lifecycle.isMounted || !this.#candidates.some((candidate) => candidate.host === host)) return false;
+            if (host !== this.#selectedHost) {
+                this.#selectedHost = host;
+                this.#rerender();
+            }
+            return true;
+        });
     }
 
     async #refresh(button: HTMLButtonElement): Promise<void> {

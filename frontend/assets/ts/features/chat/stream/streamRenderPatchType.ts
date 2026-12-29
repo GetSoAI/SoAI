@@ -7,7 +7,7 @@ import { resolveAssistantTimelineSemanticEventSignature } from '@features/chat/a
 import type { AssistantEventTimelineItem, ChatMessage } from '@features/chat/ChatTypes.ts';
 import type { StreamMutationType } from '@features/chat/chatstreamservice/types.ts';
 import { resolveStreamMessageTextLength, resolveStreamStatusPreviewCooldownMs, resolveStreamStatusPreviewText, resolveStreamTimelineLength } from '@features/chat/stream/streamActivityVisibleState.ts';
-import { resolveToolProjectionActiveStreamingSignature } from '@features/chat/toolactivity/toolProjectionStreamingSignature.ts';
+import { joinToolProjectionStreamingSignatures } from '@features/chat/toolactivity/toolProjectionStreamingSignature.ts';
 
 export type StreamRenderPatchType = 'none' | 'passive-state' | 'text-delta' | 'timeline-activity' | 'both' | 'terminal';
 export type ActiveStreamRenderPatchType = Exclude<StreamRenderPatchType, 'terminal'>;
@@ -50,14 +50,6 @@ const resolveTimelineActivityState = (message: ChatMessage, previous: StreamRend
     return { signature, tailEvent: timeline[timeline.length - 1] ?? null };
 };
 
-const resolveToolProjectionSignature = (message: ChatMessage): string => {
-    const projections = message.toolCallProjections;
-    if (!isArray(projections) || projections.length === 0) {
-        return '';
-    }
-    return projections.map((tool) => resolveToolProjectionActiveStreamingSignature(tool)).join('|');
-};
-
 const resolveNormalizedRevision = (assistantRevision: number): number => {
     if (!isNumber(assistantRevision) || !Number.isInteger(assistantRevision) || assistantRevision < 0) {
         throw new Error('Stream render snapshot requires a non-negative integer assistant revision');
@@ -75,7 +67,7 @@ export const resolveStreamRenderSnapshot = (message: ChatMessage, assistantRevis
         timelineTailEvent: timelineActivityState.tailEvent,
         statusPreviewText: resolveStreamStatusPreviewText(message),
         statusPreviewCooldownMs: resolveStreamStatusPreviewCooldownMs(message),
-        toolProjectionSignature: resolveToolProjectionSignature(message)
+        toolProjectionSignature: joinToolProjectionStreamingSignatures(message.toolCallProjections, 'active')
     };
 };
 

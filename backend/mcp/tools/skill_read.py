@@ -5,34 +5,47 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.errors.exceptions import StateError
 from core.mcp.argument_numbers import parse_required_json_int_value
-from core.skills.limits import MAX_INVOCATION_ARGUMENT_CHARACTERS, MAX_PATH_BYTES
+from core.skills.limits import MAX_INVOCATION_ARGUMENT_CHARACTERS, MAX_PACKAGE_BYTES, MAX_PATH_BYTES
 from core.skills.publication_layout import skill_profile_publication
 from core.skills.selection import require_skill_id
 from core.skills.serialization import skill_resources_payload
+from core.validation.integers import is_strict_int
 from core.validation.record_fields import require_bool
 from core.validation.strings import require_bounded_trimmed_text
 from mcp.tools.argument_fields import reject_unexpected_parameters
 from mcp.tools.error import build_invalid_params_error
-from mcp.tools.file_text_response_budget import build_prompt_safe_line_payload
+from mcp.tools.file_text_reading import (
+    ReadFileTextOptions,
+    build_text_slice_payload,
+    parse_character_paging,
+)
 from mcp.tools.skill_context import require_skill_tool_context
 
 if TYPE_CHECKING:
+    from core.skills.records import SkillMember
     from core.types.json import JSONDict
     from mcp.tools.internal_protocols import MCPUtilityToolsProtocol
 
 __all__ = ("tool_skill_read",)
 
 
+_CHARACTER_FIELDS = ("character_offset", "character_limit")
+
+
 async def tool_skill_read(utility_tools: MCPUtilityToolsProtocol, arguments: JSONDict) -> JSONDict:
     reject_unexpected_parameters(
-        arguments, {"skill_id", "path", "offset", "limit", "arguments", "source_relative"}
+        arguments,
+        {"skill_id", "path", "offset", "limit", "arguments", "source_relative", *_CHARACTER_FIELDS},
     )
     authority = require_skill_tool_context(utility_tools, tool_name="skill_read")
     skill_id = require_skill_id(arguments.get("skill_id"))
     if "path" not in arguments:
-        if "offset" in arguments or "limit" in arguments or "source_relative" in arguments:
+        if any(
+            key in arguments for key in ("offset", "limit", "source_relative", *_CHARACTER_FIELDS)
+        ):
             raise build_invalid_params_error("Paging requires a resource path.")
         callback = authority.request.skill_activation_callback
         if callback is None:
@@ -107,6 +120,14 @@ async def tool_skill_read(utility_tools: MCPUtilityToolsProtocol, arguments: JSO
         min_value=1,
         max_value=2000,
     )
+    for key in _CHARACTER_FIELDS:
+        if key in arguments and not is_strict_int(arguments[key]):
+            raise build_invalid_params_error(f"{key} must be an integer")
+    character_offset, character_limit = parse_character_paging(arguments, maximum=MAX_PACKAGE_BYTES)
+    if character_offset is not None:
+        if "limit" in arguments and limit != 1:
+            raise build_invalid_params_error("Character paging requires limit=1.")
+        limit = 1
     source_relative = require_bool(
         arguments.get("source_relative", False),
         label="Skill source-relative read",
@@ -149,6 +170,29 @@ async def tool_skill_read(utility_tools: MCPUtilityToolsProtocol, arguments: JSO
         metadata["materialize_hint"] = (
             "Use skill_materialize to copy the active skill's complete files into the workspace."
         )
+    return await run_joined_thread_call(
+        _read_resource,
+        member,
+        path,
+        metadata,
+        ReadFileTextOptions(
+            mode="slice",
+            render="raw",
+            offset=offset,
+            limit=limit,
+            indentation=None,
+            character_offset=character_offset,
+            character_limit=character_limit,
+        ),
+        pool=utility_tools.file_content_pool,
+        task_name="mcp.skill_read.resource",
+        retain_resources_until_complete=True,
+    )
+
+
+def _read_resource(
+    member: SkillMember, path: str, metadata: JSONDict, options: ReadFileTextOptions
+) -> JSONDict:
     try:
         content = member.content.decode("utf-8")
     except UnicodeDecodeError:
@@ -160,18 +204,10 @@ async def tool_skill_read(utility_tools: MCPUtilityToolsProtocol, arguments: JSO
             "binary": not member.is_directory,
             "content_omitted": True,
         }
-    lines = content.splitlines()
-    selected = lines[offset - 1 : offset - 1 + limit]
-    return build_prompt_safe_line_payload(
-        path=path,
-        mode="slice",
-        offset=offset,
-        limit=limit,
-        total_lines=len(lines),
-        selected=selected,
-        start_line=offset if selected else None,
-        render="raw",
-        line_limit_truncated=offset - 1 + len(selected) < len(lines),
-        indentation=None,
+    return build_text_slice_payload(
+        path,
+        options,
+        content.splitlines(),
         additional_fields={**metadata, "binary": False},
+        continuation_call="skill_read with the same skill_id, path and source_relative setting",
     )

@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from typing import TYPE_CHECKING
 
 from core.errors.exceptions import StateError
 from core.mutations.identifiers import create_mutation_request_id
+from core.notifications.notification_contracts import NotificationTemplateId
 from core.timing.epoch import epoch_ms
 from core.users.password_change import PasswordChangeDatabaseResult, PasswordChangeTransaction
 from core.validation.javascript_integer import JAVASCRIPT_SAFE_INTEGER_MAX
@@ -29,6 +31,9 @@ from database.repositories.users.user_identity_snapshot_matching import (
 )
 from database.repositories.users.user_sync_queries import sync_get_human_user_by_id
 from database.repositories.users.webui_session_writes import sync_revoke_active_user_sessions
+
+if TYPE_CHECKING:
+    from database.repositories.users.account_change_notifications import AccountChangeNotifier
 
 
 def sync_update_user_password(
@@ -135,6 +140,7 @@ def _source_row(
 def sync_change_user_password(
     conn: sqlite3.Connection,
     transaction: PasswordChangeTransaction,
+    account_change_notifier: AccountChangeNotifier,
 ) -> PasswordChangeDatabaseResult:
     existing = sync_read_identity_mutation(conn, transaction.binding)
     if existing is not None:
@@ -248,6 +254,14 @@ def sync_change_user_password(
         revoked_session_jtis=revoked_jtis,
         rotation_source_jti=rotation_source_jti,
     )
+    if not is_self:
+        account_change_notifier.sync_notify(
+            conn,
+            user_id=transaction.target.user_id,
+            title=NotificationTemplateId.ACCOUNT_CREDENTIALS_CHANGED_TITLE,
+            message=NotificationTemplateId.ACCOUNT_CREDENTIALS_CHANGED_MESSAGE,
+            changed_at_ms=observed_at_ms,
+        )
     if time.monotonic() >= transaction.deadline_monotonic:
         raise TimeoutError("Password mutation deadline expired before commit.")
     return PasswordChangeDatabaseResult(

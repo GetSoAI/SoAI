@@ -4,5 +4,5 @@
 @import url('./base.css') layer(pages);
 @import url('./layout.css') layer(pages);
 @import url('./easter-egg-scene.css') layer(pages);
-@import url('./easter-egg-orb.css') layer(pages);
-@import url('./toolbar.css') layer(pages);
+@import url('./neon-finish.css') layer(pages);
+@import url('./neon-midnight.css') layer(pages);

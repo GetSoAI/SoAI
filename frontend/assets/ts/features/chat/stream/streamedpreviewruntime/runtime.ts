@@ -1,7 +1,9 @@
 /* SoAI - Chat feature runtime [frontend/assets/ts/features/chat/stream/streamedpreviewruntime/runtime.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { stripTrailingPreviewDot, STREAMED_PREVIEW_ATTRIBUTE_NAMES } from '@features/chat/message/messageview/inlineActivityText.ts';
+import { COLLAPSED_LOADING_SUMMARY_SELECTOR } from '@features/chat/message/messageview/loadingActivityCollapsePolicy.ts';
+import { canRevealHeader, patchCollapsedHeader } from '@features/chat/message/messageview/inlineActivityHeaderMotion.ts';
+import { isCompletedThinkingPreview, stripTrailingPreviewDot, STREAMED_PREVIEW_ATTRIBUTE_NAMES } from '@features/chat/message/messageview/inlineActivityText.ts';
 import { monotonicMs, serverEpochMs } from '@core/time/clock.ts';
 import { isReducedAnimationScope } from '@core/animations/speed.ts';
 import { scheduleCheckpointTimer } from '@features/chat/stream/fadingTextScheduler.ts';
@@ -42,6 +44,10 @@ const applyPendingPreviewAndScheduleCheckpoint = (state: StreamedPreviewState, p
 };
 
 const finalizeStreamWithCooldown = (state: StreamedPreviewState, pendingText: string, reconcileCheckpoint: (documentRef: Document, key: string) => void): void => {
+    if (state.queryElement && readStreamedPreviewStatus(state.queryElement) !== 'running') {
+        finalizeStreamedPreviewState(state);
+        return;
+    }
     resetStreamingBuffer(state);
     applyStreamedPreviewText(state, pendingText);
     scheduleCooldown(state);
@@ -89,6 +95,7 @@ const scheduleStreamedPreviewCheckpoint = (state: StreamedPreviewState, reconcil
     if (state.cooldownUntilMs > 0) {
         state.nextCheckpointAt = Math.max(state.nextCheckpointAt, state.cooldownUntilMs);
     }
+    if (state.fadeTimer !== null) return;
     scheduleCheckpointTimer(state, () => {
         reconcileCheckpoint(state.document, state.key);
     });
@@ -135,7 +142,7 @@ const reconcileStreamedPreviewStreamTick = (documentRef: Document, key: string, 
         finalizeStreamedPreviewState(state);
         return;
     }
-    if (readStreamedPreviewStatus(queryElement) !== 'running') {
+    if (readStreamedPreviewStatus(queryElement) !== 'running' && !isCompletedThinkingPreview(queryElement)) {
         resetStreamingBuffer(state);
         applyStreamedPreviewText(state, pendingText);
         finalizeStreamedPreviewState(state);
@@ -163,6 +170,14 @@ const startStreamedPreviewStream = (state: StreamedPreviewState, nextPreview: st
     const normalizedPreview = stripTrailingPreviewDot(nextPreview);
     if (isReducedAnimationScope(textElement)) {
         finalizeStreamWithCooldown(state, normalizedPreview, reconcileCheckpoint);
+        return;
+    }
+    const header = queryElement.parentElement;
+    if (header?.parentElement?.matches('.inline-activity-type-thinking, .inline-activity-type-loading') && normalizedPreview && canRevealHeader(header)) {
+        patchCollapsedHeader(header, null, () => {
+            finalizeStreamWithCooldown(state, normalizedPreview, reconcileCheckpoint);
+            return true;
+        });
         return;
     }
     const chunks = resolveStreamChunks(normalizedPreview);
@@ -251,7 +266,19 @@ const reconcileStreamedPreviewQuery = (queryElement: HTMLElement, reconcileCheck
     const latestPreview = stripTrailingPreviewDot(readStreamedPreviewAttribute(queryElement, STREAMED_PREVIEW_ATTRIBUTE_NAMES.latest));
     const status = readStreamedPreviewStatus(queryElement);
     const state = getStreamedPreviewState(queryElement.ownerDocument, key) ?? createStreamedPreviewState(key, queryElement, textElement, visiblePreview);
+    if (visiblePreview === latestPreview && visiblePreview !== state.renderedPreview && queryElement.closest(COLLAPSED_LOADING_SUMMARY_SELECTOR)) {
+        clearStreamedPreviewTimers(state);
+        resetStreamingBuffer(state);
+        state.renderedPreview = visiblePreview;
+        state.lastShownPreview = visiblePreview;
+    }
     bindStreamedPreviewState(state, queryElement, textElement);
+    if (isCompletedThinkingPreview(queryElement) && latestPreview && latestPreview !== state.renderedPreview) {
+        if (state.pendingText !== latestPreview && !updateActiveStreamTarget(state, latestPreview)) {
+            startStreamedPreviewStream(state, latestPreview, reconcileCheckpoint, reconcileTick);
+        }
+        return;
+    }
     if (status !== 'running') {
         finalizeStreamedPreviewState(state);
         return;

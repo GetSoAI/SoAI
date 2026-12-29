@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { dom } from '@core/dom/dom.ts';
+import { isEditableKeyboardTarget } from '@core/dom/editableTargets.ts';
 import { isKeyboardCompositionEvent } from '@core/dom/keyboardComposition.ts';
 import { isPresentationOwnerFocused } from '@core/presentationOwner.ts';
 import type { PageMountScope } from '@core/routing/router/types.ts';
 import { captureConversationFindPrefill } from '@features/chat/public.ts';
+
+const PAGE_PANE_SELECTOR = '.page-pane';
 
 interface ConversationFindInteractionHost {
     owner: PageMountScope;
@@ -26,13 +29,21 @@ interface ConversationFindInteractionHost {
     cancelMovement(): void;
 }
 
+const isConversationFindKeyTarget = (root: HTMLElement, target: EventTarget | null): boolean => {
+    if (!(target instanceof Element)) return false;
+    if (root.contains(target)) return true;
+    if (isEditableKeyboardTarget(target)) return false;
+    const pane = target.closest(PAGE_PANE_SELECTOR);
+    return pane === null || pane === root.closest(PAGE_PANE_SELECTOR);
+};
+
 const bindConversationFindInteractions = (host: ConversationFindInteractionHost, signal: AbortSignal): void => {
     const documentRef = host.root.ownerDocument;
     documentRef.addEventListener(
         'keydown',
         (event) => {
             if (!host.isActive() || !isPresentationOwnerFocused(host.owner) || event.defaultPrevented || isKeyboardCompositionEvent(event) || host.hasModal()) return;
-            if (!(event.target instanceof Node) || (event.target !== documentRef.body && !host.root.contains(event.target))) return;
+            if (!isConversationFindKeyTarget(host.root, event.target)) return;
             const command = event.ctrlKey !== event.metaKey && !event.altKey;
             if (command && !event.shiftKey && event.key.toLowerCase() === 'f') {
                 if (host.isRenaming()) {

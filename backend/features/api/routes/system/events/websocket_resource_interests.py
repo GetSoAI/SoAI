@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING
 
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
@@ -15,6 +16,7 @@ from core.system_api.websocket_payloads import build_websocket_event_payload
 from core.types.json import JSONDict, JSONValue, is_str_list
 from core.validation.integers import is_strict_int
 from features.api.routes.system.events.internal_protocols import WebSocketEventTypes
+from features.api.routes.system.events.people_chat import PEOPLE_RESOURCE, clear_people_focus
 from features.api.routes.system.events.websocket_chat_presentation_interest import (
     chat_presentation_conversation_is_visible,
     normalize_chat_presentation_selector,
@@ -25,10 +27,13 @@ from features.api.routes.system.events.websocket_event_context import (
 )
 from features.api.routes.system.events.websocket_resource_registry import (
     RESOURCE_WEBUI_CHAT_PRESENTATION,
-    resolve_websocket_resource_action,
-    resolve_websocket_resource_event_types,
+    resolve_websocket_resource,
 )
 from features.api.runtime.event_enqueue import enqueue_event_or_warn
+from features.api.streaming.websocket import websocket_actions_allow
+
+if TYPE_CHECKING:
+    from features.api.routes.system.events.websocket_resource_registry import WebsocketResource
 
 __all__ = ("apply_websocket_resource_interests",)
 
@@ -84,19 +89,27 @@ async def apply_websocket_resource_interests(
             resources=requested_resources,
         )
         return
-    if generation == connection.resource_interest_generation:
-        if (
-            requested_resources != connection.resource_interests
-            or requested_selector != connection.chat_presentation_conversation_id
-        ):
-            await _enqueue_resource_interest_error(
-                runtime_context,
-                "Resource interest generation conflicts with the accepted resources.",
-                reason="generation_conflict",
-                generation=generation,
-                resources=requested_resources,
-            )
-            return
+    replay = generation == connection.resource_interest_generation
+    if replay and (
+        requested_resources != connection.resource_interests
+        or requested_selector != connection.chat_presentation_conversation_id
+    ):
+        await _enqueue_resource_interest_error(
+            runtime_context,
+            "Resource interest generation conflicts with the accepted resources.",
+            reason="generation_conflict",
+            generation=generation,
+            resources=requested_resources,
+        )
+        return
+    registrations = await _resolve_requested_registrations(
+        requested_resources, generation=generation, runtime_context=runtime_context
+    )
+    if registrations is None or await _reject_forbidden_resources(
+        registrations, generation=generation, runtime_context=runtime_context
+    ):
+        return
+    if replay:
         _enqueue_resource_interest_acknowledgement(
             runtime_context,
             generation,
@@ -104,31 +117,32 @@ async def apply_websocket_resource_interests(
             requested_selector,
         )
         return
-    requested_event_types = await _resolve_requested_event_types(
-        requested_resources,
-        generation=generation,
-        runtime_context=runtime_context,
-    )
-    if requested_event_types is None:
-        return
-    if requested_selector is not None and not await chat_presentation_conversation_is_visible(
-        requested_selector,
-        runtime_context=runtime_context,
-    ):
-        await _enqueue_resource_interest_error(
-            runtime_context,
-            "Unknown or unauthorized chat presentation conversation.",
-            reason="unknown_conversation",
-            generation=generation,
-            resources=requested_resources,
+    if requested_selector is not None:
+        visible = await chat_presentation_conversation_is_visible(
+            requested_selector, runtime_context=runtime_context
         )
-        return
+        if await _reject_forbidden_resources(
+            registrations, generation=generation, runtime_context=runtime_context
+        ):
+            return
+        if not visible:
+            await _enqueue_resource_interest_error(
+                runtime_context,
+                "Unknown or unauthorized chat presentation conversation.",
+                reason="unknown_conversation",
+                generation=generation,
+                resources=requested_resources,
+            )
+            return
 
     event_handler = connection.event_handler
     if event_handler is None:
         raise StateError("Websocket event handler is unavailable.")
 
     event_bus = runtime_context.api_context.dependencies.event_bus
+    requested_event_types = {
+        event_type for _, _, event_types in registrations.values() for event_type in event_types
+    }
     current_event_types = set(connection.resource_interest_event_types)
     removed_event_types = current_event_types - requested_event_types
     added_event_types = requested_event_types - current_event_types
@@ -139,6 +153,8 @@ async def apply_websocket_resource_interests(
         added_event_types=added_event_types,
     )
 
+    if PEOPLE_RESOURCE not in requested_resources:
+        clear_people_focus(connection)
     connection.resource_interests = requested_resources
     connection.resource_interest_event_types = requested_event_types
     connection.chat_presentation_conversation_id = requested_selector
@@ -162,16 +178,16 @@ def _normalize_requested_resources(resources: JSONValue | None) -> set[str] | No
     return set(normalized)
 
 
-async def _resolve_requested_event_types(
+async def _resolve_requested_registrations(
     resources: set[str],
     *,
     generation: int,
     runtime_context: WebsocketEventRuntimeContext,
-) -> set[type[Event]] | None:
-    event_types: set[type[Event]] = set()
-    for resource in resources:
-        resource_event_types = resolve_websocket_resource_event_types(resource)
-        if resource_event_types is None:
+) -> dict[str, WebsocketResource] | None:
+    registrations: dict[str, WebsocketResource] = {}
+    for resource in sorted(resources):
+        registration = resolve_websocket_resource(resource)
+        if registration is None or not registration[2]:
             await _enqueue_resource_interest_error(
                 runtime_context,
                 f"Unknown live resource interest: {resource}",
@@ -180,21 +196,32 @@ async def _resolve_requested_event_types(
                 resources=resources,
             )
             return None
-        required_action = resolve_websocket_resource_action(resource)
-        if (
-            required_action is None
-            or required_action not in runtime_context.connection.granted_actions
-        ):
-            await _enqueue_resource_interest_error(
-                runtime_context,
-                f"Unauthorized live resource interest: {resource}",
-                reason="forbidden",
-                generation=generation,
-                resources=resources,
-            )
-            return None
-        event_types.update(resource_event_types)
-    return event_types
+        registrations[resource] = registration
+    return registrations
+
+
+async def _reject_forbidden_resources(
+    registrations: dict[str, WebsocketResource],
+    *,
+    generation: int,
+    runtime_context: WebsocketEventRuntimeContext,
+) -> bool:
+    grants = runtime_context.connection.granted_actions
+    denied = {
+        resource
+        for resource, (required_actions, _, _) in registrations.items()
+        if not websocket_actions_allow(grants, required_actions)
+    }
+    if not denied:
+        return False
+    await _enqueue_resource_interest_error(
+        runtime_context,
+        "Insufficient permissions for live resource interests.",
+        reason="forbidden",
+        generation=generation,
+        resources=denied,
+    )
+    return True
 
 
 async def _enqueue_resource_interest_error(

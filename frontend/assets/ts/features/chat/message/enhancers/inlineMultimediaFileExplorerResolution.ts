@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { buildFileExplorerListUrl, buildFileExplorerMetadataUrl, buildFileExplorerReadUrl } from '@core/api/endpoints/fileExplorerPaths.ts';
-import { decodeFileExplorerListResponse, decodeFileExplorerMetadataResponse, decodeFileExplorerReadResponse } from '@core/api/contracts/fileExplorerContracts.ts';
+import { decodeFileExplorerListResponse, decodeFileExplorerMetadataResponse, decodeFileExplorerPreviewResponse } from '@core/api/contracts/fileExplorerContracts.ts';
 import { fetchJson, type JsonApiClient } from '@core/api/jsonRequestGate.ts';
 import { mapWithConcurrencyLimit } from '@core/concurrency/mapWithConcurrencyLimit.ts';
 import { errorHandler } from '@core/errorHandler.ts';
@@ -24,7 +24,7 @@ interface FileExplorerMetadataResolution {
 }
 
 interface FileExplorerTextPreviewResolution {
-    textContentByTarget: Map<string, { content: string } | { errorMessage: string }>;
+    textContentByTarget: Map<string, { content: string; truncated: boolean; encoding: string } | { errorMessage: string }>;
     textReasonCodeByTarget: Map<string, ContentPreviewReasonCode>;
 }
 
@@ -42,6 +42,7 @@ const resolveFileExplorerMetadataForTargets = async (apiClient: JsonApiClient, t
         try {
             const payload = await fetchJson(apiClient, buildFileExplorerMetadataUrl(path), { signal });
             const parsed = parseFileBrowserMetadataPayload(decodeFileExplorerMetadataResponse(payload));
+            if (parsed.path !== path) throw new Error('Unexpected metadata path');
             metadataByPath.set(path, parsed);
             return parsed;
         } catch (error) {
@@ -80,7 +81,7 @@ const resolveFileExplorerTextPreviewsForTargets = async (apiClient: JsonApiClien
         }
         textTargets.push(target);
     }
-    const textContentByTarget = new Map<string, { content: string } | { errorMessage: string }>();
+    const textContentByTarget = new Map<string, { content: string; truncated: boolean; encoding: string } | { errorMessage: string }>();
     const textReasonCodeByTarget = new Map<string, ContentPreviewReasonCode>();
     await mapWithConcurrencyLimit(textTargets, maxConcurrentFetches, async (target) => {
         const metadata = metadataByPath.get(target) ?? null;
@@ -88,9 +89,9 @@ const resolveFileExplorerTextPreviewsForTargets = async (apiClient: JsonApiClien
             return null;
         }
         try {
-            const readPayload = await fetchJson(apiClient, buildFileExplorerReadUrl(metadata.path), { signal });
-            const readParsed = parseFileBrowserReadPayload(decodeFileExplorerReadResponse(readPayload));
-            textContentByTarget.set(target, { content: readParsed.content });
+            const readPayload = await fetchJson(apiClient, buildFileExplorerReadUrl(metadata.path, true), { signal });
+            const readParsed = parseFileBrowserReadPayload(decodeFileExplorerPreviewResponse(readPayload, target), target);
+            textContentByTarget.set(target, readParsed);
             return readParsed.content;
         } catch (error) {
             const runtimeError = ensureError(error);

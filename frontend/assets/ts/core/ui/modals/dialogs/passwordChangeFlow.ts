@@ -1,6 +1,7 @@
 /* SoAI - Password-change modal flow management for core.dialogs [frontend/assets/ts/core/ui/modals/dialogs/passwordChangeFlow.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setCalloutMessage } from '@core/ui/callout.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { errorHandler } from '@core/errorHandler.ts';
@@ -11,17 +12,14 @@ import { resolvePasswordChangeDom, type PasswordChangeDom } from '@core/ui/modal
 import type { PasswordChangeModalOptions, PasswordChangeValues } from '@core/ui/modals/dialogs/types.ts';
 import { attachPendingOperationCloseGuard } from '@core/modals/closeGuard.ts';
 import { createMutationRequestId } from '@core/mutations/mutationIdentity.ts';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@core/users/password.ts';
 
 interface PasswordChangeFlowApi {
     show: (request: PasswordChangeModalOptions) => Promise<boolean>;
 }
 
-const PASSWORD_MAX_LENGTH = 1024;
-const PASSWORD_MIN_LENGTH = 8;
-
 const setError = (elements: PasswordChangeDom, message: string | null): void => {
-    elements.errorElement.hidden = !message;
-    elements.errorElement.textContent = message ?? '';
+    setCalloutMessage({ surface: elements.errorElement, message, visibility: 'hiddenAttribute' });
 };
 
 const setPending = (elements: PasswordChangeDom, pending: boolean): void => {

@@ -3,13 +3,13 @@
 
 from __future__ import annotations
 
-import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.openai.tool_call_arguments import normalize_openai_tool_call_arguments
 from core.orchestrator.types import MCPToolContext
 from core.runtime.request_context import RequestContext
+from core.runtime.soai_identifiers import create_prefixed_hex_id
 from core.tool_calls.storage_identity import build_tool_call_storage_id_from_fields
 from orchestrator.tool_calls.execution_chronology import (
     resolve_tool_call_execution_chronology,
@@ -42,7 +42,7 @@ def prepare_tool_call_execution_input(
     tool_context: MCPToolContext,
     tool_call: JSONDict,
 ) -> PreparedToolCallExecutionInput:
-    call_identifier = str(tool_call.get("id") or "").strip() or f"call_{uuid.uuid4().hex}"
+    call_identifier = str(tool_call.get("id") or "").strip() or create_prefixed_hex_id("call")
     storage_call_identifier = build_tool_call_storage_id_from_fields(
         conv_id=tool_context.conv_id,
         turn_id=request_context.agent_turn_id,
@@ -55,6 +55,7 @@ def prepare_tool_call_execution_input(
     tool_name = str(tool_call.get("name") or "").strip()
     arguments_payload, arguments_json, arguments_error = normalize_openai_tool_call_arguments(
         tool_call.get("arguments"),
+        tool_name=tool_name,
     )
     return PreparedToolCallExecutionInput(
         storage_call_identifier=storage_call_identifier,

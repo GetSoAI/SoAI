@@ -29,18 +29,6 @@ class BaseHardwareCardRenderer<THost extends BaseHardwareCardRendererHost = Base
         this.type = type;
     }
 
-    buildStatItem(label: string, value: string): HTMLElement {
-        const { host, type } = this;
-        const statItem = host.createElement('div', { className: `hardware-${type}-stat-item hardware-resource-stat-item` });
-        const labelElement = host.createElement('span', { className: `hardware-${type}-stat-label hardware-resource-stat-label` });
-        const valueElement = host.createElement('span', { className: `hardware-${type}-stat-value hardware-resource-stat-value` });
-        host.updateText(labelElement, label);
-        valueElement.dir = 'auto';
-        host.updateText(valueElement, value);
-        statItem.append(labelElement, valueElement);
-        return statItem;
-    }
-
     render(_snapshot: HardwarePageSnapshot | null): void {
         throw new Error(`${this.constructor.name} must implement render()`);
     }

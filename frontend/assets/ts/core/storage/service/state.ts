@@ -4,21 +4,14 @@
 import type { StorageRuntime } from '@core/storage/service/types.ts';
 import { normalizeNonBlankStringOrNull } from '@core/storage/normalization.ts';
 import type { ClockFormatType, HardwareCache, ImageFitType, LogsCache, SessionData } from '@core/storage/types.ts';
-import type { JsonValue } from '@core/types/jsonValues.ts';
 
-const createStorageStateReaders = (core: StorageRuntime): { getChatTextZoom: (fallback?: number) => number; getRecentSearches: () => string[]; getHardwarePreferences: () => HardwareCache; getGPUSettings: (id: string) => JsonValue; getSession: () => SessionData; getRedirectAfterLogin: () => string | null; isWizardCompletionPending: () => boolean; isWizardCompleted: () => boolean; getClockFormat: () => ClockFormatType; getLanguage: () => string; getHiddenSidebarPages: () => string[]; getShowMainStatusIndicator: () => boolean; getHiddenDashboardElements: () => string[]; getDashboardLocked: () => boolean; getDashboardImageCard: () => string | null; getDashboardImageCardFit: () => ImageFitType; getDashboardMemo: () => string | null; getDefaultPage: () => string | null; getLogsPreferences: () => LogsCache; getLogLineLimit: (fallback?: number) => number; getLogsTextZoom: (fallback?: number) => number } => {
+const createStorageStateReaders = (core: StorageRuntime): { getChatTextZoom: (fallback?: number) => number; getRecentSearches: () => string[]; getHardwarePreferences: () => HardwareCache; getSession: () => SessionData; getRedirectAfterLogin: () => string | null; isWizardCompletionPending: () => boolean; isWizardCompleted: () => boolean; getClockFormat: () => ClockFormatType; getLanguage: () => string; getHiddenSidebarPages: () => string[]; getShowMainStatusIndicator: () => boolean; getHiddenDashboardElements: () => string[]; getDashboardLocked: () => boolean; getDashboardImageCard: () => string | null; getDashboardImageCardFit: () => ImageFitType; getDashboardMemo: () => string | null; getDefaultPage: () => string | null; getLogsPreferences: () => LogsCache; getLogLineLimit: (fallback?: number) => number; getLogsTextZoom: (fallback?: number) => number } => {
     const state = core.state;
     const getChatTextZoom = (fallback: number = state.defaults.chat.textZoom): number => {
         return state.cache.chat.textZoom ?? fallback;
     };
     const getRecentSearches = (): string[] => state.cache.search.recent.slice();
     const getHardwarePreferences = (): HardwareCache => core.clone(state.cache.hardware);
-    const getGPUSettings = (id: string): JsonValue => {
-        if (!state.cache.hardware.gpuSettings[id]) {
-            throw new Error(`Unknown GPU id ${id}`);
-        }
-        return core.clone(state.cache.hardware.gpuSettings[id]);
-    };
 
     const getSession = (): SessionData => core.clone(state.session);
 
@@ -52,7 +45,6 @@ const createStorageStateReaders = (core: StorageRuntime): { getChatTextZoom: (fa
         getChatTextZoom,
         getRecentSearches,
         getHardwarePreferences,
-        getGPUSettings,
         getSession,
         getRedirectAfterLogin,
         isWizardCompletionPending,

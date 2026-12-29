@@ -28,12 +28,4 @@ type ApiChatMessage = {
     thinkingTailDurationMs?: number;
 };
 
-interface ConversationContract {
-    messages?: JsonValue[];
-    title?: string;
-    isFavorite?: boolean;
-    color?: string | null | undefined;
-    isAutomation?: boolean;
-}
-
-export type { ApiChatMessage, ConversationContract };
+export type { ApiChatMessage };

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from core.models.context_window import MODEL_PARAM_STANDARDIZED_NAME, coerce_positive_context_tokens
@@ -15,8 +16,11 @@ from core.timing.constants import LONG_REQUEST_TIMEOUT_SEC
 from core.types.json_value import copy_json_dict
 from features.openai.model_prompt_token_targets import (
     ModelPromptCountTarget,
+    PendingPromptCount,
     build_model_prompt_count_targets,
     count_target_plugin_prompt_occupancy,
+    remember_prompt_policies,
+    validate_prompt_counts,
 )
 from features.openai.model_runtime_profile_resolution import (
     OpenAIModelRuntimeProfile,
@@ -40,7 +44,6 @@ if TYPE_CHECKING:
     from core.orchestrator.routing_config import VirtualModelConfig
     from core.plugins.protocols import PluginManagerProtocol
     from core.runtime.request_context import RequestContext
-    from core.state.protocols import StateAggregatorProtocol
     from core.types.json import JSONDict
 
 __all__ = ("count_model_aware_prompt_occupancy",)
@@ -59,10 +62,10 @@ async def count_model_aware_prompt_occupancy(
     virtual_model_get: (
         Callable[[str], Awaitable[VirtualModelConfig | None] | VirtualModelConfig | None] | None
     ),
-    state_aggregator: StateAggregatorProtocol,
     orchestrator_lifecycle: OrchestratorLifecycleProtocol,
     chat_template_role_policy_resolver: ChatTemplateRolePolicyResolver,
     request_context: RequestContext,
+    preview_first_turn: bool = False,
 ) -> tuple[PromptOccupancy, OpenAIModelRuntimeProfile]:
     model_name = resolve_optional_model_name(request_payload) or ""
     resolved_profile = await resolve_openai_model_runtime_profile(
@@ -82,6 +85,7 @@ async def count_model_aware_prompt_occupancy(
         request_payload=request_payload,
         token_estimation_profile=runtime_profile.token_estimation_profile,
     )
+    fallback = replace(fallback, precision="estimated")
     reference = runtime_profile.reference
     if reference is None:
         return (fallback, runtime_profile)
@@ -108,33 +112,40 @@ async def count_model_aware_prompt_occupancy(
     ):
         return (fallback_aggregate, runtime_profile)
     plugin_payload = await prompt_token_counter.run_blocking(copy_json_dict, request_payload)
-    initial_reference = reference
+    pending: list[PendingPromptCount] = []
     resolved_occupancies = list(target_fallbacks)
     try:
         async with asyncio.timeout(LONG_REQUEST_TIMEOUT_SEC):
             for index, target in enumerate(targets):
-                exact = await count_target_plugin_prompt_occupancy(
+                plugin_count = await count_target_plugin_prompt_occupancy(
                     target=target,
+                    overrides=reference.parameter_overrides.get(target.universal_id, {}),
                     plugin_payload=plugin_payload,
+                    preview_first_turn=preview_first_turn and not reference.is_virtual,
                     request_payload=request_payload,
-                    model_information_service=model_information_service,
                     model_parameter_service=model_parameter_service,
                     plugin_manager=plugin_manager,
-                    state_aggregator=state_aggregator,
                     orchestrator_lifecycle=orchestrator_lifecycle,
                     chat_template_role_policy_resolver=chat_template_role_policy_resolver,
                     request_context=request_context,
                 )
-                if exact is not None:
-                    resolved_occupancies[index] = exact
+                if plugin_count is not None:
+                    pending.append(plugin_count)
+                    resolved_occupancies[index] = plugin_count.occupancy
+            final_reference = await resolve_model_reference(
+                model_name=model_name,
+                model_resolution_service=model_resolution_service,
+                virtual_model_get=virtual_model_get,
+            )
+            if final_reference != reference or not await validate_prompt_counts(
+                pending,
+                model_information_service=model_information_service,
+                model_parameter_service=model_parameter_service,
+                orchestrator_lifecycle=orchestrator_lifecycle,
+            ):
+                return (fallback_aggregate, runtime_profile)
+            await remember_prompt_policies(pending, chat_template_role_policy_resolver)
     except TimeoutError:
-        return (fallback_aggregate, runtime_profile)
-    final_reference = await resolve_model_reference(
-        model_name=model_name,
-        model_resolution_service=model_resolution_service,
-        virtual_model_get=virtual_model_get,
-    )
-    if final_reference != initial_reference:
         return (fallback_aggregate, runtime_profile)
     return (
         aggregate_prompt_occupancies(
@@ -168,6 +179,7 @@ async def _count_target_fallbacks(
                 request_payload=request_payload,
                 token_estimation_profile=profile,
             )
+            occupancy = replace(occupancy, precision="estimated")
             profile_occupancies[profile] = occupancy
         occupancies.append(occupancy)
     return occupancies

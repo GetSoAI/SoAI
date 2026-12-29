@@ -62,7 +62,8 @@ const decidePanePlacement = (slots: readonly PanePlacementSlot[], request: PaneP
     if (!origin) throw new Error('Workspace navigation requires its allocated origin');
     if (request.intent === 'close') return origin.state === 'closing' || origin.release === 'failed' || origin.destruction === 'blocked' ? { type: 'unavailable', reason: 'release-unconfirmed' } : { type: 'target', paneId: origin.id, source: 'origin', capacityHint: false };
     const owned = componentOwners.get(request.component);
-    if (owned && (owned.state === 'closing' || owned.release === 'failed' || (owned.currentComponent !== request.component && owned.requestedComponent !== request.component && owned.state !== 'parked' && owned.release !== 'pending'))) {
+    const vacated = owned?.currentComponent === null && owned.release === 'settled';
+    if (owned && (owned.state === 'closing' || owned.release === 'failed' || (!vacated && owned.currentComponent !== request.component && owned.requestedComponent !== request.component && owned.state !== 'parked' && owned.release !== 'pending'))) {
         return { type: 'unavailable', reason: 'release-unconfirmed' };
     }
     if (request.intent === 'restore') {

@@ -40,7 +40,7 @@ const renderUpdatesPageView = (dependencies: UpdatesPageViewDependencies): Trust
                 type: 'button',
                 content: uiHtml`${checkUpdatesIcon}<span data-button-text>${i18n.t('updates.actions.checkUpdates')}</span>`,
                 variant: 'ui-variant-neutral',
-                class: 'updates-check-button',
+                class: 'updates-check-button page-actions__item--labelled',
                 id: 'checkUpdatesBtn',
                 attributes: { 'data-action': UPDATES_ACTION_CHECK },
                 ariaLabel: i18n.t('updates.ariaLabels.checkUpdates')
@@ -50,7 +50,7 @@ const renderUpdatesPageView = (dependencies: UpdatesPageViewDependencies): Trust
     const productMarkup = dependencies.productMarkup?.html ?? '';
     const content = `
         <div class="updates-layout">
-            <section class="updates-page-notice" id="updatesPageNotice" aria-live="polite">
+            <section class="updates-page-notice surface-card" id="updatesPageNotice" aria-live="polite">
                 <div class="status-body" id="updatesPageNoticeBody">
                     <div class="status-copy" data-presence-morph>
                         <span class="status-indicator grey" id="updatesPageNoticeIndicator" aria-hidden="true"></span>
@@ -60,7 +60,7 @@ const renderUpdatesPageView = (dependencies: UpdatesPageViewDependencies): Trust
                 </div>
                 <div class="updates-page-progress u-hidden" id="updatesPageProgress"></div>
             </section>
-            <section class="updates-status u-hidden" id="updatesStatus" data-presence data-presence-atomic data-presence-morph aria-live="polite">
+            <section class="updates-status surface-card u-hidden" id="updatesStatus" data-presence data-presence-atomic data-presence-morph aria-live="polite">
                 <div class="updates-application-header">
                     <div>
                         <h2 class="updates-application-title">${i18n.t('updates.application.title')}</h2>
@@ -81,7 +81,7 @@ const renderUpdatesPageView = (dependencies: UpdatesPageViewDependencies): Trust
             </section>
             <section class="updates-details u-hidden" id="updatesDetails" data-presence data-presence-atomic>
                 <div class="update-summary" id="updateSummary"></div>
-                <div class="release-notes u-hidden" id="releaseNotesContainer" data-presence data-presence-atomic>
+                <div class="release-notes surface-card u-hidden" id="releaseNotesContainer" data-presence data-presence-atomic>
                     <div class="release-notes-header"><h3 id="releaseNotesTitle">${i18n.t('updates.metadata.release_notes')}</h3></div>
                     <div class="release-notes-body" id="release_notes"></div>
                 </div>

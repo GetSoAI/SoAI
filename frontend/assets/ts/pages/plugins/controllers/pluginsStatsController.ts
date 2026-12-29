@@ -1,9 +1,8 @@
 /* SoAI - Plugins page stats controller [frontend/assets/ts/pages/plugins/controllers/pluginsStatsController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setPresenceHidden } from '@core/animations/presence/public.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { resolveHeaderStatCard, resolveHeaderStatLabel } from '@core/routing/pages/basepagelayout/headerStats.ts';
-import { isArray } from '@core/typeGuards.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import type { LatestUsageResource } from '@core/realtime/streammanager/resources/latestUsageResource.ts';
 import { PLUGINS_ACTION_STOP_ALL } from '@features/plugins/public.ts';
@@ -11,7 +10,7 @@ import type { PageDomOwnerHost } from '@core/routing/pages/basepagecore/PageDom.
 
 interface PluginsStatsControllerHost extends PageDomOwnerHost {
     getCollectionPlugins(): PluginRecord[] | null;
-    getPluginStatus(plugin: PluginRecord): string;
+    isPluginActive(plugin: PluginRecord): boolean;
     isPluginStoppable(plugin: PluginRecord): boolean;
     getMaxConcurrentPlugins(): number | null;
     findPlugin(pluginName: string): PluginRecord | null;
@@ -20,31 +19,14 @@ interface PluginsStatsControllerHost extends PageDomOwnerHost {
     queueResponsiveLayoutUpdate(): void;
 }
 
-interface PluginsStatsControllerOptions {
-    host: PluginsStatsControllerHost;
-    classes: {
-        hidden: string;
-    };
-    statuses: {
-        activeStatusSet: ReadonlySet<string>;
-    };
-}
-
 class PluginsStatsController {
-    #host: PluginsStatsControllerHost;
-    #classes: {
-        hidden: string;
-    };
-    #statuses: {
-        activeStatusSet: ReadonlySet<string>;
-    };
+    readonly #host: PluginsStatsControllerHost;
     #currentLatestUsage: LatestUsageResource | null = null;
     #lastUsedSignature: string | null = null;
+    readonly #headerSignatures = new Map<string, string>();
 
-    constructor(options: PluginsStatsControllerOptions) {
-        this.#host = options.host;
-        this.#classes = options.classes;
-        this.#statuses = options.statuses;
+    constructor(host: PluginsStatsControllerHost) {
+        this.#host = host;
     }
 
     updateStats(): void {
@@ -55,8 +37,7 @@ class PluginsStatsController {
         let active = 0;
         let persistent = 0;
         for (const plugin of plugins) {
-            const status = this.#host.getPluginStatus(plugin);
-            if (this.#statuses.activeStatusSet.has(status)) {
+            if (this.#host.isPluginActive(plugin)) {
                 active += 1;
             }
             if (plugin.isPersistent) {
@@ -69,26 +50,24 @@ class PluginsStatsController {
             persistent,
             concurrent: this.#host.getMaxConcurrentPlugins()
         };
-        this.#host.updateHeaderStat('total-plugins', i18n.plural('plugins.stats.totalPlugins', stats.total, {}), stats.total);
-        this.#host.updateHeaderStat('active-plugins', i18n.plural('plugins.stats.activePlugins', stats.active, {}), stats.active);
-        this.#host.updateHeaderStat('persistent-plugins', i18n.plural('plugins.stats.persistentPlugins', stats.persistent, {}), stats.persistent);
-
-        const concurrentElement = this.#host.pageDom.optional('max-concurrent-plugins');
-        if (concurrentElement) {
-            if (Number.isFinite(stats.concurrent) && stats.concurrent !== null) {
-                this.#host.updateHeaderStat('max-concurrent-plugins', i18n.plural('plugins.stats.concurrentPlugins', stats.concurrent, {}), stats.concurrent);
-            } else {
-                this.#host.pageDom.updateText(concurrentElement, i18n.t('common.notAvailableShort'));
-                const label = resolveHeaderStatLabel(resolveHeaderStatCard(concurrentElement));
-                if (label) {
-                    this.#host.pageDom.updateText(label, i18n.t('plugins.stats.concurrentPlugins.plural'));
-                }
-            }
+        const concurrent = Number.isFinite(stats.concurrent) && stats.concurrent !== null ? stats.concurrent : null;
+        const displayedStats = [
+            { id: 'total-plugins', label: i18n.plural('plugins.stats.totalPlugins', stats.total, {}), value: stats.total },
+            { id: 'active-plugins', label: i18n.plural('plugins.stats.activePlugins', stats.active, {}), value: stats.active },
+            { id: 'persistent-plugins', label: i18n.plural('plugins.stats.persistentPlugins', stats.persistent, {}), value: stats.persistent },
+            { id: 'max-concurrent-plugins', label: concurrent === null ? i18n.t('plugins.stats.concurrentPlugins.plural') : i18n.plural('plugins.stats.concurrentPlugins', concurrent, {}), value: concurrent ?? i18n.t('common.notAvailableShort') }
+        ];
+        let presentationChanged = false;
+        for (const displayed of displayedStats) {
+            const signature = `${displayed.label}\n${displayed.value}`;
+            if (this.#headerSignatures.get(displayed.id) === signature) continue;
+            this.#headerSignatures.set(displayed.id, signature);
+            this.#host.updateHeaderStat(displayed.id, displayed.label, displayed.value);
+            presentationChanged = true;
         }
-
         this.updateStopAllButtonVisibility();
-        this.#applyLastUsedStat();
-        this.#host.queueResponsiveLayoutUpdate();
+        if (this.#applyLastUsedStat()) presentationChanged = true;
+        if (presentationChanged) this.#host.queueResponsiveLayoutUpdate();
     }
 
     #applyLastUsedStat(latestUsage?: LatestUsageResource): boolean {
@@ -111,15 +90,9 @@ class PluginsStatsController {
 
     updateStopAllButtonVisibility(): void {
         const stopAllButton = this.#host.pageDom.optional(PLUGINS_ACTION_STOP_ALL);
-        if (!stopAllButton) {
-            return;
-        }
-        const plugins = this.#host.getCollectionPlugins();
-        if (!plugins || !isArray(plugins)) {
-            return;
-        }
-        const hasStoppable = plugins.some((plugin: PluginRecord): boolean => this.#host.isPluginStoppable(plugin));
-        this.#host.pageDom.toggleClass(stopAllButton, this.#classes.hidden, !hasStoppable);
+        if (!(stopAllButton instanceof HTMLButtonElement)) return;
+        const hasStoppable = this.#host.getCollectionPlugins()?.some((plugin) => this.#host.isPluginStoppable(plugin)) ?? false;
+        setPresenceHidden(stopAllButton, !hasStoppable);
     }
 }
 

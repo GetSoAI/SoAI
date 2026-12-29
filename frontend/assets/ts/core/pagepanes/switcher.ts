@@ -1,6 +1,9 @@
 /* SoAI - Mount-owned pane switcher interaction and incremental presentation [frontend/assets/ts/core/pagepanes/switcher.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { errorHandler } from '@core/errorHandler.ts';
+import { ensureError } from '@core/errors/coerce.ts';
+import { isAbortError } from '@core/errors/abort.ts';
 import { AnimationFrameRenderQueue } from '@core/animations/renderQueue.ts';
 import { subscribeNavigationProtection } from '@core/navigationGuards.ts';
 import { dom } from '@core/dom/dom.ts';
@@ -24,13 +27,14 @@ import { resolvePagePaneActionFailureMessage, resolvePagePanePersistenceMessage 
 import { capturePagePaneEntries, renderPagePaneRows, renderPagePaneTargets } from '@core/pagepanes/view.ts';
 import { isPagePaneAction, PAGE_PANE_RECOVER, PAGE_PANE_SPLIT, PAGE_PANE_SELECT, PAGE_PANE_CLOSE, type PagePaneSelection } from '@core/pagepanes/actions.ts';
 
+type PagePaneTargetsOutcome = { readonly type: 'ready'; readonly targets: readonly RouteEntry[] } | { readonly type: 'unavailable'; readonly error: Error };
+
 interface PagePaneSwitcherDependencies {
     readonly workspace: PagePaneService;
     readonly parseRoute: PageRouting['parseRoute'];
     readonly presenter: ModalPresenterApi;
     readonly owner: PageMountScope;
-    readonly targets: readonly RouteEntry[];
-    readonly targetFailure: Error | null;
+    readonly readTargets: (signal: AbortSignal) => Promise<PagePaneTargetsOutcome>;
     readonly signal: AbortSignal;
 }
 
@@ -57,9 +61,11 @@ const showPagePaneSwitcher = async (dependencies: PagePaneSwitcherDependencies):
                 const windowRef = modal.ownerDocument.defaultView;
                 if (!windowRef) throw new Error('Pane switcher requires its owning document window');
                 let targetsLanguage: string | null = null;
+                let targetEntries: readonly RouteEntry[] = [];
+                let targetOutcome: PagePaneTargetsOutcome | null = null;
                 const refresh = (): void => {
                     if (signal.aborted || !dependencies.owner.admission.isCurrent()) return;
-                    reconcilePresenceList({ list, rowsHtml: renderPagePaneRows(capturePagePaneEntries(dependencies.workspace, dependencies.parseRoute, dependencies.targets)), emptyStateHtml: uiHtml`<p>${i18n.t('pagePanes.placementUnavailable')}</p>`, resolveRowKey: (row) => row.dataset['pagePaneEntry'] ?? null });
+                    reconcilePresenceList({ list, rowsHtml: renderPagePaneRows(capturePagePaneEntries(dependencies.workspace, dependencies.parseRoute)), emptyStateHtml: uiHtml`<p>${i18n.t('pagePanes.placementUnavailable')}</p>`, resolveRowKey: (row) => row.dataset['pagePaneEntry'] ?? null });
                     syncTextContent(title, i18n.t('pagePanes.title'));
                     syncTextContent(label, i18n.t('pagePanes.choosePage'));
                     const open = new Set(
@@ -69,7 +75,7 @@ const showPagePaneSwitcher = async (dependencies: PagePaneSwitcherDependencies):
                         })
                     );
                     const capacity = dependencies.workspace.getCapacity();
-                    const available = capacity !== null && capacity > 1 ? dependencies.targets.filter((target) => !open.has(target.path)) : [];
+                    const available = capacity !== null && capacity > 1 ? targetEntries.filter((target) => !open.has(target.path)) : [];
                     const language = available.map((target) => `${target.path}\u0001${resolveRouteTitle(target)}`).join('\u0000');
                     if (language !== targetsLanguage) {
                         targetsLanguage = language;
@@ -77,8 +83,8 @@ const showPagePaneSwitcher = async (dependencies: PagePaneSwitcherDependencies):
                     }
                     targets.hidden = available.length === 0;
                     label.hidden = available.length === 0;
-                    status.hidden = dependencies.targetFailure === null;
-                    syncTextContent(status, dependencies.targetFailure ? resolvePagePaneActionFailureMessage(dependencies.targetFailure) : '');
+                    status.hidden = targetOutcome?.type === 'ready';
+                    syncTextContent(status, targetOutcome?.type === 'unavailable' ? resolvePagePaneActionFailureMessage(targetOutcome.error) : targetOutcome === null ? i18n.t('common.loading') : '');
                     const message = resolvePagePanePersistenceMessage(dependencies.workspace.persistence.status);
                     persistence.hidden = message === null;
                     syncTextContent(persistence, message ?? '');
@@ -108,7 +114,7 @@ const showPagePaneSwitcher = async (dependencies: PagePaneSwitcherDependencies):
                         context.setResult({ type: 'recover' });
                     } else if (action === PAGE_PANE_SPLIT) {
                         const route = actionElement.dataset['pagePaneRoute'];
-                        if (!route || !dependencies.targets.some((target) => target.path === route)) throw new Error('Pane split selection is not an admitted route');
+                        if (!route || !targetEntries.some((target) => target.path === route)) throw new Error('Pane split selection is not an admitted route');
                         context.setResult({ type: 'split', route });
                     } else if (action === PAGE_PANE_SELECT || action === PAGE_PANE_CLOSE) {
                         const paneId = actionElement.dataset['pagePaneId'];
@@ -119,6 +125,21 @@ const showPagePaneSwitcher = async (dependencies: PagePaneSwitcherDependencies):
                 };
                 bindDataActionListener({ root: modal, signal, eventType: 'click', isAction: isPagePaneAction, onAction: act, preventDefault: 'interactive', ignoreFormControls: true });
                 refresh();
+                void dependencies
+                    .readTargets(signal)
+                    .then((outcome) => {
+                        if (signal.aborted) return;
+                        targetOutcome = outcome;
+                        targetEntries = outcome.type === 'ready' ? outcome.targets : [];
+                        schedule();
+                    })
+                    .catch((error) => {
+                        if (signal.aborted || isAbortError(error)) return;
+                        const failure = ensureError(error);
+                        errorHandler.error('PagePaneSwitcher', 'Pane target discovery failed', failure);
+                        targetOutcome = { type: 'unavailable', error: failure };
+                        schedule();
+                    });
                 return { dispose: () => resources.dispose() };
             }
         });
@@ -128,3 +149,4 @@ const showPagePaneSwitcher = async (dependencies: PagePaneSwitcherDependencies):
 };
 
 export { showPagePaneSwitcher };
+export type { PagePaneTargetsOutcome };

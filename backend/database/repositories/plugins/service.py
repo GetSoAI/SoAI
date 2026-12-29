@@ -41,6 +41,7 @@ from database.repositories.plugins.backend_variants import (
 from database.repositories.plugins.catalog_reads import (
     get_all_listable_plugins_query,
     get_all_plugins_query,
+    get_authoritative_plugin_state_query,
     get_authoritative_plugin_states_query,
     get_latest_plugin_usage_query,
     get_plugin_by_name_query,
@@ -49,6 +50,7 @@ from database.repositories.plugins.catalog_writes import (
     sync_add_or_update_plugin,
     sync_create_uploading_placeholder,
     sync_permanently_delete_plugin_record,
+    sync_prune_empty_absent_plugin_record,
 )
 from database.repositories.plugins.clone_transaction_service import (
     DatabasePluginCloneTransactions,
@@ -127,6 +129,11 @@ class DatabasePlugins(DatabasePluginsOperations):
     async def get_authoritative_plugin_states(self) -> list[JSONDict]:
         return await self.core.reader.execute_read(get_authoritative_plugin_states_query)
 
+    async def get_authoritative_plugin_state(self, plugin_name: str) -> JSONDict | None:
+        return await self.core.reader.execute_read(
+            get_authoritative_plugin_state_query, plugin_name
+        )
+
     async def get_all_plugins(self) -> list[JSONDict]:
         return await self.core.reader.execute_read(get_all_plugins_query)
 
@@ -197,6 +204,12 @@ class DatabasePlugins(DatabasePluginsOperations):
     async def permanently_delete_plugin_record(self, plugin_name: str) -> int:
         return await self.core.writer.queue_write_operation(
             sync_permanently_delete_plugin_record,
+            plugin_name,
+        )
+
+    async def prune_empty_absent_plugin_record(self, plugin_name: str) -> int:
+        return await self.core.writer.queue_write_operation(
+            sync_prune_empty_absent_plugin_record,
             plugin_name,
         )
 

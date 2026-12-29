@@ -15,7 +15,7 @@ from core.events.types_plugins import ErrorEvent
 from core.events.types_tasks import TaskCompleteEvent
 from core.openai.openai_error_objects import (
     build_openai_error_payload,
-    normalize_openai_error_code_subtype,
+    normalize_openai_error_code,
 )
 from core.openai.sse_events import format_openai_sse_bytes
 from core.openai.sse_frames import sse_done_chunk
@@ -75,9 +75,12 @@ async def iter_termination_chunks(
             return
         if state.done_marker_observed:
             if state.stream_transcript is not None:
-                state.stream_transcript.finalize()
-                if stream_result_state is not None:
-                    stream_result_state.payload = state.stream_transcript.build_result_payload()
+                result_payload = state.stream_transcript.finalize()
+                try:
+                    if stream_result_state is not None:
+                        stream_result_state.payload = result_payload
+                finally:
+                    del result_payload
             if usage_chunk is not None:
                 yield usage_chunk
             if emit_done_marker and not state.is_done_sent:
@@ -158,9 +161,12 @@ async def iter_task_complete_chunks(
                 yield chunk
         else:
             if state.stream_transcript is not None:
-                state.stream_transcript.finalize()
-                if stream_result_state is not None:
-                    stream_result_state.payload = state.stream_transcript.build_result_payload()
+                result_payload = state.stream_transcript.finalize()
+                try:
+                    if stream_result_state is not None:
+                        stream_result_state.payload = result_payload
+                finally:
+                    del result_payload
             if usage_chunk is not None:
                 yield usage_chunk
     if emit_done_marker and not state.is_done_sent:
@@ -188,9 +194,7 @@ async def iter_error_event_chunks(
                 message=public_error.message,
                 error_type=canonical_error_type,
                 param=public_error.param,
-                code=normalize_openai_error_code_subtype(
-                    code=str(public_error.code), canonical_error_type=canonical_error_type
-                ),
+                code=normalize_openai_error_code(code=str(public_error.code)),
             )
         )
         if emit_done_marker and not state.is_done_sent:

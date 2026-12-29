@@ -10,37 +10,37 @@ import type { SidebarState } from '@core/layout/sidebar/state.ts';
 import type { SidebarVersionController } from '@core/layout/sidebar/version.ts';
 
 const handleSidebarResize = (state: SidebarState): void => {
-    const dimensions = measureLayoutViewport();
-    const isMobile = isCompactLayout(dimensions);
-    if (state.mobile !== isMobile) {
-        if (isMobile) {
-            state.lastDesktopCollapsed = state.collapsed;
-        } else {
-            state.collapsed = state.lastDesktopCollapsed ?? state.collapsed;
-        }
-        state.open = false;
-    }
-    if (isMobile) {
-        state.peeking = false;
-    }
+    const isMobile = isCompactLayout(measureLayoutViewport());
+    if (state.mobile !== isMobile) state.mobileOpen = false;
+    if (isMobile) state.peeking = false;
     state.mobile = isMobile;
 };
 
 const isSidebarCollapsed = (state: SidebarState): boolean => {
-    return state.mobile ? !state.open : state.collapsed && !state.peeking;
+    return state.mobile ? !state.mobileOpen : state.desktopCollapsed && !state.peeking;
 };
 
 const canSidebarHoverPeek = (state: SidebarState): boolean => {
-    return !state.mobile && state.collapsed && !state.peeking;
+    return !state.mobile && state.desktopCollapsed && !state.peeking;
+};
+
+const projectSidebarBodyState = (collapsed: boolean): void => {
+    const body = getLayoutRuntimeManager().getBody();
+    body.classList.toggle('sidebar-collapsed', collapsed);
+    body.classList.toggle('sidebar-expanded', !collapsed);
 };
 
 const updateSidebarStateUI = (state: SidebarState, domRefs: Map<string, HTMLElement | null>, versionController: SidebarVersionController, onMainStateIndicatorUpdate: () => void): void => {
     const collapsed = isSidebarCollapsed(state);
     const sidebar = domRefs.get('sidebar');
+    const hamburger = domRefs.get('hamburger');
     if (sidebar) {
+        const hidden = state.mobile && !state.mobileOpen;
+        if (hidden && sidebar.contains(sidebar.ownerDocument.activeElement)) hamburger?.focus({ preventScroll: true });
+        sidebar.inert = hidden;
         dom.toggleClass(sidebar, SIDEBAR_COLLAPSED_CLASS, collapsed);
-        dom.toggleClass(sidebar, 'is-open', state.mobile && state.open);
-        dom.setAttribute(sidebar, ARIA_HIDDEN_ATTR, String(state.mobile && !state.open));
+        dom.toggleClass(sidebar, 'is-open', state.mobile && state.mobileOpen);
+        dom.setAttribute(sidebar, ARIA_HIDDEN_ATTR, String(hidden));
     }
 
     const backdrop = domRefs.get('backdrop');
@@ -50,22 +50,12 @@ const updateSidebarStateUI = (state: SidebarState, domRefs: Map<string, HTMLElem
         dom.setAttribute(backdrop, ARIA_HIDDEN_ATTR, String(!visible));
     }
 
-    const body = getLayoutRuntimeManager().getBody();
-    body.classList.toggle('sidebar-collapsed', collapsed);
-    body.classList.toggle('sidebar-expanded', !collapsed);
+    projectSidebarBodyState(collapsed);
 
-    const hamburger = domRefs.get('hamburger');
     if (hamburger) {
         dom.setStyle(hamburger, STYLE_DISPLAY, 'inline-flex');
         dom.toggleClass(hamburger, 'is-active', !collapsed);
         dom.setAttribute(hamburger, 'aria-expanded', String(!collapsed));
-    }
-
-    const menu = domRefs.get('menu');
-    if (menu) {
-        const hide = state.mobile && !state.open;
-        dom.toggleClass(menu, 'u-hidden', hide);
-        dom.setAttribute(menu, ARIA_HIDDEN_ATTR, String(hide));
     }
 
     versionController.refreshVisibility();
@@ -73,9 +63,7 @@ const updateSidebarStateUI = (state: SidebarState, domRefs: Map<string, HTMLElem
 };
 
 const resetSidebarBodyState = (): void => {
-    const body = getLayoutRuntimeManager().getBody();
-    body.classList.toggle('sidebar-collapsed', true);
-    body.classList.toggle('sidebar-expanded', false);
+    projectSidebarBodyState(true);
 };
 
 const isSidebarExpanded = (state: SidebarState): boolean => {
@@ -83,31 +71,23 @@ const isSidebarExpanded = (state: SidebarState): boolean => {
 };
 
 const compactSidebarState = (state: SidebarState): boolean => {
+    const wasExpanded = isSidebarExpanded(state);
     if (state.mobile) {
-        if (state.open) {
-            state.open = false;
-            return true;
-        }
-        return false;
+        state.mobileOpen = false;
+    } else {
+        state.desktopCollapsed = true;
+        state.peeking = false;
     }
-    const wasPeeking = state.peeking;
-    state.peeking = false;
-    if (!state.collapsed) {
-        state.collapsed = true;
-        state.lastDesktopCollapsed = true;
-        return true;
-    }
-    return wasPeeking;
+    return wasExpanded;
 };
 
 const toggleSidebarState = (state: SidebarState, hoverPeekOpening: boolean = false): void => {
     if (state.mobile) {
-        state.open = !state.open;
+        state.mobileOpen = !state.mobileOpen;
         return;
     }
-    state.collapsed = isSidebarExpanded(state) && !(state.peeking && hoverPeekOpening);
+    state.desktopCollapsed = isSidebarExpanded(state) && !(state.peeking && hoverPeekOpening);
     state.peeking = false;
-    state.lastDesktopCollapsed = state.collapsed;
 };
 
 const setSidebarHoverPeekState = (state: SidebarState, peeking: boolean): boolean => {
@@ -121,12 +101,4 @@ const setSidebarHoverPeekState = (state: SidebarState, peeking: boolean): boolea
     return true;
 };
 
-const closeSidebarMobile = (state: SidebarState): boolean => {
-    if (state.mobile && state.open) {
-        state.open = false;
-        return true;
-    }
-    return false;
-};
-
-export { canSidebarHoverPeek, closeSidebarMobile, compactSidebarState, handleSidebarResize, isSidebarCollapsed, isSidebarExpanded, resetSidebarBodyState, setSidebarHoverPeekState, toggleSidebarState, updateSidebarStateUI };
+export { canSidebarHoverPeek, compactSidebarState, handleSidebarResize, isSidebarCollapsed, isSidebarExpanded, resetSidebarBodyState, setSidebarHoverPeekState, toggleSidebarState, updateSidebarStateUI };

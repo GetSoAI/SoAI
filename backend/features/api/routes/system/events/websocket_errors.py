@@ -10,6 +10,7 @@ from core.errors.exceptions import SoAIError
 from core.errors.http_status_classification import (
     resolve_soai_error_code_for_http_status,
 )
+from core.errors.payload import ErrorPublicPayload
 from core.errors.public_projection import project_public_error
 from core.logging.trace import get_logger
 from core.timing.constants import CONTROL_TIMEOUT_SEC
@@ -47,15 +48,20 @@ async def send_terminal_websocket_error(
     shutdown_event: asyncio.Event,
     trace_id: str | None,
     message: str,
+    *,
+    error_type: str = WebSocketEventTypes.INVALID_REQUEST,
+    code: str = "invalid_request_error",
+    run_id: str | None = None,
 ) -> None:
     if shutdown_event.is_set():
         return
     delivery = connection.terminal_error
     delivery.payload = build_websocket_error_event(
         trace_id=trace_id,
-        error_type=WebSocketEventTypes.INVALID_REQUEST,
+        error_type=error_type,
         message=message,
-        code="invalid_request_error",
+        code=code,
+        run_id=run_id,
     )
     delivery.requested.set()
     try:
@@ -81,6 +87,7 @@ async def enqueue_websocket_error(
     details: JSONDict | None = None,
     run_id: str | None = None,
     shutdown_event: asyncio.Event | None = None,
+    public_error: ErrorPublicPayload | None = None,
 ) -> None:
     payload = build_websocket_error_event(
         trace_id=trace_id,
@@ -90,6 +97,7 @@ async def enqueue_websocket_error(
         task_id=task_id,
         details=details,
         run_id=run_id,
+        public_error=public_error,
     )
     if shutdown_event is None:
         enqueue_event_or_warn(enqueue_warning_tracker, queue, payload, "WebSocket error")
@@ -178,7 +186,7 @@ async def enqueue_websocket_soai_error(
         resolve_websocket_error_type_for_soai_code(error_code),
         public_payload.message,
         code=str(public_payload.code),
-        details=(dict(public_payload.details) if public_payload.details is not None else None),
+        public_error=public_payload,
         task_id=task_id,
         run_id=run_id,
         shutdown_event=shutdown_event,

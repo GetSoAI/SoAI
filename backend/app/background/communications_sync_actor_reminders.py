@@ -12,8 +12,7 @@ from app.background.communications_sync_actor_support import (
     notify_resource_updated,
 )
 from core.errors.exception_logging import log_exception
-from core.errors.exceptions import StateError
-from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.errors.exceptions import SoAIError, StateError
 from core.timing.epoch import epoch_ms
 from database.core.sqlite_errors import parse_sqlite_integrity_error
 from features.calendar.calendar_sync_notifications import (
@@ -39,7 +38,8 @@ __all__ = ("run_calendar_reminder_iteration",)
 
 OPERATION = "app.background.communications_sync_actor.run"
 REMINDER_RECOVERABLE_EXCEPTIONS: tuple[type[Exception], ...] = (
-    *RECOVERABLE_EXCEPTIONS,
+    SoAIError,
+    TimeoutError,
     sqlite3.Error,
 )
 
@@ -88,7 +88,7 @@ async def run_calendar_reminder_iteration(
                 account_labels = build_calendar_account_labels(
                     extract_accounts(await account_queries.list_accounts(user_id)),
                 )
-            except RECOVERABLE_EXCEPTIONS as exception:
+            except (SoAIError, TimeoutError) as exception:
                 skipped_user_ids.add(user_id)
                 log_exception(
                     logger,

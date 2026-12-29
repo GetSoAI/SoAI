@@ -15,10 +15,25 @@ if TYPE_CHECKING:
 __all__ = (
     "coerce_stream_requested",
     "extract_usage_reporting_requested",
+    "prepare_buffered_chat_request",
     "request_includes_tool_calling",
 )
 
 LOGGER_NAME = "SoAI.core.openai.request_features"
+
+
+def prepare_buffered_chat_request(payload: JSONDict) -> JSONDict:
+    if not isinstance(payload.get("messages"), list) or payload.get("stream", False):
+        return payload
+    stream_options = payload.get("stream_options")
+    return {
+        **payload,
+        "stream": True,
+        "stream_options": {
+            **(stream_options if isinstance(stream_options, dict) else {}),
+            "include_usage": True,
+        },
+    }
 
 
 def coerce_stream_requested(

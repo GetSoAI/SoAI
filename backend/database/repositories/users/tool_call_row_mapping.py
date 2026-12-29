@@ -9,6 +9,7 @@ from core.assistant_timeline.tool_event_payload_contract import (
     build_tool_event_payload_preview,
 )
 from core.errors.exceptions import ValidationError
+from core.tool_calls.status_values import is_terminal_tool_call_status
 from core.types.json import JSONDict
 from database.repositories.users.tool_call_validation import (
     parse_optional_json_from_row,
@@ -129,6 +130,13 @@ def format_tool_call_row(row: SQLiteRow | None) -> JSONDict | None:
     owner_task_id = validate_optional_string(row.get("owner_task_id"), "owner_task_id")
     tool_arguments = parse_optional_json_from_row(row.get("tool_arguments"), "tool_arguments")
     tool_result = parse_optional_json_from_row(row.get("tool_result"), "tool_result")
+    if (
+        tool_name == "wait"
+        and is_terminal_tool_call_status(status)
+        and isinstance(tool_result, dict)
+        and tool_result.keys() == {"wait_schedule"}
+    ):
+        tool_result = None
     return {
         "id": storage_call_id,
         "call_id": call_id,

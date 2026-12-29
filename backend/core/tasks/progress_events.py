@@ -10,6 +10,7 @@ from core.events.types_tasks import TaskProgressEvent
 from core.logging.protocols import StandardLogger
 from core.progress.percent import clamp_percent
 from core.tasks.notifications import publish_event
+from core.tasks.owned_task_projection import project_owned_task
 from core.tasks.progress_details import serialize_progress_details
 from core.tasks.protocols import TaskRegistryLifecycleView
 from core.tasks.task import Task
@@ -49,6 +50,10 @@ async def emit_task_progress_event(
     logger: StandardLogger,
 ) -> None:
     percent = compute_progress_percent(progress_current, task.progress_total, percent_override)
+    owned_projection = project_owned_task(task)
+    if owned_projection is not None:
+        status_message = owned_projection.terminal_fields.status_message
+        details_str = ""
     event = TaskProgressEvent(
         percent=percent,
         message=status_message or "",

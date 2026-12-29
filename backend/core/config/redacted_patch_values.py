@@ -6,8 +6,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from core.security.sensitive_detection import is_sensitive_key_name
-
 if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
 
@@ -27,16 +25,12 @@ def _clean_sequence_value(value: list[JSONValue], *, placeholder: str) -> list[J
     return cleaned
 
 
-def _clean_patch_entry(key: str, value: JSONValue, *, placeholder: str) -> tuple[bool, JSONValue]:
+def _clean_patch_entry(value: JSONValue, *, placeholder: str) -> tuple[bool, JSONValue]:
     if isinstance(value, Mapping):
         return True, remove_redacted_sensitive_patch_values(value, placeholder=placeholder)
     if isinstance(value, list):
         return True, _clean_sequence_value(value, placeholder=placeholder)
-    if (
-        isinstance(value, str)
-        and value == placeholder
-        and is_sensitive_key_name(key, include_credential_containers=True)
-    ):
+    if value == placeholder:
         return False, None
     return True, value
 
@@ -48,8 +42,7 @@ def remove_redacted_sensitive_patch_values(
 ) -> JSONDict:
     cleaned: JSONDict = {}
     for raw_key, raw_value in changes.items():
-        key = str(raw_key)
-        should_keep, cleaned_value = _clean_patch_entry(key, raw_value, placeholder=placeholder)
+        should_keep, cleaned_value = _clean_patch_entry(raw_value, placeholder=placeholder)
         if should_keep:
-            cleaned[key] = cleaned_value
+            cleaned[str(raw_key)] = cleaned_value
     return cleaned

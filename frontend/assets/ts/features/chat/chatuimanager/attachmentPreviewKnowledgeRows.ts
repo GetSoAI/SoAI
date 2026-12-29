@@ -9,8 +9,7 @@ import { CHAT_ACTIONS } from '@features/chat/chatActionIds.ts';
 import { buildChatFilePreviewItemDocumentMarkup } from '@features/chat/chatuimanager/filePreviewItemDocumentMarkup.ts';
 import { completedKnowledgeItemCount, isItemlessKnowledgeReindex } from '@features/chat/knowledgeAttachmentReadiness.ts';
 import { resolveKnowledgeAttachmentPresentation, resolveKnowledgeAttachmentReconciliationId } from '@features/chat/knowledgeAttachmentPresentation.ts';
-import type { AttachmentPreviewEntry } from '@features/chat/chatuimanager/attachmentPreviewReconciler.ts';
-import type { ChatUIManagerContext } from '@features/chat/chatuimanager/types.ts';
+import type { ChatUIManagerContext, DraftPreviewEntry } from '@features/chat/chatuimanager/types.ts';
 
 const renderKnowledgeAttachmentRow = (context: ChatUIManagerContext, knowledge: KnowledgeAttachmentSummary): TrustedHtml => {
     const title = knowledge.title || i18n.t('chat.ingestion.title');
@@ -42,10 +41,10 @@ const resolveKnowledgeAttachmentEntryId = (knowledge: KnowledgeAttachmentSummary
     return `knowledge:${String(index)}`;
 };
 
-const renderKnowledgeRows = (context: ChatUIManagerContext): AttachmentPreviewEntry[] => {
+const renderKnowledgeRows = (context: ChatUIManagerContext): DraftPreviewEntry[] => {
     const draftItems = context.dependencies.drafts.getDraftKnowledgeAttachments();
     if (draftItems !== null && draftItems.length > 0) {
-        const entries: AttachmentPreviewEntry[] = [];
+        const entries: DraftPreviewEntry[] = [];
         for (let index = 0; index < draftItems.length; index += 1) {
             const item = draftItems[index];
             if (!item) {
@@ -53,7 +52,7 @@ const renderKnowledgeRows = (context: ChatUIManagerContext): AttachmentPreviewEn
             }
             const html = renderKnowledgeAttachmentRow(context, item);
             if (html.html.trim().length > 0) {
-                entries.push({ id: resolveKnowledgeAttachmentEntryId(item, index), html });
+                entries.push({ id: resolveKnowledgeAttachmentEntryId(item, index), addedAtMs: item.createdAtMs, html });
             }
         }
         return entries;

@@ -9,11 +9,11 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from core.math.errors import MathDomainError, MathExpressionError
-from core.math.exact_integers import coerce_integral_argument
+from core.math.exact_integers import coerce_integral_argument, exact_integer_power
 from core.math.integer_functions import build_integer_functions
 from core.math.real_functions import build_real_functions, floating_sign
 from core.math.statistics_functions import build_statistics_functions
-from core.validation.integers import is_strict_int
+from core.validation.integers import coerce_exact_int_or_none, is_strict_int
 
 if TYPE_CHECKING:
     from sympy import Expr
@@ -68,15 +68,26 @@ def _safe_max(*values: int | float) -> int | float:
 
 def ensure_logarithm_base(base: int | float | Expr) -> None:
     for invalid in (0, 1):
-        if base == invalid:
+        if base == invalid or (
+            not isinstance(base, int | float) and (base - invalid).is_zero is True
+        ):
             raise MathDomainError(f"the base must not be {invalid}")
 
 
-def _safe_log(value: float, base: float | None = None) -> float:
+def _safe_log(value: int | float, base: int | float | None = None) -> float:
     if base is None:
         return math.log(value)
     ensure_logarithm_base(base)
-    return math.log(value, base)
+    estimate = math.log(value, base)
+    exponent = round(estimate)
+    if exponent > 0 and estimate != exponent:
+        integer = coerce_exact_int_or_none(value)
+        radix = coerce_exact_int_or_none(base)
+        if integer is not None and radix is not None:
+            quotient, remainder = divmod(integer, radix)
+            if not remainder and exact_integer_power(radix, exponent - 1) == quotient:
+                return float(exponent)
+    return estimate
 
 
 def _safe_ln(value: float) -> float:
@@ -111,6 +122,8 @@ def _safe_atan2(ordinate: int | float, abscissa: int | float) -> float:
 def _safe_clamp(value: int | float, low: int | float, high: int | float) -> int | float:
     if low > high:
         raise MathExpressionError(CLAMP_BOUNDS_MESSAGE)
+    if isinstance(value, float) and value == 0 and low <= value <= high:
+        return value
     return max(low, min(high, value))
 
 
@@ -131,7 +144,6 @@ def build_allowed_functions(
         "ln": _safe_ln,
         "log10": math.log10,
         "log2": math.log2,
-        "hypot": math.hypot,
         "degrees": math.degrees,
         "deg": math.degrees,
         "min": _safe_min,

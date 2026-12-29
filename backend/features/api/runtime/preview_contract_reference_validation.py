@@ -4,119 +4,128 @@
 from __future__ import annotations
 
 import os
+from asyncio import to_thread
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit, urlunsplit
 
 from core.errors.exceptions import NotFoundError, SecurityError, ValidationError
-from core.files.path_policy import ensure_path_within_base
-from core.network.urls import is_local_url, normalize_http_url
+from core.files.content_types import content_type_is_image
+from core.files.path_policy import ensure_path_within_base, is_path_inside_directory
+from core.network.urls import format_host_for_url, is_local_url, require_absolute_http_url
 
 if TYPE_CHECKING:
+    from typing import Literal
+
     from features.api.runtime.preview_contract_scope import ConversationPreviewScope
 
 __all__ = (
-    "validate_absolute_path_reference",
-    "validate_remote_url_reference",
-    "validate_virtual_path_reference",
+    "FilePreviewIdentity",
+    "resolve_file_preview_identity",
+    "resolve_remote_preview_identity",
 )
 
 
-def validate_remote_url_reference(target: str) -> tuple[str, str] | None:
+@dataclass(frozen=True, slots=True)
+class FilePreviewIdentity:
+    path: str
+    type: Literal["folder", "image", "file"] | None = None
+
+
+def resolve_remote_preview_identity(target: str) -> str | tuple[str, str]:
     try:
-        normalized_url = normalize_http_url(target)
+        url = require_absolute_http_url(target)
+        parsed = urlsplit(url)
     except ValidationError:
-        return ("invalid_remote_url", f'The remote_url reference "{target}" is invalid.')
-    if is_local_url(normalized_url):
+        return ("invalid_remote_url", "Use a valid HTTPS URL as the remote preview target.")
+    host = parsed.hostname
+    if (
+        not host
+        or parsed.username is not None
+        or any(
+            not character.isprintable() or character.isspace() or character in "<>\\"
+            for character in url
+        )
+        or "%" in host
+    ):
+        return ("invalid_remote_url", "Use a valid HTTPS URL as the remote preview target.")
+    if parsed.scheme != "https":
+        return ("invalid_remote_url", "Remote preview targets must use HTTPS.")
+    if is_local_url(url):
         return (
             "invalid_remote_url",
-            f'The remote_url reference "{target}" points to a local network address and cannot be previewed.',
+            "Remote preview targets cannot point to a local network address.",
         )
-    if not normalized_url.lower().startswith("https://"):
-        return ("invalid_remote_url", f'The remote_url reference "{target}" must use HTTPS.')
-    return None
+    netloc = format_host_for_url(host)
+    if parsed.port not in {None, 443}:
+        netloc = f"{netloc}:{parsed.port}"
+    return urlunsplit(("https", netloc, parsed.path or "/", parsed.query, ""))
 
 
-async def validate_absolute_path_reference(
+async def resolve_file_preview_identity(
     scope: ConversationPreviewScope,
+    *,
+    reference_type: str,
     target: str,
-) -> tuple[str, str] | None:
-    normalized_target = str(target or "").strip()
-    if not normalized_target:
-        return ("invalid_absolute_path_reference", "The absolute_path reference is empty.")
-    if "\x00" in normalized_target:
-        return (
-            "invalid_absolute_path_reference",
-            f'The absolute_path reference "{normalized_target}" contains an invalid character.',
-        )
-    if not os.path.isabs(normalized_target):
-        return (
-            "invalid_absolute_path_reference",
-            f'The absolute_path reference "{normalized_target}" must be an absolute path.',
-        )
+    require_metadata: bool = False,
+) -> FilePreviewIdentity | tuple[str, str]:
+    normalized_target = target.strip()
+    reason_code = (
+        "invalid_absolute_path_reference"
+        if reference_type == "absolute_path"
+        else "invalid_virtual_path_reference"
+    )
+    if not normalized_target or "\x00" in normalized_target:
+        return reason_code, f'The {reference_type} reference "{target}" is invalid.'
     try:
-        resolved_path = ensure_path_within_base(
-            scope.effective_root_real,
-            normalized_target,
-            description="Absolute preview path",
-            error_cls=SecurityError,
+        if reference_type == "absolute_path":
+            if not os.path.isabs(normalized_target):
+                return (
+                    reason_code,
+                    f'The absolute_path reference "{target}" must be an absolute path.',
+                )
+            ensure_path_within_base(
+                scope.effective_root_real,
+                normalized_target,
+                description="Absolute preview path",
+                error_cls=SecurityError,
+            )
+            virtual_path = scope.user_root_scope.to_virtual_path(normalized_target)
+        else:
+            if (
+                scope.user_root_scope.root_path != os.path.sep
+                and os.path.isabs(normalized_target)
+                and is_path_inside_directory(scope.user_root_scope.root_path, normalized_target)
+            ):
+                return (
+                    reason_code,
+                    f'The virtual_path reference "{target}" is a host path. Use absolute_path for that path.',
+                )
+            virtual_path = normalized_target
+        resolved_path = await to_thread(
+            scope.file_explorer_core.resolve_real_path, scope.user_root_scope, virtual_path
         )
-        virtual_path = scope.user_root_scope.to_virtual_path(resolved_path)
-        canonical_virtual_path = scope.file_explorer_core.canonicalize_virtual_path(
-            scope.user_root_scope,
-            virtual_path,
-        )
-        await scope.file_explorer_core.get_metadata(
-            scope.user_root_scope,
-            canonical_virtual_path,
-            include_hash=False,
-        )
+        if require_metadata:
+            metadata = await scope.file_explorer_core.get_metadata(
+                scope.user_root_scope, virtual_path, include_hash=False
+            )
+            path_identity = os.path.normcase(resolved_path)
+            if metadata.is_directory:
+                return FilePreviewIdentity(path_identity, "folder")
+            media_type: Literal["image", "file"] = (
+                "image" if content_type_is_image(metadata.mime_type) else "file"
+            )
+            return FilePreviewIdentity(path_identity, media_type)
     except SecurityError:
         return (
-            "invalid_absolute_path_reference",
-            f'The absolute_path reference "{normalized_target}" is outside the allowed files root.',
+            reason_code,
+            f'The {reference_type} reference "{target}" is outside the allowed files root or is restricted.',
         )
     except ValidationError:
-        return (
-            "invalid_absolute_path_reference",
-            f'The absolute_path reference "{normalized_target}" is invalid.',
-        )
+        return reason_code, f'The {reference_type} reference "{target}" is invalid.'
     except NotFoundError:
         return (
-            "invalid_absolute_path_reference",
-            f'The absolute_path reference "{normalized_target}" did not resolve to an existing file or folder.',
+            reason_code,
+            f'The {reference_type} reference "{target}" did not resolve to an existing file or folder.',
         )
-    return None
-
-
-async def validate_virtual_path_reference(
-    scope: ConversationPreviewScope,
-    target: str,
-) -> tuple[str, str] | None:
-    normalized_target = str(target or "").strip()
-    if not normalized_target:
-        return ("invalid_virtual_path_reference", "The virtual_path reference is empty.")
-    try:
-        canonical_virtual_path = scope.file_explorer_core.canonicalize_virtual_path(
-            scope.user_root_scope,
-            normalized_target,
-        )
-        await scope.file_explorer_core.get_metadata(
-            scope.user_root_scope,
-            canonical_virtual_path,
-            include_hash=False,
-        )
-    except SecurityError:
-        return (
-            "invalid_virtual_path_reference",
-            f'The virtual_path reference "{normalized_target}" is outside the allowed files root.',
-        )
-    except ValidationError:
-        return (
-            "invalid_virtual_path_reference",
-            f'The virtual_path reference "{normalized_target}" is invalid.',
-        )
-    except NotFoundError:
-        return (
-            "invalid_virtual_path_reference",
-            f'The virtual_path reference "{normalized_target}" did not resolve to an existing file or folder.',
-        )
-    return None
+    return FilePreviewIdentity(os.path.normcase(resolved_path))

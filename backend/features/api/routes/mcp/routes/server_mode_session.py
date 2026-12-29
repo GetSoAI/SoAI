@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from fastapi import Request
 
+from core.errors.exceptions import SecurityError
 from core.errors.external_service_exception import MCPError
 from core.mcp.protocols_main import MCPServerProtocol
 from features.api.routes.mcp.route_errors import raise_mcp_route_error
@@ -40,20 +41,19 @@ async def ensure_client_session(
     user_id: int = 0,
     create_if_missing: bool = True,
 ) -> None:
-    await mcp_server_instance.session.ensure_client_session(
-        session_id,
-        protocol_version,
-        user_id,
-        create_if_missing=create_if_missing,
-    )
-    if user_id:
-        session = mcp_server_instance.session.get_session(session_id)
-        if session and session.user_id not in {0, user_id}:
-            raise_forbidden(
-                request,
-                "MCP session is owned by a different user.",
-                error_type="forbidden",
-            )
+    try:
+        await mcp_server_instance.session.ensure_client_session(
+            session_id,
+            protocol_version,
+            user_id,
+            create_if_missing=create_if_missing,
+        )
+    except SecurityError:
+        raise_forbidden(
+            request,
+            "MCP session is owned by a different user.",
+            error_type="forbidden",
+        )
 
 
 async def ensure_client_session_or_raise(

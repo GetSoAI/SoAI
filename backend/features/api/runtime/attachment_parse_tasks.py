@@ -8,13 +8,18 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.di.validation import require_dependencies
+from core.errors.exceptions import StateError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
+from core.runtime.soai_identifiers import build_soai_id
 from core.tasks.awaitable_cleanup import try_close_unawaited
+from core.tasks.periodic import wait_for_periodic_tick
+from core.tasks.supervised_task_spawner import spawn_supervised_tracked_task
 
 if TYPE_CHECKING:
     from asyncio import Task
-    from collections.abc import Coroutine
+    from collections.abc import Awaitable, Callable, Coroutine
 
+    from core.tasks.protocols import TaskCancellationBinderProtocol, TaskFinalizerTrackerProtocol
     from features.api.runtime.internal_protocols import (
         AttachmentParseCoroutineFactory,
         AttachmentParseTaskSpawnerProtocol,
@@ -36,6 +41,8 @@ async def _default_spawner(
 @dataclass(frozen=True, slots=True)
 class AttachmentParseTaskRegistryDependencies:
     task_spawner: AttachmentParseTaskSpawnerProtocol | None = None
+    cancellation_binder: TaskCancellationBinderProtocol | None = None
+    finalizer_tracker: TaskFinalizerTrackerProtocol | None = None
 
     def __post_init__(self) -> None:
         require_dependencies(owner="AttachmentParseTaskRegistryDependencies")
@@ -46,10 +53,39 @@ class AttachmentParseTaskRegistry:
         self._task_spawner = deps.task_spawner or _default_spawner
         self._tasks: dict[str, Task[None]] = {}
         self._lock = asyncio.Lock()
+        self._stop = asyncio.Event()
+        self._wake = asyncio.Event()
+        self._recovery: Task[None] | None = None
+        self._cancellation_binder = deps.cancellation_binder
+        self._finalizer_tracker = deps.finalizer_tracker
 
     @property
     def active_count(self) -> int:
         return sum(not task.done() for task in self._tasks.values())
+
+    def wake_recovery(self) -> None:
+        self._wake.set()
+
+    def start_recovery(self, recover_pending: Callable[[], Awaitable[int]]) -> None:
+        if self._stop.is_set() or self._recovery is not None:
+            raise StateError("Attachment parse recovery lifecycle is already settled.")
+
+        async def drain() -> None:
+            while not self._stop.is_set():
+                await recover_pending()
+                if not await wait_for_periodic_tick(
+                    stop_event=self._stop, wake_event=self._wake, interval_seconds=5.0
+                ):
+                    return
+
+        self._recovery = spawn_supervised_tracked_task(
+            drain,
+            name="webui-attachment-parse-recovery",
+            owner="webui_attachments",
+            cancellation_id=build_soai_id(("sys", "attachment_parse", "recovery")),
+            cancellation_binder=self._cancellation_binder,
+            finalizer_tracker=self._finalizer_tracker,
+        )
 
     async def schedule(
         self,
@@ -57,6 +93,8 @@ class AttachmentParseTaskRegistry:
         coroutine_factory: AttachmentParseCoroutineFactory,
     ) -> Task[None]:
         async with self._lock:
+            if self._stop.is_set():
+                raise StateError("Attachment parse admission is closed.")
             existing = self._tasks.get(attachment_id)
             if existing is not None and not existing.done():
                 return existing
@@ -94,20 +132,22 @@ class AttachmentParseTaskRegistry:
             return False
         if not task.done():
             task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            return True
-        finally:
-            async with self._lock:
-                if self._tasks.get(attachment_id) is task:
-                    self._tasks.pop(attachment_id, None)
+        (result,) = await asyncio.gather(task, return_exceptions=True)
+        async with self._lock:
+            if self._tasks.get(attachment_id) is task:
+                self._tasks.pop(attachment_id, None)
+        if isinstance(result, Exception):
+            raise result
         return True
 
     async def shutdown(self) -> None:
         async with self._lock:
+            self._stop.set()
             tasks = tuple(self._tasks.values())
             self._tasks.clear()
+            if self._recovery is not None:
+                tasks = (*tasks, self._recovery)
+                self._recovery = None
         for task in tasks:
             if not task.done():
                 task.cancel()

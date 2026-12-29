@@ -3,6 +3,7 @@
 
 import { cloneJsonValue } from '@core/primitives/clone.ts';
 import { isArray, isObject } from '@core/typeGuards.ts';
+import { requireRecord } from '@core/types/payloadRecordReaders.ts';
 import { isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 
 type ResourceRecordGuard = (value: JsonValue) => value is JsonObject;
@@ -18,6 +19,21 @@ const freezeResourceValue = (value: JsonValue, isRecord: ResourceRecordGuard): J
 
 const freezeJsonValue = (value: JsonValue): JsonValue => freezeResourceValue(value, isJsonObject);
 
-const createImmutableResourceValue = (value: JsonValue): JsonValue => freezeResourceValue(cloneJsonValue(value), isObject);
+const immutableResourceValues = new WeakSet<JsonObject>();
 
-export { createImmutableResourceValue, freezeJsonValue };
+const createImmutableResourceValue = (value: JsonValue): JsonValue => {
+    if (isObject(value) && immutableResourceValues.has(value)) return value;
+    const immutable = freezeResourceValue(cloneJsonValue(value), isObject);
+    if (isObject(immutable)) immutableResourceValues.add(immutable);
+    return immutable;
+};
+
+const createImmutableResourceCollectionValue = (record: JsonObject, field: string, items: Iterable<JsonObject>): JsonObject => {
+    const { [field]: _previousItems, ...metadata } = record;
+    const fields = requireRecord(createImmutableResourceValue(metadata), 'Resource collection metadata');
+    const value = Object.freeze({ ...fields, [field]: Object.freeze(Array.from(items, createImmutableResourceValue)) });
+    immutableResourceValues.add(value);
+    return value;
+};
+
+export { createImmutableResourceCollectionValue, createImmutableResourceValue, freezeJsonValue };

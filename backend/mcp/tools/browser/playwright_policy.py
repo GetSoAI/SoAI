@@ -112,13 +112,9 @@ def resolve_playwright_auto_install_timeout_sec(config: ConfigProtocol) -> int:
 async def ensure_playwright_chromium_available(
     config: ConfigProtocol,
     runtime_flags: RuntimeFlagsViewProtocol,
-    *,
-    force: bool,
 ) -> None:
     repo_root = get_repo_root()
     browsers_path = ensure_runtime_directory_environment(repo_root).playwright_browsers_path
-    if not force and is_expected_chromium_installed(browsers_path=browsers_path):
-        return
     if is_playwright_stay_offline(runtime_flags):
         raise build_offline_mode_error(
             tool_name="browser tools",
@@ -133,7 +129,6 @@ async def ensure_playwright_chromium_available(
         python_executable=sys.executable,
         repo_root_path=repo_root,
         timeout_sec=resolve_playwright_auto_install_timeout_sec(config),
-        force=force,
     )
     if not is_expected_chromium_installed(browsers_path=browsers_path):
         raise ValidationError("Playwright Chromium auto-install did not produce an install.")
@@ -151,4 +146,4 @@ async def require_playwright_chromium_ready(
         raise ValidationError(
             "Playwright Chromium is not installed and TOOLS.MCP.BROWSER.AUTO_INSTALL=false.",
         )
-    await ensure_playwright_chromium_available(config, runtime_flags, force=False)
+    await ensure_playwright_chromium_available(config, runtime_flags)

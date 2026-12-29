@@ -21,10 +21,13 @@ __all__ = (
     "convert_windows_handle_to_file_descriptor",
     "mark_windows_file_descriptor_for_deletion",
     "query_windows_handle_attributes",
+    "reopen_windows_file_descriptor_for_reading",
 )
 
 _FILE_DISPOSITION_INFO_CLASS = 4
 _OPEN_BINARY = 0x8000
+_GENERIC_READ = 0x80000000
+_FILE_SHARE_ALL = 0x00000007
 
 
 if TYPE_CHECKING or (is_windows() and sys.platform == "win32"):
@@ -51,6 +54,20 @@ def windows_handle_from_descriptor(descriptor: int) -> int:
             "Windows file descriptor inspection requires Windows.",
         )
     return msvcrt.get_osfhandle(descriptor)
+
+
+def reopen_windows_file_descriptor_for_reading(descriptor: int) -> int:
+    original = windows_handle_from_descriptor(descriptor)
+    reopen = load_kernel32().ReOpenFile
+    reopen.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD)
+    reopen.restype = wintypes.HANDLE
+    reopened = reopen(original, _GENERIC_READ, _FILE_SHARE_ALL, 0)
+    if reopened is None or reopened == wintypes.HANDLE(-1).value:
+        error_number = last_windows_error()
+        raise OSError(
+            error_number, "The Windows snapshot could not be reopened.", None, error_number
+        )
+    return convert_windows_handle_to_file_descriptor(int(reopened))
 
 
 def close_windows_handle(handle: int) -> None:

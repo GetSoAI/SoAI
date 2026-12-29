@@ -19,6 +19,7 @@ from core.errors.exceptions import (
 from core.errors.payload import ErrorPublicPayload
 from core.errors.public_projection import apply_public_error_payload
 from core.files.managed_storage_errors import FileStorageSecurityError
+from core.filesystem.operation_errors import is_filesystem_capacity_error
 
 __all__ = ("logs_export_failure", "project_logs_export_failure")
 
@@ -51,6 +52,13 @@ def project_logs_export_failure(exception: Exception) -> SoAIError:
                 exception,
             )
         if isinstance(cause, OSError):
+            if is_filesystem_capacity_error(cause):
+                return logs_export_failure(
+                    "insufficient_disk_space",
+                    507,
+                    "Not enough temporary disk space. Free space and retry.",
+                    exception,
+                )
             access_denied = cause.errno in {errno.EACCES, errno.EPERM}
             if sys.platform == "win32":
                 access_denied = access_denied or cause.winerror in {5, 32, 33}
@@ -59,13 +67,6 @@ def project_logs_export_failure(exception: Exception) -> SoAIError:
                     "logs_export_permission",
                     403,
                     "Logs cannot be read or written. Check directory permissions and file sharing, then retry.",
-                    exception,
-                )
-            if cause.errno == errno.ENOSPC:
-                return logs_export_failure(
-                    "insufficient_disk_space",
-                    507,
-                    "Not enough temporary disk space. Free space and retry.",
                     exception,
                 )
         cause = cause.__cause__

@@ -1,7 +1,6 @@
 /* SoAI - Settings feature capability availability [frontend/assets/ts/features/settings/capabilityAvailability.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { formatRelativeTime } from '@core/primitives/dateTime.ts';
 import { securityApi } from '@core/security/public.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { ensureError } from '@core/errors/coerce.ts';
@@ -67,21 +66,19 @@ const settleSettingsCapability = async <Result>(request: SettingsCapabilityReque
 };
 
 const resolveSettingsCapabilityMessage = (availability: SettingsCapabilityAvailability): string | null => {
-    if (availability.status === 'pending' || availability.status === 'ready') {
+    if (availability.status === 'pending' || availability.status === 'ready' || availability.status === 'stale') {
         return null;
     }
     let message = i18n.t('settings.availability.unavailable');
     if (availability.status === 'partial') {
         message = i18n.t('settings.availability.partial');
-    } else if (availability.status === 'stale' && availability.updatedAtMs !== null) {
-        message = i18n.t('settings.availability.stale', { age: formatRelativeTime(availability.updatedAtMs, serverEpochMs()) });
     }
     return message;
 };
 
-const renderSettingsCapabilityNotice = (availability: SettingsCapabilityAvailability, options: { showPending?: boolean } = {}): string => {
-    const message = availability.status === 'pending' && options.showPending === true ? i18n.t('common.loading') : resolveSettingsCapabilityMessage(availability);
-    return message === null ? '' : `<div class="settings-card-surface settings-capability-notice" role="status">${securityApi.escapeHtml(message)}</div>`;
+const renderSettingsCapabilityNotice = (availability: SettingsCapabilityAvailability): string => {
+    const message = resolveSettingsCapabilityMessage(availability);
+    return message === null ? '' : `<div class="settings-card-surface settings-capability-notice" data-presence data-presence-atomic role="status">${securityApi.escapeHtml(message)}</div>`;
 };
 
 export { createSettingsCapabilityAvailability, markSettingsCapabilityFailed, markSettingsCapabilityReady, markSettingsCapabilityRefreshing, renderSettingsCapabilityNotice, resolveSettingsCapabilityMessage, settleSettingsCapability };

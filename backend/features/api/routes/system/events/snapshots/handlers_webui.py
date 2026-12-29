@@ -8,18 +8,21 @@ from typing import TYPE_CHECKING
 from fastapi import WebSocket
 
 from core.errors.exceptions import ValidationError
+from core.models.initial_setup import INITIAL_MODEL_SETUP_PENDING
 from core.notifications.notification_record_models import (
     NotificationsListRequest,
-    NotificationsListResponse,
 )
-from core.notifications.notification_source_visibility import (
-    resolve_notification_excluded_sources,
+from core.notifications.notification_source_visibility import PEOPLE_NOTIFICATION_SOURCE
+from core.notifications.notification_transport import (
+    notification_transport_exclusions,
 )
-from core.notifications.notification_transport import project_notification_record
-from core.state.access import AccessAction
 from core.validation.integers import is_strict_int
 from features.api.middleware.acl_enforcement import resolve_request_effective_actions
 from features.api.routes.system.events.permissions import resolve_current_user_id
+from features.api.routes.system.events.snapshots.notification_page import notification_page
+from features.api.runtime.conversation_background_activity import (
+    read_background_conversation_ids,
+)
 from features.api.streaming.websocket import WebsocketConnection
 
 if TYPE_CHECKING:
@@ -28,6 +31,7 @@ if TYPE_CHECKING:
 __all__ = (
     "snapshot_webui_chat_activity",
     "snapshot_webui_chat_attention",
+    "snapshot_webui_model_setup",
     "snapshot_webui_notifications",
     "snapshot_webui_permissions",
 )
@@ -39,10 +43,18 @@ async def snapshot_webui_chat_activity(
     _ws: WebSocket,
 ) -> JSONValue:
     user_id = resolve_current_user_id(connection.user)
-    conversation_ids = await connection.api_context.dependencies.chat_stream_registry.snapshot_active_conversation_ids(
+    dependencies = connection.api_context.dependencies
+    conversation_ids = await dependencies.chat_stream_registry.snapshot_active_conversation_ids(
         user_id=user_id,
     )
-    return {"active_conversation_ids": list(conversation_ids)}
+    background_conversation_ids = await read_background_conversation_ids(
+        dependencies.task_registry_queries,
+        user_id=user_id,
+    )
+    return {
+        "active_conversation_ids": list(conversation_ids),
+        "background_conversation_ids": list(background_conversation_ids),
+    }
 
 
 async def snapshot_webui_chat_attention(
@@ -55,6 +67,17 @@ async def snapshot_webui_chat_attention(
         user_id,
     )
     return {"conversations": conversations}
+
+
+async def snapshot_webui_model_setup(
+    _data: JSONDict,
+    connection: WebsocketConnection,
+    _ws: WebSocket,
+) -> JSONValue:
+    pending = await connection.api_context.dependencies.database_plugins.get_system_setting(
+        INITIAL_MODEL_SETUP_PENDING
+    )
+    return {"pending": pending is True}
 
 
 async def snapshot_webui_permissions(
@@ -110,8 +133,9 @@ async def snapshot_webui_notifications(
     if not is_strict_int(user_id_value):
         raise ValidationError("webui.notifications snapshot user id is invalid.")
     user_id = int(user_id_value)
-    excluded_sources = resolve_notification_excluded_sources(
-        can_read_plugins=AccessAction.PLUGIN_READ in connection.granted_actions,
+    excluded_sources = notification_transport_exclusions(
+        accepted_templates=connection.websocket.query_params.get("notification_templates"),
+        granted_actions=connection.granted_actions,
     )
     list_request = NotificationsListRequest(
         limit=int(limit),
@@ -119,28 +143,6 @@ async def snapshot_webui_notifications(
         before_id=before_id,
         unread_only=bool(unread_only),
     )
-    database_notifications = connection.api_context.dependencies.database_notifications
-    notifications_page = await database_notifications.list_notifications(
-        user_id,
-        limit=list_request.limit,
-        before_created_at_ms=list_request.before_created_at_ms,
-        before_id=list_request.before_id,
-        unread_only=list_request.unread_only,
-        excluded_sources=excluded_sources,
-    )
-    total_count, unread_count = await database_notifications.get_notification_counts(
-        user_id,
-        excluded_sources=excluded_sources,
-    )
-    response = NotificationsListResponse(
-        notifications=[
-            project_notification_record(
-                record, connection.websocket.query_params.get("notification_templates")
-            )
-            for record in notifications_page.notifications
-        ],
-        total_count=int(total_count),
-        unread_count=int(unread_count),
-        next_cursor=notifications_page.next_cursor,
-    )
-    return response.model_dump(mode="json")
+    if PEOPLE_NOTIFICATION_SOURCE not in excluded_sources:
+        return {"_people_query": list_request.model_dump(mode="json")}
+    return await notification_page(connection, user_id, list_request, excluded_sources, None)

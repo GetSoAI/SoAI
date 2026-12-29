@@ -3,17 +3,19 @@
 
 import { ensureError } from '@core/errors/coerce.ts';
 import type { TelemetryFields } from '@core/telemetry/contracts.ts';
-import type { LogEntry, LogNormalizer } from '@core/logNormalization.ts';
+import type { LogNormalizer } from '@core/logNormalization.ts';
 import type { LogDataValidator } from '@core/logvalidation/public.ts';
-import type { JsonValue } from '@core/types/jsonValues.ts';
+import type { JsonValue, JsonObject } from '@core/types/jsonValues.ts';
 import { getTypeOf, isArray, isObject } from '@core/typeGuards.ts';
-import { addEntryToBuffer, notifySubscribers, notifySubscribersBatch, toLogEvent, updateBufferFromResolved, type LogStreamLogger, type LogStreamSubscriberState } from '@features/logging/logstreamservice/actions.ts';
+import { addEntriesToBuffer, notifySubscribers, notifySubscribersBatch, toLogEvent, updateBufferFromResolved, type LogStreamLogger } from '@features/logging/logstreamservice/actions.ts';
+import type { LogStreamMutableState } from '@features/logging/logstreamservice/state.ts';
+import { LogStreamError } from '@core/realtime/streammanager/transport/logStreamError.ts';
 import { cleanStr } from '@features/logging/logstreamservice/constants.ts';
 import { isHistoryReplayMode } from '@features/logging/logstreamservice/mappers.ts';
 import type { LogStreamEvent } from '@features/logging/logstreamservice/types.ts';
 
 interface StreamUpdateContext {
-    state: LogStreamSubscriberState;
+    state: LogStreamMutableState;
     normalizer: LogNormalizer;
     validator: LogDataValidator;
     logger: LogStreamLogger;
@@ -21,7 +23,7 @@ interface StreamUpdateContext {
     syncSharedBuffer: () => void;
 }
 
-const handleLogBatch = (context: StreamUpdateContext, entries: JsonValue | null | undefined[], source: JsonValue | null | undefined, mode: JsonValue | null | undefined): void => {
+const handleLogBatch = (context: StreamUpdateContext, entries: JsonValue | null | undefined[], source: JsonValue | null | undefined, mode: JsonValue | null | undefined, batch?: JsonObject | null): void => {
     if (!isArray(entries)) {
         context.logger.logError(`Batch entries must be array, got ${getTypeOf(entries)}`);
         return;
@@ -42,21 +44,28 @@ const handleLogBatch = (context: StreamUpdateContext, entries: JsonValue | null 
         mode: eventMode
     });
 
-    const normalizedEntries: LogEntry[] = [];
-    entries.forEach((entry) => {
-        try {
-            const normalized = context.normalizer.normalizeLogEntry(entry);
-            normalizedEntries.push(normalized);
-        } catch (error) {
-            const runtimeError = ensureError(error);
-            context.logger.logWarn('Batch entry invalid, skipping', runtimeError);
-            context.publishMetric('logs.stream.invalidEntry', 1, { source: resolvedSource });
-        }
+    const normalizedEntries = entries.map((entry) => context.normalizer.normalizeLogEntry(entry));
+    const identities = new Set<string>();
+    const uniqueEntries = normalizedEntries.filter((entry) => {
+        if (!entry.recordId) return true;
+        if (identities.has(entry.recordId)) return false;
+        identities.add(entry.recordId);
+        return true;
     });
-
     if (eventMode === 'history') {
+        const handlerId = batch?.['handler_id'];
+        const watermark = batch?.['watermark'];
+        if (context.state.snapshotMeta.source === 'core') {
+            if (typeof handlerId !== 'string' || typeof watermark !== 'number' || context.state.policy?.handlerId !== handlerId) throw new LogStreamError('Invalid authoritative history boundary', 'retry');
+            const newer = context.state.logBuffer.filter((entry) => entry.handlerId === handlerId && entry.sequence !== undefined && entry.sequence > watermark);
+            for (const entry of newer) {
+                if (entry.recordId && !identities.has(entry.recordId)) uniqueEntries.push(entry);
+            }
+        }
+        context.state.fulfilledHistoryLimit = context.state.connectionHistoryLimit;
+        context.state.historyCurrent = true;
         updateBufferFromResolved(context.state, {
-            entries: normalizedEntries,
+            entries: uniqueEntries,
             source: resolvedSource,
             limit: context.state.currentBufferSize,
             receivedAt: Date.now()
@@ -66,7 +75,7 @@ const handleLogBatch = (context: StreamUpdateContext, entries: JsonValue | null 
             context.state,
             {
                 type: 'history',
-                entries: normalizedEntries,
+                entries: context.state.logBuffer.slice(-context.state.currentBufferSize),
                 source: resolvedSource,
                 limit: context.state.currentBufferSize
             },
@@ -76,11 +85,15 @@ const handleLogBatch = (context: StreamUpdateContext, entries: JsonValue | null 
         return;
     }
 
-    const batchEvents: LogStreamEvent[] = [];
-    normalizedEntries.forEach((normalized) => {
-        addEntryToBuffer(context.state, normalized, context.validator, { logError: context.logger.logError }, context.syncSharedBuffer);
-        batchEvents.push(toLogEvent(normalized, resolvedSource, eventMode));
+    const retainedIdentities = new Set(context.state.logBuffer.flatMap((entry) => (entry.recordId ? [entry.recordId] : [])));
+    const freshEntries = uniqueEntries.filter((entry) => {
+        if (context.state.policy && entry.sequence !== undefined && entry.sequence <= context.state.lastReceivedSequence) return false;
+        return !entry.recordId || !retainedIdentities.has(entry.recordId);
     });
+    const lastEntry = freshEntries[freshEntries.length - 1];
+    if (lastEntry?.sequence !== undefined) context.state.lastReceivedSequence = lastEntry.sequence;
+    addEntriesToBuffer(context.state, freshEntries, context.validator, context.logger, context.syncSharedBuffer);
+    const batchEvents: LogStreamEvent[] = freshEntries.map((normalized) => toLogEvent(normalized, resolvedSource, eventMode));
     if (batchEvents.length > 0) {
         notifySubscribersBatch(context.state, batchEvents, context.logger, context.publishMetric);
     }
@@ -104,7 +117,7 @@ const handleSingleLogLine = (context: StreamUpdateContext, payload: JsonValue | 
 
     try {
         const entry = context.normalizer.normalizeLogEntry(entryValue);
-        addEntryToBuffer(context.state, entry, context.validator, { logError: context.logger.logError }, context.syncSharedBuffer);
+        addEntriesToBuffer(context.state, [entry], context.validator, context.logger, context.syncSharedBuffer);
         context.publishMetric('logs.stream.singleEntry', 1, {
             source,
             mode: mode ? mode.toLowerCase() : 'live'

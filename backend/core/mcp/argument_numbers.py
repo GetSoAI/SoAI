@@ -175,7 +175,10 @@ def parse_optional_number_strict_value(
     if isinstance(value, bool):
         raise build_error(number_message)
     if isinstance(value, int | float):
-        parsed = float(value)
+        try:
+            parsed = float(value)
+        except OverflowError as exception:
+            raise build_error(range_message) from exception
     elif isinstance(value, str):
         stripped = value.strip()
         if not stripped:

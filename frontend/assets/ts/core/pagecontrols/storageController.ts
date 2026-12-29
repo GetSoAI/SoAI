@@ -1,6 +1,7 @@
 /* SoAI - Shared page controls storage controller [frontend/assets/ts/core/pagecontrols/storageController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { normalizeStoredSortState, type NormalizeStoredSortStateArguments, type SortState } from '@core/ui/tables/sortableTable.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { FileExplorerPageControlState, HardwarePageControlState, LogsPageControlState, MetricsPageControlState, ModelDetailPageControlState, ModelsPageControlState, PageControlPageId, PageControlState, PageControlStates, PageSortState, PluginsPageControlState, PromptsPageControlState } from '@core/storage/types.ts';
 import { isFunction, isObject } from '@core/typeGuards.ts';
@@ -14,9 +15,7 @@ interface PageControlsStorage {
     getPageControlState(pageId: 'logs'): LogsPageControlState;
     getPageControlState(pageId: 'metrics'): MetricsPageControlState;
     getPageControlState(pageId: 'hardware'): HardwarePageControlState;
-    getPageControlState(pageId: 'osNetwork'): PageSortState;
-    getPageControlState(pageId: 'osStorage'): PageSortState;
-    getPageControlState(pageId: 'updates'): PageSortState;
+    getPageControlState(pageId: 'osNetwork' | 'osStorage' | 'updates'): PageSortState;
     getPageControlState(pageId: PageControlPageId): PageControlState;
     getPageControlStates(): PageControlStates;
     setPageControlState(pageId: 'models', value: Partial<ModelsPageControlState>): void;
@@ -54,5 +53,15 @@ const requirePageControlsStorage = (storage: PageControlsStorageInput): PageCont
     return storage;
 };
 
-export { requirePageControlsStorage };
+const readPageSortState = <TColumn extends string>(storage: PageControlsStorageInput, pageId: 'osNetwork' | 'osStorage' | 'updates', definition: Omit<NormalizeStoredSortStateArguments<TColumn>, 'state'>): SortState<TColumn> => normalizeStoredSortState({ ...definition, state: requirePageControlsStorage(storage).getPageControlState(pageId) });
+
+const persistPageSortState = (storage: PageControlsStorageInput, pageId: 'osNetwork' | 'osStorage' | 'updates', state: SortState<string>): void => {
+    requirePageControlsStorage(storage).setPageControlState(pageId, { column: state.column, direction: state.direction });
+};
+
+const persistCollectionSortState = (storage: PageControlsStorageInput, pageId: 'models' | 'plugins' | 'prompts', state: SortState<string>): void => {
+    requirePageControlsStorage(storage).setPageControlState(pageId, { sortBy: state.column, sortOrder: state.direction });
+};
+
+export { persistCollectionSortState, persistPageSortState, readPageSortState, requirePageControlsStorage };
 export type { PageControlsStorage, PageControlsStorageInput };

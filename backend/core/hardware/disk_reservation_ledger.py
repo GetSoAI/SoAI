@@ -4,10 +4,11 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
+from typing import TYPE_CHECKING
 
-from core.errors.exceptions import ValidationError
+from core.errors.exceptions import PreconditionError, StateError, ValidationError
 from core.hardware.disk_reservation_claim_records import (
     build_disk_reservation_claim_record,
     disk_reservation_claim_id,
@@ -17,7 +18,9 @@ from core.hardware.disk_reservation_claim_records import (
 )
 from core.hardware.disk_reservation_leases import DiskSpaceReservationLease
 from core.hardware.disk_reservation_records import (
+    DiskReservationHeadroom,
     DiskReservationRecord,
+    DiskReservationTarget,
     DiskSpaceReservationRequest,
     build_disk_reservation_record,
     resolve_disk_reservation_target,
@@ -26,6 +29,9 @@ from core.hardware.disk_reservation_store import DiskReservationFileStore
 from core.hardware.disk_space_validation import require_disk_space_available
 from core.validation.strict_numbers import require_non_negative_int_strict
 from core.validation.strings import require_trimmed_json_text
+
+if TYPE_CHECKING:
+    from core.concurrency.deadlines import MonotonicDeadline
 
 __all__ = (
     "DiskSpaceReservationLease",
@@ -58,16 +64,23 @@ class DiskSpaceReservationLedger:
     def reserve_many(
         self,
         requests: Sequence[DiskSpaceReservationRequest],
+        *,
+        deadline: MonotonicDeadline | None = None,
     ) -> DiskSpaceReservationLease:
         if not requests:
             return DiskSpaceReservationLease(self, ())
-        with self._store.locked():
+        with self._store.locked(deadline=deadline):
             active_records = self._store.read_active_records_locked()
             new_records: list[DiskReservationRecord] = []
             requested_by_mount: dict[str, int] = {}
-            target_by_mount: dict[str, tuple[str, str, int]] = {}
+            target_by_mount: dict[str, DiskReservationTarget] = {}
+            default_tolerance_mounts: set[str] = set()
             for request in requests:
                 target = resolve_disk_reservation_target(request.path)
+                if request.prebudgeted_mount_key not in (None, target.mount_key):
+                    raise PreconditionError(
+                        "The target volume changed while preparing its storage reservation. Retry the operation."
+                    )
                 record = build_disk_reservation_record(request, target)
                 if record.remaining_bytes <= 0:
                     continue
@@ -75,32 +88,61 @@ class DiskSpaceReservationLedger:
                 requested_by_mount[target.mount_key] = (
                     requested_by_mount.get(target.mount_key, 0) + record.remaining_bytes
                 )
-                target_by_mount[target.mount_key] = (
-                    target.check_path,
-                    target.disk_usage_path,
-                    target.free_bytes,
-                )
+                target_by_mount[target.mount_key] = target
+                if request.prebudgeted_mount_key is None:
+                    default_tolerance_mounts.add(target.mount_key)
             active_by_mount = _sum_remaining_by_mount(active_records)
             for mount_key, requested_bytes in requested_by_mount.items():
-                check_path, disk_usage_path, free_bytes = target_by_mount[mount_key]
                 active_reserved_bytes = active_by_mount.get(mount_key, 0)
-                available_after_active_reservations = max(0, free_bytes - active_reserved_bytes)
+                headroom = DiskReservationHeadroom(
+                    target=target_by_mount[mount_key],
+                    active_reserved_bytes=active_reserved_bytes,
+                    tolerance_bytes=(
+                        self._tolerance_bytes
+                        if active_reserved_bytes or mount_key in default_tolerance_mounts
+                        else 0
+                    ),
+                )
                 require_disk_space_available(
-                    check_path=check_path,
-                    disk_usage_path=disk_usage_path,
-                    available_bytes=available_after_active_reservations,
+                    check_path=headroom.target.check_path,
+                    disk_usage_path=headroom.target.disk_usage_path,
+                    available_bytes=headroom.available_bytes,
                     required_bytes=requested_bytes,
-                    tolerance_bytes=self._tolerance_bytes,
+                    tolerance_bytes=headroom.tolerance_bytes,
                     operation="core.hardware.disk_space_reservation",
                     details={
                         "requested_operation": _first_operation_for_mount(new_records, mount_key),
-                        "active_reserved_bytes": active_reserved_bytes,
+                        "active_reserved_bytes": headroom.active_reserved_bytes,
                     },
                 )
             if not new_records:
                 return DiskSpaceReservationLease(self, ())
             self._store.write_records_locked((*active_records, *new_records))
         return DiskSpaceReservationLease(self, [record.reservation_id for record in new_records])
+
+    def inspect_headroom(
+        self, paths: Sequence[str], *, on_unavailable: Callable[[str], None] | None = None
+    ) -> tuple[DiskReservationHeadroom, ...]:
+        if not paths:
+            return ()
+        with self._store.locked():
+            active_by_mount = _sum_remaining_by_mount(self._store.read_active_records_locked())
+            headroom_by_mount: dict[str, DiskReservationHeadroom] = {}
+            for path in paths:
+                try:
+                    target = resolve_disk_reservation_target(path)
+                except StateError:
+                    if on_unavailable is None:
+                        raise
+                    on_unavailable(path)
+                    continue
+                if target.mount_key not in headroom_by_mount:
+                    headroom_by_mount[target.mount_key] = DiskReservationHeadroom(
+                        target=target,
+                        active_reserved_bytes=active_by_mount.get(target.mount_key, 0),
+                        tolerance_bytes=self._tolerance_bytes,
+                    )
+            return tuple(headroom_by_mount.values())
 
     def claim_reservation_bytes(self, reservation_ids: Sequence[str], amount: int) -> str:
         if not reservation_ids:

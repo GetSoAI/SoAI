@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from core.concurrency.deadlines import MonotonicDeadline
 from core.errors.exceptions import StateError, ValidationError
 from core.hardware.gpu_physical_identity import (
     GPUPhysicalBindingState,
@@ -31,6 +32,13 @@ __all__ = (
     "acquire_settings_physical_binding",
 )
 
+PCI_LOCATION_MAXIMUMS: tuple[tuple[str, int], ...] = (
+    ("PCIDomain", 0xFFFFFFFF),
+    ("PCIBus", 0xFF),
+    ("PCIDevice", 0x1F),
+    ("PCIFunc", 7),
+)
+
 
 @dataclass(frozen=True, slots=True)
 class NvidiaSettingsObservedDevice:
@@ -47,8 +55,10 @@ class NvidiaSettingsBoundDevice:
 
 def acquire_settings_physical_roster(
     session: NvidiaSettingsSession,
+    *,
+    deadline: MonotonicDeadline | None = None,
 ) -> tuple[NvidiaSettingsObservedDevice, ...]:
-    output = query_settings_output(session, "gpus")
+    output = query_settings_output(session, "gpus", deadline=deadline)
     counts = re.findall(r"(?m)^\s*(\d+) GPUs? on [^\n]+$", output)
     rows = re.findall(r"(?m)^\s*\[(\d+)\].*\[gpu:(\d+)\][^\n]*$", output)
     if len(counts) != 1 or int(counts[0]) != len(rows) or output.count("[gpu:") != len(rows):
@@ -68,15 +78,15 @@ def acquire_settings_physical_roster(
         if len(uuid_names) > 1:
             raise ValidationError("NVIDIA settings native UUID names are ambiguous.")
         uuid = uuid_names[0] if uuid_names else None
+        location = query_settings_output(
+            session,
+            *(f"[gpu:{native_id}]/{attribute}" for attribute, _maximum in PCI_LOCATION_MAXIMUMS),
+            deadline=deadline,
+        )
         components: dict[str, int] = {}
-        for attribute, maximum in (
-            ("PCIDomain", 0xFFFFFFFF),
-            ("PCIBus", 0xFF),
-            ("PCIDevice", 0x1F),
-            ("PCIFunc", 7),
-        ):
+        for attribute, maximum in PCI_LOCATION_MAXIMUMS:
             observed = parse_settings_attribute(
-                query_settings_output(session, f"[gpu:{native_id}]/{attribute}"),
+                location,
                 attribute=attribute,
                 target_type="gpu",
                 target_id=native_id,
@@ -112,11 +122,14 @@ def acquire_settings_physical_roster(
 
 
 def acquire_settings_physical_binding(
-    session: NvidiaSettingsSession, *, target: GPUPhysicalDevice
+    session: NvidiaSettingsSession,
+    *,
+    target: GPUPhysicalDevice,
+    deadline: MonotonicDeadline | None = None,
 ) -> NvidiaSettingsBoundDevice:
     if target.vendor.casefold() != "nvidia":
         raise ValidationError("NVIDIA settings binding requires its actual NVIDIA target.")
-    roster = acquire_settings_physical_roster(session)
+    roster = acquire_settings_physical_roster(session, deadline=deadline)
     selected: JSONDict = {
         "device_id": target.device_id,
         "type": target.vendor,

@@ -3,7 +3,6 @@
 
 @layer components {
     .toggle-selection-mode.is-active {
-        order: 9999;
         width: var(--icon-button-size);
         height: var(--icon-button-size);
         min-width: var(--icon-button-size);
@@ -13,6 +12,10 @@
         justify-content: center;
         align-items: center;
         gap: 0;
+    }
+
+    .page-actions:not(.page-actions--dropdown) .toggle-selection-mode.is-active {
+        order: 9999;
     }
 
     .toggle-selection-mode svg {

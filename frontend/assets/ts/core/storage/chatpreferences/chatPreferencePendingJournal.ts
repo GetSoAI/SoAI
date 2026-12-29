@@ -41,6 +41,7 @@ const validParameterValue = (wireKey: string, value: JsonValue, template: JsonVa
     if (parameterKey === 'inputActionMobileAuxiliaryAction') return typeof value === 'string' && isChatMobileAuxiliaryAction(value);
     if (parameterKey === 'stop') return Array.isArray(value) && value.length <= 50 && value.every((entry) => typeof entry === 'string' && isUnicodeScalarText(entry));
     if (parameterKey === 'voiceTtsSpeed') return typeof value === 'number' && Number.isFinite(value);
+    if (parameterKey === 'voiceTtsVoice') return typeof value === 'string' && isUnicodeScalarText(value);
     const meta = getParameterMeta(parameterKey);
     if (meta?.type === 'number') {
         if (typeof value !== 'number' || !Number.isFinite(value) || (meta.min !== undefined && value < meta.min) || (meta.max !== undefined && value > meta.max)) return false;

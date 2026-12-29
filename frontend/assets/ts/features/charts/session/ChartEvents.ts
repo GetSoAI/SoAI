@@ -3,8 +3,7 @@
 
 import { isFunction } from '@core/typeGuards.ts';
 import { CHART_EVENT_NAMES } from '@features/charts/component/chartComponentStatics.ts';
-import type { ChartEventDetail } from '@features/charts/component/effects.ts';
-import type { EventHandler } from '@features/charts/component/chartComponentTypes.ts';
+import type { ChartEventDetail, EventHandler } from '@features/charts/component/chartComponentTypes.ts';
 
 class ChartEvents {
     readonly #element: HTMLElement;

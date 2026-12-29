@@ -1,7 +1,9 @@
 /* SoAI - Bounded WebUI session-rotation recovery policy [frontend/assets/ts/core/auth/rotationRecovery.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { IdentityMutationStatus, IdentityMutationSuccess, SessionRotationRecovery } from '@core/api/contracts/webuiIdentityMutationContracts.ts';
+import { waitForTimerDelay } from '@core/concurrency/timerDelay.ts';
+import { throwIfAborted } from '@core/errors/abort.ts';
+import { identityMutationFailure, type IdentityMutationStatus, type IdentityMutationSuccess, type SessionRotationRecovery } from '@core/api/contracts/webuiIdentityMutationContracts.ts';
 import { APIError, isNetworkError } from '@core/apiError.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { wallClockMs } from '@core/time/clock.ts';
@@ -27,25 +29,6 @@ interface ClosureRotationRecoveryRequest {
 const isAmbiguousMutationFailure = (error: Error): boolean => isNetworkError(error) || (error instanceof APIError && error.code === 'identity_mutation_result_unknown');
 const isProvisionalNotFound = (error: Error): boolean => error instanceof APIError && error.code === 'user_mutation_not_found';
 
-const delay = async (durationMs: number, signal: AbortSignal): Promise<void> => {
-    if (signal.aborted) throw new DOMException('Identity mutation recovery was cancelled.', 'AbortError');
-    await new Promise<void>((resolve, reject) => {
-        const finish = (): void => {
-            signal.removeEventListener('abort', abort);
-            resolve();
-        };
-        const abort = (): void => {
-            globalThis.clearTimeout(timer);
-            signal.removeEventListener('abort', abort);
-            reject(new DOMException('Identity mutation recovery was cancelled.', 'AbortError'));
-        };
-        const timer = globalThis.setTimeout(finish, durationMs);
-        signal.addEventListener('abort', abort, { once: true });
-    });
-};
-
-const failureFromStatus = (status: Extract<IdentityMutationStatus, { status: 'failed' }>): APIError => new APIError(409, 'Identity mutation failed.', status.traceId === null ? { code: status.errorCode } : { code: status.errorCode, traceId: status.traceId });
-
 const successFromStatus = async (request: SelfMutationRecoveryRequest, status: Extract<IdentityMutationStatus, { status: 'committed' }>): Promise<IdentityMutationSuccess> => ({
     operationId: status.operationId,
     user: await request.currentUser(request.signal)
@@ -56,7 +39,7 @@ const classifyRecovery = async (request: SelfMutationRecoveryRequest, recovery: 
     const operation = recovery.operation;
     if (operation === null || operation.status === 'not_found') return null;
     if (operation.operationId !== request.operationId) throw new APIError(409, 'Identity operation binding changed.', { code: 'operation_id_conflict' });
-    if (operation.status === 'failed') throw failureFromStatus(operation);
+    if (operation.status === 'failed') throw identityMutationFailure(operation);
     return { operationId: request.operationId, user: recovery.user };
 };
 
@@ -64,7 +47,7 @@ const probeStatus = async (request: SelfMutationRecoveryRequest, finalizeAbsence
     try {
         const status = await request.status(finalizeAbsence, request.signal);
         if (status.status === 'not_found') return null;
-        if (status.status === 'failed') throw failureFromStatus(status);
+        if (status.status === 'failed') throw identityMutationFailure(status);
         return await successFromStatus(request, status);
     } catch (error) {
         const runtimeError = ensureError(error);
@@ -96,7 +79,8 @@ const runSelfMutationWithRecovery = async (request: SelfMutationRecoveryRequest)
         const remainingMs = request.recoveryDeadlineMs - wallClockMs();
         if (remainingMs <= 0) break;
         const jitter = 0.8 + Math.random() * 0.4;
-        await delay(Math.min(remainingMs, Math.round(backoffMs * jitter)), request.signal);
+        await waitForTimerDelay(globalThis, Math.min(remainingMs, Math.round(backoffMs * jitter)), request.signal);
+        throwIfAborted(request.signal, 'Identity mutation recovery was cancelled.');
         backoffMs = Math.min(2_000, backoffMs * 2);
     }
     const finalProbeController = new AbortController();
@@ -136,7 +120,8 @@ const recoverSessionFromClosure = async (request: ClosureRotationRecoveryRequest
         const remainingMs = request.recoveryDeadlineMs - wallClockMs();
         if (remainingMs <= 0) break;
         const jitter = 0.8 + Math.random() * 0.4;
-        await delay(Math.min(remainingMs, Math.round(backoffMs * jitter)), request.signal);
+        await waitForTimerDelay(globalThis, Math.min(remainingMs, Math.round(backoffMs * jitter)), request.signal);
+        throwIfAborted(request.signal, 'Identity mutation recovery was cancelled.');
         backoffMs = Math.min(2_000, backoffMs * 2);
     }
     const finalController = new AbortController();

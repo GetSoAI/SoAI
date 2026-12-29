@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -10,7 +11,6 @@ from core.errors.exceptions import ValidationError
 from core.types.json_value import filter_json_dict_list, require_json_dict
 from core.validation.coercion import coerce_int_from_numberish
 from core.validation.strict_integer import is_strict_int
-from core.validation.text_numbers import coerce_int_from_text
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
@@ -31,6 +31,7 @@ class IntelFrequencyCapability:
     maximum_mhz: int
     current_maximum_mhz: int
     default_mhz: int
+    allowed_values: tuple[int, ...]
 
 
 def extract_intel_config_device(payload: JSONValue) -> JSONDict:
@@ -69,18 +70,16 @@ def extract_intel_dump_device(payload: JSONValue) -> JSONDict:
 
 def parse_frequency_options(value: JSONValue) -> list[int]:
     if isinstance(value, str):
-        values = [
-            parsed
-            for part in value.split(",")
-            if (parsed := coerce_int_from_text(part.strip())) is not None
-        ]
+        if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:,\s*(?:0|[1-9][0-9]*))*", value.strip()):
+            return []
+        values = [int(part.strip()) for part in value.split(",")]
     elif isinstance(value, list):
-        values = [
-            parsed for item in value if (parsed := coerce_int_from_numberish(item)) is not None
-        ]
+        if any(not is_strict_int(item) or item < 0 for item in value):
+            return []
+        values = [item for item in value if is_strict_int(item)]
     else:
         return []
-    return sorted({value for value in values if value >= 0})
+    return sorted(values) if len(set(values)) == len(values) else []
 
 
 def resolve_intel_frequency_capability(config_device: JSONDict) -> IntelFrequencyCapability | None:
@@ -88,6 +87,7 @@ def resolve_intel_frequency_capability(config_device: JSONDict) -> IntelFrequenc
     resolved_minimum: int | None = None
     resolved_maximum: int | None = None
     resolved_current: int | None = None
+    resolved_options: tuple[int, ...] | None = None
     for tile in tile_entries:
         options = parse_frequency_options(tile.get("gpu_frequency_valid_options"))
         if len(options) < 2:
@@ -98,7 +98,7 @@ def resolve_intel_frequency_capability(config_device: JSONDict) -> IntelFrequenc
         current_maximum = coerce_int_from_numberish(tile.get("max_frequency"))
         if current_minimum is None or current_maximum is None:
             return None
-        if current_minimum < option_minimum or current_maximum > option_maximum:
+        if current_minimum not in options or current_maximum not in options:
             return None
         if current_minimum < 0 or current_maximum < 0 or current_minimum >= current_maximum:
             return None
@@ -108,18 +108,26 @@ def resolve_intel_frequency_capability(config_device: JSONDict) -> IntelFrequenc
             resolved_minimum = option_minimum
             resolved_maximum = option_maximum
             resolved_current = current_maximum
+            resolved_options = tuple(options)
             continue
         if (
             resolved_minimum != option_minimum
             or resolved_maximum != option_maximum
             or resolved_current != current_maximum
+            or resolved_options != tuple(options)
         ):
             return None
-    if resolved_minimum is None or resolved_maximum is None or resolved_current is None:
+    if (
+        resolved_minimum is None
+        or resolved_maximum is None
+        or resolved_current is None
+        or resolved_options is None
+    ):
         return None
     return IntelFrequencyCapability(
         minimum_mhz=resolved_minimum,
         maximum_mhz=resolved_maximum,
         current_maximum_mhz=resolved_current,
         default_mhz=resolved_maximum,
+        allowed_values=resolved_options,
     )

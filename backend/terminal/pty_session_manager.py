@@ -7,11 +7,11 @@ import asyncio
 import sys
 from typing import TYPE_CHECKING
 
+from core.concurrency.cancellation_cleanup import cancellation_cleanup
 from core.concurrency.task_finalization import cancel_and_await_task
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import StateError, ValidationError
-from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.runtime.soai_identifiers import build_soai_id, safe_or_hashed_segment
 from core.tasks.asyncio_task_spawner import spawn_tracked_task
@@ -40,10 +40,6 @@ OPERATION_TERMINAL_PTY_SESSION_MANAGER_CREATE_SESSION = (
     "terminal.pty_session_manager.create_session"
 )
 OPERATION_TERMINAL_PTY_SESSION_MANAGER_SHUTDOWN = "terminal.pty_session_manager.shutdown"
-PTY_SESSION_OPERATION_EXCEPTIONS: tuple[type[Exception], ...] = (
-    *RECOVERABLE_EXCEPTIONS,
-    OSError,
-)
 
 
 class PTYSessionManager:
@@ -148,20 +144,6 @@ class PTYSessionManager:
         except asyncio.CancelledError:
             await self._rollback_failed_session_creation(session)
             raise
-        except PTY_SESSION_OPERATION_EXCEPTIONS as exception:
-            coerced = coerce_to_soai_error(
-                exception,
-                operation="terminal.pty_session_manager.create_session",
-            )
-            log_exception(
-                self._logger,
-                coerced,
-                message="Failed to create PTY session",
-                operation=OPERATION_TERMINAL_PTY_SESSION_MANAGER_CREATE_SESSION,
-                details={"session_id": session_id},
-            )
-            await self._rollback_failed_session_creation(session)
-            raise coerced from exception
         except Exception as exception:
             coerced = coerce_to_soai_error(
                 exception,
@@ -184,13 +166,16 @@ class PTYSessionManager:
             session.cols,
             session.rows,
         )
-        return {
+        metadata: JSONDict = {
             "session_id": session_id,
             "shell": session.shell_path,
             "cols": session.cols,
             "rows": session.rows,
             "pid": session.pid,
         }
+        if sys.platform == "win32":
+            metadata["windows_build"] = sys.getwindowsversion().build
+        return metadata
 
     async def _rollback_failed_session_creation(self, session: PTYSession) -> None:
         await self.close_session(session.session_id)
@@ -205,6 +190,9 @@ class PTYSessionManager:
         log_terminal_trace(self._logger, f"PTY session {session_id} resized to {cols}x{rows}")
 
     async def close_session(self, session_id: str) -> None:
+        await self._close_session(session_id, reader_exited=False)
+
+    async def _close_session(self, session_id: str, *, reader_exited: bool) -> None:
         session = self._registry.get(session_id)
         if not session:
             return
@@ -212,13 +200,24 @@ class PTYSessionManager:
             if self._registry.get(session_id) is not session:
                 return
             session.closed = True
+            await cancellation_cleanup(
+                self._release_locked_session(session, reader_exited=reader_exited),
+                propagate_cancellation=True,
+                retain_resources_until_complete=True,
+            )
+            if reader_exited:
+                log_terminal_trace(self._logger, f"Exited PTY session cleaned up: {session_id}")
+            else:
+                self._logger.info("PTY session closed: %s", session_id)
+
+    async def _release_locked_session(self, session: PTYSession, *, reader_exited: bool) -> None:
+        if not reader_exited:
             await cancel_and_await_task(session.read_task)
-            session.read_task = None
-            await cancel_and_await_task(session.busy_poll_task)
-            session.busy_poll_task = None
-            await self._io_handler.close_resources(session)
-            await self._registry.unregister(session_id)
-            self._logger.info("PTY session closed: %s", session_id)
+        session.read_task = None
+        await cancel_and_await_task(session.busy_poll_task)
+        session.busy_poll_task = None
+        await self._io_handler.close_resources(session)
+        await self._registry.unregister(session.session_id)
 
     async def close_sessions_for_user(self, user_id: int) -> int:
         session_ids = self._registry.get_ids_for_user(user_id)
@@ -255,15 +254,4 @@ class PTYSessionManager:
 
     async def _handle_session_exit(self, session_id: str, exit_code: int) -> None:
         _ = exit_code
-        session = self._registry.get(session_id)
-        if not session:
-            return
-        async with session.cleanup_lock:
-            if self._registry.get(session_id) is not session:
-                return
-            session.closed = True
-            await cancel_and_await_task(session.busy_poll_task)
-            session.busy_poll_task = None
-            await self._io_handler.close_resources(session)
-            await self._registry.unregister(session_id)
-            log_terminal_trace(self._logger, f"Exited PTY session cleaned up: {session_id}")
+        await self._close_session(session_id, reader_exited=True)

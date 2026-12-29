@@ -26,7 +26,6 @@ if TYPE_CHECKING:
         DatabaseAutomationsProtocol,
     )
     from core.calendar.protocols import DatabaseCalendarProtocol
-    from core.chat_presets.protocols import ChatPresetRepositoryProtocol
     from core.conversations.protocols_database_agents import (
         DatabaseAgentEventSequencesProtocol,
         DatabaseAgentPlanProtocol,
@@ -91,11 +90,21 @@ if TYPE_CHECKING:
         DatabaseOpenAIConversationsProtocol,
     )
     from core.openai.protocols_database_responses import DatabaseOpenAIResponsesProtocol
+    from core.people_chat.protocols import DatabasePeopleChatProtocol
     from core.plugins.protocols_database import DatabasePluginsProtocol
+    from core.presets.protocols import PresetRepositoryProtocol
     from core.prompts.protocols_database import DatabasePromptsProtocol
     from core.rag.protocols import DatabaseKnowledgePromptStateProtocol
     from core.read_video.protocols_database import DatabaseReadVideoJobsProtocol
     from core.skills.protocols import SkillRepositoryProtocol
+    from core.studio.protocols_execution import ImageExecutionPersistenceProtocol
+    from core.studio.protocols_storage import (
+        DatabaseStudioDeletionsProtocol,
+        StudioAdmissionPersistenceProtocol,
+        StudioCatalogPersistenceProtocol,
+        StudioImageArtifactPersistenceProtocol,
+        StudioWorkflowPersistenceProtocol,
+    )
     from core.system.protocols import PowerOperationRepositoryProtocol
     from core.tasks.protocols_query import DatabaseTaskQueriesProtocol
     from core.tool_calls.protocols import DatabaseToolCallsProtocol
@@ -130,7 +139,8 @@ class DatabaseServices:
     automation_occurrence_deletions: DatabaseAutomationOccurrenceDeletionsProtocol
     chat_identity_defaults: DatabaseChatIdentityDefaultsProtocol
     chat_model_defaults: DatabaseChatModelDefaultsProtocol
-    chat_presets: ChatPresetRepositoryProtocol
+    chat_presets: PresetRepositoryProtocol
+    studio_presets: PresetRepositoryProtocol
     skills: SkillRepositoryProtocol
     external_accounts: DatabaseExternalAccountsProtocol
     mail: DatabaseMailProtocol
@@ -148,6 +158,7 @@ class DatabaseServices:
     regenerations: DatabaseConversationRegenerationsProtocol
     stream_cancellations: DatabaseConversationStreamCancellationsProtocol
     chat_prompt_history: DatabaseChatPromptHistoryProtocol
+    people_chat: DatabasePeopleChatProtocol
     conversation_drafts: DatabaseConversationDraftsProtocol
     password_vault: DatabasePasswordVaultProtocol
     agent_turns: DatabaseAgentTurnsProtocol
@@ -165,6 +176,12 @@ class DatabaseServices:
     memory: DatabaseMemory
     task_queries: DatabaseTaskQueriesProtocol
     tasks: DatabaseTasksProtocol
+    studio_catalog: StudioCatalogPersistenceProtocol
+    studio_artifact_records: StudioImageArtifactPersistenceProtocol
+    studio_workflow: StudioWorkflowPersistenceProtocol
+    studio_deletions: DatabaseStudioDeletionsProtocol
+    studio_admissions: StudioAdmissionPersistenceProtocol
+    image_execution: ImageExecutionPersistenceProtocol
     operation_status: DatabaseOperationStatusProtocol
     power_operations: PowerOperationRepositoryProtocol
 
@@ -193,6 +210,7 @@ class DatabaseServices:
             chat_identity_defaults=self.chat_identity_defaults,
             chat_model_defaults=self.chat_model_defaults,
             chat_presets=self.chat_presets,
+            studio_presets=self.studio_presets,
             skills=self.skills,
             external_accounts=self.external_accounts,
             mail=self.mail,
@@ -210,6 +228,7 @@ class DatabaseServices:
             regenerations=self.regenerations,
             stream_cancellations=self.stream_cancellations,
             chat_prompt_history=self.chat_prompt_history,
+            people_chat=self.people_chat,
             conversation_drafts=self.conversation_drafts,
             password_vault=self.password_vault,
             agent_turns=self.agent_turns,
@@ -227,6 +246,12 @@ class DatabaseServices:
             memory=self.memory,
             task_queries=self.task_queries,
             tasks=self.tasks,
+            studio_catalog=self.studio_catalog,
+            studio_artifact_records=self.studio_artifact_records,
+            studio_workflow=self.studio_workflow,
+            studio_deletions=self.studio_deletions,
+            studio_admissions=self.studio_admissions,
+            image_execution=self.image_execution,
             operation_status=self.operation_status,
             power_operations=self.power_operations,
         )

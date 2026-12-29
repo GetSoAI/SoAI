@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 
+from core.concurrency.bounded_blocking import BoundedBlockingPool
 from core.events.types_files import FileContentQuery
 from core.files.protocols import DatabaseFilesProtocol
 from core.tasks.protocols import TaskCancellationBinderProtocol, TaskRegistryProtocol
@@ -22,6 +23,8 @@ async def handle_file_content(
     cancellation_binder: TaskCancellationBinderProtocol,
     task_registry: TaskRegistryProtocol,
     shutdown_event: asyncio.Event,
+    protected_paths: tuple[str, ...] = (),
+    pool: BoundedBlockingPool | None = None,
 ) -> None:
     async def _action() -> None:
         await stream_file_content(
@@ -31,6 +34,8 @@ async def handle_file_content(
             cancellation_binder=cancellation_binder,
             task_registry=task_registry,
             shutdown_event=shutdown_event,
+            protected_paths=protected_paths,
+            pool=pool,
         )
 
     await execute_or_error(

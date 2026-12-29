@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import httpx2
@@ -14,25 +15,27 @@ from core.errors.exception_logging import log_exception, log_handled_exception
 from core.errors.exceptions import SoAIError
 from core.errors.external_service_exception import ExternalServiceError
 from core.errors.http_recoverable import HTTP_RECOVERABLE_EXCEPTIONS
-from core.errors.public_projection import project_public_error
+from core.errors.public_projection import apply_public_error_payload, project_public_error
 from core.logging.trace import get_logger
 from core.openai.openai_sse_error_escalation import OpenAIStreamError
 from core.openai.provider_error_explanations import UpstreamFailureType
 from core.openai.provider_transport import build_openai_upstream_error_details
 from core.openai.request_features import request_includes_tool_calling
+from core.openai.text_generation_endpoint import PROVIDER_GENERATION_ACCEPTED_DETAIL
 from core.runtime.request_sources import REQUEST_SOURCE_MODEL_TEST
 from core.state.state_names import (
     ORCH_STATE_ERROR,
     PLUGIN_STATE_DELETING,
     PLUGIN_STATE_REMOVING_BACKEND,
 )
-from core.tasks.execution_budget import ExecutionBudgetSource
+from core.tasks.type_catalog import TASK_TYPE_TEXT_TRANSLATION
 from core.timing.constants import RESPONSIVE_TIMEOUT_SEC
 from orchestrator.execution.execution_http_response_readback import (
     drain_httpx_error_response_body,
 )
 from orchestrator.execution.execution_phase_timeouts import ExecutionPhaseTimeoutError
 from orchestrator.execution.failure_classification import classify_execution_failure
+from orchestrator.execution.invocation_outcome import DeferredExecutionFailure
 from orchestrator.execution.streaming import StreamingIdleTimeoutError, StreamingSourceTimeoutError
 from orchestrator.execution.transport_failure_diagnostics import (
     sanitize_health_ping_detail,
@@ -77,7 +80,7 @@ async def handle_execution_failure(
     provider_id: str | None,
     exception: Exception,
     request_timeout: float,
-) -> bool:
+) -> bool | DeferredExecutionFailure:
     logger = get_logger(LOGGER_NAME)
     current_task = await queue.task_registry.get(task.task_id)
     timeout_outcome_pending = current_task is not None and current_task.execution_timeout_pending
@@ -90,16 +93,20 @@ async def handle_execution_failure(
     if timeout_outcome_pending and current_task is not None:
         task = current_task
     context = queue.require_orchestration_context(task)
+    provider_generation_accepted = (
+        isinstance(exception, SoAIError)
+        and (exception.details or {}).get(PROVIDER_GENERATION_ACCEPTED_DETAIL) is True
+    )
     is_model_test_request = context.request_source == REQUEST_SOURCE_MODEL_TEST
     event = context.event
     root_exception = _unwrap_generic_soai_error(exception)
-    caller_phase_timeout = (
+    request_phase_timeout = (
         isinstance(root_exception, ExecutionPhaseTimeoutError)
-        and root_exception.attribution.source is ExecutionBudgetSource.CALLER_REQUEST
+        and not root_exception.attribution.is_plugin_owned
     )
     if (
         provider_id is not None
-        and not caller_phase_timeout
+        and not request_phase_timeout
         and isinstance(
             root_exception,
             TimeoutError
@@ -132,12 +139,15 @@ async def handle_execution_failure(
             operation="orchestrator.provider_execution",
             trace_id=event.context.trace_id if event is not None else None,
         )
+        if isinstance(root_exception, StreamingIdleTimeoutError | StreamingSourceTimeoutError):
+            apply_public_error_payload(exception, project_public_error(root_exception))
     if isinstance(exception, httpx2.HTTPStatusError):
         await drain_httpx_error_response_body(exception, logger=logger)
     if (
         isinstance(exception, httpx2.HTTPStatusError)
         and exception.response is not None
         and (exception.response.status_code == 404)
+        and task.task_type != TASK_TYPE_TEXT_TRANSLATION
     ):
         requested_model = event.payload.get("model") if event else None
         user_message = f"Model '{requested_model}' is not available on plugin '{plugin_name}'."
@@ -153,7 +163,9 @@ async def handle_execution_failure(
     details = classify_execution_failure(task.task_id, exception, request_timeout)
     user_message = details.user_message
     error_type = details.error_type
-    allow_failover = details.allow_failover
+    allow_failover = (
+        details.allow_failover and not timeout_outcome_pending and not provider_generation_accepted
+    )
     if isinstance(exception, httpx2.HTTPStatusError) and exception.response is not None:
         status_code = exception.response.status_code
         payload = event.payload if event else {}
@@ -246,22 +258,39 @@ async def handle_execution_failure(
         await _record_plugin_health_failure(
             lifecycle, state_aggregator, plugin_name, details.state_reason
         )
+    public_error = (
+        replace(
+            details.public_error,
+            trace_id=details.public_error.trace_id
+            or (event.context.trace_id if event is not None else None),
+        )
+        if details.public_error is not None
+        else (
+            project_public_error(root_exception)
+            if isinstance(root_exception, SoAIError) and root_exception.public_message is not None
+            else None
+        )
+    )
+    if task.task_type == TASK_TYPE_TEXT_TRANSLATION or (
+        allow_failover
+        and task.orchestration_context is not None
+        and task.orchestration_context.virtual_model_name
+    ):
+        return DeferredExecutionFailure(
+            task=task,
+            reason=user_message,
+            allow_failover=allow_failover and task.task_type != TASK_TYPE_TEXT_TRANSLATION,
+            error_type=error_type,
+            reason_is_public=True,
+            public_error=public_error,
+        )
     await outcomes.fail_task(
         task,
         user_message,
         allow_failover=allow_failover,
         error_type=error_type,
         reason_is_public=True,
-        public_error=(
-            details.public_error
-            if details.public_error is not None
-            else (
-                project_public_error(root_exception)
-                if isinstance(root_exception, SoAIError)
-                and root_exception.public_message is not None
-                else None
-            )
-        ),
+        public_error=public_error,
     )
     if report_health_failure and timeout_outcome_pending:
         await _record_plugin_health_failure(

@@ -5,6 +5,7 @@ import { terminateHandledPromise } from '@core/primitives/terminateHandledPromis
 import { dispatchCustomEvent } from '@core/environment/public.ts';
 import { EVENT_REQUEST } from '@core/languageservice/constants.ts';
 import { toJsonCompatibleValue } from '@core/primitives/clone.ts';
+import { isSearchableQuery } from '@core/search/searchQuery.ts';
 import { isSafeRedirectPath } from '@core/storage/redirects.ts';
 import { CHAT_PREFERENCE_LIMIT, CHANGED_EVENTS } from '@core/storage/service/constants.ts';
 import { syncLocalizationPreferences } from '@core/storage/service/localizationpreferences/actions.ts';
@@ -20,8 +21,6 @@ const dispatch = (name: string, detail?: JsonObject): void => {
     dispatchCustomEvent(name, detail ?? null);
 };
 
-const trimQuery = (query: string): string => (query || '').trim();
-
 const createStorageStateActions = (
     core: StorageRuntime
 ): {
@@ -30,7 +29,6 @@ const createStorageStateActions = (
     addRecentSearch: (query: string) => string[];
     clearRecentSearches: () => void;
     setHardwarePreferences: (patch: JsonValue) => void;
-    saveGPUSettings: (id: string, settings: JsonValue) => void;
     setSession: (patch: Partial<SessionData>) => void;
     clearSession: () => void;
     setRedirectAfterLogin: (path: string | null) => void;
@@ -72,7 +70,7 @@ const createStorageStateActions = (
     };
 
     const addRecentSearch = (query: string): string[] => {
-        if (!trimQuery(query)) {
+        if (!isSearchableQuery(query)) {
             return state.cache.search.recent.slice();
         }
         const list = state.cache.search.recent.filter((entry) => entry !== query);
@@ -89,14 +87,6 @@ const createStorageStateActions = (
 
     const setHardwarePreferences = (patch: JsonValue): void => {
         applyHardwarePreferencesPatch(state, patch);
-        terminateHandledPromise(core.queuePersist('hardware'));
-    };
-
-    const saveGPUSettings = (id: string, settings: JsonValue): void => {
-        if (!id) {
-            throw new Error('GPU id is required');
-        }
-        state.cache.hardware.gpuSettings[id] = toJsonCompatibleValue(settings);
         terminateHandledPromise(core.queuePersist('hardware'));
     };
 
@@ -288,7 +278,6 @@ const createStorageStateActions = (
         addRecentSearch,
         clearRecentSearches,
         setHardwarePreferences,
-        saveGPUSettings,
         setSession,
         clearSession,
         setRedirectAfterLogin,

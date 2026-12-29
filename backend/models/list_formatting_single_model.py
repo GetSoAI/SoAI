@@ -8,13 +8,18 @@ from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
 from core.logging.trace import get_logger
+from core.media.built_in_media_catalog import is_built_in_media_model
+from core.models.capability_inspection import project_model_capability_inspection
+from core.models.external_provider_public_projection import (
+    project_external_provider_status_error,
+)
+from core.models.model_info_fields import is_model_orphaned
 from core.models.provider_backing import get_model_provider_id, is_provider_backed_model
 from core.models.source_identifier import require_source_model_id, write_source_model_id
 from core.openai.capability_evidence import (
     OPENAI_CAPABILITY_EVIDENCE_KEY,
     normalize_openai_capability_evidence,
 )
-from core.openai.effective_profile import compute_effective_openai_model_profile
 from core.state.plugin_health_resolution import plugin_state_is_available
 from core.state.provider_backed_availability import (
     PROVIDER_BACKED_IGNORED_PLUGIN_STATES,
@@ -25,7 +30,6 @@ from core.state.state_names import (
     ORCH_STATE_STARTING,
     ORCH_STATE_STOPPED,
     ORCH_STATE_STOPPING,
-    PLUGIN_STATE_ABSENT,
     PLUGIN_STATE_NOT_DETECTED,
     PLUGIN_STATE_PERSISTENT_READY,
 )
@@ -41,6 +45,7 @@ from core.validation.strings import coerce_optional_trimmed_str
 from models.capabilities.openai_profile_resolution import compose_model_openai_base_profile
 from models.list_formatting_status import get_model_status_message
 from models.manager.capabilities import derive_model_category_type, derive_model_type
+from models.resolved_record import enrich_resolved_model_record
 
 if TYPE_CHECKING:
     from core.state.protocols import ImmutablePluginStates
@@ -49,7 +54,6 @@ if TYPE_CHECKING:
 __all__ = (
     "format_single_model_for_list",
     "get_model_display_name",
-    "is_model_orphaned",
 )
 
 LOGGER_NAME = "SoAI.models.list_formatting_single_model"
@@ -83,16 +87,6 @@ def get_model_display_name(
             return f"{provider_name}/{source_model_id}", False
     plugin_name = coerce_optional_trimmed_str(model_data.get("plugin")) or "unknown"
     return f"{plugin_display_name_map.get(plugin_name, plugin_name)}/{source_model_id}", False
-
-
-def is_model_orphaned(model_data: JSONDict) -> bool:
-    plugin_name = coerce_optional_trimmed_str(model_data.get("plugin"))
-    plugin_catalog_state = coerce_optional_trimmed_str(
-        model_data.get("plugin_catalog_state"),
-    )
-    return (
-        not plugin_name or not plugin_catalog_state or plugin_catalog_state == PLUGIN_STATE_ABSENT
-    )
 
 
 def _resolve_model_runtime_status(
@@ -171,6 +165,10 @@ def format_single_model_for_list(
                     if provider_entry.get(last_key) is not None
                 },
             )
+            if error_payload := project_external_provider_status_error(
+                coerce_optional_trimmed_str(provider_entry.get("last_status"))
+            ):
+                provider_info["last_error_payload"] = error_payload
     plugin_status_value = plugin_state.get("status", PLUGIN_STATE_NOT_DETECTED)
     plugin_status = (
         plugin_status_value if isinstance(plugin_status_value, str) else PLUGIN_STATE_NOT_DETECTED
@@ -235,6 +233,12 @@ def format_single_model_for_list(
         "tags": model_data.get("tags", []),
         "provider": provider_info,
     }
+    if isinstance(conflict := model_data.get("conflicting_model_id"), str):
+        response["conflicting_model_id"] = conflict
+    if universal_id is not None and is_built_in_media_model(universal_id):
+        response["is_built_in"] = True
+    if artifact_id := coerce_optional_trimmed_str(model_data.get("discovery_artifact_id")):
+        response["discovery_artifact_id"] = artifact_id
     if provider_id:
         response["provider_id"] = provider_id
     for source_key, response_key in (
@@ -256,23 +260,22 @@ def format_single_model_for_list(
     )
     if capability_evidence is not None:
         response[OPENAI_CAPABILITY_EVIDENCE_KEY] = capability_evidence
+    inspection = project_model_capability_inspection(model_data.get("capability_inspection"))
+    if inspection is not None:
+        response["capability_inspection"] = inspection
     if plugin_info is not None:
         response["openai_base_profile"] = compose_model_openai_base_profile(
             plugin_profile=plugin_info,
             model_data=model_data,
             include_enabled_overrides=False,
         )
-        base_profile = compose_model_openai_base_profile(
-            plugin_profile=plugin_info,
-            model_data=model_data,
-        )
-        effective_modalities, effective_caps = compute_effective_openai_model_profile(
-            base_modalities=base_profile.get("modalities"),
-            base_openai_capabilities=base_profile.get("openai_capabilities"),
-            overrides=overrides or {},
-        )
-        response["modalities"] = effective_modalities
-        response["openai_capabilities"] = effective_caps
+        resolved = enrich_resolved_model_record(model_data, plugin_info)
+        response["modalities"] = resolved["modalities"]
+        response["openai_capabilities"] = resolved["openai_capabilities"]
+        if "image_descriptor" in resolved:
+            response["image_descriptor"] = resolved["image_descriptor"]
+        if "image_descriptor_error" in resolved:
+            response["image_descriptor_error"] = resolved["image_descriptor_error"]
     if model_type:
         response["model_type"] = model_type
     return response

@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Literal
 from core.conversations.assistant_turn_variant_identity import (
     AssistantTurnVariantIdentity,
 )
+from core.openai.token_rate_calculation import TokenDeliveryWindow
+from core.runtime.soai_identifiers import create_request_id
 from core.types.json import JSONDict
 
 if TYPE_CHECKING:
@@ -18,6 +20,9 @@ if TYPE_CHECKING:
         ConversationInputFinalization,
     )
     from core.openai.token_estimation_profile import TokenEstimationProfile
+    from core.preview_contract.preview_contract import (
+        PreviewContractOutputValidationResult,
+    )
 
 __all__ = (
     "AssistantTimelineRuntime",
@@ -131,6 +136,9 @@ class AssistantTimelineRuntime:
     )
     next_sequence: int = 0
     assistant_revision: int = 0
+    validate_non_agent_visible_output: (
+        Callable[[str], Awaitable[PreviewContractOutputValidationResult]] | None
+    ) = None
     assistant_visible_chunks: list[str] = field(default_factory=list[str])
     assistant_visible_chars: int = 0
     assistant_persisted_chars: int = 0
@@ -162,6 +170,8 @@ class AssistantTimelineRuntime:
         default_factory=dict[str, list[str]],
     )
     tool_output_by_call_id: dict[str, str] = field(default_factory=dict[str, str])
+    pending_shell_output_ranges: dict[str, JSONDict] = field(default_factory=dict[str, JSONDict])
+    tool_output_flush_task: asyncio.Task[None] | None = None
     tool_output_delta_last_flush_monotonic_ms_by_call_id: dict[str, int] = field(
         default_factory=dict[str, int],
     )
@@ -205,8 +215,13 @@ class AssistantTimelineRuntime:
     usage_preview_estimated_completion_tokens: int = 0
     usage_preview_last_token_at_ms: int | None = None
     usage_preview_completion_rate_tokens_per_second: float = 0.0
+    token_delivery_window: TokenDeliveryWindow = field(default_factory=TokenDeliveryWindow)
+    token_rate_measurement_id: str = field(default_factory=lambda: create_request_id(prefix="rate"))
+    token_rate_revision: int = 0
+    token_rate_last_publish_ms: int = -1
     canonical_usage: JSONDict | None = None
     aggregate_usage: JSONDict | None = None
+    aggregate_usage_incomplete: bool = False
     post_terminal_tool_call_ids: set[str] = field(default_factory=set[str])
     latest_user_message_excerpt: str = ""
     status_preview_last_text: str | None = None
@@ -233,6 +248,13 @@ class AssistantTimelineRuntime:
             self.assistant_delta_last_emit_ms = self.started_at_monotonic_ms
         if self.assistant_event_last_flush_monotonic_ms <= 0:
             self.assistant_event_last_flush_monotonic_ms = self.started_at_monotonic_ms
+
+    def bind_agent_turn(
+        self, *, turn_id: str, execution_token: str | None, cancellation_id: str
+    ) -> None:
+        self.agent_turn_id = turn_id
+        self.agent_turn_execution_token = execution_token
+        self.agent_turn_cancellation_id = cancellation_id
 
     def clear_quota_reservation(self) -> None:
         self.quota_key_id = None

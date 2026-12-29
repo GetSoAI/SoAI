@@ -1,17 +1,21 @@
 /* SoAI - Chat feature message service [frontend/assets/ts/features/chat/message/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { StreamingMarkdownPresentationOptions } from '@core/richtextrenderer/streamingMarkdownPresentation.ts';
 import type { SyntaxHighlighter } from '@core/syntaxhighlighter/public.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import type { IconOptions } from '@core/ui/icons/iconservice/public.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
+import type { ConversationInputFailure } from '@core/api/contracts/chatQueueDraftContracts.ts';
 import { i18n } from '@core/i18n/index.ts';
 import type { ChatMessage, ConversationContract } from '@features/chat/ChatTypes.ts';
+import { resolveAssistantModelId } from '@features/chat/message/senderLabel.ts';
 import { resolveMessageContainer } from '@features/chat/message/messageEditing.ts';
-import type { ChatMessageRenderModel } from '@features/chat/message/messageRenderModel.ts';
+import type { ChatMessageRenderModel, PeopleMessageRenderModel } from '@features/chat/message/messageRenderModel.ts';
 import { createChatMessageActions } from '@features/chat/message/actionControllerFactory.ts';
 import type { ChatMessageActions } from '@features/chat/message/actions.ts';
 import type { ChatMessageActionData } from '@features/chat/message/actionDeps.ts';
+import type { MessageDeletionState } from '@features/chat/message/messageDeleteUndoPendingRegistry.ts';
 import { ChatMessageDeleteUndoController } from '@features/chat/message/messageDeleteUndoController.ts';
 import { ChatMessageModalCoordinator } from '@features/chat/message/modalCoordinator.ts';
 import type { ResolvedMessageReference } from '@features/chat/message/messageReferenceResolution.ts';
@@ -20,7 +24,6 @@ import type { ChatMessageManagerDependencies, ChatPostRenderCommit, ChatPostRend
 import type { MessageSegment } from '@features/chat/message/messageSegments.ts';
 import { ChatMessageView } from '@features/chat/message/view.ts';
 import { ChatMessageWorkerRenderingRuntime } from '@features/chat/message/messageWorkerRenderingRuntime.ts';
-import { normalizeMessageDomId } from '@features/chat/message/messageDomIds.ts';
 import { resolveInlineToolIconHtml } from '@features/chat/message/toolActivityIconHtml.ts';
 import { resolveRunningActivityRefreshDelayMs } from '@features/chat/message/activityRefreshDelay.ts';
 import type { RunningActivitySummary } from '@features/chat/toolactivity/runningActivitySummary.ts';
@@ -30,7 +33,7 @@ import { LiveMessageRenderPresentationResolver, resolveActiveStreamMessageRender
 import { normalizeConversationId } from '@features/chat/validation/ids.ts';
 import type { MessageSearchTextProjection } from '@features/chat/message/searchTextProjection.ts';
 
-class ChatMessageManager {
+export class ChatMessageManager {
     readonly #dependencies: ChatMessageManagerDependencies;
     readonly #modalCoordinator: ChatMessageModalCoordinator;
     readonly #state: ChatMessageState;
@@ -44,6 +47,7 @@ class ChatMessageManager {
         this.#dependencies = chatPage;
         this.#state = new ChatMessageState();
         this.#deleteUndoController = new ChatMessageDeleteUndoController({
+            getPeopleThreadId: () => this.#dependencies.session.getPeopleThreadId?.() ?? null,
             getCurrentConversation: () => this.#dependencies.session.getCurrentConversation(),
             resolveConversationById: (conversationId) => this.#dependencies.session.resolveConversationById(conversationId),
             runWithBoundary: (name, functionValue) => this.#dependencies.interaction.runWithBoundary(name, functionValue),
@@ -64,7 +68,7 @@ class ChatMessageManager {
             getActiveComparisonRun: (conversationId) => this.#dependencies.session.getActiveComparisonRun(conversationId),
             getActiveStreamIdentity: (conversationId) => this.#dependencies.session.getActiveStreamIdentity(conversationId),
             resolveTerminalRenderState: (conversationId, message) => this.#dependencies.session.resolveTerminalRenderState(conversationId, message),
-            isMessagePendingDeletion: (conversation, messageDomId) => this.#deleteUndoController.isPendingForConversation(conversation, messageDomId)
+            resolveMessageDeletionState: (conversation, messageDomId) => this.#deleteUndoController.resolveDeletionState(conversation, messageDomId)
         });
         this.#modalCoordinator = new ChatMessageModalCoordinator({
             owner: chatPage.owner,
@@ -89,6 +93,7 @@ class ChatMessageManager {
                 isCodeRecognitionEnabled: () => this.#dependencies.presentation.isCodeRecognitionEnabled(),
                 isInlineMultimediaPreviewsEnabled: () => this.#dependencies.presentation.isInlineMultimediaPreviewsEnabled(),
                 isShowActivitiesEnabled: () => this.#dependencies.presentation.isShowActivitiesEnabled(),
+                isActivityGroupingEnabled: () => this.#dependencies.presentation.isActivityGroupingEnabled(),
                 getActivityDurationDisplayMode: () => this.#dependencies.presentation.getActivityDurationDisplayMode()
             },
             getIcon: (name: IconName, options?: IconOptions): TrustedHtml => this.#dependencies.presentation.getCachedIcon(name, options),
@@ -131,6 +136,7 @@ class ChatMessageManager {
             modalCoordinator: this.#modalCoordinator,
             host: {
                 assistantRenderPort: this,
+                cancelInlineActivityDetailsRender: (request) => this.#workerRenderingRuntime.cancelInlineActivityDetailsRender(request),
                 getIcon: (name, options) => this.#dependencies.presentation.getCachedIcon(name, options),
                 resolveMessageReference: (conversation, messageId) => this.#state.resolveMessageReference(conversation, messageId),
                 resolveMessageContentSegments: (message) => this.#state.resolveMessageContentSegments(message),
@@ -146,6 +152,10 @@ class ChatMessageManager {
 
     refreshRenderWorkerResources(): void {
         this.#workerRenderingRuntime.refreshResources();
+    }
+
+    forgetConversationRendering(conversationId: string): void {
+        this.#workerRenderingRuntime.forgetConversation(conversationId);
     }
 
     invalidatePresentationRendering(): void {
@@ -174,6 +184,10 @@ class ChatMessageManager {
 
     invalidateMessageProjectionCache(message: ChatMessage | null | undefined): void {
         this.#state.invalidateMessageProjectionCache(message);
+    }
+
+    isActivityGroupingEnabled(): boolean {
+        return this.#dependencies.presentation.isActivityGroupingEnabled();
     }
 
     isShowActivitiesEnabled(): boolean {
@@ -222,9 +236,7 @@ class ChatMessageManager {
         return this.#view.renderMessageTextContent(message, this.#renderPresentationResolver.resolveCurrent(message), segments);
     }
 
-    renderAssistantActivityWidgets(segments: readonly MessageSegment[], visibility: 'active' | 'settled'): string {
-        return this.#view.renderAssistantActivityWidgets(segments, visibility);
-    }
+    readonly renderGeneratedImageWidget: ChatMessageView['renderGeneratedImageWidget'] = (segment, image) => this.#view.renderGeneratedImageWidget(segment, image);
 
     renderActiveStreamMessageTextContent(message: ChatMessage): RenderedMessageTextContent {
         return this.#view.renderActiveStreamMessageTextContent(message, resolveActiveStreamMessageRenderPresentation(message));
@@ -235,7 +247,11 @@ class ChatMessageManager {
     }
 
     isMessagePendingDeletion(conversation: ConversationContract | null, messageDomId: string): boolean {
-        return this.#deleteUndoController.isPendingForConversation(conversation, messageDomId);
+        return this.resolveMessageDeletionState(conversation, messageDomId) !== null;
+    }
+
+    resolveMessageDeletionState(conversation: ConversationContract | string | null, messageDomId: string): MessageDeletionState {
+        return this.#deleteUndoController.resolveDeletionState(conversation, messageDomId);
     }
 
     resolveMessageRenderPresentation(conversation: ConversationContract, message: ChatMessage, messageIndex: number): ChatMessageRenderModel['presentation'] {
@@ -250,8 +266,8 @@ class ChatMessageManager {
         return this.#view.renderMarkdownContent(content, options);
     }
 
-    renderStreamingMarkdownContent(content: string): string {
-        return this.#view.renderStreamingMarkdownContent(content);
+    renderStreamingMarkdownContent(content: string, options?: StreamingMarkdownPresentationOptions): string {
+        return this.#view.renderStreamingMarkdownContent(content, options);
     }
 
     getWorkerRenderEpoch(): number {
@@ -266,38 +282,44 @@ class ChatMessageManager {
         this.#workerRenderingRuntime.cancelInlineActivityDetailsRender(inputArguments);
     }
 
-    renderMessage(model: ChatMessageRenderModel): TrustedHtml {
-        return this.#view.renderMessage(model, (modelId) => this.#dependencies.presentation.getModelTypeLabel(modelId));
+    renderInputFailure(failure: ConversationInputFailure): TrustedHtml {
+        return this.#view.renderInputFailure(failure);
+    }
+
+    renderMessage(model: ChatMessageRenderModel | PeopleMessageRenderModel): TrustedHtml {
+        if ('thread' in model || model.presentation.normalizedRole !== 'assistant') return this.#view.renderMessage(model, null);
+        const { session, presentation } = this.#dependencies;
+        const conversation = session.resolveConversationById(model.conversationId);
+        const modelId = resolveAssistantModelId(model.message, conversation, model.conversationId === session.getCurrentConversation()?.id ? session.getCurrentModel() : null);
+        return this.#view.renderMessage(model, modelId ? { modelId, typeLabel: presentation.getModelTypeLabel(modelId) } : null);
     }
 
     async handleMessageAction(messageId: string, action: string | null | undefined, data?: ChatMessageActionData): Promise<void> {
         return this.#actions.handleMessageAction(messageId, action, data);
     }
 
-    handleDeleteUndoHoverChange(messageDomId: string, hovering: boolean): void {
-        const normalizedMessageDomId = normalizeMessageDomId(messageDomId);
-        if (!normalizedMessageDomId) {
-            return;
-        }
-        const conversation = this.#dependencies.session.getCurrentConversation();
-        if (!conversation) {
-            return;
-        }
-        if (!this.#deleteUndoController.isPendingForConversation(conversation, normalizedMessageDomId)) {
-            return;
-        }
-        if (hovering) {
-            this.#deleteUndoController.pauseDeleteCountdown(conversation, normalizedMessageDomId);
-            return;
-        }
-        this.#deleteUndoController.resumeDeleteCountdown(conversation, normalizedMessageDomId);
+    handleDeleteCountdownHold(messageDomId: string, hold: 'pointer' | 'focus', active: boolean): void {
+        const conversation = this.#dependencies.session.getPeopleThreadId?.() ?? this.#dependencies.session.getCurrentConversation();
+        if (conversation !== null) this.#deleteUndoController.setCountdownHold(conversation, messageDomId, hold, active);
     }
 
-    async commitPendingDeletesForConversation(conversation: ConversationContract): Promise<void> {
+    hasPendingDeletes(): boolean {
+        return this.#deleteUndoController.hasPendingDeletes();
+    }
+
+    getDeletionRevision(): number {
+        return this.#deleteUndoController.getDeletionRevision();
+    }
+
+    async waitForPendingDeletes(windowRef: Window, signal: AbortSignal): Promise<boolean> {
+        return await this.#deleteUndoController.waitForPendingDeletes(windowRef, signal);
+    }
+
+    async commitPendingDeletesForConversation(conversation: ConversationContract | string): Promise<void> {
         await this.#deleteUndoController.commitAllPendingDeletes(conversation);
     }
 
-    resumePausedDeletesForConversation(conversation: ConversationContract): void {
+    resumePausedDeletesForConversation(conversation: ConversationContract | string): void {
         this.#deleteUndoController.resumePausedDeletesForConversation(conversation);
     }
 
@@ -325,5 +347,3 @@ class ChatMessageManager {
         return this.#workerRenderingRuntime.createSearchTextProjection(documentRef);
     }
 }
-
-export { ChatMessageManager };

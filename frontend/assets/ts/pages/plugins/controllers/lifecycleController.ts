@@ -1,6 +1,9 @@
 /* SoAI - Plugins page lifecycle controller [frontend/assets/ts/pages/plugins/controllers/lifecycleController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { SequenceToken } from '@core/concurrency/sequenceToken.ts';
+import { hasWebuiAction } from '@core/access/webuiPermissions.ts';
+import { resolvePluginSetupAction, type PluginSetupAction } from '@core/plugins/setupRoutes.ts';
 import type { PageMountScope } from '@core/routing/router/types.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { signalAborted } from '@core/lifecycle/abortSignals.ts';
@@ -54,7 +57,7 @@ interface PluginsLifecycleServicePort {
     getCatalogSubscriptionManager(): CatalogSubscriptionManager;
     getFirstRunModals(): FirstRunModalService;
     openDownloadPluginModal(): void;
-    openSpeechSetupAction(pluginName: string, enable: boolean): Promise<void>;
+    openPluginSetupAction(pluginName: string, action: PluginSetupAction, isCurrent: () => boolean, signal?: AbortSignal): Promise<void>;
     clearInitialQuery(keys: readonly string[]): void;
 }
 
@@ -68,7 +71,9 @@ interface PluginsLifecycleControllerDependencies extends PageDomOwnerHost {
 const buildLifecycleSignalOptions = (signal?: AbortSignal | undefined): { signal?: AbortSignal } => (signal ? { signal } : {});
 
 class PluginsLifecycleController {
-    #initialSpeechPlugin = '';
+    readonly #setupSequence = new SequenceToken();
+    #pendingSetup: Promise<void> | null = null;
+    #initialSetup: { action: PluginSetupAction; plugin: string } | null = null;
     readonly #dependencies: PluginsLifecycleControllerDependencies;
     #initialModal: string | null = null;
 
@@ -103,24 +108,34 @@ class PluginsLifecycleController {
 
     async loadCoreConfig({ force = false }: { force?: boolean } = {}): Promise<void> {
         return this.#dependencies.configuration.runWithBoundary('plugins:loadCoreConfig', async (): Promise<void> => {
+            const sequence = this.#setupSequence.value;
+            const isCurrent = (): boolean => !this.#dependencies.configuration.isDestroyed() && this.#setupSequence.isActive(sequence);
+            const allowed = await hasWebuiAction('CONFIG_PATCH');
+            if (!isCurrent()) return;
+            if (!allowed) {
+                this.#dependencies.configuration.setCoreConfigCache(null);
+                this.#dependencies.configuration.setMaxConcurrentPlugins(null);
+                this.#dependencies.configuration.updateStats();
+                return;
+            }
             if (!force && this.#dependencies.configuration.getCoreConfigCache()) return;
             const currentPromise = this.#dependencies.configuration.getCoreConfigPromise();
             if (currentPromise) return currentPromise;
             const nextPromise = (async (): Promise<void> => {
                 try {
                     const configCandidate = await this.#dependencies.configuration.getApi().configs.get('core');
-                    if (this.#dependencies.configuration.isDestroyed()) {
+                    if (!isCurrent()) {
                         return;
                     }
                     this.#dependencies.configuration.setCoreConfigCache(configCandidate);
                 } catch (error) {
-                    if (this.#dependencies.configuration.isDestroyed()) {
+                    if (!isCurrent()) {
                         return;
                     }
                     this.#dependencies.configuration.setCoreConfigCache(null);
                     throw error;
                 } finally {
-                    if (this.#dependencies.configuration.isDestroyed()) {
+                    if (!isCurrent()) {
                         return;
                     }
                     this.#dependencies.configuration.setMaxConcurrentPlugins(this.#dependencies.configuration.resolveMaxConcurrentPlugins(this.#dependencies.configuration.getCoreConfigCache()));
@@ -131,15 +146,18 @@ class PluginsLifecycleController {
             try {
                 await nextPromise;
             } finally {
-                this.#dependencies.configuration.setCoreConfigPromise(null);
+                if (this.#dependencies.configuration.getCoreConfigPromise() === nextPromise) this.#dependencies.configuration.setCoreConfigPromise(null);
             }
         });
     }
 
     async beforePageInitialize(parameters: JsonValue): Promise<void> {
+        this.#setupSequence.invalidate();
+        this.#pendingSetup = null;
         this.#dependencies.filters.setSearchQuery('');
         this.#initialModal = isObject(parameters) ? toTrimmedString(parameters['modal']) : null;
-        this.#initialSpeechPlugin = isObject(parameters) ? toTrimmedString(parameters['plugin']) : '';
+        const action = resolvePluginSetupAction(this.#initialModal);
+        this.#initialSetup = action === null ? null : { action, plugin: isObject(parameters) ? toTrimmedString(parameters['plugin']) : '' };
     }
 
     async loadInitialData(): Promise<void> {
@@ -154,14 +172,23 @@ class PluginsLifecycleController {
         await this.#syncVisibleState({ shouldRender: true, updateFilters: true, signal: options.signal });
     }
 
-    async startLiveUpdates(): Promise<void> {
-        if (this.#initialModal === 'speech-backend' || this.#initialModal === 'speech-enable') {
-            const enable = this.#initialModal === 'speech-enable';
-            const plugin = this.#initialSpeechPlugin;
+    async startLiveUpdates(options: { signal?: AbortSignal } = {}): Promise<void> {
+        if (this.#pendingSetup) return this.#pendingSetup;
+        const sequence = this.#setupSequence.value;
+        const isCurrent = (): boolean => this.#setupSequence.isActive(sequence) && !signalAborted(options.signal) && this.#dependencies.services.mountScope.admission.canMutate();
+        if (!isCurrent()) return;
+        const setup = this.#initialSetup;
+        if (setup !== null) {
             this.#initialModal = null;
-            this.#initialSpeechPlugin = '';
+            this.#initialSetup = null;
             this.#dependencies.services.clearInitialQuery(PLUGINS_INITIAL_MODAL_QUERY_KEYS);
-            if (plugin) await this.#dependencies.services.openSpeechSetupAction(plugin, enable);
+            const pending = this.#dependencies.services.openPluginSetupAction(setup.plugin, setup.action, isCurrent, options.signal);
+            this.#pendingSetup = pending;
+            try {
+                await pending;
+            } finally {
+                if (this.#pendingSetup === pending) this.#pendingSetup = null;
+            }
             return;
         }
         if (this.#initialModal === 'add-plugin') {

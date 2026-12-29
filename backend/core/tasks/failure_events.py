@@ -24,6 +24,7 @@ from core.logging.trace import get_logger
 from core.runtime.request_context import RequestContext
 from core.tasks.enums import TaskStatus
 from core.tasks.finalization import finalize
+from core.tasks.owned_task_projection import project_owned_task
 from core.tasks.protocols import TaskRegistryLifecycleView
 from core.tasks.task_public_fields import resolve_public_task_terminal_fields
 from core.timing.constants import RESPONSIVE_TIMEOUT_SEC
@@ -65,6 +66,9 @@ def _build_public_error_event(
 
 def _build_persisted_failure_event(task: Task, *, context: RequestContext | None) -> ErrorEvent:
     public_fields = resolve_public_task_terminal_fields(task)
+    owned_projection = project_owned_task(task)
+    if owned_projection is not None:
+        public_fields = owned_projection.terminal_fields
     message = public_fields.error_message or public_fields.status_message or "Task failed."
     return ErrorEvent(
         message=message,
@@ -130,6 +134,7 @@ async def send_error_event_and_finalize(
     context: RequestContext | None = None,
     task_id: str | None = None,
     public_error: ErrorPublicPayload | None = None,
+    expected_task: Task | None = None,
 ) -> ErrorEvent:
     logger = get_logger(LOGGER_NAME)
     if task_id is None and reply_channel is not None and registry is not None:
@@ -164,6 +169,7 @@ async def send_error_event_and_finalize(
             registry,
             task_id,
             TaskStatus.FAILED,
+            expected_task=expected_task,
             error_code=attempted_error_code,
             error_type=attempted_error_type,
             error_message=attempted_error_message,

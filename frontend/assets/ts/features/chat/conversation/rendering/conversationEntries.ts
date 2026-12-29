@@ -12,6 +12,7 @@ import { shouldRenderAssistantPlaceholder } from '@features/chat/conversation/re
 import { buildComparisonTurnDomId, buildComparisonVariantEntries, resolveActiveVariantIndexByTurn, type ComparisonTurnVariantEntry } from '@features/chat/conversation/rendering/conversationComparisonEntries.ts';
 import type { ConversationProjectionAnalysis } from '@features/chat/conversation/rendering/conversationProjectionAnalysis.ts';
 import type { ChatMessageRenderPresentation } from '@features/chat/message/messageRenderPresentation.ts';
+import type { ConversationInputFailure } from '@core/api/contracts/chatQueueDraftContracts.ts';
 
 type MessageRenderEntry = {
     type: 'message';
@@ -33,7 +34,8 @@ type ComparisonTurnRenderEntry = {
     variants: ComparisonTurnVariantEntry[];
 };
 
-type ConversationRenderEntry = MessageRenderEntry | ComparisonTurnRenderEntry;
+type ConversationMessageEntry = MessageRenderEntry | ComparisonTurnRenderEntry;
+type ConversationRenderEntry = ConversationMessageEntry | { type: 'inputFailure'; domId: string; failure: ConversationInputFailure };
 
 const resolveRenderableConversationEntries = (
     analysis: ConversationProjectionAnalysis,
@@ -41,7 +43,7 @@ const resolveRenderableConversationEntries = (
         activeVariantIndexByAssistantTurnTimestamp: ReadonlyMap<number, number> | null;
         includeEmptyAssistantPlaceholder?: (message: ChatMessage) => boolean;
     }
-): ConversationRenderEntry[] => {
+): ConversationMessageEntry[] => {
     const activeVariantIndexByTurn = resolveActiveVariantIndexByTurn({
         assistantVariantsByTurn: analysis.assistantMessagesByTurnAndVariant,
         statesByTurn: analysis.comparisonStatesByTurn,
@@ -49,7 +51,7 @@ const resolveRenderableConversationEntries = (
     });
 
     const renderedTurns = new Set<number>();
-    const list: ConversationRenderEntry[] = [];
+    const list: ConversationMessageEntry[] = [];
     for (let messageIndex = 0; messageIndex < analysis.messages.length; messageIndex += 1) {
         const raw = analysis.messages[messageIndex];
         if (!raw || !isObject(raw)) {

@@ -23,6 +23,7 @@ __all__ = (
     "ERROR_EXPORTS",
     "HF_SEARCH_EXPORTS",
     "MODEL_ARTIFACT_EXPORTS",
+    "MODEL_INSPECTION_IMPORT_MODULES",
     "NATIVE_COMPATIBILITY_EXPORTS",
     "NATIVE_RUNTIME_PROBE_EXPORTS",
     "OPENAI_AUDIO_UPLOAD_RESPONSE_EXPORTS",
@@ -68,6 +69,7 @@ ERROR_EXPORTS: tuple[str, ...] = (
     "SecurityError",
     "ProcessError",
     "NotFoundError",
+    "PayloadTooLargeError",
     "ModelOutputContractError",
     "FeatureDisabledError",
     "ExternalServiceError",
@@ -83,10 +85,10 @@ HF_SEARCH_EXPORTS: tuple[str, ...] = (
     "RemoteModelSearchError",
 )
 MODEL_ARTIFACT_EXPORTS: tuple[str, ...] = (
+    "select_artifact_reference",
     "parse_artifact_shard_filename",
     "inspect_artifact_directory",
     "group_remote_artifact_files",
-    "collect_artifact_directories",
     "build_direct_artifact_directory",
     "build_artifact_directory_name",
     "RemoteArtifactFile",
@@ -116,4 +118,53 @@ CHAT_TEMPLATE_ROLE_POLICY_EXPORTS: tuple[str, ...] = (
     "normalize_openai_responses_input_for_chat_template_role_policy",
     "normalize_openai_messages_for_chat_template_role_policy",
     "SOAI_CHAT_TEMPLATE_MAX_ROLE_PARAMETER",
+)
+
+MODEL_INSPECTION_IMPORT_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("core.models.discovery_context", ("ModelDiscoveryContext",)),
+    ("core.models.verified_artifact", ("ModelChecksumEvidence", "verify_model_artifact_file")),
+    (
+        "core.models.artifact_observation",
+        (
+            "capture_model_artifact_observation",
+            "index_model_artifact_records",
+            "model_discovery_artifact_id",
+            "read_cached_model_artifact",
+            "model_artifact_observation_metadata",
+        ),
+    ),
+    (
+        "core.filesystem.hashing",
+        ("calculate_directory_hash", "calculate_file_hash", "calculate_file_hash_sync"),
+    ),
+    (
+        "core.system.native_runtime_probes",
+        NATIVE_RUNTIME_PROBE_EXPORTS,
+    ),
+    (
+        "core.openai.capability_evidence",
+        ("build_openai_model_capability_profile", "build_openai_model_unknown_defaults"),
+    ),
+    ("core.openai.capability_evidence_contract", ("extract_openai_model_capability_facts",)),
+    ("core.models.metadata_json", ("ModelMetadataJSON", "read_model_metadata_json")),
+    ("core.files.file_identity", ("FileIdentity",)),
+    ("core.filesystem.open_files", ("open_regular_binary_no_symlink",)),
+    ("core.models.gguf_capability_metadata", ("GgufModelMetadata", "read_gguf_metadata")),
+    ("core.models.discovery_snapshot", ("ModelDiscoverySnapshot",)),
+    (
+        "core.models.provider_catalog_observation",
+        ("provider_catalog_conditional_headers", "read_provider_catalog_validators"),
+    ),
+    ("core.models.provider_backing", ("select_provider_model_records",)),
+    ("core.models.execution_declarations", ("validate_model_execution_declarations",)),
+    ("core.media.image_capability_inspection", ("build_local_image_capability_inspection",)),
+    (
+        "core.models.capability_inspection",
+        (
+            "build_model_capability_inspection",
+            "degrade_provider_model_capability_inspections",
+            "model_capability_inspection_fingerprint",
+            "read_cached_model_capability_inspection",
+        ),
+    ),
 )

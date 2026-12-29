@@ -15,6 +15,7 @@ from core.hardware.gpu_physical_identity import GPUPhysicalDevice
 from core.hardware.gpu_recovery_records import GPURecoveryMember, GPURecoveryRecord
 from core.hardware.gpu_settings_contract import GPU_DIRECT_SETTING_FIELDS
 from core.types.json import JSONDict
+from core.validation.strict_integer import is_strict_int
 from core.validation.strict_numbers import (
     require_int_in_range_strict,
     require_non_negative_int_strict,
@@ -26,6 +27,7 @@ from hardware.gpu_tuning.control_recovery_records import (
     create_prepared_recovery_record,
 )
 from hardware.vendors.nvidia.nvapi_clock_controls import (
+    nvapi_clock_delta,
     query_nvapi_clock_controls,
     read_nvapi_clock_conversion,
     read_nvapi_clock_member,
@@ -37,6 +39,7 @@ from hardware.vendors.nvidia.nvapi_control_observations import (
     prepare_nvapi_member_invocation,
 )
 from hardware.vendors.nvidia.nvapi_fan_controls import (
+    acquire_nvapi_fan_setter,
     query_nvapi_fan_controls,
     read_nvapi_fan_topology,
 )
@@ -92,7 +95,7 @@ def prepare_nvapi_control_record(
                 raise ValidationError("NvAPI user automatic value conflicts with manual mode.")
         elif field == "fan_speed":
             require_non_negative_int_strict(value, error_message="NvAPI fan input is invalid.")
-        else:
+        elif field == "power_limit" or not is_strict_int(value):
             require_positive_int_strict(value, error_message="NvAPI numeric input is invalid.")
     bound = acquire_nvapi_control_binding(
         executor, target=target, executable=executable, query_interface=query_interface
@@ -192,11 +195,8 @@ def prepare_nvapi_control_record(
                 clock_target = 0
                 settings[field] = "auto"
             else:
-                user_mhz = require_positive_int_strict(
-                    settings[field], error_message="NvAPI user clock is invalid."
-                )
                 baseline = read_nvapi_clock_conversion(nvml_module, bound.device, domain)
-                clock_target = (user_mhz - baseline) * 1000
+                clock_target = nvapi_clock_delta(settings[field], baseline)
             clock_target = require_int_in_range_strict(
                 clock_target,
                 minimum=clock.minimum,
@@ -219,7 +219,7 @@ def prepare_nvapi_control_record(
             )
             units[field] = "MHz"
     for member in members:
-        require_nvapi_member_actuator(member, query_interface=query_interface)
+        require_nvapi_member_actuator(member, bound.handle, query_interface=query_interface)
     return create_prepared_recovery_record(
         operation_id=operation_id,
         backend="nvapi",
@@ -232,7 +232,10 @@ def prepare_nvapi_control_record(
 
 
 def require_nvapi_member_actuator(
-    member: GPURecoveryMember, *, query_interface: Callable[[int], int | None]
+    member: GPURecoveryMember,
+    handle: ctypes.c_void_p,
+    *,
+    query_interface: Callable[[int], int | None],
 ) -> None:
     if (member.original_value, member.original_mode) == (
         member.requested_value,
@@ -240,9 +243,7 @@ def require_nvapi_member_actuator(
     ):
         return
     if member.field == "fan_speed":
-        fan_setter = resolve_nvapi_function(
-            "NvAPI_GPU_ClientFanCoolersSetControl", query_interface=query_interface
-        )
+        fan_setter = acquire_nvapi_fan_setter(handle, query_interface=query_interface)
         if fan_setter is None:
             raise StateError("NvAPI selected fan actuator is unavailable.")
     elif member.field in ("core_clock", "mem_clock"):

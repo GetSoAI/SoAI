@@ -10,9 +10,8 @@ from typing import TYPE_CHECKING
 
 from core.concurrency.bounded_blocking import run_bounded_blocking_call
 from core.errors.exception_logging import log_exception
-from core.errors.exceptions import StateError, ValidationError
+from core.errors.exceptions import SoAIError, StateError, ValidationError
 from core.errors.public_projection import project_public_exception
-from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
 from core.types.json import JSONDict
 from core.validation.strings import coerce_trimmed_str_or_empty
@@ -70,18 +69,23 @@ async def compose_message_method(
         )
         resolved_payload = dict(payload)
         resolved_payload["protocol"] = prepared.runtime_state.protocol
-        outgoing_message, rfc822_message_id = build_outgoing_message(
-            payload=resolved_payload,
-            username=username,
-            base_message=base_message,
-            base_body_text=base_body_text,
-            attachment_records=attachment_records,
-        )
-        delivery_value = payload.get("delivery")
-        delivery = coerce_trimmed_str_or_empty(delivery_value)
         timeout_sec = prepared.connect_timeout_sec + float(
             self.config.get_float("INTEGRATIONS.MAIL.TIMEOUTS.COMMAND_SEC"),
         )
+        outgoing_message, rfc822_message_id = await run_bounded_blocking_call(
+            self.mail_blocking_pool,
+            partial(
+                build_outgoing_message,
+                payload=resolved_payload,
+                username=username,
+                base_message=base_message,
+                base_body_text=base_body_text,
+                attachment_records=attachment_records,
+            ),
+            total_timeout_sec=timeout_sec,
+        )
+        delivery_value = payload.get("delivery")
+        delivery = coerce_trimmed_str_or_empty(delivery_value)
         if delivery == "send":
             return await _send_outgoing_message(
                 self,
@@ -147,7 +151,7 @@ async def _send_outgoing_message(
     outgoing_message: EmailMessage,
     rfc822_message_id: str,
 ) -> JSONDict:
-    await run_bounded_blocking_call(
+    refused_recipients = await run_bounded_blocking_call(
         self.mail_blocking_pool,
         partial(
             send_smtp_message_sync,
@@ -172,7 +176,7 @@ async def _send_outgoing_message(
             draft=False,
             rfc822_message_id=rfc822_message_id,
         )
-    except RECOVERABLE_EXCEPTIONS as exception:
+    except (SoAIError, TimeoutError) as exception:
         log_exception(
             _mail_compose_logger(),
             exception,
@@ -187,6 +191,10 @@ async def _send_outgoing_message(
         )
     if local_message_id is None and not warnings and prepared.runtime_state.protocol == "imap":
         warnings.append("Message was sent, but SoAI could not confirm the Sent copy in cache.")
+    if refused_recipients:
+        warnings.append(
+            f"The mail server refused these recipients: {', '.join(refused_recipients)}",
+        )
     response: JSONDict = {
         "status": "sent",
         "message_id": local_message_id,

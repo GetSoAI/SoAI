@@ -21,12 +21,11 @@ from hardware.gpu_inventory.windows_adapters import (
 )
 from hardware.gpu_inventory.windows_physical_acquisition import (
     WindowsPhysicalAcquisition,
-    read_windows_physical_acquisition,
+    read_windows_pnp_acquisition,
 )
-from hardware.vendors.amd.adl_abi import AdlAdapterObservation
+from hardware.vendors.amd.adl_observations import AdlAdapterObservation
 
 if TYPE_CHECKING:
-    from core.system.protocols import CommandExecutorProtocol
     from hardware.vendors.amd.adl_session import AdlSession
 
 __all__ = ("AdlPhysicalDevice", "acquire_adl_physical_devices")
@@ -40,14 +39,11 @@ class AdlPhysicalDevice:
 
 def acquire_adl_physical_devices(
     session: AdlSession,
-    executor: CommandExecutorProtocol,
     *,
     physical_acquisition: WindowsPhysicalAcquisition | None = None,
 ) -> tuple[AdlPhysicalDevice, ...]:
     acquisition = (
-        read_windows_physical_acquisition(executor)
-        if physical_acquisition is None
-        else physical_acquisition
+        read_windows_pnp_acquisition() if physical_acquisition is None else physical_acquisition
     )
     if acquisition.state != GPUInventoryReadState.OBSERVED or not acquisition.records:
         raise StateError(
@@ -69,7 +65,7 @@ def acquire_adl_physical_devices(
             groups[pnp] = []
         groups[pnp].append(adapter)
     entries: list[JSONDict] = []
-    cim_instances: set[str] = set()
+    present_instances: set[str] = set()
     for index, row in enumerate(acquisition.records):
         name = coerce_windows_gpu_name(row.get("Name"))
         if detect_windows_adapter_vendor(row, name) == "amd":
@@ -82,8 +78,8 @@ def acquire_adl_physical_devices(
                     "Windows actual AMD row has no complete PNP instance authority."
                 )
             entries.append(entry)
-            cim_instances.add(identity.windows_pnp_instance_id)
-    groups = _anchor_logical_rows(groups, entries, cim_instances)
+            present_instances.add(identity.windows_pnp_instance_id)
+    groups = _anchor_logical_rows(groups, entries, present_instances)
     devices: list[AdlPhysicalDevice] = []
     for entry in entries:
         identity = read_gpu_physical_identity(entry)
@@ -128,10 +124,10 @@ def acquire_adl_physical_devices(
 def _anchor_logical_rows(
     groups: dict[str, list[AdlAdapterObservation]],
     entries: list[JSONDict],
-    cim_instances: set[str],
+    present_instances: set[str],
 ) -> dict[str, list[AdlAdapterObservation]]:
     anchors = {
-        instance: list(rows) for instance, rows in groups.items() if instance in cim_instances
+        instance: list(rows) for instance, rows in groups.items() if instance in present_instances
     }
     anchor_addresses: dict[str, tuple[int, int, int]] = {}
     for instance, rows in anchors.items():
@@ -149,9 +145,13 @@ def _anchor_logical_rows(
                 continue
             if entry.get("windows_pnp_instance_id") == instance:
                 if observed_pci_bdf_conflicts(native_bdf, bdf):
-                    raise ValidationError("ADL physical anchor contradicts fresh CIM locator.")
+                    raise ValidationError(
+                        "ADL physical anchor contradicts the present Windows locator."
+                    )
             elif not observed_pci_bdf_conflicts(native_bdf, bdf):
-                raise ValidationError("ADL native locator has competing CIM physical authority.")
+                raise ValidationError(
+                    "ADL native locator has competing Windows physical authority."
+                )
     for instance, rows in groups.items():
         if instance in anchors:
             continue

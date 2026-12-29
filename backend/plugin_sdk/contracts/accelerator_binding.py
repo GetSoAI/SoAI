@@ -21,6 +21,7 @@ from core.config.gpu_binding_devices import (
     resolve_gpu_binding_visibility_tokens,
 )
 from core.errors.exceptions import ConfigurationError, ValidationError
+from core.errors.public_projection import apply_public_error_payload, project_specific_public_error
 from plugin_sdk.contracts.accelerator_vulkan import resolve_vulkan_visible_devices
 
 if TYPE_CHECKING:
@@ -89,7 +90,7 @@ def _selected_gpu_entries(
     try:
         return resolve_gpu_binding_selected_entries(gpu_inventory, selected_ids)
     except ValidationError as exception:
-        raise ConfigurationError(str(exception), details=exception.details) from exception
+        raise _binding_configuration_error(exception) from exception
 
 
 def _resolve_visibility_tokens(
@@ -99,4 +100,18 @@ def _resolve_visibility_tokens(
     try:
         return resolve_gpu_binding_visibility_tokens(selected_gpus, runtime_family)
     except ValidationError as exception:
-        raise ConfigurationError(str(exception)) from exception
+        raise _binding_configuration_error(exception) from exception
+
+
+def _binding_configuration_error(exception: ValidationError) -> ConfigurationError:
+    error = ConfigurationError(
+        exception.message,
+        details=exception.details,
+        trace_id=exception.trace_id,
+        headers=exception.headers,
+    )
+    error.http_status = exception.http_status
+    public = project_specific_public_error(exception)
+    if public is not None:
+        apply_public_error_payload(error, public)
+    return error

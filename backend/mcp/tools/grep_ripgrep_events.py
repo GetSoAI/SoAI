@@ -4,102 +4,151 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
 
-from core.errors.exceptions import ValidationError
+from core.concurrency.joined_thread_call import run_joined_thread_call
+from core.config.byte_sizes import MIB_BYTES
 from core.serialization.json_parsing import parse_json_dict
 from core.system.async_process_spawning import terminate_async_process_nowait
 from core.timing.constants import ASYNC_POLL_SLICE_SEC
-from core.validation.integers import is_strict_int
+from core.validation.integers import is_non_negative_strict_int, is_strict_int
+from mcp.tools.error import MCPToolError
 from mcp.tools.grep_types import GrepFileMatch, GrepLineHit, GrepRequest
 
 if TYPE_CHECKING:
+    from core.concurrency.bounded_blocking import BoundedBlockingPool
     from core.types.json import JSONDict, JSONValue
 
 __all__ = (
     "consume_json_events",
-    "iterate_decoded_lines_with_poll",
-    "read_line_with_poll",
+    "read_record_with_poll",
 )
 
 
-async def read_line_with_poll(
+_MAX_RECORD_BYTES = 12 * MIB_BYTES
+_MAX_EXCERPT_CHARS = 2048
+_MAX_INLINE_EVENT_BYTES = 8192
+
+
+async def read_record_with_poll(
     stdout: asyncio.StreamReader,
     proc: asyncio.subprocess.Process,
+    delimiter: bytes = b"\n",
 ) -> bytes:
+    prefix = bytearray()
     while True:
         try:
-            line = await asyncio.wait_for(stdout.readline(), timeout=ASYNC_POLL_SLICE_SEC)
-        except TimeoutError:
-            if proc.returncode is not None:
-                return b""
+            line = await asyncio.wait_for(stdout.readuntil(delimiter), timeout=ASYNC_POLL_SLICE_SEC)
+        except asyncio.LimitOverrunError as overflow:
+            if len(prefix) + overflow.consumed > _MAX_RECORD_BYTES:
+                raise MCPToolError(
+                    -32602,
+                    "Search record exceeds the safe size. Narrow the pattern or use count mode.",
+                ) from overflow
+            async with asyncio.timeout(ASYNC_POLL_SLICE_SEC):
+                prefix.extend(await stdout.readexactly(overflow.consumed))
             continue
+        except asyncio.IncompleteReadError as incomplete:
+            line = incomplete.partial
+        except TimeoutError:
+            if proc.returncode is not None and stdout.at_eof():
+                return bytes(prefix)
+            continue
+        if len(prefix) + len(line) > _MAX_RECORD_BYTES:
+            raise MCPToolError(
+                -32602, "Search record exceeds the safe size. Narrow the pattern or use count mode."
+            )
+        if prefix:
+            prefix.extend(line)
+            return bytes(prefix)
         return line
 
 
-async def iterate_decoded_lines_with_poll(
-    stdout: asyncio.StreamReader,
-    proc: asyncio.subprocess.Process,
-) -> AsyncIterator[str]:
-    while True:
-        chunk = await read_line_with_poll(stdout, proc)
-        if not chunk:
-            return
-        yield chunk.decode("utf-8", errors="replace").rstrip("\n").rstrip("\r")
+def _parse_event(
+    chunk: bytes, include_hits: bool
+) -> tuple[str | None, str | None, GrepLineHit | None, int]:
+    event = parse_json_dict(chunk, field="ripgrep json event")
+    event_type = event.get("type")
+    if not isinstance(event_type, str):
+        return None, None, None, 0
+    if event_type == "begin":
+        return event_type, _event_path(event), None, 0
+    if include_hits and event_type == "end":
+        data = event.get("data")
+        stats = data.get("stats") if isinstance(data, dict) else None
+        matched_lines = stats.get("matched_lines") if isinstance(stats, dict) else None
+        if not is_non_negative_strict_int(matched_lines):
+            raise MCPToolError(-32603, "Invalid ripgrep matching line count.")
+        return event_type, None, None, matched_lines
+    if include_hits and event_type in ("match", "context"):
+        return event_type, None, _line_hit_from_event(event, is_context=event_type == "context"), 0
+    return event_type, None, None, 0
 
 
 async def consume_json_events(
     stdout: asyncio.StreamReader,
     proc: asyncio.subprocess.Process,
     request: GrepRequest,
+    *,
+    file_content_pool: BoundedBlockingPool,
+    admission_lock: asyncio.Lock | None,
 ) -> tuple[list[GrepFileMatch], bool]:
     files: list[GrepFileMatch] = []
     current_path: str | None = None
     current_lines: list[GrepLineHit] = []
-    current_match_count = 0
-    target = request.head_limit + request.offset
+    skipped = 0
+    retained_chars = 0
     truncated = False
     while True:
-        chunk = await read_line_with_poll(stdout, proc)
+        chunk = await read_record_with_poll(stdout, proc)
         if not chunk:
             break
-        try:
-            event = parse_json_dict(
-                chunk.decode("utf-8", errors="replace"),
-                field="ripgrep json event",
+        include_hits = skipped >= request.offset
+        if len(chunk) > _MAX_INLINE_EVENT_BYTES:
+            event_type, path, hit, matched_lines = await run_joined_thread_call(
+                _parse_event,
+                chunk,
+                include_hits,
+                task_name="mcp.ripgrep.event",
+                pool=file_content_pool,
+                admission_lock=admission_lock,
+                retain_resources_until_complete=True,
             )
-        except ValidationError:
-            continue
-        event_type = event.get("type")
+        else:
+            event_type, path, hit, matched_lines = _parse_event(chunk, include_hits)
         if event_type == "begin":
-            current_path = _event_path(event)
+            if len(files) == request.head_limit:
+                truncated = True
+                terminate_async_process_nowait(proc)
+                break
+            current_path = path
             current_lines = []
-            current_match_count = 0
+            continue
+        if not include_hits:
+            if event_type == "end":
+                skipped += 1
             continue
         if event_type in ("match", "context"):
-            hit = _line_hit_from_event(event, is_context=event_type == "context")
             if hit is not None:
+                retained_chars += len(hit.text) + 128
+                if retained_chars > 8 * MIB_BYTES:
+                    raise MCPToolError(
+                        -32602,
+                        "Search output too large. Reduce head_limit, max_count_per_file or context.",
+                    )
                 current_lines.append(hit)
-            if event_type == "match":
-                current_match_count += 1
             continue
         if event_type == "end":
-            if current_path is not None and (current_match_count > 0 or current_lines):
+            if current_path is not None and (matched_lines > 0 or current_lines):
                 files.append(
                     GrepFileMatch(
                         path=current_path,
-                        match_count=current_match_count,
+                        match_count=matched_lines,
                         lines=tuple(current_lines),
                     ),
                 )
             current_path = None
             current_lines = []
-            current_match_count = 0
-            if len(files) >= target:
-                truncated = True
-                terminate_async_process_nowait(proc)
-                break
     return files, truncated
 
 
@@ -131,10 +180,60 @@ def _line_hit_from_event(event: JSONDict, *, is_context: bool) -> GrepLineHit | 
         return None
     text_value = lines_section.get("text")
     if isinstance(text_value, str):
-        text = text_value.rstrip("\n").rstrip("\r")
+        text = text_value.removesuffix("\n").removesuffix("\r")
     else:
         bytes_value = lines_section.get("bytes")
         if not isinstance(bytes_value, str):
             return None
         text = bytes_value.rstrip("\n").rstrip("\r")
-    return GrepLineHit(line_number=int(line_number_value), text=text, is_context=is_context)
+    if len(text) <= _MAX_EXCERPT_CHARS:
+        return GrepLineHit(line_number=int(line_number_value), text=text, is_context=is_context)
+    if not isinstance(text_value, str):
+        raise MCPToolError(-32602, "Match is not UTF-8 text. Use count or files_with_matches mode.")
+    details: JSONDict = {
+        "text_truncated": True,
+        "end_line_number": line_number_value + text.count("\n"),
+        "continuation": (
+            "Use read_file mode=slice, render=raw, offset=line_number, limit=1, character_offset=0. "
+            "Follow next_character_offset on that line until null. Then increment offset and reset "
+            "character_offset=0 for each line through end_line_number inclusive."
+        ),
+    }
+    start = end = 0
+    if not is_context:
+        matches = data.get("submatches")
+        if not isinstance(matches, list) or not matches or not isinstance(matches[0], dict):
+            raise MCPToolError(-32603, "Missing ripgrep match position.")
+        first = matches[0]
+        start_byte = first.get("start")
+        end_byte = first.get("end")
+        encoded = text_value.encode("utf-8")
+        if (
+            not is_non_negative_strict_int(start_byte)
+            or not is_non_negative_strict_int(end_byte)
+            or not start_byte <= end_byte <= len(encoded)
+        ):
+            raise MCPToolError(-32603, "Invalid ripgrep match position.")
+        left_byte = start_byte
+        right_byte = end_byte
+        while 0 < left_byte < len(encoded) and encoded[left_byte] & 0xC0 == 0x80:
+            left_byte -= 1
+        while right_byte < len(encoded) and encoded[right_byte] & 0xC0 == 0x80:
+            right_byte += 1
+        if left_byte != start_byte or right_byte != end_byte:
+            details.update(match_start_byte=start_byte, match_end_byte=end_byte)
+        start = len(encoded[:left_byte].decode("utf-8"))
+        end = start + len(encoded[left_byte:right_byte].decode("utf-8"))
+        details.update(match_start=start, match_end=end)
+        if end > len(text):
+            text = text_value[:end]
+    details["source_length"] = len(text)
+    padding = max(0, (_MAX_EXCERPT_CHARS - (end - start)) // 2)
+    left = min(len(text) - _MAX_EXCERPT_CHARS, max(0, start - padding))
+    details["excerpt_offset"] = left
+    return GrepLineHit(
+        line_number=int(line_number_value),
+        text=text[left : left + _MAX_EXCERPT_CHARS],
+        is_context=is_context,
+        excerpt=details,
+    )

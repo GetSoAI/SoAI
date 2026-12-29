@@ -2,20 +2,16 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer pages {
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-soaibench-history-modal .hardware-soaibench-history-table-wrapper.data-table-wrapper {
+    :where([data-section='hardware'], [data-page-scope='hardware']).hardware-soaibench-history-modal .hardware-soaibench-history-table-wrapper.data-table-wrapper {
         border-radius: var(--border-radius-inset);
     }
 
     :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-soaibench-history-row-actions {
-        display: inline-flex;
+        display: flex;
         align-items: center;
+        justify-content: flex-end;
         gap: var(--space-1);
         white-space: nowrap;
-    }
-
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-soaibench-history-download-round-btn {
-        --ui-round-button-surface: var(--control-round-button-success-bg);
-        --ui-round-button-surface-hover: var(--control-round-button-success-bg-hover);
     }
 
     :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-soaibench-history-table.table-compact {
@@ -41,6 +37,7 @@
 
     :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-soaibench-history-table.table-compact :is(th, td):last-child {
         min-width: 10rem;
+        text-align: end;
         white-space: nowrap;
     }
 

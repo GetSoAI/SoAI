@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    :where(.glass-surface, .glass-surface-strong, .glass-surface-medium, .glass-surface-light, .glass-surface-darker, .glass-surface-weak, .glass-surface-interactive, .glass-surface-interactive-strong, .glass-surface-full, .glass-input) {
+    :where(.glass-surface, .glass-surface-strong, .glass-surface-medium, .glass-surface-light, .glass-surface-darker, .glass-surface-interactive, .glass-surface-full, .glass-input) {
         --glass-surface-bg: var(--glass-surface-strong);
         box-shadow: var(--glass-shadow-base);
         isolation: isolate;
@@ -12,12 +12,12 @@
         background: var(--glass-surface-bg);
     }
 
-    :where(.glass-surface, .glass-surface-strong, .glass-surface-medium, .glass-surface-light, .glass-surface-darker, .glass-surface-weak, .glass-surface-interactive, .glass-surface-interactive-strong, .glass-surface-full, .glass-input):is(input, textarea, select) {
+    :where(.glass-surface, .glass-surface-strong, .glass-surface-medium, .glass-surface-light, .glass-surface-darker, .glass-surface-interactive, .glass-surface-full, .glass-input):is(input, textarea, select) {
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
     }
 
-    :where(.surface-card, .card, .stat-card) {
+    :where(.surface-card, .card) {
         --glass-surface-bg: var(--surface-card);
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
@@ -27,7 +27,7 @@
         z-index: var(--z-base);
     }
 
-    :where(.surface-card, .card, .stat-card)::after {
+    :where(.surface-card, .card)::after {
         content: '';
         position: absolute;
         inset: 0;
@@ -39,13 +39,23 @@
         z-index: var(--z-layer-background);
     }
 
-    :where(.glass-surface, .glass-surface-strong, .glass-surface-medium, .glass-surface-light, .glass-surface-darker, .glass-surface-weak, .glass-surface-interactive, .glass-surface-interactive-strong, .glass-surface-full, .glass-input):not(input, textarea, select) {
+    .card:has(> .data-table-wrapper, > .section-content > .data-table-wrapper, > div > .table-compact) {
+        --glass-surface-bg: transparent;
+    }
+
+    .card:has(> .data-table-wrapper, > .section-content > .data-table-wrapper, > div > .table-compact)::after {
+        background-color: transparent;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+
+    :where(.glass-surface, .glass-surface-strong, .glass-surface-medium, .glass-surface-light, .glass-surface-darker, .glass-surface-interactive, .glass-surface-full, .glass-input):not(input, textarea, select) {
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
         background: transparent;
     }
 
-    :where(.glass-surface, .glass-surface-strong, .glass-surface-medium, .glass-surface-light, .glass-surface-darker, .glass-surface-weak, .glass-surface-interactive, .glass-surface-interactive-strong, .glass-surface-full, .glass-input):not(input, textarea, select)::before {
+    :where(.glass-surface, .glass-surface-strong, .glass-surface-medium, .glass-surface-light, .glass-surface-darker, .glass-surface-interactive, .glass-surface-full, .glass-input):not(input, textarea, select)::before {
         content: '';
         position: absolute;
         inset: 0;
@@ -77,10 +87,6 @@
         border-color: var(--glass-border-strong);
     }
 
-    .glass-surface-weak {
-        --glass-surface-bg: var(--glass-surface-weak);
-    }
-
     .glass-surface-interactive {
         --glass-surface-bg: var(--glass-surface-interactive);
         transition:
@@ -95,22 +101,6 @@
     .glass-surface-interactive:hover {
         --glass-surface-bg: var(--glass-surface-hover);
         border-color: var(--glass-border-strong);
-    }
-
-    .glass-surface-interactive-strong {
-        --glass-surface-bg: var(--glass-surface-interactive-strong);
-        border-color: var(--glass-border-strong);
-        transition:
-            background var(--transition-fast),
-            border-color var(--transition-fast);
-    }
-
-    .glass-surface-interactive-strong:not(input, textarea, select)::before {
-        transition: background var(--transition-fast);
-    }
-
-    .glass-surface-interactive-strong:hover {
-        --glass-surface-bg: var(--glass-surface-hover);
     }
 
     .glass-surface-full {
@@ -129,30 +119,15 @@
         border: var(--border-width-1) solid var(--glass-border-strong);
     }
 
-    .glass-surface--no-border {
-        --border-radius-inset: var(--border-radius);
-        border: none;
-    }
-
     .glass-surface--no-shadow {
         box-shadow: none;
-    }
-
-    .glass-surface--no-blur {
-        -webkit-backdrop-filter: none;
-        backdrop-filter: none;
-    }
-
-    .glass-surface--no-blur:not(input, textarea, select)::before {
-        -webkit-backdrop-filter: none;
-        backdrop-filter: none;
     }
 
     .glass-surface--rounded {
         border-radius: var(--border-radius);
     }
 
-    :where(.data-table-wrapper, .dashboard-netif-row, .dashboard-storage-row, .hardware-core, .hardware-gpu-card, .provider-item, .ui-metric-badge) {
+    :where(.data-table-wrapper, .dashboard-netif-row, .dashboard-storage-row, .provider-item, .ui-metric-badge) {
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
         box-shadow: var(--glass-shadow-base);

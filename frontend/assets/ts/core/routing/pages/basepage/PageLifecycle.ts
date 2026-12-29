@@ -1,6 +1,7 @@
 /* SoAI - Routed page runtime readiness, cancellation, and listener-scope ownership [frontend/assets/ts/core/routing/pages/basepage/PageLifecycle.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { prepareCollectionReveal, releasePreparedCollection, type CollectionRevealDependencies } from '@core/collectionpage/revealLifecycle.ts';
 import { getLocation, getRequestAnimationFrame } from '@core/environment/public.ts';
 import { ErrorBoundary } from '@core/ErrorBoundary.ts';
 import { LifecycleScope } from '@core/lifecycle/lifecycleScope.ts';
@@ -29,6 +30,7 @@ class PageLifecycle {
     readonly #listenersScope = new LifecycleScope();
     readonly #detachedScopes: Map<string, LifecycleScope> = new Map();
     readonly #activation = new PageActivationGate();
+    #collectionReveal: CollectionRevealDependencies | null = null;
     #initialized = false;
     #destroyed = false;
     #initializePromise: Promise<boolean> | null = null;
@@ -67,6 +69,23 @@ class PageLifecycle {
 
     signal(): AbortSignal | null {
         return this.#runtime.currentSignal();
+    }
+
+    get initializationSignal(): AbortSignal | null {
+        return this.#initializeScope.controller?.signal ?? null;
+    }
+
+    registerCollectionReveal(dependencies: CollectionRevealDependencies): void {
+        if (this.#collectionReveal !== null) throw new Error('Page collection reveal is already registered');
+        this.#collectionReveal = dependencies;
+    }
+
+    prepareCollectionReveal(section: HTMLElement | null, signal: AbortSignal | null): Promise<void> | null {
+        return this.#collectionReveal === null ? null : prepareCollectionReveal(this.#collectionReveal, section, signal);
+    }
+
+    releaseCollectionReveal(section: HTMLElement | null, signal: AbortSignal | null): void {
+        if (this.#collectionReveal !== null) releasePreparedCollection(section, signal);
     }
 
     async run<T>(operation: string, task: () => Promise<T> | T): Promise<T> {

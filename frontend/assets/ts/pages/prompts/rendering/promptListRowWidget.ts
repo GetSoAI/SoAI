@@ -1,6 +1,7 @@
 /* SoAI - Prompts page prompt list row widget [frontend/assets/ts/pages/prompts/rendering/promptListRowWidget.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { renderRoundActions } from '@core/roundActionMenu.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { serializeElementToHtml } from '@core/dom/html.ts';
 import { BaseCardRenderer } from '@core/ui/BaseCardRenderer.ts';
@@ -30,11 +31,11 @@ class PromptListRowRenderer extends BaseCardRenderer<PromptRecord | null | undef
         const normalizedColor = this.host.normalizePromptColor(prompt.color) ?? '';
         const openLabel = this.cards.escapeAttribute(prompt.name);
         const className = this.builder.combineClasses('prompts-list-row', selected ? 'is-selected' : '', editing ? 'is-editing' : '');
-        const colorAttribute = normalizedColor ? ` data-prompt-color="${this.cards.escapeAttribute(normalizedColor)}"` : '';
+        const colorAttribute = normalizedColor ? ` data-surface-color="${this.cards.escapeAttribute(normalizedColor)}"` : '';
         const rowActionAttribute = editing ? '' : ` data-action="${PROMPTS_ACTION_CARD_OPEN}"`;
         const title = editing ? this.renderTitleInput(prompt) : `<button type="button" class="prompts-list-open" data-action="${PROMPTS_ACTION_CARD_OPEN}" aria-label="${openLabel}" data-tooltip="${openLabel}">${this.renderTitleText(prompt)}</button>`;
         const content = editing ? this.renderContentEditor(prompt) : this.renderContentText(prompt);
-        const actions = editing ? this.renderEditActions(prompt) : this.renderViewActions();
+        const actions = editing ? this.renderEditActions(prompt) : renderRoundActions(this.renderViewActions(), 'end');
         const markup = `
             <tr class="${this.cards.escapeAttribute(className)}" data-render-mode="list" data-presence-atomic${rowActionAttribute} data-prompt-id="${this.cards.escapeAttribute(prompt.id)}" data-selected-color="${this.cards.escapeAttribute(normalizedColor)}"${colorAttribute}>
                 <td class="prompts-list-cell prompts-list-selection-cell"><input type="checkbox" aria-label="${openLabel}"${selected ? ' checked' : ''}></td>

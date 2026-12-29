@@ -1,0 +1,216 @@
+/* SoAI - Boot preloader wordmark and caption styles [frontend/assets/css/components/feedback/preloader-wordmark.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    @keyframes preloader-reveal-settle {
+        from {
+            translate: 0 0;
+        }
+
+        to {
+            /* direction: physical — the wordmark settles in logo image coordinates */
+            translate: var(--preloader-settle-to);
+        }
+    }
+
+    @keyframes preloader-reveal-mark {
+        from {
+            /* direction: physical — the letters slide out of the spinner in logo image coordinates */
+            transform: translateX(var(--preloader-mark-from)) scale(var(--preloader-mark-scale));
+        }
+    }
+
+    @keyframes preloader-reveal-fade {
+        from {
+            opacity: 0;
+        }
+
+        to {
+            opacity: 1;
+        }
+    }
+
+    @keyframes preloader-reveal-status {
+        from {
+            transform: translateY(calc(var(--preloader-status-gap) * -0.6));
+        }
+    }
+
+    @keyframes preloader-step-in {
+        from {
+            transform: translateY(-0.45em);
+        }
+    }
+
+    @keyframes preloader-step-out {
+        to {
+            opacity: 0;
+            transform: translateY(0.45em);
+        }
+    }
+
+    .page-preloader-stage {
+        --preloader-settle-to: 0 var(--preloader-lockup-offset-y);
+        position: absolute;
+        inset: 0;
+    }
+
+    .page-preloader-lockup {
+        --preloader-settle-to: var(--preloader-lockup-offset-x) 0;
+        position: absolute;
+        inset: 0;
+        direction: ltr;
+    }
+
+    html.preloader-logo-ready :is(.page-preloader-stage, .page-preloader-lockup) {
+        animation: preloader-reveal-settle var(--preloader-mark-duration) var(--preloader-settle-easing) both;
+    }
+
+    .page-preloader-mark {
+        position: absolute;
+
+        /* direction: physical — wordmark slices are placed in logo image coordinates */
+        left: var(--preloader-logo-offset-x);
+        top: var(--preloader-logo-offset-y);
+        inline-size: var(--preloader-logo-width);
+        block-size: var(--preloader-logo-height);
+        pointer-events: none;
+        user-select: none;
+    }
+
+    .page-preloader-mark:is(.page-preloader-mark--start, .page-preloader-mark--end) {
+        mask-image: radial-gradient(circle at var(--preloader-logo-o-x) var(--preloader-logo-o-y), transparent calc(var(--boot-spinner-size) / 2 - 0.5px), var(--color-black) calc(var(--boot-spinner-size) / 2 + 0.5px)), var(--preloader-mark-side);
+        mask-composite: intersect;
+    }
+
+    .page-preloader-mark--start {
+        --preloader-mark-side: linear-gradient(to right, var(--color-black) var(--preloader-logo-o-x), transparent var(--preloader-logo-o-x));
+    }
+
+    .page-preloader-mark--end {
+        --preloader-mark-side: linear-gradient(to right, transparent var(--preloader-logo-o-x), var(--color-black) var(--preloader-logo-o-x));
+    }
+
+    .page-preloader-logo {
+        --preloader-mark-from: 0;
+        --preloader-mark-scale: 0.94;
+        --preloader-mark-delay: 0ms;
+        display: block;
+        inline-size: 100%;
+        block-size: 100%;
+        opacity: 0;
+        transform-origin: var(--preloader-logo-o-x) var(--preloader-logo-o-y);
+    }
+
+    .page-preloader-mark--start .page-preloader-logo {
+        --preloader-mark-from: var(--preloader-mark-travel);
+        mask-image: linear-gradient(to right, var(--color-black) var(--preloader-logo-s-edge), transparent var(--preloader-logo-s-edge));
+    }
+
+    .page-preloader-mark--end .page-preloader-logo {
+        --preloader-mark-from: calc(var(--preloader-mark-travel) * -1);
+        --preloader-mark-delay: var(--preloader-mark-stagger);
+        mask-image: radial-gradient(circle at var(--preloader-logo-o-x) var(--preloader-logo-o-y), transparent var(--preloader-logo-glyph-clearance), var(--color-black) calc(var(--preloader-logo-glyph-clearance) + 1px)), linear-gradient(to right, transparent var(--preloader-logo-s-edge), var(--color-black) var(--preloader-logo-s-edge));
+        mask-composite: intersect;
+    }
+
+    .page-preloader-mark--core .page-preloader-logo {
+        --preloader-mark-scale: 0.72;
+        --preloader-mark-delay: var(--preloader-core-delay);
+        mask-image: radial-gradient(circle at var(--preloader-logo-o-x) var(--preloader-logo-o-y), var(--color-black) var(--preloader-logo-counter-radius), transparent calc(var(--preloader-logo-counter-radius) + 1px));
+    }
+
+    .page-preloader-mark--ring .page-preloader-logo {
+        mask-image: radial-gradient(circle at var(--preloader-logo-o-x) var(--preloader-logo-o-y), transparent var(--preloader-logo-counter-radius), var(--color-black) calc(var(--preloader-logo-counter-radius) + 1px), var(--color-black) var(--preloader-logo-glyph-clearance), transparent calc(var(--preloader-logo-glyph-clearance) + 1px));
+    }
+
+    html.preloader-logo-ready .page-preloader-logo {
+        animation:
+            preloader-reveal-mark var(--preloader-mark-duration) var(--preloader-reveal-easing) var(--preloader-mark-delay) both,
+            preloader-reveal-fade var(--preloader-mark-fade-duration) var(--ease-out) var(--preloader-mark-delay) both;
+    }
+
+    html.preloader-logo-ready .page-preloader-mark--ring .page-preloader-logo {
+        animation: preloader-reveal-fade var(--preloader-ring-duration) var(--preloader-ring-easing) both;
+    }
+
+    .page-preloader-status {
+        --preloader-caption-tracking: var(--tracking-018em);
+        position: absolute;
+
+        /* direction: physical — the caption is centred under the wordmark in viewport coordinates */
+        left: 50%;
+        top: calc(50% + var(--preloader-logo-bottom) + var(--preloader-status-gap));
+        display: grid;
+        justify-items: center;
+        inline-size: max-content;
+        max-inline-size: min(calc(78 * var(--ui-viewport-width-unit)), 520px);
+        translate: -50% 0;
+        text-align: center;
+        unicode-bidi: plaintext;
+        color: color-mix(in srgb, var(--text-primary) 50%, transparent);
+        font-size: var(--preloader-status-font-size);
+        font-weight: 500;
+        line-height: var(--preloader-status-leading);
+        letter-spacing: var(--tracking-018em);
+        text-transform: uppercase;
+        opacity: 0;
+    }
+
+    .page-preloader-status:is(:lang(ar), :lang(fa), :lang(hi), :lang(ja), :lang(ko), :lang(th), :lang(zh)) {
+        --preloader-caption-tracking: var(--tracking-0);
+        letter-spacing: var(--tracking-0);
+    }
+
+    html.preloader-status-ready .page-preloader-status {
+        animation:
+            preloader-reveal-status var(--preloader-status-duration) var(--preloader-reveal-easing) both,
+            preloader-reveal-fade var(--preloader-status-duration) var(--ease-out) both;
+    }
+
+    html.preloader-failed .page-preloader-status {
+        max-inline-size: min(calc(90 * var(--ui-viewport-width-unit)), 560px);
+    }
+
+    .page-preloader-step {
+        grid-area: 1 / 1;
+        padding-inline-start: var(--preloader-caption-tracking);
+    }
+
+    .page-preloader-step--entering {
+        animation:
+            preloader-step-in var(--preloader-step-duration) var(--preloader-reveal-easing) calc(var(--preloader-step-duration) * 0.3) both,
+            preloader-reveal-fade var(--preloader-step-duration) var(--ease-in-out) calc(var(--preloader-step-duration) * 0.3) both;
+    }
+
+    .page-preloader-step--leaving {
+        animation: preloader-step-out calc(var(--preloader-step-duration) * 0.6) var(--ease-in) both;
+    }
+
+    .page-preloader-step--failure {
+        color: var(--preloader-failure-color);
+    }
+
+    .page-preloader-status-detail {
+        grid-row: 2;
+        max-inline-size: 100%;
+        margin: calc(var(--preloader-status-gap) * 0.3) 0 0;
+        white-space: pre-line;
+        overflow-wrap: anywhere;
+        text-wrap: pretty;
+        color: color-mix(in srgb, var(--text-primary) 62%, transparent);
+        font-size: var(--font-size-080);
+        line-height: 1.5;
+        letter-spacing: normal;
+        text-transform: none;
+        user-select: text;
+        animation:
+            preloader-step-in var(--preloader-step-duration) var(--preloader-reveal-easing) calc(var(--preloader-step-duration) * 0.6) both,
+            preloader-reveal-fade var(--preloader-step-duration) var(--ease-in-out) calc(var(--preloader-step-duration) * 0.6) both;
+    }
+
+    .page-preloader-status-detail-segment {
+        display: inline-block;
+        max-inline-size: 100%;
+    }
+}

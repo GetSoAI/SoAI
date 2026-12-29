@@ -8,7 +8,7 @@ import { HARDWARE, MODELS, PLUGINS } from '@core/realtime/streammanager/resource
 import { SEARCH_SOURCE_HARDWARE } from '@core/search/protocols.ts';
 import { extractCollection, normalizeModelForIndex, normalizePluginForIndex } from '@core/search/searchResultNormalization.ts';
 import type { SearchItem } from '@core/search/searchTypes.ts';
-import { type JsonValue, isJsonValue } from '@core/types/jsonValues.ts';
+import { type JsonObject, type JsonValue, isJsonValue } from '@core/types/jsonValues.ts';
 import { hasOwn, isFunction, isObject, isPlainObject } from '@core/typeGuards.ts';
 import { requestWebSocketSnapshotRecord } from '@core/websocketclient/snapshotPayload.ts';
 import type { SearchBackendDependencies, SearchIndexKey } from '@features/search/panel/contracts.ts';
@@ -28,7 +28,7 @@ interface SearchStreamContext {
     updateSearchIndex: (type: SearchIndexKey, items: SearchItem[]) => void;
 }
 
-type HardwareSnapshotRequest = (resource: string) => Promise<JsonValue>;
+type HardwareSnapshotRequest = (resource: string, parameters?: JsonObject) => Promise<JsonValue>;
 
 const updateIndexesFromContributors = (context: SearchStreamContext, source: string, resourceValue: JsonValue): void => {
     for (const contributor of context.dependencies.searchContributors) {
@@ -139,7 +139,7 @@ const hydrateHardwareIndexFromSnapshot = async (context: SearchStreamContext, re
         return;
     }
     try {
-        const snapshot = await requestSnapshot(HARDWARE);
+        const snapshot = await requestSnapshot(HARDWARE, { 'include_gpu_capabilities': false, components: ['cpus', 'gpu', 'disk', 'network'] });
         updateIndexesFromContributors(context, SEARCH_SOURCE_HARDWARE, snapshot);
     } catch (error) {
         errorHandler.debug('SearchPanel', 'Hardware search snapshot unavailable', ensureError(error));

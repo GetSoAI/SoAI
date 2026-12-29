@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import re
+from bisect import bisect_left, bisect_right
 from collections import deque
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from core.errors.exceptions import ValidationError
 from core.openai.stream_transcript.payload_segments import (
     extract_reasoning_text_from_source,
     iter_text_segments_from_payload,
@@ -46,6 +48,7 @@ class OpenAIStreamTextClassifier:
         self._completion_token_fragments: list[str] = []
         self._visible_content_chars = 0
         self._thinking_text_parts: list[str] = []
+        self._thinking_part_ends: list[int] = []
         self._thinking_text_deltas: list[str] = []
         self._thinking_chars = 0
         self._has_thinking_content = False
@@ -70,12 +73,16 @@ class OpenAIStreamTextClassifier:
         self._thinking_tail_duration_ms = None
         self._last_thinking_boundary_ms = int(self._clock_ms())
 
+    def end_thinking_interval(self) -> int:
+        if self._last_thinking_boundary_ms is not None:
+            self._thinking_tail_duration_ms = (
+                self._resolve_elapsed_since_last_thinking_boundary_ms()
+            )
+            self._last_thinking_boundary_ms = None
+        return self.get_thinking_tail_duration_ms()
+
     def _note_thinking_boundary_closed(self) -> None:
-        boundary_ms = self._last_thinking_boundary_ms
-        if boundary_ms is not None:
-            now_ms = int(self._clock_ms())
-            self._thinking_tail_duration_ms = max(0, now_ms - boundary_ms)
-        self._last_thinking_boundary_ms = None
+        self.end_thinking_interval()
         self._thinking_close_events += 1
 
     def _resolve_elapsed_since_last_thinking_boundary_ms(self) -> int:
@@ -101,6 +108,8 @@ class OpenAIStreamTextClassifier:
         self._visible_content_chars += len(text)
         if should_close_thinking_boundary:
             self._note_thinking_boundary_closed()
+        elif self._thinking_depth == 0:
+            self.end_thinking_interval()
 
     def _append_thinking_text(self, text: str) -> None:
         if not text:
@@ -111,6 +120,7 @@ class OpenAIStreamTextClassifier:
         self._thinking_text_deltas.append(text)
         self._completion_token_fragments.append(text)
         self._thinking_chars += len(text)
+        self._thinking_part_ends.append(self._thinking_chars)
 
     def _append_reasoning_mirror(self, text: str) -> None:
         if not text:
@@ -283,6 +293,27 @@ class OpenAIStreamTextClassifier:
 
     def get_thinking_text(self) -> str:
         return "".join(self._thinking_text_parts)
+
+    def get_thinking_text_range(self, start: int, end: int) -> str:
+        if not 0 <= start <= end <= self._thinking_chars:
+            raise ValidationError("Thinking text range is outside the transcript.")
+        if start == end:
+            return ""
+        ends = self._thinking_part_ends
+        first_part = bisect_right(ends, start)
+        last_part = bisect_left(ends, end, lo=first_part)
+        first_offset = start - (ends[first_part - 1] if first_part else 0)
+        last_offset = end - (ends[last_part - 1] if last_part else 0)
+        parts = self._thinking_text_parts
+        if first_part == last_part:
+            return parts[first_part][first_offset:last_offset]
+        return "".join(
+            (
+                parts[first_part][first_offset:],
+                *parts[first_part + 1 : last_part],
+                parts[last_part][:last_offset],
+            )
+        )
 
     def get_thinking_tail_duration_ms(self) -> int:
         if self._thinking_tail_duration_ms is None:

@@ -69,6 +69,7 @@ class McpConnectionsManager {
             } finally {
                 setControlDisabledState(toggle, wasDisabled);
             }
+            await this.#reload();
         });
     }
 }

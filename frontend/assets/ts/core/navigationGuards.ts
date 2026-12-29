@@ -27,7 +27,6 @@ interface GuardOptions {
 interface GuardRegistry {
     register: (guard: GuardFunction, options: GuardOptions) => () => void;
     list: (owner?: PageMountScope | null) => GuardRegistration[];
-    revision: (owner: PageMountScope | null) => { page: number; global: number };
     isCurrent: (registration: GuardRegistration) => boolean;
     subscribe: (listener: () => void) => () => void;
 }
@@ -69,13 +68,6 @@ const isNavigationResultType = (value: NavigationResultType | boolean | null | u
 const createGuardRegistry = (): GuardRegistry => {
     const changes = new EventBus();
     const owners = new Map<PresentationOwner, Map<string | symbol, GuardRegistration>>();
-    const revisions = new WeakMap<PresentationOwner, number>();
-    let globalRevision = 0;
-    const advance = (owner: PresentationOwner): void => {
-        revisions.set(owner, (revisions.get(owner) ?? 0) + 1);
-        if (owner.type === 'global') globalRevision += 1;
-        changes.emit('changed');
-    };
     const register = (guard: GuardFunction, options: GuardOptions): (() => void) => {
         if (!isFunction(guard)) throw new Error('Navigation guard must be a function');
         const { owner } = options;
@@ -95,11 +87,11 @@ const createGuardRegistry = (): GuardRegistry => {
             if (entries.get(key) === registration) {
                 entries.delete(key);
                 if (!entries.size) owners.delete(owner);
-                advance(owner);
+                changes.emit('changed');
             }
             throw error;
         }
-        advance(owner);
+        changes.emit('changed');
         return () => {
             const release = releaseProtection;
             releaseProtection = null;
@@ -108,7 +100,7 @@ const createGuardRegistry = (): GuardRegistry => {
                 if (entries.get(key) !== registration) return;
                 entries.delete(key);
                 if (!entries.size) owners.delete(owner);
-                advance(owner);
+                changes.emit('changed');
             }, failures);
             runCleanupStepCollectingFailure(() => release?.(), failures);
             throwCollectedCleanupFailures(failures);
@@ -118,7 +110,6 @@ const createGuardRegistry = (): GuardRegistry => {
         register,
         subscribe: (listener) => changes.on('changed', listener),
         list: (owner) => [...owners.values()].flatMap((entries) => [...entries.values()]).filter((entry) => owner === undefined || entry.owner.type === 'global' || entry.owner === owner),
-        revision: (owner) => ({ page: owner ? (revisions.get(owner) ?? 0) : 0, global: globalRevision }),
         isCurrent: (registration) => owners.get(registration.owner)?.get(registration.key) === registration && isPresentationOwnerCurrent(registration.owner)
     };
 };
@@ -130,20 +121,20 @@ const subscribeNavigationProtection = (listener: () => void): (() => void) => di
 
 const resolveNavigationDestructionOwner = (owner: PageMountScope | null, authEpoch: number): PageMountScope | null => (owner?.authEpoch === authEpoch ? owner : null);
 
-const captureNavigationProtection = (owner: PageMountScope | null): { isCurrent(): boolean; guards: readonly GuardRegistration[] } => {
+const captureNavigationProtection = (owner: PageMountScope | null): { isCurrent(): boolean; isExtended(): boolean; guards: readonly GuardRegistration[] } => {
     const guards = dirtyStateRegistry.list(owner);
-    const revision = dirtyStateRegistry.revision(owner);
     const protections = guards.map((registration) => ({ registration, revision: registration.getProtectionRevision?.() ?? 0 }));
-    const isCurrent = (): boolean => {
-        const current = dirtyStateRegistry.revision(owner);
-        if (current.page !== revision.page || current.global !== revision.global || (owner !== null && !owner.admission.isCurrent())) return false;
-        for (const protection of protections) {
-            if (!dirtyStateRegistry.isCurrent(protection.registration) || protection.revision !== (protection.registration.getProtectionRevision?.() ?? 0)) return false;
-        }
-        const afterQuery = dirtyStateRegistry.revision(owner);
-        return current.page === afterQuery.page && current.global === afterQuery.global && (owner === null || owner.admission.isCurrent());
+    const hasSameGuards = (): boolean => {
+        const current = dirtyStateRegistry.list(owner);
+        return current.length === guards.length && current.every((registration, index) => registration === guards[index]) && (owner === null || owner.admission.isCurrent());
     };
-    return { isCurrent, guards };
+    const hasSameRevisions = (): boolean => protections.every(({ registration, revision }) => dirtyStateRegistry.isCurrent(registration) && revision === (registration.getProtectionRevision?.() ?? 0));
+    const isCurrent = (): boolean => hasSameGuards() && hasSameRevisions() && hasSameGuards();
+    const isExtended = (): boolean => {
+        const current = dirtyStateRegistry.list(owner);
+        return current.length > guards.length && guards.every((registration) => current.includes(registration)) && (owner === null || owner.admission.isCurrent()) && hasSameRevisions();
+    };
+    return { isCurrent, isExtended, guards };
 };
 
 interface NavigationDestructionProtection extends NavigationProtectionApproval {
@@ -196,7 +187,7 @@ const evaluateDirtyStateGuardBatch = async (contexts: readonly NavigationContext
         throwIfAborted(context.signal);
     }
     if (!isCurrent()) return navigationResult.block('dirty-state-changed');
-    for (const approval of approvals) approval.context.approveDestruction?.({ isCurrent: approval.isCurrent });
+    for (const approval of approvals) approval.context.approveDestruction?.({ isCurrent: approval.isCurrent, isExtended: approval.isExtended });
     return null;
 };
 
@@ -292,7 +283,6 @@ const hasNavigationLossProtection = (): boolean => {
         try {
             if (registration.hasUnsavedChanges?.() === true && dirtyStateRegistry.isCurrent(registration)) return true;
         } catch (error) {
-            if (!dirtyStateRegistry.isCurrent(registration)) continue;
             errorHandler.error('navigationGuards', 'Loss protection query failed', ensureError(error));
             return true;
         }

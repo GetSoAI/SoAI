@@ -1,21 +1,26 @@
 /* SoAI - Shared background tasks wallpaper readiness [frontend/assets/ts/core/backgroundtasks/wallpaperReadiness.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { scaleAnimationDurationMs } from '@core/animations/speed.ts';
-import { CONTENT_CHECK_DELAY_MS, WALLPAPER_BROWSER_CACHE_KEY } from '@core/backgroundtasks/constants.ts';
+import { CONTENT_CHECK_DELAY_MS, WALLPAPER_BROWSER_CACHE_KEY, WALLPAPER_READINESS_TIMEOUT_MS } from '@core/backgroundtasks/constants.ts';
+import { createWallpaperMediaElement, loadWallpaperMedia, releaseWallpaperMedia } from '@core/backgroundtasks/wallpaperMediaLoad.ts';
 import { normalizeOverlayValue } from '@core/backgroundtasks/state.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
-import { sleepMs } from '@core/primitives/sleepMs.ts';
+import { sleepMsAbortable } from '@core/primitives/sleepMsAbortable.ts';
+import { LifecycleScope, type LifecycleRun } from '@core/lifecycle/lifecycleScope.ts';
+import { isAbortError } from '@core/errors/abort.ts';
+import { monotonicMs } from '@core/time/clock.ts';
 import { awaitPresentationFrame } from '@core/runtime/animationFrames.ts';
 import { withTimeout } from '@core/primitives/withTimeout.ts';
 import { removeStorageKey, readStorageJson, writeStorageJson } from '@core/storage/ttlStorageCache.ts';
 import { isFiniteNumber, isObject, isString } from '@core/typeGuards.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
+import { isWallpaperMedia, type WallpaperMedia } from '@core/theme/wallpaperMedia.ts';
 
 interface CachedWallpaperRecord {
     url: string;
+    media: WallpaperMedia;
     overlay: number;
     timestamp: number;
 }
@@ -24,10 +29,9 @@ const EARLY_WALLPAPER_ATTRIBUTE = 'data-soai-early-wallpaper';
 const EARLY_WALLPAPER_PENDING_ATTRIBUTE = 'data-soai-early-wallpaper-pending';
 const EARLY_WALLPAPER_READY_ATTRIBUTE = 'data-soai-early-wallpaper-ready';
 const WALLPAPER_READINESS_MODULE_ID = 'WallpaperReadiness';
-const WALLPAPER_READINESS_TIMEOUT_MS = 120_000;
 
-let activeWallpaperUrl: string | null = null;
-let activeWallpaperPromise: Promise<void> | null = null;
+let activeWallpaper: { url: string; media: WallpaperMedia; promise: Promise<void>; scope: LifecycleScope; run: LifecycleRun } | null = null;
+let fadeTimer: ReturnType<typeof setTimeout> | null = null;
 
 const resolveWallpaperUrl = (url: string): URL => new URL(url.trim(), window.location.href);
 
@@ -48,7 +52,8 @@ const parseCachedWallpaperRecord = (value: JsonObject): CachedWallpaperRecord | 
     const url = value['url'];
     const overlay = value['overlay'];
     const timestamp = value['timestamp'];
-    if (!isString(url) || !url.trim()) {
+    const media = value['media'] === undefined ? 'image' : value['media'];
+    if (!isString(url) || !url.trim() || !isWallpaperMedia(media)) {
         return null;
     }
     const normalizedUrl = normalizeCachedWallpaperUrl(url);
@@ -60,6 +65,7 @@ const parseCachedWallpaperRecord = (value: JsonObject): CachedWallpaperRecord | 
     }
     return {
         url: normalizedUrl,
+        media,
         overlay: normalizeOverlayValue(overlay),
         timestamp
     };
@@ -73,22 +79,13 @@ const readCachedWallpaperRecord = (): CachedWallpaperRecord | null => {
     return parseCachedWallpaperRecord(value);
 };
 
-const preloadWallpaperImage = (url: string): Promise<void> => {
-    const image = new Image();
-    image.decoding = 'async';
-    return new Promise<void>((resolve, reject) => {
-        image.onload = (): void => {
-            if (typeof image.decode === 'function') {
-                terminateHandledPromise(image.decode().then(resolve).catch(reject));
-                return;
-            }
-            resolve();
-        };
-        image.onerror = (): void => {
-            reject(new Error(`Failed to load wallpaper image: ${url}`));
-        };
-        image.src = url;
-    });
+const preloadWallpaper = async (url: string, media: WallpaperMedia, signal: AbortSignal): Promise<void> => {
+    const element = createWallpaperMediaElement(media);
+    try {
+        await loadWallpaperMedia(element, url, signal);
+    } finally {
+        releaseWallpaperMedia(element);
+    }
 };
 
 const setRootEarlyWallpaperReady = (): void => {
@@ -102,27 +99,29 @@ const clearRootEarlyWallpaperState = (): void => {
     document.documentElement.removeAttribute(EARLY_WALLPAPER_READY_ATTRIBUTE);
 };
 
-const setActiveWallpaperReadiness = (url: string): Promise<void> => {
-    if (!url.trim()) {
-        throw new Error('Wallpaper readiness requires a non-empty URL');
-    }
+const setActiveWallpaperReadiness = (url: string, media: WallpaperMedia): Promise<void> => {
+    if (!url.trim()) throw new Error('Wallpaper readiness requires a non-empty URL');
     const normalizedUrl = resolveWallpaperUrl(url).href;
-    if (activeWallpaperUrl === normalizedUrl && activeWallpaperPromise) {
-        return activeWallpaperPromise;
-    }
-    activeWallpaperUrl = normalizedUrl;
-    activeWallpaperPromise = preloadWallpaperImage(normalizedUrl).catch((error) => {
-        throw ensureError(error);
+    if (activeWallpaper?.url === normalizedUrl && activeWallpaper.media === media) return activeWallpaper.promise;
+    if (fadeTimer !== null) clearTimeout(fadeTimer);
+    fadeTimer = null;
+    activeWallpaper?.scope.abort('wallpaper-source-replaced');
+    const scope = new LifecycleScope();
+    const run = scope.begin('wallpaper-source');
+    const promise = preloadWallpaper(normalizedUrl, media, run.signal);
+    activeWallpaper = { url: normalizedUrl, media, promise, scope, run };
+    void promise.catch((error) => {
+        if (scope.isCurrent(run) && !isAbortError(error)) errorHandler.warn(WALLPAPER_READINESS_MODULE_ID, 'Active wallpaper preload failed', ensureError(error));
     });
-    void activeWallpaperPromise.catch((error) => {
-        errorHandler.warn(WALLPAPER_READINESS_MODULE_ID, 'Active wallpaper preload failed', ensureError(error));
-    });
-    return activeWallpaperPromise;
+    return promise;
 };
 
 const clearActiveWallpaperReadiness = (): void => {
-    activeWallpaperUrl = null;
-    activeWallpaperPromise = null;
+    const wallpaper = activeWallpaper;
+    activeWallpaper = null;
+    wallpaper?.scope.abort('wallpaper-readiness-released');
+    if (fadeTimer !== null) clearTimeout(fadeTimer);
+    fadeTimer = null;
 };
 
 const restartVisibleWallpaperFadeIn = (): void => {
@@ -134,8 +133,12 @@ const restartVisibleWallpaperFadeIn = (): void => {
     body.classList.remove('wallpaper-ready');
     void body.offsetWidth;
     body.classList.add('has-wallpaper');
-    window.setTimeout(
+    const wallpaper = activeWallpaper;
+    if (fadeTimer !== null) clearTimeout(fadeTimer);
+    fadeTimer = setTimeout(
         () => {
+            fadeTimer = null;
+            if (activeWallpaper !== wallpaper || !body.isConnected) return;
             body.classList.add('wallpaper-ready');
         },
         scaleAnimationDurationMs(600, body)
@@ -148,31 +151,36 @@ const clearWallpaperCache = (): void => {
 };
 
 const waitForActiveWallpaperReadiness = async (): Promise<void> => {
-    if (!activeWallpaperPromise) {
-        return;
-    }
-    try {
-        await withTimeout(activeWallpaperPromise, {
-            timeoutMs: WALLPAPER_READINESS_TIMEOUT_MS,
-            timeoutMessage: 'Wallpaper readiness timed out'
-        });
-        await sleepMs(CONTENT_CHECK_DELAY_MS);
-        await awaitPresentationFrame(null, 'Wallpaper presentation aborted.');
-    } catch (error) {
-        const runtimeError = ensureError(error);
-        errorHandler.warn(WALLPAPER_READINESS_MODULE_ID, 'Wallpaper readiness failed before preloader finalization', runtimeError);
-        clearWallpaperCache();
-        clearRootEarlyWallpaperState();
+    const deadline = monotonicMs() + WALLPAPER_READINESS_TIMEOUT_MS;
+    while (activeWallpaper !== null) {
+        const wallpaper = activeWallpaper;
+        try {
+            const remainingMs = deadline - monotonicMs();
+            if (remainingMs <= 0) throw new Error('Wallpaper readiness timed out');
+            await withTimeout(wallpaper.promise, { timeoutMs: remainingMs, timeoutMessage: 'Wallpaper readiness timed out' });
+            if (activeWallpaper !== wallpaper) continue;
+            await sleepMsAbortable(wallpaper.run.signal, CONTENT_CHECK_DELAY_MS);
+            await awaitPresentationFrame(wallpaper.run.signal, 'Wallpaper presentation aborted.');
+            if (activeWallpaper === wallpaper) return;
+        } catch (error) {
+            if (activeWallpaper !== wallpaper) continue;
+            const runtimeError = ensureError(error);
+            errorHandler.warn(WALLPAPER_READINESS_MODULE_ID, 'Wallpaper readiness failed before preloader finalization', runtimeError);
+            clearWallpaperCache();
+            clearRootEarlyWallpaperState();
+            return;
+        }
     }
 };
 
-const writeWallpaperCache = (url: string, overlay: number): void => {
+const writeWallpaperCache = (url: string, overlay: number, media: WallpaperMedia): void => {
     const normalizedUrl = url.trim();
     if (!normalizedUrl) {
         throw new Error('Wallpaper cache requires a non-empty URL');
     }
     const value: JsonValue = {
         url: normalizedUrl,
+        media,
         overlay: normalizeOverlayValue(overlay),
         timestamp: Date.now()
     };
@@ -193,15 +201,18 @@ const startCachedWallpaperReadiness = (): void => {
         clearRootEarlyWallpaperState();
         return;
     }
-    void setActiveWallpaperReadiness(cached.url)
+    const promise = setActiveWallpaperReadiness(cached.url, cached.media);
+    void promise
         .then(() => {
+            if (activeWallpaper?.promise !== promise) return;
             setRootEarlyWallpaperReady();
         })
         .catch((error) => {
+            if (activeWallpaper?.promise !== promise || isAbortError(error)) return;
             errorHandler.warn(WALLPAPER_READINESS_MODULE_ID, 'Cached wallpaper failed to load', ensureError(error));
             clearWallpaperCache();
             clearRootEarlyWallpaperState();
         });
 };
 
-export { clearActiveWallpaperReadiness, clearWallpaperCache, restartVisibleWallpaperFadeIn, setActiveWallpaperReadiness, startCachedWallpaperReadiness, waitForActiveWallpaperReadiness, WALLPAPER_READINESS_TIMEOUT_MS, writeWallpaperCache };
+export { clearActiveWallpaperReadiness, clearWallpaperCache, restartVisibleWallpaperFadeIn, setActiveWallpaperReadiness, startCachedWallpaperReadiness, waitForActiveWallpaperReadiness, writeWallpaperCache };

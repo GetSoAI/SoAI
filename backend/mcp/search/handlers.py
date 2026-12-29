@@ -12,9 +12,9 @@ from core.config.numeric import coerce_positive_int
 from core.errors.exceptions import ValidationError
 from core.errors.http_recoverable import HTTP_RECOVERABLE_EXCEPTIONS
 from core.mcp.jsonrpc_validation import (
-    read_optional_jsonrpc_nonempty_str,
     read_optional_jsonrpc_nonempty_str_list,
 )
+from core.validation.strings import coerce_optional_trimmed_str
 from mcp.protocol.types import MCPJSONRPCError
 from mcp.search.providers import get_search_provider_specs
 from mcp.tools.offline_policy import build_offline_mode_error
@@ -40,7 +40,7 @@ def build_mcp_search_tool_handlers(
     ) -> dict[str, JSONValue]:
         search_options: dict[str, JSONValue] = {}
         for argument_name in string_arguments:
-            search_options[argument_name] = read_optional_jsonrpc_nonempty_str(
+            search_options[argument_name] = coerce_optional_trimmed_str(
                 arguments.get(argument_name),
             )
         for argument_name in list_arguments:

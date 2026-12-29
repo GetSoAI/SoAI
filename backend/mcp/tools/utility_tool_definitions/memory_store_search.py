@@ -24,10 +24,8 @@ def build_memory_store_tool(icon: JSONDict) -> JSONDict:
     return {
         "title": "Memory Store",
         "description": (
-            "Store knowledge in the persistent memory graph. "
-            "Create entities (people, projects, concepts), add observations about them, "
-            "and create relations between them. Data persists across conversations. "
-            "Requires approval."
+            "Save entities, observations, and relations in the user’s memory graph across "
+            "conversations. Requires approval."
         ),
         "icons": [icon],
         "input_schema": {
@@ -148,16 +146,14 @@ def build_memory_search_tool(icon: JSONDict) -> JSONDict:
     return {
         "title": "Memory Search",
         "description": (
-            "Search the persistent memory graph by keyword or wildcard. "
-            "Matches entity names and observation content, ranking exact entity names first. "
-            "Returns matching entities with their observations and relations. "
-            "Use '*' to retrieve all entities."
+            "Search memory entity names and observations by case-insensitive substring. Exact "
+            "names rank first. Use * alone to list any entity."
         ),
         "icons": [icon],
         "input_schema": build_object_input_schema(
             properties={
                 "query": build_required_query_property(
-                    description="Search query (matches entity names and observation content). Use '*' to retrieve all entities.",
+                    description="Case-insensitive substring to match in entity names or observations. Use '*' to match any entity, subject to limit and entity_type.",
                 ),
                 "entity_type": {
                     "type": "string",

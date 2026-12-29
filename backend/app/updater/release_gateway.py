@@ -26,12 +26,10 @@ SOAI_RELEASE_DISCOVERY_URL = "https://soai.to/update/latest"
 SOAI_GITHUB_RELEASES_API_URL = "https://api.github.com/repos/GetSoAI/SoAI/releases"
 SOAI_UPDATE_ARCHIVE_BASE_URL = "https://soai.to/update/archive"
 SOAI_UPDATE_INSTALLER_BASE_URL = "https://soai.to/update/installer"
-GITHUB_LATEST_RELEASE_PATH_PATTERN = (
-    r"/repos/[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}/releases/latest\Z"
-)
+GITHUB_RELEASE_PATH_PATTERN = r"/repos/GetSoAI/SoAI/releases/(?:latest|tags/v[1-9][0-9]*\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
 
 
-def _require_github_latest_release_url(location: str) -> str:
+def _require_github_release_url(location: str) -> str:
     validated = require_absolute_http_url(location)
     parsed = urlsplit(validated)
     if parsed.scheme.lower() != "https":
@@ -44,7 +42,7 @@ def _require_github_latest_release_url(location: str) -> str:
         raise ValidationError("Release discovery redirect cannot contain user information.")
     if parsed.query or parsed.fragment:
         raise ValidationError("Release discovery redirect cannot contain a query or fragment.")
-    if re.fullmatch(GITHUB_LATEST_RELEASE_PATH_PATTERN, parsed.path) is None:
+    if re.fullmatch(GITHUB_RELEASE_PATH_PATTERN, parsed.path) is None:
         raise ValidationError("Release discovery redirect path is invalid.")
     return validated
 
@@ -58,7 +56,7 @@ def resolve_release_discovery_redirect(
         raise ValidationError("Release discovery response must be an HTTP 302 redirect.")
     if len(locations) != 1:
         raise ValidationError("Release discovery response must contain one Location header.")
-    return _require_github_latest_release_url(locations[0])
+    return _require_github_release_url(locations[0])
 
 
 def build_update_archive_gateway_url(

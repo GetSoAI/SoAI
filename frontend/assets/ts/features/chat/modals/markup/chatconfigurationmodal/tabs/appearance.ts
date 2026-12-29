@@ -7,15 +7,14 @@ import type { SanitizerApi } from '@core/pagecontext/public.ts';
 import { uiAttr } from '@core/security/uiHtml.ts';
 import { CHAT_CONFIGURATION_MODAL_ID } from '@features/chat/modals/constants.ts';
 import type { ChatPageMarkupContext } from '@features/chat/modals/markup/chatPageMarkupContext.ts';
-import { buildToggleSwitchMarkup, resolveEnabledDisabledToggleLabels } from '@features/chat/modals/markup/chatconfigurationmodal/controls.ts';
+import { renderConfigurationToggle, type ConfigurationToggleLabels } from '@core/forms/configurationFieldMarkup.ts';
+import { resolveEnabledDisabledToggleLabels } from '@features/chat/modals/markup/chatconfigurationmodal/controls.ts';
 import { buildAppearanceInputActionsMarkup } from '@features/chat/modals/markup/chatconfigurationmodal/tabs/appearanceInputActions.ts';
 
-type ToggleLabels = Parameters<typeof buildToggleSwitchMarkup>[0]['labels'];
-
-const buildAppearanceControlsMarkup = (inputArguments: { modalId: string; strings: ChatPageMarkupContext['strings']; sanitizer: SanitizerApi; uiIdAttr: (token: string) => string; enabledDisabledLabels: ToggleLabels; textZoomValueId: string; textZoomValueIdAttr: string }): string => {
+const buildAppearanceControlsMarkup = (inputArguments: { modalId: string; strings: ChatPageMarkupContext['strings']; sanitizer: SanitizerApi; uiIdAttr: (token: string) => string; enabledDisabledLabels: ConfigurationToggleLabels; textZoomValueId: string; textZoomValueIdAttr: string }): string => {
     const { modalId, strings, sanitizer, uiIdAttr, enabledDisabledLabels, textZoomValueId, textZoomValueIdAttr } = inputArguments;
     return `
-  <div class="form-group setting-change-surface chat-config-span-2">
+  <div class="form-group setting-change-surface configuration-span-full">
     <label for="${uiIdAttr('text-zoom-slider')}" data-modal-localize="text">
       ${strings.textZoom}
       <span id="${textZoomValueIdAttr}" class="text-zoom-value">100%</span>
@@ -35,7 +34,7 @@ const buildAppearanceControlsMarkup = (inputArguments: { modalId: string; string
 
   <div class="form-group setting-change-surface">
     <label for="${uiIdAttr('widescreen-checkbox')}" data-modal-localize="text">${strings.widescreenMode}</label>
-    ${buildToggleSwitchMarkup({
+    ${renderConfigurationToggle({
         modalId,
         token: 'widescreen-checkbox',
         inputClassName: 'widescreen-checkbox',
@@ -43,12 +42,12 @@ const buildAppearanceControlsMarkup = (inputArguments: { modalId: string; string
         labels: enabledDisabledLabels,
         dataParameter: 'widescreen_mode'
     })}
-    <span class="chat-configuration-hint" data-modal-localize="text">${strings.widescreenModeHint}</span>
+    <span class="configuration-hint" data-modal-localize="text">${strings.widescreenModeHint}</span>
   </div>
 
   <div class="form-group setting-change-surface">
     <label for="${uiIdAttr('auto-hide-chat-composer-checkbox')}" data-modal-localize="text">${strings.autoHideChatComposer}</label>
-    ${buildToggleSwitchMarkup({
+    ${renderConfigurationToggle({
         modalId,
         token: 'auto-hide-chat-composer-checkbox',
         inputClassName: 'auto-hide-chat-composer-checkbox',
@@ -56,12 +55,12 @@ const buildAppearanceControlsMarkup = (inputArguments: { modalId: string; string
         labels: enabledDisabledLabels,
         dataParameter: 'auto_hide_chat_composer'
     })}
-    <span class="chat-configuration-hint" data-modal-localize="text">${strings.autoHideChatComposerHint}</span>
+    <span class="configuration-hint" data-modal-localize="text">${strings.autoHideChatComposerHint}</span>
   </div>
 
   <div class="form-group setting-change-surface">
     <label for="${uiIdAttr('auto-hide-chat-header-checkbox')}" data-modal-localize="text">${strings.autoHideChatHeader}</label>
-    ${buildToggleSwitchMarkup({
+    ${renderConfigurationToggle({
         modalId,
         token: 'auto-hide-chat-header-checkbox',
         inputClassName: 'auto-hide-chat-header-checkbox',
@@ -69,12 +68,12 @@ const buildAppearanceControlsMarkup = (inputArguments: { modalId: string; string
         labels: enabledDisabledLabels,
         dataParameter: 'auto_hide_chat_header'
     })}
-    <span class="chat-configuration-hint" data-modal-localize="text">${strings.autoHideChatHeaderHint}</span>
+    <span class="configuration-hint" data-modal-localize="text">${strings.autoHideChatHeaderHint}</span>
   </div>
 
   <div class="form-group setting-change-surface">
     <label for="${uiIdAttr('rich-text-checkbox')}" data-modal-localize="text">${strings.richTextMode}</label>
-    ${buildToggleSwitchMarkup({
+    ${renderConfigurationToggle({
         modalId,
         token: 'rich-text-checkbox',
         inputClassName: 'rich-text-checkbox',
@@ -82,12 +81,12 @@ const buildAppearanceControlsMarkup = (inputArguments: { modalId: string; string
         labels: enabledDisabledLabels,
         dataParameter: 'rich_text_enabled'
     })}
-    <span class="chat-configuration-hint" data-modal-localize="text">${strings.richTextModeHint}</span>
+    <span class="configuration-hint" data-modal-localize="text">${strings.richTextModeHint}</span>
   </div>
 
   <div class="form-group setting-change-surface">
     <label for="${uiIdAttr('inline-multimedia-previews-checkbox')}" data-modal-localize="text">${strings.inlineMultimediaPreviews}</label>
-    ${buildToggleSwitchMarkup({
+    ${renderConfigurationToggle({
         modalId,
         token: 'inline-multimedia-previews-checkbox',
         inputClassName: 'inline-multimedia-previews-checkbox',
@@ -95,12 +94,12 @@ const buildAppearanceControlsMarkup = (inputArguments: { modalId: string; string
         labels: enabledDisabledLabels,
         dataParameter: 'inline_multimedia_previews_enabled'
     })}
-    <span class="chat-configuration-hint" data-modal-localize="text">${strings.inlineMultimediaPreviewsHint}</span>
+    <span class="configuration-hint" data-modal-localize="text">${strings.inlineMultimediaPreviewsHint}</span>
   </div>
 
   <div class="form-group setting-change-surface">
     <label for="${uiIdAttr('auto-title-generation-checkbox')}" data-modal-localize="text">${strings.autoTitleGeneration}</label>
-    ${buildToggleSwitchMarkup({
+    ${renderConfigurationToggle({
         modalId,
         token: 'auto-title-generation-checkbox',
         inputClassName: 'auto-title-generation-checkbox',
@@ -108,12 +107,12 @@ const buildAppearanceControlsMarkup = (inputArguments: { modalId: string; string
         labels: enabledDisabledLabels,
         dataParameter: 'auto_title_generation'
     })}
-    <span class="chat-configuration-hint" data-modal-localize="text">${strings.autoTitleGenerationHint}</span>
+    <span class="configuration-hint" data-modal-localize="text">${strings.autoTitleGenerationHint}</span>
   </div>
 
   <div class="form-group setting-change-surface">
     <label for="${uiIdAttr('show-activities-checkbox')}" data-modal-localize="text">${strings.showActivities}</label>
-    ${buildToggleSwitchMarkup({
+    ${renderConfigurationToggle({
         modalId,
         token: 'show-activities-checkbox',
         inputClassName: 'show-activities-checkbox',
@@ -121,12 +120,24 @@ const buildAppearanceControlsMarkup = (inputArguments: { modalId: string; string
         labels: enabledDisabledLabels,
         dataParameter: 'show_activities'
     })}
-    <span class="chat-configuration-hint" data-modal-localize="text">${strings.showActivitiesHint}</span>
+    <span class="configuration-hint" data-modal-localize="text">${strings.showActivitiesHint}</span>
+  </div>
+
+  <div class="form-group setting-change-surface">
+    <label for="${uiIdAttr('group-similar-activities-checkbox')}" data-modal-localize="text">${strings.groupSimilarActivities}</label>
+    ${renderConfigurationToggle({
+        modalId,
+        token: 'group-similar-activities-checkbox',
+        inputClassName: 'group-similar-activities-checkbox',
+        checked: true,
+        labels: enabledDisabledLabels,
+        dataParameter: 'group_similar_activities'
+    })}
   </div>
 
   <div class="form-group setting-change-surface">
     <label for="${uiIdAttr('show-activity-elapsed-time-checkbox')}" data-modal-localize="text">${strings.showActivityElapsedTime}</label>
-    ${buildToggleSwitchMarkup({
+    ${renderConfigurationToggle({
         modalId,
         token: 'show-activity-elapsed-time-checkbox',
         inputClassName: 'show-activity-elapsed-time-checkbox',
@@ -134,12 +145,12 @@ const buildAppearanceControlsMarkup = (inputArguments: { modalId: string; string
         labels: enabledDisabledLabels,
         dataParameter: 'show_activity_elapsed_time'
     })}
-    <span class="chat-configuration-hint" data-modal-localize="text">${strings.showActivityElapsedTimeHint}</span>
+    <span class="configuration-hint" data-modal-localize="text">${strings.showActivityElapsedTimeHint}</span>
   </div>
 
   <div class="form-group setting-change-surface">
     <label for="${uiIdAttr('hide-automation-runs-checkbox')}" data-modal-localize="text">${strings.hideAutomationRuns}</label>
-    ${buildToggleSwitchMarkup({
+    ${renderConfigurationToggle({
         modalId,
         token: 'hide-automation-runs-checkbox',
         inputClassName: 'hide-automation-runs-checkbox',
@@ -147,12 +158,12 @@ const buildAppearanceControlsMarkup = (inputArguments: { modalId: string; string
         labels: enabledDisabledLabels,
         dataParameter: 'hide_automation_runs'
     })}
-    <span class="chat-configuration-hint" data-modal-localize="text">${strings.hideAutomationRunsHint}</span>
+    <span class="configuration-hint" data-modal-localize="text">${strings.hideAutomationRunsHint}</span>
   </div>
 
   <div class="form-group setting-change-surface">
     <label for="${uiIdAttr('hide-messaging-conversations-checkbox')}" data-modal-localize="text">${strings.hideMessagingConversations}</label>
-    ${buildToggleSwitchMarkup({
+    ${renderConfigurationToggle({
         modalId,
         token: 'hide-messaging-conversations-checkbox',
         inputClassName: 'hide-messaging-conversations-checkbox',
@@ -160,12 +171,25 @@ const buildAppearanceControlsMarkup = (inputArguments: { modalId: string; string
         labels: enabledDisabledLabels,
         dataParameter: 'hide_messaging_conversations'
     })}
-    <span class="chat-configuration-hint" data-modal-localize="text">${strings.hideMessagingConversationsHint}</span>
+    <span class="configuration-hint" data-modal-localize="text">${strings.hideMessagingConversationsHint}</span>
+  </div>
+
+  <div class="form-group setting-change-surface">
+    <label for="${uiIdAttr('hide-people-conversations-checkbox')}" data-modal-localize="text">${strings.hidePeopleConversations}</label>
+    ${renderConfigurationToggle({
+        modalId,
+        token: 'hide-people-conversations-checkbox',
+        inputClassName: 'hide-people-conversations-checkbox',
+        checked: false,
+        labels: enabledDisabledLabels,
+        dataParameter: 'hide_people_conversations'
+    })}
+    <span class="configuration-hint" data-modal-localize="text">${strings.hidePeopleConversationsHint}</span>
   </div>
 
   <div class="form-group setting-change-surface">
     <label for="${uiIdAttr('notify-completion-checkbox')}" data-modal-localize="text">${strings.notifyOnCompletion}</label>
-    ${buildToggleSwitchMarkup({
+    ${renderConfigurationToggle({
         modalId,
         token: 'notify-completion-checkbox',
         inputClassName: 'notify-completion-checkbox',
@@ -173,12 +197,12 @@ const buildAppearanceControlsMarkup = (inputArguments: { modalId: string; string
         labels: enabledDisabledLabels,
         dataParameter: 'notify_on_completion'
     })}
-    <span class="chat-configuration-hint" data-modal-localize="text">${strings.notifyOnCompletionHint}</span>
+    <span class="configuration-hint" data-modal-localize="text">${strings.notifyOnCompletionHint}</span>
   </div>
 
   <div class="form-group setting-change-surface">
     <label for="${uiIdAttr('notify-error-checkbox')}" data-modal-localize="text">${strings.notifyOnError}</label>
-    ${buildToggleSwitchMarkup({
+    ${renderConfigurationToggle({
         modalId,
         token: 'notify-error-checkbox',
         inputClassName: 'notify-error-checkbox',
@@ -186,12 +210,12 @@ const buildAppearanceControlsMarkup = (inputArguments: { modalId: string; string
         labels: enabledDisabledLabels,
         dataParameter: 'notify_on_error'
     })}
-    <span class="chat-configuration-hint" data-modal-localize="text">${strings.notifyOnErrorHint}</span>
+    <span class="configuration-hint" data-modal-localize="text">${strings.notifyOnErrorHint}</span>
   </div>
 
   <div class="form-group setting-change-surface">
     <label for="${uiIdAttr('microphone-sound-effects-checkbox')}" data-modal-localize="text">${strings.microphoneSoundEffects}</label>
-    ${buildToggleSwitchMarkup({
+    ${renderConfigurationToggle({
         modalId,
         token: 'microphone-sound-effects-checkbox',
         inputClassName: 'microphone-sound-effects-checkbox',
@@ -199,7 +223,7 @@ const buildAppearanceControlsMarkup = (inputArguments: { modalId: string; string
         labels: enabledDisabledLabels,
         dataParameter: 'microphone_sound_effects_enabled'
     })}
-    <span class="chat-configuration-hint" data-modal-localize="text">${strings.microphoneSoundEffectsHint}</span>
+    <span class="configuration-hint" data-modal-localize="text">${strings.microphoneSoundEffectsHint}</span>
   </div>
 
 ${buildAppearanceInputActionsMarkup({ modalId, strings, sanitizer, uiIdAttr, enabledDisabledLabels })}
@@ -214,7 +238,7 @@ const buildAppearanceTabMarkup = (context: ChatPageMarkupContext): string => {
 
     return `
 <div id="${uiIdAttr('appearance-content')}" class="tab-content chat-config-appearance-tab">
-  <div class="chat-config-grid">
+  <div class="configuration-grid ui-modal-grid">
 ${buildAppearanceControlsMarkup({
     modalId,
     strings: context.strings,

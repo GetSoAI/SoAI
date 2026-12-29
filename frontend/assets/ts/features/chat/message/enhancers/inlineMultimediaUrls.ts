@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { getLocation } from '@core/environment/public.ts';
-import { buildFileExplorerDeepLink, buildFileExplorerSearchLink, resolveFileExplorerDeepLinkPath } from '@core/fileexplorerbrowser/deepLinks.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { resolveHttpUrl } from '@core/security/public.ts';
 
@@ -17,4 +16,4 @@ const resolveInlineMediaHttpHref = (rawHref: string): string => {
     return resolved;
 };
 
-export { buildFileExplorerDeepLink, buildFileExplorerSearchLink, resolveFileExplorerDeepLinkPath, resolveInlineMediaHttpHref };
+export { resolveInlineMediaHttpHref };

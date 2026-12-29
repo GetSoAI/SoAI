@@ -4,22 +4,20 @@
 from __future__ import annotations
 
 import asyncio
-import os
-import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from core.concurrency.joined_thread_call import run_joined_thread_call
+from core.concurrency.deadlines import MonotonicDeadline, deadline_after
 from core.di.validation import require_dependencies
 from core.errors.exceptions import SoAITimeoutError
-from core.files.temp_directory_scope import scoped_temp_directory
 from core.files.upload_policy import resolve_temp_directory_runtime
-from core.media.audio_extraction import estimate_wav_bytes, extract_audio_chunk
+from core.media.audio_extraction import scoped_audio_chunk
 from core.media.timeline import map_chunk_transcript, plan_audio_chunks
 from core.media.transcription_contracts import SpeechChunkRequest
 from core.media.types import TranscriptionResult, TranscriptSegment
 
 if TYPE_CHECKING:
+    from core.concurrency.bounded_blocking import BoundedBlockingPool
     from core.config.protocols import ConfigProtocol
     from core.hardware.protocols_storage import StorageManagerProtocol
     from core.media.protocols import TranscriptionChunkGatewayProtocol
@@ -39,6 +37,7 @@ class TranscriptionRuntimeDependencies:
     audio_extraction_timeout_seconds: float
     temp_reservation_safety_multiplier: int
     storage_manager: StorageManagerProtocol
+    file_content_pool: BoundedBlockingPool
 
     def __post_init__(self) -> None:
         require_dependencies(
@@ -47,6 +46,7 @@ class TranscriptionRuntimeDependencies:
             chunk_seconds=self.chunk_seconds,
             config=self.config,
             gateway=self.gateway,
+            file_content_pool=self.file_content_pool,
             storage_manager=self.storage_manager,
             temp_reservation_safety_multiplier=self.temp_reservation_safety_multiplier,
         )
@@ -55,6 +55,7 @@ class TranscriptionRuntimeDependencies:
 class TranscriptionRuntime:
     def __init__(self, deps: TranscriptionRuntimeDependencies) -> None:
         self._gateway = deps.gateway
+        self._pool = deps.file_content_pool
         self._chunk_seconds = deps.chunk_seconds
         self._audio_extraction_timeout_seconds = deps.audio_extraction_timeout_seconds
         self._temp_reservation_safety_multiplier = deps.temp_reservation_safety_multiplier
@@ -87,67 +88,51 @@ class TranscriptionRuntime:
                 mapped_segment_details: list[JSONDict] = []
                 transcript_parts: list[str] = []
                 detected_language = None
-                async with scoped_temp_directory(
-                    directory=self._temp_root,
-                    prefix="media-transcription-",
-                    operation_label="media-transcription",
-                ) as scratch_dir:
-                    for chunk_index, chunk in enumerate(chunks):
-                        remaining = _require_remaining(request.extraction_deadline)
-                        chunk_path = os.path.join(scratch_dir, f"chunk-{chunk.index:06d}.wav")
-                        estimate = estimate_wav_bytes(
-                            chunk.end_seconds - chunk.start_seconds,
-                            self._temp_reservation_safety_multiplier,
+                for chunk_index, chunk in enumerate(chunks):
+                    _require_remaining(request.extraction_deadline)
+                    local_deadline = deadline_after(self._audio_extraction_timeout_seconds)
+                    chunk_deadline = MonotonicDeadline(
+                        min(local_deadline.deadline_monotonic, request.extraction_deadline)
+                    )
+                    async with scoped_audio_chunk(
+                        directory=self._temp_root,
+                        chunk=chunk,
+                        storage=self._storage_manager,
+                        safety_multiplier=self._temp_reservation_safety_multiplier,
+                        deadline=chunk_deadline,
+                        pool=self._pool,
+                        stdin_descriptor=await request.source.prepare_input(chunk_deadline),
+                        stream_index=request.stream_index,
+                    ) as audio:
+                        await request.source.verify(chunk_deadline)
+                        _require_remaining(request.extraction_deadline)
+                        chunk_result = await self._gateway.transcribe_chunk(
+                            SpeechChunkRequest(
+                                file_path=audio.path,
+                                byte_count=audio.byte_count,
+                                chunk_index=chunk.index,
+                                model=model,
+                                options=request.options,
+                                request_context=request.request_context,
+                                deadline_monotonic=request.extraction_deadline,
+                            ),
                         )
-                        with self._storage_manager.reserve_disk_space(
-                            path=chunk_path,
-                            required_bytes=estimate,
-                            operation="core.media.transcription.audio_chunk",
-                            details={"chunk_index": chunk.index},
-                        ) as reservation:
-                            await extract_audio_chunk(
-                                source_path=request.source_path,
-                                chunk=chunk,
-                                output_path=chunk_path,
-                                timeout_seconds=min(
-                                    remaining, self._audio_extraction_timeout_seconds
-                                ),
-                            )
-                            chunk_size = await run_joined_thread_call(
-                                os.path.getsize,
-                                chunk_path,
-                                task_name="media-transcription-chunk-size",
-                            )
-                            with reservation.claim_write_bytes(chunk_size) as claim:
-                                claim.commit()
-                            _require_remaining(request.extraction_deadline)
-                            chunk_result = await self._gateway.transcribe_chunk(
-                                SpeechChunkRequest(
-                                    file_path=chunk_path,
-                                    byte_count=chunk_size,
-                                    chunk_index=chunk.index,
-                                    model=model,
-                                    options=request.options,
-                                    request_context=request.request_context,
-                                    deadline_monotonic=request.extraction_deadline,
-                                ),
-                            )
-                        mapped = map_chunk_transcript(
-                            chunk,
-                            chunk_result,
-                            media_duration_seconds=request.duration_seconds,
+                    mapped = map_chunk_transcript(
+                        chunk,
+                        chunk_result,
+                        media_duration_seconds=request.duration_seconds,
+                    )
+                    if mapped.text:
+                        transcript_parts.append(mapped.text)
+                    mapped_segments.extend(mapped.segments)
+                    mapped_segment_details.extend(mapped.segment_details)
+                    if detected_language is None and mapped.language is not None:
+                        detected_language = mapped.language
+                    if request.progress_callback is not None:
+                        await request.progress_callback(
+                            (chunk_index + 1) / chunks.total_chunks,
+                            "transcribing_audio",
                         )
-                        if mapped.text:
-                            transcript_parts.append(mapped.text)
-                        mapped_segments.extend(mapped.segments)
-                        mapped_segment_details.extend(mapped.segment_details)
-                        if detected_language is None and mapped.language is not None:
-                            detected_language = mapped.language
-                        if request.progress_callback is not None:
-                            await request.progress_callback(
-                                (chunk_index + 1) / chunks.total_chunks,
-                                "transcribing_audio",
-                            )
                 return TranscriptionResult(
                     text=" ".join(transcript_parts),
                     language=detected_language,
@@ -164,8 +149,6 @@ class TranscriptionRuntime:
         await self._gateway.shutdown()
 
 
-def _require_remaining(extraction_deadline: float) -> float:
-    remaining = extraction_deadline - time.monotonic()
-    if remaining <= 0:
+def _require_remaining(extraction_deadline: float) -> None:
+    if MonotonicDeadline(extraction_deadline).expired():
         raise SoAITimeoutError("Media transcription deadline expired.")
-    return remaining

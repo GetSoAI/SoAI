@@ -1,9 +1,10 @@
-"""SoAI - V1 release artifact contract [backend/app/updater/release_contract.py]"""
+"""SoAI - Versioned release artifact contract [backend/app/updater/release_contract.py]"""
 # SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 from __future__ import annotations
 
 import re
+from enum import Enum
 
 from app.updater.release_manifest_types import ReleaseInstaller, ReleaseUpdateArchive
 from core.errors.exceptions import ValidationError
@@ -15,6 +16,7 @@ from core.meta.software_update_platforms import (
 )
 
 __all__ = (
+    "ReleaseSigningPolicy",
     "checksum_asset_name",
     "linux_update_archive_name",
     "macos_release_manifest_asset_name",
@@ -22,6 +24,7 @@ __all__ = (
     "os_linux_update_archive_name",
     "release_manifest_asset_name",
     "release_manifest_signature_asset_name",
+    "release_signing_policy",
     "require_canonical_release_version",
     "validate_release_artifact_contract",
     "windows_complete_archive_name",
@@ -41,6 +44,39 @@ def require_canonical_release_version(version: str) -> str:
     return version
 
 
+class ReleaseSigningPolicy(Enum):
+    ED25519 = (1, "ed25519", "release_public_key.txt", 32, 64)
+    MLDSA87 = (2, "ml-dsa-87", "release_mldsa87_public_key.txt", 2592, 4627)
+
+    def __init__(
+        self,
+        schema: int,
+        algorithm: str,
+        public_key_file: str,
+        public_key_bytes: int,
+        signature_bytes: int,
+    ) -> None:
+        self.schema = schema
+        self.algorithm = algorithm
+        self.public_key_file = public_key_file
+        self.public_key_bytes = public_key_bytes
+        self.signature_bytes = signature_bytes
+
+
+def release_signing_policy(version: str, edition: str) -> ReleaseSigningPolicy:
+    require_canonical_release_version(version)
+    if edition == "soai-os":
+        return ReleaseSigningPolicy.ED25519
+    if edition != "soai-core":
+        raise ValidationError("Invalid release edition.")
+    numeric = version.split("-", 1)[0].split("+", 1)[0]
+    if len(numeric) > 64:
+        raise ValidationError("Invalid release version.")
+    if tuple(map(int, numeric.split("."))) > (2, 0, 0):
+        return ReleaseSigningPolicy.MLDSA87
+    return ReleaseSigningPolicy.ED25519
+
+
 def linux_update_archive_name(version: str) -> str:
     return f"SoAI-{version}-linux-complete.zip"
 
@@ -58,7 +94,7 @@ def windows_complete_archive_name(version: str) -> str:
 
 
 def windows_release_manifest_asset_name(version: str) -> str:
-    return f"SoAI-{version}-windows-release-manifest-v1.json"
+    return f"SoAI-{version}-windows-release-manifest-v{release_signing_policy(version, 'soai-core').schema}.json"
 
 
 def os_linux_update_archive_name(version: str) -> str:
@@ -74,7 +110,7 @@ def release_manifest_asset_name(
     if edition == "soai-core" and platform_id in MACOS_UPDATE_PLATFORMS:
         return macos_release_manifest_asset_name(version)
     prefix = "SoAI" if edition == "soai-core" else "SoAI-OS"
-    return f"{prefix}-{version}-release-manifest-v1.json"
+    return f"{prefix}-{version}-release-manifest-v{release_signing_policy(version, edition).schema}.json"
 
 
 def release_manifest_signature_asset_name(
@@ -87,7 +123,7 @@ def release_manifest_signature_asset_name(
 
 
 def macos_release_manifest_asset_name(version: str) -> str:
-    return f"SoAI-{version}-macos-release-manifest-v1.json"
+    return f"SoAI-{version}-macos-release-manifest-v{release_signing_policy(version, 'soai-core').schema}.json"
 
 
 def checksum_asset_name(artifact_name: str) -> str:

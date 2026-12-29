@@ -31,7 +31,10 @@ interface ConnectionTransition {
     publicOrigin: string | null;
 }
 
+type RestartTargetAction = 'restartApplication' | 'rebootSystem';
+
 interface RestartState {
+    effectiveTarget?: RestartTargetAction | null;
     required: boolean;
     timestamp: number | null;
     pid: number | null;
@@ -102,7 +105,13 @@ const normalizeConnectionTransition = (source: JsonValue | undefined): Connectio
 const normalizeRestartState = (payload: JsonValue | null | undefined): RestartState => {
     if (!isObject(payload)) throw new Error('Restart state payload must be an object');
     if (!isBoolean(payload['required'])) throw new Error('Restart state payload missing required flag');
+    const target = payload['effective_target'];
+    if (target !== undefined) {
+        if (target !== null && target !== 'restartApplication' && target !== 'rebootSystem') throw new Error('Invalid restart state effective_target');
+        if ((target !== null) !== payload['required']) throw new Error('Restart state effective_target contradicts required flag');
+    }
     return {
+        ...(target !== undefined ? { effectiveTarget: target } : {}),
         required: payload['required'],
         timestamp: isFiniteNumber(payload['timestamp']) ? Number(payload['timestamp']) : null,
         pid: isFiniteNumber(payload['pid']) ? Number(payload['pid']) : null,
@@ -139,4 +148,4 @@ const fetchRestartState = async (): Promise<RestartState> => {
 };
 
 export { fetchRestartState, normalizeRestartState, normalizeReasons, normalizeNotifications, extractCanonicalState, createEmptyRestartState };
-export type { ConnectionScheme, ConnectionTransition, RestartState, RestartNotification };
+export type { ConnectionScheme, ConnectionTransition, RestartState, RestartNotification, RestartTargetAction };

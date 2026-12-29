@@ -28,6 +28,8 @@ from core.events.types_system import (
     SoAIBenchRunUpdatedEvent,
     SoAIMainStateChangedEvent,
 )
+from core.events.types_tasks import TaskProgressEvent
+from core.openai.provider_replay import project_public_inference_payload
 from core.timing.epoch import epoch_ms
 
 if TYPE_CHECKING:
@@ -42,7 +44,7 @@ def event_to_transport_payload(event: Event | JSONDict) -> JSONDict:
         data.pop("reply_channel", None)
         data.pop("context", None)
         event_type = data.pop("type", "DictEvent")
-        return {"type": event_type, **data}
+        return project_public_inference_payload({"type": event_type, **data})
     if not is_dataclass(event) or isinstance(event, type):
         raise StateError(
             f"Failed to serialize event to dictionary: event is not a dataclass ({type(event).__name__}).",
@@ -60,6 +62,8 @@ def event_to_transport_payload(event: Event | JSONDict) -> JSONDict:
         ) from exception
     data.pop("reply_channel", None)
     data.pop("context", None)
+    if isinstance(event, TaskProgressEvent) and event.studio_inference_progress is None:
+        data.pop("studio_inference_progress", None)
     if isinstance(event, GPUSavedSettingsChangedEvent):
         data.pop("observation_failure", None)
         if event.observation_failure is not None:
@@ -124,7 +128,7 @@ def event_to_transport_payload(event: Event | JSONDict) -> JSONDict:
             data.pop("color", None)
     if isinstance(event, MessageSavedEvent) and data.get("message") is None:
         data.pop("message", None)
-    return {"type": type(event).__name__, **data}
+    return project_public_inference_payload({"type": type(event).__name__, **data})
 
 
 def _resolve_telemetry_timestamp_ms(data: JSONDict) -> int:

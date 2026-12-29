@@ -1,8 +1,9 @@
 /* SoAI - Wizard AI setup hardware facts [frontend/assets/ts/pages/wizard/services/aisetup/facts/mappers.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { HardwareGpuSnapshot, HardwareSnapshotResponse } from '@core/api/contracts/hardwareContractTypes.ts';
-import { detectHardwareBrand, type HardwareBrand } from '@core/hardwareBrands.ts';
+import type { HardwareGpuInventorySource, HardwareGpuSnapshot, HardwareSnapshotResponse } from '@core/api/contracts/hardwareContractTypes.ts';
+import { HARDWARE_BRANDS, detectHardwareBrand, type HardwareBrand } from '@core/hardwareBrands.ts';
+import { isGpuComputeCandidate } from '@core/hardwareSnapshot.ts';
 import { toLowerCase } from '@core/normalize.ts';
 
 const MEBIBYTE = 1024 * 1024;
@@ -29,10 +30,32 @@ const readGpuFacts = (gpu: HardwareGpuSnapshot): HardwareGpuFacts => {
     };
 };
 
-const readHardwareFacts = (snapshot: HardwareSnapshotResponse | null): HardwareFacts => ({
-    systemRamBytes: readPositive(snapshot?.memory?.totalBytes),
-    gpus: (snapshot?.gpu?.gpus ?? []).filter((gpu) => gpu.computeCapable !== false).map(readGpuFacts)
-});
+const isVendorSource = (name: string): name is HardwareBrand => HARDWARE_BRANDS.some((brand) => brand === name);
+
+const isSourceComplete = (source: HardwareGpuInventorySource): boolean => source.state === 'observed' || source.state === 'unknown';
+
+const isPhysicalInventoryObserved = (sources: Readonly<Record<string, HardwareGpuInventorySource>>): boolean => {
+    const windowsInventory = sources['setupapi'] ?? sources['cim'];
+    if (windowsInventory !== undefined) return windowsInventory.state === 'observed';
+    return Object.entries(sources).some(([name, source]) => !isVendorSource(name) && source.state === 'observed');
+};
+
+const readUnqueryableVendors = (snapshot: HardwareSnapshotResponse | null): ReadonlySet<HardwareBrand> => {
+    const sources = snapshot?.gpu?.inventorySources;
+    if (sources === undefined || !isPhysicalInventoryObserved(sources)) return new Set();
+    return new Set(Object.entries(sources).flatMap(([name, source]) => (isVendorSource(name) && !isSourceComplete(source) ? [name] : [])));
+};
+
+const readHardwareFacts = (snapshot: HardwareSnapshotResponse | null): HardwareFacts => {
+    const unqueryableVendors = readUnqueryableVendors(snapshot);
+    return {
+        systemRamBytes: readPositive(snapshot?.memory?.totalBytes),
+        gpus: (snapshot?.gpu?.gpus ?? [])
+            .filter(isGpuComputeCandidate)
+            .map(readGpuFacts)
+            .filter((gpu) => !unqueryableVendors.has(gpu.brand))
+    };
+};
 
 const hardwareFactsRequireRetry = (snapshot: HardwareSnapshotResponse | null): boolean => {
     if (snapshot === null || snapshot.gpu === undefined) return true;
@@ -40,18 +63,9 @@ const hardwareFactsRequireRetry = (snapshot: HardwareSnapshotResponse | null): b
     if (snapshot.memory === undefined && memoryStatus !== 'unavailable') return true;
     if (memoryStatus === 'stale' || memoryStatus === 'disconnected' || memoryStatus === 'partial' || (memoryStatus === 'unavailable' && readPositive(snapshot.memory?.totalBytes) !== null)) return true;
     const gpuStatus = snapshot.componentStatus?.['gpu']?.status;
-    if (gpuStatus === 'stale' || gpuStatus === 'disconnected' || gpuStatus === 'partial' || (gpuStatus === 'unavailable' && snapshot.gpu.gpus.length > 0)) return true;
-    const sources = snapshot.gpu.inventorySources;
-    const nvidiaOptional =
-        sources?.['cim']?.state === 'observed' &&
-        snapshot.gpu.gpus.every((gpu) => {
-            const vendors = [gpu.type, gpu.vendor].filter((vendor): vendor is string => vendor !== undefined).map((vendor) => toLowerCase(vendor));
-            return vendors.length > 0 && vendors.every((vendor) => vendor === vendors[0] && (vendor === 'amd' || vendor === 'intel'));
-        });
-    return Object.entries(sources ?? {}).some(([name, source]) => {
-        if (name === 'nvidia' && nvidiaOptional && (source.state === 'query_failed' || source.state === 'runtime_unavailable')) return false;
-        return source.state !== 'observed' && source.state !== 'unknown';
-    });
+    const unqueryableVendors = readUnqueryableVendors(snapshot);
+    if (gpuStatus === 'stale' || gpuStatus === 'disconnected' || (gpuStatus === 'partial' && unqueryableVendors.size === 0) || (gpuStatus === 'unavailable' && snapshot.gpu.gpus.length > 0)) return true;
+    return Object.entries(snapshot.gpu.inventorySources ?? {}).some(([name, source]) => !(isVendorSource(name) && unqueryableVendors.has(name)) && !isSourceComplete(source));
 };
 
 export { hardwareFactsRequireRetry, readHardwareFacts };

@@ -1,7 +1,10 @@
 /* SoAI - Chat feature inline activity header row [frontend/assets/ts/features/chat/message/messageview/inlineActivityHeaderRow.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { CHAT_ACTIONS } from '@features/chat/chatActionIds.ts';
+import type { ActivityGroupSummary } from '@features/chat/message/messageview/types.ts';
 import { i18n } from '@core/i18n/index.ts';
+import { sliceUnicodeCodePoints, unicodeCodePointLength } from '@core/primitives/text.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import type { IconOptions } from '@core/ui/icons/iconservice/public.ts';
 import type { InlineLoadingActivitySegment } from '@features/chat/message/messageSegments.ts';
@@ -10,8 +13,8 @@ import { STREAMED_PREVIEW_ATTRIBUTE_NAMES, stripTrailingPreviewDot } from '@feat
 type InlineActivityHeaderTagName = 'div' | 'span';
 type InlineActivityLeadingVariant = 'expander' | 'hourglass' | 'dot';
 
-const INLINE_ACTIVITY_CLOSE_BUTTON_CLASS = 'ui-round-button ui-round-button--inline inline-activity-close-button';
-const INLINE_ACTIVITY_STOP_BUTTON_CLASS = 'ui-round-button ui-round-button--inline inline-activity-stop-button';
+const INLINE_ACTIVITY_CLOSE_BUTTON_CLASS = 'ui-round-button ui-round-button--inline ui-round-button--modal-close inline-activity-close-button';
+const INLINE_ACTIVITY_STOP_BUTTON_CLASS = 'ui-round-button ui-round-button--inline ui-round-button--stop inline-activity-stop-button';
 
 interface InlineActivityHeaderDependencies {
     escapeAttribute: (value: string) => string;
@@ -21,6 +24,7 @@ interface InlineActivityHeaderDependencies {
 
 interface InlineActivityPreviewArguments {
     text: string;
+    fileDetail?: boolean | undefined;
     rootAttributes?: string | undefined;
     rootClassName?: string | undefined;
     textAttributes?: string | undefined;
@@ -67,6 +71,12 @@ const renderInlineActivityPreview = (dependencies: InlineActivityHeaderDependenc
     const rootAttributes = inputArguments.rootAttributes ? ` ${inputArguments.rootAttributes.trim()}` : '';
     const rootClassName = inputArguments.rootClassName ? ` ${inputArguments.rootClassName.trim()}` : '';
     const textAttributes = inputArguments.textAttributes ? ` ${inputArguments.textAttributes.trim()}` : '';
+    if (inputArguments.fileDetail) {
+        const trailingStart = Math.max(0, unicodeCodePointLength(inputArguments.text) - 12);
+        const leading = dependencies.escapeHtml(sliceUnicodeCodePoints(inputArguments.text, 0, trailingStart));
+        const trailing = dependencies.escapeHtml(sliceUnicodeCodePoints(inputArguments.text, trailingStart));
+        return `<span class="inline-activity-preview${rootClassName}"${hiddenAttribute}${rootAttributes}><span dir="ltr" class="inline-activity-preview-text" data-file-preview="true"${textAttributes}><span class="inline-activity-file-preview-leading">${leading}</span><span class="inline-activity-file-preview-trailing">${trailing}</span></span></span>`;
+    }
     const previewText = stripTrailingPreviewDot(inputArguments.text);
     return `<span class="inline-activity-preview${rootClassName}"${hiddenAttribute}${rootAttributes}><span dir="auto" class="inline-activity-preview-text"${textAttributes}>${dependencies.escapeHtml(previewText)}</span></span>`;
 };
@@ -88,7 +98,7 @@ const renderInlineActivityStopButton = (dependencies: InlineActivityHeaderDepend
     const assistantTurnAttr = dependencies.escapeAttribute(String(inputArguments.assistantTurnAtMs));
     const modelVariantAttr = dependencies.escapeAttribute(String(inputArguments.modelVariantIndex));
     const labelAttr = dependencies.escapeAttribute(inputArguments.label);
-    return `<button type="button" class="${className}" data-action="${actionAttr}" data-call-id="${callIdAttr}" data-assistant-turn-ts="${assistantTurnAttr}" data-model-variant-index="${modelVariantAttr}" aria-label="${labelAttr}" data-tooltip="${labelAttr}">${icon}</button>`;
+    return `<button type="button" class="${className}" data-presence-visual-only data-action="${actionAttr}" data-call-id="${callIdAttr}" data-assistant-turn-ts="${assistantTurnAttr}" data-model-variant-index="${modelVariantAttr}" aria-label="${labelAttr}" data-tooltip="${labelAttr}">${icon}</button>`;
 };
 
 const renderInlineActivityHeaderRow = (
@@ -106,42 +116,45 @@ const renderInlineActivityHeaderRow = (
         requiresCallId?: boolean | undefined;
         toggleEnabled: boolean;
         separatorDotHidden?: boolean | undefined;
-        expandedCloseButton?: boolean | undefined;
+        group?: ActivityGroupSummary;
         stopButton?: InlineActivityStopButtonArguments | null | undefined;
     }
 ): string => {
-    const attrs = (() => {
+    const actionAttributes = (() => {
         if (!inputArguments.toggleEnabled) {
-            return ` aria-disabled="true" data-toggle-disabled="true"`;
+            return '';
         }
         if (inputArguments.actionId && inputArguments.requiresCallId !== false && (!inputArguments.callId || !inputArguments.callId.trim())) {
             throw new Error('Inline activity toggle requires a call id.');
         }
         const action = inputArguments.actionId ? ` data-action="${dependencies.escapeAttribute(inputArguments.actionId)}"` : '';
         const callId = inputArguments.callId ? ` data-call-id="${dependencies.escapeAttribute(inputArguments.callId)}"` : '';
-        return `${action}${callId} aria-disabled="false"`;
+        return `${action}${callId}`;
     })();
+    const attrs = inputArguments.toggleEnabled ? `${actionAttributes} aria-disabled="false"` : ' aria-disabled="true" data-toggle-disabled="true"';
 
     const preview = inputArguments.previewHtml.trim();
     const duration = inputArguments.durationHtml.trim();
+    const badge = inputArguments.group ? `<span class="inline-activity-group-count ui-badge ui-badge--compact">${String(inputArguments.group.count)}</span>` : '';
     const separatorDot = preview ? renderInlineActivitySeparatorDot(dependencies, { hidden: inputArguments.separatorDotHidden }) : '';
     const stopButton = renderInlineActivityStopButton(dependencies, inputArguments.stopButton ?? null);
     const closeButton = (() => {
-        if (!inputArguments.expandedCloseButton || !inputArguments.actionId || !inputArguments.callId || !inputArguments.callId.trim()) {
+        if (!inputArguments.toggleEnabled || inputArguments.actionId !== CHAT_ACTIONS.TOGGLE_TOOL_ACTIVITY_ITEM) {
             return '';
         }
         const label = i18n.t('common.close');
         const icon = dependencies.getIconHtml('close', { size: 14, strokeWidth: 1.5 });
-        return `<button type="button" class="${dependencies.escapeAttribute(INLINE_ACTIVITY_CLOSE_BUTTON_CLASS)}" data-action="${dependencies.escapeAttribute(inputArguments.actionId)}" data-call-id="${dependencies.escapeAttribute(inputArguments.callId)}" aria-label="${dependencies.escapeAttribute(label)}" data-tooltip="${dependencies.escapeAttribute(label)}">${icon}</button>`;
+        return `<button type="button" class="${dependencies.escapeAttribute(INLINE_ACTIVITY_CLOSE_BUTTON_CLASS)}" data-presence-visual-only${actionAttributes} aria-label="${dependencies.escapeAttribute(label)}" data-tooltip="${dependencies.escapeAttribute(label)}">${icon}</button>`;
     })();
 
     const rawName = inputArguments.name.trim();
     const escapedName = rawName ? dependencies.escapeAttribute(rawName) : '';
     const titleAttr = escapedName ? ` data-tooltip="${escapedName}"` : '';
     const ariaLabelAttr = escapedName ? ` aria-label="${escapedName}"` : '';
-    const headerOpen = `<${inputArguments.tagName} class="inline-activity-header"${attrs}${titleAttr}${ariaLabelAttr}>`;
+    const groupAttributes = inputArguments.group ? ` role="button" tabindex="0" data-presence-morph="manual" aria-expanded="${String(inputArguments.group.expanded)}"` : '';
+    const headerOpen = `<${inputArguments.tagName}${groupAttributes} class="inline-activity-header"${attrs}${titleAttr}${ariaLabelAttr}>`;
     const headerClose = `</${inputArguments.tagName}>`;
-    return `${headerOpen}${inputArguments.leadingIconHtml}${inputArguments.statusLedHtml}${inputArguments.mainIconHtml}<span dir="auto" class="inline-activity-name">${dependencies.escapeHtml(inputArguments.name)}</span>${separatorDot}${preview}${duration}${stopButton}${closeButton}${headerClose}`;
+    return `${headerOpen}${inputArguments.leadingIconHtml}${inputArguments.statusLedHtml}${inputArguments.mainIconHtml}<span dir="auto" class="inline-activity-name">${dependencies.escapeHtml(inputArguments.name)}</span>${badge}${separatorDot}${preview}${duration}${stopButton}${closeButton}${headerClose}`;
 };
 
 export { renderInlineActivityHeaderRow, renderInlineActivityIcon, renderInlineActivityLeadingIcon, renderInlineActivityPreview, renderInlineActivityStreamedPreview };

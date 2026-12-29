@@ -32,9 +32,10 @@ from core.network.errors import (
     HTTPDownloadRedirectError,
     HTTPDownloadTooManyRedirectsError,
     NetworkPolicyDeniedError,
+    NetworkPolicyResolutionError,
 )
 from core.network.http_download import download_http_stream_to_file
-from core.network.policy import enforce_url_network_policy
+from core.network.policy import resolve_url_network_policy_addresses
 from core.network.transfer_retry import build_http_transfer_retry_policy
 from core.plugins.errors import PluginIncompatibleError
 from core.plugins.file_suffixes import PLUGIN_FILE_SUFFIX
@@ -136,9 +137,9 @@ async def execute_plugin_download(
             ) as token:
                 storage_manager = manager.dependencies.infrastructure.storage_manager
 
-                async def download_url_validator(check_url: str) -> str | None:
+                async def download_url_validator(check_url: str) -> tuple[str, ...]:
                     require_online_mode(runtime_flags, source="plugin_download")
-                    return await enforce_url_network_policy(
+                    return await resolve_url_network_policy_addresses(
                         check_url,
                         block_private_networks=prep.network_policy_enabled,
                         dns_timeout_sec=prep.dns_timeout_sec,
@@ -186,6 +187,7 @@ async def execute_plugin_download(
                             status_code=409,
                             error_type="conflict",
                             error_message=exception.compatibility.message,
+                            extra={"download_failure_type": "rejected"},
                         )
                     return PluginActionResponse(
                         success=False,
@@ -256,6 +258,14 @@ async def execute_plugin_download(
             error_type="redirect_error",
             error_message=str(exception),
         )
+    except NetworkPolicyResolutionError:
+        return PluginActionResponse(
+            success=False,
+            status_code=400,
+            error_type="invalid_url",
+            error_message="The download hostname could not be resolved. Check the URL and network.",
+            extra={"download_failure_type": "dns_failed"},
+        )
     except NetworkPolicyDeniedError as exception:
         return network_policy_violation_response(exception)
     except ValidationError as exception:
@@ -264,6 +274,7 @@ async def execute_plugin_download(
             status_code=400,
             error_type="invalid_url",
             error_message=str(exception),
+            extra={"download_failure_type": "transfer_failed"},
         )
     finally:
         if temp_file_path:
@@ -271,5 +282,6 @@ async def execute_plugin_download(
                 temp_file_path,
                 logger=logger,
                 log_level=logging.DEBUG,
+                raise_on_failure=True,
             )
             await uncancel_then_cleanup(temp_file_cleanup)

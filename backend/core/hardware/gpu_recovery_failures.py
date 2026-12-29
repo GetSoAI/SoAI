@@ -3,12 +3,23 @@
 
 from __future__ import annotations
 
-from core.errors.exceptions import ValidationError
+from core.errors.exceptions import ConflictError, ValidationError
 from core.hardware.gpu_physical_identity import GPUPhysicalDevice
 from core.hardware.gpu_recovery_records import GPURecoveryRecord
 from core.types.json import JSONDict
 
-__all__ = ("GPURecoveryTargetConflictError", "gpu_recovery_target_conflict_details")
+__all__ = (
+    "GPURecoveryTargetConflictError",
+    "GPURecoveryUnresolvedError",
+    "gpu_recovery_target_conflict_details",
+)
+
+
+class GPURecoveryUnresolvedError(ConflictError):
+    code: str | int = "recovery_unresolved"
+    public_message: str | None = (
+        "Previous GPU settings could not be restored safely. Check the GPU state before applying settings again."
+    )
 
 
 class GPURecoveryTargetConflictError(ValidationError):

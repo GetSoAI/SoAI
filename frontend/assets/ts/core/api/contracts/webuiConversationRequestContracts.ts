@@ -28,7 +28,7 @@ const serializeConversationCloneRequest = (request: ConversationCloneRequest): J
 
 const serializeConversationBatchDeleteRequest = (ids: readonly string[]): JsonObject => ({ ids: [...ids] });
 const serializeConversationTitleRequest = (title: string): JsonObject => ({ title });
-const serializeConversationSettingsRequest = (settings: OpaqueJsonObject): JsonObject => ({ 'model_settings': settings });
+const serializeConversationSettingsRequest = (settings: OpaqueJsonObject, useForNewConversations: boolean): JsonObject => ({ 'model_settings': settings, 'use_for_new_conversations': useForNewConversations });
 const serializeConversationColorRequest = (color: string | null): JsonObject => ({ color });
 const serializeConversationFavoriteRequest = (isFavorite: boolean): JsonObject => ({ 'is_favorite': isFavorite });
 const serializeConversationArchivedRequest = (isArchived: boolean): JsonObject => ({ 'is_archived': isArchived });

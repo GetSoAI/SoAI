@@ -9,8 +9,8 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING
 
 from core.errors.exception_coercion import coerce_to_soai_error
-from core.errors.exception_logging import log_exception
-from core.errors.exceptions import SoAITimeoutError
+from core.errors.exception_logging import log_exception, resolve_failure_log_level
+from core.errors.exceptions import SoAIError, SoAITimeoutError
 from core.errors.external_service_exception import MCPError
 from core.errors.public_projection import project_public_exception
 from core.logging.trace import get_logger
@@ -23,17 +23,15 @@ from core.mcp.tool_name_suggestions import (
     suggest_tool_names,
 )
 from core.tasks.enums import TaskStatus
+from core.tasks.task_public_fields import resolve_public_task_terminal_fields
 from core.types.json_value import is_json_value
 from mcp.protocol.types import MCPJSONRPCError
 from mcp.registry.tool_result_envelopes import (
     build_proxied_task_completion_payload,
     build_proxied_task_error_payload,
 )
-from mcp.shared.exception_boundary import (
-    build_jsonrpc_error_from_mcp_error,
-    resolve_mcp_boundary_rpc_code,
-    resolve_mcp_boundary_rpc_data,
-)
+from mcp.shared.exception_boundary import build_jsonrpc_error_from_mcp_error
+from mcp.tools.error import tool_error_from_soai_error
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
@@ -129,11 +127,12 @@ async def execute_mcp_tool(
             message="MCP tool dispatch failed.",
             operation=OPERATION_EXECUTE_MCP_TOOL,
             details={"tool_name": tool_name},
+            level=resolve_failure_log_level(coerced),
         )
-        raise MCPJSONRPCError(
-            resolve_mcp_boundary_rpc_code(exception),
-            coerced.message,
-            resolve_mcp_boundary_rpc_data(exception),
+        raise build_jsonrpc_error_from_mcp_error(
+            tool_error_from_soai_error(
+                coerced, redact_unclassified=not isinstance(exception, SoAIError)
+            )
         ) from exception
 
 
@@ -168,7 +167,10 @@ async def await_proxied_task_completion(
             result=task.result,
             error_message=task.error_message,
         )
-    error_message = task.error_message or "Background task did not complete successfully."
+    error_message = (
+        resolve_public_task_terminal_fields(task).error_message
+        or "Background task did not complete successfully."
+    )
     error_payload = build_proxied_task_error_payload(
         task_id=task_id,
         status=task.status,

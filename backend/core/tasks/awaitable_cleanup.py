@@ -54,8 +54,11 @@ def create_task_with_rejection_cleanup[TaskResult](
     finally:
         if task is None:
             try_close_unawaited(wrapper)
+            if is_coroutine(awaitable_value):
+                try_close_unawaited(awaitable_value)
             for coroutine in rejection_cleanup:
-                try_close_unawaited(coroutine)
+                if coroutine is not awaitable_value:
+                    try_close_unawaited(coroutine)
 
 
 def try_close_unawaited[TaskResult](awaitable_value: Coroutine[None, None, TaskResult]) -> None:

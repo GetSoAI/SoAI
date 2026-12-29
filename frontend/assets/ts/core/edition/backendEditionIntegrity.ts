@@ -30,12 +30,5 @@ const assertBackendEdition = (edition: SoaiEdition): void => {
     }
 };
 
-const getExpectedBackendEdition = (): SoaiEdition => {
-    if (expectedBackendEdition === null) {
-        throw new Error('Expected backend edition is not configured');
-    }
-    return expectedBackendEdition;
-};
-
-export { assertBackendEdition, BackendEditionIntegrityError, configureExpectedBackendEdition, getExpectedBackendEdition, isBackendEditionIntegrityError };
+export { assertBackendEdition, BackendEditionIntegrityError, configureExpectedBackendEdition, isBackendEditionIntegrityError };
 export type { SoaiEdition };

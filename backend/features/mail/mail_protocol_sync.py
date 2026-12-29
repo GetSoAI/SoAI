@@ -12,6 +12,7 @@ from core.concurrency.bounded_blocking import (
     run_bounded_blocking_call,
 )
 from core.errors.exceptions import StateError
+from core.external_accounts.sync_warnings import extend_sync_warnings
 from core.validation.integers import is_non_negative_strict_int
 from features.mail.imap_reads import run_imap_sync_snapshot_sync
 from features.mail.mail_sync_notifications import resolve_mail_account_label
@@ -127,7 +128,7 @@ async def sync_imap_mail_account(
         imported_count += _read_import_count(folder_counts, "imported_count")
         updated_count += _read_import_count(folder_counts, "updated_count")
         skipped_count += _read_import_count(folder_counts, "skipped_count")
-        _extend_warnings(warnings, folder_counts)
+        extend_sync_warnings(warnings, folder_counts)
     if target_remote_mailbox is None:
         await _delete_missing_cached_folders(
             database_mail=database_mail,
@@ -207,7 +208,7 @@ async def sync_pop3_mail_account(
         "skipped_count": _read_import_count(folder_counts, "skipped_count"),
     }
     warnings: list[str] = []
-    _extend_warnings(warnings, folder_counts)
+    extend_sync_warnings(warnings, folder_counts)
     if warnings:
         result["warnings"] = warnings
     return result
@@ -225,15 +226,6 @@ def _read_import_count(folder_counts: JSONDict, key: str) -> int:
     if not is_non_negative_strict_int(value):
         raise StateError(f"{key} is invalid.")
     return value
-
-
-def _extend_warnings(warnings: list[str], folder_counts: JSONDict) -> None:
-    warnings_value = folder_counts.get("warnings")
-    if not isinstance(warnings_value, list):
-        return
-    for warning in warnings_value:
-        if isinstance(warning, str) and warning:
-            warnings.append(warning)
 
 
 async def _delete_missing_cached_folders(

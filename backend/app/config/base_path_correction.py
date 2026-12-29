@@ -154,7 +154,9 @@ class BasePathCorrectionService:
             )
 
         try:
-            async with async_guarded_file_lock(lock_path, timeout=10, on_timeout=_on_lock_timeout):
+            async with async_guarded_file_lock(
+                lock_path, timeout=10, on_timeout=_on_lock_timeout, preserve_lock_file=True
+            ):
                 return await self._read_modify_write_config(config_path, new_base_path)
         except ConfigurationError as exception:
             error_msg = f"Failed to acquire lock for SYSTEM.PATHS.BASE correction: {exception}"

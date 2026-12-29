@@ -18,7 +18,7 @@ interface PollingLoopStepContext {
 
 interface PollingLoopOptions {
     label: string;
-    intervalMs: number;
+    intervalMs: number | (() => number);
     initialDelayMs?: number | undefined;
     timeoutMs?: number | null | undefined;
     signal?: AbortSignal | null | undefined;
@@ -66,13 +66,13 @@ const startPollingLoop = (options: PollingLoopOptions): PollingLoopHandle => {
     options.signal?.addEventListener('abort', handleExternalAbort, { once: true });
 
     const timeoutMs = resolveDelay(options.timeoutMs);
+    const interval = (): number => resolveDelay(typeof options.intervalMs === 'function' ? options.intervalMs() : options.intervalMs);
     if (timeoutMs > 0) {
         timeoutId = windowRef.setTimeout(() => stop(`${options.label}-timeout`), timeoutMs);
     }
 
     const execute = async (includeInitialDelay: boolean): Promise<void> => {
         const initialDelayMs = resolveDelay(options.initialDelayMs);
-        const intervalMs = resolveDelay(options.intervalMs);
         try {
             if (includeInitialDelay && initialDelayMs > 0) {
                 await sleepMsAbortable(run.signal, initialDelayMs);
@@ -86,7 +86,7 @@ const startPollingLoop = (options: PollingLoopOptions): PollingLoopHandle => {
                     stop(`${options.label}-completed`);
                     return;
                 }
-                await sleepMsAbortable(run.signal, intervalMs);
+                await sleepMsAbortable(run.signal, interval());
             }
         } catch (error) {
             const runtimeError = ensureError(error);
@@ -102,7 +102,7 @@ const startPollingLoop = (options: PollingLoopOptions): PollingLoopHandle => {
                 return;
             }
             if (decision === 'continue' && scope.isCurrent(run)) {
-                void sleepMsAbortable(run.signal, resolveDelay(options.intervalMs))
+                void sleepMsAbortable(run.signal, interval())
                     .then(() => execute(false))
                     .catch((retryError) => {
                         const runtimeError = ensureError(retryError);

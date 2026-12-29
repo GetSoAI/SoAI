@@ -53,21 +53,21 @@ function buildAskUserPreviewMarkup(dependencies: AskUserPreviewMarkupDependencie
                 : '';
             const optionsContainer = optionsMarkup ? `<div class="ask-user-options">${optionsMarkup}</div>` : '';
             const textInputPlaceholder = hasOptions ? otherPlaceholder : textPlaceholder;
-            const textInputWrapperClassName = hasOptions ? 'ask-user-text-input-wrapper hidden' : 'ask-user-text-input-wrapper';
+            const textInputWrapperClassName = hasOptions ? 'ask-user-text-input-wrapper u-hidden' : 'ask-user-text-input-wrapper';
             const textInputAriaHidden = hasOptions ? 'true' : 'false';
             const secretInputType = question.isSecret ? resolveSecretInputType() : 'text';
             const rawInputId = `ask_user_${prompt.taskId}_${question.id}_text`;
             const inputId = dependencies.messageManager.escapeAttribute(rawInputId);
             const input = `<input id="${inputId}" class="${textInputClassName}" type="${secretInputType}" data-question-id="${questionIdAttr}" placeholder="${textInputPlaceholder}" />`;
             const inputControl = question.isSecret ? renderSecretInputControl({ inputId: rawInputId, inputMarkup: input }) : input;
-            const textInput = `<div class="${textInputWrapperClassName}" aria-hidden="${textInputAriaHidden}">${inputControl}</div>`;
+            const textInput = `<div class="${textInputWrapperClassName}" data-presence data-presence-atomic aria-hidden="${textInputAriaHidden}">${inputControl}</div>`;
             return `<div class="ask-user-question glass-surface-light glass-surface--bordered glass-surface--rounded" data-question-id="${questionIdAttr}" data-multi-select="${multiSelectAttr}" data-answer-mode="${answerModeAttr}">${questionHeader}${questionPromptMarkup}${multiSelectHintMarkup}${optionsContainer}${textInput}</div>`;
         })
         .join('');
 
     const footer = `<div class="ask-user-footer"><button type="button" class="ask-user-cancel-btn ui-button ui-variant-neutral" data-action="chat:ask-user-cancel" data-task-id="${taskIdAttr}" ${renderLabelAttributes(cancelLabelText)}>${cancelLabel}</button><button type="button" class="ask-user-submit-btn ui-button ui-variant-success" data-action="chat:ask-user-submit" data-task-id="${taskIdAttr}" ${renderLabelAttributes(submitLabelText)}>${submitLabel}</button></div>`;
 
-    return toTrustedUiHtml(`${header}${questions}${footer}`);
+    return toTrustedUiHtml(`${header}<div class="ask-user-questions">${questions}</div>${footer}`);
 }
 
 export { buildAskUserPreviewMarkup };

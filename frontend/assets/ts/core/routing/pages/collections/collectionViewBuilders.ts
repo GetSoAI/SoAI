@@ -3,7 +3,7 @@
 
 import { isArray } from '@core/typeGuards.ts';
 import type { HeaderActionDefinition, HeaderStatDefinition, IconDefinition } from '@core/routing/pages/pagetypes/public.ts';
-import type { AriaProps, AttributeProps, ButtonConfig, LayoutNodeValue, MarkupContent } from '@core/uiprimitives/types.ts';
+import type { AriaProps, ButtonConfig, LayoutNodeValue, MarkupContent } from '@core/uiprimitives/types.ts';
 
 interface CardGridHeaderOptions {
     title: string;
@@ -72,49 +72,6 @@ interface CollectionSectionsOptions {
     emptyStates?: EmptyState[];
 }
 
-interface ModalButton {
-    className: string;
-    id?: string;
-    attributes?: AttributeProps;
-    disabled?: boolean;
-    content: string;
-}
-
-interface FooterSection {
-    align: string;
-    className?: string;
-    buttons: ModalButton[];
-}
-
-interface SplitModalFooter {
-    layout: string;
-    sections: FooterSection[];
-}
-
-interface SplitModalFooterOptions {
-    closeId?: string | undefined;
-    closeLabel: string;
-    closeAttributes?: AttributeProps | undefined;
-    closeClassName?: string | undefined;
-    rightButtons: ModalButton[];
-    rightSectionClassName?: string | undefined;
-}
-
-interface ConfirmModalFooterOptions {
-    closeId?: string | undefined;
-    closeLabel: string;
-    closeAttributes?: AttributeProps | undefined;
-    closeClassName?: string | undefined;
-    confirmId?: string | undefined;
-    confirmLabel: string;
-    confirmAttributes?: AttributeProps | undefined;
-    confirmClassName?: string | undefined;
-    confirmDisabled?: boolean | undefined;
-    extraRightButtons?: ModalButton[] | undefined;
-    rightSectionClassName?: string | undefined;
-    confirmFirst?: boolean | undefined;
-}
-
 const buildCardGridHeader = ({ title, description, actions = [], stats = [], containerClass, floating = true }: CardGridHeaderOptions): CardGridHeader => {
     const header: CardGridHeader = {
         title,
@@ -141,7 +98,7 @@ const buildEmptyState = ({ id, className, title, description, icon, body, action
     const emptyState: EmptyState = {
         type: 'empty-state',
         id,
-        className,
+        className: `${className} ui-empty-state-region ui-collection-list__empty-state`,
         hidden: true,
         title,
         ...(icon ? { icon } : {})
@@ -158,47 +115,5 @@ const buildCollectionSections = ({ gridId, gridClassName, emptyStates = [] }: Co
     return sections;
 };
 
-const buildSplitModalFooter = ({ closeId, closeLabel, closeAttributes, closeClassName = 'ui-button ui-variant-neutral', rightButtons, rightSectionClassName }: SplitModalFooterOptions): SplitModalFooter => ({
-    layout: 'split',
-    sections: [
-        {
-            align: 'left',
-            buttons: [
-                {
-                    className: closeClassName,
-                    ...(closeId ? { id: closeId } : {}),
-                    ...(closeAttributes ? { attributes: closeAttributes } : {}),
-                    content: closeLabel
-                }
-            ]
-        },
-        {
-            align: 'right',
-            ...(rightSectionClassName ? { className: rightSectionClassName } : {}),
-            buttons: rightButtons
-        }
-    ]
-});
-
-const buildConfirmModalFooter = ({ closeId, closeLabel, closeAttributes, closeClassName = 'ui-button ui-variant-neutral', confirmId, confirmLabel, confirmAttributes, confirmClassName = 'ui-button ui-variant-danger', confirmDisabled = false, extraRightButtons = [], rightSectionClassName, confirmFirst = true }: ConfirmModalFooterOptions): SplitModalFooter => {
-    const confirmButton: ModalButton = {
-        className: confirmClassName,
-        ...(confirmId ? { id: confirmId } : {}),
-        ...(confirmAttributes ? { attributes: confirmAttributes } : {}),
-        ...(confirmDisabled ? { disabled: true } : {}),
-        content: confirmLabel
-    };
-    const extras = Array.isArray(extraRightButtons) ? [...extraRightButtons] : [];
-    const buttons = confirmFirst ? [confirmButton, ...extras] : [...extras, confirmButton];
-    return buildSplitModalFooter({
-        closeId,
-        closeLabel,
-        closeAttributes,
-        closeClassName,
-        rightButtons: buttons,
-        rightSectionClassName
-    });
-};
-
-export { buildCardGridHeader, buildCollectionSection, buildCollectionSections, buildEmptyState, buildSplitModalFooter, buildConfirmModalFooter };
-export type { CardGridHeaderOptions, CardGridHeader, CollectionSectionOptions, CollectionSection, EmptyStateOptions, EmptyState, CollectionSectionsOptions, ModalButton, SplitModalFooterOptions, ConfirmModalFooterOptions, SplitModalFooter };
+export { buildCardGridHeader, buildCollectionSection, buildCollectionSections, buildEmptyState };
+export type { CardGridHeaderOptions, CardGridHeader, CollectionSectionOptions, CollectionSection, EmptyStateOptions, EmptyState, CollectionSectionsOptions };

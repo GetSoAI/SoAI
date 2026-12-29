@@ -16,6 +16,7 @@ from core.config.gpu_binding_devices import (
     validate_gpu_binding_device_ids,
     validate_gpu_binding_runtime,
 )
+from core.config.locks import PluginConfigurationBusyError
 from core.config.merge import deep_merge_config
 from core.errors.exceptions import (
     ConfigurationError,
@@ -36,7 +37,10 @@ from core.plugins.protocols_instance import PluginInstanceProtocol
 from core.serialization.json import normalize_for_json
 from core.types.dict import freeze_json_dict
 from core.types.json import JSONDict, is_json_dict
-from plugins.lifecycle_advisory_lock import plugin_lifecycle_advisory_lock
+from plugins.lifecycle_advisory_lock import (
+    LOCK_ACQUISITION_DEADLINE_SECONDS,
+    plugin_lifecycle_advisory_lock,
+)
 from plugins.manager.backend_variant_compatibility import (
     snapshot_backend_compatibility_observations,
 )
@@ -46,7 +50,6 @@ from plugins.manager.configuration import (
     get_plugin_configuration,
     refresh_plugin_runtime_configuration,
 )
-from plugins.manager.load_serialization import serialized_plugin_load_scope
 from plugins.protocols_internal.runtime.internal_protocols import PluginManagerRuntimeProtocol
 
 if TYPE_CHECKING:
@@ -67,16 +70,23 @@ RUNTIME_APPLICATION_EXCEPTIONS: tuple[type[Exception], ...] = (
 async def patch_plugin_configuration(
     manager: PluginManagerRuntimeProtocol, plugin_name: str, changes: JSONDict
 ) -> None:
-    manager.dependencies.infrastructure.lifecycle.require_enabled("Plugin manager")
+    lifecycle = manager.dependencies.infrastructure.lifecycle
+    lifecycle.require_enabled("Plugin manager")
     async with plugin_lifecycle_advisory_lock(manager, plugin_name):
-        async with serialized_plugin_load_scope(manager, plugin_name):
+        async with lifecycle.bounded_plugin_lock_scope(
+            plugin_name, timeout_seconds=LOCK_ACQUISITION_DEADLINE_SECONDS
+        ) as load_lock:
+            if not load_lock.acquired:
+                raise PluginConfigurationBusyError(
+                    "The plugin is loading or starting, so its configuration was not changed."
+                )
             current = freeze_json_dict(await get_plugin_configuration(manager, plugin_name))
             instance = await manager.get_plugin_instance(plugin_name)
             proposed_changes = dict(changes)
             binding_changed = GPU_BINDING_CONFIG_KEY in proposed_changes
             if binding_changed:
                 proposed_changes[GPU_BINDING_CONFIG_KEY] = normalize_gpu_binding_config(
-                    proposed_changes[GPU_BINDING_CONFIG_KEY]
+                    proposed_changes[GPU_BINDING_CONFIG_KEY], require_selected_devices=True
                 )
                 binding_changed = (
                     current.get(GPU_BINDING_CONFIG_KEY) != proposed_changes[GPU_BINDING_CONFIG_KEY]

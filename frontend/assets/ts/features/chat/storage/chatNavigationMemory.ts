@@ -21,6 +21,8 @@ type ConversationScrollSnapshot = Readonly<{
 }>;
 
 interface ChatNavigationMemory {
+    readPeopleThread(): string | null;
+    rememberPeopleThread(threadId: string | null): void;
     readLastConversationId(): string | null;
     rememberLastConversationId(conversationId: string | null): void;
     getConversationScrollSnapshot(conversationId: string): ConversationScrollSnapshot | null;
@@ -35,6 +37,7 @@ interface ChatNavigationMemoryOptions {
 }
 
 type ChatNavigationMemoryState = {
+    peopleThread: string | null;
     lastConversationId: string | null;
     readonly scrollSnapshots: Map<string, ConversationScrollSnapshot>;
     readonly unpersistedScrollSnapshots: Map<string, ConversationScrollSnapshot | null>;
@@ -44,6 +47,7 @@ const navigationMemoryStateByUserId = new Map<string, ChatNavigationMemoryState>
 
 const lastConversationStorageKey = (userId: string): string => `soai.webui.chat-last-conversation-v1:${encodeURIComponent(userId)}`;
 
+const recipientStorageKey = (userId: string): string => `soai.webui.chat-recipient-v2:${encodeURIComponent(userId)}`;
 const scrollSnapshotsStorageKey = (userId: string): string => `soai.webui.chat-scroll-snapshots-v1:${encodeURIComponent(userId)}`;
 
 const readStoredValue = (key: string): JsonValue | null => {
@@ -127,7 +131,13 @@ const readStoredLastConversationId = (userId: string): string | null => {
     return isString(stored) ? parseConversationId(stored) : null;
 };
 
+const readPeopleThread = (userId: string): string | null => {
+    const stored = readStoredValue(recipientStorageKey(userId));
+    return isPlainObject(stored) && stored['type'] === 'person' && isString(stored['threadId']) ? parseConversationId(stored['threadId']) : null;
+};
+
 const createNavigationMemoryState = (userId: string | null): ChatNavigationMemoryState => ({
+    peopleThread: userId === null ? null : readPeopleThread(userId),
     lastConversationId: userId === null ? null : readStoredLastConversationId(userId),
     scrollSnapshots: userId === null ? new Map() : readStoredScrollSnapshots(userId),
     unpersistedScrollSnapshots: new Map()
@@ -163,11 +173,19 @@ const persistScrollSnapshots = (userId: string | null, state: ChatNavigationMemo
 const createChatNavigationMemory = (options: ChatNavigationMemoryOptions): ChatNavigationMemory => {
     const userId = toTrimmedStringOrNull(options.userId);
     const state = resolveNavigationMemoryState(userId);
+    const rememberPeopleThread = (threadId: string | null): void => {
+        if (options.isDetached() || userId === null || threadId === state.peopleThread) return;
+        state.peopleThread = threadId === null ? null : parseConversationId(threadId);
+        writeStoredValue(recipientStorageKey(userId), state.peopleThread ? { type: 'person', threadId: state.peopleThread } : { type: 'model' });
+    };
     return {
+        rememberPeopleThread,
+        readPeopleThread: () => (options.isDetached() ? null : state.peopleThread),
         readLastConversationId: (): string | null => (options.isDetached() ? null : state.lastConversationId),
         rememberLastConversationId: (conversationId: string | null): void => {
             if (options.isDetached()) return;
             const nextConversationId = conversationId === null ? null : parseConversationId(conversationId);
+            if (nextConversationId) rememberPeopleThread(null);
             if (nextConversationId === state.lastConversationId) return;
             state.lastConversationId = nextConversationId;
             if (userId !== null) writeStoredValue(lastConversationStorageKey(userId), nextConversationId);

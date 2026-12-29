@@ -3,22 +3,29 @@
 
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass
+from functools import partial
+from threading import Event
 from typing import TYPE_CHECKING
 
-import numpy
-from PIL import Image
-
+from core.concurrency.cancellation import TaskCancelledError
+from core.concurrency.deadlines import MonotonicDeadline
 from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.di.validation import require_dependencies
 from core.errors.exception_logging import log_handled_exception
-from core.errors.exceptions import StateError
+from core.errors.exceptions import (
+    InsufficientDiskSpaceError,
+    PayloadTooLargeError,
+    SoAITimeoutError,
+    StateError,
+)
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.files.parse_execution import raise_if_parse_cancelled
 from core.files.temp_directory_scope import scoped_temp_directory
 from core.files.types import ParsedDocument, ParseExecutionContext
-from core.media.ocr_engine import ocr_tesseract_image_to_text
+from core.media.cancellation import await_media_operation
+from core.text.utf8_budget import Utf8OutputBudget
+from core.validation.strict_numbers import require_int_in_range_strict
 from files.parsers.document_ocr_rasters import (
     extract_ordered_document_rasters,
     supports_document_raster_extraction,
@@ -30,8 +37,9 @@ from files.parsers.document_ocr_types import (
 )
 
 if TYPE_CHECKING:
+    from core.hardware.protocols_storage import DiskSpaceReservationProviderProtocol
     from core.logging.protocols import StandardLogger
-    from core.media.image_preprocessing import ImagePreprocessor
+    from core.media.protocols import MediaOcrRuntimeProtocol
 
 __all__ = ("DocumentOcrCoordinator", "DocumentOcrCoordinatorDependencies")
 
@@ -41,17 +49,32 @@ OPERATION_TESSERACT = "files.parsers.document_ocr.tesseract"
 
 @dataclass(frozen=True, slots=True)
 class DocumentOcrCoordinatorDependencies:
-    preprocessor: ImagePreprocessor | None
+    ocr_runtime: MediaOcrRuntimeProtocol
     logger: StandardLogger
+    storage: DiskSpaceReservationProviderProtocol | None = None
+    pdf_ocr_dpi: int = 300
 
     def __post_init__(self) -> None:
-        require_dependencies(owner="DocumentOcrCoordinatorDependencies", logger=self.logger)
+        require_int_in_range_strict(
+            self.pdf_ocr_dpi,
+            minimum=36,
+            maximum=300,
+            error_message="PDF OCR DPI must be between 36 and 300.",
+        )
+        require_dependencies(
+            owner="DocumentOcrCoordinatorDependencies",
+            logger=self.logger,
+            ocr_runtime=self.ocr_runtime,
+            pdf_ocr_dpi=self.pdf_ocr_dpi,
+        )
 
 
 class DocumentOcrCoordinator:
     def __init__(self, deps: DocumentOcrCoordinatorDependencies) -> None:
-        self._preprocessor = deps.preprocessor
+        self._ocr_runtime = deps.ocr_runtime
         self._logger = deps.logger
+        self._storage = deps.storage
+        self._pdf_ocr_dpi = deps.pdf_ocr_dpi
 
     async def supplement(
         self,
@@ -74,19 +97,31 @@ class DocumentOcrCoordinator:
                 directory=None,
                 prefix="soai-document-ocr-",
                 operation_label="document-ocr",
+                pool=context.blocking_pool,
+                deadline=MonotonicDeadline(context.extraction_deadline),
             ) as scratch_directory:
-                candidates, page_count = await run_joined_thread_call(
-                    extract_ordered_document_rasters,
-                    context.source_path,
-                    extension,
-                    scratch_directory,
-                    context.extraction_deadline,
-                    (
-                        context.cancellation_token.thread_event
-                        if context.cancellation_token is not None
-                        else None
+                stopped = Event()
+                candidates, page_count = await await_media_operation(
+                    run_joined_thread_call(
+                        partial(
+                            extract_ordered_document_rasters,
+                            storage=self._storage,
+                            pdf_ocr_dpi=self._pdf_ocr_dpi,
+                        ),
+                        context.source_path,
+                        extension,
+                        scratch_directory,
+                        context.extraction_deadline,
+                        stopped,
+                        task_name="document-ocr-raster-extraction",
+                        pool=context.blocking_pool,
+                        admission_deadline=MonotonicDeadline(context.extraction_deadline),
+                        retain_resources_until_complete=True,
+                        preserve_cancellation_requests=True,
+                        on_cancel=stopped.set,
                     ),
-                    task_name="document-ocr-raster-extraction",
+                    context.cancellation_token,
+                    extraction_deadline=context.extraction_deadline,
                 )
                 if not candidates:
                     outcome = (
@@ -102,10 +137,16 @@ class DocumentOcrCoordinator:
                     page_count=page_count,
                     needed_chars=needed_chars,
                 )
-        except TimeoutError:
+        except TaskCancelledError:
+            raise
+        except (SoAITimeoutError, TimeoutError):
             return DocumentOcrResult(outcome=DocumentOcrOutcome.TIMED_OUT, complete=False)
         except FileNotFoundError:
             return DocumentOcrResult(outcome=DocumentOcrOutcome.UNAVAILABLE, complete=False)
+        except (PayloadTooLargeError, InsufficientDiskSpaceError):
+            if context.maximum_output_bytes is not None:
+                raise
+            return DocumentOcrResult(outcome=DocumentOcrOutcome.FAILED, complete=False)
         except HANDLED_RUNTIME_EXCEPTIONS as exception:
             log_handled_exception(
                 self._logger,
@@ -129,6 +170,10 @@ class DocumentOcrCoordinator:
         normalized_seen: set[str] = {normalized_tika_content} if normalized_tika_content else set()
         supplements: list[str] = []
         total_chars = 0
+        output_budget = Utf8OutputBudget(
+            context.maximum_output_bytes, "Document OCR exceeds the conversion output limit."
+        )
+        output_budget.add(tika_content.strip())
         for candidate in candidates:
             raise_if_parse_cancelled(context)
             remaining_seconds = context.remaining_seconds()
@@ -140,29 +185,26 @@ class DocumentOcrCoordinator:
                     complete=False,
                 )
             try:
-                text = await run_joined_thread_call(
-                    _ocr_raster_candidate,
-                    candidate.path,
-                    self._preprocessor,
-                    remaining_seconds,
-                    context.ocr_language,
-                    task_name="document-ocr-tesseract",
+                text = await await_media_operation(
+                    self._ocr_runtime.read_text(
+                        candidate.path,
+                        context.ocr_language,
+                        deadline=MonotonicDeadline(context.extraction_deadline),
+                        document_raster=True,
+                    ),
+                    context.cancellation_token,
+                    extraction_deadline=context.extraction_deadline,
                 )
-            except FileNotFoundError:
+            except TaskCancelledError:
+                raise
+            except (FileNotFoundError, StateError):
                 return DocumentOcrResult(
                     outcome=DocumentOcrOutcome.UNAVAILABLE,
                     supplements=tuple(supplements),
                     page_count=page_count,
                     complete=False,
                 )
-            except StateError:
-                return DocumentOcrResult(
-                    outcome=DocumentOcrOutcome.UNAVAILABLE,
-                    supplements=tuple(supplements),
-                    page_count=page_count,
-                    complete=False,
-                )
-            except TimeoutError:
+            except (SoAITimeoutError, TimeoutError):
                 return DocumentOcrResult(
                     outcome=DocumentOcrOutcome.TIMED_OUT,
                     supplements=tuple(supplements),
@@ -191,6 +233,7 @@ class DocumentOcrCoordinator:
             normalized = _normalize_text(text)
             if normalized and normalized not in normalized_seen:
                 supplement = f"--- {candidate.label} ---\n{text.strip()}"
+                output_budget.add(supplement, separator_bytes=2 if output_budget.used_bytes else 0)
                 supplements.append(supplement)
                 normalized_seen.add(normalized)
                 total_chars += len(supplement)
@@ -212,67 +255,6 @@ class DocumentOcrCoordinator:
             supplements=tuple(supplements),
             page_count=page_count,
         )
-
-
-def _ocr_raster_candidate(
-    path: str,
-    preprocessor: ImagePreprocessor | None,
-    timeout_seconds: float,
-    ocr_language: str,
-) -> str:
-    deadline = time.monotonic() + timeout_seconds
-    with Image.open(path) as opened:
-        image = opened.convert("RGB")
-        try:
-            variants = _preprocess_image(image, preprocessor)
-            try:
-                best_text = ""
-                best_text_size = 0
-                for variant in variants:
-                    remaining_seconds = deadline - time.monotonic()
-                    if remaining_seconds <= 0:
-                        raise TimeoutError("Document OCR timed out.")
-                    text = ocr_tesseract_image_to_text(
-                        variant,
-                        ocr_language=ocr_language,
-                        timeout_sec=max(0.001, remaining_seconds),
-                    )
-                    normalized = _normalize_text(text)
-                    normalized_size = len(normalized)
-                    if normalized_size > best_text_size:
-                        best_text = text
-                        best_text_size = normalized_size
-                return best_text
-            finally:
-                for variant in variants:
-                    if variant is not image:
-                        variant.close()
-        finally:
-            image.close()
-
-
-def _preprocess_image(
-    image: Image.Image,
-    preprocessor: ImagePreprocessor | None,
-) -> tuple[Image.Image, ...]:
-    if preprocessor is None:
-        return (image,)
-    image_array = numpy.array(image)
-    is_complex, _diagnostics = preprocessor.detect_complexity(image_array)
-    processed_arrays = (
-        preprocessor.preprocess_complex(image_array)
-        if is_complex
-        else (preprocessor.preprocess_simple(image_array),)
-    )
-    variants: list[Image.Image] = []
-    try:
-        for array in processed_arrays:
-            variants.append(Image.fromarray(array))
-    except HANDLED_RUNTIME_EXCEPTIONS:
-        for variant in variants:
-            variant.close()
-        raise
-    return tuple(variants)
 
 
 def _normalize_text(value: str) -> str:

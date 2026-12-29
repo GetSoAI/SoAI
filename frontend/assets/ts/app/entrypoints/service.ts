@@ -1,7 +1,9 @@
 /* SoAI - Frontend application service [frontend/assets/ts/app/entrypoints/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { AsyncOnceGuard } from '@core/concurrency/AsyncOnce.ts';
 import { finalizePreloader } from '@app/bootstrap/bootstrap.ts';
+import { showPreloaderStep } from '@app/critical/preloader.ts';
 import { renderLifecycleInitializationError } from '@app/bootstrap/stages/applifecycle/dom.ts';
 import { clearDetachedWindowContextForWindow, getDetachedWindowContextForWindow } from '@core/detachedContext.ts';
 import { getElementByIdStrict, requireDocument } from '@core/environment/public.ts';
@@ -45,6 +47,7 @@ const primaryStart = async (): Promise<void> => {
 
         await backendReadyPromise;
         logBootstrapStage('backend:ready');
+        showPreloaderStep('loadingInterface');
 
         await getKernel().refresh();
         logBootstrapStage('kernel:refresh');
@@ -53,6 +56,7 @@ const primaryStart = async (): Promise<void> => {
         await ensureCommonIconsPreloaded();
         return lifecycle;
     });
+    showPreloaderStep('restoringSession');
     await appLifecycle.bootstrap();
 
     const router = requireRouter();
@@ -62,8 +66,6 @@ const primaryStart = async (): Promise<void> => {
 };
 
 const initializeDetached = async (pageId: string, windowId: string): Promise<void> => {
-    await waitForWindowLoad();
-    registerPageTerminationListeners();
     clearDetachedWindowContextForWindow(windowId);
     const detached = getDetachedWindowContextForWindow(windowId);
     if (!isString(pageId) || !pageId.trim()) throw new Error('Detached window requires a valid page identifier');
@@ -104,7 +106,7 @@ const initializeDetached = async (pageId: string, windowId: string): Promise<voi
 };
 
 let primaryPromise: Promise<void> | null = null;
-let detachedPromise: Promise<void> | null = null;
+let detachedStartup: AsyncOnceGuard<void> | null = null;
 
 const startPrimaryApp = (): Promise<void> => {
     if (!primaryPromise) {
@@ -131,38 +133,41 @@ const startPrimaryApp = (): Promise<void> => {
 };
 
 const startDetachedWindow = (): Promise<void> => {
-    if (!detachedPromise) {
-        const runDetachedInitialization = async (): Promise<void> => {
-            let missingPage = false;
-            const windowId = windowIdentity.current();
-            await waitForDomReady();
-            try {
-                await prepareEntrypoint();
-                const { pageId } = detachedParameters();
-                const doc = requireDocument();
-                if (!isString(pageId) || !pageId.trim()) {
-                    doc.title = i18n.t('app.detachedWindow.defaultTitle');
-                    missingPage = true;
-                    throw new Error('Detached window requires a page identifier');
-                }
-                const normalizedPageId = pageId.trim();
-                const capitalizedPageId = normalizedPageId.charAt(0).toUpperCase() + normalizedPageId.slice(1);
-                doc.title = i18n.t('app.detachedWindow.pageTitle', { page: capitalizedPageId });
-                await runInitializationStage('criticalServices', () => initializeDetached(normalizedPageId, windowId));
-            } catch (error) {
-                const runtimeError = ensureError(error);
-                reportInitializationFailure('Detached', 'Failed to initialize detached page', runtimeError);
-                clearDetachedWindowContextForWindow(windowId);
-                renderLifecycleInitializationError(runtimeError, () => finalizePreloader(), { surface: 'detached', missingPage });
-                throw runtimeError;
+    detachedStartup ??= new AsyncOnceGuard<void>();
+    return detachedStartup.run(async () => {
+        let missingPage = false;
+        const windowId = windowIdentity.current();
+        await waitForDomReady();
+        try {
+            await prepareEntrypoint();
+            const { pageId } = detachedParameters();
+            const doc = requireDocument();
+            if (!isString(pageId) || !pageId.trim()) {
+                doc.title = i18n.t('app.detachedWindow.defaultTitle');
+                missingPage = true;
+                throw new Error('Detached window requires a page identifier');
             }
-        };
-        detachedPromise = runDetachedInitialization().catch((error) => {
-            detachedPromise = null;
-            throw ensureError(error);
-        });
-    }
-    return detachedPromise;
+            const normalizedPageId = pageId.trim();
+            const capitalizedPageId = normalizedPageId.charAt(0).toUpperCase() + normalizedPageId.slice(1);
+            doc.title = i18n.t('app.detachedWindow.pageTitle', { page: capitalizedPageId });
+            await runInitializationStage('criticalServices', async () => {
+                await waitForWindowLoad();
+                const disposePageTermination = registerPageTerminationListeners();
+                try {
+                    await initializeDetached(normalizedPageId, windowId);
+                } catch (error) {
+                    disposePageTermination();
+                    throw error;
+                }
+            });
+        } catch (error) {
+            const runtimeError = ensureError(error);
+            reportInitializationFailure('Detached', 'Failed to initialize detached page', runtimeError);
+            clearDetachedWindowContextForWindow(windowId);
+            renderLifecycleInitializationError(runtimeError, () => finalizePreloader(), { surface: 'detached', missingPage });
+            throw runtimeError;
+        }
+    });
 };
 
 export { startDetachedWindow, startPrimaryApp };

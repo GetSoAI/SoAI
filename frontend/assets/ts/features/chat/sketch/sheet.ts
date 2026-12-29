@@ -1,0 +1,12 @@
+/* SoAI - Chat sketch sheet and attachment settings [frontend/assets/ts/features/chat/sketch/sheet.ts] */
+// SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
+
+const CHAT_SKETCH_CANVAS_WIDTH = 1600;
+const CHAT_SKETCH_CANVAS_HEIGHT = 1200;
+const CHAT_SKETCH_CANVAS_MIN_EXTENT = 64;
+const CHAT_SKETCH_CANVAS_MAX_EXTENT = 4096;
+const CHAT_SKETCH_BACKGROUND_COLOR = '#ffffff';
+const CHAT_SKETCH_FILE_NAME = 'sketch.png';
+const CHAT_SKETCH_FILE_TYPE = 'image/png';
+
+export { CHAT_SKETCH_CANVAS_WIDTH, CHAT_SKETCH_CANVAS_HEIGHT, CHAT_SKETCH_CANVAS_MIN_EXTENT, CHAT_SKETCH_CANVAS_MAX_EXTENT, CHAT_SKETCH_BACKGROUND_COLOR, CHAT_SKETCH_FILE_NAME, CHAT_SKETCH_FILE_TYPE };

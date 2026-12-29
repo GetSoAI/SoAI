@@ -18,7 +18,8 @@
     }
 
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-main-state {
-        grid-column: 1 / span 2;
+        --surface-lighting-color: var(--status-color);
+        --surface-lighting-tint-strength: 65%;
         display: flex;
         flex-direction: row;
         align-items: center;
@@ -29,7 +30,9 @@
         border-radius: var(--border-radius);
         color: var(--status-color);
         border: var(--border-width-1) solid currentColor;
-        background: color-mix(in srgb, var(--status-color) 6%, var(--glass-underlay-surface));
+        background-color: color-mix(in srgb, var(--status-color) 6%, var(--glass-underlay-surface));
+        background-image: var(--surface-inset-background);
+        box-shadow: var(--glass-shadow-base);
         transition:
             color var(--transition-fast),
             background-color var(--transition-fast);
@@ -65,6 +68,10 @@
 
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-main-state .status-label:empty {
         display: none;
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-section:has(.dashboard-main-state[data-state='RECONNECTING']) :is(.dashboard-main-state, .section-status-line) {
+        transition: none;
     }
 
     :where([data-section='dashboard'], [data-page-scope='dashboard']) :is(.dashboard-main-state, .section-status-line)[data-color='green'] {
@@ -109,7 +116,7 @@
         border-radius: 0;
         padding: var(--space-3);
         font-family: var(--font-family-code);
-        font-size: var(--log-font-size);
+        font-size: var(--font-size-xs);
         line-height: 1.4;
         white-space: pre-wrap;
         -webkit-overflow-scrolling: touch;
@@ -156,7 +163,7 @@
         display: grid;
         align-content: flex-start;
         gap: var(--space-3);
-        grid-template-columns: repeat(auto-fill, minmax(min(100%, 216px), 1fr));
+        grid-template-columns: repeat(auto-fill, min(100%, 216px));
         justify-content: flex-start;
         justify-items: center;
         min-width: 0;
@@ -206,7 +213,8 @@
     }
 
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .plugin-item:not(.dropdown-item),
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .model-item {
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .model-item,
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-recent-chat {
         display: flex;
         align-items: center;
         gap: var(--space-2);

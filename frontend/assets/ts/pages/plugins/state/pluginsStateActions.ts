@@ -135,20 +135,22 @@ const resetPluginCircuitBreaker = async (host: PluginsStateActionHost, plugin: P
         }
     });
 
-const togglePluginEnabledState = async (host: PluginsStateActionHost, plugin: PluginRecord, event?: Event): Promise<void> =>
+const changePluginEnabledState = async (host: PluginsStateActionHost, plugin: PluginRecord, event?: Event, intent: 'toggle' | 'enable' = 'toggle', isCurrent: () => boolean = () => true): Promise<void> =>
     host.runWithBoundary('plugins:togglePluginEnabled', async (): Promise<void> => {
         const pluginName = toTrimmedString(plugin?.name);
-        if (!pluginName || host.activeToggles.has(pluginName) || host.catalogStore.hasPendingOptimisticOperation(pluginName)) return;
+        if (!isCurrent() || !pluginName || host.activeToggles.has(pluginName) || host.catalogStore.hasPendingOptimisticOperation(pluginName)) return;
         event?.stopPropagation();
         event?.preventDefault();
-        const allowOverride = host.isHardwareIncompatible(plugin);
-        if (!host.canExecutePluginAction(plugin, { allowCompatibilityOverride: allowOverride })) return;
-        host.activeToggles.add(pluginName);
         const store = host.catalogStore;
-        const currentPlugin = store.getPlugin(pluginName) ?? plugin;
+        const currentPlugin = store.getPlugin(pluginName) ?? (intent === 'toggle' ? plugin : null);
+        if (!currentPlugin) return;
+        const allowOverride = intent === 'toggle' && host.isHardwareIncompatible(currentPlugin);
+        if (!host.canExecutePluginAction(currentPlugin, { allowCompatibilityOverride: allowOverride })) return;
         const status = host.getPluginStatus(currentPlugin);
         const isEnabled = currentPlugin.isEnabled ? true : currentPlugin.isEnabled === false ? false : status !== PLUGIN_STATUS_DISABLED && status !== PLUGIN_STATUS_INCOMPATIBLE;
-        const action: 'disable' | 'enable' = isEnabled ? 'disable' : 'enable';
+        if (intent === 'enable' && isEnabled) return;
+        host.activeToggles.add(pluginName);
+        const action: 'disable' | 'enable' = intent === 'enable' ? 'enable' : isEnabled ? 'disable' : 'enable';
         const pendingToggleTarget = !isEnabled;
         const isDisable = action === 'disable';
         const displayName = currentPlugin.displayName ?? currentPlugin.name ?? pluginName;
@@ -217,5 +219,5 @@ const stopPluginProcess = async (host: PluginsStateActionHost, plugin: PluginRec
     if (taskResult) host.feedback.show(i18n.t('plugins.notifications.stopSuccess', { plugin: plugin.name }), 'success');
 };
 
-export { resetPluginCircuitBreaker, setPluginCompatibilityOverride, stopPluginProcess, togglePluginEnabledState };
+export { resetPluginCircuitBreaker, setPluginCompatibilityOverride, stopPluginProcess, changePluginEnabledState };
 export type { PluginsStateActionHost };

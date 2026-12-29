@@ -28,7 +28,6 @@
     }
 
     :where(.chat-container) .chat-input-wrapper:not(:has(.chat-input:focus)) .chat-input-actions :is(.chat-input-action-inline, .chat-mobile-auxiliary-action, .chat-token-counter-inline, .chat-model-control-primary, .chat-model-slot, .chat-action-btn):not(:hover, :focus-visible, :active, .is-open, .chat-model-slot--placeholder) {
-        background-image: none;
         box-shadow: none;
     }
 
@@ -67,6 +66,9 @@
         --ptt-translate-x: 0;
         --ptt-cancel-progress: 0;
         --ptt-microphone-opacity: 1;
+        --surface-lighting-color: var(--status-red);
+        --surface-lighting-tint-strength: calc(var(--ptt-cancel-progress) * 65%);
+
         position: relative;
         z-index: var(--z-above-sibling);
         border-color: color-mix(in srgb, color-mix(in srgb, var(--status-red) calc(var(--ptt-cancel-progress) * 100%), var(--border-color)) var(--control-button-border-strength), transparent);
@@ -113,6 +115,9 @@
     }
 
     :where(.chat-container) .microphone-btn.is-ptt-cancel-armed {
+        --surface-lighting-color: var(--status-red);
+        --surface-lighting-tint-strength: 65%;
+
         border-color: color-mix(in srgb, var(--status-red) var(--control-button-border-strength), transparent);
         background-color: color-mix(in srgb, var(--status-red) 18%, var(--ui-button-inherited-underlay));
         color: var(--status-red);
@@ -126,6 +131,9 @@
 
     :where(.chat-container) .square-btn.chat-action-btn.is-stop-mode:not(:disabled),
     :where(.chat-container) .chat-input-wrapper--auto-hidden.chat-input-wrapper--floating-stop .square-btn.chat-action-btn {
+        --surface-lighting-color: var(--status-red);
+        --surface-lighting-tint-strength: 65%;
+
         color: var(--status-red);
         border-color: color-mix(in srgb, var(--status-red) var(--control-button-border-strength), transparent);
         background-color: color-mix(in srgb, var(--status-red) var(--interactive-tint-opacity-idle), var(--ui-button-inherited-underlay));
@@ -138,6 +146,9 @@
     }
 
     :where(.chat-container) .chat-input-wrapper:not(.chat-input-wrapper--auto-hidden.chat-input-wrapper--floating-stop) .square-btn.chat-action-btn:not(:disabled, .is-stop-mode) {
+        --surface-lighting-color: var(--ui-button-dynamic-accent-color);
+        --surface-lighting-tint-strength: 65%;
+
         color: var(--ui-button-dynamic-accent-color);
         border-color: color-mix(in srgb, var(--ui-button-dynamic-accent-color) var(--control-button-border-strength), transparent);
         background-color: var(--ui-button-dynamic-accent-bg);

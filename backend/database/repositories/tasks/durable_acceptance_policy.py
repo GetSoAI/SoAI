@@ -17,6 +17,7 @@ from core.errors.exceptions import StateError, ValidationError
 
 if TYPE_CHECKING:
     from core.config.value_types import ConfigDict
+    from core.hardware.protocols_storage import StorageManagerProtocol
     from core.types.json import JSONDict
 
 __all__ = (
@@ -38,15 +39,18 @@ class DurableAcceptancePolicy:
     min_free_disk_bytes_for_accept: int
     acceptance_db_busy_timeout_sec: float
     filesystem_path: str
+    storage_manager: StorageManagerProtocol | None = None
 
 
 def build_durable_acceptance_policy(
     config: ConfigProtocol,
     *,
     database_path: str,
+    storage_manager: StorageManagerProtocol | None = None,
 ) -> DurableAcceptancePolicy:
     return _build_policy(
         config,
+        storage_manager=storage_manager,
         filesystem_path=_resolve_durable_acceptance_filesystem_path(
             config=config,
             database_path=database_path,
@@ -59,6 +63,7 @@ def rebuild_durable_acceptance_policy(
     *,
     application_base_path: str,
     filesystem_path: str,
+    storage_manager: StorageManagerProtocol | None = None,
 ) -> DurableAcceptancePolicy:
     if not is_config_dict(config_dict):
         raise ValidationError("Core configuration snapshot contains unsupported values.")
@@ -66,6 +71,7 @@ def rebuild_durable_acceptance_policy(
     return _build_policy(
         build_config({**config_dict, **reconciled.merged}, main_app_base_dir=application_base_path),
         filesystem_path=filesystem_path,
+        storage_manager=storage_manager,
     )
 
 
@@ -80,7 +86,12 @@ def _policy_schema() -> ConfigDict:
     }
 
 
-def _build_policy(config: ConfigProtocol, *, filesystem_path: str) -> DurableAcceptancePolicy:
+def _build_policy(
+    config: ConfigProtocol,
+    *,
+    filesystem_path: str,
+    storage_manager: StorageManagerProtocol | None,
+) -> DurableAcceptancePolicy:
     return DurableAcceptancePolicy(
         durable_queue_hard_limit_tasks=max(
             0,
@@ -95,6 +106,7 @@ def _build_policy(config: ConfigProtocol, *, filesystem_path: str) -> DurableAcc
             float(config.get_float("MODELS.ROUTING.ACCEPTANCE_DB_BUSY_TIMEOUT_SEC")),
         ),
         filesystem_path=filesystem_path,
+        storage_manager=storage_manager,
     )
 
 

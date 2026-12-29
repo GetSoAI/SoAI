@@ -2,11 +2,20 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer foundations {
+    :root,
+    :where(.theme-light, .theme-dark) {
+        --ui-button-neutral-text-color: color-mix(in srgb, var(--text-tertiary) 88%, var(--color-white));
+        --ui-button-color: var(--ui-button-neutral-text-color);
+        --ui-button-color-hover: var(--ui-button-neutral-text-color);
+    }
+
     :root {
         --control-menu-item-hover-bg: color-mix(in srgb, var(--glass-surface-interactive) var(--hover-layer-moderate-base), var(--hover-layer-mix-base) var(--hover-layer-moderate));
         --control-menu-item-hover-border: color-mix(in srgb, color-mix(in srgb, var(--glass-border-strong) var(--hover-layer-subtle-base), var(--hover-layer-mix-base) var(--hover-layer-subtle)) var(--control-button-border-hover-strength), transparent);
-        --control-button-border-strength: 30%;
+        --control-button-border-strength: 35%;
+        --control-button-border-idle-strength: 35%;
         --control-button-border-hover-strength: 50%;
+        --control-button-border-tinted-hover-strength: 43%;
         --ui-button-disabled-opacity: 0.35;
         --ui-button-subdued-opacity: 0.75;
         --ui-button-busy-opacity: 0.7;
@@ -28,7 +37,8 @@
         --ui-button-neutral-color-hover: color-mix(in srgb, var(--ui-button-neutral-color) var(--hover-layer-subtle-base), var(--hover-layer-mix-base) var(--hover-layer-subtle));
         --control-button-shadow: 0 2px 4px var(--surface-drop-shadow-soft);
         --ui-button-neutral-focus-ring: color-mix(in srgb, var(--ui-button-neutral-color) 35%, transparent);
-        --ui-button-neutral-bg: color-mix(in srgb, var(--ui-button-neutral-color) var(--interactive-tint-opacity-idle), var(--ui-button-inherited-underlay));
+        --ui-button-neutral-tint-strength: var(--interactive-tint-opacity-idle);
+        --ui-button-neutral-bg: color-mix(in srgb, var(--ui-button-neutral-color) var(--ui-button-neutral-tint-strength), var(--ui-button-inherited-underlay));
         --ui-button-neutral-bg-hover: color-mix(in srgb, var(--ui-button-neutral-bg) var(--hover-layer-moderate-base), var(--hover-layer-mix-base) var(--hover-layer-moderate));
         --ui-button-accent-color: var(--accent-green-default);
         --ui-button-accent-color-hover: var(--accent-green-light-default);
@@ -37,7 +47,7 @@
         --ui-button-dynamic-accent-color-hover: var(--accent-green-light);
         --ui-button-dynamic-accent-focus-ring: color-mix(in srgb, var(--ui-button-dynamic-accent-color) 35%, transparent);
         --ui-button-dynamic-accent-bg: color-mix(in srgb, var(--ui-button-dynamic-accent-color) var(--interactive-tint-opacity-idle), var(--ui-button-inherited-underlay));
-        --ui-button-dynamic-accent-bg-hover: color-mix(in srgb, var(--ui-button-dynamic-accent-color) 18%, var(--ui-button-inherited-underlay));
+        --ui-button-dynamic-accent-bg-hover: color-mix(in srgb, var(--ui-button-dynamic-accent-bg) var(--hover-layer-moderate-base), var(--hover-layer-mix-base) var(--hover-layer-moderate));
         --ui-button-success-color: var(--ui-button-accent-color);
         --ui-button-success-color-hover: var(--ui-button-accent-color-hover);
         --ui-button-success-focus-ring: var(--ui-button-accent-focus-ring);
@@ -54,18 +64,15 @@
         --ui-button-violet-color-hover: color-mix(in srgb, var(--ui-button-violet-color) var(--hover-layer-strong-base), var(--hover-layer-mix-base) var(--hover-layer-strong));
         --ui-button-violet-focus-ring: color-mix(in srgb, var(--ui-button-violet-color) 35%, transparent);
         --ui-button-border: var(--ui-button-neutral-color);
-        --ui-button-color: var(--ui-button-neutral-color);
         --ui-button-bg: var(--ui-button-neutral-bg);
         --ui-button-bg-hover: var(--ui-button-neutral-bg-hover);
         --ui-button-border-hover: var(--ui-button-neutral-color-hover);
-        --ui-button-color-hover: var(--ui-button-neutral-color-hover);
         --ui-button-focus-ring: var(--ui-button-neutral-focus-ring);
-        --page-title-font-size: var(--font-size-190);
         --page-title-font-weight: 500;
-        --page-title-color: var(--text-primary);
+        --page-title-font-size: var(--font-size-lg);
+        --page-title-line-height: 1.25;
+        --page-title-icon-size: var(--font-size-xl);
+        --page-description-font-size: var(--font-size-xs);
         --page-title-margin: 0;
-        --page-title-background: var(--text-primary);
-        --page-title-background-clip: text;
-        --page-title-text-fill-color: transparent;
     }
 }

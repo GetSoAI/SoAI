@@ -1,6 +1,8 @@
 /* SoAI - Automation page locale [frontend/assets/ts/pages/automation/widgets/calendar/locale.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { requireStorageService } from '@core/storage/runtime.ts';
+import { resolveWeekStart, type WeekStart } from '@core/time/localCalendar.ts';
 import { getResolvedLocalizationLocale } from '@core/localization/public.ts';
 import { isString } from '@core/typeGuards.ts';
 
@@ -12,4 +14,6 @@ const resolveAutomationLocalizationLocale = (): string => {
     return locale.trim();
 };
 
-export { resolveAutomationLocalizationLocale };
+const resolveAutomationWeekStart = (): WeekStart => resolveWeekStart(requireStorageService().getFirstDayOfWeek(), resolveAutomationLocalizationLocale());
+
+export { resolveAutomationWeekStart };

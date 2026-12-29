@@ -3,19 +3,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from html.parser import HTMLParser
 from typing import override
 
-__all__ = ("extract_pdf_visible_text",)
+__all__ = ("collect_pdf_visible_text",)
 
 _IGNORED_ELEMENTS = frozenset({"script", "style", "noscript", "template"})
 
 
 class _PdfTextExtractor(HTMLParser):
-    def __init__(self) -> None:
+    def __init__(self, consume: Callable[[str], None]) -> None:
         super().__init__(convert_charrefs=True)
         self._ignored_depth = 0
-        self._parts: list[str] = []
+        self._consume = consume
 
     @override
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -31,14 +32,11 @@ class _PdfTextExtractor(HTMLParser):
     @override
     def handle_data(self, data: str) -> None:
         if self._ignored_depth == 0 and data:
-            self._parts.append(data)
-
-    def text(self) -> str:
-        return "\n".join(self._parts)
+            self._consume(data)
 
 
-def extract_pdf_visible_text(html_text: str) -> str:
-    extractor = _PdfTextExtractor()
-    extractor.feed(html_text)
+def collect_pdf_visible_text(chunks: Iterable[str], consume: Callable[[str], None]) -> None:
+    extractor = _PdfTextExtractor(consume)
+    for chunk in chunks:
+        extractor.feed(chunk)
     extractor.close()
-    return extractor.text()

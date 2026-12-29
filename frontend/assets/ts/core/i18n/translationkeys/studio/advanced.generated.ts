@@ -1,0 +1,4 @@
+/* SoAI - Frontend core Translation declarations for key group `studio.advanced` [frontend/assets/ts/core/i18n/translationkeys/studio/advanced.generated.ts] */
+// SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
+
+export type StudioAdvancedTranslationKey = 'studio.advanced.changed' | 'studio.advanced.changedCount.plural' | 'studio.advanced.changedCount.singular' | 'studio.advanced.defaultRange' | 'studio.advanced.guidance' | 'studio.advanced.guidanceLabel' | 'studio.advanced.label' | 'studio.advanced.negative' | 'studio.advanced.negativeLabel' | 'studio.advanced.negativePlaceholder' | 'studio.advanced.noise' | 'studio.advanced.noiseHelp' | 'studio.advanced.noiseMasked' | 'studio.advanced.perModel' | 'studio.advanced.reset' | 'studio.advanced.resetTooltip' | 'studio.advanced.savedInModels' | 'studio.advanced.seed' | 'studio.advanced.steps' | 'studio.advanced.stepsLabel' | 'studio.advanced.strength' | 'studio.advanced.strengthLabel';

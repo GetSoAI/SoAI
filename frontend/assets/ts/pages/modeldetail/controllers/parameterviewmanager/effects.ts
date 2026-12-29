@@ -1,12 +1,13 @@
 /* SoAI - Model detail page control layer parameter view manager effects [frontend/assets/ts/pages/modeldetail/controllers/parameterviewmanager/effects.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setValidationMessage } from '@core/ui/callout.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { CSS_CLASSES } from '@core/cssConstants.ts';
 import { FieldStateTracker } from '@core/forms/fieldStateTracker.ts';
-import type { ParameterValue } from '@pages/modeldetail/contracts/parameterTypes.ts';
+import type { ParameterValue } from '@core/models/modelParameterTypes.ts';
 import type { ParameterStateManager } from '@pages/modeldetail/controllers/ParameterStateManager.ts';
 import { PARAMETER_CUSTOM_BADGE_SELECTOR } from '@pages/modeldetail/controllers/parameterviewmanager/constants.ts';
 import { normalizeParameterValue, parseJsonParameterValue } from '@pages/modeldetail/controllers/parameterviewmanager/state.ts';
@@ -114,7 +115,7 @@ interface ParameterJsonUpdateDependencies {
 }
 
 const updateJsonParameter = (dependencies: ParameterJsonUpdateDependencies, parameterKey: string, json: string, textareaId: string): void => {
-    const validation = dependencies.host.pageDom.optional(`${textareaId}-validation`);
+    const validation = dependencies.host.pageDom.optionalHTMLElement(`${textareaId}-validation`);
     if (!validation) {
         return;
     }
@@ -126,8 +127,7 @@ const updateJsonParameter = (dependencies: ParameterJsonUpdateDependencies, para
         const runtimeError = ensureError(error);
         if (!(runtimeError instanceof SyntaxError || runtimeError instanceof TypeError)) throw runtimeError;
         if (!dependencies.fieldStateTracker.isInvalid(parameterKey)) errorHandler.debug('ParameterViewManager', 'JSON parameter draft became invalid', { parameterKey });
-        dependencies.host.pageDom.updateText(validation, i18n.t('modelDetail.parameters.invalidJson'));
-        dependencies.host.pageDom.toggleClass(validation, 'error', true);
+        setValidationMessage(validation, i18n.t('modelDetail.parameters.invalidJson'));
         dependencies.host.pageDom.updateAttribute(textarea, 'aria-invalid', 'true');
         dependencies.setParameterValidity(parameterKey, false);
         return;
@@ -135,8 +135,7 @@ const updateJsonParameter = (dependencies: ParameterJsonUpdateDependencies, para
     dependencies.updateParameter(parameterKey, parsed);
     dependencies.setParameterValidity(parameterKey, true);
     dependencies.host.pageDom.updateAttribute(textarea, 'aria-invalid', 'false');
-    dependencies.host.pageDom.updateText(validation, '');
-    dependencies.host.pageDom.toggleClass(validation, 'error', false);
+    setValidationMessage(validation, null);
 };
 
 export { createParameterFieldStateTracker, refreshModificationState, resetParameterValue, syncParameterCustomizedState, updateJsonParameter, updateParameterValue };

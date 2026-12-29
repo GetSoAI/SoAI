@@ -13,10 +13,12 @@ import type { FileExplorerOperationsController } from '@pages/fileexplorer/contr
 import { FileExplorerSelectionActionsController } from '@pages/fileexplorer/controllers/FileExplorerSelectionActionsController.ts';
 import type { FileExplorerTaskProgressController } from '@pages/fileexplorer/controllers/FileExplorerTaskProgressController.ts';
 import type { FileExplorerSelectionModel } from '@pages/fileexplorer/state/FileExplorerSelectionState.ts';
+import type { FileExplorerControllerHost } from '@pages/fileexplorer/types.ts';
 
 interface FileExplorerSelectionInteractionHost {
     readonly owner: PresentationOwner;
     showNotification: (message: string, type: NotificationType) => void;
+    handleError: FileExplorerControllerHost['handleError'];
     requireHTMLElement: (selector: string, context?: HTMLElement) => HTMLElement;
     modalPresenter: ModalPresenterApi;
 }

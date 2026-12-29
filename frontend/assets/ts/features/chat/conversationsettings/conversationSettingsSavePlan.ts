@@ -1,6 +1,7 @@
 /* SoAI - Captured conversation settings save operations [frontend/assets/ts/features/chat/conversationsettings/conversationSettingsSavePlan.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isToolAgentMode } from '@core/chat/agentMode.ts';
 import { isChatConversationSettingsWritable } from '@features/chat/conversation/conversationSettingsEligibility.ts';
 import { reconcileMcpIntentAfterKnowledge } from '@features/chat/conversationsettings/mcpconversationsettingscontroller/mcpPresetStaging.ts';
 import type { ConversationSettingsControllerBundle } from '@features/chat/conversationsettings/controllerRegistry.ts';
@@ -16,6 +17,9 @@ const buildConversationSettingsSavePlan = (host: ConversationSettingsHost, contr
     const capturedConversation = host.data.getCurrentConversation();
     const workspaceOperation = workspaceDirty && controllers ? controllers.workspacePathController.prepareConversationSave(isPresentationActive) : null;
     const mcpIntent = controllers?.mcpController.workingValues() ?? null;
+    const identity = controllers?.identityPromptsController;
+    const mode = identity?.workingSnapshot()?.agentMode;
+    if (mcpIntent && mode && mode !== identity?.baselineSnapshot()?.agentMode && isToolAgentMode(mode)) mcpIntent.toolsEnabled = true;
     const mcpBaseline = controllers?.mcpController.baselineConfig() ?? null;
     const mcpConversationId = conversationId;
     const mcpAcceptedWritable = mcpConversationId !== null && capturedConversation?.id === mcpConversationId && isChatConversationSettingsWritable(capturedConversation);

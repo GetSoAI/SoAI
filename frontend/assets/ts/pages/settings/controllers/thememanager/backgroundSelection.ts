@@ -22,4 +22,10 @@ const commitDefaultWallpaper = (host: BackgroundSelectionHost, id: DefaultWallpa
     host.scheduleWallpaperRefresh();
 };
 
-export { commitDefaultWallpaper, commitSolidBackground };
+const commitPresetBackground = (host: BackgroundSelectionHost, id: DefaultWallpaperId | null): void => {
+    host.storage.setDefaultWallpaper(id);
+    host.storage.setSolidBackground(null);
+    host.scheduleWallpaperRefresh();
+};
+
+export { commitDefaultWallpaper, commitPresetBackground, commitSolidBackground };

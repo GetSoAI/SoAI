@@ -22,10 +22,10 @@ const supportsBackendManagement = (plugin: PluginRecord): boolean => {
 
 const appendPrimaryPluginActions = (buttons: PluginListActionConfig[], actionState: ActionState): void => {
     if (actionState.hasConfigAction) {
-        buttons.push({ action: PLUGINS_ACTION_EDIT_CONFIG, className: 'ui-round-button ui-round-button--edit ui-round-button--edit-config', iconName: 'model-config', iconOptions: { strokeWidth: 1 }, label: i18n.t('plugins.actions.editConfig') });
+        buttons.push({ menuOrder: 20, action: PLUGINS_ACTION_EDIT_CONFIG, className: 'ui-round-button ui-round-button--edit ui-round-button--edit-config', iconName: 'model-config', iconOptions: { strokeWidth: 1 }, label: i18n.t('plugins.actions.editConfig') });
     }
     if (actionState.hasCloneAction) {
-        buttons.push({ action: PLUGINS_ACTION_CLONE_PLUGIN, className: 'ui-round-button ui-round-button--clone', iconName: 'copy', iconOptions: { strokeWidth: 1 }, label: i18n.t('plugins.actions.clonePlugin') });
+        buttons.push({ menuOrder: 30, action: PLUGINS_ACTION_CLONE_PLUGIN, className: 'ui-round-button ui-round-button--clone', iconName: 'copy', iconOptions: { strokeWidth: 1 }, label: i18n.t('plugins.actions.clonePlugin') });
     }
 };
 
@@ -33,7 +33,7 @@ const appendOperationalPluginActions = (buttons: PluginListActionConfig[], plugi
     const compatibility = host.compatibility.getPluginCompatibility(plugin);
     if (compatibility?.reason && compatibility.canOverride === true && !host.compatibility.isPluginPermanentlyDisabled(plugin)) {
         const isOverridden = compatibility.isOverridden === true;
-        buttons.push({ action: isOverridden ? PLUGINS_ACTION_DISABLE_OVERRIDE : PLUGINS_ACTION_ENABLE_OVERRIDE, className: isOverridden ? 'ui-round-button ui-round-button--neutral' : 'ui-round-button ui-round-button--alert', iconName: isOverridden ? 'close' : 'warning', iconOptions: { strokeWidth: 1.5 }, label: isOverridden ? i18n.t('plugins.actions.disableOverride') : i18n.t('plugins.actions.overridePlugin') });
+        buttons.push({ menuOrder: 40, action: isOverridden ? PLUGINS_ACTION_DISABLE_OVERRIDE : PLUGINS_ACTION_ENABLE_OVERRIDE, className: isOverridden ? 'ui-round-button ui-round-button--neutral' : 'ui-round-button ui-round-button--alert', iconName: isOverridden ? 'close' : 'warning', iconOptions: { strokeWidth: 1.5 }, label: isOverridden ? i18n.t('plugins.actions.disableOverride') : i18n.t('plugins.actions.overridePlugin') });
     }
 };
 
@@ -44,11 +44,11 @@ const appendInstallPluginActions = (buttons: PluginListActionConfig[], plugin: P
     const capabilities = isObject(plugin.capabilities) ? plugin.capabilities : {};
     const status = host.status.getPluginStatus(plugin);
     if ((status === PLUGIN_STATUS_BACKEND_NOT_INSTALLED || status === PLUGIN_STATUS_INSTALL_ERROR) && capabilities.supportsBackendInstallation !== false) {
-        buttons.push({ action: PLUGINS_ACTION_INSTALL_BACKEND, className: 'ui-round-button ui-round-button--run-now', iconName: 'download', iconOptions: { strokeWidth: 1.5 }, label: i18n.t('plugins.actions.installBackend') });
+        buttons.push({ menuOrder: 10, action: PLUGINS_ACTION_INSTALL_BACKEND, className: 'ui-round-button ui-round-button--run-now', iconName: 'download', iconOptions: { strokeWidth: 1.5 }, label: i18n.t('plugins.actions.installBackend') });
         return;
     }
     if (hasPluginBackendUpdate(plugin) && canUpdatePluginBackend(plugin, host.actions.backendUpdateAccess(plugin))) {
-        buttons.push({ action: PLUGINS_ACTION_MANAGE_BACKEND, className: 'ui-round-button ui-round-button--update', iconName: 'download', iconOptions: { strokeWidth: 1.5 }, label: i18n.t('plugins.modal.manageBackend.update') });
+        buttons.push({ menuOrder: 10, action: PLUGINS_ACTION_MANAGE_BACKEND, className: 'ui-round-button ui-round-button--update', iconName: 'download', iconOptions: { strokeWidth: 1.5 }, label: i18n.t('plugins.modal.manageBackend.update') });
         return;
     }
     if (LOCAL_BACKEND_UNAVAILABLE_STATUSES.includes(status)) {
@@ -56,9 +56,9 @@ const appendInstallPluginActions = (buttons: PluginListActionConfig[], plugin: P
     }
     const providerMode = resolveProviderMode(plugin);
     if (providerMode === PROVIDER_MODE.USER_MANAGED && (plugin.stats?.modelCount || 0) === 0) {
-        buttons.push({ action: MODELS_ACTION_ADD_PROVIDER, className: 'ui-round-button ui-round-button--run-now', iconName: 'provider', iconOptions: { strokeWidth: 1.5 }, label: i18n.t('plugins.actions.addProvider') });
+        buttons.push({ menuOrder: 10, action: MODELS_ACTION_ADD_PROVIDER, className: 'ui-round-button ui-round-button--run-now', iconName: 'provider', iconOptions: { strokeWidth: 1.5 }, label: i18n.t('plugins.actions.addProvider') });
     } else if (capabilities.supportsModelDownload === true && (plugin.stats?.modelCount || 0) === 0) {
-        buttons.push({ action: MODELS_ACTION_DOWNLOAD_MODEL, className: 'ui-round-button ui-round-button--run-now', iconName: 'download', iconOptions: { strokeWidth: 1.5 }, label: i18n.t('plugins.actions.downloadModel') });
+        buttons.push({ menuOrder: 10, action: MODELS_ACTION_DOWNLOAD_MODEL, className: 'ui-round-button ui-round-button--run-now', iconName: 'download', iconOptions: { strokeWidth: 1.5 }, label: i18n.t('plugins.actions.downloadModel') });
     }
 };
 
@@ -66,14 +66,14 @@ const appendBackendManagementAction = (buttons: PluginListActionConfig[], plugin
     if (!supportsBackendManagement(plugin)) {
         return;
     }
-    buttons.push({ action: PLUGINS_ACTION_MANAGE_BACKEND, className: 'ui-round-button ui-round-button--edit ui-round-button--modal-close', iconName: 'backend-manage', iconOptions: { strokeWidth: 1.5 }, label: i18n.t('plugins.actions.manageBackend') });
+    buttons.push({ menuOrder: 50, action: PLUGINS_ACTION_MANAGE_BACKEND, className: 'ui-round-button ui-round-button--edit ui-round-button--modal-close', iconName: 'backend-manage', iconOptions: { strokeWidth: 1.5 }, label: i18n.t('plugins.actions.manageBackend') });
 };
 
 const appendTerminalPluginActions = (buttons: PluginListActionConfig[], plugin: PluginRecord, host: PluginCardHost): void => {
     if (host.actions.isPluginStoppable(plugin)) {
-        buttons.push({ action: PLUGINS_ACTION_STOP_PLUGIN, className: 'ui-round-button ui-round-button--stop', iconName: 'stop', iconOptions: { strokeWidth: 1.5 }, label: i18n.t('plugins.actions.stopPlugin') });
+        buttons.push({ menuOrder: 60, action: PLUGINS_ACTION_STOP_PLUGIN, className: 'ui-round-button ui-round-button--stop', iconName: 'stop', iconOptions: { strokeWidth: 1.5 }, label: i18n.t('plugins.actions.stopPlugin') });
     }
-    buttons.push({ action: PLUGINS_ACTION_DELETE_PLUGIN, className: 'ui-round-button ui-round-button--delete', iconName: 'close', iconOptions: { strokeWidth: 1.5 }, label: i18n.t('plugins.actions.deletePlugin') });
+    buttons.push({ menuOrder: 70, action: PLUGINS_ACTION_DELETE_PLUGIN, className: 'ui-round-button ui-round-button--delete', iconName: 'close', iconOptions: { strokeWidth: 1.5 }, label: i18n.t('plugins.actions.deletePlugin') });
 };
 
 const buildPluginListActionConfigs = (plugin: PluginRecord, actionState: ActionState, host: PluginCardHost): readonly PluginListActionConfig[] => {

@@ -28,7 +28,7 @@ const CHAT_MOBILE_AUXILIARY_ACTION_DESCRIPTORS: ReadonlyArray<ChatMobileAuxiliar
     { id: 'configuration', buttonClassNames: 'configuration-toggle-btn', actionId: CHAT_ACTIONS.TOGGLE_CONFIGURATION, iconName: 'model-config', iconSlotType: 'standard' },
     { id: 'favorite', buttonClassNames: 'header-favorite-btn', actionId: CHAT_ACTIONS.TOGGLE_CURRENT_CONVERSATION_FAVORITE, iconName: 'star', iconSlotType: 'standard' },
     { id: 'tools', buttonClassNames: 'tools-toggle-btn', actionId: CHAT_ACTIONS.TOGGLE_TOOLS, iconName: 'tools-toggle', iconSlotType: 'standard' },
-    { id: 'token_counter', buttonClassNames: 'chat-token-counter-btn chat-token-counter-auxiliary', actionId: CHAT_ACTIONS.CYCLE_TOKEN_COUNTER, iconName: 'info', iconSlotType: 'token_counter' },
+    { id: 'token_counter', buttonClassNames: 'chat-token-counter-btn chat-token-counter-auxiliary', actionId: CHAT_ACTIONS.CYCLE_TOKEN_COUNTER, iconName: 'token-speed', iconSlotType: 'token_counter' },
     { id: 'voice', buttonClassNames: 'microphone-btn', actionId: CHAT_ACTIONS.TOGGLE_RECORDING, iconName: 'microphone', iconSlotType: 'microphone' },
     { id: 'voice_call', buttonClassNames: 'call-btn', actionId: CHAT_ACTIONS.TOGGLE_CALL, iconName: 'call', iconSlotType: 'standard' },
     { id: 'camera', buttonClassNames: 'camera-btn', actionId: CHAT_ACTIONS.OPEN_CAMERA, iconName: 'camera', iconSlotType: 'standard' },
@@ -115,11 +115,11 @@ const resolveButtonLabel = (descriptor: ChatMobileAuxiliaryActionDescriptor): st
         case 'new_conversation':
             return i18n.t('chat.header.newConversation');
         case 'character_map':
-            return i18n.t('chat.characterMap.open');
+            return i18n.t('chat.characterMap.title');
         case 'sketch':
-            return i18n.t('chat.sketch.open');
+            return i18n.t('chat.sketch.title');
         case 'prompts':
-            return i18n.t('chat.header.gotoPrompts');
+            return i18n.t('nav.prompts');
     }
 };
 
@@ -138,7 +138,7 @@ const renderTranslatedHoldDescription = (description: string): string => ` aria-
 
 const renderHoldDescriptionAttribute = (descriptor: ChatMobileAuxiliaryActionDescriptor): string => {
     if (descriptor.id === 'token_counter') return renderTranslatedHoldDescription(i18n.t('chat.holdShortcuts.parametersHint'));
-    if (descriptor.id === 'configuration') return renderTranslatedHoldDescription(i18n.t('chat.holdShortcuts.presetsHint'));
+    if (descriptor.id === 'configuration') return renderTranslatedHoldDescription(i18n.t('common.holdShortcuts.presetsHint'));
     if (descriptor.id === 'voice') return renderTranslatedHoldDescription(i18n.t('chat.holdShortcuts.pushToTalkHint'));
     if (descriptor.id === 'tools') return renderTranslatedHoldDescription(i18n.t('chat.holdShortcuts.toolsHint'));
     return '';

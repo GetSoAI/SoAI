@@ -5,6 +5,7 @@ import { readScrollInlineStart, scrollToInlineStart } from '@core/layout/directi
 import { toTrimmedString } from '@core/normalize.ts';
 import { clampNumber } from '@core/primitives/clampNumber.ts';
 import { isString } from '@core/typeGuards.ts';
+import { collectMatchingElements } from '@features/chat/stream/streamDomQueries.ts';
 
 type KeyedScrollState = {
     scrollTop: number;
@@ -14,8 +15,11 @@ type KeyedScrollState = {
 };
 
 const SCROLL_EDGE_TOLERANCE_PX = 2;
+const ASSISTANT_CODE_VIEWPORT = '.assistant.chat-message:not(.chat-message--compaction-boundary) > .message-content > .message-text .message-code-block > pre > code:not(.inline-activity-details *)';
 
-type ScrollableType = 'pre' | 'details';
+type ScrollableType = 'pre' | 'details' | 'assistant-code';
+type ScrollableScope = 'all' | 'assistant-previews';
+type ScrollRestoreOptions = { scope?: ScrollableScope; followNewPreviews?: boolean };
 
 const resolveCustomScrollKey = (node: HTMLElement): string | null => {
     const raw = node.getAttribute('data-scroll-key');
@@ -32,21 +36,18 @@ const resolveScrollableGroupKey = (node: HTMLElement): string => {
     return callId ? `call:${callId}` : 'message';
 };
 
-const resolveScrollableType = (node: HTMLElement): ScrollableType | null => {
-    if (node.tagName.toLowerCase() === 'pre') {
+const resolveScrollableType = (node: HTMLElement, scope: ScrollableScope = 'all'): ScrollableType | null => {
+    if (node.localName === 'code' && node.matches(ASSISTANT_CODE_VIEWPORT)) {
+        return 'assistant-code';
+    }
+    if (scope === 'assistant-previews') return null;
+    if (node.localName === 'pre') {
         return 'pre';
     }
     if (node.classList.contains('inline-activity-details')) {
         return 'details';
     }
     return null;
-};
-
-const shouldCaptureScrollableState = (node: HTMLElement, scrollableType: ScrollableType): boolean => {
-    if (scrollableType === 'details') {
-        return true;
-    }
-    return node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth;
 };
 
 const resolveScrollableStateKey = (node: HTMLElement, scrollableType: ScrollableType, orderByGroupAndType: Map<string, number>): string => {
@@ -61,28 +62,7 @@ const resolveScrollableStateKey = (node: HTMLElement, scrollableType: Scrollable
     return `${groupKey}:${scrollableType}:${String(ordinal)}`;
 };
 
-const collectScrollableNodes = (container: Element): HTMLElement[] => {
-    const nodes: HTMLElement[] = [];
-    const stack: Element[] = [container];
-    while (stack.length > 0) {
-        const current = stack.pop();
-        if (!(current instanceof HTMLElement)) {
-            continue;
-        }
-        const scrollableType = resolveScrollableType(current);
-        if (scrollableType !== null) {
-            nodes.push(current);
-        }
-        const children = current.children;
-        for (let index = children.length - 1; index >= 0; index -= 1) {
-            const child = children[index];
-            if (child instanceof Element) {
-                stack.push(child);
-            }
-        }
-    }
-    return nodes;
-};
+const collectScrollableNodes = (container: Element, scope: ScrollableScope = 'all'): HTMLElement[] => collectMatchingElements(container, scope === 'assistant-previews' ? 'pre > code' : 'pre > code, pre, .inline-activity-details');
 
 const resolveScrollableStateKeyForTarget = (container: Element, target: HTMLElement): string | null => {
     const orderByGroupAndType = new Map<string, number>();
@@ -100,52 +80,56 @@ const resolveScrollableStateKeyForTarget = (container: Element, target: HTMLElem
 };
 
 const scrollNodeToBottom = (node: HTMLElement): void => {
-    node.scrollTop = node.scrollHeight;
+    const bottom = Math.max(0, node.scrollHeight - node.clientHeight);
+    if (node.scrollTop !== bottom) node.scrollTop = bottom;
 };
 
-export const readKeyedScrollableState = (container: Element): Map<string, KeyedScrollState> | null => {
-    const nodes = collectScrollableNodes(container);
+export const readKeyedScrollableState = (container: Element, scope: ScrollableScope = 'all'): Map<string, KeyedScrollState> | null => {
+    const nodes = collectScrollableNodes(container, scope);
     if (nodes.length === 0) {
         return null;
     }
     const orderByGroupAndType = new Map<string, number>();
     const state = new Map<string, KeyedScrollState>();
     for (const node of nodes) {
-        const scrollableType = resolveScrollableType(node);
+        const scrollableType = resolveScrollableType(node, scope);
         if (!scrollableType) {
             continue;
         }
-        if (!shouldCaptureScrollableState(node, scrollableType)) {
+        const key = resolveScrollableStateKey(node, scrollableType, orderByGroupAndType);
+        const maxTop = node.scrollHeight - node.clientHeight;
+        const maxLeft = node.scrollWidth - node.clientWidth;
+        if (scrollableType !== 'details' && maxTop <= 0 && maxLeft <= 0) {
             continue;
         }
-        const key = resolveScrollableStateKey(node, scrollableType, orderByGroupAndType);
-        const distanceFromBottom = node.scrollHeight - (node.scrollTop + node.clientHeight);
-        const distanceFromInlineEnd = node.scrollWidth - (readScrollInlineStart(node) + node.clientWidth);
+        const scrollTop = node.scrollTop;
+        const scrollInlineStart = maxLeft > 0 ? readScrollInlineStart(node) : 0;
         state.set(key, {
-            scrollTop: node.scrollTop,
-            scrollInlineStart: readScrollInlineStart(node),
-            stickToBottom: distanceFromBottom <= SCROLL_EDGE_TOLERANCE_PX,
-            stickToInlineEnd: distanceFromInlineEnd <= SCROLL_EDGE_TOLERANCE_PX
+            scrollTop,
+            scrollInlineStart,
+            stickToBottom: maxTop - scrollTop <= SCROLL_EDGE_TOLERANCE_PX,
+            stickToInlineEnd: maxLeft - scrollInlineStart <= SCROLL_EDGE_TOLERANCE_PX
         });
     }
     return state.size > 0 ? state : null;
 };
 
-export const applyKeyedScrollableState = (container: Element, state: Map<string, KeyedScrollState>): Set<string> => {
+export const applyKeyedScrollableState = (container: Element | Element[], state: Map<string, KeyedScrollState> | null, options: ScrollRestoreOptions = {}): Set<string> => {
     const appliedKeys = new Set<string>();
-    if (state.size === 0) {
+    if (!state?.size && !options.followNewPreviews) {
         return appliedKeys;
     }
-    const nodes = collectScrollableNodes(container);
+    const nodes = Array.isArray(container) ? container.flatMap((root) => collectScrollableNodes(root, options.scope)) : collectScrollableNodes(container, options.scope);
     const orderByGroupAndType = new Map<string, number>();
     for (const node of nodes) {
-        const scrollableType = resolveScrollableType(node);
+        const scrollableType = resolveScrollableType(node, options.scope);
         if (!scrollableType) {
             continue;
         }
         const key = resolveScrollableStateKey(node, scrollableType, orderByGroupAndType);
-        const stored = state.get(key);
+        const stored = state?.get(key);
         if (!stored) {
+            if (options.followNewPreviews && scrollableType === 'assistant-code') scrollNodeToBottom(node);
             continue;
         }
         appliedKeys.add(key);
@@ -153,13 +137,13 @@ export const applyKeyedScrollableState = (container: Element, state: Map<string,
             scrollNodeToBottom(node);
         } else {
             const maxTop = Math.max(0, node.scrollHeight - node.clientHeight);
-            node.scrollTop = clampNumber(stored.scrollTop, 0, maxTop);
+            const top = clampNumber(stored.scrollTop, 0, maxTop);
+            if (node.scrollTop !== top) node.scrollTop = top;
         }
-        if (stored.stickToInlineEnd) {
-            scrollToInlineStart(node, node.scrollWidth, 'instant');
-        } else {
-            const maxLeft = Math.max(0, node.scrollWidth - node.clientWidth);
-            scrollToInlineStart(node, clampNumber(stored.scrollInlineStart, 0, maxLeft), 'instant');
+        const maxLeft = Math.max(0, node.scrollWidth - node.clientWidth);
+        if (maxLeft > 0) {
+            const left = stored.stickToInlineEnd ? maxLeft : clampNumber(stored.scrollInlineStart, 0, maxLeft);
+            if (readScrollInlineStart(node) !== left) scrollToInlineStart(node, left, 'instant');
         }
     }
     return appliedKeys;

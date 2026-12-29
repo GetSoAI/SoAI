@@ -6,11 +6,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from core.errors.exceptions import ValidationError
 from core.openai.sse_frames import is_openai_sse_done_payload_text
-from core.serialization.json_parsing import parse_json_value
+from core.serialization.json_parsing import parse_strict_json
 from core.streaming.sse_frames import extract_sse_data_payload_text
-from core.types.json_value import coerce_json_dict
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
@@ -20,6 +18,8 @@ __all__ = (
     "DecodedSSEDataEvent",
     "decode_openai_sse_block",
     "is_valid_openai_decoded_block",
+    "is_native_responses_error",
+    "is_transcription_event_type",
 )
 
 
@@ -124,9 +124,10 @@ def decode_openai_sse_block(block: JSONValue) -> DecodedSSEBlock:
             continue
         parsed_payload: JSONDict | None = None
         try:
-            loaded_payload = parse_json_value(payload_text)
-            parsed_payload = coerce_json_dict(loaded_payload)
-        except ValidationError:
+            loaded_payload = parse_strict_json(payload_text)
+            if isinstance(loaded_payload, dict):
+                parsed_payload = loaded_payload
+        except ValueError:
             parsed_payload = None
         if parsed_payload is None:
             is_well_formed = False
@@ -138,6 +139,18 @@ def decode_openai_sse_block(block: JSONValue) -> DecodedSSEBlock:
         is_terminated=is_terminated,
         is_well_formed=is_well_formed,
         data_events=tuple(data_events),
+    )
+
+
+def is_native_responses_error(payload: JSONDict) -> bool:
+    message = payload.get("message")
+    return payload.get("type") == "error" and isinstance(message, str) and bool(message.strip())
+
+
+def is_transcription_event_type(value: JSONValue) -> bool:
+    return isinstance(value, str) and value in (
+        "transcript.text.delta",
+        "transcript.text.done",
     )
 
 
@@ -163,7 +176,9 @@ def is_valid_openai_decoded_block(
                 event_type = payload.get("type")
                 if not isinstance(event_type, str):
                     return False
-                if not event_type.startswith("response."):
+                if not event_type.startswith("response.") and not is_native_responses_error(
+                    payload
+                ):
                     return False
                 continue
             if "choices" in payload or "error" in payload:
@@ -186,10 +201,7 @@ def is_valid_openai_decoded_block(
             return False
         if allow_transcription_events:
             event_type = payload.get("type")
-            if event_type in {
-                "transcript.text.delta",
-                "transcript.text.done",
-            }:
+            if is_transcription_event_type(event_type):
                 continue
             if "error" in payload:
                 continue

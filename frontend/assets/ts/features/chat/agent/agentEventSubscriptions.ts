@@ -4,7 +4,7 @@
 import { WEBSOCKET_EVENT_CONTRACTS } from '@core/realtime/eventcontracts/registry.ts';
 import { createWebSocketContractBinding, subscribeManagedWebSocketContracts, type WebSocketEventBatchSubscribe } from '@core/realtime/websocketBatchSubscription.ts';
 import type { AgentSubagentEventPayload } from '@core/chat/agentSubagentTypes.ts';
-import type { AgentItemCompletedPayload, AgentItemDeltaPayload, AgentItemStartedPayload, AgentModeChangedPayload, AgentPlanUpdatedPayload, AgentTodoUpdatedPayload, AgentToolCallCompletedPayload, AgentToolCallCreatedPayload, AgentToolCallRunningPayload, AgentToolCallStartedPayload, AgentTurnCompletedPayload, AgentTurnErrorPayload, AgentTurnStartedPayload } from '@core/chat/agentTypes.ts';
+import type { AgentItemCompletedPayload, AgentItemDeltaPayload, AgentItemStartedPayload, AgentModeChangedPayload, AgentPlanUpdatedPayload, AgentTodoUpdatedPayload, AgentToolCallCompletedPayload, AgentToolCallCreatedPayload, AgentToolCallStartedPayload, AgentTurnCompletedPayload, AgentTurnErrorPayload, AgentTurnStartedPayload } from '@core/chat/agentTypes.ts';
 
 interface AgentEventListener {
     onTurnStarted(payload: AgentTurnStartedPayload): void;
@@ -13,7 +13,6 @@ interface AgentEventListener {
     onItemCompleted(payload: AgentItemCompletedPayload): void;
     onToolCallCreated(payload: AgentToolCallCreatedPayload): void;
     onToolCallStarted(payload: AgentToolCallStartedPayload): void;
-    onToolCallRunning(payload: AgentToolCallRunningPayload): void;
     onToolCallCompleted(payload: AgentToolCallCompletedPayload): void;
     onTurnCompleted(payload: AgentTurnCompletedPayload): void;
     onTurnError(payload: AgentTurnErrorPayload): void;

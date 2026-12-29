@@ -23,7 +23,7 @@ from core.workspaces.conversation_workspace_path import (
     resolve_effective_conversation_workspace_path,
 )
 from features.agent.session.compaction_budget import (
-    resolve_compaction_budget_from_context_window,
+    resolve_agent_context_budget_from_context_window,
 )
 from features.api.runtime.preview_contract_retry_settings import (
     resolve_preview_contract_max_retries,
@@ -85,11 +85,12 @@ def resolve_agent_settings(
         if token_estimation_profile is not None
         else TokenEstimationProfile.exact("cl100k_base")
     )
-    compaction_budget = resolve_compaction_budget_from_context_window(
+    context_budget = resolve_agent_context_budget_from_context_window(
         config=config,
         context_window_tokens=resolved_context_window_tokens,
         tokenizer_is_approximate=resolved_token_estimation_profile.is_approximate,
     )
+    compaction_budget = context_budget.compaction_budget
 
     effective_workspace_path = resolve_effective_conversation_workspace_path(
         files=files,
@@ -150,15 +151,23 @@ def resolve_agent_settings(
         mode=mode,
         max_iterations=max_iterations,
         max_output_tokens=max_output_tokens,
-        compaction_trigger_prompt_tokens=compaction_budget.trigger_prompt_tokens,
-        compaction_target_prompt_tokens=compaction_budget.target_prompt_tokens,
+        compaction_trigger_prompt_tokens=(
+            compaction_budget.trigger_prompt_tokens if compaction_budget is not None else None
+        ),
+        compaction_target_prompt_tokens=(
+            compaction_budget.target_prompt_tokens if compaction_budget is not None else None
+        ),
         workspace_path=effective_workspace_path,
-        compaction_context_window_tokens=compaction_budget.context_window_tokens,
+        compaction_context_window_tokens=context_budget.usable_context_tokens,
         token_estimation_profile=resolved_token_estimation_profile,
         context_window_unverified=resolved_context_window_unverified,
-        compaction_trigger_margin_ratio=compaction_budget.trigger_margin_ratio,
-        compaction_post_compact_margin_ratio=compaction_budget.post_compact_margin_ratio,
-        compaction_reserved_output_tokens=compaction_budget.reserved_output_tokens,
+        compaction_trigger_margin_ratio=(
+            compaction_budget.trigger_margin_ratio if compaction_budget is not None else None
+        ),
+        compaction_post_compact_margin_ratio=(
+            compaction_budget.post_compact_margin_ratio if compaction_budget is not None else None
+        ),
+        compaction_reserved_output_tokens=context_budget.reserved_output_tokens,
         tool_result_image_relay_enabled=tool_result_image_relay_enabled,
         tool_result_image_relay_max_encoded_chars=tool_result_image_relay_max_encoded_chars,
         tool_result_image_relay_max_pixels=tool_result_image_relay_max_pixels,

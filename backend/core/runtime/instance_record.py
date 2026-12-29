@@ -9,11 +9,13 @@ from uuid import UUID, uuid4
 
 import psutil
 
-from core.errors.exceptions import StateError, ValidationError
+from core.errors.exceptions import SoAIError, StateError, ValidationError
 from core.filesystem.atomic_writes import atomic_write_text_content
 from core.filesystem.open_files import read_regular_file_no_symlink
 from core.licensing.edition import require_licensing_edition
 from core.runtime.api_endpoint import RuntimeApiEndpoint
+from core.runtime.environment_flags import read_process_openai_api_key_requirement
+from core.runtime.process_identity_signals import read_process_create_time_ns
 from core.serialization.json import serialize_json_compact_stable_strict
 from core.serialization.json_parsing import parse_json_value
 from core.timing.epoch import epoch_ms
@@ -26,6 +28,7 @@ __all__ = (
     "canonicalize_runtime_base_dir",
     "create_runtime_instance_record",
     "read_runtime_instance_record",
+    "read_verified_openai_api_key_requirement",
     "read_verified_runtime_instance_record",
     "runtime_record_matches_current_process",
     "runtime_record_process_descends_from",
@@ -155,7 +158,7 @@ def create_runtime_instance_record(
     edition: str,
 ) -> RuntimeInstanceRecord:
     try:
-        process_create_time_ns = int(round(psutil.Process(pid).create_time() * 1_000_000_000))
+        process_create_time_ns = read_process_create_time_ns(psutil.Process(pid))
     except psutil.Error as exception:
         raise StateError("Could not resolve runtime process identity.") from exception
     return RuntimeInstanceRecord(
@@ -208,8 +211,11 @@ def read_verified_runtime_instance_record(
         raise ValidationError("Runtime instance record PID does not match the expected process.")
     try:
         process = psutil.Process(record.pid)
-        process_create_time_ns = int(round(process.create_time() * 1_000_000_000))
-        if not process.is_running():
+        process_create_time_ns = read_process_create_time_ns(process)
+        if not process.is_running() or process.status() in (
+            psutil.STATUS_ZOMBIE,
+            psutil.STATUS_DEAD,
+        ):
             return None
     except psutil.NoSuchProcess:
         return None
@@ -218,6 +224,44 @@ def read_verified_runtime_instance_record(
     if process_create_time_ns != record.process_create_time_ns:
         return None
     return record
+
+
+def read_verified_openai_api_key_requirement(
+    record_path: str,
+    *,
+    base_dir: str,
+    expected_edition: str,
+    process: psutil.Process,
+) -> bool | None:
+    try:
+        before = read_verified_runtime_instance_record(
+            record_path,
+            base_dir=base_dir,
+            expected_edition=expected_edition,
+            expected_pid=process.pid,
+        )
+        if before is None:
+            return None
+        identity = read_process_create_time_ns(process)
+        if before.process_create_time_ns != identity or not process.is_running():
+            return None
+        requirement = read_process_openai_api_key_requirement(process)
+        after = read_verified_runtime_instance_record(
+            record_path,
+            base_dir=base_dir,
+            expected_edition=expected_edition,
+            expected_pid=process.pid,
+        )
+        if (
+            after is None
+            or after.runtime_id != before.runtime_id
+            or after.process_create_time_ns != identity
+            or not process.is_running()
+        ):
+            return None
+        return requirement
+    except (OSError, SoAIError, psutil.Error):
+        return None
 
 
 def write_runtime_instance_record(
@@ -249,9 +293,7 @@ def runtime_record_matches_current_process(
     if record.edition != require_licensing_edition(expected_edition):
         return False
     try:
-        process_create_time_ns = int(
-            round(psutil.Process(current_pid).create_time() * 1_000_000_000),
-        )
+        process_create_time_ns = read_process_create_time_ns(psutil.Process(current_pid))
     except psutil.Error:
         return False
     return record.process_create_time_ns == process_create_time_ns
@@ -266,13 +308,13 @@ def runtime_record_process_descends_from(
     try:
         process = psutil.Process(record.pid)
         if ancestor_create_time_ns is not None and (
-            int(round(process.create_time() * 1_000_000_000)) != record.process_create_time_ns
+            read_process_create_time_ns(process) != record.process_create_time_ns
         ):
             return False
         for parent in process.parents():
             if parent.pid == ancestor_pid:
                 return ancestor_create_time_ns is None or (
-                    int(round(parent.create_time() * 1_000_000_000)) == ancestor_create_time_ns
+                    read_process_create_time_ns(parent) == ancestor_create_time_ns
                 )
     except psutil.Error:
         return False

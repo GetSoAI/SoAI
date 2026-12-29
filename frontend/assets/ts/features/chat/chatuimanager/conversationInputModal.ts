@@ -54,8 +54,10 @@ const updateConversationInputModalContent = (context: ChatUIManagerContext, sess
         dom.setAttribute(button, 'aria-label', label);
         setTooltipText(button, label);
     }
-    syncTextContent(session.textElement, entry.text);
-    toggleHidden(session.textElement, entry.text.length === 0);
+    const pendingMediaCount = entry.pendingMediaCount ?? 0;
+    const text = entry.text || (pendingMediaCount > 0 ? i18n.t('chat.inputQueue.attachmentsCount', { count: pendingMediaCount }) : '');
+    syncTextContent(session.textElement, text);
+    toggleHidden(session.textElement, text.length === 0);
     const result = reconcileAttachmentPreview(context, session.attachmentStrip, cards);
     toggleHidden(session.attachmentStrip, cards.length === 0);
     dom.setData(session.attachmentStrip, 'attachmentCount', String(cards.length));

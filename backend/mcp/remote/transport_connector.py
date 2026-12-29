@@ -12,7 +12,7 @@ import httpx2
 
 from core.concurrency.ephemeral_tasks import create_ephemeral_task
 from core.di.validation import require_dependencies
-from core.errors.exception_logging import log_exception
+from core.errors.exception_logging import log_exception, log_handled_exception
 from core.errors.http_recoverable import HTTP_RECOVERABLE_EXCEPTIONS
 from core.events.types_base import Event
 from core.logging.protocols import LoggerProtocol
@@ -20,23 +20,23 @@ from core.runtime.protocols import RuntimeFlagsViewProtocol
 from core.system.async_process_spawning import spawn_async_process
 from core.system.subprocess_env import build_minimal_subprocess_env
 from mcp.host.internal_protocols import MCPHostContextProtocol
+from mcp.protocol.connection_failures import record_connection_failure
 from mcp.protocol.connection_state import MCPServerConnection
 from mcp.protocol.inbound_reader_dependencies import MCPInboundReaderDependencies
+from mcp.protocol.streamable_http_response import MCPStreamAccessError
 from mcp.protocol.transport_stdio import send_stdio_request, stdio_reader
 from mcp.protocol.transport_streamable_http_connect import (
     MCPStreamableHTTPNotSupportedError,
     connect_streamable_http_transport,
 )
-from mcp.protocol.types import MCPServerConfig
+from mcp.protocol.types import MCPConnectionFailure, MCPJSONRPCError, MCPServerConfig
 from mcp.registry.host_dispatch import (
     handle_host_mode_notification,
     handle_host_mode_request,
 )
-from mcp.remote.oauth_auth_errors import persist_mcp_oauth_auth_error
 from mcp.remote.protocol_negotiation import MCPProtocolNegotiator
 
 if TYPE_CHECKING:
-    from core.mcp.protocols_storage import DatabaseMCPProtocol
     from core.types.json import JSONDict, JSONValue
 
 __all__ = (
@@ -50,7 +50,6 @@ OPERATION = "mcp.remote.connect_stdio"
 @dataclass(frozen=True, slots=True)
 class MCPTransportConnectorDependencies:
     http_client: httpx2.AsyncClient
-    db_mcp: DatabaseMCPProtocol
     runtime_flags: RuntimeFlagsViewProtocol
     shutdown_event: asyncio.Event
     event_publish: Callable[[Event], Awaitable[None]]
@@ -61,6 +60,10 @@ class MCPTransportConnectorDependencies:
     attempt_reconnection: Callable[[MCPServerConnection], Coroutine[None, None, bool]]
     cleanup_connection_resources: Callable[[MCPServerConnection], Awaitable[None]]
     build_http_headers: Callable[[MCPServerConfig, str | None], dict[str, str]]
+    renew_rejected_authorization: Callable[[MCPServerConnection], Awaitable[bool]]
+    record_authorization_failure: Callable[
+        [MCPServerConnection, MCPStreamAccessError], Awaitable[None]
+    ]
     logger: LoggerProtocol
 
     def __post_init__(self) -> None:
@@ -69,13 +72,14 @@ class MCPTransportConnectorDependencies:
             attempt_reconnection=self.attempt_reconnection,
             build_http_headers=self.build_http_headers,
             cleanup_connection_resources=self.cleanup_connection_resources,
-            db_mcp=self.db_mcp,
             event_publish=self.event_publish,
             host_context=self.host_context,
             http_client=self.http_client,
             logger=self.logger,
             negotiator=self.negotiator,
             protocol_version=self.protocol_version,
+            record_authorization_failure=self.record_authorization_failure,
+            renew_rejected_authorization=self.renew_rejected_authorization,
             runtime_flags=self.runtime_flags,
             shutdown_event=self.shutdown_event,
             track_background_task=self.track_background_task,
@@ -121,6 +125,8 @@ class MCPTransportConnector:
                 return await send_stdio_request(connection, method_name, parameters)
 
             if not await self._deps.negotiator.initialize_connection(connection, _send_stdio):
+                if connection.failure is None:
+                    record_connection_failure(connection, MCPConnectionFailure.TIMEOUT)
                 await self._deps.cleanup_connection_resources(connection)
                 return False
             return True
@@ -135,7 +141,26 @@ class MCPTransportConnector:
                 operation=OPERATION,
                 details={"server_name": connection.config.name},
             )
-            connection.last_error = str(exception)
+            record_connection_failure(
+                connection,
+                (
+                    MCPConnectionFailure.INCOMPATIBLE
+                    if isinstance(exception, MCPJSONRPCError)
+                    else MCPConnectionFailure.PROCESS_ENDED
+                ),
+            )
+            await self._deps.cleanup_connection_resources(connection)
+            return False
+        except OSError as exception:
+            log_handled_exception(
+                self._deps.logger,
+                exception,
+                message="stdio server command could not be started",
+                operation=OPERATION,
+                details={"server_name": connection.config.name},
+                level="warning",
+            )
+            record_connection_failure(connection, MCPConnectionFailure.COMMAND_UNAVAILABLE)
             await self._deps.cleanup_connection_resources(connection)
             return False
 
@@ -151,20 +176,6 @@ class MCPTransportConnector:
             track_background_task=self._deps.track_background_task,
         )
         try:
-
-            async def _on_transport_auth_error(
-                failed_connection: MCPServerConnection,
-                status_code: int,
-                www_authenticate: str | None,
-            ) -> None:
-                await persist_mcp_oauth_auth_error(
-                    self._deps.db_mcp,
-                    server_id=failed_connection.config.id,
-                    status_code=status_code,
-                    www_authenticate=www_authenticate,
-                    auth_type=failed_connection.config.auth_type,
-                )
-
             return await connect_streamable_http_transport(
                 http_client=self._deps.http_client,
                 connection=connection,
@@ -174,7 +185,8 @@ class MCPTransportConnector:
                 ),
                 runtime_flags=self._deps.runtime_flags,
                 cleanup_connection_resources=self._deps.cleanup_connection_resources,
-                on_transport_auth_error=_on_transport_auth_error,
+                renew_rejected_authorization=self._deps.renew_rejected_authorization,
+                record_authorization_failure=self._deps.record_authorization_failure,
                 inbound=inbound,
                 initialize_remote_connection=lambda sender: self._deps.negotiator.initialize_connection(
                     connection,
@@ -182,5 +194,5 @@ class MCPTransportConnector:
                 ),
             )
         except MCPStreamableHTTPNotSupportedError:
-            connection.last_error = "Streamable HTTP transport not supported by server."
+            record_connection_failure(connection, MCPConnectionFailure.INCOMPATIBLE)
             return False

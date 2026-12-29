@@ -1,6 +1,7 @@
 /* SoAI - Content preview open request validation [frontend/assets/ts/core/ui/modals/contentpreview/requestValidation.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { basenameVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { normalizeContentPreviewSourceReference } from '@core/ui/modals/contentpreview/sourceReference.ts';
 import { normalizeContentPreviewTextBaseline } from '@core/ui/modals/contentpreview/textBaseline.ts';
@@ -51,9 +52,11 @@ const normalizeImageMetadata = (metadata: ContentPreviewImageMetadata | null): C
     if (contentLength !== null && (!Number.isFinite(contentLength) || contentLength < 0)) {
         throw new Error('Content preview request image metadata contentLength must be a non-negative number');
     }
+    const seed = metadata.seed === undefined ? undefined : Object.freeze({ ...metadata.seed, value: requireContentPreviewNonEmpty(metadata.seed.value, 'image seed') });
     return Object.freeze({
         contentType,
-        contentLength: contentLength === null ? null : Math.trunc(contentLength)
+        contentLength: contentLength === null ? null : Math.trunc(contentLength),
+        ...(seed === undefined ? {} : { seed })
     });
 };
 
@@ -61,7 +64,7 @@ const normalizeTextRequest = (request: ContentPreviewTextRequest): ContentPrevie
     Object.freeze({
         ...request,
         headerDescription: normalizeOptionalContentPreviewText(request.headerDescription),
-        baseline: normalizeRequestTextBaseline(request.baseline, request.isUnsavedDraft),
+        baseline: request.scope === 'fileExplorer' && request.sourceReference?.type === 'path' && request.baseline.title === basenameVirtualPath(request.sourceReference.value) ? normalizeContentPreviewTextBaseline(request.baseline) : normalizeRequestTextBaseline(request.baseline, request.isUnsavedDraft),
         sourceReference: normalizeRequestSourceReference(request.sourceReference),
         onSaveComplete: request.onSaveComplete ?? null,
         onRequestAttach: request.onRequestAttach ?? null,
@@ -118,7 +121,7 @@ const normalizeContentPreviewOpenRequest = (request: ContentPreviewOpenRequest):
     if (request.type === 'document' || request.type === 'file') {
         return normalizeDocumentRequest(request);
     }
-    if (request.type === 'image' || request.type === 'audio' || request.type === 'video' || request.type === 'embed') {
+    if (request.type === 'image' || request.type === 'audio' || request.type === 'video' || request.type === 'embed' || request.type === 'pdf') {
         return normalizeMediaRequest(request);
     }
     throw new Error('Unsupported content preview request type');

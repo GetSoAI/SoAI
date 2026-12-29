@@ -15,6 +15,7 @@ from core.security.capability_hardening_warnings import (
 )
 from core.security.hardening_types import SecurityHardeningIssue
 from core.security.mcp_server_hardening import collect_mcp_server_hardening_issues
+from core.security.update_hardening import collect_update_hardening_issues
 
 __all__ = (
     "collect_security_hardening_issues",
@@ -258,6 +259,7 @@ def collect_security_hardening_issues(config: ConfigProtocol) -> tuple[SecurityH
     )
     if network_exposed:
         issues.extend(collect_mcp_server_hardening_issues(config))
+    issues.extend(collect_update_hardening_issues(config))
 
     return tuple(issues)
 

@@ -11,6 +11,10 @@ __all__ = (
     "NvApiFanControl",
     "NvApiFanStatusEntry",
     "NvApiFanStatus",
+    "NvApiLegacyCooler",
+    "NvApiLegacyCoolerLevel",
+    "NvApiLegacyCoolerLevels",
+    "NvApiLegacyCoolers",
 )
 
 
@@ -167,3 +171,73 @@ class NvApiFanStatus(ctypes.Structure):
             self.entries = (
                 (NvApiFanStatusEntry * 32)(*entries) if isinstance(entries, tuple) else entries
             )
+
+
+class NvApiLegacyCooler(ctypes.Structure):
+    minimum: int
+    maximum: int
+    level: int
+    default_policy: int
+    policy: int
+    _fields_ = (
+        ("type", ctypes.c_uint32),
+        ("controller", ctypes.c_uint32),
+        ("default_minimum", ctypes.c_uint32),
+        ("default_maximum", ctypes.c_uint32),
+        ("minimum", ctypes.c_uint32),
+        ("maximum", ctypes.c_uint32),
+        ("level", ctypes.c_uint32),
+        ("default_policy", ctypes.c_uint32),
+        ("policy", ctypes.c_uint32),
+        ("target", ctypes.c_uint32),
+        ("control", ctypes.c_uint32),
+        ("active", ctypes.c_uint32),
+        ("tachometer", ctypes.c_uint32 * 4),
+    )
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.minimum = 0
+        self.maximum = 0
+        self.level = 0
+        self.default_policy = 0
+        self.policy = 0
+
+
+class NvApiLegacyCoolers(ctypes.Structure):
+    version: int
+    count: int
+    coolers: ctypes.Array[NvApiLegacyCooler]
+    _fields_ = (
+        ("version", ctypes.c_uint32),
+        ("count", ctypes.c_uint32),
+        ("coolers", NvApiLegacyCooler * 20),
+    )
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.version = ctypes.sizeof(NvApiLegacyCoolers) | (3 << 16)
+        self.count = 0
+        self.coolers = (NvApiLegacyCooler * 20)()
+
+
+class NvApiLegacyCoolerLevel(ctypes.Structure):
+    level: int
+    policy: int
+    _fields_ = (("level", ctypes.c_uint32), ("policy", ctypes.c_uint32))
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.level = 0
+        self.policy = 0
+
+
+class NvApiLegacyCoolerLevels(ctypes.Structure):
+    version: int
+    levels: ctypes.Array[NvApiLegacyCoolerLevel]
+    _fields_ = (("version", ctypes.c_uint32), ("levels", NvApiLegacyCoolerLevel * 20))
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.version = ctypes.sizeof(NvApiLegacyCoolerLevels) | (1 << 16)
+        self.levels = (NvApiLegacyCoolerLevel * 20)()

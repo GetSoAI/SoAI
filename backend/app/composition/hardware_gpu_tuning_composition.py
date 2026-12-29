@@ -16,6 +16,7 @@ from core.hardware.protocols import (
 from core.logging.protocols import TraceLogger
 from core.system.command_executor import CommandExecutor
 from core.system.commands import run_argv_capture
+from core.system.file_restart_memory import FileRestartMemory
 from core.tasks.protocols import (
     TaskCancellationBinderProtocol,
     TaskFinalizerTrackerProtocol,
@@ -142,6 +143,9 @@ def build_gpu_tuning_service(
             intel_executable=intel_executable,
             native_control_recovery=recovery,
             control_operation_state=operation_state,
+            remember_until_restart=FileRestartMemory(
+                os.path.join(os.path.dirname(dirty_flag_path), "driver_defaults.json")
+            ).remember_until_restart,
         ),
     )
     lifecycle_coordinator.register_actor(hardware_gpu_tuning)

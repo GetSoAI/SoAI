@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isObject, isString } from '@core/typeGuards.ts';
-import type { ParameterCategory } from '@pages/modeldetail/contracts/parameterTypes.ts';
+import type { ParameterCategory } from '@core/models/modelParameterTypes.ts';
 
 const resolveParameterCategoryLabel = (category: ParameterCategory | undefined, fallback: string): string => {
     if (isString(category) && category.trim().length > 0) {

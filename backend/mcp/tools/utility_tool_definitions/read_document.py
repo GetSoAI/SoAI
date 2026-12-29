@@ -24,14 +24,18 @@ def build_read_document_tool_definitions() -> dict[str, JSONDict]:
     return {
         "read_document": {
             "title": "Read Document (text + OCR)",
-            "description": "Extract text from a document for LLM reading. Supports large documents via chunked reads: set max_chars and offset_chars; if truncated=true, continue with next_offset_chars. Uses the OCR-capable document pipeline for unreadable PDFs, scans, and images when OCR dependencies are available. Provide exactly one of file_id (uploaded file), document_id (RAG document), file_path (workspace_path path), or url (http/https). The file_path field also accepts an http/https URL.",
+            "description": (
+                "Extract text from an upload, knowledge document, workspace file, or HTTP(S) URL. "
+                "Provide one source. Use OCR for a PDF scan or image when available. Pass "
+                "next_offset_chars as offset_chars to continue."
+            ),
             "icons": [build_tool_icon_entry(ICON_DOCUMENT)],
             "input_schema": {
                 "type": "object",
                 "additionalProperties": False,
                 "properties": {
                     **build_file_source_properties(
-                        file_path_description="Path to a document under workspace_path (or an absolute path within it).",
+                        file_path_description="Workspace-relative or absolute path under workspace_path. The file_path field also accepts an http/https URL.",
                         include_url=True,
                         url_description="http/https URL to download and read (saved to a temporary file during parsing, deleted afterward).",
                     ),

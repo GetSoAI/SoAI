@@ -43,8 +43,7 @@ const renderPowerOptionFields = (action: ActionDefinition): PowerOptionFields =>
 const confirmPowerAction = async (action: ActionDefinition, submit: (parameters: ActionParameters) => Promise<void>, signal: AbortSignal, owner: GlobalPresentationOwner): Promise<boolean> => {
     const restartState = getRestartState();
     const restartRequired = resolveRestartTargetAction(restartState) === action.key;
-    const fields = restartRequired ? null : renderPowerOptionFields(action);
-    const immediate: ActionParameters = { delay: 0, ...(action.options.some((option) => option.parameter === 'force') ? { force: false } : {}) };
+    const fields = renderPowerOptionFields(action);
     return await requireDialogsService().showConfirmation({
         owner,
         signal,
@@ -52,14 +51,14 @@ const confirmPowerAction = async (action: ActionDefinition, submit: (parameters:
         message: action.confirm.message,
         description: action.confirm.warning,
         advisory: restartRequired ? { text: restartReminderText(restartState.reasons), variant: 'warning' } : undefined,
-        fields: fields?.element,
+        fields: fields.element,
         variant: action.variant,
         icon: action.confirm.icon,
         confirmText: action.buttonLabel,
         onConfirm: async () => {
-            if (fields && !fields.validate()) return false;
-            const parameters = fields ? fields.read() : immediate;
-            fields?.element.setAttribute('disabled', '');
+            if (!fields.validate()) return false;
+            const parameters = fields.read();
+            fields.element.setAttribute('disabled', '');
             try {
                 await submit(parameters);
                 return true;
@@ -67,7 +66,7 @@ const confirmPowerAction = async (action: ActionDefinition, submit: (parameters:
                 showOperationFailureNotification({ error: ensureError(error), rawMessage: false, showNotification: (text) => showNotification(text, 'error'), onUnhandledError: (runtimeError) => errorHandler.error('PowerConfirmation', 'Power action submission failed', runtimeError) });
                 return false;
             } finally {
-                fields?.element.removeAttribute('disabled');
+                fields.element.removeAttribute('disabled');
             }
         }
     });

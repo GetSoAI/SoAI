@@ -14,6 +14,7 @@ type SubagentTextBlockSegment = TextSegment & {
     readonly startedAtMs: number;
     readonly blockIndex: number;
     readonly streamOrder: number;
+    readonly originalLength: number;
 };
 
 type SubagentStreamSegment = SubagentTextBlockSegment | InlineToolActivitySegment;
@@ -22,6 +23,7 @@ type SubagentToolResultModel = {
     statusRecord: JsonObject;
     resultText: string;
     streamSegments: MessageSegment[];
+    isPreview: boolean;
 };
 
 const requireResultRecord = (payload: JsonValue): JsonObject => {
@@ -64,13 +66,20 @@ const resolveSubagentTextStreamSegments = (streamRecord: JsonObject): SubagentTe
         if (!isString(text) || startedAtMs === null || blockIndex === null || streamOrder === null) {
             throw new Error('Subagent tool result contains a text block with invalid fields.');
         }
+        const visibleLength = Array.from(text).length;
+        const originalLengthValue = entry['originalLength'];
+        const originalLength = originalLengthValue === undefined ? visibleLength : readNonNegativeIntegerOrNullValue(originalLengthValue);
+        if (originalLength === null || originalLength < visibleLength) {
+            throw new Error('Subagent tool result contains a text block with an invalid original length.');
+        }
         result.push({
             type: 'text',
             text,
             value: text,
             startedAtMs: startedAtMs,
             blockIndex: blockIndex,
-            streamOrder: streamOrder
+            streamOrder: streamOrder,
+            originalLength
         });
     }
     return result;
@@ -99,17 +108,29 @@ const compareSubagentTextBlock = (left: SubagentTextBlockSegment, right: Subagen
     return left.streamOrder - right.streamOrder;
 };
 
-const resolveSubagentVisibleText = (textSegments: SubagentTextBlockSegment[]): string => {
+const orderSubagentTextBlocks = (textSegments: SubagentTextBlockSegment[]): SubagentTextBlockSegment[] => {
     const orderedTextSegments = [...textSegments].sort(compareSubagentTextBlock);
-    const textParts: string[] = [];
-    for (let index = 0; index < orderedTextSegments.length; index += 1) {
-        const segment = orderedTextSegments[index];
-        if (!segment || segment.blockIndex !== index) {
+    orderedTextSegments.forEach((segment, index) => {
+        if (segment.blockIndex !== index) {
             throw new Error('Subagent stream text block indexes must be contiguous starting at 0.');
         }
-        textParts.push(segment.value);
+    });
+    return orderedTextSegments;
+};
+
+const translatePreviewTextAnchor = (anchor: number, orderedTextSegments: SubagentTextBlockSegment[]): number => {
+    let originalStart = 0;
+    let visibleStart = 0;
+    for (const segment of orderedTextSegments) {
+        const visibleLength = Array.from(segment.value).length;
+        const originalEnd = originalStart + segment.originalLength;
+        if (anchor <= originalEnd) {
+            return visibleStart + Math.min(anchor - originalStart, visibleLength);
+        }
+        originalStart = originalEnd;
+        visibleStart += visibleLength;
     }
-    return textParts.join('');
+    return visibleStart;
 };
 
 const isTerminalSubagentStatusRecord = (statusRecord: JsonObject): boolean => {
@@ -124,7 +145,7 @@ const isTerminalSubagentStatusRecord = (statusRecord: JsonObject): boolean => {
     return true;
 };
 
-const mergeSubagentStreamSegments = (toolSegments: InlineToolActivitySegment[], textSegments: SubagentTextBlockSegment[], terminal: boolean): MessageSegment[] => {
+const mergeSubagentStreamSegments = (toolSegments: InlineToolActivitySegment[], textSegments: SubagentTextBlockSegment[], terminal: boolean, isPreview: boolean): MessageSegment[] => {
     const merged: SubagentStreamSegment[] = [...toolSegments, ...textSegments];
     const seenStreamOrders = new Set<number>();
     for (const segment of merged) {
@@ -135,8 +156,9 @@ const mergeSubagentStreamSegments = (toolSegments: InlineToolActivitySegment[], 
         }
         seenStreamOrders.add(streamOrder);
     }
+    const orderedTextSegments = orderSubagentTextBlocks(textSegments);
     const activities: AnchoredAssistantActivity[] = toolSegments.map((segment) => ({
-        contentIndexBefore: segment.contentIndexBefore,
+        contentIndexBefore: isPreview ? translatePreviewTextAnchor(segment.contentIndexBefore, orderedTextSegments) : segment.contentIndexBefore,
         eventSequence: resolveSubagentSegmentStreamOrder(segment),
         revisionSequence: resolveSubagentSegmentStreamOrder(segment),
         segment
@@ -144,12 +166,13 @@ const mergeSubagentStreamSegments = (toolSegments: InlineToolActivitySegment[], 
     return resolveAnchoredAssistantSegments(
         {
             signatureSequence: null,
-            text: resolveSubagentVisibleText(textSegments),
+            text: orderedTextSegments.map((segment) => segment.value).join(''),
             active: false,
             terminal
         },
         activities,
-        []
+        [],
+        null
     );
 };
 
@@ -175,10 +198,12 @@ const resolveSubagentToolResultModel = (payload: JsonValue, parentCallId: string
     }
     const resultText = isString(resultTextValue) ? resultTextValue : '';
     const textSegments = resolveSubagentTextStreamSegments(streamRecord);
+    const isPreview = isJsonObject(streamRecord['preview']);
     return {
         statusRecord: subagentRecord,
         resultText,
-        streamSegments: mergeSubagentStreamSegments(toolSegments, textSegments, isTerminalSubagentStatusRecord(subagentRecord))
+        streamSegments: mergeSubagentStreamSegments(toolSegments, textSegments, isTerminalSubagentStatusRecord(subagentRecord), isPreview),
+        isPreview
     };
 };
 

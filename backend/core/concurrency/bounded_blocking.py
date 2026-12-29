@@ -78,9 +78,6 @@ class BoundedThreadPoolConfig:
 
 
 class BoundedBlockingTimeoutBase(TimeoutError):
-    def cancel_future(self) -> None:
-        return
-
     async def wait_for_completion(self, timeout_sec: float) -> None:
         del timeout_sec
 
@@ -115,20 +112,12 @@ class BoundedBlockingTimeoutError[ResultT](BoundedBlockingTimeoutBase):
         )
 
     @override
-    def cancel_future(self) -> None:
-        if self.future is not None:
-            self.future.cancel()
-
-    @override
     async def wait_for_completion(self, timeout_sec: float) -> None:
         if self.future is not None:
             await asyncio.wait_for(asyncio.shield(self.future), timeout=timeout_sec)
 
 
 class BoundedBlockingCancelledBase(asyncio.CancelledError):
-    def cancel_future(self) -> None:
-        return
-
     async def wait_for_completion(self, timeout_sec: float | None) -> None:
         del timeout_sec
 
@@ -156,10 +145,6 @@ class BoundedBlockingCancelledError[ResultT](BoundedBlockingCancelledBase):
         self,
     ) -> tuple[tuple[()], dict[str, asyncio.Future[ResultT] | str]]:
         return ((), {"future": self.future, "pool_label": self.pool_label})
-
-    @override
-    def cancel_future(self) -> None:
-        self.future.cancel()
 
     @override
     async def wait_for_completion(self, timeout_sec: float | None) -> None:
@@ -231,6 +216,7 @@ async def run_bounded_blocking_call[*Ts, R](
     *args: *Ts,
     timeout_sec: float | None = None,
     total_timeout_sec: float | None = None,
+    check_admission: Callable[[], None] | None = None,
     on_timeout: Callable[[asyncio.Future[R]], None] | None = None,
     on_cancelled: Callable[[asyncio.Future[R]], None] | None = None,
 ) -> R:
@@ -244,12 +230,18 @@ async def run_bounded_blocking_call[*Ts, R](
         raise ValidationError("total_timeout_sec must be positive when provided.")
     if total_timeout_sec is None:
         deadline = None
-        submitted = await admit_bounded_blocking_call(bounded, func, *args, deadline=None)
+        submitted = await admit_bounded_blocking_call(
+            bounded, func, *args, deadline=None, check_admission=check_admission
+        )
     else:
         deadline = time.monotonic() + total_timeout_sec
         try:
             submitted = await admit_bounded_blocking_call(
-                bounded, func, *args, deadline=MonotonicDeadline(deadline)
+                bounded,
+                func,
+                *args,
+                deadline=MonotonicDeadline(deadline),
+                check_admission=check_admission,
             )
         except TimeoutError as exception:
             raise BoundedBlockingTimeoutError(
@@ -301,11 +293,17 @@ async def admit_bounded_blocking_call[*Ts, R](
     func: Callable[[*Ts], R],
     *args: *Ts,
     deadline: MonotonicDeadline | None,
+    check_admission: Callable[[], None] | None = None,
+    admission_lock: asyncio.Lock | None = None,
 ) -> asyncio.Future[R]:
-    if deadline is None:
-        await bounded.semaphore.acquire()
+    if check_admission is not None:
+        check_admission()
+    if admission_lock is not None:
+        async with asyncio.timeout(None if deadline is None else deadline.remaining_seconds()):
+            async with admission_lock:
+                await _acquire_pool_slot(bounded.semaphore, deadline)
     else:
-        await asyncio.wait_for(bounded.semaphore.acquire(), timeout=deadline.remaining_seconds())
+        await _acquire_pool_slot(bounded.semaphore, deadline)
 
     def release_admission(future: asyncio.Future[R]) -> None:
         if not future.cancelled():
@@ -314,6 +312,8 @@ async def admit_bounded_blocking_call[*Ts, R](
 
     pending_release = True
     try:
+        if check_admission is not None:
+            check_admission()
         submitted = asyncio.get_running_loop().run_in_executor(bounded.executor, func, *args)
         submitted.add_done_callback(release_admission)
         pending_release = False
@@ -321,6 +321,15 @@ async def admit_bounded_blocking_call[*Ts, R](
         if pending_release:
             bounded.semaphore.release()
     return submitted
+
+
+async def _acquire_pool_slot(
+    semaphore: asyncio.Semaphore, deadline: MonotonicDeadline | None
+) -> None:
+    if deadline is None:
+        await semaphore.acquire()
+    else:
+        await asyncio.wait_for(semaphore.acquire(), timeout=deadline.remaining_seconds())
 
 
 def shutdown_bounded_pool_executor(pool: BoundedBlockingPool) -> None:

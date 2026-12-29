@@ -7,6 +7,7 @@ import { bindDataActionListener, createDataActionDispatcher } from '@core/dom/da
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
+import { OperationGate } from '@core/save/public.ts';
 import { renderSettingsSection } from '@core/settings/settingsSectionRuntime.ts';
 import { applyProgressWidths } from '@core/ui/progressWidths.ts';
 import { SettingsSectionLifecycle } from '@features/settings/sectionLifecycle.ts';
@@ -29,8 +30,7 @@ class ApiKeysManager {
     #quotaLiveTimer: number | null = null;
     #quotaLiveRequestInFlight: boolean = false;
     #quotaLiveGeneration: number = 0;
-    #reloadInProgress: boolean = false;
-    #reloadSequence: number = 0;
+    readonly #quotaModalGate = new OperationGate<'quota-modal'>('ApiKeysManager');
     #createFlowInFlight: boolean = false;
     #sectionActive: boolean = false;
     #activityRefreshesStarted: boolean = false;
@@ -122,7 +122,6 @@ class ApiKeysManager {
             this.#lifecycle.dispose('api-keys-dispose');
         } finally {
             this.#quotaLiveGeneration += 1;
-            this.#reloadInProgress = false;
             this.#quotaLiveRequestInFlight = false;
             this.#clearQuotaLiveTimer();
         }
@@ -135,9 +134,6 @@ class ApiKeysManager {
         }
 
         this.#quotaLiveGeneration += 1;
-        this.#reloadSequence += 1;
-        const reloadSequence = this.#reloadSequence;
-        this.#reloadInProgress = true;
         try {
             const requestOptions = { signal: reloadRun.signal };
             const [keysResult, quotaResult] = await Promise.all([settleSettingsCapability(() => this.#host.api.listApiKeys(true, requestOptions)), settleSettingsCapability(() => this.#host.api.listApiKeyQuotaStatus(requestOptions))]);
@@ -170,9 +166,7 @@ class ApiKeysManager {
             this.#host.notifications.feedback.handle(ensureError(error), 'API keys reload');
             this.#host.notifications.feedback.show(i18n.t('settings.apiKeys.errors.reloadFailed'), 'error');
         } finally {
-            if (this.#reloadSequence === reloadSequence) {
-                this.#reloadInProgress = false;
-            }
+            this.#lifecycle.completeReload(reloadRun);
         }
     }
 
@@ -183,6 +177,7 @@ class ApiKeysManager {
         this.#sectionActive = active;
         if (!active) {
             this.#quotaLiveGeneration += 1;
+            if (this.#lifecycle.hasActiveReload) this.#hasLoaded = false;
             this.#lifecycle.abortReload('api-keys-section-hidden');
             this.#lifecycle.clearCleanupGroup(API_KEYS_QUOTA_CLEANUP_GROUP, API_KEYS_QUOTA_CLEANUP_ERROR);
             return;
@@ -211,21 +206,22 @@ class ApiKeysManager {
     }
 
     async showQuotaModal(keyId: string): Promise<void> {
-        const apiKey = this.#host.state.getApiKeys().find((candidate) => candidate.keyId === keyId) ?? null;
-        if (!apiKey) {
-            throw new Error('API key not found in current state');
-        }
-        let shouldReload = false;
-        await this.#host.execution.runWithBoundary('settings:showApiKeyQuotaModal', async () => {
-            const quotaResponse = await this.#host.api.getApiKeyQuota(keyId);
-            const updated = await showApiKeyQuotaModal(this.#host, apiKey, quotaResponse);
-            if (!updated) {
-                return;
+        const release = this.#quotaModalGate.acquire('quota-modal');
+        if (!release) return;
+        try {
+            const apiKey = this.#host.state.getApiKeys().find((candidate) => candidate.keyId === keyId) ?? null;
+            if (!apiKey) {
+                throw new Error('API key not found in current state');
             }
-            shouldReload = true;
-        });
-        if (shouldReload && this.#lifecycle.isMounted) {
-            await this.reload();
+            const shouldReload = await this.#host.execution.runWithBoundary('settings:showApiKeyQuotaModal', async () => {
+                const quotaResponse = await this.#host.api.getApiKeyQuota(keyId);
+                return await showApiKeyQuotaModal(this.#host, apiKey, quotaResponse);
+            });
+            if (shouldReload && this.#lifecycle.isMounted) {
+                await this.reload();
+            }
+        } finally {
+            release();
         }
     }
 
@@ -248,7 +244,7 @@ class ApiKeysManager {
                     root,
                     getIsActive: (): boolean => this.#sectionActive,
                     getIsMounted: (): boolean => this.#lifecycle.isMounted,
-                    getIsReloading: (): boolean => this.#reloadInProgress,
+                    getIsReloading: (): boolean => this.#lifecycle.hasActiveReload,
                     getUpdateGeneration: (): number => this.#quotaLiveGeneration,
                     getRequestInFlight: (): boolean => this.#quotaLiveRequestInFlight,
                     setRequestInFlight: (value: boolean): void => {
@@ -289,9 +285,10 @@ class ApiKeysManager {
             {
                 title: i18n.t('settings.apiKeys.confirmDeleteAll.title'),
                 message: i18n.t('settings.apiKeys.confirmDeleteAll.message'),
+                irreversible: true,
                 confirmText: i18n.t('settings.apiKeys.actions.delete'),
                 cancelText: i18n.t('common.cancel'),
-                variant: 'danger'
+                variant: 'delete'
             },
             () => this.#host.api.deleteAllApiKeys(),
             i18n.t('settings.apiKeys.notifications.deleteAllSuccess'),

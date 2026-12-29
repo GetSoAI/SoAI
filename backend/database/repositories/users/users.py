@@ -4,10 +4,13 @@
 from __future__ import annotations
 
 import asyncio
+from threading import Event
 from typing import TYPE_CHECKING
 
 import aiosqlite
 
+from core.concurrency.joined_thread_call import run_joined_thread_call
+from core.errors.exceptions import SoAITimeoutError, StateError
 from core.users.account_types import HUMAN_ACCOUNT_TYPE
 from core.users.bootstrap_state import BootstrapState
 from core.users.username import require_canonical_username
@@ -30,11 +33,12 @@ from database.repositories.users.user_preference_mutations import (
     read_user_preferences_query,
     sync_clear_tool_approval_permissions,
     sync_merge_user_preferences,
-    sync_set_default_assistant_name,
 )
 from database.repositories.users.user_row_normalization import normalize_user_row
 from database.repositories.users.user_sync_creation import sync_create_user
 from database.repositories.users.user_sync_updates import (
+    invalid_workspace_overrides,
+    read_workspace_overrides,
     sync_clear_user_preferences,
     sync_delete_user,
     sync_update_user_role,
@@ -43,6 +47,9 @@ from database.repositories.users.user_sync_updates import (
 from database.repositories.users.wizard_completion import sync_complete_licensing_wizard
 
 if TYPE_CHECKING:
+    from core.concurrency.bounded_blocking import BoundedBlockingPool
+    from core.concurrency.deadlines import MonotonicDeadline
+    from core.files.file_identity import FileIdentity
     from core.types.json import JSONDict
     from core.users.protocols_database import UserLoginRecord
     from database.repositories.dependencies import DatabaseRepositoryDependencies
@@ -191,10 +198,14 @@ class DatabaseUsers:
 
     async def update_user_role(self, user_id: int, is_admin: bool) -> JSONDict | None:
         self.core.features.ensure_feature_enabled(FEATURE_AUTH)
+        account_change_notifier = self._deps.account_change_notifier
+        if account_change_notifier is None:
+            raise StateError("Role changes require the account change notifier.")
         updated_user = await self.core.writer.queue_write_operation(
             sync_update_user_role,
             user_id,
             is_admin,
+            account_change_notifier,
         )
         if isinstance(updated_user, dict):
             async with self._user_presence_lock:
@@ -207,14 +218,55 @@ class DatabaseUsers:
         user_id: int,
         workspace_path: str | None,
         workspace_real_path: str,
+        *,
+        expected_identity: FileIdentity,
+        expected_account: JSONDict | None = None,
+        actor_id: int | None = None,
+        authority_changed: bool = True,
+        pool: BoundedBlockingPool,
+        deadline: MonotonicDeadline,
     ) -> JSONDict | None:
         self.core.features.ensure_feature_enabled(FEATURE_AUTH)
-        return await self.core.writer.queue_write_operation(
+        overrides: tuple[tuple[str, str], ...] = ()
+        invalid_overrides: tuple[str, ...] = ()
+        if authority_changed:
+            cancelled = Event()
+            async with asyncio.timeout_at(deadline.deadline_monotonic):
+                overrides = await self.core.reader.execute_read(read_workspace_overrides, user_id)
+                invalid_overrides = await run_joined_thread_call(
+                    invalid_workspace_overrides,
+                    overrides,
+                    workspace_real_path,
+                    deadline,
+                    cancelled,
+                    task_name="user-workspace-overrides",
+                    pool=pool,
+                    admission_deadline=deadline,
+                    retain_resources_until_complete=True,
+                    on_cancel=cancelled.set,
+                )
+        remaining = deadline.remaining_seconds()
+        if remaining <= 0:
+            raise SoAITimeoutError("Workspace validation took too long. Try again.")
+        updated = await self.core.writer.queue_write_operation(
             sync_update_user_workspace_path,
             user_id,
             workspace_path,
             workspace_real_path,
+            expected_identity,
+            overrides,
+            invalid_overrides,
+            expected_account,
+            actor_id,
+            authority_changed,
+            deadline,
+            enqueue_timeout=remaining,
+            operation_timeout=remaining,
+            return_committed_result=True,
         )
+        if updated is not None and authority_changed:
+            notify_domain_event_outbox_dispatch_requested(self._deps.event_bus)
+        return updated
 
     async def delete_user(self, user_id: int) -> bool:
         self.core.features.ensure_feature_enabled(FEATURE_AUTH)
@@ -261,18 +313,6 @@ class DatabaseUsers:
             sync_merge_user_preferences,
             user_id,
             patch,
-        )
-
-    async def set_default_assistant_name(
-        self,
-        user_id: int,
-        assistant_name: str | None,
-    ) -> JSONDict | None:
-        self.core.features.ensure_feature_enabled(FEATURE_AUTH)
-        return await self.core.writer.queue_write_operation(
-            sync_set_default_assistant_name,
-            user_id,
-            assistant_name,
         )
 
     async def clear_tool_approval_permissions(self, user_id: int) -> JSONDict | None:

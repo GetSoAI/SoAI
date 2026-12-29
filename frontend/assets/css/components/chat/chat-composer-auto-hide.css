@@ -7,29 +7,33 @@
     :where(.chat-container) .chat-input-actions > :is(.chat-input-actions-inline, .chat-composer-skeleton-actions) > * {
         transition:
             --chat-composer-control-opacity var(--transition-fast),
-            background-color var(--transition-fast),
-            border-color var(--transition-fast),
-            color var(--transition-fast),
+            var(--transition-control-surface),
             box-shadow var(--transition-fast),
-            filter var(--transition-fast),
             var(--chat-composer-fold-transition);
     }
 
-    :where(.chat-container) .chat-input-wrapper--auto-hidden {
-        --chat-composer-fold-progress: 0;
+    :where(.chat-container) .chat-input-area:has(.chat-input-wrapper--auto-hidden),
+    :where(.chat-container) .chat-input-area--transition-folded {
+        --chat-composer-fold-target: 0;
+    }
+
+    :where(.chat-container) .chat-input-wrapper--auto-hidden,
+    :where(.chat-container) .chat-input-area--transition-folded .chat-input-wrapper {
         --chat-composer-fold-visibility-delay: var(--header-fold-duration);
         --chat-agent-mode-popup-resting-offset: -100%;
         pointer-events: none;
     }
 
     :where(.chat-container) .chat-input-wrapper::before,
-    :where(.chat-container) .chat-input-wrapper > .chat-input {
+    :where(.chat-container) .chat-input-wrapper > :is(.chat-input, .people-text),
+    :where(.chat-container) .chat-input-area > .chat-previews-container {
         opacity: var(--chat-composer-fold-progress);
         translate: 0 var(--chat-composer-fold-offset);
     }
 
     :where(.chat-container) .chat-input-wrapper > .chat-input-actions > :not(.chat-input-actions-inline, .chat-composer-skeleton-actions, .chat-action-btn.is-stop-mode),
-    :where(.chat-container) .chat-input-wrapper > .chat-input-actions > :is(.chat-input-actions-inline, .chat-composer-skeleton-actions) > * {
+    :where(.chat-container) .chat-input-wrapper > .chat-input-actions > :is(.chat-input-actions-inline, .chat-composer-skeleton-actions) > *,
+    :where(.chat-container .chat-input-area--transition-folded) .chat-input-wrapper > .chat-input-actions > .chat-action-btn.is-stop-mode {
         --chat-composer-control-opacity: var(--ui-control-opacity);
         --chat-composer-control-rendered-opacity: calc(var(--chat-composer-fold-progress) * var(--chat-composer-control-opacity));
         opacity: var(--chat-composer-control-rendered-opacity);
@@ -43,7 +47,7 @@
     }
 
     :where(.chat-container) .chat-input-wrapper--auto-hidden::before,
-    :where(.chat-container) .chat-input-wrapper--auto-hidden > .chat-input,
+    :where(.chat-container) .chat-input-wrapper--auto-hidden > :is(.chat-input, .people-text),
     :where(.chat-container) .chat-input-wrapper--auto-hidden > .chat-input-actions > :not(.chat-input-actions-inline, .chat-composer-skeleton-actions, .chat-action-btn.is-stop-mode),
     :where(.chat-container) .chat-input-wrapper--auto-hidden > .chat-input-actions > :is(.chat-input-actions-inline, .chat-composer-skeleton-actions) > * {
         visibility: hidden;
@@ -53,6 +57,8 @@
     :where(.chat-container) .chat-input-wrapper--auto-hidden.chat-input-wrapper--floating-stop > .chat-input-actions > .chat-action-btn {
         translate: none;
         transition:
+            var(--transition-control-surface),
+            box-shadow var(--transition-fast),
             opacity var(--header-fold-duration) var(--header-fold-easing),
             var(--chat-composer-fold-transition);
     }

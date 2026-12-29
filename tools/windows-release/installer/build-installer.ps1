@@ -1,3 +1,6 @@
+# SoAI - Windows installer build [tools/windows-release/installer/build-installer.ps1]
+# SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
+
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$PayloadDir,
@@ -101,6 +104,13 @@ $payloadInstructions = @('StrCpy $InstallerCreateDirectories 1')
 foreach ($directory in Get-ChildItem -LiteralPath $payloadRoot -Directory -Recurse -Force | Sort-Object FullName) {
     $relative = $directory.FullName.Substring($payloadRoot.TrimEnd('\').Length + 1)
     $escapedRelative = $relative.Replace('$', '$$')
+    $payloadInstructions += '${If} $InstallerCandidateStage != ""'
+    $payloadInstructions += 'StrCpy $InstallerCreateDirectories 0'
+    $payloadInstructions += 'Push "$InstallerCandidateStage\' + $escapedRelative + '"'
+    $payloadInstructions += 'Call RetainInstallerAncestors'
+    $payloadInstructions += 'StrCpy $InstallerCreateDirectories 1'
+    $payloadInstructions += 'StrCmp $InstallFailed 1 install_failed'
+    $payloadInstructions += '${EndIf}'
     $payloadInstructions += 'Push "$INSTDIR\' + $escapedRelative + '"'
     $payloadInstructions += 'Call RetainInstallerAncestors'
     $payloadInstructions += 'StrCmp $InstallFailed 1 install_failed'
@@ -108,6 +118,10 @@ foreach ($directory in Get-ChildItem -LiteralPath $payloadRoot -Directory -Recur
 $payloadInstructions += 'StrCpy $InstallerCreateDirectories 0'
 $payloadInstructions += 'ClearErrors'
 $payloadInstructions += 'SetOverwrite try'
+$precompressedExtensions = @(
+    '.zip', '.gz', '.whl', '.zst', '.xz', '.zlib', '.jar', '.soaiplugin',
+    '.webp', '.png', '.opus', '.woff', '.woff2'
+)
 foreach ($file in Get-ChildItem -LiteralPath $payloadRoot -File -Recurse -Force | Sort-Object FullName) {
     $relative = $file.FullName.Substring($payloadRoot.TrimEnd('\').Length + 1)
     if ($relative -in @('soai.exe', 'soai.exe.config')) { continue }
@@ -118,11 +132,27 @@ foreach ($file in Get-ChildItem -LiteralPath $payloadRoot -File -Recurse -Force 
     }
     $payloadInstructions += 'StrCpy $InstallerPayloadEntry "' + $escapedRelative + '"'
     $payloadInstructions += 'SetDetailsPrint both'
-    $payloadInstructions += 'DetailPrint "Extract: $InstallerPayloadEntry' + $sizeSuffix + '"'
+    $payloadInstructions += 'DetailPrint "Install: $InstallerPayloadEntry' + $sizeSuffix + '"'
     $payloadInstructions += 'SetDetailsPrint none'
+    $payloadInstructions += 'StrCpy $0 "extract"'
+    $payloadInstructions += '${If} $InstallerCandidateStage != ""'
+    $payloadInstructions += '${AndIf} $UpdateStageRoot == ""'
+    $payloadInstructions += 'Call CopyStagedInstallerPayloadFile'
+    $payloadInstructions += 'Pop $0'
+    $payloadInstructions += '${EndIf}'
+    $payloadInstructions += '${If} $0 == "extract"'
+    if ($file.Length -lt 16KB -or $file.Extension -in $precompressedExtensions) {
+        $payloadInstructions += 'SetCompress off'
+    } else {
+        $payloadInstructions += 'SetCompress auto'
+    }
     $payloadInstructions += 'File "/oname=$InstallerFilesystemRoot\$InstallerPayloadEntry" "${PAYLOAD_DIR}\' + $relative + '"'
+    $payloadInstructions += '${ElseIf} $0 != "copied"'
+    $payloadInstructions += 'SetErrors'
+    $payloadInstructions += '${EndIf}'
     $payloadInstructions += 'IfErrors payload_file_failed'
 }
+$payloadInstructions += 'SetCompress auto'
 $payloadInstructions += 'SetOverwrite on'
 Set-Content -LiteralPath $payloadInclude -Value $payloadInstructions -Encoding Unicode
 

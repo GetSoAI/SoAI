@@ -128,7 +128,7 @@ const renderAutomationConfigurationModalMarkup = (): TrustedHtml => {
                     actionClassName: 'automation-modal-settings-action',
                     fieldAttributes: uiHtml` data-automation-field="workspace"`
                 })}
-                <div class="form-group setting-change-surface chat-config-span-2 automation-modal-settings-field" data-automation-field="parameters">
+                <div class="form-group setting-change-surface configuration-span-full automation-modal-settings-field" data-automation-field="parameters">
                     <label for="${modalUiId(modalId, 'parameters-summary-input')}" data-modal-localize="text">${parametersLabel}</label>
                     <div class="form-row-split form-row-split--with-action automation-modal-settings-row">
                         <div class="form-col-main automation-modal-settings-main">

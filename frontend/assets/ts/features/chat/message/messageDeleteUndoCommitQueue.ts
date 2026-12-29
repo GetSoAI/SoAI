@@ -6,7 +6,6 @@ import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 
 type KeyedCommitQueueOptions = {
-    isKeyActive: (key: string) => boolean;
     onKeyIdle: (key: string) => void;
 };
 
@@ -24,11 +23,7 @@ class ChatMessageDeleteUndoCommitQueue {
     enqueue(key: string, task: () => Promise<void>, options: KeyedCommitQueueOptions): Promise<void> {
         const previousTail = this.#tailByKey.get(key) ?? Promise.resolve();
         const nextTail = (async (): Promise<void> => {
-            try {
-                await previousTail;
-            } catch (error) {
-                errorHandler.warn('ChatMessageDeleteUndoCommitQueue', 'Previous commit task failed', ensureError(error));
-            }
+            await previousTail;
             await task();
         })();
         const trackedTail = nextTail.catch((error) => {
@@ -42,15 +37,16 @@ class ChatMessageDeleteUndoCommitQueue {
                 if (this.#tailByKey.get(key) !== trackedTail) {
                     return;
                 }
-                if (options.isKeyActive(key)) {
-                    return;
-                }
                 this.#tailByKey.delete(key);
                 options.onKeyIdle(key);
             })
         );
 
         return nextTail;
+    }
+
+    isIdle(): boolean {
+        return this.#tailByKey.size === 0;
     }
 
     async waitForIdle(key: string): Promise<void> {

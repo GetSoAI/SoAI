@@ -1,12 +1,14 @@
 /* SoAI - Hardware page process table rendering [frontend/assets/ts/pages/hardware/widgets/processes/processTableRendering.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { removeWithPresence } from '@core/animations/presence/public.ts';
+import { prepareEnterWithPresence, removeWithPresence } from '@core/animations/presence/public.ts';
 import { resolveCheckerboardClass } from '@core/dom/checkerboardAssignment.ts';
+import { dom } from '@core/dom/dom.ts';
 import { getDocument } from '@core/environment/public.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { updateSortableTableIndicators, type SortableHeaderRef } from '@core/ui/tables/sortableTable.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
+import { WindowedTableRows } from '@core/ui/tables/windowedTableRows.ts';
 import { formatProcessCpu, formatProcessMemory, formatProcessRuntime } from '@features/hardware/public.ts';
 import { normalizeProcessRecord, resolveProcessDisplayName } from '@pages/hardware/widgets/processes/mappers.ts';
 import type { ProcessSortColumn, ProcessTableManagerDependencies, SortDirection } from '@pages/hardware/widgets/processes/types.ts';
@@ -30,6 +32,14 @@ type ProcessTableElements = {
     headers: readonly SortableHeaderRef[];
 };
 
+type ProcessRowRecord = ReturnType<typeof normalizeProcessRecord>;
+
+const PROCESS_TABLE_COLUMN_COUNT = 5;
+const PROCESS_ROW_PID_ATTRIBUTE = 'data-process-pid';
+const PROCESS_ROW_SELECTOR = `:scope > tr[${PROCESS_ROW_PID_ATTRIBUTE}]`;
+const PROCESS_TABLE_SCROLLER_SELECTOR = '.hardware-process-table-wrapper';
+const PROCESS_LOADING_CLASS = 'hardware-process-body-loading';
+
 const ensureKillButton = (documentRef: Document, refs: ProcessRowRefs, pid: number): HTMLButtonElement => {
     if (refs.killButton) {
         return refs.killButton;
@@ -50,6 +60,7 @@ const ensureKillButton = (documentRef: Document, refs: ProcessRowRefs, pid: numb
 
 const createRowRefs = (documentRef: Document, pid: number, allowKillButtons: boolean): ProcessRowRefs => {
     const row = documentRef.createElement('tr');
+    row.setAttribute(PROCESS_ROW_PID_ATTRIBUTE, String(pid));
     const nameCell = documentRef.createElement('td');
     const nameSpan = documentRef.createElement('span');
     nameSpan.className = 'process-name';
@@ -119,7 +130,7 @@ const updateRowRefs = (documentRef: Document, refs: ProcessRowRefs, processRow: 
     if (processRow.user) {
         if (!refs.ownerSpan) {
             const owner = documentRef.createElement('span');
-            owner.className = 'process-owner u-text-muted';
+            owner.className = 'process-owner u-text-tertiary';
             owner.dir = 'ltr';
             owner.classList.add('u-ltr-inline');
             refs.nameCell.appendChild(owner);
@@ -175,11 +186,20 @@ const syncProcessRows = (tbody: HTMLTableSectionElement, rows: readonly HTMLTabl
     }
 };
 
+const revealProcessRows = (elements: ProcessTableElements, sync: () => void): void => {
+    const listsProcesses = (): boolean => dom.resolve(PROCESS_ROW_SELECTOR, elements.tbody) !== null;
+    const listedProcesses = listsProcesses();
+    const loading = elements.tbody.classList.contains(PROCESS_LOADING_CLASS);
+    elements.tbody.classList.remove(PROCESS_LOADING_CLASS);
+    sync();
+    if (loading) prepareEnterWithPresence(elements.table, true, true)();
+    else if (listedProcesses !== listsProcesses()) prepareEnterWithPresence(elements.tbody, true, true)();
+};
+
 const renderEmptyState = (options: { dependencies: ProcessTableManagerDependencies; elements: ProcessTableElements; dataReady: boolean; rowsByPid: Map<number, ProcessRowRefs>; emptyRow: HTMLTableRowElement | null; sortColumn: ProcessSortColumn; sortDirection: SortDirection; lastSortIndicator: { column: ProcessSortColumn; direction: SortDirection } | null }): { emptyRow: HTMLTableRowElement; lastSortIndicator: { column: ProcessSortColumn; direction: SortDirection } | null } => {
     const stateText = options.dataReady ? i18n.t('hardware.processes.noActive') : i18n.t('hardware.processes.awaiting');
     const documentRef = getDocument();
     const row = options.emptyRow ?? documentRef.createElement('tr');
-    options.elements.tbody.classList.remove('hardware-process-body-loading');
     row.className = '';
     let cell: HTMLTableCellElement | null = row.firstElementChild instanceof HTMLTableCellElement ? row.firstElementChild : null;
     if (!(cell instanceof HTMLTableCellElement)) {
@@ -188,11 +208,11 @@ const renderEmptyState = (options: { dependencies: ProcessTableManagerDependenci
         row.appendChild(cell);
     }
     cell.colSpan = 5;
-    cell.className = 'u-text-center u-text-muted';
+    cell.className = 'u-text-center u-text-tertiary';
     if (cell.textContent !== stateText) {
         cell.textContent = stateText;
     }
-    syncProcessRows(options.elements.tbody, [row]);
+    revealProcessRows(options.elements, () => syncProcessRows(options.elements.tbody, [row]));
     options.dependencies.updateText(options.elements.summary, options.dataReady ? i18n.t('hardware.processes.noneDetected') : i18n.t('hardware.processes.connecting'));
     for (const { row } of options.rowsByPid.values()) {
         row.remove();
@@ -205,7 +225,7 @@ const renderEmptyState = (options: { dependencies: ProcessTableManagerDependenci
 const renderProcessLoadingState = (options: { dependencies: ProcessTableManagerDependencies; elements: ProcessTableElements; rowsByPid: Map<number, ProcessRowRefs>; emptyRow: HTMLTableRowElement | null; sortColumn: ProcessSortColumn; sortDirection: SortDirection; lastSortIndicator: { column: ProcessSortColumn; direction: SortDirection } | null }): { emptyRow: HTMLTableRowElement; lastSortIndicator: { column: ProcessSortColumn; direction: SortDirection } | null } => {
     const documentRef = getDocument();
     const row = options.emptyRow ?? documentRef.createElement('tr');
-    options.elements.tbody.classList.add('hardware-process-body-loading');
+    options.elements.tbody.classList.add(PROCESS_LOADING_CLASS);
     row.className = 'hardware-process-loading-row';
     let cell: HTMLTableCellElement | null = row.firstElementChild instanceof HTMLTableCellElement ? row.firstElementChild : null;
     if (!(cell instanceof HTMLTableCellElement)) {
@@ -232,8 +252,24 @@ const renderProcessLoadingState = (options: { dependencies: ProcessTableManagerD
     return { emptyRow: row, lastSortIndicator: nextLast };
 };
 
-const renderProcessTable = (options: { dependencies: ProcessTableManagerDependencies; elements: ProcessTableElements; dataReady: boolean; processes: readonly ReturnType<typeof normalizeProcessRecord>[]; topProcess: ReturnType<typeof normalizeProcessRecord> | null; allowKillButtons: boolean; rowsByPid: Map<number, ProcessRowRefs>; emptyRow: HTMLTableRowElement | null; sortColumn: ProcessSortColumn; sortDirection: SortDirection; lastSortIndicator: { column: ProcessSortColumn; direction: SortDirection } | null }): { emptyRow: HTMLTableRowElement | null; lastSortIndicator: { column: ProcessSortColumn; direction: SortDirection } | null } => {
+const resolveProcessRowKey = (row: HTMLElement): string | null => row.getAttribute(PROCESS_ROW_PID_ATTRIBUTE);
+
+const createProcessRowWindow = (elements: ProcessTableElements): WindowedTableRows<ProcessRowRecord> | null => {
+    const scroller = elements.tbody.closest(PROCESS_TABLE_SCROLLER_SELECTOR);
+    if (!(scroller instanceof HTMLElement)) return null;
+    return new WindowedTableRows<ProcessRowRecord>({
+        table: elements.table,
+        tbody: elements.tbody,
+        scroller,
+        columnCount: PROCESS_TABLE_COLUMN_COUNT,
+        resolveKey: (processRow) => String(processRow.pid),
+        resolveHeightGroup: (processRow) => String(resolveProcessDisplayName(processRow).length + (processRow.user?.length ?? 0))
+    });
+};
+
+const renderProcessTable = (options: { dependencies: ProcessTableManagerDependencies; elements: ProcessTableElements; dataReady: boolean; processes: readonly ReturnType<typeof normalizeProcessRecord>[]; topProcess: ReturnType<typeof normalizeProcessRecord> | null; allowKillButtons: boolean; rowsByPid: Map<number, ProcessRowRefs>; rowWindow: WindowedTableRows<ProcessRowRecord> | null; emptyRow: HTMLTableRowElement | null; sortColumn: ProcessSortColumn; sortDirection: SortDirection; lastSortIndicator: { column: ProcessSortColumn; direction: SortDirection } | null }): { emptyRow: HTMLTableRowElement | null; lastSortIndicator: { column: ProcessSortColumn; direction: SortDirection } | null } => {
     if (!options.processes.length) {
+        options.rowWindow?.release();
         return renderEmptyState({
             dependencies: options.dependencies,
             elements: options.elements,
@@ -247,16 +283,18 @@ const renderProcessTable = (options: { dependencies: ProcessTableManagerDependen
     }
 
     const documentRef = getDocument();
-    const alive = new Set<number>();
-    const rows: HTMLTableRowElement[] = [];
-    options.elements.tbody.classList.remove('hardware-process-body-loading');
+    const alive = new Set(options.processes.map((processRow) => processRow.pid));
 
-    options.processes.forEach((processRow, index) => {
-        alive.add(processRow.pid);
+    const renderRow = (processRow: ProcessRowRecord, index: number): HTMLTableRowElement => {
         const refs = options.rowsByPid.get(processRow.pid) ?? createRowRefs(documentRef, processRow.pid, options.allowKillButtons);
         options.rowsByPid.set(processRow.pid, refs);
         updateRowRefs(documentRef, refs, processRow, index, options.allowKillButtons);
-        rows.push(refs.row);
+        return refs.row;
+    };
+
+    revealProcessRows(options.elements, () => {
+        if (options.rowWindow === null) syncProcessRows(options.elements.tbody, options.processes.map(renderRow));
+        else options.rowWindow.sync(options.processes, renderRow);
     });
 
     for (const [pid, refs] of options.rowsByPid.entries()) {
@@ -265,8 +303,6 @@ const renderProcessTable = (options: { dependencies: ProcessTableManagerDependen
             options.rowsByPid.delete(pid);
         }
     }
-
-    syncProcessRows(options.elements.tbody, rows);
 
     const summaryData = options.topProcess
         ? i18n.t('hardware.processes.summary.topCpu', {
@@ -280,5 +316,5 @@ const renderProcessTable = (options: { dependencies: ProcessTableManagerDependen
     return { emptyRow: options.emptyRow, lastSortIndicator: nextLast };
 };
 
-export { renderProcessLoadingState, renderProcessTable };
-export type { ProcessRowRefs, ProcessTableElements };
+export { PROCESS_ROW_SELECTOR, createProcessRowWindow, renderProcessLoadingState, renderProcessTable, resolveProcessRowKey };
+export type { ProcessRowRecord, ProcessRowRefs, ProcessTableElements };

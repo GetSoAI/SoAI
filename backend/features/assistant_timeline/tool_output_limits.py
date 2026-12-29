@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+from core.terminal.output_buffer import OUTPUT_RETAINED_CHARS
+
 __all__ = ("MAX_TOOL_OUTPUT_CHARS", "append_capped_tool_output")
 
-MAX_TOOL_OUTPUT_CHARS: int = 2_000_000
+MAX_TOOL_OUTPUT_CHARS: int = OUTPUT_RETAINED_CHARS
 
 
 def append_capped_tool_output(base_output: str, delta: str) -> str:

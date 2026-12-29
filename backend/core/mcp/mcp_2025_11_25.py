@@ -41,8 +41,16 @@ def validate_jsonrpc_id(rpc_id: JSONValue) -> tuple[bool, str | int | None]:
 
 def validate_jsonrpc_id_str_or_int(rpc_id: JSONValue) -> tuple[bool, str | int | None]:
     if isinstance(rpc_id, str):
+        try:
+            rpc_id.encode("utf-8")
+        except UnicodeEncodeError:
+            return (False, None)
         return (True, rpc_id)
     if isinstance(rpc_id, int) and (not isinstance(rpc_id, bool)):
+        try:
+            str(rpc_id)
+        except ValueError:
+            return (False, None)
         return (True, rpc_id)
     return (False, None)
 

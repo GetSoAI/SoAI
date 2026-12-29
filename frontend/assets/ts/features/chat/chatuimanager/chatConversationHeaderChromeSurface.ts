@@ -1,6 +1,9 @@
 /* SoAI - Chat conversation header auto-hide chrome surface [frontend/assets/ts/features/chat/chatuimanager/chatConversationHeaderChromeSurface.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { parsePositiveCssPixelValue } from '@core/dom/attributes.ts';
+import { getComputedStyleStrict } from '@core/environment/public.ts';
+import { isAvailableFocusTarget } from '@core/dom/focusTarget.ts';
 import { isRtl } from '@core/layout/direction.ts';
 import { CSS_CLASSES } from '@core/cssConstants.ts';
 import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
@@ -36,7 +39,7 @@ const isConversationStartPinned = (context: ChatUIManagerContext, header: HTMLEl
     if (messagesArea === null) return false;
     const startOffset = measureLayoutBox(header).height + CHAT_CHROME_AUTO_HIDE_DISTANCE_PX;
     if (messagesArea.scrollTop < startOffset) return true;
-    const container = header.parentElement;
+    const container = header.closest('.chat-main-container');
     if (container !== null && container.classList.contains(AUTO_HIDDEN_CLASS)) return false;
     return messagesArea.scrollTop < startOffset + CHAT_HEADER_START_BOUNCE_GUARD_PX;
 };
@@ -56,10 +59,11 @@ export const setupChatConversationHeaderChromeSurface = (context: ChatUIManagerC
             resolveElement: () => resolveConversationHeader(context),
             resolveInteractionElements,
             resolveRevealBounds: (header) => {
-                const container = header.parentElement;
+                const container = header.closest('.chat-main-container');
                 if (container === null) return null;
                 const headerBounds = measureLayoutBox(header);
-                const containerTop = measureLayoutBox(container).top;
+                const headerOverlap = parsePositiveCssPixelValue(getComputedStyleStrict(header).getPropertyValue('--chat-global-header-overlap'), 0);
+                const containerTop = measureLayoutBox(container).top + headerOverlap;
                 const sidebarToggle = dependencies.optionalUI(CHAT_SELECTORS.SIDEBAR_TOGGLE, header);
                 const sidebarBounds = sidebarToggle === null ? null : measureLayoutBox(sidebarToggle);
                 const rtl = isRtl(header);
@@ -72,13 +76,30 @@ export const setupChatConversationHeaderChromeSurface = (context: ChatUIManagerC
             isTemporaryHideExempt: () => false,
             isPointerTargetIgnored: (target) => target instanceof Element && target.closest(`${CONVERSATION_HEADER_SELECTOR} ${CHAT_SELECTORS.SIDEBAR_TOGGLE}, ${CHAT_SELECTORS.SIDEBAR}, .message-avatar`) !== null,
             project: (header, visible) => {
-                const container = header.parentElement;
-                if (container !== null && container.classList.contains(AUTO_HIDDEN_CLASS) === visible) dependencies.toggleClassName(container, AUTO_HIDDEN_CLASS, !visible);
+                const container = header.closest('.chat-main-container');
+                if (container === null || container.classList.contains(AUTO_HIDDEN_CLASS) !== visible) return false;
+                dependencies.toggleClassName(container, AUTO_HIDDEN_CLASS, !visible);
+                return true;
             }
         }
     });
 
     const header = resolveConversationHeader(context);
+    if (header !== null) {
+        const sidebarToggle = dependencies.optionalUI(CHAT_SELECTORS.SIDEBAR_TOGGLE, header);
+        if (sidebarToggle instanceof HTMLElement) {
+            controller.addDisposer(
+                dependencies.runtime.on(
+                    sidebarToggle,
+                    'pointerdown',
+                    (event) => {
+                        if (event instanceof PointerEvent && event.pointerType === 'mouse' && event.button === 0 && isAvailableFocusTarget(sidebarToggle)) sidebarToggle.focus({ preventScroll: true });
+                    },
+                    { capture: true, passive: true }
+                )
+            );
+        }
+    }
     for (const surface of header === null ? [] : resolveInteractionElements(header)) {
         controller.addDisposer(dependencies.runtime.on(surface, 'focusin', () => controller.commit(), { passive: true }));
     }

@@ -8,10 +8,11 @@ from typing import TYPE_CHECKING
 from app.background.domain_event_outbox_conversation_decoding import (
     decode_conversation_outbox_event,
 )
-from app.background.domain_event_outbox_library_decoding import decode_library_outbox_event
+from app.background.domain_event_outbox_library_decoding import LIBRARY_OUTBOX_DECODERS
 from app.background.domain_event_outbox_notification_decoding import (
     decode_notification_outbox_event,
 )
+from app.background.domain_event_outbox_studio_decoding import STUDIO_OUTBOX_DECODERS
 from app.background.outbox_payload_parsing import (
     coerce_outbox_bool,
     coerce_outbox_int,
@@ -23,6 +24,7 @@ from app.background.outbox_payload_parsing import (
 )
 from core.errors.exceptions import ValidationError
 from core.events.types_base import Event
+from core.events.types_models_model_events import InitialModelSetupCompletedEvent
 from core.events.types_plugins import (
     PluginLoadedEvent,
     ProviderDiscoveryRequestedEvent,
@@ -43,7 +45,9 @@ from core.events.types_webui import (
     UserRoleChangedEvent,
     UserSessionInvalidatedEvent,
     UserUsernameChangedEvent,
+    UserWorkspaceChangedEvent,
 )
+from core.serialization.sha256_hexdigest import require_canonical_sha256_hexdigest
 from core.validation.object_fields import require_exact_json_fields
 
 if TYPE_CHECKING:
@@ -102,6 +106,9 @@ def _decode_automation_event(
     raise ValidationError(f"Unsupported outbox event_type: {event_type}")
 
 
+_REGISTERED_OUTBOX_DECODERS = (*STUDIO_OUTBOX_DECODERS, *LIBRARY_OUTBOX_DECODERS)
+
+
 def decode_outbox_event(event_type: str, payload_json: str) -> Event:
     decoded = parse_outbox_payload_object(payload_json)
     event_id = coerce_outbox_str(decoded.get("event_id"), label="event_id")
@@ -109,13 +116,9 @@ def decode_outbox_event(event_type: str, payload_json: str) -> Event:
         decoded.get("timestamp"),
         error_message="timestamp must be a positive number.",
     )
-    if event_type in {
-        "SkillLibraryChangedEvent",
-        "ConversationSkillsChangedEvent",
-        "MemoryLibraryChangedEvent",
-        "ChatPresetLibraryChangedEvent",
-    }:
-        return decode_library_outbox_event(decoded, event_type, event_id, timestamp)
+    for registered_event_type, decode in _REGISTERED_OUTBOX_DECODERS:
+        if registered_event_type == event_type:
+            return decode(decoded, event_id, timestamp)
     if event_type.startswith("Conversation"):
         return decode_conversation_outbox_event(
             decoded=decoded,
@@ -137,6 +140,13 @@ def decode_outbox_event(event_type: str, payload_json: str) -> Event:
             event_id=event_id,
             timestamp=timestamp,
         )
+    if event_type == InitialModelSetupCompletedEvent.__name__:
+        require_exact_json_fields(
+            decoded,
+            allowed_fields=frozenset(("event_id", "timestamp")),
+            label="Initial model setup",
+        )
+        return InitialModelSetupCompletedEvent(event_id=event_id, timestamp=timestamp)
     if event_type == "LicensingStatusChangedEvent":
         require_exact_json_fields(
             decoded,
@@ -168,12 +178,23 @@ def decode_outbox_event(event_type: str, payload_json: str) -> Event:
         )
         if provider_revision < 0:
             raise ValidationError("provider_revision must be non-negative")
+        fingerprint = coerce_outbox_optional_str(
+            decoded.get("provider_configuration_fingerprint"),
+            label="provider_configuration_fingerprint",
+        )
         return ProviderDiscoveryRequestedEvent(
             event_id=event_id,
             timestamp=timestamp,
             plugin_name=plugin_name,
             provider_id=provider_id,
             provider_revision=provider_revision,
+            provider_configuration_fingerprint=(
+                require_canonical_sha256_hexdigest(
+                    fingerprint, label="Provider configuration fingerprint"
+                )
+                if fingerprint is not None
+                else None
+            ),
         )
     if event_type == "PluginLoadedEvent":
         plugin_name = coerce_outbox_str(decoded.get("plugin_name"), label="plugin_name")
@@ -212,6 +233,15 @@ def decode_outbox_event(event_type: str, payload_json: str) -> Event:
             error_message=coerce_outbox_optional_str(
                 decoded.get("error_message"),
                 label="error_message",
+            ),
+        )
+    if event_type == UserWorkspaceChangedEvent.__name__:
+        return UserWorkspaceChangedEvent(
+            event_id=event_id,
+            timestamp=timestamp,
+            user_id=coerce_outbox_int(decoded.get("user_id"), label="user_id"),
+            identity_revision=coerce_outbox_int(
+                decoded.get("identity_revision"), label="identity_revision"
             ),
         )
     user_id = coerce_outbox_int(decoded.get("user_id"), label="user_id")

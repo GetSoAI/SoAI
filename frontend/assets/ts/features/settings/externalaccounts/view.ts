@@ -22,7 +22,7 @@ const renderSubgroup = (inputArguments: { availability: SettingsCapabilityAvaila
         description: securityApi.escapeHtml(inputArguments.description),
         trailing: `<span class="settings-record-badge settings-record-badge--neutral external-accounts-subgroup__count" hidden><span id="${securityApi.escapeAttribute(inputArguments.countId)}">0</span><span>${securityApi.escapeHtml(i18n.t('common.total'))}</span></span>`,
         className: 'external-accounts-subgroup',
-        content: `<div id="${securityApi.escapeAttribute(inputArguments.availabilityId)}" class="settings-card-surface settings-capability-notice" role="status"${availabilityMessage === null ? ' hidden' : ''}>${securityApi.escapeHtml(availabilityMessage ?? '')}</div>${renderSettingsRecordList({
+        content: `<div id="${securityApi.escapeAttribute(inputArguments.availabilityId)}" class="settings-card-surface settings-capability-notice" data-presence data-presence-atomic role="status"${availabilityMessage === null ? ' hidden' : ''}>${securityApi.escapeHtml(availabilityMessage ?? '')}</div>${renderSettingsRecordList({
             id: inputArguments.listId,
             items: [],
             empty: renderEmptyState({ title: inputArguments.emptyMessage, className: 'ui-empty-state--simple' }).html

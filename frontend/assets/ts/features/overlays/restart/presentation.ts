@@ -1,7 +1,7 @@
 /* SoAI - Restart overlay presentation [frontend/assets/ts/features/overlays/restart/presentation.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { getIconSync } from '@core/ui/icons/iconservice/public.ts';
+import { renderOverlayHeroIcon } from '@core/ui/icons/heroIcons.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import { RESTART_STATUS_ICON_HIDDEN_CLASS, getRestartContent } from '@features/overlays/restart/constants.ts';
 import { setRestartOverlayVisibility } from '@features/overlays/restart/effects.ts';
@@ -18,9 +18,10 @@ const showRestartPresentation = (elements: OverlayElements, type: OperationType,
     const { overlay, message, description, statusIcon } = elements;
     if (!overlay) return false;
     const content = getRestartContent(type, targetVersion);
+    overlay.classList.toggle('restart-overlay--warning', type === 'restart-application' || type === 'system-reboot');
     if (message) operations.updateText(message, content.message);
     if (description) operations.updateText(description, content.description);
-    if (statusIcon) operations.updateHtml(statusIcon, getIconSync(content.statusIcon, { size: 68, strokeWidth: 1.5 }));
+    if (statusIcon) operations.updateHtml(statusIcon, renderOverlayHeroIcon(content.statusIcon));
     operations.removeClassName(overlay, RESTART_STATUS_ICON_HIDDEN_CLASS);
     setRestartOverlayVisibility({ elements, addClassName: operations.addClassName, removeClassName: operations.removeClassName, setHidden: false });
     return true;

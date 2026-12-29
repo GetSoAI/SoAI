@@ -40,6 +40,8 @@ const resolveTaskOperationTypeLabelText = (source: string): string => {
             return i18n.t('taskManager.badges.fileExplorerUpload');
         case 'force-cleanup':
             return i18n.t('taskManager.badges.forceCleanup');
+        case 'conversation-pdf-export':
+            return i18n.t('chat.export.pdf.title');
         case 'chat-request':
             return i18n.t('taskManager.badges.chatRequest');
         case 'embedding':
@@ -54,6 +56,8 @@ const resolveTaskOperationTypeLabelText = (source: string): string => {
             return i18n.t('taskManager.badges.mcpOperation');
         case 'model-delete':
             return i18n.t('taskManager.badges.modelDelete');
+        case 'model-discovery':
+            return i18n.t('taskManager.badges.modelDiscovery');
         case 'model-download':
             return i18n.t('taskManager.badges.modelDownload');
         case 'plugin-clone':
@@ -76,6 +80,8 @@ const resolveTaskOperationTypeLabelText = (source: string): string => {
             return i18n.t('hardware.modals.soaibenchRun.title');
         case 'software-update':
             return i18n.t('taskManager.badges.softwareUpdate');
+        case 'text-translation':
+            return i18n.t('taskManager.badges.textTranslation');
         case 'text-to-speech':
             return i18n.t('taskManager.badges.textToSpeech');
         case 'wallpaper-update':
@@ -104,6 +110,9 @@ const resolveTaskOperationLabelText = (operation: TaskOperationEntry): string =>
     if (displayName) {
         return displayName;
     }
+    if (operation.type === 'image-edit' && meta['operation'] === 'image_upscale') {
+        return i18n.t('taskManager.badges.imageUpscale');
+    }
     if (operation.type === 'model-download') {
         const modelId = toTrimmedString(meta['modelId']);
         if (modelId) {
@@ -120,7 +129,7 @@ const resolveTaskOperationDetailText = (operation: TaskOperationEntry): string =
         const details = toTrimmedString(meta['details']);
         if (message || details) return [message, details].filter(Boolean).join(' · ');
     }
-    const fields: readonly string[] = ['details', 'statusMessage', 'conversationTitle', 'model', 'universalId', 'url', 'taskId'];
+    const fields: readonly string[] = ['details', 'statusMessage', 'conversationTitle', 'model', 'universalId', 'url'];
     for (const field of fields) {
         const value = toTrimmedString(meta[field]);
         if (value) {

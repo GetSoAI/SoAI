@@ -6,12 +6,9 @@ import type { BackupApiEntry, BackupEntry, NormalTabDefinition } from '@core/set
 
 const PAGE_ID = 'settings';
 
-const PAGE_MODULE_ID = 'pages.SettingsPage';
-
 const UI_IDS = Object.freeze({
     TAB_CONTAINER: 'settings-tabs-container',
     CONTENT: 'settings-content',
-    LOADING: 'settings-loading',
     SAVE_BUTTON: 'saveBtn',
     ADVANCED_TOGGLE_BTN: 'advanced-mode-toggle-btn',
     EMPTY_STATE: 'settings-empty',
@@ -21,6 +18,12 @@ const UI_IDS = Object.freeze({
     REGIONAL_LOCALE_SELECT: 'regional-locale-select',
     DATE_FORMAT_SELECT: 'date-format-select',
     MEASUREMENT_UNITS_SELECT: 'measurement-units-select',
+    NOTIFICATION_VOLUME_SLIDER: 'notification-volume-slider',
+    NOTIFICATION_VOLUME_VALUE: 'notification-volume-value',
+    FIRST_DAY_SELECT: 'first-day-of-week-select',
+    DESKTOP_NOTIFICATIONS_TOGGLE: 'desktop-notifications-toggle',
+    KEEP_SCREEN_AWAKE_TOGGLE: 'keep-screen-awake-toggle',
+    SOUND_EFFECTS_TOGGLE: 'sound-effects-toggle',
     NOTIFICATION_DURATION_SLIDER: 'notification-duration-slider',
     NOTIFICATION_DURATION_VALUE: 'notification-duration-value',
     INTERFACE_SCALE_SLIDER: 'interface-scale-slider',
@@ -29,6 +32,8 @@ const UI_IDS = Object.freeze({
     CLOCK_SECONDS_TOGGLE: 'clock-seconds-toggle',
     CODE_RECOGNITION_TOGGLE: 'code-recognition-toggle',
     WALLPAPER_PREVIEW: 'wallpaper-preview',
+    WALLPAPER_PREVIEW_BUSY: 'wallpaper-preview-busy',
+    THEME_PRESET_OPTIONS: 'theme-preset-options',
     WALLPAPER_BUILTIN_OPTIONS: 'wallpaper-builtin-options',
     WALLPAPER_OVERLAY_SLIDER: 'wallpaper-overlay-slider',
     WALLPAPER_OVERLAY_VALUE: 'wallpaper-overlay-value',
@@ -47,8 +52,6 @@ const UI_IDS = Object.freeze({
     NO_WALLPAPER_MESSAGE: 'no-wallpaper-message',
     SIDEBAR_EDIT_BTN: 'sidebar-customize-edit-btn',
     SIDEBAR_CHECKBOXES_CONTAINER: 'sidebar-page-checkboxes',
-    DASHBOARD_EDIT_BTN: 'dashboard-customize-edit-btn',
-    DASHBOARD_CHECKBOXES_CONTAINER: 'dashboard-element-checkboxes',
     MCP_REFRESH: 'mcp-refresh-btn',
     MCP_SERVER_ADD: 'mcp-server-add-btn',
     MCP_SERVER_LIST: 'mcp-servers-list',
@@ -97,9 +100,9 @@ function transformBackupEntry(raw: BackupApiEntry): BackupEntry {
         backupId: raw.backupId,
         createdAt: raw.timestampMs,
         sizeBytes: raw.totalSizeBytes,
-        valid: hasCompletedTargets && raw.licensingRecoveryState !== 'incomplete',
+        valid: hasCompletedTargets && raw.licensingRecoveryState !== 'incomplete' && !raw.damaged,
         licensingRecoveryState: raw.licensingRecoveryState
     };
 }
 
-export { PAGE_ID, PAGE_MODULE_ID, UI_IDS, MCP_SEARCH_PROVIDER_CUSTOM, NORMAL_TAB_DEFINITIONS, composeNormalTabDefinitions, transformBackupEntry };
+export { PAGE_ID, UI_IDS, MCP_SEARCH_PROVIDER_CUSTOM, NORMAL_TAB_DEFINITIONS, composeNormalTabDefinitions, transformBackupEntry };

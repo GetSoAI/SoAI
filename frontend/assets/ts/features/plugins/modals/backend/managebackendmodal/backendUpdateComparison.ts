@@ -9,7 +9,7 @@ import { i18n } from '@core/i18n/index.ts';
 import { modalUiSelector } from '@core/modals/uiIds.ts';
 import { canCheckPluginBackend, hasPluginBackendUpdate } from '@core/plugins/backendUpdates.ts';
 import { stableJsonStringify } from '@core/serialization/json.ts';
-import { beginLoadingButton, clearLoadingButtonIfNeeded } from '@core/ui/loadingbuttons/service.ts';
+import { setAriaBusy } from '@core/ui/controls/ariaBusy.ts';
 import type { BackendManagerDependencies, ManageState } from '@features/plugins/modals/backend/managebackendmodal/types.ts';
 import { renderManageBackendInfoStatus } from '@features/plugins/modals/backend/managebackendmodal/backendInfo.ts';
 import { resetManageBackendButtons, setManageBackendButtonsDisabled, showManageBackendNoUpdateAvailable, showManageBackendUpdateAvailable, syncManageBackendFooterActions } from '@features/plugins/modals/backend/managebackendmodal/view.ts';
@@ -42,7 +42,7 @@ class BackendUpdateComparison {
         if (this.#abort) {
             this.#abort.abort();
             const button = this.#dependencies.host.view.optionalHTMLElement(modalUiSelector(this.#modalId, 'check-update'));
-            if (button instanceof HTMLButtonElement) clearLoadingButtonIfNeeded(button);
+            if (button instanceof HTMLButtonElement) setAriaBusy(button, false);
         }
         this.#abort = null;
     }
@@ -90,14 +90,14 @@ class BackendUpdateComparison {
         this.#onCatalogReconciled(backendChanged);
         if (this.#state.operationActive) return;
         resetManageBackendButtons(this.#dependencies, this.#modalId, modalRoot);
-        const actionable = syncManageBackendFooterActions(this.#dependencies, this.#modalId, modalRoot, plugin);
+        const actionable = syncManageBackendFooterActions({ ...this.#dependencies, state: this.#state }, this.#modalId, modalRoot, plugin);
         if (fresh && plugin && hasPluginBackendUpdate(plugin) && plugin.backendUpdate) {
             const info: PluginBackendUpdateStatus = { installed: true, updateAvailable: true, currentVersion: plugin.backendUpdate.currentVersion, latestVersion: plugin.backendUpdate.latestVersion, error: null };
             this.#state.updateInfo = info;
             host.status.setCurrentUpdateInfo(info);
             showManageBackendUpdateAvailable({ ...this.#dependencies, state: this.#state }, this.#modalId, modalRoot, info);
         }
-        setManageBackendButtonsDisabled(this.#dependencies, this.#modalId, modalRoot, !fresh || !plugin || !actionable || !this.#state.backendVariantsReady);
+        setManageBackendButtonsDisabled({ ...this.#dependencies, state: this.#state }, this.#modalId, modalRoot, !fresh || !plugin || !actionable || !this.#state.backendVariantsReady);
     };
 
     async check(): Promise<void> {
@@ -117,8 +117,8 @@ class BackendUpdateComparison {
             throw new TypeError('Manage backend update check requires an HTMLButtonElement');
         }
         const checkButton = checkButtonCandidate;
-        setManageBackendButtonsDisabled({ host: this.#dependencies.host, classNames: this.#dependencies.classNames }, this.#modalId, modalRoot, true);
-        beginLoadingButton(checkButton);
+        setManageBackendButtonsDisabled({ host: this.#dependencies.host, classNames: this.#dependencies.classNames, state: this.#state }, this.#modalId, modalRoot, true);
+        setAriaBusy(checkButton, true);
 
         let response: PluginBackendUpdateStatus;
         try {
@@ -133,9 +133,9 @@ class BackendUpdateComparison {
             if (this.#token.isActive(token)) {
                 this.#abort = null;
                 const plugin = this.#dependencies.host.catalog.getPlugin(currentPlugin.name);
-                const actionable = syncManageBackendFooterActions(this.#dependencies, this.#modalId, modalRoot, plugin);
-                setManageBackendButtonsDisabled(this.#dependencies, this.#modalId, modalRoot, !this.#state.backendVariantsReady || !this.#dependencies.host.catalog.isFresh() || !actionable);
-                clearLoadingButtonIfNeeded(checkButton);
+                const actionable = syncManageBackendFooterActions({ ...this.#dependencies, state: this.#state }, this.#modalId, modalRoot, plugin);
+                setManageBackendButtonsDisabled({ ...this.#dependencies, state: this.#state }, this.#modalId, modalRoot, !this.#state.backendVariantsReady || !this.#dependencies.host.catalog.isFresh() || !actionable);
+                setAriaBusy(checkButton, false);
             }
         }
 

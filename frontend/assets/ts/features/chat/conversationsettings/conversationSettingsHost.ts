@@ -1,6 +1,7 @@
 /* SoAI - Chat feature conversation settings host [frontend/assets/ts/features/chat/conversationsettings/conversationSettingsHost.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { FileBrowserTaskObserver } from '@core/fileexplorerbrowser/types.ts';
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import type { DomPropertyValue } from '@core/dom/propertyValues.ts';
 import type { ElementOptions } from '@core/dom/dom.ts';
@@ -13,15 +14,12 @@ import type { IconOptions } from '@core/ui/icons/iconservice/public.ts';
 import type { ModelData } from '@core/types/modelTypes.ts';
 import type { ChatConversationMcpApi, ChatConversationRagApi, ChatConversationSearchApi, ChatPageApi, ModelStreamReadiness } from '@features/chat/pagecontracts/types.ts';
 import type { Conversation } from '@features/chat/storage/storageModels.ts';
-import type { RagIngestionAttachmentSource, RagIngestionStatus } from '@features/chat/ingestion/types.ts';
+import type { RagIngestionStatus } from '@features/chat/ingestion/types.ts';
 import type { ConversationWorkspacePathConfig, McpConfig } from '@features/chat/conversationsettings/settingsModels.ts';
 import type { RagConfigResponse } from '@core/api/contracts/webuiRagContracts.ts';
 import type { ChatConfigurationTabId } from '@features/chat/conversationsettings/chatConfigurationTabs.ts';
 import type { ConversationModelSettingsUpdate } from '@core/chat/executionSettingsTypes.ts';
-
-type ConversationSettingsMcpApi = ChatConversationMcpApi;
 type ConversationSettingsRagApi = ChatConversationRagApi;
-type ConversationSettingsSearchApi = ChatConversationSearchApi;
 type ConversationSettingsActionResult = void | Readonly<{ type: 'continue-degraded' }>;
 
 interface ConversationSettingsActionInput {
@@ -79,21 +77,21 @@ interface ConversationSettingsDataPort {
     api: ChatPageApi;
     conversationManager: ConversationSettingsConversationManager;
     storageManager: ConversationSettingsStorageManager;
+    isPeopleConversation: () => boolean;
     getCurrentConversation: () => Conversation | null;
     getCurrentModel: () => string | null;
     isConversationExecuting: (conversationId: string) => boolean;
+    awaitListingTask: FileBrowserTaskObserver;
 }
 
 interface ConversationSettingsRagPort {
     getRagIngestionStatus: (conversationId: string) => RagIngestionStatus | null;
-    subscribeRagIngestionStatus: (handler: () => void) => () => void;
-    startRagIngestion: (inputArguments: { conversationId: string; conversation: Conversation; files: File[]; attachmentSource: RagIngestionAttachmentSource }) => Promise<void>;
-    cancelRagIngestion: (conversationId: string) => Promise<void>;
 }
 
 interface ConversationSettingsWorkflowPort {
     isAdmin: () => boolean;
     applyMcpConfigToConversationModelSettings: (conversationId: string, config: McpConfig) => void;
+    captureWorkspaceUpdate: (conversationId: string) => () => boolean;
     updateConversationWorkspacePathConfig: (conversationId: string, config: ConversationWorkspacePathConfig) => void;
     prepareMcpDefaultsProjection: () => (config: McpConfig) => Promise<boolean>;
     prepareRagDefaultsProjection: () => (response: RagConfigResponse) => Promise<boolean>;
@@ -129,5 +127,5 @@ const requireConversationSettingsChatApi = (host: ConversationSettingsHost): Con
     };
 };
 
-export type { ConversationSettingsHost, ConversationSettingsChatApi, ConversationSettingsMcpApi, ConversationSettingsRagApi, ConversationSettingsSearchApi, ConversationSettingsActionInput, ConversationSettingsActionResult, ConversationSettingsSavePlanInput };
+export type { ConversationSettingsHost, ConversationSettingsChatApi, ConversationSettingsRagApi, ConversationSettingsActionInput, ConversationSettingsActionResult, ConversationSettingsSavePlanInput };
 export { requireConversationSettingsChatApi };

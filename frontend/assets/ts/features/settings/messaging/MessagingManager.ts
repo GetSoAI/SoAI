@@ -187,6 +187,7 @@ class MessagingManager {
             loadModelCatalog: (options) => this.#host.loadModelCatalog(options),
             mcpCatalog,
             workspaceBrowserAccess,
+            awaitListingTask: this.#host.awaitListingTask,
             persist: async (payload): Promise<MessagingAccount> => {
                 if ('expectedRevision' in payload) throw new TypeError('Messaging create received an update payload');
                 return await this.#host.api.create(payload);
@@ -211,6 +212,7 @@ class MessagingManager {
             loadModelCatalog: (options) => this.#host.loadModelCatalog(options),
             mcpCatalog,
             workspaceBrowserAccess,
+            awaitListingTask: this.#host.awaitListingTask,
             persist: async (payload): Promise<MessagingAccount> => {
                 if (!('expectedRevision' in payload)) throw new TypeError('Messaging edit received a create payload');
                 const update: MessagingAccountUpdate = { ...payload, enabled: latest.lifecycleState !== 'disabled' };
@@ -257,7 +259,7 @@ class MessagingManager {
     async #deleteAccount(account: MessagingAccount): Promise<void> {
         await this.#host.confirmAndExecute(
             'settings:messaging:removeAccount',
-            { title: i18n.t('settings.messaging.confirmRemove.title'), message: i18n.t('settings.messaging.confirmRemove.message'), confirmText: i18n.t('settings.messaging.accounts.actions.remove'), cancelText: i18n.t('common.cancel'), variant: 'danger' },
+            { title: i18n.t('settings.messaging.confirmRemove.title'), message: i18n.t('settings.messaging.confirmRemove.message'), irreversible: true, confirmText: i18n.t('settings.messaging.accounts.actions.remove'), cancelText: i18n.t('common.cancel'), variant: 'delete' },
             async (): Promise<void> => this.#host.api.delete(account.accountId, account.revision),
             i18n.t('settings.messaging.notifications.accountRemoved'),
             (): void => {

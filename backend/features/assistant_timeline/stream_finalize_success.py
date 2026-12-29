@@ -36,6 +36,7 @@ async def finalize_chat_stream_success(
     context: ChatStreamFinalizeContext,
     *,
     flush_pending_tool_events_before_terminal_synthesis: bool = False,
+    validated_visible_text: str | None = None,
 ) -> bool:
     async def finalize_claimed() -> None:
         context.stream_transcript.finalize()
@@ -46,6 +47,7 @@ async def finalize_chat_stream_success(
         snapshot = collect_chat_stream_success_snapshot(
             context=context,
             thinking_tail_duration_ms=thinking_tail_duration_ms,
+            validated_visible_text=validated_visible_text,
         )
         if (
             not snapshot.has_visible_text

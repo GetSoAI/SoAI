@@ -7,12 +7,15 @@ from collections.abc import Callable, Hashable
 from typing import TYPE_CHECKING
 
 from core.openai.stream_transcript.published_tool_chronology import PublishedToolCallChronology
+from core.openai.stream_transcript.retention_budget import OpenAIStreamRetentionBudget
 from core.openai.stream_transcript.tool_call_contract_state import (
     OpenAIStreamToolCallContractState,
 )
+from core.openai.stream_transcript.tool_call_identity import OpenAIStreamToolCallIdentity
 from core.openai.tool_call_assembly import (
     accumulate_tool_call,
     finalize_tool_calls_sorted,
+    tool_call_argument_chars,
 )
 from core.openai.tool_call_stream_matching import resolve_tool_call_key
 from core.tool_calls.chronology import bound_optional_chronology_anchor
@@ -31,56 +34,44 @@ class OpenAIStreamToolCallState:
         flush_text_boundary: Callable[[], None],
         get_content_index_before: Callable[[], int],
         get_thinking_index_before: Callable[[], int],
-        get_thinking_duration_before_ms: Callable[[], int],
+        end_thinking_interval: Callable[[], int],
+        retention: OpenAIStreamRetentionBudget,
     ) -> None:
         self._flush_text_boundary = flush_text_boundary
         self._get_content_index_before = get_content_index_before
         self._get_thinking_index_before = get_thinking_index_before
-        self._get_thinking_duration_before_ms = get_thinking_duration_before_ms
+        self._end_thinking_interval = end_thinking_interval
         self._tool_calls: dict[Hashable, JSONDict] = {}
         self._sequence_order: list[Hashable] = []
         self._sequence_hint_by_key: dict[Hashable, int] = {}
-        self._stream_index_by_call_id: dict[str, int] = {}
-        self._call_id_by_stream_index: dict[int, str] = {}
+        self._identities = OpenAIStreamToolCallIdentity(retention)
         self._next_sequence_index = 0
         self._emitted_tool_call_ids: set[str] = set()
         self._published_chronology = PublishedToolCallChronology()
         self._last_tool_payload_content_boundary: int | None = None
         self._last_tool_payload_thinking_boundary: int | None = None
         self._contract_state = OpenAIStreamToolCallContractState()
+        self._retention = retention
+        self._completion_token_fragments: list[str] = []
 
-    def _sort_hint_value(self, hint: int | None) -> int:
-        if hint is None:
-            return 2_000_000_000
-        return int(hint)
-
-    def _insert_sequence_key(self, key: Hashable, hint: int | None) -> None:
+    def _insert_sequence_key(self, key: Hashable, hint: int | None) -> bool:
+        if key in self._sequence_order:
+            if hint is None or self._sequence_hint_by_key.get(key) == hint:
+                return False
+            self._sequence_order.remove(key)
         if hint is not None:
             self._sequence_hint_by_key[key] = int(hint)
-        if key in self._sequence_order:
-            return
         if hint is None:
             self._sequence_order.append(key)
-            return
+            return True
         insert_index = len(self._sequence_order)
-        new_hint_value = self._sort_hint_value(hint)
         for index, existing_key in enumerate(self._sequence_order):
             existing_hint = self._sequence_hint_by_key.get(existing_key)
-            if self._sort_hint_value(existing_hint) > new_hint_value:
+            if existing_hint is None or existing_hint > hint:
                 insert_index = index
                 break
         self._sequence_order.insert(insert_index, key)
-
-    def _reorder_sequence_key_if_needed(self, key: Hashable, hint: int) -> None:
-        if key not in self._sequence_order:
-            self._insert_sequence_key(key, hint)
-            return
-        existing_hint = self._sequence_hint_by_key.get(key)
-        if existing_hint == hint:
-            return
-        self._sequence_hint_by_key[key] = int(hint)
-        self._sequence_order.remove(key)
-        self._insert_sequence_key(key, hint)
+        return True
 
     def _renumber_sequence_indices(self) -> None:
         renumbered: list[Hashable] = []
@@ -109,25 +100,19 @@ class OpenAIStreamToolCallState:
             return
         self._flush_text_boundary()
         consumed_tool_call = False
-        for call in calls:
-            if not isinstance(call, dict):
+        for incoming_call in calls:
+            if not isinstance(incoming_call, dict):
                 continue
+            call = dict(incoming_call)
             if resolve_tool_call_key(call) is None:
                 continue
-            call_id = call.get("id")
+            raw_id = call.get("id")
             call_index = coerce_optional_non_negative_int_strict(call.get("index"))
-            if not isinstance(call_id, str) or not call_id:
-                if call_index is not None:
-                    indexed_call_id = self._call_id_by_stream_index.get(call_index)
-                    if indexed_call_id is not None:
-                        call["id"] = indexed_call_id
-                        call_id = indexed_call_id
-            if isinstance(call_id, str) and call_id and call_index is not None:
-                existing_stream_index = self._stream_index_by_call_id.get(call_id)
-                if existing_stream_index is None:
-                    self._stream_index_by_call_id[call_id] = int(call_index)
-                if call_index not in self._call_id_by_stream_index:
-                    self._call_id_by_stream_index[call_index] = call_id
+            call_id = self._identities.resolve(
+                raw_id if isinstance(raw_id, str) else None, call_index
+            )
+            if call_id:
+                call["id"] = call_id
             if isinstance(call_id, str) and call_id:
                 self._published_chronology.validate_fragment(call_id, call)
             key: Hashable | None = None
@@ -164,17 +149,50 @@ class OpenAIStreamToolCallState:
                     arguments_value if isinstance(arguments_value, str) else None
                 )
             existing_entry = self._tool_calls.get(key)
-            existing_arguments = None
-            if isinstance(existing_entry, dict):
-                existing_function = existing_entry.get("function")
-                if isinstance(existing_function, dict):
-                    existing_arguments_value = existing_function.get("arguments")
-                    if isinstance(existing_arguments_value, str):
-                        existing_arguments = existing_arguments_value
+            existing_function = (
+                existing_entry.get("function") if isinstance(existing_entry, dict) else None
+            )
+            existing_name = (
+                existing_function.get("name") if isinstance(existing_function, dict) else None
+            )
+            name_value = (
+                function_payload.get("name") if isinstance(function_payload, dict) else None
+            )
+            accepted_name = (
+                name_value.strip()
+                if isinstance(name_value, str)
+                and name_value.strip()
+                and name_value.strip() != existing_name
+                else None
+            )
+            accepted_id = (
+                call_id
+                if isinstance(call_id, str)
+                and call_id
+                and (existing_entry is None or not existing_entry.get("id"))
+                else None
+            )
+            if is_new:
+                self._retention.reserve_tool_call()
+                self._retention.reserve_json(call.get("type", "function"))
+            self._retention.reserve_text(accepted_id, accepted_name, arguments_fragment_value)
+            self._identities.record(call_id, call_index)
+            sort_hint = coerce_optional_non_negative_int_strict(call.get("sequence_index"))
+            if sort_hint is not None and self._sequence_hint_by_key.get(key) != sort_hint:
+                self._retention.reserve_json(sort_hint)
+            explicit_thinking_duration_before_ms = coerce_optional_non_negative_int_strict(
+                call.get("thinking_duration_before_ms"),
+            )
+            if is_new and explicit_thinking_duration_before_ms is not None:
+                self._retention.reserve_json(explicit_thinking_duration_before_ms)
             self._contract_state.observe(
                 call_index=call_index,
                 call_id=call_id if isinstance(call_id, str) and call_id else None,
-                existing_arguments=existing_arguments if known else None,
+                existing_argument_chars=(
+                    tool_call_argument_chars(existing_entry)
+                    if known and isinstance(existing_entry, dict)
+                    else 0
+                ),
                 arguments_fragment=arguments_fragment_value,
                 call_started=(
                     isinstance(function_payload, dict)
@@ -182,19 +200,14 @@ class OpenAIStreamToolCallState:
                     or isinstance(call.get("type"), str)
                 ),
             )
-            sort_hint = coerce_optional_non_negative_int_strict(call.get("sequence_index"))
             sequence_index_for_assembly = self._next_sequence_index if is_new else None
             if is_new:
                 self._next_sequence_index += 1
-            explicit_thinking_duration_before_ms = coerce_optional_non_negative_int_strict(
-                call.get("thinking_duration_before_ms"),
-            )
             thinking_duration_before_ms = 0
             if is_new:
+                thinking_duration_before_ms = self._end_thinking_interval()
                 if explicit_thinking_duration_before_ms is not None:
                     thinking_duration_before_ms = explicit_thinking_duration_before_ms
-                else:
-                    thinking_duration_before_ms = self._get_thinking_duration_before_ms()
             explicit_content_index_before = coerce_optional_non_negative_int_strict(
                 call.get("content_index_before"),
             )
@@ -230,30 +243,42 @@ class OpenAIStreamToolCallState:
                 explicit_thinking_index_before=explicit_thinking_index_before is not None,
             )
             consumed_tool_call = True
+            self._completion_token_fragments.extend(
+                fragment
+                for fragment in (accepted_id, accepted_name, arguments_fragment_value)
+                if fragment
+            )
+            promoted = False
             if known and isinstance(call_id, str) and call_id and call_index is not None:
                 if call_id in self._sequence_order:
                     key = call_id
+                    promoted = (
+                        call_index in self._sequence_order and call_index not in self._tool_calls
+                    )
                 elif call_index in self._sequence_order:
+                    promoted = True
                     position = self._sequence_order.index(call_index)
                     self._sequence_order[position] = call_id
                     existing_hint = self._sequence_hint_by_key.pop(call_index, None)
                     if existing_hint is not None:
                         self._sequence_hint_by_key[call_id] = existing_hint
                     key = call_id
-            if sort_hint is not None:
-                self._reorder_sequence_key_if_needed(key, sort_hint)
-            else:
-                self._insert_sequence_key(key, None)
-            self._renumber_sequence_indices()
+            if self._insert_sequence_key(key, sort_hint) or promoted:
+                self._renumber_sequence_indices()
         if consumed_tool_call:
             self._last_tool_payload_content_boundary = self._get_content_index_before()
             self._last_tool_payload_thinking_boundary = self._get_thinking_index_before()
 
-    def get_tool_calls(self) -> list[JSONDict]:
-        calls = finalize_tool_calls_sorted(self._tool_calls)
+    def get_tool_calls(self, *, include_arguments: bool = True) -> list[JSONDict]:
+        calls = finalize_tool_calls_sorted(self._tool_calls, include_arguments=include_arguments)
         for call in calls:
             self._published_chronology.apply(call)
         return calls
+
+    def drain_completion_token_fragments(self) -> tuple[str, ...]:
+        drained = tuple(self._completion_token_fragments)
+        self._completion_token_fragments.clear()
+        return drained
 
     def finalize_implicit_chronology(
         self,
@@ -291,7 +316,7 @@ class OpenAIStreamToolCallState:
 
     def drain_new_tool_calls(self) -> list[JSONDict]:
         new_calls: list[JSONDict] = []
-        for tool_call in self.get_tool_calls():
+        for tool_call in self.get_tool_calls(include_arguments=False):
             call_id_value = tool_call.get("id")
             call_id = call_id_value.strip() if isinstance(call_id_value, str) else ""
             function_value = tool_call.get("function")

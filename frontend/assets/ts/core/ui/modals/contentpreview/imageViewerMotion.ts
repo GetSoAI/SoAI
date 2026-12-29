@@ -6,7 +6,7 @@ import { clampNumber } from '@core/primitives/clampNumber.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
 import { CONTENT_PREVIEW_IMAGE_MAX_SCALE, resistImageDisplacement, resolveViewerOffsets, type Point } from '@core/ui/modals/contentpreview/imageViewerGeometry.ts';
 import type { ContentPreviewImageViewerRefs } from '@core/ui/modals/contentpreview/imageViewerDom.ts';
-import type { ContentPreviewImageViewerState } from '@core/ui/modals/contentpreview/imageViewerStateTypes.ts';
+import type { ContentPreviewImageViewportState } from '@core/ui/modals/contentpreview/imageViewerStateTypes.ts';
 
 type MotionTransform = Readonly<{ scale: number; offsetX: number; offsetY: number }>;
 type KineticAxis = Readonly<{ position: number; velocity: number }>;
@@ -25,7 +25,7 @@ const advanceKineticAxis = (position: number, velocity: number, minimum: number,
     return { position: position + (velocity * (1 - decay)) / friction, velocity: velocity * decay };
 };
 
-const createContentPreviewImageViewerMotion = (refs: ContentPreviewImageViewerRefs, state: ContentPreviewImageViewerState, resources: ResourceTracker) => {
+const createContentPreviewImageViewerMotion = (refs: Pick<ContentPreviewImageViewerRefs, 'viewport' | 'stage'>, state: ContentPreviewImageViewportState, resources: ResourceTracker) => {
     let animationFrame: number | null = null;
 
     const cancel = (): void => {
@@ -47,7 +47,7 @@ const createContentPreviewImageViewerMotion = (refs: ContentPreviewImageViewerRe
         cancel();
         const target = constrain(requested);
         const initial = state.getTransform();
-        if (prefersReducedMotion(refs.viewport)) {
+        if (duration === 0 || prefersReducedMotion(refs.viewport)) {
             state.applyTransform(target.scale, target.offsetX, target.offsetY, true);
             return;
         }

@@ -2,10 +2,76 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer layout {
+    @property --page-pane-columns {
+        syntax: '*';
+        inherits: false;
+    }
+
+    @property --page-pane-held-left {
+        syntax: '*';
+        inherits: false;
+    }
+
+    @property --page-pane-held-top {
+        syntax: '*';
+        inherits: false;
+    }
+
+    @property --page-pane-held-width {
+        syntax: '*';
+        inherits: false;
+    }
+
+    @property --page-pane-held-height {
+        syntax: '*';
+        inherits: false;
+    }
+
+    @property --page-pane-held-room {
+        syntax: '<length>';
+        inherits: false;
+        initial-value: 0;
+    }
+
+    @property --page-pane-held-section-padding {
+        syntax: '<length>';
+        inherits: true;
+        initial-value: 0;
+    }
+
+    @property --page-pane-outlet-block-start {
+        syntax: '<length>';
+        inherits: false;
+        initial-value: 0;
+    }
+
+    @property --page-pane-viewport-room {
+        syntax: '<length>';
+        inherits: false;
+        initial-value: 0;
+    }
+
+    @property --page-pane-shift {
+        syntax: '<length>';
+        inherits: false;
+        initial-value: 0;
+    }
+
+    @property --page-pane-stretch {
+        syntax: '<number>';
+        inherits: false;
+        initial-value: 1;
+    }
+
     .main-content.page-workspace {
+        --page-pane-columns: none;
+        --page-pane-divider-width: var(--layout-pane-divider-hit-width);
+
+        column-gap: var(--page-pane-divider-width);
         display: grid;
         grid-auto-flow: column;
         grid-auto-columns: minmax(0, 1fr);
+        grid-template-columns: var(--page-pane-columns);
         min-width: 0;
         min-height: 0;
         overflow: clip;
@@ -20,6 +86,7 @@
     }
 
     .page-pane {
+        --page-pane-separator-offset: var(--header-height);
         --page-pane-reserved-column: auto;
         --page-pane-held-left: 0;
         --page-pane-held-top: 0;
@@ -27,6 +94,8 @@
         --page-pane-held-height: 0;
         --page-pane-held-room: 0;
         --page-pane-held-section-padding: 0;
+        --page-pane-shift: 0;
+        --page-pane-stretch: 1;
     }
 
     :is(.page-pane, .page-pane-outlet) {
@@ -36,7 +105,7 @@
         min-width: 0;
         min-height: 0;
         height: 100%;
-        overflow: hidden;
+        overflow: clip;
     }
 
     .page-workspace > .page-pane[data-pane-held='shown'] {
@@ -52,11 +121,7 @@
         block-size: var(--page-pane-held-height);
     }
 
-    .page-workspace > .page-pane[data-pane-held='shown'] > * {
-        --hidden-display: none;
-    }
-
-    .page-workspace > .page-pane:is([data-pane-held='sized'], [data-pane-held='roomy']) {
+    .page-workspace > .page-pane:is([data-pane-held='sized'], [data-pane-held='roomy'], [data-pane-held='reflowing']) {
         inline-size: max(var(--page-pane-held-width), 100%);
     }
 
@@ -69,52 +134,108 @@
         height: auto;
     }
 
+    .page-pane[data-pane-chrome='true'] {
+        --page-pane-separator-offset: calc(var(--header-height) + var(--control-height-compact));
+    }
+
     .page-pane[hidden] {
         display: none;
     }
 
     .page-pane-chrome {
+        position: absolute;
+        inset-block-start: 0;
+        inset-inline: 0;
+        z-index: var(--z-above-sibling);
         display: flex;
         flex: none;
         align-items: center;
         justify-content: flex-end;
         min-height: var(--control-height-compact);
-        padding-inline: var(--space-3);
+        padding-inline: var(--space-3) var(--space-4);
         margin-block-start: var(--header-height);
-        border-block-end: var(--border-width-1) solid var(--glass-border-strong);
+        border-block-end: var(--border-width-1) solid transparent;
         color: var(--text-secondary);
     }
 
-    .page-workspace > .page-pane[data-pane-held] > .page-pane-chrome {
+    .page-pane-chrome__surface {
+        position: absolute;
+        inset-block: 0 calc(-1 * var(--border-width-1));
+        inset-inline: 0 var(--page-pane-scrollbar-hole);
         overflow: clip;
+        pointer-events: auto;
+        z-index: var(--z-layer-background);
     }
 
-    .page-workspace > .page-pane[data-pane-held='shown'] ~ .page-pane:not([hidden], [data-pane-held='gone'])::after,
-    .page-workspace > .page-pane:not([hidden], [data-pane-held='gone']) ~ .page-pane[data-pane-held='shown']::after,
-    .page-workspace[data-pane-split='true'] > .page-pane:not([hidden], [data-pane-held='gone']) ~ .page-pane:not([hidden], [data-pane-held='gone'])::after {
+    .page-pane-chrome__surface::before {
         content: '';
         position: absolute;
-        inset-block: var(--header-height) 0;
-        inset-inline-start: 0;
-        inline-size: var(--border-width-1);
-        background: var(--glass-border-strong);
-        pointer-events: none;
+        inset: 0;
+        border-block-end: var(--border-width-1) solid var(--page-pane-chrome-edge-color);
+        background: var(--glass-surface-darker);
+        -webkit-backdrop-filter: var(--glass-blur-base);
+        backdrop-filter: var(--glass-blur-base);
     }
 
-    .page-workspace > .page-pane:not([data-pane-chrome='true']) > .page-pane-chrome {
+    .page-workspace > .page-pane[data-pane-held] > .page-pane-chrome {
+        overflow-x: clip;
+    }
+
+    .page-workspace:not(:has(> .page-pane-divider:not([hidden]))) {
+        & > .page-pane[data-pane-held='shown'] ~ .page-pane:not([hidden], [data-pane-held='gone'])::after,
+        & > .page-pane:not([hidden], [data-pane-held='gone']) ~ .page-pane[data-pane-held='shown']::after,
+        &[data-pane-split='true'] > .page-pane:not([hidden], [data-pane-held='gone']) ~ .page-pane:not([hidden], [data-pane-held='gone'])::after {
+            content: '';
+            position: absolute;
+            inset-block: var(--page-pane-separator-offset) 0;
+            inset-inline-start: 0;
+            inline-size: var(--border-width-1);
+            background: var(--glass-border-strong);
+            pointer-events: none;
+        }
+    }
+
+    .page-workspace > .page-pane:not([data-pane-chrome='true'], [data-pane-chrome='leaving']) > .page-pane-chrome {
         display: none;
     }
 
-    .page-workspace > .page-pane[data-pane-chrome='true'] > .page-pane-outlet {
-        container-name: ui-viewport;
-        container-type: size;
-
-        --layout-top-offset: 0;
-        --layout-section-offset: var(--layout-section-padding);
-        --layout-content-height: 100%;
+    .page-workspace > .page-pane[data-pane-chrome='leaving'] > .page-pane-chrome > .page-pane-chrome__surface {
+        pointer-events: none;
     }
 
-    .page-workspace > .page-pane[data-pane-chrome='true'] > .page-pane-outlet > [data-section] {
+    .page-workspace > .page-pane > .page-pane-outlet,
+    .page-workspace > .page-pane > .page-pane-outlet > [data-section],
+    .page-workspace > .page-pane > .page-pane-outlet > [data-section] > .page-header-panel,
+    .page-workspace > .page-pane > .page-pane-outlet > [data-section] > .page-header-panel::before,
+    .page-workspace > .page-pane > .page-pane-outlet > [data-section] > .page-header-panel::after {
+        --page-pane-held-room: inherit;
+    }
+
+    .page-workspace > .page-pane:is([data-pane-chrome='true'], [data-pane-held='reflowing']) > .page-pane-outlet {
+        position: absolute;
+        inset-block: 0;
+        inset-inline: 0;
+        container-name: ui-viewport;
+        container-type: size;
+    }
+
+    .page-workspace > .page-pane[data-pane-held='reflowing'] > .page-pane-outlet {
+        padding-inline-end: var(--page-pane-viewport-room);
+    }
+
+    .page-workspace > .page-pane[data-pane-chrome='true'] > .page-pane-outlet {
+        --layout-top-offset: calc(var(--header-height) + var(--control-height-compact));
+        --layout-section-offset: calc(var(--layout-top-offset) + var(--layout-section-padding));
+        isolation: isolate;
+    }
+
+    .page-workspace > .page-pane:is([data-pane-chrome='true'], [data-pane-held='reflowing']) > .page-pane-outlet > [data-section] {
+        --ui-viewport-width-unit: 1cqw;
+        --ui-viewport-height-unit: 1cqh;
+        --ui-viewport-small-height-unit: 1cqh;
+        --ui-viewport-dynamic-height-unit: 1cqh;
+        --layout-content-height: calc(100 * var(--ui-viewport-height-unit) - var(--layout-top-offset));
+
         min-height: 100%;
     }
 
@@ -123,143 +244,6 @@
         flex: none;
         align-items: center;
         gap: var(--space-1);
-    }
-
-    @container ui-viewport (width < 1200px) {
-        .header-action-zone .header-action-button.header-action--panes:not(.header-action--panes-management) {
-            display: none;
-        }
-    }
-
-    .page-pane-switcher {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-5);
-    }
-
-    .page-pane-switcher__list {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-2);
-    }
-
-    .page-pane-switcher__row {
-        display: flex;
-        align-items: center;
-        gap: var(--space-2);
-        min-width: 0;
-        padding-inline-end: var(--space-2);
-        background: var(--surface-card);
-        border: var(--border-width-1) solid var(--surface-card-border);
-        border-radius: var(--border-radius);
-        box-shadow: var(--surface-card-shadow);
-        transition:
-            background-color var(--transition-fast),
-            border-color var(--transition-fast);
-    }
-
-    .page-pane-switcher__row[data-selected='true'] {
-        background: var(--sidebar-viewing-bg);
-        border-color: color-mix(in srgb, var(--accent-primary) 45%, var(--surface-card-border));
-    }
-
-    .page-pane-switcher__select {
-        display: flex;
-        flex: 1;
-        align-items: center;
-        gap: var(--space-3);
-        min-width: 0;
-        min-height: calc(var(--control-height) + var(--space-4));
-        padding-inline: var(--space-4) var(--space-2);
-        border: none;
-        border-radius: var(--border-radius);
-        background: transparent;
-        color: var(--text-primary);
-        font: inherit;
-        font-size: var(--font-size-sm);
-        font-weight: 500;
-        text-align: start;
-        cursor: pointer;
-    }
-
-    .page-pane-switcher__select > span:last-child {
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .page-pane-switcher__select:focus-visible {
-        outline: var(--border-width-2) solid var(--ui-button-accent-focus-ring);
-        outline-offset: calc(-1 * var(--border-width-2));
-    }
-
-    .page-pane-switcher__select:disabled {
-        cursor: default;
-        opacity: var(--ui-button-disabled-opacity);
-    }
-
-    .page-pane-switcher__row[data-selected='true'] .page-pane-switcher__select {
-        color: var(--accent-primary);
-    }
-
-    .page-pane-switcher__row:not([data-selected='true']):hover {
-        background: var(--ui-button-neutral-bg-hover);
-    }
-
-    .page-pane-switcher__status {
-        flex: none;
-        color: var(--text-secondary);
-        font-size: var(--font-size-caption-plus);
-    }
-
-    .page-pane-switcher__status:empty {
-        display: none;
-    }
-
-    .page-pane-switcher__row[data-selected='true'] .page-pane-switcher__status {
-        color: var(--accent-primary);
-    }
-
-    .page-pane-switcher__row[data-status='error'] .page-pane-switcher__status {
-        color: var(--status-red);
-    }
-
-    .page-pane-switcher__section {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-3);
-    }
-
-    .page-pane-switcher__heading {
-        margin: 0;
-        color: var(--text-secondary);
-        font-size: var(--font-size-body-xs);
-        font-weight: 600;
-    }
-
-    .page-pane-switcher__targets {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(calc(var(--control-height) * 4.5), 1fr));
-        gap: var(--space-2);
-    }
-
-    .page-pane-switcher__target {
-        justify-content: flex-start;
-        min-width: 0;
-    }
-
-    .page-pane-switcher__target > span:last-child {
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .page-pane-switcher__notice {
-        margin: 0;
-        color: var(--text-secondary);
-        font-size: var(--font-size-sm);
     }
 
     .main-content.page-workspace[data-pane-reserve] > .page-pane {

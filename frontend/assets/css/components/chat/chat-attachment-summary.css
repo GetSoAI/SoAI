@@ -5,7 +5,7 @@
     :where(.chat-container, .chat-conversation-input-modal-body) .message-attachment-strip {
         display: flex;
         flex-wrap: wrap;
-        gap: var(--space-2);
+        gap: var(--space-1);
         margin-top: var(--space-2);
         max-width: 100%;
     }
@@ -34,7 +34,8 @@
         max-width: none;
     }
 
-    :where(.chat-container, .chat-conversation-input-modal-body) .chat-attachment-summary-card .file-status > span:not(.chat-attachment-badge) {
+    :where(.chat-container, .chat-conversation-input-modal-body) .chat-attachment-summary-card .file-status > span:not(.chat-attachment-badge),
+    .chat-attachment-overflow-item .file-status > span:not(.chat-attachment-badge) {
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -66,7 +67,7 @@
         opacity: 1;
     }
 
-    :where(.chat-container) .chat-message.user .chat-attachment-summary-card {
+    :where(.chat-container) .chat-message.user .message-attachment-strip {
         margin-bottom: var(--space-2);
     }
 
@@ -99,7 +100,7 @@
     .chat-attachment-overflow-toolbar {
         display: grid;
         grid-template-columns: auto minmax(120px, 0.7fr) minmax(180px, 1fr);
-        gap: var(--space-2);
+        gap: var(--control-action-gap);
         align-items: center;
         flex-shrink: 0;
     }
@@ -111,7 +112,7 @@
         min-width: 0;
         height: var(--control-height);
         padding: var(--control-padding-block) var(--control-padding-inline);
-        font-size: var(--font-size-body-md);
+        font-size: var(--control-font-size);
         line-height: 1.2;
         border: var(--border-width-1) solid var(--border-color);
         border-radius: var(--border-radius);
@@ -123,10 +124,6 @@
             background-color var(--transition-fast),
             border-color var(--transition-fast),
             color var(--transition-fast);
-    }
-
-    .chat-attachment-overflow-search::placeholder {
-        color: var(--text-tertiary);
     }
 
     .chat-attachment-overflow-search:focus,
@@ -149,7 +146,6 @@
         flex-wrap: wrap;
         gap: var(--space-2);
         align-items: center;
-        color: var(--status-red);
         flex-shrink: 0;
     }
 
@@ -233,12 +229,5 @@
     .chat-attachment-overflow-item .file-status .chat-attachment-badge {
         flex: 0 0 auto;
         margin: 0;
-    }
-
-    .chat-attachment-overflow-item .file-status > span:not(.chat-attachment-badge) {
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
     }
 }

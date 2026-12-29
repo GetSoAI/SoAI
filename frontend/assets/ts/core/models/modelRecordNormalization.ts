@@ -1,10 +1,11 @@
 /* SoAI - Shared models model record normalization [frontend/assets/ts/core/models/modelRecordNormalization.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { toTrimmedLower, toTrimmedString, toTrimmedStringOrNull, toTrimmedUpper } from '@core/normalize.ts';
+import { toTrimmedLower, toTrimmedString, toTrimmedUpper } from '@core/normalize.ts';
 import { isNumber, isString } from '@core/typeGuards.ts';
 import type { ModelData, ModelRecord } from '@core/types/modelTypes.ts';
 import { isJsonArray, isJsonObject, type JsonValue } from '@core/types/jsonValues.ts';
+import { resolveModelAlias } from '@core/models/modelIdentity.ts';
 import { decodeModelRecord } from '@core/models/modelRecordBoundary.ts';
 
 interface ProviderDetails {
@@ -27,8 +28,6 @@ interface ResolveIdParameters {
     baseId: string | undefined;
     type: string | undefined;
 }
-
-const toNullableString = toTrimmedStringOrNull;
 
 const normalizeProviderDetails = (provider: JsonValue | undefined, fallbackName = ''): ProviderDetails => {
     if (isJsonObject(provider)) {
@@ -120,14 +119,16 @@ const normalizeGroupedModelCollection = (payload: JsonValue, locale: string): Mo
             const sourceModelId = toTrimmedString(decodedCandidate.sourceModelId);
             const modelId = toTrimmedString(decodedCandidate.modelId);
             const displayName = toTrimmedString(decodedCandidate.displayName);
-            const name = resolveModelVisibleName({
-                displayName,
-                sourceModelId,
-                modelId,
-                name: toTrimmedString(decodedCandidate.name),
-                id: toTrimmedString(decodedCandidate.id) || id,
-                universalId: universalId
-            });
+            const name =
+                resolveModelAlias(decodedCandidate) ||
+                resolveModelVisibleName({
+                    displayName,
+                    sourceModelId,
+                    modelId,
+                    name: toTrimmedString(decodedCandidate.name),
+                    id: toTrimmedString(decodedCandidate.id) || id,
+                    universalId: universalId
+                });
             const providerRaw = decodedCandidate.provider;
             const providerName = isJsonObject(providerRaw) && isString(providerRaw['name']) ? providerRaw['name'] : providerRaw;
             const provider = toTrimmedString(providerName) || toTrimmedString(decodedCandidate.plugin) || groupName;
@@ -177,14 +178,16 @@ const normalizeModelPayloadEntry = (entry: JsonValue): ModelData | null => {
     const displayName = toTrimmedString(decodedEntry.displayName);
     const sourceModelId = toTrimmedString(decodedEntry.sourceModelId);
     const entryModelId = toTrimmedString(decodedEntry.modelId);
-    const resolvedName = resolveModelVisibleName({
-        displayName: displayName,
-        sourceModelId: sourceModelId,
-        modelId: entryModelId,
-        name: toTrimmedString(decodedEntry.name),
-        id: modelId,
-        universalId: universalId
-    });
+    const resolvedName =
+        resolveModelAlias(decodedEntry) ||
+        resolveModelVisibleName({
+            displayName: displayName,
+            sourceModelId: sourceModelId,
+            modelId: entryModelId,
+            name: toTrimmedString(decodedEntry.name),
+            id: modelId,
+            universalId: universalId
+        });
     const plugin = toTrimmedString(decodedEntry.plugin);
     const providerDetails = normalizeProviderDetails(decodedEntry.provider, plugin || (isVirtualModel ? 'virtual' : ''));
     const provider = providerDetails.name || plugin || (isVirtualModel ? 'virtual' : '');
@@ -223,6 +226,7 @@ const normalizeModelPayloadEntry = (entry: JsonValue): ModelData | null => {
 const resolveModelDisplayName = (modelIndex: Map<string, ModelData>, modelId: string | null | undefined): string => {
     if (!modelId) return '';
     const model = modelIndex.get(modelId);
+    if (model && resolveModelAlias(model)) return resolveModelAlias(model);
     if (model && isString(model.displayName) && model.displayName.trim() && model.displayName.trim() !== toTrimmedString(model.universalId)) return model.displayName.trim();
     if (model && isString(model.sourceModelId) && model.sourceModelId.trim()) return model.sourceModelId.trim();
     if (model && isString(model.modelId) && model.modelId.trim()) return model.modelId.trim();
@@ -231,4 +235,4 @@ const resolveModelDisplayName = (modelIndex: Map<string, ModelData>, modelId: st
     return modelId;
 };
 
-export { normalizeFormattedModelListPayload, normalizeGroupedModelCollection, normalizeModelPayloadEntry, normalizeModelRecord, normalizeStatusValue, resolveModelDisplayName, toNullableString };
+export { normalizeFormattedModelListPayload, normalizeGroupedModelCollection, normalizeModelPayloadEntry, normalizeModelRecord, normalizeStatusValue, resolveModelDisplayName };

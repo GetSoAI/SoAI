@@ -14,6 +14,9 @@ from mcp.tools.utility_tool_definitions.browser_session_params import (
     build_browser_action_input_schema,
     build_browser_session_param_properties,
 )
+from mcp.tools.utility_tool_definitions.browser_snapshot_schema_primitives import (
+    build_dialogs_output_properties,
+)
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -28,8 +31,8 @@ def build_browser_dialog_tool_definitions() -> dict[str, JSONDict]:
         "browser_dialog": {
             "title": "Browser Dialog",
             "description": (
-                "List or handle JavaScript dialogs such as alert, confirm, and prompt for the "
-                "current browser session."
+                "List, accept, dismiss, or answer a JavaScript dialog. If several are pending, "
+                "list them and pass the chosen dialog_id."
             ),
             "icons": icons,
             "input_schema": build_browser_action_input_schema(
@@ -43,18 +46,7 @@ def build_browser_dialog_tool_definitions() -> dict[str, JSONDict]:
             "output_schema": {
                 "type": "object",
                 "properties": {
-                    "dialogs": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "dialog_id": {"type": "string"},
-                                "type": {"type": "string"},
-                                "message": {"type": "string"},
-                                "default_value": {"type": ["string", "null"]},
-                            },
-                        },
-                    },
+                    **build_dialogs_output_properties(),
                     "handled": {"type": "boolean"},
                     "action": {"type": "string"},
                     "dialog_id": {"type": "string"},

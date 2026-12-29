@@ -69,6 +69,17 @@ class OrchestratorLifecycleTaskTrackingProtocol(Protocol):
         persistent_runtime: bool,
     ) -> bool: ...
 
+    async def register_compatible_task_start_under_lifecycle_lock(
+        self,
+        plugin_name: str,
+        tracking_id: str,
+        request_universal_id: str,
+        request_startup_params: JSONDict,
+        *,
+        provider_backed: bool,
+        persistent_runtime: bool,
+    ) -> bool: ...
+
     async def register_task_finish(
         self,
         plugin_name: str,
@@ -97,6 +108,7 @@ class OrchestratorLifecycleTaskTrackingProtocol(Protocol):
         idle_plugins_snapshot: list[str] | None = None,
         plugin_states_snapshot: dict[str, PluginStateProtocol] | None = None,
         queue_empty_snapshot: dict[str, bool] | None = None,
+        pending_universal_ids_snapshot: dict[str, set[str]] | None = None,
     ) -> str | None: ...
     async def finalize_idle_state(
         self,
@@ -137,7 +149,13 @@ class OrchestratorLifecycleStartupProtocol(Protocol):
         event: ModelParametersRequireReloadEvent,
     ) -> list[SchedulerWorkItem]: ...
     async def load_virtual_models(self) -> None: ...
-    async def get_virtual_model_map(self) -> dict[str, VirtualModelConfig]: ...
+    async def get_virtual_model_map(
+        self, *, name: str | None = None
+    ) -> dict[str, VirtualModelConfig]: ...
+    async def get_virtual_model_revision(self) -> int: ...
+    async def is_current_virtual_model_member(
+        self, virtual_model_name: str, universal_id: str
+    ) -> bool: ...
 
 
 class OrchestratorLifecycleRoutingConfigProtocol(Protocol):

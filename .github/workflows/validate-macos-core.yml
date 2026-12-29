@@ -59,6 +59,35 @@ jobs:
             --no-cache-dir \
             --requirement requirements.txt
           bash -n install_soai_macos.command
+          bash -n uninstall_soai_macos.command
+          test -x uninstall_soai_macos.command
+          for mode in keep remove; do
+            target="$(cd "$validation_root" && pwd -P)/SoAI $mode"
+            mkdir -p "$target/soai_main_venv/bin" "$target/data" "$target/plugins"
+            ln -s "$source_root/soai_test_venv/bin/python" "$target/soai_main_venv/bin/python"
+            cp uninstall_soai_macos.command soai.sh VERSION "$target/"
+            touch "$target/data/example" "$target/plugins/example"
+            soai_test_venv/bin/python - "$target" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          target = Path(sys.argv[1])
+          manifest = {"schema_version": 1, "product": "SoAI", "edition": "soai-core", "target": str(target)}
+          (target / ".soai_install_manifest.json").write_text(json.dumps(manifest))
+          PY
+            "$target/uninstall_soai_macos.command" --dry-run
+            test -f "$target/data/example"
+            if [ "$mode" = keep ]; then
+              "$target/uninstall_soai_macos.command" --yes --keep-data
+              test -f "$target/data/example"
+              test -f "$target/plugins/example"
+              test ! -e "$target/soai.sh"
+            else
+              "$target/uninstall_soai_macos.command" --yes
+              test ! -e "$target"
+            fi
+          done
           bash -n install_soai_from_release.command
           bash -n soai.sh
           test -f soai.command

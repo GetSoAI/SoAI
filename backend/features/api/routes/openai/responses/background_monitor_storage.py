@@ -38,6 +38,7 @@ async def append_response_event(
             created_at=state.created_at,
             is_background=True,
             stream_enabled=state.stream_enabled,
+            previous_response_id=state.previous_response_id,
         ),
         payload=payload,
         sequence_number=0,

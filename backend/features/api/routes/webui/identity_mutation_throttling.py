@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from fastapi import Request
 
-from core.wallpaper.protocols import AuthGuardProtocol
+from core.auth.protocols import AuthGuardProtocol
 from features.api.routes.webui.login_throttling import raise_login_rate_limit
 from features.api.runtime.client_host import resolve_client_host
 from features.api.runtime.context import ApiContext

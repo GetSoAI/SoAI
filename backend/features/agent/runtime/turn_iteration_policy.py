@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 from core.agent.status_values import AGENT_TURN_STATUS_ERROR
+from core.openai.tool_calls import is_incomplete_tool_call_finish_reason
 from core.preview_contract.preview_contract import (
     PREVIEW_CONTRACT_VIOLATION_CODE,
     PREVIEW_CONTRACT_VIOLATION_PUBLIC_MESSAGE,
+    PreviewContractOutputValidationResult,
 )
 from core.types.json import JSONDict
 from features.agent.runtime.invalid_tool_call_json_policy import (
@@ -41,9 +43,6 @@ from features.agent.runtime.turn_iteration_policy_types import (
     TurnIterationPolicyConfig,
     TurnIterationPolicyState,
     is_next_iteration_blocked,
-)
-from features.api.runtime.preview_contract_output_validation import (
-    PreviewContractOutputValidationResult,
 )
 from features.api.runtime.preview_contract_retry import (
     build_preview_contract_retry_message,
@@ -81,7 +80,7 @@ def decide_post_inference_action(
             next_output_publication_mode=next_mode(AgentOutputPublicationMode.STREAM_LIVE),
         )
 
-    if tool_calls:
+    if tool_calls and not is_incomplete_tool_call_finish_reason(finish_reason):
         return TurnIterationDecision(
             action=TurnIterationAction.PROCEED_TOOLS,
             next_state=copy_turn_iteration_policy_state(
@@ -215,6 +214,7 @@ def decide_post_inference_action(
                 empty_output_retries=state.empty_output_retries + 1,
             ),
             retry_message=build_required_visible_output_message(),
+            suppress_tools_for_next_iteration=True,
             reached_max_iterations=False,
             terminal_status=None,
             terminal_error_message=None,

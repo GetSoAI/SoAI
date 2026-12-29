@@ -74,4 +74,4 @@ class PageContext {
 
 export { PageContext };
 
-export type { PageContextOptions, ClipboardApi, SanitizerApi, SanitizerInput, NotificationApi, TelemetryService };
+export type { ClipboardApi, SanitizerApi, SanitizerInput, NotificationApi, TelemetryService };

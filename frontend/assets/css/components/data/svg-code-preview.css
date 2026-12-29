@@ -1,0 +1,117 @@
+/* SoAI - Shared SVG code preview [frontend/assets/css/components/data/svg-code-preview.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    pre:is([data-svg-code='true'], [data-html-code='true']) {
+        position: relative;
+    }
+
+    :is(.svg-code-preview-image, .html-code-preview-frame) {
+        display: block;
+        max-inline-size: 100%;
+        margin-inline: auto;
+        white-space: normal;
+    }
+
+    pre[data-preview-language-label] {
+        padding: 0;
+    }
+
+    .code-preview-language-badge {
+        --status-badge-color: var(--surface-code-label);
+        display: inline-flex;
+        border-radius: var(--border-radius-pill);
+        overflow: hidden;
+        white-space: nowrap;
+        transition: background-color var(--presence-morph-duration) var(--ease-in-out);
+    }
+
+    .code-preview-language-badge > span::before {
+        content: attr(data-code-preview-language);
+    }
+
+    pre[data-preview-language-label] > .code-preview-language-badge {
+        padding-inline: var(--space-2);
+        background-color: var(--surface-code);
+    }
+
+    .svg-code-preview-image {
+        max-block-size: min(var(--media-inline-max-dimension), var(--modal-surface-max-height));
+        min-block-size: calc(var(--icon-button-size-small) + 2 * var(--space-2));
+        object-fit: contain;
+    }
+
+    .html-code-preview-frame {
+        inline-size: 100%;
+        block-size: min(var(--media-inline-max-dimension), var(--modal-surface-max-height));
+        border: none;
+        background: var(--bg-secondary-base);
+    }
+
+    .svg-code-preview-toggle.ui-icon-button.ui-icon-button-small {
+        flex-shrink: 0;
+        border-radius: var(--border-radius-small-button);
+    }
+
+    :where(pre) > .svg-code-preview-toggle {
+        position: absolute;
+        inset-block-end: var(--space-2);
+        inset-inline-end: var(--space-2);
+        z-index: var(--z-raised);
+    }
+
+    :where(.message-code-block) > pre > .svg-code-preview-toggle {
+        inset-inline-end: calc(var(--space-2) + var(--icon-button-size-small) + var(--space-2));
+    }
+
+    :where(.message-code-block:dir(rtl)) > pre > .svg-code-preview-toggle {
+        direction: rtl;
+    }
+
+    .svg-code-preview-image[hidden],
+    .html-code-preview-frame[hidden],
+    pre:is([data-svg-code='true'], [data-html-code='true']) > code[hidden] {
+        display: none;
+    }
+
+    @media screen {
+        :is(:where(.chat-container .chat-messages-area) .message-code-block, :where(.content-preview-modal) .prompt-view-text) > pre[data-code-preview-ready] {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            padding: 0;
+        }
+
+        :is(:where(.chat-container .chat-messages-area) .message-code-block, :where(.content-preview-modal) .prompt-view-text) > pre[data-code-preview-ready] > :is(code, .svg-code-preview-image, .html-code-preview-frame) {
+            grid-area: 1 / 1;
+            align-self: stretch;
+        }
+
+        :is(:where(.chat-container .chat-messages-area) .message-code-block, :where(.content-preview-modal) .prompt-view-text) > pre[data-code-preview-ready] > :is(code, .svg-code-preview-image, .html-code-preview-frame)[hidden] {
+            display: block;
+            visibility: hidden;
+        }
+
+        .content-preview-modal:not(.is-editing):has(.prompt-view-text > pre[data-code-preview-ready]) :is(.prompt-modal-content, .prompt-modal-content-editor, .prompt-view-text) {
+            flex: 1 1 0;
+            min-block-size: 0;
+        }
+
+        .content-preview-modal .prompt-view-text:has(> pre[data-code-preview-ready]) {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .content-preview-modal .prompt-view-text > pre[data-code-preview-ready] {
+            flex: 1 1 0;
+            grid-template-rows: minmax(0, 1fr);
+            min-block-size: 0;
+        }
+
+        .content-preview-modal .prompt-view-text > pre[data-code-preview-ready] > :is(.svg-code-preview-image, .html-code-preview-frame) {
+            inline-size: 100%;
+            block-size: 100%;
+            min-block-size: 0;
+            max-block-size: none;
+        }
+    }
+}

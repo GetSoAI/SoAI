@@ -3,7 +3,6 @@
 
 import { UI_IDS } from '@features/settings/public.ts';
 import { commitSolidBackground } from '@pages/settings/controllers/thememanager/backgroundSelection.ts';
-import { updateWallpaperUI } from '@pages/settings/controllers/thememanager/effects.ts';
 import { ThemeColorPreferenceController, type ThemeColorControl } from '@pages/settings/controllers/thememanager/ThemeColorPreferenceController.ts';
 import { SOLID_BACKGROUND_PICKER_FALLBACK } from '@pages/settings/controllers/thememanager/themeColorControlsWidget.ts';
 import type { AddThemeManagerCleanup, ThemeManagerHost } from '@pages/settings/controllers/thememanager/contracts.ts';
@@ -12,6 +11,7 @@ import { requireUiPrefsSolidBackground } from '@pages/settings/controllers/uipre
 interface ThemeSolidBackgroundControllerDependencies {
     host: ThemeManagerHost;
     addCleanup: AddThemeManagerCleanup;
+    syncThemeProjections: () => void;
 }
 
 const requireSolidBackgroundControl = (host: ThemeManagerHost): { colorController: ThemeColorPreferenceController; solidControl: ThemeColorControl } => {
@@ -31,10 +31,12 @@ const syncSolidBackgroundControl = (host: ThemeManagerHost): void => {
 class ThemeSolidBackgroundController {
     readonly #host: ThemeManagerHost;
     readonly #addCleanup: AddThemeManagerCleanup;
+    readonly #syncThemeProjections: () => void;
 
-    constructor({ host, addCleanup }: ThemeSolidBackgroundControllerDependencies) {
+    constructor({ host, addCleanup, syncThemeProjections }: ThemeSolidBackgroundControllerDependencies) {
         this.#host = host;
         this.#addCleanup = addCleanup;
+        this.#syncThemeProjections = syncThemeProjections;
     }
 
     setupEventListeners(): void {
@@ -60,10 +62,7 @@ class ThemeSolidBackgroundController {
 
     #commit(color: string | null): void {
         commitSolidBackground(this.#host, color);
-        syncSolidBackgroundControl(this.#host);
-        if (this.#host.canManageWallpaper()) {
-            updateWallpaperUI(this.#host);
-        }
+        this.#syncThemeProjections();
     }
 }
 

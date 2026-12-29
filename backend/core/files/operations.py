@@ -29,7 +29,7 @@ _FILENAME_ASCII_STRIP_PATTERN = "[^A-Za-z0-9_.-]"
 OPERATION_ASYNC_REMOVE_IF_EXISTS = "core.files.operations.async_remove_if_exists"
 
 
-def secure_filename(filename: str) -> str:
+def secure_filename(filename: str, *, empty_name: str | None = None) -> str:
     if not filename:
         return ""
     filename = os.path.basename(filename.replace("\\", "/"))
@@ -37,7 +37,7 @@ def secure_filename(filename: str) -> str:
     if filename.split(".", maxsplit=1)[0].upper() in WINDOWS_RESERVED_DEVICE_NAMES:
         filename = f"_{filename}"
     if not filename:
-        filename = f"file_{uuid.uuid4().hex[:12]}"
+        filename = f"file_{uuid.uuid4().hex[:12]}" if empty_name is None else empty_name
     return filename[:240] if len(filename) > 240 else filename
 
 

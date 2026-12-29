@@ -94,13 +94,4 @@ const analyzeAdvancedPresentation = (config: JsonObject, excludeSections: Readon
     sections: buildActualSections(config, excludeSections)
 });
 
-const resolveSectionByKey = (structure: AnalyzeStructure, sectionKey: string): SectionItem | null => {
-    for (const section of structure.sections) {
-        if (section.key === sectionKey) {
-            return section;
-        }
-    }
-    return null;
-};
-
-export { analyzeAdvancedPresentation, resolveSectionByKey };
+export { analyzeAdvancedPresentation };

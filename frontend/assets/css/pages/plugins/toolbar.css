@@ -77,16 +77,13 @@
     }
 
     :where([data-section='plugins'], [data-page-scope='plugins']).plugin-info-modal .plugin-info-section {
+        overflow-wrap: anywhere;
         padding: var(--modal-section-padding);
-        border-bottom: var(--border-width-1) solid var(--glass-border-strong);
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']).plugin-info-modal .plugin-info-section:last-child {
-        border-bottom: none;
     }
 
     :where([data-section='plugins'], [data-page-scope='plugins']).plugin-info-modal .plugin-info-header {
         display: flex;
+        flex-wrap: wrap;
         align-items: baseline;
         gap: var(--space-3);
         margin-bottom: var(--space-3);
@@ -118,7 +115,7 @@
 
     :where([data-section='plugins'], [data-page-scope='plugins']).plugin-info-modal .plugin-info-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
         gap: var(--space-3);
     }
 
@@ -129,8 +126,19 @@
         border: none;
     }
 
-    :where([data-section='plugins'], [data-page-scope='plugins']).plugin-info-modal .plugin-info-section > .plugin-info-row {
-        padding: var(--space-2) 0;
+    :where([data-section='plugins'], [data-page-scope='plugins']).plugin-info-modal .plugin-info-technical {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-3);
+    }
+
+    :where([data-section='plugins'], [data-page-scope='plugins']).plugin-info-modal .plugin-info-technical > .plugin-info-row {
+        flex: 1 1 240px;
+        min-width: 0;
+    }
+
+    :where([data-section='plugins'], [data-page-scope='plugins']).plugin-info-modal .plugin-info-technical > .plugin-info-row-wide {
+        flex: 2 1 480px;
     }
 
     :where([data-section='plugins'], [data-page-scope='plugins']).plugin-info-modal .plugin-info-value {
@@ -145,43 +153,9 @@
         color: var(--text-secondary);
     }
 
-    :where([data-section='plugins'], [data-page-scope='plugins']).plugin-info-modal .plugin-info-links {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-2);
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']).plugin-info-modal .plugin-info-link {
-        display: inline-flex;
-        align-items: center;
-        gap: var(--space-15);
-        padding: var(--space-2) var(--space-3);
-        border-radius: var(--border-radius);
-        color: var(--accent-blue);
-        text-decoration: none;
-        font-size: var(--font-size-sm);
-        width: fit-content;
-        border: var(--border-width-1) solid transparent;
-        transition:
-            background var(--transition-fast),
-            border var(--transition-fast),
-            color var(--transition-fast);
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']).plugin-info-modal .plugin-info-link:hover {
-        background: color-mix(in srgb, var(--accent-blue) 10%, var(--glass-surface-strong));
-        border-color: color-mix(in srgb, var(--accent-blue) 30%, var(--glass-border-strong));
-        color: var(--accent-blue-hover);
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']).plugin-info-modal .plugin-info-link-icon {
-        font-size: var(--font-size-base);
-        opacity: 0.7;
-    }
-
     :where([data-section='plugins'], [data-page-scope='plugins']).plugin-info-modal .plugin-info-badges {
         display: flex;
-        flex-direction: column;
+        flex-wrap: wrap;
         gap: var(--space-3);
     }
 

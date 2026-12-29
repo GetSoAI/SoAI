@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import ipaddress
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
@@ -14,6 +15,8 @@ from core.network.ip import is_disallowed_ip, is_local_network_ip
 from core.network.urls import parse_http_url_host_port
 
 if TYPE_CHECKING:
+    from ipaddress import IPv4Address, IPv6Address
+
     from core.network.dns_cache import DnsResolutionCache
 
 __all__ = (
@@ -22,7 +25,14 @@ __all__ = (
     "enforce_url_local_only_policy_ws",
     "enforce_url_network_policy",
     "enforce_url_network_policy_ws",
+    "resolve_url_local_only_policy_addresses",
+    "resolve_url_network_policy_addresses",
+    "select_primary_address",
 )
+
+
+def select_primary_address(addresses: tuple[str, ...]) -> str | None:
+    return addresses[0] if addresses else None
 
 
 async def enforce_url_network_policy(
@@ -33,8 +43,27 @@ async def enforce_url_network_policy(
     source: str = "network request",
     dns_cache: DnsResolutionCache | None = None,
 ) -> str | None:
+    return select_primary_address(
+        await resolve_url_network_policy_addresses(
+            url,
+            block_private_networks=block_private_networks,
+            dns_timeout_sec=dns_timeout_sec,
+            source=source,
+            dns_cache=dns_cache,
+        )
+    )
+
+
+async def resolve_url_network_policy_addresses(
+    url: str,
+    *,
+    block_private_networks: bool = True,
+    dns_timeout_sec: float = 3.0,
+    source: str = "network request",
+    dns_cache: DnsResolutionCache | None = None,
+) -> tuple[str, ...]:
     if not block_private_networks:
-        return None
+        return ()
     normalized_host, port = parse_http_url_host_port(url, infer_https=True)
     if normalized_host in {"localhost", "localhost."}:
         raise NetworkPolicyDeniedError(f"Disallowed hostname for {source}: {normalized_host}")
@@ -45,33 +74,15 @@ async def enforce_url_network_policy(
     if ip_literal is not None:
         if is_disallowed_ip(ip_literal):
             raise NetworkPolicyDeniedError(f"Disallowed IP address for {source}: {normalized_host}")
-        return None
-    resolved_ips = await _resolve_policy_host_ips(
+        return ()
+    return await _resolve_allowed_addresses(
         normalized_host,
         port,
-        timeout_sec=dns_timeout_sec,
+        is_allowed=_is_public_network_address,
+        dns_timeout_sec=dns_timeout_sec,
+        source=source,
         dns_cache=dns_cache,
     )
-    if not resolved_ips:
-        raise NetworkPolicyResolutionError(
-            f"DNS resolution produced no results for host: {normalized_host}"
-        )
-    first_valid_ip: str | None = None
-    for resolved_ip_text in resolved_ips:
-        try:
-            resolved_ip = ipaddress.ip_address(resolved_ip_text)
-        except ValueError:
-            continue
-        if is_disallowed_ip(resolved_ip):
-            hint = ""
-            if resolved_ip.is_unspecified:
-                hint = " (DNS sinkhole/misconfiguration likely; check your resolver configuration)"
-            raise NetworkPolicyDeniedError(
-                f"Disallowed resolved IP address for {source}: {normalized_host} -> {resolved_ip_text}{hint}",
-            )
-        if first_valid_ip is None:
-            first_valid_ip = resolved_ip_text
-    return first_valid_ip
 
 
 async def enforce_url_local_only_policy(
@@ -81,9 +92,26 @@ async def enforce_url_local_only_policy(
     source: str = "network request",
     dns_cache: DnsResolutionCache | None = None,
 ) -> str | None:
+    return select_primary_address(
+        await resolve_url_local_only_policy_addresses(
+            url,
+            dns_timeout_sec=dns_timeout_sec,
+            source=source,
+            dns_cache=dns_cache,
+        )
+    )
+
+
+async def resolve_url_local_only_policy_addresses(
+    url: str,
+    *,
+    dns_timeout_sec: float = 3.0,
+    source: str = "network request",
+    dns_cache: DnsResolutionCache | None = None,
+) -> tuple[str, ...]:
     normalized_host, port = parse_http_url_host_port(url, infer_https=True)
     if normalized_host in {"localhost", "localhost."}:
-        return "127.0.0.1"
+        return ("127.0.0.1",)
     try:
         ip_literal = ipaddress.ip_address(normalized_host)
     except ValueError:
@@ -91,7 +119,30 @@ async def enforce_url_local_only_policy(
     if ip_literal is not None:
         if not is_local_network_ip(ip_literal):
             raise NetworkPolicyDeniedError(f"Disallowed IP address for {source}: {normalized_host}")
-        return normalized_host
+        return (normalized_host,)
+    return await _resolve_allowed_addresses(
+        normalized_host,
+        port,
+        is_allowed=is_local_network_ip,
+        dns_timeout_sec=dns_timeout_sec,
+        source=source,
+        dns_cache=dns_cache,
+    )
+
+
+def _is_public_network_address(address: IPv4Address | IPv6Address) -> bool:
+    return not is_disallowed_ip(address)
+
+
+async def _resolve_allowed_addresses(
+    normalized_host: str,
+    port: int,
+    *,
+    is_allowed: Callable[[IPv4Address | IPv6Address], bool],
+    dns_timeout_sec: float,
+    source: str,
+    dns_cache: DnsResolutionCache | None,
+) -> tuple[str, ...]:
     resolved_ips = await _resolve_policy_host_ips(
         normalized_host,
         port,
@@ -102,26 +153,25 @@ async def enforce_url_local_only_policy(
         raise NetworkPolicyResolutionError(
             f"DNS resolution produced no results for host: {normalized_host}"
         )
-    first_valid_ip: str | None = None
+    allowed: dict[str, None] = {}
     for resolved_ip_text in resolved_ips:
         try:
             resolved_ip = ipaddress.ip_address(resolved_ip_text)
         except ValueError:
             continue
-        if not is_local_network_ip(resolved_ip):
+        if not is_allowed(resolved_ip):
             hint = ""
             if resolved_ip.is_unspecified:
                 hint = " (DNS sinkhole/misconfiguration likely; check your resolver configuration)"
             raise NetworkPolicyDeniedError(
                 f"Disallowed resolved IP address for {source}: {normalized_host} -> {resolved_ip_text}{hint}",
             )
-        if first_valid_ip is None:
-            first_valid_ip = resolved_ip_text
-    if first_valid_ip is None:
+        allowed[str(resolved_ip)] = None
+    if not allowed:
         raise NetworkPolicyResolutionError(
             f"DNS resolution produced no IP addresses for host: {normalized_host}",
         )
-    return first_valid_ip
+    return tuple(allowed)
 
 
 async def _resolve_policy_host_ips(

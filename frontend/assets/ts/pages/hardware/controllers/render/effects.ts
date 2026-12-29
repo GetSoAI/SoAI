@@ -91,10 +91,12 @@ const updateMainChart = (context: HardwareChartContext, { resetView = false, mor
     const candlestick = context.isCandlestickActive();
     const intervalMs = resolveHardwareHistoryIntervalMs(context.state, candlestick);
     if (candlestick) applyHardwareCandlestickIntervalMetadata(context.state, intervalMs);
+    const metadata = candlestick ? context.state.candlestickMetadata : context.state.historyMetadata;
     chart.settings.update({
         scaleBounds: context.getMetricScaleBounds(),
         chartColorContext: context.buildChartColorContext(),
-        expectedSampleIntervalMs: intervalMs
+        expectedSampleIntervalMs: intervalMs,
+        offlineGapsMs: metadata?.offlineGapsMs ?? []
     });
     chart.settings.setChartType(context.state.chartType);
     chart.data.replace(buildHardwareDisplaySeries(context, candlestick ? context.state.candlestickData : context.state.historyData, candlestick), { preserveView: !shouldResetView, assumeSorted: true, morph });

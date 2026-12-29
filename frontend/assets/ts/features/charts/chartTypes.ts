@@ -187,7 +187,7 @@ export interface ChartHistoryPort {
     retry(): void;
 }
 
-export type ChartOptionValue = ComponentOptionValue | ColorPalette | ChartThemeManagedPaletteInput | TimestampFormatConfig | ChartTimestampFormatOptionInput | ChartColorContext | ChartStatusThresholds | ChartScaleBounds | ChartPaddingOptions | ChartTimestampFormatter | ChartValueFormatter | ChartHistoryPort | CallableFunction | ((startTs: number, endTs: number) => void) | Float64Array | number[] | null | undefined;
+export type ChartOptionValue = ComponentOptionValue | ColorPalette | ChartThemeManagedPaletteInput | TimestampFormatConfig | ChartTimestampFormatOptionInput | ChartColorContext | ChartStatusThresholds | ChartScaleBounds | ChartPaddingOptions | ChartTimestampFormatter | ChartValueFormatter | ChartHistoryPort | CallableFunction | ((startTs: number, endTs: number) => void) | Float64Array | number[] | number[][] | null | undefined;
 export type ChartOptionsRecord = Record<string, ChartOptionValue>;
 
 export interface ChartOptions {
@@ -209,6 +209,7 @@ export interface ChartOptions {
     statusThresholds: ChartStatusThresholds | null;
     verticalPaddingRatio: number;
     expectedSampleIntervalMs: number;
+    offlineGapsMs?: number[][] | undefined;
     maxDataPoints: number;
     minHeight: number;
     bottomAxisPadding: number;

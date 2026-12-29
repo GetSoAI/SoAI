@@ -21,6 +21,7 @@ from core.hardware.soaibench_limits import (
 from core.logging.trace import get_logger
 from core.validation.integers import is_positive_strict_int
 from core.validation.numbers import coerce_int_clamped_with_default
+from core.validation.record_fields import require_bool
 from core.validation.runtime import is_success_payload
 from features.api.schemas.hardware import (
     GPUSettingsRequest,
@@ -81,6 +82,11 @@ async def snapshot_hardware_snapshot(
         components = None
     return await connection.api_context.dependencies.hw_manager.get_system_info(
         components=components or None,
+        include_gpu_capabilities=require_bool(
+            data.get("include_gpu_capabilities", True),
+            label="include_gpu_capabilities",
+            build_error=ValidationError,
+        ),
     )
 
 

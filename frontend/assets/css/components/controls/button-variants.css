@@ -41,9 +41,13 @@
         box-shadow: none;
     }
 
-    :is(.ui-button, .ui-icon-button, .dropdown-select):is(.ui-variant-accent, .ui-variant-danger, .ui-variant-warning, .ui-variant-success, .ui-variant-primary, .ui-variant-violet) {
+    :is(.ui-button, .ui-icon-button, .dropdown-select, .ui-segmented-control, .tabs-tab):is(.ui-variant-accent, .ui-variant-danger, .ui-variant-warning, .ui-variant-success, .ui-variant-primary, .ui-variant-violet),
+    .tabs-tab:is(.tabs-tab--tone-green, .tabs-tab--tone-orange, .tabs-tab--tone-red, .tabs-tab--tone-blue) {
+        --surface-lighting-color: var(--variant-color);
+        --surface-lighting-tint-strength: 65%;
         --ui-button-border: var(--variant-color);
-        --ui-button-border-hover: var(--variant-color-hover);
+        --ui-button-border-hover: var(--variant-color);
+        --control-button-border-hover-strength: var(--control-button-border-tinted-hover-strength);
         --ui-button-color: var(--variant-color);
         --ui-button-color-hover: var(--variant-color-hover);
         --ui-button-bg: color-mix(in srgb, var(--variant-color) var(--interactive-tint-opacity-idle), var(--ui-button-inherited-underlay));
@@ -56,22 +60,26 @@
         --variant-color-hover: var(--ui-button-accent-color-hover);
         --variant-focus-ring: var(--ui-button-accent-focus-ring);
     }
-    .ui-variant-danger {
+    .ui-variant-danger,
+    .tabs-tab--tone-red {
         --variant-color: var(--ui-button-danger-color);
         --variant-color-hover: var(--ui-button-danger-color-hover);
         --variant-focus-ring: var(--ui-button-danger-focus-ring);
     }
-    .ui-variant-warning {
+    .ui-variant-warning,
+    .tabs-tab--tone-orange {
         --variant-color: var(--ui-button-warning-color);
         --variant-color-hover: var(--ui-button-warning-color-hover);
         --variant-focus-ring: var(--ui-button-warning-focus-ring);
     }
-    .ui-variant-success {
+    .ui-variant-success,
+    .tabs-tab--tone-green {
         --variant-color: var(--ui-button-success-color);
         --variant-color-hover: var(--ui-button-success-color-hover);
         --variant-focus-ring: var(--ui-button-success-focus-ring);
     }
-    .ui-variant-primary {
+    .ui-variant-primary,
+    .tabs-tab--tone-blue {
         --variant-color: var(--ui-button-primary-color);
         --variant-color-hover: var(--ui-button-primary-color-hover);
         --variant-focus-ring: var(--ui-button-primary-focus-ring);
@@ -82,41 +90,35 @@
         --variant-focus-ring: var(--ui-button-violet-focus-ring);
     }
 
-    :is(.ui-button, .ui-icon-button).ui-variant-neutral {
+    :is(.ui-button, .ui-icon-button, .ui-segmented-control).ui-variant-neutral {
         --variant-color: var(--ui-button-neutral-color);
         --variant-color-hover: var(--ui-button-neutral-color-hover);
         --ui-button-border: var(--ui-button-neutral-color);
         --ui-button-border-hover: var(--ui-button-neutral-color-hover);
-        --ui-button-color: var(--ui-button-neutral-color);
-        --ui-button-color-hover: var(--ui-button-neutral-color-hover);
+        --ui-button-color: var(--ui-button-neutral-text-color);
+        --ui-button-color-hover: var(--ui-button-neutral-text-color);
         --ui-button-bg: var(--ui-button-neutral-bg);
         --ui-button-bg-hover: var(--ui-button-neutral-bg-hover);
         --ui-button-focus-ring: var(--ui-button-neutral-focus-ring);
     }
 
-    :is(.ui-button, .ui-icon-button).ui-variant-neutral.is-active {
-        background-color: var(--ui-button-bg-hover);
-        border-color: color-mix(in srgb, var(--ui-button-border-hover) var(--control-button-border-strength), transparent);
-        color: var(--ui-button-color-hover);
-    }
-
     :is(.ui-button, .ui-icon-button).ui-variant-surface {
         --ui-button-bg: var(--ui-button-surface-strong);
         --ui-button-border: var(--ui-button-border-strong);
-        --ui-button-color: var(--text-primary);
+        --ui-button-color: var(--ui-button-neutral-text-color);
         --ui-button-bg-hover: var(--ui-button-surface-hover);
         --ui-button-border-hover: var(--ui-button-border-strong);
-        --ui-button-color-hover: var(--text-primary);
+        --ui-button-color-hover: var(--ui-button-neutral-text-color);
         --ui-button-focus-ring: color-mix(in srgb, var(--ui-button-border-strong) 45%, transparent);
     }
 
     :is(.ui-button, .ui-icon-button).ui-variant-ghost {
         --ui-button-bg: transparent;
         --ui-button-border: transparent;
-        --ui-button-color: var(--text-secondary);
+        --ui-button-color: var(--ui-button-neutral-text-color);
         --ui-button-bg-hover: color-mix(in srgb, var(--ui-button-surface-interactive) var(--hover-layer-subtle-base), var(--hover-layer-mix-base) var(--hover-layer-subtle));
         --ui-button-border-hover: transparent;
-        --ui-button-color-hover: var(--text-primary);
+        --ui-button-color-hover: var(--ui-button-neutral-text-color);
         --ui-button-focus-ring: color-mix(in srgb, var(--border-color) 35%, transparent);
     }
 }

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import stat
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -166,6 +167,12 @@ def _release_directory_operation(operation: _MarkerReleaseOperation, task_id: st
                 artifact.final_path,
                 *entry.relative_path.split("/"),
             )
+            try:
+                directory_stat = os.lstat(os.path.dirname(identity_path))
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISDIR(directory_stat.st_mode):
+                raise StateError("Clone nested directory ownership identity mismatch.")
             remove_file_artifact_atomically(
                 identity_path,
                 build_published_file_marker(

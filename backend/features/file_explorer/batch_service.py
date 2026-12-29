@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING
 
+from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.errors.exceptions import NotFoundError, SecurityError, ValidationError
 from core.files.explorer_models import (
     BatchMetadataItemResult,
@@ -23,9 +24,13 @@ __all__ = ("FileExplorerBatchService",)
 
 
 class FileExplorerBatchService:
-    __slots__ = ("_core",)
+    __slots__ = (
+        "_pool",
+        "_core",
+    )
 
     def __init__(self, deps: FileExplorerBatchServiceDependencies) -> None:
+        self._pool = deps.pool
         self._core = deps.core
 
     async def delete_entries(
@@ -102,7 +107,9 @@ class FileExplorerBatchService:
         overwrite: bool,
     ) -> BatchOperationResult:
         destination_dir = canonicalize_virtual_path(root_scope, destination_dir)
-        dest_real = root_scope.resolve(destination_dir)
+        dest_real = await run_joined_thread_call(
+            root_scope.resolve, destination_dir, pool=self._pool, task_name="file-explorer-resolve"
+        )
         if not os.path.isdir(dest_real):
             raise NotFoundError(
                 "Destination directory not found.",

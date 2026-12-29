@@ -1,6 +1,7 @@
 /* SoAI - Plugins feature manage backend modal service [frontend/assets/ts/features/plugins/modals/backend/managebackendmodal/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { prepareManageBackendInstall } from '@features/plugins/modals/backend/managebackendmodal/installPreparation.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { canCheckPluginBackend, canUpdatePluginBackend } from '@core/plugins/backendUpdates.ts';
 import { SequenceToken } from '@core/concurrency/sequenceToken.ts';
@@ -10,7 +11,7 @@ import type { TaskOperationPanel } from '@core/tasks/operationpanel/service.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import { BackendUpdateComparison } from '@features/plugins/modals/backend/managebackendmodal/backendUpdateComparison.ts';
 import { MANAGE_BACKEND_MODAL_ID } from '@features/plugins/modals/backendModals.ts';
-import { startManageBackendInstall, startManageBackendUninstall, startManageBackendUpdate, type ManageBackendOperationDependencies } from '@features/plugins/modals/backend/managebackendmodal/backendOperations.ts';
+import { startManageBackendInstallOrUpdate, startManageBackendUninstall, type ManageBackendOperationDependencies } from '@features/plugins/modals/backend/managebackendmodal/backendOperations.ts';
 import { attachManageBackendOperationPanel, detachManageBackendOperationPanel } from '@features/plugins/modals/backend/managebackendmodal/operations.ts';
 import { clearManageState, createManageInitialState } from '@features/plugins/modals/backend/managebackendmodal/state.ts';
 import type { BackendManagerDependencies, ManageState } from '@features/plugins/modals/backend/managebackendmodal/types.ts';
@@ -74,12 +75,15 @@ class ManageBackendModalManager {
             return;
         }
 
+        this.state.installPreparation?.controller.abort();
+        this.state.installPreparation = null;
         this.#variantLoadToken.invalidate();
         this.#variantAbort?.abort();
         this.#operationToken.invalidate();
         this.#pendingCatalogRefresh = false;
         this.state.currentPlugin = plugin;
         this.state.updateInfo = null;
+        this.state.backendVariants = null;
         this.state.backendVariantsReady = false;
         this.state.backendVariantsLoading = false;
         this.state.backendVariantSaving = false;
@@ -93,10 +97,10 @@ class ManageBackendModalManager {
         this.#host.view.updateText(title, mode === 'install' ? i18n.t('plugins.modal.installBackend.titleFormat', { plugin: this.#host.operations.formatPluginName(String(plugin.name)) }) : i18n.t('plugins.modal.manageBackend.title'));
 
         resetManageBackendButtons({ host: this.#host, classNames: this.#dependencies.classNames }, this.modalId, modalRoot);
-        const hasBackendAction = syncManageBackendFooterActions({ host: this.#host, classNames: this.#dependencies.classNames }, this.modalId, modalRoot, plugin);
+        const hasBackendAction = syncManageBackendFooterActions({ host: this.#host, classNames: this.#dependencies.classNames, state: this.state }, this.modalId, modalRoot, plugin);
         renderManageBackendInfo(this.#dependencies, this.modalId, modalRoot, plugin, hasBackendAction);
         renderManageBackendWarning(this.#dependencies, this.modalId, modalRoot, plugin);
-        setManageBackendButtonsDisabled({ host: this.#host, classNames: this.#dependencies.classNames }, this.modalId, modalRoot, true);
+        setManageBackendButtonsDisabled({ host: this.#host, classNames: this.#dependencies.classNames, state: this.state }, this.modalId, modalRoot, true);
         if (hasBackendAction) {
             this.#loadVariants(modalRoot, plugin);
         }
@@ -111,17 +115,18 @@ class ManageBackendModalManager {
         this.#variantAbort?.abort();
         const abort = new AbortController();
         this.#variantAbort = abort;
-        terminateHandledPromise(loadManageBackendVariants({ ...this.#dependencies, state: this.state, signal: abort.signal, variantLoadToken: this.#variantLoadToken, invalidateComparison: () => this.#comparison.invalidate(), flushCatalogRefresh: this.#flushCatalogRefresh }, this.modalId, modalRoot, plugin, variantToken));
+        const canRetryDiscovery = (): boolean => !this.#pendingCatalogRefresh && this.#host.catalog.isFresh() && Boolean(this.#host.catalog.getPlugin(String(plugin.name)));
+        terminateHandledPromise(loadManageBackendVariants({ ...this.#dependencies, state: this.state, signal: abort.signal, canRetryDiscovery, variantLoadToken: this.#variantLoadToken, invalidateComparison: () => this.#comparison.invalidate(), flushCatalogRefresh: this.#flushCatalogRefresh }, this.modalId, modalRoot, plugin, variantToken));
     }
 
     handleRetryBackendVariants(): void {
         const plugin = this.state.currentPlugin;
-        if (!plugin || this.state.operationActive || this.state.backendVariantsLoading || this.state.backendVariantSaving || !this.#host.catalog.isFresh()) return;
+        if (!plugin || this.state.installPreparation || this.state.operationActive || this.state.backendVariantsLoading || this.state.backendVariantSaving || !this.#host.catalog.isFresh()) return;
         this.#refreshAfterOperation(plugin);
     }
 
     async handleCheckBackendUpdate(): Promise<void> {
-        if (this.state.operationActive || this.#comparison.checking) return;
+        if (this.state.installPreparation || this.state.operationActive || this.#comparison.checking) return;
         if (!this.state.currentPlugin?.name) {
             return;
         }
@@ -141,7 +146,7 @@ class ManageBackendModalManager {
         if (mode === 'update') {
             const plugin = this.state.currentPlugin;
             if (plugin) {
-                await startManageBackendUpdate(this.#operationDependencies(), plugin);
+                await startManageBackendInstallOrUpdate(this.#operationDependencies(), plugin, 'update');
             }
             return;
         }
@@ -153,7 +158,7 @@ class ManageBackendModalManager {
     }
 
     handleStartBackendInstall(): void {
-        if (this.state.operationActive || this.#comparison.checking) return;
+        if (this.state.installPreparation || this.state.operationActive || this.#comparison.checking) return;
         const plugin = this.state.currentPlugin;
         if (!plugin) {
             return;
@@ -162,11 +167,11 @@ class ManageBackendModalManager {
             this.#host.operations.showNotification(i18n.t('plugins.modal.backendVariants.loadFailed'), 'error');
             return;
         }
-        terminateHandledPromise(startManageBackendInstall(this.#operationDependencies(), plugin));
+        terminateHandledPromise(prepareManageBackendInstall(this.#operationDependencies(), plugin));
     }
 
     async handleUninstallBackend(): Promise<void> {
-        if (this.state.operationActive || this.#comparison.checking) return;
+        if (this.state.installPreparation || this.state.operationActive || this.#comparison.checking) return;
         const plugin = this.state.currentPlugin;
         if (!plugin?.name) {
             return;
@@ -199,7 +204,7 @@ class ManageBackendModalManager {
 
     #flushCatalogRefresh = (): void => {
         const plugin = this.state.currentPlugin;
-        if (!this.#pendingCatalogRefresh || !plugin?.name || this.state.operationActive || this.state.backendVariantsLoading || this.state.backendVariantSaving || !this.#host.catalog.isFresh() || !this.#host.catalog.getPlugin(plugin.name)) return;
+        if (!this.#pendingCatalogRefresh || !plugin?.name || this.state.installPreparation || this.state.operationActive || this.state.backendVariantsLoading || this.state.backendVariantSaving || !this.#host.catalog.isFresh() || !this.#host.catalog.getPlugin(plugin.name)) return;
         this.#refreshAfterOperation(plugin);
     };
 
@@ -215,13 +220,14 @@ class ManageBackendModalManager {
         }
         const modalRoot = this.#host.view.modals.requireElement(this.modalId);
         this.state.updateInfo = null;
+        this.state.backendVariants = null;
         this.state.backendVariantsReady = false;
         this.#host.status.setCurrentUpdateInfo(null);
         resetManageBackendButtons({ host: this.#host, classNames: this.#dependencies.classNames }, this.modalId, modalRoot);
-        const hasBackendAction = syncManageBackendFooterActions({ host: this.#host, classNames: this.#dependencies.classNames }, this.modalId, modalRoot, plugin);
+        const hasBackendAction = syncManageBackendFooterActions({ host: this.#host, classNames: this.#dependencies.classNames, state: this.state }, this.modalId, modalRoot, plugin);
         renderManageBackendInfo(this.#dependencies, this.modalId, modalRoot, plugin, hasBackendAction);
         renderManageBackendWarning(this.#dependencies, this.modalId, modalRoot, plugin);
-        setManageBackendButtonsDisabled({ host: this.#host, classNames: this.#dependencies.classNames }, this.modalId, modalRoot, true);
+        setManageBackendButtonsDisabled({ host: this.#host, classNames: this.#dependencies.classNames, state: this.state }, this.modalId, modalRoot, true);
         if (hasBackendAction) {
             this.#loadVariants(modalRoot, plugin);
         }
@@ -237,6 +243,8 @@ class ManageBackendModalManager {
 
     onModalClosed(): void {
         this.#comparison.dispose();
+        this.state.installPreparation?.controller.abort();
+        this.state.installPreparation = null;
         this.#variantLoadToken.invalidate();
         this.#variantAbort?.abort();
         this.#variantAbort = null;
@@ -248,6 +256,8 @@ class ManageBackendModalManager {
 
     disposeForPageDestroy(): void {
         this.#comparison.dispose();
+        this.state.installPreparation?.controller.abort();
+        this.state.installPreparation = null;
         this.#variantLoadToken.invalidate();
         this.#variantAbort?.abort();
         this.#variantAbort = null;

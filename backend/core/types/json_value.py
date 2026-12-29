@@ -85,18 +85,8 @@ def coerce_json_dict(value: JSONValue) -> JSONDict | None:
 
 
 def coerce_json_dict_or_empty(value: JSONValue) -> JSONDict:
-    if not is_json_value(value):
-        return {}
-    if not isinstance(value, Mapping):
-        return {}
-    result: JSONDict = {}
-    for key, item in value.items():
-        if not isinstance(key, str):
-            return {}
-        if not is_json_value(item):
-            return {}
-        result[key] = item
-    return result
+    normalized = coerce_json_dict(value)
+    return {} if normalized is None else normalized
 
 
 def coerce_json_list(value: JSONValue) -> list[JSONValue] | None:
@@ -173,6 +163,8 @@ def require_json_dict_list(value: JSONValue, *, label: str) -> list[JSONDict]:
 
 
 def copy_json_value(value: JSONValue) -> JSONValue:
+    if value is None or type(value) in (str, int, float, bool):
+        return value
     if isinstance(value, Mapping):
         return copy_json_dict(value)
     if isinstance(value, list):

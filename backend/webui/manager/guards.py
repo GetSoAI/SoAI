@@ -5,10 +5,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from core.auth.protocols import AuthGuardProtocol
 from core.config.clamped_numeric import read_config_nonnegative_int
 from core.config.protocols import ConfigProtocol
 from core.database.protocols import DatabaseCoreProtocol
-from core.wallpaper.protocols import AuthGuardProtocol
 from webui.manager.auth_guard import AuthFailureGuard
 from webui.manager.durable_auth_guard import DurableAuthFailureGuard
 

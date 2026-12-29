@@ -16,10 +16,17 @@ if TYPE_CHECKING:
 
     from core.concurrency.deadlines import MonotonicDeadline
     from core.errors.exceptions import SoAIError
-    from core.hardware.protocols import DatabaseHardwareProtocol
+    from core.hardware.protocols import (
+        DatabaseHardwareProtocol,
+        HardwareMonitoringScope,
+        NvmlGateProtocol,
+    )
     from core.types.json import JSONDict
+    from hardware.gpu_inventory.vulkan_physical_acquisition import VulkanDeviceRoster
+    from hardware.gpu_inventory.windows_gpu_performance import WindowsGpuPerformance
     from hardware.manager.manager_state import HardwareManagerState
     from hardware.vendors.amd.adl_session import AdlRuntime
+    from hardware.vendors.intel.level_zero_windows import LevelZeroRoster
 
 __all__ = (
     "DiskSpeedManagerProtocol",
@@ -54,8 +61,10 @@ class GPUProbeExecutorFactoryProtocol(Protocol):
 
 
 class GPUInfoCacheServiceProtocol(Protocol):
-    windows_gpu_enricher: Callable[[list[JSONDict]], None] | None
+    windows_gpu_performance: WindowsGpuPerformance | None
     adl_monitoring_runtime: AdlRuntime | None
+    vulkan_device_roster: VulkanDeviceRoster
+    level_zero_roster: LevelZeroRoster
 
     def acquire_observation(
         self,
@@ -71,8 +80,6 @@ class GPUInfoCacheServiceProtocol(Protocol):
 
     def get_cached(self, cache_key: bool, now: float) -> JSONDict | None: ...
 
-    def get_cached_with_gpus(self, now: float) -> JSONDict | None: ...
-
     def get_cached_observation(self, cache_key: bool, now: float) -> GPUInfoObservation | None: ...
 
     def get_retained_observation(self) -> GPUInfoObservation | None: ...
@@ -83,8 +90,6 @@ class GPUInfoCacheServiceProtocol(Protocol):
 
     def is_current_acquisition(self, cache_key: bool, sequence: int) -> bool: ...
 
-    def set_cached(self, cache_key: bool, now: float, payload: JSONDict) -> None: ...
-
     def publish_acquisition(
         self, cache_key: bool, now: float, payload: JSONDict, *, revision: int, sequence: int
     ) -> GPUInfoObservation: ...
@@ -94,8 +99,6 @@ class GPUInfoCacheServiceProtocol(Protocol):
     def shutdown(self) -> None: ...
 
     def start(self) -> None: ...
-
-    def observation_diagnostics(self) -> JSONDict: ...
 
     def request_refresh(self) -> None: ...
 
@@ -113,8 +116,6 @@ class GPUVendorDetectionServiceProtocol(Protocol):
 
 
 class GpuCapabilitiesServiceProtocol(Protocol):
-    async def get_cached_capabilities(self) -> JSONDict | None: ...
-
     async def get_capabilities(self, enrich_fn: Callable[[JSONDict], JSONDict]) -> JSONDict: ...
 
 
@@ -152,10 +153,21 @@ class MinimumSpecsManagerProtocol(Protocol):
 
 
 class MonitoringCoordinatorProtocol(Protocol):
-    def dispatch_snapshot(self, info: JSONDict, loop: asyncio.AbstractEventLoop | None) -> None: ...
+    def dispatch_observation_gap(self, loop: asyncio.AbstractEventLoop | None) -> None: ...
+
+    def dispatch_snapshot(
+        self,
+        info: JSONDict,
+        loop: asyncio.AbstractEventLoop | None,
+        *,
+        scope: HardwareMonitoringScope,
+    ) -> None: ...
 
 
 class MonitoringManagerProtocol(Protocol):
+    @property
+    def nvidia_nvml_gate(self) -> NvmlGateProtocol: ...
+
     @property
     def monitoring_interval_ms(self) -> int: ...
 
@@ -173,6 +185,7 @@ class MonitoringManagerProtocol(Protocol):
         *,
         cache: bool,
         include_gpu_capabilities: bool = True,
+        monitoring_scope: HardwareMonitoringScope | None = None,
     ) -> JSONDict: ...
 
     @property

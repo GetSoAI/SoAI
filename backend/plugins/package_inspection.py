@@ -27,6 +27,7 @@ from core.plugins.logo_contract import (
 )
 from core.serialization.json_parsing import MAX_JSON_NESTING_DEPTH, parse_json_value
 from core.types.json import is_json_dict
+from plugins.manifest.managed_runtime_resources import read_managed_runtime_resources
 from plugins.manifest.variant_resources import read_static_backend_variant_resource
 from plugins.package_archive import open_validated_plugin_package
 from plugins.package_content import (
@@ -301,6 +302,9 @@ def inspect_plugin_package_stream(
             backend_variant_options = read_static_backend_variant_resource(
                 entrypoint.parsed_source, zip_file, plan, member_digests
             )
+            managed_runtimes = read_managed_runtime_resources(
+                entrypoint.parsed_source, zip_file, plan, member_digests
+            )
     except (EOFError, OSError, zipfile.BadZipFile, zipfile.LargeZipFile, zlib.error) as exception:
         raise ValidationError(
             f"Plugin package for '{plugin_name}' must be a valid ZIP archive.",
@@ -320,6 +324,7 @@ def inspect_plugin_package_stream(
             member_digests=member_digests,
             entrypoint=entrypoint,
             python_members=python_members,
+            managed_runtimes=managed_runtimes,
         ),
         parameter_schema=parameter_schema,
         logo_source=logo_source,

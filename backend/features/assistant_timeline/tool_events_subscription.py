@@ -7,6 +7,7 @@ import asyncio
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from core.concurrency.task_groups import cancel_and_await
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_handled_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
@@ -28,6 +29,7 @@ from features.assistant_timeline.tool_events_handler import (
     allow_post_terminal_tool_event,
     handle_tool_event_locked,
 )
+from features.assistant_timeline.tool_output_scheduler import schedule_pending_tool_output_flush
 
 if TYPE_CHECKING:
     from core.conversations.protocols_database_message_streaming import (
@@ -75,16 +77,26 @@ def subscribe_tool_events_for_stream(
                 database_tool_calls=database_tool_calls,
                 event=event,
             )
+            if not unsubscribed:
+                schedule_pending_tool_output_flush(
+                    runtime=runtime,
+                    event_bus=event_bus,
+                    database_messages=database_messages,
+                    database_tool_calls=database_tool_calls,
+                )
         if handling_result.should_wake_status_preview:
             wake_status_preview_scheduler(runtime)
         if handling_result.should_unsubscribe:
             unsubscribe()
+            await cancel_and_await((runtime.tool_output_flush_task,))
 
     def unsubscribe() -> None:
         nonlocal unsubscribed
         if unsubscribed:
             return
         unsubscribed = True
+        if runtime.tool_output_flush_task is not None:
+            runtime.tool_output_flush_task.cancel()
         for event_type in (
             ToolCallCreatedEvent,
             ToolCallStartedEvent,

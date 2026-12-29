@@ -12,6 +12,7 @@ from core.files.protocols import FilesPathResolverProtocol
 from core.types.json import JSONDict
 
 if TYPE_CHECKING:
+    from core.concurrency.bounded_blocking import BoundedBlockingPool
     from core.concurrency.protocols import CancellationTokenProtocol
     from core.config.protocols import ConfigProtocol
     from core.events.protocols import EventBusProtocol
@@ -128,6 +129,7 @@ class MCPStorageProtocol(Protocol):
     config: ConfigProtocol
     chroma_path: str
     embedding_timeout: int
+    retrieval_pool: BoundedBlockingPool
     model_resolution_service: ModelResolutionServiceProtocol | None
     model_information_service: ModelInformationServiceProtocol | None
     metrics: MetricsManagerProtocol

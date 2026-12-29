@@ -15,6 +15,7 @@ from core.tasks.enums import TaskStatus
 if TYPE_CHECKING:
     from core.calendar.protocols import CalendarServiceProtocol
     from core.config.protocols import ConfigProtocol
+    from core.errors.payload import ErrorPublicPayload
     from core.events.protocols import EventBusProtocol
     from core.files.protocols import DatabaseFilesProtocol
     from core.licensing.protocols import LicensingStatusProtocol
@@ -191,7 +192,15 @@ class MCPTaskHandlerManagerProtocol(Protocol):
 
 class MCPTaskServiceProtocol(MCPTaskProtocol, Protocol):
     @override
-    async def fail_task(self, task_id: str, code: int, message: str) -> None: ...
+    async def fail_task(
+        self,
+        task_id: str,
+        code: int,
+        message: str,
+        *,
+        public_error: ErrorPublicPayload | None = None,
+        data: JSONValue | None = None,
+    ) -> None: ...
 
     @override
     async def cancel_task(self, task_id: str, reason: str) -> None: ...
@@ -212,7 +221,14 @@ class MCPTaskServiceProtocol(MCPTaskProtocol, Protocol):
         message: str | None = None,
     ) -> None: ...
 
-    async def create_task(self, client_id: str, method: str, parameters: JSONDict) -> Task: ...
+    async def create_task(
+        self,
+        client_id: str,
+        method: str,
+        parameters: JSONDict,
+        *,
+        ttl_ms: int | None = None,
+    ) -> Task: ...
 
     async def create_input_required_task(
         self,

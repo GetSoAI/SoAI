@@ -41,7 +41,6 @@ class MetricsPageSession {
     historyIntervalMs: number | null = null;
     currentPlugins: readonly (JsonValue | null)[] | null = null;
     currentApiKeyUsageRows: ApiKeyUsageRow[] | null = null;
-    currentHistoryPointBudget = 0;
     availableTimeRanges: number[] = [];
     pluginHealthSortColumn = 'name';
     pluginHealthSortDirection = 'asc';

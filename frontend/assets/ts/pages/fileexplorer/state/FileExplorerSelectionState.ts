@@ -108,6 +108,10 @@ class FileExplorerSelectionModel {
         this.#replaceSelection(next);
     }
 
+    isPathSelected(path: string): boolean {
+        return this.#selected.has(toVirtualPath(path));
+    }
+
     getSelectedPaths(): readonly string[] {
         return [...this.#selected.values()];
     }

@@ -7,13 +7,19 @@ from typing import TYPE_CHECKING
 
 from core.config.protocols import ConfigProtocol
 from core.database.protocols import DatabaseCoreProtocol
+from core.errors.exception_logging import log_handled_exception
+from core.errors.exceptions import DatabaseError, ValidationError
 from core.hardware.soaibench_publication import SoAIBenchPublicationRecord
+from core.logging.trace import get_logger
 from core.timing.epoch import epoch_ms
 from database.core.data_conversions import validate_retention_hours
 from database.core.operations import sync_prune_by_timestamp
 from database.repositories.dependencies import DatabaseRepositoryDependencies
 from database.repositories.hardware.history import (
     get_historical_hardware_data_aggregated,
+)
+from database.repositories.hardware.history_runtime_starts import (
+    sync_record_hardware_runtime_start,
 )
 from database.repositories.hardware.history_tables import hardware_history_tables
 from database.repositories.hardware.history_writes import HardwareHistoryWrites
@@ -61,6 +67,9 @@ if TYPE_CHECKING:
 
 __all__ = ("DatabaseHardware",)
 
+LOGGER_NAME = "SoAI.database.repositories.service"
+OPERATION_RECORD_HISTORY_START = "hardware.monitoring.record_history_runtime_start"
+
 
 class DatabaseHardware:
     core: DatabaseCoreProtocol
@@ -70,9 +79,26 @@ class DatabaseHardware:
         self.core = deps.core
         self.config = deps.config
         self._history_writes = HardwareHistoryWrites(deps.core)
+        self._history_runtime_start_recorded = False
 
     async def log_hardware_metrics(self, info: JSONDict) -> None:
         await self._history_writes.log(info)
+
+    async def record_history_runtime_start(self, started_at_ms: int, retention_hours: int) -> None:
+        try:
+            await self.core.writer.queue_write_operation(
+                sync_record_hardware_runtime_start, started_at_ms, retention_hours
+            )
+        except (DatabaseError, ValidationError) as exception:
+            log_handled_exception(
+                get_logger(LOGGER_NAME),
+                exception,
+                message="Hardware history runtime start could not be recorded.",
+                operation=OPERATION_RECORD_HISTORY_START,
+                level="warning",
+            )
+        else:
+            self._history_runtime_start_recorded = True
 
     async def prune_old_hardware_metrics(self, retention_hours: int) -> None:
         sanitized_retention = validate_retention_hours(retention_hours)
@@ -160,6 +186,7 @@ class DatabaseHardware:
             max_points,
             identifier,
             availability,
+            include_runtime_starts=self._history_runtime_start_recorded,
         )
 
     async def create_soaibench_run(self, run: JSONDict) -> SoAIBenchMutationResult:

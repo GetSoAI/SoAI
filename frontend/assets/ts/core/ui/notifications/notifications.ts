@@ -1,6 +1,7 @@
 /* SoAI - Shared UI notifications [frontend/assets/ts/core/ui/notifications/notifications.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { insertWithPresence } from '@core/animations/presence/public.ts';
 import { toTrustedUiHtml } from '@core/security/public.ts';
 import { dom } from '@core/dom/dom.ts';
 import { errorHandler } from '@core/errorHandler.ts';
@@ -9,71 +10,32 @@ import { i18n } from '@core/i18n/index.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { EMPTY_UI_HTML, uiAttr, uiHtml } from '@core/security/uiHtml.ts';
 import { isArray, isPlainObject } from '@core/typeGuards.ts';
-import { NOTIFICATION_DISMISS_FADE_MS, NOTIFICATION_ICON_MAP, USER_NOTIFICATION_DURATIONS } from '@core/ui/notifications/constants.ts';
+import { NOTIFICATION_ICON_MAP, USER_NOTIFICATION_DURATIONS } from '@core/ui/notifications/constants.ts';
 import { copyTextWithBrowserClipboardFeedback } from '@core/ui/notifications/clipboardCopy.ts';
 import { createAutoDismissNotificationTimer } from '@core/ui/notifications/notificationTimer.ts';
 import { bindPersistentNotificationActions } from '@core/ui/notifications/persistentNotificationActions.ts';
-import { findRecentNotification, getNotificationContainer, isNotificationDismissed, isNotificationType, playNotificationSound, rememberRecentNotification, resolveNotificationDurationMs } from '@core/ui/notifications/service.ts';
+import { hasPresentedNotificationIdentity, rememberNotificationIdentity, findRecentNotification, getNotificationContainer, isNotificationDismissed, isNotificationType, playNotificationSound, rememberRecentNotification, resolveNotificationDurationMs } from '@core/ui/notifications/service.ts';
 import { bindToastNotificationInteractions, refreshToastNotificationInteractivity } from '@core/ui/notifications/toastNotificationInteractions.ts';
-import type { NotificationButton, NotificationOptions, NotificationTimerControls, NotificationType, NotificationUserOptions } from '@core/ui/notifications/types.ts';
+import type { NotificationButton, NotificationOptions, NotificationType, NotificationUserOptions } from '@core/ui/notifications/types.ts';
+import { createNotificationLifecycleController, dismissNotificationWithFade, syncToastMotionOrigin } from '@core/ui/notifications/toastNotificationLifecycle.ts';
 import { getIconFromStringSync } from '@core/ui/icons/iconservice/public.ts';
 
 export type { NotificationType };
 
-interface NotificationLifecycleController {
-    dismiss: () => void;
-    dismissWithFade: () => void;
-    pauseAutoDismiss: () => void;
-    resumeAutoDismiss: () => void;
-    setTimerControls: (timerControls: NotificationTimerControls) => void;
-}
-
-const createNotificationLifecycleController = (options: { notification: HTMLElement; onRemove?: () => void }): NotificationLifecycleController => {
-    let removed = false;
-    let fading = false;
-    let timerControls: NotificationTimerControls | null = null;
-
-    const dismiss = (): void => {
-        if (removed) {
-            return;
-        }
-        removed = true;
-        timerControls?.clear();
-        dom.remove(options.notification);
-        options.onRemove?.();
-    };
-
-    const dismissWithFade = (): void => {
-        if (removed || fading) {
-            return;
-        }
-        fading = true;
-        timerControls?.clear();
-        dom.addClass(options.notification, 'ui-notification--closing');
-        window.setTimeout(dismiss, NOTIFICATION_DISMISS_FADE_MS);
-    };
-
-    return {
-        dismiss,
-        dismissWithFade,
-        pauseAutoDismiss: (): void => timerControls?.pause(),
-        resumeAutoDismiss: (): void => timerControls?.resume(),
-        setTimerControls: (nextTimerControls: NotificationTimerControls): void => {
-            timerControls = nextTimerControls;
-        }
-    };
-};
-
-const showNotification = (message: string, type: NotificationType = 'info', duration: number | null = null): HTMLElement => {
+function showNotification(message: string, type?: NotificationType, duration?: number | null): HTMLElement;
+function showNotification(message: string, type: NotificationType, duration: number | null, identity: string | undefined, signal?: AbortSignal): HTMLElement | null;
+function showNotification(message: string, type: NotificationType = 'info', duration: number | null = null, identity?: string, signal?: AbortSignal): HTMLElement | null {
+    if (signal?.aborted) return null;
+    const normalizedIdentity = toTrimmedString(identity);
+    if (normalizedIdentity && hasPresentedNotificationIdentity(normalizedIdentity)) return null;
     const effectiveDuration = resolveNotificationDurationMs(duration);
     const normalizedMessage = toTrimmedString(message);
     const container = getNotificationContainer();
 
-    const existing = findRecentNotification(normalizedMessage, type, container);
+    const existing = normalizedIdentity || signal ? null : findRecentNotification(normalizedMessage, type, container);
     if (existing) {
         return existing;
     }
-    rememberRecentNotification(normalizedMessage, type);
 
     const notification = dom.create('div', { className: `ui-notification ui-notification--${type}` });
     if (!(notification instanceof HTMLElement)) {
@@ -85,25 +47,31 @@ const showNotification = (message: string, type: NotificationType = 'info', dura
     const closeIcon = getIconFromStringSync('close', { size: 14, strokeWidth: 1.5 });
     dom.setHTML(notification, uiHtml`<div class="ui-notification__content"><div class="ui-notification__icon">${getIconFromStringSync(icon, { size: 16 })}</div><span dir="auto" class="ui-notification__message">${normalizedMessage}</span></div><button type="button" class="ui-notification__close ui-round-button" data-tooltip="${uiAttr(closeLabel)}" aria-label="${uiAttr(closeLabel)}">${closeIcon}</button>`, { escape: false });
 
-    const lifecycle = createNotificationLifecycleController({ notification });
-    const handleCloseClick = (): void => lifecycle.dismissWithFade();
+    const lifecycle = createNotificationLifecycleController({ notification, onRemove: () => signal?.removeEventListener('abort', handleCloseClick) });
+    const handleCloseClick = (): void => lifecycle.dismiss();
+    signal?.addEventListener('abort', handleCloseClick, { once: true });
     dom.resolve('.ui-notification__close', notification)?.addEventListener('click', handleCloseClick);
     bindToastNotificationInteractions({ notification, lifecycle, copyNotificationMessage });
-    dom.appendChild(container, notification);
+    notification.setAttribute('data-presence', '');
+    notification.setAttribute('data-presence-atomic', '');
+    insertWithPresence(container, notification);
     dom.flush();
     refreshToastNotificationInteractivity(notification);
+    syncToastMotionOrigin(notification);
     playNotificationSound(type);
 
     if (effectiveDuration > 0) {
         const timerControls = createAutoDismissNotificationTimer({
             durationMs: effectiveDuration,
-            dismiss: lifecycle.dismissWithFade
+            dismiss: lifecycle.dismiss
         });
         lifecycle.setTimerControls(timerControls);
     }
 
+    if (normalizedIdentity) rememberNotificationIdentity(normalizedIdentity);
+    else if (!signal) rememberRecentNotification(normalizedMessage, type);
     return notification;
-};
+}
 
 const showPersistentNotification = (options: NotificationOptions | string, type?: NotificationType, buttons?: NotificationButton[]): HTMLElement | null => {
     const config: NotificationOptions = isPlainObject(options) ? { ...options } : typeof options === 'string' ? { message: options, type: type ?? 'info', buttons: buttons ?? [] } : { message: '', type: type ?? 'info', buttons: buttons ?? [] };
@@ -180,31 +148,22 @@ const showPersistentNotification = (options: NotificationOptions | string, type?
         }
     });
 
-    dom.resolve('.ui-notification__close', notification)?.addEventListener('click', lifecycle.dismissWithFade);
+    dom.resolve('.ui-notification__close', notification)?.addEventListener('click', lifecycle.dismiss);
     bindToastNotificationInteractions({ notification, lifecycle, copyNotificationMessage });
     bindPersistentNotificationActions({
         notification,
         buttons: config.buttons,
-        dismiss: lifecycle.dismissWithFade
+        dismiss: lifecycle.dismiss
     });
 
-    dom.appendChild(container, notification);
+    notification.setAttribute('data-presence', '');
+    notification.setAttribute('data-presence-atomic', '');
+    insertWithPresence(container, notification);
     dom.flush();
     refreshToastNotificationInteractivity(notification);
+    syncToastMotionOrigin(notification);
     playNotificationSound(resolvedType);
     return notification;
-};
-
-const dismissNotificationWithFade = (notification: HTMLElement): boolean => {
-    if (isNotificationDismissed(notification)) {
-        return false;
-    }
-    dom.addClass(notification, 'ui-notification--closing');
-    window.setTimeout(() => {
-        dom.remove(notification);
-        dom.flush();
-    }, NOTIFICATION_DISMISS_FADE_MS);
-    return true;
 };
 
 const dismissPersistentNotifications = (messages: string | string[]): number => {

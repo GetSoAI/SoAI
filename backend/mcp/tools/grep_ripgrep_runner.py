@@ -3,70 +3,69 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from typing import TYPE_CHECKING
 
-from mcp.tools.grep_ripgrep_arguments import (
-    build_base_ripgrep_args,
-    resolve_search_target,
-)
-from mcp.tools.grep_ripgrep_binary import resolve_ripgrep_binary
-from mcp.tools.grep_ripgrep_events import iterate_decoded_lines_with_poll
-from mcp.tools.grep_ripgrep_process import (
-    drain_process_uninterruptible,
-    raise_for_returncode,
-    read_stderr,
-    spawn_ripgrep_process,
-    terminate_process,
-)
+from core.concurrency.joined_thread_call import run_joined_thread_call
+from core.errors.exceptions import StateError
+from mcp.tools.grep_ripgrep_arguments import build_base_ripgrep_args
 from mcp.tools.grep_ripgrep_run_content import run_content
 from mcp.tools.grep_ripgrep_run_count import run_count
-from mcp.tools.grep_types import GrepFileMatch, GrepRequest, GrepResult
+from mcp.tools.grep_types import GrepRequest, GrepResult
 
 if TYPE_CHECKING:
-    from core.runtime.protocols import RuntimeFlagsViewProtocol
+    from core.concurrency.bounded_blocking import BoundedBlockingPool
+    from core.tool_calls.parallel_reads import ParallelReadBatch
 
 __all__ = ("run_ripgrep",)
 
 
-async def run_ripgrep(runtime_flags: RuntimeFlagsViewProtocol, request: GrepRequest) -> GrepResult:
-    binary_path = await resolve_ripgrep_binary(runtime_flags)
-    if request.output_mode == "files_with_matches":
-        return await _run_files_with_matches(binary_path, request)
-    if request.output_mode == "count":
-        return await run_count(binary_path, request)
-    return await run_content(binary_path, request)
-
-
-async def _run_files_with_matches(binary_path: str, request: GrepRequest) -> GrepResult:
-    args = build_base_ripgrep_args(binary_path, request)
-    args.append("--files-with-matches")
-    args.append(request.pattern)
-    args.append(resolve_search_target(request))
-    proc, stdout = await spawn_ripgrep_process(args)
-    collected: list[str] = []
-    seen: set[str] = set()
-    target = request.head_limit + request.offset
-    truncated = False
+async def run_ripgrep(
+    resolve_binary: Callable[[], Awaitable[str]],
+    request: GrepRequest,
+    slots: asyncio.BoundedSemaphore,
+    parallel: ParallelReadBatch | None = None,
+    *,
+    file_content_pool: BoundedBlockingPool,
+) -> GrepResult:
+    if parallel is None:
+        binary_path = await resolve_binary()
+    else:
+        installed = parallel.ripgrep_binary
+        if installed is None:
+            raise StateError("Parallel grep requires an installed ripgrep executable.")
+        binary_path = installed
+    async with parallel.grep_admission if parallel is not None else nullcontext():
+        await slots.acquire()
     try:
-        async for line in iterate_decoded_lines_with_poll(stdout, proc):
-            path = line.strip()
-            if not path or path in seen:
-                continue
-            seen.add(path)
-            collected.append(path)
-            if request.offset == 0 and len(collected) >= target:
-                truncated = True
-                terminate_process(proc)
-                break
+        return await _run_mode(
+            binary_path, request, file_content_pool=file_content_pool, parallel=parallel
+        )
     finally:
-        await drain_process_uninterruptible(proc, terminated=truncated)
-    stderr_text = await read_stderr(proc)
-    raise_for_returncode(proc, truncated=truncated, stderr_text=stderr_text)
-    collected.sort()
-    sliced = collected[request.offset : request.offset + request.head_limit]
-    return GrepResult(
-        files=tuple(GrepFileMatch(path=path, match_count=0, lines=()) for path in sliced),
-        truncated=truncated,
-        total_matches=0,
-        truncated_reason="head_limit" if truncated else None,
+        slots.release()
+
+
+async def _run_mode(
+    binary_path: str,
+    request: GrepRequest,
+    *,
+    file_content_pool: BoundedBlockingPool,
+    parallel: ParallelReadBatch | None,
+) -> GrepResult:
+    admission_lock = parallel.file_admission if parallel is not None else None
+    args = await run_joined_thread_call(
+        build_base_ripgrep_args,
+        binary_path,
+        request,
+        task_name="mcp.ripgrep.arguments",
+        retain_resources_until_complete=True,
+        pool=file_content_pool,
+        admission_lock=admission_lock,
+    )
+    if request.output_mode in ("files_with_matches", "count"):
+        return await run_count(args, request)
+    return await run_content(
+        args, request, file_content_pool=file_content_pool, admission_lock=admission_lock
     )

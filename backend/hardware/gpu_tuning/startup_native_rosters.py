@@ -18,24 +18,28 @@ from core.hardware.gpu_recovery_records import (
 )
 from hardware.gpu_tuning.startup_intel_roster import (
     acquire_startup_i915_roster,
+    acquire_startup_igcl_roster,
     acquire_startup_intel_roster,
 )
 from hardware.gpu_tuning.startup_native_roster_observations import (
     absent_native_roster,
     failed_native_roster,
     native_roster_device,
-    unavailable_nvidia_roster,
+    observed_native_roster,
+    unavailable_native_roster,
 )
 from hardware.gpu_tuning.startup_scope_accounting import (
     startup_absent_native_vendors,
 )
 from hardware.gpu_tuning.startup_scope_types import GPULegacyResetRoster
 from hardware.vendors.amd.adl_physical_inventory import acquire_adl_physical_devices
+from hardware.vendors.amd.availability import is_amd_smi_available
 from hardware.vendors.amd.physical_binding import acquire_amd_physical_roster
 from hardware.vendors.nvidia.command_physical_binding import acquire_nvidia_command_roster
 from hardware.vendors.nvidia.internal_protocols import NvmlIdentityModuleProtocol
 from hardware.vendors.nvidia.nvapi_function_acquisition import resolve_nvapi_function
 from hardware.vendors.nvidia.nvapi_physical_binding import acquire_nvapi_physical_roster
+from hardware.vendors.nvidia.nvml_modern_clock_offsets import nvml_controls_fans_and_clocks
 from hardware.vendors.nvidia.nvml_physical_binding import acquire_nvml_physical_roster
 from hardware.vendors.nvidia.settings_control_queries import NvidiaSettingsSession
 from hardware.vendors.nvidia.settings_physical_binding import acquire_settings_physical_roster
@@ -83,29 +87,15 @@ def acquire_startup_native_rosters(
                 failed_native_roster("nvidia", "nvidia_smi", acquisition_id, logger, exception)
             )
         else:
-            rosters.append(
-                GPULegacyResetRoster(
-                    "nvidia",
-                    "nvidia_smi",
-                    acquisition_id,
-                    GPUInventoryReadState.OBSERVED,
-                    devices,
-                    None,
-                )
-            )
+            rosters.append(observed_native_roster("nvidia", "nvidia_smi", acquisition_id, devices))
     if "nvidia" in absent:
         rosters.append(absent_native_roster("nvidia", "nvml", acquisition_id))
     else:
         module = pynvml_module_ref
         if module is None or not services.nvidia_nvml_gate.nvml_available:
             rosters.append(
-                GPULegacyResetRoster(
-                    "nvidia",
-                    "nvml",
-                    acquisition_id,
-                    GPUInventoryReadState.RUNTIME_UNAVAILABLE,
-                    (),
-                    "nvml_runtime_unavailable",
+                unavailable_native_roster(
+                    "nvidia", "nvml", acquisition_id, "nvml_runtime_unavailable"
                 )
             )
         else:
@@ -127,16 +117,7 @@ def acquire_startup_native_rosters(
                     failed_native_roster("nvidia", "nvml", acquisition_id, logger, exception)
                 )
             else:
-                rosters.append(
-                    GPULegacyResetRoster(
-                        "nvidia",
-                        "nvml",
-                        acquisition_id,
-                        GPUInventoryReadState.OBSERVED,
-                        devices,
-                        None,
-                    )
-                )
+                rosters.append(observed_native_roster("nvidia", "nvml", acquisition_id, devices))
     if services.nvidia_nvml_gate.runtime_platform.is_windows:
         if "amd" in absent:
             rosters.append(absent_native_roster("amd", "amd_adl", acquisition_id))
@@ -146,28 +127,39 @@ def acquire_startup_native_rosters(
                 if runtime is None:
                     raise StateError("The app ADL native resource owner is unavailable.")
                 with runtime.session() as session:
-                    devices = tuple(
-                        row.device for row in acquire_adl_physical_devices(session, executor)
-                    )
+                    devices = tuple(row.device for row in acquire_adl_physical_devices(session))
             except HANDLED_RUNTIME_EXCEPTIONS as exception:
                 rosters.append(
                     failed_native_roster("amd", "amd_adl", acquisition_id, logger, exception)
                 )
             else:
-                rosters.append(
-                    GPULegacyResetRoster(
-                        "amd",
-                        "amd_adl",
-                        acquisition_id,
-                        GPUInventoryReadState.OBSERVED,
-                        devices,
-                        None,
-                    )
-                )
+                rosters.append(observed_native_roster("amd", "amd_adl", acquisition_id, devices))
     else:
         amd_devices = tuple(
             device for device in physical_snapshot.devices if device.vendor == "amd"
         )
+        if services.nvidia_nvml_gate.runtime_platform.is_linux:
+            if "amd" in absent:
+                rosters.append(absent_native_roster("amd", "amd_overdrive", acquisition_id))
+            else:
+                amd_physical = next(
+                    vendor for vendor in physical_snapshot.vendors if vendor.vendor == "amd"
+                )
+                rosters.append(
+                    GPULegacyResetRoster(
+                        "amd",
+                        "amd_overdrive",
+                        acquisition_id,
+                        amd_physical.state,
+                        tuple(
+                            device
+                            for device in amd_devices
+                            if device.platform_driver == "amdgpu"
+                            and device.identity.pci_bdf_full is not None
+                        ),
+                        amd_physical.reason_code,
+                    )
+                )
         radeon_only = (
             bool(amd_devices)
             and all(device.platform_driver == "radeon" for device in amd_devices)
@@ -179,15 +171,10 @@ def acquire_startup_native_rosters(
         if "amd" in absent:
             rosters.append(absent_native_roster("amd", "amd_smi", acquisition_id))
         elif radeon_only:
+            rosters.append(observed_native_roster("amd", "radeon", acquisition_id, amd_devices))
+        elif not is_amd_smi_available():
             rosters.append(
-                GPULegacyResetRoster(
-                    "amd",
-                    "radeon",
-                    acquisition_id,
-                    GPUInventoryReadState.OBSERVED,
-                    amd_devices,
-                    None,
-                )
+                unavailable_native_roster("amd", "amd_smi", acquisition_id, "amd_smi_unavailable")
             )
         else:
             try:
@@ -201,16 +188,7 @@ def acquire_startup_native_rosters(
                     failed_native_roster("amd", "amd_smi", acquisition_id, logger, exception)
                 )
             else:
-                rosters.append(
-                    GPULegacyResetRoster(
-                        "amd",
-                        "amd_smi",
-                        acquisition_id,
-                        GPUInventoryReadState.OBSERVED,
-                        devices,
-                        None,
-                    )
-                )
+                rosters.append(observed_native_roster("amd", "amd_smi", acquisition_id, devices))
     rosters.append(
         acquire_startup_intel_roster(
             executor,
@@ -231,12 +209,22 @@ def acquire_startup_native_rosters(
         )
     )
     if services.nvidia_nvml_gate.runtime_platform.is_windows:
+        for backend in ("intel_igcl", "intel_igcl_frequency"):
+            rosters.append(
+                absent_native_roster("intel", backend, acquisition_id)
+                if "intel" in absent
+                else acquire_startup_igcl_roster(
+                    logger, acquisition_id, physical_snapshot, backend=backend
+                )
+            )
         query = services.nvidia_nvml_gate.nvapi_support.native_query_interface
         if "nvidia" in absent:
             rosters.append(absent_native_roster("nvidia", "nvapi", acquisition_id))
         elif query is None:
             rosters.append(
-                unavailable_nvidia_roster("nvapi", acquisition_id, "nvapi_runtime_unavailable")
+                unavailable_native_roster(
+                    "nvidia", "nvapi", acquisition_id, "nvapi_runtime_unavailable"
+                )
             )
         else:
             try:
@@ -258,29 +246,33 @@ def acquire_startup_native_rosters(
                     failed_native_roster("nvidia", "nvapi", acquisition_id, logger, exception)
                 )
             else:
-                rosters.append(
-                    GPULegacyResetRoster(
-                        "nvidia",
-                        "nvapi",
-                        acquisition_id,
-                        GPUInventoryReadState.OBSERVED,
-                        devices,
-                        None,
-                    )
-                )
+                rosters.append(observed_native_roster("nvidia", "nvapi", acquisition_id, devices))
     if services.nvidia_nvml_gate.runtime_platform.is_linux:
         controller = services.nvidia_settings_controller
         if "nvidia" in absent:
             rosters.append(absent_native_roster("nvidia", "nvidia_settings", acquisition_id))
         elif controller is None:
             rosters.append(
-                unavailable_nvidia_roster(
-                    "nvidia_settings", acquisition_id, "settings_runtime_unavailable"
+                unavailable_native_roster(
+                    "nvidia", "nvidia_settings", acquisition_id, "settings_runtime_unavailable"
                 )
             )
         else:
             try:
                 display = detect_display_environment(logger, query=controller.native_query)
+                if (
+                    display.status == DisplaySearchStatus.NO_DISPLAY
+                    and nvml_controls_fans_and_clocks()
+                ):
+                    rosters.append(
+                        unavailable_native_roster(
+                            "nvidia",
+                            "nvidia_settings",
+                            acquisition_id,
+                            "settings_display_unavailable",
+                        )
+                    )
+                    return tuple(rosters)
                 if display.status != DisplaySearchStatus.USABLE or display.display is None:
                     raise StateError("NVIDIA settings actual fleet display is unavailable.")
                 observed_settings = acquire_settings_physical_roster(
@@ -300,13 +292,6 @@ def acquire_startup_native_rosters(
                 )
             else:
                 rosters.append(
-                    GPULegacyResetRoster(
-                        "nvidia",
-                        "nvidia_settings",
-                        acquisition_id,
-                        GPUInventoryReadState.OBSERVED,
-                        devices,
-                        None,
-                    )
+                    observed_native_roster("nvidia", "nvidia_settings", acquisition_id, devices)
                 )
     return tuple(rosters)

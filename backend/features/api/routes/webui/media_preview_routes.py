@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 from fastapi import Depends, Query, Request, status
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 
+from core.errors.exceptions import ServiceUnavailableError
 from core.logging.trace import get_logger
+from core.network.errors import NetworkPolicyDeniedError
 from core.state.access import AccessAction
 from features.api.routes.webui.media_preview_error_translation import (
     MEDIA_PREVIEW_REMOTE_ROUTE_EXCEPTIONS,
@@ -16,6 +18,7 @@ from features.api.routes.webui.media_preview_error_translation import (
 from features.api.runtime.access_dependencies import require_action_dependencies
 from features.api.runtime.container.api_routers import ApiRouters
 from features.api.runtime.context import ApiContext, resolve_api_context
+from features.api.runtime.errors import raise_forbidden, raise_service_unavailable
 
 __all__ = ("register_routes",)
 
@@ -27,6 +30,41 @@ OPERATION_PAGE_SCREENSHOT = "webui.media.page_screenshot"
 
 
 def register_routes(routers: ApiRouters) -> None:
+    @routers.webui.get(
+        "/previews/favicon",
+        response_class=Response,
+        dependencies=require_action_dependencies(AccessAction.WEB_SEARCH),
+    )
+    async def favicon(
+        request: Request,
+        origin: str = Query(max_length=512),
+        api_context: ApiContext = Depends(resolve_api_context),
+    ) -> Response:
+        try:
+            png = await api_context.dependencies.webui_manager.favicons.get_favicon(
+                api_context.dependencies.http_client,
+                api_context.dependencies.runtime_flags,
+                origin,
+            )
+        except ServiceUnavailableError:
+            raise_service_unavailable(request, "Website favicon is temporarily unavailable.")
+        except NetworkPolicyDeniedError:
+            raise_forbidden(request, "Website favicon destination is forbidden.")
+        except MEDIA_PREVIEW_REMOTE_ROUTE_EXCEPTIONS as exception:
+            raise_for_media_preview_route_exception(
+                request=request,
+                logger=get_logger(LOGGER_NAME),
+                exception=exception,
+                operation="webui.media.favicon",
+                failure_message="Website favicon resolution failed",
+                translate_upstream_request_errors=False,
+            )
+        return Response(
+            png,
+            media_type="image/png",
+            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+        )
+
     @routers.webui.get(
         "/previews/proxy",
         dependencies=require_action_dependencies(AccessAction.WEB_SEARCH),

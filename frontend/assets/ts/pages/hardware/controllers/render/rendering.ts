@@ -1,11 +1,13 @@
 /* SoAI - Hardware page controller rendering [frontend/assets/ts/pages/hardware/controllers/render/rendering.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { updateAdaptiveCount } from '@core/ui/adaptiveNumber.ts';
 import { isArray, isFiniteNumber, isFunction } from '@core/typeGuards.ts';
 import { dom } from '@core/dom/dom.ts';
 import { HEADER_STAT_CARD_SUPPRESSED_CLASS, resolveHeaderStatCard, setHeaderStatCardSuppressed } from '@core/routing/pages/basepagelayout/headerStats.ts';
 import { applyHeaderStatsLayout } from '@core/headerStatsLayout.ts';
 import { HistoryChartRuntime, renderHistoryChartStatus, resolveHistoryChartStatusElement } from '@features/charts/public.ts';
+import { destroyHardwareWidgetLayout, updateHardwareWidgetLayout } from '@pages/hardware/controllers/hardwareWidgetLayoutController.ts';
 import { getGpuDevices, HardwareWidgetManager } from '@features/hardware/public.ts';
 import type { GpuControlManager } from '@pages/hardware/controllers/gpucontrol/GpuControlManager.ts';
 import type { GpuControlTelemetry } from '@pages/hardware/controllers/gpucontrol/gpuControlTelemetryController.ts';
@@ -62,7 +64,7 @@ const updateHeaderStats = (context: HardwareRenderActionsContext, snapshot: Hard
         processCount: context.processController.getProcessCount()
     });
     const processElement = context.optionalUI('hardware-stat-processes');
-    if (processElement) context.updateText(processElement, values.processes);
+    if (processElement) updateAdaptiveCount(processElement, values.processes);
     const cpuElement = context.optionalUI('hardware-stat-cpu');
     if (cpuElement) context.updateText(cpuElement, values.cpu);
     const totalRamElement = context.optionalUI('hardware-stat-total-ram');
@@ -128,6 +130,7 @@ const initializeWidgetManager = async (context: HardwareRenderActionsContext, ca
         const manager = cache.widgetManager;
         if (manager && isFunction(manager.handleSnapshotUpdate)) {
             await manager.handleSnapshotUpdate(snapshot);
+            updateHardwareWidgetLayout(manager.container, manager.widgetCount);
         }
         return;
     }
@@ -135,14 +138,18 @@ const initializeWidgetManager = async (context: HardwareRenderActionsContext, ca
     const container = context.requireHTMLElement('hardwareWidgetsContainer');
     const existing = cache.widgetManager;
     if (existing && isFunction(existing.destroy)) {
+        destroyHardwareWidgetLayout(existing.container);
         existing.destroy();
     }
-    cache.widgetManager = new HardwareWidgetManager({ container });
-    await cache.widgetManager.initialize(snapshot);
+    const manager = new HardwareWidgetManager({ container });
+    cache.widgetManager = manager;
+    await manager.initialize(snapshot);
+    if (cache.widgetManager === manager) updateHardwareWidgetLayout(container, manager.widgetCount);
 };
 
 const destroyWidgetManager = (cache: HardwareRenderCache): void => {
     if (cache.widgetManager && isFunction(cache.widgetManager.destroy)) {
+        destroyHardwareWidgetLayout(cache.widgetManager.container);
         cache.widgetManager.destroy();
     }
     cache.widgetManager = null;

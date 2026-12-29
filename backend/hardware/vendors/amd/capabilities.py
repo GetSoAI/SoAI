@@ -36,6 +36,7 @@ from hardware.vendors.amd.amd_smi_payload_selection import (
 )
 from hardware.vendors.amd.availability import is_amd_smi_available
 from hardware.vendors.amd.commands import execute_amd_smi_json_command
+from hardware.vendors.amd.fan_control_targets import query_amdgpu_fan_capabilities
 from hardware.vendors.amd.overdrive_state import (
     AMDGPU_OVERDRIVE_BACKEND,
     build_amdgpu_overdrive_capabilities,
@@ -65,6 +66,11 @@ AMD_CAPABILITY_RECOVERABLE_EXCEPTIONS: tuple[type[Exception], ...] = (
     StateError,
     ValidationError,
     *RECOVERABLE_EXCEPTIONS,
+)
+AMD_FAN_CAPABILITY_FAILURES: tuple[type[Exception], ...] = (
+    OSError,
+    UnicodeError,
+    *AMD_CAPABILITY_RECOVERABLE_EXCEPTIONS,
 )
 
 
@@ -180,6 +186,29 @@ def _apply_overdrive_caps(gpu_caps: JSONDict, selected: JSONDict | None) -> None
         control_backends.append(AMDGPU_OVERDRIVE_BACKEND)
 
 
+def _apply_native_fan_caps(
+    executor: CommandExecutorProtocol, gpu_caps: JSONDict, selected: JSONDict | None
+) -> None:
+    if selected is None:
+        return
+    try:
+        section = query_amdgpu_fan_capabilities(executor, selected)
+    except AMD_FAN_CAPABILITY_FAILURES as exception:
+        log_handled_exception(
+            get_logger(LOGGER_NAME),
+            exception,
+            message="Independent AMD configured fan capability query is unavailable.",
+            operation=OPERATION,
+            level="trace",
+        )
+        return
+    if section is not None:
+        update_control_capability_section(gpu_caps, "fan_speed_percent", section)
+        backends = gpu_caps["control_backends"]
+        if isinstance(backends, list) and AMDGPU_OVERDRIVE_BACKEND not in backends:
+            backends.append(AMDGPU_OVERDRIVE_BACKEND)
+
+
 def sync_get_amd_capabilities(
     executor: CommandExecutorProtocol,
     logger: TraceLogger | None,
@@ -192,7 +221,7 @@ def sync_get_amd_capabilities(
     if (runtime_platform is not None and runtime_platform.is_windows) or (
         selected_gpu is not None and "windows_pnp_instance_id" in selected_gpu
     ):
-        return sync_get_adl_capabilities(executor, logger, selected_gpu, adl_runtime)
+        return sync_get_adl_capabilities(logger, selected_gpu, adl_runtime)
     selected_gpu = copy.deepcopy(selected_gpu)
     gpu_caps = build_default_gpu_capabilities("AMD GPU")
     native_power: JSONDict | None = None
@@ -215,6 +244,16 @@ def sync_get_amd_capabilities(
         ).to_dict()
         mark_all_control_capabilities_unsupported(gpu_caps, "tool_missing")
         _apply_overdrive_caps(gpu_caps, selected_gpu)
+        if selected_gpu is not None:
+            native_power = query_amd_native_power_capabilities(
+                executor, logger, selected_gpu, control_backend=AMDGPU_OVERDRIVE_BACKEND
+            )
+            if native_power is not None and native_power.get("supported") is True:
+                update_control_capability_section(gpu_caps, "power_limit_watts", native_power)
+                backends = gpu_caps["control_backends"]
+                if isinstance(backends, list) and AMDGPU_OVERDRIVE_BACKEND not in backends:
+                    backends.append(AMDGPU_OVERDRIVE_BACKEND)
+        _apply_native_fan_caps(executor, gpu_caps, selected_gpu)
         return normalize_gpu_control_capabilities(gpu_caps, None, enforce_backend=False)
     native_selected: JSONDict | None = selected_gpu
     try:
@@ -291,6 +330,7 @@ def sync_get_amd_capabilities(
         mark_all_control_capabilities_unsupported(gpu_caps, "parse_error", force=True)
         gpu_caps["control_backends"] = []
     _apply_overdrive_caps(gpu_caps, native_selected)
+    _apply_native_fan_caps(executor, gpu_caps, native_selected)
     normalized = normalize_gpu_control_capabilities(gpu_caps, None, enforce_backend=False)
     if native_power is not None:
         section = read_control_capability_section(normalized, "power_limit_watts")

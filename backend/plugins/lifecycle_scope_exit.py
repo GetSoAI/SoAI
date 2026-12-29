@@ -31,6 +31,15 @@ async def finalize_scope_exit_if_needed(
         record = await registry.get(unified_task_id, force_refresh=True)
         if record is None or record.status.is_terminal():
             return
+        if (
+            record.status == TaskStatus.INPUT_REQUIRED
+            and mutation_fencing_token is not None
+            and await registry.database_tasks.get_suspended_backend_install(
+                unified_task_id, claim_fence=mutation_fencing_token, plugin_name=plugin_name
+            )
+            is not None
+        ):
+            return
         logger.error(
             "Lifecycle scope exited without task finalization (task_id=%s, task_type=%s, plugin=%s).",
             unified_task_id,

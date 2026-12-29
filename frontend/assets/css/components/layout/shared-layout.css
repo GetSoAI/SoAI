@@ -16,22 +16,18 @@
         margin-bottom: var(--space-4);
     }
 
-    :where(.ui-action-row, .settings-record-actions, .settings-record-badges, .settings-record-header, .api-key-header, .mcp-form-actions, .mcp-server-header, .mcp-interaction-header, .mcp-catalog-header, .solid-background-controls, .os-updates-header, .os-updates-actions, .chat-model-menu-actions, .chat-inline-media-card__actions, .chat-configuration-modal .preset-controls-actions, .chat-configuration-modal .rag-document-actions, .chat-configuration-modal .rag-document-header, .chat-configuration-modal .rag-documents-pager-controls, .ask-user-footer, .secret-prompt-footer, .tool-approval-footer, .tool-approval-remember, .automation-automations-pager-controls, .prompt-enhancer-modal .prompt-enhancer-title-group) {
+    :where(.ui-action-row, .settings-record-actions, .settings-record-badges, .settings-record-header, .api-key-header, .mcp-form-actions, .mcp-server-header, .mcp-interaction-header, .mcp-catalog-header, .solid-background-controls, .os-updates-header, .os-updates-actions, .chat-inline-media-card__actions, .chat-configuration-modal .rag-document-actions, .chat-configuration-modal .rag-document-header, .chat-configuration-modal .rag-documents-pager-controls, .ask-user-footer, .secret-prompt-footer, .tool-approval-footer, .tool-approval-remember, .automation-automations-pager-controls, .prompt-enhancer-modal .prompt-enhancer-title-group) {
         display: flex;
         align-items: center;
-        gap: var(--space-2);
+        gap: var(--control-action-gap);
         flex-wrap: wrap;
-    }
-
-    .ui-action-row--end {
-        justify-content: flex-end;
     }
 
     .ui-action-row--nowrap {
         flex-wrap: nowrap;
     }
 
-    :where(.ui-inline-center, .automation-color-option, .automation-automation-recurrence-label, .inline-activity-separator-dot, .agent-todo-panel-view-plan-icon-wrapper, .inline-activity-leading-icon, .inline-activity-icon, .chat-comparison-chevron, .conversation-action-btn.message-action.ui-icon-button.ui-icon-button-small) {
+    :where(.automation-color-option, .automation-automation-recurrence-label, .inline-activity-separator-dot, .agent-todo-panel-view-plan-icon-wrapper, .inline-activity-leading-icon, .inline-activity-icon, .chat-comparison-chevron, .conversation-action-btn.message-action.ui-icon-button.ui-icon-button-small) {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -51,5 +47,27 @@
         gap: var(--space-2);
         font-size: var(--font-size-micro-extended);
         color: var(--text-secondary);
+    }
+
+    .ui-analytics-section > .section-header {
+        gap: var(--space-15);
+        padding: var(--space-15) var(--space-35);
+    }
+
+    .ui-analytics-section > .section-header .section-header-main {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-2);
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    .ui-analytics-section > .section-header .section-controls {
+        display: flex;
+        align-items: center;
+        gap: var(--space-15);
+        margin-inline-start: auto;
+        max-width: 100%;
+        row-gap: var(--space-15);
     }
 }

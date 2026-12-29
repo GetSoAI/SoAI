@@ -15,7 +15,7 @@ const PLAN_WRITE_TOOL_NAME = 'plan_write';
 
 interface AssistantPlanWidgetModel {
     payload: ToolResultPlanPayload;
-    startedAtMs: number | undefined;
+    segment: InlineToolActivitySegment;
 }
 
 const isCompletedPlanWriteSegment = (segment: MessageSegment): segment is InlineToolActivitySegment => {
@@ -32,7 +32,7 @@ const selectLatestPlanWidgetModel = (segments: readonly MessageSegment[]): Assis
         if (payload === null) {
             continue;
         }
-        latest = { payload, startedAtMs: segment.startedAtMs };
+        latest = { payload, segment };
     }
     return latest;
 };
@@ -81,15 +81,11 @@ const resolveDisplayedPlan = (host: ChatMessageRenderHost, snapshot: ToolResultP
     return { markdown: canonicalPlan.markdown, revision: canonicalPlan.revision, title: canonicalPlan.title };
 };
 
-const renderAssistantPlanWidget = (host: ChatMessageRenderHost, segments: readonly MessageSegment[]): string => {
-    const model = selectLatestPlanWidgetModel(segments);
-    if (model === null) {
-        return '';
-    }
+const renderAssistantPlanWidget = (host: ChatMessageRenderHost, model: AssistantPlanWidgetModel): string => {
     const plan = resolveDisplayedPlan(host, model.payload);
     const ariaLabel = host.escapeAttribute(i18n.t('chat.planWidget.label'));
     const bodyHtml = renderMarkdownContent(host, stripPreviewReferenceTokensForPlainText(plan.markdown));
-    return [`<section class="assistant-plan-widget" aria-label="${ariaLabel}">`, renderPlanHeader(host, plan), `<div class="assistant-plan-widget__body">${bodyHtml}</div>`, renderPlanActions(host), renderAssistantActivityWidgetFooter(host, model.startedAtMs), '</section>'].join('');
+    return [`<section class="assistant-plan-widget" aria-label="${ariaLabel}">`, renderPlanHeader(host, plan), `<div class="assistant-plan-widget__body">${bodyHtml}</div>`, renderPlanActions(host), renderAssistantActivityWidgetFooter(host, model.segment.startedAtMs), '</section>'].join('');
 };
 
-export { renderAssistantPlanWidget };
+export { renderAssistantPlanWidget, selectLatestPlanWidgetModel };

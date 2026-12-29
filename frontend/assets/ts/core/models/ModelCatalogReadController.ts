@@ -53,8 +53,8 @@ class ModelCatalogReadController<T> {
             this.#reads.invalidate();
             this.#fresh = false;
             this.#observedType = observation.type;
-            this.#dependencies.applyCatalog(null);
-            if (observation.type === 'current' && this.#isCurrent(session)) {
+            if (observation.type !== 'current') this.#dependencies.applyCatalog(null);
+            else if (this.#isCurrent(session)) {
                 void this.ensureReady().catch((error) => {
                     if (this.#isCurrent(session)) errorHandler.error('ModelCatalogReadController', 'Model catalog observation failed', ensureError(error));
                 });

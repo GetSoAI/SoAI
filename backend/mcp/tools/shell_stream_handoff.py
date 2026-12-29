@@ -6,10 +6,12 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
 from core.errors.exceptions import StateError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
-from mcp.tools.shell_deferral import maybe_defer_background_shell
+from mcp.tools.shell_deferral import (
+    detach_running_shell_on_cancellation,
+    maybe_defer_background_shell,
+)
 from mcp.tools.shell_output_payloads import build_shell_incremental_output_payload
 from mcp.tools.shell_session_cleanup import (
     ShellSessionCleanupDeps,
@@ -32,7 +34,6 @@ if TYPE_CHECKING:
 __all__ = ("complete_or_defer_streamed_shell",)
 
 OPERATION_STREAMED_SHELL_CLEANUP = "mcp.tools.shell_stream_handoff.cleanup"
-OPERATION_STREAMED_SHELL_CANCELLED = "mcp.tools.shell_stream_handoff.cancelled"
 
 
 async def _close_streamed_shell_resources(
@@ -88,23 +89,25 @@ async def complete_or_defer_streamed_shell(
                 shell_session_id=shell_session_id,
                 terminal_session_id=terminal_session_id,
             )
-            return build_shell_incremental_output_payload(
-                utility_tools.runtime_sessions,
+            return await build_shell_incremental_output_payload(
+                utility_tools,
                 session_id=shell_session_id,
                 limit=output_limit,
                 exit_code=int(drain_result.exit_code),
                 status=None,
+                max_chars=max_output_chars,
             )
         session = utility_tools.runtime_sessions.get_shell_session(shell_session_id)
         if session is None:
             raise StateError("Streamed shell session disappeared before completion.")
         session.run_in_background = True
-        running_result = build_shell_incremental_output_payload(
-            utility_tools.runtime_sessions,
+        running_result = await build_shell_incremental_output_payload(
+            utility_tools,
             session_id=shell_session_id,
             limit=output_limit,
             exit_code=None,
             status="running",
+            max_chars=max_output_chars,
         )
         deferred_result = await maybe_defer_background_shell(
             utility_tools,
@@ -120,15 +123,18 @@ async def complete_or_defer_streamed_shell(
             return deferred_result
         return running_result
     except asyncio.CancelledError:
-        await uncancel_then_cleanup(
-            _close_streamed_shell_resources(
+        await detach_running_shell_on_cancellation(
+            utility_tools,
+            cleanup_deps=ShellSessionCleanupDeps(
                 runtime_sessions=utility_tools.runtime_sessions,
                 terminal=utility_tools.terminal,
                 logger=logger,
-                shell_session_id=shell_session_id,
-                terminal_session_id=terminal_session_id,
-                operation=OPERATION_STREAMED_SHELL_CANCELLED,
             ),
+            shell_session_id=shell_session_id,
+            terminal_session_id=terminal_session_id,
+            tty=tty,
+            max_output_chars=max_output_chars,
+            output_limit=output_limit,
         )
         raise
     except HANDLED_RUNTIME_EXCEPTIONS:

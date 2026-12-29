@@ -1,6 +1,7 @@
 /* SoAI - Settings page preferences rendering [frontend/assets/ts/pages/settings/controllers/preferences/view.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { FirstDayOfWeek } from '@core/time/localCalendar.ts';
 import { renderSettingsTitlebarRefreshButton } from '@core/settings/titlebarActions.ts';
 import { i18n } from '@core/i18n/index.ts';
 import type { DateFormatPreference, MeasurementUnitsPreference, RegionalLocalePreference } from '@core/localization/public.ts';
@@ -12,6 +13,7 @@ import { UI_IDS } from '@features/settings/public.ts';
 import type { PreferenceSliderDefinition } from '@pages/settings/controllers/preferences/preferenceSlidersDomain.ts';
 
 interface PreferencesSectionViewModel {
+    firstDayOfWeek: FirstDayOfWeek;
     identityContent: string;
     speechContent: string;
     languageOptions: Array<{ value: string; label: string; countryCode: string | null }>;
@@ -34,7 +36,40 @@ const renderOcrLanguageControl = (options: PreferencesSectionViewModel['ocrOptio
     return ready ? select : `${select}${renderSettingsTitlebarRefreshButton({ action: SETTINGS_ACTION_REFRESH_OCR, label: i18n.t('common.refresh') })}`;
 };
 
-const renderPreferencesSection = ({ identityContent, speechContent, languageOptions, currentLanguage, ocrOptions, ocrLanguage, ocrReady, ocrAvailable, clockFormat, regionalLocale, dateFormat, measurementUnits, preferenceSliders, preferenceLabels, preferenceToggles }: PreferencesSectionViewModel): string => {
+const renderPreferencesSection = ({ identityContent, speechContent, languageOptions, currentLanguage, ocrOptions, ocrLanguage, ocrReady, ocrAvailable, firstDayOfWeek, clockFormat, regionalLocale, dateFormat, measurementUnits, preferenceSliders, preferenceLabels, preferenceToggles }: PreferencesSectionViewModel): string => {
+    const range = (key: UiPreferenceKey): string => {
+        const slider = preferenceSliders.find((definition) => definition.uiPrefKey === key);
+        if (!slider) throw new Error(`Missing slider ${key}`);
+        const disabled = slider.isDisabled?.() === true;
+        const value = slider.getValue();
+        return renderSettingItem({
+            controlId: slider.id,
+            ...(slider.isDisabled ? { attributes: { hidden: disabled, 'data-presence': true, 'data-presence-atomic': true } } : {}),
+            label: slider.getLabel(),
+            help: slider.getHelp(),
+            fieldKey: createSettingsUiPreferenceFieldKey(slider.uiPrefKey),
+            control: renderSliderControl({ id: slider.id, disabled, valueId: slider.valueId, min: slider.min, max: slider.max, step: slider.step, value, valueLabel: slider.formatValue(value) })
+        });
+    };
+
+    const toggle = (key: UiPreferenceKey): string => {
+        const toggleConfig = preferenceToggles.find((definition) => definition.uiPrefKey === key);
+        if (!toggleConfig) throw new Error(`Missing toggle ${key}`);
+        return renderSettingItem({
+            controlId: toggleConfig.id,
+            label: toggleConfig.label,
+            help: toggleConfig.help,
+            ...(toggleConfig.itemClassName ? { className: toggleConfig.itemClassName } : {}),
+            fieldKey: createSettingsUiPreferenceFieldKey(toggleConfig.uiPrefKey),
+            control: renderToggleControl({
+                id: toggleConfig.id,
+                checked: toggleConfig.checked,
+                disabled: toggleConfig.disabled,
+                labels: preferenceLabels
+            })
+        });
+    };
+
     const items = [
         renderSettingItem({
             label: i18n.t('settings.preferences.language.label'),
@@ -52,19 +87,6 @@ const renderPreferencesSection = ({ identityContent, speechContent, languageOpti
             help: ocrReady && ocrAvailable ? i18n.t('settings.preferences.ocrLanguage.help') : i18n.t('settings.preferences.ocrLanguage.unavailable'),
             fieldKey: createSettingsManualFieldKey('ocr-language'),
             control: renderOcrLanguageControl(ocrOptions, ocrLanguage, ocrReady)
-        }),
-        renderSettingItem({
-            label: i18n.t('settings.preferences.clockFormat.label'),
-            help: i18n.t('settings.preferences.clockFormat.help'),
-            fieldKey: createSettingsUiPreferenceFieldKey('clockFormat'),
-            control: renderSelectControl({
-                id: 'clock-format-select',
-                options: [
-                    { value: '12h', label: i18n.t('settings.preferences.clockFormat.12h') },
-                    { value: '24h', label: i18n.t('settings.preferences.clockFormat.24h') }
-                ],
-                selected: clockFormat
-            })
         }),
         renderSettingItem({
             label: i18n.t('settings.preferences.regionalLocale.label'),
@@ -98,6 +120,36 @@ const renderPreferencesSection = ({ identityContent, speechContent, languageOpti
             })
         }),
         renderSettingItem({
+            controlId: UI_IDS.FIRST_DAY_SELECT,
+            label: i18n.t('automation.calendarSettings.fields.firstDayOfWeek'),
+            fieldKey: createSettingsUiPreferenceFieldKey('firstDayOfWeek'),
+            control: renderSelectControl({
+                id: UI_IDS.FIRST_DAY_SELECT,
+                options: [
+                    { value: 'auto', label: i18n.t('automation.calendarSettings.options.firstDay.auto') },
+                    { value: 'monday', label: i18n.t('automation.calendarSettings.options.firstDay.monday') },
+                    { value: 'sunday', label: i18n.t('automation.calendarSettings.options.firstDay.sunday') },
+                    { value: 'saturday', label: i18n.t('settings.preferences.behavior.saturday') }
+                ],
+                selected: firstDayOfWeek
+            })
+        }),
+        renderSettingItem({
+            label: i18n.t('settings.preferences.clockFormat.label'),
+            help: i18n.t('settings.preferences.clockFormat.help'),
+            fieldKey: createSettingsUiPreferenceFieldKey('clockFormat'),
+            control: renderSelectControl({
+                id: 'clock-format-select',
+                options: [
+                    { value: '12h', label: i18n.t('settings.preferences.clockFormat.12h') },
+                    { value: '24h', label: i18n.t('settings.preferences.clockFormat.24h') }
+                ],
+                selected: clockFormat
+            })
+        }),
+        toggle('headerClockEnabled'),
+        toggle('clockSecondsEnabled'),
+        renderSettingItem({
             label: i18n.t('settings.preferences.measurementUnits.label'),
             help: i18n.t('settings.preferences.measurementUnits.help'),
             fieldKey: createSettingsUiPreferenceFieldKey('measurementUnits'),
@@ -110,37 +162,12 @@ const renderPreferencesSection = ({ identityContent, speechContent, languageOpti
                 ],
                 selected: measurementUnits
             })
-        })
+        }),
+        range('interfaceScale'),
+        toggle('liveStatusOverlayEnabled'),
+        toggle('keepScreenAwakeEnabled')
     ];
-
-    for (const slider of preferenceSliders) {
-        const value = slider.getValue();
-        items.push(
-            renderSettingItem({
-                label: slider.getLabel(),
-                help: slider.getHelp(),
-                fieldKey: createSettingsUiPreferenceFieldKey(slider.uiPrefKey),
-                control: renderSliderControl({ id: slider.id, valueId: slider.valueId, min: slider.min, max: slider.max, step: slider.step, value, valueLabel: slider.formatValue(value) })
-            })
-        );
-    }
-
-    for (const toggleConfig of preferenceToggles) {
-        items.push(
-            renderSettingItem({
-                label: toggleConfig.label,
-                help: toggleConfig.help,
-                ...(toggleConfig.itemClassName ? { className: toggleConfig.itemClassName } : {}),
-                fieldKey: createSettingsUiPreferenceFieldKey(toggleConfig.uiPrefKey),
-                control: renderToggleControl({
-                    id: toggleConfig.id,
-                    checked: toggleConfig.checked,
-                    disabled: toggleConfig.disabled,
-                    labels: preferenceLabels
-                })
-            })
-        );
-    }
+    const notifications = [range('notificationDuration'), toggle('desktopNotificationsEnabled'), toggle('soundEffects'), range('notificationVolume')];
 
     return renderSection({
         title: i18n.t('settings.preferences.sectionTitle'),
@@ -149,7 +176,7 @@ const renderPreferencesSection = ({ identityContent, speechContent, languageOpti
         content: `${identityContent}${renderSettingsSubgroup({
             title: i18n.t('settings.preferences.subgroupTitle'),
             description: i18n.t('settings.preferences.subgroupDescription'),
-            content: renderSettingsGroup(items)
+            content: renderSettingsGroup(items, { className: 'behavior-group' }) + renderSettingsGroup(notifications, { className: 'behavior-group' })
         })}${speechContent}`
     });
 };

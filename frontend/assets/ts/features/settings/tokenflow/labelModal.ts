@@ -14,7 +14,7 @@ import { modalUiId, modalUiSelector } from '@core/modals/uiIds.ts';
 import { uiAttr, uiHtml, uiText } from '@core/security/uiHtml.ts';
 import { setControlDisabledState } from '@core/ui/controls/disabledState.ts';
 import { renderRequiredFieldLabel } from '@core/ui/forms/requiredMarker.ts';
-import { getIconSync } from '@core/ui/icons/iconservice/public.ts';
+import { renderModalHeroIcon } from '@core/ui/icons/heroIcons.ts';
 import { bindModalEnterSubmit, buildSettingsTokenModalDefinition, createSettingsTokenModalElement, runSettingsTokenModalSession } from '@features/settings/tokenflow/modalScaffold.ts';
 import type { SettingsTokenLabelModalConfig } from '@features/settings/tokenflow/types.ts';
 
@@ -36,7 +36,7 @@ const createSettingsTokenLabelModalElement = (config: SettingsTokenLabelModalCon
         body: renderModalBody(
             uiHtml`
                 <div class="confirmation-body">
-                    <div class="confirmation-icon" aria-hidden="true">${getIconSync('key-modal', { size: 28 })}</div>
+                    <div class="confirmation-icon" aria-hidden="true">${renderModalHeroIcon('modal-key')}</div>
                     <div class="confirmation-message" data-modal-localize="text">${labelMarkup}</div>
                     <div class="confirmation-description" data-modal-localize="text">${config.text.description}</div>
                 </div>

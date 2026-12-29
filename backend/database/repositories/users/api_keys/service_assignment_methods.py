@@ -33,6 +33,9 @@ from database.repositories.users.api_keys.write_ops import (
     sync_record_usage,
     sync_revoke_key,
 )
+from database.repositories.users.notifications_value_validation import (
+    read_max_notifications_per_user,
+)
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -149,7 +152,6 @@ async def reconcile_quota_reservations_method(
 
 async def finalize_quota_reservation_method(
     self: DatabaseAPIKeysServiceProtocol,
-    key_id: str,
     reservation: JSONDict,
     actual_units: int,
     now_ts: int,
@@ -158,10 +160,10 @@ async def finalize_quota_reservation_method(
     try:
         await self.core.writer.queue_write_operation(
             sync_finalize_quota_reservation,
-            key_id,
             reservation,
             int(actual_units),
             int(now_ts),
+            read_max_notifications_per_user(self.config),
         )
     except DatabaseError as exception:
         raise_database_cause_if_needed(exception)

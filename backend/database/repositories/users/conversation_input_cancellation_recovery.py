@@ -27,6 +27,7 @@ def sync_recover_cancelled_conversation_input(
     conv_id: str,
     user_id: int,
     request_id: str,
+    cancellation_request_id: str,
     recovered_at_ms: int,
 ) -> None:
     uncertain_tool_effect = (
@@ -88,5 +89,5 @@ def sync_recover_cancelled_conversation_input(
         sqlite_conn,
         user_id,
         conv_id,
-        request_id,
+        cancellation_request_id,
     )

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sqlite3
 
+from core.tool_calls.shell_output_projection import merge_shell_tool_result_json
 from core.tool_calls.status_values import (
     is_active_tool_call_status,
     is_terminal_tool_call_status,
@@ -59,6 +60,21 @@ def sync_finalize_active_tool_call_with_result(
         operation="finalize active with result",
         call_id=normalized_storage_call_id,
     )
+    current = sync_fetch_one_as_dict(
+        conn.execute(
+            "SELECT tool_name, tool_result, status FROM webui_chat_tool_calls WHERE id = ?",
+            (normalized_storage_call_id,),
+        )
+    )
+    if current is not None and is_active_tool_call_status(str(current.get("status") or "")):
+        tool_result = (
+            merge_shell_tool_result_json(
+                tool_name=require_non_empty_string_from_row(current.get("tool_name"), "tool_name"),
+                existing=validate_optional_string(current.get("tool_result"), "tool_result"),
+                incoming=tool_result,
+            )
+            or tool_result
+        )
     update_cursor = conn.execute(
         "UPDATE webui_chat_tool_calls SET status = ?, tool_result = ?, error_message = ?, duration_ms = ?, completed_at_ms = ? WHERE id = ? AND status IN ('pending', 'running')",
         (
@@ -90,6 +106,7 @@ def sync_update_tool_call(
     started_at_ms: int | None,
     completed_at_ms: int | None,
     owner_task_id: str | None = None,
+    retain_active_owner: bool = False,
 ) -> JSONDict | None:
     normalized_storage_call_id = require_non_empty_string_from_row(storage_call_id, "call_id")
     validated_fields = validate_tool_call_write_fields(
@@ -103,7 +120,7 @@ def sync_update_tool_call(
     )
     row = sync_fetch_one_as_dict(
         conn.execute(
-            "SELECT status, tool_result, owner_task_id FROM webui_chat_tool_calls WHERE id = ?",
+            "SELECT status, tool_name, tool_result, owner_task_id FROM webui_chat_tool_calls WHERE id = ?",
             (normalized_storage_call_id,),
         ),
     )
@@ -119,8 +136,14 @@ def sync_update_tool_call(
         operation="update current",
         call_id=normalized_storage_call_id,
     )
+    retained_by_owner = (
+        retain_active_owner
+        and row.get("owner_task_id") is not None
+        and is_active_tool_call_status(current_status)
+    )
     apply_status_update = (
-        validated_fields.status is not None
+        not retained_by_owner
+        and validated_fields.status is not None
         and is_active_tool_call_status(current_status)
         and resolve_tool_call_status_rank(validated_fields.status)
         >= resolve_tool_call_status_rank(current_status)
@@ -135,6 +158,12 @@ def sync_update_tool_call(
         and row.get("tool_result") is None
     )
     apply_owner_task_update = owner_binding.apply_update and apply_active_field_update
+    if apply_active_field_update:
+        tool_result = merge_shell_tool_result_json(
+            tool_name=require_non_empty_string_from_row(row.get("tool_name"), "tool_name"),
+            existing=validate_optional_string(row.get("tool_result"), "tool_result"),
+            incoming=tool_result,
+        )
     conn.execute(
         """
         UPDATE webui_chat_tool_calls

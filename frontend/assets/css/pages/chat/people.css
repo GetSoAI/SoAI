@@ -1,0 +1,43 @@
+/* SoAI - Private chat pane [frontend/assets/css/pages/chat/people.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer pages {
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-header-actions .page-actions__item[hidden],
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-main-container:not([data-people]) [data-private],
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-main-container[data-people] :is(.call-btn, .microphone-btn, .chat-token-counter-btn, .chat-advanced-scroll, .chat-input, .chat-mobile-auxiliary-action-slot:has(.call-btn, .microphone-btn, .chat-token-counter-btn, .agent-mode-cycle-btn), .chat-previews-container > :not(.chat-draft-tray, .chat-draft-sizing)) {
+        display: none;
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-main-container[data-people] .chat-page-empty-state {
+        justify-content: safe center;
+        overflow-y: auto;
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) .people-message[data-own='false'] {
+        flex-direction: row;
+
+        --glass-surface-chat-message-user: color-mix(in srgb, var(--accent-blue) 20%, var(--glass-surface-chat-message));
+        --glass-border-chat-message-user: color-mix(in srgb, var(--glass-surface-chat-message-user) 80%, var(--accent-blue));
+        --glass-surface-chat-message-user-badge: color-mix(in srgb, var(--glass-surface-chat-message-user) 82%, var(--glass-surface-medium));
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) .people-message[data-own='false'] .message-avatar {
+        --message-avatar-accent: var(--accent-blue);
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) .people-message[data-own='false'] > .message-content {
+        --surface-lighting-color: var(--accent-blue);
+        margin-inline: var(--chat-message-avatar-margin) 0;
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) .people-message[data-own='false'] .message-role-badge {
+        --status-badge-color: var(--accent-blue);
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) .people-message > .message-content > .message-text {
+        white-space: pre-wrap;
+        unicode-bidi: plaintext;
+        overflow-wrap: anywhere;
+        user-select: text;
+    }
+}

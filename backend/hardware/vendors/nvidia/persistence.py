@@ -15,6 +15,7 @@ from core.concurrency.deadlines import MonotonicDeadline, deadline_after
 from core.concurrency.singleflight import SyncSingleflight
 from core.di.validation import require_dependencies
 from core.errors.exceptions import ValidationError
+from hardware.vendors.nvidia.discovery import NVIDIA_PRODUCT_BRAND_PROBE_STATE
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -60,12 +61,6 @@ class NvidiaCapabilitiesCacheService:
         with self._entries_lock:
             payload = self._entries.get(vendor_id)
             return copy.deepcopy(payload) if payload is not None else None
-
-    def set_cached(self, vendor_id: int, payload: JSONDict) -> None:
-        with self._entries_lock:
-            self._revision += 1
-            self._vendor_generations[vendor_id] = self._vendor_generations.get(vendor_id, 0) + 1
-            self._entries[vendor_id] = copy.deepcopy(payload)
 
     def invalidate(self, vendor_id: int) -> None:
         with self._entries_lock:
@@ -166,6 +161,7 @@ class NvidiaCapabilitiesCacheService:
         compute: Callable[[], JSONDict],
         *,
         deadline: MonotonicDeadline | None = None,
+        refresh_product_brand: Callable[[JSONDict], JSONDict] | None = None,
     ) -> JSONDict:
         if vendor_id < 0:
             raise ValidationError("vendor_id must be non-negative.")
@@ -173,21 +169,44 @@ class NvidiaCapabilitiesCacheService:
         for attempt in range(2):
             with self._entries_lock:
                 cached = self._entries.get(vendor_id)
-                if cached is not None:
+                if cached is not None and (
+                    refresh_product_brand is None or NVIDIA_PRODUCT_BRAND_PROBE_STATE not in cached
+                ):
                     return copy.deepcopy(cached)
                 token = self._flight_token_unlocked(vendor_id)
                 authority = self._authority_token_unlocked(vendor_id)
 
             def compute_and_store(
                 captured_token: tuple[int, int, int, int] = token,
+                cached_payload: JSONDict | None = cached,
             ) -> JSONDict:
-                payload = compute()
                 with self._entries_lock:
+                    if captured_token == self._flight_token_unlocked(vendor_id):
+                        cached_payload = self._entries.get(vendor_id)
+
+                def store(payload: JSONDict) -> None:
+                    with self._entries_lock:
+                        if (
+                            captured_token == self._flight_token_unlocked(vendor_id)
+                            and operation_deadline.remaining_seconds() >= 1
+                        ):
+                            self._entries[vendor_id] = copy.deepcopy(payload)
+
+                if cached_payload is None:
+                    payload = compute()
                     if (
-                        captured_token == self._flight_token_unlocked(vendor_id)
-                        and operation_deadline.remaining_seconds() >= 1
+                        refresh_product_brand is not None
+                        or NVIDIA_PRODUCT_BRAND_PROBE_STATE not in payload
                     ):
-                        self._entries[vendor_id] = copy.deepcopy(payload)
+                        store(payload)
+                else:
+                    payload = copy.deepcopy(cached_payload)
+                if (
+                    refresh_product_brand is not None
+                    and NVIDIA_PRODUCT_BRAND_PROBE_STATE in payload
+                ):
+                    payload = refresh_product_brand(payload)
+                    store(payload)
                 return payload
 
             payload = self._singleflight.execute_or_wait(

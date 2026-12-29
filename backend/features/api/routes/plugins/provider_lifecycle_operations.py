@@ -12,8 +12,10 @@ from core.database.provider_mutation_requests import (
     ProviderCreateMutationRequest,
     ProviderMutationReplayRequest,
 )
+from core.errors.error_types import ErrorType
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import SoAIError, ValidationError
+from core.errors.payload import ErrorPublicPayload
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
 from core.models.external_provider_public_projection import (
@@ -29,6 +31,8 @@ from core.plugins.errors import PluginCapabilityError
 from core.plugins.protocols import PluginManagerProtocol
 from core.runtime.ownership import resolve_http_owner_id
 from core.runtime.protocols import RuntimeFlagsViewProtocol
+from core.runtime.request_trace_id import get_request_trace_id
+from core.runtime.soai_identifiers import create_request_id
 from core.serialization.json import (
     normalize_for_json,
     serialize_json_compact_stable_strict,
@@ -45,6 +49,7 @@ from features.api.runtime.errors import (
     raise_conflict,
     raise_invalid_request,
     raise_not_found,
+    raise_public_error,
     raise_server_error,
 )
 from features.api.runtime.external_provider_names import (
@@ -71,6 +76,7 @@ __all__ = (
 
 LOGGER_NAME = "SoAI.features.api.provider_lifecycle_operations"
 OPERATION = "api_plugin.create_external_provider"
+OPERATION_PROJECT_EXTERNAL_PROVIDER = "api_plugin.project_external_provider"
 
 
 async def ensure_external_provider_support(
@@ -114,7 +120,22 @@ def coerce_provider_record_or_server_error(
             raise ValidationError(f"{label} is not a JSON object.")
         return coerce_external_provider_record(coerced, label=label)
     except ValidationError as exception:
-        raise_server_error(request, str(exception))
+        trace_id = get_request_trace_id(request) or create_request_id(prefix="provider")
+        log_exception(
+            get_logger(LOGGER_NAME),
+            exception,
+            message="Stored external provider settings could not be read.",
+            operation=OPERATION_PROJECT_EXTERNAL_PROVIDER,
+            trace_id=trace_id,
+        )
+        raise_public_error(
+            ErrorPublicPayload(
+                code=ErrorType.SERVER_ERROR.value,
+                message="Stored provider settings could not be read. Contact your administrator with the reference ID.",
+                trace_id=trace_id,
+            ),
+            error_type=ErrorType.SERVER_ERROR,
+        )
 
 
 async def get_provider_for_plugin_or_raise(
@@ -162,7 +183,7 @@ async def create_external_provider(
     )
     owner_id = resolve_http_owner_id(request.state.context)
     try:
-        provider_id = build_external_provider_id(canonical_plugin_name, str(payload.api_url))
+        provider_id = build_external_provider_id(canonical_plugin_name, operation_id)
         provider_json = serialize_json_compact_stable_strict(
             payload.model_dump(mode="json", exclude_none=True)
         )
@@ -182,7 +203,7 @@ async def create_external_provider(
             if replay_outcome.outcome == "conflict":
                 raise_conflict(
                     request,
-                    "A provider with the same identity, URL, or name already exists.",
+                    "A provider with the same identity or name already exists.",
                     error_type="conflict",
                 )
             if replay_provider is None:
@@ -246,7 +267,7 @@ async def create_external_provider(
         if mutation_outcome.outcome == "conflict":
             raise_conflict(
                 request,
-                "A provider with the same identity, URL, or name already exists.",
+                "A provider with the same identity or name already exists.",
                 error_type="conflict",
             )
         if not provider:

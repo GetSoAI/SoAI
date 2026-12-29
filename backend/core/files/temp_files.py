@@ -16,7 +16,7 @@ from core.files.managed_storage_traversal import close_file_descriptor_stack
 from core.files.windows_handle_operations import mark_windows_file_descriptor_for_deletion
 from core.filesystem.component_limits import filesystem_component_limit, filesystem_component_size
 from core.filesystem.descriptor_io import open_descriptor
-from core.filesystem.path_coercion import normalize_filesystem_path
+from core.filesystem.path_coercion import normalize_filesystem_path, require_direct_entry_name
 from core.types.json import JSONDict
 
 if TYPE_CHECKING:
@@ -215,7 +215,36 @@ def create_secure_temp_directory(
     directory: str | None = None,
     prefix: str = "soai-",
     suffix: str = "",
+    directory_authority: AnchoredDirectoryProtocol | None = None,
 ) -> str:
+    if directory_authority is not None:
+        if directory is None:
+            raise ValidationError("An anchored temporary directory requires its directory path.")
+        if os.name == "nt":
+            _validate_windows_temporary_component(directory, prefix, suffix)
+        for attempt in range(3):
+            name = require_direct_entry_name(f"{prefix}{uuid.uuid4().hex}{suffix}")
+            try:
+                allocated = directory_authority.create_directory(name)
+            except FileExistsError:
+                if attempt == 2:
+                    raise
+            else:
+                temp_path = os.path.join(directory, name)
+                try:
+                    try:
+                        allocated.flush()
+                        directory_authority.flush()
+                    finally:
+                        allocated.close()
+                except HANDLED_RUNTIME_EXCEPTIONS as exception:
+                    raise FileCleanupIncompleteError(
+                        "Anchored temporary directory allocation requires reconciliation.",
+                        details={"retained_paths": [temp_path]},
+                        cause=exception,
+                    ) from exception
+                return temp_path
+        raise StateError("Anchored temporary directory allocation exhausted without an outcome.")
     temp_path = create_persistent_staging_directory(
         prefix=prefix, suffix=suffix, directory=directory
     )

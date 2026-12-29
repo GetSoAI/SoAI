@@ -11,6 +11,8 @@ from core.state.access import AccessAction
 
 if TYPE_CHECKING:
     from core.orchestrator.types import MCPToolContext
+    from core.studio.tool_intent import StudioToolIntent, StudioToolIntentFailure
+    from core.tool_calls.parallel_reads import ParallelReadBatch
 
 __all__ = ("clone_request_context",)
 
@@ -35,6 +37,7 @@ def clone_request_context(
     agent_requested_model: str | None = None,
     agent_owner_task_id: str | None = None,
     agent_workspace_path: str | None = None,
+    parallel_read_batch: ParallelReadBatch | None = None,
     conversation_input_id: str | None = None,
     conversation_input_claim_generation: int | None = None,
     conversation_input_claim_owner: str | None = None,
@@ -44,6 +47,7 @@ def clone_request_context(
     conversation_input_resume_tool_call_id: str | None = None,
     conversation_input_resume_generation: int | None = None,
     access_actions: frozenset[AccessAction] | None = None,
+    studio_image_intent: StudioToolIntent | StudioToolIntentFailure | None = None,
 ) -> RequestContext:
     same_input = (
         conversation_input_id is None
@@ -55,7 +59,28 @@ def clone_request_context(
     skill_context = request_context.skill_execution_context if same_input else None
     if skill_context is not None and not same_turn:
         skill_context = SkillExecutionContext(snapshot=skill_context.snapshot)
+    vision_image_policies = None
+    vision_encoded_allowances = None
+    if same_input:
+        vision_image_policies = (
+            request_context.vision_image_policies
+            if same_turn
+            else list(request_context.vision_image_policies)
+        )
+    if same_input:
+        vision_encoded_allowances = (
+            request_context.vision_encoded_allowances
+            if same_turn
+            else list(request_context.vision_encoded_allowances)
+        )
     return RequestContext(
+        vision_image_policies=vision_image_policies,
+        vision_encoded_allowances=vision_encoded_allowances,
+        studio_image_intent=(
+            studio_image_intent
+            if studio_image_intent is not None
+            else request_context.studio_image_intent if same_input and same_turn else None
+        ),
         trace_id=request_context.trace_id,
         client_ip=request_context.client_ip,
         user_id=request_context.user_id,
@@ -126,6 +151,11 @@ def clone_request_context(
             request_context.agent_owner_task_id
             if agent_owner_task_id is None
             else agent_owner_task_id
+        ),
+        parallel_read_batch=(
+            parallel_read_batch
+            if parallel_read_batch is not None
+            else request_context.parallel_read_batch if same_input and same_turn else None
         ),
         agent_workspace_path=(
             request_context.agent_workspace_path

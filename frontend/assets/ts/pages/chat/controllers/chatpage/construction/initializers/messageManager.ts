@@ -48,6 +48,7 @@ const initializeMessageManager = (page: ChatControllerInitializationContext): vo
             isCodeRecognitionEnabled: () => page.state.settings.storage.getCodeRecognitionEnabled(),
             isInlineMultimediaPreviewsEnabled: () => page.state.settings.inlineMultimediaPreviewsEnabled(),
             isShowActivitiesEnabled: () => page.state.settings.showActivitiesEnabled(),
+            isActivityGroupingEnabled: () => page.state.settings.groupSimilarActivitiesEnabled(),
             getActivityDurationDisplayMode: () => resolveActivityDurationDisplayMode(page.state.settings.showActivityElapsedTimeEnabled()),
             dom: { getDocument: () => page.platform.dom.getDocument() },
             getAssistantAvatarUrl: () => page.state.settings.storage.getAssistantAvatar(),
@@ -82,6 +83,7 @@ const initializeMessageManager = (page: ChatControllerInitializationContext): vo
             getCanonicalPlan: () => page.runtime.turnRuntime.optionalAgent()?.getCanonicalPlan() ?? null,
             getCurrentConversation: () => page.sessions.conversationView.current(),
             getCurrentRunningActivitySnapshot: () => page.sessions.conversationView.current()?.history?.runningActivity ?? null,
+            getPeopleThreadId: () => page.state.conversationState.peopleThreadId,
             resolveConversationById: (conversationId) => page.state.conversationState.conversations.get(conversationId) ?? null
         },
         runtime: {
@@ -96,6 +98,8 @@ const initializeMessageManager = (page: ChatControllerInitializationContext): vo
                     throw new Error('ChatMessageManager requires a storage manager');
                 }
                 await page.runtime.conversationRuntime.requireStorage().resubmitUserMessage(conversation, inputArguments);
+                const conversationId = normalizeConversationId(conversation.id);
+                if (conversationId) page.runtime.turnRuntime.optionalConversationInputs()?.onMessageResubmitted(conversationId, inputArguments.messageId);
             },
             deleteMessageByCursor: async (conversation, inputArguments) => {
                 if (!page.runtime.conversationRuntime.hasStorage()) {
@@ -175,7 +179,8 @@ const initializeMessageManager = (page: ChatControllerInitializationContext): vo
                 return await page.platform.api.webui.chat.agent.stopShellToolCall(normalizedConversationId, {
                     assistantTurnAtMs: payload.assistantTurnAtMs,
                     modelVariantIndex: payload.modelVariantIndex,
-                    toolCallId: payload.toolCallId
+                    toolCallId: payload.toolCallId,
+                    subagentChildCallId: payload.subagentChildCallId
                 });
             },
             isConversationExecuting: (conversationId) => page.sessions.conversationView.isExecuting(conversationId),

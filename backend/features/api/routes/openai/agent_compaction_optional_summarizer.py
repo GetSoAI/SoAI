@@ -20,6 +20,7 @@ from features.api.routes.openai.compaction.summarizer import (
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
+    from features.agent.session.compaction_budget import ResolvedCompactionBudget
     from features.api.runtime.context import ApiContext
     from features.api.streaming.types import StreamDependencies
 
@@ -33,14 +34,14 @@ def prepare_optional_compaction_summarizer(
     context: RequestContext,
     request_json: JSONDict,
     mode: str,
-    compaction_context_window_tokens: int | None,
+    compaction_budget: ResolvedCompactionBudget | None,
     task_type: TaskTypeId,
     owner_type: str,
     owner_id: str,
 ) -> Callable[[list[JSONDict]], Awaitable[str]] | None:
     if not is_agent_mode(mode):
         return None
-    if compaction_context_window_tokens is None:
+    if compaction_budget is None:
         return None
     requested_model = request_json.get("model")
     model_id = requested_model if isinstance(requested_model, str) else None
@@ -48,7 +49,7 @@ def prepare_optional_compaction_summarizer(
         return None
     summarizer_budget = resolve_compaction_summary_prompt_budget_from_context_window(
         config=api_context.dependencies.config,
-        context_window_tokens=compaction_context_window_tokens,
+        context_window_tokens=compaction_budget.context_window_tokens,
     )
     return prepare_agent_compaction_summarizer(
         request=request,
@@ -62,6 +63,6 @@ def prepare_optional_compaction_summarizer(
         owner_id=owner_id,
         prompt_token_counter=api_context.dependencies.prompt_token_counter,
         max_prompt_tokens=summarizer_budget,
-        max_output_tokens=compaction_context_window_tokens - summarizer_budget,
+        max_output_tokens=compaction_budget.context_window_tokens - summarizer_budget,
         on_text_delta=None,
     )

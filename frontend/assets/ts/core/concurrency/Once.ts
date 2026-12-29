@@ -20,10 +20,6 @@ class OnceGuard {
         this.#disposed = true;
     }
 
-    hasRun(): boolean {
-        return this.#didRun;
-    }
-
     isDisposed(): boolean {
         return this.#disposed;
     }

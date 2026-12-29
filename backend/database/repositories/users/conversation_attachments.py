@@ -10,6 +10,8 @@ from database.repositories.users.conversation_attachment_deletion_sync import (
     sync_mark_reclaimable_attachment_unused,
     sync_mark_unbound_attachment_unused,
     sync_prepare_unbound_attachment_deletion,
+    sync_prune_attachment_upload_withdrawals,
+    sync_withdraw_attachment_upload,
 )
 from database.repositories.users.conversation_attachment_physical_sync import (
     sync_stage_conversation_attachment,
@@ -25,7 +27,7 @@ from database.repositories.users.conversation_attachment_recovery_queries import
 )
 
 if TYPE_CHECKING:
-    from core.attachments.attachment_deletion import AttachmentDeletionPlan
+    from core.attachments.protocols_database import AttachmentDeletionPlan
     from core.types.json import JSONDict
     from database.repositories.dependencies import DatabaseRepositoryDependencies
 
@@ -51,6 +53,9 @@ class DatabaseConversationAttachments:
         client_attachment_id: str,
         created_at_ms: int,
         expires_at_ms: int,
+        upload_origin: str = "direct",
+        vision_input_allowed: bool = True,
+        upload_deadline_monotonic_ms: int | None = None,
     ) -> JSONDict:
         return await self.core.writer.queue_write_operation(
             sync_stage_conversation_attachment,
@@ -66,6 +71,9 @@ class DatabaseConversationAttachments:
             client_attachment_id,
             created_at_ms,
             expires_at_ms,
+            upload_origin,
+            vision_input_allowed,
+            upload_deadline_monotonic_ms,
         )
 
     async def get_attachment(
@@ -140,6 +148,27 @@ class DatabaseConversationAttachments:
             user_id,
             attachment_id,
             updated_at_ms,
+        )
+
+    async def withdraw_attachment_upload(
+        self,
+        *,
+        conv_id: str,
+        user_id: int,
+        client_attachment_id: str,
+        updated_at_ms: int,
+    ) -> JSONDict | None:
+        return await self.core.writer.queue_write_operation(
+            sync_withdraw_attachment_upload,
+            conv_id,
+            user_id,
+            client_attachment_id,
+            updated_at_ms,
+        )
+
+    async def prune_attachment_upload_withdrawals(self, *, limit: int) -> int:
+        return await self.core.writer.queue_write_operation(
+            sync_prune_attachment_upload_withdrawals, limit
         )
 
     async def mark_reclaimable_attachment_unused(

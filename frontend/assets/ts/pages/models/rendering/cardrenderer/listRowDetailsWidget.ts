@@ -1,14 +1,16 @@
 /* SoAI - Models page list row details widget [frontend/assets/ts/pages/models/rendering/cardrenderer/listRowDetailsWidget.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { renderCollectionListFact, renderCollectionListStatus } from '@core/uiprimitives/listTable.ts';
+import { toTrustedUiHtml } from '@core/security/public.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { MODELS_ACTION_METRIC_BADGE } from '@core/models/pageActions.ts';
 import { formatBytes } from '@core/primitives/byteSize.ts';
-import { formatCompactNumber } from '@core/primitives/compactNumber.ts';
 import { capitalize } from '@core/primitives/text.ts';
 import { isArray } from '@core/typeGuards.ts';
 import type { ModelData } from '@core/types/modelTypes.ts';
 import { renderAdaptiveNumber } from '@core/ui/adaptiveNumber.ts';
+import { formatModelParameterStatus, formatModelRequestCount, formatModelTokenCount } from '@pages/models/rendering/cardrenderer/service.ts';
 import type { ModelCardHost } from '@pages/models/rendering/cardrenderer/types.ts';
 
 interface ListFact {
@@ -20,21 +22,19 @@ interface ListFact {
 }
 
 const renderListFact = (fact: ListFact, host: ModelCardHost): string => {
-    const tag = fact.clickable ? 'button' : 'span';
-    const typeAttribute = fact.clickable ? ' type="button"' : '';
-    const actionAttribute = fact.clickable ? ` data-action="${MODELS_ACTION_METRIC_BADGE}"` : '';
-    const value = fact.compactValue ? renderAdaptiveNumber(String(fact.value), fact.compactValue) : host.presentation.sanitizeText(String(fact.value ?? ''));
-    return `<${tag}${typeAttribute} class="ui-collection-list__fact${fact.clickable ? ' ui-collection-list__fact--action' : ''}"${actionAttribute} data-metric-key="${host.sanitizeClassName(fact.key, 'metric')}"><span class="ui-metric-label">${host.presentation.sanitizeText(fact.label)}</span><span dir="auto" class="ui-metric-value">${value}</span></${tag}>`;
+    const value = String(fact.value ?? '');
+    const valueMarkup = fact.compactValue ? toTrustedUiHtml(renderAdaptiveNumber(value, fact.compactValue)) : undefined;
+    return renderCollectionListFact(host.sanitizeClassName(fact.key, 'metric'), fact.label, value, fact.clickable ? MODELS_ACTION_METRIC_BADGE : null, valueMarkup);
 };
 
 const buildModelListMetrics = (model: ModelData, host: ModelCardHost): string => {
-    const requestCount = host.metrics.formatNumber(host.metrics.resolveModelRequestCount(model));
+    const requestCount = formatModelRequestCount(model, host);
     const typeLabel = model.type === 'local' ? i18n.t('models.types.local') : capitalize(model.type || i18n.t('models.types.unknown'));
     const commonFacts: ListFact[] = [
         {
             key: 'PARAMETERS',
             label: i18n.t('models.metrics.parameters'),
-            value: model.modelHasCustomParameters ? i18n.t('models.metrics.custom') : i18n.t('models.metrics.default'),
+            value: formatModelParameterStatus(model),
             clickable: true
         },
         { key: 'REQUESTS', label: i18n.t('models.metrics.requests'), value: requestCount, clickable: true },
@@ -53,13 +53,13 @@ const buildModelListMetrics = (model: ModelData, host: ModelCardHost): string =>
     }
 
     if (host.status.isExternalProviderModel(model)) {
-        const tokens = host.metrics.resolveModelTokenCount(model);
-        return [{ key: 'TOKENS', label: i18n.t('models.metrics.tokens'), value: host.metrics.formatNumber(tokens), compactValue: formatCompactNumber(tokens), clickable: true }, ...commonFacts].map((fact) => renderListFact(fact, host)).join('');
+        const tokens = formatModelTokenCount(model, host);
+        return [{ key: 'TOKENS', label: i18n.t('models.metrics.tokens'), value: tokens.fullValue, compactValue: tokens.compactValue, clickable: true }, ...commonFacts].map((fact) => renderListFact(fact, host)).join('');
     }
 
     return [{ key: 'MODEL_SIZE', label: i18n.t('models.metrics.modelSize'), value: formatBytes(model.sizeBytes), clickable: true }, ...commonFacts].map((fact) => renderListFact(fact, host)).join('');
 };
 
-const buildModelListStatus = (label: string, className: string, host: ModelCardHost): string => `<span class="ui-collection-list__status ${host.sanitizeClassName(className, 'status-neutral')}"><span class="status-led status-led-sm status-led-no-margin" aria-hidden="true"></span><span>${host.presentation.sanitizeText(label)}</span></span>`;
+const buildModelListStatus = (label: string, className: string, host: ModelCardHost): string => renderCollectionListStatus(label, host.sanitizeClassName(className, 'status-neutral'));
 
 export { buildModelListMetrics, buildModelListStatus };

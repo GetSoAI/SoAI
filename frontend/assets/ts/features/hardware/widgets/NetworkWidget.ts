@@ -53,10 +53,6 @@ class NetworkWidget extends BaseHardwareWidget<NetworkDeviceData> {
         return 'network';
     }
 
-    override getDefaultMetric(): string {
-        return 'download';
-    }
-
     override getMetricsConfig(): MetricsConfigMap {
         return NETWORK_METRICS_MAP;
     }

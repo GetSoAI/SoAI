@@ -79,25 +79,8 @@ const readBooleanSetting = (getter: (() => boolean) | undefined, message: string
     }
 };
 
-const writeBooleanSetting = (setter: ((value: boolean) => void) | undefined, value: boolean, message: string, reportError: LiveStatusOverlayErrorReporter): void => {
-    if (!isFunction(setter)) {
-        return;
-    }
-
-    try {
-        setter(value);
-    } catch (error) {
-        const runtimeError = ensureError(error);
-        reportError(message, runtimeError, 'error');
-    }
-};
-
 const readSetting = (state: LiveStatusOverlayState, reportError: LiveStatusOverlayErrorReporter): boolean => {
     return readBooleanSetting(state.storage?.getLiveStatusOverlayEnabled, 'Failed to read live status overlay enabled setting', reportError);
 };
 
-const writeSetting = (state: LiveStatusOverlayState, enabled: boolean, reportError: LiveStatusOverlayErrorReporter): void => {
-    writeBooleanSetting(state.storage?.setLiveStatusOverlayEnabled, enabled, 'Failed to persist live status overlay preference', reportError);
-};
-
-export { ensureLiveStatusOverlayStorage, getTelemetryServiceFromState, readSetting, resolveStreamManager, writeSetting };
+export { ensureLiveStatusOverlayStorage, getTelemetryServiceFromState, readSetting, resolveStreamManager };

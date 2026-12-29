@@ -3,34 +3,32 @@
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from core.attachments.attachment_constants import WEBUI_CHAT_ATTACHMENT_PURPOSE
+from core.attachments.attachment_descriptor_snapshot import (
+    close_attachment_descriptor_snapshot,
+    load_physical_attachment_snapshot,
+)
 from core.attachments.attachment_event_payloads import conversation_attachment_changed_event
 from core.attachments.attachment_parse_classification import (
     ATTACHMENT_PARSE_CONTEXT_REASON,
-    classify_attachment_descriptor_for_provider,
+    classify_attachment_snapshot_for_provider,
 )
 from core.attachments.attachment_parse_failure import mark_attachment_parse_failed
 from core.attachments.attachment_parse_persistence import persist_attachment_parse_outcome
+from core.attachments.physical_attachment_files import load_soai_file_record
 from core.concurrency.bounded_blocking import BoundedBlockingPool
-from core.concurrency.deadlines import deadline_after
-from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.di.validation import require_dependencies
 from core.errors.exception_logging import log_exception
-from core.errors.exceptions import ValidationError
+from core.errors.exceptions import InsufficientDiskSpaceError
+from core.errors.external_service_exception import ExternalServiceError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
-from core.files.content_errors import FileContentChangedError
-from core.files.content_verification import verify_descriptor_content
-from core.files.managed_file_opening import ManagedFileDescriptor, open_managed_file_descriptor
 from core.files.managed_storage_errors import FileStorageSecurityError
 from core.files.storage_root_resolution import resolve_managed_files_storage_root
 from core.logging.trace import get_logger
 from core.media.config import resolve_media_parse_timeout
 from core.runtime.request_context import create_system_context
-from core.timing.constants import INTERACTIVE_TIMEOUT_SEC
 from core.timing.epoch import epoch_ms
 from core.users.ocr_preferences import resolve_user_ocr_language
 from core.validation.strict_numbers import require_non_negative_int_strict
@@ -50,6 +48,7 @@ if TYPE_CHECKING:
         FileParserRegistryFactoryProtocol,
         FilesPathResolverProtocol,
     )
+    from core.hardware.protocols_storage import DiskSpaceReservationProviderProtocol
     from core.types.json import JSONDict
     from core.users.protocols_database import DatabaseUsersProtocol
 
@@ -80,6 +79,7 @@ class DirectAttachmentParseDependencies:
     parser_registry_factory: FileParserRegistryFactoryProtocol
     event_bus: EventBusProtocol
     file_content_pool: BoundedBlockingPool
+    storage_manager: DiskSpaceReservationProviderProtocol
 
     def __post_init__(self) -> None:
         require_dependencies(
@@ -93,6 +93,7 @@ class DirectAttachmentParseDependencies:
             parser_registry_factory=self.parser_registry_factory,
             event_bus=self.event_bus,
             file_content_pool=self.file_content_pool,
+            storage_manager=self.storage_manager,
         )
 
 
@@ -107,61 +108,6 @@ def _require_attachment_string(attachment: JSONDict, field_name: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise FileStorageSecurityError("Attachment metadata is invalid.")
     return value
-
-
-def _close_managed_file_descriptor(managed: ManagedFileDescriptor) -> None:
-    os.close(managed.descriptor)
-
-
-async def _open_verified_attachment_descriptor(
-    *,
-    deps: DirectAttachmentParseDependencies,
-    attachment: JSONDict,
-    user_id: int,
-) -> int:
-    file_id = _require_attachment_string(attachment, "file_id")
-    record = await deps.database_files.get_file_info_with_path(
-        file_id,
-        enforce_owner=True,
-        user_id=user_id,
-        api_key_id=None,
-    )
-    if record is None:
-        raise FileStorageSecurityError("Attachment file catalog row is missing.")
-    if record["purpose"] != WEBUI_CHAT_ATTACHMENT_PURPOSE or record["api_key_id"] is not None:
-        raise FileStorageSecurityError("Attachment file catalog row is invalid.")
-    deadline = deadline_after(float(INTERACTIVE_TIMEOUT_SEC))
-    managed = await run_joined_thread_call(
-        open_managed_file_descriptor,
-        resolve_managed_files_storage_root(deps.config, deps.files),
-        record["file_path"],
-        task_name="direct-attachment-managed-open",
-        pool=deps.file_content_pool,
-        admission_deadline=deadline,
-        retain_resources_until_complete=True,
-        cancelled_result_cleanup=_close_managed_file_descriptor,
-    )
-    completed = False
-    try:
-        if managed.size_bytes != record["size_bytes"]:
-            raise FileStorageSecurityError("Attachment file size changed before parsing.")
-        try:
-            await verify_descriptor_content(
-                managed.descriptor,
-                expected_size=record["size_bytes"],
-                expected_sha256=record["content_sha256"],
-                pool=deps.file_content_pool,
-                deadline=deadline,
-            )
-        except (ValidationError, FileContentChangedError) as exception:
-            raise FileStorageSecurityError(
-                "Attachment file content could not be verified before parsing.",
-            ) from exception
-        completed = True
-        return managed.descriptor
-    finally:
-        if not completed:
-            os.close(managed.descriptor)
 
 
 async def _publish_attachment(
@@ -188,25 +134,34 @@ async def parse_direct_attachment(
         settings = read_provider_text_settings(deps.config)
         filename = _require_attachment_string(attachment, "filename")
         mime_type = _require_attachment_string(attachment, "mime_type")
-        descriptor = await _open_verified_attachment_descriptor(
-            deps=deps,
-            attachment=attachment,
-            user_id=user_id,
+        record = await load_soai_file_record(
+            deps.database_files, user_id=user_id, attachment=attachment
         )
+        if record is None:
+            raise FileStorageSecurityError("Attachment file catalog row is missing.")
+        snapshot = await load_physical_attachment_snapshot(
+            resolve_managed_files_storage_root(deps.config, deps.files),
+            file_content_pool=deps.file_content_pool,
+            storage_manager=deps.storage_manager,
+            record=record,
+            attachment=attachment,
+        )
+        if snapshot is None:
+            raise FileStorageSecurityError("Attachment content could not be verified for parsing.")
         try:
-            outcome = await classify_attachment_descriptor_for_provider(
+            outcome = await classify_attachment_snapshot_for_provider(
                 ocr_language=ocr_language,
-                file_content_pool=deps.file_content_pool,
                 request_context=create_system_context(
                     ATTACHMENT_PARSE_CONTEXT_REASON,
                     user_id=user_id,
                 ),
                 document_reader=deps.document_reader,
                 parser_registry_factory=deps.parser_registry_factory,
-                descriptor=descriptor,
+                snapshot=snapshot,
                 filename=filename,
                 mime_type=mime_type,
                 max_chars=settings.max_store_chars,
+                allow_image_input=attachment.get("vision_input_allowed") is not False,
                 parse_timeout_sec=resolve_media_parse_timeout(
                     deps.config,
                     filename=filename,
@@ -215,7 +170,7 @@ async def parse_direct_attachment(
                 ),
             )
         finally:
-            os.close(descriptor)
+            close_attachment_descriptor_snapshot(snapshot)
         updated = await persist_attachment_parse_outcome(
             deps.database_attachments,
             conv_id=conv_id,
@@ -229,6 +184,8 @@ async def parse_direct_attachment(
             status="parsed" if updated is not None else "stale",
             attachment=updated,
         )
+    except (ExternalServiceError, InsufficientDiskSpaceError, TimeoutError):
+        raise
     except DIRECT_ATTACHMENT_PARSE_EXCEPTIONS as exception:
         log_exception(
             get_logger(LOGGER_NAME),

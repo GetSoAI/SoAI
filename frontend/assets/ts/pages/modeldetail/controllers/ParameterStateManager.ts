@@ -6,7 +6,7 @@ import type { JsonValue } from '@core/types/jsonValues.ts';
 import { deepClone } from '@core/primitives/clone.ts';
 import { hasOwn, isArray, isNullOrUndefined, isObject, isString } from '@core/typeGuards.ts';
 import { filterNonEmptyStringArrayValue } from '@core/types/payloadArrayReaders.ts';
-import type { Parameter, ParameterCategory, ParameterCollection, ParameterDefinition, ParametersPayload } from '@pages/modeldetail/contracts/parameterTypes.ts';
+import type { Parameter, ParameterCategory, ParameterCollection, ParameterDefinition, ParametersPayload } from '@core/models/modelParameterTypes.ts';
 import { areValuesEqual, sanitizeParameterValue } from '@pages/modeldetail/mappers/parameterValueNormalization.ts';
 
 interface ParameterMetadata {
@@ -36,6 +36,7 @@ const isCustomizedValue = (parameter: Parameter | null | undefined, valueOverrid
     const definition = parameter?.definition && isObject(parameter.definition) ? parameter.definition : {};
     const hasDefault = parameter?.hasDefault ?? definition.hasDefault ?? 'default' in definition;
     const sanitized = sanitizeParameterValue(parameter, valueOverride ?? null, { treatDefaultAsNull: false });
+    if (definition.requestDefaults) return !isNullOrUndefined(sanitized);
     const effectiveValue = isNullOrUndefined(sanitized) && hasDefault ? definition.default : sanitized;
     if (hasDefault) {
         return !areValuesEqual(effectiveValue, definition.default);
@@ -75,16 +76,8 @@ class ParameterStateManager {
         return deepClone(this.#parameters);
     }
 
-    get originalParameters(): ParameterCollection {
-        return deepClone(this.#originalParameters);
-    }
-
     get categories(): Record<string, ParameterCategory> {
         return deepClone(this.#categories);
-    }
-
-    get customizedParameters(): Set<string> {
-        return new Set(this.#customizedParameters);
     }
 
     get metadata(): Map<string, ParameterMetadata> {
@@ -110,7 +103,7 @@ class ParameterStateManager {
             if (!isObject(parameter)) return;
             const rawCurrentValue = hasOwn(parameter, 'currentValue') ? parameter.currentValue : undefined;
             const sanitized = sanitizeParameterValue(parameter, rawCurrentValue, { treatDefaultAsNull: false });
-            parameter.currentValue = sanitized;
+            parameter.currentValue = parameter.definition?.requestDefaults && parameter.isCustom === false ? null : sanitized;
             const definition = parameter.definition && isObject(parameter.definition) ? parameter.definition : {};
             const linkedParameterNameCandidate = definition.linkedParameterName;
             const linkedParameterName = isString(linkedParameterNameCandidate) && linkedParameterNameCandidate.trim().length > 0 ? linkedParameterNameCandidate : null;

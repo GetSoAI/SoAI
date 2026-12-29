@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { notificationsPath } from '@core/api/endpoints/uiPaths.ts';
+import { NOTIFICATION_HEADERS } from '@core/notifications/contracts.ts';
 import type { ApiClient } from '@core/api/service.ts';
 import { SequenceToken } from '@core/concurrency/sequenceToken.ts';
 import { errorHandler } from '@core/errorHandler.ts';
@@ -193,6 +194,7 @@ class NotificationCenterDataController {
         this.#emitSnapshot(getNotificationCenterSnapshot(this.#pagingState), { status: 'ready', error: null });
         try {
             const payload = await this.#dependencies.apiClient.get(notificationsPath(), {
+                headers: NOTIFICATION_HEADERS,
                 query: {
                     limit: 100,
                     'before_created_at_ms': nextCursor.createdAtMs,

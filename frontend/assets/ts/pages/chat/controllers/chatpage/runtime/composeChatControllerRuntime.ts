@@ -1,6 +1,8 @@
 /* SoAI - Chat controller runtime composition [frontend/assets/ts/pages/chat/controllers/chatpage/runtime/composeChatControllerRuntime.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { i18n } from '@core/i18n/index.ts';
+import type { PageStreaming, PageStreamingOwnerHost } from '@core/routing/pages/basepagestreams/PageStreaming.ts';
 import type { ModuleLogger } from '@core/moduleContext.ts';
 import type { ApiClient } from '@core/api/service.ts';
 import type { PageContext } from '@core/pagecontext/public.ts';
@@ -9,9 +11,9 @@ import type { PageDom } from '@core/routing/pages/basepagecore/PageDom.ts';
 import type { PageFeedback } from '@core/routing/pages/basepagecore/PageFeedback.ts';
 import type { PageResources } from '@core/routing/pages/basepagecore/PageResources.ts';
 import type { PageUi } from '@core/routing/pages/basepagecore/PageUi.ts';
-import type { PageStreaming } from '@core/routing/pages/basepagestreams/PageStreaming.ts';
 import type { PageRouting } from '@core/routing/router/types.ts';
 import { isConversationAuthorityLocked } from '@core/chat/conversationAuthorityLock.ts';
+import { buildBackendChatPreferencesPatch } from '@features/chat/public.ts';
 import { ChatModelControlController } from '@pages/chat/controllers/chatmodelcontrol/ChatModelControlController.ts';
 import { CHAT_MODEL_CONTROL_ROOT_SELECTOR } from '@pages/chat/controllers/chatmodelcontrol/chatModelControlDomController.ts';
 import { resolveEffectiveModelsForChatModelControl } from '@pages/chat/controllers/chatmodelcontrol/chatModelControlStateManager.ts';
@@ -21,6 +23,7 @@ import { createChatAgentService } from '@pages/chat/controllers/chatpage/constru
 import { createChatConversationActionsController } from '@pages/chat/controllers/chatpage/construction/createConversationActionsController.ts';
 import { createChatMessageSendingController } from '@pages/chat/controllers/chatpage/construction/createMessageSendingController.ts';
 import type { ChatMessageSendingController } from '@pages/chat/controllers/chatmessagesendingcontroller/ChatMessageSendingController.ts';
+import { ConversationSendLockManager, resolveSendLockKey } from '@pages/chat/controllers/chatmessagesendingcontroller/ConversationSendLockManager.ts';
 import { createChatModelsController } from '@pages/chat/controllers/chatpage/construction/createModelsController.ts';
 import { createChatVoiceCallController } from '@pages/chat/controllers/chatpage/construction/createVoiceCallController.ts';
 import { ensureChatPageManagersInitialized } from '@pages/chat/controllers/chatpage/construction/initializers/effects.ts';
@@ -77,6 +80,7 @@ interface ChatControllerRuntimePage {
     pageElements: PageUi;
     pageLifecycle: PageLifecycle;
     pageResources: PageResources;
+    streaming: PageStreamingOwnerHost['streaming'];
     uiBehaviors: UiBehaviorHost;
 }
 
@@ -115,6 +119,7 @@ interface ChatControllerRuntime {
 
 const composeChatControllerRuntime = (composition: ChatControllerRuntimeDependencies, logger: ModuleLogger): ChatControllerRuntime => {
     const { actionComposition, agentComposition, domain, managerComposition, page, platform, sessions, state } = composition;
+    const sendLocks = new ConversationSendLockManager();
     const modelTransition = { conversationState: state.conversationState, pageDom: page.pageDom, composer: sessions.composer };
     const conversationTransition = { ...modelTransition, composerSurface: domain.composerSurface, runtimeServices: state.runtimeServices, voiceSession: sessions.voiceSession };
     const initializeAgent = (): void => {
@@ -142,7 +147,7 @@ const composeChatControllerRuntime = (composition: ChatControllerRuntimeDependen
                 runtime: { conversationRuntime: domain.conversationRuntime, turnRuntime: domain.turnRuntime, composerSurface: domain.composerSurface, configurationRuntime: domain.configurationRuntime },
                 state: { preferences: managerComposition.state.preferences, conversationState: state.conversationState, settings: state.settings, viewState: state.viewState, runtimeServices: state.runtimeServices, conversationView: sessions.conversationView, modelSession: sessions.modelSession },
                 sessions: { composer: sessions.composer, taskScope: agentComposition.sessions.taskScope, uiBehaviors: page.uiBehaviors, presentation: sessions.presentation, configurationSession: managerComposition.sessions.configurationSession, conversationToolbarSession: actionComposition.conversationToolbarSession, promptPickerSession: actionComposition.promptPickerSession, characterMapSession: actionComposition.characterMapSession, avatar: actionComposition.avatar, voiceSession: sessions.voiceSession, conversationActions, messageSending },
-                page: { services: agentComposition.page.services, pageElements: page.pageElements, pageLifecycle: page.pageLifecycle, pageDom: page.pageDom, pageResources: page.pageResources, feedback: page.feedback },
+                page: { services: agentComposition.page.services, pageElements: page.pageElements, pageLifecycle: page.pageLifecycle, pageDom: page.pageDom, pageResources: page.pageResources, streaming: page.streaming, feedback: page.feedback },
                 platform: { api: platform.api, router: platform.router, dom: platform.dom },
                 callbacks: actionComposition.callbacks
             });
@@ -182,11 +187,29 @@ const composeChatControllerRuntime = (composition: ChatControllerRuntimeDependen
             feedback: page.feedback,
             pageDom: page.pageDom
         },
-        (message, error) => {
-            logger('warn', message, error);
-        }
+        (message, error) => logger('warn', message, error)
     );
     const modelControl = new ChatModelControlController({
+        people: {
+            api: platform.api.webui.chat.people,
+            enabled: () => state.settings.parameters.showPeople && !page.pageLifecycle.isDestroyed,
+            ownsSelection: () => {
+                const owner = platform.pageContext.presentationOwner;
+                const selected = state.conversationState.currentConversationId;
+                const route = platform.router.getCurrentRoute();
+                return () => owner.type !== 'global' && owner.admission.isCurrent() && owner.presentation.isFocused() && platform.router.getCurrentRoute() === route && state.conversationState.currentConversationId === selected;
+            },
+            signal: () => page.pageLifecycle.signal(),
+            viewer: async () => (await platform.api.webui.auth.getMe()).id,
+            navigate: async (id) => {
+                sessions.conversationView.requireActions().collapseSidebarIfNarrowViewport();
+                await state.conversationState.recipients?.open(id);
+            },
+            failed: (error) => {
+                logger('warn', 'People selection failed', error);
+                page.feedback.show(i18n.t('chat.errors.conversationUnavailable'), 'error');
+            }
+        },
         pageDom: page.pageDom,
         pageContext: platform.pageContext,
         getCachedIcon: (name, options) => sessions.presentation.cachedIcon(name, options),
@@ -199,24 +222,20 @@ const composeChatControllerRuntime = (composition: ChatControllerRuntimeDependen
         get modelStreamHasPayload() {
             return state.conversationState.modelStreamHasPayload;
         },
+        recipientName: () => state.conversationState.recipientName,
         hasSelectableModels: () => state.conversationState.modelAvailability?.hasSelectableModels() === true,
         getCurrentConversation: () => sessions.conversationView.current(),
         navigateWithQuery: (targetPage, query) => platform.router.navigateWithQuery(targetPage, query),
         isModelSelectionLocked: () => {
             const conversation = sessions.conversationView.current();
-            return isConversationAuthorityLocked(conversation) || (conversation !== null && sessions.conversationView.isExecuting(conversation.id));
+            return sendLocks.isHeld(resolveSendLockKey(conversation?.id)) || isConversationAuthorityLocked(conversation) || (conversation !== null && sessions.conversationView.isExecuting(conversation.id));
         },
         resolveChatModelControlRoots: () => page.pageDom.query(CHAT_MODEL_CONTROL_ROOT_SELECTOR).filter((element): element is HTMLElement => element instanceof HTMLElement && element.dataset['scope'] !== 'configuration'),
         resolveModelControlOverlayBoundary: () => null,
         resolveEffectiveModels: () => resolveEffectiveModelsForChatModelControl({ conversation: sessions.conversationView.current(), fallbackModelId: state.conversationState.currentModel }),
         applyEffectiveModels: async (models) => {
-            const conversation = sessions.conversationView.current();
-            const current = resolveEffectiveModelsForChatModelControl({ conversation, fallbackModelId: state.conversationState.currentModel });
-            if (models.primary !== current.primary) {
-                setCurrentModelForChatPage(modelTransition, models.primary);
-            }
-            if (conversation) {
-                await updateConversationModelSettingsForChatModelControl(
+            const persist = (conversation: import('@features/chat/public.ts').Conversation) =>
+                updateConversationModelSettingsForChatModelControl(
                     {
                         ensureConversationPersisted: async (candidate) => domain.conversationRuntime.requireConversation().ensureConversationPersisted(candidate),
                         updateConversationSettings: async (conversationId, patch) => domain.conversationRuntime.requireConversation().updateConversationSettings(conversationId, patch),
@@ -225,9 +244,24 @@ const composeChatControllerRuntime = (composition: ChatControllerRuntimeDependen
                     conversation,
                     models
                 );
+            if (state.conversationState.peopleThreadId) {
+                await sessions.conversationView.requireActions().createConversation({ prepareNew: persist, transferMode: 'restore' });
                 return;
             }
-            await managerComposition.state.preferences.persistBackend();
+            const conversation = sessions.conversationView.current();
+            await sendLocks.runModelSelection(resolveSendLockKey(conversation?.id), async () => {
+                const current = resolveEffectiveModelsForChatModelControl({ conversation, fallbackModelId: state.conversationState.currentModel });
+                const modelGeneration = state.conversationState.currentModelGeneration;
+                if (conversation) {
+                    await persist(conversation);
+                } else {
+                    const patch = buildBackendChatPreferencesPatch(models.primary, state.settings.parameters, state.settings.backendPreferences);
+                    if (Object.keys(patch).length > 0) await managerComposition.state.preferences.persistConfigurationPatch(patch);
+                }
+                if (!page.pageLifecycle.isDestroyed && state.conversationState.currentModelGeneration === modelGeneration && (sessions.conversationView.current()?.id ?? null) === (conversation?.id ?? null) && models.primary !== current.primary) {
+                    setCurrentModelForChatPage(modelTransition, models.primary);
+                }
+            });
         },
         updateModelUI: () => sessions.modelSession.updateUi(),
         isConversationExecuting: (conversationId) => sessions.conversationView.isExecuting(conversationId)
@@ -256,7 +290,9 @@ const composeChatControllerRuntime = (composition: ChatControllerRuntimeDependen
             dom: platform.dom,
             api: platform.api
         },
-        (owner) => initialization.ensureInitialized(owner)
+        (owner) => initialization.ensureInitialized(owner),
+        sendLocks,
+        (taskId, options) => page.streaming.runtime().tasks.trackAcceptedTask(taskId, options)
     );
     const detachedWindowHost: DetachedWindowHost = {
         runtime: {
@@ -266,6 +302,7 @@ const composeChatControllerRuntime = (composition: ChatControllerRuntimeDependen
             flushComposerDraft: async (reason) => await sessions.composer.flushDraft(reason)
         },
         state: {
+            getPeopleThread: () => state.conversationState.peopleThreadId,
             hasConversation: (conversationId) => state.conversationState.conversations.has(conversationId),
             getCurrentConversationId: () => state.conversationState.currentConversationId,
             setCurrentConversationId: (conversationId) => setCurrentConversationIdForChatPage(conversationTransition, conversationId),

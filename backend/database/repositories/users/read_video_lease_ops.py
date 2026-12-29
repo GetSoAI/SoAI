@@ -5,14 +5,17 @@ from __future__ import annotations
 
 import sqlite3
 
-from core.errors.exceptions import ValidationError
+from core.errors.exceptions import SoAITimeoutError, StateError, ValidationError
 from core.read_video.enums import ReadVideoJobStatus, ReadVideoLeaseResult
 from core.read_video.operations import ReadVideoLeaseOutcome, ReadVideoLeaseRequest
 from core.read_video.records import ReadVideoJobRecord
+from core.timing.epoch import epoch_ms
 from database.core.query_execution import (
     sync_fetch_changes_count,
     sync_fetch_one_as_dict,
+    sync_fetch_one_scalar,
 )
+from database.core.sqlite_numbers import coerce_required_int_from_sqlite_row
 from database.repositories.users.read_video_rows import (
     READ_VIDEO_JOB_COLUMNS,
     parse_read_video_job_row,
@@ -20,6 +23,7 @@ from database.repositories.users.read_video_rows import (
 )
 
 __all__ = (
+    "read_video_lease_is_current",
     "sync_acquire_lease",
     "sync_create_job",
     "sync_delete_job",
@@ -29,8 +33,14 @@ __all__ = (
 )
 
 
-def sync_delete_job(conn: sqlite3.Connection, job_id: str) -> None:
-    conn.execute("DELETE FROM read_video_jobs WHERE job_id = ?", (job_id,))
+def sync_delete_job(conn: sqlite3.Connection, job_id: str, now_ms: int) -> None:
+    conn.execute(
+        """
+        DELETE FROM read_video_jobs WHERE job_id = ? AND expires_at_ms < ?
+          AND (lease_expires_at_ms IS NULL OR lease_expires_at_ms < ?)
+        """,
+        (job_id, now_ms, now_ms),
+    )
 
 
 def sync_create_job(conn: sqlite3.Connection, job: ReadVideoJobRecord) -> bool:
@@ -109,18 +119,41 @@ def sync_acquire_lease(
     conn: sqlite3.Connection,
     request: ReadVideoLeaseRequest,
 ) -> ReadVideoLeaseOutcome:
+    now_ms = max(request.now_ms, epoch_ms())
     current = _select_job(conn, request.job_id)
     if current is None:
         return ReadVideoLeaseOutcome(result=ReadVideoLeaseResult.NOT_FOUND, job=None)
-    if current.status == ReadVideoJobStatus.COMPLETED:
-        return ReadVideoLeaseOutcome(result=ReadVideoLeaseResult.COMPLETED, job=current)
     if (
         current.lease_token is not None
         and current.lease_expires_at_ms is not None
-        and current.lease_expires_at_ms >= request.now_ms
+        and current.lease_expires_at_ms >= now_ms
         and current.lease_token != request.lease_token
     ):
         return ReadVideoLeaseOutcome(result=ReadVideoLeaseResult.BUSY, job=current)
+    if current.expires_at_ms < now_ms:
+        return ReadVideoLeaseOutcome(result=ReadVideoLeaseResult.NOT_FOUND, job=None)
+    if current.status == ReadVideoJobStatus.COMPLETED:
+        return ReadVideoLeaseOutcome(result=ReadVideoLeaseResult.COMPLETED, job=current)
+    if request.max_active_jobs is not None:
+        active_jobs = sync_fetch_one_as_dict(
+            conn.execute(
+                """
+            SELECT COUNT(*) AS active_jobs FROM read_video_jobs
+            WHERE user_id = ? AND job_id != ? AND status = 'running'
+              AND lease_token IS NOT NULL AND lease_expires_at_ms >= ?
+            """,
+                (current.user_id, request.job_id, now_ms),
+            )
+        )
+        if active_jobs is None:
+            raise StateError("read_video active job count is unavailable.")
+        if (
+            coerce_required_int_from_sqlite_row(active_jobs, "active_jobs")
+            >= request.max_active_jobs
+        ):
+            return ReadVideoLeaseOutcome(result=ReadVideoLeaseResult.CAPACITY_REACHED, job=None)
+    if request.lease_expires_at_ms < now_ms:
+        raise SoAITimeoutError("read_video lease admission expired in the database queue.")
     conn.execute(
         """
         UPDATE read_video_jobs
@@ -134,12 +167,26 @@ def sync_acquire_lease(
             request.lease_expires_at_ms,
             request.active_task_id,
             request.active_tool_call_id,
-            request.now_ms,
+            now_ms,
             request.job_id,
         ),
     )
     acquired = _select_job(conn, request.job_id)
     return ReadVideoLeaseOutcome(result=ReadVideoLeaseResult.ACQUIRED, job=acquired)
+
+
+def read_video_lease_is_current(conn: sqlite3.Connection, job_id: str, lease_token: str) -> bool:
+    lease = sync_fetch_one_scalar(
+        conn.execute(
+            """
+        SELECT 1 FROM read_video_jobs
+        WHERE job_id = ? AND lease_token = ? AND status = 'running'
+          AND lease_expires_at_ms >= ?
+            """,
+            (job_id, lease_token, epoch_ms()),
+        )
+    )
+    return lease == 1
 
 
 def sync_renew_lease(
@@ -149,13 +196,16 @@ def sync_renew_lease(
     lease_expires_at_ms: int,
     now_ms: int,
 ) -> bool:
+    now_ms = max(now_ms, epoch_ms())
+    if lease_expires_at_ms < now_ms:
+        return False
     conn.execute(
         """
         UPDATE read_video_jobs
         SET lease_expires_at_ms = ?, updated_at_ms = ?
-        WHERE job_id = ? AND lease_token = ? AND lease_expires_at_ms IS NOT NULL
+        WHERE job_id = ? AND lease_token = ? AND status = 'running' AND lease_expires_at_ms >= ?
         """,
-        (lease_expires_at_ms, now_ms, job_id, lease_token),
+        (lease_expires_at_ms, now_ms, job_id, lease_token, now_ms),
     )
     return sync_fetch_changes_count(conn) > 0
 
@@ -206,25 +256,24 @@ def sync_finalize_job(
     now_ms: int,
 ) -> bool:
     _validate_finalize_status(status, error_code, error_message)
-    if status == ReadVideoJobStatus.COMPLETED:
-        conn.execute(
-            """
-            UPDATE read_video_jobs
-            SET status = ?, error_code = ?, error_message = ?, lease_token = NULL,
-                lease_owner = NULL, lease_expires_at_ms = NULL, percent_complete = 100,
-                updated_at_ms = ?
-            WHERE job_id = ? AND lease_token = ? AND status = 'running'
-            """,
-            (status.value, error_code, error_message, now_ms, job_id, lease_token),
-        )
-    else:
-        conn.execute(
-            """
-            UPDATE read_video_jobs
-            SET status = ?, error_code = ?, error_message = ?, lease_token = NULL,
-                lease_owner = NULL, lease_expires_at_ms = NULL, updated_at_ms = ?
-            WHERE job_id = ? AND lease_token = ? AND status = 'running'
-            """,
-            (status.value, error_code, error_message, now_ms, job_id, lease_token),
-        )
+    now_ms = max(now_ms, epoch_ms())
+    conn.execute(
+        """
+        UPDATE read_video_jobs
+        SET status = ?, error_code = ?, error_message = ?, lease_token = NULL,
+            lease_owner = NULL, lease_expires_at_ms = NULL, percent_complete = COALESCE(?, percent_complete),
+            updated_at_ms = ?
+        WHERE job_id = ? AND lease_token = ? AND status = 'running' AND lease_expires_at_ms >= ?
+        """,
+        (
+            status.value,
+            error_code,
+            error_message,
+            100 if status == ReadVideoJobStatus.COMPLETED else None,
+            now_ms,
+            job_id,
+            lease_token,
+            now_ms,
+        ),
+    )
     return sync_fetch_changes_count(conn) > 0

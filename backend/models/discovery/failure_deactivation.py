@@ -5,39 +5,77 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from core.errors.exception_logging import log_exception
+from core.errors.exception_logging import log_exception, log_handled_exception
+from core.errors.exceptions import SoAIError
 from core.logging.trace import get_logger
 from core.metrics.protocols import MetricsManagerProtocol
-from core.models.protocols_database import DatabaseModelsProtocol
 from core.plugins.protocols import PluginManagerProtocol
+from models.discovery.provider_bounded_execution import PluginCheckFailure
 
 if TYPE_CHECKING:
+    from core.types.json import JSONDict
     from models.discovery.provider_bounded_execution import PluginDiscoveryResult
 
-__all__ = ("deactivate_models_for_failed_plugins",)
+__all__ = ("model_ids_for_failed_plugins", "report_discovery_failures")
 
 LOGGER_NAME = "SoAI.models.discovery.failure_deactivation"
 OPERATION = "model_discovery.deactivate_models_for_failed_plugins"
 
 
-async def deactivate_models_for_failed_plugins(
+def model_ids_for_failed_plugins(
+    failed_plugins: set[str], catalog: dict[str, dict[str, JSONDict]]
+) -> set[str]:
+    return {
+        identifier
+        for plugin_name in failed_plugins
+        for record in catalog.get(plugin_name, {}).values()
+        if isinstance((identifier := record.get("universal_id")), str)
+    }
+
+
+def _log_discovery_failure(
+    error: Exception,
+    *,
+    message: str,
+    details: JSONDict,
+    level: str,
+) -> None:
+    logger = get_logger(LOGGER_NAME)
+    if isinstance(error, SoAIError) and error.is_transient:
+        log_handled_exception(
+            logger, error, message=message, operation=OPERATION, details=details, level="warning"
+        )
+        return
+    log_exception(logger, error, message=message, operation=OPERATION, details=details, level=level)
+
+
+async def report_discovery_failures(
     discovered_data: dict[str, PluginDiscoveryResult],
-    database_models: DatabaseModelsProtocol,
     plugin_manager: PluginManagerProtocol,
     metrics: MetricsManagerProtocol,
-) -> list[str]:
+) -> None:
     logger = get_logger(LOGGER_NAME)
-    deactivated_universal_ids: list[str] = []
     for plugin_name, discovery_result in discovered_data.items():
+        if isinstance(discovery_result, PluginCheckFailure):
+            _log_discovery_failure(
+                discovery_result.error,
+                message=f"Model discovery for '{plugin_name}' failed. Retaining its admitted catalog.",
+                details={
+                    "plugin_name": plugin_name,
+                    "cleanup_pending": discovery_result.cleanup_task is not None,
+                },
+                level="warning",
+            )
+            metrics.increment_counter("model_manager", "discoveries_failed", plugin_name)
+            continue
         if isinstance(discovery_result, Exception) or discovery_result is None:
             display_name = await plugin_manager.get_plugin_display_name(plugin_name)
             if isinstance(discovery_result, Exception):
-                log_exception(
-                    logger,
+                _log_discovery_failure(
                     discovery_result,
                     message=f"Discovery for '{display_name}' failed. Deactivating associated models.",
-                    operation=OPERATION,
                     details={"plugin_name": plugin_name},
+                    level="error",
                 )
             else:
                 logger.warning(
@@ -45,17 +83,3 @@ async def deactivate_models_for_failed_plugins(
                     display_name,
                 )
             metrics.increment_counter("model_manager", "discoveries_failed", plugin_name)
-            affected_count, affected_universal_ids = (
-                await database_models.set_model_status_for_plugin(
-                    plugin_name,
-                    "inactive_plugin_error",
-                )
-            )
-            if affected_count > 0:
-                logger.debug(
-                    "Deactivated %s models for failed plugin '%s'.",
-                    affected_count,
-                    display_name,
-                )
-                deactivated_universal_ids.extend(affected_universal_ids)
-    return deactivated_universal_ids

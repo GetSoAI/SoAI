@@ -22,7 +22,6 @@ from features.api.middleware.security.networks import is_ip_network_tuple
 from features.api.routes.system.events.websocket_transport_lifecycle import (
     WebsocketTerminalErrorDelivery,
 )
-from features.api.routes.webui.chat_preset_diagnostics import ChatPresetIntegrityDiagnostics
 from features.api.runtime.app_state_access import require_app_state
 from features.api.runtime.context import ApiContext
 from features.api.streaming.websocket_authorization import WebsocketAuthorization
@@ -45,7 +44,14 @@ __all__ = (
     "WebsocketConnection",
     "resolve_websocket_client_host",
     "resolve_websocket_close_code",
+    "websocket_actions_allow",
 )
+
+
+def websocket_actions_allow(
+    granted: frozenset[AccessAction], required: AccessAction | frozenset[AccessAction]
+) -> bool:
+    return required in granted if isinstance(required, AccessAction) else required <= granted
 
 
 def resolve_websocket_close_code(status_code: int) -> int:
@@ -125,7 +131,7 @@ class WebsocketConnection:
         api_context: ApiContext,
         user: JSONDict,
         granted_actions: frozenset[AccessAction],
-        event_permissions: Mapping[type[Event], AccessAction],
+        event_permissions: Mapping[type[Event], AccessAction | frozenset[AccessAction]],
         logger: LoggerProtocol,
         jti: str,
         trace_id: str | None = None,
@@ -147,7 +153,6 @@ class WebsocketConnection:
         self.granted_actions = granted_actions
         self._event_permissions = event_permissions
         self._logger = logger
-        self.chat_preset_integrity_diagnostics = ChatPresetIntegrityDiagnostics()
         self.trace_id = trace_id
         self.jti = jti
         self.close_code = 1000
@@ -166,11 +171,16 @@ class WebsocketConnection:
         self.resource_interests: set[str] = set()
         self.resource_interest_event_types: set[type[Event]] = set()
         self.resource_interest_generation = 0
+        self.people_sequence = 0
+        self.people_connection_id = create_system_id(
+            subsystem="people", owner=trace_id or "unknown", include_random_suffix=True
+        )
         self.chat_presentation_conversation_id: str | None = None
         self.event_handler: Callable[[Event], Awaitable[None]] | None = None
-        self.snapshot_tasks: dict[str, asyncio.Task[None]] = {}
-        self.log_streams: dict[str, asyncio.Task[None] | None] = {}
-        self.log_stream_replacements: set[str] = set()
+        self.request_tasks: dict[str, asyncio.Task[None]] = {}
+        self.log_streams: dict[str | tuple[str, str | None], asyncio.Task[None] | None] = {}
+        self.log_stream_replacements: set[str | tuple[str, str | None]] = set()
+        self.log_stream_subscription_ids: dict[tuple[str, str | None], str] = {}
         self.pty_session_id: str | None = None
         self.conversation_presence_device_id: str | None = None
         self.conversation_presence_tab_id: str | None = None
@@ -182,5 +192,4 @@ class WebsocketConnection:
                 event_type.__name__,
             )
             return False
-        required_action = self._event_permissions[event_type]
-        return required_action in self.granted_actions
+        return websocket_actions_allow(self.granted_actions, self._event_permissions[event_type])

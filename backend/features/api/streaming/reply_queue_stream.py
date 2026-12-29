@@ -13,6 +13,9 @@ from core.concurrency.cancellation_cleanup import (
     shielded_cleanup,
     uncancel_then_cleanup,
 )
+from core.concurrency.ephemeral_tasks import create_ephemeral_task
+from core.concurrency.queue_race import QueueRaceOutcome, race_queue_operation_against_signals
+from core.concurrency.task_finalization import cancel_and_await_task
 from core.concurrency.task_groups import QueueEventWaiter
 from core.errors.exception_logging import log_exception, log_handled_exception
 from core.errors.exceptions import SoAITimeoutError
@@ -21,11 +24,13 @@ from core.events.types_base import Event
 from core.logging.trace import get_logger
 from core.runtime.protocols import RequestContextProtocol
 from core.tasks.cancellation import publish_cancel
+from core.tasks.enums import TaskStatus
+from core.tasks.task import Task
 from core.tasks.task_cancellation import cancel
 from features.api.streaming.reply_queue_task_state import (
-    reply_queue_inactivity_timeout_is_suspended,
+    read_reply_queue_task,
+    reply_queue_timeout_applies,
     resolve_reply_queue_terminal_event,
-    resolve_reply_queue_timeout_limit,
 )
 from features.api.streaming.subscriptions import (
     StreamClosedSentinel,
@@ -139,66 +144,83 @@ async def iter_reply_queue_events(
     )
     listener_queue = subscription.queue
     waiter = QueueEventWaiter(listener_queue, stream_dependencies.shutdown_event)
+
+    async def read_state(*, idle: bool) -> Task | None:
+        return await read_reply_queue_task(
+            task_registry=task_registry,
+            context=context,
+            reply_queue=reply_queue,
+            logger=logger,
+            trace_id=trace_id,
+            listener_queue=listener_queue,
+            idle_slots=(
+                stream_dependencies.stream_channel_registry.idle_refresh_slots if idle else None
+            ),
+        )
+
+    refreshed = asyncio.Event()
     last_event_monotonic = time.monotonic()
     try:
         while True:
+            task: Task | None = None
             try:
                 event = await waiter.wait(timeout=ping_interval)
             except (SoAITimeoutError, TimeoutError):
-                if close_on_timeout:
-                    idle_for = time.monotonic() - last_event_monotonic
-                    if idle_for >= inactivity_timeout:
-                        terminal_event = await resolve_reply_queue_terminal_event(
-                            task_registry=task_registry,
-                            context=context,
-                            reply_queue=reply_queue,
-                            logger=logger,
-                            trace_id=trace_id,
+                idle_for = time.monotonic() - last_event_monotonic
+                if not close_on_timeout or idle_for < inactivity_timeout:
+                    yield StreamKeepAliveSentinel
+                    continue
+                refreshed.clear()
+                refresh = create_ephemeral_task(read_state(idle=True), log_exceptions=False)
+                refresh.add_done_callback(lambda _: refreshed.set())
+                try:
+                    while True:
+                        result = await race_queue_operation_against_signals(
+                            listener_queue.get(),
+                            (stream_dependencies.shutdown_event, refreshed),
+                            timeout_seconds=ping_interval,
                         )
-                        if terminal_event is not None:
-                            yield terminal_event
+                        if result.outcome != QueueRaceOutcome.TIMEOUT:
                             break
-                        if await reply_queue_inactivity_timeout_is_suspended(
-                            task_registry=task_registry,
-                            task_id=channel_task_id,
-                            logger=logger,
-                            trace_id=trace_id,
-                        ):
-                            last_event_monotonic = time.monotonic()
-                            yield StreamKeepAliveSentinel
-                            continue
-                        timeout_limit = await resolve_reply_queue_timeout_limit(
-                            task_registry=task_registry,
-                            task_id=channel_task_id,
-                            inactivity_timeout=inactivity_timeout,
-                            logger=logger,
-                            trace_id=trace_id,
-                        )
-                        if timeout_limit is None or idle_for < timeout_limit:
-                            yield StreamKeepAliveSentinel
-                            continue
-                        yield StreamTimeoutSentinel
-                        break
-                yield StreamKeepAliveSentinel
-                continue
-            if event is None:
-                if stream_dependencies.shutdown_event.is_set():
-                    yield StreamShutdownSentinel
-                else:
-                    terminal_event = await resolve_reply_queue_terminal_event(
-                        task_registry=task_registry,
-                        context=context,
-                        reply_queue=reply_queue,
-                        logger=logger,
-                        trace_id=trace_id,
+                        yield StreamKeepAliveSentinel
+                    idle = (
+                        result.outcome == QueueRaceOutcome.SIGNAL_FIRED and result.signal_index == 1
                     )
-                    if terminal_event is not None:
-                        yield terminal_event
+                    event = result.value
+                finally:
+                    if refresh.done():
+                        task = refresh.result()
                     else:
-                        yield StreamClosedSentinel
+                        await uncancel_then_cleanup(
+                            cancel_and_await_task(refresh), propagate_cancellation=True
+                        )
+            else:
+                idle = False
+
+            if event is not None:
+                last_event_monotonic = time.monotonic()
+                yield event
+                continue
+            if stream_dependencies.shutdown_event.is_set():
+                yield StreamShutdownSentinel
                 break
-            last_event_monotonic = time.monotonic()
-            yield event
+            if idle and not listener_queue.empty():
+                continue
+            if not idle:
+                task = await read_state(idle=False)
+            terminal_event = resolve_reply_queue_terminal_event(task)
+            if terminal_event is not None:
+                yield terminal_event
+                break
+            if not idle:
+                yield StreamClosedSentinel
+                break
+            if task is not None and task.status == TaskStatus.INPUT_REQUIRED:
+                last_event_monotonic = time.monotonic()
+            elif reply_queue_timeout_applies(task):
+                yield StreamTimeoutSentinel
+                break
+            yield StreamKeepAliveSentinel
     except asyncio.CancelledError:
         if cancel_on_client_disconnect:
             await shielded_cleanup(notify_cancel("Client disconnected."))

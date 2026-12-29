@@ -12,8 +12,15 @@ from core.errors.exception_logging import log_exception
 from core.errors.exceptions import SoAIError, ValidationError
 from core.errors.external_service_exception import MCPError
 from core.errors.messages import resolve_error_message
-from core.errors.public_projection import project_specific_public_error
+from core.errors.public_projection import (
+    project_public_error,
+    project_specific_public_error,
+)
 from core.logging.trace import get_logger
+from core.security.public_text_redaction import (
+    PUBLIC_DIAGNOSTIC_TEXT_MAX_LENGTH,
+    bound_public_text,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable
@@ -63,17 +70,25 @@ def get_arg(args: JSONDict, key: str) -> JSONValue:
 
 
 def build_invalid_params_error(message: str) -> MCPToolError:
-    return MCPToolError(-32602, message)
+    resolved_message = resolve_error_message(message, default_message="MCP tool failed.")
+    return MCPToolError(
+        -32602,
+        bound_public_text(resolved_message, max_length=PUBLIC_DIAGNOSTIC_TEXT_MAX_LENGTH),
+    )
 
 
-def tool_error_from_soai_error(exception: SoAIError) -> MCPToolError:
-    rpc_code = -32602 if isinstance(exception, ValidationError) else -32603
+def tool_error_from_soai_error(
+    exception: SoAIError, *, redact_unclassified: bool = False, rpc_code: int | None = None
+) -> MCPToolError:
+    if rpc_code is None:
+        rpc_code = -32602 if isinstance(exception, ValidationError) else -32603
     public_error = project_specific_public_error(exception)
     if public_error is not None:
         tool_error = MCPToolError(rpc_code, public_error.message, public_error.to_dict())
         tool_error.public_error = public_error
         return tool_error
-    return MCPToolError(rpc_code, exception.message)
+    message = project_public_error(exception).message if redact_unclassified else exception.message
+    return MCPToolError(rpc_code, message)
 
 
 async def guarded_tool_call(
@@ -106,4 +121,4 @@ async def guarded_tool_call(
             operation=operation,
             details={"tool_name": tool_name},
         )
-        raise MCPToolError(-32603, coerced.message) from exception
+        raise tool_error_from_soai_error(coerced, redact_unclassified=True) from exception

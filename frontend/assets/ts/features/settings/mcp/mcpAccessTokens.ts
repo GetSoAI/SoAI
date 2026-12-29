@@ -1,6 +1,7 @@
 /* SoAI - Settings feature MCP access tokens [frontend/assets/ts/features/settings/mcp/mcpAccessTokens.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { renderSettingsRecordActions } from '@core/settings/recordActions.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { formatPositiveEpochMsSecondWithFallback } from '@core/primitives/dateTime.ts';
 import { daysToMs } from '@core/time/durations.ts';
@@ -40,7 +41,7 @@ class McpAccessTokensManager {
     async reload(signal?: AbortSignal): Promise<void> {
         const host = this.#host;
         const response = await host.services.api.webui.mcpAccessTokens.list({ signal });
-        this.#tokens = response.tokens;
+        if (!signal?.aborted) this.#tokens = response.tokens;
     }
 
     renderSubgroup(resolveExpanded: McpSectionExpansionResolver): string {
@@ -105,6 +106,7 @@ class McpAccessTokensManager {
             {
                 title: i18n.t('settings.mcp.tokens.confirmRevoke.title'),
                 message: i18n.t('settings.mcp.tokens.confirmRevoke.message'),
+                irreversible: true,
                 confirmText: i18n.t('settings.mcp.tokens.actions.revoke'),
                 cancelText: i18n.t('common.cancel'),
                 variant: 'warning'
@@ -137,10 +139,7 @@ class McpAccessTokensManager {
     }
 
     #renderRevokeAction(token: McpAccessTokenRecord): string {
-        const sanitizer = this.#host.services.pageContext.sanitizer;
-        const revokeLabel = i18n.t('settings.mcp.tokens.actions.revoke');
-        const revokeLabelAttr = sanitizer.attribute(revokeLabel);
-        return `<div class="settings-record-actions api-key-actions"><button type="button" data-action="${MCP_ACTION_ACCESS_TOKEN_REVOKE}" class="ui-button ui-button--sm ui-variant-danger" data-token-id="${sanitizer.attribute(token.tokenId)}" aria-label="${revokeLabelAttr}" data-tooltip="${revokeLabelAttr}">${revokeLabel}</button></div>`;
+        return renderSettingsRecordActions([{ action: MCP_ACTION_ACCESS_TOKEN_REVOKE, label: i18n.t('settings.mcp.tokens.actions.revoke'), icon: 'close', variant: 'ui-variant-danger', attributes: { 'data-token-id': token.tokenId } }]).html;
     }
 
     #renderTokenList(): string {

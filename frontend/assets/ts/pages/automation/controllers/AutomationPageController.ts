@@ -1,6 +1,11 @@
 /* SoAI - Automation page controller [frontend/assets/ts/pages/automation/controllers/AutomationPageController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { getWindow } from '@core/environment/public.ts';
+import { CHANGED_EVENTS } from '@core/storage/service/constants.ts';
+import { LOCALIZATION_CHANGED_EVENT } from '@core/localization/public.ts';
+import { createMicrotaskScheduler } from '@core/primitives/microtaskScheduler.ts';
+import { resolveAutomationWeekStart } from '@pages/automation/widgets/calendar/locale.ts';
 import { buildAutomationWindowSignature, resolveBufferedAutomationWindow } from '@pages/automation/controllers/automationWindow.ts';
 import { clampNumber } from '@core/primitives/clampNumber.ts';
 import { ChangeNotificationSource } from '@core/primitives/changeNotificationSource.ts';
@@ -30,6 +35,7 @@ import { AUTOMATION_DEFAULT_HOUR_HEIGHT_PX, AUTOMATION_DEFAULT_MONTH_MAX_ZONES_P
 
 class AutomationPageController {
     readonly #dependencies: ControllerRuntimeDependencies;
+    readonly #pageResources: ControllerDependencies['pageResources'];
     readonly #activationController: AutomationPageActivationController;
     readonly #actionHost: AutomationPageActionDispatcherHost;
     readonly #calendarTransition: AutomationCalendarTransitionController;
@@ -60,6 +66,7 @@ class AutomationPageController {
 
     constructor(dependencies: ControllerDependencies) {
         this.#dependencies = createAutomationPageEnvironment(dependencies);
+        this.#pageResources = dependencies.pageResources;
         const runtime = this.#dependencies;
         this.#state = createInitialAutomationPageState();
         this.#errorNotifier = new AutomationPageErrorNotifier({ showNotification: runtime.showNotification });
@@ -94,6 +101,7 @@ class AutomationPageController {
                 requireHTMLElement: runtime.requireHTMLElement,
                 modalPresenter: dependencies.modalPresenter,
                 dataService: dependencies.dataService,
+                awaitListingTask: dependencies.awaitListingTask,
                 getIconSync: runtime.getIconSync,
                 getState: this.#getState,
                 setState: this.#setState,
@@ -200,7 +208,7 @@ class AutomationPageController {
             windowRuns: {
                 enterWindowRunsSelectMode: () => this.#windowRunsPane.enterSelectMode(),
                 exitWindowRunsSelectMode: () => this.#windowRunsPane.exitSelectMode(),
-                toggleWindowRunsOccurrenceSelected: (zoneKey) => this.#windowRunsPane.toggleOccurrenceSelected(zoneKey),
+                toggleWindowRunsOccurrenceSelected: (zoneKey, event) => this.#windowRunsPane.toggleOccurrenceSelected(zoneKey, event),
                 batchDeleteWindowRunsOccurrences: () => this.#windowRunsPane.batchDelete(),
                 deleteWindowRunsOccurrence: (zoneKey) => this.#windowRunsPane.deleteOne(zoneKey)
             }
@@ -222,6 +230,22 @@ class AutomationPageController {
             return;
         }
         this.#interactionController.connect(signal);
+        let firstDay = resolveAutomationWeekStart();
+        const reconcile = createMicrotaskScheduler(
+            () => {
+                const next = resolveAutomationWeekStart();
+                if (firstDay === next) return;
+                firstDay = next;
+                if (this.#state.viewMode === 'day') return;
+                this.#dataController.noteWindowChanged();
+                this.#windowRunsPane.reconcileSelection(this.#state.zones, buildAutomationWindowSignature(this.#state));
+                this.#renderRequests.notify();
+                this.#dataController.requestRefresh();
+            },
+            { isDisposed: () => signal.aborted || this.#destroyed }
+        );
+        this.#pageResources.on(getWindow(), LOCALIZATION_CHANGED_EVENT, reconcile, { signal });
+        this.#pageResources.on(getWindow(), CHANGED_EVENTS.firstDayOfWeek, reconcile, { signal });
     }
     onConfigurationModalOpen(modal: Element): void {
         this.#interactionController.onConfigurationModalOpen(modal);
@@ -256,8 +280,8 @@ class AutomationPageController {
         this.#connectionSignal = null;
     }
 
-    handleAction(actionId: AutomationActionId, element: HTMLElement): void {
-        dispatchAutomationPageAction(this.#actionHost, actionId, element);
+    handleAction(actionId: AutomationActionId, element: HTMLElement, event: Event | null = null): void {
+        dispatchAutomationPageAction(this.#actionHost, actionId, element, event);
     }
 
     #resetPreferences(): void {

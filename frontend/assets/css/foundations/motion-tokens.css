@@ -2,6 +2,12 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer foundations {
+    @property --presence-collapse-block {
+        syntax: '<integer>';
+        inherits: false;
+        initial-value: 0;
+    }
+
     @property --motion-essential-duration {
         syntax: '<time>#';
         inherits: false;
@@ -9,10 +15,13 @@
     }
 
     :root {
+        --motion-logo-transition: opacity var(--transition-fast);
         --motion-content-replacement-duration: var(--duration-150);
         --motion-log-duration: var(--duration-200);
         --motion-log-ease: var(--ease-out);
         --motion-log-entry-offset: var(--space-2);
+        --motion-log-max-travel-ratio: 0.25;
+        --motion-effect-enter-opacity: 0;
         --motion-shell-enter-duration: var(--duration-400);
         --motion-shell-enter-ease: var(--ease-emphasized);
         --motion-shell-header-from: 0 -100%;
@@ -71,10 +80,15 @@
         --transition-header: var(--duration-400) var(--ease-smooth);
         --transition-effect-enter: var(--duration-300) var(--ease-smooth);
         --transition-effect-exit: var(--duration-300) var(--ease-in-out);
+        --motion-page-content-delay: var(--duration-240);
+        --motion-card-enter-from: translateY(calc(-1 * var(--space-2)));
+        --motion-card-delay-factor: 1;
+        --ease-page-enter: cubic-bezier(0.32, 0.12, 0.2, 1);
         --effect-page-enter-duration: var(--duration-500);
-        --effect-page-exit-duration: var(--duration-300);
-        --effect-modal-enter-duration: var(--duration-200);
-        --effect-modal-exit-duration: var(--duration-150);
+        --effect-page-exit-duration: var(--duration-200);
+        --effect-modal-enter-duration: var(--duration-300);
+        --effect-modal-exit-duration: var(--duration-250);
+        --motion-modal-sheet-offset: var(--space-6);
         --motion-modal-scale-from: 0.98;
         --motion-modal-inline-from: 0;
         --motion-modal-block-from: var(--space-2);
@@ -92,21 +106,36 @@
         --presence-scale-from: 0.6;
         --presence-blur-from: 4px;
         --presence-morph-fade-from: 0.35;
+        --press-in-duration: var(--duration-100);
+        --press-release-duration: var(--duration-300);
+        --ease-press-in: var(--ease-out);
+        --ease-press-release: var(--ease-emphasized);
+        --press-travel: 1px;
+        --press-scale-min: 0.9;
+        --press-brightness: 0.9;
         --motion-menu-enter-duration: var(--duration-300);
         --motion-menu-exit-duration: var(--duration-250);
         --ease-menu-enter: var(--ease-emphasized);
         --motion-menu-enter-offset: calc(-1 * var(--space-2));
         --motion-menu-enter-scale: 0.95;
         --reorder-motion-duration: var(--duration-400);
-        --reorder-motion-ease: var(--ease-emphasized);
+        --ease-reorder-motion: var(--ease-emphasized);
         --reorder-motion-exit-duration: var(--duration-250);
         --reorder-motion-exit-scale: 0.96;
+        --movable-edit-scale: 0.98;
+        --movable-wiggle-angle: 0.4deg;
+        --movable-wiggle-duration: 280ms;
+        --movable-press-raise-duration: var(--duration-400);
         --motion-pane-reflow-duration: var(--duration-500);
         --motion-pane-ready-timeout: var(--duration-600);
         --motion-pane-settle-duration: var(--duration-100);
         --motion-pane-ease: cubic-bezier(0.32, 0.72, 0, 1);
+        --motion-pane-crossfade-ease: var(--ease-in-out);
+        --transition-surface-color: background-color var(--transition-fast), border-color var(--transition-fast);
+        --transition-control-surface: var(--transition-surface-color), color var(--transition-fast), filter var(--transition-fast);
+        --transition-scrollbar-track: --control-scrollbar-hover-progress var(--transition-fast);
         --transition-interactive-border: border-color var(--transition-fast), box-shadow var(--transition-fast);
-        --transition-interactive-full: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
+        --transition-interactive-full: var(--transition-surface-color), color var(--transition-fast), box-shadow var(--transition-fast);
         --transition-surface-hover: border-color var(--transition-normal), box-shadow var(--transition-normal), transform var(--transition-normal);
     }
 }

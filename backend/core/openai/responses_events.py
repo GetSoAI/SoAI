@@ -22,6 +22,7 @@ __all__ = (
     "build_failed_response_event",
     "build_failed_response_json",
     "build_response_event_from_json",
+    "build_response_reasoning_item",
     "build_response_status_event",
     "build_response_status_json",
     "coerce_response_created_at",
@@ -39,6 +40,13 @@ def coerce_response_created_at(value: JSONValue, *, default: int) -> int:
     if resolved is not None:
         return resolved
     return int(default)
+
+
+def build_response_reasoning_item(output_index: int, *, text: str | None = None) -> JSONDict:
+    item: JSONDict = {"id": f"rs_{output_index}", "type": "reasoning", "summary": []}
+    if text is not None:
+        item["content"] = [{"type": "reasoning_text", "text": text}]
+    return item
 
 
 def build_canonical_response_json(

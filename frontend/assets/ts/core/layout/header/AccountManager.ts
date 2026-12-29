@@ -133,7 +133,7 @@ export class AccountManager {
         const label = this.header.optionalHTMLElement('.user-dropdown-text', container);
         if (label) {
             this.header.updateText(label, username);
-            setTooltipText(label, username);
+            setTooltipText(container, username);
         }
         const roleBadge = this.header.optionalHTMLElement('.user-dropdown-role', container);
         if (roleBadge) {

@@ -7,8 +7,27 @@ import os
 
 from core.errors.exceptions import StateError, ValidationError
 from core.filesystem.open_files import open_text
+from core.hardware.gpu_identity_normalization import normalize_observed_full_pci_bdf
 
-__all__ = ("parse_drm_uevent", "read_drm_primary_node")
+__all__ = ("parse_drm_uevent", "read_drm_primary_node", "read_drm_driver_binding")
+
+
+def read_drm_driver_binding(
+    device_directory: str, pci_bdf: str, driver: str, vendor_id: str
+) -> dict[str, str]:
+    canonical = normalize_observed_full_pci_bdf(pci_bdf)
+    if not canonical:
+        raise ValidationError("DRM acquisition requires its complete physical PCI locator.")
+    with open_text(os.path.join(device_directory, "uevent"), encoding="utf-8") as handle:
+        fields = parse_drm_uevent(handle.read(4096))
+    if (
+        fields.get("DRIVER") != driver
+        or fields.get("PCI_ID", "").split(":")[0].lower() != vendor_id
+        or normalize_observed_full_pci_bdf(fields.get("PCI_SLOT_NAME", "")) != canonical
+        or os.path.basename(os.path.realpath(os.path.join(device_directory, "driver"))) != driver
+    ):
+        raise ValidationError("DRM acquisition contradicts its physical driver binding.")
+    return fields
 
 
 def parse_drm_uevent(raw: str) -> dict[str, str]:

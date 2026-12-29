@@ -6,7 +6,7 @@ import type { SuccessfulMutationResponse } from '@core/api/contracts/successfulM
 import type { ModelVariantResponse } from '@core/api/contracts/modelVariantContracts.ts';
 import type { ApiClient } from '@core/api/service.ts';
 import type { CollectionItem, CollectionOperation } from '@core/collectionpage/types.ts';
-import type { ResourceIncomingValue, ResourceItem } from '@core/data/ClientDataHub.ts';
+import type { ResourceIncomingValue } from '@core/data/ClientDataHub.ts';
 import type { PageControlsStorageInput } from '@core/pagecontrols/storageController.ts';
 import type { SanitizerApi } from '@core/pagecontext/contracts.ts';
 import type { PageLifecycleOwnerHost } from '@core/routing/pages/basepage/PageLifecycle.ts';
@@ -31,15 +31,9 @@ import type { ModelsPageSession } from '@pages/models/controllers/page/ModelsPag
 import type { ModelsPluginCatalogController } from '@pages/models/controllers/page/ModelsPluginCatalogController.ts';
 import type { SpeedTest } from '@features/models/public.ts';
 
-interface ModelsPageInitialActionContext {
-    action: string;
-    plugin?: string;
-    vm?: string;
-}
-
 interface ModelsPageModelActions {
     delete(identifier: string, options?: { handlers?: StreamActionHandlers }): Promise<StreamActionHandle>;
-    updateAlias(universalId: string, payload: { displayName: string; description: string | null }): Promise<SuccessfulMutationResponse>;
+    updateAlias(universalId: string, payload: { displayName: string }): Promise<SuccessfulMutationResponse>;
     removeAlias(universalId: string): Promise<SuccessfulMutationResponse>;
     searchRemoteModels(plugin: string, query: string, options?: { limit?: number; signal?: AbortSignal }): Promise<RemoteModelSearchResult[]>;
     probeModelVariants(plugin: string, modelId: string): Promise<ModelVariantResponse[]>;
@@ -112,6 +106,5 @@ type ModelsControllerRuntimeDependencies = Pick<ModelsRuntimeDependencies, 'sess
 type ModelsLifecycleRuntimeDependencies = Pick<ModelsRuntimeDependencies, 'session' | 'catalog' | 'infrastructure' | 'collection' | 'filters'>;
 type ModelsManagerRuntimeDependencies = Pick<ModelsRuntimeDependencies, 'session' | 'catalog' | 'infrastructure' | 'collection' | 'modelActions' | 'speedTest' | 'log'>;
 type ModelsModalRuntimeDependencies = Pick<ModelsRuntimeDependencies, 'session' | 'catalog' | 'infrastructure' | 'collection' | 'modelActions' | 'log'>;
-type ModelsViewRuntimeDependencies = Pick<ModelsRuntimeDependencies, 'session' | 'infrastructure' | 'collection' | 'filters'>;
 
-export type { ModelsCollectionBindings, ModelsControllerRuntimeDependencies, ModelsFilterBindings, ModelsInfrastructure, ModelsLifecycleRuntimeDependencies, ModelsManagerRuntimeDependencies, ModelsModalRuntimeDependencies, ModelsPageInitialActionContext, ModelsPageModelActions, ModelsRuntimeDependencies, ModelsViewRuntimeDependencies, ResourceItem };
+export type { ModelsCollectionBindings, ModelsControllerRuntimeDependencies, ModelsFilterBindings, ModelsInfrastructure, ModelsLifecycleRuntimeDependencies, ModelsManagerRuntimeDependencies, ModelsModalRuntimeDependencies, ModelsPageModelActions, ModelsRuntimeDependencies };

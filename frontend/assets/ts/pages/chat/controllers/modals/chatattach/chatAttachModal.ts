@@ -4,7 +4,7 @@
 import { i18n } from '@core/i18n/index.ts';
 import { runCleanupStepCollectingFailure, throwCollectedCleanupFailures } from '@core/lifecycle/cleanup.ts';
 import { requireModalPresenter } from '@core/modals/modalPresenter.ts';
-import { ATTACH_MODAL_ACTIONS, ATTACH_MODAL_TABS, AttachUploadController, AttachModalController, createAttachBrowseElements, createAttachDraftListElements, createAttachKnowledgeElements, createAttachLinkElements, createAttachUploadElements, type AttachModalAction, type AttachModalContent, type AttachModalSessionContext, type AttachModalTab } from '@features/attachmodal/public.ts';
+import { ATTACH_MODAL_ACTIONS, ATTACH_MODAL_TABS, AttachUploadController, AttachModalController, createAttachBrowseElements, createAttachDraftListElements, createAttachKnowledgeElements, createAttachLinkElements, createAttachUploadElements, type AttachModalPolicy, type AttachModalAction, type AttachModalContent, type AttachModalSessionContext, type AttachModalTab } from '@features/attachmodal/public.ts';
 import { resolveChatConfigurationTabLabel } from '@features/chat/public.ts';
 import type { ChatAttachModalHost } from '@pages/chat/controllers/modals/chatattach/contracts.ts';
 import { createChatAttachBrowseController } from '@pages/chat/controllers/modals/chatattach/browseController.ts';
@@ -33,7 +33,7 @@ const createChatAttachContent = (host: ChatAttachModalHost, context: AttachModal
     const upload = new AttachUploadController(
         {
             isEnabled: () => host.attachments.fileUploadEnabled(),
-            allowFolders: true,
+            allowFolders: host.conversation.privateThreadId() === null,
             beforePicker: () => host.conversation.actions.collapseSidebarIfNarrowViewport(),
             fileInput: () => host.attachments.requireFileInput(),
             folderInput: () => host.attachments.requireFolderInput(),
@@ -62,11 +62,7 @@ const createChatAttachContent = (host: ChatAttachModalHost, context: AttachModal
     );
     const handleAction = async (action: AttachModalAction, element: HTMLElement, event: Event): Promise<boolean> => {
         if (!context.isCurrent()) return false;
-        if (action === ATTACH_MODAL_ACTIONS.BROWSE_SELECT) browse.selectResult(host.presentation.actionData(element, 'resultKey'), element, event);
-        if (action === ATTACH_MODAL_ACTIONS.BROWSE_OPEN) await browse.openResult(host.presentation.actionData(element, 'resultKey'), element, event);
-        if (action === ATTACH_MODAL_ACTIONS.BROWSE_SORT) browse.sortResults(host.presentation.actionData(element, 'sort'));
-        if (action === ATTACH_MODAL_ACTIONS.BROWSE_CHANGE_WORKSPACE_PATH) await browse.openWorkspacePathPicker();
-        if (action === ATTACH_MODAL_ACTIONS.BROWSE_PREVIEW) await browse.previewSelected();
+        await browse.handleAction(action, element, event);
         if (action === ATTACH_MODAL_ACTIONS.BROWSE_ATTACH) return await browse.attachSelected();
         if (action === ATTACH_MODAL_ACTIONS.CHOOSE_UPLOAD) upload.openPrimaryPicker();
         if (action === ATTACH_MODAL_ACTIONS.CHOOSE_FILE) upload.openFiles();
@@ -79,6 +75,10 @@ const createChatAttachContent = (host: ChatAttachModalHost, context: AttachModal
         return false;
     };
     return {
+        captureCamera: () => {
+            const intake = host.attachments.captureIntake();
+            return { close: 'before-submit', scope: intake.scope, submit: (file) => host.attachments.captureCamera(file, intake) };
+        },
         activate: (tab) => {
             if (tab === 'camera') cameraDrafts.activate();
             if (tab === 'browse') browse.activate();
@@ -98,7 +98,10 @@ const createChatAttachContent = (host: ChatAttachModalHost, context: AttachModal
 const createChatAttachModalController = (host: ChatAttachModalHost): AttachModalController =>
     new AttachModalController({
         owner: host.shared.owner,
-        policy: { enabledTabs: ATTACH_MODAL_TABS, acceptedMedia: ['image', 'audio', 'video', 'document'], allowFolders: true },
+        get policy(): AttachModalPolicy {
+            const privateChat = host.conversation.privateThreadId() !== null;
+            return { enabledTabs: privateChat ? ['upload', 'camera'] : ATTACH_MODAL_TABS, acceptedMedia: ['image', 'audio', 'video', 'document'], allowFolders: !privateChat };
+        },
         presenter: requireModalPresenter(),
         signal: () => host.shared.signal(),
         isAvailable: (tab) => (tab === 'upload' ? host.attachments.fileUploadEnabled() : tab === 'camera' ? host.attachments.cameraEnabled() : true),
@@ -115,10 +118,6 @@ const createChatAttachModalController = (host: ChatAttachModalHost): AttachModal
             };
         },
         createContent: (context) => createChatAttachContent(host, context),
-        captureCamera: () => {
-            const intake = host.attachments.captureIntake();
-            return { scope: intake.scope, submit: (file) => host.attachments.captureCamera(file, intake) };
-        },
         removeAll: (tab) => host.attachments.removeAll(tab),
         run: (operation, task) => host.execution.run(operation, task),
         reportCleanupFailure: (error) => host.shared.feedback.handle(error, 'Attachment dialog cleanup failed', { notify: false })

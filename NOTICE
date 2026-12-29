@@ -38,11 +38,14 @@ This distribution does not include a prepared application Python environment. Wi
 the pinned Python 3.13 runtime archive from Astral's Python Build Standalone project, which SoAI installs when
 needed. Python dependencies listed in requirements.txt are installed into the managed environment. Selected
 dependency wheels are included with the distribution; other dependencies are acquired separately. All retain
-their own license terms.
+their own license terms. Patched ChromaDB wheels identify the modified files.
+Additional notices for their native bindings are included in
+licenses/CHROMADB-NATIVE-THIRD-PARTY-LICENSES.txt.
 
-On first start, SoAI may also download additional runtime artifacts, such as:
+SoAI may download the following runtime artifacts when needed.
 - Playwright Chromium (stored under data/state/playwright-browsers)
 - Azul Zulu Builds of OpenJDK for Apache Tika (stored under data/state/java)
+- FFmpeg and command-line runtime dependencies. See the managed runtime notices for the platform in licenses/.
 - tiktoken encoding tables published by OpenAI from Microsoft-operated storage at
   https://openaipublic.blob.core.windows.net, used for local token counting
   (stored under data/state/tiktoken-cache)
@@ -61,7 +64,7 @@ is first needed. The unmodified upstream archives retain their embedded license 
 Third-Party Notices
 -------------------
 
-Country flag images in frontend/assets/img/flags/ and soai.to/public/assets/img/flags/ derive from
+Country flag images in frontend/assets/img/country-flags/ and soai.to/public/assets/img/flags/ derive from
 flag-icons by Lipis, pinned to release 7.3.2 (commit fe15c16e7463d0c66d6c5730e9d0e832438d98e1).
 Copyright (c) 2013 Panayiotis Lipiridis and flag-icons contributors. The artwork is licensed under the MIT License;
 the license text is in licenses/MIT.txt.
@@ -88,6 +91,7 @@ Frontend Third-Party Notices
 This distribution includes a built frontend bundle which incorporates third-party npm packages.
 License texts for the frontend bundle are provided in:
   licenses/FRONTEND-THIRD-PARTY-LICENSES.txt
+  licenses/KATEX-FONT-NOTICES.txt (KaTeX fonts under SIL Open Font License 1.1)
 
 Bundled Font Notices (SoAIType)
 -------------------------------

@@ -6,13 +6,18 @@ import { isAbortError, runWithAbortSignalScope, throwIfAborted } from '@core/err
 import { monotonicMs } from '@core/time/clock.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
+import { INTERFACE_SCALE_CHANGED_EVENT } from '@core/layout/interfaceScale.ts';
+import { LOCALIZATION_CHANGED_EVENT } from '@core/localization/runtime.ts';
 import { isRtl } from '@core/layout/direction.ts';
 import { dispatchPaneRelayout } from '@core/layout/paneRelayout.ts';
+import { animatePagePaneDividers } from '@core/pagepanes/motionDividers.ts';
+import { holdPagePaneAnimation, resolvePagePaneShiftFrame, stagePagePaneAnimation, stagePagePaneSurfaceRoll, launchPagePaneAnimations } from '@core/pagepanes/motionAnimations.ts';
 import { animatePagePaneGhosts } from '@core/pagepanes/motionGhosts.ts';
 import { dom } from '@core/dom/dom.ts';
+import { getComputedStyleStrict } from '@core/environment/public.ts';
 import { measureGridColumnTracks, measureLayoutBox, type GeometryBox } from '@core/layout/elementGeometry.ts';
-import { PAGE_PANE_LAYOUT_TOLERANCE_PX, PAGE_PANE_OUTLET_CLASS, applyPagePaneSplit, endPagePaneTransition, holdPagePane, isPagePaneDisplayed, isPagePaneLaidOut, listPagePaneRoots, measurePagePaneBoxes, measurePagePaneOutletOffsets, readPagePaneDuration, readPagePaneToken, transitions, type PagePaneTransition } from '@core/pagepanes/motionStage.ts';
-import { animatePagePaneItems, measurePagePaneItems, type PagePaneItemPositions } from '@core/pagepanes/motionContent.ts';
+import { PAGE_PANE_CHROME_ATTRIBUTE, PAGE_PANE_LAYOUT_TOLERANCE_PX, PAGE_PANE_OUTLET_CLASS, applyPagePaneSplit, dispatchPagePaneClosePresentation, endPagePaneTransition, holdPagePane, isPagePaneDisplayed, isPagePaneLaidOut, listPagePaneRoots, measurePagePaneBoxes, measurePagePaneOutletOffsets, readPagePaneDuration, readPagePaneToken, sharesPagePaneLayoutClock, stagePagePaneLiveOutlets, transitions, type PagePaneTransition } from '@core/pagepanes/motionStage.ts';
+import { animatePagePaneItems, measurePagePaneItems, measurePagePaneTargetItems, resolvePagePaneSection, restorePagePaneScrollAnchor, selectPagePaneItemsArriving, selectPagePaneItemsInView, type PagePaneItemPositions } from '@core/pagepanes/motionContent.ts';
 import { collapsePagePaneSpan, resolvePagePaneAnchor, resolvePagePaneLayerMotion, toPagePaneSpan, type PagePaneAnchor, type PagePaneSpan } from '@core/pagepanes/motionWindows.ts';
 
 const PAGE_PANE_ENTERING_PAGE_SELECTOR = ':scope > .page-pane-outlet > [data-section].page-transitioning-in';
@@ -27,16 +32,11 @@ interface PagePaneWindowPlan {
     readonly anchor: PagePaneAnchor;
 }
 
-const alignEnteringPages = (transition: PagePaneTransition): void => {
-    for (const root of transition.after.keys()) {
-        if (transition.before.has(root)) continue;
-        for (const section of dom.resolveAll(PAGE_PANE_ENTERING_PAGE_SELECTOR, root)) {
-            for (const animation of section.getAnimations({ subtree: true })) {
-                if (animation instanceof CSSAnimation && animation.playState === 'running' && Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity)) animation.currentTime = 0;
-            }
-        }
-    }
-};
+const listEnteringPageAnimations = (transition: PagePaneTransition): Animation[] =>
+    Array.from(transition.after.keys())
+        .filter((root) => !transition.before.has(root))
+        .flatMap((root) => dom.resolveAll(PAGE_PANE_ENTERING_PAGE_SELECTOR, root).flatMap((section) => section.getAnimations({ subtree: true })))
+        .filter((animation) => animation instanceof CSSAnimation && animation.playState === 'running' && Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity));
 
 const awaitPagePaneCalm = async (transition: PagePaneTransition): Promise<void> => {
     const deadline = new AbortController();
@@ -105,15 +105,19 @@ const planPagePaneWindows = (transition: PagePaneTransition, areas: ReadonlyMap<
 
 const listPagePaneLayer = (elements: Iterable<Element>): HTMLElement[] => Array.from(elements).filter((element): element is HTMLElement => element instanceof HTMLElement);
 
-const readPagePaneTiming = (container: HTMLElement): KeyframeAnimationOptions => ({
-    duration: readPagePaneDuration(container, '--motion-pane-reflow-duration'),
-    easing: readPagePaneToken(container, '--motion-pane-ease') || 'ease-out',
-    endDelay: readPagePaneDuration(container, '--motion-pane-settle-duration'),
-    fill: 'both'
-});
+const readPagePaneTiming = (container: HTMLElement) =>
+    ({
+        duration: readPagePaneDuration(container, '--motion-pane-reflow-duration'),
+        easing: readPagePaneToken(container, '--motion-pane-ease') || 'ease-out',
+        fill: 'both'
+    }) satisfies KeyframeAnimationOptions;
 
 const animatePagePaneLayers = (transition: PagePaneTransition, timing: KeyframeAnimationOptions): void => {
-    const animated = new Set(transition.choreography.map((animation) => (animation.effect instanceof KeyframeEffect && animation.effect.getKeyframes().some((frame) => 'translate' in frame) ? animation.effect.target : null)));
+    const animating = (property: string): Set<Element | null> => new Set(transition.choreography.map((animation) => (animation.effect instanceof KeyframeEffect && animation.effect.getKeyframes().some((frame) => property in frame) ? animation.effect.target : null)));
+    const animated = animating('translate');
+    const lifted = animating('transform');
+    const unanchored = animating('overflowAnchor');
+    const layoutClocked = sharesPagePaneLayoutClock(transition);
     for (const [root, motion] of transition.layers) {
         const frames = listPagePaneLayer(root.children);
         const layers: Array<readonly [readonly HTMLElement[], readonly [number, number]]> = [
@@ -123,45 +127,67 @@ const animatePagePaneLayers = (transition: PagePaneTransition, timing: KeyframeA
         ];
         for (const [elements, [first, last]] of layers) {
             for (const element of elements) {
-                const lift = elements === frames && element.classList.contains(PAGE_PANE_OUTLET_CLASS) ? motion.lift : 0;
-                if (animated.has(element) || [first, last, lift].every((value) => Math.abs(value) <= PAGE_PANE_LAYOUT_TOLERANCE_PX)) continue;
-                const animation = element.animate([{ translate: `${String(first)}px ${String(lift)}px` }, { translate: `${String(last)}px 0` }], timing);
-                animation.pause();
-                transition.choreography.push(animation);
+                if (animated.has(element) || [first, last].every((value) => Math.abs(value) <= PAGE_PANE_LAYOUT_TOLERANCE_PX)) continue;
+                stagePagePaneAnimation(transition.choreography, element, [resolvePagePaneShiftFrame(first, null, layoutClocked), resolvePagePaneShiftFrame(last, null, layoutClocked)], timing);
+            }
+        }
+        if (motion.lift.every((value) => Math.abs(value) <= PAGE_PANE_LAYOUT_TOLERANCE_PX)) continue;
+        const liftFrames = motion.lift.map((offset) => ({ transform: `translateY(${String(offset)}px)` }));
+        const clipped = frames.flatMap((frame) => {
+            if (transition.ghostLayers.some((layer) => layer.viewport === frame)) return [frame];
+            return frame.classList.contains(PAGE_PANE_OUTLET_CLASS) ? listPagePaneLayer(frame.children) : [];
+        });
+        for (const clip of clipped) {
+            if (!unanchored.has(clip)) stagePagePaneAnimation(transition.choreography, clip, [{ overflowAnchor: 'none' }, { overflowAnchor: 'none' }], timing);
+            for (const element of listPagePaneLayer(clip.children).filter((child) => !lifted.has(child))) {
+                const composite = getComputedStyleStrict(element).transform === 'none' ? 'replace' : 'add';
+                const lift = element.classList.contains('page-header-panel') ? (transition.rolls.get(root)?.timing ?? timing) : timing;
+                stagePagePaneAnimation(transition.choreography, element, liftFrames, { ...lift, composite });
             }
         }
     }
 };
 
-const stagePagePaneItems = (transition: PagePaneTransition, laidOut: readonly HTMLElement[], timing: KeyframeAnimationOptions): void => {
+const stagePagePaneItems = (transition: PagePaneTransition, laidOut: readonly HTMLElement[], timing: KeyframeAnimationOptions, crossfadeEasing: string): void => {
     const targets = new Map<HTMLElement, PagePaneItemPositions>();
+    const anchored = new Map<HTMLElement, number>();
     for (const root of laidOut) {
+        const anchor = transition.anchors.get(root);
+        const top = anchor === undefined ? null : restorePagePaneScrollAnchor(root, anchor);
+        if (top !== null) anchored.set(root, top);
         const origin = transition.items.get(root);
-        if (origin !== undefined && origin.size > 0) targets.set(root, measurePagePaneItems(root, origin.keys()));
+        if (origin !== undefined && origin.size > 0) targets.set(root, measurePagePaneTargetItems(root, origin));
     }
     const shrinking = new Set<HTMLElement>();
     for (const root of laidOut) {
+        if (transition.liveOutlets.has(root)) continue;
         const before = transition.before.get(root);
         const after = transition.after.get(root);
         if (before === undefined || after === undefined || before.width <= after.width + PAGE_PANE_LAYOUT_TOLERANCE_PX) continue;
         holdPagePane(transition, root, before, 'roomy', before.width - after.width);
         shrinking.add(root);
     }
-    if (shrinking.size > 0) {
-        dispatchPaneRelayout(transition.container.ownerDocument.defaultView);
-        transition.after = measurePagePaneBoxes(laidOut, isPagePaneLaidOut);
+    if (shrinking.size > 0) dispatchPaneRelayout(transition.container.ownerDocument.defaultView);
+    for (const root of shrinking) {
+        const section = resolvePagePaneSection(root);
+        const top = anchored.get(root);
+        if (section !== null && top !== undefined && section.scrollTop !== top) transition.heldScrolls.set(section, { top, held: section.scrollTop });
     }
-    transition.choreography.push(...animatePagePaneGhosts(transition, targets, timing));
+    animatePagePaneGhosts(transition, targets, timing, crossfadeEasing);
+    const replicas = new Set(transition.ghostLayers.flatMap((layer) => Array.from(layer.ghosts.keys())));
     for (const [root, target] of targets) {
         const origin = transition.items.get(root);
-        if (origin !== undefined) transition.choreography.push(...animatePagePaneItems(origin, shrinking.has(root) ? measurePagePaneItems(root, target.keys()) : target, target, timing));
+        if (origin !== undefined) animatePagePaneItems(selectPagePaneItemsInView(root, origin, target), shrinking.has(root) ? measurePagePaneItems(root, target.keys()) : target, target, timing, transition.rolls.get(root)?.timing ?? timing, crossfadeEasing, transition.choreography, selectPagePaneItemsArriving(root, origin, target), replicas);
     }
 };
+
+const showsPagePaneChrome = (roots: Iterable<HTMLElement>): boolean => [...roots].some((root) => root.getAttribute(PAGE_PANE_CHROME_ATTRIBUTE) === 'true');
 
 const stagePagePaneMotion = (transition: PagePaneTransition, roots: readonly HTMLElement[]): void => {
     const { container } = transition;
     const rtl = isRtl(container);
     const timing = readPagePaneTiming(container);
+    const crossfadeEasing = readPagePaneToken(container, '--motion-pane-crossfade-ease') || 'ease-in-out';
     for (const [root, box] of transition.before) {
         if (root.isConnected && (!isPagePaneLaidOut(root) || root === transition.closing)) {
             transition.exiting.add(root);
@@ -170,23 +196,39 @@ const stagePagePaneMotion = (transition: PagePaneTransition, roots: readonly HTM
     }
     const laidOut = listPagePaneRoots(container).filter((root) => roots.includes(root) && !transition.exiting.has(root) && isPagePaneLaidOut(root));
     for (const root of laidOut) holdPagePane(transition, root, null, 'sized');
+    const chromeBefore = showsPagePaneChrome(transition.before.keys());
+    const shownChrome = new Map(laidOut.map((root) => [root, transition.before.has(root) ? showsPagePaneChrome([root]) : chromeBefore]));
     applyPagePaneSplit(container, transition.exiting);
-    dispatchPaneRelayout(container.ownerDocument.defaultView);
+    const chromeAfter = showsPagePaneChrome(laidOut);
+    for (const root of [...laidOut, ...transition.exiting]) {
+        const chrome = root.getAttribute(PAGE_PANE_CHROME_ATTRIBUTE);
+        const roll = transition.exiting.has(root) ? (chrome === 'true' && !chromeAfter ? 'up' : null) : chrome === 'leaving' ? 'up' : chrome === 'true' && !shownChrome.get(root) ? 'down' : null;
+        const surface = roll === null ? null : dom.resolve(':scope > .page-pane-chrome > .page-pane-chrome__surface', root);
+        const rolled = roll === null || surface === null ? null : stagePagePaneSurfaceRoll(transition.choreography, surface, roll, timing);
+        if (rolled !== null) transition.rolls.set(root, rolled);
+        if (roll === 'up') dom.resolve(':scope > .page-pane-chrome > .page-pane-chrome__controls', root)?.classList.add('u-hidden');
+    }
     transition.after = measurePagePaneBoxes(laidOut, isPagePaneLaidOut);
-    stagePagePaneItems(transition, laidOut, timing);
+    stagePagePaneLiveOutlets(transition, timing);
+    dispatchPaneRelayout(container.ownerDocument.defaultView);
+    stagePagePaneItems(transition, laidOut, timing, crossfadeEasing);
+    transition.after = measurePagePaneBoxes(laidOut, isPagePaneLaidOut);
     const areas = resolvePagePaneAreas(container, transition.after, rtl);
     if (areas === null) return;
     const bounds = measureLayoutBox(container);
     const boxes = new Map([...transition.after, ...measurePagePaneBoxes(transition.exiting, isPagePaneDisplayed)]);
     const lifts = measurePagePaneOutletOffsets(transition.after);
-    for (const [root, plan] of planPagePaneWindows(transition, areas, bounds, rtl)) {
+    const plans = planPagePaneWindows(transition, areas, bounds, rtl);
+    for (const [root, plan] of plans) {
         const box = boxes.get(root);
         const after = lifts.get(root);
-        const lift = after === undefined ? 0 : (transition.outlets.get(root) ?? after) - after;
+        const strip = transition.rolls.get(root)?.height ?? 0;
+        const lift: readonly [number, number] = transition.exiting.has(root) ? [0, -strip] : [after === undefined || transition.liveOutlets.has(root) ? 0 : (transition.outlets.get(root) ?? after - strip) - after, 0];
         const motion = box === undefined ? null : resolvePagePaneLayerMotion(box, plan.origin, plan.target, plan.anchor, bounds, rtl, lift);
         if (motion !== null) transition.layers.set(root, motion);
     }
     animatePagePaneLayers(transition, timing);
+    animatePagePaneDividers(transition, plans, timing, rtl);
 };
 
 const isPagePaneAwaitingContent = (transition: PagePaneTransition, root: HTMLElement): boolean => !transition.before.has(root) && root.isConnected && !root.hidden && dom.resolve(PAGE_PANE_READY_SELECTOR, root) === null;
@@ -197,16 +239,31 @@ const failPagePaneMotion = (transition: PagePaneTransition, error: Error): void 
     if (!isAbortError(error)) errorHandler.error('PagePaneMotion', 'Pane transition failed', ensureError(error));
 };
 
-const playPagePaneAnimations = (transition: PagePaneTransition): void => {
-    animatePagePaneLayers(transition, readPagePaneTiming(transition.container));
-    alignEnteringPages(transition);
-    for (const animation of transition.choreography) {
-        if (animation.playState === 'paused') animation.play();
-    }
-    transition.choreography.push(...transition.deferred.splice(0).map((create) => create()));
+const startPagePaneAnimations = (transition: PagePaneTransition, duration: number, settle: number): void => {
+    transition.deadline = transition.resources.setTimeout(() => endPagePaneTransition(transition), duration + settle + PAGE_PANE_CALM_LIMIT_MS);
+    launchPagePaneAnimations([...listEnteringPageAnimations(transition), ...transition.choreography]);
+    if (transition.closing !== null) dispatchPagePaneClosePresentation(transition.container);
     void Promise.all(transition.choreography.map((animation) => animation.finished))
         .then(() => {
-            if (transitions.get(transition.container) === transition) endPagePaneTransition(transition);
+            if (transitions.get(transition.container) === transition) transition.resources.setTimeout(() => endPagePaneTransition(transition), settle);
+        })
+        .catch((error: Error) => failPagePaneMotion(transition, error));
+};
+
+const playPagePaneAnimations = (transition: PagePaneTransition): void => {
+    if (transition.finished || transition.phase !== 'preparing' || transitions.get(transition.container) !== transition) return;
+    transition.phase = 'animating';
+    transition.readiness?.disconnect();
+    transition.readiness = null;
+    if (transition.deadline !== null) transition.resources.clearTimeout(transition.deadline);
+    transition.deadline = null;
+    const timing = readPagePaneTiming(transition.container);
+    const settle = readPagePaneDuration(transition.container, '--motion-pane-settle-duration');
+    animatePagePaneLayers(transition, timing);
+    for (const create of transition.deferred.splice(0)) holdPagePaneAnimation(transition.choreography, create());
+    void awaitPagePaneCalm(transition)
+        .then(() => {
+            if (transitions.get(transition.container) === transition) startPagePaneAnimations(transition, timing.duration, settle);
         })
         .catch((error: Error) => failPagePaneMotion(transition, error));
 };
@@ -216,11 +273,9 @@ const releasePagePaneEntrances = (transition: PagePaneTransition, waiting: Set<H
         for (const root of waiting) {
             if (!isPagePaneAwaitingContent(transition, root)) waiting.delete(root);
         }
-        if (waiting.size > 0 || transitions.get(transition.container) !== transition) return;
+        if (waiting.size > 0 || transition.phase !== 'preparing' || transitions.get(transition.container) !== transition) return;
         transition.readiness?.disconnect();
         transition.readiness = null;
-        if (transition.deadline !== null) transition.resources.clearTimeout(transition.deadline);
-        transition.deadline = null;
         void awaitPagePaneCalm(transition)
             .then(() => {
                 if (transitions.get(transition.container) === transition) playPagePaneAnimations(transition);
@@ -229,13 +284,6 @@ const releasePagePaneEntrances = (transition: PagePaneTransition, waiting: Set<H
     };
     transition.readiness = new MutationObserver(release);
     for (const root of waiting) transition.readiness.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
-    transition.deadline = transition.resources.setTimeout(
-        () => {
-            waiting.clear();
-            release();
-        },
-        readPagePaneDuration(transition.container, '--motion-pane-ready-timeout')
-    );
     release();
 };
 
@@ -247,23 +295,34 @@ const choreographPagePanes = (transition: PagePaneTransition, roots: readonly HT
     });
     const abortTransition = (): void => endPagePaneTransition(transition, false);
     transition.resources.addEventListener(transition.controller.signal, 'abort', abortTransition, { once: true });
-    const visualDeadline = readPagePaneDuration(container, '--motion-pane-ready-timeout') + 2 * PAGE_PANE_CALM_LIMIT_MS + readPagePaneDuration(container, '--motion-pane-reflow-duration') + readPagePaneDuration(container, '--motion-pane-settle-duration');
-    transition.resources.setTimeout(() => endPagePaneTransition(transition), visualDeadline);
     stagePagePaneMotion(transition, roots);
     for (const animation of transition.choreography) void animation.finished.catch((error) => failPagePaneMotion(transition, ensureError(error)));
     if (view === null || transition.choreography.length === 0) {
         endPagePaneTransition(transition);
         return;
     }
+    const settleGeometry = (): void => endPagePaneTransition(transition);
+    for (const event of ['resize', INTERFACE_SCALE_CHANGED_EVENT, LOCALIZATION_CHANGED_EVENT]) transition.resources.addEventListener(view, event, settleGeometry);
+    transition.resources.addEventListener(container.ownerDocument, 'fullscreenchange', settleGeometry);
     const waiting = new Set(Array.from(transition.after.keys()).filter((root) => isPagePaneAwaitingContent(transition, root)));
-    transition.phase = 'animating';
+    transition.phase = 'preparing';
+    transition.deadline = transition.resources.setTimeout(
+        () => {
+            try {
+                playPagePaneAnimations(transition);
+            } catch (error) {
+                failPagePaneMotion(transition, ensureError(error));
+            }
+        },
+        readPagePaneDuration(container, '--motion-pane-ready-timeout') + 2 * PAGE_PANE_CALM_LIMIT_MS
+    );
     void awaitPagePaneCalm(transition)
         .then(() => {
-            if (transitions.get(container) !== transition) return;
+            if (transition.phase !== 'preparing' || transitions.get(container) !== transition) return;
             if (waiting.size > 0) releasePagePaneEntrances(transition, waiting);
             else playPagePaneAnimations(transition);
         })
         .catch((error: Error) => failPagePaneMotion(transition, error));
 };
 
-export { choreographPagePanes };
+export { choreographPagePanes, playPagePaneAnimations };

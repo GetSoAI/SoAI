@@ -11,7 +11,7 @@ from core.network.urls import redact_url_for_logging
 from core.runtime.network_policy import (
     OfflineModeError,
     is_offline_mode_enabled,
-    validate_local_only_url,
+    resolve_local_only_url_addresses,
 )
 
 if TYPE_CHECKING:
@@ -48,11 +48,11 @@ async def require_url_allowed_when_offline(
     tool_name: str,
     url: str,
     capability: str,
-) -> str | None:
+) -> tuple[str, ...]:
     if not is_offline_mode_enabled(runtime_flags):
-        return None
+        return ()
     try:
-        return await validate_local_only_url(
+        return await resolve_local_only_url_addresses(
             runtime_flags,
             url,
             source=capability,

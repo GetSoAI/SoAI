@@ -265,26 +265,14 @@ class SearchComponent extends LifecycleModel {
         }
     }
 
-    dispatchSearchResultsEvent(query: string, results: SearchItem[]): void {
-        this.#dispatchSearchResultsEvent(query, results);
-    }
-
     #dispatchSearchResultsEvent(query: string, results: SearchItem[]): void {
         if (isArray(results)) {
             dispatchCustomEvent('soai:search:results', { query, results });
         }
     }
 
-    dispatchIndexUpdated(type: string, size: number | null = null): void {
-        this.#dispatchIndexUpdated(type, size);
-    }
-
     #dispatchIndexUpdated(type: string, size: number | null = null): void {
         dispatchCustomEvent('soai:search:index-updated', isNumber(size) ? { type, size } : { type });
-    }
-
-    dispatchSearchMetaEvent(type: string, data: JsonValue): void {
-        this.#dispatchSearchMetaEvent(type, data);
     }
 
     #dispatchSearchMetaEvent(type: string, data: JsonValue): void {

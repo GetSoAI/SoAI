@@ -1,14 +1,17 @@
 /* SoAI - Shared layout search manager service [frontend/assets/ts/core/layout/header/searchmanager/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setBackDismissal } from '@core/backDismissal.ts';
+import type { SearchCategoryStateMarkupOptions } from '@core/search/searchCategoryStateMarkup.ts';
 import { createGlobalPresentationOwner } from '@core/presentationOwner.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { getStatusManager } from '@core/state/public.ts';
 import type { SearchItem } from '@core/search/searchTypes.ts';
 import { initializeSearchManager, performSearch, scheduleSearch, handleButtonClick, handleInput, handleKeyDown, handleSearchResize } from '@core/layout/header/searchmanager/events.ts';
-import { collapseSearchManager, expandSearchManager, getSearchItemStatus, handleSearchItemNavigation, isMobileMode, localizeSearchManager, navigateSearchItem, onSearchNavigation, renderSearchButton, renderSearchError, renderSearchInitializing, renderSearchNoResults, renderSearchResults, renderSearchResultsWithCategoryState, resetSearchDropdown, showSearchMessage, updateSearchSelectedItems } from '@core/layout/header/searchmanager/effects.ts';
+import { collapseSearchManager, expandSearchManager, handleSearchItemNavigation, localizeSearchManager, navigateSearchItem, onSearchNavigation, renderSearchButton, renderSearchError, renderSearchInitializing, renderSearchNoResults, renderSearchResults, renderSearchResultsWithCategoryState, resetSearchDropdown, showSearchMessage, updateSearchSelectedItems } from '@core/layout/header/searchmanager/effects.ts';
 import { isSearchManagerHost, isStatusManagerInterface } from '@core/layout/header/searchmanager/guards.ts';
-import { collectSearchItems, requireSearchDom } from '@core/layout/header/searchmanager/dom.ts';
+import { collectSearchItems, requireFloatingSearchDom, requireSearchDom } from '@core/layout/header/searchmanager/dom.ts';
+import { setSearchFieldLoading } from '@core/ui/searchField.ts';
 import type { SearchManagerCollapseOptions, SearchManagerHost, SearchPanelInterface, SearchManagerOptions, SearchManagerRefs, StatusManagerInterface } from '@core/layout/header/searchmanager/types.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 
@@ -16,6 +19,8 @@ export class HeaderSearchManager {
     readonly presentationOwner = createGlobalPresentationOwner('header-search');
     header: SearchManagerHost;
     expanded: boolean;
+    floatingSession: boolean;
+    floatingGlyphAnimations: Animation[];
     selectedIndex: number;
     timeoutId: number | null;
     blurTimeoutId: number | null;
@@ -39,6 +44,8 @@ export class HeaderSearchManager {
         }
         this.statusManager = statusManagerCandidate;
         this.expanded = false;
+        this.floatingSession = false;
+        this.floatingGlyphAnimations = [];
         this.selectedIndex = -1;
         this.timeoutId = null;
         this.blurTimeoutId = null;
@@ -55,15 +62,17 @@ export class HeaderSearchManager {
         await initializeSearchManager(this);
     }
 
-    isMobileMode(): boolean {
-        return isMobileMode();
-    }
-
     handleResize(): void {
         handleSearchResize(this);
     }
 
     destroy(): void {
+        if (this.container) setBackDismissal(this.container, null);
+        if (this.floatingSession) {
+            this.collapse({});
+        }
+        this.floatingGlyphAnimations.forEach((animation) => animation.cancel());
+        this.floatingGlyphAnimations = [];
         this.cancelScheduledSearch();
         this.cancelBlurTimer();
         this.abortSearchRequest();
@@ -114,8 +123,13 @@ export class HeaderSearchManager {
         this.advanceSearchToken();
     }
 
+    setSearchBusy(busy: boolean): void {
+        setSearchFieldLoading(requireFloatingSearchDom(this.header).bar, busy);
+    }
+
     resetResults(): void {
         this.cancelPendingSearch();
+        this.setSearchBusy(false);
         this.resetDropdown();
     }
 
@@ -151,10 +165,6 @@ export class HeaderSearchManager {
         showSearchMessage(this, markup);
     }
 
-    getSearchItemStatus(item: SearchItem): string {
-        return getSearchItemStatus(this, item);
-    }
-
     updateSelectedItems(nodes: HTMLElement[], options: { scroll?: boolean } = {}): void {
         updateSearchSelectedItems(this, nodes, options);
     }
@@ -171,8 +181,8 @@ export class HeaderSearchManager {
         renderSearchResults(this, results);
     }
 
-    displayResultsWithCategoryState(results: SearchItem[], state: { category: string; type: 'loading' | 'empty' | 'error'; message: string }): void {
-        renderSearchResultsWithCategoryState(this, results, state);
+    displayResultsWithCategoryState(results: SearchItem[], state: SearchCategoryStateMarkupOptions, extraState?: SearchCategoryStateMarkupOptions): void {
+        renderSearchResultsWithCategoryState(this, results, state, extraState);
     }
 
     displayNoResults(query: string): void {

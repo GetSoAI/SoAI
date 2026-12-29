@@ -8,10 +8,11 @@ type AttachBrowseSearchOutcome<TResult> = { type: 'ready'; results: TResult[] } 
 interface AttachBrowseConsumer<TResult extends AttachBrowseResult> {
     hasOwner(): boolean;
     captureScope(): AttachmentAcquisitionScope;
-    captureSearch(): { search(query: string, signal: AbortSignal): Promise<AttachBrowseSearchOutcome<TResult>> };
+    captureSearch(): { search(query: string, path: string, signal: AbortSignal): Promise<AttachBrowseSearchOutcome<TResult>> };
     activateWorkspace(): void;
     deactivateWorkspace(): void;
-    openWorkspacePathPicker(): Promise<void>;
+    showDirectory(path: string): void;
+    openWorkspacePathPicker(path: string): Promise<string | null | void>;
     preview(result: TResult, isCurrent: () => boolean): Promise<void>;
     attach(result: TResult, isCurrent: () => boolean): Promise<boolean>;
     abortActions(): void;

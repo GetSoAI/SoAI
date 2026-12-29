@@ -1,6 +1,8 @@
 /* SoAI - Settings feature MCP interactions [frontend/assets/ts/features/settings/mcp/mcpInteractions.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
+import { renderSettingsRecordActions } from '@core/settings/recordActions.ts';
 import { requireClosestElement } from '@core/dom/attributes.ts';
 import { dom } from '@core/dom/dom.ts';
 import { readTrimmedInputValue } from '@core/dom/formValues.ts';
@@ -9,7 +11,6 @@ import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import type { McpInteractionAction, McpInteractionConfig, McpInteractionEntry, McpInteractionMode } from '@core/mcp/contracts.ts';
 import { formatPositiveEpochMsWithFallback } from '@core/primitives/dateTime.ts';
-import { renderLabelAttributes } from '@core/security/public.ts';
 import { parseRequiredJsonObjectText } from '@core/serialization/json.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
 import { renderSettingsRecordList } from '@core/settings/settingsMarkup.ts';
@@ -71,7 +72,9 @@ class McpInteractionsManager {
         const entry = this.#requireInteractionEntry(taskId);
         const config = this.#resolveInteractionConfig(entry);
         const action = this.#requireActionValue(select.value, config);
-        buttonElement.textContent = resolveInteractionActionLabel(action);
+        const label = resolveInteractionActionLabel(action);
+        buttonElement.setAttribute('aria-label', label);
+        setTooltipText(buttonElement, label);
 
         const contentElement = dom.resolve('.mcp-interaction-content', container);
         if (!(contentElement instanceof HTMLTextAreaElement)) {
@@ -150,7 +153,6 @@ class McpInteractionsManager {
     }
 
     #buildInteractionActions(interaction: McpInteractionEntry, sanitizer: PageSanitizer, config: McpInteractionConfig): string {
-        const taskId = sanitizer.attribute(interaction.taskId);
         const firstAction = config.actions[0];
         const defaultAction: McpInteractionAction = firstAction ? firstAction : 'cancel';
 
@@ -166,9 +168,8 @@ class McpInteractionsManager {
         const select = renderStandardDropdownSelectControl(`<select data-action="${MCP_ACTION_INTERACTION_ACTION_CHANGE}" class="setting-input mcp-interaction-action">${options}</select>`);
         const placeholder = sanitizer.attribute(i18n.t('settings.mcp.interactions.contentPlaceholder'));
         const contentInput = `<textarea class="setting-textarea mcp-interaction-content" rows="4" placeholder="${placeholder}"${renderControlDisabledAttributes(contentDisabled)}></textarea>`;
-        const buttonText = resolveInteractionActionLabel(defaultAction);
-        const button = `<button type="button" data-action="${MCP_ACTION_INTERACTION_RESOLVE}" class="ui-button ui-button--sm ui-variant-primary mcp-interaction-resolve-btn" data-task-id="${taskId}" ${renderLabelAttributes(buttonText)}>${buttonText}</button>`;
-        return `<div class="mcp-interaction-actions">${select}${contentInput}${button}</div>`;
+        const button = renderSettingsRecordActions([{ action: MCP_ACTION_INTERACTION_RESOLVE, label: resolveInteractionActionLabel(defaultAction), icon: 'send', className: 'mcp-interaction-resolve-btn', attributes: { 'data-task-id': interaction.taskId } }]);
+        return `<div class="mcp-interaction-actions">${select}${contentInput}</div>${button.html}`;
     }
 
     #requireInteractionEntry(taskId: string): McpInteractionEntry {

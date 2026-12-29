@@ -5,11 +5,16 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from functools import partial
 
 from app.composition.model_services_core_dependencies import (
     ModelServicesCoreDependencies,
 )
 from app.composition.model_services_parameters import build_parameter_services
+from core.concurrency.bounded_blocking import (
+    create_bounded_thread_pool,
+    shutdown_bounded_pool_executor,
+)
 from core.concurrency.protocols import AsyncLockRegistryProtocol
 from core.concurrency.ttl_cache import TTLCache
 from core.models.protocols import (
@@ -21,10 +26,11 @@ from core.models.protocols import (
 from core.tasks.asyncio_task_spawner import spawn_tracked_task
 from models.actions.dependencies import ModelActionsServiceDependencies
 from models.actions.service import ModelActionsService
-from models.discovery.service import (
-    ModelDiscoveryService,
-    ModelDiscoveryServiceDependencies,
-)
+from models.discovery.dependencies import ModelDiscoveryServiceDependencies
+from models.discovery.inventory import ModelDiscoveryInventory, ModelDiscoveryInventoryDependencies
+from models.discovery.progress import ModelDiscoveryProgress, ModelDiscoveryProgressDependencies
+from models.discovery.requests import ModelDiscoveryRequests
+from models.discovery.service import ModelDiscoveryService
 from models.information.service import ModelInformationService
 from models.manager.coordinator.dependencies import ModelManagerDependencies
 from models.manager.coordinator.model_manager import ModelManager
@@ -60,6 +66,7 @@ def build_model_stack_and_manager(
     VirtualModelServiceProtocol,
 ]:
     config = core_deps.config
+    discovery_requests = ModelDiscoveryRequests()
     event_bus = core_deps.event_bus
     metrics_manager = core_deps.metrics_manager
     state_aggregator = core_deps.state_aggregator
@@ -83,6 +90,9 @@ def build_model_stack_and_manager(
             resolution_cache_lock=resolution_cache_lock,
             resolution_cache=resolution_cache,
             model_invalidate_list_caches=model_information_service.model_invalidate_list_caches,
+            request_model_configuration_refresh=(
+                discovery_requests.request_model_configuration_refresh
+            ),
             event_bus=event_bus,
         ),
     )
@@ -93,7 +103,6 @@ def build_model_stack_and_manager(
             database_plugins=database_plugins,
             plugin_manager=plugin_manager,
             state_aggregator=state_aggregator,
-            event_bus=event_bus,
             cancellation_history=cancellation_history,
             cancellation_event_bus=cancellation_event_bus,
             token_collection=token_collection,
@@ -146,9 +155,36 @@ def build_model_stack_and_manager(
             mutation_effects=mutation_effects,
         ),
     )
+    discovery_progress = ModelDiscoveryProgress(ModelDiscoveryProgressDependencies(event_bus))
+    storage_probe_pool = create_bounded_thread_pool(
+        label="model-discovery-storage",
+        thread_name_prefix="model-storage-probe",
+        max_workers=5,
+        max_in_flight=5,
+    )
+    discovery_inventory = ModelDiscoveryInventory(
+        ModelDiscoveryInventoryDependencies(
+            manager=plugin_manager,
+            requests=discovery_requests,
+            pool=create_bounded_thread_pool(
+                label="model-discovery-inventory",
+                thread_name_prefix="model-inventory",
+                max_workers=2,
+                max_in_flight=2,
+            ),
+            shutdown_event=model_services_shutdown_event,
+            installed_plugins=installed_plugin_names_ref,
+            finalizer_tracker=finalizer_tracker,
+        )
+    )
     model_discovery_service = ModelDiscoveryService(
         ModelDiscoveryServiceDependencies(
             config=config,
+            task_registry=task_registry,
+            requests=discovery_requests,
+            inventory=discovery_inventory,
+            storage_probe_pool=storage_probe_pool,
+            progress=discovery_progress,
             database_models=database_models,
             plugin_manager=plugin_manager,
             state_aggregator=state_aggregator,
@@ -158,7 +194,9 @@ def build_model_stack_and_manager(
             shutdown_event=model_services_shutdown_event,
             installed_plugin_names_ref=installed_plugin_names_ref,
             virtual_model_get=database_models.get_virtual_model,
-            virtual_model_delete=model_virtual_model_service.virtual_model_delete,
+            virtual_model_delete=partial(
+                model_virtual_model_service.virtual_model_delete, only_if_invalid=True
+            ),
             virtual_model_update=model_virtual_model_service.virtual_model_update,
         ),
     )
@@ -175,6 +213,9 @@ def build_model_stack_and_manager(
             shutdown_event=model_services_shutdown_event,
             model_services_ready_event=model_services_ready_event,
             model_discovery_service=model_discovery_service,
+            shutdown_discovery_storage_probes=partial(
+                shutdown_bounded_pool_executor, storage_probe_pool
+            ),
             model_actions_service=model_actions_service,
             model_information_service=model_information_service,
             model_resolution_service=model_resolution_service,

@@ -15,9 +15,27 @@ from orchestrator.execution.failure_classification_models import ExecutionFailur
 
 __all__ = (
     "classify_configuration_execution_failure",
+    "classify_image_tokenizer_execution_failure",
     "classify_requirement_execution_failure",
     "classify_validation_execution_failure",
 )
+
+
+def classify_image_tokenizer_execution_failure(
+    task_id: str, exception: SoAIError
+) -> ExecutionFailureDetails | None:
+    if (exception.public_details or {}).get("reason") != "image_tokenizer_unavailable":
+        return None
+    public_error = project_public_error(exception)
+    return ExecutionFailureDetails(
+        user_message=public_error.message,
+        state_reason=f"Task {task_id} failed: image tokenizer verification unavailable",
+        log_stack=False,
+        error_type=ErrorType.SERVICE_UNAVAILABLE,
+        affects_plugin_health=False,
+        allow_failover=True,
+        public_error=public_error,
+    )
 
 
 def classify_requirement_execution_failure(

@@ -5,18 +5,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from core.events.bus_dispatch_logging import resolve_event_trace_id
 from core.logging.protocols import TraceLogger
 from core.orchestrator.protocols_queue import OrchestratorQueueProtocol
 from core.tasks.orchestration_context import (
     OrchestrationContext,
 )
-from core.tasks.orchestration_persistence import cache_and_persist_orchestration_state
 from core.tasks.task import Task
 from orchestrator.model_info_resolution import resolve_orchestrator_model
 from orchestrator.queueing.execution_plan_context import (
     apply_primary_model_context,
 )
+from orchestrator.queueing.routing_transition import (
+    CandidateRevalidationDecision,
+    commit_routing_transition,
+)
+from orchestrator.scheduling.model_eligibility_result import ModelEligibilityResult
 
 __all__ = (
     "DeferredTaskContextRepairResult",
@@ -42,6 +45,10 @@ async def try_repair_deferred_task_context(
     operation: str,
     expected_plugin_name: str | None = None,
 ) -> DeferredTaskContextRepairResult:
+    if context.virtual_model_name is not None:
+        return DeferredTaskContextRepairResult(
+            task=task, context=context, persisted=False, plugin_matches=False
+        )
     resolved_model, _ = await resolve_orchestrator_model(
         queue.orchestrator_deps.model_information_service,
         deferral_key,
@@ -72,14 +79,19 @@ async def try_repair_deferred_task_context(
         updated_context,
         resolved_model,
     )
-    persisted, _ = await cache_and_persist_orchestration_state(
-        queue.task_registry,
-        updated_task,
-        logger=logger,
-        operation=operation,
-        trace_id=resolve_event_trace_id(updated_context.event),
+    transition = await commit_routing_transition(
+        queue,
+        CandidateRevalidationDecision(
+            task, updated_context, ModelEligibilityResult("unavailable", resolved_model.model_info)
+        ),
     )
+    if transition.status == "stale":
+        return DeferredTaskContextRepairResult(transition.task, context, False, False)
+    updated_task = transition.task
+    updated_context = updated_task.require_orchestration_context()
+    persisted = transition.status == "applied"
     if not persisted:
+        logger.warning("Failed to persist repaired orchestration context: %s", operation)
         await queue.tracking.set_deferral_reason(
             deferral_key,
             "Could not persist repaired orchestration context while deferring task.",

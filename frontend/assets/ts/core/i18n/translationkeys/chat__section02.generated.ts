@@ -1,6 +1,8 @@
 /* SoAI - Frontend core Translation declarations for `chat` namespace section 02 [frontend/assets/ts/core/i18n/translationkeys/chat__section02.generated.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { ChatConfigurationMicrophoneSoundEffectsTranslationKey } from '@core/i18n/translationkeys/chat/configuration__microphoneSoundEffects.generated.ts';
+import type { ChatConfigurationMicrophoneSoundEffectsHintTranslationKey } from '@core/i18n/translationkeys/chat/configuration__microphoneSoundEffectsHint.generated.ts';
 import type { ChatConfigurationModelSettingsTranslationKey } from '@core/i18n/translationkeys/chat/configuration__model_settings.generated.ts';
 import type { ChatConfigurationNewConversationInheritLastSettingsTranslationKey } from '@core/i18n/translationkeys/chat/configuration__itemNewConversationInheritLastSettings.generated.ts';
 import type { ChatConfigurationNewConversationInheritLastSettingsHintTranslationKey } from '@core/i18n/translationkeys/chat/configuration__itemNewConversationInheritLastSettingsHint.generated.ts';
@@ -9,6 +11,7 @@ import type { ChatConfigurationNotifyOnCompletionTranslationKey } from '@core/i1
 import type { ChatConfigurationNotifyOnErrorTranslationKey } from '@core/i18n/translationkeys/chat/configuration__notify_on_error.generated.ts';
 import type { ChatConfigurationNotifyOnCompletionHintTranslationKey } from '@core/i18n/translationkeys/chat/configuration__notifyOnCompletionHint.generated.ts';
 import type { ChatConfigurationNotifyOnErrorHintTranslationKey } from '@core/i18n/translationkeys/chat/configuration__notifyOnErrorHint.generated.ts';
+import type { ChatConfigurationPeopleTranslationKey } from '@core/i18n/translationkeys/chat/configuration__people.generated.ts';
 import type { ChatConfigurationPresencePenaltyTranslationKey } from '@core/i18n/translationkeys/chat/configuration__presencePenalty.generated.ts';
 import type { ChatConfigurationPresencePenaltyHintTranslationKey } from '@core/i18n/translationkeys/chat/configuration__presencePenaltyHint.generated.ts';
 import type { ChatConfigurationPresetLibraryTranslationKey } from '@core/i18n/translationkeys/chat/configuration__presetLibrary.generated.ts';
@@ -42,6 +45,8 @@ import type { ChatConfigurationShowActivitiesTranslationKey } from '@core/i18n/t
 import type { ChatConfigurationShowActivitiesHintTranslationKey } from '@core/i18n/translationkeys/chat/configuration__showActivitiesHint.generated.ts';
 import type { ChatConfigurationShowActivityElapsedTimeTranslationKey } from '@core/i18n/translationkeys/chat/configuration__showActivityElapsedTime.generated.ts';
 import type { ChatConfigurationShowActivityElapsedTimeHintTranslationKey } from '@core/i18n/translationkeys/chat/configuration__showActivityElapsedTimeHint.generated.ts';
+import type { ChatConfigurationShowPeopleTranslationKey } from '@core/i18n/translationkeys/chat/configuration__showPeople.generated.ts';
+import type { ChatConfigurationShowPeopleHintTranslationKey } from '@core/i18n/translationkeys/chat/configuration__showPeopleHint.generated.ts';
 import type { ChatConfigurationSkillsTranslationKey } from '@core/i18n/translationkeys/chat/configuration__skills.generated.ts';
 import type { ChatConfigurationSoaiSystemPromptTranslationKey } from '@core/i18n/translationkeys/chat/configuration__soaiSystemPrompt.generated.ts';
 import type { ChatConfigurationSoaiSystemPromptHintTranslationKey } from '@core/i18n/translationkeys/chat/configuration__soaiSystemPromptHint.generated.ts';
@@ -56,13 +61,10 @@ import type { ChatConfigurationSystemPromptLockUnlockedTranslationKey } from '@c
 import type { ChatConfigurationSystemPromptPlaceholderTranslationKey } from '@core/i18n/translationkeys/chat/configuration__systemPromptPlaceholder.generated.ts';
 import type { ChatConfigurationTabsTranslationKey } from '@core/i18n/translationkeys/chat/configuration__tabs.generated.ts';
 import type { ChatConfigurationTemperatureTranslationKey } from '@core/i18n/translationkeys/chat/configuration__temperature.generated.ts';
-import type { ChatConfigurationTemperatureBalancedTranslationKey } from '@core/i18n/translationkeys/chat/configuration__temperatureBalanced.generated.ts';
-import type { ChatConfigurationTemperatureCreativeTranslationKey } from '@core/i18n/translationkeys/chat/configuration__temperatureCreative.generated.ts';
-import type { ChatConfigurationTemperatureFocusedTranslationKey } from '@core/i18n/translationkeys/chat/configuration__temperatureFocused.generated.ts';
-import type { ChatConfigurationTemperatureHintTranslationKey } from '@core/i18n/translationkeys/chat/configuration__temperatureHint.generated.ts';
-import type { ChatConfigurationTextZoomTranslationKey } from '@core/i18n/translationkeys/chat/configuration__text_zoom.generated.ts';
 
 export type ChatSection02TranslationKey =
+    | ChatConfigurationMicrophoneSoundEffectsTranslationKey
+    | ChatConfigurationMicrophoneSoundEffectsHintTranslationKey
     | ChatConfigurationModelSettingsTranslationKey
     | ChatConfigurationNewConversationInheritLastSettingsTranslationKey
     | ChatConfigurationNewConversationInheritLastSettingsHintTranslationKey
@@ -71,6 +73,7 @@ export type ChatSection02TranslationKey =
     | ChatConfigurationNotifyOnErrorTranslationKey
     | ChatConfigurationNotifyOnCompletionHintTranslationKey
     | ChatConfigurationNotifyOnErrorHintTranslationKey
+    | ChatConfigurationPeopleTranslationKey
     | ChatConfigurationPresencePenaltyTranslationKey
     | ChatConfigurationPresencePenaltyHintTranslationKey
     | ChatConfigurationPresetLibraryTranslationKey
@@ -104,6 +107,8 @@ export type ChatSection02TranslationKey =
     | ChatConfigurationShowActivitiesHintTranslationKey
     | ChatConfigurationShowActivityElapsedTimeTranslationKey
     | ChatConfigurationShowActivityElapsedTimeHintTranslationKey
+    | ChatConfigurationShowPeopleTranslationKey
+    | ChatConfigurationShowPeopleHintTranslationKey
     | ChatConfigurationSkillsTranslationKey
     | ChatConfigurationSoaiSystemPromptTranslationKey
     | ChatConfigurationSoaiSystemPromptHintTranslationKey
@@ -117,9 +122,4 @@ export type ChatSection02TranslationKey =
     | ChatConfigurationSystemPromptLockUnlockedTranslationKey
     | ChatConfigurationSystemPromptPlaceholderTranslationKey
     | ChatConfigurationTabsTranslationKey
-    | ChatConfigurationTemperatureTranslationKey
-    | ChatConfigurationTemperatureBalancedTranslationKey
-    | ChatConfigurationTemperatureCreativeTranslationKey
-    | ChatConfigurationTemperatureFocusedTranslationKey
-    | ChatConfigurationTemperatureHintTranslationKey
-    | ChatConfigurationTextZoomTranslationKey;
+    | ChatConfigurationTemperatureTranslationKey;

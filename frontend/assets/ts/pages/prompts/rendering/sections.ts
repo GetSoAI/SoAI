@@ -19,7 +19,7 @@ const buildPromptsListColumns = (sortBy: string, sortOrder: SortDirection): read
         className: 'prompts-list-selection-cell',
         content: uiHtml`<input id="prompts-list-select-all" type="checkbox" data-action="${PROMPTS_ACTION_SELECT_ALL}" aria-label="${i18n.t('prompts.actions.selectAllPrompts')}">`
     },
-    { label: i18n.t('prompts.table.prompt'), sortKey: 'name', sortAction: PROMPTS_ACTION_SORT_LIST, active: sortBy === 'name', direction: sortBy === 'name' ? sortOrder : undefined },
+    { label: i18n.t('prompts.table.name'), sortKey: 'name', sortAction: PROMPTS_ACTION_SORT_LIST, active: sortBy === 'name', direction: sortBy === 'name' ? sortOrder : undefined },
     { label: i18n.t('prompts.table.content') },
     { label: i18n.t('prompts.table.updated'), sortKey: 'date', sortAction: PROMPTS_ACTION_SORT_LIST, active: sortBy === 'date', direction: sortBy === 'date' ? sortOrder : undefined },
     { label: i18n.t('common.actions.actions'), className: 'ui-collection-list__header-cell--actions' }
@@ -32,7 +32,7 @@ const buildPromptsSections = (sortBy: string, sortOrder: SortDirection) => {
         emptyStates: [
             buildEmptyState({
                 id: PROMPT_EMPTY_STATE,
-                className: 'prompts-empty ui-collection-list__empty-state',
+                className: 'prompts-empty',
                 icon: { name: 'search', options: { size: 48, strokeWidth: 1.5 } },
                 title: i18n.t('prompts.empty.noPromptsYet'),
                 description: i18n.t('prompts.empty.createFirst'),
@@ -48,10 +48,10 @@ const buildPromptsSections = (sortBy: string, sortOrder: SortDirection) => {
             }),
             buildEmptyState({
                 id: PROMPT_FILTERED_EMPTY_STATE,
-                className: 'prompts-empty prompts-filtered-empty ui-collection-list__empty-state',
+                className: 'prompts-empty prompts-filtered-empty',
                 icon: { name: 'search', options: { size: 48, strokeWidth: 1.5 } },
-                title: i18n.t('search.noResults.title'),
-                description: i18n.t('search.noResults.defaultMessage')
+                title: i18n.t('prompts.empty.noMatch'),
+                description: i18n.t('common.search.tryDifferentKeywordsOrFilters')
             })
         ]
     });

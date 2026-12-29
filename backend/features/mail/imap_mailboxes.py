@@ -38,6 +38,7 @@ def open_selected_imap_connection(
     connect_timeout_sec: float,
     connect_host: str,
     remote_mailbox: str,
+    read_only: bool,
 ) -> Generator[IMAPConnection]:
     with open_imap_connection(
         runtime_state=runtime_state,
@@ -45,7 +46,7 @@ def open_selected_imap_connection(
         connect_timeout_sec=connect_timeout_sec,
         connect_host=connect_host,
     ) as connection:
-        select_imap_mailbox(connection, remote_mailbox)
+        select_imap_mailbox(connection, remote_mailbox, read_only=read_only)
         yield connection
 
 
@@ -106,8 +107,13 @@ def select_sync_mailboxes(
     return selected
 
 
-def select_imap_mailbox(connection: imaplib.IMAP4, remote_mailbox: str) -> None:
-    status, _data = connection.select(f'"{remote_mailbox}"', readonly=True)
+def select_imap_mailbox(
+    connection: imaplib.IMAP4,
+    remote_mailbox: str,
+    *,
+    read_only: bool,
+) -> None:
+    status, _data = connection.select(f'"{remote_mailbox}"', readonly=read_only)
     if status != "OK":
         raise ValidationError(f"Unable to open IMAP mailbox '{remote_mailbox}'.")
 

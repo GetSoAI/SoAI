@@ -4,11 +4,12 @@
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import type { McpTool } from '@core/mcp/configTypes.ts';
+import { resolveUnqualifiedToolName } from '@core/mcp/qualifiedToolName.ts';
 import { replaceUnderscoresWithSpaces } from '@core/primitives/text.ts';
 import { sanitizeSvgDataUriToElement } from '@core/svgSanitizer.ts';
 import { isObject, isString } from '@core/typeGuards.ts';
 
-const normalizeToolNameForDisplay = (toolName: string): string => replaceUnderscoresWithSpaces(toolName);
+const normalizeToolNameForDisplay = (toolName: string): string => replaceUnderscoresWithSpaces(resolveUnqualifiedToolName(toolName));
 
 const resolveToolIconSrc = (tool: McpTool): string | null => {
     const icons = tool.icons;

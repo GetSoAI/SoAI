@@ -5,7 +5,7 @@ import type { PresentationOwner } from '@core/routing/router/types.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { narrowButton } from '@core/dom/narrowElement.ts';
 import type { ModalPresenterApi } from '@core/modals/modalPresenter.ts';
-import type { ReadOnlyFileBrowserApi } from '@core/fileexplorerbrowser/types.ts';
+import type { FileBrowserTaskObserver, ReadOnlyFileBrowserApi } from '@core/fileexplorerbrowser/types.ts';
 import { modalUiSelector } from '@core/modals/uiIds.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
@@ -175,12 +175,12 @@ class AutomationConfigurationModalController {
         }
     }
 
-    async openWorkspaceModal(api: ReadOnlyFileBrowserApi, signal?: AbortSignal): Promise<boolean> {
+    async openWorkspaceModal(api: ReadOnlyFileBrowserApi, awaitTask: FileBrowserTaskObserver, signal?: AbortSignal): Promise<boolean> {
         if (!this.isOpen()) {
             return false;
         }
         const modalVersion = this.#modalVersion;
-        return await this.#form.openWorkspaceModal(api, () => this.#canApplyChildModal(modalVersion), signal);
+        return await this.#form.openWorkspaceModal(api, awaitTask, () => this.#canApplyChildModal(modalVersion), signal);
     }
 
     async openParametersModal(signal?: AbortSignal): Promise<boolean> {

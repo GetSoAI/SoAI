@@ -1,0 +1,181 @@
+<!-- Neon Run silver grand tourer, rear view [frontend/assets/img/about/neon-car.svg] -->
+<!-- SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 400 200" width="400" height="200">
+  <defs>
+    <path id="body" d="M44 95Q48 62 93 56Q104 53 114 23Q119 9 132 8Q200 -2 268 8Q281 9 286 23Q296 53 307 56Q352 62 356 95C360 125 354 165 338 175L319 179Q300 145 279 145H121Q100 145 81 179L62 175C46 165 40 125 44 95Z"/>
+    <linearGradient id="silver" x2="0" y2="1">
+      <stop stop-color="#343746"/>
+      <stop offset=".04" stop-color="#b9bfd0"/>
+      <stop offset=".11" stop-color="#505566"/>
+      <stop offset=".23" stop-color="#9296a6"/>
+      <stop offset=".295" stop-color="#666a7b"/>
+      <stop offset=".36" stop-color="#868b9b"/>
+      <stop offset=".455" stop-color="#a2a6b5"/>
+      <stop offset=".50" stop-color="#8a8e9e"/>
+      <stop offset=".59" stop-color="#818595"/>
+      <stop offset=".69" stop-color="#9296a4"/>
+      <stop offset=".755" stop-color="#bfc2d1"/>
+      <stop offset=".84" stop-color="#636778"/>
+      <stop offset="1" stop-color="#2a2d3d"/>
+    </linearGradient>
+    <linearGradient id="contour">
+      <stop stop-color="#040821" stop-opacity=".68"/>
+      <stop offset=".055" stop-color="#21223b" stop-opacity=".27"/>
+      <stop offset=".13" stop-color="#eff4ff" stop-opacity=".14"/>
+      <stop offset=".27" stop-color="#eff4ff" stop-opacity="0"/>
+      <stop offset=".73" stop-color="#eff4ff" stop-opacity="0"/>
+      <stop offset=".87" stop-color="#eff4ff" stop-opacity=".14"/>
+      <stop offset=".945" stop-color="#21223b" stop-opacity=".27"/>
+      <stop offset="1" stop-color="#040821" stop-opacity=".68"/>
+    </linearGradient>
+    <radialGradient id="roll" gradientUnits="userSpaceOnUse" cx="200" cy="213" r="87" gradientTransform="translate(200 0) scale(2.85 1) translate(-200 0)">
+      <stop stop-color="#090e21" stop-opacity=".33"/>
+      <stop offset=".85" stop-color="#14172c" stop-opacity=".32"/>
+      <stop offset=".88" stop-color="#f6f7ff" stop-opacity=".83"/>
+      <stop offset=".915" stop-color="#b0b4c6" stop-opacity=".13"/>
+      <stop offset=".97" stop-color="#fcfcff" stop-opacity=".58"/>
+      <stop offset="1" stop-color="#fcfcff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="lip" x2="0" y2="1">
+      <stop stop-color="#d3d7e2"/>
+      <stop offset=".18" stop-color="#666a79"/>
+      <stop offset=".52" stop-color="#535665"/>
+      <stop offset="1" stop-color="#9599a8"/>
+    </linearGradient>
+    <linearGradient id="cove" x2="0" y2="1">
+      <stop stop-color="#171825"/>
+      <stop offset=".19" stop-color="#656979"/>
+      <stop offset=".76" stop-color="#9296a5"/>
+      <stop offset=".94" stop-color="#a3a8b7"/>
+      <stop offset="1" stop-color="#c6cad6"/>
+    </linearGradient>
+    <linearGradient id="glass" x2="0" y2="1">
+      <stop stop-color="#000410"/>
+      <stop offset=".49" stop-color="#0b1722"/>
+      <stop offset=".55" stop-color="#101f2d"/>
+      <stop offset="1" stop-color="#02050d"/>
+    </linearGradient>
+    <linearGradient id="tint">
+      <stop stop-color="#0cefff"/>
+      <stop offset=".13" stop-color="#1bdcff" stop-opacity=".42"/>
+      <stop offset=".42" stop-color="#6daaff" stop-opacity="0"/>
+      <stop offset=".57" stop-color="#ff89bc" stop-opacity="0"/>
+      <stop offset=".88" stop-color="#ff49a9" stop-opacity=".38"/>
+      <stop offset="1" stop-color="#ff4596"/>
+    </linearGradient>
+    <linearGradient id="rubber">
+      <stop stop-color="#02030a"/>
+      <stop offset=".16" stop-color="#242531"/>
+      <stop offset=".3" stop-color="#14141e"/>
+      <stop offset=".87" stop-color="#060611"/>
+      <stop offset="1" stop-color="#010207"/>
+    </linearGradient>
+    <radialGradient id="spill">
+      <stop stop-color="#ff2638" stop-opacity=".85"/>
+      <stop offset=".58" stop-color="#ff0626" stop-opacity=".36"/>
+      <stop offset="1" stop-color="#ff0a3b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lens" cx=".49" cy=".45" r=".61">
+      <stop stop-color="#a50722"/>
+      <stop offset=".62" stop-color="#650015"/>
+      <stop offset=".87" stop-color="#260313"/>
+      <stop offset="1" stop-color="#9d0931"/>
+    </radialGradient>
+    <linearGradient id="diode">
+      <stop stop-color="#ff3d38"/>
+      <stop offset=".23" stop-color="#ffc0a6"/>
+      <stop offset=".75" stop-color="#ff8d75"/>
+      <stop offset="1" stop-color="#ff4234"/>
+    </linearGradient>
+    <path id="blades" fill="none" stroke-linecap="round" d="M74 80C80 85 92 86 104 89M68 88C76 95 94 96 112 99M78 101C85 106 103 106 119 108"/>
+    <radialGradient id="shine">
+      <stop stop-color="#fff"/>
+      <stop offset=".33" stop-color="#fcf5ff" stop-opacity=".69"/>
+      <stop offset="1" stop-color="#dedfff" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="mesh" patternUnits="userSpaceOnUse" width="3" height="3">
+      <path d="M0 3L3 0" stroke="#82849d" stroke-width=".55" opacity=".37"/>
+    </pattern>
+    <g id="wheel">
+      <path fill="url(#rubber)" d="M43 103Q36 140 43 183Q45 197 56 197H87Q99 197 99 180L94 125Z"/>
+      <path fill="none" stroke="#00020a" stroke-width="2.6" d="M50 131Q48 180 56 196M59 155L64 197M72 157L74 197M85 154L84 196M94 167L92 193"/>
+      <path fill="none" stroke="#54555f" opacity=".36" d="M41 152L51 154M42 163L51 165M43 174L52 176M46 185L54 186"/>
+    </g>
+    <g id="mirror">
+      <path fill="url(#silver)" stroke="#0a1120" d="M105 57L91 47C91 24 31 52 75 55L82 55L87 61Z"/>
+      <path fill="url(#glass)" stroke="#030714" d="M60 48C60 41 90 31 87 44L85 49Q84 54 68 52Q61 52 60 48"/>
+      <path fill="currentColor" d="M60 48Q62 39 82 38Q68 41 62 49Z"/>
+      <path fill="none" stroke="#fff" d="M60 45Q65 38 81 37"/>
+    </g>
+    <g id="fin">
+      <path fill="#03040a" d="M-5 149H5L3 182L0 185L-4 180Z"/>
+      <path fill="#323140" d="M-2 150H0L1 184L-3 180Z"/>
+      <path d="M-2 152L-3 176" stroke="#656776"/>
+    </g>
+    <g id="lamp">
+      <path fill="url(#lens)" stroke="#220513" stroke-width="1.85" d="M59 87C59 73 77 72 91 76C112 81 116 96 130 113Q131 115 127 115C104 114 84 114 72 106Q60 98 59 87Z"/>
+      <path fill="none" stroke="#fff4fa" stroke-width="1.05" d="M60 81C65 71 83 72 95 76Q103 79 109 84"/>
+      <path fill="none" stroke="#fb234c" stroke-width="1.1" d="M61 87C63 110 93 112 126 112M69 78Q85 71 103 83"/>
+      <use xlink:href="#blades" stroke="#370014" stroke-width="8.2"/>
+      <use xlink:href="#blades" stroke="#ed0019" stroke-width="5.6"/>
+      <use xlink:href="#blades" stroke="url(#diode)" stroke-width="2.65"/>
+      <use xlink:href="#blades" stroke="#fff5e3" stroke-width="1.25" stroke-dasharray=".8 2.45"/>
+      <path fill="#ffc9d4" opacity=".65" d="M62 84Q66 76 77 77L71 79L68 82ZM63 92L68 96L65 95ZM71 101L76 103L75 105Z"/>
+    </g>
+    <g id="glint">
+      <ellipse fill="url(#shine)" rx="16" ry="3"/>
+      <ellipse fill="url(#shine)" rx="4" ry="8" transform="rotate(-24)"/>
+      <path fill="#fff" d="M-6 0L-1 -1L-2 -4L1 -1L6 0L1 1L2 4L-1 1Z"/>
+    </g>
+    <g id="flank">
+      <path fill="#0b0c1c" d="M92 57Q109 25 122 14L110 52Z"/>
+      <path fill="currentColor" opacity=".53" d="M94 55L116 23L107 45Z"/>
+      <path fill="currentColor" opacity=".44" d="M134 9Q121 11 110 41Q106 54 91 56Q66 56 50 80Q39 95 50 145Q53 158 65 150Q50 112 62 85Q65 66 116 57L126 53Q110 47 134 9Z"/>
+      <path fill="none" stroke="currentColor" stroke-width="4" d="M63 149Q53 130 58 110Q48 78 79 66M103 57Q109 51 115 33L120 20"/>
+      <path fill="none" stroke="#1f2031" d="M43 103Q50 99 59 105M48 81L62 89M94 56Q108 53 125 51M134 9L135 21"/>
+      <path fill="#fff" d="M49 85Q57 62 92 57Q60 64 49 85M50 88Q46 95 51 104L50 99L54 94ZM56 99Q59 110 56 118L61 126L59 121L62 118L59 119ZM62 150L56 154L66 140L64 146L82 142ZM113 40Q122 9 132 11Q118 8 108 50L99 56L120 55L111 51Z"/>
+      <use xlink:href="#glint" x="96" y="58"/>
+      <use xlink:href="#glint" x="62" y="148"/>
+      <path fill="none" stroke="#242230" d="M94 56Q104 81 128 111"/>
+      <ellipse cx="92" cy="117" rx="31" ry="4" fill="url(#shine)" transform="rotate(8 92 117)"/>
+      <ellipse cx="92" cy="96" rx="49" ry="27" opacity=".65" fill="url(#spill)" transform="rotate(18 92 96)"/>
+      <use xlink:href="#lamp"/>
+      <path fill="#15141e" d="M81 179Q97 145 121 145L129 146Q99 148 85 179Z"/>
+      <path fill="url(#lens)" stroke="#12121c" stroke-width="1.7" d="M111 158Q112 153 117 153H137L134 158Z"/>
+      <path fill="none" stroke="#ed1c35" stroke-width="1.6" d="M115 156Q119 154 134 155"/>
+    </g>
+  </defs>
+  <use xlink:href="#wheel"/>
+  <use xlink:href="#wheel" transform="translate(400 0) scale(-1 1)"/>
+  <use xlink:href="#mirror" color="#24edff"/>
+  <use xlink:href="#mirror" color="#ff55a7" transform="translate(400 0) scale(-1 1)"/>
+  <path fill="#080810" d="M53 128H347L320 179H80Z"/>
+  <path fill="url(#mesh)" d="M84 178L100 142H300L316 178Z"/>
+  <use xlink:href="#fin" x="109"/>
+  <use xlink:href="#fin" x="152"/>
+  <use xlink:href="#fin" x="200"/>
+  <use xlink:href="#fin" x="248"/>
+  <use xlink:href="#fin" x="291"/>
+  <use xlink:href="#body" fill="url(#silver)" stroke="#141321" stroke-width="1.3"/>
+  <use xlink:href="#body" fill="url(#contour)"/>
+  <use xlink:href="#body" fill="url(#roll)"/>
+  <use xlink:href="#body" fill="url(#tint)" opacity=".5"/>
+  <path d="M128 111Q136 124 152 124H248Q264 124 272 111" fill="none" stroke="#262835" stroke-width="1.25"/>
+  <path fill="url(#glass)" stroke="#090916" stroke-width="1.5" d="M117 45Q122 25 135 20C168 10 232 10 265 20Q278 25 283 45Q284 54 257 54H143Q116 54 117 45Z"/>
+  <path fill="none" stroke="#91acd3" stroke-opacity=".18" stroke-width=".6" d="M134 25H266M130 30H270M127 35H273M124 40H276M122 45H278M124 50H276"/>
+  <path fill="none" stroke="#fcfcff" stroke-width="1.5" d="M127 12Q148 5 200 5Q252 5 273 12"/>
+  <path fill="url(#lip)" stroke="#b6bbc8" stroke-width=".8" d="M111 75C137 61 263 61 289 75Q200 73 111 75Z"/>
+  <ellipse cx="200" cy="64.5" rx="62" ry="1.7" opacity=".52" fill="url(#shine)"/>
+  <use xlink:href="#glint" x="131" y="81" opacity=".46"/>
+  <use xlink:href="#glint" x="269" y="81" opacity=".46"/>
+  <path d="M112 87Q200 85 288 87" stroke="#191823" fill="none" stroke-width="1.4"/>
+  <path fill="url(#cove)" stroke="#b0b4c3" stroke-width=".9" d="M140 87Q200 85 260 87Q255 115 243 116H157Q145 115 140 87Z"/>
+  <rect x="157" y="90" width="86" height="23" rx="2.5" fill="#08090e" stroke="#c1c2ce" stroke-width=".85"/>
+  <use xlink:href="#flank" color="#23eeff"/>
+  <use xlink:href="#flank" color="#ff51bd" transform="translate(400 0) scale(-1 1)"/>
+  <path fill="none" stroke="#fff" opacity=".64" stroke-width=".95" d="M56 155C119 130 281 130 344 155"/>
+  <path fill="none" stroke="#828394" d="M84 178Q100 146 123 146H277Q300 146 316 178"/>
+  <ellipse cx="200" cy="126" rx="85" ry="2.6" fill="url(#shine)"/>
+  <use xlink:href="#glint" x="174" y="132"/>
+  <use xlink:href="#glint" x="226" y="132"/>
+</svg>

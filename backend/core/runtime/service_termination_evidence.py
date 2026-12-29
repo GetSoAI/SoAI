@@ -13,9 +13,9 @@ from typing import TYPE_CHECKING
 
 import psutil
 
-from core.filesystem.text_read import read_text_if_exists
 from core.platform.os import is_linux
 from core.runtime.process_identity_signals import read_process_create_time_ms
+from core.runtime.systemd_service_context import current_systemd_service_context
 from core.serialization.json_parsing import parse_json_value_or_none
 from core.system.commands import run_argv_capture
 
@@ -53,9 +53,7 @@ SYSTEMD_UNIT_STOPPING_MESSAGE_ID = "de5b426a63be47a7b6ac3eaac82e2f6f"
 SYSTEMD_OUT_OF_MEMORY_UNIT_RESULT = "oom-kill"
 SYSTEMD_SIGNAL_EXIT_CODES = frozenset(("killed", "dumped"))
 SYSTEMD_INVOCATION_ID_PATTERN = r"[0-9a-f]{32}"
-SYSTEMD_USER_MANAGER_PATTERN = r"user@\d+\.service"
 SYSTEMD_EXIT_STATUS_PATTERN = r"[A-Za-z0-9+_-]{1,32}"
-PROCESS_CGROUP_PATH = "/proc/self/cgroup"
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,7 +163,8 @@ def describe_service_termination(evidence: ServiceTerminationEvidence) -> str:
 def _previous_invocation_journal_query() -> tuple[tuple[str, ...], str] | None:
     if not is_linux():
         return None
-    unit = _current_systemd_service_unit()
+    context = current_systemd_service_context()
+    unit = context.unit_name if context is not None and context.manager == "system" else None
     invocation_id = _current_invocation_id()
     journalctl_path = shutil.which("journalctl")
     if unit is None or invocation_id is None or journalctl_path is None:
@@ -188,23 +187,6 @@ def _previous_invocation_journal_query() -> tuple[tuple[str, ...], str] | None:
         ),
         invocation_id,
     )
-
-
-def _current_systemd_service_unit() -> str | None:
-    content = read_text_if_exists(PROCESS_CGROUP_PATH)
-    if content is None:
-        return None
-    for line in content.splitlines():
-        hierarchy, _, remainder = line.partition(":")
-        controllers, _, cgroup_path = remainder.partition(":")
-        if hierarchy != "0" and controllers != "name=systemd":
-            continue
-        components = [component for component in cgroup_path.split("/") if component]
-        if any(re.fullmatch(SYSTEMD_USER_MANAGER_PATTERN, component) for component in components):
-            return None
-        services = [component for component in components if component.endswith(".service")]
-        return services[-1] if services else None
-    return None
 
 
 def _current_invocation_id() -> str | None:

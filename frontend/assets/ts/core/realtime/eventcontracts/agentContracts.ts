@@ -1,20 +1,11 @@
 /* SoAI - Frontend agent WebSocket event contracts [frontend/assets/ts/core/realtime/eventcontracts/agentContracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { defineWebSocketEventContract } from '@core/realtime/eventcontracts/contracts.ts';
+import { defineWebSocketEventContract, requireDecoded } from '@core/realtime/eventcontracts/contracts.ts';
 import { parseAgentModeChangedPayload, parseAgentPlanUpdatedPayload, parseAgentTodoUpdatedPayload, parseAgentTurnCompletedPayload, parseAgentTurnErrorPayload, parseAgentTurnStartedPayload } from '@core/realtime/eventcontracts/agentparsing/actions.ts';
 import { parseAgentItemCompletedPayload, parseAgentItemDeltaPayload, parseAgentItemStartedPayload, parseAgentToolCallCompletedPayload, parseAgentToolCallCreatedPayload, parseAgentToolCallStartedPayload } from '@core/realtime/eventcontracts/agentparsing/effects.ts';
 import { parseAgentSubagentPayload } from '@core/realtime/eventcontracts/agentparsing/subagents.ts';
-import type { JsonValue } from '@core/types/jsonValues.ts';
 import { WEBSOCKET_EVENT_TYPES } from '@core/websocketEvents.ts';
-
-const requireDecoded =
-    <Payload>(decode: (payload: JsonValue) => Payload | null, label: string) =>
-    (payload: JsonValue): Payload => {
-        const decoded = decode(payload);
-        if (decoded === null) throw new TypeError(`${label} payload is invalid`);
-        return decoded;
-    };
 
 const decodeSubagent = requireDecoded(parseAgentSubagentPayload, 'Agent subagent event');
 

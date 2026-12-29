@@ -6,13 +6,18 @@ import { getEventHub } from '@core/environment/public.ts';
 import { EVENT_CHANGE } from '@core/languageservice/constants.ts';
 import { isPresentationOwnerCurrent } from '@core/presentationOwner.ts';
 import { buildSignalRequestOptions } from '@core/api/requestOptions.ts';
-import { throwIfAborted } from '@core/errors/abort.ts';
+import { requireSpeechSetup } from '@core/speechsetup/service.ts';
+import { raceWithAbortSignal, throwIfAborted } from '@core/errors/abort.ts';
 import { toJsonCompatibleObject } from '@core/primitives/clone.ts';
 import { setAriaBusy } from '@core/ui/controls/ariaBusy.ts';
 import { isPlainObject } from '@core/typeGuards.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
 import { UI_IDS, createAdvancedSettingsRenderer, markSettingsCapabilityFailed, markSettingsCapabilityReady, markSettingsCapabilityRefreshing, settleSettingsCapability } from '@features/settings/public.ts';
-import { canManageInstanceIdentity, hasSettingsAction, isSettingsNormalTabVisibleById, refreshAccessState } from '@pages/settings/controllers/page/settingsAccessController.ts';
+import { resolveTabManager } from '@pages/settings/controllers/page/normalTabRendering.ts';
+import { isNormalTabVisible, canManageInstanceIdentity, canManageSpeechModel, hasSettingsAction, isSettingsNormalTabVisibleById, refreshAccessState } from '@pages/settings/controllers/page/settingsAccessController.ts';
+import { createUserSnapshot } from '@pages/settings/controllers/usersmanager/state.ts';
+import { PreferencesManager } from '@pages/settings/controllers/PreferencesManager.ts';
+import { createPreferencesManagerHost } from '@pages/settings/controllers/page/managerhosts/adapters.ts';
 import { createCoreSettingsManagers } from '@pages/settings/controllers/page/adapters.ts';
 import type { SettingsManagerCallbacks, SettingsRuntimeContext } from '@pages/settings/controllers/page/contracts.ts';
 import { createAdminSettingsManagers } from '@pages/settings/controllers/page/effects.ts';
@@ -46,114 +51,33 @@ const resetElementCache = (state: SettingsPageState): void => {
     state.uiCache.clear();
 };
 
-const initializeManagers = (page: SettingsRuntimeContext, state: SettingsPageState, callbacks: SettingsManagerCallbacks): void => {
-    createCoreSettingsManagers(page, state, callbacks);
-    createAdminSettingsManagers(page, state, callbacks);
-};
-
 const setupManagersEventListeners = (page: SettingsRuntimeContext, state: SettingsPageState): void => {
-    if (!state.preferencesManager || !state.themeManager) {
-        throw new Error('Settings managers are not initialized');
-    }
-    state.preferencesManager.setupEventListeners();
-    state.instanceIdentityManager?.setupEventListeners();
-    state.speechModelSettingsManager?.setupEventListeners();
-    state.themeManager.setupEventListeners();
-    if (!state.externalAccountsManager) {
-        throw new Error('ExternalAccountsManager not initialized');
-    }
-    state.externalAccountsManager.setupEventListeners();
-    if (isSettingsNormalTabVisibleById(page, state, 'messaging')) {
-        if (!state.messagingManager) throw new Error('MessagingManager not initialized');
-        state.messagingManager.setupEventListeners();
-    }
-    if (isSettingsNormalTabVisibleById(page, state, 'connect')) {
-        if (!state.connectManager) throw new Error('ConnectManager not initialized');
-        state.connectManager.setupEventListeners();
-    }
-
-    if (isSettingsNormalTabVisibleById(page, state, 'users')) {
-        if (!state.usersManager) {
-            throw new Error('UsersManager not initialized');
-        }
-        state.usersManager.setupEventListeners();
-    }
-    if (page.owners.auth.isAdmin()) {
-        if (isSettingsNormalTabVisibleById(page, state, 'security')) {
-            if (!state.securityManager) {
-                throw new Error('SecurityManager not initialized');
-            }
-            state.securityManager.setupEventListeners();
-        }
-        if (isSettingsNormalTabVisibleById(page, state, 'licensing')) {
-            if (!state.licensingManager) throw new Error('LicensingManager not initialized');
-            state.licensingManager.setupEventListeners();
-        }
-        if (isSettingsNormalTabVisibleById(page, state, 'mcp')) {
-            if (!state.mcpManager) {
-                throw new Error('McpManager not initialized');
-            }
-            state.mcpManager.setupEventListeners();
-        }
-        if (isSettingsNormalTabVisibleById(page, state, 'reset')) {
-            if (!state.systemManager) {
-                throw new Error('SystemManager not initialized');
-            }
-            state.systemManager.setupEventListeners();
-        }
-        if (isSettingsNormalTabVisibleById(page, state, 'acl')) {
-            if (!state.aclManager) {
-                throw new Error('AclManager not initialized');
-            }
-            state.aclManager.setupEventListeners();
-        }
-        if (isSettingsNormalTabVisibleById(page, state, 'api-keys')) {
-            if (!state.apiKeysManager) {
-                throw new Error('ApiKeysManager not initialized');
-            }
-            state.apiKeysManager.setupEventListeners();
-        }
-        if (isSettingsNormalTabVisibleById(page, state, 'backup')) {
-            if (!state.backupManager) {
-                throw new Error('BackupManager not initialized');
-            }
-            state.backupManager.setupEventListeners();
-        }
-        if (state.productSettingsEnabled) {
-            for (const [tabId, manager] of state.productManagers) {
-                if (isSettingsNormalTabVisibleById(page, state, tabId)) {
-                    manager.setupEventListeners();
-                }
-            }
+    for (const definition of page.edition.normalTabs) {
+        if (!isNormalTabVisible(page, state, definition)) continue;
+        resolveTabManager(state, definition).setupEventListeners();
+        if (definition.rendererId === 'preferences') {
+            state.instanceIdentityManager?.setupEventListeners();
+            state.speechModelSettingsManager?.setupEventListeners(state.grantedActions);
         }
     }
     syncSettingsSectionActivity(state, state.currentSection);
 };
 
 const syncSettingsSectionActivity = (state: SettingsPageState, activeTab: string): void => {
+    state.usersManager?.setSectionActive(activeTab === 'users');
     state.apiKeysManager?.setSectionActive(activeTab === 'api-keys');
     state.mcpManager?.setSectionActive(activeTab === 'mcp');
 };
 
 const disposeManagers = (state: SettingsPageState): void => {
-    state.uiPreferencesCleanup?.();
+    const failures: Error[] = [];
+    runCleanupStepCollectingFailure(() => state.uiPreferencesCleanup?.(), failures);
     state.uiPreferencesCleanup = null;
-    state.productManagers.forEach((manager) => manager.dispose());
-    state.backupManager?.dispose();
-    state.messagingManager?.dispose();
-    state.mcpManager?.dispose();
-    state.securityManager?.dispose();
-    state.licensingManager?.dispose();
-    state.connectManager?.dispose();
-    state.externalAccountsManager?.dispose();
-    state.apiKeysManager?.dispose();
-    state.aclManager?.dispose();
-    state.themeManager?.dispose();
-    state.preferencesManager?.dispose();
-    state.instanceIdentityManager?.dispose();
-    state.speechModelSettingsManager?.dispose();
-    state.systemManager?.dispose();
-    state.usersManager?.dispose();
+    runCleanupStepCollectingFailure(() => state.formManager?.cleanup(), failures);
+    state.formManager = null;
+    for (const manager of [...state.productManagers.values(), state.backupManager, state.messagingManager, state.mcpManager, state.securityManager, state.licensingManager, state.connectManager, state.externalAccountsManager, state.apiKeysManager, state.aclManager, state.themeManager, state.preferencesManager, state.instanceIdentityManager, state.speechModelSettingsManager, state.systemManager, state.usersManager]) {
+        if (manager) runCleanupStepCollectingFailure(() => manager.dispose(), failures);
+    }
     state.preferencesManager = null;
     state.instanceIdentityManager = null;
     state.speechModelSettingsManager = null;
@@ -170,6 +94,7 @@ const disposeManagers = (state: SettingsPageState): void => {
     state.backupManager = null;
     state.systemManager = null;
     state.productManagers = new Map();
+    throwCollectedCleanupFailures(failures);
 };
 
 const resolveAdvancedRenderer = (state: SettingsPageState) => {
@@ -210,6 +135,7 @@ const observeUiPreferences = (page: SettingsRuntimeContext, state: SettingsPageS
         notifySaveChanged();
     };
     try {
+        disposers.push(page.owners.storage.browserPreferences.subscribe(reconcile));
         disposers.push(page.owners.storage.subscribeUiPreferenceChanges(reconcile));
         disposers.push(page.owners.pageResources.on(getEventHub(), EVENT_CHANGE, reconcile));
         state.uiPreferencesCleanup = dispose;
@@ -224,10 +150,8 @@ const loadData = async (page: SettingsRuntimeContext, state: SettingsPageState, 
     const signal = options.signal ?? null;
     const requestOptions = signal ? buildSignalRequestOptions({ signal }) : buildSignalRequestOptions();
     const content = getElement(page, state, UI_IDS.CONTENT);
-    if (content) {
-        page.owners.pageDom.addClass(content, 'is-loading');
-        setAriaBusy(content, true);
-    }
+    if (!content) throw new Error('Settings content container is required');
+    setAriaBusy(content, true);
     try {
         throwIfAborted(signal);
         await page.owners.storage.ready;
@@ -241,30 +165,41 @@ const loadData = async (page: SettingsRuntimeContext, state: SettingsPageState, 
 
         const isAdmin = page.owners.auth.isAdmin();
         const canReadCoreConfig = hasSettingsAction(state, 'CONFIG_PATCH');
+        state.uiPrefsManager = page.owners.services.createConfigurationManager();
+        state.preferencesManager = new PreferencesManager({ host: createPreferencesManagerHost(page, state, callbacks) });
         const emptyCoreConfig: JsonObject = {};
         const coreConfigRequest = canReadCoreConfig ? page.owners.api.configs.get('core', requestOptions) : Promise.resolve(emptyCoreConfig);
         const instanceIdentityRequest = requestInstanceIdentity(page, state, requestOptions);
         const usersVisible = isSettingsNormalTabVisibleById(page, state, 'users');
-        const usersResultRequest = usersVisible && isAdmin && hasSettingsAction(state, 'USER_ADMIN') ? settleSettingsCapability(() => page.owners.api.webui.users.list(requestOptions)) : null;
+        const usersResultRequest =
+            usersVisible && isAdmin && hasSettingsAction(state, 'USER_ADMIN')
+                ? settleSettingsCapability(async () => {
+                      const users = await page.owners.api.webui.users.list(requestOptions);
+                      return createUserSnapshot(users);
+                  })
+                : null;
         const aclPolicyResultRequest = isAdmin && hasSettingsAction(state, 'ACL_ADMIN') ? settleSettingsCapability(() => page.owners.api.webui.acl.getPolicy(requestOptions)) : null;
         if (isSettingsNormalTabVisibleById(page, state, 'security')) {
             state.securityAvailability = markSettingsCapabilityRefreshing(state.securityAvailability);
         }
-        const [coreConfig, instanceIdentity, usersResult, aclPolicyResult] = await Promise.all([coreConfigRequest, instanceIdentityRequest, usersResultRequest, aclPolicyResultRequest]);
+        const speechRequest = canManageSpeechModel(state) && hasSettingsAction(state, 'PLUGIN_READ') ? settleSettingsCapability(() => requireSpeechSetup().ensureReady()) : null;
+        const requests = Promise.all([coreConfigRequest, instanceIdentityRequest, usersResultRequest, aclPolicyResultRequest, speechRequest, state.preferencesManager.loadOcrPreference()]);
+        const [coreConfig, instanceIdentity, usersResult, aclPolicyResult, speechResult] = await (signal ? raceWithAbortSignal(requests, signal) : requests);
         throwIfAborted(signal);
         if (!isPlainObject(coreConfig)) {
             throw new TypeError('SettingsPage expects core config response to be an object');
         }
+        if (speechResult?.error) page.owners.feedback.handle(speechResult.error, 'Settings speech model load');
         state.coreConfig = toJsonCompatibleObject(coreConfig);
         state.instanceIdentity = instanceIdentity;
         if (usersResult?.succeeded && usersResult.value) {
-            state.users = usersResult.value;
+            state.userSnapshot = usersResult.value;
             state.usersAvailability = markSettingsCapabilityReady();
         } else if (usersResult) {
             state.usersAvailability = markSettingsCapabilityFailed(state.usersAvailability);
             if (usersResult.error) page.owners.feedback.handle(usersResult.error, 'Settings users load');
         } else {
-            state.users = [];
+            state.userSnapshot = createUserSnapshot([]);
         }
         if (aclPolicyResult?.succeeded) {
             state.aclPolicy = aclPolicyResult.value;
@@ -273,11 +208,11 @@ const loadData = async (page: SettingsRuntimeContext, state: SettingsPageState, 
             state.aclAvailability = markSettingsCapabilityFailed(state.aclAvailability);
             if (aclPolicyResult.error) page.owners.feedback.handle(aclPolicyResult.error, 'Settings ACL load');
         }
-        state.uiPrefsManager = page.owners.services.createConfigurationManager();
         state.uiPrefsManager.initialize(createUiPrefsSnapshot(page));
         state.uiPrefsManager.onChange(() => callbacks.notifySaveChanged());
 
-        initializeManagers(page, state, callbacks);
+        createCoreSettingsManagers(page, state, callbacks);
+        createAdminSettingsManagers(page, state, callbacks);
         observeUiPreferences(page, state, callbacks.notifySaveChanged);
         throwIfAborted(signal);
         state.configManager = page.owners.services.createConfigurationManager();
@@ -286,15 +221,15 @@ const loadData = async (page: SettingsRuntimeContext, state: SettingsPageState, 
             state.configManager.onChange(() => callbacks.notifySaveChanged());
         }
 
-        await callbacks.createAllTabs();
+        const preparation = callbacks.createAllTabs();
+        await (signal ? raceWithAbortSignal(preparation, signal) : preparation);
         throwIfAborted(signal);
         callbacks.renderAllContent();
         callbacks.rebindConfigForm();
         callbacks.notifySaveChanged();
         updateSecurityTabNotifyBadge(page, state);
     } finally {
-        if (content && !signal?.aborted) {
-            page.owners.pageDom.removeClass(content, 'is-loading');
+        if (!signal?.aborted) {
             setAriaBusy(content, false);
         }
     }

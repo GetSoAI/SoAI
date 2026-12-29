@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Coroutine
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from core.concurrency.context import create_system_cancellation_id
 from core.di.validation import require_dependencies
@@ -13,6 +13,7 @@ from core.errors.exceptions import StateError
 from core.ipc.protocols import ManagedIpcWorkerProtocol
 from core.logging.trace import get_logger
 from core.plugins.protocols_instance import PluginInstanceProtocol
+from core.runtime.backend_process_tracking import BackendProcessIdentity
 from core.tasks.asyncio_task_spawner import spawn_tracked_task
 from core.tasks.protocols import TaskCancellationBinderProtocol, TaskFinalizerTrackerProtocol
 from core.types.json import JSONDict
@@ -35,6 +36,12 @@ class PluginWorkerRuntime:
     worker: ManagedIpcWorkerProtocol
     proxy: ProxyPluginInstance
     package_lease_path: str
+    native_stopped: asyncio.Event = field(default_factory=asyncio.Event)
+    image_native_stopped: asyncio.Event | None = None
+    image_backend_stopped: bool = False
+    image_backend_identities: list[BackendProcessIdentity] = field(
+        default_factory=list[BackendProcessIdentity]
+    )
 
 
 @dataclass(slots=True)
@@ -43,6 +50,7 @@ class PluginWorkerAcquisition:
     worker: ManagedIpcWorkerProtocol
     package_lease_path: str | None = None
     acquisition_task: asyncio.Task[PluginWorkerLoadResult] | None = None
+    native_stopped: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 @dataclass(slots=True)
@@ -86,6 +94,24 @@ class PluginWorkerRuntimeRegistry:
             self._next_worker_id += 1
             self._worker_id_to_plugin_name[worker_id] = plugin_name
             return worker_id
+
+    async def require_image_runtime(
+        self,
+        plugin_name: str,
+        *,
+        expected_instance: PluginInstanceProtocol,
+        expected_worker_generation: int,
+    ) -> PluginWorkerRuntime:
+        async with self._runtime_lock:
+            runtime = self._workers.get(plugin_name)
+            if (
+                runtime is None
+                or runtime.proxy is not expected_instance
+                or runtime.worker_id != expected_worker_generation
+                or runtime.native_stopped.is_set()
+            ):
+                raise StateError("The qualified image runtime no longer owns this worker.")
+            return runtime
 
     async def discard_worker_id(self, worker_id: int) -> None:
         async with self._runtime_lock:
@@ -229,7 +255,12 @@ class PluginWorkerRuntimeRegistry:
             if current_runtime is not runtime:
                 return False
             self._workers.pop(plugin_name, None)
-            self._worker_id_to_plugin_name.pop(runtime.worker_id, None)
+            if runtime.image_native_stopped is not None:
+                self._pending_worker_resources[runtime.worker_id] = PluginWorkerResourceOwnership(
+                    plugin_name, runtime
+                )
+            else:
+                self._worker_id_to_plugin_name.pop(runtime.worker_id, None)
             return True
 
     async def should_ignore_worker_exit(
@@ -245,7 +276,9 @@ class PluginWorkerRuntimeRegistry:
             ownership = self._pending_worker_resources.get(runtime.worker_id)
             if ownership is not None:
                 task = ownership.stop_task
-                if task is not None and not task.done():
+                if runtime.image_native_stopped is not None or (
+                    task is not None and not task.done()
+                ):
                     return True
                 self._pending_worker_resources.pop(runtime.worker_id, None)
                 self._worker_id_to_plugin_name.pop(runtime.worker_id, None)

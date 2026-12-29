@@ -23,4 +23,6 @@ export const validateModalRootContract = (element: HTMLElement, id: string): voi
     }
 };
 
-export { MODAL_ROOT_CLASS, MODAL_ROOT_MARKER_ATTR };
+const isModalMotionLayer = (element: Element): boolean => element.parentElement?.classList.contains(MODAL_ROOT_CLASS) === true && (element.classList.contains('modal-content') || element.classList.contains('modal-overlay'));
+
+export { isModalMotionLayer, MODAL_ROOT_CLASS, MODAL_ROOT_MARKER_ATTR };

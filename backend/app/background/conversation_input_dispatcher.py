@@ -106,6 +106,7 @@ class ConversationInputDispatcher:
             conv_id=event.conv_id,
             request_id=event.request_id,
             force_pending_steers=event.force_pending_steers,
+            agent_turn_id=event.agent_turn_id,
             reason=CANCELLATION_REASON,
         )
         if acceptance.status == "cancellation_requested":

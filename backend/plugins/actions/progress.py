@@ -156,6 +156,7 @@ async def send_completion_with_task_for_plugin_manager(
     cancelled: bool = False,
     error_code: int | None = None,
     error_message: str | None = None,
+    error_type: str | None = None,
     public_error: ErrorPublicPayload | None = None,
     mutation_fencing_token: int | None = None,
 ) -> None:
@@ -168,6 +169,7 @@ async def send_completion_with_task_for_plugin_manager(
         cancelled=cancelled,
         error_code=error_code,
         error_message=error_message,
+        error_type=error_type,
         public_error=public_error,
         mutation_fencing_token=mutation_fencing_token,
         task_registry=manager.task_registry,

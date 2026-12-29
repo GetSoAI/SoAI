@@ -4,8 +4,7 @@
 from __future__ import annotations
 
 from core.errors.exception_logging import log_exception
-from core.errors.exceptions import ValidationError
-from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.errors.exceptions import SoAIError, ValidationError
 from core.events.types_mcp import MCPServerConnectedEvent
 from core.logging.trace import get_logger
 from core.metrics.keyspace_paths_mcp_remote import (
@@ -15,17 +14,10 @@ from core.metrics.keyspace_paths_mcp_remote import (
 )
 from core.timing.epoch import epoch_seconds_float
 from mcp.protocol.connection_state import MCPServerConnection
-from mcp.protocol.streamable_http_response import (
-    MCPStreamAuthorizationError,
-    MCPStreamInsufficientScopeError,
-)
+from mcp.protocol.streamable_http_response import MCPStreamAccessError
 from mcp.protocol.types import MCPServerConfig, MCPServerStatus, MCPTransportType
+from mcp.remote.host_mode_auth_retry import call_with_authorization_renewal
 from mcp.remote.internal_protocols import MCPConnectionManagerOperationsSurface
-from mcp.remote.oauth_auth_errors import (
-    extract_mcp_auth_error_details,
-    persist_mcp_oauth_auth_error,
-)
-from mcp.remote.oauth_refresh import maybe_refresh_connection_oauth_token
 
 __all__ = (
     "connect_by_transport_type_method",
@@ -45,7 +37,11 @@ async def connect_by_transport_type_method(
     if transport_type == MCPTransportType.STDIO:
         return await self.transport_connector.connect_stdio(connection)
     if transport_type == MCPTransportType.STREAMABLE_HTTP:
-        return await self.transport_connector.connect_streamable_http(connection)
+        return await call_with_authorization_renewal(
+            connection,
+            lambda: self.transport_connector.connect_streamable_http(connection),
+            connection_manager=self,
+        )
     raise ValidationError(f"Unsupported transport type: {transport_type}")
 
 
@@ -71,53 +67,12 @@ async def connect_to_server_method(
             reason="Replacing existing connection",
         )
     try:
-        await maybe_refresh_connection_oauth_token(
-            connection=connection,
-            db_mcp=self.db_mcp,
-            http_client=self.http_client,
-            runtime_flags=self.deps.runtime_flags,
-            decrypt_secret=self.decrypt_api_key,
-            refresh_skew_ms=int(self.oauth_refresh_skew_ms),
-        )
-    except RECOVERABLE_EXCEPTIONS as exception:
-        log_exception(
-            logger,
-            exception,
-            message="MCP OAuth refresh failed",
-            operation=OPERATION_MCP_REMOTE_CONNECT_TO_SERVER,
-            details={"server_name": config.name, "server_id": config.id},
-        )
-        connection.status = MCPServerStatus.AUTH_REQUIRED
-        connection.last_error = str(exception)
-        await persist_mcp_oauth_auth_error(
-            self.db_mcp,
-            server_id=config.id,
-            status_code=401,
-            www_authenticate=None,
-            auth_type=config.auth_type,
-        )
-        self.metrics.increment_counter(*MCP_REMOTE_COUNTER_CONNECTIONS_FAILED)
-        return False
-    try:
         connected = await self.connect_by_transport_type(connection)
-    except (MCPStreamAuthorizationError, MCPStreamInsufficientScopeError) as exception:
-        default_status = 403 if isinstance(exception, MCPStreamInsufficientScopeError) else 401
-        status_code, www_authenticate = extract_mcp_auth_error_details(
-            exception.details,
-            default_status=default_status,
-        )
-        connection.status = MCPServerStatus.AUTH_REQUIRED
-        connection.last_error = str(exception)
-        await persist_mcp_oauth_auth_error(
-            self.db_mcp,
-            server_id=config.id,
-            status_code=status_code,
-            www_authenticate=www_authenticate,
-            auth_type=config.auth_type,
-        )
+    except MCPStreamAccessError as exception:
+        await self.record_authorization_failure(connection, exception)
         self.metrics.increment_counter(*MCP_REMOTE_COUNTER_CONNECTIONS_FAILED)
         return False
-    except RECOVERABLE_EXCEPTIONS as exception:
+    except (SoAIError, TimeoutError) as exception:
         log_exception(
             logger,
             exception,
@@ -185,6 +140,10 @@ async def finalize_connection_method(
         )
         self.metrics.increment_counter(*MCP_REMOTE_COUNTER_CONNECTIONS_SUCCESSFUL)
         return True
-    await self.update_server_status(config.id, MCPServerStatus.ERROR, "Connection failed")
+    await self.update_server_status(
+        config.id,
+        MCPServerStatus.ERROR,
+        connection.last_error or "Connection failed",
+    )
     self.metrics.increment_counter(*MCP_REMOTE_COUNTER_CONNECTIONS_FAILED)
     return False

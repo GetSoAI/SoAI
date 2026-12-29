@@ -45,6 +45,7 @@ __all__ = (
 )
 
 STOP_COMMAND_NAME = "stop"
+IDLE_UNLOAD_COMMAND_NAME = "idle_unload"
 DISABLE_COMMAND_NAME = "disable"
 ENABLE_COMMAND_NAME = "enable"
 CLEAR_QUARANTINE_COMMAND_NAME = "clear_quarantine"
@@ -129,6 +130,8 @@ def resolve_runtime_mutation_name(
     if isinstance(command, ConfigReloadRuntimeMutationCommand):
         return CONFIG_RELOAD_COMMAND_NAME
     if isinstance(command, StopRuntimeMutationCommand):
+        if command.request.expected_idle_since is not None:
+            return IDLE_UNLOAD_COMMAND_NAME
         return STOP_COMMAND_NAME
     if isinstance(command, PluginStopCommandRuntimeMutation):
         return STOP_COMMAND_NAME

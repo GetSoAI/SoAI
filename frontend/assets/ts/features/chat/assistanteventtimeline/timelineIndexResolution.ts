@@ -22,6 +22,8 @@ const resolveCollapsedOverrideMap = (value: JsonValue | null | undefined): Map<s
     return overrides;
 };
 
+const resolveActivityGroupCollapsedKey = (firstCallId: string): string => `group:${firstCallId}`;
+
 const resolveAssistantTimelineActivitySegments = (state: AssistantTimelineIndexState): ActivitySegmentEntry[] => {
     if (state.cachedTimelineSegments) {
         return state.cachedTimelineSegments;
@@ -112,5 +114,5 @@ const resolveAssistantTimelineOverlays = (message: ChatMessage, state: Assistant
     };
 };
 
-export { resolveAssistantTimelineActivitySegments, resolveAssistantTimelineOverlays, resolveCollapsedOverrideMap };
+export { resolveActivityGroupCollapsedKey, resolveAssistantTimelineActivitySegments, resolveAssistantTimelineOverlays, resolveCollapsedOverrideMap };
 export type { AssistantTimelineIndexState };

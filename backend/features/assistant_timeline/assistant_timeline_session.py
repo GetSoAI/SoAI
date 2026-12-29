@@ -13,6 +13,7 @@ from core.concurrency.ephemeral_tasks import create_ephemeral_task
 from core.concurrency.task_groups import cancel_and_await
 from core.di.validation import require_dependencies
 from core.errors.exceptions import StateError
+from core.errors.payload import ErrorPublicPayload
 from core.openai.sse_chunk_decoding import decode_sse_chunk_bytes
 from core.openai.stream_transcript.transcript import OpenAIStreamTranscript
 from core.timing.constants import BACKGROUND_TIMEOUT_SEC
@@ -25,16 +26,23 @@ from features.assistant_timeline.assistant_timeline_shutdown import (
 )
 from features.assistant_timeline.models import AssistantTimelineRuntime
 from features.assistant_timeline.processing_activity import (
+    complete_processing_activity_if_running_locked,
     start_processing_activity_ticker,
 )
+from features.assistant_timeline.processing_activity_support import can_start_timeline_activity
+from features.assistant_timeline.publish import ensure_chat_stream_publish_lock
 from features.assistant_timeline.status_preview_scheduler import (
     start_status_preview_scheduler,
 )
 from features.assistant_timeline.stream_chunk_processing import process_stream_chunk
+from features.assistant_timeline.stream_finalize_context import build_chat_stream_finalize_context
 from features.assistant_timeline.stream_generator_cleanup import (
     cancel_assistant_stream_generator,
     close_assistant_stream_generator,
     transfer_assistant_stream_generator_cleanup,
+)
+from features.assistant_timeline.thinking_phase_tail_finalization import (
+    finalize_thinking_tail_phase_for_context_locked,
 )
 from features.assistant_timeline.thinking_phase_updates import (
     ThinkingPhaseState,
@@ -106,16 +114,40 @@ class AssistantTimelineSession:
         )
         runtime = self.runtime
         runtime.detach_event = runtime.detach_event or asyncio.Event()
-        self.stream_transcript = OpenAIStreamTranscript(
-            model_hint=runtime.model_id,
-            collect_tool_calls=self.collect_tool_calls,
-            error_origin="local_terminal",
-        )
+        self.stream_transcript = self._build_attempt_transcript()
         self.thinking_phases = []
         runtime.thinking_phases = self.thinking_phases
         self.thinking_state = ThinkingPhaseState(
             message_identity=f"thinking:{runtime.conv_id}:{runtime.assistant_at_ms}",
         )
+
+    def _build_attempt_transcript(self) -> OpenAIStreamTranscript:
+        return OpenAIStreamTranscript(
+            model_hint=self.runtime.model_id,
+            collect_tool_calls=self.collect_tool_calls,
+            error_origin="local_terminal",
+        )
+
+    async def begin_preview_retry(self) -> None:
+        async with ensure_chat_stream_publish_lock(self.runtime):
+            await finalize_thinking_tail_phase_for_context_locked(
+                context=build_chat_stream_finalize_context(
+                    self.runtime,
+                    self.stream_transcript,
+                    self.thinking_phases,
+                    self.thinking_state,
+                    self.database_messages,
+                    self.database_tool_calls,
+                    self.task_registry,
+                    self.event_bus,
+                ),
+                status="completed",
+            )
+            self.stream_transcript = self._build_attempt_transcript()
+            self.runtime.thinking_phase_cursor = 0
+            self.runtime.usage_preview_completion_baseline_tokens = (
+                self.runtime.usage_preview_estimated_completion_tokens
+            )
 
     def start(self) -> None:
         async def flush_pending_text_locked() -> bool:
@@ -277,9 +309,36 @@ class AssistantTimelineSession:
             event_bus=self.event_bus,
         )
 
+    async def fail_inference_activity(self, error: ErrorPublicPayload) -> None:
+        async with ensure_chat_stream_publish_lock(self.runtime):
+            if not can_start_timeline_activity(self.runtime):
+                return
+            await complete_processing_activity_if_running_locked(
+                runtime=self.runtime,
+                event_bus=self.event_bus,
+                database_messages=self.database_messages,
+                status="error",
+                reason=error.message,
+                error_type=str(error.code),
+            )
+            await finalize_thinking_tail_phase_for_context_locked(
+                context=build_chat_stream_finalize_context(
+                    self.runtime,
+                    self.stream_transcript,
+                    self.thinking_phases,
+                    self.thinking_state,
+                    self.database_messages,
+                    self.database_tool_calls,
+                    self.task_registry,
+                    self.event_bus,
+                ),
+                status="error",
+            )
+
     async def close(self) -> None:
         try:
             if not self.runtime.post_terminal_tool_call_ids:
                 self._unsubscribe()
+                await cancel_and_await((self.runtime.tool_output_flush_task,))
         finally:
             await stop_timeline_session_tickers(self)

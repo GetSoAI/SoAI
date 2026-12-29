@@ -139,6 +139,7 @@ async def complete_backup_task_failure(
     error_code: int,
     error_message: str,
     log: LoggerProtocol,
+    error_type: str | None = None,
     operation: str,
     publish_operation: str,
     progress_message: str,
@@ -157,6 +158,7 @@ async def complete_backup_task_failure(
         operation=operation,
         message=finalize_failure_message,
         error_code=error_code,
+        error_type=error_type,
         error_message=error_message,
     )
     if not finalized:
@@ -165,6 +167,7 @@ async def complete_backup_task_failure(
             task_id=str(task_id),
             user_id=int(user_id),
             error_code=error_code,
+            error_type=error_type,
             error_message=error_message,
             log=log,
             operation=publish_operation,

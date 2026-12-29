@@ -79,7 +79,7 @@ export const renderWizardShellView = (context: WizardViewContext): string => {
         <h1>${i18n.t('wizard.title')}</h1>
         <div class="wizard-progress">
         <div class="progress-bar progress-bar--continuous"><div class="progress-fill progress-orange"></div></div>
-        <span class="wizard-progress-text">${i18n.t('wizard.progress.stepOf', { current: 1, total })}</span>
+        <span class="wizard-progress-text" data-text-fade>${i18n.t('wizard.progress.stepOf', { current: 1, total })}</span>
         </div>
         </div>
         </div>
@@ -91,7 +91,7 @@ export const renderWizardShellView = (context: WizardViewContext): string => {
         </div>
         <div class="wizard-nav-right">
         <button type="button" id="wizard-finish-later" data-action="wizard-ai-finish-later" class="wizard-nav-button ui-button ui-variant-neutral u-hidden" aria-label="${context.sanitizer.attribute(i18n.t('wizard.aiSetup.nav.finishLater'))}" data-tooltip="${context.sanitizer.attribute(i18n.t('wizard.aiSetup.nav.finishLater'))}">${context.sanitizer.html(i18n.t('wizard.aiSetup.nav.finishLater'))}</button>
-        <button type="button" id="wizard-next" data-action="wizard-next" class="wizard-nav-button ui-button ui-variant-success" aria-label="${i18n.t('wizard.navigation.getStarted')}" data-tooltip="${i18n.t('wizard.navigation.getStarted')}">${i18n.t('wizard.navigation.getStarted')}</button>
+        <button type="button" id="wizard-next" data-action="wizard-next" class="wizard-nav-button ui-button ui-variant-success" data-presence-morph aria-label="${i18n.t('wizard.navigation.getStarted')}" data-tooltip="${i18n.t('wizard.navigation.getStarted')}"><span data-button-text>${i18n.t('wizard.navigation.getStarted')}</span></button>
         </div>
         </div>
         </div>
@@ -147,7 +147,7 @@ export const renderWizardStepView = (stepId: WizardStepId, context: WizardViewCo
         </div>
         <div class="wizard-language-setting setting-item">
         <div class="setting-info">
-        <label class="setting-label" for="language-select">${context.sanitizer.html(i18n.t('settings.preferences.language.label'))}</label>
+        <label class="setting-label ui-form-field-label" for="language-select">${context.sanitizer.html(i18n.t('settings.preferences.language.label'))}</label>
         <span class="setting-help">${context.sanitizer.html(i18n.t('settings.preferences.language.help'))}</span>
         </div>
         <div class="setting-control">
@@ -189,14 +189,15 @@ export const renderWizardStepView = (stepId: WizardStepId, context: WizardViewCo
             const passwordInputType = resolveSecretInputType();
             const passwordInput = `<input dir="ltr" id="admin-password" name="password" type="${passwordInputType}" class="wizard-form-input form-input secret-input" minlength="8" autocomplete="new-password" placeholder="${i18n.t('wizard.userCreation.password.placeholder')}" required>`;
             const passwordConfirmInput = `<input dir="ltr" id="admin-password-confirm" name="password-confirm" type="${passwordInputType}" class="wizard-form-input form-input secret-input" minlength="8" autocomplete="new-password" placeholder="${i18n.t('wizard.userCreation.confirmPassword.placeholder')}" required>`;
+            const createAccountLabel = context.sanitizer.attribute(i18n.t('wizard.navigation.createAccount'));
             const passwordFields = `
 	            <div class="wizard-password-row">
 		        <div class="wizard-form-group">
-		        <label for="admin-password">${i18n.t('wizard.userCreation.password.label')}</label>
+		        <label class="ui-form-field-label" for="admin-password">${i18n.t('wizard.userCreation.password.label')}</label>
                 ${renderSecretInputControl({ inputId: 'admin-password', inputMarkup: passwordInput })}
 		        </div>
 		        <div class="wizard-form-group">
-		        <label for="admin-password-confirm">${i18n.t('wizard.userCreation.confirmPassword.label')}</label>
+		        <label class="ui-form-field-label" for="admin-password-confirm">${i18n.t('wizard.userCreation.confirmPassword.label')}</label>
                 ${renderSecretInputControl({ inputId: 'admin-password-confirm', inputMarkup: passwordConfirmInput })}
 		        </div>
 	            </div>`;
@@ -207,13 +208,14 @@ export const renderWizardStepView = (stepId: WizardStepId, context: WizardViewCo
 		        <h2>${i18n.t('wizard.userCreation.heading')}</h2>
 	        <p>${i18n.t('wizard.userCreation.description')}</p>
 	        </div>
-		        <form id="admin-user-form" class="wizard-form">
+		        <form id="admin-user-form" class="wizard-form" novalidate>
 		        <div id="user-creation-error-region" class="wizard-reveal-region" aria-hidden="true"><div class="wizard-reveal-region-inner"><div id="user-creation-error" class="wizard-error" role="alert"></div></div></div>
 		        <div class="wizard-form-group">
-		        <label for="admin-username">${i18n.t('wizard.userCreation.username.label')}</label>
+		        <label class="ui-form-field-label" for="admin-username">${i18n.t('wizard.userCreation.username.label')}</label>
 		        <input dir="ltr" id="admin-username" name="username" type="text" class="wizard-form-input form-input" minlength="3" maxlength="50" pattern="[a-zA-Z0-9_.\\-]+" autocomplete="username" placeholder="${i18n.t('wizard.userCreation.username.placeholder')}" required>
 	        </div>
 	        ${passwordFields}
+	        <button type="submit" aria-label="${createAccountLabel}" data-tooltip="${createAccountLabel}" hidden></button>
 	        </form>
 	        </div>`;
         }

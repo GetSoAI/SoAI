@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { dom } from '@core/dom/dom.ts';
+import { createLayoutFrameManager } from '@core/primitives/layoutFrameManager.ts';
 import { getMutationObserverCtor } from '@core/environment/public.ts';
 import { isRtl, readScrollInlineStart, scrollByInline } from '@core/layout/direction.ts';
 import { i18n } from '@core/i18n/index.ts';
@@ -49,6 +50,14 @@ const createOverflowNavButtonMarkup = (options: OverflowNavButtonOptions): strin
     </button>`;
 };
 
+const createCarouselNavButtonMarkup = (direction: OverflowNavDirection, className: string): string =>
+    createOverflowNavButtonMarkup({
+        direction,
+        className: `${className} ${className}--${direction} ui-icon-button ui-carousel-nav`,
+        iconName: direction === 'left' ? 'chevron-left' : 'chevron-right',
+        iconOptions: { size: 20, strokeWidth: 1.5 }
+    });
+
 const createOverflowNavButton = (documentRef: Document, options: OverflowNavButtonOptions): HTMLButtonElement => {
     const label = resolvePhysicalScrollLabel(options.direction);
     const button = documentRef.createElement('button');
@@ -61,6 +70,7 @@ const createOverflowNavButton = (documentRef: Document, options: OverflowNavButt
 };
 
 class OverflowNavController {
+    readonly #resizeFrame = createLayoutFrameManager();
     #observer: ResizeObserver | null;
     #contentObserver: MutationObserver | null;
     #scrollAmount: number;
@@ -122,7 +132,9 @@ class OverflowNavController {
             })
         );
 
-        this.#observer = new ResizeObserver(() => this.update());
+        this.#observer = new ResizeObserver((_entries, observer) => {
+            if (this.#observer === observer) this.#resizeFrame.queue(() => this.update());
+        });
         this.#observeLayout(this.#observer);
         const MutationObserverCtor = getMutationObserverCtor();
         this.#contentObserver = new MutationObserverCtor(() => {
@@ -194,6 +206,7 @@ class OverflowNavController {
     }
 
     dispose(): void {
+        this.#resizeFrame.cancel();
         if (this.#observer) {
             this.#observer.disconnect();
             this.#observer = null;
@@ -207,5 +220,5 @@ class OverflowNavController {
     }
 }
 
-export { OverflowNavController, createOverflowNavButton, createOverflowNavButtonMarkup };
+export { OverflowNavController, createCarouselNavButtonMarkup, createOverflowNavButton, createOverflowNavButtonMarkup };
 export type { OverflowNavButtonOptions, OverflowNavDirection, OverflowNavControllerOptions };

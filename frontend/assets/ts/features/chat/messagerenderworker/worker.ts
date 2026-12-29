@@ -62,6 +62,11 @@ const renderDecodedRequest = (decoded: DecodedWorkerRequest): void => {
     if (!cache) {
         throw new Error('Chat render worker not initialized (missing timeline index state cache)');
     }
+    if (decoded.type === 'forgetConversation') {
+        cache.forgetConversation(decoded.conversationId);
+        post({ type: 'ok', requestId: decoded.requestId });
+        return;
+    }
     const renderer = messageRenderer;
     if (!renderer) {
         throw new Error('Chat render worker not initialized (missing message renderer)');
@@ -82,6 +87,7 @@ const renderDecodedRequest = (decoded: DecodedWorkerRequest): void => {
             activityDurationDisplayMode: decoded.activityDurationDisplayMode,
             isCurrentConversationExecuting: decoded.isCurrentConversationExecuting,
             canonicalPlan: decoded.canonicalPlan,
+            groupSimilarActivities: decoded.groupSimilarActivities,
             suppressAssistantActivityWidgets: decoded.suppressAssistantActivityWidgets,
             nowMs: decoded.nowMs,
             message: decoded.message,

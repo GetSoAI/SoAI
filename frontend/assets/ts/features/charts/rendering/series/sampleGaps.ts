@@ -5,4 +5,13 @@ const isMissingSampleInterval = (previousTimestamp: number, currentTimestamp: nu
     return Number.isFinite(previousTimestamp) && Number.isFinite(currentTimestamp) && Number.isFinite(expectedIntervalMs) && expectedIntervalMs > 0 && currentTimestamp - previousTimestamp > expectedIntervalMs * 1.5;
 };
 
-export { isMissingSampleInterval };
+type SampleGapType = 'continuous' | 'unknown' | 'offline';
+
+const resolveSampleGapType = (previousTimestamp: number, currentTimestamp: number, intervalMs: number, offlineGapsMs: readonly number[][] | undefined): SampleGapType => {
+    if (!isMissingSampleInterval(previousTimestamp, currentTimestamp, intervalMs)) return 'continuous';
+    if (offlineGapsMs === undefined) return 'offline';
+    return offlineGapsMs.some(([previous, current]) => previous === previousTimestamp && current === currentTimestamp) ? 'offline' : 'unknown';
+};
+
+export { isMissingSampleInterval, resolveSampleGapType };
+export type { SampleGapType };

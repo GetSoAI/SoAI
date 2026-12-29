@@ -14,7 +14,48 @@ from mcp.tools.utility_tool_definitions.workspace_path_schema import (
 if TYPE_CHECKING:
     from core.types.json import JSONDict
 
-__all__ = ("build_read_file_tool_definitions",)
+__all__ = (
+    "build_character_paging_properties",
+    "build_line_read_output_properties",
+    "build_read_file_tool_definitions",
+)
+
+
+def build_character_paging_properties() -> JSONDict:
+    return {
+        "character_limit": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum Unicode characters from one line. Defaults to starting at character_offset=0. Use limit=1.",
+        },
+        "character_offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Zero-based Unicode character index on line offset. Use limit=1. Continue with next_character_offset on the same line.",
+        },
+    }
+
+
+def build_line_read_output_properties() -> JSONDict:
+    return {
+        "mode": {"type": "string"},
+        "offset": {"type": "integer"},
+        "limit": {"type": "integer"},
+        "total_lines": {"type": "integer"},
+        "returned_lines": {"type": "integer"},
+        "start_line": {"type": ["integer", "null"]},
+        "end_line": {"type": ["integer", "null"]},
+        "next_offset": {"type": ["integer", "null"]},
+        "truncated": {"type": "boolean"},
+        "truncation_reason": {"type": ["string", "null"]},
+        "character_offset": {"type": "integer"},
+        "next_character_offset": {"type": ["integer", "null"]},
+        "continuation": {"type": "string"},
+        "content_truncated": {"type": "boolean"},
+        "serialized_response_chars": {"type": "integer"},
+        "max_serialized_response_chars": {"type": ["integer", "null"]},
+        "content": {"type": "string"},
+    }
 
 
 def build_read_file_tool_definitions() -> dict[str, JSONDict]:
@@ -23,20 +64,7 @@ def build_read_file_tool_definitions() -> dict[str, JSONDict]:
         "additionalProperties": False,
         "properties": {
             "path": {"type": "string"},
-            "mode": {"type": "string"},
-            "offset": {"type": "integer"},
-            "limit": {"type": "integer"},
-            "total_lines": {"type": "integer"},
-            "returned_lines": {"type": "integer"},
-            "start_line": {"type": ["integer", "null"]},
-            "end_line": {"type": ["integer", "null"]},
-            "next_offset": {"type": ["integer", "null"]},
-            "truncated": {"type": "boolean"},
-            "truncation_reason": {"type": ["string", "null"]},
-            "content_truncated": {"type": "boolean"},
-            "serialized_response_chars": {"type": "integer"},
-            "max_serialized_response_chars": {"type": ["integer", "null"]},
-            "content": {"type": "string"},
+            **build_line_read_output_properties(),
             "binary": {"type": "boolean"},
             "rendered_as_text": {"type": "boolean"},
             "content_omitted": {"type": "boolean"},
@@ -87,8 +115,8 @@ def build_read_file_tool_definitions() -> dict[str, JSONDict]:
         "read_file": {
             "title": "Read File",
             "description": (
-                "Read a UTF-8 text file under workspace_path using line slicing, indentation views, "
-                "or raw full-file reads. This tool is for source, config, log, and other text files."
+                "Read workspace text as a line range, indentation block, or raw file within "
+                "size limits. Pass next_offset as offset to continue line reads. Character paging requires mode=slice and render=raw."
             ),
             "icons": [build_tool_icon_entry(ICON_FILE)],
             "input_schema": {
@@ -98,6 +126,7 @@ def build_read_file_tool_definitions() -> dict[str, JSONDict]:
                     "file_path": build_workspace_file_path_schema(
                         description="Path to a file under workspace_path (or an absolute path within it).",
                     ),
+                    **build_character_paging_properties(),
                     "offset": {
                         "type": ["integer", "null"],
                         "description": "1-based line to start from in 'slice'/'indentation' modes (defaults to line 1). Not accepted by mode='raw'.",

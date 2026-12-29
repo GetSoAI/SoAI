@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from core.auth.auth_decisions import AuthenticationDecision
+from core.auth.openai_protection import OpenAIProtectionState
 from core.config.clamped_numeric import read_config_nonnegative_int
 from core.errors.exceptions import NotFoundError
 from core.logging.protocols import StandardLogger
@@ -48,6 +49,7 @@ class WebUIManager:
         self.config = deps.config
         self.files = deps.files
         self.logger = _initialize_webui_logger()
+        self.favicons = deps.favicons
         self.link_previews = deps.link_previews
         self.text_previews = deps.text_previews
         self.proxy_files = deps.proxy_files
@@ -103,6 +105,19 @@ class WebUIManager:
 
     async def get_bootstrap_state(self) -> BootstrapState:
         return await self.database_users.get_bootstrap_state()
+
+    def get_openai_api_protection_state(self) -> OpenAIProtectionState:
+        key_store = self.database_api_keys
+        if key_store is None:
+            return (
+                OpenAIProtectionState.INDETERMINATE
+                if self._deps.require_openai_api_key
+                else OpenAIProtectionState.OPEN
+            )
+        protection_state = key_store.protection_state
+        if protection_state is OpenAIProtectionState.OPEN and self._deps.require_openai_api_key:
+            return OpenAIProtectionState.UNCONFIGURED
+        return protection_state
 
     async def create_user(
         self,

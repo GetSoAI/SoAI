@@ -1,27 +1,8 @@
 /* SoAI - Chat page dispatch [frontend/assets/ts/pages/chat/controllers/page/events/dispatch.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { resolveDelegatedActionElement } from '@core/dom/dataAction.ts';
-import { isChatActionId, type ChatActionId } from '@features/chat/public.ts';
+import { type ChatActionId } from '@features/chat/public.ts';
 import type { ChatRootEventsHost } from '@pages/chat/controllers/page/events/contracts.ts';
-
-const resolveActionDispatchCandidate = (event: Event, root: HTMLElement): { actionElement: HTMLElement; action: ChatActionId } | null => {
-    if (!(event.target instanceof Node)) {
-        return null;
-    }
-    const actionElement = resolveDelegatedActionElement({ event, root, preventDefault: 'never', ignoreFormControls: true });
-    if (!(actionElement instanceof HTMLElement)) {
-        return null;
-    }
-    const candidateAction = actionElement.dataset.action;
-    if (!isChatActionId(candidateAction)) {
-        return null;
-    }
-    return {
-        actionElement,
-        action: candidateAction
-    };
-};
 
 const isPrimaryPointerInteraction = (event: Event): event is MouseEvent => {
     if (!(event instanceof MouseEvent)) {
@@ -51,18 +32,4 @@ const dispatchResolvedActionCandidate = (host: ChatRootEventsHost, event: Event,
     return true;
 };
 
-const dispatchActionFromEventWithinRoot = (host: ChatRootEventsHost, event: Event, actionRoot: HTMLElement): boolean => {
-    if (event.defaultPrevented) {
-        return false;
-    }
-    const candidate = resolveActionDispatchCandidate(event, actionRoot);
-    if (!candidate) {
-        return false;
-    }
-    if (!actionRoot.contains(candidate.actionElement)) {
-        return false;
-    }
-    return dispatchResolvedActionCandidate(host, event, candidate);
-};
-
-export { dispatchActionFromEventWithinRoot, dispatchResolvedActionCandidate, isActionElementDisabled, isPrimaryPointerInteraction, resolveActionDispatchCandidate };
+export { dispatchResolvedActionCandidate, isActionElementDisabled, isPrimaryPointerInteraction };

@@ -7,9 +7,6 @@ import type { TerminalUiRefs } from '@pages/terminal/types.ts';
 export const requireTerminalRoot = (pageDom: PageDom): HTMLElement => pageDom.requireHTMLElement('#terminal-root');
 export const requireTerminalShell = (pageDom: PageDom): HTMLElement => pageDom.requireHTMLElement('#terminal-shell');
 
-export const optionalTerminalRoot = (pageDom: PageDom): HTMLElement | null => pageDom.optionalHTMLElement('#terminal-root');
-export const optionalTerminalShell = (pageDom: PageDom): HTMLElement | null => pageDom.optionalHTMLElement('#terminal-shell');
-
 export const requireTerminalUi = (pageDom: PageDom): TerminalUiRefs => {
     return {
         root: requireTerminalRoot(pageDom),

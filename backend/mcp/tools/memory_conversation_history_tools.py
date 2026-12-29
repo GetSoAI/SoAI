@@ -16,6 +16,7 @@ from mcp.tools.error import MCPToolError, get_arg
 from mcp.tools.memory_conversation_history_contracts import normalize_action
 from mcp.tools.memory_conversation_history_list_action import action_list
 from mcp.tools.memory_conversation_history_read_action import action_read
+from mcp.tools.memory_conversation_history_result_action import action_tool_result
 from mcp.tools.memory_conversation_history_search_action import action_search
 from mcp.tools.openai_owner_context import require_openai_conversation_owner
 
@@ -102,6 +103,10 @@ async def tool_memory_conversation_history(
         tool_name="memory_conversation_history",
     )
     action = normalize_action(get_arg(arguments, "action"))
+    if action == "tool_result":
+        return await action_tool_result(
+            utility_tools, arguments, user_id=user_id, conv_id=current_conv_id
+        )
     include_automation_raw = arguments.get("include_automation")
     if include_automation_raw is None:
         include_automation = await _resolve_default_include_automation(

@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { readTrimmedInputValue } from '@core/dom/formValues.ts';
-import { errorHandler } from '@core/errorHandler.ts';
-import { ensureError } from '@core/errors/coerce.ts';
 import { raceWithAbortSignal, throwIfAborted } from '@core/errors/abort.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { isChatAttachmentReadyForSend, isChatConversationSettingsWritable, normalizeConversationId, resolvePrimaryModelIdForExecution, type ChatAttachment, type ChatContentSegment, type Conversation } from '@features/chat/public.ts';
@@ -37,16 +35,9 @@ const syncConversationSystemPromptLock = async (host: MessageSendingHost, conver
     if (!isChatConversationSettingsWritable(conversation) || conversation.id !== conversationId) {
         return;
     }
-    try {
-        await host.platform.runWithBoundary('chat:systemPromptLock', async () => {
-            await host.services.getConversationManager().updateConversationSettings(conversationId, { prompts: { userSystemPrompt: lockValue } });
-        });
-    } catch (error) {
-        const runtimeError = ensureError(error);
-        errorHandler.error('ChatPage', 'System prompt lock synchronization failed', runtimeError);
-        host.platform.handleError(runtimeError, getChatSyncErrorTitle(), { notify: true });
-        throw runtimeError;
-    }
+    await host.platform.runWithBoundary('chat:systemPromptLock', async () => {
+        await host.services.getConversationManager().updateConversationSettings(conversationId, { prompts: { userSystemPrompt: lockValue } });
+    });
 };
 
 const refreshConversationListAfterSharedSync = async (host: MessageSendingHost): Promise<void> => {
@@ -89,6 +80,7 @@ const hasKnowledgeDraftPayloadForSubmission = async (host: MessageSendingHost, s
 
 const resolveComposerPayloadForSubmission = async (host: MessageSendingHost, signal?: AbortSignal): Promise<ComposerPayload | null> => {
     throwIfAborted(signal, 'Composer payload preparation was aborted.');
+    const activation = host.conversation.captureConversationActivation();
     const messageText = readComposerInputText(host);
     const sourceText = readComposerSourceText(host);
     const attachmentManager = host.services.getAttachmentManager();
@@ -103,7 +95,7 @@ const resolveComposerPayloadForSubmission = async (host: MessageSendingHost, sig
     if (signal) await raceWithAbortSignal(attachmentReadiness, signal);
     else await attachmentReadiness;
     throwIfAborted(signal, 'Composer payload preparation was aborted.');
-    if (attachmentManager.getDraftRevision() !== initialDraftRevision || readComposerInputText(host) !== messageText || readComposerSourceText(host) !== sourceText) {
+    if (activation.signal.aborted || attachmentManager.getDraftRevision() !== initialDraftRevision || readComposerInputText(host) !== messageText || readComposerSourceText(host) !== sourceText) {
         refreshComposerState(host);
         return null;
     }
@@ -114,7 +106,7 @@ const resolveComposerPayloadForSubmission = async (host: MessageSendingHost, sig
     const attachments = [...attachmentManager.getAttachments()];
     const hasKnowledgeDraft = hasComposerPayload(messageText, attachments.length) ? false : await hasKnowledgeDraftPayloadForSubmission(host, signal);
     throwIfAborted(signal, 'Composer payload preparation was aborted.');
-    if (attachmentManager.getDraftRevision() !== initialDraftRevision || readComposerInputText(host) !== messageText || readComposerSourceText(host) !== sourceText) {
+    if (activation.signal.aborted || attachmentManager.getDraftRevision() !== initialDraftRevision || readComposerInputText(host) !== messageText || readComposerSourceText(host) !== sourceText) {
         refreshComposerState(host);
         return null;
     }
@@ -147,17 +139,15 @@ const resolveCurrentConversationSelection = (host: MessageSendingHost): { conver
     return { conversation, conversationId };
 };
 
-const requireCurrentConversationForSend = async (host: MessageSendingHost): Promise<ConversationForSendResolution> => {
+const resolveCurrentConversationForSend = async (host: MessageSendingHost): Promise<ConversationForSendResolution | null> => {
     const currentSelection = resolveCurrentConversationSelection(host);
     if (currentSelection) {
         return { conversation: currentSelection.conversation, createdForSend: false };
     }
     const ensuredConversation = await host.platform.ensureConversationForSend();
     const ensuredSelection = resolveCurrentConversationSelection(host);
-    if (!ensuredSelection) {
-        throw new Error('Chat send requires an active conversation');
-    }
     const ensuredConversationId = normalizeConversationId(ensuredConversation?.conversationId);
+    if (!ensuredSelection || ensuredConversationId !== ensuredSelection.conversationId) return null;
     const createdForSend = ensuredConversation?.created === true && ensuredConversationId === ensuredSelection.conversationId;
     return { conversation: ensuredSelection.conversation, createdForSend };
 };
@@ -185,16 +175,8 @@ const hasComposerPayload = (messageText: string, attachmentCount: number, hasKno
     return Boolean(messageText) || attachmentCount > 0 || hasKnowledgeDraft;
 };
 
-const isReadySendAttachment = (attachment: ChatAttachment): boolean => {
-    return isChatAttachmentReadyForSend(attachment);
-};
-
 const getChatSyncErrorTitle = (): string => {
     return i18n.t('chat.errors.syncFailed');
-};
-
-const notifyIngestionStarted = (host: MessageSendingHost, count: number): void => {
-    host.platform.feedback.show(i18n.t('chat.ingestion.started', { count }), 'info');
 };
 
 const notifyExportResult = (host: MessageSendingHost, hasMessages: boolean): boolean => {
@@ -206,5 +188,5 @@ const notifyExportResult = (host: MessageSendingHost, hasMessages: boolean): boo
     return true;
 };
 
-export { clearComposerInput, getChatSyncErrorTitle, hasComposerPayload, isReadySendAttachment, notifyExportResult, notifyIngestionStarted, readComposerInputText, refreshComposerState, refreshConversationListAfterSharedSync, requireCurrentConversationForSend, resolveComposerPayloadForSubmission, resolveCurrentConversationSelection, resolveSelectedSendModel, syncConversationSystemPromptLock };
+export { clearComposerInput, getChatSyncErrorTitle, hasComposerPayload, notifyExportResult, readComposerInputText, refreshComposerState, refreshConversationListAfterSharedSync, resolveCurrentConversationForSend, resolveComposerPayloadForSubmission, resolveCurrentConversationSelection, resolveSelectedSendModel, syncConversationSystemPromptLock };
 export type { ComposerPayload };

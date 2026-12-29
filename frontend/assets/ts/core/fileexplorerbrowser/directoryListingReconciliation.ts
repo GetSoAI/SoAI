@@ -83,14 +83,20 @@ class DirectoryListingReconciliation {
             return completion.promise;
         }
         const reconcile = async (): Promise<boolean> => {
+            let awaitingQuietDirectory = false;
             try {
                 const remainingMs = TIMEOUTS.API_REQUEST - (monotonicMs() - cycle.startedAtMs);
                 if (remainingMs <= 0) throw new DirectoryListingFailure('timeout', 'Listing reconciliation exceeded its admission deadline');
                 return await withAbortableTimeout(
                     (deadlineSignal) =>
                         runWithAbortSignalScope([deadlineSignal, cycle.controller.signal], async (signal) => {
-                            for (let attempt = 0; attempt < 2; attempt += 1) {
-                                await waitForTimerDelay(getWindow(), TIMEOUTS.DEBOUNCE, signal);
+                            for (;;) {
+                                let quietGeneration: number;
+                                do {
+                                    quietGeneration = this.#generation;
+                                    await waitForTimerDelay(getWindow(), TIMEOUTS.DEBOUNCE, signal);
+                                } while (awaitingQuietDirectory && quietGeneration !== this.#generation);
+                                awaitingQuietDirectory = false;
                                 while (this.#read) await raceWithAbortSignal(this.#read, signal);
                                 throwIfAborted(signal);
                                 if (monotonicMs() - cycle.startedAtMs >= TIMEOUTS.API_REQUEST) throw new DirectoryListingFailure('timeout', 'Listing reconciliation deadline elapsed before the next candidate');
@@ -98,14 +104,17 @@ class DirectoryListingReconciliation {
                                 const canCommit = (): boolean => this.#cycle === cycle && !signal.aborted && monotonicMs() - cycle.startedAtMs < TIMEOUTS.API_REQUEST && generation === this.#generation;
                                 const committed = await this.#options.replace(signal, canCommit);
                                 if (canCommit()) return committed;
+                                throwIfAborted(signal);
+                                awaitingQuietDirectory = generation !== this.#generation;
                             }
-                            throwIfAborted(signal);
-                            throw new DirectoryListingFailure('changed', 'Listing invalidation exceeded the candidate and trailing read budget');
                         }),
                     { timeoutMs: remainingMs, timeoutMessage: 'Directory listing reconciliation timed out' }
                 );
             } catch (error) {
-                if (this.#cycle === cycle && !cycle.controller.signal.aborted) this.#options.reportFailure(monotonicMs() - cycle.startedAtMs >= TIMEOUTS.API_REQUEST ? new DirectoryListingFailure('timeout', 'Directory listing reconciliation timed out') : ensureError(error));
+                if (this.#cycle === cycle && !cycle.controller.signal.aborted) {
+                    const deadlineElapsed = monotonicMs() - cycle.startedAtMs >= TIMEOUTS.API_REQUEST;
+                    this.#options.reportFailure(deadlineElapsed ? new DirectoryListingFailure(awaitingQuietDirectory ? 'changed' : 'timeout', 'Directory listing reconciliation exceeded its deadline') : ensureError(error));
+                }
                 return false;
             }
         };

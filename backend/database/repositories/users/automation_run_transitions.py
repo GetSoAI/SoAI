@@ -5,8 +5,12 @@ from __future__ import annotations
 
 import sqlite3
 
+from core.notifications.notification_contracts import NotificationType
 from core.types.json import JSONDict
 from database.core.query_execution import sync_fetch_all_first_column
+from database.repositories.users.automation_run_completion_notification_delivery import (
+    sync_create_automation_run_completion_notification,
+)
 from database.repositories.users.automation_run_events import (
     enqueue_run_event,
     enqueue_run_updated_event,
@@ -113,6 +117,7 @@ def sync_mark_restarted_running_runs(
     conn: sqlite3.Connection,
     now_ms: int,
     status_message: str,
+    notification_max_per_user: int | None = None,
 ) -> list[JSONDict]:
     values = sync_fetch_all_first_column(
         conn.execute(
@@ -139,5 +144,14 @@ def sync_mark_restarted_running_runs(
             created_at_ms=now_ms,
             run_id=run_id,
         )
+        if notification_max_per_user is not None:
+            sync_create_automation_run_completion_notification(
+                conn,
+                formatted,
+                notification_type=NotificationType.ERROR,
+                status_message=status_message,
+                created_at_ms=now_ms,
+                max_per_user=notification_max_per_user,
+            )
         results.append(formatted)
     return results

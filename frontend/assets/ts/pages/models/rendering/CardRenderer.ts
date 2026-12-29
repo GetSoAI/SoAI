@@ -1,10 +1,16 @@
 /* SoAI - Models page card renderer [frontend/assets/ts/pages/models/rendering/CardRenderer.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { renderRoundActions } from '@core/roundActionMenu.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { renderLabelAttributes, toTrustedUiHtml } from '@core/security/public.ts';
+import { resolveModelOriginId } from '@core/models/modelIdentity.ts';
+import { securityApi, renderLabelAttributes, toTrustedUiHtml } from '@core/security/public.ts';
 import { filterStringArrayValue } from '@core/types/payloadArrayReaders.ts';
-import type { ModelData } from '@core/types/modelTypes.ts';
+import type { ModelData, ModelRecord } from '@core/types/modelTypes.ts';
+import { renderInlineLoadingStatusMarkup } from '@core/ui/loadingStatus.ts';
+import { renderIconSlot } from '@core/ui/icons/view.ts';
+import type { ModelDiscoveryItem } from '@pages/models/state/modelDiscoveryState.ts';
+import { isModelDiscoveryBusy, modelDiscoveryLabel } from '@pages/models/rendering/cardrenderer/modelDiscoveryDomain.ts';
 import { BaseCardRenderer } from '@core/ui/BaseCardRenderer.ts';
 import type { ButtonConfig } from '@core/uiprimitives/public.ts';
 import { MODELS_ACTION_DELETE, MODELS_ACTION_EDIT_MODEL, MODELS_ACTION_EDIT_PARAMETERS, MODELS_ACTION_EDIT_VIRTUAL, MODELS_ACTION_STOP_MODEL } from '@pages/models/actions.ts';
@@ -61,7 +67,7 @@ class ModelCardRenderer extends BaseCardRenderer<ModelData | null, CardData> {
         const typeBadge = buildModelTypeBadge(model, this.host);
         const statusClasses = this.buildStatusClasses(data.statusClass);
         const className = this.buildClassList(['models-list-row', model.type === 'virtual' ? 'virtual-model' : '', disabled ? 'is-disabled' : '', isModelNew(model, this.host) ? 'session-recent-row' : '', ...statusClasses]);
-        const actionButtons = this.buildListActionButtons(model);
+        const actionButtons = renderRoundActions(this.buildListActionButtons(model), 'end');
         const statusContent = this.buildListStatusContent(model, metrics.statusLabel, metrics.statusBadgeClass);
         const providerFact = this.host.status.isExternalProviderModel(model) && providerName ? `<div class="ui-collection-list__facts"><span class="ui-collection-list__fact" data-metric-key="provider"><span class="ui-metric-label">${i18n.t('models.table.provider')}</span><span dir="auto" class="ui-metric-value">${this.host.presentation.sanitizeText(providerName)}</span></span></div>` : '';
         const markup = `
@@ -70,11 +76,11 @@ class ModelCardRenderer extends BaseCardRenderer<ModelData | null, CardData> {
                     <button type="button" class="models-list-open" data-action="${MODELS_ACTION_EDIT_PARAMETERS}" ${renderLabelAttributes(title)}>
                         <span class="models-list-title-row">
                             <span class="model-icon">${this.host.presentation.getModelIcon(model, pluginName).html}</span>
-                            <span dir="auto" class="models-list-title" data-tooltip="${this.host.presentation.sanitizeText(title)}">${this.host.presentation.sanitizeText(title)}</span>
+                            <span dir="auto" class="models-list-title ui-collection-list__title u-truncate" data-tooltip="${securityApi.escapeHtml(title)}">${securityApi.escapeHtml(title)}</span>
                             ${typeBadge ? `<span class="models-list-title-type">${typeBadge}</span>` : ''}
                             ${buildBadges(model, this.host)}
                         </span>
-                        <span dir="ltr" class="models-list-subtitle" ${renderLabelAttributes(universalLabel)}>${this.host.presentation.sanitizeText(universalLabel)}</span>
+                        ${this.buildModelSubtitle(universalLabel, 'list')}
                     </button>
                 </td>
                 <td class="models-list-cell models-list-type">
@@ -96,6 +102,57 @@ class ModelCardRenderer extends BaseCardRenderer<ModelData | null, CardData> {
         return this.materializeTableRow(markup);
     }
 
+    renderDiscoveryItem(item: ModelDiscoveryItem, viewMode: 'cards' | 'list'): HTMLElement | null {
+        const title = this.host.presentation.sanitizeText(item.name);
+        const plugin = this.host.presentation.sanitizeText(item.plugin);
+        const identifier = this.host.presentation.sanitizeText(item.id);
+        const catalogModel = item.catalogModel;
+        const subtitle = catalogModel ? catalogModel.universalId || this.host.identity.extractCleanModelId(resolveModelOriginId(catalogModel)) : item.plugin;
+        const externalProvider = catalogModel ? this.host.status.isExternalProviderModel(catalogModel) : null;
+        const loading = isModelDiscoveryBusy(item);
+        const inline = viewMode === 'list';
+        const actions = item.catalogModel ? [loading ? null : this.buildDeleteAction(item.catalogModel, inline), this.buildStopAction(item.catalogModel, inline)].filter((action) => action !== null) : [];
+        if (inline) actions.reverse();
+        const disabled = actions.length === 0;
+        const disabledClass = disabled ? ' is-disabled' : '';
+        const status = renderInlineLoadingStatusMarkup({ text: modelDiscoveryLabel(item, externalProvider), loading }).html;
+        if (viewMode === 'list') {
+            return this.materializeTableRow(`
+                <tr class="models-list-row model-discovery-row${disabledClass}" data-render-mode="list" data-model="${identifier}" data-presence-atomic aria-disabled="${disabled}" aria-busy="${loading}">
+                    <td class="models-list-cell models-list-cell-main"><div class="models-list-title-row"><span dir="auto" data-tooltip-overflow="text" class="models-list-title ui-collection-list__title u-truncate">${title}</span></div>${catalogModel ? this.buildModelSubtitle(subtitle, viewMode) : ''}</td>
+                    <td class="models-list-cell models-list-type"></td>
+                    <td class="models-list-cell models-list-provider"></td>
+                    <td class="models-list-cell models-list-plugin"><span dir="auto" class="ui-metric-value">${plugin}</span></td>
+                    <td class="models-list-cell models-list-metrics"></td>
+                    <td class="models-list-cell models-list-status ui-collection-list__state" role="status">${status}</td>
+                    <td class="models-list-cell models-list-actions ui-collection-list__actions">${actions.map((action) => this.cards.button(action)).join('')}</td>
+                </tr>`);
+        }
+        let feedback = status;
+        if (item.discoveryStatus === 'rejected') {
+            const warning = renderIconSlot(this.host.presentation.getIconSync('warning', { size: 20, strokeWidth: 1.5 }), { className: 'ui-icon model-discovery-warning' });
+            feedback = `${warning.html}<div class="model-discovery-feedback" role="region" tabindex="0" ${renderLabelAttributes({ ariaLabel: i18n.t('models.discovery.rejected'), tooltip: '' }).html}>${status}</div>`;
+        }
+        const markup = this.cards.card({
+            className: `model-card model-discovery-card${disabledClass}`,
+            dataset: { model: item.id, 'model-enabled': 'false' },
+            actions,
+            children: `<div class="ui-collection-card__header model-card-header"><div class="ui-collection-card__title model-title"><span dir="auto" class="ui-collection-card__title-text model-title-text">${title}</span></div></div>${this.buildModelSubtitle(subtitle, viewMode)}<div class="model-discovery-status" role="status">${feedback}</div>`
+        });
+        const element = this.materialize(toTrustedUiHtml(markup));
+        if (!(element instanceof HTMLElement)) return null;
+        element.setAttribute('aria-disabled', String(disabled));
+        element.setAttribute('aria-busy', String(loading));
+        return element;
+    }
+
+    private buildModelSubtitle(label: string, viewMode: 'cards' | 'list'): string {
+        const full = this.host.presentation.sanitizeText(label);
+        const attributes = renderLabelAttributes(label);
+        if (viewMode === 'list') return `<span dir="ltr" class="models-list-subtitle ui-collection-list__description u-truncate" ${attributes}>${full}</span>`;
+        return `<div dir="ltr" class="ui-collection-card__subtitle model-universal-id" ${attributes}><span class="u-line-clamp-3">${full}</span></div>`;
+    }
+
     override buildContent(model: ModelData, data: CardData): string {
         const pluginName = data.pluginName ?? '';
         const providerName = data.providerName ?? '';
@@ -108,8 +165,6 @@ class ModelCardRenderer extends BaseCardRenderer<ModelData | null, CardData> {
         const metricStatusBadgeClass = statusBadgeClass ? `ui-metric-badge--${statusBadgeClass}` : '';
         const statusLabel = this.host.presentation.sanitizeText(metricsResult.statusLabel);
         const universalLabelText = model.type === 'virtual' ? i18n.t('models.virtualModelLabel') : model.universalId || cleanId;
-        const universalLabelFull = this.host.presentation.sanitizeText(universalLabelText);
-        const universalLabel = universalLabelText.length > 90 ? this.host.presentation.sanitizeText(`${universalLabelText.slice(0, 87)}...`) : universalLabelFull;
         const descriptionText = model.description ? model.description.trim() : '';
         const description = descriptionText ? this.host.presentation.sanitizeText(descriptionText) : '';
         const descriptionTitle = description ? ` data-tooltip="${description}"` : '';
@@ -141,19 +196,19 @@ class ModelCardRenderer extends BaseCardRenderer<ModelData | null, CardData> {
         return `
                 <div class="ui-collection-card__header model-card-header">
                     <div class="ui-collection-card__title-bar model-title-bar">
-                        <div class="ui-collection-card__title model-title" data-full-title="${this.host.presentation.sanitizeText(resolvedTitle)}">
-                            <span dir="auto" class="ui-collection-card__title-text model-title-text" data-tooltip="${this.host.presentation.sanitizeText(resolvedTitle)}">${this.host.presentation.sanitizeText(resolvedTitle)}</span>
+                        <div class="ui-collection-card__title model-title" data-full-title="${securityApi.escapeHtml(resolvedTitle)}">
+                            <span dir="auto" class="ui-collection-card__title-text model-title-text" data-tooltip="${securityApi.escapeHtml(resolvedTitle)}">${securityApi.escapeHtml(resolvedTitle)}</span>
                             ${badges}
                         </div>
                     </div>
                 </div>
-                <div dir="ltr" class="ui-collection-card__subtitle model-universal-id" ${renderLabelAttributes(universalLabelText)}>${universalLabel}</div>
+                ${this.buildModelSubtitle(universalLabelText, 'cards')}
                 ${contentMarkup}
                 <div class="ui-collection-card__body model-card-body">
                     <div class="ui-collection-card__bottom model-card-bottom">
                         <div class="model-plugin-logo-name ui-collection-card__horizontal">
                             <div class="model-icon">${iconMarkup}</div>
-                            <span class="model-plugin-name ui-collection-card__toggle-label">${providerLabel}</span>
+                            <span data-tooltip-overflow="text" class="model-plugin-name ui-collection-card__toggle-label">${providerLabel}</span>
                             ${modelTypeBadge}
                         </div>
                         <div class="ui-collection-card__metrics-grid model-metrics-display">${metricsMarkup}</div>
@@ -189,13 +244,13 @@ class ModelCardRenderer extends BaseCardRenderer<ModelData | null, CardData> {
         return buttons;
     }
 
-    buildDeleteAction(model: ModelData): ButtonConfig | null {
+    buildDeleteAction(model: ModelRecord, inline = false): ButtonConfig | null {
         if (!this.host.status.canDeleteModel(model)) {
             return null;
         }
         const label = this.host.presentation.sanitizeText(i18n.t('models.actions.deleteModel'));
         return this.createRoundButton({
-            className: this.buildClassList(['ui-round-button', 'ui-round-button--delete']),
+            className: this.buildClassList(['ui-round-button', 'ui-round-button--delete', inline ? 'ui-round-button--inline' : '']),
             action: MODELS_ACTION_DELETE,
             iconName: 'close',
             iconOptions: { strokeWidth: 1.5 },
@@ -203,13 +258,14 @@ class ModelCardRenderer extends BaseCardRenderer<ModelData | null, CardData> {
         });
     }
 
-    buildStopAction(model: ModelData): ButtonConfig | null {
+    buildStopAction(model: ModelRecord, inline = false): ButtonConfig | null {
         if (!this.isModelStoppable(model)) {
             return null;
         }
         const label = this.host.presentation.sanitizeText(i18n.t('models.actions.stopModel'));
         return this.createRoundButton({
-            className: this.buildClassList(['ui-round-button', 'ui-round-button--stop']),
+            className: this.buildClassList(['ui-round-button', 'ui-round-button--stop', inline ? 'ui-round-button--inline' : '']),
+            menuOrder: 20,
             action: MODELS_ACTION_STOP_MODEL,
             iconName: 'stop',
             iconOptions: { strokeWidth: 1.5 },
@@ -221,6 +277,7 @@ class ModelCardRenderer extends BaseCardRenderer<ModelData | null, CardData> {
         if (model?.type === 'virtual') {
             return this.createRoundButton({
                 className: 'ui-round-button ui-round-button--settings',
+                menuOrder: 10,
                 action: MODELS_ACTION_EDIT_VIRTUAL,
                 iconName: 'settings',
                 iconOptions: { strokeWidth: 1.5 },
@@ -230,6 +287,7 @@ class ModelCardRenderer extends BaseCardRenderer<ModelData | null, CardData> {
         const label = this.host.presentation.sanitizeText(i18n.t('models.actions.editModel'));
         return this.createRoundButton({
             className: 'ui-round-button ui-round-button--edit',
+            menuOrder: 10,
             action: MODELS_ACTION_EDIT_MODEL,
             iconName: 'model-config',
             iconOptions: { strokeWidth: 1 },
@@ -239,7 +297,7 @@ class ModelCardRenderer extends BaseCardRenderer<ModelData | null, CardData> {
 
     buildListActionButtons(model: ModelData): string {
         const buttons: string[] = [];
-        const appendButton = (action: string, iconName: 'close' | 'model-config' | 'settings' | 'stop', className: string, label: string, strokeWidth: number): void => {
+        const appendButton = (action: string, iconName: 'model-config' | 'settings', className: string, label: string, strokeWidth: number): void => {
             buttons.push(
                 this.cards.button({
                     className,
@@ -256,12 +314,10 @@ class ModelCardRenderer extends BaseCardRenderer<ModelData | null, CardData> {
         } else {
             appendButton(MODELS_ACTION_EDIT_VIRTUAL, 'settings', 'ui-round-button ui-round-button--inline ui-round-button--settings ui-round-button--modal-close', i18n.t('models.actions.editVirtualModel'), 1.5);
         }
-        if (this.isModelStoppable(model)) {
-            appendButton(MODELS_ACTION_STOP_MODEL, 'stop', 'ui-round-button ui-round-button--inline ui-round-button--stop', i18n.t('models.actions.stopModel'), 1.5);
-        }
-        if (this.host.status.canDeleteModel(model)) {
-            appendButton(MODELS_ACTION_DELETE, 'close', 'ui-round-button ui-round-button--inline ui-round-button--delete', i18n.t('models.actions.deleteModel'), 1.5);
-        }
+        const stopAction = this.buildStopAction(model, true);
+        if (stopAction) buttons.push(this.cards.button(stopAction));
+        const deleteAction = this.buildDeleteAction(model, true);
+        if (deleteAction) buttons.push(this.cards.button(deleteAction));
         return buttons.join('');
     }
 
@@ -271,7 +327,7 @@ class ModelCardRenderer extends BaseCardRenderer<ModelData | null, CardData> {
         return `${toggleMarkup}${statusMarkup}`;
     }
 
-    private isModelStoppable(model: ModelData): boolean {
+    private isModelStoppable(model: ModelRecord): boolean {
         const status = this.host.status.getModelStatus(model);
         return Boolean(status && model.type !== 'virtual' && !this.host.status.isModelFromPersistentPlugin(model) && this.activeStatuses.includes(status));
     }

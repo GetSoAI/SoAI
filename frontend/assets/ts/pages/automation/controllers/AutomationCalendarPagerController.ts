@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { clampNumber } from '@core/primitives/clampNumber.ts';
+import { SequenceToken } from '@core/concurrency/sequenceToken.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
@@ -13,6 +14,8 @@ import { PagerGestureRecognizerController, type PagerCommitDirection } from '@pa
 import { AutomationCalendarMomentumController } from '@pages/automation/controllers/pager/AutomationCalendarMomentumController.ts';
 import { PagerTrackAnimatorController } from '@pages/automation/controllers/pager/PagerTrackAnimatorController.ts';
 import { optionalAutomationCalendarScroll, optionalAutomationCalendarTrack } from '@pages/automation/dom.ts';
+
+type NavigationSource = 'toolbar' | 'scroll';
 
 interface AutomationCalendarPagerControllerDependencies {
     calendarRoot: HTMLElement;
@@ -29,18 +32,23 @@ class AutomationCalendarPagerController {
     readonly #momentum: AutomationCalendarMomentumController;
     readonly #wheelPaging: AutomationCalendarWheelPagingController;
     readonly #verticalSync: AutomationCalendarVerticalSyncController;
+    readonly #commitGeneration = new SequenceToken();
+    #centerPeriod: HTMLElement | null = null;
     #resizeObserver: ResizeObserver | null = null;
-    #committing = false;
+    #navigationSource: NavigationSource | null = null;
     #connected = false;
+    #connectionSignal: AbortSignal | null = null;
     #dragScrollElement: HTMLElement | null = null;
     #dragStartScrollTop = 0;
     #dragMaxScrollTop = 0;
+    #dragStartPagingOffsetPx = 0;
     readonly #onViewportWheel = (event: WheelEvent): void => {
         this.#handleWheel(event);
     };
     readonly #onViewportScrollCapture = (event: Event): void => {
         this.#onInnerScroll(event);
     };
+    readonly #onKeydown = (): void => this.#momentum.cancel();
     readonly #onAbort = (): void => {
         this.disconnect();
     };
@@ -55,12 +63,16 @@ class AutomationCalendarPagerController {
         });
         this.#gesture = new PagerGestureRecognizerController({
             viewport: this.#requireViewport(),
-            isLocked: () => this.#committing,
+            isLocked: () => this.#navigationSource !== null,
             getViewportHeightPx: () => this.#resolveViewportHeight(),
             callbacks: {
-                onDragStart: (pointerType) => this.#onDragStart(pointerType),
+                onPointerStart: () => this.#momentum.cancel(),
+                onDragStart: () => this.#onDragStart(),
                 onDragMove: (delta) => this.#onDragMove(delta),
-                onDragCancel: () => this.#animator.resetInstant(),
+                onDragCancel: () => {
+                    this.#dragScrollElement = null;
+                    this.#animator.resetInstant();
+                },
                 onDragCommit: (direction, velocityPxMs) => this.#onGestureCommit(direction, velocityPxMs)
             }
         });
@@ -71,7 +83,7 @@ class AutomationCalendarPagerController {
         this.#wheelPaging = new AutomationCalendarWheelPagingController({
             calendarRoot: dependencies.calendarRoot,
             resolveViewportHeightPx: () => this.#resolveViewportHeight(),
-            isLocked: () => this.#committing,
+            isLocked: () => this.#navigationSource !== null,
             isDragging: () => this.#gesture.isDragging()
         });
         this.#verticalSync = new AutomationCalendarVerticalSyncController({
@@ -88,22 +100,31 @@ class AutomationCalendarPagerController {
         if (!viewport) {
             return;
         }
+        this.#connectionSignal = signal;
         this.#gesture.connect(signal);
         this.#syncViewportHeight();
         this.#resizeObserver = new ResizeObserver(() => this.#syncViewportHeight());
         this.#resizeObserver.observe(viewport);
         viewport.addEventListener('wheel', this.#onViewportWheel, { signal, passive: false });
         viewport.addEventListener('scroll', this.#onViewportScrollCapture, { signal, capture: true });
+        viewport.addEventListener('keydown', this.#onKeydown, { signal });
         this.#connected = true;
         signal.addEventListener('abort', this.#onAbort, { once: true });
     }
 
     disconnect(): void {
+        this.cancelPendingCommit();
+        this.#gesture.disconnect();
+        const viewport = this.#resolveViewport();
+        viewport?.removeEventListener('wheel', this.#onViewportWheel);
+        viewport?.removeEventListener('scroll', this.#onViewportScrollCapture, true);
+        viewport?.removeEventListener('keydown', this.#onKeydown);
+        this.#connectionSignal?.removeEventListener('abort', this.#onAbort);
+        this.#connectionSignal = null;
         this.#connected = false;
-        this.#committing = false;
         this.#resizeObserver?.disconnect();
         this.#resizeObserver = null;
-        this.#momentum.cancel();
+        this.#centerPeriod = null;
         this.#verticalSync.reset();
         this.#animator.disconnect();
     }
@@ -112,6 +133,7 @@ class AutomationCalendarPagerController {
         if (!this.#connected) {
             return;
         }
+        this.cancelPendingCommit();
         this.#verticalSync.requestCenterPeriodAfterNextRender();
     }
 
@@ -119,6 +141,7 @@ class AutomationCalendarPagerController {
         if (!this.#connected) {
             return;
         }
+        this.cancelPendingCommit();
         this.#verticalSync.requestCenterNowAfterNextRender();
     }
 
@@ -126,14 +149,17 @@ class AutomationCalendarPagerController {
         if (!this.#connected) {
             return;
         }
+        this.cancelPendingCommit();
         this.#verticalSync.centerNow();
     }
 
     cancelPendingCommit(): void {
-        this.#committing = false;
-        if (!this.#connected) {
-            return;
-        }
+        this.#commitGeneration.invalidate();
+        this.#navigationSource = null;
+        this.#momentum.cancel();
+        this.#gesture.cancel();
+        this.#dragScrollElement = null;
+        this.#wheelPaging.reset();
         this.#animator.resetInstant();
     }
 
@@ -141,39 +167,33 @@ class AutomationCalendarPagerController {
         if (!this.#connected) {
             return;
         }
-        this.#animator.resetInstant();
-        this.#verticalSync.syncFromDom();
+        const center = resolveCenteredPeriod(this.#dependencies.calendarRoot);
+        if (center !== this.#centerPeriod) {
+            this.cancelPendingCommit();
+            this.#centerPeriod = center;
+        }
+        this.#verticalSync.syncFromDom(this.#navigationSource === 'toolbar' ? 'start' : 'end');
     }
 
-    async animateVisiblePeriod(direction: -1 | 1): Promise<void> {
-        if (!this.#connected || this.#committing || this.#gesture.isDragging()) {
+    async animateVisiblePeriod(direction: -1 | 1, source: NavigationSource = 'toolbar'): Promise<void> {
+        if (!this.#connected || this.#navigationSource !== null || this.#gesture.isDragging()) {
             return;
         }
         const height = this.#resolveViewportHeight();
         if (height <= 0) {
             return;
         }
-        this.#committing = true;
-        this.#verticalSync.resetPeriodScrollTop();
-        try {
-            const completed = await this.#animator.animateTo(direction === 1 ? -height : height, height);
-            if (completed && this.#connected) {
-                await this.#dependencies.requestShift(direction);
-            }
-        } finally {
-            this.#committing = false;
-        }
+        this.#verticalSync.syncFromDom(source === 'toolbar' ? 'start' : 'end');
+        await this.#runCommitSequence(direction, height, source);
     }
 
-    #onDragStart(pointerType: string): void {
+    #onDragStart(): void {
         this.#momentum.cancel();
-        this.#animator.beginDrag();
+        this.#verticalSync.syncFromDom();
+        this.#dragStartPagingOffsetPx = this.#animator.beginDrag(this.#resolveViewportHeight());
         this.#dragScrollElement = null;
         this.#dragStartScrollTop = 0;
         this.#dragMaxScrollTop = 0;
-        if (pointerType === 'mouse') {
-            return;
-        }
         const period = resolveCenteredPeriod(this.#dependencies.calendarRoot);
         if (!period || !isWeekOrDayPeriod(period)) {
             return;
@@ -187,16 +207,18 @@ class AutomationCalendarPagerController {
         this.#dragMaxScrollTop = maxScrollTop;
     }
 
-    #onDragMove(deltaPx: number): number {
+    #onDragMove(pointerDeltaPx: number): number {
+        const deltaPx = pointerDeltaPx + this.#dragStartPagingOffsetPx;
         const height = this.#resolveViewportHeight();
         const scrollElement = this.#dragScrollElement;
         if (!scrollElement) {
-            this.#animator.updateDrag(deltaPx, height);
-            return deltaPx;
+            const paging = clampNumber(deltaPx, -height, height);
+            this.#animator.updateDrag(paging, height);
+            return paging;
         }
         const clamped = clampNumber(this.#dragStartScrollTop - deltaPx, 0, this.#dragMaxScrollTop);
         scrollElement.scrollTop = clamped;
-        const paging = deltaPx - (this.#dragStartScrollTop - clamped);
+        const paging = clampNumber(deltaPx - (this.#dragStartScrollTop - clamped), -height, height);
         this.#animator.updateDrag(paging, height);
         return paging;
     }
@@ -213,19 +235,25 @@ class AutomationCalendarPagerController {
             terminateHandledPromise(this.#animator.animateTo(0, Math.max(height, 1)));
             return;
         }
-        this.#committing = true;
-        this.#verticalSync.resetPeriodScrollTop();
-        void this.#runCommitSequence(direction, height).catch((error) => this.#handleNavigationError(error));
+        void this.#runCommitSequence(direction, height, 'scroll').catch((error) => this.#handleNavigationError(error));
     }
 
-    async #runCommitSequence(direction: PagerCommitDirection, height: number): Promise<void> {
+    async #runCommitSequence(direction: PagerCommitDirection, height: number, source: NavigationSource): Promise<void> {
+        const generation = this.#commitGeneration.next();
+        this.#navigationSource = source;
+        this.#momentum.cancel();
         try {
             const completed = await this.#animator.animateTo(direction === 1 ? -height : height, height);
-            if (completed && this.#connected) {
+            if (completed && this.#connected && this.#commitGeneration.isActive(generation)) {
+                const startAtTop = direction === 1 || (source === 'toolbar' && this.#centerPeriod !== null && isWeekOrDayPeriod(this.#centerPeriod));
+                this.#verticalSync.requestPeriodBoundaryAfterNextRender(startAtTop ? 'start' : 'end');
                 await this.#dependencies.requestShift(direction);
             }
         } finally {
-            this.#committing = false;
+            if (this.#commitGeneration.isActive(generation)) {
+                this.#navigationSource = null;
+                this.#animator.resetInstant();
+            }
         }
     }
 
@@ -233,18 +261,19 @@ class AutomationCalendarPagerController {
         if (!this.#connected) {
             return;
         }
+        this.#momentum.cancel();
         const decision = this.#wheelPaging.handleWheel(event);
         if (!decision) {
             return;
         }
-        void this.animateVisiblePeriod(decision.direction).catch((error) => this.#handleNavigationError(error));
+        void this.animateVisiblePeriod(decision.direction, 'scroll').catch((error) => this.#handleNavigationError(error));
     }
 
     #onInnerScroll(event: Event): void {
         if (!this.#connected) {
             return;
         }
-        this.#verticalSync.handleInnerScroll(event, this.#committing);
+        this.#verticalSync.handleInnerScroll(event, this.#navigationSource !== null);
     }
 
     #resolveViewport(): HTMLElement | null {
@@ -269,8 +298,9 @@ class AutomationCalendarPagerController {
         if (!viewport || viewport.clientHeight <= 0) return;
         const height = `${viewport.clientHeight}px`;
         if (viewport.style.getPropertyValue('--automation-calendar-viewport-height') === height) return;
-        this.#animator.resetInstant();
+        this.cancelPendingCommit();
         viewport.style.setProperty('--automation-calendar-viewport-height', height);
+        this.#verticalSync.syncFromDom();
     }
 
     #resolveTrack(): HTMLElement | null {

@@ -4,24 +4,11 @@
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { isLifecycleCancellationError } from '@core/errors/lifecycleCancellation.ts';
-import { hasOwn, isFunction, isNumber, isString } from '@core/typeGuards.ts';
+import { hasOwn, isFunction, isNumber } from '@core/typeGuards.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
-import { EVT_DISCO, EVT_UPDATE, STATEFUL_STATUS_EVENTS, MODULE_NAME } from '@core/connectionstatus/constants.ts';
-import type { ConnectionEvent, RestartInfo, StatusSnapshot, RestartSubscriber, StatusSubscriber } from '@core/connectionstatus/types.ts';
-import { areRestartInfosEqual } from '@core/connectionstatus/health.ts';
+import { EVT_UPDATE, MODULE_NAME } from '@core/connectionstatus/constants.ts';
+import type { ConnectionEvent, RestartInfo, StatusSnapshot, StatusSubscriber } from '@core/connectionstatus/types.ts';
 import type { ConnectionStatusState } from '@core/connectionstatus/state.ts';
-
-const getEventType = (eventType: JsonValue | undefined): string => (isString(eventType) ? eventType.toLowerCase() : EVT_UPDATE);
-
-const isStatefulStatusEvent = (eventType: JsonValue | undefined): boolean => isString(eventType) && STATEFUL_STATUS_EVENTS.has(eventType.toLowerCase());
-
-const isEventDisconnected = (eventType: JsonValue | undefined): boolean => getEventType(eventType) === EVT_DISCO;
-
-const connectionSnapshotHasReadyStatus = (eventType: JsonValue | undefined, status: string | null, hasPayload: boolean): boolean => {
-    if (!hasPayload) return false;
-    if (!isString(status) || status.toLowerCase() !== 'ready') return false;
-    return !isString(eventType) || isStatefulStatusEvent(eventType);
-};
 
 const buildConnectionEvent = (state: ConnectionStatusState, type: string, data: { raw?: JsonValue; error?: JsonValue; attempt?: number | null; maxAttempts?: number | null } = {}): ConnectionEvent => {
     const raw = hasOwn(data, 'raw') ? data.raw : null;
@@ -98,33 +85,6 @@ const subscribeConnectionStatus = (
     };
 };
 
-const subscribeRestartUpdates = (
-    state: ConnectionStatusState,
-    callback: RestartSubscriber,
-    options: { immediate?: boolean } = {},
-    callbacks: {
-        publishStatusMetric: (stage: string, extra?: JsonObject) => void;
-    }
-): (() => void) => {
-    if (!isFunction(callback)) return () => {};
-    state.restartSubscribers.add(callback);
-    callbacks.publishStatusMetric('subscriber:update');
-
-    if (options.immediate !== false) {
-        try {
-            callback(getRestartInfo(state));
-        } catch (error) {
-            const runtimeError = ensureError(error);
-            errorHandler.warn(MODULE_NAME, 'Restart subscriber failed', runtimeError);
-        }
-    }
-
-    return () => {
-        state.restartSubscribers.delete(callback);
-        callbacks.publishStatusMetric('subscriber:update');
-    };
-};
-
 const getStatusSnapshot = (state: ConnectionStatusState): StatusSnapshot | null => {
     if (!state.currentStatus) return null;
     return {
@@ -142,8 +102,6 @@ const getRestartInfo = (state: ConnectionStatusState): RestartInfo => ({
     reasons: [...state.restartInfo.reasons],
     notifications: state.restartInfo.notifications.map((entry) => ({ ...entry }))
 });
-
-const hasPendingRestart = (state: ConnectionStatusState): boolean => state.restartInfo.required || state.restartInfo.notifications.length > 0;
 
 const flushWaiters = (state: ConnectionStatusState): void => {
     if (!state.currentStatus || !state.waiters.length) return;
@@ -185,6 +143,4 @@ const notifyRestartSubscribers = (state: ConnectionStatusState): void => {
     }
 };
 
-const isRestartInfoEqual = (state: ConnectionStatusState, next: RestartInfo): boolean => areRestartInfosEqual(state.restartInfo, next);
-
-export { buildConnectionEvent, emitConnectionStatus, subscribeConnectionStatus, subscribeRestartUpdates, getStatusSnapshot, getRestartInfo, getEventType, isEventDisconnected, isStatefulStatusEvent, connectionSnapshotHasReadyStatus, hasPendingRestart, flushWaiters, rejectWaiters, notifyRestartSubscribers, isRestartInfoEqual };
+export { buildConnectionEvent, emitConnectionStatus, subscribeConnectionStatus, getStatusSnapshot, getRestartInfo, flushWaiters, rejectWaiters, notifyRestartSubscribers };

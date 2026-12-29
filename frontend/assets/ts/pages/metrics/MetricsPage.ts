@@ -1,9 +1,9 @@
 /* SoAI - Metrics routed page [frontend/assets/ts/pages/metrics/MetricsPage.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { createMetricsPanelBlueprints } from '@pages/metrics/rendering/layout/service.ts';
 import type { BasePageDependencies } from '@core/routing/pages/pagetypes/public.ts';
 import { bindPageActionDispatcher } from '@core/dom/dataActionBinding.ts';
-import { i18n } from '@core/i18n/index.ts';
 import { signalAborted } from '@core/lifecycle/abortSignals.ts';
 import { requireModalPresenter } from '@core/modals/modalPresenter.ts';
 import { METRICS, PLUGINS } from '@core/realtime/streammanager/resources/ids.ts';
@@ -98,7 +98,8 @@ class MetricsPage extends StaticBasePage {
         return [METRICS, PLUGINS];
     }
     override async setupPage(_parameters: JsonObject | null = null, context: { signal?: AbortSignal } = {}): Promise<void> {
-        this.#runtime.layoutController.initialize();
+        const { auth } = this.#runtime.owners;
+        this.#runtime.layoutController.load(createMetricsPanelBlueprints({ isAdmin: auth.isAdmin() }));
         if (signalAborted(context.signal ?? null)) {
             return;
         }
@@ -136,13 +137,6 @@ class MetricsPage extends StaticBasePage {
         this.pageResources.track(this.services.mountScope.presentation.subscribe(synchronizePresentation));
         synchronizePresentation();
         setupMetricsPageUiEffects(this.#runtime, signal);
-        this.pageResources.track(
-            this.layout.registerUnsavedChanges({
-                hasUnsavedChanges: (): boolean => this.#runtime.layoutController.hasChanges(),
-                confirmMessage: i18n.t('common.unsavedChanges'),
-                guardId: 'metrics-layout-dirty-guard'
-            })
-        );
     }
     override async renderView(): Promise<TrustedHtml> {
         return renderMetricsPageView({ getIconSync: (iconName: IconName, options?: IconOptions) => this.services.getIconSync(iconName, options), generateStandardHeader: (options) => this.layout.generateHeader(options) });

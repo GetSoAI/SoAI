@@ -7,8 +7,9 @@ from typing import TYPE_CHECKING
 
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_handled_exception
-from core.errors.exceptions import StateError
+from core.errors.exceptions import ConflictError, StateError, ValidationError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.events.conversation_publication import (
     publish_conversation_updated_and_message_saved,
 )
@@ -197,12 +198,64 @@ async def execute_claimed_conversation_input_preparation(
         server_boot_id=server_boot_id,
     ):
         return
-    materialized = await api_dependencies.database_input_execution.materialize_claimed_input(
-        input_id=input_id,
-        claim_generation=claim_generation,
-        claim_owner=claim_owner,
-        server_boot_id=server_boot_id,
-    )
+    try:
+        materialized = await api_dependencies.database_input_execution.materialize_claimed_input(
+            input_id=input_id,
+            claim_generation=claim_generation,
+            claim_owner=claim_owner,
+            server_boot_id=server_boot_id,
+        )
+    except RECOVERABLE_EXCEPTIONS:
+        raise
+    except HANDLED_RUNTIME_EXCEPTIONS as exception:
+        coerced = coerce_to_soai_error(exception, operation=OPERATION)
+        if await terminalize_claimed_input_if_cancelled(
+            api_dependencies,
+            claimed=claimed,
+            input_id=input_id,
+            claim_generation=claim_generation,
+            claim_owner=claim_owner,
+            server_boot_id=server_boot_id,
+        ):
+            return
+        try:
+            terminal = await api_dependencies.database_input_execution.terminalize_input(
+                input_id=input_id,
+                claim_generation=claim_generation,
+                claim_owner=claim_owner,
+                server_boot_id=server_boot_id,
+                terminal_state="failed",
+                terminal_code=str(coerced.code),
+                terminal_args={},
+            )
+        except ConflictError:
+            return
+        if terminal.get("state") == "failed":
+            log_handled_exception(
+                logger,
+                exception,
+                message="Conversation input materialization was rejected.",
+                operation=OPERATION,
+                level=(
+                    "warning" if isinstance(exception, ConflictError | ValidationError) else "error"
+                ),
+                details={"input_id": input_id},
+            )
+        await publish_current_input_queue_changed(
+            api_dependencies=api_dependencies,
+            user_id=require_int(
+                terminal.get("user_id"),
+                label="Rejected conversation input owner",
+                build_error=StateError,
+                minimum=1,
+            ),
+            conv_id=require_non_empty_str(
+                terminal.get("conv_id"),
+                label="Rejected conversation input conversation",
+                build_error=StateError,
+            ),
+        )
+        return
     if materialized.get("cancellation_accepted") is True:
         await terminalize_claimed_input_if_cancelled(
             api_dependencies,

@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from enum import StrEnum
 
 from core.concurrency.cancellation_cleanup import uncancel_then_cleanup, wait_for_task_completion
@@ -18,7 +18,7 @@ from core.errors.exceptions import SoAITimeoutError, StateError
 from core.errors.payload import ErrorPublicPayload
 from core.errors.public_projection import project_public_error
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
-from core.logging.trace import get_logger
+from core.studio.execution_policy import resolve_task_image_execution
 from core.tasks.awaitable_cleanup import create_task_with_rejection_cleanup
 from core.tasks.execution_budget import (
     ExecutionBudget,
@@ -26,80 +26,28 @@ from core.tasks.execution_budget import (
     ExecutionLimit,
 )
 from core.tasks.execution_timeout_claim import claim_execution_timeout
-from core.tasks.orchestration_context_cache import (
-    is_current_execution_attempt,
-    update_orchestration_context_from_current,
-)
+from core.tasks.orchestration_authority import is_current_execution_attempt
 from core.tasks.protocols import TaskRegistryProtocol
 from core.tasks.task import Task
+from core.tasks.type_catalog import TASK_TYPE_TEXT_TRANSLATION
 from core.timing.constants import RESPONSIVE_TIMEOUT_SEC
-from core.types.json import JSONDict
 from orchestrator.execution.failure_classification_models import ExecutionFailureDetails
-from orchestrator.execution.internal_protocols import ActiveInferenceRegistryProtocol
 
 __all__ = (
     "ExecutionPhase",
     "ExecutionPhaseTimeout",
     "ExecutionPhaseTimeoutError",
-    "admit_inference_execution_budget",
     "await_execution_phase",
     "await_within_execution_budget",
     "build_execution_phase_timeout_failure",
     "execution_phase_timeout_error",
 )
 
-LOGGER_NAME = "SoAI.orchestrator.execution.execution_phase_timeouts"
-
-
-async def admit_inference_execution_budget(
-    *,
-    task_registry: TaskRegistryProtocol,
-    active_inferences: ActiveInferenceRegistryProtocol,
-    task: Task,
-    limit: ExecutionLimit,
-    health_check_config: JSONDict | None,
-) -> tuple[Task, ExecutionBudget | None]:
-    current_task = await update_orchestration_context_from_current(
-        task_registry,
-        task.task_id,
-        lambda context: replace(
-            context,
-            execution_budget=(
-                context.execution_budget
-                if context.execution_budget is not None
-                and context.execution_budget.generation == context.execution_generation
-                else ExecutionBudget.start(
-                    limit,
-                    health_check_config=health_check_config,
-                    generation=context.execution_generation,
-                    previous=context.execution_budget,
-                )
-            ),
-        ),
-    )
-    if current_task is None or current_task.status.is_terminal():
-        return (current_task or task, None)
-    context = current_task.orchestration_context
-    if context is None or context.execution_budget is None:
-        raise StateError("Inference execution budget was not established.")
-    budget = context.execution_budget
-    get_logger(LOGGER_NAME).debug(
-        "Inference budget admitted. task_id=%s source=%s budget_seconds=%.3f deadline_monotonic=%.3f",
-        task.task_id,
-        budget.source.value,
-        budget.budget_seconds,
-        budget.deadline.deadline_monotonic,
-    )
-    await active_inferences.set_execution_limits(
-        context.tracking_id,
-        request_timeout=budget.budget_seconds,
-        health_watchdog=limit.health_seconds,
-        execution_budget=budget,
-    )
-    return (current_task, budget)
-
 
 class ExecutionPhase(StrEnum):
+    BACKEND_START = "backend_start"
+    CAPACITY = "capacity"
+    DISPATCH = "dispatch"
     RESPONSE = "response"
     INITIAL_RESPONSE = "initial_response"
     FIRST_TOKEN = "first_token"
@@ -113,6 +61,13 @@ class ExecutionPhaseTimeout:
     elapsed_seconds: float
     cleanup_seconds: float
     source: ExecutionBudgetSource
+
+    @property
+    def is_plugin_owned(self) -> bool:
+        return self.source is ExecutionBudgetSource.PLUGIN_HEALTH and self.phase not in {
+            ExecutionPhase.CAPACITY,
+            ExecutionPhase.DISPATCH,
+        }
 
 
 class ExecutionPhaseTimeoutError(SoAITimeoutError):
@@ -179,6 +134,7 @@ async def await_within_execution_budget[Result](
         ),
         task_registry=task_registry,
         task=task,
+        start_if_expired=phase is not ExecutionPhase.BACKEND_START,
     )
 
 
@@ -189,8 +145,11 @@ async def await_execution_phase[Result](
     timeout_error: Callable[[], SoAITimeoutError],
     task_registry: TaskRegistryProtocol | None,
     task: Task | None,
+    start_if_expired: bool = True,
 ) -> Result:
     worker = create_task_with_rejection_cleanup(awaitable, name="inference.execution_phase")
+    if timeout_seconds <= 0 and not start_if_expired:
+        worker.cancel()
     completed = False
     attempt_can_failover = False
     try:
@@ -220,10 +179,11 @@ async def await_execution_phase[Result](
             context = current_task.orchestration_context if current_task is not None else None
             attempt_can_failover = (
                 isinstance(exception, ExecutionPhaseTimeoutError)
-                and exception.attribution.source is ExecutionBudgetSource.PLUGIN_HEALTH
+                and exception.attribution.is_plugin_owned
                 and context is not None
                 and context.virtual_model_name is not None
                 and len(context.execution_universal_ids) > 1
+                and resolve_task_image_execution(task) is None
                 and not context.delivery_in_progress
                 and not context.streaming_started
             )
@@ -234,7 +194,7 @@ async def await_execution_phase[Result](
             )
             if public_error is None:
                 raise StateError("Execution timeout requires public failure guidance.")
-            if not attempt_can_failover:
+            if not attempt_can_failover and task.task_type != TASK_TYPE_TEXT_TRANSLATION:
                 claimed = await uncancel_then_cleanup(
                     claim_execution_timeout(task_registry, task.task_id, public_error)
                 )
@@ -282,6 +242,12 @@ def build_execution_phase_timeout_failure(
         f"{attribution.budget_seconds:.1f}s {budget_kind} "
         f"({attribution.elapsed_seconds:.1f}s elapsed)."
     )
+    capacity_wait = attribution.phase is ExecutionPhase.CAPACITY
+    if capacity_wait:
+        user_message = (
+            "The image job timed out waiting for model capacity. "
+            "Check active jobs and model availability before retrying."
+        )
     return ExecutionFailureDetails(
         user_message=user_message,
         state_reason=(
@@ -292,12 +258,13 @@ def build_execution_phase_timeout_failure(
         ),
         log_stack=False,
         error_type=ErrorType.TIMEOUT_ERROR,
-        affects_plugin_health=not caller_owned,
-        allow_failover=not caller_owned,
+        affects_plugin_health=attribution.is_plugin_owned,
+        allow_failover=attribution.is_plugin_owned,
         public_error=ErrorPublicPayload(
             code=ErrorType.TIMEOUT_ERROR.value,
             message=user_message,
             details={
+                **({"reason": "image_capacity_timeout"} if capacity_wait else {}),
                 "phase": attribution.phase.value,
                 "budget_seconds": round(attribution.budget_seconds, 3),
                 "elapsed_seconds": round(attribution.elapsed_seconds, 3),
@@ -311,6 +278,12 @@ def build_execution_phase_timeout_failure(
 
 def _phase_user_message(phase: ExecutionPhase) -> str:
     match phase:
+        case ExecutionPhase.BACKEND_START:
+            return "The inference backend did not become ready"
+        case ExecutionPhase.CAPACITY:
+            return "The image job did not acquire model capacity"
+        case ExecutionPhase.DISPATCH:
+            return "The image job did not start"
         case ExecutionPhase.RESPONSE:
             return "The plugin did not return a response"
         case ExecutionPhase.INITIAL_RESPONSE:

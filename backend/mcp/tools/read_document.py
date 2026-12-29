@@ -118,6 +118,8 @@ async def tool_read_document(self: MCPUtilityToolsProtocol, arguments: JSONDict)
             offset_chars=int(offset_chars),
             request_context=resolve_tool_request_context(self, tool_name="read_document"),
         )
+    except MCPToolError:
+        raise
     except HTTP_RECOVERABLE_EXCEPTIONS as exception:
         raise MCPToolError(-32603, f"Failed to read document: {exception}") from exception
     finally:

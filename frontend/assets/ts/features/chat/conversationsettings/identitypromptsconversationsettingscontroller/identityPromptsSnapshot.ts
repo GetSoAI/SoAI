@@ -1,12 +1,15 @@
 /* SoAI - Chat identity-prompt settings snapshot state [frontend/assets/ts/features/chat/conversationsettings/identitypromptsconversationsettingscontroller/identityPromptsSnapshot.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { AgentMode } from '@core/chat/agentMode.ts';
+import { resolveAgentMode } from '@features/chat/agent/agentModeState.ts';
 import { toTrimmedStringOrNull } from '@core/normalize.ts';
 import { isBoolean, isString } from '@core/typeGuards.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { ConversationContract } from '@features/chat/ChatTypes.ts';
 
 type IdentityPromptsSnapshot = {
+    agentMode: AgentMode | null;
     userDisplayName: string | null;
     assistantDisplayName: string | null;
     userSystemPrompt: string | null;
@@ -38,7 +41,7 @@ const snapshotsEqual = (firstValue: IdentityPromptsSnapshot | null, secondValue:
     if (!firstValue || !secondValue) {
         return false;
     }
-    return firstValue.userDisplayName === secondValue.userDisplayName && firstValue.assistantDisplayName === secondValue.assistantDisplayName && firstValue.userSystemPrompt === secondValue.userSystemPrompt && firstValue.userSystemPromptLockEnabled === secondValue.userSystemPromptLockEnabled && firstValue.soaiSystemPromptEnabled === secondValue.soaiSystemPromptEnabled;
+    return firstValue.agentMode === secondValue.agentMode && firstValue.userDisplayName === secondValue.userDisplayName && firstValue.assistantDisplayName === secondValue.assistantDisplayName && firstValue.userSystemPrompt === secondValue.userSystemPrompt && firstValue.userSystemPromptLockEnabled === secondValue.userSystemPromptLockEnabled && firstValue.soaiSystemPromptEnabled === secondValue.soaiSystemPromptEnabled;
 };
 
 const resolveIdentityPromptsFromConversation = (conversation: ConversationContract | null, userSystemPromptLockEnabled: boolean): IdentityPromptsSnapshot => {
@@ -46,6 +49,7 @@ const resolveIdentityPromptsFromConversation = (conversation: ConversationContra
     const identity = modelSettingsValue?.identity;
     const prompts = modelSettingsValue?.prompts;
     return {
+        agentMode: conversation ? resolveAgentMode(conversation) : null,
         userDisplayName: toTrimmedStringOrNull(identity?.userDisplayName),
         assistantDisplayName: toTrimmedStringOrNull(identity?.assistantDisplayName),
         userSystemPrompt: toTrimmedStringOrNull(prompts?.userSystemPrompt),

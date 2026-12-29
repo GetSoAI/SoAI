@@ -94,7 +94,7 @@ const renderIntroSection = (title: string, itemsText: string): string => {
 
 const renderRunIntro = (request: SoAIBenchRunOpenRequest): TrustedHtml => {
     const summary = `<div class="hardware-soaibench-run-summary"><div class="hardware-soaibench-run-gpu" data-modal-localize="text">${uiText(renderGpuLabel(request)).html}</div><span class="ui-status-badge status-green" data-modal-localize="text">${uiText(i18n.t('hardware.modals.soaibenchRun.standardRun')).html}</span></div>`;
-    return toTrustedUiHtml(`${summary}<div class="hardware-soaibench-run-grid">` + renderIntroSection(i18n.t('hardware.modals.soaibenchRun.sections.measures.title'), i18n.t('hardware.modals.soaibenchRun.sections.measures.items')) + renderIntroSection(i18n.t('hardware.modals.soaibenchRun.sections.runs.title'), i18n.t('hardware.modals.soaibenchRun.sections.runs.items')) + renderIntroSection(i18n.t('hardware.modals.soaibenchRun.sections.expect.title'), i18n.t('hardware.modals.soaibenchRun.sections.expect.items')) + `</div>`);
+    return toTrustedUiHtml(`${summary}<div class="hardware-soaibench-run-grid ui-modal-grid">` + renderIntroSection(i18n.t('hardware.modals.soaibenchRun.sections.measures.title'), i18n.t('hardware.modals.soaibenchRun.sections.measures.items')) + renderIntroSection(i18n.t('hardware.modals.soaibenchRun.sections.runs.title'), i18n.t('hardware.modals.soaibenchRun.sections.runs.items')) + renderIntroSection(i18n.t('hardware.modals.soaibenchRun.sections.expect.title'), i18n.t('hardware.modals.soaibenchRun.sections.expect.items')) + `</div>`);
 };
 
 const renderMetricItem = (label: string, value: string, index: number, severityClass: string): string => {
@@ -135,13 +135,13 @@ const renderReportMetrics = (run: SoAIBenchRunRecord): string => {
 const renderRunReportBody = (run: SoAIBenchRunRecord | null, terminalReason: string | null): TrustedHtml => {
     const scoreLabel = uiText(i18n.t('hardware.modals.soaibenchRun.scoreLabel')).html;
     if (!run) {
-        const reasonPanel = terminalReason ? `<div class="hardware-soaibench-run-reason" data-tone="warning" data-modal-localize="text">${uiText(terminalReason).html}</div>` : '';
+        const reasonPanel = terminalReason ? `<div class="hardware-soaibench-run-reason" data-presence data-presence-atomic data-tone="warning" data-modal-localize="text">${uiText(terminalReason).html}</div>` : '';
         const statusText = terminalReason ? i18n.t('hardware.modals.soaibenchRun.progress.startFailed') : getSoAIBenchNotAvailableLabel();
         return toTrustedUiHtml(`<div class="hardware-soaibench-report"><div class="hardware-soaibench-report-band"><span data-modal-localize="text">${scoreLabel}</span><strong data-modal-localize="text">${uiText(statusText).html}</strong></div>${reasonPanel}</div>`);
     }
     const reason = reasonForRun(run);
-    const reasonPanel = reason && shouldShowReasonPanel(run) ? `<div class="hardware-soaibench-run-reason" data-tone="warning" data-modal-localize="text">${uiText(reason).html}</div>` : '';
-    return toTrustedUiHtml(`<div class="hardware-soaibench-report"><div class="hardware-soaibench-report-band"><span data-modal-localize="text">${scoreLabel}</span><strong data-modal-localize="text">${uiText(scoreTextForRun(run)).html}</strong></div><div class="hardware-soaibench-report-grid">${renderReportMetrics(run)}</div>${reasonPanel}</div>`);
+    const reasonPanel = reason && shouldShowReasonPanel(run) ? `<div class="hardware-soaibench-run-reason" data-presence data-presence-atomic data-tone="warning" data-modal-localize="text">${uiText(reason).html}</div>` : '';
+    return toTrustedUiHtml(`<div class="hardware-soaibench-report"><div class="hardware-soaibench-report-band"><span data-modal-localize="text">${scoreLabel}</span><strong data-modal-localize="text">${uiText(scoreTextForRun(run)).html}</strong></div><div class="hardware-soaibench-report-grid ui-modal-grid">${renderReportMetrics(run)}</div>${reasonPanel}</div>`);
 };
 
 const progressMessageForRun = (run: SoAIBenchRunRecord | null, cancelRequested: boolean): string => {

@@ -50,15 +50,6 @@ export interface StreamHandlerCallbacks {
     onError?: (error: Error | JsonValue | null) => void;
 }
 
-export interface StreamProgressData {
-    progress?: number | null;
-    message?: string | null;
-    details?: JsonValue | null;
-    state?: 'info' | 'success' | 'error';
-    key?: string;
-    type?: string;
-}
-
 export interface EnsureCollectionStreamOptions {
     collectionKey?: string;
     streamManager?: StreamResourceLoader;
@@ -76,12 +67,4 @@ export interface SubscriptionManager {
     verifyReady(): Promise<void>;
     getHealthStatus(): Array<{ key: string; active: boolean; errors: number }>;
     destroy(): void;
-}
-
-export interface SubscriptionEntry {
-    key?: string;
-    name?: string;
-    stream?: string;
-    handler?: (data: JsonValue | null) => void;
-    callback?: (data: JsonValue | null) => void;
 }

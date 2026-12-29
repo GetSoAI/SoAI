@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-from core.openai.sse_frame_payloads import parse_openai_sse_frame_payloads
 from core.serialization.json import serialize_json_compact_stable_strict
 from core.streaming.sse_frames import extract_sse_data_payload_text
 from core.types.json import JSONDict
@@ -27,23 +26,25 @@ def normalize_response_model_identity(payload: JSONDict, model: str | None) -> J
     return normalized
 
 
-def normalize_response_frame_model_identity(frame: str, model: str | None) -> str:
-    if not model:
-        return frame
-    payloads = parse_openai_sse_frame_payloads(frame)
-    if not payloads:
-        return frame
+def normalize_response_frame_model_identity(
+    frame: str,
+    model: str | None,
+    payloads: tuple[JSONDict, ...],
+) -> tuple[str, tuple[JSONDict, ...]]:
+    if not model or not payloads:
+        return frame, payloads
     payload = payloads[0]
     normalized = normalize_response_model_identity(payload, model)
     if normalized is payload:
-        return frame
+        return frame, payloads
     serialized = serialize_json_compact_stable_strict(normalized)
     lines: list[str] = []
     data_written = False
-    for line in frame.splitlines(keepends=True):
+    for line in frame.removesuffix("\n").split("\n"):
         if extract_sse_data_payload_text(line) is None:
             lines.append(line)
         elif not data_written:
-            lines.append(f"data: {serialized}\n")
+            lines.append(f"data: {serialized}")
             data_written = True
-    return "".join(lines)
+    lines.append("")
+    return "\n".join(lines), (normalized,)

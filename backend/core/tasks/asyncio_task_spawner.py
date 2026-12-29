@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from core.concurrency.ephemeral_tasks import create_ephemeral_task
 from core.errors.exception_logging import log_handled_exception
 from core.errors.exceptions import ValidationError
-from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.logging.protocols import LoggerProtocol
 from core.logging.trace import get_logger
 from core.tasks.asyncio_task_finalizers import (
@@ -131,11 +131,8 @@ def spawn_tracked_task[TaskResult](
             )
             if await token_is_cancelled(token) and (not task.done()):
                 task.cancel()
-        except asyncio.CancelledError:
-            if not task.done():
-                task.cancel()
-            raise
-        except RECOVERABLE_EXCEPTIONS as exception:
+            binding_ready.set()
+        except HANDLED_RUNTIME_EXCEPTIONS as exception:
             log_handled_exception(
                 task_logger,
                 exception,
@@ -144,10 +141,10 @@ def spawn_tracked_task[TaskResult](
                 details={"cancellation_id": cancellation_id_value, "owner": owner_value},
                 level="warning",
             )
-            if not task.done():
-                task.cancel()
-        finally:
-            binding_ready.set()
+
+    def _binding_finished(_binding_task: asyncio.Task[None]) -> None:
+        if not binding_ready.is_set() and not task.done() and not task.cancelling():
+            task.cancel()
 
     binder_name = f"bind-task-{cancellation_id_value}"
     bind_task: asyncio.Task[None] | None = None
@@ -158,6 +155,7 @@ def spawn_tracked_task[TaskResult](
             name=binder_name,
             log_exceptions=finalizer_tracker is None,
         )
+        bind_task.add_done_callback(_binding_finished)
         if finalizer_tracker is not None:
             finalizer_tracker.track_finalizer(bind_task)
         attach_tracked_task_lifecycle(
@@ -213,6 +211,7 @@ async def create_tracked_task[TaskResult](
         done_callback=done_callback,
         callback_awaitable=closable_coroutine,
     )
+    binding_succeeded = False
     try:
         token = await cancellation_binder.bind_task(
             cancellation_id_value,
@@ -222,14 +221,12 @@ async def create_tracked_task[TaskResult](
         )
         if await token_is_cancelled(token) and (not task.done()):
             task.cancel()
-    except asyncio.CancelledError:
-        await cancel_and_await_tracked_task(task, logger=logger)
-        raise
-    except RECOVERABLE_EXCEPTIONS:
-        await cancel_and_await_tracked_task(task, logger=logger)
-        raise
+        binding_succeeded = True
     finally:
-        binding_ready.set()
+        if binding_succeeded:
+            binding_ready.set()
+        else:
+            await cancel_and_await_tracked_task(task, logger=logger)
     return task
 
 

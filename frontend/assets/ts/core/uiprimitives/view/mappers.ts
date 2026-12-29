@@ -1,6 +1,7 @@
 /* SoAI - Shared UI primitives mappers [frontend/assets/ts/core/uiprimitives/view/mappers.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { renderRoundActions } from '@core/roundActionMenu.ts';
 import { isArray, isNullOrUndefined, isObject, isPlainObject, isString } from '@core/typeGuards.ts';
 import { combineClasses } from '@core/uiprimitives/dom.ts';
 import type { ButtonConfig, CardConfig, LayoutNodeValue, NodeConfig, ParagraphConfig } from '@core/uiprimitives/types.ts';
@@ -53,7 +54,7 @@ const renderCollectionCard = (config: CardConfig, dependencies: CollectionCardRe
             dependencies.section({
                 tag: 'div',
                 className: config.actionsWrapperClass || 'ui-collection-card__action-bar',
-                children: config.actions.map((action) => (isString(action) ? action : dependencies.button(action))).join('')
+                children: renderRoundActions(config.actions.map((action) => (isString(action) ? action : dependencies.button(action))).join(''))
             })
         );
     }

@@ -7,7 +7,6 @@ import asyncio
 
 from core.concurrency.deadlines import deadline_after
 from core.config.locks import PluginConfigurationBusyError
-from core.errors.exception_logging import log_exception
 from core.errors.exceptions import SoAIError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.plugins.backend_update_records import BackendUpdateRecord
@@ -30,13 +29,7 @@ async def read_backend_update_catalog(
 ) -> tuple[list[JSONDict], dict[str, BackendUpdateRecord] | None]:
     try:
         return await manager.dependencies.databases.plugins.get_backend_update_catalog()
-    except PROJECTION_FAILURES as exception:
-        log_exception(
-            manager.logger,
-            exception,
-            message="Backend update catalog state is unavailable.",
-            operation=OPERATION,
-        )
+    except PROJECTION_FAILURES:
         return await manager.dependencies.databases.plugins.get_all_listable_plugins(), None
 
 
@@ -99,15 +92,8 @@ async def project_backend_updates(
         except PluginConfigurationBusyError:
             _mark_identity_unvalidated(snapshot)
             continue
-        except PROJECTION_FAILURES as exception:
+        except PROJECTION_FAILURES:
             snapshot["status"] = "unavailable"
-            log_exception(
-                manager.logger,
-                exception,
-                message="Backend update identity is unavailable.",
-                operation=OPERATION,
-                details={"plugin_name": plugin_name},
-            )
             continue
         snapshot.update(
             {

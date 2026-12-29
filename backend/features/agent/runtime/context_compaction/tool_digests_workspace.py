@@ -131,6 +131,8 @@ def digest_workspace_tool_exchange(
             list_dir_parts.append(f"depth={depth}")
         if truncated is not None:
             list_dir_parts.append(f"truncated={'yes' if truncated else 'no'}")
+        if tool_result.get("hidden_omitted") is True:
+            list_dir_parts.append("hidden_omitted=true")
         if entry_paths:
             list_dir_parts.append(
                 summarize_paths(

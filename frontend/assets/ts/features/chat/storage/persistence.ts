@@ -41,7 +41,7 @@ function saveChatState(manager: ChatPersistenceRuntime, _force = false): void {
     if (!manager.initialized) {
         return;
     }
-    manager.storage.setChatSidebarOpen(manager.state.getSidebarOpen());
+    if (!manager.isMobileSidebarViewport()) manager.storage.setChatSidebarOpen(manager.state.getSidebarOpen());
     manager.storage.setChatShowFavoritesAtTop(manager.state.getShowFavoritesAtTop());
 }
 

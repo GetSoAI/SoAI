@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
 from dataclasses import dataclass
-from html import escape
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 from urllib.request import url2pathname
 
@@ -17,21 +18,35 @@ from core.bootstrap.playwright_browser_state import (
     managed_chromium_launch_timeout_ms,
 )
 from core.bootstrap.runtime_directories import ensure_runtime_directory_environment
+from core.browser.chromium_pdf_stream import stream_chromium_pdf
+from core.browser.playwright_cleanup import (
+    await_playwright_caller_cleanup,
+    finish_playwright_close_stage,
+)
 from core.browser.playwright_driver_errors import (
     classify_playwright_driver_connection_closed_exception,
 )
 from core.browser.playwright_lifecycle import managed_playwright
 from core.browser.playwright_session_resources import PlaywrightSessionResources
+from core.concurrency.deadlines import deadline_after
+from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.errors.cancellation import raise_cancelled_error
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import ServiceUnavailableError, SoAITimeoutError, ValidationError
 from core.errors.external_service_exception import ExternalServiceError
 from core.files.path_policy import is_path_inside_directory
-from core.filesystem.open_files import open_binary, open_text
+from core.filesystem.open_files import open_text
 from core.logging.trace import get_logger
 from core.meta.paths import get_repo_root
-from core.serialization.base64_values import encode_base64_ascii
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+    from core.concurrency.bounded_blocking import BoundedBlockingPool
+    from core.concurrency.deadlines import MonotonicDeadline
+
+    type PdfChunkSink = Callable[[bytes], Awaitable[None]]
 
 __all__ = (
     "HtmlPdfRenderRequest",
@@ -42,6 +57,13 @@ __all__ = (
 
 LOGGER_NAME = "SoAI.core.browser.html_pdf_renderer"
 OPERATION_RENDER = "core.browser.html_pdf_renderer.render"
+_PDF_MARGIN_TOP_MM = 18
+_PDF_MARGIN_RIGHT_MM = 14
+_PDF_MARGIN_BOTTOM_MM = 16
+_PDF_MARGIN_LEFT_MM = 14
+_MILLIMETERS_PER_INCH = 25.4
+_A4_WIDTH_MM = 210
+_A4_HEIGHT_MM = 297
 
 
 class PdfBrowserUnavailableError(ServiceUnavailableError):
@@ -55,22 +77,19 @@ class HtmlPdfRenderRequest:
     asset_root: str | None
     header_template: str
     footer_template: str
-    timeout_sec: int
+    timeout_sec: float
+    self_contained_html: str | None = None
 
 
-def _stylesheet_link_url(path: str) -> str:
-    with open_binary(path, mode="rb") as handle:
-        stylesheet = handle.read()
-    return f"data:text/css;base64,{encode_base64_ascii(stylesheet)}"
-
-
-def _insert_stylesheet_link(document_html: str, stylesheet_path: str) -> str:
+def _insert_stylesheet(document_html: str, stylesheet_path: str) -> str:
     head_close = document_html.lower().find("</head>")
     if head_close < 0:
         raise ValidationError("PDF export HTML document is missing a head element.")
-    href = escape(_stylesheet_link_url(stylesheet_path), quote=True)
-    link = f'<link rel="stylesheet" href="{href}">'
-    return f"{document_html[:head_close]}{link}{document_html[head_close:]}"
+    with open_text(stylesheet_path, mode="r", encoding="utf-8", errors="strict") as handle:
+        stylesheet = handle.read()
+    if "</style" in stylesheet.lower():
+        raise ValidationError("PDF render stylesheet contains a closing style tag.")
+    return f"{document_html[:head_close]}<style>{stylesheet}</style>{document_html[head_close:]}"
 
 
 def _resolve_launch_args() -> list[str]:
@@ -139,30 +158,41 @@ async def _block_untrusted_request(route: Route, allowed_roots: tuple[str, ...])
     await route.abort()
 
 
-async def _render_once(
-    request: HtmlPdfRenderRequest, playwright_sessions: PlaywrightSessionResources
-) -> bytes:
+def _prepare_render_input(request: HtmlPdfRenderRequest) -> tuple[str, tuple[str, ...]]:
+    if request.self_contained_html is not None:
+        return request.self_contained_html, ()
     if not os.path.isfile(request.html_path):
         raise ValidationError("HTML export file is missing.")
     document_root = os.path.dirname(os.path.realpath(request.html_path))
     allowed_roots = (
         (document_root,) if request.asset_root is None else (document_root, request.asset_root)
     )
-    stylesheet_path = ""
-    if request.stylesheet_path is not None:
-        stylesheet_path = _require_allowed_file(
-            request.stylesheet_path,
-            allowed_roots,
-            "PDF render stylesheet is missing.",
-        )
     with open_text(request.html_path, mode="r", encoding="utf-8", errors="strict") as handle:
         document_html = handle.read()
-    if stylesheet_path:
-        document_html = await asyncio.to_thread(
-            _insert_stylesheet_link,
-            document_html,
-            stylesheet_path,
+    if request.stylesheet_path is not None:
+        stylesheet_path = _require_allowed_file(
+            request.stylesheet_path, allowed_roots, "PDF render stylesheet is missing."
         )
+        document_html = _insert_stylesheet(document_html, stylesheet_path)
+    return document_html, allowed_roots
+
+
+async def _render_once(
+    request: HtmlPdfRenderRequest,
+    playwright_sessions: PlaywrightSessionResources,
+    output_sink: PdfChunkSink,
+    pool: BoundedBlockingPool | None,
+    deadline: MonotonicDeadline,
+) -> None:
+    document_html, allowed_roots = await run_joined_thread_call(
+        _prepare_render_input,
+        request,
+        task_name="prepare-html-pdf-render-input",
+        pool=pool,
+        admission_deadline=deadline,
+        retain_resources_until_complete=True,
+        preserve_cancellation_requests=True,
+    )
     display_header_footer = bool(request.header_template) or bool(request.footer_template)
     async with playwright_sessions.managed_session() as session:
         async with managed_playwright(session) as playwright:
@@ -198,33 +228,53 @@ async def _render_once(
                     )
                     await page.evaluate("document.fonts.ready")
                     await page.emulate_media(media="print")
-                    return await page.pdf(
-                        format="A4",
-                        print_background=True,
-                        display_header_footer=display_header_footer,
-                        header_template=request.header_template,
-                        footer_template=request.footer_template,
-                        margin={
-                            "top": "18mm",
-                            "right": "14mm",
-                            "bottom": "16mm",
-                            "left": "14mm",
+                    await stream_chromium_pdf(
+                        context,
+                        page,
+                        sink=output_sink,
+                        deadline=deadline,
+                        settings={
+                            "paperWidth": _A4_WIDTH_MM / _MILLIMETERS_PER_INCH,
+                            "paperHeight": _A4_HEIGHT_MM / _MILLIMETERS_PER_INCH,
+                            "printBackground": True,
+                            "displayHeaderFooter": display_header_footer,
+                            "headerTemplate": request.header_template,
+                            "footerTemplate": request.footer_template,
+                            "marginTop": _PDF_MARGIN_TOP_MM / _MILLIMETERS_PER_INCH,
+                            "marginRight": _PDF_MARGIN_RIGHT_MM / _MILLIMETERS_PER_INCH,
+                            "marginBottom": _PDF_MARGIN_BOTTOM_MM / _MILLIMETERS_PER_INCH,
+                            "marginLeft": _PDF_MARGIN_LEFT_MM / _MILLIMETERS_PER_INCH,
                         },
                     )
                 finally:
-                    await context.close()
+                    await finish_playwright_close_stage(
+                        await_playwright_caller_cleanup(context.close()),
+                        sys.exception(),
+                        already_reported_failure=lambda: None,
+                        cleanup_action="Close Chromium PDF context",
+                    )
             finally:
-                await browser.close()
+                await finish_playwright_close_stage(
+                    await_playwright_caller_cleanup(browser.close()),
+                    sys.exception(),
+                    already_reported_failure=lambda: None,
+                    cleanup_action="Close Chromium PDF browser",
+                )
 
 
 async def render_html_file_to_pdf(
-    request: HtmlPdfRenderRequest, *, playwright_sessions: PlaywrightSessionResources
-) -> bytes:
-    if request.timeout_sec <= 0:
+    request: HtmlPdfRenderRequest,
+    *,
+    playwright_sessions: PlaywrightSessionResources,
+    output_sink: PdfChunkSink,
+    pool: BoundedBlockingPool | None = None,
+) -> None:
+    if not 0 < request.timeout_sec < float("inf"):
         raise ValidationError("PDF render timeout must be positive.")
+    deadline = deadline_after(request.timeout_sec)
     try:
-        async with asyncio.timeout(request.timeout_sec):
-            return await _render_once(request, playwright_sessions)
+        async with asyncio.timeout_at(deadline.deadline_monotonic):
+            await _render_once(request, playwright_sessions, output_sink, pool, deadline)
     except TimeoutError as exception:
         raise SoAITimeoutError("Chromium PDF rendering timed out.") from exception
     except Error as exception:

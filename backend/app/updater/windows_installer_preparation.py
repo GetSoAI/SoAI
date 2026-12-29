@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING
 
 import psutil
 
-from app.updater.disk_space import require_disk_space_for_update
 from app.updater.release_bundle import PreparedReleaseBundle
 from app.updater.software_update.activation_state import read_update_activation_identity
 from app.updater.software_update.install_transaction_inventory import (
@@ -26,13 +25,14 @@ from app.updater.software_update.update_payload_validation import (
     validate_and_prepare_staged_update,
 )
 from core.bootstrap.install_payload import managed_root_entries
-from core.bootstrap.install_payload_transaction import copy_install_entry, install_entry_copy_size
+from core.bootstrap.install_payload_copy import copy_install_entry, install_entry_copy_size
 from core.bootstrap.venv_paths import get_venv_path
 from core.errors.exceptions import StateError
-from core.files.path_policy import safe_join_relative_under_base
+from core.files.path_policy import is_path_within_base, safe_join_relative_under_base
 from core.filesystem.atomic_write_primitives import fsync_directory
-from core.filesystem.file_sync import fsync_install_entry
+from core.filesystem.install_tree_sync import fsync_install_tree
 from core.filesystem.open_files import read_regular_file_no_symlink
+from core.filesystem.path_coercion import remove_windows_path_namespace
 from core.filesystem.windows_sharing_conflicts import rename_with_sharing_retry
 from core.logging.protocols import LoggerProtocol
 from core.runtime.process_identity_kill import (
@@ -52,6 +52,7 @@ if TYPE_CHECKING:
 
 __all__ = (
     "PreparedWindowsInstaller",
+    "read_windows_installer_inventory",
     "prepare_windows_installer_payload",
     "retain_windows_recovery_runtime",
     "verify_windows_installer_original_backup",
@@ -70,6 +71,7 @@ def verify_windows_installer_original_backup(
         edition=identity.edition,
         expected_version=identity.from_version,
     )
+    fsync_install_tree(backup_root)
     if (
         require_rollback_inventory(
             paths,
@@ -89,7 +91,7 @@ class PreparedWindowsInstaller:
     state_directories: tuple[str, ...]
 
 
-def _read_native_rollback_inventory(staged_root: str, base_path: str) -> PreparedWindowsInstaller:
+def read_windows_installer_inventory(staged_root: str, base_path: str) -> PreparedWindowsInstaller:
     payload = parse_json_dict(
         read_regular_file_no_symlink(f"{staged_root}.inventory.json", max_bytes=1024 * 1024),
         field="Windows installer rollback inventory",
@@ -132,12 +134,6 @@ def _read_native_rollback_inventory(staged_root: str, base_path: str) -> Prepare
     for path in resolved_directories:
         if os.path.lexists(path) and not os.path.isdir(path):
             raise StateError("Windows installer rollback directory is not a directory.")
-    require_disk_space_for_update(
-        base_path,
-        sum(install_entry_copy_size(path) for path in all_paths if os.path.lexists(path)),
-        0,
-        operation="application_updater.windows_rollback_space",
-    )
     return PreparedWindowsInstaller(staged_root, resolved_files, resolved_directories)
 
 
@@ -199,7 +195,7 @@ def prepare_windows_installer_payload(
             raise StateError(
                 "Windows installer preparation process identity is unavailable."
             ) from exception
-        yield _read_native_rollback_inventory(staged_root, base_path)
+        yield read_windows_installer_inventory(staged_root, base_path)
     finally:
         if (
             process_handle is not None
@@ -226,17 +222,24 @@ def prepare_windows_installer_payload(
 
 
 def retain_windows_recovery_runtime(
-    paths: UpdateTransactionPaths, reservation_provider: StorageManagerProtocol
+    paths: UpdateTransactionPaths,
+    reservation_provider: StorageManagerProtocol,
+    *,
+    candidate_root: str | None = None,
 ) -> str:
+    interpreter_root = remove_windows_path_namespace(sys.base_prefix)
+    runtime_base = remove_windows_path_namespace(paths.base_path)
+    if candidate_root is not None and not is_path_within_base(runtime_base, interpreter_root):
+        runtime_base = remove_windows_path_namespace(candidate_root)
     source = safe_join_relative_under_base(
-        base_path=paths.base_path,
-        relative_path=os.path.relpath(sys.base_prefix, paths.base_path),
+        base_path=runtime_base,
+        relative_path=os.path.relpath(interpreter_root, runtime_base),
         description="Windows standalone recovery interpreter",
         error_cls=StateError,
     )
     if os.path.normcase(source) in {
-        os.path.normcase(paths.base_path),
-        os.path.normcase(get_venv_path(paths.base_path)),
+        os.path.normcase(runtime_base),
+        os.path.normcase(get_venv_path(runtime_base)),
     }:
         raise StateError("Windows recovery requires the standalone Python installation.")
     executable = safe_join_relative_under_base(
@@ -283,8 +286,8 @@ def retain_windows_recovery_runtime(
             rename_with_sharing_retry(
                 os.path.join(job_root, "soai.exe"), os.path.join(job_root, "soai-job-owner.dll")
             )
-            fsync_install_entry(job_root)
-            fsync_install_entry(retained)
+            fsync_install_tree(job_root)
+            fsync_install_tree(retained)
             fsync_directory(paths.transaction_path, strict=True)
             claim.commit()
     return os.path.join(retained, "python.exe")

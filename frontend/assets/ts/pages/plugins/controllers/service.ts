@@ -3,12 +3,10 @@
 
 import type { ResourceIncomingValue, ResourceItem, ResourceOperation } from '@core/data/ClientDataHub.ts';
 import type { CollectionRuntime } from '@core/routing/pages/pagetypes/public.ts';
-import { PLUGIN_ACTIVE_STATUSES } from '@core/state/pluginStatus.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import type { NotificationType } from '@core/ui/notifications/notifications.ts';
 import type { CatalogStore } from '@features/catalog/public.ts';
-import { C_HIDDEN } from '@features/plugins/public.ts';
 import type { PluginsPageControllerSet } from '@pages/plugins/controllers/contracts.ts';
 import { PluginsDataController } from '@pages/plugins/controllers/dataController.ts';
 import { PluginsCollectionController } from '@pages/plugins/controllers/pluginsCollectionController.ts';
@@ -70,10 +68,10 @@ const createPluginsPageCoreControllers = (dependencies: CreatePluginsPageCoreCon
 
     const collectionController = new PluginsCollectionController({ catalogStore: dependencies.catalogStore });
 
-    const statsController = new PluginsStatsController({
-        host: createPluginsStatsControllerHost({
+    const statsController = new PluginsStatsController(
+        createPluginsStatsControllerHost({
             getCollectionRuntime: (): CollectionRuntime | null => dependencies.host.getCollectionRuntime(),
-            getPluginStatus: (plugin: PluginRecord): string => dataController.getPluginStatus(plugin),
+            isPluginActive: (plugin: PluginRecord): boolean => dataController.isPluginActive(plugin),
             isPluginStoppable: (plugin: PluginRecord): boolean => dataController.isPluginStoppable(plugin),
             getMaxConcurrentPlugins: (): number | null => dependencies.host.getMaxConcurrentPlugins(),
             findPlugin: (pluginName: string): PluginRecord | null => {
@@ -84,10 +82,8 @@ const createPluginsPageCoreControllers = (dependencies: CreatePluginsPageCoreCon
             updateHeaderStat: (id: string, key: string, value: number | string): void => dependencies.host.updateHeaderStat(id, key, value),
             pageDom: dependencies.host.pageDom,
             queueResponsiveLayoutUpdate: (): void => dependencies.host.queueResponsiveLayoutUpdate()
-        }),
-        classes: { hidden: C_HIDDEN },
-        statuses: { activeStatusSet: PLUGIN_ACTIVE_STATUSES }
-    });
+        })
+    );
 
     const taskActionController = new PluginsTaskActionController(
         createPluginsTaskActionControllerHost({

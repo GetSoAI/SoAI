@@ -13,6 +13,7 @@ import psutil
 from app.installation_transaction_admission import reject_unfinished_installation_transactions
 from app.updater.software_update.install_transaction_inventory import require_rollback_inventory
 from app.updater.software_update.update_lock import (
+    remove_abandoned_software_update_lock,
     require_software_update_lock_owner,
     resolve_software_update_lock_dir,
 )
@@ -52,13 +53,6 @@ def guard_plugin_upgrade_ownership(
     require_no_foreign_install_lock(
         base_path, inherited_install_lock_validator=inherited_install_lock_is_valid
     )
-    update_owner = read_lock_pid(update_lock_path)
-    if os.path.lexists(update_lock_path):
-        if update_owner is None or update_owner not in ancestors:
-            raise StateError("A plugin upgrade requires verified updater ownership.")
-        require_software_update_lock_owner(
-            update_lock_path, base_path=base_path, edition=edition, expected_pid=update_owner
-        )
     with ExitStack() as ownership:
         if os.name != "nt" or not inherited_install:
             ownership.enter_context(
@@ -81,6 +75,19 @@ def guard_plugin_upgrade_ownership(
             is not None
         ):
             raise StateError("Plugin configuration upgrades require a stopped installation.")
+        if os.path.lexists(update_lock_path):
+            update_owner = read_lock_pid(update_lock_path)
+            if update_owner is not None and update_owner in ancestors:
+                require_software_update_lock_owner(
+                    update_lock_path,
+                    base_path=base_path,
+                    edition=edition,
+                    expected_pid=update_owner,
+                )
+            else:
+                remove_abandoned_software_update_lock(
+                    base_path, logger=logger, installation_lock_held=True
+                )
         runtime_lock = acquire_lock_dir(runtime_lock_path, timeout_seconds=30)
         ownership.callback(release_lock_dir, runtime_lock)
         if (
@@ -116,7 +123,9 @@ def retained_plugin_sources(
         if os.path.normcase(directory) == os.path.normcase(internal):
             if "plugins" not in inventory.replacement_roots:
                 raise StateError("Internal plugin storage is outside update rollback coverage.")
-            sources[directory] = os.path.join(prepared_update.paths.rollback_old_path, "plugins")
+            original = os.path.join(prepared_update.paths.rollback_old_path, "plugins")
+            if os.name == "nt" or os.path.lexists(original):
+                sources[directory] = original
             continue
         matches = [
             (slot, destination)

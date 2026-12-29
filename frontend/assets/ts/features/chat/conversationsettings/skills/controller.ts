@@ -3,6 +3,7 @@
 
 import { downloadAuthenticatedResponse } from '@core/api/authenticatedDownload.ts';
 import { getAuthManager } from '@core/auth/public.ts';
+import { requireUploadSizeWithinLimit } from '@core/errors/uploadSizeError.ts';
 import { isAbortError } from '@core/errors/abort.ts';
 import { createDedupingOperationFailureReporter } from '@core/ui/notifications/operationFailure.ts';
 import { errorHandler } from '@core/errorHandler.ts';
@@ -254,8 +255,11 @@ class SkillsConversationSettingsController {
             return;
         }
         if (action === 'skills-upload') {
-            const file = narrowInput(element, 'Skill upload').files?.[0];
+            const input = narrowInput(element, 'Skill upload');
+            const file = input.files?.[0];
             if (!file || this.#imports.busy) return;
+            input.value = '';
+            requireUploadSizeWithinLimit(file, this.#library?.limits.uploadBytes ?? null);
             this.#imports.stage(file);
             await this.#importPending();
             return;
@@ -278,10 +282,10 @@ class SkillsConversationSettingsController {
         if (action === 'skills-remove') {
             const confirmed = await requireDialogsService().showConfirmation({
                 owner: this.#host.owner,
-                title: i18n.t('common.delete'),
+                title: i18n.t('chat.configuration.skills.removeAction'),
                 message: i18n.t('chat.configuration.skills.removeConfirm'),
-                confirmText: i18n.t('common.delete'),
-                confirmVariant: 'danger'
+                confirmText: i18n.t('chat.configuration.skills.removeAction'),
+                variant: 'delete'
             });
             if (!confirmed || !this.#session.isActive(session)) return;
             await this.#host.data.api.webui.chat.skills.remove(identity);

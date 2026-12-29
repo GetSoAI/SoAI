@@ -36,7 +36,7 @@ def build_routing_config(routing_section: JSONDict | None, logger: LoggerProtoco
     virtual_models = build_virtual_model_configs(source.pop("VIRTUAL_MODELS", []) or [], logger)
     failovers = build_failover_configs(source.pop("FAILOVERS", None), logger)
 
-    max_concurrent = source.pop("MAX_CONCURRENT_PLUGINS", 2)
+    max_concurrent = source.pop("MAX_CONCURRENT_PLUGINS", 1)
     task_queue_max = source.pop("TASK_QUEUE_MAX_SIZE", 1000)
     safety_net_delay = source.pop("SCHEDULER_SAFETY_NET_DELAY_SEC", 0.5)
     durable_queue_lease_ttl_sec = source.pop("DURABLE_QUEUE_LEASE_TTL_SEC", 30.0)
@@ -77,7 +77,7 @@ def build_routing_config(routing_section: JSONDict | None, logger: LoggerProtoco
     return RoutingConfig(
         max_concurrent_plugins=coerce_positive_int(
             max_concurrent,
-            default=2,
+            default=1,
             label="MAX_CONCURRENT_PLUGINS",
             logger=logger,
         ),

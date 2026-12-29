@@ -1,6 +1,7 @@
 /* SoAI - Styled conversation export message rendering [frontend/assets/ts/features/chat/conversationexport/rendering.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { fileCard } from '@features/chat/chatuimanager/peopleAttachments.ts';
 import { ChatMessageState } from '@features/chat/message/state.ts';
 import type { ChatToolIconServiceContract } from '@core/chat/protocols.ts';
 import type { SanitizerApi } from '@core/pagecontext/public.ts';
@@ -48,6 +49,7 @@ const createConversationExportMessageView = (dependencies: ConversationExportRen
             isRichTextEnabled: () => dependencies.isRichTextEnabled(),
             isCodeRecognitionEnabled: () => dependencies.isCodeRecognitionEnabled(),
             isInlineMultimediaPreviewsEnabled: () => dependencies.isInlineMultimediaPreviewsEnabled(),
+            isActivityGroupingEnabled: () => false,
             isShowActivitiesEnabled: () => true,
             getActivityDurationDisplayMode: () => 'all'
         },
@@ -93,12 +95,12 @@ const resolveExportSenderLabel = (dependencies: ConversationExportRenderDependen
 const renderMessageForExport = (view: ChatMessageView, dependencies: ConversationExportRenderDependencies, turn: ConversationExportMessageTurn): string => {
     const message = turn.message;
     const role = turn.presentation.normalizedRole;
-    const roleClass = resolveRoleClass(role) ?? 'other';
+    const roleClass = message.participant?.own === false ? 'peer' : (resolveRoleClass(role) ?? 'other');
     const sender = resolveExportSenderLabel(dependencies, message, role);
     const timestamp = resolveExportTimestampLabel(dependencies, message);
     const timestampHtml = timestamp ? `<span class="chat-export-message-time">${timestamp}</span>` : '';
     const metadata = renderConversationExportMessageMetadata({ html: (value) => dependencies.sanitizer.html(value) }, message);
-    const renderedBody = view.renderMessageTextContent(message, turn.presentation);
+    const renderedBody = message.participant ? `<div class="chat-export-private-text">${dependencies.sanitizer.html(typeof message.content === 'string' ? message.content : '')}</div>${message.participant.files.map((file) => fileCard(file, 'export').html).join('')}` : view.renderMessageTextContent(message, turn.presentation);
     const body = turn.isCompactionBoundary ? renderConversationExportCompactionBody({ html: (value) => dependencies.sanitizer.html(value) }, message, renderedBody) : renderedBody;
     const compactionClass = turn.isCompactionBoundary ? ' chat-export-message--compaction-boundary' : '';
     return `<article class="chat-export-message chat-export-message--${dependencies.sanitizer.attribute(roleClass)}${compactionClass}"><header class="chat-export-message-header"><span class="chat-export-message-role">${sender}</span>${timestampHtml}</header>${metadata}<div class="chat-export-message-body">${body}</div></article>`;

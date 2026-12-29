@@ -46,6 +46,7 @@ class ModelManagerDependencies:
     shutdown_event: asyncio.Event
     model_services_ready_event: asyncio.Event
     model_discovery_service: ModelDiscoveryServiceProtocol
+    shutdown_discovery_storage_probes: Callable[[], None]
     model_actions_service: ModelActionsServiceProtocol
     model_information_service: ModelInformationServiceProtocol
     model_resolution_service: ModelResolutionServiceProtocol
@@ -78,5 +79,6 @@ class ModelManagerDependencies:
             plugin_manager=self.plugin_manager,
             set_installed_plugin_names=self.set_installed_plugin_names,
             shutdown_event=self.shutdown_event,
+            shutdown_discovery_storage_probes=self.shutdown_discovery_storage_probes,
             task_registry=self.task_registry,
         )

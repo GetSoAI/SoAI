@@ -63,6 +63,8 @@
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-os-driver-card {
+        background-color: var(--surface-card);
+        background-image: var(--title-bar-background);
         display: flex;
         flex-direction: column;
         gap: var(--space-3);

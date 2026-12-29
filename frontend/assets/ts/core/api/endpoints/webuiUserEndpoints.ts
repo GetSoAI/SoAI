@@ -1,6 +1,7 @@
 /* SoAI - WebUI user API endpoints [frontend/assets/ts/core/api/endpoints/webuiUserEndpoints.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { DirectoryListingTransport } from '@core/api/contracts/fileExplorerListingContractTypes.ts';
 import { decodeOcrLanguages, type OcrLanguage } from '@core/api/contracts/ocrLanguageContracts.ts';
 import { encodeSegment } from '@core/identifiers.ts';
 import type { ApiClientContext } from '@core/api/types/apiClientContext.ts';
@@ -10,7 +11,7 @@ import { decodeTerminalAccessPolicy, type TerminalAccessPolicyResponse } from '@
 import { decodeWebuiSessions, type WebuiSession } from '@core/api/contracts/webuiSessionContracts.ts';
 import { serializeLoginRequest, serializeMutationStatusRequest, serializePasswordChangeRequest, serializePreferencesUpdateRequest, serializeSessionRotationRecoveryRequest, serializeUserAdminUpdateRequest, serializeUserCreateRequest, serializeUsernameRenameRequest, serializeWizardCompleteRequest, serializeWorkspacePathRequest, type IdentityMutationFinalization } from '@core/api/contracts/webuiUserRequestSerialization.ts';
 import { buildQueryRequestOptions, buildSignalRequestOptions, type AuthTransitionSignalOptions, type SignalOptions } from '@core/api/requestOptions.ts';
-import { decodeMessageResponse, decodeOpaquePreferencesResponse, decodePasswordVaultResetResponse, decodeWebuiUser, decodeWebuiUsers, decodeWizardCompleteResponse, decodeWizardStatusLookupResponse, type MessageResponse, type PasswordVaultResetResponse, type WebuiUser, type WizardCompleteResponse, type WizardStatusLookupResponse } from '@core/api/contracts/webuiUserContracts.ts';
+import { decodeOpaquePreferencesResponse, decodePasswordVaultResetResponse, decodeWebuiUser, decodeWebuiUsers, decodeWizardCompleteResponse, decodeWizardStatusLookupResponse, type MessageResponse, type PasswordVaultResetResponse, type WebuiUser, type WizardCompleteResponse, type WizardStatusLookupResponse } from '@core/api/contracts/webuiUserContracts.ts';
 import type { ApiQueryParameters } from '@core/api/types/request.ts';
 import { decodeFileExplorerListResponse, decodeFileExplorerSearchResponse } from '@core/api/contracts/fileExplorerContracts.ts';
 import type { FileExplorerListResponse, FileExplorerSearchResponse } from '@core/api/contracts/fileExplorerContractTypes.ts';
@@ -18,7 +19,9 @@ import { serializeMemoryEntryCreate, serializeMemoryEntryUpdate, serializeMemory
 import { decodeIdentityMutationStatus, decodeIdentityMutationSuccess, decodeSessionRotationRecovery, type IdentityMutationStatus, type IdentityMutationSuccess, type SessionRotationRecovery } from '@core/api/contracts/webuiIdentityMutationContracts.ts';
 import { createWizardLicensingEndpoints, type WizardLicensingEndpoints } from '@core/api/endpoints/wizardLicensingEndpoints.ts';
 import { decodeHostFilesystemLocateResponse, decodeHostFilesystemRootsResponse, serializeHostFilesystemLocateRequest, type HostFilesystemLocateResponse, type HostFilesystemRootsResponse } from '@core/api/contracts/hostFilesystemBrowserContracts.ts';
+import { createHostFilesystemListingEndpoints } from '@core/api/endpoints/fileExplorerListingEndpoints.ts';
 import type { HostFileBrowserListOptions, HostFileBrowserSearchOptions } from '@core/fileexplorerbrowser/types.ts';
+import { decodeMessageResponse } from '@core/api/contracts/systemContracts.ts';
 
 interface WebuiUserEndpoints {
     auth: {
@@ -37,12 +40,13 @@ interface WebuiUserEndpoints {
         renameCurrent(operationId: string, newUsername: string, currentPassword: string, options?: AuthTransitionSignalOptions): Promise<IdentityMutationSuccess>;
         rename(id: number, operationId: string, newUsername: string, currentPassword: string, options?: AuthTransitionSignalOptions): Promise<IdentityMutationSuccess>;
         mutationStatus(operationId: string, finalization?: IdentityMutationFinalization, options?: AuthTransitionSignalOptions): Promise<IdentityMutationStatus>;
-        updateWorkspacePath(id: number, workspacePath: string | null): Promise<WebuiUser>;
+        updateWorkspacePath(id: number, workspacePath: string | null, expectedIdentityRevision: number): Promise<WebuiUser>;
         workspaceBrowser: {
             roots(options?: SignalOptions): Promise<HostFilesystemRootsResponse>;
             locate(path: string, options?: SignalOptions): Promise<HostFilesystemLocateResponse>;
             list(options?: HostFileBrowserListOptions): Promise<FileExplorerListResponse>;
             search(options: HostFileBrowserSearchOptions): Promise<FileExplorerSearchResponse>;
+            listings(rootPath: string): DirectoryListingTransport;
         };
         delete(id: number): Promise<void>;
     };
@@ -124,6 +128,9 @@ const buildWorkspaceBrowserSearchRequestOptions = (options: HostFileBrowserSearc
     if (options.includeTotal !== undefined) {
         query['include_total'] = options.includeTotal;
     }
+    if (options.entryType !== undefined) {
+        query['entry_type'] = options.entryType;
+    }
     return buildQueryRequestOptions(query, options.signal);
 };
 
@@ -146,12 +153,13 @@ const createWebuiUserEndpoints = (api: ApiClientContext): WebuiUserEndpoints => 
         mutationStatus: async (operationId, finalization, options = {}): Promise<IdentityMutationStatus> => {
             return decodeIdentityMutationStatus(await api.post(`/api/v1/webui/users/mutations/${api.encodePathSegment(operationId)}/status`, serializeMutationStatusRequest(finalization), buildSignalRequestOptions(options)));
         },
-        updateWorkspacePath: async (id, workspacePath): Promise<WebuiUser> => decodeWebuiUser(await api.patch(`/api/v1/webui/users/${api.encodePathSegment(id)}/workspace-path`, serializeWorkspacePathRequest(workspacePath)), 'Updated WebUI user workspace'),
+        updateWorkspacePath: async (id, workspacePath, expectedIdentityRevision): Promise<WebuiUser> => decodeWebuiUser(await api.patch(`/api/v1/webui/users/${api.encodePathSegment(id)}/workspace-path`, serializeWorkspacePathRequest(workspacePath, expectedIdentityRevision)), 'Updated WebUI user workspace'),
         workspaceBrowser: {
             roots: async (options = {}): Promise<HostFilesystemRootsResponse> => decodeHostFilesystemRootsResponse(await api.get('/api/v1/webui/users/workspace-browser/roots', buildSignalRequestOptions(options))),
             locate: async (path, options = {}): Promise<HostFilesystemLocateResponse> => decodeHostFilesystemLocateResponse(await api.post('/api/v1/webui/users/workspace-browser/locate', serializeHostFilesystemLocateRequest(path), buildSignalRequestOptions(options))),
             list: async (options): Promise<FileExplorerListResponse> => decodeFileExplorerListResponse(await api.get('/api/v1/webui/users/workspace-browser/list', buildWorkspaceBrowserListRequestOptions(options))),
-            search: async (options): Promise<FileExplorerSearchResponse> => decodeFileExplorerSearchResponse(await api.get('/api/v1/webui/users/workspace-browser/search', buildWorkspaceBrowserSearchRequestOptions(options)))
+            search: async (options): Promise<FileExplorerSearchResponse> => decodeFileExplorerSearchResponse(await api.get('/api/v1/webui/users/workspace-browser/search', buildWorkspaceBrowserSearchRequestOptions(options))),
+            listings: (rootPath) => createHostFilesystemListingEndpoints(api, rootPath)
         },
         delete: async (id): Promise<void> => decodeNoContentResponse(await api.delete(`/api/v1/webui/users/${api.encodePathSegment(id)}`), 'WebUI user delete response')
     },
@@ -193,4 +201,4 @@ const createWebuiUserEndpoints = (api: ApiClientContext): WebuiUserEndpoints => 
 });
 
 export { createWebuiUserEndpoints };
-export type { IdentityMutationFinalization, WebuiUserEndpoints };
+export type { WebuiUserEndpoints };

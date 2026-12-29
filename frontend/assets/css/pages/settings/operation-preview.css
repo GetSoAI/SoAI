@@ -3,15 +3,7 @@
 
 @layer pages {
     :where([data-section='settings'], [data-page-scope='settings']) .settings-operation-progress {
-        --settings-operation-progress-color: var(--status-orange);
-        --presence-scale-from: 1;
-        --presence-blur-from: 0;
-
-        display: flex;
         width: min(100%, 32rem);
-        flex-direction: column;
-        gap: var(--space-2);
-        padding: var(--space-3);
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-operation-progress-slot:empty {
@@ -21,62 +13,6 @@
     :where([data-section='settings'], [data-page-scope='settings']) .settings-operation-progress-slot > .settings-operation-progress {
         width: 100%;
         margin-bottom: var(--space-4);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-operation-progress__row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--space-2);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-operation-progress__label {
-        font-weight: 600;
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-operation-progress__badge {
-        color: var(--text-secondary);
-        font-size: var(--font-size-caption-plus);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-operation-progress[data-state='idle'] {
-        --settings-operation-progress-color: var(--status-grey);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-operation-progress[data-state='pending'] {
-        --settings-operation-progress-color: var(--status-blue);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-operation-progress[data-state='running'] {
-        --settings-operation-progress-color: var(--status-orange);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-operation-progress[data-state='success'] {
-        --settings-operation-progress-color: var(--status-green);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-operation-progress[data-state='error'] {
-        --settings-operation-progress-color: var(--status-red);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-operation-progress__bar {
-        width: 100%;
-        height: 0.5rem;
-        accent-color: var(--settings-operation-progress-color);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-operation-progress__meta {
-        display: flex;
-        justify-content: space-between;
-        gap: var(--space-3);
-        color: var(--text-secondary);
-        font-size: var(--font-size-caption-plus);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-operation-progress__detail {
-        color: var(--text-secondary);
-        font-size: var(--font-size-caption-plus);
-        line-height: 1.4;
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-operation-preview {

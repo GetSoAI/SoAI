@@ -8,10 +8,12 @@ from typing import TYPE_CHECKING
 
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exceptions import SoAIError, StateError
+from core.errors.payload import ErrorPublicPayload
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.tasks.enums import TaskStatus
 from core.tasks.finalization import finalize
 from core.tasks.protocols import TaskRegistryLifecycleView
+from core.tasks.type_catalog import TASK_TYPE_MODEL_DISCOVERY
 from core.timing.durations import seconds_to_ms
 
 if TYPE_CHECKING:
@@ -21,6 +23,7 @@ __all__ = (
     "StaleTaskReconciliationFailure",
     "StaleTaskReconciliationResult",
     "reconcile_stale_active_tasks_on_startup",
+    "server_restarted_failure",
 )
 
 OPERATION = "task_registry.reconcile_stale_active_tasks_on_startup"
@@ -38,6 +41,14 @@ class StaleTaskReconciliationResult:
     failures: tuple[StaleTaskReconciliationFailure, ...]
 
 
+def server_restarted_failure() -> ErrorPublicPayload:
+    return ErrorPublicPayload(
+        code="server_restarted",
+        message="SoAI stopped or restarted before this was finished. Retry the operation.",
+        http_status=503,
+    )
+
+
 async def reconcile_stale_active_tasks_on_startup(
     registry: TaskRegistryLifecycleView,
     *,
@@ -46,7 +57,6 @@ async def reconcile_stale_active_tasks_on_startup(
     exclude_owner_types: tuple[str, ...] = (),
     exclude_task_types: tuple[str, ...] = (),
     exclude_task_ids: tuple[str, ...] = (),
-    failure_message: str = "Server restarted",
     limit: int = 20000,
 ) -> StaleTaskReconciliationResult:
     cutoff_epoch_ms = started_at_epoch_ms - seconds_to_ms(max(0, grace_seconds))
@@ -56,6 +66,7 @@ async def reconcile_stale_active_tasks_on_startup(
             failures=(),
         )
     batch_limit = max(1, limit)
+    restart_failure = server_restarted_failure()
     finalized_total = 0
     failures: list[StaleTaskReconciliationFailure] = []
     cursor: tuple[int, str] | None = None
@@ -65,6 +76,7 @@ async def reconcile_stale_active_tasks_on_startup(
             exclude_owner_types=exclude_owner_types,
             exclude_task_types=exclude_task_types,
             limit=batch_limit,
+            discovery_restart_epoch_ms=started_at_epoch_ms,
             after_updated_at_ms=cursor[0] if cursor is not None else None,
             after_task_id=cursor[1] if cursor is not None else None,
         )
@@ -84,14 +96,27 @@ async def reconcile_stale_active_tasks_on_startup(
             if task_id_value in exclude_task_ids:
                 continue
             try:
-                updated = await finalize(
-                    registry,
-                    task_id_value,
-                    TaskStatus.FAILED,
-                    error_code=503,
-                    error_message=failure_message,
-                    status_message=failure_message,
-                )
+                if (
+                    row.get("task_type") == TASK_TYPE_MODEL_DISCOVERY
+                    and row.get("cancellation_requested_at_ms") is not None
+                ):
+                    updated = await finalize(
+                        registry,
+                        task_id_value,
+                        TaskStatus.CANCELLED,
+                        result={"outcome": "cancelled"},
+                    )
+                else:
+                    updated = await finalize(
+                        registry,
+                        task_id_value,
+                        TaskStatus.FAILED,
+                        error_code=restart_failure.http_status,
+                        error_type="server_restarted",
+                        error_message=restart_failure.message,
+                        public_error=restart_failure,
+                        status_message=restart_failure.message,
+                    )
                 if updated is not None:
                     finalized_total += 1
             except HANDLED_RUNTIME_EXCEPTIONS as exception:

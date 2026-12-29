@@ -39,6 +39,8 @@ def build_inference_task_request_context(
     user_id: int,
 ) -> RequestContext:
     return RequestContext(
+        vision_image_policies=list(inbound.vision_image_policies),
+        vision_encoded_allowances=list(inbound.vision_encoded_allowances),
         trace_id=inbound.trace_id,
         client_ip=inbound.client_ip,
         user_id=int(user_id),

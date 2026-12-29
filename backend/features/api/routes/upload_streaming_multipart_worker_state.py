@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import queue
+from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import dataclass, field
 
@@ -43,6 +45,8 @@ class StreamingMultipartWorkerState:
     ]
     chunk_queue: queue.Queue[bytes | None]
     outcome: Future[None]
+    progress_ready: asyncio.Event = field(default_factory=asyncio.Event)
+    notify_progress: Callable[[], None] | None = None
 
     def has_failed(self) -> bool:
         if not self.outcome.done():

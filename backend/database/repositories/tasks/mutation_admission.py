@@ -33,6 +33,7 @@ from database.repositories.tasks.clone_mutation_admission import (
     reserve_clone_target_for_admission,
     validate_clone_admission_request,
 )
+from database.repositories.tasks.mutation_admission_clock import advance_mutation_admission_clock
 from database.repositories.tasks.mutation_conflict_claims import (
     find_mutation_conflict_owner,
     insert_mutation_conflict_claims,
@@ -155,15 +156,7 @@ def sync_admit_mutation(
         or server_time_ms < 0
     ):
         raise ValidationError("Mutation admission requires a valid server time.")
-    connection.execute(
-        """INSERT INTO mutation_admission_clock (singleton, server_time_watermark_ms)
-        VALUES (1, ?) ON CONFLICT(singleton) DO UPDATE SET
-        server_time_watermark_ms = MAX(server_time_watermark_ms, excluded.server_time_watermark_ms)""",
-        (server_time_ms,),
-    )
-    server_time_watermark_ms = connection.execute(
-        "SELECT server_time_watermark_ms FROM mutation_admission_clock WHERE singleton = 1"
-    ).fetchone()[0]
+    server_time_watermark_ms = advance_mutation_admission_clock(connection, server_time_ms)
     sync_cleanup_expired_mutation_admissions(connection, server_time_watermark_ms)
     existing = connection.execute(
         "SELECT * FROM mutation_admissions WHERE request_id = ?",

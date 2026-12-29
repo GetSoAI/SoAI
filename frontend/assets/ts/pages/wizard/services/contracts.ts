@@ -19,8 +19,10 @@ interface WizardViewPort {
     state: WizardState;
     requireUi(): WizardUi;
     requireAccountUi(): WizardAccountUi;
+    optionalProductKeyInput(ui?: WizardUi): HTMLInputElement | null;
     isDomUsable(): boolean;
     createViewContext(): WizardViewContext;
+    exitStep(ui: WizardUi, signal: AbortSignal): Promise<void>;
     updateProgress(ui: WizardUi): void;
     syncWelcomeLanguageFlag(content: HTMLElement): void;
     syncNavigation(ui: WizardUi, stepId: WizardStepId): void;

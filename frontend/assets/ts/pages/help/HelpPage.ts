@@ -16,7 +16,6 @@ import type { HelpUiRefs } from '@pages/help/types.ts';
 import { renderHelpPageView } from '@pages/help/view.ts';
 
 export const PAGE_ID = 'help';
-export const PAGE_MODULE_ID = 'pages.HelpPage';
 
 class HelpPage extends StaticBasePage {
     #ui: HelpUiRefs | null = null;
@@ -92,7 +91,7 @@ class HelpPage extends StaticBasePage {
         if (!ui) {
             throw new Error('Help page UI missing');
         }
-        applyLogoBranding(this.pageDom, ui.logo);
+        applyLogoBranding(this.pageDom, ui.logo, this.pageResources.tracker);
     }
 
     #scrollToRequestedSection(): void {

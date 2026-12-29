@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 
+from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
 from core.concurrency.task_groups import ManagedTaskGroup
 from core.errors.error_types import ErrorType
 from core.errors.exception_logging import log_exception
@@ -28,9 +30,11 @@ from core.events.types_plugins import PurgeModelsForPluginCommand
 from core.logging.trace import get_logger
 from core.runtime.soai_identifiers import create_system_id
 from core.tasks.api_events import send_task_complete_event
-from core.tasks.asyncio_task_spawner import spawn_tracked_task
+from core.tasks.asyncio_task_spawner import create_tracked_and_track_task
+from core.tasks.asyncio_task_tracking import cancel_and_await_tracked_task
 from core.tasks.cancellation_id import ensure_command_cancellation_id
 from core.tasks.failure_events import send_error_event_and_finalize
+from models.discovery.run import ModelDiscoveryRun
 from models.manager.coordinator.dependencies import ModelManagerDependencies
 
 __all__ = ("ModelManagerEventHandlers",)
@@ -73,7 +77,18 @@ class ModelManagerEventHandlers:
         logger = get_logger(LOGGER_NAME)
         if not isinstance(command, TriggerModelDiscoveryCommand):
             return
-        if self._shutdown_event.is_set():
+        identity = (
+            self._deps.task_registry.resolve_task_identity_for_reply_queue(command.reply_channel)
+            if command.reply_channel is not None
+            else None
+        )
+        task_id = identity[0] if identity is not None else None
+        owner_handoff = command.owner_handoff
+        if owner_handoff is not None and (
+            task_id is None or owner_handoff.done() or self._shutdown_event.is_set()
+        ):
+            return
+        if self._shutdown_event.is_set() and task_id is None:
             return
         logger.info(
             "Received command to discover models for: %s",
@@ -94,24 +109,73 @@ class ModelManagerEventHandlers:
             await self._deps.model_discovery_service.model_discover_all(
                 plugins_to_scan=command.plugins_to_scan,
                 wait_for_completion=True,
+                task_id=task_id,
             )
             return
-        task = spawn_tracked_task(
-            self._deps.model_discovery_service.model_discover_all(
+
+        handoff = asyncio.Event()
+        started = False
+
+        async def discover_in_background() -> None:
+            nonlocal started
+            if owner_handoff is not None:
+                if owner_handoff.done() or self._shutdown_event.is_set():
+                    return
+                owner_handoff.set_result(None)
+            started = True
+            handoff.set()
+            await self._deps.model_discovery_service.model_discover_all(
                 plugins_to_scan=command.plugins_to_scan,
-            ),
-            name="model-coordinator-discovery",
-            cancellation_id=ensure_command_cancellation_id(
+                task_id=task_id,
+            )
+
+        def settle_handoff(_task: asyncio.Task[None]) -> None:
+            handoff.set()
+
+        def track_background(task: asyncio.Task[None]) -> None:
+            _ = self._background_tasks.track(task)
+
+        task: asyncio.Task[None] | None = None
+        dispatched = False
+        try:
+            cancellation_id = ensure_command_cancellation_id(
                 command,
                 default_factory=_default_cancellation_id,
-            ),
-            owner="model_discovery",
-            cancellation_binder=self._deps.cancellation_binder,
-            finalizer_tracker=self._deps.finalizer_tracker,
-            logger=logger,
-            metadata={"plugins": list(command.plugins_to_scan or [])},
-        )
-        _ = self._background_tasks.track(task)
+            )
+            task = await create_tracked_and_track_task(
+                discover_in_background(),
+                name="model-coordinator-discovery",
+                cancellation_id=cancellation_id,
+                owner="model_discovery",
+                cancellation_binder=self._deps.cancellation_binder,
+                track_task=track_background,
+                done_callback=settle_handoff,
+                metadata={"plugins": list(command.plugins_to_scan or [])},
+            )
+            await handoff.wait()
+            dispatched = True
+        finally:
+            if not started and task_id is not None and owner_handoff is None:
+                failure = None if dispatched else sys.exception()
+                run = ModelDiscoveryRun(
+                    self._deps.task_registry,
+                    task_id,
+                    finalizer_tracker=self._deps.finalizer_tracker,
+                )
+
+                async def settle_unstarted() -> None:
+                    if not started:
+                        if task is not None:
+                            await cancel_and_await_tracked_task(task, logger=logger)
+                        await run.finish(
+                            cancelled=failure is None
+                            or isinstance(failure, asyncio.CancelledError),
+                            error=failure,
+                        )
+
+                await uncancel_then_cleanup(
+                    settle_unstarted(), retain_resources_until_complete=True
+                )
 
     async def handle_parameter_command(self, command: Event) -> None:
         if not isinstance(command, UpdateModelParametersCommand | DeleteModelParametersCommand):

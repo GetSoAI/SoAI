@@ -5,8 +5,8 @@ import { COLLECTION_BADGE_CLASS_MAP, COLLECTION_STATUS_CLASS_MAP, DEFAULT_STATUS
 import { i18n } from '@core/i18n/index.ts';
 import { deriveAllowedColors, deriveDefinitions, deriveStatusSet, normalizeStatusKey } from '@core/state/statusNormalization.ts';
 import type { StatusInput, StatusKey } from '@core/state/statusTypes.ts';
-import type { BackendPayload, StreamManager } from '@core/state/statusmanager/contracts.ts';
-import { hasFunctionProperty, isObject } from '@core/typeGuards.ts';
+import type { BackendPayload } from '@core/state/statusmanager/contracts.ts';
+import { isObject } from '@core/typeGuards.ts';
 import type { StatusManagerState } from '@core/state/statusmanager/internalContracts.ts';
 import { createInitialState, resetState } from '@core/state/statusmanager/state.ts';
 import { readStatusFromPayload } from '@core/state/statusmanager/mappers.ts';
@@ -143,14 +143,6 @@ const isTransitioning = (state: StatusManagerState, status: StatusInput): boolea
     return state.transitionStatuses.has(normalizeStatus(state, status));
 };
 
-const canUseStreamManager = <T>(value: T): value is T & StreamManager => {
-    return isObject(value) && hasFunctionProperty(value, 'getResource') && hasFunctionProperty(value, 'subscribeResourceState');
-};
-
-const listStatuses = (state: StatusManagerState): StatusKey[] => {
-    return Object.keys(state.definitions);
-};
-
 const listColors = (state: StatusManagerState): string[] => {
     return state.allowedColors.slice();
 };
@@ -180,4 +172,4 @@ const buildStatusSnapshot = (state: StatusManagerState, value: StatusInput): Sta
     return normalizeStatus(state, safeValue);
 };
 
-export { applyBackendPayload, canUseStreamManager, buildStatusSnapshot, initializeState, isActive, isError, isTransitioning, listColors, listStatuses, normalizeStatus, resolveCollectionBadgeClass, resolveCollectionStatusClass, resolveStatusColor, resolveStatusDefinition, resolveStatusDefinitionText, resolveStatusDescription, resetStatusState, getRawDefinition };
+export { applyBackendPayload, buildStatusSnapshot, initializeState, isActive, isError, isTransitioning, listColors, normalizeStatus, resolveCollectionBadgeClass, resolveCollectionStatusClass, resolveStatusColor, resolveStatusDefinition, resolveStatusDefinitionText, resolveStatusDescription, resetStatusState, getRawDefinition };

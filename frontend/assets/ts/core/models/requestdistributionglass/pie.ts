@@ -3,11 +3,12 @@
 
 import type { RequestDistributionSlice } from '@core/models/requestDistribution.ts';
 import { resolveRequestDistributionColor, toSurfaceColor } from '@core/models/requestDistributionColors.ts';
-import { bodyTint, clipPathDef, clipUrl, composeBackground, darkenFace, depthTint, glassFaceMarkup, groundShadowMarkup, lightenFace, nextGlassClipId, radialSpecular, rimPath, roundTo } from '@core/models/requestdistributionglass/glassMaterial.ts';
+import { capFill, clipPathDef, clipUrl, cylinderWall, glassFaceMarkup, groundShadowMarkup, nextGlassClipId, rimPath } from '@core/models/requestdistributionglass/glassMaterial.ts';
 import type { RequestDistributionGlassInput, RequestDistributionGlassParts } from '@core/models/requestdistributionglass/glassParts.ts';
 import { clampNumber } from '@core/primitives/clampNumber.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import { EMPTY_UI_HTML, joinUiHtml, uiHtml } from '@core/security/uiHtml.ts';
+import { formatVectorNumber } from '@core/ui/icons/requestDistributionVectorMarkup.ts';
 
 interface PieGeometry {
     centerX: number;
@@ -17,22 +18,18 @@ interface PieGeometry {
     depth: number;
 }
 
-const PIE_TILT_RATIO = 0.55;
-const PIE_DEPTH_RATIO = 0.14;
-const PIE_RADIUS_DIVISOR = 2.6;
-const PIE_MAX_RADIUS_Y = 72;
-const PIE_MAX_DEPTH = 32;
+const PIE_DEPTH_RATIO = 0.034;
+const PIE_MAX_DEPTH = 8;
 const TWO_PI = Math.PI * 2;
 
 const computePieGeometry = (width: number, height: number): PieGeometry => {
-    const baseRadius = Math.max(1, Math.min(width, height) / PIE_RADIUS_DIVISOR);
-    const radiusY = Math.min(baseRadius * PIE_TILT_RATIO, PIE_MAX_RADIUS_Y);
-    const depth = clampNumber(width * PIE_DEPTH_RATIO, 4, PIE_MAX_DEPTH);
-    const verticalSpan = radiusY * 2 + depth;
-    return { centerX: width / 2, centerY: (height - verticalSpan) / 2 + radiusY, radiusX: baseRadius, radiusY, depth };
+    const size = Math.min(width, height);
+    const depth = clampNumber(size * PIE_DEPTH_RATIO, 4, PIE_MAX_DEPTH);
+    const radiusY = Math.max(1, (size - depth) / 2);
+    return { centerX: width / 2, centerY: (height - size) / 2 + radiusY, radiusX: Math.max(1, size / 2), radiusY, depth };
 };
 
-const edgePoint = (geometry: PieGeometry, angle: number, offsetY: number): string => `${roundTo(geometry.centerX + geometry.radiusX * Math.cos(angle))} ${roundTo(geometry.centerY + geometry.radiusY * Math.sin(angle) + offsetY)}`;
+const edgePoint = (geometry: PieGeometry, angle: number, offsetY: number): string => `${formatVectorNumber(geometry.centerX + geometry.radiusX * Math.cos(angle))} ${formatVectorNumber(geometry.centerY + geometry.radiusY * Math.sin(angle) + offsetY)}`;
 
 const normalizeAngle = (angle: number): number => {
     const wrapped = angle % TWO_PI;
@@ -57,14 +54,14 @@ const computeFrontSegment = (slice: RequestDistributionSlice): { startAngle: num
     return { startAngle: visibleStart, endAngle: visibleEnd };
 };
 
-const radii = (geometry: PieGeometry): string => `${roundTo(geometry.radiusX)} ${roundTo(geometry.radiusY)}`;
+const radii = (geometry: PieGeometry): string => `${formatVectorNumber(geometry.radiusX)} ${formatVectorNumber(geometry.radiusY)}`;
 
 const buildTopClip = (geometry: PieGeometry, slice: RequestDistributionSlice): TrustedHtml => {
     if (slice.endAngle - slice.startAngle >= TWO_PI - 1e-6) {
-        return uiHtml`<ellipse cx="${roundTo(geometry.centerX)}" cy="${roundTo(geometry.centerY)}" rx="${roundTo(geometry.radiusX)}" ry="${roundTo(geometry.radiusY)}" />`;
+        return uiHtml`<ellipse cx="${formatVectorNumber(geometry.centerX)}" cy="${formatVectorNumber(geometry.centerY)}" rx="${formatVectorNumber(geometry.radiusX)}" ry="${formatVectorNumber(geometry.radiusY)}" />`;
     }
     const large = slice.endAngle - slice.startAngle > Math.PI ? 1 : 0;
-    return uiHtml`<path d="M ${roundTo(geometry.centerX)} ${roundTo(geometry.centerY)} L ${edgePoint(geometry, slice.startAngle, 0)} A ${radii(geometry)} 0 ${large.toString()} 1 ${edgePoint(geometry, slice.endAngle, 0)} Z" />`;
+    return uiHtml`<path d="M ${formatVectorNumber(geometry.centerX)} ${formatVectorNumber(geometry.centerY)} L ${edgePoint(geometry, slice.startAngle, 0)} A ${radii(geometry)} 0 ${large.toString()} 1 ${edgePoint(geometry, slice.endAngle, 0)} Z" />`;
 };
 
 const buildSideClip = (geometry: PieGeometry, segment: { startAngle: number; endAngle: number }): TrustedHtml => {
@@ -75,12 +72,7 @@ const buildSideClip = (geometry: PieGeometry, segment: { startAngle: number; end
 const buildTopFace = (geometry: PieGeometry, slice: RequestDistributionSlice, base: string): { def: TrustedHtml; body: TrustedHtml } => {
     const id = nextGlassClipId('pietop');
     const def = clipPathDef(id, buildTopClip(geometry, slice));
-    const highlightX = geometry.centerX - geometry.radiusX * 0.25;
-    const highlightY = geometry.centerY - geometry.radiusY * 0.5;
-    const reach = Math.max(geometry.radiusX, geometry.radiusY) * 1.15;
-    const fill = `radial-gradient(circle ${roundTo(reach)}px at ${roundTo(highlightX)}px ${roundTo(highlightY)}px, ${bodyTint(lightenFace(base, 0.16), 58)} 0%, ${bodyTint(base, 52)} 58%, ${depthTint(darkenFace(base, 0.9), 64)} 100%)`;
-    const specular = radialSpecular(highlightX, highlightY, reach * 0.62, 30);
-    const body = glassFaceMarkup({ background: composeBackground([specular, fill]), clipPath: clipUrl(id), className: null });
+    const body = glassFaceMarkup({ background: capFill(geometry.centerX, geometry.centerY, geometry.radiusX, geometry.radiusY, base), clipPath: clipUrl(id), className: null });
     return { def, body };
 };
 
@@ -91,7 +83,7 @@ const buildSideWall = (geometry: PieGeometry, slice: RequestDistributionSlice, b
     }
     const id = nextGlassClipId('pieside');
     const def = clipPathDef(id, buildSideClip(geometry, segment));
-    const background = `linear-gradient(180deg, ${depthTint(darkenFace(base, 0.86), 86)} 0%, ${bodyTint(lightenFace(base, 0.22), 52)} 45%, ${depthTint(darkenFace(base, 0.8), 86)} 100%)`;
+    const background = cylinderWall(geometry.centerX - geometry.radiusX, geometry.centerX + geometry.radiusX, geometry.centerY, geometry.centerY + geometry.radiusY + geometry.depth, base);
     const body = glassFaceMarkup({ background, clipPath: clipUrl(id), className: 'distribution-chart-3d__face--depth' });
     return { def, body };
 };
@@ -124,7 +116,7 @@ const buildPieGlassParts = (input: RequestDistributionGlassInput): RequestDistri
         defs.push(top.def);
         bodies.push(top.body);
         if (input.dataset.slices.length > 1) {
-            rims.push(rimPath(`M ${roundTo(geometry.centerX)} ${roundTo(geometry.centerY)} L ${edgePoint(geometry, slice.startAngle, 0)}`, 'distribution-chart-3d__rim distribution-chart-3d__rim--hairline'));
+            rims.push(rimPath(`M ${formatVectorNumber(geometry.centerX)} ${formatVectorNumber(geometry.centerY)} L ${edgePoint(geometry, slice.startAngle, 0)}`, 'distribution-chart-3d__rim distribution-chart-3d__rim--hairline'));
         }
     }
     rims.push(rimPath(`M ${edgePoint(geometry, 0, geometry.depth)} A ${radii(geometry)} 0 0 1 ${edgePoint(geometry, Math.PI, geometry.depth)}`, 'distribution-chart-3d__rim distribution-chart-3d__rim--separator'));

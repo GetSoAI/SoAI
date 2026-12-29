@@ -1,7 +1,7 @@
 /* SoAI - SoAI Bench run modal mapping [frontend/assets/ts/features/hardware/modals/soaibenchrun/mappers.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { toTrimmedString } from '@core/normalize.ts';
+import { toTrimmedString, toTrimmedStringOrNull } from '@core/normalize.ts';
 import { decodeGpuSoAIBenchRun, serializeGpuSoAIBenchRun, type GpuSoAIBenchRun } from '@core/api/contracts/hardwareContracts.ts';
 import type { DecodedSoAIBenchRun } from '@core/realtime/streammanager/resources/soaibenchRunsResource.ts';
 import { isArray } from '@core/typeGuards.ts';
@@ -13,18 +13,6 @@ const nullableInteger = (value: number | null | undefined): number | null => {
     return value === null || value === undefined ? null : Math.max(0, Math.trunc(value));
 };
 
-const nullableText = (value: string | null | undefined): string | null => {
-    const text = toTrimmedString(value);
-    return text || null;
-};
-
-const firstNumber = (...values: (number | null | undefined)[]): number | null => {
-    for (const value of values) {
-        if (value !== null && value !== undefined) return value;
-    }
-    return null;
-};
-
 const measuredPassCountFromEvidence = (passes: GpuSoAIBenchRun['passes']): number | null => {
     const measured = passes?.['measured'];
     return isArray(measured) ? measured.length : null;
@@ -34,35 +22,35 @@ const metricsFromRun = (run: GpuSoAIBenchRun): SoAIBenchRunMetrics => {
     const score = run.score ?? {};
     const summary = run.summary ?? {};
     return {
-        overallScore: firstNumber(score.overallScore, summary.overallScore),
-        computeScore: firstNumber(score.computeScore, summary.computeScore),
-        computeGops: firstNumber(score.computeGops, summary.computeGops),
-        aluGops: firstNumber(score.aluGops, summary.aluGops),
-        matrixGops: firstNumber(score.matrixGops, summary.matrixGops),
-        memoryScore: firstNumber(score.memoryScore, summary.memoryScore),
-        memoryGbs: firstNumber(score.memoryGbs, summary.memoryGbs),
-        latencyScore: firstNumber(score.latencyScore, summary.latencyScore),
-        latencyUs: firstNumber(score.latencyUs, summary.latencyUs),
-        latencyDispatchesPerSecond: firstNumber(score.latencyDispatchesPerSecond, summary.latencyDispatchesPerSecond),
-        coreUtilizationPercent: firstNumber(score.coreUtilizationPercent, summary.coreUtilizationPercent, summary.utilization),
-        maxTemperatureCelsius: firstNumber(score.maxTemperatureCelsius, summary.maxTemperatureCelsius, summary.temperatureCelsius),
-        avgPowerWatts: firstNumber(score.avgPowerWatts, summary.avgPowerWatts, summary.powerDrawWatts),
-        maxPowerWatts: firstNumber(score.maxPowerWatts, summary.maxPowerWatts),
-        durationMs: firstNumber(score.durationMs, summary.durationMs),
+        overallScore: score.overallScore ?? summary.overallScore ?? null,
+        computeScore: score.computeScore ?? summary.computeScore ?? null,
+        computeGops: score.computeGops ?? summary.computeGops ?? null,
+        aluGops: score.aluGops ?? summary.aluGops ?? null,
+        matrixGops: score.matrixGops ?? summary.matrixGops ?? null,
+        memoryScore: score.memoryScore ?? summary.memoryScore ?? null,
+        memoryGbs: score.memoryGbs ?? summary.memoryGbs ?? null,
+        latencyScore: score.latencyScore ?? summary.latencyScore ?? null,
+        latencyUs: score.latencyUs ?? summary.latencyUs ?? null,
+        latencyDispatchesPerSecond: score.latencyDispatchesPerSecond ?? summary.latencyDispatchesPerSecond ?? null,
+        coreUtilizationPercent: score.coreUtilizationPercent ?? summary.coreUtilizationPercent ?? summary.utilization ?? null,
+        maxTemperatureCelsius: score.maxTemperatureCelsius ?? summary.maxTemperatureCelsius ?? summary.temperatureCelsius ?? null,
+        avgPowerWatts: score.avgPowerWatts ?? summary.avgPowerWatts ?? summary.powerDrawWatts ?? null,
+        maxPowerWatts: score.maxPowerWatts ?? summary.maxPowerWatts ?? null,
+        durationMs: score.durationMs ?? summary.durationMs ?? null,
         sampleCount: nullableInteger(score.sampleCount) ?? nullableInteger(summary.sampleCount),
-        scoreVariancePercent: firstNumber(score.scoreVariancePercent, summary.scoreVariancePercent, run.scoreVariancePercent),
+        scoreVariancePercent: score.scoreVariancePercent ?? summary.scoreVariancePercent ?? run.scoreVariancePercent ?? null,
         phaseVariationPercent: summary.phaseVariationPercent ?? null,
         phaseDriftPercent: summary.phaseDriftPercent ?? null,
         warmupPassesCompleted: nullableInteger(summary.warmupPassesCompleted),
-        warmupActiveSeconds: firstNumber(summary.warmupActiveSeconds),
+        warmupActiveSeconds: summary.warmupActiveSeconds ?? null,
         measuredPassesCompleted: nullableInteger(summary.measuredPassesCompleted) ?? measuredPassCountFromEvidence(run.passes),
-        currentPassType: nullableText(summary.currentPassType),
+        currentPassType: toTrimmedStringOrNull(summary.currentPassType),
         currentPassIndex: nullableInteger(summary.currentPassIndex),
         currentPassTotal: nullableInteger(summary.currentPassTotal),
-        currentPhase: nullableText(summary.currentPhase),
+        currentPhase: toTrimmedStringOrNull(summary.currentPhase),
         currentPhaseIndex: nullableInteger(summary.currentPhaseIndex),
         currentPhaseTotal: nullableInteger(summary.currentPhaseTotal),
-        progressPercent: firstNumber(summary.progressPercent)
+        progressPercent: summary.progressPercent ?? null
     };
 };
 
@@ -98,7 +86,7 @@ function presentRunRecord(value: GpuSoAIBenchRun, raw: JsonObject): SoAIBenchRun
         runId,
         deviceId,
         gpuIndex: gpuIndex === undefined ? null : String(gpuIndex),
-        gpuName: nullableText(value.gpuIdentity?.gpuName),
+        gpuName: toTrimmedStringOrNull(value.gpuIdentity?.gpuName),
         profile: resolveRunProfile(value),
         benchmarkMode: resolveRunBenchmarkMode(value),
         status,
@@ -107,15 +95,15 @@ function presentRunRecord(value: GpuSoAIBenchRun, raw: JsonObject): SoAIBenchRun
         active: isActiveSoAIBenchRun(value),
         updateSeq: nullableInteger(value.updateSeq) ?? 0,
         leaderboardEligible: value.leaderboardEligible === true,
-        leaderboardRejectionReason: nullableText(value.leaderboardRejectionReason),
+        leaderboardRejectionReason: toTrimmedStringOrNull(value.leaderboardRejectionReason),
         legacy: value.legacyScore === true,
         publicationEligible: value.publicationEligible === true,
-        matchBasis: nullableText(value.matchBasis),
-        reasonMessage: nullableText(summary.message),
-        deadline: { failedPhase: nullableText(summary.failedPhase), deadlineSeconds: summary.deadlineSeconds ?? null },
-        guidanceMessage: nullableText(summary.guidance),
-        failureReason: nullableText(value.failureReason),
-        unsupportedReason: nullableText(value.unsupportedReason),
+        matchBasis: toTrimmedStringOrNull(value.matchBasis),
+        reasonMessage: toTrimmedStringOrNull(summary.message),
+        deadline: { failedPhase: toTrimmedStringOrNull(summary.failedPhase), deadlineSeconds: summary.deadlineSeconds ?? null },
+        guidanceMessage: toTrimmedStringOrNull(summary.guidance),
+        failureReason: toTrimmedStringOrNull(value.failureReason),
+        unsupportedReason: toTrimmedStringOrNull(value.unsupportedReason),
         metrics: metricsFromRun(value),
         raw
     };

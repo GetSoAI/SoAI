@@ -10,7 +10,7 @@ import { uniqueStringsPreserveOrder } from '@core/normalize.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { withAbortableTimeout } from '@core/primitives/withAbortableTimeout.ts';
 import { loadContentPreviewImage } from '@core/ui/modals/contentpreview/imageViewerScene.ts';
-import { createFileExplorerContentPreviewMedia, revokeFileExplorerContentPreviewMediaUrl, type FileExplorerContentPreviewMedia, type FileExplorerContentPreviewMediaHost } from '@pages/fileexplorer/controllers/FileExplorerContentPreviewMediaController.ts';
+import { createFileExplorerContentPreviewMedia, revokeFileExplorerContentPreviewMediaUrl, type FileExplorerContentPreviewMedia, type FileExplorerContentPreviewMediaHost } from '@pages/fileexplorer/controllers/fileExplorerContentPreviewMediaController.ts';
 
 type PreparedImageResult = Readonly<{ type: 'ready'; media: FileExplorerContentPreviewMedia; metadata: FileBrowserMetadata }> | Readonly<{ type: 'unavailable'; error: Error }> | Readonly<{ type: 'cancelled' }>;
 type PreparedImage = Readonly<{ controller: AbortController; promise: Promise<PreparedImageResult> }>;
@@ -47,7 +47,7 @@ class FileExplorerContentPreviewImageCacheController {
                     throwIfAborted(loadSignal);
                     const entry = this.#entries.get(metadata.path);
                     if (!entry) {
-                        return await createFileExplorerContentPreviewMedia(this.#host, metadata.path, loadSignal);
+                        return await createFileExplorerContentPreviewMedia(this.#host, metadata, loadSignal);
                     }
                     this.#entries.delete(metadata.path);
                     let transferred = false;
@@ -59,7 +59,7 @@ class FileExplorerContentPreviewImageCacheController {
                             transferred = true;
                             return result.media;
                         }
-                        return await createFileExplorerContentPreviewMedia(this.#host, metadata.path, loadSignal);
+                        return await createFileExplorerContentPreviewMedia(this.#host, metadata, loadSignal);
                     } finally {
                         if (!transferred) {
                             this.#release(entry);
@@ -87,7 +87,7 @@ class FileExplorerContentPreviewImageCacheController {
                         if (metadata.isDirectory || !isFileBrowserImagePreviewMimeType(metadata.mimeType)) {
                             return { type: 'unavailable', error: new Error('Adjacent image is no longer an image file') };
                         }
-                        const media = await createFileExplorerContentPreviewMedia(this.#host, path, loadSignal);
+                        const media = await createFileExplorerContentPreviewMedia(this.#host, metadata, loadSignal);
                         let prepared = false;
                         try {
                             await loadContentPreviewImage(media.sourceUrl, metadata.name, dom.getDocument(), loadSignal);

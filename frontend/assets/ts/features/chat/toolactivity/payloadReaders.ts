@@ -4,7 +4,8 @@
 import { isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import { hasOwn, isString } from '@core/typeGuards.ts';
 import { optionalTrimmedString } from '@core/types/payloadValueReaders.ts';
-import { compactQueryWhitespace, parseToolActivityQueryPayload } from '@features/chat/toolactivity/payloadTextParsing.ts';
+import { parseToolActivityQueryPayload } from '@features/chat/toolactivity/payloadTextParsing.ts';
+import { collapseWhitespace } from '@core/primitives/text.ts';
 
 const tryResolveCompactStringField = (record: JsonObject, field: string): string | null => {
     if (!hasOwn(record, field)) {
@@ -14,7 +15,7 @@ const tryResolveCompactStringField = (record: JsonObject, field: string): string
     if (!isString(raw)) {
         return null;
     }
-    const compacted = compactQueryWhitespace(raw);
+    const compacted = collapseWhitespace(raw);
     return compacted ? compacted : null;
 };
 

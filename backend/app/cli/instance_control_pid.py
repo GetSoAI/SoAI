@@ -8,8 +8,9 @@ import logging
 import psutil
 
 from core.bootstrap.runtime_record_path import resolve_runtime_record_path
-from core.errors.exceptions import SoAIError
+from core.errors.exceptions import SoAIError, StateError
 from core.runtime.instance_record import read_verified_runtime_instance_record
+from core.runtime.process_identity_signals import read_process_create_time_ns
 
 __all__ = (
     "read_running_pid",
@@ -37,6 +38,7 @@ def read_running_process(
     logger: logging.Logger,
     *,
     expected_edition: str,
+    require_verifiable_identity: bool = False,
 ) -> psutil.Process | None:
     pid_file_path = resolve_pid_file_path(base_dir, logger)
     try:
@@ -48,13 +50,17 @@ def read_running_process(
         if record is None:
             return None
         process = psutil.Process(record.pid)
-        if int(round(process.create_time() * 1_000_000_000)) != record.process_create_time_ns:
+        if read_process_create_time_ns(process) != record.process_create_time_ns:
+            if require_verifiable_identity:
+                raise StateError("The runtime process changed during identity verification.")
             return None
         if not process.is_running():
             return None
     except psutil.NoSuchProcess:
         return None
     except (OSError, SoAIError, psutil.Error) as exception:
+        if require_verifiable_identity:
+            raise
         logger.error(
             "Runtime instance identity is unavailable for %s control: %s.",
             expected_edition,

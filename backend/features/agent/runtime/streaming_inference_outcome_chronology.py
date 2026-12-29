@@ -19,24 +19,31 @@ __all__ = ("align_outcome_to_final_visible_text",)
 def align_outcome_to_final_visible_text(
     outcome: AgentStreamingInferenceOutcome,
     final_text: str,
+    *,
+    include_thinking: bool = True,
 ) -> AgentStreamingInferenceOutcome:
     visible_text_chars = len(final_text)
-    if not outcome.tool_calls and outcome.visible_text_chars == visible_text_chars:
+    thinking_text_chars = outcome.thinking_text_chars if include_thinking else 0
+    changed = (
+        outcome.visible_text_chars != visible_text_chars
+        or outcome.thinking_text_chars != thinking_text_chars
+    )
+    if not outcome.tool_calls and not changed:
         return outcome
     content_upper_bound = outcome.content_index_base + visible_text_chars
+    bounds: tuple[tuple[str, int], ...] = (("content_index_before", content_upper_bound),)
+    if not include_thinking:
+        bounds = (*bounds, ("thinking_index_before", outcome.thinking_index_base))
     aligned_tool_calls: list[JSONDict] = []
-    changed = outcome.visible_text_chars != visible_text_chars
     for tool_call in outcome.tool_calls:
         aligned_tool_call = dict(tool_call)
-        content_index_before = aligned_tool_call.get("content_index_before")
-        if is_strict_int(content_index_before):
-            bounded_content_index_before = bound_required_chronology_anchor(
-                content_index_before,
-                "content_index_before",
-                upper_bound=content_upper_bound,
-            )
-            if bounded_content_index_before != content_index_before:
-                aligned_tool_call["content_index_before"] = bounded_content_index_before
+        for field, upper_bound in bounds:
+            anchor = aligned_tool_call.get(field)
+            if not is_strict_int(anchor):
+                continue
+            bounded = bound_required_chronology_anchor(anchor, field, upper_bound=upper_bound)
+            if bounded != anchor:
+                aligned_tool_call[field] = bounded
                 changed = True
         aligned_tool_calls.append(aligned_tool_call)
     if not changed:
@@ -45,4 +52,5 @@ def align_outcome_to_final_visible_text(
         outcome,
         tool_calls=aligned_tool_calls,
         visible_text_chars=visible_text_chars,
+        thinking_text_chars=thinking_text_chars,
     )

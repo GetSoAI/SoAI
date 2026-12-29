@@ -14,6 +14,7 @@ from core.tasks.enums import TaskStatus
 from core.tasks.protocols import TaskRegistryProtocol
 
 if TYPE_CHECKING:
+    from core.errors.payload import ErrorPublicPayload
     from core.tasks.protocols_query import TaskRegistryQueryView
     from core.tasks.task import Task
     from core.types.json import JSONDict, JSONValue
@@ -224,7 +225,14 @@ class MCPTaskProtocol(Protocol):
         message: str | None = None,
     ) -> None: ...
 
-    async def fail_task(self, task_id: str, code: int, message: str) -> None: ...
+    async def fail_task(
+        self,
+        task_id: str,
+        code: int,
+        message: str,
+        *,
+        public_error: ErrorPublicPayload | None = None,
+    ) -> None: ...
 
     async def cancel_task(self, task_id: str, reason: str) -> None: ...
 

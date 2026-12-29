@@ -9,8 +9,6 @@ import { renderLabelAttributes } from '@core/security/public.ts';
 import { createIconSlot } from '@core/ui/icons/view.ts';
 import { getIconSync } from '@core/ui/icons/iconservice/public.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
-import { wallClockMs } from '@core/time/clock.ts';
-import type { ResourceTracker } from '@core/resourcetracker/service.ts';
 import { SearchBar } from '@features/controls/public.ts';
 import type { ConversationFindSearchSnapshot } from '@pages/chat/controllers/conversationfind/contracts.ts';
 import type { ConversationFindRevealStatus } from '@pages/chat/controllers/conversationfind/ConversationFindRevealController.ts';
@@ -40,12 +38,9 @@ class ConversationFindView {
     readonly #retry: HTMLButtonElement;
     readonly #spatial: Element[];
     readonly #openButtons: HTMLElement[];
-    readonly #resources: Pick<ResourceTracker, 'setTimeout' | 'clearTimer'>;
-    #ageTimer: number | null = null;
     #language = '';
 
-    constructor(root: HTMLElement, onSearch: () => void, onClear: () => void, resources: Pick<ResourceTracker, 'setTimeout' | 'clearTimer'>) {
-        this.#resources = resources;
+    constructor(root: HTMLElement, onSearch: () => void, onClear: () => void) {
         this.wrapper = requireRootHTMLElement(root, '.conversation-find', 'Conversation find');
         this.#counter = requireRootHTMLElement(root, '.conversation-find-counter', 'Conversation find');
         const previous = requireRootHTMLElement(root, '.conversation-find-prev', 'Conversation find');
@@ -74,16 +69,6 @@ class ConversationFindView {
     }
 
     render(snapshot: ConversationFindSearchSnapshot, reveal: ConversationFindRevealStatus): void {
-        if (this.#ageTimer !== null) this.#resources.clearTimer(this.#ageTimer);
-        this.#ageTimer = null;
-        if (snapshot.open && snapshot.status === 'stale' && snapshot.verifiedAt !== null) {
-            const timerId = this.#resources.setTimeout(() => {
-                if (this.#ageTimer !== timerId) return;
-                this.#ageTimer = null;
-                this.render(snapshot, reveal);
-            }, 1000);
-            this.#ageTimer = timerId;
-        }
         const language = this.input.ownerDocument.documentElement.lang;
         if (this.#language !== language) {
             this.#language = language;
@@ -126,7 +111,6 @@ class ConversationFindView {
         }
         let status = '';
         if (snapshot.status === 'too-long') status = i18n.t('chat.find.tooLong');
-        else if (snapshot.status === 'stale') status = snapshot.verifiedAt === null ? i18n.t('chat.find.disconnected') : i18n.t('chat.find.stale', { seconds: Math.max(0, Math.floor((wallClockMs() - snapshot.verifiedAt) / 1000)) });
         else if (snapshot.status === 'incomplete') status = i18n.t('chat.find.incomplete');
         else if (snapshot.status === 'error') status = i18n.t('chat.find.error');
         else if (snapshot.status === 'updating') status = i18n.t('chat.find.updating');
@@ -145,8 +129,6 @@ class ConversationFindView {
     }
 
     dispose(): void {
-        if (this.#ageTimer !== null) this.#resources.clearTimer(this.#ageTimer);
-        this.#ageTimer = null;
         this.searchBar.destroy();
     }
 }

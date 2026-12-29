@@ -5,7 +5,7 @@ import { i18n } from '@core/i18n/index.ts';
 import { dom } from '@core/dom/dom.ts';
 import { syncSelectionActionVisibility, syncSelectionToolbarVisibility } from '@core/selection/toolbarVisibility.ts';
 import { buildArchivedConversationRowsMarkup, CHAT_ICON_SIZE_XS } from '@features/chat/public.ts';
-import { formatChatDate } from '@pages/chat/controllers/chatUiBehaviors.ts';
+import { formatChatDate } from '@core/chat/conversationRowPresentation.ts';
 import type { ArchivedConversationsModalHost, ArchivedConversationsModalRefs, ArchivedConversationsModalState } from '@pages/chat/controllers/modals/archivedconversations/types.ts';
 
 const renderArchivedConversationsModal = (host: ArchivedConversationsModalHost, refs: ArchivedConversationsModalRefs, state: ArchivedConversationsModalState): void => {
@@ -71,7 +71,7 @@ const renderArchivedConversationsModal = (host: ArchivedConversationsModalHost, 
         }),
         { escape: false }
     );
-    if (state.loading) {
+    if (state.request.controller) {
         refs.statusElement.textContent = i18n.t('chat.archive.loading');
     } else if (state.conversations.length === 0) {
         refs.statusElement.textContent = state.query ? i18n.t('chat.archive.noResults') : i18n.t('chat.archive.empty');

@@ -48,7 +48,7 @@ const createTextInfoItem = (documentRef: Document, metric: ContentPreviewTextMet
     return item;
 };
 
-const resolveTextMetrics = (content: string): readonly ContentPreviewTextMetric[] => [
+const resolveTextMetrics = (content: string, sourceBytes?: number): readonly ContentPreviewTextMetric[] => [
     {
         label: i18n.t('contentPreview.textInfo.lines'),
         value: i18n.formatNumber(countTextLines(content))
@@ -63,11 +63,11 @@ const resolveTextMetrics = (content: string): readonly ContentPreviewTextMetric[
     },
     {
         label: i18n.t('contentPreview.textInfo.size'),
-        value: formatBytes(countTextBytes(content))
+        value: formatBytes(sourceBytes ?? countTextBytes(content))
     }
 ];
 
-const renderContentPreviewTextStats = (host: HTMLElement, content: string, sourceReference: ContentPreviewSourceReference | null): void => {
+const renderContentPreviewTextStats = (host: HTMLElement, content: string, sourceReference: ContentPreviewSourceReference | null, sourceBytes?: number): void => {
     const documentRef = dom.getDocument();
     host.textContent = '';
     if (!(host instanceof HTMLDListElement)) {
@@ -78,7 +78,7 @@ const renderContentPreviewTextStats = (host: HTMLElement, content: string, sourc
         label: 'content-preview-text-info-label',
         value: 'content-preview-text-info-value'
     });
-    for (const metric of resolveTextMetrics(content)) {
+    for (const metric of resolveTextMetrics(content, sourceBytes)) {
         host.appendChild(createTextInfoItem(documentRef, metric));
     }
     host.classList.remove('u-hidden');

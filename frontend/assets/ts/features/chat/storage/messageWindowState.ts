@@ -3,6 +3,7 @@
 
 import { isMessageRole } from '@core/chat/messageRoles.ts';
 import { isNonNegativeInteger, isNumber, isPlainObject, isString } from '@core/typeGuards.ts';
+import { preserveContentPreviewFeedbackAcrossWindow } from '@features/chat/contentPreviewFeedbackState.ts';
 import { isChatMessage } from '@features/chat/message/chatMessageGuards.ts';
 import { buildPersistedMessageCursorKey, comparePersistedMessageCursors, hasPersistedMessageId, resolvePersistedMessageCursor } from '@features/chat/message/persistedMessageIdentity.ts';
 import { mergeStreamingAssistantMessages } from '@features/chat/storage/assistantMessageMerging.ts';
@@ -12,7 +13,12 @@ import { preservePendingLocalUserMessages } from '@features/chat/storage/pending
 import type { ChatStorageMessageRecord, Conversation, ConversationMessageRange, MessageCursor, MessageWindowDirection } from '@features/chat/storage/storageModels.ts';
 import type { ConversationMessage } from '@features/chat/ChatTypes.ts';
 
-const MAX_RETAINED_WINDOW_MESSAGES = 1000;
+import { MAX_RETAINED_WINDOW_MESSAGES, boundRenderMessages } from '@core/chat/messageWindow.ts';
+
+type RetainedTailBackfill = {
+    coverageCursor: MessageCursor;
+    retainedOlderCount: number;
+};
 
 const isStorageMessageRecord = (value: ConversationMessage): value is ChatStorageMessageRecord => {
     if (!isPlainObject(value)) {
@@ -71,16 +77,6 @@ const mergeMessageLists = (left: readonly ChatStorageMessageRecord[], right: rea
         }
         return comparePersistedMessageCursors(leftCursor, rightCursor);
     });
-};
-
-const boundRenderMessages = (messages: ChatStorageMessageRecord[], direction: MessageWindowDirection): ChatStorageMessageRecord[] => {
-    if (messages.length <= MAX_RETAINED_WINDOW_MESSAGES) {
-        return messages;
-    }
-    if (direction === 'before') {
-        return messages.slice(0, MAX_RETAINED_WINDOW_MESSAGES);
-    }
-    return messages.slice(messages.length - MAX_RETAINED_WINDOW_MESSAGES);
 };
 
 const buildRetainedRange = (messages: ChatStorageMessageRecord[]): ConversationMessageRange[] => {
@@ -178,6 +174,22 @@ const shouldPreserveRetainedHistory = (conversation: Conversation, readResult: M
     return readResult.totalCount >= conversation.history.totalCount;
 };
 
+const resolveRetainedTailBackfill = (conversation: Conversation, readResult: MessageWindowResponse, replaceLocalAssistantTail: boolean): RetainedTailBackfill | null => {
+    const tailOldestCursor = readResult.oldestCursor;
+    if (!readResult.hasOlder || tailOldestCursor === null || !isConversationWindowAtTail(conversation) || shouldPreserveRetainedHistory(conversation, readResult, 'tail', replaceLocalAssistantTail)) {
+        return null;
+    }
+    const retainedOlderMessages = collectStorageMessageRecords(conversation.messages).filter((message) => {
+        const cursor = resolvePersistedMessageCursor(message);
+        return cursor !== null && comparePersistedMessageCursors(cursor, tailOldestCursor) < 0;
+    });
+    const coverageCursor = firstCursorOf(retainedOlderMessages);
+    if (coverageCursor === null) {
+        return null;
+    }
+    return { coverageCursor, retainedOlderCount: Math.min(retainedOlderMessages.length, MAX_RETAINED_WINDOW_MESSAGES) };
+};
+
 const resolveAuthoritativeWindowMessages = (currentMessages: readonly ChatStorageMessageRecord[], readResult: MessageWindowResponse, preserveRetainedHistory: boolean): ChatStorageMessageRecord[] => {
     const oldestCursor = readResult.oldestCursor;
     if (!preserveRetainedHistory || oldestCursor === null) {
@@ -203,6 +215,7 @@ const applyWindowToConversation = (manager: Pick<ChatStorageManagerContract, 'ch
     const hasNewer = boundingDroppedNewer || resolveHasNewer(conversation, readResult, direction);
     const assistantMergeSource = replaceLocalAssistantTail ? boundedWindow : currentMessages;
     const mergedMessages = mergeStreamingAssistants ? mergeStreamingAssistantMessages(assistantMergeSource, boundedWindow, activeAssistantMessage, !hasNewer) : boundedWindow;
+    if (!mergeStreamingAssistants || replaceLocalAssistantTail) preserveContentPreviewFeedbackAcrossWindow(currentMessages, mergedMessages);
     conversation.messages = preservePendingLocalUserMessages(currentMessages, mergedMessages);
     const historyMessages = collectStorageMessageRecords(conversation.messages);
     const retainedRanges = buildRetainedRange(historyMessages);
@@ -228,4 +241,5 @@ const applyWindowToConversation = (manager: Pick<ChatStorageManagerContract, 'ch
     conversation.messagesHydrated = true;
 };
 
-export { applyWindowToConversation, countPersistedConversationMessages, isConversationWindowAtTail, resolveKnownPersistedMessageCount };
+export { applyWindowToConversation, countPersistedConversationMessages, isConversationWindowAtTail, resolveKnownPersistedMessageCount, resolveRetainedTailBackfill };
+export type { RetainedTailBackfill };

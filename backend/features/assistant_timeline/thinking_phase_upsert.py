@@ -10,6 +10,7 @@ from core.conversations.protocols_database_message_streaming import (
 )
 from core.errors.exceptions import ValidationError
 from core.timing.epoch import epoch_ms
+from core.tool_calls.chronology import resolve_required_non_negative_integer
 from features.assistant_timeline.models import AssistantTimelineRuntime
 from features.assistant_timeline.status_preview_scheduler import (
     wake_status_preview_scheduler,
@@ -17,7 +18,10 @@ from features.assistant_timeline.status_preview_scheduler import (
 from features.assistant_timeline.status_preview_state import (
     supersede_completed_tool_preview_with_running_thinking,
 )
-from features.assistant_timeline.thinking_phase import build_thinking_phase
+from features.assistant_timeline.thinking_phase import (
+    build_thinking_phase,
+    normalize_thinking_phase_text_for_rendering,
+)
 from features.assistant_timeline.visible_activity_event_emission import (
     flush_assistant_text_then_publish_visible_event_locked,
 )
@@ -28,6 +32,8 @@ if TYPE_CHECKING:
     from features.assistant_timeline.thinking_phase_state import ThinkingPhaseState
 
 __all__ = (
+    "publish_thinking_phase_payload_locked",
+    "resolve_committed_phase_preface",
     "upsert_thinking_phase",
     "upsert_thinking_phase_from_identity",
 )
@@ -74,7 +80,7 @@ async def upsert_thinking_phase(
         anchor_type=anchor_type,
         anchor_call_id=anchor_call_id,
         anchor_position=anchor_position,
-        phase_text=phase_text,
+        phase_text=normalize_thinking_phase_text_for_rendering(phase_text),
         duration_ms=resolved_duration_ms,
         started_at_ms=started_at_ms,
         status=status,
@@ -86,6 +92,38 @@ async def upsert_thinking_phase(
         thinking_state=thinking_state,
         phase_payload=phase_payload,
     )
+    committed_preface = resolve_committed_phase_preface(phase_payload)
+    if committed_preface is not None:
+        thinking_state.active_committed_preface_text = committed_preface
+    await publish_thinking_phase_payload_locked(
+        runtime=runtime,
+        thinking_phases=thinking_phases,
+        database_messages=database_messages,
+        event_bus=event_bus,
+        phase_payload=phase_payload,
+    )
+    return True
+
+
+async def publish_thinking_phase_payload_locked(
+    *,
+    runtime: AssistantTimelineRuntime,
+    thinking_phases: list[JSONDict],
+    database_messages: DatabaseStreamingMessagesProtocol,
+    event_bus: EventBusProtocol,
+    phase_payload: JSONDict,
+) -> None:
+    sequence_index = resolve_required_non_negative_integer(
+        phase_payload.get("sequence_index"), "sequence_index", field_label="Thinking phase"
+    )
+    _require_valid_sequence_index(thinking_phases=thinking_phases, sequence_index=sequence_index)
+    phase_id = phase_payload.get("phase_id")
+    anchor_type = phase_payload.get("anchor_type")
+    anchor_call_id = phase_payload.get("anchor_call_id")
+    anchor_position = phase_payload.get("anchor_position")
+    status = phase_payload.get("status")
+    if not isinstance(status, str):
+        raise ValidationError("Thinking phase status must be text.")
     if sequence_index == len(thinking_phases):
         thinking_phases.append(phase_payload)
     else:
@@ -99,7 +137,6 @@ async def upsert_thinking_phase(
         ):
             raise ValidationError("Thinking phase upsert anchor metadata mismatch.")
         thinking_phases[sequence_index] = phase_payload
-    _commit_phase_preface(thinking_state=thinking_state, phase_payload=phase_payload)
     await flush_assistant_text_then_publish_visible_event_locked(
         event_bus=event_bus,
         runtime=runtime,
@@ -116,7 +153,6 @@ async def upsert_thinking_phase(
     )
     if should_wake_status_preview:
         wake_status_preview_scheduler(runtime)
-    return True
 
 
 async def upsert_thinking_phase_from_identity(
@@ -230,13 +266,7 @@ def _require_phase_preface_matches_state(
     raise ValidationError("Thinking phase committed preface mismatch.")
 
 
-def _commit_phase_preface(
-    *,
-    thinking_state: ThinkingPhaseState,
-    phase_payload: JSONDict,
-) -> None:
+def resolve_committed_phase_preface(phase_payload: JSONDict) -> str | None:
     if phase_payload.get("preface_complete") is not True:
-        return
-    preface_text = _resolve_payload_preface_text(phase_payload)
-    if preface_text is not None:
-        thinking_state.active_committed_preface_text = preface_text
+        return None
+    return _resolve_payload_preface_text(phase_payload)

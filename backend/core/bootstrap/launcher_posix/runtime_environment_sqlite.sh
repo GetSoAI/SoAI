@@ -7,7 +7,7 @@ SOAI_MINIMUM_SAFE_SQLITE_VERSION="3.51.3"
 
 soai_managed_runtime__python_sqlite_version() {
     local environment_directory="$1"
-    "${environment_directory}/bin/python" -c "import sqlite3; print(sqlite3.sqlite_version)" 2>/dev/null
+    "${environment_directory}/bin/python" -B -c "import sqlite3; print(sqlite3.sqlite_version)" 2>/dev/null
 }
 
 soai_managed_runtime__sqlite_cli_version() {
@@ -48,12 +48,11 @@ soai_managed_runtime__ensure_sqlite_runtime() {
     if ! mkdir -p "$mamba_root"; then
         soai_managed_runtime__die "Failed to create mamba root: ${mamba_root}" || return 1
     fi
-    if ! soai_install__run_noisy_command "${micromamba_binary}" install -y -p "$environment_directory" \
+    if ! soai_managed_runtime__run_conda_package_command "$environment_directory" "$mamba_root" "${micromamba_binary}" install -y -p "$environment_directory" \
             --root-prefix "$mamba_root" \
             --no-rc \
             --override-channels \
-            -c conda-forge \
-            "sqlite=${SOAI_MANAGED_SQLITE_VERSION}"; then
+            -c conda-forge; then
         soai_managed_runtime__die "Managed SQLite ${SOAI_MANAGED_SQLITE_VERSION} installation failed at: ${environment_directory}" || return 1
     fi
     if ! soai_managed_runtime__sqlite_runtime_matches "$environment_directory"; then

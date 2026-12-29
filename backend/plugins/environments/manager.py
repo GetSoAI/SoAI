@@ -8,6 +8,7 @@ import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.concurrency.singleflight import AsyncSingleflight
 from core.di.validation import require_dependencies
 from core.errors.exceptions import ProcessError, ValidationError
 from core.filesystem.async_queries import async_makedirs
@@ -76,6 +77,9 @@ class PluginEnvironmentManager:
         self._storage_manager = deps.storage_manager
         self._runtime_flags = deps.runtime_flags
         self._environment_locks: dict[str, asyncio.Lock] = {}
+        self._environment_flights: AsyncSingleflight[
+            tuple[str, tuple[str, ...]], PluginEnvironmentProtocol
+        ] = AsyncSingleflight()
 
     def resolve_environment_path(self, plugin_name: str) -> str:
         return resolve_plugin_environment_path(self._plugin_venvs_root, plugin_name)
@@ -86,9 +90,17 @@ class PluginEnvironmentManager:
         plugin_name: str,
         package_dependencies: list[str],
     ) -> PluginEnvironmentProtocol:
+        normalized_requirements = tuple(normalize_plugin_requirements(package_dependencies))
+        return await self._environment_flights.execute_or_wait(
+            (plugin_name, normalized_requirements),
+            lambda: self._ensure_environment(plugin_name, normalized_requirements),
+        )
+
+    async def _ensure_environment(
+        self, plugin_name: str, normalized_requirements: tuple[str, ...]
+    ) -> PluginEnvironmentProtocol:
         env_path = self.resolve_environment_path(plugin_name)
         async with self._lock_for_plugin(plugin_name):
-            normalized_requirements = tuple(normalize_plugin_requirements(package_dependencies))
             identity = PluginEnvironmentIdentity(
                 plugin_name=plugin_name,
                 worker_baseline_requirements=self._baseline_requirements,

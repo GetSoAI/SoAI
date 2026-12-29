@@ -17,6 +17,8 @@ export interface ModalCreationOptions {
 
 export interface ModalOpenOptions extends ModalCreationOptions {
     readonly owner: PresentationOwner;
+    readonly startFullscreen?: boolean | undefined;
+    readonly focusRestoreFallback?: HTMLElement | undefined;
 }
 
 export interface ModalOwnership {

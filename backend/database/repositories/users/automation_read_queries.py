@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import aiosqlite
 
 from core.errors.exceptions import ValidationError
+from core.serialization.json import serialize_json_compact_stable
 from core.validation.integers import is_strict_int
 from database.core.query_execution import query_one_to_dict, query_to_dicts
 from database.repositories.users.automation_row_formatter import (
@@ -142,12 +143,13 @@ async def list_due_automations(
     *,
     now_ms: int,
     limit: int,
+    excluded_user_ids: list[int],
 ) -> list[JSONDict]:
     async def _query(database: aiosqlite.Connection) -> list[JSONDict]:
         rows = await query_to_dicts(
             database,
-            f"{automation_select_sql()} WHERE enabled = 1 AND next_run_at_ms IS NOT NULL AND next_run_at_ms <= ? ORDER BY next_run_at_ms ASC, id ASC LIMIT ?",
-            (now_ms, limit),
+            f"{automation_select_sql()} WHERE enabled = 1 AND next_run_at_ms IS NOT NULL AND next_run_at_ms <= ? AND user_id NOT IN (SELECT value FROM json_each(?)) ORDER BY next_run_at_ms ASC, id ASC LIMIT ?",
+            (now_ms, serialize_json_compact_stable(excluded_user_ids), limit),
         )
         return _format_automation_rows(rows)
 

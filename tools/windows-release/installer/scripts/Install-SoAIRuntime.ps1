@@ -14,7 +14,8 @@ param(
     [switch]$VisualCppRuntimeOnly,
     [switch]$SecureAccessOnly,
     [switch]$CompleteInstallation,
-    [switch]$ExistingInstallation
+    [switch]$ExistingInstallation,
+    [switch]$FreshInstallation
 )
 
 function Resolve-FullPath {
@@ -39,7 +40,10 @@ if ($PreflightOnly -and $BootstrapOnly) {
 if ($VisualCppRuntimeOnly -and ($PreflightOnly -or $BootstrapOnly)) {
     throw 'VisualCppRuntimeOnly cannot be combined with PreflightOnly or BootstrapOnly.'
 }
-if ($SecureAccessOnly -and ($PreflightOnly -or $BootstrapOnly -or $VisualCppRuntimeOnly -or $ExistingInstallation)) {
+if ($ExistingInstallation -and $FreshInstallation) {
+    throw 'ExistingInstallation and FreshInstallation are mutually exclusive.'
+}
+if ($SecureAccessOnly -and ($PreflightOnly -or $BootstrapOnly -or $VisualCppRuntimeOnly -or $ExistingInstallation -or $FreshInstallation)) {
     throw 'SecureAccessOnly cannot be combined with other runtime preparation modes.'
 }
 if ($CompleteInstallation -and !$SecureAccessOnly) {
@@ -517,9 +521,13 @@ function Write-LoggedCommandTail {
 }
 
 function Get-ProgressFingerprint {
-    param([Parameter(Mandatory=$true)][string[]]$Paths)
+    param(
+        [Parameter(Mandatory=$true)][string[]]$Paths,
+        [Diagnostics.Process]$CommandProcess = $null
+    )
     $parts = New-Object System.Collections.Generic.List[string]
     foreach ($path in $Paths) {
+        if ($null -ne $CommandProcess -and $CommandProcess.HasExited) { return $null }
         if ([string]::IsNullOrWhiteSpace($path)) {
             continue
         }
@@ -541,6 +549,7 @@ function Get-ProgressFingerprint {
             $files = @($item)
         }
         foreach ($file in $files) {
+            if ($null -ne $CommandProcess -and $CommandProcess.HasExited) { return $null }
             try {
                 $stream = [IO.File]::Open($file.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
                 try { $length = $stream.Length }
@@ -674,6 +683,8 @@ function Invoke-LoggedCommand {
     if ($ProgressStart -gt 0) {
         Set-InstallProgress -Progress $ProgressStart -Message $HeartbeatMessage
     }
+    $commandStartedUtc = [DateTime]::UtcNow.ToString('o')
+    $commandClock = [Diagnostics.Stopwatch]::StartNew()
     try {
         $job = [SoAILauncher.NativeBackendJob]::StartLoggedProcess($psi, $stdoutLogPath, $stderrLogPath)
         $process = $job.ProcessHandle
@@ -682,7 +693,7 @@ function Invoke-LoggedCommand {
         $deadlineSeconds = [Math]::Max(60, $TimeoutSeconds)
         $progressDeadlineEnabled = $NoProgressTimeoutSeconds -gt 0
         $progressWatchPaths = @($stdoutLogPath, $stderrLogPath) + @($ProgressPaths)
-        $lastProgressFingerprint = Get-ProgressFingerprint -Paths $progressWatchPaths
+        $lastProgressFingerprint = Get-ProgressFingerprint -Paths $progressWatchPaths -CommandProcess $process
         $lastProgressSeconds = 0.0
         $inactivityLimitSeconds = $NoProgressTimeoutSeconds
         $startupAllowancePending = $StartupAllowanceSeconds -gt 0
@@ -713,7 +724,8 @@ function Invoke-LoggedCommand {
             }
             if ($progressDeadlineEnabled -and $nowSeconds -ge $nextFingerprintSeconds) {
                 $nextFingerprintSeconds = $nowSeconds + 5
-                $fingerprint = Get-ProgressFingerprint -Paths $progressWatchPaths
+                $fingerprint = Get-ProgressFingerprint -Paths $progressWatchPaths -CommandProcess $process
+                if ($null -eq $fingerprint -or $process.HasExited) { break }
                 if ($fingerprint -ne $lastProgressFingerprint) {
                     $lastProgressFingerprint = $fingerprint
                     $lastProgressSeconds = $nowSeconds
@@ -752,6 +764,7 @@ function Invoke-LoggedCommand {
             throw
         }
         finally {
+            $commandClock.Stop()
             $outcome = [ordered]@{
                 phase = $PhaseName
                 executable = $Executable
@@ -759,6 +772,9 @@ function Invoke-LoggedCommand {
                 working_directory = $WorkingDirectory
                 state = $commandState
                 exit_code = $exitCode
+                started_utc = $commandStartedUtc
+                finished_utc = [DateTime]::UtcNow.ToString('o')
+                elapsed_seconds = $commandClock.Elapsed.TotalSeconds
                 failure = $failureMessage
                 stdout = $stdoutLogPath
                 stderr = $stderrLogPath
@@ -2348,6 +2364,7 @@ function Invoke-SoAIInstallCommandOnce {
             SOAI_LOCKS_PATH = $realLocksDir
             PLAYWRIGHT_BROWSERS_PATH = $realPlaywrightDir
             PYTHONPATH = Resolve-ChildPath -Root $Root -Child 'backend'
+            SOAI_INSTALL_FRESH_TARGET = $(if ($FreshInstallation) { '1' } else { '0' })
         }
 
         $artifactStartupAllowanceSeconds = ([SoAILauncher.NativeImageBudget]::Calculate(0, [string[]]@((Resolve-ChildPath -Root $Root -Child 'python'), $realVenvPath), [string[]]@(), [string[]]@(), 0)).WholeSeconds
@@ -2395,7 +2412,7 @@ function Invoke-SoAIInstallCommandOnce {
             -PhaseName 'post-update-hook' `
             -WorkingDirectory $realRepoRoot `
             -Executable $realVenvPython `
-            -Arguments @('-P', '-m', 'app.updater.post_update_hook') `
+            -Arguments @('-P', '-m', 'app.updater.target_runtime_preparation') `
             -EnvironmentValues $realEnvValues `
             -TimeoutSeconds 1200 `
             -HeartbeatSeconds 2 `
@@ -2417,6 +2434,122 @@ function Invoke-SoAIInstallCommandOnce {
             Remove-DirectoryTree -Path $shortTempRoot
         }
     }
+}
+
+function Open-SoAIDownloadCache {
+    $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $parent = [Environment]::GetFolderPath('CommonApplicationData')
+    $cacheRoot = Join-Path $parent ('SoAI-downloads-windows-amd64-' + $owner.Value)
+    foreach ($ancestor in @($parent, [IO.Path]::GetPathRoot($parent))) {
+        if (([IO.File]::GetAttributes($ancestor) -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw 'The persistent download cache must use native local storage.'
+        }
+    }
+    if (!(Test-Path -LiteralPath $cacheRoot)) {
+        $security = New-Object Security.AccessControl.DirectorySecurity
+        $security.SetAccessRuleProtection($true, $false)
+        $security.SetOwner($owner)
+        $security.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            $owner, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+        [void][IO.Directory]::CreateDirectory($cacheRoot, $security)
+    }
+    Assert-SoAIDownloadCacheEntry -Path $cacheRoot -Owner $owner
+    $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($cacheRoot))
+    if ($drive.DriveType -ne [IO.DriveType]::Fixed -or $drive.AvailableFreeSpace -lt 2GB) {
+        throw 'The persistent download cache requires local storage with at least 2 GiB free.'
+    }
+    $gatePath = Join-Path $cacheRoot 'gate'
+    if (Test-Path -LiteralPath $gatePath) { Assert-SoAIDownloadCacheEntry -Path $gatePath -Owner $owner }
+    $gate = [IO.File]::Open($gatePath, 'OpenOrCreate', 'ReadWrite', 'None')
+    return @{ Root = $cacheRoot; Owner = $owner; Gate = $gate }
+}
+
+function Assert-SoAIDownloadCacheEntry {
+    param([string]$Path, [Security.Principal.SecurityIdentifier]$Owner)
+    if (([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw 'A persistent download cache entry is a reparse point.'
+    }
+    $security = Get-Acl -LiteralPath $Path
+    $actualOwner = $security.GetOwner([Security.Principal.SecurityIdentifier])
+    if ($actualOwner -ne $Owner -and $actualOwner.Value -ne 'S-1-5-32-544') {
+        throw 'A persistent download cache entry has an unexpected owner.'
+    }
+    foreach ($rule in $security.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference -ne $Owner) {
+            throw 'A persistent download cache entry admits an unexpected principal.'
+        }
+    }
+}
+
+function Restore-SoAIDownloadCache {
+    param([hashtable]$Cache, [string]$WorkingCache)
+    $manifestPath = Join-Path $Cache.Root 'manifest.json'
+    if (!(Test-Path -LiteralPath $manifestPath)) { return }
+    Assert-SoAIDownloadCacheEntry -Path $manifestPath -Owner $Cache.Owner
+    [object[]]$records = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($manifestPath))
+    foreach ($record in $records) {
+        if ($record.digest -notmatch '^[a-f0-9]{64}$' -or
+            $record.path -notmatch '^http-v2(/[a-f0-9]+)+([.]body)?$') {
+            throw 'The persistent download cache manifest is invalid.'
+        }
+        $source = Join-Path $Cache.Root $record.digest
+        Assert-SoAIDownloadCacheEntry -Path $source -Owner $Cache.Owner
+        if ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant() -ne $record.digest) {
+            throw 'A persistent download failed its integrity check.'
+        }
+        $workingDrive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($WorkingCache))
+        if ($workingDrive.AvailableFreeSpace -lt ((Get-Item -LiteralPath $source).Length + 2GB)) {
+            throw 'Restoring downloads would violate the 2 GiB free-space reserve.'
+        }
+        $destination = Join-Path $WorkingCache $record.path.Replace('/', '\')
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
+        [IO.File]::Copy($source, $destination, $false)
+    }
+    Write-Step ('Verified persistent pip HTTP cache entries restored: ' + $records.Count)
+}
+
+function Save-SoAIDownloadCache {
+    param([hashtable]$Cache, [string]$WorkingCache)
+    $httpRoot = Join-Path $WorkingCache 'http-v2'
+    if (!(Test-Path -LiteralPath $httpRoot)) { return }
+    Assert-SoAIDownloadCacheEntry -Path $httpRoot -Owner $Cache.Owner
+    $records = @(
+        foreach ($entry in Get-ChildItem -LiteralPath $httpRoot -Recurse -Force) {
+            Assert-SoAIDownloadCacheEntry -Path $entry.FullName -Owner $Cache.Owner
+            if ($entry.PSIsContainer) { continue }
+            $relative = $entry.FullName.Substring($WorkingCache.Length + 1).Replace('\', '/')
+            if ($relative -notmatch '^http-v2(/[a-f0-9]+)+([.]body)?$') {
+                throw 'An unexpected pip HTTP cache path was retained for diagnosis.'
+            }
+            $digest = (Get-FileHash -LiteralPath $entry.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $destination = Join-Path $Cache.Root $digest
+            if (!(Test-Path -LiteralPath $destination)) {
+                $temporary = Join-Path $Cache.Root ([Guid]::NewGuid().ToString('N') + '.partial')
+                $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($Cache.Root))
+                if ($drive.AvailableFreeSpace -lt ($entry.Length + 2GB)) {
+                    throw 'Saving downloads would violate the 2 GiB free-space reserve.'
+                }
+                [IO.File]::Copy($entry.FullName, $temporary, $false)
+                [IO.File]::Move($temporary, $destination)
+            }
+            Assert-SoAIDownloadCacheEntry -Path $destination -Owner $Cache.Owner
+            if ((Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash.ToLowerInvariant() -ne $digest) {
+                throw 'The persistent download cache could not verify a saved download.'
+            }
+            @{ path = $relative; digest = $digest }
+        }
+    )
+    $temporaryManifest = Join-Path $Cache.Root ([Guid]::NewGuid().ToString('N') + '.partial')
+    [IO.File]::WriteAllText($temporaryManifest, (ConvertTo-Json -InputObject $records -Compress))
+    $manifest = Join-Path $Cache.Root 'manifest.json'
+    if (Test-Path -LiteralPath $manifest) {
+        $previous = Join-Path $Cache.Root ([Guid]::NewGuid().ToString('N') + '.previous')
+        [IO.File]::Replace($temporaryManifest, $manifest, $previous)
+        [IO.File]::Delete($previous)
+    } else {
+        [IO.File]::Move($temporaryManifest, $manifest)
+    }
+    Write-Step ('Persistent pip HTTP cache entries saved: ' + $records.Count)
 }
 
 function Invoke-SoAIInstallCommand {
@@ -2442,14 +2575,17 @@ function Invoke-SoAIInstallCommand {
     )
     $cacheSecurity.AddAccessRule($cacheRule)
     [void][IO.Directory]::CreateDirectory($packageCache, $cacheSecurity)
+    $downloadCache = $null
     try {
+        $downloadCache = Open-SoAIDownloadCache
+        Restore-SoAIDownloadCache -Cache $downloadCache -WorkingCache $packageCache
         Remove-IncompleteManagedVenv -Root $Root
         for ($attempt = 1; $attempt -le 2; $attempt += 1) {
             Remove-LocalPackageBuildArtifacts -Root $Root
             try {
                 Invoke-SoAIInstallCommandOnce -Root $Root -PackageCache $packageCache
                 Remove-LocalPackageBuildArtifacts -Root $Root
-                return
+                break
             }
             catch {
                 Remove-LocalPackageBuildArtifacts -Root $Root
@@ -2461,8 +2597,10 @@ function Invoke-SoAIInstallCommand {
                 Remove-DirectoryTree -Path (Resolve-ChildPath -Root $Root -Child 'soai_main_venv')
             }
         }
+        Save-SoAIDownloadCache -Cache $downloadCache -WorkingCache $packageCache
     }
     finally {
+        if ($null -ne $downloadCache) { $downloadCache.Gate.Dispose() }
         Remove-DirectoryTree -Path $packageCache
     }
 }
@@ -2579,6 +2717,40 @@ function Test-SQLiteRuntimeAccess {
     }
 }
 
+function Set-SoAIInstallationMarker {
+    param([Parameter(Mandatory=$true)][string]$Root)
+    $versionPath = Resolve-NativePath (Join-Path $Root 'VERSION')
+    if (([IO.File]::GetAttributes($versionPath) -band [IO.FileAttributes]::ReparsePoint) -or
+        [IO.FileInfo]::new($versionPath).Length -gt 128) {
+        throw 'Cannot verify the installed SoAI version.'
+    }
+    $version = [IO.File]::ReadAllText($versionPath).TrimEnd([char[]](13,10))
+    if ($version.Length -gt 64 -or $version -cnotmatch '\A[1-9][0-9]*(?:\.(?:0|[1-9][0-9]*)){2}\z') {
+        throw 'Invalid installed SoAI version.'
+    }
+    $contents = "SoAI Windows Installer Root`r`nVersion=$version`r`n"
+    $marker = Join-Path $Root '.soai-install-root'
+    $nativeMarker = Resolve-NativePath $marker
+    if (![IO.File]::Exists($nativeMarker)) {
+        [SoAILauncher.NativeFilesystemHandles]::WriteNewDurableFile($marker, $contents)
+        return
+    }
+    if (([IO.File]::GetAttributes($nativeMarker) -band [IO.FileAttributes]::ReparsePoint) -or
+        [IO.FileInfo]::new($nativeMarker).Length -gt 128) {
+        throw 'Cannot verify the SoAI installation marker.'
+    }
+    $original = [IO.File]::ReadAllText($nativeMarker)
+    if ($original -ceq $contents) { return }
+    if ($original -cnotmatch '\ASoAI Windows Installer Root(?:\r\nVersion=[0-9]+\.[0-9]+\.[0-9]+)?(?:\r\n)?\z') {
+        throw 'Repair the SoAI installation marker before retrying.'
+    }
+    $temporary = $marker + '.' + [Guid]::NewGuid().ToString('N')
+    $nativeTemporary = Resolve-NativePath $temporary
+    [SoAILauncher.NativeFilesystemHandles]::WriteNewDurableFile($temporary, $contents)
+    try { [IO.File]::Replace($nativeTemporary, $nativeMarker, [Management.Automation.Language.NullString]::Value) }
+    finally { [IO.File]::Delete($nativeTemporary) }
+}
+
 if ($SecureAccessOnly) {
     if ([string]::IsNullOrWhiteSpace($InstallRoot)) {
         throw 'InstallRoot is required to secure SoAI files.'
@@ -2587,10 +2759,7 @@ if ($SecureAccessOnly) {
     [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Resolve-NativePath (Resolve-ChildPath -Root $resolvedInstallRoot -Child 'soai.exe')))) | Out-Null
     Set-RuntimeAccessControl -Root $resolvedInstallRoot
     if ($CompleteInstallation) {
-        $installationMarker = Join-Path $resolvedInstallRoot '.soai-install-root'
-        if (![IO.File]::Exists((Resolve-NativePath $installationMarker))) {
-            [SoAILauncher.NativeFilesystemHandles]::WriteNewDurableFile($installationMarker, 'SoAI Windows Installer Root')
-        }
+        Set-SoAIInstallationMarker -Root $resolvedInstallRoot
         Register-SoAISharedResourceClaim -InstallRoot $resolvedInstallRoot
     }
     exit 0
@@ -2656,6 +2825,7 @@ try {
             Set-InstallProgress -Progress 97 -Message 'Securing SoAI files...'
             Set-RuntimeAccessControl -Root $resolvedInstallRoot -DeferUnsecuredInstallation:$ExistingInstallation
             Test-SQLiteRuntimeAccess -Root $resolvedInstallRoot
+            Set-SoAIInstallationMarker -Root $resolvedInstallRoot
             Register-SoAISharedResourceClaim -InstallRoot $resolvedInstallRoot
             Set-InstallProgress -Progress 98 -Message 'SoAI is ready to start.'
         }

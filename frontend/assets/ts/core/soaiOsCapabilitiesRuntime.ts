@@ -3,7 +3,7 @@
 
 import { isFunction, isObject } from '@core/typeGuards.ts';
 import type { SoaiOsCapabilitiesService } from '@core/soaiOsAccess.ts';
-import { resolveOptionalKernelService, resolveKernelService } from '@core/runtime/runtimeContext.ts';
+import { resolveKernelService } from '@core/runtime/runtimeContext.ts';
 
 const isSoaiOsCapabilitiesContract = <T>(value: T): value is T & SoaiOsCapabilitiesService => {
     if (!isObject(value)) {
@@ -22,9 +22,4 @@ const requireSoaiOsCapabilities = (): SoaiOsCapabilitiesService => {
     return candidate;
 };
 
-const getSoaiOsCapabilities = (): SoaiOsCapabilitiesService | null => {
-    const candidate = resolveOptionalKernelService(SOAI_OS_CAPABILITIES_SERVICE_ID);
-    return isSoaiOsCapabilitiesContract(candidate) ? candidate : null;
-};
-
-export { getSoaiOsCapabilities, requireSoaiOsCapabilities };
+export { requireSoaiOsCapabilities };

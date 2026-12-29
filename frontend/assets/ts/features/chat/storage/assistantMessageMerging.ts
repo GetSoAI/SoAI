@@ -3,7 +3,7 @@
 
 import { isNumber } from '@core/typeGuards.ts';
 import { hasRunningLoadingActivityFromMessage, hasTerminalThinkingActivityStatusRegression } from '@features/chat/assistanteventtimeline/activityState.ts';
-import { preserveAssistantCollapsedOverrideRecords } from '@features/chat/assistanteventtimeline/collapsedOverrideRecords.ts';
+import { preserveAssistantPresentationState } from '@features/chat/message/assistantPresentationState.ts';
 import type { ChatMessage, ConversationMessage, ToolActivityStatus } from '@features/chat/ChatTypes.ts';
 import { resolveAssistantTimelineProgress } from '@features/chat/chatstreamservice/assistantStreamMessageState.ts';
 import { hasManualContextCompactionBoundaryMarker } from '@features/chat/message/contextcompaction/detection.ts';
@@ -171,7 +171,7 @@ const mergeStreamingAssistantMessages = (currentMessages: ConversationMessage[],
             }
             return existing;
         }
-        preserveAssistantCollapsedOverrideRecords(existing, backendMessage);
+        preserveAssistantPresentationState(existing, backendMessage);
         return backendMessage;
     });
 

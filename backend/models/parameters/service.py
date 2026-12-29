@@ -20,12 +20,15 @@ from core.models.context_parameter_mapping import (
     map_standardized_context_updates,
     resolve_context_parameter_name,
 )
+from core.models.image_parameter_profile import ImageParameterProfile
 from core.models.parameter_errors import (
     build_model_parameter_schema_unavailable_error,
     build_model_parameters_apply_failed_error,
 )
 from core.models.persisted_parameter_values import (
     decode_persisted_parameter_values,
+    is_parameter_reset,
+    merge_parameter_defaults,
 )
 from core.models.protocols import ParameterManagerProtocol
 from core.models.protocols_database import DatabaseModelsProtocol
@@ -100,7 +103,13 @@ class ModelParameterService:
             plugin_lifecycle=self._deps.plugin_lifecycle,
         )
 
-    async def model_get_parameters_and_version(self, universal_id: str) -> tuple[JSONDict, int]:
+    async def model_get_parameters_and_version(
+        self,
+        universal_id: str,
+        *,
+        image_profile: ImageParameterProfile | None = None,
+        request_endpoint: str | None = None,
+    ) -> tuple[JSONDict, int]:
         if not is_universal_id(universal_id):
             return ({}, 0)
         async with self._deps.model_record_locks[universal_id]:
@@ -124,9 +133,22 @@ class ModelParameterService:
                     custom_parameters,
                     parameter_version,
                 )
-            parameters = await get_effective_parameters(
-                self._deps.param_manager, str(model_info["plugin"]), custom_parameters
-            )
+            if image_profile is None:
+                parameters = await get_effective_parameters(
+                    self._deps.param_manager,
+                    str(model_info["plugin"]),
+                    custom_parameters,
+                    request_endpoint=request_endpoint,
+                )
+            else:
+                parameters = merge_parameter_defaults(
+                    dict(image_profile.definitions),
+                    {
+                        name: value
+                        for name, value in custom_parameters.items()
+                        if name in image_profile.definitions
+                    },
+                )
             return (parameters, parameter_version)
 
     async def model_get_parameter_definitions(self, universal_id: str) -> JSONDict:
@@ -139,7 +161,10 @@ class ModelParameterService:
 
     async def model_validate_parameter_keys_exist(self, universal_id: str, keys: list[str]) -> None:
         plugin_name, schema = await self._get_validated_parameter_schema(universal_id)
-        validate_parameter_keys_exist(plugin_name=plugin_name, schema=schema, keys=keys)
+        persisted = await self._deps.database_models.get_model_custom_parameters(universal_id)
+        validate_parameter_keys_exist(
+            plugin_name=plugin_name, schema=schema, keys=keys, persisted_keys=persisted
+        )
 
     async def model_execute_update_parameters(
         self,
@@ -162,6 +187,7 @@ class ModelParameterService:
                 parameters,
                 resolve_context_parameter_name(schema),
                 schema,
+                accept_reset=True,
             )
             sanitized = {key: value for key, value in mapped_parameters.items() if key in schema}
             ignored_keys = set(mapped_parameters) - set(sanitized)
@@ -172,10 +198,12 @@ class ModelParameterService:
                     list(ignored_keys),
                 )
             updated = {**old, **sanitized}
-            schema_definitions = normalize_parameter_schema(schema)
+            for key, value in sanitized.items():
+                if is_parameter_reset(schema.get(key), value):
+                    updated.pop(key, None)
             reload_needed = bool(
                 reload_sensitive_keys(
-                    schema_definitions,
+                    schema,
                     {key for key in set(updated) | set(old) if updated.get(key) != old.get(key)},
                 ),
             )
@@ -198,6 +226,8 @@ class ModelParameterService:
         keys: list[str],
         order: int | None = None,
     ) -> None:
+        _, admitted_schema = await self._get_validated_parameter_schema(universal_id)
+
         def _mutation(
             plugin_name: str,
             schema: JSONDict,
@@ -207,6 +237,7 @@ class ModelParameterService:
                 plugin_name=plugin_name,
                 schema=schema,
                 keys=keys,
+                persisted_keys=old.keys() - admitted_schema.keys(),
             )
             normalized_keys = map_standardized_context_keys(
                 keys,
@@ -215,14 +246,14 @@ class ModelParameterService:
             )
             if not old:
                 return None
-            schema_definitions = normalize_parameter_schema(schema)
             return (
                 {key: value for key, value in old.items() if key not in normalized_keys},
                 bool(
                     reload_sensitive_keys(
-                        schema_definitions,
+                        schema,
                         [key for key in normalized_keys if key in old],
-                    ),
+                    )
+                    or any(key not in schema for key in normalized_keys if key in old)
                 ),
                 f"Custom reload-requiring parameters deleted for model {universal_id}",
             )
@@ -293,13 +324,11 @@ class ModelParameterService:
                     }
                     schema_definitions = normalize_parameter_schema(schema)
                     if reload_keys := reload_sensitive_keys(schema_definitions, changed_keys):
-                        reload_needed, reload_reason = (
-                            True,
-                            (
-                                f"{reload_reason} (enforced by manager for keys: {', '.join(sorted(reload_keys))})"
-                                if reload_reason
-                                else f"Reload-requiring parameters changed: {', '.join(sorted(reload_keys))}"
-                            ),
+                        reload_needed = True
+                        reload_reason = (
+                            f"{reload_reason} (enforced by manager for keys: {', '.join(sorted(reload_keys))})"
+                            if reload_reason
+                            else f"Reload-requiring parameters changed: {', '.join(sorted(reload_keys))}"
                         )
                     await self._deps.mutation_effects.persist_parameter_changes(
                         universal_id=universal_id,

@@ -1,18 +1,19 @@
 /* SoAI - Frontend WebUI chat operation response contracts [frontend/assets/ts/core/api/contracts/webuiChatOperationContracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { readPreviewEncoding } from '@core/api/contracts/fileExplorerContracts.ts';
+import { decodeChatTokenRateSnapshot } from '@core/api/contracts/chatTokenRateContracts.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
 import { decodeRawResponse } from '@core/api/contracts/systemContracts.ts';
 import { requireRecord } from '@core/types/payloadRecordReaders.ts';
 import { readRequiredBooleanValue, readRequiredEnumValue, readRequiredEpochMsValue, readRequiredPresentStringValue, readRequiredSignedEpochMsValue, readRequiredTrimmedStringValue } from '@core/types/payloadValueReaders.ts';
-import { readRequiredNonNegativeIntegerValue } from '@core/types/payloadNumberReaders.ts';
+import { readRequiredNonNegativeIntegerValue, readRequiredPositiveSafeIntegerValue } from '@core/types/payloadNumberReaders.ts';
 import { isJsonArray, isJsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import type {
     AskUserAnswerRequest,
     AskUserInteractionResolutionRequest,
     ComparisonTurnPreflightRequest,
     ComparisonTurnPreflightResponse,
-    ComparisonTurnPreflightVariantResponse,
     ConversationAttentionRenderedRequest,
     ConversationInteractionEntry,
     ConversationInteractionFocusResponse,
@@ -20,11 +21,9 @@ import type {
     ConversationJsonExportRequest,
     ConversationMcpConfigResponse,
     ConversationMcpConfigUpdateRequest,
-    ConversationMcpKnowledgeStateResponse,
     ConversationMcpToolCatalogResponse,
     ConversationMcpToolEntry,
     ConversationPendingInteractionResponse,
-    ConversationPendingInteractionsResponse,
     ConversationPdfExportAcceptedResponse,
     ConversationPdfExportStartRequest,
     ConversationSearchConfigResponse,
@@ -39,9 +38,9 @@ import type {
     SoaiLinkResolveRequest,
     SoaiLinkResolveResponse,
     SoaiPathContentPart,
+    SoaiPathBrowseRequest,
     SoaiPathOpenResponse,
     SoaiPathOperationRequest,
-    SoaiPathPreviewEntry,
     SoaiPathPreviewResponse,
     SoaiPathReadResponse,
     SoaiPathTokenResponse,
@@ -71,10 +70,6 @@ const decodeInteractionFocus = (value: ApiResponsePayload): ConversationInteract
         interactionType: readRequiredEnumValue(record['interaction_type'], 'Conversation interaction focus response.interaction_type', ['ask_user', 'tool_approval', 'vault_secret_request'])
     };
 };
-const decodePendingInteractions = (value: ApiResponsePayload): ConversationPendingInteractionsResponse => {
-    const record = requireRecord(value, 'Conversation pending interactions response');
-    return { convId: requireString(record['conv_id'], 'Conversation pending interactions response.conv_id'), interactions: requireJsonArray(record['interactions'], 'Conversation pending interactions response.interactions').map((entry, index) => decodeInteractionEntry(entry, `Conversation pending interactions response.interactions[${String(index)}]`)) };
-};
 const decodePendingInteraction = (value: ApiResponsePayload): ConversationPendingInteractionResponse => {
     const record = requireRecord(value, 'Conversation pending interaction response');
     const interaction = record['interaction'];
@@ -85,6 +80,7 @@ const decodeStreamStatus = (value: ApiResponsePayload): ConversationStreamStatus
     const status = readRequiredEnumValue(record['start_admission'], 'Conversation stream status response.start_admission', ['inactive', 'busy', 'unknown']);
     const lifecycle = readRequiredEnumValue(record['stream_lifecycle'], 'Conversation stream status response.stream_lifecycle', ['inactive', 'streaming', 'terminalizing']);
     const result: ConversationStreamStatusResponse = { active: readRequiredBooleanValue(record['active'], 'Conversation stream status response.active'), conversationId: requireString(record['conversation_id'], 'Conversation stream status response.conversation_id'), startAdmission: status, streamLifecycle: lifecycle, canAcceptConversationInput: readRequiredBooleanValue(record['can_accept_conversation_input'], 'Conversation stream status response.can_accept_conversation_input'), canStartNextPrompt: readRequiredBooleanValue(record['can_start_next_prompt'], 'Conversation stream status response.can_start_next_prompt'), canAcceptSteerPrompt: readRequiredBooleanValue(record['can_accept_steer_prompt'], 'Conversation stream status response.can_accept_steer_prompt'), activeToolCallCount: readRequiredNonNegativeIntegerValue(record['active_tool_call_count'], 'Conversation stream status response.active_tool_call_count') };
+    if (record['token_rate'] !== undefined && record['token_rate'] !== null) result.tokenRate = decodeChatTokenRateSnapshot(record['token_rate']);
     if (typeof record['request_id'] === 'string') result.requestId = record['request_id'];
     if (typeof record['assistant_at_ms'] === 'number') result.assistantAtMs = record['assistant_at_ms'];
     if (typeof record['assistant_turn_at_ms'] === 'number') result.assistantTurnAtMs = record['assistant_turn_at_ms'];
@@ -152,10 +148,11 @@ const decodeSoaiPreview = (value: ApiResponsePayload): SoaiPathPreviewResponse =
 };
 const decodeSoaiRead = (value: ApiResponsePayload): SoaiPathReadResponse => {
     const record = requireRecord(value, 'SoAI path read response');
-    if (record['state'] === 'unavailable') return { state: 'unavailable' };
+    if (record['state'] === 'unavailable') return record['code'] === 'ambiguous_text_encoding' ? { state: 'unavailable', ambiguous: true } : { state: 'unavailable' };
     return {
         state: 'available',
         contentPart: decodeSoaiAvailable(record, 'SoAI path read response'),
+        ...(record['encoding'] !== undefined || record['truncated'] !== undefined ? { encoding: readPreviewEncoding(record, 'SoAI path read'), truncated: readRequiredBooleanValue(record['truncated'], 'SoAI path read.truncated') } : {}),
         text:
             typeof record['text'] === 'string'
                 ? record['text']
@@ -167,7 +164,7 @@ const decodeSoaiRead = (value: ApiResponsePayload): SoaiPathReadResponse => {
 const decodeSoaiOpen = (value: ApiResponsePayload): SoaiPathOpenResponse => {
     const record = requireRecord(value, 'SoAI path open response');
     if (record['state'] === 'unavailable') return { state: 'unavailable' };
-    return { state: 'available', virtualPath: readRequiredPresentStringValue(record['virtual_path'], 'SoAI path open response.virtual_path') };
+    return { state: 'available', ...(typeof record['mime_type'] === 'string' ? { mimeType: record['mime_type'] } : {}), virtualPath: readRequiredPresentStringValue(record['virtual_path'], 'SoAI path open response.virtual_path') };
 };
 const decodeSoaiToken = (value: ApiResponsePayload): SoaiPathTokenResponse => {
     const record = requireRecord(value, 'SoAI path token response');
@@ -238,16 +235,16 @@ const decodeMcpToolCatalog = (value: ApiResponsePayload): ConversationMcpToolCat
 };
 const decodePdfExportAccepted = (value: ApiResponsePayload): ConversationPdfExportAcceptedResponse => {
     const record = requireRecord(value, 'Conversation PDF export response');
-    return { status: readRequiredEnumValue(record['status'], 'Conversation PDF export response.status', ['accepted']), taskId: requireString(record['task_id'], 'Conversation PDF export response.task_id'), commitDeadlineTsMs: record['commit_deadline_ts_ms'] === null || record['commit_deadline_ts_ms'] === undefined ? null : readRequiredEpochMsValue(record['commit_deadline_ts_ms'], 'Conversation PDF export response.commit_deadline_ts_ms'), downloadUrl: requireString(record['download_url'], 'Conversation PDF export response.download_url') };
+    const renderTimeoutMs = record['render_timeout_ms'];
+    return { ...(renderTimeoutMs === undefined ? {} : { renderTimeoutMs: readRequiredPositiveSafeIntegerValue(renderTimeoutMs, 'Conversation PDF export response.render_timeout_ms') }), status: readRequiredEnumValue(record['status'], 'Conversation PDF export response.status', ['accepted']), taskId: requireString(record['task_id'], 'Conversation PDF export response.task_id'), commitDeadlineTsMs: record['commit_deadline_ts_ms'] === null || record['commit_deadline_ts_ms'] === undefined ? null : readRequiredEpochMsValue(record['commit_deadline_ts_ms'], 'Conversation PDF export response.commit_deadline_ts_ms'), downloadUrl: requireString(record['download_url'], 'Conversation PDF export response.download_url') };
 };
 
-export { decodeComparisonTurnPreflight, decodeInteractionFocus, decodeInteractionResolution, decodeMcpConfig, decodeMcpToolCatalog, decodePdfExportAccepted, decodePendingInteraction, decodePendingInteractions, decodeRawResponse, decodeSearchConfig, decodeSoaiLinkResolve, decodeSoaiOpen, decodeSoaiPathContentPart, decodeSoaiPreview, decodeSoaiRead, decodeSoaiToken, decodeStreamCancel, decodeStreamStatus, decodeWorkspacePathConfig, serializeStreamCancel };
+export { decodeComparisonTurnPreflight, decodeInteractionFocus, decodeInteractionResolution, decodeMcpConfig, decodeMcpToolCatalog, decodePdfExportAccepted, decodePendingInteraction, decodeRawResponse, decodeSearchConfig, decodeSoaiLinkResolve, decodeSoaiOpen, decodeSoaiPathContentPart, decodeSoaiPreview, decodeSoaiRead, decodeSoaiToken, decodeStreamCancel, decodeStreamStatus, decodeWorkspacePathConfig, serializeStreamCancel };
 export type {
     AskUserAnswerRequest,
     AskUserInteractionResolutionRequest,
     ComparisonTurnPreflightRequest,
     ComparisonTurnPreflightResponse,
-    ComparisonTurnPreflightVariantResponse,
     ConversationAttentionRenderedRequest,
     ConversationInteractionEntry,
     ConversationInteractionFocusResponse,
@@ -255,11 +252,9 @@ export type {
     ConversationJsonExportRequest,
     ConversationMcpConfigResponse,
     ConversationMcpConfigUpdateRequest,
-    ConversationMcpKnowledgeStateResponse,
     ConversationMcpToolCatalogResponse,
     ConversationMcpToolEntry,
     ConversationPendingInteractionResponse,
-    ConversationPendingInteractionsResponse,
     ConversationPdfExportAcceptedResponse,
     ConversationPdfExportStartRequest,
     ConversationSearchConfigResponse,
@@ -274,9 +269,9 @@ export type {
     SoaiLinkResolveRequest,
     SoaiLinkResolveResponse,
     SoaiPathContentPart,
+    SoaiPathBrowseRequest,
     SoaiPathOpenResponse,
     SoaiPathOperationRequest,
-    SoaiPathPreviewEntry,
     SoaiPathPreviewResponse,
     SoaiPathReadResponse,
     SoaiPathTokenResponse,

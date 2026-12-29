@@ -4,8 +4,14 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
+
+from core.errors.exceptions import SecurityError, SoAIError, ValidationError
 
 __all__ = (
+    "PathNameTooLongError",
+    "SymbolicLinkPathError",
+    "build_path_validation_error",
     "ensure_path_within_base",
     "ensure_path_within_base_lexical",
     "is_path_inside_directory",
@@ -13,13 +19,43 @@ __all__ = (
     "is_path_within_any_base",
     "is_path_within_base",
     "is_same_path",
+    "iter_path_ancestors",
     "safe_join_relative_under_base",
     "safe_join_relative_under_base_lexical",
 )
 
 
+class PathNameTooLongError(ValidationError):
+    code: str | int = "file_name_too_long"
+    public_message: str | None = "A file or folder name in this path is too long."
+
+
+class SymbolicLinkPathError(SecurityError):
+    code: str | int = "file_symbolic_link_not_allowed"
+    public_message: str | None = "This path contains a symbolic link, which is not allowed."
+
+
+def build_path_validation_error[PathError: Exception](
+    error_cls: type[PathError], diagnostic: str, *, public_message: str
+) -> PathError:
+    error = error_cls(diagnostic)
+    if isinstance(error, SoAIError) and error.public_message is None:
+        error.public_message = public_message
+    return error
+
+
 def _normalize_for_relationship(path: str) -> str:
     return os.path.normcase(os.path.normpath(path))
+
+
+def iter_path_ancestors(path: str) -> Iterator[str]:
+    current = _normalize_for_relationship(path)
+    while True:
+        yield current
+        parent = os.path.dirname(current)
+        if parent == current:
+            return
+        current = parent
 
 
 def is_same_path(left_path: str, right_path: str) -> bool:
@@ -71,17 +107,27 @@ def ensure_path_within_base(
     error_cls: type[Exception] = ValueError,
 ) -> str:
     if not base_path:
-        raise error_cls(f"{description} base path is not configured.")
+        raise build_path_validation_error(
+            error_cls,
+            f"{description} base path is not configured.",
+            public_message="The file root is not configured. Select a workspace before retrying.",
+        )
     base_real = os.path.realpath(os.path.abspath(base_path))
     candidate_real = os.path.realpath(os.path.abspath(candidate_path))
     try:
         common = os.path.commonpath([base_real, candidate_real])
     except ValueError as exception:
-        raise error_cls(
+        raise build_path_validation_error(
+            error_cls,
             f"{description} '{candidate_path}' is not located within '{base_path}'.",
+            public_message="The selected path is outside the permitted directory. Choose a path within it.",
         ) from exception
     if common != base_real:
-        raise error_cls(f"{description} '{candidate_path}' escapes '{base_path}'.")
+        raise build_path_validation_error(
+            error_cls,
+            f"{description} '{candidate_path}' escapes '{base_path}'.",
+            public_message="The selected path is outside the permitted directory. Choose a path within it.",
+        )
     return candidate_real
 
 

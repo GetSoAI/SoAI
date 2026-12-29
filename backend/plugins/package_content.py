@@ -12,6 +12,7 @@ __all__ = (
     "PluginPackageContent",
     "PluginPackageMemberDigest",
     "PluginPythonMemberAudit",
+    "ManagedRuntimePython",
 )
 
 
@@ -32,6 +33,13 @@ class PluginPackageMemberDigest:
 
 
 @dataclass(frozen=True, slots=True)
+class ManagedRuntimePython:
+    name: str
+    modules: tuple[str, ...]
+    packages: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class PluginPackageContent:
     archive_hash: str
     zip_plan: ValidatedZipPlan
@@ -39,3 +47,4 @@ class PluginPackageContent:
     member_digests: tuple[PluginPackageMemberDigest, ...]
     entrypoint: PluginPythonMemberAudit
     python_members: tuple[PluginPythonMemberAudit, ...]
+    managed_runtimes: tuple[ManagedRuntimePython, ...] = ()

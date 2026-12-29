@@ -1,0 +1,31 @@
+"""SoAI - Strict preset request envelopes [backend/features/api/schemas/presets.py]"""
+# SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
+
+from __future__ import annotations
+
+from pydantic import Field, JsonValue, StrictInt, StrictStr
+
+from core.meta.soai_v1 import SoAIV1StrictModel
+from core.validation.javascript_integer import JAVASCRIPT_SAFE_INTEGER_MAX
+
+__all__ = (
+    "PresetCreateRequest",
+    "PresetRenameRequest",
+    "PresetReplaceRequest",
+)
+
+
+class PresetCreateRequest(SoAIV1StrictModel):
+    name: StrictStr
+    sections: dict[str, JsonValue]
+
+
+class PresetRenameRequest(SoAIV1StrictModel):
+    expected_revision: StrictInt = Field(ge=1, le=JAVASCRIPT_SAFE_INTEGER_MAX)
+    name: StrictStr
+
+
+class PresetReplaceRequest(SoAIV1StrictModel):
+    expected_revision: StrictInt = Field(ge=1, le=JAVASCRIPT_SAFE_INTEGER_MAX)
+    name: StrictStr
+    sections: dict[str, JsonValue]

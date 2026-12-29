@@ -10,12 +10,16 @@ if TYPE_CHECKING:
         OrchestratorControlProtocol,
         OrchestratorLifecycleProtocol,
     )
+    from core.studio.protocols import StudioInferenceProgressReader
     from core.tool_calls.protocols import ToolCallProcessingProtocol
 
 __all__ = ("OrchestratorServicesProtocol",)
 
 
 class OrchestratorServicesProtocol(Protocol):
+    @property
+    def active_inferences(self) -> StudioInferenceProgressReader: ...
+
     @property
     def control(self) -> OrchestratorControlProtocol: ...
 

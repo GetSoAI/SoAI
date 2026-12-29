@@ -3,7 +3,7 @@
 
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
-import type { ToolCallLiveEventsPage } from '@core/api/contracts/chatRealtimeSnapshotContracts.ts';
+import type { ToolCallLiveEventsPage, ToolCallSnapshotRequest } from '@core/api/contracts/chatRealtimeSnapshotContracts.ts';
 import type { CopyActionDependencies } from '@features/chat/message/messageCopyNotifications.ts';
 
 type ToolCallOutputModalToolCall = JsonObject;
@@ -19,6 +19,7 @@ type ToolCallOutputModalEscapeDependencies = {
 
 type ToolCallOutputModalCopyDependencies = CopyActionDependencies & {
     readonly owner: PresentationOwner;
+    outputIdentity: ToolCallSnapshotRequest;
     loadMoreLiveEvents: (beforeLiveSequence: number) => Promise<ToolCallLiveEventsPage>;
 };
 
@@ -31,6 +32,7 @@ type ToolCallOutputModalContentElements = {
 
 type ToolCallOutputModalContentRender = ToolCallOutputModalCopyText & {
     html: string;
+    hasSearchFavicons: boolean;
     nextBeforeLiveSequence: number | null;
 };
 

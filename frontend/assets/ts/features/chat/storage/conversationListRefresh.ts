@@ -10,16 +10,21 @@ import type { ChatStorageManagerContract } from '@features/chat/storage/managerC
 import type { WebuiConversationResponse } from '@core/api/contracts/webuiConversationContracts.ts';
 import { resolveKnownPersistedMessageCount } from '@features/chat/storage/messageWindowState.ts';
 
-type ChatConversationListRuntime = Pick<ChatStorageManagerContract, 'api' | 'clearConversationSelection' | 'conversationManager' | 'invalidateChatMarkup' | 'isActive' | 'refreshConversationListUI' | 'state'>;
+type ChatConversationListRuntime = Pick<ChatStorageManagerContract, 'api' | 'clearConversationSelection' | 'conversationManager' | 'isActive' | 'refreshConversationListUI' | 'state'>;
 
-const conversationListRefreshStateByManager = new WeakMap<ChatConversationListRuntime, { sequence: number }>();
+interface ConversationListRefreshState {
+    sequence: number;
+    readingSnapshot: boolean;
+}
 
-const resolveConversationListRefreshState = (manager: ChatConversationListRuntime): { sequence: number } => {
+const conversationListRefreshStateByManager = new WeakMap<ChatConversationListRuntime, ConversationListRefreshState>();
+
+const resolveConversationListRefreshState = (manager: ChatConversationListRuntime): ConversationListRefreshState => {
     const existing = conversationListRefreshStateByManager.get(manager);
     if (existing) {
         return existing;
     }
-    const state = { sequence: 0 };
+    const state = { sequence: 0, readingSnapshot: false };
     conversationListRefreshStateByManager.set(manager, state);
     return state;
 };
@@ -27,8 +32,17 @@ const resolveConversationListRefreshState = (manager: ChatConversationListRuntim
 const invalidateConversationListRefresh = (manager: ChatConversationListRuntime): number => {
     const state = resolveConversationListRefreshState(manager);
     state.sequence += 1;
+    state.readingSnapshot = false;
     return state.sequence;
 };
+
+const captureConversationListInsertGuard = (manager: ChatConversationListRuntime): (() => boolean) => {
+    const state = resolveConversationListRefreshState(manager);
+    const sequence = state.sequence;
+    return () => state.sequence === sequence && !state.readingSnapshot;
+};
+
+const isConversationListReadingSnapshot = (manager: ChatConversationListRuntime): boolean => conversationListRefreshStateByManager.get(manager)?.readingSnapshot === true;
 
 const wasConversationModifiedAfterRefreshStart = (conversation: Conversation, refreshStartedAtMs: number): boolean => {
     if (!isNumber(refreshStartedAtMs) || !Number.isFinite(refreshStartedAtMs) || refreshStartedAtMs <= 0) {
@@ -138,16 +152,17 @@ const refreshConversationList = async (manager: ChatConversationListRuntime): Pr
         return;
     }
     const refreshStartedAtMs = serverEpochMs();
+    const state = resolveConversationListRefreshState(manager);
     const refreshSequence = invalidateConversationListRefresh(manager);
-    const chatApi = manager.api.webui.chat;
-    const response = await chatApi.list();
-    if (!manager.isActive()) {
-        return;
+    state.readingSnapshot = true;
+    let shouldClearConversationSelection: boolean;
+    try {
+        const response = await manager.api.webui.chat.list();
+        if (!manager.isActive() || state.sequence !== refreshSequence) return;
+        shouldClearConversationSelection = applyConversationList(manager, response, refreshStartedAtMs);
+    } finally {
+        if (state.sequence === refreshSequence) state.readingSnapshot = false;
     }
-    if (resolveConversationListRefreshState(manager).sequence !== refreshSequence) {
-        return;
-    }
-    const shouldClearConversationSelection = applyConversationList(manager, response, refreshStartedAtMs);
     if (!manager.isActive()) {
         return;
     }
@@ -155,8 +170,7 @@ const refreshConversationList = async (manager: ChatConversationListRuntime): Pr
         await manager.clearConversationSelection();
         return;
     }
-    manager.invalidateChatMarkup('list');
     await manager.refreshConversationListUI();
 };
 
-export { invalidateConversationListRefresh, refreshConversationList };
+export { captureConversationListInsertGuard, invalidateConversationListRefresh, isConversationListReadingSnapshot, refreshConversationList };

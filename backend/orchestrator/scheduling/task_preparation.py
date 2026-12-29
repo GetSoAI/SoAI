@@ -116,12 +116,17 @@ class SchedulerTaskPreparation:
                     )
                 victim_name = victim_plugin
                 plugin_name = action.plugin_name
+                pending_key = action.pending_key or action.universal_id
 
                 async def _evict() -> None:
-                    await self._deps.lifecycle.shutdown.stop_plugin(
+                    stop_outcome = await self._deps.lifecycle.shutdown.stop_plugin(
                         victim_name,
                         reason="Scheduled for eviction",
                     )
+                    if stop_outcome.terminated:
+                        await uncancel_then_cleanup(
+                            self._deps.reevaluate_routing_key(pending_key),
+                        )
 
                 return (
                     f"At capacity. Evicting '{victim_name}' to make room for '{plugin_name}'.",

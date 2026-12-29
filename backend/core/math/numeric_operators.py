@@ -6,6 +6,7 @@ from __future__ import annotations
 import ast
 import math
 from fractions import Fraction
+from sys import float_info
 from typing import TYPE_CHECKING
 
 from core.math.errors import (
@@ -104,7 +105,7 @@ def require_number(value: MathValue) -> int | float:
 def _apply_arithmetic(operator: ast.operator, left: int | float, right: int | float) -> int | float:
     mixed_types = isinstance(left, float) != isinstance(right, float)
     wide_integer = any(
-        is_strict_int(value) and value.bit_length() > 1023 for value in (left, right)
+        is_strict_int(value) and value.bit_length() > float_info.mant_dig for value in (left, right)
     )
     if mixed_types and wide_integer and not isinstance(operator, ast.Pow):
         return _mixed_arithmetic(operator, left, right)

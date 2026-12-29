@@ -123,8 +123,9 @@ const createWebSocketContractBinding = <Payload>(options: WebSocketContractBindi
         eventType: options.contract.eventType,
         ...(options.label ? { label: options.label } : {}),
         handler: (payload: JsonValue, context: WebSocketDispatchContext): void | Promise<void> => {
+            let decoded: Payload;
             try {
-                return options.handler(options.contract.decode(payload), context);
+                decoded = options.contract.decode(payload);
             } catch (error) {
                 const runtimeError = ensureError(error);
                 if (options.onInvalidPayload) {
@@ -132,7 +133,9 @@ const createWebSocketContractBinding = <Payload>(options: WebSocketContractBindi
                     return;
                 }
                 errorHandler.error(options.label ?? options.contract.eventType, invalidPayloadMessage, runtimeError);
+                return;
             }
+            return options.handler(decoded, context);
         }
     };
 };

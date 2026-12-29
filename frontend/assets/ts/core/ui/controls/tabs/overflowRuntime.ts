@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { dom } from '@core/dom/dom.ts';
+import { collectMutationSubtreeMatches } from '@core/dom/mutationSubtrees.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
 import { createOverflowNavButton, OverflowNavController, type OverflowNavDirection } from '@core/ui/controls/OverflowNav.ts';
+import { scrollSelectedTabIntoView } from '@core/ui/controls/tabs/effects.ts';
 
-const TABS_NAV_SELECTOR = '.tabs-nav-wrapper > .tabs-nav';
+const TABS_NAV_SELECTOR = '.tabs-nav';
 
 interface TabsOverflowRuntimeService {
     initialize: () => void;
@@ -65,14 +67,16 @@ class TabsOverflowRuntime implements TabsOverflowRuntimeService {
     readonly #handleRecords = (records: MutationRecord[]): void => {
         let removedNodes = false;
         let boundNavs = false;
-        for (const record of records) {
-            record.addedNodes.forEach((node) => {
-                if (node instanceof HTMLElement && this.#bindWithin(node)) {
-                    boundNavs = true;
-                }
-            });
-            removedNodes ||= record.removedNodes.length > 0;
+        const matches = collectMutationSubtreeMatches(records, TABS_NAV_SELECTOR, 'added');
+        const candidates = new Set(Array.from(matches.values()).flat());
+        for (const nav of candidates) {
+            const wrapper = nav.parentElement;
+            if (wrapper instanceof HTMLElement && wrapper.classList.contains('tabs-nav-wrapper') && !this.#controllers.has(nav)) {
+                this.#bind(wrapper, nav);
+                boundNavs = true;
+            }
         }
+        removedNodes = records.some((record) => record.removedNodes.length > 0);
         if (removedNodes) {
             this.#releaseDetached();
         }
@@ -86,7 +90,7 @@ class TabsOverflowRuntime implements TabsOverflowRuntimeService {
         let bound = false;
         for (const nav of candidates) {
             const wrapper = nav.parentElement;
-            if (nav instanceof HTMLElement && wrapper instanceof HTMLElement && !this.#controllers.has(nav)) {
+            if (nav instanceof HTMLElement && wrapper instanceof HTMLElement && wrapper.classList.contains('tabs-nav-wrapper') && !this.#controllers.has(nav)) {
                 this.#bind(wrapper, nav);
                 bound = true;
             }
@@ -96,7 +100,13 @@ class TabsOverflowRuntime implements TabsOverflowRuntimeService {
 
     #bind(wrapper: HTMLElement, nav: HTMLElement): void {
         const controller = new OverflowNavController(nav, resolveTabsNavButton(wrapper, nav, 'left'), resolveTabsNavButton(wrapper, nav, 'right'), {
-            onUpdate: (state) => dom.toggleClass(wrapper, 'is-overflowing', state.canScrollLeft || state.canScrollRight)
+            onUpdate: (state) => {
+                const overflowing = state.canScrollLeft || state.canScrollRight;
+                if (wrapper.classList.contains('is-overflowing') === overflowing) return;
+                dom.toggleClass(wrapper, 'is-overflowing', overflowing);
+                dom.flush();
+                scrollSelectedTabIntoView(nav);
+            }
         });
         controller.initialize((target, type, listener, options) => this.#resources.addEventListener(target, type, listener, options));
         this.#controllers.set(nav, controller);

@@ -95,9 +95,9 @@ def run_json_command_probe(
     timeout: int,
     use_sudo: bool,
     json_field: str = "json",
-    framing: Literal["strict", "amd_smi"] = "strict",
+    framing: Literal["strict", "amd_smi", "ndjson"] = "strict",
 ) -> JsonCommandProbeResult:
-    if framing not in ("strict", "amd_smi"):
+    if framing not in ("strict", "amd_smi", "ndjson"):
         raise ValidationError("The vendor JSON framing policy is invalid.")
     try:
         result = executor.execute(list(command), timeout=timeout, shell=False, use_sudo=use_sudo)
@@ -129,12 +129,19 @@ def run_json_command_probe(
         _amd_json_framing(result.stdout) if framing == "amd_smi" else (result.stdout, ())
     )
     try:
-        payload = parse_json_value(
-            json_text,
-            field=json_field,
-            max_depth=MAX_JSON_NESTING_DEPTH,
-            reject_duplicate_keys=True,
-        )
+        frames = json_text.removesuffix("\n").split("\n") if framing == "ndjson" else [json_text]
+        parsed = [
+            parse_json_value(
+                frame,
+                field=json_field,
+                max_depth=MAX_JSON_NESTING_DEPTH,
+                reject_duplicate_keys=True,
+            )
+            for frame in frames
+        ]
+        if framing == "ndjson" and any(frame is None for frame in parsed):
+            raise ValidationError("The vendor command did not return valid JSON records.")
+        payload: JSONValue = parsed if framing == "ndjson" else parsed[0]
         if payload is None or (framing == "amd_smi" and not isinstance(payload, dict | list)):
             raise ValidationError("The vendor command did not return its expected JSON data.")
     except ValidationError as exception:

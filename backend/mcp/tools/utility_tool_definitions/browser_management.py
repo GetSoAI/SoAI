@@ -22,7 +22,7 @@ def build_browser_management_tool_definitions() -> dict[str, JSONDict]:
     return {
         "browser_resize": {
             "title": "Browser Resize",
-            "description": "Resize the browser viewport for the current session.",
+            "description": "Resize the active tab’s viewport to the requested width and height.",
             "icons": [build_tool_icon_entry(ICON_BROWSER_RESIZE)],
             "input_schema": {
                 "type": "object",
@@ -52,9 +52,8 @@ def build_browser_management_tool_definitions() -> dict[str, JSONDict]:
         "browser_persistence_reset": {
             "title": "Browser Persistence Reset",
             "description": (
-                "Delete the configured persistence data for this profile and session_scope. "
-                "Automatically resets either its user-data-dir profile or storage_state file. "
-                "Destructive recovery action; requires confirm=true."
+                "With confirm=true, close the browser session for the selected profile and "
+                "scope and delete its saved browsing state."
             ),
             "icons": [build_tool_icon_entry(ICON_BROWSER_RESET)],
             "input_schema": {

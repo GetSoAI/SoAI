@@ -174,10 +174,4 @@
     .chart-layer-interaction.is-x-resize-active {
         cursor: ew-resize;
     }
-
-    .chart-icon-fallback {
-        font-size: var(--font-size-body-md);
-        line-height: 1;
-        display: inline-block;
-    }
 }

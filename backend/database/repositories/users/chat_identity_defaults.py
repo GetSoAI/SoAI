@@ -60,15 +60,6 @@ class DatabaseChatIdentityDefaults:
             "updated_at_ms": int(updated_at_ms),
         }
 
-    async def upsert_user_display_name(self, user_id: int, user_display_name: str | None) -> None:
-        self.core.features.ensure_feature_enabled(FEATURE_PROMPTS)
-        normalized = user_display_name.strip() if isinstance(user_display_name, str) else None
-        await self.core.writer.queue_write_operation(
-            sync_upsert_user_display_name,
-            user_id,
-            normalized or None,
-        )
-
     def _sync_get(self, conn: sqlite3.Connection, user_id: int) -> JSONDict | None:
         cursor = conn.execute(
             "SELECT user_id, user_display_name, updated_at_ms FROM webui_chat_identity_defaults WHERE user_id = ?",

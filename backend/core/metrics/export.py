@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
 from core.files.export import (
+    build_ascending_order,
     build_export_timestamp_conditions,
     build_keyset_paginated_export_query,
     build_timestamped_export_filename,
@@ -60,7 +61,7 @@ async def iter_metrics_history_rows(
     validate_export_time_window(page_size=page_size, start_ts_ms=start_ts_ms, end_ts_ms=end_ts_ms)
 
     key_fields: tuple[str, ...] = ("timestamp", "metric_key")
-    order_by = ", ".join(f"{field} ASC" for field in key_fields)
+    order_by = build_ascending_order(key_fields)
     base_sql = (
         "SELECT * FROM (SELECT observed_at_ms AS timestamp, metric_key, value FROM metrics_history)"
     )

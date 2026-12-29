@@ -16,6 +16,7 @@ from core.mcp.jsonrpc_messages import classify_jsonrpc_message
 from core.mcp.mcp_2025_11_25 import MCP_SESSION_ID_HEADER
 from core.mcp.protocols_main import MCPServerProtocol
 from core.state.access import AccessAction
+from features.api.middleware.acl_enforcement import resolve_request_effective_actions
 from features.api.routes.mcp.routes.origin_validation import (
     resolve_current_user_id,
     validate_mcp_origin,
@@ -154,6 +155,11 @@ def register_routes(routers: ApiRouters) -> None:
                 session_id,
                 session_id,
                 protocol_version,
+                credential_actions=(
+                    await resolve_request_effective_actions(request)
+                    if classification.method == "tools/list"
+                    else frozenset()
+                ),
             )
         except MCPError as exception:
             public_message, public_data = project_mcp_error_fields(

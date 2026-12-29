@@ -30,5 +30,6 @@ const getDateTimeFormat = createIntlCache((locale, options: Intl.DateTimeFormatO
 const getRelativeTimeFormat = createIntlCache((locale, options: Intl.RelativeTimeFormatOptions) => new Intl.RelativeTimeFormat(resolveNumericPresentationLocale(locale), options));
 const getCollator = createIntlCache((locale, options: Intl.CollatorOptions) => new Intl.Collator(locale, options));
 const getListFormat = createIntlCache((locale, options: Intl.ListFormatOptions) => new Intl.ListFormat(locale, options));
+const getLanguageDisplayNames = createIntlCache((locale, options: Intl.DisplayNamesOptions) => new Intl.DisplayNames(locale, options));
 
-export { getCollator, getDateTimeFormat, getListFormat, getNumberFormat, getRelativeTimeFormat };
+export { getCollator, getDateTimeFormat, getLanguageDisplayNames, getListFormat, getNumberFormat, getRelativeTimeFormat };

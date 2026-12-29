@@ -9,10 +9,9 @@ from core.read_video.operations import (
     ReadVideoAudioChunkReservation,
     ReadVideoAudioSegmentValue,
 )
-from mcp.tools.read_audio_transcript import json_float
 
 if TYPE_CHECKING:
-    from core.types.json import JSONDict
+    from core.media.types import TranscriptionChunkResult
 
 __all__ = (
     "compute_audio_chunks",
@@ -51,42 +50,26 @@ def compute_audio_chunks(
 
 
 def map_chunk_segments(
-    payload: JSONDict,
+    transcript: TranscriptionChunkResult,
     *,
     chunk: ReadVideoAudioChunkReservation,
-    range_start_seconds: float,
-    range_end_seconds: float,
+    duration_seconds: float,
     segment_stride: int,
 ) -> tuple[str, tuple[ReadVideoAudioSegmentValue, ...]]:
-    transcript = payload.get("transcript")
-    if not isinstance(transcript, dict):
-        return "", ()
-    text_value = transcript.get("text")
-    text = str(text_value) if text_value is not None else ""
-    raw_segments = transcript.get("segments")
-    if not isinstance(raw_segments, list):
-        return text, ()
+    end_seconds = min(chunk.end_seconds, chunk.start_seconds + duration_seconds)
     result: list[ReadVideoAudioSegmentValue] = []
-    for local_index, item in enumerate(raw_segments):
-        if not isinstance(item, dict):
+    for local_index, segment in enumerate(transcript.segments):
+        start = max(chunk.start_seconds, chunk.start_seconds + segment.start_seconds)
+        end = min(end_seconds, chunk.start_seconds + segment.end_seconds)
+        if end <= start or not (text := segment.text.strip()):
             continue
-        seg_start = json_float(item.get("start"), default=0.0) + chunk.start_seconds
-        seg_end = json_float(item.get("end"), default=0.0) + chunk.start_seconds
-        clamped_start = max(range_start_seconds, min(seg_start, range_end_seconds))
-        clamped_end = max(range_start_seconds, min(seg_end, range_end_seconds))
-        if clamped_end <= clamped_start:
-            continue
-        seg_text = str(item.get("text")).strip()
-        if not seg_text:
-            continue
-        segment_index = chunk.chunk_index * segment_stride + local_index
         result.append(
             ReadVideoAudioSegmentValue(
-                segment_index=segment_index,
+                segment_index=chunk.chunk_index * segment_stride + local_index,
                 chunk_index=chunk.chunk_index,
-                start_seconds=clamped_start,
-                end_seconds=clamped_end,
-                text=seg_text,
-            ),
+                start_seconds=start,
+                end_seconds=end,
+                text=text,
+            )
         )
-    return text, tuple(result)
+    return transcript.text, tuple(result)

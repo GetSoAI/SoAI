@@ -1,7 +1,7 @@
 /* SoAI - Auth-owned unresolved identity mutation recovery [frontend/assets/ts/core/auth/identityMutationRecovery.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { IdentityMutationStatus, IdentityMutationSuccess, SessionRotationRecovery } from '@core/api/contracts/webuiIdentityMutationContracts.ts';
+import { identityMutationFailure, type IdentityMutationStatus, type IdentityMutationSuccess, type SessionRotationRecovery } from '@core/api/contracts/webuiIdentityMutationContracts.ts';
 import { APIError, isNetworkError } from '@core/apiError.ts';
 import { runSelfMutationWithRecovery, type SelfMutationRecoveryRequest } from '@core/auth/rotationRecovery.ts';
 import type { ApiInterface, StorageInterface, WebuiUser } from '@core/auth/types.ts';
@@ -20,8 +20,6 @@ interface InitiatedIdentityMutationRequest {
     status: (finalizeAbsence: boolean, signal: AbortSignal) => Promise<IdentityMutationStatus>;
     currentUser: (signal: AbortSignal) => Promise<WebuiUser>;
 }
-
-const failureFromStatus = (status: Extract<IdentityMutationStatus, { status: 'failed' }>): APIError => new APIError(409, 'Identity mutation failed.', status.traceId === null ? { code: status.errorCode } : { code: status.errorCode, traceId: status.traceId });
 
 const createRecord = (actorId: number, request: InitiatedIdentityMutationRequest): UnresolvedIdentityMutation => {
     if (request.targetUserId !== actorId) throw new Error('Self identity mutation target must match the authenticated actor.');
@@ -68,7 +66,7 @@ const runInitiatedIdentityMutation = async (actorId: number, storage: StorageInt
 
 const statusSuccess = async (api: ApiInterface, status: IdentityMutationStatus, signal: AbortSignal): Promise<IdentityMutationSuccess | null> => {
     if (status.status === 'not_found') return null;
-    if (status.status === 'failed') throw failureFromStatus(status);
+    if (status.status === 'failed') throw identityMutationFailure(status);
     return { operationId: status.operationId, user: await api.webui.users.current({ signal, authTransitionOwned: true }) };
 };
 

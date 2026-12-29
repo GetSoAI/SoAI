@@ -5,7 +5,8 @@ import type { GlobalPresentationOwner, NavigationOptions } from '@core/routing/r
 import type { DomPropertyValue } from '@core/dom/propertyValues.ts';
 import type { HeaderEscapableValue, HeaderServiceResolver, IconOptions } from '@core/layout/HeaderInterface.ts';
 
-import type { SearchItem } from '@core/search/searchTypes.ts';
+import type { SearchCategoryStateMarkupOptions } from '@core/search/searchCategoryStateMarkup.ts';
+import type { SearchItem, SearchOptions } from '@core/search/searchTypes.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import type { TelemetryValue } from '@core/telemetry/contracts.ts';
 
@@ -38,7 +39,7 @@ export interface SearchManagerHost {
 export interface SearchPanelInterface {
     initialize: () => Promise<void>;
     isInitialized?: boolean | undefined;
-    search: (query: string, limit: number, options: { immediate: boolean; signal?: AbortSignal | null | undefined }) => Promise<SearchItem[]>;
+    search: (query: string, limit: number, options: SearchOptions) => Promise<SearchItem[]>;
     searchFiles: (query: string, limit: number, options?: { signal?: AbortSignal | null | undefined }) => Promise<SearchItem[]>;
     openPromptPreview: (promptId: string) => Promise<boolean>;
     isSystemReady?: () => boolean;
@@ -53,6 +54,12 @@ export interface SearchManagerRefs {
     input: HTMLInputElement;
     button: HTMLElement;
     dropdown: HTMLElement;
+}
+
+export interface SearchFloatingRefs {
+    backdrop: HTMLElement;
+    back: HTMLElement;
+    bar: HTMLElement;
 }
 
 export interface SearchManagerCollapseOptions {
@@ -75,6 +82,8 @@ export interface StatusManagerInterface {
 
 export interface SearchManagerState {
     expanded: boolean;
+    floatingSession: boolean;
+    floatingGlyphAnimations: Animation[];
     selectedIndex: number;
     timeoutId: number | null;
     blurTimeoutId: number | null;
@@ -103,6 +112,7 @@ export interface HeaderSearchManagerContract extends SearchManagerState {
     isSessionActive: (token: number) => boolean;
     resetDropdown: () => void;
     cancelPendingSearch: () => void;
+    setSearchBusy: (busy: boolean) => void;
     resetResults: () => void;
     hideDropdown: () => void;
     collapse: (options?: SearchManagerCollapseOptions) => void;
@@ -118,7 +128,7 @@ export interface HeaderSearchManagerContract extends SearchManagerState {
     performSearch: (query: string, token?: number) => Promise<void>;
 
     displayResults: (results: SearchItem[]) => void;
-    displayResultsWithCategoryState: (results: SearchItem[], state: { category: string; type: 'loading' | 'empty' | 'error'; message: string }) => void;
+    displayResultsWithCategoryState: (results: SearchItem[], state: SearchCategoryStateMarkupOptions, extraState?: SearchCategoryStateMarkupOptions) => void;
     displayNoResults: (query: string) => void;
     displaySearchInitializing: () => void;
     displaySearchError: (error?: Error) => void;

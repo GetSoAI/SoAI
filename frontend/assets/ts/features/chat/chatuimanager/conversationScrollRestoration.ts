@@ -1,14 +1,15 @@
 /* SoAI - Anchored conversation scroll restoration lifecycle [frontend/assets/ts/features/chat/chatuimanager/conversationScrollRestoration.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { prefersReducedMotion } from '@core/animations/prefersReducedMotion.ts';
+import { isReducedAnimationScope } from '@core/animations/speed.ts';
+import { createDeferred } from '@core/runtime/deferred.ts';
 import { clampNumber } from '@core/primitives/clampNumber.ts';
 import { acquireMainTimelineCoordinator } from '@features/chat/mainTimelineCoordinator.ts';
-import { CHAT_SELECTORS } from '@features/chat/chatConstants.ts';
-import { isMainTimelineUserScrollIntent, markUserScrollIntent, syncAutoScrollLockAttribute } from '@features/chat/chatuimanager/autoScrollLockRuntime.ts';
+import { CHAT_CONVERSATION_CONTENT_HIDDEN_CLASS, CHAT_SELECTORS } from '@features/chat/chatConstants.ts';
+import { cancelUserScrollReveal, isMainTimelineUserScrollIntent, markUserScrollIntent, syncAutoScrollLockAttribute } from '@features/chat/chatuimanager/autoScrollLockRuntime.ts';
 import { captureFirstVisibleMessageAnchor, resolveMessageScrollAnchorScrollTop, type MessageWindowScrollAnchor } from '@features/chat/chatuimanager/messageWindowScrollAnchor.ts';
 import type { ChatUIManagerContext } from '@features/chat/chatuimanager/types.ts';
-import { isMainTimelineAtBottom, writeMainTimelineScrollTop } from '@features/chat/mainTimelineScroll.ts';
+import { isMainTimelineAtBottom, isMainTimelineAutoScrollLocked, isMainTimelineMeasurementAtBottom, writeMainTimelineScrollTop, type MainTimelineScrollMeasurement } from '@features/chat/mainTimelineScroll.ts';
 import { resolvePersistedMessageCursor } from '@features/chat/message/persistedMessageIdentity.ts';
 import type { MessageCursor } from '@features/chat/storage/storageModels.ts';
 import type { ConversationContract } from '@features/chat/ChatTypes.ts';
@@ -18,6 +19,7 @@ const CONVERSATION_SCROLL_SNAPSHOT_PERSIST_DELAY_MS = 250;
 const SMOOTH_SCROLL_DURATION_MS = 500;
 const SMOOTH_SCROLL_MAX_FRAME_STEP_MS = 50;
 const SMOOTH_SCROLL_DEADLINE_MS = 4000;
+const HIDDEN_RESTORE_GLIDE_VIEWPORT_DIVISOR = 4;
 const RESTORE_INTENT_EVENTS = ['wheel', 'touchstart', 'pointerdown'];
 
 const resolveRestorationScrollTop = (messagesArea: HTMLElement, renderAnchor: MessageWindowScrollAnchor | 'bottom'): number | null => {
@@ -28,7 +30,14 @@ const resolveRestorationScrollTop = (messagesArea: HTMLElement, renderAnchor: Me
 
 type RestoreCompletion = (cancelled: boolean) => void;
 
+export const currentTimelineId = (context: ChatUIManagerContext): string => normalizeConversationId(context.dependencies.session.privateTimeline?.()?.thread?.id ?? context.dependencies.session.getCurrentConversationId());
+
 const resolveScrollAnchorCursor = (context: ChatUIManagerContext, conversation: ConversationContract | null, renderAnchor: MessageWindowScrollAnchor): MessageCursor | null => {
+    const timeline = context.dependencies.session.privateTimeline?.();
+    if (timeline) {
+        const message = timeline.get(renderAnchor.messageId);
+        return message ? { id: message.position, createdAtMs: message.created } : null;
+    }
     const reference = context.dependencies.messageManager.resolveMessageReference(conversation, renderAnchor.messageId);
     const directCursor = reference?.message ? resolvePersistedMessageCursor(reference.message) : null;
     if (directCursor !== null || renderAnchor.assistantTurnTimestamp === null || conversation === null) return directCursor;
@@ -67,18 +76,19 @@ const setupConversationScrollSnapshotPersistence = (context: ChatUIManagerContex
 
 const isConversationScrollRestoreActive = (context: ChatUIManagerContext): boolean => context.state.activeConversationScrollRestore !== null;
 
-const captureCurrentConversationScrollSnapshot = (context: ChatUIManagerContext): void => {
+const captureCurrentConversationScrollSnapshot = (context: ChatUIManagerContext, measurement?: MainTimelineScrollMeasurement): void => {
     if (isConversationScrollRestoreActive(context)) return;
-    const conversationId = normalizeConversationId(context.dependencies.session.getCurrentConversationId());
+    const conversationId = currentTimelineId(context);
     if (!conversationId) return;
     if (context.state.pendingConversationScrollRestoreConversationId === conversationId || context.state.failedConversationScrollRestoreConversationId === conversationId) return;
     const messagesArea = context.dependencies.optionalUI(CHAT_SELECTORS.MESSAGES_AREA);
     if (!(messagesArea instanceof HTMLElement)) return;
     const conversation = context.dependencies.session.getCurrentConversation();
+    const followLatest = !(context.dependencies.session.privateTimeline?.()?.hasNewer ?? conversation?.history?.hasNewer) && (isMainTimelineAutoScrollLocked(messagesArea) || (measurement ? isMainTimelineMeasurementAtBottom(measurement) : isMainTimelineAtBottom(messagesArea)));
+    if (followLatest && context.dependencies.navigation.getConversationScrollSnapshot(conversationId)?.followLatest === true) return;
     const renderAnchor = captureFirstVisibleMessageAnchor(messagesArea);
     const cursor = renderAnchor === null ? null : resolveScrollAnchorCursor(context, conversation, renderAnchor);
     if (renderAnchor === null || cursor === null) return;
-    const followLatest = isMainTimelineAtBottom(messagesArea) && conversation?.history?.hasNewer !== true;
     context.dependencies.navigation.rememberConversationScrollSnapshot(conversationId, { cursor, renderAnchor, followLatest });
     scheduleConversationScrollSnapshotPersist(context);
 };
@@ -92,6 +102,7 @@ const resolveConversationScrollRestoreCursor = (context: ChatUIManagerContext, c
 
 const prepareConversationScrollRestore = (context: ChatUIManagerContext, conversationId: string | null): boolean => {
     const normalizedConversationId = normalizeConversationId(conversationId);
+    cancelUserScrollReveal(context);
     context.state.conversationScrollRestoreGeneration += 1;
     cancelActiveConversationScrollRestore(context, false);
     context.state.failedConversationScrollRestoreConversationId = null;
@@ -103,7 +114,7 @@ const prepareConversationScrollRestore = (context: ChatUIManagerContext, convers
 
 const consumeConversationScrollRestore = (context: ChatUIManagerContext): { conversationId: string; renderAnchor: MessageWindowScrollAnchor | 'bottom' } | null => {
     const pendingConversationId = normalizeConversationId(context.state.pendingConversationScrollRestoreConversationId);
-    const currentConversationId = normalizeConversationId(context.dependencies.session.getCurrentConversationId());
+    const currentConversationId = currentTimelineId(context);
     if (!pendingConversationId || pendingConversationId !== currentConversationId) return null;
     const snapshot = context.dependencies.navigation.getConversationScrollSnapshot(pendingConversationId);
     context.state.pendingConversationScrollRestoreConversationId = null;
@@ -123,11 +134,13 @@ const releaseActiveRestore = (context: ChatUIManagerContext, cancelled: boolean,
     disposeActiveRestoreLifecycle(context, active);
     if (context.state.activeConversationScrollRestore === active) {
         context.state.activeConversationScrollRestore = null;
-        if (cancelled && notifyCompletion && active.renderAnchor !== 'bottom' && !context.state.autoScrollUserIntentActive && normalizeConversationId(context.dependencies.session.getCurrentConversationId()) === active.conversationId) {
+        if (cancelled && notifyCompletion && active.renderAnchor !== 'bottom' && !context.state.autoScrollUserIntentActive && currentTimelineId(context) === active.conversationId) {
             context.state.failedConversationScrollRestoreConversationId = active.conversationId;
         }
         syncAutoScrollLockAttribute(context, active.messagesArea);
     }
+    active.firstMovement.resolve();
+    active.settled.resolve();
     if (notifyCompletion) active.completion(cancelled);
 };
 
@@ -136,9 +149,10 @@ function cancelActiveConversationScrollRestore(context: ChatUIManagerContext, no
 }
 
 const beginConversationScrollRestore = (context: ChatUIManagerContext, messagesArea: HTMLElement, onCompletion: RestoreCompletion, destination: 'saved-position' | 'bottom' = 'saved-position'): boolean => {
-    const conversationId = normalizeConversationId(context.dependencies.session.getCurrentConversationId());
+    const conversationId = currentTimelineId(context);
     if (destination === 'bottom' && !conversationId) return false;
     if (destination === 'bottom') {
+        cancelUserScrollReveal(context);
         context.state.conversationScrollRestoreGeneration += 1;
         cancelActiveConversationScrollRestore(context, true);
         context.state.pendingConversationScrollRestoreConversationId = null;
@@ -158,14 +172,15 @@ const beginConversationScrollRestore = (context: ChatUIManagerContext, messagesA
     const complete = (cancelled: boolean): void => {
         const active = context.state.activeConversationScrollRestore;
         if (active === null || active.generation !== generation || active.messagesArea !== messagesArea) return;
-        const currentConversationId = normalizeConversationId(context.dependencies.session.getCurrentConversationId());
+        const currentConversationId = currentTimelineId(context);
         const wasCancelled = cancelled || !messagesArea.isConnected || currentConversationId !== active.conversationId;
         const settledTarget = wasCancelled ? null : resolveRestorationScrollTop(messagesArea, active.renderAnchor);
         const missedTarget = settledTarget === null || Math.abs(settledTarget - messagesArea.scrollTop) > 1;
-        releaseActiveRestore(context, wasCancelled || missedTarget, true);
+        releaseActiveRestore(context, wasCancelled || (active.renderAnchor !== 'bottom' && missedTarget), true);
     };
-    const active: NonNullable<ChatUIManagerContext['state']['activeConversationScrollRestore']> = { conversationId: restore.conversationId, generation, messagesArea, renderAnchor: restore.renderAnchor, disposers: [], deadlineTimer: null, completion: onCompletion };
+    const active: NonNullable<ChatUIManagerContext['state']['activeConversationScrollRestore']> = { conversationId: restore.conversationId, generation, messagesArea, renderAnchor: restore.renderAnchor, disposers: [], deadlineTimer: null, firstMovement: createDeferred(), settled: createDeferred(), completion: onCompletion };
     context.state.activeConversationScrollRestore = active;
+    cancelUserScrollReveal(context);
     context.state.autoScrollEnabled = false;
     context.state.autoScrollUserIntentActive = false;
     syncAutoScrollLockAttribute(context, messagesArea);
@@ -178,7 +193,7 @@ const beginConversationScrollRestore = (context: ChatUIManagerContext, messagesA
     let pausedAt: number | null = null;
     const measureFrame = (): (() => void) | null => {
         if (context.state.activeConversationScrollRestore !== active || pauseWhileHidden()) return null;
-        const currentConversationId = normalizeConversationId(context.dependencies.session.getCurrentConversationId());
+        const currentConversationId = currentTimelineId(context);
         const currentTarget = resolveRestorationScrollTop(messagesArea, active.renderAnchor);
         if (!messagesArea.isConnected || currentConversationId !== active.conversationId || currentTarget === null) {
             cancelActiveConversationScrollRestore(context, true);
@@ -194,7 +209,7 @@ const beginConversationScrollRestore = (context: ChatUIManagerContext, messagesA
         previousFrameAt = now;
         if (Math.abs(currentTarget - targetScrollTop) > 1) {
             targetScrollTop = currentTarget;
-            if (active.renderAnchor !== 'bottom') {
+            if (active.renderAnchor !== 'bottom' || messagesArea.scrollTop === originScrollTop) {
                 originScrollTop = messagesArea.scrollTop;
                 segmentStartedAt = now;
             }
@@ -203,7 +218,8 @@ const beginConversationScrollRestore = (context: ChatUIManagerContext, messagesA
         const nextTop = originScrollTop + (targetScrollTop - originScrollTop) * (1 - (1 - progress) ** 3);
         return () => {
             if (context.state.activeConversationScrollRestore !== active || pausedAt !== null) return;
-            writeMainTimelineScrollTop(messagesArea, nextTop);
+            const previousTop = messagesArea.scrollTop;
+            if (writeMainTimelineScrollTop(messagesArea, nextTop, previousTop) !== previousTop) active.firstMovement.resolve();
             if (progress === 1) complete(false);
             else coordinator.scheduleFrame('conversation-scroll-restore', measureFrame);
         };
@@ -247,7 +263,11 @@ const beginConversationScrollRestore = (context: ChatUIManagerContext, messagesA
     };
     for (const eventName of RESTORE_INTENT_EVENTS) active.disposers.push(context.dependencies.runtime.on(messagesArea, eventName, cancelFromUserIntent, { passive: true }));
     active.disposers.push(context.dependencies.runtime.on(context.dependencies.dom.getDocument(), 'keydown', cancelFromUserIntent, { passive: true }));
-    if (prefersReducedMotion(messagesArea) || targetScrollTop === messagesArea.scrollTop) {
+    const revealGlide = messagesArea.clientHeight / HIDDEN_RESTORE_GLIDE_VIEWPORT_DIVISOR;
+    if (messagesRoot.classList.contains(CHAT_CONVERSATION_CONTENT_HIDDEN_CLASS) && Math.abs(targetScrollTop - originScrollTop) > revealGlide) {
+        originScrollTop = writeMainTimelineScrollTop(messagesArea, targetScrollTop - Math.sign(targetScrollTop - originScrollTop) * revealGlide, originScrollTop);
+    }
+    if (isReducedAnimationScope(messagesArea) || (destination === 'saved-position' && targetScrollTop === messagesArea.scrollTop)) {
         writeMainTimelineScrollTop(messagesArea, targetScrollTop);
         complete(false);
         return true;
@@ -269,6 +289,7 @@ const forgetConversationScrollSnapshot = (context: ChatUIManagerContext, convers
 };
 
 const disposeConversationScrollRestoration = (context: ChatUIManagerContext): void => {
+    cancelUserScrollReveal(context);
     context.state.conversationScrollRestoreGeneration += 1;
     cancelActiveConversationScrollRestore(context, false);
     context.state.failedConversationScrollRestoreConversationId = null;

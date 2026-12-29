@@ -8,6 +8,7 @@ from collections.abc import Coroutine, Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
 
+from core.concurrency.cancellation_cleanup import cancellation_cleanup
 from core.concurrency.ephemeral_tasks import create_ephemeral_task
 
 __all__ = (
@@ -143,5 +144,14 @@ async def race_queue_operation_against_signals[T](
             signal_index=None,
         )
     except asyncio.CancelledError:
-        await _cleanup_race_tasks(operation_task, signal_tasks)
-        raise
+        recovered, recovered_value = await cancellation_cleanup(
+            _cleanup_race_tasks(operation_task, signal_tasks),
+            retain_resources_until_complete=True,
+        )
+        if not recovered:
+            raise
+        return QueueRaceResult(
+            outcome=QueueRaceOutcome.OPERATION_COMPLETED,
+            value=recovered_value,
+            signal_index=None,
+        )

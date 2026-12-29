@@ -1,13 +1,15 @@
 /* SoAI - Chat feature inline activity header children patching [frontend/assets/ts/features/chat/message/messageview/inlineActivityHeaderChildrenPatching.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { insertWithPresence, isPresenceExiting, removeWithPresence } from '@core/animations/presence/public.ts';
+import { insertWithPresence, isPresenceExiting, preparePresenceEnter, removeWithPresence } from '@core/animations/presence/public.ts';
 import { replaceContentWithFade } from '@core/animations/contentReplacement.ts';
 import { haveEqualChildNodes, syncAttribute, syncAttributes, syncClass, syncTextContent } from '@core/dom/patching.ts';
 import { reapplyInlineActivityDetailsPendingChrome } from '@features/chat/message/inlineActivityDetailsPendingState.ts';
 import { patchInlineActivityPreviewNode } from '@features/chat/message/messageview/inlineActivityPreviewPatching.ts';
+import { INLINE_ACTIVITY_DURATION_COUNTING_ATTRIBUTE } from '@features/chat/message/messageview/inlineActivityDuration.ts';
+import { ownsToolPreviewEntrance, patchCollapsedHeader } from '@features/chat/message/messageview/inlineActivityHeaderMotion.ts';
 import { patchInlineActivityLayoutWithMotion } from '@features/chat/message/messageview/inlineActivityLayoutMotion.ts';
-import { insertBeforeHeaderActions, moveBeforeAnchorIfAfter, removeUnownedHeaderDurationNodes, resolveHeaderChildren } from '@features/chat/message/messageview/inlineActivityHeaderChildrenDomOps.ts';
+import { insertBeforeHeaderActions, moveBeforeAnchorIfAfter, removeUnownedHeaderDurationNodes, resolveHeaderChildren, resolveInlineActivityPreviewText } from '@features/chat/message/messageview/inlineActivityHeaderChildrenDomOps.ts';
 
 const INLINE_ACTIVITY_STOP_REQUESTED_ATTRIBUTE = 'data-inline-activity-stop-requested';
 
@@ -73,29 +75,46 @@ const patchDurationNode = (existingHeader: HTMLElement, createdHeader: HTMLEleme
         insertBeforeHeaderActions(existingHeader, createdDuration.cloneNode(true));
         return true;
     }
-    const commit = (): boolean => {
-        let updated = syncTextContent(existingDuration, createdDuration.textContent ?? '');
-        if (syncClass(existingDuration, createdDuration)) updated = true;
-        if (syncAttributes({ target: existingDuration, source: createdDuration })) updated = true;
-        return updated;
+    const nextLabel = createdDuration.textContent ?? '';
+    const syncPresentation = (): boolean => {
+        const classChanged = syncClass(existingDuration, createdDuration);
+        return syncAttributes({ target: existingDuration, source: createdDuration }) || classChanged;
     };
     const activity = existingHeader.closest('.inline-activity');
-    if (activity?.classList.contains('inline-activity-type-loading') && !activity.classList.contains('inline-activity-status-running')) {
+    const settled = activity?.classList.contains('inline-activity-status-running') === false;
+    if (!settled && existingDuration.hasAttribute(INLINE_ACTIVITY_DURATION_COUNTING_ATTRIBUTE)) return changed;
+    if (settled && activity.getAttribute('data-collapsed') !== 'true' && activity.classList.contains('inline-activity-type-loading')) {
         return (
             replaceContentWithFade(
                 existingDuration,
                 createdDuration.outerHTML,
                 () => {
-                    patchInlineActivityLayoutWithMotion(existingHeader, commit);
+                    patchInlineActivityLayoutWithMotion(existingHeader, () => {
+                        const labelChanged = syncTextContent(existingDuration, nextLabel);
+                        return syncPresentation() || labelChanged;
+                    });
                 },
                 existingDuration.outerHTML
             ) || changed
         );
     }
-    return commit() || changed;
+    if (syncPresentation()) changed = true;
+    return (
+        replaceContentWithFade(
+            existingDuration,
+            nextLabel,
+            (label) => {
+                syncTextContent(existingDuration, label);
+            },
+            existingDuration.textContent,
+            settled && existingHeader.ownerDocument.visibilityState === 'visible'
+        ) || changed
+    );
 };
 
 const applyInlineActivityHeaderChildrenPatch = (existingHeader: HTMLElement, createdHeader: HTMLElement): boolean => {
+    const activity = existingHeader.closest('.inline-activity');
+    const collapsed = activity instanceof HTMLElement && activity.getAttribute('data-collapsed') === 'true';
     let changed = false;
     if (syncClass(existingHeader, createdHeader)) {
         changed = true;
@@ -103,22 +122,12 @@ const applyInlineActivityHeaderChildrenPatch = (existingHeader: HTMLElement, cre
     if (syncAttribute({ target: existingHeader, source: createdHeader, name: 'data-action' })) {
         changed = true;
     }
-    if (syncAttribute({ target: existingHeader, source: createdHeader, name: 'data-call-id' })) {
-        changed = true;
+    const callChanged = syncAttribute({ target: existingHeader, source: createdHeader, name: 'data-call-id' });
+    if (callChanged) changed = true;
+    for (const name of ['role', 'tabindex', 'data-presence-morph', 'aria-disabled', 'data-toggle-disabled', 'data-tooltip', 'aria-label']) {
+        if (syncAttribute({ target: existingHeader, source: createdHeader, name })) changed = true;
     }
-    if (syncAttribute({ target: existingHeader, source: createdHeader, name: 'aria-disabled' })) {
-        changed = true;
-    }
-    if (syncAttribute({ target: existingHeader, source: createdHeader, name: 'data-toggle-disabled' })) {
-        changed = true;
-    }
-    if (syncAttribute({ target: existingHeader, source: createdHeader, name: 'data-tooltip' })) {
-        changed = true;
-    }
-    if (syncAttribute({ target: existingHeader, source: createdHeader, name: 'aria-label' })) {
-        changed = true;
-    }
-    const existingChildren = resolveHeaderChildren(existingHeader);
+    const existingChildren = resolveHeaderChildren(existingHeader, activity?.classList.contains('inline-activity-group-summary'));
     const createdChildren = resolveHeaderChildren(createdHeader);
     const name = existingChildren.name;
     if (syncHeaderChildNode({ existingHeader, existingNode: existingChildren.leadingIcon, createdNode: createdChildren.leadingIcon, anchor: existingChildren.statusLed ?? existingChildren.icon ?? name })) {
@@ -159,10 +168,11 @@ const applyInlineActivityHeaderChildrenPatch = (existingHeader: HTMLElement, cre
         if (syncAttributes({ target: existingName, source: createdName })) {
             changed = true;
         }
-        if (existingName.textContent !== createdName.textContent) {
-            existingName.textContent = createdName.textContent;
-            changed = true;
-        }
+        changed = collapsed
+            ? syncTextContent(existingName, createdName.textContent ?? '') || changed
+            : replaceContentWithFade(existingName, createdName.textContent ?? '', (value) => {
+                  patchInlineActivityLayoutWithMotion(existingHeader, () => syncTextContent(existingName, value));
+              }) || changed;
     } else if (createdName) {
         const currentChildren = resolveHeaderChildren(existingHeader);
         const separatorDot = currentChildren.separatorDot;
@@ -180,6 +190,16 @@ const applyInlineActivityHeaderChildrenPatch = (existingHeader: HTMLElement, cre
         existingName.remove();
         changed = true;
     }
+    const currentCount = existingChildren.count;
+    const nextCount = createdChildren.count;
+    if (currentCount && nextCount) changed = syncTextContent(currentCount, nextCount.textContent ?? '') || changed;
+    else if (currentCount) {
+        currentCount.remove();
+        changed = true;
+    } else if (nextCount && name) {
+        name.after(nextCount.cloneNode(true));
+        changed = true;
+    }
     const existingSeparatorDot = existingChildren.separatorDot;
     const createdSeparatorDot = createdChildren.separatorDot;
     if (createdSeparatorDot && existingSeparatorDot) {
@@ -190,7 +210,8 @@ const applyInlineActivityHeaderChildrenPatch = (existingHeader: HTMLElement, cre
             changed = true;
         }
     } else if (createdSeparatorDot) {
-        insertBeforeHeaderActions(existingHeader, createdSeparatorDot.cloneNode(true));
+        const anchor = existingChildren.preview ?? existingChildren.duration ?? existingChildren.stopButton ?? existingChildren.closeButton;
+        existingHeader.insertBefore(createdSeparatorDot.cloneNode(true), anchor);
         changed = true;
     } else if (existingSeparatorDot) {
         existingSeparatorDot.remove();
@@ -202,16 +223,16 @@ const applyInlineActivityHeaderChildrenPatch = (existingHeader: HTMLElement, cre
     if (patchDurationNode(existingHeader, createdHeader)) {
         changed = true;
     }
-    const activity = existingHeader.closest('.inline-activity');
     const stopRequested = activity instanceof HTMLElement && activity.getAttribute(INLINE_ACTIVITY_STOP_REQUESTED_ATTRIBUTE) === 'true';
-    const createdStopButton = stopRequested ? null : createdChildren.stopButton;
-    const actionChildren = resolveHeaderChildren(existingHeader, true);
-    if (syncHeaderChildNode({ existingHeader, existingNode: actionChildren.stopButton, createdNode: createdStopButton, anchor: actionChildren.closeButton, presence: true })) {
-        changed = true;
-    }
-    const refreshedActionChildren = resolveHeaderChildren(existingHeader, true);
-    if (syncHeaderChildNode({ existingHeader, existingNode: refreshedActionChildren.closeButton, createdNode: createdChildren.closeButton, anchor: null, presence: true })) {
-        changed = true;
+    if (!collapsed || callChanged || Boolean(existingChildren.stopButton) !== Boolean(createdChildren.stopButton) || Boolean(existingChildren.closeButton) !== Boolean(createdChildren.closeButton)) {
+        const actionChildren = resolveHeaderChildren(existingHeader, true);
+        if (syncHeaderChildNode({ existingHeader, existingNode: actionChildren.stopButton, createdNode: stopRequested ? null : createdChildren.stopButton, anchor: actionChildren.closeButton, presence: true })) {
+            changed = true;
+        }
+        const refreshedActionChildren = resolveHeaderChildren(existingHeader, true);
+        if (syncHeaderChildNode({ existingHeader, existingNode: refreshedActionChildren.closeButton, createdNode: createdChildren.closeButton, anchor: null, presence: true })) {
+            changed = true;
+        }
     }
     if (activity instanceof HTMLElement) {
         reapplyInlineActivityDetailsPendingChrome(activity);
@@ -251,7 +272,19 @@ const applyInlineActivityHeaderChildrenPatch = (existingHeader: HTMLElement, cre
 };
 
 const patchInlineActivityHeaderChildrenInPlace = (existingHeader: HTMLElement, createdHeader: HTMLElement): boolean => {
-    return patchInlineActivityLayoutWithMotion(existingHeader, () => applyInlineActivityHeaderChildrenPatch(existingHeader, createdHeader));
+    const activity = existingHeader.closest('.inline-activity');
+    const animateToolPreview = activity instanceof HTMLElement && ownsToolPreviewEntrance(activity);
+    const previousPreview = animateToolPreview ? resolveHeaderChildren(existingHeader).preview : null;
+    const previousText = previousPreview === null ? null : (resolveInlineActivityPreviewText(previousPreview)?.textContent ?? null);
+    const commit = (): boolean => applyInlineActivityHeaderChildrenPatch(existingHeader, createdHeader);
+    const collapsed = activity?.getAttribute('data-collapsed') === 'true';
+    const changed = collapsed ? patchCollapsedHeader(existingHeader, createdHeader, commit) : commit();
+    if (animateToolPreview && changed && (!collapsed || !previousText)) {
+        const preview = resolveHeaderChildren(existingHeader).preview;
+        const text = preview === null ? null : resolveInlineActivityPreviewText(preview);
+        if (text instanceof HTMLElement && text.textContent && text.textContent !== previousText) preparePresenceEnter(text, true)();
+    }
+    return changed;
 };
 
 export { patchInlineActivityHeaderChildrenInPlace };

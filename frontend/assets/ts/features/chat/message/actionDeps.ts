@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { PresentationOwner } from '@core/routing/router/types.ts';
+import type { InlineActivityDetailsCancelRequest } from '@features/chat/message/inlineActivityDetailsIdentity.ts';
 import type { AssistantMessageRenderPort } from '@features/chat/message/assistantMessageDomPatch.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
@@ -15,6 +16,7 @@ import type { ChatMessageRuntimeOperations } from '@features/chat/message/runtim
 import type { ConversationRunningActivitySnapshot } from '@features/chat/storage/storageModels.ts';
 
 interface ChatMessageActionData {
+    participant?: { message: import('@core/api/contracts/peopleChat.ts').PeopleMessage; threadId: string; attachment(id: string): string; remove(): Promise<void> };
     timestamp?: string | null;
     knowledgeAttachmentId?: string | null;
     callId?: string | null;
@@ -33,6 +35,7 @@ interface ChatMessageActionSessionPort {
 
 interface ChatMessageActionPresentationPort {
     assistantRenderPort: AssistantMessageRenderPort;
+    cancelInlineActivityDetailsRender: (request: InlineActivityDetailsCancelRequest) => void;
     domChangeTarget: EventTarget;
     getIcon: (name: IconName, options?: IconOptions) => TrustedHtml;
     resolveMessageReference: MessageReferenceResolver;
@@ -50,9 +53,9 @@ interface ChatMessageActionPresentationPort {
 interface ChatMessageActionInteractionPort extends CopyActionDependencies {
     showMessageModal: (message: ChatMessage) => void;
     showAttachmentOverflowModal: (inputArguments: AttachmentOverflowShowArguments) => void;
-    requestMessageDelete: (conversation: ConversationContract, messageDomId: string) => Promise<void>;
-    commitMessageDeleteNow: (conversation: ConversationContract, messageDomId: string) => Promise<void>;
-    undoMessageDelete: (conversation: ConversationContract, messageDomId: string) => Promise<void>;
+    requestMessageDelete: (conversation: ConversationContract | { threadId: string; remove(): Promise<void> }, messageDomId: string) => Promise<void>;
+    commitMessageDeleteNow: (conversation: ConversationContract | string, messageDomId: string) => Promise<void>;
+    undoMessageDelete: (conversation: ConversationContract | string, messageDomId: string) => Promise<void>;
 }
 
 interface ChatMessageActionsDependencies {

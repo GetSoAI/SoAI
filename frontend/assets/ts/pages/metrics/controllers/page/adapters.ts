@@ -48,8 +48,7 @@ const buildCandlestickContext = (host: MetricsPageAdaptersHost): CandlestickHist
         chartHardLimit: host.state.chartHardLimit,
         monitoringIntervalMs: host.state.monitoringIntervalMs,
         historyApiPointCap: host.state.historyApiPointCap,
-        maxHistoryPoints: host.state.maxHistoryPoints,
-        currentHistoryPointBudget: host.state.currentHistoryPointBudget
+        maxHistoryPoints: host.state.maxHistoryPoints
     },
     state: {
         candlestickIntervalMinutes: host.state.candlestickIntervalMinutes,
@@ -77,7 +76,6 @@ const syncCandlestickContext = (host: MetricsPageAdaptersHost, context: Candlest
     host.state.monitoringIntervalMs = context.limits.monitoringIntervalMs;
     host.state.historyApiPointCap = context.limits.historyApiPointCap;
     host.state.maxHistoryPoints = context.limits.maxHistoryPoints;
-    host.state.currentHistoryPointBudget = context.limits.currentHistoryPointBudget;
 };
 
 const withValueHistoryContext = <T>(host: MetricsPageAdaptersHost, task: (context: ValueHistoryContext) => T): T => {

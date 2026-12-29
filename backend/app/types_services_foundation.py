@@ -37,7 +37,9 @@ if TYPE_CHECKING:
     from app.background.plugin_circuit_breaker_notifications import (
         PluginCircuitBreakerNotificationService,
     )
+    from app.background.runtime_incident_notifications import RuntimeIncidentNotificationService
     from app.background.webui_attachment_sweeper import WebuiAttachmentSweeper
+    from core.agent.protocols import SubagentBackgroundChildRegistryProtocol
     from core.config.protocols import ConfigManagerProtocol
     from core.config.runtime_config import Config
     from core.events.protocols import DurableEventDeliveryProtocol, EventBusProtocol
@@ -56,6 +58,7 @@ if TYPE_CHECKING:
         StateAggregatorProtocol,
     )
     from core.system.protocols import CommandExecutorProtocol
+    from features.conversation_export.leases import ConversationPdfExportLeases
     from tasks.registry.registry import TaskRegistry
 
 __all__ = (
@@ -99,10 +102,12 @@ class InfrastructureServices:
     api_key_quota_reservation_reconciler: ApiKeyQuotaReservationReconciler
     webui_attachment_sweeper: WebuiAttachmentSweeper
     conversation_pdf_export_sweeper: ConversationPdfExportSweeper
+    conversation_pdf_export_leases: ConversationPdfExportLeases
     database_receipt_sweeper: DatabaseReceiptSweeper
     domain_event_outbox_dispatcher: DomainEventOutboxDispatcher
     mutation_command_supervisor: MutationCommandSupervisor
     plugin_circuit_breaker_notifications: PluginCircuitBreakerNotificationService
+    runtime_incident_notifications: RuntimeIncidentNotificationService
     automation_service: AutomationService
     conversation_input_dispatcher: ConversationInputDispatcher
     http_client: AsyncClient
@@ -113,6 +118,7 @@ class InfrastructureServices:
     secret_handle_store: SecretHandleStore
     communications: CommunicationsServicesProtocol
     conversation_attention: ConversationAttentionCoordinatorProtocol
+    subagent_background_children: SubagentBackgroundChildRegistryProtocol
     messaging_gateway: MessagingGatewayProtocol | None = None
 
     def __post_init__(self) -> None:
@@ -129,10 +135,12 @@ class InfrastructureServices:
             api_key_quota_reservation_reconciler=self.api_key_quota_reservation_reconciler,
             webui_attachment_sweeper=self.webui_attachment_sweeper,
             conversation_pdf_export_sweeper=self.conversation_pdf_export_sweeper,
+            conversation_pdf_export_leases=self.conversation_pdf_export_leases,
             database_receipt_sweeper=self.database_receipt_sweeper,
             domain_event_outbox_dispatcher=self.domain_event_outbox_dispatcher,
             mutation_command_supervisor=self.mutation_command_supervisor,
             plugin_circuit_breaker_notifications=self.plugin_circuit_breaker_notifications,
+            runtime_incident_notifications=self.runtime_incident_notifications,
             automation_service=self.automation_service,
             conversation_input_dispatcher=self.conversation_input_dispatcher,
             http_client=self.http_client,
@@ -142,6 +150,7 @@ class InfrastructureServices:
             secret_handle_store=self.secret_handle_store,
             communications=self.communications,
             conversation_attention=self.conversation_attention,
+            subagent_background_children=self.subagent_background_children,
         )
 
 

@@ -1,6 +1,7 @@
 /* SoAI - Localized speech setup guidance and actions [frontend/assets/ts/core/speechsetup/presentation.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { buildPluginSetupRoute } from '@core/plugins/setupRoutes.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { MODELS_ACTION_DOWNLOAD_MODEL } from '@core/models/pageActions.ts';
 import { buildSettingsConfigPathDeepLinkQuery } from '@core/settings/configPathDeepLink.ts';
@@ -68,8 +69,8 @@ const actionLink = (href: string, label: string): TrustedHtml => uiHtml`<a class
 const candidateActions = (candidate: SpeechSetupCandidate, grantedActions: ReadonlySet<string>): TrustedHtml[] => {
     if (!grantedActions.has('PLUGIN_ADMIN')) return [];
     const actions: TrustedHtml[] = [];
-    if (candidate.backendInstallable) actions.push(uiHtml`<a class="ui-button ui-button--sm ui-variant-accent" href="${uiAttr(`#plugins?${new URLSearchParams({ modal: 'speech-backend', plugin: candidate.pluginName }).toString()}`)}">${renderIconSlot(getIconSync('download', { size: 12, strokeWidth: 1.5 }))}<span data-modal-localize="text">${i18n.t('speechSetup.installBackend', { plugin: candidate.displayName })}</span></a>`);
-    if (candidate.enableRequired) actions.push(actionLink(`#plugins?${new URLSearchParams({ modal: 'speech-enable', plugin: candidate.pluginName }).toString()}`, i18n.t('speechSetup.enablePlugin', { plugin: candidate.displayName })));
+    if (candidate.backendInstallable) actions.push(uiHtml`<a class="ui-button ui-button--sm ui-variant-accent" href="${uiAttr(buildPluginSetupRoute('backend', candidate.pluginName))}">${renderIconSlot(getIconSync('download', { size: 12, strokeWidth: 1.5 }))}<span data-modal-localize="text">${i18n.t('speechSetup.installBackend', { plugin: candidate.displayName })}</span></a>`);
+    if (candidate.enableRequired) actions.push(actionLink(buildPluginSetupRoute('enable', candidate.pluginName), i18n.t('speechSetup.enablePlugin', { plugin: candidate.displayName })));
     return actions;
 };
 
@@ -93,7 +94,7 @@ const renderSpeechSetupNote = (snapshot: SpeechSetupSnapshot, grantedActions: Re
     if ((reason === 'no_stt_plugin' || reason === 'no_tts_plugin') && grantedActions.has('PLUGIN_ADMIN')) actions.push(actionLink('#plugins', i18n.t('speechSetup.openPlugins')));
     if (reason === 'model_disabled' && grantedActions.has('MODEL_ADMIN')) actions.push(actionLink('#models', i18n.t('speechSetup.openModels')));
     const message = speechSetupReasonMessage(reason, options.modelLabel ?? '', scope);
-    const status = actions.length > 0 || addModelVisible || options.placement === 'settings' ? message : `${message} ${speechSetupAskAdministratorMessage(scope)}`;
+    const status = actions.length > 0 || addModelVisible || options.placement === 'settings' ? message : `${message} — ${speechSetupAskAdministratorMessage(scope)}`;
     return uiHtml`${renderStatus(titled, status, 'warning')}${actions.length > 0 ? uiHtml`<div class="speech-setup-actions">${joinUiHtml(actions)}</div>` : EMPTY_UI_HTML}`;
 };
 

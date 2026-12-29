@@ -24,6 +24,9 @@ from plugins.state.publication_wait import wait_for_plugin_state_publication
 from plugins.state.transition_logging import log_skipped_same_state_transition
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+    from core.plugins.protocols_instance import PluginInstanceProtocol
     from core.state.state_names import PluginRuntimeStateName
     from core.types.json import JSONDict
     from plugins.package_audit import PluginPackageAudit
@@ -31,6 +34,7 @@ if TYPE_CHECKING:
 __all__ = (
     "handle_incompatible_plugin",
     "handle_plugin_compatibility_failure",
+    "handle_unreadable_plugin",
     "propagate_incompatibility_to_dependents",
 )
 
@@ -46,10 +50,7 @@ async def handle_incompatible_plugin(
     plugin_data_override: JSONDict | None = None,
     package_audit: PluginPackageAudit | None = None,
 ) -> None:
-    logger = get_logger(LOGGER_NAME)
     plugin_name = error.plugin_name
-    compatibility = error.compatibility
-    message = compatibility.message or "Plugin marked as incompatible."
     if plugin_data_override is None:
         raise StateError(
             f"Cannot persist incompatibility for '{plugin_name}' without plugin metadata."
@@ -61,28 +62,70 @@ async def handle_incompatible_plugin(
         plugin_data_override=plugin_data_override,
         package_audit=package_audit,
     )
-    async with manager.state.locks.load_lock:
-        if manager.state.catalog.loaded_plugin_instances.get(plugin_name) is not expected_instance:
-            return
+
+    async def persist() -> None:
         await manager.dependencies.databases.plugins.add_or_update_plugin(
             plugin_data,
             state=PLUGIN_STATE_INCOMPATIBLE,
-            incompatibility=compatibility,
-            override=compatibility.is_overridden,
+            incompatibility=error.compatibility,
+            override=error.compatibility.is_overridden,
         )
+
+    await _publish_incompatibility(
+        manager,
+        error,
+        expected_instance,
+        persist,
+        normalize_plugin_display_name(plugin_name, plugin_data),
+    )
+
+
+async def handle_unreadable_plugin(
+    manager: PluginManagerRuntimeProtocol, error: PluginIncompatibleError
+) -> None:
+    plugin_name = error.plugin_name
+    plugins = manager.dependencies.databases.plugins
+    if await plugins.get_plugin_state(plugin_name) is None:
+        get_logger(LOGGER_NAME).warning(
+            "Plugin file '%s' is unusable: %s", plugin_name, error.compatibility.message
+        )
+        return
+
+    async def persist() -> None:
+        await plugins.set_incompatibility(plugin_name, error.compatibility)
+
+    await _publish_incompatibility(
+        manager,
+        error,
+        manager.state.catalog.loaded_plugin_instances.get(plugin_name),
+        persist,
+        None,
+    )
+
+
+async def _publish_incompatibility(
+    manager: PluginManagerRuntimeProtocol,
+    error: PluginIncompatibleError,
+    expected_instance: PluginInstanceProtocol | None,
+    persist: Callable[[], Awaitable[None]],
+    display_name: str | None,
+) -> None:
+    logger = get_logger(LOGGER_NAME)
+    plugin_name = error.plugin_name
+    message = error.compatibility.message or "Plugin marked as incompatible."
+    async with manager.state.locks.load_lock:
+        if manager.state.catalog.loaded_plugin_instances.get(plugin_name) is not expected_instance:
+            return
+        await persist()
     if expected_instance is not None:
         await clear_loaded_plugin_state(manager, plugin_name, expected_instance=expected_instance)
     receipt = None
     async with manager.state.locks.load_lock:
         if plugin_name in manager.state.catalog.loaded_plugin_instances:
             return
-        async with manager.state.validation.display_name_cache_lock:
-            manager.state.validation.display_name_cache[plugin_name] = (
-                normalize_plugin_display_name(
-                    plugin_name,
-                    plugin_data,
-                )
-            )
+        if display_name is not None:
+            async with manager.state.validation.display_name_cache_lock:
+                manager.state.validation.display_name_cache[plugin_name] = display_name
         previous_state: PluginRuntimeStateName = PLUGIN_STATE_NOT_DETECTED
         if manager.dependencies.infrastructure.state_aggregator is not None:
             try:

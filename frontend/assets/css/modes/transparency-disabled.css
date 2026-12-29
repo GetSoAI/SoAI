@@ -1,0 +1,15 @@
+/* SoAI - Transparency disabled frontend styles [frontend/assets/css/modes/transparency-disabled.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer overrides {
+    :root.transparency-disabled,
+    body.transparency-disabled {
+        --glass-underlay-page: var(--glass-opaque-underlay-page);
+        --glass-underlay-surface: var(--glass-opaque-underlay-surface);
+        --ui-button-underlay-base: var(--glass-opaque-underlay-surface);
+        --glass-surface-opacity: 100%;
+        --glass-blur-base: none;
+        --modal-overlay-backdrop-filter: none;
+        --chat-widescreen-backdrop-filter: none;
+    }
+}

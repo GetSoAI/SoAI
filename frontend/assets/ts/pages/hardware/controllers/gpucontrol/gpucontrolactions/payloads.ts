@@ -5,8 +5,7 @@ import { isNullOrUndefined } from '@core/typeGuards.ts';
 import { readCoercedFiniteNumberOrNullValue } from '@core/types/numberCoercionReaders.ts';
 import type { ControlContext, GpuSettingsState, GpuSettingsUpdatePayload, GpuSlotStorePayload, GpuSnapshot } from '@pages/hardware/controllers/gpucontrol/gpucontrolactions/types.ts';
 import { isGpuSettingSupported } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/guards.ts';
-import { GPU_CONTROL_TYPES, GPU_CONTROLS_CONFIG } from '@pages/hardware/controllers/gpucontrol/gpuControlConfig.ts';
-import { gpuSettingStatesEqual, normalizeSlotSettings, normalizeSnapshotForIndex } from '@pages/hardware/controllers/gpucontrol/gpuControlNormalization.ts';
+import { gpuSettingStatesEqual, normalizeSnapshotForIndex } from '@pages/hardware/controllers/gpucontrol/gpuControlNormalization.ts';
 import type { GpuSettingKey } from '@pages/hardware/controllers/gpucontrol/gpuControlTypes.ts';
 
 const str = String;
@@ -72,19 +71,6 @@ const buildSlotStorePayloadFromSnapshot = (capabilitiesByIndex: ControlContext['
     };
 };
 
-const applySlotToControls = (context: Pick<ControlContext, 'setSliderToAuto' | 'setSliderToManual'>, index: string | number, normalized: ReturnType<typeof normalizeSlotSettings>): void => {
-    GPU_CONTROL_TYPES.forEach((controlType) => {
-        const config = GPU_CONTROLS_CONFIG[controlType];
-        const setting = normalized[config.settingKey];
-        if (setting.mode === null) return;
-        if (setting.mode === 'auto') {
-            context.setSliderToAuto(index, controlType);
-            return;
-        }
-        context.setSliderToManual(index, controlType, setting.value ?? 0);
-    });
-};
-
 const handleGpuBootToggle = (context: Pick<ControlContext, 'ensureUiState' | 'renderGpuControls' | 'refreshApplyState' | 'isCertifiedRunLocked'>, index: string | number, enabled: boolean): void => {
     if (isNullOrUndefined(index)) {
         return;
@@ -110,4 +96,4 @@ const handleGpuBootToggle = (context: Pick<ControlContext, 'ensureUiState' | 're
     context.refreshApplyState(key);
 };
 
-export { applySlotToControls, buildDirectPayloadFromSnapshot, buildSettingsPayloadFromNormalized, buildSlotStorePayloadFromSnapshot, handleGpuBootToggle };
+export { buildDirectPayloadFromSnapshot, buildSettingsPayloadFromNormalized, buildSlotStorePayloadFromSnapshot, handleGpuBootToggle };

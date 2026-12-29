@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import asyncio
-import ssl
 from dataclasses import dataclass
 from typing import Literal
 
@@ -14,7 +13,10 @@ import httpx2
 from core.errors.exceptions import ValidationError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.logging.trace import get_logger
-from core.network.errors import NetworkPolicyResolutionError
+from core.network.errors import (
+    NetworkPolicyResolutionError,
+    is_certificate_verification_failure,
+)
 from core.network.protocols import DownloadInterruptionProtocol
 from core.network.urls import redact_url_for_logging
 from core.timing.retry_backoff import (
@@ -32,6 +34,7 @@ __all__ = (
     "HTTP_TRANSFER_CLEANUP_EXCEPTIONS",
     "HTTPTransferRetryPolicy",
     "HTTPTransferAttempts",
+    "RETRYABLE_HTTP_STATUSES",
     "is_retryable_http_failure",
     "wait_for_transfer_retry",
 )
@@ -130,19 +133,8 @@ def _http_status_failure(
 
 
 def is_retryable_http_failure(exception: BaseException) -> bool:
-    pending = [exception]
-    visited: set[int] = set()
-    while pending:
-        cause = pending.pop()
-        if id(cause) in visited:
-            continue
-        visited.add(id(cause))
-        if isinstance(cause, ssl.SSLCertVerificationError):
-            return False
-        if cause.__cause__ is not None:
-            pending.append(cause.__cause__)
-        if cause.__context__ is not None:
-            pending.append(cause.__context__)
+    if is_certificate_verification_failure(exception):
+        return False
     status_failure = _http_status_failure(exception)
     if status_failure is not None:
         return status_failure.response.status_code in RETRYABLE_HTTP_STATUSES

@@ -1,15 +1,8 @@
 /* SoAI - Shared API error payloads [frontend/assets/ts/core/api/errorPayloads.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { APIError, type APIErrorMetadataRecord, type APIErrorMetadataValue } from '@core/apiError.ts';
+import { APIError, isApiErrorMetadataRecord, type APIErrorMetadataValue } from '@core/apiError.ts';
 import { extractApiErrorMessage } from '@core/errors/coerce.ts';
-
-const isApiErrorMetadataRecord = <T>(value: T): value is T & APIErrorMetadataRecord => {
-    if (value === null || value === undefined) {
-        return false;
-    }
-    return typeof value === 'object' || typeof value === 'function';
-};
 
 const readApiErrorMetadataPath = <T>(value: T, path: readonly string[]): APIErrorMetadataValue => {
     if (path.length === 0) {
@@ -23,8 +16,9 @@ const readApiErrorMetadataPath = <T>(value: T, path: readonly string[]): APIErro
         return null;
     }
     let current: APIErrorMetadataValue = value[firstSegment];
-    for (const segment of path.slice(1)) {
-        if (!isApiErrorMetadataRecord(current)) {
+    for (let index = 1; index < path.length; index += 1) {
+        const segment = path[index];
+        if (segment === undefined || !isApiErrorMetadataRecord(current)) {
             return null;
         }
         current = current[segment];
@@ -32,7 +26,24 @@ const readApiErrorMetadataPath = <T>(value: T, path: readonly string[]): APIErro
     return current;
 };
 
-const readApiErrorDetail = <T>(value: T, field: string): APIErrorMetadataValue => readApiErrorMetadataPath(value, ['payload', 'details', field]) ?? readApiErrorMetadataPath(value, ['payload', 'error', 'details', field]) ?? readApiErrorMetadataPath(value, ['data', 'error', 'details', field]) ?? readApiErrorMetadataPath(value, ['details', field]) ?? readApiErrorMetadataPath(value, ['error', 'details', field]);
+const API_ERROR_RECORD_PATHS: readonly (readonly string[])[] = [['payload'], ['payload', 'error'], ['data', 'error'], [], ['error']];
+
+const readApiErrorRecordField = <T>(value: T, path: readonly string[]): APIErrorMetadataValue => {
+    for (const recordPath of API_ERROR_RECORD_PATHS) {
+        const candidate = readApiErrorMetadataPath(value, [...recordPath, ...path]);
+        if (candidate !== null && candidate !== undefined) return candidate;
+    }
+    return null;
+};
+
+const readApiErrorDetail = <T>(value: T, field: string): APIErrorMetadataValue => readApiErrorRecordField(value, ['details', field]);
+
+const readTaskOrApiErrorDetail = <T>(value: T, field: string): APIErrorMetadataValue => readApiErrorDetail(value, field) ?? readApiErrorMetadataPath(value, ['payload', 'result', field]);
+
+const readApiErrorParameter = <T>(value: T): string | null => {
+    const parameter = readApiErrorRecordField(value, ['param']);
+    return typeof parameter === 'string' && parameter.trim() !== '' ? parameter : null;
+};
 
 const readApiRetryAfterSeconds = <T>(value: T): number | null => {
     const candidates: readonly APIErrorMetadataValue[] = [value instanceof APIError ? value.retryAfterSeconds : null, readApiErrorMetadataPath(value, ['payload', 'error', 'details', 'retry_after_seconds']), readApiErrorMetadataPath(value, ['payload', 'details', 'retry_after_seconds']), readApiErrorMetadataPath(value, ['response', 'data', 'error', 'details', 'retry_after_seconds']), readApiErrorMetadataPath(value, ['data', 'error', 'details', 'retry_after_seconds']), readApiErrorMetadataPath(value, ['retry_after_seconds'])];
@@ -57,4 +68,4 @@ const resolveApiErrorMessage = <T>(value: T): string | null => {
     return extractApiErrorMessage(value);
 };
 
-export { readApiErrorDetail, readApiErrorMetadataPath, readApiRetryAfterSeconds, resolveApiErrorMessage };
+export { readApiErrorDetail, readApiErrorMetadataPath, readApiErrorParameter, readApiRetryAfterSeconds, readTaskOrApiErrorDetail, resolveApiErrorMessage };

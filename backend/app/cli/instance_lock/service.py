@@ -103,7 +103,7 @@ def setup_pid_file_and_lock(
             pid_hint=existing_pid,
             lock_holder_pids=lock_holder_pids,
         )
-        raw_candidate_pids = sorted(set(heuristic_pids) | lock_holder_pids)
+        raw_candidate_pids = sorted(set(heuristic_pids))
         protected_pids = get_current_process_tree_pids(logger=logger)
         candidate_pids = [pid for pid in raw_candidate_pids if pid not in protected_pids]
         if candidate_pids:

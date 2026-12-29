@@ -65,14 +65,14 @@ class ResourceAttemptQueue {
         this.#starting = null;
     }
 
-    selectInvalidation(options: { activeAttempt: ResourceAttempt | null; canStart: boolean; recoveryTemplate: Omit<QueuedResourceAttempt, 'targetReconciliationRevision'> | null; targetReconciliationRevision: number }): ResourceInvalidationSelection {
+    selectInvalidation(options: { activeAttempt: ResourceAttempt | null; canStart: boolean; recoveryTemplate: Omit<QueuedResourceAttempt, 'targetReconciliationRevision'> | null; targetReconciliationRevision: number; interruptActiveAttempt?: boolean }): ResourceInvalidationSelection {
         const activeAttempt = options.activeAttempt;
         if (activeAttempt?.authoritative && activeAttempt.targetReconciliationRevision >= options.targetReconciliationRevision) {
             return { invalidateActiveAttempt: false, startingAttempt: null };
         }
         if (activeAttempt || this.#starting) {
             this.#retainNewestTarget(options.recoveryTemplate, options.targetReconciliationRevision);
-            return { invalidateActiveAttempt: activeAttempt?.authoritative === true, startingAttempt: null };
+            return { invalidateActiveAttempt: options.interruptActiveAttempt !== false && activeAttempt?.authoritative === true, startingAttempt: null };
         }
         if (!options.canStart || !options.recoveryTemplate) return { invalidateActiveAttempt: false, startingAttempt: null };
         const startingAttempt = this.take() ?? { ...options.recoveryTemplate, targetReconciliationRevision: options.targetReconciliationRevision };

@@ -1,7 +1,4 @@
 --find-links ./data/vendor/security
-aiohappyeyeballs==2.7.1
-aiohttp==3.14.5
-aiosignal==1.4.0
 aiosqlite==0.22.1
 annotated-doc==0.0.5
 annotated-types==0.8.0
@@ -10,30 +7,24 @@ argon2-cffi==25.1.0
 argon2-cffi-bindings==25.1.0
 attrs==26.1.0
 backports-zstd==1.8.0
-backoff==2.2.1
 bcrypt==5.0.0
 beautifulsoup4==4.15.0
 brotli==1.2.1
 build==1.5.0
-cachetools==7.1.7
 certifi==2026.10.19
 cffi==2.1.1
 charset-normalizer==3.4.9
-chromadb==1.5.9+soai.1
+chromadb==1.5.9+soai.3
 click==8.4.2
 cryptography==50.0.2
 ddgs==9.14.4
 defusedxml==0.7.1
-distro==1.9.0
-dnspython==2.9.0
-durationpy==0.10
+dnspython==2.9.2
 fake-useragent==2.2.0
 fastapi==0.141.1
-filelock==4.2.4
+filelock==4.3.3
 flatbuffers==25.12.19
-frozenlist==1.8.0
 fsspec==2026.7.0
-google-auth==2.56.3
 googleapis-common-protos==1.75.1
 greenlet==3.5.5
 grpcio==1.83.0
@@ -50,46 +41,34 @@ huggingface-hub==1.27.0
 hyperframe==6.1.0
 icalendar==7.2.2
 idna==3.18
-importlib-metadata==9.0.0
 importlib-resources==7.1.0
-jinja2==3.1.6
 jsonschema==4.26.0
 jsonschema-specifications==2025.9.1
-kubernetes==36.0.3
 lxml==6.1.1
 markdown-it-py==4.2.0
-markupsafe==3.0.3
 mdurl==0.1.2
 mmh3==5.2.1
 mpmath==1.3.0
-multidict==7.1.0
 numpy==2.5.2
 nvidia-ml-py==13.610.43
-oauthlib==4.0.0
 onnxruntime==1.28.0 ; platform_system != "Darwin" or platform_machine != "x86_64"
-opencv-python==5.0.0.93 ; platform_machine == "x86_64" or platform_machine == "AMD64"
-opentelemetry-api==1.45.1
-opentelemetry-exporter-otlp-common==0.66b1
-opentelemetry-exporter-otlp-proto-common==1.45.1
-opentelemetry-exporter-otlp-proto-grpc==1.45.1
-opentelemetry-proto==1.45.1
-opentelemetry-sdk==1.45.1
-opentelemetry-semantic-conventions==0.66b1
-orjson==3.11.9
+opentelemetry-api==1.45.2
+opentelemetry-exporter-otlp-common==0.66b2
+opentelemetry-exporter-otlp-proto-common==1.45.2
+opentelemetry-exporter-otlp-proto-grpc==1.45.2
+opentelemetry-proto==1.45.2
+opentelemetry-sdk==1.45.2
+opentelemetry-semantic-conventions==0.66b2
+meteorjson==3.13.0
 overrides==7.7.0
 packaging==26.3
 pi-heif==1.4.0 ; platform_machine == "x86_64" or platform_machine == "AMD64" or platform_machine == "aarch64" or (platform_system == "Darwin" and platform_machine == "arm64") or (platform_system == "Linux" and platform_machine == "arm64")
 pillow==13.0.0
 playwright==1.64.1
-posthog==7.38.4
 primp==1.3.1
-propcache==0.5.2
 protobuf==7.35.1
 psutil==7.2.2
-pyasn1==0.6.5
-pyasn1-modules==0.4.2
 pybase64==1.5.0
-pyclipper==1.4.0 ; platform_machine == "x86_64" or platform_machine == "AMD64"
 pycparser==3.0
 pydantic==2.13.4
 pydantic-core==2.46.4
@@ -100,35 +79,27 @@ pyjwt[crypto]==2.15.1
 pypdfium2==5.14.0+soai.1
 pypika==0.51.1
 pyproject-hooks==1.2.0
-pytesseract==0.3.13
 pywinpty==3.0.5 ; platform_system == "Windows"
 python-dateutil==2.9.0.post0
 python-dotenv==1.2.3
 python-multipart==0.0.32
 pyyaml==6.0.3
-rapidocr-onnxruntime==1.2.3 ; platform_machine == "x86_64" or platform_machine == "AMD64"
 rarfile==4.5
 referencing==0.37.0
 regex==2026.7.19
 requests==2.34.2
-requests-oauthlib==2.0.0
-rerankers==0.10.0
 rich==15.0.0
 rpds-py==2026.6.3
-rsa==4.9.1
 ruamel-yaml==0.19.1
 ruamel-yaml-clib==0.2.15
-shapely==2.1.2 ; platform_machine == "x86_64" or platform_machine == "AMD64"
 shellingham==1.5.4
 six==1.17.0
 socksio==1.0.0
-soupsieve==2.9.2
+soupsieve==4.1
 starlette==1.6.0
 sympy==1.14.0
 tenacity==9.1.4
-./data/vendor/tika
 tiktoken==0.13.0 ; platform_machine == "x86_64" or platform_machine == "AMD64" or platform_machine == "aarch64" or (platform_system == "Darwin" and platform_machine == "arm64") or (platform_system == "Linux" and platform_machine == "arm64")
-tinytag==2.3.2
 tokenizers==0.23.1
 tqdm==4.70.1
 truststore==0.10.4
@@ -140,9 +111,5 @@ urllib3==2.8.0
 uvicorn[standard]==0.52.1
 uvloop==0.22.1 ; platform_system != "Windows"
 watchfiles==1.2.0
-websocket-client==1.9.0
 websockets==17.0.1
-yarl==1.25.1
-zipp==4.1.0
-zstandard==0.25.0
 setuptools==84.2.1

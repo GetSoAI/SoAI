@@ -4,32 +4,24 @@
 from __future__ import annotations
 
 import re
+from contextlib import AsyncExitStack
+from functools import partial
 from typing import TYPE_CHECKING
 
-from core.errors.exceptions import ValidationError
+from core.concurrency.joined_thread_call import run_joined_thread_call
 from mcp.tools.error import MCPToolError
 from mcp.tools.file_guard import (
     clear_file_stamp,
     record_file_written,
     require_fresh_read,
 )
-from mcp.tools.files_paths import resolve_path_under_workspace
+from mcp.tools.file_write_common import require_mutable_workspace_file
 from mcp.tools.internal_protocols import MCPUtilityToolsProtocol
-from mcp.tools.patch_execution import apply_patch_operations
-from mcp.tools.patch_parsing import parse_patch_operations
-from mcp.tools.patch_reservations import (
-    reserve_patch_operation_writes,
-    reserve_patch_rollback_snapshots,
-)
-from mcp.tools.patch_snapshots import (
-    build_file_snapshots,
-    collect_touched_paths,
-    restore_file_snapshots,
-)
+from mcp.tools.patch_parsing import collect_patch_endpoints, split_text_lines
+from mcp.tools.patch_transaction import execute_patch_transaction
 from mcp.tools.runtime_types import FileSignature
 
 if TYPE_CHECKING:
-    from core.hardware.protocols_storage import DiskSpaceReservationLeaseProtocol
     from core.types.json import JSONDict, JSONValue
 
 __all__ = ("tool_apply_patch",)
@@ -86,7 +78,7 @@ def _parse_numbered_patch_prefix(line: str) -> tuple[str, int, str] | None:
 
 def _normalize_numbered_patch_text(patch_text: str) -> str | None:
     trailing_newline = patch_text.endswith("\n")
-    lines = patch_text.splitlines()
+    lines = split_text_lines(patch_text)
     trimmed = _strip_leading_blank_lines(lines)
     if trimmed and trimmed[0].strip() == _PATCH_BEGIN_LINE:
         normalized = "\n".join(trimmed)
@@ -132,31 +124,12 @@ def _normalize_numbered_patch_text(patch_text: str) -> str | None:
     return normalized + ("\n" if trailing_newline else "")
 
 
-def _extract_existing_file_directives(patch_lines: list[str]) -> list[str]:
-    ordered: dict[str, None] = {}
-    for line in patch_lines:
-        stripped = line.strip()
-        if stripped == _PATCH_END_LINE:
-            break
-        if line.startswith("*** Update File: "):
-            rel_path = line[len("*** Update File: ") :].strip()
-            if rel_path:
-                ordered[rel_path] = None
-            continue
-        if line.startswith("*** Delete File: "):
-            rel_path = line[len("*** Delete File: ") :].strip()
-            if rel_path:
-                ordered[rel_path] = None
-            continue
-    return list(ordered.keys())
-
-
 async def tool_apply_patch(utility_tools: MCPUtilityToolsProtocol, arguments: JSONDict) -> JSONDict:
     if "input" not in arguments:
         raise MCPToolError(-32602, "Missing required parameter: input")
     patch_input_value = arguments["input"]
-    patch_text = _expect_non_empty(patch_input_value, field="input")
-    patch_lines = _strip_leading_blank_lines(patch_text.splitlines())
+    patch_text = _expect_non_empty(patch_input_value, field="input").replace("\r\n", "\n")
+    patch_lines = _strip_leading_blank_lines(split_text_lines(patch_text))
     if not patch_lines or patch_lines[0].strip() != _PATCH_BEGIN_LINE:
         normalized = _normalize_numbered_patch_text(patch_text)
         if normalized is None:
@@ -167,80 +140,52 @@ async def tool_apply_patch(utility_tools: MCPUtilityToolsProtocol, arguments: JS
                 )
             raise MCPToolError(-32602, "input must start with '*** Begin Patch'")
         patch_text = normalized
-        patch_lines = _strip_leading_blank_lines(patch_text.splitlines())
+        patch_lines = _strip_leading_blank_lines(split_text_lines(patch_text))
         if not patch_lines or patch_lines[0].strip() != _PATCH_BEGIN_LINE:
             raise MCPToolError(-32602, "input must start with '*** Begin Patch'")
     _ensure_end_patch_is_final(patch_lines)
     owner_key = utility_tools.runtime_sessions.current_owner_key()
     files_state = utility_tools.runtime_sessions.get_or_create_workspace_state(owner_key)
     workspace_path = utility_tools.runtime_sessions.require_workspace_path(owner_key)
+    endpoints = collect_patch_endpoints(
+        patch_lines,
+        workspace_path=workspace_path,
+        protected_paths=utility_tools.protected_paths,
+    )
+    for endpoint in endpoints:
+        require_mutable_workspace_file(utility_tools, endpoint.resolved_path)
     expected_signatures: dict[str, FileSignature] = {}
-    for rel_path in _extract_existing_file_directives(patch_lines):
-        try:
-            resolved = resolve_path_under_workspace(
-                rel_path,
-                workspace_path=workspace_path,
-                description="file",
-            )
-        except ValidationError as exception:
-            raise MCPToolError(-32602, str(exception)) from exception
+    for endpoint in endpoints:
+        if endpoint.directive not in {"update", "delete"}:
+            continue
         stamp = require_fresh_read(
             utility_tools,
             files_state,
-            resolved,
-            file_label=rel_path,
+            endpoint.resolved_path,
+            file_label=endpoint.rel_path,
         )
         if stamp is not None:
-            expected_signatures[resolved] = stamp.signature
-    operations = parse_patch_operations(
-        patch_lines,
-        workspace_path=workspace_path,
-    )
-    touched_paths = collect_touched_paths(operations)
-    try:
-        snapshots = build_file_snapshots(touched_paths)
-    except ValidationError as exception:
-        raise MCPToolError(-32602, str(exception)) from exception
-    write_reservation: DiskSpaceReservationLeaseProtocol | None = None
-    rollback_reservation: DiskSpaceReservationLeaseProtocol | None = None
-    reservations_ready = False
-    try:
-        write_reservation = reserve_patch_operation_writes(
-            utility_tools.storage_manager,
-            operations,
+            expected_signatures[endpoint.resolved_path] = stamp.signature
+    touched_paths = list(dict.fromkeys(endpoint.resolved_path for endpoint in endpoints))
+    async with AsyncExitStack() as ownership:
+        if touched_paths:
+            await ownership.enter_async_context(
+                utility_tools.mutation_locks.lock_many(touched_paths)
+            )
+        added, updated, deleted, moved, code_diffs = await run_joined_thread_call(
+            partial(
+                execute_patch_transaction,
+                patch_lines,
+                workspace_path=workspace_path,
+                protected_paths=utility_tools.protected_paths,
+                touched_paths=touched_paths,
+                expected_signatures=expected_signatures or None,
+                storage_manager=utility_tools.storage_manager,
+            ),
+            task_name="mcp-apply-patch",
+            pool=utility_tools.file_content_pool,
+            retain_resources_until_complete=True,
         )
-        rollback_reservation = reserve_patch_rollback_snapshots(
-            utility_tools.storage_manager,
-            snapshots,
-        )
-        reservations_ready = True
-    finally:
-        if not reservations_ready and write_reservation is not None:
-            write_reservation.release()
-    try:
-        added, updated, deleted, moved, code_diffs = apply_patch_operations(
-            operations,
-            expected_signatures=expected_signatures or None,
-            write_reservation=write_reservation,
-        )
-    except MCPToolError as exception:
-        restore_errors = restore_file_snapshots(
-            snapshots,
-            rollback_reservation=rollback_reservation,
-        )
-        if restore_errors:
-            restore_message = "; ".join(restore_errors)
-            raise MCPToolError(
-                exception.rpc_code,
-                f"{exception.message} Rollback failed: {restore_message}",
-                exception.data,
-            ) from exception
-        raise
-    finally:
-        if write_reservation is not None:
-            write_reservation.release()
-        if rollback_reservation is not None:
-            rollback_reservation.release()
     moved_from: set[str] = set()
     moved_to: set[str] = set()
     for entry in moved:

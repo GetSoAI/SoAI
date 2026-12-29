@@ -6,6 +6,7 @@ import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 import type { PageMountScope } from '@core/routing/router/types.ts';
 
 interface PageOutletRenderOptions {
+    retainCurrentPresentation?: boolean | undefined;
     createMountScope: PageHostPrepareOptions['createMountScope'];
     component?: string | undefined;
     parameters?: JsonObject | undefined;
@@ -50,6 +51,8 @@ interface PageHostInstance {
 
 interface PageOutletOverlayElements {
     overlay: HTMLElement;
+    spinner: HTMLElement;
+    setSpinnerActive?: (active: boolean) => void;
     overlayLabel: HTMLElement;
     overlayDetail: HTMLElement;
     overlayAction: HTMLButtonElement;
@@ -59,6 +62,7 @@ interface PageOutletStateOptions {
     label?: string | null;
     detail?: string | null;
     delayed?: boolean | undefined;
+    showLoadingOverlay?: boolean;
 }
 
 interface PageOutletErrorState {

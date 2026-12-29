@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from core.rag.knowledge_counts import count_processing_knowledge_documents, read_knowledge_count
 from core.rag.knowledge_prompt_contract import (
     KNOWLEDGE_ACCESS_TOOL_NAMES,
     KNOWLEDGE_MANAGEMENT_TOOL_NAMES,
@@ -23,7 +24,6 @@ from core.rag.knowledge_prompt_types import (
 )
 from core.serialization.json import serialize_json_compact_stable_strict
 from core.types.json import JSONDict
-from core.validation.integers import is_strict_int
 
 __all__ = ("KnowledgePromptRenderResult", "render_knowledge_prompt")
 
@@ -61,7 +61,7 @@ def render_knowledge_prompt(
         model_supports_tools=model_supports_tools,
     )
     pending_events = coalesce_knowledge_prompt_reindex_events(inputs.pending_events)
-    document_count = _count(inputs.rag_counts, "document_count")
+    document_count = read_knowledge_count(inputs.rag_counts, "document_count")
     if document_count <= 0 and not pending_events:
         return KnowledgePromptRenderResult(
             None,
@@ -196,14 +196,10 @@ def _build_available_prompt(
 def _format_counts(counts: JSONDict) -> str:
     return (
         "Knowledge counts: "
-        f"total {_count(counts, 'document_count')}, completed {_count(counts, 'completed')}, "
-        f"queued {_count(counts, 'queued')}, processing {_processing_count(counts)}, "
-        f"error {_count(counts, 'error')}, searchable chunks {_count(counts, 'chunk_count')}."
+        f"total {read_knowledge_count(counts, 'document_count')}, completed {read_knowledge_count(counts, 'completed')}, "
+        f"queued {read_knowledge_count(counts, 'queued')}, processing {count_processing_knowledge_documents(counts)}, "
+        f"error {read_knowledge_count(counts, 'error')}, searchable chunks {read_knowledge_count(counts, 'chunk_count')}."
     )
-
-
-def _processing_count(counts: JSONDict) -> int:
-    return sum(_count(counts, key) for key in ("fetching", "parsing", "chunking", "embedding"))
 
 
 def _format_document_lines(documents: tuple[JSONDict, ...]) -> str:
@@ -222,8 +218,3 @@ def _truncate_body(message: str) -> str:
     if len(message) <= KNOWLEDGE_PROMPT_MAX_BODY_CHARS:
         return message
     return f"{message[: KNOWLEDGE_PROMPT_MAX_BODY_CHARS - 3].rstrip()}..."
-
-
-def _count(counts: JSONDict, key: str) -> int:
-    value = counts.get(key)
-    return int(value) if is_strict_int(value) else 0

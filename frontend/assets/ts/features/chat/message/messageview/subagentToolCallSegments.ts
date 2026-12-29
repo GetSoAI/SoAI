@@ -21,6 +21,22 @@ const isSubagentChildToolCallId = (callId: string): boolean => {
     return callId.startsWith(SUBAGENT_CHILD_CALL_ID_PREFIX);
 };
 
+const parseSubagentChildToolCallId = (callId: string): { parentCallId: string; childCallId: string } | null => {
+    if (!isSubagentChildToolCallId(callId)) {
+        return null;
+    }
+    const parts = callId.slice(SUBAGENT_CHILD_CALL_ID_PREFIX.length).split(':');
+    const [encodedParentCallId, encodedChildCallId] = parts;
+    if (parts.length !== 2 || !encodedParentCallId || !encodedChildCallId) {
+        return null;
+    }
+    return { parentCallId: decodeURIComponent(encodedParentCallId), childCallId: decodeURIComponent(encodedChildCallId) };
+};
+
+const canStopShellActivity = (segment: { callId: string; status: string; backgroundShell?: boolean }): boolean => {
+    return segment.status === 'running' && (!isSubagentChildToolCallId(segment.callId) || segment.backgroundShell === true);
+};
+
 const cloneJsonObjectWithBoolean = (source: JsonObject, key: string, value: boolean): JsonObject => {
     const result: JsonObject = {};
     for (const [entryKey, entryValue] of Object.entries(source)) {
@@ -102,6 +118,9 @@ const buildSubagentChildToolSegment = (parentCallId: string, value: JsonValue, i
         throw new Error('Subagent tool result contains a child tool call without started_at_ms.');
     }
     segment.startedAtMs = startedAtMs;
+    if (value['background'] === true) {
+        segment.backgroundShell = true;
+    }
     return segment;
 };
 
@@ -144,4 +163,4 @@ const applySubagentChildToolCollapsedOverrides = (payload: JsonValue, parentCall
     return cloneJsonObjectWithValue(resultRecord, 'subagentStream', cloneJsonObjectWithValue(streamRecord, 'toolCalls', nextToolCalls));
 };
 
-export { applySubagentChildToolCollapsedOverrides, buildSubagentChildToolCallId, buildSubagentChildToolSegment, isSubagentChildToolCallId };
+export { applySubagentChildToolCollapsedOverrides, buildSubagentChildToolCallId, buildSubagentChildToolSegment, canStopShellActivity, isSubagentChildToolCallId, parseSubagentChildToolCallId };

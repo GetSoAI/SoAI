@@ -44,7 +44,10 @@ def build_web_fetch_tool() -> JSONDict:
     return build_tool(
         title="Web Fetch",
         icon_src=ICON_GLOBE,
-        description="Fetch a URL over HTTP and extract readable content (extraction does not run JavaScript). Attempts a screenshot using the browser runtime for quick inspection. For JS-rendered pages, login-required pages, or blocked/empty responses, use the real-browser tools instead.",
+        description=(
+            "Fetch and extract a page over HTTP, with an optional browser screenshot. Use "
+            "browser_navigate for content that requires login or JavaScript."
+        ),
         input_properties={
             "url": {"type": "string", "description": "URL to fetch"},
             "extract_mode": build_return_extract_mode_property(),
@@ -54,7 +57,7 @@ def build_web_fetch_tool() -> JSONDict:
             },
             "timeout_ms": {
                 "type": "integer",
-                "description": "Hard timeout for the full fetch operation.",
+                "description": "Fetch timeout in milliseconds. Optional screenshot capture has a separate deadline.",
                 "minimum": 1,
                 "maximum": 300000,
             },
@@ -131,7 +134,10 @@ def build_knowledge_web_fetch_tool(*, fetch_result_properties: JSONDict) -> JSON
     return build_tool(
         title="Web Fetch (RAG Ingest)",
         icon_src=ICON_GLOBE,
-        description="Fetch a URL over HTTP and ingest it into the conversation knowledge base (embeddings + immediate context). Attempts a screenshot using the browser runtime for quick inspection. If the page is JS-rendered, requires login, or is blocked/empty via HTTP fetch, use the real-browser tools (browser_navigate + browser_snapshot/browser_eval) instead.",
+        description=(
+            "Fetch and index a URL in the conversation knowledge base. Use focus_query to guide the "
+            "returned context. If status is queued, wait for completion before using the index."
+        ),
         input_properties={
             "conv_id": prop_conv_id(),
             "url": {"type": "string", "description": "URL to fetch and ingest"},
@@ -142,7 +148,7 @@ def build_knowledge_web_fetch_tool(*, fetch_result_properties: JSONDict) -> JSON
             },
             "timeout_ms": {
                 "type": "integer",
-                "description": "Hard timeout for the full fetch operation.",
+                "description": "Timeout for cache lookup or ingestion submission, excluding background indexing and optional screenshot capture.",
                 "minimum": 1,
                 "maximum": 300000,
             },

@@ -56,6 +56,10 @@ soai_launcher__sudo_preserved_environment_names() {
     local environment_policy="$1"
     local names=""
     local name=""
+    if [ "$environment_policy" = "require-openai-api-key" ]; then
+        printf '%s' SOAI_REQUIRE_OPENAI_API_KEY
+        return 0
+    fi
     if [ "$environment_policy" != "preserve-environment" ]; then
         return 0
     fi
@@ -97,17 +101,25 @@ soai_launcher__select_root_elevation() {
 }
 
 soai_launcher__root_shell_command() {
-    printf '%q ' env "PATH=${SOAI_LAUNCHER_ROOT_PATH}" "$@"
+    local environment_policy="$1"
+    shift
+    local -a environment=("PATH=${SOAI_LAUNCHER_ROOT_PATH}")
+    if [ "$environment_policy" = "require-openai-api-key" ]; then
+        environment+=("SOAI_REQUIRE_OPENAI_API_KEY=${SOAI_REQUIRE_OPENAI_API_KEY}")
+    fi
+    printf '%q ' env "${environment[@]}" "$@"
 }
 
 soai_launcher__run_with_su() {
+    local environment_policy="$1"
+    shift
     local started_directory=""
     if ! started_directory="$(mktemp -d)"; then
         echo "ERROR: Could not create a temporary directory for root privilege elevation." >&2
         return 1
     fi
     local root_command=""
-    root_command="$(printf '%q ' touch -- "${started_directory}/started")&& exec $(soai_launcher__root_shell_command "$@")"
+    root_command="$(printf '%q ' touch -- "${started_directory}/started")&& exec $(soai_launcher__root_shell_command "$environment_policy" "$@")"
     local attempt=1
     local status=0
     while [ "$attempt" -le "$SOAI_LAUNCHER_ROOT_SU_ATTEMPTS" ]; do
@@ -149,9 +161,9 @@ soai_launcher__run_as_root() {
             ;;
         sudo-su)
             soai_launcher__elevation_status "Obtaining root privileges through sudo su."
-            sudo su -s /bin/bash root -c "$(soai_launcher__root_shell_command "$@")"
+            sudo su -s /bin/bash root -c "$(soai_launcher__root_shell_command "$environment_policy" "$@")"
             ;;
-        su) soai_launcher__run_with_su "$@" ;;
+        su) soai_launcher__run_with_su "$environment_policy" "$@" ;;
     esac
 }
 
@@ -160,6 +172,9 @@ soai_launcher__exec_as_root() {
     shift
     if ! soai_launcher__select_root_elevation "$@"; then
         soai_launcher__report_root_elevation_unavailable
+        if [ "$environment_policy" = "require-openai-api-key" ]; then
+            echo "Set SOAI_REQUIRE_OPENAI_API_KEY in that privileged environment before starting SoAI." >&2
+        fi
         return 1
     fi
     case "$SOAI_LAUNCHER_ROOT_ELEVATION" in
@@ -167,6 +182,9 @@ soai_launcher__exec_as_root() {
         sudo)
             local preserved_names=""
             preserved_names="$(soai_launcher__sudo_preserved_environment_names "$environment_policy")"
+            if [ "$environment_policy" = "require-openai-api-key" ]; then
+                soai_launcher__elevation_status "If sudo cannot preserve SOAI_REQUIRE_OPENAI_API_KEY, set it in a privileged environment and start SoAI from there."
+            fi
             if [ -n "$preserved_names" ]; then
                 exec sudo "--preserve-env=${preserved_names}" -- "$@"
             fi
@@ -174,12 +192,12 @@ soai_launcher__exec_as_root() {
             ;;
         sudo-su)
             soai_launcher__elevation_status "Obtaining root privileges through sudo su."
-            exec sudo su -s /bin/bash root -c "$(soai_launcher__root_shell_command "$@")"
+            exec sudo su -s /bin/bash root -c "$(soai_launcher__root_shell_command "$environment_policy" "$@")"
             ;;
         su)
             local status=0
             trap ':' INT
-            soai_launcher__run_with_su "$@" || status=$?
+            soai_launcher__run_with_su "$environment_policy" "$@" || status=$?
             trap - INT
             exit "$status"
             ;;
@@ -195,7 +213,12 @@ soai_launcher__elevate_for_installed_state() {
         return 0
     fi
     soai_launcher__elevation_status "Root privileges are required to manage the SoAI installation in ${SCRIPT_DIR}."
-    soai_launcher__exec_as_root default-environment "${SCRIPT_DIR}/${SOAI_EXPLICIT_LAUNCHER_RELATIVE_PATH}" "$@"
+    local environment_policy=default-environment
+    if [ "${SOAI_REQUIRE_OPENAI_API_KEY+x}" = x ]; then
+        export SOAI_REQUIRE_OPENAI_API_KEY
+        environment_policy=require-openai-api-key
+    fi
+    soai_launcher__exec_as_root "$environment_policy" "${SCRIPT_DIR}/${SOAI_EXPLICIT_LAUNCHER_RELATIVE_PATH}" "$@"
 }
 
 soai_launcher__recover_update_transactions() {
@@ -222,6 +245,9 @@ soai_launcher__recover_update_transactions() {
         if [[ "$transaction_path" = "${SCRIPT_DIR}/.soai_update_transaction_"* ]] \
             && [ -f "${transaction_path}/rollback_required" ] \
             && [ -f "${transaction_path}/old_complete" ] \
+            && { [ ! -f "${transaction_path}/activation_pending" ] \
+                || [ -e "${transaction_path}/activation_failed" ] \
+                || [ -e "${transaction_path}/activation_process.json" ]; } \
             && [ ! -f "${transaction_path}/success_complete" ] \
             && [ ! -f "${transaction_path}/rollback_complete" ] \
             && [ -d "${transaction_path}/old/backend" ]; then
@@ -234,8 +260,27 @@ soai_launcher__recover_update_transactions() {
         fi
     done
     shopt -u nullglob
-    [ "$recovery_required" = "1" ] || return 0
+    local reservation_root="${SCRIPT_DIR}/data/state/locks"
+    local reservation_recovery_required=0
+    local launcher_modules="${SCRIPT_DIR}/backend/core/bootstrap/launcher_posix"
+    if [ -d "${reservation_root}/soai.install.lock.d" ] \
+        || [ -d "${reservation_root}/soai.runtime.lock.d" ] \
+        || [ -d "${reservation_root}/soai.managed_runtime.lock.d" ]; then
+        source "${launcher_modules}/cli_information.sh" || return 1
+        if [ -z "$(soai_launcher__requested_information "$@")" ] || [ "$recovery_required" = "1" ]; then
+            reservation_recovery_required=1
+        fi
+    fi
+    if [ "$reservation_recovery_required" = "0" ] && [ "$recovery_required" = "0" ]; then
+        return 0
+    fi
     soai_launcher__elevate_for_installed_state "$@" || return 1
+    if [ "$reservation_recovery_required" = "1" ]; then
+        source "${launcher_modules}/logging.sh" || return 1
+        source "${launcher_modules}/runtime_locks.sh" || return 1
+        soai_managed_runtime__recover_abandoned_reservations || return 1
+    fi
+    [ "$recovery_required" = "1" ] || return 0
     if [ "$retained_backend_count" -gt 1 ]; then
         echo "ERROR: Multiple update originals require repair; recovery cannot select an implementation safely." >&2
         return 1
@@ -254,9 +299,19 @@ soai_launcher__recover_update_transactions() {
         echo "ERROR: Update recovery requires the installed managed Python runtime; transaction evidence was retained." >&2
         return 1
     fi
+    local -a recovery_command=(-S -m app.updater.software_update.recovery_bootstrap "$SCRIPT_DIR")
+    if [ "$recovery_backend" = "${SCRIPT_DIR}/backend" ]; then
+        recovery_command=(-P -c 'import sys
+from app.updater.software_update.install_transaction_recovery_plan import admit_pending_update_startup
+from app.updater.software_update.recovery_bootstrap import launch_update_recovery
+if admit_pending_update_startup(sys.argv[1]):
+    raise SystemExit(0)
+raise SystemExit(launch_update_recovery(sys.argv[1]))
+' "$SCRIPT_DIR")
+    fi
     (
         cd "$recovery_backend" || exit 1
         PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$recovery_backend" \
-            "$python_path" -S -m app.updater.software_update.recovery_bootstrap "$SCRIPT_DIR"
+            "$python_path" "${recovery_command[@]}"
     )
 }

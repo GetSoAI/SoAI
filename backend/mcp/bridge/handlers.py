@@ -62,6 +62,7 @@ def build_builtin_tool_handlers(
                 rag,
                 require_authenticated_user_id=lambda _: user_id,
                 get_session_identity=lambda: (user_id, conv_id),
+                request_context_provider=lambda: context,
             ),
         )
     if mcp_search is not None:

@@ -36,12 +36,12 @@ const setStatus = (input: PromptsPickerRenderInput): void => {
 const createPromptCard = (input: PromptsPickerRenderInput, prompt: PromptRecord): HTMLElement => {
     const documentRef = input.refs.root.ownerDocument;
     const card = documentRef.createElement('div');
-    card.className = 'search-item search-item--card prompts-picker-card prompt-color-surface';
+    card.className = 'search-item search-item--card prompts-picker-card ui-color-surface';
     card.dataset['action'] = PROMPTS_PICKER_ACTION_INSERT;
     card.dataset['promptId'] = prompt.id;
     card.dataset['selectedColor'] = prompt.color ?? '';
     if (prompt.color) {
-        card.dataset['promptColor'] = prompt.color;
+        card.dataset['surfaceColor'] = prompt.color;
     }
     card.setAttribute('role', 'button');
     card.setAttribute('tabindex', '0');

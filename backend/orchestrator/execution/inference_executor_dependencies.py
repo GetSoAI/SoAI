@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from core.di.validation import require_dependencies
 from core.orchestrator.routing_config import RoutingConfig
 from core.orchestrator.runtime_config import OrchestratorRuntimeConfig
+from orchestrator.execution.image_invocation_dependencies import ImageInvocationDependencies
 from orchestrator.execution.internal_protocols import (
     ActiveInferenceRegistryProtocol,
     ExecutorEngineProtocol,
@@ -16,6 +17,7 @@ from orchestrator.execution.internal_protocols import (
     OutcomeManagerProtocol,
     ResultProcessorProtocol,
 )
+from orchestrator.execution.translation_dependencies import TranslationExecutionDependencies
 from orchestrator.types import OrchestratorDependencies
 
 if TYPE_CHECKING:
@@ -41,6 +43,8 @@ class OrchestratorInferenceExecutorDependencies:
     results: ResultProcessorProtocol
     engine: ExecutorEngineProtocol
     outcomes: OutcomeManagerProtocol
+    image_invocation: ImageInvocationDependencies
+    translation: TranslationExecutionDependencies
 
     def __post_init__(self) -> None:
         require_dependencies(
@@ -52,6 +56,8 @@ class OrchestratorInferenceExecutorDependencies:
             lifecycle=self.lifecycle,
             orchestrator=self.orchestrator,
             outcomes=self.outcomes,
+            image_invocation=self.image_invocation,
+            translation=self.translation,
             queue=self.queue,
             routing_config=self.routing_config,
             results=self.results,

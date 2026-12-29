@@ -17,20 +17,20 @@ import { ensureError } from '@core/errors/coerce.ts';
 import type { GlobalPresentationOwner } from '@core/routing/router/types.ts';
 import type { AuthService } from '@core/routing/router/routerDependencies.ts';
 import type { Router } from '@core/routing/router/Router.ts';
-import type { RoutePane } from '@core/routing/router/RoutePane.ts';
-import type { RouteEntry } from '@core/routeregistry/contracts.ts';
 import type { ModalPresenterApi } from '@core/modals/modalPresenter.ts';
 import type { PagePaneService } from '@core/pagepanes/service.ts';
 import { PagePaneUnavailableError } from '@core/pagepanes/placement.ts';
-import { createPagePaneChrome, updatePagePaneChrome, capturePagePaneEntries, type PagePaneChrome } from '@core/pagepanes/view.ts';
-import { showPagePaneSwitcher } from '@core/pagepanes/switcher.ts';
+import { updatePagePaneChrome, capturePagePaneEntries } from '@core/pagepanes/view.ts';
+import { showPagePaneSwitcher, type PagePaneTargetsOutcome } from '@core/pagepanes/switcher.ts';
+import { PAGE_PANE_MODAL_ID } from '@core/pagepanes/modal.ts';
+import { deferUntilPresenceExitsSettle } from '@core/animations/presence/public.ts';
 import { isPagePaneAction, PAGE_PANE_CLOSE, type PagePaneSelection } from '@core/pagepanes/actions.ts';
+import { settlePagePaneLayout } from '@core/pagepanes/motion.ts';
+import { PAGE_PANE_CHROME_ATTRIBUTE } from '@core/pagepanes/motionStage.ts';
 import { reportPagePaneActionFailure, resolvePagePanePersistenceMessage } from '@core/pagepanes/notifications.ts';
 import { requireDialogsService } from '@core/ui/modals/dialogs/service.ts';
 import { createDeferred } from '@core/runtime/deferred.ts';
 import { runCleanupStepCollectingFailure, throwCollectedCleanupFailures } from '@core/lifecycle/cleanup.ts';
-
-type PagePaneTargetsOutcome = { readonly type: 'ready'; readonly targets: readonly RouteEntry[] } | { readonly type: 'unavailable'; readonly error: Error };
 
 interface PagePaneControlsDependencies {
     readonly workspace: PagePaneService;
@@ -45,7 +45,6 @@ class PagePaneControls {
     readonly #resources = new ResourceTracker();
     readonly #scope = new LifecycleScope();
     readonly #owner = createGlobalPresentationOwner('page-pane-controls');
-    readonly #chrome = new WeakMap<RoutePane, PagePaneChrome>();
     readonly #roots = new WeakSet<HTMLElement>();
     #registration: HeaderActionRegistration<GlobalPresentationOwner> | null = null;
     readonly #renderQueue = new AnimationFrameRenderQueue<void>({
@@ -98,30 +97,29 @@ class PagePaneControls {
         if (!this.#registration) throw new Error('Pane controls require their header registration');
         if (!panes.length) return;
         const entries = capturePagePaneEntries(workspace, (path) => router.parseRoute(path));
+        const [first] = panes;
+        const container = first ? workspace.getPaneSlot(first).root.parentElement : null;
+        const settling = container ? settlePagePaneLayout(container) : null;
+        if (settling) void settling.then(this.#schedule).catch((error) => reportPagePaneActionFailure(ensureError(error)));
         for (const pane of panes) {
             const slot = workspace.getPaneSlot(pane);
-            let chrome = this.#chrome.get(pane);
-            if (!chrome) {
-                chrome = createPagePaneChrome(slot.root.ownerDocument, pane.id);
-                slot.root.prepend(chrome.root);
-                slot.root.setAttribute('role', 'region');
-                slot.root.setAttribute('aria-labelledby', chrome.title.id);
-                this.#chrome.set(pane, chrome);
-            }
+            const { chrome } = slot;
+            slot.root.setAttribute('role', 'region');
+            slot.root.setAttribute('aria-labelledby', chrome.title.id);
             const entry = entries.find((candidate) => candidate.paneId === pane.id);
             if (!entry) throw new Error('Pane chrome lost its native presentation entry');
             updatePagePaneChrome(chrome, entry);
-            const root = slot.root.parentElement;
-            if (root && !this.#roots.has(root)) {
+            chrome.controls.classList.toggle('u-hidden', slot.root.getAttribute(PAGE_PANE_CHROME_ATTRIBUTE) !== 'true' || (settling !== null && chrome.controls.classList.contains('u-hidden')));
+            if (container && !this.#roots.has(container)) {
                 bindDataActionListener({
-                    root,
+                    root: container,
                     signal: this.#scope.current().signal,
                     eventType: 'click',
                     isAction: isPagePaneAction,
                     beforeEvent: (event) => !(event.target instanceof Element) || event.target.closest('.page-pane-chrome') === null,
                     onAction: async ({ action, actionElement }) => {
                         const current = workspace.getPanes().find((candidate) => candidate.id === actionElement.dataset['pagePaneId']);
-                        if (!current || !this.#chrome.get(current)?.root.contains(actionElement)) return;
+                        if (!current || !workspace.getPaneSlot(current).chrome.root.contains(actionElement)) return;
                         try {
                             if (action === PAGE_PANE_CLOSE) await workspace.navigation.close(current);
                             else throw new Error('Pane chrome received a switcher-only action');
@@ -131,7 +129,7 @@ class PagePaneControls {
                     },
                     preventDefault: 'interactive'
                 });
-                this.#roots.add(root);
+                this.#roots.add(container);
             }
         }
         const selected = workspace.getFocusedPane();
@@ -141,7 +139,7 @@ class PagePaneControls {
         const management = panes.length > 1 || workspace.persistence.canRecover;
         const className = `header-action--panes ${management ? 'header-action--panes-management ' : ''}${persistenceMessage ? 'ui-variant-warning' : 'ui-variant-neutral'}`;
         getHeaderActions().defineAction(HEADER_ACTION_IDS.panes, this.#owner, { icon: 'panel-left-visible', order: 35, label: i18n.t('pagePanes.title'), ariaLabel: i18n.t('pagePanes.title'), tooltip: persistenceMessage ?? i18n.t('pagePanes.title'), className, onClick: this.#openAction });
-        getHeaderActions().setActionState(HEADER_ACTION_IDS.panes, 'page-pane-controls', this.#registration, { visible: auth.isAuthenticated && panes.length > 0 && route?.layout.exclusive !== true, disabled: !usable || this.#opening, badge: panes.length > 1 ? i18n.formatNumber(panes.length) : undefined });
+        getHeaderActions().setActionState(HEADER_ACTION_IDS.panes, 'page-pane-controls', this.#registration, { visible: auth.isAuthenticated && panes.length > 0 && route?.layout.exclusive !== true && (management || (workspace.getCapacity() ?? 1) > 1), disabled: !usable || this.#opening, badge: panes.length > 1 ? i18n.formatNumber(panes.length) : undefined });
     }
 
     async open(): Promise<void> {
@@ -157,13 +155,18 @@ class PagePaneControls {
             const focusIntent = workspace.claimFocusIntent();
             const current = (): boolean => !this.#disposed && auth.authEpoch === authEpoch && auth.isAuthenticated && owner.admission.isActive() && workspace.isCurrentFocusIntent(focusIntent);
             if (!current()) return;
-            const targets = await readTargets(this.#scope.current().signal);
-            if (!current()) return;
-            const completion = showPagePaneSwitcher({ workspace, parseRoute: (path) => router.parseRoute(path), presenter, owner, targets: targets.type === 'ready' ? targets.targets : [], targetFailure: targets.type === 'unavailable' ? targets.error : null, signal: this.#scope.current().signal });
+            const completion = showPagePaneSwitcher({ workspace, parseRoute: (path) => router.parseRoute(path), presenter, owner, readTargets, signal: this.#scope.current().signal });
             this.#modalCompletion = completion;
             const selection = await completion;
             if (this.#modalCompletion === completion) this.#modalCompletion = null;
             if (!selection || !current()) return;
+            if (selection.type !== 'recover') {
+                const switcher = presenter.requireElement(PAGE_PANE_MODAL_ID);
+                await new Promise<void>((settled) => {
+                    if (!deferUntilPresenceExitsSettle(switcher, settled)) settled();
+                });
+                if (!current()) return;
+            }
             if (selection.type === 'recover') {
                 const recovery = workspace.persistence.prepareRecovery();
                 if (!recovery || !current()) return;
@@ -211,4 +214,4 @@ class PagePaneControls {
 }
 
 export { PagePaneControls };
-export type { PagePaneControlsDependencies, PagePaneTargetsOutcome };
+export type { PagePaneControlsDependencies };

@@ -1,7 +1,7 @@
 /* SoAI - File Explorer feature public surface [frontend/assets/ts/features/fileexplorer/public.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-export type { FileExplorerChangeActionId, FileExplorerClickActionId, FileexplorerActionId } from '@features/fileexplorer/actions.ts';
+export type { FileexplorerActionId } from '@features/fileexplorer/actions.ts';
 export {
     FILE_EXPLORER_ACTION_CLEAR_HIGHLIGHT,
     FILE_EXPLORER_ACTION_COPY_HERE,

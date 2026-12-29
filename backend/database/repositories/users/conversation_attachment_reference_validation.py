@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ConflictError
 from core.serialization.json import serialize_json_compact_stable
+from core.validation.integers import is_non_negative_strict_int
 from database.repositories.users.conversation_attachment_file_availability import (
     sync_require_attachment_file_available,
 )
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
     from core.types.json import JSONDict
 
 __all__ = (
+    "require_file_attachment_reference_metadata",
     "sync_validate_attachment_references",
     "sync_validate_nonqueued_attachment_references",
 )
@@ -89,7 +91,9 @@ def _fetch_knowledge_attachment(
     return attachment
 
 
-def _require_file_metadata_matches(reference: FileAttachmentReference, row: JSONDict) -> None:
+def require_file_attachment_reference_metadata(
+    reference: FileAttachmentReference, row: JSONDict, *, draft: bool = False
+) -> None:
     comparisons = (
         ("file_id", reference.file_id),
         ("filename", reference.filename),
@@ -101,6 +105,11 @@ def _require_file_metadata_matches(reference: FileAttachmentReference, row: JSON
     for field_name, expected in comparisons:
         if row.get(field_name) != expected:
             raise ConflictError("File attachment metadata changed before message write.")
+    if draft:
+        revision = row.get("attachment_revision")
+        if is_non_negative_strict_int(revision) and revision >= reference.attachment_revision:
+            return
+        raise ConflictError("Draft file attachment revision is invalid.")
     if (
         row.get("state") == "committed"
         and row.get("message_created_at_ms") == reference.message_created_at_ms
@@ -222,7 +231,7 @@ def sync_validate_attachment_references(
             user_id=user_id,
             attachment_id=file_reference.attachment_id,
         )
-        _require_file_metadata_matches(file_reference, row)
+        require_file_attachment_reference_metadata(file_reference, row)
         sync_require_attachment_file_available(
             conn,
             file_id=file_reference.file_id,

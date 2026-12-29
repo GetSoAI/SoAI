@@ -106,6 +106,7 @@ def build_plugin_manager_policy() -> PluginManagerPolicy:
                     (
                         "enable",
                         "disable",
+                        "install_backend",
                         "delete",
                         "force_cleanup",
                         "clone",

@@ -11,9 +11,14 @@ const enhanceConversationExportInlineMedia = async (inputArguments: { apiClient:
         notifyDomChanged: () => {}
     });
     try {
-        await enhancer.enhance(inputArguments.container, inputArguments.conversationId, createInlineMultimediaPreviewFeedbackRecorder(null), {
-            allowImplicitRemoteUrlCards: false
-        });
+        await enhancer.enhance(
+            inputArguments.container,
+            inputArguments.conversationId,
+            createInlineMultimediaPreviewFeedbackRecorder(() => null),
+            {
+                allowImplicitRemoteUrlCards: false
+            }
+        );
     } finally {
         enhancer.dispose();
     }

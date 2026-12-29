@@ -11,6 +11,7 @@ from core.plugins.protocols_instance import PluginInstanceProtocol
 from core.runtime.startup_status import StartupPhaseResult
 from core.types.json import JSONDict
 from plugins.protocols_internal.state.catalog_reads import PluginCatalogReadState
+from plugins.protocols_internal.state.installed_backend_truth import InstalledBackendTruth
 from plugins.protocols_internal.state.internal_protocols import (
     PluginAliasHydratorProtocol,
     PluginCatalogStateProtocol,
@@ -65,6 +66,9 @@ class PluginManagerCatalogState:
     backend_update_degraded: bool
     model_catalog_reads: dict[int, PluginCatalogReadState] = dataclasses.field(
         default_factory=dict[int, PluginCatalogReadState]
+    )
+    installed_backends: InstalledBackendTruth = dataclasses.field(
+        default_factory=InstalledBackendTruth
     )
 
 

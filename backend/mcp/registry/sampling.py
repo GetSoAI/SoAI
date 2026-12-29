@@ -6,8 +6,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from core.errors.exception_logging import log_exception, log_handled_exception
+from core.errors.external_service_exception import MCPError
+from core.errors.payload import ErrorPublicPayload
+from core.errors.public_projection import project_public_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
+from core.mcp.error_mapping import project_mcp_error_fields
 from core.mcp.protocols_main import MCPServerProtocol
 from core.mcp.protocols_runtime import MCPRemoteHostProtocol
 from core.tasks.enums import TaskStatus
@@ -59,6 +63,17 @@ def _coerce_tools_provided(parameters: JSONDict) -> bool:
     return bool(parsed)
 
 
+def _sampling_public_error(exception: BaseException) -> ErrorPublicPayload:
+    if not isinstance(exception, MCPError):
+        return project_public_exception(exception)
+    if exception.public_error is not None:
+        return exception.public_error
+    message, _data = project_mcp_error_fields(
+        exception.rpc_code, exception.message, exception.rpc_data
+    )
+    return ErrorPublicPayload(code=exception.rpc_code, message=message)
+
+
 async def resolve_sampling_task(manager: MCPServerProtocol, task: Task, action: str) -> JSONDict:
     logger = get_logger(LOGGER_NAME)
     if action not in ("approve", "decline", "cancel"):
@@ -68,7 +83,13 @@ async def resolve_sampling_task(manager: MCPServerProtocol, task: Task, action: 
     if action == "cancel":
         await manager.task.cancel_task(task.task_id, "User cancelled sampling request")
     elif action == "decline":
-        await manager.task.fail_task(task.task_id, -32603, "User rejected sampling request")
+        message = "User rejected sampling request"
+        await manager.task.fail_task(
+            task.task_id,
+            -32603,
+            message,
+            public_error=ErrorPublicPayload(code=-32603, message=message),
+        )
     else:
         await manager.task.update_task_non_terminal_status(
             task.task_id,
@@ -76,10 +97,12 @@ async def resolve_sampling_task(manager: MCPServerProtocol, task: Task, action: 
             "Processing sampling request",
         )
         if not manager.model_information_service:
+            message = "Model information service not available"
             await manager.task.fail_task(
                 task.task_id,
                 -32603,
-                "Model information service not available",
+                message,
+                public_error=ErrorPublicPayload(code=-32603, message=message),
             )
         else:
             try:
@@ -109,7 +132,12 @@ async def resolve_sampling_task(manager: MCPServerProtocol, task: Task, action: 
                     details={"task_id": task.task_id, "action": action},
                     level="warning",
                 )
-                await manager.task.fail_task(task.task_id, -32603, str(exception))
+                await manager.task.fail_task(
+                    task.task_id,
+                    -32603,
+                    str(exception),
+                    public_error=_sampling_public_error(exception),
+                )
     updated_task = await manager.task.get_task(task.task_id)
     return manager.task.build_task_response(updated_task or task)
 

@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 __all__ = (
+    "CHAT_TEMPLATE_MISSING_USER_CATEGORY",
     "CHAT_TEMPLATE_ROLE_REJECTION_CATEGORY",
     "CHAT_TEMPLATE_ROLE_REJECTION_CATEGORY_KEY",
     "is_chat_template_role_error_message",
 )
 
+CHAT_TEMPLATE_MISSING_USER_CATEGORY = "chat_template_missing_user"
 CHAT_TEMPLATE_ROLE_REJECTION_CATEGORY_KEY = "upstream_error_category"
 CHAT_TEMPLATE_ROLE_REJECTION_CATEGORY = "chat_template_role_rejection"
 _ROLE_ERROR_MARKERS: tuple[str, ...] = (

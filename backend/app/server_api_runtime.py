@@ -44,6 +44,7 @@ from features.api.runtime.command_dispatcher import (
 )
 from features.api.runtime.container.api_runtime_services import ApiRuntimeServices
 from features.api.runtime.container.types import ApiDependencies
+from models.discovery.run import ModelDiscoveryRun
 
 if TYPE_CHECKING:
     from app.application_host_instance import ApplicationHostInstance
@@ -79,11 +80,21 @@ def initialize_unified_api_runtime(
 
     def build_api_runtime_services() -> ApiRuntimeServices:
         services = application_instance.services
+
+        async def settle_discovery_dispatch_failure(task_id: str, failure: Exception) -> None:
+            discovery = ModelDiscoveryRun(
+                services.tasks.task_registry,
+                task_id,
+                finalizer_tracker=services.tasks.cancellation.finalizer_tracker,
+            )
+            await discovery.finish(error=failure)
+
         return ApiRuntimeServices(
             command_dispatcher=CommandDispatcher(
                 CommandDispatcherDependencies(
                     event_bus=services.infrastructure.event_bus,
                     task_registry=services.tasks.task_registry,
+                    settle_discovery_dispatch_failure=settle_discovery_dispatch_failure,
                 ),
             ),
             agent_chronology_sequencer=AgentChronologySequencer(

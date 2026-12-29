@@ -39,7 +39,7 @@ def run_imap_remote_search_sync(
         connect_host=connect_host,
     ) as connection:
         for mailbox in folder_mailboxes:
-            select_imap_mailbox(connection, mailbox)
+            select_imap_mailbox(connection, mailbox, read_only=True)
             uidvalidity = read_imap_uidvalidity(connection)
             status, search_data = connection.uid("search", *search_criteria)
             if status != "OK":

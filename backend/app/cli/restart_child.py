@@ -11,6 +11,7 @@ import psutil
 
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.filesystem.open_files import open_text
+from core.runtime.process_identity_signals import read_process_create_time
 from core.system.process_launcher import (
     SUBPROCESS_RECOVERABLE_EXCEPTIONS,
     spawn_handoff_process,
@@ -64,7 +65,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 def _wait_for_parent_exit(parent_pid: int, parent_create_time: float) -> None:
     try:
         parent = psutil.Process(parent_pid)
-        create_time_delta = abs(parent.create_time() - parent_create_time)
+        create_time_delta = abs(read_process_create_time(parent) - parent_create_time)
         if create_time_delta > PARENT_CREATE_TIME_TOLERANCE_SECONDS:
             return
         parent.wait(timeout=PARENT_EXIT_TIMEOUT_SECONDS)

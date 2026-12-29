@@ -134,10 +134,6 @@ class UpdatesPage extends StaticBasePage {
         });
     }
 
-    onPageCleanup(): void {
-        this.#cleanupPageState();
-    }
-
     override async onDestroy(): Promise<void> {
         this.#cleanupPageState();
     }

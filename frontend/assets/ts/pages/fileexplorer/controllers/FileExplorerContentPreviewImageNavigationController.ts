@@ -13,9 +13,20 @@ type FileExplorerContentPreviewImageNavigationHost = Readonly<{
 
 class FileExplorerContentPreviewImageNavigationController {
     readonly #host: FileExplorerContentPreviewImageNavigationHost;
+    #unlistedCopy: Readonly<{ path: string; galleryMember: string }> | null = null;
 
     constructor(host: FileExplorerContentPreviewImageNavigationHost) {
         this.#host = host;
+    }
+
+    recordSavedCopy(source: string, copy: string): void {
+        if (!this.#getCurrentFolderImagePaths().includes(source)) return;
+        const previous = this.#unlistedCopy;
+        this.#unlistedCopy = { path: copy, galleryMember: previous?.path === source ? previous.galleryMember : source };
+    }
+
+    clearSavedCopy(): void {
+        this.#unlistedCopy = null;
     }
 
     createNavigation(): ContentPreviewImageNavigation | null {
@@ -66,7 +77,10 @@ class FileExplorerContentPreviewImageNavigationController {
     }
 
     #getCurrentFolderImagePaths(): readonly string[] {
-        return uniqueStringsPreserveOrder(trimStringList(this.#host.getCurrentFolderImagePaths()));
+        const paths = uniqueStringsPreserveOrder(trimStringList(this.#host.getCurrentFolderImagePaths()));
+        const copy = this.#unlistedCopy;
+        if (!copy || paths.includes(copy.path) || !paths.includes(copy.galleryMember)) return paths;
+        return [...paths, copy.path];
     }
 }
 

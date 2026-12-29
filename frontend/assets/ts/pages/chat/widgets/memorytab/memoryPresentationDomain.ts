@@ -1,6 +1,7 @@
 /* SoAI - Incremental memory library cards and freshness [frontend/assets/ts/pages/chat/widgets/memorytab/memoryPresentationDomain.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { compactRoundActions } from '@core/roundActionMenu.ts';
 import { insertWithPresence, removeWithPresence, isPresenceExiting } from '@core/animations/presence/public.ts';
 import type { ManagedMemoryEntry } from '@core/api/contracts/webuiMemoryContracts.ts';
 import { checkerboardService, dom } from '@core/dom/dom.ts';
@@ -41,16 +42,18 @@ const compareMemoryEntryOrder = (left: ManagedMemoryEntry, right: ManagedMemoryE
     return leftIdentity.length - rightIdentity.length;
 };
 
-const memoryAction = (action: string, label: string, icon: IconName, entryId: string, childId: string | null = null) => uiHtml`<button type="button" class="ui-round-button ui-round-button--inline ${uiAttr(icon === 'close' ? 'ui-round-button--delete' : icon === 'edit' ? 'ui-round-button--edit' : 'ui-round-button--settings')}" data-action="${uiAttr(action)}" data-memory-id="${uiAttr(entryId)}" data-memory-child-id="${uiAttr(childId ?? '')}" aria-label="${uiAttr(label)}" data-tooltip="${uiAttr(label)}">${getIconSync(icon, { size: 18 })}</button>`;
+const memoryAction = (action: string, label: string, icon: IconName, entryId: string, childId: string | null = null) => uiHtml`<button type="button" class="ui-round-button ui-round-button--inline ${uiAttr(icon === 'close' ? 'ui-round-button--delete' : icon === 'rename' ? 'ui-round-button--edit' : 'ui-round-button--settings')}" data-action="${uiAttr(action)}" data-memory-id="${uiAttr(entryId)}" data-memory-child-id="${uiAttr(childId ?? '')}" aria-label="${uiAttr(label)}" data-tooltip="${uiAttr(label)}">${getIconSync(icon, { size: 18 })}</button>`;
 
 const card = (entry: ManagedMemoryEntry): HTMLElement => {
     const counts = [entry.observations.length > 0 ? `${i18n.t('chat.memory.viewer.observations')}: ${entry.observations.length}` : '', entry.relations.length > 0 ? `${i18n.t('chat.memory.viewer.relations')}: ${entry.relations.length}` : ''].filter(Boolean).join(' · ');
     const node = dom.getDocument().createElement('article');
     node.dataset['memoryId'] = entry.entity.id;
     node.dataset['memoryRevision'] = entry.revision;
-    node.className = 'chat-memory-row collection-list-item glass-surface-interactive';
+    node.className = 'chat-memory-row configuration-library-row collection-list-item glass-surface-interactive';
     node.setAttribute('role', 'listitem');
-    dom.setHTML(node, uiHtml`<div class="collection-list-item-main"><h3 class="collection-list-item-title">${uiText(entry.entity.name)}</h3><p class="collection-list-item-meta">${uiText(entry.entity.entityType)}${counts ? uiHtml` · <button type="button" class="ui-button ui-button-xs" aria-label="${uiAttr(counts)}" data-tooltip="${uiAttr(counts)}" data-action="${uiAttr(CHAT_ACTIONS.MANAGE_MEMORY)}" data-memory-id="${uiAttr(entry.entity.id)}">${uiText(counts)}</button>` : uiHtml``}</p><p class="chat-memory-preview">${uiText(entry.observations[0]?.content ?? '')}</p></div><div class="ui-collection-list__actions chat-memory-actions">${memoryAction(CHAT_ACTIONS.DELETE_MEMORY, i18n.t('common.delete'), 'close', entry.entity.id)}${memoryAction(CHAT_ACTIONS.VIEW_MEMORY, i18n.t('common.view'), 'eye-open', entry.entity.id)}${memoryAction(CHAT_ACTIONS.EDIT_MEMORY, i18n.t('common.edit'), 'edit', entry.entity.id)}</div>`);
+    dom.setHTML(node, uiHtml`<div class="collection-list-item-main"><h3 class="collection-list-item-title">${uiText(entry.entity.name)}</h3><p class="collection-list-item-meta">${uiText(entry.entity.entityType)}${counts ? uiHtml` · <button type="button" class="ui-button ui-button-xs" aria-label="${uiAttr(counts)}" data-tooltip="${uiAttr(counts)}" data-action="${uiAttr(CHAT_ACTIONS.MANAGE_MEMORY)}" data-memory-id="${uiAttr(entry.entity.id)}">${uiText(counts)}</button>` : uiHtml``}</p><p class="chat-memory-preview">${uiText(entry.observations[0]?.content ?? '')}</p></div><div class="ui-collection-list__actions configuration-library-row-actions chat-memory-actions">${memoryAction(CHAT_ACTIONS.DELETE_MEMORY, i18n.t('common.delete'), 'close', entry.entity.id)}${memoryAction(CHAT_ACTIONS.VIEW_MEMORY, i18n.t('common.view'), 'eye-open', entry.entity.id)}${memoryAction(CHAT_ACTIONS.EDIT_MEMORY, i18n.t('common.edit'), 'rename', entry.entity.id)}</div>`);
+    const actions = node.lastElementChild;
+    if (actions instanceof HTMLElement) compactRoundActions(actions);
     return node;
 };
 
@@ -68,7 +71,7 @@ const resolveMemoryStatus = (state: MemoryLibraryState): CollectionNotice | null
 const renderMemoryLibrary = (root: HTMLElement, state: MemoryLibraryState): void => {
     const content = requireMemoryElement(root, 'memory-content');
     content.dataset['chatMemoryState'] = state.phase;
-    content.dataset['chatLibraryLoading'] = String(state.phase === 'loading' && state.snapshot === null);
+    content.dataset['libraryLoading'] = String(state.phase === 'loading' && state.snapshot === null);
     setAriaBusy(content, state.phase === 'loading' || state.pending);
     const search = requireMemoryElement(root, 'memory-search');
     if (search instanceof HTMLInputElement && search.value !== state.query) search.value = state.query;

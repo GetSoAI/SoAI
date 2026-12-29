@@ -5,8 +5,6 @@
     .prompts-container:where([data-section='prompts'], [data-page-scope='prompts']) {
         --prompt-card-size: 220px;
         --prompt-card-gap: var(--space-6);
-        --prompt-card-accent: var(--border-color);
-        --prompt-card-overlay-accent: var(--accent-blue);
         --prompts-z-card: var(--z-above-sibling);
     }
 
@@ -57,59 +55,27 @@
             box-shadow var(--transition-fast),
             border-color var(--transition-fast),
             background-color var(--transition-fast);
-        background: var(--surface-card);
+        background-color: var(--surface-card);
+        background-image: var(--surface-panel-lighting);
+        background-clip: padding-box;
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
-        box-shadow:
-            var(--glass-shadow-base),
-            0 0 0 1.5px color-mix(in srgb, var(--glass-border-strong) var(--prompt-card-outline-opacity), var(--glass-underlay-surface));
-        border: var(--border-width-150) solid var(--glass-border-strong);
+        box-shadow: var(--glass-shadow-base);
+        border: var(--border-collection-highlight-width) solid var(--glass-border-strong);
     }
 
-    :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card[data-prompt-color]:not(.is-selected) {
-        border-width: var(--border-width-150);
-        border-color: var(--prompt-card-accent);
-        box-shadow:
-            var(--glass-shadow-base),
-            0 0 0 1.5px color-mix(in srgb, var(--prompt-card-overlay-accent) var(--prompt-card-outline-opacity), var(--prompt-card-overlay-underlay));
+    :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card[data-surface-color]:not(.is-selected) {
+        border-width: var(--border-collection-highlight-width);
+        border-color: color-mix(in srgb, var(--ui-color-surface-accent) var(--border-collection-highlight-color-strength), var(--glass-border-strong));
+        box-shadow: var(--glass-shadow-base);
     }
 
     :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card.checkerboard-light {
-        background: var(--alternating-grey-light);
+        background-color: var(--alternating-grey-light);
     }
 
     :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card.checkerboard-dark {
-        background: var(--alternating-grey-dark);
-    }
-
-    :where([data-section='prompts'], [data-page-scope='prompts']) .prompts-list-row[data-prompt-color] {
-        --prompt-card-accent: var(--accent-blue);
-        --prompt-card-overlay-accent: var(--accent-blue);
-    }
-
-    :where([data-section='prompts'], [data-page-scope='prompts']) .prompts-list-row[data-prompt-color='red' i] {
-        --prompt-card-accent: var(--prompts-color-red);
-        --prompt-card-overlay-accent: var(--prompts-color-red);
-    }
-
-    :where([data-section='prompts'], [data-page-scope='prompts']) .prompts-list-row[data-prompt-color='yellow' i] {
-        --prompt-card-accent: var(--prompts-color-yellow);
-        --prompt-card-overlay-accent: var(--prompts-color-yellow);
-    }
-
-    :where([data-section='prompts'], [data-page-scope='prompts']) .prompts-list-row[data-prompt-color='purple' i] {
-        --prompt-card-accent: var(--prompts-color-purple);
-        --prompt-card-overlay-accent: var(--prompts-color-purple);
-    }
-
-    :where([data-section='prompts'], [data-page-scope='prompts']) .prompts-list-row[data-prompt-color='green' i] {
-        --prompt-card-accent: var(--prompts-color-green);
-        --prompt-card-overlay-accent: var(--prompts-color-green);
-    }
-
-    :where([data-section='prompts'], [data-page-scope='prompts']) .prompts-list-row[data-prompt-color='blue' i] {
-        --prompt-card-accent: var(--prompts-color-blue);
-        --prompt-card-overlay-accent: var(--prompts-color-blue);
+        background-color: var(--alternating-grey-dark);
     }
 
     :where([data-section='prompts'], [data-page-scope='prompts']) .prompt-card-header {

@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.concurrency.context import create_system_cancellation_id
-from core.mutations.identifiers import build_mutation_claim_cancellation_id
 from core.runtime.ownership import resolve_http_owner_id
 from core.tasks.errors import TaskIDCollisionError
 from core.tasks.type_catalog import TASK_TYPE_BACKGROUND_JOB
@@ -61,19 +60,18 @@ async def initialize_lifecycle_task(
     if existing is not None:
         if existing.status.is_terminal():
             raise TaskIDCollisionError(existing.task_id, existing.status.value)
-        if (
-            existing.owner_id != owner_id_value
-            or existing.owner_type != owner_type_value
-            or existing.task_type != expected_task_type
-        ):
+        ownership_matches = (
+            existing.user_id == user_id
+            if mutation_fencing_token is not None
+            else existing.owner_id == owner_id_value and existing.owner_type == owner_type_value
+        )
+        if not ownership_matches or existing.task_type != expected_task_type:
             raise TaskIDCollisionError(existing.task_id, existing.status.value)
-        cancellation_id = existing.cancellation_id
-        if mutation_fencing_token is not None:
-            cancellation_id = build_mutation_claim_cancellation_id(
-                existing.cancellation_id,
-                existing.task_id,
-                mutation_fencing_token,
-            )
+        cancellation_id = (
+            _resolve_cancellation_id(task_type, context)
+            if mutation_fencing_token is not None
+            else existing.cancellation_id
+        )
         resolved = LifecycleTaskInitialization(
             task_id=existing.task_id,
             cancellation_id=cancellation_id,

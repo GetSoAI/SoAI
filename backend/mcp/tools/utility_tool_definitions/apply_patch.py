@@ -20,15 +20,9 @@ def build_apply_patch_tool_definitions() -> dict[str, JSONDict]:
         "apply_patch": {
             "title": "Apply Patch",
             "description": (
-                "Apply a structured patch to files under workspace_path. "
-                "The patch must start with '*** Begin Patch' and end with '*** End Patch'. "
-                "If the patch appears to be line-number prefixed (e.g., '1: *** Begin Patch'), prefixes are stripped. "
-                "When the read-before-write file guard is enabled, edits to existing files require "
-                "a prior read_file for text targets or read_image for image targets. "
-                "Supported directives: '*** Add File: <path>' (content lines prefixed with +), "
-                "'*** Delete File: <path>', "
-                "'*** Update File: <path>' (unified diff hunks with @@, space/+/- prefixed lines). "
-                "Update File supports '*** Move to: <path>' for renames."
+                "Add, update, move, or delete workspace files using a SoAI patch. When guarded, "
+                "read existing text targets with read_file or image targets with read_image "
+                "first."
             ),
             "icons": [build_tool_icon_entry(ICON_PATCH)],
             "input_schema": {
@@ -37,7 +31,12 @@ def build_apply_patch_tool_definitions() -> dict[str, JSONDict]:
                 "properties": {
                     "input": {
                         "type": "string",
-                        "description": "Patch text starting with '*** Begin Patch' and ending with '*** End Patch'.",
+                        "description": (
+                            "Wrap directives in *** Begin Patch and *** End Patch. Use *** Add File: path "
+                            "with + lines, *** Delete File: path, or *** Update File: path with @@ hunks "
+                            "and space/+/- lines. Use *** Move to: path within an update to rename. "
+                            "Example:\n*** Begin Patch\n*** Add File: note.txt\n+Hello\n*** End Patch"
+                        ),
                     },
                 },
                 "required": ["input"],

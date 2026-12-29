@@ -35,7 +35,7 @@ const resolveToolActivitySource = (state: AssistantTimelineIndexState, callId: s
     return source;
 };
 
-const applyProjectionMediaHydration = (state: AssistantTimelineIndexState, existing: ToolActivityItem, mapped: ToolActivityItem): void => {
+const applyProjectionDetailHydration = (state: AssistantTimelineIndexState, existing: ToolActivityItem, mapped: ToolActivityItem): void => {
     const mediaHydrated = mergeHydratedToolResultIntoProjection(existing, mapped);
     if (mediaHydrated !== null) {
         state.toolActivityByCallId.set(mapped.callId, mediaHydrated);
@@ -159,11 +159,11 @@ const applyToolCallProjectionUpdate = (state: AssistantTimelineIndexState, paylo
             throw new Error(TOOL_SOURCE_STATE_ERROR);
         }
         if (source === 'lifecycle' && isTerminalToolActivityStatus(existing.status)) {
-            applyProjectionMediaHydration(state, existing, mapped);
+            applyProjectionDetailHydration(state, existing, mapped);
             return { callId: mapped.callId, source };
         }
         if (!shouldReplaceToolProjection(existing, mapped)) {
-            applyProjectionMediaHydration(state, existing, mapped);
+            applyProjectionDetailHydration(state, existing, mapped);
             return { callId: mapped.callId, source };
         }
     }

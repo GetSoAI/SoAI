@@ -1,6 +1,7 @@
 /* SoAI - Chat feature stream service public contracts [frontend/assets/ts/features/chat/chatstreamservice/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { ChatTokenRateSnapshot } from '@core/api/contracts/chatTokenRateContracts.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 import type { ChatStreamStatus } from '@core/chat/protocols.ts';
 import type { ChatMessage } from '@features/chat/ChatTypes.ts';
@@ -15,7 +16,7 @@ type ChatStreamStartOutcome = StreamStatus | 'detached';
 
 type StreamTransportMode = 'owner' | 'follower';
 type HydratedSnapshotApplicationResult = 'active' | 'terminal';
-type StreamMutationType = 'replay' | 'initial-timeline' | 'text-delta' | 'timeline-event' | 'image' | 'terminal';
+type StreamMutationType = 'token-rate' | 'replay' | 'initial-timeline' | 'text-delta' | 'timeline-event' | 'image' | 'terminal';
 type ChatStreamStartAdmission = 'inactive' | 'busy' | 'unknown';
 type ChatTurnAdmissionPhase = 'inactive' | 'starting' | 'streaming' | 'stopping' | 'stop_failed' | 'terminalizing' | 'reserved';
 type ChatStreamTerminalRenderState = 'none' | 'pending' | 'settled';
@@ -94,6 +95,8 @@ interface ChatStreamSession extends ChatStreamSessionMeta {
     assistantMessage: ChatMessage;
     assistantRevision: number;
     assistantTimelineIndexState: AssistantTimelineIndexState;
+    tokenRate?: ChatTokenRateSnapshot | undefined;
+    tokenRateReceivedAtMs?: number | undefined;
     usagePreview: TokenUsageSnapshot | null;
     pendingCancellation: { reason: string; forcePendingSteers?: boolean } | null;
     stopOperationPending?: boolean;
@@ -117,6 +120,8 @@ interface StreamUpdate {
     assistantRevision: number;
     modelVariantIndex: number;
     requestId: string;
+    tokenRate?: ChatTokenRateSnapshot | undefined;
+    tokenRateReceivedAtMs?: number | undefined;
     usagePreview: TokenUsageSnapshot | null;
     mutation: {
         type: StreamMutationType;

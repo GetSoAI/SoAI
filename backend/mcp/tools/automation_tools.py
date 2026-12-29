@@ -23,14 +23,19 @@ from core.automation.automation_tool_blocklist import (
     load_automation_disallowed_unqualified_tools,
 )
 from core.errors.exceptions import SoAITimeoutError
+from core.runtime.request_context_agent_fields import read_agent_requested_model
 from core.tasks.owned_task_wait import wait_for_owned_task_snapshot
 from core.timing.durations import minutes_to_ms
 from core.timing.epoch import epoch_ms
+from core.types.json import is_json_dict
 from mcp.tools.argument_fields import (
     reject_unexpected_parameters,
     require_non_empty_string,
 )
-from mcp.tools.argument_runtime import require_authenticated_user_id
+from mcp.tools.argument_runtime import (
+    require_authenticated_user_id,
+    resolve_tool_request_context,
+)
 from mcp.tools.automation_arguments import (
     allowed_automation_create_keys,
     allowed_automation_get_run_keys,
@@ -67,6 +72,17 @@ def _is_terminal_run(run: JSONDict) -> bool:
     ):
         return True
     return False
+
+
+def _apply_conversation_model(utility_tools: MCPUtilityToolsProtocol, payload: JSONDict) -> None:
+    model_settings = payload.get("model_settings")
+    if not is_json_dict(model_settings) or model_settings.get("model") is not None:
+        return
+    conversation_model = read_agent_requested_model(
+        resolve_tool_request_context(utility_tools, tool_name="automation_create")
+    )
+    if conversation_model is not None:
+        payload["model_settings"] = {**model_settings, "model": conversation_model}
 
 
 async def _validate_automation_payload_model(
@@ -106,6 +122,7 @@ async def tool_automation_create(
     reject_unexpected_parameters(arguments, allowed_automation_create_keys())
     user_id = require_authenticated_user_id(utility_tools, tool_name="automation_create")
     payload: JSONDict = dict(arguments)
+    _apply_conversation_model(utility_tools, payload)
     payload = await normalize_automation_payload_workspace(
         utility_tools,
         payload=payload,

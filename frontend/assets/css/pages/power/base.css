@@ -31,38 +31,11 @@
 
     :where([data-section='power'], [data-page-scope='power']) .power-mode-header .hamburger-menu {
         position: absolute;
-        inset-block-start: max(var(--header-menu-inset-block-start), var(--ui-safe-area-inset-top));
-        inset-inline-start: max(var(--header-menu-inset-inline-start), var(--ui-safe-area-inset-inline-start));
+        inset-block-start: var(--header-menu-inset-block-start);
+        inset-inline-start: var(--header-menu-inset-inline-start);
         display: inline-flex;
         margin: 0;
         pointer-events: auto;
-    }
-
-    :where([data-section='power'], [data-page-scope='power']) .power-mode-navigation-icon {
-        --presence-enter-duration: var(--duration-400);
-        --presence-exit-duration: var(--duration-400);
-
-        display: grid;
-        place-items: center;
-        width: var(--icon-size);
-        height: var(--icon-size);
-    }
-
-    :where([data-section='power'], [data-page-scope='power']) .power-mode-navigation-glyph {
-        grid-area: 1 / 1;
-        display: inline-flex;
-        width: 100%;
-        height: 100%;
-    }
-
-    :where([data-section='power'], [data-page-scope='power']) .power-mode-navigation-glyph > .ui-icon {
-        width: 100%;
-        height: 100%;
-    }
-
-    :where([data-section='power'], [data-page-scope='power']) .power-mode-menu-glyph {
-        opacity: 0;
-        transform: rotate(-45deg);
     }
 
     :where([data-section='power'], [data-page-scope='power']) .power-mode-header .hamburger-menu[aria-busy='true'] {
@@ -126,6 +99,8 @@
     }
 
     :where([data-section='power'], [data-page-scope='power']) .power-mode-button.ui-icon-button {
+        --surface-lighting-color: var(--power-action-accent);
+        --surface-lighting-tint-strength: 65%;
         --ui-button-color: var(--power-action-accent);
         --ui-button-color-hover: var(--power-action-accent);
         --ui-button-border: var(--power-action-accent);
@@ -162,22 +137,18 @@
         width: calc(var(--status-led-size) * 1.25);
         height: calc(var(--status-led-size) * 1.25);
         border-radius: var(--border-radius);
-        background: var(--status-red);
+        background: var(--status-orange);
         box-shadow:
             0 0 0 var(--border-width-2) var(--glass-surface-strong),
-            0 0 var(--space-2) var(--status-shadow-red-medium);
+            0 0 var(--space-2) var(--status-shadow-orange-medium);
         pointer-events: none;
-    }
-
-    :where([data-section='power'], [data-page-scope='power']) .power-mode-action[data-power-action='restartApplication'] {
-        --power-action-accent: var(--status-yellow);
     }
 
     :where([data-section='power'], [data-page-scope='power']) .power-mode-action.power-action--application-shutdown {
         --power-action-accent: var(--accent-pink);
     }
 
-    :where([data-section='power'], [data-page-scope='power']) .power-mode-action[data-power-action='rebootSystem'] {
+    :where([data-section='power'], [data-page-scope='power']) .power-mode-action:is([data-power-action='restartApplication'], [data-power-action='rebootSystem']) {
         --power-action-accent: var(--status-orange);
     }
 

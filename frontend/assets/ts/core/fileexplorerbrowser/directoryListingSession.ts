@@ -1,8 +1,10 @@
 /* SoAI - Listing admission observation and exact release ownership [frontend/assets/ts/core/fileexplorerbrowser/directoryListingSession.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { FileExplorerListingAcceptedResponse, FileExplorerListingSortColumn, FileExplorerListingSortDirection } from '@core/api/contracts/fileExplorerListingContractTypes.ts';
+import type { FileExplorerListingAcceptedResponse, FileExplorerListingEntryType, FileExplorerListingSortColumn, FileExplorerListingSortDirection } from '@core/api/contracts/fileExplorerListingContractTypes.ts';
 import type { DirectoryListingApi, DirectoryListingReleaseRecovery, DirectoryListingSnapshot } from '@core/fileexplorerbrowser/directoryListingContracts.ts';
+import { TIMEOUTS } from '@core/constants.ts';
+import { withAbortableTimeout } from '@core/primitives/withAbortableTimeout.ts';
 import { APIError, isNetworkError, isRequestTimeoutError } from '@core/apiError.ts';
 import { wallClockMs } from '@core/time/clock.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
@@ -22,8 +24,7 @@ interface DirectoryListingAdmission {
 
 interface DirectoryListingRelease {
     readonly completion: Promise<void>;
-    status: 'pending' | 'released' | 'failed';
-    retryable: boolean;
+    status: 'pending' | 'released' | 'retryable' | 'failed';
 }
 
 interface DirectoryListingSort {
@@ -42,15 +43,18 @@ class DirectoryListingSession {
     #release: DirectoryListingRelease | null = null;
     readonly #released = createDeferred<{ error: Error } | null>();
     readonly #subscribeRecovery: DirectoryListingReleaseRecovery | undefined;
+    readonly #entryType: FileExplorerListingEntryType;
+    #recoveryStarted = false;
     #cleanupRecovery: (() => void) | null = null;
     readonly #reads = new LifecycleScope();
     #snapshot: DirectoryListingSnapshot | null = null;
 
-    constructor({ id, path, api, subscribeReleaseRecovery }: { readonly id: string; readonly path: string; readonly api: Omit<DirectoryListingApi, 'search'>; readonly subscribeReleaseRecovery?: DirectoryListingReleaseRecovery | undefined }) {
+    constructor({ id, path, api, subscribeReleaseRecovery, entryType = 'all' }: { readonly id: string; readonly path: string; readonly api: Omit<DirectoryListingApi, 'search'>; readonly subscribeReleaseRecovery?: DirectoryListingReleaseRecovery | undefined; readonly entryType?: FileExplorerListingEntryType }) {
         this.id = id;
         this.path = path;
         this.#api = api;
         this.#subscribeRecovery = subscribeReleaseRecovery;
+        this.#entryType = entryType;
     }
 
     get releaseCompletion(): Promise<void> {
@@ -59,7 +63,7 @@ class DirectoryListingSession {
         });
     }
 
-    get releaseState(): 'active' | 'pending' | 'released' | 'failed' {
+    get releaseState(): 'active' | DirectoryListingRelease['status'] {
         return this.#release?.status ?? 'active';
     }
 
@@ -88,7 +92,7 @@ class DirectoryListingSession {
         this.#requireRead(read);
         const previous = append ? this.#snapshot : null;
         if (append && (!previous || previous.nextOffset !== offset)) throw new DirectoryListingFailure('incoherent', 'Listing append has no contiguous prefix');
-        const payload = await raceWithAbortSignal(this.#api.getListingPage(this.id, { offset, limit: DIRECTORY_LISTING_PAGE_LIMIT, ...sort, entryType: 'all', signal: read.signal }), read.signal);
+        const payload = await raceWithAbortSignal(this.#api.getListingPage(this.id, { offset, limit: DIRECTORY_LISTING_PAGE_LIMIT, ...sort, entryType: this.#entryType, signal: read.signal }), read.signal);
         this.#requireRead(read);
         if (payload.listingId !== this.id || toVirtualPath(payload.path) !== this.path || payload.offset !== offset) throw new DirectoryListingFailure('incoherent', 'Listing page changed its directory or offset');
         if (previous && (payload.total !== previous.total || payload.workspacePathResolved !== previous.workspacePathResolved)) throw new DirectoryListingFailure('incoherent', 'Listing page changed its snapshot authority');
@@ -126,7 +130,7 @@ class DirectoryListingSession {
     async #locate(name: string, sort: DirectoryListingSort, read: LifecycleRun): Promise<number | null> {
         this.#requireRead(read);
         try {
-            const result = await raceWithAbortSignal(this.#api.locateListingEntry(this.id, name, { ...sort, entryType: 'all', signal: read.signal }), read.signal);
+            const result = await raceWithAbortSignal(this.#api.locateListingEntry(this.id, name, { ...sort, entryType: this.#entryType, signal: read.signal }), read.signal);
             this.#requireRead(read);
             return result.offset;
         } catch (error) {
@@ -179,10 +183,18 @@ class DirectoryListingSession {
         return response;
     }
 
+    #finishRelease(error: Error | null): void {
+        if (!this.#release || this.#release.status === 'released' || this.#release.status === 'failed') return;
+        this.#release.status = error ? 'failed' : 'released';
+        this.#released.resolve(error ? { error } : null);
+        this.#cleanupRecovery?.();
+        this.#cleanupRecovery = null;
+    }
+
     release(): Promise<void> {
-        if (this.#release && (this.#release.status !== 'failed' || !this.#release.retryable)) return this.#release.completion;
+        if (this.#release && this.#release.status !== 'retryable') return this.#release.completion;
         const completion = createDeferred<void>();
-        const release: DirectoryListingRelease = { completion: completion.promise, status: 'pending', retryable: false };
+        const release: DirectoryListingRelease = { completion: completion.promise, status: 'pending' };
         this.#release = release;
         this.#reads.abort('listing-released');
         const admission = this.#admission;
@@ -201,35 +213,37 @@ class DirectoryListingSession {
         };
         void finalize().then(
             () => {
-                release.status = 'released';
-                this.#cleanupRecovery?.();
-                this.#cleanupRecovery = null;
-                this.#released.resolve(null);
+                this.#finishRelease(null);
                 completion.resolve();
             },
             (error) => {
                 let failure = ensureError(error);
-                release.status = 'failed';
-                release.retryable = isRecoverableListingRelease(failure);
-                if (!release.retryable) {
-                    this.#cleanupRecovery?.();
-                    this.#cleanupRecovery = null;
-                    this.#released.resolve({ error: failure });
-                } else if (!this.#cleanupRecovery && this.#subscribeRecovery) {
+                if (release.status === 'failed' || !isRecoverableListingRelease(failure)) {
+                    this.#finishRelease(failure);
+                    completion.reject(failure);
+                    return;
+                }
+                release.status = 'retryable';
+                if (!this.#recoveryStarted) {
+                    this.#recoveryStarted = true;
+                    terminateHandledPromise(withAbortableTimeout(() => this.#released.promise, { timeoutMs: TIMEOUTS.API_REQUEST, timeoutMessage: 'Directory listing release recovery timed out' }).catch((error) => this.#finishRelease(ensureError(error))));
+                }
+                if (!this.#cleanupRecovery && this.#subscribeRecovery) {
                     try {
                         this.#cleanupRecovery = this.#subscribeRecovery(
                             () => {
                                 terminateHandledPromise(this.release());
                             },
                             () => {
-                                this.#cleanupRecovery?.();
-                                this.#cleanupRecovery = null;
-                                release.retryable = false;
-                                this.#released.resolve({ error: new APIError(401, 'Listing release is unconfirmed after authentication ended') });
+                                this.#finishRelease(new APIError(401, 'Listing release is unconfirmed after authentication ended'));
                             },
                             failure,
                             this.id
                         );
+                        if (this.releaseState === 'failed') {
+                            this.#cleanupRecovery();
+                            this.#cleanupRecovery = null;
+                        }
                     } catch (subscriptionError) {
                         failure = new AggregateError([failure, ensureError(subscriptionError)], 'Listing release recovery subscription failed');
                     }

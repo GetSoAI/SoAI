@@ -7,6 +7,7 @@ from asyncio import CancelledError
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from core.agent.compaction_budget_errors import CONTEXT_BUDGET_UNAVAILABLE_CODE
 from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
 from core.errors.exceptions import ValidationError
 from core.errors.unexpected_exceptions import (
@@ -26,6 +27,10 @@ from features.agent.runtime.agentic_execution_policy import (
 )
 from features.agent.runtime.prepared_request_state import PreparedExecutionRequest
 from features.agent.runtime.request_message_source import AgenticRequestMessageSource
+from features.agent.session.compaction_budget import (
+    resolve_agent_usable_context_tokens,
+    resolve_compaction_budget_from_agent_settings,
+)
 from features.api.runtime.context import ApiContext
 from features.api.runtime.knowledge_prompt_delivery import (
     release_knowledge_prompt_claim_noncritical,
@@ -61,6 +66,7 @@ class PreparedMCPToolRequest:
     tool_context: MCPToolContext | None
     prepared_agent_request: PreparedExecutionRequest | None
     knowledge_prompt_claim: KnowledgePromptDeliveryClaim | None
+    compaction_warning: Literal["context_budget_unavailable"] | None
 
 
 async def prepare_mcp_tools_for_request(
@@ -93,6 +99,7 @@ async def prepare_mcp_tools_for_request(
             tool_context=None,
             prepared_agent_request=None,
             knowledge_prompt_claim=None,
+            compaction_warning=None,
         )
     conversation = await resolve_tool_request_conversation_context(
         request=request,
@@ -175,6 +182,12 @@ async def prepare_mcp_tools_for_request(
         )
         if resolved_tool_context is not None and prepared_turn.prepared_agent_request is None:
             raise ValidationError("Prepared agent request state is unavailable.")
+        resolve_agent_usable_context_tokens(conversation.agent_settings)
+        compaction_warning = (
+            CONTEXT_BUDGET_UNAVAILABLE_CODE
+            if resolve_compaction_budget_from_agent_settings(conversation.agent_settings) is None
+            else None
+        )
     except CancelledError:
         await uncancel_then_cleanup(
             release_knowledge_prompt_claim_noncritical(
@@ -210,6 +223,7 @@ async def prepare_mcp_tools_for_request(
         tool_context=resolved_tool_context,
         prepared_agent_request=prepared_turn.prepared_agent_request,
         knowledge_prompt_claim=knowledge_prompt_claim,
+        compaction_warning=compaction_warning,
     )
 
 

@@ -21,7 +21,6 @@ import { beforePageInitialize, loadData, onCollectionShellReady, onDestroy } fro
 import { initializePromptsViewMode } from '@pages/prompts/controllers/page/viewModeController.ts';
 import { resolvePromptsSaveButtons } from '@pages/prompts/dom.ts';
 import { openPromptContentPreview } from '@features/prompts/public.ts';
-import { prepareCollectionReveal, releasePreparedCollection } from '@core/collectionpage/revealLifecycle.ts';
 import { signalAborted } from '@core/lifecycle/abortSignals.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 
@@ -145,16 +144,6 @@ class PromptsPage extends StaticBasePage {
     override async prepareInitialContent(parameters?: JsonObject, context?: { signal?: AbortSignal }): Promise<void> {
         await super.prepareInitialContent(parameters, context);
         if (!signalAborted(context?.signal ?? null) && !this.isDestroyed && this.#runtime.collections.runtime) this.#runtime.operations.renderItems();
-    }
-
-    override async commitInitialContent(context: { signal?: AbortSignal } = {}): Promise<void> {
-        await prepareCollectionReveal({ pageId: this.pageId, collections: this.#runtime.collections, layout: this.#runtime.collectionLayout, isDestroyed: () => this.isDestroyed }, this.pageHost.getSection(), context.signal ?? null);
-        await super.commitInitialContent(context);
-    }
-
-    override async afterPageReveal(context: { signal?: AbortSignal } = {}): Promise<void> {
-        await super.afterPageReveal(context);
-        releasePreparedCollection(this.pageHost.getSection(), context.signal ?? null);
     }
 
     protected override beforePageRefreshCleanup(): void {

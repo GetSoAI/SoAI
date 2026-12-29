@@ -13,6 +13,7 @@ import { WEBSOCKET_EVENT_TYPES } from '@core/websocketEvents.ts';
 type PhysicalAttachmentParseState = 'failed' | 'pending' | 'ready';
 interface PhysicalAttachmentPayload {
     clientAttachmentId: string;
+    uploadOrigin?: string | null;
     attachmentId: string;
     fileId: string;
     filename: string;
@@ -49,6 +50,7 @@ const decodePhysicalAttachmentRecord = (value: JsonValue | undefined): PhysicalA
     const record = requireRecord(value, 'Physical attachment');
     return {
         clientAttachmentId: readRequiredTrimmedStringValue(record['client_attachment_id'], 'Physical attachment.client_attachment_id'),
+        uploadOrigin: readNullableTrimmedStringValue(record['upload_origin'], 'Physical attachment.upload_origin'),
         attachmentId: readRequiredTrimmedStringValue(record['attachment_id'], 'Physical attachment.attachment_id'),
         fileId: readRequiredTrimmedStringValue(record['file_id'], 'Physical attachment.file_id'),
         filename: readRequiredTrimmedStringValue(record['filename'], 'Physical attachment.filename'),

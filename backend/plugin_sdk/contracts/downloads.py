@@ -9,8 +9,8 @@ import io
 import os
 import time
 import unicodedata
-from collections.abc import Awaitable, Callable, Mapping
-from contextlib import AbstractAsyncContextManager, AsyncExitStack
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from contextlib import AsyncExitStack, asynccontextmanager
 from functools import partial
 from types import TracebackType
 from typing import TYPE_CHECKING
@@ -27,6 +27,7 @@ from core.errors.exceptions import ValidationError
 from core.files.file_identity import FileIdentity
 from core.files.locking import async_guarded_file_lock
 from core.network.download_temp_files import DownloadFile, create_download_temp_handle
+from core.network.errors import DownloadChecksumError, NetworkPolicyResolutionError
 from core.network.http_download_progress import (
     emit_download_activity,
     emit_download_progress,
@@ -57,15 +58,15 @@ if TYPE_CHECKING:
 
     type ChunkObserver = Callable[[int], Awaitable[None] | None]
 
-__all__ = ("async_stream_download_to_file",)
+__all__ = ("DownloadInterruption", "async_stream_download_to_file")
 
 
-class _DownloadInterruption:
+class DownloadInterruption:
     def __init__(self, shutdown_event: asyncio.Event | None) -> None:
         self.event = shutdown_event if shutdown_event is not None else asyncio.Event()
         self._watcher: asyncio.Task[None] | None = None
 
-    async def __aenter__(self) -> _DownloadInterruption:
+    async def __aenter__(self) -> DownloadInterruption:
         self.raise_if_cancelled()
         owner = asyncio.current_task()
 
@@ -116,6 +117,7 @@ async def async_stream_download_to_file(
     expected_sha256: str | None = None,
     expected_size: int | None = None,
     on_activity: DownloadActivityCallback | None = None,
+    reservation: PluginStorageReservationLeaseProtocol | None = None,
 ) -> None:
     if not url.strip():
         raise ValidationError("url must be provided.")
@@ -126,6 +128,8 @@ async def async_stream_download_to_file(
     require_non_negative_int_strict(
         flush_threshold_bytes, error_message="Flush threshold must be nonnegative."
     )
+    if on_activity is None and reporter is not None:
+        on_activity = reporter.report_activity_async
     request_headers = build_outbound_request_headers(
         profile_type="artifact_download", extra_headers=headers
     )
@@ -150,7 +154,7 @@ async def async_stream_download_to_file(
         unicodedata.normalize("NFD", os.path.realpath(destination_path)).casefold(),
         lock_directory=lock_directory,
     )
-    interruption = _DownloadInterruption(shutdown_event)
+    interruption = DownloadInterruption(shutdown_event)
     resume_path = f"{destination_path}.partial"
     async with (
         interruption,
@@ -164,7 +168,12 @@ async def async_stream_download_to_file(
     ):
         interruption.raise_if_cancelled()
         prefix = RetainedDownloadPrefix()
-        if resume_partial:
+        if resume_partial and await run_joined_thread_call(
+            os.path.lexists,
+            resume_path,
+            task_name="download-retained-data-lookup",
+            retain_resources_until_complete=True,
+        ):
             await emit_download_activity(on_activity, "hashing", 0, expected_size)
             prefix = await run_joined_thread_call(
                 partial(
@@ -182,29 +191,38 @@ async def async_stream_download_to_file(
             state.retain_prefix(prefix.length, prefix.sha256)
             await emit_download_activity(on_activity, "hashing", prefix.length, prefix.length)
 
-        def open_response(
+        @asynccontextmanager
+        async def open_response(
             effective_headers: Mapping[str, str], io_timeout: float
-        ) -> AbstractAsyncContextManager[httpx2.Response]:
-            return http_client.stream(
-                "GET",
-                url,
-                headers=effective_headers,
-                follow_redirects=follow_redirects,
-                timeout=io_timeout,
-            )
+        ) -> AsyncGenerator[httpx2.Response]:
+            try:
+                async with http_client.stream(
+                    "GET",
+                    url,
+                    headers=effective_headers,
+                    follow_redirects=follow_redirects,
+                    timeout=io_timeout,
+                ) as response:
+                    yield response
+            except NetworkPolicyResolutionError as exception:
+                raise httpx2.ConnectError(exception.message) from exception
 
         started_at = time.monotonic()
         async with ResumableHTTPStream(
             open_response, state=state, interruption=interruption, on_activity=on_activity
         ) as stream:
-            declared_reservation: PluginStorageReservationLeaseProtocol | None = None
+            declared_reservation = reservation
             details: dict[str, JSONValue] = {
                 "url": url,
                 "destination_path": destination_path,
                 "declared_content_length": state.total_length,
                 "context": dict(reservation_details or {}),
             }
-            if state.total_length is not None and state.total_length > state.resumed_bytes:
+            if (
+                declared_reservation is None
+                and state.total_length is not None
+                and state.total_length > state.resumed_bytes
+            ):
                 declared_reservation = await reservation_provider.reserve_disk_space(
                     path=reservation_path or destination_path,
                     required_bytes=state.total_length - state.resumed_bytes,
@@ -256,27 +274,32 @@ async def async_stream_download_to_file(
                 reservation_operation=reservation_operation,
                 reservation_details=details,
             )
-            async for chunk in stream:
-                interruption.raise_if_cancelled()
-                buffer.extend(chunk)
-                bytes_written += len(chunk)
-                if reporter is not None:
-                    await reporter.report_async(
-                        len(chunk), maximum_percent=max(0, reporter.progress_end - 1)
-                    )
-                if chunk_observer is not None:
-                    observed = chunk_observer(len(chunk))
-                    if inspect.isawaitable(observed):
-                        await observed
-                if len(buffer) >= flush_threshold_bytes:
-                    await flush()
+            try:
+                async for chunk in stream:
                     interruption.raise_if_cancelled()
-                    await emit_download_progress(
-                        on_progress,
-                        bytes_written=bytes_written,
-                        declared_content_length=state.total_length,
-                        started_at=started_at,
-                    )
+                    buffer.extend(chunk)
+                    bytes_written += len(chunk)
+                    if reporter is not None:
+                        await reporter.report_async(
+                            len(chunk), maximum_percent=max(0, reporter.progress_end - 1)
+                        )
+                    if chunk_observer is not None:
+                        observed = chunk_observer(len(chunk))
+                        if inspect.isawaitable(observed):
+                            await observed
+                    if len(buffer) >= flush_threshold_bytes:
+                        await flush()
+                        interruption.raise_if_cancelled()
+                        await emit_download_progress(
+                            on_progress,
+                            bytes_written=bytes_written,
+                            declared_content_length=state.total_length,
+                            started_at=started_at,
+                        )
+            except ValidationError:
+                if resume_partial:
+                    await flush()
+                raise
             interruption.raise_if_cancelled()
             await flush()
         interruption.raise_if_cancelled()
@@ -305,7 +328,7 @@ async def async_stream_download_to_file(
                 or verified.length != state.position
                 or verified.status is None
             ):
-                raise ValidationError(
+                raise DownloadChecksumError(
                     "Downloaded artifact does not match its trusted SHA-256 checksum."
                 )
             verified_identity = FileIdentity.from_stat(verified.status)

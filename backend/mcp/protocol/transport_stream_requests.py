@@ -21,8 +21,7 @@ from mcp.protocol.connection_request_state import (
 )
 from mcp.protocol.connection_state import MCPServerConnection
 from mcp.protocol.streamable_http_response import (
-    MCPStreamAuthorizationError,
-    MCPStreamInsufficientScopeError,
+    MCPStreamAccessError,
     raise_for_streamable_http_send_status,
     resolve_streamable_http_response_message,
 )
@@ -109,7 +108,7 @@ async def send_stream_request(
             propagate_cancellation=True,
         )
         return None
-    except (MCPStreamAuthorizationError, MCPStreamInsufficientScopeError):
+    except MCPStreamAccessError:
         await cancel_pending_request(connection.request_state, outbound.message_id)
         raise
     except ExternalServiceError:

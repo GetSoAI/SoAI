@@ -1,0 +1,98 @@
+/* SoAI - Floating mobile header search frontend styles [frontend/assets/css/layout/header-search-floating.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer layout {
+    @container ui-viewport (width < 900px) or (height < 640px) {
+        .searchbar-container.header-search {
+            --header-search-presentation: floating;
+            --header-search-bar-block-start: calc(var(--header-height) + var(--space-2));
+            --header-search-dropdown-block-start: calc(var(--header-search-bar-block-start) + var(--control-height) + var(--space-2));
+            --header-search-inset-inline-start: calc(var(--space-3) + var(--ui-safe-area-inset-inline-start));
+            --header-search-inset-inline-end: calc(var(--space-3) + var(--ui-safe-area-inset-inline-end));
+            --header-search-visible-block-end: calc(100 * var(--ui-viewport-dynamic-height-unit));
+            --control-button-border-strength: inherit;
+
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .header:has(.header-search--expanded) .header-left .hamburger-menu {
+            visibility: hidden;
+        }
+
+        .header-search__backdrop {
+            --presence-enter-duration: var(--motion-menu-enter-duration);
+            --presence-exit-duration: var(--motion-menu-exit-duration);
+            --presence-scale-from: 1;
+            --presence-blur-from: 0;
+
+            position: fixed;
+            inset: 0;
+            z-index: calc(var(--z-overlay) + 3);
+            background: var(--modal-overlay-surface);
+            -webkit-backdrop-filter: var(--modal-overlay-backdrop-filter);
+            backdrop-filter: var(--modal-overlay-backdrop-filter);
+            pointer-events: auto;
+            touch-action: none;
+            overscroll-behavior: contain;
+        }
+
+        .header-right .header-search__back {
+            --presence-exit-duration: var(--motion-menu-exit-duration);
+            --presence-scale-from: 1;
+            --presence-blur-from: 0;
+
+            position: fixed;
+            inset-block-start: var(--header-menu-inset-block-start);
+            inset-inline-start: var(--header-menu-inset-inline-start);
+            margin: 0;
+            z-index: calc(var(--z-overlay) + 4);
+        }
+
+        .header-search__back .navigation-back-icon {
+            --presence-exit-duration: var(--motion-menu-exit-duration);
+        }
+
+        .searchbar-container.header-search .header-search__bar {
+            --searchbar-font-size: var(--font-size-base);
+            --presence-enter-duration: var(--motion-menu-enter-duration);
+            --presence-enter-ease: var(--ease-menu-enter);
+            --presence-exit-duration: var(--motion-menu-exit-duration);
+            --presence-exit-ease: var(--ease-menu-enter);
+            --presence-scale-from: var(--motion-menu-enter-scale);
+            --presence-blur-from: 0;
+            --presence-translate-from: 0 var(--motion-menu-enter-offset);
+
+            position: fixed;
+            inset-block-start: var(--header-search-bar-block-start);
+            inset-inline: var(--header-search-inset-inline-start) var(--header-search-inset-inline-end);
+            width: auto;
+            border-radius: var(--border-radius);
+            background: var(--glass-underlay-page);
+            z-index: calc(var(--z-overlay) + 4);
+        }
+
+        .searchbar-container.header-search.header-search--expanded .header-search__bar {
+            display: flex;
+        }
+
+        .searchbar-container.header-search .header-search__bar > .header-search__action {
+            display: flex;
+        }
+
+        .header .searchbar-container.header-search .searchbar-input {
+            border-inline-end-color: var(--searchbar-stroke-color);
+        }
+
+        .searchbar-container.header-search .header-search__dropdown {
+            position: fixed;
+            inset-block-start: var(--header-search-dropdown-block-start);
+            inset-inline: var(--header-search-inset-inline-start) var(--header-search-inset-inline-end);
+            width: auto;
+            min-width: 0;
+            max-height: calc(var(--header-search-visible-block-end) - var(--header-search-dropdown-block-start) - var(--space-2) - var(--ui-safe-area-inset-bottom));
+            overscroll-behavior: contain;
+            touch-action: pan-y;
+            z-index: calc(var(--z-overlay) + 4);
+        }
+    }
+}

@@ -69,13 +69,13 @@ class QueueRequestTrackingProtocol(QueueTrackingViewProtocol, Protocol):
     async def index_task(self, task: Task) -> None: ...
 
     @override
-    async def update_task(self, task: Task) -> None: ...
+    async def update_task(self, task: Task, *, existing_only: bool = False) -> None: ...
 
     @override
     async def get_task_by_id(self, task_id: str) -> Task | None: ...
 
     @override
-    async def forget_task(self, task_id: str) -> None: ...
+    async def forget_task(self, task_id: str, *, expected_task: Task | None = None) -> None: ...
 
     @override
     async def has_task_ownership(self, task: Task) -> bool: ...
@@ -105,6 +105,9 @@ class QueueRequestTrackingProtocol(QueueTrackingViewProtocol, Protocol):
     ) -> tuple[Task | None, str | None, TaskStatus | None]: ...
 
     @override
+    async def pending_wait_elapsed_ms(self, task: Task) -> int | None: ...
+
+    @override
     async def move_pending_task(
         self,
         task: Task,
@@ -113,13 +116,6 @@ class QueueRequestTrackingProtocol(QueueTrackingViewProtocol, Protocol):
         *,
         insert_left: bool = False,
     ) -> bool: ...
-
-    @override
-    async def add_pending_universal_id_for_plugin(
-        self,
-        plugin_name: str,
-        universal_id: str,
-    ) -> None: ...
 
     @override
     async def unregister_pending_queue(self, key: str) -> deque[Task]: ...
@@ -192,6 +188,7 @@ class QueueDeduplicationProtocol(QueueDeduplicationViewProtocol, Protocol):
         self,
         dedup_hash: str,
         *,
+        lead_task_id: str,
         result: JSONDict | None = None,
         exception: BaseException | None = None,
     ) -> list[str]: ...

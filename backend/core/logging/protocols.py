@@ -201,6 +201,8 @@ class LoggingManagerSetupView(LoggingManagerView, Protocol):
 
 
 class LoggingManagerProtocol(Protocol):
+    def shutdown_history(self) -> None: ...
+
     streaming_handlers: dict[str, logging.Handler]
 
     def get_banner_system(self, logger: LoggerProtocol, width: int) -> LogBannerSystemProtocol: ...
@@ -225,6 +227,8 @@ class LoggingManagerProtocol(Protocol):
         idle_ping_interval: float = 0.2,
         min_batch_interval: float = 0.0,
         history_limit: int | None = None,
+        minimum_level: str | None = None,
+        scoped: bool = False,
     ) -> AsyncGenerator[JSONDict]: ...
 
     def get_recent_logs(self, source: str, limit: int = 200) -> list[JSONDict]: ...

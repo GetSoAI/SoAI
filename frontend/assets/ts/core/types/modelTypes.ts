@@ -1,6 +1,7 @@
 /* SoAI - Model domain type declarations [frontend/assets/ts/core/types/modelTypes.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { ImageModelSupport } from '@core/api/contracts/imageModelContracts.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 import type { ResourceIncomingObject } from '@core/data/clientdatahub/types.ts';
 
@@ -10,6 +11,8 @@ export interface ModelRecord extends ResourceIncomingObject {
     id?: string;
     name?: string;
     universalId?: string;
+    discoveryArtifactId?: string;
+    conflictingModelId?: string;
     modelId?: string;
     sourceModelId?: string;
     rawUpstreamModelId?: string;
@@ -46,6 +49,7 @@ export interface ModelRecord extends ResourceIncomingObject {
     isAvailable?: boolean;
     available?: boolean;
     isOrphaned?: boolean;
+    isBuiltIn?: boolean;
     requestCount?: number;
     averageTokens?: number;
     successRate?: number;
@@ -54,6 +58,7 @@ export interface ModelRecord extends ResourceIncomingObject {
     openaiBaseProfile?: JsonObject | null;
     openaiCapabilitiesOverrides?: JsonValue | null;
     openaiCapabilityEvidence?: JsonObject;
+    capabilityInspection?: JsonObject;
     modalities?: string[];
     capabilities?: JsonValue[];
     tags?: JsonValue[];
@@ -67,6 +72,7 @@ export interface ModelRecord extends ResourceIncomingObject {
     modelHasCustomParameters?: boolean;
     hasCustomParameters?: boolean;
     modelType?: string;
+    imageSupport?: ImageModelSupport;
     contextWindowTokens?: number;
     parameterVersion?: number;
     size?: number;

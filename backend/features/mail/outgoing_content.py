@@ -7,9 +7,10 @@ import mimetypes
 from email.message import EmailMessage
 from typing import TYPE_CHECKING
 
-from core.errors.exceptions import ValidationError
-from core.filesystem.open_files import open_binary
+from core.errors.exceptions import PayloadTooLargeError, ValidationError
+from core.files.content_verification import require_catalog_file_content
 from core.types.json import JSONValue
+from core.validation.strict_numbers import require_non_negative_int_strict
 from core.validation.strings import require_trimmed_json_text
 
 if TYPE_CHECKING:
@@ -22,6 +23,9 @@ __all__ = (
 )
 
 
+MAX_OUTGOING_ATTACHMENT_BYTES = 25_000_000
+
+
 def apply_outgoing_content(
     *,
     message: EmailMessage,
@@ -31,6 +35,16 @@ def apply_outgoing_content(
     base_body_text: str | None,
     attachment_records: list[FileCatalogRecordWithPath],
 ) -> None:
+    total_bytes = sum(
+        require_non_negative_int_strict(
+            record["size_bytes"], error_message="Invalid attachment size."
+        )
+        for record in attachment_records
+    )
+    if total_bytes > MAX_OUTGOING_ATTACHMENT_BYTES:
+        raise PayloadTooLargeError(
+            f"Combined attachments exceed {MAX_OUTGOING_ATTACHMENT_BYTES} bytes."
+        )
     message["Subject"] = _resolve_subject(mode=mode, payload=payload)
     _apply_reply_headers(message=message, mode=mode, base_message=base_message)
     body_text = require_text(payload.get("body_text"), label="body_text")
@@ -132,10 +146,11 @@ def _resolve_body_text(
 
 
 def _add_attachment(message: EmailMessage, record: FileCatalogRecordWithPath) -> None:
-    file_path = record["file_path"]
-    with open_binary(file_path, mode="rb") as handle:
-        content = handle.read()
+    content = bytearray()
+    require_catalog_file_content(record, on_chunk=content.extend)
     mime_type, _encoding = mimetypes.guess_type(record["filename"])
+    if record["filename"].lower().endswith(".skill"):
+        mime_type = "application/zip"
     if not isinstance(mime_type, str) or "/" not in mime_type:
         mime_type = "application/octet-stream"
     main_type, sub_type = mime_type.split("/", 1)

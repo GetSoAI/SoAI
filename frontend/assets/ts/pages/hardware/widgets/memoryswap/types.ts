@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { ElementOptions } from '@core/dom/dom.ts';
+import type { GaugeDial } from '@core/ui/icons/gaugedial/types.ts';
 import type { HardwarePageSnapshot } from '@pages/hardware/types.ts';
 import type { ProcessRecord } from '@pages/hardware/widgets/processes/types.ts';
 
@@ -26,7 +27,6 @@ type MemorySwapProcessUsage = {
 };
 
 type MemorySwapRenderModel = {
-    summary: string;
     mode: MemorySwapMode;
     ramUsage: MemorySwapUsage;
     swapUsage: MemorySwapUsage;
@@ -35,10 +35,18 @@ type MemorySwapRenderModel = {
     processStatus: string | null;
 };
 
+type MemorySwapGauge = {
+    root: HTMLElement;
+    dial: GaugeDial;
+    used: HTMLElement;
+    total: HTMLElement;
+};
+
 type MemorySwapPanelSurfaces = {
     shell: HTMLElement;
     gauges: HTMLElement;
     processes: HTMLElement;
+    dials: Map<MemorySwapMode, MemorySwapGauge>;
 };
 
 type MemorySwapPanelHost = {
@@ -56,4 +64,4 @@ type MemorySwapPanelInput = {
     canViewProcesses: boolean;
 };
 
-export type { MemorySwapMode, MemorySwapPanelHost, MemorySwapPanelInput, MemorySwapPanelSurfaces, MemorySwapProcessUsage, MemorySwapRenderModel, MemorySwapUsage };
+export type { MemorySwapGauge, MemorySwapMode, MemorySwapPanelHost, MemorySwapPanelInput, MemorySwapPanelSurfaces, MemorySwapProcessUsage, MemorySwapRenderModel, MemorySwapUsage };

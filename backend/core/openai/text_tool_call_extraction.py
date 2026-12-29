@@ -87,7 +87,7 @@ def _coerce_text_tool_call(
             "arguments": (
                 arguments
                 if isinstance(arguments, str)
-                else serialize_json_compact_stable(arguments)
+                else serialize_json_compact_stable(arguments, sort_keys=False)
             ),
         },
     }

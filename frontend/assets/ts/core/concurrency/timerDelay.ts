@@ -1,7 +1,7 @@
 /* SoAI - Abort-aware timer delay primitive [frontend/assets/ts/core/concurrency/timerDelay.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-const waitForTimerDelay = async (windowRef: Window | null, delayMs: number, signal: AbortSignal | null): Promise<void> => {
+const waitForTimerDelay = async (windowRef: { setTimeout(callback: () => void, delay: number): number; clearTimeout(id: number): void } | null, delayMs: number, signal: AbortSignal | null): Promise<void> => {
     await new Promise<void>((resolve) => {
         if (windowRef === null || signal?.aborted === true) {
             resolve();

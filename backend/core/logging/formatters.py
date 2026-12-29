@@ -21,6 +21,7 @@ from core.logging.formatter_support import (
     strip_ansi_codes,
 )
 from core.logging.log_record import SoAILogRecord
+from core.logging.redaction import format_redacted_exception
 from core.logging.soai_error_log_formatting import (
     build_soai_error_log_suffix,
     extract_soai_error_payload,
@@ -30,6 +31,8 @@ from core.state.state_log_formatting import format_state_tokens_for_log
 from core.timing.formatting import timestamp_to_utc_format, timestamp_to_utc_iso_no_z
 
 if TYPE_CHECKING:
+    from types import TracebackType
+
     from core.types.json import JSONDict
 
 __all__ = ("UnifiedFormatter",)
@@ -104,6 +107,18 @@ class UnifiedFormatter(logging.Formatter):
         if datefmt is not None:
             return timestamp_to_utc_format(record.created, datefmt)
         return timestamp_to_utc_iso_no_z(record.created)
+
+    @override
+    def formatException(
+        self,
+        ei: (
+            tuple[type[BaseException], BaseException, TracebackType | None]
+            | tuple[None, None, None]
+        ),
+    ) -> str:
+        if ei[1] is None:
+            return super().formatException(ei)
+        return format_redacted_exception(ei[1], ei[2])
 
     @override
     def format(self, record: logging.LogRecord) -> str:

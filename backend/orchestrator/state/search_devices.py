@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from core.types.json import JSONDict
+from core.types.json_value import copy_json_value
 from orchestrator.state.device_search.collector import (
     CandidateCollector,
     resolve_device_identifier,
@@ -41,7 +42,7 @@ def resolve_device_search_text(data: JSONDict) -> str:
 
 def resolve_device_search_result(data: JSONDict) -> JSONDict:
     return {
-        field_key: field_value
+        field_key: copy_json_value(field_value)
         for field_key, field_value in data.items()
         if field_key != "_search_terms"
     }

@@ -46,6 +46,7 @@ type RenderMessageCommonFields = {
 type RenderAssistantBodyFromMessageRequest = RenderMessageCommonFields & {
     readonly type: 'renderAssistantBodyFromMessage';
     readonly requestId: string;
+    readonly groupSimilarActivities: boolean;
     readonly suppressAssistantActivityWidgets: boolean;
 };
 
@@ -78,7 +79,13 @@ type InitializeResourcesRequest = {
     readonly resources: WorkerResources;
 };
 
-type WorkerRequest = InitializeResourcesRequest | RenderAssistantBodyFromMessageRequest | RenderInlineDetailsFromMessageRequest | RenderSearchTextRequest;
+type ForgetConversationRequest = {
+    readonly type: 'forgetConversation';
+    readonly requestId: string;
+    readonly conversationId: string;
+};
+
+type WorkerRequest = InitializeResourcesRequest | ForgetConversationRequest | RenderAssistantBodyFromMessageRequest | RenderInlineDetailsFromMessageRequest | RenderSearchTextRequest;
 
 type WorkerOkResponse = { readonly type: 'ok'; readonly requestId: string };
 type WorkerRenderResponse = { readonly type: 'rendered'; readonly requestId: string; readonly html: string; readonly context: RenderContext };

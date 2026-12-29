@@ -14,7 +14,7 @@ from core.concurrency.protocols import AsyncLockRegistryProtocol
 from core.di.validation import require_dependencies
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception, log_handled_exception
-from core.errors.exceptions import ValidationError
+from core.errors.exceptions import NotFoundError, ValidationError
 from core.errors.http_recoverable import HTTP_RECOVERABLE_EXCEPTIONS
 from core.files.content_types import resolve_content_type_charset
 from core.logging.trace import get_logger
@@ -29,7 +29,7 @@ from core.network.urls import normalize_http_url
 from core.runtime.network_policy import OfflineModeError
 from core.web.html_metadata import extract_html_title, extract_page_metadata
 from core.webui_manager.protocols import WebUIPageScreenshotServiceProtocol
-from webui.manager.media_preview_fetcher import BoundedMediaFetcher
+from webui.manager.media_preview_fetcher import BoundedFetchResult, BoundedMediaFetcher
 from webui.manager.media_preview_link_preview_output import (
     build_blocked_link_preview,
     build_direct_media_link_preview,
@@ -86,6 +86,56 @@ class LinkPreviewService:
     def __init__(self, deps: LinkPreviewServiceDependencies) -> None:
         self._deps = deps
         self._cache: NormalizedMediaPreviewCache[MediaLinkPreview] = NormalizedMediaPreviewCache()
+
+    async def _fetch_unclassified_link(
+        self,
+        http_client: httpx2.AsyncClient,
+        runtime_flags: RuntimeFlagsViewProtocol,
+        normalized_url: str,
+    ) -> BoundedFetchResult:
+        return await self._deps.fetcher.fetch_bytes_bounded(
+            http_client,
+            normalized_url,
+            runtime_flags,
+            max_bytes=min(self._deps.settings.max_fetch_size_bytes, 256 * 1024),
+            timeout=self._deps.settings.timeout_sec,
+            headers={"Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1"},
+            source="webui media link_preview html",
+        )
+
+    async def probe_link_image(
+        self,
+        http_client: httpx2.AsyncClient,
+        runtime_flags: RuntimeFlagsViewProtocol,
+        source_url: str,
+    ) -> bool:
+        normalized, cached = self._cache.lookup_source_url(source_url)
+        if cached is not None:
+            return cached.type == "image"
+        if try_parse_youtube_embed(normalized) is not None:
+            return False
+        async with self._deps.locks.lock(normalized):
+            cached = self._cache.get(normalized)
+            if cached is not None:
+                return cached.type == "image"
+            try:
+                result = await self._fetch_unclassified_link(http_client, runtime_flags, normalized)
+            except (OfflineModeError, NotFoundError, ValidationError, httpx2.RequestError):
+                return False
+            if (
+                result.blocked_response is not None
+                or classify_content_type_for_link_preview(result.content_type) != "image"
+            ):
+                return False
+            self._cache.put(
+                normalized,
+                build_direct_media_link_preview(
+                    media_type="image",
+                    source_url=normalized,
+                    final_url=result.final_url,
+                ),
+            )
+            return True
 
     async def get_link_preview(
         self,
@@ -148,14 +198,8 @@ class LinkPreviewService:
                 self._cache.put(normalized, preview)
                 return preview
 
-            fetch_result = await self._deps.fetcher.fetch_bytes_bounded(
-                http_client,
-                normalized,
-                runtime_flags,
-                max_bytes=min(self._deps.settings.max_fetch_size_bytes, 256 * 1024),
-                timeout=self._deps.settings.timeout_sec,
-                headers={"Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1"},
-                source="webui media link_preview html",
+            fetch_result = await self._fetch_unclassified_link(
+                http_client, runtime_flags, normalized
             )
             final_url = fetch_result.final_url
             content_type = fetch_result.content_type

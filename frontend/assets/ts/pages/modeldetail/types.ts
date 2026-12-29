@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { JsonValue } from '@core/types/jsonValues.ts';
-import type { ParametersPayload } from '@pages/modeldetail/contracts/parameterTypes.ts';
+import type { ParametersPayload } from '@core/models/modelParameterTypes.ts';
 
 export type ModelDetailParametersData = ParametersPayload & {
     type?: string | undefined;

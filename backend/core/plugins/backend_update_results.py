@@ -22,6 +22,7 @@ __all__ = (
 class BackendUpdateResult:
     status: Literal["current", "update_available", "absent", "check_failed"]
     payload: JSONDict
+    failure_code: str | None = None
 
 
 def backend_update_error(code: str, message: str) -> BackendUpdateResult:
@@ -33,6 +34,7 @@ def backend_update_error(code: str, message: str) -> BackendUpdateResult:
             "latest_version": None,
             "error": ErrorPublicPayload(code=code, message=message).to_dict(),
         },
+        failure_code=code,
     )
 
 

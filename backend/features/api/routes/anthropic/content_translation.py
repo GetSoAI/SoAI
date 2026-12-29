@@ -8,8 +8,8 @@ from collections.abc import Sequence
 from core.errors.exceptions import ValidationError
 from core.files.image_signature import ALLOWED_IMAGE_CONTENT_TYPES, validate_image_signature
 from core.network.urls import require_absolute_http_url
+from core.openai.tool_call_arguments import normalize_openai_tool_call_arguments
 from core.serialization.base64_values import decode_base64_ascii
-from core.serialization.json import serialize_json_compact_stable_strict
 from core.types.json import JSONDict, JSONValue
 from features.api.routes.anthropic.request_values import (
     invalid_anthropic_request,
@@ -211,15 +211,19 @@ def _assistant_message(parts: list[JSONValue], message_index: int) -> JSONDict:
         if part_type == "text":
             texts.append(require_anthropic_text(part.get("text"), "text"))
         elif part_type in {"tool_use", "server_tool_use", "mcp_tool_use"}:
+            name = require_anthropic_trimmed_string(part.get("name"), "tool_use.name")
+            _arguments, arguments_json, arguments_error = normalize_openai_tool_call_arguments(
+                require_anthropic_dict(part.get("input"), "tool_use.input"), tool_name=name
+            )
+            if arguments_error is not None:
+                raise invalid_anthropic_request("tool_use.input must contain valid JSON arguments.")
             tool_calls.append(
                 {
                     "id": require_anthropic_trimmed_string(part.get("id"), "tool_use.id"),
                     "type": "function",
                     "function": {
-                        "name": require_anthropic_trimmed_string(part.get("name"), "tool_use.name"),
-                        "arguments": serialize_json_compact_stable_strict(
-                            require_anthropic_dict(part.get("input"), "tool_use.input")
-                        ),
+                        "name": name,
+                        "arguments": arguments_json,
                     },
                 }
             )

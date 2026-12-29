@@ -41,15 +41,17 @@ async def _load_persisted_core_config(api_context: ApiContext) -> Config:
 
 async def _collect_security_hardening_report(api_context: ApiContext) -> JSONDict:
     config = await _load_persisted_core_config(api_context)
+    webui_manager = api_context.dependencies.webui_manager
     hardening_deps = SecurityHardeningCollectionDependencies(
         base_dir=api_context.dependencies.base_dir,
         files=api_context.dependencies.files,
         database_users=api_context.dependencies.database_users,
         database_tokens=api_context.dependencies.database_tokens,
         database_api_keys=api_context.dependencies.database_api_keys,
-        database_mcp_access_tokens=(
-            api_context.dependencies.webui_manager.database_mcp_access_tokens
-        ),
+        database_mcp_access_tokens=webui_manager.database_mcp_access_tokens,
+        get_openai_api_protection_state=webui_manager.get_openai_api_protection_state,
+        hardware_manager=api_context.dependencies.hw_manager,
+        storage_manager=api_context.dependencies.storage_manager,
     )
     issues = await collect_complete_security_hardening_issues(
         config,

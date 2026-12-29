@@ -27,22 +27,22 @@ class SystemLimitsService {
     #cacheTimestamp = 0;
     #fetchPromise: Promise<SystemLimits> | null = null;
 
-    async fetchSystemLimits(): Promise<SystemLimits> {
+    async fetchSystemLimits({ fresh = false }: { fresh?: boolean } = {}): Promise<SystemLimits> {
+        if (this.#fetchPromise) {
+            return this.#fetchPromise;
+        }
+
         const now = Date.now();
-        if (this.#cachedLimits && now - this.#cacheTimestamp < CACHE_TTL_MS) {
+        if (!fresh && this.#cachedLimits && now - this.#cacheTimestamp < CACHE_TTL_MS) {
             return this.#cachedLimits;
         }
 
-        const stored = readTtlStorageEntry<JsonObject>('localStorage', STORAGE_KEY, CACHE_TTL_MS, isSystemLimitsWire);
+        const stored = fresh ? null : readTtlStorageEntry<JsonObject>('localStorage', STORAGE_KEY, CACHE_TTL_MS, isSystemLimitsWire);
         if (stored) {
             const storedLimits = decodeSystemLimits(stored.value);
             this.#cachedLimits = storedLimits;
             this.#cacheTimestamp = stored.timestamp;
             return storedLimits;
-        }
-
-        if (this.#fetchPromise) {
-            return this.#fetchPromise;
         }
 
         this.#fetchPromise = this.#doFetch();
@@ -109,7 +109,7 @@ const getSystemLimitsService = (): SystemLimitsService => {
     return candidate;
 };
 
-const fetchSystemLimits = (): Promise<SystemLimits> => getSystemLimitsService().fetchSystemLimits();
+const fetchSystemLimits = (options?: { fresh?: boolean }): Promise<SystemLimits> => getSystemLimitsService().fetchSystemLimits(options);
 
 const getMaxFileUploadBytes = (): number => getSystemLimitsService().getMaxFileUploadBytes();
 

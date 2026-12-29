@@ -52,22 +52,41 @@ MANIFEST_JSON
         soai_managed_runtime__die "Failed to write install manifest: ${tmp_path}" || return 1
     fi
     mv -f "$tmp_path" "${target}/.soai_install_manifest.json" || return 1
-    rm -f "${target}/.soai_install_in_progress" || return 1
 }
 
 soai_install__write_in_progress_marker() {
-    local target="$1"
-    printf "%s\n" "$(soai_install__utc_now)" > "${target}/.soai_install_in_progress" || return 1
+    local marker="$1/.soai_install_in_progress"
+    if [ -L "$marker" ] || { [ -e "$marker" ] && [ ! -f "$marker" ]; }; then
+        soai_managed_runtime__die "The installation marker must be a regular file: ${marker}" || return 1
+    fi
+    if [ ! -f "$marker" ]; then
+        (set -C; printf "%s\n" "$(soai_install__utc_now)" > "$marker") || return 1
+    fi
 }
 
 soai_install__clear_in_progress_marker() {
     local target="$1"
-    rm -f "${target}/.soai_install_in_progress" || true
+    if [ "${SOAI_INSTALL_EXISTING_INSTALLATION:-0}" = 1 ] || [ "${2:-}" = completed ]; then
+        rm -f "${target}/.soai_install_in_progress" || return 1
+    fi
+}
+
+soai_install__finish_payload() {
+    local target="$1"
+    if [ "${SOAI_INSTALL_EXISTING_INSTALLATION:-0}" = 1 ]; then
+        soai_install__write_manifest "$target" "$SCRIPT_DIR" || return 1
+        soai_install__upgrade_operation "$target" finish || return 1
+    else
+        soai_install__upgrade_operation "$target" finish || return 1
+        soai_install__write_manifest "$target" "$SCRIPT_DIR" || return 1
+    fi
 }
 
 soai_install__run_target_install_deps() {
     local target="$1"
     shift
+    local SOAI_INSTALL_CONTROL_PYTHON="${SOAI_VENV_PATH}/bin/python"
+    export SOAI_INSTALL_CONTROL_PYTHON
     local -a args=("install-deps")
     if [ "$SOAI_INSTALL_JSON_EVENTS" = "1" ]; then
         args+=("--json-events")
@@ -78,14 +97,19 @@ soai_install__run_target_install_deps() {
     if [ "${SOAI_INSTALL_SILENT:-0}" = "1" ]; then
         args+=("--silent")
     fi
+    local fresh_target=0
+    if [ "${SOAI_INSTALL_EXISTING_INSTALLATION:-0}" != 1 ]; then
+        fresh_target=1
+    fi
     if [ "${SOAI_INSTALL_UI_ENABLED:-0}" = 1 ]; then
         soai_install_ui__stop
     fi
     if [ "${SOAI_INSTALL_UI_ENABLED:-0}" = 1 ]; then
         SOAI_INSTALL_UI_PARENT=1 SOAI_INSTALL_LOCK_HELD_PATH="$SOAI_INSTALL_LOCK_DIR" \
+            SOAI_INSTALL_FRESH_TARGET="$fresh_target" \
             soai_install_ui__delegate "${target}/${SOAI_EXPLICIT_LAUNCHER_RELATIVE_PATH}" "${args[@]}" "$@"
     else
-        SOAI_INSTALL_LOCK_HELD_PATH="$SOAI_INSTALL_LOCK_DIR" \
+        SOAI_INSTALL_LOCK_HELD_PATH="$SOAI_INSTALL_LOCK_DIR" SOAI_INSTALL_FRESH_TARGET="$fresh_target" \
             "${target}/${SOAI_EXPLICIT_LAUNCHER_RELATIVE_PATH}" "${args[@]}" "$@"
     fi
 }
@@ -111,7 +135,38 @@ soai_install__install_to_target() {
     if ! soai_install__recognizable_target "$target"; then
         soai_managed_runtime__die "Install target exists but is not an empty or recognizable SoAI directory: ${target}" || return 1
     fi
+    if { [ -f "${target}/backend/main.py" ] || [ -f "${target}/.soai_install_manifest.json" ]; } \
+        && [ ! -x "${SOAI_VENV_PATH}/bin/python" ] \
+        && [ ! -x "${target}/soai_main_venv/bin/python" ] \
+        && [ "$SCRIPT_DIR" != "$target" ] \
+        && [ "$SOAI_VENV_PATH" = "${SCRIPT_DIR}/soai_main_venv" ]; then
+        if soai_managed_runtime__lock_dir_has_live_owner "${SOAI_LOCKS_PATH}/soai.runtime.lock.d" \
+            || soai_managed_runtime__lock_dir_has_live_owner "${SOAI_LOCKS_PATH}/soai.install.lock.d"; then
+            soai_managed_runtime__die "The extracted installer is already in use. Wait for its operation to finish before retrying." || return 1
+        fi
+        local OFFLINE_MODE_ENABLED
+        OFFLINE_MODE_ENABLED="$(soai_managed_runtime__read_stay_offline "${SOAI_CONFIG_PATH:-${target}/data/config/config.yaml}" "$target")" || return 1
+        soai_launcher__prepare_runtime || return 1
+        soai_launcher__run_python_dependency_bootstrap || return 1
+    fi
     soai_install__acquire_install_lock "$target" || return 1
+    if ! soai_install__validate_existing_manifest_edition "$target"; then
+        soai_install__release_install_lock
+        return 1
+    fi
+    if [ -f "${target}/backend/main.py" ] || [ -f "${target}/.soai_install_manifest.json" ]; then
+        SOAI_INSTALL_EXISTING_INSTALLATION=1
+        if ! soai_install__upgrade_operation "$target" admit; then
+            soai_install__release_install_lock
+            return 1
+        fi
+        if soai_install__target_running "$target"; then
+            if ! soai_install__upgrade_operation "$target" stop; then
+                soai_install__release_install_lock
+                soai_managed_runtime__die "SoAI could not be stopped safely for its update. Inspect the shutdown log and retry the installer; its application files and user data were retained." || return 1
+            fi
+        fi
+    fi
     if soai_managed_runtime__lock_dir_has_live_owner "${target}/data/state/locks/soai.runtime.lock.d"; then
         soai_install__release_install_lock
         soai_managed_runtime__die "Refusing to update target while SoAI is starting or running: ${target}" || return 1
@@ -119,13 +174,6 @@ soai_install__install_to_target() {
     if soai_install__target_running "$target"; then
         soai_install__release_install_lock
         soai_managed_runtime__die "Refusing to update target while SoAI is running: ${target}" || return 1
-    fi
-    if ! soai_install__validate_existing_manifest_edition "$target"; then
-        soai_install__release_install_lock
-        return 1
-    fi
-    if [ -f "${target}/backend/main.py" ] || [ -f "${target}/.soai_install_manifest.json" ]; then
-        SOAI_INSTALL_EXISTING_INSTALLATION=1
     fi
     soai_install__write_in_progress_marker "$target" || {
         soai_install__release_install_lock
@@ -172,18 +220,17 @@ soai_install__install_to_target() {
         soai_install__release_install_lock
         return 1
     }
-    soai_install__write_manifest "$target" "$SCRIPT_DIR" || {
+    soai_install__finish_payload "$target" || {
         soai_install__rollback_payload "$target" || return 1
         soai_install__clear_in_progress_marker "$target"
         soai_install__release_install_lock
         return 1
     }
-    soai_install__upgrade_operation "$target" finish || {
-        soai_install__rollback_payload "$target" || return 1
+    soai_install__commit_payload "$target" || {
         soai_install__release_install_lock
         return 1
     }
-    soai_install__commit_payload "$target" || {
+    soai_install__clear_in_progress_marker "$target" completed || {
         soai_install__release_install_lock
         return 1
     }

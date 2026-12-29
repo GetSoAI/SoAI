@@ -4,13 +4,13 @@
 import { toTrustedUiHtml, type TrustedHtml } from '@core/security/public.ts';
 import { isObject, isString } from '@core/typeGuards.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { EMPTY_UI_HTML, uiHtml } from '@core/security/uiHtml.ts';
+import { EMPTY_UI_HTML } from '@core/security/uiHtml.ts';
 import { resolveSearchCategoryLabel } from '@core/search/searchCategory.ts';
 import type { IconOptions } from '@core/layout/HeaderInterface.ts';
-import { renderer } from '@core/search/SearchResultsRenderer.ts';
-import { renderSearchCategoryStateMarkup, type SearchCategoryStateType } from '@core/search/searchCategoryStateMarkup.ts';
+import { renderSearchSuggestionMessage, renderSearchSuggestionResultsMarkup } from '@core/search/searchSuggestionPresentation.ts';
+import { type SearchCategoryStateMarkupOptions } from '@core/search/searchCategoryStateMarkup.ts';
 import type { SearchItem } from '@core/search/searchTypes.ts';
-import { ICON_ALIASES, SEARCH_TEMPLATES } from '@core/layout/header/searchmanager/constants.ts';
+import { ICON_ALIASES } from '@core/layout/header/searchmanager/constants.ts';
 import type { StatusManagerInterface } from '@core/layout/header/searchmanager/types.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import { requireIconName } from '@core/ui/icons/iconservice/public.ts';
@@ -78,50 +78,24 @@ const resolveSearchItemIcon = (iconResolver: SearchIconResolver, item: SearchIte
 
 const getSearchItemStatus = (statusManager: StatusManagerInterface, item: SearchItem): TrustedHtml => (isObject(item) && item['status'] ? toTrustedUiHtml(serializeElementToHtml(statusManager.createIndicator(item['status']))) : EMPTY_UI_HTML);
 
-const buildSearchResultsMarkup = (items: SearchItem[], statusManager: StatusManagerInterface, getIconMarkup: SearchIconResolver): TrustedHtml =>
-    renderer.createMarkup(items, {
-        getCategoryDisplayName: (category: string) => getSearchCategoryDisplayName(category),
-        getItemStatus: (item: SearchItem) => getSearchItemStatus(statusManager, item),
-        getItemIcon: (item: SearchItem) => resolveSearchItemIcon(getIconMarkup, item),
-        getItemAction: () => 'header.search.openItem'
-    });
+const buildSearchResultsMarkup = (items: SearchItem[], statusManager: StatusManagerInterface, getIconMarkup: SearchIconResolver, state?: SearchCategoryStateMarkupOptions, extraState?: SearchCategoryStateMarkupOptions): TrustedHtml =>
+    renderSearchSuggestionResultsMarkup(
+        items,
+        state,
+        {
+            getCategoryDisplayName: (category: string) => getSearchCategoryDisplayName(category),
+            getItemStatus: (item: SearchItem) => getSearchItemStatus(statusManager, item),
+            getItemIcon: (item: SearchItem) => resolveSearchItemIcon(getIconMarkup, item),
+            getItemAction: () => 'header.search.openItem'
+        },
+        extraState
+    );
 
-const buildSearchResultsWithCategoryStateMarkup = (items: SearchItem[], state: { category: string; type: SearchCategoryStateType; message: string }, statusManager: StatusManagerInterface, getIconMarkup: SearchIconResolver): TrustedHtml => {
-    const resultsMarkup = buildSearchResultsMarkup(items, statusManager, getIconMarkup);
-    const stateMarkup = renderSearchCategoryStateMarkup(state);
-    return toTrustedUiHtml(`${resultsMarkup.html}${stateMarkup.html}`);
-};
+const buildSearchNoResultsMarkup = (query: string): TrustedHtml => renderSearchSuggestionMessage('noResults', i18n.t('header.search.noResults', { query }));
+const buildSearchSearchingMarkup = (): TrustedHtml => renderSearchSuggestionMessage('searching', i18n.t('search.status.searching'));
+const buildSearchErrorMarkup = (): TrustedHtml => renderSearchSuggestionMessage('error', i18n.t('header.search.failed'));
+const buildSearchInitializingMarkup = (): TrustedHtml => renderSearchSuggestionMessage('preparing', i18n.t('search.status.preparing'));
 
-const buildSearchNoResultsMarkup = (query: string): TrustedHtml => {
-    const message = i18n.t('header.search.noResults', { query });
-    return uiHtml`<div class="search-no-results"><div class="search-no-results-text">${message}</div></div>`;
-};
-
-const requireSearchTemplate = (key: keyof typeof SEARCH_TEMPLATES): string => {
-    const template = SEARCH_TEMPLATES[key];
-    if (!template) {
-        throw new Error(`HeaderSearchManager template "${String(key)}" is missing`);
-    }
-    return template;
-};
-
-const buildSearchPreparingMarkup = (): TrustedHtml => {
-    const template = requireSearchTemplate('preparing');
-    return uiHtml`${toTrustedUiHtml(template.replace('{message}', uiHtml`${i18n.t('search.status.preparing')}`.html))}`;
-};
-
-const buildSearchSearchingMarkup = (): TrustedHtml => {
-    const template = requireSearchTemplate('searching');
-    return uiHtml`${toTrustedUiHtml(template.replace('{message}', uiHtml`${i18n.t('search.status.searching')}`.html))}`;
-};
-
-const buildSearchErrorMarkup = (): TrustedHtml => {
-    const template = requireSearchTemplate('searchError');
-    return uiHtml`${toTrustedUiHtml(template.replace('{message}', uiHtml`${i18n.t('header.search.failed')}`.html))}`;
-};
-
-const buildSearchInitializingMarkup = (): TrustedHtml => buildSearchPreparingMarkup();
-
-export { buildSearchErrorMarkup, buildSearchInitializingMarkup, buildSearchNoResultsMarkup, buildSearchResultsMarkup, buildSearchResultsWithCategoryStateMarkup, buildSearchSearchingMarkup, getSearchButtonRenderState, resolveSearchItemIcon };
+export { buildSearchErrorMarkup, buildSearchInitializingMarkup, buildSearchNoResultsMarkup, buildSearchResultsMarkup, buildSearchSearchingMarkup, getSearchButtonRenderState, resolveSearchItemIcon };
 
 export type { SearchButtonRenderState, SearchIconResolver };

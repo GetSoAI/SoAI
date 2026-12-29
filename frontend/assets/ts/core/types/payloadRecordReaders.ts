@@ -93,13 +93,6 @@ const readJsonObjectArrayOrEmptyValue = <T>(value: T, label: string): JsonObject
     return readJsonObjectArrayEntries(value, label);
 };
 
-const filterJsonObjectArrayValue = <T>(value: T): JsonObject[] => {
-    if (!Array.isArray(value)) {
-        return [];
-    }
-    return value.filter(isJsonObject);
-};
-
 const readRequiredJsonObjectArrayValue = <T>(value: T, label: string): JsonObject[] => {
     if (!Array.isArray(value)) {
         throw new Error(`${label} must be an array.`);
@@ -107,4 +100,4 @@ const readRequiredJsonObjectArrayValue = <T>(value: T, label: string): JsonObjec
     return readJsonObjectArrayEntries(value, label);
 };
 
-export { assertExactRecordKeys, filterJsonObjectArrayValue, readJsonObjectArrayOrEmptyValue, readNullableJsonObjectValue, readNullableStringRecordValue, readNullableTrimmedStringRecordValue, readRequiredBooleanRecordValue, readRequiredJsonObjectArrayValue, requireRecord };
+export { assertExactRecordKeys, readJsonObjectArrayOrEmptyValue, readNullableJsonObjectValue, readNullableStringRecordValue, readNullableTrimmedStringRecordValue, readRequiredBooleanRecordValue, readRequiredJsonObjectArrayValue, requireRecord };

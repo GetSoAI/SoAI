@@ -42,6 +42,8 @@ const readGpuEditorValue = (capabilities: GpuCapabilitiesByIndex | null, index: 
         if (domain.type === 'invalid') return null;
         const absolute = value + (getOffsetControlContext(capabilities, index, type)?.defaultAbs ?? 0);
         if (domain.type === 'discrete' && !domain.values.includes(absolute)) return null;
+    } else if (capability.allowedValues?.length && !capability.allowedValues.includes(value)) {
+        return null;
     }
     return value;
 };

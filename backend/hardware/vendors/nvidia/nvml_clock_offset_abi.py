@@ -7,6 +7,7 @@ import ctypes
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import StateError, ValidationError
+from core.validation.strict_integer import is_strict_int
 from hardware.vendors.nvidia.internal_protocols import (
     NvmlClockOffsetFunctionProtocol,
     NvmlErrorValueProtocol,
@@ -24,12 +25,14 @@ if TYPE_CHECKING:
 
 __all__ = (
     "NvmlClockOffsetError",
+    "nvml_facility_is_absent",
     "read_clock_offset",
     "resolve_clock_offset_function",
     "set_clock_offset",
 )
 
 _CLOCK_OFFSET_VERSION = 0x1000018
+_ABSENT_FACILITY_STATUSES = (3, 13)
 
 
 class NvmlClockOffsetError(StateError):
@@ -57,6 +60,16 @@ class NvmlClockOffsetError(StateError):
         if not isinstance(value, int) or isinstance(value, bool):
             raise StateError("NVML clock-offset failure contains an invalid native status.")
         return value
+
+
+def nvml_facility_is_absent(exception: Exception) -> bool:
+    if isinstance(exception, NvmlClockOffsetError):
+        status = exception.native_status
+    elif isinstance(exception, NvmlErrorValueProtocol):
+        status = exception.value
+    else:
+        return False
+    return is_strict_int(status) and status in _ABSENT_FACILITY_STATUSES
 
 
 def _native_status(exception: Exception) -> int | None:

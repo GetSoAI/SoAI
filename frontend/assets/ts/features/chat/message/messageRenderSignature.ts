@@ -10,7 +10,7 @@ import { resolveContextCompactionBoundaryRenderModel } from '@features/chat/mess
 import { resolveAssistantMessageRevisionNumberFromMessage } from '@features/chat/message/messageSegmentsResolution.ts';
 import { resolveSubagentResultSignature } from '@features/chat/message/subagentResultSignature.ts';
 import { normalizeToolLeafName } from '@features/chat/toolactivity/toolLeafName.ts';
-import { resolveToolProjectionActiveStreamingSignature } from '@features/chat/toolactivity/toolProjectionStreamingSignature.ts';
+import { joinToolProjectionStreamingSignatures } from '@features/chat/toolactivity/toolProjectionStreamingSignature.ts';
 
 import type { ConversationFindEntry } from '@features/chat/conversationfind/contracts.ts';
 import { requireAssistantMessageVariantIdentity, resolveAssistantSemanticIdentityKey } from '@features/chat/message/assistantMessageIdentity.ts';
@@ -104,23 +104,15 @@ const resolveToolProjectionSignature = (message: ChatMessage): string => {
     return projections.map((tool) => [tool.callId, tool.status, String(tool.liveRevision ?? 0), String(tool.lastLiveSequence ?? -1), String(tool.lastLiveEventAtMs ?? 0), String(tool.syncStatus ?? ''), String(tool.startedAtMs ?? 0), String(tool.completedAtMs ?? 0), String(tool.durationMs ?? 0), isString(tool.error) ? resolveTextSignature('err', tool.error) : '0', resolveResultSignature(tool)].join(':')).join('|');
 };
 
-const resolveActiveStreamingToolProjectionSignature = (message: ChatMessage): string => {
-    const projections = message.toolCallProjections;
-    if (!Array.isArray(projections) || projections.length === 0) {
-        return '';
-    }
-    return projections.map((tool) => resolveToolProjectionActiveStreamingSignature(tool)).join('|');
-};
-
 const resolveContextCompactionBoundarySignature = (message: ChatMessage): string => {
     const renderModel = resolveContextCompactionBoundaryRenderModel(message);
     return [renderModel.isBoundary ? '1' : '0', renderModel.renderActions ? '1' : '0', renderModel.rootClassName, renderModel.contentClassName].join(':');
 };
 
 const resolveChatMessageRenderSignatureByMode = (message: ChatMessage, comparisonTurn: ChatComparisonTurnRenderModel | null, mode: ChatMessageRenderSignatureMode): string => {
-    const base = [message.role, String(message.timestamp ?? 0), String(message.assistantTurnAtMs ?? 0), String(message.modelVariantIndex ?? 0), resolveComparisonTurnSignatureValue(comparisonTurn), message.modelId ?? '', message.soaiMessageType ?? '', message.errorCode ?? '', resolveJsonShapeSignature(message.soaiCompaction ?? null), resolveContextCompactionBoundarySignature(message)];
+    const base = [message.role, String(message.timestamp ?? 0), String(message.assistantTurnAtMs ?? 0), String(message.modelVariantIndex ?? 0), resolveComparisonTurnSignatureValue(comparisonTurn), message.modelId ?? '', message.soaiMessageType ?? '', message.errorCode ?? '', message.hydrationFailure ?? '', resolveJsonShapeSignature(message.soaiCompaction ?? null), resolveContextCompactionBoundarySignature(message)];
     if (mode === 'active-streaming') {
-        return [...base, resolveActiveStreamingToolProjectionSignature(message)].join('|');
+        return [...base, joinToolProjectionStreamingSignatures(message.toolCallProjections, 'active')].join('|');
     }
     return [
         ...base,
@@ -142,6 +134,7 @@ const resolveChatMessageRenderSignatureByMode = (message: ChatMessage, compariso
         resolveJsonShapeSignature(message.images ?? null),
         resolveJsonShapeSignature(message.documents ?? null),
         resolveJsonShapeSignature(message.message ?? null),
+        String(message.streamWaitTimingRecovery !== undefined),
         resolveJsonShapeSignature(message.streamStatusPreviewText ?? null),
         resolveJsonShapeSignature(message.streamStatusPreviewCooldownMs ?? null)
     ].join('|');

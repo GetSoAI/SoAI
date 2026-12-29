@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from core.openai.token_rate_calculation import TOKEN_RATE_UPDATE_INTERVAL_MS
+from core.openai.completion_token_progress import CompletionTokenProgressSampler
 from core.timing.monotonic import monotonic_ms
 
 if TYPE_CHECKING:
@@ -29,12 +29,11 @@ class TokenStreamProgressSampler:
         token_estimation_profile: TokenEstimationProfile | None = None,
     ) -> None:
         self._metrics = metrics
-        self._prompt_token_counter = prompt_token_counter
         self._stream_id = stream_id
         self._plugin = plugin_name.strip()
-        self._model_name = model_name
-        self._token_estimation_profile = token_estimation_profile
-        self._last_sample_at_ms = 0
+        self._sampler = CompletionTokenProgressSampler(
+            prompt_token_counter, model_name, token_estimation_profile
+        )
         self._started = False
 
     def begin(self) -> None:
@@ -51,18 +50,9 @@ class TokenStreamProgressSampler:
     ) -> None:
         if not self._plugin or not self._started:
             return
-        observed_at_ms = monotonic_ms()
-        if not force and observed_at_ms - self._last_sample_at_ms < TOKEN_RATE_UPDATE_INTERVAL_MS:
+        token_delta = self._sampler.sample(transcript, now_ms=monotonic_ms(), force=force)
+        if token_delta <= 0:
             return
-        fragments = transcript.drain_completion_token_fragments()
-        self._last_sample_at_ms = observed_at_ms
-        if not fragments:
-            return
-        token_delta = self._prompt_token_counter.count_text_tokens(
-            "".join(fragments),
-            model_name=self._model_name,
-            profile=self._token_estimation_profile,
-        )
         self._metrics.record_token_stream_delta(
             self._stream_id,
             self._plugin,

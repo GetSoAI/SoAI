@@ -10,11 +10,13 @@ from typing import TYPE_CHECKING
 from core.di.validation import require_dependencies
 
 if TYPE_CHECKING:
-    from core.files.protocols import DocumentReaderProtocol, FileParserProtocol
+    from core.files.protocols import FileParserProtocol
     from core.media.protocols import (
         MediaOcrRuntimeProtocol,
         MediaTranscriptionRuntimeProtocol,
     )
+    from core.media.vision_preparation_async import VisionPreparationResources
+    from files.parsers.document_reading import DocumentReadingPipeline
     from files.parsers.tika_runtime import TikaRuntime
     from mcp.tools.read_audio_service import ReadAudioService
 
@@ -23,16 +25,18 @@ __all__ = ("MediaParsingServices",)
 
 @dataclass(frozen=True, slots=True)
 class MediaParsingServices:
+    vision_preparation: VisionPreparationResources
     tika_runtime: TikaRuntime
     transcription_runtime: MediaTranscriptionRuntimeProtocol
     ocr_runtime: MediaOcrRuntimeProtocol
     parser_registry: dict[str, FileParserProtocol]
-    document_reader: DocumentReaderProtocol
+    document_reader: DocumentReadingPipeline
     read_audio_service: ReadAudioService
 
     def __post_init__(self) -> None:
         require_dependencies(
             owner="MediaParsingServices",
+            vision_preparation=self.vision_preparation,
             tika_runtime=self.tika_runtime,
             transcription_runtime=self.transcription_runtime,
             ocr_runtime=self.ocr_runtime,

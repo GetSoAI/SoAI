@@ -99,6 +99,29 @@ def _term_scores(
     return scores
 
 
+def _select_ranked_results(
+    ranked: list[DocumentationSearchResult],
+    *,
+    named_page_ids: set[str],
+    max_results: int,
+) -> tuple[DocumentationSearchResult, ...]:
+    if len(named_page_ids) < 2 or max_results <= 0:
+        return tuple(ranked[:max_results])
+    remaining_pages = named_page_ids.copy()
+    selected_ranks: set[int] = set()
+    for rank, result in enumerate(ranked):
+        if result.record.page_id in remaining_pages:
+            remaining_pages.remove(result.record.page_id)
+            selected_ranks.add(rank)
+            if not remaining_pages or len(selected_ranks) == max_results:
+                break
+    for rank in range(min(max_results, len(ranked))):
+        if len(selected_ranks) == max_results:
+            break
+        selected_ranks.add(rank)
+    return tuple(ranked[rank] for rank in sorted(selected_ranks))
+
+
 def search_documentation_index(
     index: DocumentationSearchIndex,
     *,
@@ -143,5 +166,11 @@ def search_documentation_index(
     return DocumentationSearchMatches(
         normalized_query=" ".join(group.surface for group in groups),
         total_matches=len(capped),
-        results=tuple(capped[:max_results]),
+        results=_select_ranked_results(
+            capped,
+            named_page_ids={
+                group.surface for group in groups if group.surface in index.corpus.pages_by_id
+            },
+            max_results=max_results,
+        ),
     )

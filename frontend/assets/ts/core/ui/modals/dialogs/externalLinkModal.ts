@@ -5,6 +5,7 @@ import { errorHandler } from '@core/errorHandler.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { toTrimmedLower } from '@core/normalize.ts';
 import { securityApi } from '@core/security/public.ts';
+import type { ModalHeroIconName } from '@core/ui/icons/heroIcons.ts';
 import { resolveVariantIcon, VARIANT_CLASS_MAP } from '@core/ui/modals/dialogs/constants.ts';
 import { copyTextToClipboard, resolveClipboardService } from '@core/ui/modals/dialogs/clipboardCopy.ts';
 import type { ConfirmationActionButtons, ConfirmationFlowApi } from '@core/ui/modals/dialogs/confirmationFlow.ts';
@@ -17,7 +18,7 @@ interface ExternalLinkModalApi {
     showChatExternalLinkModal: (options: ExternalLinkOptions) => Promise<boolean>;
 }
 
-const showExternalLinkModalInternal = async (dependencies: { confirmationFlow: ConfirmationFlowApi }, options: ExternalLinkOptions, defaults: Readonly<{ title: string; message: string; confirmText: string; cancelText: string; copyText: string; variant: string; icon: string; url: string }>, config: { typeTokens: readonly string[]; copyButtonVariant: string; logContext: string }): Promise<boolean> => {
+const showExternalLinkModalInternal = async (dependencies: { confirmationFlow: ConfirmationFlowApi }, options: ExternalLinkOptions, defaults: Readonly<{ title: string; message: string; confirmText: string; cancelText: string; copyText: string; variant: string; icon: ModalHeroIconName; url: string }>, config: { typeTokens: readonly string[]; copyButtonVariant: string; logContext: string }): Promise<boolean> => {
     const resolved: ExternalLinkOptions = { ...defaults, ...options };
     const sanitizedUrl = securityApi.sanitizeUrl(resolved.url ?? '', {
         allowRelative: false,
@@ -51,6 +52,7 @@ const showExternalLinkModalInternal = async (dependencies: { confirmationFlow: C
         });
     };
 
+    let confirmed = false;
     const actionButtons: ConfirmationActionButtons = Object.freeze({
         first: {
             text: resolved.copyText || defaults.copyText,
@@ -64,12 +66,16 @@ const showExternalLinkModalInternal = async (dependencies: { confirmationFlow: C
             variantClassName: VARIANT_CLASS_MAP[variant] || 'ui-variant-neutral',
             disabled: false,
             title: null,
-            perform: () => true
+            perform: () => {
+                confirmed = true;
+                return true;
+            }
         }
     });
 
-    return await dependencies.confirmationFlow.show({
+    const completed = await dependencies.confirmationFlow.show({
         owner: options.owner,
+        signal: options.signal,
         title: resolved.title || defaults.title,
         typeTokens: [...config.typeTokens, variant],
         icon,
@@ -80,6 +86,7 @@ const showExternalLinkModalInternal = async (dependencies: { confirmationFlow: C
         cancelText: resolved.cancelText || defaults.cancelText,
         actions: actionButtons
     });
+    return completed && confirmed;
 };
 
 const createExternalLinkModal = (dependencies: { confirmationFlow: ConfirmationFlowApi }): ExternalLinkModalApi => {
@@ -91,7 +98,7 @@ const createExternalLinkModal = (dependencies: { confirmationFlow: ConfirmationF
             cancelText: i18n.t('common.cancel'),
             copyText: i18n.t('common.copy'),
             variant: 'info',
-            icon: 'external-link-modal',
+            icon: 'modal-external-link',
             url: ''
         });
         return await showExternalLinkModalInternal({ confirmationFlow: dependencies.confirmationFlow }, options, defaults, {
@@ -109,7 +116,7 @@ const createExternalLinkModal = (dependencies: { confirmationFlow: ConfirmationF
             cancelText: i18n.t('chat.confirmations.externalLinkCancel'),
             copyText: i18n.t('common.copy'),
             variant: 'info',
-            icon: 'external-link-modal',
+            icon: 'modal-external-link',
             url: ''
         });
         return await showExternalLinkModalInternal({ confirmationFlow: dependencies.confirmationFlow }, options, defaults, {

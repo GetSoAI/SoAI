@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ModelOutputContractError
 from core.openai.internal_retry_prompt import is_internal_retry_output_leak
+from core.openai.model_output_contract_errors import is_malformed_provider_stream_error
 from core.openai.streaming_tool_calls import inject_collected_tool_calls_into_payload
 from core.runtime.soai_identifiers import create_prefixed_hex_id
 from features.agent.internal_protocols import (
@@ -54,11 +55,11 @@ from features.agent.runtime.turn_iteration_policy_types import (
 if TYPE_CHECKING:
     from core.events.protocols import EventBusProtocol
     from core.logging.protocols import LoggerProtocol
-    from core.types.json import JSONDict
-    from features.agent.internal_protocols import AgentToolCallsDetectedCallback
-    from features.api.runtime.preview_contract_output_validation import (
+    from core.preview_contract.preview_contract import (
         PreviewContractOutputValidationResult,
     )
+    from core.types.json import JSONDict
+    from features.agent.internal_protocols import AgentToolCallsDetectedCallback
 
 __all__ = ("StreamingInferenceStepResult", "stream_inference_step")
 
@@ -173,9 +174,14 @@ async def stream_inference_step(
             assistant_output_published=False,
             detected_tool_calls=[],
         )
-    await output_publisher.finalize_live_prefix()
-    if not buffer_output:
-        await detection.flush(removed_chars=output_publisher.prefix_removed_chars)
+    malformed_stream = is_malformed_provider_stream_error(
+        code=outcome.error_type,
+        details=outcome.public_error.details if outcome.public_error is not None else None,
+    )
+    if not malformed_stream:
+        await output_publisher.finalize_live_prefix()
+        if not buffer_output:
+            await detection.flush(removed_chars=output_publisher.prefix_removed_chars)
     detected_tool_calls = detection.detected_calls
     if output_publisher.prefix_removed_chars and outcome.tool_calls:
         adjusted_calls = detection.adjust_calls(
@@ -191,6 +197,9 @@ async def stream_inference_step(
         final_text, reasoning_text = extract_assistant_text_channels(outcome.payload)
     if not final_text:
         final_text = output_publisher.buffered_text()
+    if malformed_stream:
+        final_text = output_publisher.buffered_text() if not buffer_output else ""
+        outcome = replace(outcome, tool_calls=[])
     stripping = strip_echoed_injected_prompt_blocks(final_text)
     retry_output_leaked = False
     if stripping.stripped:
@@ -226,6 +235,18 @@ async def stream_inference_step(
     if invalid_tool_call_json_recovered:
         final_text = extract_assistant_text_channels(outcome.payload)[0] if outcome.payload else ""
         reasoning_text = ""
+    buffered_tool_step = (
+        buffer_output
+        and not suppress_tools
+        and outcome.stream_successful
+        and not retry_output_leaked
+        and not invalid_tool_call_json_recovered
+        and bool(outcome.tool_calls)
+    )
+    if buffered_tool_step:
+        final_text = ""
+        if outcome.payload is not None:
+            replace_assistant_content_visible(outcome.payload, final_text)
     buffered_output_publishable = not buffer_output or (
         outcome.stream_successful
         and not retry_output_leaked
@@ -233,13 +254,7 @@ async def stream_inference_step(
         and bool(final_text.strip())
     )
     flush_buffered_output = False
-    if (
-        buffer_output
-        and outcome.stream_successful
-        and final_text.strip()
-        and not retry_output_leaked
-        and not invalid_tool_call_json_recovered
-    ):
+    if buffer_output and buffered_output_publishable:
         if validate_buffered_output is not None:
             original_final_text = final_text
             validation = await validate_buffered_output(final_text)
@@ -272,12 +287,16 @@ async def stream_inference_step(
             )
             if outcome.stream_id != repaired_stream_id:
                 outcome = replace(outcome, stream_id=repaired_stream_id)
-    outcome = align_outcome_to_final_visible_text(outcome, final_text)
+    outcome = align_outcome_to_final_visible_text(
+        outcome, final_text, include_thinking=not buffered_tool_step
+    )
     assistant_output_published = not buffer_output or buffered_output_publishable
-    if (suppress_tools or not assistant_output_published) and outcome.payload is not None:
+    if (
+        suppress_tools or not (assistant_output_published or buffered_tool_step)
+    ) and outcome.payload is not None:
         remove_suppressed_assistant_tool_calls(outcome.payload, assistant_text=final_text)
         outcome = replace(outcome, tool_calls=[])
-    if assistant_output_published:
+    if assistant_output_published or buffered_tool_step:
         streaming_inference_runner.commit_latest_iteration(
             visible_text_chars=outcome.visible_text_chars,
             thinking_text_chars=outcome.thinking_text_chars,

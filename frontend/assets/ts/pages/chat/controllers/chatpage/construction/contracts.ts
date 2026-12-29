@@ -1,6 +1,7 @@
 /* SoAI - Chat page action handlers host contract [frontend/assets/ts/pages/chat/controllers/chatpage/construction/contracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { PageStreamingOwnerHost } from '@core/routing/pages/basepagestreams/PageStreaming.ts';
 import type { ChatActionId, ChatPageApi } from '@features/chat/public.ts';
 import type { ChatComposerSurfaceRuntimeOwner } from '@pages/chat/controllers/chatpage/runtime/ChatComposerSurfaceRuntime.ts';
 import type { ChatConfigurationRuntimeOwner } from '@pages/chat/controllers/chatpage/runtime/ChatConfigurationRuntime.ts';
@@ -68,6 +69,7 @@ interface ChatActionHandlerDependencies {
         pageLifecycle: PageLifecycleOwnerHost['pageLifecycle'];
         pageDom: PageDomOwnerHost['pageDom'];
         pageResources: PageResourcesOwnerHost['pageResources'];
+        streaming: PageStreamingOwnerHost['streaming'];
         feedback: PageFeedbackOwnerHost['feedback'];
     };
     platform: {

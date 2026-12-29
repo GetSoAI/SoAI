@@ -9,22 +9,30 @@ from core.database.protocols_mutation_tasks import DatabaseMutationTasksProtocol
 from core.database.task_requests import (
     CreateDurableInferenceTaskRequest,
     CreateUnifiedTaskRequest,
-    DurableQueueClaim,
+    DurableQueueClaimResult,
+    DurableQueueRecoveryResult,
+    LocalImageAdmissionRequest,
     UnifiedTaskFinalizationWriteResult,
     UnifiedTaskQueryRequest,
 )
+from core.notifications.model_pool_observations import ModelPoolObservation
 from core.orchestrator.request_priority import RequestPriority
+from core.studio.image_terminal_result import ImageFinalizationClaim
 from core.tasks.interaction_mutations import ConversationInteractionMutation
 from core.tasks.interaction_secrets import (
     ClaimedInteractionSecret,
     InteractionSecretClaimIdentity,
 )
+from core.translation.lifecycle import TranslationFinalizationClaim
+from core.translation.protocols import TranslationAdmissionRepositoryProtocol
 from core.types.json import JSONDict
 
 __all__ = ("DatabaseTasksProtocol",)
 
 
-class DatabaseTasksProtocol(DatabaseMutationTasksProtocol, Protocol):
+class DatabaseTasksProtocol(
+    DatabaseMutationTasksProtocol, TranslationAdmissionRepositoryProtocol, Protocol
+):
     def replace_durable_acceptance_policy(self, config_dict: JSONDict) -> None: ...
 
     async def create_unified_task(self, request: CreateUnifiedTaskRequest) -> bool: ...
@@ -70,6 +78,8 @@ class DatabaseTasksProtocol(DatabaseMutationTasksProtocol, Protocol):
         request: CreateDurableInferenceTaskRequest,
     ) -> int: ...
 
+    async def accept_local_image_inference(self, request: LocalImageAdmissionRequest) -> int: ...
+
     async def reserve_orchestrator_queue_scheduling_time(self, candidate_at_ms: int) -> int: ...
 
     async def get_unified_task(self, task_id: str) -> JSONDict | None: ...
@@ -84,6 +94,8 @@ class DatabaseTasksProtocol(DatabaseMutationTasksProtocol, Protocol):
         progress_current: int | None = None,
         progress_total: int | None = None,
         progress_details: str | None = None,
+        *,
+        expected_image_execution: JSONDict | None = None,
     ) -> bool: ...
 
     async def finalize_unified_task(
@@ -98,6 +110,9 @@ class DatabaseTasksProtocol(DatabaseMutationTasksProtocol, Protocol):
         mutation_fencing_token: int | None = None,
         interaction_mutation: ConversationInteractionMutation | None = None,
         public_error_message: str | None = None,
+        image_finalization: ImageFinalizationClaim | None = None,
+        translation_finalization: TranslationFinalizationClaim | None = None,
+        pool_observation: ModelPoolObservation | None = None,
     ) -> UnifiedTaskFinalizationWriteResult: ...
 
     async def reconcile_terminal_background_responses(self) -> int: ...
@@ -118,13 +133,34 @@ class DatabaseTasksProtocol(DatabaseMutationTasksProtocol, Protocol):
         self,
         task_id: str,
         orchestration_state: JSONDict | None,
+        *,
+        reject_cancelled: bool = False,
+        expected_image_state: JSONDict | None = None,
     ) -> bool: ...
 
     async def query_unified_tasks(self, request: UnifiedTaskQueryRequest) -> list[JSONDict]: ...
 
+    async def query_unsettled_terminal_image_task_ids(
+        self, *, after_task_id: str, limit: int
+    ) -> list[str]: ...
+
     async def delete_unified_task(self, task_id: str) -> bool: ...
 
-    async def cleanup_expired_unified_tasks(self) -> int: ...
+    async def record_conversion_recovery(
+        self, task_id: str, storage_call_id: str, *, recovered_result: JSONDict | None
+    ) -> bool: ...
+
+    async def record_conversion_staging_retired(self, task_id: str) -> bool: ...
+
+    async def query_conversion_staging_tasks(
+        self, *, after_task_id: str, limit: int
+    ) -> list[str]: ...
+
+    async def query_unsettled_conversion_tools(
+        self, *, after_storage_call_id: str, limit: int
+    ) -> list[JSONDict]: ...
+
+    async def cleanup_expired_unified_tasks(self) -> tuple[str, ...]: ...
 
     async def query_stuck_active_tasks(
         self,
@@ -133,6 +169,7 @@ class DatabaseTasksProtocol(DatabaseMutationTasksProtocol, Protocol):
         exclude_task_types: tuple[str, ...] = (),
         limit: int = 1000,
         *,
+        discovery_restart_epoch_ms: int | None = None,
         after_updated_at_ms: int | None = None,
         after_task_id: str | None = None,
     ) -> list[JSONDict]: ...
@@ -145,15 +182,23 @@ class DatabaseTasksProtocol(DatabaseMutationTasksProtocol, Protocol):
         lease_ttl_ms: int,
         limit: int,
         request_priority: RequestPriority,
-    ) -> list[DurableQueueClaim]: ...
+        represented_plugins: tuple[str, ...] = (),
+        unrepresented_only: bool = False,
+    ) -> DurableQueueClaimResult: ...
 
-    async def recover_expired_orchestrator_queue_items(self, *, now_ms: int) -> int: ...
+    async def recover_expired_orchestrator_queue_items(
+        self, *, now_ms: int, sweep_ready: bool = True
+    ) -> DurableQueueRecoveryResult: ...
+
+    async def is_orchestrator_queue_item_ready(self, task_id: str) -> bool: ...
 
     async def release_orchestrator_queue_item_lease(
         self,
         task_id: str,
         *,
         available_at_ms: int,
+        expected_image_execution: JSONDict | None = None,
+        expected_lease_owner: str | None = None,
     ) -> bool: ...
 
     async def mark_orchestrator_queue_item_running_if_leased(
@@ -178,6 +223,7 @@ class DatabaseTasksProtocol(DatabaseMutationTasksProtocol, Protocol):
         *,
         available_at_ms: int,
         status_message: str | None = None,
+        expected_image_execution: JSONDict | None = None,
     ) -> bool: ...
 
     async def query_prefetched_orchestrated_task_ids(self, *, limit: int = 10000) -> list[str]: ...

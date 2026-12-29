@@ -1,6 +1,9 @@
 /* SoAI - Shared realtime log stream [frontend/assets/ts/core/realtime/streammanager/transport/logStream.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { generateSecureId } from '@core/primitives/idGenerator.ts';
+import type { LogLevel } from '@core/logvalidation/severity.ts';
+import { readLogStreamPolicy, decodeScopedLogEntries, type LogStreamPolicy } from '@core/realtime/eventcontracts/logStreamContracts.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { isJsonArray, isJsonValue, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
@@ -8,7 +11,7 @@ import { isObject, isPlainObject } from '@core/typeGuards.ts';
 import { WEBSOCKET_EVENT_TYPES, WEBSOCKET_LIFECYCLE_EVENT_TYPES, WEBSOCKET_LOG_STREAM_EVENT_TYPES, WEBSOCKET_MESSAGE_TYPES } from '@core/websocketEvents.ts';
 import { TimeoutTimer } from '@core/timers/timeoutTimer.ts';
 import { CONNECTION_WAIT_TIMEOUT_MS, SNAPSHOT_TIMEOUT_MS } from '@core/websocketclient/constants.ts';
-import { LogStreamError } from '@core/realtime/streammanager/transport/logStreamError.ts';
+import { LogStreamError, resolveLogStreamErrorRecovery } from '@core/realtime/streammanager/transport/logStreamError.ts';
 import { requireRecord } from '@core/types/payloadRecordReaders.ts';
 import { readRequiredTrimmedStringValue } from '@core/types/payloadValueReaders.ts';
 import { ensureError } from '@core/errors/coerce.ts';
@@ -36,6 +39,7 @@ interface StreamLogsOptions {
     handlers: StreamLogHandlers;
     safe: (callback: StreamSafeCallback | null | undefined, ...inputArguments: StreamSafeCallbackArgument[]) => void;
     historyLimit?: number;
+    minimumLevel?: LogLevel | null;
 }
 
 const serializeLogStreamSubscription = (type: string, source: string, historyLimit?: number): JsonObject => {
@@ -54,13 +58,18 @@ const streamLogs = (options: StreamLogsOptions): { unsubscribe: () => void; clos
     const safe = options.safe;
 
     const unsubscribers: Array<() => void> = [];
+    const subscriptionId = source === 'core' && options.minimumLevel !== undefined ? generateSecureId({ format: 'hex' }) : null;
+    let policy: LogStreamPolicy | null = null;
+    let unsubscribeSent = false;
     let closed = false;
     let manualClose = false;
     let acknowledged = false;
     let subscriptionEpoch: number | null = null;
     const controller = new AbortController();
     const acknowledgementTimer = new TimeoutTimer(SNAPSHOT_TIMEOUT_MS, () => {
-        if (!closed && !acknowledged) safe(handlers.onError, new LogStreamError('Log subscription acknowledgement timed out', 'await-connection'));
+        if (closed || acknowledged) return;
+        if (subscriptionId === null) safe(handlers.onError, new LogStreamError('Log subscription acknowledgement timed out', 'await-connection'));
+        else fail(new LogStreamError('Log subscription acknowledgement timed out', 'retry'));
     });
     const safeClose = (): void => {
         if (closed) return;
@@ -77,16 +86,17 @@ const streamLogs = (options: StreamLogsOptions): { unsubscribe: () => void; clos
         });
         if (!manualClose) safe(handlers.onClose);
     };
-    const fail = (error: Error): void => {
+    const fail = (error: Error, recovery?: 'retry'): void => {
         if (closed) return;
         manualClose = true;
         safeClose();
-        safe(handlers.onError, error);
+        safe(handlers.onError, recovery ? new LogStreamError(error.message, recovery, null, null, error) : error);
     };
     const matchesSource = (payload: JsonValue): string | null => {
         const record = isPlainObject(payload) ? payload : null;
         if (!record) return null;
         const sourceName = toTrimmedString(record['source_name']);
+        if (subscriptionId !== null && record['subscription_id'] !== subscriptionId) return null;
         return sourceName && sourceName === source ? sourceName : null;
     };
     const handleBatch = (payload: JsonValue): void => {
@@ -99,14 +109,25 @@ const streamLogs = (options: StreamLogsOptions): { unsubscribe: () => void; clos
         }
         const entries = record['entries'];
         if (!isJsonArray(entries)) {
-            fail(new LogStreamError('Log batch missing entries', 'stop'));
+            fail(new LogStreamError('Log batch missing entries', subscriptionId === null ? 'stop' : 'retry'));
             return;
         }
         const mode = record['mode'];
+        let decodedEntries = entries;
+        try {
+            if (subscriptionId !== null) {
+                if (policy === null || !acknowledged) throw new Error('Log history arrived before acknowledgement');
+                decodedEntries = decodeScopedLogEntries(record, policy);
+            }
+        } catch (error) {
+            fail(ensureError(error), 'retry');
+            return;
+        }
         const updatePayload: JsonObject = {
+            ...record,
             type: WEBSOCKET_EVENT_TYPES.LOG_BATCH,
             source: sourceName,
-            entries,
+            entries: decodedEntries,
             ...(isJsonValue(mode) ? { mode } : {})
         };
         safe(handlers.onUpdate, updatePayload, WEBSOCKET_EVENT_TYPES.LOG_BATCH, payload);
@@ -115,6 +136,16 @@ const streamLogs = (options: StreamLogsOptions): { unsubscribe: () => void; clos
         const sourceName = matchesSource(payload);
         if (!sourceName || closed) return;
         if (acknowledged) return;
+        if (subscriptionId !== null) {
+            try {
+                policy = readLogStreamPolicy(requireRecord(payload, 'log acknowledgement'));
+            } catch (error) {
+                fail(ensureError(error), 'retry');
+                return;
+            }
+            safe(handlers.onUpdate, requireRecord(payload, 'log acknowledgement'), WEBSOCKET_EVENT_TYPES.LOG_STREAM_SUBSCRIBED, payload);
+            if (closed) return;
+        }
         acknowledged = true;
         acknowledgementTimer.stop();
         safe(handlers.onOpen);
@@ -129,15 +160,15 @@ const streamLogs = (options: StreamLogsOptions): { unsubscribe: () => void; clos
         const detail = payload['error'];
         const details = isPlainObject(detail) && isPlainObject(detail['details']) ? detail['details'] : null;
         const sourceName = toTrimmedString(details?.['source_name']) || toTrimmedString(payload['source_name']);
-        if (sourceName !== source) return;
+        if (sourceName !== source || (subscriptionId !== null && details?.['subscription_id'] !== subscriptionId && payload['subscription_id'] !== subscriptionId)) return;
         try {
             const record = requireRecord(detail, 'Log stream error');
             const code = readRequiredTrimmedStringValue(record['code'], 'Log stream error.code');
             const traceId = toTrimmedString(record['trace_id']) || null;
             const message = readRequiredTrimmedStringValue(payload['message'], 'Log stream error.message');
-            fail(new LogStreamError(message, code === 'service_unavailable' || code === 'server_error' ? 'retry' : 'stop', traceId));
+            fail(new LogStreamError(message, resolveLogStreamErrorRecovery(code), traceId, code));
         } catch (error) {
-            fail(new LogStreamError(ensureError(error).message, 'stop'));
+            fail(new LogStreamError(ensureError(error).message, subscriptionId === null ? 'stop' : 'retry'));
         }
     };
     const handleStreamEvent = (eventType: string, payload: JsonValue): void => {
@@ -168,7 +199,8 @@ const streamLogs = (options: StreamLogsOptions): { unsubscribe: () => void; clos
     );
 
     const historyLimit = typeof options.historyLimit === 'number' && Number.isInteger(options.historyLimit) && options.historyLimit > 0 ? options.historyLimit : undefined;
-    const subscribePayload = serializeLogStreamSubscription(WEBSOCKET_MESSAGE_TYPES.SUBSCRIBE_LOG_STREAM, source, historyLimit);
+    const identity: JsonObject = subscriptionId === null ? {} : { 'subscription_id': subscriptionId, 'minimum_level': options.minimumLevel ?? null };
+    const subscribePayload = { ...serializeLogStreamSubscription(WEBSOCKET_MESSAGE_TYPES.SUBSCRIBE_LOG_STREAM, source, historyLimit), ...identity };
     void ws
         .waitForConnection(CONNECTION_WAIT_TIMEOUT_MS, { signal: controller.signal })
         .then(async () => {
@@ -178,15 +210,16 @@ const streamLogs = (options: StreamLogsOptions): { unsubscribe: () => void; clos
             await ws.sendMessage(subscribePayload, { signal: controller.signal, waitForConnection: false });
         })
         .catch((error) => {
-            if (!closed) fail(new LogStreamError(ensureError(error).message, 'retry'));
+            if (!closed) fail(ensureError(error), 'retry');
         });
 
     const unsubscribe = (): void => {
-        if (closed) return;
+        if (unsubscribeSent) return;
+        unsubscribeSent = true;
         manualClose = true;
         safeClose();
         if (subscriptionEpoch !== null && ws.isConnected() && ws.connectionEpoch === subscriptionEpoch) {
-            void ws.sendMessage(serializeLogStreamSubscription(WEBSOCKET_MESSAGE_TYPES.UNSUBSCRIBE_LOG_STREAM, source), { waitForConnection: false }).catch((error) => {
+            void ws.sendMessage({ ...serializeLogStreamSubscription(WEBSOCKET_MESSAGE_TYPES.UNSUBSCRIBE_LOG_STREAM, source), ...identity }, { waitForConnection: false }).catch((error) => {
                 errorHandler.debug(moduleName, 'Log stream unsubscribe send failed', ensureError(error));
             });
         }

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import ClassVar
 
@@ -21,7 +22,10 @@ __all__ = ("OperationStatusTracker",)
 class OperationStatusTracker:
     ttl_sec: float = 300.0
     max_entries: int = 10_000
-    _status: dict[str, OperationCompletionRecord] = field(
+    _completed: OrderedDict[str, OperationCompletionRecord] = field(
+        default_factory=OrderedDict[str, OperationCompletionRecord],
+    )
+    _in_progress: dict[str, OperationCompletionRecord] = field(
         default_factory=dict[str, OperationCompletionRecord],
     )
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -38,8 +42,17 @@ class OperationStatusTracker:
         },
     )
 
-    def _is_terminal_status(self, status: OperationStatus) -> bool:
-        return status in self._terminal_statuses
+    def _record_locked(
+        self, operation_id: str, status: OperationStatus, error_type: str | None
+    ) -> None:
+        record = OperationCompletionRecord(operation_id, status, time.monotonic(), error_type)
+        if status in self._terminal_statuses:
+            self._in_progress.pop(operation_id, None)
+            self._completed[operation_id] = record
+            self._completed.move_to_end(operation_id)
+        else:
+            self._completed.pop(operation_id, None)
+            self._in_progress[operation_id] = record
 
     def record(
         self,
@@ -48,12 +61,7 @@ class OperationStatusTracker:
         error_type: str | None = None,
     ) -> None:
         with self._lock:
-            self._status[operation_id] = OperationCompletionRecord(
-                operation_id=operation_id,
-                status=status,
-                completed_at=time.monotonic(),
-                error_type=error_type,
-            )
+            self._record_locked(operation_id, status, error_type)
 
     def record_if_not_terminal(
         self,
@@ -62,21 +70,23 @@ class OperationStatusTracker:
         error_type: str | None = None,
     ) -> bool:
         with self._lock:
-            record = self._status.get(operation_id)
-            if record is not None and self._is_terminal_status(record.status):
+            if operation_id in self._completed:
                 return False
-            self._status[operation_id] = OperationCompletionRecord(
-                operation_id=operation_id,
-                status=status,
-                completed_at=time.monotonic(),
-                error_type=error_type,
-            )
+            self._record_locked(operation_id, status, error_type)
             return True
 
     def get_status(self, operation_id: str) -> OperationStatus | None:
         with self._lock:
-            record = self._status.get(operation_id)
+            record = self._in_progress.get(operation_id) or self._completed.get(operation_id)
             return record.status if record else None
+
+    def skip_pending(self, operation_id: str, *, error_type: str) -> bool:
+        with self._lock:
+            record = self._in_progress.get(operation_id)
+            if record is None or record.status is not OperationStatus.PENDING:
+                return False
+            self._record_locked(operation_id, OperationStatus.SKIPPED, error_type)
+            return True
 
     def unregister_active_job(self, operation_id: str) -> None:
         with self._lock:
@@ -107,24 +117,13 @@ class OperationStatusTracker:
         job: DatabaseWriteJobProtocol,
     ) -> bool:
         with self._lock:
-            record = self._status.get(operation_id)
-            if record is None:
-                self._status[operation_id] = OperationCompletionRecord(
-                    operation_id=operation_id,
-                    status=OperationStatus.EXECUTING,
-                    completed_at=time.monotonic(),
-                )
-                self._active_jobs[operation_id] = job
-                return True
-
-            if record.status is not OperationStatus.PENDING:
+            if operation_id in self._completed:
                 return False
-
-            self._status[operation_id] = OperationCompletionRecord(
-                operation_id=operation_id,
-                status=OperationStatus.EXECUTING,
-                completed_at=time.monotonic(),
-                error_type=record.error_type,
+            record = self._in_progress.get(operation_id)
+            if record is not None and record.status is not OperationStatus.PENDING:
+                return False
+            self._record_locked(
+                operation_id, OperationStatus.EXECUTING, record.error_type if record else None
             )
             self._active_jobs[operation_id] = job
             return True
@@ -132,34 +131,9 @@ class OperationStatusTracker:
     def prune(self) -> None:
         now = time.monotonic()
         with self._lock:
-            expired_ids = [
-                op_id
-                for op_id, record in self._status.items()
-                if self._is_terminal_status(record.status)
-                and (now - record.completed_at) > self.ttl_sec
-            ]
-            for op_id in expired_ids:
-                del self._status[op_id]
-
-            if len(self._status) <= self.max_entries:
-                return
-
-            terminal_entries = [
-                (op_id, record)
-                for op_id, record in self._status.items()
-                if self._is_terminal_status(record.status)
-            ]
-            if not terminal_entries:
-                return
-
-            sorted_terminal_entries = sorted(
-                terminal_entries,
-                key=lambda item: item[1].completed_at,
-            )
-            non_terminal_entries = len(self._status) - len(terminal_entries)
-            allowed_terminal_entries = max(self.max_entries - non_terminal_entries, 0)
-            excess = len(terminal_entries) - allowed_terminal_entries
-            if excess <= 0:
-                return
-            for op_id, _ in sorted_terminal_entries[:excess]:
-                del self._status[op_id]
+            remaining = self.max_entries - len(self._in_progress)
+            while self._completed:
+                oldest = next(iter(self._completed.values()))
+                if len(self._completed) <= remaining and now - oldest.completed_at <= self.ttl_sec:
+                    break
+                self._completed.popitem(last=False)

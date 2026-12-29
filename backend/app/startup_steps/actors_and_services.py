@@ -6,6 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from app.background.image_capture_recovery import run_image_capture_recovery
 from app.lifecycle.runner import LifecycleRunner
 from app.lifecycle.startup_plan import build_core_actor_startup_entries
 from app.startup_steps.actors_and_services_flows import (
@@ -21,11 +22,12 @@ from app.startup_steps.dependencies import StartupStepDependencies
 from app.startup_steps.disk_speed_warmup import DiskSpeedWarmupStep
 from app.startup_steps.plugin_summary import log_plugin_startup_summary
 from app.startup_steps.webui_attachment_recovery import (
-    recover_webui_conversation_attachments,
+    start_webui_conversation_attachment_recovery,
 )
 from app.types_application import ApplicationContext
 from core.errors.exceptions import StateError
 from core.timing.monotonic import monotonic_ms
+from files.conversion_tool_recovery import run_conversion_tool_reconciliation
 
 if TYPE_CHECKING:
     from core.config.protocols import ConfigProtocol
@@ -159,11 +161,16 @@ class ActorsAndServicesStartupStep:
             "startup.actors.plugin_recovery_stop_sweep_ms",
             recovery_sweep_started_ms,
         )
-        attachment_recovery_started_ms = monotonic_ms()
-        await recover_webui_conversation_attachments(application_context)
-        self.deps.startup_timings.record_since_ms(
-            "startup.actors.webui_attachment_recovery_ms",
-            attachment_recovery_started_ms,
+        self.deps.runtime_coordinator.schedule_background_task(
+            run_image_capture_recovery(application_context), name="image-capture-recovery"
+        )
+        self.deps.runtime_coordinator.schedule_background_task(
+            run_conversion_tool_reconciliation(
+                application_context.services.tasks.task_registry,
+                application_context.services.databases.tool_calls,
+                application_context.runtime.shutdown_event,
+            ),
+            name="conversion-tool-reconciliation",
         )
         plugin_reconciliation_started_ms = monotonic_ms()
         await plugin_manager_instance.run_initial_reconciliation()
@@ -177,6 +184,12 @@ class ActorsAndServicesStartupStep:
         self.deps.startup_timings.record_since_ms(
             "startup.actors.model_manager_initialize_ms",
             model_init_started_ms,
+        )
+        attachment_recovery_started_ms = monotonic_ms()
+        start_webui_conversation_attachment_recovery(application_context)
+        self.deps.startup_timings.record_since_ms(
+            "startup.actors.webui_attachment_recovery_ms",
+            attachment_recovery_started_ms,
         )
         disk_warmup_started_ms = monotonic_ms()
         await DiskSpeedWarmupStep(self.deps).prime_disk_speed_tests(application_context)

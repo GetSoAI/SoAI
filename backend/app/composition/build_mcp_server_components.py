@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Coroutine
+from functools import partial
 
 from core.concurrency.bounded_blocking import (
     BoundedThreadPoolConfig,
+    create_bounded_thread_pool,
     create_bounded_thread_pool_from_env,
 )
 from core.ipc.managed_worker import ManagedIpcWorker
@@ -177,6 +179,7 @@ def build_mcp_server_components(
             database_users=inputs.database_users,
             database_conversations=inputs.database_conversations,
             storage_manager=inputs.storage_manager,
+            vision_preparation=inputs.vision_preparation,
             task_registry=inputs.task_registry,
             task_registry_queries=inputs.task_registry_queries,
             rag_chroma_path=inputs.rag_chroma_path,
@@ -200,6 +203,13 @@ def build_mcp_server_components(
             background_tasks=inputs.background_tasks,
             parser_registry_factory=inputs.parser_registry_factory,
             rag_chunker=rag_chunker,
+            rag_retrieval_pool_factory=partial(
+                create_bounded_thread_pool,
+                label="rag-retrieval",
+                thread_name_prefix="soai-rag-retrieve",
+                max_workers=2,
+                max_in_flight=4,
+            ),
             mcp_remote=inputs.mcp_remote,
             server_ref=inputs.server_ref,
             managed_ipc_worker_builder=ManagedIpcWorker,

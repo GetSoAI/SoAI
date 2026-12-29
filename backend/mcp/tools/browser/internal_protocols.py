@@ -42,6 +42,8 @@ class BrowserPageProtocol(Protocol):
 
 
 class BrowserWorkspaceRuntimeSessionsProtocol(Protocol):
+    protected_paths: tuple[str, ...]
+
     def current_owner_key(self) -> str: ...
 
     def require_workspace_path(self, owner_key: str | None = None) -> str: ...

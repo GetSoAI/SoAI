@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from core.files.types import ParseProgressCallback
+    from core.media.media_source import MediaFileSource
     from core.media.speech_selection import ResolvedSpeechModel
     from core.media.speech_setup import SpeechTask
     from core.runtime.request_context import RequestContext
@@ -28,12 +29,13 @@ class SpeechTranscriptionOptions:
 
 @dataclass(frozen=True, slots=True)
 class MediaTranscriptionRequest:
-    source_path: str
+    source: MediaFileSource
     duration_seconds: float
     selector: str
     options: SpeechTranscriptionOptions
     request_context: RequestContext
     extraction_deadline: float
+    stream_index: int
     progress_callback: ParseProgressCallback | None = None
 
 

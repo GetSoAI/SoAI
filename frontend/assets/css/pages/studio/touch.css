@@ -1,0 +1,21 @@
+/* SoAI - Studio coarse pointer touch targets [frontend/assets/css/pages/studio/touch.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer pages {
+    @media (pointer: coarse) {
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-output-frame {
+            --studio-overlay-size: 2.25rem;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-advanced-toggle.ui-button {
+            min-block-size: var(--control-touch-target);
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-prompt-actions .chat-input-action-inline {
+            inline-size: var(--control-touch-target);
+            min-inline-size: var(--control-touch-target);
+            block-size: var(--control-touch-target);
+            min-block-size: var(--control-touch-target);
+        }
+    }
+}

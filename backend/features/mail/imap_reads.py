@@ -138,6 +138,7 @@ def fetch_imap_message_bytes_for_account_sync(
         connect_timeout_sec=connect_timeout_sec,
         auth_payload=auth_payload,
         runtime_state=runtime_state,
+        read_only=True,
     ) as connection:
         return fetch_imap_message_bytes_sync(connection=connection, uid=uid)
 
@@ -152,7 +153,7 @@ def _sync_mailbox(
     snippet_max_chars: int,
 ) -> tuple[JSONDict, list[JSONDict]]:
     remote_mailbox = _require_mailbox_remote_mailbox(mailbox)
-    select_imap_mailbox(connection, remote_mailbox)
+    select_imap_mailbox(connection, remote_mailbox, read_only=True)
     uidvalidity = read_imap_uidvalidity(connection)
     messages_count, unseen_count = read_imap_mailbox_status(connection, remote_mailbox)
     search_criteria = build_history_search_criteria(history_max_age_days)

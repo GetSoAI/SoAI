@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from metrics.manager.configuration import (
+    TOTAL_DELIVERED_TOKEN_RATE_HISTORY_KEY,
     TOTAL_EFFECTIVE_TOKEN_RATE_HISTORY_KEY,
     build_metrics_history_view,
 )
@@ -167,7 +168,10 @@ def generate_metrics_catalog(
 
 
 def is_catalog_history_metric_key(metrics_tree: MetricsTree, metric_key: str) -> bool:
-    if metric_key == TOTAL_EFFECTIVE_TOKEN_RATE_HISTORY_KEY:
+    if metric_key in (
+        TOTAL_EFFECTIVE_TOKEN_RATE_HISTORY_KEY,
+        TOTAL_DELIVERED_TOKEN_RATE_HISTORY_KEY,
+    ):
         return True
     entry = generate_metrics_catalog(metrics_tree, ("avg",)).get(metric_key)
     return isinstance(entry, dict) and bool(entry.get("aggregations"))
@@ -204,11 +208,15 @@ def build_capabilities_response(
         "supports_ohlc": history_enabled and "ohlc" in history_view.supported_aggregations,
     }
     catalog = generate_metrics_catalog(metrics_snapshot, history_aggs)
-    catalog[TOTAL_EFFECTIVE_TOKEN_RATE_HISTORY_KEY] = {
-        "type": "gauge_or_counter",
-        "unit": "tokens/s",
-        "aggregations": list(history_aggs),
-    }
+    for metric_key in (
+        TOTAL_EFFECTIVE_TOKEN_RATE_HISTORY_KEY,
+        TOTAL_DELIVERED_TOKEN_RATE_HISTORY_KEY,
+    ):
+        catalog[metric_key] = {
+            "type": "gauge_or_counter",
+            "unit": "tokens/s",
+            "aggregations": list(history_aggs),
+        }
     return {
         "metrics_catalog": catalog,
         "history_config": history_meta,

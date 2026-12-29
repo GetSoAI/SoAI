@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isString } from '@core/typeGuards.ts';
+import { collapseWhitespace } from '@core/primitives/text.ts';
 
 const STREAMED_PREVIEW_ATTRIBUTE_NAMES = Object.freeze({
     root: 'data-streamed-preview',
@@ -10,6 +11,10 @@ const STREAMED_PREVIEW_ATTRIBUTE_NAMES = Object.freeze({
     latest: 'data-streamed-preview-latest',
     revealAt: 'data-streamed-preview-reveal-at-ms'
 });
+
+const isCompletedThinkingPreview = (preview: HTMLElement): boolean => {
+    return preview.getAttribute(STREAMED_PREVIEW_ATTRIBUTE_NAMES.status) === 'completed' && preview.closest('.inline-activity-type-thinking') !== null;
+};
 
 const THINKING_SENTENCE_TERMINATORS = new Set(['.', '!', '?', '…', '。', '！', '？']);
 const THINKING_SENTENCE_CLOSERS = new Set(['"', "'", ')', ']', '}', '”', '’']);
@@ -29,7 +34,7 @@ const normalizeThinkingPreviewText = (text: string): string => {
     if (!normalized) {
         return '';
     }
-    return normalized.replace(/\s+/g, ' ').trim();
+    return collapseWhitespace(normalized);
 };
 
 const resolveThinkingWordPreview = (text: string, maxWords: number): string => {
@@ -221,4 +226,4 @@ const formatThinkingPreviewLabel = (preview: string): string => {
     return stripTrailingPreviewDot(normalizedPreview);
 };
 
-export { STREAMED_PREVIEW_ATTRIBUTE_NAMES, clampInlineLabel, formatThinkingPreviewLabel, resolveThinkingInitialPreview, resolveThinkingLatestCompletePreview, stripTrailingPreviewDot };
+export { STREAMED_PREVIEW_ATTRIBUTE_NAMES, clampInlineLabel, formatThinkingPreviewLabel, isCompletedThinkingPreview, resolveThinkingInitialPreview, resolveThinkingLatestCompletePreview, stripTrailingPreviewDot };

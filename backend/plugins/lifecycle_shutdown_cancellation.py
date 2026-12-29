@@ -56,13 +56,17 @@ async def cancel_registered_plugin_tasks(
     plugin_name: str,
     reason: str,
     exclude_cancellation_ids: frozenset[str],
+    task_type: str | None,
 ) -> int:
     cancellation_ids: list[str] = []
     async with active_cancellation_lock:
         for cancellation_id, records in active_cancellation_tasks.items():
             if cancellation_id in exclude_cancellation_ids:
                 continue
-            if any(record.plugin_name == plugin_name for record in records.values()):
+            if any(
+                record.plugin_name == plugin_name and task_type in {None, record.task_type}
+                for record in records.values()
+            ):
                 cancellation_ids.append(cancellation_id)
     return await _cancel_scopes(
         deps,

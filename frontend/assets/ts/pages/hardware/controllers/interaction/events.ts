@@ -1,9 +1,10 @@
 /* SoAI - Hardware page interaction events [frontend/assets/ts/pages/hardware/controllers/interaction/events.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { toggleHardwareWidgetLayout } from '@pages/hardware/controllers/hardwareWidgetLayoutController.ts';
 import { requireTrimmedDataAttribute } from '@core/dom/attributes.ts';
 import { HARDWARE_SOAIBENCH_HISTORY_ROW_COPY_ACTION, HARDWARE_SOAIBENCH_HISTORY_ROW_DOWNLOAD_ACTION, HARDWARE_SOAIBENCH_HISTORY_ROW_DELETE_LOCAL_ACTION, HARDWARE_SOAIBENCH_HISTORY_ROW_PUBLISH_ACTION, HARDWARE_SOAIBENCH_HISTORY_SORT_ACTION, METRIC_CONFIG, type SoAIBenchHistoryPagePanel, type SystemInfoModal } from '@features/hardware/public.ts';
-import { HARDWARE_ACTION_GPU_BOOT_TOGGLE, HARDWARE_ACTION_GPU_SLIDER_AUTO, HARDWARE_ACTION_GPU_SLIDER_INPUT, HARDWARE_ACTION_GPU_VALUE_EDIT, HARDWARE_ACTION_GPU_VALUE_INPUT, HARDWARE_ACTION_GPU_SOAIBENCH_SELECT, HARDWARE_ACTION_PROCESS_SORT, HARDWARE_ACTION_SYSTEM_INFO_ANONYMIZE, type HardwareActionId } from '@pages/hardware/actions.ts';
+import { HARDWARE_ACTION_WIDGET_LAYOUT_TOGGLE, HARDWARE_ACTION_GPU_BOOT_TOGGLE, HARDWARE_ACTION_GPU_SLIDER_AUTO, HARDWARE_ACTION_GPU_SLIDER_INPUT, HARDWARE_ACTION_GPU_VALUE_EDIT, HARDWARE_ACTION_GPU_VALUE_INPUT, HARDWARE_ACTION_GPU_SOAIBENCH_SELECT, HARDWARE_ACTION_PROCESS_SORT, HARDWARE_ACTION_SYSTEM_INFO_ANONYMIZE, type HardwareActionId } from '@pages/hardware/actions.ts';
 import type { GpuControlManager } from '@pages/hardware/controllers/gpucontrol/GpuControlManager.ts';
 import { getSupportedSliderKeyboardValue } from '@pages/hardware/controllers/gpucontrol/gpuControlDomControls.ts';
 import { discardGpuValueEdit, handleGpuValueInput, handleGpuValueKeydown, startGpuValueEdit } from '@pages/hardware/controllers/gpucontrol/gpuControlValueEditorController.ts';
@@ -35,6 +36,11 @@ type HardwareInteractionHandlers = {
 
 const createHardwareInteractionHandlers = (dependencies: HardwareInteractionEventDependencies): HardwareInteractionHandlers => {
     const handleRootActionClick = async (event: MouseEvent, action: HardwareActionId, actionElement: HTMLElement): Promise<void> => {
+        if (action === HARDWARE_ACTION_WIDGET_LAYOUT_TOGGLE) {
+            event.preventDefault();
+            await toggleHardwareWidgetLayout(actionElement);
+            return;
+        }
         if (action === HARDWARE_ACTION_GPU_VALUE_EDIT) {
             event.preventDefault();
             startGpuValueEdit(dependencies.gpuController, actionElement);

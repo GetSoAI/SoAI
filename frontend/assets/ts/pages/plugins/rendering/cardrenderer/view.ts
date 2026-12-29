@@ -40,7 +40,6 @@ function renderCardContent(dependencies: RenderCardContentDependencies): string 
     const metricStatusBadgeClass = data.statusBadgeClass ? `ui-metric-badge--${data.statusBadgeClass}` : '';
     const desc = plugin.descriptionSoaiplugin?.trim() ?? '';
     const hasDescription = desc.length > 0;
-    const truncDesc = hasDescription && desc.length > 90 ? `${desc.slice(0, 87)}...` : desc;
     const descriptionClass = hasDescription ? 'ui-collection-card__subtitle plugin-description' : 'ui-collection-card__subtitle plugin-description plugin-description-empty';
     const descriptionAttributes = hasDescription ? renderLabelAttributes(desc) : 'aria-hidden="true"';
     const pluginTypeLabel = plugin.isBuiltin ? i18n.t('plugins.badges.builtin') : i18n.t('plugins.badges.thirdparty');
@@ -60,10 +59,10 @@ function renderCardContent(dependencies: RenderCardContentDependencies): string 
         </div>
         </div>
         </div>
-        <p dir="auto" class="${descriptionClass}" ${descriptionAttributes}>${sanitize(truncDesc)}</p>
+        <p dir="auto" class="${descriptionClass}" ${descriptionAttributes}>${sanitize(desc)}</p>
         <div class="ui-collection-card__content plugin-card-content">
         <div class="plugin-info ui-collection-card__info">
-        <div dir="auto" class="plugin-author ui-collection-card__identifier">
+        <div dir="auto" data-tooltip-overflow="text" class="plugin-author ui-collection-card__identifier">
             <span class="plugin-author-label">${i18n.t('plugins.labels.authorPrefix')}</span>
             <span class="plugin-author-value">${sanitize(plugin.authorSoaiplugin || unknownLabel)}</span>
         </div>

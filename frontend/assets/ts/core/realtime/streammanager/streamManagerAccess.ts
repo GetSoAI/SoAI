@@ -22,8 +22,7 @@ const getStreamManager = (): StreamManager => {
 const getStreamRuntime = (): StreamRuntimeOwners => requireStreamManager();
 const getStreamResources = (): StreamResourceLoader => requireStreamManager().resources;
 const getStreamSubscriptions = (): StreamSubscriptions => requireStreamManager().subscriptions;
-const getStreamTasks = (): StreamTaskRuntime => requireStreamManager().tasks;
 const getStreamConnection = (): StreamTransport => requireStreamManager().connection;
 
-export { getStreamConnection, getStreamManager, getStreamResources, getStreamRuntime, getStreamSubscriptions, getStreamTasks };
+export { getStreamConnection, getStreamManager, getStreamResources, getStreamRuntime, getStreamSubscriptions };
 export type { StreamRuntimeOwners };

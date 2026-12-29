@@ -3,12 +3,17 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Literal
 
 from core.database.protocols_tasks import DatabaseTasksProtocol
 from core.di.validation import require_dependencies
+from core.errors.exception_logging import log_exception
+from core.errors.exceptions import ValidationError
 from core.logging.trace import get_logger
+from core.system.host_boot import read_host_boot
+from core.tasks.enums import TaskStatus
 from core.tasks.protocols import TaskRegistryProtocol
 from core.timing.epoch import epoch_ms
 
@@ -18,6 +23,7 @@ __all__ = (
     "MutationRecoveryHealthSnapshot",
 )
 
+OPERATION_CHECK_REBOOT = "mutation_recovery_health.installation_needs_reboot"
 LOGGER_NAME = "SoAI.app.background.mutation_recovery_health"
 
 
@@ -52,6 +58,43 @@ class MutationRecoveryHealthMonitor:
     @property
     def snapshot(self) -> MutationRecoveryHealthSnapshot:
         return self._snapshot
+
+    async def installation_needs_reboot(self) -> bool:
+        database = self._deps.database_tasks
+        after_task_id = ""
+        boot = None
+        required = False
+        while candidates := await database.query_suspended_backend_installs(after_task_id):
+            for task_id, plugin_name, claim_fence in candidates:
+                try:
+                    checkpoint = await database.get_suspended_backend_install(
+                        task_id, claim_fence=claim_fence, plugin_name=plugin_name
+                    )
+                    if checkpoint is None:
+                        continue
+                    task = await self._deps.task_registry.get(task_id, force_refresh=True)
+                except ValidationError as exception:
+                    log_exception(
+                        get_logger(LOGGER_NAME),
+                        exception,
+                        message="Invalid installation checkpoint cannot request a host reboot.",
+                        operation=OPERATION_CHECK_REBOOT,
+                        details={"task_id": task_id},
+                        level="warning",
+                    )
+                    continue
+                if (
+                    task is None
+                    or task.status != TaskStatus.INPUT_REQUIRED
+                    or task.cancellation_requested_at_ms is not None
+                ):
+                    continue
+                if boot is None:
+                    boot = await asyncio.to_thread(read_host_boot)
+                if checkpoint.host_boot == boot:
+                    required = True
+            after_task_id = candidates[-1][0]
+        return required
 
     async def refresh(self) -> MutationRecoveryHealthSnapshot:
         quarantined_task_ids = await self._deps.database_tasks.quarantine_exhausted_mutations(

@@ -17,7 +17,7 @@ const buildMcpServerUpdates = (payload: McpServerFormData, baseline: McpServer):
     if (payload.transportType !== baseline.transportType) updates.transportType = payload.transportType;
     if (payload.endpoint !== baseline.endpoint) updates.endpoint = payload.endpoint;
     if (payload.authType !== baseline.authType) updates.authType = payload.authType;
-    if (!deepEqual(payload.timeoutMs, baseline.timeoutMs)) updates.timeoutMs = payload.timeoutMs;
+    if (payload.timeoutMs !== baseline.timeoutMs) updates.timeoutMs = payload.timeoutMs;
     if (payload.autoReconnect !== baseline.autoReconnect) updates.autoReconnect = payload.autoReconnect;
     if (payload.enabled !== baseline.enabled) updates.enabled = payload.enabled;
     if (!deepEqual(payload.inputArguments, baseline.inputArguments)) updates.inputArguments = payload.inputArguments;
@@ -61,9 +61,9 @@ const buildMcpServerCreatePayload = (payload: McpServerFormData): McpServerCreat
         name: payload.name,
         transportType: payload.transportType,
         endpoint: payload.endpoint,
+        timeoutMs: payload.timeoutMs,
         autoReconnect: payload.autoReconnect
     };
-    if (payload.timeoutMs !== null) createPayload.timeoutMs = payload.timeoutMs;
     if (payload.inputArguments) createPayload.inputArguments = payload.inputArguments;
     if (payload.env) createPayload.env = payload.env;
     if (payload.headers) createPayload.headers = payload.headers;

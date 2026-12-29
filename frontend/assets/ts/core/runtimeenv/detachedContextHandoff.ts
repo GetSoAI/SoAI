@@ -12,6 +12,13 @@ import { parseRequiredJsonObjectText } from '@core/serialization/json.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
 import { readRequiredPositiveSafeIntegerValue } from '@core/types/payloadNumberReaders.ts';
 
+class DetachedContextOwnershipError extends Error {
+    constructor() {
+        super('Detached context belongs to another user');
+        this.name = 'DetachedContextOwnershipError';
+    }
+}
+
 interface OwnedDetachedContext {
     context: DetachedContext;
     ownerUserId: number;
@@ -56,5 +63,5 @@ const registerDetachedContextCapture = (windowId: string, capture: () => OwnedDe
     };
 };
 
-export { readDetachedContextHandoff, registerDetachedContextCapture };
+export { DetachedContextOwnershipError, readDetachedContextHandoff, registerDetachedContextCapture };
 export type { OwnedDetachedContext };

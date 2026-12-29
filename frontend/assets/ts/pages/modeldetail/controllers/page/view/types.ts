@@ -48,7 +48,6 @@ interface ModelDetailViewActionPort {
     getManageAliasButton: () => HTMLElement | null;
     getStopPluginButton: () => HTMLElement | null;
     getModelSourceModelId: () => string | undefined;
-    setUiValue: (element: Element, value: string, options?: { attribute?: string }) => void;
     modalPresenter: ModalPresenterApi;
     getOpenAICapabilityState: () => OpenAICapabilityOverrideState | null;
     resolveOpenAICapabilityLabel(category: OpenAICapabilityOverrideCategory, token: string): string;

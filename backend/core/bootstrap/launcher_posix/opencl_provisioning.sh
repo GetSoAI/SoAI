@@ -222,7 +222,6 @@ soai_launcher__append_vendor_opencl_candidates() {
 soai_launcher__warn_opencl_provisioning() {
     local warning=""
     for warning in "$@"; do
-        if [ "${SOAI_INSTALL_UI_ENABLED:-0}" = 1 ]; then soai_launcher__info "$warning"; fi
         soai_launcher__warn "$warning"
     done
 }
@@ -419,6 +418,10 @@ soai_launcher__provision_soaibench_opencl() {
     if [ "$(uname -s 2>/dev/null || true)" != "Linux" ]; then
         return 0
     fi
+    if [ "${OFFLINE_MODE_ENABLED:-0}" = "1" ]; then
+        soai_launcher__info "Skipping optional SoAI Bench OpenCL package provisioning because STAY_OFFLINE is enabled."
+        return 0
+    fi
     if ! command -v apt-get >/dev/null 2>&1 || ! command -v apt-cache >/dev/null 2>&1; then
         soai_launcher__warn_opencl_provisioning "Skipping optional SoAI Bench OpenCL provisioning: apt-get/apt-cache not available."
         return 0
@@ -428,25 +431,34 @@ soai_launcher__provision_soaibench_opencl() {
     local -a warnings=()
     local -a elevate=()
     local nvidia_driver_version=""
-    if [ "$(id -u)" -ne 0 ]; then
-        if ! soai_launcher__select_root_elevation env DEBIAN_FRONTEND=noninteractive apt-get update \
-            || [ "$SOAI_LAUNCHER_ROOT_ELEVATION" = "su" ]; then
-            soai_launcher__warn_opencl_provisioning "Skipping optional SoAI Bench OpenCL package install: root privileges through sudo are not available."
+    local status=0
+    local metadata_state=""
+    for metadata_state in installed refreshed; do
+        candidate_sets=()
+        warnings=()
+        nvidia_driver_version=""
+        soai_launcher__append_opencl_candidate "ocl-icd-libopencl1" candidate_sets warnings
+        soai_launcher__append_opencl_candidate "clinfo" candidate_sets warnings
+        soai_launcher__append_vendor_opencl_candidates candidate_sets warnings nvidia_driver_version
+        if [ "$metadata_state" = refreshed ] || { [ "${#candidate_sets[@]}" -eq 0 ] && [ "${#warnings[@]}" -eq 0 ]; }; then
+            break
+        fi
+        if [ "$(id -u)" -ne 0 ]; then
+            if ! soai_launcher__select_root_elevation env DEBIAN_FRONTEND=noninteractive apt-get update \
+                || [ "$SOAI_LAUNCHER_ROOT_ELEVATION" = "su" ]; then
+                soai_launcher__warn_opencl_provisioning "Skipping optional SoAI Bench OpenCL package install: root privileges through sudo are not available."
+                return 0
+            fi
+            elevate=(soai_launcher__run_as_root default-environment)
+        fi
+        soai_launcher__info "Refreshing package metadata for SoAI Bench OpenCL provisioning."
+        soai_install__run_noisy_command "${elevate[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update || status=$?
+        case "$status" in 129|130|143) exit "$status" ;; esac
+        if [ "$status" -ne 0 ]; then
+            soai_launcher__warn_opencl_provisioning "OpenCL package metadata could not be refreshed. Check the configured repositories and network, then rerun SoAI install-deps. SoAI Bench GPU tests remain unavailable without a working OpenCL runtime."
             return 0
         fi
-        elevate=(soai_launcher__run_as_root default-environment)
-    fi
-    soai_launcher__info "Refreshing package metadata for SoAI Bench OpenCL provisioning."
-    local status=0
-    soai_install__run_noisy_command "${elevate[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update || status=$?
-    case "$status" in 129|130|143) exit "$status" ;; esac
-    if [ "$status" -ne 0 ]; then
-        soai_launcher__warn_opencl_provisioning "OpenCL package metadata could not be refreshed. Check the configured repositories and network, then rerun SoAI install-deps. SoAI Bench GPU tests remain unavailable without a working OpenCL runtime."
-        return 0
-    fi
-    soai_launcher__append_opencl_candidate "ocl-icd-libopencl1" candidate_sets warnings
-    soai_launcher__append_opencl_candidate "clinfo" candidate_sets warnings
-    soai_launcher__append_vendor_opencl_candidates candidate_sets warnings nvidia_driver_version
+    done
     if [ "${#candidate_sets[@]}" -eq 0 ]; then
         soai_launcher__warn_opencl_provisioning "${warnings[@]}"
         return 0

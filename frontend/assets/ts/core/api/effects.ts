@@ -110,11 +110,13 @@ const executeXmlHttpRequestUpload = async (requestUrl: string, fetchConfig: Requ
 };
 
 const executeApiRequest = async (method: string, endpoint: string, data: ApiRequestBody, options: RequestOptions, dependencies: ApiRequestExecutorDependencies): Promise<ApiResponsePayload> => {
-    const { rawResponse = false, bufferRawResponse = false, headers: optionHeaders = {}, query = null, body: explicitBody, timeoutMs, onUploadProgress, refreshTimeoutOnUploadProgress = false, authTransitionOwned = false, ...restOptions } = options;
+    const { rawResponse = false, bufferRawResponse = false, headers: optionHeaders = {}, query = null, body: explicitBody, timeoutMs, onUploadProgress, refreshTimeoutOnUploadProgress = false, refreshTimeoutOnDownloadProgress = false, authTransitionOwned = false, ...restOptions } = options;
 
     if (bufferRawResponse && !rawResponse) {
         throw new Error('Buffered raw responses require rawResponse');
     }
+
+    if (refreshTimeoutOnDownloadProgress && !rawResponse) throw new Error('Download-progress timeout refresh requires rawResponse');
 
     const timeoutValue = normalizeRequestTimeoutMs(timeoutMs);
     const scope = createAbortScope(restOptions.signal, timeoutValue);
@@ -149,7 +151,13 @@ const executeApiRequest = async (method: string, endpoint: string, data: ApiRequ
             throw new Error('Upload-progress timeout refresh requires a FormData request body');
         }
         const useXmlHttpRequest = uploadFormData !== null && fetchConfig.keepalive !== true && (typeof onUploadProgress === 'function' || refreshTimeoutOnUploadProgress);
-        const response = useXmlHttpRequest && uploadFormData !== null ? await executeXmlHttpRequestUpload(requestUrl, fetchConfig, uploadFormData, scope, onUploadProgress, refreshTimeoutOnUploadProgress) : await fetch(requestUrl, fetchConfig);
+        const response =
+            useXmlHttpRequest && uploadFormData !== null
+                ? await executeXmlHttpRequestUpload(requestUrl, fetchConfig, uploadFormData, scope, onUploadProgress, refreshTimeoutOnUploadProgress)
+                : await fetch(requestUrl, fetchConfig).catch((error: Error) => {
+                      if (normalizedMethod === 'GET' && fetchConfig.keepalive !== true && isPageTerminating() && error instanceof TypeError) throw createAbortError();
+                      throw error;
+                  });
         if (scope.signal.aborted) {
             throw new DOMException('The operation was aborted.', 'AbortError');
         }
@@ -163,17 +171,19 @@ const executeApiRequest = async (method: string, endpoint: string, data: ApiRequ
         if (!rawResponse) {
             return await parseResponsePayload(response);
         }
+        const trackedResponse =
+            response.body !== null && (!bufferRawResponse || refreshTimeoutOnDownloadProgress)
+                ? createScopedRawResponse(response, scope, {
+                      registerNetworkError: dependencies.registerNetworkError,
+                      refreshTimeoutOnProgress: refreshTimeoutOnDownloadProgress,
+                      retainScopeAfterBody: bufferRawResponse
+                  })
+                : response;
         if (!bufferRawResponse) {
-            if (response.body === null) {
-                return response;
-            }
-            const scopedResponse = createScopedRawResponse(response, scope, {
-                registerNetworkError: dependencies.registerNetworkError
-            });
-            rawBodyOwnsScope = true;
-            return scopedResponse;
+            rawBodyOwnsScope = trackedResponse !== response;
+            return trackedResponse;
         }
-        const responseBody = await response.blob();
+        const responseBody = await trackedResponse.blob();
         if (scope.signal.aborted) {
             throw new DOMException('The operation was aborted.', 'AbortError');
         }

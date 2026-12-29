@@ -20,6 +20,7 @@ type ConversationListItemBase = {
     terminalIndicator?: ChatConversationTerminalIndicator | null | undefined;
     isAutomation?: boolean;
     isMessaging?: boolean;
+    people?: { thread: boolean };
     color?: string | null | undefined;
     colorTitle?: string | undefined;
     isFavorite?: boolean;

@@ -87,10 +87,6 @@ const writeFirstRunModalStateMap = (storage: FirstRunStateStorage, state: FirstR
     dispatchCustomEvent(FIRST_RUN_MODAL_STATE_CHANGED_EVENT, { state: nextState });
 };
 
-const setFirstRunModalPending = (storage: FirstRunStateStorage, id: FirstRunModalId): FirstRunModalStateMap => {
-    return setFirstRunModalsPending(storage, [id]);
-};
-
 const setFirstRunModalsPending = (storage: FirstRunStateStorage, ids: readonly FirstRunModalId[]): FirstRunModalStateMap => {
     const state = readFirstRunModalStateMap(storage);
     ids.forEach((id) => {
@@ -128,4 +124,4 @@ const readFirstRunModalStateStatus = (storage: FirstRunStateStorage, id: FirstRu
     return entry.status;
 };
 
-export { FIRST_RUN_MODAL_IDS, FIRST_RUN_MODAL_STATE_CHANGED_EVENT, FIRST_RUN_MODAL_STORAGE_KEY, cloneFirstRunModalStateMap, isFirstRunModalId, isFirstRunModalPending, normalizeFirstRunModalStateMap, readFirstRunModalStateMap, readFirstRunModalStateStatus, serializeFirstRunModalStateMap, setFirstRunModalCompleted, setFirstRunModalDismissed, setFirstRunModalPending, setFirstRunModalsPending, writeFirstRunModalStateMap };
+export { FIRST_RUN_MODAL_IDS, FIRST_RUN_MODAL_STATE_CHANGED_EVENT, FIRST_RUN_MODAL_STORAGE_KEY, cloneFirstRunModalStateMap, isFirstRunModalId, isFirstRunModalPending, normalizeFirstRunModalStateMap, readFirstRunModalStateMap, readFirstRunModalStateStatus, serializeFirstRunModalStateMap, setFirstRunModalCompleted, setFirstRunModalDismissed, setFirstRunModalsPending, writeFirstRunModalStateMap };

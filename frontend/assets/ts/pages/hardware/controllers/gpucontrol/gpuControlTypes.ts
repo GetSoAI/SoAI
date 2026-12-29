@@ -88,7 +88,6 @@ export interface OffsetControlContext {
 
 export interface SliderElements {
     slider?: HTMLInputElement;
-    valueLabel?: HTMLElement;
     toggle?: HTMLInputElement;
     toggleLabel?: HTMLElement;
     valueInput?: HTMLInputElement;

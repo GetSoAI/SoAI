@@ -86,8 +86,18 @@
         }
 
         :where([data-section='power'], [data-page-scope='power']) .power-mode-group + .power-mode-group {
-            border-block-start: var(--border-width-1) solid var(--glass-border-strong);
+            position: relative;
             padding-block-start: var(--space-6);
+        }
+
+        :where([data-section='power'], [data-page-scope='power']) .power-mode-group + .power-mode-group::before {
+            content: '';
+            position: absolute;
+            inset-inline: 0;
+            inset-block-start: 0;
+            block-size: var(--border-width-1);
+            background: var(--ui-separator-gradient-horizontal);
+            opacity: 0.5;
         }
     }
 }

@@ -29,6 +29,10 @@ class HardwareGpuResourceState {
     retainedCapabilities: GpuCapabilitiesResource | null = null;
     retainedSlots: GpuSlotsBuilderResult | null = null;
 
+    get controlsLoading(): boolean {
+        return [this.retainedCapabilities === null ? this.capabilities : null, this.retainedSlots === null ? this.slots : null].some((resource) => resource?.health === 'pending' || resource?.health === 'stale');
+    }
+
     invalidate(): void {
         this.unavailable('capabilities');
         this.unavailable('slots');

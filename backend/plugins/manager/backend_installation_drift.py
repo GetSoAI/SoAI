@@ -30,6 +30,7 @@ from plugins.lifecycle_advisory_lock import plugin_lifecycle_advisory_lock
 from plugins.loader.loading import load_and_announce_plugin
 from plugins.loader.loading_policy import PluginLoadPolicy
 from plugins.manager.capability_support import supports_plugin_capability_from_record
+from plugins.manager.initial_state import resolve_absent_backend_state
 from plugins.protocols_internal.runtime.internal_protocols import (
     PluginManagerRuntimeProtocol,
 )
@@ -63,6 +64,11 @@ def _resolve_install_path(manager: PluginManagerRuntimeProtocol, plugin_name: st
     if not isinstance(backends_directory, str) or not backends_directory:
         return None
     return os.path.join(backends_directory, plugin_name)
+
+
+def _is_empty_directory(install_path: str) -> bool:
+    with os.scandir(install_path) as entries:
+        return next(entries, None) is None
 
 
 def _is_probably_broken_venv(install_path: str) -> bool:
@@ -110,10 +116,18 @@ def find_backend_installation_drift_candidates(
             continue
         if state not in {PLUGIN_STATE_STOPPED, PLUGIN_STATE_INSTALL_ERROR}:
             continue
+        package_hash = record.get("file_hash")
+        if manager.state.catalog.installed_backends.was_checked_without_host_files(
+            plugin_name, package_hash if isinstance(package_hash, str) else None
+        ):
+            continue
         install_path = _resolve_install_path(manager, plugin_name)
         if install_path is None:
             continue
         if not os.path.isdir(install_path):
+            candidates.append(plugin_name)
+            continue
+        if state == PLUGIN_STATE_STOPPED and _is_empty_directory(install_path):
             candidates.append(plugin_name)
             continue
         if _is_probably_broken_venv(install_path):
@@ -233,6 +247,8 @@ async def _verify_backend_installation_drift(
     package_hash = record.get("file_hash")
     if not isinstance(package_hash, str) or not package_hash:
         return
+    installed_backends = manager.state.catalog.installed_backends
+    epoch = installed_backends.capture_epoch(plugin_name)
     instance = await manager.get_plugin_instance(plugin_name)
     owned_instance: PluginInstanceProtocol | None = None
 
@@ -263,6 +279,7 @@ async def _verify_backend_installation_drift(
                 raise_on_error=True,
             )
         if status.get("installed") is not False or status.get("error") is not None:
+            installed_backends.record_check_without_host_files(plugin_name, package_hash, epoch)
             return
         if await get_plugin_file_hash(manager, plugin_name) != package_hash:
             return
@@ -282,7 +299,7 @@ async def _verify_backend_installation_drift(
             return
         await manager.transition_plugin_manager_state(
             plugin_name,
-            PLUGIN_STATE_BACKEND_NOT_INSTALLED,
+            resolve_absent_backend_state(status),
             f"Backend installation drift detected ({reason}).",
             context=None,
         )

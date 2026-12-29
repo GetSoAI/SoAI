@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -29,11 +30,7 @@ __all__ = (
     "ManagedIpcWorkerDependencies",
 )
 
-OPERATION_CORE_IPC_MANAGED_WORKER_TERMINATE = "core.ipc.managed_worker.terminate"
-
-
 LOGGER_NAME = "SoAI.core.ipc.managed_worker"
-OPERATION = "core.ipc.managed_worker.spawn.wait_for_connect"
 WORKER_TERMINATION_FAILURE_EXCEPTIONS: tuple[type[Exception], ...] = (
     *RECOVERABLE_EXCEPTIONS,
     OSError,
@@ -121,19 +118,10 @@ class ManagedIpcWorker:
                     startup_timeout_sec=float(startup_timeout_sec),
                 )
             except RECOVERABLE_EXCEPTIONS as exception:
-                logger = get_logger(LOGGER_NAME)
                 error = coerce_to_soai_error(
                     exception,
                     operation="core.ipc.managed_worker.spawn.wait_for_connect",
                     details={"worker_id": int(self.worker_id)},
-                )
-                log_exception(
-                    logger,
-                    error,
-                    message="Managed IPC worker failed to connect; terminating worker subprocess.",
-                    operation=OPERATION,
-                    details={"worker_id": int(self.worker_id)},
-                    level="warning",
                 )
                 await self._terminate_after_spawn_failure(
                     operation="core.ipc.managed_worker.spawn.cleanup",
@@ -146,35 +134,20 @@ class ManagedIpcWorker:
                     operation="core.ipc.managed_worker.spawn.cleanup",
                 )
                 raise
-            except ProcessError as exception:
-                logger = get_logger(LOGGER_NAME)
-                log_exception(
-                    logger,
-                    exception,
-                    message="Managed IPC worker failed before connecting; terminating worker subprocess.",
-                    operation=OPERATION,
-                    details={"worker_id": int(self.worker_id)},
-                    level="warning",
-                )
+            except ProcessError:
                 await self._terminate_after_spawn_failure(
                     operation="core.ipc.managed_worker.spawn.cleanup",
                 )
                 raise
             except (OSError, RuntimeError) as exception:
-                logger = get_logger(LOGGER_NAME)
                 error = ProcessError(
                     "Managed IPC worker failed before connecting.",
                     operation="core.ipc.managed_worker.spawn.wait_for_connect",
-                    details={"worker_id": int(self.worker_id)},
+                    details={
+                        "worker_id": int(self.worker_id),
+                        "diagnostic_log_path": self.diagnostic_log_path,
+                    },
                     cause=exception,
-                )
-                log_exception(
-                    logger,
-                    error,
-                    message="Managed IPC worker failed before connecting; terminating worker subprocess.",
-                    operation=OPERATION,
-                    details={"worker_id": int(self.worker_id)},
-                    level="warning",
                 )
                 await self._terminate_after_spawn_failure(
                     operation="core.ipc.managed_worker.spawn.cleanup",
@@ -193,19 +166,6 @@ class ManagedIpcWorker:
         except WORKER_TERMINATION_FAILURE_EXCEPTIONS as exception:
             if proc.returncode is not None:
                 self.process = None
-            error = coerce_to_soai_error(
-                exception,
-                operation=operation,
-                details={"worker_id": int(self.worker_id)},
-            )
-            log_exception(
-                logger,
-                error,
-                message="Failed to terminate IPC worker process.",
-                operation=OPERATION_CORE_IPC_MANAGED_WORKER_TERMINATE,
-                details={"worker_id": int(self.worker_id)},
-                level="warning",
-            )
             raise ProcessError(
                 "Failed to terminate IPC worker process.",
                 operation=operation,
@@ -214,14 +174,17 @@ class ManagedIpcWorker:
             ) from exception
 
     async def _terminate_after_spawn_failure(self, *, operation: str) -> None:
+        primary_exception = sys.exception()
         try:
             await self.terminate(operation=operation)
         except WORKER_TERMINATION_FAILURE_EXCEPTIONS as exception:
+            if primary_exception is not None:
+                primary_exception.add_note(f"IPC worker cleanup also failed: {exception}")
             log_exception(
                 get_logger(LOGGER_NAME),
                 exception,
                 message="Failed to terminate IPC worker after spawn failure.",
                 operation=operation,
                 details={"worker_id": int(self.worker_id)},
-                level="warning",
+                level="error",
             )

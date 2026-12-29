@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { hasDataActionElement } from '@core/dom/dataAction.ts';
+import { isAbortError } from '@core/errors/abort.ts';
+import { ensureError } from '@core/errors/coerce.ts';
 import { MODELS } from '@core/realtime/streammanager/resources/ids.ts';
 import { CHAT_SELECTORS, resolveMessageSenderLabel, type ConversationMessage, type ConversationProjectionAnalysis, type ModelStreamReadiness } from '@features/chat/public.ts';
 import { notifyModelSelectionChangedIfNeeded, syncAssistantHeaderCatalogStateForPage } from '@pages/chat/controllers/chatpage/construction/modeluisync/service.ts';
@@ -16,6 +18,7 @@ import { applyModelContextWindowConstraints } from '@pages/chat/controllers/page
 import { syncCameraInputActionSupport } from '@pages/chat/controllers/page/dom/cameraController.ts';
 import { updateVoiceAudioModelOptions } from '@pages/chat/controllers/page/dom/voice.ts';
 import type { ChatPageDomHost } from '@pages/chat/controllers/page/dom/contracts.ts';
+import type { PageFeedbackOwnerHost } from '@core/routing/pages/basepagecore/PageFeedback.ts';
 import type { PageStreamingOwnerHost } from '@core/routing/pages/basepagestreams/PageStreaming.ts';
 import type { ChatModelSessionContract, ComparisonPresentationState } from '@pages/chat/controllers/chatpage/models/contracts.ts';
 import type { ChatComparisonTurnNavigationController } from '@pages/chat/widgets/comparisonturn/ChatComparisonTurnNavigationController.ts';
@@ -34,6 +37,7 @@ interface ChatModelSessionDependencies {
         settings: ChatSettingsStateHost['settings'];
     };
     page: {
+        feedback: PageFeedbackOwnerHost['feedback'];
         pageDom: ChatPageDomHost['pageDom'];
         streaming: PageStreamingOwnerHost['streaming'];
         taskScope: ChatUiTaskScopeHost['taskScope'];
@@ -58,7 +62,7 @@ class ChatModelSessionManager implements ChatModelSessionContract {
 
     dispose(): void {
         this.#page.comparisonNavigation.dispose();
-        this.#modelControl?.closeMenu();
+        this.#modelControl?.dispose();
         this.#models = null;
         this.#modelControl = null;
     }
@@ -125,7 +129,15 @@ class ChatModelSessionManager implements ChatModelSessionContract {
         const controller = this.#modelControl;
         if (!controller) return;
         const action = hasDataActionElement(actionElement) ? actionElement.dataset.action : 'missing-action';
-        this.#page.page.taskScope.run(`chat:modelControl:${action}`, async () => controller.handleAction(actionElement));
+        this.#page.page.taskScope.run(`chat:modelControl:${action}`, async () => {
+            try {
+                await controller.handleAction(actionElement);
+            } catch (error) {
+                const failure = ensureError(error);
+                if (isAbortError(failure)) throw failure;
+                this.#page.page.feedback.handle(failure, 'Chat model selection failed', { notify: true });
+            }
+        });
     }
 
     handleControlSearchInput(input: HTMLInputElement): void {
@@ -173,4 +185,3 @@ class ChatModelSessionManager implements ChatModelSessionContract {
 
 export { ChatModelSessionManager };
 export type { ChatModelSessionContract, ChatModelSessionDependencies };
-export type { ChatModelSessionHost } from '@pages/chat/controllers/chatpage/models/contracts.ts';

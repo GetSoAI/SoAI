@@ -109,28 +109,17 @@
             0 0 18px color-mix(in srgb, var(--accent-green) 28%, transparent);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-zone-chip {
-        flex: 0 0 auto;
+    :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-zone-chip, .automation-zone-block) {
+        --surface-lighting-color: var(--automation-zone-accent);
+        --surface-lighting-tint-strength: 65%;
         appearance: none;
         font: inherit;
         color: inherit;
         text-align: start;
-
-        --automation-zone-chip-padding-y: var(--space-1);
-        --automation-zone-chip-padding-x: var(--space-15);
-        --automation-zone-chip-font-size: var(--font-size-body-xs);
-        position: relative;
         isolation: isolate;
         display: flex;
-        flex-direction: row;
-        align-items: center;
-        gap: var(--space-15);
-        padding: var(--automation-zone-chip-padding-y) var(--automation-zone-chip-padding-x);
         border-radius: var(--border-radius);
-        border: var(--border-width-1) solid color-mix(in srgb, var(--automation-zone-accent) 30%, var(--glass-border-strong));
-        background: color-mix(in srgb, var(--automation-zone-accent) 10%, var(--glass-underlay-surface));
-        font-size: var(--automation-zone-chip-font-size);
-        line-height: var(--line-height-badge);
+        background-image: var(--control-button-raised-surface);
         overflow: hidden;
         cursor: pointer;
         user-select: none;
@@ -138,6 +127,19 @@
             box-shadow var(--transition-fast),
             border-color var(--transition-fast),
             background-color var(--transition-fast);
+    }
+
+    :where([data-section='automation'], [data-page-scope='automation']) .automation-zone-chip {
+        flex: 0 0 auto;
+        position: relative;
+        flex-direction: row;
+        align-items: center;
+        gap: var(--space-15);
+        padding: var(--automation-zone-chip-padding-y) var(--automation-zone-chip-padding-x);
+        border: var(--border-width-1) solid color-mix(in srgb, var(--automation-zone-accent) 30%, var(--glass-border-strong));
+        background-color: color-mix(in srgb, var(--automation-zone-accent) 10%, var(--glass-underlay-surface));
+        font-size: var(--automation-zone-chip-font-size);
+        line-height: var(--line-height-badge);
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-zone-chip, .automation-zone-block) > * {
@@ -180,19 +182,32 @@
         opacity: 1;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-zone-chip, .automation-zone-block)[data-run-status='running']::after {
+    :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-zone-chip, .automation-zone-block, .automation-window-run-item, .automation-automation-row, .automation-automation-recurrence-label) {
+        --automation-running-overlay-strong: 14%;
+        --automation-running-overlay-soft: 8%;
+        --automation-running-overlay-layer: var(--z-base);
+    }
+
+    :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-zone-chip, .automation-zone-block, .automation-window-run-item)[data-run-status='running']::after,
+    :where([data-section='automation'], [data-page-scope='automation']) .automation-automation-row[data-run-active='true']::after,
+    :where([data-section='automation'], [data-page-scope='automation']) .automation-automation-recurrence-label.is-running::before {
         content: '';
         position: absolute;
         inset: 0;
         border-radius: inherit;
         pointer-events: none;
-        z-index: var(--z-base);
-        background-image: linear-gradient(135deg, color-mix(in srgb, var(--status-orange) 14%, transparent), color-mix(in srgb, var(--status-orange) 8%, transparent));
+        z-index: var(--automation-running-overlay-layer);
+        background-image: linear-gradient(135deg, color-mix(in srgb, var(--status-orange) var(--automation-running-overlay-strong), transparent), color-mix(in srgb, var(--status-orange) var(--automation-running-overlay-soft), transparent));
         opacity: 1;
         animation: soai-running-surface-pulse var(--duration-2000) var(--ease-in-out) infinite;
         box-shadow:
             inset 0 0 0 1px color-mix(in srgb, var(--status-orange) 55%, transparent),
             inset 0 0 0 2px color-mix(in srgb, var(--status-orange) 35%, transparent);
+    }
+
+    :where([data-section='automation'], [data-page-scope='automation']) .automation-window-run-item[data-run-status='running'] {
+        --automation-running-overlay-strong: 12%;
+        --automation-running-overlay-soft: 6%;
     }
 
     @container ui-viewport (width <= 480px) {
@@ -203,7 +218,7 @@
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-zone-chip:hover {
         border-color: color-mix(in srgb, color-mix(in srgb, var(--automation-zone-accent) 45%, var(--ui-button-border-hover)) var(--control-button-border-strength), transparent);
-        background: color-mix(in srgb, var(--automation-zone-accent) 12%, var(--button-surface-hover));
+        background-color: color-mix(in srgb, var(--automation-zone-accent) 12%, var(--button-surface-hover));
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-zone-chip:focus-visible {
@@ -213,47 +228,25 @@
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-zone-chip-title {
         white-space: nowrap;
-        overflow: hidden;
+        overflow: clip visible;
         text-overflow: ellipsis;
         min-width: 0;
         flex: 1 1 auto;
-    }
-
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-zone-chip.is-selected {
-        border-color: var(--ui-tone-green-border-selected);
-        background: var(--ui-tone-green-surface-selected);
-        box-shadow: var(--shadow-lift-soft);
-    }
-
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-zone-chip[data-run-status='running'] {
-        border-color: color-mix(in srgb, var(--status-orange) 32%, var(--glass-border-strong));
-        background: color-mix(in srgb, var(--status-orange) 8%, var(--glass-underlay-surface));
-    }
-
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-zone-chip[data-run-status='running'].is-selected {
-        border-color: color-mix(in srgb, var(--ui-tone-green-border-selected) 72%, var(--status-orange) 28%);
-    }
-
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-time-grid {
-        flex: 1 1 auto;
-        min-height: 0;
-        display: flex;
-        flex-direction: column;
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-time-grid-scroll-inner {
         display: grid;
         grid-template-columns: var(--automation-time-grid-gutter-width) 1fr;
         gap: 0;
-        min-height: calc(24 * var(--automation-hour-height));
         width: 100%;
         position: relative;
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-time-grid-gutter {
-        border-inline-end: var(--border-width-1) solid var(--glass-border-strong);
+        border-inline-end: var(--border-width-1) solid var(--automation-calendar-border);
         background: color-mix(in srgb, var(--glass-surface-light) 80%, transparent);
+        background-image: var(--surface-raised-background);
         position: relative;
-        padding-block: var(--space-3);
+        align-self: start;
     }
 }

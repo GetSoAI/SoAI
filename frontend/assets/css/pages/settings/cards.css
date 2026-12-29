@@ -31,24 +31,6 @@
         margin-bottom: 0;
     }
 
-    :where([data-section='settings'], [data-page-scope='settings']).external-account-modal .external-account-modal__group .settings-group > .setting-item {
-        justify-content: flex-start;
-        align-items: stretch;
-        text-align: start;
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']).external-account-modal .external-account-modal__group .setting-info {
-        width: 100%;
-        align-self: stretch;
-        align-items: flex-start;
-        text-align: start;
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']).external-account-modal .external-account-modal__group .setting-label,
-    :where([data-section='settings'], [data-page-scope='settings']).external-account-modal .external-account-modal__group .setting-help {
-        text-align: start;
-    }
-
     :where([data-section='settings'], [data-page-scope='settings']).external-account-modal .external-account-modal__editor-header {
         margin-bottom: 0;
     }
@@ -67,23 +49,12 @@
         max-width: 44rem;
     }
 
-    :where([data-section='settings'], [data-page-scope='settings']).external-account-modal .external-account-modal__summary,
-    :where([data-section='settings'], [data-page-scope='settings']).external-account-modal .external-account-modal__surface {
+    :where([data-section='settings'], [data-page-scope='settings']).external-account-modal .external-account-modal__summary {
         margin: 0;
         padding: var(--space-3);
         color: var(--text-secondary);
         font-size: var(--font-size-caption-plus);
         line-height: 1.4;
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']).external-account-modal .external-account-modal__surface[data-tone='success'] {
-        background: var(--glass-surface-success);
-        border-color: var(--glass-border-success);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']).external-account-modal .external-account-modal__surface[data-tone='warning'] {
-        background: var(--glass-surface-warning);
-        border-color: var(--glass-border-warning);
     }
 
     :where([data-section='settings'], [data-page-scope='settings']).external-account-modal .external-account-modal__launcher .external-account-modal__launcher-item.setting-item {
@@ -180,27 +151,5 @@
     :where([data-section='settings'], [data-page-scope='settings']).external-account-modal .external-account-modal__launcher-icon svg {
         width: 2.25rem;
         height: 2.25rem;
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']).external-account-modal :is(.external-account-modal__surface[data-tone='error'], .external-account-modal__surface--error) {
-        background: var(--glass-surface-error);
-        border-color: var(--glass-border-error);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']).external-account-modal .setting-item > .setting-control {
-        display: flex;
-        width: 100%;
-        align-self: stretch;
-        min-width: 0;
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']).external-account-modal .setting-item > .setting-control > :is(.setting-input, .setting-textarea) {
-        flex: 1 1 auto;
-        min-width: 0;
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']).external-account-modal .setting-item > .setting-control > .secret-input-container {
-        flex: 1 1 auto;
-        min-width: 0;
     }
 }

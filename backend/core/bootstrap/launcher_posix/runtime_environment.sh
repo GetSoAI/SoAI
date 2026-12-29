@@ -29,24 +29,46 @@ soai_managed_runtime__detect_platform_id() {
 }
 
 soai_managed_runtime__read_stay_offline() {
+    soai_managed_runtime__probe_configuration "$1" "${2:-$SCRIPT_DIR}" offline
+}
+
+soai_managed_runtime__probe_configuration() {
     local config_path="$1"
-    if [ -z "$config_path" ] || [ ! -f "$config_path" ]; then
-        printf "0"
+    local config_root="$2"
+    local setting="$3"
+    local default_value=0
+    local config_field="SYSTEM.RUNTIME.STAY_OFFLINE"
+    if [ "$setting" = disk ]; then
+        default_value=750
+        config_field="SYSTEM.HARDWARE.DISK_FREE_SPACE_TOLERANCE_MB"
+    fi
+    if [ ! -e "$config_path" ] && [ ! -L "$config_path" ] && [ -z "${SOAI_CONFIG_PATH:-}" ]; then
+        printf "%s" "$default_value"
         return
     fi
-    local offline_value
-    offline_value=$(
-        grep -E "^[[:space:]]*STAY_OFFLINE[[:space:]]*:" "$config_path" 2>/dev/null \
-            | head -1 \
-            | cut -d':' -f2- \
-            | tr -d "[:space:]\"'" \
-            | tr '[:upper:]' '[:lower:]' \
-            || true
-    )
-    case "$offline_value" in
-        true|1|yes|on) printf "1" ;;
-        *) printf "0" ;;
-    esac
+    local python_executable
+    for python_executable in "${SOAI_VENV_PATH:-}/bin/python" "${config_root}/soai_main_venv/bin/python" "${SOAI_INSTALL_CONTROL_PYTHON:-}" "$(command -v python3 || true)"; do
+        if [ -n "$python_executable" ] && [ -x "$python_executable" ]; then
+            if "$python_executable" -I -B -S -c '
+import os
+import sys
+sys.path.append(sys.argv[3])
+from core.bootstrap.offline_mode import read_yaml_boolean_key, read_yaml_integer_key
+from core.hardware.constants import DEFAULT_DISK_FREE_SPACE_TOLERANCE_MB
+config_path = os.path.expanduser(os.path.expandvars(sys.argv[1]))
+config_path = os.path.join(sys.argv[2], config_path)
+if sys.argv[4] == "disk":
+    margin = read_yaml_integer_key(config_path, key=sys.argv[5])
+    print(DEFAULT_DISK_FREE_SPACE_TOLERANCE_MB if margin is None else margin)
+else:
+    print(int(bool(read_yaml_boolean_key(config_path, key=sys.argv[5]))))
+' "$config_path" "$config_root" "${BASH_SOURCE[0]%/core/bootstrap/launcher_posix/runtime_environment.sh}" "$setting" "$config_field"; then
+                return 0
+            fi
+            break
+        fi
+    done
+    soai_managed_runtime__die "Cannot determine ${config_field}. Check config.yaml and the local Python interpreter before provisioning dependencies." || return 1
 }
 
 soai_managed_runtime__build_system_ca_bundle() {
@@ -242,6 +264,74 @@ soai_managed_runtime__verify_sha256() {
     [ "$actual_sha256" = "$expected_sha256" ]
 }
 
+soai_managed_runtime__require_disk_space() {
+    local config_root="${SCRIPT_DIR:-.}"
+    local tolerance_mib=""
+    tolerance_mib="$(soai_managed_runtime__probe_configuration "${SOAI_CONFIG_PATH:-${config_root}/data/config/config.yaml}" "$config_root" disk)" || return 1
+    local volume_records=""
+    local directory=""
+    local parent=""
+    local volume=""
+    local required_kib=""
+    while [ "$#" -gt 0 ]; do
+        directory="$1"
+        required_kib="$2"
+        shift 2
+        while [ ! -d "$directory" ]; do
+            parent="$(dirname "$directory")" || return 1
+            if [ "$parent" = "$directory" ]; then
+                soai_managed_runtime__die "Cannot locate the filesystem for managed runtime storage." || return 1
+            fi
+            directory="$parent"
+        done
+        volume="$(LC_ALL=C df -Pk "$directory")" || return 1
+        volume="$(awk 'NR == 2 && $4 ~ /^[0-9]+$/ { print $1, $4 }' <<< "$volume")" || return 1
+        if [ -z "$volume" ]; then
+            soai_managed_runtime__die "Cannot determine available space for managed runtime storage." || return 1
+        fi
+        volume_records="${volume_records}${volume} ${required_kib}"$'\n'
+    done
+    if ! awk -v margin_mib="$tolerance_mib" 'NF == 3 {
+        if (!($1 in free) || $2 < free[$1]) free[$1] = $2
+        required[$1] += $3
+    } END {
+        for (device in required) if (free[device] < required[device] + margin_mib * 1024) exit 1
+    }' <<< "$volume_records"; then
+        soai_managed_runtime__die "Not enough disk space for managed runtime provisioning. Free space on the runtime and package cache volumes and retry." || return 1
+    fi
+}
+
+soai_managed_runtime__require_conda_package_space() {
+    soai_managed_runtime__require_disk_space "$1" 1048576 "$2/pkgs" 2097152
+}
+
+soai_managed_runtime__run_conda_package_command() {
+    local env_dir="$1"
+    local mamba_root="$2"
+    shift 2
+    soai_managed_runtime__require_conda_package_space "$env_dir" "$mamba_root" || return 1
+    local package_cache="${mamba_root}/pkgs"
+    package_cache="${package_cache//\\/\\\\}"
+    package_cache="${package_cache//\"/\\\"}"
+    CONDA_PKGS_DIRS="\"${package_cache}\"" soai_install__run_noisy_command "$@" "sqlite=${SOAI_MANAGED_SQLITE_VERSION}"
+}
+
+soai_managed_runtime__run_bounded_micromamba_download() (
+    local maximum_bytes="$1"
+    shift
+    local limit_blocks=$((maximum_bytes / 1024))
+    if shopt -qo posix; then
+        limit_blocks=$((limit_blocks * 2))
+    fi
+    local current_limit=""
+    current_limit="$(ulimit -Sf)" || return 1
+    if [ "$current_limit" = unlimited ] || [ "$current_limit" -gt "$limit_blocks" ]; then
+        ulimit -Sf "$limit_blocks" || return 1
+    fi
+    ulimit -Sc 0 || return 1
+    "$@"
+)
+
 soai_managed_runtime__download_micromamba_archive() {
     local destination="$1"
     local state_dir="$2"
@@ -266,9 +356,9 @@ soai_managed_runtime__download_micromamba_archive() {
             rm -f "$destination" || return $?
             status=0
             if [ "${SOAI_INSTALL_UI_ENABLED:-0}" = 1 ]; then
-                soai_install_ui__capture "Micromamba archive download attempt ${attempt}/5" curl "${curl_arguments[@]}" "$SOAI_MICROMAMBA_ASSET_URL" -o "$destination" || status=$?
+                soai_install_ui__capture "Micromamba archive download attempt ${attempt}/5" soai_managed_runtime__run_bounded_micromamba_download "$maximum_bytes" curl "${curl_arguments[@]}" "$SOAI_MICROMAMBA_ASSET_URL" -o "$destination" || status=$?
             else
-                curl "${curl_arguments[@]}" "$SOAI_MICROMAMBA_ASSET_URL" -o "$destination" || status=$?
+                soai_managed_runtime__run_bounded_micromamba_download "$maximum_bytes" curl "${curl_arguments[@]}" "$SOAI_MICROMAMBA_ASSET_URL" -o "$destination" || status=$?
             fi
             if [ "$status" -eq 0 ]; then break; fi
             if [ "${SOAI_INSTALL_UI_ENABLED:-0}" = 1 ]; then
@@ -297,9 +387,9 @@ soai_managed_runtime__download_micromamba_archive() {
         fi
         local status=0
         if [ "${SOAI_INSTALL_UI_ENABLED:-0}" = 1 ]; then
-            soai_install_ui__capture "Micromamba archive download" wget "${wget_arguments[@]}" "$SOAI_MICROMAMBA_ASSET_URL" || status=$?
+            soai_install_ui__capture "Micromamba archive download" soai_managed_runtime__run_bounded_micromamba_download "$maximum_bytes" wget "${wget_arguments[@]}" "$SOAI_MICROMAMBA_ASSET_URL" || status=$?
         else
-            wget "${wget_arguments[@]}" "$SOAI_MICROMAMBA_ASSET_URL" || status=$?
+            soai_managed_runtime__run_bounded_micromamba_download "$maximum_bytes" wget "${wget_arguments[@]}" "$SOAI_MICROMAMBA_ASSET_URL" || status=$?
         fi
         if [ "$status" -ne 0 ]; then
             soai_managed_runtime__die "Failed to download the pinned micromamba archive via HTTPS." || return 1
@@ -440,6 +530,11 @@ soai_managed_runtime__ensure_micromamba() {
         soai_managed_runtime__die "STAY_OFFLINE=true and the packaged micromamba asset for ${platform_id} is absent." || return 1
     fi
     local managed_runtime_directory="${state_dir}/managed_runtime"
+    local provisioning_kib=65536
+    if [ -z "$packaged_archive" ]; then
+        provisioning_kib=$((provisioning_kib + 32768))
+    fi
+    soai_managed_runtime__require_disk_space "$managed_runtime_directory" "$provisioning_kib" || return 1
     mkdir -p "$managed_runtime_directory" || {
         soai_managed_runtime__die "Failed to create managed runtime directory: ${managed_runtime_directory}" || return 1
     }

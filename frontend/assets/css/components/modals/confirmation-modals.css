@@ -33,10 +33,11 @@
         gap: var(--space-3);
         flex: 1;
         min-height: 0;
+        overflow-wrap: anywhere;
     }
 
     .confirmation-icon {
-        --confirmation-icon-size: 86.4px;
+        --confirmation-icon-size: 86px;
         display: flex;
         justify-content: center;
         align-items: center;
@@ -44,11 +45,8 @@
         margin-bottom: var(--space-12);
     }
 
-    .confirmation-icon > :is(.ui-icon, svg, *) {
-        display: flex;
-        justify-content: center;
-        align-items: center;
-        transform: none;
+    .confirmation-icon > .ui-hero-icon {
+        display: block;
         width: var(--confirmation-icon-size);
         height: var(--confirmation-icon-size);
     }
@@ -77,8 +75,18 @@
     }
 
     .confirmation-message,
-    .confirmation-description--link {
+    .confirmation-description:is(.confirmation-description--link, .confirmation-description--path) {
         text-align: start;
+    }
+
+    .confirmation-body:where(:has(> .confirmation-icon:not(.u-hidden)):not(:has(> .confirmation-description:not(.u-hidden)))) > .confirmation-message {
+        text-align: center;
+    }
+
+    .confirmation-warning {
+        display: block;
+        margin-block-start: var(--space-3);
+        font-weight: var(--font-weight-bold);
     }
 
     .confirmation-modal.notice-modal :is(.confirmation-message, .confirmation-description) {
@@ -93,7 +101,7 @@
         min-height: 0;
     }
 
-    .confirmation-description--link.confirmation-description {
+    :is(.confirmation-description--link, .confirmation-description--path) {
         flex: 1;
         min-height: 0;
         overflow: visible;
@@ -115,6 +123,11 @@
         overflow-wrap: anywhere;
         word-break: break-word;
     }
+    .confirmation-description--path {
+        color: var(--text-primary);
+        overflow-wrap: anywhere;
+    }
+
     .confirmation-description > pre {
         min-width: 0;
         max-height: calc(45 * var(--ui-viewport-height-unit));
@@ -252,8 +265,18 @@
     }
 
     .confirmation-modal:has(.soaibench-publication-preview) .confirmation-icon {
-        --confirmation-icon-size: 64px;
         margin-top: var(--space-2);
         margin-bottom: var(--space-4);
+    }
+    .backend-license-modal .confirmation-body {
+        gap: 0;
+    }
+
+    .backend-license-modal .confirmation-message:empty {
+        display: none;
+    }
+
+    .confirmation-modal.backend-license-modal .modal-footer-section--left.modal-footer-section > .ui-button {
+        display: inline-flex;
     }
 }

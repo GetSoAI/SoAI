@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isNetworkError, isRequestTimeoutError } from '@core/apiError.ts';
+import { isAbortError } from '@core/errors/abort.ts';
+import type { FileExplorerControllerHost } from '@pages/fileexplorer/types.ts';
 import { isErrorHttpStatus } from '@core/errors/coerce.ts';
 import { DirectoryListingFailure } from '@core/fileexplorerbrowser/directoryListingFailure.ts';
 import { hasApiStatusNotification } from '@core/api/httpStatusNotifications.ts';
@@ -18,6 +20,7 @@ const resolveListingOperationalMessage = (error: Error): string | null => {
     if (isRequestTimeoutError(error) || isErrorHttpStatus(error, 408) || isErrorHttpStatus(error, 504)) return i18n.t('fileExplorer.errors.listingTimeout');
     if (isErrorHttpStatus(error, 429)) return i18n.t('fileExplorer.errors.listingBusy');
     if (isNetworkError(error) || isErrorHttpStatus(error, 502) || isErrorHttpStatus(error, 503)) return i18n.t('fileExplorer.errors.listingUnavailable');
+    if (isErrorHttpStatus(error, 422)) return i18n.t('fileExplorer.errors.pathInvalid');
     return null;
 };
 
@@ -50,6 +53,11 @@ const notifyFileExplorerBrowserError = (host: FileExplorerHttpErrorHost, error: 
     return true;
 };
 
+const reportFileExplorerOperationFailure = (host: Pick<FileExplorerControllerHost, 'showNotification' | 'handleError'>, error: Error, context: string): void => {
+    if (isAbortError(error) || notifyFileExplorerBrowserError(host, error)) return;
+    host.handleError(error, context, { notify: true });
+};
+
 const notifyFileExplorerListingFailure = (host: FileExplorerHttpErrorHost, error: Error): boolean => {
     if (resolveListingOperationalMessage(error) !== null) {
         host.showNotification(resolveFileExplorerBrowserErrorMessage(error), 'warning');
@@ -58,4 +66,4 @@ const notifyFileExplorerListingFailure = (host: FileExplorerHttpErrorHost, error
     return notifyFileExplorerBrowserError(host, error);
 };
 
-export { notifyFileExplorerBrowserError, notifyFileExplorerListingFailure, resolveFileExplorerBrowserErrorMessage };
+export { notifyFileExplorerListingFailure, reportFileExplorerOperationFailure, resolveFileExplorerBrowserErrorMessage };

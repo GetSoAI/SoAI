@@ -22,6 +22,7 @@ interface RequestOptions {
     signal?: AbortSignal | undefined;
     onUploadProgress?: (progress: UploadProgress) => void;
     refreshTimeoutOnUploadProgress?: boolean;
+    refreshTimeoutOnDownloadProgress?: boolean;
     authTransitionOwned?: boolean | undefined;
 }
 

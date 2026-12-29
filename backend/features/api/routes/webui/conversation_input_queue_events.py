@@ -31,7 +31,7 @@ async def publish_current_input_queue_changed(
     conv_id: str,
 ) -> None:
     try:
-        active = await api_dependencies.database_input_queue.list_active_inputs(
+        active_count = await api_dependencies.database_input_queue.count_active_inputs(
             conv_id=conv_id,
             user_id=user_id,
         )
@@ -39,7 +39,7 @@ async def publish_current_input_queue_changed(
             api_dependencies=api_dependencies,
             user_id=user_id,
             conv_id=conv_id,
-            active_count=len(active),
+            active_count=active_count,
         )
     except RECOVERABLE_EXCEPTIONS as exception:
         coerced = coerce_to_soai_error(

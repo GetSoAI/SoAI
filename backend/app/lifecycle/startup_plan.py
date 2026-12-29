@@ -3,12 +3,15 @@
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING
 
 from app.lifecycle.entries import LifecycleEntry
 from app.lifecycle.startup_entries import startup_entry, timed_startup_entry
 from core.errors.exceptions import ValidationError
 from core.hardware.gpu_control_types import GPUControlStartupResult, GPURecoveryAdmissionState
+from core.logging.trace import get_logger
+from plugins.clone.clone_committed_integrity import verify_committed_clone_transactions
 
 if TYPE_CHECKING:
     from app.startup_steps.dependencies import StartupStepDependencies
@@ -24,6 +27,8 @@ __all__ = (
     "build_core_actor_startup_entries",
 )
 
+LOGGER_NAME = "SoAI.app.lifecycle.startup_plan"
+
 
 def build_background_startup_entries(
     *,
@@ -33,6 +38,16 @@ def build_background_startup_entries(
     plugin_manager_instance: PluginManagerProtocol,
 ) -> tuple[LifecycleEntry, ...]:
     infrastructure_services = application_context.services.infrastructure
+
+    async def verify_committed_clones() -> None:
+        count = await verify_committed_clone_transactions(
+            application_context.services.databases.plugins
+        )
+        if count:
+            get_logger(LOGGER_NAME).debug(
+                "Reviewed %d committed plugin clone transactions before state bootstrap.", count
+            )
+
     entries: list[LifecycleEntry] = [
         timed_startup_entry(
             component_name="API Key Quota Reconciler",
@@ -44,7 +59,11 @@ def build_background_startup_entries(
             component_name="WebUI Attachment Sweeper",
             metric_key="startup.background.webui_attachment_sweeper_start_ms",
             deps=deps,
-            action=infrastructure_services.webui_attachment_sweeper.start,
+            action=partial(
+                infrastructure_services.webui_attachment_sweeper.start,
+                private_storage=application_context.services.storage.private_storage,
+                cancel_attachment_parse=application_context.api_runtime_singletons.attachment_parse_tasks.cancel_and_wait,
+            ),
         ),
         timed_startup_entry(
             component_name="Conversation PDF Export Sweeper",
@@ -98,6 +117,13 @@ def build_background_startup_entries(
                 action=infrastructure_services.plugin_circuit_breaker_notifications.start,
             ),
             timed_startup_entry(
+                component_name="Runtime Incident Notifications",
+                metric_key="startup.background.runtime_incident_notifications_start_ms",
+                deps=deps,
+                action=infrastructure_services.runtime_incident_notifications.start,
+                critical=False,
+            ),
+            timed_startup_entry(
                 component_name="Communications Sync Actor",
                 metric_key="startup.background.communications_sync_start_ms",
                 deps=deps,
@@ -107,6 +133,12 @@ def build_background_startup_entries(
     )
     entries.extend(
         (
+            timed_startup_entry(
+                component_name="Committed Plugin Clone Integrity",
+                metric_key="startup.background.committed_clone_integrity_ms",
+                deps=deps,
+                action=verify_committed_clones,
+            ),
             timed_startup_entry(
                 component_name="State Aggregator",
                 metric_key="startup.background.state_aggregator_start_ms",
@@ -141,6 +173,15 @@ def build_background_startup_entries(
             metric_key="startup.background.backend_update_reconciliation_start_ms",
             deps=deps,
             action=application_context.services.plugins.backend_update_reconciliation.start,
+            critical=False,
+        )
+    )
+    entries.append(
+        timed_startup_entry(
+            component_name="Maintenance Notifications",
+            metric_key="startup.background.maintenance_notifications_start_ms",
+            deps=deps,
+            action=application_context.services.plugins.maintenance_notifications.start,
             critical=False,
         )
     )
@@ -199,6 +240,7 @@ def build_core_actor_startup_entries(
                 startup_entry(
                     component_name="Hardware GPU Tuning",
                     action=_start_gpu_tuning,
+                    critical=False,
                 ),
             ),
         )

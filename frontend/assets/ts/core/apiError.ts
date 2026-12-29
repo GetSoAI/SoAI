@@ -56,7 +56,7 @@ class APIError extends Error {
     }
 }
 
-const isApiErrorFieldRecord = <T>(value: T): value is T & APIErrorMetadataRecord => {
+const isApiErrorMetadataRecord = <T>(value: T): value is T & APIErrorMetadataRecord => {
     if (value === null || value === undefined) {
         return false;
     }
@@ -64,7 +64,7 @@ const isApiErrorFieldRecord = <T>(value: T): value is T & APIErrorMetadataRecord
 };
 
 const readApiErrorField = <T>(value: T, key: string): APIErrorMetadataValue => {
-    if (!isApiErrorFieldRecord(value)) {
+    if (!isApiErrorMetadataRecord(value)) {
         return undefined;
     }
     return value[key];
@@ -73,15 +73,15 @@ const readApiErrorField = <T>(value: T, key: string): APIErrorMetadataValue => {
 const isNetworkError = <T>(error: T): boolean => {
     if (error === null || error === undefined) return false;
     if (error instanceof APIError && error.status === 0) return true;
-    if (!isApiErrorFieldRecord(error)) return false;
+    if (!isApiErrorMetadataRecord(error)) return false;
 
-    const codeValue = readApiErrorField(error, 'code');
-    const causeValue = readApiErrorField(error, 'cause');
-    const causeCodeValue = isApiErrorFieldRecord(causeValue) ? readApiErrorField(causeValue, 'code') : null;
+    const codeValue = error['code'];
+    const causeValue = error['cause'];
+    const causeCodeValue = readApiErrorField(causeValue, 'code');
     const codeCandidate = typeof codeValue === 'string' ? codeValue : typeof causeCodeValue === 'string' ? causeCodeValue : '';
     if (codeCandidate && codeCandidate.toLowerCase().includes('network')) return true;
 
-    const messageValue = readApiErrorField(error, 'message');
+    const messageValue = error['message'];
     const message = typeof messageValue === 'string' ? messageValue : '';
     return message.includes('NetworkError') || message.includes('Failed to fetch');
 };
@@ -95,6 +95,6 @@ const isRequestTimeoutError = <T>(error: T): boolean => {
 
 const isNonRetryableApiRequestError = <T>(error: T): boolean => error instanceof APIError && (error.status === 400 || error.status === 422);
 
-export { APIError, isNetworkError, isNonRetryableApiRequestError, isRequestTimeoutError, readApiErrorField };
+export { APIError, isApiErrorMetadataRecord, isNetworkError, isNonRetryableApiRequestError, isRequestTimeoutError, readApiErrorField };
 
 export type { APIErrorMetadata, APIErrorMetadataRecord, APIErrorMetadataValue };

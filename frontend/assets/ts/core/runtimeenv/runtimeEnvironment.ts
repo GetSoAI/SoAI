@@ -1,9 +1,9 @@
 /* SoAI - Frontend runtime environment ownership [frontend/assets/ts/core/runtimeenv/runtimeEnvironment.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { type OpenDetachedOptions, type OpenDetachedResult, type OpenWindowInfo, type RuntimeEnvInterface, type WindowMetadata } from '@core/runtimeenv/contracts.ts';
-import { Kernel, getKernel } from '@core/runtimeenv/kernel.ts';
-import { WindowService, getWindowService } from '@core/runtimeenv/service.ts';
+import { type OpenDetachedOptions, type OpenDetachedResult, type RuntimeEnvInterface } from '@core/runtimeenv/contracts.ts';
+import { getKernel } from '@core/runtimeenv/kernel.ts';
+import { getWindowService } from '@core/runtimeenv/service.ts';
 
 const runtimeEnv: RuntimeEnvInterface = Object.freeze({
     get kernel() {
@@ -26,5 +26,4 @@ const closeDetachedRuntimeWindowsByPage = (pageId: string): void => {
     }
 };
 
-export { Kernel, WindowService, closeDetachedRuntimeWindowsByPage, getKernel, getWindowService, openDetachedRuntimeWindow, runtimeEnv };
-export type { OpenDetachedOptions, OpenDetachedResult, OpenWindowInfo, RuntimeEnvInterface, WindowMetadata };
+export { closeDetachedRuntimeWindowsByPage, getKernel, getWindowService, openDetachedRuntimeWindow, runtimeEnv };

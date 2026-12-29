@@ -8,12 +8,13 @@ from core.state.access_policy_overrides import (
     load_access_policy_overrides,
     merge_access_policy,
 )
+from core.users.user_id import is_strict_user_id
 from mcp.tools.argument_runtime import require_authenticated_user_id
 from mcp.tools.error import MCPToolError
 from mcp.tools.internal_protocols import MCPUtilityToolsProtocol
 from mcp.tools.user_permission_records import resolve_tool_user_is_admin
 
-__all__ = ("require_tool_action", "tool_user_has_action")
+__all__ = ("require_tool_action", "tool_user_has_action", "user_has_tool_action")
 
 
 async def _resolve_current_user_actions(
@@ -21,7 +22,7 @@ async def _resolve_current_user_actions(
     *,
     user_id: int,
 ) -> frozenset[AccessAction]:
-    if user_id <= 0:
+    if not is_strict_user_id(user_id):
         return frozenset()
     is_admin = await resolve_tool_user_is_admin(utility_tools, user_id=user_id)
     access_state = AccessState.ADMIN if is_admin else AccessState.STANDARD
@@ -36,9 +37,23 @@ async def _resolve_allowed_actions(
     user_id: int,
 ) -> frozenset[AccessAction]:
     request_context = utility_tools.active_request_context.get(None)
-    if request_context is not None and request_context.access_actions:
+    if request_context is not None and request_context.access_actions_resolved:
         return request_context.access_actions
     return await _resolve_current_user_actions(utility_tools, user_id=user_id)
+
+
+async def user_has_tool_action(
+    utility_tools: MCPUtilityToolsProtocol,
+    *,
+    user_id: int,
+    action: AccessAction,
+    credential_actions: frozenset[AccessAction] | None,
+) -> bool:
+    required_actions = frozenset({AccessAction.MCP_USE, action})
+    if credential_actions is not None and not required_actions <= credential_actions:
+        return False
+    allowed_actions = await _resolve_current_user_actions(utility_tools, user_id=user_id)
+    return required_actions <= allowed_actions
 
 
 async def tool_user_has_action(

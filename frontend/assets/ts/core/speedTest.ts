@@ -67,10 +67,6 @@ const buildDisplay = (data: SpeedTestData | null | undefined): DisplayResult | n
 };
 
 interface SpeedTestApi {
-    hasMeasurement: (data: SpeedTestData | null | undefined) => boolean;
-    getEstimateMs: (data: SpeedTestData | null | undefined) => number | null;
-    formatEstimate: (data: SpeedTestData | null | undefined) => string;
-    formatThroughput: (data: SpeedTestData | null | undefined) => string;
     getMode: (data: SpeedTestData | null | undefined) => string;
     getLoadFactor: (data: SpeedTestData | null | undefined) => number | null;
     formatSample: (data: SpeedTestData | null | undefined) => string;

@@ -114,7 +114,6 @@ const requireServerTimeClock = (): ServerTimeClock => {
 const observeServerTime = (serverTimeMs: number): void => requireServerTimeClock().observe(serverTimeMs);
 const reanchorServerTime = (serverTimeMs: number): void => requireServerTimeClock().reanchor(serverTimeMs);
 const resolveServerTimeMs = (): number => requireServerTimeClock().now();
-const resolveServerTimeUncertaintyMs = (): number | null => requireServerTimeClock().uncertaintyMs();
 
 const observeServerTimeResponse = (response: Response, timing: ServerTimeResponseTiming): void => {
     const headerValue = response.headers.get(SOAI_SERVER_TIME_HEADER_NAME);
@@ -125,5 +124,5 @@ const observeServerTimeResponse = (response: Response, timing: ServerTimeRespons
     requireServerTimeClock().observeResponse(serverTimeMs, timing);
 };
 
-export { initializeServerTimeClock, observeServerTime, observeServerTimeResponse, reanchorServerTime, resolveServerTimeMs, resolveServerTimeUncertaintyMs, ServerTimeClock, SOAI_SERVER_TIME_HEADER_NAME };
+export { initializeServerTimeClock, observeServerTime, observeServerTimeResponse, reanchorServerTime, resolveServerTimeMs, ServerTimeClock, SOAI_SERVER_TIME_HEADER_NAME };
 export type { MonotonicClock, ServerTimeResponseTiming };

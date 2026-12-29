@@ -75,6 +75,9 @@ class MCPServer(MCPServerOperations):
             raise StateError("MCPServer runtime bundle is not attached.")
         return tools
 
+    async def find_installed_ripgrep(self) -> str | None:
+        return await self.utility_tools.ripgrep_binary.find_installed(wait_for_slot=False)
+
     def _require_runtime_attachment[T](self, value: T | None) -> T:
         if value is None:
             raise StateError("MCPServer runtime bundle is not attached.")

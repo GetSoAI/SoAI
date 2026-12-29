@@ -14,10 +14,6 @@
         color: var(--text-tertiary);
     }
 
-    .u-text-muted {
-        color: var(--text-muted);
-    }
-
     .u-text-disabled {
         color: var(--text-disabled);
     }
@@ -152,7 +148,8 @@
         color: var(--text-secondary);
     }
 
-    [data-soai-modal-root='true'] :where(.form-group > :is(label, .form-label), .form-col-main > label, .form-col-secondary > label, .config-field-item > label, .concurrent-plugins-form-group > label, .download-model-selected-model-label, .storage-modal-form-label, .storage-modal-preview-label, .storage-modal-info-label, .model-edit-label, .model-rename-source-label, :where(.model-test-status-block, .model-test-request-details, .model-test-timing-row) .stat-label, .backend-version-info label, .setting-change-surface > .setting-info > .setting-label, .subgroup-title, .os-network-dryrun-label, .chat-config-field-header > :is(label, .form-label), .chat-configuration-section-header .chat-configuration-section-title, .mcp-tools-scope .mcp-default-tools-title, .metrics-advanced-section-title, .metrics-advanced-label, .plugin-info-section-title, .plugin-info-label, .message-info-section-title, .message-info-label, .prompt-enhancer-meta-label, .openai-capabilities-category-title) {
+    .ui-form-field-label,
+    [data-soai-modal-root='true'] :where(.form-group > :is(label, .form-label), .form-col-main > label, .form-col-secondary > label, .config-field-item > label, .concurrent-plugins-form-group > label, .download-model-selected-model-label, .storage-modal-form-label, .storage-modal-preview-label, .storage-modal-info-label, :where(.model-test-status-block, .model-test-request-details, .model-test-timing-row) .stat-label, .backend-version-info label, .setting-change-surface > .setting-info > .setting-label, .subgroup-title, .os-network-dryrun-label, .configuration-field-header > :is(label, .form-label), .configuration-section-header .chat-configuration-section-title, .mcp-tools-scope .mcp-default-tools-title, .metrics-advanced-section-title, .metrics-advanced-label, .plugin-info-section-title, .plugin-info-label, .message-info-section-title, .message-info-label, .prompt-enhancer-meta-label, .openai-capabilities-category-title) {
         display: block;
         color: var(--modal-field-label-color);
         font-size: var(--font-size-sm);
@@ -160,11 +157,6 @@
         letter-spacing: var(--tracking-05px);
         margin-bottom: var(--space-2);
         text-transform: var(--text-case-label);
-    }
-
-    [data-soai-modal-root='true'] .api-key-quota-modal :where(.setting-change-surface > .setting-info > .setting-label) {
-        letter-spacing: 0;
-        text-transform: none;
     }
 
     .u-text-caption {

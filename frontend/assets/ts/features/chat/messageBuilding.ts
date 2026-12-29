@@ -4,29 +4,8 @@
 import { i18n } from '@core/i18n/index.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { stripSoaiPathTokensForDisplay } from '@core/soailinks/codec.ts';
-import type { JsonValue } from '@core/types/jsonValues.ts';
 import { isArray, isInstanceOf, isObject, isString } from '@core/typeGuards.ts';
 import type { ChatContentSegment, ConversationMessage } from '@features/chat/ChatTypes.ts';
-
-export const isRagDocumentAttachment = (attachment: JsonValue | null | undefined): boolean => {
-    if (!isObject(attachment)) {
-        return false;
-    }
-    if (attachment['is_image'] === true) {
-        return false;
-    }
-    return isString(attachment['rag_document_id']);
-};
-
-export const isReadyRagDocumentAttachment = (attachment: JsonValue | null | undefined): boolean => {
-    if (!isRagDocumentAttachment(attachment)) {
-        return false;
-    }
-    if (!isObject(attachment)) {
-        return false;
-    }
-    return attachment['parse_status'] === 'ready';
-};
 
 export const buildUserMessageContent = (messageText: string, attachmentContent: readonly ChatContentSegment[]): ChatContentSegment[] => {
     const content: ChatContentSegment[] = [];

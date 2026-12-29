@@ -18,6 +18,7 @@ __all__ = (
     "MCPConnectionRequestState",
     "cancel_all_pending_requests",
     "create_pending_request",
+    "fail_all_pending_requests",
     "pop_pending_request",
 )
 
@@ -57,12 +58,22 @@ async def cancel_pending_request(state: MCPConnectionRequestState, message_id: i
 
 
 async def cancel_all_pending_requests(state: MCPConnectionRequestState) -> None:
+    for future in await _take_unresolved_requests(state):
+        future.cancel()
+
+
+async def fail_all_pending_requests(state: MCPConnectionRequestState, error: Exception) -> None:
+    for future in await _take_unresolved_requests(state):
+        future.set_exception(error)
+
+
+async def _take_unresolved_requests(
+    state: MCPConnectionRequestState,
+) -> list[asyncio.Future[JSONValue]]:
     async with state.lock:
-        pending = list(state.pending_requests.values())
+        pending = [future for future in state.pending_requests.values() if not future.done()]
         state.pending_requests.clear()
-    for future in pending:
-        if not future.done():
-            future.cancel()
+        return pending
 
 
 @dataclass(frozen=True, slots=True)

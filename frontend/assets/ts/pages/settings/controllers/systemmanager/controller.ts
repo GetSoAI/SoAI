@@ -2,25 +2,12 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { ConfirmationOptions } from '@core/ui/modals/dialogs/types.ts';
-import type { SettingsPreferenceResetType, FactoryResetExecutionContext, ManagedTimerState, ResetActionExecutionContext } from '@pages/settings/controllers/systemmanager/contracts.ts';
+import { BrowserPreferenceResetFailure, type SettingsPreferenceResetType, type ResetActionExecutionContext } from '@pages/settings/controllers/systemmanager/contracts.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { executeConfirmedButtonAction } from '@pages/settings/controllers/page/confirmedactionexecution/service.ts';
 import { executeConfirmedReset, showResetOperationFailure } from '@pages/settings/controllers/systemmanager/confirmedresetexecution/service.ts';
-import { FACTORY_RESET_RELOAD_DELAY_MS } from '@pages/settings/controllers/systemmanager/constants.ts';
-
 import { refreshWallpaperFromState } from '@pages/settings/controllers/systemmanager/wallpaperStateRefreshController.ts';
-
-const runWithOneShotTimer = (host: ResetActionExecutionContext['host'], state: ManagedTimerState, delayMs: number, onTimeout: () => void): void => {
-    if (state.value !== null) {
-        host.view.pageResources.clearTimer(state.value);
-    }
-
-    state.value = host.view.pageResources.setTimer(() => {
-        state.value = null;
-        onTimeout();
-    }, delayMs);
-};
 
 interface PreferenceResetExecution extends ResetActionExecutionContext {
     type: SettingsPreferenceResetType;
@@ -43,11 +30,16 @@ const executePreferenceReset = async (options: PreferenceResetExecution): Promis
             async () => {
                 const refresh = host.workflow.preparePreferencesResetRefresh(options.type);
                 await options.action();
-                await refresh();
+                try {
+                    await refresh();
+                } catch (error) {
+                    if (error instanceof BrowserPreferenceResetFailure) refreshWallpaperFromState(host);
+                    throw error;
+                }
                 refreshWallpaperFromState(host);
             },
             options.successMessage,
-            options.failureMessage
+            (error) => (error instanceof BrowserPreferenceResetFailure ? i18n.t('settings.notifications.partialSave', { reason: error.failedFields.map((field) => (field === 'desktopNotificationsEnabled' ? i18n.t('settings.preferences.behavior.desktop') : i18n.t('settings.preferences.behavior.awake'))).join(', ') }) : options.failureMessage())
         );
     } finally {
         release();
@@ -63,6 +55,7 @@ const executeResetPreferences = async ({ host, button }: ResetActionExecutionCon
         confirmation: {
             title: i18n.t('settings.system.preferencesReset.confirmTitle'),
             message: i18n.t('settings.system.preferencesReset.confirmMessage'),
+            irreversible: true,
             confirmText: i18n.t('settings.system.resetButtonLabel'),
             cancelText: i18n.t('common.cancel'),
             variant: 'danger'
@@ -83,6 +76,7 @@ const executeResetAclPolicy = async ({ host, button }: ResetActionExecutionConte
         {
             title: i18n.t('settings.system.aclPolicyReset.confirmTitle'),
             message: i18n.t('settings.system.aclPolicyReset.confirmMessage'),
+            irreversible: true,
             confirmText: i18n.t('settings.system.resetButtonLabel'),
             cancelText: i18n.t('common.cancel'),
             variant: 'danger'
@@ -105,6 +99,7 @@ const executeResetAppearance = async ({ host, button }: ResetActionExecutionCont
         confirmation: {
             title: i18n.t('settings.system.appearanceReset.confirmTitle'),
             message: i18n.t('settings.system.appearanceReset.confirmMessage'),
+            irreversible: true,
             confirmText: i18n.t('settings.system.resetButtonLabel'),
             cancelText: i18n.t('common.cancel'),
             variant: 'danger'
@@ -122,9 +117,10 @@ const executeResetMetrics = async ({ host, button }: ResetActionExecutionContext
         {
             title: i18n.t('settings.system.metricsReset.confirmTitle'),
             message: i18n.t('settings.system.metricsReset.confirmMessage'),
+            irreversible: true,
             confirmText: i18n.t('settings.system.resetButtonLabel'),
             cancelText: i18n.t('common.cancel'),
-            variant: 'danger'
+            variant: 'delete'
         },
         async () => {
             await host.api.resetMetrics();
@@ -141,9 +137,10 @@ const executeResetHardwareHistory = async ({ host, button }: ResetActionExecutio
         {
             title: i18n.t('settings.system.hardwareHistoryReset.confirmTitle'),
             message: i18n.t('settings.system.hardwareHistoryReset.confirmMessage'),
+            irreversible: true,
             confirmText: i18n.t('settings.system.resetButtonLabel'),
             cancelText: i18n.t('common.cancel'),
-            variant: 'danger'
+            variant: 'delete'
         },
         async () => {
             await host.api.resetHardwareHistory();
@@ -160,9 +157,10 @@ const executeClearPromptHistory = async ({ host, button }: ResetActionExecutionC
         {
             title: i18n.t('settings.system.promptHistoryClear.confirmTitle'),
             message: i18n.t('settings.system.promptHistoryClear.confirmMessage'),
+            irreversible: true,
             confirmText: i18n.t('settings.system.promptHistoryClear.button'),
             cancelText: i18n.t('common.cancel'),
-            variant: 'danger'
+            variant: 'delete'
         },
         async () => {
             await host.api.clearPromptHistory();
@@ -179,9 +177,10 @@ const executeResetToolApprovalPermissions = async ({ host, button }: ResetAction
         {
             title: i18n.t('settings.system.toolApprovalPermissionsReset.confirmTitle'),
             message: i18n.t('settings.system.toolApprovalPermissionsReset.confirmMessage'),
+            irreversible: true,
             confirmText: i18n.t('settings.system.resetButtonLabel'),
             cancelText: i18n.t('common.cancel'),
-            variant: 'danger'
+            variant: 'delete'
         },
         async () => {
             await host.api.resetToolApprovalPermissions();
@@ -201,9 +200,10 @@ const executeResetPasswordManager = async ({ host, button }: ResetActionExecutio
         confirmOptions: {
             title: i18n.t('settings.system.passwordManagerReset.confirmTitle'),
             message: i18n.t('settings.system.passwordManagerReset.confirmMessage'),
+            irreversible: true,
             confirmText: i18n.t('settings.system.resetButtonLabel'),
             cancelText: i18n.t('common.cancel'),
-            variant: 'danger'
+            variant: 'delete'
         },
         action: async (): Promise<null> => {
             const response = await host.api.resetPasswordVault();
@@ -253,17 +253,18 @@ const executeConfigurationReset = async ({ host, button }: ResetActionExecutionC
     });
 };
 
-const executeFactoryReset = async ({ host, button, timerState }: FactoryResetExecutionContext): Promise<void> => {
+const executeFactoryReset = async ({ host, button }: ResetActionExecutionContext): Promise<void> => {
     await host.execution.confirmAndExecute(
         'settings:showFactoryResetConfirmation',
         {
             title: i18n.t('settings.system.factoryReset.confirmModal1.title'),
             message: i18n.t('settings.system.factoryReset.confirmModal1.message'),
+            irreversible: true,
             description: i18n.t('settings.system.factoryReset.confirmModal1.description'),
             descriptionAllowHTML: true,
             confirmText: i18n.t('settings.system.resetButtonLabel'),
             cancelText: i18n.t('common.cancel'),
-            variant: 'danger'
+            variant: 'delete'
         },
         async (): Promise<null> => {
             await executeConfirmedButtonAction({
@@ -273,11 +274,12 @@ const executeFactoryReset = async ({ host, button, timerState }: FactoryResetExe
                 confirmOptions: {
                     title: i18n.t('settings.system.factoryReset.confirmModal2.title'),
                     message: i18n.t('settings.system.factoryReset.confirmModal2.message'),
+                    irreversible: true,
                     description: i18n.t('settings.system.factoryReset.confirmModal2.description'),
                     descriptionAllowHTML: true,
                     confirmText: i18n.t('settings.system.resetButtonLabel'),
                     cancelText: i18n.t('common.cancel'),
-                    variant: 'danger'
+                    variant: 'delete'
                 },
                 action: async (): Promise<null> => {
                     await host.api.factoryReset();
@@ -285,9 +287,10 @@ const executeFactoryReset = async ({ host, button, timerState }: FactoryResetExe
                 },
                 successMessage: i18n.t('settings.notifications.factoryResetSuccess'),
                 afterSuccess: () => {
-                    runWithOneShotTimer(host, timerState, FACTORY_RESET_RELOAD_DELAY_MS, () => {
-                        host.workflow.navigate('login', { force: true, replace: true });
-                    });
+                    host.workflow.showRestartOverlay('restart-application');
+                },
+                onActionError: (runtimeError): void => {
+                    showResetOperationFailure(host, runtimeError, null);
                 },
                 keepDisabled: true
             });

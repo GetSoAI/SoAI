@@ -12,7 +12,6 @@ from core.conversations.interaction_checkpoint import ConversationInputSuspended
 from core.errors.exceptions import ApiError
 from core.errors.public_projection import apply_public_error_payload
 from core.openai.request_fields import resolve_optional_model_name
-from core.runtime.cancellation_ids import build_agent_iteration_cancellation_id
 from core.runtime.request_context import RequestContext
 from core.runtime.request_sources import RequestSource
 from features.agent.runtime.claimed_prepared_stream_execution import (
@@ -37,17 +36,19 @@ from features.assistant_timeline.assistant_timeline_session import (
 from features.assistant_timeline.assistant_timeline_terminal import (
     finalize_agentic_stream_timeline,
 )
+from features.assistant_timeline.token_delivery import record_token_delivery
 
 if TYPE_CHECKING:
     from core.orchestrator.types import MCPToolContext
+    from core.preview_contract.preview_contract import (
+        PreviewContractOutputValidationResult,
+    )
     from core.types.json import JSONDict
     from features.agent.runtime.context_compaction.activity_result import (
         PreparedAutoCompactionSnapshot,
     )
+    from features.agent.runtime.turn_engine import TurnPrimitives
     from features.api.runtime.container.types import ApiDependencies
-    from features.api.runtime.preview_contract_output_validation import (
-        PreviewContractOutputValidationResult,
-    )
 
 __all__ = ("execute_conversation_agent_stream",)
 
@@ -87,20 +88,17 @@ async def execute_conversation_agent_stream(
             log_message="Failed to resolve conversation agent turn state during finalization.",
         )
 
-    cancellation_id = build_agent_iteration_cancellation_id(
-        turn_cancellation_id=runtime.task_cancellation_id,
-        iteration_index=0,
-        mode=agent_settings.mode,
-    )
     suspended = False
     stream_state = StreamGeneratorState()
     try:
         requested_model = resolve_optional_model_name(request_json)
 
-        async def on_claimed() -> None:
-            runtime.agent_turn_id = turn_context.agent_turn_id
-            runtime.agent_turn_execution_token = turn_context.agent_turn_execution_token
-            runtime.agent_turn_cancellation_id = runtime.task_cancellation_id
+        def on_claimed(primitives: TurnPrimitives) -> None:
+            runtime.bind_agent_turn(
+                turn_id=primitives.turn_id,
+                execution_token=turn_context.agent_turn_execution_token,
+                cancellation_id=primitives.turn_cancellation_id,
+            )
 
         async def on_bytes(chunk: bytes) -> None:
             await session.consume_chunk(chunk)
@@ -112,6 +110,9 @@ async def execute_conversation_agent_stream(
                 runtime.clear_quota_reservation()
             if on_inference_admitted is not None:
                 await on_inference_admitted()
+
+        def on_completion_progress(token_delta: int, observed_at_ms: int) -> None:
+            record_token_delivery(runtime, api_dependencies.event_bus, token_delta, observed_at_ms)
 
         await execute_claimed_prepared_stream(
             api_dependencies,
@@ -125,7 +126,6 @@ async def execute_conversation_agent_stream(
             initial_boundary_source_messages=request_messages,
             base_request_payload=request_json,
             owner_id=runtime.conv_id,
-            cancellation_id=cancellation_id,
             metadata=metadata,
             request_source=request_source,
             on_bytes=on_bytes,
@@ -145,24 +145,23 @@ async def execute_conversation_agent_stream(
                 stream_transcript=session.stream_transcript,
                 model_parameter_service=api_dependencies.model_parameter_service,
                 plugin_manager=api_dependencies.plugin_manager,
-                state_aggregator=api_dependencies.state_aggregator,
                 orchestrator_lifecycle=api_dependencies.orchestrator_lifecycle,
                 chat_template_role_policy_resolver=api_dependencies.chat_template_role_policy_resolver,
                 request_context=turn_context,
             ),
             on_compacted_prompt_occupancy=None,
             include_usage=True,
+            on_completion_progress=on_completion_progress,
             include_usage_in_result=False,
             summarize_messages=None,
             prepared_auto_compaction=prepared_auto_compaction,
-            turn_id=turn_context.agent_turn_id,
-            initial_active_inference_cancellation_id=cancellation_id,
             on_claimed=on_claimed,
             operation="chat.conversation_agent_stream.turn_cleanup",
             cancelled_log_message="Failed to finalize conversation agent turn after cancellation.",
             validate_visible_assistant_output=validate_visible_assistant_output,
             initial_output_publication_mode=initial_output_publication_mode,
             public_error_state=stream_state,
+            on_malformed_stream=session.fail_inference_activity,
         )
     except ConversationInputSuspended:
         suspended = True

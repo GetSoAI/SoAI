@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 from core.events.types_base import Event
+from core.openai.stream_transcript.retention_budget import OpenAIStreamRetentionLimits
 from core.orchestrator.routing_config import RoutingConfig
 from core.orchestrator.runtime_config import OrchestratorRuntimeConfig
 from core.orchestrator.stop_outcome import PluginStopOutcome
@@ -18,11 +19,13 @@ from core.state.protocols import (
 )
 from core.state.state_names import PluginRuntimeStateName
 from core.tasks.type_catalog import TaskTypeId
+from core.translation.admission import TranslationOperationRequest, TranslationReceipt
 
 if TYPE_CHECKING:
     from typing import Literal
 
     from core.events.types_models_requests import InferenceRequestReceived
+    from core.events.types_plugins import RequestPluginStopAndWaitCommand
     from core.events.types_system import ConfigReloadedEvent
     from core.state.health_status import PluginHealthStatus
     from core.state.plugin_state_generation import PluginStateGeneration
@@ -39,6 +42,7 @@ __all__ = (
     "OrchestratorControlProtocol",
     "OrchestratorLifecycleProtocol",
     "OrchestratorLifecyclePublisherProtocol",
+    "OrchestratorPluginStopCommandsProtocol",
     "OrchestratorRecoveryProtocol",
     "OrchestratorRoutingProtocol",
     "OrchestratorShutdownProtocol",
@@ -66,6 +70,7 @@ class InferenceAdmissionRequest:
     reply_queue: asyncio.Queue[Event] | None = None
     attach_reply_queue: bool = True
     reply_queue_maxsize: int = 1000
+    stream_retention_limits: OpenAIStreamRetentionLimits | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +93,12 @@ class OrchestratorControlProtocol(Protocol):
         request: InferenceAdmissionRequest,
     ) -> InferenceAdmissionReceipt: ...
 
+    async def translation_context(self) -> JSONDict: ...
+
+    async def accept_translation(
+        self, operation: TranslationOperationRequest
+    ) -> TranslationReceipt: ...
+
     async def shutdown(self) -> None: ...
 
 
@@ -102,6 +113,7 @@ class PluginStateProtocol(Protocol):
     active_tasks: set[str]
     avg_processing_time_ema: float
     model_load_time: float | None
+    served_since_model_load: bool
     finalize_pending: bool
 
 
@@ -152,7 +164,9 @@ class OrchestratorCircuitBreakersProtocol(Protocol):
 
     async def flush_dirty_breakers(self) -> None: ...
 
-    async def get_all_circuit_breaker_snapshots(self) -> dict[str, JSONDict]: ...
+    async def get_all_circuit_breaker_snapshots(
+        self, *, plugin_names: frozenset[str] | None = None
+    ) -> dict[str, JSONDict]: ...
 
     async def get_circuit_breaker_snapshot(self, plugin_name: str) -> JSONDict: ...
 
@@ -197,6 +211,12 @@ class OrchestratorShutdownProtocol(Protocol):
     ) -> PluginStopOutcome: ...
 
 
+class OrchestratorPluginStopCommandsProtocol(Protocol):
+    async def handle_plugin_stop_command(
+        self, command: RequestPluginStopAndWaitCommand
+    ) -> None: ...
+
+
 class OrchestratorRoutingProtocol(Protocol):
     async def apply_core_routing_config_update(self, event: ConfigReloadedEvent) -> str | None: ...
 
@@ -229,6 +249,9 @@ class OrchestratorLifecycleProtocol(Protocol):
 
     @property
     def shutdown(self) -> OrchestratorShutdownProtocol: ...
+
+    @property
+    def user_commands(self) -> OrchestratorPluginStopCommandsProtocol: ...
 
     async def update_config(self, config: OrchestratorRuntimeConfig) -> None: ...
 

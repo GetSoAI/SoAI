@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isMcpToolServerEnabled } from '@core/mcp/serverSettings.ts';
-import { isMcpToolMode } from '@core/mcp/toolModeSelection.ts';
+import { syncMcpToolSearchSelection, TOOL_SCHEMA_SEARCH_NAME } from '@core/mcp/toolSearchSelection.ts';
+import { isMcpToolMode, resolveMcpToolsForMode } from '@core/mcp/toolModeSelection.ts';
 import type { ConversationSettingsHost } from '@features/chat/conversationsettings/conversationSettingsHost.ts';
 import { queryDefaultToolsModalElements, queryModalElements, readData, requireModalInput, requireToggleCheckbox, updateToggleState } from '@features/chat/conversationsettings/mcpconversationsettingscontroller/dom.ts';
 import type { McpConfig, McpFormValues, McpToolMode } from '@features/chat/conversationsettings/settingsModels.ts';
@@ -40,6 +41,7 @@ const applyServerToolAvailability = (host: ConversationSettingsHost, modalRoot: 
             updateToggleState(input);
         }
     }
+    if (modalRoot) syncMcpToolSearchSelection(modalRoot, serverConfigs);
     syncToolsEnabledAvailability(modalRoot, allowedToolCount > 0);
 };
 
@@ -47,6 +49,7 @@ const readMcpFormValues = (host: ConversationSettingsHost, modalRoot: Element | 
     if (!baseline) {
         return null;
     }
+    if (modalRoot) syncMcpToolSearchSelection(modalRoot, readServerConfigMap(host, modalRoot));
     const defaultSelections: string[] = [];
     const planSelections: string[] = [];
     const executeSelections: string[] = [];
@@ -64,6 +67,10 @@ const readMcpFormValues = (host: ConversationSettingsHost, modalRoot: Element | 
             continue;
         }
         if (!input.checked || (input.disabled && !lockedSelection)) {
+            continue;
+        }
+        const automaticallyAddedSchemaSearch = lockedSelection && toolName === TOOL_SCHEMA_SEARCH_NAME && !resolveMcpToolsForMode(baseline, toolMode).includes(toolName);
+        if (automaticallyAddedSchemaSearch) {
             continue;
         }
         if (!selections[toolMode].includes(toolName)) {
@@ -114,10 +121,12 @@ const syncToolsEnabledAvailability = (modalRoot: Element | null, hasAvailableToo
 
 const syncDefaultToolsToggles = (host: ConversationSettingsHost, defaultToolsModalRoot: Element | null, mode: McpToolMode, selectedTools: Set<string>): void => {
     syncToolToggles(host, queryDefaultToolsModalElements(defaultToolsModalRoot, '.mcp-default-tool-toggle'), mode, selectedTools);
+    if (defaultToolsModalRoot) syncMcpToolSearchSelection(defaultToolsModalRoot, {});
 };
 
 const syncConversationToolToggles = (host: ConversationSettingsHost, modalRoot: Element | null, mode: McpToolMode, selectedTools: Set<string>): void => {
     syncToolToggles(host, queryModalElements(modalRoot, '.mcp-tool-toggle'), mode, selectedTools);
+    if (modalRoot) syncMcpToolSearchSelection(modalRoot, readServerConfigMap(host, modalRoot));
 };
 
 const syncConversationServersForToolSelection = (host: ConversationSettingsHost, modalRoot: Element | null, mode: McpToolMode, selectedTools: Set<string>): Record<string, boolean> => {

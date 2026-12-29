@@ -73,4 +73,4 @@ const ERR_DETAIL_MAP: readonly [string, keyof APIErrorMetadata][] = [
 
 const NETWORK_FAILURE_THRESHOLD = 2;
 
-export { ERR_DETAIL_MAP, LOGOUT_ENDPOINT, MESSAGE_KEYS, NETWORK_FAILURE_THRESHOLD, getApiRequestTimeoutMs, getCoreModuleTimeoutMs, getDefaultContentType, getDefaultHeaders, type APIErrorMetadata };
+export { ERR_DETAIL_MAP, LOGOUT_ENDPOINT, MESSAGE_KEYS, NETWORK_FAILURE_THRESHOLD, getApiRequestTimeoutMs, getCoreModuleTimeoutMs, getDefaultContentType, getDefaultHeaders };

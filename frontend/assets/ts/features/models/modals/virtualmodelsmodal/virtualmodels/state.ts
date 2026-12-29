@@ -38,8 +38,6 @@ const updateVirtualTabs = (host: VirtualModelsHost, state: VirtualModelState, ac
         const tab = host.view.requireHTMLElement(modalUiSelector(VIRTUAL_MODELS_MODAL_ID, `vm-tab-${id}`), modalRoot);
         const sectionId = id === 'create' ? 'vm-form-create' : 'vm-list';
         const section = host.view.requireHTMLElement(modalUiSelector(VIRTUAL_MODELS_MODAL_ID, sectionId), modalRoot);
-        host.view.toggleClassName(tab, 'is-active', isActive);
-        host.view.toggleClassName(section, 'u-hidden', !isActive);
         updateTabSelectionState(tab, section, isActive);
     });
     const createButton = host.view.requireHTMLElement(modalUiSelector(VIRTUAL_MODELS_MODAL_ID, 'vm-save-create'), modalRoot);
@@ -59,17 +57,12 @@ const updateVirtualTabControls = (host: VirtualModelsHost, state: VirtualModelSt
     const hasAny = state.virtualModelCount > 0;
     const modalRoot = host.view.modals.requireElement(VIRTUAL_MODELS_MODAL_ID);
     const listTab = host.view.requireHTMLElement(modalUiSelector(VIRTUAL_MODELS_MODAL_ID, 'vm-tab-list'), modalRoot);
-    host.view.toggleClassName(listTab, 'u-hidden', !hasAny);
     updateTabAvailabilityState(listTab, hasAny);
     if (!hasAny) {
         state.activeTab = 'create';
         const createTab = host.view.requireHTMLElement(modalUiSelector(VIRTUAL_MODELS_MODAL_ID, 'vm-tab-create'), modalRoot);
         const createPanel = host.view.requireHTMLElement(modalUiSelector(VIRTUAL_MODELS_MODAL_ID, 'vm-form-create'), modalRoot);
         const listPanel = host.view.requireHTMLElement(modalUiSelector(VIRTUAL_MODELS_MODAL_ID, 'vm-list'), modalRoot);
-        host.view.addClassName(createTab, 'is-active');
-        host.view.toggleClassName(listTab, 'is-active', false);
-        host.view.toggleClassName(createPanel, 'u-hidden', false);
-        host.view.addClassName(listPanel, 'u-hidden');
         updateTabSelectionState(createTab, createPanel, true);
         updateTabSelectionState(listTab, listPanel, false);
     }

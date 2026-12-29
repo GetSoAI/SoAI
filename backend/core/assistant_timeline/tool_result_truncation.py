@@ -5,6 +5,23 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from core.assistant_timeline.tool_result_preview_markers import (
+    PREVIEW_LIMIT_REASONS,
+    PREVIEW_MAPPING_MARKER_FIELDS,
+    PREVIEW_OMISSION_REASON_FIELD,
+    PREVIEW_OMITTED_FIELD,
+    PREVIEW_OMITTED_FIELDS_FIELD,
+    PREVIEW_REASON_MAX_DEPTH_EXCEEDED,
+    PREVIEW_REASON_MAX_MAPPING_KEYS_EXCEEDED,
+    PREVIEW_REASON_MAX_SEQUENCE_ITEMS_EXCEEDED,
+    PREVIEW_REASON_SERIALIZED_PREVIEW_TOO_LARGE,
+    PREVIEW_SEQUENCE_LIMIT_REASONS,
+    PREVIEW_TOTAL_CHARS_FIELD,
+    build_preview_limit_record,
+    read_mapping_omitted_field_count,
+    read_preview_limit_count,
+    resolve_preview_field_group,
+)
 from core.serialization.json import serialize_json_compact_stable
 from core.types.json import JSONValue
 
@@ -14,11 +31,12 @@ __all__ = (
 )
 
 TIMELINE_TOOL_RESULT_OUTPUT_INLINE_MAX_CHARS: int = 32_768
-TIMELINE_TOOL_RESULT_PREVIEW_MAX_CHARS: int = 65_536
+TIMELINE_TOOL_RESULT_PREVIEW_MAX_BYTES: int = 65_536
 _PREVIEW_STRING_MAX_CHARS = 4_096
 _PREVIEW_MAX_DEPTH = 8
 _PREVIEW_MAX_MAPPING_KEYS = 48
 _PREVIEW_MAX_SEQUENCE_ITEMS = 24
+_PREVIEW_LIMIT_RECORD_FIELD_COUNT = 3
 _BINARY_FIELD_SUFFIX = "_base64"
 _TRUNCATION_MARKERS = (
     ("is_truncated", True),
@@ -32,6 +50,9 @@ _PREFERRED_SUMMARY_FIELDS = (
     "status",
     "error",
     "error_message",
+    "subagent",
+    "session_id",
+    "exit_code",
     "duration_ms",
     "started_at_ms",
     "completed_at_ms",
@@ -105,61 +126,84 @@ def _field_is_already_truncated(field_name: str, value: JSONValue) -> bool:
     )
 
 
-def _serialized_chars(value: JSONValue) -> int:
-    return len(serialize_json_compact_stable(value, ensure_ascii=False))
+def _serialized_ascii_bytes(value: JSONValue) -> int:
+    return len(serialize_json_compact_stable(value))
 
 
-def _preview_limit_record(reason: str, total_count: int) -> dict[str, JSONValue]:
-    return {
-        "preview_omitted": True,
-        "preview_omission_reason": reason,
-        "preview_total_count": total_count,
-    }
+def _sanitize_mapping_field(
+    sanitized: dict[str, JSONValue],
+    field_name: str,
+    field_value: JSONValue,
+    depth: int,
+) -> None:
+    if _field_is_already_truncated(field_name, field_value):
+        sanitized[field_name] = field_value
+        return
+    normalized_field_name = field_name.strip()
+    if normalized_field_name.lower().endswith(_BINARY_FIELD_SUFFIX) and isinstance(
+        field_value,
+        str,
+    ):
+        sanitized[f"{normalized_field_name}_omitted"] = True
+        sanitized[f"{normalized_field_name}_total_chars"] = len(field_value)
+        sanitized[f"{normalized_field_name}_omission_reason"] = "inline_binary_removed"
+        return
+    if isinstance(field_value, str) and len(field_value) > _PREVIEW_STRING_MAX_CHARS:
+        sanitized.update(_build_truncated_string_record(normalized_field_name, field_value))
+        return
+    sanitized[normalized_field_name] = _sanitize_json_value(field_value, depth + 1)
 
 
 def _sanitize_mapping(value: Mapping[str, JSONValue], depth: int) -> dict[str, JSONValue]:
+    if len(value) == _PREVIEW_LIMIT_RECORD_FIELD_COUNT and (
+        read_preview_limit_count(dict(value), PREVIEW_LIMIT_REASONS) is not None
+    ):
+        return dict(value)
     if depth >= _PREVIEW_MAX_DEPTH:
-        return _preview_limit_record("max_depth_exceeded", len(value))
+        return build_preview_limit_record(PREVIEW_REASON_MAX_DEPTH_EXCEEDED, len(value))
+    prior_omitted_fields = read_mapping_omitted_field_count(value)
     sanitized: dict[str, JSONValue] = {}
-    emitted = 0
+    emitted_groups: set[str] = set()
+    omitted_fields = 0 if prior_omitted_fields is None else prior_omitted_fields
     for field_name, field_value in value.items():
-        if emitted >= _PREVIEW_MAX_MAPPING_KEYS:
-            sanitized["preview_omitted_fields"] = max(0, len(value) - emitted)
-            sanitized["preview_omission_reason"] = "max_mapping_keys_exceeded"
-            break
-        if _field_is_already_truncated(field_name, field_value):
-            sanitized[field_name] = field_value
-            emitted += 1
+        if prior_omitted_fields is not None and field_name in PREVIEW_MAPPING_MARKER_FIELDS:
             continue
-        normalized_field_name = field_name.strip()
-        if normalized_field_name.lower().endswith(_BINARY_FIELD_SUFFIX):
-            if isinstance(field_value, str):
-                sanitized[f"{normalized_field_name}_omitted"] = True
-                sanitized[f"{normalized_field_name}_total_chars"] = len(field_value)
-                sanitized[f"{normalized_field_name}_omission_reason"] = "inline_binary_removed"
-                emitted += 1
+        field_group = resolve_preview_field_group(field_name.strip(), value)
+        if field_group not in emitted_groups:
+            if len(emitted_groups) >= _PREVIEW_MAX_MAPPING_KEYS:
+                omitted_fields += 1
                 continue
-            sanitized[normalized_field_name] = _sanitize_json_value(field_value, depth + 1)
-            emitted += 1
-            continue
-        if isinstance(field_value, str) and len(field_value) > _PREVIEW_STRING_MAX_CHARS:
-            sanitized.update(_build_truncated_string_record(normalized_field_name, field_value))
-            emitted += 1
-            continue
-        sanitized[normalized_field_name] = _sanitize_json_value(field_value, depth + 1)
-        emitted += 1
+            emitted_groups.add(field_group)
+        _sanitize_mapping_field(sanitized, field_name, field_value, depth)
+    if omitted_fields > 0:
+        sanitized[PREVIEW_OMITTED_FIELDS_FIELD] = omitted_fields
+        sanitized[PREVIEW_OMISSION_REASON_FIELD] = PREVIEW_REASON_MAX_MAPPING_KEYS_EXCEEDED
     return sanitized
 
 
 def _sanitize_sequence(value: Sequence[JSONValue], depth: int) -> list[JSONValue]:
+    items = list(value)
     if depth >= _PREVIEW_MAX_DEPTH:
-        return [_preview_limit_record("max_depth_exceeded", len(value))]
-    sanitized: list[JSONValue] = []
-    for item in value[:_PREVIEW_MAX_SEQUENCE_ITEMS]:
-        sanitized.append(_sanitize_json_value(item, depth + 1))
-    omitted_count = len(value) - len(sanitized)
+        if (
+            len(items) == 1
+            and read_preview_limit_count(items[0], PREVIEW_LIMIT_REASONS) is not None
+        ):
+            return [items[0]]
+        return [build_preview_limit_record(PREVIEW_REASON_MAX_DEPTH_EXCEEDED, len(items))]
+    omitted_count = 0
+    if items:
+        prior_omitted_count = read_preview_limit_count(items[-1], PREVIEW_SEQUENCE_LIMIT_REASONS)
+        if prior_omitted_count is not None:
+            omitted_count = prior_omitted_count
+            items.pop()
+    sanitized = [
+        _sanitize_json_value(item, depth + 1) for item in items[:_PREVIEW_MAX_SEQUENCE_ITEMS]
+    ]
+    omitted_count += len(items) - len(sanitized)
     if omitted_count > 0:
-        sanitized.append(_preview_limit_record("max_sequence_items_exceeded", omitted_count))
+        sanitized.append(
+            build_preview_limit_record(PREVIEW_REASON_MAX_SEQUENCE_ITEMS_EXCEEDED, omitted_count),
+        )
     return sanitized
 
 
@@ -172,19 +216,27 @@ def _sanitize_json_value(value: JSONValue, depth: int) -> JSONValue:
 
 
 def _build_oversize_mapping_summary(value: Mapping[str, JSONValue]) -> dict[str, JSONValue]:
-    summary: dict[str, JSONValue] = {
-        "preview_omitted": True,
-        "preview_omission_reason": "serialized_preview_too_large",
-        "preview_total_chars": _serialized_chars(dict(value)),
+    preferred_fields = {
+        field_name: field_value
+        for field_name in _PREFERRED_SUMMARY_FIELDS
+        if (field_value := value.get(field_name)) is not None
     }
-    for field_name in _PREFERRED_SUMMARY_FIELDS:
-        field_value = value.get(field_name)
-        if field_value is not None:
-            summary[field_name] = _sanitize_json_value(field_value, 1)
-    media_markers = _extract_media_marker_summary(value, 0)
-    for field_name, field_value in media_markers.items():
+    summary: dict[str, JSONValue] = {
+        PREVIEW_OMITTED_FIELD: True,
+        PREVIEW_OMISSION_REASON_FIELD: PREVIEW_REASON_SERIALIZED_PREVIEW_TOO_LARGE,
+        PREVIEW_TOTAL_CHARS_FIELD: _serialized_ascii_bytes(dict(value)),
+    }
+    summary.update(_sanitize_mapping(preferred_fields, 0))
+    removable_fields = list(summary)[3:]
+    for field_name, field_value in _extract_media_marker_summary(value, 0).items():
         if field_name not in summary:
             summary[field_name] = field_value
+            removable_fields.append(field_name)
+    while (
+        removable_fields
+        and _serialized_ascii_bytes(summary) > TIMELINE_TOOL_RESULT_PREVIEW_MAX_BYTES
+    ):
+        summary.pop(removable_fields.pop(), None)
     return summary
 
 
@@ -274,12 +326,14 @@ def _extract_media_marker_summary(
 
 
 def _fit_preview_size(original: JSONValue, preview: JSONValue) -> JSONValue:
-    if _serialized_chars(preview) <= TIMELINE_TOOL_RESULT_PREVIEW_MAX_CHARS:
+    if _serialized_ascii_bytes(preview) <= TIMELINE_TOOL_RESULT_PREVIEW_MAX_BYTES:
         return preview
     if isinstance(original, Mapping):
         return _build_oversize_mapping_summary(original)
     if isinstance(original, Sequence) and not isinstance(original, str):
-        return _preview_limit_record("serialized_preview_too_large", len(original))
+        return build_preview_limit_record(
+            PREVIEW_REASON_SERIALIZED_PREVIEW_TOO_LARGE, len(original)
+        )
     if isinstance(original, str):
         return _build_truncated_string_record("value", original)
     return preview

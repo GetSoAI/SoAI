@@ -16,7 +16,7 @@ import { requireSyntaxHighlighter } from '@core/syntaxhighlighter/public.ts';
 import { ColorToolkit, isPromptRecord } from '@features/prompts/public.ts';
 import { COLLECTION_OPTIONS, DEFAULT_SORT, PAGE_ID, PROMPT_CARD_SELECTOR } from '@pages/prompts/contracts/PromptsPageSupport.ts';
 import { PromptEnhancerController } from '@pages/prompts/controllers/promptenhancer/service/PromptEnhancerController.ts';
-import { createPromptsCardController, createPromptsCardHost, createPromptsColorToolkitHost, createPromptsPromptEnhancerHost } from '@pages/prompts/controllers/page/adapters.ts';
+import { createPromptsCardController, createPromptsCardHost, createPromptsColorToolkitHost, createPromptsPromptEnhancerHost, createPromptsPromptEnhancerModelLabels } from '@pages/prompts/controllers/page/adapters.ts';
 import type { PromptsRuntimeComponents, PromptsRuntimeContext, PromptsRuntimeControls, PromptsRuntimeOperations, PromptsRuntimeOwners } from '@pages/prompts/controllers/page/contracts.ts';
 import { applyPromptsSortSelection, getPromptsListSortValue, hydratePromptsPageControls, sortPromptsListFromHeader } from '@pages/prompts/controllers/page/listSortingController.ts';
 import { createPromptsSelectionManager } from '@pages/prompts/controllers/page/mappers.ts';
@@ -77,19 +77,7 @@ class PromptsPageRuntime implements PromptsRuntimeContext {
                 checkerboardSelector: PROMPT_CARD_SELECTOR
             },
             state: this.collectionState,
-            owners: {
-                pageDom: owners.pageDom,
-                pageResources: owners.pageResources,
-                streaming: owners.streaming,
-                layout: owners.layout,
-                services: owners.services,
-                pageElements: owners.pageElements,
-                feedback: owners.feedback,
-                storage: owners.storage,
-                pageHost: owners.pageHost,
-                pageLifecycle: owners.pageLifecycle,
-                createFragment: (markup) => owners.dom.createFragment(markup)
-            },
+            owners: owners,
             behavior: this.#collectionBehavior
         });
         this.collections = collection.collections;
@@ -142,6 +130,7 @@ class PromptsPageRuntime implements PromptsRuntimeContext {
         });
         const promptEnhancer = new PromptEnhancerController({
             host: createPromptsPromptEnhancerHost(this),
+            modelLabels: createPromptsPromptEnhancerModelLabels(this),
             syntaxHighlighter: requireSyntaxHighlighter(),
             resources: owners.pageResources.tracker
         });

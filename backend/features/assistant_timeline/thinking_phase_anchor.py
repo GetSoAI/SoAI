@@ -40,7 +40,7 @@ def _resolve_last_emitted_tool_call_id(
     runtime: AssistantTimelineRuntime,
     stream_transcript: OpenAIStreamTranscript,
 ) -> str | None:
-    tool_calls = stream_transcript.get_tool_calls()
+    tool_calls = stream_transcript.get_tool_calls(include_arguments=False)
     if not tool_calls:
         return None
     last_call_id_value = tool_calls[-1].get("id")

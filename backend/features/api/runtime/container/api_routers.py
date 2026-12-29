@@ -32,8 +32,10 @@ from core.system_api.route_paths import (
     SOAI_ROUTING_PREFIX,
     SOAI_SEARCH_PREFIX,
     SOAI_SOFTWARE_PREFIX,
+    SOAI_STUDIO_PREFIX,
     SOAI_SYSTEM_PREFIX,
     SOAI_TASKS_PREFIX,
+    SOAI_TRANSLATION_PREFIX,
     SOAI_WEBUI_PREFIX,
 )
 
@@ -67,6 +69,8 @@ class ApiRouters:
     files: APIRouter
     mcp: APIRouter
     mcp_streamable_http: APIRouter
+    studio: APIRouter
+    translation: APIRouter
     tasks: APIRouter
     backup: APIRouter
     file_explorer: APIRouter
@@ -111,6 +115,8 @@ def build_api_routers(
         files=APIRouter(prefix=SOAI_FILES_PREFIX, tags=["Files"]),
         mcp=APIRouter(prefix=SOAI_MCP_PREFIX, tags=["Model Context Protocol"]),
         mcp_streamable_http=APIRouter(prefix=MCP_ROOT_PATH, tags=["Model Context Protocol"]),
+        studio=APIRouter(prefix=SOAI_STUDIO_PREFIX, tags=["Studio"]),
+        translation=APIRouter(prefix=SOAI_TRANSLATION_PREFIX, tags=["Text Translation"]),
         tasks=APIRouter(prefix=SOAI_TASKS_PREFIX, tags=["Task Management"]),
         backup=APIRouter(prefix=SOAI_BACKUPS_PREFIX, tags=["Backup Management"]),
         file_explorer=APIRouter(prefix=SOAI_FILE_EXPLORER_PREFIX, tags=["File Explorer"]),
@@ -142,6 +148,8 @@ def iter_app_routers(routers: ApiRouters) -> tuple[APIRouter, ...]:
         routers.mcp,
         routers.mcp_streamable_http,
         routers.tasks,
+        routers.translation,
+        routers.studio,
         routers.backup,
         routers.file_explorer,
     )
@@ -170,6 +178,8 @@ def iter_rate_limit_router_sources(routers: ApiRouters) -> tuple[ApiRouterRateLi
             (MCP_ROOT_PATH,),
         ),
         ApiRouterRateLimitSource("tasks", routers.tasks),
+        ApiRouterRateLimitSource("translation", routers.translation),
+        ApiRouterRateLimitSource("studio", routers.studio),
         ApiRouterRateLimitSource("backups", routers.backup),
         ApiRouterRateLimitSource("file_explorer", routers.file_explorer),
         ApiRouterRateLimitSource("files", routers.files),

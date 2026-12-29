@@ -26,6 +26,7 @@ from hardware.gpu_inventory.physical_binding import (
     resolve_gpu_physical_binding,
 )
 from hardware.gpu_inventory.physical_snapshot import acquire_gpu_physical_snapshot
+from hardware.gpu_tuning.control_recovery_records import native_control_vendor
 from hardware.gpu_tuning.startup_legacy_planning import plan_gpu_legacy_reset_device
 from hardware.gpu_tuning.startup_native_rosters import acquire_startup_native_rosters
 from hardware.gpu_tuning.startup_scope_types import (
@@ -194,26 +195,9 @@ def _relation(first: GPUPhysicalDevice, second: GPUPhysicalDevice) -> GPUPhysica
 def _record_target(
     record: GPURecoveryRecord, peers: list[GPUPhysicalDevice]
 ) -> GPUPhysicalBindingResult:
-    backend_vendors = {
-        "amd_smi": "amd",
-        "amd_adl": "amd",
-        "amd_overdrive": "amd",
-        "intel_xpum": "intel",
-        "intel_i915": "intel",
-        "nvml": "nvidia",
-        "nvapi": "nvidia",
-        "nvidia_settings": "nvidia",
-    }
-    vendors = {
-        backend_vendors[member.backend]
-        for member in record.members
-        if member.backend in backend_vendors
-    }
-    if (
-        len(vendors) != 1
-        or any(member.backend not in backend_vendors for member in record.members)
-        or record.pci_bdf_observations is None
-    ):
+    vendors = {native_control_vendor(member.backend) for member in record.members}
+    vendor = next(iter(vendors), None)
+    if len(vendors) != 1 or vendor is None or record.pci_bdf_observations is None:
         return GPUPhysicalBindingResult(
             GPUPhysicalBindingState.IDENTITY_UNAVAILABLE,
             None,
@@ -221,7 +205,7 @@ def _record_target(
         )
     target = GPUPhysicalDevice(
         record.device_id,
-        next(iter(vendors)),
+        vendor,
         record.physical_identity,
         None,
         None,

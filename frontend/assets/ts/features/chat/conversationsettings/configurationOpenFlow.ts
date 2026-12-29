@@ -32,7 +32,7 @@ const openConversationSettings = async (inputArguments: ConversationSettingsOpen
         }
         terminateHandledPromise(controllers.skillsController.open(null));
         controllers.workspacePathController.setConversation(null);
-        controllers.identityPromptsController.syncFromConversation(null);
+        controllers.identityPromptsController.syncFromConversation(conversation);
         return;
     }
     if (inputArguments.readConversationId() !== conversationId) {

@@ -1,0 +1,139 @@
+/* SoAI - Preset library editor, rows and section choices [frontend/assets/css/components/modals/preset-library.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    :where(.preset-library-editor, .preset-library-section-choices) {
+        display: grid;
+        gap: var(--space-3);
+    }
+
+    :where(.preset-library-editor h3, .preset-library-editor-description, .preset-library-selection-summary) {
+        margin: 0;
+    }
+
+    :where(.preset-library-editor-description, .preset-library-selection-summary) {
+        margin-block-start: var(--space-1);
+        color: var(--text-secondary);
+        font-size: var(--font-size-sm);
+    }
+
+    .preset-library-toolbar {
+        justify-content: space-between;
+        position: sticky;
+        z-index: var(--z-sticky);
+        inset-block-start: 0;
+        gap: var(--control-action-gap);
+        border-radius: var(--border-radius);
+    }
+
+    .preset-library-row {
+        min-height: calc(var(--control-round-button-size) + var(--control-round-button-size) + var(--control-round-button-size) + var(--control-round-button-size) + var(--space-1) + var(--space-1) + var(--space-1) + var(--space-4) + var(--space-4));
+        border-radius: var(--border-radius);
+    }
+
+    .preset-library-row.is-unavailable {
+        opacity: 0.7;
+    }
+
+    .preset-library-badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-1);
+    }
+
+    .preset-library-apply-action svg {
+        fill: currentColor;
+        stroke: none;
+    }
+
+    .preset-library-editor {
+        container-type: inline-size;
+        padding: var(--space-5);
+        border-radius: var(--border-radius);
+    }
+
+    .preset-library-editor .setting-change-surface {
+        display: grid;
+        gap: var(--space-1);
+    }
+
+    .preset-library-section-choices {
+        padding: 0;
+        border: none;
+    }
+
+    .preset-library-section-choices legend {
+        grid-column: 1 / -1;
+    }
+
+    .preset-library-selection-summary {
+        grid-column: 1 / -1;
+        justify-self: start;
+        font-weight: 600;
+    }
+
+    .preset-library-section-choice {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-3);
+        align-items: flex-start;
+        min-height: 4.5rem;
+        padding: var(--space-3);
+        border-radius: var(--border-radius);
+        cursor: pointer;
+        transition:
+            border-color var(--duration-200) var(--ease-default),
+            background-color var(--duration-200) var(--ease-default);
+    }
+
+    .preset-library-section-choice:has(input:checked) {
+        --glass-surface-bg: color-mix(in srgb, var(--accent-primary) 10%, var(--glass-surface-interactive));
+        border-color: color-mix(in srgb, var(--accent-primary) 58%, var(--glass-border-strong));
+    }
+
+    .preset-library-section-choice:has(input:focus-visible) {
+        box-shadow: 0 0 0 var(--control-focus-ring-width) color-mix(in srgb, var(--control-focus-ring-color) 35%, transparent);
+    }
+
+    .preset-library-section-choice:has(input:disabled) {
+        cursor: not-allowed;
+        opacity: 0.6;
+    }
+
+    .preset-library-section-choice-copy {
+        display: grid;
+        gap: var(--space-05);
+        min-width: 0;
+    }
+
+    .preset-library-section-choice-copy small {
+        color: var(--text-secondary);
+        line-height: var(--line-height-body-compact);
+    }
+
+    .preset-library-section-choice-copy .preset-library-section-unavailable {
+        color: var(--accent-yellow);
+    }
+
+    .preset-library-editor > .configuration-actions {
+        justify-content: flex-end;
+        padding-block-start: var(--space-2);
+        border-block-start: var(--border-width-1) solid var(--glass-border-strong);
+    }
+
+    .preset-library[aria-busy='true'] .preset-library-row-actions,
+    .preset-library[aria-busy='true'] .preset-library-new-action {
+        opacity: 0.6;
+    }
+
+    @container ui-viewport (width <= 640px) {
+        .preset-library-editor > .configuration-actions {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .preset-library-editor > .configuration-actions .ui-button {
+            width: 100%;
+        }
+    }
+}

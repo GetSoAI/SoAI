@@ -51,7 +51,7 @@
         display: flex;
         flex-wrap: wrap;
         justify-content: center;
-        gap: var(--space-3);
+        gap: var(--control-action-gap);
     }
 
     .restart-reload-button {
@@ -63,32 +63,16 @@
         margin: var(--space-4) auto;
     }
 
-    .restart-status-icon {
+    .restart-status-icon,
+    .power-overlay-status-icon {
         display: flex;
         align-items: center;
         justify-content: center;
-        color: var(--accent-green);
         margin: 0 auto var(--space-8);
     }
 
     .restart-overlay--status-icon-hidden .restart-status-icon {
         display: none;
-    }
-
-    .restart-overlay--danger .restart-status-icon {
-        color: var(--status-red);
-    }
-
-    .restart-overlay--warning .restart-status-icon {
-        color: var(--status-orange);
-    }
-
-    .restart-overlay--suspend .restart-status-icon {
-        color: var(--prompts-color-purple);
-    }
-
-    .restart-overlay--info .restart-status-icon {
-        color: var(--status-blue);
     }
 
     .power-overlay {
@@ -127,41 +111,24 @@
         transform: translateY(0);
     }
 
-    .power-overlay-status-icon {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: var(--accent-green);
-        margin: 0 auto var(--space-8);
+    .power-overlay--suspend {
+        --feedback-title-color: var(--prompts-color-purple);
+    }
+
+    :is(.restart-content > h2, .power-overlay-title) {
+        color: var(--feedback-title-color);
     }
 
     .power-overlay-title {
         margin: 0 0 var(--space-3);
         font-size: var(--font-size-135);
         font-weight: 600;
-        color: var(--text-primary);
     }
 
     .power-overlay-description {
         margin: 0;
         font-size: var(--font-size-base);
         color: var(--text-secondary);
-    }
-
-    .power-overlay--danger .power-overlay-status-icon {
-        color: var(--status-red);
-    }
-
-    .power-overlay--warning .power-overlay-status-icon {
-        color: var(--status-orange);
-    }
-
-    .power-overlay--suspend .power-overlay-status-icon {
-        color: var(--prompts-color-purple);
-    }
-
-    .power-overlay--info .power-overlay-status-icon {
-        color: var(--status-blue);
     }
 
     .modal-resize-handle {

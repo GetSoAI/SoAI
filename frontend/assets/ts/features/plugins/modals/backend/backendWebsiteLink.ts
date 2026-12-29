@@ -21,9 +21,9 @@ const buildBackendWebsiteLink = (id: string, url: string | null, security: Backe
     }
     const safeId = security.escapeAttribute(id);
     const safeUrl = security.escapeAttribute(url);
-    const icon = getIconSync('external-link', { size: 10, strokeWidth: 1.2 }).html;
+    const icon = getIconSync('external-link', { size: 16, strokeWidth: 1.5 }).html;
     const label = security.escapeHtml(i18n.t('plugins.modal.installBackend.website_backend'));
-    return `<div class="plugin-info-details plugin-info-link"><a id="${safeId}" class="plugin-backend-link" href="${safeUrl}" data-backend-url="${safeUrl}" rel="noopener noreferrer" target="_blank">${icon}<span class="plugin-backend-link-text">${label}</span></a></div>`;
+    return `<div class="plugin-info-details plugin-info-link"><a id="${safeId}" class="ui-icon-link external-link-confirmation" href="${safeUrl}" rel="noopener noreferrer" target="_blank">${icon}<span>${label}</span></a></div>`;
 };
 
 export { getBackendWebsiteUrl, buildBackendWebsiteLink };

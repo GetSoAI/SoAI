@@ -42,12 +42,9 @@
         stroke-width: var(--border-width-150);
     }
 
-    .distribution-chart-3d__rim--edge {
-        stroke: var(--glass-border-strong);
-    }
-
-    .distribution-chart-3d__rim--soft {
-        stroke: color-mix(in srgb, var(--color-white) 34%, transparent);
+    .distribution-chart-3d__rim--lip {
+        stroke: color-mix(in srgb, var(--color-white) 46%, transparent);
+        stroke-width: 1.2px;
     }
 
     .distribution-chart-3d__rim--separator {

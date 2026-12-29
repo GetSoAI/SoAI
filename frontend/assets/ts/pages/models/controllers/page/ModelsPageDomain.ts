@@ -1,13 +1,15 @@
 /* SoAI - Models page collection and controller aggregate [frontend/assets/ts/pages/models/controllers/page/ModelsPageDomain.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isModelDiscoveryItem } from '@pages/models/state/modelDiscoveryState.ts';
 import { CollectionDataRuntime } from '@core/collectionpage/CollectionDataRuntime.ts';
 import { CollectionPageState } from '@core/collectionpage/CollectionPageState.ts';
 import { armCollectionCardRevealTargetsForCommit } from '@core/collectionpage/cardReveal.ts';
 import { composeCollectionRuntime, type CollectionCompositionBehavior } from '@core/collectionpage/composeCollectionRuntime.ts';
 import type { ResourceItem, ResourceSnapshot } from '@core/data/ClientDataHub.ts';
 import { modelActions } from '@core/modelactions/public.ts';
-import { METRICS, MODELS_LAST_USED } from '@core/realtime/streammanager/resources/ids.ts';
+import { isModelInManagementInventory } from '@core/models/modelIdentity.ts';
+import { MODELS_LAST_USED } from '@core/realtime/streammanager/resources/ids.ts';
 import { requireLatestUsageResourceValue } from '@core/realtime/streammanager/resources/latestUsageResource.ts';
 import type { PageLifecycle } from '@core/routing/pages/basepage/PageLifecycle.ts';
 import type { PageCollections } from '@core/routing/pages/basepagecollections/PageCollections.ts';
@@ -31,10 +33,11 @@ import { ModelsDownloadProgressController } from '@pages/models/controllers/Mode
 import { ModelsPageSession } from '@pages/models/controllers/page/ModelsPageSession.ts';
 import { ModelsPluginCatalogController } from '@pages/models/controllers/page/ModelsPluginCatalogController.ts';
 import { createModelsPageCollectionConfig } from '@pages/models/controllers/page/pageConfig.ts';
+import { subscribeModelsDiscovery } from '@pages/models/controllers/page/realtimeRefreshController.ts';
 import { handleModelsCollectionRefreshWithReveal } from '@pages/models/controllers/page/recentRevealController.ts';
 import { createModelsPageRuntimeBindings } from '@pages/models/controllers/page/runtime.ts';
 import { isValidModelItemForRuntime, renderModelsItemsForRuntime } from '@pages/models/controllers/page/runtimeMethods.ts';
-import { destroyModelsPageFromRuntime, setupModelsMetricsSubscription, syncModelsMetricsSnapshot } from '@pages/models/controllers/page/service.ts';
+import { destroyModelsPageFromRuntime, setupModelsMetricsSubscription } from '@pages/models/controllers/page/service.ts';
 import { getItemSearchFields, matchesProviderFilter, normalizeModelRecordStrict } from '@pages/models/controllers/page/state.ts';
 import { createModelsPageCollectionLayout } from '@pages/models/controllers/page/view.ts';
 import { createModelsCollectionViewOverrides, renderModelsItemForViewMode } from '@pages/models/controllers/page/viewModeController.ts';
@@ -96,19 +99,7 @@ class ModelsPageDomain {
             pageId: PAGE_ID,
             config,
             state: this.state,
-            owners: {
-                pageDom: infrastructure.pageDom,
-                pageResources: infrastructure.pageResources,
-                streaming: collectionOwners.streaming,
-                layout: collectionOwners.layout,
-                services: infrastructure.services,
-                pageElements: infrastructure.pageElements,
-                feedback: infrastructure.feedback,
-                storage,
-                pageHost,
-                pageLifecycle,
-                createFragment: (markup) => infrastructure.dom.createFragment(markup)
-            },
+            owners: { ...infrastructure, ...collectionOwners, storage, pageHost, pageLifecycle },
             behavior: this.#behavior
         });
         this.collections = collection.collections;
@@ -137,7 +128,6 @@ class ModelsPageDomain {
                 collections: this.collections,
                 pageDom: infrastructure.pageDom,
                 getContainer: () => pageHost.container,
-                getCurrentMetrics: () => this.session.currentMetrics,
                 cardRenderer: managers.cardRenderer,
                 updateMetricsBackedStats: () => controllers.statsController.updateStats()
             },
@@ -187,16 +177,20 @@ class ModelsPageDomain {
                 });
             },
             onSnapshot: (snapshot: ResourceSnapshot) => {
-                this.session.consumeModelsSnapshot(snapshot);
+                const items = snapshot.items.filter(isModelInManagementInventory);
+                this.session.consumeModelsSnapshot({ ...snapshot, items });
                 if (snapshot.hasAuthoritativeSnapshot) {
-                    this.downloadProgress.acceptAuthoritativeSnapshot(snapshot.items.length);
+                    this.downloadProgress.acceptAuthoritativeSnapshot(items.length);
                 }
                 return null;
             },
-            preparePresentation: (context) => this.bindings.controllerBundle.groupingController.preparePresentation(context.filtered.map((model) => normalizeModelRecordStrict(model, 'ModelsPage.preparePresentation'))),
+            projectItems: (items) => this.session.discovery.project(items),
+            presentationKey: (item) => this.session.discovery.presentationKey(item),
+            preparePresentation: (context) => this.bindings.controllerBundle.groupingController.preparePresentation(context.filtered.filter((item) => !isModelDiscoveryItem(item)).map((model) => normalizeModelRecordStrict(model, 'ModelsPage.preparePresentation'))),
             onRefresh: (summary) => {
-                this.bindings.managerBundle.cardController.syncIndex([...summary.filtered]);
+                this.#renderItems();
                 this.bindings.managerBundle.editModelModalManager.reconcileSelectedModel();
+                this.bindings.managerBundle.virtualModelsManager.reconcileModelLabels();
                 this.bindings.controllerBundle.statsController.updateStats();
                 handleModelsCollectionRefreshWithReveal({ collections: this.collections, getItemCardId: resolveModelsItemCardId }, this.session.recentItems, summary);
             },
@@ -242,8 +236,11 @@ class ModelsPageDomain {
         this.#renderItems();
     }
 
-    async setupMetrics(): Promise<void> {
-        await this.#infrastructure.streaming.runtime().resources.ensureResourceStarted(METRICS);
+    setupDiscovery(): void {
+        this.#infrastructure.pageResources.track(subscribeModelsDiscovery(this.#infrastructure.streaming.runtime(), this.session.discovery, () => this.collections.view?.refreshProjection()));
+    }
+
+    setupMetrics(): void {
         const thisSession = this.session;
         const host = {
             collections: this.collections,
@@ -264,7 +261,6 @@ class ModelsPageDomain {
             metricsPatchController: this.metricsPatchController
         };
         setupModelsMetricsSubscription(host);
-        syncModelsMetricsSnapshot(host);
     }
 
     setupLastUsed(): void {
@@ -288,6 +284,7 @@ class ModelsPageDomain {
     }
 
     async destroy(): Promise<void> {
+        this.session.discovery.clear();
         this.downloadProgress.destroy();
         this.metricsPatchController.dispose();
         const managers = this.bindings.managerBundle;

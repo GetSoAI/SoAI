@@ -8,6 +8,8 @@ import { clearComposerInput } from '@pages/chat/controllers/chatmessagesendingco
 type EffectiveSendVisualCommitArguments = {
     scrollToBottomOnSend?: boolean;
     composerTextForClearing: string | null;
+    isDraftCurrent?: (() => boolean) | undefined;
+    onComposerCleared?: (() => void) | undefined;
     abortSignal: AbortSignal | null;
     renderCurrentConversation: () => Promise<void>;
     prepareComposerSurfaceForEffectiveSend?: (() => void) | undefined;
@@ -36,17 +38,18 @@ const commitEffectiveSendVisualState = async (host: EffectiveSendVisualCommitHos
         await awaitPresentationFrame(inputArguments.abortSignal, 'Chat effective send visual commit aborted.');
     }
     throwIfAborted(inputArguments.abortSignal);
-    if (inputArguments.composerTextForClearing !== null) {
-        clearComposerInput(host, inputArguments.composerTextForClearing);
+    if (inputArguments.composerTextForClearing !== null && inputArguments.isDraftCurrent?.() !== false && clearComposerInput(host, inputArguments.composerTextForClearing)) {
+        inputArguments.onComposerCleared?.();
     }
     host.presentation.flushDOMUpdates();
     await awaitPresentationFrame(inputArguments.abortSignal, 'Chat effective send visual commit aborted.');
     throwIfAborted(inputArguments.abortSignal);
+    if (inputArguments.scrollToBottomOnSend) host.presentation.forceTimelineScrollToBottom('smooth');
     await inputArguments.renderCurrentConversation();
     throwIfAborted(inputArguments.abortSignal);
     host.presentation.flushDOMUpdates();
-    if (inputArguments.scrollToBottomOnSend || shouldScrollToBottomAfterCommit) {
-        host.presentation.forceTimelineScrollToBottom(inputArguments.scrollToBottomOnSend ? 'smooth' : 'instant');
+    if (!inputArguments.scrollToBottomOnSend && shouldScrollToBottomAfterCommit) {
+        host.presentation.forceTimelineScrollToBottom('instant');
         host.presentation.flushDOMUpdates();
     }
     await awaitPresentationFrame(inputArguments.abortSignal, 'Chat effective send visual commit aborted.');

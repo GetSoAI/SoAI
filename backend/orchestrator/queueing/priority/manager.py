@@ -80,6 +80,10 @@ class QueuePriority(QueuePriorityProtocol):
         )
 
     @override
+    def transfer_prompt_slot(self, previous: Task, updated: Task) -> Task:
+        return self.prompt_slots.transfer(previous, updated)
+
+    @override
     def get_prompt_slot_snapshot(self) -> PromptSlotSnapshot:
         return self.prompt_slots.snapshot()
 

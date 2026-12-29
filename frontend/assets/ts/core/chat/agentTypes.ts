@@ -9,7 +9,6 @@ import type { AgentMode } from '@core/chat/agentMode.ts';
 type AgentPlanStepStatus = 'pending' | 'in_progress' | 'completed';
 
 type AgentTurnStatus = 'running' | 'completed' | 'error';
-type AgentTurnSnapshotStatus = 'running' | 'completed' | 'error' | 'cancelled' | 'max_iterations' | 'abandoned';
 
 type AgentToolCallStatus = 'pending' | 'running' | 'completed' | 'cancelled' | 'error';
 
@@ -142,21 +141,6 @@ type AgentToolCallCreatedPayload = {
     status: 'pending';
 };
 
-type AgentToolCallRunningPayload = {
-    userId: number;
-    convId: string;
-    turnId: string;
-    itemId: string;
-    iterationIndex: number;
-    sequence: number;
-    toolCallId: string;
-    toolName: string;
-    startedAtMs: number;
-    durationMs: number;
-    eventType: string;
-    status: 'running';
-};
-
 type AgentToolCallCompletedPayload = {
     userId: number;
     convId: string;
@@ -242,4 +226,4 @@ type AgentModeChangedPayload = {
     status: string;
 };
 
-export type { AgentCanonicalPlan, AgentPlanStepStatus, AgentTurnStatus, AgentTurnSnapshotStatus, AgentToolCallStatus, AgentPlanStep, AgentIterationToolCall, AgentIteration, AgentTurnState, AgentTurnStartedPayload, AgentItemStartedPayload, AgentItemDeltaPayload, AgentItemCompletedPayload, AgentToolCallCreatedPayload, AgentToolCallStartedPayload, AgentToolCallRunningPayload, AgentToolCallCompletedPayload, AgentTurnCompletedPayload, AgentTurnErrorPayload, AgentTodoUpdatedPayload, AgentPlanUpdatedPayload, AgentModeChangedPayload };
+export type { AgentCanonicalPlan, AgentPlanStepStatus, AgentTurnStatus, AgentToolCallStatus, AgentPlanStep, AgentIterationToolCall, AgentIteration, AgentTurnState, AgentTurnStartedPayload, AgentItemStartedPayload, AgentItemDeltaPayload, AgentItemCompletedPayload, AgentToolCallCreatedPayload, AgentToolCallStartedPayload, AgentToolCallCompletedPayload, AgentTurnCompletedPayload, AgentTurnErrorPayload, AgentTodoUpdatedPayload, AgentPlanUpdatedPayload, AgentModeChangedPayload };

@@ -1,12 +1,13 @@
 /* SoAI - Models page metrics patch controller [frontend/assets/ts/pages/models/controllers/page/metricsPatchController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isModelDiscoveryItem } from '@pages/models/state/modelDiscoveryState.ts';
+import { reconcileRepeatedElementChildrenFromTrustedHtml } from '@core/dom/childNodeReconciliation.ts';
 import { AnimationFrameRenderQueue } from '@core/animations/renderQueue.ts';
 import { toTrustedUiHtml } from '@core/security/public.ts';
 import type { ResourceItem } from '@core/data/ClientDataHub.ts';
 import { dom } from '@core/dom/dom.ts';
 import { captureToggleSwitchContinuity } from '@core/dom/toggleSwitchReconciliation.ts';
-import type { JsonObject } from '@core/types/jsonValues.ts';
 import type { ModelData } from '@core/types/modelTypes.ts';
 import { optionalModelCardMetricsElement, optionalModelCardStatusElement, optionalModelListFactsElement, optionalModelListStatusElement, queryModelPatchTargets } from '@pages/models/dom.ts';
 import { buildMetrics, prepareCardData } from '@pages/models/rendering/cardrenderer/service.ts';
@@ -21,7 +22,6 @@ interface ModelsMetricsPatchDependencies {
     collections: PageCollections;
     pageDom: PageDom;
     getContainer(): HTMLElement | null;
-    getCurrentMetrics(): JsonObject | null;
     cardRenderer: {
         buildClassList(classes: string[] | null | undefined): string;
         buildListStatusContent(model: ModelData, statusLabel: string, statusBadgeClass: string): string;
@@ -73,7 +73,7 @@ class ModelsMetricsPatchController {
     #flush(): void {
         const collection = this.#dependencies.collections.runtime;
         const container = this.#dependencies.getContainer();
-        if (!collection || !this.#dependencies.getCurrentMetrics() || !container || !container.isConnected) {
+        if (!collection || !container || !container.isConnected) {
             return;
         }
         const mountedIdentifiers = new Set<string>();
@@ -84,7 +84,7 @@ class ModelsMetricsPatchController {
         }
         for (const identifier of mountedIdentifiers) {
             const item = collection.find(identifier);
-            if (item) this.#patchModel(container, this.#normalizeModelData(item));
+            if (item && !isModelDiscoveryItem(item)) this.#patchModel(container, this.#normalizeModelData(item));
         }
         this.#dependencies.updateMetricsBackedStats();
     }
@@ -141,7 +141,7 @@ class ModelsMetricsPatchController {
         }
         const trustedMarkup = toTrustedUiHtml(markup);
         const continuity = captureToggleSwitchContinuity(element);
-        this.#dependencies.pageDom.updateHtml(element, trustedMarkup, { escape: false });
+        reconcileRepeatedElementChildrenFromTrustedHtml({ target: element, html: trustedMarkup });
         continuity.restore(element);
     }
 

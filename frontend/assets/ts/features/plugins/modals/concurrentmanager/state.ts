@@ -57,13 +57,6 @@ const resolveSliderInputState = (value: number, currentSliderMax: number, bounds
     return { nextSliderMax, boundedValue };
 };
 
-const isConcurrentValueModified = (currentValue: number | null, originalValue: number | null): boolean => {
-    if (originalValue === null) {
-        return currentValue !== null;
-    }
-    return currentValue !== null && currentValue !== originalValue;
-};
-
 const buildConcurrentCoreConfigCache = (currentCache: JsonObject | null, value: number): JsonObject => {
     const cache = currentCache ?? {};
     const modelsCandidate = cache['MODELS'];
@@ -82,4 +75,4 @@ const buildConcurrentCoreConfigCache = (currentCache: JsonObject | null, value: 
     };
 };
 
-export { buildConcurrentCoreConfigCache, isConcurrentValueModified, normalizeConcurrentValue, parseConcurrentInputValue, resolveConcurrentModalInitialState, resolveSliderInputState };
+export { buildConcurrentCoreConfigCache, normalizeConcurrentValue, parseConcurrentInputValue, resolveConcurrentModalInitialState, resolveSliderInputState };

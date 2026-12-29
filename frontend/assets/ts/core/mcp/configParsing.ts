@@ -2,46 +2,19 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { assertNonEmptyString, requireBooleanValue } from '@core/assertions.ts';
-import type { McpCanonicalToolDefaults, McpConfig, McpFormValues, McpTool } from '@core/mcp/configTypes.ts';
+import type { McpFormValues, McpTool } from '@core/mcp/configTypes.ts';
 import { normalizeMcpServerId } from '@core/mcp/serverSettings.ts';
 import { normalizeBooleanOrDefault, normalizeOptionalToolNameList, optionalStringValue, requireBooleanRecord, requireToolNameList } from '@core/mcp/valueNormalization.ts';
-import { isNullOrUndefined, isString } from '@core/typeGuards.ts';
-import { isJsonArray, isJsonObject, isJsonValue, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
+import { isString } from '@core/typeGuards.ts';
+import { isJsonArray, isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 
 type OptionalJsonValue = JsonValue | undefined;
-type McpKnowledgeStateParser<TKnowledgeState> = (value: OptionalJsonValue) => TKnowledgeState;
 
 const requireMcpObject = (payload: OptionalJsonValue, message: string): JsonObject => {
     if (!isJsonObject(payload)) {
         throw new Error(message);
     }
     return payload;
-};
-
-const parseMcpConfigWithKnowledgeState = <TKnowledgeState>(payload: OptionalJsonValue, parseKnowledgeState: McpKnowledgeStateParser<TKnowledgeState>): McpConfig<TKnowledgeState> => {
-    const record = requireMcpObject(payload, 'Invalid MCP config payload');
-    const toolsEnabled = requireBooleanValue(record['tools_enabled'], 'TOOLS.MCP.tools_enabled', { message: 'Invalid TOOLS.MCP.tools_enabled' });
-    return {
-        defaultTools: requireToolNameList(record['default_tools'], 'TOOLS.MCP.default_tools'),
-        planTools: normalizeOptionalToolNameList(record['plan_tools'], 'TOOLS.MCP.plan_tools'),
-        executeTools: normalizeOptionalToolNameList(record['execute_tools'], 'TOOLS.MCP.execute_tools'),
-        serverConfigs: requireBooleanRecord(record['server_configs'], 'TOOLS.MCP.server_configs'),
-        toolsEnabled,
-        toolApprovalRequired: normalizeBooleanOrDefault(record['tool_approval_required'], toolsEnabled, 'TOOLS.MCP.tool_approval_required'),
-        knowledgeState: parseKnowledgeState(record['knowledge_state'])
-    };
-};
-
-const parseMcpConfig = (payload: OptionalJsonValue): McpConfig => {
-    return parseMcpConfigWithKnowledgeState(payload, (value) => {
-        if (isNullOrUndefined(value)) {
-            return null;
-        }
-        if (!isJsonValue(value)) {
-            throw new Error('Invalid TOOLS.MCP.knowledge_state');
-        }
-        return value;
-    });
 };
 
 const parseMcpFormValues = (payload: OptionalJsonValue): McpFormValues => {
@@ -108,14 +81,4 @@ const parseMcpToolList = (payload: OptionalJsonValue): McpTool[] => {
     return tools.map((entry) => parseMcpTool(entry));
 };
 
-const parseMcpCanonicalToolDefaults = (payload: OptionalJsonValue): McpCanonicalToolDefaults => {
-    const record = requireMcpObject(payload, 'Invalid MCP tools payload');
-    return {
-        defaultTools: requireToolNameList(record['canonical_default_tools'], 'TOOLS.MCP.canonical_default_tools'),
-        planTools: requireToolNameList(record['canonical_plan_tools'], 'TOOLS.MCP.canonical_plan_tools'),
-        executeTools: requireToolNameList(record['canonical_execute_tools'], 'TOOLS.MCP.canonical_execute_tools')
-    };
-};
-
-export { parseMcpCanonicalToolDefaults, parseMcpConfig, parseMcpConfigWithKnowledgeState, parseMcpFormValues, parseMcpToolList };
-export type { McpKnowledgeStateParser };
+export { parseMcpFormValues, parseMcpToolList };

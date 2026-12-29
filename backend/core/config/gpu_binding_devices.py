@@ -49,8 +49,7 @@ class GpuBindingVisibilityTokens:
 def is_gpu_binding_eligible_entry(entry: JSONDict) -> bool:
     if _entry_device_id(entry) is None:
         return False
-    compute_capable = entry.get("compute_capable")
-    if isinstance(compute_capable, bool) and not compute_capable:
+    if "compute_capable" in entry and entry["compute_capable"] is not True:
         return False
     if _entry_runtime_inactive(entry):
         return False
@@ -208,6 +207,7 @@ def _validate_selected_gpu_vendor(
         expected_vendor_label = expected_vendor.upper()
         raise ValidationError(
             f"GPU_BINDING selected '{label}', but {runtime_label} binding only supports {expected_vendor_label} GPUs.",
+            details={"reason": "backend_runtime_incompatible"},
         )
 
 

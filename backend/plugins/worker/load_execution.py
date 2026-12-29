@@ -17,7 +17,6 @@ from core.concurrency.cancellation_cleanup import (
 )
 from core.concurrency.ephemeral_tasks import create_ephemeral_task
 from core.errors.exception_coercion import coerce_to_soai_error
-from core.errors.exception_logging import log_exception
 from core.errors.exceptions import (
     InsufficientDiskSpaceError,
     ProcessError,
@@ -28,8 +27,7 @@ from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.filesystem.atomic_writes import atomic_create_text_content_exclusive
 from core.ipc.managed_worker import ManagedIpcWorkerDependencies
 from core.ipc.multiplexed import MultiplexedIpcServer
-from core.logging.plugin_log_files import resolve_plugin_log_path
-from core.logging.trace import get_logger
+from core.logging.plugin_log_files import resolve_plugin_worker_diagnostic_path
 from core.meta.paths import get_backend_root
 from core.system.native_runtime_probes import interpreter_probe_budget, native_phase_seconds
 from core.timing.constants import EXTENDED_TIMEOUT_SEC, LONG_REQUEST_TIMEOUT_SEC
@@ -61,7 +59,6 @@ from plugins.worker.worker_bootstrap import (
 
 __all__ = ("load_plugin_worker",)
 
-LOGGER_NAME = "SoAI.plugins.worker.load_execution"
 OPERATION_WORKER_LOAD_PLUGIN = "plugins.worker.controller.load_plugin"
 PLUGIN_WORKER_LOAD_EXCEPTIONS: tuple[type[Exception], ...] = (
     *RECOVERABLE_EXCEPTIONS,
@@ -106,7 +103,7 @@ async def load_plugin_worker(
             plugin_config=plugin_config,
             install_path=install_path,
         )
-        diagnostic_log_path = resolve_plugin_log_path(
+        diagnostic_log_path = resolve_plugin_worker_diagnostic_path(
             manager.dependencies.core.config,
             f"{plugin_name}.worker-{worker_id}-{secrets.token_hex(8)}.boot",
         )
@@ -171,23 +168,17 @@ async def load_plugin_worker(
         transferred = True
         return load_result
     except PLUGIN_WORKER_LOAD_EXCEPTIONS as exception:
-        log_exception(
-            get_logger(LOGGER_NAME),
-            coerce_to_soai_error(
-                exception,
-                operation=OPERATION_WORKER_LOAD_PLUGIN,
-                details={"worker_id": worker_id, "plugin_name": plugin_name},
-            ),
-            message="Plugin worker load failed; terminating worker process.",
-            operation=OPERATION_WORKER_LOAD_PLUGIN,
+        error = coerce_to_soai_error(
+            exception,
             details={
                 "worker_id": worker_id,
                 "plugin_name": plugin_name,
                 "diagnostic_log_path": diagnostic_log_path,
             },
-            level="warning",
         )
-        raise
+        if error is exception:
+            raise
+        raise error from exception
     finally:
         if not transferred:
             await _release_failed_worker_acquisition(manager, plugin_name, acquisition)
@@ -231,6 +222,7 @@ async def _acquire_worker_runtime(
             surface=surface,
             install_path=install_path,
             download_reservation_scope_factory=host_router.download_reservation_scope,
+            removal_scope=partial(host_router.removal_scope, worker_id, plugin_name),
         ),
     )
     process = worker.process

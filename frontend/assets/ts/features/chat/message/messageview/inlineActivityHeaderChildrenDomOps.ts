@@ -23,6 +23,7 @@ type InlineActivityHeaderChildren = {
     leadingIcon: HTMLElement | null;
     statusLed: HTMLElement | null;
     icon: HTMLElement | null;
+    count: HTMLElement | null;
     name: HTMLElement | null;
     separatorDot: HTMLElement | null;
     preview: HTMLElement | null;
@@ -69,6 +70,7 @@ const resolveHeaderChildren = (header: HTMLElement, includeExiting = false): Inl
         leadingIcon: null,
         statusLed: null,
         icon: null,
+        count: null,
         name: null,
         separatorDot: null,
         preview: null,
@@ -76,6 +78,10 @@ const resolveHeaderChildren = (header: HTMLElement, includeExiting = false): Inl
     };
     for (const child of Array.from(header.children)) {
         if (!(child instanceof HTMLElement) || (!includeExiting && isPresenceExiting(child))) {
+            continue;
+        }
+        if (child.classList.contains('inline-activity-group-count')) {
+            resolved.count = child;
             continue;
         }
         if (resolved.stopButton === null && child.classList.contains(STOP_BUTTON_CLASS)) {

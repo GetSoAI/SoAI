@@ -3,14 +3,15 @@
 
 import { ensureError } from '@core/errors/coerce.ts';
 import { cancelReorderExit, playReorderExit } from '@core/animations/reorderMotion.ts';
+import { reconcilePresenceExit } from '@core/animations/presence/public.ts';
 import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
-import { addRootScroll, resetRootScroll, resolveCollectionScrollRoot } from '@core/data/boundedcollectionrenderer/scrollRoot.ts';
+import { restoreCollectionAnchorOffset, resetRootScroll, resolveCollectionScrollRoot } from '@core/data/boundedcollectionrenderer/scrollRoot.ts';
 import type { CollectionBuild, CollectionCommitAnchor, CollectionViewportAnchor } from '@core/data/boundedcollectionrenderer/types.ts';
 import { reconcileChildNodes, type ChildReconciliationOptions } from '@core/dom/childNodeReconciliation.ts';
 import { dom } from '@core/dom/dom.ts';
 import { captureToggleSwitchContinuity, type ToggleSwitchContinuity } from '@core/dom/toggleSwitchReconciliation.ts';
-import { syncElementShell } from '@core/dom/patching.ts';
-import { armCollectionCardRevealTargets, readStagedCollectionCardRevealDelay } from '@core/collectionpage/cardReveal.ts';
+import { syncAttributeValue, syncElementShell } from '@core/dom/patching.ts';
+import { COLLECTION_CARD_REVEAL_CLASS_NAMES, COLLECTION_CARD_REVEAL_STYLE_PROPERTIES, armCollectionCardRevealTargets, readStagedCollectionCardRevealDelay } from '@core/collectionpage/cardReveal.ts';
 
 interface FocusTarget {
     collectionId: string;
@@ -58,17 +59,21 @@ const createPlannedNode = <TItem>(build: CollectionBuild<TItem>, index: number, 
     return rendered;
 };
 
-const captureViewportAnchor = (container: HTMLElement, survivingNodes: ReadonlySet<HTMLElement> | null = null): CollectionCommitAnchor | null => {
+const captureViewportAnchor = (container: HTMLElement, survivingNodes: ReadonlySet<HTMLElement> | null = null, nearestSurvivor = false): CollectionCommitAnchor | null => {
     const root = resolveCollectionScrollRoot(container);
     const viewportTop = root instanceof HTMLElement ? measureLayoutBox(root).top : 0;
+    let preceding: CollectionCommitAnchor | null = null;
     for (const child of container.children) {
         if (!(child instanceof HTMLElement) || child.dataset['collectionId'] === undefined) continue;
         if (survivingNodes !== null && !survivingNodes.has(child)) continue;
         const rectangle = measureLayoutBox(child);
-        if (rectangle.bottom <= viewportTop) continue;
+        if (rectangle.bottom <= viewportTop) {
+            preceding = { element: child, offset: rectangle.top - viewportTop };
+            continue;
+        }
         return { element: child, offset: rectangle.top - viewportTop };
     }
-    return null;
+    return nearestSurvivor ? preceding : null;
 };
 
 const restoreViewportAnchor = (container: HTMLElement, anchor: CollectionCommitAnchor): void => {
@@ -76,8 +81,7 @@ const restoreViewportAnchor = (container: HTMLElement, anchor: CollectionCommitA
     const anchoredElement = anchor.element.isConnected ? anchor.element : identifier === undefined ? null : findExistingNode(container, identifier);
     if (anchoredElement === null) return;
     const root = resolveCollectionScrollRoot(container);
-    const viewportTop = root instanceof HTMLElement ? measureLayoutBox(root).top : 0;
-    addRootScroll(root, measureLayoutBox(anchoredElement).top - viewportTop - anchor.offset);
+    restoreCollectionAnchorOffset(root, anchoredElement, anchor.offset);
 };
 
 const restoreKeyedViewportAnchor = (container: HTMLElement, anchor: CollectionViewportAnchor): void => {
@@ -88,8 +92,7 @@ const restoreKeyedViewportAnchor = (container: HTMLElement, anchor: CollectionVi
     }
     for (const child of container.children) {
         if (!(child instanceof HTMLElement) || child.dataset['collectionId'] !== anchor.identifier) continue;
-        const viewportTop = root instanceof HTMLElement ? measureLayoutBox(root).top : 0;
-        addRootScroll(root, measureLayoutBox(child).top - viewportTop - anchor.offset);
+        restoreCollectionAnchorOffset(root, child, anchor.offset);
         return;
     }
 };
@@ -149,6 +152,11 @@ const startCollectionExit = <TItem>(build: CollectionBuild<TItem>, completion: {
 };
 
 const commitPlannedNodes = <TItem>(build: CollectionBuild<TItem>, mountedItemState?: ChildReconciliationOptions): void => {
+    const itemState: ChildReconciliationOptions = {
+        ...mountedItemState,
+        preservedClassNames: new Set([...COLLECTION_CARD_REVEAL_CLASS_NAMES, ...(mountedItemState?.preservedClassNames ?? [])]),
+        preservedStyleProperties: new Set([...COLLECTION_CARD_REVEAL_STYLE_PROPERTIES, ...(mountedItemState?.preservedStyleProperties ?? [])])
+    };
     for (const plannedNode of build.plannedNodes) cancelReorderExit(plannedNode);
     const oldChildren = Array.from(build.container.childNodes);
     const survivingNodes = new Set(build.plannedNodes);
@@ -165,10 +173,6 @@ const commitPlannedNodes = <TItem>(build: CollectionBuild<TItem>, mountedItemSta
             if (delay !== null) stagedReveals.set(current, delay);
         }
     }
-    for (const itemPatch of build.itemPatches) {
-        const delay = readStagedCollectionCardRevealDelay(itemPatch.element);
-        if (delay !== null) stagedReveals.set(itemPatch.element, delay);
-    }
     try {
         for (const child of Array.from(build.container.childNodes)) {
             if (!(child instanceof HTMLElement) || !survivingNodes.has(child)) child.remove();
@@ -180,8 +184,8 @@ const commitPlannedNodes = <TItem>(build: CollectionBuild<TItem>, mountedItemSta
             if (currentNode !== plannedNode) build.container.insertBefore(plannedNode, currentNode);
         }
         for (const itemPatch of build.itemPatches) {
-            syncElementShell({ target: itemPatch.element, source: itemPatch.replacement, ...mountedItemState });
-            reconcileChildNodes(itemPatch.element, Array.from(itemPatch.replacement.childNodes));
+            syncElementShell({ target: itemPatch.element, source: itemPatch.replacement, ...itemState });
+            reconcileChildNodes(itemPatch.element, Array.from(itemPatch.replacement.childNodes), { preservedClassNames: COLLECTION_CARD_REVEAL_CLASS_NAMES, preservedStyleProperties: COLLECTION_CARD_REVEAL_STYLE_PROPERTIES, reconcileElementShell: reconcilePresenceExit });
         }
         if (build.range !== null && build.policy !== null) build.gridScrollExtent?.apply(build.container, build.range, build.ids.length, build.policy);
     } catch (error) {
@@ -194,42 +198,11 @@ const commitPlannedNodes = <TItem>(build: CollectionBuild<TItem>, mountedItemSta
     if (build.focusOwner === 'renderer') restoreFocus(build.container, focusTarget);
 };
 
-const createEdgeLoader = (container: HTMLElement, edge: 'backward' | 'forward', label: string): HTMLElement => {
-    const content = container.ownerDocument.createElement('div');
-    content.className = 'collection-edge-loader-content';
-    const spinner = container.ownerDocument.createElement('span');
-    spinner.className = 'loading-spinner';
-    spinner.setAttribute('aria-hidden', 'true');
-    const text = container.ownerDocument.createElement('span');
-    text.className = 'loading-text';
-    text.textContent = label;
-    content.append(spinner, text);
-    if (container instanceof HTMLTableSectionElement) {
-        const row = container.ownerDocument.createElement('tr');
-        const cell = container.ownerDocument.createElement('td');
-        const firstRow = dom.resolve('tr', container);
-        cell.colSpan = Math.max(1, firstRow?.children.length ?? 1);
-        cell.append(content);
-        row.append(cell);
-        row.dataset['collectionLoader'] = edge;
-        row.setAttribute('role', 'status');
-        row.setAttribute('aria-live', 'polite');
-        return row;
-    }
-    const loader = container.ownerDocument.createElement('div');
-    loader.append(content);
-    loader.dataset['collectionLoader'] = edge;
-    loader.setAttribute('role', 'status');
-    loader.setAttribute('aria-live', 'polite');
-    return loader;
+const restoreCollectionBuildStatus = <TItem>(build: CollectionBuild<TItem>): void => {
+    if (build.loadingState === null) return;
+    syncAttributeValue(build.container, 'aria-busy', build.loadingState.ariaBusy);
+    syncAttributeValue(build.container, 'aria-label', build.loadingState.ariaLabel);
+    build.loadingState = null;
 };
 
-const removeBuildLoader = <TItem>(build: CollectionBuild<TItem>): void => {
-    if (build.loader === null) return;
-    const anchor = build.edge === 'backward' ? captureViewportAnchor(build.container) : null;
-    build.loader.remove();
-    build.loader = null;
-    if (anchor !== null) restoreViewportAnchor(build.container, anchor);
-};
-
-export { captureViewportAnchor, commitPlannedNodes, createEdgeLoader, createPlannedNode, indexExistingCollectionNodes, removeBuildLoader, restoreKeyedViewportAnchor, restoreViewportAnchor, startCollectionExit };
+export { captureViewportAnchor, commitPlannedNodes, createPlannedNode, indexExistingCollectionNodes, restoreCollectionBuildStatus, restoreKeyedViewportAnchor, restoreViewportAnchor, startCollectionExit };

@@ -3,6 +3,13 @@
 
 @layer foundations {
     :root {
+        --border-collection-highlight-width: var(--border-width-1);
+        --border-collection-highlight-color-strength: 45%;
+        --surface-icon-card-hover: color-mix(in srgb, var(--accent-primary) 6%, transparent);
+        --surface-icon-card-selected: color-mix(in srgb, var(--accent-primary) 14%, transparent);
+        --border-icon-card-selected: color-mix(in srgb, var(--accent-primary) 60%, transparent);
+        --layout-collection-empty-state-min-height: 400px;
+        --layout-collection-list-empty-state-top: var(--control-height);
         --layout-collection-card-min-width: 320px;
         --layout-collection-card-max-width: 330px;
         --layout-collection-card-min-height: 420px;

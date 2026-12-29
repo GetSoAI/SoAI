@@ -8,7 +8,6 @@ import type { MessagingPlatform } from '@core/chat/conversationSource.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 import type { ToolActivityCodeDiff } from '@core/chat/codeDiffParsing.ts';
 import type { AssistantCompletedUsage, AssistantEventTimelineItem, AssistantTimelineType } from '@core/realtime/eventcontracts/assistantTimelineTypes.ts';
-import type { TelemetryValue } from '@core/telemetry/contracts.ts';
 import type { WebuiMessageContentPart } from '@core/api/contracts/webuiMessageContentPartContract.ts';
 import type { ConversationModelSettings } from '@core/chat/executionSettingsTypes.ts';
 import type { SoaiPathDraftRecord } from '@features/chat/attachments/soaiPathDraftRecords.ts';
@@ -102,6 +101,7 @@ interface SoaiCompactionMarker {
 }
 
 interface ChatMessageFields {
+    hydrationFailure?: string;
     attachmentMissingCapabilities?: Record<string, string[]>;
     id?: string | number;
     content?: ChatContent;
@@ -113,6 +113,7 @@ interface ChatMessageFields {
     name?: string;
     toolCallId?: string;
     soaiConversationInputId?: string;
+    participant?: { own: boolean; deletedAt: number | null; files: import('@core/api/contracts/peopleChat.ts').PeopleMessage['files'] };
     messagingSenderDisplayName?: string;
     messagingSenderId?: string;
     messageType?: ConversationMessageType;
@@ -133,6 +134,7 @@ interface ChatMessageFields {
     soaiCompaction?: SoaiCompactionMarker;
     soaiCompactionStats?: { count: number; tokensSaved: number };
     streamStatusPreviewText?: string;
+    streamWaitTimingRecovery?: number;
     streamStatusPreviewGeneratedAtMs?: number;
     streamStatusPreviewCooldownMs?: number;
     streamStatusPreviewTrigger?: string;
@@ -151,6 +153,7 @@ type ChatMessage = ChatMessageFields & ({ role: 'system' } | { role: 'developer'
 type ConversationMessage = ChatMessage;
 
 interface ConversationContract {
+    peopleSnapshot?: string;
     id?: string;
     title?: string;
     titleAutoUpdateAllowed?: boolean;
@@ -224,13 +227,6 @@ interface ThinkingTimelineItem {
     startedAtMs?: number;
 }
 
-interface ChatErrorHandler {
-    debug?: (scope: string, message: string, error?: TelemetryValue) => void;
-    info?: (scope: string, message: string, error?: TelemetryValue) => void;
-    warn?: (scope: string, message: string, error?: TelemetryValue) => void;
-    error?: (scope: string, message: string, error?: TelemetryValue) => void;
-}
-
 interface ChatAttachmentErrorHandler {
     (error: Error, title: string, options?: { notify?: boolean }): void;
 }
@@ -245,6 +241,8 @@ interface ChatAttachment {
     type: string;
     isImage: boolean;
     parseStatus: 'ready' | 'processing' | 'error';
+    statusCheckUnavailable?: boolean;
+    uploadAcceptanceUnconfirmed?: boolean;
     conversationId?: string;
     clientAttachmentId?: string;
     clientRequestId?: string;
@@ -260,6 +258,7 @@ interface ChatAttachment {
     state?: string;
     attachmentRevision?: number;
     createdAtMs?: number;
+    draftAddedAtMs?: number;
     updatedAtMs?: number;
     downloadUrl?: string;
     ragConversationId?: string;
@@ -281,9 +280,4 @@ interface ChatAttachmentUIManager {
     updateAttachmentsPreview(): void;
 }
 
-interface ChatConversationUIManager {
-    applyExecutionControls(): void;
-    setAutoScrollEnabled(enabled: boolean): void;
-}
-
-export type { MessageRole, ImageReference, BaseSegment, TextSegment, ThinkingSegment, ImageSegment, ToolFunctionCall, ToolCallSegment, ToolCall, StructuredContentSegment, ChatContentSegment, ChatContent, SoaiCompactionPromptMessage, SoaiCompactionMarker, ChatMessage, ConversationMessage, ConversationContract, ToolActivityStatus, ToolActivityCodeDiff, ToolActivityItem, ThinkingTimelineAnchorType, ThinkingTimelineItem, AssistantEventTimelineItem, ChatErrorHandler, ChatAttachmentErrorHandler, ChatAttachment, ChatAttachmentDraftSource, ChatAttachmentUIManager, ChatConversationUIManager };
+export type { MessageRole, ImageReference, BaseSegment, TextSegment, ThinkingSegment, ImageSegment, ToolFunctionCall, ToolCallSegment, ToolCall, StructuredContentSegment, ChatContentSegment, ChatContent, SoaiCompactionPromptMessage, SoaiCompactionMarker, ChatMessage, ConversationMessage, ConversationContract, ToolActivityStatus, ToolActivityCodeDiff, ToolActivityItem, ThinkingTimelineAnchorType, ThinkingTimelineItem, AssistantEventTimelineItem, ChatAttachmentErrorHandler, ChatAttachment, ChatAttachmentDraftSource, ChatAttachmentUIManager };

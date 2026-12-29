@@ -8,7 +8,7 @@ import type { StreamTransport } from '@core/realtime/streammanager/streamTranspo
 import type { BundleDefinition, BundleHandlers, ResourceListener, ResourceSubscriptionOptions } from '@core/realtime/streammanager/types.ts';
 import type { ResourceStateListener, ResourceValueListener } from '@core/realtime/streammanager/resources/resourceReconciliationTypes.ts';
 import { bindResourceTypedSubscription, createResourceTypedSubscription, removeResourceTypedSubscription } from '@core/realtime/streammanager/resources/resourceTypedSubscriptions.ts';
-import { hasResourceLiveDemand, releaseResourceDemand } from '@core/realtime/streammanager/resources/resourceActivationPolicy.ts';
+import { hasResourceLiveDemand, needsSubscribedStart, releaseResourceDemand } from '@core/realtime/streammanager/resources/resourceActivationPolicy.ts';
 import { isFunction } from '@core/typeGuards.ts';
 import { LifecycleCancellationError } from '@core/errors/lifecycleCancellation.ts';
 
@@ -49,7 +49,7 @@ class StreamSubscriptions {
             dispose();
             throw error;
         }
-        if (typedSubscriber.active && resource.status === 'unavailable' && this.#resources.ready && (resource.config.autoStart || options.ensureStart !== false)) {
+        if (typedSubscriber.active && needsSubscribedStart(resource) && this.#resources.ready && (resource.config.autoStart || options.ensureStart !== false)) {
             this.#resources.startOwned(key, 'Subscribed resource start');
         }
         return dispose;

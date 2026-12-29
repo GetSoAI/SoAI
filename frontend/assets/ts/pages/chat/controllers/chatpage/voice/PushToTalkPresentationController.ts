@@ -4,7 +4,7 @@
 import { inlineDelta, isRtl } from '@core/layout/direction.ts';
 import { AnimationFrameRenderQueue } from '@core/animations/renderQueue.ts';
 import { isReducedAnimationScope, scaleAnimationDurationMs } from '@core/animations/speed.ts';
-import { measureLayoutBox, measureLayoutViewport, type GeometryPoint } from '@core/layout/elementGeometry.ts';
+import { measureLayoutBox, measureUiViewportBox, type GeometryPoint } from '@core/layout/elementGeometry.ts';
 import type { AudioRecordingTimerHost } from '@features/chat/public.ts';
 
 const PUSH_TO_TALK_CANCEL_DISTANCE_PX = 88;
@@ -37,9 +37,9 @@ class PushToTalkPresentationController {
         this.#start = start;
         this.#timers = timers;
         const box = measureLayoutBox(button);
-        const viewportWidth = measureLayoutViewport(button).width;
-        const inlineStartDistance = isRtl(button) ? viewportWidth - start.x : start.x;
-        const inlineStartEdge = isRtl(button) ? viewportWidth - box.right : box.left;
+        const viewport = measureUiViewportBox(button);
+        const inlineStartDistance = isRtl(button) ? viewport.right - start.x : start.x - viewport.left;
+        const inlineStartEdge = isRtl(button) ? viewport.right - box.right : box.left - viewport.left;
         const availableDistance = Math.max(0, inlineStartDistance - PUSH_TO_TALK_VIEWPORT_MARGIN_PX);
         this.#cancelDistance = Math.min(PUSH_TO_TALK_CANCEL_DISTANCE_PX, Math.max(PUSH_TO_TALK_CANCEL_MINIMUM_PX, availableDistance));
         const scaledInlineExpansion = (box.width * (PUSH_TO_TALK_RECORDING_SCALE - 1)) / 2;

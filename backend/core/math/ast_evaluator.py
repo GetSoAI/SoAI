@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -17,12 +17,11 @@ from core.math.errors import (
 )
 from core.math.expression_limits import MAX_ERROR_DETAIL_CHARS
 from core.math.expression_parsing import read_binary_chain, read_real_literal
+from core.math.expression_structure import NUMERIC_LIST_ARGUMENT_MESSAGE, read_math_call
 from core.math.function_catalog import (
     MATH_MODE_NUMERIC,
     MathFunctionSpec,
-    require_math_function_spec,
     resolve_math_name,
-    validate_math_call_arity,
 )
 from core.math.numeric_operators import (
     apply_binary_operator,
@@ -40,13 +39,10 @@ if TYPE_CHECKING:
 
 __all__ = (
     "NumericEvaluationContext",
-    "call_argument_nodes",
     "describe_function_failure",
     "eval_node",
-    "read_math_call",
 )
 
-_LIST_ARGUMENT_MESSAGE = "Lists are only allowed as the single argument of functions that take several values, such as sum([1, 2, 3]) or mean([...])"
 _FUNCTION_FAILURE_DESCRIPTIONS = (
     ("math domain error", "the argument is outside the function's domain"),
     ("math range error", "the result is outside the floating-point range"),
@@ -95,16 +91,8 @@ def eval_node(node: ast.AST, context: NumericEvaluationContext, *, depth: int) -
     if isinstance(node, ast.Call):
         return _evaluate_call(node, context, depth=depth)
     if isinstance(node, ast.List):
-        raise build_multiple_results_error(_LIST_ARGUMENT_MESSAGE)
+        raise build_multiple_results_error(NUMERIC_LIST_ARGUMENT_MESSAGE)
     raise build_unsupported_element_error(node)
-
-
-def call_argument_nodes(
-    spec: MathFunctionSpec, arguments: Sequence[ast.expr]
-) -> Sequence[ast.expr]:
-    if spec.accepts_value_list and len(arguments) == 1 and isinstance(arguments[0], ast.List):
-        return arguments[0].elts
-    return arguments
 
 
 def describe_function_failure(exception: BaseException) -> str:
@@ -116,9 +104,14 @@ def describe_function_failure(exception: BaseException) -> str:
         return "division by zero"
     if isinstance(exception, OverflowError):
         return "a value is too large for floating-point arithmetic"
-    if isinstance(exception, LookupError | AttributeError):
+    if isinstance(exception, TypeError):
+        return "the arguments have incompatible types or dimensions; check the function signature"
+    if isinstance(exception, LookupError | AttributeError | RuntimeError):
         return "the symbolic engine could not handle this input; rewrite it or split it into steps"
-    return detail[:MAX_ERROR_DETAIL_CHARS] or type(exception).__name__
+    return (
+        detail[:MAX_ERROR_DETAIL_CHARS]
+        or "the function could not evaluate these arguments; rewrite it or split it into steps"
+    )
 
 
 def _resolve_name(name: str, context: NumericEvaluationContext) -> MathValue:
@@ -193,19 +186,3 @@ def _evaluate_call(node: ast.Call, context: NumericEvaluationContext, *, depth: 
     if isinstance(result, bool) or not isinstance(result, int | float):
         raise MathExpressionError(f"Function {spec.name}(...) returned a non-number result")
     return ensure_finite_number(result)
-
-
-def read_math_call(
-    node: ast.Call, *, mode: str, specs: Mapping[str, MathFunctionSpec]
-) -> tuple[MathFunctionSpec, Sequence[ast.expr]]:
-    if not isinstance(node.func, ast.Name):
-        raise MathExpressionError(
-            "Only direct function calls are allowed (e.g. sin(x)); write multiplication explicitly, e.g. 2*(x + 1)"
-        )
-    name = node.func.id
-    spec = require_math_function_spec(name, mode=mode, specs=specs)
-    if node.keywords:
-        raise MathExpressionError("Keyword arguments are not supported")
-    argument_nodes = call_argument_nodes(spec, node.args)
-    validate_math_call_arity(spec, len(argument_nodes))
-    return spec, argument_nodes

@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterator
 from core.errors.exceptions import ModelOutputContractError
 from core.events.types_models_streaming import StreamChunkEvent
 from core.logging.protocols import LoggerProtocol
+from core.openai.model_output_contract_errors import MODEL_OUTPUT_CONTRACT_ERROR_CODE
 from core.openai.quota_enforcement_constants import (
     STREAMING_QUOTA_CUTOFF_REASON,
 )
@@ -16,6 +17,7 @@ from core.openai.sse_block_decoder import (
     is_valid_openai_decoded_block,
 )
 from core.openai.stream_frame_processing import process_openai_stream_frame
+from core.openai.stream_transcript.retention_budget import OpenAIStreamRetentionExceededError
 from core.openai.streaming_text_deltas import extract_openai_streaming_output_deltas
 from core.openai.streaming_tool_calls import rewrite_missing_tool_call_ids_in_sse_frame
 from core.openai.streaming_usage import withhold_openai_chunk_usage
@@ -73,6 +75,7 @@ def iter_stream_bytes_from_chunk_event(
             raise OpenAIStreamAbortRequested(message, "invalid_stream_error")
         try:
             raise_provider_sse_error_if_present(decoded_frame)
+            frame = process_openai_stream_frame(validated_sse_event, decoded_frame=decoded_frame)
         except OpenAIStreamAbortRequested as exception:
             state.is_stream_successful = False
             state.abort_stream = True
@@ -80,7 +83,6 @@ def iter_stream_bytes_from_chunk_event(
             raise
         finally:
             del decoded_frame
-        frame = process_openai_stream_frame(validated_sse_event)
         if not state.stream_id and frame.stream_id is not None:
             state.stream_id = frame.stream_id
         if not state.stream_object and frame.stream_object is not None:
@@ -104,7 +106,16 @@ def iter_stream_bytes_from_chunk_event(
                     "insufficient_quota",
                 )
             if state.stream_transcript is not None:
-                state.stream_transcript.feed(filtered_chunk_text)
+                try:
+                    state.stream_transcript.feed(filtered_chunk_text)
+                except OpenAIStreamRetentionExceededError as exception:
+                    message = exception.public_message or exception.message
+                    state.is_stream_successful = False
+                    state.abort_stream = True
+                    schedule_task_cancel(message)
+                    raise OpenAIStreamAbortRequested(
+                        message, MODEL_OUTPUT_CONTRACT_ERROR_CODE
+                    ) from exception
             if state.public_usage_projection is not None:
                 yield state.public_usage_projection.project_frame(
                     filtered_chunk_text.encode("utf-8"),

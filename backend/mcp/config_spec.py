@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 __all__ = (
     "ConfigSpecEntry",
     "build_mcp_config_spec",
+    "build_mcp_tool_timeout_spec",
 )
 
 
@@ -39,6 +40,12 @@ class ConfigSpecEntry:
     default: ConfigDefault
     minimum: int | float | None = None
     maximum: float | None = None
+
+
+def build_mcp_tool_timeout_spec() -> ConfigSpecEntry:
+    return ConfigSpecEntry(
+        "tasks_tool_timeout_sec", "TOOLS.MCP.TASKS.TOOL_TIMEOUT_SEC", "float", 600.0, minimum=5.0
+    )
 
 
 def build_mcp_config_spec() -> tuple[ConfigSpecEntry, ...]:
@@ -150,13 +157,7 @@ def build_mcp_config_spec() -> tuple[ConfigSpecEntry, ...]:
             3600.0,
             minimum=60.0,
         ),
-        ConfigSpecEntry(
-            "tasks_tool_timeout_sec",
-            "TOOLS.MCP.TASKS.TOOL_TIMEOUT_SEC",
-            "float",
-            600.0,
-            minimum=5.0,
-        ),
+        build_mcp_tool_timeout_spec(),
         ConfigSpecEntry("rag_enabled", "TOOLS.RAG.ENABLED", "bool", True),
         ConfigSpecEntry("rag_chroma_path", "TOOLS.RAG.CHROMA_PATH", "raw", None),
         ConfigSpecEntry(

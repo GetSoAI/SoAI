@@ -3,12 +3,17 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict
 
 import psutil
 
-from core.runtime.process_identity_kill import force_kill_process_tree_matching_identity
+from core.platform.os import is_linux
+from core.runtime.process_identity_kill import (
+    force_kill_process_tree_matching_identity,
+    is_verified_unreaped_exit,
+)
 from core.runtime.process_identity_signals import (
     read_process_create_time_ms,
     wait_for_process_identity_mismatch_or_gone,
@@ -163,11 +168,17 @@ async def cleanup_backend_process_identities(
         if current_create_time_ms != create_time_value:
             mismatched.append(identity)
             continue
+        if is_linux() and await asyncio.to_thread(
+            is_verified_unreaped_exit, pid_value, create_time_value
+        ):
+            already_gone.append(identity)
+            continue
         kill_result = await force_kill_process_tree_matching_identity(
             pid_value,
             create_time_value,
             plugin_name,
             logger,
+            allow_unreaped_exit=True,
         )
         if kill_result.process_not_found:
             already_gone.append(identity)
@@ -182,6 +193,9 @@ async def cleanup_backend_process_identities(
             pid_value,
             create_time_value,
             timeout_sec=1.0,
+        ) and not (
+            is_linux()
+            and await asyncio.to_thread(is_verified_unreaped_exit, pid_value, create_time_value)
         ):
             logger.critical(
                 "Backend process identity for plugin '%s' PID %s still matches after force-kill.",

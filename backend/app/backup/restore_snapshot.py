@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -16,6 +17,7 @@ from app.backup.copy_no_symlinks.tree_copy import (
     sync_copy_tree_no_symlinks,
     sync_fsync_directory_tree,
 )
+from app.backup.copy_no_symlinks.tree_hashing import sync_hash_directory_no_symlinks
 from app.backup.restore_destinations import (
     ensure_restore_destination_is_safe,
     resolve_restore_destination,
@@ -27,12 +29,27 @@ from app.backup.restore_journal import (
     get_restore_journal_path,
     transition_restore_journal,
 )
+from app.backup.restore_replaced_directories import (
+    sync_discard_replaced_directory,
+    sync_set_directory_aside,
+)
+from app.backup.restore_snapshot_provenance import (
+    require_trusted_snapshot_database,
+    write_snapshot_database_provenance,
+)
 from core.backup.manifest import normalize_manifest_rel_path
+from core.backup.paths import get_backup_relative_database_path
 from core.concurrency.joined_thread_call import run_joined_thread_call
-from core.errors.exceptions import StateError
+from core.errors.exceptions import StateError, ValidationError
 from core.filesystem.async_queries import async_isdir, async_path_exists
 from core.filesystem.atomic_write_primitives import fsync_directory
 from core.logging.protocols import LoggerProtocol
+from database.core.sqlite_restore_gate import (
+    require_no_wal_sidecars,
+    sync_open_sqlite_restore_gate,
+    sync_transfer_sqlite_database,
+    sync_write_sqlite_snapshot,
+)
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -98,9 +115,11 @@ async def create_pre_restore_snapshot(
     backups_path: str,
     manifest_files: JSONDict,
     restore_destinations: dict[str, str],
+    database_gate: sqlite3.Connection | None,
     log: LoggerProtocol,
 ) -> RestoreJournalState:
     snapshot_path = get_pre_restore_snapshot_path(backups_path)
+    database_rel_path = get_backup_relative_database_path()
     snapshot_items: dict[str, RestoreJournalItem] = {}
     for rel_path in manifest_files:
         normalized_rel_path = normalize_manifest_rel_path(str(rel_path))
@@ -142,7 +161,24 @@ async def create_pre_restore_snapshot(
             ),
             task_name="backup-restore-snapshot-parent-create",
         )
-        if await async_isdir(snapshot_item.destination_path):
+        if rel_path == database_rel_path:
+            if database_gate is None:
+                raise StateError("A database snapshot requires exclusive SQLite ownership.")
+            await run_joined_thread_call(
+                sync_write_sqlite_snapshot,
+                database_gate,
+                snapshot_item_path,
+                task_name="backup-restore-snapshot-database",
+                retain_resources_until_complete=True,
+            )
+            await run_joined_thread_call(
+                write_snapshot_database_provenance,
+                snapshot_path,
+                rel_path,
+                task_name="backup-restore-snapshot-database-provenance",
+                retain_resources_until_complete=True,
+            )
+        elif await async_isdir(snapshot_item.destination_path):
             await run_joined_thread_call(
                 sync_copy_tree_no_symlinks,
                 snapshot_item.destination_path,
@@ -177,9 +213,55 @@ async def create_pre_restore_snapshot(
     return prepared_state
 
 
+def _sync_rollback_database(
+    snapshot_path: str,
+    rel_path: str,
+    destination_path: str,
+    database_gate: sqlite3.Connection | None,
+) -> None:
+    require_trusted_snapshot_database(snapshot_path, rel_path)
+    snapshot_item_path = os.path.join(snapshot_path, rel_path)
+    if database_gate is not None:
+        sync_transfer_sqlite_database(snapshot_item_path, database_gate)
+        return
+    require_no_wal_sidecars(destination_path)
+    recovery_gate = sync_open_sqlite_restore_gate(destination_path)
+    try:
+        sync_transfer_sqlite_database(snapshot_item_path, recovery_gate)
+    finally:
+        recovery_gate.close()
+
+
+def _sync_directory_matches_snapshot(snapshot_item_path: str, destination_path: str) -> bool:
+    try:
+        return sync_hash_directory_no_symlinks(destination_path) == sync_hash_directory_no_symlinks(
+            snapshot_item_path
+        )
+    except (OSError, StateError, ValidationError):
+        return False
+
+
+def _sync_rollback_directory(snapshot_item_path: str, destination_path: str) -> bool:
+    if os.path.isdir(destination_path):
+        if _sync_directory_matches_snapshot(snapshot_item_path, destination_path):
+            return False
+        sync_discard_replaced_directory(sync_set_directory_aside(destination_path))
+    else:
+        sync_remove_tree_no_symlinks(destination_path)
+    sync_copy_tree_no_symlinks(snapshot_item_path, destination_path)
+    sync_fsync_directory_tree(destination_path)
+    return True
+
+
+def _sync_rollback_file(snapshot_item_path: str, destination_path: str) -> None:
+    sync_remove_tree_no_symlinks(destination_path)
+    sync_copy_file_no_symlinks(snapshot_item_path, destination_path)
+
+
 async def rollback_from_snapshot(
     *,
     state: RestoreJournalState,
+    database_gate: sqlite3.Connection | None,
     log: LoggerProtocol,
 ) -> int:
     snapshot_path = state.snapshot_path
@@ -210,37 +292,38 @@ async def rollback_from_snapshot(
                     "destination_path": destination_path,
                 },
             )
-        if await async_path_exists(destination_path):
+        if rel_path == get_backup_relative_database_path():
             await run_joined_thread_call(
-                sync_remove_tree_no_symlinks,
+                _sync_rollback_database,
+                snapshot_path,
+                rel_path,
                 destination_path,
-                task_name="backup-restore-rollback-destination-remove",
+                database_gate,
+                task_name="backup-restore-rollback-database",
                 retain_resources_until_complete=True,
             )
+            rollback_count += 1
+            continue
         await run_joined_thread_call(
             partial(os.makedirs, destination_parent, mode=0o700, exist_ok=True),
             task_name="backup-restore-rollback-parent-create",
         )
         if await async_isdir(snapshot_item_path):
-            await run_joined_thread_call(
-                sync_copy_tree_no_symlinks,
+            replaced = await run_joined_thread_call(
+                _sync_rollback_directory,
                 snapshot_item_path,
                 destination_path,
-                task_name="backup-restore-rollback-directory-copy",
+                task_name="backup-restore-rollback-directory",
                 retain_resources_until_complete=True,
             )
-            await run_joined_thread_call(
-                sync_fsync_directory_tree,
-                destination_path,
-                task_name="backup-restore-rollback-directory-sync",
-                retain_resources_until_complete=True,
-            )
+            if not replaced:
+                continue
         else:
             await run_joined_thread_call(
-                sync_copy_file_no_symlinks,
+                _sync_rollback_file,
                 snapshot_item_path,
                 destination_path,
-                task_name="backup-restore-rollback-file-copy",
+                task_name="backup-restore-rollback-file",
                 retain_resources_until_complete=True,
             )
         await run_joined_thread_call(

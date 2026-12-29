@@ -163,8 +163,10 @@ const deleteVirtualModel = async (dependencies: DeleteVirtualModelDependencies, 
         owner: dependencies.host.owner,
         title: i18n.t('models.modal.virtualModels.confirmDelete'),
         message: i18n.t('models.modal.virtualModels.confirmDeleteMessage', { name }),
+        irreversible: true,
         confirmText: i18n.t('common.delete'),
-        cancelText: i18n.t('common.cancel')
+        cancelText: i18n.t('common.cancel'),
+        variant: 'delete'
     });
     if (!confirmed) return;
     try {

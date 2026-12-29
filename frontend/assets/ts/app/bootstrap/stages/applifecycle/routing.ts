@@ -11,7 +11,7 @@ import { LifecycleCancellationError } from '@core/errors/lifecycleCancellation.t
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { isAiSetupResumeRequest } from '@core/routing/router/aiSetupRoutes.ts';
-import { AUTH_ROUTE_LOGIN, AUTH_ROUTE_WIZARD, resolveAuthenticatedRouteTarget } from '@core/routing/router/authRouteTarget.ts';
+import { AUTH_ROUTE_LOGIN, AUTH_ROUTE_WIZARD, normalizeRequestedRoute } from '@core/routing/router/authRouteTarget.ts';
 import type { PageInstance } from '@core/pagehost/types.ts';
 import type { NavigationDetail } from '@core/routing/router/types.ts';
 import type { Router } from '@core/routing/router/Router.ts';
@@ -98,7 +98,7 @@ const parseHashRoute = (router: Router, hash: string): ReturnType<Router['parseR
     }
 };
 
-export const resolveInitialRoute = ({ isAuthenticated, needsWizard, router, isWizardCompletionPending }: ResolveInitialRouteOptions): RouteKey => {
+export const resolveInitialRoute = ({ isAuthenticated, needsWizard, router, isWizardCompletionPending }: ResolveInitialRouteOptions): RouteKey | null => {
     const hash = getLocation().hash.slice(1);
     const parsed = parseHashRoute(router, hash);
 
@@ -121,7 +121,7 @@ export const resolveInitialRoute = ({ isAuthenticated, needsWizard, router, isWi
         return hash;
     }
 
-    return resolveAuthenticatedRouteTarget(router, { currentRoute: hash });
+    return normalizeRequestedRoute(router, hash);
 };
 
 export const resolveLoggedOutRoute = (wizardStatus: WizardStatus | null): RouteKey => {
@@ -171,7 +171,13 @@ export const ensureRouteRendered = async ({ route, router }: EnsureRouteRendered
     throw new Error(i18n.t('app.errors.routeNotReady'));
 };
 
-export const ensureBootstrapRouteRendered = async (router: BootstrapRouteRouter): Promise<string> => {
+export const isLifecycleRouteReadyForEpoch = (router: Pick<Router, 'getPageOutlet'>, authEpoch: number): boolean => {
+    const outlet = router.getPageOutlet();
+    const owner = outlet.peekPageHost()?.getCurrentMountScope();
+    return outlet.getState?.() === 'ready' && owner?.authEpoch === authEpoch && owner.admission.isActive();
+};
+
+export const ensureBootstrapRouteRendered = async (router: BootstrapRouteRouter, authEpoch?: number): Promise<string> => {
     while (true) {
         const completion = router.getLatestNavigationCompletion();
         if (!completion || !router.initialized) throw new LifecycleCancellationError('Bootstrap navigation is no longer available', 'router-destroyed');
@@ -182,6 +188,7 @@ export const ensureBootstrapRouteRendered = async (router: BootstrapRouteRouter)
             navigationFailure = ensureError(error);
         }
         if (completion !== router.getLatestNavigationCompletion()) continue;
+        if (authEpoch !== undefined && !isLifecycleRouteReadyForEpoch(router, authEpoch)) throw navigationFailure ?? new Error(i18n.t('app.errors.routeNotReady'));
         if (navigationFailure && router.getPageOutlet().getState?.() !== 'ready') throw navigationFailure;
         try {
             await ensureRouteRendered({ route: router.getCurrentRoute(), router });

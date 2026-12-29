@@ -16,13 +16,19 @@ interface ThemeManagerDependencies {
     host: ThemeManagerHost;
     canManageSolidBackground: boolean;
     getGrantedActions: () => ReadonlySet<string>;
-    dashboardProductTitle: () => (() => string) | null;
     updatePreferenceToggleLabel: (element: Element, enabled?: boolean) => void;
 }
 
 interface CurrentWallpaper {
     url: string;
     metadata: WallpaperMetadata | null;
+}
+
+interface UiPreferenceDraftPort {
+    get: (key: UiPreferenceKey) => JsonValue | null | undefined;
+    set: (key: UiPreferenceKey, value: JsonValue | null | undefined) => void;
+    commit: (key: UiPreferenceKey, value: JsonValue) => void;
+    onChange: (listener: () => void) => () => void;
 }
 
 interface ThemeManagerHost extends PageDomOwnerHost, PageResourcesOwnerHost, PageFeedbackOwnerHost {
@@ -32,8 +38,7 @@ interface ThemeManagerHost extends PageDomOwnerHost, PageResourcesOwnerHost, Pag
     deleteWallpaper: () => Promise<void>;
     getWallpaperStatus: (signal?: AbortSignal) => Promise<WallpaperInfoResponse>;
     storage: StorageService;
-    getUiPrefValue: (key: UiPreferenceKey) => JsonValue | null | undefined;
-    setUiPrefValue: (key: UiPreferenceKey, value: JsonValue | null | undefined) => void;
+    uiPrefs: UiPreferenceDraftPort;
     runWithBoundary: <T>(name: string, task: () => Promise<T> | T) => Promise<T>;
     getCurrentWallpaper: () => CurrentWallpaper | null;
     getWallpaperPresence: () => WallpaperPresence;
@@ -49,8 +54,6 @@ type AddThemeManagerCleanup = (cleanup: () => void) => void;
 
 type RunDetachedWithBoundary = (operationName: string, task: () => Promise<void>) => void;
 
-type CustomizationType = 'sidebar' | 'dashboard';
-
 interface ThemeViewContext {
     host: ThemeManagerHost;
     canManageSolidBackground: boolean;
@@ -60,4 +63,4 @@ interface ThemeViewContext {
     getPreferenceStateLabels: () => ToggleLabelState;
 }
 
-export type { AddThemeManagerCleanup, CurrentWallpaper, CustomizationType, RunDetachedWithBoundary, ThemeManagerDependencies, ThemeManagerHost, ThemeViewContext };
+export type { AddThemeManagerCleanup, CurrentWallpaper, RunDetachedWithBoundary, ThemeManagerDependencies, ThemeManagerHost, ThemeViewContext, UiPreferenceDraftPort };

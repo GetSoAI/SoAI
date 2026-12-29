@@ -28,6 +28,10 @@ const capabilitySignature = (capability: GpuCapabilityControlInfo | GpuClockCapa
     }
     return sortedRecord({
         supported: capability.supported === true,
+        numericSupported: capability.numericSupported ?? null,
+        autoSupported: capability.autoSupported ?? null,
+        allowedValues: capability.allowedValues ?? null,
+        clockControlType: 'clockControlType' in capability && typeof capability.clockControlType === 'string' ? capability.clockControlType : null,
         min: typeof capability.min === 'number' ? capability.min : null,
         max: typeof capability.max === 'number' ? capability.max : null,
         minimum: typeof capability.minimum === 'number' ? capability.minimum : null,
@@ -87,6 +91,7 @@ const buildGpuCapabilitiesRenderSignature = (capabilities: GpuCapabilitiesByInde
             deviceId: gpu.deviceId ?? null,
             index: typeof gpu.index === 'number' || typeof gpu.index === 'string' ? String(gpu.index) : null,
             name: gpu.name ?? null,
+            displayName: gpu.displayName ?? null,
             type: gpu.type ?? null,
             controls: sortedRecord(controls)
         });

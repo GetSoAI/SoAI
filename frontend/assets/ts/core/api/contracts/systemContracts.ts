@@ -86,6 +86,7 @@ type SystemStatusResponse = {
     hardware: JsonObject;
     orchestrator: JsonObject;
     systemState: JsonObject;
+    storageSpace: { low: boolean };
 };
 interface MessageResponse {
     message: string;
@@ -125,7 +126,7 @@ interface SystemLogSourcesResponse {
     sources: string[];
 }
 
-const decodeMessage = (value: ApiResponsePayload, label: string): MessageResponse => {
+const decodeMessageResponse = (value: ApiResponsePayload, label: string): MessageResponse => {
     const record = requireRecord(value, label);
     return { message: readRequiredStringValue(record['message'], `${label}.message`) };
 };
@@ -231,11 +232,21 @@ const decodeSystemStateDefinitions = (value: ApiResponsePayload): SystemStateDef
 const decodeSystemStatus = (value: ApiResponsePayload): SystemStatusResponse => {
     const record = requireRecord(value, 'System status response');
     decodeHardwareComponentStatuses(requireRecord(record['hardware'], 'System status response.hardware')['component_status']);
-    return { timestampMs: readRequiredFiniteIntegerValue(record['timestamp_ms'], 'System status response.timestamp_ms'), soaiVersion: readRequiredTrimmedStringValue(record['soai_version'], 'System status response.soai_version'), mainState: readNullableTrimmedStringValue(record['main_state'], 'System status response.main_state'), pluginStates: requireRecord(record['plugin_states'], 'System status response.plugin_states'), pluginStateVersion: readRequiredNonNegativeIntegerValue(record['plugin_state_version'], 'System status response.plugin_state_version'), hardware: requireRecord(record['hardware'], 'System status response.hardware'), orchestrator: requireRecord(record['orchestrator'], 'System status response.orchestrator'), systemState: requireRecord(record['system_state'], 'System status response.system_state') };
+    return {
+        timestampMs: readRequiredFiniteIntegerValue(record['timestamp_ms'], 'System status response.timestamp_ms'),
+        soaiVersion: readRequiredTrimmedStringValue(record['soai_version'], 'System status response.soai_version'),
+        mainState: readNullableTrimmedStringValue(record['main_state'], 'System status response.main_state'),
+        pluginStates: requireRecord(record['plugin_states'], 'System status response.plugin_states'),
+        pluginStateVersion: readRequiredNonNegativeIntegerValue(record['plugin_state_version'], 'System status response.plugin_state_version'),
+        hardware: requireRecord(record['hardware'], 'System status response.hardware'),
+        orchestrator: requireRecord(record['orchestrator'], 'System status response.orchestrator'),
+        systemState: requireRecord(record['system_state'], 'System status response.system_state'),
+        storageSpace: { low: readRequiredBooleanValue(requireRecord(record['storage_space'], 'System status response.storage_space')['low'], 'System status response.storage_space.low') }
+    };
 };
 
 const decodeJsonObject = (value: ApiResponsePayload, label: string): JsonObject => requireRecord(value, label);
-const decodeResetMessage = (value: ApiResponsePayload, label: string): MessageResponse => decodeMessage(value, label);
+const decodeResetMessage = (value: ApiResponsePayload, label: string): MessageResponse => decodeMessageResponse(value, label);
 
 const decodeCancellationRegistryReset = (value: ApiResponsePayload): CancellationRegistryResetResponse => {
     const record = requireRecord(value, 'Cancellation registry reset response');
@@ -275,5 +286,5 @@ const decodeRawResponse = (value: ApiResponsePayload, label: string): Response =
     return value;
 };
 
-export { decodeCancellationRegistryReset, decodeCancellationRegistrySweep, decodeCircuitBreakerSnapshot, decodeInstanceNameResponse, decodeJsonObject, decodeRawResponse, decodeRequirementsText, decodeResetMessage, decodeSecurityHardeningAudit, decodeSystemHealth, decodeSystemInfo, decodeSystemLicense, decodeSystemLogSnapshot, decodeSystemLogSources, decodeSystemStateDefinitions, decodeSystemStatus, decodeTaskCancellation, serializeInstanceNameUpdateRequest };
+export { decodeCancellationRegistryReset, decodeCancellationRegistrySweep, decodeCircuitBreakerSnapshot, decodeInstanceNameResponse, decodeJsonObject, decodeMessageResponse, decodeRawResponse, decodeRequirementsText, decodeResetMessage, decodeSecurityHardeningAudit, decodeSystemHealth, decodeSystemInfo, decodeSystemLicense, decodeSystemLogSnapshot, decodeSystemLogSources, decodeSystemStateDefinitions, decodeSystemStatus, decodeTaskCancellation, serializeInstanceNameUpdateRequest };
 export type { CancellationRegistryResetResponse, CancellationRegistrySweepResponse, CircuitBreakerSnapshot, InstanceNameResponse, MessageResponse, SecurityHardeningAudit, SecurityHardeningFinding, SystemHealthResponse, SystemInfoResponse, SystemLicenseResponse, SystemLogSnapshot, SystemLogSourcesResponse, SystemStateDefinition, SystemStateDefinitionsResponse, SystemStatusResponse, TaskCancellationResponse };

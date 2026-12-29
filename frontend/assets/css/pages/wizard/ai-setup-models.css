@@ -100,12 +100,7 @@
     }
 
     :where([data-section='wizard'], [data-page-scope='wizard']) .wizard-ai-details-list a {
-        display: inline-flex;
-        align-items: center;
-        gap: var(--space-1);
         min-height: var(--space-6);
-        color: var(--accent-green);
-        font-weight: 600;
     }
 
     :where([data-section='wizard'], [data-page-scope='wizard']) .wizard-ai-open-chat {

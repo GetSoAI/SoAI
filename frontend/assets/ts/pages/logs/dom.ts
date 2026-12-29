@@ -10,7 +10,6 @@ interface LogsDomHost {
 }
 
 const requireRoot = (host: LogsDomHost): HTMLElement => host.requireHTMLElement("[data-section='logs']");
-export const optionalLogsRoot = (host: LogsDomHost): HTMLElement | null => host.optionalHTMLElement("[data-section='logs']");
 
 const requireOutputContainer = (host: LogsDomHost): HTMLElement => host.requireHTMLElement('#logs-output-container');
 const requireOutput = (host: LogsDomHost): HTMLElement => host.requireHTMLElement('#logs-output');
@@ -30,6 +29,10 @@ export const requireLogsUi = (host: LogsDomHost): LogsUiRefs => {
         emptyState: requireEmptyState(host),
         emptyMessage: requireEmptyMessage(host),
         sourceSelect: requireLogSourceSelect(host),
+        sourceLabel: host.requireHTMLElement('#log-source-label'),
+        levelControl: host.requireHTMLElement('#log-level-control'),
+        levelSelect: narrowSelect(host.requireHTMLElement('#log-level-select'), 'log-level-select'),
+        levelLabel: host.requireHTMLElement('#log-level-label'),
         lineLimitSelect: requireLineLimitSelect(host),
         downloadButton: narrowButton(host.requireHTMLElement('#logs-download-all'), 'logs-download-all')
     };

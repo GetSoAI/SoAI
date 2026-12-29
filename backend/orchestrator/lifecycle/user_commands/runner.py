@@ -115,13 +115,14 @@ async def run_discovery_preempting_lifecycle_command(
         timeout_seconds=CONTROL_TIMEOUT_SEC,
     ) as discovery_settled:
         if discovery_settled:
-            await run_lifecycle_command(
-                deps,
-                plugin_name=plugin_name,
-                command=command,
-                action_name=action_name,
-                handler=handler,
-            )
+            with deps.orchestrator.scheduler_start_task_tracker.stop_scope(plugin_name):
+                await run_lifecycle_command(
+                    deps,
+                    plugin_name=plugin_name,
+                    command=command,
+                    action_name=action_name,
+                    handler=handler,
+                )
             return
         await send_error_event_and_finalize(
             command.reply_channel,

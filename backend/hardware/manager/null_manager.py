@@ -60,6 +60,10 @@ class NullHardwareManager:
     def nvidia_nvml_gate(self) -> NvmlGateProtocol:
         return self._nvidia_nvml_gate
 
+    @property
+    def storage_space_low(self) -> bool:
+        return False
+
     def get_network_info(self) -> JSONDict:
         return {}
 

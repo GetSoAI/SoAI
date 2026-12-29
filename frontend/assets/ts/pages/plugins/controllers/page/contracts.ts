@@ -4,7 +4,7 @@
 import type { HardwareSnapshotOptions } from '@core/api/types/hardware.ts';
 import type { AcceptedPowerActionResponse } from '@core/api/contracts/powerContracts.ts';
 import type { ConfigUpdateResponse } from '@core/api/contracts/configContracts.ts';
-import type { BackendVariantsResponse, PluginBackendUpdateStatus, PluginCompatibilityOverrideResponse } from '@core/api/contracts/pluginManagementContracts.ts';
+import type { ClonePort, BackendVariantsResponse, PluginBackendUpdateStatus, PluginCompatibilityOverrideResponse } from '@core/api/contracts/pluginManagementContracts.ts';
 import type { ManualInstallPathResponse } from '@core/api/contracts/manualInstallPathContracts.ts';
 import type { SuccessfulMutationResponse } from '@core/api/contracts/successfulMutationContract.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
@@ -44,6 +44,8 @@ interface PluginsApi {
     hardware: { snapshot(options?: HardwareSnapshotOptions): Promise<HardwareSnapshotResponse> };
     plugins: {
         checkBackendUpdate(pluginName: string, options?: { signal?: AbortSignal }): Promise<PluginBackendUpdateStatus>;
+        getClonePorts(pluginName: string, options?: { signal?: AbortSignal }): Promise<ClonePort[]>;
+        getBackendLicense(pluginName: string, revision: string, options?: { signal?: AbortSignal }): Promise<string | null>;
         getBackendVariants(pluginName: string, options?: { signal?: AbortSignal }): Promise<BackendVariantsResponse>;
         manualInstall(): Promise<ManualInstallPathResponse>;
         overrideIncompatibility(pluginName: string, override: boolean): Promise<PluginCompatibilityOverrideResponse>;

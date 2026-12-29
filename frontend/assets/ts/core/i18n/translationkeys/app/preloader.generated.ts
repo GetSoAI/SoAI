@@ -1,4 +1,5 @@
 /* SoAI - Frontend core Translation declarations for key group `app.preloader` [frontend/assets/ts/core/i18n/translationkeys/app/preloader.generated.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-export type AppPreloaderTranslationKey = 'app.preloader.loading' | 'app.preloader.logoAlt' | 'app.preloader.starting';
+export type AppPreloaderTranslationKey =
+    'app.preloader.failures.detailsLocation' | 'app.preloader.failures.reopen' | 'app.preloader.failures.restartAfterUpdate' | 'app.preloader.failures.startFromShortcut' | 'app.preloader.failures.startup' | 'app.preloader.failures.updateTimeout' | 'app.preloader.failures.webViewStopped' | 'app.preloader.logoAlt' | 'app.preloader.notices.duration' | 'app.preloader.notices.reopen' | 'app.preloader.steps.connecting' | 'app.preloader.steps.finishing.almostReady' | 'app.preloader.steps.finishing.finishingTouches' | 'app.preloader.steps.finishing.gettingReady' | 'app.preloader.steps.finishing.justAMoment' | 'app.preloader.steps.finishing.preparingWorkspace' | 'app.preloader.steps.finishingUpdate' | 'app.preloader.steps.installingUpdate' | 'app.preloader.steps.loadingInterface' | 'app.preloader.steps.opening' | 'app.preloader.steps.openingUpdate' | 'app.preloader.steps.preparing' | 'app.preloader.steps.reconnecting' | 'app.preloader.steps.starting' | 'app.preloader.steps.waitingForStop';

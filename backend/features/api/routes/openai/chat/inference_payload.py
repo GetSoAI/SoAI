@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from core.logging.trace import get_logger
 from core.openai.content_text_rendering import render_openai_content_text
+from core.openai.provider_replay import project_public_inference_payload
 from core.openai.tool_calls import extract_tool_calls_from_payload
 from core.runtime.request_context import RequestContext
 from core.tasks.task import Task
@@ -78,6 +79,7 @@ async def handle_inference_payload_response(
         if response_format == "completions"
         else dict(payload)
     )
+    payload_dict = project_public_inference_payload(payload_dict)
     logger = get_logger(LOGGER_NAME)
     tool_calls = extract_tool_calls_from_payload(payload_dict)
     if tool_calls:

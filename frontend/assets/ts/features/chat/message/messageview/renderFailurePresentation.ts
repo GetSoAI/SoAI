@@ -46,7 +46,7 @@ export const createRenderFailurePresenter = (dependencies: { renderHost: ChatMes
 
     const renderWithPreservedContent = (message: ChatMessage, error: Error, context: string): string => {
         const runtimeError = ensureError(error);
-        const errorText = i18n.t('chat.message.renderFailed');
+        const errorText = message.hydrationFailure === undefined ? i18n.t('chat.message.renderFailed') : i18n.t('chat.message.hydrationFailed');
         reportRenderFailure(message, runtimeError, context);
         return renderMessageRenderErrorWithPreservedContent(message, errorText, context);
     };

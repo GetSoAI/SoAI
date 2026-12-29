@@ -5,9 +5,9 @@
     :root.glass-disabled,
     body.glass-disabled {
         --control-menu-item-hover-bg: color-mix(in srgb, var(--glass-surface-interactive) 78%, var(--hover-layer-mix-base) 22%);
-        --glass-underlay-page: var(--glass-user-disabled-underlay-page);
-        --glass-underlay-surface: var(--glass-user-disabled-underlay-surface);
-        --ui-button-underlay-base: var(--glass-user-disabled-underlay-surface-base);
+        --glass-underlay-page: var(--glass-opaque-underlay-page);
+        --glass-underlay-surface: var(--glass-opaque-underlay-surface);
+        --ui-button-underlay-base: var(--glass-opaque-underlay-surface);
         --glass-surface-opacity: 90%;
         --glass-surface-strong-base: color-mix(in srgb, var(--glass-disabled-surface-strong-color) 75%, var(--glass-underlay-page));
         --modal-surface-background: var(--glass-surface-strong-base);
@@ -28,7 +28,6 @@
         --glass-surface-chat-input: color-mix(in srgb, var(--glass-surface-chat-input-base) var(--glass-surface-opacity), transparent);
         --glass-surface-overlay: color-mix(in srgb, var(--glass-surface-overlay-base) var(--glass-surface-opacity), transparent);
         --glass-surface-overlay-strong: color-mix(in srgb, var(--glass-surface-overlay-strong-base) var(--glass-surface-opacity), transparent);
-        --glass-surface-progress: color-mix(in srgb, var(--glass-surface-progress-base) var(--glass-surface-opacity), transparent);
         --glass-surface-terminal-btn: color-mix(in srgb, var(--glass-surface-terminal-btn-base) var(--glass-surface-opacity), transparent);
         --glass-surface-terminal-btn-hover: color-mix(in srgb, var(--glass-surface-terminal-btn-hover-base) var(--glass-surface-opacity), transparent);
         --alternating-grey-light: color-mix(in srgb, var(--alternating-grey-light-base) var(--glass-surface-opacity), transparent);
@@ -58,30 +57,16 @@
         --glass-surface-chat-message-user-badge: color-mix(in srgb, var(--glass-surface-chat-message-user) 90%, var(--glass-surface-medium));
     }
 
-    body.glass-disabled .header::before,
-    body.glass-disabled .sidebar,
-    body.glass-disabled .page-header-panel {
-        background: var(--glass-surface-darker);
+    body.glass-disabled .sidebar {
+        background-color: var(--glass-surface-darker);
     }
 
-    body.glass-disabled .chat-conversation-header.glass-surface--no-shadow {
-        background: var(--glass-surface-light);
+    body.glass-disabled .prompt-view-modal[data-surface-color] {
+        --ui-color-surface-underlay: var(--surface-item-underlay);
     }
 
-    body.glass-disabled :is(.automation-window-runs-root, .automation-automations-root) > .automation-pane-section > .automation-pane-section-header {
-        background-color: var(--glass-surface-medium);
-    }
-
-    body.glass-disabled :is(.glass-surface, .glass-surface-strong, .glass-surface-medium, .glass-surface-light, .glass-surface-darker, .glass-surface-weak, .glass-surface-interactive, .glass-surface-interactive-strong, .glass-surface-full).setting-change-surface:is(.modified, .is-invalid)::before {
-        background-color: color-mix(in srgb, var(--glass-surface-bg) 90%, transparent);
-    }
-
-    body.glass-disabled .prompt-view-modal[data-prompt-color] {
-        --prompt-modal-underlay: var(--glass-underlay-surface);
-    }
-
-    body.theme-dark.glass-disabled .prompt-view-modal[data-prompt-color] {
-        --prompt-modal-overlay-strong: 20%;
-        --prompt-modal-overlay-soft: 12%;
+    body.theme-dark.glass-disabled .prompt-view-modal[data-surface-color] {
+        --ui-color-surface-overlay-strong: 20%;
+        --ui-color-surface-overlay-soft: 12%;
     }
 }

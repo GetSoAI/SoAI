@@ -35,6 +35,7 @@ from features.api.streaming.websocket_openai_runtime import (
 )
 
 if TYPE_CHECKING:
+    from core.errors.payload import ErrorPublicPayload
     from core.hardware.protocols_storage import StorageManagerProtocol
     from core.types.json import JSONDict, JSONValue
     from features.api.runtime.container.enqueue_warning_tracker import (
@@ -133,6 +134,7 @@ async def fail_transcription_upload(
     state: OpenAiAudioTranscriptionState,
     message: str,
     code: str,
+    public_error: ErrorPublicPayload | None = None,
 ) -> None:
     await discard_transcription_upload(
         run_id=runtime.run_id,
@@ -143,7 +145,9 @@ async def fail_transcription_upload(
     enqueue_event_or_warn(
         enqueue_warning_tracker,
         connection.queue,
-        build_openai_audio_transcription_error(run_id=runtime.run_id, message=message, code=code),
+        build_openai_audio_transcription_error(
+            run_id=runtime.run_id, message=message, code=code, public_error=public_error
+        ),
         "OpenAI audio transcription error",
     )
 

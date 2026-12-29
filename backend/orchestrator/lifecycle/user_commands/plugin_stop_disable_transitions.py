@@ -4,15 +4,16 @@
 from __future__ import annotations
 
 import asyncio
+from typing import TYPE_CHECKING
 
 from core.errors.error_types import ErrorType
-from core.errors.exception_logging import log_exception
-from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.errors.exceptions import ServiceUnavailableError, SoAITimeoutError
 from core.events.types_base import Event
 from core.logging.trace import get_logger
 from core.orchestrator.stop_outcome import PluginStopOutcome
 from core.state.state_names import (
     ORCH_STATE_ERROR,
+    ORCH_STATE_QUARANTINED,
     ORCH_STATE_STOPPED,
     ORCH_STATE_STOPPING,
     PLUGIN_STATE_BACKEND_NOT_INSTALLED,
@@ -32,15 +33,19 @@ from orchestrator.lifecycle.user_commands.dependencies import (
     OrchestratorLifecycleUserCommandsDependencies,
 )
 
+if TYPE_CHECKING:
+    from core.state.state_names import PluginRuntimeStateName
+
 __all__ = (
+    "cancel_start_and_downloads_for_stop",
     "perform_stop_transition",
     "purge_plugin_work",
+    "send_clone_integrity_disable_error",
     "send_incompatible_disable_error",
     "send_missing_plugin_error",
 )
 
 LOGGER_NAME = "SoAI.orchestrator.lifecycle.plugin_stop_disable_transitions"
-OPERATION_CANCEL_START = "orchestrator.user_commands.cancel_scheduler_start"
 STOP_TRANSITION_NOOP_STATES = frozenset(
     {
         ORCH_STATE_STOPPED,
@@ -84,6 +89,20 @@ async def send_incompatible_disable_error(
     )
 
 
+async def send_clone_integrity_disable_error(
+    deps: OrchestratorLifecycleUserCommandsDependencies,
+    *,
+    reply_channel: asyncio.Queue[Event],
+    plugin_name: str,
+) -> None:
+    await send_error_event_and_finalize(
+        reply_channel,
+        f"Cannot disable plugin '{plugin_name}' during clone integrity recovery.",
+        ErrorType.CONFLICT,
+        registry=deps.task_registry,
+    )
+
+
 async def purge_plugin_work(
     deps: OrchestratorLifecycleUserCommandsDependencies,
     *,
@@ -100,11 +119,6 @@ async def purge_plugin_work(
         percent=10,
         message="Cancelling plugin work...",
     )
-    await cancel_scheduler_start_for_stop(
-        deps,
-        plugin_name=plugin_name,
-        completion_name=completion_name,
-    )
     await purge_plugin_requests(
         plugin_name=plugin_name,
         purge_reason=f"Plugin '{plugin_name}' is being {completion_name}.",
@@ -120,7 +134,7 @@ async def purge_plugin_work(
     )
 
 
-async def cancel_scheduler_start_for_stop(
+async def cancel_start_and_downloads_for_stop(
     deps: OrchestratorLifecycleUserCommandsDependencies,
     *,
     plugin_name: str,
@@ -130,28 +144,21 @@ async def cancel_scheduler_start_for_stop(
     timeout_sec = deps.orchestrator.config.get_float(
         "PLUGINS.STOP_START_TASK_CANCEL_TIMEOUT_SEC",
     )
-    try:
-        completed = await deps.orchestrator.scheduler_start_task_tracker.cancel_and_wait(
-            plugin_name=plugin_name,
-            cancellation_coordinator=deps.orchestrator.cancellation_coordinator,
-            reason=f"Plugin '{plugin_name}' is being {completion_name}.",
-            timeout_sec=timeout_sec,
-            logger=logger,
-        )
-    except RECOVERABLE_EXCEPTIONS as exception:
-        log_exception(
-            logger,
-            exception,
-            message="Failed to cancel scheduler start task before plugin stop.",
-            operation=OPERATION_CANCEL_START,
-            details={"plugin_name": plugin_name},
-            level="warning",
-        )
-        return
+    reason = f"Plugin '{plugin_name}' is being {completion_name}."
+    await deps.orchestrator.plugin_manager.lifecycle.cancel_running_model_downloads(
+        plugin_name, reason
+    )
+    completed = await deps.orchestrator.scheduler_start_task_tracker.cancel_and_wait(
+        plugin_name=plugin_name,
+        cancellation_coordinator=deps.orchestrator.cancellation_coordinator,
+        reason=reason,
+        timeout_sec=timeout_sec,
+        logger=logger,
+    )
     if not completed:
-        logger.error(
-            "Scheduler start task for plugin '%s' did not finish before stop continued.",
-            plugin_name,
+        raise SoAITimeoutError(
+            f"Startup cleanup for '{plugin_name}' is still running. Retry after cleanup completes.",
+            operation="orchestrator.user_commands.cancel_scheduler_start",
         )
 
 
@@ -161,6 +168,8 @@ async def perform_stop_transition(
     plugin_name: str,
     command_name: str,
     reply_channel: asyncio.Queue[Event],
+    stopped_state: PluginRuntimeStateName = ORCH_STATE_STOPPED,
+    stopped_reason: str = "Plugin stop process completed.",
 ) -> PluginStopOutcome:
     await send_task_progress_event(
         reply_channel,
@@ -169,25 +178,30 @@ async def perform_stop_transition(
         message="Stopping plugin...",
     )
     current_state = await deps.orchestrator.state_aggregator.get_plugin_status(plugin_name)
+    preserve_quarantine = stopped_state == ORCH_STATE_QUARANTINED
+    if preserve_quarantine and current_state != ORCH_STATE_QUARANTINED:
+        raise ServiceUnavailableError(f"Plugin '{plugin_name}' changed state before cleanup.")
     if current_state in STOP_TRANSITION_NOOP_STATES:
         return PluginStopOutcome(
             terminated=True,
             message=f"Plugin '{plugin_name}' is already stopped.",
         )
-    await publish_runtime_state_change_and_wait(
-        publisher=deps.lifecycle_publisher,
-        plugin_name=plugin_name,
-        new_state=ORCH_STATE_STOPPING,
-        reason=f"Plugin {command_name} requested by user.",
-    )
-    stop_outcome = await deps.shutdown.perform_plugin_stop_logic(plugin_name)
-    if not stop_outcome.terminated:
+    if not preserve_quarantine:
         await publish_runtime_state_change_and_wait(
             publisher=deps.lifecycle_publisher,
             plugin_name=plugin_name,
-            new_state=ORCH_STATE_ERROR,
-            reason=stop_outcome.message or "Plugin stop process failed.",
+            new_state=ORCH_STATE_STOPPING,
+            reason=f"Plugin {command_name} requested by user.",
         )
+    stop_outcome = await deps.shutdown.perform_plugin_stop_logic(plugin_name)
+    if not stop_outcome.terminated:
+        if not preserve_quarantine:
+            await publish_runtime_state_change_and_wait(
+                publisher=deps.lifecycle_publisher,
+                plugin_name=plugin_name,
+                new_state=ORCH_STATE_ERROR,
+                reason=stop_outcome.message or "Plugin stop process failed.",
+            )
         await send_task_complete_event(
             reply_channel,
             stop_outcome.message or f"Plugin '{plugin_name}' could not be stopped.",
@@ -196,10 +210,11 @@ async def perform_stop_transition(
             registry=deps.task_registry,
         )
         return stop_outcome
-    await publish_runtime_state_change_and_wait(
-        publisher=deps.lifecycle_publisher,
-        plugin_name=plugin_name,
-        new_state=ORCH_STATE_STOPPED,
-        reason="Plugin stop process completed.",
-    )
+    if not preserve_quarantine:
+        await publish_runtime_state_change_and_wait(
+            publisher=deps.lifecycle_publisher,
+            plugin_name=plugin_name,
+            new_state=stopped_state,
+            reason=stopped_reason,
+        )
     return stop_outcome

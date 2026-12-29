@@ -88,11 +88,11 @@ const runTaskAction = async (endpoint: string, options: RunStreamOptions = {}): 
     return manager.taskAction(endpoint, { method, body, handlers, operation });
 };
 
-const runTaskCommand = async (command: JsonObject, options: { handlers?: StreamActionHandlers; operation?: OperationMeta | null; signal?: AbortSignal } = {}): Promise<StreamActionHandle> => {
+const runTaskCommand = async (command: JsonObject, options: { handlers?: StreamActionHandlers; operation?: OperationMeta | null; signal?: AbortSignal; runId?: string } = {}): Promise<StreamActionHandle> => {
     const manager = options.signal === undefined ? await resolveStreamManager() : await raceWithAbortSignal(resolveStreamManager(), options.signal);
     const { handlers = {}, operation = null } = options;
     throwIfAborted(options.signal);
-    return manager.taskCommand(command, { handlers, operation });
+    return manager.taskCommand(command, { handlers, operation, ...(options.runId === undefined ? {} : { runId: options.runId }) });
 };
 
 const modelActions = Object.freeze({
@@ -167,11 +167,14 @@ const modelActions = Object.freeze({
             operationMeta.operationKey = 'wizard:local-model-download';
             operationMeta.requestId = requestId;
         }
+        const runId = parameters.wizard === undefined ? parameters.runId : undefined;
+        if (runId !== undefined) operationMeta.runId = runId;
         return runTaskCommand(
             { type: WEBSOCKET_MESSAGE_TYPES.MODEL_DOWNLOAD, body: payload, ...(requestId === null ? {} : { 'task_id': requestId }) },
             {
                 handlers: options.handlers ?? {},
                 ...(options.signal === undefined ? {} : { signal: options.signal }),
+                ...(runId === undefined ? {} : { runId }),
                 operation: operationMeta
             }
         );

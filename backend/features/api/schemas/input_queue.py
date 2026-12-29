@@ -14,6 +14,7 @@ from core.types.json import JSONDict, JSONValue
 from core.validation.attachment_content import require_attachment_content_list
 from core.validation.strings import coerce_optional_trimmed_str
 from core.workspaces.soai_path_link_codec import extract_soai_path_tokens
+from features.api.runtime.content_preview_feedback import parse_content_preview_feedback
 from features.api.schemas.json_fields import PydanticJSONValue
 from features.api.schemas.shared_validation import (
     require_client_identifier,
@@ -46,6 +47,8 @@ class InputQueueEnqueueRequest(SoAIV1StrictModel):
     client_id: str = Field(..., min_length=1, max_length=128)
     client_request_id: str = Field(..., min_length=1, max_length=128)
     fallback_to_prompt: StrictBool = False
+    steering_target_request_id: str | None = Field(default=None, min_length=1, max_length=128)
+    content_preview_feedback: dict[str, PydanticJSONValue] | None = None
 
     @field_validator("input_type")
     @classmethod
@@ -85,8 +88,25 @@ class InputQueueEnqueueRequest(SoAIV1StrictModel):
             raise ValidationError("client_request_id must be a non-empty string.")
         return normalized
 
+    @field_validator("steering_target_request_id")
+    @classmethod
+    def validate_steering_target_request_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return require_schema_text_field(
+            value, field_label="steering_target_request_id", suffix="must be a non-empty string."
+        )
+
     @model_validator(mode="after")
     def validate_payload(self) -> InputQueueEnqueueRequest:
+        if self.content_preview_feedback is not None:
+            if self.input_type != "prompt":
+                raise ValidationError("content_preview_feedback requires a prompt input.")
+            parse_content_preview_feedback(
+                {"content_preview_feedback": self.content_preview_feedback}
+            )
+        if self.steering_target_request_id is not None and self.input_type != "steer":
+            raise ValidationError("steering_target_request_id requires a steer input.")
         if self.fallback_to_prompt and self.input_type != "steer":
             raise ValidationError("fallback_to_prompt is only valid for steer inputs.")
         if self.text is None and not self.attachment_content:

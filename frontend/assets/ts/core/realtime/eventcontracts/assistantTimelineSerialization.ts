@@ -92,6 +92,6 @@ const serializeAssistantTimelinePayload = (payload: AssistantTimelinePayload): J
     ...(payload.referenceId !== undefined ? { 'reference_id': payload.referenceId } : {})
 });
 
-const serializeAssistantTimeline = (timeline: readonly AssistantEventTimelineItem[]): JsonObject[] => timeline.map((item) => ({ sequence: item.sequence, 'assistant_revision': item.assistantRevision, 'event_type': item.eventType, payload: serializeAssistantTimelinePayload(item.payload) }));
+const serializeAssistantTimeline = (timeline: readonly AssistantEventTimelineItem[]): JsonObject[] => timeline.map((item) => ({ sequence: item.sequence, 'assistant_revision': item.assistantRevision, 'event_type': item.eventType, ...(item.createdAtMs === undefined ? {} : { 'created_at_ms': item.createdAtMs }), payload: serializeAssistantTimelinePayload(item.payload) }));
 
 export { serializeAssistantTimeline, serializeAssistantTimelinePayload, serializeAssistantTimelineTool };

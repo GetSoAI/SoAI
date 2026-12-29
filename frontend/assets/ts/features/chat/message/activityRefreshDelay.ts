@@ -38,10 +38,6 @@ const resolveRunningInlineActivityRefreshDelayMs = (segments: MessageSegment[], 
     return refreshDelayMs;
 };
 
-const resolveHasRunningInlineRefreshActivity = (segments: MessageSegment[], nowMs: number): boolean => {
-    return resolveRunningInlineActivityRefreshDelayMs(segments, nowMs, 'all') !== null;
-};
-
 const canKnownDelayWinWithoutSegments = (refreshDelayMs: number | null): boolean => {
     return refreshDelayMs !== null && refreshDelayMs <= CHAT_ACTIVITY_DURATION_REFRESH_INTERVAL_MS;
 };
@@ -60,4 +56,4 @@ const resolveRunningActivityRefreshDelayMs = (message: ChatMessage, resolveSegme
     return earlierRefreshDelayMs(refreshDelayMs, inlineDelayMs);
 };
 
-export { resolveHasRunningInlineRefreshActivity, resolveRunningActivityRefreshDelayMs };
+export { resolveRunningActivityRefreshDelayMs };

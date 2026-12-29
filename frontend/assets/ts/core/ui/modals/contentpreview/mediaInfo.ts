@@ -1,7 +1,11 @@
 /* SoAI - Shared content preview media information helpers [frontend/assets/ts/core/ui/modals/contentpreview/mediaInfo.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { resolveUrlPathExtension } from '@core/filePathResolution.ts';
+import { ensureError } from '@core/errors/coerce.ts';
+import { errorHandler } from '@core/errorHandler.ts';
+import { resolvePathExtension } from '@core/filePathResolution.ts';
+import { resolveFileMimeType } from '@core/media/mimeTypes.ts';
+import { resolveHttpUrl } from '@core/security/public.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { formatBytes } from '@core/primitives/byteSize.ts';
 import { appendContentPreviewSourceReferenceMetric } from '@core/ui/modals/contentpreview/sourceReference.ts';
@@ -57,36 +61,28 @@ const appendContentPreviewMediaSourceReference = (documentRef: Document, host: H
     });
 };
 
-const resolveContentPreviewMediaExtension = (sourceReference: ContentPreviewSourceReference | null, sourceUrl: string): string | null => {
-    const sourceReferenceExtension = sourceReference ? resolveUrlPathExtension(sourceReference.value) : null;
-    if (sourceReferenceExtension) {
-        return sourceReferenceExtension;
+const resolveMediaUrlExtension = (value: string, baseUrl: string): string | null => {
+    if (/^\s*(?:blob|data):/i.test(value)) return null;
+    const resolved = resolveHttpUrl(value, baseUrl);
+    if (!resolved) return null;
+    const pathname = new URL(resolved).pathname;
+    const leaf = pathname.slice(pathname.lastIndexOf('/') + 1);
+    try {
+        return resolvePathExtension(decodeURIComponent(leaf));
+    } catch (error) {
+        errorHandler.debug('ContentPreviewMediaInfo', 'Invalid URL filename encoding', ensureError(error));
+        return null;
     }
-    return resolveUrlPathExtension(sourceUrl);
 };
 
-const isGenericBinaryContentType = (contentType: string): boolean => {
-    return contentType === 'application/octet-stream' || contentType === 'binary/octet-stream';
-};
-
-const resolveContentPreviewMediaFormatLabel = (contentType: string | null, sourceReference: ContentPreviewSourceReference | null, sourceUrl: string, expectedPrefix: 'audio/' | 'video/'): string => {
-    const normalizedType = contentType ? (contentType.split(';', 1)[0]?.trim() ?? '') : '';
-    if (normalizedType) {
-        if (normalizedType.startsWith(expectedPrefix)) {
-            const subtype = normalizedType.slice(expectedPrefix.length);
-            const primary = (subtype.split('+', 1)[0] ?? '').trim();
-            if (primary) {
-                return primary.toUpperCase();
-            }
-        }
-        const extension = resolveContentPreviewMediaExtension(sourceReference, sourceUrl);
-        if (extension && isGenericBinaryContentType(normalizedType)) {
-            return extension.toUpperCase();
-        }
-        return normalizedType;
-    }
-    const extension = resolveContentPreviewMediaExtension(sourceReference, sourceUrl);
-    return extension ? extension.toUpperCase() : i18n.t('common.unknown');
+const resolveContentPreviewMediaFormatLabel = ({ contentType, sourceReference, sourceUrl, title, documentRef }: Readonly<{ contentType: string | null; sourceReference: ContentPreviewSourceReference | null; sourceUrl: string; title: string; documentRef: Document }>): string => {
+    const sourceExtension = sourceReference ? (sourceReference.type === 'url' ? resolveMediaUrlExtension(sourceReference.value, documentRef.baseURI) : resolvePathExtension(sourceReference.value)) : null;
+    return (
+        resolveFileMimeType({
+            contentTypes: [contentType],
+            extensions: [sourceExtension, resolveMediaUrlExtension(sourceUrl, documentRef.baseURI), resolvePathExtension(title)]
+        }) ?? i18n.t('common.unknown')
+    );
 };
 
 const formatContentPreviewMediaDuration = (durationSeconds: number): string => {
@@ -103,7 +99,7 @@ const formatContentPreviewMediaDuration = (durationSeconds: number): string => {
     return `${minutes}:${String(seconds).padStart(2, '0')}`;
 };
 
-const createContentPreviewMediaInfo = (inputArguments: { documentRef: Document; sourceReference: ContentPreviewSourceReference | null; metadata: ContentPreviewImageMetadata | null; sourceUrl: string; expectedPrefix: 'audio/' | 'video/'; includeResolution: boolean }): Readonly<{ info: HTMLDListElement; resolution: ContentPreviewMediaInfoItem | null; duration: ContentPreviewMediaInfoItem }> => {
+const createContentPreviewMediaInfo = (inputArguments: { documentRef: Document; sourceReference: ContentPreviewSourceReference | null; metadata: ContentPreviewImageMetadata | null; sourceUrl: string; title: string; includeResolution: boolean }): Readonly<{ info: HTMLDListElement; resolution: ContentPreviewMediaInfoItem | null; duration: ContentPreviewMediaInfoItem }> => {
     const info = createContentPreviewMediaInfoHost(inputArguments.documentRef);
     appendContentPreviewMediaSourceReference(inputArguments.documentRef, info, inputArguments.sourceReference);
     const resolution = inputArguments.includeResolution ? createContentPreviewMediaInfoItem(inputArguments.documentRef, info, i18n.t('contentPreview.mediaInfo.resolution')) : null;
@@ -111,10 +107,10 @@ const createContentPreviewMediaInfo = (inputArguments: { documentRef: Document; 
     const size = createContentPreviewMediaInfoItem(inputArguments.documentRef, info, i18n.t('contentPreview.mediaInfo.size'));
     const duration = createContentPreviewMediaInfoItem(inputArguments.documentRef, info, i18n.t('contentPreview.mediaInfo.duration'));
 
-    format.value.textContent = resolveContentPreviewMediaFormatLabel(inputArguments.metadata?.contentType ?? null, inputArguments.sourceReference, inputArguments.sourceUrl, inputArguments.expectedPrefix);
+    format.value.textContent = resolveContentPreviewMediaFormatLabel({ contentType: inputArguments.metadata?.contentType ?? null, sourceReference: inputArguments.sourceReference, sourceUrl: inputArguments.sourceUrl, title: inputArguments.title, documentRef: inputArguments.documentRef });
     size.value.textContent = formatBytes(inputArguments.metadata?.contentLength ?? null);
 
     return Object.freeze({ info, resolution, duration });
 };
 
-export { createContentPreviewMediaInfo, formatContentPreviewMediaDuration };
+export { resolveContentPreviewMediaFormatLabel, createContentPreviewMediaInfo, formatContentPreviewMediaDuration };

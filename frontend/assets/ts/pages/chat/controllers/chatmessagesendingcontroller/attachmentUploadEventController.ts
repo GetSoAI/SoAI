@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isAbortError } from '@core/errors/abort.ts';
-import { resolveUploadFilesFromEvent, type ChatAttachmentIntake } from '@features/chat/public.ts';
+import { type ChatAttachmentIntake } from '@features/chat/public.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { refreshComposerState } from '@pages/chat/controllers/chatmessagesendingcontroller/effects.ts';
@@ -30,17 +30,4 @@ const handleAttachmentUploadFiles = async (host: MessageSendingHost, files: File
     refreshComposerState(host, { updateInputState: false });
 };
 
-const handleAttachmentUploadFromEvent = async (host: MessageSendingHost, event: Event, source: AttachmentUploadSource): Promise<void> => {
-    const errorTitle = i18n.t('chat.upload.errorTitle');
-    let files: File[];
-    try {
-        files = resolveUploadFilesFromEvent(event);
-    } catch (error) {
-        const runtimeError = ensureError(error);
-        host.platform.handleError(runtimeError, errorTitle, { notify: true });
-        throw runtimeError;
-    }
-    await handleAttachmentUploadFiles(host, files, source, host.services.getAttachmentManager().captureIntake());
-};
-
-export { handleAttachmentUploadFiles, handleAttachmentUploadFromEvent };
+export { handleAttachmentUploadFiles };

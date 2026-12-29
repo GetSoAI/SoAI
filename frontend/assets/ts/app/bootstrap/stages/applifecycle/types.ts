@@ -29,10 +29,6 @@ export interface LayoutShellApi {
     teardown: () => Promise<void>;
 }
 
-export interface TaskManagerApi {
-    collapse: () => void;
-}
-
 export interface RestartOverlayApi {
     show: (type: OperationType) => void;
     hide: () => void;
@@ -49,6 +45,7 @@ export interface MaintenanceCoordinatorApi {
 }
 
 export interface StorageService extends UpdateHistoryStorage {
+    refresh: () => Promise<void>;
     ready: Promise<void>;
     getRedirectAfterLogin: () => string | null;
     clearRedirectAfterLogin: () => void;
@@ -92,7 +89,6 @@ export interface AppLifecycleDependencies {
     backgroundTasks: LifecycleBackgroundTaskPort;
     componentRegistry: ComponentRegistry;
     layoutShell: LayoutShellApi;
-    taskManager: TaskManagerApi;
     soaiOsCapabilities: SoaiOsCapabilitiesService;
     boot: AppLifecycleBootPort;
 }

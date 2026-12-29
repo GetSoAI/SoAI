@@ -64,7 +64,7 @@ const isTurnMarkerCurrent = (eventHandler: AgentEventHandlerResult, conversation
     return current !== null && current.turnId === marker.turnId && current.status === marker.status && current.lastSequence === marker.sequence && current.turnStartedAtMs === marker.startedAtMs;
 };
 
-const resolveMessageTimestamp = (message: ChatMessage): number | null => {
+const resolveAgentAssistantMessageTimestamp = (message: ChatMessage): number | null => {
     const value = message.assistantTurnAtMs ?? message.timestamp;
     return typeof value === 'number' && Number.isFinite(value) ? value : null;
 };
@@ -102,7 +102,7 @@ const resolveAssistantMessageForTurn = (conversation: Conversation, turnState: N
     if (isMessageAfterLatestUserMessage(conversation, candidate)) {
         return candidate;
     }
-    const timestamp = resolveMessageTimestamp(candidate);
+    const timestamp = resolveAgentAssistantMessageTimestamp(candidate);
     if (timestamp === null || timestamp < turnState.turnStartedAtMs) {
         return null;
     }
@@ -194,5 +194,5 @@ const AgentExecutionStateController = Object.freeze({
     resolveAgentConversationExecutionState
 });
 
-export { AgentExecutionStateController, reconcileExecutionState, resolveExecutionState };
+export { AgentExecutionStateController, resolveAgentAssistantMessageTimestamp, reconcileExecutionState, resolveExecutionState };
 export type { AgentConversationExecutionState, AgentTurnStateMarker, ExecutionStateReconciliationDependencies };

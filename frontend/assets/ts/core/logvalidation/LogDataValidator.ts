@@ -1,14 +1,13 @@
 /* SoAI - Frontend log validation ownership [frontend/assets/ts/core/logvalidation/LogDataValidator.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { toTrimmedUpper } from '@core/normalize.ts';
+import { normalizeLogLevel } from '@core/logvalidation/severity.ts';
 import { isJsonValue, type JsonValue } from '@core/types/jsonValues.ts';
 import { getTypeOf, isArray, isFunction, isNumber, isObject, isString } from '@core/typeGuards.ts';
 import type { EntriesValidationResult, LogEntry, LogLineLimitResult, ReplayLimitResult, StrictValidationResult, TextZoomResult, ValidationResult } from '@core/logvalidation/types.ts';
 import { resolveKernelService } from '@core/runtime/runtimeContext.ts';
 
 const VALID_LOG_LEVELS: readonly string[] = Object.freeze(['TRACE', 'DEBUG', 'INFO', 'WARN', 'WARNING', 'ERROR', 'FATAL', 'CRITICAL']);
-const VALID_LOG_LEVEL_SET = new Set(VALID_LOG_LEVELS);
 
 const VALID_LOG_LINE_LIMITS: readonly number[] = Object.freeze([100, 250, 500, 1000, 2000, 5000]);
 const TEXT_ZOOM_MIN = 0.5;
@@ -48,7 +47,8 @@ class LogDataValidator {
             errors.push('Component must be a non-empty string');
         }
 
-        if (!isString(levelValue) || !this.isValidLogLevel(levelValue)) {
+        const level = isString(levelValue) ? normalizeLogLevel(levelValue) : null;
+        if (level === null) {
             errors.push(`Invalid log level: ${String(levelValue ?? 'undefined')}. Must be one of: ${VALID_LOG_LEVELS.join(', ')}`);
         }
 
@@ -63,7 +63,7 @@ class LogDataValidator {
         if (errors.length > 0) {
             return { valid: false, errors, entry: null };
         }
-        if (timestamp === null || component === null || message === null || text === null) {
+        if (timestamp === null || component === null || message === null || text === null || level === null) {
             throw new Error('Log validation invariant failed');
         }
 
@@ -79,16 +79,28 @@ class LogDataValidator {
             : undefined;
         const normalizedContext: LogEntry['context'] | undefined = isObject(contextValue)
             ? Object.entries(contextValue).reduce<NonNullable<LogEntry['context']>>((entries, [key, value]) => {
-                  if (isJsonValue(value) || value === undefined) {
+                  if (isJsonValue(value)) {
                       entries[key] = value;
                   }
                   return entries;
               }, {})
             : undefined;
+        const handlerId = logEntry['handlerId'];
+        const sequence = logEntry['sequence'];
+        const hasIdentity = handlerId !== undefined || sequence !== undefined;
+        if (hasIdentity && (!isString(handlerId) || !handlerId.trim() || !Number.isSafeInteger(sequence) || typeof sequence !== 'number' || sequence <= 0)) {
+            return { valid: false, errors: ['Log identity requires a handler and positive safe sequence'], entry: null };
+        }
+        const traceId = logEntry['traceId'] ?? logEntry['trace_id'];
+        if (logEntry['traceId'] !== undefined && logEntry['trace_id'] !== undefined && logEntry['traceId'] !== logEntry['trace_id']) {
+            return { valid: false, errors: ['Log trace identity fields conflict'], entry: null };
+        }
         const normalizedEntry: LogEntry = {
+            ...(typeof handlerId === 'string' && typeof sequence === 'number' ? { handlerId, sequence, recordId: `${handlerId}:${sequence}` } : {}),
+            ...(typeof traceId === 'string' ? { traceId } : {}),
             timestamp,
             component,
-            level: toTrimmedUpper(levelValue),
+            level,
             message,
             text,
             ...(normalizedMetadata ? { metadata: normalizedMetadata } : {}),
@@ -198,7 +210,7 @@ class LogDataValidator {
     }
 
     isValidLogLevel(level: string): boolean {
-        return VALID_LOG_LEVEL_SET.has(toTrimmedUpper(level));
+        return normalizeLogLevel(level) !== null;
     }
 
     getValidLogLevels(): string[] {

@@ -10,7 +10,7 @@ import time
 from core.errors.exceptions import DatabaseError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.logging.trace import get_logger
-from core.sqlite.connections import connect_sqlite
+from core.sqlite.connections import connect_existing_sqlite_file, connect_sqlite
 from core.sqlite.file_permissions import secure_sqlite_file_permissions
 from core.sqlite.policy import (
     SQLITE_READ_PRAGMAS,
@@ -87,20 +87,25 @@ class WalLifecycleSession:
     def open_writer(self) -> sqlite3.Connection:
         if self._writer_connection is not None:
             return self._writer_connection
-        database_target, use_uri = resolve_sqlite_database_target(
-            self._dependencies.db_path,
-            is_shared_memory_mode=self._dependencies.is_shared_memory_mode,
-            read_only=False,
-        )
-        if not self._permissions_prepared:
-            secure_sqlite_file_permissions(self._dependencies.db_path, create_missing=True)
-            self._permissions_prepared = True
-        connection = connect_sqlite(
-            database_target,
-            timeout=self._dependencies.connect_timeout,
-            isolation_level=None,
-            uri=use_uri,
-        )
+        if self._dependencies.is_shared_memory_mode:
+            database_target, use_uri = resolve_sqlite_database_target(
+                self._dependencies.db_path, is_shared_memory_mode=True, read_only=False
+            )
+            connection = connect_sqlite(
+                database_target,
+                timeout=self._dependencies.connect_timeout,
+                isolation_level=None,
+                uri=use_uri,
+            )
+        else:
+            if not self._permissions_prepared:
+                secure_sqlite_file_permissions(self._dependencies.db_path)
+                self._permissions_prepared = True
+            connection = connect_existing_sqlite_file(
+                self._dependencies.db_path,
+                read_only=False,
+                timeout=self._dependencies.connect_timeout,
+            )
         try:
             configure_sqlite_connection(connection, self._dependencies.write_pragmas)
         except WAL_LIFECYCLE_EXCEPTIONS as exception:

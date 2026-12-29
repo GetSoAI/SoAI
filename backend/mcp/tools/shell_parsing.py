@@ -9,15 +9,16 @@ from core.mcp.argument_validation import (
     require_no_unknown_keys,
     require_non_empty_string_value,
 )
+from core.terminal.shell_output_policy import resolve_max_output_chars
 from core.types.json import JSONDict
 from core.validation.booleans import parse_bool_flag_with_default
 from mcp.tools.argument_scalars import parse_int
 from mcp.tools.error import MCPToolError, build_invalid_params_error
+from mcp.tools.shell_command_lines import resolve_default_shell_executable
 from mcp.tools.shell_output_arguments import parse_shell_output_limit
 from mcp.tools.shell_session_support import (
     DEFAULT_SHELL_YIELD_MS,
     parse_optional_bounded_int,
-    resolve_max_output_chars,
     validate_shell_value,
 )
 
@@ -105,7 +106,7 @@ def parse_shell_tool_request(
         raise MCPToolError(-32602, "cols and rows must be provided together")
     resolved_cols = cols if cols is not None else 120
     resolved_rows = rows if rows is not None else 40
-    shell_exe = validate_shell_value(arguments.get("shell")) or "bash"
+    shell_exe = validate_shell_value(arguments.get("shell")) or resolve_default_shell_executable()
     max_output_chars = resolve_max_output_chars(arguments.get("max_output_tokens"))
     output_limit = parse_shell_output_limit(arguments.get("limit"))
 

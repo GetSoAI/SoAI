@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from threading import Event
+from threading import Lock
 
 from app.lifecycle.discovery_http_server import DiscoveryHTTPServer
 
@@ -17,25 +17,25 @@ __all__ = (
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class DiscoveryServerThreadState:
-    started: Event
-    stop_requested: Event
+    lock: Lock
+    started: bool = False
+    stop_requested: bool = False
 
 
 def create_discovery_server_thread_state() -> DiscoveryServerThreadState:
-    return DiscoveryServerThreadState(started=Event(), stop_requested=Event())
+    return DiscoveryServerThreadState(lock=Lock())
 
 
 def serve_discovery_server(
     server: DiscoveryHTTPServer,
     state: DiscoveryServerThreadState,
 ) -> None:
-    if state.stop_requested.is_set():
-        return
-    state.started.set()
-    if state.stop_requested.is_set():
-        return
+    with state.lock:
+        if state.stop_requested:
+            return
+        state.started = True
     server.serve_forever()
 
 
@@ -43,6 +43,8 @@ async def shutdown_discovery_server(
     server: DiscoveryHTTPServer,
     state: DiscoveryServerThreadState,
 ) -> None:
-    state.stop_requested.set()
-    if state.started.is_set():
+    with state.lock:
+        state.stop_requested = True
+        started = state.started
+    if started:
         await asyncio.to_thread(server.shutdown)

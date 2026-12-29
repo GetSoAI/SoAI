@@ -27,6 +27,7 @@ from database.core.query_execution import query_one_to_dict
 
 __all__ = (
     "read_user_preferences_query",
+    "sync_read_user_preferences",
     "sync_clear_tool_approval_permissions",
     "sync_merge_user_preferences",
     "sync_replace_conversation_defaults_model_settings",
@@ -35,7 +36,7 @@ __all__ = (
 )
 
 
-def _read_user_preferences(
+def sync_read_user_preferences(
     conn: sqlite3.Connection,
     user_id: int,
 ) -> JSONDict | None:
@@ -84,7 +85,7 @@ def sync_merge_user_preferences(
     user_id: int,
     patch: JSONDict,
 ) -> JSONDict | None:
-    current = _read_user_preferences(conn, user_id)
+    current = sync_read_user_preferences(conn, user_id)
     if current is None:
         return None
     merged = merge_user_preference_values(current, patch)
@@ -98,7 +99,7 @@ def sync_replace_conversation_defaults_model_settings(
     user_id: int,
     model_settings: JSONDict,
 ) -> JSONDict | None:
-    current = _read_user_preferences(conn, user_id)
+    current = sync_read_user_preferences(conn, user_id)
     if current is None:
         return None
     updated_preferences = copy_json_dict(current)
@@ -113,7 +114,7 @@ def sync_set_default_assistant_name(
     user_id: int,
     assistant_name: str | None,
 ) -> JSONDict | None:
-    current = _read_user_preferences(conn, user_id)
+    current = sync_read_user_preferences(conn, user_id)
     if current is None:
         return None
     model_settings = read_chat_conversation_defaults_model_settings(current) or {}
@@ -139,7 +140,7 @@ def sync_clear_tool_approval_permissions(
     conn: sqlite3.Connection,
     user_id: int,
 ) -> JSONDict | None:
-    current = _read_user_preferences(conn, user_id)
+    current = sync_read_user_preferences(conn, user_id)
     if current is None:
         return None
     updated_preferences = copy_json_dict(current)
@@ -154,7 +155,7 @@ def sync_write_tool_approval_permission(
     user_id: int,
     tool_permission: str,
 ) -> JSONDict:
-    current = _read_user_preferences(conn, user_id)
+    current = sync_read_user_preferences(conn, user_id)
     if current is None:
         raise StateError("Conversation interaction owner is unavailable.")
     updated_preferences = copy_json_dict(current)

@@ -4,16 +4,24 @@
 import { decodeBufferedFileResponse } from '@core/api/contracts/downloadContracts.ts';
 
 import type { ApiClientContext } from '@core/api/types/apiClientContext.ts';
+import type { DirectoryListingTransport, FileExplorerListingEntryType } from '@core/api/contracts/fileExplorerListingContractTypes.ts';
 import { FILE_EXPLORER_BASE_PATH } from '@core/api/endpoints/fileExplorerPaths.ts';
 import { buildSignalRequestOptions, requireNonBlankRequestString, requireNonBlankRequestStrings } from '@core/api/requestOptions.ts';
 import { FILE_TRANSFER_REQUEST_TIMEOUT_MS } from '@core/api/fileTransferTimeout.ts';
-import { decodeFileExplorerBatchMetadataResponse, decodeFileExplorerBatchResponse, decodeFileExplorerBatchUploadResponse, decodeFileExplorerListResponse, decodeFileExplorerMetadataResponse, decodeFileExplorerMoveMutationResponse, decodeFileExplorerPathMutationResponse, decodeFileExplorerReadResponse, decodeFileExplorerSearchResponse, decodeFileExplorerTaskAcceptedResponse, decodeFileExplorerUploadResponse, serializeFileExplorerBatchMoveRequest } from '@core/api/contracts/fileExplorerContracts.ts';
-import type { FileExplorerBatchMetadataResponse, FileExplorerBatchResponse, FileExplorerBatchUploadResponse, FileExplorerListResponse, FileExplorerMetadataResponse, FileExplorerMoveMutationResponse, FileExplorerPathMutationResponse, FileExplorerReadResponse, FileExplorerSearchResponse, FileExplorerTaskAcceptedResponse, FileExplorerUploadResponse } from '@core/api/contracts/fileExplorerContractTypes.ts';
+import { decodeFileExplorerBatchMetadataResponse, decodeFileExplorerBatchResponse, decodeFileExplorerBatchUploadResponse, decodeFileExplorerListResponse, decodeFileExplorerMetadataResponse, decodeFileExplorerMoveMutationResponse, decodeFileExplorerPathMutationResponse, decodeFileExplorerReadResponse, decodeFileExplorerPreviewResponse, decodeFileExplorerSearchResponse, decodeFileExplorerTaskAcceptedResponse, decodeFileExplorerUploadResponse, serializeFileExplorerBatchMoveRequest } from '@core/api/contracts/fileExplorerContracts.ts';
+import type { FileExplorerBatchMetadataResponse, FileExplorerBatchResponse, FileExplorerBatchUploadResponse, FileExplorerListResponse, FileExplorerMetadataResponse, FileExplorerMoveMutationResponse, FileExplorerPathMutationResponse, FileExplorerReadResponse, FileExplorerPreviewResponse, FileExplorerSearchResponse, FileExplorerTaskAcceptedResponse, FileExplorerUploadResponse } from '@core/api/contracts/fileExplorerContractTypes.ts';
 import type { BufferedApiResponse } from '@core/api/bufferedResponse.ts';
-import { createFileExplorerListingEndpoints, type FileExplorerListingEndpoints } from '@core/api/endpoints/fileExplorerListingEndpoints.ts';
+import { createFileExplorerListingEndpoints } from '@core/api/endpoints/fileExplorerListingEndpoints.ts';
+import { minutesToMs } from '@core/time/durations.ts';
 
 interface FileExplorerRequestOptions {
+    expectedSha256?: string;
+    overwrite?: boolean;
     signal?: AbortSignal;
+}
+
+interface FileExplorerTransferOptions extends FileExplorerRequestOptions {
+    idleTimeoutMs?: number;
 }
 
 interface FileExplorerListOptions extends FileExplorerRequestOptions {
@@ -33,6 +41,7 @@ interface FileExplorerSearchOptions extends FileExplorerRequestOptions {
     limit?: number;
     caseSensitive?: boolean;
     includeTotal?: boolean;
+    entryType?: FileExplorerListingEntryType;
 }
 
 const requireNonEmpty = (value: string, field: string): string => requireNonBlankRequestString(value, field, 'fileExplorer');
@@ -46,6 +55,7 @@ const createFileExplorerEndpoints = (
 ): {
     list: (options?: FileExplorerListOptions) => Promise<FileExplorerListResponse>;
     metadata: (path: string, options?: FileExplorerMetadataOptions) => Promise<FileExplorerMetadataResponse>;
+    readPreview: (path: string, options?: FileExplorerRequestOptions & { encoding?: 'windows-1252' }) => Promise<FileExplorerPreviewResponse>;
     read: (path: string, options?: FileExplorerRequestOptions) => Promise<FileExplorerReadResponse>;
     batchMetadata: (paths: readonly string[], options?: FileExplorerRequestOptions) => Promise<FileExplorerBatchMetadataResponse>;
     hash: (path: string, options?: FileExplorerRequestOptions) => Promise<FileExplorerTaskAcceptedResponse>;
@@ -61,11 +71,11 @@ const createFileExplorerEndpoints = (
     copy: (source: string, destination: string, options?: FileExplorerRequestOptions) => Promise<FileExplorerMoveMutationResponse>;
     batchCopy: (sources: readonly string[], destinationDir: string, options?: FileExplorerRequestOptions) => Promise<FileExplorerBatchResponse>;
     batchCopyTask: (sources: readonly string[], destinationDir: string, options?: FileExplorerRequestOptions) => Promise<FileExplorerTaskAcceptedResponse>;
-    download: (path: string, options?: FileExplorerRequestOptions) => Promise<BufferedApiResponse>;
+    download: (path: string, options?: FileExplorerTransferOptions) => Promise<BufferedApiResponse>;
     downloadSelection: (paths: readonly string[], options?: FileExplorerRequestOptions) => Promise<BufferedApiResponse>;
-    upload: (file: File, path: string, options?: FileExplorerRequestOptions) => Promise<FileExplorerUploadResponse>;
+    upload: (file: File, path: string, options?: FileExplorerTransferOptions) => Promise<FileExplorerUploadResponse>;
     uploadBatch: (files: readonly File[], relativePaths: readonly string[], path: string, options?: FileExplorerRequestOptions) => Promise<FileExplorerBatchUploadResponse>;
-} & FileExplorerListingEndpoints => {
+} & DirectoryListingTransport => {
     return {
         ...createFileExplorerListingEndpoints(api),
         list: async (options: FileExplorerListOptions = {}): Promise<FileExplorerListResponse> =>
@@ -89,6 +99,7 @@ const createFileExplorerEndpoints = (
                     }
                 })
             ),
+        readPreview: async (path, options = {}) => decodeFileExplorerPreviewResponse(await api.get(`${FILE_EXPLORER_BASE_PATH}/read`, { ...requestOptions(options), query: { path: requireNonEmpty(path, 'read.path'), preview: true, encoding: options.encoding } }), path),
         read: async (path: string, options: FileExplorerRequestOptions = {}): Promise<FileExplorerReadResponse> =>
             decodeFileExplorerReadResponse(
                 await api.get(`${FILE_EXPLORER_BASE_PATH}/read`, {
@@ -117,17 +128,19 @@ const createFileExplorerEndpoints = (
             decodeFileExplorerSearchResponse(
                 await api.get(`${FILE_EXPLORER_BASE_PATH}/search`, {
                     ...requestOptions(options),
+                    timeoutMs: minutesToMs(5),
                     query: {
                         path: options.path ?? '/',
                         query: requireNonEmpty(options.query, 'search.query'),
                         offset: options.offset,
                         limit: options.limit,
                         'case_sensitive': options.caseSensitive,
-                        'include_total': options.includeTotal
+                        'include_total': options.includeTotal,
+                        'entry_type': options.entryType
                     }
                 })
             ),
-        write: async (path: string, content: string, options: FileExplorerRequestOptions = {}): Promise<FileExplorerPathMutationResponse> => decodeFileExplorerPathMutationResponse(await api.put(`${FILE_EXPLORER_BASE_PATH}/write`, { path: requireNonEmpty(path, 'write.path'), content }, requestOptions(options))),
+        write: async (path: string, content: string, options: FileExplorerRequestOptions = {}): Promise<FileExplorerPathMutationResponse> => decodeFileExplorerPathMutationResponse(await api.put(`${FILE_EXPLORER_BASE_PATH}/write`, { path: requireNonEmpty(path, 'write.path'), content, ...(options.expectedSha256 === undefined ? {} : { 'expected_sha256': options.expectedSha256 }), ...(options.overwrite === undefined ? {} : { overwrite: options.overwrite }) }, requestOptions(options))),
         mkdir: async (path: string, options: FileExplorerRequestOptions = {}): Promise<FileExplorerPathMutationResponse> => decodeFileExplorerPathMutationResponse(await api.post(`${FILE_EXPLORER_BASE_PATH}/mkdir`, { path: requireNonEmpty(path, 'mkdir.path') }, requestOptions(options))),
         delete: async (path: string, options: FileExplorerRequestOptions = {}): Promise<FileExplorerPathMutationResponse> =>
             decodeFileExplorerPathMutationResponse(
@@ -162,7 +175,8 @@ const createFileExplorerEndpoints = (
                     `${FILE_EXPLORER_BASE_PATH}/move`,
                     {
                         source: requireNonEmpty(source, 'move.source'),
-                        destination: requireNonEmpty(destination, 'move.destination')
+                        destination: requireNonEmpty(destination, 'move.destination'),
+                        ...(options.expectedSha256 === undefined ? {} : { 'expected_sha256': options.expectedSha256 })
                     },
                     requestOptions(options)
                 )
@@ -182,14 +196,15 @@ const createFileExplorerEndpoints = (
             ),
         batchCopy: async (sources: readonly string[], destinationDir: string, options: FileExplorerRequestOptions = {}): Promise<FileExplorerBatchResponse> => decodeFileExplorerBatchResponse(await api.post(`${FILE_EXPLORER_BASE_PATH}/batch-copy`, serializeFileExplorerBatchMoveRequest(normalizePaths(sources, 'batchCopy.sources'), requireNonEmpty(destinationDir, 'batchCopy.destination_dir')), requestOptions(options))),
         batchCopyTask: async (sources: readonly string[], destinationDir: string, options: FileExplorerRequestOptions = {}): Promise<FileExplorerTaskAcceptedResponse> => decodeFileExplorerTaskAcceptedResponse(await api.post(`${FILE_EXPLORER_BASE_PATH}/batch-copy-task`, serializeFileExplorerBatchMoveRequest(normalizePaths(sources, 'batchCopyTask.sources'), requireNonEmpty(destinationDir, 'batchCopyTask.destination_dir')), requestOptions(options))),
-        download: async (path: string, options: FileExplorerRequestOptions = {}): Promise<BufferedApiResponse> =>
+        download: async (path: string, options: FileExplorerTransferOptions = {}): Promise<BufferedApiResponse> =>
             decodeBufferedFileResponse(
                 await api.get(`${FILE_EXPLORER_BASE_PATH}/download`, {
                     ...requestOptions(options),
                     query: { path: requireNonEmpty(path, 'download.path') },
                     rawResponse: true,
                     bufferRawResponse: true,
-                    timeoutMs: FILE_TRANSFER_REQUEST_TIMEOUT_MS
+                    timeoutMs: options.idleTimeoutMs ?? FILE_TRANSFER_REQUEST_TIMEOUT_MS,
+                    ...(options.idleTimeoutMs === undefined ? {} : { refreshTimeoutOnDownloadProgress: true })
                 })
             ),
         downloadSelection: async (paths: readonly string[], options: FileExplorerRequestOptions = {}): Promise<BufferedApiResponse> =>
@@ -205,7 +220,7 @@ const createFileExplorerEndpoints = (
                     }
                 )
             ),
-        upload: async (file: File, path: string, options: FileExplorerRequestOptions = {}): Promise<FileExplorerUploadResponse> => {
+        upload: async (file: File, path: string, options: FileExplorerTransferOptions = {}): Promise<FileExplorerUploadResponse> => {
             const destinationPath = requireNonEmpty(path, 'upload.path');
             const formData = new FormData();
             formData.append('size_bytes', String(file.size));
@@ -217,7 +232,7 @@ const createFileExplorerEndpoints = (
                 await api.post(`${FILE_EXPLORER_BASE_PATH}/upload`, formData, {
                     ...requestOptions(options),
                     headers: {},
-                    timeoutMs: FILE_TRANSFER_REQUEST_TIMEOUT_MS,
+                    timeoutMs: options.idleTimeoutMs ?? FILE_TRANSFER_REQUEST_TIMEOUT_MS,
                     refreshTimeoutOnUploadProgress: true,
                     query: { path: destinationPath }
                 })
@@ -250,3 +265,4 @@ const createFileExplorerEndpoints = (
 };
 
 export { createFileExplorerEndpoints };
+export type { FileExplorerTransferOptions };

@@ -1,27 +1,33 @@
 /* SoAI - Conversation PDF export task lifecycle [frontend/assets/ts/pages/chat/controllers/chatmessagesendingcontroller/conversationExportPdfTaskController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { TaskResponse } from '@core/api/contracts/taskContracts.ts';
+import { decodeTaskResponse, type TaskResponse } from '@core/api/contracts/taskContracts.ts';
 import { decodeSystemInfo } from '@core/api/contracts/systemContracts.ts';
 import { downloadAuthenticatedResponse } from '@core/api/authenticatedDownload.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { signalAborted } from '@core/lifecycle/abortSignals.ts';
-import { waitForTimerDelay } from '@core/concurrency/timerDelay.ts';
+import { raceWithAbortSignal, throwIfAborted } from '@core/errors/abort.ts';
+import { isJsonObject } from '@core/types/jsonValues.ts';
 import { generateSecureId } from '@core/primitives/idGenerator.ts';
 import { getWebUiUserCancellationReason } from '@core/tasks/cancellationReasons.ts';
+import type { StreamActionResult } from '@core/realtime/streammanager/types.ts';
 import { isCancelledTaskStatus, isTerminalTaskStatus } from '@core/tasks/operationPayloads.ts';
+import { buildTerminalTaskPayload } from '@core/realtime/streammanager/actions/completion.ts';
 import { requestWebSocketSnapshotRecord } from '@core/websocketclient/snapshotPayload.ts';
 import type { ConversationPdfExportAcceptedResponse } from '@core/api/contracts/webuiChatOperationContracts.ts';
 import { buildConversationExportCoverData } from '@features/chat/public.ts';
 import { buildConversationPdfExportDocument } from '@pages/chat/controllers/chatmessagesendingcontroller/conversationExportPdfDocumentController.ts';
-import { CONVERSATION_EXPORT_REQUEST_TIMEOUT_MS, CONVERSATION_EXPORT_TASK_POLL_INTERVAL_MS } from '@pages/chat/controllers/chatmessagesendingcontroller/constants.ts';
+import { CONVERSATION_EXPORT_REQUEST_TIMEOUT_MS } from '@pages/chat/controllers/chatmessagesendingcontroller/constants.ts';
 import type { Conversation, MessageSendingHost } from '@pages/chat/controllers/chatmessagesendingcontroller/types.ts';
 
 const activeConversationPdfExports = new Set<string>();
 
-const resolveTaskFailureMessage = (task: TaskResponse): string => {
+const resolveTaskFailureMessage = (task: Pick<TaskResponse, 'errorType' | 'errorCode'>): string => {
+    if (task.errorType === 'insufficient_disk_space' || task.errorCode === 507) {
+        return i18n.t('common.errors.insufficientDiskSpace');
+    }
     if (task.errorType === 'pdf_browser_unavailable') {
         return i18n.t('chat.export.pdf.error.browserUnavailable');
     }
@@ -32,6 +38,8 @@ const resolveTaskFailureMessage = (task: TaskResponse): string => {
             return i18n.t('chat.export.pdf.error.tooLarge');
         case 422:
             return i18n.t('chat.export.pdf.error.invalidRequest');
+        case 504:
+            return i18n.t('chat.export.pdf.error.timedOut');
         default:
             return i18n.t('chat.export.pdf.failed');
     }
@@ -47,64 +55,73 @@ const resolveSoaiVersion = async (signal: AbortSignal | null): Promise<string | 
     }
 };
 
-const wait = async (host: MessageSendingHost, delayMs: number): Promise<void> => {
-    const timerWindow = host.platform.getDocument().defaultView;
-    const signal = host.platform.getRuntimeAbortSignal();
-    if (signalAborted(signal)) {
-        throw new DOMException(i18n.t('chat.export.pdf.cancelled'), 'AbortError');
+class PdfExportObservationError extends Error {
+    constructor(readonly reason: 'timeout' | 'unavailable') {
+        super('PDF export observation ended');
     }
-    await waitForTimerDelay(timerWindow, delayMs, signal);
-    if (signalAborted(signal)) {
-        throw new DOMException(i18n.t('chat.export.pdf.cancelled'), 'AbortError');
-    }
-};
+}
 
-const cancelPdfExportTask = async (host: MessageSendingHost, taskId: string): Promise<void> => {
+const cancelPdfExportTask = async (task: StreamActionResult, taskId: string): Promise<void> => {
     try {
-        await host.services.getChatApi().system.cancelTask(taskId, getWebUiUserCancellationReason());
+        await task.requestCancellation?.(getWebUiUserCancellationReason());
     } catch (error) {
         errorHandler.warn('ConversationPdfExport', 'Failed to cancel accepted PDF export task', ensureError(error), { context: { taskId } });
     }
 };
 
-const waitForPdfExportTask = async (host: MessageSendingHost, taskId: string): Promise<void> => {
-    const signal = host.platform.getRuntimeAbortSignal();
-    const deadlineMs = Date.now() + CONVERSATION_EXPORT_REQUEST_TIMEOUT_MS;
-    while (true) {
-        if (signalAborted(signal)) {
-            await cancelPdfExportTask(host, taskId);
-            throw new DOMException(i18n.t('chat.export.pdf.cancelled'), 'AbortError');
+const reconcilePdfExportTask = async (taskId: string, signal: AbortSignal | null) => {
+    try {
+        const snapshot = await requestWebSocketSnapshotRecord('tasks.by_id', { 'task_id': taskId }, signal === null ? {} : { signal });
+        if (decodeTaskResponse(snapshot).taskId !== taskId) throw new Error('PDF export task snapshot identity mismatch');
+        return buildTerminalTaskPayload(taskId, snapshot);
+    } catch (error) {
+        if (!signalAborted(signal)) {
+            errorHandler.debug('ConversationPdfExport', 'PDF export task snapshot could not be reconciled', ensureError(error));
         }
-        const task = await host.services.getChatApi().tasks.get(taskId, signal === null ? {} : { signal });
-        if (isTerminalTaskStatus(task.status)) {
-            if (isCancelledTaskStatus(task.status)) {
-                throw new DOMException(i18n.t('chat.export.pdf.cancelled'), 'AbortError');
-            }
-            if (task.status !== 'completed') {
-                throw new Error(resolveTaskFailureMessage(task));
-            }
-            return;
-        }
-        if (Date.now() >= deadlineMs) {
-            await cancelPdfExportTask(host, taskId);
-            throw new Error(i18n.t('chat.export.pdf.error.timedOut'));
-        }
-        await wait(host, CONVERSATION_EXPORT_TASK_POLL_INTERVAL_MS);
+        return null;
     }
 };
 
-const runConversationPdfExportTask = async (host: MessageSendingHost, accepted: ConversationPdfExportAcceptedResponse, fallbackFilename: string): Promise<void> => {
-    const taskId = accepted.taskId;
-    await waitForPdfExportTask(host, taskId);
-    const downloadSignal = host.platform.getRuntimeAbortSignal();
-    if (signalAborted(downloadSignal)) {
-        throw new DOMException(i18n.t('chat.export.pdf.cancelled'), 'AbortError');
+const waitForPdfExportTask = async (host: MessageSendingHost, accepted: ConversationPdfExportAcceptedResponse, signal: AbortSignal | null): Promise<void> => {
+    const { taskId, renderTimeoutMs } = accepted;
+    const task = host.services.trackAcceptedTask(taskId, {
+        operation: { type: 'conversation-pdf-export' },
+        ...(renderTimeoutMs === undefined ? {} : { timeoutMs: renderTimeoutMs })
+    });
+    let outcome: Awaited<StreamActionResult['finished']>;
+    let observationEnd: PdfExportObservationError['reason'] = 'unavailable';
+    try {
+        try {
+            outcome = await (signal === null ? task.finished : raceWithAbortSignal(task.finished, signal));
+        } catch (error) {
+            const observedError = ensureError(error);
+            observationEnd = observedError instanceof DOMException && observedError.name === 'TimeoutError' ? 'timeout' : 'unavailable';
+            outcome = null;
+        }
+        if (!signalAborted(signal) && (!isJsonObject(outcome) || typeof outcome['status'] !== 'string' || !isTerminalTaskStatus(outcome['status']))) {
+            outcome = await reconcilePdfExportTask(taskId, signal);
+        }
+        if (signalAborted(signal)) {
+            await cancelPdfExportTask(task, taskId);
+            throw new DOMException(i18n.t('chat.export.pdf.cancelled'), 'AbortError');
+        }
+        if (!isJsonObject(outcome) || typeof outcome['status'] !== 'string' || !isTerminalTaskStatus(outcome['status'])) {
+            throw new PdfExportObservationError(observationEnd);
+        }
+        if (isCancelledTaskStatus(outcome['status'])) {
+            throw new DOMException(i18n.t('chat.export.pdf.cancelled'), 'AbortError');
+        }
+        if (outcome['status'] !== 'completed') {
+            throw new Error(
+                resolveTaskFailureMessage({
+                    errorType: typeof outcome['errorType'] === 'string' ? outcome['errorType'] : null,
+                    errorCode: typeof outcome['errorCode'] === 'number' ? outcome['errorCode'] : null
+                })
+            );
+        }
+    } finally {
+        task.close?.();
     }
-    const response = await host.services.getChatApi().webui.chat.exportPdf.download(taskId, downloadSignal === null ? { rawResponse: true } : { rawResponse: true, signal: downloadSignal });
-    if (!(response instanceof Response)) {
-        throw new Error(i18n.t('chat.export.pdf.failed'));
-    }
-    await downloadAuthenticatedResponse(response, { filename: fallbackFilename });
 };
 
 const runExclusiveConversationPdfExport = async (host: MessageSendingHost, conversationId: string, action: () => Promise<void>): Promise<void> => {
@@ -120,23 +137,27 @@ const runExclusiveConversationPdfExport = async (host: MessageSendingHost, conve
     }
 };
 
-const startAndDownloadConversationPdfExport = async (host: MessageSendingHost, conversation: Conversation, title: string, exportedAt: Date, defaultModel: string | null): Promise<void> => {
+const startAndDownloadConversationPdfExport = async (host: MessageSendingHost, conversation: Conversation, title: string, exportedAt: Date, defaultModel: string | null, signal: AbortSignal | null): Promise<void> => {
     const coverData = buildConversationExportCoverData(conversation, {
         defaultModel,
         resolveModel: (modelId) => host.model.resolveModelDescriptor(modelId),
         exportedAt
     });
-    const soaiVersion = await resolveSoaiVersion(host.platform.getRuntimeAbortSignal());
+    const soaiVersion = await resolveSoaiVersion(signal);
+    throwIfAborted(signal);
     const documentPayload = await buildConversationPdfExportDocument(host, {
         conversation,
         title,
         exportedAt,
         coverData,
-        soaiVersion
+        soaiVersion,
+        signal
     });
-    const uploadSignal = host.platform.getRuntimeAbortSignal();
+    throwIfAborted(signal);
+    const options = { signal: signal ?? undefined, timeoutMs: CONVERSATION_EXPORT_REQUEST_TIMEOUT_MS };
+    const pdf = host.services.getChatApi().webui.chat.exportPdf;
     const fallbackFilename = `${generateSecureId({ prefix: `chat-${conversation.id}`, separator: '-' })}.pdf`;
-    const accepted = await host.services.getChatApi().webui.chat.exportPdf.start(
+    const accepted = await pdf.start(
         documentPayload.file,
         {
             sizeBytes: String(documentPayload.file.size),
@@ -144,6 +165,7 @@ const startAndDownloadConversationPdfExport = async (host: MessageSendingHost, c
             exportDate: documentPayload.exportDate,
             smallLogoDataUri: documentPayload.smallLogoDataUri,
             conversationId: conversation.id,
+            ...(conversation.peopleSnapshot ? { peopleSnapshot: conversation.peopleSnapshot } : {}),
             expectedLastModifiedAtMs: String(conversation.updatedAt),
             coverHtml: documentPayload.coverHtml,
             coverSha256: documentPayload.coverSha256,
@@ -151,9 +173,12 @@ const startAndDownloadConversationPdfExport = async (host: MessageSendingHost, c
             footerPagesLabel: i18n.t('chat.export.pdf.footerPages'),
             htmlSha256: documentPayload.htmlSha256
         },
-        uploadSignal === null ? { timeoutMs: CONVERSATION_EXPORT_REQUEST_TIMEOUT_MS } : { signal: uploadSignal, timeoutMs: CONVERSATION_EXPORT_REQUEST_TIMEOUT_MS }
+        options
     );
-    await runConversationPdfExportTask(host, accepted, fallbackFilename);
+    await waitForPdfExportTask(host, accepted, signal);
+    throwIfAborted(signal, i18n.t('chat.export.pdf.cancelled'));
+    const response = await pdf.download(accepted.taskId, options);
+    await downloadAuthenticatedResponse(response, { filename: fallbackFilename, signal: options.signal });
 };
 
-export { resolveTaskFailureMessage, runExclusiveConversationPdfExport, startAndDownloadConversationPdfExport };
+export { PdfExportObservationError, resolveTaskFailureMessage, runExclusiveConversationPdfExport, startAndDownloadConversationPdfExport };

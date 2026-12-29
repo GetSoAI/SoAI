@@ -1,9 +1,12 @@
 /* SoAI - File explorer entry icon mappings [frontend/assets/ts/core/fileexplorerbrowser/entryIconMappings.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
+import type { FileHeroIconName } from '@core/ui/icons/heroIcons.ts';
 
-const EXACT_NAME_TO_ICON: Readonly<Record<string, IconName>> = {
+type PackageFileEntryIconName = 'model-default' | 'plugin';
+type FileEntryIconName = FileHeroIconName | PackageFileEntryIconName;
+
+const EXACT_NAME_TO_ICON: Readonly<Record<string, FileEntryIconName>> = {
     '.dockerignore': 'file-config',
     '.editorconfig': 'file-config',
     '.env': 'file-config',
@@ -16,7 +19,7 @@ const EXACT_NAME_TO_ICON: Readonly<Record<string, IconName>> = {
     dockerfile: 'file-code'
 };
 
-const EXTENSION_TO_ICON: Readonly<Record<string, IconName>> = {
+const EXTENSION_TO_ICON: Readonly<Record<string, FileEntryIconName>> = {
     '.png': 'file-image',
     '.jpg': 'file-image',
     '.jpeg': 'file-image',
@@ -105,6 +108,7 @@ const EXTENSION_TO_ICON: Readonly<Record<string, IconName>> = {
     '.cmd': 'file-code',
     '.fish': 'file-code',
     '.zip': 'file-archive',
+    '.skill': 'file-archive',
     '.tar': 'file-archive',
     '.gz': 'file-archive',
     '.bz2': 'file-archive',
@@ -234,8 +238,9 @@ const EXTENSION_TO_ICON: Readonly<Record<string, IconName>> = {
     '.soaiplugin': 'plugin'
 };
 
-const resolveExactFileEntryIconName = (lowerName: string): IconName | null => EXACT_NAME_TO_ICON[lowerName] ?? null;
+const resolveExactFileEntryIconName = (lowerName: string): FileEntryIconName | null => EXACT_NAME_TO_ICON[lowerName] ?? null;
 
-const resolveExtensionFileEntryIconName = (extension: string): IconName | null => EXTENSION_TO_ICON[extension] ?? null;
+const resolveExtensionFileEntryIconName = (extension: string): FileEntryIconName | null => EXTENSION_TO_ICON[extension] ?? null;
 
 export { resolveExactFileEntryIconName, resolveExtensionFileEntryIconName };
+export type { FileEntryIconName, PackageFileEntryIconName };

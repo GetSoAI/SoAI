@@ -55,6 +55,7 @@ OPERATION = "orchestrator.dispatch_task_to_plugin_queue"
 
 async def admit_dispatch_queue_handoff(
     *,
+    local_model: bool,
     deps: SchedulerDispatchingDependencies,
     plugin_queue_dispatcher_loop: PluginQueueDispatcherLoop,
     dispatcher_lock: asyncio.Lock,
@@ -74,7 +75,7 @@ async def admit_dispatch_queue_handoff(
         nonlocal task, enqueued, ownership_released_on_cancel, owner_admitted
         try:
             admission_operation = create_ephemeral_task(
-                admit_owner_dispatch(deps, task, plugin_name, logger),
+                admit_owner_dispatch(deps, task, plugin_name, logger, local_model=local_model),
                 name="orchestrator-owner-dispatch-admission",
                 log_exceptions=False,
             )

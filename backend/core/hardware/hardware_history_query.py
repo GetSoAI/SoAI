@@ -37,7 +37,10 @@ HARDWARE_HISTORY_SORT_FIELDS: tuple[str, ...] = (
     "interface_sort",
 )
 
-HARDWARE_HISTORY_UNION_SQL = """
+HARDWARE_HISTORY_SOURCES: tuple[tuple[tuple[str, ...], str], ...] = (
+    (
+        ("timestamp", "device_id"),
+        """
 SELECT
     observed_at_ms AS timestamp,
     'cpu' AS component,
@@ -54,8 +57,6 @@ SELECT
     NULL AS utilization,
     NULL AS percent_used,
     NULL AS temperature,
-    NULL AS power_draw_watts,
-    NULL AS power_limit_watts,
     NULL AS core_clock_mhz,
     NULL AS mem_clock_mhz,
     NULL AS total_bytes,
@@ -76,7 +77,11 @@ SELECT
     '' AS mount_sort,
     '' AS interface_sort
 FROM hardware_cpu_history
-UNION ALL
+""",
+    ),
+    (
+        ("timestamp", "device_id", "gpu_index_sort"),
+        """
 SELECT
     observed_at_ms AS timestamp,
     'gpu' AS component,
@@ -87,14 +92,12 @@ SELECT
     '' AS interface,
     NULL AS usage_percent,
     NULL AS temperature_celsius,
-    NULL AS power_draw_watts,
+    power_draw_watts,
     NULL AS memory_percent,
-    NULL AS power_limit_watts,
+    power_limit_watts,
     utilization,
     percent_used,
     temperature,
-    power_draw_watts,
-    power_limit_watts,
     core_clock_mhz,
     mem_clock_mhz,
     NULL AS total_bytes,
@@ -115,7 +118,11 @@ SELECT
     '' AS mount_sort,
     '' AS interface_sort
 FROM hardware_gpu_history
-UNION ALL
+""",
+    ),
+    (
+        ("timestamp", "mount_sort"),
+        """
 SELECT
     observed_at_ms AS timestamp,
     'disk' AS component,
@@ -132,8 +139,6 @@ SELECT
     NULL AS utilization,
     NULL AS percent_used,
     NULL AS temperature,
-    NULL AS power_draw_watts,
-    NULL AS power_limit_watts,
     NULL AS core_clock_mhz,
     NULL AS mem_clock_mhz,
     total_bytes,
@@ -154,7 +159,11 @@ SELECT
     mount AS mount_sort,
     '' AS interface_sort
 FROM hardware_disk_history
-UNION ALL
+""",
+    ),
+    (
+        ("timestamp", "interface_sort"),
+        """
 SELECT
     observed_at_ms AS timestamp,
     'network' AS component,
@@ -171,8 +180,6 @@ SELECT
     NULL AS utilization,
     NULL AS percent_used,
     NULL AS temperature,
-    NULL AS power_draw_watts,
-    NULL AS power_limit_watts,
     NULL AS core_clock_mhz,
     NULL AS mem_clock_mhz,
     NULL AS total_bytes,
@@ -193,4 +200,6 @@ SELECT
     '' AS mount_sort,
     interface AS interface_sort
 FROM hardware_network_history
-"""
+""",
+    ),
+)

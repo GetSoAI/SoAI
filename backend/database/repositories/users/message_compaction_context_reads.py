@@ -13,83 +13,25 @@ from core.tool_calls.context_compaction_markers import (
 )
 from core.types.json_value import coerce_json_dict
 from core.validation.epoch import require_unix_epoch_ms
-from core.validation.integers import is_strict_int
 from database.core.flags import FEATURE_PROMPTS
 from database.core.query_execution import query_one_to_dict
-from database.core.sqlite_values import SQLiteValue
 from database.repositories.users.conversation_query_filters import (
     conversation_exists_for_user,
 )
 from database.repositories.users.internal_protocols import (
     DatabaseMessagesCoreOwnerProtocol,
 )
+from database.repositories.users.manual_compaction_message_index import (
+    CANONICAL_COMPACTION_ASSISTANT_SQL,
+    compaction_message_count_query,
+    require_compaction_assistant_id,
+    require_compaction_message_index,
+)
 
 __all__ = (
     "get_context_compaction_tool_call_id_method",
     "resolve_manual_compaction_message_index_method",
 )
-
-
-async def _resolve_target_canonical_assistant_id(
-    database: aiosqlite.Connection,
-    *,
-    conv_id: str,
-    assistant_at_ms: int,
-) -> int:
-    row = await query_one_to_dict(
-        database,
-        """
-        SELECT id
-        FROM webui_messages
-        WHERE conv_id = ?
-          AND role = 'assistant'
-          AND created_at_ms = ?
-          AND assistant_turn_at_ms = created_at_ms
-          AND model_variant_index = 0
-        ORDER BY id ASC
-        LIMIT 1
-        """,
-        (conv_id, assistant_at_ms),
-    )
-    if row is None:
-        raise ValidationError("Compaction assistant message target could not be resolved.")
-    message_id = row.get("id")
-    if not is_strict_int(message_id) or message_id < 0:
-        raise ValidationError("Compaction assistant message id is invalid.")
-    return int(message_id)
-
-
-async def _count_logical_messages(
-    database: aiosqlite.Connection,
-    *,
-    conv_id: str,
-    before_created_at_ms: int | None,
-    before_id: int | None,
-) -> int:
-    before_sql = ""
-    params: list[SQLiteValue] = [conv_id]
-    if before_created_at_ms is not None and before_id is not None:
-        before_sql = " AND (created_at_ms < ? OR (created_at_ms = ? AND id < ?))"
-        params.extend([before_created_at_ms, before_created_at_ms, before_id])
-    row = await query_one_to_dict(
-        database,
-        f"""
-        SELECT COUNT(*) AS message_index
-        FROM webui_messages
-        WHERE conv_id = ?
-          AND message_type = 'chat'
-          AND role != 'system'
-          AND (role != 'assistant' OR model_variant_index = 0)
-          {before_sql}
-        """,
-        tuple(params),
-    )
-    if row is None:
-        return 0
-    count_value = row.get("message_index")
-    if not is_strict_int(count_value) or count_value < 0:
-        raise ValidationError("Compaction message index is invalid.")
-    return int(count_value)
 
 
 async def resolve_manual_compaction_message_index_method(
@@ -104,29 +46,23 @@ async def resolve_manual_compaction_message_index_method(
     async def _query(database: aiosqlite.Connection) -> int | None:
         if not await conversation_exists_for_user(database, conv_id=conv_id, user_id=user_id):
             return None
-        if replace_assistant_at_ms is None:
-            return await _count_logical_messages(
-                database,
-                conv_id=conv_id,
-                before_created_at_ms=None,
-                before_id=None,
+        before: tuple[int, int] | None = None
+        if replace_assistant_at_ms is not None:
+            assistant_at_ms = require_unix_epoch_ms(
+                replace_assistant_at_ms,
+                error_message="Compaction assistant timestamp must be an epoch-millisecond integer.",
+                enforce_maximum=False,
             )
-        assistant_at_ms = require_unix_epoch_ms(
-            replace_assistant_at_ms,
-            error_message="Compaction assistant timestamp must be an epoch-millisecond integer.",
-            enforce_maximum=False,
-        )
-        assistant_id = await _resolve_target_canonical_assistant_id(
-            database,
-            conv_id=conv_id,
-            assistant_at_ms=assistant_at_ms,
-        )
-        return await _count_logical_messages(
-            database,
-            conv_id=conv_id,
-            before_created_at_ms=assistant_at_ms,
-            before_id=assistant_id,
-        )
+            assistant = await query_one_to_dict(
+                database, CANONICAL_COMPACTION_ASSISTANT_SQL, (conv_id, assistant_at_ms)
+            )
+            assistant_id = require_compaction_assistant_id(
+                assistant.get("id") if assistant is not None else None, found=assistant is not None
+            )
+            before = (assistant_at_ms, assistant_id)
+        sql, params = compaction_message_count_query(conv_id, before)
+        row = await query_one_to_dict(database, sql, params)
+        return 0 if row is None else require_compaction_message_index(row.get("message_index"))
 
     return await self.core.reader.execute_read(_query)
 

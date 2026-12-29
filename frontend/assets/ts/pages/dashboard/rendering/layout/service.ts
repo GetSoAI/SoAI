@@ -40,6 +40,8 @@ const resolveDashboardSectionTitle = (sectionId: DashboardBlueprintId, edition: 
             return i18n.t('dashboard.sections.throughput.title');
         case 'quickActions':
             return i18n.t('dashboard.sections.quickActions.title');
+        case 'recentChats':
+            return i18n.t('dashboard.sections.recentChats.title');
     }
     const unhandledSectionId: never = sectionId;
     return unhandledSectionId;
@@ -78,6 +80,8 @@ const resolveDashboardSectionSubtitle = (sectionId: DashboardBlueprintId, editio
             return i18n.t('dashboard.sections.throughput.subtitle');
         case 'quickActions':
             return i18n.t('dashboard.sections.quickActions.subtitle');
+        case 'recentChats':
+            return i18n.t('dashboard.sections.recentChats.subtitle');
     }
     const unhandledSectionId: never = sectionId;
     return unhandledSectionId;
@@ -93,6 +97,7 @@ const createDashboardMovableLayoutConfig = (edition: DashboardEditionContributio
     invalidDragSelector: '.section-controls',
     settings: DASHBOARD_GRID_SETTINGS,
     isSectionId: isDashboardBlueprintId,
+    fixedSectionIds: new Set<DashboardBlueprintId>(['status']),
     resolveTitle: (sectionId) => resolveDashboardSectionTitle(sectionId, edition),
     resolveSubtitle: (sectionId) => resolveDashboardSectionSubtitle(sectionId, edition)
 });

@@ -2,40 +2,28 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    :where(.mcp-tools-scope) .chat-configuration-hint {
+    :where(.mcp-tools-scope) .configuration-hint {
         display: block;
         margin-top: var(--space-15);
         font-size: var(--font-size-xs);
         color: var(--text-tertiary);
     }
 
-    :where(.mcp-tools-scope) .chat-configuration-section-header {
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        gap: var(--space-2);
-        margin: var(--space-8) 0 var(--space-4);
-    }
-
-    :where(.mcp-tools-scope) .chat-configuration-section-header:first-child {
-        margin-top: 0;
-    }
-
     :where(.mcp-tools-scope) .mcp-default-tools-title {
         margin: 0;
     }
 
-    :where(.mcp-tools-scope) .chat-configuration-section-header .mcp-default-tools-title {
+    :where(.mcp-tools-scope) .configuration-section-header .mcp-default-tools-title {
         display: flex;
         align-items: center;
         gap: var(--space-2);
     }
 
-    :where(.mcp-tools-scope) .chat-configuration-section-header .chat-configuration-section-title {
+    :where(.mcp-tools-scope) .configuration-section-header .chat-configuration-section-title {
         margin: 0;
     }
 
-    :where(.mcp-tools-scope) .chat-configuration-section-header.mcp-default-tools-trigger {
+    :where(.mcp-tools-scope) .configuration-section-header.mcp-default-tools-trigger {
         appearance: none;
         background: none;
         border: none;
@@ -112,7 +100,8 @@
         gap: var(--space-2);
     }
 
-    :where(.mcp-tools-scope) .mcp-tool-name {
+    :where(.mcp-tools-scope) .mcp-tool-name,
+    :where(.mcp-tools-scope) .mcp-server-name {
         font-weight: 600;
         color: var(--text-primary);
         flex: 1;
@@ -142,31 +131,52 @@
     }
 
     :where(.mcp-tools-scope) .mcp-tools-mode-layout {
-        display: flex;
-        flex-direction: column;
+        display: grid;
+        grid-template-rows: auto auto;
+        gap: 0;
+        transition: gap var(--duration-240) var(--ease-emphasized);
+    }
+
+    :where(.mcp-tools-scope) .mcp-tools-mode-layout:has(.mcp-tool-mode-panel--active .mcp-tool-group.is-expanded) {
         gap: var(--space-3);
     }
 
-    :where(.mcp-tools-scope) .mcp-tool-mode-tabs.tabs-container {
-        border-bottom: var(--border-width-1) solid var(--glass-border-subtle);
+    :where(.mcp-tools-scope) .mcp-tool-mode-tabs.ui-segmented-control {
+        min-height: 0;
+        overflow: hidden;
+        opacity: 0;
+        transform: translateY(calc(-1 * var(--space-2)));
+        visibility: hidden;
+        block-size: 0;
+        transition:
+            block-size var(--duration-240) var(--ease-emphasized),
+            opacity var(--transition-fast),
+            transform var(--transition-fast),
+            visibility 0s var(--ease-linear) var(--duration-240);
     }
 
-    :where(.mcp-tools-scope) .mcp-tools-mode-layout:not(:has(.mcp-tool-mode-panel--active .mcp-tool-group.is-expanded)) .mcp-tool-mode-tabs.tabs-container {
-        display: none;
+    :where(.mcp-tools-scope) .mcp-tools-mode-layout:has(.mcp-tool-mode-panel--active .mcp-tool-group.is-expanded) .mcp-tool-mode-tabs.ui-segmented-control {
+        opacity: 1;
+        transform: translateY(0);
+        visibility: visible;
+        block-size: var(--control-height);
+        transition-delay: 0s;
     }
 
-    :where(.mcp-tools-scope) .mcp-tool-mode-tabs .tabs-nav {
-        padding: 0;
+    :where(.mcp-tools-scope) .mcp-tool-mode-tabs .ui-segmented-control__thumb {
+        transition:
+            background-color var(--duration-240) var(--ease-emphasized),
+            border-color var(--duration-240) var(--ease-emphasized);
     }
 
-    :where(.mcp-tools-scope) .mcp-tool-mode-tabs .tabs-tab {
-        flex: 1;
-        font-size: var(--font-size-sm);
-        justify-content: center;
-        padding: var(--space-2) var(--space-3);
+    @media (prefers-reduced-motion: reduce) {
+        :where(.mcp-tools-scope) .mcp-tools-mode-layout,
+        :where(.mcp-tools-scope) .mcp-tool-mode-tabs.ui-segmented-control {
+            transition: none;
+        }
     }
 
-    .chat-configuration-mcp-content:has(.mcp-tools-enabled-toggle:not(:checked)) > .chat-config-grid > .chat-configuration-section-header,
+    .chat-configuration-mcp-content:has(.mcp-tools-enabled-toggle:not(:checked)) > .configuration-grid > .configuration-section-header,
     .chat-configuration-mcp-content .mcp-tools-scope:has(.mcp-tools-enabled-toggle:not(:checked)) > .mcp-tools-dependent {
         display: none;
     }

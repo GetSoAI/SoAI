@@ -8,16 +8,16 @@ import { createDeferred, type Deferred } from '@core/runtime/deferred.ts';
 import { isFunction, isObject } from '@core/typeGuards.ts';
 import { clearWindowMonitor, closeAllOpenWindows, listOpenWindows, safeReleaseWindowRecord } from '@core/runtimeenv/actions.ts';
 import { DetachedWindowCoordinator } from '@core/runtimeenv/coordinator.ts';
-import { cleanupClosedDetachedWindows, closeDetachedWindowById, focusDetachedWindowByPage, isDetachedWindowOpen, openDetachedWindow, type WindowEffectsDependencies } from '@core/runtimeenv/effects.ts';
+import { cleanupClosedDetachedWindows, closeDetachedWindowById, openDetachedWindow, type WindowEffectsDependencies } from '@core/runtimeenv/effects.ts';
 import { handleDetachedCloseRequestEvent, handleDetachedContextEvent, handleDetachedReadyEvent, handleDetachedTeardownEvent, type WindowServiceEventDependencies } from '@core/runtimeenv/events.ts';
 import { ensureEventHubAvailable, ensureStateManager } from '@core/runtimeenv/guards.ts';
 import type { DetachedContext, DetachedSubscription, OpenDetachedOptions, OpenDetachedResult, OpenWindowInfo, RuntimeWindowServiceState, WindowMetadata, WindowRecord } from '@core/runtimeenv/internalContracts.ts';
-import { extractCurrentWindowMetadata, isValidRuntimeString, serializeDetachedContext } from '@core/runtimeenv/mappers.ts';
+import { extractCurrentWindowMetadata, serializeDetachedContext } from '@core/runtimeenv/mappers.ts';
 import { LOG_TAG_DETACHED, RuntimeEnvLogger, getHostWindowId } from '@core/runtimeenv/serviceSupport.ts';
 import { windowIdentity } from '@core/runtime/windowIdentity.ts';
-import { warmDetachedBundle, warmLogBundle } from '@core/runtimeenv/warmup.ts';
+import { warmDetachedBundle } from '@core/runtimeenv/warmup.ts';
 import { withTimeout } from '@core/primitives/withTimeout.ts';
-import { readDetachedContextHandoff, registerDetachedContextCapture } from '@core/runtimeenv/detachedContextHandoff.ts';
+import { DetachedContextOwnershipError, readDetachedContextHandoff, registerDetachedContextCapture } from '@core/runtimeenv/detachedContextHandoff.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
 class WindowService implements RuntimeWindowServiceState {
     openWindows: Map<string, WindowRecord>;
@@ -31,7 +31,6 @@ class WindowService implements RuntimeWindowServiceState {
     detachedContext: DetachedContext | null;
     detachedWarmupTask: Promise<void> | null;
     detachedSubscription: DetachedSubscription | null;
-    logSnapshotTask: Promise<void> | null;
     coordinator: DetachedWindowCoordinator;
     #beforeUnloadHandler: (() => void) | null;
     #releaseContextCapture: (() => void) | null = null;
@@ -49,7 +48,6 @@ class WindowService implements RuntimeWindowServiceState {
         this.detachedContext = null;
         this.detachedWarmupTask = null;
         this.detachedSubscription = null;
-        this.logSnapshotTask = null;
         const handoff = this.isPrimaryWindow ? null : readDetachedContextHandoff(this.windowId, extractCurrentWindowMetadata(getLocation().search).pageId);
         this.#contextOwner = handoff === null ? null : { userId: handoff.ownerUserId, confirmed: false };
         this.coordinator = new DetachedWindowCoordinator(this.windowId);
@@ -72,7 +70,7 @@ class WindowService implements RuntimeWindowServiceState {
         this.#detachedParametersSource = source;
     }
     confirmDetachedContextOwner(userId: number | null): void {
-        if (!userId || (this.#contextOwner !== null && this.#contextOwner.userId !== userId)) throw new Error('Detached context belongs to another user');
+        if (!userId || (this.#contextOwner !== null && this.#contextOwner.userId !== userId)) throw new DetachedContextOwnershipError();
         this.#contextOwner = { userId, confirmed: true };
     }
     suspendDetachedContextOwner(): void {
@@ -107,7 +105,6 @@ class WindowService implements RuntimeWindowServiceState {
                 this.#trackAsyncTask(task, contextMessage);
             },
             warmDetachedBundle: (): Promise<void> => warmDetachedBundle({ state: this, isPrimaryWindow: this.isPrimaryWindow, logDetachedWarning: (message, details) => this.#logDetachedWarning(message, details ?? {}) }),
-            warmLogBundle: (): Promise<void> => warmLogBundle({ state: this, isPrimaryWindow: this.isPrimaryWindow }),
             logDetachedWarning: (message: string, details?: TelemetryValue): void => {
                 this.#logDetachedWarning(message, details ?? {});
             },
@@ -131,7 +128,6 @@ class WindowService implements RuntimeWindowServiceState {
                 this.#trackAsyncTask(task, contextMessage);
             },
             warmDetachedBundle: (): Promise<void> => warmDetachedBundle({ state: this, isPrimaryWindow: this.isPrimaryWindow, logDetachedWarning: (message, details) => this.#logDetachedWarning(message, details ?? {}) }),
-            warmLogBundle: (): Promise<void> => warmLogBundle({ state: this, isPrimaryWindow: this.isPrimaryWindow }),
             logDetachedWarning: (message: string, details?: TelemetryValue): void => {
                 this.#logDetachedWarning(message, details ?? {});
             }
@@ -228,27 +224,8 @@ class WindowService implements RuntimeWindowServiceState {
         }
         return context.metadata;
     }
-    notifyDetachedClosed(windowId: string = this.windowId): void {
-        if (!isValidRuntimeString(windowId)) {
-            this.#logDetachedWarning('Detached window close notification requires a windowId', { windowId });
-            return;
-        }
-        const key = windowId.trim();
-        if (this.isPrimaryWindow) {
-            this.#safeReleaseWindow(key);
-            return;
-        }
-        if (!this.coordinator) {
-            this.#logDetachedWarning('Detached window coordinator is unavailable');
-            return;
-        }
-        this.coordinator.send('detached-teardown', { windowId: key }, this.hostWindowId);
-    }
     openDetached(pageId: string, options: OpenDetachedOptions = {}): OpenDetachedResult | null {
         return openDetachedWindow(pageId, options, this.#windowEffectsDependencies());
-    }
-    focusByPage(pageId: string): boolean {
-        return focusDetachedWindowByPage(pageId, this.#windowEffectsDependencies());
     }
     closeWindow(windowId: string): boolean {
         return closeDetachedWindowById(windowId, this.#windowEffectsDependencies());
@@ -264,9 +241,6 @@ class WindowService implements RuntimeWindowServiceState {
     getOpenWindows(): OpenWindowInfo[] {
         cleanupClosedDetachedWindows(this.#windowEffectsDependencies());
         return listOpenWindows(this, this.#loggerContext());
-    }
-    isWindowOpen(windowId: string): boolean {
-        return isDetachedWindowOpen(windowId, this.#windowEffectsDependencies());
     }
 
     destroy(): void {
@@ -288,7 +262,6 @@ class WindowService implements RuntimeWindowServiceState {
         this.detachedContext = null;
         this.detachedWarmupTask = null;
         this.detachedSubscription = null;
-        this.logSnapshotTask = null;
         this.coordinator.destroy();
     }
 }
@@ -307,4 +280,4 @@ const resetWindowService = (): void => {
     windowServiceInstance = null;
 };
 export { WindowService, getWindowService, resetWindowService };
-export type { OpenDetachedOptions, OpenDetachedResult, OpenWindowInfo, WindowMetadata };
+export type { WindowMetadata };

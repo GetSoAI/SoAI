@@ -27,6 +27,7 @@ def build_failed_task_complete_event(
     user_id: int,
     error_code: int,
     error_message: str,
+    error_type: str | None = None,
 ) -> TaskCompleteEvent:
     return TaskCompleteEvent(
         success=False,
@@ -34,6 +35,7 @@ def build_failed_task_complete_event(
         task_id=task_id,
         user_id=user_id,
         status=TaskStatus.FAILED.value,
+        error_type=error_type,
         error_code=error_code,
         error_message=error_message,
     )
@@ -50,12 +52,14 @@ async def publish_failed_task_complete_event_noncritical(
     operation: str,
     message: str,
     details: dict[str, str],
+    error_type: str | None = None,
 ) -> None:
     failed_event = build_failed_task_complete_event(
         task_id=task_id,
         user_id=user_id,
         error_code=error_code,
         error_message=error_message,
+        error_type=error_type,
     )
     await publish_event_noncritical(
         event_bus=event_bus,

@@ -6,7 +6,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from core.errors.exceptions import ValidationError
 from core.validation.integers import coerce_positive_exact_int_or_none
 
 if TYPE_CHECKING:
@@ -17,9 +16,7 @@ __all__ = (
     "PARAMETER_SEMANTIC_ROLE_CONTEXT_WINDOW",
     "build_standardized_context_display_name",
     "coerce_positive_context_tokens",
-    "definition_has_default",
     "extract_context_window_tokens_from_metadata",
-    "resolve_semantic_parameter_name",
 )
 
 MODEL_PARAM_STANDARDIZED_NAME = "context_window_tokens"
@@ -41,36 +38,6 @@ _CONTEXT_METADATA_KEY_TOKENS: frozenset[str] = frozenset(
 
 def coerce_positive_context_tokens(value: JSONValue) -> int | None:
     return coerce_positive_exact_int_or_none(value, allow_signed_text=False)
-
-
-def definition_has_default(definition: Mapping[str, JSONValue]) -> bool:
-    has_default_field = definition.get("has_default")
-    if isinstance(has_default_field, bool):
-        return has_default_field
-    return "default" in definition
-
-
-def resolve_semantic_parameter_name(
-    schema: Mapping[str, JSONValue],
-    semantic_role: str,
-) -> str | None:
-    normalized_role = semantic_role.strip().lower()
-    if not normalized_role:
-        return None
-    matched_name: str | None = None
-    for parameter_name, definition in schema.items():
-        if not isinstance(parameter_name, str) or not isinstance(definition, Mapping):
-            continue
-        semantic_value = definition.get("semantic_role")
-        semantic_text = semantic_value.strip().lower() if isinstance(semantic_value, str) else ""
-        if semantic_text != normalized_role:
-            continue
-        if matched_name is not None and matched_name != parameter_name:
-            raise ValidationError(
-                f"Parameter schema defines duplicate semantic role '{semantic_role}' for '{matched_name}' and '{parameter_name}'.",
-            )
-        matched_name = parameter_name
-    return matched_name
 
 
 def build_standardized_context_display_name(parameter_name: str) -> str:

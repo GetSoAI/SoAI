@@ -28,7 +28,12 @@ def build_http_request_tool_definitions() -> dict[str, JSONDict]:
     return {
         "http_request": {
             "title": "HTTP Request",
-            "description": "Perform HTTP request (returns status, headers, body, timing). Text is UTF-8; binary is base64. Retries are automatic for safe methods and require Idempotency-Key for mutating methods. Supports session persistence (cookies/headers).",
+            "description": (
+                "Send an HTTP request and return status, headers, timing, and a UTF-8 or base64 "
+                "body. Retries default to zero. Mutating retries require an Idempotency-Key. In "
+                "execute mode, use session_mode=true and pass the returned session to carry cookies "
+                "and headers forward."
+            ),
             "icons": [build_tool_icon_entry(ICON_HTTP)],
             "input_schema": {
                 "type": "object",
@@ -105,12 +110,12 @@ def build_http_request_tool_definitions() -> dict[str, JSONDict]:
                     },
                     "session_mode": {
                         "type": "boolean",
-                        "description": "Enable session persistence (returns cookies/headers).",
+                        "description": "Enable in execute mode to receive a reusable cookie/header session.",
                     },
                     "session": {
                         "type": "object",
                         "additionalProperties": False,
-                        "description": "Session payload (cookies/headers).",
+                        "description": "Pass the previous response’s session with session_mode=true.",
                         "properties": {
                             "cookies": {
                                 "type": "array",
@@ -123,6 +128,11 @@ def build_http_request_tool_definitions() -> dict[str, JSONDict]:
                                         "value": {"type": "string"},
                                         "domain": {"type": "string"},
                                         "path": {"type": "string"},
+                                        "secure": {"type": "boolean"},
+                                        "host_only": {"type": "boolean"},
+                                        "http_only": {"type": "boolean"},
+                                        "expires_at": {"type": "integer"},
+                                        "same_site": {"type": "string"},
                                     },
                                 },
                             },

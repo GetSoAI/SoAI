@@ -1,6 +1,7 @@
 /* SoAI - Settings page backup manager rendering [frontend/assets/ts/pages/settings/controllers/backupmanager/view.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { renderSettingsRecordActions } from '@core/settings/recordActions.ts';
 import { i18n } from '@core/i18n/index.ts';
 import type { SanitizerInput } from '@core/pagecontext/contracts.ts';
 import { formatNullableEpochMsWithFallback } from '@core/primitives/dateTime.ts';
@@ -9,7 +10,6 @@ import type { BackupEntry, BackupListLoadStatus } from '@core/settings/contracts
 import { renderAdminOnlyNotice } from '@core/settings/adminOnlyNotice.ts';
 import { renderSection, renderSettingsRecordList, renderSettingsSubgroup } from '@core/settings/settingsMarkup.ts';
 import { renderSettingsTitlebarAddButton } from '@core/settings/titlebarActions.ts';
-import { renderControlDisabledAttributes } from '@core/ui/controls/disabledState.ts';
 import { renderEmptyState } from '@core/ui/emptyState.ts';
 import { UI_IDS } from '@features/settings/public.ts';
 import { BACKUP_ACTION_CREATE, BACKUP_ACTION_DELETE, BACKUP_ACTION_EXPORT, BACKUP_ACTION_RESTORE, BACKUP_ACTION_VERIFY } from '@pages/settings/controllers/backupmanager/constants.ts';
@@ -20,13 +20,6 @@ interface BackupRenderContext {
     listLoadStatus: BackupListLoadStatus;
     isOperating: boolean;
     sanitizeHtml: (value: SanitizerInput) => string;
-    sanitizeAttribute: (value: SanitizerInput) => string;
-}
-
-interface BackupItemActionContext {
-    backupId: string;
-    actionsDisabled: boolean;
-    operationDisabled: boolean;
     sanitizeAttribute: (value: SanitizerInput) => string;
 }
 
@@ -76,7 +69,7 @@ const renderBackupListState = (listLoadStatus: BackupListLoadStatus): string => 
     if (listLoadStatus === 'failed') {
         return renderEmptyState({ title: i18n.t('settings.backup.errors.reloadFailed'), className: 'ui-empty-state--simple' }).html;
     }
-    return renderEmptyState({ title: i18n.t('common.loading'), className: 'ui-empty-state--simple' }).html;
+    return renderEmptyState({ title: i18n.t('common.loading'), loading: true, className: 'ui-empty-state--simple' }).html;
 };
 
 const renderBackupList = (backups: BackupEntry[], sanitizeHtml: (value: SanitizerInput) => string, sanitizeAttribute: (value: SanitizerInput) => string, isOperating: boolean): string[] =>
@@ -91,10 +84,9 @@ const renderBackupList = (backups: BackupEntry[], sanitizeHtml: (value: Sanitize
         const validValue = backup.valid ? 'true' : 'false';
 
         return `<div class="settings-record-item" data-backup-id="${backupId}" data-backup-valid="${validValue}">${renderBackupItemInfo(backup, sanitizeHtml, statusClass, statusLabel, createdDate, sizeDisplay)}${renderBackupItemActions({
-            backupId,
+            backupId: backup.backupId,
             actionsDisabled,
-            operationDisabled,
-            sanitizeAttribute
+            operationDisabled
         })}</div>`;
     });
 
@@ -103,18 +95,14 @@ const renderBackupItemInfo = (backup: BackupEntry, sanitizeHtml: (value: Sanitiz
     return `<div class="settings-record-info backup-info"><div class="settings-record-header backup-header"><span class="settings-record-label backup-id">${sanitizeHtml(backup.backupId)}</span><span class="settings-record-badge ${statusClass}">${statusLabel}</span></div><div class="settings-record-meta backup-meta"><span>${i18n.t('settings.backup.list.created_at')}: ${sanitizeHtml(createdDate)}</span><span>${i18n.t('settings.backup.list.size')}: <bdi dir="ltr">${sanitizeHtml(sizeDisplay)}</bdi></span>${recoveryWarning}</div></div>`;
 };
 
-const renderBackupItemActions = (context: BackupItemActionContext): string => {
-    const verifyLabel = i18n.t('settings.backup.actions.verify');
-    const exportLabel = i18n.t('settings.backup.actions.download');
-    const restoreLabel = i18n.t('settings.backup.actions.restore');
-    const deleteLabel = i18n.t('settings.backup.actions.delete');
-    const { backupId, actionsDisabled, operationDisabled, sanitizeAttribute } = context;
-    const verifyLabelAttr = sanitizeAttribute(verifyLabel);
-    const exportLabelAttr = sanitizeAttribute(exportLabel);
-    const restoreLabelAttr = sanitizeAttribute(restoreLabel);
-    const deleteLabelAttr = sanitizeAttribute(deleteLabel);
-
-    return `<div class="settings-record-actions backup-actions"><button type="button" class="ui-button ui-button--sm ui-variant-neutral backup-verify-btn" data-action="${BACKUP_ACTION_VERIFY}" data-backup-id="${backupId}" aria-label="${verifyLabelAttr}" data-tooltip="${verifyLabelAttr}"${renderControlDisabledAttributes(actionsDisabled)}>${verifyLabel}</button><button type="button" class="ui-button ui-button--sm ui-variant-success backup-export-btn" data-action="${BACKUP_ACTION_EXPORT}" data-backup-id="${backupId}" aria-label="${exportLabelAttr}" data-tooltip="${exportLabelAttr}"${renderControlDisabledAttributes(operationDisabled)}>${exportLabel}</button><button type="button" class="ui-button ui-button--sm ui-variant-warning backup-restore-btn" data-action="${BACKUP_ACTION_RESTORE}" data-backup-id="${backupId}" aria-label="${restoreLabelAttr}" data-tooltip="${restoreLabelAttr}"${renderControlDisabledAttributes(actionsDisabled)}>${restoreLabel}</button><button type="button" class="ui-button ui-button--sm ui-variant-danger backup-delete-btn" data-action="${BACKUP_ACTION_DELETE}" data-backup-id="${backupId}" aria-label="${deleteLabelAttr}" data-tooltip="${deleteLabelAttr}"${renderControlDisabledAttributes(operationDisabled)}>${deleteLabel}</button></div>`;
+const renderBackupItemActions = ({ backupId, actionsDisabled, operationDisabled }: { backupId: string; actionsDisabled: boolean; operationDisabled: boolean }): string => {
+    const attributes = { 'data-backup-id': backupId };
+    return renderSettingsRecordActions([
+        { action: BACKUP_ACTION_VERIFY, label: i18n.t('settings.backup.actions.verify'), icon: 'check', className: 'backup-verify-btn', disabled: actionsDisabled, attributes },
+        { action: BACKUP_ACTION_EXPORT, label: i18n.t('settings.backup.actions.download'), icon: 'download', className: 'backup-export-btn', variant: 'ui-variant-success', disabled: operationDisabled, attributes },
+        { action: BACKUP_ACTION_RESTORE, label: i18n.t('settings.backup.actions.restore'), icon: 'undo', className: 'backup-restore-btn', variant: 'ui-variant-warning', disabled: actionsDisabled, attributes },
+        { action: BACKUP_ACTION_DELETE, label: i18n.t('settings.backup.actions.delete'), icon: 'delete', className: 'backup-delete-btn', variant: 'ui-variant-danger', disabled: operationDisabled, attributes }
+    ]).html;
 };
 
 export { renderBackupListContent, renderBackupSection };

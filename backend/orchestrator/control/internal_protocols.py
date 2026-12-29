@@ -17,11 +17,13 @@ if TYPE_CHECKING:
         OrchestratorCircuitBreakersProtocol,
     )
     from core.orchestrator.protocols_scheduler import OrchestratorSchedulerProtocol
+    from core.plugins.protocols import PluginManagerProtocol
     from core.tasks.protocols import (
         TaskRegistryProtocol,
     )
     from orchestrator.control import config_management, request_routing, task_management
     from orchestrator.control.context_holder import ComponentContextHolder
+    from orchestrator.control.local_image_resources import LocalImageAdmissionDependencies
     from orchestrator.control.plugin_command_dependencies import (
         OrchestratorPluginCommandDependencies,
     )
@@ -75,6 +77,9 @@ class OrchestratorControlSubscriptionsProtocol(Protocol):
 
 class InferenceAdmissionDependenciesProtocol(Protocol):
     @property
+    def plugin_manager(self) -> PluginManagerProtocol: ...
+
+    @property
     def licensing_status(self) -> LicensingStatusProtocol: ...
 
     @property
@@ -93,6 +98,9 @@ class InferenceAdmissionLifecycleProtocol(Protocol):
 
 
 class OrchestratorControlInferenceAdmissionProtocol(Protocol):
+    @property
+    def local_images(self) -> LocalImageAdmissionDependencies: ...
+
     @property
     def deps(self) -> InferenceAdmissionDependenciesProtocol: ...
 

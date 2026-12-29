@@ -1,7 +1,7 @@
 /* SoAI - Frontend operation progress ownership [frontend/assets/ts/core/operationprogress/operationProgress.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { insertWithPresence } from '@core/animations/presence/public.ts';
+import { insertWithPresence, removeWithPresence } from '@core/animations/presence/public.ts';
 import { dom } from '@core/dom/dom.ts';
 import { isHTMLElement, isString } from '@core/typeGuards.ts';
 import { createProgressElement, updateProgressElement } from '@core/operationprogress/dom.ts';
@@ -90,7 +90,7 @@ const createOperationProgressReporter = (container: HTMLElement | string, option
     };
 
     const reporter: OperationProgressReporter = {
-        update: (key: string, data: OperationProgressData): void => {
+        update: (key: string, data: OperationProgressData, previousKey?: string): void => {
             requireActiveReporter('update');
             if (!key || !isString(key)) {
                 throw new TypeError('Operation progress update requires a non-empty operation key');
@@ -98,6 +98,13 @@ const createOperationProgressReporter = (container: HTMLElement | string, option
             const updatePayload = readOperationProgressUpdatePayload(data);
 
             let progressElement = resolveProgressElement(key);
+            const previousElement = progressElement || !previousKey || previousKey === key ? null : resolveProgressElement(previousKey);
+            if (previousKey && previousElement) {
+                progressElements.delete(previousKey);
+                dom.setData(previousElement, 'operationProgressKey', key);
+                progressElements.set(key, previousElement);
+                progressElement = previousElement;
+            }
             if (!progressElement) {
                 const initialMessage = updatePayload.messageValue && updatePayload.messageValue.trim() ? updatePayload.messageValue : key;
                 progressElement = createProgressElement(key, initialMessage, {
@@ -107,7 +114,7 @@ const createOperationProgressReporter = (container: HTMLElement | string, option
                 });
                 progressElements.set(key, progressElement);
             }
-            updateProgressElement(progressElement, updatePayload.progressValue, updatePayload.messageValue, updatePayload.badgeValue, updatePayload.detailsValue, updatePayload.stateValue, updatePayload.cancelableValue, updatePayload.indeterminateValue);
+            updateProgressElement(progressElement, updatePayload.progressValue, updatePayload.messageValue, updatePayload.badgeValue, updatePayload.detailsValue, updatePayload.stateValue, updatePayload.cancelableValue, updatePayload.indeterminateValue, updatePayload.reserveControlsValue);
             insertWithPresence(containerElement, progressElement);
             syncBackgroundButton();
         },
@@ -117,7 +124,8 @@ const createOperationProgressReporter = (container: HTMLElement | string, option
             if (!progressElement) {
                 return;
             }
-            progressElement.remove();
+            if (containerElement.hasAttribute('data-presence')) removeWithPresence(progressElement);
+            else progressElement.remove();
             progressElements.delete(key);
             syncBackgroundButton();
         },

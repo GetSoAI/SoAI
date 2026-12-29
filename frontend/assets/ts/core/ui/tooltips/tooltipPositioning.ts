@@ -20,7 +20,9 @@ const positionTooltipElement = (inputArguments: { target: Element; tooltipElemen
 
     const aboveY = rect.top - tooltipRect.height - offset;
     const belowY = rect.bottom + offset;
-    const yCoordinate = aboveY >= edgePadding ? aboveY : clampNumber(belowY, edgePadding, Math.max(edgePadding, viewportHeight - tooltipRect.height - edgePadding));
+    const lowestY = Math.max(edgePadding, viewportHeight - tooltipRect.height - edgePadding);
+    const prefersBelow = inputArguments.target.getAttribute('data-tooltip-side') === 'below' && belowY <= lowestY;
+    const yCoordinate = !prefersBelow && aboveY >= edgePadding ? aboveY : clampNumber(belowY, edgePadding, lowestY);
 
     dom.setStyle(inputArguments.tooltipElement, 'left', `${xCoordinate}px`);
     dom.setStyle(inputArguments.tooltipElement, 'top', `${yCoordinate}px`);

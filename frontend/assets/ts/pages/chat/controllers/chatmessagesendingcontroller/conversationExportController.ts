@@ -1,135 +1,59 @@
 /* SoAI - Conversation export actions for chat message sending [frontend/assets/ts/pages/chat/controllers/chatmessagesendingcontroller/conversationExportController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { peopleThreadId } from '@core/chat/conversationIdentifier.ts';
+import { getAuthManager } from '@core/auth/public.ts';
+import { downloadFile } from '@core/primitives/download.ts';
+import { withAbortableTimeout } from '@core/primitives/withAbortableTimeout.ts';
+
 import { downloadAuthenticatedResponse } from '@core/api/authenticatedDownload.ts';
-import { isAbortError } from '@core/errors/abort.ts';
+import { isAbortError, runWithAbortSignalScope, throwIfAborted } from '@core/errors/abort.ts';
 import { ensureError, extractErrorCode } from '@core/errors/coerce.ts';
 import { generateSecureId } from '@core/primitives/idGenerator.ts';
 import { cloneStructured } from '@core/primitives/clone.ts';
-import { createBusyDisabledToken, setBusyDisabledState, type BusyDisabledToken } from '@core/ui/controls/busyDisabledState.ts';
+import { createBusyDisabledToken, setBusyDisabledState } from '@core/ui/controls/busyDisabledState.ts';
 import { endLoadingButton } from '@core/ui/loadingbuttons/service.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { resolveConversationDisplayTitleFromConversation } from '@features/chat/public.ts';
+import { readPeopleExport, resolveConversationDisplayTitleFromConversation } from '@features/chat/public.ts';
 import { notifyExportResult, resolveCurrentConversationSelection, resolveSelectedSendModel } from '@pages/chat/controllers/chatmessagesendingcontroller/effects.ts';
-import { runExclusiveConversationPdfExport, startAndDownloadConversationPdfExport } from '@pages/chat/controllers/chatmessagesendingcontroller/conversationExportPdfTaskController.ts';
+import { PdfExportObservationError, runExclusiveConversationPdfExport, startAndDownloadConversationPdfExport } from '@pages/chat/controllers/chatmessagesendingcontroller/conversationExportPdfTaskController.ts';
 import { CONVERSATION_EXPORT_REQUEST_TIMEOUT_MS } from '@pages/chat/controllers/chatmessagesendingcontroller/constants.ts';
 import type { ChatParameters, Conversation, MessageSendingHost } from '@pages/chat/controllers/chatmessagesendingcontroller/types.ts';
 import { serializeChatParameters } from '@core/chat/parameters/chatRequestParameters.ts';
 
-type HeaderExportLoadingState = {
-    button: HTMLButtonElement;
-    token: BusyDisabledToken;
-};
-
 type ConversationExportRequest = {
-    conversationId: string | null;
+    conversationId: string;
+    thread: string | null;
+    signal: AbortSignal | null;
     activeModel: string | null;
     parameters: ChatParameters;
 };
 
-const resolveHeaderExportButtons = (host: MessageSendingHost): HTMLButtonElement[] => {
-    const buttons: HTMLButtonElement[] = [];
-    for (const candidate of host.platform.pageDom.query('.export-btn')) {
-        if (candidate instanceof HTMLButtonElement) {
-            buttons.push(candidate);
-        }
-    }
-    return buttons;
-};
-
-const isHeaderExportLoading = (host: MessageSendingHost, conversationId: string | null): boolean => {
-    if (conversationId !== null) {
-        return false;
-    }
-    return resolveHeaderExportButtons(host).some((button) => button.getAttribute('aria-busy') === 'true');
-};
-
-const beginHeaderExportLoading = (host: MessageSendingHost, conversationId: string | null): HeaderExportLoadingState[] => {
-    if (conversationId !== null) {
-        return [];
-    }
-    return resolveHeaderExportButtons(host).map((button) => ({
-        button,
-        token: setBusyDisabledState(button, {
-            isBusy: true,
-            createToken: createBusyDisabledToken,
-            spinner: 'overlay'
-        })
-    }));
-};
-
-const endHeaderExportLoading = (host: MessageSendingHost, states: HeaderExportLoadingState[]): void => {
-    for (const state of states) {
-        endLoadingButton(state.button, state.token);
-    }
-    host.presentation.updateExportButtonVisibility();
-};
-
-const createConversationExportRequest = (host: MessageSendingHost, conversationId: string | null): ConversationExportRequest => {
-    return {
-        conversationId,
-        activeModel: conversationId === null ? resolveSelectedSendModel(host) : null,
-        parameters: cloneStructured(host.model.getParameters())
-    };
-};
-
-const resolveConversationIdForExport = (host: MessageSendingHost, request: ConversationExportRequest): string | null => {
-    if (request.conversationId === null) {
-        const selection = resolveCurrentConversationSelection(host);
-        return selection ? selection.conversationId : null;
-    }
-    return request.conversationId;
-};
-
-const isConversationExportBlockedByRunningState = (host: MessageSendingHost, request: ConversationExportRequest): boolean => {
-    const conversationId = resolveConversationIdForExport(host, request);
-    return conversationId !== null && host.conversation.isConversationExecuting(conversationId);
-};
-
 const shouldAbortConversationExportForRunningState = (host: MessageSendingHost, request: ConversationExportRequest): boolean => {
-    if (!isConversationExportBlockedByRunningState(host, request)) {
-        return false;
-    }
+    if (request.thread || !host.conversation.isConversationExecuting(request.conversationId)) return false;
     host.platform.feedback.show(i18n.t('chat.export.running'), 'info');
     return true;
 };
 
-const resolveConversationForExport = async (host: MessageSendingHost, request: ConversationExportRequest): Promise<Conversation | null> => {
-    const resolvedConversationId = resolveConversationIdForExport(host, request);
-    if (resolvedConversationId === null) {
-        return null;
-    }
-    const initialConversation = host.conversation.getConversationById(resolvedConversationId);
-    const isPersisted = host.services.getConversationManager().isConversationPersisted(resolvedConversationId);
-    if (initialConversation !== null && isPersisted) {
-        return await host.services.getStorageManager().readConversationSnapshot(resolvedConversationId, host.platform.getRuntimeAbortSignal() ?? undefined);
-    }
-    return initialConversation;
+const privateExportSnapshot = async (host: MessageSendingHost, thread: string, signal: AbortSignal | null): Promise<Conversation | null> => {
+    const viewer = getAuthManager().getCurrentUser();
+    if (!viewer) throw new Error('Private export requires a viewer.');
+    await host.conversation.commitPendingDeletesForConversation(thread);
+    throwIfAborted(signal);
+    return withAbortableTimeout((deadline) => runWithAbortSignalScope([deadline, signal], (scope) => readPeopleExport(host.services.getChatApi().webui.chat.people, thread, viewer, scope)), { timeoutMs: CONVERSATION_EXPORT_REQUEST_TIMEOUT_MS, timeoutMessage: 'Private transcript export timed out.' });
 };
 
 const createConversationExportSnapshot = async (host: MessageSendingHost, request: ConversationExportRequest): Promise<Conversation | null> => {
-    const conversationId = resolveConversationIdForExport(host, request);
-    if (conversationId === null) {
-        return null;
-    }
-    const cachedConversation = host.conversation.getConversationById(conversationId);
-    if (cachedConversation === null) {
-        return null;
-    }
-    await host.conversation.commitPendingDeletesForConversation(cachedConversation);
-    const conversation = await resolveConversationForExport(host, request);
+    const { conversationId, thread } = request;
+    if (thread) return privateExportSnapshot(host, thread, request.signal);
+    const cached = host.conversation.getConversationById(conversationId);
+    if (!cached) return null;
+    await host.conversation.commitPendingDeletesForConversation(cached);
+    throwIfAborted(request.signal);
+    const current = host.conversation.getConversationById(conversationId);
+    if (!current) return null;
+    const conversation = host.services.getConversationManager().isConversationPersisted(conversationId) ? await host.services.getStorageManager().readConversationSnapshot(conversationId, request.signal ?? undefined) : current;
     return conversation === null ? null : cloneStructured(conversation);
-};
-
-const resolveConversationExportTitle = (conversation: Conversation): string => {
-    return resolveConversationDisplayTitleFromConversation(conversation, i18n.t('chat.conversation.untitled'));
-};
-
-const resolveConversationExportModel = (conversation: Conversation, request: ConversationExportRequest): string | null => {
-    if (request.conversationId === null) {
-        return request.activeModel;
-    }
-    return conversation.modelSettings.model;
 };
 
 const resolveConversationMessageCountForExport = (conversation: Conversation | null): number | null => {
@@ -146,9 +70,28 @@ const exportConversationJson = async (host: MessageSendingHost, request: Convers
     if (shouldAbortConversationExportForRunningState(host, request)) {
         return;
     }
-    const conversationId = resolveConversationIdForExport(host, request);
-    if (conversationId === null) {
-        notifyExportResult(host, false);
+    const { conversationId, thread } = request;
+    const filename = `${generateSecureId({ prefix: `chat-${thread ?? conversationId}`, separator: '-' })}.json`;
+    if (thread) {
+        const conversation = await privateExportSnapshot(host, thread, request.signal);
+        if (!conversation) {
+            notifyExportResult(host, false);
+            return;
+        }
+        const { id, title, createdAt, updatedAt, messages } = conversation;
+        const people = host.services.getChatApi().webui.chat.people;
+        const records = messages.map((message) => ({
+            id: message.id,
+            role: message.role,
+            authorId: message.messagingSenderId,
+            author: message.messagingSenderDisplayName,
+            timestamp: message.timestamp,
+            content: message.content,
+            deletedAt: message.participant?.deletedAt,
+            attachments: message.participant?.files.map((file) => ({ id: file.id, name: file.name, sizeBytes: file.size, url: people.attachment(id, file.id) })) ?? []
+        }));
+        downloadFile(JSON.stringify({ id, title, createdAt, updatedAt, messages: records }), filename);
+        notifyExportResult(host, true);
         return;
     }
     const conversation = host.conversation.getConversationById(conversationId);
@@ -160,28 +103,18 @@ const exportConversationJson = async (host: MessageSendingHost, request: Convers
     if (conversation !== null) {
         await host.conversation.commitPendingDeletesForConversation(conversation);
     }
+    const signal = request.signal ?? undefined;
+    throwIfAborted(signal);
     if (shouldAbortConversationExportForRunningState(host, request)) {
         return;
     }
-    const signal = host.platform.getRuntimeAbortSignal();
-    const response = await host.services.getChatApi().webui.chat.exportJson.download(
-        conversationId,
-        {
-            activeModel: request.activeModel,
-            parameters: serializeChatParameters(request.parameters)
-        },
-        signal === null ? { rawResponse: true, timeoutMs: CONVERSATION_EXPORT_REQUEST_TIMEOUT_MS } : { rawResponse: true, signal, timeoutMs: CONVERSATION_EXPORT_REQUEST_TIMEOUT_MS }
-    );
-    if (!(typeof Response === 'function' && response instanceof Response)) {
-        throw new Error(i18n.t('chat.export.pdf.failed'));
-    }
-    await downloadAuthenticatedResponse(response, {
-        filename: `${generateSecureId({ prefix: `chat-${conversationId}`, separator: '-' })}.json`
-    });
+    const response = await host.services.getChatApi().webui.chat.exportJson.download(conversationId, { activeModel: request.activeModel, parameters: serializeChatParameters(request.parameters) }, { signal, timeoutMs: CONVERSATION_EXPORT_REQUEST_TIMEOUT_MS });
+    await downloadAuthenticatedResponse(response, { filename, signal });
     notifyExportResult(host, true);
 };
 
 const exportConversationJsonAfterPdfFailure = async (host: MessageSendingHost, request: ConversationExportRequest, error: Error): Promise<void> => {
+    throwIfAborted(request.signal);
     if (isAbortError(error)) {
         throw error;
     }
@@ -202,52 +135,63 @@ const exportConversationPdf = async (host: MessageSendingHost, request: Conversa
         return;
     }
     const conversation = await createConversationExportSnapshot(host, request);
+    throwIfAborted(request.signal);
     if (shouldAbortConversationExportForRunningState(host, request)) {
         return;
     }
-    if (conversation === null) {
-        notifyExportResult(host, false);
-        return;
-    }
-    if (conversation.messages.length === 0) {
+    if (!conversation?.messages.length) {
         notifyExportResult(host, false);
         return;
     }
     try {
         await runExclusiveConversationPdfExport(host, conversation.id, async () => {
-            const title = resolveConversationExportTitle(conversation);
-            const exportedAt = new Date();
-            if (shouldAbortConversationExportForRunningState(host, request)) {
-                return;
-            }
-            await startAndDownloadConversationPdfExport(host, conversation, title, exportedAt, resolveConversationExportModel(conversation, request));
+            const title = resolveConversationDisplayTitleFromConversation(conversation, i18n.t('chat.conversation.untitled'));
+            await startAndDownloadConversationPdfExport(host, conversation, title, new Date(), request.activeModel ?? conversation.modelSettings.model, request.signal);
             notifyExportResult(host, true);
         });
     } catch (error) {
+        if (error instanceof PdfExportObservationError) {
+            const message = error.reason === 'timeout' ? i18n.t('chat.export.pdf.error.observationTimedOut') : i18n.t('chat.export.pdf.error.observationUnavailable');
+            host.platform.feedback.show(message, 'warning');
+            return;
+        }
         await exportConversationJsonAfterPdfFailure(host, request, resolveConversationPdfExportError(ensureError(error)));
     }
 };
 
-const exportConversation = (host: MessageSendingHost, conversationId: string | null): void => {
-    if (isHeaderExportLoading(host, conversationId)) {
-        return;
-    }
-    const request = createConversationExportRequest(host, conversationId);
-    if (shouldAbortConversationExportForRunningState(host, request)) {
-        return;
-    }
-    const loadingState = beginHeaderExportLoading(host, conversationId);
-    if (host.model.getParameters().conversationPdfExportEnabled === true) {
-        void host.platform
-            .runWithBoundary('chat:exportConversationPdf', () => exportConversationPdf(host, request))
-            .finally(() => endHeaderExportLoading(host, loadingState))
-            .catch((error) => host.platform.handleError(error, i18n.t('chat.export.pdf.title'), { notify: true }));
-        return;
-    }
-    void host.platform
-        .runWithBoundary('chat:exportConversationJson', () => exportConversationJson(host, request))
-        .finally(() => endHeaderExportLoading(host, loadingState))
-        .catch((error) => host.platform.handleError(error, i18n.t('chat.export.pdf.title'), { notify: true }));
+const exportConversation = (host: MessageSendingHost, lifetime: AbortSignal, conversationId: string | null, selected?: readonly string[]): void => {
+    const buttons = conversationId === null ? host.platform.pageDom.query('.export-btn').filter((item): item is HTMLButtonElement => item instanceof HTMLButtonElement) : [];
+    if (buttons.some((button) => button.getAttribute('aria-busy') === 'true')) return;
+    const keys = selected ?? [conversationId ?? resolveCurrentConversationSelection(host)?.conversationId];
+    const parameters = cloneStructured(host.model.getParameters());
+    const pdf = parameters.conversationPdfExportEnabled === true;
+    const activeModel = conversationId === null && !selected ? resolveSelectedSendModel(host) : null;
+    const tokens = buttons.map((button) => ({
+        button,
+        token: setBusyDisabledState(button, { isBusy: true, createToken: createBusyDisabledToken, spinner: 'overlay' })
+    }));
+    void runWithAbortSignalScope([host.platform.getRuntimeAbortSignal(), lifetime], (signal) =>
+        host.platform.runWithBoundary(pdf ? 'chat:exportConversationPdf' : 'chat:exportConversationJson', async () => {
+            for (const key of keys) {
+                throwIfAborted(signal);
+                if (!key) {
+                    notifyExportResult(host, false);
+                    continue;
+                }
+                const request = { conversationId: key, thread: peopleThreadId(key), activeModel, parameters, signal };
+                if (pdf) await exportConversationPdf(host, request);
+                else await exportConversationJson(host, request);
+            }
+        })
+    )
+        .finally(() => {
+            for (const { button, token } of tokens) endLoadingButton(button, token);
+            if (!lifetime.aborted) host.presentation.updateExportButtonVisibility();
+        })
+        .catch((error) => {
+            const runtimeError = ensureError(error);
+            if (!isAbortError(runtimeError)) host.platform.handleError(runtimeError, i18n.t('chat.export.pdf.title'), { notify: true });
+        });
 };
 
 export { exportConversation, resolveConversationPdfExportError };

@@ -1,46 +1,33 @@
 /* SoAI - Settings page effects widget [frontend/assets/ts/pages/settings/controllers/thememanager/effectsWidget.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { isAnimationSpeed } from '@core/animations/speed.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { createSettingsUiPreferenceFieldKey } from '@core/settings/settingsFieldKeys.ts';
 import { renderSelectControl, renderSettingItem, renderSettingsGroup, renderSettingsSubgroup, renderToggleControl } from '@core/settings/settingsMarkup.ts';
+import { INTERFACE_FONT_IDS, type InterfaceFontId } from '@core/theme/interfaceFont.ts';
+import { isUiFontId, uiFontLabel } from '@core/ui/fontCatalog.ts';
 import type { ThemeViewContext } from '@pages/settings/controllers/thememanager/contracts.ts';
+import { requireUiPrefsAnimation, requireUiPrefsAnimationSpeed, requireUiPrefsBoolean, requireUiPrefsInterfaceFont } from '@pages/settings/controllers/uiprefs/guards.ts';
+
+const resolveInterfaceFontLabel = (id: InterfaceFontId): string => (isUiFontId(id) ? uiFontLabel(id) : i18n.t('settings.effects.interfaceFont.systemUi'));
+
+const readEffectToggles = (host: ThemeViewContext['host']): { reduceMotions: boolean; transparencyEnabled: boolean; glassEnabled: boolean } => {
+    const reduceMotions = requireUiPrefsBoolean(host.uiPrefs.get('reduceMotions'), 'uiPrefs.reduceMotions');
+    const transparencyEnabled = requireUiPrefsBoolean(host.uiPrefs.get('transparencyEnabled'), 'uiPrefs.transparencyEnabled');
+    const glassEnabled = requireUiPrefsBoolean(host.uiPrefs.get('glassEnabled'), 'uiPrefs.glassEnabled');
+    return { reduceMotions, transparencyEnabled, glassEnabled: transparencyEnabled && glassEnabled };
+};
 
 const renderEffectsSubgroup = (context: ThemeViewContext): string => {
     const { host, getPreferenceStateLabels } = context;
-    const disableAnimationsValue = host.getUiPrefValue('reduceMotions');
-    if (typeof disableAnimationsValue !== 'boolean') {
-        throw new TypeError('uiPrefs.reduceMotions must be a boolean');
-    }
-    const glassEnabledValue = host.getUiPrefValue('glassEnabled');
-    if (typeof glassEnabledValue !== 'boolean') {
-        throw new TypeError('uiPrefs.glassEnabled must be a boolean');
-    }
-    const headerAutoHideValue = host.getUiPrefValue('headerAutoHide');
-    if (typeof headerAutoHideValue !== 'boolean') {
-        throw new TypeError('uiPrefs.headerAutoHide must be a boolean');
-    }
-    const showScrollToTopButtonValue = host.getUiPrefValue('showScrollToTopButton');
-    if (typeof showScrollToTopButtonValue !== 'boolean') {
-        throw new TypeError('uiPrefs.showScrollToTopButton must be a boolean');
-    }
-    const pageAnimationValue = host.getUiPrefValue('pageAnimation');
-    if (typeof pageAnimationValue !== 'string' || !pageAnimationValue.trim()) {
-        throw new TypeError('uiPrefs.pageAnimation must be a non-empty string');
-    }
-    const modalAnimationValue = host.getUiPrefValue('modalAnimation');
-    if (typeof modalAnimationValue !== 'string' || !modalAnimationValue.trim()) {
-        throw new TypeError('uiPrefs.modalAnimation must be a non-empty string');
-    }
-    const notificationAnimationValue = host.getUiPrefValue('notificationAnimation');
-    if (typeof notificationAnimationValue !== 'string' || !notificationAnimationValue.trim()) {
-        throw new TypeError('uiPrefs.notificationAnimation must be a non-empty string');
-    }
-    const animationSpeedValue = host.getUiPrefValue('animationSpeed');
-    if (!isAnimationSpeed(animationSpeedValue)) {
-        throw new TypeError('uiPrefs.animationSpeed must be a valid animation speed');
-    }
+    const { reduceMotions, transparencyEnabled, glassEnabled } = readEffectToggles(host);
+    const interfaceFontValue = requireUiPrefsInterfaceFont(host.uiPrefs.get('interfaceFont'));
+    const headerAutoHideValue = requireUiPrefsBoolean(host.uiPrefs.get('headerAutoHide'), 'uiPrefs.headerAutoHide');
+    const showScrollToTopButtonValue = requireUiPrefsBoolean(host.uiPrefs.get('showScrollToTopButton'), 'uiPrefs.showScrollToTopButton');
+    const pageAnimationValue = requireUiPrefsAnimation(host.uiPrefs.get('pageAnimation'), 'uiPrefs.pageAnimation');
+    const modalAnimationValue = requireUiPrefsAnimation(host.uiPrefs.get('modalAnimation'), 'uiPrefs.modalAnimation');
+    const notificationAnimationValue = requireUiPrefsAnimation(host.uiPrefs.get('notificationAnimation'), 'uiPrefs.notificationAnimation');
+    const animationSpeedValue = requireUiPrefsAnimationSpeed(host.uiPrefs.get('animationSpeed'));
     const preferenceLabels = getPreferenceStateLabels();
     const animationOptions = [
         { value: 'fade', label: i18n.t('settings.effects.animations.options.fade') },
@@ -64,7 +51,7 @@ const renderEffectsSubgroup = (context: ThemeViewContext): string => {
                 fieldKey: createSettingsUiPreferenceFieldKey('reduceMotions'),
                 control: renderToggleControl({
                     id: 'disable-animations-toggle',
-                    checked: disableAnimationsValue,
+                    checked: reduceMotions,
                     labels: preferenceLabels
                 })
             }),
@@ -84,8 +71,29 @@ const renderEffectsSubgroup = (context: ThemeViewContext): string => {
                 fieldKey: createSettingsUiPreferenceFieldKey('glassEnabled'),
                 control: renderToggleControl({
                     id: 'glass-effects-toggle',
-                    checked: glassEnabledValue,
+                    checked: glassEnabled,
+                    disabled: !transparencyEnabled,
                     labels: preferenceLabels
+                })
+            }),
+            renderSettingItem({
+                label: i18n.t('settings.effects.transparencyEffects.label'),
+                help: i18n.t('settings.effects.transparencyEffects.help'),
+                fieldKey: createSettingsUiPreferenceFieldKey('transparencyEnabled'),
+                control: renderToggleControl({
+                    id: 'transparency-effects-toggle',
+                    checked: transparencyEnabled,
+                    labels: preferenceLabels
+                })
+            }),
+            renderSettingItem({
+                label: i18n.t('settings.effects.interfaceFont.label'),
+                help: i18n.t('settings.effects.interfaceFont.help'),
+                fieldKey: createSettingsUiPreferenceFieldKey('interfaceFont'),
+                control: renderSelectControl({
+                    id: 'interface-font-select',
+                    options: INTERFACE_FONT_IDS.map((id) => ({ value: id, label: resolveInterfaceFontLabel(id) })),
+                    selected: interfaceFontValue
                 })
             }),
             renderSettingItem({
@@ -98,7 +106,7 @@ const renderEffectsSubgroup = (context: ThemeViewContext): string => {
                     labels: preferenceLabels
                 })
             }),
-            `<div id="animation-options-panel" class="settings-group animation-options-grid${disableAnimationsValue ? ' u-hidden' : ''}">
+            `<div id="animation-options-panel" class="settings-group animation-options-grid${reduceMotions ? ' u-hidden' : ''}">
                     ${renderSettingItem({
                         label: i18n.t('settings.effects.animations.pageTransition.label'),
                         help: i18n.t('settings.effects.animations.pageTransition.help'),
@@ -144,4 +152,4 @@ const renderEffectsSubgroup = (context: ThemeViewContext): string => {
     });
 };
 
-export { renderEffectsSubgroup };
+export { readEffectToggles, renderEffectsSubgroup };

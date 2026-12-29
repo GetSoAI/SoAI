@@ -6,12 +6,14 @@ from __future__ import annotations
 import sqlite3
 
 from core.database.clone_requests import CloneTransactionRecord
+from core.errors.exceptions import StateError
 from database.core.savepoints import SQLiteSavepoint
 
 __all__ = (
     "sync_get_committed_clone_for_target",
     "sync_list_committed_clone_transactions",
     "sync_mark_committed_clone_integrity_failure",
+    "sync_require_committed_clone_package",
 )
 
 
@@ -32,7 +34,7 @@ def sync_list_committed_clone_transactions(
     rows = connection.execute("""SELECT task_id, source_plugin_name, target_plugin_name,
         clone_models, phase, committed
         FROM plugin_clone_transactions
-        WHERE phase = 'committed' AND committed = 1
+        WHERE phase IN ('committed', 'recovery_required') AND committed = 1
         ORDER BY created_at_ms, task_id""").fetchall()
     return tuple(_record(row) for row in rows)
 
@@ -51,6 +53,25 @@ def sync_get_committed_clone_for_target(
     return _record(row) if row is not None else None
 
 
+def sync_require_committed_clone_package(
+    connection: sqlite3.Connection,
+    target_plugin_name: str,
+    package_hash: str,
+) -> str:
+    transaction = sync_get_committed_clone_for_target(connection, target_plugin_name)
+    if transaction is None or transaction.phase != "committed":
+        raise StateError("Plugin clone publication must be recovered before updating.")
+    row = connection.execute(
+        """SELECT file_hash FROM plugins_catalog
+        WHERE plugin_name = ? AND state NOT IN ('ABSENT', 'DELETING')
+        AND plugin_name NOT IN (SELECT target_plugin_name FROM plugin_clone_target_reservations)""",
+        (target_plugin_name,),
+    ).fetchone()
+    if row is None or row["file_hash"] != package_hash:
+        raise StateError("Committed clone package does not match the catalog.")
+    return transaction.task_id
+
+
 def sync_mark_committed_clone_integrity_failure(
     connection: sqlite3.Connection,
     task_id: str,
@@ -60,9 +81,10 @@ def sync_mark_committed_clone_integrity_failure(
     with SQLiteSavepoint(connection, "clone_integrity_failure") as savepoint:
         updated = connection.execute(
             """UPDATE plugin_clone_transactions
-            SET phase = 'recovery_required', recovery_error = ?
+            SET phase = 'recovery_required',
+                recovery_error = CASE WHEN phase = 'committed' THEN ? ELSE recovery_error END
             WHERE task_id = ? AND target_plugin_name = ?
-                AND phase = 'committed' AND committed = 1""",
+                AND phase IN ('committed', 'recovery_required') AND committed = 1""",
             (recovery_error, task_id, target_plugin_name),
         ).rowcount
         if updated != 1:

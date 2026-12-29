@@ -40,7 +40,7 @@ const HELP_SECTIONS = Object.freeze([
             { type: 'paragraph', getText: () => i18n.t('help.sections.models.bundled') },
             {
                 type: 'list',
-                items: [{ getText: () => i18n.t('help.sections.models.engineGguf') }, { getText: () => i18n.t('help.sections.models.engineVllm') }, { getText: () => i18n.t('help.sections.models.engineCtranslate2') }, { getText: () => i18n.t('help.sections.models.engineWhisper') }, { getText: () => i18n.t('help.sections.models.engineMeloTts') }, { getText: () => i18n.t('help.sections.models.engineEmbeddings') }, { getText: () => i18n.t('help.sections.models.engineExternal') }]
+                items: [{ getText: () => i18n.t('help.sections.models.engineGguf') }, { getText: () => i18n.t('help.sections.models.engineVllm') }, { getText: () => i18n.t('help.sections.models.engineWhisper') }, { getText: () => i18n.t('help.sections.models.engineMeloTts') }, { getText: () => i18n.t('help.sections.models.engineEmbeddings') }, { getText: () => i18n.t('help.sections.models.engineExternal') }]
             }
         ]
     },

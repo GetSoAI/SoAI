@@ -3,6 +3,7 @@
 
 import type { ResourceTracker } from '@core/resourcetracker/service.ts';
 import { INTERFACE_SCALE_CHANGED_EVENT } from '@core/layout/interfaceScale.ts';
+import { TOOLTIP_OVERFLOW_ATTRIBUTE } from '@core/ui/tooltips/tooltipOverflow.ts';
 import { createTooltipAttributeObserver } from '@core/ui/tooltips/tooltipAttributeObserver.ts';
 
 type TooltipEventBindingOptions = {
@@ -23,11 +24,12 @@ const resolveTooltipTarget = (candidate: EventTarget | null, attributeName: stri
     if (!(candidate instanceof Element)) {
         return null;
     }
-    return candidate.closest(`[${attributeName}]`);
+    return candidate.closest(`[${attributeName}], [${TOOLTIP_OVERFLOW_ATTRIBUTE}]`);
 };
 
 const bindTooltipServiceEvents = (options: TooltipEventBindingOptions): void => {
     const onPointerOver = (event: PointerEvent): void => {
+        if (event.pointerType === 'touch') return;
         const nextTarget = resolveTooltipTarget(event.target, options.attributeName);
         if (nextTarget) {
             options.handleEnter(nextTarget);

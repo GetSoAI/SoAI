@@ -6,7 +6,7 @@ import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import type { ModelRecord } from '@core/types/modelTypes.ts';
 import { resolveOpenAIModalityDescriptor, resolveOpenAITokenDescriptor } from '@features/catalog/public.ts';
 import type { OpenAICapabilityOverrideCategory } from '@features/models/public.ts';
-import { findModelDetailPluginRecord, getModelDetailDisplayName, getModelDetailPluginName, getModelDetailPluginStatus, getModelDetailSourceModelId, setModelDetailInfo, updateModelDetailHeaderInfo } from '@pages/modeldetail/controllers/page/state.ts';
+import { canStopModelDetailPlugin, findModelDetailPluginRecord, getModelDetailDisplayName, getModelDetailPluginName, getModelDetailPluginStatus, getModelDetailSourceModelId, setModelDetailInfo, updateModelDetailHeaderInfo } from '@pages/modeldetail/controllers/page/state.ts';
 import type { ModelDetailSharedUiHost, ModelDetailViewDependencies, ModelDetailViewHost } from '@pages/modeldetail/controllers/page/view/types.ts';
 import type { ModelDetailCardSectionsHost } from '@pages/modeldetail/rendering/modelDetailCardSections.ts';
 import type { ModelDetailModelInfoHost } from '@pages/modeldetail/rendering/modelDetailModelInfoSection.ts';
@@ -20,7 +20,7 @@ const composeModelDetailView = (host: ModelDetailViewDependencies): ModelDetailV
     const getModelDisplayName = (): string => getModelDetailDisplayName(host.session.model);
     const getModelSourceModelId = (): string | undefined => getModelDetailSourceModelId(host.session.model);
     const getModelPluginName = (): string => getModelDetailPluginName(host.session.model);
-    const getPluginStatus = (): string | null => getModelDetailPluginStatus(host.session.model);
+    const getPluginStatus = (): string | null => getModelDetailPluginStatus(host.session.model, host.session.pluginSnapshot);
     const resolveOpenAICapabilityLabel = (category: OpenAICapabilityOverrideCategory, token: string): string => {
         if (category === 'modalities') {
             return resolveOpenAIModalityDescriptor(token).label;
@@ -89,9 +89,6 @@ const composeModelDetailView = (host: ModelDetailViewDependencies): ModelDetailV
             getManageAliasButton: (): HTMLElement | null => host.ensureUi().manageAliasButton,
             getStopPluginButton: (): HTMLElement | null => host.ensureUi().stopPluginButton,
             getModelSourceModelId,
-            setUiValue: (element: Element, value: string, options?: { attribute?: string }): void => {
-                host.pageElements.setValue(element, value, options);
-            },
             modalPresenter: host.modalPresenter,
             getOpenAICapabilityState: () => host.getOpenAICapabilityState(),
             resolveOpenAICapabilityLabel
@@ -135,6 +132,7 @@ const createModelDetailModelInfoHost = (host: ModelDetailViewHost, callbacks: Mo
         getModelDisplayName: (): string => host.presentation.getModelDisplayName(),
         isVirtualModel: (): boolean => host.state.isVirtualModel(),
         getPluginStatus: (): string | null => host.presentation.getPluginStatus(),
+        canStopPlugin: (): boolean => canStopModelDetailPlugin(host.state.model, host.state.pluginCollectionSnapshot),
         describePluginStatus: (value: string): string => host.presentation.describePluginStatus(value),
         resolvePluginStatusBadgeClass: (value: string): string => host.presentation.resolvePluginStatusBadgeClass(value),
         setInfo: (id: string, value: JsonValue | null | undefined, formatter?: (value: JsonValue | null | undefined) => string | null): void => host.presentation.setInfo(id, value, formatter),

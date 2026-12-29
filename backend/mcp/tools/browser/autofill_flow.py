@@ -14,6 +14,7 @@ from mcp.tools.browser.autofill_support import (
     heuristic_username_locator,
     require_typeable_ref,
 )
+from mcp.tools.browser.dialog_interruption import run_until_dialog
 from mcp.tools.browser.http_auth_autofill import (
     maybe_apply_http_basic_auth_for_autofill,
 )
@@ -73,8 +74,9 @@ async def run_browser_autofill_flow(
             )
     else:
         try:
-            resolved_username = await heuristic_username_locator(page)
             resolved_password = await heuristic_password_locator(page)
+            if username_plaintext is not None:
+                resolved_username = await heuristic_username_locator(page, resolved_password)
         except PasswordFieldNotFoundError:
             handled = await maybe_apply_http_basic_auth_for_autofill(
                 utility_tools,
@@ -92,7 +94,6 @@ async def run_browser_autofill_flow(
                 return BrowserAutofillOutcome(submitted=True, http_auth_applied=True)
             raise
 
-    submitted = False
     async with asyncio.timeout(
         build_wall_clock_timeout_sec(
             timeout_ms=None,
@@ -101,11 +102,14 @@ async def run_browser_autofill_flow(
             buffer_sec=10.0,
         ),
     ):
-        submitted = await fill_fields(
-            username_locator=resolved_username,
-            password_locator=resolved_password,
-            username_plaintext=username_plaintext,
-            password_plaintext=password_plaintext,
-            submit=submit,
+        await run_until_dialog(
+            page,
+            fill_fields(
+                username_locator=resolved_username,
+                password_locator=resolved_password,
+                username_plaintext=username_plaintext,
+                password_plaintext=password_plaintext,
+                submit=submit,
+            ),
         )
-    return BrowserAutofillOutcome(submitted=bool(submitted), http_auth_applied=False)
+    return BrowserAutofillOutcome(submitted=submit, http_auth_applied=False)

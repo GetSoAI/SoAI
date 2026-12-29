@@ -72,6 +72,21 @@ const appendAssistantTextDelta = (state: AssistantTimelineIndexState, deltaValue
     state.assistantTextIsStreamingActive = true;
 };
 
+const recordEventCreatedAt = (state: AssistantTimelineIndexState, event: AssistantEventTimelineItem): void => {
+    const createdAtMs = event.createdAtMs;
+    const isTextDelta = event.eventType === 'assistant_text_delta';
+    const startsTextRun = isTextDelta && !state.latestEventIsTextDelta;
+    state.latestEventIsTextDelta = isTextDelta;
+    if (createdAtMs === undefined) return;
+    if (isTextDelta) {
+        if (startsTextRun) state.textRunCreatedAtMsByContentIndex.set(resolveAssistantVisibleContentLength(state), createdAtMs);
+        return;
+    }
+    state.eventCreatedAtMsBySequence.set(event.sequence, createdAtMs);
+    const completedCallId = event.eventType === 'tool_call_completed' ? event.payload.tool?.callId : undefined;
+    if (completedCallId !== undefined && !state.toolCompletedEventAtMsByCallId.has(completedCallId)) state.toolCompletedEventAtMsByCallId.set(completedCallId, createdAtMs);
+};
+
 const upsertActivitySegment = (state: AssistantTimelineIndexState, lifecycleKey: string, eventSequence: number, revisionSequence: number, contentIndexBefore: number, segment: MessageSegment): void => {
     const existing = state.timelineSegmentByLifecycleKey.get(lifecycleKey);
     if (existing) {
@@ -176,6 +191,7 @@ const updateAssistantTimelineIndexState = (state: AssistantTimelineIndexState, m
         if (assistantRevision > 0) {
             state.timelineLatestAssistantRevision = assistantRevision;
         }
+        recordEventCreatedAt(state, event);
         const payload = event.payload;
 
         if (event.eventType === 'assistant_text_delta') {
@@ -236,6 +252,7 @@ const updateAssistantTimelineIndexState = (state: AssistantTimelineIndexState, m
 
         if (event.eventType === 'completed' || event.eventType === 'cancelled' || event.eventType === 'error') {
             state.hasTerminalEvent = true;
+            state.terminalEventCreatedAtMs = event.createdAtMs ?? null;
             state.assistantTextIsStreamingActive = false;
             state.cachedTimelineSegments = null;
             state.processedLength = index + 1;

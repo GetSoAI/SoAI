@@ -56,14 +56,15 @@ const composeChatSessions = (domain: ChatSessionDomainOwners, page: ChatSessionP
             domain.lifecycleResources.microphoneAudioState = state;
         }
     });
-    const presentation = new ChatPagePresentationController({ turnRuntime: domain.turnRuntime, conversationState: domain.conversationState, settings: domain.settings, viewState: domain.viewState, taskScope: domain.taskScope, feedback: page.feedback, services: page.services, pageElements: page.pageElements, pageDom: page.pageDom, dom: platform.dom });
-    const comparisonNavigation = new ChatComparisonTurnNavigationController(domain.runtimeServices.timers);
     const conversationSelection = new SelectionState();
+    const presentation = new ChatPagePresentationController({ conversationSelection, turnRuntime: domain.turnRuntime, conversationState: domain.conversationState, settings: domain.settings, viewState: domain.viewState, taskScope: domain.taskScope, feedback: page.feedback, services: page.services, pageElements: page.pageElements, pageDom: page.pageDom, dom: platform.dom });
+    const comparisonNavigation = new ChatComparisonTurnNavigationController(domain.runtimeServices.timers);
+
     const voiceSession = new ChatVoiceSession();
     const modelSession = new ChatModelSessionManager({
         runtime: { conversationRuntime: domain.conversationRuntime, turnRuntime: domain.turnRuntime, composerSurface: domain.composerSurface, configurationRuntime: domain.configurationRuntime },
         state: { conversationState: domain.conversationState, settings: domain.settings },
-        page: { taskScope: domain.taskScope, pageDom: page.pageDom, streaming: page.streaming },
+        page: { feedback: page.feedback, taskScope: domain.taskScope, pageDom: page.pageDom, streaming: page.streaming },
         platform: { dom: platform.dom, stateManager: platform.stateManager, getDomContext: () => page.pageHost.getContext() },
         comparisonNavigation
     });
@@ -128,7 +129,7 @@ const composeChatSessions = (domain: ChatSessionDomainOwners, page: ChatSessionP
     });
     const requireConversationId = (actionElement: HTMLElement, ancestorSelector: string | null): string => requireConversationIdFromElement(platform.dom, actionElement, ancestorSelector);
     const dispatchAction = (actionElement: HTMLElement, action: ChatActionId, event: Event): void => {
-        dispatchMessageAction({ dom: platform.dom, runUiTask: (operationId, task) => domain.taskScope.run(operationId, task), messageManager: domain.conversationRuntime.requireMessages() }, actionElement, action, event);
+        dispatchMessageAction({ people: domain.conversationState.peopleSession, dom: platform.dom, runUiTask: (operationId, task) => domain.taskScope.run(operationId, task), messageManager: domain.conversationRuntime.requireMessages() }, actionElement, action, event);
     };
     const initializeTokenCounter = (): void => {
         if (composer.hasTokenCounter()) return;
@@ -140,7 +141,7 @@ const composeChatSessions = (domain: ChatSessionDomainOwners, page: ChatSessionP
                 domain: { conversationRuntime: domain.conversationRuntime, turnRuntime: domain.turnRuntime, composerSurface: domain.composerSurface, configurationRuntime: domain.configurationRuntime },
                 state: { conversationState: domain.conversationState, settings: domain.settings, runtimeServices: domain.runtimeServices, viewState: domain.viewState },
                 sessions: { composer, conversationView, elements, modelSession, presentation, voiceSession },
-                page: { feedback: page.feedback, pageDom: page.pageDom, pageElements: page.pageElements, pageLifecycle: page.pageLifecycle, pageResources: page.pageResources, uiBehaviors },
+                page: { feedback: page.feedback, pageDom: page.pageDom, pageElements: page.pageElements, pageLifecycle: page.pageLifecycle, pageResources: page.pageResources, streaming: page.streaming, uiBehaviors },
                 platform: { api: platform.api, dom: platform.dom, pageContext: platform.pageContext, router: platform.router, streaming: page.streaming },
                 agentComposition: {
                     runtime: { conversationRuntime: domain.conversationRuntime, turnRuntime: domain.turnRuntime, composerSurface: domain.composerSurface, configurationRuntime: domain.configurationRuntime },
@@ -153,7 +154,7 @@ const composeChatSessions = (domain: ChatSessionDomainOwners, page: ChatSessionP
                     runtime: { conversationRuntime: domain.conversationRuntime, turnRuntime: domain.turnRuntime, composerSurface: domain.composerSurface, configurationRuntime: domain.configurationRuntime },
                     state: { preferences, conversationState: domain.conversationState, settings: domain.settings, viewState: domain.viewState, runtimeServices: domain.runtimeServices, lifecycleResources: domain.lifecycleResources },
                     sessions: { elements, conversationView, composer, taskScope: domain.taskScope, modelSession, presentation, configurationSession: configuration, voiceSession, uiBehaviors },
-                    page: { services: page.services, pageLifecycle: page.pageLifecycle, pageResources: page.pageResources, feedback: page.feedback, pageDom: page.pageDom, pageElements: page.pageElements },
+                    page: { services: page.services, pageLifecycle: page.pageLifecycle, pageResources: page.pageResources, streaming: page.streaming, feedback: page.feedback, pageDom: page.pageDom, pageElements: page.pageElements },
                     platform: { pageContext: platform.pageContext, dom: platform.dom, api: platform.api, toolImages: domain.toolImages },
                     pageId: 'chat'
                 },

@@ -32,7 +32,7 @@ const renderChatParameterEditorModalMarkup = (options: ChatParameterEditorModalM
     });
     const body = renderModalBody(
         uiHtml`
-            <div class="chat-config-grid">
+            <div class="configuration-grid ui-modal-grid">
                 ${toTrustedHtml(
                     renderChatParameterControlsMarkup({
                         modalId: options.modalId,
@@ -63,7 +63,7 @@ const renderChatParameterEditorModalMarkup = (options: ChatParameterEditorModalM
         header,
         body,
         footer,
-        contentClassName: 'chat-configuration-modal chat-parameter-editor-modal',
+        contentClassName: 'configuration-modal chat-configuration-modal chat-parameter-editor-modal',
         rootAttributes: { 'data-page-scope': options.pageScope }
     });
 };

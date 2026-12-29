@@ -9,6 +9,7 @@ from core.assistant_timeline.tool_result_truncation import (
     truncate_tool_result_payload_for_timeline,
 )
 from core.errors.exceptions import ValidationError
+from core.tool_calls.shell_output_projection import project_shell_activity_result
 from core.tool_calls.status_values import TOOL_CALL_PERSISTED_STATUSES
 from core.validation.record_fields import (
     require_bool,
@@ -33,6 +34,8 @@ _TOOL_EVENT_TYPES: frozenset[str] = frozenset(
         "tool_call_completed",
     ),
 )
+
+_TOOL_RESULT_FIELD = "result"
 
 _REQUIRED_TOOL_FIELDS = (
     "call_id",
@@ -76,6 +79,10 @@ def _copy_required_fields(source: JSONDict, target: JSONDict) -> None:
         "turn_id",
         "iteration_index",
         "thinking_duration_before_ms",
+        "live_revision",
+        "last_live_sequence",
+        "last_live_event_at_ms",
+        "sync_status",
     ):
         value = source.get(field_name)
         if value is not None:
@@ -138,8 +145,20 @@ def validate_tool_event_payload_contract(tool_payload: JSONDict) -> None:
 
 def build_tool_event_payload_preview(tool_payload: JSONDict) -> JSONDict:
     validate_tool_event_payload_contract(tool_payload)
-    preview_value = truncate_tool_result_payload_for_timeline(tool_payload)
+    envelope = {
+        field_name: field_value
+        for field_name, field_value in tool_payload.items()
+        if field_name != _TOOL_RESULT_FIELD
+    }
+    preview_value = truncate_tool_result_payload_for_timeline(envelope)
     preview = _require_tool_payload(preview_value, label="Tool event payload preview")
+    if _TOOL_RESULT_FIELD in tool_payload:
+        preview[_TOOL_RESULT_FIELD] = truncate_tool_result_payload_for_timeline(
+            project_shell_activity_result(
+                str(tool_payload.get("tool_name") or ""),
+                tool_payload[_TOOL_RESULT_FIELD],
+            ),
+        )
     _copy_required_fields(tool_payload, preview)
     validate_tool_event_payload_contract(preview)
     return preview

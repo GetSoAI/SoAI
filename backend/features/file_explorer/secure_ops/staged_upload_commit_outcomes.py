@@ -5,14 +5,19 @@ from __future__ import annotations
 
 import io
 import sys
+from collections.abc import Generator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, NoReturn
 
-from core.concurrency.cancellation import TaskCancelledError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.files.commit_receipt import FileCleanupIncompleteError, FilePublicationUncertainError
 from core.files.move_errors import DestinationExistsError
 from core.files.move_with_cancellation import MoveFileCommittedAfterCancellationError
-from core.files.windows_handle_operations import mark_windows_file_descriptor_for_deletion
+from core.files.windows_handle_operations import (
+    close_windows_path_resources,
+    mark_windows_file_descriptor_for_deletion,
+)
 from core.types.json import JSONDict
 
 if TYPE_CHECKING:
@@ -22,17 +27,49 @@ if TYPE_CHECKING:
 
 __all__ = (
     "destination_exists_error",
-    "raise_if_cancelled",
     "raise_if_commit_cancelled",
     "raise_publication_failure",
     "release_copy_reservation",
     "settle_upload_copy_resources",
+    "manage_upload_copy_resources",
 )
 
 
-def raise_if_cancelled(token: CancellationTokenProtocol) -> None:
-    if token.thread_event.is_set():
-        raise TaskCancelledError(token.cancellation_id, token.cancellation_reason)
+@dataclass(slots=True)
+class StagedUploadCopyResources:
+    handle: io.BufferedRandom | None = None
+    temporary_path: str | None = None
+    descriptor: int = -1
+    published: bool = False
+
+
+@contextmanager
+def manage_upload_copy_resources(
+    reservation: DiskSpaceReservationLeaseProtocol, *, delete_by_handle: bool = False
+) -> Generator[StagedUploadCopyResources]:
+    resources = StagedUploadCopyResources()
+    try:
+        yield resources
+    except HANDLED_RUNTIME_EXCEPTIONS as exception:
+        raise_publication_failure(exception, published=resources.published)
+    finally:
+        try:
+            if resources.handle is None and resources.descriptor >= 0:
+                close_windows_path_resources(
+                    [],
+                    leaf_file_descriptor=resources.descriptor,
+                    primary_exception=sys.exception(),
+                )
+        except HANDLED_RUNTIME_EXCEPTIONS as exception:
+            raise_publication_failure(exception, published=resources.published)
+        finally:
+            settle_upload_copy_resources(
+                resources.handle,
+                reservation,
+                published=resources.published,
+                temporary_path=resources.temporary_path,
+                delete_by_handle=delete_by_handle,
+            )
 
 
 def raise_if_commit_cancelled(

@@ -3,156 +3,191 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
+from functools import partial
 from typing import TYPE_CHECKING
 
-from core.errors.exceptions import ValidationError
+from core.concurrency.joined_thread_call import run_joined_thread_call
+from core.errors.exception_logging import log_handled_exception
+from core.errors.exceptions import InsufficientDiskSpaceError, ValidationError
+from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.files.operations import remove_if_exists
 from core.files.rag_chunk_identity import build_rag_index_chunk_id_prefix
+from core.filesystem.async_queries import async_path_exists
 from core.hardware.reservation_claims import claim_reserved_write
+from core.logging.trace import get_logger
 from core.rag.config_metadata import (
     normalize_rag_bm25_settings,
     parse_rag_config_metadata_value,
 )
 from core.rag.sparse_index_errors import SparseIndexRebuildRequiredError
-from core.validation.coercion import coerce_non_negative_int_from_numberish
 from mcp.rag.indexing.sqlite_fts import SQLiteFTS5BM25Index
 from mcp.storage.chroma_naming import collection_prefix_from_conv_id
 from mcp.storage.chunk_storage_reservations import encoded_sparse_index_payload_size
-from mcp.storage.internal_protocols import MCPStorageProtocol
 
 if TYPE_CHECKING:
-    from core.types.json import JSONDict
+    from core.files.database_types import RAGConversationChunkPreview
+    from core.hardware.protocols_storage import StorageManagerProtocol
+    from mcp.storage.internal_protocols import MCPStorageProtocol
 
 __all__ = (
-    "ensure_sqlite_sparse_index_ready",
-    "get_all_chunks_for_conversation",
-    "get_sparse_settings",
+    "SPARSE_INDEX_DELETE_REPAIR_EXCEPTIONS",
     "rebuild_sparse_index",
+    "remove_sparse_document_chunks",
     "sparse_index_root_dir",
     "sparse_search",
     "sqlite_sparse_index_path",
 )
 
 LOGGER_NAME = "SoAI.mcp.storage.sparse_index"
-OPERATION = "mcp.storage.sparse_index.append_documents"
+OPERATION_INVALIDATE_SPARSE_INDEX_AFTER_DELETE = "mcp.rag.delete_document.sparse_index.unlink"
+SPARSE_INDEX_DELETE_REPAIR_EXCEPTIONS: tuple[type[Exception], ...] = (
+    InsufficientDiskSpaceError,
+    *RECOVERABLE_EXCEPTIONS,
+)
 
 
-def sparse_index_root_dir(self: MCPStorageProtocol) -> str:
-    root = self.config.get_str("TOOLS.RAG.SPARSE_INDEX_DIR")
+def sparse_index_root_dir(storage: MCPStorageProtocol) -> str:
+    root = storage.config.get_str("TOOLS.RAG.SPARSE_INDEX_DIR")
     if not isinstance(root, str) or not root.strip():
         raise ValidationError("TOOLS.RAG.SPARSE_INDEX_DIR must be configured.")
-    return self.files.resolve_path(root)
+    return storage.files.resolve_path(root)
 
 
-def sqlite_sparse_index_path(self: MCPStorageProtocol, conv_id: str) -> str:
+def sqlite_sparse_index_path(storage: MCPStorageProtocol, conv_id: str) -> str:
     return os.path.join(
-        sparse_index_root_dir(self),
+        sparse_index_root_dir(storage),
         f"{collection_prefix_from_conv_id(conv_id)}.sqlite3",
     )
 
 
-async def get_sparse_settings(self: MCPStorageProtocol, conv_id: str) -> dict[str, str]:
-    config = await self.database_files.get_rag_config(conv_id)
-    raw_metadata: JSONDict = {}
-    if config:
-        raw_metadata = parse_rag_config_metadata_value(config.get("config_metadata"))
-    return normalize_rag_bm25_settings(raw_metadata)
-
-
-async def rebuild_sparse_index(self: MCPStorageProtocol, conv_id: str) -> None:
-    settings = await get_sparse_settings(self, conv_id)
-    index = SQLiteFTS5BM25Index(
-        db_path=sqlite_sparse_index_path(self, conv_id),
+async def _resolve_sparse_index(
+    storage: MCPStorageProtocol, conv_id: str, path: str
+) -> SQLiteFTS5BM25Index:
+    config = await storage.database_files.get_rag_config(conv_id)
+    metadata = parse_rag_config_metadata_value(config.get("config_metadata")) if config else {}
+    settings = normalize_rag_bm25_settings(metadata)
+    return SQLiteFTS5BM25Index(
+        db_path=path,
         tokenizer=settings["tokenizer"],
         stopwords_mode=settings["stopwords"],
     )
-    chunks_to_add = await get_all_chunks_for_conversation(self, conv_id)
-    lock = await self.get_sparse_index_lock(conv_id)
-    async with lock:
-        required_bytes = encoded_sparse_index_payload_size(documents=chunks_to_add)
-        with (
-            self.storage_manager.reserve_disk_space(
-                path=index.db_path,
-                required_bytes=required_bytes,
-                operation="mcp.storage.sparse_index.rebuild",
-                details={"conv_id": conv_id},
-            ) as reservation,
-            claim_reserved_write(reservation, size_bytes=required_bytes),
-        ):
-            await asyncio.to_thread(index.rebuild, chunks_to_add)
 
 
-async def ensure_sqlite_sparse_index_ready(
-    self: MCPStorageProtocol,
+def _rebuild_sparse_index_with_reservation(
+    storage_manager: StorageManagerProtocol,
+    conv_id: str,
+    index: SQLiteFTS5BM25Index,
+    rows: list[RAGConversationChunkPreview],
+) -> None:
+    documents = [(row["id"].strip(), row["content"]) for row in rows]
+    required_bytes = encoded_sparse_index_payload_size(documents=documents)
+    with (
+        storage_manager.reserve_disk_space(
+            path=index.db_path,
+            required_bytes=required_bytes,
+            operation="mcp.storage.sparse_index.rebuild",
+            details={"conv_id": conv_id},
+        ) as reservation,
+        claim_reserved_write(reservation, size_bytes=required_bytes),
+    ):
+        index.rebuild(documents)
+
+
+async def _rebuild_sparse_index_locked(
+    storage: MCPStorageProtocol,
     conv_id: str,
     index: SQLiteFTS5BM25Index,
 ) -> None:
-    counts = await self.database_files.get_rag_counts_for_conversation(conv_id)
-    db_chunk_count = (
-        coerce_non_negative_int_from_numberish(counts.get("chunk_count", 0))
-        if isinstance(counts, dict)
-        else 0
+    rows = await storage.database_files.get_rag_chunks_for_conversation(conv_id)
+    await run_joined_thread_call(
+        _rebuild_sparse_index_with_reservation,
+        storage.storage_manager,
+        conv_id,
+        index,
+        rows,
+        task_name="rag-sparse-index-rebuild",
+        pool=storage.retrieval_pool,
+        retain_resources_until_complete=True,
     )
-    lock = await self.get_sparse_index_lock(conv_id)
+
+
+async def rebuild_sparse_index(storage: MCPStorageProtocol, conv_id: str) -> None:
+    path = sqlite_sparse_index_path(storage, conv_id)
+    lock = await storage.get_sparse_index_lock(conv_id)
     async with lock:
-        exists_before = os.path.exists(index.db_path)
-        try:
-            await asyncio.to_thread(index.ensure_ready)
-        except SparseIndexRebuildRequiredError:
-            chunks_to_add = await get_all_chunks_for_conversation(self, conv_id)
-            await asyncio.to_thread(index.rebuild, chunks_to_add)
-            return
-        exists_after = os.path.exists(index.db_path)
-        if (not exists_before) and exists_after:
-            chunks_to_add = await get_all_chunks_for_conversation(self, conv_id)
-            await asyncio.to_thread(index.rebuild, chunks_to_add)
-            return
-        recorded = await asyncio.to_thread(index.recorded_chunk_count)
-        recorded_count = coerce_non_negative_int_from_numberish(recorded)
-        if recorded_count != db_chunk_count:
-            chunks_to_add = await get_all_chunks_for_conversation(self, conv_id)
-            await asyncio.to_thread(index.rebuild, chunks_to_add)
+        index = await _resolve_sparse_index(storage, conv_id, path)
+        await _rebuild_sparse_index_locked(storage, conv_id, index)
 
 
 async def sparse_search(
-    self: MCPStorageProtocol,
+    storage: MCPStorageProtocol,
     conv_id: str,
     query: str,
     top_k: int,
     document_id: str | None = None,
 ) -> list[tuple[str, float]]:
-    settings = await get_sparse_settings(self, conv_id)
-    index = SQLiteFTS5BM25Index(
-        db_path=sqlite_sparse_index_path(self, conv_id),
-        tokenizer=settings["tokenizer"],
-        stopwords_mode=settings["stopwords"],
-    )
-    await ensure_sqlite_sparse_index_ready(self, conv_id, index)
-    if document_id is None:
-        return await asyncio.to_thread(index.search, query, top_k)
-    return await asyncio.to_thread(
-        index.search,
-        query,
-        top_k,
-        build_rag_index_chunk_id_prefix(document_id),
-    )
+    path = sqlite_sparse_index_path(storage, conv_id)
+    prefix = build_rag_index_chunk_id_prefix(document_id) if document_id is not None else None
+    lock = await storage.get_sparse_index_lock(conv_id)
+    async with lock:
+        index = await _resolve_sparse_index(storage, conv_id, path)
+        expected = await storage.database_files.get_rag_completed_chunk_count(conv_id)
+        search = partial(index.search, query, top_k, prefix)
+        try:
+            return await run_joined_thread_call(
+                partial(search, expected_chunk_count=expected),
+                task_name="rag-sparse-index-search",
+                pool=storage.retrieval_pool,
+                retain_resources_until_complete=True,
+            )
+        except SparseIndexRebuildRequiredError:
+            await _rebuild_sparse_index_locked(storage, conv_id, index)
+            return await run_joined_thread_call(
+                search,
+                task_name="rag-sparse-index-search",
+                pool=storage.retrieval_pool,
+                retain_resources_until_complete=True,
+            )
 
 
-async def get_all_chunks_for_conversation(
-    self: MCPStorageProtocol,
-    conv_id: str,
-) -> list[tuple[str, str]]:
-    rows = await self.database_files.get_rag_chunks_for_conversation(conv_id)
-    all_chunks: list[tuple[str, str]] = []
-    if not isinstance(rows, list):
-        return all_chunks
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        chunk_id = str(row.get("id") or "").strip()
-        if not chunk_id:
-            continue
-        content = str(row.get("content") or "")
-        all_chunks.append((chunk_id, content))
-    return all_chunks
+async def remove_sparse_document_chunks(
+    storage: MCPStorageProtocol, conv_id: str, chunk_ids: list[str]
+) -> None:
+    path = sqlite_sparse_index_path(storage, conv_id)
+    lock = await storage.get_sparse_index_lock(conv_id)
+    async with lock:
+        if not await async_path_exists(path):
+            return
+        try:
+            index = await _resolve_sparse_index(storage, conv_id, path)
+            expected = await storage.database_files.get_rag_completed_chunk_count(conv_id)
+            try:
+                await run_joined_thread_call(
+                    partial(index.remove_documents, expected_chunk_count=expected),
+                    chunk_ids,
+                    task_name="rag-sparse-index-remove",
+                    pool=storage.retrieval_pool,
+                    retain_resources_until_complete=True,
+                )
+            except SparseIndexRebuildRequiredError:
+                await _rebuild_sparse_index_locked(storage, conv_id, index)
+        except SPARSE_INDEX_DELETE_REPAIR_EXCEPTIONS:
+            try:
+                await run_joined_thread_call(
+                    remove_if_exists,
+                    path,
+                    task_name="rag-sparse-index-invalidate",
+                    pool=storage.retrieval_pool,
+                    retain_resources_until_complete=True,
+                )
+            except OSError as exception:
+                log_handled_exception(
+                    get_logger(LOGGER_NAME),
+                    exception,
+                    message="Failed to invalidate the sparse index after document deletion.",
+                    operation=OPERATION_INVALIDATE_SPARSE_INDEX_AFTER_DELETE,
+                    details={"conv_id": conv_id},
+                    level="warning",
+                )
+            raise

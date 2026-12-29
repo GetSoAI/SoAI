@@ -33,17 +33,11 @@
         display: flex;
         align-items: flex-start;
         gap: var(--space-3);
-        padding: var(--space-3) var(--space-4);
-        border: var(--border-width-1) solid var(--badge-border-orange);
-        border-radius: var(--border-radius);
-        background: var(--tint-orange-subtle);
-        color: var(--text-primary);
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-section--connect .settings-connect__callout > .ui-icon {
         flex: none;
         margin-top: var(--space-025);
-        color: var(--status-orange);
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-section--connect .settings-connect__callout-body {
@@ -56,7 +50,6 @@
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-section--connect .settings-connect__callout-body p {
         margin: 0;
-        color: var(--text-secondary);
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-section--connect .settings-connect__callout-body code {
@@ -76,7 +69,6 @@
         border-radius: var(--border-radius);
         background: var(--color-white);
         box-shadow: var(--shadow-lift-soft);
-        animation: effect-scale-enter var(--duration-250) var(--ease-smooth);
     }
 
     .theme-dark :where([data-section='settings'], [data-page-scope='settings']) .settings-section--connect .settings-connect__stage:not(.settings-connect__stage--loading, .settings-connect__stage--empty) {
@@ -97,7 +89,7 @@
         border: var(--border-width-1) dashed var(--border-color);
         background: var(--glass-surface-interactive);
         box-shadow: none;
-        color: var(--text-muted);
+        color: var(--text-tertiary);
         text-align: center;
     }
 
@@ -121,7 +113,6 @@
     :where([data-section='settings'], [data-page-scope='settings']) .settings-section--connect .settings-connect__copy-button {
         flex-shrink: 0;
         opacity: 0.25;
-        transition: opacity var(--transition-fast);
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-section--connect .settings-connect__endpoint:is(:hover, :focus-within) .settings-connect__copy-button {
@@ -138,7 +129,7 @@
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-section--connect .settings-connect__endpoint-scheme {
-        color: var(--text-muted);
+        color: var(--text-tertiary);
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-section--connect .settings-connect__endpoint-host {
@@ -160,43 +151,12 @@
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-section--connect .settings-connect__chooser-label {
-        color: var(--text-muted);
+        color: var(--text-tertiary);
         font-size: var(--font-size-sm);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-section--connect .settings-connect__chips {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: center;
-        gap: var(--space-2);
-        max-width: 100%;
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-section--connect .settings-connect__chip {
-        display: inline-flex;
-        align-items: center;
-        gap: var(--space-1);
-        max-width: 100%;
-        padding: var(--space-1) var(--space-3);
-        border-radius: var(--border-radius);
         font-family: var(--font-family-mono);
-        font-size: var(--font-size-sm);
-        overflow-wrap: anywhere;
-        cursor: pointer;
-        transition:
-            background-color var(--duration-150) var(--ease-out),
-            border-color var(--duration-150) var(--ease-out),
-            color var(--duration-150) var(--ease-out);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-section--connect .settings-connect__chip.is-selected {
-        --ui-button-bg: var(--ui-button-dynamic-accent-bg);
-        --ui-button-bg-hover: var(--ui-button-dynamic-accent-bg-hover);
-        --ui-button-border: var(--ui-button-dynamic-accent-color);
-        --ui-button-border-hover: var(--ui-button-dynamic-accent-color-hover);
-        --ui-button-color: var(--ui-button-dynamic-accent-color);
-        --ui-button-color-hover: var(--ui-button-dynamic-accent-color-hover);
-        --ui-button-focus-ring: var(--ui-button-dynamic-accent-focus-ring);
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-section--connect .settings-connect__steps {
@@ -223,17 +183,6 @@
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-section--connect .settings-connect__steps + .settings-connect__callout {
         margin-top: var(--space-6);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-section--connect .settings-connect__documentation {
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        gap: var(--space-2);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-section--connect .settings-connect__documentation .setting-help {
-        margin: 0;
     }
 
     @container ui-viewport (width <= 768px) {

@@ -3,7 +3,9 @@
 
 import type { ExternalProviderCreateResponse } from '@core/api/contracts/pluginProviderContracts.ts';
 import { ensureError } from '@core/errors/coerce.ts';
-import { createAbortSignalScope } from '@core/errors/abort.ts';
+import { APIError, isNetworkError } from '@core/apiError.ts';
+import { claimErrorReporting } from '@core/errors/reportingOwnership.ts';
+import { createAbortSignalScope, isAbortError, throwIfAborted } from '@core/errors/abort.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { splitTrimmedList, toTrimmedString } from '@core/normalize.ts';
@@ -42,7 +44,7 @@ interface ProviderSubmissionOptions {
     onAccepted?(response: ExternalProviderCreateResponse): void;
 }
 
-type ProviderSubmissionOutcome = { status: 'created'; response: ExternalProviderCreateResponse } | { status: 'failed'; error: Error; accepted: boolean };
+type ProviderSubmissionOutcome = { status: 'created'; response: ExternalProviderCreateResponse } | { status: 'failed'; error: Error; acceptedResponse: ExternalProviderCreateResponse | null };
 
 const validateProviderForm = (values: ProviderFormValues, plugins: ProviderFormPluginAccess): ProviderFormValidation => {
     const pluginName = toTrimmedString(values.pluginName);
@@ -62,24 +64,27 @@ const validateProviderForm = (values: ProviderFormValues, plugins: ProviderFormP
 };
 
 const submitProviderForm = async (options: ProviderSubmissionOptions): Promise<ProviderSubmissionOutcome> => {
-    let accepted = false;
+    let acceptedResponse: ExternalProviderCreateResponse | null = null;
     const catalogAbort = new AbortController();
     const catalogScope = createAbortSignalScope([options.signal, catalogAbort.signal]);
     try {
+        throwIfAborted(options.signal);
         const catalogChange = options.waitForModelCatalogChange(catalogScope.signal).then(
             () => null,
             (error) => ensureError(error)
         );
         const response = await options.addProvider(options.pluginName, options.payload);
-        accepted = true;
+        acceptedResponse = response;
         options.onAccepted?.(response);
         const catalogError = await catalogChange;
         if (catalogError !== null) throw catalogError;
         return { status: 'created', response };
     } catch (error) {
         const runtimeError = ensureError(error);
-        errorHandler.error('ProviderSubmission', accepted ? 'Provider was created but post-accept processing failed' : 'Failed to create external provider', runtimeError);
-        return { status: 'failed', error: runtimeError, accepted };
+        if (!options.signal.aborted && !isAbortError(runtimeError) && !isNetworkError(runtimeError) && (!(runtimeError instanceof APIError) || runtimeError.status >= 500) && claimErrorReporting(runtimeError)) {
+            errorHandler.error('ProviderSubmission', acceptedResponse !== null ? 'Provider was created but post-accept processing failed' : 'Failed to create external provider', runtimeError);
+        }
+        return { status: 'failed', error: runtimeError, acceptedResponse };
     } finally {
         catalogAbort.abort();
         catalogScope.cleanup();

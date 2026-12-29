@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from core.mcp.schema import build_search_results_schema
 from mcp.rag.tool_definitions_knowledge_tools import (
     build_knowledge_config_get_tool,
     build_knowledge_list_tool,
@@ -14,10 +13,9 @@ from mcp.rag.tool_definitions_knowledge_tools import (
 )
 from mcp.rag.tool_definitions_schemas import (
     build_fetch_result_properties,
-    build_immediate_context_schema,
     build_ingest_limits_schema,
     build_output_limits_schema,
-    build_rag_search_result_properties,
+    build_rag_search_schema,
 )
 from mcp.rag.tool_definitions_web_tools import (
     build_knowledge_web_fetch_tool,
@@ -31,9 +29,8 @@ __all__ = ("build_mcp_rag_tool_definitions",)
 
 
 def build_mcp_rag_tool_definitions() -> dict[str, JSONDict]:
-    rag_search_result_properties = build_rag_search_result_properties()
-    rag_search_output_schema = build_search_results_schema(rag_search_result_properties)
-    immediate_context_schema = build_immediate_context_schema(rag_search_result_properties)
+    rag_search_output_schema = build_rag_search_schema()
+    immediate_context_schema = build_rag_search_schema(include_retrieval_strategy=True)
     output_limits_schema = build_output_limits_schema()
     ingest_limits_schema = build_ingest_limits_schema()
     fetch_result_properties = build_fetch_result_properties(

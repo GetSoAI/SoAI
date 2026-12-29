@@ -15,6 +15,7 @@ from mcp.registry.internal_protocols import (
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
+    from core.errors.payload import ErrorPublicPayload
     from core.mcp.protocols_main import MCPRemoteProtocol, MCPSearchProtocol
     from core.metrics.protocols import MetricsRecorderProtocol
     from core.tasks.enums import TaskStatus
@@ -95,6 +96,8 @@ class MCPTaskStatusUpdateSurface(Protocol):
         error_code: int | None = None,
         error_message: str | None = None,
         status_message: str | None = None,
+        *,
+        public_error: ErrorPublicPayload | None = None,
     ) -> None: ...
 
     async def update_task_non_terminal_status(
@@ -104,7 +107,14 @@ class MCPTaskStatusUpdateSurface(Protocol):
         message: str,
     ) -> None: ...
 
-    async def create_task(self, client_id: str, method: str, parameters: JSONDict) -> Task: ...
+    async def create_task(
+        self,
+        client_id: str,
+        method: str,
+        parameters: JSONDict,
+        *,
+        ttl_ms: int | None = None,
+    ) -> Task: ...
 
 
 class MCPServerRuntimeLifecycleSurface(Protocol):

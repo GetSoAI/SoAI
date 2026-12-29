@@ -19,6 +19,7 @@ interface DetachedWindowRuntimePort {
 }
 
 interface DetachedWindowStatePort {
+    getPeopleThread: () => string | null;
     hasConversation: (conversationId: string) => boolean;
     getCurrentConversationId: () => string | null;
     setCurrentConversationId: (conversationId: string | null) => void;
@@ -71,6 +72,8 @@ const openChatDetachedWindow = (host: DetachedWindowHost): void => {
 };
 
 const buildDetachedLaunchParameters = (host: DetachedWindowHost): JsonObject => {
+    const threadId = host.state.getPeopleThread();
+    if (threadId) return { threadId };
     const conversationId = isString(host.state.getCurrentConversationId()) ? host.state.getCurrentConversationId() : undefined;
     const modelId = isString(host.state.getCurrentModel()) ? host.state.getCurrentModel() : undefined;
     const inputCandidate = host.presentation.getInputElement();

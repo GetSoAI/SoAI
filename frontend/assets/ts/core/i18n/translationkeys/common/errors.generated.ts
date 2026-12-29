@@ -1,4 +1,30 @@
 /* SoAI - Frontend core Translation declarations for key group `common.errors` [frontend/assets/ts/core/i18n/translationkeys/common/errors.generated.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-export type CommonErrorsTranslationKey = 'common.errors.errorWithMessage' | 'common.errors.executionTimeoutBufferedResponse' | 'common.errors.executionTimeoutFirstToken' | 'common.errors.executionTimeoutInitialResponse' | 'common.errors.executionTimeoutPluginBudget' | 'common.errors.executionTimeoutRequestLimit' | 'common.errors.executionTimeoutResponse' | 'common.errors.fileAccessDenied' | 'common.errors.fileOperationFailed' | 'common.errors.insufficientDiskSpace' | 'common.errors.offlinePolicy' | 'common.errors.operationFailed' | 'common.errors.operationFailedWithMessage' | 'common.errors.permissionsUnavailable' | 'common.errors.runtimeStartupTimeout' | 'common.errors.runtimeVerificationTimeout' | 'common.errors.storageHeadroomInsufficient' | 'common.errors.storageHeadroomValues' | 'common.errors.unknown' | 'common.errors.unknownError';
+export type CommonErrorsTranslationKey =
+    | 'common.errors.downloadDamaged'
+    | 'common.errors.errorWithMessage'
+    | 'common.errors.executionTimeoutBufferedResponse'
+    | 'common.errors.executionTimeoutFirstToken'
+    | 'common.errors.executionTimeoutInitialResponse'
+    | 'common.errors.executionTimeoutPluginBudget'
+    | 'common.errors.executionTimeoutRequestLimit'
+    | 'common.errors.executionTimeoutResponse'
+    | 'common.errors.fileAccessDenied'
+    | 'common.errors.fileOperationFailed'
+    | 'common.errors.insufficientDiskSpace'
+    | 'common.errors.oauthPopupBlocked'
+    | 'common.errors.oauthPublicOrigin'
+    | 'common.errors.offlinePolicy'
+    | 'common.errors.operationFailed'
+    | 'common.errors.operationFailedWithMessage'
+    | 'common.errors.permissionsUnavailable'
+    | 'common.errors.runtimeStartupTimeout'
+    | 'common.errors.runtimeVerificationTimeout'
+    | 'common.errors.serverRestarted'
+    | 'common.errors.storageHeadroomInsufficient'
+    | 'common.errors.storageHeadroomValues'
+    | 'common.errors.unknown'
+    | 'common.errors.unknownError'
+    | 'common.errors.uploadSizeExceeded'
+    | 'common.errors.uploadSizeLimit';

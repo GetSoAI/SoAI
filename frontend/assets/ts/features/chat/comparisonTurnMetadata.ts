@@ -107,11 +107,6 @@ const resolveComparisonTurnStatesByTurn = (metadata: readonly (ChatComparisonTur
     return statesByTurn;
 };
 
-const isComparisonOnlyAssistantVariant = (message: ChatMessage): boolean => {
-    const meta = resolveChatComparisonTurnMeta(message);
-    return meta !== null && meta.modelVariantIndex > 0;
-};
-
-export { isComparisonOnlyAssistantVariant, resolveChatComparisonTurnMeta, resolveComparisonTurnStatesByTurn };
+export { resolveChatComparisonTurnMeta, resolveComparisonTurnStatesByTurn };
 export type { ChatComparisonTurnMeta, ChatComparisonTurnState };
 export type { ChatComparisonTurnInvalidReason };

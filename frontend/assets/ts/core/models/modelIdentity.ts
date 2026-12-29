@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { toTrimmedString } from '@core/normalize.ts';
+import type { LocalModelCatalogEntry } from '@core/api/contracts/modelCatalogContractTypes.ts';
+import type { ResourceIncomingObject } from '@core/data/clientdatahub/collectionResourceContracts.ts';
 import type { ModelRecord } from '@core/types/modelTypes.ts';
 import { isJsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 
@@ -91,15 +93,31 @@ const resolveModelIdentityCandidates = (model: ModelRecord): string[] => {
     return candidates;
 };
 
+const resolveModelAlias = (model: ModelRecord): string => {
+    if (model.hasAlias !== true) return '';
+    return toTrimmedString(model.alias) || toTrimmedString(model.displayName) || toTrimmedString(model.name) || toTrimmedString(model.id);
+};
+
 const resolveModelDisplayName = (model: ModelRecord): string => {
-    const aliasName = toTrimmedString(model.alias) || toTrimmedString(model.displayName);
+    const aliasName = resolveModelAlias(model);
     const originId = resolveModelOriginId(model);
     const cleanOrigin = originId ? extractCleanModelId(originId) : '';
     const fallbackName = toTrimmedString(model.name) || toTrimmedString(model.id);
     if (model.hasAlias === true) {
         return aliasName || cleanOrigin || fallbackName || '';
     }
-    return cleanOrigin || fallbackName || aliasName || '';
+    return cleanOrigin || fallbackName || toTrimmedString(model.displayName) || '';
+};
+
+const resolveModelSelectionId = (model: ModelRecord): string => {
+    return toTrimmedString(model.universalId) || toTrimmedString(model.id);
+};
+
+const resolveModelIdentityMatch = <T extends ModelRecord>(models: readonly T[], identity: string): T | null => {
+    const canonical = models.filter((model) => resolveModelSelectionId(model) === identity);
+    if (canonical.length > 0) return canonical.length === 1 ? (canonical[0] ?? null) : null;
+    const matches = models.filter((model) => resolveModelIdentityCandidates(model).includes(identity));
+    return matches.length === 1 ? (matches[0] ?? null) : null;
 };
 
 const resolveModelItemCardId = (model: ModelRecord): string => {
@@ -111,4 +129,6 @@ const resolveModelItemCardId = (model: ModelRecord): string => {
     return provider && base ? `${provider}-${base}` : base;
 };
 
-export { extractCleanModelId, resolveModelDisplayName, resolveModelIdentityCandidates, resolveModelItemCardId, resolveModelOriginId, resolveModelPluginName, resolveModelProviderName, resolveModelSourceName, resolveOpenAiEndpointModelId };
+const isModelInManagementInventory = (model: ResourceIncomingObject | LocalModelCatalogEntry): boolean => model['isBuiltIn'] !== true;
+
+export { resolveModelIdentityMatch, resolveModelSelectionId, resolveModelAlias, extractCleanModelId, isModelInManagementInventory, resolveModelDisplayName, resolveModelIdentityCandidates, resolveModelItemCardId, resolveModelOriginId, resolveModelPluginName, resolveModelProviderName, resolveModelSourceName, resolveOpenAiEndpointModelId };

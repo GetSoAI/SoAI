@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
 __all__ = (
     "MCPClientSession",
+    "MCPConnectionFailure",
     "MCPJSONRPCError",
     "MCPLoggingLevel",
     "MCPServerConfig",
@@ -47,6 +48,16 @@ class MCPServerStatus(str, Enum):
     ERROR = "error"
     RECONNECTING = "reconnecting"
     AUTH_REQUIRED = "auth_required"
+
+
+class MCPConnectionFailure(str, Enum):
+    AUTHORIZATION_UNAVAILABLE = "mcp_authorization_unavailable"
+    COMMAND_UNAVAILABLE = "mcp_server_command_unavailable"
+    INCOMPATIBLE = "mcp_server_incompatible"
+    OFFLINE = "offline_mode"
+    PROCESS_ENDED = "mcp_server_process_ended"
+    TIMEOUT = "mcp_server_timeout"
+    UNREACHABLE = "mcp_server_unreachable"
 
 
 class MCPJSONRPCError(MCPError):

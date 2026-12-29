@@ -10,11 +10,18 @@ from typing import TYPE_CHECKING
 from core.errors.exception_logging import log_exception, log_handled_exception
 from core.errors.exceptions import ValidationError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.hardware.gpu_control_operation_types import GPUClockConversionUnavailableError
 from core.imports.availability import module_available
 from core.validation.strict_integer import is_strict_int
 from hardware.gpu_capabilities.payloads import update_control_capability_section
+from hardware.vendors.nvidia.internal_protocols import NvmlP0ClockModuleProtocol
+from hardware.vendors.nvidia.nvml_clock_observations import read_nvml_clock_baseline
 from hardware.vendors.nvidia.nvml_clock_offset_abi import NvmlClockOffsetError
-from hardware.vendors.nvidia.nvml_clock_offset_sanitize import resolve_offset_bounds
+from hardware.vendors.nvidia.nvml_clock_offset_sanitize import (
+    nvml_clock_offset_scale,
+    resolve_nvml_clock_baseline,
+    resolve_offset_bounds,
+)
 from hardware.vendors.nvidia.nvml_metric_reading import is_nvml_error_not_supported
 from hardware.vendors.nvidia.nvml_modern_clock_offsets import read_modern_clock_offset
 
@@ -61,7 +68,7 @@ def apply_vf_offset_capabilities(
     )
     if raw is None:
         return
-    current_offset, raw_min, raw_max = raw
+    current_offset, raw_min, raw_max, route = raw
     bounds = resolve_offset_bounds(raw_min, raw_max)
     if bounds is None:
         return
@@ -73,17 +80,38 @@ def apply_vf_offset_capabilities(
             operation,
         )
         return
-    if caps_key == "mem_clock_mhz":
-        update_control_capability_section(
-            gpu_caps,
-            caps_key,
-            {
-                "supported": False,
-                "offset_min": offset_min,
-                "offset_max": offset_max,
-                "via_nvml": True,
-            },
-        )
+    domain = 2 if caps_key == "mem_clock_mhz" else 0
+    if not isinstance(pynvml_module, NvmlP0ClockModuleProtocol):
+        if domain == 2:
+            return
+    else:
+        try:
+            p0_clock = read_nvml_clock_baseline(pynvml_module, handle, domain)
+            repeated = _resolve_raw_offsets(
+                handle=handle,
+                logger=logger,
+                legacy_min_max_offset_reader=legacy_min_max_offset_reader,
+                legacy_current_offset_reader=legacy_current_offset_reader,
+                modern_clock_type=modern_clock_type if route == "modern" else None,
+                pstate=pstate,
+                operation=operation,
+            )
+            if repeated != raw:
+                raise GPUClockConversionUnavailableError(
+                    "NVML clock offset or constraints changed during capability observation."
+                )
+            default_clock = resolve_nvml_clock_baseline(domain, p0_clock, current_offset)
+        except (
+            pynvml_module.NVMLError,
+            ValidationError,
+            GPUClockConversionUnavailableError,
+        ) as exception:
+            _log_offset_query_failure(logger, exception, operation)
+            return
+    scale = nvml_clock_offset_scale(domain)
+    offset_min = -(-offset_min // scale)
+    offset_max //= scale
+    if offset_min >= offset_max:
         return
     update_control_capability_section(
         gpu_caps,
@@ -92,7 +120,8 @@ def apply_vf_offset_capabilities(
             "supported": True,
             "offset_min": offset_min,
             "offset_max": offset_max,
-            "current": default_clock + current_offset,
+            "default": default_clock,
+            "current": default_clock + current_offset // scale,
             "min": default_clock + offset_min,
             "max": default_clock + offset_max,
             "via_nvml": True,
@@ -109,7 +138,7 @@ def _resolve_raw_offsets(
     modern_clock_type: int | None,
     pstate: int | None,
     operation: str,
-) -> tuple[int, int, int] | None:
+) -> tuple[int, int, int, str] | None:
     if modern_clock_type is not None and pstate is not None:
         modern = read_modern_clock_offset(
             handle=handle,
@@ -121,14 +150,15 @@ def _resolve_raw_offsets(
         if isinstance(modern, NvmlClockOffsetError):
             return None
         if modern is not None:
-            return modern
-    return _resolve_legacy_offsets(
+            return (*modern, "modern")
+    legacy = _resolve_legacy_offsets(
         handle=handle,
         logger=logger,
         min_max_offset_reader=legacy_min_max_offset_reader,
         current_offset_reader=legacy_current_offset_reader,
         operation=operation,
     )
+    return (*legacy, "legacy") if legacy is not None else None
 
 
 def _resolve_legacy_offsets(

@@ -8,11 +8,12 @@ from collections.abc import Awaitable, Callable, Coroutine
 
 from core.concurrency.deadlines import deadline_after, wait_for_hard_deadline
 from core.concurrency.ephemeral_tasks import create_ephemeral_task
-from core.timing.constants import BACKGROUND_TIMEOUT_SEC
+from core.timing.constants import BACKGROUND_TIMEOUT_SEC, YIELD_CONTROL_SEC
 
 __all__ = (
     "cancellation_cleanup",
     "current_task_has_pending_cancellation",
+    "deliver_pending_cancellation",
     "run_idempotent_current_task_operation",
     "shielded_cleanup",
     "uncancel_and_wait",
@@ -24,6 +25,11 @@ __all__ = (
 def current_task_has_pending_cancellation() -> bool:
     current_task = asyncio.current_task()
     return current_task is not None and current_task.cancelling() > 0
+
+
+async def deliver_pending_cancellation() -> None:
+    if current_task_has_pending_cancellation():
+        await asyncio.sleep(YIELD_CONTROL_SEC)
 
 
 async def run_idempotent_current_task_operation[Result](
@@ -52,7 +58,9 @@ async def run_idempotent_current_task_operation[Result](
                 current_task.cancel()
 
 
-def _coerce_cleanup_future[T](cleanup: Awaitable[T], *, name: str) -> asyncio.Future[T]:
+def _coerce_cleanup_future[T](
+    cleanup: Awaitable[T], *, name: str, log_exceptions: bool
+) -> asyncio.Future[T]:
     if isinstance(cleanup, asyncio.Future):
         return cleanup
 
@@ -60,7 +68,7 @@ def _coerce_cleanup_future[T](cleanup: Awaitable[T], *, name: str) -> asyncio.Fu
         return await cleanup
 
     cleanup_coroutine: Coroutine[None, None, T] = _await_cleanup()
-    return create_ephemeral_task(cleanup_coroutine, name=name)
+    return create_ephemeral_task(cleanup_coroutine, name=name, log_exceptions=log_exceptions)
 
 
 async def cancellation_cleanup[T](
@@ -68,10 +76,12 @@ async def cancellation_cleanup[T](
     *,
     timeout_seconds: float = BACKGROUND_TIMEOUT_SEC,
     propagate_cancellation: bool = False,
+    retain_resources_until_complete: bool = False,
 ) -> T:
     cleanup_future = _coerce_cleanup_future(
         cleanup,
         name="core.concurrency.cancellation_cleanup.cleanup",
+        log_exceptions=not retain_resources_until_complete,
     )
     current_task = asyncio.current_task()
     if current_task is None:
@@ -129,9 +139,15 @@ async def cancellation_cleanup[T](
                 if deadline_monotonic is None:
                     deadline_monotonic = deadline_after(timeout_seconds).deadline_monotonic
     finally:
-        if restore_cancellation_requests:
-            for _ in range(restored_cancellation_count):
-                current_task.cancel()
+        try:
+            if retain_resources_until_complete:
+                await wait_for_task_completion(cleanup_future, retain_resources_until_complete=True)
+                if not cleanup_future.cancelled():
+                    cleanup_future.result()
+        finally:
+            if restore_cancellation_requests:
+                for _ in range(restored_cancellation_count):
+                    current_task.cancel()
 
 
 uncancel_and_wait = cancellation_cleanup
@@ -139,13 +155,22 @@ uncancel_then_cleanup = cancellation_cleanup
 
 
 async def wait_for_task_completion[T](
-    task: asyncio.Future[T], *, retain_resources_until_complete: bool = False
+    task: asyncio.Future[T],
+    *,
+    retain_resources_until_complete: bool = False,
+    preserve_cancellation_requests: bool = False,
 ) -> None:
     if task.done():
         return
     completed = asyncio.Event()
     task.add_done_callback(lambda _task: completed.set())
-    if retain_resources_until_complete:
+    if retain_resources_until_complete and preserve_cancellation_requests:
+        while not completed.is_set():
+            try:
+                await completed.wait()
+            except asyncio.CancelledError:
+                continue
+    elif retain_resources_until_complete:
         await run_idempotent_current_task_operation(
             completed.wait,
             restore_cancellation_requests=False,

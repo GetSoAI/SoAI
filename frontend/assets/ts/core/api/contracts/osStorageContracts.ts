@@ -1,10 +1,11 @@
 /* SoAI - Frontend OS storage response contracts [frontend/assets/ts/core/api/contracts/osStorageContracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { copyApiContractArray } from '@core/api/contracts/apiContractArrays.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
 import { requireRecord } from '@core/types/payloadRecordReaders.ts';
 import { readRequiredFiniteNumberValue } from '@core/types/payloadNumberReaders.ts';
-import { readRequiredBooleanValue, readRequiredEnumValue, readRequiredStringValue } from '@core/types/payloadValueReaders.ts';
+import { readRequiredBooleanValue, readRequiredEnumValue, readRequiredStringValue, readNullableStringValue } from '@core/types/payloadValueReaders.ts';
 
 type OsStorageBackend = 'block' | 'zfs';
 type OsStorageFormatRecoveryState = 'ready' | 'unavailable' | 'identity_mismatch' | 'blocked';
@@ -104,26 +105,21 @@ interface OsStorageFstabResponse {
     entries: OsStorageFstabEntry[];
 }
 
-const nullableString = (value: ApiResponsePayload, label: string): string | null => (value === null ? null : readRequiredStringValue(value, label));
 const nullableBoolean = (value: ApiResponsePayload, label: string): boolean | null => (value === null ? null : readRequiredBooleanValue(value, label));
 const backend = (value: ApiResponsePayload, label: string): OsStorageBackend => {
     if (value !== 'block' && value !== 'zfs') throw new TypeError(`${label} must be block or zfs`);
     return value;
-};
-const array = (value: ApiResponsePayload, label: string): ApiResponsePayload[] => {
-    if (!Array.isArray(value)) throw new TypeError(`${label} must be an array`);
-    return [...value];
 };
 const decodeFormatRecovery = (value: ApiResponsePayload, label: string): OsStorageFormatRecovery => {
     const record = requireRecord(value, label);
     return {
         requestId: readRequiredStringValue(record['request_id'], `${label}.request_id`),
         taskId: readRequiredStringValue(record['task_id'], `${label}.task_id`),
-        devicePath: nullableString(record['device_path'] ?? null, `${label}.device_path`),
+        devicePath: readNullableStringValue(record['device_path'] ?? null, `${label}.device_path`),
         partitionPath: readRequiredStringValue(record['partition_path'], `${label}.partition_path`),
-        deviceFingerprint: nullableString(record['device_fingerprint'] ?? null, `${label}.device_fingerprint`),
-        requestedFilesystem: nullableString(record['requested_filesystem'] ?? null, `${label}.requested_filesystem`),
-        requestedLabel: nullableString(record['requested_label'] ?? null, `${label}.requested_label`),
+        deviceFingerprint: readNullableStringValue(record['device_fingerprint'] ?? null, `${label}.device_fingerprint`),
+        requestedFilesystem: readNullableStringValue(record['requested_filesystem'] ?? null, `${label}.requested_filesystem`),
+        requestedLabel: readNullableStringValue(record['requested_label'] ?? null, `${label}.requested_label`),
         requestedLabelValid: readRequiredBooleanValue(record['requested_label_valid'], `${label}.requested_label_valid`),
         requestedAllowWipe: readRequiredBooleanValue(record['requested_allow_wipe'], `${label}.requested_allow_wipe`),
         executionPhase: readRequiredStringValue(record['execution_phase'], `${label}.execution_phase`),
@@ -134,7 +130,20 @@ const decodeFormatRecovery = (value: ApiResponsePayload, label: string): OsStora
 };
 const decodePartition = (value: ApiResponsePayload, label: string): OsStoragePartition => {
     const record = requireRecord(value, label);
-    return { name: readRequiredStringValue(record['name'], `${label}.name`), path: readRequiredStringValue(record['path'], `${label}.path`), sizeBytes: readRequiredFiniteNumberValue(record['size_bytes'], `${label}.size_bytes`), filesystem: nullableString(record['filesystem'] ?? null, `${label}.filesystem`), uuid: nullableString(record['uuid'] ?? null, `${label}.uuid`), label: nullableString(record['label'] ?? null, `${label}.label`), mountPoint: nullableString(record['mount_point'] ?? null, `${label}.mount_point`), storageBackend: backend(record['storage_backend'], `${label}.storage_backend`), readOnly: readRequiredBooleanValue(record['read_only'], `${label}.read_only`), readOnlyReason: nullableString(record['read_only_reason'] ?? null, `${label}.read_only_reason`), unmountAllowed: readRequiredBooleanValue(record['unmount_allowed'], `${label}.unmount_allowed`), unmountBlockReason: nullableString(record['unmount_block_reason'] ?? null, `${label}.unmount_block_reason`) };
+    return {
+        name: readRequiredStringValue(record['name'], `${label}.name`),
+        path: readRequiredStringValue(record['path'], `${label}.path`),
+        sizeBytes: readRequiredFiniteNumberValue(record['size_bytes'], `${label}.size_bytes`),
+        filesystem: readNullableStringValue(record['filesystem'] ?? null, `${label}.filesystem`),
+        uuid: readNullableStringValue(record['uuid'] ?? null, `${label}.uuid`),
+        label: readNullableStringValue(record['label'] ?? null, `${label}.label`),
+        mountPoint: readNullableStringValue(record['mount_point'] ?? null, `${label}.mount_point`),
+        storageBackend: backend(record['storage_backend'], `${label}.storage_backend`),
+        readOnly: readRequiredBooleanValue(record['read_only'], `${label}.read_only`),
+        readOnlyReason: readNullableStringValue(record['read_only_reason'] ?? null, `${label}.read_only_reason`),
+        unmountAllowed: readRequiredBooleanValue(record['unmount_allowed'], `${label}.unmount_allowed`),
+        unmountBlockReason: readNullableStringValue(record['unmount_block_reason'] ?? null, `${label}.unmount_block_reason`)
+    };
 };
 const decodeBlockDevice = (value: ApiResponsePayload, label: string): OsStorageBlockDevice => {
     const record = requireRecord(value, label);
@@ -143,19 +152,19 @@ const decodeBlockDevice = (value: ApiResponsePayload, label: string): OsStorageB
         path: readRequiredStringValue(record['path'], `${label}.path`),
         sizeBytes: readRequiredFiniteNumberValue(record['size_bytes'], `${label}.size_bytes`),
         deviceType: readRequiredStringValue(record['device_type'], `${label}.device_type`),
-        filesystem: nullableString(record['filesystem'] ?? null, `${label}.filesystem`),
-        uuid: nullableString(record['uuid'] ?? null, `${label}.uuid`),
-        label: nullableString(record['label'] ?? null, `${label}.label`),
-        mountPoint: nullableString(record['mount_point'] ?? null, `${label}.mount_point`),
-        model: nullableString(record['model'] ?? null, `${label}.model`),
-        serial: nullableString(record['serial'] ?? null, `${label}.serial`),
+        filesystem: readNullableStringValue(record['filesystem'] ?? null, `${label}.filesystem`),
+        uuid: readNullableStringValue(record['uuid'] ?? null, `${label}.uuid`),
+        label: readNullableStringValue(record['label'] ?? null, `${label}.label`),
+        mountPoint: readNullableStringValue(record['mount_point'] ?? null, `${label}.mount_point`),
+        model: readNullableStringValue(record['model'] ?? null, `${label}.model`),
+        serial: readNullableStringValue(record['serial'] ?? null, `${label}.serial`),
         rotational: nullableBoolean(record['rotational'] ?? null, `${label}.rotational`),
         fingerprint: readRequiredStringValue(record['fingerprint'], `${label}.fingerprint`),
         hasMountedFilesystems: readRequiredBooleanValue(record['has_mounted_filesystems'], `${label}.has_mounted_filesystems`),
-        partitions: array(record['partitions'], `${label}.partitions`).map((entry, index) => decodePartition(entry, `${label}.partitions[${String(index)}]`)),
+        partitions: copyApiContractArray(record['partitions'], `${label}.partitions`).map((entry, index) => decodePartition(entry, `${label}.partitions[${String(index)}]`)),
         storageBackend: backend(record['storage_backend'], `${label}.storage_backend`),
         readOnly: readRequiredBooleanValue(record['read_only'], `${label}.read_only`),
-        readOnlyReason: nullableString(record['read_only_reason'] ?? null, `${label}.read_only_reason`)
+        readOnlyReason: readNullableStringValue(record['read_only_reason'] ?? null, `${label}.read_only_reason`)
     };
 };
 const decodeZfsVolume = (value: ApiResponsePayload, label: string): OsStorageZfsVolume => {
@@ -165,17 +174,17 @@ const decodeZfsVolume = (value: ApiResponsePayload, label: string): OsStorageZfs
 };
 const decodeFstabEntry = (value: ApiResponsePayload, label: string): OsStorageFstabEntry => {
     const record = requireRecord(value, label);
-    return { source: readRequiredStringValue(record['source'], `${label}.source`), uuid: nullableString(record['uuid'] ?? null, `${label}.uuid`), mountPoint: readRequiredStringValue(record['mount_point'], `${label}.mount_point`), filesystem: readRequiredStringValue(record['filesystem'], `${label}.filesystem`), options: readRequiredStringValue(record['options'], `${label}.options`), dump: readRequiredFiniteNumberValue(record['dump'], `${label}.dump`), passNumber: readRequiredFiniteNumberValue(record['pass_num'], `${label}.pass_num`) };
+    return { source: readRequiredStringValue(record['source'], `${label}.source`), uuid: readNullableStringValue(record['uuid'] ?? null, `${label}.uuid`), mountPoint: readRequiredStringValue(record['mount_point'], `${label}.mount_point`), filesystem: readRequiredStringValue(record['filesystem'], `${label}.filesystem`), options: readRequiredStringValue(record['options'], `${label}.options`), dump: readRequiredFiniteNumberValue(record['dump'], `${label}.dump`), passNumber: readRequiredFiniteNumberValue(record['pass_num'], `${label}.pass_num`) };
 };
 const decodeStorageDevices = (value: ApiResponsePayload, key: 'devices' | 'block_devices', label: string): OsStorageBlockDevice[] => {
-    return array(value, `${label}.${key}`).map((entry, index) => decodeBlockDevice(entry, `${label}.${key}[${String(index)}]`));
+    return copyApiContractArray(value, `${label}.${key}`).map((entry, index) => decodeBlockDevice(entry, `${label}.${key}[${String(index)}]`));
 };
 const decodeStorageVolumes = (value: ApiResponsePayload, label: string): OsStorageZfsVolume[] => {
-    return array(value, `${label}.zfs_volumes`).map((entry, index) => decodeZfsVolume(entry, `${label}.zfs_volumes[${String(index)}]`));
+    return copyApiContractArray(value, `${label}.zfs_volumes`).map((entry, index) => decodeZfsVolume(entry, `${label}.zfs_volumes[${String(index)}]`));
 };
 const decodeOsStorageStatus = (value: ApiResponsePayload): OsStorageStatusResponse => {
     const record = requireRecord(value, 'OS storage status');
-    return { devices: decodeStorageDevices(record['devices'], 'devices', 'OS storage status'), zfsVolumes: decodeStorageVolumes(record['zfs_volumes'], 'OS storage status'), formatRecoveries: array(record['format_recoveries'], 'OS storage status.format_recoveries').map((entry, index) => decodeFormatRecovery(entry, `OS storage status.format_recoveries[${String(index)}]`)), timestampMs: readRequiredFiniteNumberValue(record['timestamp_ms'], 'OS storage status.timestamp_ms') };
+    return { devices: decodeStorageDevices(record['devices'], 'devices', 'OS storage status'), zfsVolumes: decodeStorageVolumes(record['zfs_volumes'], 'OS storage status'), formatRecoveries: copyApiContractArray(record['format_recoveries'], 'OS storage status.format_recoveries').map((entry, index) => decodeFormatRecovery(entry, `OS storage status.format_recoveries[${String(index)}]`)), timestampMs: readRequiredFiniteNumberValue(record['timestamp_ms'], 'OS storage status.timestamp_ms') };
 };
 const decodeOsSystemStorageStatus = (value: ApiResponsePayload): OsSystemStorageStatusResponse => {
     const record = requireRecord(value, 'OS system storage status');
@@ -183,7 +192,7 @@ const decodeOsSystemStorageStatus = (value: ApiResponsePayload): OsSystemStorage
 };
 const decodeOsStorageDevices = (value: ApiResponsePayload): OsStorageDevicesResponse => {
     const record = requireRecord(value, 'OS storage devices');
-    return { devices: array(record['devices'], 'OS storage devices.devices').map((entry, index) => decodeBlockDevice(entry, `OS storage devices.devices[${String(index)}]`)) };
+    return { devices: copyApiContractArray(record['devices'], 'OS storage devices.devices').map((entry, index) => decodeBlockDevice(entry, `OS storage devices.devices[${String(index)}]`)) };
 };
 const decodeOsStorageDevice = (value: ApiResponsePayload): OsStorageDeviceResponse => {
     const record = requireRecord(value, 'OS storage device');
@@ -191,11 +200,11 @@ const decodeOsStorageDevice = (value: ApiResponsePayload): OsStorageDeviceRespon
 };
 const decodeOsStoragePartitions = (value: ApiResponsePayload): OsStoragePartitionsResponse => {
     const record = requireRecord(value, 'OS storage partitions');
-    return { partitions: array(record['partitions'], 'OS storage partitions.partitions').map((entry, index) => decodePartition(entry, `OS storage partitions.partitions[${String(index)}]`)) };
+    return { partitions: copyApiContractArray(record['partitions'], 'OS storage partitions.partitions').map((entry, index) => decodePartition(entry, `OS storage partitions.partitions[${String(index)}]`)) };
 };
 const decodeOsStorageFstab = (value: ApiResponsePayload): OsStorageFstabResponse => {
     const record = requireRecord(value, 'OS storage fstab');
-    return { entries: array(record['entries'], 'OS storage fstab.entries').map((entry, index) => decodeFstabEntry(entry, `OS storage fstab.entries[${String(index)}]`)) };
+    return { entries: copyApiContractArray(record['entries'], 'OS storage fstab.entries').map((entry, index) => decodeFstabEntry(entry, `OS storage fstab.entries[${String(index)}]`)) };
 };
 
 export { decodeOsStorageDevice, decodeOsStorageDevices, decodeOsStorageFstab, decodeOsStoragePartitions, decodeOsStorageStatus, decodeOsSystemStorageStatus };

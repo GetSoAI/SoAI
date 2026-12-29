@@ -1,7 +1,7 @@
 /* SoAI - Frontend modal focus and stacked dialog isolation [frontend/assets/ts/core/modals/modalhost/focusIsolation.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { getMutationObserverCtor, getRequestAnimationFrame } from '@core/environment/public.ts';
+import { getMutationObserverCtor } from '@core/environment/public.ts';
 import { isModalLayoutCurrent } from '@core/modals/modalhost/layoutGeneration.ts';
 import { isPresentationOwnerActive } from '@core/presentationOwner.ts';
 import { isAvailableFocusTarget } from '@core/dom/focusTarget.ts';
@@ -18,23 +18,30 @@ const focusElement = (element: HTMLElement): void => {
     element.focus({ preventScroll: true });
 };
 
-const rememberFocus = (state: ModalHostState, id: string): void => {
+const rememberFocus = (state: ModalHostState, id: string, fallback?: HTMLElement): void => {
     const active = dom.getActiveElement();
-    if (active instanceof HTMLElement) state.focusMemory.set(id, active);
-    else state.focusMemory.delete(id);
+    const target = active instanceof HTMLElement ? active : null;
+    state.focusMemory.set(id, { target, fallback });
 };
 
 const restoreModalFocus = (state: ModalHostState, id: string): void => {
-    const target = state.focusMemory.get(id);
+    const memory = state.focusMemory.get(id);
     state.focusMemory.delete(id);
-    if (target instanceof HTMLElement && target.isConnected && isAvailableFocusTarget(target)) focusElement(target);
+    const target = memory?.target;
+    if (target?.isConnected && isAvailableFocusTarget(target)) {
+        focusElement(target);
+        return;
+    }
+    const fallback = memory?.fallback;
+    const topModalId = state.activeStack.at(-1);
+    if (fallback?.isConnected && isAvailableFocusTarget(fallback) && (topModalId === undefined || state.resolveModalElement(topModalId)?.contains(fallback))) focusElement(fallback);
 };
 
 const focusModalElement = (state: ModalHostState, modalId: string, layoutGeneration: number, target: string | Element, modal: Element): void => {
     const ownership = state.ownership.get(modalId);
     const element = typeof target === 'string' ? dom.resolve(target, modal) : target;
     if (!ownership || !(element instanceof HTMLElement)) return;
-    getRequestAnimationFrame()(() => {
+    state.resources.requestAnimationFrame(() => {
         if (!isModalLayoutCurrent(state, modalId, layoutGeneration) || state.ownership.get(modalId) !== ownership || ownership.signal.aborted || modal.contains(dom.getActiveElement())) return;
         if (!isPresentationOwnerActive(ownership.owner) || state.activeStack[state.activeStack.length - 1] !== modalId) return;
         focusElement(element);

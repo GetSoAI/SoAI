@@ -2,12 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { i18n } from '@core/i18n/index.ts';
-import type { OpenAICapabilities, PluginCapabilitiesExtended, PluginRecord } from '@core/types/pluginTypes.ts';
-import { getOpenAIDescriptors, resolveOpenAIModalityDescriptor, resolveOpenAITokenDescriptor, type CapabilityDescriptor, type OpenAICategory } from '@features/catalog/openaiCapabilityDescriptors.ts';
+import type { PluginCapabilitiesExtended, PluginRecord } from '@core/types/pluginTypes.ts';
+import { getOpenAIDescriptors, resolveOpenAIModalityDescriptor, resolveOpenAITokenDescriptor, type CapabilityDescriptor } from '@features/catalog/openaiCapabilityDescriptors.ts';
 import { PROVIDER_MODE, resolveProviderMode } from '@features/catalog/pluginNormalization.ts';
-
-export type { OpenAICapabilities };
-export type { CapabilityDescriptor, OpenAICategory };
+export type { CapabilityDescriptor };
 
 const buildProviderDescriptor = (plugin: PluginRecord): CapabilityDescriptor | null => {
     const mode = resolveProviderMode(plugin);
@@ -68,4 +66,3 @@ export const getCapabilityDescriptors = (plugin: PluginRecord): CapabilityDescri
     return descriptors;
 };
 export { PROVIDER_MODE, getOpenAIDescriptors, resolveOpenAIModalityDescriptor, resolveOpenAITokenDescriptor, resolveProviderMode };
-export type { PluginCapabilitiesExtended };

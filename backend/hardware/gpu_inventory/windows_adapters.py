@@ -7,6 +7,7 @@ import re
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import StateError
+from core.hardware.device_identity import create_device_id
 from core.hardware.gpu_identity_normalization import normalize_windows_pnp_instance_id
 from core.validation.strict_numbers import coerce_optional_non_negative_int_strict
 from core.validation.strings import coerce_optional_trimmed_str
@@ -20,7 +21,6 @@ from hardware.gpu_inventory.identity import windows_adapter_primary_device_id
 from hardware.gpu_inventory.memory_metrics import (
     bytes_to_mebibytes,
 )
-from hardware.operations import create_device_id
 from hardware.vendors.vendor_metadata import detect_vendor_from_name
 from hardware.vendors.vendor_types import (
     AMD_VENDOR,
@@ -33,39 +33,18 @@ if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
 
 __all__ = (
-    "WINDOWS_VIDEO_CONTROLLER_QUERY",
     "build_windows_gpu_entry",
     "classify_windows_display_adapter",
     "coerce_windows_gpu_name",
     "detect_windows_adapter_vendor",
     "detect_windows_gpu_vendor",
+    "is_virtual_windows_display_adapter",
     "windows_adapter_pci_vendor_id",
 )
 
-WINDOWS_VIDEO_CONTROLLER_QUERY = (
-    "$controllers = @(Get-CimInstance -ClassName Win32_VideoController -ErrorAction Stop); "
-    "$deviceProperties = @{}; "
-    "$instanceIds = @($controllers | ForEach-Object {$_.PNPDeviceID} | Where-Object {$_}); "
-    "if ($instanceIds.Count -gt 0) { try { "
-    "$properties = @(Get-PnpDeviceProperty -InstanceId $instanceIds "
-    "-KeyName 'DEVPKEY_Device_BusNumber','DEVPKEY_Device_Address' "
-    "-ErrorAction SilentlyContinue); "
-    "foreach ($property in $properties) { "
-    "if (!$deviceProperties.ContainsKey($property.InstanceId)) { "
-    "$deviceProperties[$property.InstanceId] = @{} }; "
-    "$deviceProperties[$property.InstanceId][$property.KeyName] = $property.Data "
-    "} } catch { $deviceProperties = @{} } }; "
-    "ConvertTo-Json -InputObject @($controllers | "
-    "Select-Object Name,AdapterRAM,DriverVersion,PNPDeviceID,DeviceID,"
-    "AdapterCompatibility,VideoProcessor,InstalledDisplayDrivers,Status,"
-    "ConfigManagerErrorCode,"
-    "@{Name='PciBusNumber';Expression={if ($deviceProperties.ContainsKey($_.PNPDeviceID)) {"
-    "$deviceProperties[$_.PNPDeviceID]['DEVPKEY_Device_BusNumber'] } else {$null}}},"
-    "@{Name='PciAddress';Expression={if ($deviceProperties.ContainsKey($_.PNPDeviceID)) {"
-    "$deviceProperties[$_.PNPDeviceID]['DEVPKEY_Device_Address'] } else {$null}}}) -Compress"
-)
 _WINDOWS_PCI_VENDOR_PATTERN = r"(?:^|\\|&)VEN_([0-9A-Fa-f]{4})(?:&|$)"
 _WINDOWS_PCI_DEVICE_PATTERN = r"(?:^|\\|&)DEV_([0-9A-Fa-f]{4})(?:&|$)"
+_WINDOWS_PCI_REVISION_PATTERN = r"(?:^|\\|&)REV_([0-9A-Fa-f]{2})(?:\\|&|$)"
 _VIRTUAL_NAME_MARKERS: tuple[str, ...] = (
     "oculus",
     "rift",
@@ -88,10 +67,10 @@ _BASIC_NAME_MARKERS: tuple[str, ...] = (
     "basic render",
     "basic display",
 )
-_NON_PCI_DEVICE_PREFIXES: tuple[str, ...] = (
+_BASIC_DEVICE_PREFIX = "ROOT\\BASICDISPLAY"
+_VIRTUAL_DEVICE_PREFIXES: tuple[str, ...] = (
     "DISPLAY\\",
     "ROOT\\DISPLAY",
-    "ROOT\\BASICDISPLAY",
     "ROOT\\INDIRECTDISPLAY",
     "ROOT\\RDP",
     "SWD\\",
@@ -131,6 +110,20 @@ def windows_adapter_pci_device_id(gpu_info: JSONDict) -> str:
     return _first_pci_id(gpu_info, _WINDOWS_PCI_DEVICE_PATTERN)
 
 
+def is_virtual_windows_display_adapter(gpu_info: JSONDict, name: str) -> bool:
+    if _is_real_compute_pci_vendor(windows_adapter_pci_vendor_id(gpu_info)):
+        return False
+    normalized_name = name.strip().lower()
+    pnp_device_id = _adapter_identifier_text(gpu_info).upper()
+    if pnp_device_id.startswith(_BASIC_DEVICE_PREFIX) or any(
+        marker in normalized_name for marker in _BASIC_NAME_MARKERS
+    ):
+        return False
+    return pnp_device_id.startswith(_VIRTUAL_DEVICE_PREFIXES) or any(
+        marker in normalized_name for marker in _VIRTUAL_NAME_MARKERS
+    )
+
+
 def classify_windows_display_adapter(
     *,
     gpu_info: JSONDict,
@@ -147,12 +140,12 @@ def classify_windows_display_adapter(
         return "disabled"
     if error_code is not None and error_code != 0:
         return "unavailable"
+    if is_virtual_windows_display_adapter(gpu_info, name) or pnp_device_id.startswith(
+        _BASIC_DEVICE_PREFIX
+    ):
+        return VIRTUAL_DISPLAY_TYPE
     if _is_real_compute_pci_vendor(pci_vendor_id):
         return None
-    if any(marker in normalized_name for marker in _VIRTUAL_NAME_MARKERS):
-        return VIRTUAL_DISPLAY_TYPE
-    if any(pnp_device_id.startswith(prefix) for prefix in _NON_PCI_DEVICE_PREFIXES):
-        return VIRTUAL_DISPLAY_TYPE
     classified = classify_display_adapter(UNKNOWN_VENDOR, pci_vendor_id, None)
     if classified is not None:
         return classified
@@ -236,10 +229,13 @@ def build_windows_gpu_entry(
             entry["pci_bdf_full"] = f"0000:{bus:02x}:{device:02x}.{function}"
     pci_vendor_id = windows_adapter_pci_vendor_id(gpu_info)
     pci_device_id = windows_adapter_pci_device_id(gpu_info)
+    pci_revision = _first_pci_id(gpu_info, _WINDOWS_PCI_REVISION_PATTERN)
     if pci_vendor_id:
         entry["pci_vendor_id"] = pci_vendor_id
     if pci_device_id:
         entry["pci_device_id"] = pci_device_id
+    if pci_revision:
+        entry["pci_revision"] = pci_revision
     return entry
 
 

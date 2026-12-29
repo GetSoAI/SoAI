@@ -17,15 +17,15 @@ from hardware.vendors.nvidia.nvapi_function_acquisition import (
 )
 from hardware.vendors.nvidia.nvapi_native_types import NvApiClockEntry, NvApiPstate, NvApiPstates
 from hardware.vendors.nvidia.nvml_clock_observations import read_nvml_clock_baseline
+from hardware.vendors.nvidia.nvml_metric_reading import is_nvml_facility_absent
 from hardware.vendors.nvidia.nvml_physical_binding import acquire_nvml_physical_binding
 
 if TYPE_CHECKING:
     from core.hardware.gpu_physical_identity import GPUPhysicalDevice
     from core.hardware.gpu_recovery_records import GPURecoveryMember, GPURecoveryRecord
-    from hardware.vendors.nvidia.internal_protocols import (
-        NvApiPstatesFunctionProtocol,
-        NvmlControlModuleProtocol,
-    )
+    from core.types.json import JSONValue
+    from hardware.vendors.nvidia.internal_protocols import NvmlControlModuleProtocol
+    from hardware.vendors.nvidia.nvapi.internal_protocols import NvApiPstatesFunctionProtocol
 
 
 __all__ = (
@@ -33,6 +33,7 @@ __all__ = (
     "NvApiClockMember",
     "read_nvapi_clock_member",
     "stage_nvapi_clock_control",
+    "nvapi_clock_delta",
     "query_nvapi_clock_controls",
     "read_nvapi_clock_conversion",
     "prepare_nvapi_clock_actuation",
@@ -166,7 +167,7 @@ def read_nvapi_clock_conversion(
     module: NvmlControlModuleProtocol | None, target: GPUPhysicalDevice, domain: int
 ) -> int:
     if domain == 4:
-        raise StateError("NvAPI memory absolute clock conversion is unproved.")
+        return 0
     if module is None:
         raise StateError("NvAPI absolute clocks require an actual native P0 baseline authority.")
     if domain != 0:
@@ -175,9 +176,18 @@ def read_nvapi_clock_conversion(
         native_bound = acquire_nvml_physical_binding(module, target=target)
         return read_nvml_clock_baseline(module, native_bound.handle, 0)
     except module.NVMLError as exception:
+        if is_nvml_facility_absent(exception):
+            return 0
         raise StateError(
             "NvAPI native P0 clock authority could not be queried.", cause=exception
         ) from exception
+
+
+def nvapi_clock_delta(user_mhz: JSONValue, baseline_mhz: int) -> int:
+    is_offset = baseline_mhz == 0
+    if not is_strict_int(user_mhz) or (user_mhz <= 0 and not is_offset):
+        raise ValidationError("NvAPI user clock is invalid.")
+    return (user_mhz - baseline_mhz) * 1000
 
 
 def _clock_observation(
@@ -212,14 +222,12 @@ def _clock_observation(
             verified = desired == 0
         elif record.requested_modes[member.field] == "manual":
             user_mhz = record.requested_settings[member.field]
-            if not is_strict_int(user_mhz) or user_mhz <= 0:
-                raise ValidationError("NvAPI frozen user clock is invalid.")
             try:
                 baseline = read_nvapi_clock_conversion(module, target, domain)
             except StateError as exception:
                 verified, failure = False, exception
             else:
-                verified = desired == (user_mhz - baseline) * 1000
+                verified = desired == nvapi_clock_delta(user_mhz, baseline)
         else:
             raise ValidationError("NvAPI frozen user clock mode is invalid.")
     return NvApiControlObservation(clock.value, None, verified, restorable, failure)

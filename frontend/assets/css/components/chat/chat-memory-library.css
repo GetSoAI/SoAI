@@ -1,0 +1,33 @@
+/* SoAI - Chat memory library rows and record details [frontend/assets/css/components/chat/chat-memory-library.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    .chat-memory-preview {
+        margin: 0;
+        overflow: hidden;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+
+    .chat-memory-record ul {
+        list-style: none;
+        padding: 0;
+    }
+
+    .chat-memory-record-row {
+        display: flex;
+        justify-content: space-between;
+        gap: var(--space-3);
+        padding-block: var(--space-3);
+        border-block-end: var(--border-width-1) solid var(--glass-border-strong);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+
+    .chat-memory-record-row > :first-child {
+        min-width: 0;
+    }
+}

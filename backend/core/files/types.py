@@ -13,6 +13,7 @@ from core.media.tesseract_languages import require_ocr_language
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
+    from core.concurrency.bounded_blocking import BoundedBlockingPool
     from core.concurrency.protocols import CancellationTokenProtocol
     from core.runtime.request_context import RequestContext
     from core.types.json import JSONDict
@@ -35,6 +36,10 @@ class ParseExecutionContext:
     display_name: str | None
     extraction_deadline: float
     request_context: RequestContext
+    maximum_parser_response_bytes: int | None = None
+    blocking_pool: BoundedBlockingPool | None = None
+    maximum_output_bytes: int | None = None
+    retain_source_on_cancellation: bool = False
 
     def __post_init__(self) -> None:
         require_ocr_language(self.ocr_language)
@@ -51,6 +56,10 @@ class ParseExecutionContext:
             display_name=display_name,
             extraction_deadline=self.extraction_deadline,
             request_context=self.request_context,
+            maximum_parser_response_bytes=self.maximum_parser_response_bytes,
+            blocking_pool=self.blocking_pool,
+            maximum_output_bytes=self.maximum_output_bytes,
+            retain_source_on_cancellation=self.retain_source_on_cancellation,
         )
 
 
@@ -62,6 +71,7 @@ class ParsedDocument:
     extraction_state: ExtractionState = ExtractionState.COMPLETE
     warnings: tuple[str, ...] = ()
     missing_capabilities: tuple[str, ...] = ()
+    source_content_type: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 
 from features.api.api_cors_runtime import CORSMiddlewareConfig
+from features.api.lifecycle.exception_handlers import HttpExceptionBoundary
 from features.api.middleware.authentication import AuthMiddleware
 from features.api.middleware.https_redirect import HTTPSRedirectMiddleware
 from features.api.middleware.openai_anonymous_owner_token import OpenAIAnonymousOwnerTokenMiddleware
@@ -78,6 +79,7 @@ def register_middleware_stack(
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
     app.add_middleware(OpenAIResponseMetadataMiddleware)
     app.add_middleware(CORSMiddleware, **cors_config)
+    app.add_middleware(HttpExceptionBoundary)
 
 
 def update_middleware_options(

@@ -131,38 +131,42 @@ def multipart_parser_worker(
                 )
             )
         try:
-            try:
-                state.staging_session.cleanup_if_requested()
-            except HANDLED_RUNTIME_EXCEPTIONS as exception:
-                coerced = coerce_to_soai_error(
-                    exception,
-                    operation=OPERATION_API_ROUTES_PARSE_STREAMING_MULTIPART_CLEANUP_STAGING_SESSION,
-                )
-                log_handled_exception(
-                    logger,
-                    coerced,
-                    message="Multipart parser deferred staging cleanup failed.",
-                    operation=OPERATION_API_ROUTES_PARSE_STREAMING_MULTIPART_CLEANUP_STAGING_SESSION,
-                    level="debug",
-                )
+            if state.notify_progress is not None:
+                state.notify_progress()
         finally:
             try:
                 try:
-                    write_controller.parser_finished()
+                    state.staging_session.cleanup_if_requested()
                 except HANDLED_RUNTIME_EXCEPTIONS as exception:
                     coerced = coerce_to_soai_error(
                         exception,
-                        operation=OPERATION_API_ROUTES_PARSE_STREAMING_MULTIPART_FINISH_WRITE_CONTROLLER,
+                        operation=OPERATION_API_ROUTES_PARSE_STREAMING_MULTIPART_CLEANUP_STAGING_SESSION,
                     )
                     log_handled_exception(
                         logger,
                         coerced,
-                        message="Multipart parser write-controller finalization failed.",
-                        operation=OPERATION_API_ROUTES_PARSE_STREAMING_MULTIPART_FINISH_WRITE_CONTROLLER,
-                        level="error",
+                        message="Multipart parser deferred staging cleanup failed.",
+                        operation=OPERATION_API_ROUTES_PARSE_STREAMING_MULTIPART_CLEANUP_STAGING_SESSION,
+                        level="debug",
                     )
             finally:
-                permit.release_from_worker(logger=logger)
+                try:
+                    try:
+                        write_controller.parser_finished()
+                    except HANDLED_RUNTIME_EXCEPTIONS as exception:
+                        coerced = coerce_to_soai_error(
+                            exception,
+                            operation=OPERATION_API_ROUTES_PARSE_STREAMING_MULTIPART_FINISH_WRITE_CONTROLLER,
+                        )
+                        log_handled_exception(
+                            logger,
+                            coerced,
+                            message="Multipart parser write-controller finalization failed.",
+                            operation=OPERATION_API_ROUTES_PARSE_STREAMING_MULTIPART_FINISH_WRITE_CONTROLLER,
+                            level="error",
+                        )
+                finally:
+                    permit.release_from_worker(logger=logger)
 
 
 def start_parser_thread(

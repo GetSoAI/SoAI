@@ -60,15 +60,6 @@ const initializeParameterManager = (page: ChatControllerInitializationContext): 
             dom: { getData: (element, key) => page.platform.dom.getData(element, key) },
             hasParameterKey: (parameter) => parameter in page.state.settings.parameters,
             isParameterLocked: (parameter) => (parameter === 'toolsEnabled' && (isToolsParameterModeLocked() || isToolsParameterExecutionLocked())) || (parameter === 'agentMaxIterations' && isToolsParameterExecutionLocked()),
-            resolveParameterLockHint: (parameter) => {
-                if (parameter === 'toolsEnabled' && isToolsParameterModeLocked()) {
-                    return 'chat.configuration.mcp.toolsEnabledLockedForAgentModeHint';
-                }
-                if (parameter === 'toolsEnabled' && isToolsParameterExecutionLocked()) {
-                    return 'chat.configuration.mcp.toolsEnabledLockedWhileConversationRunningHint';
-                }
-                return null;
-            },
             resolveParameterControlValue: (parameter, value) => (parameter === 'toolsEnabled' && isToolsParameterModeLocked() ? true : value),
             updateParameterValue: (parameter, value) => configurationController.updateParameterValue(parameter, value),
             setParameterValidity: (parameter, valid) => configurationController.setParameterValidity(parameter, valid),

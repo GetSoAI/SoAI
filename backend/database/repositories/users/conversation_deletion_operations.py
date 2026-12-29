@@ -7,10 +7,12 @@ import sqlite3
 from typing import TYPE_CHECKING
 
 from core.conversations.conversation_deletion import DeletedConversationRecord
-from core.errors.exceptions import StateError
+from core.errors.exceptions import SecurityError, StateError
 from core.timing.epoch import epoch_ms
 from database.core.query_execution import sync_fetch_all_as_dicts
 from database.core.sqlite_numbers import coerce_required_nonempty_str_from_sqlite_row
+from database.repositories.people_chat.access import authorize_write
+from database.repositories.people_chat.threads import clear_all_memberships
 from database.repositories.skills.retention import sync_reconcile_skill_retention
 from database.repositories.users.conversation_linked_knowledge_delete_refresh import (
     sync_collect_linked_knowledge_targets_for_deleted_sources,
@@ -24,6 +26,7 @@ from database.repositories.users.conversation_quiescence import (
 )
 
 if TYPE_CHECKING:
+    from core.people_chat.identity import PeopleSession
     from core.types.json import JSONDict
     from database.core.sqlite_values import SQLiteRowDict
 
@@ -191,6 +194,23 @@ def sync_delete_conversations(
 
 
 def sync_delete_all_conversations(
+    conn: sqlite3.Connection,
+    user_id: int,
+    session: PeopleSession | None = None,
+) -> list[DeletedConversationRecord]:
+    records = _delete_all_model_conversations(conn, user_id)
+    if session is None:
+        return records
+    if authorize_write(conn, session).viewer_id != user_id:
+        raise SecurityError("Invalid conversation owner.")
+    records.extend(
+        DeletedConversationRecord(conv_id=thread_id, private=True)
+        for thread_id in clear_all_memberships(conn, user_id)
+    )
+    return records
+
+
+def _delete_all_model_conversations(
     conn: sqlite3.Connection,
     user_id: int,
 ) -> list[DeletedConversationRecord]:

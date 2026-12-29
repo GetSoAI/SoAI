@@ -5,17 +5,22 @@ from __future__ import annotations
 
 import imaplib
 import logging
-import socket
 import ssl
 from collections.abc import Generator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Literal, override
 
 from core.errors.exception_logging import log_exception
-from core.errors.exceptions import SoAITimeoutError, ValidationError
-from core.errors.external_service_exception import ExternalServiceError
+from core.errors.exceptions import ValidationError
 from core.logging.trace import get_logger
+from core.serialization.base64_values import decode_base64_ascii
+from features.external_accounts.server_errors import (
+    build_account_authentication_error,
+    build_account_connect_error,
+    build_account_session_error,
+)
 from features.mail.auth_payload_fields import extract_mail_auth_payload_fields
+from features.mail.pinned_tls_socket import open_pinned_mail_tls_socket
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -87,8 +92,9 @@ class _SoAIIMAP4SSL(imaplib.IMAP4_SSL):
         super().__init__(host=host, port=port, timeout=timeout, ssl_context=ssl_context)
 
     def _create_socket(self, timeout: float | None) -> ssl.SSLSocket:
-        sock = socket.create_connection((self.host, self.port), timeout)
-        return self._soai_ssl_context.wrap_socket(sock, server_hostname=self._tls_server_hostname)
+        return open_pinned_mail_tls_socket(
+            self.host, self.port, timeout, self._soai_ssl_context, self._tls_server_hostname
+        )
 
     if TYPE_CHECKING:
 
@@ -114,94 +120,82 @@ def open_imap_connection(
 ) -> Generator[IMAPConnection]:
     timeout = max(float(connect_timeout_sec), 1.0)
     ssl_context = ssl.create_default_context()
-    connection: IMAPConnection | None = None
-    if runtime_state.inbound_security == "tls":
-        try:
-            connection = _SoAIIMAP4SSL(
+    try:
+        if runtime_state.inbound_security == "tls":
+            connection: IMAPConnection = _SoAIIMAP4SSL(
                 host=connect_host,
                 port=runtime_state.inbound_port,
                 timeout=timeout,
                 ssl_context=ssl_context,
                 tls_server_hostname=runtime_state.inbound_host,
             )
-        except TimeoutError as exception:
-            raise SoAITimeoutError(
-                _build_imap_connect_timeout_message(runtime_state, timeout=timeout),
-                details=_build_imap_endpoint_details(runtime_state),
-                operation=OPERATION,
-                cause=exception,
-            ) from exception
-        except (OSError, ssl.SSLError, imaplib.IMAP4.error) as exception:
-            raise ExternalServiceError(
-                _build_imap_connect_failed_message(runtime_state),
-                details=_build_imap_endpoint_details(runtime_state),
-                operation=OPERATION,
-                cause=exception,
-            ) from exception
-    elif runtime_state.inbound_security == "starttls":
-        try:
+        elif runtime_state.inbound_security == "starttls":
             connection = _SoAIIMAP4(
                 host=connect_host,
                 port=runtime_state.inbound_port,
                 timeout=timeout,
                 tls_server_hostname=runtime_state.inbound_host,
             )
-            connection.starttls(ssl_context)
-        except TimeoutError as exception:
-            raise SoAITimeoutError(
-                _build_imap_connect_timeout_message(runtime_state, timeout=timeout),
-                details=_build_imap_endpoint_details(runtime_state),
-                operation=OPERATION,
-                cause=exception,
-            ) from exception
-        except imaplib.IMAP4.error as exception:
-            raise ValidationError("IMAP STARTTLS failed.") from exception
-        except (OSError, ssl.SSLError) as exception:
-            raise ExternalServiceError(
-                _build_imap_connect_failed_message(runtime_state),
-                details=_build_imap_endpoint_details(runtime_state),
-                operation=OPERATION,
-                cause=exception,
-            ) from exception
-    else:
-        raise ValidationError("inbound_security must be tls or starttls.")
+            _start_imap_tls(connection, ssl_context)
+        else:
+            raise ValidationError("inbound_security must be tls or starttls.")
+    except (OSError, imaplib.IMAP4.error) as exception:
+        raise build_account_connect_error(
+            exception,
+            message=(
+                _build_imap_connect_timeout_message(runtime_state, timeout=timeout)
+                if isinstance(exception, TimeoutError)
+                else _build_imap_connect_failed_message(runtime_state)
+            ),
+            service="IMAP",
+            host=runtime_state.inbound_host,
+            port=runtime_state.inbound_port,
+            operation=OPERATION,
+        ) from exception
     try:
-        if connection is None:
-            raise ValidationError("IMAP connection is unavailable.")
         _authenticate(connection=connection, auth_payload=auth_payload)
-    except (ValidationError, OSError, imaplib.IMAP4.error):
-        if connection is not None:
-            _logout_after_authentication_error_safely(
-                connection,
-                details=_build_imap_endpoint_details(runtime_state),
-            )
-        raise
-    try:
-        if connection is None:
-            raise ValidationError("IMAP connection is unavailable.")
         yield connection
+    except (OSError, imaplib.IMAP4.error) as exception:
+        raise build_account_session_error(
+            exception,
+            service="IMAP",
+            host=runtime_state.inbound_host,
+            port=runtime_state.inbound_port,
+            operation=OPERATION,
+        ) from exception
     finally:
-        if connection is not None:
-            _logout_after_session_safely(
-                connection,
-                details=_build_imap_endpoint_details(runtime_state),
-            )
+        _logout_safely(
+            connection,
+            details=_build_imap_endpoint_details(runtime_state),
+        )
+
+
+def _start_imap_tls(connection: _SoAIIMAP4, ssl_context: ssl.SSLContext) -> None:
+    try:
+        connection.starttls(ssl_context)
+    except (OSError, imaplib.IMAP4.error):
+        connection.shutdown()
+        raise
 
 
 def _authenticate(*, connection: IMAPConnection, auth_payload: JSONDict) -> None:
     auth_type, username, password, sasl = extract_mail_auth_payload_fields(auth_payload)
-    if auth_type == "password":
-        try:
+    try:
+        if auth_type == "password":
             connection.login(username, password)
-        except imaplib.IMAP4.error as exception:
-            raise ValidationError("IMAP authentication failed.") from exception
-        return
-    if auth_type == "oauth2":
-        try:
-            connection.authenticate("XOAUTH2", lambda _challenge: sasl.encode("ascii"))
-        except imaplib.IMAP4.error as exception:
-            raise ValidationError("IMAP authentication failed.") from exception
-        return
+            return
+        if auth_type == "oauth2":
+            token = decode_base64_ascii(sasl, error_message="IMAP XOAUTH2 SASL payload is invalid.")
+            connection.authenticate("XOAUTH2", lambda _challenge: token)
+            return
+    except imaplib.IMAP4.abort:
+        raise
+    except imaplib.IMAP4.error as exception:
+        raise build_account_authentication_error(
+            "IMAP authentication failed.",
+            service="IMAP",
+            cause=exception,
+        ) from exception
     raise ValidationError("IMAP auth_type is invalid.")
 
 
@@ -241,25 +235,7 @@ def _build_imap_endpoint_details(runtime_state: MailAccountRuntimeState) -> dict
     return {"host": host, "port": port, "security": security}
 
 
-def _logout_after_authentication_error_safely(
-    connection: IMAPConnection,
-    *,
-    details: dict[str, str | int],
-) -> None:
-    try:
-        connection.logout()
-    except (OSError, imaplib.IMAP4.error) as exception:
-        log_exception(
-            _imap_session_logger(),
-            exception,
-            message="IMAP logout failed after authentication error (non-critical).",
-            operation=OPERATION,
-            level="debug",
-            details=details,
-        )
-
-
-def _logout_after_session_safely(
+def _logout_safely(
     connection: IMAPConnection,
     *,
     details: dict[str, str | int],

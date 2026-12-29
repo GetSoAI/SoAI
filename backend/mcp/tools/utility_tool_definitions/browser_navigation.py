@@ -82,7 +82,10 @@ def build_browser_navigation_tool_definitions() -> dict[str, JSONDict]:
     return {
         "browser_navigate": {
             "title": "Browser Navigate",
-            "description": "Navigate a tab to a URL or move backward or forward through the active tab history. Set action=url with url, or action=back/forward without URL-only options. History actions require an active browser session. Requires TOOLS.MCP.BROWSER.ENABLED=true. Network navigation is blocked when SYSTEM.RUNTIME.STAY_OFFLINE=true.",
+            "description": (
+                "Open a URL in a browser tab, or go back or forward in the active tab. History "
+                "actions require an existing session."
+            ),
             "icons": navigate_icons,
             "input_schema": build_browser_action_input_schema(
                 actions=("url", "back", "forward"),
@@ -102,7 +105,7 @@ def build_browser_navigation_tool_definitions() -> dict[str, JSONDict]:
                     **build_timeout_ms_property(
                         min_ms=1,
                         max_ms=300_000,
-                        description="Navigation timeout in milliseconds.",
+                        description="Timeout in milliseconds for action=url only.",
                     ),
                     "http_auth": {
                         "type": ["object", "null"],

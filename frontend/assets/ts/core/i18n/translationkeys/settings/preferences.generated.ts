@@ -2,6 +2,20 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 export type SettingsPreferencesTranslationKey =
+    | 'settings.preferences.behavior.attention'
+    | 'settings.preferences.behavior.awake'
+    | 'settings.preferences.behavior.blocked'
+    | 'settings.preferences.behavior.desktop'
+    | 'settings.preferences.behavior.desktopHelp'
+    | 'settings.preferences.behavior.dismissed'
+    | 'settings.preferences.behavior.local'
+    | 'settings.preferences.behavior.pending'
+    | 'settings.preferences.behavior.saturday'
+    | 'settings.preferences.behavior.summary'
+    | 'settings.preferences.behavior.unavailable'
+    | 'settings.preferences.behavior.volume'
+    | 'settings.preferences.behavior.volumeHelp'
+    | 'settings.preferences.behavior.wakeBlocked'
     | 'settings.preferences.clockFormat.12h'
     | 'settings.preferences.clockFormat.24h'
     | 'settings.preferences.clockFormat.help'

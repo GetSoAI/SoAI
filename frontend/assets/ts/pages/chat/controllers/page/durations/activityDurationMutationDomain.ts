@@ -3,7 +3,7 @@
 
 import { collectDurationActivities } from '@pages/chat/controllers/page/durations/activityDurationRegistrationDomain.ts';
 
-const ACTIVITY_DURATION_DISCOVERY_ATTRIBUTES = ['class', 'data-started-at-ms', 'data-assistant-started-at-ms', 'data-image-widget-status', 'data-settled-duration-ms'];
+const ACTIVITY_DURATION_DISCOVERY_ATTRIBUTES = ['class', 'data-started-at-ms', 'data-assistant-started-at-ms', 'data-settled-duration-ms', 'data-wait-activity'];
 
 type ActivityDurationMutationImpact = {
     roots: Set<HTMLElement>;
@@ -18,7 +18,7 @@ const resolveActivityDurationMutationImpact = (records: readonly MutationRecord[
     for (const record of records) {
         if (record.type === 'attributes') {
             const target = record.target;
-            if (target instanceof HTMLElement && (target.classList.contains('inline-activity') || target.classList.contains('assistant-image-widget'))) {
+            if (target instanceof HTMLElement && target.classList.contains('inline-activity')) {
                 roots.add(target);
                 requiresPrune = true;
             }

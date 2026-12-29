@@ -4,7 +4,7 @@
 import { i18n } from '@core/i18n/index.ts';
 import { getCurrentLocale } from '@core/languageservice/service.ts';
 import { getCollator } from '@core/localization/intlCache.ts';
-import { formatDateTimeSecond } from '@core/primitives/dateTime.ts';
+import { formatLocalizedDateParts } from '@core/localization/public.ts';
 import { resolveAlphabeticGroupKey } from '@core/primitives/grouping.ts';
 import { sanitizeDownloadFilename } from '@core/primitives/download.ts';
 import { daysToMs, hoursToMs, msToMinutes } from '@core/time/durations.ts';
@@ -168,12 +168,12 @@ const formatShortRelativePromptTime = (elapsedMs: number): string | null => {
     return i18n.t('prompts.time.hoursAgo', { count: Math.floor(minutes / 60) });
 };
 
-export const formatRelativeTime = (timestamp: number): string => {
+export const formatRelativeTime = (timestamp: number, compact: boolean = false): string => {
     const date = new Date(timestamp);
     const nowMs = serverEpochMs();
     const bucket = resolveLocalCalendarBucket(date, new Date(nowMs));
     const relativeTime = formatShortRelativePromptTime(nowMs - timestamp);
-    const displayTime = relativeTime ?? bucket.timeSecond;
+    const displayTime = relativeTime ?? (compact ? bucket.timeMinute : bucket.timeSecond);
 
     if (bucket.type === 'today') {
         return i18n.t('prompts.time.todayWithTime', { time: displayTime });
@@ -181,10 +181,24 @@ export const formatRelativeTime = (timestamp: number): string => {
     if (bucket.type === 'yesterday') {
         return i18n.t('prompts.time.yesterdayWithTime', { time: displayTime });
     }
-    if (bucket.type === 'recent') {
+    if (bucket.type === 'recent' && bucket.calendarDaysAgo >= 0) {
         return i18n.t('prompts.time.daysAgoWithTime', { count: bucket.calendarDaysAgo, time: displayTime });
     }
-    return formatDateTimeSecond(date);
+    const parts = formatLocalizedDateParts(date, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        ...(!compact ? { second: '2-digit' } : {})
+    });
+    if (date.getFullYear() !== new Date(nowMs).getFullYear()) return parts.map((part) => part.value).join('');
+    const yearIndex = parts.findIndex((part) => part.type === 'year');
+    const yearSeparatorIndex = parts.slice(0, yearIndex).some((part) => part.type === 'month' || part.type === 'day') ? yearIndex - 1 : yearIndex + 1;
+    return parts
+        .filter((part, index) => part.type !== 'year' && (index !== yearSeparatorIndex || part.type !== 'literal'))
+        .map((part) => part.value)
+        .join('');
 };
 
 export const sanitizeFilenameCandidate = (name: string | null | undefined, fallback: string = 'prompt'): string => {

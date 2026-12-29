@@ -48,7 +48,7 @@
     .batch-toolbar-content {
         display: flex;
         align-items: center;
-        gap: var(--space-2);
+        gap: var(--control-action-gap);
     }
 
     .batch-toolbar-container.is-expanded {
@@ -57,7 +57,7 @@
 
     .batch-toolbar-container.is-expanded .chat-toolbar-expanded-layer {
         pointer-events: auto;
-        max-height: 72px;
+        max-height: calc(var(--control-height) * 2 + var(--space-2));
         opacity: 1;
         visibility: visible;
     }
@@ -84,14 +84,14 @@
     .batch-toolbar-actions {
         display: inline-flex;
         align-items: center;
-        gap: var(--space-2);
+        gap: var(--control-action-gap);
         flex-shrink: 0;
     }
 
     .batch-toolbar-batch-actions {
         display: flex;
         align-items: center;
-        gap: var(--space-2);
+        gap: var(--control-action-gap);
         margin-inline-start: auto;
     }
 }

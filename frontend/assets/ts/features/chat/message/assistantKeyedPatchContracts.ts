@@ -4,7 +4,18 @@
 import type { AssistantDomStatePreservation } from '@features/chat/message/assistantDomState.ts';
 import type { AssistantKeyedPatchPolicy } from '@features/chat/message/assistantKeyedPatchPolicy.ts';
 import type { AssistantBodySignatureKind } from '@features/chat/message/assistantMessageMarkupParts.ts';
-import type { ActivityPatchHandler } from '@features/chat/message/assistantNestedActivityPatching.ts';
+import type { AssistantElementPatchContext } from '@features/chat/message/assistantElementPatching.ts';
+
+type ActivityPatchResult = { patched: boolean; detailsChanged: boolean; retainedSignature?: string };
+type ActivityPatchContext = AssistantElementPatchContext;
+type ActivityPatchArguments = {
+    existing: HTMLElement;
+    created: HTMLElement;
+    assistantDomState: AssistantDomStatePreservation | null;
+    applyStreamingReveal?: boolean;
+    disableInsertAnimation?: boolean;
+};
+type ActivityPatchHandler = (inputArguments: ActivityPatchArguments) => ActivityPatchResult;
 
 type SegmentSignatureMap = Map<string, string>;
 
@@ -53,4 +64,4 @@ const createUnsupportedAssistantKeyedPatchResult = (): AssistantKeyedPatchResult
 });
 
 export { createUnchangedAssistantKeyedPatchResult, createUnsupportedAssistantKeyedPatchResult, createUpdatedAssistantKeyedPatchResult };
-export type { AssistantKeyedPatchResult, PatchStreamingKeyedChildrenArguments, StreamChildItem };
+export type { ActivityPatchContext, ActivityPatchHandler, AssistantKeyedPatchResult, PatchStreamingKeyedChildrenArguments, StreamChildItem };

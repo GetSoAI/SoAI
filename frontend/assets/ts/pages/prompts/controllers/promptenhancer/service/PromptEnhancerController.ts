@@ -23,6 +23,7 @@ import type { PromptEnhancerDependencies, PromptEnhancerModelCatalogState, Promp
 
 class PromptEnhancerController {
     private readonly host: PromptEnhancerDependencies['host'];
+    readonly #modelLabels: PromptEnhancerDependencies['modelLabels'];
     private readonly syntaxHighlighter: PromptEnhancerDependencies['syntaxHighlighter'];
     readonly #openingScope = new LifecycleScope();
     private readonly disposers: Array<() => void> = [];
@@ -46,8 +47,9 @@ class PromptEnhancerController {
         modelHelpMessage: null
     };
 
-    constructor({ host, syntaxHighlighter, resources }: PromptEnhancerDependencies) {
+    constructor({ host, syntaxHighlighter, resources, modelLabels }: PromptEnhancerDependencies) {
         this.host = host;
+        this.#modelLabels = modelLabels;
         this.syntaxHighlighter = syntaxHighlighter;
         this.runner = new PromptEnhancerRunner({
             host,
@@ -81,6 +83,11 @@ class PromptEnhancerController {
             if (this.state.source && this.state.status !== 'streaming' && this.state.modelId !== this.host.getPromptEnhancerModel()) this.#renderState();
         });
         this.disposers.push(unsubscribePreferences);
+        this.disposers.push(
+            this.#modelLabels.subscribe(() => {
+                if (!this.#disposed && this.state.source) this.#renderState();
+            })
+        );
         const bind = (modalRoot: HTMLElement, selector: string, handler: () => void | Promise<void>): void => {
             const element = this.host.pageDom.requireHTMLElement(selector, modalRoot);
             this.disposers.push(
@@ -142,7 +149,7 @@ class PromptEnhancerController {
     closeModal(): void {
         this.#openingScope.abort('prompt-enhancer-closed');
         this.runner.stopStreaming();
-        delete this.host.modals.requireElement(PROMPTS_ENHANCER_MODAL_ID).dataset['promptColor'];
+        delete this.host.modals.requireElement(PROMPTS_ENHANCER_MODAL_ID).dataset['surfaceColor'];
         this.#resetState();
     }
 
@@ -198,7 +205,7 @@ class PromptEnhancerController {
             this.state.modelId = preferredModel;
         }
         const modalRoot = this.host.modals.requireElement(PROMPTS_ENHANCER_MODAL_ID);
-        renderPromptEnhancerState(this.host, modalRoot, this.state, this.catalog, this.syntaxHighlighter);
+        renderPromptEnhancerState(this.host, modalRoot, this.state, this.catalog, this.syntaxHighlighter, this.#modelLabels);
         this.save.notifyChanged();
     }
 

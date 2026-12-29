@@ -33,7 +33,7 @@ from app.updater.software_update.install_transaction_state import (
     UpdateTransactionPaths,
     write_marker,
 )
-from core.bootstrap.install_payload_transaction import install_entry_copy_size
+from core.bootstrap.install_payload_copy import install_entry_copy_size
 from core.bootstrap.venv_paths import get_venv_path
 from core.errors.exceptions import SoAIError
 from core.filesystem.atomic_writes import atomic_write_json_content

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { hasFunctionProperty, isObject } from '@core/typeGuards.ts';
+import { captureDesktopDelivery } from '@core/notifications/desktopDelivery.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { createModuleLogger, resolveKernelService } from '@core/runtime/runtimeContext.ts';
 import { showUserError, showUserSuccess, showUserWarning } from '@core/ui/notifications/notifications.ts';
@@ -47,6 +48,8 @@ const getNotifyPrefs = (): ChatNotifyPrefs => {
 
 const buildTerminalUserNotifier = (session: ChatStreamSession, title: string | null): (() => void) | null => {
     const prefs = getNotifyPrefs();
+    const desktop = captureDesktopDelivery();
+    const identity = desktop && session.requestId ? JSON.stringify(['chat', session.conversationId, session.requestId]) : null;
 
     if (session.status === 'complete') {
         if (!prefs.notifyOnCompletion) {
@@ -55,6 +58,7 @@ const buildTerminalUserNotifier = (session: ChatStreamSession, title: string | n
         const message = title ? i18n.t('chat.notifications.requestComplete', { title }) : i18n.t('chat.notifications.requestCompleteGeneric');
         return (): void => {
             showUserSuccess(message);
+            if (identity) desktop?.(identity, i18n.t('chat.notifications.requestCompleteGeneric'));
         };
     }
 
@@ -65,6 +69,7 @@ const buildTerminalUserNotifier = (session: ChatStreamSession, title: string | n
         const message = resolveChatRequestErrorNotificationMessage({ error: session.lastError, title });
         return (): void => {
             showUserError(message);
+            if (identity) desktop?.(identity, i18n.t('chat.stream.failedToGetResponse'));
         };
     }
 
@@ -75,6 +80,7 @@ const buildTerminalUserNotifier = (session: ChatStreamSession, title: string | n
         const message = i18n.t('chat.notifications.requestCancelled');
         return (): void => {
             showUserWarning(message);
+            if (identity) desktop?.(identity, message);
         };
     }
 
@@ -82,6 +88,8 @@ const buildTerminalUserNotifier = (session: ChatStreamSession, title: string | n
 };
 
 const buildUpdate = (session: ChatStreamSession, mutation?: { type: StreamMutationType; textDelta?: string | null }): StreamUpdate => {
+    const liveUsage = session.status === 'streaming' && session.active ? session.tokenRate?.usagePreview : undefined;
+    const usagePreview = liveUsage && (liveUsage.previewRevision ?? -1) > (session.usagePreview?.previewRevision ?? -1) ? liveUsage : session.usagePreview;
     return {
         conversationId: session.conversationId,
         assistantTimestamp: session.assistantTimestamp,
@@ -92,7 +100,9 @@ const buildUpdate = (session: ChatStreamSession, mutation?: { type: StreamMutati
         assistantRevision: session.assistantRevision,
         modelVariantIndex: session.modelVariantIndex,
         requestId: session.requestId,
-        usagePreview: session.usagePreview,
+        tokenRate: session.tokenRate,
+        tokenRateReceivedAtMs: session.tokenRateReceivedAtMs,
+        usagePreview,
         mutation: {
             type: mutation?.type ?? 'replay',
             textDelta: typeof mutation?.textDelta === 'string' && mutation.textDelta.length > 0 ? mutation.textDelta : null

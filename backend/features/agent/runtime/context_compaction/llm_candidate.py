@@ -27,7 +27,7 @@ from features.agent.runtime.context_compaction.summary import (
 from features.agent.runtime.context_compaction.token_counting import (
     history_within_budget,
 )
-from features.agent.runtime.request_messages import strip_internal_message_metadata
+from features.agent.runtime.request_messages import project_provider_messages
 from features.agent.session.compaction_limits import (
     AGENT_COMPACTION_PRESERVE_BEFORE_ANCHOR_HEAD_MESSAGES,
     AGENT_COMPACTION_PRESERVE_BEFORE_ANCHOR_TAIL_MESSAGES,
@@ -69,7 +69,7 @@ async def _build_llm_summary_text(
 ) -> str | None:
     if not compactable_messages and not summary_text:
         return None
-    summary_messages = strip_internal_message_metadata(compactable_messages)
+    summary_messages = project_provider_messages(compactable_messages)
     if summary_text:
         summary_messages.insert(0, build_summary_message(summary_text))
     for message in summary_messages:

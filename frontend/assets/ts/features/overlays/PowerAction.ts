@@ -6,7 +6,7 @@ import { dom } from '@core/dom/dom.ts';
 import { narrowHTMLElement } from '@core/dom/narrowElement.ts';
 import { requireDocument } from '@core/environment/public.ts';
 import { isFunction, isObject } from '@core/typeGuards.ts';
-import { getIconSync } from '@core/ui/icons/iconservice/public.ts';
+import { renderOverlayHeroIcon } from '@core/ui/icons/heroIcons.ts';
 import { setIconSlot } from '@core/ui/icons/view.ts';
 import { ACTION_CONFIG, isPowerActionKey } from '@features/overlays/powerActionConfig.ts';
 import { PowerActionRecoveryMonitor } from '@features/overlays/powerActionRecoveryMonitor.ts';
@@ -125,7 +125,7 @@ class PowerActionOverlay {
 
         elements.title.textContent = message;
         elements.description.textContent = monitoringMessage;
-        setIconSlot(elements.statusIcon, getIconSync(config.statusIcon, { size: 68, strokeWidth: 1.5 }), { className: elements.statusIcon.className });
+        setIconSlot(elements.statusIcon, renderOverlayHeroIcon(config.statusIcon), { className: elements.statusIcon.className });
 
         if (this.#currentVariantClass) {
             elements.overlay.classList.remove(this.#currentVariantClass);

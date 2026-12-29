@@ -4,15 +4,44 @@
 @import url('./recessed-surfaces.css') layer(pages);
 @import url('./surfaces.css') layer(pages);
 @import url('./advanced-scroll.css') layer(pages);
+@import url('./conversation-viewport.css') layer(pages);
 @import url('./conversation-transition.css') layer(pages);
 @import url('./conversation-find.css') layer(pages);
+@import url('./people.css') layer(pages);
 
 @layer pages {
+    @property --chat-transcript-sidebar-reserve {
+        syntax: '<length>';
+        inherits: true;
+        initial-value: 0;
+    }
+
+    @property --chat-sidebar-dock-inset {
+        syntax: '<length>';
+        inherits: true;
+        initial-value: 0;
+    }
+
+    @property --chat-conversation-header-rendered-inset {
+        syntax: '<length>';
+        inherits: false;
+        initial-value: 0;
+    }
+
+    @property --chat-conversation-header-rendered-offset {
+        syntax: '<length>';
+        inherits: false;
+        initial-value: 0;
+    }
+
     .chat-container:where([data-section='chat'], [data-page-scope='chat']) {
-        --chat-sidebar-width: 295px;
-        --chat-sidebar-width-mobile: clamp(200px, calc(42 * var(--ui-viewport-width-unit)), 282px);
+        --chat-conversation-header-surface: var(--glass-surface-darker);
+        --chat-conversation-header-lighting: var(--surface-raised-background);
+        --chat-conversation-header-shadow: var(--surface-card-shadow);
+        --chat-chrome-backdrop-filter: var(--glass-blur-base);
         --chat-message-avatar-size: 36px;
-        --chat-message-avatar-icon-size: 20px;
+        --chat-message-avatar-margin: var(--space-2);
+        --chat-message-avatar-icon-size: calc(20px * var(--chat-text-scale));
         --chat-message-avatar-visual-size: calc((var(--font-size-sm) * var(--chat-text-scale) * 1.5) + (var(--space-15) * 2) + (var(--border-width-1) * 2));
         --chat-message-role-activity-block-size: max(var(--chat-message-avatar-visual-size), calc(var(--title-bar-min-height) * var(--chat-text-scale)));
         --chat-message-role-activity-min-outer-size: calc(16px + (var(--space-15) * 2) + (var(--border-width-1) * 2));
@@ -21,7 +50,6 @@
         --chat-message-action-icon-size: calc(14px * var(--chat-text-scale));
         --chat-round-action-button-size: calc(var(--border-radius) * 2);
         --chat-message-timestamp-font-size: calc(var(--font-size-xs) * var(--chat-text-scale));
-        --chat-message-timestamp-height: calc(var(--icon-button-size) * 0.7 * var(--chat-text-scale));
         --chat-message-timestamp-icon-size: calc(0.75rem * var(--chat-text-scale));
         --chat-message-timestamp-padding-inline: calc(var(--space-2) * var(--chat-text-scale));
         --chat-input-line-height: 1.5;
@@ -29,28 +57,22 @@
         --chat-input-empty-height: calc((var(--font-size-body-lg) * var(--chat-input-line-height)) + (var(--chat-input-padding-y) * 2) + 2px);
         --chat-input-bottom-offset: calc(var(--space-16) + var(--space-6));
         --chat-input-actions-height: var(--chat-input-empty-height);
-        --chat-messages-padding-bottom: calc(var(--chat-input-bottom-offset) + var(--ui-safe-area-inset-bottom));
-        --chat-floating-input-inset: var(--chat-messages-padding-bottom);
+        --chat-floating-input-resting-inset: calc(var(--chat-input-bottom-offset) + var(--ui-safe-area-inset-bottom));
         --chat-attached-files-max-height: calc(230px + 4rem);
-        --chat-message-image-max-dimension: 300px;
-        --chat-pointer-size: 7px;
-        --chat-pointer-stroke: 1.5px;
         --chat-svg-icon-size-sm: var(--icon-size);
-        --chat-advanced-scroll-bottom-offset: var(--space-4);
         --chat-advanced-scroll-width: var(--chat-input-actions-height);
-        --chat-native-scrollbar-gutter-width: var(--ui-scrollbar-inline-size);
         --chat-minimap-message-height: 8px;
         --chat-activity-header-gap: var(--space-2);
         --chat-activity-icon-size: 16px;
         --chat-conversation-item-height: max(calc((var(--font-size-sm) * 1.5) + (var(--font-size-xs) * 1.5) + var(--space-1) + (var(--space-3) * 2)), calc((var(--chat-round-action-button-size) * 2) + var(--space-1) + (var(--space-3) * 2)));
-        --chat-composer-inset-inline: 0.5rem;
         --chat-input-wrapper-padding: var(--space-2);
+        --chat-floating-surface-inset: var(--space-4);
+        --chat-previews-container-inline-end: var(--chat-floating-surface-inset);
+        --chat-floating-surface-offset: calc(var(--chat-floating-surface-inset) - var(--chat-input-wrapper-padding));
         --chat-input-actions-gap: var(--space-15);
-        --chat-conversation-header-height: calc(1rem + var(--control-height) + 0.75rem);
+        --chat-sidebar-header-height: calc(var(--control-height) + 2 * var(--layout-chat-header-padding) + var(--border-width-1));
+        --chat-conversation-header-height: calc(var(--chat-sidebar-header-height) + var(--border-width-1));
         --chat-plan-overlay-height: 0;
-        --chat-plan-header-height: 0;
-        --chat-plan-divider-height: 0;
-        --chat-plan-overlay-surface: color-mix(in srgb, var(--glass-surface-medium-base) 60%, var(--glass-underlay-page));
         --chat-connector-line-color: color-mix(in srgb, var(--glass-border-strong-base) 35%, transparent);
         display: flex;
         flex-direction: column;
@@ -58,7 +80,6 @@
 
     .theme-dark .chat-container:where([data-section='chat'], [data-page-scope='chat']) {
         --chat-connector-line-color: color-mix(in srgb, var(--glass-border-strong-base) 18%, transparent);
-        --chat-plan-overlay-surface: color-mix(in srgb, var(--glass-surface-medium-base) 45%, var(--glass-underlay-page));
     }
 
     [data-page-outlet-root='true'] > .chat-container:where([data-section='chat'], [data-page-scope='chat']) {
@@ -71,6 +92,10 @@
         position: relative;
     }
 
+    .app-container .chat-container:where([data-section='chat'], [data-page-scope='chat']) {
+        --chat-conversation-header-lighting: none;
+    }
+
     body.detached-window .chat-container:where([data-section='chat'], [data-page-scope='chat']) {
         position: fixed;
         inset: 0;
@@ -81,31 +106,121 @@
     }
 
     :where([data-section='chat'], [data-page-scope='chat']) .chat-content-wrapper {
-        display: flex;
-        flex: 1;
-        min-height: 0;
+        --chat-frame-padding: var(--layout-container-padding);
+        --chat-frame-padded: 0;
+        --chat-frame-inset: calc(var(--chat-frame-padding) * var(--chat-frame-padded));
+        --chat-frame-safe-area-inset: calc(var(--ui-safe-area-inset-bottom) * var(--chat-frame-padded));
+        --chat-pane-edge-radius: calc(var(--border-radius) * var(--chat-frame-padded));
+        --chat-frame-border-width: calc(var(--border-width-1) * var(--chat-frame-padded));
+        --chat-sidebar-open-width: clamp(282px, 25cqi, 295px);
+        --chat-sidebar-dock-inset: calc(var(--chat-sidebar-open-width) + var(--chat-frame-padding));
+        --chat-sidebar-dock-offset: calc(0 * var(--chat-sidebar-dock-inset));
+        --chat-transcript-sidebar-reserve: max(calc(0 * var(--space-1)), var(--chat-sidebar-dock-inset) + var(--chat-transcript-frame-reserve) + min(calc(0 * var(--space-1)), 100cqi - 900px));
+        --chat-transcript-frame-loss: calc(2 * (var(--chat-frame-padding) + var(--border-width-1) - var(--chat-frame-inset) - var(--chat-frame-border-width)));
+        --chat-transcript-frame-reserve: calc(0 * var(--chat-frame-padding));
+        --chat-transcript-beside-sidebar: 0;
+        --chat-transcript-sidebar-offset: calc(0 * var(--chat-sidebar-dock-inset));
+        --chat-conversation-header-docked: 0;
+        --chat-sidebar-motion-duration: var(--duration-300);
+        --chat-sidebar-motion-easing: var(--ease-material);
+        --chat-sidebar-motion: var(--chat-sidebar-motion-duration) var(--chat-sidebar-motion-easing);
+        --chat-sidebar-dock-motion: 0s;
         position: absolute;
-        inset: calc(var(--layout-top-offset) + var(--layout-container-padding)) var(--layout-container-padding) calc(var(--layout-container-padding) + var(--ui-safe-area-inset-bottom)) var(--layout-container-padding);
+        inset-block: calc(var(--layout-top-offset) + var(--chat-frame-inset) - var(--chat-global-header-overlap)) calc(var(--chat-frame-inset) + var(--chat-frame-safe-area-inset));
+        inset-inline: var(--chat-frame-inset) calc(var(--layout-section-room) + var(--chat-frame-inset));
+        display: flex;
         overflow: clip;
-        margin: 0;
-        padding: 0;
+        transition:
+            --chat-frame-inset var(--chat-sidebar-motion),
+            --chat-global-header-overlap var(--chat-sidebar-motion);
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-content-wrapper:where(body.detached-window *, :has(> .chat-sidebar.is-open)) {
+        --chat-frame-padded: 1;
+    }
+
+    :where(.page-pane[data-pane-held='reflowing'] [data-section='chat']) .chat-content-wrapper {
+        transition-property: --chat-frame-inset;
     }
 
     body.detached-window :where([data-section='chat'], [data-page-scope='chat']) .chat-content-wrapper {
-        inset: var(--layout-container-padding);
-        width: auto;
-        height: auto;
-        min-width: 0;
-        min-height: 0;
+        --chat-frame-padding: var(--layout-container-padding);
+        --chat-frame-safe-area-inset: calc(0 * var(--ui-safe-area-inset-bottom));
+
+        inset: var(--chat-frame-inset);
+    }
+
+    .page-workspace[data-pane-resizing] :where([data-section='chat'], [data-page-scope='chat']) .chat-content-wrapper {
+        --chat-transcript-frame-reserve: var(--chat-transcript-frame-loss);
+    }
+
+    @container ui-viewport (width > 900px) {
+        :where([data-section='chat'], [data-page-scope='chat']) .chat-content-wrapper {
+            --chat-sidebar-motion-duration: var(--reorder-motion-duration);
+            --chat-sidebar-motion-easing: var(--ease-reorder-motion);
+            --chat-sidebar-dock-motion: var(--chat-sidebar-motion);
+        }
+
+        :where([data-section='chat'], [data-page-scope='chat']) .chat-content-wrapper:has(> .chat-sidebar.is-open) {
+            --chat-conversation-header-lighting: var(--surface-raised-top-background);
+        }
+
+        :where([data-section='chat'], [data-page-scope='chat']) .chat-content-wrapper > .chat-main-container {
+            border-color: transparent;
+        }
+
+        :where([data-section='chat'], [data-page-scope='chat']) .chat-sidebar.is-open ~ .chat-main-container {
+            --chat-sidebar-dock-offset: var(--chat-sidebar-dock-inset);
+            --chat-conversation-header-docked: 1;
+            --chat-conversation-header-shadow: none;
+        }
+
+        :where([data-section='chat'], [data-page-scope='chat']) :where(.chat-content-wrapper) .chat-messages-area-shell {
+            --chat-dock-physical-offset: calc(var(--chat-sidebar-dock-offset) * var(--dir-sign));
+            clip-path: inset(0 max(calc(0 * var(--space-1)), -1 * var(--chat-dock-physical-offset)) 0 max(calc(0 * var(--space-1)), var(--chat-dock-physical-offset)) round var(--chat-pane-edge-radius));
+        }
+
+        :where([data-section='chat'], [data-page-scope='chat']) :where(.chat-content-wrapper) .conversation-find-pop-layer {
+            translate: calc(var(--chat-sidebar-dock-offset) * var(--dir-sign) / 2);
+            transition:
+                translate var(--chat-sidebar-dock-motion),
+                bottom var(--duration-300) var(--ease-smooth);
+        }
     }
 
     @container ui-viewport (width <= 900px) {
         .chat-container:where([data-section='chat'], [data-page-scope='chat']) {
             --chat-conversation-item-height: max(calc((var(--font-size-sm) * 1.5) + (var(--font-size-xs) * 1.5) + var(--space-1) + (var(--space-25) * 2)), calc((var(--chat-round-action-button-size) * 2) + var(--space-1) + (var(--space-25) * 2)));
         }
+
+        :where([data-section='chat'], [data-page-scope='chat']) .chat-content-wrapper {
+            --chat-frame-padded: 0;
+            --chat-transcript-frame-reserve: var(--chat-transcript-frame-loss);
+        }
+
+        :where([data-section='chat'], [data-page-scope='chat']) .chat-sidebar {
+            inset: var(--chat-global-header-overlap) 0 0;
+            width: 100%;
+        }
+
+        :where([data-section='chat'], [data-page-scope='chat']) .chat-content-wrapper > .chat-main-container {
+            width: 100%;
+            opacity: 1;
+            translate: 0;
+        }
+
+        :where([data-section='chat'], [data-page-scope='chat']) .chat-sidebar.is-open ~ .chat-main-container {
+            opacity: 0;
+            translate: calc(100% * var(--dir-sign));
+            visibility: hidden;
+            pointer-events: none;
+        }
     }
 
     :where([data-section='chat'], [data-page-scope='chat']) .conversation-info {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
         flex: 1;
         min-width: 0;
         appearance: none;
@@ -118,7 +233,12 @@
     }
 
     :where([data-section='chat'], [data-page-scope='chat']) .chat-main-container {
-        --chat-conversation-header-offset: var(--chat-conversation-header-height);
+        --chat-conversation-header-floating: calc(1 - var(--chat-conversation-header-docked));
+        --chat-conversation-header-block-inset: calc(var(--chat-floating-surface-inset) * var(--chat-conversation-header-floating));
+        --chat-conversation-header-free-radius: calc(var(--border-radius) * var(--chat-conversation-header-floating));
+        --chat-conversation-header-corner-radius: var(--border-radius);
+        --chat-conversation-header-extent: calc(var(--chat-global-header-overlap) + var(--chat-floating-surface-inset) + var(--chat-conversation-header-height));
+        --chat-conversation-header-offset: calc(var(--chat-global-header-overlap) + (var(--chat-conversation-header-extent) - var(--chat-global-header-overlap)) * var(--chat-conversation-header-fold-progress));
         display: flex;
         flex-direction: column;
         flex: 1;
@@ -127,16 +247,24 @@
         height: 100%;
         position: relative;
         overflow: visible;
-        border-radius: var(--border-radius);
-        transition:
-            --chat-plan-divider-height var(--duration-220) var(--ease-default),
-            --chat-conversation-header-offset var(--header-fold-duration) var(--header-fold-easing),
-            --chat-sidebar-dock var(--duration-300) var(--ease-material),
-            visibility var(--duration-300) var(--ease-linear);
+        border-width: var(--chat-frame-border-width);
+        border-radius: var(--chat-pane-edge-radius);
+    }
+
+    .app-container :where([data-section='chat'], [data-page-scope='chat']) .chat-main-container {
+        --chat-conversation-header-block-inset: calc(var(--chat-floating-surface-inset) * 0);
+        --chat-conversation-header-free-radius: calc(var(--border-radius) * 0);
+        --chat-conversation-header-corner-radius: calc(var(--border-radius) * var(--chat-conversation-header-docked));
+        --chat-conversation-header-shadow: var(--surface-bottom-shadow);
     }
 
     :where([data-section='chat'], [data-page-scope='chat']) .chat-main-container--conversation-header-auto-hidden {
-        --chat-conversation-header-offset: 0;
+        --chat-conversation-header-fold-progress: 0;
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) :is(.chat-conversation-header, .chat-messages-area, .chat-advanced-scroll, .conversation-find-spatial--before, .agent-todo-panel-container) {
+        --chat-conversation-header-rendered-inset: var(--chat-conversation-header-block-inset);
+        --chat-conversation-header-rendered-offset: calc(var(--chat-global-header-overlap) + (var(--chat-conversation-header-height) + var(--chat-conversation-header-rendered-inset)) * var(--chat-conversation-header-fold-progress));
     }
 
     body.detached-window :where([data-section='chat'], [data-page-scope='chat']) .chat-main-container {
@@ -145,20 +273,19 @@
         overflow: hidden;
     }
 
-    :where([data-section='chat'], [data-page-scope='chat']) .chat-plan-messages-region {
-        display: flex;
-        flex-direction: column;
-        flex: 1;
-        min-height: 0;
-        position: relative;
-        container-type: inline-size;
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-sidebar.is-open ~ .chat-main-container {
+        --chat-transcript-sidebar-offset: var(--chat-transcript-sidebar-reserve);
+        --chat-transcript-beside-sidebar: 1;
     }
 
     .chat-container:where([data-section='chat'], [data-page-scope='chat']) .tools-toggle-btn.is-tools-active {
+        --surface-lighting-color: var(--ui-button-dynamic-accent-color);
+        --surface-lighting-tint-strength: 65%;
         --ui-button-color: var(--ui-button-dynamic-accent-color);
         --ui-button-color-hover: var(--ui-button-dynamic-accent-color-hover);
         --ui-button-border: var(--ui-button-dynamic-accent-color);
-        --ui-button-border-hover: var(--ui-button-dynamic-accent-color-hover);
+        --ui-button-border-hover: var(--ui-button-dynamic-accent-color);
+        --control-button-border-hover-strength: var(--control-button-border-tinted-hover-strength);
         --ui-button-bg: var(--ui-button-dynamic-accent-bg);
         --ui-button-bg-hover: var(--ui-button-dynamic-accent-bg-hover);
         --ui-button-focus-ring: var(--ui-button-dynamic-accent-focus-ring);
@@ -178,7 +305,6 @@
         gap: var(--space-3);
         background: color-mix(in srgb, var(--glass-surface-light) 85%, var(--glass-underlay-surface));
         -webkit-backdrop-filter: var(--glass-blur-base);
-
         backdrop-filter: var(--glass-blur-base);
         z-index: var(--z-dropdown);
         opacity: 0;

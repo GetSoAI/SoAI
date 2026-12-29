@@ -45,7 +45,4 @@ class PageCollapsibleCards implements PageCollapsibleCardsContract {
 }
 
 export { PageCollapsibleCards };
-export interface PageCollapsibleCardsOwnerHost {
-    collapsibleCards: PageCollapsibleCardsContract;
-}
 export type { PageCollapsibleCardsContract };

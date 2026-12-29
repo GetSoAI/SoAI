@@ -25,7 +25,9 @@ const defineHeaderActions = (owner: GlobalPresentationOwner): void => {
     define(HEADER_ACTION_IDS.scrollToTop, 'chevron-up', 10, i18n.t('header.actions.scrollToTop'), 'header-action--scroll');
     define(HEADER_ACTION_IDS.save, 'save', 20, i18n.t('header.actions.save'), 'header-action--save');
     define(HEADER_ACTION_IDS.edit, 'edit', 20, i18n.t('header.actions.edit'), 'header-action--edit ui-variant-neutral');
+    define(HEADER_ACTION_IDS.layoutPanes, 'panel-hidden', 19, i18n.t('header.actions.layoutSections'), 'header-action--layout-panes ui-variant-neutral');
     define(HEADER_ACTION_IDS.licensing, 'key', 25, i18n.t('header.actions.openLicensing'), 'header-action--licensing ui-variant-danger');
+    define(HEADER_ACTION_IDS.lowDiskSpace, 'device-storage', 29, i18n.t('header.lowDiskSpace.indicator'), 'header-action--storage ui-variant-warning', i18n.t('header.lowDiskSpace.tooltip'));
     define(HEADER_ACTION_IDS.restartReminder, 'restart', 30, i18n.t('header.restartReminder.indicator'), 'header-action--restart ui-variant-warning', i18n.t('header.restartReminder.tooltip'));
     define(HEADER_ACTION_IDS.detach, 'window', 40, i18n.t('header.actions.detach'), 'header-action--detach');
 };

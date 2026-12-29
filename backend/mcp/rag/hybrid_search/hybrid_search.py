@@ -27,16 +27,18 @@ from core.rag.parameter_validation import (
 from core.timing.monotonic import monotonic_ms
 from core.types.json_value import filter_json_mapping, require_json_dict
 from core.validation.requirements import require_nonempty_str
+from core.validation.strict_numbers import require_non_negative_int_strict
 from mcp.rag.configuration import get_rag_config_metadata
 from mcp.rag.hybrid_search.bm25_only_chunks import fetch_bm25_only_chunks
 from mcp.rag.hybrid_search.scoring import build_final_results, combine_semantic_and_bm25
 from mcp.rag.hybrid_search.semantic_query import run_semantic_query
+from mcp.rag.reranking_policy import rerank_if_enabled
 from mcp.storage.embeddings import generate_embeddings
-from mcp.storage.reranking import rerank_results
 from mcp.storage.search_operations import chunk_metadata_fields
 from mcp.storage.sparse_index import sparse_search
 
 if TYPE_CHECKING:
+    from core.concurrency.protocols import CancellationTokenProtocol
     from core.types.json import JSONDict
     from mcp.rag.internal_protocols import MCPRAGSearchContextProtocol
 
@@ -66,6 +68,7 @@ async def hybrid_search(
     document_id: str | None = None,
     _from_search: bool = False,
     _query_embedding: list[float] | None = None,
+    _cancellation_token: CancellationTokenProtocol | None = None,
 ) -> JSONDict:
     logger = get_logger(LOGGER_NAME)
     top_k = validate_top_k(top_k)
@@ -155,29 +158,23 @@ async def hybrid_search(
             }
 
     final_results = build_final_results(
+        query=query,
         combined_scores=combined_scores,
         semantic_weight=semantic_weight,
         bm25_weight=bm25_weight,
         similarity_threshold=similarity_threshold,
         top_k=top_k,
     )
-    if rerank_config.get("rerank_enabled") and final_results:
-        try:
-            final_results = await rerank_results(
-                self.mcp_search.runtime_flags,
-                query,
-                final_results,
-                rerank_config,
-            )
-        except RECOVERABLE_EXCEPTIONS as exception:
-            log_handled_exception(
-                logger,
-                exception,
-                message="Reranking failed; returning un-reranked results (non-critical).",
-                operation=OPERATION_MCP_RAG_SEARCH_HYBRID_RERANK_RESULTS,
-                details={"conv_id": conv_id},
-                level="debug",
-            )
+    search_result = await rerank_if_enabled(
+        context=self,
+        logger=logger,
+        query=query,
+        search_result={"query": query, "results": final_results, "count": len(final_results)},
+        rerank_config=rerank_config,
+        operation=OPERATION_MCP_RAG_SEARCH_HYBRID_RERANK_RESULTS,
+        failure_details={"conv_id": conv_id},
+        token=_cancellation_token,
+    )
     if not _from_search:
         search_time_ms = max(0, monotonic_ms() - int(start_time_ms or 0))
         if self.metrics is not None:
@@ -185,12 +182,15 @@ async def hybrid_search(
                 *MCP_RAG_TIMING_SEARCH_LATENCY_MS,
                 duration_ms=float(search_time_ms),
             )
+        result_count = require_non_negative_int_strict(
+            search_result["count"], error_message="Invalid hybrid search result count."
+        )
         try:
             await self.event_bus.publish(
                 RAGSearchCompletedEvent(
                     conv_id=conv_id,
                     query_length=len(query),
-                    results_count=len(final_results),
+                    results_count=result_count,
                     retrieval_strategy="hybrid",
                     search_time_ms=int(search_time_ms),
                 ),
@@ -204,4 +204,4 @@ async def hybrid_search(
                 details={"conv_id": conv_id},
                 level="debug",
             )
-    return {"query": query, "results": final_results, "count": len(final_results)}
+    return search_result

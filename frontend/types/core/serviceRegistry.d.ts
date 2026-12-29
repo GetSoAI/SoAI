@@ -10,9 +10,6 @@ type BootstrapModalPresenter = ReturnType<typeof import('../../assets/ts/core/mo
 type BootstrapTooltipService = ReturnType<typeof import('../../assets/ts/core/ui/tooltips/public.ts').createTooltipService>;
 type BootstrapSecretInputToggleService = ReturnType<typeof import('../../assets/ts/core/ui/secretInput.ts').createSecretInputToggleService>;
 type BootstrapSearchFieldActionService = ReturnType<typeof import('../../assets/ts/core/ui/searchField.ts').createSearchFieldActionService>;
-type CollectionSupportService = {
-    configure: typeof import('../../assets/ts/core/componentsupport/public.ts').configureCollection;
-};
 
 interface SoAIServiceRegistry {
     'core.speechSetup': import('../../assets/ts/core/speechsetup/protocols.ts').SpeechSetupProtocol;
@@ -22,10 +19,8 @@ interface SoAIServiceRegistry {
     'core.basePage': typeof import('../../assets/ts/core/routing/pages/basepage/public.ts').BasePage;
     'core.bootstrap': import('../../assets/ts/app/bootstrap/stages/types.ts').BootstrapApi;
     'core.branding': ReturnType<typeof import('../../assets/ts/core/branding/public.ts').createBranding>;
-    'core.collectionSupport': CollectionSupportService;
     'core.clientDataHub': import('../../assets/ts/core/data/ClientDataHub.ts').ClientDataHub;
     'core.componentRegistry': import('../../assets/ts/core/componentsupport/public.ts').ComponentRegistry;
-    'core.componentSupport': import('../../assets/ts/core/componentsupport/public.ts').ComponentSupport;
     'core.connectionState': BootstrapConnectionState;
     'core.connectionStatus': BootstrapConnectionStatus;
     'core.contentPreviewModal': ReturnType<typeof import('../../assets/ts/core/ui/modals/contentpreview/service.ts').createContentPreviewModalService>;

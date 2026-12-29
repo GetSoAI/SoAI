@@ -1,9 +1,11 @@
 /* SoAI - Chat feature stream DOM cache [frontend/assets/ts/features/chat/stream/streamDomCache.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { collectMatchingElements } from '@features/chat/stream/streamDomQueries.ts';
 import { isString } from '@core/typeGuards.ts';
 import type { AssistantEventTimelineItem, ChatMessage, ConversationMessage } from '@features/chat/ChatTypes.ts';
 import { isChatMessageDomOwnedByLiveContainer } from '@features/chat/message/messageDomOwnership.ts';
+import type { RunningActivitySummary } from '@features/chat/toolactivity/runningActivitySummary.ts';
 import type { StreamActivityVisibleState } from '@features/chat/stream/streamActivityVisibleState.ts';
 import { normalizeConversationId } from '@features/chat/validation/ids.ts';
 import type { StreamingRichBlock, StreamingRichBlockProjection } from '@core/richtextrenderer/streamingBlockProjection.ts';
@@ -15,6 +17,8 @@ export type RenderedStreamingBlockRecord = StreamingRichBlock & {
 };
 
 export type StreamingElementCache = {
+    presentationSignal?: AbortSignal;
+    isPresentationCurrent?: () => boolean;
     conversationId: string;
     messageDomId: string;
     message: ChatMessage | null;
@@ -39,16 +43,20 @@ export type StreamingElementCache = {
     lastCollapsedLoadingHtml: string | null;
     lastAppliedActivityVisibleState: StreamActivityVisibleState | null;
     runningActivitySummaryElement: HTMLElement | null;
+    emptyActivitySummary?: RunningActivitySummary | null;
     textDeltaTimelineReference: AssistantEventTimelineItem[] | null;
     textDeltaTimelineScannedLength: number;
     textDeltaTimelineHasTextDelta: boolean;
 };
 
+const mountedStreamingCacheOwners = new WeakMap<HTMLElement, symbol>();
+
 const resolveMessagesList = (root: Element): HTMLElement | null => {
     if (root instanceof HTMLElement && root.classList.contains('chat-messages')) {
         return root;
     }
-    return resolveHTMLElement(':scope > .chat-messages', root);
+    const transcript = resolveHTMLElement(':scope > .chat-transcript-content', root);
+    return resolveHTMLElement(':scope > .chat-messages', transcript ?? root);
 };
 
 const isAssistantMessageRootMatch = (element: Element, messageDomId: string): element is HTMLElement => {
@@ -139,7 +147,7 @@ export const resolveMountedStreamingAssistantRoot = (inputArguments: { messagesA
     return resolveAssistantMessageRoot(inputArguments.messagesArea, inputArguments.messageDomId);
 };
 
-export const createStreamingElementCache = (inputArguments: { conversationId: string; messagesArea: Element; messageDomId: string }): StreamingElementCache => {
+export const createStreamingElementCache = (inputArguments: { conversationId: string; messagesArea: Element; messageDomId: string; signal?: AbortSignal; isPresentationCurrent?: () => boolean }): StreamingElementCache => {
     const conversationId = normalizeConversationId(inputArguments.conversationId);
     if (!conversationId) {
         throw new Error('Streaming element cache requires a conversation id');
@@ -147,7 +155,10 @@ export const createStreamingElementCache = (inputArguments: { conversationId: st
     const messagesArea = inputArguments.messagesArea;
     const messageRoot = resolveAssistantMessageRoot(messagesArea, inputArguments.messageDomId);
     const messageText = messageRoot ? (resolveAssistantMessageParts(messageRoot)?.text ?? null) : null;
-    return {
+    const cacheOwner = Symbol();
+    const cache: StreamingElementCache = {
+        ...(inputArguments.signal ? { presentationSignal: inputArguments.signal } : {}),
+        isPresentationCurrent: () => messageRoot !== null && mountedStreamingCacheOwners.get(messageRoot) === cacheOwner && inputArguments.isPresentationCurrent?.() !== false,
         conversationId,
         messageDomId: inputArguments.messageDomId,
         message: null,
@@ -176,33 +187,13 @@ export const createStreamingElementCache = (inputArguments: { conversationId: st
         textDeltaTimelineScannedLength: 0,
         textDeltaTimelineHasTextDelta: false
     };
-};
-
-const collectMermaidContainerElements = (root: Element): HTMLElement[] => {
-    const containers: HTMLElement[] = [];
-    const stack: Element[] = [root];
-    while (stack.length > 0) {
-        const current = stack.pop();
-        if (!(current instanceof HTMLElement)) {
-            continue;
-        }
-        if (current.classList.contains('mermaid-container')) {
-            containers.push(current);
-        }
-        const children = current.children;
-        for (let index = children.length - 1; index >= 0; index -= 1) {
-            const child = children[index];
-            if (child instanceof Element) {
-                stack.push(child);
-            }
-        }
-    }
-    return containers;
+    if (messageRoot !== null) mountedStreamingCacheOwners.set(messageRoot, cacheOwner);
+    return cache;
 };
 
 export const collectMermaidContainersByKey = (root: Element): Map<string, HTMLElement[]> => {
     const preserved = new Map<string, HTMLElement[]>();
-    for (const container of collectMermaidContainerElements(root)) {
+    for (const container of collectMatchingElements(root, '.mermaid-container')) {
         const rawKey = container.getAttribute('data-mermaid-key');
         if (!isString(rawKey) || !rawKey.trim()) {
             continue;
@@ -222,7 +213,7 @@ export const restoreMermaidContainersByKey = (root: Element, preserved: Map<stri
     if (preserved.size === 0) {
         return;
     }
-    for (const container of collectMermaidContainerElements(root)) {
+    for (const container of collectMatchingElements(root, '.mermaid-container')) {
         const rawKey = container.getAttribute('data-mermaid-key');
         if (!isString(rawKey) || !rawKey.trim()) {
             continue;
@@ -236,11 +227,12 @@ export const restoreMermaidContainersByKey = (root: Element, preserved: Map<stri
         if (!preservedElement) {
             throw new Error(`Mermaid container restore queue underflow for key ${key}`);
         }
-        container.replaceWith(preservedElement);
+        if (container !== preservedElement) container.replaceWith(preservedElement);
     }
 };
 
 export const resetStreamingActivityCacheState = (cached: StreamingElementCache): void => {
     cached.lastAppliedActivityVisibleState = null;
     cached.runningActivitySummaryElement = null;
+    cached.emptyActivitySummary = null;
 };

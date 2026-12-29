@@ -69,12 +69,14 @@ from mcp.tools.utility_tool_definitions.browser_upload_file import (
 from mcp.tools.utility_tool_definitions.calculator import (
     build_calculator_tool_definitions,
 )
+from mcp.tools.utility_tool_definitions.convert_file import build_convert_file_tool_definitions
 from mcp.tools.utility_tool_definitions.crypto import build_crypto_tool_definitions
 from mcp.tools.utility_tool_definitions.datetime_current import (
     build_datetime_current_tool_definitions,
 )
 from mcp.tools.utility_tool_definitions.generate_image import (
     build_generate_image_tool_definitions,
+    build_image_operation_tool_definitions,
 )
 from mcp.tools.utility_tool_definitions.glob_files import (
     build_glob_files_tool_definitions,
@@ -147,6 +149,9 @@ from mcp.tools.utility_tool_definitions.shell import (
 from mcp.tools.utility_tool_definitions.shell_output import (
     build_shell_output_tool_definitions,
 )
+from mcp.tools.utility_tool_definitions.shell_wait import (
+    build_shell_wait_tool_definitions,
+)
 from mcp.tools.utility_tool_definitions.shell_write_stdin import (
     build_shell_write_stdin_tool_definitions,
 )
@@ -164,6 +169,7 @@ from mcp.tools.utility_tool_definitions.text_stats import (
 from mcp.tools.utility_tool_definitions.todo_write import (
     build_todo_write_tool_definitions,
 )
+from mcp.tools.utility_tool_definitions.tool_search import build_tool_search_tool_definitions
 from mcp.tools.utility_tool_definitions.unit_convert import (
     build_unit_convert_tool_definitions,
 )
@@ -242,11 +248,13 @@ def build_public_utility_tool_definitions() -> dict[str, JSONDict]:
         ("unit_convert", build_unit_convert_tool_definitions()),
         ("message_parse", build_message_parse_tool_definitions()),
         ("generate_image", build_generate_image_tool_definitions()),
+        ("image_operations", build_image_operation_tool_definitions()),
         ("notify_user", build_notify_user_tool_definitions()),
         ("hardware_snapshot", build_hardware_snapshot_tool_definitions()),
         ("shell", build_shell_tool_definitions()),
         ("shell_output", build_shell_output_tool_definitions()),
         ("shell_write_stdin", build_shell_write_stdin_tool_definitions()),
+        ("shell_wait", build_shell_wait_tool_definitions()),
         ("read_file", build_read_file_tool_definitions()),
         ("read_image", build_read_image_tool_definitions()),
         ("read_video", build_read_video_tool_definitions()),
@@ -273,6 +281,8 @@ def build_public_utility_tool_definitions() -> dict[str, JSONDict]:
 
 def build_conversation_utility_tool_definitions() -> dict[str, JSONDict]:
     merged = build_public_utility_tool_definitions()
+    merged.update(build_convert_file_tool_definitions())
+    merged.update(build_tool_search_tool_definitions())
     merged.update(build_soai_documentation_tool_definitions())
     merged.update(build_stop_conversation_tool_definitions())
     merged.update(build_skill_tool_definitions())

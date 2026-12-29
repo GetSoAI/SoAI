@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from core.attachments.protocols_database import (
         DatabaseConversationKnowledgeAttachmentsProtocol,
     )
+    from core.concurrency.bounded_blocking import BoundedBlockingPool
     from core.concurrency.task_groups import ManagedTaskGroup
     from core.config.protocols import ConfigProtocol
     from core.conversations.protocols_database_conversation_records import (
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
     from core.ipc.protocols import ManagedIpcWorkerProtocol
     from core.mcp.protocols_main import MCPSearchProtocol
     from core.mcp.protocols_runtime import MCPRemoteHostProtocol
+    from core.media.vision_preparation_async import VisionPreparationResources
     from core.metrics.protocols import MetricsManagerProtocol
     from core.models.protocols import (
         ModelInformationServiceProtocol,
@@ -74,6 +76,7 @@ class MCPLifecycleManagerDependencies:
     database_conversations: DatabaseConversationsProtocol
     task_registry: TaskRegistryProtocol
     storage_manager: StorageManagerProtocol
+    vision_preparation: VisionPreparationResources
     cancellation_history: CancellationHistoryProtocol
     cancellation_event_bus: CancellationEventBusProtocol
     token_collection: TokenCollectionProtocol
@@ -92,6 +95,7 @@ class MCPLifecycleManagerDependencies:
     background_tasks: ManagedTaskGroup
     parser_registry_factory: Callable[[], dict[str, FileParserProtocol]]
     rag_chunker: DocumentChunker
+    rag_retrieval_pool_factory: Callable[[], BoundedBlockingPool]
     managed_ipc_worker_builder: Callable[[ManagedIpcWorkerDependencies], ManagedIpcWorkerProtocol]
     worker_builder: Callable[[MCPWorkerDependencies], MCPWorkerProtocol]
     load_search_api_keys: Callable[[], Awaitable[None]]
@@ -111,6 +115,7 @@ class MCPLifecycleManagerDependencies:
     def __post_init__(self) -> None:
         require_dependencies(
             owner="MCPLifecycleManagerDependencies",
+            vision_preparation=self.vision_preparation,
             background_tasks=self.background_tasks,
             cancellation_binder=self.cancellation_binder,
             cancellation_event_bus=self.cancellation_event_bus,
@@ -135,6 +140,7 @@ class MCPLifecycleManagerDependencies:
             parser_registry_factory=self.parser_registry_factory,
             rag_chroma_path=self.rag_chroma_path,
             rag_chunker=self.rag_chunker,
+            rag_retrieval_pool_factory=self.rag_retrieval_pool_factory,
             rag_embedding_timeout=self.rag_embedding_timeout,
             rag_enabled=self.rag_enabled,
             rag_processing_workers=self.rag_processing_workers,

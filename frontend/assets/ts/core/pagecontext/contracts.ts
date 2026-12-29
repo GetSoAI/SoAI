@@ -60,7 +60,6 @@ interface SanitizerApi {
     html: (value?: SanitizerInput) => string;
     attribute: (value?: SanitizerInput) => string;
     url: (value: SanitizerInput, options?: SanitizeUrlOptions) => string | null;
-    absoluteHttpUrl: (value: SanitizerInput) => string | null;
     image: (value: SanitizerInput) => string | null;
     className: (value: SanitizerInput, fallback?: string, options?: { allowEmpty?: boolean }) => string;
 }

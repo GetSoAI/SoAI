@@ -8,9 +8,9 @@ from dataclasses import dataclass
 
 from core.events.types_base import Event
 from core.plugins.protocols_instance import PluginInstanceProtocol
-from core.runtime.network_policy import is_offline_mode_enabled
+from core.runtime.network_policy import OfflineModeError, is_offline_mode_enabled
 from plugins.actions.backend_lifecycle_validation import validate_action_for_state_async
-from plugins.actions.progress import send_completion_with_task_for_plugin_manager
+from plugins.actions.progress import send_unexpected_error_completion_for_plugin_manager
 from plugins.protocols_internal.runtime.internal_protocols import (
     PluginManagerRuntimeProtocol,
 )
@@ -36,13 +36,12 @@ async def check_offline_mode_blocks_download(
 ) -> bool:
     if not is_offline_mode_enabled(manager.dependencies.infrastructure.runtime_flags):
         return False
-    await send_completion_with_task_for_plugin_manager(
+    await send_unexpected_error_completion_for_plugin_manager(
         manager,
         reply_channel,
         task_id,
+        OfflineModeError("Model downloads are disabled in offline mode."),
         mutation_fencing_token=mutation_fencing_token,
-        success=False,
-        message="Model downloads are disabled because SYSTEM.RUNTIME.STAY_OFFLINE is enabled.",
     )
     return True
 

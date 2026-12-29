@@ -1,7 +1,7 @@
 /* SoAI - Shared modals size policy [frontend/assets/ts/core/modals/modalhost/sizePolicy.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
+import { measureElementBorderBoxDimensions } from '@core/layout/elementGeometry.ts';
 import { dom } from '@core/dom/dom.ts';
 import { resolveModalLayoutContract } from '@core/modals/layoutPresets.ts';
 import { resolveModalFrameBounds } from '@core/modals/modalhost/geometry.ts';
@@ -123,11 +123,11 @@ const applySizeConstraints = ({ content, config, isMobileViewport, savedState = 
             maxHeight: `${limits.maxHeight}px`,
             transform: ''
         });
-        const after = measureLayoutBox(content);
+        const after = measureElementBorderBoxDimensions(content);
         return { width: after.width, height: after.height, limits, changed: true };
     }
 
-    const before = measureLayoutBox(content);
+    const before = measureElementBorderBoxDimensions(content);
     const styles: Record<string, string> = { minWidth: `${limits.minWidth}px`, minHeight: `${limits.minHeight}px` };
     if (config.dynamic) {
         styles['maxWidth'] = `${limits.maxWidth}px`;
@@ -145,7 +145,7 @@ const applySizeConstraints = ({ content, config, isMobileViewport, savedState = 
         styles['height'] = `${clampNumber(targetHeight, limits.minHeight, limits.maxHeight)}px`;
     }
     dom.setStyles(content, styles);
-    const after = measureLayoutBox(content);
+    const after = measureElementBorderBoxDimensions(content);
     return {
         width: after.width,
         height: after.height,
@@ -157,7 +157,7 @@ const applySizeConstraints = ({ content, config, isMobileViewport, savedState = 
 const lockModalContentHeight = (content: HTMLElement, sizeResult: SizeConstraintResult): { desktopOpenHeight: number; sizeResult: SizeConstraintResult } => {
     const desktopOpenHeight = clampNumber(sizeResult.height, sizeResult.limits.minHeight, sizeResult.limits.maxHeight);
     dom.setStyle(content, 'height', `${desktopOpenHeight}px`);
-    const after = measureLayoutBox(content);
+    const after = measureElementBorderBoxDimensions(content);
     return {
         desktopOpenHeight,
         sizeResult: {

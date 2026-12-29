@@ -70,5 +70,3 @@ export const requireModelDetailUi = (dependencies: { requireHTMLElement: (select
         modelDetailError
     };
 };
-
-export const optionalModelDetailRoot = (dependencies: { optionalHTMLElement: (selector: string, context?: ParentNode) => HTMLElement | null }): HTMLElement | null => dependencies.optionalHTMLElement('[data-section="modelDetail"]');

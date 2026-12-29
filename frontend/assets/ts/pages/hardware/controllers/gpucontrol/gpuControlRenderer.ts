@@ -7,17 +7,18 @@ import { resolveGpuControlAvailability } from '@pages/hardware/controllers/gpuco
 import { i18n } from '@core/i18n/index.ts';
 import { renderLabelAttributes } from '@core/security/public.ts';
 import { isFiniteNumber, isNullOrUndefined } from '@core/typeGuards.ts';
+import { resolveHardwareDeviceDisplayName } from '@features/hardware/public.ts';
 import { GPU_CONTROLS_CONFIG, GPU_SLIDER_CONFIG } from '@pages/hardware/controllers/gpucontrol/gpuControlConfig.ts';
 import { hasActionableGpuControls, isGpuCapabilityActionable } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/guards.ts';
 import { resolveGpuControlLabel } from '@pages/hardware/controllers/gpucontrol/gpuControlLabelManager.ts';
-import { getOffsetControlContext, normalizeGpuValue, settingStateToValue } from '@pages/hardware/controllers/gpucontrol/gpuControlNormalization.ts';
+import { getOffsetControlContext, settingStateToValue } from '@pages/hardware/controllers/gpucontrol/gpuControlNormalization.ts';
 import { hasPendingGpuApplyAction, resolveGpuPrimaryAction } from '@pages/hardware/controllers/gpucontrol/gpuControlPrimaryActionController.ts';
 import { renderGpuControlTelemetryMetrics, formatGpuControlTelemetryLabel, resolveGpuControlTelemetryTemperatureSeverity, type GpuControlTelemetry } from '@pages/hardware/controllers/gpucontrol/gpuControlTelemetryController.ts';
 import { renderGpuVendorLogo } from '@pages/hardware/controllers/gpucontrol/gpuControlVendorLogoController.ts';
 import { hasGpuResettableSettings } from '@pages/hardware/controllers/gpucontrol/gpuControlValidation.ts';
 import { hasActiveStressSoAIBenchRunForDevice, isCertifiedSoAIBenchRunLocked, isSoAIBenchToggleDisabled, renderSoAIBenchActions, renderSoAIBenchHistoryButton, renderSoAIBenchReopenButton, renderSoAIBenchState, renderSoAIBenchToggleButton } from '@pages/hardware/controllers/gpucontrol/soaibench/soaibenchRenderController.ts';
 import type { GpuCapabilities, GpuCapabilitiesByIndex, GpuCapabilityControlInfo, GpuClockCapabilityInfo } from '@core/realtime/streammanager/resources/gpuCapabilitiesContracts.ts';
-import type { GpuControlManagerDependencies, GpuControlType, GpuControlValue, GpuSettingKey, GpuUiState, SecurityService } from '@pages/hardware/controllers/gpucontrol/gpuControlTypes.ts';
+import type { GpuControlManagerDependencies, GpuControlType, GpuUiState, SecurityService } from '@pages/hardware/controllers/gpucontrol/gpuControlTypes.ts';
 
 const entries = Object.entries;
 const str = String;
@@ -45,7 +46,7 @@ export const renderGpuControlPanel = (context: RendererContext, index: string, c
     const title = esc(
         i18n.t('hardware.gpu.panelHeader', {
             index: displayIndex,
-            name: caps.name || i18n.t('common.unknown')
+            name: resolveHardwareDeviceDisplayName(caps) ?? i18n.t('common.unknown')
         }),
         context.security
     );
@@ -63,9 +64,9 @@ export const renderGpuControlPanel = (context: RendererContext, index: string, c
     const checkerboard = resolveCheckerboardClass(Number(displayIndex));
     const resetVisible = hasGpuResettableSettings(caps, state.liveSettings, state.previewSettings);
     const resetIcon = context.getIconSync('refresh', { size: 14, strokeWidth: 1.7 }).html;
-    const resetButton = `<button type="button" class="ui-round-button ui-round-button--delete gpu-reset-round-btn" data-action="hardware.gpu.reset" data-gpu-index="${gpuIndexAttr}" aria-label="${resetAttr}" data-tooltip="${resetAttr}"${state.pending || locked ? ' disabled="disabled"' : ''}${resetVisible ? '' : ' u-hidden'}>${resetIcon}</button>`;
-    const applyButton = `<button type="button" class="ui-button ui-button--sm ui-variant-accent gpu-apply-btn" id="gpu-${gpuIndexAttr}-apply" data-action="hardware.gpu.apply" data-gpu-index="${gpuIndexAttr}" aria-label="${applyAttr}" data-tooltip="${applyAttr}"${applyDisabled ? ' disabled' : ''}>${esc(applyText, context.security)}</button>`;
-    const saveButton = `<button type="button" class="ui-button ui-button--sm ui-variant-accent gpu-save-btn" data-action="hardware.gpu.saveMode" data-gpu-index="${gpuIndexAttr}" data-save-mode="${state.saveMode ? 1 : 0}" aria-pressed="${state.saveMode}" aria-label="${saveAttr}" data-tooltip="${saveAttr}"${pendingAttr}>${esc(saveText, context.security)}</button>`;
+    const resetButton = `<button type="button" class="ui-round-button ui-round-button--inline ui-round-button--delete gpu-reset-round-btn" data-action="hardware.gpu.reset" data-gpu-index="${gpuIndexAttr}" aria-label="${resetAttr}" data-tooltip="${resetAttr}"${state.pending || locked ? ' disabled="disabled"' : ''}${resetVisible ? '' : ' u-hidden'}>${resetIcon}</button>`;
+    const applyButton = `<button type="button" class="ui-button ui-button--sm ui-variant-accent gpu-apply-btn" id="gpu-${gpuIndexAttr}-apply" data-action="hardware.gpu.apply" data-gpu-index="${gpuIndexAttr}" aria-label="${applyAttr}" data-tooltip="${applyAttr}"${applyDisabled ? ' disabled' : ''}><span data-button-text>${esc(applyText, context.security)}</span></button>`;
+    const saveButton = `<button type="button" class="ui-button ui-button--sm ui-variant-accent gpu-save-btn" data-action="hardware.gpu.saveMode" data-gpu-index="${gpuIndexAttr}" data-save-mode="${state.saveMode ? 1 : 0}" aria-pressed="${state.saveMode}" aria-label="${saveAttr}" data-tooltip="${saveAttr}"${pendingAttr}><span data-button-text>${esc(saveText, context.security)}</span></button>`;
     const activeStressRun = !state.soaibenchStopRequested && hasActiveStressSoAIBenchRunForDevice(context.soaibenchRuns, state.deviceId);
     const primaryAction = resolveGpuPrimaryAction(state) === 'save' ? saveButton : applyButton;
     const testButton = renderSoAIBenchToggleButton(context, index, state);
@@ -113,7 +114,7 @@ export const renderGpuBootToggle = (context: RendererContext, index: string, sta
     const dis = state.pending || locked || !state.previewSlot;
     const checked = !!(state.previewSlot && state.applyAtBootDesired);
     const bootTooltipText = escAttr(i18n.t('hardware.gpu.slots.applyAtBootTooltip'), context.security);
-    const toggleInner = `<label class="toggle-switch" data-tooltip="${bootTooltipText}" for="gpu-boot-toggle-${gpuIndexAttr}"><input type="checkbox" id="gpu-boot-toggle-${gpuIndexAttr}" class="gpu-boot-toggle" data-action="hardware.gpu.boot.toggle" data-gpu-index="${gpuIndexAttr}" aria-label="${labelAttr}"${checked ? ' checked' : ''}${dis ? ' disabled' : ''}><span class="slider"></span></label><span class="gpu-boot-toggle-label">${labelText}</span>`;
+    const toggleInner = `<label class="toggle-switch toggle-switch--persistent-handle" data-tooltip="${bootTooltipText}" for="gpu-boot-toggle-${gpuIndexAttr}"><input type="checkbox" id="gpu-boot-toggle-${gpuIndexAttr}" class="gpu-boot-toggle" data-action="hardware.gpu.boot.toggle" data-gpu-index="${gpuIndexAttr}" aria-label="${labelAttr}"${checked ? ' checked' : ''}${dis ? ' disabled' : ''}><span class="slider"></span></label><span class="gpu-boot-toggle-label">${labelText}</span>`;
     const containerClass = `gpu-boot-toggle-container${state.previewSlot ? '' : ' gpu-boot-toggle-container--reserved'}`;
     return `<div class="${containerClass}" aria-hidden="${state.previewSlot ? 'false' : 'true'}">${toggleInner}</div>`;
 };
@@ -142,12 +143,13 @@ export const renderGpuSliders = (context: RendererContext, index: string, caps: 
 export const renderSlider = (context: RendererContext, index: string, type: GpuControlType, info: GpuCapabilityControlInfo | GpuClockCapabilityInfo, locked: boolean): string => {
     const state = context.ensureUiState(index);
     const config = GPU_CONTROLS_CONFIG[type];
-    const { unit, settingKey } = config;
-    const supported = isGpuCapabilityActionable(info);
+    const { settingKey } = config;
+    const unit = info.unit || config.unit;
+    const supported = isGpuCapabilityActionable(info, type);
     if (!supported) {
         return '';
     }
-    const autoSupported = isGpuCapabilityActionable(info, 'auto');
+    const autoSupported = isGpuCapabilityActionable(info, type, 'auto');
     const offsetContext = type === 'fan' ? null : getOffsetControlContext(context.capabilitiesByIndex, index, type);
     const isOffsetControl = !!offsetContext && type !== 'fan';
 
@@ -262,9 +264,8 @@ export const renderSlider = (context: RendererContext, index: string, type: GpuC
 
     const toggleLabelText = isAuto ? i18n.t('hardware.gpu.controls.autoLabel') : formatted;
     const toggleLabel = esc(toggleLabelText, context.security);
-    const valueLabel = esc(formatted, context.security);
 
-    return `<div class="gpu-slider-container setting-change-surface${isAuto ? ' gpu-slider-container--auto' : ''}"><div class="gpu-slider-header"><label class="gpu-slider-label" for="gpu-${index}-${type}-slider">${label}</label><div class="toggle-switch gpu-slider-auto gpu-slider-auto-toggle"><label class="toggle-switch" for="gpu-${index}-${type}-auto" data-tooltip="${toggleTooltip}"><input ${attrs({ id: `gpu-${index}-${type}-auto`, type: 'checkbox', class: 'gpu-slider-auto-input', 'data-action': 'hardware.gpu.slider.auto', 'data-gpu-index': index, 'data-slider-type': type, 'aria-label': toggleTooltip, checked: isAuto ? 'checked' : undefined, disabled: availability.toggleDisabled ? 'disabled' : undefined })}><span class="slider"></span></label><span class="toggle-label gpu-slider-value-editor ui-inline-text-edit"><button ${attrs({ type: 'button', class: `ui-inline-text-edit__trigger${isAuto ? '' : ' u-ltr-inline'}`, 'data-action': 'hardware.gpu.value.edit', 'data-gpu-index': index, 'data-slider-type': type, disabled: availability.manualDisabled ? 'disabled' : undefined })} ${renderLabelAttributes(`${i18n.t('common.edit')}: ${labelText}`)}>${toggleLabel}</button><input ${attrs({ id: `gpu-${index}-${type}-value-input`, type: 'number', dir: 'ltr', class: 'ui-inline-text-edit__input gpu-slider-value-input', 'data-action': 'hardware.gpu.value.input', 'data-gpu-index': index, 'data-slider-type': type, 'aria-label': labelText, min, max, step, value: sliderValue, required: 'required', inputmode: 'decimal', disabled: availability.manualDisabled ? 'disabled' : undefined })}></span></div></div><div class="gpu-slider-body"><input ${attrs(sliderAttrs)}><span class="gpu-slider-value" id="gpu-${index}-${type}-value">${valueLabel}</span></div></div>`;
+    return `<div class="gpu-slider-container setting-change-surface${isAuto ? ' gpu-slider-container--auto' : ''}"><div class="gpu-slider-header"><label class="gpu-slider-label" for="gpu-${index}-${type}-slider">${label}</label><div class="toggle-switch gpu-slider-auto gpu-slider-auto-toggle"><label class="toggle-switch toggle-switch--persistent-handle" for="gpu-${index}-${type}-auto" data-tooltip="${toggleTooltip}"${state.pending ? ' inert' : ''}><input ${attrs({ id: `gpu-${index}-${type}-auto`, type: 'checkbox', class: 'gpu-slider-auto-input', 'data-action': 'hardware.gpu.slider.auto', 'data-gpu-index': index, 'data-slider-type': type, 'aria-label': toggleTooltip, checked: isAuto ? 'checked' : undefined, disabled: availability.toggleDisabled ? 'disabled' : undefined })}><span class="slider"></span></label><span class="toggle-label gpu-slider-value-editor ui-inline-text-edit"><button ${attrs({ type: 'button', class: `ui-inline-text-edit__trigger${isAuto ? '' : ' u-ltr-inline'}`, 'data-action': 'hardware.gpu.value.edit', 'data-gpu-index': index, 'data-slider-type': type, disabled: availability.manualDisabled ? 'disabled' : undefined })} ${renderLabelAttributes(`${i18n.t('common.edit')}: ${labelText}`)}>${toggleLabel}</button><input ${attrs({ id: `gpu-${index}-${type}-value-input`, type: 'number', dir: 'ltr', class: 'ui-inline-text-edit__input gpu-slider-value-input', 'data-action': 'hardware.gpu.value.input', 'data-gpu-index': index, 'data-slider-type': type, 'aria-label': labelText, min, max, step, value: sliderValue, required: 'required', inputmode: 'decimal', disabled: availability.manualDisabled ? 'disabled' : undefined })}></span></div></div><div class="gpu-slider-body"><input ${attrs(sliderAttrs)}></div></div>`;
 };
 
 const isControlCapabilityInfo = (value: GpuCapabilityControlInfo | GpuClockCapabilityInfo): value is GpuCapabilityControlInfo => {
@@ -272,7 +273,3 @@ const isControlCapabilityInfo = (value: GpuCapabilityControlInfo | GpuClockCapab
 };
 
 export const buildEmptyGpuControlsMarkup = (context: Pick<RendererContext, 'security'>): string => `<p class="hardware-placeholder-text">${esc(i18n.t('hardware.cards.gpu.noControls'), context.security)}</p>`;
-
-export const normalizeSettingValue = (value: JsonValue): GpuControlValue => (value === 'auto' ? 'auto' : normalizeGpuValue(value));
-
-export const getSettingKeyForControl = (controlType: GpuControlType): GpuSettingKey => GPU_CONTROLS_CONFIG[controlType].settingKey;

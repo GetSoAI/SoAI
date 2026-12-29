@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { errorHandler } from '@core/errorHandler.ts';
+import { isAbortError } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { toTrimmedString } from '@core/normalize.ts';
@@ -40,6 +41,7 @@ class ChatAttachKnowledgeOperations {
             return true;
         } catch (error) {
             const runtimeError = ensureError(error);
+            if (isAbortError(runtimeError)) return false;
             errorHandler.error('ChatAttachKnowledge', 'Failed to upload linked knowledge', runtimeError);
             if (!notifyHandledOperationError(runtimeError)) {
                 this.#host.shared.feedback.show(i18n.t('chat.configuration.notifications.ragUploadFailed'), 'error');

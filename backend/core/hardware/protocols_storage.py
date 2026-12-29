@@ -8,7 +8,10 @@ from types import TracebackType
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from core.hardware.disk_reservation_records import DiskSpaceReservationRequest
+    from core.hardware.disk_reservation_records import (
+        DiskReservationHeadroom,
+        DiskSpaceReservationRequest,
+    )
     from core.types.json import JSONValue
 
 __all__ = (
@@ -74,6 +77,12 @@ class DiskSpaceReservationProviderProtocol(Protocol):
 
 
 class StorageManagerProtocol(Protocol):
+    def inspect_disk_headroom(
+        self, paths: Sequence[str]
+    ) -> tuple[DiskReservationHeadroom, ...]: ...
+
+    def is_installation_space_low(self) -> bool: ...
+
     def reserve_disk_space(
         self,
         *,
@@ -87,16 +96,7 @@ class StorageManagerProtocol(Protocol):
         *,
         requests: Sequence[DiskSpaceReservationRequest],
     ) -> DiskSpaceReservationLeaseProtocol: ...
-    def get_disk_space_tolerance_bytes(self) -> int: ...
     def snapshot_disk_space(self, path: str) -> DiskSpaceSnapshotProtocol: ...
-    def require_free_disk_space(
-        self,
-        *,
-        path: str,
-        required_bytes: int,
-        operation: str,
-        details: Mapping[str, JSONValue] | None = None,
-    ) -> DiskSpaceSnapshotProtocol: ...
     def reserve_disk_space_for_install_volume(
         self,
         *,

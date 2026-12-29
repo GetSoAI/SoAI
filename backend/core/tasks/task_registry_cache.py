@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING
 
 from core.tasks.task_state_merge import merge_task_state
@@ -11,7 +12,19 @@ if TYPE_CHECKING:
     from core.tasks.protocols import TaskRegistryLifecycleView
     from core.tasks.task import Task
 
-__all__ = ("resolve_cached_task_locked",)
+__all__ = ("resolve_cached_task_locked", "load_task_for_finalization")
+
+
+async def load_task_for_finalization(
+    registry: TaskRegistryLifecycleView,
+    task_id: str,
+    *,
+    prefetched_task: Task,
+) -> Task | None:
+    now = time.monotonic()
+    async with registry.tasks_lock:
+        cached = resolve_cached_task_locked(registry, task_id, now=now)
+    return merge_task_state(cached=cached, incoming=prefetched_task)
 
 
 def resolve_cached_task_locked(

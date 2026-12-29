@@ -155,7 +155,7 @@ class WhatsAppParser(MessagingParserBase):
     @override
     def parse_blocking(self, file_path: str) -> ParsedDocument:
         ext = os.path.splitext(file_path)[1].lower()
-        if ext == ".zip":
+        if ext in (".zip", ".skill"):
             return self._parse_zip(file_path)
         return self._parse_txt(file_path)
 

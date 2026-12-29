@@ -9,6 +9,7 @@ from fastapi import Depends, Query, Request
 from fastapi.responses import FileResponse
 
 from core.audit.constants import AUDIT_FILE_EXPLORER_READ
+from core.concurrency.bounded_blocking import run_bounded_blocking_call
 from core.errors.exceptions import ValidationError
 from core.files.export import (
     build_content_disposition_attachment,
@@ -76,7 +77,11 @@ def register_routes(routers: ApiRouters) -> None:
                 "X-Content-Type-Options": "nosniff",
             }
             return FileResponse(
-                scoped.root_scope.resolve(metadata.path),
+                await run_bounded_blocking_call(
+                    api_context.dependencies.file_content_pool,
+                    scoped.root_scope.resolve,
+                    metadata.path,
+                ),
                 media_type=metadata.mime_type or "application/octet-stream",
                 headers=headers,
             )

@@ -57,6 +57,14 @@ class WebSocketReconnectScheduler {
         }, delay);
         return { status: 'scheduled', attempt, delay };
     }
+
+    retryNow({ restartBackoff }: { restartBackoff: boolean }): void {
+        if (this.#timer === null || this.#dependencies.isBlocked()) return;
+        this.cancel();
+        if (restartBackoff) this.#attempts = 0;
+        this.#dependencies.log('debug', 'Retrying connection without waiting for the scheduled attempt');
+        this.#dependencies.reconnect();
+    }
 }
 
 export { WebSocketReconnectScheduler };

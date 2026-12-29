@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from core.mcp.tool_catalog import collect_mcp_tool_map
 from core.mcp.tool_catalog_scope import (
-    PUBLIC_MCP_TOOL_CATALOG_SCOPE,
+    AUTOMATION_MCP_TOOL_CATALOG_SCOPE,
     MCPToolCatalogScope,
 )
 from features.api.runtime.conversation_mcp_state import (
@@ -49,12 +49,12 @@ async def load_conversation_mcp_catalog_state(
         model_id_override=model_id_override,
         available_tool_names=set(tool_map),
     )
-    if state.is_automation and local_tool_catalog_scope != PUBLIC_MCP_TOOL_CATALOG_SCOPE:
+    if state.is_automation and local_tool_catalog_scope != AUTOMATION_MCP_TOOL_CATALOG_SCOPE:
         tool_map = await collect_mcp_tool_map(
             api_context.dependencies.mcp_server,
             api_context.dependencies.mcp_remote,
             api_context.dependencies.mcp_tool_catalog_cache,
-            local_scope=PUBLIC_MCP_TOOL_CATALOG_SCOPE,
+            local_scope=AUTOMATION_MCP_TOOL_CATALOG_SCOPE,
         )
         state = await resolve_conversation_mcp_state(
             request=request,
@@ -85,7 +85,7 @@ async def load_conversation_mcp_local_state(
         model_id_override=model_id_override,
         available_tool_names=set(registration.available_local_tool_names(local_tool_catalog_scope)),
     )
-    if state.is_automation and local_tool_catalog_scope != PUBLIC_MCP_TOOL_CATALOG_SCOPE:
+    if state.is_automation and local_tool_catalog_scope != AUTOMATION_MCP_TOOL_CATALOG_SCOPE:
         state = await resolve_conversation_mcp_state(
             request=request,
             api_context=api_context,
@@ -93,7 +93,7 @@ async def load_conversation_mcp_local_state(
             user_id=user_id,
             model_id_override=model_id_override,
             available_tool_names=set(
-                registration.available_local_tool_names(PUBLIC_MCP_TOOL_CATALOG_SCOPE)
+                registration.available_local_tool_names(AUTOMATION_MCP_TOOL_CATALOG_SCOPE)
             ),
         )
     return state

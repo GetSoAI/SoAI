@@ -8,6 +8,7 @@ import { ensureError, extractUserFacingErrorMessage } from '@core/errors/coerce.
 import { errorHandler } from '@core/errorHandler.ts';
 import { modelActions } from '@core/modelactions/public.ts';
 import { readModelVariantDownloadReference, readModelVariantRepository } from '@core/modelactions/variantInput.ts';
+import { isModelSearchQuery } from '@core/search/searchQuery.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { isJsonValue } from '@core/types/jsonValues.ts';
 import { parseModelSearchResults, resolveModelSearchErrorMessage, type ModelSearchResults } from '@features/models/public.ts';
@@ -55,10 +56,11 @@ class AiSetupModelSearchController {
 
     async search(pluginName: string, query: string): Promise<void> {
         const trimmed = query.trim();
+        const valid = isModelSearchQuery(trimmed);
         this.#probes.invalidate();
-        this.state = { ...createModelSearchState(), pluginName: trimmed ? pluginName : null, query: trimmed, status: trimmed ? 'loading' : 'idle' };
+        this.state = { ...createModelSearchState(), pluginName: valid ? pluginName : null, query: trimmed, status: valid ? 'loading' : 'idle' };
         this.#onChange();
-        if (!trimmed) {
+        if (!valid) {
             this.#searches.invalidate();
             return;
         }

@@ -3,11 +3,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from functools import partial
 from typing import TYPE_CHECKING
 
+from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.errors.exceptions import ValidationError
+from core.files.protected_subtrees import require_unprotected_file_path
+from core.files.workspace_path import resolve_existing_workspace_directory
 from mcp.tools.argument_fields import normalize_string_argument
-from mcp.tools.error import MCPToolError, build_invalid_params_error
+from mcp.tools.error import MCPToolError, tool_error_from_soai_error
 from mcp.tools.files_paths import (
     resolve_existing_dir_under_workspace,
     resolve_existing_file_under_workspace,
@@ -28,6 +33,7 @@ __all__ = (
     "resolve_existing_file_source",
     "resolve_file_id_to_file_path",
     "resolve_workspace_path",
+    "run_workspace_file_read",
 )
 
 
@@ -37,7 +43,47 @@ def get_workspace_context(
     owner_key = utility_tools.runtime_sessions.current_owner_key()
     state = utility_tools.runtime_sessions.get_or_create_workspace_state(owner_key)
     root = utility_tools.runtime_sessions.require_workspace_path(owner_key)
+    require_unprotected_file_path(
+        root, utility_tools.protected_paths, operation="mcp.files.workspace"
+    )
     return (owner_key, state, root)
+
+
+async def run_workspace_file_read[Result](
+    utility_tools: MCPUtilityToolsProtocol,
+    read: Callable[[str], Result],
+    *,
+    task_name: str,
+    on_cancel: Callable[[], None] | None = None,
+) -> Result:
+    request_context = utility_tools.active_request_context.get()
+    parallel = request_context.parallel_read_batch if request_context is not None else None
+    if parallel is None:
+        _, _, root = get_workspace_context(utility_tools)
+        read_from_workspace = partial(read, root)
+    else:
+        read_from_workspace = partial(
+            _read_from_existing_workspace,
+            read,
+            parallel.workspace_path,
+            utility_tools.protected_paths,
+        )
+    return await run_joined_thread_call(
+        read_from_workspace,
+        task_name=task_name,
+        on_cancel=on_cancel,
+        retain_resources_until_complete=True,
+        pool=utility_tools.file_content_pool,
+        admission_lock=parallel.file_admission if parallel is not None else None,
+    )
+
+
+def _read_from_existing_workspace[Result](
+    read: Callable[[str], Result], workspace_path: str, protected_paths: tuple[str, ...]
+) -> Result:
+    root = resolve_existing_workspace_directory(workspace_path)
+    require_unprotected_file_path(root, protected_paths, operation="mcp.files.workspace")
+    return read(root)
 
 
 def resolve_existing_dir(
@@ -45,12 +91,15 @@ def resolve_existing_dir(
     dir_path: str,
     *,
     description: str,
+    workspace_path: str | None = None,
 ) -> str:
-    _, _state, workspace_path = get_workspace_context(utility_tools)
+    if workspace_path is None:
+        _, _, workspace_path = get_workspace_context(utility_tools)
     return resolve_existing_dir_under_workspace(
         dir_path,
         workspace_path=workspace_path,
         description=description,
+        protected_paths=utility_tools.protected_paths,
     )
 
 
@@ -60,15 +109,16 @@ def resolve_existing_file(
     *,
     description: str,
 ) -> str:
-    _, _state, workspace_path = get_workspace_context(utility_tools)
+    _, _, workspace_path = get_workspace_context(utility_tools)
     try:
         return resolve_existing_file_under_workspace(
             file_path,
             workspace_path=workspace_path,
             description=description,
+            protected_paths=utility_tools.protected_paths,
         )
     except ValidationError as exception:
-        raise build_invalid_params_error(str(exception)) from exception
+        raise tool_error_from_soai_error(exception) from exception
 
 
 async def resolve_file_id_to_file_path(utility_tools: MCPUtilityToolsProtocol, file_id: str) -> str:
@@ -136,12 +186,15 @@ def resolve_workspace_path(
     path_value: str,
     *,
     description: str,
+    workspace_path: str | None = None,
 ) -> str:
-    _, _state, workspace_path = get_workspace_context(utility_tools)
+    if workspace_path is None:
+        _, _, workspace_path = get_workspace_context(utility_tools)
     return resolve_path_under_workspace_or_tool_error(
         path_value,
         workspace_path=workspace_path,
         description=description,
+        protected_paths=utility_tools.protected_paths,
     )
 
 

@@ -26,7 +26,10 @@ class AttachDraftListController {
             eventType: 'click',
             isAction: (action): action is 'attach-draft:remove' => action === 'attach-draft:remove',
             preventDefault: 'always',
-            onAction: ({ actionElement }) => this.#remove(actionElement)
+            onAction: ({ actionElement, event }) => {
+                event.stopPropagation();
+                this.#remove(actionElement);
+            }
         });
         signal.addEventListener(
             'abort',

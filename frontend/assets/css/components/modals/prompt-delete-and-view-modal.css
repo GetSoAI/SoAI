@@ -2,36 +2,6 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    .prompt-delete-modal .modal-body {
-        padding: var(--modal-body-padding);
-    }
-
-    .prompt-delete-modal .modal-body p {
-        color: var(--text-secondary);
-        line-height: 1.6;
-        margin-bottom: var(--space-4);
-    }
-
-    .prompt-delete-modal .prompt-delete-warning {
-        margin-top: var(--space-4);
-        color: var(--text-tertiary);
-        font-size: var(--font-size-sm);
-    }
-
-    .prompt-delete-modal .prompt-preview {
-        background: var(--glass-surface-light);
-        border: var(--border-width-1) solid var(--border-color);
-        border-radius: var(--border-radius);
-        padding: var(--space-3);
-        font-size: var(--font-size-sm);
-        color: var(--text-primary);
-        margin-top: var(--space-4);
-        margin-bottom: var(--space-4);
-        overflow: visible;
-        white-space: pre-wrap;
-        overflow-wrap: break-word;
-    }
-
     .prompt-view-modal .modal-header .modal-title {
         overflow: hidden;
         text-overflow: ellipsis;
@@ -77,14 +47,7 @@
         min-height: 0;
     }
 
-    .prompt-view-modal .prompt-modal-content {
-        display: flex;
-        flex-direction: column;
-        flex: 1;
-        min-height: 0;
-        width: 100%;
-    }
-
+    .prompt-view-modal .prompt-modal-content,
     .prompt-view-modal .prompt-modal-content-editor {
         display: flex;
         flex-direction: column;
@@ -144,7 +107,7 @@
     }
 
     .prompt-view-modal .modal-footer {
-        padding: var(--space-3) var(--space-6);
+        padding: var(--space-3);
     }
 
     .prompt-view-modal .modal-footer-section--right {
@@ -152,8 +115,15 @@
         align-items: center;
     }
 
-    .content-preview-modal .modal-footer-section--right > .ui-button {
+    .content-preview-modal .modal-footer-section--right > .ui-button,
+    .content-preview-modal .content-preview-image-actions > .ui-button,
+    .content-preview-modal .modal-footer-section--right > .round-action-menu > .ui-button {
         min-height: var(--icon-button-size-dense);
+        flex-shrink: var(--content-preview-footer-action-shrink);
+    }
+
+    .content-preview-modal .content-preview-image-actions {
+        display: contents;
     }
 
     .prompt-view-modal .prompt-modal-title-input:focus-visible {
@@ -189,42 +159,12 @@
         display: none;
     }
 
-    .prompt-view-modal[data-prompt-color] {
-        --prompt-modal-overlay-accent: var(--accent-blue);
-        --prompt-modal-overlay-strong: 28%;
-        --prompt-modal-overlay-soft: 16%;
-        --prompt-modal-underlay: var(--glass-surface-strong);
-        --prompt-modal-z-overlay: 0;
-        --prompt-modal-z-content: 1;
+    .prompt-view-modal[data-surface-color] {
+        --ui-color-surface-underlay: color-mix(in srgb, var(--glass-surface-strong), var(--surface-neutral-strong) var(--surface-user-tint-strength));
     }
 
-    .theme-dark .prompt-view-modal[data-prompt-color] {
-        --prompt-modal-overlay-strong: 16%;
-        --prompt-modal-overlay-soft: 8%;
-    }
-
-    .prompt-view-modal[data-prompt-color='red' i] {
-        --prompt-modal-overlay-accent: var(--prompts-color-red);
-    }
-
-    .prompt-view-modal[data-prompt-color='yellow' i] {
-        --prompt-modal-overlay-accent: var(--prompts-color-yellow);
-    }
-
-    .prompt-view-modal[data-prompt-color='purple' i] {
-        --prompt-modal-overlay-accent: var(--prompts-color-purple);
-    }
-
-    .prompt-view-modal[data-prompt-color='green' i] {
-        --prompt-modal-overlay-accent: var(--prompts-color-green);
-    }
-
-    .prompt-view-modal[data-prompt-color='blue' i] {
-        --prompt-modal-overlay-accent: var(--prompts-color-blue);
-    }
-
-    .prompt-view-modal[data-prompt-color] .modal-content > .modal-body {
-        background-color: var(--prompt-modal-underlay);
-        background-image: linear-gradient(135deg, color-mix(in srgb, var(--prompt-modal-overlay-accent) var(--prompt-modal-overlay-strong), var(--prompt-modal-underlay)), color-mix(in srgb, var(--prompt-modal-overlay-accent) var(--prompt-modal-overlay-soft), var(--prompt-modal-underlay)));
+    .prompt-view-modal[data-surface-color] .modal-content {
+        background-color: var(--ui-color-surface-underlay);
+        background-image: var(--modal-surface-lighting), var(--ui-color-surface-tint);
     }
 }

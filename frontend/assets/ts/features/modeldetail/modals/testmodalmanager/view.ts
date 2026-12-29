@@ -7,7 +7,7 @@ import { i18n } from '@core/i18n/index.ts';
 import { modalUiSelector } from '@core/modals/uiIds.ts';
 import { EMPTY_UI_HTML } from '@core/security/uiHtml.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
-import { isObject, isString } from '@core/typeGuards.ts';
+import { isObject } from '@core/typeGuards.ts';
 import type { TestModalRuntimeContext } from '@features/modeldetail/modals/testmodalmanager/internalContracts.ts';
 import { clearPendingLogFlush, flushPendingLogEntries, formatLogEntry, requireLogsContainer, schedulePendingLogFlush } from '@features/modeldetail/modals/testmodalmanager/logRendering.ts';
 
@@ -18,15 +18,6 @@ const clearLogsScrollTimer = (context: TestModalRuntimeContext): void => {
         context.host.view.clearTimer(context.state.logsScrollTimerId);
         context.state.logsScrollTimerId = null;
     }
-};
-
-export const resolveModelPluginName = (context: TestModalRuntimeContext): string => {
-    const model = context.host.model.getModel();
-    const modelObject = isObject(model) ? model : null;
-    const candidates = modelObject ? [modelObject['plugin'], modelObject['pluginName'], modelObject['providerName'], modelObject['provider']] : [];
-    const resolvedCandidate = candidates.find((candidate): candidate is string => isString(candidate) && candidate.trim().length > 0);
-    const resolved = resolvedCandidate ?? '';
-    return resolved.toLowerCase().trim();
 };
 
 const updateLogsPlaceholder = (context: TestModalRuntimeContext): void => {

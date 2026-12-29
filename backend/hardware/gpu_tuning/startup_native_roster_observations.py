@@ -7,13 +7,13 @@ from typing import TYPE_CHECKING
 
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import SoAIError, ValidationError
+from core.hardware.device_identity import create_device_id
 from core.hardware.gpu_physical_identity import (
     GPUInventoryReadState,
     GPUPhysicalDevice,
     GPUPhysicalIdentity,
 )
 from hardware.gpu_tuning.startup_scope_types import GPULegacyResetRoster
-from hardware.operations import create_device_id
 
 if TYPE_CHECKING:
     from core.logging.protocols import TraceLogger
@@ -27,15 +27,24 @@ __all__ = (
     "absent_native_roster",
     "failed_native_roster",
     "native_roster_device",
-    "unavailable_nvidia_roster",
+    "observed_native_roster",
+    "unavailable_native_roster",
 )
 
 
-def unavailable_nvidia_roster(
-    backend: str, acquisition_id: str, reason: str
+def observed_native_roster(
+    vendor: str, backend: str, acquisition_id: str, devices: tuple[GPUPhysicalDevice, ...]
 ) -> GPULegacyResetRoster:
     return GPULegacyResetRoster(
-        "nvidia", backend, acquisition_id, GPUInventoryReadState.RUNTIME_UNAVAILABLE, (), reason
+        vendor, backend, acquisition_id, GPUInventoryReadState.OBSERVED, devices, None
+    )
+
+
+def unavailable_native_roster(
+    vendor: str, backend: str, acquisition_id: str, reason: str
+) -> GPULegacyResetRoster:
+    return GPULegacyResetRoster(
+        vendor, backend, acquisition_id, GPUInventoryReadState.RUNTIME_UNAVAILABLE, (), reason
     )
 
 

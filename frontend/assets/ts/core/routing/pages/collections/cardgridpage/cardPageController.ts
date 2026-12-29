@@ -1,6 +1,7 @@
 /* SoAI - Frontend card page controller composition [frontend/assets/ts/core/routing/pages/collections/cardgridpage/cardPageController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setCollectionEmptyStateVisibility } from '@core/ui/collectionFeedback.ts';
 import { collectionCache } from '@core/collectionCache.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { loadingState } from '@core/loadingState.ts';
@@ -40,7 +41,7 @@ export function createCardPageController(host: CardPageHost, config: CardPageCon
         if (defaultEmptyStates) {
             for (const state of defaultEmptyStates) {
                 const target = state?.element || (state?.selector ? host.optionalUI(state.selector) : null);
-                if (target) host.toggleHidden(target, true);
+                if (target) setCollectionEmptyStateVisibility(target, false);
             }
         }
     };
@@ -110,4 +111,4 @@ export function createCardPageController(host: CardPageHost, config: CardPageCon
         dispose
     };
 }
-export type { CardPageConfig, CardPageController, CardPageHost };
+export type { CardPageController };

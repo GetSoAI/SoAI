@@ -3,13 +3,22 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import Enum
+from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
+from core.platform import os
 from core.system.power_operations import PowerOperationAction
+
+if TYPE_CHECKING:
+    from core.system.protocols import CommandExecutorProtocol
 
 __all__ = (
     "PowerAction",
+    "SystemActionCommand",
+    "build_system_action_command",
+    "execute_system_action",
     "build_power_terminal_action",
     "resolve_power_action",
 )
@@ -105,4 +114,83 @@ def build_power_terminal_action(
     raise ValidationError(
         "Unsupported system power action.",
         details={"action": action.value},
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class SystemActionCommand:
+    argv: list[str]
+    os_name: str
+    action: str
+
+
+def build_system_action_command(
+    action: str,
+    args: list[str] | None = None,
+) -> SystemActionCommand | tuple[bool, str]:
+    action = str(action or "").strip()
+    if not action:
+        return (False, "System action is required.")
+    base_args = [str(value) for value in (args or [])]
+    if os.is_windows():
+        os_name = "Windows"
+    elif os.is_macos():
+        os_name = "Darwin"
+    elif os.is_linux():
+        os_name = "Linux"
+    else:
+        os_name = "Unknown"
+    cmd_map: dict[str, dict[str, list[str]]] = {
+        "Windows": {
+            "shutdown": ["shutdown"],
+            "reboot": ["shutdown"],
+            "hibernate": ["shutdown", "/h"],
+        },
+        "Darwin": {
+            "shutdown": ["shutdown", "-h"],
+            "reboot": ["shutdown", "-r"],
+            "suspend": ["pmset", "sleepnow"],
+        },
+        "Linux": {
+            "shutdown": ["systemctl", "poweroff"],
+            "reboot": ["systemctl", "reboot"],
+            "suspend": ["systemctl", "suspend"],
+            "hibernate": ["systemctl", "hibernate"],
+        },
+    }
+    base_command = cmd_map.get(os_name, {}).get(action)
+    if not base_command:
+        return (False, f"Action '{action}' not supported on {os_name}")
+    command = list(base_command)
+    if os_name == "Darwin":
+        if action in {"shutdown", "reboot"}:
+            if len(base_args) > 1:
+                return (
+                    False,
+                    f"Action '{action}' supports at most one argument on {os_name}",
+                )
+            command.append(base_args[0] if base_args else "now")
+        elif base_args:
+            return (False, f"Action '{action}' does not accept arguments on {os_name}")
+    else:
+        command.extend(base_args)
+    return SystemActionCommand(argv=command, os_name=os_name, action=action)
+
+
+def execute_system_action(
+    executor: CommandExecutorProtocol,
+    action: str,
+    args: list[str] | None = None,
+    use_sudo: bool = False,
+) -> tuple[bool, str]:
+    build_result = build_system_action_command(action, args)
+    if isinstance(build_result, tuple):
+        return build_result
+    result = executor.execute(build_result.argv, timeout=5, shell=False, use_sudo=use_sudo)
+    action_name = build_result.action
+    if result.return_code == 0:
+        return (True, f"{action_name.title()} initiated")
+    return (
+        False,
+        f"{action_name.title()} failed: {result.stderr.strip() or 'Unknown error'}",
     )

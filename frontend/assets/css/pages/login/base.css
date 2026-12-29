@@ -75,20 +75,9 @@
         margin-bottom: var(--space-6);
     }
 
-    :where([data-section='login'], [data-page-scope='login']) .login-card .form-group > label {
-        display: block;
-        color: var(--modal-field-label-color);
-        font-size: var(--font-size-sm);
-        font-weight: 600;
-        letter-spacing: var(--tracking-05px);
-        margin-bottom: var(--space-2);
-        text-transform: var(--text-case-label);
-    }
-
     :where([data-section='login'], [data-page-scope='login']) .login-button {
         width: auto;
         padding: var(--space-3) var(--space-4);
-        font-size: var(--font-size-sm);
         font-weight: 600;
         display: flex;
         align-items: center;
@@ -99,13 +88,6 @@
 
     :where([data-section='login'], [data-page-scope='login']) .login-success {
         margin-top: var(--space-4);
-        padding: var(--space-3);
-        background-color: var(--glass-surface-success);
-        border: var(--border-width-1) solid var(--status-green);
-        border-radius: var(--border-radius);
-        color: var(--status-green);
-        font-size: var(--font-size-sm);
-        text-align: center;
     }
 
     :where([data-section='login'], [data-page-scope='login']) .login-footer {
@@ -117,15 +99,6 @@
         font-size: var(--font-size-xs);
         color: var(--text-tertiary);
         margin: 0;
-    }
-
-    :where([data-section='login'], [data-page-scope='login']) .login-help-link {
-        color: var(--accent-primary);
-        text-decoration: none;
-    }
-
-    :where([data-section='login'], [data-page-scope='login']) .login-help-link:hover {
-        text-decoration: underline;
     }
 
     :where([data-section='login'], [data-page-scope='login']) .login-background {

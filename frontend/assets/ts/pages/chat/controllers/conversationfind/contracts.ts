@@ -25,7 +25,6 @@ interface ConversationFindSearchSnapshot {
     target: ConversationFindTarget | null;
     truncated: boolean;
     needsRefill: boolean;
-    verifiedAt: number | null;
     failure: 'deadline' | 'conflict' | 'operation' | null;
 }
 

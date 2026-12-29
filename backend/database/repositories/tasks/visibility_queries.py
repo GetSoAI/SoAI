@@ -66,21 +66,20 @@ async def query_unified_tasks_visible_to_user_with_count_query(
     rows = await query_to_dicts(
         database,
         f"""
-        WITH filtered_tasks AS (
-            SELECT * FROM unified_tasks WHERE {where_clause}
-        ),
-        paged_tasks AS (
-            SELECT * FROM filtered_tasks ORDER BY updated_at_ms DESC LIMIT ? OFFSET ?
+        WITH paged_tasks AS (
+            SELECT task_id, updated_at_ms FROM unified_tasks
+            WHERE {where_clause} ORDER BY updated_at_ms DESC LIMIT ? OFFSET ?
         ),
         total_count AS (
-            SELECT COUNT(*) AS total_count FROM filtered_tasks
+            SELECT COUNT(*) AS total_count FROM unified_tasks WHERE {where_clause}
         )
-        SELECT paged_tasks.*, total_count.total_count
+        SELECT task.*, total_count.total_count
         FROM total_count
         LEFT JOIN paged_tasks ON 1=1
+        LEFT JOIN unified_tasks AS task ON task.task_id = paged_tasks.task_id
         ORDER BY paged_tasks.updated_at_ms DESC
         """,
-        (*params, int(limit), int(offset)),
+        (*params, int(limit), int(offset), *params),
     )
     if not rows:
         return ([], 0)

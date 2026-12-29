@@ -1,12 +1,8 @@
 /* SoAI - File explorer page control layer operations [frontend/assets/ts/pages/fileexplorer/controllers/fileExplorerOperations.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { basenameVirtualPath, toVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
-
-type FileExplorerRenameLeafError = 'invalid' | 'pathSeparator' | 'required' | 'unchanged';
-
-const FORBIDDEN_RENAME_LEAF_CHARACTERS: readonly string[] = [':', '*', '?', '"', '<', '>', '|'];
-const RESERVED_WINDOWS_RENAME_LEAF_PATTERN = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
+import { basenameVirtualPath, toVirtualPath, type FileExplorerRenameLeafError } from '@core/fileexplorerbrowser/paths.ts';
+import { i18n } from '@core/i18n/index.ts';
 
 const toFiles = (files: FileList): File[] => {
     const list = Array.from(files);
@@ -22,30 +18,17 @@ const filenameFromPath = (path: string): string => {
     return filename;
 };
 
-const normalizeFileExplorerRenameLeaf = (value: string): string => value.trim();
-
-const validateFileExplorerRenameLeaf = (value: string, currentLeaf: string): FileExplorerRenameLeafError | null => {
-    const normalized = normalizeFileExplorerRenameLeaf(value);
-    if (!normalized) {
-        return 'required';
+const resolveRenameLeafValidationMessage = (error: FileExplorerRenameLeafError): string => {
+    if (error === 'required') {
+        return i18n.t('fileExplorer.errors.renameNameRequired');
     }
-    if (value === currentLeaf || normalized === currentLeaf) {
-        return 'unchanged';
+    if (error === 'unchanged') {
+        return i18n.t('fileExplorer.errors.renameNameUnchanged');
     }
-    if (normalized.includes('/') || normalized.includes('\\')) {
-        return 'pathSeparator';
+    if (error === 'pathSeparator') {
+        return i18n.t('fileExplorer.errors.renameNamePathSeparator');
     }
-    if (normalized.includes('\x00') || normalized === '.' || normalized === '..') {
-        return 'invalid';
-    }
-    if (normalized.endsWith('.') || RESERVED_WINDOWS_RENAME_LEAF_PATTERN.test(normalized)) {
-        return 'invalid';
-    }
-    if (FORBIDDEN_RENAME_LEAF_CHARACTERS.some((character) => normalized.includes(character))) {
-        return 'invalid';
-    }
-    return null;
+    return i18n.t('fileExplorer.errors.renameNameInvalid');
 };
 
-export { filenameFromPath, normalizeFileExplorerRenameLeaf, toFiles, validateFileExplorerRenameLeaf };
-export type { FileExplorerRenameLeafError };
+export { filenameFromPath, resolveRenameLeafValidationMessage, toFiles };

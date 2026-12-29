@@ -16,14 +16,20 @@ from database.repositories.users.conversation_input_admission import (
 from database.repositories.users.conversation_input_dispatch_holds import (
     sync_release_conversation_input_holds,
 )
+from database.repositories.users.conversation_input_fingerprint import (
+    build_chat_input_intent_fingerprint,
+)
 from database.repositories.users.conversation_input_force_steering import (
     sync_force_pending_conversation_steers,
 )
 from database.repositories.users.conversation_input_queries import (
     has_pending_input_type,
+    query_active_input_count,
     query_active_inputs,
+    query_chat_input_failure_view,
     query_running_chat_inputs_for_client,
 )
+from database.repositories.users.conversation_input_replay import sync_read_chat_input_replay
 from database.repositories.users.conversation_input_sync_cancel import (
     sync_cancel_conversation_input,
 )
@@ -44,6 +50,7 @@ from database.repositories.users.storage_backed_repository_runtime import (
 )
 
 if TYPE_CHECKING:
+    from core.conversations.chat_input_intent import ChatInputIntent
     from core.conversations.conversation_input_active_state import (
         ActiveConversationInputSummary,
     )
@@ -78,6 +85,7 @@ class DatabaseConversationInputs:
         source_metadata: JSONDict | None = None,
         media_descriptors: list[JSONDict] | None = None,
         fallback_model_settings: JSONDict | None = None,
+        chat_intent: ChatInputIntent | None = None,
     ) -> JSONDict:
         admission = normalize_conversation_input_admission(
             conv_id=conv_id,
@@ -116,10 +124,40 @@ class DatabaseConversationInputs:
             admission.accepted_at_ms,
             admission.expected_input_generation,
             self.storage_root,
+            build_chat_input_intent_fingerprint(chat_intent) if chat_intent is not None else None,
+            chat_intent.steering_target_request_id if chat_intent is not None else None,
+        )
+
+    async def read_chat_input_replay(
+        self,
+        *,
+        conv_id: str,
+        user_id: int,
+        client_id: str,
+        client_request_id: str,
+        intent: ChatInputIntent | None = None,
+    ) -> JSONDict | None:
+        return await self.core.writer.queue_write_operation(
+            sync_read_chat_input_replay, conv_id, user_id, client_id, client_request_id, intent
         )
 
     async def list_active_inputs(self, *, conv_id: str, user_id: int) -> list[JSONDict]:
         return await self.core.reader.execute_read(query_active_inputs, conv_id, user_id)
+
+    async def count_active_inputs(self, *, conv_id: str, user_id: int) -> int:
+        return await self.core.reader.execute_read(query_active_input_count, conv_id, user_id)
+
+    async def read_chat_input_failure_view(
+        self,
+        *,
+        conv_id: str,
+        user_id: int,
+        before_terminal_at_ms: int | None,
+        before_input_id: str | None,
+    ) -> JSONDict:
+        return await self.core.reader.execute_read(
+            query_chat_input_failure_view, conv_id, user_id, before_terminal_at_ms, before_input_id
+        )
 
     async def summarize_active_inputs(
         self,

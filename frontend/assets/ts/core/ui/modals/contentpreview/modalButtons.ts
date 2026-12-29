@@ -1,10 +1,15 @@
 /* SoAI - Shared UI modal buttons [frontend/assets/ts/core/ui/modals/contentpreview/modalButtons.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { renderModalFooterActionButton } from '@core/modals/footerButtons.ts';
+import { joinUiHtml } from '@core/security/uiHtml.ts';
+import { CONTENT_PREVIEW_ACTION_ATTR, CONTENT_PREVIEW_ACTIONS, CONTENT_PREVIEW_IMAGE_ACTION_ATTR } from '@core/ui/modals/contentpreview/constants.ts';
+import { setControlDisabledState } from '@core/ui/controls/disabledState.ts';
 import { dom } from '@core/dom/dom.ts';
 import { createBusyDisabledToken, getBusyDisabledToken, setBusyDisabledState } from '@core/ui/controls/busyDisabledState.ts';
 import { beginLoadingButton, clearLoadingButtonIfNeeded } from '@core/ui/loadingbuttons/service.ts';
-import { requireContentPreviewCopyButton, requireContentPreviewDownloadButton, requireContentPreviewEditButton, requireContentPreviewEnhanceButton, requireContentPreviewFooter, requireContentPreviewFooterCloseButton, requireContentPreviewHeaderCloseButton, requireContentPreviewHeaderColorContainer, requireContentPreviewOpenSourceButton, requireContentPreviewSaveButton, requireContentPreviewAttachButton } from '@core/ui/modals/contentpreview/dom.ts';
+import { requireContentPreviewCopyButton, requireContentPreviewDownloadButton, requireContentPreviewDrawOnImageButton, requireContentPreviewEditButton, requireContentPreviewEditInStudioButton, requireContentPreviewEditMenu, requireContentPreviewEnhanceButton, requireContentPreviewFooter, requireContentPreviewFooterCloseButton, requireContentPreviewHeaderCloseButton, requireContentPreviewHeaderColorContainer, requireContentPreviewOpenSourceButton, requireContentPreviewSaveButton, requireContentPreviewAttachButton, requireContentPreviewImageActions } from '@core/ui/modals/contentpreview/dom.ts';
+import { supportsImageEditing, type ContentPreviewImageEditOptions } from '@core/ui/modals/contentpreview/imageEditOptions.ts';
 import type { ContentPreviewButtonLabels, ContentPreviewOpenRequest, ContentPreviewTextRequest } from '@core/ui/modals/contentpreview/types.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
 
@@ -16,8 +21,11 @@ type ContentPreviewButtons = {
     attach: HTMLButtonElement;
     openSource: HTMLButtonElement;
     edit: HTMLButtonElement;
+    editMenu: HTMLElement;
+    imageEditOptions: readonly HTMLButtonElement[];
     save: HTMLButtonElement;
     enhance: HTMLButtonElement;
+    imageActions: HTMLElement;
     colorContainer: HTMLElement;
     footer: HTMLElement;
     header: HTMLElement;
@@ -37,17 +45,37 @@ const resolveContentPreviewButtons = (modalRoot: HTMLElement): ContentPreviewBut
         attach: requireContentPreviewAttachButton(modalRoot),
         openSource: requireContentPreviewOpenSourceButton(modalRoot),
         edit: requireContentPreviewEditButton(modalRoot),
+        editMenu: requireContentPreviewEditMenu(modalRoot),
+        imageEditOptions: [requireContentPreviewEditInStudioButton(modalRoot), requireContentPreviewDrawOnImageButton(modalRoot)],
         save: requireContentPreviewSaveButton(modalRoot),
         enhance: requireContentPreviewEnhanceButton(modalRoot),
+        imageActions: requireContentPreviewImageActions(modalRoot),
         colorContainer: requireContentPreviewHeaderColorContainer(modalRoot),
         footer,
         header
     };
 };
 
-const setButtonVisible = (button: HTMLButtonElement, visible: boolean): void => {
+const setButtonVisible = (button: HTMLElement, visible: boolean): void => {
     button.classList.toggle('u-hidden', !visible);
     button.setAttribute('aria-hidden', visible ? 'false' : 'true');
+};
+
+const setImageEditOptions = (modalRoot: HTMLElement, options: ContentPreviewImageEditOptions): void => {
+    setButtonVisible(requireContentPreviewEditInStudioButton(modalRoot), options.studio);
+    setButtonVisible(requireContentPreviewDrawOnImageButton(modalRoot), options.draw);
+};
+
+const setEditOpensMenu = (edit: HTMLButtonElement, opensMenu: boolean): void => {
+    if (edit.hasAttribute('data-round-action-trigger') === opensMenu) return;
+    edit.toggleAttribute('data-round-action-trigger', opensMenu);
+    if (opensMenu) {
+        edit.setAttribute('aria-haspopup', 'true');
+        edit.setAttribute('aria-expanded', 'false');
+        return;
+    }
+    edit.removeAttribute('aria-haspopup');
+    edit.removeAttribute('aria-expanded');
 };
 
 const setButtonText = (button: HTMLButtonElement, label: string): void => {
@@ -90,12 +118,17 @@ const applyEditingUiState = (modalRoot: HTMLElement, request: ContentPreviewOpen
     const textRequest = request?.type === 'text' ? request : null;
     const hasText = Boolean(textRequest?.baseline.content && textRequest.baseline.content.trim().length > 0);
     const hideEmptyTextActions = textRequest?.hideActionsWhenEmpty === true && !hasText;
-    modalRoot.classList.toggle('is-editing', nextEditing);
-    buttons.footer.classList.toggle('is-editing', nextEditing);
-    buttons.header.classList.toggle('is-editing', nextEditing);
+    const editableImage = supportsImageEditing(request);
+    const hasImageEditOption = editableImage && buttons.imageEditOptions.some((option) => !option.classList.contains('u-hidden'));
+    const textEditing = nextEditing && textRequest !== null;
+    modalRoot.classList.toggle('is-editing', textEditing);
+    modalRoot.classList.toggle('content-preview-modal--editable-image', editableImage);
+    modalRoot.classList.toggle('content-preview-modal--editing-image', editableImage && nextEditing);
+    buttons.footer.classList.toggle('is-editing', textEditing);
+    buttons.header.classList.toggle('is-editing', textEditing);
 
     if (request) {
-        const closeLabel = nextEditing && request.type === 'text' ? request.labels.cancel : request.labels.close;
+        const closeLabel = nextEditing ? request.labels.cancel : request.labels.close;
         setButtonText(buttons.footerClose, closeLabel);
         setButtonTitle(buttons.footerClose, closeLabel);
         setIconButtonLabel(buttons.headerClose, closeLabel);
@@ -105,13 +138,17 @@ const applyEditingUiState = (modalRoot: HTMLElement, request: ContentPreviewOpen
     const colorVisible = Boolean(hasColorToolkit && nextEditing);
     buttons.colorContainer.classList.toggle('u-hidden', !colorVisible);
     buttons.colorContainer.setAttribute('aria-hidden', colorVisible ? 'false' : 'true');
-    setButtonVisible(buttons.edit, Boolean(!nextEditing && request?.type === 'text' && request.editable));
+    if (textRequest) setControlDisabledState(buttons.edit, false);
+    setEditOpensMenu(buttons.edit, request?.type === 'image');
+    setButtonVisible(buttons.editMenu, Boolean(!nextEditing && (textRequest?.editable || hasImageEditOption)));
     setButtonVisible(buttons.save, Boolean(nextEditing && request?.type === 'text' && request.editable));
     setButtonVisible(buttons.enhance, Boolean(!nextEditing && textRequest?.enhance && !hideEmptyTextActions));
     setButtonVisible(buttons.download, Boolean(!nextEditing && request?.onRequestDownload && !hideEmptyTextActions));
     setButtonVisible(buttons.copy, Boolean(!nextEditing && textRequest?.onRequestCopy && !hideEmptyTextActions));
     setButtonVisible(buttons.attach, Boolean(!nextEditing && request?.onRequestAttach));
     setButtonVisible(buttons.openSource, Boolean(!nextEditing && request?.openSourceUrl));
+    const imageActions = !nextEditing && request?.type === 'image' ? (request.imageActions ?? []) : [];
+    dom.setHTML(buttons.imageActions, joinUiHtml(imageActions.map((action) => renderModalFooterActionButton({ text: action.label, variant: action.variant, attributes: { [CONTENT_PREVIEW_ACTION_ATTR]: CONTENT_PREVIEW_ACTIONS.IMAGE_ACTION, [CONTENT_PREVIEW_IMAGE_ACTION_ATTR]: action.id } }))));
 };
 
 const applyTextEmptyDisableState = (modalRoot: HTMLElement, request: ContentPreviewTextRequest): void => {
@@ -156,4 +193,4 @@ const applyBusyState = (modalRoot: HTMLElement, busy: boolean): void => {
     clearLoadingButtonIfNeeded(buttons.save);
 };
 
-export { applyBusyState, applyButtonLabels, applyEditingUiState, applyTextEmptyDisableState };
+export { applyBusyState, applyButtonLabels, applyEditingUiState, applyTextEmptyDisableState, setImageEditOptions };

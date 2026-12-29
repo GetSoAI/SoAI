@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 
@@ -26,6 +27,7 @@ from core.openai.openai_current_media import (
     IMAGES_VARIATIONS_CREATE_MULTIPART_FIELDS,
 )
 from core.openai.upstream_request_customization import SOAI_INTERNAL_OPENAI_REQUEST_KEYS
+from core.types.json import JSONValue
 
 __all__ = (
     "SOAI_INTERNAL_OPENAI_REQUEST_KEYS",
@@ -33,6 +35,8 @@ __all__ = (
     "OpenAIRequestBodyContract",
     "OpenAIRequestBodyOperation",
     "contract_for_openai_request_body_operation",
+    "is_chat_completions_request_payload",
+    "resolve_openai_request_endpoint",
 )
 
 
@@ -61,6 +65,25 @@ class OpenAIRequestBodyOperation(str, Enum):
     AUDIO_TRANSLATIONS_CREATE_MULTIPART = "audio_translations_create_multipart"
     AUDIO_SPEECH_CREATE = "audio_speech_create"
     FILES_CREATE_MULTIPART = "files_create_multipart"
+
+
+def resolve_openai_request_endpoint(
+    payload: Mapping[str, JSONValue], *, responses_bridge: bool = False
+) -> OpenAIEndpointFamily:
+    if responses_bridge or "input" in payload:
+        return OpenAIEndpointFamily.RESPONSES
+    if "prompt" in payload:
+        return OpenAIEndpointFamily.COMPLETIONS
+    return OpenAIEndpointFamily.CHAT_COMPLETIONS
+
+
+def is_chat_completions_request_payload(payload: Mapping[str, JSONValue]) -> bool:
+    if not isinstance(payload.get("messages"), list):
+        return False
+    return not any(
+        field_name in payload
+        for field_name in ("input", "prompt", "_request_type", "_responses_operation")
+    )
 
 
 @dataclass(frozen=True, slots=True)

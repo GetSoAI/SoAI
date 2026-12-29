@@ -7,6 +7,7 @@ from collections.abc import Mapping
 
 from core.agent_mode import is_plan_or_execute_agent_mode
 from core.errors.exceptions import ValidationError
+from core.mcp.qualified_name import decode_qualified_tool_name
 from core.tool_calls.plan_mode_policy import plan_mode_block_reason
 from core.types.json import JSONDict
 
@@ -14,8 +15,19 @@ __all__ = (
     "agent_mode_requires_mcp_tools",
     "build_subagent_tool_map",
     "collect_plan_mode_block_reasons",
+    "is_builtin_parallel_read",
     "resolve_mode_default_tools",
 )
+
+
+def is_builtin_parallel_read(tool_name: str) -> bool:
+    server_id, _ = decode_qualified_tool_name(tool_name)
+    return server_id is None and tool_name in (
+        "datetime_current",
+        "list_dir",
+        "glob_files",
+        "grep_files",
+    )
 
 
 def resolve_mode_default_tools(

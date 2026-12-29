@@ -4,36 +4,49 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
+import sys
+from collections.abc import Callable, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass
 
 from core.bootstrap.install_arguments import ParsedInstallArguments
-from core.bootstrap.install_lock_recovery import recover_windows_install_lock
+from core.bootstrap.install_lock_recovery import admit_windows_installation_preparation
 from core.bootstrap.install_locks import (
-    INSTALL_LOCK_ENV,
-    INSTALL_LOCK_OWNER_START_ENV,
-    INSTALL_LOCK_TOKEN_ENV,
     InstallDirectoryLock,
-    acquire_lock_dir,
-    guard_windows_installer_gate,
-    inherited_install_lock_is_valid,
-    publish_install_lock_environment,
     release_lock_dir,
+)
+from core.bootstrap.install_payload import (
+    InstallationSourceIdentity,
+    read_installation_source_identity,
+    remove_installation_in_progress_marker,
 )
 from core.bootstrap.install_status import InstallStatusOptions, InstallStatusReporter
 from core.bootstrap.install_target_windows import (
-    create_windows_install_directories,
     reject_running_windows_target,
-    retain_windows_install_ancestors,
-    validate_windows_install_target,
 )
-from core.bootstrap.lock import INSTALLATION_TRANSACTION_LOCK_FILENAME, acquire_interprocess_lock
-from core.errors.exceptions import ProcessError, StateError
+from core.bootstrap.runtime_directories import (
+    ensure_runtime_directory_environment,
+    preserve_runtime_directory_environment,
+)
+from core.bootstrap.stage0_environment import (
+    ensure_stage0_config_yaml_exists,
+    is_stage0_offline_mode_enabled,
+    resolve_stage0_config_path,
+)
+from core.bootstrap.windows_sqlite_runtime import ensure_windows_sqlite_runtime
+from core.concurrency.deadlines import deadline_after
+from core.errors.exceptions import ProcessError, ProcessGroupCleanupError, StateError
+from core.filesystem.local_file_trust import retain_trusted_local_path
 from core.meta.paths import join_data_abs
+from core.meta.version import __version__
 from core.system.commands import run_argv_capture
 
-__all__ = ("WindowsInstallDepsSession", "begin_windows_install_deps")
+__all__ = (
+    "WindowsInstallDepsSession",
+    "begin_windows_install_deps",
+    "run_windows_post_install_migrations",
+    "prepare_windows_install_source",
+)
 
 
 @dataclass(slots=True)
@@ -49,13 +62,25 @@ class WindowsInstallDepsSession:
         self.emit("managed-runtime", "completed", "SoAI managed runtime is ready.")
         self.emit("runtime-artifacts", "started", "Provisioning SoAI runtime artifacts...")
         self.emit("runtime-artifacts", "completed", "SoAI runtime artifacts are ready.")
+        if self.owned_lock is not None:
+            self.finish(python_executable)
+        self.release()
+
+    def finish(self, python_executable: str) -> None:
+        self.run_migrations(python_executable)
+        self.publish_success()
+
+    def run_migrations(self, python_executable: str) -> None:
         self.emit("migration-hook", "started", "Running SoAI V1 post-install migration hook...")
-        _run_post_update_hook(
+        run_windows_post_install_migrations(
             self.repo_root_path, python_executable, hook_module=self.post_update_hook_module
         )
         self.emit("migration-hook", "completed", "SoAI V1 post-install migration hook completed.")
+
+    def publish_success(self) -> None:
+        self.emit("complete", "started", "Finalizing SoAI dependency installation...")
+        remove_installation_in_progress_marker(self.repo_root_path)
         self.emit("complete", "completed", "SoAI dependency installation completed successfully.")
-        self.release()
 
     def fail(self, stage: str, message: str) -> None:
         try:
@@ -80,12 +105,60 @@ class WindowsInstallDepsSession:
         self.owned_lock = None
         try:
             release_lock_dir(lock)
-            if os.environ.get(INSTALL_LOCK_TOKEN_ENV, "") == lock.token:
-                os.environ.pop(INSTALL_LOCK_ENV, None)
-                os.environ.pop(INSTALL_LOCK_TOKEN_ENV, None)
-                os.environ.pop(INSTALL_LOCK_OWNER_START_ENV, None)
         finally:
             self.mutation_scope.close()
+
+
+def prepare_windows_install_source(
+    repo_root_path: str,
+    check_transaction_admission: Callable[[str], None],
+    *,
+    same_root: bool,
+) -> InstallationSourceIdentity:
+    source_identity: InstallationSourceIdentity | None = None
+
+    def check_source_admission(root: str) -> None:
+        nonlocal source_identity
+        check_transaction_admission(root)
+        source_identity = read_installation_source_identity(root)
+        if source_identity.version != __version__:
+            raise StateError(
+                "Source release does not match the invoked bootstrap. Use a verified installer."
+            )
+
+    with ExitStack() as resources:
+        lock = admit_windows_installation_preparation(
+            repo_root_path, check_source_admission, resources
+        )
+        if lock is None:
+            raise StateError("Source preparation cannot transfer borrowed ownership to its target.")
+        resources.callback(release_lock_dir, lock)
+        try:
+            if source_identity is None:
+                raise StateError("Source admission did not establish its release identity.")
+            with preserve_runtime_directory_environment():
+                retain_trusted_local_path(resolve_stage0_config_path(repo_root_path), resources)
+                ensure_stage0_config_yaml_exists(repo_root_path)
+                directories = ensure_runtime_directory_environment(
+                    repo_root_path, protected_paths=resources
+                )
+                ensure_windows_sqlite_runtime(
+                    repo_root_path,
+                    directories,
+                    python_executable=sys.executable,
+                    offline_mode=is_stage0_offline_mode_enabled(repo_root_path),
+                )
+            if not same_root:
+                remove_installation_in_progress_marker(repo_root_path)
+            return source_identity
+        except ProcessGroupCleanupError as exception:
+            retained = resources.pop_all()
+
+            async def release_verified_source() -> None:
+                retained.close()
+
+            exception.owned_cleanup_callbacks.append(release_verified_source)
+            raise
 
 
 def begin_windows_install_deps(
@@ -101,27 +174,9 @@ def begin_windows_install_deps(
     owned_lock: InstallDirectoryLock | None = None
     admitted = False
     try:
-        inherited = inherited_install_lock_is_valid(lock_dir)
-        mutation_scope.enter_context(guard_windows_installer_gate(inherited=inherited))
-        retain_windows_install_ancestors(repo_root_path, mutation_scope)
-        if not inherited:
-            validate_windows_install_target(repo_root_path, create=False)
-            create_windows_install_directories(
-                join_data_abs(repo_root_path, "locks"), mutation_scope
-            )
-            create_windows_install_directories(
-                join_data_abs(repo_root_path, "state", "locks"), mutation_scope
-            )
-            mutation_scope.enter_context(
-                acquire_interprocess_lock(
-                    join_data_abs(repo_root_path, "locks", INSTALLATION_TRANSACTION_LOCK_FILENAME),
-                    timeout_sec=30.0,
-                )
-            )
-            check_transaction_admission(repo_root_path)
-            recover_windows_install_lock(lock_dir, os.path.join(repo_root_path, "soai.exe"))
-            owned_lock = acquire_lock_dir(lock_dir)
-            publish_install_lock_environment(owned_lock)
+        owned_lock = admit_windows_installation_preparation(
+            repo_root_path, check_transaction_admission, mutation_scope
+        )
         admitted = True
     finally:
         if not admitted:
@@ -163,19 +218,20 @@ def begin_windows_install_deps(
     return session
 
 
-def _run_post_update_hook(
+def run_windows_post_install_migrations(
     repo_root_path: str,
     python_executable: str,
     *,
     hook_module: str = "app.updater.post_update_hook",
+    environment: Mapping[str, str] | None = None,
 ) -> None:
-    env_python_path = os.environ.get("PYTHONPATH", "")
+    env = dict(os.environ if environment is None else environment)
+    env_python_path = env.get("PYTHONPATH", "")
     backend_path = os.path.join(repo_root_path, "backend")
     if env_python_path:
         python_path = f"{backend_path}{os.pathsep}{env_python_path}"
     else:
         python_path = backend_path
-    env = dict(os.environ)
     env["PYTHONPATH"] = python_path
     result = run_argv_capture(
         [python_executable, "-P", "-m", hook_module],
@@ -184,6 +240,7 @@ def _run_post_update_hook(
         encoding="utf-8",
         errors="replace",
         timeout=1200,
+        deadline=deadline_after(1200),
     )
     if result.return_code != 0:
         stderr = result.stderr.strip()

@@ -1,7 +1,7 @@
 /* SoAI - Chat feature inline multimedia local text preview reader [frontend/assets/ts/features/chat/message/enhancers/inlineMultimediaLocalTextPreviewReader.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { decodeFileExplorerReadResponse } from '@core/api/contracts/fileExplorerContracts.ts';
+import { decodeFileExplorerPreviewResponse } from '@core/api/contracts/fileExplorerContracts.ts';
 import { fetchJson, type JsonApiClient } from '@core/api/jsonRequestGate.ts';
 import { mapWithConcurrencyLimit } from '@core/concurrency/mapWithConcurrencyLimit.ts';
 import { errorHandler } from '@core/errorHandler.ts';
@@ -13,13 +13,13 @@ import { resolveInlinePreviewRequestFailure } from '@features/chat/message/enhan
 
 const MAX_CONCURRENT_TEXT_READS = 4;
 
-type LocalTextPreviewReadResult = { content: string } | { errorMessage: string; reasonCode: ContentPreviewReasonCode };
+type LocalTextPreviewReadResult = { content: string; truncated: boolean; encoding: string } | { errorMessage: string; reasonCode: ContentPreviewReasonCode };
 
-const readLocalTextPreview = async (apiClient: JsonApiClient, previewUrl: string, signal: AbortSignal): Promise<LocalTextPreviewReadResult | null> => {
+const readLocalTextPreview = async (apiClient: JsonApiClient, previewUrl: string, path: string, signal: AbortSignal): Promise<LocalTextPreviewReadResult | null> => {
     try {
-        const readPayload = await fetchJson(apiClient, previewUrl, { signal });
-        const parsed = parseFileBrowserReadPayload(decodeFileExplorerReadResponse(readPayload));
-        return { content: parsed.content };
+        const readPayload = await fetchJson(apiClient, previewUrl + '&preview=true', { signal });
+        const parsed = parseFileBrowserReadPayload(decodeFileExplorerPreviewResponse(readPayload, path), path);
+        return parsed;
     } catch (error) {
         const runtimeError = ensureError(error);
         if (signal.aborted || isAbortError(runtimeError)) {
@@ -35,7 +35,7 @@ const readLocalTextPreviews = async (
     targets: string[],
     options: {
         apiClient: JsonApiClient;
-        resolvePreviewUrl: (target: string) => string | null;
+        resolvePreviewUrl: (target: string) => { url: string; path: string } | null;
         signal: AbortSignal;
     }
 ): Promise<Map<string, LocalTextPreviewReadResult>> => {
@@ -45,7 +45,7 @@ const readLocalTextPreviews = async (
         if (!previewUrl) {
             return null;
         }
-        const result = await readLocalTextPreview(options.apiClient, previewUrl, options.signal);
+        const result = await readLocalTextPreview(options.apiClient, previewUrl.url, previewUrl.path, options.signal);
         if (!result || options.signal.aborted) {
             return null;
         }

@@ -22,9 +22,9 @@ def build_vault_login_request_tool_definitions() -> dict[str, JSONDict]:
         "vault_login_request": {
             "title": "Vault Prompt Login",
             "description": (
-                "Request credentials via the WebUI and optionally save them to the encrypted vault. "
-                "This tool requires approval and never returns secrets; it returns an opaque "
-                "secret_handle plus save metadata only."
+                "Request login credentials for the active HTTP(S) browser page. Supply a URL on "
+                "the same origin. Requires approval. Returns a scoped secret_handle and optional saved "
+                "credential ID."
             ),
             "icons": [build_tool_icon_entry(ICON_LOCK)],
             "input_schema": {

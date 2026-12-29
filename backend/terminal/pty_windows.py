@@ -7,12 +7,12 @@ import os
 import signal
 import sys
 from collections.abc import Callable
-from subprocess import list2cmdline
 
 from core.errors.exception_logging import log_exception, log_handled_exception
 from core.errors.exceptions import StateError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
+from core.system.windows_ctypes import last_windows_error, load_kernel32
 from core.timing.constants import SHORT_POLL_INTERVAL_SEC
 from core.timing.sleep import sleep_seconds
 from terminal.internal_protocols import WindowsPTYProtocol
@@ -74,6 +74,7 @@ def spawn_pty(
         raise StateError("pywinpty PTY is not callable. Cannot create PTY on Windows.")
     pty_process = _create_pty_instance(WINPTY_FACTORY, cols, rows)
     try:
+        _enable_inherited_ctrl_c()
         spawned = _spawn_windows_pty_process(
             pty_process,
             shell_command=shell_command,
@@ -92,6 +93,11 @@ def spawn_pty(
         raise StateError("Windows PTY spawn failed.")
     require_windows_pty_pid(pty_process)
     return pty_process
+
+
+def _enable_inherited_ctrl_c() -> None:
+    if not load_kernel32().SetConsoleCtrlHandler(None, False):
+        raise OSError(last_windows_error(), "SetConsoleCtrlHandler failed.")
 
 
 def _spawn_windows_pty_process(
@@ -155,10 +161,9 @@ def close_pty(pty_obj: WindowsPTYProtocol) -> None:
 
 
 def _build_windows_cmdline(shell_command: PTYShellCommand) -> str | None:
-    arguments = list(shell_command.argv[1:])
-    if not arguments:
+    if not shell_command.command_line_arguments:
         return None
-    return f" {list2cmdline(arguments)}"
+    return f" {shell_command.command_line_arguments}"
 
 
 def _build_windows_env_block(env: dict[str, str]) -> str:

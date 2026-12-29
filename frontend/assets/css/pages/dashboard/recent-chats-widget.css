@@ -1,0 +1,46 @@
+/* SoAI - Dashboard page recent chats widget styles [frontend/assets/css/pages/dashboard/recent-chats-widget.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer pages {
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) [data-section-id='recentChats'] {
+        --dashboard-section-content-overflow: hidden auto;
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) [data-section-id='recentChats'] > .dashboard-section-surface > .section-content {
+        gap: var(--space-2);
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-recent-chat::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background: var(--hover-layer-mix-base);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity var(--transition-fast);
+        z-index: var(--z-base);
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-recent-chat:hover::after {
+        opacity: var(--hover-layer-moderate);
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-recent-chat:focus-visible {
+        outline: none;
+        box-shadow: 0 0 0 var(--control-focus-ring-width) var(--ui-button-neutral-focus-ring);
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-recent-chat:is(:hover, :focus-visible) {
+        border-color: color-mix(in srgb, var(--ui-button-neutral-color-hover) var(--control-button-border-hover-strength), transparent);
+    }
+
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-recent-chat-time {
+        display: inline-flex;
+        flex-shrink: 0;
+        align-items: center;
+        min-block-size: var(--space-6);
+        font-size: var(--font-size-compact-plus);
+        white-space: nowrap;
+    }
+}

@@ -10,7 +10,9 @@ from core.errors.exceptions import ValidationError
 from core.serialization.json import serialize_json_compact_stable_strict
 from core.timing.epoch import epoch_ms
 from core.types.json import JSONDict, is_json_dict
+from core.validation.integers import is_non_negative_strict_int
 from database.core.json_codec import safe_json_deserialize_required_object
+from database.core.query_execution import QUERY_FETCH_BATCH_SIZE
 
 if TYPE_CHECKING:
     from database.core.sqlite_values import SQLiteValue
@@ -18,6 +20,7 @@ if TYPE_CHECKING:
 __all__ = (
     "build_terminal_assistant_event_payload_json",
     "sync_normalize_terminal_assistant_events",
+    "ActivityCompletions",
 )
 
 _TERMINAL_ACTIVITY_EVENT_TYPES = frozenset(
@@ -35,6 +38,55 @@ _RICH_ACTIVITY_EVENT_TYPES = frozenset(
         "wait_for_user_activity",
     ),
 )
+
+
+class ActivityCompletions:
+    def __init__(self) -> None:
+        self._latest: dict[tuple[str, str, int], JSONDict] = {}
+
+    def reconcile_earlier_snapshot(self, event_type: str, payload: JSONDict) -> bool:
+        if event_type not in _TERMINAL_ACTIVITY_EVENT_TYPES:
+            return False
+        activity = payload.get(event_type)
+        if not is_json_dict(activity):
+            return False
+        started = activity.get("started_at_ms")
+        phase = activity.get("phase_id") if event_type == "thinking_phase" else event_type
+        if not is_non_negative_strict_int(started) or not isinstance(phase, str) or not phase:
+            return False
+        key = (event_type, phase, started)
+        completion = self._latest.get(key)
+        if completion is None:
+            if activity.get("status") in (
+                "completed",
+                "error",
+                "cancelled",
+            ) and is_non_negative_strict_int(activity.get("duration_ms")):
+                self._latest[key] = activity
+            return False
+        if activity.get("status") not in ("running", "completed", "cancelled", "error"):
+            return False
+        changed = False
+        for field in ("status", "duration_ms", "reason", "error_type"):
+            if field in completion and activity.get(field) != completion[field]:
+                activity[field] = completion[field]
+                changed = True
+            elif (
+                field not in completion and field in activity and field in ("reason", "error_type")
+            ):
+                del activity[field]
+                changed = True
+        return changed
+
+    def reconcile_serialized(self, event_type: str, payload_json: str) -> str:
+        if event_type not in _TERMINAL_ACTIVITY_EVENT_TYPES:
+            return payload_json
+        payload = safe_json_deserialize_required_object(
+            payload_json, error_message="Assistant activity must decode to an object."
+        )
+        if self.reconcile_earlier_snapshot(event_type, payload):
+            return serialize_json_compact_stable_strict(payload)
+        return payload_json
 
 
 def _resolve_terminal_status(finish_reason: str | None) -> str:
@@ -137,7 +189,8 @@ def sync_normalize_terminal_assistant_events(
     terminal_reason: str | None,
 ) -> None:
     now_ms = epoch_ms()
-    rows = conn.execute(
+    rows: list[tuple[SQLiteValue, str, SQLiteValue]] = []
+    cursor = conn.execute(
         (
             "SELECT sequence, event_type, payload_json "
             "FROM webui_assistant_message_events "
@@ -145,26 +198,50 @@ def sync_normalize_terminal_assistant_events(
             "ORDER BY sequence ASC"
         ),
         (conv_id, assistant_at_ms),
-    ).fetchall()
-    for sequence, event_type, payload_json in rows:
-        if not isinstance(event_type, str) or event_type not in _TERMINAL_ACTIVITY_EVENT_TYPES:
-            continue
-        if not isinstance(payload_json, str):
-            raise ValidationError("Assistant terminal activity payload_json must be text.")
-        normalized_payload_json = build_terminal_assistant_event_payload_json(
-            payload_json=payload_json,
-            event_type=event_type,
-            finish_reason=finish_reason,
-            terminal_reason=terminal_reason,
-            now_ms=now_ms,
-        )
-        if normalized_payload_json == payload_json:
-            continue
-        conn.execute(
-            (
-                "UPDATE webui_assistant_message_events "
-                "SET payload_json = ? "
-                "WHERE conv_id = ? AND assistant_at_ms = ? AND sequence = ?"
-            ),
-            (normalized_payload_json, conv_id, assistant_at_ms, sequence),
-        )
+    )
+    try:
+        try:
+            while batch := cursor.fetchmany(QUERY_FETCH_BATCH_SIZE):
+                try:
+                    rows.extend(
+                        (sequence, event_type, payload_json)
+                        for sequence, event_type, payload_json in batch
+                        if isinstance(event_type, str)
+                        and event_type in _TERMINAL_ACTIVITY_EVENT_TYPES
+                    )
+                finally:
+                    batch.clear()
+        finally:
+            cursor.close()
+
+        def update(sequence: SQLiteValue, normalized_payload_json: str) -> None:
+            conn.execute(
+                (
+                    "UPDATE webui_assistant_message_events "
+                    "SET payload_json = ? "
+                    "WHERE conv_id = ? AND assistant_at_ms = ? AND sequence = ?"
+                ),
+                (normalized_payload_json, conv_id, assistant_at_ms, sequence),
+            )
+
+        normalized: list[tuple[SQLiteValue, str, str]] = []
+        for sequence, event_type, payload_json in rows:
+            if not isinstance(payload_json, str):
+                raise ValidationError("Assistant terminal activity payload_json must be text.")
+            normalized_payload_json = build_terminal_assistant_event_payload_json(
+                payload_json=payload_json,
+                event_type=event_type,
+                finish_reason=finish_reason,
+                terminal_reason=terminal_reason,
+                now_ms=now_ms,
+            )
+            normalized.append((sequence, event_type, normalized_payload_json))
+            if normalized_payload_json != payload_json:
+                update(sequence, normalized_payload_json)
+        completions = ActivityCompletions()
+        for sequence, event_type, payload_json in reversed(normalized):
+            reconciled = completions.reconcile_serialized(event_type, payload_json)
+            if reconciled != payload_json:
+                update(sequence, reconciled)
+    finally:
+        rows.clear()

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { dom } from '@core/dom/dom.ts';
+import { optionalRootButton, requireRootButton, requireRootHTMLElement, requireRootInput } from '@core/dom/typedElementResolver.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { createModalElement } from '@core/modals/scaffoldDom.ts';
 import { renderModalBody, renderModalFooter, renderStandardModalHeader } from '@core/modals/scaffold.ts';
@@ -13,19 +14,29 @@ import { EMPTY_UI_HTML, uiAttr, uiHtml } from '@core/security/uiHtml.ts';
 const FOLDER_PICKER_MODAL_ID = 'folder-picker-modal';
 
 type FolderPickerModalElements = {
-    titleElement: HTMLElement;
-    bodySlot: HTMLElement;
-    footerSlot: HTMLElement;
-    currentPathElement: HTMLInputElement;
-    rootSelect: HTMLSelectElement | null;
-    statusElement: HTMLElement;
-    tableElement: HTMLTableElement;
-    rowsElement: HTMLElement;
-    sortHeaderElement: HTMLElement;
+    root: HTMLElement;
+    message: HTMLElement;
+    breadcrumb: HTMLElement;
+    pathInput: HTMLInputElement;
+    pathSaveButton: HTMLButtonElement;
+    previousButton: HTMLButtonElement;
+    nextButton: HTMLButtonElement;
+    upButton: HTMLButtonElement;
+    homeButton: HTMLButtonElement;
+    refreshButton: HTMLButtonElement;
     searchInput: HTMLInputElement;
-    manualInput: HTMLInputElement;
-    confirmButton: HTMLButtonElement;
+    feedback: HTMLElement;
+    rootSelect: HTMLSelectElement | null;
+    sortShell: HTMLElement;
+    sortSelect: HTMLSelectElement;
+    viewModeButton: HTMLButtonElement;
+    table: HTMLTableElement;
+    rowsBody: HTMLTableSectionElement;
+    resultBadge: HTMLElement;
+    resultCount: HTMLElement;
+    listingStatus: HTMLElement;
     cancelButton: HTMLButtonElement;
+    confirmButton: HTMLButtonElement | null;
     resetButton: HTMLButtonElement | null;
 };
 
@@ -42,67 +53,65 @@ const folderPickerModalDefinition: ModalDefinition = {
     createElement: (_options: ModalCreationOptions): HTMLElement => {
         const modalId = FOLDER_PICKER_MODAL_ID;
         const header = renderStandardModalHeader({ modalId, title: '', description: i18n.t('common.modalDescriptions.folderPicker'), titleId: modalUiId(modalId, 'title'), closeLabel: i18n.t('common.close') });
-        const body = renderModalBody(uiHtml`<div id="${uiAttr(modalUiId(modalId, 'body-slot'))}"></div>`);
+        const body = renderModalBody(uiHtml`<div id="${uiAttr(modalUiId(modalId, 'body-slot'))}" class="folder-picker-body-slot"></div>`);
         const footer = renderModalFooter(EMPTY_UI_HTML, { layout: 'split', attributes: { id: modalUiId(modalId, 'footer-slot') } });
         return createModalElement({
             id: modalId,
             contentClassName: modalId,
             header,
             body,
-            footer
+            footer,
+            rootAttributes: { 'data-page-scope': 'fileExplorer' }
         });
     }
 };
 
 const resolveFolderPickerModalScaffoldElements = (modal: HTMLElement): FolderPickerModalScaffoldElements => {
     const modalId = FOLDER_PICKER_MODAL_ID;
-    const titleElement = dom.resolve(modalUiSelector(modalId, 'title'), modal);
-    const bodySlot = dom.resolve(modalUiSelector(modalId, 'body-slot'), modal);
-    const footerSlot = dom.resolve(modalUiSelector(modalId, 'footer-slot'), modal);
-
-    if (!(titleElement instanceof HTMLElement) || !(bodySlot instanceof HTMLElement) || !(footerSlot instanceof HTMLElement)) {
-        throw new Error('Folder picker modal failed to initialize required scaffold elements');
-    }
-
-    return Object.freeze({ titleElement, bodySlot, footerSlot });
+    return Object.freeze({
+        titleElement: requireRootHTMLElement(modal, modalUiSelector(modalId, 'title'), 'Folder picker title'),
+        bodySlot: requireRootHTMLElement(modal, modalUiSelector(modalId, 'body-slot'), 'Folder picker body'),
+        footerSlot: requireRootHTMLElement(modal, modalUiSelector(modalId, 'footer-slot'), 'Folder picker footer')
+    });
 };
 
-const resolveFolderPickerModalElements = (modal: HTMLElement, requireResetButton: boolean, requireRootSelect: boolean): FolderPickerModalElements => {
+const resolveFolderPickerModalElements = (modal: HTMLElement): FolderPickerModalElements => {
     const modalId = FOLDER_PICKER_MODAL_ID;
-    const { titleElement, bodySlot, footerSlot } = resolveFolderPickerModalScaffoldElements(modal);
-    const currentPathElement = dom.resolve(modalUiSelector(modalId, 'current'), modal);
-    const rootSelectCandidate = dom.resolve(modalUiSelector(modalId, 'root'), modal);
-    const rootSelect = rootSelectCandidate instanceof HTMLSelectElement ? rootSelectCandidate : null;
-    const statusElement = dom.resolve(modalUiSelector(modalId, 'status'), modal);
-    const tableElement = dom.resolve(modalUiSelector(modalId, 'table'), modal);
-    const rowsElement = dom.resolve(modalUiSelector(modalId, 'rows'), modal);
-    const sortHeaderElement = dom.resolve(modalUiSelector(modalId, 'sort-name'), modal);
-    const searchInput = dom.resolve(modalUiSelector(modalId, 'search'), modal);
-    const manualInput = dom.resolve(modalUiSelector(modalId, 'manual'), modal);
-    const confirmButton = dom.resolve(modalUiSelector(modalId, 'confirm'), modal);
-    const cancelButton = dom.resolve(modalUiSelector(modalId, 'cancel'), modal);
-    const resetButtonCandidate = dom.resolve(modalUiSelector(modalId, 'reset'), modal);
-    const resetButton = resetButtonCandidate instanceof HTMLButtonElement ? resetButtonCandidate : null;
-
-    if (!(titleElement instanceof HTMLElement) || !(bodySlot instanceof HTMLElement) || !(footerSlot instanceof HTMLElement) || !(currentPathElement instanceof HTMLInputElement) || !(statusElement instanceof HTMLElement) || !(tableElement instanceof HTMLTableElement) || !(rowsElement instanceof HTMLElement) || !(sortHeaderElement instanceof HTMLElement) || !(searchInput instanceof HTMLInputElement) || !(manualInput instanceof HTMLInputElement) || !(confirmButton instanceof HTMLButtonElement) || !(cancelButton instanceof HTMLButtonElement) || (requireResetButton && !resetButton) || (requireRootSelect && !rootSelect)) {
+    const selector = (token: string): string => modalUiSelector(modalId, token);
+    const element = (token: string): HTMLElement => requireRootHTMLElement(modal, selector(token), `Folder picker ${token}`);
+    const button = (token: string): HTMLButtonElement => requireRootButton(modal, selector(token), `Folder picker ${token}`);
+    const sortSelect = element('sort');
+    const table = element('table');
+    const rowsBody = element('rows');
+    const rootSelect = dom.resolve(selector('root'), modal);
+    if (!(sortSelect instanceof HTMLSelectElement) || !(table instanceof HTMLTableElement) || !(rowsBody instanceof HTMLTableSectionElement) || (rootSelect !== null && !(rootSelect instanceof HTMLSelectElement))) {
         throw new Error('Folder picker modal failed to initialize required elements');
     }
-
     return {
-        titleElement,
-        bodySlot,
-        footerSlot,
-        currentPathElement,
+        root: element('browser'),
+        message: element('message'),
+        breadcrumb: element('current-path'),
+        pathInput: requireRootInput(modal, selector('current-path-input'), 'Folder picker path input'),
+        pathSaveButton: requireRootButton(modal, '.file-explorer-address-bar__save', 'Folder picker path save'),
+        previousButton: button('navigate-previous'),
+        nextButton: button('navigate-next'),
+        upButton: button('navigate-up'),
+        homeButton: button('navigate-home'),
+        refreshButton: button('refresh'),
+        searchInput: requireRootInput(modal, selector('search'), 'Folder picker search input'),
+        feedback: element('feedback'),
         rootSelect,
-        statusElement,
-        tableElement,
-        rowsElement,
-        sortHeaderElement,
-        searchInput,
-        manualInput,
-        confirmButton,
-        cancelButton,
-        resetButton
+        sortShell: requireRootHTMLElement(modal, '.folder-picker-sort-shell', 'Folder picker sort shell'),
+        sortSelect,
+        viewModeButton: button('view-mode'),
+        table,
+        rowsBody,
+        resultBadge: element('result-badge'),
+        resultCount: element('result-count'),
+        listingStatus: element('listing-status'),
+        cancelButton: button('cancel'),
+        confirmButton: optionalRootButton(modal, selector('confirm'), 'Folder picker confirm'),
+        resetButton: optionalRootButton(modal, selector('reset'), 'Folder picker reset')
     };
 };
 

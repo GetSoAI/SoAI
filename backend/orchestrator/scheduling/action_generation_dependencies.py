@@ -8,10 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.di.validation import require_dependencies
-from core.models.protocols import (
-    ModelInformationServiceProtocol,
-    ParameterManagerProtocol,
-)
+from core.models.protocols import ModelInformationServiceProtocol
 from core.orchestrator.execution_plan import ExecutionPlan
 from core.orchestrator.protocols_queue import OrchestratorQueueProtocol
 from core.plugins.protocols import PluginManagerProtocol
@@ -21,6 +18,7 @@ from orchestrator.internal_protocols import OrchestratorCapacityProtocol
 from orchestrator.lifecycle.service_interfaces.internal_protocols import (
     OrchestratorLifecycleCoordinatorProtocol,
 )
+from orchestrator.lifecycle.start_task_tracking import SchedulerStartTaskTracker
 
 if TYPE_CHECKING:
     from core.tasks.orchestration_context import OrchestrationContext
@@ -43,12 +41,11 @@ class SchedulerActionGenerationDependencies:
     state_aggregator: StateAggregatorProtocol
     plugin_manager: PluginManagerProtocol
     model_information_service: ModelInformationServiceProtocol
-    param_manager: ParameterManagerProtocol
     task_registry: TaskRegistryProtocol
     max_concurrent_plugins: int
     resolve_execution_plan: ResolvePlanCallable
-    snapshot_outstanding_counts: Callable[[set[str]], Awaitable[dict[str, int]]]
     get_lifecycle_locks_snapshot: LifecycleLocksSnapshotCallable
+    scheduler_start_task_tracker: SchedulerStartTaskTracker
 
     def __post_init__(self) -> None:
         require_dependencies(
@@ -58,11 +55,10 @@ class SchedulerActionGenerationDependencies:
             lifecycle=self.lifecycle,
             max_concurrent_plugins=self.max_concurrent_plugins,
             model_information_service=self.model_information_service,
-            param_manager=self.param_manager,
             plugin_manager=self.plugin_manager,
             queue=self.queue,
             resolve_execution_plan=self.resolve_execution_plan,
-            snapshot_outstanding_counts=self.snapshot_outstanding_counts,
+            scheduler_start_task_tracker=self.scheduler_start_task_tracker,
             state_aggregator=self.state_aggregator,
             task_registry=self.task_registry,
         )

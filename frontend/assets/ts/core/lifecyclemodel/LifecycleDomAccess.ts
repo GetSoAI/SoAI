@@ -1,25 +1,13 @@
 /* SoAI - Frontend lifecycle DOM access ownership [frontend/assets/ts/core/lifecyclemodel/LifecycleDomAccess.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { normalizeScopedDataAttributeName } from '@core/dom/attributes.ts';
 import { dom, getDomUpdateService, type DOMTarget, type DOMUpdateService } from '@core/dom/dom.ts';
 import type { DomPropertyMap, DomPropertyValue } from '@core/dom/propertyValues.ts';
 import type { ReplaceContentOptions, UpdateHTMLOptions } from '@core/lifecyclemodel/types.ts';
 import { isTrustedHtml, type TrustedHtml } from '@core/security/public.ts';
 import { isArray, isElementNode, isHTMLElement, isNullOrUndefined, isObject, isString } from '@core/typeGuards.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
-
-const normalizeDataAttributeName = (name: string): string => {
-    let normalized = String(name).trim();
-    if (!normalized) return '';
-    normalized = normalized.startsWith('data-') ? normalized.slice(5) : normalized;
-    normalized = normalized
-        .replace(/[_\s]+/g, '-')
-        .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
-        .replace(/-+/g, '-')
-        .replace(/^-+/, '')
-        .toLowerCase();
-    return normalized ? `data-${normalized}` : '';
-};
 
 class LifecycleDomAccess {
     #context: () => Element | Document | null;
@@ -143,13 +131,13 @@ class LifecycleDomAccess {
     }
 
     setDataAttribute(target: DOMTarget, name: string, value: string | null, context?: Element | Document | null): void {
-        const attribute = normalizeDataAttributeName(name);
+        const attribute = normalizeScopedDataAttributeName(name);
         if (attribute) this.updateAttribute(target, attribute, value, context);
     }
 
     getDataAttribute(target: Element | null, name: string): string | null {
         if (!target || !isHTMLElement(target)) return null;
-        const attribute = normalizeDataAttributeName(name);
+        const attribute = normalizeScopedDataAttributeName(name);
         return attribute ? target.getAttribute(attribute) : null;
     }
 

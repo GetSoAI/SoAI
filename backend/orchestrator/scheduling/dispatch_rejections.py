@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from core.errors.error_types import ErrorType
 from core.tasks.task import Task
 from orchestrator.requeue_ownership import release_task_execution_ownership
@@ -12,7 +14,12 @@ from orchestrator.scheduling.dispatching_dependencies import (
 )
 from orchestrator.scheduling.purge_state import PurgeStateSnapshot
 
+if TYPE_CHECKING:
+    from orchestrator.execution.internal_protocols import FailTaskCallable
+    from orchestrator.scheduling.plugin_action_failure import PluginActionFailure
+
 __all__ = (
+    "fail_plugin_dispatch_task",
     "fail_released_dispatch_task",
     "fail_released_purged_dispatch",
     "release_dispatch_admission_ownership",
@@ -46,6 +53,18 @@ async def fail_released_dispatch_task(
         reason,
         allow_failover=allow_failover,
         error_type=error_type,
+    )
+
+
+async def fail_plugin_dispatch_task(
+    fail_task: FailTaskCallable, task: Task, failure: PluginActionFailure
+) -> None:
+    await fail_task(
+        task,
+        failure.message,
+        allow_failover=True,
+        error_type=failure.error_type,
+        public_error=failure.public_error,
     )
 
 

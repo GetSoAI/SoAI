@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import weakref
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -11,6 +12,7 @@ from dataclasses import dataclass
 from core.errors.exceptions import ServiceUnavailableError, StateError, ValidationError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.validation.integers import is_strict_int
+from orchestrator.capacity.slot_lease import PluginSlotLease
 
 __all__ = ("PluginConcurrencyLimiter", "PluginConcurrencySnapshot")
 
@@ -42,6 +44,8 @@ class PluginConcurrencyLimiter:
         self._plugin_name = plugin_name
         self._limit = limit
         self._active_lease_count = 0
+        self._reserved_grants = 0
+        self._issued = weakref.WeakSet[PluginSlotLease]()
         self._waiters: deque[_CapacityWaiter] = deque()
         self._accepting = True
         self._lifecycle_epoch = 0
@@ -68,16 +72,34 @@ class PluginConcurrencyLimiter:
             lifecycle_epoch=self._lifecycle_epoch,
         )
 
-    async def acquire(self) -> None:
+    def issue_lease(self, release: Callable[[], None]) -> PluginSlotLease:
+        try:
+            lease = PluginSlotLease(self._plugin_name, release)
+            self._issued.add(lease)
+            return lease
+        except HANDLED_RUNTIME_EXCEPTIONS:
+            release()
+            raise
+
+    def lease_counts(self) -> tuple[int, int]:
+        held = sum(not lease.released for lease in self._issued)
+        return self._active_lease_count, held + self._reserved_grants
+
+    def try_acquire(self) -> bool:
         if not self._accepting:
             raise self._unavailable_error()
-        if not self._waiters and self._has_available_capacity():
-            self._active_lease_count += 1
-            try:
-                self._observe()
-            except HANDLED_RUNTIME_EXCEPTIONS:
-                self._active_lease_count -= 1
-                raise
+        if self._waiters or not self._has_available_capacity():
+            return False
+        self._active_lease_count += 1
+        try:
+            self._observe()
+        except HANDLED_RUNTIME_EXCEPTIONS:
+            self._active_lease_count -= 1
+            raise
+        return True
+
+    async def acquire(self) -> None:
+        if self.try_acquire():
             return
         loop = asyncio.get_running_loop()
         waiter = _CapacityWaiter(
@@ -99,6 +121,9 @@ class PluginConcurrencyLimiter:
                 self._remove_waiter(waiter)
                 self._observe()
             raise
+        finally:
+            if waiter.granted:
+                self._reserved_grants -= 1
         if waiter.lifecycle_epoch != self._lifecycle_epoch or not self._accepting:
             self._return_reserved_lease()
             raise self._unavailable_error()
@@ -151,6 +176,7 @@ class PluginConcurrencyLimiter:
             if waiter.future.done():
                 continue
             self._active_lease_count += 1
+            self._reserved_grants += 1
             waiter.granted = True
             waiter.future.set_result(None)
 

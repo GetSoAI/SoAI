@@ -9,10 +9,11 @@
         height: 100%;
         padding: var(--space-3);
         overflow: hidden;
+        cursor: pointer;
     }
 
     :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-memory-swap-shell {
-        --memory-swap-accent-ram: color-mix(in srgb, var(--accent-green) 82%, var(--accent-cyan));
+        --memory-swap-accent-ram: color-mix(in srgb, var(--accent-green-default) 82%, var(--accent-cyan));
         --memory-swap-accent-swap: color-mix(in srgb, var(--status-orange) 78%, var(--status-red));
         --memory-swap-process-row-size: calc(21rem / 10);
         --memory-swap-process-list-size: calc(var(--memory-swap-process-row-size) + var(--memory-swap-process-row-size) + var(--memory-swap-process-row-size) + var(--space-05) + var(--space-05));
@@ -105,7 +106,14 @@
     }
 
     :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-memory-swap-process-fill {
+        --memory-swap-process-fill-scale: 0;
+        width: 100%;
         height: 100%;
+        scale: var(--memory-swap-process-fill-scale) 1;
+        transform-origin: var(--inline-start-percent) center;
+        transition:
+            scale var(--duration-400) var(--ease-emphasized),
+            background-color var(--transition-normal);
         border-radius: var(--control-progress-radius);
         background-color: var(--memory-swap-process-accent);
         background-image: var(--control-progress-fill-surface);
@@ -119,5 +127,15 @@
         justify-content: center;
         min-height: 5rem;
         text-align: center;
+    }
+
+    body.reduce-motions :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-memory-swap-process-fill {
+        transition: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-memory-swap-process-fill {
+            transition: none;
+        }
     }
 }

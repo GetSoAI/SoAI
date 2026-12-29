@@ -1,17 +1,22 @@
 /* SoAI - Chat feature agent shell session result parsing [frontend/assets/ts/features/chat/agent/agentShellSessionResultParsing.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isToolPreviewOmissionSummary } from '@core/chat/toolPreviewOmission.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { parseRequiredJsonText } from '@core/serialization/json.ts';
-import { readNonNegativeIntegerOrNullValue } from '@core/types/payloadNumberReaders.ts';
-import type { JsonValue } from '@core/types/jsonValues.ts';
+import { readFiniteIntegerOrNullValue, readNonNegativeIntegerOrNullValue } from '@core/types/payloadNumberReaders.ts';
+import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 import { isArray, isObject, isString } from '@core/typeGuards.ts';
+import { decodeShellOutputRange, decodeShellOutputWindow, serializeShellOutputRange, serializeShellOutputWindow, type ShellOutputRange, type ShellOutputWindow } from '@core/api/contracts/shellOutputContracts.ts';
 
 type ParsedShellSessionToolResult = {
     sessionId: number;
     output: string;
     exitCode: number | null;
+    closed: boolean;
+    outputRange?: ShellOutputRange | null;
+    outputWindow?: ShellOutputWindow | null;
 };
 
 const parseShellSessionId = (value: JsonValue | null | undefined): number | null => readNonNegativeIntegerOrNullValue(value);
@@ -20,7 +25,7 @@ const parseShellExitCode = (value: JsonValue | null | undefined): number | null 
     if (value === null || value === undefined) {
         return null;
     }
-    return readNonNegativeIntegerOrNullValue(value);
+    return readFiniteIntegerOrNullValue(value);
 };
 
 const parseShellOutput = (value: JsonValue | null | undefined): string | null => {
@@ -30,12 +35,12 @@ const parseShellOutput = (value: JsonValue | null | undefined): string | null =>
     return value;
 };
 
-const tryParseShellSessionToolResultRecord = (record: Record<string, JsonValue | null | undefined>): ParsedShellSessionToolResult | null => {
+const tryParseShellSessionToolResultRecord = (record: JsonObject): ParsedShellSessionToolResult | null => {
     const sessionId = parseShellSessionId(record['session_id']);
     if (sessionId === null) {
         return null;
     }
-    const output = parseShellOutput(record['output']);
+    const output = record['output'] === undefined && isToolPreviewOmissionSummary(record) ? '' : parseShellOutput(record['output']);
     if (output === null) {
         return null;
     }
@@ -43,7 +48,10 @@ const tryParseShellSessionToolResultRecord = (record: Record<string, JsonValue |
     return {
         sessionId: sessionId,
         output,
-        exitCode: exitCode
+        outputRange: decodeShellOutputRange(record),
+        outputWindow: decodeShellOutputWindow(record),
+        exitCode: exitCode,
+        closed: record['status'] === 'closed'
     };
 };
 
@@ -72,14 +80,15 @@ const tryParseShellSessionToolResult = (value: JsonValue | null | undefined): Pa
 
 const isShellSessionInProgressToolResult = (value: JsonValue | null | undefined): boolean => {
     const parsed = tryParseShellSessionToolResult(value);
-    return parsed !== null && parsed.exitCode === null;
+    return parsed !== null && parsed.exitCode === null && !parsed.closed;
 };
 
 const serializeShellSessionToolResult = (parsed: ParsedShellSessionToolResult): Record<string, JsonValue | null> => {
+    const output = parsed.outputWindow ? serializeShellOutputWindow(parsed.outputWindow) : parsed.outputRange ? serializeShellOutputRange(parsed.outputRange) : { 'session_id': parsed.sessionId, output: parsed.output };
     return {
-        sessionId: parsed.sessionId,
-        output: parsed.output,
-        exitCode: parsed.exitCode
+        ...output,
+        'exit_code': parsed.exitCode,
+        ...(parsed.closed ? { status: 'closed' } : {})
     };
 };
 

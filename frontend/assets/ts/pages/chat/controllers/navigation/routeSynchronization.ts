@@ -3,7 +3,7 @@
 
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
-import { buildChatBaseRoute, buildChatConversationRoute } from '@features/chat/public.ts';
+import { buildChatBaseRoute, buildChatConversationRoute } from '@core/chat/chatRoutes.ts';
 import type { PageServicesOwnerHost } from '@core/routing/pages/basepagecore/PageServices.ts';
 import type { PageRouting } from '@core/routing/router/types.ts';
 import { buildQueryRoute } from '@core/routing/router/queryParameters.ts';

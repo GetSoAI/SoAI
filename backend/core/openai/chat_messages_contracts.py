@@ -19,6 +19,7 @@ __all__ = (
     "TOOL_SEQUENCE_ERROR_TOOL_CALL_ID_NOT_ACTIVE",
     "TOOL_SEQUENCE_ERROR_TOOL_CALL_ID_REQUIRED",
     "TOOL_SEQUENCE_ERROR_TOOL_MESSAGE_WITHOUT_ASSISTANT_TOOL_CALLS",
+    "build_tool_sequence_validation_error",
     "extract_expected_tool_call_ids",
     "extract_valid_tool_call_ids",
     "is_internal_chat_messages_tool_sequence_contract_violation_message",
@@ -57,6 +58,16 @@ _TOOL_SEQUENCE_CONTRACT_MESSAGES: frozenset[str] = frozenset(
 def is_internal_chat_messages_tool_sequence_contract_violation_message(message: str) -> bool:
     normalized = str(message or "").strip()
     return normalized in _TOOL_SEQUENCE_CONTRACT_MESSAGES
+
+
+def build_tool_sequence_validation_error(message: str, *, details: JSONDict) -> ValidationError:
+    error = ValidationError(message, details=details)
+    error.public_message = (
+        "Tool-call history is invalid. Return exactly one tool result for every assistant "
+        "tool-call ID before sending another message, then retry."
+    )
+    error.public_param = "messages"
+    return error
 
 
 def extract_expected_tool_call_ids(
@@ -137,7 +148,7 @@ def validate_internal_chat_messages_contracts(payload: JSONDict) -> None:
         if role == "tool":
             active_tool_call_ids_value = expected_tool_call_ids
             if active_tool_call_ids_value is None:
-                raise ValidationError(
+                raise build_tool_sequence_validation_error(
                     TOOL_SEQUENCE_ERROR_TOOL_MESSAGE_WITHOUT_ASSISTANT_TOOL_CALLS,
                     details={"param": f"messages[{index}].role"},
                 )
@@ -145,7 +156,7 @@ def validate_internal_chat_messages_contracts(payload: JSONDict) -> None:
             tool_call_id_value = message.get("tool_call_id")
             tool_call_id = tool_call_id_value.strip() if isinstance(tool_call_id_value, str) else ""
             if not tool_call_id:
-                raise ValidationError(
+                raise build_tool_sequence_validation_error(
                     TOOL_SEQUENCE_ERROR_TOOL_CALL_ID_REQUIRED,
                     details={"param": f"messages[{index}].tool_call_id"},
                 )
@@ -153,7 +164,7 @@ def validate_internal_chat_messages_contracts(payload: JSONDict) -> None:
                 source_index = (
                     expected_tool_call_ids_index if expected_tool_call_ids_index is not None else 0
                 )
-                raise ValidationError(
+                raise build_tool_sequence_validation_error(
                     TOOL_SEQUENCE_ERROR_TOOL_CALL_ID_NOT_ACTIVE,
                     details={
                         "param": f"messages[{index}].tool_call_id",
@@ -161,7 +172,7 @@ def validate_internal_chat_messages_contracts(payload: JSONDict) -> None:
                     },
                 )
             if tool_call_id in satisfied_tool_call_ids:
-                raise ValidationError(
+                raise build_tool_sequence_validation_error(
                     TOOL_SEQUENCE_ERROR_DUPLICATE_TOOL_RESULT,
                     details={"param": f"messages[{index}].tool_call_id"},
                 )
@@ -172,7 +183,7 @@ def validate_internal_chat_messages_contracts(payload: JSONDict) -> None:
                 expected_tool_call_ids_index = None
             continue
         if expected_tool_call_ids is not None:
-            raise ValidationError(
+            raise build_tool_sequence_validation_error(
                 TOOL_SEQUENCE_ERROR_NON_TOOL_BEFORE_ALL_RESULTS,
                 details={"param": f"messages[{index}].role"},
             )
@@ -193,7 +204,7 @@ def validate_internal_chat_messages_contracts(payload: JSONDict) -> None:
             details={"param": f"messages[{index}].role"},
         )
     if expected_tool_call_ids is not None:
-        raise ValidationError(
+        raise build_tool_sequence_validation_error(
             TOOL_SEQUENCE_ERROR_MISSING_TOOL_RESULTS,
             details={"param": "messages"},
         )

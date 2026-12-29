@@ -15,7 +15,9 @@ from core.mcp.tool_name_suggestions import (
     suggest_tool_names,
 )
 from core.openai.tool_call_arguments import normalize_openai_tool_call_arguments
+from core.openai.tool_calls import is_incomplete_tool_call_finish_reason
 from core.types.json import JSONDict, JSONValue
+from core.validation.json_schema import describe_json_schema_mismatch
 from features.agent.runtime.tool_argument_field_policy import (
     CONTENT_ARGUMENT_FIELD_KEYS,
     string_contains_internal_truncation_marker,
@@ -31,6 +33,8 @@ _INTERNAL_TRUNCATION_MARKER_CODE: str = "internal_truncation_marker_in_tool_argu
 _TRUNCATED_TOOL_CALL_CODE: str = "truncated_tool_call_output"
 _MISSING_TOOL_NAME_CODE: str = "missing_tool_call_name"
 _UNAVAILABLE_TOOL_NAME_CODE: str = "unavailable_tool_call_name"
+_ARGUMENT_SCHEMA_MISMATCH_CODE: str = "tool_arguments_schema_mismatch"
+_ARGUMENT_SCHEMA_UNAVAILABLE_CODE: str = "tool_argument_schema_unavailable"
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,15 +55,12 @@ def validate_tool_call_protocol(
 ) -> ToolCallProtocolViolation | None:
     if not tool_calls:
         return None
-    if finish_reason == "length":
+    if is_incomplete_tool_call_finish_reason(finish_reason):
         return _build_batch_violation(
             tool_calls=tool_calls,
             primary_tool_call=tool_calls[0],
             code=_TRUNCATED_TOOL_CALL_CODE,
-            error_message=(
-                "The model output ended with finish_reason=length while tool calls were present. "
-                "The tool-call payload may be incomplete, so it was not executed."
-            ),
+            error_message=f"The model output ended with finish_reason={finish_reason} while tool calls were present. The tool-call payload may be incomplete, so it was not executed.",
             received_argument_type="truncated",
         )
     for tool_call in tool_calls:
@@ -90,6 +91,7 @@ def validate_tool_call_protocol(
             )
         arguments_payload, _arguments_json, arguments_error = normalize_openai_tool_call_arguments(
             tool_call.get("arguments"),
+            tool_name=tool_name,
         )
         if arguments_error is not None:
             return _build_batch_violation(
@@ -98,6 +100,34 @@ def validate_tool_call_protocol(
                 code=_INVALID_ARGUMENTS_CODE,
                 error_message=arguments_error,
                 received_argument_type=_describe_argument_type(tool_call.get("arguments")),
+            )
+        argument_schema = _tool_argument_schema(available_tool_map[tool_name])
+        if argument_schema is None:
+            return _build_batch_violation(
+                tool_calls=tool_calls,
+                primary_tool_call=tool_call,
+                code=_ARGUMENT_SCHEMA_UNAVAILABLE_CODE,
+                error_message=(
+                    "The selected tool has no valid argument schema, so the tool call was not "
+                    "executed."
+                ),
+                received_argument_type="object",
+            )
+        mismatch = (
+            "$ must be a JSON object."
+            if arguments_payload is None
+            else describe_json_schema_mismatch(arguments_payload, argument_schema)
+        )
+        if mismatch is not None:
+            return _build_batch_violation(
+                tool_calls=tool_calls,
+                primary_tool_call=tool_call,
+                code=_ARGUMENT_SCHEMA_MISMATCH_CODE,
+                error_message=(
+                    "Tool arguments do not satisfy the selected tool's schema, so the tool "
+                    f"call was not executed. {mismatch}"
+                ),
+                received_argument_type="object",
             )
         if arguments_payload is not None and _has_internal_marker_in_content_arguments(
             arguments_payload,
@@ -113,6 +143,19 @@ def validate_tool_call_protocol(
                 received_argument_type="internal_truncation_marker",
             )
     return None
+
+
+def _tool_argument_schema(tool_entry: dict[str, JSONValue]) -> JSONDict | None:
+    definition = tool_entry.get("definition")
+    if not isinstance(definition, dict):
+        return None
+    function = definition.get("function")
+    if not isinstance(function, dict):
+        return None
+    parameters = function.get("parameters")
+    if not isinstance(parameters, dict):
+        return None
+    return parameters
 
 
 def _build_batch_violation(

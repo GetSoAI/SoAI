@@ -27,10 +27,17 @@ __all__ = (
     "capture_original_plugin_state_noncritical",
     "require_runtime_state",
     "resolve_retained_backend_state",
+    "stop_running_backend",
 )
 
 OPERATION_RETAINED_BACKEND = "plugins.actions.backend_lifecycle_state.retained_backend"
 RETAINED_BACKEND_FAILURES: tuple[type[Exception], ...] = (*RECOVERABLE_EXCEPTIONS, OSError)
+
+
+async def stop_running_backend(instance: PluginInstanceProtocol) -> bool:
+    if not await instance.get_backend_process_pids():
+        return True
+    return await instance.stop() and not await instance.get_backend_process_pids()
 
 
 async def resolve_retained_backend_state(
@@ -60,12 +67,7 @@ async def resolve_retained_backend_state(
                 status_payload=status,
             )
             return state
-        if await instance.get_backend_process_pids():
-            if not await instance.stop():
-                return fallback_state
-            if await instance.get_backend_process_pids():
-                return fallback_state
-        return PLUGIN_STATE_STOPPED
+        return PLUGIN_STATE_STOPPED if await stop_running_backend(instance) else fallback_state
     except RETAINED_BACKEND_FAILURES as exception:
         log_exception(
             logger,

@@ -25,7 +25,7 @@ from core.mutations.identity_window import (
 )
 from core.plugins.backend_mutation_admission import build_backend_mutation_admission
 from core.plugins.backend_update_records import BackendAutoAttempt, BackendUpdateRecord
-from core.plugins.builtin_names import BUILTIN_PLUGIN_NAMES
+from core.plugins.builtin_names import builtin_plugin_names
 from core.runtime.network_policy import is_offline_mode_enabled
 from core.tasks.creation import create_streaming_task
 from core.tasks.enums import TaskStatus
@@ -55,11 +55,10 @@ def automatic_backend_update_enabled(
     manager: PluginManagerRuntimeProtocol, plugin_name: str
 ) -> bool:
     return (
-        plugin_name in BUILTIN_PLUGIN_NAMES
+        plugin_name in builtin_plugin_names()
         and manager.dependencies.core.config.get_bool("PLUGINS.BACKEND_UPDATES.AUTO_UPDATE_BUILTIN")
         and not is_offline_mode_enabled(manager.dependencies.infrastructure.runtime_flags)
         and not manager.dependencies.infrastructure.runtime_health.repair_plane
-        and not manager.dependencies.infrastructure.runtime_health.restart_pending.is_set()
         and not manager.lifecycle.disabled
         and not manager.lifecycle.shutdown_event.is_set()
     )

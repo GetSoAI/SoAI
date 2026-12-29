@@ -8,13 +8,14 @@ import { monotonicMs } from '@core/time/clock.ts';
 import { withAbortableTimeout } from '@core/primitives/withAbortableTimeout.ts';
 import { awaitPresentationFrame } from '@core/runtime/animationFrames.ts';
 import { ensureError } from '@core/errors/coerce.ts';
-import { isFunction, isThenable } from '@core/typeGuards.ts';
+import { isFunction } from '@core/typeGuards.ts';
 
 const PAGE_TRANSITIONING_IN = 'page-transitioning-in';
 const PAGE_CONTENT_READY = 'page-content-ready';
 const PAGE_TRANSITION_SURFACE_SELECTOR = '[data-page-transition-surface="true"]';
 const PAGE_TRANSITION_MODE_ATTRIBUTE = 'data-page-transition-mode';
 const PAGE_EXITING_ATTRIBUTE = 'data-page-exiting';
+const PAGE_HANDOFF_PRESENTATION_ATTRIBUTE = 'data-page-handoff-presentation';
 const ANIMATION_WAIT_TIMEOUT_MS = 1500;
 
 interface PageTransitionSurfaceResolution {
@@ -26,18 +27,13 @@ const isReduceMotionsEnabled = (): boolean => {
     return isReducedAnimationScope(dom.getDocument());
 };
 
+const resolveReadySection = (container: Element): Element | null => dom.resolve(`[data-section].${PAGE_CONTENT_READY}`, container);
+
 const resolveActiveSection = (container: Element): Element | null => {
     if (!container) {
         throw new Error('Container is required');
     }
-    const selectors = [`[data-section].${PAGE_CONTENT_READY}`, `[data-section].${PAGE_TRANSITIONING_IN}`, '[data-section]'];
-    for (const selector of selectors) {
-        const section = dom.resolve(selector, container);
-        if (section) {
-            return section;
-        }
-    }
-    return null;
+    return resolveReadySection(container) ?? dom.resolve(`[data-section].${PAGE_TRANSITIONING_IN}`, container) ?? dom.resolve('[data-section]', container);
 };
 
 const requirePageTransitionSurface = (section: Element): PageTransitionSurfaceResolution => {
@@ -85,17 +81,6 @@ const readElementAnimations = (element: Element, subtree: boolean): Animation[] 
     }
 };
 
-const resolveAnimationCandidates = async (element: Element, subtree: boolean, signal: AbortSignal): Promise<Animation[]> => {
-    let candidates = readElementAnimations(element, subtree);
-    if (candidates.length > 0) {
-        return candidates;
-    }
-    await awaitPresentationFrame(signal, 'Animation discovery aborted.');
-    throwIfAborted(signal);
-    candidates = readElementAnimations(element, subtree);
-    return candidates;
-};
-
 const waitForElementAnimations = async (element: Element, { ensureStarted = true, subtree = false, signal = null, requireAnimation = false, animations = null }: { ensureStarted?: boolean; subtree?: boolean; signal?: AbortSignal | null; requireAnimation?: boolean; animations?: readonly Animation[] | null } = {}): Promise<void> => {
     if (!element) {
         throw new Error('Page transition animation target is required');
@@ -113,29 +98,28 @@ const waitForElementAnimations = async (element: Element, { ensureStarted = true
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     try {
-        await runWithAbortSignalScope([signal, visibilityAbort.signal], (presentationSignal) =>
-            withAbortableTimeout(
-                (timeoutSignal) =>
-                    runWithAbortSignalScope([presentationSignal, timeoutSignal], async (waitSignal) => {
+        await withAbortableTimeout(
+            (timeoutSignal) =>
+                runWithAbortSignalScope([signal, visibilityAbort.signal, timeoutSignal], async (waitSignal) => {
+                    throwIfAborted(waitSignal);
+                    if (ensureStarted && animations === null) await awaitPresentationFrame(waitSignal, 'Animation startup aborted.');
+                    throwIfAborted(waitSignal);
+                    const resolveCandidates = (): Animation[] => (animations ?? readElementAnimations(element, subtree)).filter((animation) => animation.effect !== null && Number.isFinite(animation.effect.getComputedTiming().endTime));
+                    let animationCandidates = resolveCandidates();
+                    if (requireAnimation && animations === null && animationCandidates.length === 0) {
+                        await awaitPresentationFrame(waitSignal, 'Animation discovery aborted.');
                         throwIfAborted(waitSignal);
-                        if (ensureStarted) await awaitPresentationFrame(waitSignal, 'Animation startup aborted.');
-                        throwIfAborted(waitSignal);
-                        const animationCandidates = animations ?? (await resolveAnimationCandidates(element, subtree, waitSignal));
-                        throwIfAborted(waitSignal);
-                        assertDeadline();
-                        const waitTasks: Promise<void>[] = [];
-                        for (const candidate of animationCandidates) {
-                            const finished = candidate.finished;
-                            if (isThenable(finished)) waitTasks.push(Promise.resolve(finished).then(() => undefined));
-                        }
-                        if (requireAnimation && waitTasks.length === 0) {
-                            throw new Error(`Page transition target ${element.nodeName} did not start an animation`);
-                        }
-                        await raceWithAbortSignal(Promise.all(waitTasks), waitSignal);
-                        assertDeadline();
-                    }),
-                { timeoutMs: ANIMATION_WAIT_TIMEOUT_MS, timeoutMessage }
-            )
+                        animationCandidates = resolveCandidates();
+                    }
+                    assertDeadline();
+                    const waitTasks = animationCandidates.map((candidate) => candidate.finished);
+                    if (requireAnimation && waitTasks.length === 0) {
+                        throw new Error(`Page transition target ${element.nodeName} did not start an animation`);
+                    }
+                    await raceWithAbortSignal(Promise.all(waitTasks), waitSignal);
+                    assertDeadline();
+                }),
+            { timeoutMs: ANIMATION_WAIT_TIMEOUT_MS, timeoutMessage }
         );
     } catch (error) {
         if (isAbortError(error) && (signal?.aborted || visibilityAbort.signal.aborted)) return;
@@ -145,5 +129,5 @@ const waitForElementAnimations = async (element: Element, { ensureStarted = true
     }
 };
 
-export { PAGE_CONTENT_READY, PAGE_EXITING_ATTRIBUTE, PAGE_TRANSITIONING_IN, PAGE_TRANSITION_MODE_ATTRIBUTE, isReduceMotionsEnabled, resolveActiveSection, requirePageTransitionSurface, revealMountedPageSection, readElementAnimations, waitForElementAnimations };
+export { PAGE_CONTENT_READY, PAGE_EXITING_ATTRIBUTE, PAGE_HANDOFF_PRESENTATION_ATTRIBUTE, PAGE_TRANSITIONING_IN, PAGE_TRANSITION_MODE_ATTRIBUTE, isReduceMotionsEnabled, resolveActiveSection, resolveReadySection, requirePageTransitionSurface, revealMountedPageSection, readElementAnimations, waitForElementAnimations };
 export type { PageTransitionSurfaceResolution };

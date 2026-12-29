@@ -192,4 +192,4 @@ const getDiscoveryService = (): DiscoveryService => {
     return discoveryServiceInstance;
 };
 
-export { DiscoveryService, READY_EVENT, getDiscoveryService };
+export { DiscoveryService, getDiscoveryService };

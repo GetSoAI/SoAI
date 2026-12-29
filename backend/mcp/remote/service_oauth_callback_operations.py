@@ -100,6 +100,8 @@ async def complete_oauth_callback_method(
         required_scopes=required_scopes,
         granted_scopes=granted_scopes,
     )
+    if oauth_status == "ready":
+        await self.connection_manager.disconnect_from_server(flow_state.server_id)
     await self.db_mcp.update_mcp_server(
         flow_state.server_id,
         {

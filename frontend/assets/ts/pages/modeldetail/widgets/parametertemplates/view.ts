@@ -8,13 +8,15 @@ import { renderSettingItem } from '@core/settings/settingsMarkup.ts';
 import { isArray } from '@core/typeGuards.ts';
 import { isJsonArray, isJsonObject } from '@core/types/jsonValues.ts';
 import { renderIconSlot } from '@core/ui/icons/view.ts';
-import { ACTION_BACKEND_DOCUMENTATION, ACTION_PARAMETER_NAVIGATE_CATEGORY, ACTION_PARAMETER_REVERT, ACTION_PARAMETER_SELECT_GROUP, ACTION_PARAMETER_SELECT_VIEW } from '@features/modeldetail/public.ts';
+import { ACTION_PARAMETER_NAVIGATE_CATEGORY, ACTION_PARAMETER_REVERT, ACTION_PARAMETER_SELECT_GROUP, ACTION_PARAMETER_SELECT_VIEW } from '@features/modeldetail/public.ts';
 import { resolveParameterCategoryLabel } from '@pages/modeldetail/contracts/parameterCategoryMetadata.ts';
-import type { NamedParameter, ParameterCollection, ParameterDefinition, ParameterTemplateContext, ParameterGroup, ParameterTemplateOptions, ParameterView } from '@pages/modeldetail/contracts/parameterTypes.ts';
+import type { NamedParameter, ParameterCollection, ParameterDefinition } from '@core/models/modelParameterTypes.ts';
+import type { ParameterTemplateContext, ParameterGroup, ParameterTemplateOptions, ParameterView } from '@pages/modeldetail/contracts/parameterTypes.ts';
 import { PARAMETER_GROUPS, PARAMETER_VIEWS } from '@pages/modeldetail/controllers/parameterviewmanager/constants.ts';
 import { requireConfiguredIcon } from '@pages/modeldetail/guards/guards.ts';
 import { renderArrayInput, renderBooleanInput, renderChoiceInput, renderNumericInput, renderObjectInput, renderTextInput } from '@pages/modeldetail/widgets/parametertemplates/parameterPresetRenderingWidget.ts';
-import { createRenderContext, normalizeParameterType, resolveParameterDefinition, resolveParameterInputId, resolveParameterValue } from '@pages/modeldetail/widgets/parametertemplates/state.ts';
+import { resolveParameterValue } from '@pages/modeldetail/mappers/parameterValueNormalization.ts';
+import { createRenderContext, normalizeParameterType, resolveParameterDefinition, resolveParameterInputId } from '@pages/modeldetail/widgets/parametertemplates/state.ts';
 
 type ParameterCategoryGroup = { key: string; label: string; parameters: NamedParameter[] };
 
@@ -24,7 +26,7 @@ const renderParameterControlInternal = (context: ParameterTemplateContext, param
     const { key } = parameter;
     const definition = resolveParameterDefinition(parameter.definition);
     const { type = 'string', minimum, maximum, itemType, valueCount, choices } = definition;
-    const resolvedValue = resolveParameterValue(parameter, definition);
+    const resolvedValue = resolveParameterValue(parameter);
     const id = resolveParameterInputId(key);
     const parameterType = normalizeParameterType(type);
     const placeholder = resolvedValue === null ? i18n.t('modelDetail.parameters.backendDefault') : undefined;
@@ -33,6 +35,7 @@ const renderParameterControlInternal = (context: ParameterTemplateContext, param
         return renderBooleanInput(context, {
             id,
             key,
+            automatic: Boolean(definition.requestDefaults),
             value: typeof resolvedValue === 'boolean' || typeof resolvedValue === 'string' ? resolvedValue : null
         });
     }
@@ -73,7 +76,8 @@ const renderParameterControlInternal = (context: ParameterTemplateContext, param
             id,
             key,
             value: resolvedValue ?? undefined,
-            choices
+            choices,
+            automatic: Boolean(definition.requestDefaults)
         });
     }
 
@@ -92,6 +96,8 @@ const renderParameterBadges = (context: ParameterTemplateContext, parameter: Nam
 const renderParameterHelp = (context: ParameterTemplateContext, definition: ParameterDefinition): string => {
     const { description = '', aliases = [], type, itemType, minimum, maximum } = definition;
     const hints = [aliases.length > 0 ? `${i18n.t('modelDetail.parameters.aliasesPrefix')} ${aliases.join(', ')}` : '', type === 'array' && itemType ? context.describeArray(itemType) : '', type === 'object' ? i18n.t('modelDetail.parameters.jsonObject') : '', minimum !== undefined && maximum !== undefined ? i18n.t('modelDetail.parameters.range', { min: minimum, max: maximum }) : ''].filter(Boolean);
+    const embeddingDefault = definition.requestDefaults?.['embeddings'];
+    if (embeddingDefault !== undefined) hints.push(i18n.t('modelDetail.parameters.requestDefault', { value: JSON.stringify(embeddingDefault) }));
     const descriptionMarkup = description ? `<span class="model-parameter-description">${securityApi.escapeHtml(description)}</span>` : '';
     const hintsMarkup = hints.length ? `<span class="model-parameter-hints">${hints.map((hint) => `<span>${securityApi.escapeHtml(hint)}</span>`).join('')}</span>` : '';
     return descriptionMarkup + hintsMarkup;
@@ -139,7 +145,7 @@ const renderCategorySection = (context: ParameterTemplateContext, group: Paramet
                 <h3 class="card-title category-title">${securityApi.escapeHtml(group.label)}</h3>
                 <span class="param-count">${securityApi.escapeHtml(i18n.plural('modelDetail.parameters.count', count, { count: i18n.formatNumber(count) }))}</span>
             </div>
-            <div class="model-parameter-group setting-grid">${group.parameters.map((parameter) => renderParameter(context, parameter)).join('')}</div>
+            <div class="model-parameter-group setting-grid ui-recessed-surface">${group.parameters.map((parameter) => renderParameter(context, parameter)).join('')}</div>
         </section>`;
 };
 
@@ -175,7 +181,7 @@ const renderBackendDocumentationCallout = (context: ParameterTemplateContext): s
     return `
         <div class="model-parameter-doc-callout glass-surface-full">
             <p class="model-parameter-doc-description">${i18n.t('modelDetail.parameters.backendDocumentationDescription')}</p>
-            <a class="ui-button ui-button--sm" id="backend-doc-button" data-action="${ACTION_BACKEND_DOCUMENTATION}" target="_blank" rel="noopener noreferrer" aria-disabled="true" tabindex="-1">${iconMarkup.html}<span>${label}</span></a>
+            <a class="ui-button ui-button--sm external-link-confirmation" id="backend-doc-button" data-external-link-type="backend-documentation" target="_blank" rel="noopener noreferrer" aria-disabled="true" tabindex="-1">${iconMarkup.html}<span>${label}</span></a>
         </div>`;
 };
 

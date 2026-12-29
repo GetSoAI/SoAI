@@ -91,7 +91,7 @@
         padding: var(--space-2) var(--space-35);
         border: none;
         border-bottom: var(--border-width-1) solid var(--glass-border-strong);
-        background: var(--title-bar-background);
+        background: var(--surface-header-background);
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
         box-shadow: var(--glass-shadow-base);
@@ -105,32 +105,39 @@
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-section--mcp-collapsible > .mcp-tool-group-header:hover,
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-section--mcp-collapsible > .mcp-tool-group-header:focus-within {
-        background: var(--title-bar-background);
+    :where([data-section='settings'], [data-page-scope='settings']) .settings-section--mcp-collapsible > .mcp-tool-group-header:has(.mcp-tool-group-chevron-button:focus-visible) {
+        background: var(--surface-header-background);
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-section--mcp-collapsible > .settings-mcp-section-body {
-        display: none;
-        opacity: 1;
-        transform: none;
-        overflow: visible;
-        pointer-events: auto;
-        transition: none;
         padding: 0;
     }
 
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-section--mcp-collapsible.is-expanded > .settings-mcp-section-body {
-        display: block;
-        border-top: var(--border-width-1) solid var(--glass-border-subtle);
+    :where([data-section='settings'], [data-page-scope='settings']) .settings-section--mcp-collapsible.is-collapsed > .settings-mcp-section-body {
+        transform: translateY(calc(-1 * var(--space-2)));
     }
 
-    :where([data-section='settings'], [data-page-scope='settings']) .settings-section--mcp-tokens.is-expanded > .settings-mcp-section-body {
-        display: flex;
-        flex-direction: column;
+    :where([data-section='settings'], [data-page-scope='settings']) .mcp-catalog-entry {
+        content-visibility: auto;
+        contain-intrinsic-block-size: auto var(--control-height);
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-section--mcp-collapsible .mcp-tool-group-body-inner {
         gap: var(--space-3);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .settings-section--mcp-config.is-expanded > .settings-mcp-section-body:not(.is-toggling) {
+        display: block;
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .settings-section--mcp-collapsible.is-collapsed > .settings-mcp-section-body:not(.is-toggling) .mcp-tool-group-body-inner {
+        display: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        :where([data-section='settings'], [data-page-scope='settings']) .settings-section--mcp-collapsible :is(.settings-mcp-section-body, .mcp-tool-group-body-inner) {
+            transition: none;
+        }
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-section--mcp .settings-group {
@@ -170,6 +177,8 @@
         }
 
         :where([data-section='settings'], [data-page-scope='settings']) .settings-section--mcp-config .mcp-tool-group-body-inner > :is(.settings-group, .settings-config-group) {
+            display: inline-flex;
+            vertical-align: top;
             margin-bottom: var(--space-4);
         }
 

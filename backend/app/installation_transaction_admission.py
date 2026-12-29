@@ -1,12 +1,16 @@
-"""SoAI - Exclusive admission of update and backup restore transactions [backend/app/installation_transaction_admission.py]"""
+"""SoAI - Exclusive admission of installation state changes [backend/app/installation_transaction_admission.py]"""
 # SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Generator
+import sys
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
+from typing import TYPE_CHECKING
 
+from core.bootstrap.install_locks import inherited_install_lock_is_valid
+from core.bootstrap.launcher_config import is_fresh_core_archive_initialization
 from core.bootstrap.lock import (
     INSTALLATION_TRANSACTION_LOCK_FILENAME,
     acquire_interprocess_lock,
@@ -15,7 +19,12 @@ from core.bootstrap.lock import (
 from core.errors.exceptions import ConflictError, StateError
 from core.filesystem.path_coercion import normalize_filesystem_path
 from core.meta.paths import join_data_abs
-from core.timing.constants import CONTROL_TIMEOUT_SEC
+from core.security.public_text_redaction import redact_public_text_fragments
+from core.system.commands import run_argv_capture
+from core.timing.constants import CONTROL_TIMEOUT_SEC, EXTENDED_TIMEOUT_SEC
+
+if TYPE_CHECKING:
+    from core.bootstrap.install_diagnostics import InstallDiagnostics
 
 __all__ = (
     "INSTALLATION_TRANSACTION_LOCK_FILENAME",
@@ -24,6 +33,7 @@ __all__ = (
     "TRANSACTION_PREFIX",
     "guard_installation_transaction_admission",
     "list_update_transaction_storage",
+    "prepare_fresh_core_archive_database",
     "reject_unfinished_installation_transactions",
 )
 
@@ -55,6 +65,42 @@ def guard_installation_transaction_admission(
         )
         reject_unfinished_installation_transactions(project_root)
         yield
+
+
+def prepare_fresh_core_archive_database(
+    project_root: str, arguments: Sequence[str], *, diagnostics: InstallDiagnostics | None = None
+) -> None:
+    if not is_fresh_core_archive_initialization(project_root, arguments):
+        return
+    with guard_installation_transaction_admission(
+        project_root, inherited_install_lock_validator=inherited_install_lock_is_valid
+    ):
+        result = run_argv_capture(
+            [
+                sys.executable,
+                "-P",
+                "-c",
+                """import sys
+from database.fresh_database import create_fresh_core_archive_database
+create_fresh_core_archive_database(sys.argv[1], sys.argv[2:])
+""",
+                project_root,
+                *arguments,
+            ],
+            cwd=project_root,
+            env={**os.environ, "PYTHONPATH": os.path.join(project_root, "backend")},
+            timeout=EXTENDED_TIMEOUT_SEC,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if diagnostics is not None:
+            diagnostics.record_command_result("Initialize fresh archive database", result)
+        if result.return_code != 0:
+            stderr = result.stderr.strip()
+            diagnostic = redact_public_text_fragments(stderr.splitlines()[-1]) if stderr else ""
+            raise StateError(
+                f"Could not initialize the fresh archive database (exit {result.return_code}). {diagnostic}"
+            )
 
 
 def list_update_transaction_storage(project_root: str) -> tuple[str, ...]:

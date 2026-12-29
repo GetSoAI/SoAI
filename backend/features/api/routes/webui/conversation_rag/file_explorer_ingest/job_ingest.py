@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
+from core.concurrency.bounded_blocking import run_bounded_blocking_call
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import RateLimitError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
@@ -151,7 +152,9 @@ async def ingest_files_under_path(
             )
             continue
         try:
-            real_path = file_explorer_core.resolve_real_path(
+            real_path = await run_bounded_blocking_call(
+                api_context.dependencies.file_content_pool,
+                file_explorer_core.resolve_real_path,
                 root_scope,
                 virtual_file_path,
             )

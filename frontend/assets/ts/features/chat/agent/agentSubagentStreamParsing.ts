@@ -3,6 +3,7 @@
 
 import { readRequiredPresentStringValue } from '@core/types/payloadValueReaders.ts';
 import { parseCodeDiffArrayLenient } from '@core/chat/codeDiffParsing.ts';
+import { readToolPreviewStringTotalLength } from '@core/chat/toolPreviewOmission.ts';
 import { isBoolean, isString } from '@core/typeGuards.ts';
 import { isJsonObject, isJsonValue, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 
@@ -47,6 +48,7 @@ const decodeSubagentStreamToolCall = (value: JsonValue | null, index: number): J
     }
     if (isString(value['error'])) decoded['error'] = value['error'];
     if (isBoolean(value['collapsed'])) decoded['collapsed'] = value['collapsed'];
+    if (value['background'] === true) decoded['background'] = true;
     if (value['duration_ms'] !== undefined && value['duration_ms'] !== null) {
         decoded['durationMs'] = readRequiredNonNegativeInteger(value['duration_ms'], `Subagent stream tool call ${index}.duration_ms`);
     }
@@ -57,12 +59,17 @@ const decodeSubagentStreamTextBlock = (value: JsonValue | null, index: number): 
     if (!isJsonObject(value)) {
         throw new Error(`Subagent stream text block ${index} must be an object.`);
     }
-    return {
+    const decoded: JsonObject = {
         text: readRequiredPresentStringValue(value['text'], `Subagent stream text block ${index}.text`),
         startedAtMs: readRequiredNonNegativeInteger(value['started_at_ms'], `Subagent stream text block ${index}.started_at_ms`),
         blockIndex: readRequiredNonNegativeInteger(value['block_index'], `Subagent stream text block ${index}.block_index`),
         streamOrder: readRequiredNonNegativeInteger(value['stream_order'], `Subagent stream text block ${index}.stream_order`)
     };
+    const originalLength = readToolPreviewStringTotalLength(value, 'text');
+    if (originalLength !== null) {
+        decoded['originalLength'] = originalLength;
+    }
+    return decoded;
 };
 
 const decodeSubagentStreamToolCalls = (values: ReadonlyArray<JsonValue | null>): JsonObject[] => values.map((value, index) => decodeSubagentStreamToolCall(value, index));

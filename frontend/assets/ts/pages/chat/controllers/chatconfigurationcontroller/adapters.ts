@@ -3,14 +3,14 @@
 
 import { cloneChatParameters } from '@core/chat/parameters/chatParameterDefaults.ts';
 import { CHAT_WIRE_TO_PARAMETER_KEYS } from '@core/chat/parameters/chatParameterKeySets.ts';
-import { serializeChatPresetSections } from '@core/api/contracts/webuiChatPresetSectionContracts.ts';
-import type { ChatPresetSections, WebuiChatPresetRecord } from '@core/api/contracts/webuiChatPresetContractTypes.ts';
+import { decodeChatPresetSections, serializeChatPresetSections, type ChatPresetSectionId, type ChatPresetSections } from '@core/api/contracts/webuiChatPresetContracts.ts';
+import type { PresetRecord } from '@core/presets/contracts.ts';
+import type { PresetApplyResult, PresetConfigurationPort, PresetSectionChoice, PresetSnapshotResult } from '@core/presets/library/contracts.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
-import { CHAT_PRESET_SECTION_DEFINITIONS, deriveHypotheticalKnowledgeMcpConfig, hasMcpConfigChanges, isAgentModeRequiringTools, isChatConversationSettingsWritable, mergeMcpPreset, snapshotMcpPreset, type ChatConversationSettingsManager, type ChatParameters, type ChatPresetSectionId, type ConversationSettingsControllerBundle, type IdentityPromptsSnapshot, type McpFormValues, type RagConfig } from '@features/chat/public.ts';
+import { CHAT_PRESET_SECTION_DEFINITIONS, deriveHypotheticalKnowledgeMcpConfig, hasMcpConfigChanges, isAgentModeRequiringTools, isChatConversationSettingsWritable, mergeMcpPreset, snapshotMcpPreset, type ChatConversationSettingsManager, type ChatParameters, type ConversationSettingsControllerBundle, type IdentityPromptsSnapshot, type McpFormValues, type RagConfig } from '@features/chat/public.ts';
 import type { ChatConfigurationController } from '@pages/chat/controllers/chatconfigurationcontroller/ChatConfigurationController.ts';
 import { mergeParameterPresetSection, PARAMETER_SECTION_KEYS, snapshotParameterSection, snapshotParameterSections, type ParameterPresetSectionId } from '@pages/chat/controllers/chatconfigurationcontroller/chatPresetParameterSectionsDomain.ts';
 import type { ConfigurationModelSnapshot } from '@pages/chat/controllers/chatconfigurationcontroller/ConfigurationModelSelectionStateManager.ts';
-import type { ChatPresetApplyResult, ChatPresetConfigurationPort, ChatPresetSectionChoice, ChatPresetSnapshotResult } from '@pages/chat/controllers/chatconfigurationcontroller/contracts.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { isConversationAuthorityLocked } from '@core/chat/conversationAuthorityLock.ts';
 import { ensureError } from '@core/errors/coerce.ts';
@@ -54,7 +54,7 @@ const addIdentitySections = (sections: ChatPresetSections, snapshot: IdentityPro
     sections.completion = completion;
 };
 
-class ChatPresetSectionAdapterRegistry implements ChatPresetConfigurationPort {
+class ChatPresetSectionAdapterRegistry implements PresetConfigurationPort<ChatPresetSectionId> {
     readonly #configuration: ChatConfigurationController;
     readonly #settings: ChatConversationSettingsManager;
 
@@ -63,7 +63,7 @@ class ChatPresetSectionAdapterRegistry implements ChatPresetConfigurationPort {
         this.#settings = settings;
     }
 
-    sectionChoices(): readonly ChatPresetSectionChoice[] {
+    sectionChoices(): readonly PresetSectionChoice<ChatPresetSectionId>[] {
         const controllers = this.#controllers();
         const coreHydrated = this.#configuration.isEditingConfiguration();
         const parameterEligible = (sectionId: ParameterPresetSectionId): boolean => PARAMETER_SECTION_KEYS[sectionId].some((key) => !this.#configuration.isParameterLocked(key));
@@ -83,7 +83,7 @@ class ChatPresetSectionAdapterRegistry implements ChatPresetConfigurationPort {
         return CHAT_PRESET_SECTION_DEFINITIONS.map((definition) => ({ id: definition.id, eligible: hydrated[definition.id], hydrated: hydrated[definition.id], reason: hydrated[definition.id] ? null : i18n.t('chat.configuration.presetLibrary.editor.sectionUnavailable') }));
     }
 
-    snapshot(selectedSections: ReadonlySet<ChatPresetSectionId>): ChatPresetSnapshotResult {
+    snapshot(selectedSections: ReadonlySet<ChatPresetSectionId>): PresetSnapshotResult<ChatPresetSectionId> {
         try {
             const controllers = this.#controllers();
             const choiceMap = new Map(this.sectionChoices().map((choice) => [choice.id, choice]));
@@ -132,14 +132,14 @@ class ChatPresetSectionAdapterRegistry implements ChatPresetConfigurationPort {
             }
             const serialized = serializeChatPresetSections(sections);
             if (Object.keys(serialized).length === 0) return { status: 'invalid', message: i18n.t('chat.configuration.presetLibrary.editor.sectionUnavailable') };
-            return { status: 'ready', sections: serialized, prunedValues };
+            return { status: 'ready', sections: decodeChatPresetSections(serialized), prunedValues };
         } catch (error) {
             errorHandler.warn('ChatPresetLibrary', 'Preset snapshot validation failed', ensureError(error));
             return { status: 'invalid', message: i18n.t('chat.configuration.presetLibrary.editor.sectionUnavailable') };
         }
     }
 
-    async apply(record: WebuiChatPresetRecord, isSessionActive: () => boolean): Promise<ChatPresetApplyResult | null> {
+    async apply(record: PresetRecord<ChatPresetSectionId>, isSessionActive: () => boolean): Promise<PresetApplyResult<ChatPresetSectionId> | null> {
         await this.#settings.awaitPresetHydration(record.sections);
         if (!isSessionActive()) return null;
         const controllers = this.#controllers();
@@ -162,7 +162,7 @@ class ChatPresetSectionAdapterRegistry implements ChatPresetConfigurationPort {
         return { changed, appliedSections: preflight.appliedSections, skippedValues: preflight.skippedValues };
     }
 
-    dirtySections(record: WebuiChatPresetRecord): readonly ChatPresetSectionId[] {
+    dirtySections(record: PresetRecord<ChatPresetSectionId>): readonly ChatPresetSectionId[] {
         const controllers = this.#controllers();
         const baseline = this.#configuration.getParameterBaseline();
         const working = this.#configuration.getWorkingParameters();

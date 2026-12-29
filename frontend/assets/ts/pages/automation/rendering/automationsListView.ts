@@ -5,6 +5,7 @@ import { i18n } from '@core/i18n/index.ts';
 import { renderLabelAttributes } from '@core/security/labelAttributes.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import { uiAttr, uiText } from '@core/security/uiHtml.ts';
+import { renderPageNavigationButtons } from '@core/ui/controls/pageNavigation.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import type { IconOptions } from '@core/ui/icons/iconservice/public.ts';
 import { renderIconSlot } from '@core/ui/icons/view.ts';
@@ -53,7 +54,7 @@ const renderAutomationsListView = (inputArguments: { automations: readonly Autom
         const idAttr = uiAttr(automation.id).html;
         const colorAttr = renderAutomationColorAttribute(automation.color);
         const deleteIcon = renderIconSlot(inputArguments.getIconSync('close', { size: 14, strokeWidth: 1.5 }));
-        const editIcon = renderIconSlot(inputArguments.getIconSync('edit', { size: 14, strokeWidth: 1.5 }));
+        const editIcon = renderIconSlot(inputArguments.getIconSync('rename', { size: 14, strokeWidth: 1.5 }));
         const deleteButton = `<button type="button" class="ui-round-button ui-round-button--delete" data-action="${uiAttr(AUTOMATION_ACTION_DELETE_AUTOMATION).html}" data-automation-id="${idAttr}" ${renderLabelAttributes(deleteLabel)}>` + `${deleteIcon}` + `</button>`;
         const editButton = `<button type="button" class="ui-round-button ui-round-button--edit" data-action="${uiAttr(AUTOMATION_ACTION_EDIT_AUTOMATION).html}" data-automation-id="${idAttr}" ${renderLabelAttributes(editLabel)}>` + `${editIcon}` + `</button>`;
         const enabledText = automation.enabled ? i18n.t('common.enabled') : i18n.t('common.disabled');
@@ -74,18 +75,13 @@ const renderAutomationsListView = (inputArguments: { automations: readonly Autom
     const endIndex = inputArguments.registryOffset + inputArguments.automations.length;
     const pager = hasPager
         ? (() => {
-              const prevDisabled = inputArguments.registryOffset <= 0 ? ' disabled' : '';
-              const nextDisabled = inputArguments.registryHasMore ? '' : ' disabled';
-              const prevLabel = i18n.t('common.previous');
-              const nextLabel = i18n.t('common.next');
-              const prevButton = `<button type="button" class="ui-icon-button ui-variant-neutral automation-automations-page automation-automations-prev"${prevDisabled} data-action="${uiAttr(AUTOMATION_ACTION_REGISTRY_PREVIOUS).html}" aria-label="${uiAttr(prevLabel).html}" data-tooltip="${uiAttr(prevLabel).html}">${renderIconSlot(inputArguments.getIconSync('chevron-left', { size: 14, strokeWidth: 1.5 }))}</button>`;
-              const nextButton = `<button type="button" class="ui-icon-button ui-variant-neutral automation-automations-page automation-automations-next"${nextDisabled} data-action="${uiAttr(AUTOMATION_ACTION_REGISTRY_NEXT).html}" aria-label="${uiAttr(nextLabel).html}" data-tooltip="${uiAttr(nextLabel).html}">${renderIconSlot(inputArguments.getIconSync('chevron-right', { size: 14, strokeWidth: 1.5 }))}</button>`;
+              const controls = renderPageNavigationButtons({ action: AUTOMATION_ACTION_REGISTRY_PREVIOUS, label: i18n.t('common.previous'), disabled: inputArguments.registryOffset <= 0, className: 'automation-automations-page automation-automations-prev' }, { action: AUTOMATION_ACTION_REGISTRY_NEXT, label: i18n.t('common.next'), disabled: !inputArguments.registryHasMore, className: 'automation-automations-page automation-automations-next' }, inputArguments.getIconSync);
               const summary = endIndex < startIndex ? '' : `<div class="automation-automations-pager-summary">${uiText(`${startIndex}-${endIndex}`).html}</div>`;
-              return `<div class="automation-automations-pager" role="navigation" aria-label="${uiAttr(title).html}">${summary}<div class="automation-automations-pager-controls">${prevButton}${nextButton}</div></div>`;
+              return `<div class="automation-automations-pager" role="navigation" aria-label="${uiAttr(title).html}">${summary}<div class="automation-automations-pager-controls">${controls.html}</div></div>`;
           })()
         : '';
     const header = `<div class="automation-pane-section-header"><div class="automation-pane-section-header-main"><div class="automation-pane-section-title">${uiText(title).html}</div>${countBadge}</div>${pager}</div>`;
-    return `<section class="automation-pane-section">${header}<div class="automation-automations-list">${body}</div></section>`;
+    return `<section class="automation-pane-section">${header}<div class="automation-automations-list ui-recessed-surface">${body}</div></section>`;
 };
 
 export { renderAutomationsListView };

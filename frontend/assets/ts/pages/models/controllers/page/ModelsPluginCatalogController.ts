@@ -11,6 +11,7 @@ import { loadModelsPluginsForRuntime } from '@pages/models/controllers/page/runt
 interface ModelsPluginCatalogUi {
     updateProviderButtonVisibility(): void;
     updateVirtualModelsButtonVisibility(): void;
+    refreshDownloadModalPlugins(): void;
 }
 
 class ModelsPluginCatalogController {
@@ -41,7 +42,8 @@ class ModelsPluginCatalogController {
             store,
             {
                 updateProviderButtonVisibility: () => this.#requireUi().updateProviderButtonVisibility(),
-                updateVirtualModelsButtonVisibility: () => this.#requireUi().updateVirtualModelsButtonVisibility()
+                updateVirtualModelsButtonVisibility: () => this.#requireUi().updateVirtualModelsButtonVisibility(),
+                refreshDownloadModalPlugins: () => this.#requireUi().refreshDownloadModalPlugins()
             },
             options,
             (reapplyOptions) => this.#collections.reapply(reapplyOptions)

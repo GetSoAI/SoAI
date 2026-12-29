@@ -8,12 +8,18 @@ from typing import TYPE_CHECKING
 
 from core.agent.status_values import AGENT_TURN_STATUS_RUNNING
 from core.agent.turn_scope_values import TURN_SCOPE_ROOT
+from core.agent_tool_policy import is_builtin_parallel_read
 from core.database.requests import (
     ClaimAgentTurnStateRequest,
     WriteAgentTurnStateRequest,
 )
 from core.errors.exceptions import ValidationError
-from database.core.query_execution import sync_fetch_one_as_dict
+from core.tool_calls.status_values import (
+    TOOL_CALL_STATUS_RUNNING,
+    resolve_terminal_root_tool_call_error_message,
+    resolve_terminal_root_tool_call_status,
+)
+from database.core.query_execution import sync_fetch_all_as_dicts, sync_fetch_one_as_dict
 from database.core.sqlite_errors import parse_sqlite_integrity_error
 from database.repositories.skills.activation_results import sync_commit_skill_activation_result
 from database.repositories.skills.retention import sync_reconcile_skill_retention
@@ -34,6 +40,9 @@ from database.repositories.users.agent_turn_request_validation import (
     validate_turn_state_request,
 )
 from database.repositories.users.agent_turn_rows import format_agent_turn_row
+from database.repositories.users.tool_call_state_transactions import (
+    sync_finalize_tool_call_if_unfinished,
+)
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -158,6 +167,40 @@ def _write_turn_state_row(
     )
 
 
+def _settle_unfinished_root_reads(
+    sqlite_conn: sqlite3.Connection,
+    request: WriteAgentTurnStateRequest,
+) -> None:
+    completed_at_ms = request.finished_at_ms
+    if request.turn_scope != TURN_SCOPE_ROOT or completed_at_ms is None:
+        return
+    rows = sync_fetch_all_as_dicts(
+        sqlite_conn.execute(
+            """
+            SELECT id, tool_name FROM webui_chat_tool_calls
+            WHERE conv_id = ? AND turn_id = ? AND status = ?
+              AND started_at_ms IS NOT NULL AND owner_task_id IS NULL
+            """,
+            (request.conv_id, request.turn_id, TOOL_CALL_STATUS_RUNNING),
+        )
+    )
+    if not rows:
+        return
+    status = resolve_terminal_root_tool_call_status(request.status)
+    error_message = resolve_terminal_root_tool_call_error_message(
+        request.status, request.error_message
+    )
+    for row in rows:
+        tool_name = row["tool_name"]
+        storage_id = row["id"]
+        if isinstance(tool_name, str) and is_builtin_parallel_read(tool_name):
+            if not isinstance(storage_id, str):
+                raise ValidationError("Persisted tool call is missing its storage identifier.")
+            sync_finalize_tool_call_if_unfinished(
+                sqlite_conn, storage_id, status, error_message, completed_at_ms
+            )
+
+
 def sync_write_turn_state(
     sqlite_conn: sqlite3.Connection,
     request: WriteAgentTurnStateRequest,
@@ -179,6 +222,7 @@ def sync_write_turn_state(
         sync_write_prompt_replay(sqlite_conn, request=request)
         write_skill_turn_checkpoint(sqlite_conn, request)
         if request.status != AGENT_TURN_STATUS_RUNNING:
+            _settle_unfinished_root_reads(sqlite_conn, request)
             sync_reconcile_skill_retention(sqlite_conn, request.user_id, request.updated_at_ms)
     except sqlite3.IntegrityError as exception:
         _raise_validation_for_integrity_error(exception)

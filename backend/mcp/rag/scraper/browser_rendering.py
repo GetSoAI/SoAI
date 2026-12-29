@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 
 from playwright.async_api import Error
 
+from core.browser.chromium_redirect_policy import ChromiumRedirectPolicy
 from core.browser.playwright_lifecycle import managed_playwright
 from core.browser.playwright_session_resources import PlaywrightSessionResources
 from core.browser_adblock.protocols import EasyListAdblockServiceProtocol
@@ -39,6 +40,8 @@ from mcp.tools.browser.playwright_runtime_shutdown import (
 from mcp.tools.browser.request_routing import (
     evaluate_request_routing_for_playwright_request,
 )
+from mcp.tools.browser.security_policy import require_browser_direct_network_destination
+from mcp.tools.browser.session_event_handlers import make_websocket_route_handler
 
 if TYPE_CHECKING:
     from playwright.async_api import Browser, BrowserContext, Request, Route
@@ -135,7 +138,10 @@ async def render_url_to_html(
     parsed = urlparse(normalized_url)
     if parsed.scheme.lower() not in {"http", "https"}:
         raise ValueError(f"Only http/https URLs are supported for browser rendering: {url}")
-    await enforce_offline_policy(runtime_flags, normalized_url, source="browser render")
+    pinned_host = await enforce_offline_policy(
+        runtime_flags, normalized_url, source="browser render"
+    )
+    require_browser_direct_network_destination(normalized_url, pinned_host)
 
     async with playwright_sessions.managed_session() as session:
         async with managed_playwright(session) as playwright:
@@ -156,8 +162,28 @@ async def render_url_to_html(
                     raise StateError(
                         "Playwright browser launch did not produce a browser instance."
                     )
-                context = await browser.new_context()
+                context = await browser.new_context(accept_downloads=False, service_workers="block")
                 host_cache: dict[str, bool] = {}
+
+                async def validate_request_url(request_url: str) -> None:
+                    pinned_host = await enforce_offline_policy(
+                        runtime_flags,
+                        request_url,
+                        source="browser render request",
+                    )
+                    require_browser_direct_network_destination(request_url, pinned_host)
+                    if not is_offline_mode_enabled(runtime_flags):
+                        await asyncio.wait_for(
+                            enforce_url_network_policy(
+                                request_url,
+                                block_private_networks=block_private_networks,
+                                dns_timeout_sec=dns_timeout_sec,
+                                source="browser render request",
+                            ),
+                            timeout=max(1.0, float(dns_timeout_sec) + 2.0),
+                        )
+
+                redirects = ChromiumRedirectPolicy(validate_request_url)
 
                 async def _route_handler(
                     route: Route,
@@ -185,27 +211,12 @@ async def render_url_to_html(
                         await route.continue_()
                         return
                     try:
-                        await enforce_offline_policy(
-                            runtime_flags,
-                            request_url,
-                            source="browser render request",
-                        )
                         host = (urlparse(request_url).hostname or "").lower()
-                        cached = host_cache.get(host) if host else None
-                        if cached is False:
+                        if host and host_cache.get(host) is False:
                             await route.abort()
                             return
-                        if not is_offline_mode_enabled(runtime_flags):
-                            await asyncio.wait_for(
-                                enforce_url_network_policy(
-                                    request_url,
-                                    block_private_networks=block_private_networks,
-                                    dns_timeout_sec=dns_timeout_sec,
-                                    source="browser render request",
-                                ),
-                                timeout=max(1.0, float(dns_timeout_sec) + 2.0),
-                            )
-                        await route.continue_()
+                        await validate_request_url(request_url)
+                        await redirects.continue_request(route, request)
                     except OfflineModeError:
                         if host:
                             host_cache[host] = False
@@ -242,6 +253,10 @@ async def render_url_to_html(
                         await route.abort()
 
                 await context.route("**/*", _route_handler)
+                await context.route_web_socket(
+                    "**/*", make_websocket_route_handler(config, dns_timeout_sec, runtime_flags)
+                )
+                await redirects.track_context(context)
                 page = await context.new_page()
                 page.set_default_navigation_timeout(int(nav_timeout_sec) * 1000)
                 await page.goto(normalized_url, wait_until="domcontentloaded")

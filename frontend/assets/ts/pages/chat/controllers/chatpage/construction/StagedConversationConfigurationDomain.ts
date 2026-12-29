@@ -39,7 +39,7 @@ const persistStagedConversationConfiguration = (host: StagedConversationConfigur
         const parameters = buildStoredChatParameters(staged.parameters, 'merge');
         patch.parameters = parameters;
         patch.agent = {
-            ...(conversation.modelSettings.agent ?? {}),
+            ...patch.agent,
             maxIterations: normalizeAgentMaxIterationsParameter(staged.parameters.agentMaxIterations)
         };
     }

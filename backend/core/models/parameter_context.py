@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal, overload
 
 from core.tasks.orchestration_context import build_startup_param_fingerprint
+from core.types.json import is_json_dict
 
 if TYPE_CHECKING:
     from core.models.protocols import ParameterManagerProtocol
@@ -14,10 +15,28 @@ if TYPE_CHECKING:
 
 __all__ = (
     "classify_parameters_and_build_fingerprint",
+    "classify_parameter_values",
     "extract_parameters",
     "resolve_context_effective_parameters",
     "resolve_context_startup_parameters",
 )
+
+
+def classify_parameter_values(
+    definitions: JSONDict, parameter_values: JSONDict
+) -> tuple[JSONDict, JSONDict]:
+    startup: JSONDict = {}
+    inference: JSONDict = {}
+    for name, value in parameter_values.items():
+        definition = definitions.get(name)
+        if not is_json_dict(definition):
+            continue
+        group = definition.get("group")
+        if group == "startup":
+            startup[name] = value
+        elif group == "inference":
+            inference[name] = value
+    return startup, inference
 
 
 @overload

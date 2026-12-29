@@ -7,8 +7,10 @@ import sqlite3
 
 from core.errors.exceptions import StateError, ValidationError
 from core.notifications.notification_source_visibility import (
+    PEOPLE_NOTIFICATION_SOURCE,
     normalize_notification_excluded_sources,
 )
+from core.people_chat.identity import PeopleSession
 from core.timing.epoch import epoch_ms
 from core.users.user_id import is_strict_user_id
 from database.core.query_execution import (
@@ -17,9 +19,10 @@ from database.core.query_execution import (
 )
 from database.core.sqlite_numbers import coerce_required_nonempty_str_from_sqlite_row
 from database.core.sqlite_values import SQLiteRowDict
+from database.repositories.event_outbox.library_changes import sync_enqueue_library_changed
+from database.repositories.users.notification_visibility import notification_write_filter
 from database.repositories.users.notifications_event_outbox import (
     sync_enqueue_notification_deleted_domain_event,
-    sync_enqueue_notifications_cleared_domain_event,
     sync_enqueue_notifications_marked_read_domain_event,
 )
 
@@ -35,6 +38,7 @@ def sync_mark_notifications_read(
     conn: sqlite3.Connection,
     user_id: int,
     notification_ids: list[str],
+    people_session: PeopleSession | None = None,
 ) -> int:
     if not is_strict_user_id(user_id):
         raise StateError("Notification updates require user_id to be a positive integer.")
@@ -50,16 +54,17 @@ def sync_mark_notifications_read(
     if not normalized_notification_ids:
         return 0
     placeholders = ", ".join("?" for _ in normalized_notification_ids)
+    visibility = notification_write_filter(conn, user_id, people_session)
     now_ms = epoch_ms()
     rows = sync_fetch_all_as_dicts(
         conn.execute(
             f"""
             UPDATE webui_notifications
             SET read_at_ms = ?
-            WHERE user_id = ? AND read_at_ms IS NULL AND id IN ({placeholders})
+            WHERE user_id = ? AND read_at_ms IS NULL AND id IN ({placeholders}){visibility}
             RETURNING id
             """,
-            (now_ms, int(user_id), *normalized_notification_ids),
+            (now_ms, int(user_id), *normalized_notification_ids, PEOPLE_NOTIFICATION_SOURCE),
         ),
     )
     changed_notification_ids: list[str] = []
@@ -94,6 +99,7 @@ def sync_open_notification(
     user_id: int,
     notification_id: str,
     excluded_sources: frozenset[str],
+    people_session: PeopleSession | None = None,
 ) -> SQLiteRowDict | None:
     if not is_strict_user_id(user_id):
         raise StateError("Notification updates require user_id to be a positive integer.")
@@ -101,11 +107,11 @@ def sync_open_notification(
         raise StateError("Notification open requires a non-empty notification_id.")
     normalized_notification_id = notification_id.strip()
     normalized_excluded_sources = normalize_notification_excluded_sources(excluded_sources)
-    source_filter = ""
-    source_filter_params: list[str] = []
+    source_filter = notification_write_filter(conn, user_id, people_session)
+    source_filter_params: list[str] = [PEOPLE_NOTIFICATION_SOURCE]
     if normalized_excluded_sources:
         placeholders = ", ".join("?" for _ in normalized_excluded_sources)
-        source_filter = f" AND (source IS NULL OR source NOT IN ({placeholders}))"
+        source_filter += f" AND (source IS NULL OR source NOT IN ({placeholders}))"
         source_filter_params.extend(normalized_excluded_sources)
     existing = sync_fetch_one_as_dict(
         conn.execute(
@@ -154,16 +160,18 @@ def sync_delete_notification(
     conn: sqlite3.Connection,
     user_id: int,
     notification_id: str,
+    people_session: PeopleSession | None = None,
 ) -> bool:
     if not is_strict_user_id(user_id):
         raise StateError("Notification updates require user_id to be a positive integer.")
     if not isinstance(notification_id, str) or not notification_id.strip():
         raise StateError("Notification delete requires a non-empty notification_id.")
     normalized_notification_id = notification_id.strip()
+    visibility = notification_write_filter(conn, user_id, people_session)
     now_ms = epoch_ms()
     deleted = conn.execute(
-        "DELETE FROM webui_notifications WHERE user_id = ? AND id = ?",
-        (int(user_id), normalized_notification_id),
+        f"DELETE FROM webui_notifications WHERE user_id = ? AND id = ?{visibility}",
+        (int(user_id), normalized_notification_id, PEOPLE_NOTIFICATION_SOURCE),
     ).rowcount
     if int(deleted or 0) <= 0:
         return False
@@ -179,19 +187,16 @@ def sync_delete_notification(
 def sync_clear_notifications(
     conn: sqlite3.Connection,
     user_id: int,
+    people_session: PeopleSession | None = None,
 ) -> int:
     if not is_strict_user_id(user_id):
         raise StateError("Notification updates require user_id to be a positive integer.")
-    now_ms = epoch_ms()
+    visibility = notification_write_filter(conn, user_id, people_session)
     deleted = conn.execute(
-        "DELETE FROM webui_notifications WHERE user_id = ?",
-        (int(user_id),),
+        f"DELETE FROM webui_notifications WHERE user_id = ?{visibility}",
+        (int(user_id), PEOPLE_NOTIFICATION_SOURCE),
     ).rowcount
     deleted_count = int(deleted or 0)
     if deleted_count > 0:
-        sync_enqueue_notifications_cleared_domain_event(
-            conn,
-            created_at_ms=now_ms,
-            user_id=int(user_id),
-        )
+        sync_enqueue_library_changed(conn, user_id, "NotificationsClearedEvent")
     return deleted_count

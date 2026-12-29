@@ -2,9 +2,37 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer foundations {
+    @property --hidden-display {
+        syntax: 'none | flex';
+        inherits: false;
+        initial-value: none;
+    }
+
     :root {
+        --surface-aluminium-highlight: #fbfbfb;
+        --surface-aluminium-light: #e2e2e2;
+        --surface-aluminium-body: #a9a9a9;
+        --surface-aluminium-shade: #8f8f8f;
+        --surface-brushed-aluminium: repeating-radial-gradient(circle, color-mix(in srgb, var(--color-white) 10%, transparent) 0 0.6px, color-mix(in srgb, var(--color-black) 8%, transparent) 0.6px 1.2px), conic-gradient(from 20deg, transparent, color-mix(in srgb, var(--color-white) 35%, transparent) 4%, transparent 9% 50%, color-mix(in srgb, var(--color-white) 30%, transparent) 54%, transparent 59%), conic-gradient(from 20deg, var(--surface-aluminium-highlight), var(--surface-aluminium-body) 12%, var(--surface-aluminium-light) 25%, var(--surface-aluminium-shade) 38%, var(--surface-aluminium-highlight) 50%, var(--surface-aluminium-body) 62%, var(--surface-aluminium-light) 75%, var(--surface-aluminium-shade) 88%, var(--surface-aluminium-highlight));
         --hidden-display: none;
-        --chat-generated-image-backdrop-opacity: 0.35;
+        --media-blurred-backdrop-opacity: 0.35;
+        --media-processing-filter: grayscale(1) blur(var(--space-025));
+        --media-processed-filter: grayscale(0) blur(0);
+        --media-inline-max-dimension: 450px;
+        --surface-floating: color-mix(in srgb, var(--glass-surface-medium-base), var(--surface-user-tint) var(--surface-tint-amount));
+        --surface-analog-clock-face: #292929;
+        --text-analog-clock: #e6e6e6;
+        --border-clock-lip: #808080;
+        --surface-clock-index-mask: radial-gradient(circle closest-side, rgb(0 0 0 / 45%) 69%, rgb(0 0 0 / 85%) 73.8%, var(--color-black) 76.6%);
+        --font-size-clock-label: 18px;
+        --font-size-clock-brand: 11px;
+        --font-size-recorder-scale: 8.85px;
+        --shadow-clock-hands: 0.35px 1.1px 0.75px rgb(0 0 0 / 22%);
+        --media-solid-backdrop: var(--color-white);
+        --media-checkerboard-light: var(--color-white);
+        --media-checkerboard-dark: color-mix(in srgb, var(--color-black) 20%, var(--color-white));
+        --media-checkerboard-cell: 0.75rem;
+        --media-checkerboard-backdrop: repeating-conic-gradient(var(--media-checkerboard-dark) 0 25%, var(--media-checkerboard-light) 0 50%) 0 0 / calc(2 * var(--media-checkerboard-cell)) calc(2 * var(--media-checkerboard-cell));
         --feedback-critical-heading: #d74242;
         --feedback-error-highlight: #ef4444;
         --feedback-success-highlight: #16a34a;
@@ -13,5 +41,15 @@
         --telemetry-status-pending: var(--status-blue);
         --telemetry-status-ready: #7fdca5;
         --wizard-accent-success: #0f766e;
+    }
+
+    .theme-dark {
+        --surface-analog-clock-face: #dedede;
+        --text-analog-clock: #303030;
+        --border-clock-lip: #999;
+        --surface-floating: color-mix(in srgb, var(--bg-secondary) 45%, var(--bg-tertiary) 55%);
+        --media-solid-backdrop: var(--color-black);
+        --media-checkerboard-light: color-mix(in srgb, var(--color-white) 26%, var(--color-black));
+        --media-checkerboard-dark: color-mix(in srgb, var(--color-white) 6%, var(--color-black));
     }
 }

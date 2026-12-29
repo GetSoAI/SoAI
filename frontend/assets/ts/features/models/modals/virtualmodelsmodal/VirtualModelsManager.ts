@@ -35,6 +35,17 @@ class VirtualModelsManager {
         this.state = createInitialVirtualModelState();
     }
 
+    reconcileModelLabels(): void {
+        if (!this.#save || this.#save.isSaving()) return;
+        for (const [modalId, token] of [
+            [this.modalId, 'vm-models'],
+            [MODELS_VIRTUAL_MODEL_EDIT_MODAL_ID, 'vm-edit-models']
+        ]) {
+            if (modalId && token && this.#host.view.modals.isOpen(modalId)) renderVirtualModelConstituentPicker(this.#host, token);
+        }
+        this.#notifyChanged();
+    }
+
     #clearModalState(): void {
         this.#listenersScope.abort('virtual-models-modal-reset');
         this.#fieldState?.clearAll();

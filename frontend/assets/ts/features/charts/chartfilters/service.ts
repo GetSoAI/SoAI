@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { dom } from '@core/dom/dom.ts';
+import { ensureError } from '@core/errors/coerce.ts';
+import { runCleanupStepCollectingFailure, throwCollectedCleanupFailures } from '@core/lifecycle/cleanup.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
 import { isFunction, isInstanceOf } from '@core/typeGuards.ts';
 import { createChartFiltersConfig, createChartFiltersState, readFilterValue, updateFilterState } from '@features/charts/chartfilters/state.ts';
@@ -130,28 +132,34 @@ class ChartFilters {
             }
         };
 
-        this.#elements = renderChartFiltersView({
-            container: this.#container,
-            state: this.#state,
-            config: this.#config,
-            formatTimeRange: this.#formatMinutes,
-            getFilterLabel: this.getFilterLabel,
-            onChange,
-            onSync,
-            resources: this.#resources
-        });
-
-        this.#syncChartTypeFilterVisibility();
-
-        if (this.#elements.fullscreenBtn) {
-            const fullscreenContext = this.#fullscreenContext();
-            this.#resources.addEventListener(this.#elements.fullscreenBtn, 'click', () => toggleFullscreen(fullscreenContext));
-            this.#resources.addEventListener(dom.getDocument(), 'fullscreenchange', () => {
-                updateFullscreenIcon(fullscreenContext);
+        try {
+            this.#elements = renderChartFiltersView({
+                container: this.#container,
+                state: this.#state,
+                config: this.#config,
+                formatTimeRange: this.#formatMinutes,
+                getFilterLabel: this.getFilterLabel,
+                onChange,
+                onSync,
+                resources: this.#resources
             });
-        }
 
-        setupCompactMode(this.#compactModeContext(), this.#compactModeState);
+            this.#syncChartTypeFilterVisibility();
+
+            if (this.#elements.fullscreenBtn) {
+                const fullscreenContext = this.#fullscreenContext();
+                this.#resources.addEventListener(this.#elements.fullscreenBtn, 'click', () => toggleFullscreen(fullscreenContext));
+                this.#resources.addEventListener(dom.getDocument(), 'fullscreenchange', () => {
+                    updateFullscreenIcon(fullscreenContext);
+                });
+            }
+
+            setupCompactMode(this.#compactModeContext(), this.#compactModeState);
+        } catch (error) {
+            const failures = [ensureError(error)];
+            runCleanupStepCollectingFailure(() => this.#resetRenderedResources(), failures);
+            throwCollectedCleanupFailures(failures);
+        }
         return this.#container;
     }
 
@@ -255,12 +263,6 @@ class ChartFilters {
     getElement(type: FilterType | 'fullscreen' | string): HTMLElement | null {
         this.#requireActive();
         return resolveFilterElement(this.#container, this.#elements, type);
-    }
-
-    updateChartTypeVisibility(chartType: string): void {
-        this.#requireActive();
-        this.#applyFilterState(FILTER_TYPES.CHART_TYPE, chartType);
-        this.#syncFilter(FILTER_TYPES.CHART_TYPE);
     }
 
     dispose(): void {

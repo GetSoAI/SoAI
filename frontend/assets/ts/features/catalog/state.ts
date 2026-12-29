@@ -39,6 +39,8 @@ const createCatalogStore = (hub: ClientDataHub, taskTerminals: { subscribeTermin
         subscribeTerminalTasks: (listener) => taskTerminals.subscribeTerminalTasks(listener)
     });
     let initialized = false;
+    let previousItems: readonly ResourceItem[] = [];
+    let previousFresh = false;
 
     const snapshot = (): ReadonlyArray<StoredPlugin> =>
         Object.freeze(
@@ -60,8 +62,12 @@ const createCatalogStore = (hub: ClientDataHub, taskTerminals: { subscribeTermin
     };
 
     hub.subscribe(PLUGINS, (collectionSnapshot): void => {
+        const fresh = collectionSnapshot.hasAuthoritativeSnapshot && collectionSnapshot.status === 'ready' && collectionSnapshot.staleSinceMonotonicMs === null;
+        const changed = initialized !== collectionSnapshot.hasAuthoritativeSnapshot || previousFresh !== fresh || previousItems.length !== collectionSnapshot.items.length || previousItems.some((item, index) => item !== collectionSnapshot.items[index]);
         initialized = collectionSnapshot.hasAuthoritativeSnapshot;
-        notify();
+        previousFresh = fresh;
+        previousItems = collectionSnapshot.items;
+        if (changed) notify();
     });
 
     const ensureLoaded = async ({ force = false }: { force?: boolean } = {}): Promise<ReadonlyArray<StoredPlugin>> => {

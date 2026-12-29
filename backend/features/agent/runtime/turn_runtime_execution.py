@@ -46,6 +46,9 @@ if TYPE_CHECKING:
     from core.openai.token_accounting import PromptOccupancy
     from core.openai.usage.models import CanonicalUsage
     from core.orchestrator.types import MCPToolContext
+    from core.preview_contract.preview_contract import (
+        PreviewContractOutputValidationResult,
+    )
     from core.types.json import JSONDict
     from features.agent.runtime.context_compaction.activity_result import (
         PreparedAutoCompactionSnapshot,
@@ -59,9 +62,6 @@ if TYPE_CHECKING:
     from features.agent.runtime.turn_bootstrap import AgentTurnBootstrap
     from features.agent.runtime.turn_engine import (
         AgentTurnEngineDependencies,
-    )
-    from features.api.runtime.preview_contract_output_validation import (
-        PreviewContractOutputValidationResult,
     )
 
 __all__ = (
@@ -171,6 +171,9 @@ async def execute_agent_turn_runtime(
             )
 
         loop_result = await execute_turn_loop(
+            file_content_pool=deps.file_content_pool,
+            vision_preparation=deps.vision_preparation,
+            event_bus=deps.event_bus,
             request_context=context,
             tool_context=tool_context,
             tool_call_processor=deps.tool_call_processor,

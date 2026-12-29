@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from core.types.json import JSONDict
+
 __all__ = (
     "DEFAULT_EXCLUDE_GLOBS",
     "DEFAULT_PER_FILE_COUNT",
@@ -64,6 +66,7 @@ class GrepRequest:
     offset: int
     max_count_per_file: int
     apply_default_excludes: bool
+    protected_paths: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +74,7 @@ class GrepLineHit:
     line_number: int
     text: str
     is_context: bool
+    excerpt: JSONDict | None = None
 
 
 @dataclass(frozen=True, slots=True)

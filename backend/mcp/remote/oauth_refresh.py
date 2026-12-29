@@ -8,9 +8,11 @@ from typing import TYPE_CHECKING
 
 import httpx2
 
+from core.errors.http_recoverable import HTTP_RECOVERABLE_EXCEPTIONS
 from core.external_accounts.oauth_updates import build_oauth_token_updates
 from core.external_accounts.state import parse_scope_text, resolve_oauth_grant_status
 from core.mcp.protocols_storage import DatabaseMCPProtocol
+from core.network.errors import NetworkPolicyResolutionError
 from core.oauth.configured_clients import (
     build_configured_auth_server,
     build_configured_client_credentials,
@@ -19,17 +21,33 @@ from core.oauth.configured_clients import (
 from core.oauth.flows import oauth_token_expires_within_skew, refresh_access_token
 from core.oauth.http_client_adapter import OAuthHTTPClientAdapter
 from core.oauth.management_urls import require_https_url
-from core.oauth.types import OAuthError, OAuthErrorCode
+from core.oauth.types import OAuthError, OAuthErrorCode, OAuthTokens
 from core.oauth.url_policy import create_oauth_runtime_url_validator
+from core.runtime.network_policy import OfflineModeError
 from core.runtime.protocols import RuntimeFlagsViewProtocol
 from core.timing.epoch import epoch_ms
+from mcp.protocol.connection_failures import (
+    build_connection_failure_error,
+    record_connection_failure,
+)
 from mcp.protocol.connection_state import MCPServerConnection
+from mcp.protocol.streamable_http_response import MCPStreamAuthorizationError
+from mcp.protocol.types import MCPConnectionFailure, MCPServerConfig
 from mcp.remote.config_coercion import mcp_server_config_from_db_row
 
 if TYPE_CHECKING:
     type DecryptSecret = Callable[[str], str | None]
 
-__all__ = ("maybe_refresh_connection_oauth_token",)
+__all__ = (
+    "maybe_refresh_connection_oauth_token",
+    "renew_rejected_connection_oauth_token",
+)
+
+RENEWAL_UNAVAILABLE_FAILURES: tuple[type[Exception], ...] = (
+    *HTTP_RECOVERABLE_EXCEPTIONS,
+    NetworkPolicyResolutionError,
+    OfflineModeError,
+)
 
 
 async def maybe_refresh_connection_oauth_token(
@@ -73,17 +91,37 @@ async def maybe_refresh_connection_oauth_token(
         )
 
 
-async def refresh_connection_oauth_token(
+async def renew_rejected_connection_oauth_token(
     *,
     connection: MCPServerConnection,
     db_mcp: DatabaseMCPProtocol,
     http_client: httpx2.AsyncClient,
     runtime_flags: RuntimeFlagsViewProtocol,
     decrypt_secret: DecryptSecret,
-) -> None:
-    config = connection.config
-    if config.auth_type != "oauth":
-        return
+) -> bool:
+    if connection.config.auth_type != "oauth":
+        return False
+    if not connection.config.oauth_refresh_token_encrypted:
+        return False
+    async with connection.task_state.oauth_refresh_lock:
+        await refresh_connection_oauth_token(
+            connection=connection,
+            db_mcp=db_mcp,
+            http_client=http_client,
+            runtime_flags=runtime_flags,
+            decrypt_secret=decrypt_secret,
+        )
+    return True
+
+
+async def _request_refreshed_tokens(
+    config: MCPServerConfig,
+    *,
+    refresh_token: str | None,
+    http_client: httpx2.AsyncClient,
+    runtime_flags: RuntimeFlagsViewProtocol,
+    decrypt_secret: DecryptSecret,
+) -> OAuthTokens:
     issuer = require_configured_oauth_text(
         config.oauth_auth_server_issuer,
         "oauth_auth_server_issuer",
@@ -101,7 +139,6 @@ async def refresh_connection_oauth_token(
     require_https_url(token_endpoint, "oauth_token_endpoint")
     client_id = require_configured_oauth_text(config.oauth_client_id, "oauth_client_id")
     token_method = config.oauth_token_endpoint_auth_method or "none"
-    refresh_token = decrypt_secret(config.oauth_refresh_token_encrypted or "")
     if not refresh_token:
         raise OAuthError(OAuthErrorCode.TOKEN_REFRESH_FAILED, "Missing refresh token.")
     client_secret = (
@@ -124,7 +161,7 @@ async def refresh_connection_oauth_token(
         client_secret=client_secret,
         token_endpoint_auth_method=token_method,
     )
-    tokens = await refresh_access_token(
+    return await refresh_access_token(
         oauth_http,
         auth_server=auth_server,
         client=client_credentials,
@@ -133,6 +170,42 @@ async def refresh_connection_oauth_token(
         validate_url=validate_url,
         now_ms=epoch_ms,
     )
+
+
+async def refresh_connection_oauth_token(
+    *,
+    connection: MCPServerConnection,
+    db_mcp: DatabaseMCPProtocol,
+    http_client: httpx2.AsyncClient,
+    runtime_flags: RuntimeFlagsViewProtocol,
+    decrypt_secret: DecryptSecret,
+) -> None:
+    config = connection.config
+    if config.auth_type != "oauth":
+        return
+    refresh_token = decrypt_secret(config.oauth_refresh_token_encrypted or "")
+    try:
+        tokens = await _request_refreshed_tokens(
+            config,
+            refresh_token=refresh_token,
+            http_client=http_client,
+            runtime_flags=runtime_flags,
+            decrypt_secret=decrypt_secret,
+        )
+    except OAuthError as exception:
+        raise MCPStreamAuthorizationError(
+            "MCP authorization required.",
+            status_code=401,
+            www_authenticate=None,
+        ) from exception
+    except RENEWAL_UNAVAILABLE_FAILURES as exception:
+        failure = (
+            MCPConnectionFailure.OFFLINE
+            if isinstance(exception, OfflineModeError)
+            else MCPConnectionFailure.AUTHORIZATION_UNAVAILABLE
+        )
+        record_connection_failure(connection, failure)
+        raise build_connection_failure_error(failure, cause=exception) from exception
     granted_scopes = parse_scope_text(tokens.scope) or tuple(config.oauth_scopes or ())
     oauth_status = resolve_oauth_grant_status(
         required_scopes=tuple(config.oauth_required_scopes or ()),
@@ -158,3 +231,5 @@ async def refresh_connection_oauth_token(
     if refreshed_row is None:
         return
     connection.config = mcp_server_config_from_db_row(refreshed_row)
+    connection.failure = None
+    connection.last_error = None

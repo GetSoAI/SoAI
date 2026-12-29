@@ -35,16 +35,6 @@ const resolveSelectedConversationViewState = (host: SelectedConversationViewStat
     return 'empty';
 };
 
-const getSelectedConversationLoadingStateHTML = (host: ChatCurrentConversationRenderDependencies): TrustedHtml => {
-    const sanitize = host.pageContext.sanitizer.html;
-    return toTrustedUiHtml(`<div class="chat-page-empty-state" data-state="loading">
-        <div class="chat-page-loading-row" role="status" aria-live="polite">
-            <span class="loading-spinner chat-page-loading-spinner" aria-hidden="true"></span>
-            <p class="chat-page-empty-state-subtitle">${sanitize(i18n.t('chat.conversation.loadingMessages'))}</p>
-        </div>
-    </div>`);
-};
-
 const getSelectedConversationErrorStateHTML = (host: ChatCurrentConversationRenderDependencies): TrustedHtml => {
     const sanitize = host.pageContext.sanitizer.html;
     return toTrustedUiHtml(`<div class="chat-page-empty-state" data-state="error">
@@ -57,5 +47,5 @@ const getSelectedConversationErrorStateHTML = (host: ChatCurrentConversationRend
     </div>`);
 };
 
-export { getSelectedConversationErrorStateHTML, getSelectedConversationLoadingStateHTML, resolveSelectedConversationViewState };
+export { getSelectedConversationErrorStateHTML, resolveSelectedConversationViewState };
 export type { SelectedConversationViewState, SelectedConversationViewStateHost };

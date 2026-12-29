@@ -1,0 +1,135 @@
+/* SoAI - Shared media reveal and shimmer status text [frontend/assets/css/components/feedback/media-reveal.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    .ui-media-reveal[data-media-load-state] {
+        --media-reveal-delay: 0s;
+        opacity: 0;
+        transition: opacity var(--duration-300) var(--ease-material);
+        transition-delay: var(--media-reveal-delay);
+    }
+
+    .ui-media-reveal[data-media-load-state='loaded'] {
+        opacity: 1;
+    }
+
+    body.reduce-motions .ui-media-reveal[data-media-load-state] {
+        transition: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .ui-media-reveal[data-media-load-state] {
+            transition: none;
+        }
+    }
+
+    @keyframes ui-shimmer-text-sweep {
+        0% {
+            /* direction: physical — the highlight travels along the physical x axis of the text box */
+            transform: translate3d(-144%, 0, 0);
+        }
+
+        66.666%,
+        100% {
+            /* direction: physical — the highlight travels along the physical x axis of the text box */
+            transform: translate3d(304%, 0, 0);
+        }
+    }
+
+    @keyframes ui-shimmer-text-paint {
+        0% {
+            background-position: 140% 50%;
+        }
+
+        66.666%,
+        100% {
+            background-position: -140% 50%;
+        }
+    }
+
+    @keyframes ui-shimmer-text-enter {
+        from {
+            opacity: 0;
+        }
+    }
+
+    @keyframes ui-shimmer-text-leave {
+        from {
+            opacity: 1;
+        }
+    }
+
+    .ui-shimmer-text {
+        --ui-shimmer-highlight: color-mix(in srgb, var(--color-white) 92%, transparent);
+        position: relative;
+        display: inline-block;
+        max-inline-size: 100%;
+        color: var(--text-secondary);
+        font-size: var(--font-size-sm);
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+    }
+
+    .theme-light .ui-shimmer-text {
+        --ui-shimmer-highlight: color-mix(in srgb, var(--color-black) 78%, transparent);
+    }
+
+    .ui-shimmer-text__label {
+        display: block;
+        overflow: clip visible;
+        text-overflow: ellipsis;
+    }
+
+    .ui-shimmer-text[data-previous-text]::before {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-start: 0;
+        overflow: clip visible;
+        text-overflow: ellipsis;
+        pointer-events: none;
+        content: attr(data-previous-text) / '';
+        inline-size: var(--ui-shimmer-previous-size);
+        opacity: 0;
+        animation: ui-shimmer-text-leave var(--duration-400) var(--ease-in) both;
+    }
+
+    .ui-shimmer-text::after {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-start: 0;
+        overflow: clip visible;
+        text-overflow: ellipsis;
+        pointer-events: none;
+        content: attr(data-text) / '';
+        inline-size: 100%;
+        color: transparent;
+        background-image: linear-gradient(100deg, transparent 0%, transparent 38%, color-mix(in srgb, var(--ui-shimmer-highlight) 55%, transparent) 47%, var(--ui-shimmer-highlight) 50%, color-mix(in srgb, var(--ui-shimmer-highlight) 55%, transparent) 53%, transparent 62%, transparent 100%);
+        background-repeat: no-repeat;
+        background-size: 260% 100%;
+        background-position: 140% 50%;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+        animation: ui-shimmer-text-paint var(--duration-3000) var(--ease-linear) infinite;
+    }
+
+    .ui-shimmer-text[data-previous-text] > .ui-shimmer-text__label {
+        animation: ui-shimmer-text-enter var(--duration-400) var(--ease-out) both;
+    }
+
+    .ui-shimmer-text[data-previous-text]::after {
+        animation:
+            ui-shimmer-text-paint var(--duration-3000) var(--ease-linear) infinite,
+            ui-shimmer-text-enter var(--duration-400) var(--ease-out) both;
+    }
+
+    body.reduce-motions .ui-shimmer-text::after {
+        content: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .ui-shimmer-text::after {
+            content: none;
+        }
+    }
+}

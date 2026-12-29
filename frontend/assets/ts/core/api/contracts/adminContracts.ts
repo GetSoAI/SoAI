@@ -4,7 +4,7 @@
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
 import { readNullableNonNegativeIntegerValue } from '@core/types/payloadNumberReaders.ts';
 import { readRequiredBooleanRecordValue, requireRecord } from '@core/types/payloadRecordReaders.ts';
-import { readRequiredTrimmedString } from '@core/types/payloadValueReaders.ts';
+import { readRequiredBooleanValue, readRequiredTrimmedString } from '@core/types/payloadValueReaders.ts';
 import { isString } from '@core/typeGuards.ts';
 
 interface BackupListEntry {
@@ -13,6 +13,7 @@ interface BackupListEntry {
     totalSizeBytes: number | null;
     targetsCompleted: Record<string, boolean>;
     licensingRecoveryState: 'not_applicable' | 'complete' | 'incomplete';
+    damaged: boolean;
 }
 
 interface BackupListResponse {
@@ -40,7 +41,8 @@ const decodeBackupEntry = (value: ApiResponsePayload, label: string): BackupList
         timestampMs: readNullableNonNegativeIntegerValue(record['timestamp_ms'], `${label}.timestamp_ms`),
         totalSizeBytes: readNullableNonNegativeIntegerValue(record['total_size_bytes'], `${label}.total_size_bytes`),
         targetsCompleted: readRequiredBooleanRecordValue(record['targets_completed'], `${label}.targets_completed`),
-        licensingRecoveryState
+        licensingRecoveryState,
+        damaged: readRequiredBooleanValue(record['damaged'], `${label}.damaged`)
     };
 };
 

@@ -6,12 +6,14 @@ import { applyLifecycleBackground, destroyLifecycleRegisteredComponents, initial
 import { renderLifecycleInitializationError, toggleMainUIVisibility } from '@app/bootstrap/stages/applifecycle/dom.ts';
 import { LAYOUT_REGISTRY_SKIP } from '@app/bootstrap/stages/applifecycle/constants.ts';
 import { runExclusiveLifecycleLogin } from '@app/bootstrap/stages/applifecycle/loginHandoff.ts';
-import { resolveInitialRoute } from '@app/bootstrap/stages/applifecycle/routing.ts';
+import { isLifecycleRouteReadyForEpoch, resolveInitialRoute } from '@app/bootstrap/stages/applifecycle/routing.ts';
 import { initializeLifecycleDataHubRuntime, monitorLifecycleConnectionRuntime, setupAuthenticatedLifecycleSession, setupLifecycleUiEventRuntime } from '@app/bootstrap/stages/applifecycle/runtime.ts';
 import { runAppLifecycleLogin, runAppLifecycleLogout } from '@app/bootstrap/stages/applifecycle/session.ts';
 import { LifecycleAuthSession } from '@app/bootstrap/stages/applifecycle/authSession.ts';
 import type { AppLifecycleDependencies, LifecycleBackgroundOptions, LifecycleRoute } from '@app/bootstrap/stages/applifecycle/types.ts';
 import { AUTH_ROUTE_WIZARD, resolveAuthenticatedRouteTarget } from '@core/routing/router/authRouteTarget.ts';
+import { ensureError } from '@core/errors/coerce.ts';
+import { SessionTransitionSurface } from '@core/auth/sessionTransitionSurface.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
 
 class AppLifecycle {
@@ -24,6 +26,7 @@ class AppLifecycle {
     #uiTracker: ResourceTracker | null = null;
     #bootstrapInProgress = false;
     #authSession = new LifecycleAuthSession();
+    readonly #sessionTransition = new SessionTransitionSurface();
     connectionSubscription: (() => void) | null = null;
     dataHubConnectionSubscription: (() => void) | null = null;
     dataHubReady = false;
@@ -89,6 +92,7 @@ class AppLifecycle {
                     destroyRegisteredComponents: () => this.destroyRegisteredComponents()
                 });
                 this.stateMeta.initialized = true;
+                if (bootstrappedAuthenticated || !this.#dependencies.auth.isAuthenticated) this.#sessionTransition.complete(this.#dependencies.auth.authEpoch);
             } finally {
                 this.#bootstrapInProgress = false;
             }
@@ -102,9 +106,21 @@ class AppLifecycle {
             auth: this.#dependencies.auth,
             host: {
                 isBootstrapInProgress: () => this.#bootstrapInProgress,
-                invalidateSession: () => {
-                    this.#dependencies.router.invalidateSession();
-                    this.toggleMainUI(false);
+                invalidateSession: (intent) => {
+                    const retainPublicAuthView = intent.type === 'authenticated' && !this.#dependencies.auth.isAuthenticated;
+                    this.#sessionTransition.show(
+                        intent.authEpoch,
+                        {
+                            subscribe: (listener) => this.#dependencies.router.pagePanes.subscribeLayout(listener),
+                            isReady: () => isLifecycleRouteReadyForEpoch(this.#dependencies.router, intent.authEpoch)
+                        },
+                        intent.type === 'terminal' ? 'signing-out' : 'opening'
+                    );
+                    try {
+                        if (this.#dependencies.router.invalidateSession(retainPublicAuthView)) this.#sessionTransition.retainPagePresentation(intent.authEpoch);
+                    } finally {
+                        this.toggleMainUI(false);
+                    }
                 },
                 refreshAccess: () => refreshLifecycleSoaiOsAccess(this.#dependencies.soaiOsCapabilities),
                 retireSession: () => this.handleLogout('defer'),
@@ -116,9 +132,10 @@ class AppLifecycle {
 
     releaseAuthHandlers(): void {
         this.#authSession.release();
+        this.#sessionTransition.dispose();
     }
 
-    resolveInitialRoute(isAuthenticated: boolean, needsWizard: boolean): string {
+    resolveInitialRoute(isAuthenticated: boolean, needsWizard: boolean): string | null {
         return resolveInitialRoute({
             isAuthenticated,
             needsWizard,
@@ -148,8 +165,57 @@ class AppLifecycle {
     }
 
     async handleLogin(): Promise<void> {
-        await runExclusiveLifecycleLogin(this, () =>
-            runAppLifecycleLogin({
+        const epoch = this.#dependencies.auth.authEpoch;
+        this.#sessionTransition.updateStatus(epoch, 'signed-in');
+        try {
+            await runExclusiveLifecycleLogin(this, () =>
+                runAppLifecycleLogin({
+                    dependencies: this.#dependencies,
+                    uiTracker: this.#uiTracker,
+                    setUiTracker: (value) => {
+                        this.#uiTracker = value;
+                    },
+                    navigationBootstrapUnsubscribe: this.#navigationBootstrapUnsubscribe,
+                    setNavigationBootstrapUnsubscribe: (value) => {
+                        this.#navigationBootstrapUnsubscribe = value;
+                    },
+                    connectionSubscription: this.connectionSubscription,
+                    setConnectionSubscription: (value) => {
+                        this.connectionSubscription = value;
+                    },
+                    setStateUninitialized: () => {
+                        this.stateMeta.initialized = false;
+                    },
+                    resolveAuthenticatedRoute: () => {
+                        if (this.#dependencies.storage.isWizardCompletionPending()) {
+                            return AUTH_ROUTE_WIZARD;
+                        }
+                        const { router, storage } = this.#dependencies;
+                        return resolveAuthenticatedRouteTarget(router, storage, router.getCurrentRoute() ?? router.getRouteFromHash());
+                    },
+                    navigateToAuthenticatedRoute: async (route) => {
+                        await this.#dependencies.router.navigate(route, { force: true, replace: true });
+                    },
+                    monitorConnectionStatus: () => this.monitorConnectionStatus(),
+                    toggleMainUI: (show, animateEntrance) => this.toggleMainUI(show, animateEntrance),
+                    refreshSoaiOsAccess: () => refreshLifecycleSoaiOsAccess(this.#dependencies.soaiOsCapabilities),
+                    setupAuthenticatedSession: (options) => this.setupAuthenticatedSession(options),
+                    applyBackground: (route, options) => this.applyBackground(route, options)
+                })
+            );
+            this.#sessionTransition.complete(epoch);
+        } catch (error) {
+            const runtimeError = ensureError(error);
+            if (this.#dependencies.auth.authEpoch === epoch) this.#sessionTransition.fail(epoch, runtimeError);
+            throw runtimeError;
+        }
+    }
+
+    async handleLogout(routeDisposition: 'navigate' | 'defer' = 'navigate'): Promise<void> {
+        const epoch = this.#dependencies.auth.authEpoch;
+        try {
+            await runAppLifecycleLogout({
+                routeDisposition,
                 dependencies: this.#dependencies,
                 uiTracker: this.#uiTracker,
                 setUiTracker: (value) => {
@@ -163,67 +229,27 @@ class AppLifecycle {
                 setConnectionSubscription: (value) => {
                     this.connectionSubscription = value;
                 },
-                setStateUninitialized: () => {
+                dataHubConnectionSubscription: this.dataHubConnectionSubscription,
+                setDataHubConnectionSubscription: (value) => {
+                    this.dataHubConnectionSubscription = value;
+                },
+                routerWarmupUnsubscribe: this.#routerWarmupUnsubscribe,
+                setRouterWarmupUnsubscribe: (value) => {
+                    this.#routerWarmupUnsubscribe = value;
+                },
+                resetLifecycleState: () => {
                     this.stateMeta.initialized = false;
+                    this.#resetSessionState();
                 },
-                shouldStayOnAuthRoute: (routeKey) => routeKey === AUTH_ROUTE_WIZARD && this.#dependencies.storage.isWizardCompletionPending(),
-                resolveAuthenticatedRoute: () => {
-                    if (this.#dependencies.storage.isWizardCompletionPending()) {
-                        return AUTH_ROUTE_WIZARD;
-                    }
-                    const redirectAfterLogin = this.#dependencies.storage.getRedirectAfterLogin();
-                    const target = resolveAuthenticatedRouteTarget(this.#dependencies.router, {
-                        currentRoute: this.#dependencies.router.getCurrentRoute() ?? this.#dependencies.router.getRouteFromHash(),
-                        redirectAfterLogin
-                    });
-                    if (redirectAfterLogin && redirectAfterLogin === target) {
-                        this.#dependencies.storage.clearRedirectAfterLogin();
-                    }
-                    return target;
-                },
-                navigateToAuthenticatedRoute: async (route) => {
-                    await this.#dependencies.router.navigate(route, { force: true, replace: true });
-                },
-                monitorConnectionStatus: () => this.monitorConnectionStatus(),
-                toggleMainUI: (show, animateEntrance) => this.toggleMainUI(show, animateEntrance),
-                refreshSoaiOsAccess: () => refreshLifecycleSoaiOsAccess(this.#dependencies.soaiOsCapabilities),
-                setupAuthenticatedSession: (options) => this.setupAuthenticatedSession(options),
-                applyBackground: (route, options) => this.applyBackground(route, options)
-            })
-        );
-    }
-
-    async handleLogout(routeDisposition: 'navigate' | 'defer' = 'navigate'): Promise<void> {
-        await runAppLifecycleLogout({
-            routeDisposition,
-            dependencies: this.#dependencies,
-            uiTracker: this.#uiTracker,
-            setUiTracker: (value) => {
-                this.#uiTracker = value;
-            },
-            navigationBootstrapUnsubscribe: this.#navigationBootstrapUnsubscribe,
-            setNavigationBootstrapUnsubscribe: (value) => {
-                this.#navigationBootstrapUnsubscribe = value;
-            },
-            connectionSubscription: this.connectionSubscription,
-            setConnectionSubscription: (value) => {
-                this.connectionSubscription = value;
-            },
-            dataHubConnectionSubscription: this.dataHubConnectionSubscription,
-            setDataHubConnectionSubscription: (value) => {
-                this.dataHubConnectionSubscription = value;
-            },
-            routerWarmupUnsubscribe: this.#routerWarmupUnsubscribe,
-            setRouterWarmupUnsubscribe: (value) => {
-                this.#routerWarmupUnsubscribe = value;
-            },
-            resetLifecycleState: () => {
-                this.stateMeta.initialized = false;
-                this.#resetSessionState();
-            },
-            destroyRegisteredComponents: () => this.destroyRegisteredComponents(),
-            toggleMainUI: (show) => this.toggleMainUI(show)
-        });
+                destroyRegisteredComponents: () => this.destroyRegisteredComponents(),
+                toggleMainUI: (show) => this.toggleMainUI(show)
+            });
+            if (routeDisposition === 'navigate') this.#sessionTransition.complete(epoch);
+        } catch (error) {
+            const runtimeError = ensureError(error);
+            if (this.#dependencies.auth.authEpoch === epoch) this.#sessionTransition.fail(epoch, runtimeError);
+            throw runtimeError;
+        }
     }
 
     async destroyRegisteredComponents(): Promise<void> {

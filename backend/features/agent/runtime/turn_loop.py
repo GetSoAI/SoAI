@@ -6,8 +6,11 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
+from core.concurrency.bounded_blocking import BoundedBlockingPool
 from core.errors.exceptions import StateError
+from core.media.vision_preparation_async import VisionPreparationResources
 from core.tool_calls.tool_result_prompt_cache import ToolResultPromptShapeCache
+from features.agent.runtime.tool_call_protocol_events import ToolCallRejectionContext
 from features.agent.runtime.tool_phase_execution_context import (
     ToolPhaseExecutionContext,
 )
@@ -23,6 +26,7 @@ from features.agent.runtime.turn_loop_compaction_transition import (
 )
 from features.agent.runtime.turn_loop_failed_inference import resolve_failed_inference_transition
 from features.agent.runtime.turn_loop_inference_start import start_turn_loop_inference
+from features.agent.runtime.turn_loop_inference_state import TurnLoopInferenceState
 from features.agent.runtime.turn_loop_models import TurnLoopInferenceResult, TurnLoopResult
 from features.agent.runtime.turn_loop_outcome import TurnLoopOutcome
 from features.agent.runtime.turn_loop_post_inference import (
@@ -44,6 +48,7 @@ if TYPE_CHECKING:
     from core.conversations.protocols_database_conversation_inputs import (
         DatabaseConversationInputsProtocol,
     )
+    from core.events.protocols import EventBusProtocol
     from core.events.types_base import Event
     from core.logging.protocols import LoggerProtocol
     from core.notifications.protocols import ConversationAttentionCoordinatorProtocol
@@ -82,7 +87,10 @@ __all__ = ("execute_turn_loop",)
 
 async def execute_turn_loop(
     *,
+    file_content_pool: BoundedBlockingPool,
+    vision_preparation: VisionPreparationResources,
     request_context: RequestContext,
+    event_bus: EventBusProtocol | None,
     tool_context: MCPToolContext,
     tool_call_processor: ToolCallProcessingProtocol,
     database_tool_calls: DatabaseToolCallsProtocol,
@@ -119,8 +127,7 @@ async def execute_turn_loop(
     current_cancellation_id = primitives.base_cancellation_id
     relay_retry_attempted = False
     inference_admission_retries = 0
-    suppress_tools_for_next_inference = False
-    output_publication_mode = initial_output_publication_mode
+    malformed_stream_retries = 0
     shape_cache = ToolResultPromptShapeCache()
     resumed_tool_phase = resolve_resumed_tool_phase(
         request_context=request_context,
@@ -139,6 +146,27 @@ async def execute_turn_loop(
         tool_calls = resumed_tool_phase.tool_calls
         reasoning_text = resumed_tool_phase.reasoning_text
         outcome.final_text = assistant_text
+    rejection_context = ToolCallRejectionContext(
+        tool_context,
+        primitives,
+        iteration_index,
+        turn_state_writer,
+        sequence_tracker.next_sequence,
+        emit_event,
+        database_tool_calls,
+        request_context,
+    )
+    recovery = TurnLoopInferenceState(
+        rejection_context,
+        event_bus,
+        database_input_queue,
+        tool_sequence_state,
+        message_history,
+        boundary_source_messages,
+        turn_cancelled,
+    )
+    output_publication_mode = initial_output_publication_mode
+    suppress_tools_for_next_inference = False
     while True:
         if await turn_cancelled():
             outcome.terminal_outcome = build_cancelled_turn_terminal_outcome()
@@ -155,11 +183,16 @@ async def execute_turn_loop(
                     output_publication_mode=output_publication_mode,
                     run_inference=run_inference,
                 )
-                suppress_tools_for_next_inference = False
             outcome.record_inference(current_inference)
             if not current_inference.successful or current_inference.payload is None:
+                recovery.message_history = message_history
+                recovery.boundary_source_messages = boundary_source_messages
                 failure_transition = await resolve_failed_inference_transition(
                     inference=current_inference,
+                    recovery=recovery,
+                    malformed_stream_retries=malformed_stream_retries,
+                    iteration_index=iteration_index,
+                    max_iterations=settings.max_iterations,
                     message_history=message_history,
                     boundary_source_messages=boundary_source_messages,
                     relay_retry_attempted=relay_retry_attempted,
@@ -169,6 +202,8 @@ async def execute_turn_loop(
                     turn_cancelled=turn_cancelled,
                 )
                 if failure_transition.should_retry:
+                    malformed_stream_retries = failure_transition.malformed_stream_retries
+                    iteration_index += failure_transition.iteration_advance
                     relay_retry_attempted = failure_transition.relay_retry_attempted
                     inference_admission_retries = failure_transition.inference_admission_retries
                     current_inference = None
@@ -177,6 +212,8 @@ async def execute_turn_loop(
                     outcome.terminal_outcome = failure_transition.terminal_outcome
                 outcome.final_text = failure_transition.final_text
                 break
+            malformed_stream_retries = 0
+            suppress_tools_for_next_inference = False
             relay_retry_attempted = False
             inference_admission_retries = 0
             if await turn_cancelled():
@@ -184,9 +221,11 @@ async def execute_turn_loop(
                 break
             outcome.final_payload = dict(current_inference.payload)
             post_inference = await resolve_turn_loop_post_inference(
+                rejection_context=rejection_context,
                 final_payload=outcome.final_payload,
                 assistant_text=current_inference.assistant_text,
                 reasoning_text=current_inference.reasoning_text,
+                provider_replay=current_inference.provider_replay,
                 assistant_output_published=current_inference.assistant_output_published,
                 current_inference_tool_calls=current_inference.tool_calls,
                 current_inference_detected_tool_calls=current_inference.detected_tool_calls,
@@ -208,6 +247,7 @@ async def execute_turn_loop(
                 next_action_sequence=sequence_tracker.next_sequence,
                 emit_event=emit_event,
                 database_tool_calls=database_tool_calls,
+                prepare_image_tool_intent=tool_call_processor.prepare_image_tool_intent,
                 validate_visible_assistant_output=validate_visible_assistant_output,
                 shape_cache=shape_cache,
             )
@@ -249,6 +289,8 @@ async def execute_turn_loop(
             output_publication_mode = decision.next_output_publication_mode
         tool_transition = await advance_turn_loop_after_tools(
             phase_context=ToolPhaseExecutionContext(
+                file_content_pool=file_content_pool,
+                vision_preparation=vision_preparation,
                 request_context=request_context,
                 tool_context=tool_context,
                 tool_call_processor=tool_call_processor,

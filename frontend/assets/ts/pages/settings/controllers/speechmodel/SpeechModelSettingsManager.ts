@@ -26,12 +26,12 @@ class SpeechModelSettingsManager {
         return renderSpeechModelSettings(this.#readSavedSelector(), requireSpeechSetup().snapshot('media').models);
     }
 
-    setupEventListeners(): void {
+    setupEventListeners(grantedActions: ReadonlySet<string>): void {
         this.dispose();
         const card = this.#host.pageDom.require(SPEECH_MODEL_SETTINGS_ID);
         const controller = new AbortController();
         this.#mountController = controller;
-        mountSpeechSetup(card, controller.signal);
+        mountSpeechSetup(card, controller.signal, grantedActions);
     }
 
     dispose(): void {

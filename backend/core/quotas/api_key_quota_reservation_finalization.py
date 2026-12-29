@@ -100,7 +100,6 @@ async def finalize_quota_reservation_required(
         try:
             await uncancel_then_cleanup(
                 database_api_keys.finalize_quota_reservation(
-                    key_id_value,
                     reservation,
                     actual_units=int(normalized_actual_units),
                     now_ts=int(now_ts),

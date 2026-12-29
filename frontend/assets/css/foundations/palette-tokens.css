@@ -3,6 +3,24 @@
 
 @layer foundations {
     :root {
+        --neon-ink: #090c23;
+        --neon-plum: #221031;
+        --neon-cobalt: #132942;
+        --neon-asphalt: #08080d;
+        --neon-cyan: #42faff;
+        --neon-ice: #b8fff6;
+        --neon-pink: #ff2882;
+        --neon-rose: #ff88c8;
+        --neon-violet: #6555ff;
+        --neon-blue: #238aff;
+        --neon-hot: #ff969e;
+        --neon-warm: #ffcb88;
+        --neon-brake: #ff4463;
+        --neon-amber: #ffab21;
+        --neon-gold: #ffe598;
+        --neon-ivory: #fff5cf;
+        --neon-bronze: #7d430f;
+        --neon-night: #291300;
         --chat-accent-error: #ff6b6b;
         --model-parameter-badge: #a855f7;
         --model-badge-color-0: #3a51be;

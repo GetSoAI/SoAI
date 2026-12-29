@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
 
 __all__ = (
+    "TOTAL_DELIVERED_TOKEN_RATE_HISTORY_KEY",
     "TOTAL_EFFECTIVE_TOKEN_RATE_HISTORY_KEY",
     "build_history_config_from_raw",
     "build_metrics_history_view",
@@ -36,6 +37,7 @@ MAX_BILLING_CLIENT_CARDINALITY: int = 10000
 MAX_BILLING_MODEL_CARDINALITY: int = 10000
 
 CAPABILITIES_CACHE_TTL_SEC: float = 30.0
+TOTAL_DELIVERED_TOKEN_RATE_HISTORY_KEY = "token_rates.total.delivered_rate_5s"
 TOTAL_EFFECTIVE_TOKEN_RATE_HISTORY_KEY = "token_rates.total.effective_rate"
 
 
@@ -48,6 +50,7 @@ def _default_tracked_metrics() -> tuple[str, ...]:
         ".".join(DIRECTOR_GAUGE_QUEUE_SIZE),
         ".".join(DIRECTOR_GAUGE_REQUEST_LATENCY_MS),
         TOTAL_EFFECTIVE_TOKEN_RATE_HISTORY_KEY,
+        TOTAL_DELIVERED_TOKEN_RATE_HISTORY_KEY,
     )
 
 

@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from core.events.protocols import EventBusProtocol
     from core.files.protocols import DatabaseFilesProtocol
     from core.hardware.protocols_storage import StorageManagerProtocol
+    from core.media.vision_preparation_async import VisionPreparationResources
     from core.metrics.protocols import MetricsManagerProtocol
     from core.rag.protocols import DatabaseKnowledgePromptStateProtocol
     from core.tasks.protocols import TaskRegistryProtocol
@@ -43,6 +44,7 @@ __all__ = (
 
 
 class MCPRAGSearchContextProtocol(Protocol):
+    http_client: httpx2.AsyncClient
     database_files: DatabaseFilesProtocol
     database_conversation_knowledge_attachments: DatabaseConversationKnowledgeAttachmentsProtocol
     database_knowledge_prompt_state: DatabaseKnowledgePromptStateProtocol
@@ -65,6 +67,7 @@ class MCPRAGInternalProtocol(MCPRAGProtocol, Protocol):
     shutdown_event: asyncio.Event
     http_client: httpx2.AsyncClient
     storage_manager: StorageManagerProtocol
+    vision_preparation: VisionPreparationResources
     mcp_search: MCPSearchProtocol
     metrics: MetricsManagerProtocol
 

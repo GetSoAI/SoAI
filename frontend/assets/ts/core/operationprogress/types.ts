@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 interface OperationProgressReporter {
-    update(key: string, data: OperationProgressData): void;
+    update(key: string, data: OperationProgressData, previousKey?: string): void;
     remove(key: string): void;
     clear(): void;
     destroy(): void;
@@ -32,6 +32,7 @@ interface OperationProgressData {
     state?: 'success' | 'error' | 'downloading' | 'pending' | 'info';
     cancelable?: boolean;
     indeterminate?: boolean;
+    reserveControls?: boolean;
 }
 
 export type { OperationProgressCancelContext, OperationProgressData, OperationProgressOptions, OperationProgressReporter };

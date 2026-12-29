@@ -6,6 +6,7 @@ import type { ContentPreviewTextBaseline } from '@core/ui/modals/contentpreview/
 
 const normalizeContentPreviewTextBaseline = (baseline: ContentPreviewTextBaseline): ContentPreviewTextBaseline =>
     Object.freeze({
+        ...(baseline.sourceBytes === undefined ? {} : { sourceBytes: baseline.sourceBytes }),
         title: isString(baseline.title) ? baseline.title : '',
         content: isString(baseline.content) ? baseline.content : '',
         promptColor: baseline.promptColor ? String(baseline.promptColor) : null

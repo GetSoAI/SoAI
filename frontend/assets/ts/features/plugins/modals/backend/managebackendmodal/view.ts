@@ -1,21 +1,21 @@
 /* SoAI - Plugins feature manage backend modal rendering [frontend/assets/ts/features/plugins/modals/backend/managebackendmodal/view.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { updateCallout } from '@core/ui/callout.ts';
+import { setAriaBusy } from '@core/ui/controls/ariaBusy.ts';
 import { canCheckPluginBackend, canUpdatePluginBackend } from '@core/plugins/backendUpdates.ts';
 import { toTrustedUiHtml } from '@core/security/public.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { modalUiId, modalUiSelector } from '@core/modals/uiIds.ts';
 import { getPluginSystemRequirementMessages } from '@core/plugins/systemRequirements.ts';
 import { PLUGIN_STATUS_BACKEND_INSTALLING, PLUGIN_STATUS_BACKEND_NOT_INSTALLED, PLUGIN_STATUS_BACKEND_UPDATING, PLUGIN_STATUS_INSTALL_ERROR, PLUGIN_STATUS_REMOVING_BACKEND } from '@core/state/pluginStatus.ts';
-import type { BackendVariantsResponse, PluginBackendUpdateStatus } from '@core/api/contracts/pluginManagementContracts.ts';
+import type { PluginBackendUpdateStatus } from '@core/api/contracts/pluginManagementContracts.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import { setElementDisabledState } from '@features/plugins/contracts/pluginPageSupport.ts';
 import type { BackendManagerSecurity } from '@features/plugins/modals/backend/backendTypes.ts';
-import { bindBackendWebsiteLinkClick } from '@features/plugins/modals/backend/backendWebsiteLinkEvents.ts';
 import { buildBackendWebsiteLink, getBackendWebsiteUrl } from '@features/plugins/modals/backend/backendWebsiteLink.ts';
-import { normalizeBackendVariantOptions } from '@features/plugins/modals/backend/backendVariantOptions.ts';
 import { setBackendVariantSelectorDisabled } from '@features/plugins/modals/backend/backendVariantSelector.ts';
-import { renderManageBackendInfoStatus } from '@features/plugins/modals/backend/managebackendmodal/backendInfo.ts';
+import { renderManageBackendInfoStatus, renderManageBackendVersion } from '@features/plugins/modals/backend/managebackendmodal/backendInfo.ts';
 import type { ManageBackendManagerHost, ManageClassNames, ManageState } from '@features/plugins/modals/backend/managebackendmodal/types.ts';
 
 interface ManageInfoViewDependencies {
@@ -27,12 +27,6 @@ interface ManageInfoViewDependencies {
 interface ManageButtonsViewDependencies {
     host: ManageBackendManagerHost;
     classNames: ManageClassNames;
-}
-
-interface ManageVariantInfoViewPort {
-    requireHTMLElement(selector: string | Element, context?: Element): HTMLElement;
-    updateText(target: Element | string, text: string): void;
-    updateAttribute(target: Element | string, attribute: string, value: string | null): void;
 }
 
 interface ManageUpdateViewDependencies extends ManageButtonsViewDependencies {
@@ -47,56 +41,46 @@ const renderManageBackendInfo = (dependencies: ManageInfoViewDependencies, modal
     const unknown = i18n.t('common.unknown');
     const name = String(plugin.displayName ?? '').trim() || dependencies.host.operations.formatPluginName(String(plugin.name)) || unknown;
 
-    const backendVersion = dependencies.host.status.getBackendVersion(plugin);
-    const pluginVersion = String(plugin.versionSoaiplugin ?? '').trim() || i18n.t('common.notAvailableShort');
-    const author = String(plugin.authorSoaiplugin ?? '').trim() || unknown;
-    const backendStatus = dependencies.host.status.getBackendStatus(plugin) || unknown;
+    const pluginVersion = i18n.t('plugins.modal.manageBackend.pluginVersion', { version: String(plugin.versionSoaiplugin ?? '').trim() || i18n.t('common.notAvailableShort') });
+    const author = i18n.t('plugins.modal.manageBackend.author', { author: String(plugin.authorSoaiplugin ?? '').trim() || unknown });
+    const websiteUrl = getBackendWebsiteUrl(plugin);
+    const pluginDetails = JSON.stringify([name, pluginVersion, author, websiteUrl]);
 
-    const esc = (value: string): string => dependencies.security.escapeHtml(value);
-    const ledId = modalUiId(modalId, 'info-led');
-    const websiteLinkId = modalUiId(modalId, 'website-link');
-
-    const infoMarkup = toTrustedUiHtml(`
+    if (info.firstElementChild === null || dependencies.host.view.dom.getData(info, 'pluginDetails') !== pluginDetails) {
+        const esc = (value: string): string => dependencies.security.escapeHtml(value);
+        const infoMarkup = toTrustedUiHtml(`
         <div class="plugin-info-item">
         <div class="plugin-info-content">
         <div class="plugin-info-name">
-        <span id="${ledId}" class="status-indicator plugin-info-led"></span>
+        <span id="${modalUiId(modalId, 'info-led')}" class="status-indicator plugin-info-led"></span>
         <span data-tooltip="${esc(name)}">${esc(name)} ${i18n.t('plugins.modal.manageBackend.pluginSuffix')}</span>
         </div>
-        <div class="plugin-info-details"><span class="plugin-info-version plugin-backend-version">${i18n.t('plugins.modal.manageBackend.backend_version', { version: esc(backendVersion || unknown) })}</span></div>
-        <div class="plugin-info-details"><span class="plugin-info-version">${i18n.t('plugins.modal.manageBackend.pluginVersion', { version: esc(pluginVersion) })}</span><span class="plugin-info-author">${i18n.t('plugins.modal.manageBackend.author', { author: esc(author) })}</span></div>
-        <div class="plugin-info-details"><span class="plugin-info-status">${i18n.t('plugins.modal.manageBackend.backendStatus', { status: esc(backendStatus) })}</span></div>
-        <div id="${modalUiId(modalId, 'installed-variant')}" class="plugin-info-details plugin-backend-variant" hidden></div>
-        ${buildBackendWebsiteLink(websiteLinkId, getBackendWebsiteUrl(plugin), dependencies.security)}
+        <div class="plugin-info-details plugin-info-version plugin-backend-version" data-presence data-presence-atomic hidden></div>
+        <div class="plugin-info-details"><span class="plugin-info-version">${esc(pluginVersion)}</span><span class="plugin-info-author">${esc(author)}</span></div>
+        <div class="plugin-info-details"><span class="plugin-info-status"></span></div>
+        <div class="plugin-info-details plugin-backend-variant" data-presence data-presence-atomic hidden></div>
+        ${buildBackendWebsiteLink(modalUiId(modalId, 'website-link'), websiteUrl, dependencies.security)}
         </div>
         <div class="plugin-install-badge inline-loading-status u-hidden" role="status" aria-live="polite"></div>
         </div>`);
-    dependencies.host.view.updateHTML(info, infoMarkup, { escape: false });
-    renderManageBackendInfoStatus(dependencies.host.view, dependencies.host.status, plugin, modalRoot, dependencies.host.status.getStatusManager(), loadingVariants ? 'loading' : 'ready', dependencies.host.catalog.isFresh());
-
-    const linkElement = dependencies.host.view.optionalHTMLElement(modalUiSelector(modalId, 'website-link'), info);
-    if (linkElement) {
-        bindBackendWebsiteLinkClick(dependencies.host, linkElement);
+        dependencies.host.view.updateHTML(info, infoMarkup, { escape: false });
+        dependencies.host.view.setDataAttribute(info, 'pluginDetails', pluginDetails);
     }
-};
-
-const renderManageBackendVariantInfo = (view: ManageVariantInfoViewPort, modalId: string, modalRoot: HTMLElement, payload: BackendVariantsResponse): void => {
-    const variant = view.requireHTMLElement(modalUiSelector(modalId, 'installed-variant'), modalRoot);
-    const installedLabel = normalizeBackendVariantOptions(payload).installedLabel;
-    view.updateText(variant, installedLabel ?? '');
-    view.updateAttribute(variant, 'hidden', installedLabel === null ? '' : null);
+    renderManageBackendInfoStatus(dependencies.host.view, dependencies.host.status, plugin, modalRoot, dependencies.host.status.getStatusManager(), loadingVariants ? 'loading' : 'ready', dependencies.host.catalog.isFresh());
 };
 
 const renderManageBackendWarning = (dependencies: ManageInfoViewDependencies & { classNames: ManageClassNames }, modalId: string, modalRoot: HTMLElement, plugin: PluginRecord): void => {
     const warning = dependencies.host.view.requireHTMLElement(modalUiSelector(modalId, 'warning'), modalRoot);
     const messages = getPluginSystemRequirementMessages(plugin, 'install_backend');
-    dependencies.host.view.toggleClassName(warning, dependencies.classNames.hidden, messages.length === 0);
-    if (!messages.length) {
-        warning.replaceChildren();
-        return;
-    }
-    const markup = toTrustedUiHtml(messages.map((message) => `<span>${dependencies.security.escapeHtml(message)}</span>`).join('<br>'));
-    dependencies.host.view.updateHTML(warning, markup, { escape: false });
+    updateCallout(warning, messages.length > 0, () => {
+        dependencies.host.view.toggleClassName(warning, dependencies.classNames.hidden, messages.length === 0);
+        if (!messages.length) {
+            warning.replaceChildren();
+            return;
+        }
+        const markup = toTrustedUiHtml(messages.map((message) => `<span>${dependencies.security.escapeHtml(message)}</span>`).join('<br>'));
+        dependencies.host.view.updateHTML(warning, markup, { escape: false });
+    });
 };
 
 const resetManageBackendButtons = (dependencies: ManageButtonsViewDependencies, modalId: string, modalRoot: HTMLElement): void => {
@@ -116,28 +100,23 @@ const resetManageBackendButtons = (dependencies: ManageButtonsViewDependencies, 
     versionInfo.replaceChildren();
 };
 
-const canManageBackend = (dependencies: ManageButtonsViewDependencies, plugin: PluginRecord): boolean => {
-    const status = dependencies.host.status.getPluginStatus(plugin);
-    return status !== PLUGIN_STATUS_BACKEND_NOT_INSTALLED && status !== PLUGIN_STATUS_INSTALL_ERROR && status !== PLUGIN_STATUS_BACKEND_INSTALLING && status !== PLUGIN_STATUS_BACKEND_UPDATING && status !== PLUGIN_STATUS_REMOVING_BACKEND;
-};
+const canInstallBackend = (status: string | null): boolean => status === PLUGIN_STATUS_BACKEND_NOT_INSTALLED || status === PLUGIN_STATUS_INSTALL_ERROR;
 
-const canInstallBackend = (dependencies: ManageButtonsViewDependencies, plugin: PluginRecord): boolean => {
-    const status = dependencies.host.status.getPluginStatus(plugin);
-    return status === PLUGIN_STATUS_BACKEND_NOT_INSTALLED || status === PLUGIN_STATUS_INSTALL_ERROR;
-};
-
-const syncManageBackendFooterActions = (dependencies: ManageButtonsViewDependencies, modalId: string, modalRoot: HTMLElement, plugin: PluginRecord | null): boolean => {
-    const canManage = plugin ? canManageBackend(dependencies, plugin) : false;
-    const canInstall = plugin ? canInstallBackend(dependencies, plugin) : false;
+const syncManageBackendFooterActions = (dependencies: ManageButtonsViewDependencies & { state: Pick<ManageState, 'backendVariants'> }, modalId: string, modalRoot: HTMLElement, plugin: PluginRecord | null): boolean => {
+    const status = plugin ? dependencies.host.status.getPluginStatus(plugin) : null;
+    const canInstall = canInstallBackend(status);
+    const canManage = status !== null && !canInstall && status !== PLUGIN_STATUS_BACKEND_INSTALLING && status !== PLUGIN_STATUS_BACKEND_UPDATING && status !== PLUGIN_STATUS_REMOVING_BACKEND;
     const manageHidden = !canManage;
+    const retained = status === PLUGIN_STATUS_BACKEND_NOT_INSTALLED && dependencies.state.backendVariants?.backendCleanupAvailable === true;
+    const removalHidden = manageHidden && status !== PLUGIN_STATUS_INSTALL_ERROR && !retained;
     const installHidden = !canInstall;
     const uninstallBtn = dependencies.host.view.requireHTMLElement(modalUiSelector(modalId, 'uninstall'), modalRoot);
     const checkBtn = dependencies.host.view.requireHTMLElement(modalUiSelector(modalId, 'check-update'), modalRoot);
     const startBtn = dependencies.host.view.requireHTMLElement(modalUiSelector(modalId, 'start-install'), modalRoot);
-    dependencies.host.view.toggleClassName(uninstallBtn, dependencies.classNames.hidden, manageHidden);
+    dependencies.host.view.toggleClassName(uninstallBtn, dependencies.classNames.hidden, removalHidden);
     dependencies.host.view.toggleClassName(checkBtn, dependencies.classNames.hidden, manageHidden);
     dependencies.host.view.toggleClassName(startBtn, dependencies.classNames.hidden, installHidden);
-    setElementDisabledState(dependencies.host.view, uninstallBtn, manageHidden, dependencies.classNames.disabled);
+    setElementDisabledState(dependencies.host.view, uninstallBtn, removalHidden, dependencies.classNames.disabled);
     setElementDisabledState(dependencies.host.view, checkBtn, manageHidden, dependencies.classNames.disabled);
     setElementDisabledState(dependencies.host.view, startBtn, installHidden, dependencies.classNames.disabled);
     const selectorSlot = dependencies.host.view.optionalHTMLElement(modalUiSelector(modalId, 'variant-selector'), modalRoot);
@@ -154,14 +133,10 @@ const renderManageBackendUpdateInfo = (dependencies: ManageUpdateViewDependencie
         throw new Error('Manage backend update info requires an active plugin');
     }
 
-    const versionToNormalize = info?.currentVersion ?? currentPlugin.backendVersion;
+    const versionToNormalize = info?.currentVersion ?? dependencies.state.backendVariants?.installedBackendVersion ?? currentPlugin.backendVersion;
     const current = dependencies.host.status.normalizeVersion(versionToNormalize);
 
-    const infoContainer = dependencies.host.view.requireHTMLElement(modalUiSelector(modalId, 'plugin-info'), modalRoot);
-    const backendVersionElement = dependencies.host.view.optionalHTMLElement('.plugin-backend-version', infoContainer);
-    if (backendVersionElement && current.raw !== i18n.t('common.unknown')) {
-        dependencies.host.view.updateText(backendVersionElement, i18n.t('plugins.modal.manageBackend.backend_version', { version: current.raw }));
-    }
+    if (info?.currentVersion) renderManageBackendVersion(dependencies.host.view, modalRoot, info.currentVersion);
 
     if (updateAvailable) {
         const latest = dependencies.host.status.normalizeVersion(info?.latestVersion);
@@ -211,7 +186,9 @@ const hideManageBackendUpdateControls = (dependencies: ManageButtonsViewDependen
     }
 };
 
-const setManageBackendButtonsDisabled = (dependencies: ManageButtonsViewDependencies, modalId: string, modalRoot: HTMLElement, disabled: boolean): void => {
+const setManageBackendButtonsDisabled = (dependencies: ManageButtonsViewDependencies & { state: ManageState }, modalId: string, modalRoot: HTMLElement, disabled: boolean): void => {
+    const preparation = dependencies.state.installPreparation;
+    disabled = disabled || preparation !== null;
     const checkBtn = dependencies.host.view.requireHTMLElement(modalUiSelector(modalId, 'check-update'), modalRoot);
     const uninstallBtn = dependencies.host.view.requireHTMLElement(modalUiSelector(modalId, 'uninstall'), modalRoot);
     const startBtn = dependencies.host.view.requireHTMLElement(modalUiSelector(modalId, 'start-install'), modalRoot);
@@ -219,10 +196,11 @@ const setManageBackendButtonsDisabled = (dependencies: ManageButtonsViewDependen
     const access = plugin ? dependencies.host.policy.backendUpdateAccess(plugin) : null;
     const updateMode = dependencies.host.view.dom.getData(checkBtn, 'mode') === 'update';
     const checkAllowed = plugin && access && (updateMode ? canUpdatePluginBackend(plugin, access) : canCheckPluginBackend(access));
-    setElementDisabledState(dependencies.host.view, dependencies.host.view.requireHTMLElement(modalUiSelector(modalId, 'retry-variants'), modalRoot), !access || !canCheckPluginBackend(access) || dependencies.host.view.optionalHTMLElement('.plugin-install-badge', modalRoot)?.hasAttribute('data-local-backend-operation') === true, dependencies.classNames.disabled);
+    setElementDisabledState(dependencies.host.view, dependencies.host.view.requireHTMLElement(modalUiSelector(modalId, 'retry-variants'), modalRoot), preparation !== null || !access || !canCheckPluginBackend(access) || dependencies.host.view.optionalHTMLElement('.plugin-install-badge', modalRoot)?.hasAttribute('data-local-backend-operation') === true, dependencies.classNames.disabled);
     setElementDisabledState(dependencies.host.view, checkBtn, disabled || !checkAllowed, dependencies.classNames.disabled);
     setElementDisabledState(dependencies.host.view, uninstallBtn, disabled, dependencies.classNames.disabled);
     setElementDisabledState(dependencies.host.view, startBtn, disabled, dependencies.classNames.disabled);
+    setAriaBusy(startBtn, preparation?.phase === 'lookup');
     setBackendVariantSelectorDisabled(dependencies.host, modalId, modalRoot, disabled);
 };
 
@@ -247,4 +225,4 @@ const clearManageBackendModalView = (dependencies: ManageButtonsViewDependencies
     }
 };
 
-export { clearManageBackendModalView, hideManageBackendUpdateControls, renderManageBackendInfo, renderManageBackendVariantInfo, renderManageBackendWarning, resetManageBackendButtons, setManageBackendButtonsDisabled, showManageBackendNoUpdateAvailable, showManageBackendUpdateAvailable, syncManageBackendFooterActions };
+export { canInstallBackend, clearManageBackendModalView, hideManageBackendUpdateControls, renderManageBackendInfo, renderManageBackendWarning, resetManageBackendButtons, setManageBackendButtonsDisabled, showManageBackendNoUpdateAvailable, showManageBackendUpdateAvailable, syncManageBackendFooterActions };

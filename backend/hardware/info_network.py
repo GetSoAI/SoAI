@@ -12,9 +12,9 @@ import psutil
 from core.errors.exception_logging import log_handled_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.hardware.constants import NETWORK_INTERFACE_STAT_KEYS
+from core.hardware.device_identity import create_device_id
 from core.logging.trace import get_logger
 from core.runtime.platform import get_runtime_platform
-from hardware.operations import create_device_id
 from hardware.windows_network_adapters import query_windows_visible_adapter_names
 
 if TYPE_CHECKING:

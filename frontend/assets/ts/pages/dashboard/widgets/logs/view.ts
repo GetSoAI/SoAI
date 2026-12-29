@@ -1,15 +1,14 @@
 /* SoAI - Dashboard page logs rendering [frontend/assets/ts/pages/dashboard/widgets/logs/view.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { scrollElementTo } from '@core/scroll.ts';
+import { measureScrollEdges } from '@core/dom/scrollGeometry.ts';
+import { SCROLL_END_POSITION, scrollElementTo } from '@core/scroll.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { DomPropertyValue } from '@core/dom/propertyValues.ts';
-import { resolveCheckerboardClass } from '@core/dom/checkerboardAssignment.ts';
 import { requireDocument } from '@core/environment/public.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { formatUtcLogTimestamp } from '@core/localization/public.ts';
 import type { LogEntry } from '@core/logvalidation/types.ts';
-import { bindLogSelectionCopy, LogStreamView, normalizeLogMessage, setLogEntryClipboardText } from '@features/logging/public.ts';
+import { bindLogSelectionCopy, LogStreamView, renderLogEntryRow } from '@features/logging/public.ts';
 import type { NotificationType } from '@core/ui/notifications/types.ts';
 
 interface DashboardLogsViewHost {
@@ -24,15 +23,6 @@ interface DashboardLogsViewHost {
 interface DashboardLogsStreamViewDependencies {
     validateEntry(entry: JsonValue | LogEntry | null | undefined): entry is LogEntry;
     getLineLimit(): number;
-    createEntryNode(entry: LogEntry, sequence: number): HTMLDivElement;
-    getOutputNode(): Element | null;
-    replaceContent(target: Element, content: DocumentFragment): void;
-    removeChild(node: Node): void;
-    showPlaceholder(text: string): void;
-    hidePlaceholder(): void;
-    autoScroll(): boolean;
-    scrollToEnd(): void;
-    getPlaceholderText(status: string): string | null;
 }
 
 class DashboardLogsView {
@@ -71,6 +61,8 @@ class DashboardLogsView {
     }
 
     getPlaceholderText(status: string): string | null {
+        if (status === 'filtered') return i18n.t('logs.logLevel.noMatches');
+        if (status === 'error') return i18n.t('logs.errors.streamUnavailable');
         if (status === 'reconnecting') {
             return i18n.t('dashboard.sections.logs.reconnecting');
         }
@@ -81,7 +73,7 @@ class DashboardLogsView {
     }
 
     renderPlaceholder(text: string): void {
-        const output = this.getOutputNode();
+        const output = this.#outputNode;
         if (!output) {
             return;
         }
@@ -95,7 +87,7 @@ class DashboardLogsView {
     }
 
     hidePlaceholder(): void {
-        const output = this.getOutputNode();
+        const output = this.#outputNode;
         if (!output) {
             return;
         }
@@ -106,66 +98,46 @@ class DashboardLogsView {
     }
 
     createEntryNode(entry: LogEntry, index: number): HTMLDivElement {
-        const doc: Document = requireDocument();
-        const line: HTMLDivElement = doc.createElement('div');
-        line.className = 'log-entry';
-        line.dataset['level'] = entry['level'];
-        line.dataset['component'] = entry['component'] ?? '';
-        setLogEntryClipboardText(line, entry);
-        const timestamp = doc.createElement('span');
-        timestamp.className = 'log-timestamp';
-        timestamp.textContent = formatUtcLogTimestamp(entry['timestamp']);
-        const component = doc.createElement('span');
-        component.className = 'log-component';
-        component.textContent = entry['component'] ?? '';
-        const level = doc.createElement('span');
-        level.className = 'log-level';
-        level.dataset['level'] = entry['level'];
-        level.textContent = entry['level'];
-        const message = doc.createElement('span');
-        const checkerboard = resolveCheckerboardClass(index);
-        message.className = `log-message ${checkerboard}`;
-        message.append(this.buildMessageContent(entry));
-        line.append(timestamp, component, level, message);
-        return line;
-    }
-
-    getOutputNode(): HTMLElement | null {
-        return this.#outputNode;
+        return renderLogEntryRow(entry, index, { level: entry.level, component: entry.component ?? '', timestamp: entry.timestamp });
     }
 
     applyFontScale(fontScale: number): void {
-        const output = this.getOutputNode();
+        const output = this.#outputNode;
         if (output) {
+            const following = this.#isAtBottom();
             this.#host.updateStyle(output, 'fontSize', `${fontScale}rem`);
+            if (following) {
+                this.#host.flushDOMUpdates();
+                this.#scrollToEnd();
+            }
         }
     }
 
-    scrollToEnd(behavior: ScrollBehavior = 'instant'): void {
+    #isAtBottom(): boolean {
+        const viewport = this.#scrollNode;
+        return viewport !== null && measureScrollEdges({ position: viewport.scrollTop, extent: viewport.scrollHeight, viewport: viewport.clientHeight, tolerance: 2 }).atEnd;
+    }
+
+    #scrollToEnd(): void {
         const scrollNode = this.#scrollNode;
         if (scrollNode) {
-            scrollElementTo(scrollNode, { top: scrollNode.scrollHeight, behavior });
+            scrollElementTo(scrollNode, { top: SCROLL_END_POSITION, behavior: 'instant' });
         }
-    }
-
-    buildMessageContent(entry: LogEntry): Text {
-        const normalized = normalizeLogMessage(entry);
-        return requireDocument().createTextNode(normalized);
     }
 
     createLogStreamView(dependencies: DashboardLogsStreamViewDependencies): LogStreamView {
         return new LogStreamView({
             validateEntry: dependencies.validateEntry,
             getLineLimit: dependencies.getLineLimit,
-            createEntryNode: dependencies.createEntryNode,
-            getOutputNode: dependencies.getOutputNode,
-            replaceContent: dependencies.replaceContent,
-            removeChild: dependencies.removeChild,
-            showPlaceholder: dependencies.showPlaceholder,
-            hidePlaceholder: dependencies.hidePlaceholder,
-            autoScroll: dependencies.autoScroll,
-            scrollToEnd: dependencies.scrollToEnd,
-            getPlaceholderText: dependencies.getPlaceholderText
+            createEntryNode: (entry, sequence) => this.createEntryNode(entry, sequence),
+            getOutputNode: () => this.#outputNode,
+            getScrollViewport: () => this.#scrollNode,
+            replaceContent: (target, fragment) => this.#host.replaceElementContent(target, fragment, { escape: false }),
+            showPlaceholder: (text) => this.renderPlaceholder(text),
+            hidePlaceholder: () => this.hidePlaceholder(),
+            autoScroll: () => this.#isAtBottom(),
+            scrollToEnd: () => this.#scrollToEnd(),
+            getPlaceholderText: (status) => this.getPlaceholderText(status)
         });
     }
 }

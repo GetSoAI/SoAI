@@ -56,8 +56,6 @@ const mapSoaiPathResolveRecord = (record: SoaiLinkResolveRecord): SoaiPathDraftR
     contentPart: mapSoaiPathContentPart(record.contentPart)
 });
 
-const parseSoaiPathDraftRecords = (values: ReadonlyArray<JsonValue | null | undefined>): SoaiPathDraftRecord[] => values.map(parseSoaiPathDraftRecord);
-
 const serializeSoaiPathDraftRecord = (record: SoaiPathDraftRecord): JsonObject => ({
     type: 'soai_path_record',
     token: record.token,
@@ -97,5 +95,5 @@ const isSoaiPathDraftRecord = (value: JsonValue | SoaiPathDraftRecord | null | u
     return isString(value['token']) && isNonNegativeInteger(value['occurrenceIndex']) && contentPart['type'] === 'soai_path';
 };
 
-export { cloneSoaiPathDraftRecordContentPart, isSoaiPathDraftRecord, mapSoaiPathResolveRecord, parseSoaiPathDraftRecord, parseSoaiPathDraftRecords, requireSoaiPathDraftRecordVirtualPath, resolveSoaiPathDraftRecordMediaMetadata, resolveSoaiPathDraftRecordPreviewType, resolveSoaiPathDraftRecordRootFingerprint, resolveSoaiPathDraftRecordTitle, resolveSoaiPathDraftRecordToken, serializeSoaiPathDraftRecord };
+export { cloneSoaiPathDraftRecordContentPart, isSoaiPathDraftRecord, mapSoaiPathResolveRecord, parseSoaiPathDraftRecord, requireSoaiPathDraftRecordVirtualPath, resolveSoaiPathDraftRecordMediaMetadata, resolveSoaiPathDraftRecordPreviewType, resolveSoaiPathDraftRecordRootFingerprint, resolveSoaiPathDraftRecordTitle, resolveSoaiPathDraftRecordToken, serializeSoaiPathDraftRecord };
 export type { SoaiPathDraftMediaMetadata, SoaiPathDraftRecord };

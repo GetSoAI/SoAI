@@ -79,6 +79,9 @@ def serialize_conversation_regeneration_attempt(attempt: JSONDict) -> JSONDict:
     }
     terminal_code = attempt.get("terminal_code")
     terminal_args = attempt.get("terminal_args")
+    materialized_message_id = attempt.get("materialized_message_id")
+    if is_strict_int(materialized_message_id) and int(materialized_message_id) > 0:
+        receipt["materialized_message_id"] = int(materialized_message_id)
     if isinstance(terminal_code, str) and terminal_code.strip():
         receipt["terminal_code"] = terminal_code
     if isinstance(terminal_args, dict):

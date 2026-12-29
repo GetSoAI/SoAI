@@ -15,6 +15,16 @@ const SEARCH_PAGE_METADATA: Readonly<Record<string, RouteSearchDefinition>> = Ob
         getTitle: () => i18n.t('search.pages.chat.title'),
         getDescription: () => i18n.t('search.pages.chat.description')
     },
+    translate: {
+        include: true,
+        getTitle: () => i18n.t('nav.translate'),
+        getDescription: () => i18n.t('translation.page.description')
+    },
+    studio: {
+        include: true,
+        getTitle: () => i18n.t('search.pages.studio.title'),
+        getDescription: () => i18n.t('search.pages.studio.description')
+    },
     plugins: {
         include: true,
         getTitle: () => i18n.t('search.pages.plugins.title'),

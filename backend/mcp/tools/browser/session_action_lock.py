@@ -7,6 +7,8 @@ import asyncio
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
+from playwright.async_api import Error
+
 from core.browser.playwright_driver_errors import (
     PlaywrightDriverConnectionClosedError,
     classify_playwright_driver_connection_closed_exception,
@@ -16,6 +18,7 @@ from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import SoAIError
 from core.logging.trace import get_logger
+from mcp.tools.browser.interaction_failures import raise_rewritten_interaction_exception
 from mcp.tools.browser.security_policy import require_browser_page_output_allowed
 from mcp.tools.browser.session_access import require_current_page
 from mcp.tools.browser.session_state import mark_browser_session_driver_disconnected
@@ -143,7 +146,10 @@ async def locked_browser_action_page(
                 state,
                 tool_name=tool_name,
             )
-        yield page
+        try:
+            yield page
+        except (TimeoutError, Error) as exception:
+            raise_rewritten_interaction_exception(exception, tool_name=tool_name)
 
 
 async def finalize_locked_browser_action(

@@ -1,6 +1,7 @@
 /* SoAI - Models feature download modal types [frontend/assets/ts/features/models/modals/downloadmodal/downloadModalTypes.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { StreamTaskRuntimeContract } from '@core/realtime/streammanager/actions/contracts.ts';
 import type { PageRouting, PresentationOwner } from '@core/routing/router/types.ts';
 import type { ExternalProviderCreateResponse } from '@core/api/contracts/pluginProviderContracts.ts';
 import type { RemoteModelSearchResult } from '@core/api/contracts/pluginSearchContracts.ts';
@@ -72,6 +73,7 @@ interface StreamTracker {
 }
 
 interface StreamManagerContract {
+    trackAcceptedTask: StreamTaskRuntimeContract['trackAcceptedTask'];
     ensureResourceStarted?: (key: string) => Promise<JsonValue | null | undefined>;
     refresh: (resource: string, options?: EnsureCollectionStreamOptions) => Promise<JsonValue | null | undefined>;
     hasActiveOperationsOfType: (type: string) => boolean;

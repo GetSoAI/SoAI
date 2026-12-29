@@ -1,90 +1,275 @@
-/* SoAI - About page easter egg scene styles [frontend/assets/css/pages/about/easter-egg-scene.css] */
+/* SoAI - Neon Run race [frontend/assets/css/pages/about/easter-egg-scene.css] */
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer pages {
-    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene {
-        position: relative;
-        flex: 1 1 auto;
-        min-height: 0;
-        perspective: 800px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
+    :where([data-section='about'], [data-page-scope='about']) :where(.easter-egg-scene) button {
+        background: transparent;
+        color: inherit;
+        border: none;
+        padding: 0;
+        font: inherit;
         cursor: pointer;
+        touch-action: manipulation;
+    }
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene img {
+        pointer-events: none;
+    }
+
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene {
+        position: absolute;
+        inset: 0;
         overflow: hidden;
-    }
 
-    @keyframes ee-scene-fade-in {
-        from {
-            opacity: 0;
-        }
-        to {
-            opacity: 1;
-        }
+        --badge-width: min(56cqh, 69cqw);
+        --horizon: 54%;
+        background: var(--neon-ink);
+        isolation: isolate;
+        color: var(--color-white);
+        touch-action: none;
+        user-select: none;
+        font-variant-numeric: tabular-nums;
     }
-
-    @keyframes ee-aurora-drift {
-        from {
-            transform: rotate(0deg) scale(1);
-        }
-        to {
-            transform: rotate(12deg) scale(1.18);
-        }
-    }
-
-    :where([data-section='about'], [data-page-scope='about']) .easter-egg-aurora {
+    :where([data-section='about'], [data-page-scope='about']) .neon-city {
         position: absolute;
-        inset: -25%;
-        background: radial-gradient(ellipse at 22% 30%, color-mix(in srgb, var(--ee-glow-color) 14%, transparent) 0%, transparent 55%), radial-gradient(ellipse at 78% 72%, color-mix(in srgb, var(--accent-green-light) 10%, transparent) 0%, transparent 50%), radial-gradient(ellipse at 60% 15%, color-mix(in srgb, var(--ee-glow-color) 8%, transparent) 0%, transparent 45%);
-        filter: blur(30px);
-        pointer-events: none;
-        animation:
-            ee-scene-fade-in var(--duration-2500) var(--ease-default) forwards,
-            ee-aurora-drift var(--duration-12000) var(--ease-in-out) infinite alternate;
+        width: 108%;
+        height: 100%;
+        top: 0;
+        inset-inline-start: -4%;
+        transform-origin: center var(--horizon);
     }
-
-    :where([data-section='about'], [data-page-scope='about']) .easter-egg-glow {
-        position: absolute;
-        top: -50%;
-
-        /* direction: physical — decorative light and artwork retain their physical orientation */
-        left: -50%;
-        width: 200%;
-        height: 200%;
-        background: radial-gradient(circle at center, color-mix(in srgb, var(--ee-glow-color) 20%, transparent) 0%, transparent 50%);
-        opacity: 0.6;
-        will-change: opacity;
-        transition: opacity var(--transition-fast);
-        pointer-events: none;
-        animation: ee-scene-fade-in var(--duration-2500) var(--ease-default) forwards;
-    }
-
-    @keyframes ee-starfield-twinkle {
-        from {
-            opacity: 1;
-        }
-        to {
-            opacity: 0.5;
-        }
-    }
-
-    :where([data-section='about'], [data-page-scope='about']) .easter-egg-starfield {
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene .neon-road {
         position: absolute;
         inset: 0;
-        pointer-events: none;
-        z-index: var(--z-base);
-        animation:
-            ee-scene-fade-in var(--duration-2500) var(--ease-default) forwards,
-            ee-starfield-twinkle var(--duration-4000) var(--ease-in-out) var(--duration-2500) infinite alternate;
-    }
-
-    :where([data-section='about'], [data-page-scope='about']) .easter-egg-particles {
-        position: absolute;
-        inset: 0;
-        display: block;
         width: 100%;
         height: 100%;
         pointer-events: none;
-        animation: ee-scene-fade-in var(--duration-2500) var(--ease-default) forwards;
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-car {
+        position: absolute;
+        inset-inline-start: 50%;
+        bottom: 15%;
+        width: min(52cqh, 44cqw);
+        transform-origin: 50% 95%;
+        aspect-ratio: 2;
+        translate: calc(-50% * var(--dir-sign)) 0;
+        pointer-events: none;
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-car > img {
+        width: 100%;
+        position: absolute;
+        inset: 0;
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-car img.neon-plate {
+        inset-inline-start: 44.5%;
+        top: 46.25%;
+        width: 11%;
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-car::before {
+        content: '';
+        position: absolute;
+        top: 61%;
+        height: 86%;
+        width: 100%;
+        inset-inline-start: 0;
+        background: radial-gradient(ellipse at 50% 36%, var(--neon-ink) 0 29%, transparent 62%), radial-gradient(ellipse at 26% 42%, color-mix(in srgb, var(--neon-cyan) 74%, transparent), transparent 28%), radial-gradient(ellipse at 74% 42%, color-mix(in srgb, var(--neon-pink) 74%, transparent), transparent 28%), radial-gradient(ellipse at center, color-mix(in srgb, var(--neon-pink) 67%, transparent), transparent 65%);
+    }
+    :where([data-section='about'], [data-page-scope='about']) :is(.neon-dash, .neon-start, .neon-drive) {
+        position: absolute;
+        inset-inline-start: 0;
+        inset-inline-end: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-dash {
+        top: 0;
+        padding: 2cqh 3cqw 6cqh;
+        gap: 2.5cqw;
+        background: linear-gradient(color-mix(in srgb, var(--neon-ink) 94%, transparent), color-mix(in srgb, var(--neon-ink) 62%, transparent) 46%, transparent);
+        font-size: clamp(var(--font-size-070), min(2.4cqh, 3.5cqw), var(--font-size-100));
+        text-shadow: 0 1px 5px var(--color-black);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-dash b,
+    :where([data-section='about'], [data-page-scope='about']) .neon-dash time {
+        font-size: clamp(var(--font-size-095), min(3.8cqh, 5.2cqw), var(--font-size-150));
+        font-weight: 700;
+        font-style: italic;
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-meter {
+        white-space: nowrap;
+        min-width: 5.4em;
+        transition: color var(--duration-350) var(--ease-default);
+        text-shadow:
+            0 1px 5px var(--neon-ink),
+            0 0 2px var(--neon-ink);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-meter b {
+        display: inline-block;
+        min-width: 3ch;
+        text-align: end;
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-meter.warm {
+        color: var(--neon-warm);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-meter.hot {
+        color: var(--neon-hot);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-course {
+        flex: 1;
+        height: 5px;
+        background: color-mix(in srgb, var(--neon-ink) 66%, transparent);
+        border: var(--border-width-1) solid color-mix(in srgb, var(--color-white) 26%, transparent);
+        border-radius: var(--border-width-2);
+        overflow: hidden;
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-course i {
+        display: block;
+        height: 100%;
+        background: linear-gradient(90deg, var(--neon-cyan), var(--neon-gold));
+        transform-origin: var(--inline-start-percent) center;
+        transform: scaleX(0);
+    }
+    :where([data-section='about'], [data-page-scope='about']) :is(.neon-pause, .neon-go, [data-drive]) {
+        border: var(--border-width-1) solid color-mix(in srgb, var(--color-white) 38%, transparent);
+        background: color-mix(in srgb, var(--neon-ink) 85%, transparent);
+        border-radius: var(--border-radius);
+        box-shadow: 0 3px 14px color-mix(in srgb, var(--color-black) 47%, transparent);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-pause {
+        width: 36px;
+        height: 34px;
+        font-size: var(--font-size-100);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene:not(.racing) .neon-pause {
+        visibility: hidden;
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-start {
+        bottom: 2.1%;
+        gap: var(--space-25);
+        flex-wrap: wrap;
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-go {
+        padding: var(--space-2) var(--space-4);
+        font-size: var(--font-size-090);
+        font-weight: 700;
+        background: var(--neon-ice);
+        color: var(--neon-ink);
+        font-style: italic;
+        border-radius: var(--border-radius-pill);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-go:hover {
+        background: var(--color-white);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-guide {
+        color: var(--color-white);
+        font-size: clamp(var(--font-size-070), 2.3cqh, var(--font-size-090));
+        text-shadow: 0 1px 5px var(--color-black);
+        background: color-mix(in srgb, var(--neon-ink) 85%, transparent);
+        padding: var(--space-2) var(--space-25);
+        border-radius: var(--border-radius);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-drive {
+        gap: var(--space-2);
+        bottom: 4%;
+        padding: 0 3%;
+        pointer-events: none;
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-drive button {
+        width: clamp(45px, 12cqw, 68px);
+        height: clamp(42px, 10cqh, 58px);
+        font-size: var(--font-size-130);
+        touch-action: none;
+        pointer-events: auto;
+        background: color-mix(in srgb, var(--neon-ink) 69%, transparent);
+        transition:
+            background var(--duration-100),
+            transform var(--duration-100);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-drive [data-drive='brake'] {
+        margin-inline-start: auto;
+        color: var(--neon-hot);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-drive [data-drive='gas'] {
+        color: var(--neon-cyan);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-drive button.held {
+        background: var(--neon-cyan);
+        color: var(--neon-ink);
+        border-color: var(--color-white);
+        box-shadow: 0 0 20px color-mix(in srgb, var(--neon-cyan) 40%, transparent);
+        transform: translateY(2px);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene.racing .neon-start,
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene:not(.racing) .neon-drive,
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene:not(.finished) .neon-reward {
+        display: var(--hidden-display);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene button:focus-visible {
+        outline: var(--border-width-2) solid var(--neon-ice);
+        outline-offset: var(--space-05);
+    }
+    @container neon (width < 576px) {
+        :where([data-section='about'], [data-page-scope='about']) .neon-start {
+            flex-direction: column;
+            gap: var(--space-1);
+            bottom: 1%;
+        }
+        :where([data-section='about'], [data-page-scope='about']) .neon-guide,
+        :where([data-section='about'], [data-page-scope='about']) .neon-go {
+            font-size: clamp(var(--font-size-070), 2.4cqh, var(--font-size-090));
+            padding: clamp(var(--space-1), 1.3cqh - 1px, var(--space-2)) var(--space-3);
+        }
+    }
+    @container neon (height < 360px) {
+        :where([data-section='about'], [data-page-scope='about']) .neon-go,
+        :where([data-section='about'], [data-page-scope='about']) .neon-guide {
+            padding: clamp(1px, 3cqh - var(--space-1), var(--space-15)) var(--space-25);
+            font-size: var(--font-size-070);
+        }
+        :where([data-section='about'], [data-page-scope='about']) .neon-start {
+            bottom: 1%;
+            flex-direction: row;
+        }
+        :where([data-section='about'], [data-page-scope='about']) .neon-pause {
+            height: 26px;
+        }
+        :where([data-section='about'], [data-page-scope='about']) .neon-dash {
+            gap: 2cqw;
+        }
+    }
+
+    :where([data-section='about'], [data-page-scope='about']) .neon-targets {
+        white-space: nowrap;
+        color: var(--neon-ice);
+        font-weight: 700;
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-targets::before {
+        content: '';
+        display: inline-block;
+        width: var(--space-2);
+        height: var(--space-2);
+        border-block-start: var(--border-width-2) solid currentColor;
+        border-inline-end: var(--border-width-2) solid currentColor;
+        transform: rotate(45deg);
+        margin-inline-end: var(--space-15);
+        color: var(--neon-cyan);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-lights {
+        position: absolute;
+        width: 150%;
+        height: 160%;
+        top: 0;
+        inset-inline-start: -25%;
+    }
+    :where([data-section='about'], [data-page-scope='about']) .neon-drive button.held[data-drive='brake'] {
+        background: var(--neon-brake);
+        color: var(--color-white);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene.boost .neon-targets {
+        color: var(--neon-cyan);
+        text-shadow: 0 0 12px var(--neon-cyan);
+    }
+    :where([data-section='about'], [data-page-scope='about']) .easter-egg-scene.boost .neon-course {
+        box-shadow: 0 0 12px var(--neon-cyan);
     }
 }

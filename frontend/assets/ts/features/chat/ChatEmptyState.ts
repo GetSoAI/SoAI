@@ -1,17 +1,21 @@
 /* SoAI - Chat feature empty state [frontend/assets/ts/features/chat/ChatEmptyState.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { inlineDelta, scrollToInlineStart } from '@core/layout/direction.ts';
-import { toTrustedUiHtml, type TrustedHtml } from '@core/security/public.ts';
+import type { AgentMode } from '@core/chat/agentMode.ts';
+import { resolveAuthorityLockedControlLabel, type ConversationAuthorityLock } from '@core/chat/conversationAuthorityLock.ts';
 import { dom } from '@core/dom/dom.ts';
-import { createOverflowNavButtonMarkup, OverflowNavController } from '@core/ui/controls/OverflowNav.ts';
+import { getComputedStyleStrict } from '@core/environment/public.ts';
+import { i18n } from '@core/i18n/index.ts';
+import { measureElementBorderBoxDimensions } from '@core/layout/elementGeometry.ts';
+import { toTrustedUiHtml, type TrustedHtml } from '@core/security/public.ts';
+import type { OverflowNavController } from '@core/ui/controls/OverflowNav.ts';
+import { bindSuggestionCards, renderSuggestionCards } from '@core/ui/controls/suggestioncards/view.ts';
 import { renderDropdownChevron } from '@core/ui/dropdown/chevron.ts';
+import { renderAgentModeOptions } from '@features/chat/agent/agentModeLabels.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import type { IconOptions } from '@core/ui/icons/iconservice/public.ts';
-import { i18n } from '@core/i18n/index.ts';
+import { CHAT_ACTIONS } from '@features/chat/chatActionIds.ts';
 import { CHAT_ICON_SIZE_LG, CHAT_ICON_SIZE_SM } from '@features/chat/chatConstants.ts';
-import { resolveAuthorityLockedControlLabel, type ConversationAuthorityLock } from '@core/chat/conversationAuthorityLock.ts';
-import type { AgentMode } from '@core/chat/agentMode.ts';
 
 interface ChatPageSuggestionConfig {
     icon: IconName;
@@ -19,16 +23,19 @@ interface ChatPageSuggestionConfig {
     getText: () => string;
 }
 
-interface ChatPageEmptyStateDependencies {
+interface EmptyStateLayout {
     sanitizer: {
         html: (value: string) => string;
         attribute: (value: string) => string;
     };
     getCachedIcon: (name: IconName, options?: IconOptions) => TrustedHtml;
-    activeAgentMode: AgentMode;
-    authorityLock: ConversationAuthorityLock | null;
     ctrlEnterSendRequired: boolean;
     isMac?: boolean;
+}
+
+interface ChatPageEmptyStateDependencies extends EmptyStateLayout {
+    activeAgentMode: AgentMode;
+    authorityLock: ConversationAuthorityLock | null;
     aiSetupResumeRoute: string | null;
 }
 
@@ -62,50 +69,21 @@ const SUGGESTION_CONFIGS: readonly ChatPageSuggestionConfig[] = Object.freeze([
 
 class ChatPageEmptyState {
     #overflowNavController: OverflowNavController | null = null;
+    #controlsObserver: ResizeObserver | null = null;
     #suggestionOrder: ChatPageSuggestionConfig[] | null = null;
 
     buildMarkup(dependencies: ChatPageEmptyStateDependencies): TrustedHtml {
-        const { sanitizer: stringValue, getCachedIcon, activeAgentMode, authorityLock, ctrlEnterSendRequired, isMac, aiSetupResumeRoute } = dependencies;
-        const leftButtonHtml = createOverflowNavButtonMarkup({
-            direction: 'left',
-            className: 'chat-page-suggestion-nav chat-page-suggestion-nav--left ui-icon-button',
-            iconName: 'chevron-left',
-            iconOptions: { size: 20, strokeWidth: 1.5 }
+        const { sanitizer: stringValue, getCachedIcon, activeAgentMode, authorityLock, aiSetupResumeRoute } = dependencies;
+        const suggestions = renderSuggestionCards({
+            action: CHAT_ACTIONS.SUGGESTION,
+            listLabel: i18n.t('chat.empty.title'),
+            cards: this.#getSuggestionOrder().map((config) => ({ id: config.icon, title: config.getTitle(), text: config.getText(), icon: getCachedIcon(config.icon, CHAT_ICON_SIZE_LG) }))
         });
-
-        const rightButtonHtml = createOverflowNavButtonMarkup({
-            direction: 'right',
-            className: 'chat-page-suggestion-nav chat-page-suggestion-nav--right ui-icon-button',
-            iconName: 'chevron-right',
-            iconOptions: { size: 20, strokeWidth: 1.5 }
-        });
-
-        const suggestionConfigs = this.#getSuggestionOrder();
-        const cards = suggestionConfigs
-            .map((config) => {
-                const text = config.getText();
-                const title = config.getTitle();
-                const iconHtml = getCachedIcon(config.icon, CHAT_ICON_SIZE_LG).html;
-                const titleHtml = stringValue.html(title);
-                const textHtml = stringValue.html(text);
-                const textAttribute = stringValue.attribute(text);
-                const titleAttribute = stringValue.attribute(title);
-
-                return `<button type="button" class="chat-page-suggestion-card" data-action="chat:suggestion" data-text="${textAttribute}" aria-label="${titleAttribute}: ${textAttribute}" data-tooltip="${titleAttribute}: ${textAttribute}">
-                <span class="chat-page-suggestion-card-icon" aria-hidden="true">${iconHtml}</span>
-                <span class="chat-page-suggestion-card-title">${titleHtml}</span>
-                <span class="chat-page-suggestion-card-text" data-tooltip="${textAttribute}">${textHtml}</span>
-            </button>`;
-            })
-            .join('');
-
-        const headingText = stringValue.html(i18n.t('chat.empty.title'));
-        const subtitleText = stringValue.html(i18n.t('chat.empty.description'));
 
         const modelIconHtml = getCachedIcon('model-default', CHAT_ICON_SIZE_SM).html;
         const modelLabelText = stringValue.html(i18n.t('chat.empty.modelLabel'));
         const selectModelText = stringValue.html(i18n.t('chat.sidebar.selectModel'));
-        const modelIndicatorHtml = `<div class="chat-page-model-indicator">
+        const modelIndicatorHtml = `<div class="chat-page-model-indicator" data-presence-atomic>
             <span class="chat-page-model-indicator-icon">${modelIconHtml}</span>
             <span class="chat-page-model-indicator-label">${modelLabelText}</span>
             <div class="model-selector chat-page-model-indicator-select page-header-filter-select" data-chat-model-control="true" data-scope="empty-state" aria-label="${selectModelText}" data-tooltip="${selectModelText}"></div>
@@ -118,13 +96,11 @@ class ChatPageEmptyState {
         const modeIndicatorLockAttributes = authorityLock === null ? '' : ` data-settings-authority-lock="${stringValue.attribute(authorityLock.authorityType)}" data-tooltip="${stringValue.attribute(authorityLock.reason)}"`;
         const modeSelectLabelText = authorityLock === null ? modeLabelText : stringValue.attribute(resolveAuthorityLockedControlLabel(authorityLock, modeLabel));
         const modeSelectLockAttributes = authorityLock === null ? '' : ' disabled aria-disabled="true"';
-        const modeIndicatorHtml = `<div class="chat-page-mode-indicator"${modeIndicatorLockAttributes}>
+        const modeIndicatorHtml = `<div class="chat-page-mode-indicator" data-presence-atomic${modeIndicatorLockAttributes}>
             <span class="chat-page-mode-indicator-icon">${modeIconHtml}</span>
             <span class="chat-page-mode-indicator-label">${modeLabelText}</span>
-            <select class="chat-page-mode-indicator-select page-header-filter-select" data-agent-mode="${activeAgentMode}" aria-label="${modeSelectLabelText}"${modeSelectLockAttributes}>
-                <option value="chat"${activeAgentMode === 'chat' ? ' selected' : ''}>${stringValue.html(i18n.t('chat.agent.mode.chat'))}</option>
-                <option value="plan"${activeAgentMode === 'plan' ? ' selected' : ''}>${stringValue.html(i18n.t('chat.agent.mode.plan'))}</option>
-                <option value="execute"${activeAgentMode === 'execute' ? ' selected' : ''}>${stringValue.html(i18n.t('chat.agent.mode.execute'))}</option>
+            <select class="chat-page-mode-indicator-select page-header-filter-select chat-agent-mode-control" data-agent-mode="${activeAgentMode}" aria-label="${modeSelectLabelText}"${modeSelectLockAttributes}>
+                ${renderAgentModeOptions(stringValue, activeAgentMode)}
             </select>
             ${modeChevronHtml}
         </div>`;
@@ -134,6 +110,38 @@ class ChatPageEmptyState {
             ${modeIndicatorHtml}
         </div>`;
 
+        const modelShortcuts = `<div class="chat-page-shortcut">
+                <kbd class="chat-page-kbd">Tab</kbd>
+                <span class="chat-page-shortcut-label">${stringValue.html(i18n.t('chat.empty.shortcuts.queuePrompt'))}</span>
+            </div>
+            <div class="chat-page-shortcut">
+                <kbd class="chat-page-kbd">Shift</kbd>
+                <span class="chat-page-kbd-separator">+</span>
+                <kbd class="chat-page-kbd">Tab</kbd>
+                <span class="chat-page-shortcut-label">${stringValue.html(i18n.t('chat.empty.shortcuts.switchMode'))}</span>
+            </div>
+            <div class="chat-page-shortcut">
+                <kbd class="chat-page-kbd">Esc</kbd>
+                <span class="chat-page-shortcut-label">${stringValue.html(i18n.t('chat.empty.shortcuts.stop'))}</span>
+            </div>`;
+        const aiSetupLinkText = stringValue.html(i18n.t('wizard.aiSetup.resume.link'));
+        const aiSetupLinkHtml = aiSetupResumeRoute === null ? '' : `<a class="chat-page-empty-state-setup-link" href="#${stringValue.attribute(aiSetupResumeRoute)}">${getCachedIcon('model-default', CHAT_ICON_SIZE_SM).html}<span>${aiSetupLinkText}</span></a>`;
+
+        return ChatPageEmptyState.#layout(dependencies, { aiSetupLinkHtml, controls: indicatorRowHtml + suggestions.html, modelShortcuts });
+    }
+
+    static buildPeopleMarkup(dependencies: EmptyStateLayout, writable: boolean): TrustedHtml {
+        return ChatPageEmptyState.#layout(dependencies, { writable });
+    }
+
+    static #layout(dependencies: EmptyStateLayout, content: { writable: boolean } | { aiSetupLinkHtml: string; controls: string; modelShortcuts: string }): TrustedHtml {
+        const { sanitizer: stringValue, getCachedIcon, ctrlEnterSendRequired, isMac } = dependencies;
+        const people = 'writable' in content;
+        const writable = !people || content.writable;
+        const headingLabel = writable ? i18n.t('chat.empty.title') : i18n.t('chat.conversation.messageCount', { count: 0 });
+        const headingText = stringValue.html(headingLabel);
+        const subtitleText = stringValue.html(people ? i18n.t('chat.people.emptyDescription') : i18n.t('chat.empty.description'));
+        const modelShortcuts = people ? '' : content.modelShortcuts;
         const modificationKey = isMac ? '⌘' : 'Ctrl';
         const sendModifierHtml = ctrlEnterSendRequired ? `<kbd class="chat-page-kbd">${modificationKey}</kbd><span class="chat-page-kbd-separator">+</span>` : '';
         const shortcutsHtml = `<div class="chat-page-shortcuts glass-surface">
@@ -148,25 +156,8 @@ class ChatPageEmptyState {
                 <kbd class="chat-page-kbd">Enter</kbd>
                 <span class="chat-page-shortcut-label">${stringValue.html(i18n.t('chat.empty.shortcuts.newline'))}</span>
             </div>
-            <div class="chat-page-shortcut">
-                <kbd class="chat-page-kbd">Tab</kbd>
-                <span class="chat-page-shortcut-label">${stringValue.html(i18n.t('chat.empty.shortcuts.queuePrompt'))}</span>
-            </div>
-            <div class="chat-page-shortcut">
-                <kbd class="chat-page-kbd">Shift</kbd>
-                <span class="chat-page-kbd-separator">+</span>
-                <kbd class="chat-page-kbd">Tab</kbd>
-                <span class="chat-page-shortcut-label">${stringValue.html(i18n.t('chat.empty.shortcuts.switchMode'))}</span>
-            </div>
-            <div class="chat-page-shortcut">
-                <kbd class="chat-page-kbd">Esc</kbd>
-                <span class="chat-page-shortcut-label">${stringValue.html(i18n.t('chat.empty.shortcuts.stop'))}</span>
-            </div>
+            ${modelShortcuts}
         </div>`;
-
-        const aiSetupLinkText = stringValue.html(i18n.t('wizard.aiSetup.resume.link'));
-        const aiSetupLinkHtml = aiSetupResumeRoute === null ? '' : `<a class="chat-page-empty-state-setup-link" href="#${stringValue.attribute(aiSetupResumeRoute)}">${getCachedIcon('model-default', CHAT_ICON_SIZE_SM).html}<span>${aiSetupLinkText}</span></a>`;
-
         const inputHintIcon = getCachedIcon('chevron-down', { size: 50, strokeWidth: 1 }).html;
         const inputHintHtml = `<div class="chat-page-input-hint" aria-hidden="true">${inputHintIcon}</div>`;
 
@@ -177,56 +168,47 @@ class ChatPageEmptyState {
         }).html;
         const emptyStateIconHtml = `<div class="chat-page-empty-state-icon" aria-hidden="true">${emptyStateIcon}</div>`;
 
-        return toTrustedUiHtml(`<div class="chat-page-empty-state">
+        return toTrustedUiHtml(`<div class="chat-page-empty-state" role="region" aria-label="${stringValue.attribute(headingLabel)}">
             <div class="chat-page-empty-state-header">
                 <div class="chat-page-empty-state-title-row">
                     ${emptyStateIconHtml}
                     <h2 class="chat-page-empty-state-heading">${headingText}</h2>
                 </div>
-                <p class="chat-page-empty-state-subtitle">${subtitleText}</p>
-                ${aiSetupLinkHtml}
-                ${indicatorRowHtml}
+                ${writable ? `<p class="chat-page-empty-state-subtitle">${subtitleText}</p>` : ''}
+                ${people ? '' : content.aiSetupLinkHtml}
             </div>
-            <div class="chat-page-suggestion-row-wrapper">
-                ${leftButtonHtml}
-                <div class="chat-page-suggestion-row">${cards}</div>
-                ${rightButtonHtml}
-            </div>
-            ${shortcutsHtml}
-            ${inputHintHtml}
+            ${people ? '' : content.controls}
+            ${writable ? shortcutsHtml + inputHintHtml : ''}
         </div>`);
     }
 
     initializeOverflowNav(container: Element, addEventListener: (target: EventTarget, type: string, listener: EventListener, options?: AddEventListenerOptions) => () => void): void {
         this.dispose();
 
-        const rowValue = dom.resolve('.chat-page-suggestion-row', container);
-        if (!(rowValue instanceof HTMLElement)) return;
-        const row = rowValue;
+        this.#overflowNavController = bindSuggestionCards(container, addEventListener, 'center');
+        const surface = dom.resolve('.chat-page-empty-state', container);
+        if (!(surface instanceof HTMLElement)) return;
+        const controls = dom.resolve('.chat-page-indicator-row', surface);
+        if (!(controls instanceof HTMLElement)) return;
 
-        const maxScrollLeft = Math.max(row.scrollWidth - row.clientWidth, 0);
-        if (maxScrollLeft > 0) {
-            const target = Math.round(maxScrollLeft / 2);
-            if (typeof row.scrollTo === 'function') {
-                scrollToInlineStart(row, target);
-            } else {
-                row.scrollLeft = inlineDelta(target, row);
-            }
-        }
-
-        const leftValue = dom.resolve('.chat-page-suggestion-nav--left', container);
-        const rightValue = dom.resolve('.chat-page-suggestion-nav--right', container);
-        if (!(leftValue instanceof HTMLElement) || !(rightValue instanceof HTMLElement)) return;
-        const leftButton = leftValue;
-        const rightButton = rightValue;
-
-        this.#overflowNavController = new OverflowNavController(row, leftButton, rightButton);
-        this.#overflowNavController.initialize(addEventListener);
+        const observer = new ResizeObserver((_entries, deliveredObserver) => {
+            if (this.#controlsObserver !== deliveredObserver) return;
+            const scrolls = getComputedStyleStrict(surface).overflowY === 'auto';
+            const controlsAreSticky = getComputedStyleStrict(controls).position === 'sticky';
+            const clearance = controlsAreSticky ? `${String(measureElementBorderBoxDimensions(controls).height)}px` : null;
+            dom.setStyle(surface, '--chat-empty-state-controls-height', clearance);
+            dom.setAttribute(surface, 'tabindex', scrolls ? '0' : null);
+        });
+        this.#controlsObserver = observer;
+        observer.observe(surface, { box: 'border-box' });
+        observer.observe(controls, { box: 'border-box' });
     }
 
     dispose(): void {
         this.#overflowNavController?.dispose();
         this.#overflowNavController = null;
+        this.#controlsObserver?.disconnect();
+        this.#controlsObserver = null;
     }
 
     #getSuggestionOrder(): ChatPageSuggestionConfig[] {

@@ -106,13 +106,6 @@ const optionalTextarea = (element: Element | null, label: string): HTMLTextAreaE
     return narrowTextarea(element, label);
 };
 
-const optionalImage = (element: Element | null, label: string): HTMLImageElement | null => {
-    if (!element) {
-        return null;
-    }
-    return narrowImage(element, label);
-};
-
 const optionalAnchor = (element: Element | null, label: string): HTMLAnchorElement | null => {
     if (!element) {
         return null;
@@ -120,4 +113,4 @@ const optionalAnchor = (element: Element | null, label: string): HTMLAnchorEleme
     return narrowAnchor(element, label);
 };
 
-export { narrowAnchor, narrowButton, narrowForm, narrowHTMLElement, narrowImage, narrowInput, narrowSelect, narrowTable, narrowTableSection, narrowTextarea, optionalAnchor, optionalButton, optionalHTMLElement, optionalImage, optionalInput, optionalSelect, optionalTextarea };
+export { narrowAnchor, narrowButton, narrowForm, narrowHTMLElement, narrowImage, narrowInput, narrowSelect, narrowTable, narrowTableSection, narrowTextarea, optionalAnchor, optionalButton, optionalHTMLElement, optionalInput, optionalSelect, optionalTextarea };

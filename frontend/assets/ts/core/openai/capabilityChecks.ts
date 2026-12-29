@@ -8,6 +8,8 @@ import { isJsonArray, isJsonObject, type JsonObject, type JsonValue } from '@cor
 
 interface OpenAIEndpointCapabilityEntry {
     openaiCapabilities?: JsonValue | null | undefined;
+    openaiCapabilitiesOverrides?: JsonValue | null | undefined;
+    openaiCapabilityEvidence?: JsonValue | null | undefined;
 }
 
 const normalizeOpenAICapabilityToken = (value: string): string => value.trim().toLowerCase();
@@ -103,7 +105,24 @@ const supportsOpenAIEndpointForEntry = (entry: OpenAIEndpointCapabilityEntry | n
     return isOpenAICapabilityEnabled(capabilities, 'endpoints', endpointToken);
 };
 
+const supportsChatExecutionForEntry = (entry: OpenAIEndpointCapabilityEntry | null, defaultWhenCapabilitiesMissing = false): boolean => {
+    const nativeChat = supportsOpenAIEndpointForEntry(entry, 'chat_completions', defaultWhenCapabilitiesMissing) || supportsOpenAIEndpointForEntry(entry, 'responses');
+    if (nativeChat || !entry) return nativeChat;
+    const evidence = entry.openaiCapabilityEvidence;
+    if (!supportsOpenAIEndpointForEntry(entry, 'completions') || !isJsonObject(evidence) || !isJsonObject(evidence['endpoints'])) return false;
+    const overrides = entry.openaiCapabilitiesOverrides;
+    if (isJsonObject(overrides) && isJsonObject(overrides['disabled'])) {
+        const endpoints = overrides['disabled']['endpoints'];
+        if (isJsonArray(endpoints) && endpoints.some((token) => isString(token) && normalizeOpenAICapabilityToken(token) === 'chat_completions')) return false;
+    }
+    const endpoints = evidence['endpoints'];
+    return ['chat_completions', 'responses'].every((token) => {
+        const endpointEvidence = endpoints[token];
+        return isJsonObject(endpointEvidence) && endpointEvidence['status'] === 'unsupported';
+    });
+};
+
 const supportsOpenAIEndpointForModel = (model: ModelData | null, endpointToken: string): boolean => supportsOpenAIEndpointForEntry(model, endpointToken);
 
-export { hasOpenAIModality, isOpenAICapabilityEnabled, normalizeOpenAICapabilityToken, supportsOpenAIEndpointForEntry, supportsOpenAIEndpointForModel, supportsVisionInputForModel };
+export { supportsChatExecutionForEntry, hasOpenAIModality, isOpenAICapabilityEnabled, normalizeOpenAICapabilityToken, supportsOpenAIEndpointForEntry, supportsOpenAIEndpointForModel, supportsVisionInputForModel };
 export type { OpenAICategory };

@@ -10,6 +10,7 @@ import httpx2
 
 from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
 from core.config.numeric import coerce_positive_float
+from core.errors.error_types import ErrorType
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import SoAIError
@@ -25,8 +26,11 @@ from core.models.model_info_fields import coerce_plugin_name
 from core.models.provider_backing import get_model_provider_id, is_provider_backed_model
 from core.plugins.protocols_instance import PluginInstanceProtocol
 from core.state.protocols import StateAggregatorProtocol
+from core.studio.execution_policy import resolve_task_image_execution
+from core.tasks.orchestration_authority import is_current_translation_invocation
 from core.tasks.protocols import TaskFinalizerTrackerProtocol, TaskRegistryProtocol
 from core.tasks.task import Task
+from core.tasks.type_catalog import TASK_TYPE_TEXT_TRANSLATION
 from core.timing.constants import LONG_REQUEST_TIMEOUT_SEC
 from orchestrator.capacity.slot_lease import PluginSlotLease
 from orchestrator.execution.accepted_inference_failure import (
@@ -34,9 +38,6 @@ from orchestrator.execution.accepted_inference_failure import (
 )
 from orchestrator.execution.dependencies import (
     ExecutorEngineDependencies,
-)
-from orchestrator.execution.engine_active_registration_repair import (
-    repair_active_registered_from_membership,
 )
 from orchestrator.execution.engine_failure_handling import handle_execution_failure
 from orchestrator.execution.engine_task_cleanup import cleanup_task_execution
@@ -46,6 +47,8 @@ from orchestrator.execution.internal_protocols import (
     OutcomeManagerProtocol,
     ResultProcessorProtocol,
 )
+from orchestrator.execution.invocation_outcome import DeferredExecutionFailure
+from orchestrator.execution.model_capacity_admission import acquire_execution_capacity
 from orchestrator.execution.plugin_cancellation_notification import (
     notify_plugin_task_cancelled,
 )
@@ -58,10 +61,13 @@ from orchestrator.lifecycle.service_interfaces.internal_protocols import (
 from orchestrator.queueing.internal_protocols import QueueServiceView
 
 if TYPE_CHECKING:
+    from core.models.model_compatibility_choices import ModelCompatibilityChoiceCache
     from core.openai.chat_template_role_policy_resolver import (
         ChatTemplateRolePolicyResolver,
     )
+    from core.openai.image_format_compatibility import ImageFormatCompatibilityResources
     from core.types.json import JSONDict
+    from orchestrator.execution.invocation_outcome import InferenceExecutionOutcome
 
 __all__ = ("ExecutorEngine",)
 
@@ -76,6 +82,9 @@ _EXECUTION_FAILURE_EXCEPTIONS: tuple[type[Exception], ...] = (
 
 class ExecutorEngine:
     def __init__(self, deps: ExecutorEngineDependencies) -> None:
+        self._admit_invocation = deps.admit_invocation
+        self._image_invocation = deps.image_invocation
+        self._translation = deps.translation
         self._queue: QueueServiceView = deps.queue
         self._lifecycle: OrchestratorLifecycleCoordinatorProtocol = deps.lifecycle
         self._capacity: OrchestratorCapacityProtocol = deps.capacity
@@ -89,6 +98,13 @@ class ExecutorEngine:
         self._finalizer_tracker: TaskFinalizerTrackerProtocol = deps.finalizer_tracker
         self._health_check_config: JSONDict = deps.health_check_config
         self._role_policy_resolver: ChatTemplateRolePolicyResolver = deps.role_policy_resolver
+        self._output_token_cap_field_choices: ModelCompatibilityChoiceCache = (
+            deps.output_token_cap_field_choices
+        )
+        self._endpoint_choices: ModelCompatibilityChoiceCache = deps.endpoint_choices
+        self._image_format_compatibility: ImageFormatCompatibilityResources = (
+            deps.image_format_compatibility
+        )
         self._licensing_status: LicensingStatusProtocol = deps.licensing_status
         self._requeue_inside_slot_warners: dict[str, RateLimitedLogger] = {}
 
@@ -100,7 +116,7 @@ class ExecutorEngine:
         task: Task,
         plugin_instance: PluginInstanceProtocol,
         model_info: JSONDict,
-    ) -> bool:
+    ) -> InferenceExecutionOutcome:
         logger = get_logger(LOGGER_NAME)
         admission = await self._licensing_status.admission(LicensingOperationClass.ORDINARY)
         if not admission.allowed:
@@ -177,43 +193,50 @@ class ExecutorEngine:
                     allow_failover=False,
                 )
                 return False
-            slot_lease = await self._capacity.acquire_plugin_slot(plugin_name)
-            async with slot_lease:
-                active_registered = (
-                    await self._lifecycle.task_tracking.try_register_compatible_task_start(
-                        plugin_name,
-                        tracking_id,
-                        model_uid_value,
-                        dict(context.startup_params),
-                        provider_backed=is_provider_backed_model(model_info),
-                        persistent_runtime=is_persistent,
-                    )
+            slot_lease = await acquire_execution_capacity(
+                self._capacity, self._queue, task, plugin_name, model_info
+            )
+            active_registered = (
+                await self._lifecycle.task_tracking.try_register_compatible_task_start(
+                    plugin_name,
+                    tracking_id,
+                    model_uid_value,
+                    dict(context.startup_params),
+                    provider_backed=is_provider_backed_model(model_info),
+                    persistent_runtime=is_persistent,
                 )
-                task, completed = await execute_task_within_plugin_slot(
-                    self._queue,
-                    self._task_registry,
-                    self._state_aggregator,
-                    self._active_inferences,
-                    self._payload_preparer,
-                    self._results,
-                    self._outcomes,
-                    self._metrics,
-                    self._role_policy_resolver,
-                    lifecycle=self._lifecycle,
-                    finalizer_tracker=self._finalizer_tracker,
-                    requeue_inside_slot_warners=self._requeue_inside_slot_warners,
-                    admission_registered=active_registered,
-                    task=task,
-                    plugin_name=plugin_name,
-                    plugin_instance=plugin_instance,
-                    tracking_id=tracking_id,
-                    request_timeout=request_timeout,
-                    health_check_config=health_check_config,
-                    model_info=model_info,
-                    event=event,
-                    logger=logger,
-                )
-                return completed
+            )
+            task, outcome = await execute_task_within_plugin_slot(
+                self._admit_invocation,
+                self._task_registry,
+                self._state_aggregator,
+                self._active_inferences,
+                self._payload_preparer,
+                self._results,
+                self._outcomes,
+                self._metrics,
+                self._role_policy_resolver,
+                self._output_token_cap_field_choices,
+                endpoint_choices=self._endpoint_choices,
+                image_format_compatibility=self._image_format_compatibility,
+                image_invocation=self._image_invocation,
+                translation=self._translation,
+                lifecycle=self._lifecycle,
+                finalizer_tracker=self._finalizer_tracker,
+                requeue_inside_slot_warners=self._requeue_inside_slot_warners,
+                admission_registered=active_registered,
+                task=task,
+                plugin_name=plugin_name,
+                plugin_instance=plugin_instance,
+                tracking_id=tracking_id,
+                request_timeout=request_timeout,
+                health_check_config=health_check_config,
+                model_info=model_info,
+                event=event,
+                logger=logger,
+            )
+            completed = outcome if isinstance(outcome, bool) else False
+            return outcome
         except RequeueTask:
             return False
         except asyncio.CancelledError as cancellation_exception:
@@ -223,7 +246,11 @@ class ExecutorEngine:
             current_context = (
                 current_task.orchestration_context if current_task is not None else None
             )
-            if current_context is not None and current_context.execution_timeout_claim is not None:
+            if (
+                current_context is not None
+                and current_context.execution_timeout_claim is not None
+                and task.task_type != TASK_TYPE_TEXT_TRANSLATION
+            ):
                 task = current_task if current_task is not None else task
                 await uncancel_then_cleanup(
                     self._outcomes.fail_task(
@@ -232,7 +259,10 @@ class ExecutorEngine:
                         allow_failover=False,
                     )
                 )
-            if task.orchestration_context is not None:
+            if (
+                task.orchestration_context is not None
+                and resolve_task_image_execution(task) is None
+            ):
                 await uncancel_then_cleanup(
                     notify_plugin_task_cancelled(
                         task=task,
@@ -242,18 +272,13 @@ class ExecutorEngine:
                         logger=logger,
                     ),
                 )
-            active_registered = await uncancel_then_cleanup(
-                repair_active_registered_from_membership(
-                    lifecycle=self._lifecycle,
-                    plugin_name=plugin_name,
-                    tracking_id=tracking_id,
-                    active_registered=active_registered,
-                    logger=logger,
-                    task_id=task.task_id,
-                ),
-            )
             return False
         except _EXECUTION_FAILURE_EXCEPTIONS as exception:
+            if task.task_type == TASK_TYPE_TEXT_TRANSLATION:
+                current = await self._task_registry.get(task.task_id, force_refresh=True)
+                if current is not None and not is_current_translation_invocation(task, current):
+                    return False
+                task = current if current is not None else task
             return await handle_execution_failure(
                 queue=self._queue,
                 lifecycle=self._lifecycle,
@@ -279,6 +304,17 @@ class ExecutorEngine:
                 details={"task_id": task.task_id},
                 level="error",
             )
+            if task.task_type == TASK_TYPE_TEXT_TRANSLATION:
+                current = await self._task_registry.get(task.task_id, force_refresh=True)
+                if current is not None and not is_current_translation_invocation(task, current):
+                    return False
+                return DeferredExecutionFailure(
+                    current if current is not None else task,
+                    "Translation execution failed. Review the task details before retrying.",
+                    False,
+                    ErrorType.SERVER_ERROR,
+                    True,
+                )
             return await terminalize_unexpected_accepted_inference(
                 task_registry=self._task_registry,
                 outcomes=self._outcomes,
@@ -287,16 +323,6 @@ class ExecutorEngine:
                 operation=OPERATION_ORCHESTRATOR_TASK_EXECUTION,
             )
         finally:
-            active_registered = await uncancel_then_cleanup(
-                repair_active_registered_from_membership(
-                    lifecycle=self._lifecycle,
-                    plugin_name=plugin_name,
-                    tracking_id=tracking_id,
-                    active_registered=active_registered,
-                    logger=logger,
-                    task_id=task.task_id,
-                ),
-            )
             await uncancel_then_cleanup(
                 cleanup_task_execution(
                     lifecycle=self._lifecycle,
@@ -310,6 +336,7 @@ class ExecutorEngine:
                     active_registered=active_registered,
                     slot_lease=slot_lease,
                 ),
+                retain_resources_until_complete=True,
             )
             if stored_cancellation is not None:
                 raise stored_cancellation

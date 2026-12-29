@@ -8,7 +8,7 @@ import { isArray, isFiniteNumber, isObject, isString } from '@core/typeGuards.ts
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import { getIconSync } from '@core/ui/icons/iconservice/public.ts';
-import type { CircuitBreakerInfo, CompatibilityInfo } from '@features/catalog/public.ts';
+import type { CompatibilityInfo } from '@features/catalog/public.ts';
 import type { PageFeedbackOwnerHost } from '@core/routing/pages/basepagecore/PageFeedback.ts';
 
 interface PluginsCompatibilityControllerHost extends PageFeedbackOwnerHost {
@@ -161,7 +161,7 @@ class PluginsCompatibilityController {
         if (context.variant === 'hardware') {
             classes.push('hardware-incompatible');
         }
-        return `<div class="${classes.join(' ')}">${icon ? `${icon}<span> ${safeMessage}</span>` : safeMessage}</div>`;
+        return `<div class="${classes.join(' ')}" data-presence data-presence-atomic>${icon ? `${icon}<span> ${safeMessage}</span>` : safeMessage}</div>`;
     }
 
     getCircuitBreakerNotice(plugin: PluginRecord | string | null | undefined): string {
@@ -179,20 +179,7 @@ class PluginsCompatibilityController {
         }
         const failureCount = breaker.failureCount;
         const message = isFiniteNumber(failureCount) && failureCount > 0 ? i18n.t('plugins.circuit_breaker.banner', { plugin: name, failureCount }) : i18n.t('plugins.circuit_breaker.bannerCountUnavailable', { plugin: name });
-        return `<div class="plugin-compatibility-banner circuit-breaker">${this.#host.sanitizeText(message)}</div>`;
-    }
-
-    areCircuitBreakerStatesEqual(left: CircuitBreakerInfo | null | undefined, right: CircuitBreakerInfo | null | undefined): boolean {
-        if (left === right) {
-            return true;
-        }
-        if (!left || !right) {
-            return false;
-        }
-        if (String(left.state).toLowerCase() !== String(right.state).toLowerCase()) {
-            return false;
-        }
-        return left.isOpen === right.isOpen && left.failureCount === right.failureCount && left.failureThreshold === right.failureThreshold && left.recoveryTimeoutSec === right.recoveryTimeoutSec && left.lastFailureAtMs === right.lastFailureAtMs && left.wasEnabled === right.wasEnabled;
+        return `<div class="plugin-compatibility-banner circuit-breaker" data-presence data-presence-atomic>${this.#host.sanitizeText(message)}</div>`;
     }
 
     getPluginIncompatibilityMessage(plugin: PluginRecord | string | null | undefined, { includeName = true }: { includeName?: boolean } = {}): string {

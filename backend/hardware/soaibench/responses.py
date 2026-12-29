@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from core.hardware.device_display_name import build_device_display_name
 from core.serialization.json_parsing import parse_optional_json_dict
 from core.types.json_value import coerce_json_dict_or_empty, copy_json_dict
 from hardware.soaibench.classification import classify_run
@@ -45,7 +46,7 @@ def run_response(
         "passes": copy_json_dict(coerce_json_dict_or_empty(run.get("passes"))),
         "gpu_identity": {
             "device_id": run.get("device_id"),
-            "gpu_name": run.get("gpu_name"),
+            "gpu_name": build_device_display_name(run.get("gpu_name")),
             "gpu_model_key": run.get("gpu_model_key"),
             "vendor": run.get("vendor"),
             "driver_version": run.get("driver_version"),
@@ -134,5 +135,7 @@ def _run_value_or_summary(run: JSONDict, summary: JSONDict, key: str) -> JSONVal
 
 def _classified_history_item(run: JSONDict) -> JSONDict:
     payload = copy_json_dict(run)
+    if "gpu_name" in payload:
+        payload["gpu_name"] = build_device_display_name(payload["gpu_name"])
     payload.update(classify_run(run))
     return payload

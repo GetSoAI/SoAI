@@ -3,25 +3,44 @@
 
 import { prefersReducedMotion } from '@core/animations/prefersReducedMotion.ts';
 import { dom } from '@core/dom/dom.ts';
+import { captureTextSelection, restoreTextSelection } from '@core/dom/textSelection.ts';
 
 const STREAM_WORD_CLASS = 'stream-word-reveal';
 const STREAM_WORD_CONTINUATION_ATTRIBUTE = 'data-stream-word-continuation';
 const STREAM_WORD_CONTINUATION_SELECTOR = `[${STREAM_WORD_CONTINUATION_ATTRIBUTE}="true"]`;
-const STREAM_WORD_REVEAL_ANIMATION_NAME = 'stream-word-reveal';
+const STREAM_REVEAL_ANIMATION_NAMES: ReadonlySet<string> = new Set(['stream-text-reveal', 'stream-word-reveal']);
 const INLINE_MEDIA_CARD_SELECTOR = '.chat-inline-media-card[data-inline-media-card="1"]';
-const REVEAL_ELEMENT_SELECTOR = `.assistant-activity-widgets > *, .assistant-news-widget, .assistant-weather-widget, ${INLINE_MEDIA_CARD_SELECTOR}`;
+const REVEAL_ELEMENT_SELECTOR = `.assistant-activity-widgets > *, .assistant-news-widget, .assistant-plan-widget, .assistant-weather-widget, .assistant-image-widget, ${INLINE_MEDIA_CARD_SELECTOR}`;
 const SEMANTIC_INLINE_REVEAL_SELECTOR = 'a, del, em, strong';
-const SKIP_ANCESTOR_SELECTOR = `button, code, math, pre, script, style, svg, ${REVEAL_ELEMENT_SELECTOR}, .${STREAM_WORD_CLASS}, .code-block, .code-copy-btn, .katex, .katex-display, .math-block, .math-inline, .mermaid-container, .message-code-block, .ui-icon, .ui-icon-button`;
+const SKIP_ANCESTOR_SELECTOR = `.inline-activity-details, .inline-activity-header, button, math, script, style, svg, ${REVEAL_ELEMENT_SELECTOR}, .${STREAM_WORD_CLASS}, .code-copy-btn, .katex, .katex-display, .math-block, .math-inline, .mermaid-container, .ui-icon, .ui-icon-button`;
+const LITERAL_TEXT_ANCESTOR_SELECTOR = 'pre, code, .code-block, .message-code-block';
+const CONTINUATION_SKIP_SELECTOR = `${SKIP_ANCESTOR_SELECTOR}, ${LITERAL_TEXT_ANCESTOR_SELECTOR}`;
+const MESSAGE_CODE_TEXT_SELECTOR = '.message-code-block > pre > code';
+const TRAILING_WORD_GROUP_PATTERN = /\S+\s*$/u;
+
+const pendingRevealRetirements = new WeakMap<Window, Set<HTMLElement>>();
+
+const collectStreamingRevealAnimations = (candidates: readonly Animation[]): Map<HTMLElement, CSSAnimation> => {
+    const animations = new Map<HTMLElement, CSSAnimation>();
+    for (const animation of candidates) {
+        if (animation instanceof CSSAnimation && STREAM_REVEAL_ANIMATION_NAMES.has(animation.animationName) && animation.effect instanceof KeyframeEffect && animation.effect.target instanceof HTMLElement) {
+            animations.set(animation.effect.target, animation);
+        }
+    }
+    return animations;
+};
+
+const readStreamingRevealAnimations = (root: HTMLElement): Map<HTMLElement, CSSAnimation> => collectStreamingRevealAnimations(root.getAnimations({ subtree: true }));
 
 type TrailingPartialCandidate = Text | 'complete' | null;
 
 const isInsideSkippedAncestor = (textNode: Text): boolean => {
     const parent = textNode.parentElement;
-    return parent !== null && parent.closest(SKIP_ANCESTOR_SELECTOR) !== null;
+    return parent !== null && (parent.closest(SKIP_ANCESTOR_SELECTOR) !== null || (parent.closest(LITERAL_TEXT_ANCESTOR_SELECTOR) !== null && parent.closest(MESSAGE_CODE_TEXT_SELECTOR) === null));
 };
 
 const isSkippedElement = (element: Element): boolean => {
-    return element.matches(SKIP_ANCESTOR_SELECTOR);
+    return element.matches(CONTINUATION_SKIP_SELECTOR);
 };
 
 const applyRevealClassToElement = (element: Element): void => {
@@ -68,12 +87,21 @@ const appendWordGroupNode = (fragment: DocumentFragment, doc: Document, group: s
     return span;
 };
 
+const appendRevealRunNodes = (fragment: DocumentFragment, doc: Document, text: string): void => {
+    const trailingWordStart = TRAILING_WORD_GROUP_PATTERN.exec(text)?.index ?? text.length;
+    if (trailingWordStart > 0) appendWordGroupNode(fragment, doc, text.slice(0, trailingWordStart));
+    if (trailingWordStart < text.length) appendWordGroupNode(fragment, doc, text.slice(trailingWordStart));
+};
+
 const isPureRevealSpan = (element: HTMLElement): boolean => element.tagName.toLowerCase() === 'span' && element.classList.length === 1 && element.classList.contains(STREAM_WORD_CLASS);
 
 const unwrapRevealSpan = (element: HTMLElement): void => {
+    const parent = element.parentElement;
+    const selection = parent === null ? null : captureTextSelection(parent, element);
     if (element.parentNode !== null) {
         element.replaceWith(...Array.from(element.childNodes));
     }
+    if (parent !== null) restoreTextSelection(parent, selection);
 };
 
 const removeRevealClass = (element: HTMLElement): void => {
@@ -132,33 +160,62 @@ const normalizeStreamingRevealTree = (root: HTMLElement): boolean => {
 
 const markStreamingTextContinuation = (root: HTMLElement): void => {
     releaseStreamingTextContinuation(root);
-    const revealElements = dom.resolveAll(`.${STREAM_WORD_CLASS}`, root);
+    const continuationRoot = root.lastElementChild?.matches('.footnotes-section') ? root.lastElementChild.previousElementSibling : root;
+    if (!(continuationRoot instanceof HTMLElement)) return;
+    const revealElements = dom.resolveAll(`.${STREAM_WORD_CLASS}`, continuationRoot);
     for (let index = revealElements.length - 1; index >= 0; index -= 1) {
         const element = revealElements[index];
-        if (element instanceof HTMLElement && isPureRevealSpan(element) && element.parentElement?.closest(SKIP_ANCESTOR_SELECTOR) === null) {
+        if (element instanceof HTMLElement && isPureRevealSpan(element) && element.parentElement?.closest(CONTINUATION_SKIP_SELECTOR) === null) {
             element.setAttribute(STREAM_WORD_CONTINUATION_ATTRIBUTE, 'true');
             return;
         }
     }
-    const textNode = findTrailingPartialTextNode(root);
+    const textNode = findTrailingPartialTextNode(continuationRoot);
     if (textNode === null || textNode.parentNode === null) {
         return;
     }
+    const trailingGroup = TRAILING_WORD_GROUP_PATTERN.exec(textNode.data);
+    const continuation = trailingGroup && trailingGroup.index > 0 ? textNode.splitText(trailingGroup.index) : textNode;
     const marker = textNode.ownerDocument.createElement('span');
     marker.setAttribute(STREAM_WORD_CONTINUATION_ATTRIBUTE, 'true');
-    textNode.replaceWith(marker);
-    marker.appendChild(textNode);
+    continuation.replaceWith(marker);
+    marker.appendChild(continuation);
+};
+
+const isStreamingRevealSettled = (element: HTMLElement): boolean => {
+    const animation = collectStreamingRevealAnimations(element.getAnimations()).get(element);
+    return animation === undefined || animation.playState === 'finished' || animation.playState === 'idle';
+};
+
+const retireSettledStreamingReveals = (windowRef: Window): void => {
+    const pending = pendingRevealRetirements.get(windowRef);
+    pendingRevealRetirements.delete(windowRef);
+    if (pending === undefined) return;
+    for (const element of pending) {
+        if (element.isConnected && element.classList.contains(STREAM_WORD_CLASS)) retireStreamingRevealElement(element);
+    }
 };
 
 const handleStreamingRevealAnimationCompletion = (event: AnimationEvent): void => {
-    if (event.animationName !== STREAM_WORD_REVEAL_ANIMATION_NAME || !(event.target instanceof HTMLElement) || !event.target.classList.contains(STREAM_WORD_CLASS)) {
+    if (!STREAM_REVEAL_ANIMATION_NAMES.has(event.animationName) || !(event.target instanceof HTMLElement)) {
         return;
     }
     const currentTarget = event.currentTarget;
     if (!(currentTarget instanceof HTMLElement) || !currentTarget.contains(event.target)) {
         return;
     }
-    retireStreamingRevealElement(event.target);
+    if (!event.target.classList.contains(STREAM_WORD_CLASS) || !isStreamingRevealSettled(event.target)) {
+        return;
+    }
+    const windowRef = event.target.ownerDocument.defaultView;
+    if (windowRef === null) return;
+    const pending = pendingRevealRetirements.get(windowRef);
+    if (pending !== undefined) {
+        pending.add(event.target);
+        return;
+    }
+    pendingRevealRetirements.set(windowRef, new Set([event.target]));
+    windowRef.requestAnimationFrame(() => retireSettledStreamingReveals(windowRef));
 };
 
 const armStreamingTextRevealLifecycle = (root: HTMLElement): void => {
@@ -220,15 +277,12 @@ const resolveSemanticInlineRevealTarget = (root: ParentNode, textNode: Text): HT
 };
 
 const wrapTextNodeInFadeSpans = (textNode: Text): void => {
-    const groups = splitTextIntoWordGroups(textNode.data);
-    if (groups.length === 0) {
+    if (textNode.data.length === 0) {
         return;
     }
     const doc = textNode.ownerDocument;
     const fragment = doc.createDocumentFragment();
-    for (const group of groups) {
-        appendWordGroupNode(fragment, doc, group);
-    }
+    appendRevealRunNodes(fragment, doc, textNode.data);
     textNode.replaceWith(fragment);
 };
 
@@ -256,11 +310,12 @@ const wrapAllTextNodesInFadeSpans = (root: ParentNode, doc: Document): void => {
     }
 };
 
-export { appendWordGroupNode, armStreamingTextRevealLifecycle, isInsideSkippedAncestor, markStreamingTextContinuation, normalizeStreamingRevealTree, releaseStreamingContinuation, releaseStreamingTextContinuation, retireStreamingRevealElement, splitTextIntoWordGroups, STREAM_WORD_CLASS, STREAM_WORD_CONTINUATION_ATTRIBUTE, STREAM_WORD_CONTINUATION_SELECTOR };
+export { readStreamingRevealAnimations, SEMANTIC_INLINE_REVEAL_SELECTOR, appendRevealRunNodes, appendWordGroupNode, armStreamingTextRevealLifecycle, isInsideSkippedAncestor, markStreamingTextContinuation, normalizeStreamingRevealTree, releaseStreamingContinuation, releaseStreamingTextContinuation, splitTextIntoWordGroups, STREAM_WORD_CLASS, STREAM_WORD_CONTINUATION_ATTRIBUTE, STREAM_WORD_CONTINUATION_SELECTOR };
 
 export const applyStreamingTextFadeToElement = (element: HTMLElement): void => {
-    wrapAllTextNodesInFadeSpans(element, element.ownerDocument);
     if (prefersReducedMotion(element)) {
         normalizeStreamingRevealTree(element);
+        return;
     }
+    wrapAllTextNodesInFadeSpans(element, element.ownerDocument);
 };

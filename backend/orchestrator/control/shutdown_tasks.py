@@ -4,9 +4,13 @@
 from __future__ import annotations
 
 import asyncio
+from typing import TYPE_CHECKING
 
 from core.concurrency.task_groups import cancel_and_await
 from core.logging.protocols import TraceLogger
+
+if TYPE_CHECKING:
+    from orchestrator.execution.invocation_outcome import InferenceExecutionOutcome
 
 __all__ = ("cancel_shutdown_tasks",)
 
@@ -15,7 +19,7 @@ async def cancel_shutdown_tasks(
     *,
     logger: TraceLogger,
     background_tasks: list[asyncio.Task[None]],
-    active_inference_tasks: list[asyncio.Task[bool]],
+    active_inference_tasks: list[asyncio.Task[InferenceExecutionOutcome]],
     timeout_seconds: float,
 ) -> None:
     pending_background = sum(not task.done() for task in background_tasks if task is not None)

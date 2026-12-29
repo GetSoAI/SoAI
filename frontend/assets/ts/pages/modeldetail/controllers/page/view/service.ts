@@ -3,9 +3,6 @@
 
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { ResourceSnapshot } from '@core/realtime/streammanager/types.ts';
-import { getWindowOpen } from '@core/environment/public.ts';
-import { i18n } from '@core/i18n/index.ts';
-import { requireDialogsService } from '@core/ui/modals/dialogs/service.ts';
 import { createModelDetailCardSectionsHost, createModelDetailModelInfoHost } from '@pages/modeldetail/controllers/page/view/mappers.ts';
 import type { ModelDetailViewHost } from '@pages/modeldetail/controllers/page/view/types.ts';
 import { resolveModelDetailBackendDocumentation } from '@pages/modeldetail/formatting/modelDetailBackendDocumentation.ts';
@@ -67,22 +64,4 @@ const updateModelDetailBackendDocButtonVisibility = (host: ModelDetailViewHost):
     host.state.pageDom.updateAttribute(button, 'tabindex', isAvailable ? null : '-1');
 };
 
-const handleModelDetailBackendDocumentationClick = async (host: ModelDetailViewHost): Promise<void> => {
-    if (!host.state.backendDocumentationUrl) {
-        return;
-    }
-    const confirmed = await requireDialogsService().showExternalLinkModal({
-        owner: host.owner,
-        title: i18n.t('modelDetail.confirmations.externalLink'),
-        message: i18n.t('modelDetail.confirmations.externalLinkMessage'),
-        url: host.state.backendDocumentationUrl,
-        confirmText: i18n.t('modelDetail.confirmations.externalLinkConfirm'),
-        cancelText: i18n.t('modelDetail.confirmations.externalLinkCancel'),
-        variant: 'info'
-    });
-    if (confirmed) {
-        getWindowOpen()(host.state.backendDocumentationUrl, '_blank', 'noopener,noreferrer');
-    }
-};
-
-export { handleModelDetailBackendDocumentationClick, populateModelDetailCards, populateModelDetailModelInformation, setModelDetailPageState, updateModelDetailBackendDocButtonVisibility, updateModelDetailBackendDocumentationLink };
+export { populateModelDetailCards, populateModelDetailModelInformation, setModelDetailPageState, updateModelDetailBackendDocButtonVisibility, updateModelDetailBackendDocumentationLink };

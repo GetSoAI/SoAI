@@ -14,6 +14,7 @@ from core.events.types_system import ToolCallLiveUpdatedEvent
 from core.serialization.json import serialize_json_compact_stable_strict
 from core.timing.epoch import epoch_ms
 from core.tool_calls.live_update_identity import ToolCallLiveUpdateIdentity
+from core.tool_calls.shell_output_projection import serialize_tool_result_for_storage
 from core.tool_calls.tool_name_policy import tool_call_running_result_is_detail_hydrated
 from core.validation.epoch import is_unix_epoch_ms
 from core.validation.integers import is_non_negative_strict_int, is_strict_int
@@ -112,7 +113,8 @@ async def publish_tool_call_live_update(
     tool_result: JSONValue | None,
     error_message: str | None = None,
     completed_at_ms: int | None = None,
-) -> ToolCallLiveUpdatedEvent:
+    expected_running_storage_id: str | None = None,
+) -> ToolCallLiveUpdatedEvent | None:
     created_at_ms = epoch_ms()
     journal_payload = _build_live_event_journal_payload(
         assistant_at_ms=identity.assistant_at_ms,
@@ -120,8 +122,8 @@ async def publish_tool_call_live_update(
         event_type=event_type,
         status=status,
     )
-    serialized_tool_result = (
-        serialize_json_compact_stable_strict(tool_result) if tool_result is not None else None
+    serialized_tool_result = serialize_tool_result_for_storage(
+        str(tool_payload.get("tool_name") or ""), tool_result
     )
     projection = await database_tool_calls.record_tool_call_live_event(
         RecordToolCallLiveEventRequest(
@@ -139,8 +141,13 @@ async def publish_tool_call_live_update(
             tool_result=serialized_tool_result,
             error_message=error_message,
             completed_at_ms=completed_at_ms,
+            expected_running_storage_id=expected_running_storage_id,
         ),
     )
+    if projection is None:
+        if expected_running_storage_id is None:
+            raise StateError("Unconditional tool live update did not record a projection.")
+        return None
     live_sequence = _require_non_negative_int_field(projection, "live_sequence")
     live_revision = _require_positive_int_field(projection, "live_revision")
     last_live_event_at_ms = _require_epoch_ms_field(projection, "last_live_event_at_ms")

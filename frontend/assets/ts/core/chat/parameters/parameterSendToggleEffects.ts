@@ -18,7 +18,7 @@ const applyDisplayDisabledState = (root: Document | Element | DocumentFragment, 
         return;
     }
     displayElement.setAttribute('aria-disabled', disabled ? 'true' : 'false');
-    if (displayElement.closest('.chat-config-field-header > label')) {
+    if (displayElement.closest('.configuration-field-header > label')) {
         displayElement.classList.remove('chat-config-field-display-disabled');
         return;
     }
@@ -27,7 +27,7 @@ const applyDisplayDisabledState = (root: Document | Element | DocumentFragment, 
 
 const applyLabelDisabledState = (element: Element, disabled: boolean): void => {
     const field = element.closest('.form-group');
-    const label = field ? dom.resolve('.chat-config-field-header > label', field) : null;
+    const label = field ? dom.resolve('.configuration-field-header > label', field) : null;
     if (!label) {
         return;
     }

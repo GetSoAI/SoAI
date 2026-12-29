@@ -49,7 +49,7 @@ const notifyObservedSpeechOutcome = async (message: string, operationId: string,
     else if (granted.has('PLUGIN_ADMIN')) buttons.push({ text: i18n.t('speechSetup.openPlugins'), variant: 'neutral', action: () => navigate('#plugins') });
     const dedupeKey = `${SPEECH_NOTIFICATION_PREFIX}${String(userId)}:${operationId}`;
     const cleanup = new CleanupStack({ logError: (message, error) => errorHandler.warn('SpeechSetup', message, error) });
-    const notification = showPersistentNotification({ message: buttons.length > 0 ? message : restrictedMessage || `${message} ${speechSetupAskAdministratorMessage(scope)}`, type: 'warning', buttons, dedupeKey, onClose: () => cleanup.dispose() });
+    const notification = showPersistentNotification({ message: buttons.length > 0 ? message : restrictedMessage || `${message} — ${speechSetupAskAdministratorMessage(scope)}`, type: 'warning', buttons, dedupeKey, onClose: () => cleanup.dispose() });
     if (notification === null || notification.dataset['speechSetupScope'] !== undefined) {
         cleanup.dispose();
         return;

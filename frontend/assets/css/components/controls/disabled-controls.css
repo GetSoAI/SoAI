@@ -9,7 +9,7 @@
         opacity: var(--ui-control-opacity);
     }
 
-    :is(.ui-button, .ui-icon-button):is(:disabled, [aria-disabled='true'], [data-toggle-disabled='true']):not([aria-busy='true'], :where([aria-busy='true'] *)) {
+    :is(.ui-button, .ui-icon-button, .tabs-tab, .tabs-nav-button):is(:disabled, [aria-disabled='true'], [data-toggle-disabled='true']):not([aria-busy='true'], :where([aria-busy='true'] *)) {
         --ui-control-opacity: var(--ui-button-disabled-opacity);
         --ui-button-color-hover: var(--ui-button-color);
         --ui-button-border-hover: var(--ui-button-border);
@@ -21,7 +21,7 @@
         box-shadow: none;
     }
 
-    :is(.ui-button, .ui-icon-button):is(:disabled, [aria-disabled='true'], [data-toggle-disabled='true']) {
+    :is(.ui-button, .ui-icon-button, .tabs-tab, .tabs-nav-button):is(:disabled, [aria-disabled='true'], [data-toggle-disabled='true']) {
         box-shadow: none;
     }
 

@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { syncAttributes, syncClass } from '@core/dom/patching.ts';
+import { CHAT_MESSAGE_ENTER_PRESERVED_CLASS_NAMES } from '@features/chat/message/messageMotion.ts';
 import { patchElementChildren } from '@features/chat/message/assistantElementPatching.ts';
 import { ASSISTANT_HEADER_ACTIVITY_STATUS_CLASSES, assistantHeaderActivityHasResponseLifecycleStatus } from '@features/chat/message/assistantHeaderCatalogStatus.ts';
 import { resolveAssistantHeaderRoleChildren, resolveComparisonNavChildren, resolveMessageRoleChild } from '@features/chat/message/assistantMessageHeaderNodes.ts';
+import { HEADER_MOTION_ATTRIBUTES } from '@features/chat/message/messageview/inlineActivityHeaderMotion.ts';
 import { patchInlineActivityHeaderChildrenInPlace } from '@features/chat/message/messageview/inlineActivityHeaderChildrenPatching.ts';
 import { resolveHeaderChildren, resolveInlineActivityHeader, resolveInlineActivityPreviewText } from '@features/chat/message/messageview/inlineActivityHeaderChildrenDomOps.ts';
 
@@ -65,10 +67,10 @@ const patchAssistantHeaderActivity = (existingActivity: HTMLElement, createdActi
         return false;
     }
     let changed = false;
-    if (syncClass(existingActivity, createdActivity)) {
+    if (syncClass(existingActivity, createdActivity, CHAT_MESSAGE_ENTER_PRESERVED_CLASS_NAMES)) {
         changed = true;
     }
-    if (syncAttributes({ target: existingActivity, source: createdActivity })) {
+    if (syncAttributes({ target: existingActivity, source: createdActivity, preservedAttributeNames: HEADER_MOTION_ATTRIBUTES })) {
         changed = true;
     }
     if (patchInlineActivityHeaderChildrenInPlace(existingInlineHeader, createdInlineHeader)) {

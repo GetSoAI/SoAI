@@ -61,8 +61,6 @@ const PRIVACY_PATTERNS: Readonly<PrivacyPatterns> = Object.freeze({
     virtualNetworkInterface: /\b(br-|veth)([0-9a-fA-F]{6,32})\b/g,
     longHexIdentifier: /\b[0-9a-fA-F]{12,64}\b/g
 });
-
-const STRUCTURE_DELIMITERS: Readonly<string[]> = Object.freeze(['-', ':', '.', '/', '\\']);
 const REDACTED_CREDENTIALS = '[credentials]';
 const REDACTED_EMAIL = '[email]';
 const REDACTED_HOSTNAME = '[hostname]';
@@ -70,54 +68,6 @@ const REDACTED_MOUNT = '[mount]';
 const REDACTED_NETNS = '[netns]';
 const REDACTED_USER = '[user]';
 const REDACTED_VOLUME = '[volume]';
-
-const getRandomPreserveRatio = (): number => 0.35 + Math.random() * 0.2;
-
-const shuffleIndices = (indices: readonly number[]): number[] => {
-    const shuffled = [...indices];
-    for (let index = shuffled.length - 1; index > 0; index -= 1) {
-        const swapIndex = Math.floor(Math.random() * (index + 1));
-        const currentValue = shuffled[index];
-        const swapValue = shuffled[swapIndex];
-        if (currentValue === undefined || swapValue === undefined) {
-            throw new Error('shuffleIndices requires in-bounds indices');
-        }
-        shuffled[index] = swapValue;
-        shuffled[swapIndex] = currentValue;
-    }
-    return shuffled;
-};
-
-const maskPreservingStructure = (text: string, preserveRatio: number): string => {
-    if (!Number.isFinite(preserveRatio) || preserveRatio < 0 || preserveRatio > 1) {
-        throw new RangeError('maskPreservingStructure preserveRatio must be a finite number between 0 and 1');
-    }
-    if (text.length === 0) return text;
-    const chars = text.split('');
-    const alphanumericIndices: number[] = [];
-    chars.forEach((char, index) => {
-        if (/[0-9a-fA-F]/.test(char)) {
-            alphanumericIndices.push(index);
-        }
-    });
-    if (alphanumericIndices.length === 0) {
-        return text;
-    }
-    const preserveCount = Math.max(1, Math.round(alphanumericIndices.length * preserveRatio));
-    const shuffled = shuffleIndices(alphanumericIndices);
-    const toPreserve = new Set(shuffled.slice(0, preserveCount));
-    return chars
-        .map((char, index) => {
-            if (STRUCTURE_DELIMITERS.includes(char)) {
-                return char;
-            }
-            if (/[0-9a-fA-F]/.test(char) && !toPreserve.has(index)) {
-                return '#';
-            }
-            return char;
-        })
-        .join('');
-};
 
 const anonymizeTimestamp = (_match: string, prefix: string, time: string, ms: string | undefined, tz: string | undefined): string => {
     const maskedTime = time.replace(/[0-9]/g, '#');
@@ -189,5 +139,5 @@ const anonymizeSystemInfoText = (text: string): string => {
     return restoreSoAIInstallPaths(result, protectedInput.paths);
 };
 
-export { PRIVACY_PATTERNS, STRUCTURE_DELIMITERS, getRandomPreserveRatio, maskPreservingStructure, anonymizeTimestamp, anonymizeSystemInfoText };
+export { PRIVACY_PATTERNS, anonymizeTimestamp, anonymizeSystemInfoText };
 export type { PrivacyPatterns };

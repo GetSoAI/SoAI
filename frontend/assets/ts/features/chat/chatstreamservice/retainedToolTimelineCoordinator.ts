@@ -24,27 +24,31 @@ interface PassiveFollowerDisposalHost {
 }
 
 class RetainedToolTimelineCoordinator {
+    readonly #apiClient: ChatStreamApiClient;
     readonly #sessions: SessionMap;
     readonly #runtime: StreamRuntime;
-    readonly #hydrator: RetainedToolTimelineHydrator;
     readonly #registry = new RetainedToolTimelineRegistry();
-    #disposed: boolean;
+    #hydrator: RetainedToolTimelineHydrator | null;
 
     constructor(inputArguments: { apiClient: ChatStreamApiClient; sessions: SessionMap; runtime: StreamRuntime }) {
+        this.#apiClient = inputArguments.apiClient;
         this.#sessions = inputArguments.sessions;
         this.#runtime = inputArguments.runtime;
-        this.#hydrator = new RetainedToolTimelineHydrator({ apiClient: inputArguments.apiClient, runtime: inputArguments.runtime });
-        this.#disposed = false;
+        this.#hydrator = this.#createHydrator();
+    }
+
+    activate(): void {
+        this.#hydrator ??= this.#createHydrator();
     }
 
     dispose(): void {
-        this.#disposed = true;
         this.#registry.clear();
-        this.#hydrator.dispose();
+        this.#hydrator?.dispose();
+        this.#hydrator = null;
     }
 
     maybeRetainOwnerSession(conversationId: string, session: ChatStreamSession): boolean {
-        if (this.#disposed) {
+        if (this.#hydrator === null) {
             return false;
         }
         const normalizedConversationId = normalizeConversationId(conversationId);
@@ -82,7 +86,8 @@ class RetainedToolTimelineCoordinator {
     }
 
     async maybeRetainOwnerSessionAfterHydration(conversationId: string, session: ChatStreamSession): Promise<boolean> {
-        if (this.#disposed) {
+        const hydrator = this.#hydrator;
+        if (hydrator === null) {
             return false;
         }
         if (this.maybeRetainOwnerSession(conversationId, session)) {
@@ -94,7 +99,7 @@ class RetainedToolTimelineCoordinator {
         }
         const key = buildChatStreamIdentityKey(requireChatStreamIdentityFromSession(normalizedConversationId, session));
         try {
-            await this.#hydrator.hydrateStreamState(key, normalizedConversationId, session, () => session.status === 'streaming');
+            await hydrator.hydrateStreamState(key, normalizedConversationId, session, () => session.status === 'streaming');
         } catch (error) {
             const runtimeError = ensureError(error);
             errorHandler.warn('ChatStreamService', 'Retained stream hydration failed during retain attempt', {
@@ -103,14 +108,14 @@ class RetainedToolTimelineCoordinator {
             });
             return false;
         }
-        if (this.#disposed) {
+        if (this.#hydrator !== hydrator) {
             return false;
         }
         return this.maybeRetainOwnerSession(normalizedConversationId, session);
     }
 
     dispatchRetainedStreamEvent(envelope: ChatStreamEventEnvelope): boolean {
-        if (this.#disposed) {
+        if (this.#hydrator === null) {
             return false;
         }
         const key = buildChatStreamIdentityKey(requireChatStreamIdentityFromEnvelope(envelope));
@@ -132,7 +137,7 @@ class RetainedToolTimelineCoordinator {
     }
 
     maybeDisposePassiveFollowerSession(convId: string, followerCoordinator: PassiveFollowerDisposalHost | null): void {
-        if (this.#disposed) {
+        if (this.#hydrator === null) {
             return;
         }
         if (!followerCoordinator) {
@@ -156,7 +161,7 @@ class RetainedToolTimelineCoordinator {
     }
 
     clearConversation(convId: string): void {
-        if (this.#disposed) {
+        if (this.#hydrator === null) {
             return;
         }
         const normalizedConvId = normalizeConversationId(convId);
@@ -167,7 +172,7 @@ class RetainedToolTimelineCoordinator {
     }
 
     clearRequest(convId: string, requestId: string): void {
-        if (this.#disposed) {
+        if (this.#hydrator === null) {
             return;
         }
         const normalizedConvId = normalizeConversationId(convId);
@@ -176,6 +181,10 @@ class RetainedToolTimelineCoordinator {
             return;
         }
         this.#registry.clearRequest(normalizedConvId, normalizedRequestId);
+    }
+
+    #createHydrator(): RetainedToolTimelineHydrator {
+        return new RetainedToolTimelineHydrator({ apiClient: this.#apiClient, runtime: this.#runtime });
     }
 
     #createRetainedMismatchPolicy(key: ChatStreamIdentityKey, convId: string, session: ChatStreamSession): SequenceMismatchPolicy {
@@ -190,13 +199,14 @@ class RetainedToolTimelineCoordinator {
     }
 
     async #hydrateRetainedGap(key: ChatStreamIdentityKey, convId: string, session: ChatStreamSession, requiredSequence: number): Promise<void> {
-        if (this.#disposed) {
+        const hydrator = this.#hydrator;
+        if (hydrator === null) {
             return;
         }
         try {
-            await this.#hydrator.hydrateStreamStateUntilSequence(key, convId, session, requiredSequence, () => this.#registry.hasSession(key, session));
+            await hydrator.hydrateStreamStateUntilSequence(key, convId, session, requiredSequence, () => this.#registry.hasSession(key, session));
         } catch (error) {
-            if (this.#disposed) {
+            if (this.#hydrator !== hydrator) {
                 return;
             }
             const runtimeError = ensureError(error);
@@ -204,7 +214,7 @@ class RetainedToolTimelineCoordinator {
             this.#registry.delete(key);
             return;
         }
-        if (this.#disposed) {
+        if (this.#hydrator !== hydrator) {
             return;
         }
         const pump = this.#registry.getPump(key);
@@ -216,6 +226,7 @@ class RetainedToolTimelineCoordinator {
     }
 
     #deleteRetainedAfterDrain(key: ChatStreamIdentityKey, session: ChatStreamSession, pump: RetainedToolTimelinePump): void {
+        const hydrator = this.#hydrator;
         void pump
             .waitForQueuedStreamEvents()
             .then(() => {
@@ -227,7 +238,7 @@ class RetainedToolTimelineCoordinator {
                 }
             })
             .catch((error) => {
-                if (this.#disposed) {
+                if (this.#hydrator !== hydrator) {
                     return;
                 }
                 const runtimeError = ensureError(error);

@@ -57,7 +57,9 @@ class RequestBodyGuardMiddleware:
         request = Request(scope, receive)
         is_multipart = is_multipart_media_type(request.headers.get("content-type"))
         maximum_bytes = self._maximum_bytes(scope)
-        declared_length = _parse_content_length(request.headers.get("content-length"))
+        declared_length = _parse_content_length(
+            request.headers.get("content-length"), maximum=maximum_bytes
+        )
         if not is_multipart and declared_length is not None and declared_length > maximum_bytes:
             await self._send_violation(
                 scope,
@@ -174,13 +176,18 @@ class RequestBodyGuardMiddleware:
         await response(scope, receive, send)
 
 
-def _parse_content_length(raw_value: str | None) -> int | None:
+def _parse_content_length(raw_value: str | None, *, maximum: int) -> int | None:
     if raw_value is None:
         return None
     normalized = raw_value.strip()
     if not normalized or not normalized.isdecimal():
         return None
-    return int(normalized)
+    value = 0
+    for digit in normalized.lstrip("0"):
+        value = value * 10 + int(digit)
+        if value > maximum:
+            return maximum + 1
+    return value
 
 
 def _payload_too_large_violation() -> _BodyViolation:

@@ -5,7 +5,7 @@ import { scaleAnimationDurationMs } from '@core/animations/speed.ts';
 import { dom } from '@core/dom/dom.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { MODAL_HEADER_CLOSE_SELECTOR, MODAL_HEADER_FULLSCREEN_SELECTOR, createModalHeaderButtonElement, renderModalHeaderButtonIcon } from '@core/modals/headerButtons.ts';
-import { applyPosition, clampPosition, getTransformTranslate } from '@core/modals/modalhost/effects.ts';
+import { applyPosition, clampPosition, readModalPosition } from '@core/modals/modalhost/effects.ts';
 import { advanceModalLayoutGeneration, isModalLayoutCurrent } from '@core/modals/modalhost/layoutGeneration.ts';
 import { resolveContentSizeLimits } from '@core/modals/modalhost/sizePolicy.ts';
 import { shouldShowFullscreenControl } from '@core/modals/modalhost/layoutPolicy.ts';
@@ -61,6 +61,14 @@ const getModalElement = (id: string): Element | null => {
     return modalId ? dom.resolve(`#${modalId}`) : null;
 };
 
+const setFullscreenButtonState = (button: HTMLElement, fullscreen: boolean): void => {
+    const pressed = String(fullscreen);
+    if (button.getAttribute('aria-pressed') === pressed) return;
+    button.setAttribute('aria-pressed', pressed);
+    const icon = fullscreen ? RESTORE_ICON : EXPAND_ICON;
+    dom.setHTML(button, renderModalHeaderButtonIcon(icon, { width: 18, height: 18 }), { escape: false });
+};
+
 const applyFullscreenLayout = (state: ModalHostState, modalId: string, content: HTMLElement, transition: string): boolean => {
     const config = state.registry.getConfig(modalId);
     if (!config || !config.allowFullscreen) {
@@ -89,7 +97,7 @@ const applyFullscreenLayout = (state: ModalHostState, modalId: string, content: 
     return true;
 };
 
-const toggleFullscreen = (state: ModalHostState, modalId: string): boolean => {
+const toggleFullscreen = (state: ModalHostState, modalId: string, immediate = false): boolean => {
     const modalElement = getModalElement(modalId);
     if (!modalElement || !(modalElement instanceof HTMLElement)) {
         return false;
@@ -112,32 +120,29 @@ const toggleFullscreen = (state: ModalHostState, modalId: string): boolean => {
         exitFullscreen(state, modalId, content, toggleButton);
         return false;
     } else {
-        enterFullscreen(state, modalId, content, toggleButton);
+        enterFullscreen(state, modalId, content, toggleButton, immediate);
         return true;
     }
 };
 
-const enterFullscreen = (state: ModalHostState, modalId: string, content: HTMLElement, toggleButton: HTMLElement): void => {
-    const currentPosition = getTransformTranslate(content);
-    const generation = advanceModalLayoutGeneration(state);
+const enterFullscreen = (state: ModalHostState, modalId: string, content: HTMLElement, toggleButton: HTMLElement, immediate: boolean): void => {
+    const currentPosition = readModalPosition(content);
+    const generation = advanceModalLayoutGeneration(state, modalId);
 
     state.fullscreenState.set(modalId, {
-        previousPosition: currentPosition !== null ? currentPosition : { x: 0, y: 0 },
+        previousPosition: currentPosition,
         previousSize: { width: content.offsetWidth, height: content.offsetHeight }
     });
 
-    state.resources.requestAnimationFrame(() => {
-        if (!isModalLayoutCurrent(state, modalId, generation)) {
-            return;
-        }
-        if (!state.fullscreenState.has(modalId)) {
-            return;
-        }
-        applyFullscreenLayout(state, modalId, content, resolveFullscreenTransition(content));
-    });
+    if (immediate) applyFullscreenLayout(state, modalId, content, 'none');
+    else {
+        state.resources.requestAnimationFrame(() => {
+            if (!isModalLayoutCurrent(state, modalId, generation) || !state.fullscreenState.has(modalId)) return;
+            applyFullscreenLayout(state, modalId, content, resolveFullscreenTransition(content));
+        });
+    }
 
-    const icon = renderModalHeaderButtonIcon(RESTORE_ICON, { width: 18, height: 18 });
-    dom.setHTML(toggleButton, icon, { escape: false });
+    setFullscreenButtonState(toggleButton, true);
 };
 
 const exitFullscreen = (state: ModalHostState, modalId: string, content: HTMLElement, toggleButton: HTMLElement, immediate = false, forcedPosition?: Position): void => {
@@ -145,7 +150,7 @@ const exitFullscreen = (state: ModalHostState, modalId: string, content: HTMLEle
     if (!savedState) {
         return;
     }
-    const generation = advanceModalLayoutGeneration(state);
+    const generation = advanceModalLayoutGeneration(state, modalId);
 
     const scheduleSettlement = beginFullscreenTransition(state, content, immediate ? 'none' : resolveFullscreenTransition(content));
     const restoredPosition = forcedPosition ?? savedState.previousPosition;
@@ -173,8 +178,7 @@ const exitFullscreen = (state: ModalHostState, modalId: string, content: HTMLEle
         state.resources.requestAnimationFrame(restoreStyles);
     }
 
-    const icon = renderModalHeaderButtonIcon(EXPAND_ICON, { width: 18, height: 18 });
-    dom.setHTML(toggleButton, icon, { escape: false });
+    setFullscreenButtonState(toggleButton, false);
 
     state.fullscreenState.delete(modalId);
     state.desktopOpenHeights.set(modalId, savedState.previousSize.height);
@@ -197,13 +201,9 @@ const syncFullscreenButton = (state: ModalHostState, modalId: string, modalEleme
     }
 
     const existingToggle = dom.resolve(MODAL_HEADER_FULLSCREEN_SELECTOR, modalElement);
-    if (existingToggle) {
-        return;
-    }
-
-    const toggleLabel = i18n.t('common.fullscreen.toggle');
-    const toggleButton = createModalHeaderButtonElement({ role: 'fullscreen', label: toggleLabel, modalId });
-    closeButton.after(toggleButton);
+    const toggleButton = existingToggle instanceof HTMLElement ? existingToggle : createModalHeaderButtonElement({ role: 'fullscreen', label: i18n.t('common.fullscreen.toggle'), modalId });
+    setFullscreenButtonState(toggleButton, state.fullscreenState.has(modalId));
+    if (!(existingToggle instanceof HTMLElement)) closeButton.after(toggleButton);
 };
 
-export { applyFullscreenLayout, exitFullscreen, syncFullscreenButton, toggleFullscreen };
+export { applyFullscreenLayout, exitFullscreen, getModalElement, syncFullscreenButton, toggleFullscreen };

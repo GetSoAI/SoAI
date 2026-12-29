@@ -3,6 +3,10 @@
 
 @layer foundations {
     :root {
+        --count-badge-size: var(--control-icon-size);
+        --count-badge-padding: 0 var(--space-1);
+        --count-badge-font-size: var(--font-size-micro-plus);
+        --count-badge-color: var(--control-round-button-danger-bg);
         --ui-metric-badge-min-height: 38px;
         --ui-metric-badge-status-min-height: 46px;
         --ui-metric-badge-padding: 0.35rem;

@@ -15,42 +15,26 @@ soai_install__systemd_is_supported() {
 soai_install__write_systemd_unit() {
     local target="$1"
     local launcher_path="${target}/${SOAI_EXPLICIT_LAUNCHER_RELATIVE_PATH}"
-    if [ -n "${SOAI_EXPLICIT_SYSTEMD_MANAGED_MARKER:-}" ]; then
-        printf "%s\n" "# soai.service"
-        printf "%s\n" "# ${SOAI_EXPLICIT_SYSTEMD_MANAGED_MARKER}. Manual edits may be overwritten."
-    fi
-    cat <<UNIT
-[Unit]
-Description=SoAI - Smart Orchestrator for Artificial Intelligence
-Documentation=https://soai.to/documentation/
-After=network-online.target docker.service nvidia-persistenced.service
-Wants=network-online.target
-
-[Service]
-Type=simple
-User=root
-Group=root
-WorkingDirectory=${target}
-ExecStart=${launcher_path} start
-Restart=on-failure
-RestartSec=10
-KillSignal=SIGTERM
-KillMode=mixed
-TimeoutStartSec=0
-TimeoutStopSec=90
-StandardOutput=journal
-StandardError=journal
-SyslogIdentifier=soai
-UNIT
-    cat <<UNIT
-Environment="SOAI_NO_BROWSER=1"
-Environment="PYTHONUNBUFFERED=1"
-UNIT
-    cat <<UNIT
-
-[Install]
-WantedBy=multi-user.target
-UNIT
+    local template_path="${BASH_SOURCE[0]%/*}/soai.service.in"
+    local template_line
+    while IFS= read -r template_line; do
+        case "$template_line" in
+            '${managed_header}'*)
+                if [ -n "${SOAI_EXPLICIT_SYSTEMD_MANAGED_MARKER:-}" ]; then
+                    printf '%s\n' "# soai.service" \
+                        "# ${SOAI_EXPLICIT_SYSTEMD_MANAGED_MARKER}. Manual edits may be overwritten." || return 1
+                fi
+                template_line="${template_line#'${managed_header}'}"
+                ;;
+            *'${working_directory}'*)
+                template_line="${template_line//\$\{working_directory\}/"$target"}"
+                ;;
+            *'${launcher_path}'*)
+                template_line="${template_line//\$\{launcher_path\}/"$launcher_path"}"
+                ;;
+        esac
+        printf '%s\n' "$template_line" || return 1
+    done < "$template_path"
 }
 
 soai_install__install_systemd_service() {
@@ -66,13 +50,15 @@ soai_install__install_systemd_service() {
         elevate=(soai_launcher__run_as_root default-environment)
     fi
     local unit_path="/etc/systemd/system/soai.service"
+    local unit_content=""
+    unit_content="$(soai_install__write_systemd_unit "$target")" || return 1
     soai_launcher__info "Installing systemd service: ${unit_path}"
     if [ "${#elevate[@]}" -eq 0 ]; then
-        soai_install__write_systemd_unit "$target" > "$unit_path" || return 1
+        printf '%s\n' "$unit_content" > "$unit_path" || return 1
     else
         local unit_staging_path=""
         unit_staging_path="$(mktemp)" || return 1
-        if ! soai_install__write_systemd_unit "$target" > "$unit_staging_path" \
+        if ! printf '%s\n' "$unit_content" > "$unit_staging_path" \
             || ! "${elevate[@]}" install -m 0644 "$unit_staging_path" "$unit_path"; then
             rm -f -- "$unit_staging_path"
             soai_managed_runtime__die "Failed to write ${unit_path}." || return 1

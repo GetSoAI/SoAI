@@ -7,7 +7,7 @@ import { toTrimmedString } from '@core/normalize.ts';
 import { pad2, toIsoDate } from '@core/time/localCalendar.ts';
 import { parseLocalDateTimeToUtcDate } from '@core/time/localDateTime.ts';
 import type { AutomationWindow } from '@pages/automation/controllers/automationWindow.ts';
-import type { AutomationCalendarRangeTitleFormat, AutomationCalendarSettings, AutomationCalendarTimeFormat } from '@pages/automation/types.ts';
+import type { AutomationCalendarRangeTitleFormat, AutomationCalendarSettings, AutomationCalendarTimeFormat, AutomationViewMode } from '@pages/automation/types.ts';
 
 type WeekdayFormat = 'short' | 'long';
 
@@ -45,6 +45,17 @@ const resolveIsoDateForTimeZone = (date: Date, timeZone: string | undefined): st
         throw new Error('ISO date parts missing for timeZone formatting');
     }
     return `${year}-${month}-${day}`;
+};
+
+const formatAutomationViewLabel = (viewMode: AutomationViewMode): string => {
+    switch (viewMode) {
+        case 'month':
+            return i18n.t('automation.views.month');
+        case 'week':
+            return i18n.t('automation.views.week');
+        case 'day':
+            return i18n.t('automation.views.day');
+    }
 };
 
 const formatMonthShort = (date: Date, timeZone: string | undefined): string => i18n.formatDate(date, buildLocaleDateTimeOptions({ month: 'short' }, timeZone));
@@ -226,5 +237,5 @@ const resolveNowLineTopPx = (hourHeightPx: number, now: Date): number => {
     return (minutes / 60) * hourHeightPx;
 };
 
-export { buildHourLabels, formatAutomationDate, formatAutomationFullDate, formatAutomationRunWhen, formatAutomationStartLocal, formatAutomationTime, formatAutomationWeekdayLabel, formatDay2, formatRangeTitle, resolveIsoDateForTimeZone, resolveNowLineTopPx };
+export { buildHourLabels, formatAutomationDate, formatAutomationFullDate, formatAutomationRunWhen, formatAutomationStartLocal, formatAutomationTime, formatAutomationViewLabel, formatAutomationWeekdayLabel, formatDay2, formatRangeTitle, resolveIsoDateForTimeZone, resolveNowLineTopPx };
 export type { AutomationHourLabel, WeekdayFormat };

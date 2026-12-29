@@ -15,6 +15,7 @@ __all__ = ("AuthoritativePluginStateCompletion", "AuthoritativePluginStateWaiter
 
 class AuthoritativePluginStateWaiters:
     def __init__(self) -> None:
+        self.delivery_requested = asyncio.Event()
         self._waiters: dict[str, asyncio.Future[AuthoritativePluginStateCompletion]] = {}
         self._lock = asyncio.Lock()
 

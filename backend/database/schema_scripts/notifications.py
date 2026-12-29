@@ -7,12 +7,11 @@ import sqlite3
 
 from core.errors.exceptions import StateError
 from core.notifications.notification_contracts import (
-    NOTIFICATION_TEMPLATE_SQL_VALUES,
     NOTIFICATION_TEXT_TYPE_SQL_VALUES,
     NOTIFICATION_TYPE_SQL_VALUES,
     NotificationTemplateId,
-    resolve_notification_template_required_params,
 )
+from core.notifications.notification_validation import resolve_notification_template_required_params
 from core.validation.epoch import EPOCH_MS_MIN
 
 __all__ = ("apply_notifications_schema",)
@@ -93,15 +92,27 @@ def _apply_notifications_table(
     conn.execute(target_sql)
 
 
-def apply_notifications_schema(conn: sqlite3.Connection) -> None:
+def apply_notifications_schema(
+    conn: sqlite3.Connection,
+    *,
+    template_contract: tuple[tuple[str, tuple[str, ...]], ...] | None = None,
+) -> None:
+    resolved_contract = (
+        template_contract
+        if template_contract is not None
+        else tuple(
+            (template.value, tuple(sorted(resolve_notification_template_required_params(template))))
+            for template in NotificationTemplateId
+        )
+    )
     templates_by_required_params: dict[frozenset[str], list[str]] = {}
-    for template_id in NotificationTemplateId:
-        required = resolve_notification_template_required_params(template_id)
+    for template_value, parameter_keys in resolved_contract:
+        required = frozenset(parameter_keys)
         templates = templates_by_required_params.get(required)
         if templates is None:
             templates = []
             templates_by_required_params[required] = templates
-        templates.append(template_id.value)
+        templates.append(template_value)
     for required_keys in templates_by_required_params:
         if len(required_keys) > 2:
             raise StateError("Notification template params SQL contract is invalid.")
@@ -111,7 +122,7 @@ def apply_notifications_schema(conn: sqlite3.Connection) -> None:
 
     type_check_clause = ", ".join(f"'{value}'" for value in NOTIFICATION_TYPE_SQL_VALUES)
     text_type_clause = ", ".join(f"'{value}'" for value in NOTIFICATION_TEXT_TYPE_SQL_VALUES)
-    template_clause = ", ".join(f"'{value}'" for value in NOTIFICATION_TEMPLATE_SQL_VALUES)
+    template_clause = ", ".join(f"'{value}'" for value, _parameter_keys in resolved_contract)
 
     def _build_param_check(*, column: str, required_keys: tuple[str, ...]) -> str:
         obj_check = f"coalesce(json_type({column}, '$.params'), '') = 'object'"

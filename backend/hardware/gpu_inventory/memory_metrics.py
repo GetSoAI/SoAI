@@ -39,7 +39,7 @@ def bytes_to_mebibytes(value: int) -> int:
     return value // 1024**2
 
 
-def memory_percent_used(used_value: int, total_value: int) -> float:
+def memory_percent_used(used_value: int | float, total_value: int | float) -> float:
     if total_value <= 0 or used_value <= 0:
         return 0.0
     return round(min(100.0, used_value * 100 / total_value), 2)

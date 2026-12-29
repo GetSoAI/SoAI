@@ -3,6 +3,7 @@
 
 import type { UiPreferences } from '@core/storage/types.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
+import { serializeSidebarOptionalVisibility } from '@core/storage/sidebarPreferences.ts';
 
 const serializeUiPreferences = (preferences: UiPreferences): JsonObject => ({
     theme: preferences.theme,
@@ -11,6 +12,7 @@ const serializeUiPreferences = (preferences: UiPreferences): JsonObject => ({
     'prompt_enhancer_model': preferences.promptEnhancerModel,
     'dashboard_layout': preferences.dashboardLayout,
     'interface_scale': preferences.interfaceScale,
+    'interface_font': preferences.interfaceFont,
     language: preferences.language,
     'clock_format': preferences.clockFormat,
     'header_clock_enabled': preferences.headerClockEnabled,
@@ -18,6 +20,8 @@ const serializeUiPreferences = (preferences: UiPreferences): JsonObject => ({
     'regional_locale': preferences.regionalLocale,
     'date_format': preferences.dateFormat,
     'measurement_units': preferences.measurementUnits,
+    'notification_volume': preferences.notificationVolume,
+    'first_day_of_week': preferences.firstDayOfWeek,
     'notification_duration': preferences.notificationDuration,
     'code_recognition_enabled': preferences.codeRecognitionEnabled,
     'reduce_motions': preferences.reduceMotions,
@@ -28,7 +32,9 @@ const serializeUiPreferences = (preferences: UiPreferences): JsonObject => ({
     'solid_background': preferences.solidBackground,
     'default_wallpaper': preferences.defaultWallpaper,
     'glass_enabled': preferences.glassEnabled,
+    'transparency_enabled': preferences.transparencyEnabled,
     'hidden_sidebar_pages': preferences.hiddenSidebarPages,
+    'sidebar_opt_in_visibility': serializeSidebarOptionalVisibility(preferences.hiddenSidebarPages),
     'show_main_status_indicator': preferences.showMainStatusIndicator,
     'main_state_preference_version': preferences.mainStatePreferenceVersion,
     'hidden_dashboard_elements': preferences.hiddenDashboardElements,

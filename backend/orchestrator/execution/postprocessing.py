@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from core.errors.exception_logging import log_exception
@@ -16,6 +16,7 @@ from core.events.types_models_model_events import ModelLastUsedChangedEvent
 from core.events.types_plugins import PluginLastUsedChangedEvent
 from core.logging.protocols import LoggerProtocol
 from core.logging.trace import get_logger
+from core.media.built_in_media_catalog import is_built_in_media_model
 from core.models.model_info_fields import coerce_plugin_name
 from core.models.protocols import (
     ModelInformationServiceProtocol,
@@ -24,8 +25,12 @@ from core.models.protocols_database import DatabaseModelsProtocol
 from core.models.provider_backing import is_provider_backed_model
 from core.orchestrator.protocols_queue import OrchestratorQueueProtocol
 from core.runtime.request_sources import REQUEST_SOURCE_MODEL_TEST, RequestSource
+from core.tasks.enums import TaskStatus
+from core.tasks.orchestration_context_cache import update_orchestration_context_from_current
 from core.tasks.protocols import TaskRegistryProtocol
+from core.tasks.task_lock_control import load_task_with_drop_control, task_lock_control
 from orchestrator.execution.binary_dedup_replay import replay_binary_replay_file
+from orchestrator.execution.event_context import resolve_request_trace_id
 from orchestrator.execution.internal_protocols import (
     CancelTaskCallable,
     FailTaskCallable,
@@ -39,6 +44,9 @@ from orchestrator.lifecycle.service_interfaces.internal_protocols import (
 )
 
 if TYPE_CHECKING:
+    from core.errors.error_types import ErrorType
+    from core.errors.payload import ErrorPublicPayload
+    from core.tasks.task import Task
     from core.types.json import JSONDict
     from orchestrator.execution.streaming_completion import StreamingCompletion
 
@@ -93,11 +101,28 @@ async def propagate_dedup_result(
     result: JSONDict | None = None,
     streaming_completion: StreamingCompletion | JSONDict | None = None,
     exception: BaseException | None = None,
+    public_error: ErrorPublicPayload | None = None,
+    failure_type: ErrorType | None = None,
+    speech_lead_task_id: str | None = None,
 ) -> DedupPropagationResult:
     logger = get_logger(LOGGER_NAME)
     if not waiters:
         return DedupPropagationResult(unresolved_waiter_ids=())
     registry = task_registry
+
+    async def load_waiter(task_id: str) -> Task | None:
+        if speech_lead_task_id is None:
+            return await registry.get(task_id)
+        async with task_lock_control(registry, task_id) as lock:
+            task = await load_task_with_drop_control(registry, lock, task_id)
+            if (
+                task is None
+                or task.status is not TaskStatus.DEDUPED
+                or task.require_orchestration_context().dedup_lead_task_id != speech_lead_task_id
+            ):
+                return None
+            return task
+
     if exception is None:
         logger.debug(
             "Lead task for dedup hash succeeded. Propagating result to %s followers.",
@@ -106,7 +131,7 @@ async def propagate_dedup_result(
 
         async def deliver(task_id: str) -> None:
             logger = get_logger(LOGGER_NAME)
-            waiter_task = await registry.get(task_id)
+            waiter_task = await load_waiter(task_id)
             if waiter_task is None or waiter_task.status.is_terminal():
                 return
             if await queue.is_task_cancelled(waiter_task):
@@ -124,16 +149,31 @@ async def propagate_dedup_result(
                         is not None
                         else STREAMING_CHUNK_DELIVERY_TIMEOUT_DEFAULT
                     )
+                    replay_window = normalized_streaming_completion.binary_replay_window_seconds
+                    if replay_window is not None:
+                        current = await update_orchestration_context_from_current(
+                            registry,
+                            task_id,
+                            lambda context: replace(context, streaming_started=True),
+                            expected_task=waiter_task,
+                        )
+                        if current is None or current.status.is_terminal():
+                            return
+                        waiter_task = current
                     await replay_binary_replay_file(
                         task=waiter_task,
                         temp_path=normalized_streaming_completion.binary_replay_temp_path,
                         streaming_chunk_delivery_timeout=replay_timeout_seconds,
                         logger=logger,
+                        attempt_queue=queue if replay_window is not None else None,
+                        replay_window_seconds=replay_window,
                     )
                     await succeed_task(
                         waiter_task,
                         is_streaming=True,
-                        streaming_completion=normalized_streaming_completion,
+                        streaming_completion=replace(
+                            normalized_streaming_completion, binary_replay_temp_path=None
+                        ),
                     )
                     return
                 if normalized_streaming_completion.deferred_terminal_chunks:
@@ -144,6 +184,14 @@ async def propagate_dedup_result(
                     )
                     return
                 await succeed_task(waiter_task, result=result)
+            except asyncio.CancelledError:
+                execution_task = asyncio.current_task()
+                if execution_task is not None and execution_task.cancelling():
+                    raise
+                current = await load_waiter(task_id)
+                if current is not None and await queue.is_task_cancelled(current):
+                    await cancel_task(current, "Task cancelled during deduplicated audio delivery.")
+                return
             except OSError as exception:
                 replay_exception = ResultProcessingError(
                     "Failed to deliver deduplicated binary replay.",
@@ -193,10 +241,21 @@ async def propagate_dedup_result(
     )
 
     async def fail_waiter(task_id: str) -> None:
-        waiter_task = await registry.get(task_id)
+        waiter_task = await load_waiter(task_id)
         if waiter_task is None or waiter_task.status.is_terminal():
             return
-        await fail_task(waiter_task, reason, allow_failover=False)
+        if public_error is not None and failure_type is not None:
+            trace_id = resolve_request_trace_id(waiter_task.orchestration_context)
+            await fail_task(
+                waiter_task,
+                public_error.message,
+                allow_failover=False,
+                error_type=failure_type,
+                reason_is_public=True,
+                public_error=replace(public_error, trace_id=trace_id),
+            )
+        else:
+            await fail_task(waiter_task, reason, allow_failover=False)
 
     return await _gather_and_log_waiter_errors(
         [fail_waiter(task_id) for task_id in waiters],
@@ -216,6 +275,8 @@ async def update_stats_and_callbacks(
     request_source: RequestSource | None,
 ) -> None:
     logger = get_logger(LOGGER_NAME)
+    if is_built_in_media_model(execution_universal_id):
+        return
     try:
         model_info = (
             await model_information_service.model_get_info(execution_universal_id)

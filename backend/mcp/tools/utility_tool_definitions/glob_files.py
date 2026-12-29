@@ -21,7 +21,7 @@ def build_glob_files_tool_definitions() -> dict[str, JSONDict]:
     return {
         "glob_files": {
             "title": "Glob Files",
-            "description": "Find files by glob pattern under workspace_path.",
+            "description": "Find workspace files and directories by path glob.",
             "icons": [build_tool_icon_entry(ICON_SEARCH)],
             "input_schema": build_file_search_input_schema(
                 pattern_description="Glob pattern to match paths (files and directories). Supports fnmatch syntax plus brace expansion (e.g. '**/{backend,frontend,soai.sh}', '*.py', 'src/**/*.ts'). Patterns are matched against paths relative to the search root and against the basename.",

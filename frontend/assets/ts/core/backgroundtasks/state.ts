@@ -3,7 +3,7 @@
 
 import { clampInteger } from '@core/primitives/clampNumber.ts';
 import type { BackgroundRoute } from '@core/backgroundtasks/types.ts';
-import { isArray, isNumber, isString } from '@core/typeGuards.ts';
+import { isNumber, isString } from '@core/typeGuards.ts';
 import { dom } from '@core/dom/dom.ts';
 import { DEFAULT_OVERLAY_VALUE, MAX_OVERLAY_PERCENT, MIN_OVERLAY_PERCENT } from '@core/backgroundtasks/constants.ts';
 
@@ -83,6 +83,4 @@ const hasLoadableContent = (container: HTMLElement): boolean => {
     return hasElements && !spinner && !hasLoadingText;
 };
 
-const hasWallpaperFiles = (value: string[] | null | undefined): boolean => isArray(value);
-
-export { hasLoadableContent, hasWallpaperFiles, isValidCssColor, normalizeOverlayValue, normalizeRoute };
+export { hasLoadableContent, isValidCssColor, normalizeOverlayValue, normalizeRoute };

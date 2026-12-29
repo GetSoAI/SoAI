@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import re
+
 from hardware.gpu_inventory.identity import normalize_identity_name
 from hardware.soaibench.opencl_device_info import OpenCLGpuDevice
 from hardware.vendors.vendor_metadata import vendor_aliases
@@ -30,13 +32,14 @@ def preferred_platform_match(
         return preferred[0]
     if not preferred:
         return None
-    first_key = _runtime_equivalence_key(identity_vendor, preferred[0])
+    newest = _newest_runtime_candidates(preferred)
+    first_key = _runtime_equivalence_key(identity_vendor, newest[0])
     if first_key is None or any(
         _runtime_equivalence_key(identity_vendor, candidate) != first_key
-        for candidate in preferred[1:]
+        for candidate in newest[1:]
     ):
         return None
-    return min(preferred, key=_runtime_metadata_order)
+    return min(newest, key=_runtime_metadata_order)
 
 
 def preferred_platform_candidates(
@@ -125,6 +128,36 @@ def _runtime_equivalence_key(
         candidate.global_mem_bytes,
         candidate.max_alloc_bytes,
     )
+
+
+def _newest_runtime_candidates(candidates: list[OpenCLGpuDevice]) -> list[OpenCLGpuDevice]:
+    releases = [_runtime_release(candidate) for candidate in candidates]
+    if any(release is None for release in releases):
+        return candidates
+    same_card = {
+        (
+            normalize_identity_name(candidate.platform_name),
+            normalize_identity_name(candidate.platform_vendor),
+            normalize_identity_name(candidate.device_name),
+            normalize_identity_name(candidate.device_vendor),
+            candidate.global_mem_bytes,
+            candidate.max_alloc_bytes,
+        )
+        for candidate in candidates
+    }
+    if len(same_card) != 1:
+        return candidates
+    newest = max(release for release in releases if release is not None)
+    return [
+        candidate
+        for candidate, release in zip(candidates, releases, strict=True)
+        if release == newest
+    ]
+
+
+def _runtime_release(candidate: OpenCLGpuDevice) -> tuple[int, ...] | None:
+    match = re.match(r"\d+(?:\.\d+)+", candidate.driver_version.strip())
+    return tuple(int(part) for part in match.group().split(".")) if match is not None else None
 
 
 def _runtime_metadata_order(candidate: OpenCLGpuDevice) -> tuple[str, ...]:

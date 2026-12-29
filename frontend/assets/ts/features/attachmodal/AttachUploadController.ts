@@ -27,9 +27,9 @@ const openAttachFilePicker = (input: HTMLInputElement): void => {
 class AttachUploadController {
     readonly #consumer: AttachUploadConsumer;
     readonly #elements: AttachUploadElements;
-    readonly #drafts: AttachDraftListController;
+    readonly #drafts: AttachDraftListController | undefined;
 
-    constructor(consumer: AttachUploadConsumer, elements: AttachUploadElements, signal: AbortSignal, drafts: AttachDraftListController) {
+    constructor(consumer: AttachUploadConsumer, elements: AttachUploadElements, signal: AbortSignal, drafts?: AttachDraftListController) {
         this.#consumer = consumer;
         this.#elements = elements;
         this.#drafts = drafts;
@@ -52,11 +52,11 @@ class AttachUploadController {
     }
 
     activate(): void {
-        this.#drafts.activate();
+        this.#drafts?.activate();
         this.#sync();
     }
     deactivate(): void {
-        this.#drafts.deactivate();
+        this.#drafts?.deactivate();
     }
     openPrimaryPicker(): void {
         this.openFiles();

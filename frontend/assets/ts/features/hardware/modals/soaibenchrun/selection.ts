@@ -13,8 +13,14 @@ import { renderGpuLabel, renderRunIntro } from '@features/hardware/modals/soaibe
 interface SoAIBenchComposerContext {
     modalId: string;
     hasSections: boolean;
+    singleGpu: boolean;
     isBusy(deviceId: string): boolean;
     hasHistory(deviceId: string): boolean;
+}
+
+interface SoAIBenchComposerMarkup {
+    body: TrustedHtml;
+    footer: TrustedHtml;
 }
 
 const CLOSED_COMPOSER: SoAIBenchComposer = { type: 'closed' };
@@ -36,11 +42,12 @@ const renderPicker = (options: readonly SoAIBenchRunOpenRequest[], context: SoAI
     return uiHtml`<h3 class="hardware-soaibench-gpu-selection-title" data-modal-localize="text">${i18n.t('hardware.modals.soaibenchRun.selectGpu')}</h3>${list}${dismiss}`;
 };
 
-const renderIntro = (request: SoAIBenchRunOpenRequest, fromPicker: boolean, context: SoAIBenchComposerContext): TrustedHtml => {
+const renderIntro = (request: SoAIBenchRunOpenRequest, fromPicker: boolean, context: SoAIBenchComposerContext): SoAIBenchComposerMarkup => {
     const dismiss = fromPicker ? renderDismissButton(i18n.t('common.back')) : context.hasSections ? renderDismissButton(i18n.t('common.cancel')) : EMPTY_UI_HTML;
     const history = context.hasHistory(request.deviceId) ? renderModalFooterActionButton({ text: i18n.t('hardware.modals.soaibenchRun.history'), ariaLabel: i18n.t('hardware.modals.soaibenchRun.ariaLabels.history'), action: HARDWARE_SOAIBENCH_RUN_HISTORY_ACTION, variant: 'neutral' }) : EMPTY_UI_HTML;
     const start = renderModalFooterActionButton({ text: i18n.t('hardware.modals.soaibenchRun.start'), ariaLabel: i18n.t('hardware.modals.soaibenchRun.ariaLabels.start'), id: modalUiId(context.modalId, 'start'), action: HARDWARE_SOAIBENCH_RUN_START_ACTION, variant: 'accent' });
-    return uiHtml`${renderRunIntro(request)}<div class="hardware-soaibench-run-actions">${dismiss}${history}${start}</div>`;
+    const actions = uiHtml`${dismiss}${history}${start}`;
+    return context.singleGpu ? { body: renderRunIntro(request), footer: actions } : { body: uiHtml`${renderRunIntro(request)}<div class="hardware-soaibench-run-actions">${actions}</div>`, footer: EMPTY_UI_HTML };
 };
 
 class SoAIBenchGpuSelection {
@@ -86,14 +93,14 @@ class SoAIBenchGpuSelection {
         return this.#composer.request;
     }
 
-    render(context: SoAIBenchComposerContext): TrustedHtml {
+    render(context: SoAIBenchComposerContext): SoAIBenchComposerMarkup {
         if (this.#composer.type === 'picker') {
-            return renderPicker(this.#pickerOptions, context);
+            return { body: renderPicker(this.#pickerOptions, context), footer: EMPTY_UI_HTML };
         }
         if (this.#composer.type === 'intro') {
             return renderIntro(this.#composer.request, this.#composer.fromPicker, context);
         }
-        return EMPTY_UI_HTML;
+        return { body: EMPTY_UI_HTML, footer: EMPTY_UI_HTML };
     }
 }
 

@@ -48,7 +48,7 @@ async def attach_context_handlers(
     resolved_block_media = browser_bool(config, "TOOLS.MCP.BROWSER.BLOCK_MEDIA")
     resolved_block_ads = browser_bool(config, "TOOLS.MCP.BROWSER.BLOCK_ADS")
     dns_timeout_sec = resolve_browser_dns_timeout_sec(config)
-    route_handler = make_route_handler(
+    route_handler, redirects = make_route_handler(
         config,
         state,
         block_images=resolved_block_images,
@@ -59,6 +59,7 @@ async def attach_context_handlers(
         runtime_flags=state.runtime_flags,
     )
     await state.context.route("**/*", route_handler)
+    await redirects.track_context(state.context)
     websocket_route_handler = make_websocket_route_handler(
         config,
         dns_timeout_sec=dns_timeout_sec,

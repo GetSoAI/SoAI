@@ -15,6 +15,7 @@ from core.automation.protocols_database import (
     DatabaseAutomationsProtocol,
 )
 from core.concurrency.bounded_blocking import BoundedBlockingPool
+from core.concurrency.path_tree_lock import AsyncPathTreeLock
 from core.config.protocols import ConfigProtocol
 from core.conversations.protocols_database_agents import (
     DatabaseAgentEventSequencesProtocol,
@@ -56,6 +57,7 @@ from core.mcp.protocols_main import (
     ShellBackgroundServiceProtocol,
 )
 from core.mcp.protocols_storage import DatabaseMemoryProtocol
+from core.media.vision_preparation_async import VisionPreparationResources
 from core.notifications.protocols import ConversationAttentionCoordinatorProtocol
 from core.notifications.protocols_database import DatabaseNotificationsProtocol
 from core.plugins.protocols_database import DatabasePluginsProtocol
@@ -63,6 +65,7 @@ from core.read_video.protocols_database import DatabaseReadVideoJobsProtocol
 from core.runtime.request_context import RequestContext
 from core.secrets.handle_store import SecretHandleStore
 from core.skills.protocols import SkillRepositoryProtocol
+from core.studio.tool_services import StudioToolServices
 from core.tasks.protocols import TaskCancellationBinderProtocol, TaskRegistryProtocol
 from core.terminal.protocols import TerminalServiceProtocol
 from core.tool_calls.current_tool_call import CurrentToolCallIdentity
@@ -72,6 +75,7 @@ from mcp.shared_persistence_dependencies import MCPSharedPersistence
 
 if TYPE_CHECKING:
     from core.agent.protocols import AgentSubagentServiceProtocol
+    from core.files.protocols import FileConversionToolProtocol
     from core.math.symbolic_process import SymbolicMathRunner
     from core.models.protocols import (
         ModelInformationServiceProtocol,
@@ -80,10 +84,12 @@ if TYPE_CHECKING:
     )
     from core.openai.token_counter import PromptTokenCounter
     from core.runtime.protocols import RuntimeFlagsViewProtocol
+    from core.studio.tool_intent import StudioConversationLineage
     from core.types.json import JSONDict, JSONValue
     from mcp.rag.scraper.internal_protocols import WebContentFetcherProtocol
     from mcp.tools.browser.internal_protocols import BrowserSessionStoreProtocol
     from mcp.tools.generate_image_horde_rate_limit import AnonymousHordeRateGate
+    from mcp.tools.grep_ripgrep_binary import RipgrepBinaryResolver
     from mcp.tools.news_cache import NewsResponseCache
     from mcp.tools.news_provider_control import NewsProviderAccessController
     from mcp.tools.news_query import NewsRequest
@@ -99,7 +105,13 @@ __all__ = (
 
 
 class MCPUtilityToolsDependenciesProtocol(Protocol):
+    protected_paths: tuple[str, ...]
+    database_path: str
+    mutation_locks: AsyncPathTreeLock
+    file_content_pool: BoundedBlockingPool
+    vision_preparation: VisionPreparationResources
     numeric_math_pool: BoundedBlockingPool
+    random_generation_pool: BoundedBlockingPool
     config: ConfigProtocol
     storage_manager: StorageManagerProtocol
     hardware_manager: HardwareManagerProtocol
@@ -166,7 +178,14 @@ class MCPUtilityToolsDependencies(
     MCPSharedPersistence,
     MCPUtilityToolsDependenciesProtocol,
 ):
+    protected_paths: tuple[str, ...]
+    database_path: str
+    mutation_locks: AsyncPathTreeLock
+    file_content_pool: BoundedBlockingPool
+    vision_preparation: VisionPreparationResources
     numeric_math_pool: BoundedBlockingPool
+    random_generation_pool: BoundedBlockingPool
+    ripgrep_setup_pool_factory: Callable[[], BoundedBlockingPool]
     config: ConfigProtocol
     storage_manager: StorageManagerProtocol
     hardware_manager: HardwareManagerProtocol
@@ -210,11 +229,19 @@ class MCPUtilityToolsDependencies(
     shell_background_service: ShellBackgroundServiceProtocol | None = None
     database_password_vault: DatabasePasswordVaultProtocol | None = None
     secret_handle_store: SecretHandleStore | None = None
+    symbolic_preparation_pool_factory: Callable[[], BoundedBlockingPool] | None = None
 
     def __post_init__(self) -> None:
         require_dependencies(
             owner="MCPUtilityToolsDependencies",
+            protected_paths=self.protected_paths,
+            database_path=self.database_path,
+            mutation_locks=self.mutation_locks,
+            file_content_pool=self.file_content_pool,
+            vision_preparation=self.vision_preparation,
             numeric_math_pool=self.numeric_math_pool,
+            random_generation_pool=self.random_generation_pool,
+            ripgrep_setup_pool_factory=self.ripgrep_setup_pool_factory,
             browser_sessions=self.browser_sessions,
             config=self.config,
             storage_manager=self.storage_manager,
@@ -255,7 +282,21 @@ class MCPUtilityToolsDependencies(
 
 
 class MCPUtilityToolsProtocol(MCPUtilityToolsDependenciesProtocol, Protocol):
+    @property
+    def ripgrep_binary(self) -> RipgrepBinaryResolver: ...
+
+    studio: StudioToolServices | None
+    file_conversion: FileConversionToolProtocol | None
+
+    async def prepare_image_tool_intent(
+        self,
+        arguments: JSONDict,
+        tool_name: str = "generate_image",
+        lineage: StudioConversationLineage | None = None,
+    ) -> JSONDict | None: ...
+
     generate_image_horde_rate_gate: AnonymousHordeRateGate
+    numeric_math_closed: bool
     symbolic_math_runner: SymbolicMathRunner
     news_provider_control: NewsProviderAccessController
     news_cache: NewsResponseCache

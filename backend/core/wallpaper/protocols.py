@@ -1,4 +1,4 @@
-"""SoAI - WebUI wallpaper and guard protocol definitions [backend/core/wallpaper/protocols.py]"""
+"""SoAI - WebUI wallpaper protocol definitions [backend/core/wallpaper/protocols.py]"""
 # SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 from __future__ import annotations
@@ -11,19 +11,7 @@ if TYPE_CHECKING:
     from core.concurrency.protocols import CancellationTokenProtocol
     from core.types.json import JSONDict
 
-__all__ = (
-    "AuthGuardProtocol",
-    "WallpaperManagerProtocol",
-)
-
-
-class AuthGuardProtocol(Protocol):
-
-    async def is_throttled(self, identifier: str) -> tuple[bool, int | None]: ...
-
-    async def register_failure(self, identifier: str) -> tuple[bool, int | None]: ...
-
-    async def reset(self, identifier: str) -> None: ...
+__all__ = ("WallpaperManagerProtocol",)
 
 
 class WallpaperManagerProtocol(Protocol):

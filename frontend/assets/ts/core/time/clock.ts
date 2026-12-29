@@ -4,7 +4,8 @@
 import { resolveServerTimeMs } from '@core/time/serverTimeClock.ts';
 
 const monotonicMs = (): number => performance.now();
+const monotonicEpochMs = (): number => performance.timeOrigin + monotonicMs();
 const serverEpochMs = (): number => resolveServerTimeMs();
 const wallClockMs = (): number => Date.now();
 
-export { monotonicMs, serverEpochMs, wallClockMs };
+export { monotonicEpochMs, monotonicMs, serverEpochMs, wallClockMs };

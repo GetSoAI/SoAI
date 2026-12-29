@@ -9,6 +9,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from app.backup.backup_creation import cleanup_stale_parts
+from app.backup.backup_failure_notifications import (
+    BACKUP_CREATION_ALERT_LABEL,
+    notify_backup_failure_noncritical,
+)
 from app.backup.backup_marker_ops import (
     clear_initial_backup_marker,
     update_initial_backup_marker,
@@ -18,9 +22,11 @@ from app.backup.backup_recursion import is_backup_recursion_safe
 from app.backup.backup_root_setup import prepare_backup_root
 from app.backup.backup_schedule import run_backup_loop
 from app.backup.backup_schedule_settings import resolve_backup_schedule_settings
+from app.backup.backup_target_paths import get_base_path
 from core.concurrency.ephemeral_tasks import create_ephemeral_task
 from core.concurrency.task_groups import cancel_and_await
 from core.errors.exception_logging import log_exception, log_handled_exception
+from core.errors.exceptions import SoAIError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.formatting.time import format_interval_hours
 from core.logging.protocols import LoggerProtocol
@@ -34,6 +40,7 @@ if TYPE_CHECKING:
         ConfigProviderProtocol,
         FilesProviderProtocol,
     )
+    from core.backup.types import BackupCreateResult
 
 __all__ = (
     "InitializationResult",
@@ -96,6 +103,7 @@ async def execute_initialization(
     runtime_platform = get_runtime_platform()
     await prepare_backup_root(
         get_backups_path,
+        project_root=get_base_path(config),
         is_windows=runtime_platform.is_windows,
         log=log,
     )
@@ -124,44 +132,53 @@ async def execute_startup(
     log: LoggerProtocol,
     wait_for_startup_ready: bool = True,
 ) -> asyncio.Task[None] | None:
-    runtime_platform = get_runtime_platform()
     marker_path, previously_completed, all_targets_previously_completed = (
         await load_initial_backup_marker_state(backups_path, config)
     )
-    if not all_targets_previously_completed:
-        log.info("Running initial backup after enabling backup feature...")
+    initial_backup = not all_targets_previously_completed
+    if initial_backup or run_on_startup:
+        backup_name = "Initial backup" if initial_backup else "Startup backup"
+        log.info(
+            "Running initial backup after enabling backup feature..."
+            if initial_backup
+            else "Running startup backup..."
+        )
+        result: BackupCreateResult | None = None
+        terminal_failure: SoAIError | OSError | None = None
         try:
             result = await context.create_backup()
-            manifest_value = result.get("manifest")
-            if isinstance(manifest_value, dict):
-                targets_completed = manifest_value.get("targets_completed", {})
-                if isinstance(targets_completed, dict):
-                    await update_initial_backup_marker(
-                        backups_path=backups_path,
-                        marker_path=marker_path,
-                        previous_completed=previously_completed,
-                        targets_completed=targets_completed,
-                        is_windows=runtime_platform.is_windows,
-                        log=log,
-                    )
-        except RECOVERABLE_EXCEPTIONS as exception:
-            log_exception(
-                log,
-                exception,
-                message="Initial backup failed",
-                operation=OPERATION_APPLICATION_BACKUP_START,
+            if initial_backup:
+                await update_initial_backup_marker(
+                    backups_path=backups_path,
+                    marker_path=marker_path,
+                    previous_completed=previously_completed,
+                    targets_completed=result["manifest"]["targets_completed"],
+                    is_windows=get_runtime_platform().is_windows,
+                    log=log,
+                )
+        except (SoAIError, OSError) as exception:
+            if isinstance(exception, RECOVERABLE_EXCEPTIONS):
+                log_exception(
+                    log,
+                    exception,
+                    message=(
+                        "Failed to update initial backup marker"
+                        if result is not None
+                        else f"{backup_name} failed"
+                    ),
+                    operation=OPERATION_APPLICATION_BACKUP_START,
+                    level="warning",
+                )
+            else:
+                terminal_failure = exception
+        if result is None or not result["success"]:
+            await notify_backup_failure_noncritical(
+                runtime_dependencies=context.runtime_dependencies,
+                operation_label=BACKUP_CREATION_ALERT_LABEL,
+                log=log,
             )
-    elif run_on_startup:
-        log.info("Running startup backup...")
-        try:
-            await context.create_backup()
-        except RECOVERABLE_EXCEPTIONS as exception:
-            log_exception(
-                log,
-                exception,
-                message="Startup backup failed",
-                operation=OPERATION_APPLICATION_BACKUP_START,
-            )
+        if terminal_failure is not None:
+            raise terminal_failure
     if backup_interval_hours is not None and backup_interval_hours > 0:
         return create_ephemeral_task(
             run_backup_loop(context, wait_for_startup_ready=wait_for_startup_ready),

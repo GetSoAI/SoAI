@@ -12,6 +12,7 @@ from core.mcp.default_tool_names import (
     DEFAULT_CONVERSATION_MCP_TOOLS,
     DEFAULT_MCP_SERVER_EXPOSED_TOOLS,
 )
+from core.mcp.mail_calendar_tool_names import MAIL_CALENDAR_MCP_TOOL_NAMES
 from core.mcp.qualified_name import decode_qualified_tool_name
 
 __all__ = (
@@ -27,6 +28,7 @@ def _resolve_known_tool_names() -> frozenset[str]:
         decode_qualified_tool_name(tool_name)[1]
         for tool_name in (
             *DEFAULT_MCP_SERVER_EXPOSED_TOOLS,
+            *MAIL_CALENDAR_MCP_TOOL_NAMES,
             *DEFAULT_CONVERSATION_MCP_TOOLS,
             *DEFAULT_CONVERSATION_MCP_PLAN_TOOLS,
             *DEFAULT_CONVERSATION_MCP_EXECUTE_TOOLS,

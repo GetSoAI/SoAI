@@ -1,18 +1,21 @@
 /* SoAI - Chat UI manager DOM contracts [frontend/assets/ts/features/chat/chatuimanager/dom.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isConversationTransitionActive } from '@features/chat/chatuimanager/conversationTransition.ts';
 import { CSS_CLASSES } from '@core/cssConstants.ts';
 import { measureScrollEdges } from '@core/dom/scrollGeometry.ts';
 import { scrollElementIntoView } from '@core/scroll.ts';
 import { isFunction } from '@core/typeGuards.ts';
+import { syncUserInputRequired } from '@features/chat/elicitation/ChatElicitationPreview.ts';
 import { CHAT_SELECTORS } from '@features/chat/chatConstants.ts';
-import { disposeAutoScrollLockRuntime, markUserScrollIntent, setupAutoScrollLockRuntime, syncAutoScrollLockAttribute, syncAutoScrollStateFromScroll } from '@features/chat/chatuimanager/autoScrollLockRuntime.ts';
+import { cancelUserScrollReveal, completeUserScrollReveal, disposeAutoScrollLockRuntime, requestAnimatedAutoScrollFollow, revealNativeUserScroll, markUserScrollIntent, setupAutoScrollLockRuntime, syncAutoScrollLockAttribute, syncAutoScrollStateFromScroll } from '@features/chat/chatuimanager/autoScrollLockRuntime.ts';
 import { beginConversationScrollRestore, cancelActiveConversationScrollRestore, captureCurrentConversationScrollSnapshot, isConversationScrollRestoreActive } from '@features/chat/chatuimanager/conversationScrollRestoration.ts';
 import { clearTimer } from '@features/chat/chatuimanager/state.ts';
 import { createMobileAvatarFloatingRuntime } from '@features/chat/chatuimanager/mobileAvatarFloatingRuntime.ts';
 import type { ChatUIManagerContext, ElementSelectorKey } from '@features/chat/chatuimanager/types.ts';
 import { syncInputWrapperScrollState } from '@features/chat/chatuimanager/scrollState.ts';
-import { isMainTimelineAtBottom, isMainTimelineMeasurementAtBottom, measureMainTimelineScroll, writeMainTimelineScrollTop, type MainTimelineScrollMeasurement } from '@features/chat/mainTimelineScroll.ts';
+import { resolveMainTimelineBottom, isMainTimelineAtBottom, isMainTimelineAutoScrollLocked, isMainTimelineMeasurementAtBottom, measureMainTimelineScroll, writeMainTimelineScrollTop, type MainTimelineScrollMeasurement } from '@features/chat/mainTimelineScroll.ts';
+import { isReadingPositionHeld } from '@features/chat/chatuimanager/readingPositionReflow.ts';
 
 export function getElement(context: ChatUIManagerContext, key: ElementSelectorKey): HTMLElement | null {
     const cached = context.state.elementCache[key];
@@ -38,49 +41,12 @@ export function getElement(context: ChatUIManagerContext, key: ElementSelectorKe
     return resolved;
 }
 
-function updatePreviewsContainerVisibility(context: ChatUIManagerContext): void {
-    const container = context.dependencies.optionalUI('.chat-previews-container');
-    if (!(container instanceof HTMLElement)) {
-        return;
-    }
-
-    const preview = getElement(context, 'preview');
-    const inputQueuePreview = getElement(context, 'inputQueuePreview');
-    const toolApprovalPreview = getElement(context, 'toolApprovalPreview');
-    const askUserPreview = getElement(context, 'askUserPreview');
-    const secretPromptPreview = getElement(context, 'secretPromptPreview');
-    const voiceRecordingPreview = getElement(context, 'voiceRecordingPreview');
-
-    const previewVisible = preview instanceof HTMLElement && !preview.classList.contains(CSS_CLASSES.HIDDEN);
-    const pendingVisible = inputQueuePreview instanceof HTMLElement && !inputQueuePreview.classList.contains(CSS_CLASSES.HIDDEN);
-    const toolApprovalVisible = toolApprovalPreview instanceof HTMLElement && !toolApprovalPreview.classList.contains(CSS_CLASSES.HIDDEN);
-    const askUserVisible = askUserPreview instanceof HTMLElement && !askUserPreview.classList.contains(CSS_CLASSES.HIDDEN);
-    const secretPromptVisible = secretPromptPreview instanceof HTMLElement && !secretPromptPreview.classList.contains(CSS_CLASSES.HIDDEN);
-    const voiceRecordingVisible = voiceRecordingPreview instanceof HTMLElement && !voiceRecordingPreview.classList.contains(CSS_CLASSES.HIDDEN);
-    const eitherVisible = previewVisible || pendingVisible || toolApprovalVisible || askUserVisible || secretPromptVisible || voiceRecordingVisible;
-
-    const messages = context.dependencies.optionalUI(CHAT_SELECTORS.MESSAGES_CONTAINER);
-    if (messages instanceof HTMLElement) {
-        const requiresInput = toolApprovalVisible || askUserVisible || secretPromptVisible;
-        context.dependencies.updateAttribute(messages, 'data-user-input-required', requiresInput ? 'true' : null);
-
-        const selector = '.chat-message.assistant .message-content.message-content--with-header > .message-actions';
-        const actionRows = context.dependencies.queryUI(selector, messages);
-        for (let index = 0; index < actionRows.length; index += 1) {
-            const actionRow = actionRows[index];
-            if (actionRow) {
-                context.dependencies.updateAttribute(actionRow, 'data-user-input-required', null);
-            }
-        }
-        if (requiresInput && actionRows.length > 0) {
-            const lastActionRow = actionRows[actionRows.length - 1];
-            if (lastActionRow) {
-                context.dependencies.updateAttribute(lastActionRow, 'data-user-input-required', 'true');
-            }
-        }
-    }
-
-    context.dependencies.toggleClassName(container, CSS_CLASSES.HIDDEN, !eitherVisible);
+export function getComposerInput(context: ChatUIManagerContext): HTMLElement | null {
+    const input = getElement(context, 'input');
+    const surface = input?.closest('.chat-main-container[data-people]');
+    if (!surface) return input;
+    const active = context.dependencies.optionalUI('textarea[data-private]', surface);
+    return active instanceof HTMLTextAreaElement ? active : null;
 }
 
 export function isAnyElementShown(context: ChatUIManagerContext, keys: readonly ElementSelectorKey[]): boolean {
@@ -99,7 +65,7 @@ export function setElementVisibility(context: ChatUIManagerContext, key: Element
     context.dependencies.toggleClassName(element, CSS_CLASSES.HIDDEN, !shouldShow);
     context.dependencies.updateAttribute(element, 'aria-hidden', shouldShow ? 'false' : 'true');
 
-    updatePreviewsContainerVisibility(context);
+    if (key === 'toolApprovalPreview' || key === 'askUserPreview' || key === 'secretPromptPreview') syncUserInputRequired(context.dependencies);
     context.state.chatChromeVisibilityRuntime?.sync();
 }
 
@@ -127,6 +93,13 @@ function disposeScrollListener(context: ChatUIManagerContext): void {
     context.state.scrollListenerMessagesArea = null;
 }
 
+const requestMessageWindowAtEdge = (context: ChatUIManagerContext, measurement: MainTimelineScrollMeasurement, includeNewer: boolean): void => {
+    if (isConversationTransitionActive(context)) return;
+    const edges = measureScrollEdges({ position: measurement.scrollTop, extent: measurement.scrollHeight, viewport: measurement.clientHeight, tolerance: MESSAGE_WINDOW_EDGE_THRESHOLD_PX });
+    if (edges.atStart) context.dependencies.drafts.requestMessageWindow('before');
+    else if (includeNewer && edges.atEnd) context.dependencies.drafts.requestMessageWindow('after');
+};
+
 export function setupScrollListener(context: ChatUIManagerContext): void {
     const messagesArea = getElement(context, 'messagesArea');
     if (!(messagesArea instanceof HTMLElement)) {
@@ -139,16 +112,21 @@ export function setupScrollListener(context: ChatUIManagerContext): void {
     const messagesRoot = messagesRootCandidate;
 
     if (context.state.scrollListenerDisposer && context.state.scrollListenerMessagesArea === messagesArea && messagesArea.isConnected) {
-        setupAutoScrollLockRuntime(context, messagesArea, messagesRoot, () => scrollToBottom(context));
+        setupAutoScrollLockRuntime(context, messagesArea, messagesRoot, (measurement) => scrollToBottom(context, measurement));
         return;
     }
     disposeScrollListener(context);
     disposeAutoScrollLockRuntime(context);
 
-    const updateAutoScrollState = (): MainTimelineScrollMeasurement => {
-        const measurement = measureMainTimelineScroll(messagesArea);
-        syncAutoScrollStateFromScroll(context, messagesArea, isMainTimelineMeasurementAtBottom(measurement), () => scrollToBottom(context));
-        return measurement;
+    const updateAutoScrollState = (measurement: MainTimelineScrollMeasurement): boolean => {
+        if (isReadingPositionHeld(messagesArea) && !context.state.autoScrollUserIntentActive) return false;
+        let restoredPosition = false;
+        syncAutoScrollStateFromScroll(context, messagesArea, isMainTimelineMeasurementAtBottom(measurement), () => {
+            if (requestAnimatedAutoScrollFollow(messagesArea)) return;
+            scrollToBottom(context, measurement);
+            restoredPosition = true;
+        });
+        return restoredPosition;
     };
 
     const syncWrapperState = (): void => {
@@ -158,16 +136,12 @@ export function setupScrollListener(context: ChatUIManagerContext): void {
     const debouncedHandler = context.dependencies.runtime.createDebouncedHandler(syncWrapperState, 100);
     const avatarFloatingRuntime = createMobileAvatarFloatingRuntime(messagesArea, messagesRoot, context.dependencies.owner);
     const handleScroll = (): void => {
-        context.state.chatChromeVisibilityRuntime?.observeScroll();
+        const chromeMeasurement = context.state.chatChromeVisibilityRuntime?.observeScroll();
         if (isConversationScrollRestoreActive(context)) return;
-        const measurement = updateAutoScrollState();
-        const edges = measureScrollEdges({ position: measurement.scrollTop, extent: measurement.scrollHeight, viewport: measurement.clientHeight, tolerance: MESSAGE_WINDOW_EDGE_THRESHOLD_PX });
-        if (edges.atStart) {
-            context.dependencies.drafts.requestMessageWindow('before');
-        } else if (edges.atEnd) {
-            context.dependencies.drafts.requestMessageWindow('after');
-        }
-        captureCurrentConversationScrollSnapshot(context);
+        const measurement = chromeMeasurement ?? measureMainTimelineScroll(messagesArea);
+        const restoredPosition = updateAutoScrollState(measurement);
+        requestMessageWindowAtEdge(context, measurement, true);
+        captureCurrentConversationScrollSnapshot(context, restoredPosition ? undefined : measurement);
         avatarFloatingRuntime.schedule();
         debouncedHandler();
     };
@@ -179,23 +153,19 @@ export function setupScrollListener(context: ChatUIManagerContext): void {
         avatarFloatingRuntime.dispose();
     };
     context.state.scrollListenerMessagesArea = messagesArea;
-    updateAutoScrollState();
-    setupAutoScrollLockRuntime(context, messagesArea, messagesRoot, () => scrollToBottom(context));
+    updateAutoScrollState(measureMainTimelineScroll(messagesArea));
+    setupAutoScrollLockRuntime(context, messagesArea, messagesRoot, (measurement) => scrollToBottom(context, measurement));
     syncInputWrapperScrollState(context);
     avatarFloatingRuntime.syncImmediately();
 }
 
-const requestOlderMessagesIfAtTopNow = (context: ChatUIManagerContext): void => {
+export const requestMessageWindowAtCurrentEdge = (context: ChatUIManagerContext, includeNewer: boolean): void => {
     if (isConversationScrollRestoreActive(context)) return;
     const messagesArea = getElement(context, 'messagesArea');
     if (!(messagesArea instanceof HTMLElement)) {
         return;
     }
-    const measurement = measureMainTimelineScroll(messagesArea);
-    const edges = measureScrollEdges({ position: measurement.scrollTop, extent: measurement.scrollHeight, viewport: measurement.clientHeight, tolerance: MESSAGE_WINDOW_EDGE_THRESHOLD_PX });
-    if (edges.atStart) {
-        context.dependencies.drafts.requestMessageWindow('before');
-    }
+    requestMessageWindowAtEdge(context, measureMainTimelineScroll(messagesArea), includeNewer);
 };
 
 export function requestOlderMessagesIfAtTop(context: ChatUIManagerContext): void {
@@ -205,23 +175,26 @@ export function requestOlderMessagesIfAtTop(context: ChatUIManagerContext): void
     }
     context.state.olderMessagesRequestTimer = context.dependencies.runtime.setTimer(() => {
         context.state.olderMessagesRequestTimer = null;
-        requestOlderMessagesIfAtTopNow(context);
+        requestMessageWindowAtCurrentEdge(context, false);
     }, 100);
 }
 
-export function scrollToBottom(context: ChatUIManagerContext): void {
+export function scrollToBottom(context: ChatUIManagerContext, measured?: MainTimelineScrollMeasurement): void {
     if (isConversationScrollRestoreActive(context)) return;
     const messagesArea = getElement(context, 'messagesArea');
     if (!(messagesArea instanceof HTMLElement)) {
         return;
     }
 
+    if (measured === undefined && requestAnimatedAutoScrollFollow(messagesArea)) return;
     context.state.autoScrollUserIntentActive = false;
-    writeMainTimelineScrollTop(messagesArea, Math.max(0, messagesArea.scrollHeight - messagesArea.clientHeight));
-    if (context.state.autoScrollEnabled) {
+    const lockIsStable = context.state.autoScrollEnabled && isMainTimelineAutoScrollLocked(messagesArea);
+    const measurement = measured ?? measureMainTimelineScroll(messagesArea);
+    const scrollTop = writeMainTimelineScrollTop(messagesArea, resolveMainTimelineBottom(measurement), measurement.scrollTop);
+    if (context.state.autoScrollEnabled && !lockIsStable) {
         syncAutoScrollLockAttribute(context, messagesArea);
     }
-    captureCurrentConversationScrollSnapshot(context);
+    captureCurrentConversationScrollSnapshot(context, lockIsStable ? { ...measurement, scrollTop } : undefined);
 }
 
 export function forceScrollToBottom(context: ChatUIManagerContext, behavior: ScrollBehavior = 'instant'): void {
@@ -232,7 +205,7 @@ export function forceScrollToBottom(context: ChatUIManagerContext, behavior: Scr
                 context,
                 messagesArea,
                 (cancelled) => {
-                    if (!cancelled) forceScrollToBottom(context);
+                    if (!cancelled) forceScrollToBottom(context, 'auto');
                 },
                 'bottom'
             );
@@ -241,14 +214,17 @@ export function forceScrollToBottom(context: ChatUIManagerContext, behavior: Scr
     }
     if (isConversationScrollRestoreActive(context)) return;
     context.state.failedConversationScrollRestoreConversationId = null;
+    cancelUserScrollReveal(context);
     context.state.autoScrollEnabled = true;
-    syncAutoScrollLockAttribute(context, getElement(context, 'messagesArea'));
-    scrollToBottom(context);
+    const messagesArea = getElement(context, 'messagesArea');
+    syncAutoScrollLockAttribute(context, messagesArea);
+    if (messagesArea !== null) scrollToBottom(context, behavior === 'auto' ? undefined : measureMainTimelineScroll(messagesArea));
     syncInputWrapperScrollState(context);
 }
 
 export function setAutoScrollEnabled(context: ChatUIManagerContext, enabled: boolean): void {
     if (isConversationScrollRestoreActive(context)) return;
+    cancelUserScrollReveal(context);
     context.state.autoScrollEnabled = enabled;
     if (enabled) {
         context.state.autoScrollUserIntentActive = false;
@@ -262,38 +238,29 @@ export function isAutoScrollEnabled(context: ChatUIManagerContext): boolean {
 }
 
 export function shouldAutoScrollAfterContentUpdate(context: ChatUIManagerContext): boolean {
+    if (context.state.autoScrollRevealPendingDeparture) return false;
     const messagesArea = getElement(context, 'messagesArea');
     if (!(messagesArea instanceof HTMLElement)) {
         return true;
     }
 
-    return isMainTimelineAtBottom(messagesArea);
+    return isMainTimelineAutoScrollLocked(messagesArea) || isMainTimelineAtBottom(messagesArea);
 }
 
-export function scheduleScrollToBottom(context: ChatUIManagerContext, delayMs: number = 50): void {
-    if (isConversationScrollRestoreActive(context)) return;
-    clearTimer(context, context.state.scrollTimer);
-    context.state.scrollTimer = context.dependencies.runtime.setTimer(
-        () => {
-            context.state.scrollTimer = null;
-            if (context.state.autoScrollEnabled) {
-                scrollToBottom(context);
-            }
-        },
-        Math.max(0, delayMs)
-    );
-}
-
-export function prepareUserScrollReveal(context: ChatUIManagerContext): void {
+export function prepareUserScrollReveal(context: ChatUIManagerContext): () => void {
     markUserScrollIntent(context);
     context.state.conversationScrollRestoreGeneration += 1;
     context.state.pendingConversationScrollRestoreConversationId = null;
     cancelActiveConversationScrollRestore(context, true);
     clearTimer(context, context.state.scrollTimer);
     context.state.scrollTimer = null;
+    const messagesArea = getElement(context, 'messagesArea');
+    context.state.autoScrollRevealPendingDeparture = messagesArea !== null && isMainTimelineAtBottom(messagesArea);
     context.state.autoScrollEnabled = false;
-    syncAutoScrollLockAttribute(context, getElement(context, 'messagesArea'));
+    syncAutoScrollLockAttribute(context, messagesArea);
     syncInputWrapperScrollState(context);
+    const generation = context.state.conversationScrollRestoreGeneration;
+    return () => completeUserScrollReveal(context, generation);
 }
 
 export function revealElementFromUserAction(context: ChatUIManagerContext, target: Element | null, options: ScrollIntoViewOptions = {}): void {
@@ -301,7 +268,7 @@ export function revealElementFromUserAction(context: ChatUIManagerContext, targe
         return;
     }
     prepareUserScrollReveal(context);
-    scrollElementIntoView(target, options);
+    revealNativeUserScroll(context, target, options);
 }
 
 export function scrollIntoView(target: Element | null, options: ScrollIntoViewOptions = {}): void {
@@ -310,13 +277,4 @@ export function scrollIntoView(target: Element | null, options: ScrollIntoViewOp
     }
 
     scrollElementIntoView(target, options);
-}
-
-export function clearAttachedFiles(context: ChatUIManagerContext): void {
-    const preview = getElement(context, 'preview');
-    if (preview) {
-        context.dependencies.updateHTML(preview, '');
-    }
-
-    setElementVisibility(context, 'preview', false);
 }

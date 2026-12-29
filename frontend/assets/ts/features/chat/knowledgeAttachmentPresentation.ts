@@ -3,6 +3,8 @@
 
 import type { KnowledgeAttachmentSummary } from '@core/api/contracts/webuiAttachmentContracts.ts';
 import { i18n } from '@core/i18n/index.ts';
+import { knowledgeProcessingNotificationIdentity } from '@core/notifications/knowledgeProcessingIdentity.ts';
+import { hasPresentedNotificationIdentity, rememberNotificationIdentity } from '@core/ui/notifications/service.ts';
 import type { NotificationType } from '@core/ui/notifications/notifications.ts';
 import { isItemlessKnowledgeReindex } from '@features/chat/knowledgeAttachmentReadiness.ts';
 
@@ -70,14 +72,12 @@ const resolveKnowledgeTerminalNotification = (summary: KnowledgeAttachmentSummar
 };
 
 class KnowledgeTerminalNotificationRegistry {
-    readonly #delivered = new Set<string>();
-
     take(summary: KnowledgeAttachmentSummary): KnowledgeTerminalNotification | null {
         const notification = resolveKnowledgeTerminalNotification(summary);
         if (notification === null || !summary.knowledgeAttachmentId) return null;
-        const identity = `${summary.knowledgeAttachmentId}:${String(summary.attachmentRevision)}`;
-        if (this.#delivered.has(identity)) return null;
-        this.#delivered.add(identity);
+        const identity = knowledgeProcessingNotificationIdentity(summary.knowledgeAttachmentId, summary.taskId);
+        if (hasPresentedNotificationIdentity(identity)) return null;
+        rememberNotificationIdentity(identity);
         return notification;
     }
 }

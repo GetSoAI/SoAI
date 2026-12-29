@@ -20,12 +20,17 @@ from core.files.protocols_streams import FileParserProtocol, SeekableStreamProto
 from core.files.types import DocumentReadResult
 
 if TYPE_CHECKING:
+    from core.concurrency.deadlines import MonotonicDeadline
     from core.concurrency.protocols import CancellationTokenProtocol
     from core.files.types import ParseProgressCallback
     from core.runtime.request_context import RequestContext
+    from core.studio.artifact_refresh import StudioArtifactSnapshot
+    from core.tool_calls.current_tool_call import CurrentToolCallIdentity
+    from core.types.json import JSONDict
 
 __all__ = (
     "DatabaseFilesProtocol",
+    "DescriptorConversionLimitsProtocol",
     "DocumentReadResult",
     "DocumentReaderProtocol",
     "FileExplorerBatchProtocol",
@@ -34,6 +39,7 @@ __all__ = (
     "FileExplorerListingProtocol",
     "FileExplorerSearchProtocol",
     "FileExplorerTaskLauncherProtocol",
+    "FileConversionToolProtocol",
     "FileManagerProtocol",
     "FileParserProtocol",
     "FileParserRegistryFactoryProtocol",
@@ -42,6 +48,26 @@ __all__ = (
     "RarFileProtocol",
     "SeekableStreamProtocol",
 )
+
+
+class DescriptorConversionLimitsProtocol(Protocol):
+    @property
+    def input_bytes(self) -> int: ...
+
+    @property
+    def output_bytes(self) -> int: ...
+
+
+class FileConversionToolProtocol(Protocol):
+    async def execute(
+        self,
+        arguments: JSONDict | StudioArtifactSnapshot,
+        *,
+        workspace: str,
+        caller: CurrentToolCallIdentity,
+        context: RequestContext,
+        deadline: MonotonicDeadline,
+    ) -> JSONDict: ...
 
 
 class DocumentReaderProtocol(Protocol):

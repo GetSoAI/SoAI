@@ -3,16 +3,18 @@
 
 from __future__ import annotations
 
-from collections import defaultdict, deque
+from collections import defaultdict
 from dataclasses import dataclass
 from threading import Lock
 
-from core.openai.token_rate_calculation import calculate_smoothed_token_rate
+from core.openai.token_rate_calculation import (
+    TOKEN_RATE_LONG_WINDOW_MS,
+    TOKEN_RATE_SHORT_WINDOW_MS,
+    TokenDeliveryWindow,
+    calculate_smoothed_token_rate,
+)
 
 __all__ = ("TokenRateTracker",)
-
-TOKEN_RATE_SHORT_WINDOW_MS = 5_000
-TOKEN_RATE_LONG_WINDOW_MS = 30_000
 
 
 @dataclass(slots=True)
@@ -25,22 +27,19 @@ class TokenStreamState:
 class TokenRateTracker:
     def __init__(self) -> None:
         self.lock = Lock()
-        self.plugin_token_events: dict[str, deque[tuple[int, int]]] = defaultdict(deque)
-        self.total_token_events: deque[tuple[int, int]] = deque()
+        self.plugin_token_events: dict[str, TokenDeliveryWindow] = defaultdict(TokenDeliveryWindow)
+        self.total_token_events: TokenDeliveryWindow = TokenDeliveryWindow()
         self.active_streams: dict[str, TokenStreamState] = {}
 
     def _prune_expired_events(self, now_ms: int) -> None:
-        cutoff_ms = now_ms - TOKEN_RATE_LONG_WINDOW_MS
         expired_plugins: list[str] = []
         for plugin, events in self.plugin_token_events.items():
-            while events and events[0][0] < cutoff_ms:
-                events.popleft()
-            if not events:
+            events.prune(now_ms)
+            if events.observation_count == 0:
                 expired_plugins.append(plugin)
         for plugin in expired_plugins:
             self.plugin_token_events.pop(plugin, None)
-        while self.total_token_events and self.total_token_events[0][0] < cutoff_ms:
-            self.total_token_events.popleft()
+        self.total_token_events.prune(now_ms)
 
     def begin_stream(self, stream_id: str, plugin: str, observed_at_ms: int) -> None:
         normalized_stream_id = stream_id.strip()
@@ -86,10 +85,8 @@ class TokenRateTracker:
             previous_token_at_ms = state.last_token_at_ms
             if previous_token_at_ms is not None and observed_at_ms < previous_token_at_ms:
                 return
-            self.plugin_token_events[normalized_plugin].append(
-                (observed_at_ms, token_delta),
-            )
-            self.total_token_events.append((observed_at_ms, token_delta))
+            self.plugin_token_events[normalized_plugin].record(token_delta, observed_at_ms)
+            self.total_token_events.record(token_delta, observed_at_ms)
             state.last_token_at_ms = observed_at_ms
             if previous_token_at_ms is None or observed_at_ms <= previous_token_at_ms:
                 return
@@ -110,8 +107,8 @@ class TokenRateTracker:
             return
         with self.lock:
             self._prune_expired_events(observed_at_ms)
-            self.plugin_token_events[normalized_plugin].append((observed_at_ms, tokens))
-            self.total_token_events.append((observed_at_ms, tokens))
+            self.plugin_token_events[normalized_plugin].record(tokens, observed_at_ms)
+            self.total_token_events.record(tokens, observed_at_ms)
 
     def finish_stream(self, stream_id: str, observed_at_ms: int) -> None:
         normalized_stream_id = stream_id.strip()
@@ -121,20 +118,9 @@ class TokenRateTracker:
             self._prune_expired_events(observed_at_ms)
             self.active_streams.pop(normalized_stream_id, None)
 
-    def _calculate_window_rate(
-        self,
-        events: deque[tuple[int, int]],
-        *,
-        now_ms: int,
-        window_ms: int,
-    ) -> float:
-        cutoff_ms = now_ms - window_ms
-        tokens = sum(count for observed_at_ms, count in events if observed_at_ms >= cutoff_ms)
-        return float(tokens) * 1000.0 / float(window_ms)
-
     def _build_rate_payload(
         self,
-        events: deque[tuple[int, int]],
+        events: TokenDeliveryWindow,
         *,
         effective_rate: float,
         active_streams: int,
@@ -143,16 +129,14 @@ class TokenRateTracker:
         return {
             "effective_rate": round(effective_rate, 2),
             "delivered_rate_5s": round(
-                self._calculate_window_rate(
-                    events,
+                events.rate(
                     now_ms=now_ms,
                     window_ms=TOKEN_RATE_SHORT_WINDOW_MS,
                 ),
                 2,
             ),
             "delivered_rate_30s": round(
-                self._calculate_window_rate(
-                    events,
+                events.rate(
                     now_ms=now_ms,
                     window_ms=TOKEN_RATE_LONG_WINDOW_MS,
                 ),
@@ -181,7 +165,7 @@ class TokenRateTracker:
             )
             plugins = {
                 plugin: self._build_rate_payload(
-                    self.plugin_token_events.get(plugin, deque()),
+                    self.plugin_token_events.get(plugin, TokenDeliveryWindow()),
                     effective_rate=plugin_effective_rates.get(plugin, 0.0),
                     active_streams=plugin_active_streams.get(plugin, 0),
                     now_ms=now_ms,

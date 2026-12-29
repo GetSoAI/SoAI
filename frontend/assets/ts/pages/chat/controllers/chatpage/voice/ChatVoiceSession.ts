@@ -1,29 +1,10 @@
 /* SoAI - Chat voice recording, speech, and call lifecycle ownership [frontend/assets/ts/pages/chat/controllers/chatpage/voice/ChatVoiceSession.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { AudioRecordingSnapshot, AudioRecordingTerminalOutcome, AudioRecordingTimerHost, ChatAudioManager, ChatStreamTerminalUpdate, ChatTtsManager, ComposerDraftSurfaceSnapshot } from '@features/chat/public.ts';
-import type { GeometryPoint } from '@core/layout/elementGeometry.ts';
+import type { AudioRecordingSnapshot, AudioRecordingTerminalOutcome, ChatAudioManager, ChatStreamTerminalUpdate, ChatTtsManager } from '@features/chat/public.ts';
 import { ChangeNotificationSource } from '@core/primitives/changeNotificationSource.ts';
-import type { QueueConversationInputOptions, ConversationInputComposerOutcome } from '@pages/chat/controllers/chatmessagesendingcontroller/types.ts';
-import { PushToTalkSession } from '@pages/chat/controllers/chatpage/voice/PushToTalkSession.ts';
+import { PushToTalkSession, type PushToTalkActivation } from '@pages/chat/controllers/chatpage/voice/PushToTalkSession.ts';
 import type { VoiceCallController } from '@pages/chat/controllers/voicecall/VoiceCallController.ts';
-
-interface PushToTalkActivation {
-    button: HTMLButtonElement;
-    start: GeometryPoint;
-    lifecycleSignal: AbortSignal;
-    timers: AudioRecordingTimerHost;
-    conversationId: string | null;
-    modelId: string | null;
-    draftSnapshot: ComposerDraftSurfaceSnapshot;
-    getConversationId(): string | null;
-    getModelId(): string | null;
-    matchesDraftSurface(snapshot: ComposerDraftSurfaceSnapshot, adoptedConversationId?: string): boolean;
-    captureDraftSurface(): ComposerDraftSurfaceSnapshot;
-    insertTranscript(text: string): void;
-    queueInput(options: QueueConversationInputOptions): Promise<ConversationInputComposerOutcome>;
-    present(snapshot: AudioRecordingSnapshot): void;
-}
 
 class ChatVoiceSession {
     readonly #stateChanges = new ChangeNotificationSource();
@@ -201,7 +182,6 @@ class ChatVoiceSession {
 }
 
 export { ChatVoiceSession };
-export type { PushToTalkActivation };
 export interface ChatVoiceSessionHost {
     voiceSession: ChatVoiceSession;
 }

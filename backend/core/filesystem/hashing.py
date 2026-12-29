@@ -14,12 +14,14 @@ from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.errors.exception_logging import log_handled_exception
 from core.errors.exceptions import ValidationError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.files.content_hashing import hash_descriptor_content
 from core.files.file_identity import FileIdentity
 from core.files.staged_transfer import iter_reader_chunks
 from core.filesystem.open_files import open_regular_binary_no_symlink
 from core.filesystem.path_coercion import normalize_filesystem_path
 from core.filesystem.protocols import CancellableHashCalculationProtocol
 from core.logging.trace import get_logger
+from core.platform.os import is_windows
 
 __all__ = (
     "calculate_directory_hash",
@@ -43,7 +45,10 @@ DIRECTORY_HASH_OPERATION_EXCEPTIONS: tuple[type[Exception], ...] = (
 
 
 def calculate_file_hash_sync(
-    file_path: str, *, cancellation_check: Callable[[], None] | None = None
+    file_path: str,
+    *,
+    cancellation_check: Callable[[], None] | None = None,
+    progress: Callable[[int, int], None] | None = None,
 ) -> str | None:
     file_path = normalize_filesystem_path(file_path)
     if os.path.islink(file_path):
@@ -55,15 +60,39 @@ def calculate_file_hash_sync(
     try:
         with open_regular_binary_no_symlink(file_path) as handle:
             identity = FileIdentity.from_stat(os.fstat(handle.fileno()))
+            processed = 0
+            if progress is not None:
+                progress(0, identity.size)
             for chunk in iter_reader_chunks(handle.read):
                 if cancellation_check is not None:
                     cancellation_check()
                 hasher.update(chunk)
-            if not identity.matches_descriptor_snapshot(
-                FileIdentity.from_stat(os.fstat(handle.fileno()))
-            ):
-                raise ValidationError("File changed while calculating its checksum.")
-        file_hash = hasher.hexdigest()
+                processed += len(chunk)
+                if progress is not None:
+                    progress(processed, identity.size)
+            observed = FileIdentity.from_stat(os.fstat(handle.fileno()))
+            file_hash = hasher.hexdigest()
+            if not identity.matches_descriptor_snapshot(observed):
+                if not is_windows() or identity != observed or processed != identity.size:
+                    raise ValidationError("File changed while calculating its checksum.")
+                path = os.path.abspath(file_path)
+                with open_regular_binary_no_symlink(
+                    path, storage_root=os.path.dirname(path)
+                ) as locked:
+                    descriptor = locked.fileno()
+                    if FileIdentity.from_stat(os.fstat(descriptor)) != identity:
+                        raise ValidationError("File replaced during checksum verification.")
+                    verified = hash_descriptor_content(
+                        descriptor,
+                        maximum_bytes=identity.size,
+                        check_cancellation=cancellation_check,
+                    )
+                    if (
+                        verified.size_bytes != processed
+                        or verified.sha256_hex != file_hash
+                        or FileIdentity.from_stat(os.fstat(descriptor)) != identity
+                    ):
+                        raise ValidationError("File changed while calculating its checksum.")
     except OSError as exception:
         log_handled_exception(
             get_logger(LOGGER_NAME),

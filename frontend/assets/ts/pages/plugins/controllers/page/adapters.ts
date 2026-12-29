@@ -10,11 +10,10 @@ import { isFunction } from '@core/typeGuards.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import type { NotificationType } from '@core/ui/notifications/notifications.ts';
 import { getCapabilityDescriptors } from '@features/catalog/public.ts';
-import { createBackendStreamPorts, createPluginsManagerHostCallbacks, createPluginsModalManagers, type ConfigurationManager, type PluginsManagerHostCallbacks, type ProgressReporter } from '@features/plugins/public.ts';
+import { createBackendStreamPorts, createPluginsManagerHostCallbacks, createPluginsModalManagers, type ConfigurationManager, type PluginsManagerHostCallbacks } from '@features/plugins/public.ts';
 import type { PluginsPageControllerSet, PluginsPageModalManagers } from '@pages/plugins/controllers/contracts.ts';
 import { isConfigurationManager, type CreatePluginsPageRuntimeDependencies, type PluginsControllerResolvers } from '@pages/plugins/controllers/page/contracts.ts';
 import type { PluginsProgressController } from '@pages/plugins/controllers/progressController.ts';
-import { handlePluginsBackendWebsiteLinkClick } from '@pages/plugins/formatting/pluginsExternalLink.ts';
 
 interface CreatePluginsPageModalRuntimeDependencies {
     dependencies: CreatePluginsPageRuntimeDependencies;
@@ -137,7 +136,7 @@ const createPluginsPageModalRuntime = (dependencies: CreatePluginsPageModalRunti
             ...createBackendStreamPorts(infrastructure.streaming),
             beginOptimisticOperation: (operation): void => session.catalogStore.beginOptimisticOperation(operation),
             cancelDownload: (key: string): void => collection.cancelDownload(key),
-            createOperationProgressReporter: (containerId: string, options: { onCancel(key: string): void; backgroundButtonId?: string }): ProgressReporter | null => infrastructure.streaming.progressReporter(containerId, options),
+            createOperationProgressReporter: (containerId, options) => infrastructure.streaming.progressReporter(containerId, options),
             hasClipboardSupport: (): boolean => infrastructure.services.hasClipboardSupport(),
             isAdmin: (): boolean => infrastructure.auth.isAdmin(),
             router: infrastructure.router
@@ -153,7 +152,6 @@ const createPluginsPageModalRuntime = (dependencies: CreatePluginsPageModalRunti
             },
             isPluginPermanentlyDisabled: (plugin: PluginRecord): boolean => coreControllers.dataController.isPluginPermanentlyDisabled(plugin),
             notifyPluginIncompatible: (plugin: PluginRecord): void => coreControllers.compatibilityController.notifyPluginIncompatible(plugin),
-            handleBackendWebsiteLinkClick: (event: Event): Promise<void> => handlePluginsBackendWebsiteLinkClick(event, { owner: infrastructure.services.mountScope, feedback: infrastructure.feedback }),
             getBackendStatus: (plugin: PluginRecord): string => coreControllers.dataController.getBackendStatus(plugin),
             getBackendVersion: (plugin: PluginRecord): string => String(coreControllers.dataController.resolvePluginRecord(plugin)?.backendVersion ?? '').trim(),
             getPluginStatus: (plugin: PluginRecord): string => coreControllers.dataController.getPluginStatus(plugin),
@@ -175,6 +173,7 @@ const createPluginsPageModalRuntime = (dependencies: CreatePluginsPageModalRunti
         updates: {
             normalizeVersion: (value: JsonValue | null | undefined) => coreControllers.dataController.normalizeVersion(value),
             checkBackendUpdate: async (pluginName: string, options?: { signal?: AbortSignal }): Promise<PluginBackendUpdateStatus> => pluginsApi.checkBackendUpdate(pluginName, options),
+            getBackendLicense: (pluginName, revision, options) => pluginsApi.getBackendLicense(pluginName, revision, options),
             getBackendVariants: async (pluginName: string, options?: { signal?: AbortSignal }): Promise<BackendVariantsResponse> => pluginsApi.getBackendVariants(pluginName, options),
             saveBackendVariantSelection: async (pluginName: string, variantId: string): Promise<BackendVariantsResponse> => pluginsApi.saveBackendVariantSelection(pluginName, variantId)
         },

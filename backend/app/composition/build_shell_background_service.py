@@ -27,6 +27,7 @@ def build_shell_background_service(
             event_bus=api_dependencies.event_bus,
             task_cancellation_binder=api_dependencies.task_cancellation_binder,
             task_finalizer_tracker=api_dependencies.task_finalizer_tracker,
+            subagent_background_children=api_dependencies.subagent_background_children,
             logger=get_logger(LOGGER_NAME),
         ),
     )

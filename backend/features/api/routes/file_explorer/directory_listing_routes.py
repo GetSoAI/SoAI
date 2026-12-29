@@ -7,14 +7,13 @@ from typing import Literal
 
 from fastapi import Depends, Path, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
 
 from core.audit.constants import AUDIT_FILE_EXPLORER_LIST
 from core.logging.trace import get_logger
 from core.state.access import AccessAction
 from core.types.json import JSONDict
 from features.api.routes.file_explorer.listing_serialization import (
-    serialize_file_entry,
+    serialize_directory_listing_page,
 )
 from features.api.routes.file_explorer.route_exception_handling import (
     FILE_EXPLORER_ROUTE_EXCEPTIONS,
@@ -32,16 +31,14 @@ from features.api.runtime.container.api_routers import ApiRouters
 from features.api.runtime.context import ApiContext, resolve_api_context
 from features.api.runtime.current_user import CurrentUser, get_current_user
 from features.api.runtime.responses import create_task_accepted_response
+from features.api.schemas.directory_listings import (
+    LISTING_ID_PATTERN,
+    StartDirectoryListingRequest,
+)
 
 __all__ = ("register_routes",)
 
 LOGGER_NAME = "SoAI.features.api.directory_listing_routes"
-LISTING_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
-
-
-class StartDirectoryListingRequest(BaseModel):
-    listing_id: str = Field(min_length=1, max_length=128, pattern=LISTING_ID_PATTERN)
-    path: str = Field(min_length=1)
 
 
 def register_routes(routers: ApiRouters) -> None:
@@ -66,6 +63,7 @@ def register_routes(routers: ApiRouters) -> None:
                 user_id=current_user["id"],
                 root_scope=scoped.root_scope,
                 virtual_path=body.path,
+                authority_domain="workspace",
             )
         except FILE_EXPLORER_ROUTE_EXCEPTIONS as exception:
             await handle_file_explorer_route_exception(
@@ -111,18 +109,9 @@ def register_routes(routers: ApiRouters) -> None:
                 sort_column=sort_column,
                 sort_direction=sort_direction,
                 entry_type=entry_type,
+                authority_domain="workspace",
             )
-            return {
-                "listing_id": page.listing_id,
-                "path": page.path,
-                "entries": [serialize_file_entry(entry) for entry in page.entries],
-                "total": page.total,
-                "offset": page.offset,
-                "limit": page.limit,
-                "has_more": page.has_more,
-                "next_offset": page.next_offset,
-                "workspace_path_resolved": scoped.root_scope.root_path,
-            }
+            return serialize_directory_listing_page(page, root_path=scoped.root_scope.root_path)
 
         return await execute_file_explorer_route_json(
             request=request,
@@ -163,6 +152,7 @@ def register_routes(routers: ApiRouters) -> None:
                 sort_column=sort_column,
                 sort_direction=sort_direction,
                 entry_type=entry_type,
+                authority_domain="workspace",
             )
             return {"offset": result.offset}
 
@@ -193,6 +183,7 @@ def register_routes(routers: ApiRouters) -> None:
             await scoped.file_explorer_listings.release(
                 listing_id=listing_id,
                 user_id=current_user["id"],
+                authority_domain="workspace",
             )
             return {"status": "released", "listing_id": listing_id}
 

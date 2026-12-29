@@ -59,7 +59,7 @@
     :where(.chat-container, .archived-conversations-modal) .chat-color-option-export,
     :where(.chat-container, .archived-conversations-modal) .chat-conversation-color-picker .chat-color-option-rename {
         --ui-round-button-border-color: color-mix(in srgb, var(--control-round-button-neutral-bg) 20%, var(--border-color) 80%);
-        --ui-round-button-surface-hover: var(--control-round-button-neutral-bg-hover);
+        --ui-round-button-surface-hover: color-mix(in srgb, var(--control-round-button-neutral-bg) var(--hover-layer-moderate-base), var(--hover-layer-mix-base) var(--hover-layer-moderate));
 
         background: var(--control-round-button-neutral-bg);
         border-color: color-mix(in srgb, var(--ui-round-button-border-color) var(--control-button-border-strength), transparent);

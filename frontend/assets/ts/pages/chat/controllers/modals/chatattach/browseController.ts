@@ -18,7 +18,7 @@ const createChatAttachBrowseController = (host: ChatAttachBrowseHost, elements: 
     const knowledge = new ChatAttachBrowseKnowledgeOperations(host, signal);
     const workspace = new ChatAttachBrowseWorkspaceOperations(host, signal);
     const workspacePath = new ChatAttachBrowseWorkspacePathController(host, elements, async (): Promise<void> => {
-        browse.handleInput();
+        browse.resetWorkspace();
     });
     const browse: AttachBrowseController<ChatAttachBrowseResult> = new AttachBrowseController<ChatAttachBrowseResult>(
         {
@@ -30,19 +30,21 @@ const createChatAttachBrowseController = (host: ChatAttachBrowseHost, elements: 
                 const snapshot = captureSoaiLinkWorkspaceSnapshot(conversation);
                 const intake = host.attachments.captureIntake();
                 return {
-                    search: async (query, requestSignal): Promise<AttachBrowseSearchOutcome<ChatAttachBrowseResult>> => {
+                    search: async (query, path, requestSignal): Promise<AttachBrowseSearchOutcome<ChatAttachBrowseResult>> => {
                         if (conversationId === null) return { type: 'no-owner' };
                         if (!intake.scope.isCurrent()) return { type: 'superseded', refresh: false };
-                        const [workspacePayload, knowledgePayload] = await Promise.all([host.shared.api.webui.chat.soaiPaths.browse(conversationId, { query: query || null, limit: BROWSE_RESULT_LIMIT }, { signal: requestSignal }), host.shared.api.webui.chat.attachments.knowledge.reusable({ query: query || undefined, limit: BROWSE_RESULT_LIMIT, signal: requestSignal })]);
+                        const [workspacePayload, knowledgePayload] = await Promise.all([host.shared.api.webui.chat.soaiPaths.browse(conversationId, { ...(path === '/' ? {} : { path }), query: query || null, limit: BROWSE_RESULT_LIMIT }, { signal: requestSignal }), path === '/' ? host.shared.api.webui.chat.attachments.knowledge.reusable({ query: query || undefined, limit: BROWSE_RESULT_LIMIT, signal: requestSignal }) : null]);
                         if (requestSignal.aborted) return { type: 'superseded', refresh: false };
                         if (!matchesSoaiLinkWorkspaceSnapshot(host.conversation.current(), snapshot)) return { type: 'superseded', refresh: true };
                         if (!intake.scope.isCurrent()) return { type: 'superseded', refresh: false };
-                        return { type: 'ready', results: [...buildWorkspaceBrowseResults(parseFileBrowserLoadResponse(workspacePayload, query).entries), ...parseReusableKnowledgeResults(knowledgePayload)] };
+                        const listing = parseFileBrowserLoadResponse(workspacePayload, query, path);
+                        return { type: 'ready', results: [...buildWorkspaceBrowseResults(listing.entries), ...(knowledgePayload === null ? [] : parseReusableKnowledgeResults(knowledgePayload))] };
                     }
                 };
             },
             activateWorkspace: () => workspacePath.activate(),
             deactivateWorkspace: () => workspacePath.deactivate(),
+            showDirectory: (path) => workspacePath.showDirectory(path),
             openWorkspacePathPicker: () => workspacePath.openPicker(host.attachments.captureIntake().scope),
             preview: (result, isCurrent) => (result.type === 'workspace' ? workspace.preview(result, isCurrent) : knowledge.preview(result, isCurrent)),
             attach: (result, isCurrent) => (result.type === 'workspace' ? workspace.attach(result, isCurrent) : knowledge.attach(result, isCurrent)),

@@ -7,7 +7,6 @@ import { isInstanceOf } from '@core/typeGuards.ts';
 import { setAriaBusy } from '@core/ui/controls/ariaBusy.ts';
 import { createBusyDisabledToken, getBusyDisabledToken, setBusyDisabledState, type BusyDisabledTarget } from '@core/ui/controls/busyDisabledState.ts';
 
-const SECTION_LOADING_TOKEN_ATTR = 'data-chat-settings-loading-token';
 const HYDRATION_TOKEN_ATTR = 'data-chat-settings-hydration-token';
 const HYDRATION_CONTROL_TOKEN_ATTR = 'data-chat-settings-hydration-control-token';
 const HYDRATION_SCOPE_ATTR = 'data-chat-settings-hydration-scope';
@@ -22,47 +21,6 @@ interface ConversationSettingsHydrationSession {
 interface ConversationSettingsHydrationTargets {
     containers: readonly Element[];
 }
-
-const setSectionLoading = (inputArguments: { container: Element; loading: boolean }): void => {
-    const container = inputArguments.container;
-    setAriaBusy(container, inputArguments.loading);
-
-    const controls = Array.from(dom.resolveAll('input, select, textarea, button', container));
-    controls.forEach((node) => {
-        const isControl = isInstanceOf(node, HTMLInputElement) || isInstanceOf(node, HTMLSelectElement) || isInstanceOf(node, HTMLTextAreaElement) || isInstanceOf(node, HTMLButtonElement);
-        if (!isControl) {
-            throw new TypeError('Conversation settings loading selector returned unexpected element');
-        }
-        if (node.classList.contains('chat-configuration-save-btn')) {
-            return;
-        }
-
-        if (inputArguments.loading) {
-            if (getBusyDisabledToken(node) !== null) {
-                return;
-            }
-            const token = setBusyDisabledState(node, { isBusy: true, createToken: createBusyDisabledToken, spinner: 'none' });
-            node.setAttribute(SECTION_LOADING_TOKEN_ATTR, token);
-            return;
-        }
-
-        const token = node.getAttribute(SECTION_LOADING_TOKEN_ATTR);
-        if (!token) {
-            return;
-        }
-        setBusyDisabledState(node, { isBusy: false, token });
-        node.removeAttribute(SECTION_LOADING_TOKEN_ATTR);
-    });
-};
-
-const setMcpLoading = (inputArguments: { container: Element; defaultToolsModalBody: Element; emptyState: Element | null; loading: boolean }): void => {
-    setSectionLoading({ container: inputArguments.container, loading: inputArguments.loading });
-    setSectionLoading({ container: inputArguments.defaultToolsModalBody, loading: inputArguments.loading });
-    if (inputArguments.emptyState && inputArguments.loading) {
-        inputArguments.emptyState.textContent = i18n.t('common.loading');
-        inputArguments.emptyState.classList.remove('u-hidden');
-    }
-};
 
 const isBusyDisabledTarget = (node: Element): node is BusyDisabledTarget => {
     return isInstanceOf(node, HTMLInputElement) || isInstanceOf(node, HTMLSelectElement) || isInstanceOf(node, HTMLTextAreaElement) || isInstanceOf(node, HTMLButtonElement) || isInstanceOf(node, HTMLAnchorElement);
@@ -150,7 +108,7 @@ const beginConversationSettingsHydration = (targets: ConversationSettingsHydrati
         container.setAttribute(HYDRATION_TOKEN_ATTR, token);
         container.setAttribute(HYDRATION_SCOPE_ATTR, 'true');
         setAriaBusy(container, true);
-        if (!container.closest('.chat-configuration-scroll')) {
+        if (!container.closest('.configuration-modal-scroll')) {
             container.appendChild(createHydrationOverlay(token));
         }
         for (const control of queryHydrationControls(container)) {
@@ -182,5 +140,5 @@ const beginConversationSettingsHydration = (targets: ConversationSettingsHydrati
     };
 };
 
-export { beginConversationSettingsHydration, clearConversationSettingsHydration, setMcpLoading, setSectionLoading };
+export { beginConversationSettingsHydration, clearConversationSettingsHydration };
 export type { ConversationSettingsHydrationSession, ConversationSettingsHydrationTargets };

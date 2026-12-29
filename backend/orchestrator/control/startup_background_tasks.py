@@ -57,7 +57,7 @@ async def start_control_background_tasks(
         name="orchestrator-dedup_cleanup",
     )
     _ = await spawn_tracked_background_task(
-        coro=durable_queue_drain_loop(queue),
+        coro=durable_queue_drain_loop(queue, decision_handler),
         owner="durable_queue_drain",
         name="orchestrator-durable_queue_drain",
     )

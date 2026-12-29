@@ -8,7 +8,7 @@ import type { ChatTurnAdmissionStreamIdentity } from '@features/chat/chatstreams
 import { resolveActiveStreamingAssistantSelection, type ActiveComparisonRun, type ActiveStreamingAssistantMeta, type TerminalRenderStateResolver } from '@features/chat/message/activeStreamingAssistantMessage.ts';
 import { isEmptyAssistantPlaceholderMessage } from '@features/chat/message/placeholderAssistantMessage.ts';
 import { resolveLastNonSystemMessageIndex, shouldRenderAssistantPlaceholder } from '@features/chat/conversation/rendering/assistantPlaceholderPolicy.ts';
-import { resolveConversationMessageRenderPresentations, type ChatMessageRenderPresentation, type MessagePendingDeletionPredicate } from '@features/chat/message/messageRenderPresentation.ts';
+import { resolveConversationMessageRenderPresentations, type ChatMessageRenderPresentation, type MessageDeletionStateResolver } from '@features/chat/message/messageRenderPresentation.ts';
 
 type AssistantMessageByVariant = ReadonlyMap<number, { message: ChatMessage; messageIndex: number }>;
 
@@ -31,7 +31,7 @@ const analyzeConversationProjection = (
         isCurrentStreaming: boolean;
         activeComparisonRun: ActiveComparisonRun | null;
         activeStreamIdentity: ChatTurnAdmissionStreamIdentity | null;
-        isMessagePendingDeletion: MessagePendingDeletionPredicate;
+        resolveMessageDeletionState: MessageDeletionStateResolver;
         resolveTerminalRenderState?: TerminalRenderStateResolver;
     }
 ): ConversationProjectionAnalysis => {
@@ -79,7 +79,7 @@ const analyzeConversationProjection = (
     });
     const messageRenderPresentations = resolveConversationMessageRenderPresentations(conversation, {
         activeStreamingAssistantDomIds: activeStreamingSelection.domIds,
-        isMessagePendingDeletion: inputArguments.isMessagePendingDeletion
+        resolveMessageDeletionState: inputArguments.resolveMessageDeletionState
     });
     return {
         messages,

@@ -7,7 +7,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.di.validation import require_dependencies
-from plugins.worker.internal_protocols import DownloadReservationScopeFactoryProtocol
+from plugins.worker.internal_protocols import (
+    DownloadReservationScopeFactoryProtocol,
+    RemovalScopeFactoryProtocol,
+)
 
 if TYPE_CHECKING:
     from core.ipc.multiplexed import MultiplexedIpcServer
@@ -24,6 +27,7 @@ class ProxyPluginInstanceDependencies:
     surface: PluginRuntimeSurface
     install_path: str
     download_reservation_scope_factory: DownloadReservationScopeFactoryProtocol
+    removal_scope: RemovalScopeFactoryProtocol
 
     def __post_init__(self) -> None:
         require_dependencies(
@@ -33,5 +37,6 @@ class ProxyPluginInstanceDependencies:
             server=self.server,
             surface=self.surface,
             worker_id=self.worker_id,
+            removal_scope=self.removal_scope,
             download_reservation_scope_factory=self.download_reservation_scope_factory,
         )

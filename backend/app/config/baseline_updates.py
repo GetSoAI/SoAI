@@ -64,6 +64,7 @@ class ConfigBaselineUpdater:
             timeout_seconds=_LOCK_TIMEOUT_SECONDS,
             operation=LOCK_OPERATION,
             exhausted_message=_LOCK_EXHAUSTED_MESSAGE,
+            preserve_lock_file=True,
         ):
             config_mapping, known_state = (
                 await self._deps.io.read_config_baseline_snapshot_unlocked(

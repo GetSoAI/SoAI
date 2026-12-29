@@ -11,7 +11,7 @@ import { sendMessageWithResolvedPayload, type ConversationInputIntent, type Post
 import type { ConversationInputComposerOutcome, MessageSendingHost, QueuedSendOutcome, SendMessageOptions } from '@pages/chat/controllers/chatmessagesendingcontroller/types.ts';
 
 const runWithConversationSendLockIfIdle = async (inputArguments: { manager: ConversationSendLockManager; conversationId: string | null | undefined; task: () => Promise<void> }): Promise<ConversationExecutionRunResult> => {
-    const lease = inputArguments.manager.tryAcquire([resolveSendLockKey(inputArguments.conversationId)]);
+    const lease = await inputArguments.manager.tryAcquireAfterModelSelection(resolveSendLockKey(inputArguments.conversationId));
     if (lease === null) {
         return { status: 'busy' };
     }
@@ -23,21 +23,31 @@ const runWithConversationSendLockIfIdle = async (inputArguments: { manager: Conv
     }
 };
 
-const sendMessageFromComposer = async (inputArguments: { host: MessageSendingHost; manager: ConversationSendLockManager; afterAdmission?: PostAdmissionHook | null } & SendMessageOptions): Promise<void> => {
+const resolveComposerOutcome = (outcome: QueuedSendOutcome): ConversationInputComposerOutcome => {
+    if (outcome.status === 'sent') return 'enqueued';
+    if (outcome.status === 'aborted') return 'stale';
+    if (outcome.reason === 'conversation-mismatch') return 'conversation-changed';
+    if (outcome.reason === 'streaming') return 'not-admitted';
+    return 'stale';
+};
+
+const resolveUnsentOutcome = (options: SendMessageOptions, unchangedOutcome: 'empty' | 'stale'): ConversationInputComposerOutcome => (options.composerScope?.isDraftCurrent() === false ? 'conversation-changed' : unchangedOutcome);
+
+const sendMessageFromComposer = async (inputArguments: { host: MessageSendingHost; manager: ConversationSendLockManager; afterAdmission?: PostAdmissionHook | null } & SendMessageOptions): Promise<ConversationInputComposerOutcome> => {
     const host = inputArguments.host;
     const afterAdmission = inputArguments.afterAdmission ?? null;
+    if (inputArguments.composerScope?.isDraftCurrent() === false) return 'conversation-changed';
     const initialSendLockKey = resolveSendLockKey(host.conversation.getCurrentConversation()?.id);
-    const lease = inputArguments.manager.tryAcquire([initialSendLockKey]);
+    const lease = await inputArguments.manager.tryAcquireAfterModelSelection(initialSendLockKey);
     if (lease === null) {
-        return;
+        return 'not-admitted';
     }
 
     try {
+        if (inputArguments.composerScope?.isDraftCurrent() === false) return 'conversation-changed';
         const payload = await resolveComposerPayloadForSubmission(host);
-        if (!payload) {
-            return;
-        }
-        await sendMessageWithResolvedPayload({ host, lockLease: lease, initialSendLockKey, payload, applyComposerSideEffects: true, scrollToBottomOnSend: true, onEffectiveSendCommitted: inputArguments.onEffectiveSendCommitted, afterAdmission });
+        if (!payload) return resolveUnsentOutcome(inputArguments, 'empty');
+        return resolveComposerOutcome(await sendMessageWithResolvedPayload({ host, lockLease: lease, initialSendLockKey, payload, applyComposerSideEffects: true, scrollToBottomOnSend: true, onEffectiveSendCommitted: inputArguments.onEffectiveSendCommitted, afterAdmission, composerScope: inputArguments.composerScope }));
     } finally {
         lease.release();
     }
@@ -47,7 +57,7 @@ const sendMessageFromPayload = async (inputArguments: { host: MessageSendingHost
     const host = inputArguments.host;
     const afterAdmission = inputArguments.afterAdmission ?? null;
     const initialSendLockKey = resolveSendLockKey(host.conversation.getCurrentConversation()?.id);
-    const lease = inputArguments.manager.tryAcquire([initialSendLockKey]);
+    const lease = await inputArguments.manager.tryAcquireAfterModelSelection(initialSendLockKey);
     if (lease === null) {
         return;
     }
@@ -93,15 +103,17 @@ const sendQueuedTextMessage = async (inputArguments: { host: MessageSendingHost;
     }
 };
 
-const sendConversationInputFromComposer = async (inputArguments: { host: MessageSendingHost; manager: ConversationSendLockManager; intent: ConversationInputIntent; signal?: AbortSignal | undefined; beforeSend?: QueuedSendGuard | undefined; onAdmissionStarted?: (() => void) | undefined; onEffectiveSendCommitted?: (() => void) | undefined; afterAdmission?: PostAdmissionHook | null }): Promise<ConversationInputComposerOutcome> => {
+const sendConversationInputFromComposer = async (inputArguments: { host: MessageSendingHost; manager: ConversationSendLockManager; intent: ConversationInputIntent; signal?: AbortSignal | undefined; beforeSend?: QueuedSendGuard | undefined; onAdmissionStarted?: (() => void) | undefined; afterAdmission?: PostAdmissionHook | null } & SendMessageOptions): Promise<ConversationInputComposerOutcome> => {
     const host = inputArguments.host;
+    if (inputArguments.composerScope?.isDraftCurrent() === false) return 'conversation-changed';
     const initialSendLockKey = resolveSendLockKey(host.conversation.getCurrentConversation()?.id);
     try {
         return await runWithAbortSignalScope([host.platform.getRuntimeAbortSignal(), inputArguments.signal], async (signal) => {
             const lease = await inputArguments.manager.acquire([initialSendLockKey], signal);
             try {
+                if (inputArguments.composerScope?.isDraftCurrent() === false) return 'conversation-changed';
                 const payload = await resolveComposerPayloadForSubmission(host, signal);
-                if (!payload) return 'empty';
+                if (!payload) return resolveUnsentOutcome(inputArguments, 'empty');
                 const outcome = await sendMessageWithResolvedPayload({
                     host,
                     lockLease: lease,
@@ -109,23 +121,21 @@ const sendConversationInputFromComposer = async (inputArguments: { host: Message
                     payload,
                     applyComposerSideEffects: true,
                     inputIntent: inputArguments.intent,
+                    ...(inputArguments.steeringTargetRequestId === undefined ? {} : { steeringTargetRequestId: inputArguments.steeringTargetRequestId }),
                     beforeSend: inputArguments.beforeSend,
                     onAdmissionStarted: inputArguments.onAdmissionStarted,
+                    composerScope: inputArguments.composerScope,
                     onEffectiveSendCommitted: inputArguments.onEffectiveSendCommitted,
                     afterAdmission: inputArguments.afterAdmission ?? null,
                     abortSignal: signal
                 });
-                if (outcome.status === 'sent') return 'enqueued';
-                if (outcome.status === 'aborted') return 'stale';
-                if (outcome.reason === 'conversation-mismatch') return 'conversation-changed';
-                if (outcome.reason === 'streaming') return 'not-admitted';
-                return 'stale';
+                return resolveComposerOutcome(outcome);
             } finally {
                 lease.release();
             }
         });
     } catch (error) {
-        if (isAbortError(error)) return 'stale';
+        if (isAbortError(error)) return resolveUnsentOutcome(inputArguments, 'stale');
         throw error;
     }
 };

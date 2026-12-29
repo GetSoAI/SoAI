@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
 from core.concurrency.ephemeral_tasks import create_ephemeral_task
 from core.concurrency.protocols import QueueGetNowaitProtocol
 from core.concurrency.task_groups import (
@@ -17,6 +18,7 @@ from core.concurrency.task_groups import (
 from core.di.validation import require_dependencies
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception, log_handled_exception
+from core.errors.exceptions import StateError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.rate_limited_logger import RateLimitedLogger
 from core.logging.trace import get_logger
@@ -86,7 +88,7 @@ class PluginQueueDispatcherDependencies:
     shutdown_event: asyncio.Event
     dispatch_ready_states: _DispatchReadyStateCollection
     finalize_plugin_queue_shutdown: Callable[
-        [str, QueueGetNowaitProtocol[Task] | None, list[Task]],
+        [str, QueueGetNowaitProtocol[Task] | None, list[Task], asyncio.Task[None]],
         Awaitable[None],
     ]
     claim_plugin_queue_dispatcher_idle_exit: Callable[[str], Awaitable[bool]]
@@ -122,6 +124,9 @@ class PluginQueueDispatcherLoop:
 
     async def run(self, plugin_name: str) -> None:
         logger = get_logger(LOGGER_NAME)
+        dispatcher = asyncio.current_task()
+        if dispatcher is None:
+            raise StateError("Plugin queue dispatcher requires an owning task.")
         stop_event = asyncio.Event()
         requeue_warner = RateLimitedLogger(interval_seconds=INTERACTIVE_TIMEOUT_SEC)
         workers_by_index: dict[int, asyncio.Task[None]] = {}
@@ -225,46 +230,61 @@ class PluginQueueDispatcherLoop:
                             name="plugin-queue-swap-waiter",
                         ),
                     )
-                _done, pending = await asyncio.wait(
-                    waiters,
-                    timeout=LOCAL_IO_TIMEOUT_SEC,
-                    return_when=asyncio.FIRST_COMPLETED,
-                )
-                for task in pending:
-                    task.cancel()
-                await cancel_and_await(pending, timeout_sec=DEFAULT_CANCELLATION_TIMEOUT_SEC)
+                try:
+                    await asyncio.wait(
+                        waiters,
+                        timeout=LOCAL_IO_TIMEOUT_SEC,
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                finally:
+                    await cancel_and_await(waiters, timeout_sec=DEFAULT_CANCELLATION_TIMEOUT_SEC)
         finally:
             logger.trace("Plugin queue dispatcher for '%s' is shutting down.", plugin_name)
-            should_cancel_workers = self._deps.shutdown_event.is_set() or bool(workers_by_index)
             stop_event.set()
-            if should_cancel_workers:
-                await cancel_and_await(
-                    list(workers_by_index.values()),
-                    logger=logger,
-                    task_label="plugin queue workers",
-                    message=f"Cancelling {len(workers_by_index)} plugin queue workers...",
-                    timeout_sec=CONTROL_TIMEOUT_SEC,
-                )
-            plugin_queue = None
+            await uncancel_then_cleanup(
+                self._finalize_shutdown(
+                    plugin_name,
+                    workers_by_index,
+                    active_tasks_by_worker,
+                    dispatcher,
+                    drain_queue=not idle_exit_claimed,
+                ),
+                retain_resources_until_complete=True,
+                propagate_cancellation=True,
+            )
+
+    async def _finalize_shutdown(
+        self,
+        plugin_name: str,
+        workers: dict[int, asyncio.Task[None]],
+        active_tasks_by_worker: dict[int, Task],
+        dispatcher: asyncio.Task[None],
+        *,
+        drain_queue: bool,
+    ) -> None:
+        await cancel_and_await(
+            workers.values(),
+            logger=get_logger(LOGGER_NAME),
+            task_label="plugin queue workers",
+            timeout_sec=CONTROL_TIMEOUT_SEC,
+        )
+        active_tasks = list(active_tasks_by_worker.values())
+        active_tasks_by_worker.clear()
+        plugin_queue = None
+        if drain_queue:
             try:
                 binding = await self._deps.capacity.get_existing_plugin_queue_binding(plugin_name)
                 if binding is not None:
                     plugin_queue, _ = binding
             except RECOVERABLE_EXCEPTIONS as exception:
                 log_handled_exception(
-                    logger,
+                    get_logger(LOGGER_NAME),
                     exception,
                     message="Failed to obtain plugin queue binding during shutdown (non-critical).",
                     operation=OPERATION_ORCHESTRATOR_PLUGIN_QUEUE_DISPATCHER_SHUTDOWN_BINDING,
                     level="debug",
                     details={"plugin": plugin_name},
                 )
-            if idle_exit_claimed:
-                plugin_queue = None
-            active_tasks = list(active_tasks_by_worker.values())
-            active_tasks_by_worker.clear()
-            await self._deps.finalize_plugin_queue_shutdown(
-                plugin_name,
-                plugin_queue,
-                active_tasks,
-            )
+        await self._deps.finalize_plugin_queue_shutdown(
+            plugin_name, plugin_queue, active_tasks, dispatcher
+        )

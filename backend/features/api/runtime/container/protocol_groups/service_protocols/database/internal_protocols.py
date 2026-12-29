@@ -18,7 +18,6 @@ if TYPE_CHECKING:
         DatabaseAutomationRunsProtocol,
         DatabaseAutomationsProtocol,
     )
-    from core.chat_presets.protocols import ChatPresetRepositoryProtocol
     from core.conversations.protocols_database_agents import (
         DatabaseAgentEventSequencesProtocol,
         DatabaseAgentPlanProtocol,
@@ -79,10 +78,16 @@ if TYPE_CHECKING:
         DatabaseOpenAIConversationsProtocol,
     )
     from core.openai.protocols_database_responses import DatabaseOpenAIResponsesProtocol
+    from core.people_chat.protocols import DatabasePeopleChatProtocol
     from core.plugins.protocols_database import DatabasePluginsProtocol
+    from core.presets.protocols import PresetRepositoryProtocol
     from core.prompts.protocols_database import DatabasePromptsProtocol
     from core.rag.protocols import DatabaseKnowledgePromptStateProtocol
     from core.skills.protocols import SkillRepositoryProtocol
+    from core.studio.protocols_storage import (
+        StudioCatalogPersistenceProtocol,
+        StudioImageArtifactPersistenceProtocol,
+    )
     from core.tool_calls.protocols import DatabaseToolCallsProtocol
     from core.users.protocols_database import DatabaseUsersProtocol
     from core.users.protocols_identity_mutations import DatabaseUserMutationsProtocol
@@ -108,6 +113,12 @@ class DatabaseServicesProtocol(Protocol):
 
     @property
     def tasks(self) -> DatabaseTasksProtocol: ...
+
+    @property
+    def studio_catalog(self) -> StudioCatalogPersistenceProtocol: ...
+
+    @property
+    def studio_artifact_records(self) -> StudioImageArtifactPersistenceProtocol: ...
 
     @property
     def tool_calls(self) -> DatabaseToolCallsProtocol: ...
@@ -202,6 +213,9 @@ class DatabaseServicesProtocol(Protocol):
     def chat_prompt_history(self) -> DatabaseChatPromptHistoryProtocol: ...
 
     @property
+    def people_chat(self) -> DatabasePeopleChatProtocol: ...
+
+    @property
     def conversation_drafts(self) -> DatabaseConversationDraftsProtocol: ...
 
     @property
@@ -226,7 +240,10 @@ class DatabaseServicesProtocol(Protocol):
     def chat_model_defaults(self) -> DatabaseChatModelDefaultsProtocol: ...
 
     @property
-    def chat_presets(self) -> ChatPresetRepositoryProtocol: ...
+    def chat_presets(self) -> PresetRepositoryProtocol: ...
+
+    @property
+    def studio_presets(self) -> PresetRepositoryProtocol: ...
 
     @property
     def skills(self) -> SkillRepositoryProtocol: ...

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { FieldStateTracker } from '@core/forms/fieldStateTracker.ts';
-import type { ConfigurationManager } from '@core/configurationManager.ts';
 import { createSettingsConfigFieldKey, createSettingsManualFieldKey, parseSettingsFieldKey } from '@core/settings/settingsFieldKeys.ts';
 import { isJsonValue, type JsonValue } from '@core/types/jsonValues.ts';
 import type { SettingsDirtyStateSurface, SettingsPageState } from '@pages/settings/controllers/page/state.ts';
@@ -20,7 +19,7 @@ class SettingsDirtyStateManager implements SettingsDirtyStateSurface {
     readonly #fieldKeySurfaceIndex = new Map<string, Element[]>();
     readonly #indexedSurfaces: Element[] = [];
     #tracker: FieldStateTracker;
-    #surfaceIndexReady = false;
+    #surfaceIndexRoot: Element | null = null;
 
     constructor(dependencies: SettingsDirtyStateDependencies, state: SettingsPageState) {
         this.#dependencies = dependencies;
@@ -34,6 +33,7 @@ class SettingsDirtyStateManager implements SettingsDirtyStateSurface {
     }
 
     syncConfigField(path: string, valid: boolean, composing = false): void {
+        this.#ensureSurfaceIndex();
         const fieldKey = createSettingsConfigFieldKey(path);
         this.#tracker.markEdited(fieldKey);
         this.#tracker.setComposing(fieldKey, composing);
@@ -42,38 +42,48 @@ class SettingsDirtyStateManager implements SettingsDirtyStateSurface {
     }
 
     syncUiPreferenceField(sourceKey: string): void {
-        for (const fieldKey of this.#collectRenderedFieldKeys()) {
+        this.#ensureSurfaceIndex();
+        for (const fieldKey of this.#fieldKeySurfaceIndex.keys()) {
             const parsed = parseSettingsFieldKey(fieldKey);
             if (parsed?.fieldType === 'ui' && parsed.sourceKey === sourceKey) {
-                this.#tracker.update(fieldKey);
+                this.#refreshFieldState(fieldKey);
             }
         }
     }
 
     syncManualField(key: string, modified: boolean, valid: boolean): void {
+        this.#ensureSurfaceIndex();
         const fieldKey = createSettingsManualFieldKey(key);
         this.#tracker.setInvalid(fieldKey, valid ? null : 'invalid');
         this.#tracker.setModified(fieldKey, modified);
     }
 
     clearManualField(key: string): void {
+        this.#ensureSurfaceIndex();
         this.#tracker.clear(createSettingsManualFieldKey(key));
     }
 
     refreshRenderedFields(): void {
-        for (const path of this.#collectRenderedConfigPaths()) {
-            this.#tracker.update(createSettingsConfigFieldKey(path));
+        this.#rebuildSurfaceIndex();
+        for (const path of this.#configSurfaceIndex.keys()) {
+            this.#refreshFieldState(createSettingsConfigFieldKey(path));
         }
-        for (const fieldKey of this.#collectRenderedFieldKeys()) {
+        for (const fieldKey of this.#fieldKeySurfaceIndex.keys()) {
             const parsed = parseSettingsFieldKey(fieldKey);
             if (parsed?.fieldType === 'ui') {
-                this.#tracker.update(fieldKey);
+                this.#refreshFieldState(fieldKey);
             }
         }
         this.#tracker.reapplyDomState();
     }
 
+    #refreshFieldState(fieldKey: string): void {
+        if (!this.#tracker.trackedKeys.has(fieldKey)) this.#tracker.clear(fieldKey);
+        this.#tracker.update(fieldKey);
+    }
+
     clearAll(): void {
+        if (this.#tracker.trackedKeys.size) this.#ensureSurfaceIndex();
         this.#tracker.clearAll();
         this.#clearSurfaceIndex();
     }
@@ -94,8 +104,8 @@ class SettingsDirtyStateManager implements SettingsDirtyStateSurface {
         return new FieldStateTracker({
             getElement: (key: string): Element | null => this.#resolveElements(key)[0] ?? null,
             getElements: (key: string): Element[] => this.#resolveElements(key),
-            getCurrentValue: (key: string): JsonValue | undefined => this.#resolveCurrentValue(key),
-            getOriginalValue: (key: string): JsonValue | undefined => this.#resolveOriginalValue(key),
+            getCurrentValue: (key: string): JsonValue | undefined => this.#resolveValue(key, 'current'),
+            getOriginalValue: (key: string): JsonValue | undefined => this.#resolveValue(key, 'original'),
             comparator: (current: JsonValue | null | undefined, original: JsonValue | null | undefined, key: string): boolean => {
                 if (!isJsonValue(current) || !isJsonValue(original)) {
                     return current === original;
@@ -111,40 +121,21 @@ class SettingsDirtyStateManager implements SettingsDirtyStateSurface {
             return [];
         }
         if (parsed.fieldType === 'config') {
-            return this.#findConfigSurfaces(parsed.sourceKey);
+            return this.#configSurfaceIndex.get(parsed.sourceKey) ?? [];
         }
-        return this.#findFieldKeySurfaces(fieldKey);
-    }
-
-    #findConfigSurfaces(path: string): Element[] {
-        this.#ensureSurfaceIndex();
-        return this.#configSurfaceIndex.get(path) ?? [];
-    }
-
-    #findFieldKeySurfaces(fieldKey: string): Element[] {
-        this.#ensureSurfaceIndex();
         return this.#fieldKeySurfaceIndex.get(fieldKey) ?? [];
     }
 
-    #collectRenderedConfigPaths(): string[] {
-        this.#rebuildSurfaceIndex();
-        return Array.from(this.#configSurfaceIndex.keys());
-    }
-
-    #collectRenderedFieldKeys(): string[] {
-        this.#ensureSurfaceIndex();
-        return Array.from(this.#fieldKeySurfaceIndex.keys());
-    }
-
     #ensureSurfaceIndex(): void {
-        if (!this.#surfaceIndexReady || this.#indexedSurfaces.some((surface) => !surface.isConnected)) {
-            this.#rebuildSurfaceIndex();
+        const root = this.#dependencies.pageDom.resolveContext();
+        if (this.#surfaceIndexRoot !== root || this.#indexedSurfaces.some((surface) => !root.contains(surface))) {
+            this.#rebuildSurfaceIndex(root);
         }
     }
 
-    #rebuildSurfaceIndex(): void {
+    #rebuildSurfaceIndex(root = this.#dependencies.pageDom.resolveContext()): void {
         this.#clearSurfaceIndex();
-        for (const surface of this.#dependencies.pageDom.query('.setting-change-surface')) {
+        for (const surface of this.#dependencies.pageDom.query('.setting-change-surface', root)) {
             this.#indexedSurfaces.push(surface);
             const surfacePath = this.#dependencies.getData(surface, 'path');
             if (surfacePath) {
@@ -161,14 +152,14 @@ class SettingsDirtyStateManager implements SettingsDirtyStateSurface {
                 }
             }
         }
-        this.#surfaceIndexReady = true;
+        this.#surfaceIndexRoot = root;
     }
 
     #clearSurfaceIndex(): void {
         this.#configSurfaceIndex.clear();
         this.#fieldKeySurfaceIndex.clear();
         this.#indexedSurfaces.length = 0;
-        this.#surfaceIndexReady = false;
+        this.#surfaceIndexRoot = null;
     }
 
     #appendIndexedSurface(index: Map<string, Element[]>, key: string, surface: Element): void {
@@ -182,26 +173,12 @@ class SettingsDirtyStateManager implements SettingsDirtyStateSurface {
         index.set(key, [surface]);
     }
 
-    #resolveCurrentValue(fieldKey: string): JsonValue | undefined {
+    #resolveValue(fieldKey: string, version: 'current' | 'original'): JsonValue | undefined {
         const parsed = parseSettingsFieldKey(fieldKey);
-        if (parsed?.fieldType === 'config') {
-            return this.#requireConfigManager().getValue(parsed.sourceKey);
-        }
-        if (parsed?.fieldType === 'ui') {
-            return this.#requireUiPrefsManager().getValue(parsed.sourceKey);
-        }
-        return undefined;
-    }
-
-    #resolveOriginalValue(fieldKey: string): JsonValue | undefined {
-        const parsed = parseSettingsFieldKey(fieldKey);
-        if (parsed?.fieldType === 'config') {
-            return this.#requireConfigManager().getOriginalValue(parsed.sourceKey);
-        }
-        if (parsed?.fieldType === 'ui') {
-            return this.#requireUiPrefsManager().getOriginalValue(parsed.sourceKey);
-        }
-        return undefined;
+        if (!parsed || parsed.fieldType === 'manual') return undefined;
+        const manager = parsed.fieldType === 'ui' ? this.#state.uiPrefsManager : this.#state.configManager;
+        if (!manager) throw new Error(`Settings ${parsed.fieldType} manager is not initialized`);
+        return version === 'current' ? manager.getValue(parsed.sourceKey) : manager.getOriginalValue(parsed.sourceKey);
     }
 
     #areValuesEqual(fieldKey: string, current: JsonValue | undefined, original: JsonValue | undefined): boolean {
@@ -211,22 +188,6 @@ class SettingsDirtyStateManager implements SettingsDirtyStateSurface {
             return current === original;
         }
         return manager.areValuesEqual(current, original);
-    }
-
-    #requireConfigManager(): ConfigurationManager {
-        const manager = this.#state.configManager;
-        if (!manager) {
-            throw new Error('Settings config manager is not initialized');
-        }
-        return manager;
-    }
-
-    #requireUiPrefsManager(): ConfigurationManager {
-        const manager = this.#state.uiPrefsManager;
-        if (!manager) {
-            throw new Error('Settings UI preferences manager is not initialized');
-        }
-        return manager;
     }
 }
 

@@ -38,23 +38,6 @@ const toStoredSectionsMap = <TSectionId extends MovableSectionId>(value: JsonVal
     return new Map(entries);
 };
 
-const getDisplayLayout = <TSectionId extends MovableSectionId>(source: Map<TSectionId, GridPosition>, currentColumns: number, collapsed: boolean, desktopColumns: number): Map<TSectionId, GridPosition> => {
-    if (currentColumns === desktopColumns) {
-        return source;
-    }
-    return collapsed ? buildSequentialLayout(source) : adaptLayoutForColumns(source, currentColumns);
-};
-
-const filterLayoutBySectionIds = <TSectionId extends MovableSectionId>(source: Map<TSectionId, GridPosition>, sectionIds: ReadonlySet<TSectionId>): Map<TSectionId, GridPosition> => {
-    const filtered = new Map<TSectionId, GridPosition>();
-    for (const [id, position] of source.entries()) {
-        if (sectionIds.has(id)) {
-            filtered.set(id, position);
-        }
-    }
-    return filtered;
-};
-
 const buildSequentialLayout = <TSectionId extends MovableSectionId>(source: Map<TSectionId, GridPosition>): Map<TSectionId, GridPosition> => {
     const ordered = Array.from(source.entries()).sort(([, first], [, second]): number => (first.y !== second.y ? first.y - second.y : first.x - second.x));
     const sequential: Map<TSectionId, GridPosition> = new Map();
@@ -84,34 +67,74 @@ const adaptLayoutForColumns = <TSectionId extends MovableSectionId>(source: Map<
     return adapted;
 };
 
-const normalizeLayout = <TSectionId extends MovableSectionId>(source: Map<TSectionId, GridPosition | JsonValue | null | undefined> | null, blueprints: ReadonlyMap<TSectionId, MovableSectionBlueprint>, columns: number): Map<TSectionId, GridPosition> => {
-    const defaults = new Map<TSectionId, GridPosition>();
+const normalizeLayout = <TSectionId extends MovableSectionId>(stored: ReadonlyMap<TSectionId, GridPosition>, blueprints: ReadonlyMap<TSectionId, MovableSectionBlueprint>, columns: number): Map<TSectionId, GridPosition> => {
+    const positions = new Map<TSectionId, GridPosition>(stored);
     for (const [id, blueprint] of blueprints.entries()) {
+        if (positions.has(id)) continue;
         const layout = parseGridPosition(blueprint.layout, columns);
         if (!layout) {
             throw new Error(`Invalid movable layout blueprint for section "${id}"`);
         }
-        defaults.set(id, layout);
+        positions.set(id, layout);
     }
-    return normalizeSectionPositions(source ?? new Map<TSectionId, GridPosition | JsonValue | null | undefined>(), defaults, blueprints, columns);
+    return positions;
 };
 
-const normalizeSectionPositions = <TSectionId extends MovableSectionId>(source: Map<TSectionId, GridPosition | JsonValue | null | undefined>, defaults: Map<TSectionId, GridPosition>, blueprints: ReadonlyMap<TSectionId, MovableSectionBlueprint>, columns: number): Map<TSectionId, GridPosition> => {
-    const candidates: Array<[TSectionId, GridPosition]> = [];
-    for (const id of blueprints.keys()) {
-        const defaultPosition = defaults.get(id) ?? { x: 0, y: 0, width: 1, height: 1 };
-        const storedPosition = parseGridPosition(source.get(id), columns);
-        candidates.push([id, storedPosition ?? defaultPosition]);
+const resolveDisplayLayout = <TSectionId extends MovableSectionId>(options: { positions: ReadonlyMap<TSectionId, GridPosition>; columnLayouts: ReadonlyMap<number, ReadonlyMap<TSectionId, GridPosition>>; visibleIds: readonly TSectionId[]; columns: number; desktopColumns: number; collapsed: boolean }): Map<TSectionId, GridPosition> => {
+    const desktop = compactLayoutEntries(
+        options.visibleIds.flatMap((id): Array<[TSectionId, GridPosition]> => {
+            const position = options.positions.get(id);
+            return position ? [[id, position]] : [];
+        }),
+        options.desktopColumns
+    );
+    if (options.columns === options.desktopColumns && !options.collapsed) {
+        return desktop;
     }
-    return compactLayoutEntries(candidates, columns);
+    const stored = options.columnLayouts.get(options.columns);
+    if (options.collapsed) {
+        const fallbackOrder = new Map(options.visibleIds.map((id, index): [TSectionId, number] => [id, index]));
+        const sequence = options.visibleIds.map((id): [TSectionId, GridPosition] => {
+            const height = desktop.get(id)?.height ?? 1;
+            const storedPosition = stored?.get(id);
+            return [id, storedPosition ? { ...storedPosition, height } : { x: 0, y: Number.MAX_SAFE_INTEGER, width: 1, height }];
+        });
+        const ordered = sequence.sort(([firstId, first], [secondId, second]): number => first.y - second.y || (fallbackOrder.get(firstId) ?? 0) - (fallbackOrder.get(secondId) ?? 0));
+        return buildSequentialLayout(new Map(ordered.map(([id, position], index): [TSectionId, GridPosition] => [id, { ...position, y: index }])));
+    }
+    if (!stored) {
+        return adaptLayoutForColumns(desktop, options.columns);
+    }
+    return compactLayoutEntries(
+        Array.from(desktop.entries()).map(([id, position]): [TSectionId, GridPosition] => [id, stored.get(id) ?? position]),
+        options.columns
+    );
+};
+
+const movableLayoutsEqual = <TSectionId extends MovableSectionId>(left: ReadonlyMap<TSectionId, GridPosition>, right: ReadonlyMap<TSectionId, GridPosition>): boolean => {
+    if (left.size !== right.size) return false;
+    for (const [id, position] of left.entries()) {
+        const other = right.get(id);
+        if (!other || other.x !== position.x || other.y !== position.y || other.width !== position.width || other.height !== position.height) return false;
+    }
+    return true;
 };
 
 const compactLayout = <TSectionId extends MovableSectionId>(source: Map<TSectionId, GridPosition>, columns: number): Map<TSectionId, GridPosition> => {
     return compactLayoutEntries(Array.from(source.entries()), columns);
 };
 
-const compactLayoutEntries = <TSectionId extends MovableSectionId>(entries: Array<[TSectionId, GridPosition]>, columns: number): Map<TSectionId, GridPosition> => {
+const resolveDraggedLayout = <TSectionId extends MovableSectionId>(source: Map<TSectionId, GridPosition>, draggedId: TSectionId, target: GridPosition, columns: number): Map<TSectionId, GridPosition> => {
     const occupied: Set<string> = new Set();
+    const width = clampNumber(target.width, 1, columns);
+    const dragged = { x: clampNumber(target.x, 0, Math.max(0, columns - width)), y: Math.max(0, target.y), width, height: target.height };
+    reserveCells(occupied, dragged.x, dragged.y, dragged.width, dragged.height);
+    const others = Array.from(source.entries()).filter(([id]): boolean => id !== draggedId);
+    const displaced = compactLayoutEntries(others, columns, occupied);
+    return compactLayoutEntries([[draggedId, dragged], ...displaced.entries()], columns);
+};
+
+const compactLayoutEntries = <TSectionId extends MovableSectionId>(entries: Array<[TSectionId, GridPosition]>, columns: number, occupied: Set<string> = new Set()): Map<TSectionId, GridPosition> => {
     const normalized: Map<TSectionId, GridPosition> = new Map();
     const ordered = entries.sort(([, first], [, second]): number => (first.y !== second.y ? first.y - second.y : first.x - second.x));
     for (const [id, raw] of ordered) {
@@ -127,4 +150,4 @@ const compactLayoutEntries = <TSectionId extends MovableSectionId>(entries: Arra
     return normalized;
 };
 
-export { compactLayout, filterLayoutBySectionIds, getDisplayLayout, normalizeLayout, parseGridPosition, toStoredSectionsMap };
+export { buildSequentialLayout, compactLayout, movableLayoutsEqual, normalizeLayout, parseGridPosition, resolveDisplayLayout, resolveDraggedLayout, toStoredSectionsMap };

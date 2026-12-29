@@ -28,6 +28,7 @@ from core.metrics.keyspace_base import (
     METRIC_KEY_GAUGE_QUEUE_SIZE,
     METRIC_KEY_HEALTH_CHECK_RECOVERIES,
     METRIC_KEY_HEALTH_PING_FAILURES,
+    METRIC_KEY_IMAGE_CAPTURE_RECOVERY_PENDING,
     METRIC_KEY_INVARIANT_VIOLATION_COUNT,
     METRIC_KEY_INVARIANTS,
     METRIC_KEY_MODEL_LOADS,
@@ -50,6 +51,7 @@ from core.metrics.keyspace_base import (
     METRIC_KEY_SLOT_LIMIT,
     METRIC_KEY_SLOTS_HELD,
     METRIC_KEY_SUCCESSFUL,
+    METRIC_KEY_TERMINAL_IMAGE_RECOVERY_DEGRADED,
     METRIC_KEY_TOTAL,
     METRIC_METRIC_GAUGES,
     METRIC_METRIC_TIMINGS,
@@ -212,8 +214,10 @@ def create_orchestrator_block() -> dict[str, MetricValue]:
         METRIC_KEY_OPEN_CYCLES: create_dynamic_counter_map(),
     }
     orchestrator_gauges: dict[str, MetricValue] = {
+        METRIC_KEY_IMAGE_CAPTURE_RECOVERY_PENDING: 0,
         METRIC_KEY_INVARIANTS: orchestrator_invariants_gauges,
         METRIC_KEY_QUEUE: orchestrator_queue_gauges,
+        METRIC_KEY_TERMINAL_IMAGE_RECOVERY_DEGRADED: 0,
     }
     orchestrator_execution_counters: dict[str, MetricValue] = {
         METRIC_KEY_RETRIES_TOTAL: 0,

@@ -8,6 +8,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from typing import TYPE_CHECKING
 
 from core.events.types_base import Event
+from core.openai.completion_token_progress import CompletionTokenProgressSampler
 from core.openai.model_output_contract_errors import (
     is_invalid_tool_call_json_contract_error,
 )
@@ -24,6 +25,7 @@ from core.tasks.task import Task
 from core.tasks.type_catalog import TaskTypeId
 from features.agent.internal_protocols import AgentStreamingInferenceRunnerProtocol
 from features.agent.runtime.streaming_inference_admission import (
+    build_agent_stream_retention_limits,
     create_streaming_inference_task,
 )
 from features.agent.runtime.streaming_inference_runner import (
@@ -49,7 +51,9 @@ __all__ = ("build_agent_streaming_inference_runner",)
 
 def _build_stream_transcript(task: Task, model: str | None) -> OpenAIStreamTranscript:
     return OpenAIStreamTranscript(
-        model_hint=resolve_task_stream_model(task, model), error_origin="local_terminal"
+        model_hint=resolve_task_stream_model(task, model),
+        error_origin="local_terminal",
+        retention_limits=build_agent_stream_retention_limits(),
     )
 
 
@@ -108,6 +112,7 @@ def build_agent_streaming_inference_runner(
     cancellation_history: CancellationHistoryProtocol | None = None,
     on_task_ready: Callable[[Task, int], Awaitable[None] | None] | None = None,
     public_error_state: StreamGeneratorStateProtocol | None = None,
+    on_completion_progress: Callable[[int, int], None] | None = None,
     build_context: Callable[[RequestContext, str, int, str | None], RequestContext] | None = None,
     create_additional_task: (
         Callable[
@@ -189,6 +194,13 @@ def build_agent_streaming_inference_runner(
             agent_iteration_index=agent_iteration_index,
         )
 
+    def create_progress_sampler(task: Task) -> CompletionTokenProgressSampler:
+        return CompletionTokenProgressSampler(
+            api_dependencies.prompt_token_counter,
+            resolve_task_stream_model(task, model),
+            resolved_token_estimation_profile,
+        )
+
     resolved_build_context = build_context if build_context is not None else build_context_default
     resolved_create_additional_task = (
         create_additional_task
@@ -240,6 +252,10 @@ def build_agent_streaming_inference_runner(
             read_cancel_state=read_cancel_state,
             resolve_stream_id=_resolve_stream_id,
             public_error_state=public_error_state,
+            create_progress_sampler=(
+                create_progress_sampler if on_completion_progress is not None else None
+            ),
+            on_completion_progress=on_completion_progress,
             read_terminal_task=api_dependencies.task_registry.get,
         ),
     )

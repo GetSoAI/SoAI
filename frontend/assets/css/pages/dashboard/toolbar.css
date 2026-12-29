@@ -18,7 +18,8 @@
     }
 
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .plugin-name,
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .model-name {
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .model-name,
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-recent-chat-title {
         margin: 0;
         padding: 0;
         font-size: var(--font-size-xs);
@@ -38,13 +39,6 @@
         --status-badge-padding: var(--space-1) var(--space-25);
         --status-badge-font-weight: 700;
         flex-shrink: 0;
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .tasks-overview {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-3);
-        height: 100%;
     }
 
     @container ui-viewport (width <= 768px) {

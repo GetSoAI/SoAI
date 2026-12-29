@@ -3,10 +3,10 @@
 
 import { requireJsonResponsePayload } from '@core/api/jsonResponsePayload.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
-import { readRequiredRecordArrayField, readRequiredTrimmedStringField } from '@core/types/payloadFieldReaders.ts';
+import { readRequiredRecordArrayField } from '@core/types/payloadFieldReaders.ts';
 import { readPositiveFlooredIntegerOrNullValue, readRequiredPositiveTruncatedIntegerValue } from '@core/types/payloadNumberReaders.ts';
 import { requireRecord } from '@core/types/payloadRecordReaders.ts';
-import { readRequiredBooleanValue } from '@core/types/payloadValueReaders.ts';
+import { readRequiredBooleanValue, readRequiredTrimmedString } from '@core/types/payloadValueReaders.ts';
 import { isString } from '@core/typeGuards.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 
@@ -42,9 +42,9 @@ interface McpAccessTokenRevokeResponse {
 const decodeMcpAccessTokenRecord = (value: JsonValue | null | undefined): McpAccessTokenRecord => {
     const record = requireRecord(value, 'MCP access token record');
     return {
-        tokenId: readRequiredTrimmedStringField(record, 'token_id', 'MCP access token id'),
-        prefix: readRequiredTrimmedStringField(record, 'prefix', 'MCP access token prefix'),
-        label: readRequiredTrimmedStringField(record, 'label', 'MCP access token label'),
+        tokenId: readRequiredTrimmedString(record, 'token_id', 'MCP access token id'),
+        prefix: readRequiredTrimmedString(record, 'prefix', 'MCP access token prefix'),
+        label: readRequiredTrimmedString(record, 'label', 'MCP access token label'),
         createdAtMs: readRequiredPositiveTruncatedIntegerValue(record['created_at_ms'], 'MCP access token created_at_ms'),
         lastUsedAtMs: readPositiveFlooredIntegerOrNullValue(record['last_used_at_ms']),
         expiresAtMs: readPositiveFlooredIntegerOrNullValue(record['expires_at_ms']),

@@ -19,9 +19,8 @@ def build_vault_secret_request_tool_definitions() -> dict[str, JSONDict]:
         "vault_secret_request": {
             "title": "Secret Prompt",
             "description": (
-                "Request credentials from the WebUI without returning secrets to the model. "
-                "The tool may optionally offer save-to-vault and returns only an opaque "
-                "secret_handle plus optional saved credential metadata."
+                "Prompt the user for credentials scoped to current_page_url. Returns a "
+                "secret_handle and, if the user saves the credentials, a vault ID."
             ),
             "icons": [build_tool_icon_entry(ICON_LOCK)],
             "input_schema": {

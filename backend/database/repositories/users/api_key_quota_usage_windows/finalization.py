@@ -15,6 +15,10 @@ from database.repositories.users.api_key_quota_config import (
     normalize_quota_config_row,
     sync_get_quota_config_row,
 )
+from database.repositories.users.api_key_quota_usage_windows.notifications import (
+    sync_notify_approaching_quota,
+)
+from database.repositories.users.api_key_quota_usage_windows.state import sync_get_quota_status
 from database.repositories.users.api_key_quota_usage_windows.window_support import (
     normalize_reservation_windows,
     resolve_reservation_id,
@@ -30,10 +34,10 @@ __all__ = ("sync_finalize_quota_reservation",)
 
 def sync_finalize_quota_reservation(
     conn: sqlite3.Connection,
-    key_id: str,
     reservation: JSONDict,
     actual_units: int,
     now_ts: int,
+    notification_max_per_user: int = 1000,
 ) -> None:
     require_unix_epoch_ms(now_ts, error_message="now_ts must be an epoch-millisecond integer.")
     reservation_id_value = reservation.get("reservation_id")
@@ -43,6 +47,13 @@ def sync_finalize_quota_reservation(
     windows = normalize_reservation_windows(reservation.get("windows"))
     if not windows:
         return
+    reservation_row = conn.execute(
+        "SELECT key_id FROM openai_api_key_quota_reservations WHERE reservation_id = ? LIMIT 1",
+        (reservation_id,),
+    ).fetchone()
+    if reservation_row is None:
+        return
+    key_id = str(reservation_row[0])
     estimate_value = reservation.get("estimate_units")
     estimate_candidate = coerce_optional_non_negative_int_strict(estimate_value)
     estimate = estimate_candidate if estimate_candidate is not None else 0
@@ -130,4 +141,7 @@ def sync_finalize_quota_reservation(
             reservation_id,
             key_id,
         ),
+    )
+    sync_notify_approaching_quota(
+        conn, key_id, sync_get_quota_status(conn, key_id, now_ts), now_ts, notification_max_per_user
     )

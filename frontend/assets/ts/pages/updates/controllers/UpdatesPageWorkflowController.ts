@@ -168,7 +168,6 @@ class UpdatesPageWorkflowController {
                 updateProperty: (element, property, value) => this.#dependencies.pageDom.updateProperty(element, property, value),
                 updateCheckerboard: () => this.#dependencies.pageElements.updateCheckerboard(),
                 sanitizeHtml: (value) => this.#dependencies.pageContext.sanitizer.html(value),
-                sanitizeAttribute: (value) => this.#dependencies.pageContext.sanitizer.attribute(value),
                 sanitizeUrl: (value, options) => this.#dependencies.pageContext.sanitizer.url(value, options),
                 renderMarkdown: (value) =>
                     toTrustedHtml(

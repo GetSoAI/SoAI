@@ -17,7 +17,6 @@ from core.automation.protocols_database import (
     DatabaseAutomationRunsProtocol,
     DatabaseAutomationsProtocol,
 )
-from core.chat_presets.protocols import ChatPresetRepositoryProtocol
 from core.conversations.protocols_database_agents import (
     DatabaseAgentEventSequencesProtocol,
     DatabaseAgentPlanProtocol,
@@ -77,10 +76,16 @@ from core.openai.protocols_database_conversations import (
     DatabaseOpenAIConversationsProtocol,
 )
 from core.openai.protocols_database_responses import DatabaseOpenAIResponsesProtocol
+from core.people_chat.protocols import DatabasePeopleChatProtocol
 from core.plugins.protocols_database import DatabasePluginsProtocol
+from core.presets.protocols import PresetRepositoryProtocol
 from core.prompts.protocols_database import DatabasePromptsProtocol
 from core.rag.protocols import DatabaseKnowledgePromptStateProtocol
 from core.skills.protocols import SkillRepositoryProtocol
+from core.studio.protocols_storage import (
+    StudioCatalogPersistenceProtocol,
+    StudioImageArtifactPersistenceProtocol,
+)
 from core.tool_calls.protocols import DatabaseToolCallsProtocol
 from core.users.protocols_database import DatabaseUsersProtocol
 from core.users.protocols_identity_mutations import DatabaseUserMutationsProtocol
@@ -107,7 +112,8 @@ class ApiDatabaseDependencies:
     database_automation_occurrence_deletions: DatabaseAutomationOccurrenceDeletionsProtocol
     database_chat_identity_defaults: DatabaseChatIdentityDefaultsProtocol
     database_chat_model_defaults: DatabaseChatModelDefaultsProtocol
-    database_chat_presets: ChatPresetRepositoryProtocol
+    database_chat_presets: PresetRepositoryProtocol
+    database_studio_presets: PresetRepositoryProtocol
     database_skills: SkillRepositoryProtocol
     database_messages: DatabaseMessagesProtocol
     database_conversation_attachments: DatabaseConversationAttachmentsProtocol
@@ -121,6 +127,7 @@ class ApiDatabaseDependencies:
     database_regenerations: DatabaseConversationRegenerationsProtocol
     database_stream_cancellations: DatabaseConversationStreamCancellationsProtocol
     database_chat_prompt_history: DatabaseChatPromptHistoryProtocol
+    database_people_chat: DatabasePeopleChatProtocol
     database_conversation_drafts: DatabaseConversationDraftsProtocol
     database_password_vault: DatabasePasswordVaultProtocol
     database_agent_turns: DatabaseAgentTurnsProtocol
@@ -135,6 +142,8 @@ class ApiDatabaseDependencies:
     database_mcp: DatabaseMCPProtocol
     database_memory: DatabaseMemoryProtocol
     database_tasks: DatabaseTasksProtocol
+    database_studio_catalog: StudioCatalogPersistenceProtocol
+    database_studio_artifact_records: StudioImageArtifactPersistenceProtocol
     database_openai_conversations: DatabaseOpenAIConversationsProtocol
     database_operation_status: DatabaseOperationStatusProtocol
 
@@ -154,6 +163,7 @@ class ApiDatabaseDependencies:
             database_chat_identity_defaults=self.database_chat_identity_defaults,
             database_chat_model_defaults=self.database_chat_model_defaults,
             database_chat_presets=self.database_chat_presets,
+            database_studio_presets=self.database_studio_presets,
             database_skills=self.database_skills,
             database_conversations=self.database_conversations,
             database_files=self.database_files,
@@ -164,6 +174,7 @@ class ApiDatabaseDependencies:
             database_regenerations=self.database_regenerations,
             database_stream_cancellations=self.database_stream_cancellations,
             database_chat_prompt_history=self.database_chat_prompt_history,
+            database_people_chat=self.database_people_chat,
             database_conversation_drafts=self.database_conversation_drafts,
             database_mcp=self.database_mcp,
             database_memory=self.database_memory,
@@ -188,6 +199,8 @@ class ApiDatabaseDependencies:
             database_licensing_wizard=self.database_licensing_wizard,
             database_prompts=self.database_prompts,
             database_tasks=self.database_tasks,
+            database_studio_catalog=self.database_studio_catalog,
+            database_studio_artifact_records=self.database_studio_artifact_records,
             database_tokens=self.database_tokens,
             database_tool_calls=self.database_tool_calls,
             database_users=self.database_users,

@@ -3,7 +3,7 @@
 
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { DomService, ErrorHandler } from '@core/state/types.ts';
-import type { StatusInput, StatusKey, StatusStreamSnapshot, StreamManagerForStatus } from '@core/state/statusTypes.ts';
+import type { StreamManagerForStatus } from '@core/state/statusTypes.ts';
 
 type StreamManager = StreamManagerForStatus;
 
@@ -47,7 +47,4 @@ interface StatusManagerOptions {
     streamManagerProvider: () => StreamManager;
 }
 
-type StatusStreamCallback = (status: StatusInput) => void;
-
-export type { BackendPayload, StatusManagerOptions, StreamManager, AuthService, ApiClient, StatusStreamCallback };
-export type { StatusInput, StatusKey, StatusStreamSnapshot, StreamManagerForStatus };
+export type { BackendPayload, StatusManagerOptions, StreamManager, AuthService, ApiClient };

@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from core.errors.exceptions import ValidationError
 from core.errors.payload import ErrorPublicPayload
@@ -18,7 +18,9 @@ __all__ = (
     "build_context_budget_unavailable_error",
 )
 
-CONTEXT_BUDGET_UNAVAILABLE_CODE = "context_budget_unavailable"
+CONTEXT_BUDGET_UNAVAILABLE_CODE: Literal["context_budget_unavailable"] = (
+    "context_budget_unavailable"
+)
 CONTEXT_BUDGET_CONFIGURATION_GUIDANCE = (
     "Increase the model context length or reduce the configured compaction output reservation."
 )

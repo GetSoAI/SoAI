@@ -65,6 +65,8 @@ def build_tool_annotation_flags(
 
 def build_search_results_schema(
     item_properties: Mapping[str, JSONValue],
+    *,
+    extra_properties: Mapping[str, JSONValue] | None = None,
 ) -> JSONDict:
     return {
         "type": "object",
@@ -75,6 +77,7 @@ def build_search_results_schema(
                 "items": {"type": "object", "properties": item_properties},
             },
             "count": {"type": "integer"},
+            **(extra_properties or {}),
         },
     }
 

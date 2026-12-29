@@ -40,6 +40,7 @@ from mcp.tools.browser.navigation_fallback_goto import (
 from mcp.tools.browser.navigation_validation import build_navigation_url_candidates
 from mcp.tools.browser.playwright_error_classification import is_download_starting_error
 from mcp.tools.browser.runtime_cache import get_cached_playwright_runtime
+from mcp.tools.browser.session_event_handlers import make_websocket_route_handler
 from mcp.tools.error import MCPToolError
 from webui.manager.media_preview_remote_policy import RemoteMediaPolicy
 
@@ -151,16 +152,21 @@ class LinkPreviewScreenshotCapturer(WebUILinkPreviewScreenshotCapturerProtocol):
         try:
             browser: Browser = await runtime.ensure_browser(profile="default")
             async with asyncio.timeout(wall_clock_timeout_sec):
-                context = await browser.new_context()
-                page: Page = await context.new_page()
-                await page.route(
+                context = await browser.new_context(accept_downloads=False, service_workers="block")
+                await context.route_web_socket(
                     "**/*",
-                    build_link_preview_screenshot_route_handler(
-                        runtime_flags=runtime_flags,
-                        policy=self._deps.policy,
-                        logger=logger,
+                    make_websocket_route_handler(
+                        self._deps.config, self._deps.settings.dns_timeout_sec, runtime_flags
                     ),
                 )
+                route_handler, redirects = build_link_preview_screenshot_route_handler(
+                    runtime_flags=runtime_flags,
+                    policy=self._deps.policy,
+                    logger=logger,
+                )
+                await context.route("**/*", route_handler)
+                await redirects.track_context(context)
+                page: Page = await context.new_page()
                 page.set_default_timeout(timeout_ms)
                 page.set_default_navigation_timeout(timeout_ms)
 

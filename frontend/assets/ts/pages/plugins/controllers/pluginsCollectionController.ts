@@ -43,21 +43,6 @@ class PluginsCollectionController {
         return this.#catalogStore.updateCircuitBreakerState(pluginName, breakerData);
     }
 
-    updatePluginInstallationState(pluginName: string, newState: string, eventData: { context?: JsonValue } = {}): PluginRecord | null {
-        if (!pluginName || !newState) {
-            return null;
-        }
-        const plugin = this.#catalogStore.getPlugin(pluginName);
-        if (!plugin) {
-            return null;
-        }
-        return this.#catalogStore.upsertPlugin({
-            ...plugin,
-            state: newState,
-            ...(eventData.context ? { context: eventData.context } : {})
-        });
-    }
-
     commitCatalogPlugin(plugin: ResourceIncomingValue): PluginRecord | null {
         const jsonPlugin = this.#toJsonPayload(plugin);
         return isPluginRecord(jsonPlugin) ? this.#catalogStore.upsertPlugin(jsonPlugin) : null;

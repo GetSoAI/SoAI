@@ -83,7 +83,6 @@ interface HistoryChartFiltersContract {
     setTimeRangeOptions(options: FilterOptionsInput): HistoryChartFiltersContract;
     setCandleIntervals(intervals: FilterOptionsInput): HistoryChartFiltersContract;
     setValue(type: string, value: string | number | null, notify?: boolean): HistoryChartFiltersContract;
-    updateChartTypeVisibility(chartType: string): void;
     dispose(): void;
 }
 
@@ -133,6 +132,4 @@ interface SyncHistoryCandlestickOptions {
     isCurrent?: (() => boolean) | undefined;
 }
 
-type HistoryChartFilterOptionsInput = FilterOptionsInput;
-
-export type { ApplyHistoryChartDefaultsOptions, ChartFactory, HistoryChartControlsContract, HistoryChartDataTransformsModule, HistoryChartDefaults, HistoryChartDefaultsConstants, HistoryChartFilterOptionsInput, HistoryChartFiltersContract, HistoryChartFormattingRuntimeContract, HistoryChartInstance, HistoryChartOhlcModule, HistoryChartRuntimeContract, InitializeChartOptions, LoadChartDefaultsOptions, ResolvePointBudgetOptions, SyncHistoryCandlestickOptions, SyncHistoryTimeRangeOptions };
+export type { ApplyHistoryChartDefaultsOptions, ChartFactory, HistoryChartControlsContract, HistoryChartDataTransformsModule, HistoryChartDefaults, HistoryChartDefaultsConstants, HistoryChartFiltersContract, HistoryChartFormattingRuntimeContract, HistoryChartInstance, HistoryChartOhlcModule, HistoryChartRuntimeContract, InitializeChartOptions, LoadChartDefaultsOptions, ResolvePointBudgetOptions, SyncHistoryCandlestickOptions, SyncHistoryTimeRangeOptions };

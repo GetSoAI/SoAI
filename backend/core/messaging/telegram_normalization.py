@@ -9,12 +9,12 @@ from core.messaging.inbound_content import (
     bounded_trimmed_text,
     identifier_text,
     provider_epoch_seconds_ms,
-    trimmed_text,
 )
 from core.messaging.ingress_models import (
     MessagingMediaDescriptor,
     NormalizedMessagingEvent,
 )
+from core.validation.strings import coerce_optional_trimmed_str
 
 if TYPE_CHECKING:
     from core.messaging.ingress_models import MessagingIngressClassification, RemoteThreadType
@@ -35,7 +35,7 @@ def _bounded_identifier(value: JSONValue, maximum_length: int) -> str | None:
 
 
 def _thread_type(chat_payload: JSONDict) -> RemoteThreadType:
-    chat_type = trimmed_text(chat_payload.get("type"))
+    chat_type = coerce_optional_trimmed_str(chat_payload.get("type"))
     if chat_type == "private":
         return "private"
     if chat_type in {"group", "supergroup"}:

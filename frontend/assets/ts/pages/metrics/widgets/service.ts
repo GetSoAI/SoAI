@@ -1,20 +1,18 @@
 /* SoAI - Metrics page widgets service [frontend/assets/ts/pages/metrics/widgets/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { toTrustedTableBodyHtml, type TrustedHtml } from '@core/security/public.ts';
+import { securityApi, toTrustedTableBodyHtml } from '@core/security/public.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { getCurrentLocale } from '@core/languageservice/service.ts';
 import { getCollator } from '@core/localization/intlCache.ts';
-import { formatCompactNumber } from '@core/primitives/compactNumber.ts';
 import { uiHtml } from '@core/security/uiHtml.ts';
 import { resolvePluginStatusFromRecord } from '@core/state/pluginStatus.ts';
 import { isFiniteNumber } from '@core/typeGuards.ts';
 import { readRuntimeFiniteNumberOrFallbackValue } from '@core/types/numberCoercionReaders.ts';
 import { isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
-import { applyAdaptiveNumbers, renderAdaptiveNumber } from '@core/ui/adaptiveNumber.ts';
-import { renderMetricsTableStateRow } from '@pages/metrics/rendering/layout/service.ts';
+import { renderMetricsTableNumber, renderMetricsTableStateRow } from '@pages/metrics/rendering/layout/service.ts';
 import type { PluginHealthRow } from '@pages/metrics/types.ts';
-import { updateModelTableSortIndicators, updatePluginHealthSortIndicators } from '@pages/metrics/widgets/effects.ts';
+import { updateModelTableSortIndicators, updatePluginHealthSortIndicators, updateMetricsTableRows } from '@pages/metrics/widgets/effects.ts';
 import { createPluginMetricLookup, resolvePluginName, resolvePluginRequestCount, resolvePluginTokenCount, type PluginMetricLookup } from '@pages/metrics/widgets/mappers.ts';
 import type { MetricsPageWidgetHost } from '@pages/metrics/widgets/types.ts';
 
@@ -52,6 +50,7 @@ const sortPluginHealthRows = (host: MetricsPageWidgetHost, rows: PluginHealthRow
 const sortModelTableRows = (
     host: MetricsPageWidgetHost,
     rows: Array<{
+        modelId: string;
         displayName: string;
         tokens: number;
         statusLabel: string;
@@ -84,15 +83,7 @@ const sortModelTableRows = (
 };
 
 const renderPluginHealthPlaceholder = (host: MetricsPageWidgetHost, bodyElement: HTMLElement): void => {
-    updateMetricsHtmlIfChanged(host, bodyElement, renderMetricsTableStateRow(i18n.t('metrics.plugin_health.noPluginsInstalled'), 4));
-};
-
-const updateMetricsHtmlIfChanged = (host: MetricsPageWidgetHost, element: HTMLElement, html: TrustedHtml): void => {
-    if (element.innerHTML === html.html) {
-        return;
-    }
-    host.owners.pageDom.updateHtml(element, html);
-    host.owners.pageDom.flush();
+    updateMetricsTableRows(host, bodyElement, renderMetricsTableStateRow(i18n.t('metrics.plugin_health.noPluginsInstalled'), 4));
 };
 
 const renderPluginHealthRows = (host: MetricsPageWidgetHost, bodyElement: HTMLElement, rows: PluginHealthRow[]): void => {
@@ -100,14 +91,11 @@ const renderPluginHealthRows = (host: MetricsPageWidgetHost, bodyElement: HTMLEl
     const markup = toTrustedTableBodyHtml(
         sortedRows
             .map((row) => {
-                const requestValue = renderAdaptiveNumber(row.requestsLabel, formatCompactNumber(row.requests), 'ui-adaptive-number metrics-adaptive-number');
-                const tokenValue = renderAdaptiveNumber(row.tokensLabel, formatCompactNumber(row.tokens), 'ui-adaptive-number metrics-adaptive-number');
-                return `<tr><td dir="auto">${row.name}</td><td>${requestValue}</td><td>${tokenValue}</td><td><div class="plugin-status">${row.badge.html}</div></td></tr>`;
+                return `<tr data-metrics-row-key="${securityApi.escapeAttribute(row.name)}"><td dir="auto">${row.name}</td><td>${renderMetricsTableNumber(row.requestsLabel).html}</td><td>${renderMetricsTableNumber(row.tokensLabel).html}</td><td><div class="plugin-status">${row.badge.html}</div></td></tr>`;
             })
             .join('')
     );
-    updateMetricsHtmlIfChanged(host, bodyElement, markup);
-    applyAdaptiveNumbers(bodyElement);
+    updateMetricsTableRows(host, bodyElement, markup);
 };
 
 const createPluginHealthRow = (host: MetricsPageWidgetHost, plugin: JsonObject, status: string, lookup: PluginMetricLookup): PluginHealthRow => {
@@ -182,13 +170,14 @@ const updateModelTable = (host: MetricsPageWidgetHost): void => {
         host.owners.pageElements.setValue('modelUsageCount', i18n.plural('metrics.modelTable.count', availableModels, { count: availableModels }));
     }
     type ModelTableRow = {
+        modelId: string;
         displayName: string;
         tokens: number;
         statusLabel: string;
         requests: number;
     };
     if (models.length === 0) {
-        updateMetricsHtmlIfChanged(host, bodyElement, renderMetricsTableStateRow(i18n.t('metrics.modelTable.noData'), 4));
+        updateMetricsTableRows(host, bodyElement, renderMetricsTableStateRow(i18n.t('metrics.modelTable.noData'), 4));
     } else {
         const rowsData: ModelTableRow[] = models.map((modelId) => {
             const requests = readRuntimeFiniteNumberOrFallbackValue(requestsByModel[modelId], 0) + readRuntimeFiniteNumberOrFallbackValue(requestsByVirtualModel[modelId], 0);
@@ -196,7 +185,7 @@ const updateModelTable = (host: MetricsPageWidgetHost): void => {
             const displayName = modelId.split('/').pop() || modelId;
             const isActive = requests > 0;
             const statusLabel = isActive ? i18n.t('metrics.modelTable.statusActive') : i18n.t('metrics.modelTable.statusIdle');
-            return { displayName, requests, tokens, statusLabel };
+            return { modelId, displayName, requests, tokens, statusLabel };
         });
         const sortedRowsData = sortModelTableRows(host, rowsData);
 
@@ -205,16 +194,13 @@ const updateModelTable = (host: MetricsPageWidgetHost): void => {
                 .map((row) => {
                     const requestsLabel = host.metricsServices.metricsFormatter.number(row.requests);
                     const tokensLabel = host.metricsServices.metricsFormatter.number(row.tokens);
-                    const compactRequestsLabel = formatCompactNumber(row.requests);
-                    const compactTokensLabel = formatCompactNumber(row.tokens);
                     const displayLabel = host.owners.services.sanitizeText(row.displayName);
                     const statusLabel = host.owners.services.sanitizeText(row.statusLabel);
-                    return `<tr><td dir="auto">${displayLabel}</td><td>${renderAdaptiveNumber(requestsLabel, compactRequestsLabel, 'ui-adaptive-number metrics-adaptive-number')}</td><td>${renderAdaptiveNumber(tokensLabel, compactTokensLabel, 'ui-adaptive-number metrics-adaptive-number')}</td><td>${statusLabel}</td></tr>`;
+                    return `<tr data-metrics-row-key="${securityApi.escapeAttribute(row.modelId)}"><td dir="auto">${displayLabel}</td><td>${renderMetricsTableNumber(requestsLabel).html}</td><td>${renderMetricsTableNumber(tokensLabel).html}</td><td>${statusLabel}</td></tr>`;
                 })
                 .join('')
         );
-        updateMetricsHtmlIfChanged(host, bodyElement, tableMarkup);
-        applyAdaptiveNumbers(bodyElement);
+        updateMetricsTableRows(host, bodyElement, tableMarkup);
     }
     const table = host.operations.getCachedUI('modelStatsTable');
     if (table) {

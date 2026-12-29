@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { TrustedHtml } from '@core/security/public.ts';
-import type { ChatAttachmentManager, ChatParameters, Conversation } from '@features/chat/public.ts';
+import type { ChatParameters, Conversation } from '@features/chat/public.ts';
 import type { ChatConversationStateHost } from '@pages/chat/state/ChatConversationStateManager.ts';
 import type { ChatViewStateHost } from '@pages/chat/state/ChatViewStateManager.ts';
 import type { PageServicesOwnerHost } from '@core/routing/pages/basepagecore/PageServices.ts';
@@ -28,8 +28,6 @@ interface ChatPageColorPickerHost extends ChatPageDomHost, ChatConversationState
     isConversationExecuting(conversationId: string): boolean;
 }
 
-type ChatPageInputHintHost = ChatPageDomHost;
-
 type ChatIconResolver = (name: IconName, options?: IconOptions) => TrustedHtml;
 
-export type { ChatAttachmentManager, ChatConversationDomHost, ChatIconResolver, ChatPageColorPickerHost, ChatPageDomHost, ChatPageInputHintHost, ChatParameters };
+export type { ChatConversationDomHost, ChatIconResolver, ChatPageColorPickerHost, ChatPageDomHost, ChatParameters };

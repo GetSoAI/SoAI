@@ -14,11 +14,6 @@ interface DiscoveryServiceRef {
     reset?(): void;
 }
 
-interface AuthManagerContract {
-    isAuthenticated: boolean;
-    logout?: () => void | Promise<void>;
-}
-
 interface FetchConfigInput {
     method?: string;
     headers?: Record<string, string>;
@@ -40,4 +35,4 @@ interface FetchConfig {
     body?: BodyInit;
 }
 
-export type { AuthManagerContract, DiscoveryServiceRef, FetchConfig, FetchConfigInput };
+export type { DiscoveryServiceRef, FetchConfig, FetchConfigInput };

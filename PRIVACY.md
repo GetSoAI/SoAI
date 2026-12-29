@@ -84,8 +84,10 @@ look up official releases and obtain their download locations. Requests identify
 the software with the user agent
 `SoAI (+https://soai.to)` and send no account, deployment, or usage information.
 Application release checks run when an update action or update-status view asks
-for one; they do not run on a background schedule. Downloaded releases are verified
-against a pinned Ed25519 signature before anything is installed.
+for one. An administrator can also turn on `SYSTEM.UPDATER.AUTO_CHECK`, which is
+off by default, to check in the background. The automatic check does
+not download or install anything. Downloaded releases are verified against a pinned
+Ed25519 signature before anything is installed.
 
 As with other HTTPS requests, the receiving server observes the source IP address
 and request time. The Licensor does not combine that information into a user

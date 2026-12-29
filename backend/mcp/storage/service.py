@@ -29,6 +29,7 @@ class MCPStorage:
         self.chroma_path = deps.chroma_path
         self.task_registry: TaskRegistryProtocol = deps.task_registry
         self.embedding_timeout = deps.embedding_timeout
+        self.retrieval_pool = deps.retrieval_pool
         self.model_resolution_service = deps.model_resolution_service
         self.model_information_service = deps.model_information_service
         self.metrics = deps.metrics_manager

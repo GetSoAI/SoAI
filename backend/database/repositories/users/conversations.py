@@ -48,9 +48,6 @@ from database.repositories.users.conversation_sync_operations import (
 from database.repositories.users.conversation_title_search import (
     search_conversation_titles,
 )
-from database.repositories.users.conversation_tool_defaults_commit import (
-    reconcile_conversation_tool_defaults_method,
-)
 from database.repositories.users.domain_event_outbox_dispatch_signal import (
     notify_domain_event_outbox_dispatch_requested,
 )
@@ -65,6 +62,7 @@ if TYPE_CHECKING:
     from core.conversations.settings_commit import (
         ConversationSettingsCommitResult,
     )
+    from core.people_chat.identity import PeopleSession
     from core.types.json import JSONDict
     from database.repositories.dependencies import DatabaseRepositoryDependencies
 
@@ -76,7 +74,6 @@ class DatabaseConversations:
     get_conversation_attention_snapshot = get_conversation_attention_snapshot_method
     mark_conversation_attention_seen = mark_conversation_attention_seen_method
     mark_conversation_attention_seen_through = mark_conversation_attention_seen_through_method
-    reconcile_conversation_tool_defaults = reconcile_conversation_tool_defaults_method
 
     def __init__(self, deps: DatabaseRepositoryDependencies) -> None:
         self.core = deps.core
@@ -222,6 +219,9 @@ class DatabaseConversations:
         conv_id: str,
         user_id: int,
         new_settings: JSONDict,
+        *,
+        expected_workspace_revision: int | None = None,
+        use_for_new_conversations: bool = True,
     ) -> ConversationSettingsCommitResult | None:
         self.core.features.ensure_feature_enabled(FEATURE_PROMPTS)
         result = await self.core.writer.queue_write_operation(
@@ -229,6 +229,8 @@ class DatabaseConversations:
             conv_id,
             user_id,
             new_settings,
+            expected_workspace_revision,
+            use_for_new_conversations=use_for_new_conversations,
         )
         if result is not None and result.conversation_changed:
             notify_domain_event_outbox_dispatch_requested(self.event_bus)
@@ -300,12 +302,16 @@ class DatabaseConversations:
             user_id,
         )
 
-    async def delete_all_conversations(self, user_id: int) -> list[DeletedConversationRecord]:
+    async def delete_all_conversations(
+        self, user_id: int, *, session: PeopleSession | None
+    ) -> list[DeletedConversationRecord]:
         self.core.features.ensure_feature_enabled(FEATURE_PROMPTS)
-        return await self.core.writer.queue_write_operation(
-            sync_delete_all_conversations,
-            user_id,
+        records = await self.core.writer.queue_write_operation(
+            sync_delete_all_conversations, user_id, session
         )
+        if any(record.private for record in records):
+            notify_domain_event_outbox_dispatch_requested(self.event_bus)
+        return records
 
     async def list_conversation_ids_for_deletion(self, user_id: int) -> tuple[str, ...]:
         self.core.features.ensure_feature_enabled(FEATURE_PROMPTS)

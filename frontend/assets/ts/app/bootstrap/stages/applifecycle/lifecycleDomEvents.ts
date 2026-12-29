@@ -1,14 +1,13 @@
 /* SoAI - Frontend application lifecycle DOM event ownership [frontend/assets/ts/app/bootstrap/stages/applifecycle/lifecycleDomEvents.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { TaskManagerApi } from '@app/bootstrap/stages/applifecycle/types.ts';
+import { handleSvgCodePreviewClick } from '@core/richtextrenderer/svgCodePreview.ts';
 import { SETUP_REQUIRED_AUTH_EVENT } from '@core/auth/sessionFailure.ts';
 import { dom } from '@core/dom/dom.ts';
 import { getElementByIdStrict, getEventHub, requireDocument } from '@core/environment/public.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { hasNavigationLossProtection, registerBeforeUnloadPrompt } from '@core/navigationGuards.ts';
-import { isPageTerminating } from '@core/lifecycle/pageTermination.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
 import type { StateManager } from '@core/state/public.ts';
@@ -16,18 +15,15 @@ import { isInstanceOf, isString } from '@core/typeGuards.ts';
 
 interface SetupLifecycleEventListenersOptions {
     tracker: ResourceTracker;
-    taskManager: TaskManagerApi;
     state: StateManager;
     recoverFreshInstallSession: () => Promise<boolean>;
 }
 
-const setupLifecycleEventListeners = ({ tracker, taskManager, state, recoverFreshInstallSession }: SetupLifecycleEventListenersOptions): void => {
+const setupLifecycleEventListeners = ({ tracker, state, recoverFreshInstallSession }: SetupLifecycleEventListenersOptions): void => {
     tracker.track(registerBeforeUnloadPrompt({ hasUnsavedChanges: hasNavigationLossProtection, getMessage: () => i18n.t('settings.unsavedChanges') }));
 
     const documentRef = requireDocument();
-    tracker.addEventListener(documentRef, 'visibilitychange', () => {
-        if (documentRef.hidden && !isPageTerminating()) taskManager.collapse();
-    });
+    tracker.addEventListener(documentRef, 'click', handleSvgCodePreviewClick, { capture: true });
     tracker.addEventListener(documentRef, 'click', (event) => {
         const target = event.target;
         if (!isInstanceOf(target, Element)) return;

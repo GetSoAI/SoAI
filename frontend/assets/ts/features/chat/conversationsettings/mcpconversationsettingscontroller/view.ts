@@ -186,4 +186,4 @@ const syncResetButtons = (host: ConversationSettingsHost, modalRoot: Element | n
     }
 };
 
-export { renderConfig, renderDefaultToolsModal, renderDefaultToolsSummary, resetMcpUi, syncToolsEnabledControl };
+export { renderConfig, renderDefaultToolsModal, renderDefaultToolsSummary, resetMcpUi, syncResetButtons, syncToolsEnabledControl };

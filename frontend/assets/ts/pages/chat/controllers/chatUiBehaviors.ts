@@ -1,15 +1,16 @@
 /* SoAI - Chat page UI behaviors [frontend/assets/ts/pages/chat/controllers/chatUiBehaviors.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { i18n } from '@core/i18n/index.ts';
-import { serverEpochMs } from '@core/time/clock.ts';
+import { insertWithPresence } from '@core/animations/presence/public.ts';
+import { measureUiViewport } from '@core/layout/elementGeometry.ts';
+import { setBackDismissal } from '@core/backDismissal.ts';
 import type { ChatUiStorage } from '@core/chat/protocols.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import type { IconOptions } from '@core/ui/icons/iconservice/public.ts';
-import { applyMcpToolsToggleButtonState, CHAT_SELECTORS, isAgentModeRequiringTools, type Conversation } from '@features/chat/public.ts';
+import { applyMcpToolsToggleButtonState, CHAT_SELECTORS, holdReadingPositionDuringReflow, isAgentModeRequiringTools, type Conversation } from '@features/chat/public.ts';
 import { resolveConversationAuthorityLock } from '@core/chat/conversationAuthorityLock.ts';
 import { CHAT_COMPOSER_ACTIONS_COLLAPSE_BREAKPOINT_PX, CHAT_DESKTOP_BREAKPOINT_PX } from '@pages/chat/contracts/constants.ts';
 import { setupAutoSave, type ChatAutoSavePersistencePort, type TimerHost } from '@pages/chat/controllers/chatAutoSaveController.ts';
@@ -35,6 +36,7 @@ interface UiBehaviorPersistencePort extends ChatAutoSavePersistencePort {
 
 interface UiBehaviorConversationPort {
     getSidebarOpen(): boolean;
+    collapseSidebarIfNarrowViewport(): void;
     setSidebarOpen(open: boolean): void;
     getShowFavoritesAtTop(): boolean;
     setShowFavoritesAtTop(show: boolean): void;
@@ -83,27 +85,23 @@ const createChatUiBehaviorsHost = (source: UiBehaviorSource): UiBehaviorHost => 
     return host;
 };
 
-const formatChatDate = (timestamp: number): string => {
-    const diffMins = (serverEpochMs() - timestamp) / 60000;
-    if (diffMins < 1) return i18n.t('chat.time.justNow');
-    if (diffMins < 60) return i18n.t('chat.time.minutesAgo', { minutes: Math.floor(diffMins) });
-    const diffHours = diffMins / 60;
-    if (diffHours < 24) return i18n.t('chat.time.hoursAgo', { hours: Math.floor(diffHours) });
-    const diffDays = diffHours / 24;
-    if (diffDays < 7) return i18n.t('chat.time.daysAgo', { days: Math.floor(diffDays) });
-    return i18n.formatDate(new Date(timestamp), { year: 'numeric', month: 'short', day: 'numeric' });
-};
-
 const commitSidebarState = (host: UiBehaviorHost, sidebar: Element, open: boolean): void => {
     const { pageDom } = host.presentation;
     const mobile = host.presentation.isMobileSidebarViewport();
+    setBackDismissal(sidebar, open && mobile ? host.conversations.collapseSidebarIfNarrowViewport : null);
     const keepsPeek = !open && !mobile && sidebar.classList.contains(CHAT_SIDEBAR_PEEK_CLASS);
     if (!keepsPeek) pageDom.toggleClass(sidebar, CHAT_SIDEBAR_PEEK_CLASS, false);
     setSidebarRevealed(sidebar, open || keepsPeek);
-    pageDom.toggleClass(sidebar, 'is-open', open);
+    const changed = sidebar.classList.contains('is-open') !== open;
+    const messagesArea = changed ? pageDom.optional(CHAT_SELECTORS.MESSAGES_AREA) : null;
+    const commitOpenState = (): void => pageDom.toggleClass(sidebar, 'is-open', open);
+    if (messagesArea instanceof HTMLElement) holdReadingPositionDuringReflow(messagesArea, commitOpenState);
+    else commitOpenState();
     if (open) syncSidebarHeaderToggle(pageDom, sidebar, mobile);
-    const icon = host.presentation.getCachedIcon(open ? 'panel-left-visible' : 'panel-hidden', { size: 16, strokeWidth: 1.5 });
-    for (const toggleBtn of pageDom.query(CHAT_SELECTORS.SIDEBAR_TOGGLE)) pageDom.updateHtml(toggleBtn, icon);
+    if (changed) {
+        const icon = host.presentation.getCachedIcon(open ? 'panel-left-visible' : 'panel-hidden', { size: 16, strokeWidth: 1.5 });
+        for (const toggleBtn of pageDom.query(CHAT_SELECTORS.SIDEBAR_TOGGLE)) pageDom.updateHtml(toggleBtn, icon);
+    }
     host.presentation.updatePageActionsMenuState();
     syncChatHeaderActionLayout(host);
 };
@@ -169,16 +167,19 @@ const repositionChatHeaderActionToggles = (host: UiBehaviorHost): void => {
     const anchor = anchorCandidate instanceof HTMLElement ? anchorCandidate : null;
 
     for (const toggle of toggles) {
-        if (toggle.parentElement === container) continue;
-        if (anchor) {
-            container.insertBefore(toggle, anchor);
-        } else {
-            container.appendChild(toggle);
-        }
+        insertWithPresence(container, toggle, anchor);
     }
 };
 
+const syncHeaderSearchVisibility = (pageDom: PageDomOwnerHost['pageDom']): void => {
+    const actions = pageDom.optional('.chat-header-actions');
+    if (!(actions instanceof HTMLElement)) return;
+    const finding = pageDom.optional('.conversation-find:not(.u-hidden)') !== null;
+    pageDom.toggleClass(actions, 'u-hidden', finding && measureUiViewport(actions).width <= 640);
+};
+
 const syncChatHeaderActionLayout = (host: UiBehaviorHost): void => {
+    syncHeaderSearchVisibility(host.presentation.pageDom);
     syncChatComposerCollapseState(host);
     repositionChatHeaderActionToggles(host);
 };
@@ -236,7 +237,7 @@ const applyWidescreenMode = (host: UiBehaviorHost): void => {
     host.presentation.pageDom.toggleClass(messagesArea, 'widescreen-mode', shouldEnable);
 };
 
-export { formatChatDate, setupAutoSave, applySidebarState, createChatUiBehaviorsHost, syncChatHeaderActionLayout, toggleFavoritesAtTop, updateHeaderFavoriteButton, updateHeaderToolsToggleButton, applyWidescreenMode };
+export { setupAutoSave, applySidebarState, createChatUiBehaviorsHost, syncHeaderSearchVisibility, syncChatHeaderActionLayout, toggleFavoritesAtTop, updateHeaderFavoriteButton, updateHeaderToolsToggleButton, applyWidescreenMode };
 export type { UiBehaviorHost, TimerHost };
 export interface ChatUiBehaviorsOwner {
     uiBehaviors: UiBehaviorHost;

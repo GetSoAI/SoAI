@@ -3,6 +3,8 @@
 
 import { PAGE_HEADER_STATE_CHANGED_EVENT } from '@core/animations/constants.ts';
 import { getDocument, getWindow } from '@core/environment/public.ts';
+import { scheduleRequiredRender } from '@core/runtime/animationFrames.ts';
+import { isReducedAnimationScope } from '@core/animations/speed.ts';
 import { AnimationFrameRenderQueue } from '@core/animations/renderQueue.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { i18n } from '@core/i18n/index.ts';
@@ -12,7 +14,8 @@ import { ensureError } from '@core/errors/coerce.ts';
 import { bindPageHeaderElements, isHeaderlessComponent, resolveSidebarNavigationDirection, scheduleHeaderBinding, shouldForcePageTitle, teardownPageHeaderObservers } from '@core/layout/header/titlemanager/actions.ts';
 import { detailIsObject, isSoaiOsCapabilitiesInterface, resolveComponent } from '@core/layout/header/titlemanager/guards.ts';
 import type { NavigationDetail, SetCurrentPageTitleOptions, SetHeaderCollapsedOptions, TitleManagerOptions } from '@core/layout/header/titlemanager/types.ts';
-import { formatTabBrandName, normalizeTitle, resolveNavigationTitle, setPageTitleDisplay } from '@core/layout/header/titlemanager/view.ts';
+import { formatTabBrandName, resolveNavigationTitle, setPageTitleDisplay } from '@core/layout/header/titlemanager/view.ts';
+import { collapseWhitespace } from '@core/primitives/text.ts';
 
 const PAGE_TITLE_NAVIGATION_ENTER_ANIMATION = 'page-title-navigation-enter';
 
@@ -30,6 +33,7 @@ export class TitleManager {
     mainObserver: MutationObserver | null;
     headerCollapsed: boolean;
     titleNavigating: boolean;
+    #cancelEntrance: (() => void) | null = null;
     headerBindingQueue: AnimationFrameRenderQueue<() => void> | null;
     navigationStartUnsubscribe: (() => void) | null;
     navigationUnsubscribe: (() => void) | null;
@@ -79,6 +83,7 @@ export class TitleManager {
         const titleNode = this.header.getDom('pageTitle');
         if (titleNode) {
             this.header.on(titleNode, 'animationend', (event: Event) => this.handleTitleAnimationEnd(event));
+            this.header.on(titleNode, 'animationcancel', (event: Event) => this.handleTitleAnimationEnd(event));
             this.header.on(titleNode, 'transitionend', (event: Event) => this.handleTitleTransitionEnd(event));
             this.header.on(titleNode, 'transitioncancel', (event: Event) => this.handleTitleTransitionEnd(event));
         }
@@ -112,13 +117,14 @@ export class TitleManager {
         this.currentComponent = null;
         this.pendingComponent = null;
         const titleNode = this.header.getDom('pageTitle');
-        titleNode?.classList.remove('is-navigating', 'is-navigation-entering');
+        this.#stopEntrance(titleNode);
+        titleNode?.classList.remove('is-navigating');
     }
 
     handleLocalizationChange(): void {
         const previousBrand = this.brand;
         this.brand = this.resolveBrandName();
-        if (normalizeTitle(this.currentTitle) === normalizeTitle(previousBrand)) {
+        if (collapseWhitespace(this.currentTitle) === collapseWhitespace(previousBrand)) {
             this.currentTitle = this.brand;
         }
         this.refreshDisplayedTitle();
@@ -163,11 +169,11 @@ export class TitleManager {
         this.currentComponent = component;
         this.pendingComponent = null;
         this.setHeaderCollapsed(headerless, { force: true });
+        this.bindPageHeaderElements();
         setPageTitleDisplay(this.header, this.resolveCurrentDisplayedTitle(), this.brand);
-        this.writeDocumentTitle(titleValue);
+        this.writeDocumentTitle(this.currentTitle);
         this.setTitleNavigating(false);
         this.header.onSearchNavigation(component);
-        this.bindPageHeaderElements();
     }
 
     bindPageHeaderElements(): void {
@@ -206,6 +212,7 @@ export class TitleManager {
         if (!titleNode || !(event instanceof AnimationEvent) || event.target !== titleNode || event.animationName !== PAGE_TITLE_NAVIGATION_ENTER_ANIMATION) {
             return;
         }
+        if (this.#cancelEntrance || this.#hasActiveEntrance(titleNode)) return;
         titleNode.classList.remove('is-navigation-entering');
         this.clearHiddenPageTitleText();
     }
@@ -216,6 +223,7 @@ export class TitleManager {
         if (!textNode || !(event instanceof TransitionEvent) || event.target !== textNode || event.propertyName !== 'transform') {
             return;
         }
+        if (textNode.getAnimations().some((animation) => animation instanceof CSSTransition && animation.transitionProperty === 'transform' && animation.playState === 'running')) return;
         this.clearHiddenPageTitleText();
     }
 
@@ -233,11 +241,8 @@ export class TitleManager {
     resolveBrandName(): string {
         try {
             const soaiOsCapabilities = this.header.resolveService('core.soaiOsCapabilities', isSoaiOsCapabilitiesInterface, 'SoAI OS capabilities');
-            if (soaiOsCapabilities.isSoaiOsEnabled()) {
-                return normalizeTitle(i18n.t('header.brandNameOs')) || i18n.t('header.brandNameOs');
-            }
-            const normalized = normalizeTitle(i18n.t('header.brandName'));
-            return normalized || i18n.t('header.brandName');
+            const brandName = soaiOsCapabilities.isSoaiOsEnabled() ? i18n.t('header.brandNameOs') : i18n.t('header.brandName');
+            return collapseWhitespace(brandName) || brandName;
         } catch (error) {
             const runtimeError = ensureError(error);
             errorHandler.debug('TitleManager', 'Brand name translation unavailable', runtimeError);
@@ -254,7 +259,7 @@ export class TitleManager {
     }
 
     shouldAnimateTitleNavigation(detail: NavigationDetail, component: string): boolean {
-        return normalizeTitle(this.resolveCurrentDisplayedTitle()) !== normalizeTitle(this.resolvePendingDisplayedTitle(detail, component));
+        return collapseWhitespace(this.resolveCurrentDisplayedTitle()) !== collapseWhitespace(this.resolvePendingDisplayedTitle(detail, component));
     }
 
     resolveCurrentDisplayedTitle(): string {
@@ -280,7 +285,7 @@ export class TitleManager {
 
     setCurrentPageTitle(value: string, options: SetCurrentPageTitleOptions = {}): void {
         const { force = false } = options;
-        const normalized = normalizeTitle(value);
+        const normalized = collapseWhitespace(value);
         if (!normalized || (!force && normalized === this.currentTitle)) {
             return;
         }
@@ -289,22 +294,46 @@ export class TitleManager {
         this.refreshDisplayedTitle();
     }
 
+    #stopEntrance(titleNode: HTMLElement | null): void {
+        this.#cancelEntrance?.();
+        this.#cancelEntrance = null;
+        titleNode?.removeAttribute('data-title-pending');
+        titleNode?.classList.remove('is-navigation-entering');
+    }
+
+    #hasActiveEntrance(titleNode: HTMLElement): boolean {
+        return titleNode.getAnimations().some((animation) => animation instanceof CSSAnimation && animation.animationName === PAGE_TITLE_NAVIGATION_ENTER_ANIMATION && animation.playState === 'running');
+    }
+
     setTitleNavigating(value: boolean): void {
         const titleNode = this.header.getDom('pageTitle');
         if (value) {
+            this.#stopEntrance(titleNode);
             this.titleNavigating = true;
-            titleNode?.classList.remove('is-navigation-entering');
             titleNode?.classList.add('is-navigating');
             return;
         }
         const shouldAnimateEntrance = this.titleNavigating;
         this.titleNavigating = false;
         titleNode?.classList.remove('is-navigating');
-        titleNode?.classList.toggle('is-navigation-entering', shouldAnimateEntrance);
+        if (!shouldAnimateEntrance || !titleNode) return;
+        if (isReducedAnimationScope(titleNode)) {
+            this.clearHiddenPageTitleText();
+            return;
+        }
+        titleNode.setAttribute('data-title-pending', '');
+        titleNode.classList.add('is-navigation-entering');
+        this.#cancelEntrance = scheduleRequiredRender((outcome) => {
+            this.#cancelEntrance = null;
+            titleNode.removeAttribute('data-title-pending');
+            if (outcome === 'frame' && this.#hasActiveEntrance(titleNode)) return;
+            titleNode.classList.remove('is-navigation-entering');
+            this.clearHiddenPageTitleText();
+        });
     }
 
     updateDocumentTitle(value: string): void {
-        const normalized = normalizeTitle(value) || this.brand;
+        const normalized = collapseWhitespace(value) || this.brand;
         this.writeDocumentTitle(normalized);
         this.currentTitle = normalized;
         this.refreshDisplayedTitle();
@@ -312,7 +341,7 @@ export class TitleManager {
 
     writeDocumentTitle(value: string): void {
         const normalizedBrand = formatTabBrandName(this.brand);
-        const normalized = normalizeTitle(value);
+        const normalized = collapseWhitespace(value);
         const documentRef = getDocument();
         documentRef.title = normalized && normalized !== this.brand ? `${normalizedBrand} - ${normalized}` : normalizedBrand;
     }

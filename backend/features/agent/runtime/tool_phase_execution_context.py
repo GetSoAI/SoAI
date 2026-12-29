@@ -6,6 +6,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.concurrency.bounded_blocking import BoundedBlockingPool
+from core.media.vision_preparation_async import VisionPreparationResources
+
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
@@ -39,6 +42,8 @@ __all__ = ("ToolPhaseExecutionContext",)
 
 @dataclass(frozen=True, slots=True)
 class ToolPhaseExecutionContext:
+    file_content_pool: BoundedBlockingPool
+    vision_preparation: VisionPreparationResources
     request_context: RequestContext
     tool_context: MCPToolContext
     tool_call_processor: ToolCallProcessingProtocol

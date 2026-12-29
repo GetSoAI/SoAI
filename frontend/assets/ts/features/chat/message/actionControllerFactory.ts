@@ -1,6 +1,7 @@
 /* SoAI - Chat message action controller factory [frontend/assets/ts/features/chat/message/actionControllerFactory.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { InlineActivityDetailsCancelRequest } from '@features/chat/message/inlineActivityDetailsIdentity.ts';
 import type { AssistantMessageRenderPort } from '@features/chat/message/assistantMessageDomPatch.ts';
 import type { IconOptions } from '@core/ui/icons/iconservice/public.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
@@ -15,6 +16,7 @@ import type { ChatMessageManagerDependencies } from '@features/chat/message/type
 
 interface ChatMessageActionControllerHost {
     assistantRenderPort: AssistantMessageRenderPort;
+    cancelInlineActivityDetailsRender(request: InlineActivityDetailsCancelRequest): void;
     getIcon(name: IconName, options?: IconOptions): TrustedHtml;
     resolveMessageReference(conversation: ConversationContract | null, messageId: string): ResolvedMessageReference;
     resolveMessageContentSegments(message: ChatMessage | null | undefined): MessageSegment[];
@@ -39,6 +41,7 @@ const createChatMessageActions = (inputArguments: { dependencies: ChatMessageMan
         },
         presentation: {
             assistantRenderPort: inputArguments.host.assistantRenderPort,
+            cancelInlineActivityDetailsRender: (request) => inputArguments.host.cancelInlineActivityDetailsRender(request),
             domChangeTarget: inputArguments.domChangeTarget,
             getIcon: (name, options) => inputArguments.host.getIcon(name, options),
             resolveMessageReference: (conversation, messageId) => inputArguments.host.resolveMessageReference(conversation, messageId),

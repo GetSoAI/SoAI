@@ -272,5 +272,5 @@ const decodeWizardStatusLookupResponse = (value: ApiResponsePayload): WizardStat
 
 const isDetailedWizardStatus = (value: WizardStatusLookupResponse): value is WizardStatusResponse => 'schemaVersion' in value;
 
-export { decodeEntitlement, decodeOperation, decodeWizardCompletedSummary, decodeWizardStatusLookupResponse, decodeWizardStatusResponse, decodeStringArray, isDetailedWizardStatus };
+export { requireFingerprint, decodeEntitlement, decodeOperation, decodeWizardCompletedSummary, decodeWizardStatusLookupResponse, decodeWizardStatusResponse, decodeStringArray, isDetailedWizardStatus };
 export type { WizardCompletedSummary, WizardDeclaration, WizardEdition, WizardEntitlementSummary, WizardLicensingCapability, WizardOperationState, WizardOperationSummary, WizardProductScope, WizardResumeStep, WizardSetupState, WizardStatusLookupResponse, WizardStatusResponse };

@@ -6,7 +6,6 @@ import type { NotificationType } from '@core/ui/notifications/types.ts';
 import { AutomationWindowRunsDeleteController } from '@pages/automation/controllers/windowrunstoolbar/deleteController.ts';
 import { resolveAutomationWindowRunsToolbarUi } from '@pages/automation/controllers/windowrunstoolbar/dom.ts';
 import { AutomationWindowRunsSelectionManager } from '@pages/automation/controllers/windowrunstoolbar/selectionManager.ts';
-import { AutomationWindowRunsToolbarController } from '@pages/automation/controllers/windowrunstoolbar/toolbarController.ts';
 import type { AutomationDataService, AutomationOccurrenceResponse } from '@features/automation/public.ts';
 import { buildAutomationZoneKeyForZone } from '@pages/automation/contracts/zoneKey.ts';
 import type { AutomationPageState } from '@pages/automation/types.ts';
@@ -26,7 +25,6 @@ type AutomationWindowRunsPaneControllerDependencies = {
 class AutomationWindowRunsPaneController {
     readonly #dependencies: AutomationWindowRunsPaneControllerDependencies;
     readonly #selection: AutomationWindowRunsSelectionManager;
-    readonly #toolbar: AutomationWindowRunsToolbarController;
     readonly #delete: AutomationWindowRunsDeleteController;
     #windowSignature: string | null = null;
 
@@ -35,7 +33,6 @@ class AutomationWindowRunsPaneController {
         this.#selection = new AutomationWindowRunsSelectionManager({
             queueRender: dependencies.queueRender
         });
-        this.#toolbar = new AutomationWindowRunsToolbarController(this.#selection);
         this.#delete = new AutomationWindowRunsDeleteController({
             owner: dependencies.owner,
             dataService: dependencies.dataService,
@@ -49,7 +46,7 @@ class AutomationWindowRunsPaneController {
 
     dispose(): void {
         this.#delete.dispose();
-        this.#toolbar.dispose();
+        this.#selection.unbindUi();
     }
 
     isSelectionActive(): boolean {
@@ -70,8 +67,8 @@ class AutomationWindowRunsPaneController {
     }
 
     bindUi(windowRunsRoot: HTMLElement, totalRunsCount: number): void {
-        this.#toolbar.bindUi(resolveAutomationWindowRunsToolbarUi(windowRunsRoot));
-        this.#toolbar.updateTotalRunsCount(totalRunsCount);
+        this.#selection.bindUi(resolveAutomationWindowRunsToolbarUi(windowRunsRoot));
+        this.#selection.setTotalRunsCount(totalRunsCount);
     }
 
     enterSelectMode(): void {
@@ -80,15 +77,15 @@ class AutomationWindowRunsPaneController {
             this.#dependencies.setState({ ...state, selectedZoneKey: null });
         }
         this.#dependencies.closeOccurrenceModal();
-        this.#toolbar.enterSelectMode();
+        this.#selection.activate();
     }
 
     exitSelectMode(): void {
-        this.#toolbar.exitSelectMode();
+        this.#selection.deactivate();
     }
 
-    toggleOccurrenceSelected(zoneKey: string): void {
-        this.#toolbar.handleOccurrenceClick(zoneKey);
+    toggleOccurrenceSelected(zoneKey: string, event: Event | null): void {
+        this.#selection.toggleOccurrence(zoneKey, event);
     }
 
     batchDelete(): void {

@@ -60,29 +60,32 @@ class ModelActionsService:
         name: str | None,
         desc: str | None = None,
     ) -> None:
-        _info, _ = await self.model_validate_and_get_context(universal_id)
         updates: JSONDict = {
             key: value
             for key, value in {"display_name": name, "description": desc}.items()
             if value is not None
         }
-        if not updates:
-            return
+        if desc == "":
+            updates["description"] = None
         async with self._deps.model_record_locks[universal_id]:
+            await self.model_validate_and_get_context(universal_id)
+            if not updates:
+                return
             if not await self._deps.database_models.update_model_alias(universal_id, updates):
                 raise ValidationError(f"Failed to update alias for model '{universal_id}'.")
         await self._deps.mutation_effects.publish_catalog_changed()
 
     async def model_delete_alias(self, universal_id: str) -> None:
-        info, _ = await self.model_validate_and_get_context(universal_id)
-        if info.get("display_name") is not None or info.get("description") is not None:
-            async with self._deps.model_record_locks[universal_id]:
-                if not await self._deps.database_models.update_model_alias(
-                    universal_id,
-                    {"display_name": None, "description": None},
-                ):
-                    raise ValidationError(f"Failed to delete alias for model '{universal_id}'.")
-            await self._deps.mutation_effects.publish_catalog_changed()
+        async with self._deps.model_record_locks[universal_id]:
+            info, _ = await self.model_validate_and_get_context(universal_id)
+            if info.get("display_name") is None:
+                return
+            if not await self._deps.database_models.update_model_alias(
+                universal_id,
+                {"display_name": None},
+            ):
+                raise ValidationError(f"Failed to delete alias for model '{universal_id}'.")
+        await self._deps.mutation_effects.publish_catalog_changed()
 
     async def model_update_enabled(self, universal_id: str, enabled: bool) -> None:
         normalized_universal_id = str(universal_id or "").strip()

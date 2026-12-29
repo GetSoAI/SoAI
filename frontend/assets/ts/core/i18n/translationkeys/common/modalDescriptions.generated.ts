@@ -38,5 +38,6 @@ export type CommonModalDescriptionsTranslationKey =
     | 'common.modalDescriptions.settingsApiKeyQuota'
     | 'common.modalDescriptions.settingsExternalAccounts'
     | 'common.modalDescriptions.settingsMcpServer'
+    | 'common.modalDescriptions.studioConfiguration'
     | 'common.modalDescriptions.toolCallOutput'
     | 'common.modalDescriptions.voiceCall';

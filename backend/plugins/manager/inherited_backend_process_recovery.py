@@ -82,6 +82,8 @@ def _resolve_owned_backend_process(
     *,
     backends_directory: str,
 ) -> tuple[str, BackendProcessIdentity] | None:
+    if process.pid <= 0:
+        return None
     try:
         create_time_ms = read_process_create_time_ms(process)
         bootstrap_text = process.environ().get(PLUGIN_WORKER_BOOTSTRAP_ENV, "")

@@ -41,7 +41,7 @@ interface AutomationActionControllerPort {
 interface AutomationWindowRunActions {
     enterWindowRunsSelectMode(): void;
     exitWindowRunsSelectMode(): void;
-    toggleWindowRunsOccurrenceSelected(zoneKey: string): void;
+    toggleWindowRunsOccurrenceSelected(zoneKey: string, event: Event | null): void;
     batchDeleteWindowRunsOccurrences(): void;
     deleteWindowRunsOccurrence(zoneKey: string): void;
 }

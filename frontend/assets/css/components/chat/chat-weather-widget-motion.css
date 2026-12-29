@@ -2,76 +2,304 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    @keyframes assistant-weather-widget-pulse {
-        0%,
-        100% {
-            transform: scale(1);
-            opacity: 1;
-        }
-        50% {
-            transform: scale(1.06);
-            opacity: 0.9;
+    @keyframes assistant-weather-rise {
+        from {
+            opacity: 0;
+            transform: translateY(var(--chat-widget-gap));
         }
     }
 
-    @keyframes assistant-weather-widget-twinkle {
-        0%,
-        100% {
-            opacity: 1;
-        }
-        50% {
-            opacity: 0.8;
+    @keyframes assistant-weather-fade {
+        from {
+            opacity: 0;
         }
     }
 
-    @keyframes assistant-weather-widget-drift {
-        0%,
-        100% {
-            /* direction: physical — weather illustration drift preserves the physical scene */
-            transform: translateX(-0.1em);
-        }
-        50% {
-            /* direction: physical — weather illustration drift preserves the physical scene */
-            transform: translateX(0.1em);
+    @keyframes assistant-weather-pop {
+        from {
+            opacity: 0;
+            scale: 0.6;
         }
     }
 
-    @keyframes assistant-weather-widget-fall {
+    @keyframes assistant-weather-reveal {
+        from {
+            clip-path: inset(0 100% 0 0);
+        }
+
+        to {
+            clip-path: inset(0);
+        }
+    }
+
+    @keyframes assistant-weather-grow-inline {
+        from {
+            transform: scaleX(0);
+        }
+    }
+
+    @keyframes assistant-weather-grow-block {
+        from {
+            transform: scaleY(0);
+        }
+    }
+
+    @keyframes assistant-weather-fall {
         0% {
-            transform: translateY(-0.06em) rotate(0deg);
+            /* direction: physical — weather moves across fixed artwork coordinates */
+            transform: translate(calc(2% + var(--assistant-weather-wind) * 9%), -7%);
+            opacity: 0;
         }
-        50% {
-            transform: translateY(0.06em) rotate(8deg);
+
+        25%,
+        75% {
+            opacity: 1;
         }
+
         100% {
-            transform: translateY(-0.06em) rotate(0deg);
+            /* direction: physical — weather moves across fixed artwork coordinates */
+            transform: translate(calc(-2% - var(--assistant-weather-wind) * 9%), 7%);
+            opacity: 0;
         }
     }
 
-    @keyframes assistant-weather-widget-flash {
-        0%,
-        92%,
+    @keyframes assistant-weather-snow {
+        0% {
+            /* direction: physical — weather moves across fixed artwork coordinates */
+            transform: translate(calc(-2% + var(--assistant-weather-wind) * 12%), -6%) rotate(0deg);
+            opacity: 0;
+        }
+
+        25%,
+        75% {
+            opacity: 1;
+        }
+
+        50% {
+            /* direction: physical — weather moves across fixed artwork coordinates */
+            transform: translate(2%, 0) rotate(40deg);
+        }
+
         100% {
-            opacity: 1;
-        }
-        94% {
-            opacity: 0.55;
-        }
-        96% {
-            opacity: 1;
-        }
-        98% {
-            opacity: 0.7;
+            /* direction: physical — weather moves across fixed artwork coordinates */
+            transform: translate(calc(-2% - var(--assistant-weather-wind) * 12%), 6%) rotate(80deg);
+            opacity: 0;
         }
     }
 
-    @keyframes assistant-weather-widget-breath {
-        0%,
-        100% {
-            opacity: 0.8;
+    @keyframes assistant-weather-turn {
+        0% {
+            transform: rotate(-90deg) scale(0.7);
+            opacity: 0;
         }
-        50% {
+
+        30% {
             opacity: 1;
+        }
+    }
+
+    @keyframes assistant-weather-breathe {
+        50% {
+            transform: scale(1.05);
+        }
+    }
+
+    @keyframes assistant-weather-float {
+        50% {
+            /* direction: physical — weather moves across fixed artwork coordinates */
+            transform: translate(calc(var(--assistant-weather-wind) * -7%), calc(-2.5% + var(--assistant-weather-wind) * 2%));
+        }
+    }
+
+    @keyframes assistant-weather-float-back {
+        50% {
+            /* direction: physical — weather moves across fixed artwork coordinates */
+            transform: translateX(calc(4% + var(--assistant-weather-wind) * 9%));
+        }
+    }
+
+    @keyframes assistant-weather-slide {
+        50% {
+            /* direction: physical — weather moves across fixed artwork coordinates */
+            transform: translateX(calc((5% + var(--assistant-weather-wind) * 8%) * (1 - mod(var(--assistant-weather-layer-order), 2) * 2)));
+        }
+    }
+
+    @keyframes assistant-weather-strike {
+        0% {
+            opacity: 0;
+        }
+
+        6% {
+            transform: scale(1.05);
+            opacity: 1;
+        }
+
+        14% {
+            opacity: 0.25;
+        }
+
+        22%,
+        55% {
+            opacity: 1;
+        }
+
+        100% {
+            opacity: 0;
+        }
+    }
+
+    @keyframes assistant-weather-strike-hold {
+        0% {
+            opacity: 0;
+        }
+
+        6% {
+            transform: scale(1.05);
+            opacity: 1;
+        }
+
+        14% {
+            opacity: 0.25;
+        }
+
+        22%,
+        100% {
+            opacity: 1;
+        }
+    }
+
+    @keyframes assistant-weather-twinkle {
+        50% {
+            transform: scale(0.6);
+            opacity: 0.25;
+        }
+    }
+
+    @keyframes assistant-weather-gust {
+        0% {
+            /* direction: physical — weather moves across fixed artwork coordinates */
+            transform: translateX(-45%);
+            opacity: 0;
+        }
+
+        30%,
+        60% {
+            opacity: 1;
+        }
+
+        100% {
+            /* direction: physical — weather moves across fixed artwork coordinates */
+            transform: translateX(45%);
+            opacity: 0;
+        }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        :where(.chat-container) :is(.assistant-weather-widget__summary > *, .assistant-weather-widget__metric, .assistant-weather-widget__forecast) {
+            animation: assistant-weather-rise var(--duration-400) var(--ease-emphasized) backwards;
+        }
+
+        :where(.chat-container) .assistant-weather-widget__summary > :nth-child(2) {
+            animation-delay: var(--duration-050);
+        }
+
+        :where(.chat-container) :is(.assistant-weather-widget__summary > :nth-child(3), .assistant-weather-widget__metric) {
+            animation-delay: var(--duration-100);
+        }
+
+        :where(.chat-container) .assistant-weather-widget__forecast {
+            animation-delay: var(--duration-150);
+        }
+
+        :where(.chat-container) .assistant-weather-widget__meter::before {
+            transform-origin: calc(50% - 50% * var(--dir-sign)) 50%;
+            animation: assistant-weather-grow-inline var(--duration-800) var(--ease-emphasized) var(--duration-100) backwards;
+        }
+
+        :where(.chat-container) .assistant-weather-widget__curve {
+            animation: assistant-weather-reveal var(--duration-1000) var(--ease-material) var(--duration-100) backwards;
+        }
+
+        :where(.chat-container) .assistant-weather-widget__hour-temp,
+        :where(.chat-container) .assistant-weather-widget__hour-label {
+            animation: assistant-weather-fade var(--duration-400) var(--ease-out) calc(var(--duration-250) + var(--assistant-weather-hour-position) * var(--duration-800)) backwards;
+        }
+
+        :where(.chat-container) .assistant-weather-widget__hour-bar {
+            animation: assistant-weather-grow-block var(--duration-500) var(--ease-spring) calc(var(--duration-200) + var(--assistant-weather-hour-position) * var(--duration-800)) backwards;
+        }
+
+        :where(.chat-container) .assistant-weather-widget__hour:is([data-extreme], [aria-current])::after {
+            animation: assistant-weather-pop var(--duration-400) var(--ease-spring) calc(var(--duration-300) + var(--assistant-weather-hour-position) * var(--duration-800)) backwards;
+        }
+
+        :where(.chat-container) .assistant-weather-widget__sky > .assistant-weather-widget__scene {
+            --assistant-weather-pace: calc(1 + var(--assistant-weather-wind) * 1.4);
+            animation: assistant-weather-pop var(--duration-500) var(--ease-spring) backwards;
+        }
+
+        :where(.chat-container) .assistant-weather-widget__sky [data-layer='sun-rays'] {
+            animation: assistant-weather-turn var(--duration-2000) var(--ease-emphasized) backwards;
+        }
+
+        :where(.chat-container) .assistant-weather-widget__sky :is([data-layer='sun'], [data-layer='moon']) {
+            animation: assistant-weather-breathe var(--duration-3000) var(--ease-in-out) var(--duration-600) 3;
+        }
+
+        :where(.chat-container) .assistant-weather-widget__sky [data-layer^='cloud'] {
+            animation: assistant-weather-float calc(var(--duration-3000) / var(--assistant-weather-pace)) var(--ease-in-out) var(--duration-300) 4;
+        }
+
+        :where(.chat-container) .assistant-weather-widget__sky [data-layer^='cloud'][data-role='back'] {
+            animation: assistant-weather-float-back calc(var(--duration-5000) / var(--assistant-weather-pace)) var(--ease-in-out) 3;
+        }
+
+        :where(.chat-container) .assistant-weather-widget__sky [data-layer='drop'] {
+            animation: assistant-weather-fall calc(var(--duration-800) / (1 + var(--assistant-weather-wind) * 0.5)) var(--ease-linear) calc(var(--duration-300) + var(--assistant-weather-layer-order) * var(--duration-150)) 7;
+        }
+
+        :where(.chat-container) .assistant-weather-widget__sky [data-amount='heavy'] > [data-layer='drop'] {
+            animation-duration: calc(var(--duration-600) / (1 + var(--assistant-weather-wind) * 0.5));
+            animation-iteration-count: 9;
+        }
+
+        :where(.chat-container) .assistant-weather-widget__sky [data-layer='flake'] {
+            animation: assistant-weather-snow calc(var(--duration-2500) / (1 + var(--assistant-weather-wind) * 0.8)) var(--ease-linear) calc(var(--duration-300) + var(--assistant-weather-layer-order) * var(--duration-400)) 3;
+        }
+
+        :where(.chat-container) .assistant-weather-widget__sky [data-layer='bolt'] {
+            transform-origin: 50% 72%;
+            animation: assistant-weather-strike var(--duration-1200) var(--ease-linear) calc(var(--duration-500) + (3 - var(--assistant-weather-layer-order)) * var(--duration-1000)) backwards;
+        }
+
+        :where(.chat-container) .assistant-weather-widget__sky [data-layer='bolt']:not([data-role]) {
+            animation-name: assistant-weather-strike-hold;
+        }
+
+        :where(.chat-container) .assistant-weather-widget__sky [data-layer='mist'] {
+            animation: assistant-weather-slide calc(var(--duration-3000) / var(--assistant-weather-pace)) var(--ease-in-out) 3;
+        }
+
+        :where(.chat-container) .assistant-weather-widget__sky [data-layer='star'] {
+            animation: assistant-weather-twinkle var(--duration-2000) var(--ease-in-out) calc(var(--duration-400) + var(--assistant-weather-layer-order) * var(--duration-500)) 3;
+        }
+
+        :where(.chat-container) .assistant-weather-widget__sky [data-layer='gust'] {
+            animation: assistant-weather-gust var(--duration-1500) var(--ease-material) calc(var(--duration-500) + var(--assistant-weather-layer-order) * var(--duration-600)) 4 both;
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        :where(.chat-container) .assistant-weather-widget__hours,
+        :where(.chat-container) .assistant-weather-widget__hour::before,
+        :where(.chat-container) .assistant-weather-widget__hour::after,
+        :where(.chat-container) .assistant-weather-widget__hour-bar,
+        :where(.chat-container) .assistant-weather-widget__hour-temp,
+        :where(.chat-container) .assistant-weather-widget__hour-label,
+        :where(.chat-container) .assistant-weather-widget__forecast::before,
+        :where(.chat-container) .assistant-weather-widget__day {
+            transition: none;
         }
     }
 }

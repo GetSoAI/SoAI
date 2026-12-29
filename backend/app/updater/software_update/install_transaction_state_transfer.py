@@ -6,6 +6,10 @@ from __future__ import annotations
 import os
 
 from app.backup.backup_removal import sync_remove_tree_no_symlinks
+from app.updater.software_update.activation_state import (
+    ACTIVATION_IDENTITY_FILENAME,
+    read_update_activation_identity,
+)
 from app.updater.software_update.install_transaction_inventory import installed_original_path
 from app.updater.software_update.install_transaction_persisted_state import (
     PERSISTED_STATE_DIRECTORY,
@@ -18,10 +22,12 @@ from app.updater.software_update.install_transaction_state import (
     UpdateTransactionPaths,
     is_preserved_top_level_item,
 )
-from core.bootstrap.install_payload_transaction import copy_install_entry, replace_install_entry
+from core.bootstrap.install_payload_copy import copy_install_entry
+from core.bootstrap.install_payload_transaction import replace_install_entry
+from core.bootstrap.windows_product_registration import synchronize_windows_product_version
 from core.errors.exceptions import StateError
 from core.filesystem.atomic_write_primitives import fsync_directory
-from core.filesystem.file_sync import fsync_install_entry
+from core.filesystem.install_tree_sync import fsync_install_tree
 
 __all__ = (
     "remove_candidate_application_roots",
@@ -52,6 +58,12 @@ def remove_candidate_application_roots(
 def restore_application_update_state(
     paths: UpdateTransactionPaths, *, persisted_state_present: bool
 ) -> None:
+    if os.path.isfile(os.path.join(paths.transaction_path, ACTIVATION_IDENTITY_FILENAME)):
+        identity = read_update_activation_identity(paths)
+        if identity.edition == "soai-core":
+            synchronize_windows_product_version(
+                paths.base_path, product_version=identity.from_version
+            )
     for item_name in os.listdir(paths.rollback_old_path):
         if item_name == MANAGED_ROLLBACK_DIR or (
             persisted_state_present and item_name == PERSISTED_STATE_DIRECTORY
@@ -60,7 +72,7 @@ def restore_application_update_state(
         source_item = os.path.join(paths.rollback_old_path, item_name)
         destination_item = os.path.join(paths.base_path, item_name)
         replace_install_entry(source_item, paths.base_path, staging_root=paths.transaction_path)
-        fsync_install_entry(destination_item)
+        fsync_install_tree(destination_item)
 
 
 def copy_persisted_update_state(
@@ -75,7 +87,6 @@ def copy_persisted_update_state(
         )
         destination = os.path.join(paths.rollback_old_path, *slot.split("/"))
         copy_install_entry(source, os.path.dirname(destination))
-        fsync_install_entry(destination)
 
 
 def _replace_directory(
@@ -121,7 +132,7 @@ def restore_persisted_update_state(
                 if os.path.isdir(destination):
                     sync_remove_tree_no_symlinks(destination)
                 copy_install_entry(source, os.path.dirname(destination))
-            fsync_install_entry(destination)
+            fsync_install_tree(destination)
         elif os.path.lexists(destination):
             sync_remove_tree_no_symlinks(destination)
         if destination in state.directory_destinations and slot not in state.original_entries:

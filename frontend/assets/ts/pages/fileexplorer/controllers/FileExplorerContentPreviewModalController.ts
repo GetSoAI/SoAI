@@ -1,11 +1,14 @@
 /* SoAI - File explorer page control layer content preview modal controller [frontend/assets/ts/pages/fileexplorer/controllers/FileExplorerContentPreviewModalController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { LifecycleRun } from '@core/lifecycle/lifecycleScope.ts';
+import { createFileExplorerImageEdit, type FileExplorerImageEditingHost } from '@pages/fileexplorer/controllers/fileExplorerImageEditingController.ts';
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import { FileExplorerContentPreviewImageCacheController } from '@pages/fileexplorer/controllers/FileExplorerContentPreviewImageCacheController.ts';
-import { isFileBrowserAudioPreviewMimeType, isFileBrowserImagePreviewMimeType, isFileBrowserTextPreviewMimeType, isFileBrowserVideoPreviewMimeType } from '@core/fileexplorerbrowser/mediaClassification.ts';
+import type { FileBrowserReadPayload, FileBrowserMetadata } from '@core/fileexplorerbrowser/types.ts';
+import type { FileTextSaveDraft } from '@core/fileexplorerbrowser/fileTextSaveTransaction.ts';
+import { createFileTextPreview, prepareFilePreview, readFileTextPreview } from '@core/fileexplorerbrowser/previewPreparation.ts';
 import type { BufferedApiResponse } from '@core/api/bufferedResponse.ts';
-import type { FileBrowserMetadata } from '@core/fileexplorerbrowser/types.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import type { ModalPresenterApi } from '@core/modals/modalPresenter.ts';
 import { modalUiSelector } from '@core/modals/uiIds.ts';
@@ -13,31 +16,35 @@ import { ResourceTracker } from '@core/resourcetracker/service.ts';
 import { createSaveController, SAVE_HEADER_PRIORITY_MODAL, type SaveController } from '@core/save/public.ts';
 import { setAriaBusy } from '@core/ui/controls/ariaBusy.ts';
 import { CONTENT_PREVIEW_MODAL_ID } from '@core/ui/modals/contentpreview/constants.ts';
-import { createDocumentContentPreviewRequest, createMediaContentPreviewRequest, createTextContentPreviewRequest } from '@core/ui/modals/contentpreview/requestFactories.ts';
+import { buildFileExplorerPreviewUrl } from '@core/api/endpoints/fileExplorerPaths.ts';
+import { createDocumentOrPdfContentPreviewRequest } from '@core/ui/modals/contentpreview/pdfPreview.ts';
+import { createMediaContentPreviewRequest } from '@core/ui/modals/contentpreview/requestFactories.ts';
 import { resolveFileExplorerPreviewHeaderDescription } from '@core/ui/modals/contentpreview/headerDescriptions.ts';
 import { requireContentPreviewModalService } from '@core/ui/modals/contentpreview/service.ts';
-import type { ContentPreviewImageNavigationDirection, ContentPreviewTextBaseline, ContentPreviewTextDraftSnapshot, ContentPreviewTextSaveResult } from '@core/ui/modals/contentpreview/types.ts';
+import type { ContentPreviewImageNavigationDirection, ContentPreviewMediaRequest, ContentPreviewTextSaveResult } from '@core/ui/modals/contentpreview/types.ts';
 import type { NotificationType } from '@core/ui/notifications/notifications.ts';
 import { filenameFromPath } from '@pages/fileexplorer/controllers/fileExplorerOperations.ts';
-import { createFileExplorerContentPreviewMedia, revokeFileExplorerContentPreviewMediaUrl, type FileExplorerContentPreviewMediaType } from '@pages/fileexplorer/controllers/FileExplorerContentPreviewMediaController.ts';
-import { copyFileExplorerContentPreviewSoaiLink, copyFileExplorerContentPreviewText } from '@pages/fileexplorer/controllers/FileExplorerContentPreviewTransferController.ts';
+import { reportFileExplorerOperationFailure } from '@pages/fileexplorer/controllers/fileExplorerHttpErrorController.ts';
+import type { FileExplorerControllerHost } from '@pages/fileexplorer/types.ts';
+import { createFileExplorerContentPreviewMedia, revokeFileExplorerContentPreviewMediaUrl, type FileExplorerContentPreviewMedia, type FileExplorerContentPreviewMediaType } from '@pages/fileexplorer/controllers/fileExplorerContentPreviewMediaController.ts';
+import { copyFileExplorerContentPreviewSoaiLink, copyFileExplorerContentPreviewText } from '@pages/fileexplorer/controllers/fileExplorerContentPreviewTransferController.ts';
 import { FileExplorerContentPreviewImageNavigationController } from '@pages/fileexplorer/controllers/FileExplorerContentPreviewImageNavigationController.ts';
 import { FileExplorerContentPreviewModalStateController } from '@pages/fileexplorer/controllers/FileExplorerContentPreviewModalStateController.ts';
 import { FileExplorerContentPreviewObjectUrlController } from '@pages/fileexplorer/controllers/FileExplorerContentPreviewObjectUrlController.ts';
 import { FileExplorerContentPreviewRequestController } from '@pages/fileexplorer/controllers/FileExplorerContentPreviewRequestController.ts';
 
-interface FileExplorerContentPreviewModalHost {
+interface FileExplorerContentPreviewModalHost extends FileExplorerImageEditingHost {
     readonly owner: PresentationOwner;
     requireHTMLElement(selector: string, context?: HTMLElement): HTMLElement;
     modalPresenter: ModalPresenterApi;
     showNotification(message: string, type: NotificationType): void;
-    readPath(path: string): Promise<{ path: string; content: string }>;
-    loadMetadata(path: string, signal?: AbortSignal): Promise<FileBrowserMetadata>;
+    handleError: FileExplorerControllerHost['handleError'];
+    readPath(path: string, signal?: AbortSignal, encoding?: 'windows-1252'): Promise<FileBrowserReadPayload>;
     downloadResponse(path: string, signal?: AbortSignal): Promise<BufferedApiResponse>;
     downloadPath(path: string): Promise<void>;
-    writeFile(path: string, content: string): Promise<void>;
+    writeFile(path: string, content: string, digest: string): Promise<void>;
     createFile(path: string, content: string): Promise<void>;
-    movePath(sourcePath: string, destinationPath: string): Promise<void>;
+    movePath(sourcePath: string, destinationPath: string, digest: string): Promise<void>;
     getCurrentFolderImagePaths(): readonly string[];
     runWithBoundary(operation: string, task: () => Promise<void>): Promise<void>;
 }
@@ -95,60 +102,64 @@ class FileExplorerContentPreviewModalController {
 
     async #show(path: string, imageNavigationDirection: ContentPreviewImageNavigationDirection | null): Promise<void> {
         const normalized = this.#previewRequest.requirePath(path, 'File content preview modal requires a file path');
-        const sequence = this.#previewRequest.begin(normalized);
+        const service = requireContentPreviewModalService();
+        const run = service.beginOpen(this.#host.owner);
+        if (!run) return;
+        this.#previewRequest.begin(normalized, run);
         this.#state.invalidatePendingSaveResult();
         try {
-            const metadata = await this.#host.loadMetadata(normalized, this.#previewRequest.signal());
-            if (!this.#previewRequest.isCurrent(sequence)) {
+            const signal = run.signal;
+            const preview = await prepareFilePreview(normalized, signal, (requestedPath, requestSignal) => this.#host.loadMetadata(requestedPath, requestSignal), 'explorer');
+            if (!this.#isCurrent(run)) return;
+            if (preview === null) throw new Error('File content preview modal requires a file path');
+            const { metadata, headerDescription, type } = preview;
+            if (type === 'image' || type === 'audio' || type === 'video') {
+                await this.#showMedia(normalized, type, run, headerDescription, type === 'image' ? imageNavigationDirection : null, metadata);
                 return;
             }
-            if (metadata.isDirectory) {
-                throw new Error('File content preview modal requires a file path');
-            }
-            const headerDescription = resolveFileExplorerPreviewHeaderDescription(metadata);
-            if (isFileBrowserImagePreviewMimeType(metadata.mimeType)) {
-                await this.#showMedia(normalized, 'image', sequence, headerDescription, imageNavigationDirection, metadata);
+            if (type !== 'text') {
+                this.#showDocument(normalized, run, headerDescription, metadata);
                 return;
             }
-            if (isFileBrowserAudioPreviewMimeType(metadata.mimeType)) {
-                await this.#showMedia(normalized, 'audio', sequence, headerDescription, null, metadata);
+            const result = await readFileTextPreview(metadata, this.#host.owner, signal, (encoding) => this.#host.readPath(normalized, signal, encoding));
+            if (!this.#isCurrent(run)) {
                 return;
             }
-            if (isFileBrowserVideoPreviewMimeType(metadata.mimeType)) {
-                await this.#showMedia(normalized, 'video', sequence, headerDescription, null, metadata);
+            if (!result) {
+                this.#showDocument(normalized, run, headerDescription, metadata);
                 return;
             }
-            if (!isFileBrowserTextPreviewMimeType(metadata.mimeType)) {
-                this.#showDocument(normalized, sequence, headerDescription);
-                return;
-            }
-            const result = await this.#host.readPath(normalized);
-            if (!this.#previewRequest.isCurrent(sequence)) {
-                return;
-            }
-            this.#openTextPreview(result.path, result.content, headerDescription, true, false);
-            this.#state.setTextBaseline(result.path, result.content, { isNewFile: false });
+            this.#openTextPreview(run, result.path, result, headerDescription, true, false, metadata.typeId === 'config' && metadata.mimeType === 'text/plain');
             const modalRoot = this.#host.modalPresenter.requireElement(CONTENT_PREVIEW_MODAL_ID);
             this.#ensureWired(modalRoot);
-            this.#attachSave(modalRoot);
+            if (result.editable) this.#attachSave(modalRoot);
+            else this.#save.attach({ resolveSaveButtons: () => [], enableHeaderAction: false, autoNotifyRoot: null });
             this.#objectUrl.replace(null);
         } catch (error) {
-            if (this.#previewRequest.isCurrent(sequence)) {
-                const runtimeError = ensureError(error);
+            if (this.#isCurrent(run)) {
                 this.#previewRequest.setCurrentPath(this.#state.getPath());
-                throw runtimeError;
+                reportFileExplorerOperationFailure(this.#host, ensureError(error), 'File Explorer preview failed');
             }
+        } finally {
+            service.finishOpen(run);
         }
     }
 
-    #showDocument(path: string, sequence: number, headerDescription: string): void {
-        if (!this.#previewRequest.isCurrent(sequence)) {
+    #isCurrent(run: LifecycleRun): boolean {
+        return this.#previewRequest.isCurrent(run) && (this.#host.owner.type === 'global' || this.#host.owner.admission.isCurrent());
+    }
+
+    #showDocument(path: string, run: LifecycleRun, headerDescription: string, metadata: FileBrowserMetadata): void {
+        if (!this.#isCurrent(run)) {
             return;
         }
         const normalized = this.#previewRequest.requirePath(path, 'File content preview modal requires a file path');
 
         requireContentPreviewModalService().open(
-            createDocumentContentPreviewRequest({
+            createDocumentOrPdfContentPreviewRequest({
+                mimeType: metadata.mimeType,
+                contentLength: metadata.size,
+                pdfSourceUrl: buildFileExplorerPreviewUrl(metadata.path, false),
                 owner: this.#host.owner,
                 scope: 'fileExplorer',
                 type: 'document',
@@ -158,7 +169,8 @@ class FileExplorerContentPreviewModalController {
                 onRequestDownload: async (): Promise<void> => await this.#state.downloadCurrent(),
                 onRequestAttach: async (): Promise<void> => await copyFileExplorerContentPreviewSoaiLink(this.#host, this.#state.getPath()),
                 openSourceUrl: null
-            })
+            }),
+            run
         );
 
         this.#state.setTextBaseline(normalized, '', { isNewFile: false });
@@ -168,36 +180,28 @@ class FileExplorerContentPreviewModalController {
         this.#objectUrl.replace(null);
     }
 
-    async #showMedia(path: string, type: FileExplorerContentPreviewMediaType, sequence: number, headerDescription: string, imageNavigationDirection: ContentPreviewImageNavigationDirection | null, metadata: FileBrowserMetadata): Promise<void> {
-        const previewMedia = type === 'image' ? await this.#imageCache.take(metadata, this.#previewRequest.signal()) : await createFileExplorerContentPreviewMedia(this.#host, path, this.#previewRequest.signal());
-        if (!this.#previewRequest.isCurrent(sequence)) {
-            revokeFileExplorerContentPreviewMediaUrl(previewMedia.sourceUrl);
-            return;
-        }
+    async #showMedia(path: string, type: FileExplorerContentPreviewMediaType, run: LifecycleRun, headerDescription: string, imageNavigationDirection: ContentPreviewImageNavigationDirection | null, metadata: FileBrowserMetadata): Promise<void> {
+        const signal = run.signal;
+        const previewMedia = type === 'image' ? await this.#imageCache.take(metadata, signal) : await createFileExplorerContentPreviewMedia(this.#host, metadata, signal);
         try {
-            const request = createMediaContentPreviewRequest({
-                owner: this.#host.owner,
-                scope: 'fileExplorer',
-                type,
-                headerDescription,
-                title: filenameFromPath(path),
-                sourceUrl: previewMedia.sourceUrl,
-                imageMetadata: previewMedia.imageMetadata,
-                imageNavigation: type === 'image' ? this.#imageNavigation.createNavigation() : null,
-                sourceReference: { type: 'path', value: path },
-                onRequestDownload: async (): Promise<void> => await this.#state.downloadCurrent(),
-                onRequestAttach: async (): Promise<void> => await copyFileExplorerContentPreviewSoaiLink(this.#host, this.#state.getPath()),
-                openSourceUrl: null
-            });
+            if (!this.#isCurrent(run)) {
+                revokeFileExplorerContentPreviewMediaUrl(previewMedia.sourceUrl);
+                return;
+            }
+            const request = this.#createMediaRequest(path, type, headerDescription, previewMedia);
             const service = requireContentPreviewModalService();
             if (imageNavigationDirection === null) {
-                service.open(request);
+                service.open(request, run);
             } else {
                 const committed = await service.completeImageNavigation(request, imageNavigationDirection);
                 if (!committed) {
                     revokeFileExplorerContentPreviewMediaUrl(previewMedia.sourceUrl);
                     return;
                 }
+            }
+            if (!this.#isCurrent(run)) {
+                revokeFileExplorerContentPreviewMediaUrl(previewMedia.sourceUrl);
+                return;
             }
             this.#objectUrl.replace(previewMedia.sourceUrl);
             this.#state.setTextBaseline(path, '', { isNewFile: false });
@@ -215,12 +219,46 @@ class FileExplorerContentPreviewModalController {
         }
     }
 
+    #createMediaRequest(path: string, type: FileExplorerContentPreviewMediaType, headerDescription: string | null, media: FileExplorerContentPreviewMedia): ContentPreviewMediaRequest {
+        const raster = media.staticImage;
+        return createMediaContentPreviewRequest({
+            owner: this.#host.owner,
+            scope: 'fileExplorer',
+            type,
+            headerDescription,
+            title: filenameFromPath(path),
+            sourceUrl: media.sourceUrl,
+            imageMetadata: media.imageMetadata,
+            imageNavigation: type === 'image' ? this.#imageNavigation.createNavigation() : null,
+            imageEdit: raster
+                ? createFileExplorerImageEdit(this.#host, path, raster, this.#previewRequest.signal(), (copyPath, blob, exported) => {
+                      const sourceUrl = URL.createObjectURL(blob);
+                      this.#imageNavigation.recordSavedCopy(path, copyPath);
+                      this.#previewRequest.setCurrentPath(copyPath);
+                      this.#state.setTextBaseline(copyPath, '', { isNewFile: false });
+                      this.#objectUrl.replace(sourceUrl);
+                      return this.#createMediaRequest(copyPath, 'image', resolveFileExplorerPreviewHeaderDescription({ typeId: 'pngImage', mimeType: exported.mimeType }), {
+                          sourceUrl,
+                          imageMetadata: { contentType: exported.mimeType, contentLength: blob.size },
+                          staticImage: exported
+                      });
+                  })
+                : 'unavailable',
+            resolveWorkspacePath: async () => path,
+            sourceReference: { type: 'path', value: path },
+            onRequestDownload: async (): Promise<void> => await this.#host.downloadPath(path),
+            onRequestAttach: async (): Promise<void> => await copyFileExplorerContentPreviewSoaiLink(this.#host, path),
+            openSourceUrl: null
+        });
+    }
+
     showNewFile(path: string): void {
         const normalized = this.#previewRequest.requirePath(path, 'New file path is required');
-        this.#previewRequest.begin(normalized);
         const service = requireContentPreviewModalService();
-        this.#openTextPreview(normalized, '', null, false, true);
-        this.#state.setTextBaseline(normalized, '', { isNewFile: true });
+        const run = service.beginOpen(this.#host.owner);
+        if (!run) return;
+        this.#previewRequest.begin(normalized, run);
+        this.#openTextPreview(run, normalized, null, null, false, true);
         const modalRoot = this.#host.modalPresenter.requireElement(CONTENT_PREVIEW_MODAL_ID);
         this.#ensureWired(modalRoot);
         this.#attachSave(modalRoot);
@@ -228,35 +266,25 @@ class FileExplorerContentPreviewModalController {
         service.enterEditMode();
     }
 
-    #openTextPreview(path: string, content: string, headerDescription: string | null, allowAttach: boolean, isUnsavedDraft: boolean): void {
-        const baseline: ContentPreviewTextBaseline = Object.freeze({
-            title: filenameFromPath(path),
-            content,
-            promptColor: null
-        });
-        requireContentPreviewModalService().open(
-            createTextContentPreviewRequest({
+    #openTextPreview(run: LifecycleRun, path: string, preview: FileBrowserReadPayload | null, headerDescription: string | null, allowAttach: boolean, isUnsavedDraft: boolean, configuration = false): void {
+        const request = createFileTextPreview(
+            path,
+            preview,
+            {
                 owner: this.#host.owner,
-                scope: 'fileExplorer',
-                type: 'text',
                 headerDescription,
-                baseline,
-                editable: true,
                 isUnsavedDraft,
-                languageMode: 'default',
-                disableCopyWhenEmpty: false,
-                disableDownloadWhenEmpty: false,
-                colorToolkit: null,
-                sourceReference: { type: 'path', value: path },
-                onRequestSave: async (draft: ContentPreviewTextDraftSnapshot): Promise<ContentPreviewTextSaveResult | null> => await this.#applyTextSave(draft),
+                onRequestSave: async (draft: FileTextSaveDraft, digest): Promise<ContentPreviewTextSaveResult | null> => await this.#applyTextSave(draft, digest),
                 onRequestDownload: async (): Promise<void> => await this.#state.downloadCurrent(),
                 onRequestCopy: async (text: string): Promise<void> => await copyFileExplorerContentPreviewText(this.#host, text),
                 onRequestAttach: allowAttach ? async (): Promise<void> => await copyFileExplorerContentPreviewSoaiLink(this.#host, this.#state.getPath()) : null,
-                enhance: null,
                 openSourceUrl: null,
                 onStatePotentiallyChanged: () => this.#save.notifyChanged()
-            })
+            },
+            configuration
         );
+        requireContentPreviewModalService().open(request, run);
+        this.#state.setTextBaseline(path, request.baseline.content, { isNewFile: preview === null });
     }
 
     dispose(): void {
@@ -278,6 +306,7 @@ class FileExplorerContentPreviewModalController {
     }
 
     #onModalClose(): void {
+        this.#imageNavigation.clearSavedCopy();
         this.#previewRequest.clear();
         this.#imageCache.clear();
         this.#objectUrl.revoke();
@@ -300,8 +329,8 @@ class FileExplorerContentPreviewModalController {
         });
     }
 
-    async #applyTextSave(draft: ContentPreviewTextDraftSnapshot): Promise<ContentPreviewTextSaveResult | null> {
-        const result = await this.#state.applySave(draft);
+    async #applyTextSave(draft: FileTextSaveDraft, digest: string | null): Promise<ContentPreviewTextSaveResult | null> {
+        const result = await this.#state.applySave(draft, digest);
         if (result?.sourceReference?.type === 'path') {
             this.#previewRequest.setCurrentPath(result.sourceReference.value);
         }

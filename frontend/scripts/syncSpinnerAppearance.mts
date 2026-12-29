@@ -23,18 +23,24 @@ const normalizeCssValue = (text: string): string =>
         .replace(/\s*([(),])\s*/gu, '$1')
         .trim();
 const appearanceProperties = new Set(['background-image', 'mask', 'border-radius']);
-let trail = '';
-source.walkDecls('--soai-spinner-trail', (declaration) => {
-    trail = declaration.value;
+const sharedGeometryProperties = ['--soai-spinner-head-radius', '--soai-spinner-head-inset', '--soai-spinner-head-cap', '--soai-spinner-head', '--soai-spinner-ring-mask', '--soai-spinner-trail'];
+const sharedGeometry = new Map<string, string>();
+source.walkRules((rule) => {
+    if (!rule.selectors.includes(':where(.loading-spinner)') || rule.parent?.type !== 'atrule' || rule.parent.name !== 'layer') return;
+    rule.walkDecls((declaration) => {
+        if (!sharedGeometryProperties.includes(declaration.prop)) return;
+        if (sharedGeometry.has(declaration.prop)) throw new Error(`Duplicate canonical spinner declaration: ${declaration.prop}`);
+        sharedGeometry.set(declaration.prop, declaration.value);
+    });
 });
-if (!trail) throw new Error('Canonical spinner trail is required.');
+if (sharedGeometry.size !== sharedGeometryProperties.length) throw new Error('Canonical spinner head, ring and trail are required.');
 const appearance = new Map<string, string>();
 source.walkRules((rule) => {
     if (!rule.selectors.includes(':where(.loading-spinner)')) return;
     rule.walkDecls((declaration) => {
         if (!appearanceProperties.has(declaration.prop)) return;
         if (appearance.has(declaration.prop)) throw new Error(`Duplicate spinner appearance declaration: ${declaration.prop}`);
-        appearance.set(declaration.prop, declaration.prop === 'background-image' ? 'none' : declaration.value);
+        appearance.set(declaration.prop, declaration.prop === 'border-radius' ? declaration.value : 'none');
     });
 });
 if (appearance.size !== appearanceProperties.size) throw new Error('Canonical spinner appearance is incomplete.');
@@ -60,16 +66,7 @@ target.walkRules((rule) => {
 {
     const rule = targetAppearanceRules[0];
     if (rule === undefined) throw new Error('Target spinner is required.');
-    const expected = new Map([
-        ['--soai-spinner-angle', '0deg'],
-        ['--soai-spinner-trail', trail],
-        ['--soai-spinner-duration', values.target === 'frontend' ? 'var(--spinner-duration-1000)' : '1000ms'],
-        ['--soai-spinner-easing', values.target === 'frontend' ? 'var(--ease-linear)' : 'linear'],
-        ['--motion-essential-duration', '0ms'],
-        ['position', 'relative'],
-        ['overflow', 'clip'],
-        ['animation', values.target === 'frontend' ? 'preloader-spinner-fade-in var(--duration-1000) var(--ease-out) both' : 'none']
-    ]);
+    const expected = new Map([['--soai-spinner-angle', '0deg'], ...sharedGeometry, ['--soai-spinner-duration', values.target === 'frontend' ? 'var(--spinner-duration-1000)' : '1000ms'], ['--soai-spinner-easing', values.target === 'frontend' ? 'var(--ease-linear)' : 'linear'], ['--motion-essential-duration', '0ms'], ['position', 'relative'], ['overflow', 'clip'], ['animation', values.target === 'frontend' ? 'preloader-spinner-fade-in var(--duration-1000) var(--ease-out) both' : 'none']]);
     for (const [property, value] of expected) {
         const existing = rule.nodes.find((node) => node.type === 'decl' && node.prop === property);
         if (existing?.type === 'decl') {
@@ -165,6 +162,28 @@ if (!existingDensity) {
     changed = true;
 } else if (normalizeCssValue(existingDensity.toString()) !== normalizeCssValue(density.toString())) {
     existingDensity.replaceWith(density);
+    changed = true;
+}
+const headSupportRules: AtRule[] = [];
+const existingHeadSupportRules: AtRule[] = [];
+source.walkAtRules('supports', (rule) => {
+    headSupportRules.push(rule);
+});
+const headSupport = headSupportRules[0]?.clone();
+if (!headSupport || headSupportRules.length !== 1) throw new Error('Invalid spinner head support rules.');
+target.walkAtRules('supports', (rule) => {
+    if (rule.params === headSupport.params) existingHeadSupportRules.push(rule);
+});
+if (existingHeadSupportRules.length > 1) throw new Error('Duplicate spinner head support rules.');
+headSupport.walkRules((rule) => {
+    rule.selector = selector;
+});
+const existingHeadSupport = existingHeadSupportRules[0];
+if (!existingHeadSupport) {
+    targetAppearanceRule.after(headSupport);
+    changed = true;
+} else if (normalizeCssValue(existingHeadSupport.toString()) !== normalizeCssValue(headSupport.toString())) {
+    existingHeadSupport.replaceWith(headSupport);
     changed = true;
 }
 if (changed && values.check) throw new Error(`Spinner appearance is stale: ${targetPath}`);

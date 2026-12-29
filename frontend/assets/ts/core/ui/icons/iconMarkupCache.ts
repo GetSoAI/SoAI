@@ -3,7 +3,7 @@
 
 import { isTrustedHtml, type TrustedHtml } from '@core/security/public.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
-import type { IconOptions } from '@core/ui/icons/iconservice/public.ts';
+import type { IconOptions } from '@core/ui/icons/iconservice/types.ts';
 
 class IconMarkupCache {
     readonly #cache: Map<string, TrustedHtml>;

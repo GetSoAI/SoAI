@@ -22,6 +22,7 @@ from core.automation.automation_tool_blocklist import (
 )
 from core.errors.exceptions import (
     AutomationRevisionConflictError,
+    AutomationRunLimitError,
     ConflictError,
     ValidationError,
 )
@@ -130,6 +131,30 @@ async def list_automations(
     )
 
 
+def _normalize_workspace_path(
+    request: Request, api_context: ApiContext, current_user: CurrentUser, payload: JSONDict
+) -> JSONDict:
+    try:
+        resolve_user_record_workspace_access(
+            api_context.dependencies.files,
+            current_user_to_json_dict(current_user),
+        )
+        return normalize_payload_model_settings_workspace_path(
+            files=api_context.dependencies.files,
+            payload=payload,
+            user_workspace_path=require_authenticated_user_workspace_path(
+                current_user.get("workspace_path"),
+            ),
+        )
+    except ValidationError as exception:
+        raise_invalid_request(
+            request,
+            exception.message,
+            error_type="invalid_workspace_path",
+            extra=exception.details,
+        )
+
+
 async def create_automation(
     request: Request,
     current_user: CurrentUser = Depends(get_current_user),
@@ -140,17 +165,7 @@ async def create_automation(
         invalid_message="Request body must be a JSON object.",
         server_error_message="Automation payload is invalid.",
     )
-    resolve_user_record_workspace_access(
-        api_context.dependencies.files,
-        current_user_to_json_dict(current_user),
-    )
-    normalized_payload = normalize_payload_model_settings_workspace_path(
-        files=api_context.dependencies.files,
-        payload=payload,
-        user_workspace_path=require_authenticated_user_workspace_path(
-            current_user.get("workspace_path"),
-        ),
-    )
+    normalized_payload = _normalize_workspace_path(request, api_context, current_user, payload)
     await _validate_automation_payload_model(request, api_context, normalized_payload)
     created = await api_context.dependencies.database_automations.create_automation(
         current_user["id"],
@@ -192,16 +207,8 @@ async def update_automation(
         invalid_message="Request body must be a JSON object.",
         server_error_message="Automation payload is invalid.",
     )
-    resolve_user_record_workspace_access(
-        api_context.dependencies.files,
-        current_user_to_json_dict(current_user),
-    )
-    normalized_patch_payload = normalize_payload_model_settings_workspace_path(
-        files=api_context.dependencies.files,
-        payload=patch_payload,
-        user_workspace_path=require_authenticated_user_workspace_path(
-            current_user.get("workspace_path"),
-        ),
+    normalized_patch_payload = _normalize_workspace_path(
+        request, api_context, current_user, patch_payload
     )
     if should_validate_automation_update_model_reference(normalized_patch_payload):
         current_record = await webui_fetch_or_404(
@@ -283,6 +290,13 @@ async def run_automation_now(
             automation_id,
             current_user["id"],
             epoch_ms(),
+        )
+    except AutomationRunLimitError as exception:
+        raise_conflict(
+            request,
+            exception.message,
+            error_type=str(exception.code),
+            extra=exception.details,
         )
     except ConflictError as exception:
         raise_conflict(request, str(exception), extra=exception.details)

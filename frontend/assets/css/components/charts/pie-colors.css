@@ -2,26 +2,20 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    .distribution-legend {
+    :is(.distribution-legend, .hardware-memory-swap-process-list) {
         padding: 0;
         margin: 0;
         display: flex;
         flex-direction: column;
         gap: var(--space-05);
         min-width: 0;
-        width: 100%;
         max-width: 100%;
-        list-style: none;
     }
 
-    .hardware-memory-swap-process-list {
-        padding: 0;
-        margin: 0;
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-05);
-        min-width: 0;
-        max-width: 100%;
+    .distribution-legend {
+        width: 100%;
+        padding-block-end: var(--space-2);
+        list-style: none;
     }
 
     .distribution-legend__item {
@@ -77,15 +71,7 @@
         max-width: 100%;
     }
 
-    .distribution-legend__label {
-        font-weight: 600;
-        color: var(--text-secondary);
-        line-height: 1.25;
-        font-size: var(--font-size-xs);
-        overflow-wrap: anywhere;
-        word-break: break-word;
-    }
-
+    .distribution-legend__label,
     .hardware-memory-swap-process-name {
         font-weight: 600;
         color: var(--text-secondary);

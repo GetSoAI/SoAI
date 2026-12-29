@@ -1,6 +1,7 @@
 /* SoAI - File explorer page control layer task progress controller [frontend/assets/ts/pages/fileexplorer/controllers/FileExplorerTaskProgressController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setPresenceHidden } from '@core/animations/presence/public.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
@@ -40,8 +41,7 @@ class FileExplorerTaskProgressController {
             operationsApi: this.#operationsApi,
             showCancel: true
         });
-        this.#setExpanded(false);
-        this.#syncOperations([]);
+        this.#resetPanel();
     }
 
     initialize(): void {
@@ -65,8 +65,7 @@ class FileExplorerTaskProgressController {
         this.#trackedTaskIds.clear();
         this.#recentUpdates.clear();
         this.#display.reset();
-        this.#setExpanded(false);
-        this.#syncOperations([]);
+        this.#resetPanel();
     }
 
     trackTask(taskId: string, label: string): void {
@@ -90,7 +89,7 @@ class FileExplorerTaskProgressController {
     }
 
     toggleExpanded(): void {
-        if (!this.#ui.taskPanel.classList.contains('u-hidden')) {
+        if (this.#trackedTaskIds.size > 0) {
             this.#setExpanded(!this.#isExpanded);
         }
     }
@@ -107,7 +106,24 @@ class FileExplorerTaskProgressController {
                 at: Date.now()
             });
         }
-        this.#syncTaskCount();
+        if (this.#trackedTaskIds.size === 0) {
+            setPresenceHidden(this.#ui.taskPanel, true, {
+                wrap: (hide) => {
+                    hide();
+                    this.#resetPanel();
+                }
+            });
+            return;
+        }
+        this.#ui.taskCount.textContent = String(this.#trackedTaskIds.size);
+        this.#syncSummaryProgress();
+        setPresenceHidden(this.#ui.taskPanel, false);
+    }
+
+    #resetPanel(): void {
+        setPresenceHidden(this.#ui.taskPanel, true, { animate: false });
+        this.#setExpanded(false);
+        this.#ui.taskCount.textContent = '0';
         this.#syncSummaryProgress();
     }
 
@@ -123,15 +139,6 @@ class FileExplorerTaskProgressController {
         return typeof details === 'string' ? details.trim() : '';
     }
 
-    #syncTaskCount(): void {
-        const taskCount = this.#trackedTaskIds.size;
-        this.#ui.taskCount.textContent = String(taskCount);
-        this.#ui.taskPanel.classList.toggle('u-hidden', taskCount <= 0);
-        if (taskCount <= 0) {
-            this.#setExpanded(false);
-        }
-    }
-
     #syncSummaryProgress(): void {
         const summary = resolveFileExplorerTaskSummary(this.#trackedTaskIds, this.#recentUpdates);
         this.#display.sync(summary.latestTaskId, summary.latestTaskLabel);
@@ -145,6 +152,7 @@ class FileExplorerTaskProgressController {
 
     #setExpanded(expanded: boolean): void {
         this.#isExpanded = expanded;
+        setPresenceHidden(this.#ui.taskDetails, !expanded, { animate: !this.#ui.taskPanel.hidden });
         this.#ui.taskPanel.classList.toggle('is-expanded', expanded);
         this.#ui.taskPanel.classList.toggle('is-collapsed', !expanded);
         this.#ui.taskToggleButton.setAttribute('aria-expanded', expanded ? 'true' : 'false');

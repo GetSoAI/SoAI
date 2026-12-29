@@ -5,12 +5,39 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from core.types.json import JSONValue
+from core.errors.exceptions import ValidationError
 
-__all__ = ("REASONING_FIELD_NAMES", "normalize_reasoning_text")
+if TYPE_CHECKING:
+    from core.types.json import JSONDict, JSONValue
+
+__all__ = (
+    "REASONING_FIELD_NAMES",
+    "normalize_reasoning_text",
+    "normalize_request_reasoning_fields",
+)
 
 REASONING_FIELD_NAMES: tuple[str, ...] = ("reasoning_content", "reasoning", "thinking")
+
+
+def normalize_request_reasoning_fields(message: JSONDict) -> JSONDict:
+    if "reasoning" not in message:
+        return message
+    reasoning = message["reasoning"]
+    error_message = None
+    if reasoning is not None and not isinstance(reasoning, str):
+        error_message = (
+            "Message reasoning must be text or null. Correct the assistant message and retry."
+        )
+    elif "reasoning_content" in message and message["reasoning_content"] != reasoning:
+        error_message = "Message reasoning fields disagree. Send matching reasoning and reasoning_content values, then retry."
+    if error_message is not None:
+        error = ValidationError(error_message)
+        error.public_message = error_message
+        error.public_param = "messages"
+        raise error
+    normalized = dict(message)
+    normalized["reasoning_content"] = normalized.pop("reasoning")
+    return normalized
 
 
 def normalize_reasoning_text(payload: JSONValue | None, visited: set[int] | None = None) -> str:

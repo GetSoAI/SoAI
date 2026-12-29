@@ -30,7 +30,7 @@ def serialize_orchestration_context(
     if context.parameter_snapshot is not None:
         params, version = context.parameter_snapshot
         parameter_snapshot = [params, version]
-    return {
+    serialized: JSONDict = {
         "execution_uids": list(context.execution_universal_ids),
         "parameter_overrides": context.parameter_overrides,
         "parameter_snapshot": parameter_snapshot,
@@ -46,6 +46,9 @@ def serialize_orchestration_context(
         "delivery_mode": context.delivery_mode,
         "startup_params": context.startup_params,
         "inference_params": context.inference_params,
+        "image_binding": (
+            context.image_binding.to_dict() if context.image_binding is not None else None
+        ),
         "parameter_version": context.parameter_version,
         "startup_param_fingerprint": context.startup_param_fingerprint,
         "excluded_uids": list(context.excluded_universal_ids),
@@ -57,3 +60,11 @@ def serialize_orchestration_context(
         "priority_order": context.priority_assignment.priority_order,
         "is_requeued": context.is_requeued,
     }
+    if context.image_execution is not None:
+        serialized["image_execution"] = context.image_execution.to_dict()
+        serialized["execution_generation"] = context.execution_generation
+    if context.translation_checkpoint is not None:
+        serialized["translation_checkpoint"] = context.translation_checkpoint.to_dict()
+    if context.stream_retention_limits is not None:
+        serialized["stream_retention_limits"] = context.stream_retention_limits.to_dict()
+    return serialized

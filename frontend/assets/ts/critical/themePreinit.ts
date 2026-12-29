@@ -6,12 +6,15 @@
     type ResolvedTheme = 'light' | 'dark';
     type AnimationSpeed = 'normal' | 'fast';
     type InterfaceScalePercent = 50 | 75 | 100 | 125 | 150;
+    type InterfaceFontId = 'soai-sans' | 'system-ui' | 'atkinson-hyperlegible-next' | 'fraunces' | 'jetbrains-mono';
 
     const THEME_STORAGE_KEY = 'soai.ui.theme';
     const ANIMATION_SPEED_STORAGE_KEY = 'soai.ui.animation_speed';
     const ANIMATION_SPEED_ATTRIBUTE = 'data-animation-speed';
     const INTERFACE_SCALE_STORAGE_KEY = 'soai.ui.interface_scale';
     const INTERFACE_SCALE_ATTRIBUTE = 'data-interface-scale';
+    const INTERFACE_FONT_STORAGE_KEY = 'soai.ui.interface_font';
+    const INTERFACE_FONT_ATTRIBUTE = 'data-interface-font';
     const THEME_FAVICON_HREFS: Readonly<Record<ResolvedTheme, string>> = {
         light: './assets/img/soai/soai-favicon-light.svg',
         dark: './assets/img/soai/soai-favicon-dark.svg'
@@ -21,6 +24,8 @@
     const DEFAULT_ANIMATION_SPEED: AnimationSpeed = 'normal';
     const DEFAULT_INTERFACE_SCALE_PERCENT: InterfaceScalePercent = 100;
     const INTERFACE_SCALE_PERCENT_STEPS: readonly InterfaceScalePercent[] = [50, 75, 100, 125, 150];
+    const DEFAULT_INTERFACE_FONT: InterfaceFontId = 'soai-sans';
+    const INTERFACE_FONT_IDS: readonly InterfaceFontId[] = ['soai-sans', 'system-ui', 'atkinson-hyperlegible-next', 'fraunces', 'jetbrains-mono'];
 
     const isThemePreference = (value: string): value is ThemePreference => {
         if (value === 'light' || value === 'dark' || value === 'auto') {
@@ -37,6 +42,8 @@
     };
 
     const isInterfaceScalePercent = (value: number): value is InterfaceScalePercent => INTERFACE_SCALE_PERCENT_STEPS.some((step) => step === value);
+
+    const isInterfaceFontId = (value: string): value is InterfaceFontId => INTERFACE_FONT_IDS.some((id) => id === value);
 
     const getGlobalScope = (): Window | null => (typeof window !== 'undefined' ? window : null);
 
@@ -119,6 +126,11 @@
         return isInterfaceScalePercent(numericValue) ? numericValue : null;
     };
 
+    const normalizeStoredInterfaceFont = (value: string | null): InterfaceFontId | null => {
+        const normalizedValue = normalizeStoredScalar(value);
+        return normalizedValue && isInterfaceFontId(normalizedValue) ? normalizedValue : null;
+    };
+
     const readThemePreference = (scope: Window | null): ThemePreference => {
         if (!scope) {
             preinitIssueReporter.report('no-window-scope');
@@ -185,6 +197,22 @@
         }
     };
 
+    const readInterfaceFont = (scope: Window | null): InterfaceFontId => {
+        if (!scope) {
+            return DEFAULT_INTERFACE_FONT;
+        }
+        const storage = safeGetLocalStorage(scope);
+        if (!storage) {
+            return DEFAULT_INTERFACE_FONT;
+        }
+        try {
+            return normalizeStoredInterfaceFont(storage.getItem(INTERFACE_FONT_STORAGE_KEY)) ?? DEFAULT_INTERFACE_FONT;
+        } catch {
+            preinitIssueReporter.report('interface-font-storage-read-failed');
+            return DEFAULT_INTERFACE_FONT;
+        }
+    };
+
     const resolveTheme = (scope: Window | null, preference: ThemePreference): ResolvedTheme => {
         if (preference === 'light' || preference === 'dark') {
             return preference;
@@ -240,12 +268,14 @@
         const preference = readThemePreference(scope);
         const animationSpeed = readAnimationSpeed(scope);
         const interfaceScale = readInterfaceScale(scope);
+        const interfaceFont = readInterfaceFont(scope);
         const actualTheme = resolveTheme(scope, preference);
         const documentElement = scope?.document?.documentElement;
         if (documentElement && documentElement instanceof HTMLElement) {
             applyTheme(documentElement, preference, actualTheme);
             applyAnimationSpeed(documentElement, animationSpeed);
             applyInterfaceScale(documentElement, interfaceScale);
+            documentElement.setAttribute(INTERFACE_FONT_ATTRIBUTE, interfaceFont);
             appendThemeFavicon(documentElement);
         }
     };

@@ -16,7 +16,7 @@ const BUTTON_BASE_CLASS = 'header-action-button';
 const ICON_SELECTOR = '.header-action-icon';
 const BADGE_SELECTOR = '.header-action-badge';
 
-const createActionEntry = (id: string): ActionEntry => {
+const createActionEntry = (header: ActionZoneManagerHost, id: string): ActionEntry => {
     const icon = dom.create('span', {
         className: `ui-icon ${ICON_SELECTOR.slice(1)}`
     });
@@ -38,7 +38,7 @@ const createActionEntry = (id: string): ActionEntry => {
 
     dom.appendChild(element, [icon, badge]);
 
-    return {
+    const entry: ActionEntry = {
         id,
         element,
         icon,
@@ -50,6 +50,13 @@ const createActionEntry = (id: string): ActionEntry => {
         cleanup: null,
         handler: null
     };
+    const cleanup = header.on(element, 'click', (event) => {
+        if (!entry.handler || element.disabled) return;
+        event.preventDefault();
+        entry.handler(event);
+    });
+    entry.cleanup = isFunction(cleanup) ? cleanup : null;
+    return entry;
 };
 
 const removeActionEntry = (state: ActionZoneManagerState, id: string): void => {
@@ -57,14 +64,11 @@ const removeActionEntry = (state: ActionZoneManagerState, id: string): void => {
     if (!entry) {
         return;
     }
-    if (isFunction(entry.cleanup)) {
-        entry.cleanup();
-        entry.cleanup = null;
-        entry.handler = null;
-    }
+    entry.handler = null;
     if (state.container && entry.element.parentElement === state.container) {
         removeWithPresence(entry.element);
     } else {
+        entry.cleanup?.();
         state.actions.delete(id);
     }
 };
@@ -81,14 +85,7 @@ const applyRequestedIcon = (header: ActionZoneManagerHost, entry: ActionEntry, a
     const applyIcon = async (): Promise<void> => {
         let applied = false;
         try {
-            await header.icons.apply([
-                {
-                    element: entry.element,
-                    selector: ICON_SELECTOR,
-                    icon,
-                    replace: true
-                }
-            ]);
+            await header.icons.apply([{ element: entry.icon, icon }]);
             entry.renderedIcon = icon;
             applied = true;
         } catch (error) {
@@ -159,25 +156,7 @@ const updateActionEntry = (state: ActionZoneManagerState, header: ActionZoneMana
         }
     }
 
-    if (isFunction(entry.cleanup)) {
-        entry.cleanup();
-        entry.cleanup = null;
-        entry.handler = null;
-    }
-
-    const onClick = action.onClick;
-    if (action.visible && !entry.element.disabled && typeof onClick === 'function') {
-        const handler = (event: Event): void => {
-            event.preventDefault();
-            if (entry.element.disabled) {
-                return;
-            }
-            onClick(event);
-        };
-        entry.handler = onClick;
-        const cleanup = header.on(entry.element, 'click', handler);
-        entry.cleanup = isFunction(cleanup) ? cleanup : null;
-    }
+    entry.handler = action.visible && !disabled ? (action.onClick ?? null) : null;
 };
 
 const reorderVisibleActions = (state: ActionZoneManagerState, actions: Action[]): void => {
@@ -197,11 +176,13 @@ const reorderVisibleActions = (state: ActionZoneManagerState, actions: Action[])
     });
 
     const orderedElements = ordered.map((action) => state.actions.get(action.id)?.element).filter((element): element is HTMLButtonElement => element?.parentElement === container);
-    const currentElements = Array.from(container.children).filter((child) => orderedElements.some((element) => element === child));
-    if (currentElements.every((element, index) => element === orderedElements[index])) {
-        return;
+    const visible = new Set<Element>(orderedElements);
+    let anchor = container.firstElementChild;
+    for (const element of orderedElements) {
+        while (anchor && !visible.has(anchor)) anchor = anchor.nextElementSibling;
+        if (element === anchor) anchor = element.nextElementSibling;
+        else container.insertBefore(element, anchor);
     }
-    orderedElements.forEach((element) => container.appendChild(element));
 };
 
 const updateActionZoneEmptyState = (state: ActionZoneManagerState, header: ActionZoneManagerHost, hiddenClass: string, visibleActions: Action[]): void => {
@@ -238,7 +219,7 @@ const syncActionEntries = (state: ActionZoneManagerState, header: ActionZoneMana
         }
 
         seen.add(action.id);
-        const entry = state.actions.get(action.id) || createActionEntry(action.id);
+        const entry = state.actions.get(action.id) || createActionEntry(header, action.id);
         state.actions.set(action.id, entry);
         updateActionEntry(state, header, entry, action);
         if (action.visible) {
@@ -262,9 +243,8 @@ const destroyActionEntries = (state: ActionZoneManagerState): void => {
     }
     const container = state.container;
     state.actions.forEach((entry) => {
-        if (isFunction(entry.cleanup)) {
-            entry.cleanup();
-        }
+        entry.handler = null;
+        entry.cleanup?.();
         if (container && entry.element.parentElement === container) {
             container.removeChild(entry.element);
         }

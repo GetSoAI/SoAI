@@ -10,7 +10,7 @@ const buildChatPageMarkup = (sanitizer: SanitizerApi, isDetached: boolean): stri
     const context = createChatPageMarkupContext(sanitizer, isDetached);
     const sidebarHtml = buildChatContainerAndSidebarMarkup(context);
     const mainHtml = buildChatMainContainerMarkup(context);
-    const contentHtml = `<div class="chat-container" data-section="chat" data-page-scope="chat"><div class="chat-content-wrapper" data-page-transition-surface="true">${sidebarHtml}${mainHtml}</div></div>`;
+    const contentHtml = `<div class="chat-container" data-section="chat" data-page-scope="chat" data-pane-live-reflow><div class="chat-content-wrapper" data-page-transition-surface="true">${sidebarHtml}${mainHtml}</div></div>`;
     return contentHtml;
 };
 

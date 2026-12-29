@@ -15,6 +15,7 @@ from app.composition.manager_precondition_resolution import (
 from app.composition.manager_preconditions import ManagerPreconditions
 from app.internal_protocols import LifecycleCoordinatorProtocol
 from app.types_services_foundation import InfrastructureServices
+from core.concurrency.bounded_blocking import BoundedBlockingPool
 from core.config.protocols import ConfigManagerProtocol, ConfigProtocol
 from core.licensing.types import Edition
 from core.orchestrator.routing_config import RoutingConfig
@@ -30,6 +31,7 @@ __all__ = ("build_plugin_manager_instance",)
 
 async def build_plugin_manager_instance(
     *,
+    speech_pool: BoundedBlockingPool,
     config: ConfigProtocol,
     files: FilesProtocol,
     routing_config: RoutingConfig,
@@ -91,6 +93,7 @@ async def build_plugin_manager_instance(
         _model_record_locks,
     ) = model_bootstrap_components
     return await build_plugin_manager(
+        speech_pool=speech_pool,
         config=config,
         files=files,
         routing_config=routing_config,

@@ -6,13 +6,22 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 from core.config.gpu_binding import gpu_binding_selected_device_ids
+from core.config.gpu_binding_devices import (
+    collect_gpu_binding_available_entries,
+    is_gpu_binding_eligible_entry,
+    resolve_gpu_binding_selected_entries,
+)
 from core.errors.exceptions import ValidationError
 from core.hardware.compute_driver_observations import read_compute_driver_observation
 from core.hardware.gpu_architecture import read_observed_nvidia_architecture_code
-from core.hardware.native_compatibility import require_cpu_instruction_features
+from core.hardware.gpu_inventory_errors import GPUObservationUnavailableError
+from core.hardware.gpu_physical_observations import read_gpu_physical_identity, read_gpu_vendor
+from core.hardware.native_compatibility import missing_cpu_instruction_features
 from core.hardware.native_execution_devices import (
+    require_exclusive_gpu_uuids,
     resolve_native_execution_devices,
     resolve_native_runtime_default_device,
 )
@@ -26,6 +35,9 @@ __all__ = (
     "assess_native_compatibility",
     "require_native_compatibility",
     "has_native_runtime_evidence",
+    "has_current_gpu_inventory",
+    "resolve_cuda_device_uuids",
+    "resolve_xpu_device_uuids",
 )
 
 if TYPE_CHECKING:
@@ -50,6 +62,8 @@ def has_native_runtime_evidence(capabilities: Mapping[str, JSONValue], runtime: 
         isinstance(feature, str) and feature.strip().casefold() in families for feature in features
     ):
         return True
+    if runtime == "xpu":
+        families = ("xpu", "level zero")
     drivers = capabilities.get("compute_drivers")
     return isinstance(drivers, dict) and any(
         read_compute_driver_observation(drivers, family).version is not None for family in families
@@ -83,7 +97,7 @@ def assess_native_compatibility(
         outcomes.append(NativeCompatibilityAssessment("unknown", ("requirements_incomplete",)))
     driver = requirements.get("driver")
     if driver is not None:
-        outcomes.append(_assess_driver(driver, capabilities))
+        outcomes.append(_assess_driver(driver, capabilities, gpu_binding, gpu_inventory))
     features = requirements.get("cpu_features")
     if features is not None:
         outcomes.append(_assess_cpu(features, capabilities))
@@ -111,7 +125,10 @@ def assess_native_compatibility(
 
 
 def _assess_driver(
-    requirement: JSONValue, capabilities: Mapping[str, JSONValue]
+    requirement: JSONValue,
+    capabilities: Mapping[str, JSONValue],
+    gpu_binding: JSONValue,
+    inventory: Mapping[str, JSONValue] | None,
 ) -> NativeCompatibilityAssessment:
     if (
         not isinstance(requirement, dict)
@@ -127,7 +144,16 @@ def _assess_driver(
         else None
     )
     if observed_version is None:
-        return NativeCompatibilityAssessment("unknown", ("driver_observation_unavailable",))
+        device_absent = (
+            family.strip().casefold() == "cuda"
+            and inventory is not None
+            and has_current_gpu_inventory(inventory)
+            and resolve_native_execution_devices(inventory, gpu_binding) == []
+        )
+        return NativeCompatibilityAssessment(
+            "unknown",
+            ("gpu_identity_unavailable" if device_absent else "driver_observation_unavailable",),
+        )
     minimum, maximum = requirement.get("minimum"), requirement.get("maximum")
     if (minimum is not None and not isinstance(minimum, str)) or (
         maximum is not None and not isinstance(maximum, str)
@@ -161,16 +187,12 @@ def _assess_cpu(
         return NativeCompatibilityAssessment("unknown", ("requirements_incomplete",))
     if not requirement:
         return NativeCompatibilityAssessment("compatible")
-    features = capabilities.get("cpu_features")
-    if capabilities.get("cpu_features_observation") != "complete" or not isinstance(features, list):
+    missing = missing_cpu_instruction_features(
+        capabilities, [feature.lower() for feature in requirement if isinstance(feature, str)]
+    )
+    if missing is None:
         return NativeCompatibilityAssessment("unknown", ("cpu_observation_unavailable",))
-    if not all(isinstance(feature, str) for feature in features):
-        return NativeCompatibilityAssessment("unknown", ("cpu_observation_unavailable",))
-    try:
-        require_cpu_instruction_features(
-            capabilities, [feature.lower() for feature in requirement if isinstance(feature, str)]
-        )
-    except ValidationError:
+    if missing:
         return NativeCompatibilityAssessment("incompatible", ("cpu_features_unsupported",))
     return NativeCompatibilityAssessment("compatible")
 
@@ -201,13 +223,7 @@ def _assess_architecture(
         return NativeCompatibilityAssessment("unknown", ("requirements_incomplete",))
     if inventory is None:
         return NativeCompatibilityAssessment("unknown", ("gpu_observation_unavailable",))
-    metadata = inventory.get("component_status")
-    observation = metadata.get("gpu") if isinstance(metadata, dict) else None
-    if (
-        not isinstance(observation, dict)
-        or observation.get("status") != "available"
-        or not _architecture_observation_valid(observation)
-    ):
+    if not has_current_gpu_inventory(inventory):
         return NativeCompatibilityAssessment("unknown", ("gpu_observation_unavailable",))
     try:
         selected_ids = gpu_binding_selected_device_ids(gpu_binding)
@@ -233,7 +249,11 @@ def _assess_architecture(
     return NativeCompatibilityAssessment("compatible")
 
 
-def _architecture_observation_valid(observation: JSONDict) -> bool:
+def has_current_gpu_inventory(inventory: Mapping[str, JSONValue]) -> bool:
+    metadata = inventory.get("component_status")
+    observation = metadata.get("gpu") if isinstance(metadata, dict) else None
+    if not isinstance(observation, dict) or observation.get("status") != "available":
+        return False
     if observation.get("sampled_current") is True:
         return True
     if observation.get("sampled_current") is not False:
@@ -251,3 +271,76 @@ def _architecture_observation_valid(observation: JSONDict) -> bool:
         and min(observed, checked) >= 0
         and max(observed, checked) <= epoch_ms() < expires
     )
+
+
+def resolve_xpu_device_uuids(
+    inventory: Mapping[str, JSONValue] | None, gpu_binding: JSONValue
+) -> tuple[str, ...]:
+    if inventory is None or not has_current_gpu_inventory(inventory):
+        raise GPUObservationUnavailableError("Current GPU observations are required.")
+    selected = gpu_binding_selected_device_ids(gpu_binding)
+    devices = (
+        resolve_gpu_binding_selected_entries(inventory, selected)
+        if selected
+        else collect_gpu_binding_available_entries(inventory)
+    )
+    identifiers: list[str] = []
+    for device in devices:
+        if read_gpu_vendor(device) != "intel" or device.get("level_zero_integrated") is True:
+            if selected:
+                raise ValidationError("The selected device is incompatible with the XPU runtime.")
+            continue
+        token = device.get("level_zero_uuid")
+        if not isinstance(token, str):
+            raise GPUObservationUnavailableError("Missing Intel Level Zero device UUID.")
+        try:
+            identifier = UUID(token)
+        except ValueError as exception:
+            raise GPUObservationUnavailableError(
+                "Invalid Intel Level Zero device UUID."
+            ) from exception
+        if not identifier.int or str(identifier) != token.casefold():
+            raise GPUObservationUnavailableError("A full Intel Level Zero UUID is required.")
+        identifiers.append(str(identifier))
+    if len(set(identifiers)) != len(identifiers):
+        raise GPUObservationUnavailableError("Intel Level Zero identities are ambiguous.")
+    require_exclusive_gpu_uuids(inventory, selected, identifiers, runtime="xpu")
+    return tuple(identifiers)
+
+
+def resolve_cuda_device_uuids(
+    inventory: Mapping[str, JSONValue] | None,
+    gpu_binding: JSONValue,
+    *,
+    minimum_architecture: int,
+) -> tuple[str, ...]:
+    if inventory is None or not has_current_gpu_inventory(inventory):
+        raise GPUObservationUnavailableError("Current GPU observations are required.")
+    devices = resolve_native_execution_devices(inventory, gpu_binding)
+    if devices is None:
+        raise GPUObservationUnavailableError("GPU identity observations are incomplete.")
+    selected = gpu_binding_selected_device_ids(gpu_binding)
+    identifiers: list[str] = []
+    for entry in devices:
+        architecture = read_observed_nvidia_architecture_code(entry)
+        if (
+            read_gpu_vendor(entry) != "nvidia"
+            or not is_gpu_binding_eligible_entry(entry)
+            or (architecture is not None and architecture < minimum_architecture)
+        ):
+            if selected:
+                raise ValidationError("The selected device is incompatible with the CUDA runtime.")
+            continue
+        identity = read_gpu_physical_identity(entry)
+        token = identity.uuid if identity is not None else None
+        if not token:
+            raise GPUObservationUnavailableError("Missing NVIDIA GPU identity.")
+        try:
+            identifier = UUID(token.removeprefix("GPU-"))
+        except ValueError as exception:
+            raise GPUObservationUnavailableError("Invalid NVIDIA GPU identity.") from exception
+        if not identifier.int or token.casefold() != f"gpu-{identifier}":
+            raise GPUObservationUnavailableError("A full NVIDIA GPU UUID is required.")
+        identifiers.append(f"GPU-{identifier}")
+    require_exclusive_gpu_uuids(inventory, selected, identifiers, runtime="cuda")
+    return tuple(identifiers)

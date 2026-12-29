@@ -4,7 +4,7 @@
 import { errorHandler } from '@core/errorHandler.ts';
 import { getMaintenanceCoordinator, type MaintenanceCoordinator } from '@core/maintenanceCoordinator.ts';
 import { resolveKernelService } from '@core/runtime/runtimeContext.ts';
-import type { TelemetryValue } from '@core/telemetry/contracts.ts';
+import type { ErrorHandlerInterface } from '@core/diagnostics.ts';
 import { hasFunctionProperties, isFunction, isObject } from '@core/typeGuards.ts';
 import { createMainStateIndicatorUI, updateMainStateIndicatorUI } from '@features/indicators/mainStateIndicatorUI.ts';
 
@@ -17,13 +17,6 @@ interface StatusMonitor {
     getCurrentState(): StateType | null;
     isConnectionHealthy?(): boolean;
     initialize?(): Promise<void>;
-}
-
-interface ErrorHandlerInterface {
-    debug: (context: string, message: string, error?: TelemetryValue) => void;
-    info: (context: string, message: string, error?: TelemetryValue) => void;
-    warn: (context: string, message: string, error?: TelemetryValue) => void;
-    error: (context: string, message: string, error?: TelemetryValue) => void;
 }
 
 interface MainStateIndicatorComponentOptions {

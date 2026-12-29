@@ -101,25 +101,26 @@ def open_managed_directory_descriptor(
             "Managed directory descriptors are unavailable on this platform.",
         )
     descriptor_stack: list[int]
-    if is_same_path(storage_root, directory_path):
+    is_root = is_same_path(storage_root, directory_path)
+    parts = [] if is_root else normalize_storage_relative_path(storage_root, directory_path)
+    flags = secure_read_only_open_flags(directory=True)
+    if not parts:
         descriptor_stack = [
-            open_directory_fd(
-                None,
-                storage_root,
-                flags=secure_read_only_open_flags(directory=True),
-            ),
+            open_directory_fd(None, storage_root, flags=flags),
         ]
     else:
-        parts = normalize_storage_relative_path(storage_root, directory_path)
         opened_stack = open_storage_directory_stack(
             storage_root,
-            parts,
+            parts[:-1],
             missing_segment_returns_none=False,
+            search_only=True,
         )
         if opened_stack is None:
             raise FileStorageSecurityError("Managed directory is missing.")
         descriptor_stack = opened_stack
     try:
+        if parts:
+            descriptor_stack.append(open_directory_fd(descriptor_stack[-1], parts[-1], flags=flags))
         directory_status = os.fstat(descriptor_stack[-1])
         if not stat.S_ISDIR(directory_status.st_mode):
             raise FileStorageSecurityError("Managed path is not a directory.")

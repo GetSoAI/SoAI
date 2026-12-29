@@ -1,13 +1,10 @@
 /* SoAI - Attachment browser sorting policy [frontend/assets/ts/features/attachmodal/browseSorting.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { AttachBrowseResult, AttachBrowseSortState } from '@features/attachmodal/browseRecords.ts';
+
 import { getCurrentLocale } from '@core/languageservice/service.ts';
 import { getCollator } from '@core/localization/intlCache.ts';
-import type { SortDirection } from '@core/ui/tables/sortableTable.ts';
-import type { AttachBrowseResult, AttachBrowseSortColumn, AttachBrowseSortState } from '@features/attachmodal/browseRecords.ts';
-
-const ATTACH_BROWSE_SORT_COLUMNS: readonly AttachBrowseSortColumn[] = ['name', 'type', 'size', 'modified'];
-const ATTACH_BROWSE_SORT_DIRECTIONS: Readonly<Record<AttachBrowseSortColumn, SortDirection>> = { name: 'asc', type: 'asc', size: 'desc', modified: 'desc' };
 
 const compareText = (left: string, right: string, collator: Intl.Collator): number => collator.compare(left, right);
 
@@ -15,6 +12,7 @@ const sortBrowseResults = <TResult extends AttachBrowseResult>(results: readonly
     const multiplier = sortState.direction === 'asc' ? 1 : -1;
     const collator = getCollator(getCurrentLocale(), { sensitivity: 'base' });
     return [...results].sort((left, right) => {
+        if ((left.directory !== undefined) !== (right.directory !== undefined)) return left.directory === undefined ? 1 : -1;
         switch (sortState.column) {
             case 'name':
                 return multiplier * compareText(left.title, right.title, collator);
@@ -33,4 +31,4 @@ const sortBrowseResults = <TResult extends AttachBrowseResult>(results: readonly
     });
 };
 
-export { ATTACH_BROWSE_SORT_COLUMNS, ATTACH_BROWSE_SORT_DIRECTIONS, sortBrowseResults };
+export { sortBrowseResults };

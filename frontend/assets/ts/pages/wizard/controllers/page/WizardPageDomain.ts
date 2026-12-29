@@ -3,6 +3,7 @@
 
 import type { AuthManager } from '@core/auth/public.ts';
 import { animateShellEntrance } from '@core/layout/shellEntrance.ts';
+import { onFocusedNavigation } from '@core/navigationEvents.ts';
 import { requireRootHTMLElement } from '@core/dom/typedElementResolver.ts';
 
 import { getBranding } from '@core/branding/public.ts';
@@ -13,7 +14,7 @@ import type { LicenseServiceInterface } from '@core/licenseservice/types.ts';
 import type { PageContext } from '@core/pagecontext/public.ts';
 import type { PageRouting } from '@core/routing/router/types.ts';
 import { buildAiSetupHandoffRoute, isAiSetupResumeRequest } from '@core/routing/router/aiSetupRoutes.ts';
-import { AUTH_ROUTE_LOGIN } from '@core/routing/router/authRouteTarget.ts';
+import { AUTH_ROUTE_LOGIN, isAuthRouteComponent } from '@core/routing/router/authRouteTarget.ts';
 import type { PageLifecycle } from '@core/routing/pages/basepage/PageLifecycle.ts';
 import type { PageDom } from '@core/routing/pages/basepagecore/PageDom.ts';
 import type { PageFeedback } from '@core/routing/pages/basepagecore/PageFeedback.ts';
@@ -35,6 +36,7 @@ import { WizardPageUiController } from '@pages/wizard/controllers/wizardUiContro
 import { WizardPageService } from '@pages/wizard/services/service.ts';
 import { AiSetupFlowController } from '@pages/wizard/services/aisetup/AiSetupFlowController.ts';
 import type { WizardCompletionDestination } from '@pages/wizard/services/contracts.ts';
+import type { WizardLanguageHandoff } from '@pages/wizard/types.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
 import { renderWizardShellView, renderWizardSuppressedView } from '@pages/wizard/view.ts';
 import { getApiClient } from '@core/api/service.ts';
@@ -48,6 +50,7 @@ const wizardLogger = createModuleLogger('WizardPage', { defaultLevel: 'warn' });
 interface WizardPageDomainDependencies {
     auth: AuthManager;
     feedback: PageFeedback;
+    languageHandoff: WizardLanguageHandoff;
     languageService: LanguageService;
     licenseService: LicenseServiceInterface;
     pageContext: PageContext;
@@ -130,6 +133,9 @@ class WizardPageDomain {
             service: this.#service,
             state: this.state,
             languageService: this.#dependencies.languageService,
+            languageHandoff: this.#dependencies.languageHandoff,
+            exitForLanguage: () => this.#ui.exitForLanguage(ui, signal),
+            restoreAfterLanguage: () => this.#ui.restoreAfterLanguage(ui),
             handleLanguageError: (error) => this.#dependencies.feedback.handle(error, 'Wizard language update'),
             logError: (operation, error) => wizardLogger('error', `WizardPage: ${operation}`, error)
         });
@@ -194,7 +200,7 @@ class WizardPageDomain {
     }
 
     #isDomUsable(): boolean {
-        return this.#dependencies.pageHost.getContext() !== null && !this.#dependencies.pageLifecycle.isDestroyed;
+        return this.#dependencies.pageHost.getContext() !== null && !this.#dependencies.pageLifecycle.isDestroyed && this.#dependencies.services.mountScope.admission.isCurrent();
     }
 
     #syncCurrentNavigation(): void {
@@ -226,8 +232,10 @@ class WizardPageDomain {
                 state: this.state,
                 requireUi: () => this.#ui.ensureUi(),
                 requireAccountUi: () => this.#ui.requireAccountUi(),
+                optionalProductKeyInput: (ui) => this.#ui.optionalProductKeyInput(ui),
                 isDomUsable: () => this.#isDomUsable(),
                 createViewContext: () => this.#ui.createViewContext(),
+                exitStep: (ui, signal) => this.#ui.exitStep(ui, signal),
                 updateProgress: (ui) => this.#ui.updateProgress(ui),
                 syncWelcomeLanguageFlag: (content) => this.#ui.syncWelcomeLanguageFlag(content),
                 syncNavigation: (ui, stepId) => this.#ui.syncNavigation(ui, stepId),
@@ -304,10 +312,13 @@ class WizardPageDomain {
 
     #reconcileSetupCompletion(): void {
         if (!this.#setupCompleteObserved || this.state.accountSubmissionPending || this.state.adminUser !== null || this.#dependencies.auth.isAuthenticated || this.#dependencies.pageLifecycle.isDestroyed) return;
-        void this.#dependencies.router.navigate(AUTH_ROUTE_LOGIN).catch((error) => wizardLogger('warn', 'WizardPage: setup completion sign-in navigation failed', error));
+        void this.#dependencies.router.navigate(AUTH_ROUTE_LOGIN, { replace: true }).catch((error) => wizardLogger('warn', 'WizardPage: setup completion sign-in navigation failed', error));
     }
 
     #startIndex(): number {
+        const returnToWelcome = this.#dependencies.languageHandoff.returnToWelcome;
+        this.#dependencies.languageHandoff.returnToWelcome = false;
+        if (returnToWelcome && !this.state.isAiSetupResume) return this.state.steps.indexOf('welcome');
         const setup = this.#dependencies.storage.getAiSetup();
         const storedStep = setup !== null && (this.state.isAiSetupResume || setup.disposition === 'in_progress') && isAiSetupWizardStepId(setup.step) ? this.state.steps.indexOf(setup.step) : -1;
         if (this.state.isAiSetupResume) return Math.max(0, storedStep);
@@ -318,11 +329,18 @@ class WizardPageDomain {
     async #navigateAfterCompletion(isSessionActivationRequired: boolean, destination: WizardCompletionDestination): Promise<void> {
         if (!isFunction(this.#dependencies.router.navigate)) throw new Error('WizardPage requires router.navigate for completion');
         if (isSessionActivationRequired) {
-            await this.#dependencies.router.navigate(AUTH_ROUTE_LOGIN);
+            await this.#dependencies.router.navigate(AUTH_ROUTE_LOGIN, { replace: true });
             return;
         }
-        await this.#dependencies.router.navigate(destination === 'chat' ? buildAiSetupHandoffRoute() : this.#dependencies.router.getDefaultRoute());
-        animateShellEntrance(['.header', '.sidebar'].map((selector) => requireRootHTMLElement(requireDocument(), selector, 'Authenticated shell surface')));
+        const unsubscribe = onFocusedNavigation((detail) => {
+            if (!detail?.component || isAuthRouteComponent(detail.component)) return;
+            animateShellEntrance(['.header', '.sidebar'].map((selector) => requireRootHTMLElement(requireDocument(), selector, 'Authenticated shell surface')));
+        });
+        try {
+            await this.#dependencies.router.navigate(destination === 'chat' ? buildAiSetupHandoffRoute() : await this.#dependencies.router.getDefaultRoute(), { replace: true });
+        } finally {
+            unsubscribe();
+        }
     }
 }
 

@@ -11,6 +11,7 @@ from core.filesystem.descriptor_io import open_descriptor
 from core.logging.log_path_resolution import resolve_log_directory
 from core.platform.os import is_windows
 from core.system.process_launcher import DEVNULL_STREAM, spawn_handoff_process
+from core.system.systemd_process_handoff import prepare_systemd_process_handoff
 from core.system.windows_job_breakaway import windows_handoff_process_creationflags
 
 if TYPE_CHECKING:
@@ -63,6 +64,7 @@ def spawn_detached_updater(
         if existing_pythonpath
         else backend_root
     )
+    command = prepare_systemd_process_handoff(command, environment)
     log_directory = resolve_log_directory(config)
     os.makedirs(log_directory, exist_ok=True)
     stderr_descriptor = open_descriptor(

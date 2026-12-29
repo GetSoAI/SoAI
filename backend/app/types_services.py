@@ -22,12 +22,18 @@ from app.types_services_runtime import (
     StorageServices,
 )
 from core.di.validation import require_dependencies
+from features.studio.artifacts import StudioArtifactService
+from features.studio.creation_deletion import StudioCreationDeletion
+from features.studio.submission import StudioSubmissionService
 
 __all__ = ("ApplicationServices",)
 
 
 @dataclass(slots=True, frozen=True)
 class ApplicationServices:
+    studio_submission: StudioSubmissionService
+    studio_artifacts: StudioArtifactService
+    studio_deletion: StudioCreationDeletion
     configuration: ConfigurationServices
     infrastructure: InfrastructureServices
     licensing: LicensingServices
@@ -44,6 +50,9 @@ class ApplicationServices:
     def __post_init__(self) -> None:
         require_dependencies(
             owner="ApplicationServices",
+            studio_submission=self.studio_submission,
+            studio_artifacts=self.studio_artifacts,
+            studio_deletion=self.studio_deletion,
             configuration=self.configuration,
             infrastructure=self.infrastructure,
             licensing=self.licensing,

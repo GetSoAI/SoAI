@@ -3,16 +3,17 @@
 
 import { cleanupLifecycleTracker, clearLifecycleSubscriptionState, runLifecycleStep } from '@app/bootstrap/stages/applifecycle/actions.ts';
 import type { LifecycleLoginHost, LifecycleLogoutHost } from '@app/bootstrap/stages/applifecycle/contracts.ts';
-import { ensureRouteRendered, resolveLoggedOutRoute, resolveNavigationRoute, resolveRouteKey } from '@app/bootstrap/stages/applifecycle/routing.ts';
+import { ensureBootstrapRouteRendered, ensureRouteRendered, resolveLoggedOutRoute, resolveNavigationRoute, resolveRouteKey } from '@app/bootstrap/stages/applifecycle/routing.ts';
 import { resetAuthenticatedSessionServices } from '@app/bootstrap/stages/sessionServices.ts';
 import type { AppLifecycleDependencies, LifecycleBackgroundOptions, LifecycleRoute } from '@app/bootstrap/stages/applifecycle/types.ts';
+import { isString } from '@core/typeGuards.ts';
 import { getBranding } from '@core/branding/public.ts';
 import { errorHandler } from '@core/errorHandler.ts';
-import { ensureError } from '@core/errors/coerce.ts';
+import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { runCleanup } from '@core/lifecycle/cleanup.ts';
 import { onFocusedNavigation } from '@core/navigationEvents.ts';
 import type { ResourceTracker } from '@core/resourcetracker/service.ts';
-import { isAuthRouteComponent } from '@core/routing/router/authRouteTarget.ts';
+import { AUTH_ROUTE_LOGIN, AUTH_ROUTE_WIZARD, isAuthRouteComponent } from '@core/routing/router/authRouteTarget.ts';
 import { destroyWebSocketClient } from '@core/websocketclient/service.ts';
 
 interface AppLifecycleLoginOptions {
@@ -24,8 +25,7 @@ interface AppLifecycleLoginOptions {
     setStateUninitialized: () => void;
     monitorConnectionStatus: () => void;
     toggleMainUI: (show: boolean, animateEntrance?: boolean) => void;
-    shouldStayOnAuthRoute: (routeKey: string) => boolean;
-    resolveAuthenticatedRoute: () => string;
+    resolveAuthenticatedRoute: () => string | Promise<string>;
     navigateToAuthenticatedRoute: (route: string) => Promise<void>;
     refreshSoaiOsAccess: () => Promise<void>;
     connectionSubscription: (() => void) | null;
@@ -52,22 +52,28 @@ interface AppLifecycleLogoutOptions {
     toggleMainUI: (show: boolean) => void;
 }
 
-export const handleLifecycleLogin = async ({ isCurrent, setStateUninitialized, resetBranding, cleanupUiTracker, clearNavigationBootstrapSubscription, getCurrentRoute, shouldStayOnAuthRoute, resolveAuthenticatedRoute, navigateToAuthenticatedRoute, monitorConnectionStatus, toggleMainUI, refreshSoaiOsAccess, clearConnectionSubscription, destroyRealtimeTransport, setupAuthenticatedSession, resolveRouteKey, ensureRouteRendered, applyBackground }: LifecycleLoginHost): Promise<void> => {
+export const handleLifecycleLogin = async ({ isCurrent, setStateUninitialized, resetBranding, cleanupUiTracker, clearNavigationBootstrapSubscription, setNavigationBootstrapUnsubscribe, getCurrentRoute, resolveAuthenticatedRoute, navigateToAuthenticatedRoute, monitorConnectionStatus, toggleMainUI, refreshSoaiOsAccess, clearConnectionSubscription, destroyRealtimeTransport, setupAuthenticatedSession, resolveRouteKey, resolveRouteComponent, ensureRouteRendered, applyBackground }: LifecycleLoginHost): Promise<void> => {
     if (!isCurrent()) return;
-    const animateShellEntrance = isAuthRouteComponent(resolveRouteKey(getCurrentRoute()) ?? '');
-    let handoffCompleted = false;
-    let handoffInProgress = false;
+    const animateShellEntrance = isAuthRouteComponent(resolveRouteComponent(getCurrentRoute() ?? ''));
+    let handoffTask: Promise<void> | null = null;
     let unsubscribe: (() => void) | null = null;
+    let shellHandoffPending = false;
+    let sessionReady = false;
+    let shellPresented = false;
 
     const disposeNavigationSubscription = (): void => {
         const dispose = unsubscribe;
         unsubscribe = null;
+        shellHandoffPending = false;
         runCleanup(dispose, (runtimeError) => {
             errorHandler.warn('AppLifecycle', 'Login navigation subscription cleanup failed', runtimeError);
         });
     };
 
     const sessionSetupTask = (async (): Promise<void> => {
+        cleanupUiTracker();
+        clearNavigationBootstrapSubscription();
+        if (!isCurrent()) return;
         await refreshSoaiOsAccess();
         if (!isCurrent()) return;
         await runLifecycleStep('login', 'Connection subscription cleanup', clearConnectionSubscription);
@@ -77,66 +83,75 @@ export const handleLifecycleLogin = async ({ isCurrent, setStateUninitialized, r
         await setupAuthenticatedSession({ force: true, initialRoute: null });
         if (!isCurrent()) return;
         monitorConnectionStatus();
+        sessionReady = true;
     })();
 
-    const completeUiHandoff = async (route: LifecycleRoute): Promise<void> => {
-        if (!isCurrent()) {
-            disposeNavigationSubscription();
-            return;
-        }
-        if (handoffCompleted || handoffInProgress) {
-            return;
-        }
-        await sessionSetupTask;
-        if (!isCurrent()) {
-            disposeNavigationSubscription();
-            return;
-        }
-        if (handoffCompleted || handoffInProgress) {
-            return;
-        }
-        handoffInProgress = true;
-        try {
-            let key = resolveRouteKey(route);
-            if (!key) {
-                key = resolveAuthenticatedRoute();
+    const completeUiHandoff = (route: LifecycleRoute): Promise<void> => {
+        if (handoffTask) return handoffTask;
+        handoffTask = (async () => {
+            await sessionSetupTask;
+            if (!isCurrent()) return;
+            const current = getCurrentRoute() ?? resolveRouteKey(route);
+            let key = current && resolveRouteComponent(current) !== AUTH_ROUTE_LOGIN ? current : resolveAuthenticatedRoute();
+            if (!isString(key)) {
+                const destination = await key;
+                if (!isCurrent()) return;
+                const latest = getCurrentRoute();
+                key = latest && latest !== current && resolveRouteComponent(latest) !== AUTH_ROUTE_LOGIN ? latest : destination;
             }
-            if (isAuthRouteComponent(key)) {
-                if (!shouldStayOnAuthRoute(key)) key = resolveAuthenticatedRoute();
-                await navigateToAuthenticatedRoute(key);
-                if (!isCurrent()) {
-                    disposeNavigationSubscription();
-                    return;
-                }
-            }
-            handoffCompleted = true;
-            disposeNavigationSubscription();
+            await navigateToAuthenticatedRoute(key);
+            if (!isCurrent()) return;
             setStateUninitialized();
             resetBranding();
-            cleanupUiTracker();
-            clearNavigationBootstrapSubscription();
-            if (!isCurrent()) return;
-            toggleMainUI(true, animateShellEntrance && !isAuthRouteComponent(key));
             if (!isCurrent()) return;
             await ensureRouteRendered(key);
             if (!isCurrent()) return;
-            await applyBackground(key, { forceDetection: true });
-        } finally {
-            if (!handoffCompleted) {
-                handoffInProgress = false;
+            key = getCurrentRoute() ?? key;
+            const showShell = !isAuthRouteComponent(resolveRouteComponent(key));
+            if (!showShell || !shellPresented) toggleMainUI(showShell, animateShellEntrance && showShell);
+            shellPresented = showShell;
+            if (showShell) disposeNavigationSubscription();
+            else {
+                shellHandoffPending = true;
+                setNavigationBootstrapUnsubscribe(disposeNavigationSubscription);
             }
-        }
+            if (!isCurrent()) return;
+            await applyBackground(key, { forceDetection: true });
+        })();
+        return handoffTask;
     };
 
     unsubscribe = onFocusedNavigation((detail) => {
-        void completeUiHandoff(resolveNavigationRoute(detail)).catch((error) => {
-            const runtimeError = ensureError(error);
-            errorHandler.error('AppLifecycle', 'Login navigation handler failed', runtimeError);
-        });
+        if (unsubscribe && !shellHandoffPending && !shellPresented && sessionReady && isCurrent()) {
+            const route = resolveRouteKey(resolveNavigationRoute(detail));
+            if (route && !isAuthRouteComponent(resolveRouteComponent(route))) {
+                toggleMainUI(true, animateShellEntrance);
+                shellPresented = true;
+            }
+        }
+        if (shellHandoffPending) {
+            if (!isCurrent()) {
+                disposeNavigationSubscription();
+                return;
+            }
+            const route = getCurrentRoute() ?? resolveRouteKey(resolveNavigationRoute(detail));
+            if (!route || isAuthRouteComponent(resolveRouteComponent(route))) return;
+            disposeNavigationSubscription();
+            toggleMainUI(true, animateShellEntrance);
+            terminateHandledPromise(runLifecycleStep('login', 'Wizard shell background', () => applyBackground(route, { forceDetection: true })));
+            return;
+        }
+        terminateHandledPromise(completeUiHandoff(resolveNavigationRoute(detail)));
     });
 
-    await sessionSetupTask;
-    await completeUiHandoff(getCurrentRoute());
+    let completed = false;
+    try {
+        await sessionSetupTask;
+        await completeUiHandoff(getCurrentRoute());
+        completed = true;
+    } finally {
+        if (!completed || !shellHandoffPending) disposeNavigationSubscription();
+    }
 };
 
 export const handleLifecycleLogout = async ({ clearAllTimers, clearNavigationBootstrapSubscription, clearConnectionSubscription, clearDataHubConnectionSubscription, clearRouterWarmupSubscription, clearSoaiOsAccess, resetConnectionStatus, resetMainStatusMonitor, resetStreamManager, resetBackgroundTasks, destroyRealtimeTransport, cleanupUiTracker, resetLifecycleState, destroyRegisteredComponents, toggleMainUI, navigateToLoggedOutRoute }: LifecycleLogoutHost): Promise<void> => {
@@ -171,7 +186,7 @@ export const runAppLifecycleLogin = async (options: AppLifecycleLoginOptions): P
         isCurrent: () => options.dependencies.auth.authEpoch === epoch && options.dependencies.auth.isAuthenticated,
         setStateUninitialized: options.setStateUninitialized,
         resetBranding: () => {
-            getBranding().initialized = false;
+            getBranding().updateAllLogos();
         },
         cleanupUiTracker: () => {
             options.setUiTracker(cleanupLifecycleTracker(options.uiTracker));
@@ -179,8 +194,8 @@ export const runAppLifecycleLogin = async (options: AppLifecycleLoginOptions): P
         clearNavigationBootstrapSubscription: () => {
             clearLifecycleSubscriptionState(options.navigationBootstrapUnsubscribe, options.setNavigationBootstrapUnsubscribe);
         },
+        setNavigationBootstrapUnsubscribe: options.setNavigationBootstrapUnsubscribe,
         getCurrentRoute: () => options.dependencies.router.getCurrentRoute() ?? options.dependencies.router.getRouteFromHash(),
-        shouldStayOnAuthRoute: options.shouldStayOnAuthRoute,
         resolveAuthenticatedRoute: options.resolveAuthenticatedRoute,
         navigateToAuthenticatedRoute: options.navigateToAuthenticatedRoute,
         monitorConnectionStatus: options.monitorConnectionStatus,
@@ -195,16 +210,17 @@ export const runAppLifecycleLogin = async (options: AppLifecycleLoginOptions): P
         },
         setupAuthenticatedSession: options.setupAuthenticatedSession,
         resolveRouteKey,
-        ensureRouteRendered: (route) =>
-            ensureRouteRendered({
-                route,
-                router: options.dependencies.router
-            }),
+        resolveRouteComponent: (path) => options.dependencies.router.parseRoute(path)?.route.component ?? path,
+        ensureRouteRendered: async () => {
+            await ensureBootstrapRouteRendered(options.dependencies.router, epoch);
+        },
         applyBackground: options.applyBackground
     });
 };
 
 export const runAppLifecycleLogout = async (options: AppLifecycleLogoutOptions): Promise<void> => {
+    const { auth, router } = options.dependencies;
+    const epoch = auth.authEpoch;
     await handleLifecycleLogout({
         clearAllTimers: () => {
             options.uiTracker?.clearAllTimers();
@@ -238,7 +254,14 @@ export const runAppLifecycleLogout = async (options: AppLifecycleLogoutOptions):
         destroyRegisteredComponents: options.destroyRegisteredComponents,
         toggleMainUI: options.toggleMainUI,
         navigateToLoggedOutRoute: async () => {
-            if (options.routeDisposition === 'navigate') await options.dependencies.router.navigate(resolveLoggedOutRoute(options.dependencies.auth.getWizardStatusSnapshot()), { force: true });
+            if (options.routeDisposition !== 'navigate' || auth.authEpoch !== epoch || auth.isAuthenticated) return;
+            const route = resolveLoggedOutRoute(auth.getWizardStatusSnapshot());
+            if (route !== AUTH_ROUTE_WIZARD) {
+                await router.navigate(route, { force: true });
+                return;
+            }
+            await router.navigate(route, { force: true, replace: true });
+            if (auth.authEpoch === epoch && !auth.isAuthenticated) await ensureRouteRendered({ route, router });
         }
     });
 };

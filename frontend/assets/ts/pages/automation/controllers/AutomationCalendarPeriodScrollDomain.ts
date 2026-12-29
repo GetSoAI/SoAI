@@ -14,7 +14,7 @@ const isWeekOrDayPeriod = (period: HTMLElement): boolean => period.classList.con
 
 const periodMaxScrollTop = (period: HTMLElement): number => Math.max(0, period.scrollHeight - period.clientHeight);
 
-const isPeriodAtTop = (period: HTMLElement): boolean => period.scrollTop <= 0;
+const isPeriodAtTop = (period: HTMLElement): boolean => period.scrollTop <= 1;
 
 const isPeriodAtBottom = (period: HTMLElement): boolean => period.scrollHeight - period.clientHeight - period.scrollTop <= 1;
 

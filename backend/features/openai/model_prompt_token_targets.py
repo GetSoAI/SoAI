@@ -1,4 +1,4 @@
-"""SoAI - Exact model-target prompt token counting [backend/features/openai/model_prompt_token_targets.py]"""
+"""SoAI - Model-target prompt token counting [backend/features/openai/model_prompt_token_targets.py]"""
 # SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 from __future__ import annotations
@@ -11,11 +11,19 @@ from core.errors.exceptions import PayloadTooLargeError, ValidationError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
 from core.models.model_context import ModelContext
-from core.models.model_info_fields import coerce_plugin_name, is_model_info_active_and_enabled
+from core.models.model_info_fields import (
+    coerce_plugin_name,
+    is_model_info_active_and_enabled,
+    is_same_model_definition,
+)
 from core.models.parameter_request_overrides import extract_payload_request_overrides
 from core.models.provider_backing import is_provider_backed_model
 from core.models.source_identifier import require_source_model_id
-from core.openai.chat_template_role_policy import SOAI_CHAT_TEMPLATE_MAX_ROLE_PARAMETER
+from core.openai.chat_role_sets import OPENAI_PINNED_ROLES
+from core.openai.chat_template_role_policy import (
+    SOAI_CHAT_TEMPLATE_MAX_ROLE_PARAMETER,
+    is_missing_user_query_rejection,
+)
 from core.openai.chat_template_role_policy_resolver import (
     ChatTemplateRolePolicyChoice,
     is_chat_template_role_policy_rejection,
@@ -35,7 +43,6 @@ if TYPE_CHECKING:
     from core.plugins.protocols import PluginManagerProtocol
     from core.plugins.protocols_instance import PluginInstanceProtocol
     from core.runtime.request_context import RequestContext
-    from core.state.protocols import StateAggregatorProtocol
     from core.types.json import JSONDict
 
 __all__ = ("ModelPromptCountTarget", "count_target_plugin_prompt_occupancy")
@@ -50,6 +57,16 @@ class ModelPromptCountTarget:
     universal_id: str
     model_info: JSONDict
     plugin_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class PendingPromptCount:
+    target: ModelPromptCountTarget
+    model_context: ModelContext
+    parameter_version: int
+    model_load_time: float | None
+    choice: ChatTemplateRolePolicyChoice
+    occupancy: PromptOccupancy
 
 
 def build_model_prompt_count_targets(
@@ -72,27 +89,28 @@ def build_model_prompt_count_targets(
 async def count_target_plugin_prompt_occupancy(
     *,
     target: ModelPromptCountTarget,
+    overrides: JSONDict,
     plugin_payload: JSONDict,
+    preview_first_turn: bool = False,
     request_payload: JSONDict,
-    model_information_service: ModelInformationServiceProtocol,
     model_parameter_service: ModelParameterServiceProtocol,
     plugin_manager: PluginManagerProtocol,
-    state_aggregator: StateAggregatorProtocol,
     orchestrator_lifecycle: OrchestratorLifecycleProtocol,
     chat_template_role_policy_resolver: ChatTemplateRolePolicyResolver,
     request_context: RequestContext,
-) -> PromptOccupancy | None:
+) -> PendingPromptCount | None:
     plugin = await plugin_manager.get_plugin_instance(target.plugin_name)
     if plugin is None or not plugin.SUPPORTS_PROMPT_TOKEN_COUNTING:
         return None
-    state_version_before = await state_aggregator.get_state_version()
     states_before = await orchestrator_lifecycle.watchers.get_plugin_states_snapshot(
         {target.plugin_name},
     )
-    if not _target_is_countable(target, states_before.get(target.plugin_name)):
+    state_before = states_before.get(target.plugin_name)
+    if not _target_is_countable(target, state_before):
         return None
     model_context, parameter_version_before = await _build_model_context(
         request_payload=request_payload,
+        overrides=overrides,
         target=target,
         model_parameter_service=model_parameter_service,
     )
@@ -100,37 +118,67 @@ async def count_target_plugin_prompt_occupancy(
         plugin=plugin,
         chat_template_role_policy_resolver=chat_template_role_policy_resolver,
         plugin_payload=plugin_payload,
+        preview_first_turn=preview_first_turn,
         model_context=model_context,
         request_context=request_context,
         target=target,
     )
     if counted is None:
         return None
-    result_payload, role_policy_choice = counted
+    result_payload, role_policy_choice, projected = counted
     result = parse_plugin_prompt_token_count_result(result_payload)
-    if result.precision != "exact" or result.prompt_tokens is None:
+    if result.precision == "unsupported" or result.prompt_tokens is None:
         return None
-    state_version_after = await state_aggregator.get_state_version()
-    states_after = await orchestrator_lifecycle.watchers.get_plugin_states_snapshot(
-        {target.plugin_name},
+    return PendingPromptCount(
+        target,
+        model_context,
+        parameter_version_before,
+        _model_load_time(state_before),
+        role_policy_choice,
+        PromptOccupancy(
+            result.prompt_tokens,
+            False,
+            None,
+            "exact" if not projected and result.precision == "exact" else "estimated",
+        ),
     )
-    _parameters_after, parameter_version_after = (
-        await model_parameter_service.model_get_parameters_and_version(target.universal_id)
+
+
+async def validate_prompt_counts(
+    pending: list[PendingPromptCount],
+    *,
+    model_information_service: ModelInformationServiceProtocol,
+    model_parameter_service: ModelParameterServiceProtocol,
+    orchestrator_lifecycle: OrchestratorLifecycleProtocol,
+) -> bool:
+    if not pending:
+        return True
+    for count in pending:
+        identity = count.target.universal_id
+        _, version = await model_parameter_service.model_get_parameters_and_version(identity)
+        model_info = await model_information_service.model_get_info(identity)
+        if (
+            version != count.parameter_version
+            or model_info is None
+            or not is_same_model_definition(model_info, count.target.model_info)
+        ):
+            return False
+    states = await orchestrator_lifecycle.watchers.get_plugin_states_snapshot(
+        {count.target.plugin_name for count in pending}
     )
-    model_info_after = await model_information_service.model_get_info(target.universal_id)
-    if (
-        state_version_before != state_version_after
-        or parameter_version_before != parameter_version_after
-        or model_info_after != target.model_info
-        or not _target_is_countable(target, states_after.get(target.plugin_name))
-    ):
-        return None
-    if role_policy_choice.cacheable:
-        await chat_template_role_policy_resolver.record_success(
-            model_context,
-            role_policy_choice.policy,
-        )
-    return PromptOccupancy(result.prompt_tokens, False, None, "exact")
+    return all(
+        _target_is_countable(count.target, states.get(count.target.plugin_name))
+        and _model_load_time(states.get(count.target.plugin_name)) == count.model_load_time
+        for count in pending
+    )
+
+
+async def remember_prompt_policies(
+    pending: list[PendingPromptCount], resolver: ChatTemplateRolePolicyResolver
+) -> None:
+    for count in pending:
+        if count.occupancy.precision == "exact" and count.choice.cacheable:
+            await resolver.record_success(count.model_context, count.choice.policy)
 
 
 async def _count_with_role_policy_candidates(
@@ -138,10 +186,11 @@ async def _count_with_role_policy_candidates(
     plugin: PluginInstanceProtocol,
     chat_template_role_policy_resolver: ChatTemplateRolePolicyResolver,
     plugin_payload: JSONDict,
+    preview_first_turn: bool = False,
     model_context: ModelContext,
     request_context: RequestContext,
     target: ModelPromptCountTarget,
-) -> tuple[JSONDict, ChatTemplateRolePolicyChoice] | None:
+) -> tuple[JSONDict, ChatTemplateRolePolicyChoice, bool] | None:
     try:
         choices = await chat_template_role_policy_resolver.resolve_candidate_policies(
             plugin_payload,
@@ -150,15 +199,31 @@ async def _count_with_role_policy_candidates(
     except ValidationError as exception:
         _log_plugin_count_failure(exception, target=target, request_context=request_context)
         return None
-    for index, choice in enumerate(choices):
+    index = 0
+    preview_payload: JSONDict | None = None
+    while index < len(choices):
+        choice = choices[index]
         try:
             result_payload = await plugin.count_prompt_tokens(
-                {**plugin_payload, SOAI_CHAT_TEMPLATE_MAX_ROLE_PARAMETER: choice.policy},
+                {
+                    **(preview_payload or plugin_payload),
+                    SOAI_CHAT_TEMPLATE_MAX_ROLE_PARAMETER: choice.policy,
+                },
                 request_context,
                 model_context,
             )
         except PLUGIN_COUNT_RECOVERABLE_EXCEPTIONS as exception:
+            if (
+                preview_first_turn
+                and preview_payload is None
+                and not is_provider_backed_model(target.model_info)
+                and is_missing_user_query_rejection(exception)
+            ):
+                preview_payload = _project_empty_tool_turn(plugin_payload)
+                if preview_payload is not None:
+                    continue
             if index + 1 < len(choices) and is_chat_template_role_policy_rejection(exception):
+                index += 1
                 continue
             _log_plugin_count_failure(
                 exception,
@@ -167,8 +232,19 @@ async def _count_with_role_policy_candidates(
                 role_policy=choice.policy,
             )
             return None
-        return (result_payload, choice)
+        return result_payload, choice, preview_payload is not None
     return None
+
+
+def _project_empty_tool_turn(plugin_payload: JSONDict) -> JSONDict | None:
+    messages = plugin_payload.get("messages")
+    if not plugin_payload.get("tools") or not isinstance(messages, list) or not messages:
+        return None
+    for message in messages:
+        role = message.get("role") if isinstance(message, dict) else None
+        if not isinstance(role, str) or role not in OPENAI_PINNED_ROLES:
+            return None
+    return {**plugin_payload, "messages": [*messages, {"role": "user", "content": ""}]}
 
 
 def _log_plugin_count_failure(
@@ -203,9 +279,14 @@ def _target_is_countable(
     return plugin_state.loaded_model_universal_id == target.universal_id
 
 
+def _model_load_time(plugin_state: PluginStateProtocol | None) -> float | None:
+    return plugin_state.model_load_time if plugin_state is not None else None
+
+
 async def _build_model_context(
     *,
     request_payload: JSONDict,
+    overrides: JSONDict,
     target: ModelPromptCountTarget,
     model_parameter_service: ModelParameterServiceProtocol,
 ) -> tuple[ModelContext, int]:
@@ -214,11 +295,12 @@ async def _build_model_context(
     )
     definitions = await model_parameter_service.model_get_parameter_definitions(target.universal_id)
     parameters = copy_json_dict(parameter_values)
+    parameters.update(copy_json_dict(overrides))
     parameters.update(
         extract_payload_request_overrides(
             payload=request_payload,
             parameter_definitions=definitions,
-            configured_parameters=parameter_values,
+            configured_parameters=parameters,
         ),
     )
     model_path_value = target.model_info.get("path")

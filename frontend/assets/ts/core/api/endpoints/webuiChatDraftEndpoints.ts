@@ -12,10 +12,15 @@ interface WebuiChatDraftEndpoints {
     delete(id: string, options?: RequestOptions): Promise<ConversationDraftResponse>;
 }
 
+const withUnreadyAttachments = (options: RequestOptions): RequestOptions => ({
+    ...options,
+    query: { ...options.query, 'include_unready_attachments': 1 }
+});
+
 const createDraftEndpoints = (api: ApiClientContext, paths: WebuiConversationPaths): WebuiChatDraftEndpoints => ({
-    get: async (id, options = {}): Promise<ConversationDraftResponse> => decodeConversationDraftResponse(await api.get(paths.draft(id), options)),
-    save: async (id, payload, options = {}): Promise<ConversationDraftResponse> => decodeConversationDraftResponse(await api.put(paths.draft(id), serializeConversationDraftSaveRequest(payload), options)),
-    delete: async (id, options = {}): Promise<ConversationDraftResponse> => decodeConversationDraftResponse(await api.delete(paths.draft(id), options))
+    get: async (id, options = {}): Promise<ConversationDraftResponse> => decodeConversationDraftResponse(await api.get(paths.draft(id), withUnreadyAttachments(options))),
+    save: async (id, payload, options = {}): Promise<ConversationDraftResponse> => decodeConversationDraftResponse(await api.put(paths.draft(id), serializeConversationDraftSaveRequest(payload), withUnreadyAttachments(options))),
+    delete: async (id, options = {}): Promise<ConversationDraftResponse> => decodeConversationDraftResponse(await api.delete(paths.draft(id), withUnreadyAttachments(options)))
 });
 
 export { createDraftEndpoints };

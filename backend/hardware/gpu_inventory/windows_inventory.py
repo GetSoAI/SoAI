@@ -201,7 +201,7 @@ def collect_windows_gpu_inventory(
             entry["control_binding_reason"] = binding.reason_code
         gpus.append(entry)
     if any(gpu.get("type") == AMD_VENDOR for gpu in gpus):
-        memory = acquire_adl_memory(adl_runtime, executor, physical_acquisition=acquisition)
+        memory = acquire_adl_memory(adl_runtime, physical_acquisition=acquisition)
         candidates = [gpu_physical_device_observations(row.device) for row in memory.observations]
         for gpu in gpus:
             if gpu.get("type") != AMD_VENDOR:

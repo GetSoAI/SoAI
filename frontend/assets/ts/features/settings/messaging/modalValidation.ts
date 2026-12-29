@@ -53,22 +53,22 @@ const createMessagingValidationPresenter = (modal: HTMLElement, mode: 'create' |
             if (!touchedCredentials.has(credential)) continue;
             const populated = credential.value.trim() !== '';
             const valid = credential.checkValidity() && (mode === 'edit' || populated) && (!invalid.has('credentials') || populated);
-            setControlValidity(credential, valid, '.setting-item');
+            setControlValidity(credential, valid, '.setting-change-surface');
         }
     };
 
     const sync = (invalidFields: readonly string[]): void => {
         const invalid = new Set(invalidFields);
-        if (touchedFields.has('label')) setControlValidity(requireControl(modal, 'label', HTMLInputElement), !invalid.has('label'), '.setting-item');
-        if (touchedFields.has('model')) setControlValidity(requireControl(modal, 'model', HTMLSelectElement), !invalid.has('model'), '.setting-item');
+        if (touchedFields.has('label')) setControlValidity(requireControl(modal, 'label', HTMLInputElement), !invalid.has('label'), '.setting-change-surface');
+        if (touchedFields.has('model')) setControlValidity(requireControl(modal, 'model', HTMLSelectElement), !invalid.has('model'), '.setting-change-surface');
         if (touchedFields.has('authorizedSenders')) {
-            setControlValidity(requireControl(modal, 'authorized-senders', HTMLTextAreaElement), !invalid.has('authorizedSenders'), '.setting-item');
+            setControlValidity(requireControl(modal, 'authorized-senders', HTMLTextAreaElement), !invalid.has('authorizedSenders'), '.setting-change-surface');
         }
         if (touchedFields.has('credentials')) syncCredentials(invalid);
         for (const numeric of touchedNumbers) {
             setControlValidity(numeric, numeric.value === '' || numeric.checkValidity(), '.setting-change-surface');
         }
-        setControlValidity(parametersSummary, !invalid.has('parameters'), '.setting-item');
+        setControlValidity(parametersSummary, !invalid.has('parameters'), '.setting-change-surface');
         if (touchedFields.has('mcp')) setFieldSurfaceInvalid(mcpGroup, invalid.has('mcp'));
     };
 

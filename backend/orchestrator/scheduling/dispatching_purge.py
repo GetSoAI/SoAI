@@ -8,6 +8,7 @@ import logging
 from collections.abc import Awaitable, Callable
 
 from core.concurrency.task_groups import cancel_and_await
+from core.errors.error_types import ErrorType
 from core.logging.trace import get_logger
 from core.tasks.enums import TaskStatus
 from core.tasks.task import Task
@@ -53,6 +54,7 @@ async def cancel_and_drain_plugin_queue(
     reason: str,
     drain_plugin_queue: Callable[[str], Awaitable[list[Task]]],
     outcomes: OrchestratorTaskOutcomesProtocol,
+    error_type: ErrorType = ErrorType.SERVER_ERROR,
 ) -> None:
     logger = get_logger(LOGGER_NAME)
     normalized_reason = (
@@ -82,6 +84,7 @@ async def cancel_and_drain_plugin_queue(
                 task,
                 normalized_reason,
                 allow_failover=True,
+                error_type=error_type,
             )
             for task in drained_tasks
             if task is not None and task.status != TaskStatus.CANCELLED

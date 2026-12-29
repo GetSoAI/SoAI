@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Sequence
 from typing import TYPE_CHECKING
 
 from core.files.export import (
+    build_ascending_order,
     build_export_timestamp_conditions,
     build_keyset_paginated_export_query,
     build_timestamped_export_filename,
@@ -18,7 +19,7 @@ from core.files.export import (
 from core.hardware.hardware_history_query import (
     HARDWARE_HISTORY_FIELDS,
     HARDWARE_HISTORY_SORT_FIELDS,
-    HARDWARE_HISTORY_UNION_SQL,
+    HARDWARE_HISTORY_SOURCES,
 )
 from core.hardware.history_selection import normalize_hardware_history_export_selection
 
@@ -54,10 +55,13 @@ async def iter_hardware_history_rows(
     normalized_identifier = selection.identifier
 
     key_fields = HARDWARE_HISTORY_SORT_FIELDS
-    order_by = ", ".join(f"{field} ASC" for field in key_fields)
-    base_sql = f"SELECT * FROM ({HARDWARE_HISTORY_UNION_SQL})"
+    order_by = build_ascending_order(key_fields)
 
-    def _build_query(last_key: Sequence[SQLiteValue] | None) -> tuple[str, tuple[SQLParam, ...]]:
+    def _build_source_query(
+        sort_fields: Sequence[str],
+        source_sql: str,
+        last_key: Sequence[SQLiteValue] | None,
+    ) -> tuple[str, tuple[SQLParam, ...]]:
         conditions, params_list = build_export_timestamp_conditions(
             start_ts_ms=start_ts_ms,
             end_ts_ms=end_ts_ms,
@@ -79,13 +83,23 @@ async def iter_hardware_history_rows(
                 conditions.append("interface = ?")
                 params_list.append(normalized_identifier)
         return build_keyset_paginated_export_query(
-            base_sql=base_sql,
-            order_by=order_by,
+            base_sql=f"SELECT * FROM ({source_sql})",
+            order_by=build_ascending_order(sort_fields),
             conditions=conditions,
             params_list=params_list,
             key_fields=key_fields,
             last_key=last_key,
         )
+
+    def _build_query(last_key: Sequence[SQLiteValue] | None) -> tuple[str, tuple[SQLParam, ...]]:
+        source_queries: list[str] = []
+        params_list: list[SQLParam] = []
+        for sort_fields, source_sql in HARDWARE_HISTORY_SOURCES:
+            source_query, source_params = _build_source_query(sort_fields, source_sql, last_key)
+            source_queries.append(f"SELECT * FROM ({source_query})")
+            params_list.extend((*source_params, page_size))
+        sql = f"SELECT * FROM ({' UNION ALL '.join(source_queries)}) ORDER BY {order_by} LIMIT ?"
+        return (sql, tuple(params_list))
 
     def _last_key_from_row(row: CSVRow) -> Sequence[SQLiteValue]:
         return tuple(row[field] for field in key_fields)

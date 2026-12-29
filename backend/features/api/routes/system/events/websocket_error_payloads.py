@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from core.errors.error_types import ErrorType
+from core.errors.payload import ErrorPublicPayload
 from core.system_api.websocket_payloads import build_websocket_error_payload
 from core.types.json import JSONDict
 from features.api.routes.system.events.internal_protocols import WebSocketEventTypes
@@ -35,6 +36,7 @@ def build_websocket_error_event(
     task_id: str | None = None,
     details: JSONDict | None = None,
     run_id: str | None = None,
+    public_error: ErrorPublicPayload | None = None,
 ) -> JSONDict:
     extra: JSONDict = {}
     if task_id:
@@ -48,4 +50,5 @@ def build_websocket_error_event(
         code=code,
         details=details,
         extra=extra,
+        public_error=public_error,
     )

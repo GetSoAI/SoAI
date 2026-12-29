@@ -1,0 +1,135 @@
+/* SoAI - Pane divider hit regions and interaction feedback [frontend/assets/css/layout/page-pane-resizing.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer layout {
+    @property --page-pane-gutter-width {
+        syntax: '<length>';
+        inherits: true;
+        initial-value: 0;
+    }
+
+    .split-divider {
+        --split-divider-grip-width: calc(var(--border-width-2) * 2);
+        --split-divider-grip-height: var(--space-6);
+        --split-divider-highlight-offset: 0;
+
+        display: grid;
+        place-items: center;
+        position: absolute;
+        background: var(--glass-surface-darker);
+        -webkit-backdrop-filter: var(--glass-blur-base);
+        backdrop-filter: var(--glass-blur-base);
+    }
+
+    .split-divider--compact {
+        --split-divider-grip-width: var(--border-width-2);
+        --split-divider-grip-height: var(--space-4);
+    }
+
+    .split-divider__grip {
+        inline-size: var(--split-divider-grip-width);
+        block-size: var(--split-divider-grip-height);
+        border-radius: var(--border-radius-pill);
+        background: var(--text-tertiary);
+        pointer-events: none;
+    }
+
+    .split-divider::after {
+        content: '';
+        position: absolute;
+        inset-block: 0;
+        inset-inline: var(--split-divider-highlight-offset) 0;
+        pointer-events: none;
+        background: color-mix(in srgb, var(--text-tertiary) 20%, transparent);
+        opacity: 0;
+        border-radius: inherit;
+        transition: opacity var(--transition-fast);
+    }
+
+    .page-pane-divider::after {
+        inset-block: var(--space-2);
+        border-radius: var(--border-radius);
+    }
+
+    .split-divider:is(:hover, [data-pointer-hover])::after,
+    .page-workspace[data-pane-resizing] > .page-pane-divider:focus::after,
+    .content-preview-comparison-divider:is(:active, :focus-visible) + .split-divider::after {
+        opacity: 1;
+    }
+
+    .split-divider:focus-visible,
+    .content-preview-comparison-divider:focus-visible + .split-divider {
+        outline: var(--border-width-2) solid var(--ui-button-accent-focus-ring);
+        outline-offset: calc(-1 * var(--border-width-2));
+    }
+
+    .page-pane-divider {
+        --page-pane-gutter-width: 0;
+        --split-divider-grip-width: calc(var(--border-width-2) * 2 - min(var(--page-pane-gutter-width), var(--border-width-1)));
+        --split-divider-highlight-offset: calc(-1 * var(--page-pane-gutter-width));
+
+        inset-block: calc(var(--header-height) + var(--control-height-compact)) 0;
+        inset-inline-start: calc(-1 * var(--page-pane-divider-width));
+        inline-size: var(--page-pane-divider-width);
+        transform-origin: var(--inline-start-percent) center;
+        z-index: var(--z-sticky);
+        cursor: col-resize;
+        touch-action: none;
+        user-select: none;
+        outline: none;
+        transition: --page-pane-gutter-width var(--transition-fast);
+    }
+
+    .page-workspace[data-presence-suspended] > .page-pane-divider {
+        transition: none;
+    }
+
+    .page-pane-divider[data-pane-divider-index='0'] {
+        grid-column: 2;
+    }
+
+    .page-pane-divider[data-pane-divider-index='1'] {
+        grid-column: 3;
+    }
+
+    .page-pane-divider__cap {
+        position: absolute;
+        inset-block-end: 100%;
+        inset-inline-start: calc(-1 * var(--page-pane-gutter-width));
+        inline-size: calc(100% + var(--page-pane-gutter-width));
+        block-size: calc(var(--header-height) + var(--control-height-compact));
+        padding-inline-start: var(--page-pane-gutter-width);
+        background-color: var(--glass-surface-darker);
+        background-image: var(--surface-raised-top-background);
+        background-size: 100% var(--header-height);
+        background-repeat: no-repeat;
+        background-clip: content-box;
+        -webkit-backdrop-filter: var(--glass-blur-base);
+        backdrop-filter: var(--glass-blur-base);
+        pointer-events: none;
+    }
+
+    .page-pane-divider[aria-disabled='true'] {
+        pointer-events: none;
+    }
+
+    .split-divider[hidden] {
+        display: none;
+    }
+
+    .page-pane-divider__grip {
+        margin-inline-end: var(--page-pane-gutter-width);
+    }
+
+    .page-workspace[data-pane-resizing],
+    .page-workspace[data-pane-resizing] * {
+        cursor: col-resize;
+        user-select: none;
+    }
+
+    @media (pointer: coarse) {
+        .main-content.page-workspace {
+            --page-pane-divider-width: var(--layout-pane-divider-coarse-hit-width);
+        }
+    }
+}

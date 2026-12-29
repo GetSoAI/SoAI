@@ -3,7 +3,7 @@
 
 import { setControlValidity } from '@core/dom/formValidity.ts';
 import { updateToggleLabel } from '@core/toggleSwitch.ts';
-import type { ParameterValue } from '@pages/modeldetail/contracts/parameterTypes.ts';
+import type { ParameterValue } from '@core/models/modelParameterTypes.ts';
 import { getDomData, registerHandlers } from '@pages/modeldetail/controllers/parameterviewmanager/dom.ts';
 import type { BoundParameterEvents, ParameterViewHost } from '@pages/modeldetail/controllers/parameterviewmanager/types.ts';
 

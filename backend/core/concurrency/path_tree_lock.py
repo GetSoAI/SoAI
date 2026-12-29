@@ -6,10 +6,13 @@ from __future__ import annotations
 import asyncio
 import os
 from collections.abc import AsyncGenerator, Iterable
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
+from unicodedata import normalize
 
+from core.concurrency.deadlines import MonotonicDeadline
 from core.errors.exceptions import ValidationError
+from core.platform.os import is_macos
 
 __all__ = (
     "AsyncPathTreeLock",
@@ -21,6 +24,8 @@ def normalize_filesystem_lock_path(path: str) -> str:
     if not path:
         raise ValidationError("Lock path must be provided.")
     normalized = os.path.normcase(os.path.normpath(path))
+    if is_macos():
+        normalized = normalize("NFD", normalized).casefold()
     normalized = normalized.replace("\\", "/")
     if len(normalized) == 3 and normalized[1] == ":" and normalized[2] == "/":
         return normalized
@@ -70,6 +75,15 @@ class AsyncPathTreeLock:
             yield
         finally:
             await self._release_many(keys)
+
+    @asynccontextmanager
+    async def lock_many_before(
+        self, paths: Iterable[str], deadline: MonotonicDeadline
+    ) -> AsyncGenerator[None]:
+        async with AsyncExitStack() as held:
+            async with asyncio.timeout_at(deadline.deadline_monotonic):
+                await held.enter_async_context(self.lock_many(paths))
+            yield
 
     async def _acquire_many(self, keys: list[str]) -> None:
         current_task = asyncio.current_task()

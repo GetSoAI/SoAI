@@ -1,7 +1,6 @@
 /* SoAI - Plugins page controllers contracts [frontend/assets/ts/pages/plugins/controllers/contracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import type { CloneModalManager, ConcurrentModalManager, ConfigManager, InfoManager, ManageBackendModalManager, PluginActionHost, PluginDownloadModalManager } from '@features/plugins/public.ts';
 import { PluginsDataController } from '@pages/plugins/controllers/dataController.ts';
@@ -39,12 +38,6 @@ interface PluginsPageControllerSet {
     rootEventController: PluginsRootEventController;
 }
 
-interface PluginsPageResourceState {
-    progressMetadata: Map<string, Record<string, JsonValue>>;
-    activeToggles: Set<string>;
-    pendingToggleTargets: Map<string, boolean>;
-}
-
 interface PluginsStateActionDispatcher {
     resetCircuitBreaker(plugin: PluginRecord, event?: Event): Promise<void>;
     togglePluginEnabled(plugin: PluginRecord, event?: Event): Promise<void>;
@@ -52,4 +45,4 @@ interface PluginsStateActionDispatcher {
     stopPlugin(plugin: PluginRecord): Promise<void>;
 }
 
-export type { PluginsPageControllerSet, PluginsPageModalManagers, PluginsPageResourceState, PluginsStateActionDispatcher, PluginActionHost };
+export type { PluginsPageControllerSet, PluginsPageModalManagers, PluginsStateActionDispatcher, PluginActionHost };

@@ -11,11 +11,13 @@ import { isFunction } from '@core/typeGuards.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
 import type { WizardState } from '@features/wizard/public.ts';
 import { WizardPageDomain } from '@pages/wizard/controllers/page/WizardPageDomain.ts';
+import type { WizardLanguageHandoff } from '@pages/wizard/types.ts';
 
 export const PAGE_ID = AUTH_ROUTE_WIZARD;
 export const PAGE_MODULE_ID = 'pages.WizardPage';
 
 interface WizardPageDependencies {
+    languageHandoff: WizardLanguageHandoff;
     licenseService: LicenseServiceInterface;
 }
 
@@ -23,12 +25,13 @@ class WizardPage extends StaticBasePage {
     readonly state: WizardState;
     readonly #domain: WizardPageDomain;
 
-    constructor({ licenseService }: WizardPageDependencies, basePageDependencies: BasePageDependencies) {
+    constructor({ languageHandoff, licenseService }: WizardPageDependencies, basePageDependencies: BasePageDependencies) {
         super(PAGE_ID, { dependencies: basePageDependencies });
         if (!licenseService || !isFunction(licenseService.fetchLicenseData)) throw new TypeError('WizardPage requires a license service with fetchLicenseData()');
         this.#domain = new WizardPageDomain({
             auth: this.dependencies.auth,
             feedback: this.feedback,
+            languageHandoff,
             languageService: this.dependencies.languageService,
             licenseService,
             pageContext: this.pageContext,

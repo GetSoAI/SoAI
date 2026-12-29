@@ -175,7 +175,7 @@ async def dispatch_waiters_for_ready_model(
                 compatible_waiters.append(task)
         if compatible_waiters:
             logger.info(
-                "Model [%s] is ready. Dispatching %s compatible waiting tasks to plugin queue.",
+                "Model [%s] is ready. Processing %s compatible waiting tasks for dispatch.",
                 universal_id,
                 len(compatible_waiters),
             )

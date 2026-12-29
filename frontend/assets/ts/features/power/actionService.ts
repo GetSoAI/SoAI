@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { i18n } from '@core/i18n/index.ts';
-import { dismissRestartReminder } from '@core/restartStateService.ts';
+import { resolveRestartTargetAction } from '@core/restartTarget.ts';
+import { dismissRestartReminder, getRestartState } from '@core/restartStateService.ts';
 import { dismissPersistentNotifications } from '@core/ui/notifications/notifications.ts';
 import { buildForceDelayOptions, parseDelayMs } from '@features/power/actionParameters.ts';
 import { buildPowerActionDefinitions } from '@features/power/actionDefinitions.ts';
@@ -39,7 +40,7 @@ class PowerActionService {
                     const response: PowerActionResponse = await this.#submit(actionKey, parameters);
                     this.#operationActive = true;
                     this.#dependencies.effects.operationAccepted(response);
-                    if (shouldClearRestartReminder(actionKey)) {
+                    if (shouldClearRestartReminder(actionKey, resolveRestartTargetAction(getRestartState()))) {
                         dismissPersistentNotifications([i18n.t('plugins.notifications.restartRequired'), i18n.t('settings.notifications.restartRequired')]);
                         dismissRestartReminder();
                     }

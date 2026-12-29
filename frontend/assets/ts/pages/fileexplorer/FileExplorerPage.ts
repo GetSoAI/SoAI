@@ -17,12 +17,15 @@ import { CONTENT_PREVIEW_MODAL_ID } from '@core/ui/modals/contentpreview/constan
 import { parentVirtualPath, toVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
 import { normalizeSearchDisplayQuery } from '@core/search/searchQuery.ts';
 import { measureScrollEdges } from '@core/dom/scrollGeometry.ts';
+import { measureUiViewport } from '@core/layout/elementGeometry.ts';
+import { resolveFileBrowserInitialViewMode } from '@core/fileexplorerbrowser/viewMode.ts';
+import { FILE_EXPLORER_VIEW_MODE_STORAGE_KEY } from '@pages/fileexplorer/contracts/contracts.ts';
 import { InlineTextEditController } from '@core/ui/inlineedit/controller.ts';
 import { FILE_EXPLORER_METADATA_MODAL_ID } from '@features/fileexplorer/public.ts';
 import { FILE_EXPLORER_ACTION_CLEAR_HIGHLIGHT, FILE_EXPLORER_ACTION_NAVIGATE_HOME, FILE_EXPLORER_ACTION_NAVIGATE_NEXT, FILE_EXPLORER_ACTION_NAVIGATE_PATH, FILE_EXPLORER_ACTION_NAVIGATE_PREVIOUS, FILE_EXPLORER_ACTION_NAVIGATE_UP, FILE_EXPLORER_ACTION_OPEN_FOLDER_SETTINGS, FILE_EXPLORER_ACTION_PATH_EDIT_SAVE, FILE_EXPLORER_ACTION_PATH_EDIT_START, isFileExplorerChangeActionId, isFileExplorerClickActionId, isFileexplorerActionId } from '@pages/fileexplorer/actions.ts';
 import { createFileExplorerPageRuntime } from '@pages/fileexplorer/controllers/page/runtime.ts';
-import { awaitDirectoryListingTask } from '@pages/fileexplorer/controllers/page/DirectoryListingTaskSession.ts';
-import { awaitFileExplorerDeletionTask } from '@pages/fileexplorer/controllers/page/FileExplorerDeletionTaskSession.ts';
+import { createDirectoryListingTaskObserver } from '@core/fileexplorerbrowser/directoryListingTask.ts';
+import { awaitFileExplorerBatchTask } from '@pages/fileexplorer/controllers/page/FileExplorerBatchTaskSession.ts';
 import { renderFileExplorerPageView } from '@pages/fileexplorer/view.ts';
 import { hydrateFileExplorerSortState, type FileExplorerSortState } from '@pages/fileexplorer/controllers/page/fileExplorerPageControlsController.ts';
 
@@ -36,7 +39,6 @@ class FileExplorerPage extends StaticBasePage {
 
     constructor(basePageDependencies: BasePageDependencies) {
         super(PAGE_ID, { dependencies: basePageDependencies });
-        this.layout.configure({ collapseActionsMenuToFit: true });
     }
 
     override getRequiredResources(): string[] {
@@ -51,13 +53,14 @@ class FileExplorerPage extends StaticBasePage {
     override async renderView(_context: RenderContext): Promise<TrustedHtml> {
         this.#initialSortState = hydrateFileExplorerSortState(this.dependencies.storage);
         return renderFileExplorerPageView({
+            viewportWidth: measureUiViewport(this.pageDom.resolveContext()).width,
             getIconSync: (name, options) => this.services.getIconSync(name, options),
             generateStandardHeader: (options) => this.layout.generateHeader(options),
             sortState: this.#initialSortState
         });
     }
 
-    override async setupPage(parameters: JsonObject | null = null, context: { signal?: AbortSignal } = {}): Promise<void> {
+    async #initializeRuntime(parameters: JsonObject, context: { signal?: AbortSignal }): Promise<void> {
         if (this.#runtime) {
             return;
         }
@@ -69,6 +72,8 @@ class FileExplorerPage extends StaticBasePage {
         const initialPath = pathParameter ? pathParameter : highlightParameter ? parentVirtualPath(highlightParameter) : '/';
         if (!this.#initialSortState) throw new Error('File Explorer sort state must be hydrated before runtime setup');
 
+        const viewport = measureUiViewport(this.pageDom.resolveContext());
+        if (viewport.width > 0) this.pageDom.requireHTMLElement('#file-explorer-root').dataset['viewMode'] = resolveFileBrowserInitialViewMode(FILE_EXPLORER_VIEW_MODE_STORAGE_KEY, viewport.width);
         const modalPresenter = requireModalPresenter();
         this.#runtime = createFileExplorerPageRuntime(
             {
@@ -82,13 +87,10 @@ class FileExplorerPage extends StaticBasePage {
                 services: this.services,
                 layout: this.layout,
                 modalPresenter,
-                waitForTask: async (taskId, signal) => {
+                waitForTask: createDirectoryListingTaskObserver(async () => await this.streaming.ensureRuntime()),
+                waitForBatchTask: async (taskId, signal) => {
                     const streamRuntime = await this.streaming.ensureRuntime();
-                    await awaitDirectoryListingTask((acceptedTaskId) => streamRuntime.tasks.trackAcceptedTask(acceptedTaskId), taskId, signal);
-                },
-                waitForDeletionTask: async (taskId, signal) => {
-                    const streamRuntime = await this.streaming.ensureRuntime();
-                    return await awaitFileExplorerDeletionTask(streamRuntime, taskId, signal);
+                    return await awaitFileExplorerBatchTask(streamRuntime, taskId, signal);
                 }
             },
             {
@@ -106,6 +108,8 @@ class FileExplorerPage extends StaticBasePage {
 
     override async prepareInitialContent(parameters: JsonObject, context: { signal?: AbortSignal } = {}): Promise<void> {
         await super.prepareInitialContent(parameters, context);
+        if (context.signal?.aborted) return;
+        await this.#initializeRuntime(parameters, context);
         const runtime = this.#requireRuntime();
         runtime.holdInitialReveal();
         await runtime.prepareInitialContent(context.signal ?? null);
@@ -251,7 +255,7 @@ class FileExplorerPage extends StaticBasePage {
             if (pathEditController) terminateHandledPromise(pathEditController.save());
             return;
         }
-        runtime.interactionController.dispatchRootClick(action, actionElement);
+        runtime.interactionController.dispatchRootClick(action, actionElement, event);
     }
 
     #requireBreadcrumbPath(actionElement: HTMLElement): string {
@@ -263,6 +267,7 @@ class FileExplorerPage extends StaticBasePage {
     }
 
     #bindListingInteractions(runtime: ReturnType<typeof createFileExplorerPageRuntime>, signal: AbortSignal): void {
+        runtime.interactionController.bindRowSelection(runtime.ui.rowsBody, signal, runtime.clearDeeplinkHighlight);
         const handleSortSelectChange = (): void => {
             terminateHandledPromise(runtime.applyCurrentSortSelection());
         };
@@ -288,11 +293,11 @@ class FileExplorerPage extends StaticBasePage {
                     mouseButton: 'primary',
                     preventDefault: 'never',
                     ignoreFormControls: true,
-                    onAction: ({ action, actionElement }): void => {
+                    onAction: ({ event, action, actionElement }): void => {
                         if (!isFileExplorerClickActionId(action)) return;
                         if (runtime.ui.rowsBody.contains(actionElement)) runtime.clearDeeplinkHighlight();
                         if (action === FILE_EXPLORER_ACTION_CLEAR_HIGHLIGHT) return;
-                        runtime.interactionController.dispatchRootClick(action, actionElement);
+                        runtime.interactionController.dispatchRootClick(action, actionElement, event);
                     }
                 },
                 change: {

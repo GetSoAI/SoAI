@@ -52,14 +52,17 @@ def try_acquire_instance_lock(
     lock_file_path: str,
     *,
     logger: logging.Logger,
+    raise_on_error: bool = False,
 ) -> InstanceLockProtocol | None:
     try:
-        lock = FileLock(lock_file_path, timeout=0)
+        lock = FileLock(lock_file_path, timeout=0, preserve_lock_file=True, fallback_to_soft=False)
         lock.acquire()
         return lock
     except Timeout:
         return None
     except RECOVERABLE_EXCEPTIONS as exception:
+        if raise_on_error:
+            raise
         log_handled_exception(
             logger,
             exception,
@@ -126,7 +129,9 @@ def cleanup_stale_lock_files(
                 if resolved_entry in exclude:
                     continue
                 try:
-                    entry_lock = FileLock(entry_path, timeout=0)
+                    entry_lock = FileLock(
+                        entry_path, timeout=0, preserve_lock_file=True, fallback_to_soft=False
+                    )
                 except RECOVERABLE_EXCEPTIONS as exception:
                     log_handled_exception(
                         logger,

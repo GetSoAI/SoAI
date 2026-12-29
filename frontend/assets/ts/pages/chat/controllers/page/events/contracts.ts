@@ -3,7 +3,6 @@
 
 import type { ChatActionId, ChatComposerActionMode, ChatConfigurationTabId, ChatTurnAdmissionSnapshot, ComposerDraftSurfaceSnapshot } from '@features/chat/public.ts';
 import type { GeometryPoint } from '@core/layout/elementGeometry.ts';
-import type { ConversationInputComposerOutcome, QueueConversationInputOptions, SendMessageOptions } from '@pages/chat/controllers/chatmessagesendingcontroller/types.ts';
 
 interface ChatSidebarPeekEventsPort {
     handlePointerOver(event: Event): void;
@@ -16,7 +15,7 @@ interface ChatSidebarPeekEventsPort {
 interface ChatRootShellEventsPort {
     ensureRootElement(): HTMLElement;
     dispatchDataAction(action: ChatActionId, actionElement: HTMLElement, event: Event): void;
-    handleChatMessageHoverChange(messageId: string, hovering: boolean): void;
+    handleChatMessageCountdownHold(messageId: string, hold: 'pointer' | 'focus', active: boolean): void;
     handleAgentKeyDown(event: KeyboardEvent): boolean;
     hideConversationColorPicker(): void;
     collapseSidebarIfNarrowViewport(): void;
@@ -45,15 +44,13 @@ interface ChatRootComposerEventsPort {
     resolveSendMessageButton(): HTMLButtonElement | null;
     resolveComposerActionMode(): ChatComposerActionMode;
     resolveCurrentTurnAdmission(): ChatTurnAdmissionSnapshot | null;
-    resolveSyncedCurrentTurnAdmission(): Promise<ChatTurnAdmissionSnapshot | null>;
-    sendMessage(options?: SendMessageOptions): Promise<void>;
-    queueConversationInputFromComposer(intent: 'queued' | 'steer', options?: QueueConversationInputOptions): Promise<ConversationInputComposerOutcome>;
     getComposerAttachmentCount(): number;
     isCurrentConversationStreaming(): boolean;
     isCtrlEnterSendRequired(): boolean;
 }
 
 interface ChatRootMessageEventsPort {
+    revealElementFromUserAction(target: HTMLElement): void;
     resolveMessageIdForTarget(target: Element): string | null;
     saveEditedMessage(messageId: string): Promise<void>;
 }

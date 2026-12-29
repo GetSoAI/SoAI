@@ -3,15 +3,38 @@
 
 from __future__ import annotations
 
-import os
 import re
+from dataclasses import dataclass
 
-from core.filesystem.open_files import open_text
 from mcp.tools.error import MCPToolError
 from mcp.tools.files_paths import resolve_path_under_workspace_or_tool_error
-from mcp.tools.patch_types import AddOperation, DeleteOperation, UpdateOperation
+from mcp.tools.patch_snapshots import decode_snapshot_text
+from mcp.tools.patch_types import AddOperation, DeleteOperation, FileSnapshot, UpdateOperation
 
-__all__ = ("parse_patch_operations",)
+__all__ = (
+    "PatchEndpoint",
+    "collect_patch_endpoints",
+    "parse_patch_operations",
+    "split_text_lines",
+)
+
+_ENDPOINT_DIRECTIVES: tuple[tuple[str, str], ...] = (
+    ("*** Add File: ", "add"),
+    ("*** Delete File: ", "delete"),
+    ("*** Update File: ", "update"),
+    ("*** Move to: ", "move"),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class PatchEndpoint:
+    directive: str
+    rel_path: str
+    resolved_path: str
+
+
+def split_text_lines(text: str) -> list[str]:
+    return text.removesuffix("\n").split("\n") if text else []
 
 
 def _parse_update_hunks(patch_lines: list[str]) -> list[list[tuple[str, str]]]:
@@ -63,7 +86,10 @@ def _strip_read_file_numbered_prefixes(lines: list[str]) -> tuple[list[str], boo
     return stripped_lines, stripped_any
 
 
-def _apply_single_hunk(file_lines: list[str], hunk: list[tuple[str, str]]) -> list[str]:
+def _apply_single_hunk(
+    raw_lines: list[str], hunk: list[tuple[str, str]], *, carriage_return: str
+) -> list[str]:
+    file_lines = [line.removesuffix("\r") for line in raw_lines]
     expected = [text for prefix, text in hunk if prefix in {" ", "-"}]
     location = _find_hunk_location(file_lines, expected)
     if location is None:
@@ -80,7 +106,7 @@ def _apply_single_hunk(file_lines: list[str], hunk: list[tuple[str, str]]) -> li
         if prefix == " ":
             if input_index >= len(file_lines) or file_lines[input_index] != text:
                 raise MCPToolError(-32602, "Failed to apply hunk: context mismatch.")
-            output_block.append(text)
+            output_block.append(raw_lines[input_index])
             input_index += 1
             continue
         if prefix == "-":
@@ -88,16 +114,17 @@ def _apply_single_hunk(file_lines: list[str], hunk: list[tuple[str, str]]) -> li
                 raise MCPToolError(-32602, "Failed to apply hunk: deletion mismatch.")
             input_index += 1
             continue
-        output_block.append(text)
-    return file_lines[:location] + output_block + file_lines[location + len(expected) :]
+        output_block.append(text + carriage_return)
+    return raw_lines[:location] + output_block + raw_lines[location + len(expected) :]
 
 
 def _apply_update_patch(original_text: str, patch_lines: list[str]) -> str:
     trailing_newline = original_text.endswith("\n")
-    file_lines = original_text.splitlines()
+    file_lines = split_text_lines(original_text)
+    carriage_return = "\r" if "\r\n" in original_text else ""
     hunks = _parse_update_hunks(patch_lines)
     for hunk in hunks:
-        file_lines = _apply_single_hunk(file_lines, hunk)
+        file_lines = _apply_single_hunk(file_lines, hunk, carriage_return=carriage_return)
     updated_text = "\n".join(file_lines)
     if trailing_newline:
         updated_text += "\n"
@@ -108,35 +135,60 @@ def _resolve_patch_path(
     path_value: str,
     *,
     workspace_path: str,
+    protected_paths: tuple[str, ...],
     description: str,
 ) -> str:
     return resolve_path_under_workspace_or_tool_error(
         path_value,
         workspace_path=workspace_path,
+        protected_paths=protected_paths,
         description=description,
     )
 
 
-def _read_text_file(path: str, rel_path: str) -> str:
-    try:
-        with open_text(path, mode="r", encoding="utf-8", errors="replace") as file_handle:
-            return file_handle.read()
-    except OSError as os_exception:
-        raise MCPToolError(
-            -32602,
-            f"Failed to read file {rel_path}: {os_exception}",
-        ) from os_exception
+def collect_patch_endpoints(
+    patch_lines: list[str],
+    *,
+    workspace_path: str,
+    protected_paths: tuple[str, ...],
+) -> list[PatchEndpoint]:
+    endpoints: list[PatchEndpoint] = []
+    for line in patch_lines[1:]:
+        if line.strip() == "*** End Patch":
+            break
+        for prefix, directive in _ENDPOINT_DIRECTIVES:
+            if not line.startswith(prefix):
+                continue
+            rel_path = line[len(prefix) :].strip()
+            if rel_path:
+                endpoints.append(
+                    PatchEndpoint(
+                        directive,
+                        rel_path,
+                        _resolve_patch_path(
+                            rel_path,
+                            workspace_path=workspace_path,
+                            protected_paths=protected_paths,
+                            description="file",
+                        ),
+                    )
+                )
+            break
+    return endpoints
 
 
-def _get_current_content(path: str, rel_path: str, state: dict[str, str | None]) -> str | None:
+def _get_current_content(
+    path: str,
+    rel_path: str,
+    state: dict[str, str | None],
+    snapshots: dict[str, FileSnapshot],
+) -> str | None:
     if path in state:
         return state[path]
-    if not os.path.exists(path):
-        state[path] = None
-        return None
-    if not os.path.isfile(path):
-        raise MCPToolError(-32602, f"File is not a file: {rel_path}")
-    content = _read_text_file(path, rel_path)
+    snapshot = snapshots.get(path)
+    if snapshot is None:
+        raise MCPToolError(-32602, f"Patch target was not prepared for editing: {rel_path}")
+    content = decode_snapshot_text(snapshot)
     state[path] = content
     return content
 
@@ -145,6 +197,8 @@ def parse_patch_operations(
     patch_lines: list[str],
     *,
     workspace_path: str,
+    protected_paths: tuple[str, ...],
+    snapshots: dict[str, FileSnapshot],
 ) -> list[AddOperation | DeleteOperation | UpdateOperation]:
     operations: list[AddOperation | DeleteOperation | UpdateOperation] = []
     path_state: dict[str, str | None] = {}
@@ -160,9 +214,10 @@ def parse_patch_operations(
             target_path = _resolve_patch_path(
                 rel_path,
                 workspace_path=workspace_path,
+                protected_paths=protected_paths,
                 description="file",
             )
-            existing_content = _get_current_content(target_path, rel_path, path_state)
+            existing_content = _get_current_content(target_path, rel_path, path_state, snapshots)
             if existing_content is not None:
                 raise MCPToolError(-32602, f"File already exists: {rel_path}")
             index += 1
@@ -191,9 +246,10 @@ def parse_patch_operations(
             target_path = _resolve_patch_path(
                 rel_path,
                 workspace_path=workspace_path,
+                protected_paths=protected_paths,
                 description="file",
             )
-            existing_content = _get_current_content(target_path, rel_path, path_state)
+            existing_content = _get_current_content(target_path, rel_path, path_state, snapshots)
             if existing_content is None:
                 raise MCPToolError(-32602, f"File is not a file: {rel_path}")
             operations.append(
@@ -213,9 +269,10 @@ def parse_patch_operations(
             source_path = _resolve_patch_path(
                 rel_path,
                 workspace_path=workspace_path,
+                protected_paths=protected_paths,
                 description="file",
             )
-            original_text = _get_current_content(source_path, rel_path, path_state)
+            original_text = _get_current_content(source_path, rel_path, path_state, snapshots)
             if original_text is None:
                 raise MCPToolError(-32602, f"File is not a file: {rel_path}")
             index += 1
@@ -229,11 +286,14 @@ def parse_patch_operations(
                 dest_path = _resolve_patch_path(
                     move_to,
                     workspace_path=workspace_path,
+                    protected_paths=protected_paths,
                     description="file",
                 )
                 index += 1
                 if dest_path != source_path:
-                    destination_content = _get_current_content(dest_path, move_to, path_state)
+                    destination_content = _get_current_content(
+                        dest_path, move_to, path_state, snapshots
+                    )
                     if destination_content is not None:
                         raise MCPToolError(-32602, f"Move destination already exists: {move_to}")
             update_lines: list[str] = []

@@ -11,11 +11,6 @@ type MetricsUi = {
     root: HTMLElement;
 };
 
-const optionalMetricsRoot = (page: MetricsPageDomHost): HTMLElement | null => {
-    const root = page.operations.getDomContext();
-    return root instanceof HTMLElement ? root : null;
-};
-
 const requireMetricsRoot = (page: MetricsPageDomHost): HTMLElement => {
     const root = page.operations.getDomContext();
     if (!(root instanceof HTMLElement)) {
@@ -49,5 +44,5 @@ const requireMetricsUi = (page: MetricsPageDomHost): MetricsUi => {
     return { root };
 };
 
-export { optionalMetricsRoot, requireMetricsUi };
+export { requireMetricsUi };
 export type { MetricsUi, MetricsPageDomHost };

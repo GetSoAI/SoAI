@@ -176,6 +176,7 @@ class PluginManagerLifecycleController:
         await self._begin_shutdown_unlocked()
         logger.debug("PluginManager worker shutdown initiated.")
         await manager.worker_controller.shutdown()
+        shutdown_bounded_pool_executor(manager.dependencies.infrastructure.backend_license_pool)
         shutdown_bounded_pool_executor(manager.dependencies.infrastructure.logo_preparation_pool)
         self._finalized = True
         logger.debug("PluginManager has been shut down.")

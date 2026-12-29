@@ -31,11 +31,8 @@ def build_news_tool_definitions() -> dict[str, JSONDict]:
         "news": {
             "title": "News",
             "description": (
-                "Search recent image-capable news articles through GDELT. DOC 2.0 provides "
-                "full-text country-filtered results; the official Article List provides a "
-                "global headline-and-summary fallback when DOC is unavailable. Use 'latest' "
-                "or 'today' for current headlines, a date in YYYY-MM-DD format for articles "
-                "from a specific day, or any keyword or phrase for news search."
+                "Search GDELT news by keyword or YYYY-MM-DD date. Use latest or today for "
+                "global headlines. Check search_mode before reporting country-filtered results."
             ),
             "icons": [build_tool_icon_entry(ICON_NEWS)],
             "input_schema": build_object_input_schema(

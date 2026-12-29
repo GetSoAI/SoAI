@@ -23,11 +23,15 @@ from hardware.gpu_capabilities.payloads import (
     normalize_gpu_control_capabilities,
     read_control_capability_section,
 )
+from hardware.vendors.nvidia.command_physical_binding import nvidia_smi_device_locator
 from hardware.vendors.nvidia.discovery import (
+    NVIDIA_PRODUCT_BRAND_PROBE_STATE,
+    NvidiaSmiBrandProbeState,
     classify_nvidia_gpu,
     query_nvidia_smi_ecc_support,
-    query_nvidia_smi_gpu_name,
+    read_nvml_brand,
     read_nvml_ecc_support,
+    refresh_nvidia_smi_product_brand,
 )
 from hardware.vendors.nvidia.internal_protocols import (
     NvmlControlModuleProtocol,
@@ -54,6 +58,7 @@ if TYPE_CHECKING:
     from core.logging.protocols import TraceLogger
     from core.system.protocols import CommandExecutorProtocol
     from core.types.json import JSONDict
+    from hardware.vendors.nvidia.discovery import NvmlBrandType
 
     type NvmlDeviceHandle = ctypes.c_void_p
 
@@ -167,6 +172,7 @@ def _expensive_capability_computation(
     nvidia_settings_control_available = nvidia_settings_available
     nvml_available = nvml_gate.nvml_available and _pynvml_available()
     gpu_caps = build_default_gpu_capabilities("NVIDIA GPU")
+    nvml_brand: NvmlBrandType | None = None
     nvml_ecc_supported: bool | None = None
     if nvml_available:
         pynvml_module = pynvml_module_ref
@@ -182,6 +188,7 @@ def _expensive_capability_computation(
                     if isinstance(device_handle_function, NvmlDeviceGetHandleByIndexProtocol):
                         handle = device_handle_function(vendor_id)
                         gpu_caps = _collect_nvidia_capabilities(handle)
+                        nvml_brand = read_nvml_brand(handle)
                         nvml_ecc_supported = read_nvml_ecc_support(handle)
                     else:
                         nvml_available = False
@@ -249,25 +256,23 @@ def _expensive_capability_computation(
     if nvidia_settings_available and nvml_gate.runtime_platform.is_linux and controller is not None:
         nvidia_settings_control_available = apply_nvidia_settings_capabilities(
             nvml_gate.logger,
-            vendor_id,
             gpu_caps,
             controller=controller,
+            selected_gpu=selected_gpu,
             deadline=deadline,
         )
-    gpu_name_value = gpu_caps.get("name")
-    if (
-        (not isinstance(gpu_name_value, str))
-        or (not gpu_name_value.strip())
-        or (gpu_name_value == "NVIDIA GPU")
-    ):
-        gpu_name_value = query_nvidia_smi_gpu_name(vendor_id)
-    gpu_name = gpu_name_value if isinstance(gpu_name_value, str) else "NVIDIA GPU"
+    if not nvml_available:
+        if selected_gpu is not None:
+            nvml_ecc_supported = query_nvidia_smi_ecc_support(
+                nvidia_smi_device_locator(selected_gpu), deadline=deadline
+            )
+        gpu_caps[NVIDIA_PRODUCT_BRAND_PROBE_STATE] = NvidiaSmiBrandProbeState.PENDING.value
+    gpu_name = gpu_caps.get("name")
     classification = classify_nvidia_gpu(
-        gpu_name,
+        gpu_name if isinstance(gpu_name, str) else "NVIDIA GPU",
         vendor_id,
-        ecc_supported_hint=(
-            nvml_ecc_supported if nvml_available else query_nvidia_smi_ecc_support(vendor_id)
-        ),
+        ecc_supported_hint=nvml_ecc_supported,
+        brand_hint=nvml_brand,
         runtime_platform=nvml_gate.runtime_platform,
         nvidia_settings_available=nvidia_settings_control_available,
         nvml_available=nvml_available,
@@ -304,10 +309,11 @@ def sync_get_nvidia_capabilities(
 ) -> JSONDict:
     operation_deadline = deadline or deadline_after(10.0)
     cached = capabilities_cache_service.get_cached(vendor_id)
-    if cached is not None and _is_finalized_nvidia_capabilities(cached):
-        return cached
     if cached is not None:
-        capabilities_cache_service.invalidate(vendor_id)
+        if not _is_finalized_nvidia_capabilities(cached):
+            capabilities_cache_service.invalidate(vendor_id)
+        elif selected_gpu is None or NVIDIA_PRODUCT_BRAND_PROBE_STATE not in cached:
+            return cached
 
     def _compute_capabilities() -> JSONDict:
         return _expensive_capability_computation(
@@ -320,6 +326,14 @@ def sync_get_nvidia_capabilities(
             selected_gpu=selected_gpu,
         )
 
+    def _refresh_product_brand(payload: JSONDict) -> JSONDict:
+        if selected_gpu is None:
+            return payload
+        return refresh_nvidia_smi_product_brand(payload, selected_gpu, deadline=operation_deadline)
+
     return capabilities_cache_service.compute_or_wait(
-        vendor_id, _compute_capabilities, deadline=operation_deadline
+        vendor_id,
+        _compute_capabilities,
+        deadline=operation_deadline,
+        refresh_product_brand=_refresh_product_brand if selected_gpu is not None else None,
     )

@@ -12,11 +12,11 @@ from core.database.protocols import DatabaseMetricsRecorderProtocol
 from core.metrics.keyspace_base import METRIC_BLOCK_DATABASE, METRIC_METRIC_GAUGES
 from database.core.file_monitoring import monitor_db_file_throughput
 from database.core.monitoring import (
+    ProcessIOMonitorState,
     emit_gauge,
     monitor_process_io,
     record_write_duration,
 )
-from database.internal_protocols import ProcessHandleProtocol, ProcessIOCountersProtocol
 
 __all__ = ("DatabaseIOMetricsMonitor",)
 
@@ -27,11 +27,7 @@ class DatabaseIOMetricsMonitor:
     config: ConfigProtocol
     metrics_enabled: bool
     metrics_recorder: DatabaseMetricsRecorderProtocol | None = None
-    process_handle: ProcessHandleProtocol | None = None
-    last_process_io_check_time: float = 0.0
-    last_process_io_counters: ProcessIOCountersProtocol | None = None
-    last_process_read_rate_kbps: float = 0.0
-    last_process_write_rate_kbps: float = 0.0
+    process_io: ProcessIOMonitorState = field(default_factory=ProcessIOMonitorState)
     last_db_file_sizes: dict[str, int] = field(default_factory=dict[str, int])
     last_db_io_check_time: float = 0.0
     last_db_file_sample_time: float = 0.0
@@ -76,17 +72,9 @@ class DatabaseIOMetricsMonitor:
             "write_queue_depth",
             value=queue_size_float,
         )
-        (
-            self.process_handle,
-            self.last_process_io_check_time,
-            self.last_process_io_counters,
-            self.last_process_read_rate_kbps,
-            self.last_process_write_rate_kbps,
-        ) = monitor_process_io(
+        self.process_io = monitor_process_io(
             now,
-            self.process_handle,
-            self.last_process_io_check_time,
-            self.last_process_io_counters,
+            self.process_io,
             self.metrics_recorder,
             bound_loop,
         )
@@ -103,11 +91,12 @@ class DatabaseIOMetricsMonitor:
             self.last_db_io_check_time,
             self.last_db_io_log_time,
             self.last_db_io_log_payload,
-            self.last_process_read_rate_kbps,
-            self.last_process_write_rate_kbps,
+            self.process_io.read_rate_kbps,
+            self.process_io.write_rate_kbps,
             self.metrics_recorder,
             bound_loop,
             queue_size,
             self.config,
+            process_io_available=self.process_io.available,
         )
         self.last_db_io_check_time = now

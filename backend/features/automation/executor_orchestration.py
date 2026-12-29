@@ -22,6 +22,7 @@ from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import SoAIError, StateError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.security.public_text_redaction import sanitize_public_diagnostic_text
 from core.timing.epoch import epoch_ms
 from features.agent.runtime.execution_preparation import (
     build_agent_turn_engine_dependencies,
@@ -197,7 +198,10 @@ async def execute_automation_run_orchestration(
                 agent_settings=agent_settings,
                 deps=deps,
             )
-            latest_excerpt = assistant_text[:AUTOMATION_RESULT_EXCERPT_CHARS] or latest_excerpt
+            if assistant_text:
+                latest_excerpt = sanitize_public_diagnostic_text(
+                    assistant_text, max_length=AUTOMATION_RESULT_EXCERPT_CHARS
+                )
             await update_run_owner_task_progress_noncritical(
                 api_dependencies,
                 logger,

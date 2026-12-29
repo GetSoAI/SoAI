@@ -15,9 +15,9 @@ import { updateConversationTitle } from '@features/chat/conversation/conversatio
 import { ConversationSettingsUpdateQueue } from '@features/chat/conversation/ConversationSettingsUpdateQueue.ts';
 import type { ChatPageApi } from '@features/chat/pagecontracts/types.ts';
 import { requireConversationColor } from '@features/chat/storage/conversationPayloadParsing.ts';
-import { persistConversationMessagesToBackendReplace } from '@features/chat/storage/messagePersistence.ts';
+
 import type { Conversation } from '@features/chat/storage/storageModels.ts';
-import type { ChatMessage } from '@features/chat/ChatTypes.ts';
+
 import { serializeConversationModelSettings, serializeConversationModelSettingsUpdate } from '@core/chat/executionSettingsMapping.ts';
 import type { ConversationModelSettingsUpdate } from '@core/chat/executionSettingsTypes.ts';
 import { requireConversationId } from '@features/chat/validation/ids.ts';
@@ -202,9 +202,9 @@ class ChatConversationManager {
     async ensureConversationLoaded(conversationId: string): Promise<void> {
         await ensureConversationLoaded(this.#buildConversationMetadataOperationDependencies(), conversationId);
     }
-    async updateConversationSettings(conversationId: string, patch: ConversationModelSettingsUpdate): Promise<void>;
+    async updateConversationSettings(conversationId: string, patch: ConversationModelSettingsUpdate, returnAuthoritativeSettings?: false, useForNewConversations?: boolean): Promise<void>;
     async updateConversationSettings(conversationId: string, patch: ConversationModelSettingsUpdate, returnAuthoritativeSettings: true): Promise<JsonObject>;
-    async updateConversationSettings(conversationId: string, patch: ConversationModelSettingsUpdate, returnAuthoritativeSettings = false): Promise<void | JsonObject> {
+    async updateConversationSettings(conversationId: string, patch: ConversationModelSettingsUpdate, returnAuthoritativeSettings = false, useForNewConversations = true): Promise<void | JsonObject> {
         const normalizedConversationId = requireConversationId(conversationId, 'Conversation');
         if (!isPlainObject(patch)) {
             throw new Error('Conversation settings patch must be an object');
@@ -215,7 +215,7 @@ class ChatConversationManager {
                 throw new Error('Managed conversation settings are backend-owned and cannot be updated from chat');
             }
             await this.ensureConversationPersisted(conversation);
-            const updated = await this.#chatApi.updateSettings(normalizedConversationId, serializeConversationModelSettingsUpdate(patch));
+            const updated = await this.#chatApi.updateSettings(normalizedConversationId, serializeConversationModelSettingsUpdate(patch), useForNewConversations);
             const authoritativeConversation = parseConversationRecordForId(updated, normalizedConversationId, 'Updated conversation settings payload');
             const authoritativeSettings = serializeConversationModelSettings(authoritativeConversation.modelSettings);
             const currentConversation = this.#state.conversations.get(normalizedConversationId);
@@ -227,22 +227,6 @@ class ChatConversationManager {
             return authoritativeSettings;
         });
         return returnAuthoritativeSettings ? authoritativeSettings : undefined;
-    }
-    async replaceConversationMessages(conversationId: string, messages: readonly ChatMessage[]): Promise<void> {
-        const normalizedConversationId = requireConversationId(conversationId, 'Conversation');
-        const conversation = requireConversationStateEntry(this.#state.conversations, normalizedConversationId);
-        const writeResult = await persistConversationMessagesToBackendReplace({
-            apiClient: this.#dependencies.api,
-            conversationId: normalizedConversationId,
-            expectedLastModifiedAtMs: conversation.updatedAt,
-            messages
-        });
-        conversation.updatedAt = Math.max(conversation.updatedAt, writeResult.lastModifiedAtMs);
-        conversation.messageCount = writeResult.messageCount;
-        if (conversation.history) {
-            conversation.history.version = writeResult.lastModifiedAtMs;
-            conversation.history.totalCount = writeResult.messageCount;
-        }
     }
     async updateConversationTitle(conversationId: string, title: string): Promise<void> {
         await updateConversationTitle(this.#buildConversationMetadataOperationDependencies(), conversationId, title);

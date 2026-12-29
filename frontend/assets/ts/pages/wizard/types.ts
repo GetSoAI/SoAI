@@ -18,8 +18,13 @@ export interface WizardUi {
     progressText: HTMLElement;
     navBackButton: HTMLButtonElement;
     navNextButton: HTMLButtonElement;
+    navNextLabel: HTMLElement;
     navFinishLaterButton: HTMLButtonElement;
     navSkipButton: HTMLButtonElement;
+}
+
+export interface WizardLanguageHandoff {
+    returnToWelcome: boolean;
 }
 
 export interface WizardAccountUi {

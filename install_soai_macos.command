@@ -30,7 +30,6 @@ soai_install_ui__init() {
     SOAI_INSTALL_UI_NESTED="${SOAI_INSTALL_UI_PARENT:-0}"
     SOAI_INSTALL_UI_SPINNER_PID=""
     SOAI_INSTALL_UI_LABEL="Checking system requirements"
-    SOAI_INSTALL_UI_PHASE=""
     SOAI_INSTALL_UI_DOWNLOAD_PATH=""
     SOAI_INSTALL_UI_DOWNLOAD_TOTAL=0
     SOAI_INSTALL_UI_COMMAND_PID=""
@@ -65,10 +64,10 @@ soai_install_ui__init() {
     fi
     local log_identity=""
     if [ -e "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" ] || [ -L "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" ]; then
-        [ -f "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" ] && [ ! -L "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" ] || {
+        if [ ! -f "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" ] || [ -L "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" ]; then
             printf 'ERROR: Refusing an unsafe installer diagnostic log.\n' >&2
             return 1
-        }
+        fi
         if [ "$(uname -s)" = Darwin ]; then
             log_identity="$(stat -f '%u:%Lp' "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log")" || return 1
         else
@@ -114,7 +113,7 @@ soai_install_ui__stop() {
 
 soai_install_ui__frame_loop() {
     trap 'exit 0' TERM INT HUP
-    local -a frames=('-' '\' '|' '/')
+    local -a frames=('-' "\\" '|' '/')
     if [ "$SOAI_INSTALL_UI_CHECK" = '✓' ]; then
         frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
     fi
@@ -147,7 +146,8 @@ soai_install_ui__frame_loop() {
                 printf -v progress_summary '%d.%02d MB' "$((downloaded / 1000000))" "$((downloaded % 1000000 / 10000))"
             fi
         fi
-        local suffix="${SOAI_INSTALL_UI_SEPARATOR} $(printf '%02d:%02d' "$((elapsed / 60))" "$((elapsed % 60))")"
+        local suffix=""
+        printf -v suffix '%s %02d:%02d' "$SOAI_INSTALL_UI_SEPARATOR" "$((elapsed / 60))" "$((elapsed % 60))"
         if [ -n "$progress_summary" ]; then suffix="${SOAI_INSTALL_UI_SEPARATOR} ${progress_summary}${suffix}"; fi
         line="${SOAI_INSTALL_UI_LABEL}${progress}"
         line="${line:0:$((width > 12 ? width - 6 - ${#suffix} : 0))}${suffix}"
@@ -187,23 +187,34 @@ soai_install_ui__start() {
     printf '  %s...\n' "$SOAI_INSTALL_UI_LABEL" >&2
 }
 
+soai_install_ui__record() {
+    local level="$1"
+    local message="$2"
+    local timestamp=""
+    timestamp="$(date -u '+%Y-%m-%d %H:%M:%S UTC')" || return 1
+    printf '%s - [SoAI/Installer] - %s - %s\n' "$timestamp" "$level" "$message" \
+        | soai_install_ui__sanitize >> "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log"
+}
+
 soai_install_ui__message() {
     local state="$1"
     local message="$2"
     soai_install_ui__stop
     local color="$SOAI_INSTALL_UI_GREEN"
     local indicator="$SOAI_INSTALL_UI_CHECK"
+    local level=INFO
+    local prefix=""
     case "$state" in
         information) color="$SOAI_INSTALL_UI_ORANGE"; indicator='>' ;;
-        warning) color="$SOAI_INSTALL_UI_YELLOW"; indicator='!' ;;
-        failed) color="$SOAI_INSTALL_UI_RED"; indicator="$SOAI_INSTALL_UI_CROSS" ;;
+        warning) color="$SOAI_INSTALL_UI_YELLOW"; indicator='!'; level=WARNING; prefix='WARNING - ' ;;
+        failed) color="$SOAI_INSTALL_UI_RED"; indicator="$SOAI_INSTALL_UI_CROSS"; level=ERROR; prefix='ERROR - ' ;;
     esac
-    printf '%s: %s\n' "$state" "$message" | soai_install_ui__sanitize >> "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" || return 1
+    soai_install_ui__record "$level" "$message" || return 1
     if [ "$state" = warning ] || [ "$state" = failed ] \
         || { [ "${SOAI_INSTALL_JSON_EVENTS:-0}" != 1 ] && [ "${SOAI_INSTALL_SILENT:-0}" != 1 ]; }; then
         local safe_message=""
         safe_message="$(printf '%s' "$message" | soai_install_ui__sanitize)" || return 1
-        printf '%s%s%s %s\n' "$color" "$indicator" "$SOAI_INSTALL_UI_RESET" "$safe_message" >&2
+        printf '%s%s%s %s%s\n' "$color" "$indicator" "$SOAI_INSTALL_UI_RESET" "$prefix" "$safe_message" >&2
     fi
 }
 
@@ -515,7 +526,7 @@ soai_macos_install__prepare_elevation() {
     if ! command -v sudo >/dev/null 2>&1; then
         soai_macos_install__die "SoAI requires administrator privileges for installation, but sudo is unavailable."
     fi
-    soai_macos_install__status "Administrator privileges are required to install SoAI in /Applications/SoAI." information
+    soai_macos_install__status "Administrator privileges are required to install SoAI." information
     soai_install_ui__stop
     sudo -v || soai_macos_install__die "Unable to obtain administrator privileges through sudo."
     SOAI_MACOS_INSTALL_USE_SUDO=1
@@ -545,7 +556,7 @@ soai_macos_install__require_commands() {
     if [ -n "$SOAI_MACOS_INSTALL_LOCAL_ROOT" ]; then
         return
     fi
-    for command_name in curl osascript shasum unzip; do
+    for command_name in curl osascript shasum unzip tar /usr/bin/perl; do
         if ! command -v "$command_name" >/dev/null 2>&1; then
             missing_commands+=("$command_name")
         fi
@@ -665,9 +676,81 @@ soai_macos_install__resolve_release() {
     local release_json="$SOAI_MACOS_INSTALL_TEMP_DIR/release.json"
     local metadata_path="$SOAI_MACOS_INSTALL_TEMP_DIR/release-metadata.tsv"
     local resolver_path="$SOAI_MACOS_INSTALL_TEMP_DIR/resolve-release.js"
-    soai_macos_install__status "Resolving the latest published SoAI release from GitHub..."
+    local release_url="https://api.github.com/repos/GetSoAI/SoAI/releases/latest"
+    local installed_version=""
+    local selected_tag=""
+    local -a inspector=(/usr/bin/perl -T -)
+    if [ "$SOAI_MACOS_INSTALL_USE_SUDO" = 1 ]; then
+        inspector=(sudo /usr/bin/perl -T -)
+    fi
+    if ! installed_version="$("${inspector[@]}" "$@" <<'PERL'
+use strict;
+use warnings;
+use Fcntl qw(O_RDONLY O_NOFOLLOW O_NONBLOCK);
+use Errno qw(ENOENT);
+
+my $directory;
+for my $path (@ARGV) {
+    if (!sysopen(my $candidate, $path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)) {
+        next if $! == ENOENT;
+        die "Cannot open the SoAI installation directory.\n";
+    } else {
+        die "Expected a single SoAI installation directory.\n" if defined($directory) || !-d $candidate;
+        $directory = $candidate;
+    }
+}
+exit 0 unless defined($directory);
+chdir($directory) or die "Cannot inspect the SoAI installation directory.\n";
+my $stream;
+unless (sysopen($stream, 'VERSION', O_RDONLY | O_NOFOLLOW | O_NONBLOCK)) {
+    die "Cannot read VERSION.\n" unless $! == ENOENT;
+    for my $name ('backend', '.soai_install_manifest.json', 'data') {
+        die "Missing VERSION in an existing SoAI installation.\n" if lstat($name) || $! != ENOENT;
+    }
+    exit 0;
+}
+die "VERSION must be a regular file.\n" unless -f $stream;
+my $size = -s $stream;
+my $contents;
+die "Cannot read VERSION.\n" unless defined($size) && $size <= 128 &&
+    defined(my $count = sysread($stream, $contents, 129)) && length($contents) == $size;
+die "Invalid SoAI VERSION file.\n" unless $contents =~ /\A([1-9][0-9]*(?:\.(?:0|[1-9][0-9]*)){2})(?:\r?\n)?\z/;
+print $1;
+PERL
+    )"; then
+        soai_macos_install__die "Cannot verify a single SoAI installation. Check the installation directories and VERSION before retrying."
+    fi
+    if [ -n "$installed_version" ]; then
+        if [ "${#installed_version}" -gt 64 ]; then
+            soai_macos_install__die "Invalid installed SoAI version. Check VERSION before retrying."
+        fi
+        local response_headers="$SOAI_MACOS_INSTALL_TEMP_DIR/discovery.headers"
+        soai_install_ui__capture "Resolve compatible SoAI release" curl --disable --silent --show-error --fail \
+            --head --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 30 \
+            --user-agent 'SoAI-Installer/1' --header "X-SoAI-Version: $installed_version" \
+            --output "$response_headers" --write-out '%{http_code}' 'https://soai.to/update/latest'
+        local location
+        if [ "$(cat "$SOAI_INSTALL_UI_LAST_ATTEMPT/stdout.log")" != 302 ] || ! location="$(awk '
+            tolower($0) ~ /^location:/ {
+                sub(/^[^:]*:[ \t]*/, "")
+                sub(/\r$/, "")
+                print
+                count++
+            }
+            END { if (count != 1) exit 1 }
+        ' "$response_headers")"; then
+            soai_macos_install__die "Expected a single release redirect from soai.to."
+        fi
+        if [[ "$location" =~ ^https://api\.github\.com/repos/GetSoAI/SoAI/releases/tags/(v[1-9][0-9]*\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$ ]]; then
+            selected_tag="${BASH_REMATCH[1]}"
+            release_url="$location"
+        else
+            soai_macos_install__die "Invalid release redirect from soai.to."
+        fi
+    fi
+    soai_macos_install__status "Resolving the compatible SoAI release from GitHub..."
     soai_macos_install__download \
-        'https://api.github.com/repos/GetSoAI/SoAI/releases/latest' \
+        "$release_url" \
         "$release_json" 8388608 120 0 \
         --header 'Accept: application/vnd.github+json' \
         --header 'X-GitHub-Api-Version: 2022-11-28' \
@@ -685,8 +768,34 @@ function run(arguments) {
     if (release.draft !== false || release.prerelease !== false || !/^v[0-9]+\.[0-9]+\.[0-9]+$/.test(release.tag_name)) {
         throw new Error('Latest GitHub release metadata is invalid.');
     }
+    if (arguments[1] && release.tag_name !== arguments[1]) {
+        throw new Error('GitHub release does not match the selected version.');
+    }
     const version = release.tag_name.substring(1);
+    if (arguments[2]) {
+        const published = version.split('.').map(Number);
+        const installed = arguments[2].split('.').map(Number);
+        if (!published.every(Number.isSafeInteger) || !installed.every(Number.isSafeInteger)) {
+            throw new Error('Unsupported SoAI version number.');
+        }
+        if (installed[0] === 1 && installed[1] === 0) {
+            throw new Error('Install SoAI 1.1.0 first, then retry.');
+        }
+        if (published[0] > installed[0] && version !== String(installed[0] + 1) + '.0.0') {
+            throw new Error('Install SoAI ' + (installed[0] + 1) + '.0.0 first, then retry.');
+        }
+        for (let index = 0; index < 3; index += 1) {
+            if (published[index] < installed[index]) {
+                throw new Error('The published SoAI version is invalid or older than the installed version.');
+            }
+            if (published[index] > installed[index]) break;
+        }
+    }
+    const parts = version.split('.').map(Number);
+    const schema = parts[0] > 2 || (parts[0] === 2 && (parts[1] > 0 || parts[2] > 0)) ? 2 : 1;
+    const manifest = `SoAI-${version}-macos-release-manifest-v${schema}.json`;
     const names = [
+        manifest, manifest + '.sig',
         `SoAI-${version}-macos-complete.zip`,
         `SoAI-${version}-macos-complete.zip.sha256`
     ];
@@ -706,10 +815,14 @@ function run(arguments) {
     return fields.join('\t');
 }
 JAVASCRIPT
-    soai_install_ui__capture "Resolve macOS release metadata" osascript -l JavaScript "$resolver_path" "$release_json"
+    soai_install_ui__capture "Resolve macOS release metadata" osascript -l JavaScript "$resolver_path" "$release_json" "$selected_tag" "$installed_version"
     cp "$SOAI_INSTALL_UI_LAST_ATTEMPT/stdout.log" "$metadata_path"
     IFS=$'\t' read -r \
         SOAI_MACOS_INSTALL_VERSION \
+        SOAI_MACOS_INSTALL_MANIFEST_URL \
+        SOAI_MACOS_INSTALL_MANIFEST_SIZE \
+        SOAI_MACOS_INSTALL_SIGNATURE_URL \
+        SOAI_MACOS_INSTALL_SIGNATURE_SIZE \
         SOAI_MACOS_INSTALL_ARCHIVE_URL \
         SOAI_MACOS_INSTALL_ARCHIVE_SIZE \
         SOAI_MACOS_INSTALL_CHECKSUM_URL \
@@ -720,6 +833,8 @@ soai_macos_install__download_release() {
     SOAI_MACOS_INSTALL_ARCHIVE_PATH="$SOAI_MACOS_INSTALL_TEMP_DIR/SoAI.zip"
     SOAI_MACOS_INSTALL_CHECKSUM_PATH="$SOAI_MACOS_INSTALL_TEMP_DIR/SoAI.zip.sha256"
     soai_macos_install__status "Downloading SoAI ${SOAI_MACOS_INSTALL_VERSION} for macOS..."
+    soai_macos_install__download "$SOAI_MACOS_INSTALL_MANIFEST_URL" "$SOAI_MACOS_INSTALL_TEMP_DIR/manifest.json" 67108864 120
+    soai_macos_install__download "$SOAI_MACOS_INSTALL_SIGNATURE_URL" "$SOAI_MACOS_INSTALL_TEMP_DIR/manifest.sig" 8192 120
     soai_macos_install__download "$SOAI_MACOS_INSTALL_CHECKSUM_URL" "$SOAI_MACOS_INSTALL_CHECKSUM_PATH" 1024 120
     SOAI_INSTALL_UI_DOWNLOAD_TOTAL="${SOAI_MACOS_INSTALL_ARCHIVE_SIZE}"
     soai_macos_install__download "$SOAI_MACOS_INSTALL_ARCHIVE_URL" "$SOAI_MACOS_INSTALL_ARCHIVE_PATH" 2147483648 7200 1
@@ -746,6 +861,54 @@ soai_macos_install__validate_release() {
     if [ "$actual_hash" != "$expected_hash" ]; then
         soai_macos_install__die "SoAI archive checksum verification failed."
     fi
+    local work="$SOAI_MACOS_INSTALL_TEMP_DIR"
+    if [ "$(wc -c < "$work/manifest.json" | tr -d '[:space:]')" != "$SOAI_MACOS_INSTALL_MANIFEST_SIZE" ] ||
+       [ "$(wc -c < "$work/manifest.sig" | tr -d '[:space:]')" != "$SOAI_MACOS_INSTALL_SIGNATURE_SIZE" ]; then
+        soai_macos_install__die "Downloaded SoAI signature or manifest size is invalid."
+    fi
+    local runtime="node-v24.22.1-darwin-x64"
+    local fingerprint="d132557e7ee2b85af08b0c8c34338e65c6430f2238d01f727728ef42dc83b035"
+    if [ "$(uname -m)" = arm64 ]; then
+        runtime="node-v24.22.1-darwin-arm64"
+        fingerprint="89c682593d76cd44233fa53b1563264e7de9cbb189cad169135c5b4fadfbc0a7"
+    fi
+    soai_macos_install__download "https://nodejs.org/dist/v24.22.1/$runtime.tar.gz" "$work/node.tar.gz" 104857600 300
+    if [ "$(shasum -a 256 "$work/node.tar.gz" | awk '{print $1}')" != "$fingerprint" ]; then
+        soai_macos_install__die "The downloaded Node.js release verifier did not match its pinned hash."
+    fi
+    soai_install_ui__capture "Extract release verifier" tar -xzf "$work/node.tar.gz" -C "$work" "$runtime/bin/node"
+    cat > "$work/verify.cjs" <<'JAVASCRIPT'
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+const [version, manifestPath, signaturePath, name, size, hash] = process.argv.slice(2);
+const parts = version.split('.').map(Number);
+if (parts.length !== 3 || !parts.every(Number.isSafeInteger)) throw Error('Invalid release version.');
+const modern = parts[0] > 2 || (parts[0] === 2 && (parts[1] > 0 || parts[2] > 0));
+const raw = Buffer.from(modern ? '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' : 'CGaMOT/YiAPhi/5WKUJuLlwOeQ50JI/ibWmduxiHzNI=', 'base64');
+const header = Buffer.from(modern ? '30820a32300b060960864801650304031303820a2100' : '302a300506032b6570032100', 'hex');
+const key = crypto.createPublicKey({key: Buffer.concat([header, raw]), type: 'spki', format: 'der'});
+const bytes = fs.readFileSync(manifestPath);
+const encoded = fs.readFileSync(signaturePath, 'utf8').trim();
+const signature = Buffer.from(encoded, 'base64');
+if (signature.toString('base64') !== encoded || signature.length !== (modern ? 4627 : 64) ||
+    !crypto.verify(null, bytes, key, signature)) throw Error('Invalid SoAI release signature.');
+const manifest = JSON.parse(bytes.toString('utf8'));
+if (manifest.schema_version !== (modern ? 2 : 1) || manifest.product !== 'SoAI' ||
+    manifest.signature_algorithm !== (modern ? 'ml-dsa-87' : 'ed25519') ||
+    manifest.edition !== 'soai-core' || manifest.version !== version || manifest.core_version !== version ||
+    manifest.release_identity.immutable_tag !== 'v' + version ||
+    manifest.public_trust.release_signing_key_sha256 !== crypto.createHash('sha256').update(raw).digest('hex'))
+    throw Error('Invalid signed SoAI release identity.');
+const installer = name.endsWith('.exe');
+const records = installer ? manifest.installers : manifest.update_archives;
+const matches = records.filter(record => record.name === name);
+if (matches.length !== 1 || matches[0].type !== (installer ? 'installer' : 'complete_archive') ||
+    matches[0].size_bytes !== Number(size) || matches[0].sha256 !== hash)
+    throw Error('SoAI download does not match the signed release.');
+JAVASCRIPT
+    soai_install_ui__capture "Verify macOS release signature" env -u NODE_OPTIONS "$work/$runtime/bin/node" \
+        "$work/verify.cjs" "$SOAI_MACOS_INSTALL_VERSION" "$work/manifest.json" "$work/manifest.sig" \
+        "$archive_name" "$SOAI_MACOS_INSTALL_ARCHIVE_SIZE" "$actual_hash"
 }
 
 soai_macos_install__install() {
@@ -770,8 +933,16 @@ soai_macos_install__install() {
         return
     fi
     soai_macos_install__status "Installing SoAI without a launchd service..."
-    soai_macos_install__run_installer "$installer_path" --target /Applications/SoAI
-    soai_install_ui__message information "Start SoAI manually with: sudo /Applications/SoAI/soai.command"
+    if [ -d /Applications/SoAI ] && [ ! -e /Library/SoAI ] && [ ! -L /Library/SoAI ]; then
+        soai_macos_install__run_installer "$installer_path" --target /Applications/SoAI
+    else
+        soai_macos_install__run_installer "$installer_path"
+    fi
+    if [ -d /Library/SoAI ]; then
+        soai_install_ui__message information "Start SoAI manually with: sudo /Library/SoAI/soai.command"
+    else
+        soai_install_ui__message information "Start SoAI manually with: sudo /Applications/SoAI/soai.command"
+    fi
 }
 
 soai_macos_install__main() {
@@ -795,7 +966,7 @@ soai_macos_install__main() {
     if [ -z "$SOAI_MACOS_INSTALL_LOCAL_ROOT" ]; then
         SOAI_MACOS_INSTALL_TEMP_DIR="$(mktemp -d)"
         trap soai_macos_install__cleanup EXIT
-        soai_macos_install__resolve_release
+        soai_macos_install__resolve_release /Applications/SoAI /Library/SoAI
         soai_macos_install__download_release
         SOAI_INSTALL_UI_DOWNLOAD_PATH=""
         SOAI_INSTALL_UI_DOWNLOAD_TOTAL=0

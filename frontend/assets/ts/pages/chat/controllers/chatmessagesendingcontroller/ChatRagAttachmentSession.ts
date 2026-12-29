@@ -1,10 +1,12 @@
 /* SoAI - Chat RAG ingestion and knowledge attachment session ownership [frontend/assets/ts/pages/chat/controllers/chatmessagesendingcontroller/ChatRagAttachmentSession.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { fetchSystemLimits } from '@core/api/systemLimitsService.ts';
 import { requireChatRagIngestionService } from '@core/chat/ragIngestionServiceAccess.ts';
 import type { KnowledgeAttachmentSummary } from '@core/api/contracts/webuiAttachmentContracts.ts';
 import { ChangeNotificationSource } from '@core/primitives/changeNotificationSource.ts';
 import { errorHandler } from '@core/errorHandler.ts';
+import { raceWithAbortSignal, throwIfAborted } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { notifyObservedSpeechOutcome } from '@core/speechsetup/notifications.ts';
@@ -20,13 +22,13 @@ class ChatRagAttachmentSession {
     readonly #statusChanges = new ChangeNotificationSource();
     readonly #terminalNotifications = new KnowledgeTerminalNotificationRegistry();
     readonly #handleKnowledgeChanged = (summary: KnowledgeAttachmentSummary): void => {
-        if (this.#disposed) return;
+        if (this.#lifetime.signal.aborted) return;
         const conversationId = this.#applyKnowledgeSummary(summary);
         this.#renderPreviewIfCurrent(conversationId);
     };
     #unsubscribe: (() => void) | null;
     #unsubscribeKnowledgeChanged: (() => void) | null;
-    #disposed = false;
+    readonly #lifetime = new AbortController();
 
     constructor(host: MessageSendingHost) {
         this.#host = host;
@@ -60,7 +62,7 @@ class ChatRagAttachmentSession {
             host: this.#host,
             conversationId: selection.conversationId,
             onUpdated: () => {
-                if (!this.#disposed) this.#renderPreviewIfCurrent(selection.conversationId);
+                if (!this.#lifetime.signal.aborted) this.#renderPreviewIfCurrent(selection.conversationId);
             }
         });
     }
@@ -86,8 +88,10 @@ class ChatRagAttachmentSession {
     }
 
     async start(inputArguments: StartRagIngestionArguments): Promise<void> {
-        this.#requireActive();
-        await startRagIngestionForMessageSending(this.#host, inputArguments);
+        const signal = this.#lifetime.signal;
+        throwIfAborted(signal);
+        await raceWithAbortSignal(fetchSystemLimits({ fresh: true }), signal);
+        await startRagIngestionForMessageSending(this.#host, inputArguments, signal);
     }
 
     clearKnowledgeDraftCache(conversationId: string): void {
@@ -100,8 +104,8 @@ class ChatRagAttachmentSession {
     }
 
     dispose(): void {
-        if (this.#disposed) return;
-        this.#disposed = true;
+        if (this.#lifetime.signal.aborted) return;
+        this.#lifetime.abort();
         this.#statusChanges.clear();
         this.#unsubscribe?.();
         this.#unsubscribe = null;
@@ -111,7 +115,7 @@ class ChatRagAttachmentSession {
     }
 
     #handleStatusChange(): void {
-        if (this.#disposed) return;
+        if (this.#lifetime.signal.aborted) return;
         const selection = resolveCurrentConversationSelection(this.#host);
         if (selection !== null) {
             const summary = requireChatRagIngestionService().getStatusForConversation(selection.conversationId)?.knowledgeAttachment ?? null;
@@ -143,7 +147,7 @@ class ChatRagAttachmentSession {
     }
 
     #requireActive(): void {
-        if (this.#disposed) throw new Error('Chat RAG attachment session has been disposed');
+        if (this.#lifetime.signal.aborted) throw new Error('Chat RAG attachment session has been disposed');
     }
 }
 

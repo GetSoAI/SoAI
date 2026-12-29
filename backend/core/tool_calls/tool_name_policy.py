@@ -5,11 +5,18 @@ from __future__ import annotations
 
 __all__ = (
     "normalize_tool_leaf_name",
+    "tool_call_has_shell_session_output",
     "tool_call_running_result_is_detail_hydrated",
 )
 
-_DETAIL_HYDRATED_RUNNING_RESULT_TOOL_NAMES: frozenset[str] = frozenset(
-    {"shell", "shell_write_stdin", "subagent_spawn", "read_video", "hardware_benchmark"},
+_SHELL_SESSION_TOOL_NAMES: frozenset[str] = frozenset({"shell", "shell_write_stdin", "shell_wait"})
+
+_ADDITIONAL_DETAIL_HYDRATED_RUNNING_RESULT_TOOL_NAMES: frozenset[str] = frozenset(
+    {
+        "subagent_spawn",
+        "read_video",
+        "hardware_benchmark",
+    },
 )
 
 
@@ -19,4 +26,12 @@ def normalize_tool_leaf_name(tool_name: str) -> str:
 
 
 def tool_call_running_result_is_detail_hydrated(tool_name: str) -> bool:
-    return normalize_tool_leaf_name(tool_name) in _DETAIL_HYDRATED_RUNNING_RESULT_TOOL_NAMES
+    return (
+        tool_call_has_shell_session_output(tool_name)
+        or normalize_tool_leaf_name(tool_name)
+        in _ADDITIONAL_DETAIL_HYDRATED_RUNNING_RESULT_TOOL_NAMES
+    )
+
+
+def tool_call_has_shell_session_output(tool_name: str) -> bool:
+    return normalize_tool_leaf_name(tool_name) in _SHELL_SESSION_TOOL_NAMES

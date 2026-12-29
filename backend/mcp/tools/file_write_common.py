@@ -5,8 +5,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from core.errors.exceptions import InsufficientDiskSpaceError
+from core.errors.exceptions import InsufficientDiskSpaceError, SecurityError
 from core.files.code_diffs import build_updated_file_diff
+from core.files.protected_sqlite_runtime_paths import ensure_not_protected_sqlite_runtime_file
 from core.filesystem.atomic_writes import (
     atomic_create_text_content_exclusive,
     atomic_write_text_content,
@@ -22,16 +23,29 @@ if TYPE_CHECKING:
         StorageManagerProtocol,
     )
     from core.types.json import JSONDict
+    from mcp.tools.internal_protocols import MCPUtilityToolsProtocol
     from mcp.tools.runtime_types import FileSignature
 
 __all__ = (
     "build_updated_text_file_diffs",
     "commit_reserved_text_update",
     "read_mcp_text_file",
+    "require_mutable_workspace_file",
     "reserve_text_write_bytes",
     "verify_existing_file_signature",
     "write_text_file_exclusive",
 )
+
+
+def require_mutable_workspace_file(utility_tools: MCPUtilityToolsProtocol, path: str) -> None:
+    try:
+        ensure_not_protected_sqlite_runtime_file(
+            path,
+            utility_tools.database_path,
+            operation="mcp.tools.file_mutation",
+        )
+    except SecurityError as exception:
+        raise MCPToolError(-32602, "Refusing to mutate live SQLite runtime file.") from exception
 
 
 def commit_reserved_text_update(
@@ -65,7 +79,7 @@ def commit_reserved_text_update(
             size_bytes=len(content.encode("utf-8", errors="replace")),
         ):
             try:
-                atomic_write_text_content(path, content, errors="replace")
+                atomic_write_text_content(path, content, errors="replace", newline="")
             except OSError as os_exception:
                 raise MCPToolError(
                     -32602,
@@ -80,7 +94,9 @@ def read_mcp_text_file(
     errors: str,
 ) -> str:
     try:
-        with open_text(resolved_path, mode="r", encoding="utf-8", errors=errors) as file_handle:
+        with open_text(
+            resolved_path, mode="r", encoding="utf-8", errors=errors, newline=""
+        ) as file_handle:
             return file_handle.read()
     except OSError as os_exception:
         raise MCPToolError(
@@ -124,7 +140,7 @@ def verify_existing_file_signature(
 
 def write_text_file_exclusive(path: str, content: str, *, file_path_label: str) -> None:
     try:
-        atomic_create_text_content_exclusive(path, content, errors="replace")
+        atomic_create_text_content_exclusive(path, content, errors="replace", newline="")
     except FileExistsError as exception:
         raise MCPToolError(
             -32602,

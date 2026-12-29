@@ -1,8 +1,11 @@
 /* SoAI - Chat feature message render effects coordinator [frontend/assets/ts/features/chat/message/postrender/chatMessageRenderEffectsCoordinator.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { prepareSvgCodePreviews } from '@core/richtextrenderer/svgCodePreview.ts';
+import { ChatMermaidPresentation } from '@features/chat/message/postrender/chatMermaidPresentation.ts';
 import type { JsonApiClient } from '@core/api/jsonRequestGate.ts';
 import { mountSpeechSetup } from '@core/speechsetup/view.ts';
+import { prepareRichTextFootnotes } from '@core/richtextrenderer/footnoteNavigation.ts';
 import { dom } from '@core/dom/dom.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
@@ -25,6 +28,7 @@ import { syncAssistantBodyCacheFromDom } from '@features/chat/message/postrender
 class ChatMessageRenderEffectsCoordinator {
     readonly #speechSetupViews = new Map<HTMLElement, { controller: AbortController; refresh: () => void }>();
     readonly #documentRef: Document;
+    readonly #mermaidPresentation: ChatMermaidPresentation;
     readonly #syntaxHighlighter: SyntaxHighlighter;
     readonly #apiClient: JsonApiClient;
     readonly #notifyDomChanged: () => void;
@@ -47,6 +51,10 @@ class ChatMessageRenderEffectsCoordinator {
 
     constructor(inputArguments: { apiClient: JsonApiClient; getDocument: () => Document; syntaxHighlighter: SyntaxHighlighter; notifyDomChanged: () => void; getCurrentConversationId: () => string | null; getCurrentConversation: () => ConversationContract | null; resolveMessageForDomId: (conversation: ConversationContract, messageDomId: string) => ChatMessage | null; getPreRenderedAssistantBodyHtml: (message: ChatMessage, workerEpoch: number) => string | null; storePreRenderedAssistantBodyHtml: (message: ChatMessage, html: string, workerEpoch: number) => void; getWorkerRenderEpoch: () => number; isInlineMultimediaPreviewsEnabled: () => boolean; shouldCacheSettledAssistantBody: (message: ChatMessage) => boolean }) {
         this.#documentRef = inputArguments.getDocument();
+        this.#mermaidPresentation = new ChatMermaidPresentation(this.#documentRef, (root) => {
+            if (this.#isDisposed || !root.isConnected) return;
+            this.#batchScheduler.enqueue({ target: root, mode: 'full', renderKey: this.#captureRenderKey(), assistantMessage: null, capabilities: new Set(['mermaid']), imageLifecyclePrepared: false });
+        });
         this.#syntaxHighlighter = inputArguments.syntaxHighlighter;
         this.#apiClient = inputArguments.apiClient;
         this.#notifyDomChanged = () => {
@@ -80,6 +88,7 @@ class ChatMessageRenderEffectsCoordinator {
     }
 
     dispose(): void {
+        this.#mermaidPresentation.dispose();
         this.#disposeSpeechSetupViews();
         this.#isDisposed = true;
         this.#batchScheduler.dispose();
@@ -134,6 +143,7 @@ class ChatMessageRenderEffectsCoordinator {
         const renderKey = this.#captureRenderKey();
         if (!this.#isRenderKeyCurrent(renderKey)) return;
         this.#activateEnhancer(renderKey);
+        prepareSvgCodePreviews(container);
         reconcileStreamedPreviewSubtree(container);
         reconcileStreamingSpinnerStatusSubtree(container);
         this.#prepareResolvedTargets(targets, targetResolution.assistantMessageByTarget, mode, renderKey, onCommitted);
@@ -150,6 +160,8 @@ class ChatMessageRenderEffectsCoordinator {
                 if (!target) continue;
                 const capabilities = mode === 'full' ? null : readChatPostRenderCapabilities(target);
                 const assistantMessage = assistantMessageByTarget.get(target) ?? null;
+                if (hasChatPostRenderCapability(capabilities, 'footnotes')) prepareRichTextFootnotes(target);
+                if (hasChatPostRenderCapability(capabilities, 'mermaid')) this.#mermaidPresentation.track(target);
                 this.#syncSettledAssistantBodyCache(target, assistantMessage, renderKey);
                 if (mode === 'initialConversation') {
                     const enqueueResult = this.#batchScheduler.enqueue({ target, mode, renderKey, assistantMessage, capabilities, imageLifecyclePrepared: false });
@@ -191,11 +203,17 @@ class ChatMessageRenderEffectsCoordinator {
     }
 
     #runStreamingTextRequest(container: HTMLElement): void {
+        prepareSvgCodePreviews(container);
         const capabilities = resolveStreamingTextPostRenderCapabilities(container);
         if (capabilities.size === 0) return;
         const renderKey = this.#captureRenderKey();
         if (!this.#isRenderKeyCurrent(renderKey)) return;
         this.#activateEnhancer(renderKey);
+        if (capabilities.has('mermaid')) this.#mermaidPresentation.track(container);
+        if (capabilities.has('footnotes')) {
+            const owner = container.closest('.chat-message');
+            if (owner instanceof HTMLElement) prepareRichTextFootnotes(owner);
+        }
         const assistantMessage = this.#resolveCanonicalAssistantMessage(container);
         if (hasChatPostRenderCapability(capabilities, 'inline-multimedia')) this.#prepareInlineMultimedia(container, assistantMessage);
         this.#batchScheduler.enqueue({ target: container, mode: 'full', renderKey, assistantMessage, capabilities, imageLifecyclePrepared: false });
@@ -225,6 +243,7 @@ class ChatMessageRenderEffectsCoordinator {
             inlineMultimediaEnhancer: this.#inlineMultimediaEnhancer,
             renderKey: entry.renderKey,
             assistantMessage: entry.assistantMessage,
+            resolveFeedbackMessage: () => (this.#isRenderKeyCurrent(entry.renderKey) ? this.#resolveCanonicalAssistantMessage(entry.target) : null),
             notifyDomChanged: () => this.#notifyDomChanged(),
             inlineMultimediaPreviewsEnabled: this.#isInlineMultimediaPreviewsEnabled(),
             increasePendingAsyncLayoutWork: () => {

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 from core.events.types_base import Event, ReplyableUserCommand, UserCommand
 from core.runtime.protocols import RequestContextProtocol
-from core.types.json import JSONValue
+from core.types.json import JSONDict, JSONValue
 
 __all__ = (
     "CancelAllTasksCommand",
@@ -18,7 +18,24 @@ __all__ = (
     "TaskCreatedEvent",
     "TaskProgressEvent",
     "TaskStatusChangedEvent",
+    "StudioAccountCleanupRequestedEvent",
+    "StudioCreationsChangedEvent",
+    "StudioDeletionRequestedEvent",
+    "StudioDeletionInvalidationsRequestedEvent",
+    "StudioFollowUpUpscaleRequestedEvent",
+    "STUDIO_CREATIONS_CHANGED_EVENT_TYPE",
+    "STUDIO_DELETION_EVENT_TYPE",
+    "STUDIO_DELETION_INVALIDATIONS_EVENT_TYPE",
+    "STUDIO_ACCOUNT_CLEANUP_EVENT_TYPE",
+    "STUDIO_FOLLOW_UP_EVENT_TYPE",
 )
+
+
+STUDIO_CREATIONS_CHANGED_EVENT_TYPE = "StudioCreationsChangedEvent"
+STUDIO_DELETION_EVENT_TYPE = "StudioDeletionRequestedEvent"
+STUDIO_DELETION_INVALIDATIONS_EVENT_TYPE = "StudioDeletionInvalidationsRequestedEvent"
+STUDIO_ACCOUNT_CLEANUP_EVENT_TYPE = "StudioAccountCleanupRequestedEvent"
+STUDIO_FOLLOW_UP_EVENT_TYPE = "StudioFollowUpUpscaleRequestedEvent"
 
 
 @dataclass(slots=True)
@@ -32,6 +49,7 @@ class TaskProgressEvent(Event):
     details: str = ""
     task_id: str | None = None
     user_id: int | None = None
+    studio_inference_progress: JSONDict | None = None
 
 
 @dataclass(slots=True)
@@ -68,6 +86,8 @@ class TaskStatusChangedEvent(Event):
     owner_id: str
     user_id: int = 0
     status_message: str | None = None
+    task_type: str = ""
+    owner_type: str = ""
 
 
 @dataclass(slots=True)
@@ -82,3 +102,36 @@ class CancelAllTasksCommand(ReplyableUserCommand):
     reason: str
     include_internal: bool = False
     context: RequestContextProtocol | None = None
+
+
+@dataclass(slots=True)
+class StudioAccountCleanupRequestedEvent(Event):
+    user_id: int
+    after_task_id: str = ""
+
+
+@dataclass(slots=True)
+class StudioDeletionRequestedEvent(Event):
+    user_id: int
+    request_id: str
+    step: int
+
+
+@dataclass(slots=True)
+class StudioDeletionInvalidationsRequestedEvent(Event):
+    user_id: int
+    task_id: str
+    after_task_id: str
+
+
+@dataclass(slots=True)
+class StudioCreationsChangedEvent(Event):
+    user_id: int
+    task_ids: tuple[str, ...]
+
+
+@dataclass(slots=True)
+class StudioFollowUpUpscaleRequestedEvent(Event):
+    user_id: int
+    task_id: str
+    output_index: int

@@ -14,10 +14,8 @@ from pydantic import (
     model_validator,
 )
 
-from core.notifications.notification_contracts import (
-    NotificationTemplateId,
-    resolve_notification_template_required_params,
-)
+from core.notifications.notification_contracts import NotificationTemplateId
+from core.notifications.notification_validation import resolve_notification_template_required_params
 from core.serialization.json import serialize_json_compact_stable
 
 __all__ = (

@@ -28,6 +28,8 @@ if TYPE_CHECKING:
 __all__ = (
     "DiskReservationPayload",
     "DiskReservationRecord",
+    "DiskReservationHeadroom",
+    "ManagedDiskHeadroom",
     "DiskReservationTarget",
     "DiskSpaceReservationRequest",
     "build_disk_reservation_record",
@@ -43,6 +45,7 @@ class DiskSpaceReservationRequest:
     required_bytes: int
     operation: str
     details: Mapping[str, JSONValue] | None = None
+    prebudgeted_mount_key: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +56,29 @@ class DiskReservationTarget:
     total_bytes: int
     free_bytes: int
     used_bytes: int
+
+
+@dataclass(frozen=True, slots=True)
+class DiskReservationHeadroom:
+    target: DiskReservationTarget
+    active_reserved_bytes: int
+    tolerance_bytes: int
+
+    @property
+    def available_bytes(self) -> int:
+        return max(0, self.target.free_bytes - self.active_reserved_bytes)
+
+    @property
+    def safety_deficit_bytes(self) -> int:
+        return max(0, self.tolerance_bytes - self.available_bytes)
+
+
+@dataclass(frozen=True, slots=True)
+class ManagedDiskHeadroom:
+    configured_paths: tuple[str, ...]
+    volumes: tuple[DiskReservationHeadroom, ...]
+    unavailable_paths: tuple[str, ...] = ()
+    installation_mount_keys: frozenset[str] = frozenset()
 
 
 class DiskReservationPayload(TypedDict):

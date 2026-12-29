@@ -15,7 +15,7 @@ __all__ = ("OrchestratedTaskRecoveryResolver",)
 
 
 class OrchestratedTaskRecoveryResolver:
-    _RECOVERY_PAGE_SIZE = 500
+    _RECOVERY_PAGE_SIZE = 100
 
     def __init__(self, deps: OrchestratedTaskRecoveryDependencies) -> None:
         self._deps = deps
@@ -49,7 +49,7 @@ class OrchestratedTaskRecoveryResolver:
         error_message: str | None = None,
         status_message: str | None = None,
     ) -> None:
-        await self._deps.queue.tracking.forget_task(task.task_id)
+        await self._deps.queue.tracking.forget_task(task.task_id, expected_task=task)
         await finalize(
             self._deps.task_registry,
             task.task_id,

@@ -32,6 +32,9 @@ from database.repositories.files.rag_documents import (
     sync_create_rag_document,
     sync_create_rag_document_with_knowledge_item,
 )
+from database.repositories.users.notifications_value_validation import (
+    read_max_notifications_per_user,
+)
 
 __all__ = (
     "activate_rag_collection",
@@ -112,6 +115,7 @@ async def create_rag_document_with_knowledge_item(
         knowledge_attachment_id,
         item_index,
         operation_type,
+        read_max_notifications_per_user(self.config),
     )
 
 
@@ -122,6 +126,7 @@ async def update_rag_document_status(
     return await self.core.writer.queue_write_operation(
         sync_update_rag_document_status,
         request,
+        read_max_notifications_per_user(self.config),
     )
 
 

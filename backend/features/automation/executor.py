@@ -32,13 +32,13 @@ LOGGER_NAME = "SoAI.features.automation.executor"
 
 async def execute_automation_run(api_dependencies: ApiDependencies, *, run_id: str) -> None:
     logger = get_logger(LOGGER_NAME)
-    run_record = await api_dependencies.database_automation_runs.get_run_for_execution(run_id)
-    if not isinstance(run_record, dict):
+    execution_record = await api_dependencies.database_automation_runs.get_run_for_execution(run_id)
+    if not isinstance(execution_record, dict):
         return
     run_record = await ensure_automation_run_owner_task_attached(
         api_dependencies.database_automation_runs,
         api_dependencies.task_registry,
-        run_record=run_record,
+        run_record=execution_record,
     )
     licensing_admission = await api_dependencies.licensing_service.admission(
         LicensingOperationClass.ORDINARY
@@ -78,6 +78,6 @@ async def execute_automation_run(api_dependencies: ApiDependencies, *, run_id: s
         api_dependencies=api_dependencies,
         logger=logger,
         run_id=run_id,
-        run_record=run_record,
+        run_record=execution_record,
         owner_task_id=owner_task_id,
     )

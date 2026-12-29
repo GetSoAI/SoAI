@@ -11,6 +11,7 @@ from core.events.protocols import (
     PluginPartitionKeyProtocol,
 )
 from core.events.types_base import Event
+from core.events.types_models_model_events import ModelDiscoveryChangedEvent
 
 __all__ = ("select_event_partition",)
 
@@ -30,6 +31,8 @@ def _coerce_partition_value(value: str | float | bool | None) -> str | None:
 
 
 def _resolve_partition_key(event: Event) -> str | None:
+    if isinstance(event, ModelDiscoveryChangedEvent):
+        return "models.discovery"
     if isinstance(event, ConvIdPartitionKeyProtocol):
         user_part = _coerce_partition_value(event.user_id)
         conv_part = _coerce_partition_value(event.conv_id)

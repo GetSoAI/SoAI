@@ -7,6 +7,7 @@ import { getBadgeColorClass } from '@core/ui/badgeColors.ts';
 import type { SettingsStatusBadgeTone } from '@core/settings/contracts.ts';
 import { renderSection, renderSettingItem, renderSettingsGroup, renderSettingsRecordList, renderSettingsStatusBadge, renderSettingsSubgroup } from '@core/settings/settingsMarkup.ts';
 import { isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
+import { renderInlineLoadingStatusMarkup } from '@core/ui/loadingStatus.ts';
 import { renderEmptyState } from '@core/ui/emptyState.ts';
 import { renderSettingControlMarkup } from '@features/settings/configControlDescriptors.ts';
 import { formatSettingLabel, formatSettingPathSegments } from '@features/settings/actions.ts';
@@ -60,7 +61,7 @@ const resolveSummaryState = (audit: SecurityHardeningAudit | null, availability:
         return {
             label: i18n.t('settings.security.pendingBadge'),
             tone: 'neutral',
-            help: i18n.t('settings.security.loading')
+            help: renderInlineLoadingStatusMarkup({ text: i18n.t('settings.security.loading'), loading: true }).html
         };
     }
     const secure = audit.secure;
@@ -93,7 +94,7 @@ const renderConfigItem = (config: JsonObject, path: string): string => {
 
 const renderWorkspaceItem = (): string => {
     const buttonLabel = i18n.t('settings.security.openUsers');
-    return `<div class="setting-item settings-security-workspace-item"><div class="setting-info"><span class="setting-help">${securityApi.escapeHtml(i18n.t('settings.security.workspaceHelp'))}</span></div><div class="setting-control"><button type="button" class="ui-button ui-button--sm ui-variant-neutral" data-action="${SECURITY_ACTION_OPEN_USERS}" aria-label="${securityApi.escapeAttribute(buttonLabel)}" data-tooltip="${securityApi.escapeAttribute(buttonLabel)}">${securityApi.escapeHtml(buttonLabel)}</button></div></div>`;
+    return `<div class="setting-item settings-security-workspace-item"><div class="setting-info"><span class="setting-help">${securityApi.escapeHtml(i18n.t('settings.security.workspaceHelp'))}</span></div><div class="setting-control"><button type="button" class="ui-button ui-variant-neutral" data-action="${SECURITY_ACTION_OPEN_USERS}" aria-label="${securityApi.escapeAttribute(buttonLabel)}" data-tooltip="${securityApi.escapeAttribute(buttonLabel)}">${securityApi.escapeHtml(buttonLabel)}</button></div></div>`;
 };
 
 const renderSecureState = (): string => {
@@ -172,7 +173,7 @@ const renderAuditContent = (audit: SecurityHardeningAudit | null, config: JsonOb
         if (availability.status !== 'pending') {
             return '';
         }
-        return renderEmptyState({ title: i18n.t('settings.security.loading'), className: 'ui-empty-state--simple' }).html;
+        return renderEmptyState({ title: i18n.t('settings.security.loading'), loading: true, className: 'ui-empty-state--simple' }).html;
     }
     if (audit.secure) {
         return renderSecureState();

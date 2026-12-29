@@ -8,7 +8,9 @@
 
 <p align="center"><strong>Smart Orchestrator for Artificial Intelligence</strong></p>
 
-SoAI is a feature-rich agent platform that unifies local inference engines and remote providers behind one resilient orchestration layer. It provides OpenAI-compatible and Anthropic-compatible client APIs and a complete WebUI with chat, tools, automations, file management, hardware control, and a RAG knowledge base.
+SoAI manages local inference engines as plugins. Install llama.cpp, Ollama or vLLM, connect cloud providers and share models across machines. Your apps keep the same OpenAI-compatible or Anthropic-compatible API as you change engines.
+
+In the multi-user WebUI, you can ask an agent to fix a bug, schedule a morning briefing or benchmark the GPU running your model. You choose the tools it can use and which actions need your approval.
 
 <p align="center">
 <a href="https://soai.to/#download"><img src="media/readme/download-soai.svg" alt="Download SoAI" height="38"></a>
@@ -23,23 +25,11 @@ SoAI is a feature-rich agent platform that unifies local inference engines and r
 
 ![SoAI dashboard](media/readme/soai-dashboard.webp)
 
-## What SoAI solves
+## Install SoAI with one command
 
-Local backends (llama.cpp, Ollama, vLLM) and remote providers bring separate APIs and model names, while local engines also need installation, updates, and process management. Switching can require client reconfiguration and downtime; crashes can interrupt requests.
+Linux and macOS support x64 and ARM64. Windows requires x64. Check the [system requirements](#system-requirements) before choosing a local model.
 
-SoAI installs local backends in one click and exposes every configured model through OpenAI-compatible and Anthropic-compatible APIs. Configure OpenAI clients (Open WebUI, LibreChat, Codex, Cursor), Anthropic clients (Claude Code), or custom scripts once. SoAI routes requests, starts and stops local backends on demand, queues work to prevent overload, and retries or reroutes on failure. Virtual models provide load balancing and failover across backends and providers.
-
-SoAI also works on its own: its WebUI supports multiple users and devices, with chat, agents, and everyday model work synchronized in real time, plus hardware monitoring, benchmarking, and GPU control. It combines a breadth of capabilities rarely found in a single AI platform, replacing an entire collection of separate tools.
-
-![SoAI Chat page with a model conversation and workspace controls](media/readme/soai-chat.webp)
-
-The UI ships in 22 languages:
-
-🇿🇦 Afrikaans, 🇸🇦 Arabic, 🇨🇳 Chinese (Simplified), 🇹🇼 Chinese (Traditional), 🇳🇱 Dutch, 🇬🇧 English, 🇫🇷 French, 🇩🇪 German, 🇮🇳 Hindi, 🇮🇩 Indonesian, 🇮🇹 Italian, 🇯🇵 Japanese, 🇰🇷 Korean, 🇮🇷 Persian, 🇵🇱 Polish, 🇵🇹 Portuguese, 🇷🇺 Russian, 🇪🇸 Spanish, 🇹🇭 Thai, 🇹🇷 Turkish, 🇺🇦 Ukrainian, and 🇻🇳 Vietnamese.
-
-## Install SoAI
-
-The Linux and macOS archives support x64 and ARM64 hosts, and Windows provides an x64 installer and an x64 compressed archive with the compiled native launcher. Your models and inference plugins determine the hardware requirements, and each plugin and model sets its own platform, GPU, memory, storage, and driver requirements.
+Find the Windows installer, archives and signed release manifests under Releases in the [SoAI project](https://github.com/GetSoAI/SoAI). The [documentation](https://soai.to/documentation/) covers verification, service installation, updates and account recovery.
 
 ### Linux
 
@@ -47,43 +37,11 @@ The Linux and macOS archives support x64 and ARM64 hosts, and Windows provides a
 curl -fsSL https://soai.to/install/linux | bash
 ```
 
-<details>
-<summary><strong>Linux service setup and installation from an archive</strong></summary>
-
-To request service installation and automatic startup during unattended installation:
-
-```bash
-curl -fsSL https://soai.to/install/linux | SOAI_INSTALL_AUTOSTART=y bash
-```
-
-From an extracted Linux release:
-
-```bash
-./install-soai-from-release.sh --target /path/to/soai
-```
-
-On supported Debian and Ubuntu systems, `--fast` installs required `apt` packages and configures systemd. This path requires root privileges:
-
-```bash
-./install-soai-from-release.sh --fast
-```
-
-</details>
-
-### Windows
-
-Run the following in PowerShell:
+### Windows (PowerShell)
 
 ```powershell
 Set-ExecutionPolicy Bypass -Scope Process -Force; irm https://soai.to/install/windows | iex
 ```
-
-<details>
-<summary><strong>Windows installer and archive options</strong></summary>
-
-The Windows release is also available as `SoAI-<version>-windows-x64-setup.exe` and `SoAI-<version>-windows-x64-complete.zip` in the Releases section of the [SoAI project](https://github.com/GetSoAI/SoAI). The setup executable is the standard install and update path. To use the complete archive, verify it, extract it, and run `install-soai-from-release.bat --target C:\path\to\SoAI` from the extracted `SoAI` folder.
-
-</details>
 
 ### macOS (experimental)
 
@@ -91,156 +49,106 @@ The Windows release is also available as `SoAI-<version>-windows-x64-setup.exe` 
 curl -fsSL https://soai.to/install/mac | bash
 ```
 
-Run `./install_soai_macos.command` from a complete local source tree, or `./install-soai-macos.command` from an extracted macOS release.
+### Start your first conversation
 
-Source trees use underscore filenames, including `install_soai_from_release.sh` and `install_soai_from_release.bat`. Complete release archives retain the hyphenated installer names. Installation and successful updates normalize the installed filenames to underscores.
+1. Launch SoAI with `soai` on Linux, `sudo /Library/SoAI/soai.command` on macOS or the SoAI desktop icon on Windows.
+2. Open the WebUI at [http://localhost:5090](http://localhost:5090) on the host and complete the setup wizard.
+3. Choose whether to run models locally, connect to cloud providers or use both. SoAI can recommend a compatible engine and models based on your hardware.
+4. Follow the guided setup to install your engine and download a model or connect to a provider.
+5. Select **Chat** and send your first message.
 
-### First run
+If you skip guided setup, you can install engines or configure providers in **Plugins**, then download or import models in **Models**.
 
-1. Start SoAI
-2. Complete the setup wizard
-3. Install new inference engines from the Plugins page or add new models using the Models page
+> For a private deployment, you can [provision the first administrator and require API keys from startup](#api-authentication).
 
-<details>
-<summary><strong>Launch commands, service control, and account recovery</strong></summary>
+## Models and GPUs
 
-Use the launcher for your installation:
+When browsing models in SoAI, compare model sizes and quantizations to see what fits your hardware. If you already have model files, upload them or point SoAI at their directory. SoAI saves settings for each model and starts its backend when a request arrives.
 
-```text
-Linux:   soai (or ./soai.sh from the installation directory)
-macOS:   ./soai.sh or ./soai.command
-Windows: soai.exe (double-click the SoAI icon on the Desktop)
-```
-
-The Linux installer adds `soai` to the system command path, so you can run it from any directory. Running the launcher without a command starts SoAI. The commands most users need are `status`, `stop`, and `restart`. The `install-deps` command repairs the managed dependencies. Linux and macOS also support `--start-no-browser` for headless use and `--reset-user-password USERNAME` for account recovery, while `--help` gives the complete command reference. The WebUI and API use port `5090` by default, over either HTTP (the default) or HTTPS depending on your settings. To change the workspace directory of your current SoAI user, use the Settings page.
-
-</details>
-
-## WebUI and agents
-
-Chat with agents and manage models, backends, files, knowledge, terminals, prompts, and automations from one WebUI. Automations run agent tasks in the background, once or on a recurring schedule. Settings cover mail, calendar, messaging, users, permissions, backups, and system configuration. Monitor requests, queues, plugins, hardware, and network activity live. Each account sees only authorized pages and actions, with saved preferences and layouts. Chat, logs, terminals, and hardware can open in separate windows. Split view displays up to three panes side by side when space permits.
-
-### Conversations
-
-Use Chat for replies, Plan to prepare and track steps, and Execute to act through enabled tools. Follow plans, tool calls, arguments, results, code changes, media, and subagent activity live in the transcript. Require approval for protected tools, answer agent questions, queue messages, steer work, or stop a run. Export conversations as JSON or styled PDFs, including model details, attachments, tool activity, compactions, and comparison variants.
-
-<details>
-<summary><strong>Conversation settings, history, attachments, and voice</strong></summary>
-
-Conversations retain their model, system prompt, generation settings, tools, workspace, knowledge, voice, and display preferences. Switch models between turns, compare answers to the same prompt, and reuse settings through presets. Search, rename, color, favorite, archive, or create independent clones of conversations. Editing an earlier message or regenerating a reply removes subsequent turns. Drafts sync across devices while preserving local text during conflicts. Full history stays visible beyond the model’s active context; manual or automatic compaction summarizes older messages.
-
-Attach files or folders to a message, or index larger collections as knowledge for retrieval throughout the conversation. Upload from your device, browse workspace files, paste local file links, or capture documents with a camera. Supported formats include code, office documents, PDFs, images, audio, video, archives, and messaging exports. Configured speech models enable dictation, spoken replies, and hands-free voice calls.
-
-</details>
-
-## Inference and model management
-
-Eight bundled plugins cover inference and remote providers. All support Linux, Windows, and macOS except vLLM, whose limits are noted below.
-
-| Plugin | What it does |
+| Bundled plugin | Use it for |
 | --- | --- |
-| Ollama | Managed local Ollama server and binary downloads, plus Ollama Cloud. |
-| llama.cpp | GGUF inference through a managed llama-server. CPU, NVIDIA, AMD, Intel, Vulkan, and Apple Metal. |
-| vLLM | High-throughput transformer and GGUF inference. NVIDIA, AMD, and Intel GPUs on Linux; Apple silicon CPU or vLLM-Metal GPU (macOS 15+). No Windows support. |
-| cTranslate2 | CPU-only translation with Helsinki-NLP Marian models converted to CTranslate2. |
-| Embedding | Dedicated GGUF embeddings; same hardware support as llama.cpp. |
-| Whisper | OpenAI Whisper speech-to-text. CPU, NVIDIA, Apple MPS, and Intel XPU. |
-| MeloTTS | Multilingual text-to-speech with downloadable language packs. CPU, NVIDIA, and Apple MPS. |
-| External | Cloud or local OpenAI-compatible APIs, including OpenRouter, OpenAI, Anthropic, Groq, Together AI, and other SoAI instances. |
+| llama.cpp | Running GGUF models on CPUs or supported GPUs, including Apple silicon via Metal |
+| Ollama | Running a managed Ollama server or connecting to Ollama Cloud |
+| vLLM | Serving multiple requests in parallel on supported systems |
+| External | Connecting to OpenAI-compatible services such as OpenRouter, Groq, Together AI or another SoAI server |
+| Embedding | Creating embeddings with dedicated GGUF models |
+| Whisper | Transcribing speech |
+| MeloTTS | Generating speech in multiple languages |
+
+### Bring your own inference engine
+
+If an engine already serves an OpenAI-compatible API, connect it through External. For native control over installation, model loading and GPU selection, build a `.soaiplugin` package with the Plugin SDK. Install it from a file or URL in **Plugins**.
+
+You can ask a SoAI agent to help build the plugin. The `soai_documentation` tool lets it search the manuals bundled with your installation, including the SDK reference and a sample development prompt. Give it the engine's source or documentation and ask it to build and test the package in a disposable SoAI instance.
+
+### Load balancing and failover
+
+Connect other SoAI servers through External, then group local and remote models under one virtual model name, such as `code`. Your editor can send requests to that name whether the model runs on your desktop or another machine.
+
+Choose **Load balancing** to distribute requests across eligible models or **Failover** to try another model after a failure. Failover applies before the response starts streaming.
+
+On a machine with both NVIDIA and AMD cards, for example, you can run a CUDA backend on one and a ROCm backend on the other. Clone a supported plugin to run separate instances in parallel and assign each its own GPU. Combining cards from different vendors for a single inference requires a runtime that supports those devices together.
+
+## Chat and agents
+
+![SoAI Chat page with a model conversation and workspace controls](media/readme/soai-chat.webp)
+
+If you use Codex, Claude Code or OpenCode, the workflow will feel familiar. Use Plan to review the steps before switching to Execute. Follow file changes, tool arguments, results and subagent activity in the conversation. You can steer the agent or stop a run at any point.
+
+Choose from over 120 built-in tools for local and remote models that support tool calling. For a code review, give the agent file search and read access. For a fix, add editing tools and a shell to run tests. For invoice processing, leave the shell off. The agent can find invoices in your workspace and convert them to PDF with dedicated file tools.
+
+Users can work in separate folders or share a workspace with read or write permissions. With private chat enabled, choose **Users** in Chat to exchange messages and files directly. Index larger document collections in the knowledge base so agents can retrieve relevant passages.
 
 <details>
-<summary><strong>Model downloads, backend setup, and configuration</strong></summary>
+<summary>Conversation history, voice and other WebUI features</summary>
 
-Download supported models from Hugging Face, Ollama, or local storage, choosing available variants and quantizations with size and resource estimates shown before installation. You can also upload model files or use a configured model directory. Install, update, and remove managed local backends from the WebUI, with centrally stored per-model settings and startup options and GPU assignment per plugin.
+Compare replies to the same prompt, switch models between turns or clone a conversation before trying a different direction. Editing a message or regenerating a reply removes later turns. When SoAI summarizes older messages to fit the model's context, you can still read the entire conversation and export it as JSON or PDF.
 
-Supported formats, devices, model options, and startup controls vary by plugin; the Plugins page shows what is available on your machine.
+Drafts sync across devices. With speech models configured, you can dictate messages, listen to replies or start a hands-free call. Studio creates and edits images, and Translate handles text translation.
+
+SoAI supports 22 languages. On larger screens, you can work in up to 3 panes side by side. Chat, Logs, Terminal and Hardware can also open in separate windows.
 
 </details>
 
-<details>
-<summary><strong>Virtual models and request routing</strong></summary>
-
-A virtual model groups two or more configured models and their serving plugins under one identifier. Routing considers backend availability, queue pressure, and whether the model is already loaded, with transparent failover to another eligible target on failure.
-
-Configured models remain visible in `/v1/models` when their local backends are stopped. Backends start on demand; when `MAX_CONCURRENT_PLUGINS` is reached, an inactive backend is unloaded first to make room.
-
-</details>
-
-### Plugins
-
-Add inference engines and capabilities through third-party plugins while keeping the same API and WebUI. Install from a file or URL and manage plugins in the WebUI, which reports when they cannot run or need attention.
-
-Existing OpenAI-compatible services connect through the External plugin without custom development. To build a new integration, follow the guides in the [documentation](https://soai.to/documentation/).
-
-## Tools, automations, and integrations
-
-### Agent and MCP tools
-
-More than 100 tools support chat and background automations:
-
-- Web search, browser use, screenshots, and downloads
-- Files, archives, OCR, document parsing, metadata, and knowledge-base ingestion and retrieval
-- Shell commands, interactive terminals, and hardware monitoring and control
-- Image generation, speech, audio, and video processing
-- Mail, calendar, messaging, and notifications
-- Memory, conversation history, subagents, and automations
-
-MCP works in both directions: external clients can access tools through the authenticated `/mcp` server, and assistants can use tools from external streamable HTTP MCP servers.
-
-### Automations
+### Scheduled tasks and messaging
 
 ![SoAI Automations calendar with scheduled work](media/readme/soai-automations.webp)
 
-Automations run agent tasks in the background at a chosen local time, once or on hourly, daily, weekly, monthly, or yearly schedules. Each task supports multiple ordered turns, with configurable models, workspaces, generation settings, tools, time limits, and tool approval requirements.
+For a morning briefing, ask an agent to check your calendar, summarize unread mail and draft replies for review. An automation can run several steps once or on a schedule, with its own model, workspace, tools, approval rules and time limit.
 
-Use the calendar to review past and upcoming runs, edit schedules, enable or disable tasks, remove individual occurrences, or stop queued or active work. Live run details show plans, progress, and result previews. SoAI saves each run as a Chat conversation that remains available after its automation is deleted, with optional completion or failure notifications.
+Track runs in the calendar and open the results in Chat. Each conversation remains available after you delete the automation.
 
-### Files
+Connect mail over IMAP, POP3 and SMTP, or use CalDAV for events and invitations. Telegram, WhatsApp and Discord threads appear in Chat, with replies sent back through the same service.
 
-![SoAI Files workspace with folders and file management controls](media/readme/soai-files.webp)
+### While you're away
 
-The Files page provides server workspaces for each account, with administrator-assigned shared folders and read/write permissions. Browse, search, create, and edit files, preview media, and upload files or entire folders (including huge ones) in parallel. Copy, move, download, or delete selections with progress and failure reporting; folder and multi-file downloads use ZIP archives.
+Work continues on the server when you close the WebUI. Agents can send notifications, ask questions and pause for approval. They wait for your response up to the configured time limit. For website sign-ins, an agent can request a login through the vault. The model gets a reference, and SoAI fills in the credentials.
 
-Attach stored files or folders through a SoAI link from the Files page, or browse them directly in Chat. Conversations use the workspace originals without creating duplicate copies.
+With background notifications enabled, [SoAI Connect](https://github.com/GetSoAI/SoAI_Connect) delivers alerts directly from your server to your Android device. Open the conversation on your phone to answer a question or approve the next step.
 
-### Mail, calendar, and messaging
-
-Connect mail and calendar accounts in Settings using passwords or OAuth, with connection tests, on-demand sync, and error reporting. Agents can search, read, draft, send, reply to, and organize mail via IMAP/POP3 and SMTP, and save attachments to Files. CalDAV tools manage one-off and recurring events, invitations, and reminders.
-
-Connect Telegram, WhatsApp, or Discord to SoAI. Threads become WebUI conversations, with replies returned through the same service. Each account has its own model, agent settings, workspace, tools, and sender policy, allowing specific sender IDs or anyone who can reach the bot. Incoming files and media become attachments.
-
-### SoAI Connect
-
-[SoAI Connect](https://github.com/GetSoAI/SoAI_Connect) is an MIT-licensed Android client for your SoAI server. Download the APK from the project’s Releases section or [soai.to](https://soai.to). An iOS-compatible version will be released in the future.
-
-## Hardware and operations
+## Hardware and reliability
 
 ![SoAI Hardware page showing live host monitoring](media/readme/soai-hardware.webp)
 
-### Monitoring and GPU control
+Monitor CPU, memory and disk usage alongside network traffic and live readings from NVIDIA, AMD and Intel GPUs. Review historical charts or export the readings as CSV.
 
-The Hardware page monitors CPU, memory, swap, storage, network traffic, processes, and detected GPUs live. Available GPU readings include core/VRAM use, temperature, power draw and limits, core/memory clocks, and active processes. CPU, GPU, disk, and network history offers configurable charts, device and metric selection, time ranges, aggregation, and CSV export. Supported GPUs also offer overclocking, power-limit, and fan controls.
+**SoAI Bench** runs standard benchmarks and stress tests. Compare performance, temperature and power draw across runs, or share a score on the [leaderboard](https://soai.to/soaibench-leaderboard.html). On supported NVIDIA cards, you can adjust power limits, clock speeds and fans, then save up to 3 presets per GPU.
 
-<details>
-<summary><strong>GPU tuning controls and SoAI Bench</strong></summary>
+In an administrator conversation, enable the hardware tools in Execute mode and ask the agent to benchmark the GPU serving its own model. With your approval, it can adjust supported settings, including overclocking, run a stress test and compare the results with the baseline.
 
-Available power, core/memory clock, fan, and reset controls depend on the GPU, platform, drivers, permissions, and administrator policy. Save and restore three presets per GPU. After an unsafe shutdown, SoAI resets supported tuning controls to defaults.
+### Queues, recovery and backups
 
-SoAI Bench assesses GPU inference readiness through standard and stress runs covering compute, matrix operations, memory bandwidth, dispatch latency, and sustained mixed workloads. Runs track utilization, power, temperature, stability, and score variance, with live progress and per-GPU history for review or export. You can also share scores on the [soai.to leaderboard](https://soai.to/soaibench-leaderboard.html).
+SoAI queues requests, limits concurrent work per user and plugin, and unloads idle backends to free memory. Identical requests can share an inference run while it's in progress. Disk reservations keep simultaneous downloads, uploads and backups from counting the same free space twice.
 
-</details>
+SoAI completed 5,000+ concurrent chat requests across llama.cpp and vLLM, and 5,000+ concurrent embedding requests, with 100% completion in both tests. Scheduler stress testing covered 1 million+ admissions, 250,000+ cancellations and 50,000+ simultaneous purge attempts. Throughput testing recorded peaks above 200,000 tokens per second.
 
-### Terminal
+Plugin Guardian tries to recover unresponsive backends and quarantines plugins when recovery fails. A circuit breaker pauses new requests to a failing local plugin while other plugins continue serving requests.
 
-The Terminal page opens an interactive Xterm.js shell on the machine running SoAI, directly in the WebUI or in a separate window. It supports any command-line application, can be detached, resizes with the browser window, keeps scrollback for the current session, and lets you change the text size or clear the display.
+Schedule backups or start one manually in the WebUI. SoAI validates the archive before replacing active files during a restore.
 
-### Backup and restore
+## Connect your applications
 
-A backup covers the database, configuration, plugin settings, uploaded user data, GPU presets, and more. Restore validates and stages the archive before it replaces active files. From the WebUI you can schedule periodic backups or perform them manually.
-
-## Compatible client APIs
-
-SoAI implements OpenAI-compatible endpoints plus an Anthropic-compatible Messages surface for Claude Code. For inference and media requests, the selected model and plugin determine which operations and fields they support (the user can override any capability).
+Use SoAI with Codex, Cursor, Claude Code, Open WebUI or LibreChat. For an OpenAI-compatible client on the same machine, set the base URL to `http://127.0.0.1:5090/v1`. Choose a model ID from `/v1/models`, which lists configured models even when their backends are stopped.
 
 <details>
 <summary><strong>Supported endpoints and client configuration</strong></summary>
@@ -257,7 +165,7 @@ SoAI implements OpenAI-compatible endpoints plus an Anthropic-compatible Message
 | Audio transcription, translation, and speech | `/v1/audio/*` |
 | Files | `/v1/files/*` |
 
-Connect clients using the base URL, a model or virtual model identifier, and an API key if configured. Claude Code and other Anthropic-compatible clients accept the same SoAI API key through `x-api-key` or a bearer token.
+Available operations depend on the plugin and model. Anthropic-compatible clients can send the same SoAI API key in `x-api-key` or as a bearer token.
 
 </details>
 
@@ -280,126 +188,39 @@ Add `-H "Authorization: Bearer YOUR_API_KEY"` if you configured API keys.
 
 </details>
 
-<details>
-<summary><strong>REST, streaming, WebSocket, and MCP protocols</strong></summary>
+### Tools and terminal access
 
-SoAI keeps these protocol surfaces separate. Client requests to `/v1/*` use REST, where chat and legacy completion streams use OpenAI SSE and Anthropic Messages streams use Anthropic named SSE events. WebUI and administration requests to `/api/v1/*` also use REST. The WebSocket at `/api/v1/system/ws` carries live events, snapshots, and interactive sessions. MCP requests to `/mcp` use streamable HTTP and require a personal access token.
+A coding agent can keep its own model and use SoAI's tools, resources and prompts through the Model Context Protocol (MCP). Connect to `/mcp` over Streamable HTTP with a personal access token created in the WebUI. SoAI agents can also use tools from external MCP servers.
 
-</details>
+To run a command-line agent directly on the SoAI host, open Terminal in the WebUI.
 
-### Authentication and quotas
+### API authentication
 
-Until you create the first user, SoAI blocks `/v1/*`, MCP, and protected `/api/v1/*` routes, leaving open the setup wizard, health checks, static UI assets, and the public information routes needed for setup. After setup, users sign in to the WebUI with session authentication, and `/v1/*` handles API keys as follows:
+To require keys from the first start, set `SOAI_REQUIRE_OPENAI_API_KEY=1` in the server or service environment. On a fresh installation with an initialized database, you can create the first administrator while SoAI is stopped. Run the launcher with `--provision-initial-user USERNAME` and enter the password at the prompts. For automated setup, add `--password-stdin`.
 
-- With no configured keys, the API accepts requests without a bearer token
-- Creating the first key makes a valid bearer token mandatory
-- Revoking a key disables it and leaves key authentication on
-- Deleting all keys opens the API again
-
-Create a key before you make an instance reachable beyond loopback or a trusted private network, because until the first key exists anyone who can reach the port can use `/v1/*`. SoAI stores keys as salted HMAC hashes and shows the plaintext once, at creation. A key can carry an expiration date, a rotation reminder, and hourly, daily, weekly, and monthly request or token quotas, and selected routes can also be throttled by client IP. MCP always requires authentication through personal access tokens that each user creates in the WebUI.
-
-### Coding agents
-
-A coding agent or harness can be used with SoAI in three ways:
-
-| Route | What the agent gets |
-| --- | --- |
-| `/v1` API | SoAI's routed models through compatible client APIs. |
-| `/mcp` server | SoAI's tools, resources, and prompts over streamable HTTP. The agent keeps its own model. |
-| WebUI terminal | A shell on the SoAI host through an interactive PTY. The agent keeps its own model and provider configuration. |
-
-Configure any client that accepts a custom OpenAI-compatible or Anthropic-compatible endpoint with the SoAI server address, a SoAI model or virtual model identifier, and a SoAI API key. Requests through either format use the same model resolution, capability validation, queueing, quotas, routing, failover, token accounting, and cancellation flow. A client can also connect to `/mcp` for tools, resources, and prompts, separately or alongside the model API. The [documentation](https://soai.to/documentation/) includes connection instructions and setup guides for supported coding agents and other compatible clients.
-
-## Scheduling and resilience
-
-### Queues and concurrency
-
-SoAI manages inference capacity in layers. It orders waiting requests, limits how much work each user or background workload may run, limits how many local backends run at once, and gives each plugin its own bounded queue, with queue size, per-plugin concurrency, request timeouts, and inactivity-based unloading as separate controls. Plugins can also report whether their backend handles one request at a time or several in parallel. Controlled testing showed that SoAI stays available and usable through bursts of thousands of simultaneous requests across one or multiple plugins, and longer timeouts let more queued requests complete.
-
-The scheduler deduplicates exact requests, so matching in-flight requests share one inference run. It retries transient failures and server errors that the retry policy marks safe, within a bounded attempt count, honors `Retry-After` on rate-limited remote responses, cancels work when a client disconnects if the configuration enables that and the selected plugin supports it, and keeps durable records that SoAI reconciles after a process restart.
-
-### Health monitoring
-
-<details>
-<summary><strong>Guardian recovery, quarantine, and circuit breakers</strong></summary>
-
-The Plugin Guardian watches plugin and runtime health. It's configurable and detects hung inference and health-ping failures, then inspects runtime state for persistent errors, stuck transitions, or flapping. Recovery revalidates persistent runtimes in place, and for managed runtimes it stops the backend and requests model discovery so configured models can start again. Guardian recovery has its own attempt limit, and SoAI quarantines a plugin and trips its circuit breaker when those attempts are exhausted or recovery times out. For local inference plugins, the breaker also counts health-affecting request failures within a configurable window: reaching the threshold blocks new dispatch, and after the cooldown a half-open state admits one probe that either closes the circuit or opens it again. The Plugins page reports both states and lets you reset the circuit after correcting the cause.
-
-</details>
-
-### Disk protection
-
-SoAI always checks available storage before supported operations start writing, reserving the expected capacity when the total size is known and each chunk as it arrives when it is not. Space claimed by active jobs counts against what remains, so concurrent operations cannot rely on the same free capacity, and a configurable safety margin is always kept back. Operations that do not fit return a disk-space error, and reservations left by ended processes stop counting at the next check. This covers downloads, uploads, file operations, backup and restore, archive extraction, browser and media output, and knowledge-base storage.
-
-### Offline mode
-
-Offline mode limits SoAI network access to loopback, private, and link-local addresses. The WebUI remains available over your local network and installed backends can continue to run local inference, while requests to public providers and websites return an offline-mode error. SoAI disables model downloads, backend installation, software updates, and mail and calendar synchronization while offline.
-
-## SoAI OS
-
-SoAI OS is a full-featured appliance edition built on SoAI Core. Its custom UEFI image, based on Debian 13 KDE, supports AMD64 and ARM64 and includes installation, encrypted deployment, recovery, and hardware checks. SoAI OS will be released in the future.
+By default, `/v1/*` opens after account setup and requires authentication as soon as you create a key. Revoking a key keeps authentication enabled. Deleting all keys restores open access unless you require keys at startup. Copy each key when it's shown at creation and set expiration dates or usage quotas as needed.
 
 ## System requirements
 
-SoAI works on CPU-only machines and on machines with one or more GPUs. A GPU is optional, but it is recommended for reasonable local inference speeds.
-
 | Resource | Minimum | Recommended |
 | --- | --- | --- |
-| CPU | Intel Core i5-2500 or AMD FX-6100 (64-bit CPU with AVX support) | Intel Core i7-6700 or AMD Ryzen 5 1600 |
-| RAM | 4 GB DDR3 | 16 GB DDR4 |
+| CPU (x64 examples) | Intel Core i5-2500 or AMD FX-6100 (AVX) | Intel Core i7-6700 or AMD Ryzen 5 1600 |
+| RAM | 8 GB | 16 GB |
 | Storage | 128 GB SATA SSD | 512 GB NVMe SSD |
-| GPU | Optional.<br>**NVIDIA:** Compatible Pascal-generation GeForce GTX 10-series, Quadro P-series, or Tesla P-series cards.<br>**AMD:** A GPU supported by the selected ROCm or Vulkan runtime.<br>**Intel:** A GPU supported by the selected XPU, SYCL, OpenVINO, Vulkan, or OpenCL runtime. | **NVIDIA:** Compatible Ampere-generation GeForce RTX 30-series, RTX A-series, or Ampere data-center cards.<br>**AMD:** Radeon RX 6000/7000-series or Instinct MI200/MI300-series GPUs.<br>**Intel:** Arc A-series/B-series or Data Center GPU Max cards. |
-| Operating system | Debian 12 or 13<br>Ubuntu 24.x or 26.x<br>Windows 10 or 11<br>macOS on Intel or Apple silicon | Same supported operating systems |
+| GPU | Optional | A GPU supported by your backend with enough VRAM for your workload |
 
-The RAM, VRAM, and storage needed for inference depend on the models, quantization, context length, and plugins you use rather than on SoAI alone. Larger models and concurrent requests need more memory, and model files, plugin backends, databases, user files, and working space require storage beyond the application itself.
+Supported systems include Debian 12 and 13, Ubuntu 24.x and 26.x, Windows 11, Windows Server, and macOS (experimental). Larger models, longer contexts and more simultaneous requests increase memory requirements. Allow extra disk space for backends, downloads and backups.
 
-SoAI can run from HDDs, SD cards, or USB drives, but these do not meet the SSD storage tiers. Lower throughput, higher latency, and removable-media risks can affect model loading, databases, indexing, updates, backups, and concurrent file operations. Use an enterprise SSD for heavy workloads.
+## Privacy and offline use
 
-SoAI detects and monitors mixed NVIDIA, AMD, and Intel GPUs, routing separate plugin instances or backends to each vendor. CUDA, ROCm, and XPU instances each use their matching vendor’s GPUs; mixed-vendor inference requires separate instances or a runtime supporting the selected devices. Clone plugins to distribute parallel work across one or multiple GPUs.
+Local models process prompts on the host. SoAI collects no product analytics, telemetry or crash reports. It also sets telemetry opt-outs for dependencies including Hugging Face Hub and ONNX Runtime. The agent's browser blocks ads by default using EasyList.
 
-## Updates and release verification
+Remote providers and online tools can receive the content you send them. Offline mode restricts network access to loopback, private and link-local addresses. You can keep using installed models over your LAN while downloads, updates, backend installation and mail and calendar sync are paused.
 
-[Release notes](RELEASE_NOTES.md)
+## License and support
 
-Download these Core files from the Releases section of the [SoAI project](https://github.com/GetSoAI/SoAI):
+[SoAI Core](LICENSE.md) is source-available. Personal Use is free for individuals and their households, including guests, with no paid key or deployment limit. Each release becomes available under the MIT License on its [Change Date](CHANGE_DATES.md), 4 years after its first public distribution. The bundled plugins and SoAI Connect use the MIT License.
 
-- Linux archive: `SoAI-<version>-linux-complete.zip` for Linux x64 and ARM64
-- macOS archive: `SoAI-<version>-macos-complete.zip` for Intel and Apple silicon
-- Windows installer: `SoAI-<version>-windows-x64-setup.exe` for Windows x64
-- Windows archive: `SoAI-<version>-windows-x64-complete.zip` with the compiled native launcher for Windows x64
-- Primary, macOS, and Windows-archive V1 release manifests, their Ed25519 signatures, and SHA-256 sidecars for the artifacts
+See [SoAI licensing](https://soai.to/licensing/) for commercial terms, organizational use and current availability.
 
-## Licensing and privacy
-
-[SoAI Source-Available License 1.0](LICENSE.md) governs SoAI Core.
-
-- Personal Use covers private use by one natural person and use by members and guests of that person's household
-- Personal Use is free of charge, requires no paid product key, and sets no deployment limit
-- An identified organization can run one deployment for a 30-day internal evaluation under the organization evaluation terms
-- Section 3.1 permits review, press, benchmarking, research, and teaching within the limits stated there
-- Any commercial use and any organizational use outside the listed exceptions requires a commercial license
-- Each covered release also becomes available under the MIT License on its Change Date, exactly four years after its first public distribution
-
-[CHANGE_DATES.md](CHANGE_DATES.md) records the Change Date for each release, and [LICENSE.md](LICENSE.md) reserves the SoAI name and branding. The MIT License covers the bundled plugins and SoAI Connect app, and the SoAI OS image contains its separate terms.
-
-### Current availability
-
-Core Personal Use is available now and free of charge. Commercial licenses, organization evaluations, and SoAI OS are temporarily unavailable; purchases, licenses, appliance media, and credentials are not being issued. This operational restriction does not amend the licenses or change any license grant. Organizations can write to [info@soai.to](mailto:info@soai.to) for licensing information or to join the waitlist for future availability, and [COMMERCIAL_LICENSING_AVAILABILITY.md](COMMERCIAL_LICENSING_AVAILABILITY.md) records the current status.
-
-### Privacy
-
-SoAI does not send prompts, model input or output, uploaded files, credentials, or knowledge-base content to the licensor. It contains no product analytics, telemetry, usage reporting, or crash-reporting software, and local models process request content on the host.
-
-## Security
-
-Send suspected vulnerability reports to [security@soai.to](mailto:security@soai.to) rather than opening a public issue. See [SECURITY.md](SECURITY.md) for supported versions, reporting expectations, and response details.
-
-## Contact
-
-- General enquiries and information: [info@soai.to](mailto:info@soai.to)
-- Commercial terms and evaluations: [sales@soai.to](mailto:sales@soai.to)
-- Security reports: [security@soai.to](mailto:security@soai.to)
-- Privacy, GDPR, and data protection: [privacy@soai.to](mailto:privacy@soai.to)
-- Official website: [soai.to](https://soai.to) · Documentation: [soai.to/documentation](https://soai.to/documentation/)
-
-Report bugs through the Issues section of the [SoAI project](https://github.com/GetSoAI/SoAI).
+Read the [release notes](RELEASE_NOTES.md) or report bugs in Issues on the [SoAI project](https://github.com/GetSoAI/SoAI). Report suspected vulnerabilities privately through the [security policy](SECURITY.md). For privacy inquiries, see [PRIVACY.md](PRIVACY.md).

@@ -4,7 +4,7 @@
 import { dom } from '@core/dom/dom.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { toTrimmedString } from '@core/normalize.ts';
-import { hasFunctionProperties, isArray, isHTMLElement, isObject, isString } from '@core/typeGuards.ts';
+import { hasFunctionProperties, isHTMLElement, isObject, isString } from '@core/typeGuards.ts';
 import { resolveKernelService } from '@core/runtime/runtimeContext.ts';
 
 const DEFAULT_LAYER_TAG = 'div';
@@ -44,11 +44,6 @@ class LayoutRuntimeManager {
         return body;
     }
 
-    refreshBody(): HTMLElement {
-        this.bodyRef = null;
-        return this.getBody();
-    }
-
     addBodyClass(classes: string | string[]): void {
         if (!classes) {
             return;
@@ -61,21 +56,6 @@ class LayoutRuntimeManager {
             return;
         }
         dom.removeClass(this.getBody(), classes);
-    }
-
-    setBodyClass(name: string, enabled: boolean): void {
-        if (!name) {
-            return;
-        }
-        dom.toggleClass(this.getBody(), name, enabled);
-    }
-
-    hasBodyClass(name: string): boolean {
-        if (!name) {
-            return false;
-        }
-        const body = this.getBody();
-        return Boolean(body?.classList?.contains(name));
     }
 
     setBodyAttribute(name: string, value: string | null): void {
@@ -99,44 +79,11 @@ class LayoutRuntimeManager {
         dom.setStyle(this.getBody(), property, value);
     }
 
-    setBodyStyles(styles: Record<string, string>): void {
-        if (!isObject(styles)) {
-            return;
-        }
-        dom.setStyles(this.getBody(), styles);
-    }
-
     clearBodyStyle(property: string): void {
         if (!property) {
             return;
         }
         dom.setStyle(this.getBody(), property, '');
-    }
-
-    clearBodyStyles(properties: string | string[] = []): void {
-        if (!properties) {
-            return;
-        }
-        const list = isArray(properties) ? properties : [properties];
-        list.forEach((prop) => this.clearBodyStyle(prop));
-    }
-
-    appendToBody(nodes: Node | Node[]): void {
-        if (!nodes) {
-            return;
-        }
-        dom.appendChild(this.getBody(), nodes);
-    }
-
-    removeNode(node: Node): void {
-        if (!node) {
-            return;
-        }
-        if (node instanceof Element) {
-            dom.remove(node);
-            return;
-        }
-        node.parentNode?.removeChild(node);
     }
 
     #normalizeLayerKey(key: string): string {

@@ -3,13 +3,18 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
+from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
+from core.concurrency.context import create_system_cancellation_id
+from core.concurrency.wait_race import wait_for_awaitable_or_event
 from core.errors.exceptions import ValidationError
 from core.logging.trace import get_logger
 from core.models.provider_backing import is_provider_backed_model
 from core.orchestrator.protocols_queue import QueueCycleType
 from core.state.state_transition_sets import SCHEDULER_UNAVAILABLE_PLUGIN_STATES
+from core.tasks.asyncio_task_spawner import spawn_tracked_task
 from orchestrator.model_info_resolution import resolve_orchestrator_model
 from orchestrator.queueing.deferred_task_context_repair import (
     try_repair_deferred_task_context,
@@ -18,6 +23,7 @@ from orchestrator.requeue_attempts import (
     build_scheduler_requeue_attempt_spec,
     execute_requeue_attempt,
 )
+from orchestrator.scheduling.dispatch_rejections import fail_plugin_dispatch_task
 from orchestrator.scheduling.dispatch_runtime_invariant import (
     ensure_scheduler_dispatch_runtime_instance,
 )
@@ -34,6 +40,7 @@ from orchestrator.scheduling.provider_backed_readiness import (
 if TYPE_CHECKING:
     from core.logging.rate_limited_logger import RateLimitedLogger
     from core.tasks.task import Task
+    from core.types.json import JSONDict
     from orchestrator.scheduling.internal_protocols import (
         PluginQueueDispatcherDependenciesProtocol,
     )
@@ -68,6 +75,7 @@ async def handle_dispatched_task(
     task: Task,
     *,
     requeue_warner: RateLimitedLogger,
+    native_cleanup_handoff: asyncio.Event | None = None,
 ) -> None:
     logger = get_logger(LOGGER_NAME)
     if await deps.queue.is_task_cancelled(task):
@@ -91,15 +99,11 @@ async def handle_dispatched_task(
         )
     )
     if readiness.unavailable:
-        failure = build_prohibitive_state_failure(plugin_name, current_plugin_status)
-        failure_message = failure.message
-        failure_error_type = failure.error_type
         await deps.queue.cycles.close_cycle(task, QueueCycleType.PLUGIN)
-        await deps.outcomes.fail_task(
+        await fail_plugin_dispatch_task(
+            deps.outcomes.fail_task,
             task,
-            failure_message,
-            allow_failover=True,
-            error_type=failure_error_type,
+            build_prohibitive_state_failure(plugin_name, current_plugin_status),
         )
         return
     if readiness.deferred:
@@ -213,8 +217,45 @@ async def handle_dispatched_task(
             error_type=runtime_guard.failure.error_type,
         )
         return
-    await deps.inference_executor.execute_inference_on_task(
-        task,
-        plugin_name,
-        resolved_model.model_info,
+    if native_cleanup_handoff is not None:
+        await _dispatch_image_inference(
+            deps, task, plugin_name, resolved_model.model_info, native_cleanup_handoff
+        )
+    else:
+        await deps.inference_executor.execute_inference_on_task(
+            task, plugin_name, resolved_model.model_info
+        )
+
+
+async def _dispatch_image_inference(
+    deps: PluginQueueDispatcherDependenciesProtocol,
+    task: Task,
+    plugin_name: str,
+    model_info: JSONDict,
+    handoff: asyncio.Event,
+) -> None:
+    owner = spawn_tracked_task(
+        deps.inference_executor.execute_inference_on_task(
+            task, plugin_name, model_info, native_cleanup_handoff=handoff
+        ),
+        name=f"orchestrator-image-owner-{task.task_id}",
+        cancellation_binder=deps.cancellation_binder,
+        cancellation_id=create_system_cancellation_id("orchestrator-image-owner"),
+        owner="orchestrator-image-owner",
+        finalizer_tracker=deps.finalizer_tracker,
     )
+
+    owner_completed = asyncio.Event()
+    owner.add_done_callback(lambda _execution: owner_completed.set())
+    try:
+        await wait_for_awaitable_or_event(owner_completed.wait(), handoff)
+    except asyncio.CancelledError:
+        if not handoff.is_set():
+            owner.cancel()
+            await uncancel_then_cleanup(
+                wait_for_awaitable_or_event(owner_completed.wait(), handoff),
+                retain_resources_until_complete=True,
+            )
+        raise
+    if owner.done():
+        owner.result()

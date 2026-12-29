@@ -9,13 +9,13 @@ import type { NavigationResultType, NavigationDetail, NavigationContext, Navigat
 import { createNavigationContext, createDestructionNavigationContext, shouldSkipNavigation } from '@core/routing/router/actions.ts';
 import { normalizeMiddlewareOutcome } from '@core/routing/router/navigationMiddlewareNormalization.ts';
 import { dispatchNavigationEvent, performNavigationCleanup, updateBodyPageClass, updateSidebarActiveState, type RouterLifecycleDependencies } from '@core/routing/router/pageOutlet.ts';
-import type { RouterDependencies, SidebarServiceContract } from '@core/routing/router/routerDependencies.ts';
+import type { SidebarServiceContract } from '@core/routing/router/routerDependencies.ts';
 import type { PageOutletService } from '@core/pageoutlet/types.ts';
 import type { NavigationConnectionHoldToken } from '@core/routing/router/routerConnectionHold.ts';
 
-import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { PageHostCommitOptions } from '@core/pagehost/types.ts';
 
+import { NavigationProtectionChangedError } from '@core/errors/navigationProtection.ts';
 import { createAbortError, isAbortError, raceWithAbortSignal, throwIfAborted } from '@core/errors/abort.ts';
 import { resolveNavigationDestructionOwner } from '@core/navigationGuards.ts';
 
@@ -52,6 +52,7 @@ interface RouterConnectionHoldPort {
 }
 
 interface RouterPageRenderOptions {
+    route: RouteDefinition;
     routePath: string;
     beforePrepare: () => Promise<void>;
     beforeCommit?: (() => Promise<void>) | undefined;
@@ -71,7 +72,7 @@ interface RouterApplyRouteDependencies {
     resolvedParameters: RouteParameters;
     state: RouterApplyRouteState;
     sectionTracker: { initialize: () => void };
-    preloadDependencies: (route: RouteDefinition) => Promise<void>;
+    warmRouteData: (route: RouteDefinition) => void;
     loadPageComponent: (componentName: string, parameters: RouteParameters, options: RouterPageRenderOptions) => Promise<boolean>;
     sidebarTargets: SidebarComponentTargets;
     resolveSidebarService: () => SidebarServiceContract | null;
@@ -90,7 +91,7 @@ interface RouterExecuteNavigationDependencies {
     resolveRouteDetails: (path: string, route: RouteDefinition | null, parameters: RouteParameters | null) => { path: string; route: RouteDefinition; parameters: RouteParameters };
     validateNavigation: (route: RouteDefinition) => void;
     runNavigationMiddleware: (context: NavigationContext) => Promise<NavigationResultType>;
-    preloadDependencies: (route: RouteDefinition) => Promise<void>;
+    warmRouteData: (route: RouteDefinition) => void;
     pageOutlet: PageOutletService;
     redirect: (target: string, options: NavigationOptions) => Promise<void>;
     lifecycle: RouterLifecycleDependencies;
@@ -104,17 +105,6 @@ interface RouterExecuteNavigationDependencies {
     connectionHold: RouterConnectionHoldPort;
 }
 
-const createRouterLifecycleDependencies = (options: { dom: RouterDependencies['dom']; stateManager: RouterDependencies['state']; cleanupManager: RouterDependencies['cleanupManager']; closeOpenModals: (owner: PageMountScope | null) => number; queryUI: (selector: string) => Element[]; emitRouterEvent: (stage: string, data?: Record<string, JsonValue>, severity?: string) => void }): RouterLifecycleDependencies => {
-    return {
-        dom: options.dom,
-        stateManager: options.stateManager,
-        cleanupManager: options.cleanupManager,
-        closeOpenModals: options.closeOpenModals,
-        queryUI: options.queryUI,
-        emitRouterEvent: options.emitRouterEvent
-    };
-};
-
 const applyResolvedRoute = async (dependencies: RouterApplyRouteDependencies): Promise<boolean> => {
     const { lifecycle, request, resolvedRoute, resolvedParameters, state, sectionTracker, loadPageComponent, sidebarTargets, resolveSidebarService, projectHistory, routeTitle, connectionHold, signal } = dependencies;
     throwIfAborted(signal);
@@ -123,6 +113,13 @@ const applyResolvedRoute = async (dependencies: RouterApplyRouteDependencies): P
         component: resolvedRoute.component || null
     });
     const outgoingOwner = state.currentMountScope;
+    let restoreModals: (() => void) | null = null;
+    const prepareModalClose = async (): Promise<void> => {
+        const preparation = lifecycle.prepareModalClose(outgoingOwner);
+        restoreModals = preparation.restore;
+        await raceWithAbortSignal(preparation.whenClosed, signal);
+        throwIfAborted(signal);
+    };
     const token = connectionHold.acquire();
     let headerActionHandoffs: Array<() => void> = [];
     let routeStateCommitted = false;
@@ -142,8 +139,15 @@ const applyResolvedRoute = async (dependencies: RouterApplyRouteDependencies): P
             route: resolvedRoute.path || null
         });
         const pageCommitted = await loadPageComponent(resolvedRoute.component, resolvedParameters, {
+            route: resolvedRoute,
             routePath: request.targetPath,
-            beforeCommit: dependencies.beforeCommit,
+            beforeCommit: dependencies.beforeCommit
+                ? async () => {
+                      await dependencies.beforeCommit?.();
+                      throwIfAborted(signal);
+                      await prepareModalClose();
+                  }
+                : undefined,
             finalAdmission: dependencies.finalAdmission,
             mountPublication: {
                 commit: () => {
@@ -156,7 +160,11 @@ const applyResolvedRoute = async (dependencies: RouterApplyRouteDependencies): P
                     routeStateCommitted = false;
                 }
             },
-            beforePrepare: async (): Promise<void> => dependencies.preloadDependencies(resolvedRoute),
+            beforePrepare: async (): Promise<void> => {
+                dependencies.warmRouteData(resolvedRoute);
+                throwIfAborted(signal);
+                if (!dependencies.beforeCommit) await prepareModalClose();
+            },
             afterCommit: async (): Promise<void> => {
                 projectCommittedHistory();
                 await performNavigationCleanup(lifecycle, previousRoute, outgoingOwner);
@@ -189,6 +197,7 @@ const applyResolvedRoute = async (dependencies: RouterApplyRouteDependencies): P
         throw runtimeError;
     } finally {
         const failures: Error[] = [];
+        runCleanupStepCollectingFailure(() => restoreModals?.(), failures);
         for (const release of headerActionHandoffs) runCleanupStepCollectingFailure(release, failures);
         runCleanupStepCollectingFailure(() => {
             connectionHold.release(token);
@@ -198,7 +207,7 @@ const applyResolvedRoute = async (dependencies: RouterApplyRouteDependencies): P
     }
 };
 
-const executeNavigationRequest = async (dependencies: RouterExecuteNavigationDependencies, request: NavigationRequest, signal: AbortSignal): Promise<void> => {
+const executeNavigationRequest = async (dependencies: RouterExecuteNavigationDependencies, request: NavigationRequest, signal: AbortSignal, protectionReapproval = false): Promise<void> => {
     const details = dependencies.resolveRouteDetails(request.path, request.route, request.parameters);
     const targetPath = details.path;
     const resolvedRoute = details.route;
@@ -208,7 +217,7 @@ const executeNavigationRequest = async (dependencies: RouterExecuteNavigationDep
 
     const currentOwner = dependencies.state.currentMountScope;
     const destructionOwner = resolveNavigationDestructionOwner(currentOwner, dependencies.authEpoch);
-    const requestAdmission: { placement: NavigationPlacementAdmission | null; pending: Promise<NavigationPlacementAdmission> | null; finished: boolean; destructionApprovals: NavigationProtectionApproval[] } = { placement: null, pending: null, finished: false, destructionApprovals: [] };
+    const requestAdmission: { placement: NavigationPlacementAdmission | null; pending: Promise<NavigationPlacementAdmission> | null; finished: boolean; protectionExtended: boolean; destructionApprovals: NavigationProtectionApproval[] } = { placement: null, pending: null, finished: false, protectionExtended: false, destructionApprovals: [] };
     const context = createNavigationContext({
         admitPlacement: async (candidateContext) => {
             throwIfAborted(signal);
@@ -290,14 +299,21 @@ const executeNavigationRequest = async (dependencies: RouterExecuteNavigationDep
                           if (deferredGuard.verdict !== null) throw createAbortError('Navigation destruction guard refused the prepared page');
                       }
                     : undefined,
-            finalAdmission: () => admitPlacementDestruction(placement, requestAdmission.destructionApprovals, signal),
+            finalAdmission: () => {
+                try {
+                    admitPlacementDestruction(placement, requestAdmission.destructionApprovals, signal);
+                } catch (error) {
+                    requestAdmission.protectionExtended = error instanceof NavigationProtectionChangedError && requestAdmission.destructionApprovals.every((approval) => approval.isCurrent() || approval.isExtended?.() === true);
+                    throw error;
+                }
+            },
             lifecycle: dependencies.lifecycle,
             request: { ...request, targetPath },
             resolvedRoute,
             resolvedParameters,
             state: dependencies.state,
             sectionTracker: dependencies.sectionTracker,
-            preloadDependencies: dependencies.preloadDependencies,
+            warmRouteData: dependencies.warmRouteData,
             loadPageComponent: dependencies.loadPageComponent,
             sidebarTargets: dependencies.sidebarTargets,
             resolveSidebarService: dependencies.resolveSidebarService,
@@ -306,11 +322,14 @@ const executeNavigationRequest = async (dependencies: RouterExecuteNavigationDep
             connectionHold: dependencies.connectionHold,
             signal: signal
         });
-        if (deferredGuard.verdict?.status === NAVIGATION_STATUS.REDIRECT) {
+        const redirected = deferredGuard.verdict?.status === NAVIGATION_STATUS.REDIRECT ? deferredGuard.verdict : null;
+        const reapproves = !committed && !signal.aborted && requestAdmission.protectionExtended && !protectionReapproval;
+        if (redirected || reapproves) {
             requestAdmission.finished = true;
             requestAdmission.placement = null;
             placement.settle?.();
-            await dependencies.redirect(deferredGuard.verdict.target, createNavigationRedirectOptions(request, targetPath, deferredGuard.verdict.target, deferredGuard.verdict.options));
+            if (!redirected) return await executeNavigationRequest(dependencies, request, signal, true);
+            await dependencies.redirect(redirected.target, createNavigationRedirectOptions(request, targetPath, redirected.target, redirected.options));
             return;
         }
         if (!committed && !signal.aborted && !request.pushState) dependencies.repairHistory();
@@ -324,5 +343,5 @@ const executeNavigationRequest = async (dependencies: RouterExecuteNavigationDep
     }
 };
 
-export { applyResolvedRoute, createRouterLifecycleDependencies, executeNavigationRequest, MAX_REDIRECT_DEPTH };
+export { applyResolvedRoute, executeNavigationRequest, MAX_REDIRECT_DEPTH };
 export type { RouterPageRenderOptions, RouterApplyRouteDependencies, RouterApplyRouteState, RouterExecuteNavigationDependencies };

@@ -9,6 +9,11 @@ from typing import TYPE_CHECKING
 
 from core.agent.compaction_budget_errors import build_context_budget_unavailable_error
 from core.errors.exceptions import ConfigurationError, ValidationError
+from core.validation.strict_numbers import (
+    require_non_negative_int_strict,
+    require_positive_int_strict,
+    require_unit_interval_ratio_strict,
+)
 from core.validation.strings import coerce_optional_trimmed_str
 from features.agent.session.compaction_config_values import (
     resolve_compaction_post_compact_margin_ratio,
@@ -39,8 +44,12 @@ if TYPE_CHECKING:
 
 __all__ = (
     "ResolvedCompactionBudget",
+    "ResolvedAgentContextBudget",
     "resolve_compaction_budget_for_request_model",
     "resolve_compaction_budget_from_agent_settings",
+    "resolve_agent_context_budget_from_context_window",
+    "resolve_agent_prompt_admission_limit",
+    "resolve_agent_usable_context_tokens",
     "resolve_compaction_budget_from_context_window",
     "resolve_compaction_summary_prompt_budget_from_context_window",
 )
@@ -60,6 +69,13 @@ class ResolvedCompactionBudget:
         return self.context_window_tokens - self.reserved_output_tokens
 
 
+@dataclass(frozen=True, slots=True)
+class ResolvedAgentContextBudget:
+    usable_context_tokens: int
+    reserved_output_tokens: int
+    compaction_budget: ResolvedCompactionBudget | None
+
+
 def resolve_compaction_budget_from_agent_settings(
     agent_settings: AgentSettings,
 ) -> ResolvedCompactionBudget | None:
@@ -68,25 +84,95 @@ def resolve_compaction_budget_from_agent_settings(
         and agent_settings.compaction_target_prompt_tokens is None
     ):
         return None
-    if agent_settings.compaction_context_window_tokens is None:
-        raise ValidationError("Agent settings require a fully resolved compaction budget.")
-    if agent_settings.compaction_reserved_output_tokens is None:
-        raise ValidationError("Agent settings require a fully resolved compaction budget.")
-    if agent_settings.compaction_trigger_margin_ratio is None:
-        raise ValidationError("Agent settings require a fully resolved compaction budget.")
-    if agent_settings.compaction_post_compact_margin_ratio is None:
-        raise ValidationError("Agent settings require a fully resolved compaction budget.")
     if agent_settings.compaction_trigger_prompt_tokens is None:
         raise ValidationError("Agent settings require a fully resolved compaction budget.")
     if agent_settings.compaction_target_prompt_tokens is None:
         raise ValidationError("Agent settings require a fully resolved compaction budget.")
+    context_window_tokens = resolve_agent_usable_context_tokens(agent_settings)
+    reserved_output_tokens = require_non_negative_int_strict(
+        agent_settings.compaction_reserved_output_tokens,
+        error_message="Agent settings require a valid compaction output reservation.",
+    )
+    trigger_margin_ratio = require_unit_interval_ratio_strict(
+        agent_settings.compaction_trigger_margin_ratio,
+        error_message="Agent settings require a valid compaction trigger margin.",
+    )
+    post_compact_margin_ratio = require_unit_interval_ratio_strict(
+        agent_settings.compaction_post_compact_margin_ratio,
+        error_message="Agent settings require a valid compaction target margin.",
+    )
+    trigger_prompt_tokens = require_positive_int_strict(
+        agent_settings.compaction_trigger_prompt_tokens,
+        error_message="Agent settings require a valid compaction trigger threshold.",
+    )
+    target_prompt_tokens = require_positive_int_strict(
+        agent_settings.compaction_target_prompt_tokens,
+        error_message="Agent settings require a valid compaction target threshold.",
+    )
+    if target_prompt_tokens >= trigger_prompt_tokens:
+        raise ValidationError("Agent settings require ordered compaction thresholds.")
     return ResolvedCompactionBudget(
-        context_window_tokens=agent_settings.compaction_context_window_tokens,
-        reserved_output_tokens=agent_settings.compaction_reserved_output_tokens,
-        trigger_margin_ratio=agent_settings.compaction_trigger_margin_ratio,
-        post_compact_margin_ratio=agent_settings.compaction_post_compact_margin_ratio,
-        trigger_prompt_tokens=agent_settings.compaction_trigger_prompt_tokens,
-        target_prompt_tokens=agent_settings.compaction_target_prompt_tokens,
+        context_window_tokens=context_window_tokens,
+        reserved_output_tokens=reserved_output_tokens,
+        trigger_margin_ratio=trigger_margin_ratio,
+        post_compact_margin_ratio=post_compact_margin_ratio,
+        trigger_prompt_tokens=trigger_prompt_tokens,
+        target_prompt_tokens=target_prompt_tokens,
+    )
+
+
+def resolve_agent_usable_context_tokens(agent_settings: AgentSettings) -> int:
+    return require_positive_int_strict(
+        agent_settings.compaction_context_window_tokens,
+        error_message="Agent settings require a resolved positive context window.",
+    )
+
+
+def resolve_agent_prompt_admission_limit(agent_settings: AgentSettings) -> int:
+    usable_context_tokens = resolve_agent_usable_context_tokens(agent_settings)
+    compaction_budget = resolve_compaction_budget_from_agent_settings(agent_settings)
+    if compaction_budget is not None:
+        return compaction_budget.maximum_prompt_tokens
+    return max(0, usable_context_tokens - 1)
+
+
+def resolve_agent_context_budget_from_context_window(
+    *,
+    config: ConfigProtocol,
+    context_window_tokens: int | None,
+    tokenizer_is_approximate: bool = False,
+) -> ResolvedAgentContextBudget:
+    model_context_window_tokens = require_positive_int_strict(
+        context_window_tokens,
+        error_message="Agent context budget requires a resolved positive context window.",
+    )
+    usable_context_tokens = model_context_window_tokens
+    if tokenizer_is_approximate:
+        safety_ratio = resolve_approximate_tokenizer_safety_ratio(config)
+        usable_context_tokens = max(1, math.floor(usable_context_tokens * safety_ratio))
+    reserved_output_tokens = resolve_compaction_reserved_output_tokens(config)
+    trigger_margin_ratio = resolve_compaction_trigger_margin_ratio(config)
+    post_compact_margin_ratio = resolve_compaction_post_compact_margin_ratio(
+        config=config,
+        trigger_margin_ratio=trigger_margin_ratio,
+    )
+    effective_context_window = usable_context_tokens - reserved_output_tokens
+    trigger_prompt_tokens = math.floor(effective_context_window * (1.0 - trigger_margin_ratio))
+    target_prompt_tokens = math.floor(effective_context_window * (1.0 - post_compact_margin_ratio))
+    compaction_budget: ResolvedCompactionBudget | None = None
+    if effective_context_window >= 1 and 0 < target_prompt_tokens < trigger_prompt_tokens:
+        compaction_budget = ResolvedCompactionBudget(
+            context_window_tokens=usable_context_tokens,
+            reserved_output_tokens=reserved_output_tokens,
+            trigger_margin_ratio=trigger_margin_ratio,
+            post_compact_margin_ratio=post_compact_margin_ratio,
+            trigger_prompt_tokens=trigger_prompt_tokens,
+            target_prompt_tokens=target_prompt_tokens,
+        )
+    return ResolvedAgentContextBudget(
+        usable_context_tokens=usable_context_tokens,
+        reserved_output_tokens=reserved_output_tokens,
+        compaction_budget=compaction_budget,
     )
 
 
@@ -96,47 +182,23 @@ def resolve_compaction_budget_from_context_window(
     context_window_tokens: int | None,
     tokenizer_is_approximate: bool = False,
 ) -> ResolvedCompactionBudget:
-    if (
-        context_window_tokens is None
-        or isinstance(context_window_tokens, bool)
-        or int(context_window_tokens) <= 0
-    ):
-        raise ValidationError("Compaction requires a resolved positive context window.")
-    model_context_window_tokens = int(context_window_tokens)
-    resolved_context_window_tokens = model_context_window_tokens
-    if tokenizer_is_approximate:
-        safety_ratio = resolve_approximate_tokenizer_safety_ratio(config)
-        resolved_context_window_tokens = max(
-            1,
-            math.floor(resolved_context_window_tokens * safety_ratio),
-        )
-    reserved_output_tokens = resolve_compaction_reserved_output_tokens(config)
-    trigger_margin_ratio = resolve_compaction_trigger_margin_ratio(config)
-    post_compact_margin_ratio = resolve_compaction_post_compact_margin_ratio(
-        config=config,
-        trigger_margin_ratio=trigger_margin_ratio,
+    model_context_window_tokens = require_positive_int_strict(
+        context_window_tokens,
+        error_message="Compaction requires a resolved positive context window.",
     )
-    effective_context_window = resolved_context_window_tokens - reserved_output_tokens
-    trigger_prompt_tokens = math.floor(effective_context_window * (1.0 - trigger_margin_ratio))
-    target_prompt_tokens = math.floor(effective_context_window * (1.0 - post_compact_margin_ratio))
-    if (
-        effective_context_window < 1
-        or target_prompt_tokens <= 0
-        or target_prompt_tokens >= trigger_prompt_tokens
-    ):
+    resolution = resolve_agent_context_budget_from_context_window(
+        config=config,
+        context_window_tokens=model_context_window_tokens,
+        tokenizer_is_approximate=tokenizer_is_approximate,
+    )
+    compaction_budget = resolution.compaction_budget
+    if compaction_budget is None:
         raise build_context_budget_unavailable_error(
             context_window_tokens=model_context_window_tokens,
-            usable_context_tokens=resolved_context_window_tokens,
-            reserved_output_tokens=reserved_output_tokens,
+            usable_context_tokens=resolution.usable_context_tokens,
+            reserved_output_tokens=resolution.reserved_output_tokens,
         )
-    return ResolvedCompactionBudget(
-        context_window_tokens=resolved_context_window_tokens,
-        reserved_output_tokens=reserved_output_tokens,
-        trigger_margin_ratio=trigger_margin_ratio,
-        post_compact_margin_ratio=post_compact_margin_ratio,
-        trigger_prompt_tokens=trigger_prompt_tokens,
-        target_prompt_tokens=target_prompt_tokens,
-    )
+    return compaction_budget
 
 
 def resolve_compaction_summary_prompt_budget_from_context_window(

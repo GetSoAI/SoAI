@@ -1,34 +1,51 @@
 /* SoAI - Chat SoAI path content preview [frontend/assets/ts/features/chat/message/soaiPathContentPreview.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { requireDialogsService } from '@core/ui/modals/dialogs/service.ts';
+import { describeTextPreview } from '@core/ui/modals/contentpreview/headerDescriptions.ts';
+import { classifyFileBrowserMimeType } from '@core/fileexplorerbrowser/mediaClassification.ts';
+import { resolveHtmlPreviewHint } from '@core/richtextrenderer/htmlCodeSource.ts';
+import type { LifecycleRun } from '@core/lifecycle/lifecycleScope.ts';
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
+import { buildWebuiConversationAbsolutePathsResolvePath, buildWebuiConversationSoaiPathContentPath } from '@core/api/endpoints/webuiConversationPaths.ts';
+import { fetchJson } from '@core/api/jsonRequestGate.ts';
+import { requireJsonResponsePayload } from '@core/api/jsonResponsePayload.ts';
+import { isAbsoluteFilesystemPath, resolveAbsoluteFilesystemPath } from '@core/filePathResolution.ts';
+import { buildSoaiPathToken, requireSoaiPathTokenPath } from '@core/soailinks/codec.ts';
 import { downloadAuthenticatedResponse } from '@core/api/authenticatedDownload.ts';
-import { createAbortError, isAbortError } from '@core/errors/abort.ts';
+import { createAbortError, isAbortError, runWithAbortSignalScope, throwIfAborted } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
-import { buildFileExplorerDeepLink } from '@core/fileexplorerbrowser/deepLinks.ts';
-import { basenameVirtualPath, parentVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
+import { buildFileExplorerDeepLink, fileExplorerRevealTarget } from '@core/fileexplorerbrowser/deepLinks.ts';
 import { copySoaiPathTokenToClipboard } from '@core/fileexplorerbrowser/soaiPathClipboard.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { createDocumentContentPreviewRequest, createMediaContentPreviewRequest, createTextContentPreviewRequest } from '@core/ui/modals/contentpreview/requestFactories.ts';
+import { createDocumentOrPdfContentPreviewRequest } from '@core/ui/modals/contentpreview/pdfPreview.ts';
+import { createMediaContentPreviewRequest, createTextContentPreviewRequest } from '@core/ui/modals/contentpreview/requestFactories.ts';
 import { requireContentPreviewModalService } from '@core/ui/modals/contentpreview/service.ts';
 import type { ContentPreviewOpenRequest } from '@core/ui/modals/contentpreview/types.ts';
-import type { ChatSoaiPathsApi } from '@features/chat/pagecontracts/types.ts';
+import type { ChatPageApi, ChatSoaiPathsApi } from '@features/chat/pagecontracts/types.ts';
 import type { SoaiPathStoragePart } from '@features/chat/attachments/soaiPathContentPart.ts';
 import { copyChatMessageTextWithFeedback, type ChatMessageCopyFeedbackDependencies, type CopyActionDependencies } from '@features/chat/message/messageCopyNotifications.ts';
-import { buildSourceReference, parseFolderEntriesText, parseOpenVirtualPath, parseSoaiPathToken, requireSoaiPathContentPart, resolveContentLength, resolveContentType, resolvePreviewType } from '@features/chat/message/soaiPathContentPreviewPayload.ts';
+import { requireMatchingResolveRecords } from '@features/chat/attachments/soaiLinkResolveValidation.ts';
+import { resolveSoaiPathDraftRecordTitle, type SoaiPathDraftRecord } from '@features/chat/attachments/soaiPathDraftRecords.ts';
+import { reportInlinePreviewRequestFailure } from '@features/chat/message/enhancers/inlineMultimediaRequestFailure.ts';
+import { parseAbsolutePathsResolveResult, resolveAbsolutePathsResultPreviewFailure, type AbsolutePathsResolveResultOk } from '@features/chat/message/enhancers/inlineMultimediaAbsolutePathResolvePayload.ts';
+import { SoaiPathPreviewError, buildSourceReference, parseFolderEntriesText, parseOpenVirtualPath, parseSoaiPathToken, requireSoaiPathContentPart, resolveContentLength, resolveContentType, resolvePreviewType } from '@features/chat/message/soaiPathContentPreviewPayload.ts';
 
 type ChatSoaiPathContentPreviewDependencies = CopyActionDependencies & {
     readonly owner: PresentationOwner;
     soaiPathsApi: Pick<ChatSoaiPathsApi, 'preview' | 'read' | 'download' | 'open' | 'token'>;
 };
 
-type ChatSoaiPathContentPreviewOpenArguments = {
+type PreviewOrigin = {
     conversationId: string;
-    title: string;
-    contentPart: SoaiPathStoragePart;
     isCurrent: () => boolean;
     shouldOpen?: () => boolean;
+};
+
+type ChatSoaiPathContentPreviewOpenArguments = PreviewOrigin & {
+    title: string;
+    contentPart: SoaiPathStoragePart;
     headerDescription?: string;
     onRequestAttach?: () => Promise<void>;
 };
@@ -43,9 +60,7 @@ class ChatSoaiPathContentPreview {
     readonly #soaiPathsApi: Pick<ChatSoaiPathsApi, 'preview' | 'read' | 'download' | 'open' | 'token'>;
     readonly #runWithBoundary: CopyActionDependencies['runWithBoundary'];
     readonly #copyFeedback: ChatMessageCopyFeedbackDependencies;
-    #controller: AbortController | null = null;
-    #objectUrl: string | null = null;
-    #generation = 0;
+    #run: LifecycleRun | null = null;
 
     constructor(dependencies: ChatSoaiPathContentPreviewDependencies) {
         this.#owner = dependencies.owner;
@@ -59,78 +74,149 @@ class ChatSoaiPathContentPreview {
     }
 
     reset(): void {
-        this.#generation += 1;
-        this.#controller?.abort();
-        this.#controller = null;
-        this.#releaseActiveObjectUrl();
+        this.#run?.controller.abort();
+        this.#run = null;
     }
 
     open(inputArguments: ChatSoaiPathContentPreviewOpenArguments): void {
-        this.reset();
-        const generation = this.#generation;
-        const controller = new AbortController();
-        this.#controller = controller;
-        terminateHandledPromise(this.#runWithBoundary('chat:soaiPathContentPreviewOpen', () => this.#runOpen(inputArguments, generation, controller.signal)));
+        this.#start(inputArguments, (run) => this.#runOpen(inputArguments, run));
     }
 
-    async #runOpen(inputArguments: ChatSoaiPathContentPreviewOpenArguments, generation: number, signal: AbortSignal): Promise<void> {
-        try {
-            const contentPart = requireSoaiPathContentPart(inputArguments.contentPart);
-            const openSourceUrl = await this.#resolveOpenSourceUrl(inputArguments.conversationId, contentPart, signal);
-            if (!this.#isCurrent(inputArguments, generation, signal) || inputArguments.shouldOpen?.() === false) {
-                return;
-            }
-            const request = await this.#buildRequest(inputArguments, contentPart, openSourceUrl, generation, signal);
-            if (!this.#isCurrent(inputArguments, generation, signal) || inputArguments.shouldOpen?.() === false) {
-                if (this.#generation === generation) this.#releaseActiveObjectUrl();
-                return;
-            }
-            requireContentPreviewModalService().open(request);
-        } catch (error) {
-            if (this.#generation === generation) this.#releaseActiveObjectUrl();
-            if (isAbortError(error) || !this.#isCurrent(inputArguments, generation, signal) || inputArguments.shouldOpen?.() === false) {
-                return;
-            }
-            throw ensureError(error);
+    openFile(origin: PreviewOrigin & { path: string; attach: (record: SoaiPathDraftRecord) => void }, api: ChatPageApi): void {
+        this.#start(origin, async (run) => {
+            const entry = await this.#resolveToolPath(origin, api, run);
+            if (entry.type === 'folder') throw new SoaiPathPreviewError(i18n.t('chat.inlinePreviews.unavailableMessage'), 'invalid_reference');
+            const conversationId = origin.conversationId;
+            const signal = run.signal;
+            const chat = api.webui.chat;
+
+            const token = buildSoaiPathToken({ virtualPath: entry.virtualPath });
+            const response = await chat.soaiLinks.resolve(conversationId, { rawText: token }, { signal });
+            const [record] = requireMatchingResolveRecords(response, token);
+            if (record === undefined || record.contentPart.entryType !== 'file') throw new SoaiPathPreviewError(i18n.t('chat.inlinePreviews.unavailableMessage'), 'invalid_reference');
+            await this.#runOpen(
+                {
+                    ...origin,
+                    title: resolveSoaiPathDraftRecordTitle(record),
+                    contentPart: record.contentPart,
+                    onRequestAttach: async () => {
+                        origin.attach(record);
+                    }
+                },
+                run
+            );
+        });
+    }
+
+    openFolder(origin: PreviewOrigin & { path: string; openFolder: (virtualPath: string, isCurrent: () => boolean) => Promise<void> }, api: ChatPageApi): void {
+        this.#start(origin, async (run) => {
+            const entry = await this.#resolveToolPath(origin, api, run);
+            if (entry.type !== 'folder') throw new SoaiPathPreviewError(i18n.t('chat.inlinePreviews.unavailableMessage'), 'invalid_reference');
+            if (this.#canOpen(origin, run)) await origin.openFolder(entry.virtualPath, () => this.#canOpen(origin, run));
+        });
+    }
+
+    async #resolveToolPath(origin: PreviewOrigin & { path: string }, api: ChatPageApi, run: LifecycleRun): Promise<AbsolutePathsResolveResultOk> {
+        const signal = run.signal;
+        let path = origin.path;
+        if (!isAbsoluteFilesystemPath(path)) {
+            const workspace = await api.webui.chat.workspacePath.getConfig(origin.conversationId, { signal });
+            if (!this.#isCurrent(origin, run)) throw createAbortError('Preview origin changed');
+            if (workspace.effectiveWorkspacePath === null) throw new SoaiPathPreviewError(i18n.t('chat.inlinePreviews.unavailableMessage'), 'invalid_reference');
+            path = resolveAbsoluteFilesystemPath(workspace.effectiveWorkspacePath, path);
         }
+        const payload = await fetchJson(api, buildWebuiConversationAbsolutePathsResolvePath(origin.conversationId), { method: 'POST', body: { paths: [path] }, signal });
+        if (!this.#isCurrent(origin, run)) throw createAbortError('Preview origin changed');
+        const entry = parseAbsolutePathsResolveResult(requireJsonResponsePayload(payload, 'Chat tool path')).find((candidate) => candidate.path === path);
+        if (entry?.status !== 'ok') {
+            const failure = resolveAbsolutePathsResultPreviewFailure(entry ?? null);
+            throw new SoaiPathPreviewError(failure.message, failure.reasonCode);
+        }
+        return entry;
     }
 
-    async #resolveOpenSourceUrl(conversationId: string, contentPart: SoaiPathStoragePart, signal: AbortSignal): Promise<string | null> {
+    #start(origin: PreviewOrigin, open: (run: LifecycleRun) => Promise<void>): void {
+        const service = requireContentPreviewModalService();
+        const run = service.beginOpen(this.#owner);
+        if (!run) return;
+        this.reset();
+        this.#run = run;
+        terminateHandledPromise(
+            this.#runWithBoundary('chat:soaiPathContentPreviewOpen', async () => {
+                if (!this.#canOpen(origin, run)) return;
+                try {
+                    await open(run);
+                } catch (error) {
+                    if (isAbortError(error) || !this.#canOpen(origin, run)) return;
+                    const failure = ensureError(error);
+                    if (failure instanceof SoaiPathPreviewError) {
+                        const message = failure.reasonCode === 'not_found' ? i18n.t('chat.inlinePreviews.notFoundMessage') : failure.reasonCode === 'access_denied' ? i18n.t('chat.inlinePreviews.accessDeniedMessage') : failure.reasonCode === 'invalid_reference' ? i18n.t('chat.inlinePreviews.invalidReferenceMessage') : i18n.t('chat.inlinePreviews.unavailableMessage');
+                        this.#copyFeedback.showNotification(message, 'warning');
+                        return;
+                    }
+                    reportInlinePreviewRequestFailure(failure, this.#copyFeedback.showNotification);
+                    throw failure;
+                } finally {
+                    service.finishOpen(run);
+                }
+            })
+        );
+    }
+
+    async #runOpen(inputArguments: ChatSoaiPathContentPreviewOpenArguments, run: LifecycleRun): Promise<void> {
+        if (!this.#canOpen(inputArguments, run)) return;
+        const contentPart = requireSoaiPathContentPart(inputArguments.contentPart);
+        const opened = await this.#resolveOpenSourceUrl(inputArguments.conversationId, contentPart, run.signal);
+        if (!this.#canOpen(inputArguments, run)) return;
+        const request = await this.#buildRequest(inputArguments, contentPart, opened.url, run, opened.mimeType);
+        if (this.#canOpen(inputArguments, run)) requireContentPreviewModalService().open(request, run);
+    }
+
+    #canOpen(origin: PreviewOrigin, run: LifecycleRun): boolean {
+        return this.#isCurrent(origin, run) && origin.shouldOpen?.() !== false;
+    }
+
+    async #resolveOpenSourceUrl(conversationId: string, contentPart: SoaiPathStoragePart, signal: AbortSignal): Promise<{ url: string | null; mimeType: string | null }> {
         const payload = await this.#runWithBoundary('chat:soaiPathContentPreviewOpenSource', () => this.#soaiPathsApi.open(conversationId, { contentPart: contentPart }, { signal }));
+        if (payload.state !== 'available') throw new SoaiPathPreviewError(i18n.t('chat.inlinePreviews.unavailableMessage'), 'not_found');
         const virtualPath = parseOpenVirtualPath(payload);
-        return virtualPath === null ? null : buildFileExplorerDeepLink({ directoryPath: parentVirtualPath(virtualPath), highlightPath: virtualPath, search: basenameVirtualPath(virtualPath) });
+        return { mimeType: payload.mimeType ?? null, url: virtualPath === null ? null : buildFileExplorerDeepLink(fileExplorerRevealTarget(virtualPath)) };
     }
 
-    async #buildRequest(inputArguments: ChatSoaiPathContentPreviewOpenArguments, contentPart: SoaiPathStoragePart, openSourceUrl: string | null, generation: number, signal: AbortSignal): Promise<ContentPreviewOpenRequest> {
+    async #buildRequest(inputArguments: ChatSoaiPathContentPreviewOpenArguments, contentPart: SoaiPathStoragePart, openSourceUrl: string | null, run: LifecycleRun, mimeType: string | null): Promise<ContentPreviewOpenRequest> {
         const sourceReference = buildSourceReference(inputArguments.conversationId, contentPart);
-        const previewType = resolvePreviewType(contentPart);
+        const previewType = mimeType ? classifyFileBrowserMimeType(mimeType) : resolvePreviewType(contentPart);
         const headerDescription = inputArguments.headerDescription ?? i18n.t('chat.attachments.badge.soaiLink');
         const onRequestAttach = async (): Promise<void> => {
-            if (!this.#isCurrent(inputArguments, generation, signal) || inputArguments.shouldOpen?.() === false) {
+            if (!this.#isCurrent(inputArguments, run) || inputArguments.shouldOpen?.() === false) {
                 throw createAbortError('Operation aborted');
             }
             if (inputArguments.onRequestAttach !== undefined) {
                 await inputArguments.onRequestAttach();
             } else {
-                await this.#copyToken(inputArguments, contentPart, generation, signal);
+                await copySoaiPathTokenToClipboard(await this.#requestToken(inputArguments, contentPart, run, run.signal));
             }
         };
-        const onRequestDownload = contentPart.entryType === 'folder' ? null : () => this.#download(inputArguments, contentPart, generation, signal);
+        const onRequestDownload = contentPart.entryType === 'folder' ? null : (signal?: AbortSignal) => runWithAbortSignalScope([signal, run.signal], (activeSignal) => this.#download(inputArguments, contentPart, run, activeSignal));
         if (previewType === 'text' || contentPart.entryType === 'folder') {
-            const content = contentPart.entryType === 'folder' ? await this.#readFolderPreview(inputArguments.conversationId, contentPart, signal) : await this.#readTextPreview(inputArguments.conversationId, contentPart, signal);
+            const text = contentPart.entryType === 'folder' ? null : await this.#readTextPreview(inputArguments.conversationId, contentPart, run.signal);
+            const content = text?.text ?? (await this.#readFolderPreview(inputArguments.conversationId, contentPart, run.signal));
+            const truncated = text?.truncated ?? (previewType === 'text' && (resolveContentLength(contentPart) ?? 0) > 262_144);
             return createTextContentPreviewRequest({
                 owner: this.#owner,
                 scope: 'chat',
-                headerDescription,
+                htmlPreview: resolveHtmlPreviewHint(mimeType ?? resolveContentType(contentPart), truncated),
+                headerDescription: text?.encoding ? describeTextPreview(headerDescription, text.encoding, truncated, false) : truncated ? i18n.t('chat.attachments.textPreviewTruncated') : headerDescription,
+                plaintext: truncated || Boolean(text && !text.encoding?.startsWith('utf-')),
                 sourceReference,
                 openSourceUrl,
                 externalOpenBehavior: 'neverConfirm',
                 type: 'text',
-                baseline: { title: inputArguments.title, content, promptColor: null },
+                baseline: { title: inputArguments.title, content, promptColor: null, sourceBytes: contentPart.sizeBytes ?? undefined },
                 editable: false,
                 languageMode: 'default',
                 disableCopyWhenEmpty: true,
-                disableDownloadWhenEmpty: true,
+                disableDownloadWhenEmpty: false,
                 colorToolkit: null,
                 onRequestSave: null,
                 onRequestDownload,
@@ -141,7 +227,7 @@ class ChatSoaiPathContentPreview {
             });
         }
         if (previewType === 'image' || previewType === 'audio' || previewType === 'video') {
-            const sourceUrl = await this.#createObjectUrl(inputArguments, contentPart, generation, signal);
+            const sourceUrl = buildWebuiConversationSoaiPathContentPath(inputArguments.conversationId, contentPart, false);
             return createMediaContentPreviewRequest({
                 owner: this.#owner,
                 scope: 'chat',
@@ -152,14 +238,17 @@ class ChatSoaiPathContentPreview {
                 type: previewType,
                 title: inputArguments.title,
                 sourceUrl,
-                imageMetadata: { contentType: resolveContentType(contentPart), contentLength: resolveContentLength(contentPart) },
+                imageMetadata: { contentType: mimeType ?? resolveContentType(contentPart), contentLength: resolveContentLength(contentPart) },
                 onRequestDownload,
                 onRequestAttach,
-                onSourceUrlRelease: () => this.#releaseObjectUrl(sourceUrl)
+                resolveWorkspacePath: async (signal) => requireSoaiPathTokenPath(await this.#requestToken(inputArguments, contentPart, run, signal))
             });
         }
         const type = previewType === 'document' ? 'document' : 'file';
-        return createDocumentContentPreviewRequest({
+        return createDocumentOrPdfContentPreviewRequest({
+            mimeType,
+            contentLength: resolveContentLength(contentPart),
+            pdfSourceUrl: buildWebuiConversationSoaiPathContentPath(inputArguments.conversationId, contentPart, false),
             owner: this.#owner,
             scope: 'chat',
             headerDescription,
@@ -173,12 +262,17 @@ class ChatSoaiPathContentPreview {
         });
     }
 
-    async #readTextPreview(conversationId: string, contentPart: SoaiPathStoragePart, signal: AbortSignal): Promise<string> {
-        const payload = await this.#runWithBoundary('chat:soaiPathContentPreviewRead', () => this.#soaiPathsApi.read(conversationId, { contentPart: contentPart }, { signal }));
+    async #readTextPreview(conversationId: string, contentPart: SoaiPathStoragePart, signal: AbortSignal): Promise<{ text: string; encoding?: string; truncated?: boolean }> {
+        const read = (confirmed: boolean) => this.#runWithBoundary('chat:soaiPathContentPreviewRead', () => this.#soaiPathsApi.read(conversationId, { contentPart }, { signal, ...(confirmed ? { query: { encoding: 'windows-1252' } } : {}) }));
+        let payload = await read(false);
+        if (!signal.aborted && payload.state === 'unavailable' && payload.ambiguous) {
+            if (!(await requireDialogsService().showConfirmation({ owner: this.#owner, signal, message: i18n.t('fileExplorer.errors.ambiguousEncoding') })) || signal.aborted) throw createAbortError();
+            payload = await read(true);
+        }
         if (payload.state !== 'available') {
             throw new Error('SoAI path text preview is unavailable');
         }
-        return payload.text;
+        return payload;
     }
 
     async #readFolderPreview(conversationId: string, contentPart: SoaiPathStoragePart, signal: AbortSignal): Promise<string> {
@@ -186,44 +280,8 @@ class ChatSoaiPathContentPreview {
         return parseFolderEntriesText(payload);
     }
 
-    async #createObjectUrl(inputArguments: ChatSoaiPathContentPreviewOpenArguments, contentPart: SoaiPathStoragePart, generation: number, signal: AbortSignal): Promise<string> {
-        const response = await this.#runWithBoundary('chat:soaiPathContentPreviewDownload', () => this.#soaiPathsApi.download(inputArguments.conversationId, { contentPart: contentPart }, { rawResponse: true, signal }));
-        if (!(typeof Response === 'function' && response instanceof Response)) {
-            throw new Error('SoAI path download did not return a Response');
-        }
-        if (isUnavailableDownloadResponse(response)) {
-            throw new Error('SoAI path media preview is unavailable');
-        }
-        if (!this.#isCurrent(inputArguments, generation, signal)) {
-            throw createAbortError('Operation aborted');
-        }
-        const blob = await response.blob();
-        const objectUrl = URL.createObjectURL(blob);
-        if (!this.#isCurrent(inputArguments, generation, signal)) {
-            URL.revokeObjectURL(objectUrl);
-            throw createAbortError('Operation aborted');
-        }
-        this.#objectUrl = objectUrl;
-        return objectUrl;
-    }
-
-    #releaseActiveObjectUrl(): void {
-        if (this.#objectUrl !== null) {
-            URL.revokeObjectURL(this.#objectUrl);
-            this.#objectUrl = null;
-        }
-    }
-
-    #releaseObjectUrl(objectUrl: string): void {
-        if (this.#objectUrl !== objectUrl) {
-            return;
-        }
-        URL.revokeObjectURL(objectUrl);
-        this.#objectUrl = null;
-    }
-
-    async #download(inputArguments: ChatSoaiPathContentPreviewOpenArguments, contentPart: SoaiPathStoragePart, generation: number, signal: AbortSignal): Promise<void> {
-        if (!this.#isCurrent(inputArguments, generation, signal)) {
+    async #download(inputArguments: ChatSoaiPathContentPreviewOpenArguments, contentPart: SoaiPathStoragePart, run: LifecycleRun, signal: AbortSignal): Promise<void> {
+        if (!this.#isCurrent(inputArguments, run)) {
             throw createAbortError('Operation aborted');
         }
         const response = await this.#runWithBoundary('chat:soaiPathContentPreviewDownload', () => this.#soaiPathsApi.download(inputArguments.conversationId, { contentPart: contentPart }, { rawResponse: true, signal }));
@@ -233,25 +291,26 @@ class ChatSoaiPathContentPreview {
         if (isUnavailableDownloadResponse(response)) {
             throw new Error('SoAI path download is unavailable');
         }
-        if (!this.#isCurrent(inputArguments, generation, signal)) {
+        if (!this.#isCurrent(inputArguments, run)) {
             throw createAbortError('Operation aborted');
         }
-        await downloadAuthenticatedResponse(response, { filename: inputArguments.title });
+        await downloadAuthenticatedResponse(response, { filename: inputArguments.title, signal });
     }
 
-    async #copyToken(inputArguments: ChatSoaiPathContentPreviewOpenArguments, contentPart: SoaiPathStoragePart, generation: number, signal: AbortSignal): Promise<void> {
-        if (!this.#isCurrent(inputArguments, generation, signal)) {
+    async #requestToken(inputArguments: ChatSoaiPathContentPreviewOpenArguments, contentPart: SoaiPathStoragePart, run: LifecycleRun, signal: AbortSignal): Promise<string> {
+        if (!this.#isCurrent(inputArguments, run)) {
             throw createAbortError('Operation aborted');
         }
         const payload = await this.#runWithBoundary('chat:soaiPathContentPreviewToken', () => this.#soaiPathsApi.token(inputArguments.conversationId, { contentPart: contentPart }, { signal }));
-        if (!this.#isCurrent(inputArguments, generation, signal)) {
+        if (!this.#isCurrent(inputArguments, run)) {
             throw createAbortError('Operation aborted');
         }
-        await copySoaiPathTokenToClipboard(parseSoaiPathToken(payload));
+        throwIfAborted(signal);
+        return parseSoaiPathToken(payload);
     }
 
-    #isCurrent(inputArguments: ChatSoaiPathContentPreviewOpenArguments, generation: number, signal: AbortSignal): boolean {
-        return !signal.aborted && this.#generation === generation && inputArguments.isCurrent();
+    #isCurrent(inputArguments: PreviewOrigin, run: LifecycleRun): boolean {
+        return this.#run === run && !run.signal.aborted && inputArguments.isCurrent();
     }
 }
 

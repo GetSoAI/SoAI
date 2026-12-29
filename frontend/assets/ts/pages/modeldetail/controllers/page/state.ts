@@ -1,11 +1,13 @@
 /* SoAI - Model detail page control layer state [frontend/assets/ts/pages/modeldetail/controllers/page/state.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { JsonValue } from '@core/types/jsonValues.ts';
-import { resolveModelPluginName } from '@core/models/modelIdentity.ts';
+import { updateAdaptiveCount } from '@core/ui/adaptiveNumber.ts';
+import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
+import { resolveModelAlias, resolveModelPluginName } from '@core/models/modelIdentity.ts';
 import { CSS_CLASSES } from '@core/cssConstants.ts';
 import { checkerboardService } from '@core/dom/dom.ts';
 import { i18n } from '@core/i18n/index.ts';
+import { isPluginStopEligibleStatus, PLUGIN_STATUS_PERSISTENT_READY, resolvePluginStatusFromRecord } from '@core/state/pluginStatus.ts';
 import { applyHeaderStatsLayout } from '@core/headerStatsLayout.ts';
 import { HEADER_STAT_CARD_SELECTOR, HEADER_STAT_CARD_SUPPRESSED_CLASS, resolveHeaderStatCard, setHeaderStatCardSuppressed } from '@core/routing/pages/basepagelayout/headerStats.ts';
 import { applyPageHeaderTitleDisplay } from '@core/routing/pages/basepagelayout/pageHeaderTitle.ts';
@@ -32,6 +34,10 @@ const setModelDetailInfo = (host: PageDomOwnerHost, id: string, value: JsonValue
     }
     const statCard = resolveHeaderStatCard(element);
     if (statCard) {
+        if (typeof value === 'number' && (id === 'modeldetail-total-requests' || id === 'modeldetail-tokens-generated')) {
+            updateAdaptiveCount(element, value, i18n.formatNumber(value));
+            return;
+        }
         if (!SUPPRESSIBLE_SUMMARY_IDS.has(id)) {
             host.pageDom.updateText(element, hasValue ? formatted : i18n.t('common.notAvailableShort'));
             return;
@@ -61,12 +67,8 @@ const setModelDetailInfo = (host: PageDomOwnerHost, id: string, value: JsonValue
     }
 };
 
-const getModelDetailPluginStatus = (model: ModelRecord | null): string | null => {
-    return model?.pluginStatus ?? model?.state ?? model?.status ?? model?.newState ?? null;
-};
-
 const getModelDetailDisplayName = (model: ModelRecord | null): string => {
-    return model?.alias ?? model?.displayName ?? model?.name ?? model?.id ?? model?.sourceModelId ?? model?.modelId ?? '';
+    return model ? resolveModelAlias(model) || model.displayName || model.name || model.id || model.sourceModelId || model.modelId || '' : '';
 };
 
 const getModelDetailSourceModelId = (model: ModelRecord | null): string | undefined => {
@@ -77,13 +79,12 @@ const getModelDetailPluginName = (model: ModelRecord | null): string => {
     return model ? resolveModelPluginName(model) : '';
 };
 
-const findModelDetailPluginRecord = (host: Pick<ModelDetailStateHost, 'pluginCollectionSnapshot'>, pluginName: string, plugins: JsonValue[] | null = null): PluginRecord | null => {
+const findModelDetailPluginEntry = (plugins: JsonValue[], pluginName: string): JsonObject | null => {
     const key = pluginName.trim().toLowerCase();
     if (!key) {
         return null;
     }
-    const list = plugins ?? host.pluginCollectionSnapshot;
-    const match = list.find((entry: JsonValue) => {
+    const match = plugins.find((entry: JsonValue) => {
         if (!isObject(entry)) {
             return false;
         }
@@ -97,6 +98,32 @@ const findModelDetailPluginRecord = (host: Pick<ModelDetailStateHost, 'pluginCol
         throw new TypeError('Plugin collection entry must be an object');
     }
     return match;
+};
+
+const findModelDetailPluginRecord = (host: Pick<ModelDetailStateHost, 'pluginCollectionSnapshot'>, pluginName: string, plugins: JsonValue[] | null = null): PluginRecord | null => {
+    return findModelDetailPluginEntry(plugins ?? host.pluginCollectionSnapshot, pluginName);
+};
+
+const getModelDetailPluginStatus = (model: ModelRecord | null, plugins: JsonValue[]): string | null => {
+    if (!model) {
+        return null;
+    }
+    const pluginEntry = findModelDetailPluginEntry(plugins, getModelDetailPluginName(model));
+    if (pluginEntry) {
+        return resolvePluginStatusFromRecord(pluginEntry);
+    }
+    return model.pluginStatus ?? model.state ?? model.status ?? model.newState ?? null;
+};
+
+const isModelDetailPluginPersistent = (model: ModelRecord | null, plugins: JsonValue[]): boolean => {
+    if (!model) {
+        return false;
+    }
+    return findModelDetailPluginEntry(plugins, getModelDetailPluginName(model))?.['isPersistent'] === true || getModelDetailPluginStatus(model, plugins) === PLUGIN_STATUS_PERSISTENT_READY;
+};
+
+const canStopModelDetailPlugin = (model: ModelRecord | null, plugins: JsonValue[]): boolean => {
+    return model !== null && model.type !== 'virtual' && !isModelDetailPluginPersistent(model, plugins) && isPluginStopEligibleStatus(getModelDetailPluginStatus(model, plugins) ?? '');
 };
 
 const updateModelDetailHeaderTitle = (host: ModelDetailStateHost): void => {
@@ -124,5 +151,5 @@ const updateModelDetailHeaderInfo = (host: ModelDetailStateHost): void => {
     updateModelDetailHeaderDescription(host);
 };
 
-export { findModelDetailPluginRecord, getModelDetailDisplayName, getModelDetailPluginName, getModelDetailPluginStatus, getModelDetailSourceModelId, setModelDetailInfo, updateModelDetailHeaderDescription, updateModelDetailHeaderInfo, updateModelDetailHeaderTitle };
+export { canStopModelDetailPlugin, findModelDetailPluginRecord, getModelDetailDisplayName, getModelDetailPluginName, getModelDetailPluginStatus, getModelDetailSourceModelId, isModelDetailPluginPersistent, setModelDetailInfo, updateModelDetailHeaderDescription, updateModelDetailHeaderInfo, updateModelDetailHeaderTitle };
 export type { ModelDetailStateHost };

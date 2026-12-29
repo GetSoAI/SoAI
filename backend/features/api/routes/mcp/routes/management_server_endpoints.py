@@ -105,6 +105,7 @@ async def update_mcp_server(
             raise_conflict(
                 request,
                 f"MCP server '{normalized_server_id}' is currently {connection.get('status')}; disconnect before updating.",
+                error_type="mcp_server_connected",
             )
     try:
         updated = await mcp_database.update_mcp_server(normalized_server_id, updates)

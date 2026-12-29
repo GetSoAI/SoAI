@@ -39,7 +39,7 @@ def _select_variant_index(
     if current_preview_key:
         for index, variant in enumerate(variants):
             if variant == current_preview_key:
-                return (index + 1) % len(variants)
+                return index
     digest = sha256(f"{identity}|{len(variants)}".encode()).digest()
     return digest[0] % len(variants)
 
@@ -157,7 +157,7 @@ def generate_status_preview_payload(
     tool_snapshot = request.latest_completed_tool
     if tool_snapshot is not None:
         normalized_tool_name = str(tool_snapshot.tool_name or "").strip()
-        if normalized_tool_name:
+        if normalized_tool_name and normalized_tool_name != "wait":
             return _select_tool_preview_payload(
                 normalized_tool_name,
                 tool_snapshot.detail,

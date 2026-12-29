@@ -3,20 +3,20 @@
 
 import { dom } from '@core/dom/dom.ts';
 import { LatestRequestController } from '@core/concurrency/latestRequest.ts';
-import { dispatchCustomEvent, getGlobalScope } from '@core/environment/public.ts';
+import { dispatchCustomEvent } from '@core/environment/public.ts';
 import { errorHandler } from '@core/errorHandler.ts';
-import { isArray, isFunction, isString, hasOwn } from '@core/typeGuards.ts';
+import { isFunction, isString, hasOwn } from '@core/typeGuards.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
 import { initializeLanguageService } from '@core/languageservice/events.ts';
-import { loadLanguageFile, loadLanguageFlags, loadManifest } from '@core/languageservice/effects.ts';
+import { loadLanguageFile } from '@core/languageservice/effects.ts';
 import { EVENT_CHANGE, PRIMARY_LANGUAGE, SERVICE_NAME } from '@core/languageservice/constants.ts';
 import { resolveStorage } from '@core/languageservice/adapters.ts';
 import { isTranslationObject } from '@core/languageservice/guards.ts';
-import { formatLocalizedDate, formatLocalizedNumber, getResolvedLocalizationLocale, hasRtlScriptLetters } from '@core/localization/public.ts';
+import { formatLocalizedDate, formatLocalizedNumber, getResolvedLocalizationLocale } from '@core/localization/public.ts';
+import { interpolateTranslation } from '@core/languageservice/interpolation.ts';
 import type { JsonRecord } from '@core/types/jsonValues.ts';
 import type { LanguageEntry, LanguageEntryWithCountryCode, LanguageManifest, TranslationObject, TranslationValue } from '@core/languageservice/types.ts';
 import { ensureError } from '@core/errors/coerce.ts';
-import { resolveSupportedLanguageCode } from '@core/languageservice/mappers.ts';
 
 if (!isFunction(ResourceTracker)) {
     throw new Error('LanguageService requires ResourceTracker');
@@ -68,35 +68,8 @@ class LanguageService {
         return promise;
     }
 
-    async loadManifest(): Promise<void> {
-        await loadManifest(this);
-    }
-
-    async loadLanguageFlags(): Promise<void> {
-        await loadLanguageFlags(this);
-    }
-
     async loadLanguageFile(code: string): Promise<TranslationObject> {
         return loadLanguageFile(this, code);
-    }
-
-    detectBrowserLanguage(): string {
-        const navigatorRef = getGlobalScope()?.navigator;
-        if (!navigatorRef) {
-            throw new Error('Navigator unavailable for language detection');
-        }
-        const candidates = isArray(navigatorRef.languages) ? navigatorRef.languages.filter((value): value is string => isString(value) && Boolean(value.trim())) : [];
-        if (isString(navigatorRef.language) && navigatorRef.language.trim() && !candidates.includes(navigatorRef.language)) {
-            candidates.push(navigatorRef.language);
-        }
-        if (candidates.length === 0) {
-            throw new Error('Browser language could not be determined');
-        }
-        const code = resolveSupportedLanguageCode(candidates, Array.from(this.languages.keys()));
-        if (!code) {
-            throw new Error(`Unsupported browser languages: ${candidates.join(', ')}`);
-        }
-        return code;
     }
 
     async setLanguage(code: string, canApply: () => boolean = () => true): Promise<void> {
@@ -140,10 +113,6 @@ class LanguageService {
             const countryCode = this.languageCountryCodes.get(entry.code);
             return countryCode === undefined ? { ...entry } : { ...entry, countryCode };
         });
-    }
-
-    getLanguageCountryCode(code: string): string | undefined {
-        return this.languageCountryCodes.get(code);
     }
 
     notifyLanguageChange(code: string): void {
@@ -198,15 +167,7 @@ class LanguageService {
     }
 
     interpolate(template: string, parameters: JsonRecord, direction: 'ltr' | 'rtl' = this.getDirection()): string {
-        if (!parameters || !Object.keys(parameters).length) {
-            return template;
-        }
-        const isolateValues = direction === 'rtl' && hasRtlScriptLetters(template);
-        return template.replace(/\{(\w+)\}/g, (match, key: string) => {
-            if (!(key in parameters)) return match;
-            const value = String(parameters[key]);
-            return isolateValues ? `\u2068${value}\u2069` : value;
-        });
+        return interpolateTranslation(template, parameters, direction);
     }
 
     plural(key: string, count: number, parameters: JsonRecord = {}): string {
@@ -300,4 +261,4 @@ const resetLanguageService = (): void => {
 const getCurrentLocale = (): string => getResolvedLocalizationLocale();
 
 export { LanguageService, getCurrentLocale, getLanguageService, resetLanguageService };
-export type { LanguageEntry, LanguageEntryWithCountryCode, TranslationObject, TranslationValue };
+export type { TranslationObject, TranslationValue };

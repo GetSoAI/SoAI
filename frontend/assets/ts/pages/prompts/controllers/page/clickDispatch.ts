@@ -3,13 +3,11 @@
 
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { modalUiId } from '@core/modals/uiIds.ts';
-import { isPlainObject } from '@core/typeGuards.ts';
+import { shouldToggleSelectionForClick } from '@core/selection/clickGesture.ts';
 import { CONTENT_PREVIEW_MODAL_ID } from '@core/ui/modals/contentpreview/constants.ts';
 import { requireContentPreviewModalService } from '@core/ui/modals/contentpreview/service.ts';
 import { requireDialogsService } from '@core/ui/modals/dialogs/service.ts';
 import type { SaveController } from '@core/save/public.ts';
-import { CONFIRMATION_MODAL_ID } from '@core/ui/modals/dialogs/ids.ts';
 import { openPromptContentPreview, type OpenPromptPreviewOptions } from '@features/prompts/public.ts';
 import { PROMPTS_ACTION_CARD_CANCEL_EDIT, PROMPTS_ACTION_CARD_COPY, PROMPTS_ACTION_CARD_DELETE, PROMPTS_ACTION_CARD_EDIT, PROMPTS_ACTION_CARD_OPEN, PROMPTS_ACTION_CARD_SAVE_EDIT, PROMPTS_ACTION_COLOR_SELECT, PROMPTS_ACTION_CREATE_PROMPT, PROMPTS_ACTION_DELETE_SELECTED, PROMPTS_ACTION_DESELECT_ALL, PROMPTS_ACTION_DOWNLOAD_SELECTED, PROMPTS_ACTION_DUPLICATE_SELECTED, PROMPTS_ACTION_SELECT_ALL, PROMPTS_ACTION_SORT_LIST, PROMPTS_ACTION_TOGGLE_SELECTION_MODE, PROMPTS_ACTION_TOGGLE_VIEW_MODE, type PromptsActionId } from '@pages/prompts/actions.ts';
 import { createPromptsPromptPreviewHost } from '@pages/prompts/controllers/page/adapters.ts';
@@ -22,8 +20,21 @@ type PromptsClickDispatchHost = PromptsRuntimeContext;
 
 const openPromptPreview = (host: PromptsClickDispatchHost, save: SaveController, promptId: string | number, options: OpenPromptPreviewOptions = {}): Promise<boolean> => openPromptContentPreview(createPromptsPromptPreviewHost(host, host.components.promptEnhancer, save), promptId, options);
 
+const confirmPromptDeletion = async (host: PromptsClickDispatchHost, count: number, selectedName?: string): Promise<boolean> => {
+    const single = count === 1;
+    const name = selectedName?.trim();
+    return await requireDialogsService().showConfirmation({
+        owner: host.owners.services.mountScope,
+        title: single ? i18n.t('prompts.modal.deletePrompt.title') : i18n.t('prompts.modal.deleteMultiple.title'),
+        message: single ? i18n.t('prompts.modal.deletePrompt.message', { name: name || i18n.t('prompts.untitled') }) : i18n.t('prompts.modal.deleteMultiple.message', { count: i18n.formatNumber(count) }),
+        irreversible: true,
+        confirmText: i18n.t('common.delete'),
+        cancelText: i18n.t('common.cancel'),
+        variant: 'delete'
+    });
+};
+
 const dispatchPromptsClickAction = (host: PromptsClickDispatchHost, save: SaveController, actionId: PromptsActionId, actionElement: HTMLElement, event: Event): void => {
-    void event;
     switch (actionId) {
         case PROMPTS_ACTION_CREATE_PROMPT:
             terminateHandledPromise(createDraftPromptCard(host, save));
@@ -65,25 +76,10 @@ const dispatchPromptsClickAction = (host: PromptsClickDispatchHost, save: SaveCo
             terminateHandledPromise(
                 (async (): Promise<void> => {
                     const ids = host.components.selectionController.list();
-                    const count = ids.length;
-                    if (count <= 0) {
-                        return;
-                    }
-
-                    const confirmed = await requireDialogsService().showConfirmation({
-                        owner: host.owners.services.mountScope,
-                        title: i18n.t('prompts.modal.deleteMultiple.title'),
-                        message: i18n.t('prompts.modal.deleteMultiple.message', {
-                            count,
-                            countId: modalUiId(CONFIRMATION_MODAL_ID, 'prompts-delete-count')
-                        }),
-                        messageAllowHTML: true,
-                        description: i18n.t('prompts.modal.deleteMultiple.warning'),
-                        confirmText: i18n.t('prompts.modal.deleteMultiple.confirm'),
-                        cancelText: i18n.t('prompts.modal.deleteMultiple.cancel'),
-                        variant: 'danger'
-                    });
-                    if (!confirmed) {
+                    const [firstId] = ids;
+                    if (firstId === undefined) return;
+                    const selectedName = ids.length === 1 ? host.operations.findPromptById(firstId)?.name : undefined;
+                    if (!(await confirmPromptDeletion(host, ids.length, selectedName))) {
                         return;
                     }
                     await deleteSelectedPrompts(host, ids);
@@ -121,7 +117,7 @@ const dispatchPromptsClickAction = (host: PromptsClickDispatchHost, save: SaveCo
                 throw new Error('Prompt card is missing data-prompt-id');
             }
             if (host.components.selectionController.isActive()) {
-                host.components.selectionController.togglePrompt(promptId);
+                if (shouldToggleSelectionForClick(event, host.components.selectionController.has(promptId))) host.components.selectionController.togglePrompt(promptId);
                 return;
             }
             if (host.state.editingPromptId === promptId) {
@@ -152,18 +148,7 @@ const dispatchPromptsClickAction = (host: PromptsClickDispatchHost, save: SaveCo
                     if (prompt) {
                         terminateHandledPromise(
                             (async (): Promise<void> => {
-                                const nameRaw = isPlainObject(prompt) ? prompt['name'] : null;
-                                const name = typeof nameRaw === 'string' && nameRaw.trim().length > 0 ? nameRaw.trim() : i18n.t('prompts.untitled');
-                                const confirmed = await requireDialogsService().showConfirmation({
-                                    owner: host.owners.services.mountScope,
-                                    title: i18n.t('prompts.modal.deletePrompt.title'),
-                                    message: i18n.t('prompts.modal.deletePrompt.message'),
-                                    description: name,
-                                    confirmText: i18n.t('prompts.modal.deletePrompt.confirm'),
-                                    cancelText: i18n.t('prompts.modal.deletePrompt.cancel'),
-                                    variant: 'danger'
-                                });
-                                if (!confirmed) {
+                                if (!(await confirmPromptDeletion(host, 1, prompt.name))) {
                                     return;
                                 }
                                 await deletePrompt(host, promptId);

@@ -2,26 +2,84 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer pages {
-    :where([data-section='chat'], [data-page-scope='chat']) .chat-sidebar-header {
-        background: var(--glass-surface-light);
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-sidebar-chrome {
+        position: relative;
+        isolation: isolate;
+        flex-shrink: 0;
+        z-index: var(--z-raised);
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) :is(.agent-todo-panel-container:not(.soai-dropdown-menu), .assistant-news-widget, .assistant-plan-widget, .assistant-weather-widget, .assistant-image-widget) {
+        background-color: var(--chat-conversation-header-surface);
+        background-image: var(--surface-raised-background);
+        -webkit-backdrop-filter: var(--chat-chrome-backdrop-filter);
+        backdrop-filter: var(--chat-chrome-backdrop-filter);
         color: var(--text-primary);
     }
 
-    :where([data-section='chat'], [data-page-scope='chat']) .agent-todo-panel-header {
+    :where([data-section='chat'], [data-page-scope='chat']) :is(.agent-todo-panel-container, .assistant-news-widget, .assistant-plan-widget, .assistant-weather-widget, .assistant-image-widget) {
+        box-shadow: var(--surface-card-shadow);
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) :is(.chat-sidebar-header, .chat-search-container, .agent-todo-panel-header:not(.ui-raised-header)) {
+        background: transparent;
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) :is(.chat-sidebar-chrome, .chat-conversation-header) {
+        background-color: var(--chat-conversation-header-surface);
+        background-image: var(--chat-conversation-header-lighting);
+        background-origin: border-box;
+        -webkit-backdrop-filter: var(--chat-chrome-backdrop-filter);
+        backdrop-filter: var(--chat-chrome-backdrop-filter);
         color: var(--text-primary);
     }
 
-    :where([data-section='chat'], [data-page-scope='chat']) .agent-todo-panel-header::before {
-        background: var(--glass-surface-darker);
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-conversation-header {
+        box-shadow: var(--chat-conversation-header-shadow);
     }
 
-    :where([data-section='chat'], [data-page-scope='chat']) .chat-search-container {
-        background: var(--glass-surface-darker);
-        color: var(--text-primary);
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-messages-area-shell::after {
+        --chat-global-header-overlap: inherit;
+        --chat-conversation-header-fold-progress: inherit;
+        --chat-conversation-header-rendered-inset: var(--chat-conversation-header-block-inset);
+
+        content: '';
+        position: absolute;
+        inset-block-start: calc(var(--chat-global-header-overlap) + var(--chat-conversation-header-rendered-inset));
+        inset-inline: calc(var(--chat-sidebar-dock-offset) + var(--chat-conversation-header-rendered-inset)) var(--chat-conversation-header-rendered-inset);
+        box-sizing: border-box;
+        block-size: var(--chat-conversation-header-height);
+        background-image: var(--chat-conversation-header-lighting);
+        background-origin: border-box;
+        background-position: var(--inline-end-edge) top;
+        background-repeat: no-repeat;
+        background-size: calc(var(--ui-scrollbar-inline-size) * var(--chat-conversation-header-docked)) 100%;
+        border: calc(var(--border-width-1) * var(--chat-conversation-header-docked)) solid var(--glass-border-strong);
+        border-block-end-width: 0;
+        border-start-start-radius: var(--chat-conversation-header-corner-radius);
+        border-start-end-radius: var(--chat-conversation-header-corner-radius);
+        translate: 0 calc((var(--chat-conversation-header-height) + var(--chat-conversation-header-rendered-inset)) * (var(--chat-conversation-header-fold-progress) - 1));
+        transition:
+            --chat-conversation-header-rendered-inset var(--chat-sidebar-dock-motion),
+            inset-inline-start var(--chat-sidebar-dock-motion),
+            border-radius var(--chat-sidebar-dock-motion),
+            border-width var(--chat-sidebar-dock-motion);
+        pointer-events: none;
+        z-index: var(--z-dropdown);
     }
 
-    :where([data-section='chat'], [data-page-scope='chat']) .chat-conversation-header.glass-surface--no-shadow {
-        background: var(--glass-surface-light);
-        color: var(--text-primary);
+    :where([data-section='chat'], [data-page-scope='chat']) :is(.chat-advanced-scroll, .conversation-find-spatial, .conversation-find-status),
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-previews-container > .glass-surface-strong::before,
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-input-wrapper.glass-surface-strong::before {
+        -webkit-backdrop-filter: var(--chat-chrome-backdrop-filter);
+        backdrop-filter: var(--chat-chrome-backdrop-filter);
+    }
+
+    @container ui-viewport (width > 900px) {
+        :where([data-section='chat'], [data-page-scope='chat']) :where(.chat-content-wrapper) .chat-main-container {
+            --glass-blur-base: none;
+            --glass-shadow-base: none;
+            --shadow-lift-soft: none;
+        }
     }
 }

@@ -1,6 +1,7 @@
 /* SoAI - Notifications feature notification center contracts [frontend/assets/ts/features/notifications/NotificationCenterContracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { HeaderLogPreview } from '@core/logging/protocols.ts';
 import type { ApiClient } from '@core/api/service.ts';
 import type { TaskOperationsApi } from '@core/tasks/protocols.ts';
 import { isFunction } from '@core/typeGuards.ts';
@@ -16,6 +17,7 @@ interface NotificationCenterDependencies {
     apiClient: ApiClient;
     stream: NotificationCenterStreamManager;
     taskOperations: TaskOperationsApi;
+    createLogPreview?: (hide: () => void) => HeaderLogPreview;
 }
 
 const validateNotificationCenterDependencies = (dependencies: NotificationCenterDependencies): void => {

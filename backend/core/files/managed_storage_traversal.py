@@ -13,7 +13,10 @@ from core.files.managed_storage_errors import (
     FileStorageSecurityError,
 )
 from core.files.path_policy import ensure_path_within_base_lexical
-from core.files.secure_open_flags import secure_read_only_open_flags
+from core.files.secure_open_flags import (
+    secure_directory_search_open_flags,
+    secure_read_only_open_flags,
+)
 from core.files.windows_reparse_points import is_windows_reparse_point
 from core.filesystem.descriptor_io import open_descriptor
 
@@ -222,8 +225,13 @@ def open_storage_directory_stack(
     directory_parts: list[str],
     *,
     missing_segment_returns_none: bool,
+    search_only: bool = False,
 ) -> list[int] | None:
-    base_flags = secure_read_only_open_flags(directory=True)
+    base_flags = (
+        secure_directory_search_open_flags()
+        if search_only
+        else secure_read_only_open_flags(directory=True)
+    )
     file_descriptor_stack: list[int] = []
     completed = False
     try:

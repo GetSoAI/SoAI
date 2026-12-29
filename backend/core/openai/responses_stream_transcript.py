@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from core.errors.exceptions import StateError
 from core.openai.completion_token_progress import CompletionTokenSnapshotCursor
 from core.openai.response_terminal_policy import (
@@ -14,10 +16,13 @@ from core.openai.response_terminal_policy import (
 )
 from core.openai.responses_provider_events import (
     ResponsesProviderStreamError,
-    decode_responses_provider_frame,
+    validate_responses_provider_frame,
 )
 from core.openai.responses_provider_state import ResponsesProviderState
-from core.types.json import JSONDict
+
+if TYPE_CHECKING:
+    from core.openai.sse_block_decoder import DecodedSSEBlock
+    from core.types.json import JSONDict
 
 __all__ = ("ResponsesStreamTranscript",)
 
@@ -34,11 +39,6 @@ class ResponsesStreamTranscript:
         self._finalized = False
         self._token_cursor = CompletionTokenSnapshotCursor()
 
-    def consume_frame(self, frame: str) -> None:
-        if self._finalized:
-            raise ResponsesProviderStreamError("Responses transcript is already finalized.")
-        self._consume_frame(frame)
-
     def finalize(self) -> JSONDict:
         self._finalized = True
         return self.build_result_payload()
@@ -46,6 +46,10 @@ class ResponsesStreamTranscript:
     @property
     def terminal_observed(self) -> bool:
         return self._terminal_observed
+
+    @property
+    def output_indexes(self) -> tuple[int, ...]:
+        return self._state.output_indexes
 
     def build_result_payload(self) -> JSONDict:
         if not self._terminal_observed:
@@ -64,14 +68,22 @@ class ResponsesStreamTranscript:
         return dict(usage) if isinstance(usage, dict) else None
 
     def get_visible_text(self) -> str:
-        return "".join(self._iter_output_text(types={"output_text"}))
+        return "".join(self._iter_output_text(self._output_items(), types={"output_text"}))
 
     def get_thinking_text(self) -> str:
-        return "".join(self._iter_output_text(types={"reasoning_text", "summary_text"}))
+        return "".join(
+            self._iter_output_text(self._output_items(), types={"reasoning_text", "summary_text"})
+        )
+
+    def get_separate_commentary_text(self) -> str:
+        return ""
 
     def get_tool_calls(self) -> list[JSONDict]:
+        return self._project_tool_calls(self._output_items())
+
+    def _project_tool_calls(self, items: list[JSONDict]) -> list[JSONDict]:
         tool_calls: list[JSONDict] = []
-        for item in self._output_items():
+        for item in items:
             if item.get("type") != "function_call":
                 continue
             call_id = item.get("call_id")
@@ -90,38 +102,50 @@ class ResponsesStreamTranscript:
         return tool_calls
 
     def drain_completion_token_fragments(self) -> tuple[str, ...]:
+        items = self._output_items()
         return self._token_cursor.take(
-            visible_text=self.get_visible_text(),
-            thinking_text=self.get_thinking_text(),
-            tool_calls=self.get_tool_calls(),
+            visible_text="".join(self._iter_output_text(items, types={"output_text"})),
+            thinking_text="".join(
+                self._iter_output_text(items, types={"reasoning_text", "summary_text"})
+            ),
+            tool_calls=self._project_tool_calls(items),
         )
 
-    def _consume_frame(self, frame: str) -> None:
-        decoded = decode_responses_provider_frame(frame)
+    def consume_decoded_frame(self, frame: DecodedSSEBlock) -> None:
+        if self._finalized:
+            raise ResponsesProviderStreamError("Responses transcript is already finalized.")
+        decoded = validate_responses_provider_frame(frame)
         for payload in decoded.payloads:
-            if self._terminal_observed:
+            self.consume_payload(payload)
+
+    def consume_payload(self, payload: JSONDict) -> JSONDict:
+        if self._finalized:
+            raise ResponsesProviderStreamError("Responses transcript is already finalized.")
+        if self._terminal_observed:
+            raise ResponsesProviderStreamError(
+                "Responses provider emitted a payload after the terminal event."
+            )
+        if is_terminal_response_payload(payload):
+            response = payload.get("response")
+            if not isinstance(response, dict):
                 raise ResponsesProviderStreamError(
-                    "Responses provider emitted a payload after the terminal event."
+                    "Provider returned a malformed terminal Responses event."
                 )
-            if is_terminal_response_payload(payload):
-                response = payload.get("response")
-                if not isinstance(response, dict):
-                    raise ResponsesProviderStreamError(
-                        "Provider returned a malformed terminal Responses event."
-                    )
-                terminal_status = response_status_from_event(payload)
-                event_type = coerce_response_event_type(payload.get("type"))
-                if event_type != response_status_to_event_type(terminal_status):
-                    raise ResponsesProviderStreamError(
-                        "Provider returned an inconsistent terminal Responses event."
-                    )
-                if not is_successful_response_status(terminal_status):
-                    raise ResponsesProviderStreamError(
-                        "Responses provider did not complete successfully."
-                    )
-                self._terminal_observed = True
-                self._terminal_status = terminal_status
-            self._state.observe(self._state.normalize_event_indexes(payload))
+            terminal_status = response_status_from_event(payload)
+            event_type = coerce_response_event_type(payload.get("type"))
+            if event_type != response_status_to_event_type(terminal_status):
+                raise ResponsesProviderStreamError(
+                    "Provider returned an inconsistent terminal Responses event."
+                )
+            if not is_successful_response_status(terminal_status):
+                raise ResponsesProviderStreamError(
+                    "Responses provider did not complete successfully."
+                )
+            self._terminal_observed = True
+            self._terminal_status = terminal_status
+        normalized = self._state.normalize_event_indexes(payload)
+        self._state.observe(normalized)
+        return normalized
 
     def _output_items(self) -> list[JSONDict]:
         response = self._state.build_response_json(status=self._terminal_status or "completed")
@@ -132,9 +156,9 @@ class ResponsesStreamTranscript:
             else []
         )
 
-    def _iter_output_text(self, *, types: set[str]) -> list[str]:
+    def _iter_output_text(self, items: list[JSONDict], *, types: set[str]) -> list[str]:
         values: list[str] = []
-        for item in self._output_items():
+        for item in items:
             for field in ("content", "summary"):
                 parts = item.get(field)
                 if not isinstance(parts, list):

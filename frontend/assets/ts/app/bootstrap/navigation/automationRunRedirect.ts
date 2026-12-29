@@ -7,7 +7,8 @@ import { navigationResult } from '@core/navigationMiddleware.ts';
 import type { RouterMiddleware } from '@core/routing/router/guards.ts';
 import type { NavigationContext } from '@core/routing/router/types.ts';
 import { isString } from '@core/typeGuards.ts';
-import { buildChatConversationRoute, normalizeConversationId } from '@features/chat/public.ts';
+import { buildChatConversationRoute } from '@core/chat/chatRoutes.ts';
+import { normalizeConversationId } from '@features/chat/public.ts';
 import type { AutomationDataService } from '@features/automation/public.ts';
 import { AUTOMATION_RUN_QUERY_KEY } from '@core/routeregistry/reconstruction.ts';
 

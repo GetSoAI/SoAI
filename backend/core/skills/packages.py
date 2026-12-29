@@ -103,7 +103,7 @@ def validate_skill_package(upload: bytes, *, filename: str) -> SkillPackage:
     if filename == "SKILL.md":
         members = (create_skill_member("SKILL.md", False, upload),)
         wrapper = None
-    elif filename.lower().endswith(".zip"):
+    elif filename.lower().endswith((".zip", ".skill")):
         members, wrapper = _read_archive(upload)
     else:
         raise build_skill_error("skill_invalid_package", reason="invalid_filename")

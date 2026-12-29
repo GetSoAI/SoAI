@@ -72,9 +72,11 @@ async def start_ws_chat_stream_agent_turn_admission(
                     ),
                 )
             )
-            runtime.agent_turn_id = request_context.agent_turn_id
-            runtime.agent_turn_execution_token = request_context.agent_turn_execution_token
-            runtime.agent_turn_cancellation_id = turn_primitives.turn_cancellation_id
+            runtime.bind_agent_turn(
+                turn_id=turn_primitives.turn_id,
+                execution_token=request_context.agent_turn_execution_token,
+                cancellation_id=turn_primitives.turn_cancellation_id,
+            )
         return first_iteration_cancellation_id
 
     return await run_ws_chat_stream_admission_lifecycle(

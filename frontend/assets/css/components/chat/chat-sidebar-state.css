@@ -2,60 +2,60 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    @property --chat-sidebar-reveal {
-        syntax: '<number>';
-        inherits: false;
-        initial-value: 0;
-    }
-
-    @property --chat-sidebar-dock {
-        syntax: '<number>';
-        inherits: false;
-        initial-value: 0;
-    }
-
-    :where(.chat-container) .chat-content-wrapper {
-        --chat-sidebar-open-width: var(--chat-sidebar-width);
-    }
-
     :where(.chat-container) .chat-sidebar {
-        --chat-sidebar-reveal: 0;
         display: flex;
         flex-direction: column;
         overflow: hidden;
         position: absolute;
-        inset-block: 0;
+        inset-block: var(--chat-global-header-overlap) 0;
         inset-inline-start: 0;
         z-index: var(--z-raised);
-        width: calc(var(--chat-sidebar-open-width) * var(--chat-sidebar-reveal));
-        opacity: var(--chat-sidebar-reveal);
+        width: var(--chat-sidebar-open-width);
+        translate: calc(-100% * var(--dir-sign));
+        opacity: 0;
         visibility: hidden;
         transition:
-            --chat-sidebar-reveal var(--duration-300) var(--ease-material),
-            visibility var(--duration-300) var(--ease-linear),
-            box-shadow var(--duration-300) var(--ease-material);
+            translate var(--chat-sidebar-motion),
+            opacity var(--chat-sidebar-motion),
+            border-radius var(--chat-sidebar-motion),
+            padding-block var(--chat-sidebar-motion),
+            visibility var(--chat-sidebar-motion-duration) var(--ease-linear);
     }
 
     :where(.chat-container) .chat-sidebar:is(.is-open, .is-peeking) {
-        --chat-sidebar-reveal: 1;
+        translate: 0;
+        opacity: 1;
         visibility: visible;
     }
 
     :where(.chat-container) .chat-sidebar.glass-surface-strong {
         --glass-surface-bg: transparent;
+        border-width: 0;
+        border-radius: var(--chat-pane-edge-radius);
+        padding-inline: var(--border-width-1);
+        padding-block: var(--chat-frame-border-width) calc(var(--border-width-1) + var(--ui-safe-area-inset-bottom) - var(--chat-frame-safe-area-inset));
         box-shadow: none;
+    }
+
+    :where(.chat-container) .chat-sidebar.glass-surface-strong::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border: var(--border-width-1) solid var(--glass-border-strong);
+        border-radius: inherit;
+        z-index: var(--z-dropdown);
+        pointer-events: none;
     }
 
     :where(.chat-container) .chat-sidebar::before {
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
-        transition:
-            background-color var(--duration-300) var(--ease-material),
-            backdrop-filter var(--duration-300) var(--ease-material);
     }
 
     :where(.chat-container) .chat-sidebar.is-peeking {
         --glass-surface-bg: var(--glass-surface-strong);
+        border-start-end-radius: var(--border-radius);
+        border-end-end-radius: var(--border-radius);
         box-shadow: 0 12px 32px color-mix(in srgb, var(--shadow-medium) 40%, transparent);
     }
 
@@ -64,47 +64,21 @@
         backdrop-filter: var(--glass-blur-base);
     }
 
-    :where(.chat-container) .chat-content-wrapper > .chat-main-container {
-        --chat-sidebar-dock: 0;
-        margin-inline-start: calc((var(--chat-sidebar-open-width) + var(--layout-container-padding)) * var(--chat-sidebar-dock));
+    :where(.chat-container) .chat-sidebar > .chat-sidebar-chrome {
+        margin-inline: calc(-1 * var(--border-width-1));
     }
 
-    :where(.chat-container) .chat-sidebar.is-open ~ .chat-main-container {
-        --chat-sidebar-dock: 1;
+    :where(.chat-container) .chat-sidebar-chrome > :is(.chat-sidebar-header, .chat-search-container) {
+        padding-inline: calc(var(--layout-chat-header-padding) + var(--border-width-1));
     }
 
     @container ui-viewport (width > 900px) {
         :where(.chat-container) .chat-sidebar > * {
             width: calc(var(--chat-sidebar-open-width) - 2 * var(--border-width-1));
         }
-    }
 
-    @container ui-viewport (width <= 1200px) {
-        :where(.chat-container) .chat-content-wrapper {
-            --chat-sidebar-open-width: var(--chat-sidebar-width-mobile);
-        }
-    }
-
-    @container ui-viewport (width <= 900px) {
-        :where(.chat-container) .chat-sidebar {
-            inset: 0;
-            width: 100%;
-            transform: translateX(calc((var(--chat-sidebar-reveal) - 1) * 100% * var(--dir-sign)));
-        }
-
-        :where(.chat-container) .chat-content-wrapper > .chat-main-container {
-            --chat-main-reveal: calc(1 - var(--chat-sidebar-dock));
-            flex: 1 1 100%;
-            width: 100%;
-            min-width: 0;
-            margin-inline-start: 0;
-            opacity: var(--chat-main-reveal);
-            transform: translateX(calc(var(--chat-sidebar-dock) * 100% * var(--dir-sign)));
-        }
-
-        :where(.chat-container) .chat-sidebar.is-open ~ .chat-main-container {
-            visibility: hidden;
-            pointer-events: none;
+        :where(.chat-container) .chat-sidebar > .chat-sidebar-chrome {
+            width: var(--chat-sidebar-open-width);
         }
     }
 }

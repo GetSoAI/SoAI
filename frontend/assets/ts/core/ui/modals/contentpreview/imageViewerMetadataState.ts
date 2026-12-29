@@ -1,28 +1,37 @@
 /* SoAI - Content preview image viewer metadata state [frontend/assets/ts/core/ui/modals/contentpreview/imageViewerMetadataState.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { resolveFileMimeType } from '@core/media/mimeTypes.ts';
+import { resolveContentPreviewMediaFormatLabel } from '@core/ui/modals/contentpreview/mediaInfo.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
-import { loadContentPreviewImageMetadata, resolveContentPreviewImageFormatLabel, resolveContentPreviewImageSizeLabel } from '@core/ui/modals/contentpreview/imageViewerMetadata.ts';
+import { loadContentPreviewImageMetadata, resolveContentPreviewImageSizeLabel } from '@core/ui/modals/contentpreview/imageViewerMetadata.ts';
 import type { ContentPreviewImageViewerRefs } from '@core/ui/modals/contentpreview/imageViewerDom.ts';
-import type { ContentPreviewImageMetadata } from '@core/ui/modals/contentpreview/types.ts';
+import type { ContentPreviewImageMetadata, ContentPreviewSourceReference } from '@core/ui/modals/contentpreview/types.ts';
 
 type MountArguments = Readonly<{
     refs: ContentPreviewImageViewerRefs;
     sourceUrl: string;
+    title: string;
+    sourceReference: ContentPreviewSourceReference | null;
     imageMetadata: ContentPreviewImageMetadata | null;
     metadataAbort: AbortController | null;
     setMetadataAbort: (controller: AbortController | null) => void;
     handleMetadataReady: () => void;
 }>;
 
-const applyContentPreviewImageViewerMetadata = ({ refs, sourceUrl, imageMetadata, metadataAbort, setMetadataAbort, handleMetadataReady }: MountArguments): void => {
+const applyContentPreviewImageViewerMetadata = ({ refs, sourceUrl, title, sourceReference, imageMetadata, metadataAbort, setMetadataAbort, handleMetadataReady }: MountArguments): void => {
     metadataAbort?.abort();
-    if (imageMetadata) {
-        refs.format.value.textContent = resolveContentPreviewImageFormatLabel(imageMetadata.contentType, sourceUrl);
-        refs.size.value.textContent = resolveContentPreviewImageSizeLabel(imageMetadata.contentLength);
-        setMetadataAbort(null);
+    const applyMetadata = (metadata: ContentPreviewImageMetadata): void => {
+        refs.format.value.textContent = resolveContentPreviewMediaFormatLabel({ contentType: metadata.contentType, sourceReference, sourceUrl, title, documentRef: refs.viewer.ownerDocument });
+        refs.size.value.textContent = resolveContentPreviewImageSizeLabel(metadata.contentLength);
         handleMetadataReady();
-        return;
+    };
+    if (imageMetadata) {
+        applyMetadata(imageMetadata);
+        if (!/^\/api\/v1\/webui\/conversations\/[^/]+\/attachments\/[^/?]+\/content(?:\?|$)/.test(sourceUrl)) {
+            setMetadataAbort(null);
+            return;
+        }
     }
 
     const nextAbort = new AbortController();
@@ -33,10 +42,11 @@ const applyContentPreviewImageViewerMetadata = ({ refs, sourceUrl, imageMetadata
             if (nextAbort.signal.aborted) {
                 return;
             }
-            refs.format.value.textContent = resolveContentPreviewImageFormatLabel(metadata.contentType, sourceUrl);
-            refs.size.value.textContent = resolveContentPreviewImageSizeLabel(metadata.contentLength);
             setMetadataAbort(null);
-            handleMetadataReady();
+            applyMetadata({
+                contentType: resolveFileMimeType({ contentTypes: [metadata.contentType, imageMetadata?.contentType ?? null] }),
+                contentLength: metadata.contentLength ?? imageMetadata?.contentLength ?? null
+            });
         })()
     );
 };

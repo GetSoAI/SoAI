@@ -7,11 +7,11 @@ import math
 from typing import TYPE_CHECKING
 
 from core.metrics.usage import USAGE_METADATA_AUDIO_INPUT_BYTES, ModalityUsageRecord
+from core.studio.task_metadata import resolve_image_task_type
 from core.tasks.type_catalog import (
     TASK_TYPE_AUDIO_TRANSCRIPTION,
     TASK_TYPE_AUDIO_TRANSLATION,
     TASK_TYPE_IMAGE_EDIT,
-    TASK_TYPE_IMAGE_GENERATION,
     TASK_TYPE_IMAGE_VARIATION,
     TaskTypeId,
 )
@@ -53,15 +53,13 @@ def record_result_modality_usage(
             payload=payload,
         )
         return
-    if task.task_type in (
-        TASK_TYPE_IMAGE_GENERATION,
-        TASK_TYPE_IMAGE_EDIT,
-        TASK_TYPE_IMAGE_VARIATION,
-    ):
+    image_type = resolve_image_task_type(task.task_type, task.metadata)
+    if image_type is not None:
         _record_image_usage(
             queue=queue,
             metrics=metrics,
             task=task,
+            image_type=image_type,
             model_info=model_info,
             payload=payload,
         )
@@ -130,6 +128,7 @@ def _record_image_usage(
     queue: OrchestratorQueueProtocol,
     metrics: MetricsManagerProtocol,
     task: Task,
+    image_type: TaskTypeId,
     model_info: JSONDict,
     payload: JSONDict,
 ) -> None:
@@ -140,7 +139,7 @@ def _record_image_usage(
         metrics=metrics,
         task=task,
         model_info=model_info,
-        image_input_count=_count_image_inputs(task.task_type, request_payload),
+        image_input_count=_count_image_inputs(image_type, request_payload),
         image_output_count=_count_image_outputs(payload),
     )
 

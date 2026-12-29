@@ -22,6 +22,7 @@ const createCollectionRenderer = ({ resource, renderItem, loadingLabel, resolveC
     return new BoundedCollectionRenderer<CollectionItem>({
         resolveContainer,
         resolveEmptyState,
+        patchMountedItems: true,
         resolveItemIdentifier,
         loadingLabel: () => {
             const label = loadingLabel();

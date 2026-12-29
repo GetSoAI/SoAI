@@ -59,8 +59,8 @@ interface ModelCardStatusPort {
 interface ModelCardMetricsPort {
     formatStrategyLabel(strategy: JsonValue | null | undefined): string;
     formatNumber(number: number, options?: JsonObject): string;
-    resolveModelRequestCount(item: ModelData): number;
-    resolveModelTokenCount(item: ModelData): number;
+    resolveModelRequestCount(item: ModelData): number | null;
+    resolveModelTokenCount(item: ModelData): number | null;
 }
 
 interface ModelCardHost extends CardRendererHost {

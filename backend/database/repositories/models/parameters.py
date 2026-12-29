@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 import aiosqlite
 
+from core.serialization.json import serialize_json_compact_stable
 from core.timing.epoch import epoch_ms
 from database.core.data_conversions import SQLITE_BATCH_SIZE
 from database.core.json_codec import safe_json_deserialize, safe_json_serialize_value
@@ -20,9 +22,11 @@ from database.core.sqlite_numbers import coerce_required_int_from_sqlite_row
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
+    from database.core.sqlite_values import SQLiteRowDict
 
 __all__ = (
     "get_model_custom_parameters_query",
+    "get_model_custom_parameters_batch_query",
     "get_parameter_version_query",
     "get_universal_ids_with_custom_parameters_query",
     "sync_increment_parameter_version",
@@ -47,15 +51,36 @@ async def get_model_custom_parameters_query(
 ) -> JSONDict:
     rows = await query_to_dicts(
         database,
-        "SELECT param_key, param_value FROM models_parameters WHERE universal_id = ?",
+        "SELECT universal_id, param_key, param_value FROM models_parameters WHERE universal_id = ?",
         (universal_id,),
     )
-    result: JSONDict = {}
+    return _group_model_custom_parameters(rows).get(universal_id, {})
+
+
+async def get_model_custom_parameters_batch_query(
+    database: aiosqlite.Connection, universal_ids: list[str]
+) -> dict[str, JSONDict]:
+    if not universal_ids:
+        return {}
+    rows = await query_to_dicts(
+        database,
+        """SELECT universal_id, param_key, param_value FROM models_parameters
+        WHERE universal_id IN (SELECT value FROM json_each(?))""",
+        (serialize_json_compact_stable(universal_ids),),
+    )
+    return _group_model_custom_parameters(rows)
+
+
+def _group_model_custom_parameters(rows: Iterable[SQLiteRowDict]) -> dict[str, JSONDict]:
+    result: dict[str, JSONDict] = {}
     for row in rows:
+        universal_id = row.get("universal_id")
         param_key_value = row.get("param_key")
-        if isinstance(param_key_value, str):
-            raw_value = safe_json_deserialize(row.get("param_value"), None)
-            result[param_key_value] = raw_value
+        if not isinstance(universal_id, str) or not isinstance(param_key_value, str):
+            continue
+        if universal_id not in result:
+            result[universal_id] = {}
+        result[universal_id][param_key_value] = safe_json_deserialize(row.get("param_value"), None)
     return result
 
 

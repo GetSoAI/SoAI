@@ -8,16 +8,24 @@ from core.errors.exceptions import StateError, ValidationError
 from core.media.tesseract_languages import require_ocr_language
 from core.serialization.json import serialize_json_compact_stable_strict
 from core.serialization.json_parsing import MAX_JSON_NESTING_DEPTH, parse_json_value
-from core.types.json import JSONDict, JSONValue, is_json_value
+from core.studio.configuration_preferences import (
+    STUDIO_CONFIGURATION_FIELD,
+    merge_studio_configuration,
+)
+from core.types.json import JSONDict, JSONValue, is_json_dict, is_json_value
 from core.types.json_value import copy_json_dict
 from core.users.update_history import merge_update_history_preferences
+from core.validation.record_fields import require_bool
 
 __all__ = (
+    "STUDIO_NOTIFICATIONS_ENABLED",
     "assert_supported_user_preferences",
     "decode_stored_user_preferences",
     "merge_user_preference_values",
     "serialize_user_preferences",
 )
+
+STUDIO_NOTIFICATIONS_ENABLED = "studio_notifications_enabled"
 
 _ALLOWED_USER_PREFERENCES_TOP_LEVEL_KEYS = frozenset(
     {
@@ -90,8 +98,22 @@ def serialize_user_preferences(preferences: JSONDict) -> str:
 def merge_user_preference_values(current: JSONDict, patch: JSONDict) -> JSONDict:
     assert_supported_user_preferences(current)
     assert_supported_user_preferences(patch)
+    settings = patch.get("settings")
+    if isinstance(settings, dict) and STUDIO_NOTIFICATIONS_ENABLED in settings:
+        require_bool(
+            settings[STUDIO_NOTIFICATIONS_ENABLED],
+            label=STUDIO_NOTIFICATIONS_ENABLED,
+            build_error=ValidationError,
+        )
     merged = copy_json_dict(current)
     deep_merge(merged, copy_json_dict(patch), expand_dots=False)
+    if is_json_dict(settings) and STUDIO_CONFIGURATION_FIELD in settings:
+        merged_settings = merged.get("settings")
+        if not is_json_dict(merged_settings):
+            raise StateError("Studio configuration requires account settings.")
+        merged_settings[STUDIO_CONFIGURATION_FIELD] = merge_studio_configuration(
+            current, settings[STUDIO_CONFIGURATION_FIELD]
+        )
     merge_update_history_preferences(current, patch, merged)
     assert_supported_user_preferences(merged)
     return merged

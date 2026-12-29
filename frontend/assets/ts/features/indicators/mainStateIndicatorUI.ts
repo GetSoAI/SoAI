@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { dom } from '@core/dom/dom.ts';
+import { applyTextContent } from '@core/dom/textContent.ts';
+import { syncAttributeValue } from '@core/dom/patching.ts';
 import { requireDocument } from '@core/environment/public.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { MAIN_STATE_DEFINITIONS, type StatusDefinition } from '@core/state/constants.ts';
@@ -114,7 +116,7 @@ const resolveDefinitionDescription = (state: string): string => {
         case 'STOPPING':
             return i18n.t('statusCatalog.main.stopping');
         case 'UNKNOWN':
-            return i18n.t('statusCatalog.main.offline');
+            return i18n.t('statusCatalog.default.unknown');
     }
     throw new Error(`Unsupported main state "${state}"`);
 };
@@ -139,10 +141,10 @@ const ensureLabel = (element: HTMLElement): HTMLElement => {
     if (!label) {
         const doc = element.ownerDocument ?? requireDocument();
         label = doc.createElement('span');
-        label.className = labelClass;
+        if (label.className !== labelClass) label.className = labelClass;
         element.appendChild(label);
     } else {
-        label.className = labelClass;
+        if (label.className !== labelClass) label.className = labelClass;
     }
     return label;
 };
@@ -159,14 +161,14 @@ const resolveIndicatorClassName = (element: HTMLElement | null): string => {
 const updateColor = (element: HTMLElement, color: string): void => {
     const variant = element?.dataset?.['mainStateVariant'];
     if (variant === 'dashboard') {
-        element.dataset['color'] = color;
+        syncAttributeValue(element, 'data-color', color);
     } else {
         const indicator = optionalChildHTMLElement(element, '.status-indicator');
         if (!indicator) {
             return;
         }
-        indicator.className = resolveIndicatorClassName(element);
-        indicator.classList.add(color);
+        const className = `${resolveIndicatorClassName(element)} ${color}`;
+        if (indicator.className !== className) indicator.className = className;
     }
 };
 
@@ -175,17 +177,17 @@ const updateLabel = (element: HTMLElement, description: string): void => {
     if (variant === 'dashboard') {
         const textElement = optionalChildHTMLElement(element, '.status-main-text');
         if (textElement) {
-            textElement.textContent = description;
+            applyTextContent(textElement, description);
         }
     } else {
         const label = ensureLabel(element);
-        label.textContent = description;
+        applyTextContent(label, description);
     }
 };
 
 const applyMetadata = (element: HTMLElement, description: string, normalized: string): void => {
-    element.dataset['state'] = normalized;
-    element.setAttribute('aria-label', description);
+    syncAttributeValue(element, 'data-state', normalized);
+    syncAttributeValue(element, 'aria-label', description);
     setTooltipText(element, description);
 };
 

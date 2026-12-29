@@ -2,15 +2,19 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { toTrustedUiHtml, type TrustedHtml } from '@core/security/public.ts';
+import { renderConfigurationField } from '@core/forms/configurationFieldMarkup.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { renderModalFooterActionButton, renderModalFooterCloseButton } from '@core/modals/footerButtons.ts';
 import { renderDynamicSplitModalFooterContent } from '@core/modals/scaffold.ts';
 import { modalUiId } from '@core/modals/uiIds.ts';
 import type { ApiKey, ApiKeyQuotaSummary } from '@core/settings/contracts.ts';
-import { renderSettingItem, renderSettingsGroup } from '@core/settings/settingsMarkup.ts';
+import { EMPTY_UI_HTML, joinUiHtml, uiAttr, uiAttributes, uiHtml } from '@core/security/uiHtml.ts';
+import { renderFieldErrorMarkup } from '@core/ui/forms/fieldError.ts';
+import type { ApiKeyQuotaEditorData } from '@core/api/contracts/apiKeyQuotaContracts.ts';
 import { renderEmptyState } from '@core/ui/emptyState.ts';
 import { renderStandardDropdownSelectControl } from '@core/ui/dropdown/selectControl.ts';
-import { QUOTA_WINDOWS, renderQuotaWindowStatus } from '@features/settings/apikeys/quotaPresentation.ts';
+import { QUOTA_WINDOWS } from '@core/settings/quotaWindows.ts';
+import { renderQuotaWindowStatus } from '@features/settings/apikeys/quotaPresentation.ts';
 import { serverEpochMs } from '@core/time/clock.ts';
 import type { ApiKeysManagerHost } from '@features/settings/apikeys/types.ts';
 
@@ -29,7 +33,7 @@ const resolveQuotaModeLabel = (mode: 'none' | 'tokens' | 'requests'): string => 
     }
 };
 
-const renderApiKeyQuotaStatusPreview = (host: ApiKeysManagerHost, summary: ApiKeyQuotaSummary): TrustedHtml => {
+const renderApiKeyQuotaStatusPreview = (host: { api: Pick<ApiKeysManagerHost['api'], 'sanitizeHtml' | 'sanitizeAttribute'> }, summary: ApiKeyQuotaSummary): TrustedHtml => {
     const unit = summary.status.unit;
     if (unit !== 'tokens' && unit !== 'requests') {
         return renderEmptyState({ title: i18n.t('settings.apiKeys.quota.noneConfigured'), className: 'ui-empty-state--simple' });
@@ -46,87 +50,51 @@ interface QuotaModalUsers {
     assignedUserId: number | null;
 }
 
-const buildApiKeyQuotaModalBody = (host: ApiKeysManagerHost, key: ApiKey, summary: ApiKeyQuotaSummary, modalId: string, userAssignment: QuotaModalUsers | null): TrustedHtml => {
-    const modeValue = summary.config.mode;
-    type QuotaMode = 'none' | 'tokens' | 'requests';
-    const quotaModes: QuotaMode[] = ['none', 'tokens', 'requests'];
-    const modeOptions = quotaModes
-        .map((mode) => {
-            const label = resolveQuotaModeLabel(mode);
-            const selected = mode === modeValue ? ' selected' : '';
-            return `<option value="${mode}"${selected} data-modal-localize="text">${host.api.sanitizeHtml(label)}</option>`;
-        })
-        .join('');
+const buildApiKeyQuotaModalBody = (host: ApiKeysManagerHost, key: ApiKey, summary: ApiKeyQuotaEditorData, modalId: string, userAssignment: QuotaModalUsers | null): TrustedHtml => {
+    const fieldId = (token: string): string => modalUiId(modalId, token);
+    const selectField = (token: string, label: string, hint: string, options: TrustedHtml): TrustedHtml => renderConfigurationField({ modalId, token, label, hint, control: toTrustedUiHtml(renderStandardDropdownSelectControl(uiHtml`<select id="${uiAttr(fieldId(token))}" class="form-input">${options}</select>`.html)) });
+    const modes: readonly ApiKeyQuotaSummary['config']['mode'][] = ['none', 'tokens', 'requests'];
+    const mode = selectField('mode', i18n.t('settings.apiKeys.quota.modal.modeLabel'), i18n.t('settings.apiKeys.quota.modal.modeHelp'), joinUiHtml(modes.map((value) => uiHtml`<option value="${uiAttr(value)}"${uiAttributes({ selected: value === summary.config.mode })} data-modal-localize="text">${resolveQuotaModeLabel(value)}</option>`)));
+    const assigned = userAssignment?.assignedUserId ?? null;
+    const users = userAssignment?.users ?? [];
+    const assignment = userAssignment
+        ? selectField(
+              'assigned-user',
+              i18n.t('settings.apiKeys.quota.modal.assignedUserLabel'),
+              i18n.t('settings.apiKeys.quota.modal.assignedUserHelp'),
+              uiHtml`
+        <option value="" data-modal-localize="text">${i18n.t('settings.apiKeys.quota.modal.assignedUserNone')}</option>
+        ${assigned !== null && !users.some((user) => user.id === assigned) ? uiHtml`<option value="${uiAttr(assigned)}" selected>#${assigned}</option>` : EMPTY_UI_HTML}
+        ${joinUiHtml(users.map((user) => uiHtml`<option value="${uiAttr(user.id)}"${uiAttributes({ selected: user.id === assigned })}>${user.username}</option>`))}`
+          )
+        : EMPTY_UI_HTML;
 
-    const hourlyLimitValue = summary.config.hourly?.limitUnits ?? '';
-    const hourlyWindowValue = summary.config.hourly?.windowHours ?? '';
-    const dailyLimitValue = summary.config.daily?.limitUnits ?? '';
-    const weeklyLimitValue = summary.config.weekly?.limitUnits ?? '';
-    const monthlyLimitValue = summary.config.monthly?.limitUnits ?? '';
     const limitPlaceholder = i18n.t('settings.apiKeys.quota.modal.unlimitedPlaceholder');
-    const windowHoursPlaceholder = i18n.t('settings.apiKeys.quota.modal.windowHoursPlaceholder');
+    const windowPlaceholder = i18n.t('settings.apiKeys.quota.modal.windowHoursPlaceholder');
+    const numeric = (token: string, label: string, value: number | null | undefined, placeholder: string, hint?: string): TrustedHtml => renderConfigurationField({ modalId, token, label, hint, control: uiHtml`<input id="${uiAttr(fieldId(token))}" type="number" min="1" step="1" class="form-input" value="${uiAttr(value ?? '')}" placeholder="${uiAttr(placeholder)}" data-modal-localize="placeholder">${renderFieldErrorMarkup(fieldId(`${token}-error`))}` });
 
-    const keyLabel = key.label ? host.api.sanitizeHtml(key.label) : `<em>${i18n.t('settings.apiKeys.keyItem.prefix')}</em>`;
-    const keyPrefix = host.api.sanitizeHtml(key.prefix || '');
-    const usagePreview = renderApiKeyQuotaStatusPreview(host, summary).html;
-    const notice = `<p class="setting-help api-key-quota-modal-note" data-modal-localize="text">${i18n.t('settings.apiKeys.quota.modal.saveResetsUsage')}</p>`;
-
-    const userAssignmentItem = userAssignment
-        ? (() => {
-              const noneLabel = i18n.t('settings.apiKeys.quota.modal.assignedUserNone');
-              const userOptions = [`<option value="" data-modal-localize="text">${host.api.sanitizeHtml(noneLabel)}</option>`]
-                  .concat(
-                      userAssignment.users.map((user) => {
-                          const selected = user.id === userAssignment.assignedUserId ? ' selected' : '';
-                          return `<option value="${host.api.sanitizeAttribute(user.id)}"${selected}>${host.api.sanitizeHtml(user.username)}</option>`;
-                      })
-                  )
-                  .join('');
-              return renderSettingItem({
-                  label: i18n.t('settings.apiKeys.quota.modal.assignedUserLabel'),
-                  help: i18n.t('settings.apiKeys.quota.modal.assignedUserHelp'),
-                  control: renderStandardDropdownSelectControl(`<select id="${modalUiId(modalId, 'assigned-user')}" class="setting-input setting-input--wide">${userOptions}</select>`),
-                  className: 'full-width'
-              });
-          })()
-        : null;
-
-    return toTrustedUiHtml(
-        `<div class="api-key-quota-modal"><div class="api-key-quota-modal-key"><div class="api-key-quota-modal-key-header"><span class="api-key-label" data-modal-localize="text">${keyLabel}</span><span class="api-key-prefix"><code>${keyPrefix}...</code></span></div></div>${notice}<div class="api-key-quota-modal-status">${usagePreview}</div>${renderSettingsGroup([
-            ...(userAssignmentItem ? [userAssignmentItem] : []),
-            renderSettingItem({
-                label: i18n.t('settings.apiKeys.quota.modal.modeLabel'),
-                help: i18n.t('settings.apiKeys.quota.modal.modeHelp'),
-                control: renderStandardDropdownSelectControl(`<select id="${modalUiId(modalId, 'mode')}" class="setting-input setting-input--wide setting-input--full">${modeOptions}</select>`),
-                className: 'full-width'
-            }),
-            renderSettingItem({
-                label: i18n.t('settings.apiKeys.quota.windows.hourly'),
-                help: i18n.t('settings.apiKeys.quota.modal.hourlyHelp'),
-                control: `<div class="api-key-quota-modal-hourly"><input id="${modalUiId(modalId, 'hourly-limit')}" type="number" min="1" step="1" class="setting-input setting-input--full" value="${hourlyLimitValue}" placeholder="${host.api.sanitizeAttribute(limitPlaceholder)}" data-modal-localize="placeholder"><input id="${modalUiId(modalId, 'hourly-window')}" type="number" min="1" step="1" class="setting-input setting-input--full" value="${hourlyWindowValue}" placeholder="${host.api.sanitizeAttribute(windowHoursPlaceholder)}" data-modal-localize="placeholder"></div>`,
-                className: 'api-key-quota-modal-hourly-item'
-            }),
-            renderSettingItem({
-                label: i18n.t('settings.apiKeys.quota.windows.daily'),
-                help: i18n.t('settings.apiKeys.quota.modal.dailyHelp'),
-                control: `<input id="${modalUiId(modalId, 'daily-limit')}" type="number" min="1" step="1" class="setting-input setting-input--wide setting-input--full" value="${dailyLimitValue}" placeholder="${host.api.sanitizeAttribute(limitPlaceholder)}" data-modal-localize="placeholder">`
-            }),
-            renderSettingItem({
-                label: i18n.t('settings.apiKeys.quota.windows.weekly'),
-                help: i18n.t('settings.apiKeys.quota.modal.weeklyHelp'),
-                control: `<input id="${modalUiId(modalId, 'weekly-limit')}" type="number" min="1" step="1" class="setting-input setting-input--wide setting-input--full" value="${weeklyLimitValue}" placeholder="${host.api.sanitizeAttribute(limitPlaceholder)}" data-modal-localize="placeholder">`
-            }),
-            renderSettingItem({
-                label: i18n.t('settings.apiKeys.quota.windows.monthly'),
-                help: i18n.t('settings.apiKeys.quota.modal.monthlyHelp'),
-                control: `<input id="${modalUiId(modalId, 'monthly-limit')}" type="number" min="1" step="1" class="setting-input setting-input--wide setting-input--full" value="${monthlyLimitValue}" placeholder="${host.api.sanitizeAttribute(limitPlaceholder)}" data-modal-localize="placeholder">`
-            })
-        ])}</div>`
-    );
+    return uiHtml`<div class="api-key-quota-modal-key-header"><span class="api-key-label">${key.label || i18n.t('settings.apiKeys.keyItem.prefix')}</span><span class="api-key-prefix"><code>${key.prefix || ''}...</code></span></div>
+        <p class="form-help" data-modal-localize="text">${i18n.t('settings.apiKeys.quota.modal.saveResetsUsage')}</p>
+        <div id="${uiAttr(fieldId('save-notice'))}" class="form-disclaimer form-disclaimer-error" role="alert" data-presence data-presence-atomic hidden></div>
+        <div class="api-key-quota-modal-status">${renderApiKeyQuotaStatusPreview(host, summary)}</div>
+        <div class="configuration-field-grid">
+            ${assignment}${mode}
+            <div id="${uiAttr(fieldId('limits'))}" class="configuration-field-grid">
+                <div>
+                    <div class="configuration-field-grid ui-modal-grid">
+                        ${numeric('hourly-limit', i18n.t('settings.apiKeys.quota.windows.hourly'), summary.config.hourly?.limitUnits, limitPlaceholder)}
+                        ${numeric('hourly-window', windowPlaceholder, summary.config.hourly?.windowHours, windowPlaceholder)}
+                    </div>
+                    <p class="form-help" data-modal-localize="text">${i18n.t('settings.apiKeys.quota.modal.hourlyHelp')}</p>
+                </div>
+                ${numeric('daily-limit', i18n.t('settings.apiKeys.quota.windows.daily'), summary.config.daily?.limitUnits, limitPlaceholder, i18n.t('settings.apiKeys.quota.modal.dailyHelp'))}
+                ${numeric('weekly-limit', i18n.t('settings.apiKeys.quota.windows.weekly'), summary.config.weekly?.limitUnits, limitPlaceholder, i18n.t('settings.apiKeys.quota.modal.weeklyHelp'))}
+                ${numeric('monthly-limit', i18n.t('settings.apiKeys.quota.windows.monthly'), summary.config.monthly?.limitUnits, limitPlaceholder, i18n.t('settings.apiKeys.quota.modal.monthlyHelp'))}
+            </div>
+        </div>`;
 };
 
-const buildApiKeyQuotaModalFooter = (host: ApiKeysManagerHost, modalId: string): TrustedHtml => {
-    void host;
+const buildApiKeyQuotaModalFooter = (modalId: string): TrustedHtml => {
     const closeLabel = i18n.t('common.close');
     const saveLabel = i18n.t('common.save');
 

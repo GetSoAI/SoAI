@@ -7,6 +7,7 @@ import type { JsonValue } from '@core/types/jsonValues.ts';
 import { AnimationFrameRenderQueue } from '@core/animations/renderQueue.ts';
 import { DASHBOARD_SECTION_RENDER_ORDER } from '@pages/dashboard/contracts/constants.ts';
 import { applyDashboardLiveDataUpdate, type DashboardLiveDataContext, type DashboardLiveDataKey, type DashboardSectionId } from '@pages/dashboard/controllers/dashboardLiveData.ts';
+import { findDirectChildByClass } from '@core/dom/elementResolver.ts';
 
 interface KeyedListRow<T> {
     key: string;
@@ -26,15 +27,6 @@ interface DashboardSubscriptionSpec {
     resource: string;
     key: DashboardLiveDataKey;
 }
-
-const findDirectChildByClass = (content: HTMLElement, className: string): HTMLElement | null => {
-    for (const child of Array.from(content.children)) {
-        if (child instanceof HTMLElement && child.classList.contains(className)) {
-            return child;
-        }
-    }
-    return null;
-};
 
 const getKeyedRowMap = (list: HTMLElement): Map<string, HTMLElement> => {
     const keyedRows = new Map<string, HTMLElement>();
@@ -64,11 +56,11 @@ const syncKeyedList = <T>({ content, listClassName, rows, createList, createRow 
         }
     }
 
-    const previousOrder = [...keyedRows.keys()];
+    const previousOrder = new Map([...keyedRows.keys()].map((key, index) => [key, index]));
     const orderedRows = [...rows].sort((first, second) => {
-        const firstIndex = previousOrder.indexOf(first.key);
-        const secondIndex = previousOrder.indexOf(second.key);
-        return (firstIndex < 0 ? previousOrder.length : firstIndex) - (secondIndex < 0 ? previousOrder.length : secondIndex);
+        const firstIndex = previousOrder.get(first.key) ?? previousOrder.size;
+        const secondIndex = previousOrder.get(second.key) ?? previousOrder.size;
+        return firstIndex - secondIndex;
     });
     let reference: ChildNode | null = list.firstChild;
     for (let index = 0; index < orderedRows.length; index += 1) {
@@ -77,14 +69,19 @@ const syncKeyedList = <T>({ content, listClassName, rows, createList, createRow 
             throw new Error('Dashboard keyed list row missing at render index');
         }
         const existing = keyedRows.get(row.key);
-        const next = createRow(row.value, index);
-        const element = existing ?? next;
-        if (existing && existing.dataset['dashboardRowSignature'] !== row.signature) {
-            existing.className = next.className;
-            reconcileChildNodes(existing, Array.from(next.childNodes));
+        const signature = JSON.stringify([row.signature, index]);
+        let element = existing;
+        if (!element || element.dataset['dashboardRowSignature'] !== signature) {
+            const next = createRow(row.value, index);
+            if (element) {
+                if (element.className !== next.className) element.className = next.className;
+                reconcileChildNodes(element, Array.from(next.childNodes));
+            } else {
+                element = next;
+            }
         }
-        element.dataset['dashboardRowKey'] = row.key;
-        element.dataset['dashboardRowSignature'] = row.signature;
+        if (element.dataset['dashboardRowKey'] !== row.key) element.dataset['dashboardRowKey'] = row.key;
+        if (element.dataset['dashboardRowSignature'] !== signature) element.dataset['dashboardRowSignature'] = signature;
         insertWithPresence(list, element, reference);
         if (element !== reference) list.insertBefore(element, reference);
         reference = element.nextSibling;

@@ -7,13 +7,13 @@ import { uniqueSortedStrings } from '@core/normalize.ts';
 import { getPageControlSelectOptionValues, syncPageControlSelectValue } from '@core/pagecontrols/selectController.ts';
 import { formatBytes } from '@core/primitives/byteSize.ts';
 import { capitalize } from '@core/primitives/text.ts';
-import { isObject } from '@core/typeGuards.ts';
 import type { ResourceItem } from '@core/data/ClientDataHub.ts';
 import type { ModelRecord } from '@core/types/modelTypes.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import type { LatestUsageResource } from '@core/realtime/streammanager/resources/latestUsageResource.ts';
 import { MODELS_ACTION_MANAGE_VIRTUAL_MODELS } from '@core/models/pageActions.ts';
 import type { ModelPropertyInput } from '@pages/models/controllers/modelsModelProperties.ts';
+import { getCatalogModel } from '@pages/models/state/modelDiscoveryState.ts';
 import { normalizeModelRecordStrict } from '@pages/models/controllers/page/state.ts';
 
 interface ModelsStatsControllerDependencies {
@@ -22,7 +22,7 @@ interface ModelsStatsControllerDependencies {
     toggleClassName: (element: Element, className: string, enabled: boolean) => void;
     updateHeaderStat: (id: string, label: string, value: number | string) => void;
     queueResponsiveLayoutUpdate: () => void;
-    getCatalogPlugins: () => PluginRecord[];
+    getCatalogPlugins: () => PluginRecord[] | null;
     getModelStatus: (model: ModelPropertyInput) => string;
     isExternalProviderModel: (model: ModelPropertyInput) => boolean;
     getModelPlugin: (model: ModelPropertyInput) => string;
@@ -32,8 +32,8 @@ interface ModelsStatsControllerDependencies {
     };
     getModelDisplayName: (model: ModelPropertyInput) => string;
     getCollectionAllRaw: () => ResourceItem[];
-    resolveModelRequestCount: (model: ModelRecord) => number;
-    getAvailablePluginsCount: () => number;
+    resolveModelRequestCount: (model: ModelRecord) => number | null;
+    getAvailablePluginsCount: () => number | null;
     getFilterProvider: () => string;
     setFilterProvider: (value: string) => void;
     persistFilterProvider: (value: string) => void;
@@ -45,7 +45,7 @@ interface ModelsStatsController {
     updateStats: () => void;
     populateProviderFilter: () => void;
     updateVirtualModelsButtonVisibility: () => void;
-    updateLastUsedStat: (latestUsage?: LatestUsageResource) => void;
+    updateLastUsedStat: (latestUsage?: LatestUsageResource | null) => void;
 }
 
 const createModelsStatsController = (dependencies: ModelsStatsControllerDependencies): ModelsStatsController => {
@@ -54,8 +54,9 @@ const createModelsStatsController = (dependencies: ModelsStatsControllerDependen
     let virtualModelsButtonHidden: boolean | null = null;
     let virtualModelsButtonElement: Element | null = null;
     let currentLatestUsage: LatestUsageResource | null = null;
+    let currentProviderCount: number | null = null;
 
-    const applyLastUsedStat = (latestUsage?: LatestUsageResource): boolean => {
+    const applyLastUsedStat = (latestUsage?: LatestUsageResource | null): boolean => {
         if (latestUsage !== undefined) currentLatestUsage = latestUsage;
         const identity = currentLatestUsage?.identity ?? null;
         const model = identity ? dependencies.models.find(identity) : null;
@@ -69,14 +70,16 @@ const createModelsStatsController = (dependencies: ModelsStatsControllerDependen
         return true;
     };
 
-    const updateLastUsedStat = (latestUsage?: LatestUsageResource): void => {
+    const updateLastUsedStat = (latestUsage?: LatestUsageResource | null): void => {
         if (applyLastUsedStat(latestUsage)) dependencies.queueResponsiveLayoutUpdate();
     };
 
     const updateVirtualModelsButtonVisibility = (): void => {
         const button = dependencies.optionalUI(MODELS_ACTION_MANAGE_VIRTUAL_MODELS);
         if (!button) return;
-        const hidden = dependencies.getAvailablePluginsCount() === 0;
+        const availablePluginsCount = dependencies.getAvailablePluginsCount();
+        if (availablePluginsCount === null) return;
+        const hidden = availablePluginsCount === 0;
         if (virtualModelsButtonElement === button && virtualModelsButtonHidden === hidden) return;
         virtualModelsButtonElement = button;
         virtualModelsButtonHidden = hidden;
@@ -84,33 +87,40 @@ const createModelsStatsController = (dependencies: ModelsStatsControllerDependen
     };
 
     const updateStats = (): void => {
-        const stats = { total: 0, local: 0, virtual: 0, loaded: 0, totalSize: 0, requests: 0, orphaned: 0 };
+        const stats = { total: 0, local: 0, virtual: 0, loaded: 0, totalSize: 0, orphaned: 0 };
+        let requests: number | null = 0;
         const all = dependencies.getCollectionAllRaw();
-        for (const entry of all) {
-            if (!isObject(entry)) continue;
+        for (const row of all) {
+            const entry = getCatalogModel(row);
+            if (!entry) continue;
             stats.total++;
             const sizeValue = entry['sizeBytes'];
             stats.totalSize += typeof sizeValue === 'number' ? sizeValue : 0;
             const modelRecord = normalizeModelRecordStrict(entry, 'ModelsStatsController.updateStats');
-            stats.requests += dependencies.resolveModelRequestCount(modelRecord);
+            const modelRequests = dependencies.resolveModelRequestCount(modelRecord);
+            requests = requests === null || modelRequests === null ? null : requests + modelRequests;
             if (entry['type'] === 'virtual') stats.virtual++;
             else if (!dependencies.isExternalProviderModel(entry)) stats.local++;
             if (entry['isOrphaned'] === true) stats.orphaned++;
             if (dependencies.getModelStatus(entry) === 'READY') stats.loaded++;
         }
 
-        const providerCount = dependencies.getCatalogPlugins().reduce((total, plugin) => {
-            const countValue = plugin.stats?.providerCount;
-            return total + (typeof countValue === 'number' ? countValue : 0);
-        }, 0);
+        const catalogPlugins = dependencies.getCatalogPlugins();
+        if (catalogPlugins !== null) {
+            currentProviderCount = catalogPlugins.reduce((total, plugin) => {
+                const countValue = plugin.stats?.providerCount;
+                return total + (typeof countValue === 'number' ? countValue : 0);
+            }, 0);
+        }
+        const providerCount = currentProviderCount;
 
         const displayedStats = [
             { id: 'total-models', label: i18n.plural('models.stats.totalModels', stats.total, { count: stats.total }), value: stats.total },
             { id: 'local-models', label: i18n.plural('models.stats.local_models', stats.local, { count: stats.local }), value: stats.local },
             { id: 'virtual-models', label: i18n.plural('models.stats.virtualModels', stats.virtual, { count: stats.virtual }), value: stats.virtual },
             { id: 'loaded-models', label: i18n.plural('models.stats.loaded', stats.loaded, { count: stats.loaded }), value: stats.loaded },
-            { id: 'external-models', label: i18n.plural('models.stats.externalProviders', providerCount, { count: providerCount }), value: providerCount },
-            { id: 'requests-total', label: i18n.plural('models.stats.requests', stats.requests, { count: stats.requests }), value: stats.requests }
+            { id: 'external-models', label: i18n.plural('models.stats.externalProviders', providerCount ?? 0, { count: providerCount ?? 0 }), value: providerCount ?? i18n.t('common.notAvailableShort') },
+            { id: 'requests-total', label: i18n.plural('models.stats.requests', requests ?? 0, { count: requests ?? 0 }), value: requests ?? i18n.t('common.notAvailableShort') }
         ];
         let presentationChanged = false;
         for (const displayed of displayedStats) {

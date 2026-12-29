@@ -1,18 +1,14 @@
-"""SoAI - MCP ripgrep count mode for grep_files [backend/mcp/tools/grep_ripgrep_run_count.py]"""
+"""SoAI - MCP ripgrep file and line counts for grep_files [backend/mcp/tools/grep_ripgrep_run_count.py]"""
 # SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 from __future__ import annotations
 
-from mcp.tools.grep_ripgrep_arguments import (
-    build_base_ripgrep_args,
-    resolve_search_target,
-)
-from mcp.tools.grep_ripgrep_events import iterate_decoded_lines_with_poll
+from mcp.tools.error import MCPToolError
+from mcp.tools.grep_ripgrep_arguments import resolve_search_target
+from mcp.tools.grep_ripgrep_events import read_record_with_poll
 from mcp.tools.grep_ripgrep_process import (
-    drain_process_uninterruptible,
-    raise_for_returncode,
-    read_stderr,
-    spawn_ripgrep_process,
+    finish_ripgrep_process,
+    open_ripgrep_process,
     terminate_process,
 )
 from mcp.tools.grep_types import GrepFileMatch, GrepRequest, GrepResult
@@ -20,44 +16,36 @@ from mcp.tools.grep_types import GrepFileMatch, GrepRequest, GrepResult
 __all__ = ("run_count",)
 
 
-async def run_count(binary_path: str, request: GrepRequest) -> GrepResult:
-    args = build_base_ripgrep_args(binary_path, request)
-    args.extend(["-c", "--null", "--with-filename"])
-    args.append(request.pattern)
-    args.append(resolve_search_target(request))
-    proc, stdout = await spawn_ripgrep_process(args)
-    entries: list[tuple[str, int]] = []
-    seen: set[str] = set()
-    target = request.head_limit + request.offset
+async def run_count(args: list[str], request: GrepRequest) -> GrepResult:
+    count_lines = request.output_mode == "count"
+    args.extend(["-c", "--with-filename"] if count_lines else ["--files-with-matches"])
+    args.extend(["--null", "-e", request.pattern, resolve_search_target(request)])
+    files: list[GrepFileMatch] = []
+    skipped = 0
     truncated = False
-    try:
-        async for text in iterate_decoded_lines_with_poll(stdout, proc):
-            separator_index = text.find("\0")
-            if separator_index <= 0:
-                continue
-            path = text[:separator_index]
-            count_str = text[separator_index + 1 :]
-            if not count_str.isdigit():
-                continue
-            if path in seen:
-                continue
-            seen.add(path)
-            entries.append((path, int(count_str)))
-            if len(entries) >= target:
+    async with open_ripgrep_process(args, request) as (proc, stdout, stderr):
+        while record := await read_record_with_poll(stdout, proc, b"\0"):
+            if not record.endswith(b"\0"):
+                raise MCPToolError(-32603, "Incomplete ripgrep path.")
+            if len(files) == request.head_limit:
                 truncated = True
                 terminate_process(proc)
                 break
-    finally:
-        terminated = truncated
-        await drain_process_uninterruptible(proc, terminated=terminated)
-    stderr_output = await read_stderr(proc)
-    raise_for_returncode(proc, truncated=truncated, stderr_text=stderr_output)
-    entries.sort(key=lambda item: item[0])
-    sliced = entries[request.offset : request.offset + request.head_limit]
-    files = tuple(GrepFileMatch(path=path, match_count=count, lines=()) for path, count in sliced)
+            count = 1
+            if count_lines:
+                raw_count = (await read_record_with_poll(stdout, proc)).strip()
+                if not raw_count.isdigit():
+                    raise MCPToolError(-32603, "Invalid ripgrep count.")
+                count = int(raw_count)
+            if skipped < request.offset:
+                skipped += 1
+                continue
+            path = record[:-1].decode("utf-8", errors="replace")
+            files.append(GrepFileMatch(path=path, match_count=count, lines=()))
+        await finish_ripgrep_process(proc, stderr, truncated=truncated)
     return GrepResult(
-        files=files,
+        files=tuple(files),
         truncated=truncated,
-        total_matches=sum(count for _, count in sliced),
+        total_matches=sum(entry.match_count for entry in files),
         truncated_reason="head_limit" if truncated else None,
     )

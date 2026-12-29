@@ -1,6 +1,7 @@
 /* SoAI - Chat feature follower coordinator [frontend/assets/ts/features/chat/chatstreamservice/followerCoordinator.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isActiveStreamingSession } from '@features/chat/chatstreamservice/activeStreamingSession.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import { optionalTrimmedString } from '@core/types/payloadValueReaders.ts';
@@ -65,6 +66,7 @@ class ChatStreamFollowerCoordinator {
         }
         if (session && session.transportMode === 'follower') {
             session.active = false;
+            this.#runtime.activityChanged?.();
             this.#sessions.delete(normalizedConvId);
         }
     }
@@ -187,6 +189,7 @@ class ChatStreamFollowerCoordinator {
             this.#releaseFollowerSession(key, convId, session, pump);
         };
         const onMatchedStreamEvent = (): void => {
+            if (!isActiveStreamingSession(session)) this.#runtime.activityChanged?.();
             if (!session.active) {
                 session.active = true;
             }
@@ -268,6 +271,7 @@ class ChatStreamFollowerCoordinator {
             return;
         }
         session.active = false;
+        this.#runtime.activityChanged?.();
         if (normalizedConvId && this.#sessions.get(normalizedConvId) === session) {
             this.#sessions.delete(normalizedConvId);
         }

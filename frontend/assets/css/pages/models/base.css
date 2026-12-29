@@ -19,10 +19,6 @@
         top: 30px;
     }
 
-    :where([data-section='models'], [data-page-scope='models']) .model-card > .ui-collection-card__action-bar > .ui-round-button:not(.ui-round-button--inline):nth-child(3) {
-        top: 53px;
-    }
-
     :where([data-section='models'], [data-page-scope='models']) :is(.model-id, .model-universal-id, .provider-url) {
         font-family: var(--font-family-mono);
     }
@@ -30,17 +26,6 @@
     :where([data-section='models'], [data-page-scope='models']) .no-parameters svg {
         margin-bottom: var(--space-4);
         opacity: 0.6;
-    }
-
-    :where([data-section='models'], [data-page-scope='models']) :is(.repository-link svg, .variant-check-advisory-icon svg) {
-        stroke: currentColor;
-        fill: none;
-    }
-
-    :where([data-section='models'], [data-page-scope='models']) .repository-link svg {
-        flex-shrink: 0;
-        width: 12px;
-        height: 12px;
     }
 
     :where([data-section='models'], [data-page-scope='models']).download-model-modal .modal-body {
@@ -70,11 +55,6 @@
 
         --presence-scale-from: 1;
         --presence-blur-from: 0;
-    }
-
-    :where([data-section='models'], [data-page-scope='models']).download-model-modal .modal-body:has(.download-model-selected-model-bar:is(:not(.u-hidden), [data-presence-state='exiting'])) + .modal-footer {
-        border-top: 0;
-        box-shadow: none;
     }
 
     :where([data-section='models'], [data-page-scope='models']).download-model-modal .download-model-selected-model-label {
@@ -173,7 +153,6 @@
 
     :where([data-section='models'], [data-page-scope='models']) .variant-check-entry--selected {
         border-color: var(--accent-primary);
-        box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-primary) 35%, transparent);
         background: color-mix(in srgb, var(--accent-primary) 9%, var(--glass-surface-medium) 91%);
     }
 
@@ -252,5 +231,69 @@
 
     :where([data-section='models'], [data-page-scope='models']) .variant-check-badge.variant-check-badge--meta {
         --status-badge-color: var(--accent-blue);
+    }
+
+    :where([data-section='models'], [data-page-scope='models']) .model-discovery-card {
+        color: var(--text-tertiary);
+    }
+
+    :where([data-section='models'], [data-page-scope='models']) .model-discovery-status {
+        position: relative;
+        pointer-events: none;
+        display: grid;
+        place-items: center;
+        padding: var(--layout-collection-card-content-padding-block) var(--layout-collection-card-content-padding-inline);
+        text-align: center;
+    }
+
+    :where([data-section='models'], [data-page-scope='models']) .model-discovery-warning {
+        inline-size: var(--space-10);
+        block-size: var(--space-10);
+        color: var(--text-secondary);
+        opacity: 0.7;
+    }
+
+    :where([data-section='models'], [data-page-scope='models']) .model-discovery-status:has(.model-discovery-feedback) {
+        flex: 1 1 0;
+        min-block-size: 0;
+        grid-template-rows: auto minmax(0, 1fr);
+        align-content: start;
+        padding-block-start: var(--space-10);
+        row-gap: var(--space-2);
+        padding-inline: var(--space-4);
+    }
+
+    :where([data-section='models'], [data-page-scope='models']) .model-discovery-feedback {
+        display: grid;
+        grid-row: 2;
+        align-self: start;
+        inline-size: 100%;
+        min-block-size: 0;
+        max-block-size: 100%;
+        overflow: auto;
+        overflow-wrap: anywhere;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        scrollbar-gutter: stable;
+        pointer-events: auto;
+    }
+
+    :where([data-section='models'], [data-page-scope='models']) .model-discovery-feedback:focus-visible {
+        outline: var(--control-focus-ring-width) solid var(--control-focus-ring-color);
+        outline-offset: var(--control-focus-ring-offset);
+    }
+
+    :where([data-section='models'], [data-page-scope='models']) .model-discovery-status .inline-loading-status {
+        flex-direction: column;
+        gap: var(--space-3);
+        max-inline-size: 100%;
+    }
+
+    :where([data-section='models'], [data-page-scope='models']) .model-discovery-row {
+        color: var(--text-tertiary);
+    }
+
+    :where([data-section='models'], [data-page-scope='models']) .model-discovery-row .inline-loading-status {
+        white-space: normal;
     }
 }

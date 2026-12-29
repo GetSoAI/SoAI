@@ -3,6 +3,7 @@
 
 import { i18n } from '@core/i18n/index.ts';
 import type { McpServer, McpServerCreateResponse } from '@core/mcp/contracts.ts';
+import { resolveHandledOperationCause } from '@core/operationErrorNotifier.ts';
 import { setStatusSurface } from '@core/ui/statusSurface.ts';
 import type { McpServerFormData } from '@features/settings/mcp/mcpManagerTypes.ts';
 import { isMcpServerOauthAuth, isMcpServerOauthFlow, resolveCreatedMcpServerAuthType } from '@features/settings/mcp/mcpServerFormRules.ts';
@@ -113,8 +114,14 @@ const formatSaveResult = (inputArguments: { persistedServer: McpServer; finalMod
     };
 };
 
-const buildPartialCreateOrUpdateFailure = (dependencies: McpServerModalSaveDependencies, persistedServer: McpServer, inputArguments: { changed: boolean; shouldReload: boolean }): McpServerModalSaveResult => {
-    const message = i18n.t('settings.mcp.notifications.serverSaveFailed');
+const resolveServerSaveFailureMessage = (error: Error, saved: boolean, fallbackCause: string | null = null): string => {
+    const cause = resolveHandledOperationCause(error) ?? fallbackCause;
+    if (!saved) return cause ?? i18n.t('settings.mcp.notifications.serverSaveFailed');
+    return cause === null ? i18n.t('settings.mcp.notifications.serverSavedNotConnected') : i18n.t('settings.mcp.notifications.serverSavedNotConnectedReason', { reason: cause });
+};
+
+const buildPartialCreateOrUpdateFailure = (dependencies: McpServerModalSaveDependencies, persistedServer: McpServer, inputArguments: { error: Error; fallbackCause?: string; changed: boolean; shouldReload: boolean }): McpServerModalSaveResult => {
+    const message = resolveServerSaveFailureMessage(inputArguments.error, inputArguments.changed, inputArguments.fallbackCause);
     dependencies.host.execution.feedback.show(message, 'error');
     setStatusSurface({
         surface: dependencies.summary,
@@ -130,4 +137,4 @@ const buildPartialCreateOrUpdateFailure = (dependencies: McpServerModalSaveDepen
 };
 
 export type { McpServerModalMode, McpServerModalSaveDependencies, McpServerModalSaveOptions, McpServerModalSaveResult };
-export { buildCreatedServerFromPayload, buildPartialCreateOrUpdateFailure, buildPersistedServerFromPayload, formatSaveResult, normalizeCreatedServerId, reloadAfterPartialSaveFailure, resolveNoChangePayloadMessage, requireReloadedPersistedServer };
+export { buildCreatedServerFromPayload, buildPartialCreateOrUpdateFailure, buildPersistedServerFromPayload, formatSaveResult, normalizeCreatedServerId, reloadAfterPartialSaveFailure, resolveNoChangePayloadMessage, resolveServerSaveFailureMessage, requireReloadedPersistedServer };

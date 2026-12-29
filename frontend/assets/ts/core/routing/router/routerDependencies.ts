@@ -70,10 +70,6 @@ interface StateService {
     setTabState: (key: string, value: JsonValue | null | undefined) => void;
 }
 
-interface CleanupManagerService {
-    cleanupAll: () => Promise<void>;
-}
-
 interface ErrorHandlerService {
     error: (module: string, message: string, error?: Error) => void;
     warn: (module: string, message: string, error?: Error) => void;
@@ -112,7 +108,6 @@ interface RouterDependencies {
     api: ApiService;
     streamManager: StreamManagerService;
     state: StateService;
-    cleanupManager: CleanupManagerService;
     ResourceTracker: ResourceTrackerClass;
     errorHandler: ErrorHandlerService;
     PageOutlet: PageOutletConstructor;
@@ -123,4 +118,4 @@ interface RouterDependencies {
     getSidebarService: () => SidebarServiceContract | null;
 }
 
-export type { SidebarServiceContract, ApiService, AuthService, CleanupManagerService, DomService, ErrorBoundaryClass, ErrorBoundaryInstance, ErrorHandlerService, PageOutletService, ResourceTrackerClass, ResourceTrackerInstance, RouterDependencies, RouterEventEmitter, StateService, StorageService, StreamManagerService };
+export type { SidebarServiceContract, ApiService, AuthService, DomService, ErrorBoundaryClass, ErrorBoundaryInstance, ErrorHandlerService, PageOutletService, ResourceTrackerClass, ResourceTrackerInstance, RouterDependencies, RouterEventEmitter, StateService, StorageService, StreamManagerService };

@@ -5,13 +5,16 @@ import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
-import { joinUiHtml, uiAttr, uiHtml } from '@core/security/uiHtml.ts';
+import { joinUiHtml, uiAttr, uiAttributes, uiHtml } from '@core/security/uiHtml.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import { getIconSync } from '@core/ui/icons/iconservice/public.ts';
 
 interface FileDropAreaRenderConfig {
-    id: string;
-    action: string;
+    id?: string;
+    localizeInModal?: boolean;
+    action?: string;
+    className?: string;
+    hidden?: boolean;
     title: string;
     hint: string;
     icons: readonly IconName[];
@@ -29,12 +32,15 @@ interface FileDropAreaBinding {
 }
 
 const renderFileDropArea = (config: FileDropAreaRenderConfig): TrustedHtml => {
-    const icons = joinUiHtml(config.icons.map((iconName) => uiHtml`<span class="ui-file-drop-area-icon" aria-hidden="true">${getIconSync(iconName, { size: 20, strokeWidth: 1.5 })}</span>`));
-    return uiHtml`<button id="${uiAttr(config.id)}" class="ui-file-drop-area" type="button" aria-label="${uiAttr(config.title)}" data-tooltip="${uiAttr(config.title)}" data-action="${uiAttr(config.action)}" data-modal-localize="aria-label data-tooltip">
+    const localizeInModal = config.localizeInModal !== false;
+    const textAttributes = uiAttributes({ 'data-modal-localize': localizeInModal ? 'text' : null });
+    const icons = joinUiHtml(config.icons.map((iconName) => uiHtml`<span class="ui-file-drop-area-icon" aria-hidden="true">${getIconSync(iconName, { size: 20, strokeWidth: 1.5, ...(!localizeInModal && { attributes: { 'aria-hidden': 'true', focusable: 'false' } }) })}</span>`));
+    const localization = uiAttributes(localizeInModal ? { 'data-modal-localize': 'aria-label data-tooltip' } : { 'data-modal-localize-label': 'true' });
+    return uiHtml`<button ${uiAttributes({ id: config.id, 'data-action': config.action, 'aria-hidden': config.hidden === undefined ? null : String(config.hidden) })} class="${uiAttr(['ui-file-drop-area', config.className, config.hidden ? 'u-hidden' : ''].filter(Boolean).join(' '))}" type="button" aria-label="${uiAttr(config.title)}" data-tooltip="${uiAttr(config.title)}" ${localization}>
         <span class="ui-file-drop-area-icons">${icons}</span>
         <span class="ui-file-drop-area-copy">
-            <strong class="ui-file-drop-area-title" data-modal-localize="text">${config.title}</strong>
-            <span class="ui-file-drop-area-hint" data-modal-localize="text">${config.hint}</span>
+            <strong class="ui-file-drop-area-title" ${textAttributes}>${config.title}</strong>
+            <span class="ui-file-drop-area-hint" ${textAttributes}>${config.hint}</span>
         </span>
     </button>`;
 };
@@ -183,5 +189,25 @@ const bindFileDropArea = (binding: FileDropAreaBinding): void => {
     );
 };
 
-export { bindFileDropArea, hasTransferFiles, renderFileDropArea, transferHasSingleFileMatching };
+const isImageFile = (file: File): boolean => file.type.startsWith('image/');
+
+const bindFileInputDrop = (element: HTMLElement, input: HTMLInputElement, timers: { setTimer(callback: () => void, delay: number): number | null; clearTimer(id: number | null): void }, isEnabled: () => boolean, acceptsFile: (file: File) => boolean): (() => void) => {
+    const controller = new AbortController();
+    bindFileDropArea({
+        element,
+        signal: controller.signal,
+        isEnabled: () => !input.disabled && isEnabled(),
+        acceptsDrop: (event) => transferHasSingleFileMatching(event, acceptsFile),
+        onFilesDropped: (_files, event) => {
+            if (!event.dataTransfer) return;
+            input.files = event.dataTransfer.files;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        },
+        setTimer: (callback, delay) => timers.setTimer(callback, delay),
+        clearTimer: (id) => timers.clearTimer(id ?? null)
+    });
+    return () => controller.abort();
+};
+
+export { bindFileDropArea, bindFileInputDrop, hasTransferFiles, isImageFile, renderFileDropArea, transferHasSingleFileMatching };
 export type { FileDropAreaBinding, FileDropAreaRenderConfig };

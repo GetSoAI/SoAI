@@ -6,6 +6,7 @@ export type ChatAttachmentsTranslationKey =
     | 'chat.attachments.badge.knowledge'
     | 'chat.attachments.badge.soaiLink'
     | 'chat.attachments.conversationInputQueue'
+    | 'chat.attachments.draftItems'
     | 'chat.attachments.knowledgeStillProcessing'
     | 'chat.attachments.modal.emptyAll'
     | 'chat.attachments.modal.emptyAttachments'
@@ -45,6 +46,7 @@ export type ChatAttachmentsTranslationKey =
     | 'chat.attachments.showMore'
     | 'chat.attachments.soaiPathLinkAdded.plural'
     | 'chat.attachments.soaiPathLinkAdded.singular'
+    | 'chat.attachments.status.checkUnavailable'
     | 'chat.attachments.status.error'
     | 'chat.attachments.status.largeTruncated'
     | 'chat.attachments.status.processing'
@@ -52,4 +54,5 @@ export type ChatAttachmentsTranslationKey =
     | 'chat.attachments.status.referenceOnly'
     | 'chat.attachments.status.separator'
     | 'chat.attachments.status.soaiPathLink'
+    | 'chat.attachments.textPreviewTruncated'
     | 'chat.attachments.unavailableReupload';

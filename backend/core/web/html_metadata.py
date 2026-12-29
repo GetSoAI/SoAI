@@ -16,6 +16,7 @@ from core.serialization.json_parsing import parse_json_value
 
 __all__ = (
     "PageMetadata",
+    "extract_html_icon_links",
     "extract_html_text_excerpt",
     "extract_html_title",
     "extract_page_metadata",
@@ -169,3 +170,20 @@ def extract_html_text_excerpt(*, html_text: str, max_chars: int) -> str:
     if not normalized:
         return ""
     return normalized[:max_chars]
+
+
+def extract_html_icon_links(soup: BeautifulSoup) -> tuple[str, tuple[str, ...]]:
+    head = soup.head
+    if head is None:
+        return "", ()
+    base = head.find("base", href=True)
+    base_href = base.get("href") if base else None
+    icons: list[str] = []
+    for link in head.find_all("link", href=True):
+        relations = link.get("rel")
+        href = link.get("href")
+        if not isinstance(relations, list) or not isinstance(href, str):
+            continue
+        if any(isinstance(token, str) and token.lower() == "icon" for token in relations):
+            icons.append(href.strip())
+    return base_href if isinstance(base_href, str) else "", tuple(icons)

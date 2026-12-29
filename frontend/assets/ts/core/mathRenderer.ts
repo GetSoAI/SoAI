@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import katex from 'katex';
+import { replaceRichTextMath } from '@core/richtextrenderer/richTextInlineSyntax.ts';
 import type { SanitizerApi } from '@core/pagecontext/public.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 
@@ -42,13 +43,13 @@ class MathRenderer {
         let hasBlockMath = false;
         let hasInlineMath = false;
 
-        processedText = this.#processBlockMath(processedText, createPlaceholder);
+        processedText = this.#processMath(processedText, 'block', createPlaceholder);
         if (processedText !== text) {
             hasBlockMath = true;
         }
 
         const afterBlockMath = processedText;
-        processedText = this.#processInlineMath(processedText, createPlaceholder);
+        processedText = this.#processMath(processedText, 'inline', createPlaceholder);
         if (processedText !== afterBlockMath) {
             hasInlineMath = true;
         }
@@ -56,21 +57,9 @@ class MathRenderer {
         return { processedText, hasBlockMath, hasInlineMath };
     }
 
-    #processBlockMath(text: string, createPlaceholder?: PlaceholderCreator): string {
-        const blockMathPattern = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g;
-        return text.replace(blockMathPattern, (_match, dollarContent: string, bracketContent: string) => {
-            const renderedMath = this.#renderMath((dollarContent ?? bracketContent ?? '').trim(), true);
-            if (!createPlaceholder) {
-                return renderedMath;
-            }
-            return createPlaceholder(renderedMath);
-        });
-    }
-
-    #processInlineMath(text: string, createPlaceholder?: PlaceholderCreator): string {
-        const inlineMathPattern = /(?<!\$)\$(?!\$)(?!\s)([^\$\n]+?)(?<!\s)\$(?!\$)(?!\d)|\\\(([\s\S]*?)\\\)/g;
-        return text.replace(inlineMathPattern, (_match, dollarContent: string, parenContent: string) => {
-            const renderedMath = this.#renderMath((dollarContent ?? parenContent ?? '').trim(), false);
+    #processMath(text: string, type: 'block' | 'inline', createPlaceholder?: PlaceholderCreator): string {
+        return replaceRichTextMath(text, type, ({ content }) => {
+            const renderedMath = this.#renderMath(content.trim(), type === 'block');
             if (!createPlaceholder) {
                 return renderedMath;
             }

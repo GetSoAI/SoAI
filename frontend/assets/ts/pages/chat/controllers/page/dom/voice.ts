@@ -3,41 +3,19 @@
 
 import { setSelectValueAndSyncDefault } from '@core/dom/selectSelection.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { getCurrentLocale } from '@core/languageservice/service.ts';
-import { resolveOpenAiEndpointModelId } from '@core/models/modelIdentity.ts';
+import { replaceChildrenFromTrustedHtml } from '@core/dom/html.ts';
 import { modalUiSelector } from '@core/modals/uiIds.ts';
 import { supportsOpenAIEndpointForModel } from '@core/openai/capabilityChecks.ts';
+import { isSelectableSpeechSynthesisModel, renderSpeechModelOptions } from '@core/speechsetup/modelSelector.ts';
 import { SPEECH_SETUP_REFRESH_EVENT } from '@core/speechsetup/view.ts';
 import type { ModelData } from '@core/types/modelTypes.ts';
 import { CHAT_CONFIGURATION_MODAL_ID, type ChatParameters } from '@features/chat/public.ts';
 import type { ChatPageDomHost } from '@pages/chat/controllers/page/dom/contracts.ts';
 
-const isAudioSpeechCapableModel = (model: ModelData): boolean => supportsOpenAIEndpointForModel(model, 'audio_speech');
 const isAudioTranscriptionCapableModel = (model: ModelData): boolean => supportsOpenAIEndpointForModel(model, 'audio_transcriptions');
 
-const appendAudioModelOptions = (selectElement: HTMLSelectElement, autoLabel: string, selectedValue: string, modelIds: string[]): void => {
-    const document = selectElement.ownerDocument;
-    const autoOption = document.createElement('option');
-    autoOption.value = 'auto';
-    autoOption.textContent = autoLabel;
-
-    const sortedModelIds = [...new Set(modelIds.filter((id) => id.trim()))];
-    sortedModelIds.sort((firstValue, secondValue) => firstValue.localeCompare(secondValue, getCurrentLocale()));
-
-    selectElement.replaceChildren();
-    selectElement.append(autoOption);
-    for (const id of sortedModelIds) {
-        const option = document.createElement('option');
-        option.value = id;
-        option.textContent = id;
-        selectElement.append(option);
-    }
-    if (selectedValue !== 'auto' && !sortedModelIds.includes(selectedValue)) {
-        const selectedOption = document.createElement('option');
-        selectedOption.value = selectedValue;
-        selectedOption.textContent = `${selectedValue} (${i18n.t('common.notAvailable')})`;
-        selectElement.append(selectedOption);
-    }
+const appendAudioModelOptions = (selectElement: HTMLSelectElement, autoLabel: string, selectedValue: string, models: ModelData[]): void => {
+    replaceChildrenFromTrustedHtml({ element: selectElement, html: renderSpeechModelOptions(selectedValue, models, autoLabel), context: selectElement });
     setSelectValueAndSyncDefault(selectElement, selectedValue || 'auto');
     selectElement.dispatchEvent(new Event(SPEECH_SETUP_REFRESH_EVENT, { bubbles: true }));
 };
@@ -48,10 +26,7 @@ const updateVoiceAudioModelSelect = (host: Pick<ChatPageDomHost, 'pageDom'>, inp
         return;
     }
     const selectedValue = inputArguments.selectedValue && inputArguments.selectedValue.trim() ? inputArguments.selectedValue.trim() : 'auto';
-    const modelIds = inputArguments.models
-        .filter(inputArguments.predicate)
-        .map(resolveOpenAiEndpointModelId)
-        .filter((modelId) => modelId.trim());
+    const modelIds = inputArguments.models.filter(inputArguments.predicate);
     appendAudioModelOptions(selectElement, inputArguments.autoLabel, selectedValue, modelIds);
 };
 
@@ -61,7 +36,7 @@ const updateVoiceAudioModelOptions = (host: Pick<ChatPageDomHost, 'pageDom'>, mo
         selectedValue: parameters.voiceTtsModel,
         autoLabel: i18n.t('chat.configuration.voice.ttsModelAuto'),
         models,
-        predicate: isAudioSpeechCapableModel
+        predicate: isSelectableSpeechSynthesisModel
     };
     const sttArguments = {
         selectorToken: 'voice-stt-model-select',

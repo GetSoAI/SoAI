@@ -45,7 +45,8 @@
         padding-top: var(--space-2);
     }
 
-    .chat-inline-media-card--link.chat-inline-media-card[data-media-type-label]:not(:has(.chat-inline-media-card__media[data-media-type-label]))::before {
+    .chat-inline-media-card--link.chat-inline-media-card[data-media-type-label]:not(:has(.chat-inline-media-card__media[data-media-type-label]))::before,
+    .chat-inline-media-card__media[data-media-type-label]::before {
         content: attr(data-media-type-label);
         position: absolute;
         top: var(--space-2);
@@ -61,19 +62,6 @@
     .chat-inline-media-card--unavailable.chat-inline-media-card[data-media-type-label]::before {
         content: attr(data-media-type-label);
         justify-self: end;
-        font-size: var(--font-size-compact-plus);
-        letter-spacing: var(--tracking-08em);
-        text-transform: var(--text-case-label);
-        color: var(--surface-code-label);
-        pointer-events: none;
-    }
-
-    .chat-inline-media-card__media[data-media-type-label]::before {
-        content: attr(data-media-type-label);
-        position: absolute;
-        top: var(--space-2);
-        inset-inline-end: var(--space-2);
-        z-index: var(--z-raised);
         font-size: var(--font-size-compact-plus);
         letter-spacing: var(--tracking-08em);
         text-transform: var(--text-case-label);
@@ -220,11 +208,6 @@
         border-radius: var(--border-radius);
         padding: var(--space-2);
         background: color-mix(in srgb, var(--glass-surface-light) 88%, var(--glass-underlay-surface));
-    }
-
-    .chat-inline-media-card--error {
-        border-color: color-mix(in srgb, var(--status-red) 55%, var(--glass-border-strong));
-        background: color-mix(in srgb, var(--status-red) 8%, var(--glass-surface-strong));
     }
 
     .chat-inline-media-card--error .chat-inline-media-card__copy.code-copy-btn {

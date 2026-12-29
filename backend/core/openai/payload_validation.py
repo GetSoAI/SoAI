@@ -16,15 +16,10 @@ if TYPE_CHECKING:
     from core.types.json import JSONDict
 
 __all__ = (
-    "RERANK_API_PROVIDERS",
     "decode_streaming_text_chunk",
     "normalize_inference_payload_messages",
     "sanitize_openai_request_messages",
     "validate_model_settings",
-)
-
-RERANK_API_PROVIDERS = frozenset(
-    ("cohere", "jina", "voyage", "mixedbread.ai", "pinecone", "isaacus"),
 )
 
 

@@ -38,10 +38,6 @@ class AutomationPageActivationController {
         this.#dependencies = dependencies;
     }
 
-    getPreferencesCorruptError(): Error | null {
-        return this.#dependencies.preferencesStatus.error;
-    }
-
     isPreferencesCorrupt(): boolean {
         return this.#dependencies.preferencesStatus.isCorrupt;
     }

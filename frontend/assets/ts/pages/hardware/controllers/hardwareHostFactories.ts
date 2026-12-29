@@ -15,15 +15,6 @@ interface HardwareCardElementFactoryDependencies {
     createElement: (tagName: string, attrs: ElementOptions, child?: string | Node) => Element;
 }
 
-interface NetworkCardHostFactoryDependencies {
-    createElement: (tagName: string, options?: { className?: string }, child?: string | Node) => HTMLElement;
-    updateText: (element: Element, text: string) => void;
-    optionalUI: (selector: string) => Element | null;
-    renderCachedContent: (container: Element, key: string, factory: () => Element | DocumentFragment) => void;
-}
-
-type StorageCardHostFactoryDependencies = NetworkCardHostFactoryDependencies;
-
 interface HardwareCardRendererHostsFactoryDependencies {
     createElement: (tagName: string, attrs: ElementOptions, child?: string | Node) => Element;
     updateText: (element: Element, text: string) => void;
@@ -78,44 +69,17 @@ function createHardwareCardElement(dependencies: HardwareCardElementFactoryDepen
     return element;
 }
 
-function createNetworkCardRendererHost(dependencies: NetworkCardHostFactoryDependencies): NetworkCardRendererHost {
-    return {
-        createElement: (tagName: string, options?: { className?: string }, child?: string | Node): HTMLElement => dependencies.createElement(tagName, options, child),
-        updateText: (element: Element, text: string): void => dependencies.updateText(element, text),
-        optionalUI: (selector: string): Element | null => dependencies.optionalUI(selector),
-        renderCachedContent: (container: Element, key: string, factory: () => Element | DocumentFragment): void => dependencies.renderCachedContent(container, key, factory)
-    };
-}
-
-function createStorageCardRendererHost(dependencies: StorageCardHostFactoryDependencies): StorageCardRendererHost {
-    return {
-        createElement: (tagName: string, options?: { className?: string }, child?: string | Node): HTMLElement => dependencies.createElement(tagName, options, child),
-        updateText: (element: Element, text: string): void => dependencies.updateText(element, text),
-        optionalUI: (selector: string): Element | null => dependencies.optionalUI(selector),
-        renderCachedContent: (container: Element, key: string, factory: () => Element | DocumentFragment): void => dependencies.renderCachedContent(container, key, factory)
-    };
-}
-
 function createHardwareCardRendererHosts(dependencies: HardwareCardRendererHostsFactoryDependencies): {
     network: NetworkCardRendererHost;
     storage: StorageCardRendererHost;
 } {
-    const createElement = (tagName: string, options?: { className?: string }, child?: string | Node): HTMLElement => createHardwareCardElement({ createElement: dependencies.createElement }, tagName, options, child);
-
-    return {
-        network: createNetworkCardRendererHost({
-            createElement,
-            updateText: dependencies.updateText,
-            optionalUI: dependencies.optionalUI,
-            renderCachedContent: dependencies.renderCachedContent
-        }),
-        storage: createStorageCardRendererHost({
-            createElement,
-            updateText: dependencies.updateText,
-            optionalUI: dependencies.optionalUI,
-            renderCachedContent: dependencies.renderCachedContent
-        })
+    const host: NetworkCardRendererHost & StorageCardRendererHost = {
+        createElement: (tagName: string, options?: { className?: string }, child?: string | Node): HTMLElement => createHardwareCardElement({ createElement: dependencies.createElement }, tagName, options, child),
+        updateText: (element: Element, text: string): void => dependencies.updateText(element, text),
+        optionalUI: (selector: string): Element | null => dependencies.optionalUI(selector),
+        renderCachedContent: (container: Element, key: string, factory: () => Element | DocumentFragment): void => dependencies.renderCachedContent(container, key, factory)
     };
+    return { network: host, storage: host };
 }
 
 function createSystemInfoModalHost(dependencies: SystemInfoModalHostFactoryDependencies): SystemInfoModalHost {
@@ -156,4 +120,4 @@ function createSoAIBenchHistoryModalHost(dependencies: SoAiBenchHistoryModalHost
     };
 }
 
-export { createHardwareCardElement, createHardwareCardRendererHosts, createNetworkCardRendererHost, createSoAIBenchHistoryModalHost, createStorageCardRendererHost, createSystemInfoModalHost };
+export { createHardwareCardElement, createHardwareCardRendererHosts, createSoAIBenchHistoryModalHost, createSystemInfoModalHost };

@@ -5,51 +5,85 @@ from __future__ import annotations
 
 from enum import Enum
 
-from core.errors.exceptions import StateError
-
 __all__ = (
-    "API_RATE_LIMIT_NOTIFICATION_SOURCE",
-    "BACKUP_NOTIFICATION_SOURCE",
-    "LOW_DISK_SPACE_NOTIFICATION_SOURCE",
-    "MESSAGING_ACCOUNT_HEALTH_NOTIFICATION_SOURCE",
     "NOTIFICATION_TEMPLATE_SQL_VALUES",
     "NOTIFICATION_TEXT_TYPE_SQL_VALUES",
     "NOTIFICATION_TYPE_SQL_VALUES",
-    "OPENAI_QUOTA_NOTIFICATION_SOURCE",
-    "PLUGIN_BACKEND_UPDATE_NOTIFICATION_SOURCE",
-    "PLUGIN_CIRCUIT_BREAKER_NOTIFICATION_SOURCE",
-    "SECURITY_LOGIN_NOTIFICATION_SOURCE",
     "NotificationLinkType",
     "NotificationTemplateId",
     "NotificationType",
-    "resolve_notification_template_required_params",
-    "validate_notifications_sql_contract",
 )
 
 NOTIFICATION_TEXT_TYPE_SQL_VALUES: tuple[str, ...] = ("text", "template")
 NOTIFICATION_TYPE_SQL_VALUES: tuple[str, ...] = ("info", "success", "warning", "error")
-PLUGIN_BACKEND_UPDATE_NOTIFICATION_SOURCE = "plugins.backend_update"
-PLUGIN_CIRCUIT_BREAKER_NOTIFICATION_SOURCE = "plugins.circuit_breaker"
-SECURITY_LOGIN_NOTIFICATION_SOURCE = "security.login"
-BACKUP_NOTIFICATION_SOURCE = "backup"
-LOW_DISK_SPACE_NOTIFICATION_SOURCE = "storage.low_disk"
-MESSAGING_ACCOUNT_HEALTH_NOTIFICATION_SOURCE = "messaging.account_health"
-API_RATE_LIMIT_NOTIFICATION_SOURCE = "api.rate_limit"
-OPENAI_QUOTA_NOTIFICATION_SOURCE = "openai.quota"
+
 
 NOTIFICATION_TEMPLATE_SQL_VALUES: tuple[str, ...] = (
+    "model_discovery_title",
+    "model_discovery_completed_message",
+    "model_discovery_partial_message",
+    "model_discovery_failed_message",
+    "people_title",
+    "people_message",
+    "studio_title",
+    "studio_completed_message",
+    "studio_failed_message",
+    "studio_failed_message_generic",
+    "model_pool_title",
+    "model_pool_impaired_message",
+    "model_pool_recovered_message",
+    "storage_headroom_title",
+    "storage_headroom_message",
+    "storage_space_low_title",
+    "storage_space_low_message",
+    "gpu_startup_settings_disabled_title",
+    "gpu_startup_settings_disabled_message",
+    "mcp_server_unreachable_title",
+    "mcp_server_unreachable_message",
+    "backup_overdue_title",
+    "backup_overdue_message",
+    "tls_certificate_expiring_title",
+    "tls_certificate_expiring_message",
+    "soai_update_available_title",
+    "soai_update_available_message",
+    "account_credentials_changed_title",
+    "account_credentials_changed_message",
+    "account_role_changed_title",
+    "account_administrator_granted_message",
+    "account_administrator_removed_message",
+    "gpu_temperature_title",
+    "gpu_temperature_message",
+    "knowledge_not_indexed_message",
+    "knowledge_partially_indexed_message",
+    "knowledge_indexed_message",
+    "knowledge_processing_title",
+    "knowledge_processing_title_generic",
+    "openai_quota_approaching_title",
+    "openai_quota_approaching_message",
+    "model_download_failed_message_generic",
+    "model_download_failed_message",
+    "model_download_discovery_deferred_message",
+    "model_download_discovery_queued_message",
+    "model_download_completed_message",
+    "model_download_title",
+    "model_download_title_generic",
     "api_rate_limit_applied_message",
     "api_rate_limit_applied_title",
     "ask_user_required_message",
     "ask_user_required_title",
     "automation_completed_message",
     "automation_completed_message_generic",
+    "automation_completed_message_with_excerpt",
+    "automation_completed_message_with_excerpt_generic",
     "automation_completed_title",
     "automation_failed_message",
     "automation_failed_message_generic",
     "automation_failed_message_with_status",
     "automation_failed_message_with_status_generic",
     "automation_failed_title",
+    "automation_stopped_message",
+    "automation_stopped_message_generic",
+    "automation_stopped_title",
     "backup_operation_failed_message",
     "backup_operation_failed_title",
     "calendar_invite_update_message",
@@ -86,18 +120,73 @@ NOTIFICATION_TEMPLATE_SQL_VALUES: tuple[str, ...] = (
 
 
 class NotificationTemplateId(str, Enum):
+    PEOPLE_TITLE = "people_title"
+    PEOPLE_MESSAGE = "people_message"
+    STUDIO_TITLE = "studio_title"
+    STUDIO_COMPLETED_MESSAGE = "studio_completed_message"
+    STUDIO_FAILED_MESSAGE = "studio_failed_message"
+    STUDIO_FAILED_MESSAGE_GENERIC = "studio_failed_message_generic"
+    MODEL_POOL_TITLE = "model_pool_title"
+    MODEL_POOL_IMPAIRED_MESSAGE = "model_pool_impaired_message"
+    MODEL_POOL_RECOVERED_MESSAGE = "model_pool_recovered_message"
+    STORAGE_HEADROOM_TITLE = "storage_headroom_title"
+    STORAGE_HEADROOM_MESSAGE = "storage_headroom_message"
+    STORAGE_SPACE_LOW_TITLE = "storage_space_low_title"
+    STORAGE_SPACE_LOW_MESSAGE = "storage_space_low_message"
+    GPU_STARTUP_SETTINGS_DISABLED_TITLE = "gpu_startup_settings_disabled_title"
+    GPU_STARTUP_SETTINGS_DISABLED_MESSAGE = "gpu_startup_settings_disabled_message"
+    MCP_SERVER_UNREACHABLE_TITLE = "mcp_server_unreachable_title"
+    MCP_SERVER_UNREACHABLE_MESSAGE = "mcp_server_unreachable_message"
+    BACKUP_OVERDUE_TITLE = "backup_overdue_title"
+    BACKUP_OVERDUE_MESSAGE = "backup_overdue_message"
+    TLS_CERTIFICATE_EXPIRING_TITLE = "tls_certificate_expiring_title"
+    TLS_CERTIFICATE_EXPIRING_MESSAGE = "tls_certificate_expiring_message"
+    SOAI_UPDATE_AVAILABLE_TITLE = "soai_update_available_title"
+    SOAI_UPDATE_AVAILABLE_MESSAGE = "soai_update_available_message"
+    ACCOUNT_CREDENTIALS_CHANGED_TITLE = "account_credentials_changed_title"
+    ACCOUNT_CREDENTIALS_CHANGED_MESSAGE = "account_credentials_changed_message"
+    ACCOUNT_ROLE_CHANGED_TITLE = "account_role_changed_title"
+    ACCOUNT_ADMINISTRATOR_GRANTED_MESSAGE = "account_administrator_granted_message"
+    ACCOUNT_ADMINISTRATOR_REMOVED_MESSAGE = "account_administrator_removed_message"
+    GPU_TEMPERATURE_TITLE = "gpu_temperature_title"
+    GPU_TEMPERATURE_MESSAGE = "gpu_temperature_message"
+    KNOWLEDGE_NOT_INDEXED_MESSAGE = "knowledge_not_indexed_message"
+    KNOWLEDGE_PARTIALLY_INDEXED_MESSAGE = "knowledge_partially_indexed_message"
+    KNOWLEDGE_INDEXED_MESSAGE = "knowledge_indexed_message"
+    KNOWLEDGE_PROCESSING_TITLE = "knowledge_processing_title"
+    KNOWLEDGE_PROCESSING_TITLE_GENERIC = "knowledge_processing_title_generic"
+    OPENAI_QUOTA_APPROACHING_TITLE = "openai_quota_approaching_title"
+    OPENAI_QUOTA_APPROACHING_MESSAGE = "openai_quota_approaching_message"
+    MODEL_DISCOVERY_TITLE = "model_discovery_title"
+    MODEL_DISCOVERY_COMPLETED_MESSAGE = "model_discovery_completed_message"
+    MODEL_DISCOVERY_PARTIAL_MESSAGE = "model_discovery_partial_message"
+    MODEL_DISCOVERY_FAILED_MESSAGE = "model_discovery_failed_message"
+    MODEL_DOWNLOAD_FAILED_MESSAGE_GENERIC = "model_download_failed_message_generic"
+    MODEL_DOWNLOAD_FAILED_MESSAGE = "model_download_failed_message"
+    MODEL_DOWNLOAD_DISCOVERY_DEFERRED_MESSAGE = "model_download_discovery_deferred_message"
+    MODEL_DOWNLOAD_DISCOVERY_QUEUED_MESSAGE = "model_download_discovery_queued_message"
+    MODEL_DOWNLOAD_COMPLETED_MESSAGE = "model_download_completed_message"
+    MODEL_DOWNLOAD_TITLE = "model_download_title"
+    MODEL_DOWNLOAD_TITLE_GENERIC = "model_download_title_generic"
     API_RATE_LIMIT_APPLIED_MESSAGE = "api_rate_limit_applied_message"
     API_RATE_LIMIT_APPLIED_TITLE = "api_rate_limit_applied_title"
     ASK_USER_REQUIRED_MESSAGE = "ask_user_required_message"
     ASK_USER_REQUIRED_TITLE = "ask_user_required_title"
     AUTOMATION_COMPLETED_MESSAGE = "automation_completed_message"
     AUTOMATION_COMPLETED_MESSAGE_GENERIC = "automation_completed_message_generic"
+    AUTOMATION_COMPLETED_MESSAGE_WITH_EXCERPT = "automation_completed_message_with_excerpt"
+    AUTOMATION_COMPLETED_MESSAGE_WITH_EXCERPT_GENERIC = (
+        "automation_completed_message_with_excerpt_generic"
+    )
     AUTOMATION_COMPLETED_TITLE = "automation_completed_title"
     AUTOMATION_FAILED_MESSAGE = "automation_failed_message"
     AUTOMATION_FAILED_MESSAGE_GENERIC = "automation_failed_message_generic"
     AUTOMATION_FAILED_MESSAGE_WITH_STATUS = "automation_failed_message_with_status"
     AUTOMATION_FAILED_MESSAGE_WITH_STATUS_GENERIC = "automation_failed_message_with_status_generic"
     AUTOMATION_FAILED_TITLE = "automation_failed_title"
+    AUTOMATION_STOPPED_MESSAGE = "automation_stopped_message"
+    AUTOMATION_STOPPED_MESSAGE_GENERIC = "automation_stopped_message_generic"
+    AUTOMATION_STOPPED_TITLE = "automation_stopped_title"
     BACKUP_OPERATION_FAILED_MESSAGE = "backup_operation_failed_message"
     BACKUP_OPERATION_FAILED_TITLE = "backup_operation_failed_title"
     CALENDAR_INVITE_UPDATE_MESSAGE = "calendar_invite_update_message"
@@ -143,111 +232,3 @@ class NotificationLinkType(str, Enum):
     URL = "url"
     CONVERSATION = "conversation"
     AUTOMATION_RUN = "automation_run"
-
-
-def validate_notifications_sql_contract() -> None:
-    template_values = {item.value for item in NotificationTemplateId}
-    sql_values = set(NOTIFICATION_TEMPLATE_SQL_VALUES)
-    if template_values != sql_values:
-        raise StateError("Notification template SQL contract is invalid.")
-    text_type_values = set(NOTIFICATION_TEXT_TYPE_SQL_VALUES)
-    if text_type_values != {"text", "template"}:
-        raise StateError("Notification text_type SQL contract is invalid.")
-    for template_id in NotificationTemplateId:
-        resolve_notification_template_required_params(template_id)
-
-
-def resolve_notification_template_required_params(
-    template: NotificationTemplateId,
-) -> frozenset[str]:
-    match template:
-        case NotificationTemplateId.OPENAI_QUOTA_EXHAUSTED_MESSAGE:
-            return frozenset({"keyLabel", "windowLabel"})
-        case NotificationTemplateId.OPENAI_QUOTA_EXHAUSTED_TITLE:
-            return frozenset({"keyLabel"})
-        case NotificationTemplateId.API_RATE_LIMIT_APPLIED_MESSAGE:
-            return frozenset({"scopeLabel", "failureCount"})
-        case NotificationTemplateId.API_RATE_LIMIT_APPLIED_TITLE:
-            return frozenset({"scopeLabel"})
-        case NotificationTemplateId.ASK_USER_REQUIRED_MESSAGE:
-            return frozenset()
-        case NotificationTemplateId.ASK_USER_REQUIRED_TITLE:
-            return frozenset()
-        case NotificationTemplateId.AUTOMATION_COMPLETED_MESSAGE:
-            return frozenset({"automationTitle"})
-        case NotificationTemplateId.AUTOMATION_COMPLETED_MESSAGE_GENERIC:
-            return frozenset()
-        case NotificationTemplateId.AUTOMATION_COMPLETED_TITLE:
-            return frozenset()
-        case NotificationTemplateId.AUTOMATION_FAILED_MESSAGE:
-            return frozenset({"automationTitle"})
-        case NotificationTemplateId.AUTOMATION_FAILED_MESSAGE_GENERIC:
-            return frozenset()
-        case NotificationTemplateId.AUTOMATION_FAILED_MESSAGE_WITH_STATUS:
-            return frozenset({"automationTitle", "statusMessage"})
-        case NotificationTemplateId.AUTOMATION_FAILED_MESSAGE_WITH_STATUS_GENERIC:
-            return frozenset({"statusMessage"})
-        case NotificationTemplateId.AUTOMATION_FAILED_TITLE:
-            return frozenset()
-        case NotificationTemplateId.BACKUP_OPERATION_FAILED_MESSAGE:
-            return frozenset({"operationLabel", "failureCount"})
-        case NotificationTemplateId.BACKUP_OPERATION_FAILED_TITLE:
-            return frozenset({"operationLabel"})
-        case NotificationTemplateId.CALENDAR_INVITE_UPDATE_MESSAGE:
-            return frozenset({"summary", "start"})
-        case NotificationTemplateId.CALENDAR_INVITE_UPDATE_TITLE:
-            return frozenset({"accountLabel"})
-        case NotificationTemplateId.CALENDAR_REMINDER_DUE_MESSAGE:
-            return frozenset({"summary", "start"})
-        case NotificationTemplateId.CALENDAR_REMINDER_DUE_TITLE:
-            return frozenset({"accountLabel"})
-        case NotificationTemplateId.CALENDAR_REMINDER_MISSED_MESSAGE:
-            return frozenset({"summary", "start"})
-        case NotificationTemplateId.CALENDAR_REMINDER_MISSED_TITLE:
-            return frozenset({"accountLabel"})
-        case NotificationTemplateId.CALENDAR_SYNC_FAILURE_MESSAGE:
-            return frozenset({"reason"})
-        case NotificationTemplateId.CALENDAR_SYNC_FAILURE_TITLE:
-            return frozenset({"accountLabel"})
-        case NotificationTemplateId.LOW_DISK_SPACE_MESSAGE:
-            return frozenset({"operationLabel", "deficit"})
-        case NotificationTemplateId.LOW_DISK_SPACE_TITLE:
-            return frozenset({"operationLabel"})
-        case NotificationTemplateId.MAIL_NEW_MESSAGE:
-            return frozenset({"from", "subject"})
-        case NotificationTemplateId.MAIL_NEW_TITLE:
-            return frozenset({"accountLabel"})
-        case NotificationTemplateId.MAIL_SYNC_FAILURE_MESSAGE:
-            return frozenset({"reason"})
-        case NotificationTemplateId.MAIL_SYNC_FAILURE_TITLE:
-            return frozenset({"accountLabel"})
-        case NotificationTemplateId.MESSAGING_ACCOUNT_DEGRADED_MESSAGE:
-            return frozenset({"accountLabel", "providerLabel"})
-        case NotificationTemplateId.MESSAGING_ACCOUNT_DEGRADED_TITLE:
-            return frozenset()
-        case NotificationTemplateId.MESSAGING_ACCOUNT_RECOVERED_MESSAGE:
-            return frozenset({"accountLabel", "providerLabel"})
-        case NotificationTemplateId.MESSAGING_ACCOUNT_RECOVERED_TITLE:
-            return frozenset()
-        case NotificationTemplateId.PLUGIN_BACKEND_UPDATE_MESSAGE:
-            return frozenset({"pluginName"})
-        case NotificationTemplateId.PLUGIN_BACKEND_UPDATE_TITLE:
-            return frozenset()
-        case NotificationTemplateId.PLUGIN_CIRCUIT_BREAKER_TRIPPED_MESSAGE:
-            return frozenset({"pluginName"})
-        case NotificationTemplateId.PLUGIN_CIRCUIT_BREAKER_TRIPPED_TITLE:
-            return frozenset()
-        case NotificationTemplateId.CREDENTIAL_REQUEST_REQUIRED_MESSAGE:
-            return frozenset()
-        case NotificationTemplateId.CREDENTIAL_REQUEST_REQUIRED_TITLE:
-            return frozenset()
-        case NotificationTemplateId.SECURITY_LOGIN_THROTTLE_MESSAGE:
-            return frozenset({"attemptCount", "windowMinutes"})
-        case NotificationTemplateId.SECURITY_LOGIN_THROTTLE_TITLE:
-            return frozenset()
-        case NotificationTemplateId.TOOL_APPROVAL_REQUIRED_MESSAGE:
-            return frozenset({"toolName"})
-        case NotificationTemplateId.TOOL_APPROVAL_REQUIRED_TITLE:
-            return frozenset()
-        case _:
-            raise StateError("Notification template params SQL contract is invalid.")

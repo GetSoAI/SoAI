@@ -7,11 +7,12 @@ import logging
 from typing import TYPE_CHECKING
 
 from core.errors.exception_logging import log_exception
-from core.errors.exceptions import StateError, ValidationError
+from core.errors.exceptions import SoAIError, StateError, ValidationError
 from core.errors.messages import resolve_exception_error_message
 from core.errors.public_projection import project_public_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.external_accounts.sync_error_dedup import resolve_previous_sync_error
+from core.external_accounts.sync_warnings import append_sync_warning
 from core.logging.trace import get_logger
 from core.timing.epoch import epoch_ms
 from features.mail.internal_protocols import MailCacheSyncServiceProtocol
@@ -50,6 +51,22 @@ async def sync_mail_account_cache(
     if service.runtime_flags.offline_mode:
         raise ValidationError("Mail sync is unavailable while offline mode is enabled.")
     async with service.account_lock(user_id=user_id, account_id=account_id):
+        if folder_id is not None:
+            folder_runtime_state, folder_runtime = await load_mail_folder_runtime(
+                database_mail=service.database_mail,
+                external_accounts=service.external_accounts,
+                user_id=user_id,
+                folder_id=folder_id,
+                decrypt_secrets=False,
+            )
+            if folder_runtime_state.account_id != account_id:
+                raise ValidationError("Mail folder belongs to another account.")
+            if target_remote_mailbox is None:
+                target_remote_mailbox = folder_runtime.remote_mailbox
+            elif folder_runtime.remote_mailbox != target_remote_mailbox:
+                raise StateError(
+                    "Mail folder remote mailbox does not match the requested target.",
+                )
         sync_started_at_ms = epoch_ms()
         prepared: PreparedMailTransportContext | None = None
         try:
@@ -58,22 +75,6 @@ async def sync_mail_account_cache(
                 user_id=user_id,
                 account_id=account_id,
             )
-            if folder_id is not None:
-                folder_runtime_state, folder_runtime = await load_mail_folder_runtime(
-                    database_mail=service.database_mail,
-                    external_accounts=service.external_accounts,
-                    user_id=user_id,
-                    folder_id=folder_id,
-                    decrypt_secrets=False,
-                )
-                if folder_runtime_state.account_id != account_id:
-                    raise ValidationError("Mail folder belongs to another account.")
-                if target_remote_mailbox is None:
-                    target_remote_mailbox = folder_runtime.remote_mailbox
-                elif folder_runtime.remote_mailbox != target_remote_mailbox:
-                    raise StateError(
-                        "Mail folder remote mailbox does not match the requested target.",
-                    )
             prior_sync_exists = isinstance(
                 prepared.runtime_state.account.get("last_sync_at_ms"),
                 int,
@@ -128,14 +129,14 @@ async def sync_mail_account_cache(
                     details={"user_id": user_id, "account_id": account_id},
                 )
                 warning_reason = project_public_exception(exception).message
-                _append_warning(
+                append_sync_warning(
                     result,
                     f"Mail sync completed, but SoAI could not persist the sync metadata: {warning_reason}",
                 )
             result["last_sync_at_ms"] = sync_started_at_ms
             result["last_sync_error"] = None
             return result
-        except RECOVERABLE_EXCEPTIONS as exception:
+        except (SoAIError, TimeoutError) as exception:
             error_message = project_public_exception(exception).message
             previous_error = await _resolve_previous_sync_error(
                 service=service,
@@ -191,13 +192,6 @@ async def sync_mail_account_cache(
                     f"Also failed to create the mail sync failure notification: {notification_reason}",
                 )
             raise
-
-
-def _append_warning(result: JSONDict, warning: str) -> None:
-    warnings_value = result.get("warnings")
-    warnings = warnings_value if isinstance(warnings_value, list) else []
-    warnings.append(warning)
-    result["warnings"] = warnings
 
 
 def _mail_cache_sync_logger() -> logging.Logger:

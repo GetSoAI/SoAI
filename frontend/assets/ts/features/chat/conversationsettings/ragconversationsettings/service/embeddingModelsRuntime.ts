@@ -1,6 +1,7 @@
 /* SoAI - Chat feature embedding models runtime [frontend/assets/ts/features/chat/conversationsettings/ragconversationsettings/service/embeddingModelsRuntime.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { resolveModelIdentityMatch, resolveModelSelectionId } from '@core/models/modelIdentity.ts';
 import { SequenceToken } from '@core/concurrency/sequenceToken.ts';
 import type { ModelData } from '@core/types/modelTypes.ts';
 import type { ConversationSettingsHost } from '@features/chat/conversationsettings/conversationSettingsHost.ts';
@@ -46,7 +47,9 @@ class RagEmbeddingModelsRuntime {
     }
 
     hasModel(modelId: string): boolean {
-        return this.#models.includes(modelId);
+        if (this.#models.includes(modelId)) return true;
+        const model = resolveModelIdentityMatch(this.#host.workflow.models ?? [], modelId);
+        return model !== null && this.#models.includes(resolveModelSelectionId(model));
     }
 
     isHydrated(): boolean {

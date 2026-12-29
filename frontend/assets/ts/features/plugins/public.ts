@@ -38,8 +38,8 @@ export {
     PLUGINS_ACTION_STOP_PLUGIN,
     PLUGINS_ACTION_TOGGLE_ENABLED
 } from '@features/plugins/contracts/pluginActionIds.ts';
-export { C_CLICK, C_DISABLED, C_HIDDEN, CONCURRENT_PLUGINS_SLIDER, METRIC_BADGE_HANDLERS, PLUGIN_ACTION_HANDLERS, PLUGIN_FILTER_ACTIVE, setElementDisabledState } from '@features/plugins/contracts/pluginPageSupport.ts';
-export type { DisableControlHost, PluginActionHost } from '@features/plugins/contracts/pluginPageSupport.ts';
+export { C_DISABLED, METRIC_BADGE_HANDLERS, PLUGIN_ACTION_HANDLERS, PLUGIN_FILTER_ACTIVE } from '@features/plugins/contracts/pluginPageSupport.ts';
+export type { PluginActionHost } from '@features/plugins/contracts/pluginPageSupport.ts';
 export type { PluginsFiltersStorage } from '@features/plugins/contracts/pluginPageStorage.ts';
 export { startPluginsModalLedUpdates, stopPluginsModalLedUpdates } from '@features/plugins/modals/pluginsModalLedUpdates.ts';
 export type { PluginsModalLedUpdateHost } from '@features/plugins/modals/pluginsModalLedUpdates.ts';
@@ -50,22 +50,15 @@ export { PLUGINS_INTRO_MODAL_ID } from '@features/plugins/modals/pluginsIntroMod
 export { CLONE_PLUGIN_MODAL_ID } from '@features/plugins/modals/clonePluginModal.ts';
 export { CONCURRENT_PLUGINS_MODAL_ID } from '@features/plugins/modals/concurrentPluginsModal.ts';
 export { MANAGE_BACKEND_MODAL_ID } from '@features/plugins/modals/backendModals.ts';
-export { normalizeBackendVariantOptions } from '@features/plugins/modals/backend/backendVariantOptions.ts';
-export type { BackendVariantOption } from '@features/plugins/modals/backend/backendVariantOptions.ts';
-export type { BackendOperationHost, BackendTaskActionOptions, BackendTaskCommandOptions } from '@features/plugins/modals/backend/backendTypes.ts';
+export type { BackendOperationHost } from '@features/plugins/modals/backend/backendTypes.ts';
 export { AUTO_BACKEND_VARIANT_ID } from '@features/plugins/modals/backend/backendVariantOptions.ts';
 export { executeBackendOperation } from '@features/plugins/modals/backend/backendOperationRunner.ts';
 export { createBackendStreamPorts } from '@features/plugins/modals/backend/backendStreamPorts.ts';
-export type { BackendStreamPorts } from '@features/plugins/modals/backend/backendStreamPorts.ts';
-export type { BackendOperationOutcome } from '@features/plugins/modals/backend/backendOperationRunner.ts';
 export { PLUGINS_INTRO_FIRST_RUN_REGISTRATION } from '@features/plugins/firstRunRegistration.ts';
 export { createPluginsManagerHostCallbacks } from '@features/plugins/modals/modalCallbacks.ts';
-export type { PluginsManagerHostCallbacks, PluginsManagerHostCallbacksDependencies } from '@features/plugins/modals/modalCallbacks.ts';
+export type { PluginsManagerHostCallbacks } from '@features/plugins/modals/modalCallbacks.ts';
 export { createPluginsModalManagers } from '@features/plugins/modals/modalManagers.ts';
-export type { PluginsModalManagers, PluginsModalManagersDependencies } from '@features/plugins/modals/modalManagerContracts.ts';
 export { PluginDownloadModalManager } from '@features/plugins/modals/downloadmanager/service.ts';
-export type { DownloadManagerHost } from '@features/plugins/modals/downloadmanager/service.ts';
-export type { ProgressReporter } from '@features/plugins/modals/downloadmanager/contracts.ts';
 export { ConfigManager } from '@features/plugins/modals/ConfigManager.ts';
 export type { ConfigurationManager } from '@features/plugins/modals/config/types.ts';
 export { InfoManager } from '@features/plugins/modals/InfoManager.ts';

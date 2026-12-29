@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
 from core.logging.trace import get_logger
+from core.models.model_info_fields import MODEL_USAGE_FIELDS
 from core.timing.epoch import epoch_ms
 from core.validation.boolean_coercion import coerce_bool_with_default
 from database.core.json_codec import safe_json_serialize
@@ -50,19 +51,15 @@ KNOWN_MODEL_COLS: frozenset[str] = frozenset(
         "quantization",
     ),
 )
-
-USAGE_PRESERVED_ON_CONFLICT_COLS: frozenset[str] = frozenset(
-    ("last_used_at_ms", "last_used_revision", "request_count")
-)
 LOGGER_NAME = "SoAI.database.repositories.catalog_upsert"
 
 
 def sync_upsert_models(
     conn: sqlite3.Connection,
     models_to_upsert: list[JSONDict],
-) -> None:
+) -> tuple[str, ...]:
     if not models_to_upsert:
-        return
+        return ()
     now = epoch_ms()
     allowed_columns = KNOWN_MODEL_COLS
     plugin_rows = sync_fetch_all_as_dicts(conn.execute("SELECT plugin_name FROM plugins_catalog"))
@@ -78,8 +75,12 @@ def sync_upsert_models(
     }
     valid_providers.add(None)
     records: list[JSONDict] = []
+    committed_ids: list[str] = []
     for model_entry in models_to_upsert:
         normalized_entry = dict(model_entry)
+        universal_id = normalized_entry.get("universal_id")
+        if not isinstance(universal_id, str) or not universal_id:
+            raise ValidationError("Model catalog records require a universal_id.")
         plugin_name = normalized_entry.get("plugin_name")
         provider_id = normalized_entry.get("provider_id")
         if not isinstance(plugin_name, str) or plugin_name not in valid_plugins:
@@ -107,7 +108,8 @@ def sync_upsert_models(
         raw_details = {
             key: value
             for key, value in normalized_entry.items()
-            if key not in allowed_columns and key not in {"size"}
+            if key not in allowed_columns
+            and key not in {"size", "provider_revision", "provider_configuration_fingerprint"}
         }
         record: JSONDict = {
             key: value for key, value in normalized_entry.items() if key in allowed_columns
@@ -150,8 +152,9 @@ def sync_upsert_models(
                 model_identifier,
             )
         records.append(record)
+        committed_ids.append(universal_id)
     if not records:
-        return
+        return ()
     all_columns: set[str] = set()
     for record_entry in records:
         all_columns.update(record_entry.keys())
@@ -159,11 +162,11 @@ def sync_upsert_models(
     update_cols = [
         column
         for column in cols
-        if column
-        not in {"universal_id", "created_at_ms", "is_enabled"} | USAGE_PRESERVED_ON_CONFLICT_COLS
+        if column not in {"universal_id", "created_at_ms", "is_enabled"} | MODEL_USAGE_FIELDS
     ]
     sql = f"INSERT INTO models_catalog ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)}) ON CONFLICT(universal_id) DO UPDATE SET {', '.join(f'{column}=excluded.{column}' for column in update_cols)}"
     conn.executemany(
         sql,
         [[record_entry.get(column) for column in cols] for record_entry in records],
     )
+    return tuple(dict.fromkeys(committed_ids))

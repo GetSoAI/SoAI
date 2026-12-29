@@ -5,13 +5,18 @@ import { i18n } from '@core/i18n/index.ts';
 import { formatCompactDurationFromMs } from '@core/primitives/duration.ts';
 import { clampToolHeaderPreview } from '@features/chat/toolactivity/payloadTextParsing.ts';
 import { resolveFirstCompactStringField, resolveFirstIntegerField, resolvePayloadRecord, tryExtractRecord, tryExtractWaitArguments, tryResolveCompactStringField } from '@features/chat/toolactivity/payloadReaders.ts';
-import { resolveApplyPatchHeaderPreview } from '@features/chat/message/messageview/applyPatchHeaderPreview.ts';
 import type { InlineToolActivitySegment } from '@features/chat/message/messageview/types.ts';
 
 const WEATHER_LOCATION_KEYS = ['location', 'city', 'place'];
 const WEATHER_FORECAST_DAYS_KEYS = ['forecast_days', 'days'];
 const DATETIME_RESULT_KEYS = ['datetime_formatted', 'datetime_iso'];
-const SKILL_PACKAGE_TOOL_LEAF_NAMES: ReadonlySet<string> = new Set(['skill_read', 'skill_materialize']);
+const TOOL_HEADER_ARGUMENT_KEYS: ReadonlyMap<string, readonly string[]> = new Map([
+    ['shell', ['cmd', 'command']],
+    ['mcp_resource_read', ['uri']],
+    ['browser_click', ['ref', 'selector']],
+    ['memory_conversation_history', ['query', 'conv_id', 'tool_call_id', 'action']],
+    ['soai_documentation', ['query']]
+]);
 
 type InlineToolHeaderPreviewResolver = (segment: InlineToolActivitySegment, toolLeafName: string) => string | null;
 
@@ -74,37 +79,23 @@ const resolveDatetimeCurrentHeaderPreview = (segment: InlineToolActivitySegment,
     return '';
 };
 
-const resolveListDirHeaderPreview = (segment: InlineToolActivitySegment, toolLeafName: string): string | null => {
-    if (toolLeafName !== 'list_dir') {
-        return null;
-    }
-    const resultRecord = segment.result !== undefined && segment.result !== null ? tryExtractRecord(segment.result) : null;
-    if (resultRecord) {
-        const resultPath = tryResolveCompactStringField(resultRecord, 'path');
-        if (resultPath) {
-            return clampToolHeaderPreview(resultPath);
-        }
-    }
-    const argumentsRecord = segment.inputArguments !== undefined && segment.inputArguments !== null ? resolvePayloadRecord(segment.inputArguments) : null;
-    if (argumentsRecord) {
-        const argumentPath = tryResolveCompactStringField(argumentsRecord, 'path');
-        if (argumentPath) {
-            return clampToolHeaderPreview(argumentPath);
-        }
-    }
-    return '';
-};
-
 const resolveUnitConvertHeaderPreview = (segment: InlineToolActivitySegment, toolLeafName: string): string | null => {
     if (toolLeafName !== 'unit_convert') {
         return null;
+    }
+    if (segment.status === 'completed') {
+        const result = tryExtractRecord(segment.result);
+        const expression = result ? tryResolveCompactStringField(result, 'expression') : null;
+        if (expression) {
+            return clampToolHeaderPreview(expression);
+        }
     }
     const argumentsRecord = segment.inputArguments !== undefined && segment.inputArguments !== null ? resolvePayloadRecord(segment.inputArguments) : null;
     if (!argumentsRecord) {
         return '';
     }
     const rawValue = argumentsRecord['value'];
-    const valueText = typeof rawValue === 'number' && Number.isFinite(rawValue) ? String(rawValue) : null;
+    const valueText = segment.status !== 'completed' && typeof rawValue === 'number' && Number.isFinite(rawValue) ? `≈${rawValue}` : null;
     const fromUnit = tryResolveCompactStringField(argumentsRecord, 'from_unit');
     const toUnit = tryResolveCompactStringField(argumentsRecord, 'to_unit');
     const sourceParts: string[] = [];
@@ -141,25 +132,34 @@ const resolveWriteStdinHeaderPreview = (segment: InlineToolActivitySegment, tool
     return '';
 };
 
-const resolveSkillPackageHeaderPreview = (segment: InlineToolActivitySegment, toolLeafName: string): string | null => {
-    if (!SKILL_PACKAGE_TOOL_LEAF_NAMES.has(toolLeafName)) {
+const resolveBrowserSnapshotHeaderPreview = (segment: InlineToolActivitySegment, toolLeafName: string): string | null => {
+    if (toolLeafName !== 'browser_snapshot') {
         return null;
     }
-    const resultRecord = segment.result !== undefined && segment.result !== null ? tryExtractRecord(segment.result) : null;
-    const argumentsRecord = segment.inputArguments !== undefined && segment.inputArguments !== null ? resolvePayloadRecord(segment.inputArguments) : null;
-    const skillName = resultRecord ? tryResolveCompactStringField(resultRecord, 'skill_name') : null;
-    const resourcePath = argumentsRecord ? tryResolveCompactStringField(argumentsRecord, 'path') : null;
-    const previewParts: string[] = [];
-    if (skillName) {
-        previewParts.push(skillName);
-    }
-    if (resourcePath) {
-        previewParts.push(resourcePath);
-    }
-    return previewParts.length > 0 ? clampToolHeaderPreview(previewParts.join(' - ')) : '';
+    const result = tryExtractRecord(segment.result);
+    const snapshot = result ? tryResolveCompactStringField(result, 'snapshot') : null;
+    return snapshot ? clampToolHeaderPreview(snapshot) : '';
 };
 
-const TOOL_HEADER_PREVIEW_RESOLVERS: readonly InlineToolHeaderPreviewResolver[] = [resolveSkillPackageHeaderPreview, resolveWaitHeaderPreview, resolveWeatherToolHeaderPreview, resolveApplyPatchHeaderPreview, resolveDatetimeCurrentHeaderPreview, resolveListDirHeaderPreview, resolveUnitConvertHeaderPreview, resolveWriteStdinHeaderPreview];
+const resolveArgumentHeaderPreview: InlineToolHeaderPreviewResolver = (segment, toolLeafName) => {
+    const fields = TOOL_HEADER_ARGUMENT_KEYS.get(toolLeafName);
+    if (!fields) return null;
+
+    const argumentsRecord = resolvePayloadRecord(segment.inputArguments);
+    if (!argumentsRecord) return '';
+
+    if (toolLeafName === 'soai_documentation') {
+        const page = tryResolveCompactStringField(argumentsRecord, 'page');
+        if (page) {
+            const title = page.replace(/-/g, ' ');
+            return clampToolHeaderPreview(title.charAt(0).toUpperCase() + title.slice(1));
+        }
+    }
+
+    return clampToolHeaderPreview(resolveFirstCompactStringField(argumentsRecord, fields) ?? '');
+};
+
+const TOOL_HEADER_PREVIEW_RESOLVERS: readonly InlineToolHeaderPreviewResolver[] = [resolveWaitHeaderPreview, resolveWeatherToolHeaderPreview, resolveDatetimeCurrentHeaderPreview, resolveUnitConvertHeaderPreview, resolveWriteStdinHeaderPreview, resolveBrowserSnapshotHeaderPreview, resolveArgumentHeaderPreview];
 
 const resolveToolSpecificHeaderPreview = (segment: InlineToolActivitySegment, toolLeafName: string): string | null => {
     for (const resolver of TOOL_HEADER_PREVIEW_RESOLVERS) {

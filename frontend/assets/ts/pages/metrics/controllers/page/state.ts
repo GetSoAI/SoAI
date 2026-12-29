@@ -60,9 +60,9 @@ const getMetricsHistoryPointBudgetConfig = (host: MetricsPageBudgetHost): Histor
     plotWidthPx: resolveHistoryChartPlotWidthPx(host.state.mainChart)
 });
 
-const recalculateMetricsHistoryPointBudget = (host: MetricsPageBudgetHost): void => {
+const resolveMetricsHistoryPointBudget = (host: MetricsPageBudgetHost): number => {
     const config = getMetricsHistoryPointBudgetConfig(host);
-    host.state.currentHistoryPointBudget = computeHistoryChartPointBudget(config, Math.max(config.monitoringIntervalMs, Math.round(host.state.timeRange * 60_000)));
+    return computeHistoryChartPointBudget(config, Math.max(config.monitoringIntervalMs, Math.round(host.state.timeRange * 60_000)));
 };
 
 const getMetricsHistoryKey = (host: MetricsPageStateHost, metricType: string = host.state.currentMetricType): string | null => {
@@ -223,4 +223,4 @@ const extractMetricsTimestamp = (_host: MetricsPageStateHost, _metrics: MetricsD
     return serverEpochMs();
 };
 
-export { calculateMetricsAverageLatency, calculateMetricsTotalRequests, extractMetricsTimestamp, extractMetricsValue, formatMetricsMetricValue, getEffectiveMetricsCandlestickIntervalMs, getMetricsHistoryAggregation, getMetricsHistoryKey, getMetricsHistoryOhlcAggregation, getMetricsHistoryPointBudgetConfig, getMetricsMetricDisplayName, getMetricsMetricScaleBounds, getMetricsMetricTransform, isMetricsCandlestickActive, recalculateMetricsHistoryPointBudget, resolveMetricsValueIntervalMs, updateMetricsChartConfiguration };
+export { calculateMetricsAverageLatency, calculateMetricsTotalRequests, extractMetricsTimestamp, extractMetricsValue, formatMetricsMetricValue, getEffectiveMetricsCandlestickIntervalMs, getMetricsHistoryAggregation, getMetricsHistoryKey, getMetricsHistoryOhlcAggregation, getMetricsHistoryPointBudgetConfig, getMetricsMetricDisplayName, getMetricsMetricScaleBounds, getMetricsMetricTransform, isMetricsCandlestickActive, resolveMetricsHistoryPointBudget, resolveMetricsValueIntervalMs, updateMetricsChartConfiguration };

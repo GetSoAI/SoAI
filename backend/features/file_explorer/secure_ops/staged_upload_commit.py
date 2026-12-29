@@ -13,6 +13,7 @@ from core.concurrency.cancellation import TaskCancelledError
 from core.concurrency.cancellation_cleanup import wait_for_task_completion
 from core.concurrency.deadlines import deadline_after
 from core.errors.exceptions import SecurityError, ValidationError
+from core.files.commit_preconditions import FileCommitPreconditions
 from core.files.commit_receipt import FileCommitReceipt
 from core.files.move_with_cancellation import MoveFileCommittedAfterCancellationError
 from core.serialization.sha256_hexdigest import is_canonical_sha256_hexdigest
@@ -40,10 +41,16 @@ async def commit_staged_upload(
     token: CancellationTokenProtocol,
     storage_manager: StorageManagerProtocol,
     allow_symlinks: bool,
+    preconditions: FileCommitPreconditions | None = None,
 ) -> FileCommitReceipt:
     if not is_canonical_sha256_hexdigest(expected_sha256):
         raise ValidationError("Expected upload digest must be a canonical SHA-256.")
     token.raise_if_cancelled()
+    if preconditions is not None and (
+        preconditions.source.file_identity.size != expected_size
+        or preconditions.source.sha256_hex != expected_sha256
+    ):
+        raise ValidationError("Owned upload content differs from its accepted staged receipt.")
     require_non_negative_int_strict(
         expected_size, error_message="Expected staged upload size must be nonnegative."
     )
@@ -69,8 +76,9 @@ async def commit_staged_upload(
             token=token,
             storage_manager=storage_manager,
             allow_symlinks=allow_symlinks,
+            preconditions=preconditions,
         ),
-        deadline=deadline_after(30.0),
+        deadline=preconditions.deadline if preconditions is not None else deadline_after(30.0),
     )
     try:
         return await asyncio.shield(commit_task)

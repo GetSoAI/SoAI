@@ -1,7 +1,14 @@
 /* SoAI - Chat routed page [frontend/assets/ts/pages/chat/ChatPage.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { PeopleCatalogController } from '@pages/chat/controllers/people/PeopleCatalogController.ts';
+import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
+import { PeopleSession } from '@pages/chat/controllers/people/PeopleSession.ts';
+import { buildChatBaseRoute, buildPeopleRoute } from '@core/chat/chatRoutes.ts';
+import { parseConversationId } from '@core/chat/conversationIdentifier.ts';
 import type { BasePageDependencies } from '@core/routing/pages/pagetypes/public.ts';
+import { CHAT_INITIAL_QUERY_KEYS, consumeRouteQuery } from '@core/routeregistry/reconstruction.ts';
+import { createAbortError } from '@core/errors/abort.ts';
 import { signalAborted } from '@core/lifecycle/abortSignals.ts';
 import { MODELS } from '@core/realtime/streammanager/resources/ids.ts';
 import { createModuleLogger } from '@core/runtime/runtimeContext.ts';
@@ -21,7 +28,7 @@ import { ChatComposerController } from '@pages/chat/controllers/chatpage/compose
 import { ChatModelSessionManager } from '@pages/chat/controllers/chatpage/models/ChatModelSessionManager.ts';
 import { ChatPagePresentationController } from '@pages/chat/controllers/chatpage/presentation/ChatPagePresentationController.ts';
 import type { DetachedWindowHost } from '@pages/chat/controllers/detached/chatDetachedWindow.ts';
-import { CHAT_COMPOSER_ACTIONS_COLLAPSE_BREAKPOINT_PX } from '@pages/chat/contracts/constants.ts';
+import { CHAT_HEADER_ACTIONS_COLLAPSE_BREAKPOINT_PX } from '@pages/chat/contracts/constants.ts';
 import { ChatPageLifecycleController } from '@pages/chat/controllers/chatpage/lifecycle/ChatPageLifecycleController.ts';
 import { ChatConversationRuntime } from '@pages/chat/controllers/chatpage/runtime/ChatConversationRuntime.ts';
 import { ChatTurnRuntime } from '@pages/chat/controllers/chatpage/runtime/ChatTurnRuntime.ts';
@@ -41,7 +48,11 @@ import type { ChatVoiceSession } from '@pages/chat/controllers/chatpage/voice/Ch
 const log = createModuleLogger('ChatPage', { defaultLevel: 'info' });
 
 class ChatPage extends StaticBasePage {
-    readonly conversationState = new ChatConversationState();
+    readonly conversationState = new ChatConversationState({
+        refreshAvatar: () => this.conversationState.peopleSession?.refreshAvatar(),
+        open: (id) => this.#selectPeople(id),
+        leave: (signal) => this.#leavePeople(signal)
+    });
     readonly conversationRuntime = new ChatConversationRuntime();
     readonly turnRuntime = new ChatTurnRuntime();
     readonly composerSurface = new ChatComposerSurfaceRuntime();
@@ -70,8 +81,7 @@ class ChatPage extends StaticBasePage {
     constructor(dependencies: ChatPageDependencies, basePageDependencies: BasePageDependencies) {
         super('chat', { dependencies: basePageDependencies });
         this.layout.configure({
-            getActionsMenuBreakpoint: () => CHAT_COMPOSER_ACTIONS_COLLAPSE_BREAKPOINT_PX,
-            getActionsMenuSidebarState: () => this.viewState.sidebarOpen,
+            getActionsMenuBreakpoint: () => CHAT_HEADER_ACTIONS_COLLAPSE_BREAKPOINT_PX,
             onActionsMenuCollapsedChange: () => syncChatHeaderActionLayout(this.uiBehaviors)
         });
         const composition = composeChatPageRuntime(
@@ -140,20 +150,111 @@ class ChatPage extends StaticBasePage {
         await this.lifecycle.afterInitialize(true);
     }
     override async onHide(): Promise<void> {
+        if ((await this.conversationState.peopleSession?.canLeave()) === false) throw createAbortError();
+        this.#closePeople();
         await this.lifecycle.hide();
         await super.onHide();
     }
     protected override onCancel(_reason: string): void {
+        this.#closePeople();
         this.lifecycle.cancel();
     }
     override async prepareInitialContent(parameters?: JsonObject, context: { signal?: AbortSignal } = {}): Promise<void> {
         await super.prepareInitialContent(parameters, context);
+        this.#closePeople();
+        const thread = parameters?.['threadId'] ?? (parameters?.['conversationId'] === undefined ? this.settings.navigationMemory.readPeopleThread() : null);
+        this.conversationState.peopleThreadId = typeof thread === 'string' ? parseConversationId(thread) : null;
         await this.lifecycle.prepareInitialContent(parameters, context);
+        if (!context.signal?.aborted) await this.#openPeople(thread);
+    }
+
+    async #selectPeople(threadId: string): Promise<void> {
+        if (!this.services.mountScope.admission.isCurrent()) return;
+        if (this.conversationState.peopleThreadId === threadId) return;
+        await this.conversationView.requireActions().clearConversationSelection({
+            presentRecipient: async (signal) => {
+                if (signal.aborted || !this.services.mountScope.admission.isCurrent()) return;
+                if (!this.services.isDetached()) this.dependencies.router.replaceCurrentRoute(buildPeopleRoute(threadId));
+                await this.#openPeople(threadId);
+                if (!signal.aborted) this.conversationState.peopleSession?.reveal();
+            }
+        });
+    }
+
+    async #leavePeople(signal?: AbortSignal | null): Promise<void> {
+        const session = this.conversationState.peopleSession;
+        if (!session) return;
+        if (!(await session.canLeave())) throw createAbortError();
+        if (signal?.aborted || session !== this.conversationState.peopleSession) return;
+        this.settings.navigationMemory.rememberPeopleThread(null);
+        this.#closeThread();
+        this.modelSession.updateUi();
+    }
+
+    #closePeople(): void {
+        this.conversationState.peopleCatalog?.dispose();
+        this.conversationState.peopleCatalog = null;
+        this.#closeThread();
+    }
+
+    #closeThread(): void {
+        this.conversationState.peopleSession?.dispose();
+        this.conversationState.peopleSession = null;
+        this.conversationState.peopleThreadId = null;
+        this.conversationState.recipientName = null;
+    }
+
+    async #openPeople(value: JsonObject[string] | undefined): Promise<void> {
+        const list = this.pageDom.optional('#conversations-list');
+        const account = this.dependencies.auth.getCurrentUser();
+        if (!this.conversationState.peopleCatalog && account && list instanceof HTMLElement && !this.services.isDetached()) {
+            this.conversationState.peopleCatalog = new PeopleCatalogController({ list, viewerId: account.id, owner: this.services.mountScope, api: this.dependencies.api.webui.chat.people, state: this.conversationState, refresh: () => this.conversationView.renderList() });
+            terminateHandledPromise(this.conversationState.peopleCatalog.start());
+        }
+        if (typeof value !== 'string') return;
+        const threadId = parseConversationId(value);
+        const viewer = this.dependencies.auth.getCurrentUser();
+        if (!viewer || !threadId) throw new Error('Invalid People chat route.');
+        this.conversationState.peopleThreadId = threadId;
+        const { removingPeopleThreads } = this.conversationState;
+        const session = new PeopleSession({
+            timeline: this.composerSurface.requireUi(),
+            removing: () => removingPeopleThreads.has(threadId),
+            page: this.pageDom,
+            viewer,
+            messages: this.conversationRuntime.requireMessages(),
+            avatar: () => this.settings.storage.getUserAvatar(),
+            threadId,
+            api: this.dependencies.api.webui.chat.people,
+            owner: this.services.mountScope,
+            feedback: this.feedback,
+            renderEmpty: this.conversationView.renderPeopleEmpty,
+            recipient: (name) => {
+                const changed = this.conversationState.recipientName !== name;
+                this.conversationView.peopleRendered(name);
+                this.presentation.updateExportButtonVisibility();
+                if (!changed) return;
+                this.conversationState.peopleCatalog?.reconnect();
+                this.settings.navigationMemory.rememberPeopleThread(threadId);
+
+                this.modelSession.updateUi();
+            },
+            inputChanged: (input) => this.composer.notePrivateEdit(input),
+            back: async () => {
+                const actions = this.conversationView.requireActions();
+                const last = this.conversationRuntime.requireStorage().readLastConversationId();
+                if (last && this.conversationState.conversations.has(last)) await actions.activateConversationById(last);
+                else await actions.createConversation();
+            }
+        });
+        this.conversationState.peopleSession = session;
+        await session.start();
     }
     override async startLiveUpdates(parameters?: JsonObject, context: { signal?: AbortSignal; setStage?(stage: string): void } = {}): Promise<void> {
         await super.startLiveUpdates(parameters, context);
         context.setStage?.('chatVisibility');
         await this.lifecycle.startLiveUpdates(context);
+        if (parameters?.['action'] !== undefined && !signalAborted(context.signal ?? null)) consumeRouteQuery(this.dependencies.router, CHAT_INITIAL_QUERY_KEYS);
     }
 
     override async afterPageReveal(context: { signal?: AbortSignal } = {}): Promise<void> {
@@ -162,9 +263,13 @@ class ChatPage extends StaticBasePage {
             return;
         }
         this.composerSurface.requireUi().updateInputState();
+        const router = this.dependencies.router;
+        if (this.conversationState.peopleThreadId && !this.services.isDetached() && router.getCurrentRoute() === buildChatBaseRoute()) router.replaceCurrentRoute(buildPeopleRoute(this.conversationState.peopleThreadId));
+        this.conversationState.peopleSession?.reveal();
     }
 
     override async onDestroy(): Promise<void> {
+        this.#closePeople();
         await this.lifecycle.destroy();
     }
     override async renderView(): Promise<TrustedHtml> {
@@ -185,6 +290,9 @@ class ChatPage extends StaticBasePage {
     }
     override async onRefresh(parameters: JsonObject | null): Promise<void> {
         await super.onRefresh(parameters);
+        this.#closePeople();
+        await this.#openPeople(parameters?.['threadId']);
+        if (this.conversationState.peopleSession) return;
         this.conversationView.invalidate('both');
         this.viewState.iconCache.clear();
         const streamReadiness = await this.modelSession.ensureStream();

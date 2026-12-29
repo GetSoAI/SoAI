@@ -17,7 +17,8 @@ const confirmManageBackendUninstall = async (host: ManageBackendUninstallConfirm
         title: i18n.t('plugins.confirmations.uninstallBackend'),
         message: i18n.t('plugins.confirmations.uninstallMessage', { plugin: pluginLabel }),
         confirmText: i18n.t('plugins.confirmations.uninstallButton'),
-        cancelText: i18n.t('plugins.confirmations.uninstallCancel')
+        cancelText: i18n.t('plugins.confirmations.uninstallCancel'),
+        variant: 'delete'
     });
 };
 

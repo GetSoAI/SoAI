@@ -102,7 +102,7 @@ class PageOutlet {
     async waitForCommit(): Promise<void> {
         await this.#renderOwnership.waitForCommit();
     }
-    async render({ component, parameters = {}, refresh = false, beforePrepare = null, beforeCommit = null, finalAdmission, commitNavigation, mountPublication, afterCommit, readyTimeoutMs = READY_TIMEOUT_MS, signal, createMountScope }: PageOutletRenderOptions): Promise<{ name: string; instance: PageInstance } | null> {
+    async render({ component, parameters = {}, refresh = false, beforePrepare = null, beforeCommit = null, finalAdmission, commitNavigation, mountPublication, afterCommit, readyTimeoutMs = READY_TIMEOUT_MS, signal, createMountScope, retainCurrentPresentation = false }: PageOutletRenderOptions): Promise<{ name: string; instance: PageInstance } | null> {
         if (!isString(component) || !component.trim()) {
             throw new Error('PageOutlet render requires a non-empty component name');
         }
@@ -122,9 +122,11 @@ class PageOutlet {
         const trimmedComponent = component.trim();
         const startedAt = performance.now();
         let preparedPage: PageInstance | null = null;
+        const retainedPresentation = retainCurrentPresentation && this.#visualTransaction.retainCurrentPresentation(visualToken);
         const cancelRender = (): void => {
-            if (!this.#isActiveRender(token)) return;
             if (this.#renderOwnership.isCommitting(token)) return;
+            this.#renderOwnership.retainMounted(preparedPage, host);
+            if (!this.#isActiveRender(token)) return;
             this.#renderOwnership.cancel(token, 'navigation-superseded');
             this.#visualTransaction.supersede(visualToken);
             host.cancelPrepared('navigation-superseded');
@@ -133,6 +135,7 @@ class PageOutlet {
         this.#emitEvent?.('component:load:start', { component: trimmedComponent, refresh }, 'info');
         errorHandler.info('PageOutlet', 'Component load start', { component: trimmedComponent, refresh });
         try {
+            if (retainedPresentation) this.#overlayController.setState('loading', { showLoadingOverlay: false });
             await awaitStageWithTimeout(
                 () => runPageOutletRenderHook(beforePrepare, renderSignal),
                 readyTimeoutMs,
@@ -144,10 +147,16 @@ class PageOutlet {
                 renderSignal
             );
             if (!this.#isActiveRender(token)) return null;
-            await this.#visualTransaction.preparePageExit(visualToken);
+            const prepareExit = async (): Promise<void> => {
+                await runPageOutletRenderHook(beforeCommit, renderSignal);
+                if (!retainedPresentation) {
+                    await this.#visualTransaction.preparePageExit(visualToken);
+                    this.#visualTransaction.showPreparationLoading(visualToken);
+                }
+            };
+            if (!beforeCommit) await prepareExit();
             if (!this.#isActiveRender(token)) return null;
-            this.#visualTransaction.showPreparationLoading(visualToken);
-            const preparation = awaitStageWithTimeout(
+            await awaitStageWithTimeout(
                 async () => {
                     preparedPage = await host.prepare(trimmedComponent, parameters, { signal: renderSignal, createMountScope });
                 },
@@ -159,14 +168,26 @@ class PageOutlet {
                 () => host.cancelPrepared(`page-timeout:${trimmedComponent}`),
                 renderSignal
             );
-            await preparation;
             if (!this.#isActiveRender(token)) return null;
             await this.#renderOwnership.commit(
                 token,
                 async () => {
                     try {
-                        await runPageOutletRenderHook(beforeCommit, renderSignal);
-                        const committedPage = await host.commitPrepared({ signal: renderSignal, finalAdmission, mountPublication: renderScope.mountPublication, afterCommit });
+                        if (beforeCommit) await prepareExit();
+                        if (retainedPresentation && this.#isActiveRender(token)) await this.#visualTransaction.preparePageExit(visualToken);
+                        if (!this.#isActiveRender(token)) return;
+                        const committedPage = await host.commitPrepared({
+                            signal: renderSignal,
+                            finalAdmission,
+                            mountPublication: {
+                                commit: () => {
+                                    renderScope.mountPublication.commit();
+                                    this.#visualTransaction.presentReplacement(visualToken);
+                                },
+                                rollback: renderScope.mountPublication.rollback
+                            },
+                            afterCommit
+                        });
                         if (!committedPage || committedPage !== preparedPage) throw new Error(`Prepared page ${trimmedComponent} lost commit ownership`);
                         if (renderScope.expired) return;
                         this.#renderOwnership.clearSuperseded();
@@ -195,11 +216,11 @@ class PageOutlet {
                 }
             );
             if (renderSignal.aborted || !this.#isActiveRender(token)) {
-                if (preparedPage && host.getCurrent()?.instance === preparedPage) this.#renderOwnership.retainSuperseded(preparedPage);
+                this.#renderOwnership.retainMounted(preparedPage, host);
                 this.#visualTransaction.supersede(visualToken);
                 return null;
             }
-            const readiness = awaitStageWithTimeout(
+            await awaitStageWithTimeout(
                 async () => host.whenReady({ waitForReveal: false }),
                 readyTimeoutMs,
                 token,
@@ -208,7 +229,7 @@ class PageOutlet {
                 (activeToken: symbol): boolean => this.#isActiveRender(activeToken),
                 () => {
                     const page = preparedPage;
-                    if (!page) return;
+                    if (retainedPresentation || !page) return;
                     return this.#renderOwnership.dispose(
                         () => host.destroyCurrent({ expectedInstance: page, force: true, reason: `page-timeout:${trimmedComponent}` }),
                         () => {},
@@ -219,12 +240,11 @@ class PageOutlet {
                 },
                 renderSignal
             );
-            await readiness;
             if (!this.#isActiveRender(token)) return null;
             try {
                 await this.#visualTransaction.revealEnteredPage(visualToken);
             } catch (error) {
-                errorHandler.warn('PageOutlet', `Page ${trimmedComponent} enter animation failed`, ensureError(error));
+                if (!isAbortError(error)) errorHandler.warn('PageOutlet', `Page ${trimmedComponent} enter animation failed`, ensureError(error));
                 this.#visualTransaction.completeRevealAfterFailure(visualToken);
             }
             if (!this.#isActiveRender(token)) return null;
@@ -256,24 +276,23 @@ class PageOutlet {
             }
             if (!this.#isActiveRender(token)) return null;
             const settledSupersededPage = !renderScope.committed && this.#renderOwnership.settleSuperseded(host.getCurrent()?.instance ?? null);
-            this.#visualTransaction.fail(visualToken);
+            const failedHandoff = this.#visualTransaction.fail(visualToken);
             if (settledSupersededPage) host.allowReveal();
             host.cancelPrepared('render-failed');
             if (!renderScope.expired && (isAbortError(error) || renderSignal.aborted || !this.#isActiveRender(token))) return null;
             let runtimeError = ensureError(error);
-            if (!renderScope.expired && renderScope.committed && preparedPage !== null && host.getCurrent()?.instance === preparedPage) {
+            if (!renderScope.expired && ownsCommittedPage && preparedPage) {
                 const page = preparedPage;
                 try {
-                    await raceWithAbortSignal(
-                        this.#renderOwnership.dispose(
-                            () => host.destroyCurrent({ expectedInstance: page, force: true, reason: 'render-failed' }),
-                            () => {},
-                            false,
-                            readyTimeoutMs,
-                            token
-                        ),
-                        renderSignal
+                    const release = this.#renderOwnership.dispose(
+                        () => host.destroyCurrent({ expectedInstance: page, force: true, reason: 'render-failed' }),
+                        () => {},
+                        false,
+                        readyTimeoutMs,
+                        token
                     );
+                    if (failedHandoff) this.#overlayController.applyErrorState(runtimeError);
+                    await raceWithAbortSignal(release, renderSignal);
                 } catch (teardownError) {
                     runtimeError = new PageOutletCleanupError(runtimeError, ensureError(teardownError));
                 }

@@ -60,20 +60,7 @@ export const scheduleRequestTerminalization = async (context: ChatStreamingContr
         throw new Error('Chat stream terminalization timer is pending without a completion promise.');
     }
     resetConversationTerminalization(context, inputArguments.conversationId);
-    state.terminalizationKey = terminalizationKey;
-    const doneDeferred = createDeferred<void>();
-    const donePromise = doneDeferred.promise;
-    state.terminalizationPromiseKey = terminalizationKey;
-    state.terminalizationPromise = donePromise;
-    const resolveDone = (): void => {
-        doneDeferred.resolve();
-    };
-    const rejectDone = (error: DeferredRejectionReason): void => {
-        doneDeferred.reject(error);
-    };
-    state.terminalizationResolve = resolveDone;
-    state.terminalizationReject = rejectDone;
-
+    const { promise: donePromise, resolve: resolveDone, reject: rejectDone } = createDeferred<void>();
     state.terminalRenderToken += 1;
     const token = state.terminalRenderToken;
     state.terminalRenderTimerId = context.timers.setTimeout((): void => {
@@ -259,6 +246,11 @@ export const scheduleRequestTerminalization = async (context: ChatStreamingContr
         }
         completeTerminalization(currentState);
     }, 0);
+    state.terminalizationKey = terminalizationKey;
+    state.terminalizationPromiseKey = terminalizationKey;
+    state.terminalizationPromise = donePromise;
+    state.terminalizationResolve = resolveDone;
+    state.terminalizationReject = rejectDone;
     await donePromise;
 };
 

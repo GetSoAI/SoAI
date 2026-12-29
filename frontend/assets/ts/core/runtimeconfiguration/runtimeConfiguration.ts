@@ -233,15 +233,6 @@ const getOrCreateRuntimeConfiguration = (): FrozenRuntimeConfig => {
     return runtimeConfiguration;
 };
 const getApiBaseUrl = (): string | null => getOrCreateRuntimeConfiguration().apiBaseUrl;
-const isTelemetryDebugEnabled = (): boolean => getOrCreateRuntimeConfiguration().telemetryDebug;
 const getDiscoveryPorts = (): readonly number[] => getOrCreateRuntimeConfiguration().discoveryPorts;
 
-const resetRuntimeConfigurationForTesting = (input?: JsonValue | null | undefined): FrozenRuntimeConfig | null => {
-    runtimeConfiguration = null;
-    if (input !== undefined) {
-        runtimeConfiguration = freezeRuntimeConfiguration(input);
-    }
-    return runtimeConfiguration;
-};
-
-export { resetRuntimeConfigurationForTesting, getApiBaseUrl, getDiscoveryPorts, normalizeConfiguredApiBaseUrl, isTelemetryDebugEnabled, normalizeApiBaseUrl };
+export { getApiBaseUrl, getDiscoveryPorts, normalizeConfiguredApiBaseUrl, normalizeApiBaseUrl };

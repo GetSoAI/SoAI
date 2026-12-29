@@ -6,14 +6,16 @@ import { ensureError } from '@core/errors/coerce.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { requireModalPresenter } from '@core/modals/modalPresenter.ts';
-import { bindAvatarUploadEvents, bindChatConfigurationModalParameterEvents, CHAT_CONFIGURATION_MODAL_ID, CHAT_MCP_DEFAULT_TOOLS_MODAL_ID, CHAT_SELECTORS, CHAT_CONFIGURATION_TAB_DEFINITIONS, resolveChatConfigurationTabLabel, openChatToolCallOutputModal, resolveChatConfigurationTabId, type ChatConfigurationModalBindingsHost } from '@features/chat/public.ts';
+import { bindAvatarUploadEvents, bindChatConfigurationModalParameterEvents, CHAT_CONFIGURATION_MODAL_ID, CHAT_MCP_DEFAULT_TOOLS_MODAL_ID, CHAT_PRESET_LIBRARY_DEFINITION, CHAT_SELECTORS, CHAT_CONFIGURATION_TAB_DEFINITIONS, resolveChatConfigurationTabLabel, openChatToolCallOutputModal, resolveChatConfigurationTabId, type ChatConfigurationModalBindingsHost } from '@features/chat/public.ts';
 import { isConversationAuthorityLocked } from '@core/chat/conversationAuthorityLock.ts';
 import { beginChatConfigurationModalOpen, invalidateChatConfigurationModalOpen } from '@pages/chat/controllers/chatConfigurationModalOpenController.ts';
 import { createChatConfigurationTabsHost } from '@pages/chat/controllers/chatConfigurationTabsHostController.ts';
 import type { ChatRootEventsHost } from '@pages/chat/controllers/page/events/contracts.ts';
 import { disposeChatConfigurationTabs, type ChatConfigurationTabsHost } from '@pages/chat/widgets/chatconfigurationtabs/ChatConfigurationTabsController.ts';
 import { MemoryLibraryController } from '@pages/chat/widgets/memorytab/service.ts';
-import { ChatPresetLibraryController } from '@pages/chat/controllers/chatconfigurationcontroller/ChatPresetLibraryController.ts';
+import { bindPresetLibraryInputs } from '@core/presets/library/inputs.ts';
+import { PresetLibraryController } from '@core/presets/library/PresetLibraryController.ts';
+import type { ChatPresetSectionId } from '@core/api/contracts/webuiChatPresetContracts.ts';
 import { ChatPresetSectionAdapterRegistry } from '@pages/chat/controllers/chatconfigurationcontroller/adapters.ts';
 import { bindChatConfigurationInputs, bindChatConfigurationModalEvents } from '@pages/chat/controllers/chatpage/configuration/events.ts';
 import type { ChatConfigurationDependencies } from '@pages/chat/controllers/chatpage/configuration/contracts.ts';
@@ -25,7 +27,7 @@ class ChatConfigurationController {
     #memoryLibrary: MemoryLibraryController | null = null;
     #inputDisposer: (() => void) | null = null;
     #tabsHost: ChatConfigurationTabsHost | null = null;
-    #presetLibrary: ChatPresetLibraryController | null = null;
+    #presetLibrary: PresetLibraryController<ChatPresetSectionId> | null = null;
     #sessionAbort: AbortController | null = null;
 
     constructor(page: ChatConfigurationDependencies) {
@@ -180,14 +182,12 @@ class ChatConfigurationController {
             {
                 handleModelSearchInput: (input) => this.#page.configurationRuntime.requireConfiguration().modelControl.handleSearchInput(input),
                 closeModelMenu: () => this.#page.configurationRuntime.requireConfiguration().modelControl.closeMenu(),
-                updateMemorySearch: (value) => this.#requireMemoryLibrary().updateSearch(value),
-                updatePresetSearch: (value) => this.#requirePresetLibrary().updateSearch(value),
-                updatePresetName: (value) => this.#requirePresetLibrary().updateEditorName(value),
-                updatePresetSection: (sectionId, selected) => this.#requirePresetLibrary().updateEditorSection(sectionId, selected)
+                updateMemorySearch: (value) => this.#requireMemoryLibrary().updateSearch(value)
             },
             modal,
             sessionAbort.signal
         );
+        bindPresetLibraryInputs(CHAT_PRESET_LIBRARY_DEFINITION, modal, () => this.#requirePresetLibrary(), sessionAbort.signal);
         this.#requireMemoryLibrary().open(sessionAbort.signal);
         beginChatConfigurationModalOpen({
             host: this.#page,
@@ -261,11 +261,11 @@ class ChatConfigurationController {
         this.#inputDisposer = null;
     }
 
-    #requirePresetLibrary(): ChatPresetLibraryController {
+    #requirePresetLibrary(): PresetLibraryController<ChatPresetSectionId> {
         if (!this.#presetLibrary) {
             const configuration = this.#page.configurationRuntime.requireConfiguration();
             const settings = this.#page.configurationRuntime.requireConversationSettings();
-            this.#presetLibrary = new ChatPresetLibraryController({
+            this.#presetLibrary = new PresetLibraryController(CHAT_PRESET_LIBRARY_DEFINITION, {
                 owner: this.#page.services.mountScope,
                 root: requireModalPresenter().requireElement(CHAT_CONFIGURATION_MODAL_ID),
                 api: this.#page.api.webui.chat.presets,

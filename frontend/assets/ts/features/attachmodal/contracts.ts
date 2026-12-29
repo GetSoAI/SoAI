@@ -1,6 +1,7 @@
 /* SoAI - Reusable attachment dialog consumer ports [frontend/assets/ts/features/attachmodal/contracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { FileBrowserNavigationHistoryButtons } from '@core/fileexplorerbrowser/navigationHistory.ts';
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import type { AttachmentAcquisitionScope } from '@core/attachments/protocols.ts';
 import type { ModalPresenterApi } from '@core/modals/modalPresenter.ts';
@@ -16,7 +17,10 @@ interface AttachModalPolicy {
     readonly acceptedMedia: readonly ('image' | 'audio' | 'video' | 'document')[];
     readonly allowFolders: boolean;
 }
+type AttachCameraSubmission = { readonly close: 'before-submit'; readonly scope: AttachmentAcquisitionScope; submit(file: File): Promise<void> } | { readonly close: 'after-accept'; readonly scope: AttachmentAcquisitionScope; submit(file: File, isCaptureCurrent: () => boolean): Promise<boolean> };
+
 interface AttachModalContent {
+    captureCamera?(): AttachCameraSubmission;
     activate(tab: AttachModalTab): void;
     deactivate(): void;
     handleAction(action: AttachModalAction, element: HTMLElement, event: Event): Promise<boolean>;
@@ -29,6 +33,7 @@ interface AttachModalSessionContext {
 }
 interface AttachModalConsumer {
     readonly owner: PresentationOwner;
+    readonly modalId?: string;
     readonly policy: AttachModalPolicy;
     readonly presenter: ModalPresenterApi;
     signal(): AbortSignal | null;
@@ -37,7 +42,6 @@ interface AttachModalConsumer {
     counts(): Readonly<Record<AttachModalTab, number>>;
     subscribeChanges(handler: () => void): () => void;
     createContent(context: AttachModalSessionContext): AttachModalContent;
-    captureCamera(): { scope: AttachmentAcquisitionScope; submit(file: File): Promise<void> };
     removeAll(tab: AttachModalTab): Promise<void>;
     run(operation: string, task: () => Promise<void> | void): void;
     reportCleanupFailure(error: Error): void;
@@ -71,9 +75,12 @@ interface AttachKnowledgeElements {
     list: HTMLElement;
 }
 interface AttachBrowseElements {
+    navigation: FileBrowserNavigationHistoryButtons;
+    refreshButton: HTMLButtonElement;
     workspacePathInput: HTMLInputElement;
     workspacePathButton: HTMLButtonElement;
     searchInput: HTMLInputElement;
+    layout: HTMLElement;
     results: HTMLElement;
     previewButton: HTMLButtonElement;
     attachButton: HTMLButtonElement;

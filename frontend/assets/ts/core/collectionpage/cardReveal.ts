@@ -1,13 +1,19 @@
 /* SoAI - Shared collection page card reveal [frontend/assets/ts/core/collectionpage/cardReveal.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { measureLayoutBox, measureVisualViewportBox } from '@core/layout/elementGeometry.ts';
 import { isReducedAnimationScope } from '@core/animations/speed.ts';
 import { dom } from '@core/dom/dom.ts';
 import { signalAborted } from '@core/lifecycle/abortSignals.ts';
+import { scheduleRequiredRender } from '@core/runtime/animationFrames.ts';
 
 const COLLECTION_CARD_REVEAL_READY_CLASS = 'is-collection-card-reveal-ready';
 const COLLECTION_CARD_ENTERING_CLASS = 'entering';
+const COLLECTION_INITIAL_ENTRY_CLASS = 'is-initial-collection-entry';
 const COLLECTION_CARD_HYDRATING_CLASS = 'is-hydrating';
+const COLLECTION_CARD_ENTRANCE_HELD_CLASS = 'is-entrance-held';
+const COLLECTION_CARD_REVEAL_CLASS_NAMES: ReadonlySet<string> = new Set([COLLECTION_CARD_ENTERING_CLASS, COLLECTION_INITIAL_ENTRY_CLASS, COLLECTION_CARD_ENTRANCE_HELD_CLASS]);
+const COLLECTION_CARD_REVEAL_STYLE_PROPERTIES: ReadonlySet<string> = new Set(['--collection-enter-delay']);
 const COLLECTION_CARD_ENTER_ANIMATION_NAME = 'card-enter';
 const COLLECTION_CARD_REVEAL_LIMIT = 24;
 const COLLECTION_CARD_REVEAL_STEP_MS = 18;
@@ -39,6 +45,13 @@ const resolveCollectionCardRevealTargets = (node: HTMLElement): HTMLElement[] =>
 };
 
 const collectionCardRevealCleanups = new WeakMap<HTMLElement, (event: Event) => void>();
+const collectionCardEntranceHolds = new WeakMap<HTMLElement, symbol>();
+
+const releaseCollectionCardEntranceHold = (node: HTMLElement, hold: symbol): void => {
+    if (collectionCardEntranceHolds.get(node) !== hold) return;
+    collectionCardEntranceHolds.delete(node);
+    node.classList.remove(COLLECTION_CARD_ENTRANCE_HELD_CLASS);
+};
 
 const clearCollectionCardRevealTarget = (node: HTMLElement): void => {
     const cleanup = collectionCardRevealCleanups.get(node);
@@ -47,7 +60,8 @@ const clearCollectionCardRevealTarget = (node: HTMLElement): void => {
         node.removeEventListener('animationend', cleanup);
         node.removeEventListener('animationcancel', cleanup);
     }
-    node.classList.remove(COLLECTION_CARD_ENTERING_CLASS);
+    collectionCardEntranceHolds.delete(node);
+    node.classList.remove(COLLECTION_CARD_ENTERING_CLASS, COLLECTION_CARD_ENTRANCE_HELD_CLASS, COLLECTION_INITIAL_ENTRY_CLASS);
     node.style.removeProperty('--collection-enter-delay');
 };
 
@@ -80,6 +94,9 @@ const armCollectionCardRevealTarget = (node: HTMLElement, delay: string): void =
     } else {
         node.style.removeProperty('--collection-enter-delay');
     }
+    const section = node.closest('.ui-collection-grid, .ui-collection-list__table')?.closest('[data-section]');
+    const initialEntry = section && !section.classList.contains(COLLECTION_CARD_REVEAL_READY_CLASS) && section.matches(':has(> .page-header-panel > .header-hit-area)');
+    node.classList.toggle(COLLECTION_INITIAL_ENTRY_CLASS, Boolean(initialEntry));
     node.classList.add(COLLECTION_CARD_ENTERING_CLASS);
     if (collectionCardRevealCleanups.has(node)) {
         return;
@@ -106,19 +123,6 @@ const armCollectionCardRevealTargets = (node: HTMLElement, delay: string): void 
 
 const armCollectionCardRevealTargetsAtIndex = (node: HTMLElement, index: number, stepMs: number = COLLECTION_CARD_REVEAL_STEP_MS): void => {
     armCollectionCardRevealTargets(node, formatCollectionCardRevealDelay(index, stepMs));
-};
-
-const hasCollectionCardRevealTargetArmed = (node: HTMLElement): boolean => {
-    const targets = resolveCollectionCardRevealTargets(node);
-    if (!targets.length) {
-        return false;
-    }
-    for (const target of targets) {
-        if (!target.classList.contains(COLLECTION_CARD_ENTERING_CLASS)) {
-            return false;
-        }
-    }
-    return true;
 };
 
 const isCollectionCardRevealHydrating = (grid: HTMLElement): boolean => grid.classList.contains(COLLECTION_CARD_HYDRATING_CLASS);
@@ -175,10 +179,42 @@ const armCollectionCardRevealTargetsForCommit = (nodes: readonly HTMLElement[]):
     const document = nodes[0]?.ownerDocument;
     if (document === undefined || nodes.length === 0 || areCollectionCardRevealAnimationsDisabled(document)) return;
     const targetsByNode = nodes.map(resolveCollectionCardRevealTargets);
+    const hold = Symbol('collection-card-entrance-hold');
     targetsByNode.forEach((targets, index) => {
         const delay = formatCollectionCardRevealDelay(index);
-        targets.forEach((target) => armCollectionCardRevealTarget(target, delay));
+        targets.forEach((target) => {
+            armCollectionCardRevealTarget(target, delay);
+            collectionCardEntranceHolds.set(target, hold);
+            target.classList.add(COLLECTION_CARD_ENTRANCE_HELD_CLASS);
+        });
+    });
+    scheduleRequiredRender(() => {
+        scheduleRequiredRender(() => {
+            targetsByNode.forEach((targets) => targets.forEach((target) => releaseCollectionCardEntranceHold(target, hold)));
+        });
     });
 };
 
-export { COLLECTION_CARD_REVEAL_LIMIT, areCollectionCardRevealAnimationsDisabled, armCollectionCardRevealTargets, armCollectionCardRevealTargetsAtIndex, armCollectionCardRevealTargetsForCommit, clearCollectionCardRevealHydrating, hasCollectionCardRevealTargetArmed, isCollectionCardRevealHydrating, markCollectionCardRevealHydrating, readCollectionCardRevealDelay, readStagedCollectionCardRevealDelay, releaseCollectionCardReveal, stageCollectionCardReveal, stageCollectionGridCardReveal };
+type CollectionRevealSelection = 'limited' | 'all-visible';
+
+const selectVisibleCollectionItems = (scope: HTMLElement, root: HTMLElement | Window, nodes: readonly HTMLElement[], selection: CollectionRevealSelection = 'limited'): HTMLElement[] => {
+    if (areCollectionCardRevealAnimationsDisabled(scope) || nodes.length === 0) return [];
+    const viewport = root instanceof HTMLElement ? measureLayoutBox(root) : measureVisualViewportBox(scope);
+    const visible: HTMLElement[] = [];
+    for (const node of nodes) {
+        const inView = resolveCollectionCardRevealTargets(node).some((target) => {
+            const box = measureLayoutBox(target);
+            return box.width > 0 && box.height > 0 && box.bottom > viewport.top && box.top < viewport.bottom && box.right > viewport.left && box.left < viewport.right;
+        });
+        if (inView) visible.push(node);
+        if (selection === 'limited' && visible.length === COLLECTION_CARD_REVEAL_LIMIT) break;
+    }
+    return visible;
+};
+
+const revealVisibleCollectionItems = (scope: HTMLElement, root: HTMLElement, nodes: readonly HTMLElement[]): void => {
+    armCollectionCardRevealTargetsForCommit(selectVisibleCollectionItems(scope, root, nodes));
+};
+
+export type { CollectionRevealSelection };
+export { COLLECTION_CARD_REVEAL_CLASS_NAMES, COLLECTION_CARD_REVEAL_STYLE_PROPERTIES, revealVisibleCollectionItems, selectVisibleCollectionItems, COLLECTION_CARD_REVEAL_LIMIT, areCollectionCardRevealAnimationsDisabled, armCollectionCardRevealTargets, armCollectionCardRevealTargetsAtIndex, armCollectionCardRevealTargetsForCommit, clearCollectionCardRevealTarget, clearCollectionCardRevealHydrating, isCollectionCardRevealHydrating, markCollectionCardRevealHydrating, readCollectionCardRevealDelay, readStagedCollectionCardRevealDelay, releaseCollectionCardReveal, stageCollectionCardReveal, stageCollectionGridCardReveal };

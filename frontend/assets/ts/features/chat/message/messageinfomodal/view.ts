@@ -1,8 +1,9 @@
 /* SoAI - Chat feature message info modal rendering [frontend/assets/ts/features/chat/message/messageinfomodal/view.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { isArray, isNumber, isString } from '@core/typeGuards.ts';
+import { isArray, isNonNegativeInteger, isNumber, isString } from '@core/typeGuards.ts';
 import { i18n } from '@core/i18n/index.ts';
+import { toTrimmedString } from '@core/normalize.ts';
 import { resolveLatestLoadingActivityFromMessage } from '@features/chat/assistanteventtimeline/activityState.ts';
 import { createAssistantTimelineIndexState } from '@features/chat/assistanteventtimeline/timelineIndexState.ts';
 import { resolveAssistantTimelineOverlays } from '@features/chat/assistanteventtimeline/timelineIndexResolution.ts';
@@ -159,6 +160,17 @@ const renderSectionContent = (dependencies: MessageInfoEscapeDependencies, messa
     ]);
 
     appendMessageInfoGridSection(dependencies, sections, i18n.t('chat.message.infoModal.summaryTitle'), summaryRows);
+
+    const messageId = isNonNegativeInteger(message.id) ? String(message.id) : toTrimmedString(message.id);
+    const requestId = toTrimmedString(message.requestId);
+    if (messageId || requestId) {
+        const identifierRows: string[] = [];
+        appendResolvedMessageInfoRows(dependencies, identifierRows, copyLines, [
+            { label: i18n.t('chat.message.infoModal.messageId'), value: messageId || i18n.t('common.notAvailableShort'), mono: true },
+            { label: i18n.t('chat.message.infoModal.requestId'), value: requestId || i18n.t('common.notAvailableShort'), mono: true }
+        ]);
+        appendMessageInfoGridSection(dependencies, sections, i18n.t('chat.message.infoModal.identifiersTitle'), identifierRows);
+    }
 
     const tokenRows: string[] = [];
     appendResolvedMessageInfoRows(dependencies, tokenRows, copyLines, [

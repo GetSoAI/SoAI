@@ -100,12 +100,15 @@ def iter_stream_bytes_from_end_event(
         reported_usage=end_event.usage,
     )
     if state.stream_transcript is not None:
-        state.stream_transcript.finalize()
-        if stream_result_state is not None:
-            if state.is_stream_successful:
-                stream_result_state.payload = state.stream_transcript.build_result_payload()
-            else:
-                stream_result_state.partial_payload = state.stream_transcript.build_result_payload()
+        result_payload = state.stream_transcript.finalize()
+        try:
+            if stream_result_state is not None:
+                if state.is_stream_successful:
+                    stream_result_state.payload = result_payload
+                else:
+                    stream_result_state.partial_payload = result_payload
+        finally:
+            del result_payload
     if usage_chunk is not None:
         yield usage_chunk
     if emit_done_marker and not state.is_done_sent:

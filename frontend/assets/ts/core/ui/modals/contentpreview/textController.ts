@@ -1,6 +1,10 @@
 /* SoAI - Shared UI text controller [frontend/assets/ts/core/ui/modals/contentpreview/textController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { resolvePathExtension, resolveUrlPathExtension } from '@core/filePathResolution.ts';
+import { isHtmlDocumentSource } from '@core/richtextrenderer/htmlCodeSource.ts';
+import { disposeLazyCodeSections } from '@core/syntaxhighlighter/lazyCodeSections.ts';
+import { prepareSvgCodePreviews, disposeSvgCodePreviews, exceedsCodePreviewSourceLimit } from '@core/richtextrenderer/svgCodePreview.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { createBusyDisabledToken, setBusyDisabledState } from '@core/ui/controls/busyDisabledState.ts';
 import { dom } from '@core/dom/dom.ts';
@@ -12,17 +16,34 @@ import { createEmptyContentPreviewTextBaseline, normalizeContentPreviewTextBasel
 import { hideContentPreviewTextStats, renderContentPreviewTextStats } from '@core/ui/modals/contentpreview/textStats.ts';
 import type { ContentPreviewTextBaseline, ContentPreviewTextDraftSnapshot, ContentPreviewTextRequest } from '@core/ui/modals/contentpreview/types.ts';
 
-const renderHighlightedText = (host: HTMLElement, content: string, languageMode: ContentPreviewTextRequest['languageMode']): void => {
+const LANGUAGE_SAMPLE_LENGTH = 4096;
+
+const disposeCodePreviews = (host: HTMLElement): void => {
+    disposeLazyCodeSections(host);
+    disposeSvgCodePreviews(host);
+};
+
+const renderHighlightedText = (host: HTMLElement, baseline: ContentPreviewTextBaseline, request: ContentPreviewTextRequest): void => {
+    disposeCodePreviews(host);
     host.textContent = '';
     host.classList.remove('prompt-view-text--editing');
     host.classList.add('prompt-view-text');
     host.classList.add('prompt-modal-content-text');
 
+    const { content, title } = baseline;
+    if (request.plaintext || request.htmlPreview === 'truncated' || exceedsCodePreviewSourceLimit(content, baseline.sourceBytes)) {
+        host.textContent = content;
+        return;
+    }
     const highlighter = requireSyntaxHighlighter();
-    const detected = highlighter.detectLanguage(content);
-    const language = languageMode === 'plaintextIfSql' && detected === 'sql' ? 'plaintext' : detected;
-    const highlighted = highlighter.highlight(content, language);
+    const source = request.sourceReference;
+    const extension = (source?.type === 'url' ? resolveUrlPathExtension(source.value) : resolvePathExtension(source?.value ?? title))?.toLowerCase();
+    const htmlPreview = Boolean(content.trim()) && (request.htmlPreview === 'html' || extension === 'html' || extension === 'htm' || extension === 'xhtml' || isHtmlDocumentSource(content));
+    const detected = htmlPreview ? 'html' : highlighter.detectLanguage(content.slice(0, LANGUAGE_SAMPLE_LENGTH));
+    const language = request.languageMode === 'plaintextIfSql' && detected === 'sql' ? 'plaintext' : detected;
+    const highlighted = highlighter.highlight(content, language, { htmlPreview });
     host.append(highlighted);
+    prepareSvgCodePreviews(host);
 };
 
 type ContentPreviewTextController = {
@@ -154,6 +175,7 @@ const createContentPreviewTextController = (resources: ResourceTracker): Content
 
         const textHost = requireContentPreviewTextHost(modalRoot);
         textHost.classList.add('prompt-view-text--editing');
+        disposeCodePreviews(textHost);
         textHost.textContent = '';
         hideContentPreviewTextStats(requireContentPreviewTextStatsHost(modalRoot));
         const textarea = dom.getDocument().createElement('textarea');
@@ -179,20 +201,21 @@ const createContentPreviewTextController = (resources: ResourceTracker): Content
         requireContentPreviewTitleHost(modalRoot).textContent = nextBaseline.title;
 
         if (nextBaseline.promptColor) {
-            modalRoot.dataset['promptColor'] = nextBaseline.promptColor;
+            modalRoot.dataset['surfaceColor'] = nextBaseline.promptColor;
             modalRoot.dataset['selectedColor'] = nextBaseline.promptColor;
         } else {
-            delete modalRoot.dataset['promptColor'];
+            delete modalRoot.dataset['surfaceColor'];
             modalRoot.dataset['selectedColor'] = '';
         }
 
         const textHost = requireContentPreviewTextHost(modalRoot);
-        renderHighlightedText(textHost, nextBaseline.content, request.languageMode);
-        renderContentPreviewTextStats(requireContentPreviewTextStatsHost(modalRoot), nextBaseline.content, request.sourceReference);
+        renderHighlightedText(textHost, nextBaseline, request);
+        renderContentPreviewTextStats(requireContentPreviewTextStatsHost(modalRoot), nextBaseline.content, request.sourceReference, nextBaseline.sourceBytes);
     };
 
     return {
         reset(modalRoot: HTMLElement): void {
+            disposeCodePreviews(requireContentPreviewTextHost(modalRoot));
             disposeResizeObserver();
             hideContentPreviewTextStats(requireContentPreviewTextStatsHost(modalRoot));
             baseline = createEmptyContentPreviewTextBaseline();

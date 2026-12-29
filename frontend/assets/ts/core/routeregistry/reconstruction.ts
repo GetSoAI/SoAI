@@ -7,8 +7,10 @@ import type { PageRouting } from '@core/routing/router/types.ts';
 import { buildRouteWithoutQueryParameters, getQueryParametersFromHash } from '@core/routing/router/queryParameters.ts';
 
 const INITIAL_MODAL_QUERY_KEYS: readonly string[] = Object.freeze(['modal']);
+const CHAT_INITIAL_QUERY_KEYS: readonly string[] = Object.freeze(['modal', 'action']);
 const AUTOMATION_RUN_QUERY_KEY = 'run_id';
 const AUTOMATION_RECONSTRUCTION_QUERY_KEYS: readonly string[] = Object.freeze([...INITIAL_MODAL_QUERY_KEYS, AUTOMATION_RUN_QUERY_KEY]);
+const STUDIO_DEEP_LINK_QUERY_KEYS: readonly string[] = Object.freeze(['task', 'output', 'intent', 'image']);
 const PLUGINS_INITIAL_MODAL_QUERY_KEYS: readonly string[] = Object.freeze(['modal', 'plugin']);
 const MODELS_INITIAL_ACTION_QUERY_KEYS: readonly string[] = Object.freeze(['action', 'plugin', 'vm', 'search']);
 const READ_ROUTE_RECONSTRUCTION: RouteReconstruction = Object.freeze({ discardQuery: Object.freeze([]) });
@@ -30,4 +32,4 @@ const consumeRouteQuery = (router: Pick<PageRouting, 'getCurrentRoute' | 'getQue
     router.replaceCurrentRoute(buildRouteWithoutQueryParameters(route, query, keys));
 };
 
-export { INITIAL_MODAL_QUERY_KEYS, AUTOMATION_RUN_QUERY_KEY, AUTOMATION_RECONSTRUCTION_QUERY_KEYS, PLUGINS_INITIAL_MODAL_QUERY_KEYS, MODELS_INITIAL_ACTION_QUERY_KEYS, READ_ROUTE_RECONSTRUCTION, CLEAN_READ_ROUTE_RECONSTRUCTION, projectReconstructionRoute, consumeRouteQuery };
+export { INITIAL_MODAL_QUERY_KEYS, CHAT_INITIAL_QUERY_KEYS, STUDIO_DEEP_LINK_QUERY_KEYS, AUTOMATION_RUN_QUERY_KEY, AUTOMATION_RECONSTRUCTION_QUERY_KEYS, PLUGINS_INITIAL_MODAL_QUERY_KEYS, MODELS_INITIAL_ACTION_QUERY_KEYS, READ_ROUTE_RECONSTRUCTION, CLEAN_READ_ROUTE_RECONSTRUCTION, projectReconstructionRoute, consumeRouteQuery };

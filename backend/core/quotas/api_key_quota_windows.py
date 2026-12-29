@@ -6,11 +6,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
+from core.errors.payload import ErrorPublicPayload
+from core.errors.public_projection import apply_public_error_payload
 from core.timing.durations import hours_to_ms, seconds_to_ms
 from core.validation.integers import coerce_exact_int_or_none
 from core.validation.requirements import require_positive_exact_int
 
 if TYPE_CHECKING:
+    from core.config.protocols import ConfigProtocol
     from core.types.json import JSONDict, JSONValue
 
 __all__ = (
@@ -23,6 +26,7 @@ __all__ = (
     "normalize_api_key_quota_row_mode",
     "normalize_hourly_window_hours",
     "parse_api_key_quota_hourly_window_hours",
+    "resolve_max_hourly_window_hours",
     "resolve_window_ms",
 )
 
@@ -90,6 +94,10 @@ def parse_api_key_quota_hourly_window_hours(value: JSONValue | None) -> int | No
     )
 
 
+def resolve_max_hourly_window_hours(config: ConfigProtocol) -> int:
+    return max(0, config.get_int("API.OPENAI.KEY_QUOTAS.MAX_HOURLY_WINDOW_HOURS"))
+
+
 def normalize_hourly_window_hours(value: int | None, *, max_hours: int) -> int | None:
     if value is None:
         return None
@@ -97,7 +105,16 @@ def normalize_hourly_window_hours(value: int | None, *, max_hours: int) -> int |
     if hours <= 0:
         raise ValidationError("hourly.window_hours must be greater than zero.")
     if hours > max_hours:
-        raise ValidationError(f"hourly.window_hours must be <= {max_hours}.")
+        rejection = ValidationError(f"hourly.window_hours must be <= {max_hours}.")
+        apply_public_error_payload(
+            rejection,
+            ErrorPublicPayload(
+                code=rejection.code,
+                message="Request validation failed.",
+                details={"reason": "hourly_window_exceeds_maximum", "maximum": max_hours},
+            ),
+        )
+        raise rejection
     return hours
 
 

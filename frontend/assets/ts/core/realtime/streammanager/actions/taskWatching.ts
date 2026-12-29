@@ -44,7 +44,7 @@ const watchTask = (options: { taskId: string; handlers: StreamActionHandlers; ti
         watcher.timeoutId = null;
         watcher.settled = true;
         removeTaskWatcher(options.state, normalizedTaskId, watcher);
-        const error = new Error(`Task supervision timeout: ${normalizedTaskId}`);
+        const error = new DOMException(`Task supervision timeout: ${normalizedTaskId}`, 'TimeoutError');
         options.safe(watcher.handlers.onError, error);
         watcher.reject(error);
     }, timeoutMs);

@@ -9,7 +9,9 @@ from fastapi import Depends, Request
 from fastapi.responses import JSONResponse
 from starlette.responses import Response
 
+from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
 from core.events.types_base import Event
+from core.events.types_models_model_commands import TriggerModelDiscoveryCommand
 from core.events.types_plugins import (
     RequestPluginDisableCommand,
     RequestPluginEnableCommand,
@@ -17,7 +19,6 @@ from core.events.types_plugins import (
     StopAllPluginsCommand,
     UpdateAllPluginBackendsCommand,
 )
-from core.models.discovery_trigger import publish_model_discovery_request
 from core.runtime.network_policy import OfflineModeError
 from core.state.access import AccessAction
 from features.api.middleware.acl_enforcement import require_actions
@@ -81,19 +82,26 @@ async def _handle_plugin_state_change(
 def register_routes(routers: ApiRouters) -> None:
     @routers.actions.post(
         "/discover-models",
+        response_model=None,
         status_code=202,
         dependencies=restart_protected_dependencies(AccessAction.PLUGIN_ADMIN),
     )
     async def discover_models(
         request: Request,
         api_context: ApiContext = Depends(resolve_api_context),
-    ) -> dict[str, str]:
-        log_audit_event(request, "TRIGGER_MODEL_DISCOVERY", "all")
-        await publish_model_discovery_request(
-            api_context.dependencies.event_bus,
-            context=request.state.context,
+    ) -> Response:
+        return await uncancel_then_cleanup(
+            api_context.dependencies.command_dispatcher.dispatch_and_respond(
+                request,
+                TriggerModelDiscoveryCommand,
+                "accepted",
+                "TRIGGER_MODEL_DISCOVERY",
+                "all",
+                accepted_response_extra={"message": "Model discovery command issued."},
+            ),
+            propagate_cancellation=True,
+            retain_resources_until_complete=True,
         )
-        return {"message": "Model discovery command issued."}
 
     @routers.actions.post(
         "/stop-all-plugins",

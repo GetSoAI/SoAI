@@ -9,7 +9,7 @@ import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { attachBeforeCloseConfirmationGuard } from '@core/modals/closeGuard.ts';
 import type { ModalPresenterApi } from '@core/modals/modalPresenter.ts';
-import { showUnsavedChangesConfirmation } from '@core/modals/unsavedChangesConfirmation.ts';
+import { confirmDiscardWithSave } from '@core/modals/unsavedChangesConfirmation.ts';
 import { createExclusiveSaveAdmission, createSaveController, SAVE_HEADER_PRIORITY_MODAL, type SaveController, type SaveUnitResult } from '@core/save/public.ts';
 import type { StorageService } from '@core/storage/StorageService.ts';
 import type { NotificationType } from '@core/ui/notifications/types.ts';
@@ -190,20 +190,12 @@ class AutomationEditorSaveController {
             presenter: this.#dependencies.modalPresenter,
             modalId: modal.id,
             shouldConfirmClose: () => save.isSaving() || save.hasChanges(),
-            confirmClose: async () => await this.#confirmDiscard(save)
+            confirmClose: () => confirmDiscardWithSave(save, this.#dependencies.owner, (message, type) => this.#dependencies.showNotification(message, type))
         });
     }
 
     #hasChanges(): boolean {
         return this.#dependencies.modal.hasChanges();
-    }
-
-    async #confirmDiscard(save: SaveController): Promise<boolean> {
-        if (save.isSaving()) {
-            this.#dependencies.showNotification(i18n.t('common.processing'), 'info');
-            return false;
-        }
-        return await showUnsavedChangesConfirmation({ owner: this.#dependencies.owner });
     }
 
     async #performSave(): Promise<SaveUnitResult> {

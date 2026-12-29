@@ -24,14 +24,18 @@ from core.tasks.protocols import (
     TaskRegistryProtocol,
 )
 from core.tasks.task import Task
+from orchestrator.execution.image_invocation_dependencies import ImageInvocationDependencies
+from orchestrator.execution.image_result_dependencies import ImageResultDependencies
 from orchestrator.execution.internal_protocols import (
     ActiveInferenceRegistryProtocol,
     DeliveryManagerProtocol,
     FailTaskCallable,
     InferencePayloadPreparerProtocol,
+    InvocationAdmissionCallable,
     OutcomeManagerProtocol,
     ResultProcessorProtocol,
 )
+from orchestrator.execution.translation_dependencies import TranslationExecutionDependencies
 from orchestrator.internal_protocols import (
     OrchestratorCapacityProtocol,
     TransientFailureCooldownsProtocol,
@@ -43,11 +47,15 @@ from orchestrator.lifecycle.service_interfaces.internal_protocols import (
 from orchestrator.queueing.internal_protocols import QueueServiceView
 
 if TYPE_CHECKING:
+    from core.media.audio_conversion import AudioConversionResources
+    from core.models.model_compatibility_choices import ModelCompatibilityChoiceCache
     from core.openai.chat_template_role_policy_resolver import (
         ChatTemplateRolePolicyResolver,
     )
+    from core.openai.image_format_compatibility import ImageFormatCompatibilityResources
     from core.openai.token_counter import PromptTokenCounter
     from core.types.json import JSONDict
+    from orchestrator.scheduling.model_eligibility import ModelEligibilityEvaluator
 
 __all__ = (
     "DeliveryManagerDependencies",
@@ -94,6 +102,7 @@ class ResultProcessorDependencies:
     conservative_billing_threshold: float
     prompt_token_counter: PromptTokenCounter
     temp_directory: str | None = None
+    audio_resources: AudioConversionResources | None = None
 
     def __post_init__(self) -> None:
         require_dependencies(
@@ -109,6 +118,7 @@ class ResultProcessorDependencies:
 
 @dataclass(frozen=True, slots=True)
 class OutcomeManagerDependencies:
+    eligibility: ModelEligibilityEvaluator
     queue: QueueServiceView
     lifecycle: OrchestratorLifecycleCoordinatorProtocol
     transient_failures: TransientFailureCooldownsProtocol
@@ -121,14 +131,17 @@ class OutcomeManagerDependencies:
     database_api_keys: DatabaseAPIKeysProtocol
     event_bus: EventBusProtocol
     temp_directory: str | None
+    image_results: ImageResultDependencies
 
     def __post_init__(self) -> None:
         require_dependencies(
             owner="OutcomeManagerDependencies",
+            eligibility=self.eligibility,
             database_api_keys=self.database_api_keys,
             database_models=self.database_models,
             event_bus=self.event_bus,
             delivery=self.delivery,
+            image_results=self.image_results,
             lifecycle=self.lifecycle,
             metrics=self.metrics,
             model_information_service=self.model_information_service,
@@ -141,6 +154,9 @@ class OutcomeManagerDependencies:
 
 @dataclass(frozen=True, slots=True)
 class ExecutorEngineDependencies:
+    admit_invocation: InvocationAdmissionCallable
+    image_invocation: ImageInvocationDependencies
+    translation: TranslationExecutionDependencies
     finalizer_tracker: TaskFinalizerTrackerProtocol
     queue: QueueServiceView
     lifecycle: OrchestratorLifecycleCoordinatorProtocol
@@ -154,11 +170,17 @@ class ExecutorEngineDependencies:
     metrics: MetricsManagerProtocol
     health_check_config: JSONDict
     role_policy_resolver: ChatTemplateRolePolicyResolver
+    output_token_cap_field_choices: ModelCompatibilityChoiceCache
+    endpoint_choices: ModelCompatibilityChoiceCache
+    image_format_compatibility: ImageFormatCompatibilityResources
     licensing_status: LicensingStatusProtocol
 
     def __post_init__(self) -> None:
         require_dependencies(
             owner="ExecutorEngineDependencies",
+            admit_invocation=self.admit_invocation,
+            image_invocation=self.image_invocation,
+            translation=self.translation,
             finalizer_tracker=self.finalizer_tracker,
             active_inferences=self.active_inferences,
             capacity=self.capacity,
@@ -167,6 +189,9 @@ class ExecutorEngineDependencies:
             licensing_status=self.licensing_status,
             metrics=self.metrics,
             outcomes=self.outcomes,
+            output_token_cap_field_choices=self.output_token_cap_field_choices,
+            endpoint_choices=self.endpoint_choices,
+            image_format_compatibility=self.image_format_compatibility,
             payload_preparer=self.payload_preparer,
             queue=self.queue,
             role_policy_resolver=self.role_policy_resolver,

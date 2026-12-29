@@ -8,6 +8,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from core.concurrency.cancellation import TaskCancelledError
+from core.errors.exception_logging import log_handled_exception
 from core.errors.exceptions import ValidationError
 from core.hardware.gpu_control_types import (
     GPUControlReduction,
@@ -18,6 +19,7 @@ from core.hardware.gpu_control_types import (
     GPUSlotWriteError,
     GPUSlotWriteFailure,
 )
+from core.hardware.gpu_inventory_errors import GPUObservationSupersededError
 from core.hardware.gpu_operation_results import build_gpu_result
 from core.hardware.gpu_physical_identity import GPUPhysicalBindingState
 from hardware.gpu_tuning.control_operation_finalization import finalize_gpu_control_effects
@@ -48,6 +50,8 @@ if TYPE_CHECKING:
 
 
 __all__ = ("execute_startup_recovery",)
+
+OPERATION_STARTUP_REVALIDATION = "hardware.gpu_tuning.startup.revalidation"
 
 
 def execute_startup_recovery(
@@ -94,7 +98,29 @@ def execute_startup_recovery(
             None,
             _observed(deps.native_control_recovery.startup_admission()),
         )
-    require_fresh_startup_scope(deps, scope, initial_read, operation_id)
+    try:
+        require_fresh_startup_scope(deps, scope, initial_read, operation_id)
+    except GPUObservationSupersededError as exception:
+        log_handled_exception(
+            deps.logger,
+            exception,
+            message="GPU startup observations changed; recovery remains required.",
+            operation=OPERATION_STARTUP_REVALIDATION,
+            level="warning",
+        )
+        return GPUControlOperationOutcome(
+            {},
+            (),
+            False,
+            False,
+            None,
+            False,
+            (),
+            (),
+            (),
+            None,
+            _observed(deps.native_control_recovery.startup_admission()),
+        )
     repaired: dict[str, GPUControlCommitAcknowledgement] = {}
     for candidate in tuple(pending.values()):
         repaired_acknowledgement = reconcile_startup_legacy_state(

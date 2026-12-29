@@ -1,6 +1,7 @@
 /* SoAI - Shared frontend UI loading status [frontend/assets/ts/core/ui/loadingStatus.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { applyTextContent } from '@core/dom/textContent.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import { EMPTY_UI_HTML, staticUiHtml, uiAttr, uiHtml } from '@core/security/uiHtml.ts';
 
@@ -27,7 +28,7 @@ const renderInlineLoadingStatus = (element: HTMLElement, options: InlineLoadingS
     if (text.length === 0) {
         spinner?.remove();
         if (textElement) {
-            textElement.textContent = '';
+            applyTextContent(textElement, '');
         }
         return;
     }
@@ -44,7 +45,7 @@ const renderInlineLoadingStatus = (element: HTMLElement, options: InlineLoadingS
     }
     const activeTextElement = textElement ?? documentRef.createElement('span');
     activeTextElement.className = 'inline-loading-status-text';
-    activeTextElement.textContent = text;
+    applyTextContent(activeTextElement, text);
     if (!textElement) {
         element.append(activeTextElement);
     }

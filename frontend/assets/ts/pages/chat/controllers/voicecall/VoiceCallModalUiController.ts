@@ -1,6 +1,7 @@
 /* SoAI - Chat voice call modal UI controller [frontend/assets/ts/pages/chat/controllers/voicecall/VoiceCallModalUiController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setCalloutMessage } from '@core/ui/callout.ts';
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
 import { bindDataActionListener } from '@core/dom/dataActionBinding.ts';
@@ -159,9 +160,8 @@ class VoiceCallModalUiController {
     #syncOptionalText(modal: HTMLElement, selector: string, text: string | null): void {
         const element = requireRootHTMLElement(modal, selector, 'voice call optional text');
         const normalized = isString(text) ? text.trim() : '';
-        dom.setText(element, normalized);
+        setCalloutMessage({ surface: element, message: normalized });
         const hidden = !normalized;
-        element.classList.toggle('u-hidden', hidden);
         element.setAttribute('aria-hidden', hidden ? 'true' : 'false');
     }
 

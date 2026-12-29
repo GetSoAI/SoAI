@@ -5,13 +5,10 @@ import { isString } from '@core/typeGuards.ts';
 import { isReducedAnimationScope } from '@core/animations/speed.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
 import type { NavigationDetail, TitleManagerHost } from '@core/layout/header/titlemanager/types.ts';
-
-const normalizeTitle = (value: string): string => {
-    return value.replace(/\s+/g, ' ').trim();
-};
+import { collapseWhitespace } from '@core/primitives/text.ts';
 
 const formatTabBrandName = (brand: string): string => {
-    const normalizedBrand = normalizeTitle(brand) || 'SoAI';
+    const normalizedBrand = collapseWhitespace(brand) || 'SoAI';
     if (normalizedBrand === 'SoAI OS') {
         return 'SoAI OS';
     }
@@ -33,7 +30,7 @@ const setPageTitleDisplay = (header: TitleManagerHost, value: string, brand: str
     if (!titleNode) {
         return;
     }
-    const normalized = normalizeTitle(value) || brand;
+    const normalized = collapseWhitespace(value) || brand;
     const isSoaiBrand = normalized === 'SoAI' || normalized === 'SoAI OS';
     const logoSlot = header.optionalHTMLElement('.page-title-logo-slot', titleNode);
     const textNode = header.optionalHTMLElement('.page-title-text', titleNode);
@@ -50,4 +47,4 @@ const setPageTitleDisplay = (header: TitleManagerHost, value: string, brand: str
     setTooltipText(titleNode, normalized);
 };
 
-export { formatTabBrandName, normalizeTitle, resolveNavigationTitle, setPageTitleDisplay };
+export { formatTabBrandName, collapseWhitespace, resolveNavigationTitle, setPageTitleDisplay };

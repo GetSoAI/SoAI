@@ -32,7 +32,7 @@
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-blocking-message {
-        color: var(--text-muted);
+        color: var(--text-tertiary);
         line-height: 1.4;
         margin: 0;
     }
@@ -87,9 +87,11 @@
         :where([data-section='automation'], [data-page-scope='automation']) .automation-content-wrapper {
             gap: var(--space-3);
             top: calc(var(--layout-top-offset) + var(--space-3));
-            inset-inline-end: var(--space-3);
             bottom: calc(var(--space-3) + var(--ui-safe-area-inset-bottom));
-            inset-inline-start: var(--space-3);
+        }
+
+        :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-toolbar, .automation-split) {
+            margin-inline: var(--space-3);
         }
 
         :where([data-section='automation'], [data-page-scope='automation']) .automation-calendar-period--week {
@@ -98,9 +100,6 @@
 
             overflow: auto;
             padding-block: 0;
-            overscroll-behavior-x: contain;
-            overscroll-behavior-y: auto;
-            touch-action: pan-x;
         }
 
         :where([data-section='automation'], [data-page-scope='automation']) .automation-week {
@@ -176,26 +175,37 @@
 
     :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-month-sparkline-marker, .automation-zone-chip, .automation-zone-block, .automation-automation-row, .automation-window-run-item, .automation-occurrence-summary)[data-automation-color='Red' i] {
         --automation-zone-accent: var(--prompts-color-red);
-        --automation-surface-accent: var(--prompts-color-red);
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-month-sparkline-marker, .automation-zone-chip, .automation-zone-block, .automation-automation-row, .automation-window-run-item, .automation-occurrence-summary)[data-automation-color='Yellow' i] {
         --automation-zone-accent: var(--prompts-color-yellow);
-        --automation-surface-accent: var(--prompts-color-yellow);
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-month-sparkline-marker, .automation-zone-chip, .automation-zone-block, .automation-automation-row, .automation-window-run-item, .automation-occurrence-summary)[data-automation-color='Purple' i] {
         --automation-zone-accent: var(--prompts-color-purple);
-        --automation-surface-accent: var(--prompts-color-purple);
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-month-sparkline-marker, .automation-zone-chip, .automation-zone-block, .automation-automation-row, .automation-window-run-item, .automation-occurrence-summary)[data-automation-color='Green' i] {
         --automation-zone-accent: var(--prompts-color-green);
-        --automation-surface-accent: var(--prompts-color-green);
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-month-sparkline-marker, .automation-zone-chip, .automation-zone-block, .automation-automation-row, .automation-window-run-item, .automation-occurrence-summary)[data-automation-color='Blue' i] {
         --automation-zone-accent: var(--prompts-color-blue);
-        --automation-surface-accent: var(--prompts-color-blue);
+    }
+
+    :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-month-day, .automation-week-column, .automation-automation-row, .automation-window-run-item).is-selected {
+        --surface-lighting-color: var(--ui-tone-green);
+        --surface-lighting-tint-strength: 65%;
+        --automation-item-surface: var(--ui-tone-green-surface-selected);
+        border-color: var(--ui-tone-green-border-selected);
+    }
+
+    :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-month-day, .automation-week-column).is-selected {
+        box-shadow: var(--shadow-lift-soft);
+    }
+
+    :where([data-section='automation'], [data-page-scope='automation']) .automation-automation-row[data-run-active='true'].is-selected,
+    :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-zone-chip, .automation-zone-block, .automation-window-run-item)[data-run-status='running'].is-selected {
+        border-color: color-mix(in srgb, var(--ui-tone-green-border-selected) 72%, var(--status-orange) 28%);
     }
 }

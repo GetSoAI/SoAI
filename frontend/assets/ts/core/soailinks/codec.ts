@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { toTrimmedString } from '@core/normalize.ts';
+import { collapseWhitespace } from '@core/primitives/text.ts';
 
 const SOAI_PATH_TOKEN_PREFIX = '[[soai:path:';
 const SOAI_PATH_TOKEN_SUFFIX = ']]';
@@ -20,14 +21,13 @@ type SoaiPathTokenText = Readonly<{
 }>;
 
 const requireSoaiVirtualPath = (virtualPath: string): string => {
-    const normalized = toTrimmedString(virtualPath);
-    if (!normalized || !normalized.startsWith('/')) {
+    if (!virtualPath || !virtualPath.startsWith('/')) {
         throw new Error('SoAI path link virtual path must be absolute');
     }
-    if (normalized.includes('\u0000')) {
+    if (virtualPath.includes('\u0000')) {
         throw new Error('SoAI path link virtual path must not contain NUL bytes');
     }
-    return normalized;
+    return virtualPath;
 };
 
 const buildSoaiPathToken = ({ virtualPath, label }: BuildSoaiPathTokenArguments): string => {
@@ -79,30 +79,17 @@ const extractSoaiPathTokenTexts = (value: string): SoaiPathTokenText[] => {
         const encodedLabel = separatorIndex < 0 ? '' : body.slice(separatorIndex + 1);
         const virtualPath = decodeTokenComponent(encodedPath);
         const label = encodedLabel ? decodeTokenComponent(encodedLabel) : basenameFromVirtualPath(virtualPath);
-        const displayLabel = (label.trim() || virtualPath).replace(/\s+/g, ' ').trim();
+        const displayLabel = collapseWhitespace(label.trim() || virtualPath);
         tokens.push({ token, virtualPath, label: displayLabel || virtualPath, startIndex, endIndex: endIndex + SOAI_PATH_TOKEN_SUFFIX.length });
         cursor = endIndex + SOAI_PATH_TOKEN_SUFFIX.length;
     }
     return tokens;
 };
 
-const replaceSoaiPathTokensWithLabels = (value: string): string => {
-    if (!containsSoaiPathToken(value)) {
-        return value;
-    }
-    const tokens = extractSoaiPathTokenTexts(value);
-    if (tokens.length === 0) {
-        return value;
-    }
-    const parts: string[] = [];
-    let cursor = 0;
-    for (const token of tokens) {
-        parts.push(value.slice(cursor, token.startIndex));
-        parts.push(token.label);
-        cursor = token.endIndex;
-    }
-    parts.push(value.slice(cursor));
-    return parts.join('');
+const requireSoaiPathTokenPath = (token: string): string => {
+    const [parsed] = extractSoaiPathTokenTexts(token);
+    if (parsed === undefined) throw new Error('SoAI path link token is invalid');
+    return requireSoaiVirtualPath(parsed.virtualPath);
 };
 
 const stripSoaiPathTokensForDisplay = (value: string): string => {
@@ -123,5 +110,5 @@ const stripSoaiPathTokensForDisplay = (value: string): string => {
     return parts.join('');
 };
 
-export { appendedTextIntroducesSoaiPathToken, buildSoaiPathToken, containsSoaiPathToken, extractSoaiPathTokenTexts, replaceSoaiPathTokensWithLabels, requireSoaiVirtualPath, stripSoaiPathTokensForDisplay };
+export { appendedTextIntroducesSoaiPathToken, buildSoaiPathToken, containsSoaiPathToken, extractSoaiPathTokenTexts, requireSoaiPathTokenPath, requireSoaiVirtualPath, stripSoaiPathTokensForDisplay };
 export type { SoaiPathTokenText };

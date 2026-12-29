@@ -14,6 +14,7 @@ interface PluginsModalLedUpdateHost {
     modals: Pick<ModalPresenterApi, 'requireElement'>;
     optionalHTMLElement(selector: string, context?: Element): HTMLElement | null;
     updateText(target: Element | string, text: string): void;
+    updateAttribute(target: Element | string, attribute: string, value: string | null): void;
     getPluginStatus(plugin: PluginRecord): string;
     getBackendStatus(plugin: PluginRecord): string;
     getBackendVersion(plugin: PluginRecord): string;

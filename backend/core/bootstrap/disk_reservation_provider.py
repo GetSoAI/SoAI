@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import override
 
@@ -14,12 +13,10 @@ from core.bootstrap.disk_reservation_config import (
 from core.errors.exceptions import StateError, ValidationError
 from core.hardware.disk_reservation_ledger import DiskSpaceReservationLedger
 from core.hardware.disk_reservation_operations import DiskReservationBackedStorage
-from core.hardware.disk_space_validation import require_disk_space_available
 from core.hardware.disk_usage import read_disk_usage_with_parent_fallback
 from core.hardware.protocols_storage import (
     DiskSpaceSnapshotProtocol,
 )
-from core.types.json import JSONValue
 
 __all__ = (
     "BootstrapDiskReservationProvider",
@@ -59,7 +56,6 @@ class BootstrapDiskReservationProvider(DiskReservationBackedStorage):
         resolved_base_dir = os.path.abspath(base_dir)
         self._locks_dir = os.path.abspath(locks_dir)
         os.makedirs(self._locks_dir, exist_ok=True)
-        self._tolerance_bytes = tolerance_bytes
         super().__init__(
             base_dir=resolved_base_dir,
             reservation_ledger=DiskSpaceReservationLedger(
@@ -69,10 +65,6 @@ class BootstrapDiskReservationProvider(DiskReservationBackedStorage):
                 tolerance_bytes=tolerance_bytes,
             ),
         )
-
-    @override
-    def get_disk_space_tolerance_bytes(self) -> int:
-        return self._tolerance_bytes
 
     @override
     def snapshot_disk_space(self, path: str) -> DiskSpaceSnapshotProtocol:
@@ -94,26 +86,6 @@ class BootstrapDiskReservationProvider(DiskReservationBackedStorage):
             free_bytes=usage.free_bytes,
             used_bytes=usage.used_bytes,
         )
-
-    @override
-    def require_free_disk_space(
-        self,
-        *,
-        path: str,
-        required_bytes: int,
-        operation: str,
-        details: Mapping[str, JSONValue] | None = None,
-    ) -> DiskSpaceSnapshotProtocol:
-        snapshot = self.snapshot_disk_space(path)
-        require_disk_space_available(
-            check_path=snapshot.check_path,
-            available_bytes=snapshot.free_bytes,
-            required_bytes=required_bytes,
-            tolerance_bytes=self._tolerance_bytes,
-            operation=operation,
-            details=details,
-        )
-        return snapshot
 
 
 def create_bootstrap_disk_reservation_provider(

@@ -3,22 +3,19 @@
 
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { isAbortError } from '@core/errors/abort.ts';
-import { APIError } from '@core/apiError.ts';
+import { APIError, isRequestTimeoutError } from '@core/apiError.ts';
 import { optionalNonNegativeIntegerDataAttribute } from '@core/dom/attributes.ts';
 import { requireInputElement, requireSelectElement } from '@core/dom/typedElements.ts';
-import { getWindowOpen } from '@core/environment/public.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
-import { i18n } from '@core/i18n/index.ts';
 import { createModalElementResolver } from '@core/modals/modalElementResolver.ts';
 import { modalUiSelector } from '@core/modals/uiIds.ts';
 import { toTrimmedString } from '@core/normalize.ts';
-import { securityApi } from '@core/security/public.ts';
 import { isJsonValue } from '@core/types/jsonValues.ts';
 import { isObject } from '@core/typeGuards.ts';
-import { requireDialogsService } from '@core/ui/modals/dialogs/service.ts';
 import type { SanitizerApi } from '@core/pagecontext/contracts.ts';
-import { MODEL_SEARCH_LIMIT, MODEL_SEARCH_MIN_QUERY } from '@features/models/modals/downloadmodal/downloadModalConfig.ts';
+import { isModelSearchQuery } from '@core/search/searchQuery.ts';
+import { MODEL_SEARCH_LIMIT } from '@features/models/modals/downloadmodal/downloadModalConfig.ts';
 import type { DownloadModalManagerRuntime } from '@features/models/modals/downloadmodal/manager/contracts.ts';
 import { scrollDownloadModalSectionIntoView } from '@features/models/modals/downloadmodal/manager/scrolling.ts';
 import { updateManualDiscoveryMessage } from '@features/models/modals/downloadmodal/manager/service.ts';
@@ -34,7 +31,8 @@ type Sanitizer = Pick<SanitizerApi, 'attribute' | 'html'>;
 const handleModelSearchInput = (runtime: DownloadModalManagerRuntime, _event?: Event): void => {
     const state = getModelSearchState(runtime);
     state.selectedIndex = null;
-    if (!getModelSearchInputValue(runtime)) {
+    if (!isModelSearchQuery(getModelSearchInputValue(runtime))) {
+        cancelModelSearchRequest(runtime);
         state.results = [];
         clearModelSearchResults(runtime, true);
     }
@@ -57,6 +55,7 @@ const isModelSearchTokenActive = (runtime: DownloadModalManagerRuntime, token: s
 };
 
 const isModelSearchAbort = <T>(error: T): boolean => {
+    if (isRequestTimeoutError(error)) return false;
     if (isAbortError(error)) {
         return true;
     }
@@ -77,7 +76,7 @@ const handleModelSearch = async (runtime: DownloadModalManagerRuntime, event?: E
     const resolver = createModalElementResolver(modalRoot, 'Download modal');
     const plugin = toTrimmedString(requireSelectElement(resolver, modalUiSelector(modalId, 'download-plugin-select'), 'Download modal download-plugin-select', modalRoot).value);
     const query = getModelSearchInputValue(runtime);
-    if (!plugin || query.length < MODEL_SEARCH_MIN_QUERY) {
+    if (!plugin || !isModelSearchQuery(query)) {
         updateModelSearchButtonState(runtime);
         return;
     }
@@ -124,6 +123,7 @@ const handleModelSearch = async (runtime: DownloadModalManagerRuntime, event?: E
             return;
         }
         if (isModelSearchAbort(error)) {
+            clearModelSearchResults(runtime, true);
             state.loading = false;
             state.abortController = null;
             state.token = null;
@@ -131,7 +131,7 @@ const handleModelSearch = async (runtime: DownloadModalManagerRuntime, event?: E
             return;
         }
         const runtimeError = ensureError(error);
-        errorHandler.error('DownloadModalController', 'Failed to search remote models', runtimeError);
+        errorHandler.warn('DownloadModalController', 'Failed to search remote models', runtimeError);
         renderModelSearchError({ host: runtime.host, sanitizer, message: resolveModelSearchErrorMessage(runtimeError), modalId, modalRoot });
         state.loading = false;
         state.abortController = null;
@@ -196,44 +196,6 @@ const handleModelIdGroupScrollTriggerClick = (runtime: DownloadModalManagerRunti
     scrollDownloadModalSectionIntoView(runtime, 'model-id-group');
 };
 
-const handleRepositoryLinkClick = async (runtime: DownloadModalManagerRuntime, _event?: Event): Promise<void> => {
-    const modalId = runtime.modalId;
-    const modalRoot = runtime.host.session.modals.requireElement(modalId);
-    const link = runtime.host.session.requireHTMLElement(modalUiSelector(modalId, 'repository-link'), modalRoot);
-    if (!(link instanceof HTMLAnchorElement)) {
-        throw new Error('Download modal repository-link must be an HTMLAnchorElement');
-    }
-    const url = link.href;
-    if (
-        !url ||
-        url === '#' ||
-        !(await requireDialogsService().showExternalLinkModal({
-            owner: runtime.host.owner,
-            title: i18n.t('models.confirmations.externalLink'),
-            message: i18n.t('models.confirmations.externalLinkMessage'),
-            url,
-            confirmText: i18n.t('models.confirmations.externalLinkConfirm'),
-            cancelText: i18n.t('models.confirmations.externalLinkCancel'),
-            variant: 'info'
-        }))
-    ) {
-        return;
-    }
-
-    const sanitizedUrl = securityApi.sanitizeUrl(url, {
-        allowRelative: false,
-        allowDataImage: false,
-        allowBlob: false
-    });
-    if (!sanitizedUrl) {
-        errorHandler.error('DownloadModalManager', 'Repository link URL failed sanitization', { url });
-        runtime.host.session.showNotification(i18n.t('ui.errors.invalidUrl'), 'error');
-        return;
-    }
-
-    getWindowOpen()(sanitizedUrl, '_blank', 'noopener,noreferrer');
-};
-
 const handleManualTabClick = async (runtime: DownloadModalManagerRuntime, _event?: Event): Promise<void> => {
     if (!runtime.host.session.isAdmin()) {
         updateDownloadModalUI(runtime, 'download');
@@ -243,4 +205,4 @@ const handleManualTabClick = async (runtime: DownloadModalManagerRuntime, _event
     await updateManualDiscoveryMessage(runtime);
 };
 
-export { applyModelSearchSelection, handleManualTabClick, handleModelIdGroupScrollTriggerClick, handleModelSearch, handleModelSearchInput, handleModelSearchInputKeydown, handleModelSearchResultClick, handleModelSearchResultKeydown, handleRepositoryLinkClick, handleVariantCheck, isModelSearchTokenActive };
+export { applyModelSearchSelection, handleManualTabClick, handleModelIdGroupScrollTriggerClick, handleModelSearch, handleModelSearchInput, handleModelSearchInputKeydown, handleModelSearchResultClick, handleModelSearchResultKeydown, handleVariantCheck, isModelSearchTokenActive };

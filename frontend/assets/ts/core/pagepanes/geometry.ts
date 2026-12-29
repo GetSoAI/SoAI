@@ -1,12 +1,14 @@
 /* SoAI - Stable pane allocation measurement and capacity observation [frontend/assets/ts/core/pagepanes/geometry.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { PagePaneResizing } from '@core/pagepanes/resizing.ts';
+import { listPagePaneRoots } from '@core/pagepanes/motionStage.ts';
 import { dom } from '@core/dom/dom.ts';
 import { parsePositiveCssPixelValue } from '@core/dom/attributes.ts';
 import { getComputedStyleStrict } from '@core/environment/public.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { errorHandler } from '@core/errorHandler.ts';
-import { measureLayoutBox, measureLayoutViewport, type GeometryDimensions } from '@core/layout/elementGeometry.ts';
+import { measureLayoutContentDimensions, measureLayoutViewport } from '@core/layout/elementGeometry.ts';
 import { ElementResizeRedrawWatcher } from '@core/layout/elementResizeRedraw.ts';
 import { INTERFACE_SCALE_CHANGED_EVENT } from '@core/layout/interfaceScale.ts';
 import { resolvePaneCapacity, type PaneCapacity, type PaneCapacityMeasurement } from '@core/pagepanes/capacity.ts';
@@ -15,25 +17,17 @@ import { createDebouncedHandler, type ScheduledHandler } from '@core/timers/sche
 import { monotonicMs } from '@core/time/clock.ts';
 import { runCleanupStepCollectingFailure, throwCollectedCleanupFailures } from '@core/lifecycle/cleanup.ts';
 
-const measureAllocation = (root: HTMLElement): GeometryDimensions => {
-    const box = measureLayoutBox(root);
-    const styles = getComputedStyleStrict(root);
-    return {
-        width: box.width - parsePositiveCssPixelValue(styles.borderInlineStartWidth, 0) - parsePositiveCssPixelValue(styles.borderInlineEndWidth, 0) - parsePositiveCssPixelValue(styles.paddingInlineStart, 0) - parsePositiveCssPixelValue(styles.paddingInlineEnd, 0),
-        height: box.height - parsePositiveCssPixelValue(styles.borderBlockStartWidth, 0) - parsePositiveCssPixelValue(styles.borderBlockEndWidth, 0) - parsePositiveCssPixelValue(styles.paddingBlockStart, 0) - parsePositiveCssPixelValue(styles.paddingBlockEnd, 0)
-    };
-};
-
 const sameMeasurement = (left: PaneCapacityMeasurement, right: PaneCapacityMeasurement): boolean => left.contentWidth === right.contentWidth && left.gap === right.gap && left.paneBorderWidth === right.paneBorderWidth && left.viewport.width === right.viewport.width && left.viewport.height === right.viewport.height;
 
 class PagePaneGeometry {
     readonly #resources: ResourceTracker;
     readonly #onChange: (capacity: PaneCapacity | null) => void;
     readonly #onFailure: (error: Error) => void;
-    readonly #watcher = new ElementResizeRedrawWatcher({ measureDimensions: measureAllocation, tolerancePixels: 0 });
+    readonly #watcher = new ElementResizeRedrawWatcher({ measureDimensions: measureLayoutContentDimensions, tolerancePixels: 0 });
     readonly #expand: ScheduledHandler<[]>;
     readonly #listeners: (() => void)[] = [];
     #root: HTMLElement | null = null;
+    #resizing: PagePaneResizing | null = null;
     #lastCapacity: PaneCapacity | null = null;
     #measurement: PaneCapacityMeasurement | null = null;
     #pendingExpansion: { measurement: PaneCapacityMeasurement; capacity: PaneCapacity } | null = null;
@@ -51,6 +45,10 @@ class PagePaneGeometry {
         if (this.#root) throw new Error('Pane geometry already has an allocation root');
         this.#root = root;
         try {
+            this.#resizing = new PagePaneResizing(root);
+            const roots = listPagePaneRoots(root).filter((pane) => !pane.hidden);
+            this.#resizing.sizing.commitRoots(roots);
+            this.#resizing.sizing.project(roots, false);
             this.#watcher.observe(root, this.refresh);
             const windowRef = root.ownerDocument.defaultView;
             if (!windowRef) throw new Error('Pane geometry requires an owning window');
@@ -71,6 +69,7 @@ class PagePaneGeometry {
 
     reset(): void {
         this.#cancelPending();
+        this.#resizing?.sizing.reset();
         this.#measurement = null;
         this.#lastCapacity = null;
         this.#failure = null;
@@ -89,8 +88,10 @@ class PagePaneGeometry {
 
     dispose(): void {
         this.#root = null;
-        this.reset();
         const failures: Error[] = [];
+        runCleanupStepCollectingFailure(() => this.reset(), failures);
+        runCleanupStepCollectingFailure(() => this.#resizing?.dispose(), failures);
+        this.#resizing = null;
         runCleanupStepCollectingFailure(() => this.#watcher.disconnect(), failures);
         for (const release of [...this.#listeners]) {
             try {
@@ -106,7 +107,7 @@ class PagePaneGeometry {
     #readMeasurement(): PaneCapacityMeasurement | null {
         const root = this.#root;
         if (!root?.isConnected) return null;
-        const dimensions = measureAllocation(root);
+        const dimensions = measureLayoutContentDimensions(root);
         if (!Number.isFinite(dimensions.width) || !Number.isFinite(dimensions.height) || dimensions.width <= 0 || dimensions.height <= 0) return null;
         const pane = dom.resolve(':scope > .page-pane', root);
         if (!pane) throw new Error('Pane geometry requires a mounted pane region');
@@ -117,8 +118,9 @@ class PagePaneGeometry {
 
     #applyMeasurement(measurement: PaneCapacityMeasurement | null): void {
         const previous = this.getCapacity();
-        const capacity = measurement ? resolvePaneCapacity(measurement, this.#lastCapacity) : null;
+        const capacity = measurement ? resolvePaneCapacity(measurement) : null;
         this.#measurement = capacity === null ? null : measurement;
+        this.#resizing?.sizing.setAllocation(this.#measurement);
         if (capacity === null) {
             if (previous !== null) this.#notify(null);
             return;
@@ -141,7 +143,7 @@ class PagePaneGeometry {
         if (!pending || !this.#root) return;
         try {
             const measurement = this.#readMeasurement();
-            const capacity = measurement ? resolvePaneCapacity(measurement, this.#lastCapacity) : null;
+            const capacity = measurement ? resolvePaneCapacity(measurement) : null;
             if (measurement && capacity === pending.capacity && sameMeasurement(measurement, pending.measurement)) {
                 this.#measurement = measurement;
                 this.#lastCapacity = capacity;
@@ -181,6 +183,7 @@ class PagePaneGeometry {
     #fail(error: Error): void {
         const previous = this.getCapacity();
         this.#measurement = null;
+        this.#resizing?.sizing.setAllocation(null);
         if (previous !== null) this.#notify(null);
         const reportFailure = this.#failure === null;
         this.#failure = error;

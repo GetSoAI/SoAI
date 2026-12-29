@@ -7,7 +7,8 @@ import { isPresentationOwnerFocused } from '@core/presentationOwner.ts';
 import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
 import { isEditableKeyTarget, isMainTimelineAtBottom } from '@features/chat/mainTimelineScroll.ts';
 import { createChatChromeSurfaceController, type ChatChromeSurfaceController } from '@features/chat/chatuimanager/chatChromeSurfaceController.ts';
-import { getElement, isAnyElementShown } from '@features/chat/chatuimanager/dom.ts';
+import { COMPOSER_TRANSITION_FOLDED_CLASS } from '@features/chat/chatuimanager/conversationTransition.ts';
+import { getComposerInput, getElement, isAnyElementShown } from '@features/chat/chatuimanager/dom.ts';
 import type { ChatUIManagerContext, ElementSelectorKey } from '@features/chat/chatuimanager/types.ts';
 import { COMPOSER_STOP_MODE_CLASS } from '@features/chat/chatuimanager/view.ts';
 
@@ -15,10 +16,10 @@ const AUTO_HIDDEN_CLASS = 'chat-input-wrapper--auto-hidden';
 const FLOATING_STOP_CLASS = 'chat-input-wrapper--floating-stop';
 const INPUT_WRAPPER_SELECTOR = '.chat-input-wrapper';
 const CHAT_PAGE_SELECTOR = '.chat-container';
-const DRAFT_PREVIEW_KEYS: readonly ElementSelectorKey[] = ['preview', 'inputQueuePreview', 'voiceRecordingPreview'];
+const DRAFT_PREVIEW_KEYS: readonly ElementSelectorKey[] = ['preview', 'voiceRecordingPreview'];
 
 const resolveInputWrapper = (context: ChatUIManagerContext): HTMLElement | null => {
-    const wrapper = getElement(context, 'input')?.closest(INPUT_WRAPPER_SELECTOR);
+    const wrapper = getComposerInput(context)?.closest(INPUT_WRAPPER_SELECTOR);
     return wrapper instanceof HTMLElement ? wrapper : null;
 };
 
@@ -39,15 +40,17 @@ export const setupChatComposerChromeSurface = (context: ChatUIManagerContext, is
     const isFloatingStop = (target: EventTarget | null): boolean => stopFloating && target instanceof Node && getElement(context, 'actionBtn')?.contains(target) === true;
 
     const hasDraftActivity = (wrapper: HTMLElement): boolean => {
-        const input = getElement(context, 'input');
+        const input = getComposerInput(context);
         const hasText = input instanceof HTMLTextAreaElement && input.value !== '';
         const focused = documentRef.activeElement;
         const composerFocused = wrapper.contains(focused) && !isFloatingStop(focused);
         return hasText || compositionActive || composerFocused || isAnyElementShown(context, DRAFT_PREVIEW_KEYS) || dependencies.session.hasPendingAttachmentProcessing();
     };
 
-    const toggleWrapperClass = (wrapper: HTMLElement, className: string, active: boolean): void => {
-        if (wrapper.classList.contains(className) !== active) dependencies.toggleClassName(wrapper, className, active);
+    const toggleWrapperClass = (wrapper: HTMLElement, className: string, active: boolean): boolean => {
+        if (wrapper.classList.contains(className) === active) return false;
+        dependencies.toggleClassName(wrapper, className, active);
+        return true;
     };
 
     const controller: ChatChromeSurfaceController = createChatChromeSurfaceController(context, {
@@ -66,8 +69,9 @@ export const setupChatComposerChromeSurface = (context: ChatUIManagerContext, is
             isPointerTargetIgnored: isFloatingStop,
             project: (wrapper, visible) => {
                 stopFloating = !visible && (stopFloating || getElement(context, 'actionBtn')?.classList.contains(COMPOSER_STOP_MODE_CLASS) === true);
-                toggleWrapperClass(wrapper, AUTO_HIDDEN_CLASS, !visible);
-                toggleWrapperClass(wrapper, FLOATING_STOP_CLASS, stopFloating);
+                const visibilityChanged = toggleWrapperClass(wrapper, AUTO_HIDDEN_CLASS, !visible);
+                const stopPositionChanged = toggleWrapperClass(wrapper, FLOATING_STOP_CLASS, stopFloating);
+                return visibilityChanged || stopPositionChanged;
             }
         }
     });
@@ -79,13 +83,17 @@ export const setupChatComposerChromeSurface = (context: ChatUIManagerContext, is
 
     const isTypingRevealTarget = (target: EventTarget | null, input: HTMLTextAreaElement): boolean => {
         if (target === documentRef.body) return true;
-        return target instanceof Element && !isEditableKeyTarget(target) && input.closest(CHAT_PAGE_SELECTOR)?.contains(target) === true;
+        if (!(target instanceof Element) || isEditableKeyTarget(target)) return false;
+        return input.closest(CHAT_PAGE_SELECTOR)?.contains(target) === true || input.closest('.page-pane') === target;
     };
 
     const handleDocumentKeyDown = (event: Event): void => {
-        if (!isPresentationOwnerFocused(context.dependencies.owner) || !(event instanceof KeyboardEvent) || !isTypingRevealKey(event) || controller.isShown() || conversationSelectionActive) return;
-        const input = getElement(context, 'input');
+        if (!isPresentationOwnerFocused(dependencies.owner) || !(event instanceof KeyboardEvent) || !isTypingRevealKey(event) || conversationSelectionActive) return;
+        const input = getComposerInput(context);
         if (!(input instanceof HTMLTextAreaElement) || !isTypingRevealTarget(event.target, input) || !isAvailableFocusTarget(input) || dependencies.messageManager.isMessageEditing()) return;
+        const foldedComposer = input.closest(`.${COMPOSER_TRANSITION_FOLDED_CLASS}`);
+        if (controller.isShown() && foldedComposer === null) return;
+        foldedComposer?.classList.remove(COMPOSER_TRANSITION_FOLDED_CLASS);
         controller.reset();
         input.focus({ preventScroll: true });
     };
@@ -117,7 +125,7 @@ export const setupChatComposerChromeSurface = (context: ChatUIManagerContext, is
     };
 
     const wrapper = resolveInputWrapper(context);
-    const input = getElement(context, 'input');
+    const input = getComposerInput(context);
     if (wrapper !== null && input !== null) {
         for (const eventType of ['pointerdown', 'pointerup', 'pointercancel', 'pointermove']) {
             controller.addDisposer(dependencies.runtime.on(documentRef, eventType, handleSelectionPointer, { passive: true }));
@@ -125,8 +133,8 @@ export const setupChatComposerChromeSurface = (context: ChatUIManagerContext, is
         controller.addDisposer(dependencies.runtime.on(documentRef, 'selectionchange', handleSelectionChange));
         controller.addDisposer(dependencies.runtime.on(documentRef, 'keydown', handleDocumentKeyDown));
         controller.addDisposer(dependencies.runtime.on(wrapper, 'focusin', () => controller.commit(), { passive: true }));
-        controller.addDisposer(dependencies.runtime.on(input, 'compositionstart', () => handleCompositionChange(true), { passive: true }));
-        controller.addDisposer(dependencies.runtime.on(input, 'compositionend', () => handleCompositionChange(false), { passive: true }));
+        controller.addDisposer(dependencies.runtime.on(wrapper, 'compositionstart', () => handleCompositionChange(true), { passive: true }));
+        controller.addDisposer(dependencies.runtime.on(wrapper, 'compositionend', () => handleCompositionChange(false), { passive: true }));
         handleSelectionChange();
     }
 

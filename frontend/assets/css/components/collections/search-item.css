@@ -27,7 +27,8 @@
         padding: var(--space-4);
         margin: var(--space-2);
         border: var(--border-width-1) solid var(--glass-border-strong);
-        background: var(--glass-surface-medium);
+        background-color: var(--glass-surface-medium);
+        background-image: var(--surface-raised-background);
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
         width: calc(100% - 1rem);

@@ -32,6 +32,7 @@ if TYPE_CHECKING:
         ToolCallCreatedEvent,
         ToolCallStartedEvent,
     )
+    from core.openai.provider_replay import ProviderReplay
     from core.skills.checkpoint import SkillActivationCheckpoint
 
 __all__ = ("TurnStateWriter",)
@@ -55,6 +56,7 @@ class TurnStateWriter:
     latest_error_message: str | None
     latest_error_type: str | None
     latest_reasoning_text: str = ""
+    latest_provider_replay: ProviderReplay | None = None
     latest_assistant_text: str | None = None
     latest_tool_calls: list[JSONDict] = field(default_factory=list[JSONDict])
     latest_tool_results: list[JSONValue] = field(default_factory=list[JSONValue])
@@ -132,6 +134,7 @@ class TurnStateWriter:
         async with self._write_lock:
             self.latest_assistant_text = None
             self.latest_reasoning_text = ""
+            self.latest_provider_replay = None
             self.latest_tool_calls = []
             self.latest_tool_results = []
             self._reset_running_state(
@@ -159,6 +162,9 @@ class TurnStateWriter:
                 active_inference_cancellation_id=None,
             )
             await self._write_current_state(prompt_replay=prompt_replay)
+            self.latest_provider_replay = (
+                prompt_replay.provider_replay if prompt_replay is not None else None
+            )
 
     async def after_tools(
         self,
@@ -178,6 +184,8 @@ class TurnStateWriter:
                 active_inference_cancellation_id=None,
             )
             await self._write_current_state(prompt_replay=prompt_replay)
+            if prompt_replay is not None:
+                self.latest_provider_replay = prompt_replay.provider_replay
 
     async def checkpoint_skill_activation(
         self,

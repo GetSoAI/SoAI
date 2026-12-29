@@ -18,6 +18,8 @@ from core.tasks.protocols import (
     TaskRegistryProtocol,
 )
 from core.tasks.protocols_query import TaskRegistryQueryView
+from orchestrator.control.local_image_resources import LocalImageAdmissionDependencies
+from orchestrator.control.translation_admission import TranslationAdmissionDependencies
 from orchestrator.internal_protocols import (
     OrchestratorActiveInferenceProtocol,
     OrchestratorCapacityProtocol,
@@ -59,12 +61,16 @@ class OrchestratorControlDependencies:
     guardian_builder: Callable[[PluginGuardianDependencies], PluginGuardianProtocol]
     spawn_tracked_task: SpawnTrackedTaskCallable
     cancel_task: CancelTaskCallable
+    translation: TranslationAdmissionDependencies
+    local_images: LocalImageAdmissionDependencies
 
     def __post_init__(self) -> None:
         require_dependencies(
             owner="OrchestratorControlDependencies",
             active_inferences=self.active_inferences,
             cancel_task=self.cancel_task,
+            translation=self.translation,
+            local_images=self.local_images,
             capacity=self.capacity,
             config=self.config,
             guardian_builder=self.guardian_builder,

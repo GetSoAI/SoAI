@@ -28,6 +28,7 @@ html, body { height: 100%; margin: 0; font-family: ${PDF_FONT_STACK_SANS}; color
 .outline-index { flex: 0 0 auto; color: #94a3b4; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .outline-role { flex: 0 0 auto; min-width: 58px; max-width: 110px; text-align: center; padding: 2px 8px; border-radius: 999px; font-size: 9px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .outline-role--user { background: #e8f3df; color: ${PDF_COLOR_ACCENT}; }
+.outline-role--peer { background: #e0efff; color: #295e91; }
 .outline-role--assistant { background: ${PDF_COLOR_ASSISTANT_SURFACE}; color: #5f5f5f; }
 .outline-role--tool { background: #fbf2e7; color: #a5621f; }
 .outline-role--other { background: #edf5eb; color: #58704d; }

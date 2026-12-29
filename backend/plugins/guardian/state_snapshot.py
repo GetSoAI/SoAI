@@ -74,7 +74,7 @@ def collect_unlocked_plugin_names(
     return {
         plugin_name
         for plugin_name in plugin_states
-        if not self.plugin_manager.lifecycle.is_plugin_locked(plugin_name)
+        if not self.plugin_manager.lifecycle.is_engine_locked(plugin_name)
     }
 
 

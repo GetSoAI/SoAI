@@ -2,19 +2,12 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { dom } from '@core/dom/dom.ts';
+import { reconcileChildNodes } from '@core/dom/childNodeReconciliation.ts';
 import { narrowHTMLElement } from '@core/dom/narrowElement.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { buildStorageSummaryText, buildVolumeModels, createStorageInterfaceRow, syncStorageObservationPresentation, isStorageUnavailable, isHardwareSnapshot, type StorageCardLabelSet, type VolumeModel } from '@features/hardware/public.ts';
+import { getStorageLabels, buildStorageSummaryText, buildVolumeModels, createStorageInterfaceRow, syncStorageObservationPresentation, isStorageUnavailable, isHardwareSnapshot, type VolumeModel } from '@features/hardware/public.ts';
 import type { DashboardHardwareSectionsRenderContext } from '@pages/dashboard/controllers/contracts.ts';
 import { syncKeyedList, type KeyedListRow } from '@pages/dashboard/controllers/effects.ts';
-
-const getStorageLabels = (): StorageCardLabelSet => ({
-    mount: i18n.t('hardware.cards.storage.labels.mount'),
-    type: i18n.t('hardware.cards.storage.labels.type'),
-    used: i18n.t('hardware.cards.storage.labels.used'),
-    available: i18n.t('hardware.cards.storage.labels.available'),
-    total: i18n.t('hardware.cards.storage.labels.total')
-});
 
 const syncStorageSummary = (host: DashboardHardwareSectionsRenderContext['host'], volumes: readonly VolumeModel[]): void => {
     const summary = host.optionalHTMLElement('#dashboardStorageSummary');
@@ -32,8 +25,8 @@ export const renderStorageSection = ({ host, state, isDestroyed }: DashboardHard
     const contentElement = narrowHTMLElement(content, 'storage content');
 
     if (!state.hasHardware()) {
-        const loadingNode = host.createElement('div', { className: 'hardware-storage-placeholder u-text-muted' }, i18n.t('hardware.cards.storage.waiting'));
-        host.replaceElementContent(contentElement, narrowHTMLElement(loadingNode, 'storage loading node'), { escape: false });
+        const loadingNode = host.createElement('div', { className: 'hardware-storage-placeholder u-text-tertiary' }, i18n.t('hardware.cards.storage.waiting'));
+        reconcileChildNodes(contentElement, [narrowHTMLElement(loadingNode, 'storage loading node')]);
         syncStorageSummary(host, []);
         host.flushDOMUpdates();
         return;
@@ -43,8 +36,8 @@ export const renderStorageSection = ({ host, state, isDestroyed }: DashboardHard
     const volumes = buildVolumeModels(isHardwareSnapshot(snapshot) ? snapshot : undefined);
     if (!volumes.length) {
         const unavailable = isStorageUnavailable(isHardwareSnapshot(snapshot) ? snapshot : undefined);
-        const emptyNode = host.createElement('div', { className: 'hardware-storage-empty u-text-muted' }, unavailable ? i18n.t('hardware.cards.storage.unavailable') : i18n.t('hardware.cards.storage.empty'));
-        host.replaceElementContent(contentElement, narrowHTMLElement(emptyNode, 'storage empty node'), { escape: false });
+        const emptyNode = host.createElement('div', { className: 'hardware-storage-empty u-text-tertiary' }, unavailable ? i18n.t('hardware.cards.storage.unavailable') : i18n.t('hardware.cards.storage.empty'));
+        reconcileChildNodes(contentElement, [narrowHTMLElement(emptyNode, 'storage empty node')]);
         const summary = host.optionalHTMLElement('#dashboardStorageSummary');
         if (unavailable && summary) summary.textContent = i18n.t('hardware.cards.storage.unavailable');
         else syncStorageSummary(host, []);

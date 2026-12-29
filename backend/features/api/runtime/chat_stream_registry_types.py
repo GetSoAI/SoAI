@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from core.chat.execution_identity import execution_owns_request
 from features.assistant_timeline.models import AssistantTimelineRuntime
 
 __all__ = (
@@ -20,17 +21,7 @@ def execution_owns_runtime(
     execution_request_id: str,
     runtime: AssistantTimelineRuntime,
 ) -> bool:
-    runtime_request_id = runtime.request_id
-    if runtime_request_id == execution_request_id:
-        return True
-    variant_prefix = f"{execution_request_id}:variant:"
-    variant_index = runtime_request_id.removeprefix(variant_prefix)
-    return (
-        runtime_request_id.startswith(variant_prefix)
-        and bool(variant_index)
-        and variant_index.isascii()
-        and variant_index.isdigit()
-    )
+    return execution_owns_request(execution_request_id, runtime.request_id)
 
 
 def chat_stream_registry_slot_accepts_runtime(

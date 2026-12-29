@@ -18,9 +18,10 @@ interface InlineMultimediaPreviewFeedbackRecorder {
     recordFailure(inputArguments: { referenceType: PreviewFailureReferenceType; target: string; reasonCode: ContentPreviewReasonCode }): void;
 }
 
-const createInlineMultimediaPreviewFeedbackRecorder = (message: ChatMessage | null): InlineMultimediaPreviewFeedbackRecorder => {
+const createInlineMultimediaPreviewFeedbackRecorder = (resolveMessage: () => ChatMessage | null): InlineMultimediaPreviewFeedbackRecorder => {
     return {
         recordFailure: (inputArguments): void => {
+            const message = resolveMessage();
             if (message === null) {
                 return;
             }

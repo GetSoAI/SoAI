@@ -6,6 +6,7 @@ import { isAbortError } from '@core/errors/abort.ts';
 import type { ActiveStatusInactiveTransitionArguments } from '@features/chat/chatstreamservice/activeStatusInactiveTransition.ts';
 import { syncChatStreamConversationStatus } from '@features/chat/chatstreamservice/activeStatusSync.ts';
 import { requireCanonicalMessageLoad, type ChatStreamMessageSavedReconciliation } from '@features/chat/chatstreamservice/messageSavedReconciliation.ts';
+import { isActiveStreamingSession } from '@features/chat/chatstreamservice/activeStreamingSession.ts';
 import type { ChatStreamSession } from '@features/chat/chatstreamservice/types.ts';
 import { normalizeConversationId } from '@features/chat/validation/ids.ts';
 
@@ -58,7 +59,7 @@ class ChatStreamActiveStatusSyncRunner {
         }
         const conversationIds: string[] = [];
         for (const [conversationId, session] of this.#sessions.entries()) {
-            if (session.active && session.status === 'streaming' && session.countsAsStreaming) {
+            if (isActiveStreamingSession(session)) {
                 conversationIds.push(conversationId);
             }
         }

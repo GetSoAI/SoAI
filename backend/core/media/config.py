@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from core.config.numeric_lenient import (
     coerce_lenient_bounded_float,
+    coerce_lenient_clamped_int,
     coerce_lenient_positive_int,
 )
 from core.files.document_type_detection import extract_extension
@@ -25,7 +26,6 @@ __all__ = (
 )
 
 SPEECH_MODEL_SETTING_KEY = "TOOLS.MCP.READ_VIDEO.WHISPER_MODEL"
-_RELEASED_BLANK_SPEECH_MODEL = "base"
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,10 +43,17 @@ class MediaParsingConfig:
     max_frame_pixels: int
     jpeg_quality: int
     temp_reservation_safety_multiplier: int
+    pdf_ocr_dpi: int
 
 
 def resolve_media_parsing_config(config: ConfigProtocol) -> MediaParsingConfig:
     return MediaParsingConfig(
+        pdf_ocr_dpi=coerce_lenient_clamped_int(
+            config.get("TOOLS.MEDIA_PARSING.PDF_OCR_DPI"),
+            default=300,
+            minimum=36,
+            maximum=300,
+        ),
         video_ocr_frames_per_second=coerce_lenient_bounded_float(
             config.get("TOOLS.MEDIA_PARSING.VIDEO_OCR_FRAMES_PER_SECOND"),
             default=1.0,
@@ -106,9 +113,8 @@ def _positive_read_video_int(config: ConfigProtocol, suffix: str, default: int) 
 
 def read_speech_model_setting(config: ConfigProtocol) -> str:
     value = config.get(SPEECH_MODEL_SETTING_KEY)
-    return (
-        value.strip() if isinstance(value, str) and value.strip() else _RELEASED_BLANK_SPEECH_MODEL
-    )
+    selector = value.strip() if isinstance(value, str) else ""
+    return selector or "auto"
 
 
 def resolve_media_parse_timeout(

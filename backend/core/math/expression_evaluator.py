@@ -19,9 +19,14 @@ from core.math.expression_limits import (
     MAX_STATEMENT_NODES,
     MAX_STATEMENT_NODES_LIMIT,
 )
-from core.math.expression_parsing import parse_math_program
+from core.math.expression_parsing import parse_math_program, read_real_literal
+from core.math.expression_structure import (
+    NUMERIC_LIST_ARGUMENT_MESSAGE,
+    MathStructureContext,
+    validate_math_structure,
+)
 from core.math.expression_variables import coerce_variables_map
-from core.math.function_catalog import build_math_function_specs
+from core.math.function_catalog import MATH_MODE_NUMERIC, build_math_function_specs
 from core.math.program_evaluation import run_math_program
 from core.timing.constants import CONTROL_TIMEOUT_SEC
 from core.validation.integers import is_strict_int
@@ -86,6 +91,17 @@ def _evaluate_numeric_statement(
     context: NumericEvaluationContext,
 ) -> MathValue:
     try:
+        structure = MathStructureContext(
+            mode=MATH_MODE_NUMERIC,
+            variables=context.variables,
+            constants=context.constants,
+            specs=context.specs,
+            max_depth=context.max_depth,
+            read_literal=read_real_literal,
+            list_message=NUMERIC_LIST_ARGUMENT_MESSAGE,
+            check_execution=context.check_execution,
+        )
+        validate_math_structure(statement.expression, structure, depth=1)
         value = eval_node(statement.expression, context, depth=1)
         context.check_execution()
         return value

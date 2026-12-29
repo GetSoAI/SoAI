@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import asyncio
-import shlex
 import uuid
 from typing import TYPE_CHECKING
 
@@ -21,7 +20,16 @@ from mcp.tools.access_control import require_tool_action
 from mcp.tools.error import MCPToolError
 from mcp.tools.files_access import resolve_existing_dir
 from mcp.tools.internal_protocols import MCPUtilityToolsProtocol
-from mcp.tools.shell_deferral import maybe_defer_background_shell
+from mcp.tools.shell_command_lines import (
+    build_interactive_shell,
+    build_non_tty_shell_command,
+    build_workdir_change_line,
+    encode_shell_input_text,
+)
+from mcp.tools.shell_deferral import (
+    detach_running_shell_on_cancellation,
+    maybe_defer_background_shell,
+)
 from mcp.tools.shell_foreground_completion import finish_foreground_shell
 from mcp.tools.shell_parsing import parse_shell_tool_request
 from mcp.tools.shell_policy import enforce_shell_policy
@@ -31,8 +39,6 @@ from mcp.tools.shell_session_cleanup import (
 )
 from mcp.tools.shell_session_output_streaming import publish_shell_session_output_delta
 from mcp.tools.shell_session_support import (
-    build_interactive_shell,
-    build_non_tty_shell_command,
     cleanup_pruned_shell_sessions,
     load_shell_blacklist,
     resolve_requested_workdir,
@@ -135,16 +141,36 @@ async def tool_shell(
         if session is None:
             return
         utility_tools.runtime_sessions.append_shell_output(shell_session.session_id, data)
-        if run_in_background or session.run_in_background or session.background_watch_started:
+        if not session.output_delivery_stale and (
+            run_in_background or session.run_in_background or session.background_watch_started
+        ):
+            delivered = publish_shell_session_output_delta(
+                event_bus=utility_tools.event_bus,
+                identity=tool_call_identity,
+                tool_name="shell",
+                delta=session.output_text.latest_span.output,
+                session_id=session.session_id,
+                output_offset_chars=session.output_text.latest_span.start,
+            )
+            if not delivered:
+                session.output_delivery_stale = True
+
+    def _on_exit(_session_id: str, exit_code: int) -> None:
+        utility_tools.runtime_sessions.mark_shell_exit(shell_session.session_id, exit_code)
+        session = utility_tools.runtime_sessions.get_shell_session(shell_session.session_id)
+        if (
+            session is not None
+            and not session.output_delivery_stale
+            and (session.run_in_background or session.background_watch_started)
+        ):
             publish_shell_session_output_delta(
                 event_bus=utility_tools.event_bus,
                 identity=tool_call_identity,
                 tool_name="shell",
-                delta=data.decode("utf-8", errors="replace"),
+                delta=session.output_text.latest_span.output,
+                session_id=session.session_id,
+                output_offset_chars=session.output_text.latest_span.start,
             )
-
-    def _on_exit(_session_id: str, exit_code: int) -> None:
-        utility_tools.runtime_sessions.mark_shell_exit(shell_session.session_id, exit_code)
 
     terminal_created = False
     try:
@@ -163,11 +189,13 @@ async def tool_shell(
             terminal_created = True
             await utility_tools.terminal.write_pty_input(
                 terminal_session_id,
-                f"cd {shlex.quote(resolved_workdir)}\n".encode("utf-8", errors="replace"),
+                encode_shell_input_text(
+                    f"{build_workdir_change_line(shell_exe=shell_exe, workdir=resolved_workdir)}\n"
+                ),
             )
             await utility_tools.terminal.write_pty_input(
                 terminal_session_id,
-                f"{cmd.rstrip('\n')}\n".encode("utf-8", errors="replace"),
+                encode_shell_input_text(f"{cmd.rstrip('\n')}\n"),
             )
         else:
             request = CreatePTYSessionRequest(
@@ -249,14 +277,28 @@ async def tool_shell(
                 "status": "running",
             },
         )
+        if deferred_result is not None:
+            return deferred_result
+        return await finish_foreground_shell(
+            utility_tools=utility_tools,
+            cleanup_deps=cleanup_deps,
+            shell_session=shell_session,
+            terminal_session_id=terminal_session_id,
+            tty=tty,
+            yield_time_ms=yield_time_ms,
+            output_limit=output_limit,
+            max_output_chars=max_output_chars,
+            operation=OPERATION_MCP_TOOLS_SHELL_EXIT_CLEANUP,
+        )
     except asyncio.CancelledError:
-        await uncancel_then_cleanup(
-            close_shell_session_resources(
-                cleanup_deps,
-                operation=OPERATION_MCP_TOOLS_SHELL_CLEANUP_CANCELLED,
-                shell_session_id=shell_session.session_id,
-                terminal_session_id=terminal_session_id,
-            ),
+        await detach_running_shell_on_cancellation(
+            utility_tools,
+            cleanup_deps=cleanup_deps,
+            shell_session_id=shell_session.session_id,
+            terminal_session_id=terminal_session_id,
+            tty=tty,
+            max_output_chars=max_output_chars,
+            output_limit=output_limit,
         )
         raise
     except HANDLED_RUNTIME_EXCEPTIONS:
@@ -267,16 +309,3 @@ async def tool_shell(
             terminal_session_id=terminal_session_id,
         )
         raise
-    if deferred_result is not None:
-        return deferred_result
-
-    return await finish_foreground_shell(
-        utility_tools=utility_tools,
-        cleanup_deps=cleanup_deps,
-        shell_session=shell_session,
-        terminal_session_id=terminal_session_id,
-        tty=tty,
-        yield_time_ms=yield_time_ms,
-        output_limit=output_limit,
-        operation=OPERATION_MCP_TOOLS_SHELL_EXIT_CLEANUP,
-    )

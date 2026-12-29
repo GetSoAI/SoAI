@@ -9,6 +9,8 @@ from pydantic import Field, model_validator
 
 from core.errors.exceptions import ValidationError
 from core.meta.soai_v1 import SoAIV1StrictModel
+from core.openai.reasoning_text import normalize_request_reasoning_fields
+from core.types.json import JSONValue
 from features.api.schemas.json_fields import PydanticJSONValue
 from features.api.schemas.openai_prompt_cache import PromptCacheBreakpoint
 from features.api.schemas.shared_validation import (
@@ -130,6 +132,13 @@ class AssistantMessage(SoAIV1StrictModel):
     refusal: str | None = None
     audio: dict[str, PydanticJSONValue] | None = None
     reasoning_content: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_reasoning_fields(cls, value: JSONValue) -> JSONValue:
+        if isinstance(value, dict):
+            return normalize_request_reasoning_fields(value)
+        return value
 
     @model_validator(mode="after")
     def validate_content(self) -> Self:

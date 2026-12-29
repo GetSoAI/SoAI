@@ -13,7 +13,6 @@ import { i18n } from '@core/i18n/index.ts';
 import type { PtyBusyEvent, PtyConnectedEvent, PtyDisconnectedEvent, PtyErrorEvent, PtyExitedEvent, PtyOutputEvent } from '@core/realtime/eventcontracts/terminalContracts.ts';
 import { connectWebSocket, getWebSocketClient, isCurrentWebSocketClient, waitForWebSocketConnection } from '@core/websocketclient/service.ts';
 import type { WebSocketDispatchContext } from '@core/websocketclient/types.ts';
-import { isAvailableFocusTarget } from '@core/dom/focusTarget.ts';
 import { isPositiveInteger } from '@core/typeGuards.ts';
 import { decodeTerminalOutput } from '@features/terminal/ptyTerminalCodec.ts';
 import { PtyConnectHandshake } from '@features/terminal/ptyConnectHandshake.ts';
@@ -230,10 +229,10 @@ class PtyTerminalSession {
     #handleConnected(payload: PtyConnectedEvent): void {
         if (this.#sessionId !== null || this.#disposed || payload.identity?.acquisitionId !== this.#connection?.acquisitionId || payload.identity?.runtimeId !== this.#connection?.runtimeId) return;
         this.#sessionId = payload.sessionId;
+        this.#terminal.options.windowsPty = payload.windowsBuild === null ? {} : { backend: 'conpty', buildNumber: payload.windowsBuild };
         this.#connectHandshake.resolve(payload.sessionId);
         this.#config.onSessionCreated?.(payload.sessionId);
         this.#flushBufferedEvents(payload.sessionId);
-        if (!this.#disposed && this.#config.owner.presentation.isFocused() && this.#config.container.isConnected && isAvailableFocusTarget(this.#config.container)) this.#terminal.focus();
     }
 
     #handleOutput(payload: PtyOutputEvent): void {
@@ -254,13 +253,17 @@ class PtyTerminalSession {
             this.#bufferPendingEvent({ type: 'exited', payload });
             return;
         }
-        this.#processExited = true;
-        if (this.#busy) {
-            this.#busy = false;
-            this.#config.onBusyStateChanged?.(false);
-        }
+        if (this.#processExited) return;
+        this.#markProcessExited();
         writePtyProcessExited(this.#terminal, String(payload.exitCode));
         this.#config.onSessionClosed?.(payload.sessionId, payload.exitCode);
+    }
+
+    #markProcessExited(): void {
+        this.#processExited = true;
+        if (!this.#busy) return;
+        this.#busy = false;
+        this.#config.onBusyStateChanged?.(false);
     }
 
     #handleDisconnected(payload: PtyDisconnectedEvent): void {
@@ -272,6 +275,13 @@ class PtyTerminalSession {
         const acquisitionId = payload.details?.['acquisition_id'];
         const runtimeId = payload.details?.['runtime_id'];
         if ((!this.#sessionId || acquisitionId !== undefined || runtimeId !== undefined) && (acquisitionId !== this.#connection?.acquisitionId || runtimeId !== this.#connection?.runtimeId)) return;
+        if (this.#sessionId && payload.code === 'forbidden_error') {
+            if (this.#processExited) return;
+            this.#markProcessExited();
+            writePtyError(this.#terminal, i18n.t('terminal.unavailable.forbidden'));
+            this.#config.onSessionClosed?.(this.#sessionId);
+            return;
+        }
         const errorMessage = payload.message || i18n.t('terminal.status.unknownError');
         if (!this.#sessionId) {
             this.#connectHandshake.reject(errorMessage, String(payload.code));
@@ -310,6 +320,7 @@ class PtyTerminalSession {
             this.#bufferPendingEvent({ type: 'busy', payload });
             return;
         }
+        if (this.#processExited) return;
         if (this.#busy !== payload.busy) {
             this.#busy = payload.busy;
             this.#config.onBusyStateChanged?.(payload.busy);

@@ -20,6 +20,7 @@ from app.types_services_runtime import (
     StorageServices,
 )
 from core.concurrency.bounded_blocking import BoundedBlockingPool
+from core.concurrency.protocols import AsyncLockRegistryProtocol
 from core.config.protocols import ConfigManagerProtocol, ConfigProtocol
 from core.licensing.protocols import LicensingStatusProtocol
 from core.licensing.types import Edition
@@ -27,6 +28,7 @@ from core.orchestrator.routing_config import RoutingConfig
 from core.plugins.protocols_instance import FilesProtocol
 from core.runtime.process_exit_deadline import ProcessExitDeadline
 from core.runtime.protocols import RuntimeFlagsViewProtocol, RuntimeStateStoreProtocol
+from core.studio.protocols import ImageRuntimeContextProtocol
 
 if TYPE_CHECKING:
     from core.timing.startup_timings import StartupTimingsRecorder
@@ -55,6 +57,9 @@ async def build_application_managers(
     edition: Edition,
     process_exit_deadline: ProcessExitDeadline,
     logs_export_pool: BoundedBlockingPool,
+    file_content_pool: BoundedBlockingPool,
+    user_workspace_locks: AsyncLockRegistryProtocol[int],
+    image_runtime: ImageRuntimeContextProtocol,
 ) -> tuple[
     InfrastructureServices,
     PluginServices,
@@ -87,4 +92,7 @@ async def build_application_managers(
         edition=edition,
         process_exit_deadline=process_exit_deadline,
         logs_export_pool=logs_export_pool,
+        file_content_pool=file_content_pool,
+        user_workspace_locks=user_workspace_locks,
+        image_runtime=image_runtime,
     )

@@ -10,22 +10,22 @@ import type { DownloadModalHost } from '@features/models/modals/downloadmodal/do
 import { handleConfirmAction } from '@features/models/modals/downloadmodal/manager/actions/confirmAction.ts';
 import { disposeDownloadModal } from '@features/models/modals/downloadmodal/manager/actions/dispose.ts';
 import type { DownloadModalManagerRuntime } from '@features/models/modals/downloadmodal/manager/contracts.ts';
-import { handleManualTabClick, handleModelSearch, handleModelSearchInput, handleModelSearchInputKeydown, handleModelSearchResultClick, handleModelSearchResultKeydown, handleRepositoryLinkClick } from '@features/models/modals/downloadmodal/manager/events.ts';
+import { handleManualTabClick, handleModelSearch, handleModelSearchInput, handleModelSearchInputKeydown, handleModelSearchResultClick, handleModelSearchResultKeydown } from '@features/models/modals/downloadmodal/manager/events.ts';
 import { handleManualDiscovery, handleManualOpenFileExplorer, handleManualPathCopy } from '@features/models/modals/downloadmodal/manager/service.ts';
 import { handleVariantCheck } from '@features/models/modals/downloadmodal/manager/variantEvents.ts';
-import { handleDownloadTabClick, handlePluginSelectChange, handleProviderPluginSelectChange, handleProviderTabClick, handleVariantInputChange, hasActiveModelDownloads, openDownloadModelModal, updateDownloadBadge, updateDownloadButtonState } from '@features/models/modals/downloadmodal/manager/view.ts';
+import { handleDownloadTabClick, handlePluginSelectChange, handleProviderPluginSelectChange, handleProviderTabClick, handleVariantInputChange, openDownloadModelModal, refreshPluginDropdowns, updateDownloadBadge, updateDownloadButtonState } from '@features/models/modals/downloadmodal/manager/view.ts';
 import { MODELS_DOWNLOAD_MODAL_ID } from '@features/models/modals/constants.ts';
 import { MODEL_DOWNLOAD_OPERATION_FILTER } from '@features/models/modelDownloadOperation.ts';
+import { modelDownloadPendingOperations } from '@features/models/downloads/modelDownloadOperations.ts';
 
 type DownloadModalController = {
     modalId: string;
     bindModalEventListeners: (signal: AbortSignal) => void;
     open: (event?: Event) => void;
     openProviderTab: (event?: Event) => void;
-    updateBadge: () => void;
+    refreshPlugins: () => void;
     onModalClosed: () => void;
     disposeForPageDestroy: () => void;
-    hasActiveModelDownloads: () => boolean;
 };
 
 const createDownloadModalController = (dependencies: { host: DownloadModalHost }): DownloadModalController => {
@@ -47,6 +47,7 @@ const createDownloadModalController = (dependencies: { host: DownloadModalHost }
         operationPanel = createTaskOperationPanel({
             container: modalUiId(modalId, 'operation-progress-list'),
             filter: MODEL_DOWNLOAD_OPERATION_FILTER,
+            pendingSource: modelDownloadPendingOperations,
             backgroundButtonId: modalUiId(modalId, 'download-model-background-btn'),
             onOperationsChanged: () => updateDownloadBadge(runtime())
         });
@@ -124,9 +125,6 @@ const createDownloadModalController = (dependencies: { host: DownloadModalHost }
                         return;
                     case modalUiId(modalId, 'manual-open-file-explorer'):
                         terminateHandledPromise(handleManualOpenFileExplorer(runtime(), event));
-                        return;
-                    case modalUiId(modalId, 'repository-link'):
-                        terminateHandledPromise(handleRepositoryLinkClick(runtime(), event));
                         return;
                     default:
                         return;
@@ -249,7 +247,10 @@ const createDownloadModalController = (dependencies: { host: DownloadModalHost }
             openDownloadModelModal(runtime(), event);
             handleProviderTabClick(runtime());
         },
-        updateBadge: () => updateDownloadBadge(runtime()),
+        refreshPlugins: () => {
+            const isOpen = operationPanel !== null;
+            if (isOpen) refreshPluginDropdowns(runtime());
+        },
         onModalClosed: () => {
             const shouldRefreshModels = state.acceptedCatalogMutation;
             state.acceptedCatalogMutation = false;
@@ -263,8 +264,7 @@ const createDownloadModalController = (dependencies: { host: DownloadModalHost }
             state.acceptedCatalogMutation = false;
             detachOperationPanel();
             disposeDownloadModal(runtime(), { clearActiveDownloads: true });
-        },
-        hasActiveModelDownloads: () => hasActiveModelDownloads(runtime())
+        }
     };
 };
 

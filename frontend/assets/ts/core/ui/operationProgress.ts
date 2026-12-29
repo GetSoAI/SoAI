@@ -3,7 +3,8 @@
 
 import { clampPercent } from '@core/primitives/clampNumber.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
-import { uiHtml } from '@core/security/uiHtml.ts';
+import { uiAttributes, uiHtml } from '@core/security/uiHtml.ts';
+import { PROGRESS_WIDTH_ATTRIBUTE } from '@core/ui/progressWidths.ts';
 
 type OperationProgressState = 'idle' | 'pending' | 'running' | 'success' | 'error';
 
@@ -16,18 +17,16 @@ interface OperationProgressOptions {
 }
 
 const renderOperationProgress = ({ label, state, percent, detail, statusText }: OperationProgressOptions): TrustedHtml => {
-    const badgeMarkup = statusText ? uiHtml`<span class="settings-operation-progress__badge">${statusText}</span>` : uiHtml``;
-    const detailMarkup = detail ? uiHtml`<div class="settings-operation-progress__detail" data-operation-progress="detail">${detail}</div>` : uiHtml``;
-    const progressMarkup = typeof percent === 'number' ? renderDeterminateProgress(label, percent) : uiHtml``;
+    const determinate = typeof percent === 'number';
+    const percentageMarkup = determinate ? uiHtml`<div class="ui-operation-progress__percentage">${`${Math.round(clampPercent(percent))}%`}</div>` : uiHtml``;
+    const barMarkup = determinate ? renderDeterminateProgress(label, clampPercent(percent)) : uiHtml``;
+    const badgeMarkup = statusText ? uiHtml`<span class="ui-operation-progress__badge">${statusText}</span>` : uiHtml``;
+    const infoMarkup = detail || statusText ? uiHtml`<div class="ui-operation-progress__info"><div dir="auto" class="ui-operation-progress__details">${detail ?? ''}</div>${badgeMarkup}</div>` : uiHtml``;
 
-    return uiHtml`<div class="settings-operation-progress settings-card-surface" data-state="${state}" data-presence data-presence-atomic><div class="settings-operation-progress__row">${badgeMarkup}<span class="settings-operation-progress__label" data-operation-progress="label">${label}</span></div>${progressMarkup}${detailMarkup}</div>`;
+    return uiHtml`<div class="ui-operation-progress settings-operation-progress" data-state="${state}" data-presence data-presence-atomic><div class="ui-operation-progress__header"><span class="ui-operation-progress__message">${label}</span>${percentageMarkup}</div>${barMarkup}${infoMarkup}</div>`;
 };
 
-const renderDeterminateProgress = (label: string, percent: number): TrustedHtml => {
-    const clampedPercent = clampPercent(percent);
-    const percentText = `${Math.round(clampedPercent)}%`;
-    return uiHtml`<progress class="settings-operation-progress__bar" data-operation-progress="bar" max="100" value="${clampedPercent}" aria-label="${label}"></progress><div class="settings-operation-progress__meta"><span data-operation-progress="message">${label}</span><span data-operation-progress="percent">${percentText}</span></div>`;
-};
+const renderDeterminateProgress = (label: string, percent: number): TrustedHtml => uiHtml`<div class="ui-operation-progress__bar progress-bar progress-bar--continuous" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(percent)}" aria-label="${label}"><div class="ui-operation-progress__fill progress-fill"${uiAttributes({ [PROGRESS_WIDTH_ATTRIBUTE]: percent })}></div></div>`;
 
 export { renderOperationProgress };
 export type { OperationProgressOptions, OperationProgressState };

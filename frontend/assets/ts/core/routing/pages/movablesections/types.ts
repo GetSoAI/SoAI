@@ -1,14 +1,16 @@
 /* SoAI - Shared routing movable sections contracts [frontend/assets/ts/core/routing/pages/movablesections/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { GeometryPoint } from '@core/layout/elementGeometry.ts';
 import type { CreateSectionOptions, GridPosition } from '@core/routing/pages/pagetypes/public.ts';
+import type { MovableDropIndicator } from '@core/routing/pages/movablesections/dropIndicator.ts';
+import type { PresentationOwner } from '@core/routing/router/types.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
-import type { JsonValue } from '@core/types/jsonValues.ts';
+import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 import type { AutoScroller } from '@core/ui/AutoScroller.ts';
 import type { GridAnimator } from '@core/ui/GridAnimator.ts';
 
 type MovableSectionId = string;
-type MovableLayoutChange = 'draft' | 'presentation';
 
 interface MovableGridBreakpoint {
     maxWidth: number;
@@ -42,6 +44,11 @@ interface MovableSectionBlueprint {
     controls?: () => TrustedHtml;
 }
 
+interface MovableLongPressHandler {
+    isAvailable: () => boolean;
+    enter: () => boolean;
+}
+
 interface MovableSectionLayoutHost {
     optionalUI: (selector: string, context?: Element | null) => Element | null;
     optionalHTMLElement: (selector: string, context?: Element | null) => HTMLElement | null;
@@ -51,13 +58,24 @@ interface MovableSectionLayoutHost {
     updateStyles: (element: Element | null, styles: Record<string, string | null>) => void;
     applyGridPosition: (element: Element, position: GridPosition) => void;
     createSection: (id: string, options?: CreateSectionOptions) => HTMLElement;
+    setTimer: (callback: () => void, delayMs: number) => number | null;
+    clearTimer: (timerId: number | null) => void;
     logger: (level: 'debug', message: string, detail?: JsonValue | null | undefined) => void;
 }
 
+interface MovableSectionLayoutStoredState {
+    layout: JsonValue | null | undefined;
+    hiddenSectionIds: readonly string[];
+}
+
+interface MovableSectionLayoutStorageChange {
+    layout?: JsonObject;
+    hiddenSectionIds?: readonly string[];
+}
+
 interface MovableSectionLayoutStorage {
-    getLayout: () => JsonValue | null | undefined;
-    saveLayout: (layout: JsonValue | null | undefined) => void;
-    getHiddenSectionIds: () => string[];
+    read: () => MovableSectionLayoutStoredState;
+    save: (change: MovableSectionLayoutStorageChange) => void;
 }
 
 interface MovableSectionLayoutConfig<TSectionId extends MovableSectionId> {
@@ -70,11 +88,13 @@ interface MovableSectionLayoutConfig<TSectionId extends MovableSectionId> {
     invalidDragSelector: string;
     settings: MovableGridSettings;
     isSectionId: (value: string) => value is TSectionId;
+    fixedSectionIds: ReadonlySet<TSectionId>;
     resolveTitle: (sectionId: TSectionId) => string;
     resolveSubtitle: (sectionId: TSectionId) => string;
 }
 
 interface MovableSectionLayoutDependencies<TSectionId extends MovableSectionId> {
+    readonly owner: PresentationOwner;
     host: MovableSectionLayoutHost;
     storage: MovableSectionLayoutStorage;
     config: MovableSectionLayoutConfig<TSectionId>;
@@ -114,21 +134,45 @@ interface MovableDragState<TSectionId extends MovableSectionId> {
     section: HTMLElement;
     handle: HTMLElement;
     origin: GridPosition;
+    source: Map<TSectionId, GridPosition>;
+    list: MovableListSnapshot<TSectionId> | null;
     startX: number;
     startY: number;
+    pointer: GeometryPoint;
+    restOffset: GeometryPoint;
     dragStarted: boolean;
     grabOffsetX: number;
     grabOffsetY: number;
+    gridOrigin: GeometryPoint;
     span: { width: number; height: number };
-    previewLayout: Map<string, GridPosition> | null;
-    pending: GridPosition | null;
+    preview: { x: number; y: number; metrics: MovableGridMetrics; layout: Map<TSectionId, GridPosition> } | null;
+    indicator: MovableDropIndicator | null;
+    cancelFrame: (() => void) | null;
     disposers: Array<() => void>;
+}
+
+interface MovableListSlot<TSectionId extends MovableSectionId> {
+    id: TSectionId;
+    section: HTMLElement;
+    top: number;
+    height: number;
+}
+
+interface MovableListSnapshot<TSectionId extends MovableSectionId> {
+    slots: ReadonlyArray<MovableListSlot<TSectionId>>;
+    gap: number;
+    from: number;
+    target: number;
+}
+
+interface MovableEditMotion {
+    pause: (section: HTMLElement) => void;
+    resume: (section: HTMLElement) => void;
 }
 
 interface MovableSectionLayoutContext<TSectionId extends MovableSectionId> {
     host: MovableSectionLayoutHost;
     config: MovableSectionLayoutConfig<TSectionId>;
-    positions: Map<TSectionId, GridPosition>;
     dragState: MovableDragState<TSectionId> | null;
     sectionDisposers: Array<() => void>;
     gridAnimator: GridAnimator | null;
@@ -138,11 +182,15 @@ interface MovableSectionLayoutContext<TSectionId extends MovableSectionId> {
     currentColumns: number;
     collapsed: boolean;
     locked: boolean;
+    suppressNextClick: boolean;
+    longPressHandler: MovableLongPressHandler | null;
+    longPressCancel: (() => void) | null;
+    readonly editMotion: MovableEditMotion;
     refreshMetrics: () => void;
     getDisplayLayout: () => Map<TSectionId, GridPosition>;
     applyLayout: (layout: Map<TSectionId, GridPosition>) => void;
-    notifyLayoutChanged: () => void;
+    commitDisplayLayout: (layout: Map<TSectionId, GridPosition>) => void;
     getActiveColumns: () => number;
 }
 
-export type { MovableLayoutChange, MovableDragState, MovableGridMetrics, MovableGridPresentation, MovableGridSettings, MovableGridSpace, MovableSectionBlueprint, MovableSectionId, MovableSectionLayoutConfig, MovableSectionLayoutContext, MovableSectionLayoutDependencies, MovableSectionLayoutHost, MovableSectionLayoutStorage };
+export type { MovableDragState, MovableEditMotion, MovableListSlot, MovableLongPressHandler, MovableListSnapshot, MovableSectionLayoutStorageChange, MovableGridMetrics, MovableGridPresentation, MovableGridSettings, MovableGridSpace, MovableSectionBlueprint, MovableSectionId, MovableSectionLayoutConfig, MovableSectionLayoutContext, MovableSectionLayoutDependencies, MovableSectionLayoutHost, MovableSectionLayoutStorage };

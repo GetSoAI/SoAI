@@ -64,6 +64,7 @@ interface BindSaveScopeOptions {
     additionalDirtyEventNames?: readonly string[] | undefined;
     buttonDisabledClassName?: string | null | undefined;
     buttonDirtyClassName?: string | null | undefined;
+    hideButtonWhenClean?: boolean | undefined;
 }
 
 export type { BindSaveScopeOptions, PreparedSaveUnit, SaveBinding, SaveRequestOutcome, SaveScope, SaveUnit, SaveUnitContinueDegradedResult, SaveUnitResult, SaveUnitStopResult };

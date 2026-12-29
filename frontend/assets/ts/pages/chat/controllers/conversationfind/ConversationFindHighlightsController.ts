@@ -1,9 +1,11 @@
 /* SoAI - Document-owned find highlights, clipped pop and mounted minimap marks [frontend/assets/ts/pages/chat/controllers/conversationfind/ConversationFindHighlightsController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { expandUserMessageForMatch } from '@pages/chat/controllers/userMessagePreviewController.ts';
 import { animateElementScroll } from '@core/animations/scrollMotion.ts';
 import { getComputedStyleStrict } from '@core/environment/public.ts';
 import { dom } from '@core/dom/dom.ts';
+import { syncAttributeValue } from '@core/dom/patching.ts';
 import { prefersReducedMotion } from '@core/animations/prefersReducedMotion.ts';
 import { measureLayoutBox, measureLayoutRectangles, type GeometryBox } from '@core/layout/elementGeometry.ts';
 import { calculateScrollTopForBand, scrollElementTo } from '@core/scroll.ts';
@@ -17,6 +19,8 @@ interface ConversationFindHighlightsControllerDependencies {
     coordinator: MainTimelineCoordinator;
     mounted: MountedConversationFindIndex;
 }
+
+const HIGHLIGHTED_ATTRIBUTE = 'data-conversation-find-highlighted';
 
 class ConversationFindHighlightsController {
     readonly #dependencies: ConversationFindHighlightsControllerDependencies;
@@ -33,12 +37,13 @@ class ConversationFindHighlightsController {
         this.#dependencies = dependencies;
     }
 
-    clear(): void {
+    clear(retainStyles: boolean): void {
         const view = this.#dependencies.area.ownerDocument.defaultView;
         if (view?.CSS?.highlights) {
             if (view.CSS.highlights.get(this.#normalName) === this.#normal) view.CSS.highlights.delete(this.#normalName);
             if (view.CSS.highlights.get(this.#activeName) === this.#active) view.CSS.highlights.delete(this.#activeName);
         }
+        if (!retainStyles) syncAttributeValue(this.#dependencies.area, HIGHLIGHTED_ATTRIBUTE, null);
         this.#normal = null;
         this.#active = null;
         this.#activeRange = null;
@@ -73,6 +78,7 @@ class ConversationFindHighlightsController {
             this.#active = new view.Highlight(...(activeRange ? [activeRange] : []));
             this.#normal.priority = 0;
             this.#active.priority = 1;
+            if (activeRange || ranges.length > 0) syncAttributeValue(area, HIGHLIGHTED_ATTRIBUTE, 'true');
             view.CSS.highlights.set(this.#normalName, this.#normal);
             view.CSS.highlights.set(this.#activeName, this.#active);
         }
@@ -85,7 +91,10 @@ class ConversationFindHighlightsController {
     async move(range: Range, isCurrent: () => boolean, signal: AbortSignal): Promise<void> {
         const { area } = this.#dependencies;
         if (!isCurrent() || !range.startContainer.isConnected) return;
-        await this.#revealHorizontal(range, isCurrent, signal);
+        const expansion = expandUserMessageForMatch(range, signal);
+        if (expansion) await expansion;
+        if (!isCurrent() || signal.aborted || !range.startContainer.isConnected) return;
+        await this.#revealNestedScroll(range, isCurrent, signal);
         if (!isCurrent() || signal.aborted || !range.startContainer.isConnected) return;
         const areaBox = measureLayoutBox(area);
         const insets = readMessagesAreaVisibleInsets(area);
@@ -104,6 +113,7 @@ class ConversationFindHighlightsController {
         }
         this.#activeRange = range;
         if (this.#active) {
+            syncAttributeValue(area, HIGHLIGHTED_ATTRIBUTE, 'true');
             this.#active.clear();
             this.#active.add(range);
         }
@@ -111,21 +121,30 @@ class ConversationFindHighlightsController {
         this.#dependencies.layer.classList.remove('conversation-find-pop-layer--playing');
     }
 
-    async #revealHorizontal(range: Range, isCurrent: () => boolean, signal: AbortSignal): Promise<void> {
+    async #revealNestedScroll(range: Range, isCurrent: () => boolean, signal: AbortSignal): Promise<void> {
         const { area } = this.#dependencies;
         for (let element = range.startContainer.parentElement; element && element !== area; element = element.parentElement) {
             if (!isCurrent() || signal.aborted || !element.isConnected) return;
-            if (element.scrollWidth <= element.clientWidth) continue;
+            const maxLeft = element.scrollWidth - element.clientWidth;
+            const maxTop = element.scrollHeight - element.clientHeight;
+            if (maxLeft <= 0 && maxTop <= 0) continue;
             const style = getComputedStyleStrict(element);
-            if (!['auto', 'scroll', 'hidden'].includes(style.overflowX)) continue;
+            const scrollInline = maxLeft > 0 && ['auto', 'scroll', 'hidden'].includes(style.overflowX);
+            const scrollBlock = maxTop > 0 && ['auto', 'scroll'].includes(style.overflowY);
+            if (!scrollInline && !scrollBlock) continue;
             const box = measureLayoutBox(element);
             const bounds = measureLayoutBox(range);
-            const leftEdge = box.left + element.clientLeft;
-            const rightEdge = leftEdge + element.clientWidth;
-            const offset = bounds.width > element.clientWidth ? (style.direction === 'rtl' ? bounds.right - rightEdge : bounds.left - leftEdge) : bounds.left < leftEdge ? bounds.left - leftEdge : Math.max(0, bounds.right - rightEdge);
-            const maximum = element.scrollWidth - element.clientWidth;
-            const left = style.direction === 'rtl' ? Math.max(-maximum, Math.min(0, element.scrollLeft + offset)) : Math.max(0, Math.min(maximum, element.scrollLeft + offset));
-            await animateElementScroll(element, { left }, signal);
+            const destination: ScrollToOptions = {};
+            if (scrollInline) {
+                const leftEdge = box.left + element.clientLeft;
+                const rightEdge = leftEdge + element.clientWidth;
+                const offset = bounds.width > element.clientWidth ? (style.direction === 'rtl' ? bounds.right - rightEdge : bounds.left - leftEdge) : bounds.left < leftEdge ? bounds.left - leftEdge : Math.max(0, bounds.right - rightEdge);
+                destination.left = style.direction === 'rtl' ? Math.max(-maxLeft, Math.min(0, element.scrollLeft + offset)) : Math.max(0, Math.min(maxLeft, element.scrollLeft + offset));
+            }
+            if (scrollBlock) {
+                destination.top = calculateScrollTopForBand({ viewportTop: box.top + element.clientTop, viewportHeight: element.clientHeight, scrollTop: element.scrollTop, scrollHeight: element.scrollHeight }, bounds, { onlyIfOutside: true, oversizedPlacement: 'start' });
+            }
+            await animateElementScroll(element, destination, signal);
         }
     }
 

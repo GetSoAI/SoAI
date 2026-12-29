@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sqlite3
+from functools import partial
 
 from core.concurrency.cancellation import TaskCancelledError
 from core.concurrency.cancellation_cleanup import (
@@ -13,11 +14,16 @@ from core.concurrency.cancellation_cleanup import (
     wait_for_task_completion,
 )
 from core.concurrency.ephemeral_tasks import create_ephemeral_task
+from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
+from core.errors.exceptions import SoAIError
+from core.errors.public_projection import project_public_exception
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
+from core.files.directory_listing_models import DirectoryListingAuthorityDomain
 from core.files.operations import async_remove_if_exists
 from core.files.temp_files import create_secure_temp_file_descriptor
+from core.filesystem.operation_errors import build_filesystem_operation_error
 from core.logging.trace import get_logger
 from core.tasks.enums import TaskStatus
 from core.tasks.finalization import finalize
@@ -43,49 +49,61 @@ DIRECTORY_LISTING_HANDLED_EXCEPTIONS = HANDLED_RUNTIME_EXCEPTIONS + (sqlite3.Err
 
 class DirectoryListingBuilder:
     __slots__ = (
-        "_allow_symlinks",
+        "_pool",
         "_config",
         "_files",
         "_mutation_locks",
+        "_protected_paths",
         "_registry",
         "_task_registry",
         "_temp_directory",
     )
 
     def __init__(self, deps: DirectoryListingBuilderDependencies) -> None:
+        self._pool = deps.pool
         self._config = deps.config
         self._files = deps.files
         self._mutation_locks = deps.mutation_locks
+        self._protected_paths = deps.protected_paths
         self._registry = deps.registry
         self._task_registry = deps.task_registry
-        self._allow_symlinks = False
         self._temp_directory = ""
 
     def initialize(self) -> None:
-        settings = resolve_file_explorer_runtime_settings(self._config, self._files)
-        self._allow_symlinks = settings.allow_symlinks
-        self._temp_directory = settings.temp_dir
+        self._temp_directory = resolve_file_explorer_runtime_settings(
+            self._config,
+            self._files,
+        ).temp_dir
 
     async def build_listing_task(
         self,
         *,
         listing_id: str,
         user_id: int,
-        workspace_path: str,
-        virtual_path: str,
+        authority_domain: DirectoryListingAuthorityDomain,
         task_id: str,
     ) -> None:
-        record = await self._registry.get(listing_id, user_id=user_id)
+        record = await self._registry.get(
+            listing_id,
+            user_id=user_id,
+            authority_domain=authority_domain,
+        )
         if record is None:
             await self._finalize_cancelled(task_id, "Directory listing was released.")
             return
         snapshot_path: str | None = None
         try:
             root_scope = FileSystemRootScope(
-                root_path=workspace_path,
-                allow_symlinks=self._allow_symlinks,
+                root_path=record.root_path,
+                allow_symlinks=record.allow_symlinks,
+                protected_paths=self._protected_paths,
             )
-            real_path = root_scope.resolve(virtual_path)
+            real_path = await run_joined_thread_call(
+                root_scope.resolve,
+                record.virtual_path,
+                pool=self._pool,
+                task_name="file-explorer-resolve",
+            )
             file_descriptor, snapshot_path = create_secure_temp_file_descriptor(
                 directory=self._temp_directory,
                 prefix="soai-file-listing-",
@@ -143,21 +161,24 @@ class DirectoryListingBuilder:
                 snapshot_path=snapshot_path,
             )
         except DIRECTORY_LISTING_HANDLED_EXCEPTIONS as exception:
-            coerced = coerce_to_soai_error(
-                exception,
-                operation=OPERATION_BUILD_DIRECTORY_LISTING,
+            failure = (
+                build_filesystem_operation_error(exception)
+                if isinstance(exception, OSError)
+                else coerce_to_soai_error(exception, operation=OPERATION_BUILD_DIRECTORY_LISTING)
             )
             log_exception(
                 get_logger(LOGGER_NAME),
-                coerced,
+                failure,
                 message="Directory listing snapshot failed.",
                 operation=OPERATION_BUILD_DIRECTORY_LISTING,
+                level="warning" if 400 <= failure.http_status < 500 else "error",
                 details={"listing_id": listing_id, "task_id": task_id},
             )
             await self._handle_failure(
                 listing_id=listing_id,
                 task_id=task_id,
                 snapshot_path=snapshot_path,
+                failure=failure,
             )
 
     async def _run_snapshot_worker(
@@ -167,28 +188,43 @@ class DirectoryListingBuilder:
         real_path: str,
         snapshot_path: str,
     ) -> int:
+        if record.authority_domain == "admin_host":
+            return await self._scan_snapshot(record, real_path, snapshot_path)
         async with self._mutation_locks.lock(real_path):
-            worker = create_ephemeral_task(
-                asyncio.to_thread(
+            return await self._scan_snapshot(record, real_path, snapshot_path)
+
+    async def _scan_snapshot(
+        self,
+        record: DirectoryListingRecord,
+        real_path: str,
+        snapshot_path: str,
+    ) -> int:
+        worker = create_ephemeral_task(
+            run_joined_thread_call(
+                partial(
                     build_directory_listing_snapshot,
                     snapshot_path=snapshot_path,
                     real_path=real_path,
                     cancellation_event=record.cancellation_event,
-                    allow_symlinks=self._allow_symlinks,
+                    allow_symlinks=record.allow_symlinks,
+                    protected_paths=self._protected_paths,
                 ),
-                name=f"file-explorer-listing-{record.listing_id}",
-                log_exceptions=False,
-            )
-            try:
-                return await asyncio.shield(worker)
-            except asyncio.CancelledError as cancellation_exception:
-                record.cancellation_event.set()
-                await wait_for_task_completion(worker)
-                if not worker.cancelled():
-                    worker_exception = worker.exception()
-                    if worker_exception is not None:
-                        raise worker_exception from cancellation_exception
-                raise
+                pool=self._pool,
+                task_name="file-explorer-snapshot",
+            ),
+            name=f"file-explorer-listing-{record.listing_id}",
+            log_exceptions=False,
+        )
+        try:
+            return await asyncio.shield(worker)
+        except asyncio.CancelledError as cancellation_exception:
+            record.cancellation_event.set()
+            await wait_for_task_completion(worker)
+            if not worker.cancelled():
+                worker_exception = worker.exception()
+                if worker_exception is not None:
+                    raise worker_exception from cancellation_exception
+            raise
 
     async def _handle_failure(
         self,
@@ -196,15 +232,20 @@ class DirectoryListingBuilder:
         listing_id: str,
         task_id: str,
         snapshot_path: str | None,
+        failure: SoAIError,
     ) -> None:
         await self._remove_snapshot(snapshot_path)
         await self._registry.mark_failed(listing_id)
+        public_error = project_public_exception(failure, trace_id=task_id)
         await finalize(
             self._task_registry,
             task_id,
             TaskStatus.FAILED,
-            error_message="Directory indexing failed.",
+            error_code=failure.http_status,
+            error_type=str(public_error.code),
+            error_message=public_error.message,
             status_message="Directory indexing failed.",
+            public_error=public_error,
         )
 
     async def _cancel_listing(

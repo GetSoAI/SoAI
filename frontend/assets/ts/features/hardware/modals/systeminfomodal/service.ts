@@ -53,7 +53,7 @@ class SystemInfoModal {
             setButtonsDisabled(true);
             this.host.modals.open(this.modalId, { owner: this.host.owner });
 
-            const [hardwareSnapshot, systemInfoSnapshot, healthSnapshot, pluginsSnapshot] = await Promise.all([requestWebSocketSnapshotRecord(HARDWARE), requestWebSocketSnapshotRecord('system.info'), requestWebSocketSnapshotRecord('system.health'), requestWebSocketSnapshotArray(PLUGINS)]);
+            const [hardwareSnapshot, systemInfoSnapshot, healthSnapshot, pluginsSnapshot] = await Promise.all([requestWebSocketSnapshotRecord(HARDWARE, { 'include_gpu_capabilities': false }), requestWebSocketSnapshotRecord('system.info'), requestWebSocketSnapshotRecord('system.health'), requestWebSocketSnapshotArray(PLUGINS)]);
 
             if (!this.#openToken.isActive(openToken)) {
                 return;

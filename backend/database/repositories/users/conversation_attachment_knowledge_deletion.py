@@ -24,15 +24,17 @@ def sync_delete_knowledge_attachment_by_id(
     conv_id: str,
     user_id: int,
     knowledge_attachment_id: str,
+    expires_through_ms: int,
 ) -> JSONDict | None:
     row = sync_fetch_one_as_dict(
         conn.execute(
             f"""
             DELETE FROM webui_conversation_knowledge_attachments
             WHERE conv_id = ? AND user_id = ? AND id = ?
+              AND state = 'unused' AND expires_at_ms <= ?
             RETURNING {KNOWLEDGE_SUMMARY_COLUMNS}
             """,
-            (conv_id, user_id, knowledge_attachment_id),
+            (conv_id, user_id, knowledge_attachment_id, expires_through_ms),
         ),
     )
     if row is None:

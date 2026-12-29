@@ -29,6 +29,9 @@ from database.repositories.users.assistant_event_field_validation import (
 )
 from database.repositories.users.message_compaction_markers import attach_context_compaction_markers
 from database.repositories.users.message_metrics import calculate_generation_speed_tokens_per_sec
+from database.repositories.users.message_streaming_assistant.terminal_event_normalization import (
+    ActivityCompletions,
+)
 from database.repositories.users.message_usage_fields import read_message_usage_fields
 
 if TYPE_CHECKING:
@@ -193,6 +196,7 @@ class _AssistantTimelineEvent:
     assistant_revision: int
     event_type: str
     payload: JSONDict
+    created_at_ms: int
 
     def as_json_dict(self) -> JSONDict:
         return {
@@ -200,6 +204,7 @@ class _AssistantTimelineEvent:
             "assistant_revision": self.assistant_revision,
             "event_type": self.event_type,
             "payload": self.payload,
+            "created_at_ms": self.created_at_ms,
         }
 
 
@@ -223,6 +228,10 @@ def attach_assistant_event_timeline(
             assistant_revision,
         )
         validated_event_type = validate_assistant_event_type(event_type)
+        validated_created_at_ms = validate_assistant_event_epoch_timestamp(
+            event_row.get("created_at_ms"),
+            field_name="created_at_ms",
+        )
         decoded_payload = safe_json_deserialize(payload_raw, None)
         if not isinstance(payload_raw, str):
             decoded_payload = normalize_for_json(decoded_payload)
@@ -237,6 +246,7 @@ def attach_assistant_event_timeline(
             assistant_revision=validated_assistant_revision,
             event_type=validated_event_type,
             payload=payload,
+            created_at_ms=validated_created_at_ms,
         )
         if validated_timestamp not in events_by_timestamp:
             events_by_timestamp[validated_timestamp] = []
@@ -263,6 +273,13 @@ def attach_assistant_event_timeline(
                 assistant_at_ms=timestamp,
             )
             continue
+        finish_reason = message.get("finish_reason")
+        if (isinstance(finish_reason, str) and finish_reason.strip()) or any(
+            event.event_type in ("completed", "cancelled", "error") for event in timeline_events
+        ):
+            completions = ActivityCompletions()
+            for event in reversed(timeline_events):
+                completions.reconcile_earlier_snapshot(event.event_type, event.payload)
         message["assistant_event_timeline"] = [
             event_item.as_json_dict() for event_item in timeline_events
         ]

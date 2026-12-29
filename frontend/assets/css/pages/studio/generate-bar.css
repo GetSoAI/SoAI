@@ -1,0 +1,95 @@
+/* SoAI - Studio generate bar and activity line [frontend/assets/css/pages/studio/generate-bar.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer pages {
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-generate-bar {
+        --presence-opacity-from: none;
+        --presence-translate-from: 0 100%;
+
+        position: relative;
+        flex: 0 0 auto;
+        flex-direction: column;
+        gap: var(--space-2);
+        padding: var(--space-3) var(--space-4);
+        border-top: var(--border-width-1) solid var(--glass-border-strong);
+        background-image: var(--title-bar-background);
+        -webkit-backdrop-filter: var(--glass-blur-base);
+        backdrop-filter: var(--glass-blur-base);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-generate-bar:not([hidden]) {
+        display: flex;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-generate-bar-content {
+        display: contents;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-generate-bar-row,
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-generate-bar-status {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-3);
+        min-width: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-generate-bar-status .inline-loading-status {
+        min-width: 0;
+        font-size: var(--font-size-sm);
+        color: var(--text-secondary);
+        line-height: 1.3;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-generate-bar-status, .studio-results-jump) {
+        --presence-opacity-from: 0;
+        --presence-translate-from: 0 var(--space-3);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-generate-bar-status .inline-loading-status-text {
+        overflow-wrap: anywhere;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-generate-summary {
+        display: grid;
+        gap: var(--space-05);
+        min-inline-size: 0;
+        font-size: var(--font-size-sm);
+        color: var(--text-secondary);
+        line-height: 1.3;
+        unicode-bidi: plaintext;
+        overflow-wrap: anywhere;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-generate-summary-made, .studio-generate-summary-model) {
+        min-inline-size: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-generate-summary-model {
+        max-inline-size: max-content;
+        font-size: var(--font-size-xs);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-generate-button.ui-button {
+        flex: 0 0 auto;
+        block-size: var(--control-height);
+        min-block-size: var(--control-height);
+        max-block-size: var(--control-height);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-generate-icon {
+        display: inline-flex;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-results-jump.ui-button {
+        display: none;
+        min-block-size: var(--control-touch-target);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-activity-line {
+        --presence-opacity-from: none;
+        --presence-translate-from: 0 100%;
+
+        pointer-events: none;
+    }
+}

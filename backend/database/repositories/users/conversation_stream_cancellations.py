@@ -70,6 +70,7 @@ class DatabaseConversationStreamCancellations:
         request_id: str,
         force_pending_steers: bool,
         allow_unpersisted_target: bool,
+        agent_turn_id: str | None = None,
     ) -> JSONDict:
         result = await queue_storage_backed_write(
             self.core,
@@ -79,6 +80,7 @@ class DatabaseConversationStreamCancellations:
             coerce_required_non_empty_str(request_id, label="request_id"),
             force_pending_steers,
             allow_unpersisted_target,
+            agent_turn_id,
         )
         if result.get("created") is True or result.get("recovered") is True:
             notify_domain_event_outbox_dispatch_requested(self.event_bus)

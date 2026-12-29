@@ -39,7 +39,7 @@ def encode_key_sequence(key: str) -> bytes:
     if normalized == "Escape":
         return _ESC
     if normalized == "Enter":
-        return b"\n"
+        return b"\r"
     if normalized == "Tab":
         return b"\t"
     if normalized == "Shift+Tab":

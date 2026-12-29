@@ -47,7 +47,6 @@ interface ModelDetailEffectsRenderPort {
     updateTestPluginStatusDisplay: () => void;
     populateDetailCards: () => void;
     setInfo: (id: string, value: JsonValue | null | undefined) => void;
-    getModelPluginName: () => string;
     onModelDeleted: () => void;
 }
 

@@ -7,6 +7,8 @@ import asyncio
 import hashlib
 from typing import TYPE_CHECKING
 
+from playwright.async_api import Error
+
 from core.config.clamped_numeric import read_config_nonnegative_int
 from core.mcp.argument_shapes import require_trimmed_bounded_string_value
 from core.serialization.base64_values import encode_base64_ascii
@@ -15,6 +17,7 @@ from mcp.tools.argument_scalars import (
     parse_optional_bool_strict,
     parse_optional_number_strict,
 )
+from mcp.tools.browser.interaction_failures import raise_rewritten_interaction_exception
 from mcp.tools.browser.security_policy import require_browser_page_output_allowed
 from mcp.tools.browser.session_access import (
     BROWSER_SESSION_PARAM_KEYS,
@@ -94,13 +97,16 @@ async def tool_browser_pdf(utility_tools: MCPUtilityToolsProtocol, arguments: JS
             tool_name="browser_pdf",
         )
         action_timeout_sec = resolve_action_timeout_sec(utility_tools)
-        async with asyncio.timeout(float(action_timeout_sec) + 60.0):
-            pdf_bytes = await page.pdf(
-                landscape=landscape,
-                print_background=print_background,
-                scale=scale_value,
-                page_ranges=page_ranges,
-            )
+        try:
+            async with asyncio.timeout(float(action_timeout_sec) + 60.0):
+                pdf_bytes = await page.pdf(
+                    landscape=landscape,
+                    print_background=print_background,
+                    scale=scale_value,
+                    page_ranges=page_ranges,
+                )
+        except (TimeoutError, Error) as exception:
+            raise_rewritten_interaction_exception(exception, tool_name="browser_pdf")
         await require_browser_page_output_allowed(
             utility_tools,
             page,

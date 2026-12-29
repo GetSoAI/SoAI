@@ -21,7 +21,7 @@ from core.errors.exceptions import DatabaseError, StateError, ValidationError
 from core.logging.trace import get_logger
 from core.runtime.protocols import RequestProtocol
 from core.state.access import AccessAction
-from core.system_api.request_paths import is_anthropic_api_request_path
+from core.system_api.request_paths import get_scope_path, is_anthropic_api_request_path
 from core.timing.epoch import epoch_ms
 from core.users.user_id import is_strict_user_id
 from core.validation.record_fields import require_bool
@@ -92,25 +92,29 @@ async def evaluate_openai_api_authentication(
     logger = get_logger(LOGGER_NAME)
     if webui_mgr is None:
         raise StateError("OpenAI API requests require a WebUI manager instance.")
-    key_store = webui_mgr.database_api_keys
-    path = request.url.path
+    path = get_scope_path(request.scope)
     provided_token = (
         extract_anthropic_api_token(request) if is_anthropic_api_request_path(path) else None
     )
-    if key_store is None:
-        return AuthenticationDecision(
-            continue_request=True,
-            auth_method="none",
-            granted_actions=_OPENAI_ANONYMOUS_ACTIONS,
-        )
-    protection_state = key_store.protection_state
+    protection_state = webui_mgr.get_openai_api_protection_state()
     if protection_state is OpenAIProtectionState.OPEN:
         return AuthenticationDecision(
             continue_request=True,
             auth_method="none",
             granted_actions=_OPENAI_ANONYMOUS_ACTIONS,
         )
-    if protection_state is OpenAIProtectionState.INDETERMINATE:
+    if protection_state is OpenAIProtectionState.UNCONFIGURED:
+        return AuthenticationDecision(
+            continue_request=False,
+            auth_method="openai_api_key_failure",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            error_type="authentication_error",
+            error_message="An API key is required. Create a key in Settings → OpenAI.",
+            failure_category="protection_state_unconfigured",
+            trace_id=trace_id,
+        )
+    key_store = webui_mgr.database_api_keys
+    if key_store is None or protection_state is OpenAIProtectionState.INDETERMINATE:
         return AuthenticationDecision(
             continue_request=False,
             auth_method="openai_api_key_failure",

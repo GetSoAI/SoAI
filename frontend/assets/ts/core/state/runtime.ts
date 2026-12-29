@@ -1,7 +1,7 @@
 /* SoAI - Shared state runtime [frontend/assets/ts/core/state/runtime.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { resolveOptionalKernelService, resolveKernelService } from '@core/runtime/runtimeContext.ts';
+import { resolveKernelService } from '@core/runtime/runtimeContext.ts';
 import { StateManager } from '@core/state/StateManager.ts';
 
 const STATE_SERVICE_ID = 'core.state';
@@ -14,9 +14,4 @@ const requireStateManager = (): StateManager => {
     return candidate;
 };
 
-const getStateManager = (): StateManager | null => {
-    const candidate = resolveOptionalKernelService(STATE_SERVICE_ID);
-    return candidate instanceof StateManager ? candidate : null;
-};
-
-export { getStateManager, requireStateManager };
+export { requireStateManager };

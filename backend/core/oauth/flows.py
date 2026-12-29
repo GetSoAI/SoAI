@@ -8,7 +8,9 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlencode, urlparse, urlunparse
 
 from core.errors.exceptions import ValidationError
+from core.errors.external_service_exception import ExternalServiceError
 from core.network.http_json import read_http_json_value
+from core.network.transfer_retry import RETRYABLE_HTTP_STATUSES
 from core.oauth.pkce import code_challenge_s256
 from core.oauth.protocols import OAuthHTTPClientProtocol, OAuthHTTPResponseProtocol
 from core.oauth.types import (
@@ -151,6 +153,11 @@ async def refresh_access_token(
         data=form,
         timeout=timeout_sec,
     )
+    if response.status_code in RETRYABLE_HTTP_STATUSES:
+        raise ExternalServiceError(
+            f"Token endpoint returned HTTP {response.status_code}.",
+            details={"status_code": response.status_code},
+        )
     return _parse_token_response(
         response.status_code,
         _read_token_response_payload(

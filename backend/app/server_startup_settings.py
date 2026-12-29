@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from app.application_dependencies import ApplicationServerModuleDependencies
 from core.config.runtime_config import Config
+from core.runtime.api_endpoint import require_api_port
 
 __all__ = (
     "UnifiedServerStartupSettings",
@@ -28,7 +29,9 @@ def resolve_unified_server_startup_settings(
     module_dependencies: ApplicationServerModuleDependencies,
 ) -> UnifiedServerStartupSettings:
     host = configuration.require_str("SERVER.HTTP.NETWORK.HOST")
-    port = configuration.get_int("SERVER.HTTP.NETWORK.PORT")
+    port = require_api_port(
+        configuration.get("SERVER.HTTP.NETWORK.PORT"), field="SERVER.HTTP.NETWORK.PORT"
+    )
     (
         transport_layer_security_options,
         user_supplied_transport_layer_security,

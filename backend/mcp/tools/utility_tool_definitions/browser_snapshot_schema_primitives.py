@@ -10,6 +10,7 @@ if TYPE_CHECKING:
 
 __all__ = (
     "build_action_inline_snapshot_output_properties",
+    "build_dialogs_output_properties",
     "build_download_entry_properties",
     "build_downloads_output_properties",
     "build_snapshot_pagination_properties",
@@ -78,10 +79,28 @@ def build_downloads_output_properties() -> JSONDict:
     }
 
 
+def build_dialogs_output_properties() -> JSONDict:
+    return {
+        "dialogs": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "dialog_id": {"type": "string"},
+                    "type": {"type": "string"},
+                    "message": {"type": "string"},
+                    "default_value": {"type": ["string", "null"]},
+                },
+            },
+        },
+    }
+
+
 def build_action_inline_snapshot_output_properties() -> JSONDict:
     return {
         "url": {"type": "string"},
         "url_changed": {"type": "boolean"},
+        **build_dialogs_output_properties(),
         **build_downloads_output_properties(),
         **build_snapshot_payload_properties(),
     }

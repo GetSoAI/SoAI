@@ -12,12 +12,14 @@ from core.mutations.identifiers import require_mutation_request_id
 from core.users.username import require_canonical_username
 from core.validation.javascript_integer import JAVASCRIPT_SAFE_INTEGER_MAX
 from core.validation.password_strength import PasswordStrengthEvaluator
+from features.api.schemas.directory_listings import StartDirectoryListingRequest
 from features.api.schemas.json_fields import PydanticJSONValue
 
 __all__ = (
     "AdminUserCreate",
     "AdminUserRoleUpdate",
     "AdminUserWorkspacePathUpdate",
+    "AdminWorkspaceBrowserListingStart",
     "AdminWorkspaceBrowserLocate",
     "LoginPayload",
     "SessionRotationRecoveryPayload",
@@ -149,11 +151,19 @@ class AdminUserRoleUpdate(BaseModel):
 
 class AdminUserWorkspacePathUpdate(BaseModel):
     workspace_path: str | None = None
+    expected_identity_revision: int | None = Field(
+        default=None, strict=True, gt=0, le=JAVASCRIPT_SAFE_INTEGER_MAX
+    )
 
 
 class AdminWorkspaceBrowserLocate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     path: str
+
+
+class AdminWorkspaceBrowserListingStart(StartDirectoryListingRequest):
+    model_config = ConfigDict(extra="forbid")
+    root_path: str = Field(min_length=1)
 
 
 class UserPreferencesUpdate(BaseModel):

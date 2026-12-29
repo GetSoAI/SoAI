@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { APIError } from '@core/apiError.ts';
+import { hasWebuiAction } from '@core/access/webuiPermissions.ts';
+import { LatestRequestController, type LatestRequestRun } from '@core/concurrency/latestRequest.ts';
 import { getDiscoveryService } from '@core/discoveryservice/public.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError, requireErrorMessage } from '@core/errors/coerce.ts';
@@ -33,6 +35,7 @@ interface EnsureReadyOptions {
 }
 
 class SoaiOsCapabilities implements SoaiOsCapabilitiesService {
+    readonly #accessRequests = new LatestRequestController();
     #dependencies: SoaiOsCapabilitiesDependencies;
     #listeners: Set<SoaiOsCapabilitiesListener>;
     #initializePromise: Promise<void> | null;
@@ -75,18 +78,6 @@ class SoaiOsCapabilities implements SoaiOsCapabilitiesService {
         return this.#snapshot.osModeEnabled;
     }
 
-    isSoaiOsAccessible(): boolean {
-        return this.#snapshot.osAccessible;
-    }
-
-    getOsCapabilities(): SoaiOsCapabilitiesSnapshot['capabilities'] {
-        const capabilities = this.#snapshot.capabilities;
-        if (!capabilities) {
-            return null;
-        }
-        return { ...capabilities };
-    }
-
     getSnapshot(): SoaiOsCapabilitiesSnapshot {
         return {
             initialized: this.#snapshot.initialized,
@@ -114,11 +105,14 @@ class SoaiOsCapabilities implements SoaiOsCapabilitiesService {
     }
 
     async refreshAccess(): Promise<void> {
-        await this.ensureReady();
-        await this.#probeAccess();
+        await this.#accessRequests.runLatest(async (request) => {
+            await this.ensureReady();
+            if (request.isCurrent()) await this.#probeAccess(request);
+        });
     }
 
     clearAccess(): void {
+        this.#accessRequests.invalidate();
         this.#applySnapshot({
             osAccessible: false,
             accessState: this.#snapshot.osModeEnabled ? 'unknown' : 'unavailable',
@@ -127,7 +121,7 @@ class SoaiOsCapabilities implements SoaiOsCapabilitiesService {
         });
     }
 
-    async #probeAccess(): Promise<void> {
+    async #probeAccess(request: LatestRequestRun): Promise<void> {
         const osApi = this.#dependencies.api.os;
         if (osApi === null) {
             this.#applySnapshot({
@@ -140,8 +134,10 @@ class SoaiOsCapabilities implements SoaiOsCapabilitiesService {
             return;
         }
         try {
-            await this.#dependencies.api.whenReady({ allowDiscovery: true });
+            await this.#dependencies.api.whenReady({ allowDiscovery: true, signal: request.signal });
+            if (request.isStale()) return;
             const discoveredEdition = await this.#resolveKnownEdition();
+            if (request.isStale()) return;
             if (discoveredEdition !== 'soai-os') {
                 this.#applySnapshot({
                     osModeEnabled: false,
@@ -152,7 +148,20 @@ class SoaiOsCapabilities implements SoaiOsCapabilitiesService {
                 });
                 return;
             }
+            const allowed = this.#dependencies.auth.isAuthenticated && (await hasWebuiAction('HOST_MANAGEMENT_ADMIN'));
+            if (request.isStale()) return;
+            if (!allowed || !this.#dependencies.auth.isAuthenticated) {
+                this.#applySnapshot({
+                    osModeEnabled: true,
+                    osAccessible: false,
+                    accessState: this.#dependencies.auth.isAuthenticated ? 'denied' : 'unknown',
+                    capabilities: null,
+                    lastError: null
+                });
+                return;
+            }
             const payload = await osApi.capabilities();
+            if (request.isStale()) return;
             const capabilities = payload.capabilities;
             const osModeEnabled = payload.enabled;
             this.#applySnapshot({
@@ -163,6 +172,7 @@ class SoaiOsCapabilities implements SoaiOsCapabilitiesService {
                 lastError: null
             });
         } catch (error) {
+            if (request.isStale()) return;
             const runtimeError = ensureError(error);
             this.#applySnapshot(this.#normalizeAccessError(runtimeError));
         }

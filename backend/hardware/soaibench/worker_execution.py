@@ -22,22 +22,12 @@ from hardware.soaibench.workload import (
 
 if TYPE_CHECKING:
     from hardware.soaibench.internal_protocols import SoAIBenchOpenCLExecutionProtocol
-    from hardware.soaibench.types import SoAIBenchGpuIdentity
     from hardware.soaibench.worker_context import (
         SoAIBenchWorkerEventContext,
         SoAIBenchWorkerRuntimeContext,
     )
-    from hardware.soaibench.workload_common import SoAIBenchPhaseResult
 
-__all__ = (
-    "run_alu_phase",
-    "run_compute_phase",
-    "run_latency_phase",
-    "run_matrix_phase",
-    "run_memory_phase",
-    "run_mixed_phase",
-    "run_stress",
-)
+__all__ = ("run_stress",)
 
 STRESS_SLICE_TIMEOUT_SECONDS = 45.0
 STRESS_TELEMETRY_SAMPLE_INTERVAL_SECONDS = 0.1
@@ -60,9 +50,9 @@ async def run_stress(
         max_duration_seconds,
     ):
         phase_run = await run_phase_with_telemetry(
-            awaitable=run_mixed_phase(
-                opencl_pool=opencl_pool,
-                identity=runtime_context.identity,
+            awaitable=opencl_pool.phase(
+                "mixed",
+                runtime_context.identity,
                 stress=True,
                 timeout_sec=STRESS_SLICE_TIMEOUT_SECONDS,
             ),
@@ -130,88 +120,3 @@ def _stress_duration_elapsed(
     if max_duration_seconds is None:
         return False
     return time.monotonic() - started_at_monotonic >= max_duration_seconds
-
-
-async def run_compute_phase(
-    *,
-    opencl_pool: SoAIBenchOpenCLExecutionProtocol,
-    identity: SoAIBenchGpuIdentity,
-    timeout_sec: float,
-) -> SoAIBenchPhaseResult:
-    return await opencl_pool.phase(
-        "compute",
-        identity,
-        stress=False,
-        timeout_sec=timeout_sec,
-    )
-
-
-async def run_alu_phase(
-    *,
-    opencl_pool: SoAIBenchOpenCLExecutionProtocol,
-    identity: SoAIBenchGpuIdentity,
-    timeout_sec: float,
-) -> SoAIBenchPhaseResult:
-    return await opencl_pool.phase(
-        "alu",
-        identity,
-        stress=False,
-        timeout_sec=timeout_sec,
-    )
-
-
-async def run_memory_phase(
-    *,
-    opencl_pool: SoAIBenchOpenCLExecutionProtocol,
-    identity: SoAIBenchGpuIdentity,
-    timeout_sec: float,
-) -> SoAIBenchPhaseResult:
-    return await opencl_pool.phase(
-        "memory",
-        identity,
-        stress=False,
-        timeout_sec=timeout_sec,
-    )
-
-
-async def run_latency_phase(
-    *,
-    opencl_pool: SoAIBenchOpenCLExecutionProtocol,
-    identity: SoAIBenchGpuIdentity,
-    timeout_sec: float,
-) -> SoAIBenchPhaseResult:
-    return await opencl_pool.phase(
-        "latency",
-        identity,
-        stress=False,
-        timeout_sec=timeout_sec,
-    )
-
-
-async def run_matrix_phase(
-    *,
-    opencl_pool: SoAIBenchOpenCLExecutionProtocol,
-    identity: SoAIBenchGpuIdentity,
-    timeout_sec: float,
-) -> SoAIBenchPhaseResult:
-    return await opencl_pool.phase(
-        "matrix",
-        identity,
-        stress=False,
-        timeout_sec=timeout_sec,
-    )
-
-
-async def run_mixed_phase(
-    *,
-    opencl_pool: SoAIBenchOpenCLExecutionProtocol,
-    identity: SoAIBenchGpuIdentity,
-    stress: bool,
-    timeout_sec: float,
-) -> SoAIBenchPhaseResult:
-    return await opencl_pool.phase(
-        "mixed",
-        identity,
-        stress=stress,
-        timeout_sec=timeout_sec,
-    )

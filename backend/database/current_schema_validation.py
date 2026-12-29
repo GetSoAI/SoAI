@@ -79,6 +79,8 @@ def _raise_schema_mismatch(
 def validate_current_database_schema(
     conn: sqlite3.Connection,
     task_catalog: TaskTypeCatalog,
+    *,
+    repair_future_sessions: bool = True,
 ) -> None:
     expected = build_expected_schema_objects(task_catalog)
     actual = read_schema_objects(conn)
@@ -89,4 +91,4 @@ def validate_current_database_schema(
     changed = {key for key in expected_keys & actual_keys if expected[key] != actual[key]}
     if missing or extra or changed:
         _raise_schema_mismatch(missing=missing, extra=extra, changed=changed)
-    validate_current_webui_identity_rows(conn)
+    validate_current_webui_identity_rows(conn, repair_future_sessions=repair_future_sessions)

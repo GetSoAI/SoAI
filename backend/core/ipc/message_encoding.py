@@ -21,7 +21,7 @@ def encode_ipc_message_bytes(
 ) -> bytes:
     if not isinstance(message, dict):
         raise ValidationError("IPC message must be a JSON object.")
-    payload = serialize_json_compact_stable_strict(message, ensure_ascii=False)
+    payload = serialize_json_compact_stable_strict(message, ensure_ascii=False, sort_keys=False)
     data = (f"{payload}\n").encode("utf-8", errors="strict")
     if len(data) > int(max_bytes):
         raise PayloadTooLargeError(

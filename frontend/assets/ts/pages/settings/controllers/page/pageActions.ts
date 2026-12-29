@@ -13,6 +13,7 @@ import { ensureError } from '@core/errors/coerce.ts';
 import type { SaveUnitResult } from '@core/save/public.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { toJsonCompatibleValue } from '@core/primitives/clone.ts';
+import { deepEqual } from '@core/primitives/equality.ts';
 import { normalizeProgressPercent } from '@core/primitives/progress.ts';
 import { updateToggleLabel } from '@core/toggleSwitch.ts';
 import { isArray, isBoolean, isObject, isPlainObject } from '@core/typeGuards.ts';
@@ -56,7 +57,7 @@ const buildMinimalConfigPatch = (previous: Record<string, JsonValue>, current: R
         const beforeIsObject = isPlainObject(before);
         const afterIsObject = isPlainObject(after);
         if (!beforeIsObject || !afterIsObject) {
-            return before === after ? undefined : after;
+            return deepEqual(before, after, { nullishEqual: false }) ? undefined : after;
         }
         const beforeObject = before;
         const afterObject = after;
@@ -87,10 +88,13 @@ const withButtonDisabled = async <T>(page: SettingsRuntimeContext, button: Eleme
     } else {
         page.owners.pageDom.updateProperty(button, 'disabled', true);
     }
+    let succeeded = false;
     try {
-        return await functionValue();
+        const result = await functionValue();
+        succeeded = true;
+        return result;
     } finally {
-        if (!options.keepDisabled) {
+        if (!succeeded || !options.keepDisabled) {
             if (button instanceof HTMLButtonElement) {
                 clearLoadingButtonIfNeeded(button);
             } else {
@@ -233,9 +237,9 @@ const saveSettings = async (page: SettingsRuntimeContext, state: SettingsPageSta
             result = await commitUiPreferences(page, state, submitted.uiPreferences);
         } catch (error) {
             if (!isCurrent()) return { type: 'stop' };
+            state.dirtyStateManager?.refreshRenderedFields();
             if (!hadConfigChanges) throw ensureError(error);
             reportSettingsPartialSave(page, ensureError(error));
-            state.dirtyStateManager?.refreshRenderedFields();
             return { type: 'stop' };
         }
         if (!isCurrent()) return { type: 'stop' };

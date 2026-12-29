@@ -7,12 +7,14 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
 from core.agent.status_values import AGENT_TURN_STATUS_COMPLETED
+from core.errors.error_types import ErrorType
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
-from core.errors.exceptions import SoAIError
+from core.errors.exceptions import ApiError, ModelOutputContractError, SoAIError
 from core.errors.public_projection import project_public_error
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.openai.internal_retry_prompt import is_internal_retry_output_leak
+from core.openai.model_output_contract_errors import is_malformed_provider_stream_error
 from features.agent.runtime.inference_request_payload import (
     build_turn_inference_request_payload_for_iteration,
 )
@@ -41,6 +43,7 @@ from features.agent.runtime.turn_iteration_policy_types import (
 )
 from features.agent.runtime.turn_loop_models import TurnLoopInferenceResult
 from features.agent.runtime.turn_runtime_execution import execute_agent_turn_runtime
+from features.api.runtime.errors import raise_public_error
 
 if TYPE_CHECKING:
     from core.agent.settings_types import AgentSettings
@@ -58,6 +61,8 @@ if TYPE_CHECKING:
     )
 
 __all__ = ("run_non_streaming_turn",)
+
+_INFERENCE_FAILURE_EXCEPTIONS = RECOVERABLE_EXCEPTIONS + (ModelOutputContractError,)
 
 OPERATION_NON_STREAMING_INFERENCE = "agent.non_streaming_turn.run_inference"
 
@@ -98,11 +103,20 @@ async def run_non_streaming_turn(
                 request_payload,
                 cancellation_id,
             )
-        except RECOVERABLE_EXCEPTIONS as exception:
+        except ApiError as exception:
+            public_error = project_public_error(exception)
+            if not is_malformed_provider_stream_error(
+                code=public_error.code, details=public_error.details
+            ):
+                raise
+            return _build_failed_inference_result(exception)
+        except _INFERENCE_FAILURE_EXCEPTIONS as exception:
             coerced = coerce_to_soai_error(
                 exception,
                 operation=OPERATION_NON_STREAMING_INFERENCE,
             )
+            if is_malformed_provider_stream_error(code=coerced.code, details=coerced.details):
+                return _build_failed_inference_result(coerced)
             log_exception(
                 deps.logger,
                 coerced,
@@ -159,6 +173,11 @@ async def run_non_streaming_turn(
         or not runtime_execution.result.final_payload
     ):
         raise_for_non_streaming_terminal_replay(persisted_terminal_turn_replay)
+    public_error = runtime_execution.result.public_error
+    if public_error is not None and is_malformed_provider_stream_error(
+        code=public_error.code, details=public_error.details
+    ):
+        raise_public_error(public_error, error_type=ErrorType.MODEL_OUTPUT_CONTRACT)
     return runtime_execution.result
 
 

@@ -4,98 +4,90 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING
 
+from core.concurrency.cancellation_cleanup import cancellation_cleanup, wait_for_task_completion
+from core.concurrency.ephemeral_tasks import create_ephemeral_task
+from core.system.async_process_capture import terminate_and_drain_async_process
 from core.system.async_process_spawning import (
     spawn_async_process,
     terminate_async_process_nowait,
     wait_for_async_process_exit,
 )
-from core.timing.constants import RESPONSIVE_TIMEOUT_SEC
+from core.timing.constants import INTERACTIVE_TIMEOUT_SEC
 from mcp.tools.error import MCPToolError
 
+if TYPE_CHECKING:
+    from mcp.tools.grep_types import GrepRequest
+
 __all__ = (
-    "drain_process_uninterruptible",
-    "raise_for_returncode",
-    "read_stderr",
-    "spawn_ripgrep_process",
+    "open_ripgrep_process",
+    "finish_ripgrep_process",
     "terminate_process",
 )
 
 
-async def spawn_ripgrep_process(
+@asynccontextmanager
+async def open_ripgrep_process(
     args: list[str],
-) -> tuple[asyncio.subprocess.Process, asyncio.StreamReader]:
-    proc = await spawn_async_process(
-        args,
-        stdin=None,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
+    request: GrepRequest,
+) -> AsyncGenerator[tuple[asyncio.subprocess.Process, asyncio.StreamReader, asyncio.Task[str]]]:
+    spawn: asyncio.Task[asyncio.subprocess.Process] = create_ephemeral_task(
+        spawn_async_process(
+            args,
+            cwd=request.search_root if request.candidate_file is None else None,
+            stdin=None,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        ),
+        name="mcp.ripgrep.spawn",
+        log_exceptions=False,
     )
-    stdout = proc.stdout
-    if stdout is None:
-        try:
-            proc.kill()
-        except ProcessLookupError as exception:
-            await wait_for_async_process_exit(
-                proc,
-                timeout_sec=RESPONSIVE_TIMEOUT_SEC,
-                kill_on_timeout=True,
-            )
-            raise MCPToolError(-32603, "Ripgrep did not produce stdout.") from exception
-        await wait_for_async_process_exit(
-            proc,
-            timeout_sec=RESPONSIVE_TIMEOUT_SEC,
-            kill_on_timeout=True,
+    process: asyncio.subprocess.Process | None = None
+    stderr: asyncio.Task[str] | None = None
+    try:
+        spawned = await asyncio.shield(spawn)
+        process = spawned
+        if spawned.stdout is None:
+            raise MCPToolError(-32603, "Ripgrep did not produce stdout.")
+        stderr = create_ephemeral_task(
+            _read_stderr(spawned), name="mcp.ripgrep.stderr", log_exceptions=False
         )
-        raise MCPToolError(-32603, "Ripgrep did not produce stdout.")
-    return proc, stdout
+        yield spawned, spawned.stdout, stderr
+    finally:
+        await cancellation_cleanup(
+            _finish_ripgrep_cleanup(spawn, process, stderr),
+            propagate_cancellation=True,
+            retain_resources_until_complete=True,
+        )
+
+
+async def _finish_ripgrep_cleanup(
+    spawn: asyncio.Task[asyncio.subprocess.Process],
+    process: asyncio.subprocess.Process | None,
+    stderr: asyncio.Task[str] | None,
+) -> None:
+    if stderr is not None:
+        stderr.cancel()
+        await wait_for_task_completion(stderr, retain_resources_until_complete=True)
+        if not stderr.cancelled():
+            stderr.exception()
+    if process is None:
+        await wait_for_task_completion(spawn, retain_resources_until_complete=True)
+        if spawn.cancelled() or spawn.exception() is not None:
+            return
+        process = spawn.result()
+    open_pipes = any(
+        reader is not None and not reader.at_eof() for reader in (process.stdout, process.stderr)
+    )
+    if process.returncode is None or open_pipes:
+        await terminate_and_drain_async_process(process, operation="mcp.ripgrep.cleanup")
 
 
 def terminate_process(proc: asyncio.subprocess.Process) -> None:
     terminate_async_process_nowait(proc)
-
-
-async def drain_process(proc: asyncio.subprocess.Process, *, terminated: bool) -> None:
-    if terminated:
-        await wait_for_async_process_exit(
-            proc,
-            timeout_sec=RESPONSIVE_TIMEOUT_SEC,
-            kill_on_timeout=True,
-        )
-        return
-    await wait_for_async_process_exit(proc)
-
-
-async def drain_process_uninterruptible(
-    proc: asyncio.subprocess.Process,
-    *,
-    terminated: bool,
-) -> None:
-    task = asyncio.current_task()
-    cancel_exception: asyncio.CancelledError | None = None
-    cancelled_requests_total = 0
-    terminated_flag = terminated
-    drain_completed = False
-    while not drain_completed:
-        try:
-            await drain_process(proc, terminated=terminated_flag)
-            drain_completed = True
-        except asyncio.CancelledError as exception:
-            cancel_exception = exception
-            if task is None:
-                raise
-            cancel_requests = task.cancelling()
-            cancelled_requests_total += cancel_requests
-            while cancel_requests > 0:
-                task.uncancel()
-                cancel_requests -= 1
-            terminate_process(proc)
-            terminated_flag = True
-    if cancel_exception is not None and task is not None:
-        while cancelled_requests_total > 0:
-            task.cancel()
-            cancelled_requests_total -= 1
-        raise cancel_exception
 
 
 def format_stderr_for_error(stderr_text: str) -> str:
@@ -107,25 +99,35 @@ def format_stderr_for_error(stderr_text: str) -> str:
     return f"{flattened[:397]}..."
 
 
-async def read_stderr(proc: asyncio.subprocess.Process) -> str:
+async def finish_ripgrep_process(
+    proc: asyncio.subprocess.Process, stderr: asyncio.Task[str], *, truncated: bool
+) -> None:
+    if truncated:
+        return
+    stderr_text = await stderr
+    await wait_for_async_process_exit(proc)
+    _raise_for_returncode(proc, stderr_text=stderr_text)
+
+
+async def _read_stderr(proc: asyncio.subprocess.Process) -> str:
     stderr = proc.stderr
     if stderr is None:
         return ""
     try:
-        data = await asyncio.wait_for(stderr.read(8192), timeout=RESPONSIVE_TIMEOUT_SEC)
+        data = bytearray()
+        async with asyncio.timeout(INTERACTIVE_TIMEOUT_SEC):
+            while chunk := await stderr.read(8192):
+                data.extend(chunk[: max(0, 8192 - len(data))])
     except OSError:
         return ""
     return data.decode("utf-8", errors="replace")
 
 
-def raise_for_returncode(
+def _raise_for_returncode(
     proc: asyncio.subprocess.Process,
     *,
-    truncated: bool,
     stderr_text: str,
 ) -> None:
-    if truncated:
-        return
     if proc.returncode in (0, 1):
         return
     stderr_formatted = format_stderr_for_error(stderr_text)

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -19,6 +20,7 @@ from core.archives.reservations import open_write_claim
 
 if TYPE_CHECKING:
     from app.backup.internal_protocols import RestoreTaskRunnerContext
+    from app.backup.restore_staging import StagedRestorePaths
     from core.hardware.protocols_storage import DiskSpaceReservationLeaseProtocol
     from core.logging.protocols import LoggerProtocol
     from core.tasks.protocols import TaskRegistryProtocol
@@ -51,10 +53,12 @@ async def execute_claimed_restore_writes(
     registry: TaskRegistryProtocol,
     logger: LoggerProtocol,
     snapshot_reservation: DiskSpaceReservationLeaseProtocol,
-    restore_reservation: DiskSpaceReservationLeaseProtocol,
+    restore_reservation: DiskSpaceReservationLeaseProtocol | None,
     snapshot_required_bytes: int,
     restore_required_bytes: int,
     database_core_shutdown: bool,
+    staged_database: StagedRestorePaths | None,
+    database_gate: sqlite3.Connection | None,
 ) -> RestoreClaimedExecutionResult:
     await update_progress_noncritical(
         registry=registry,
@@ -72,6 +76,7 @@ async def execute_claimed_restore_writes(
             backups_path=backups_path,
             manifest_files=manifest_files,
             restore_destinations=restore_destinations,
+            database_gate=database_gate,
             log=logger,
         )
         if claim is not None:
@@ -94,6 +99,8 @@ async def execute_claimed_restore_writes(
             task_id=task_id,
             user_id=user_id,
             database_core_shutdown=database_core_shutdown,
+            staged_database=staged_database,
+            database_gate=database_gate,
         )
         if phase_result is not None:
             restore_results.append(phase_result.result)
@@ -110,6 +117,7 @@ async def execute_claimed_restore_writes(
                     registry=registry,
                     progress_percent=90,
                     error_message="Restore failed; rolled back to previous state",
+                    database_gate=database_gate,
                 )
                 return RestoreClaimedExecutionResult(
                     journal_state=journal_state,

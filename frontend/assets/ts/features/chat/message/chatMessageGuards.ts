@@ -1,17 +1,12 @@
 /* SoAI - Canonical runtime guards for chat message objects [frontend/assets/ts/features/chat/message/chatMessageGuards.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isFiniteNumber, isOptionalFiniteNumber, isOptionalNullableFiniteNumber, isOptionalString, isOptionalNullableString } from '@core/typeGuards.ts';
 import { isMessageRole } from '@core/chat/messageRoles.ts';
 import { isConversationMessageType } from '@core/chat/conversationMessageType.ts';
 import { isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import type { ChatMessage } from '@features/chat/ChatTypes.ts';
 import { isAssistantTimeline, isBooleanRecord, isChatContent, isCompactionStats, isContentPreviewFeedbackState, isSoaiCompactionMarker, isToolActivityArray, isToolCallArray } from '@features/chat/message/chatMessageNestedGuards.ts';
-
-const isFiniteNumber = (value: JsonValue | undefined): value is number => typeof value === 'number' && Number.isFinite(value);
-const isOptionalFiniteNumber = (value: JsonValue | undefined): boolean => value === undefined || isFiniteNumber(value);
-const isOptionalNullableFiniteNumber = (value: JsonValue | undefined): boolean => value === undefined || value === null || isFiniteNumber(value);
-const isOptionalString = (value: JsonValue | undefined): boolean => value === undefined || typeof value === 'string';
-const isOptionalNullableString = (value: JsonValue | undefined): boolean => value === undefined || value === null || typeof value === 'string';
 
 const hasValidSimpleFields = (value: JsonObject): boolean => {
     const identifier = value['id'];
@@ -37,11 +32,13 @@ const hasValidSimpleFields = (value: JsonObject): boolean => {
         isOptionalFiniteNumber(value['generationSpeedTokensPerSec']) &&
         isOptionalFiniteNumber(value['thinkingTailDurationMs']) &&
         isOptionalString(value['soaiMessageType']) &&
+        isOptionalFiniteNumber(value['streamWaitTimingRecovery']) &&
         isOptionalString(value['streamStatusPreviewText']) &&
         isOptionalFiniteNumber(value['streamStatusPreviewGeneratedAtMs']) &&
         isOptionalFiniteNumber(value['streamStatusPreviewCooldownMs']) &&
         isOptionalString(value['streamStatusPreviewTrigger']) &&
         isOptionalString(value['errorCode']) &&
+        isOptionalString(value['hydrationFailure']) &&
         (value['assistantTimelineType'] === undefined || value['assistantTimelineType'] === 'canonical' || value['assistantTimelineType'] === 'projection')
     );
 };
@@ -95,12 +92,14 @@ const assertKnownChatMessageFields = (value: JsonObject, context: string): void 
             case 'soaiCompaction':
             case 'soaiCompactionStats':
             case 'streamStatusPreviewText':
+            case 'streamWaitTimingRecovery':
             case 'streamStatusPreviewGeneratedAtMs':
             case 'streamStatusPreviewCooldownMs':
             case 'streamStatusPreviewTrigger':
             case 'inlineThinkingCollapsedByCallId':
             case 'inlineToolCollapsedByCallId':
             case 'errorCode':
+            case 'hydrationFailure':
             case 'usage':
             case 'attachments':
             case 'images':

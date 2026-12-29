@@ -10,6 +10,7 @@ from typing import Literal
 from core.concurrency.protocols import CancellationTokenProtocol
 from core.errors.exceptions import ValidationError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
+from core.hardware.gpu_control_operation_types import GPUClockConversionUnavailableError
 from core.hardware.gpu_control_types import (
     GPUControlMemberInvocation,
     GPUControlMemberResult,
@@ -29,8 +30,10 @@ from hardware.vendors.nvidia.internal_protocols import (
 from hardware.vendors.nvidia.nvml_actuator_acquisition import require_nvml_member_actuators
 from hardware.vendors.nvidia.nvml_application_clock_preparation import (
     application_clock_members,
+    read_application_clock_pair,
     read_nvml_application_observations,
     require_nvml_application_module,
+    require_nvml_application_reset_module,
 )
 from hardware.vendors.nvidia.nvml_physical_binding import (
     NvmlBoundDevice,
@@ -49,10 +52,15 @@ def invoke_nvml_application_pair(
     selected: GPURecoveryMember,
     resolver: NvmlNativeFunctionResolverProtocol | None,
     goal: Literal["requested", "original"],
+    *,
+    confirmed_resets: tuple[str, ...] = (),
 ) -> GPUControlMemberInvocation:
     members = application_clock_members(record)
     if selected not in members:
         raise ValidationError("NVML application invocation omits its selected member.")
+    reset_requested = goal == "requested" and any(
+        record.requested_modes[member.field] == "auto" for member in members
+    )
     native_failures: tuple[type[Exception], ...] = (
         module.NVMLError,
         ctypes.ArgumentError,
@@ -72,7 +80,9 @@ def invoke_nvml_application_pair(
                 prepared = recovery.before_effect(prepared, recovery_member_key(member))
         try:
             bound = acquire_nvml_physical_binding(module, target=prepared.target)
-            observations = read_nvml_application_observations(module, bound.handle, record, goal)
+            observations = read_nvml_application_observations(
+                module, bound.handle, record, goal, confirmed_resets=confirmed_resets
+            )
             if not all(
                 _safe(member, observed, goal)
                 for member, observed in zip(members, observations, strict=True)
@@ -86,7 +96,7 @@ def invoke_nvml_application_pair(
                     (),
                     False,
                 )
-            if all(
+            if not reset_requested and all(
                 _matches(member, observed, goal)
                 for member, observed in zip(members, observations, strict=True)
             ):
@@ -101,6 +111,12 @@ def invoke_nvml_application_pair(
                 )
             for member in members:
                 require_nvml_member_actuators(member, resolver, module.NVMLError, goal=goal)
+            if reset_requested:
+                require_nvml_application_reset_module(module)
+                if resolver is None or not callable(resolver("nvmlDeviceResetApplicationsClocks")):
+                    raise GPUClockConversionUnavailableError(
+                        "NVML native application-clock reset entrypoint is unavailable."
+                    )
         except native_failures as exception:
             return GPUControlMemberInvocation(
                 prepared,
@@ -130,7 +146,23 @@ def invoke_nvml_application_pair(
             )
             for member in members
         )
-        application.nvmlDeviceSetApplicationsClocks(bound.handle, values[1], values[0])
+        if reset_requested:
+            require_nvml_application_reset_module(module).nvmlDeviceResetApplicationsClocks(
+                bound.handle
+            )
+            observed_defaults = read_application_clock_pair(application, bound.handle)
+            if any(
+                record.requested_modes[member.field] == "auto" and value != observed
+                for member, value, observed in zip(members, values, observed_defaults, strict=True)
+            ):
+                raise GPUClockConversionUnavailableError(
+                    "NVML default clock query contradicts the actual native reset."
+                )
+            if observed_defaults != values:
+                bound = acquire_nvml_physical_binding(module, target=prepared.target)
+                application.nvmlDeviceSetApplicationsClocks(bound.handle, values[1], values[0])
+        else:
+            application.nvmlDeviceSetApplicationsClocks(bound.handle, values[1], values[0])
     except native_failures as exception:
         failures.append(exception)
         code = "native_control_failed"

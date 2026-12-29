@@ -129,6 +129,8 @@ export type SettingsMcpConfigHelpTranslationKey =
     | 'settings.mcp.configHelp.sessionTtlSec'
     | 'settings.mcp.configHelp.shellBlacklist'
     | 'settings.mcp.configHelp.shellEnabled'
+    | 'settings.mcp.configHelp.shellWaitDefaultTimeoutMs'
+    | 'settings.mcp.configHelp.shellWaitMaxTimeoutMs'
     | 'settings.mcp.configHelp.subagentObserveTimeoutMs'
     | 'settings.mcp.configHelp.tasksDefaultTtlSec'
     | 'settings.mcp.configHelp.tasksEnabled'

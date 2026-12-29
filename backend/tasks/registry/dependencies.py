@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from core.di.validation import require_dependencies
 
 if TYPE_CHECKING:
+    from core.database.protocols import DatabaseOperationStatusProtocol
     from core.database.protocols_tasks import DatabaseTasksProtocol
     from core.events.protocols import EventBusProtocol
     from core.tasks.protocols import (
@@ -39,6 +40,7 @@ class TaskRegistryConfig:
 @dataclass(frozen=True, slots=True)
 class TaskRegistryDependencies:
     database_tasks: DatabaseTasksProtocol
+    database_operation_status: DatabaseOperationStatusProtocol
     event_bus: EventBusProtocol
     cancellation_coordinator: CancellationCoordinatorProtocol
     cancellation_history: CancellationHistoryProtocol
@@ -55,6 +57,7 @@ class TaskRegistryDependencies:
             cancellation_history=self.cancellation_history,
             config=self.config,
             database_tasks=self.database_tasks,
+            database_operation_status=self.database_operation_status,
             event_bus=self.event_bus,
             finalizer_tracker=self.finalizer_tracker,
             task_catalog=self.task_catalog,

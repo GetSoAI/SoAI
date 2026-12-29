@@ -54,23 +54,28 @@ from database.schema_scripts.openai_chat_completions import (
 from database.schema_scripts.openai_conversations import apply_openai_conversations_schema
 from database.schema_scripts.openai_responses import apply_openai_responses_schema
 from database.schema_scripts.password_vault import apply_password_vault_schema
+from database.schema_scripts.people_chat import apply_people_chat_schema
 from database.schema_scripts.plugin_backend_updates import PLUGIN_BACKEND_UPDATES_SCHEMA_V3
 from database.schema_scripts.plugin_catalog_schema import apply_plugin_catalog_schema
 from database.schema_scripts.plugin_clone_transactions import apply_plugin_clone_schema
 from database.schema_scripts.rag_storage import apply_rag_storage_schema
 from database.schema_scripts.read_video import apply_read_video_schema
 from database.schema_scripts.skills import apply_skills_schema
+from database.schema_scripts.studio_deletions import apply_studio_deletions_schema
+from database.schema_scripts.studio_history_search import apply_studio_history_search_schema
 from database.schema_scripts.system_operations import apply_system_operations_schema
 from database.schema_scripts.task_interaction_secrets import (
     apply_task_interaction_secrets_schema,
 )
 from database.schema_scripts.tool_call_live_events import apply_tool_call_live_events_schema
+from database.schema_scripts.translation_workspace import apply_translation_workspace_schema
+from database.schema_scripts.unified_tasks import build_sql_check_clause
 from database.schema_scripts.webui_accounts_schema import apply_webui_accounts_schema
-from database.schema_scripts.webui_chat_presets_schema import (
-    apply_webui_chat_presets_schema,
-)
 from database.schema_scripts.webui_chat_storage_schema import apply_webui_chat_storage_schema
 from database.schema_scripts.webui_mutations_schema import apply_webui_mutations_schema
+from database.schema_scripts.webui_presets_schema import (
+    apply_webui_presets_schema,
+)
 from database.schema_scripts.webui_sessions_schema import apply_webui_sessions_schema
 from database.schema_scripts.webui_title_search_schema import (
     apply_webui_title_search_schema,
@@ -80,23 +85,20 @@ from database.sql.script import execute_sql_script
 __all__ = ("apply_current_schema_objects",)
 
 
-def _build_sql_check_clause(values: tuple[str, ...]) -> str:
-    return ", ".join(f"'{value}'" for value in values)
-
-
 def apply_current_schema_objects(
     conn: sqlite3.Connection,
     task_catalog: TaskTypeCatalog,
 ) -> None:
-    task_type_check = _build_sql_check_clause(task_catalog.values)
-    task_status_check = _build_sql_check_clause(TASK_STATUS_SQL_VALUES)
-    active_task_status_check = _build_sql_check_clause(ACTIVE_TASK_STATUS_VALUES)
+    task_type_check = build_sql_check_clause(task_catalog.values)
+    task_status_check = build_sql_check_clause(TASK_STATUS_SQL_VALUES)
+    active_task_status_check = build_sql_check_clause(ACTIVE_TASK_STATUS_VALUES)
     apply_plugin_catalog_schema(conn)
     execute_sql_script(conn, PLUGIN_BACKEND_UPDATES_SCHEMA_V3)
     apply_webui_accounts_schema(conn)
+    apply_people_chat_schema(conn)
     apply_api_access_credentials_schema(conn)
     apply_webui_chat_storage_schema(conn)
-    apply_webui_chat_presets_schema(conn)
+    apply_webui_presets_schema(conn)
     apply_webui_sessions_schema(conn)
     apply_webui_mutations_schema(conn)
     apply_webui_title_search_schema(conn)
@@ -117,6 +119,9 @@ def apply_current_schema_objects(
         task_status_check=task_status_check,
         active_task_status_check=active_task_status_check,
     )
+    apply_translation_workspace_schema(conn)
+    apply_studio_deletions_schema(conn)
+    apply_studio_history_search_schema(conn)
     apply_task_interaction_secrets_schema(conn)
     apply_mutation_admission_schema(conn)
     apply_plugin_clone_schema(conn)

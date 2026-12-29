@@ -16,6 +16,7 @@ from core.licensing.governing_documents import GoverningDocument, parse_governin
 from core.licensing.identifiers import require_canonical_uuid4, require_licensing_identifier
 from core.licensing.timestamps import parse_licensing_timestamp
 from core.types.json import JSONDict, JSONValue
+from core.validation.integers import is_strict_int
 from core.validation.object_fields import require_exact_json_fields
 
 __all__ = ("ParsedEntitlementPayload", "parse_entitlement_payload")
@@ -52,6 +53,11 @@ class ParsedEntitlementPayload:
     capabilities: tuple[str, ...]
     governing_documents: tuple[GoverningDocument, ...]
     values: JSONDict
+
+    @property
+    def allowed_personal_deployments(self) -> int | None:
+        value = self.values.get("allowed_personal_deployments")
+        return value if is_strict_int(value) else None
 
 
 def parse_entitlement_payload(

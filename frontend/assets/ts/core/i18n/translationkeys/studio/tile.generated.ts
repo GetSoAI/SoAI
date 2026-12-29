@@ -1,0 +1,4 @@
+/* SoAI - Frontend core Translation declarations for key group `studio.tile` [frontend/assets/ts/core/i18n/translationkeys/studio/tile.generated.ts] */
+// SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
+
+export type StudioTileTranslationKey = 'studio.tile.blocked' | 'studio.tile.cancelled' | 'studio.tile.converting' | 'studio.tile.detachFromGroup' | 'studio.tile.download' | 'studio.tile.downloadFailed' | 'studio.tile.edit' | 'studio.tile.label' | 'studio.tile.mayExist' | 'studio.tile.mayExistDetail' | 'studio.tile.missing' | 'studio.tile.notCreated' | 'studio.tile.notStarted' | 'studio.tile.open' | 'studio.tile.openImage' | 'studio.tile.removeFromGroup' | 'studio.tile.replaced' | 'studio.tile.replacedDetail' | 'studio.tile.uncertain' | 'studio.tile.uncertainDetail' | 'studio.tile.upscale' | 'studio.tile.waiting';

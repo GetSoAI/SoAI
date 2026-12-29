@@ -5,38 +5,31 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections import Counter
 from typing import TYPE_CHECKING, override
 
-from core.concurrency.cancellation_cleanup import (
-    uncancel_and_wait,
-    uncancel_then_cleanup,
-)
 from core.concurrency.task_groups import (
     DEFAULT_CANCELLATION_TIMEOUT_SEC,
     cancel_and_await,
 )
-from core.errors.exception_coercion import coerce_to_soai_error
-from core.errors.exception_logging import log_exception
 from core.errors.exceptions import StateError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.execution.owned_execution_tasks import (
     create_owned_execution_task,
-    finalize_owned_execution_task,
-    mark_owned_execution_running,
 )
 from core.mcp.protocols_main import ShellBackgroundServiceProtocol
 from core.tasks.asyncio_task_spawner import spawn_tracked_task
-from core.timing.monotonic import monotonic_ms
 from core.tool_calls.deferred_tool_call_acceptance import (
     persist_deferred_tool_call_accepted_state,
 )
-from core.tool_calls.status_values import (
-    TOOL_CALL_STATUS_CANCELLED,
-    TOOL_CALL_STATUS_ERROR,
+from core.tool_calls.deferred_tool_call_streamer import DeferredToolCallStreamer
+from core.tool_calls.subagent_background_child_updates import (
+    SubagentBackgroundChildResultWriter,
+    accept_subagent_background_child,
 )
 from mcp.tools.shell_background.dependencies import ShellBackgroundServiceDependencies
 from mcp.tools.shell_background.owned_task_status import (
-    resolve_owned_task_terminal_status,
+    run_owned_shell_watch,
 )
 from mcp.tools.shell_background.start_failure import (
     cleanup_cancelled_shell_background_start,
@@ -48,13 +41,17 @@ from mcp.tools.shell_background.watch_factories import (
 )
 from mcp.tools.shell_background.watcher import (
     ShellBackgroundWatch,
-    run_background_shell_watch,
 )
-from mcp.tools.shell_session_cleanup import ShellSessionCleanupDeps
+from mcp.tools.shell_session_cleanup import (
+    ShellSessionCleanupDeps,
+    close_shell_session_resources,
+)
 
 if TYPE_CHECKING:
+    from core.agent.subagent_child_tool_calls import SubagentChildToolCallTarget
     from core.terminal.protocols import TerminalServiceProtocol
     from core.tool_calls.current_tool_call import CurrentToolCallIdentity
+    from core.tool_calls.protocols import DeferredToolCallResultSinkProtocol
     from core.types.json import JSONDict, JSONValue
     from mcp.tools.internal_protocols import MCPToolRuntimeSessionStoreProtocol
 
@@ -64,7 +61,7 @@ __all__ = (
 )
 
 OWNER = "mcp.shell"
-OPERATION_SHELL_BACKGROUND_RUN = "mcp.tools.shell_background.service.run_owned_watch"
+OPERATION_SHELL_BACKGROUND_TEARDOWN = "mcp.tools.shell_background.service.conversation_teardown"
 
 
 class ShellBackgroundService(ShellBackgroundServiceProtocol):
@@ -74,8 +71,10 @@ class ShellBackgroundService(ShellBackgroundServiceProtocol):
         self._event_bus = deps.event_bus
         self._task_cancellation_binder = deps.task_cancellation_binder
         self._task_finalizer_tracker = deps.task_finalizer_tracker
+        self._subagent_background_children = deps.subagent_background_children
         self._logger = deps.logger
         self._active_watch_tasks: set[asyncio.Task[None]] = set()
+        self._conversation_shell_teardowns: Counter[str] = Counter()
         self._shutting_down: bool = False
 
     def _discard_watch_task(self, task: asyncio.Task[None]) -> None:
@@ -94,56 +93,109 @@ class ShellBackgroundService(ShellBackgroundServiceProtocol):
             timeout_sec=DEFAULT_CANCELLATION_TIMEOUT_SEC,
         )
 
-    async def _run_owned_watch(self, *, watch: ShellBackgroundWatch, owner_task_id: str) -> None:
-        try:
-            await mark_owned_execution_running(
-                self._task_registry,
+    @override
+    def begin_conversation_shell_teardown(self, conv_ids: tuple[str, ...]) -> None:
+        self._conversation_shell_teardowns.update(conv_ids)
+
+    @override
+    def end_conversation_shell_teardown(self, conv_ids: tuple[str, ...]) -> None:
+        self._conversation_shell_teardowns.subtract(conv_ids)
+        self._conversation_shell_teardowns += Counter()
+
+    @override
+    def is_conversation_shell_teardown_active(self, conv_id: str) -> bool:
+        return self._conversation_shell_teardowns[conv_id] > 0
+
+    @override
+    async def close_conversation_shell_sessions(
+        self,
+        *,
+        runtime_sessions: MCPToolRuntimeSessionStoreProtocol,
+        terminal: TerminalServiceProtocol,
+        owner_key: str,
+        include_watched_sessions: bool,
+    ) -> None:
+        cleanup_deps = ShellSessionCleanupDeps(
+            runtime_sessions=runtime_sessions,
+            terminal=terminal,
+            logger=self._logger,
+        )
+        failures: list[tuple[int, Exception]] = []
+        for session in runtime_sessions.list_shell_sessions_for_owner(owner_key):
+            if session.background_watch_started and not include_watched_sessions:
+                continue
+            try:
+                await close_shell_session_resources(
+                    cleanup_deps,
+                    operation=OPERATION_SHELL_BACKGROUND_TEARDOWN,
+                    shell_session_id=session.session_id,
+                    terminal_session_id=session.terminal_session_id,
+                )
+            except HANDLED_RUNTIME_EXCEPTIONS as exception:
+                failures.append((session.session_id, exception))
+        if failures:
+            raise StateError(
+                "Some conversation shell sessions could not be closed; retry deletion.",
+                cause=failures[0][1],
+                details={"failed_shell_session_ids": [session_id for session_id, _ in failures]},
+            )
+
+    def _build_child_result_sink(
+        self,
+        *,
+        child_target: SubagentChildToolCallTarget | None,
+        owner_task_id: str,
+        trace_id: str,
+    ) -> SubagentBackgroundChildResultWriter | None:
+        if child_target is None:
+            return None
+        return SubagentBackgroundChildResultWriter(
+            registry=self._subagent_background_children,
+            database_tool_calls=self._database_tool_calls,
+            event_bus=self._event_bus,
+            logger=self._logger,
+            trace_id=trace_id,
+            target=child_target,
+            owner_task_id=owner_task_id,
+        )
+
+    def _build_visible_row_result_sink(
+        self,
+        *,
+        identity: CurrentToolCallIdentity,
+        trace_id: str,
+    ) -> DeferredToolCallResultSinkProtocol:
+        return DeferredToolCallStreamer(
+            deps=build_shell_background_streamer_dependencies(
+                database_tool_calls=self._database_tool_calls,
+                event_bus=self._event_bus,
+                identity=identity,
+                logger=self._logger,
+                trace_id=trace_id,
+            ),
+        )
+
+    async def _accept_background_shell(
+        self,
+        *,
+        identity: CurrentToolCallIdentity,
+        child_target: SubagentChildToolCallTarget | None,
+        owner_task_id: str,
+        accepted_result: JSONValue,
+    ) -> None:
+        if child_target is None:
+            await persist_deferred_tool_call_accepted_state(
+                database_tool_calls=self._database_tool_calls,
+                storage_call_id=identity.storage_call_id,
                 owner_task_id=owner_task_id,
-                status_message="Running shell",
-            )
-            final_status = await run_background_shell_watch(watch)
-        except asyncio.CancelledError:
-            await uncancel_then_cleanup(
-                finalize_owned_execution_task(
-                    self._task_registry,
-                    owner_task_id=owner_task_id,
-                    final_status=TOOL_CALL_STATUS_CANCELLED,
-                    status_message="Cancelled",
-                    error_message="Shell cancelled.",
-                ),
-            )
-            raise
-        except HANDLED_RUNTIME_EXCEPTIONS as exception:
-            coerced = coerce_to_soai_error(
-                exception,
-                operation=OPERATION_SHELL_BACKGROUND_RUN,
-            )
-            log_exception(
-                self._logger,
-                coerced,
-                message="Background shell watch task failed unexpectedly.",
-                operation=OPERATION_SHELL_BACKGROUND_RUN,
-                details={"owner_task_id": owner_task_id},
-            )
-            await uncancel_and_wait(
-                finalize_owned_execution_task(
-                    self._task_registry,
-                    owner_task_id=owner_task_id,
-                    final_status=TOOL_CALL_STATUS_ERROR,
-                    status_message="Failed",
-                    error_message=coerced.message,
-                ),
+                accepted_result=accepted_result,
             )
             return
-        terminal_status = resolve_owned_task_terminal_status(final_status)
-        await uncancel_and_wait(
-            finalize_owned_execution_task(
-                self._task_registry,
-                owner_task_id=owner_task_id,
-                final_status=final_status,
-                status_message=terminal_status.status_message,
-                error_message=terminal_status.error_message,
-            ),
+        await accept_subagent_background_child(
+            registry=self._subagent_background_children,
+            target=child_target,
+            owner_task_id=owner_task_id,
+            accepted_result=accepted_result,
         )
 
     @override
@@ -160,6 +212,7 @@ class ShellBackgroundService(ShellBackgroundServiceProtocol):
         output_limit: int,
         trace_id: str,
         accepted_result: JSONValue,
+        child_target: SubagentChildToolCallTarget | None,
     ) -> JSONDict:
         if self._shutting_down:
             raise StateError("Shell background service is shutting down.")
@@ -184,10 +237,15 @@ class ShellBackgroundService(ShellBackgroundServiceProtocol):
             ),
         )
         owned_task_finalized = False
+        child_result_sink = self._build_child_result_sink(
+            child_target=child_target,
+            owner_task_id=owned_task.task_id,
+            trace_id=trace_id,
+        )
         try:
-            await persist_deferred_tool_call_accepted_state(
-                database_tool_calls=self._database_tool_calls,
-                storage_call_id=identity.storage_call_id,
+            await self._accept_background_shell(
+                identity=identity,
+                child_target=child_target,
                 owner_task_id=owned_task.task_id,
                 accepted_result=accepted_result,
             )
@@ -196,13 +254,17 @@ class ShellBackgroundService(ShellBackgroundServiceProtocol):
                 raise StateError("Shell background session disappeared before watcher start.")
             session.background_watch_started = True
             watch = ShellBackgroundWatch(
-                streamer_deps=build_shell_background_streamer_dependencies(
-                    database_tool_calls=self._database_tool_calls,
-                    event_bus=self._event_bus,
-                    identity=identity,
-                    logger=self._logger,
-                    trace_id=trace_id,
+                task_registry=self._task_registry,
+                owner_task_id=owned_task.task_id,
+                result_sink=(
+                    child_result_sink
+                    if child_result_sink is not None
+                    else self._build_visible_row_result_sink(
+                        identity=identity,
+                        trace_id=trace_id,
+                    )
                 ),
+                logger=self._logger,
                 runtime_sessions=runtime_sessions,
                 terminal=terminal,
                 identity=identity,
@@ -211,13 +273,14 @@ class ShellBackgroundService(ShellBackgroundServiceProtocol):
                 tty=tty,
                 max_output_chars=max_output_chars,
                 output_limit=output_limit,
-                started_ms=monotonic_ms(),
+                started_ms=session.started_monotonic_ms,
             )
             if self._shutting_down:
                 await cleanup_cancelled_shell_background_start(
                     task_registry=self._task_registry,
                     database_tool_calls=self._database_tool_calls,
                     identity=identity,
+                    child_result_sink=child_result_sink,
                     cleanup_deps=cleanup_deps,
                     owner_task_id=owned_task.task_id,
                     shell_session_id=shell_session_id,
@@ -227,7 +290,12 @@ class ShellBackgroundService(ShellBackgroundServiceProtocol):
                 owned_task_finalized = True
                 raise StateError("Shell background service is shutting down.")
             watch_task = spawn_tracked_task(
-                self._run_owned_watch(watch=watch, owner_task_id=owned_task.task_id),
+                run_owned_shell_watch(
+                    watch=watch,
+                    owner_task_id=owned_task.task_id,
+                    task_registry=self._task_registry,
+                    logger=self._logger,
+                ),
                 name=f"shell-watch-{cancellation_id}",
                 logger=self._logger,
                 done_callback=self._discard_watch_task,
@@ -243,6 +311,7 @@ class ShellBackgroundService(ShellBackgroundServiceProtocol):
                     task_registry=self._task_registry,
                     database_tool_calls=self._database_tool_calls,
                     identity=identity,
+                    child_result_sink=child_result_sink,
                     cleanup_deps=cleanup_deps,
                     owner_task_id=owned_task.task_id,
                     shell_session_id=shell_session_id,
@@ -256,6 +325,7 @@ class ShellBackgroundService(ShellBackgroundServiceProtocol):
                     task_registry=self._task_registry,
                     database_tool_calls=self._database_tool_calls,
                     identity=identity,
+                    child_result_sink=child_result_sink,
                     cleanup_deps=cleanup_deps,
                     owner_task_id=owned_task.task_id,
                     shell_session_id=shell_session_id,

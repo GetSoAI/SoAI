@@ -9,6 +9,8 @@ from core.mcp.browser_tool_names import (
 )
 
 __all__ = (
+    "DEFAULT_WEB_SEARCH_TOOL",
+    "WEB_SEARCH_MCP_TOOLS",
     "DEFAULT_AUTOMATION_MCP_EXECUTE_TOOLS",
     "DEFAULT_BROWSER_UTILITY_MCP_TOOLS",
     "DEFAULT_CONVERSATION_MCP_EXECUTE_TOOLS",
@@ -50,14 +52,18 @@ VAULT_AND_CREDENTIALS_MCP_TOOLS: tuple[str, ...] = (
     "vault_secret_request",
 )
 
-DEFAULT_MCP_SERVER_EXPOSED_TOOLS: tuple[str, ...] = (
-    "web_fetch",
-    "web_search_duckduckgo",
+DEFAULT_WEB_SEARCH_TOOL = "web_search_duckduckgo"
+WEB_SEARCH_MCP_TOOLS: tuple[str, ...] = (
+    DEFAULT_WEB_SEARCH_TOOL,
     "web_search_searxng",
     "web_search_brave",
     "web_search_tavily",
     "web_search_serper",
-    "web_search_google",
+)
+
+DEFAULT_MCP_SERVER_EXPOSED_TOOLS: tuple[str, ...] = (
+    "web_fetch",
+    *WEB_SEARCH_MCP_TOOLS,
     "calculator",
     "rss_read",
     "news",
@@ -80,11 +86,12 @@ DEFAULT_CONVERSATION_MCP_TOOLS: tuple[str, ...] = (
     "wait",
     "unit_convert",
     "weather",
-    "web_search_duckduckgo",
+    DEFAULT_WEB_SEARCH_TOOL,
     "news",
     "web_fetch",
     "memory_search",
     "memory_store",
+    "memory_forget",
     "memory_conversation_history",
     *DEFAULT_BROWSER_UTILITY_MCP_TOOLS,
 )
@@ -120,7 +127,7 @@ DEFAULT_CONVERSATION_MCP_PLAN_TOOLS: tuple[str, ...] = (
     "todo_write",
     "plan_get",
     "plan_write",
-    "web_search_duckduckgo",
+    DEFAULT_WEB_SEARCH_TOOL,
     "news",
     "web_fetch",
     "memory_search",
@@ -152,14 +159,16 @@ DEFAULT_CONVERSATION_MCP_EXECUTE_TOOLS: tuple[str, ...] = (
     "shell_output_read",
     "shell_output_search",
     "shell_write_stdin",
+    "shell_wait",
     "todo_write",
     "plan_write",
-    "web_search_duckduckgo",
+    DEFAULT_WEB_SEARCH_TOOL,
     "news",
     "web_fetch",
     "http_request",
     "memory_search",
     "memory_store",
+    "memory_forget",
     "memory_conversation_history",
     "notify_user",
     *DEFAULT_BROWSER_UTILITY_MCP_TOOLS,
@@ -189,9 +198,10 @@ DEFAULT_AUTOMATION_MCP_EXECUTE_TOOLS: tuple[str, ...] = (
     "shell_output_read",
     "shell_output_search",
     "shell_write_stdin",
+    "shell_wait",
     "todo_write",
     "plan_write",
-    "web_search_duckduckgo",
+    DEFAULT_WEB_SEARCH_TOOL,
     "news",
     "web_fetch",
     "http_request",

@@ -4,6 +4,7 @@
 import type { LifecycleAuthHandlerHost, LifecycleAuthSubscriptions } from '@app/bootstrap/stages/applifecycle/contracts.ts';
 import type { AuthEpochIntentCallback } from '@core/auth/public.ts';
 import { errorHandler } from '@core/errorHandler.ts';
+import { isAbortError } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { runCleanup } from '@core/lifecycle/cleanup.ts';
 
@@ -26,9 +27,12 @@ const registerLifecycleAuthHandlers = ({ auth, host }: RegisterLifecycleAuthHand
     let activatedEpoch: number | null = null;
     let initializingEpoch: number | null = null;
     const enqueueTransition = (transition: () => Promise<void>, label: string): void => {
+        const epoch = auth.authEpoch;
         const task = transitionTail.then(transition, transition);
         transitionTail = task;
-        void task.catch((error) => errorHandler.error('AppLifecycle', `${label} handler failed`, ensureError(error)));
+        void task.catch((error) => {
+            if (auth.authEpoch === epoch && !isAbortError(error)) errorHandler.error('AppLifecycle', `${label} handler failed`, ensureError(error));
+        });
     };
     const enqueueLogin = (epoch: number): void =>
         enqueueTransition(async () => {
@@ -61,7 +65,11 @@ const registerLifecycleAuthHandlers = ({ auth, host }: RegisterLifecycleAuthHand
         }
         enqueueLogin(epoch);
     });
-    const unsubscribeLogout = auth.onLogout(() => enqueueTransition(host.handleLogout, 'Logout'));
+    const unsubscribeLogout = auth.onLogout(() => {
+        activatedEpoch = null;
+        initializingEpoch = null;
+        enqueueTransition(host.handleLogout, 'Logout');
+    });
     return {
         unsubscribeLogin: typeof unsubscribeLogin === 'function' ? unsubscribeLogin : () => {},
         unsubscribeLogout: typeof unsubscribeLogout === 'function' ? unsubscribeLogout : () => {},

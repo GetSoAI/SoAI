@@ -20,7 +20,7 @@
         --filter-control-color-hover: var(--ui-button-color-hover);
         --filter-control-focus-ring: var(--ui-button-focus-ring);
         font-family: inherit;
-        font-size: var(--control-dropdown-font-size);
+        font-size: var(--control-font-size);
         line-height: 1.2;
         text-align: start;
         border: var(--border-width-1) solid color-mix(in srgb, var(--filter-control-border) var(--control-button-border-strength), transparent);
@@ -28,10 +28,7 @@
         background-color: var(--filter-control-bg);
         background-repeat: no-repeat;
         color: var(--filter-control-color);
-        transition:
-            background-color var(--transition-fast),
-            border-color var(--transition-fast),
-            color var(--transition-fast);
+        transition: var(--transition-control-surface);
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
     }
@@ -41,9 +38,11 @@
         height: var(--control-height);
         padding-block: var(--control-padding-block) var(--control-padding-block);
         padding-inline: var(--control-padding-inline) calc(var(--control-padding-inline) + var(--space-15) + var(--control-icon-size));
-        background-image: var(--control-select-arrow-image);
-        background-position: var(--inline-end-edge) var(--control-padding-inline) center;
-        background-size: var(--control-icon-size);
+        background-image: var(--control-select-arrow-image), var(--control-button-raised-surface);
+        background-position:
+            var(--inline-end-edge) var(--control-padding-inline) center,
+            var(--control-button-raised-surface-position);
+        background-size: var(--control-icon-size), var(--control-button-raised-surface-size);
     }
 
     :where(select):not(.chat-page-mode-indicator-select, [multiple], :disabled, [aria-disabled='true']):hover,
@@ -78,6 +77,7 @@
         display: inline-flex;
         align-items: stretch;
         width: fit-content;
+        min-inline-size: 0;
         max-width: 100%;
     }
 
@@ -122,21 +122,30 @@
         --dropdown-select-padding-inline-start: calc(var(--control-padding-inline) + var(--control-icon-size) + var(--space-2));
     }
 
-    .dropdown-select__flag:not([hidden]) {
-        position: absolute;
-        inset-inline-start: var(--control-padding-inline);
-        top: 50%;
-        z-index: var(--z-above-sibling);
-        display: block;
+    .dropdown-select__flag {
+        flex: 0 0 auto;
         width: var(--control-icon-size-lg);
         height: 18px;
         border-radius: var(--border-radius-flag);
         box-shadow: 0 0 0 1px var(--surface-outline-highlight-soft);
         pointer-events: none;
+    }
+
+    .dropdown-select > .dropdown-select__flag:not([hidden]) {
+        position: absolute;
+        inset-inline-start: var(--control-padding-inline);
+        top: 50%;
+        z-index: var(--z-above-sibling);
+        display: block;
         transform: translateY(-50%);
     }
 
-    .dropdown-select:has(> select:is(.form-input, .setting-input--full)) {
+    .command-menu__item > .dropdown-select__flag[hidden] {
+        display: block;
+        visibility: hidden;
+    }
+
+    .dropdown-select:has(> select.form-input) {
         width: 100%;
     }
 
@@ -145,13 +154,14 @@
     }
 
     .dropdown-select > select:not(.chart-filter-select, [multiple]) {
+        --control-select-arrow-image: none;
+
         position: relative;
         z-index: var(--z-base);
         width: 100%;
         min-width: 0;
         padding-inline-start: var(--dropdown-select-padding-inline-start);
         text-align: start;
-        background-image: none;
     }
 
     .dropdown-select--flag > select:not(.chart-filter-select, [multiple]) {
@@ -167,20 +177,19 @@
     .dropdown-select__selection-label {
         position: relative;
         z-index: var(--z-above-sibling);
-        display: inline-flex;
-        align-items: center;
+        display: block;
+        align-content: center;
         height: var(--control-height);
         padding-block: var(--control-padding-block) var(--control-padding-block);
         padding-inline: var(--control-padding-inline) calc(var(--control-padding-inline) + var(--space-15) + var(--control-icon-size));
         color: var(--filter-control-color);
-        font-size: var(--control-dropdown-font-size);
+        font-size: var(--control-font-size);
         line-height: 1.2;
         pointer-events: none;
         white-space: nowrap;
     }
 
     .dropdown-select:where(.ui-variant-accent, .ui-variant-danger, .ui-variant-warning, .ui-variant-success, .ui-variant-primary, .ui-variant-violet) > select:not(.chart-filter-select, [multiple]) {
-        font-size: var(--font-size-sm);
         font-weight: 500;
         cursor: pointer;
     }
@@ -205,25 +214,11 @@
         opacity: 0.55;
     }
 
-    .dropdown-select--sm > select:not(.chart-filter-select, [multiple]) {
-        height: auto;
-        padding-block: var(--space-15) var(--space-15);
-        padding-inline: var(--space-3) calc(var(--space-3) + var(--space-15) + var(--control-icon-size-compact));
-        font-size: var(--font-size-xs);
-        line-height: var(--line-height-compact);
-    }
-
-    .dropdown-select--sm::after {
-        inset-inline-end: var(--space-3);
-        width: var(--control-icon-size-compact);
-        height: var(--control-icon-size-compact);
-        mask-size: var(--control-icon-size-compact);
-    }
-
     .dropdown-select.dropdown-select--selection-prefix > select:not(.chart-filter-select, [multiple]) {
         position: absolute;
         inset: 0;
         width: 100%;
+        min-width: 0;
         color: transparent;
     }
 
@@ -232,6 +227,8 @@
     }
 
     .model-selector.page-header-filter-select[data-chat-model-control='true'] .chat-model-control-primary-text {
+        --truncate-overflow: clip visible;
+        min-width: 0;
         flex: 1 1 auto;
         text-align: start;
     }

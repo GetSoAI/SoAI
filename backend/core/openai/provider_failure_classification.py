@@ -17,9 +17,14 @@ if TYPE_CHECKING:
     from core.types.json import JSONValue
 
 __all__ = (
+    "ENDPOINT_REJECTION_CODES",
     "classify_openai_provider_failure",
     "resolve_rejected_provider_parameter",
     "resolve_provider_media_problem",
+)
+
+ENDPOINT_REJECTION_CODES = frozenset(
+    ("unsupported_endpoint", "endpoint_not_found", "unsupported_model", "model_not_supported")
 )
 
 _MODEL_PARAM = "model"
@@ -102,6 +107,10 @@ _MODEL_UNAVAILABLE_MESSAGE_SOURCE = (
     r"(?i)\bmodel\b[^.]{0,80}\b(?:not\s+found|does\s+not\s+exist|not\s+available|unavailable"
     r"|is\s+not\s+supported|has\s+been\s+deprecated|decommissioned)\b"
     r"|\b(?:unknown|invalid|no\s+such)\s+model\b|\bfunction\b[^.]{0,40}\bnot\s+found\b"
+)
+_CHAT_TEMPLATE_REQUIRED_MESSAGE_SOURCE = (
+    r"(?i)(?:must\s+provide\s+a\s+chat\s+template\s+if\s+the\s+tokenizer\s+does\s+not\s+define\s+one"
+    r"|default\s+chat\s+template\s+is\s+no\s+longer\s+allowed)"
 )
 _VISION_MESSAGE_SOURCE = r"(?i)\b(?:image|images|image_url|vision|visual|multimodal|multi-modal)\b"
 _AUDIO_MESSAGE_SOURCE = r"(?i)\b(?:audio|input_audio|speech)\b"
@@ -307,9 +316,16 @@ def classify_openai_provider_failure(
     message = report.provider_message or ""
     signals = _signals(report)
     classified_signal = _classify_signals(signals)
-    if classified_signal is not None:
+    endpoint_not_implemented = status == 501 and report.code in ENDPOINT_REJECTION_CODES
+    if classified_signal is not None and not (
+        endpoint_not_implemented and classified_signal is UpstreamFailureType.PROVIDER_OUTAGE
+    ):
         return classified_signal
-    if status >= 500 and status not in _TIMEOUT_STATUSES and signals & _INVALID_REQUEST_SIGNALS:
+    if status in {0, 400, 422, 500} and _matches(_CHAT_TEMPLATE_REQUIRED_MESSAGE_SOURCE, message):
+        return UpstreamFailureType.CHAT_TEMPLATE_REQUIRED
+    if endpoint_not_implemented or (
+        status >= 500 and status not in _TIMEOUT_STATUSES and signals & _INVALID_REQUEST_SIGNALS
+    ):
         return _classify_request_message(
             message, resolve_rejected_provider_parameter(report), request_payload
         )
@@ -319,7 +335,7 @@ def classify_openai_provider_failure(
         request_payload,
         fallback=(
             UpstreamFailureType.PROVIDER_OUTAGE
-            if status == 0
+            if status == 0 and report.code not in ENDPOINT_REJECTION_CODES
             else UpstreamFailureType.INVALID_REQUEST
         ),
     )

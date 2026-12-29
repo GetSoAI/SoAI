@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { toTrimmedStringOrNull } from '@core/normalize.ts';
+import { readDecodedModelCollection } from '@core/models/decodedModelCollection.ts';
 import { MODELS } from '@core/realtime/streammanager/resources/ids.ts';
 import type { ModelRecord } from '@core/types/modelTypes.ts';
 import { MODELS_RENAME_MODEL_MODAL_ID, RenameModelModalManager } from '@features/models/public.ts';
@@ -51,6 +52,11 @@ const createEditModelActionBridge = (runtime: ModelsModalRuntimeDependencies, mo
             showNotification: (message, type, options) => infrastructure.feedback.show(message, type, options),
             runWithBoundary: (name, task) => infrastructure.pageLifecycle.run(name, task),
             updateText: (target, text) => infrastructure.pageDom.updateText(target, text),
+            subscribeModels: (listener) =>
+                infrastructure.streaming.subscribeResourceValue(MODELS, (payload) => {
+                    const models = readDecodedModelCollection(payload ?? null);
+                    if (models) listener(models);
+                }),
             refreshModelsCollection: async () => {
                 await infrastructure.streaming.runtime().resources.refresh(MODELS, { allowDiscovery: true, throwOnError: true });
             },

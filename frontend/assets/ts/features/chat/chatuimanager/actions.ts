@@ -1,7 +1,8 @@
 /* SoAI - Chat UI manager actions [frontend/assets/ts/features/chat/chatuimanager/actions.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { renderExpandedActivityDetails, resolveActivityToggleContext, resolveCurrentActivityToggleContext, updateInlineActivityCollapsedState } from '@features/chat/chatuimanager/toolActivityExpansion.ts';
+import { setActivityGroupExpanded } from '@features/chat/message/activityGroupMotion.ts';
+import { renderExpandedActivityDetails, resolveActivityToggleContext, resolveCurrentActivityToggleContext, updateActivityGroupCollapsedState, updateInlineActivityCollapsedState } from '@features/chat/chatuimanager/toolActivityExpansion.ts';
 import { detailsRootHasPopulatedContent, readInlineActivityDetailsRootSignature } from '@features/chat/message/inlineActivityDetailsLifecycle.ts';
 import { INLINE_ACTIVITY_DETAILS_OPEN_REQUESTED_ATTRIBUTE, resolveDirectInlineActivityDetailsRoot } from '@features/chat/message/inlineActivityDetailsIdentity.ts';
 import { closeInlineActivityDetailsWithMotion } from '@features/chat/message/inlineActivityDetailsMotion.ts';
@@ -26,18 +27,29 @@ export async function toggleToolActivityItem(context: ChatUIManagerContext, head
     }
     const viewportStability = captureAssistantViewportStability(item);
 
+    const group = item.parentElement;
+    if (item.classList.contains('inline-activity-group-summary') && group?.classList.contains('inline-activity-group')) {
+        const expanded = group.dataset['groupExpanded'] !== 'true';
+        withCapturedAssistantViewportStability(viewportStability, () => setActivityGroupExpanded(group, expanded));
+        updateActivityGroupCollapsedState(context, group, !expanded);
+        return;
+    }
     const resolved = resolveActivityToggleContext(context, item);
     if (resolved === null) {
         return;
     }
-    if (isInlineActivityDetailsPending(item)) {
+    const cancelRender = (deferShellOutputRelease?: (release: () => void) => void): void => {
         context.dependencies.messageManager.cancelInlineActivityDetailsRender({
             conversationId: resolved.conversationId,
             messageDomId: resolved.messageId,
             expectedType: resolved.expectedType,
             callId: resolved.callId,
-            timelineSequenceIndex: resolved.identity.timelineSequenceIndex
+            timelineSequenceIndex: resolved.identity.timelineSequenceIndex,
+            ...(deferShellOutputRelease === undefined ? {} : { deferShellOutputRelease })
         });
+    };
+    if (isInlineActivityDetailsPending(item)) {
+        cancelRender();
         withCapturedAssistantViewportStability(viewportStability, () => {
             resetInlineActivityDetailsClosedState(item);
         });
@@ -50,13 +62,6 @@ export async function toggleToolActivityItem(context: ChatUIManagerContext, head
     let activeItem = item;
     if (nextCollapsed) {
         item.removeAttribute(INLINE_ACTIVITY_DETAILS_OPEN_REQUESTED_ATTRIBUTE);
-        context.dependencies.messageManager.cancelInlineActivityDetailsRender({
-            conversationId: resolved.conversationId,
-            messageDomId: resolved.messageId,
-            expectedType: resolved.expectedType,
-            callId: resolved.callId,
-            timelineSequenceIndex: resolved.identity.timelineSequenceIndex
-        });
     } else {
         const existingDetails = resolveDirectInlineActivityDetailsRoot(item);
         const existingSignature = existingDetails instanceof HTMLElement ? readInlineActivityDetailsRootSignature(existingDetails) : null;
@@ -78,8 +83,12 @@ export async function toggleToolActivityItem(context: ChatUIManagerContext, head
         activeItem = currentResolved.item;
     }
     if (nextCollapsed) {
+        let releaseOutput: (() => void) | undefined;
+        cancelRender((release) => {
+            releaseOutput = release;
+        });
         withCapturedAssistantViewportStability(viewportStability, () => {
-            closeInlineActivityDetailsWithMotion(activeItem);
+            closeInlineActivityDetailsWithMotion(activeItem, releaseOutput);
         });
     } else {
         if (!activeItem.isConnected) {

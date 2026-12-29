@@ -3,12 +3,12 @@
 
 import type { ResourceItem } from '@core/data/ClientDataHub.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { requirePageControlsStorage } from '@core/pagecontrols/storageController.ts';
+import { persistCollectionSortState, requirePageControlsStorage } from '@core/pagecontrols/storageController.ts';
 import type { PromptsPageControlState } from '@core/storage/types.ts';
 import type { ColorToolkitInterface } from '@pages/prompts/contracts/contracts.ts';
 import type { PromptsRuntimeContext } from '@pages/prompts/controllers/page/contracts.ts';
-import { normalizeStoredSortState, requireSortableColumn, type SortDirection, type SortState } from '@core/ui/tables/sortableTable.ts';
-import { applySortControlSelection, sortCollectionListFromHeader, syncSortControl, syncSortableListIndicators, type SortControlDefinition } from '@core/uiprimitives/sortableList.ts';
+import { type SortDirection, type SortState } from '@core/ui/tables/sortableTable.ts';
+import { createCollectionSortActions, createCollectionSortControl, normalizeCollectionSort, syncCollectionSortControls, syncSortableListIndicators, type SortControlDefinition, type SortableListHost } from '@core/uiprimitives/sortableList.ts';
 
 type PromptsSortColumn = 'none' | 'date' | 'name' | 'color';
 type PromptsListSortColumn = 'name' | 'date';
@@ -18,25 +18,15 @@ const PROMPTS_LIST_SORT_COLUMNS: readonly PromptsListSortColumn[] = ['name', 'da
 const PROMPTS_SORT_DEFAULT_DIRECTIONS: Record<PromptsSortColumn, SortDirection> = { none: 'asc', date: 'desc', name: 'asc', color: 'asc' };
 
 const normalizePromptsSortState = (state: Pick<PromptsPageControlState, 'sortBy' | 'sortOrder'>): SortState<PromptsSortColumn> => {
-    return normalizeStoredSortState({ state: { column: state.sortBy, direction: state.sortOrder }, columns: PROMPTS_SORT_COLUMNS, fallback: { column: 'none', direction: 'asc' }, defaultDirections: PROMPTS_SORT_DEFAULT_DIRECTIONS });
+    return normalizeCollectionSort(state, PROMPTS_SORT_COLUMNS, 'none', PROMPTS_SORT_DEFAULT_DIRECTIONS);
 };
 
-const createPromptsSortControlDefinition = (state: SortState<PromptsSortColumn>): SortControlDefinition<PromptsSortColumn> => ({
-    id: 'prompts-sort',
-    className: 'page-header-filter-select prompts-sort',
-    shellClassName: 'page-header-filter-select-shell',
-    state,
-    prefix: i18n.t('common.filters.sortBy'),
-    ascendingLabel: i18n.t('common.sorting.ascending'),
-    descendingLabel: i18n.t('common.sorting.descending'),
-    inactiveColumn: 'none',
-    options: [
-        { column: 'none', label: i18n.t('common.sorting.none'), standaloneSelectionLabel: true },
+const createPromptsSortControlDefinition = (state: SortState<PromptsSortColumn>): SortControlDefinition<PromptsSortColumn> =>
+    createCollectionSortControl('prompts-sort', state, 'none', [
         { column: 'date', label: i18n.t('prompts.sort.date') },
         { column: 'name', label: i18n.t('prompts.sort.name') },
         { column: 'color', label: i18n.t('prompts.sort.color') }
-    ]
-});
+    ]);
 
 const hydratePromptsPageControls = (host: PromptsRuntimeContext): void => {
     const storage = requirePageControlsStorage(host.owners.storage);
@@ -49,7 +39,7 @@ const hydratePromptsPageControls = (host: PromptsRuntimeContext): void => {
 };
 
 const persistPromptsSort = (host: PromptsRuntimeContext, state: SortState<PromptsSortColumn>): void => {
-    requirePageControlsStorage(host.owners.storage).setPageControlState('prompts', { sortBy: state.column, sortOrder: state.direction });
+    persistCollectionSortState(host.owners.storage, 'prompts', state);
 };
 
 const getColorSortRank = (colorToolkit: ColorToolkitInterface, color: string | null): number => {
@@ -71,72 +61,48 @@ const getPromptsListSortValue = (item: ResourceItem, field: string, colorToolkit
 
 const syncPromptsSortControls = (host: PromptsRuntimeContext): void => {
     const state = normalizePromptsSortState({ sortBy: host.controls.getSortBy() ?? 'none', sortOrder: host.controls.getSortOrder() ?? 'asc' });
-    const select = host.owners.pageDom.optionalHTMLElement('prompts-sort');
-    if (select) {
-        if (!(select instanceof HTMLSelectElement)) throw new TypeError('Prompts sort control must be an HTMLSelectElement');
-        syncSortControl(select, createPromptsSortControlDefinition(state));
-    }
-    const table = host.owners.pageDom.optional('.prompts-list-table');
-    if (table) syncSortableListIndicators({ services: host.owners.services, sortBy: state.column, sortOrder: state.direction }, table, 'Prompts');
+    syncCollectionSortControls(host.owners.pageDom, { services: host.owners.services, sortBy: state.column, sortOrder: state.direction }, createPromptsSortControlDefinition(state), '.prompts-list-table', 'Prompts');
 };
 
+interface PromptsListSortHost extends SortableListHost {
+    runtime: PromptsRuntimeContext;
+}
+
+const createPromptsSortHost = (runtime: PromptsRuntimeContext): PromptsListSortHost => ({
+    runtime,
+    services: runtime.owners.services,
+    get sortBy() {
+        return runtime.controls.getSortBy();
+    },
+    set sortBy(value) {
+        runtime.controls.setSortBy(value ?? 'none');
+    },
+    get sortOrder() {
+        return runtime.controls.getSortOrder();
+    },
+    set sortOrder(value) {
+        runtime.controls.setSortOrder(value);
+    }
+});
+
+const promptsSortActions = createCollectionSortActions<PromptsSortColumn, PromptsListSortHost>({
+    columns: PROMPTS_SORT_COLUMNS,
+    headerColumns: PROMPTS_LIST_SORT_COLUMNS,
+    defaultDirections: PROMPTS_SORT_DEFAULT_DIRECTIONS,
+    inactiveColumn: 'none',
+    context: 'Prompts',
+    commit: (host, state) => {
+        persistPromptsSort(host.runtime, state);
+        syncPromptsSortControls(host.runtime);
+    }
+});
+
 const applyPromptsSortSelection = (host: PromptsRuntimeContext, requestedColumn: string): void => {
-    const column = requireSortableColumn(PROMPTS_SORT_COLUMNS, requestedColumn, 'Prompts');
-    applySortControlSelection({
-        requestedColumn: column,
-        host: {
-            services: host.owners.services,
-            get sortBy() {
-                return host.controls.getSortBy();
-            },
-            set sortBy(value) {
-                host.controls.setSortBy(value ?? 'none');
-            },
-            get sortOrder() {
-                return host.controls.getSortOrder();
-            },
-            set sortOrder(value) {
-                host.controls.setSortOrder(value);
-            }
-        },
-        columns: PROMPTS_SORT_COLUMNS,
-        defaultDirections: PROMPTS_SORT_DEFAULT_DIRECTIONS,
-        inactiveColumn: 'none',
-        reapplyCollection: (options) => host.operations.reapplyCollection(options),
-        afterSort: (nextColumn, direction) => {
-            persistPromptsSort(host, { column: nextColumn, direction });
-            syncPromptsSortControls(host);
-        }
-    });
+    promptsSortActions.select(createPromptsSortHost(host), requestedColumn, host.operations.reapplyCollection);
 };
 
 const sortPromptsListFromHeader = (host: PromptsRuntimeContext, actionElement: HTMLElement): void => {
-    sortCollectionListFromHeader({
-        actionElement,
-        host: {
-            services: host.owners.services,
-            get sortBy() {
-                return host.controls.getSortBy();
-            },
-            set sortBy(value) {
-                host.controls.setSortBy(value ?? 'none');
-            },
-            get sortOrder() {
-                return host.controls.getSortOrder();
-            },
-            set sortOrder(value) {
-                host.controls.setSortOrder(value);
-            }
-        },
-        columns: PROMPTS_LIST_SORT_COLUMNS,
-        defaultDirections: PROMPTS_SORT_DEFAULT_DIRECTIONS,
-        context: 'Prompts',
-        reapplyCollection: (options) => host.operations.reapplyCollection(options),
-        afterSort: (column, direction) => {
-            persistPromptsSort(host, { column, direction });
-            syncPromptsSortControls(host);
-        }
-    });
+    promptsSortActions.fromHeader(createPromptsSortHost(host), actionElement, host.operations.reapplyCollection);
 };
 
 const applyPromptsListSortIndicators = (host: PromptsRuntimeContext, table: Element): void => {

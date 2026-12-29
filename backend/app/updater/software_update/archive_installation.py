@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from app.edition_composition import UpdaterComposition
 from app.updater.disk_space import require_disk_space_for_update
+from app.updater.installation_upgrade_state import plan_installation_update_state
 from app.updater.release_manifest_types import ReleaseManifestV1, ReleaseUpdateArchive
 from app.updater.software_update.activation_state import record_update_activation_identity
 from app.updater.software_update.install_transaction import commit_staged_update
@@ -38,8 +39,7 @@ from app.updater.software_update.update_payload_validation import validate_and_p
 from core.archives.errors import ArchivePathTraversalError
 from core.archives.zip_extraction import ZipExtractionOptions, safe_zip_extract_with_options
 from core.bootstrap.install_payload import validate_existing_install_edition
-from core.bootstrap.install_payload_transaction import install_entry_copy_size
-from core.bootstrap.python_dependencies import runtime_dependencies_need_install
+from core.bootstrap.install_payload_copy import install_entry_copy_size
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import (
     InsufficientDiskSpaceError,
@@ -128,24 +128,26 @@ def apply_update_from_zip(
             manifest=manifest,
             updater=updater,
         )
-        if runtime_path is not None and runtime_dependencies_need_install(
-            paths.staged_new_path, runtime_path=runtime_path
-        ):
-            state_directories = (*state_directories, runtime_path)
+        update_state = plan_installation_update_state(
+            base_path=paths.base_path,
+            source_root=paths.staged_new_path,
+            edition=updater.edition,
+            replacement_roots=plan_replacement_roots(paths, updater.edition),
+            config_path=config_path,
+            runtime_path=runtime_path,
+            plugins_path=plugins_path,
+            state_files=state_files,
+            state_directories=state_directories,
+        )
+        state_files = update_state.state_files
+        state_directories = update_state.state_directories
         plan_plugin_reconciliation(
             installed_plugins=os.path.join(paths.base_path, "plugins"),
             staged_plugins=os.path.join(paths.staged_new_path, "plugins"),
+            source_version=from_version,
             target_version=manifest.core_version,
         )
-        external_plugins = (
-            plugins_path
-            if plugins_path is not None
-            and os.path.normcase(plugins_path)
-            != os.path.normcase(os.path.join(base_path, "plugins"))
-            else None
-        )
-        if external_plugins is not None:
-            state_directories = (*state_directories, external_plugins)
+        external_plugins = update_state.external_plugins_path
         persisted_state = plan_persisted_update_state(
             paths,
             plan_replacement_roots(paths, updater.edition),
@@ -160,6 +162,7 @@ def apply_update_from_zip(
             plugin_plan = plan_plugin_reconciliation(
                 installed_plugins=external_plugins,
                 staged_plugins=os.path.join(paths.staged_new_path, "plugins"),
+                source_version=from_version,
                 target_version=manifest.core_version,
             )
             require_disk_space_for_update(
@@ -178,12 +181,14 @@ def apply_update_from_zip(
                 installed_plugins=external_plugins,
                 bundled_plugins=os.path.join(paths.staged_new_path, "plugins"),
                 staging_parent=os.path.join(paths.transaction_path, "configured_plugins"),
+                source_version=from_version,
                 target_version=manifest.core_version,
                 reservation_provider=reservation_provider,
             )
         reconcile_staged_plugins(
             installed_plugins=os.path.join(paths.base_path, "plugins"),
             staged_plugins=os.path.join(paths.staged_new_path, "plugins"),
+            source_version=from_version,
             target_version=manifest.core_version,
             reservation_provider=reservation_provider,
         )

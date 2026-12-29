@@ -114,6 +114,7 @@ async def ingest_messaging_media_attachment(
                 files=api_dependencies.files,
                 database_attachments=api_dependencies.database_conversation_attachments,
                 storage_manager=api_dependencies.storage_manager,
+                file_content_pool=api_dependencies.file_content_pool,
                 database_operation_status=api_dependencies.database_operation_status,
                 token_collection=api_dependencies.token_collection,
                 cancellation_history=api_dependencies.cancellation_history,
@@ -133,8 +134,14 @@ async def ingest_messaging_media_attachment(
         await resolved.close()
     attachment = ingestion.attachment
     if attachment.get("parse_state") == "pending":
+        attachment_id = require_non_empty_str(
+            attachment.get("attachment_id"),
+            label="Messaging media attachment id",
+            build_error=StateError,
+        )
         parse_result = await parse_direct_attachment(
             deps=DirectAttachmentParseDependencies(
+                storage_manager=api_dependencies.storage_manager,
                 file_content_pool=api_dependencies.file_content_pool,
                 config=api_dependencies.config,
                 files=api_dependencies.files,
@@ -149,6 +156,14 @@ async def ingest_messaging_media_attachment(
         )
         if parse_result.attachment is not None:
             attachment = parse_result.attachment
+        elif parse_result.status == "stale":
+            current = await api_dependencies.database_conversation_attachments.get_attachment(
+                conv_id=input_identity.conv_id,
+                user_id=input_identity.user_id,
+                attachment_id=attachment_id,
+            )
+            if current is not None:
+                attachment = current
     if attachment.get("parse_state") != "ready":
         raise ValidationError("Messaging provider attachment parsing failed.")
     return attachment

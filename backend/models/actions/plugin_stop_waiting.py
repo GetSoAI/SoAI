@@ -7,16 +7,15 @@ import asyncio
 
 from core.config.protocols import ConfigProtocol
 from core.errors.status_mapping import error_type_to_status_code
-from core.events.protocols import EventBusProtocol
 from core.events.types_base import Event
 from core.events.types_plugins import ErrorEvent, RequestPluginStopAndWaitCommand
 from core.events.types_tasks import TaskCompleteEvent
+from core.orchestrator.protocols_lifecycle import OrchestratorPluginStopCommandsProtocol
 from core.runtime.protocols import RequestOwnershipContextProtocol
 from core.runtime.request_context import RequestContext
 from core.runtime.soai_identifiers import create_system_id, extend_soai_id
 from core.state.protocols import StateAggregatorProtocol
 from core.state.state_names import ORCH_STATE_STOPPING
-from core.state.state_transition_sets import RUNTIME_TERMINATED_STATES
 from core.tasks.api_events import send_task_complete_event, send_task_progress_event
 from core.tasks.protocols import TaskRegistryProtocol
 from core.timing.constants import FILE_LOCK_RETRY_INTERVAL_SEC
@@ -34,22 +33,18 @@ async def ensure_plugin_stopped_for_delete(
     context: RequestOwnershipContextProtocol | None,
     state_aggregator: StateAggregatorProtocol,
     task_registry: TaskRegistryProtocol,
-    event_bus: EventBusProtocol,
+    stop_commands: OrchestratorPluginStopCommandsProtocol,
     config: ConfigProtocol,
 ) -> bool:
     current_status = await state_aggregator.get_plugin_status(plugin_name)
-    if current_status in RUNTIME_TERMINATED_STATES:
-        return True
-    if current_status == ORCH_STATE_STOPPING:
-        existing_stop_completed = await _wait_for_existing_stop_to_finish(
-            plugin_name,
-            reply_channel,
-            state_aggregator,
-            task_registry,
-            config,
-        )
-        if existing_stop_completed is not None:
-            return existing_stop_completed
+    if current_status == ORCH_STATE_STOPPING and not await _wait_for_existing_stop_to_finish(
+        plugin_name,
+        reply_channel,
+        state_aggregator,
+        task_registry,
+        config,
+    ):
+        return False
     await create_reply_bound_model_action_task(
         task_registry,
         reply_channel,
@@ -62,7 +57,7 @@ async def ensure_plugin_stopped_for_delete(
     await send_task_progress_event(
         reply_channel,
         percent=10,
-        message="Plugin is loaded. Requesting stop...",
+        message="Stopping the plugin and verifying its processes...",
         registry=task_registry,
     )
     stop_task, stop_reply_queue, ownership = await create_streaming_model_action_task(
@@ -93,29 +88,30 @@ async def ensure_plugin_stopped_for_delete(
         request_source="model_deletion",
         context=stop_context,
     )
-    await event_bus.publish(stop_command)
-    stop_timeout = config.get_float("MODELS.ROUTING.HEALTH_CHECKS.COMMAND_TIMEOUTS_SEC.PLUGIN_STOP")
-    try:
-        async with asyncio.timeout(stop_timeout):
-            while True:
-                response = await stop_command.reply_channel.get()
-                if isinstance(response, TaskCompleteEvent):
-                    return await _handle_stop_completion(
-                        response,
-                        reply_channel,
-                        task_registry,
-                    )
-                if isinstance(response, ErrorEvent):
-                    await _send_stop_failure(
-                        reply_channel,
-                        task_registry,
-                        message=response.message,
-                        error_code=error_type_to_status_code(response.error_type),
-                    )
-                    return False
-    except TimeoutError:
-        await _send_stop_timeout_failure(reply_channel, task_registry)
-        return False
+    await stop_commands.handle_plugin_stop_command(stop_command)
+    while not stop_command.reply_channel.empty():
+        response = stop_command.reply_channel.get_nowait()
+        if isinstance(response, TaskCompleteEvent):
+            return await _handle_stop_completion(
+                response,
+                reply_channel,
+                task_registry,
+            )
+        if isinstance(response, ErrorEvent):
+            await _send_stop_failure(
+                reply_channel,
+                task_registry,
+                message=response.message,
+                error_code=error_type_to_status_code(response.error_type),
+            )
+            return False
+    await _send_stop_failure(
+        reply_channel,
+        task_registry,
+        message="The plugin stop completed without a terminal result.",
+        error_code=500,
+    )
+    return False
 
 
 async def _wait_for_existing_stop_to_finish(
@@ -124,17 +120,13 @@ async def _wait_for_existing_stop_to_finish(
     state_aggregator: StateAggregatorProtocol,
     task_registry: TaskRegistryProtocol,
     config: ConfigProtocol,
-) -> bool | None:
+) -> bool:
     stop_timeout = config.get_float("MODELS.ROUTING.HEALTH_CHECKS.COMMAND_TIMEOUTS_SEC.PLUGIN_STOP")
     try:
         async with asyncio.timeout(stop_timeout):
-            while True:
-                current_status = await state_aggregator.get_plugin_status(plugin_name)
-                if current_status in RUNTIME_TERMINATED_STATES:
-                    return True
-                if current_status != ORCH_STATE_STOPPING:
-                    return None
+            while await state_aggregator.get_plugin_status(plugin_name) == ORCH_STATE_STOPPING:
                 await asyncio.sleep(FILE_LOCK_RETRY_INTERVAL_SEC)
+            return True
     except TimeoutError:
         await _send_stop_timeout_failure(reply_channel, task_registry)
         return False

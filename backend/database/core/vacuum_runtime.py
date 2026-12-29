@@ -42,6 +42,7 @@ from database.core.vacuum_state import (
 from database.core.writer import DatabaseWriter
 
 if TYPE_CHECKING:
+    from core.hardware.protocols_storage import DiskSpaceReservationProviderProtocol
     from core.tasks.protocols import TaskCancellationBinderProtocol, TaskFinalizerTrackerProtocol
 
 __all__ = ("DatabaseVacuum", "DatabaseVacuumDependencies")
@@ -56,6 +57,7 @@ class DatabaseVacuumDependencies:
     vacuum_interval_hours: int
     cancellation_binder: TaskCancellationBinderProtocol
     finalizer_tracker: TaskFinalizerTrackerProtocol
+    reservation_provider: DiskSpaceReservationProviderProtocol | None = None
 
     def __post_init__(self) -> None:
         require_dependencies(
@@ -77,6 +79,7 @@ class DatabaseVacuum:
         self._vacuum_interval_hours = deps.vacuum_interval_hours
         self._cancellation_binder = deps.cancellation_binder
         self._finalizer_tracker = deps.finalizer_tracker
+        self._reservation_provider = deps.reservation_provider
         self._startup_task: asyncio.Task[DatabaseVacuumStartupResult] | None = None
         self._active_execution: VacuumExecution | None = None
         self.last_vacuum_timestamp: float | None = None
@@ -91,6 +94,7 @@ class DatabaseVacuum:
             pending_writes=self._writer.has_pending_write_operations,
             deadline=deadline_after(LONG_REQUEST_TIMEOUT_SEC),
             require_reclaimable_space=require_reclaimable_space,
+            reservation_provider=self._reservation_provider,
         )
         self._active_execution = execution
         try:

@@ -7,9 +7,10 @@ import { dom } from '@core/dom/dom.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import { getIconSync } from '@core/ui/icons/iconservice/public.ts';
 import { CHAT_ACTIONS } from '@features/chat/chatActionIds.ts';
-import { appendInlineMediaDownloadAction, appendInlineMediaSourceActions } from '@features/chat/message/enhancers/inlineMultimediaCardActions.ts';
+import { encodeVirtualPathAttribute } from '@core/fileexplorerbrowser/paths.ts';
+import { createOpenButton, createClickableTextExcerpt, appendInlineMediaDownloadAction, appendInlineMediaSourceActions } from '@features/chat/message/enhancers/inlineMultimediaCardActions.ts';
 import { applyInlineMediaCardSubtitle, buildCardRoot } from '@features/chat/message/enhancers/inlineMultimediaCardLayout.ts';
-import { resolveFileExplorerDeepLinkPath } from '@features/chat/message/enhancers/inlineMultimediaUrls.ts';
+import { resolveFileExplorerDeepLinkPath } from '@core/fileexplorerbrowser/deepLinks.ts';
 
 const TEXT_FILE_ICON: IconName = 'file-text';
 const FOLDER_ICON: IconName = 'folder';
@@ -158,6 +159,7 @@ const createDocumentCard = (
         referenceHref: string | null;
         referenceLinkType: string | null;
         openFileExplorerHref: string | null;
+        previewPath?: string | null;
         downloadHref: string | null;
     }
 ): HTMLElement => {
@@ -182,6 +184,7 @@ const createDownloadableFileCard = (
     doc: Document,
     options: {
         type: 'document' | 'file';
+        previewPath?: string | null;
         title: string;
         referenceText: string | null;
         referenceHref: string | null;
@@ -191,6 +194,18 @@ const createDownloadableFileCard = (
     }
 ): HTMLElement => {
     const shell = buildCardRoot(doc, { type: options.type });
+    const path = options.previewPath;
+    if (path) {
+        const setPreviewAction = (element: HTMLButtonElement): void => {
+            element.dataset.action = CHAT_ACTIONS.OPEN_FILE_EXPLORER_PREVIEW;
+            element.dataset['filePath'] = encodeVirtualPathAttribute(path);
+        };
+        shell.actions.appendChild(createOpenButton(doc, setPreviewAction, { iconName: 'eye-open' }));
+        shell.body.appendChild(createClickableTextExcerpt(doc, i18n.t('common.view'), setPreviewAction));
+    } else {
+        shell.body.classList.add('chat-inline-media-card__body--download-hint');
+        shell.body.appendChild(createDownloadToViewNotice(doc));
+    }
     shell.title.textContent = options.title;
     applyInlineMediaCardSubtitle(shell.subtitle, { text: options.referenceText, href: options.referenceHref, externalLinkType: options.referenceLinkType });
     appendInlineMediaSourceActions(doc, shell.actions, {
@@ -200,8 +215,6 @@ const createDownloadableFileCard = (
         referenceLinkType: options.referenceLinkType
     });
     appendInlineMediaDownloadAction(doc, shell.actions, options.downloadHref);
-    shell.body.classList.add('chat-inline-media-card__body--download-hint');
-    shell.body.appendChild(createDownloadToViewNotice(doc));
     return shell.root;
 };
 

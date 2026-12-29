@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { decodeConversationAttentionResourceValue } from '@core/chat/conversationAttentionSnapshot.ts';
-import { CHAT_CONVERSATION_ATTENTION_SERVICE_ID, type ChatConversationTerminalIndicator } from '@core/chat/protocols.ts';
+import { type ChatConversationTerminalIndicator } from '@core/chat/protocols.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { isLifecycleCancellationError } from '@core/errors/lifecycleCancellation.ts';
@@ -56,7 +56,7 @@ class ChatConversationAttentionService {
     async initialize(): Promise<void> {
         if (this.#unsubscribe !== null) return;
         this.#unsubscribe = this.#dependencies.stream.subscriptions.subscribeResourceState(WEBUI_CHAT_ATTENTION, (snapshot): void => this.#applyResourceSnapshot(snapshot), { immediate: true, ensureStart: false });
-        await this.#dependencies.stream.resources.ensureResourceStarted(WEBUI_CHAT_ATTENTION, { allowDiscovery: true }).catch((error) => {
+        void this.#dependencies.stream.resources.ensureResourceStarted(WEBUI_CHAT_ATTENTION, { allowDiscovery: true }).catch((error) => {
             const runtimeError = ensureError(error);
             if (isLifecycleCancellationError(runtimeError)) return;
             errorHandler.warn('ChatConversationAttentionService', 'Failed to initialize conversation attention', runtimeError);
@@ -233,4 +233,4 @@ class ChatConversationAttentionService {
     }
 }
 
-export { ChatConversationAttentionService, CHAT_CONVERSATION_ATTENTION_SERVICE_ID };
+export { ChatConversationAttentionService };

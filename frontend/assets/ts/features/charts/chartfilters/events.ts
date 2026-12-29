@@ -3,9 +3,13 @@
 
 import { exitWithPresence, isPresenceExiting, prepareEnterWithPresence } from '@core/animations/presence/public.ts';
 import { dom } from '@core/dom/dom.ts';
-import { measureLayoutViewport } from '@core/layout/elementGeometry.ts';
-import { INTERFACE_SCALE_CHANGED_EVENT } from '@core/layout/interfaceScale.ts';
+import { measureUiViewport, measureUiViewportBox } from '@core/layout/elementGeometry.ts';
+import { observeUiViewport } from '@core/layout/uiViewportObservation.ts';
+import { clearPageActionsMenuPosition, MENU_VIEWPORT_GAP_PX, syncPageActionsMenuPosition } from '@core/pageActionsMenuPosition.ts';
+import { isAvailableFocusTarget } from '@core/dom/focusTarget.ts';
+import { syncAttributeValue } from '@core/dom/patching.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
+import { bindMenuDismissal } from '@core/menuDismissal.ts';
 import { FILTER_ICON_NAMES, resolveIconMarkup } from '@features/charts/chartfilters/constants.ts';
 import { buildCompactSummaryText } from '@features/charts/chartfilters/dom.ts';
 import type { ChartFiltersElements, ChartFiltersState, FilterType, InternalChartFiltersConfig } from '@features/charts/chartfilters/types.ts';
@@ -21,10 +25,11 @@ interface ChartFiltersCompactModeContext {
 }
 
 interface ChartFiltersCompactModeState {
+    compact: boolean | null;
+    retired: boolean;
     triggerClickDisposer: (() => void) | null;
     compactChangeDisposer: (() => void) | null;
-    outsideClickDisposer: (() => void) | null;
-    compactOutsideClickHandler: ((event: Event) => void) | null;
+    dismissalDisposer: (() => void) | null;
 }
 
 interface ChartFiltersFullscreenContext {
@@ -34,10 +39,11 @@ interface ChartFiltersFullscreenContext {
 }
 
 const createCompactModeState = (): ChartFiltersCompactModeState => ({
+    compact: null,
+    retired: false,
     triggerClickDisposer: null,
     compactChangeDisposer: null,
-    outsideClickDisposer: null,
-    compactOutsideClickHandler: null
+    dismissalDisposer: null
 });
 
 const updateCompactSummary = (context: ChartFiltersCompactModeContext): void => {
@@ -60,12 +66,28 @@ const updateCompactSummary = (context: ChartFiltersCompactModeContext): void => 
     }
 };
 
-const closeCompactPanel = (context: ChartFiltersCompactModeContext, state: ChartFiltersCompactModeState): void => {
-    if (state.outsideClickDisposer) {
-        state.outsideClickDisposer();
-        state.outsideClickDisposer = null;
+const syncCompactPanelPosition = (context: ChartFiltersCompactModeContext): void => {
+    const panel = context.elements.compactPanel;
+    const trigger = context.elements.compactTrigger;
+    if (!panel || !trigger || trigger.getAttribute('aria-expanded') !== 'true') return;
+    const bounds = measureUiViewportBox(context.container);
+    clearPageActionsMenuPosition(panel);
+    dom.setStyle(panel, '--chart-filters-panel-max-height', `${Math.max(0, bounds.height - MENU_VIEWPORT_GAP_PX * 2)}px`);
+    dom.flush();
+    syncPageActionsMenuPosition(panel, trigger, { bounds });
+    dom.flush();
+};
+
+const closeCompactPanel = (context: ChartFiltersCompactModeContext, state: ChartFiltersCompactModeState, restoreFocus = true): void => {
+    if (state.dismissalDisposer) {
+        state.dismissalDisposer();
+        state.dismissalDisposer = null;
     }
-    state.compactOutsideClickHandler = null;
+    const activeElement = context.container.ownerDocument.activeElement;
+    if (restoreFocus && !state.retired && activeElement && context.elements.compactPanel?.contains(activeElement) && state.compact) {
+        context.elements.compactTrigger?.focus();
+        if (state.retired) return;
+    }
     context.elements.compactPanel?.setAttribute('data-open', 'false');
     context.elements.compactTrigger?.setAttribute('aria-expanded', 'false');
     const panel = context.elements.compactPanel;
@@ -74,51 +96,30 @@ const closeCompactPanel = (context: ChartFiltersCompactModeContext, state: Chart
         exitWithPresence(panel, null, () => {
             context.container.dataset['filtersPanelOpen'] = 'false';
             panel.removeAttribute('data-presence-atomic');
+            clearPageActionsMenuPosition(panel);
         });
     } else {
         panel?.removeAttribute('data-presence-atomic');
+        if (panel) clearPageActionsMenuPosition(panel);
         context.container.dataset['filtersPanelOpen'] = 'false';
     }
 };
 
-const bindCompactOutsideClick = (context: ChartFiltersCompactModeContext, state: ChartFiltersCompactModeState): void => {
-    if (state.outsideClickDisposer) {
-        state.outsideClickDisposer();
-        state.outsideClickDisposer = null;
-    }
-    state.compactOutsideClickHandler = (event: Event): void => {
-        const target = event.target instanceof Node ? event.target : null;
-        if (!target) return;
-        if (context.elements.compactPanel?.contains(target) || context.elements.compactTrigger?.contains(target)) {
-            return;
-        }
-        closeCompactPanel(context, state);
-    };
-    const handler = state.compactOutsideClickHandler;
-    context.resources.setTimeout(() => {
-        if (!handler || state.compactOutsideClickHandler !== handler) {
-            return;
-        }
-        state.outsideClickDisposer = context.resources.addEventListener(dom.getDocument(), 'click', handler);
-    }, 0);
-};
-
 const openCompactPanel = (context: ChartFiltersCompactModeContext, state: ChartFiltersCompactModeState): void => {
-    bindCompactOutsideClick(context, state);
+    const panel = context.elements.compactPanel;
+    if (panel) prepareEnterWithPresence(panel, isPresenceExiting(panel), true)();
+    panel?.removeAttribute('data-presence-atomic');
+    context.container.dataset['filtersPanelOpen'] = 'true';
+    panel?.setAttribute('data-open', 'true');
+    context.elements.compactTrigger?.setAttribute('aria-expanded', 'true');
+    state.dismissalDisposer?.();
+    state.dismissalDisposer = bindMenuDismissal({ documentRef: context.container.ownerDocument, elements: () => [context.elements.compactPanel, context.elements.compactTrigger], isOpen: () => context.elements.compactTrigger?.getAttribute('aria-expanded') === 'true', dismiss: () => closeCompactPanel(context, state, false) });
+    syncCompactPanelPosition(context);
 };
 
 const toggleCompactPanel = (context: ChartFiltersCompactModeContext, state: ChartFiltersCompactModeState): void => {
-    const isOpen = context.elements.compactTrigger?.getAttribute('aria-expanded') === 'true';
-    if (isOpen) {
-        closeCompactPanel(context, state);
-        return;
-    }
-    if (context.elements.compactPanel) prepareEnterWithPresence(context.elements.compactPanel, isPresenceExiting(context.elements.compactPanel), true)();
-    context.elements.compactPanel?.removeAttribute('data-presence-atomic');
-    context.container.dataset['filtersPanelOpen'] = 'true';
-    context.elements.compactPanel?.setAttribute('data-open', 'true');
-    context.elements.compactTrigger?.setAttribute('aria-expanded', 'true');
-    openCompactPanel(context, state);
+    if (context.elements.compactTrigger?.getAttribute('aria-expanded') === 'true') closeCompactPanel(context, state);
+    else openCompactPanel(context, state);
 };
 
 const bindCompactTrigger = (context: ChartFiltersCompactModeContext, state: ChartFiltersCompactModeState): void => {
@@ -139,48 +140,49 @@ const unbindCompactTrigger = (state: ChartFiltersCompactModeState): void => {
 };
 
 const setupCompactMode = (context: ChartFiltersCompactModeContext, state: ChartFiltersCompactModeState): void => {
-    if (state.compactChangeDisposer) {
-        state.compactChangeDisposer();
-        state.compactChangeDisposer = null;
-    }
-    unbindCompactTrigger(state);
-
-    if (context.config.compactMode === 'always') {
-        context.container.dataset['compactFilters'] = 'true';
-        bindCompactTrigger(context, state);
-        updateCompactSummary(context);
-        return;
-    }
-
+    bindCompactTrigger(context, state);
+    context.resources.addEventListener(context.container, 'keydown', (event: Event) => {
+        if (event instanceof KeyboardEvent && event.key === 'Escape' && context.elements.compactTrigger?.getAttribute('aria-expanded') === 'true') {
+            event.stopPropagation();
+            closeCompactPanel(context, state);
+        }
+    });
     const breakpointExclusive = Math.max(0, Math.round(context.config.compactBreakpoint) - 1);
-    const applyCompactMode = (matches: boolean): void => {
-        if (!matches && context.elements.compactPanel) prepareEnterWithPresence(context.elements.compactPanel, false)();
-        context.container.dataset['compactFilters'] = matches ? 'true' : 'false';
-        if (matches) {
-            bindCompactTrigger(context, state);
-            updateCompactSummary(context);
+    const synchronize = (): void => {
+        if (state.retired) return;
+        const compact = context.config.compactMode === 'always' || measureUiViewport(context.container).width <= breakpointExclusive;
+        if (state.compact === compact) {
+            if (compact) syncCompactPanelPosition(context);
             return;
         }
-
-        unbindCompactTrigger(state);
+        const panel = context.elements.compactPanel;
+        const activeElement = context.container.ownerDocument.activeElement;
+        const focusedPanel = activeElement !== null && panel?.contains(activeElement) === true;
+        const focusedTrigger = activeElement === context.elements.compactTrigger;
+        if (panel) prepareEnterWithPresence(panel, false)();
+        state.compact = compact;
+        syncAttributeValue(context.container, 'data-compact-filters', String(compact));
+        panel?.classList.toggle('soai-dropdown-menu', compact);
+        if (compact) {
+            updateCompactSummary(context);
+            if (focusedPanel) openCompactPanel(context, state);
+            return;
+        }
         context.container.dataset['filtersPanelOpen'] = 'false';
-        context.elements.compactTrigger?.setAttribute('aria-expanded', 'false');
         closeCompactPanel(context, state);
+        if (focusedTrigger && panel) {
+            const target = dom.resolveAll('button, select, input, [tabindex="0"]', panel).find((element) => element instanceof HTMLElement && !element.closest('.chart-filter--hidden') && isAvailableFocusTarget(element));
+            if (target instanceof HTMLElement) target.focus();
+        }
     };
-
-    const windowRef = context.container.ownerDocument.defaultView;
-    if (!windowRef) throw new Error('Chart filters require a document window');
-    const synchronize = (): void => applyCompactMode(measureLayoutViewport(context.container).width <= breakpointExclusive);
-    const resizeDisposer = context.resources.addEventListener(windowRef, 'resize', synchronize);
-    const scaleDisposer = context.resources.addEventListener(windowRef, INTERFACE_SCALE_CHANGED_EVENT, synchronize);
-    state.compactChangeDisposer = (): void => {
-        resizeDisposer();
-        scaleDisposer();
-    };
-    synchronize();
+    if (context.config.compactMode === 'always') synchronize();
+    const releaseViewport = observeUiViewport(context.container, synchronize);
+    if (state.retired) releaseViewport();
+    else state.compactChangeDisposer = releaseViewport;
 };
 
 const disposeCompactMode = (context: ChartFiltersCompactModeContext, state: ChartFiltersCompactModeState): void => {
+    state.retired = true;
     if (state.compactChangeDisposer) {
         state.compactChangeDisposer();
         state.compactChangeDisposer = null;
@@ -213,7 +215,6 @@ const updateFullscreenIcon = (context: ChartFiltersFullscreenContext): void => {
     const icon = isFullscreen ? FILTER_ICON_NAMES.FULLSCREEN_EXIT : FILTER_ICON_NAMES.FULLSCREEN_ENTER;
     dom.setHTML(context.button, resolveIconMarkup(icon), { escape: false });
     context.button.setAttribute('aria-pressed', String(isFullscreen));
-    context.button.classList.toggle('is-active', isFullscreen);
 };
 
 export type { ChartFiltersCompactModeContext, ChartFiltersCompactModeState, ChartFiltersFullscreenContext };

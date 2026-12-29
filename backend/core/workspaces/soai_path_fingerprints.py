@@ -88,11 +88,13 @@ def _folder_fingerprint(
     *,
     effective_workspace_root: str,
     conversation_virtual_path: str,
+    deadline: MonotonicDeadline | None,
 ) -> JSONDict:
     entries = list_workspace_directory(
         effective_workspace_root,
         conversation_virtual_path,
         error_cls=ValidationError,
+        deadline=deadline,
     )
     return {
         "type": "folder_listing_sha256",
@@ -119,5 +121,6 @@ def build_soai_path_target_fingerprint(
         return _folder_fingerprint(
             effective_workspace_root=effective_workspace_root,
             conversation_virtual_path=conversation_virtual_path,
+            deadline=deadline,
         )
     raise ValidationError("SoAI path entry_type is invalid.")

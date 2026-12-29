@@ -8,26 +8,17 @@ from dataclasses import replace
 
 from core.errors.exceptions import StateError
 from core.tasks.execution_budget import earliest_execution_budget
+from core.tasks.image_orchestration_context import merge_image_orchestration_context
 from core.tasks.orchestration_context import OrchestrationContext
 from core.tasks.protocols import TaskRegistryLifecycleView
 from core.tasks.task import Task
 from core.tasks.task_lock_control import load_task_with_drop_control, task_lock_control
+from core.tasks.translation_orchestration import select_translation_orchestration_context
 
 __all__ = (
-    "is_current_execution_attempt",
     "merge_orchestration_context_snapshot",
     "update_orchestration_context_from_current",
 )
-
-
-def is_current_execution_attempt(task: Task, current: Task | None) -> bool:
-    if current is None or current.task_id != task.task_id:
-        return False
-    expected = task.orchestration_context
-    actual = current.orchestration_context
-    return (expected.execution_generation if expected is not None else 0) == (
-        actual.execution_generation if actual is not None else 0
-    )
 
 
 def _merge_context_snapshot(
@@ -35,8 +26,22 @@ def _merge_context_snapshot(
     current: OrchestrationContext,
     incoming: OrchestrationContext,
 ) -> OrchestrationContext:
+    if current.translation_checkpoint is not None:
+        selected = select_translation_orchestration_context(current, incoming)
+        if selected is current:
+            return current
+        if selected.execution_generation != current.execution_generation:
+            return selected
+    current_image = current.image_execution
+    incoming = merge_image_orchestration_context(current, incoming)
+    if (
+        current_image is not None
+        and incoming.image_execution is not None
+        and current_image.archived_outputs != incoming.image_execution.archived_outputs
+    ):
+        return incoming
     if incoming.execution_generation < current.execution_generation:
-        return current
+        return merge_image_orchestration_context(current=incoming, incoming=current)
     event = incoming.event if incoming.event is not None else current.event
     return replace(
         incoming,
@@ -62,9 +67,13 @@ async def update_orchestration_context_from_current(
     registry: TaskRegistryLifecycleView,
     task_id: str,
     transform: Callable[[OrchestrationContext], OrchestrationContext],
+    *,
+    expected_task: Task | None = None,
 ) -> Task | None:
     async with task_lock_control(registry, task_id) as lock_control:
-        task = await load_task_with_drop_control(registry, lock_control, task_id)
+        task = await load_task_with_drop_control(
+            registry, lock_control, task_id, expected_task=expected_task
+        )
         if task is None or task.status.is_terminal():
             return task
         context = task.orchestration_context

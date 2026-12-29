@@ -6,67 +6,76 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from sympy import (
+    Abs,
     AccumBounds,
-    Basic,
     Dummy,
     Eq,
     Expr,
+    Float,
     Integer,
     Limit,
     Max,
     Min,
+    Order,
     Piecewise,
-    Poly,
-    Pow,
-    Rel,
     Symbol,
     cos,
     false,
     fraction,
-    limit,
     nan,
     oo,
     piecewise_fold,
-    sign,
     sin,
-    sstr,
     tan,
     together,
     trigsimp,
     true,
     zoo,
 )
-from sympy.logic.boolalg import And, Boolean, Not, Or
+from sympy.logic.boolalg import And, Boolean, Not
 
 from core.math.result_projection import OUTCOME_NO_LIMIT
+from core.math.symbolic_bindings import substitute_symbols, transform_deferred
+from core.math.symbolic_call_admission import prepare_trigonometric_transformation
+from core.math.symbolic_common_branches import (
+    evaluate_branches,
+    exclusive_branches,
+    finite_limit_value,
+    fold_limit_branches,
+    tidy_limit_branches,
+)
+from core.math.symbolic_function_endpoints import (
+    infinite_ordinate_angles,
+    retained_function_compositions,
+)
+from core.math.symbolic_integer_budget import prepare_symbolic_transformation
+from core.math.symbolic_limit_parameters import (
+    LIMIT_CASES_MESSAGE,
+    bounded_limit_result,
+    evaluate_native_limit,
+    preserve_limit_parameters,
+    regular_limit_domain,
+)
+from core.math.symbolic_local_branches import normalize_local_branches, prepare_infinite_axis_limit
+from core.math.symbolic_periodic import has_repeated_waves, trigonometric_limit
 from core.math.symbolic_piecewise_forms import jump_functions, real_piecewise
-from core.math.symbolic_regions import near_condition, settle_jumps, simplest_condition
-from core.math.symbolic_spans import solved_condition
-from core.math.symbolic_undefined import undefined_when
+from core.math.symbolic_polynomial_coefficients import real_exponential_coefficients
+from core.math.symbolic_regions import near_condition, simplest_condition
+from core.math.symbolic_rounding import periodic_rounding_range, settle_jumps, unsettled_jump
+from core.math.symbolic_text import format_symbolic_text
 from core.math.symbolic_values import (
     SYMBOLIC_FAILURES,
     SymbolicOutcome,
     require_expression,
     require_symbol,
 )
-from core.math.symbolic_vanishing import parameter_zeros, zero_factors
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from core.math.symbolic_values import SymbolicValue
 
-__all__ = (
-    "approach_sides",
-    "evaluate_limit",
-    "limit_direction",
-    "limit_of",
-)
+__all__ = ("approach_sides", "evaluate_limit", "limit_direction", "limit_of")
 
-_MAX_CASE_DEPTH = 3
 _MAX_PAIRED_CASES = 16
-_MAX_RESULT_RELATIONS = 24
-_TOO_MANY_CASES_MESSAGE = "the result splits into too many cases for the parameters; substitute values for the parameters first"
 _LIMIT_FAILURE_MESSAGE = (
     "this limit could not be computed; simplify the expression or take a one-sided limit"
 )
@@ -82,15 +91,48 @@ def evaluate_limit(
     symbol = require_symbol(variable, position=2)
     target = require_expression(point, position=3)
     expression = require_expression(value, position=1)
+    direction = limit_direction(side)
+    pending = _pending_limit(expression, symbol, target, direction)
     if target.is_infinite is not True:
         coordinate = Dummy(symbol.name, real=True)
-        expression = require_expression(expression.subs(symbol, target + coordinate), position=1)
+        expression = require_expression(
+            substitute_symbols(expression, {symbol: target + coordinate}), position=1
+        )
         symbol, target = coordinate, Integer(0)
+    approach = approach_sides(target, direction)[0]
+    if target in (oo, -oo):
+        normalized = prepare_infinite_axis_limit(expression, symbol, target, approach)
+        if normalized is None:
+            return pending
+        expression = normalized
+    if expression.has(Abs) and not expression.has(Order):
+        certified = trigonometric_limit(expression, symbol, target, approach)
+        if certified is not None and not certified.has(Limit):
+            return certified
+    axes = infinite_ordinate_angles(expression)
     if target.is_extended_real is True:
-        expression = real_piecewise(expression, symbol)
+        expression = require_expression(
+            transform_deferred(
+                expression,
+                lambda masked: real_piecewise(require_expression(masked, position=1), symbol),
+                opaque_values=axes,
+                mask_pending=False,
+            ),
+            position=1,
+        )
     if expression.has(sin, cos, tan):
-        expression = trigsimp(expression)
-    return limit_of(expression, symbol, target, limit_direction(side))
+        expression = require_expression(
+            transform_deferred(
+                expression,
+                lambda masked: trigsimp(
+                    require_expression(prepare_trigonometric_transformation(masked), position=1)
+                ),
+                opaque_values=axes
+                | retained_function_compositions(expression, independent_of=symbol),
+            ),
+            position=1,
+        )
+    return limit_of(expression, symbol, target, direction, pending=pending)
 
 
 def limit_direction(side: SymbolicValue | None) -> str | None:
@@ -110,45 +152,117 @@ def approach_sides(target: Expr, direction: str | None) -> tuple[str, ...]:
 
 
 def limit_of(
-    expression: Expr, symbol: Symbol, target: Expr, direction: str | None
+    expression: Expr,
+    symbol: Symbol,
+    target: Expr,
+    direction: str | None,
+    *,
+    pending: Limit | None = None,
+    finite_parameters: frozenset[Symbol] = frozenset(),
 ) -> SymbolicValue:
+    sides = approach_sides(target, direction)
+    original = pending
+    if pending is None:
+        pending = _pending_limit(expression, symbol, target, direction)
     values = [
-        _bounded(_sided(expression, symbol, target, side, depth=0))
-        for side in approach_sides(target, direction)
+        bounded_limit_result(
+            _sided(
+                normalize_local_branches(expression, symbol, target, side),
+                symbol,
+                target,
+                side,
+                depth=0,
+            )
+        )
+        for side in sides
     ]
+    result: SymbolicValue
     if len(values) == 1:
-        return values[0]
-    above, below = values
-    if above.has(Limit) or below.has(Limit):
-        return above if above == below else Limit(expression, symbol, target, "+-")
-    return _bounded(_two_sided(above, below))
+        value = values[0]
+        result = pending if isinstance(value, Limit) and value.has(Order) else value
+    else:
+        above, below = values
+        result = _two_sided(above, below, original)
+    source, coordinate, endpoint, _direction = pending.args
+    source_point = require_expression(endpoint, position=3)
+    regular = regular_limit_domain(
+        require_expression(source, position=1),
+        require_symbol(coordinate, position=2),
+        source_point,
+        approach_sides(source_point, direction),
+        finite_parameters=finite_parameters,
+    )
+    if regular == true:
+        return bounded_limit_result(result)
+    if not isinstance(result, Expr) or result == pending:
+        return pending
+    return bounded_limit_result(fold_limit_branches(Piecewise((result, regular), (pending, true))))
 
 
-def _bounded[Value: SymbolicValue](value: Value) -> Value:
-    if isinstance(value, Basic) and len(value.atoms(Rel)) > _MAX_RESULT_RELATIONS:
-        raise ValueError(_TOO_MANY_CASES_MESSAGE)
-    return value
+def _pending_limit(expression: Expr, symbol: Symbol, target: Expr, direction: str | None) -> Limit:
+    if symbol in target.free_symbols:
+        coordinate = Dummy(symbol.name, **symbol.assumptions0)
+        expression = require_expression(
+            substitute_symbols(expression, {symbol: coordinate}), position=1
+        )
+        symbol = coordinate
+    sides = approach_sides(target, direction)
+    return Limit(expression, symbol, target, sides[0] if len(sides) == 1 else "+-")
 
 
 def _sided(expression: Expr, symbol: Symbol, target: Expr, side: str, *, depth: int) -> Expr:
-    folded = piecewise_fold(settle_jumps(piecewise_fold(expression), symbol, target, side))
+    folded = piecewise_fold(
+        settle_jumps(piecewise_fold(expression), symbol, target, side, near=near_condition)
+    )
     if isinstance(folded, Piecewise):
-        return _branch_limit(folded, symbol, target, side, depth=depth)
-    for jump in jump_functions(folded, symbol):
-        if _unsettled(jump, symbol, target):
+        return tidy_limit_branches(
+            evaluate_branches(
+                folded,
+                symbol,
+                target,
+                side,
+                lambda branch: _sided(branch, symbol, target, side, depth=depth),
+                maximum=_MAX_PAIRED_CASES,
+                normalize=finite_limit_value,
+            )
+        )
+    if any(
+        remainder.variables != (symbol,) or remainder.point != (target,)
+        for remainder in folded.atoms(Order)
+    ):
+        return _pending_limit(folded, symbol, target, side)
+    jumps = jump_functions(folded, symbol)
+    if target in (oo, -oo):
+        if (coefficients := real_exponential_coefficients(folded, symbol)) is not None:
+            slope = coefficients[1] if target == oo else -coefficients[1]
+            if slope.is_negative is True:
+                return Integer(0)
+            if slope.is_positive is True:
+                return oo
+    certified = trigonometric_limit(folded, symbol, target, side)
+    if certified is None and jumps:
+        certified = periodic_rounding_range(folded, symbol, target, jumps)
+    if certified is not None:
+        return certified
+    for jump in jumps:
+        if unsettled_jump(jump, symbol, target):
             raise ValueError(
                 _PARAMETRIC_JUMP_MESSAGE
                 if (jump.free_symbols | target.free_symbols) - {symbol}
                 else _LIMIT_FAILURE_MESSAGE
             )
+    if symbol in folded.free_symbols:
+        folded = require_expression(prepare_symbolic_transformation(folded), position=1)
     try:
-        generic = (
-            limit(folded, symbol, target)
-            if target.is_infinite
-            else limit(folded, symbol, target, side)
-        )
+        generic = evaluate_native_limit(folded, symbol, target, side)
     except SYMBOLIC_FAILURES as exception:
         raise ValueError(_LIMIT_FAILURE_MESSAGE) from exception
+    if generic.has(AccumBounds) and (
+        len(jumps) > 1
+        or (jumps and target in (oo, -oo))
+        or has_repeated_waves(folded, symbol, target)
+    ):
+        return _pending_limit(folded, symbol, target, side)
     if generic.has(AccumBounds) and not isinstance(generic, AccumBounds):
         scale, bounds = generic.as_independent(AccumBounds, as_Add=False)
         if not (
@@ -161,167 +275,68 @@ def _sided(expression: Expr, symbol: Symbol, target: Expr, side: str, *, depth: 
         generic = AccumBounds(Min(first, last), Max(first, last))
     if generic.has(Limit):
         return generic
-    singular: list[Basic] = [fraction(together(generic))[1]]
-    singular.extend(item.args[0] for item in generic.atoms(sign))
-    singular.extend(item.base for item in generic.atoms(Pow) if item.exp.is_negative)
-    if target.is_infinite:
-        singular.extend(
-            Poly(polynomial, symbol).LC()
-            for polynomial in fraction(together(folded))
-            if polynomial.is_polynomial(symbol)
-        )
-    else:
-        singular.append(fraction(together(folded))[1].subs(symbol, target))
-    conditions = list(
-        dict.fromkeys(
-            factor
-            for item in singular
-            if isinstance(item, Expr)
-            for factor in zero_factors(item)
-            if factor.free_symbols and symbol not in factor.free_symbols
-        )
-    )
-    cases: list[tuple[Expr, Boolean]] = []
-    for condition in conditions:
-        substitutions: list[tuple[Mapping[Basic, Basic], Boolean]] = [
-            ({condition: Integer(0)}, Eq(condition, Integer(0)))
-        ]
-        if folded.subs(condition, Integer(0)) == folded:
-            substitutions = [
-                (
-                    dict[Basic, Basic](values.items()),
-                    And(*(Eq(name, value) for name, value in values.items())),
-                )
-                for values in parameter_zeros([condition])
-            ]
-        for values, reached in substitutions:
-            if depth >= _MAX_CASE_DEPTH:
-                raise ValueError(_TOO_MANY_CASES_MESSAGE)
-            special = _special_limit(folded, symbol, target, side, values, depth=depth)
-            if special != generic.subs(values):
-                cases.append((special, reached))
-        if len(cases) > _MAX_PAIRED_CASES:
-            raise ValueError(_TOO_MANY_CASES_MESSAGE)
-    return piecewise_fold(Piecewise(*cases, (generic, true))) if cases else generic
-
-
-def _special_limit(
-    folded: Expr,
-    symbol: Symbol,
-    target: Expr,
-    side: str,
-    values: Mapping[Basic, Basic],
-    *,
-    depth: int,
-) -> Expr:
-    substituted = require_expression(folded.subs(values), position=1)
-    return (
-        nan
-        if substituted.has(zoo, nan)
-        else _sided(
-            substituted,
-            symbol,
-            require_expression(target.subs(values), position=3),
-            side,
-            depth=depth + 1,
-        )
+    return preserve_limit_parameters(
+        folded,
+        symbol,
+        target,
+        generic,
+        depth=depth,
+        evaluate=lambda branch, point: (
+            nan
+            if branch.has(zoo, nan) and not branch.has(Piecewise)
+            else _sided(
+                normalize_local_branches(branch, symbol, point, side),
+                symbol,
+                point,
+                side,
+                depth=depth + 1,
+            )
+        ),
     )
 
 
-def _unsettled(jump: Expr, symbol: Symbol, target: Expr) -> bool:
-    if not target.is_infinite:
-        return bool((jump.free_symbols | target.free_symbols) - {symbol})
-    argument = jump.args[0]
-    try:
-        approached = limit(argument, symbol, target) if isinstance(argument, Expr) else nan
-    except SYMBOLIC_FAILURES:
-        return True
-    return not (approached.is_infinite or isinstance(approached, AccumBounds))
-
-
-def _branch_limit(
-    folded: Piecewise, symbol: Symbol, target: Expr, side: str, *, depth: int
-) -> Expr:
-    branches: list[tuple[Expr, Boolean]] = []
-    for pair in folded.args:
-        reached = near_condition(pair.cond, symbol, target, side)
-        if reached == false:
-            continue
-        branches.append((_sided(pair.expr, symbol, target, side, depth=depth), reached))
-        if reached == true:
-            break
-    else:
-        branches.append((nan, true))
-    return _tidy(piecewise_fold(Piecewise(*branches)))
-
-
-def _two_sided(above: Expr, below: Expr) -> SymbolicValue:
+def _two_sided(above: Expr, below: Expr, pending: Limit | None = None) -> SymbolicValue:
     if above == below:
         return above
     if isinstance(above, Piecewise) or isinstance(below, Piecewise):
-        upper_cases = _exclusive_branches(above)
-        lower_cases = _exclusive_branches(below)
-        if len(upper_cases) * len(lower_cases) > _MAX_PAIRED_CASES:
-            raise ValueError(_TOO_MANY_CASES_MESSAGE)
-        cases: list[tuple[Expr, Boolean]] = [
-            (_agreement(upper, lower), And(reached, met))
-            for upper, reached in upper_cases
-            for lower, met in lower_cases
-        ]
-        return _tidy(
-            piecewise_fold(Piecewise(*((value, case) for value, case in cases if case != false)))
-        )
-    agreed = _agreement(above, below)
-    if agreed == nan:
+        lower_cases = exclusive_branches(below)
+        cases: list[tuple[Expr, Boolean]] = []
+        for upper, reached in exclusive_branches(above):
+            for lower, met in lower_cases:
+                chosen = simplest_condition(And(reached, met))
+                if chosen == false:
+                    continue
+                agreement = _agreement(upper, lower, pending)
+                if agreement == nan and pending is not None and nan not in (upper, lower):
+                    agreement = pending
+                cases.append((agreement, chosen))
+                if len(cases) > _MAX_PAIRED_CASES:
+                    raise ValueError(LIMIT_CASES_MESSAGE)
+        return tidy_limit_branches(fold_limit_branches(Piecewise(*cases)))
+    agreed = _agreement(above, below, pending)
+    if agreed == nan and nan not in (above, below):
         return SymbolicOutcome(
             outcome=OUTCOME_NO_LIMIT,
             text="does not exist",
-            note=f"the two-sided limit does not exist: from below it is {sstr(below)}, from above it is {sstr(above)}",
+            note=(
+                f"the two-sided limit does not exist: from below it is {format_symbolic_text(below)}, "
+                f"from above it is {format_symbolic_text(above)}"
+            ),
+            approximate_numbers=tuple(above.atoms(Float) | below.atoms(Float)),
         )
     return agreed
 
 
-def _exclusive_branches(value: Expr) -> list[tuple[Expr, Boolean]]:
-    if not isinstance(value, Piecewise):
-        return [(value, true)]
-    branches: list[tuple[Expr, Boolean]] = []
-    earlier: list[Boolean] = []
-    for pair in value.args:
-        branches.append((pair.expr, And(pair.cond, *(Not(item) for item in earlier))))
-        earlier.append(pair.cond)
-    return branches
-
-
-def _agreement(above: Expr, below: Expr) -> Expr:
+def _agreement(above: Expr, below: Expr, pending: Limit | None) -> Expr:
     if above == below:
         return above
+    if above.has(Limit) or below.has(Limit):
+        if pending is None:
+            raise ValueError(_LIMIT_FAILURE_MESSAGE)
+        return pending
     if any(side.has(oo, -oo, zoo, nan) for side in (above, below)):
         return nan
     agreed = Eq(fraction(together(above - below))[0], Integer(0))
-    return nan if agreed == false else undefined_when(above, Not(agreed))
-
-
-def _tidy(expression: Expr) -> Expr:
-    if not isinstance(expression, Piecewise):
-        return expression
-    branches: list[tuple[Expr, Boolean]] = []
-    earlier: list[Boolean] = []
-    for pair in expression.args:
-        exclusive = And(pair.cond, *(Not(item) for item in earlier))
-        earlier.append(pair.cond)
-        reached = (
-            solved_condition(exclusive)
-            if len(exclusive.free_symbols) == 1
-            else simplest_condition(exclusive)
-        )
-        if reached == false:
-            continue
-        if pair.cond == true:
-            reached = true
-        if branches and branches[-1][0] == pair.expr:
-            branches[-1] = (pair.expr, Or(branches[-1][1], reached))
-        else:
-            branches.append((pair.expr, reached))
-        if reached == true:
-            break
-    return Piecewise(*branches) if branches else nan
+    if agreed == false:
+        return nan
+    return Piecewise((pending if pending is not None else nan, Not(agreed)), (above, true))

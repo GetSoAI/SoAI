@@ -23,18 +23,22 @@ type ConfigurationUi = Pick<
     | 'assistantAvatarUpload'
     | 'assistantAvatarRemove'
     | 'assistantAvatarHint'
+    | 'showPeople'
+    | 'showPeopleHint'
     | 'hideRealModel'
-    | 'hideRealModelHint'
     | 'autoTitleGeneration'
     | 'autoTitleGenerationHint'
     | 'showActivities'
+    | 'groupSimilarActivities'
     | 'showActivitiesHint'
     | 'showActivityElapsedTime'
     | 'showActivityElapsedTimeHint'
     | 'hideAutomationRuns'
     | 'hideAutomationRunsHint'
     | 'hideMessagingConversations'
+    | 'hidePeopleConversations'
     | 'hideMessagingConversationsHint'
+    | 'hidePeopleConversationsHint'
     | 'systemPrompt'
     | 'systemPromptPlaceholder'
     | 'systemPromptLock'
@@ -90,18 +94,22 @@ const resolveConfigurationUiTemplateStrings = (sanitizer: SanitizerApi): Configu
         assistantAvatarUpload: i18n.html(sanitizer, 'chat.configuration.assistantAvatarUpload'),
         assistantAvatarRemove: i18n.html(sanitizer, 'chat.configuration.assistantAvatarRemove'),
         assistantAvatarHint: i18n.html(sanitizer, 'chat.configuration.assistantAvatarHint'),
+        showPeople: i18n.html(sanitizer, 'chat.configuration.showPeople'),
+        showPeopleHint: i18n.html(sanitizer, 'chat.configuration.showPeopleHint'),
         hideRealModel: i18n.html(sanitizer, 'chat.configuration.hide_real_model'),
-        hideRealModelHint: i18n.html(sanitizer, 'chat.configuration.hideRealModelHint'),
         autoTitleGeneration: i18n.html(sanitizer, 'chat.configuration.autoTitleGeneration'),
         autoTitleGenerationHint: i18n.html(sanitizer, 'chat.configuration.autoTitleGenerationHint'),
         showActivities: i18n.html(sanitizer, 'chat.configuration.showActivities'),
+        groupSimilarActivities: i18n.html(sanitizer, 'chat.configuration.groupSimilarActivities'),
         showActivitiesHint: i18n.html(sanitizer, 'chat.configuration.showActivitiesHint'),
         showActivityElapsedTime: i18n.html(sanitizer, 'chat.configuration.showActivityElapsedTime'),
         showActivityElapsedTimeHint: i18n.html(sanitizer, 'chat.configuration.showActivityElapsedTimeHint'),
         hideAutomationRuns: i18n.html(sanitizer, 'chat.configuration.hideAutomationRuns'),
         hideAutomationRunsHint: i18n.html(sanitizer, 'chat.configuration.hideAutomationRunsHint'),
         hideMessagingConversations: i18n.html(sanitizer, 'chat.configuration.hideMessagingConversations'),
+        hidePeopleConversations: i18n.html(sanitizer, 'chat.configuration.hidePeopleConversations'),
         hideMessagingConversationsHint: i18n.html(sanitizer, 'chat.configuration.hideMessagingConversationsHint'),
+        hidePeopleConversationsHint: i18n.html(sanitizer, 'chat.configuration.hidePeopleConversationsHint'),
         systemPrompt: i18n.html(sanitizer, 'chat.configuration.systemPrompt'),
         systemPromptPlaceholder: i18n.attr(sanitizer, 'chat.configuration.systemPromptPlaceholder'),
         systemPromptLock: i18n.html(sanitizer, 'chat.configuration.systemPromptLock'),

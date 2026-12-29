@@ -25,7 +25,6 @@ interface CandlestickHistoryLimitsPort {
     monitoringIntervalMs: number;
     historyApiPointCap: number;
     maxHistoryPoints: number;
-    currentHistoryPointBudget: number;
 }
 
 interface CandlestickHistoryStatePort {

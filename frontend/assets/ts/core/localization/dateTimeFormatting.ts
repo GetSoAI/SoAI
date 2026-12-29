@@ -14,6 +14,13 @@ const formatUtcLogTimestamp = (timestamp: string): string => {
     return timestamp + UTC_LABEL;
 };
 
+const formatUtcLogTime = (timestamp: string): string => {
+    if (UNLABELED_UTC_LOG_TIMESTAMP_PATTERN.test(timestamp)) return timestamp.slice(11);
+    const parsed = new Date(timestamp);
+    if (!Number.isFinite(parsed.getTime())) return timestamp;
+    return parsed.toISOString().slice(11, 19);
+};
+
 const applyClockPreference = (options: Intl.DateTimeFormatOptions): Intl.DateTimeFormatOptions => {
     const snapshot = getLocalizationSnapshot();
     if (options.hour === undefined) {
@@ -71,4 +78,4 @@ const formatLocalizedRelativeTime = (value: number, unit: Intl.RelativeTimeForma
     return getRelativeTimeFormat(getLocalizationSnapshot().locale, { numeric: 'auto' }).format(value, unit);
 };
 
-export { formatLocalizedDate, formatLocalizedDateParts, formatLocalizedRelativeTime, formatUtcLogTimestamp };
+export { formatUtcLogTime, formatLocalizedDate, formatLocalizedDateParts, formatLocalizedRelativeTime, formatUtcLogTimestamp };

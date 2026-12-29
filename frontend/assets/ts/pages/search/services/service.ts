@@ -4,15 +4,16 @@
 import { WebuiPermissionsUnavailableError } from '@core/access/permissionFailure.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { LatestRequestController, type LatestRequestRun } from '@core/concurrency/latestRequest.ts';
-import { isAbortError } from '@core/errors/abort.ts';
+import { createAbortSignalScope, isAbortError } from '@core/errors/abort.ts';
 import { ensureError, isErrorHttpStatus } from '@core/errors/coerce.ts';
-import { cancelFileExplorerContentPreviewRequest } from '@core/fileexplorerbrowser/contentPreview.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { queryReferencesConversationOnly } from '@core/search/directReference.ts';
 import { normalizeSearchCategory, type SearchFilter } from '@core/search/searchCategory.ts';
+import { studioSearchLoading, studioSearchUnavailable, type SearchCategoryStateMarkupOptions } from '@core/search/searchCategoryStateMarkup.ts';
 import { normalizeSearchDisplayQuery } from '@core/search/searchQuery.ts';
 import { readSearchItemDataset, resolveSearchResultNavigation, type SearchItemDataset } from '@core/search/searchResultActivation.ts';
 import type { SearchItem } from '@core/search/searchTypes.ts';
+import { hasStudioRoute } from '@core/studio/presentation.ts';
 import type { SearchPageServiceDependencies } from '@pages/search/services/contracts.ts';
 import { SearchPageResultPresenter, resolveSearchFailureStatusCopy, type FileSearchStatus } from '@pages/search/services/resultPresenterController.ts';
 
@@ -31,6 +32,8 @@ class SearchPageService {
     #searchQuery = '';
     #primaryResults: SearchItem[] | null = null;
     #fileResults: SearchItem[] = [];
+    #studioResults: SearchItem[] = [];
+    #studioState: SearchCategoryStateMarkupOptions | undefined;
     #fileStatus: FileSearchStatus = 'idle';
 
     constructor(dependencies: SearchPageServiceDependencies) {
@@ -42,18 +45,25 @@ class SearchPageService {
         return this.#searchQuery;
     }
 
+    cancelPendingSearch(): void {
+        this.#requests.invalidate();
+    }
+
     resetState(): void {
-        cancelFileExplorerContentPreviewRequest();
+        this.#dependencies.navigation.cancelFilePreview();
         this.#requests.invalidate();
         this.#searchQuery = '';
         this.#currentFilter = 'all';
         this.#isPreparingSearch = false;
         this.#isSearching = false;
-        this.#primaryResults = null;
-        this.#fileResults = [];
+        this.#clearResultData();
         this.#fileStatus = 'idle';
         this.#presenter.dispose();
         this.#dependencies.view.clearTabNotifyBadges();
+    }
+
+    selectInitialFilter(filter: SearchFilter): void {
+        this.#currentFilter = filter;
     }
 
     setSearchFilter(newFilter: SearchFilter): void {
@@ -62,7 +72,7 @@ class SearchPageService {
             this.#renderRecentSearches();
             return;
         }
-        if (this.#primaryResults !== null) {
+        if (this.#primaryResults !== null || this.#studioResults.length || this.#studioState?.type === 'error') {
             this.#renderResultsView({ clearBadgesWhenEmpty: false, updateBadges: false });
             return;
         }
@@ -81,7 +91,7 @@ class SearchPageService {
         this.#presenter.showStatus('emptyQuery', this.#searchQuery, false);
     }
 
-    async search(query: string): Promise<void> {
+    async search(query: string, onPrimaryRendered?: () => void): Promise<void> {
         const normalizedQuery = normalizeSearchDisplayQuery(query);
         if (!normalizedQuery) {
             this.clearSearch();
@@ -89,22 +99,16 @@ class SearchPageService {
         }
         this.#activateResultsFilter();
 
-        await this.#requests.runLatest(async (request) => {
-            this.#beginSearch(normalizedQuery);
+        await this.#requests.runLatest(async (latestRequest) => {
+            const work = new AbortController();
+            const scope = createAbortSignalScope([latestRequest.signal, work.signal]);
+            const request: LatestRequestRun = { signal: scope.signal, isCurrent: () => latestRequest.isCurrent() && !scope.signal.aborted, isStale: () => latestRequest.isStale() || scope.signal.aborted };
             try {
-                const { items, searchReady } = await this.#dependencies.dataController.executeSearch(normalizedQuery, { signal: request.signal });
-                if (request.isStale()) {
-                    return null;
-                }
-                if (!searchReady && !items.length) {
-                    this.#showPreparingState();
-                    return null;
-                }
+                this.#beginSearch(normalizedQuery);
                 const conversationReferenceOnly = queryReferencesConversationOnly(normalizedQuery);
-                this.#applyPrimaryResults(normalizedQuery, items, !conversationReferenceOnly);
-                if (!conversationReferenceOnly) {
-                    await this.#searchFiles(normalizedQuery, request);
-                }
+                const studioSearchPlanned = !conversationReferenceOnly && hasStudioRoute();
+                if (studioSearchPlanned) this.#studioState = studioSearchLoading();
+                await Promise.all([this.#searchPrimary(normalizedQuery, request, !conversationReferenceOnly, onPrimaryRendered), studioSearchPlanned ? this.#searchStudio(normalizedQuery, request) : undefined]);
             } catch (error) {
                 const runtimeError = ensureError(error);
                 if (request.isStale()) {
@@ -112,7 +116,9 @@ class SearchPageService {
                 }
                 this.#handleSearchError(runtimeError);
             } finally {
-                if (request.isCurrent()) {
+                work.abort();
+                scope.cleanup();
+                if (latestRequest.isCurrent()) {
                     this.#isSearching = false;
                     this.#dependencies.view.setLoadingState(this.#dependencies.view.getUiRefs().resultsContainer, false);
                 }
@@ -122,12 +128,11 @@ class SearchPageService {
     }
 
     clearSearch(): void {
-        cancelFileExplorerContentPreviewRequest();
+        this.#dependencies.navigation.cancelFilePreview();
         this.#searchQuery = '';
         this.#isPreparingSearch = false;
         this.#isSearching = false;
-        this.#primaryResults = null;
-        this.#fileResults = [];
+        this.#clearResultData();
         this.#fileStatus = 'idle';
         this.#presenter.clearStatus();
         this.#requests.invalidate();
@@ -175,13 +180,13 @@ class SearchPageService {
                     return;
                 }
             } else if (isPromptPreviewDataset(dataset) && dataset.id) {
-                cancelFileExplorerContentPreviewRequest();
+                this.#dependencies.navigation.cancelFilePreview();
                 const opened = await this.#dependencies.navigation.openPromptPreview(dataset.id);
                 if (opened) {
                     return;
                 }
             } else {
-                cancelFileExplorerContentPreviewRequest();
+                this.#dependencies.navigation.cancelFilePreview();
             }
             if (navigation.query) {
                 this.#dependencies.navigation.navigateWithQuery(navigation.route, navigation.query, { force: navigation.route === 'fileExplorer' });
@@ -196,13 +201,19 @@ class SearchPageService {
         }
     }
 
+    #clearResultData(): void {
+        this.#primaryResults = null;
+        this.#fileResults = [];
+        this.#studioResults = [];
+        this.#studioState = undefined;
+    }
+
     #beginSearch(normalizedQuery: string): void {
-        cancelFileExplorerContentPreviewRequest();
+        this.#dependencies.navigation.cancelFilePreview();
         this.#searchQuery = normalizedQuery;
         this.#isPreparingSearch = false;
         this.#isSearching = true;
-        this.#primaryResults = null;
-        this.#fileResults = [];
+        this.#clearResultData();
         this.#fileStatus = 'idle';
         this.#presenter.clearStatus();
         this.#presenter.showSearchingState();
@@ -219,6 +230,7 @@ class SearchPageService {
     }
 
     #applyPrimaryResults(normalizedQuery: string, items: SearchItem[], fileSearchPlanned: boolean): void {
+        this.#dependencies.view.setLoadingState(this.#dependencies.view.getUiRefs().resultsContainer, false);
         this.#dependencies.searchHistory.addRecentSearch(normalizedQuery);
         this.#dependencies.view.setTabNotifyBadge('recent', this.#dependencies.searchHistory.getRecentSearches().length);
         this.#isPreparingSearch = false;
@@ -229,6 +241,19 @@ class SearchPageService {
             return;
         }
         this.#renderResultsView({ clearBadgesWhenEmpty: true, updateBadges: true });
+    }
+
+    async #searchPrimary(query: string, request: LatestRequestRun, fileSearchPlanned: boolean, onPrimaryRendered?: () => void): Promise<void> {
+        const { items, searchReady } = await this.#dependencies.dataController.executeSearch(query, { signal: request.signal });
+        if (request.isStale()) return;
+        const isPreparingSearch = !searchReady && !items.length && !this.#studioResults.length && this.#studioState?.type !== 'error';
+        if (isPreparingSearch) {
+            this.#showPreparingState();
+        } else {
+            this.#applyPrimaryResults(query, items, fileSearchPlanned);
+        }
+        onPrimaryRendered?.();
+        if (!isPreparingSearch && fileSearchPlanned && !request.isStale()) await this.#searchFiles(query, request);
     }
 
     async #searchFiles(normalizedQuery: string, request: LatestRequestRun): Promise<void> {
@@ -257,12 +282,35 @@ class SearchPageService {
         }
     }
 
+    async #searchStudio(query: string, request: LatestRequestRun): Promise<void> {
+        if (request.isStale()) return;
+        let items: SearchItem[] = [];
+        try {
+            ({ items } = await this.#dependencies.dataController.executeSearch(query, { studioOnly: true, signal: request.signal }));
+            if (request.isStale()) return;
+            this.#studioState = undefined;
+        } catch (error) {
+            const runtimeError = ensureError(error);
+            if (request.isStale() || isAbortError(runtimeError)) return;
+            if (runtimeError instanceof WebuiPermissionsUnavailableError) throw runtimeError;
+            this.#studioState = studioSearchUnavailable();
+        }
+        this.#studioResults = items;
+        if (this.#primaryResults === null) {
+            if (!items.length && !this.#studioState) return;
+            this.#isPreparingSearch = false;
+            this.#dependencies.view.setLoadingState(this.#dependencies.view.getUiRefs().resultsContainer, false);
+        }
+        if (this.#currentFilter !== 'recent') this.#renderResultsView({ clearBadgesWhenEmpty: true, updateBadges: true });
+    }
+
     #renderResultsView(options: SearchResultsViewOptions): void {
         this.#presenter.renderResultsState(
             {
-                primaryResults: this.#primaryResults ?? [],
+                primaryResults: [...(this.#primaryResults ?? []), ...this.#studioResults],
                 fileResults: this.#fileResults,
                 fileStatus: this.#fileStatus,
+                studioState: this.#studioState,
                 currentFilter: this.#currentFilter,
                 query: this.#searchQuery
             },
@@ -282,14 +330,13 @@ class SearchPageService {
     }
 
     #handleSearchError(error: Error): void {
-        const runtimeError = ensureError(error);
-        const permissionFailure = runtimeError instanceof WebuiPermissionsUnavailableError;
+        this.#isPreparingSearch = false;
+        const permissionFailure = error instanceof WebuiPermissionsUnavailableError;
         if (permissionFailure) {
-            this.#primaryResults = null;
-            this.#fileResults = [];
+            this.#clearResultData();
         }
-        const status = resolveSearchFailureStatusCopy(isErrorHttpStatus(runtimeError, 422), permissionFailure);
-        this.#dependencies.errors.reportError(runtimeError, {
+        const status = resolveSearchFailureStatusCopy(isErrorHttpStatus(error, 422), permissionFailure);
+        this.#dependencies.errors.reportError(error, {
             context: 'perform-search',
             userMessage: status.title
         });

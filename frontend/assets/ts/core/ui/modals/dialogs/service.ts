@@ -4,6 +4,8 @@
 import { i18n } from '@core/i18n/index.ts';
 import { toTrimmedLower } from '@core/normalize.ts';
 import { getServiceContainer } from '@core/serviceContainer.ts';
+import { toTrustedHtml } from '@core/security/public.ts';
+import { uiHtml } from '@core/security/uiHtml.ts';
 import { hasFunctionProperty, isObject, isString } from '@core/typeGuards.ts';
 import { resolveVariantIcon, VARIANT_CLASS_MAP } from '@core/ui/modals/dialogs/constants.ts';
 import { createConfirmationFlow, type ConfirmationActionButtons } from '@core/ui/modals/dialogs/confirmationFlow.ts';
@@ -66,6 +68,9 @@ const createDialogsService = (): DialogsServiceApi => {
         const variant = toTrimmedLower(config.variant || 'danger');
         const icon = config.icon !== false ? config.icon || resolveVariantIcon(variant) : null;
         const confirmVariant = config.confirmVariant || VARIANT_CLASS_MAP[variant] || 'ui-variant-danger';
+        const message = config.message || defaults.message;
+        const messageContent = config.messageAllowHTML === true ? toTrustedHtml(message) : message;
+        const confirmationMessage = config.irreversible === true ? uiHtml`${messageContent}<strong class="confirmation-warning">${i18n.t('common.cannotBeUndone')}</strong>`.html : message;
 
         const actions: ConfirmationActionButtons = Object.freeze({
             first: {
@@ -85,9 +90,9 @@ const createDialogsService = (): DialogsServiceApi => {
             title: config.title || defaults.title,
             typeTokens: ['confirmation', variant],
             icon,
-            message: config.message || defaults.message,
+            message: confirmationMessage,
             description: isString(config.description) && config.description ? config.description : null,
-            allowMessageHtml: config.messageAllowHTML === true,
+            allowMessageHtml: config.messageAllowHTML === true || config.irreversible === true,
             allowDescriptionHtml: config.descriptionAllowHTML === true,
             advisory: config.advisory,
             fields: config.fields,

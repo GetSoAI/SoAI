@@ -1,6 +1,7 @@
 /* SoAI - Confirmation modal flow management for core.dialogs [frontend/assets/ts/core/ui/modals/dialogs/confirmationFlow.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { deferUntilPresenceExitsSettle } from '@core/animations/presence/public.ts';
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { dom } from '@core/dom/dom.ts';
@@ -11,15 +12,15 @@ import { MODAL_HEADER_CLOSE_SELECTOR } from '@core/modals/headerButtons.ts';
 import { requireModalPresenter } from '@core/modals/modalPresenter.ts';
 import { attachPendingOperationCloseGuard } from '@core/modals/closeGuard.ts';
 import { runModalSession } from '@core/modals/modalSession.ts';
-import { toTrustedHtml, type TrustedHtml } from '@core/security/public.ts';
+import { toTrustedHtml } from '@core/security/public.ts';
 import { EMPTY_UI_HTML } from '@core/security/uiHtml.ts';
-import { getIconFromStringSync } from '@core/ui/icons/iconservice/public.ts';
+import { renderModalHeroIcon, type ModalHeroIconName } from '@core/ui/icons/heroIcons.ts';
 import { DeferredButtonLoading } from '@core/ui/loadingbuttons/deferredLoadingButton.ts';
 import { resolveConfirmationDom } from '@core/ui/modals/dialogs/confirmationDom.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
 
 interface NoticeSection {
-    heading: string;
+    heading?: string;
     items: readonly { label: string; detail: string }[];
 }
 
@@ -44,7 +45,7 @@ type ConfirmationDomConfig = {
     signal?: AbortSignal | undefined;
     title: string;
     typeTokens: readonly string[];
-    icon: string | null;
+    icon: ModalHeroIconName | null;
     message: string;
     description: string | null;
     allowMessageHtml: boolean;
@@ -91,8 +92,7 @@ const createConfirmationFlow = (dependencies: { modalId: string }): Confirmation
 
                 if (config.icon) {
                     iconElement.classList.remove('u-hidden');
-                    const iconHtml = getIconFromStringSync(config.icon, { size: 28 });
-                    dom.setHTML(iconElement, iconHtml, { escape: false });
+                    dom.setHTML(iconElement, renderModalHeroIcon(config.icon), { escape: false });
                 } else {
                     iconElement.classList.add('u-hidden');
                     dom.setHTML(iconElement, EMPTY_UI_HTML, { escape: false });
@@ -119,17 +119,22 @@ const createConfirmationFlow = (dependencies: { modalId: string }): Confirmation
                 const advisory = dom.create('div', { className: 'confirmation-advisory form-disclaimer u-hidden' });
                 const actionError = dom.create('div', { className: 'confirmation-advisory form-disclaimer form-disclaimer-error u-hidden', role: 'alert' });
                 const sections = dom.create('div', { className: 'notice-sections u-hidden' });
+                actionError.setAttribute('data-presence', '');
+                actionError.setAttribute('data-presence-atomic', '');
                 descriptionElement.after(...(config.fields ? [config.fields] : []), advisory, sections, actionError);
                 if (config.sections?.length) {
                     sections.classList.remove('u-hidden');
                     sections.setAttribute('tabindex', '0');
                     for (const section of config.sections) {
                         const group = dom.create('section', { className: 'notice-section' });
-                        const heading = dom.create('h3', { className: 'notice-section-heading' });
-                        dom.setText(heading, section.heading);
-                        const count = dom.create('span', { className: 'notice-section-count' });
-                        dom.setText(count, String(section.items.length));
-                        heading.append(count);
+                        if (section.heading !== undefined) {
+                            const heading = dom.create('h3', { className: 'notice-section-heading' });
+                            dom.setText(heading, section.heading);
+                            const count = dom.create('span', { className: 'notice-section-count' });
+                            dom.setText(count, String(section.items.length));
+                            heading.append(count);
+                            group.append(heading);
+                        }
                         const list = dom.create('ul', { className: 'notice-section-list' });
                         for (const item of section.items) {
                             const row = dom.create('li', { className: 'notice-section-row' });
@@ -143,7 +148,7 @@ const createConfirmationFlow = (dependencies: { modalId: string }): Confirmation
                             }
                             list.append(row);
                         }
-                        group.append(heading, list);
+                        group.append(list);
                         sections.append(group);
                     }
                 }
@@ -251,7 +256,10 @@ const createConfirmationFlow = (dependencies: { modalId: string }): Confirmation
                 action2Button.addEventListener('click', handleSecondAction, { signal });
 
                 return {
-                    dispose: () => {
+                    dispose: async () => {
+                        await new Promise<void>((resolve) => {
+                            if (!deferUntilPresenceExitsSettle(modal, resolve)) resolve();
+                        });
                         config.fields?.remove();
                         advisory.remove();
                         sections.remove();
@@ -268,4 +276,4 @@ const createConfirmationFlow = (dependencies: { modalId: string }): Confirmation
 };
 
 export { createConfirmationFlow };
-export type { ConfirmationActionButton, ConfirmationActionButtons, ConfirmationDomConfig, ConfirmationFlowApi, NoticeSection, TrustedHtml };
+export type { ConfirmationActionButton, ConfirmationActionButtons, ConfirmationDomConfig, ConfirmationFlowApi, NoticeSection };

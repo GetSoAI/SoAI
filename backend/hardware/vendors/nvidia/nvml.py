@@ -43,6 +43,7 @@ class NvmlGate:
 
     __slots__ = (
         "_lock",
+        "_runtime_lock",
         "logger",
         "nvapi_support",
         "nvidia_settings_available",
@@ -62,6 +63,7 @@ class NvmlGate:
         nvml_available: bool,
     ) -> None:
         self._lock = threading.Lock()
+        self._runtime_lock = threading.Lock()
         self.logger = logger
         self.runtime_platform = runtime_platform
         self.nvapi_support = nvapi_support
@@ -71,6 +73,11 @@ class NvmlGate:
 
     @contextmanager
     def session(self) -> Generator[None]:
+        with self._lock, self.runtime():
+            yield
+
+    @contextmanager
+    def runtime(self) -> Generator[None]:
         if not self.nvml_available:
             raise StateError(
                 "NVML is unavailable because the NVML runtime preflight did not report it usable.",
@@ -82,7 +89,7 @@ class NvmlGate:
                 "NVML is unavailable because pynvml (nvidia-ml-py) is not installed.",
                 operation="hardware.nvidia.nvml.session",
             )
-        with self._lock:
+        with self._runtime_lock:
             try:
                 init_function = active_pynvml_module.nvmlInit
             except AttributeError:
@@ -96,10 +103,16 @@ class NvmlGate:
                     "NVML functions are not callable. This indicates a corrupted pynvml installation.",
                     operation="hardware.nvidia.nvml.session",
                 )
-            init_function()
             try:
-                yield
-            finally:
+                init_function()
+            except active_pynvml_module.NVMLError as exception:
+                raise StateError(
+                    "NVML runtime initialization failed.", cause=exception
+                ) from exception
+        try:
+            yield
+        finally:
+            with self._runtime_lock:
                 try:
                     shutdown_function()
                 except RECOVERABLE_EXCEPTIONS as exception:

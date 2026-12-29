@@ -3,40 +3,36 @@
 
 from __future__ import annotations
 
-from functools import partial
 from typing import TYPE_CHECKING
 
 from core.attachments.attachment_content_validation import (
     validate_soai_file_content_part,
 )
-from core.concurrency.joined_thread_call import run_joined_thread_call
-from core.errors.exceptions import ValidationError
-from core.files.managed_storage_errors import FileStorageSecurityError
-from features.api.runtime.webui_attachments.physical_file_snapshot import (
+from core.attachments.attachment_descriptor_snapshot import (
+    close_attachment_descriptor_snapshot,
+    load_physical_attachment_snapshot,
+)
+from core.attachments.physical_attachment_files import (
     load_soai_file_attachment,
     load_soai_file_record,
 )
+from core.errors.exceptions import InsufficientDiskSpaceError, ValidationError
+from core.errors.external_service_exception import ExternalServiceError
+from core.errors.public_projection import project_public_error
+from core.files.managed_storage_errors import FileStorageSecurityError
 from features.api.runtime.webui_attachments.physical_file_text_projection import (
     file_content_header,
     file_identity_available,
     pending_file_text_part,
     ready_file_text_part,
 )
-from features.api.runtime.webui_attachments.provider_descriptor_snapshot import (
-    close_provider_descriptor_snapshot,
-)
 from features.api.runtime.webui_attachments.provider_image_projection import (
-    shape_descriptor_image_for_provider,
+    project_descriptor_image_for_provider,
+    provider_image_source_byte_limit,
 )
 from features.api.runtime.webui_attachments.provider_text_rendering import (
     build_file_content_unavailable_text,
     build_missing_text_extraction_text,
-)
-from features.api.runtime.webui_attachments.provider_video_budget import (
-    provider_video_part_key,
-)
-from features.api.runtime.webui_attachments.verified_provider_snapshot import (
-    load_verified_provider_descriptor_snapshot,
 )
 
 if TYPE_CHECKING:
@@ -45,6 +41,7 @@ if TYPE_CHECKING:
     from features.api.runtime.webui_attachments.projection_context import (
         WebuiAttachmentProjectionContext,
     )
+    from features.api.runtime.webui_attachments.provider_video_budget import ProviderVideoAllocation
 
 __all__ = ("project_soai_file_for_provider",)
 
@@ -76,43 +73,6 @@ def _video_note(reason: str | None) -> list[JSONDict]:
     return [{"type": "text", "text": reason}]
 
 
-async def _project_video_parts(
-    context: WebuiAttachmentProjectionContext,
-    *,
-    record: FileCatalogRecordWithPath,
-    attachment: JSONDict,
-    canonical_part: JSONDict,
-) -> tuple[list[JSONDict], str | None]:
-    projection_key = provider_video_part_key(canonical_part)
-    allocation = (
-        context.video_allocations.get(projection_key) if projection_key is not None else None
-    )
-    if allocation is None:
-        return ([], "Video frames were omitted by the request projection limit.")
-    try:
-        snapshot = await load_verified_provider_descriptor_snapshot(
-            context.storage_root,
-            file_content_pool=context.dependencies.file_content_pool,
-            record=record,
-            attachment=attachment,
-        )
-    except TimeoutError:
-        return ([], "File verification is temporarily unavailable. Retry this attachment read.")
-    except FileStorageSecurityError:
-        return ([], "Attachment file is unavailable.")
-    if snapshot is None:
-        return ([], "Attachment file content changed.")
-    try:
-        projected = await context.video_session.project_video(
-            content_identity=(f"{record['content_sha256']}:{record['size_bytes']}"),
-            source_path=snapshot.temp_path,
-            allocation=allocation,
-        )
-    finally:
-        close_provider_descriptor_snapshot(snapshot)
-    return (projected.copy_parts(), projected.reason)
-
-
 async def _identity_unavailable_part(
     context: WebuiAttachmentProjectionContext,
     *,
@@ -122,6 +82,8 @@ async def _identity_unavailable_part(
     try:
         if await file_identity_available(context, record=record, attachment=attachment):
             return None
+    except (ExternalServiceError, InsufficientDiskSpaceError) as exception:
+        return _unavailable_part(attachment, reason=project_public_error(exception).message)
     except TimeoutError:
         return _unavailable_part(
             attachment,
@@ -134,6 +96,7 @@ async def project_soai_file_for_provider(
     context: WebuiAttachmentProjectionContext,
     *,
     part: JSONDict,
+    video_allocation: ProviderVideoAllocation | None = None,
 ) -> list[JSONDict]:
     canonical_part = validate_soai_file_content_part(part)
     attachment = await load_soai_file_attachment(
@@ -153,133 +116,101 @@ async def project_soai_file_for_provider(
         return _unavailable_part(attachment, reason="Attachment file is unavailable.")
     parse_state = _require_parse_state(attachment)
     provider_text = attachment.get("provider_text")
-    video_parts: list[JSONDict] = []
-    video_reason: str | None = None
-    if attachment.get("preview_type") == "video" and context.vision_supported:
-        video_parts, video_reason = await _project_video_parts(
-            context,
-            record=record,
-            attachment=attachment,
-            canonical_part=canonical_part,
-        )
+    preview_type = attachment.get("preview_type")
+    image_allowed = preview_type == "image" and attachment.get("vision_input_allowed") is not False
+    project_image = image_allowed and context.vision_supported
+    if project_image and record["size_bytes"] > provider_image_source_byte_limit(
+        context.dependencies.config
+    ):
         if (
-            video_reason
-            in {
-                "Attachment file is unavailable.",
-                "Attachment file content changed.",
-                "File verification is temporarily unavailable. Retry this attachment read.",
-            }
-            and not video_parts
+            parse_state != "ready"
+            or not isinstance(provider_text, str)
+            or not provider_text.strip()
         ):
-            return _unavailable_part(attachment, reason=video_reason)
-    image_shape_failure_reason: str | None = None
-    if attachment.get("preview_type") == "image" and context.vision_supported:
-        try:
-            snapshot = await load_verified_provider_descriptor_snapshot(
+            return _unavailable_part(attachment, reason="Image source exceeded the size limit.")
+        project_image = False
+    model_vision_unavailable = image_allowed and not context.vision_supported
+    project_video = preview_type == "video" and context.vision_supported
+    pending_text = parse_state == "pending" and not model_vision_unavailable
+    snapshot = None
+    try:
+        if project_image or (project_video and video_allocation is not None) or pending_text:
+            snapshot = await load_physical_attachment_snapshot(
                 context.storage_root,
                 file_content_pool=context.dependencies.file_content_pool,
+                storage_manager=context.dependencies.storage_manager,
                 record=record,
                 attachment=attachment,
             )
-        except TimeoutError:
-            return _unavailable_part(
-                attachment,
-                reason="File verification is temporarily unavailable. Retry this attachment read.",
+            if snapshot is None:
+                return _unavailable_part(attachment, reason="Attachment file content changed.")
+        else:
+            unavailable = await _identity_unavailable_part(
+                context, record=record, attachment=attachment
             )
-        except FileStorageSecurityError:
-            return _unavailable_part(attachment, reason="Attachment file is unavailable.")
-        if snapshot is None:
-            return _unavailable_part(attachment, reason="Attachment file content changed.")
-        try:
-            image_shaper = partial(
-                shape_descriptor_image_for_provider,
+            if unavailable is not None:
+                return unavailable
+
+        shape_failure_reason: str | None = None
+        if project_image and snapshot is not None:
+            shaped = await project_descriptor_image_for_provider(
                 descriptor=snapshot.descriptor,
-                declared_content_type=str(attachment.get("mime_type") or ""),
+                camera_origin=attachment.get("upload_origin") == "composer_camera",
                 config=context.dependencies.config,
-                max_encoded_chars=context.dependencies.config.get_int(
-                    "SERVER.WEBUI.PROVIDER_IMAGE.MAX_ENCODED_CHARS",
-                ),
+                resources=context.dependencies.vision_preparation,
+                animation_budget=context.animation_budget,
+                request_context=context.request_context,
             )
-            shaped = await run_joined_thread_call(
-                image_shaper,
-                task_name="webui-attachment-provider-image-shape",
-                pool=context.dependencies.file_content_pool,
-                retain_resources_until_complete=True,
+            if shaped.parts:
+                return list(shaped.parts)
+            shape_failure_reason = shaped.failure_reason
+
+        text_part: JSONDict
+        if (
+            isinstance(provider_text, str)
+            and provider_text.strip()
+            and (parse_state == "ready" or project_image)
+        ):
+            text_part = ready_file_text_part(
+                context, attachment=attachment, provider_text=provider_text
             )
-        finally:
-            close_provider_descriptor_snapshot(snapshot)
-        if shaped.part is not None:
-            return [shaped.part]
-        image_shape_failure_reason = shaped.failure_reason
-        if isinstance(provider_text, str) and provider_text.strip():
+        elif parse_state == "failed":
+            text_part = _unavailable_part(
+                attachment, reason=str(attachment.get("parse_error") or "")
+            )[0]
+        else:
+            if model_vision_unavailable:
+                return _unavailable_part(attachment, reason="Model vision input is unavailable.")
+            if shape_failure_reason is not None:
+                return _unavailable_part(attachment, reason=shape_failure_reason)
+            if pending_text and snapshot is not None:
+                text_part = await pending_file_text_part(
+                    context, snapshot=snapshot, attachment=attachment
+                )
+            else:
+                text_part = {
+                    "type": "text",
+                    "text": build_missing_text_extraction_text(
+                        header=file_content_header(attachment)
+                    ),
+                }
+
+        if not project_video:
+            return [text_part]
+        if video_allocation is None or snapshot is None:
             return [
-                ready_file_text_part(context, attachment=attachment, provider_text=provider_text),
+                text_part,
+                *_video_note("Video frames were omitted by the request projection limit."),
             ]
-    if parse_state == "ready" and isinstance(provider_text, str) and provider_text.strip():
-        unavailable = await _identity_unavailable_part(
-            context,
-            record=record,
-            attachment=attachment,
+        projected = await context.video_session.project_video(
+            content_identity=f"{record['content_sha256']}:{record['size_bytes']}",
+            source_path=snapshot.temp_path,
+            allocation=video_allocation,
+            request_context=context.request_context,
         )
-        if unavailable is not None:
-            return unavailable
-        return [
-            ready_file_text_part(context, attachment=attachment, provider_text=provider_text),
-            *video_parts,
-            *_video_note(video_reason),
-        ]
-    if parse_state == "failed":
-        unavailable = await _identity_unavailable_part(
-            context,
-            record=record,
-            attachment=attachment,
-        )
-        if unavailable is not None:
-            return unavailable
-        return [
-            {
-                "type": "text",
-                "text": build_file_content_unavailable_text(
-                    header=file_content_header(attachment),
-                    reason=str(attachment.get("parse_error") or ""),
-                ),
-            },
-            *video_parts,
-            *_video_note(video_reason),
-        ]
-    if attachment.get("preview_type") == "image" and not context.vision_supported:
-        unavailable = await _identity_unavailable_part(
-            context,
-            record=record,
-            attachment=attachment,
-        )
-        if unavailable is not None:
-            return unavailable
-        return _unavailable_part(attachment, reason="Model vision input is unavailable.")
-    if image_shape_failure_reason is not None:
-        return _unavailable_part(attachment, reason=image_shape_failure_reason)
-    if parse_state == "ready":
-        unavailable = await _identity_unavailable_part(
-            context,
-            record=record,
-            attachment=attachment,
-        )
-        if unavailable is not None:
-            return unavailable
-        return [
-            {
-                "type": "text",
-                "text": build_missing_text_extraction_text(header=file_content_header(attachment)),
-            },
-            *video_parts,
-            *_video_note(video_reason),
-        ]
-    try:
-        return [
-            await pending_file_text_part(context, record=record, attachment=attachment),
-            *video_parts,
-            *_video_note(video_reason),
-        ]
+        return [text_part, *projected.copy_parts(), *_video_note(projected.reason)]
+    except (ExternalServiceError, InsufficientDiskSpaceError) as exception:
+        return _unavailable_part(attachment, reason=project_public_error(exception).message)
     except TimeoutError:
         return _unavailable_part(
             attachment,
@@ -287,3 +218,5 @@ async def project_soai_file_for_provider(
         )
     except FileStorageSecurityError:
         return _unavailable_part(attachment, reason="Attachment file is unavailable.")
+    finally:
+        close_attachment_descriptor_snapshot(snapshot)

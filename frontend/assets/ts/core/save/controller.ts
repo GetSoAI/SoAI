@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isPresentationOwnerActive, isPresentationOwnerCurrent, isPresentationOwnerMutationAllowed } from '@core/presentationOwner.ts';
+import { isAbortError } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { navigationResult } from '@core/navigationMiddleware.ts';
 import { registerDirtyStateGuard } from '@core/navigationGuards.ts';
@@ -20,6 +21,7 @@ type SaveControllerAttachOptions = {
     additionalDirtyEventNames?: readonly string[] | undefined;
     buttonDisabledClassName?: string | null | undefined;
     buttonDirtyClassName?: string | null | undefined;
+    hideButtonWhenClean?: boolean | undefined;
 };
 
 type CreateSaveControllerOptions = {
@@ -30,6 +32,7 @@ type CreateSaveControllerOptions = {
     units: readonly SaveUnit[];
     onSaveComplete?: (() => void | Promise<void>) | undefined;
     onSaveSettled?: ((outcome: 'saved' | 'degraded' | 'stopped') => void | Promise<void>) | undefined;
+    onSaveFailed?: ((error: Error) => void) | undefined;
     admission?: SaveAdmission | undefined;
     isCurrent?: (() => boolean) | undefined;
     isDestructionBlocked?: (() => boolean) | undefined;
@@ -128,7 +131,11 @@ const createSaveController = (options: CreateSaveControllerOptions): SaveControl
     };
     const ownsLifetime = (): boolean => !disposed && isPresentationOwnerCurrent(owner) && (options.isCurrent?.() ?? true);
     const executeSave = async (context: string): Promise<void> => {
-        const outcome = await requestSaveSafely(scope, context);
+        const outcome = await requestSaveSafely(scope, context).catch((error): never => {
+            const failure = ensureError(error);
+            if (ownsLifetime() && !isAbortError(failure)) options.onSaveFailed?.(failure);
+            throw failure;
+        });
         if (!ownsLifetime()) return;
         if (outcome === 'saved') {
             await invokeCallback(() => options.onSaveComplete?.());
@@ -215,6 +222,7 @@ const createSaveController = (options: CreateSaveControllerOptions): SaveControl
                 autoNotifyAdditionalRoots: attachOptions.autoNotifyAdditionalRoots,
                 additionalDirtyEventNames: attachOptions.additionalDirtyEventNames,
                 buttonDisabledClassName: attachOptions.buttonDisabledClassName,
+                hideButtonWhenClean: attachOptions.hideButtonWhenClean,
                 buttonDirtyClassName: attachOptions.buttonDirtyClassName
             });
             if (disposed || bindingToken !== token) {

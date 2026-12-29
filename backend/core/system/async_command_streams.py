@@ -5,22 +5,26 @@ from __future__ import annotations
 
 import asyncio
 import io
+from asyncio.subprocess import Process, SubprocessStreamProtocol
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from core.concurrency.cancellation_cleanup import wait_for_task_completion
+from core.concurrency.deadlines import MonotonicDeadline, deadline_after
 from core.concurrency.ephemeral_tasks import create_ephemeral_task
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import ProcessError, ProcessGroupCleanupError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.protocols import LoggerProtocol
-from core.timing.constants import LOCAL_IO_TIMEOUT_SEC
+from core.system.windows_process_jobs import WindowsProcessJob
+from core.timing.constants import CONTROL_TIMEOUT_SEC, LOCAL_IO_TIMEOUT_SEC, SHORT_POLL_INTERVAL_SEC
 
 if TYPE_CHECKING:
     from core.system.process_launcher import ManagedProcess
 
 __all__ = (
+    "AsyncProcessWithOwnedPipes",
     "drain_async_command_stream",
     "ManagedAsyncPipes",
     "connect_managed_process_pipes",
@@ -73,6 +77,101 @@ async def drain_async_command_stream(
                     level="warning",
                 )
                 raise
+
+
+class AsyncProcessWithOwnedPipes(Process):
+    def __init__(
+        self,
+        transport: asyncio.SubprocessTransport,
+        protocol: SubprocessStreamProtocol,
+        loop: asyncio.AbstractEventLoop,
+    ) -> None:
+        super().__init__(transport, protocol, loop)
+        self._pipe_owner = transport
+        self._windows_job: WindowsProcessJob | None = None
+        self.windows_tree_reaped = False
+
+    def close_output_pipes(self) -> None:
+        for descriptor in (1, 2):
+            if (pipe := self._pipe_owner.get_pipe_transport(descriptor)) is not None:
+                pipe.close()
+
+    @classmethod
+    async def acquire_windows_process(
+        cls,
+        creation: Coroutine[
+            None, None, tuple[asyncio.SubprocessTransport, SubprocessStreamProtocol]
+        ],
+        *,
+        deadline: MonotonicDeadline | None,
+    ) -> AsyncProcessWithOwnedPipes:
+        job = WindowsProcessJob()
+        acquisition = create_ephemeral_task(
+            creation, name="core.system.windows-contained-process", log_exceptions=False
+        )
+        process: AsyncProcessWithOwnedPipes | None = None
+        acquired = False
+        try:
+            transport, protocol = await asyncio.shield(acquisition)
+            process = cls(transport, protocol, asyncio.get_running_loop())
+            process._windows_job = job
+            if deadline is not None and deadline.expired():
+                raise TimeoutError("Contained process acquisition exceeded its deadline.")
+            job.assign_suspended_process(process.pid)
+            acquired = True
+            return process
+        finally:
+            if not acquired:
+                await wait_for_task_completion(acquisition, retain_resources_until_complete=True)
+                if (
+                    process is None
+                    and not acquisition.cancelled()
+                    and acquisition.exception() is None
+                ):
+                    transport, protocol = acquisition.result()
+                    process = cls(transport, protocol, asyncio.get_running_loop())
+                    process._windows_job = job
+                if process is None:
+                    job.close()
+                else:
+                    try:
+                        await process.close_windows_tree(
+                            deadline=deadline_after(CONTROL_TIMEOUT_SEC), terminate=True
+                        )
+                    except (OSError, ProcessError) as exception:
+                        raise ProcessGroupCleanupError(
+                            "Windows child acquisition did not verify cleanup; ownership is retained.",
+                            process=process,
+                            cause=exception,
+                        ) from exception
+
+    async def close_windows_tree(self, *, deadline: MonotonicDeadline, terminate: bool) -> None:
+        job = self._windows_job
+        if job is None:
+            if self.windows_tree_reaped:
+                return
+            raise ProcessError("Windows process-tree ownership is unavailable.")
+        if terminate:
+            if self.returncode is None:
+                self.kill()
+            job.terminate()
+        while self.returncode is None or job.active_processes():
+            if deadline.expired():
+                raise ProcessError(
+                    "Windows process-tree exit is unverified; its resources are retained."
+                )
+            await asyncio.sleep(min(SHORT_POLL_INTERVAL_SEC, deadline.remaining_seconds()))
+        writer = self.stdin
+        if writer is not None:
+            writer.close()
+            try:
+                await asyncio.wait_for(writer.wait_closed(), timeout=deadline.remaining_seconds())
+            except (BrokenPipeError, ConnectionResetError):
+                writer.transport.abort()
+        self.close_output_pipes()
+        job.close()
+        self._windows_job = None
+        self.windows_tree_reaped = True
 
 
 @dataclass(slots=True)

@@ -44,6 +44,10 @@ class ComposerDraftSaveChain {
         await next;
     }
 
+    hasPending(conversationId: string): boolean {
+        return this.#chains.has(conversationId);
+    }
+
     wait(conversationId: string): Promise<void> {
         return this.#chains.get(conversationId) ?? Promise.resolve();
     }

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, override
 
 from core.errors.exceptions import StateError
@@ -15,6 +15,7 @@ from core.orchestrator.types import MCPToolContext
 from core.runtime.request_context import RequestContext
 from core.tasks.asyncio_task_spawner import spawn_tracked_task
 from core.tasks.cancellation_ids import normalize_cancellation_id
+from core.tool_calls.canonical_requests import build_canonical_tool_call_storage_id
 from core.tool_calls.claim_state import is_waitable_active_tool_call
 from core.tool_calls.protocols import ToolCallProcessingProtocol
 from core.tool_calls.status_values import (
@@ -26,6 +27,7 @@ from orchestrator.tool_calls.claimed_call_wait import wait_for_claimed_tool_call
 from orchestrator.tool_calls.dependencies import ToolCallProcessorDependencies
 from orchestrator.tool_calls.execution import execute_single_tool_call
 from orchestrator.tool_calls.execution_inputs import prepare_tool_call_execution_input
+from orchestrator.tool_calls.parallel_execution import run_parallel_reads
 from orchestrator.tool_calls.persistence import (
     ToolCallExecutionRecord,
     ToolCallPersistenceContext,
@@ -33,6 +35,8 @@ from orchestrator.tool_calls.persistence import (
 from orchestrator.tool_calls.sequence_policy import assign_tool_call_sequences
 
 if TYPE_CHECKING:
+    from core.studio.tool_intent import StudioConversationLineage
+    from core.tool_calls.parallel_reads import ParallelReadResult
     from core.types.json import JSONDict, JSONValue
 
 __all__ = ("ToolCallProcessor",)
@@ -43,6 +47,21 @@ class ToolCallProcessor(ToolCallProcessingProtocol):
         self._deps = deps
         self._cancellation_binder = deps.cancellation_binder
         self._finalizer_tracker = deps.finalizer_tracker
+
+    @override
+    async def find_installed_ripgrep(self) -> str | None:
+        return await self._deps.tool_executor.find_installed_ripgrep()
+
+    @override
+    async def prepare_image_tool_intent(
+        self,
+        arguments: JSONDict,
+        tool_name: str = "generate_image",
+        lineage: StudioConversationLineage | None = None,
+    ) -> JSONDict | None:
+        return await self._deps.tool_executor.prepare_image_tool_intent(
+            arguments, tool_name=tool_name, lineage=lineage
+        )
 
     @override
     async def execute_tool_calls_with_events(
@@ -57,15 +76,7 @@ class ToolCallProcessor(ToolCallProcessingProtocol):
         should_persist = should_persist_visible_tool_call_rows(request_context)
         existing_calls: list[JSONDict] = []
         if should_persist:
-            assistant_turn_at_ms_value = tool_context.assistant_turn_at_ms
-            model_variant_index_value = tool_context.model_variant_index
-            if assistant_turn_at_ms_value is None or model_variant_index_value is None:
-                raise StateError("Tool call persistence requires assistant turn identity.")
-            existing_calls = await self._deps.database_tool_calls.get_tool_calls_for_assistant_turn(
-                tool_context.conv_id,
-                assistant_turn_at_ms_value,
-                model_variant_index_value,
-            )
+            existing_calls = await self._load_assistant_calls(tool_context)
         sequence_assignment = assign_tool_call_sequences(
             raw_tool_calls=raw_tool_calls,
             existing_calls=existing_calls,
@@ -95,6 +106,7 @@ class ToolCallProcessor(ToolCallProcessingProtocol):
             tool_context=tool_context,
             persist_visible_rows=should_persist,
             publish_events=self._deps.event_bus is not None,
+            observations=self._deps.observations,
         )
         results: list[JSONValue] = []
         for tool_call in normalized_calls:
@@ -143,6 +155,64 @@ class ToolCallProcessor(ToolCallProcessingProtocol):
                 ),
             )
         return results
+
+    async def _load_assistant_calls(self, tool_context: MCPToolContext) -> list[JSONDict]:
+        assistant_turn_at_ms = tool_context.assistant_turn_at_ms
+        model_variant_index = tool_context.model_variant_index
+        if assistant_turn_at_ms is None or model_variant_index is None:
+            raise StateError("Tool call persistence requires assistant turn identity.")
+        return await self._deps.database_tool_calls.get_tool_calls_for_assistant_turn(
+            tool_context.conv_id, assistant_turn_at_ms, model_variant_index
+        )
+
+    @override
+    async def execute_parallel_reads(
+        self,
+        *,
+        request_context: RequestContext,
+        tool_context: MCPToolContext,
+        raw_tool_calls: list[JSONDict],
+        logger: LoggerProtocol,
+        deadline_monotonic: float | None,
+        can_admit: Callable[[], Awaitable[bool]],
+        publish_prefix: Callable[[list[ParallelReadResult]], Awaitable[None]],
+    ) -> None:
+        if (
+            request_context.parallel_read_batch is None
+            or not should_persist_visible_tool_call_rows(request_context)
+        ):
+            raise StateError("Parallel reads require a durable assistant batch.")
+        canonical_ids: set[str] = set()
+        for call in raw_tool_calls:
+            call_id = call.get("id")
+            if not isinstance(call_id, str) or not call_id.strip():
+                raise StateError("Parallel tool call requires a stable call identifier.")
+            canonical_ids.add(
+                build_canonical_tool_call_storage_id(
+                    request_context=request_context,
+                    tool_context=tool_context,
+                    call_id=call_id,
+                )
+            )
+        if len(canonical_ids) != len(raw_tool_calls):
+            raise StateError("Parallel tool calls contain a duplicate identifier.")
+        sequence_assignment = assign_tool_call_sequences(
+            raw_tool_calls=raw_tool_calls,
+            existing_calls=await self._load_assistant_calls(tool_context),
+            matching_storage_ids=canonical_ids,
+        )
+        if len(sequence_assignment.calls) != len(raw_tool_calls):
+            raise StateError("Parallel tool call batch changed during normalization.")
+        await run_parallel_reads(
+            self._deps,
+            request_context=request_context,
+            tool_context=tool_context,
+            calls=sequence_assignment.calls,
+            logger=logger,
+            deadline_monotonic=deadline_monotonic,
+            can_admit=can_admit,
+            publish_prefix=publish_prefix,
+        )
 
     async def _wait_for_active_tool_call(
         self,

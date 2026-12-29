@@ -17,7 +17,11 @@ from app.backup.logs_export_failures import logs_export_failure, project_logs_ex
 from app.backup.logs_export_selection import resolve_logs_export_file_paths
 from core.archives.resource_limits import ArchivePlanningBudget, default_archive_resource_limits
 from core.archives.zip_creation_models import ZipArchiveResult
-from core.archives.zip_writing import remove_completed_zip_archive, write_zip_archive
+from core.archives.zip_writing import (
+    LOGS_EXPORT_ARCHIVE_PREFIX,
+    remove_completed_zip_archive,
+    write_zip_archive,
+)
 from core.concurrency.bounded_blocking import BoundedBlockingPool
 from core.concurrency.cancellation import TaskCancelledError, check_cancellation_deadline
 from core.concurrency.cancellation_cleanup import (
@@ -36,10 +40,8 @@ from core.files.file_identity import FileIdentity
 from core.files.managed_path_access import stat_managed_path
 from core.files.managed_storage_errors import FileStorageSecurityError
 from core.files.path_policy import is_path_inside_directory, is_path_within_base, is_same_path
-from core.files.temp_directory_scope import (
-    create_scoped_temp_directory,
-    remove_scoped_temp_directory,
-)
+from core.files.temp_directory_scope import create_scoped_temp_directory
+from core.filesystem.directory_removal import remove_directory_tree_if_present
 from core.hardware.protocols_storage import StorageManagerProtocol
 from core.hardware.reservation_claims import claim_reserved_write
 from core.hardware.reservation_exceptions import preserve_primary_exception_cleanup_failure
@@ -91,7 +93,7 @@ async def create_logs_export_archive(
                     task_name="logs-export-service-cleanup",
                     retain_resources_until_complete=True,
                 )
-            except OSError as cleanup_exception:
+            except (OSError, StateError, SecurityError) as cleanup_exception:
                 log_exception(
                     get_logger(LOGGER_NAME),
                     cleanup_exception,
@@ -151,7 +153,7 @@ async def _run_logs_export_preparation(
                     task_name="logs-export-cancelled-result",
                     retain_resources_until_complete=True,
                 )
-            except OSError as cleanup_exception:
+            except (OSError, StateError, SecurityError) as cleanup_exception:
                 log_exception(
                     get_logger(LOGGER_NAME),
                     cleanup_exception,
@@ -292,12 +294,12 @@ def _prepare_logs_export(
                         cancellation_event=cancellation_event,
                         deadline=deadline,
                         operation="logs.export",
-                        prefix=".tmp.logs-export-",
+                        prefix=LOGS_EXPORT_ARCHIVE_PREFIX,
                     )
         finally:
             primary_exception = sys.exception()
             try:
-                remove_scoped_temp_directory(snapshot)
+                remove_directory_tree_if_present(snapshot)
             except OSError as cleanup_exception:
                 if primary_exception is None:
                     raise
@@ -312,7 +314,7 @@ def _prepare_logs_export(
             primary_exception = sys.exception()
             try:
                 remove_completed_zip_archive(result)
-            except OSError as cleanup_exception:
+            except (OSError, StateError, SecurityError) as cleanup_exception:
                 if primary_exception is None:
                     raise
                 primary_exception.add_note(

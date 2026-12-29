@@ -12,7 +12,7 @@ from core.hardware.gpu_physical_observations import read_gpu_physical_identity
 from core.serialization.json_parsing import MAX_JSON_NESTING_DEPTH, parse_json_value
 from core.types.json_value import require_json_dict
 from core.validation.strict_integer import is_strict_int
-from core.validation.strings import require_canonical_trimmed_json_text
+from core.validation.strings import coerce_optional_trimmed_str, require_canonical_trimmed_json_text
 from hardware.gpu_inventory.physical_binding import match_gpu_physical_identity
 
 if TYPE_CHECKING:
@@ -34,6 +34,11 @@ class IntelDiscoveryDevice:
     pci_bdf_observations: tuple[str, ...]
     device_state: str | None
     recovery_action: str | None
+    device_name: str | None
+
+    @property
+    def requires_recovery(self) -> bool:
+        return self.device_state not in (None, "normal") or self.recovery_action is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +112,7 @@ def acquire_intel_discovery_observations(
                 (pci,) if pci is not None else (),
                 _observed_text(row.get("device_state")),
                 _observed_text(row.get("recovery_action")),
+                coerce_optional_trimmed_str(row.get("device_name")),
             )
         )
         candidates.append(candidate)

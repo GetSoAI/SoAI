@@ -8,6 +8,8 @@ param(
     [Parameter(Mandatory=$true)][string]$ClassificationPath,
     [string]$CandidateLauncherPath = '',
     [string]$CandidateSourceRoot = '',
+    [switch]$CheckRetainedPlugins,
+    [switch]$Uninstall,
     [switch]$RemoveApplicationData,
     [ValidateSet('Target','Transactions')][string]$Mode = 'Target'
 )
@@ -56,6 +58,18 @@ $nativeRoot = ConvertTo-InstallerFilesystemPath $root
 $verificationBackend = Join-Path $root 'backend'
 if ([string]::IsNullOrWhiteSpace($CandidateLauncherPath)) { throw 'The current control launcher is required to verify installation process ownership.' }
 [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((ConvertTo-InstallerFilesystemPath $CandidateLauncherPath))) | Out-Null
+if ($CheckRetainedPlugins) {
+    $classifiedRoot = [IO.File]::ReadAllText($ClassificationPath + '.target-root', [Text.Encoding]::Unicode)
+    if ([IO.File]::ReadAllText($ClassificationPath, [Text.Encoding]::ASCII) -cne 'retained-data' -or
+        ![String]::Equals($root, $classifiedRoot, [StringComparison]::OrdinalIgnoreCase) -or
+        [IO.File]::Exists($nativeRoot + '\VERSION')) {
+        throw 'The retained SoAI installation changed during admission. Retry Setup.'
+    }
+    $manifest = Join-Path ([IO.Path]::GetDirectoryName($CandidateLauncherPath)) 'retained-candidate-files.txt'
+    if (![SoAILauncher.SynchronousUninstall]::IsPluginPayloadAbsent($root, $manifest)) {
+        throw 'A retained plugin path conflicts with the installer. Preserve the affected files and resolve the conflict before retrying.'
+    }
+}
 $classification = 'fresh'
 if ($Mode -eq 'Target' -and [IO.Directory]::Exists($nativeRoot) -and [IO.Directory]::GetFileSystemEntries($nativeRoot).Length -gt 0) {
     if (![IO.File]::Exists($nativeRoot + '\.soai-install-root') -and
@@ -69,6 +83,7 @@ if ($Mode -eq 'Target' -and [IO.Directory]::Exists($nativeRoot) -and [IO.Directo
     $retainedSupport = $nativeRoot + '\installer-support'
     if ([IO.File]::Exists($retainedMarker) -and ![IO.File]::Exists($nativeRoot + '\VERSION') -and
         ([IO.File]::GetAttributes($retainedMarker) -band [IO.FileAttributes]::ReparsePoint) -eq 0 -and
+        [IO.FileInfo]::new($retainedMarker).Length -le 128 -and
         [IO.File]::ReadAllText($retainedMarker).TrimEnd([char[]]"`r`n") -cmatch '\ASoAI Windows Installer Root(?:\r\nVersion=[0-9]+\.[0-9]+\.[0-9]+)?\z' -and
         ![IO.File]::Exists($retainedData) -and
         (![IO.Directory]::Exists($retainedData) -or ([IO.File]::GetAttributes($retainedData) -band [IO.FileAttributes]::ReparsePoint) -eq 0) -and
@@ -77,12 +92,45 @@ if ($Mode -eq 'Target' -and [IO.Directory]::Exists($nativeRoot) -and [IO.Directo
         $classification = 'retained-data'
     }
 }
+function Assert-RetainedUpgrade {
+    param([string]$Marker, [string]$CandidateVersion)
+    $attributes = [IO.File]::GetAttributes($Marker)
+    if ($attributes -band ([IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint)) {
+        throw 'The retained SoAI installation marker must be a regular file.'
+    }
+    $stream = [IO.File]::OpenRead($Marker)
+    try {
+        $bytes = New-Object byte[] 129
+        $count = $stream.Read($bytes, 0, $bytes.Length)
+        if ($count -gt 128 -or $stream.Length -ne $count) { throw 'Cannot verify the retained SoAI version.' }
+        $contents = [Text.Encoding]::ASCII.GetString($bytes, 0, $count)
+    } finally { $stream.Dispose() }
+    if ($contents -cnotmatch '\ASoAI Windows Installer Root\r\nVersion=([1-9][0-9]*(?:\.(?:0|[1-9][0-9]*)){2})(?:\r\n)?\z' -or $Matches[1].Length -gt 64) {
+        throw 'Restore the versioned SoAI installation marker before reusing retained data.'
+    }
+    $installed = [version]$Matches[1]
+    $candidate = [version]$CandidateVersion
+    if ($installed -lt [version]'1.1.0') { throw 'Install SoAI 1.1.0 first, then retry.' }
+    if ($candidate -lt $installed) { throw 'This release is older than the retained SoAI installation.' }
+    $bridge = "$($installed.Major + 1).0.0"
+    if ($candidate.Major -gt $installed.Major -and $CandidateVersion -cne $bridge) {
+        throw "Install SoAI $bridge first, then retry. Keep the retained data."
+    }
+}
+if (!$Uninstall -and ($classification -eq 'retained-data' -or $CheckRetainedPlugins)) {
+    Assert-RetainedUpgrade -Marker ($nativeRoot + '\.soai-install-root') -CandidateVersion $CandidateVersion
+}
 foreach ($metadata in @('.soai_install_manifest.json', 'release-info-v1.json')) {
     $path = $nativeRoot + '\' + $metadata
     if ([IO.Directory]::Exists($path)) { throw 'Existing installation identity storage is not a regular file. Preserve it for repair.' }
     if ([IO.File]::Exists($path)) {
         if (([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Existing installation identity storage is redirected. Preserve it for repair.' }
-        $identity = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+        try {
+            $identity = [IO.File]::ReadAllText($path) | ConvertFrom-Json -ErrorAction Stop
+        }
+        catch {
+            throw 'SoAI could not read its installation identity. Keep the existing files and repair the installation metadata before retrying.'
+        }
         if ($identity.schema_version -ne 1 -or $identity.product -cne 'SoAI' -or $identity.edition -cne 'soai-core') {
             throw 'The existing installation identity is invalid or belongs to another edition.'
         }
@@ -109,7 +157,7 @@ function Get-CompletedUpdateTransactions {
 }
 
 function Invoke-InstalledUpdateMaintenance {
-    param([Parameter(Mandatory=$true)][string]$Source)
+    param([Parameter(Mandatory=$true)][string]$Source, [string[]]$Arguments = @())
     $installedPython = $nativeRoot + '\soai_main_venv\Scripts\python.exe'
     if (![IO.File]::Exists($installedPython) -or ![IO.Directory]::Exists($nativeRoot + '\backend')) {
         throw 'Installed transaction verification is unavailable. Preserve the transaction and restore the managed interpreter before retrying.'
@@ -119,7 +167,7 @@ function Invoke-InstalledUpdateMaintenance {
     try {
         $env:PYTHONPATH = $verificationBackend
         $env:PYTHONDONTWRITEBYTECODE = '1'
-        & $installedPython -B -P -c $Source $root | Out-Host
+        & $installedPython -B -P -c $Source $root @Arguments | Out-Host
     }
     finally {
         $env:PYTHONPATH = $priorPythonPath
@@ -132,6 +180,11 @@ try {
 $transactions = @(Get-RetainedUpdateTransactions)
 if ($Mode -eq 'Transactions') {
     if (![String]::IsNullOrWhiteSpace($CandidateSourceRoot)) {
+        $classification = [IO.File]::ReadAllText($ClassificationPath, [Text.Encoding]::ASCII)
+        $classifiedRoot = [IO.File]::ReadAllText($ClassificationPath + '.target-root', [Text.Encoding]::Unicode)
+        if ($classification -cne 'existing' -or ![String]::Equals($root, $classifiedRoot, [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'The staged upgrade does not match the verified existing installation.'
+        }
         $CandidateSourceRoot = [IO.Path]::GetFullPath($CandidateSourceRoot)
         $expectedSource = Join-Path ([IO.Path]::GetDirectoryName($CandidateLauncherPath)) 'candidate'
         if (![String]::Equals($CandidateSourceRoot, [IO.Path]::GetFullPath($expectedSource), [StringComparison]::OrdinalIgnoreCase)) { throw 'Transaction verification does not identify the owning installer candidate stage.' }
@@ -251,6 +304,14 @@ if os.path.lexists(transaction):
         $env:PYTHONPATH = $priorPythonPath
         $env:PYTHONDONTWRITEBYTECODE = $priorBytecode
     }
+}
+if ($Mode -eq 'Transactions' -and $classification -eq 'existing' -and ![String]::IsNullOrWhiteSpace($CandidateSourceRoot)) {
+    Invoke-InstalledUpdateMaintenance -Arguments @($CandidateVersion) -Source @'
+import sys
+from app.updater.installation_plugin_upgrade import main
+sys.exit(main(['admit', '--base-path', sys.argv[1], '--edition', 'soai-core', '--target-version', sys.argv[2]]))
+'@
+    if ($LASTEXITCODE -ne 0) { throw 'Upgrade support verification failed. The setup details identify the required bridge or metadata repair. Existing files and data were retained.' }
 }
 $config = $nativeRoot + '\soai.exe.config'
 if (!$RemoveApplicationData -and [IO.File]::Exists($config)) {

@@ -1,6 +1,9 @@
 /* SoAI - Chat page core effects [frontend/assets/ts/pages/chat/controllers/actionhandlers/core/effects.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isAbortError } from '@core/errors/abort.ts';
+import { ensureError } from '@core/errors/coerce.ts';
+import { notifyHandledOperationError } from '@core/operationErrorNotifier.ts';
 import type { ChatConversationActionPort, ChatConversationActionsControllerContract, ChatExecutionActionPort } from '@pages/chat/controllers/actionhandlers/core/contracts.ts';
 
 interface ChatActionEffectsHost {
@@ -32,17 +35,19 @@ const isCurrentConversationExecuting = (host: ChatActionEffectsHost): boolean =>
     return host.conversation.isExecuting(conversationId);
 };
 
-const isCurrentConversationChatStreaming = (host: ChatActionEffectsHost): boolean => {
-    const conversationId = host.conversation.currentId();
-    if (!conversationId) {
-        return false;
-    }
-    return host.conversation.isStreaming(conversationId);
-};
-
 const runCollapsedUiTask = (host: ChatActionEffectsHost, operationId: string, task: () => Promise<void> | void): void => {
     collapseSidebarIfNarrowViewport(host);
     host.execution.run(operationId, task);
+};
+
+const submitWithFailureReport = async (host: Pick<ChatActionEffectsHost, 'conversation'>, submit: () => Promise<void>): Promise<void> => {
+    try {
+        await submit();
+    } catch (error) {
+        const failure = ensureError(error);
+        if (isAbortError(failure) || notifyHandledOperationError(failure)) throw failure;
+        host.conversation.reportFailure(failure);
+    }
 };
 
 const runCollapsedAction = (host: ChatActionEffectsHost, action: () => void): void => {
@@ -110,4 +115,4 @@ const createMappedActionHandlers = <ActionId extends string>(handlers: Record<Ac
     return mappedHandlers;
 };
 
-export { collapseSidebarIfNarrowViewport, createCollapsedActionHandler, createCollapsedActionHandlers, createCollapsedElementActionHandler, createMappedActionHandlers, createPreventDefaultStoppedActionHandler, createStoppedPropagationActionHandler, isCurrentConversationChatStreaming, isCurrentConversationExecuting, requireCurrentConversationId, runCollapsedUiTask, runConversationControllerAction, runConversationControllerUiTask, withStoppedPropagation };
+export { collapseSidebarIfNarrowViewport, createCollapsedActionHandler, createCollapsedActionHandlers, createCollapsedElementActionHandler, createMappedActionHandlers, createPreventDefaultStoppedActionHandler, createStoppedPropagationActionHandler, isCurrentConversationExecuting, requireCurrentConversationId, runCollapsedUiTask, runConversationControllerAction, runConversationControllerUiTask, withStoppedPropagation, submitWithFailureReport };

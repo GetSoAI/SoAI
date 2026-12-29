@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING
 
 from fastapi import Request
 from starlette.responses import JSONResponse
 
+from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.errors.exceptions import SecurityError, ValidationError
 from core.files.workspace_virtual_paths import (
     user_virtual_path_from_conversation_virtual_path,
@@ -26,6 +28,7 @@ from features.api.runtime.context import ApiContext
 from features.api.runtime.current_user import CurrentUser
 
 if TYPE_CHECKING:
+    from core.concurrency.deadlines import MonotonicDeadline
     from core.types.json import JSONDict
     from features.api.runtime.conversation_workspace_scope import (
         ConversationWorkspaceScope,
@@ -34,7 +37,6 @@ if TYPE_CHECKING:
 __all__ = (
     "ResolvedSoaiPath",
     "SoaiPathRouteTarget",
-    "resolve_soai_path_for_request",
     "resolve_soai_path_route_target",
     "unavailable_soai_path_response",
     "user_virtual_path_for_soai_path",
@@ -60,54 +62,29 @@ def unavailable_soai_path_response() -> JSONResponse:
     return JSONResponse(content={"state": "unavailable"}, headers=no_store_headers())
 
 
-async def _canonical_for_request(
+async def resolve_soai_path_route_target(
+    target: SoaiPathRouteTarget,
     *,
-    request: Request,
-    conv_id: str,
-    body: SoaiPathOperationRequest,
-    current_user: CurrentUser,
-    api_context: ApiContext,
-) -> tuple[ConversationWorkspaceScope, JSONDict]:
-    scope = await conversation_soai_path_scope(
-        request=request,
-        conv_id=conv_id,
-        current_user=current_user,
-        api_context=api_context,
-    )
-    return scope, canonical_soai_path_part(scope, body)
-
-
-async def resolve_soai_path_for_request(
-    *,
-    request: Request,
-    conv_id: str,
-    body: SoaiPathOperationRequest,
-    current_user: CurrentUser,
-    api_context: ApiContext,
+    deadline: MonotonicDeadline,
 ) -> ResolvedSoaiPath | JSONResponse:
     try:
-        scope, canonical = await _canonical_for_request(
-            request=request,
-            conv_id=conv_id,
-            body=body,
-            current_user=current_user,
-            api_context=api_context,
+        scope = await conversation_soai_path_scope(
+            request=target.request,
+            conv_id=target.conv_id,
+            current_user=target.current_user,
+            api_context=target.api_context,
+            deadline=deadline,
+        )
+        canonical = await run_joined_thread_call(
+            partial(canonical_soai_path_part, scope, target.body, deadline=deadline),
+            task_name="webui-soai-path-operation-resolve",
+            pool=target.api_context.dependencies.file_content_pool,
+            admission_deadline=deadline,
+            retain_resources_until_complete=True,
         )
     except (OSError, SecurityError, ValidationError):
         return unavailable_soai_path_response()
     return ResolvedSoaiPath(scope=scope, canonical=canonical)
-
-
-async def resolve_soai_path_route_target(
-    target: SoaiPathRouteTarget,
-) -> ResolvedSoaiPath | JSONResponse:
-    return await resolve_soai_path_for_request(
-        request=target.request,
-        conv_id=target.conv_id,
-        body=target.body,
-        current_user=target.current_user,
-        api_context=target.api_context,
-    )
 
 
 def user_virtual_path_for_soai_path(

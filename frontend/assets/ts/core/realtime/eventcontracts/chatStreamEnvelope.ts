@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isJsonObject, type JsonValue } from '@core/types/jsonValues.ts';
-import { isNonNegativeInteger, isPositiveInteger, isString } from '@core/typeGuards.ts';
+import { isNonNegativeInteger, isNumber, isPositiveInteger, isString } from '@core/typeGuards.ts';
+import { secondsToMs } from '@core/time/durations.ts';
+import { isEpochMsNumber } from '@core/time/epochMs.ts';
 import { WEBSOCKET_EVENT_TYPES } from '@core/websocketEvents.ts';
 import { resolveAssistantMessageIdentity } from '@core/chat/assistantIdentity.ts';
 import { toTrimmedString } from '@core/normalize.ts';
@@ -32,10 +34,17 @@ const normalizeChatStreamEventPayload = (eventType: string, payload: JsonValue):
 type ChatStreamTimelineEvent = {
     sequence: number;
     eventType: string;
+    createdAtMs?: number;
     payload: ChatStreamEventPayload;
 };
 
 type ChatStreamEventEnvelope = ChatStreamTimelineEvent & { type: string; userId: number; convId: string; requestId: string };
+
+const resolveEventCreatedAtMs = (timestampSeconds: JsonValue | undefined): number | null => {
+    if (!isNumber(timestampSeconds)) return null;
+    const createdAtMs = Math.floor(secondsToMs(timestampSeconds));
+    return isEpochMsNumber(createdAtMs) ? createdAtMs : null;
+};
 
 const parseChatStreamEventEnvelope = (value: JsonValue): ChatStreamEventEnvelope | null => {
     if (!isJsonObject(value)) {
@@ -60,6 +69,7 @@ const parseChatStreamEventEnvelope = (value: JsonValue): ChatStreamEventEnvelope
     if (payload === undefined) return null;
     const normalizedPayload = normalizeChatStreamEventPayload(eventType, payload);
     if (normalizedPayload === null) return null;
+    const createdAtMs = resolveEventCreatedAtMs(value['timestamp']);
     return {
         type: WEBSOCKET_EVENT_TYPES.CHAT_STREAM_EVENT,
         userId,
@@ -67,6 +77,7 @@ const parseChatStreamEventEnvelope = (value: JsonValue): ChatStreamEventEnvelope
         requestId: requestId.trim(),
         sequence,
         eventType,
+        ...(createdAtMs === null ? {} : { createdAtMs }),
         payload: normalizedPayload
     };
 };

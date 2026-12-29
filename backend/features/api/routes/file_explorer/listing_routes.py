@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import Depends, Query, Request
 from fastapi.responses import JSONResponse
@@ -12,8 +12,10 @@ from core.audit.constants import (
     AUDIT_FILE_EXPLORER_LIST,
     AUDIT_FILE_EXPLORER_READ,
 )
+from core.errors.exceptions import ValidationError
 from core.logging.trace import get_logger
 from core.state.access import AccessAction
+from features.api.middleware.acl_enforcement import request_has_action
 from features.api.routes.file_explorer.listing_serialization import (
     serialize_list_result,
 )
@@ -138,6 +140,8 @@ def register_routes(routers: ApiRouters) -> None:
     async def read_text_file(
         request: Request,
         path: str = Query(description="Virtual path of text file"),
+        preview: bool = False,
+        encoding: Literal["windows-1252"] | None = None,
         current_user: CurrentUser = Depends(get_current_user),
         api_context: ApiContext = Depends(resolve_api_context),
     ) -> JSONResponse:
@@ -150,6 +154,24 @@ def register_routes(routers: ApiRouters) -> None:
 
         async def run() -> JSONDict:
             canonical_path = canonicalize_virtual_path(scope_context.root_scope, path)
+            if preview:
+                result = await scope_context.file_explorer_core.read_text_preview(
+                    scope_context.root_scope,
+                    canonical_path,
+                    writable=await request_has_action(request, AccessAction.FILE_EXPLORER_WRITE),
+                    windows_1252=encoding is not None,
+                )
+                return {
+                    "path": canonical_path,
+                    "content": result.content,
+                    "encoding": result.encoding,
+                    "size_bytes": result.size_bytes,
+                    "truncated": result.truncated,
+                    "editable": result.sha256 is not None,
+                    "sha256": result.sha256,
+                }
+            if encoding is not None:
+                raise ValidationError("Encoding selection requires preview mode.")
             content = await scope_context.file_explorer_core.read_text_file(
                 scope_context.root_scope,
                 canonical_path,

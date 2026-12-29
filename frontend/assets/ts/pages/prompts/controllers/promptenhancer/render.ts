@@ -4,12 +4,17 @@
 import { i18n } from '@core/i18n/index.ts';
 import { getCurrentLocale } from '@core/languageservice/service.ts';
 import { modalUiSelector } from '@core/modals/uiIds.ts';
+import { dom } from '@core/dom/dom.ts';
 import { replaceSelectOptions, type SelectOptionDefinition } from '@core/dom/selectOptions.ts';
 import { setSelectValueAndSyncDefault } from '@core/dom/selectSelection.ts';
 import { setStatusSurface } from '@core/ui/statusSurface.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
 import { resolvePromptEnhancerDisabledReason } from '@pages/prompts/controllers/promptenhancer/catalog.ts';
-import type { PromptEnhancerHost, PromptEnhancerModelCatalogState, PromptEnhancerRunState } from '@pages/prompts/controllers/promptenhancer/types.ts';
+import type { PromptEnhancerHost, PromptEnhancerModelCatalogState, PromptEnhancerModelLabels, PromptEnhancerRunState } from '@pages/prompts/controllers/promptenhancer/types.ts';
+
+const syncTextContent = (element: HTMLElement, text: string): void => {
+    if (element.textContent !== text) element.textContent = text;
+};
 
 const setButtonState = (host: PromptEnhancerHost, modalRoot: HTMLElement, selector: string, enabled: boolean, title: string | null = null): void => {
     const candidate = host.pageDom.requireHTMLElement(selector, modalRoot);
@@ -28,7 +33,7 @@ const renderRunButton = (host: PromptEnhancerHost, modalRoot: HTMLElement, state
     }
     const isStreaming = state.status === 'streaming';
     const label = isStreaming ? i18n.t('prompts.enhancer.actions.stop') : i18n.t('prompts.enhancer.actions.run');
-    candidate.textContent = label;
+    syncTextContent(candidate, label);
     candidate.setAttribute('aria-label', label);
     candidate.classList.toggle('ui-variant-danger', isStreaming);
     candidate.classList.toggle('ui-variant-warning', false);
@@ -41,34 +46,13 @@ const renderRunButton = (host: PromptEnhancerHost, modalRoot: HTMLElement, state
 const updateStatusBadge = (host: PromptEnhancerHost, modalRoot: HTMLElement, state: PromptEnhancerRunState): void => {
     const modalId = modalRoot.id;
     const badge = host.pageDom.requireHTMLElement(modalUiSelector(modalId, 'status-badge'), modalRoot);
-    const led = host.pageDom.requireHTMLElement(modalUiSelector(modalId, 'status-led'), modalRoot);
-    const classes = ['success', 'error', 'warning', 'neutral'];
-    classes.forEach((className) => badge.classList.remove(className));
-    const ledColors = ['green', 'red', 'orange', 'grey'];
-    ledColors.forEach((className) => led.classList.remove(className));
-
-    const { status } = state;
-    setTooltipText(badge, status === 'aborted' ? i18n.t('prompts.enhancer.errors.aborted') : state.statusMessage);
-    if (status === 'success') {
-        badge.classList.add('success');
-        led.classList.add('green');
-        return;
-    }
-    if (status === 'error') {
-        badge.classList.add('error');
-        led.classList.add('red');
-        return;
-    }
-    if (status === 'streaming') {
-        badge.classList.add('warning');
-        led.classList.add('orange');
-        return;
-    }
-    badge.classList.add('neutral');
-    led.classList.add(status === 'aborted' ? 'orange' : 'grey');
+    const tones: Record<PromptEnhancerRunState['status'], string> = { idle: 'neutral', streaming: 'status-blue', success: 'success', error: 'error', aborted: 'neutral' };
+    for (const tone of Object.values(tones)) badge.classList.remove(tone);
+    badge.classList.add(tones[state.status]);
+    setTooltipText(badge, state.status === 'aborted' ? i18n.t('prompts.enhancer.errors.aborted') : state.statusMessage);
 };
 
-const renderModelSelect = (host: PromptEnhancerHost, modalRoot: HTMLElement, state: PromptEnhancerRunState, catalog: PromptEnhancerModelCatalogState): void => {
+const renderModelSelect = (host: PromptEnhancerHost, modelLabels: PromptEnhancerModelLabels, modalRoot: HTMLElement, state: PromptEnhancerRunState, catalog: PromptEnhancerModelCatalogState): void => {
     const modalId = modalRoot.id;
     const selectCandidate = host.pageDom.requireHTMLElement(modalUiSelector(modalId, 'model-select'), modalRoot);
     if (!(selectCandidate instanceof HTMLSelectElement)) {
@@ -101,7 +85,7 @@ const renderModelSelect = (host: PromptEnhancerHost, modalRoot: HTMLElement, sta
         select.disabled = true;
         return;
     }
-    const entries: SelectOptionDefinition[] = sorted.map((modelId) => ({ value: modelId, label: modelId }));
+    const entries: SelectOptionDefinition[] = sorted.map((modelId) => ({ value: modelId, label: modelLabels.resolve(modelId) }));
     if (!state.modelId || !catalog.availableModelIds.has(state.modelId)) entries.unshift({ value: state.modelId ?? '', label: state.modelId ? i18n.t('prompts.enhancer.disabled.unavailable', { model: state.modelId }) : i18n.t('prompts.enhancer.disabled.noModel'), disabled: true });
     replaceSelectOptions(select, entries);
     select.disabled = state.status === 'streaming' || sorted.length === 0;
@@ -119,13 +103,14 @@ const renderPromptEnhancerOutput = (host: PromptEnhancerHost, modalRoot: HTMLEle
     waitMessage.classList.toggle('u-hidden', !state.showWaitMessage);
     output.classList.toggle('u-hidden', showSpinner);
 
-    output.textContent = '';
-    output.classList.remove('prompt-enhancer-output--plain');
+    output.classList.toggle('prompt-enhancer-output--plain', state.output.length > 0);
     if (!state.output) {
         if (state.status === 'idle') {
             const hint = i18n.t('prompts.enhancer.outputHint');
             const action = i18n.t('prompts.enhancer.actions.run');
             const index = hint.indexOf(action);
+            if (output.textContent === hint && (index === -1 || dom.resolve('.prompt-enhancer-output-hint-action', output) !== null)) return;
+            output.textContent = '';
             if (index === -1) {
                 output.textContent = hint;
             } else {
@@ -143,19 +128,18 @@ const renderPromptEnhancerOutput = (host: PromptEnhancerHost, modalRoot: HTMLEle
                 }
             }
         } else {
-            output.textContent = '';
+            syncTextContent(output, '');
         }
         return;
     }
-    output.textContent = state.output;
-    output.classList.add('prompt-enhancer-output--plain');
+    syncTextContent(output, state.output);
 };
 
-const renderPromptEnhancerState = (host: PromptEnhancerHost, modalRoot: HTMLElement, state: PromptEnhancerRunState, catalog: PromptEnhancerModelCatalogState, syntaxHighlighter: { detectLanguage(content: string): string; highlight(content: string, language: string): DocumentFragment | Node | string }): void => {
+const renderPromptEnhancerState = (host: PromptEnhancerHost, modalRoot: HTMLElement, state: PromptEnhancerRunState, catalog: PromptEnhancerModelCatalogState, syntaxHighlighter: { detectLanguage(content: string): string; highlight(content: string, language: string): DocumentFragment | Node | string }, modelLabels: PromptEnhancerModelLabels): void => {
     const modalId = modalRoot.id;
     const status = host.pageDom.requireHTMLElement(modalUiSelector(modalId, 'status-value'), modalRoot);
     const error = host.pageDom.requireHTMLElement(modalUiSelector(modalId, 'error'), modalRoot);
-    status.textContent = state.statusMessage;
+    syncTextContent(status, state.statusMessage);
     setStatusSurface({
         surface: error,
         message: state.errorMessage || null
@@ -170,7 +154,7 @@ const renderPromptEnhancerState = (host: PromptEnhancerHost, modalRoot: HTMLElem
     doneLed.classList.toggle('prompt-enhancer-done-led--streaming', isStreaming);
 
     updateStatusBadge(host, modalRoot, state);
-    renderModelSelect(host, modalRoot, state, catalog);
+    renderModelSelect(host, modelLabels, modalRoot, state, catalog);
     const modelHelp = host.pageDom.requireHTMLElement(modalUiSelector(modalId, 'model-help'), modalRoot);
     setStatusSurface({
         surface: modelHelp,
@@ -179,19 +163,19 @@ const renderPromptEnhancerState = (host: PromptEnhancerHost, modalRoot: HTMLElem
 
     const originalPane = host.pageDom.requireHTMLElement(modalUiSelector(modalId, 'original-pane'), modalRoot);
     const original = host.pageDom.requireHTMLElement(modalUiSelector(modalId, 'original'), modalRoot);
-    original.textContent = state.source?.content || '';
+    syncTextContent(original, state.source?.content || '');
     const showOriginal = state.showOriginal;
     originalPane.classList.toggle('u-hidden', !showOriginal);
     originalPane.setAttribute('aria-hidden', showOriginal ? 'false' : 'true');
 
     const originalCharCount = host.pageDom.requireHTMLElement(modalUiSelector(modalId, 'original-char-count'), modalRoot);
     const originalCount = state.source?.content.length ?? 0;
-    originalCharCount.textContent = originalCount > 0 ? i18n.t('prompts.enhancer.panes.charCount', { count: i18n.formatNumber(originalCount) }) : '';
+    syncTextContent(originalCharCount, originalCount > 0 ? i18n.t('prompts.enhancer.panes.charCount', { count: i18n.formatNumber(originalCount) }) : '');
     originalCharCount.classList.toggle('u-hidden', originalCount === 0);
 
     const enhancedCharCount = host.pageDom.requireHTMLElement(modalUiSelector(modalId, 'enhanced-char-count'), modalRoot);
     const enhancedCount = state.output.length;
-    enhancedCharCount.textContent = enhancedCount > 0 ? i18n.t('prompts.enhancer.panes.charCount', { count: i18n.formatNumber(enhancedCount) }) : '';
+    syncTextContent(enhancedCharCount, enhancedCount > 0 ? i18n.t('prompts.enhancer.panes.charCount', { count: i18n.formatNumber(enhancedCount) }) : '');
     enhancedCharCount.classList.toggle('u-hidden', enhancedCount === 0);
 
     const panes = host.pageDom.requireHTMLElement(modalUiSelector(modalId, 'panes'), modalRoot);

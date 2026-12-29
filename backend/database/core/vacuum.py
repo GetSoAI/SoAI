@@ -5,17 +5,27 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import tempfile
 import threading
 import time
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from core.concurrency.deadlines import MonotonicDeadline
 from core.config.byte_sizes import GIB_BYTES, MIB_BYTES
 from core.database.vacuum_result import DatabaseVacuumResult, DatabaseVacuumStatusValue
+from core.errors.exceptions import InsufficientDiskSpaceError, StateError
+from core.hardware.disk_reservation_records import DiskSpaceReservationRequest
+from core.hardware.reservation_claims import claim_reserved_write
+from core.platform.os import is_windows
 from core.sqlite.connections import connect_sqlite
 from core.timing.constants import LOCAL_IO_TIMEOUT_SEC
 from database.core.wal_checkpoint import run_passive_wal_checkpoint
+
+if TYPE_CHECKING:
+    from core.hardware.protocols_storage import DiskSpaceReservationProviderProtocol
 
 __all__ = ("VacuumExecution", "sync_vacuum")
 
@@ -30,6 +40,7 @@ class VacuumExecution:
     pending_writes: Callable[[], bool]
     deadline: MonotonicDeadline
     require_reclaimable_space: bool = False
+    reservation_provider: DiskSpaceReservationProviderProtocol | None = None
     finished: threading.Event = field(default_factory=threading.Event)
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _cancelled: threading.Event = field(default_factory=threading.Event)
@@ -72,6 +83,23 @@ def _read_pragma_int(connection: sqlite3.Connection, pragma: str) -> int:
         raise sqlite3.DatabaseError(
             f"SQLite PRAGMA {pragma} returned an invalid result."
         ) from exception
+
+
+def _resolve_vacuum_workspace() -> str:
+    if is_windows():
+        return tempfile.gettempdir()
+    candidates = (
+        os.environ.get("SQLITE_TMPDIR", ""),
+        os.environ.get("TMPDIR", ""),
+        os.path.join(os.sep, "var", "tmp"),
+        os.path.join(os.sep, "usr", "tmp"),
+        os.path.join(os.sep, "tmp"),
+        os.curdir,
+    )
+    for candidate in candidates:
+        if candidate and os.path.isdir(candidate) and os.access(candidate, os.W_OK | os.X_OK):
+            return os.path.abspath(candidate)
+    raise StateError("SQLite has no writable temporary directory for VACUUM. Check TMPDIR.")
 
 
 def sync_vacuum(
@@ -140,9 +168,35 @@ def sync_vacuum(
                 )
             ):
                 return _result(DatabaseVacuumStatusValue.INSUFFICIENT_RECLAIMABLE_SPACE)
-            vacuum_connection.execute("VACUUM")
-            vacuum_connection.set_progress_handler(None, 0)
-            run_passive_wal_checkpoint(vacuum_connection)
+            with ExitStack() as resources:
+                if execution.reservation_provider is not None:
+                    database_bytes = max(size_before, page_count * page_size)
+                    journal_bytes = database_bytes + page_count * 24 + page_size
+                    reservation = resources.enter_context(
+                        execution.reservation_provider.reserve_many_disk_spaces(
+                            requests=(
+                                DiskSpaceReservationRequest(
+                                    db_path, journal_bytes, "database.vacuum.journal"
+                                ),
+                                DiskSpaceReservationRequest(
+                                    _resolve_vacuum_workspace(),
+                                    database_bytes,
+                                    "database.vacuum.workspace",
+                                ),
+                            )
+                        )
+                    )
+                    interruption = execution.interruption()
+                    if interruption is not None:
+                        return _result(interruption)
+                    resources.enter_context(
+                        claim_reserved_write(reservation, size_bytes=database_bytes + journal_bytes)
+                    )
+                vacuum_connection.execute("VACUUM")
+                vacuum_connection.set_progress_handler(None, 0)
+                run_passive_wal_checkpoint(vacuum_connection)
+        except InsufficientDiskSpaceError:
+            return _result(DatabaseVacuumStatusValue.DISK_FULL)
         except sqlite3.OperationalError as exception:
             if interruption is not None and exception.sqlite_errorcode == sqlite3.SQLITE_INTERRUPT:
                 return _result(interruption)

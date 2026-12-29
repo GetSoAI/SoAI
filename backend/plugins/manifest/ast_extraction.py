@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
 from core.types.json import is_json_dict, is_str_list
+from plugins.managed_runtime_imports import audit_python_import_domains
 from plugins.manifest.ast_contracts import (
     MANIFEST_CLASS_NAME,
     eval_external_provider_mode,
@@ -28,6 +29,7 @@ from plugins.manifest.class_field_contract import (
     PLUGIN_FIELD_LOCAL_MODELS,
     PLUGIN_FIELD_LOCAL_RESOURCES,
     PLUGIN_FIELD_MAX_CONCURRENT_REQUESTS,
+    PLUGIN_FIELD_MODEL_DISCOVERY,
     PLUGIN_FIELD_MODEL_REPOSITORY,
     PLUGIN_FIELD_MODEL_TYPES,
     PLUGIN_FIELD_NAME,
@@ -56,8 +58,6 @@ from plugins.manifest.payloads import (
     PluginManifestPayloadSource,
     build_plugin_manifest_payload,
 )
-from plugins.package_dependency_validation import ensure_declared_package_dependencies
-from plugins.security import ensure_import_tree_has_no_forbidden_imports
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -83,9 +83,6 @@ def extract_plugin_manifest_from_disk(
     package_audit: PluginPackageAudit,
 ) -> JSONDict:
     tree = package_audit.content.entrypoint.parsed_source
-    if enforce_safety_validation and not package_audit.imports_validated:
-        for python_member in package_audit.content.python_members:
-            ensure_import_tree_has_no_forbidden_imports(plugin_name, python_member.parsed_source)
     class_node = get_plugin_class_node(tree)
     assignments = extract_class_assignments(class_node)
     plugin_deps = eval_required_literal(assignments, PLUGIN_FIELD_PLUGIN_DEPENDENCIES)
@@ -119,6 +116,11 @@ def extract_plugin_manifest_from_disk(
             ),
             model_repository=eval_required_literal(assignments, PLUGIN_FIELD_MODEL_REPOSITORY),
             model_types=eval_required_literal(assignments, PLUGIN_FIELD_MODEL_TYPES),
+            model_discovery=(
+                eval_required_literal(assignments, PLUGIN_FIELD_MODEL_DISCOVERY)
+                if PLUGIN_FIELD_MODEL_DISCOVERY in assignments
+                else None
+            ),
             required_soai_version=eval_required_literal(
                 assignments,
                 PLUGIN_FIELD_REQUIRED_SOAI_VERSION,
@@ -212,9 +214,11 @@ def extract_plugin_manifest_from_disk(
         ),
     )
     package_names = _extract_declared_package_names(manifest_payload)
-    dependency_trees = tuple(
-        member.parsed_source for member in package_audit.content.python_members
-    )
-    for dependency_tree in dependency_trees:
-        ensure_declared_package_dependencies(plugin_name, dependency_tree, package_names)
+    if not package_audit.imports_validated:
+        audit_python_import_domains(
+            plugin_name,
+            package_audit.content,
+            package_names,
+            enforce_safety_validation=enforce_safety_validation,
+        )
     return manifest_payload

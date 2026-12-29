@@ -1,6 +1,8 @@
 /* SoAI - Settings UI preference value guards [frontend/assets/ts/pages/settings/controllers/uiprefs/guards.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isFirstDayOfWeek, type FirstDayOfWeek } from '@core/time/localCalendar.ts';
+import { isNotificationVolume } from '@core/ui/sound/volume.ts';
 import { isAnimationSpeed, type AnimationSpeed } from '@core/animations/speed.ts';
 import { isDateFormatPreference, isMeasurementUnitsPreference, isRegionalLocalePreference, type DateFormatPreference, type MeasurementUnitsPreference, type RegionalLocalePreference } from '@core/localization/public.ts';
 import { readRequiredFiniteNumberValue } from '@core/types/payloadNumberReaders.ts';
@@ -8,7 +10,18 @@ import { readRequiredBooleanValue, readRequiredEnumValue, readRequiredNonEmptySt
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import { isInterfaceScalePercent, type InterfaceScalePercent } from '@core/layout/interfaceScale.ts';
 import { isAnimationType, isChartColorModeType, isThemeType } from '@core/storage/guards.ts';
+import { isInterfaceFontId, type InterfaceFontId } from '@core/theme/interfaceFont.ts';
 import type { AnimationType, ChartColorModeType, ThemeType } from '@core/storage/types.ts';
+
+export const requireFirstDayOfWeek = (value: JsonValue | undefined): FirstDayOfWeek => {
+    if (!isFirstDayOfWeek(value)) throw new TypeError('Invalid first day of week');
+    return value;
+};
+
+export const requireNotificationVolume = (value: JsonValue | undefined): number => {
+    if (!isNotificationVolume(value)) throw new TypeError('Invalid notification volume');
+    return value;
+};
 
 const requireUiPrefsLanguage = (value: JsonValue | null | undefined): string => readRequiredNonEmptyStringValue(value, 'uiPrefs.language');
 
@@ -46,6 +59,13 @@ const requireUiPrefsWallpaperOverlay = (value: JsonValue | null | undefined): nu
 const requireUiPrefsInterfaceScale = (value: JsonValue | null | undefined): InterfaceScalePercent => {
     if (!isInterfaceScalePercent(value)) {
         throw new TypeError('uiPrefs.interfaceScale must be one of the supported percentage steps');
+    }
+    return value;
+};
+
+const requireUiPrefsInterfaceFont = (value: JsonValue | null | undefined): InterfaceFontId => {
+    if (!isInterfaceFontId(value)) {
+        throw new TypeError('uiPrefs.interfaceFont must be one of the supported font identifiers');
     }
     return value;
 };
@@ -90,4 +110,4 @@ const requireUiPrefsChartColorMode = (value: JsonValue | null | undefined): Char
     return value;
 };
 
-export { requireUiPrefsAnimation, requireUiPrefsAnimationSpeed, requireUiPrefsBoolean, requireUiPrefsChartColorMode, requireUiPrefsClockFormat, requireUiPrefsDateFormat, requireUiPrefsInterfaceScale, requireUiPrefsLanguage, requireUiPrefsMeasurementUnits, requireUiPrefsNonEmptyString, requireUiPrefsNotificationDuration, requireUiPrefsNullableString, requireUiPrefsRegionalLocale, requireUiPrefsSolidBackground, requireUiPrefsTheme, requireUiPrefsWallpaperOverlay };
+export { requireUiPrefsAnimation, requireUiPrefsAnimationSpeed, requireUiPrefsBoolean, requireUiPrefsChartColorMode, requireUiPrefsClockFormat, requireUiPrefsDateFormat, requireUiPrefsInterfaceFont, requireUiPrefsInterfaceScale, requireUiPrefsLanguage, requireUiPrefsMeasurementUnits, requireUiPrefsNonEmptyString, requireUiPrefsNotificationDuration, requireUiPrefsNullableString, requireUiPrefsRegionalLocale, requireUiPrefsSolidBackground, requireUiPrefsTheme, requireUiPrefsWallpaperOverlay };

@@ -158,12 +158,14 @@ async def update_provider_status_method(
     provider_id: str,
     status: str,
     error: str | None = None,
+    expected_configuration_fingerprint: str | None = None,
 ) -> None:
     updated = await self.core.writer.queue_write_operation(
         sync_update_provider_status,
         provider_id,
         status,
         error,
+        expected_configuration_fingerprint,
     )
     if updated:
         notify_domain_event_outbox_dispatch_requested(self.event_bus)

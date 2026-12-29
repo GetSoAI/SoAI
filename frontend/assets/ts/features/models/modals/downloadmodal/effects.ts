@@ -1,6 +1,7 @@
 /* SoAI - Models feature download modal effects [frontend/assets/ts/features/models/modals/downloadmodal/effects.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { updateCallout } from '@core/ui/callout.ts';
 import { toTrustedUiHtml } from '@core/security/public.ts';
 import { CSS_CLASSES } from '@core/cssConstants.ts';
 import { requireInputElement, requireSelectElement } from '@core/dom/typedElements.ts';
@@ -11,7 +12,6 @@ import { createModalElementResolver } from '@core/modals/modalElementResolver.ts
 import { modalUiSelector } from '@core/modals/uiIds.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { getPluginSystemRequirementMessages } from '@core/plugins/systemRequirements.ts';
-import { uiHtml } from '@core/security/uiHtml.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import type { DownloadModalHost } from '@features/models/modals/downloadmodal/downloadModalTypes.ts';
 import { buildRepositoryBadgesMarkup, resolveRepositoryLinkData } from '@features/models/modals/downloadmodal/mappers.ts';
@@ -106,33 +106,15 @@ const autoSelectSingleOperationalPlugin = (host: DownloadModalHost, select: HTML
 
 const renderDownloadPluginWarning = (host: DownloadModalHost, modalId: string, modalRoot: Element, pluginName: string): void => {
     const container = host.session.requireHTMLElement(modalUiSelector(modalId, 'download-plugin-warning'), modalRoot);
-    const hideWarning = (): void => {
-        host.view.addClassName(container, CSS_CLASSES.HIDDEN);
-        host.view.updateHTML(container, '');
-    };
-    if (!pluginName) {
-        hideWarning();
-        return;
-    }
-    const plugin = locatePluginByName(host, pluginName);
-    if (!plugin) {
-        hideWarning();
-        return;
-    }
-    if (!host.catalog.isDownloadPluginOperational(plugin)) {
-        const reason = resolvePluginUnavailableReason(plugin, 'download');
-        host.view.updateHTML(container, uiHtml`<div class="form-disclaimer-text form-disclaimer-error">${reason}</div>`);
-        host.view.removeClassName(container, CSS_CLASSES.HIDDEN);
-        return;
-    }
-    const messages = getPluginSystemRequirementMessages(plugin, 'download_model');
-    if (!messages.length) {
-        hideWarning();
-        return;
-    }
-    const disclaimerMarkup = toTrustedUiHtml(messages.map((message) => `<div class="form-disclaimer-text">${host.session.sanitizer.html(message)}</div>`).join(''));
-    host.view.updateHTML(container, disclaimerMarkup);
-    host.view.removeClassName(container, CSS_CLASSES.HIDDEN);
+    const plugin = pluginName ? locatePluginByName(host, pluginName) : null;
+    const unavailable = plugin !== null && !host.catalog.isDownloadPluginOperational(plugin);
+    const messages = !plugin ? [] : unavailable ? [resolvePluginUnavailableReason(plugin, 'download')] : getPluginSystemRequirementMessages(plugin, 'download_model');
+    updateCallout(container, messages.length > 0, () => {
+        container.classList.toggle(CSS_CLASSES.HIDDEN, messages.length === 0);
+        container.classList.toggle('form-disclaimer-error', unavailable);
+        const markup = toTrustedUiHtml(messages.map((message) => `<div class="form-disclaimer-text">${host.session.sanitizer.html(message)}</div>`).join(''));
+        host.view.updateHTML(container, markup);
+    });
 };
 
 const updateRepositoryLink = (host: DownloadModalHost, modalId: string, modalRoot: Element): void => {

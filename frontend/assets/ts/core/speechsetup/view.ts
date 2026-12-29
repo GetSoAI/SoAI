@@ -3,6 +3,7 @@
 
 import { loadWebuiPermissionsSnapshot } from '@core/access/webuiPermissions.ts';
 import { dom } from '@core/dom/dom.ts';
+import { syncAttributeValue, syncTextContent } from '@core/dom/patching.ts';
 import { replaceChildrenFromTrustedHtml } from '@core/dom/html.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
@@ -23,7 +24,7 @@ const SPEECH_SETUP_REFRESH_EVENT = 'speech-setup-refresh';
 const readSpeechSetupScope = (value: string | null | undefined): SpeechSetupScope => (value === 'voice' || value === 'synthesis' ? value : 'media');
 
 const speechModelAutoLabel = (scope: SpeechSetupScope, availability: 'checking' | 'empty' | 'available'): string => {
-    if (availability === 'checking') return scope === 'synthesis' ? i18n.t('speechSetup.checkingTextToSpeech') : i18n.t('speechSetup.checking');
+    if (availability === 'checking' && scope !== 'voice') return scope === 'synthesis' ? i18n.t('speechSetup.checkingTextToSpeech') : i18n.t('speechSetup.checking');
     if (availability === 'empty') return i18n.t('common.notAvailable');
     return scope === 'synthesis' ? i18n.t('chat.configuration.voice.ttsModelAuto') : i18n.t('chat.configuration.voice.sttModelAuto');
 };
@@ -35,7 +36,7 @@ const resolveSpeechModelLabel = (models: readonly ModelData[], reference: string
     return model === undefined ? '' : resolveModelDisplayName(model);
 };
 
-const mountSpeechSetup = (root: Element, signal: AbortSignal): (() => void) => {
+const mountSpeechSetup = (root: Element, signal: AbortSignal, preparedActions: ReadonlySet<string> | null = null): (() => void) => {
     const getHosts = (): HTMLElement[] => {
         const hosts = dom.resolveAll('[data-speech-setup]', root).filter((host): host is HTMLElement => host instanceof HTMLElement);
         if (root instanceof HTMLElement && root.hasAttribute('data-speech-setup')) hosts.push(root);
@@ -44,7 +45,7 @@ const mountSpeechSetup = (root: Element, signal: AbortSignal): (() => void) => {
     if (getHosts().length === 0 || signal.aborted) return (): void => {};
     const service = requireSpeechSetup();
     const userId = getAuthManager().getCurrentUser()?.id;
-    let grantedActions: ReadonlySet<string> | null = null;
+    let grantedActions = preparedActions;
     const render = (): void => {
         if (signal.aborted || getAuthManager().getCurrentUser()?.id !== userId || grantedActions === null) return;
         const snapshot = service.snapshot();
@@ -68,14 +69,18 @@ const mountSpeechSetup = (root: Element, signal: AbortSignal): (() => void) => {
             dom.toggleClass(dom.resolve('.dropdown-select', control), 'u-hidden', offerAdd);
             const addModel = dom.resolve('[data-speech-add-model]', control);
             dom.toggleClass(addModel, 'u-hidden', !offerAdd);
-            if (addModel instanceof HTMLAnchorElement && controlSnapshot.fresh) addModel.setAttribute('href', buildSpeechAddModelRoute(controlSnapshot.candidates));
+            if (addModel instanceof HTMLAnchorElement && controlSnapshot.fresh) syncAttributeValue(addModel, 'href', buildSpeechAddModelRoute(controlSnapshot.candidates));
             const autoOption = dom.resolve('option[data-speech-auto-option], option[value="auto"]', control);
-            if (autoOption !== null) autoOption.textContent = speechModelAutoLabel(scope, !canReadSetup ? 'available' : !controlSnapshot.fresh ? 'checking' : empty ? 'empty' : 'available');
+            if (autoOption instanceof HTMLOptionElement && (scope !== 'media' || controlSnapshot.fresh)) syncTextContent(autoOption, speechModelAutoLabel(scope, !canReadSetup ? 'available' : !controlSnapshot.fresh ? 'checking' : empty ? 'empty' : 'available'));
         }
         for (const host of getHosts()) {
             const error = host.dataset['speechSetupError'];
             const scope = readSpeechSetupScope(host.dataset['speechSetup']);
             const hostSnapshot = scope === 'media' ? snapshot : service.snapshot(scope);
+            if (host.dataset['speechSetupPlacement'] === 'settings' && canReadSetup) {
+                host.classList.toggle('u-invisible', !hostSnapshot.fresh);
+                if (!hostSnapshot.fresh) continue;
+            }
             const failure = error === undefined ? null : readSpeechSetupFailure(parseRequiredJsonText(error));
             const selectedMissing = scope === 'media' && selected !== null && !isAutoSpeechModelSelector(selected) && snapshot.fresh && snapshot.models.length > 0 && !snapshot.models.some((model) => speechModelMatchesSelector(model, selected));
             const resolved = failure !== null && isSpeechSetupResolved(hostSnapshot, failure.reason, failure.selector);
@@ -92,7 +97,10 @@ const mountSpeechSetup = (root: Element, signal: AbortSignal): (() => void) => {
     root.addEventListener('change', render, { signal });
     root.addEventListener(SPEECH_SETUP_REFRESH_EVENT, render, { signal });
     signal.addEventListener('abort', unsubscribe, { once: true });
-    render();
+    if (grantedActions !== null) {
+        render();
+        return render;
+    }
     const initialize = async (): Promise<void> => {
         const permissions = await loadWebuiPermissionsSnapshot({ signal });
         if (signal.aborted || getAuthManager().getCurrentUser()?.id !== userId) return;

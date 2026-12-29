@@ -3,7 +3,7 @@
 
 @layer pages {
     :where([data-section='settings'], [data-page-scope='settings']) .tab-notify-badge--security {
-        background: var(--accent-red);
+        --status-badge-color: var(--status-red);
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .settings-security-findings {

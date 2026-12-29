@@ -7,6 +7,8 @@ import re
 
 from bs4 import BeautifulSoup
 
+from core.web.html_decoding import decode_bytes_to_text
+from core.web.html_markdown import convert_html_to_markdown
 from core.web.html_metadata import (
     extract_html_title,
     extract_page_metadata,
@@ -15,15 +17,11 @@ from core.web.html_metadata import (
 from mcp.rag.scraper.html_boilerplate_removal import (
     remove_irrelevant_html,
 )
-from mcp.rag.scraper.html_decoding import decode_bytes_to_text
+from mcp.rag.scraper.html_lazy_images import resolve_lazy_images
 from mcp.rag.scraper.html_main_selection import select_main_html_node
 from mcp.rag.scraper.html_url_normalization import (
     absolutize_links_and_media,
     extract_base_url,
-)
-from mcp.rag.scraper.markdown_conversion import (
-    convert_html_to_markdown,
-    resolve_lazy_images,
 )
 from mcp.rag.scraper.types import FetchedContent
 
@@ -56,7 +54,7 @@ def parse_html_blocking(
     if not strip_link_urls or not strip_images:
         absolutize_links_and_media(main_content, base_url)
     markdown_body = convert_html_to_markdown(str(main_content))
-    normalized_body = re.sub("\\n{3,}", "\n\n", markdown_body).strip()
+    normalized_body = markdown_body.strip()
     if title_text:
         pattern = f"\\s*#\\s+{re.escape(title_text)}\\s*\\n+"
         normalized_body = re.sub(pattern, "", normalized_body, count=1).lstrip()

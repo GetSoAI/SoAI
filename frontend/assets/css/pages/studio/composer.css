@@ -1,0 +1,227 @@
+/* SoAI - Studio composer fields, prompt and notices [frontend/assets/css/pages/studio/composer.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer pages {
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-pane--composer {
+        --presence-enter-ease: var(--ease-emphasized);
+        --presence-scale-from: 1;
+        --presence-blur-from: 0;
+        --presence-translate-from: 0 calc(-1 * var(--space-3));
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-composer-fields {
+        padding: var(--space-4);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-composer-fields .form-group {
+        margin-bottom: var(--space-5);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-composer-fields .form-group:last-child {
+        margin-bottom: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-composer-fields, .studio-composer) > [data-field] {
+        scroll-margin-block: var(--space-4);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-field-label-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: var(--space-2);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-field-label-row > .form-help {
+        margin-top: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-prompt-field {
+        display: flex;
+        flex-direction: column;
+        border-radius: var(--border-radius);
+        border: var(--border-width-1) solid var(--text-field-border);
+        background-color: var(--text-field-bg);
+        -webkit-backdrop-filter: var(--glass-blur-base);
+        backdrop-filter: var(--glass-blur-base);
+        box-shadow: var(--text-field-shadow);
+        transition: var(--text-field-transition);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-prompt-field:focus-within {
+        border-color: var(--text-field-border-active);
+        box-shadow: var(--text-field-shadow);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) textarea.studio-prompt-input {
+        --text-field-hover-overlay: transparent;
+        --text-field-color: var(--text-primary);
+        display: block;
+        width: 100%;
+        min-height: calc(3lh + var(--space-3) * 2);
+        max-height: calc(12lh + var(--space-3) * 2);
+        padding: var(--space-3) var(--space-3) var(--space-1);
+        border: none;
+        background: transparent;
+        box-shadow: none;
+        color: var(--text-field-color);
+        font: inherit;
+        font-size: var(--font-size-body-md);
+        line-height: 1.5;
+        resize: none;
+        outline: none;
+        field-sizing: content;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-prompt-actions {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-2);
+        padding: var(--space-15) var(--space-2) var(--space-2);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-prompt-actions .chat-input-action-inline {
+        --icon-size: var(--control-icon-size);
+        width: var(--icon-button-size-dense);
+        min-width: var(--icon-button-size-dense);
+        height: var(--icon-button-size-dense);
+        min-height: var(--icon-button-size-dense);
+        border-radius: var(--border-radius);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-prompt-actions .chat-input-action-inline:not(:hover, :focus-visible, :active) {
+        border-color: color-mix(in srgb, var(--glass-border-strong) var(--control-button-border-strength), transparent);
+        background-color: var(--glass-surface-light);
+        box-shadow: none;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-prompt-actions .toggle-switch {
+        margin: 0;
+        font-size: var(--font-size-sm);
+        color: var(--text-secondary);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-prompt-counter {
+        margin: 0;
+        margin-inline-start: auto;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-disclosure-host {
+        display: flow-root;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-subfield {
+        margin-top: var(--space-3);
+        padding: var(--space-3);
+        border-radius: var(--border-radius);
+        border: var(--border-width-1) solid var(--glass-border-strong);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-subfield, .studio-output-resolution.studio-readonly-value) {
+        background-color: var(--glass-surface-light);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-subfield > :where(:not(:first-child)) {
+        margin-top: var(--space-3);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-subfield .form-help {
+        margin-top: var(--space-1);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-field-row {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--space-3);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-negative-input.form-input {
+        min-height: calc(2lh + var(--control-padding-block) * 2);
+        resize: vertical;
+        font-family: inherit;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-model-facts {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-1) var(--space-2);
+        margin-top: var(--space-2);
+        font-size: var(--font-size-xs);
+        color: var(--text-tertiary);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-model-fact {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-1);
+        min-inline-size: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-readonly-value {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        min-block-size: var(--control-height);
+        padding: 0 var(--space-3);
+        border-radius: var(--border-radius-inset);
+        border: var(--border-width-1) dashed var(--glass-border-strong);
+        color: var(--text-secondary);
+        font-size: var(--font-size-sm);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-readonly-value-meta {
+        margin-inline-start: auto;
+        color: var(--text-tertiary);
+        font-size: var(--font-size-xs);
+        white-space: nowrap;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-resolution {
+        border-style: solid;
+        color: var(--text-primary);
+        padding-inline-end: var(--space-1);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-choice-group, .studio-disclosure-host) + .studio-output-resolution {
+        margin-block-start: var(--space-2);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-value {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        min-inline-size: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-value .studio-readonly-value-meta {
+        margin-inline-start: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-value .studio-size-option-glyph {
+        flex: none;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-edit {
+        margin-inline-start: auto;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-output-editor, .studio-upscaler-picker) {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-editor-label.form-help {
+        margin: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-link {
+        align-self: end;
+        padding-block-end: var(--space-2);
+        color: var(--text-tertiary);
+    }
+}

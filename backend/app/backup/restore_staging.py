@@ -8,6 +8,7 @@ import os
 from dataclasses import dataclass
 from functools import partial
 
+from app.backup.backup_damage import BackupDamagedError
 from app.backup.backup_removal import (
     remove_tree_no_symlinks,
     sync_remove_tree_no_symlinks,
@@ -18,9 +19,15 @@ from app.backup.copy_no_symlinks.tree_copy import (
     sync_fsync_directory_tree,
 )
 from app.backup.restore_destinations import ensure_restore_destination_is_safe
+from app.backup.restore_replaced_directories import (
+    RESTORE_STAGING_PREFIX,
+    sync_discard_replaced_directory,
+    sync_return_replaced_directory,
+    sync_set_directory_aside,
+)
 from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.errors.exception_logging import log_exception
-from core.errors.exceptions import SecurityError, StateError, ValidationError
+from core.errors.exceptions import StateError, ValidationError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.files.temp_files import (
     create_secure_temp_directory,
@@ -39,8 +46,6 @@ __all__ = (
     "verify_staged_item",
 )
 
-_STAGING_PREFIX = ".soai_restore_staging."
-
 
 @dataclass(frozen=True, slots=True)
 class StagedRestorePaths:
@@ -56,7 +61,7 @@ def _allocate_staging_file_path(destination_path: str) -> str:
         raise ValidationError("destination_path must have a parent directory.")
     fd, staging_path = create_secure_temp_file_descriptor(
         directory=destination_directory,
-        prefix=_STAGING_PREFIX,
+        prefix=RESTORE_STAGING_PREFIX,
         suffix=".file",
     )
     os.close(fd)
@@ -74,7 +79,7 @@ def _allocate_staging_directory_path(destination_path: str) -> str:
     if not destination_directory:
         raise ValidationError("destination_path must have a parent directory.")
     return create_secure_temp_directory(
-        prefix=_STAGING_PREFIX,
+        prefix=RESTORE_STAGING_PREFIX,
         suffix=".dir",
         directory=destination_directory,
     )
@@ -101,14 +106,18 @@ def _sync_commit_staged_item(
     destination_directory = os.path.dirname(destination_path)
     if destination_directory:
         os.makedirs(destination_directory, mode=0o700, exist_ok=True)
-    if os.path.lexists(destination_path):
-        if is_directory or os.path.isdir(destination_path):
-            sync_remove_tree_no_symlinks(destination_path)
+    replaced_holder: str | None = None
+    if os.path.isdir(destination_path):
+        replaced_holder = sync_set_directory_aside(destination_path)
+    elif is_directory and os.path.lexists(destination_path):
+        sync_remove_tree_no_symlinks(destination_path)
     try:
         os.replace(
             normalize_filesystem_path(staging_path), normalize_filesystem_path(destination_path)
         )
     except OSError as exception:
+        if replaced_holder is not None:
+            sync_return_replaced_directory(replaced_holder, destination_path)
         if exception.errno == errno.EXDEV:
             raise StateError(
                 (
@@ -120,6 +129,8 @@ def _sync_commit_staged_item(
             ) from exception
         raise
     fsync_directory(destination_directory, strict=True)
+    if replaced_holder is not None:
+        sync_discard_replaced_directory(replaced_holder)
 
 
 async def commit_staged_item(
@@ -201,6 +212,6 @@ def verify_staged_item(
     rel_path: str,
 ) -> None:
     if restored_size != expected_size:
-        raise SecurityError(f"Restore size mismatch for {rel_path}.")
+        raise BackupDamagedError(f"Backup size mismatch for {rel_path}.")
     if restored_hash != expected_hash:
-        raise SecurityError(f"Restore hash mismatch for {rel_path}.")
+        raise BackupDamagedError(f"Backup hash mismatch for {rel_path}.")

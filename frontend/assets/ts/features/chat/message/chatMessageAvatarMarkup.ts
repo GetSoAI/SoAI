@@ -10,6 +10,7 @@ import { CHAT_MESSAGE_ROLE_ICONS } from '@features/chat/message/constants.ts';
 interface ChatMessageAvatarMarkupDependencies {
     escapeAttribute: (value: string) => string;
     escapeHtml: (value: string) => string;
+    uploadable?: boolean;
     getAssistantAvatarUrl: () => string | null;
     getUserAvatarUrl: () => string | null;
     getIconHtml: (name: IconName, options?: IconOptions) => string;
@@ -51,7 +52,7 @@ const renderAvatarContent = (dependencies: ChatMessageAvatarMarkupDependencies, 
         const sanitizedSrc = dependencies.escapeAttribute(avatarUrl);
         return `<img src="${sanitizedSrc}" alt="" class="chat-avatar-image">`;
     }
-    if (isUploadableDefaultAvatar(role, avatarUrl)) {
+    if (dependencies.uploadable !== false && isUploadableDefaultAvatar(role, avatarUrl)) {
         return renderUploadableAvatarButton(dependencies, role, roleIconName);
     }
     return dependencies.getIconHtml(roleIconName, CHAT_ICON_SIZE_LG);
@@ -62,7 +63,7 @@ const renderChatMessageAvatarContainer = (dependencies: ChatMessageAvatarMarkupD
     const avatarTitle = role === 'user' || role === 'assistant' ? ` data-tooltip="${dependencies.escapeAttribute(senderLabel)}"` : '';
     const avatarUrl = resolveAvatarUrl(dependencies, role);
     const avatarHtml = renderAvatarContent(dependencies, role, roleIconName, avatarUrl);
-    const iconHiddenAttribute = isUploadableDefaultAvatar(role, avatarUrl) ? '' : ' aria-hidden="true"';
+    const iconHiddenAttribute = dependencies.uploadable !== false && isUploadableDefaultAvatar(role, avatarUrl) ? '' : ' aria-hidden="true"';
     const avatarLabelHtml = role === 'assistant' || role === 'user' ? `<span class="message-avatar-label">${renderRoleBadgeText(dependencies, senderLabel)}</span>` : '';
     return `<div class="message-avatar" data-presence data-presence-atomic data-presence-visual-only${avatarTitle}><span class="message-avatar-icon"${iconHiddenAttribute}>${avatarHtml}</span>${avatarLabelHtml}</div>`;
 };

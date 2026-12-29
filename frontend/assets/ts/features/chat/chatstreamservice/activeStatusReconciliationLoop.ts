@@ -1,6 +1,7 @@
 /* SoAI - Active chat stream status reconciliation loop lifecycle [frontend/assets/ts/features/chat/chatstreamservice/activeStatusReconciliationLoop.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { resolveActiveStreamingSession } from '@features/chat/chatstreamservice/activeStreamingSession.ts';
 import { startPollingLoop, type PollingLoopHandle } from '@core/concurrency/pollingLoop.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import type { ChatStreamSession } from '@features/chat/chatstreamservice/types.ts';
@@ -16,19 +17,13 @@ type ActiveStatusReconciliationLoop = {
 
 type ActiveStatusReconciliationLoopArguments = {
     sessions: Map<string, ChatStreamSession>;
-    activeStatusSyncRunner: ChatStreamActiveStatusSyncRunner;
+    activeStatusSyncRunner: Pick<ChatStreamActiveStatusSyncRunner, 'syncConversation'>;
     syncGeneration(): number;
     selectedConversationId(): string | null;
     followerSessions: ActiveStatusInactiveTransitionArguments['followerSessions'];
     isActive(): boolean;
     isSyncCurrent(generation: number): boolean;
     logWarning(message: string, error: Error): void;
-};
-
-const hasActiveStreamingSession = (sessions: Map<string, ChatStreamSession>, conversationId: string | null): boolean => {
-    if (conversationId === null) return false;
-    const session = sessions.get(conversationId);
-    return session?.active === true && session.status === 'streaming' && session.countsAsStreaming;
 };
 
 const createActiveStatusReconciliationLoop = (inputArguments: ActiveStatusReconciliationLoopArguments): ActiveStatusReconciliationLoop => {
@@ -40,16 +35,16 @@ const createActiveStatusReconciliationLoop = (inputArguments: ActiveStatusReconc
     };
 
     const start = (): void => {
-        if (statusReconcileLoop !== null) {
+        if (statusReconcileLoop !== null && !statusReconcileLoop.signal.aborted) {
             return;
         }
         statusReconcileLoop = startPollingLoop({
             label: 'chat-stream-active-status-reconciliation',
             initialDelayMs: ACTIVE_STATUS_RECONCILE_INTERVAL_MS,
             intervalMs: ACTIVE_STATUS_RECONCILE_INTERVAL_MS,
-            run: async (): Promise<'stop' | void> => {
+            run: async ({ signal }): Promise<'stop' | void> => {
                 const conversationId = inputArguments.selectedConversationId();
-                if (conversationId === null || !hasActiveStreamingSession(inputArguments.sessions, conversationId)) {
+                if (conversationId === null || !resolveActiveStreamingSession(inputArguments.sessions, conversationId)) {
                     return 'stop';
                 }
                 const bridgeGeneration = inputArguments.syncGeneration();
@@ -58,10 +53,9 @@ const createActiveStatusReconciliationLoop = (inputArguments: ActiveStatusReconc
                     context: 'presentation',
                     generation: bridgeGeneration,
                     followerSessions: inputArguments.followerSessions,
-                    isCurrent: (generation: number): boolean => generation === bridgeGeneration && inputArguments.isSyncCurrent(generation)
+                    isCurrent: (generation: number): boolean => !signal.aborted && generation === bridgeGeneration && inputArguments.isSyncCurrent(generation)
                 });
-                if (!hasActiveStreamingSession(inputArguments.sessions, inputArguments.selectedConversationId())) {
-                    statusReconcileLoop = null;
+                if (!resolveActiveStreamingSession(inputArguments.sessions, inputArguments.selectedConversationId())) {
                     return 'stop';
                 }
             },
@@ -77,7 +71,7 @@ const createActiveStatusReconciliationLoop = (inputArguments: ActiveStatusReconc
             stop('chat-stream-websocket-bridge-inactive');
             return;
         }
-        if (hasActiveStreamingSession(inputArguments.sessions, inputArguments.selectedConversationId())) {
+        if (resolveActiveStreamingSession(inputArguments.sessions, inputArguments.selectedConversationId())) {
             start();
             return;
         }

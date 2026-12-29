@@ -20,7 +20,7 @@ from core.tasks.asyncio_task_spawner import create_tracked_and_track_task
 from core.tasks.creation import create
 from core.tasks.enums import TaskStatus
 from core.tasks.finalization import finalize
-from core.tasks.type_catalog import TaskTypeId, requires_owner_terminal_settlement
+from core.tasks.type_catalog import TASK_TYPE_FILE_EXPLORER_OP, TaskTypeId
 
 if TYPE_CHECKING:
     from core.tasks.protocols import (
@@ -124,9 +124,7 @@ async def start_file_explorer_background_task(
             logger=logger,
             metadata={"task_id": task.task_id, "operation": metadata_operation},
             done_callback=(
-                settle_finished_worker
-                if requires_owner_terminal_settlement(task_type, owner_id=owner_id)
-                else None
+                settle_finished_worker if task_type == TASK_TYPE_FILE_EXPLORER_OP else None
             ),
         )
     except asyncio.CancelledError:

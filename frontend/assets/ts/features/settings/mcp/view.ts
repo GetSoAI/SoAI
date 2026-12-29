@@ -15,9 +15,9 @@ import { renderStandardDropdownSelectControl } from '@core/ui/dropdown/selectCon
 import { renderSecretInputControl, resolveSecretInputType } from '@core/ui/secretInput.ts';
 import { MCP_SERVER_TIMEOUT_DEFAULT_SECONDS, MCP_SERVER_TIMEOUT_MAX_SECONDS, MCP_SERVER_TIMEOUT_MIN_SECONDS, isMcpServerOauthAuth } from '@features/settings/mcp/mcpServerFormRules.ts';
 import { resolveMcpOauthStatusLabel } from '@features/settings/mcp/mcpOauthState.ts';
-import { getPreferenceStateLabels, resolvePreferenceStateLabel } from '@features/settings/preferenceStateLabels.ts';
+import { getPreferenceStateLabels } from '@features/settings/preferenceStateLabels.ts';
 
-export { getPreferenceStateLabels, resolvePreferenceStateLabel };
+export { getPreferenceStateLabels };
 
 export const resolveServerStatusClass = (server: McpServer): string => {
     if (server.status === 'connected') return 'settings-record-badge--active';
@@ -125,7 +125,7 @@ const buildMcpServerModalBodyMarkup = (modalId: string): string => {
         renderSettingItem({
             label: i18n.t('settings.mcp.servers.form.timeout.label'),
             help: i18n.t('settings.mcp.servers.form.timeout.help'),
-            control: `<input type="number" id="${uiAttr(modalUiId(modalId, 'timeout-input')).html}" class="setting-input"` + ` min="${String(MCP_SERVER_TIMEOUT_MIN_SECONDS)}" max="${String(MCP_SERVER_TIMEOUT_MAX_SECONDS)}" step="1"` + ` value="${String(MCP_SERVER_TIMEOUT_DEFAULT_SECONDS)}">`
+            control: `<input type="number" id="${uiAttr(modalUiId(modalId, 'timeout-input')).html}" class="setting-input"` + ` min="${String(MCP_SERVER_TIMEOUT_MIN_SECONDS)}" max="${String(MCP_SERVER_TIMEOUT_MAX_SECONDS)}" step="0.001"` + ` value="${String(MCP_SERVER_TIMEOUT_DEFAULT_SECONDS)}">`
         }),
         renderSettingItem({
             label: i18n.t('settings.mcp.servers.form.auto_reconnect.label'),

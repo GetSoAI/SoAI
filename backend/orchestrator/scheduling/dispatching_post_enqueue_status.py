@@ -35,7 +35,9 @@ async def mark_task_dispatched_after_enqueue(
 ) -> Task:
     logger = get_logger(LOGGER_NAME)
     try:
-        updated = await update_status(registry, task.task_id, TaskStatus.DISPATCHED)
+        updated = await update_status(
+            registry, task.task_id, TaskStatus.DISPATCHED, expected_task=task
+        )
     except RECOVERABLE_EXCEPTIONS as exception:
         refreshed = await _refresh_task_after_post_enqueue_failure(
             registry,

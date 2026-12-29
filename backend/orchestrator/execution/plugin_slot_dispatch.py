@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from core.config.numeric import coerce_positive_float
 from core.errors.error_types import ErrorType
 from core.errors.exceptions import ModelOutputContractError, ValidationError
+from core.errors.public_projection import project_public_error
 from core.events.publication_errors import PublicationDeadlineExceededError
 from core.events.types_models_requests import (
     EmbeddingRequestReceived,
@@ -20,6 +21,7 @@ from core.models.provider_backing import is_provider_backed_model
 from core.openai.request_features import (
     coerce_stream_requested,
     extract_usage_reporting_requested,
+    prepare_buffered_chat_request,
 )
 from core.openai.request_requirement_failures import (
     build_openai_request_requirement_failure_message,
@@ -29,36 +31,41 @@ from core.plugins.protocols_instance import PluginInstanceProtocol
 from core.state.protocols import StateAggregatorProtocol
 from core.state.provider_backed_availability import PROVIDER_BACKED_IGNORED_PLUGIN_STATES
 from core.state.state_names import ORCH_STATE_PROCESSING
+from core.studio.execution_policy import resolve_task_image_execution
 from core.tasks.execution_budget import ExecutionBudget, ExecutionLimit, resolve_execution_limit
+from core.tasks.orchestration_authority import is_current_translation_invocation
 from core.tasks.protocols import TaskFinalizerTrackerProtocol, TaskRegistryProtocol
 from core.tasks.streaming_prefill_timeout import resolve_streaming_first_chunk_timeout
 from core.tasks.task import Task
-from core.tasks.type_catalog import TASK_TYPE_TEXT_TO_SPEECH
+from core.tasks.type_catalog import TASK_TYPE_TEXT_TO_SPEECH, TASK_TYPE_TEXT_TRANSLATION
 from core.timing.constants import INTERACTIVE_TIMEOUT_SEC
+from orchestrator.execution.demand_backend_start import start_demand_backend_for_inference
 from orchestrator.execution.execution_phase_timeouts import (
     ExecutionPhase,
     await_within_execution_budget,
 )
+from orchestrator.execution.image_invocation_dependencies import ImageInvocationDependencies
 from orchestrator.execution.internal_protocols import (
     ActiveInferenceRegistryProtocol,
     InferencePayloadPreparerProtocol,
+    InvocationAdmissionCallable,
     OutcomeManagerProtocol,
     ResultProcessorProtocol,
 )
+from orchestrator.execution.invocation_outcome import DeferredExecutionFailure, RoutingRejection
 from orchestrator.execution.plugin_slot_inference import (
     execute_plugin_inference_request,
 )
-from orchestrator.execution.requeue import RequeueTask
+from orchestrator.execution.qualified_image_invocation import execute_qualified_image_request
 from orchestrator.execution.result_handlers import handle_unary_result
 from orchestrator.execution.retry_policy import resolve_max_execution_attempts
+from orchestrator.execution.translation_checkpoints import translation_dispatch_model_context
+from orchestrator.execution.translation_dependencies import TranslationExecutionDependencies
 from orchestrator.lifecycle.state_transition_publication import (
     publish_runtime_state_change_and_wait,
 )
 from orchestrator.lifecycle.task_tracking.model_context import build_model_context
-from orchestrator.queueing.internal_protocols import QueueServiceView
-from orchestrator.scheduling.plugin_dispatch_readiness import (
-    requeue_deferred_plugin_dispatch,
-)
+from orchestrator.scheduling.model_eligibility_result import ModelEligibilityResult
 from orchestrator.scheduling.plugin_warning_throttles import (
     format_suppressed_warning_suffix,
     get_plugin_warning_throttle,
@@ -66,11 +73,14 @@ from orchestrator.scheduling.plugin_warning_throttles import (
 
 if TYPE_CHECKING:
     from core.logging.rate_limited_logger import RateLimitedLogger
+    from core.models.model_compatibility_choices import ModelCompatibilityChoiceCache
     from core.openai.chat_template_role_policy_resolver import (
         ChatTemplateRolePolicyResolver,
     )
+    from core.openai.image_format_compatibility import ImageFormatCompatibilityResources
     from core.orchestrator.protocols_lifecycle import OrchestratorLifecyclePublisherProtocol
     from core.types.json import JSONDict, JSONValue
+    from orchestrator.execution.invocation_outcome import InferenceExecutionOutcome
     from orchestrator.lifecycle.service_interfaces.internal_protocols import (
         OrchestratorLifecycleCoordinatorProtocol,
     )
@@ -140,21 +150,12 @@ def prepare_inference_payload(
             label="request.timeout",
             logger=logger,
         )
-    messages_value = prepared_payload.get("messages")
-    normalized_payload = prepared_payload
-    if isinstance(messages_value, list) and not prepared_payload.get("stream", False):
-        normalized_payload = dict(prepared_payload)
-        normalized_payload["stream"] = True
-        stream_options = prepared_payload.get("stream_options")
-        normalized_payload["stream_options"] = {
-            **(stream_options if isinstance(stream_options, dict) else {}),
-            "include_usage": True,
-        }
+    normalized_payload = prepare_buffered_chat_request(prepared_payload)
     return (normalized_payload, resolve_execution_limit(request_timeout, caller_timeout))
 
 
 async def execute_task_within_plugin_slot(
-    queue: QueueServiceView,
+    admit_invocation: InvocationAdmissionCallable,
     task_registry: TaskRegistryProtocol,
     state_aggregator: StateAggregatorProtocol,
     active_inferences: ActiveInferenceRegistryProtocol,
@@ -163,7 +164,12 @@ async def execute_task_within_plugin_slot(
     outcomes: OutcomeManagerProtocol,
     metrics: MetricsManagerProtocol,
     role_policy_resolver: ChatTemplateRolePolicyResolver,
+    output_token_cap_field_choices: ModelCompatibilityChoiceCache,
     *,
+    endpoint_choices: ModelCompatibilityChoiceCache,
+    image_format_compatibility: ImageFormatCompatibilityResources,
+    image_invocation: ImageInvocationDependencies,
+    translation: TranslationExecutionDependencies,
     lifecycle: OrchestratorLifecycleCoordinatorProtocol,
     finalizer_tracker: TaskFinalizerTrackerProtocol,
     requeue_inside_slot_warners: dict[str, RateLimitedLogger],
@@ -177,31 +183,9 @@ async def execute_task_within_plugin_slot(
     model_info: JSONDict,
     event: InferenceRequestReceived,
     logger: TraceLogger,
-) -> tuple[Task, bool]:
+) -> tuple[Task, InferenceExecutionOutcome]:
     if not admission_registered:
-        current_plugin_status = await state_aggregator.get_plugin_status(plugin_name)
-        requeue_result = await requeue_deferred_plugin_dispatch(
-            queue=queue,
-            task_registry=task_registry,
-            outcomes=outcomes,
-            task=task,
-            logger=logger,
-            operation="orchestrator.execution.requeue_inside_plugin_slot",
-            warning_message=(
-                "Task %s dispatch aborted inside its plugin slot. "
-                "Plugin '%s' state is now '%s'. Re-queuing.%s"
-            ),
-            warning_args=(task.task_id, plugin_name, current_plugin_status),
-            warner=get_plugin_warning_throttle(
-                requeue_inside_slot_warners,
-                plugin_name,
-                interval_seconds=INTERACTIVE_TIMEOUT_SEC,
-            ),
-        )
-        task = requeue_result.task
-        if requeue_result.requeued:
-            raise RequeueTask()
-        return (task, False)
+        return (task, RoutingRejection(task, ModelEligibilityResult("on_cooldown")))
     await _ensure_processing_state_for_inference(
         publisher=lifecycle.publisher,
         state_aggregator=state_aggregator,
@@ -219,7 +203,23 @@ async def execute_task_within_plugin_slot(
         plugin_name,
     )
     model_context = build_model_context(task, model_info)
+    if task.task_type == TASK_TYPE_TEXT_TRANSLATION:
+        model_context = translation_dispatch_model_context(task, model_context)
+    if resolve_task_image_execution(task) is not None:
+        return await execute_qualified_image_request(
+            image_invocation,
+            task,
+            plugin_instance,
+            model_info,
+            model_context,
+            event,
+            request_limit=resolve_execution_limit(request_timeout, None),
+            health_check_config=health_check_config,
+        )
     if isinstance(event, EmbeddingRequestReceived):
+        rejection = await admit_invocation(task, plugin_instance, model_info)
+        if rejection is not None:
+            return (task, rejection)
         embedding_result = await await_within_execution_budget(
             plugin_instance.handle_embedding_request(
                 event.payload,
@@ -280,9 +280,24 @@ async def execute_task_within_plugin_slot(
         health_check_config=health_check_config,
     )
     delivery_to_user = requested_stream or task.task_type == TASK_TYPE_TEXT_TO_SPEECH
+    if plugin_instance.STARTS_BACKEND_ON_DEMAND is True:
+        rejection = await admit_invocation(task, plugin_instance, model_info)
+        if rejection is not None:
+            return task, rejection
+        task, ready = await start_demand_backend_for_inference(
+            task=task,
+            plugin=plugin_instance,
+            task_registry=task_registry,
+            active_inferences=active_inferences,
+            request_limit=request_limit,
+            health_check_config=health_check_config,
+        )
+        if not ready:
+            return task, False
     try:
         return await execute_plugin_inference_request(
             results,
+            admit_invocation,
             outcomes,
             metrics=metrics,
             task_registry=task_registry,
@@ -302,14 +317,31 @@ async def execute_task_within_plugin_slot(
             usage_reporting_requested=extract_usage_reporting_requested(event.payload),
             plugin_name=plugin_name,
             role_policy_resolver=role_policy_resolver,
+            translation=translation,
+            output_token_cap_field_choices=output_token_cap_field_choices,
+            endpoint_choices=endpoint_choices,
+            image_format_compatibility=image_format_compatibility,
             health_check_config=health_check_config,
             active_inferences=active_inferences,
         )
     except ModelOutputContractError as exception:
+        public_error = project_public_error(exception)
+        if task.task_type == TASK_TYPE_TEXT_TRANSLATION:
+            current = await task_registry.get(task.task_id, force_refresh=True)
+            if current is not None and is_current_translation_invocation(task, current):
+                task = current
+            return task, DeferredExecutionFailure(
+                task,
+                exception.message,
+                allow_failover=False,
+                error_type=ErrorType.MODEL_OUTPUT_CONTRACT,
+                public_error=public_error,
+            )
         await outcomes.fail_task(
             task,
             exception.message,
             allow_failover=False,
             error_type=ErrorType.MODEL_OUTPUT_CONTRACT,
+            public_error=public_error,
         )
         return (task, False)

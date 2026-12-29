@@ -38,8 +38,8 @@ def build_notify_user_tool_definitions() -> dict[str, JSONDict]:
         "notify_user": {
             "title": "Notify User",
             "description": (
-                "Create a persisted user notification and enqueue it for realtime delivery. "
-                "This does not wait for a user reply."
+                "Save a notification for the user and queue it for delivery without waiting for "
+                "a reply."
             ),
             "icons": [build_tool_icon_entry(ICON_BELL)],
             "input_schema": {

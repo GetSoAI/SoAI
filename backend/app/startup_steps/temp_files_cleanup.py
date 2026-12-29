@@ -11,7 +11,10 @@ from dataclasses import dataclass
 
 from app.startup_steps.dependencies import StartupStepDependencies
 from app.types_application import ApplicationContext
+from core.archives.zip_writing import remove_stale_zip_archives
+from core.archives.zstandard_reading import TAR_ZST_SCRATCH_PREFIX
 from core.errors.exception_logging import log_exception, log_handled_exception
+from core.errors.exceptions import SecurityError, StateError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.files.operations import async_remove
 from core.files.path_policy import safe_join_relative_under_base_lexical
@@ -22,6 +25,7 @@ from mcp.tools.shell_transcript_paths import SHELL_TRANSCRIPT_TEMP_DIRNAME
 __all__ = ("TempFilesCleanupStep",)
 
 OPERATION = "application_startup.cleanup_temp_files"
+STALE_TEMP_FILE_SECONDS = 3600
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +70,20 @@ class TempFilesCleanupStep:
                 )
                 resolved_temp = None
             add_scan_path(resolved_temp)
+            if resolved_temp:
+                try:
+                    await asyncio.to_thread(
+                        remove_stale_zip_archives,
+                        resolved_temp,
+                        older_than=epoch_seconds_float() - STALE_TEMP_FILE_SECONDS,
+                    )
+                except (OSError, StateError, SecurityError) as exception:
+                    log_exception(
+                        logging_context.lifecycle_logger,
+                        exception,
+                        message="Failed to remove stale download archives.",
+                        operation=OPERATION,
+                    )
 
         plugin_manager_instance = application_context.services.plugins.plugin_manager
         if plugin_manager_instance is not None:
@@ -89,6 +107,8 @@ class TempFilesCleanupStep:
 
         def should_cleanup(filename: str) -> bool:
             if filename == SHELL_TRANSCRIPT_TEMP_DIRNAME:
+                return True
+            if filename.startswith(TAR_ZST_SCRATCH_PREFIX):
                 return True
             if ".tmp." in filename:
                 return True
@@ -121,11 +141,12 @@ class TempFilesCleanupStep:
                         )
                         if (
                             filename == SHELL_TRANSCRIPT_TEMP_DIRNAME
+                            or filename.startswith(TAR_ZST_SCRATCH_PREFIX)
                             or multipart_staged_upload_pattern.match(filename)
                             or is_file_explorer_session_file
                             or epoch_seconds_float()
                             - await asyncio.to_thread(os.path.getmtime, full_path)
-                            > 3600
+                            > STALE_TEMP_FILE_SECONDS
                         ):
                             if await async_isdir(full_path) and not await async_islink(
                                 full_path,

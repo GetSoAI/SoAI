@@ -32,7 +32,11 @@ from database.repositories.users.conversation_input_validation import (
 if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
 
-__all__ = ("ConversationInputAdmission", "normalize_conversation_input_admission")
+__all__ = (
+    "ConversationInputAdmission",
+    "chat_input_source_key",
+    "normalize_conversation_input_admission",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +56,10 @@ class ConversationInputAdmission:
     media_descriptors: list[JSONDict]
     accepted_at_ms: int
     expected_input_generation: int
+
+
+def chat_input_source_key(conv_id: str, client_id: str, client_request_id: str) -> str:
+    return require_source_key(f"{conv_id}:{client_id}:{client_request_id}")
 
 
 def normalize_conversation_input_admission(
@@ -91,9 +99,7 @@ def normalize_conversation_input_admission(
         normalized_client_id = require_client_id(client_id or "")
         if normalized_request_id is None:
             raise ValidationError("Chat inputs require client_request_id.")
-        source_key = require_source_key(
-            f"{conv_id}:{normalized_client_id}:{normalized_request_id}",
-        )
+        source_key = chat_input_source_key(conv_id, normalized_client_id, normalized_request_id)
     else:
         if client_id is not None or normalized_request_id is not None:
             raise ValidationError("Messaging inputs cannot include Chat client identity.")

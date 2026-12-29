@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from core.di.validation import require_dependencies
@@ -18,6 +19,7 @@ from hardware.gpu_inventory.executable_resolution import (
     GpuExecutableResolution,
     require_gpu_executable_selector,
 )
+from hardware.gpu_tuning.clock_reset_observations import ClockResetObservations
 from hardware.gpu_tuning.startup_scope_types import GPUControlStartupScope
 from hardware.internal_protocols import (
     GPUInfoCacheServiceProtocol,
@@ -46,6 +48,8 @@ class GpuServiceDependencies:
     slot_observation_diagnostics: RateLimitedLogger = field(
         default_factory=lambda: RateLimitedLogger(interval_seconds=30.0)
     )
+    clock_resets: ClockResetObservations = field(default_factory=ClockResetObservations)
+    remember_until_restart: Callable[[str, str], str] | None = None
 
     def __post_init__(self) -> None:
         require_dependencies(
@@ -57,6 +61,7 @@ class GpuServiceDependencies:
             nvidia_smi_executable=self.nvidia_smi_executable,
             intel_executable=self.intel_executable,
             slot_observation_diagnostics=self.slot_observation_diagnostics,
+            clock_resets=self.clock_resets,
         )
         require_gpu_executable_selector(self.nvidia_smi_executable, executable="nvidia-smi")
         require_gpu_executable_selector(self.intel_executable, executable="xpu-smi")

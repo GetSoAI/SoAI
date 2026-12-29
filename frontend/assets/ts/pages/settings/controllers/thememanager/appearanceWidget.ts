@@ -13,8 +13,8 @@ import type { ThemeManagerHost, ThemeViewContext } from '@pages/settings/control
 import { requireUiPrefsNonEmptyString } from '@pages/settings/controllers/uiprefs/guards.ts';
 
 const renderChartSettingsItems = (host: ThemeManagerHost): string[] => {
-    const colorMode = requireUiPrefsNonEmptyString(host.getUiPrefValue('chartColorMode'), 'uiPrefs.chartColorMode');
-    const staticColor = requireUiPrefsNonEmptyString(host.getUiPrefValue('chartStaticColor'), 'uiPrefs.chartStaticColor');
+    const colorMode = requireUiPrefsNonEmptyString(host.uiPrefs.get('chartColorMode'), 'uiPrefs.chartColorMode');
+    const staticColor = requireUiPrefsNonEmptyString(host.uiPrefs.get('chartStaticColor'), 'uiPrefs.chartStaticColor');
 
     return [
         renderSettingItem({
@@ -43,13 +43,13 @@ const renderChartSettingsItems = (host: ThemeManagerHost): string[] => {
 
 const renderAppearanceSubgroup = (context: ThemeViewContext): string => {
     const { host } = context;
-    const themeValue = host.getUiPrefValue('theme');
+    const themeValue = host.uiPrefs.get('theme');
     if (typeof themeValue !== 'string' || !themeValue.trim()) {
         throw new TypeError('uiPrefs.theme must be a non-empty string');
     }
     const clearLabel = i18n.t('settings.wallpaper.solidBackground.clear');
-    const accentColor = normalizeAccentColorPreference(host.getUiPrefValue('accentColor'));
-    const surfaceColor = normalizeSurfaceColorPreference(host.getUiPrefValue('surfaceColor'));
+    const accentColor = normalizeAccentColorPreference(host.uiPrefs.get('accentColor'));
+    const surfaceColor = normalizeSurfaceColorPreference(host.uiPrefs.get('surfaceColor'));
 
     return renderSettingsSubgroup({
         title: i18n.t('settings.appearance.subgroupTitle'),
@@ -87,7 +87,7 @@ const renderAppearanceSubgroup = (context: ThemeViewContext): string => {
 };
 
 const renderCodeBlocksSubgroup = (context: ThemeViewContext): string => {
-    const enabled = context.host.getUiPrefValue('codeRecognitionEnabled');
+    const enabled = context.host.uiPrefs.get('codeRecognitionEnabled');
     if (typeof enabled !== 'boolean') {
         throw new TypeError('uiPrefs.codeRecognitionEnabled must be a boolean');
     }

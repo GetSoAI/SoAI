@@ -9,27 +9,45 @@ from typing import TYPE_CHECKING
 from core.database.task_requests import (
     CreateUnifiedTaskRequest,
 )
-from core.errors.exceptions import TaskConcurrencyLimitError
+from core.errors.exceptions import StateError
+from core.files.conversion_lifecycle import CONVERSION_STAGING_RETIRED
+from core.studio.image_execution import ImageExecutionPolicy
+from core.tasks.metadata_json import parse_task_metadata_dict
 from core.tasks.status_policy import (
     ACTIVE_TASK_STATUS_VALUES,
     TERMINAL_TASK_STATUS_VALUES,
     active_task_status_placeholders,
     terminal_task_status_placeholders,
 )
+from core.tasks.type_catalog import TASK_OWNER_FILE_EXPLORER_CONVERT, TASK_TYPE_TEXT_TRANSLATION
 from core.timing.epoch import epoch_ms
-from database.core.query_execution import sync_fetch_one_as_dict
+from core.tool_calls.status_values import TOOL_CALL_STATUS_PENDING, TOOL_CALL_STATUS_RUNNING
+from database.core.query_execution import sync_fetch_all_as_dicts, sync_fetch_one_as_dict
 from database.core.sql_builders import build_update_statement
-from database.core.sqlite_numbers import coerce_required_int_from_sqlite_row
 from database.repositories.tasks.conversation_interaction_suspension import (
     sync_suspend_conversation_input_for_interaction,
 )
+from database.repositories.tasks.image_queue_replay import (
+    sync_image_queue_owner_matches,
+    sync_image_task_status_write_permitted,
+)
+from database.repositories.tasks.image_task_state import decode_image_task_state
+from database.repositories.tasks.mutation_admission_clock import advance_mutation_admission_clock
 from database.repositories.tasks.mutation_lifecycle import sync_cleanup_expired_mutation_admissions
 from database.repositories.tasks.orchestrator_queue_phases import (
     sync_update_queue_phase_for_status,
 )
+from database.repositories.tasks.row_admission import (
+    enforce_unified_task_owner_limit,
+    insert_unified_task_row,
+)
+from database.repositories.tasks.translation_task_state import (
+    sync_translation_queue_replay_permitted,
+)
 
 if TYPE_CHECKING:
-    from database.core.sqlite_values import SQLiteValue
+    from core.types.json import JSONDict
+    from database.core.sqlite_values import SQLiteRowDict, SQLiteValue
 
 __all__ = (
     "sync_cleanup_expired_unified_tasks",
@@ -59,51 +77,10 @@ def sync_create_unified_task(
     )
     if existing_task_row is not None:
         return False
-    if request.max_concurrent is not None:
-        row = sync_fetch_one_as_dict(
-            conn.execute(
-                f"""SELECT COUNT(*) AS count FROM unified_tasks
-                   WHERE owner_type = ? AND owner_id = ?
-                   AND status IN ({active_task_status_placeholders()})
-                   AND cancellation_requested_at_ms IS NULL""",
-                (request.owner_type, request.owner_id, *ACTIVE_TASK_STATUS_VALUES),
-            ),
-        )
-        active_count = coerce_required_int_from_sqlite_row(row, "count") if row else 0
-        if active_count >= request.max_concurrent:
-            raise TaskConcurrencyLimitError(
-                request.owner_type,
-                request.owner_id,
-                request.max_concurrent,
-            )
+    enforce_unified_task_owner_limit(conn, request)
     now = epoch_ms()
-    progress_current = 0 if request.progress_total is not None else None
     try:
-        conn.execute(
-            """INSERT INTO unified_tasks (
-                task_id, task_type, status, user_id, owner_id, owner_type,
-                cancellation_id, created_at_ms, updated_at_ms, ttl_ms, poll_interval_ms,
-                progress_current, progress_total, status_message, metadata, orchestration_state
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (
-                request.task_id,
-                request.task_type,
-                request.status,
-                request.user_id,
-                request.owner_id,
-                request.owner_type,
-                request.cancellation_id,
-                now,
-                now,
-                request.ttl_ms,
-                request.poll_interval_ms,
-                progress_current,
-                request.progress_total,
-                request.status_message,
-                request.metadata,
-                request.orchestration_state,
-            ),
-        )
+        insert_unified_task_row(conn, request, now)
     except sqlite3.IntegrityError as exception:
         exception_message = str(exception)
         is_task_id_collision = (
@@ -131,8 +108,16 @@ def sync_update_unified_task_status(
     progress_current: int | None = None,
     progress_total: int | None = None,
     progress_details: str | None = None,
+    *,
+    expected_image_execution: JSONDict | None = None,
 ) -> bool:
     now = epoch_ms()
+    if not sync_translation_queue_replay_permitted(conn, task_id, now_ms=now):
+        return False
+    if not sync_image_task_status_write_permitted(conn, task_id, status=status, now_ms=now):
+        return False
+    if not sync_image_queue_owner_matches(conn, task_id, expected_image_execution):
+        return False
     updates: dict[str, SQLiteValue] = {"status": status, "updated_at_ms": now}
     if status_message is not None:
         updates["status_message"] = status_message
@@ -158,15 +143,50 @@ def sync_update_unified_task_status(
 
 
 def sync_delete_unified_task(conn: sqlite3.Connection, task_id: str) -> bool:
+    row = sync_fetch_one_as_dict(
+        conn.execute("SELECT * FROM unified_tasks WHERE task_id = ?", (task_id,))
+    )
+    if row is not None and not _task_ownership_allows_deletion(conn, row):
+        return False
     return conn.execute("DELETE FROM unified_tasks WHERE task_id = ?", (task_id,)).rowcount > 0
 
 
-def sync_cleanup_expired_unified_tasks(conn: sqlite3.Connection) -> int:
+def _task_ownership_allows_deletion(conn: sqlite3.Connection, row: SQLiteRowDict) -> bool:
+    if row.get("owner_id") == TASK_OWNER_FILE_EXPLORER_CONVERT:
+        if row.get("progress_details") != CONVERSION_STAGING_RETIRED:
+            return False
+        return (
+            conn.execute(
+                """
+                SELECT 1 FROM webui_chat_tool_calls
+                 WHERE owner_task_id = ? AND status IN (?, ?)
+                 LIMIT 1
+                """,
+                (row["task_id"], TOOL_CALL_STATUS_PENDING, TOOL_CALL_STATUS_RUNNING),
+            ).fetchone()
+            is None
+        )
+    metadata = row.get("metadata")
+    task_type = row.get("task_type")
+    if isinstance(metadata, str) and "image_record_rejected" in parse_task_metadata_dict(
+        metadata,
+        task_type=task_type if isinstance(task_type, str) else None,
+        reject_duplicate_keys=True,
+    ):
+        return False
+    owned = decode_image_task_state(row)
+    if owned is not None and owned.execution.policy is ImageExecutionPolicy.STUDIO:
+        return False
+    return owned is None or (owned.terminal is not None and owned.terminal.settled)
+
+
+def sync_cleanup_expired_unified_tasks(conn: sqlite3.Connection) -> tuple[str, ...]:
     now = epoch_ms()
     sync_cleanup_expired_mutation_admissions(conn, now)
-    return conn.execute(
-        f"""
-        DELETE FROM unified_tasks
+    candidates = sync_fetch_all_as_dicts(
+        conn.execute(
+            f"""
+        SELECT * FROM unified_tasks
          WHERE ttl_ms IS NOT NULL
            AND (COALESCE(completed_at_ms, updated_at_ms, created_at_ms) + ttl_ms) < ?
            AND status IN ({terminal_task_status_placeholders()})
@@ -175,5 +195,17 @@ def sync_cleanup_expired_unified_tasks(conn: sqlite3.Connection) -> int:
                 WHERE accepted_task_id = unified_tasks.task_id
            )
         """,
-        (now, *TERMINAL_TASK_STATUS_VALUES),
-    ).rowcount
+            (now, *TERMINAL_TASK_STATUS_VALUES),
+        )
+    )
+    if any(row.get("task_type") == TASK_TYPE_TEXT_TRANSLATION for row in candidates):
+        advance_mutation_admission_clock(conn, now)
+    deleted: list[str] = []
+    for row in candidates:
+        if _task_ownership_allows_deletion(conn, row):
+            task_id = row["task_id"]
+            if not isinstance(task_id, str):
+                raise StateError("An expiring task has an invalid identity.")
+            if conn.execute("DELETE FROM unified_tasks WHERE task_id = ?", (task_id,)).rowcount:
+                deleted.append(task_id)
+    return tuple(deleted)

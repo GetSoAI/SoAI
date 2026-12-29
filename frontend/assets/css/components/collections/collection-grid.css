@@ -2,13 +2,6 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    .collection-actions {
-        display: flex;
-        gap: var(--space-35);
-        align-items: center;
-        flex-wrap: wrap;
-    }
-
     .ui-collection-grid {
         --layout-collection-grid-repeat: auto-fit;
         display: grid;
@@ -28,17 +21,17 @@
     .ui-collection-grid .entering,
     .ui-collection-list__table .entering {
         opacity: 0;
-        transform: translateY(-12px);
+        transform: var(--motion-card-enter-from);
         transition: none;
+    }
+    :is(.ui-collection-grid, .ui-collection-list__table, .file-explorer-rows-body) .entering {
+        --motion-card-stagger: min(var(--duration-300), calc(var(--collection-enter-delay) * var(--motion-card-delay-factor)));
     }
     .ui-collection-grid.is-hydrating,
     .ui-collection-list__table tbody.is-hydrating {
         pointer-events: none;
     }
-    .ui-collection-grid.is-hydrating > * {
-        opacity: 0;
-        visibility: hidden;
-    }
+    .ui-collection-grid.is-hydrating > *,
     .ui-collection-list__table tbody.is-hydrating > * {
         opacity: 0;
         visibility: hidden;
@@ -47,37 +40,20 @@
     .ui-collection-list__table tbody.is-hydrating .entering {
         visibility: visible;
     }
-    [data-page-outlet-root='true'] > [data-section].is-collection-card-reveal-ready .ui-collection-grid .entering,
-    [data-page-outlet-root='true'] > [data-section].is-collection-card-reveal-ready .ui-collection-list__table .entering {
-        animation: card-enter var(--duration-300) var(--ease-material) both;
-        animation-delay: var(--collection-enter-delay);
-    }
+    [data-page-outlet-root='true'] > [data-section] {
+        &.is-collection-card-reveal-ready :is(.ui-collection-grid, .ui-collection-list__table) .entering,
+        &:is(.page-content-ready, [data-page-handoff-presentation='committed']) :is(.ui-collection-grid, .ui-collection-list__table) .entering.is-initial-collection-entry {
+            animation: card-enter var(--duration-400) var(--ease-page-enter) both;
+            animation-delay: var(--motion-card-stagger);
 
-    [data-collection-loader] {
-        grid-column: 1 / -1;
-        width: 100%;
-        padding: var(--space-3);
-        color: var(--text-secondary);
-        text-align: center;
-        pointer-events: none;
-    }
+            &.is-initial-collection-entry {
+                animation-delay: calc(var(--motion-page-content-delay) + var(--duration-100) + var(--motion-card-stagger));
+            }
 
-    tr[data-collection-loader] > td {
-        padding: var(--space-3);
-        text-align: center;
-    }
-
-    .collection-edge-loader-content {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: var(--space-3);
-    }
-
-    .collection-edge-loader-content .loading-spinner {
-        --soai-spinner-stroke: var(--border-width-1);
-        width: 16px;
-        height: 16px;
+            &.is-entrance-held {
+                animation-play-state: paused;
+            }
+        }
     }
 
     @container ui-viewport (width <= 1024px) {
@@ -90,10 +66,41 @@
             grid-template-columns: minmax(0, 1fr);
         }
     }
+}
 
-    @container ui-viewport (width >= 768px) {
-        .collection-actions {
-            align-items: flex-start;
-        }
+@layer pages {
+    :is(.file-explorer-rows-body, .settings-record-rows) .entering {
+        opacity: 0;
+        transition: none;
+    }
+
+    .file-explorer-rows-body .entering {
+        transform: var(--motion-card-enter-from);
+    }
+
+    .settings-record-rows .entering {
+        transform: translateY(-12px);
+    }
+
+    :is(.file-explorer-rows-body, .settings-record-rows).is-hydrating {
+        pointer-events: none;
+    }
+
+    :is(.file-explorer-rows-body, .settings-record-rows).is-hydrating > * {
+        opacity: 0;
+        visibility: hidden;
+    }
+
+    :is(.file-explorer-rows-body, .settings-record-rows).is-hydrating .entering {
+        visibility: visible;
+    }
+
+    :is(.file-explorer-layout, .settings-record-list).is-collection-card-reveal-ready :is(.file-explorer-rows-body, .settings-record-rows) .entering {
+        animation: card-enter var(--duration-300) var(--ease-material) both;
+        animation-delay: var(--collection-enter-delay);
+    }
+
+    .file-explorer-layout.is-collection-card-reveal-ready .file-explorer-rows-body .entering {
+        animation-delay: var(--motion-card-stagger);
     }
 }

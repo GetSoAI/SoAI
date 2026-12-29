@@ -30,7 +30,7 @@ const confirmationModalDefinition: ModalDefinition = {
         });
         const body = renderModalBody(uiHtml`<div class="confirmation-body"><div id="${uiAttr(modalUiId(modalId, CONFIRMATION_UI_TOKENS.ICON))}" class="confirmation-icon u-hidden" aria-hidden="true"></div><div id="${uiAttr(modalUiId(modalId, CONFIRMATION_UI_TOKENS.MESSAGE))}" class="confirmation-message"></div><div id="${uiAttr(modalUiId(modalId, CONFIRMATION_UI_TOKENS.DESCRIPTION))}" class="confirmation-description u-hidden"></div></div>`);
         const footer = renderSplitModalFooter({
-            left: renderModalFooterCloseButton({ modalId, id: modalUiId(modalId, CONFIRMATION_UI_TOKENS.CANCEL), localize: false, text: i18n.t('common.cancel') }),
+            left: renderModalFooterCloseButton({ modalId, id: modalUiId(modalId, CONFIRMATION_UI_TOKENS.CANCEL), className: 'confirmation-cancel', localize: false, text: i18n.t('common.cancel') }),
             right: uiHtml`${renderModalFooterActionButton({ id: modalUiId(modalId, CONFIRMATION_UI_TOKENS.ACTION_1), text: i18n.t('common.confirm'), localize: false, variant: 'neutral', className: 'u-hidden', ariaHidden: true })}${renderModalFooterActionButton({ id: modalUiId(modalId, CONFIRMATION_UI_TOKENS.ACTION_2), text: i18n.t('common.confirm'), localize: false, variant: 'primary', className: 'u-hidden', ariaHidden: true })}`
         });
         return createModalElement({

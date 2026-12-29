@@ -17,11 +17,13 @@ from core.concurrency.deadlines import MonotonicDeadline
 from core.config.byte_sizes import MIB_BYTES
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import ConflictError, SecurityError, StateError, ValidationError
+from core.errors.public_projection import apply_public_error_payload, project_public_error
 from core.files.file_identity import FileIdentity
 from core.files.managed_file_opening import open_managed_file_descriptor
 from core.files.temp_files import create_secure_temp_file_descriptor
 from core.filesystem.descriptor_io import open_descriptor
 from core.filesystem.file_sync import flush_and_fsync_file
+from core.filesystem.operation_errors import build_filesystem_operation_error
 from core.filesystem.path_coercion import normalize_filesystem_path
 from core.hardware.reservation_exceptions import preserve_primary_exception_cleanup_failure
 from core.hardware.reserved_writes import write_reserved_bytes
@@ -88,11 +90,10 @@ def _sync_copy_file_secure(
 
     read_flags = os.O_RDONLY
     try:
-        o_nofollow_flag = os.O_NOFOLLOW
+        posix_flags = os.O_NOFOLLOW | os.O_NONBLOCK
     except AttributeError:
-        o_nofollow_flag = None
-    if o_nofollow_flag is not None:
-        read_flags |= o_nofollow_flag
+        posix_flags = 0
+    read_flags |= posix_flags
 
     source_fd: int | None = None
     source_handle = None
@@ -168,7 +169,10 @@ def _sync_copy_file_secure(
             if capture is not None:
                 capture.validate(FileIdentity.from_stat(os.fstat(source_handle.fileno())))
             if destination_handle is not None:
-                flush_and_fsync_file(destination_handle)
+                if capture is None:
+                    flush_and_fsync_file(destination_handle)
+                else:
+                    destination_handle.flush()
         finally:
             if destination_handle is not None:
                 primary_exception = sys.exception()
@@ -209,7 +213,12 @@ def _sync_copy_file_secure(
         digest = hasher.hexdigest() if hasher is not None else None
         return (total_bytes, digest)
     except (OSError, RuntimeError, ValueError) as exception:
-        raise StateError(f"File copy failed: {exception}") from exception
+        failure = StateError(f"File copy failed: {exception}")
+        if isinstance(exception, OSError):
+            apply_public_error_payload(
+                failure, project_public_error(build_filesystem_operation_error(exception))
+            )
+        raise failure from exception
     finally:
         if source_handle is not None:
             try:

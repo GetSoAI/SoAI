@@ -11,6 +11,13 @@ import { handleModalTabNavigation } from '@core/modals/modalhost/focusIsolation.
 
 const resolveOverlayTarget = (targetElement: Element | null): Element | null => targetElement?.closest?.('.modal-overlay') ?? null;
 
+const dismissTopModal = (state: ModalHostState, closeModal: (id: string, options: ModalCloseOptions) => boolean): boolean => {
+    const top = state.activeStack.at(-1);
+    if (!top || state.registry.getConfig(top).closeOnEsc === false) return false;
+    closeModal(top, { reason: 'escape' });
+    return true;
+};
+
 const handleKeyDown = (state: ModalHostState, event: KeyboardEvent, closeModal: (id: string, options: ModalCloseOptions) => boolean): void => {
     if (handleModalTabNavigation(state, event)) {
         return;
@@ -20,17 +27,7 @@ const handleKeyDown = (state: ModalHostState, event: KeyboardEvent, closeModal: 
         return;
     }
 
-    const top = state.activeStack[state.activeStack.length - 1];
-    if (!top) {
-        return;
-    }
-
-    const config = state.registry.getConfig(top);
-    if (config.closeOnEsc === false) {
-        return;
-    }
-
-    closeModal(top, { reason: 'escape' });
+    if (!dismissTopModal(state, closeModal)) return;
     event.stopImmediatePropagation();
     event.preventDefault();
 };
@@ -76,4 +73,4 @@ const handleDocumentClick = (state: ModalHostState, event: Event, closeModal: (i
     }
 };
 
-export { handleDocumentClick, handleKeyDown };
+export { dismissTopModal, handleDocumentClick, handleKeyDown };

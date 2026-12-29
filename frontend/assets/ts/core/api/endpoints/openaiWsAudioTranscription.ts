@@ -1,18 +1,22 @@
 /* SoAI - Shared frontend API endpoint layer OpenAI WebSocket audio transcription [frontend/assets/ts/core/api/endpoints/openaiWsAudioTranscription.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { createAbortScope } from '@core/api/abortScope.ts';
+import { normalizeRequestTimeoutMs } from '@core/api/mappers.ts';
 import { appendTranscriptionStartFormFields, readTranscriptionAudioFile, readTranscriptionModel, readTranscriptionResponseFormat, validateWebuiTranscriptionFormData } from '@core/api/endpoints/openaiWsAudioTranscriptionForm.ts';
 import { decodeOpenAiTranscriptionResponse, type OpenAiTranscriptionResponse } from '@core/api/contracts/openAiResponseContracts.ts';
+import { requireUploadSizeWithinLimit } from '@core/errors/uploadSizeError.ts';
 import { APIError } from '@core/apiError.ts';
 import type { RequestOptions } from '@core/api/types/request.ts';
 import { errorHandler } from '@core/errorHandler.ts';
-import { throwIfAborted } from '@core/errors/abort.ts';
+import { raceWithAbortSignal, throwIfAborted } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { encodeBase64Bytes } from '@core/primitives/base64.ts';
+import { monotonicMs } from '@core/time/clock.ts';
 import { secondsToMs } from '@core/time/durations.ts';
 import { isJsonObject, type JsonObject } from '@core/types/jsonValues.ts';
-import { createWebSocketRunId, prepareWebSocketRun, type WebSocketRunCorrelation } from '@core/websocketclient/runCorrelation.ts';
+import { createRunTimeoutError, createWebSocketRunId, prepareWebSocketRun, type WebSocketRunCorrelation } from '@core/websocketclient/runCorrelation.ts';
 import { getWebSocketClient } from '@core/websocketclient/service.ts';
 import { WEBSOCKET_EVENT_TYPES, WEBSOCKET_MESSAGE_TYPES } from '@core/websocketEvents.ts';
 
@@ -24,6 +28,27 @@ const TRANSCRIPTION_CANCELLATION_UNCONFIRMED_CODE = 'transcription_cancellation_
 interface TranscriptionRequestOptions extends RequestOptions {
     onDeadlineSettlement?: (() => void) | undefined;
 }
+
+type AudioUploadLimitLoader = (options: { signal: AbortSignal; timeoutMs: number }) => Promise<number | null>;
+
+const loadAudioLimitWithinDeadline = async (loadUploadLimit: AudioUploadLimitLoader, signal: AbortSignal | undefined, deadlineMs: number): Promise<number | null> => {
+    const timeoutMs = deadlineMs - monotonicMs();
+    if (timeoutMs <= 0) throw createRunTimeoutError();
+    const scope = createAbortScope(signal, timeoutMs);
+    try {
+        throwIfAborted(scope.signal, 'Request aborted');
+        const limit = await raceWithAbortSignal(loadUploadLimit({ signal: scope.signal, timeoutMs }), scope.signal);
+        throwIfAborted(signal, 'Request aborted');
+        if (monotonicMs() >= deadlineMs) throw createRunTimeoutError();
+        return limit;
+    } catch (error) {
+        throwIfAborted(signal, 'Request aborted');
+        if (scope.timeoutTriggered) throw createRunTimeoutError();
+        throw error;
+    } finally {
+        scope.cleanup();
+    }
+};
 
 const serializeTranscriptionCancel = (runId: string, reason: string): JsonObject => ({
     type: WEBSOCKET_MESSAGE_TYPES.OPENAI_AUDIO_TRANSCRIPTION_CANCEL,
@@ -51,8 +76,9 @@ const serializeTranscriptionCommit = (runId: string): JsonObject => ({
     'run_id': runId
 });
 
-const transcribeAudioOverWebSocket = async (payload: FormData, options: TranscriptionRequestOptions = {}): Promise<OpenAiTranscriptionResponse> => {
+const transcribeAudioOverWebSocket = async (payload: FormData, options: TranscriptionRequestOptions, loadUploadLimit: AudioUploadLimitLoader): Promise<OpenAiTranscriptionResponse> => {
     throwIfAborted(options.signal, 'Request aborted');
+    const deadlineMs = monotonicMs() + normalizeRequestTimeoutMs(options.timeoutMs);
     validateWebuiTranscriptionFormData(payload);
     const audioFile = readTranscriptionAudioFile(payload);
     const model = readTranscriptionModel(payload);
@@ -63,6 +89,9 @@ const transcribeAudioOverWebSocket = async (payload: FormData, options: Transcri
     if (!model) {
         throw new Error('Audio transcription requires a model');
     }
+    const maximumBytes = await loadAudioLimitWithinDeadline(loadUploadLimit, options.signal, deadlineMs);
+    throwIfAborted(options.signal, 'Request aborted');
+    requireUploadSizeWithinLimit(audioFile, maximumBytes);
     const originalFilename = audioFile instanceof File && audioFile.name ? audioFile.name : 'audio';
     const runId = createWebSocketRunId('ws_openai_transcription');
     const ws = getWebSocketClient();
@@ -77,6 +106,7 @@ const transcribeAudioOverWebSocket = async (payload: FormData, options: Transcri
         eventCancelled: WEBSOCKET_EVENT_TYPES.OPENAI_AUDIO_TRANSCRIPTION_CANCELLED,
         eventError: WEBSOCKET_EVENT_TYPES.OPENAI_AUDIO_TRANSCRIPTION_ERROR,
         requestOptions: options,
+        deadlineMs,
         deadlineSettlement: {
             timeoutMs: TRANSCRIPTION_SETTLEMENT_TIMEOUT_MS,
             onStart: () => {
@@ -143,4 +173,4 @@ const sendTranscriptionUpload = async (inputArguments: { payload: FormData; audi
 };
 
 export { TRANSCRIPTION_CANCELLATION_UNCONFIRMED_CODE, TRANSCRIPTION_DEADLINE_EXCEEDED_CODE, transcribeAudioOverWebSocket };
-export type { TranscriptionRequestOptions };
+export type { AudioUploadLimitLoader, TranscriptionRequestOptions };

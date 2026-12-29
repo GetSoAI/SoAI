@@ -23,7 +23,6 @@ from sympy import (
     Mod,
     Mul,
     Piecewise,
-    Poly,
     Pow,
     Rational,
     Rel,
@@ -48,7 +47,6 @@ from sympy import (
     sign,
     sin,
     sinh,
-    solve,
     sqrt,
     tan,
     tanh,
@@ -57,7 +55,10 @@ from sympy import (
 )
 from sympy.logic.boolalg import And, Boolean
 
+from core.math.symbolic_complex_admission import admitted_complex_components
 from core.math.symbolic_domain import region_condition
+from core.math.symbolic_expansion_admission import admitted_polynomial
+from core.math.symbolic_polynomial_roots import polynomial_roots
 from core.math.symbolic_undefined import condition_at
 from core.math.symbolic_values import SYMBOLIC_FAILURES, require_expression
 from core.math.symbolic_vanishing import zero_set
@@ -72,21 +73,21 @@ if TYPE_CHECKING:
 __all__ = (
     "boundary_points",
     "floor_form",
+    "has_continuous_branches",
     "is_analytic",
     "is_real_valued",
     "jump_functions",
-    "polynomial_roots",
     "polynomial_combinatorics",
     "real_piecewise",
+    "requires_real_piecewise_domain",
     "undefined_region",
 )
 
 _MAX_BOUNDARY_POINTS = 16
 _MAX_NESTED_REMAINDERS = 8
-_ROOT_DIGITS = 40
 _MAX_PARAMETRIC_DEGREE = 2
-_IMAGINARY_TOLERANCE = 1e-20
 _ANALYTIC_TYPES = (Add, Mul, exp, sin, cos, tan, sinh, cosh, tanh, atan, erf, erfc, gamma)
+_CONTINUOUS_TYPES = (*_ANALYTIC_TYPES, Abs, Min, Max, re, im)
 _REAL_TYPES = (*_ANALYTIC_TYPES, Abs, sign, floor, ceiling, Min, Max, Mod)
 _KINK_TYPES = (Abs, sign, Min, Max, Mod)
 _UNFOUND_BOUNDARIES_MESSAGE = "the points where the conditions of the expression switch could not all be found; substitute values for the parameters or simplify the conditions"
@@ -100,6 +101,15 @@ def real_piecewise(expression: Expr, symbol: Symbol) -> Expr:
     prepared = require_expression(expression.subs(symbol, point), position=1)
     value = _real_piecewise(prepared, point)
     return require_expression(value.subs(point, symbol), position=1)
+
+
+def requires_real_piecewise_domain(expression: Expr, symbol: Symbol) -> bool:
+    prepared = polynomial_combinatorics(expression)
+    real_form = real_piecewise(prepared, symbol)
+    if real_form == prepared:
+        return False
+    coordinate = Dummy(symbol.name, **symbol.assumptions0)
+    return real_form != prepared.subs(symbol, coordinate).subs(coordinate, symbol)
 
 
 def polynomial_combinatorics(expression: Expr) -> Expr:
@@ -182,41 +192,26 @@ def undefined_region(restriction: DomainRestriction) -> Boolean:
 
 
 def is_analytic(value: Expr, symbol: Symbol) -> bool:
+    return _composed_from(value, symbol, _ANALYTIC_TYPES)
+
+
+def has_continuous_branches(value: Expr, symbol: Symbol) -> bool:
+    return _composed_from(value, symbol, _CONTINUOUS_TYPES)
+
+
+def _composed_from(value: Expr, symbol: Symbol, functions: tuple[type[Basic], ...]) -> bool:
     if symbol not in value.free_symbols or isinstance(value, Symbol):
         return True
     if isinstance(value, Pow):
         if value.exp.is_integer is not True and symbol in value.base.free_symbols:
             return False
-    elif not isinstance(value, _ANALYTIC_TYPES):
+    elif not isinstance(value, functions):
         return False
     return all(
-        is_analytic(argument, symbol) for argument in value.args if isinstance(argument, Expr)
+        _composed_from(argument, symbol, functions)
+        for argument in value.args
+        if isinstance(argument, Expr)
     )
-
-
-def polynomial_roots(
-    polynomial: Expr, symbol: Symbol, *, real_only: bool = True
-) -> list[Expr] | None:
-    try:
-        if Poly(polynomial, symbol).LC().free_symbols:
-            return None
-        found = solve(polynomial, symbol, dict=True)
-    except SYMBOLIC_FAILURES:
-        return None
-    if isinstance(found, Boolean):
-        return None
-    return [
-        solution[symbol]
-        for solution in found
-        if symbol in solution and (not real_only or _possibly_real_root(solution[symbol]))
-    ]
-
-
-def _possibly_real_root(root: Expr) -> bool:
-    if root.is_real is not None or not root.is_number:
-        return root.is_real is not False
-    _real, imaginary = root.evalf(_ROOT_DIGITS).as_real_imag()
-    return not (imaginary.is_number and abs(imaginary) > _IMAGINARY_TOLERANCE)
 
 
 def _roots(part: Expr, symbol: Symbol) -> list[Expr]:
@@ -224,7 +219,7 @@ def _roots(part: Expr, symbol: Symbol) -> list[Expr]:
         return []
     parameters = part.free_symbols - {symbol}
     if part.is_polynomial(symbol):
-        if parameters and Poly(part, symbol).degree() > _MAX_PARAMETRIC_DEGREE:
+        if parameters and admitted_polynomial(part, symbol).degree() > _MAX_PARAMETRIC_DEGREE:
             raise ValueError(_UNFOUND_BOUNDARIES_MESSAGE)
         roots = polynomial_roots(part, symbol)
         if roots is None:
@@ -281,12 +276,12 @@ def _piecewise_form(expression: Expr, symbol: Symbol) -> Expr:
 
 def _magnitude_form(expression: Abs) -> Expr:
     argument = require_expression(expression.args[0], position=1)
-    real, imaginary = argument.as_real_imag()
+    real, imaginary = admitted_complex_components(argument)
     return sqrt(real**2 + imaginary**2)
 
 
 def _square_root_form(value: Expr, exponent: Expr) -> Expr:
-    real, imaginary = value.as_real_imag()
+    real, imaginary = admitted_complex_components(value)
     root = Piecewise((value, Gt(real, 0)), (-value, Lt(real, 0)), (I * Abs(imaginary), true))
     return root if exponent.is_positive else piecewise_fold(1 / root)
 

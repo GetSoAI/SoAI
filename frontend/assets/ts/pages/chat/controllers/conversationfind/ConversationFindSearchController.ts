@@ -8,7 +8,7 @@ import { ensureError, isErrorHttpStatus } from '@core/errors/coerce.ts';
 import { unicodeCodePointLength } from '@core/primitives/text.ts';
 import { createLiteralSearchQuery } from '@core/search/literalOccurrences.ts';
 import { normalizeSearchDisplayQuery } from '@core/search/searchQuery.ts';
-import { monotonicMs, wallClockMs } from '@core/time/clock.ts';
+import { monotonicMs } from '@core/time/clock.ts';
 import { ConversationFindResultIndex, ConversationSnapshotChangedError, preserveConversationFindTarget, mergeConversationFindResults, type ConversationFindEntry, type ConversationFindOverride, type ConversationFindScanResult, type ConversationFindTarget } from '@features/chat/public.ts';
 import type { ConversationFindSearchContext, ConversationFindSearchDependencies, ConversationFindSearchSnapshot, ConversationFindSearchStatus } from '@pages/chat/controllers/conversationfind/contracts.ts';
 
@@ -29,7 +29,6 @@ class ConversationFindSearchController {
     #overrides: readonly ConversationFindOverride[] = [];
     #truncated = false;
     #needsRefill = false;
-    #verifiedAt: number | null = null;
     #failure: ConversationFindSearchSnapshot['failure'] = null;
     #scanGeneration: number | null = null;
     #scanTask: Promise<void> | null = null;
@@ -48,7 +47,7 @@ class ConversationFindSearchController {
     }
 
     get snapshot(): ConversationFindSearchSnapshot {
-        return { open: this.#open, query: this.#query, status: this.#status, showSearching: this.#showSearching, index: this.#index, target: this.#target, truncated: this.#truncated, needsRefill: this.#needsRefill, verifiedAt: this.#verifiedAt, failure: this.#failure };
+        return { open: this.#open, query: this.#query, status: this.#status, showSearching: this.#showSearching, index: this.#index, target: this.#target, truncated: this.#truncated, needsRefill: this.#needsRefill, failure: this.#failure };
     }
 
     isCurrent(generation: number): boolean {
@@ -118,7 +117,6 @@ class ConversationFindSearchController {
             this.#index = new ConversationFindResultIndex([]);
             this.#target = null;
             this.#overrides = [];
-            this.#verifiedAt = null;
             this.#truncated = false;
             this.#needsRefill = false;
         }
@@ -172,7 +170,6 @@ class ConversationFindSearchController {
                                 if (authority === null || result.revision < authority.revision) throw new ConversationSnapshotChangedError();
                                 this.#snapshot = result;
                                 this.#reconcile();
-                                this.#verifiedAt = wallClockMs();
                                 this.#status = 'ready';
                                 this.#failure = null;
                                 this.#waitForSettlement = false;

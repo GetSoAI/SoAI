@@ -60,7 +60,7 @@ def build_thinking_phase(
     started_at_ms: int | None = None,
     committed_preface_text: str | None = None,
 ) -> JSONDict | None:
-    normalized_phase_text = normalize_thinking_phase_text_for_rendering(phase_text)
+    normalized_phase_text = phase_text.strip()
     resolution = None
     if committed_preface_text is not None:
         resolution = resolve_committed_thinking_preface_rendering(

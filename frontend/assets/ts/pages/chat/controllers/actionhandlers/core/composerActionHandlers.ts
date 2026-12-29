@@ -23,11 +23,11 @@ interface ChatComposerActionsHost {
     shared: ChatSharedActionPort;
 }
 
-type ChatComposerActionId = typeof CHAT_ACTIONS.OPEN_CONVERSATION_INPUT | typeof CHAT_ACTIONS.SEND_OR_STOP | typeof CHAT_ACTIONS.STOP_STREAMING | typeof CHAT_ACTIONS.CYCLE_TOKEN_COUNTER | typeof CHAT_ACTIONS.OPEN_CHARACTER_MAP | typeof CHAT_ACTIONS.OPEN_ATTACH_MODAL | typeof CHAT_ACTIONS.OPEN_CAMERA | typeof CHAT_ACTIONS.OPEN_SKETCH | typeof CHAT_ACTIONS.CANCEL_RAG_INGESTION | typeof CHAT_ACTIONS.TOGGLE_RECORDING | typeof CHAT_ACTIONS.CANCEL_RECORDING | typeof CHAT_ACTIONS.TOGGLE_CALL | typeof CHAT_ACTIONS.SAVE_CONFIGURATION | typeof CHAT_ACTIONS.SUGGESTION | typeof CHAT_ACTIONS.REMOVE_ATTACHED_FILE | typeof CHAT_ACTIONS.REMOVE_DRAFT_KNOWLEDGE_ATTACHMENT | typeof CHAT_ACTIONS.REMOVE_CONVERSATION_INPUT | typeof CHAT_ACTIONS.RETRY_CONVERSATION_REGENERATION | typeof CHAT_ACTIONS.COPY_CODE_BLOCK | typeof CHAT_ACTIONS.TOGGLE_TOOL_ACTIVITY_ITEM;
+type ChatComposerActionId = typeof CHAT_ACTIONS.LOAD_OLDER_INPUT_FAILURES | typeof CHAT_ACTIONS.OPEN_CONVERSATION_INPUT | typeof CHAT_ACTIONS.SEND_OR_STOP | typeof CHAT_ACTIONS.STOP_STREAMING | typeof CHAT_ACTIONS.CYCLE_TOKEN_COUNTER | typeof CHAT_ACTIONS.OPEN_CHARACTER_MAP | typeof CHAT_ACTIONS.OPEN_ATTACH_MODAL | typeof CHAT_ACTIONS.OPEN_DRAFT_PREVIEW | typeof CHAT_ACTIONS.OPEN_CAMERA | typeof CHAT_ACTIONS.OPEN_SKETCH | typeof CHAT_ACTIONS.CANCEL_RAG_INGESTION | typeof CHAT_ACTIONS.TOGGLE_RECORDING | typeof CHAT_ACTIONS.CANCEL_RECORDING | typeof CHAT_ACTIONS.TOGGLE_CALL | typeof CHAT_ACTIONS.SAVE_CONFIGURATION | typeof CHAT_ACTIONS.SUGGESTION | typeof CHAT_ACTIONS.REMOVE_ATTACHED_FILE | typeof CHAT_ACTIONS.REMOVE_DRAFT_KNOWLEDGE_ATTACHMENT | typeof CHAT_ACTIONS.REMOVE_CONVERSATION_INPUT | typeof CHAT_ACTIONS.RETRY_CONVERSATION_REGENERATION | typeof CHAT_ACTIONS.COPY_CODE_BLOCK | typeof CHAT_ACTIONS.TOGGLE_TOOL_ACTIVITY_ITEM;
 
 const applySuggestionToInput = (host: ChatComposerActionsHost, actionElement: HTMLElement): void => {
     const input = host.composer.requireInput();
-    const value = host.presentation.actionData(actionElement, 'text');
+    const value = host.presentation.actionData(actionElement, 'suggestionText');
     const text = isString(value) ? value : '';
     host.composer.setInput(input, text);
     input.focus();
@@ -67,9 +67,10 @@ const createChatComposerActionHandlers = (host: ChatComposerActionsHost): Record
         [CHAT_ACTIONS.TOGGLE_CALL]: () => host.composer.toggleCall()
     });
     return {
-        [CHAT_ACTIONS.SEND_OR_STOP]: (actionElement) => executeComposerPrimaryAction(host, actionElement),
+        [CHAT_ACTIONS.SEND_OR_STOP]: (actionElement, event) => (host.conversation.privateThreadId() ? host.conversation.submitPrivate() : executeComposerPrimaryAction(host, actionElement, false, event instanceof KeyboardEvent && event.key === 'Tab')),
         [CHAT_ACTIONS.STOP_STREAMING]: (actionElement) => executeComposerPrimaryAction(host, actionElement, true),
         [CHAT_ACTIONS.OPEN_ATTACH_MODAL]: () => openChatAttachmentModal(host),
+        [CHAT_ACTIONS.OPEN_DRAFT_PREVIEW]: () => host.execution.run('chat:openDraftPreview', () => host.attachments.reviewDraftItems()),
         [CHAT_ACTIONS.OPEN_CHARACTER_MAP]: () => host.composer.openCharacterMap(),
         [CHAT_ACTIONS.OPEN_CAMERA]: createPreventDefaultStoppedActionHandler((_actionElement: HTMLElement) => openChatCameraModal(host)),
         [CHAT_ACTIONS.OPEN_SKETCH]: createPreventDefaultStoppedActionHandler((_actionElement: HTMLElement) => openChatSketchModal(host)),
@@ -116,6 +117,13 @@ const createChatComposerActionHandlers = (host: ChatComposerActionsHost): Record
                     host.composer.updateInputQueuePreview();
                 }
             });
+        },
+        [CHAT_ACTIONS.LOAD_OLDER_INPUT_FAILURES]: () => {
+            const conversationId = host.conversation.currentId();
+            if (conversationId)
+                host.execution.run(`chat:loadOlderInputFailures:${conversationId}`, async () => {
+                    await host.execution.loadOlderInputFailures?.(conversationId);
+                });
         },
         [CHAT_ACTIONS.RETRY_CONVERSATION_REGENERATION]: (actionElement: HTMLElement) => {
             const inputId = host.presentation.actionData(actionElement, 'input-id');

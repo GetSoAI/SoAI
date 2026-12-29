@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from core.logging.trace import get_logger
+from core.media.built_in_media_catalog import is_built_in_media_runtime
 from core.orchestrator.runtime_config import OrchestratorRuntimeConfig
 from core.state.circuit_breaker import CircuitBreaker, CircuitBreakerState
 from core.tasks.periodic import run_periodic_task
@@ -97,10 +98,17 @@ class OrchestratorLifecycleCircuitBreakers:
             dirty_circuit_breakers.add(plugin_name)
         return breaker
 
-    async def get_all_circuit_breaker_snapshots(self) -> dict[str, JSONDict]:
+    async def get_all_circuit_breaker_snapshots(
+        self, *, plugin_names: frozenset[str] | None = None
+    ) -> dict[str, JSONDict]:
         snapshots: dict[str, JSONDict] = {}
         async with self._deps.state.circuit_breakers_context() as breaker_state:
-            for plugin_name, breaker in breaker_state.circuit_breakers.items():
+            breakers = breaker_state.circuit_breakers
+            selected = breakers.keys() if plugin_names is None else plugin_names
+            for plugin_name in selected:
+                breaker = breakers.get(plugin_name)
+                if breaker is None:
+                    continue
                 snapshot, _ = build_circuit_breaker_snapshot(
                     plugin_name,
                     breaker,
@@ -129,6 +137,8 @@ class OrchestratorLifecycleCircuitBreakers:
         return circuit_breaker_snapshot_to_json(snapshot)
 
     async def is_circuit_breaker_open(self, plugin_name: str) -> bool:
+        if is_built_in_media_runtime(plugin_name):
+            return False
         snapshot: CircuitBreakerSnapshotDict | None = None
         did_transition = False
         is_open_now = False
@@ -151,6 +161,8 @@ class OrchestratorLifecycleCircuitBreakers:
         return is_open_now
 
     async def allow_circuit_breaker_request(self, plugin_name: str) -> bool:
+        if is_built_in_media_runtime(plugin_name):
+            return True
         snapshot: CircuitBreakerSnapshotDict | None = None
         async with self._deps.state.circuit_breakers_context() as breaker_state:
             breaker = self._get_or_create_breaker_in_context(
@@ -172,6 +184,8 @@ class OrchestratorLifecycleCircuitBreakers:
         return allowed
 
     async def _record_breaker_event(self, plugin_name: str, *, is_failure: bool) -> None:
+        if is_built_in_media_runtime(plugin_name):
+            return
         snapshot: CircuitBreakerSnapshotDict | None = None
         async with self._deps.state.circuit_breakers_context() as breaker_state:
             breaker = self._get_or_create_breaker_in_context(
@@ -209,6 +223,8 @@ class OrchestratorLifecycleCircuitBreakers:
         await self._record_breaker_event(plugin_name, is_failure=False)
 
     async def trip_circuit_breaker(self, plugin_name: str) -> None:
+        if is_built_in_media_runtime(plugin_name):
+            return
         snapshot: CircuitBreakerSnapshotDict | None = None
         async with self._deps.state.circuit_breakers_context() as breaker_state:
             breaker = self._get_or_create_breaker_in_context(

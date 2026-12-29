@@ -23,6 +23,4 @@ const requireUpdatesUi = (pageDom: PageDom): UpdatesUiRefs => ({
     notesBody: pageDom.requireHTMLElement('#release_notes')
 });
 
-const optionalUpdatesNotesBody = (pageDom: PageDom): HTMLElement | null => pageDom.optionalHTMLElement('#release_notes');
-
-export { optionalUpdatesNotesBody, requireUpdatesUi };
+export { requireUpdatesUi };

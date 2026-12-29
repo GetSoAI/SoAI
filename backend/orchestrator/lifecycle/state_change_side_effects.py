@@ -17,7 +17,7 @@ from core.events.types_plugins import (
 from core.logging.trace import get_logger
 from core.state.authoritative_state_ordering import is_stale_authoritative_state_event
 from core.state.protocols_publication import RuntimeStatePublicationSideEffectsProtocol
-from core.state.state_names import ORCH_STATE_STOPPED, PLUGIN_STATE_STOPPED
+from core.state.state_names import ORCH_STATE_DISABLED, ORCH_STATE_STOPPED, PLUGIN_STATE_STOPPED
 from core.state.state_transition_sets import INTERRUPTIBLE_IDLE_STATES
 from core.types.json import JSONDict
 from core.validation.boolean_coercion import coerce_bool_flag
@@ -96,7 +96,7 @@ class RuntimeStateSideEffects(RuntimeStatePublicationSideEffectsProtocol):
         if not self._deps.orchestrator.plugin_manager.is_known_plugin(plugin_name):
             logger.debug("Ignoring event for unknown or purged plugin '%s'.", plugin_name)
             return
-        if event.new_state in (ORCH_STATE_STOPPED, PLUGIN_STATE_STOPPED):
+        if event.new_state in (ORCH_STATE_STOPPED, PLUGIN_STATE_STOPPED, ORCH_STATE_DISABLED):
             await self._deps.state.reset_plugin_runtime_state(plugin_name)
 
             def _clear_execution_tracking(state: PluginState) -> None:

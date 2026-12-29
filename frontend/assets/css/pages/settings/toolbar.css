@@ -2,15 +2,12 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer pages {
-    :where([data-section='settings'], [data-page-scope='settings']) :is(.wallpaper-controls, .wallpaper-layout) {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-6);
-    }
-
     :where([data-section='settings'], [data-page-scope='settings']) .wallpaper-layout {
         --wallpaper-column-padding: 0;
         --wallpaper-preview-target-height: calc(var(--space-16) * 6);
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-6);
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) :is(.wallpaper-preview-column, .wallpaper-details-column) {
@@ -40,6 +37,14 @@
         border-radius: var(--border-radius);
         overflow: hidden;
         margin: 0;
+        transition:
+            background-color var(--duration-300) var(--ease-in-out),
+            border-color var(--duration-300) var(--ease-in-out);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .wallpaper-preview-container > :is(.wallpaper-preview, .wallpaper-upload-prompt, .wallpaper-preview-busy) {
+        --presence-scale-from: 1;
+        --presence-blur-from: 0;
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .wallpaper-preview-column {
@@ -49,17 +54,37 @@
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .wallpaper-preview {
+        position: relative;
         width: 100%;
         height: 100%;
-        background-size: cover;
-        background-position: center;
-        background-repeat: no-repeat;
     }
 
-    :where([data-section='settings'], [data-page-scope='settings']) .no-wallpaper-message {
-        color: var(--text-tertiary);
-        font-size: var(--font-size-xs);
-        font-style: var(--font-style-emphasis);
+    :where([data-section='settings'], [data-page-scope='settings']) .wallpaper-preview-layer {
+        position: absolute;
+        inset: 0;
+        display: block;
+        inline-size: 100%;
+        block-size: 100%;
+        object-fit: cover;
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .wallpaper-preview:not([data-presence-state='exiting']) > .wallpaper-preview-layer + .wallpaper-preview-layer {
+        animation: wallpaper-fade-in var(--duration-600) var(--ease-out);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .wallpaper-preview-busy {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: var(--glass-surface-overlay);
+        -webkit-backdrop-filter: var(--glass-blur-base);
+        backdrop-filter: var(--glass-blur-base);
+    }
+
+    :where([data-section='settings'], [data-page-scope='settings']) .wallpaper-preview-busy > .loading-spinner {
+        inline-size: var(--space-8);
+        block-size: var(--space-8);
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) :is(.action-title, .settings-slider-value) {
@@ -139,7 +164,7 @@
         word-break: break-word;
     }
 
-    :where([data-section='settings'], [data-page-scope='settings']) .wallpaper-builtin-carousel {
+    :where([data-section='settings'], [data-page-scope='settings']) .theme-option-carousel {
         display: flex;
         align-items: center;
         gap: var(--space-2);
@@ -156,7 +181,7 @@
         min-width: 0;
     }
 
-    :where([data-section='settings'], [data-page-scope='settings']) .wallpaper-builtin-options {
+    :where([data-section='settings'], [data-page-scope='settings']) .theme-option-carousel-options {
         display: flex;
         gap: var(--space-2);
         flex: 0 1 auto;
@@ -164,26 +189,6 @@
         overflow-x: auto;
         scroll-snap-type: x mandatory;
         scrollbar-width: thin;
-        scrollbar-color: color-mix(in srgb, var(--glass-border-strong) 60%, transparent) transparent;
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .wallpaper-builtin-nav {
-        flex-shrink: 0;
-        opacity: 0;
-        pointer-events: none;
-        visibility: hidden;
-        transition:
-            opacity var(--transition-fast),
-            visibility 0s var(--ease-linear) var(--duration-150);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .wallpaper-builtin-nav.is-active {
-        opacity: 1;
-        pointer-events: auto;
-        visibility: visible;
-        transition:
-            opacity var(--transition-fast),
-            visibility 0s;
     }
 
     :where([data-section='settings'], [data-page-scope='settings']) .wallpaper-builtin-option {
@@ -293,24 +298,5 @@
         background: var(--badge-bg-red);
         border-color: var(--badge-border-red);
         box-shadow: var(--glass-shadow-base);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .sidebar-page-list {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-        gap: var(--space-3);
-        padding: var(--space-4) 0 0;
-        margin-top: var(--space-2);
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .sidebar-page-list.sidebar-page-list--hidden {
-        display: none;
-        margin: 0;
-        padding: 0;
-        height: 0;
-    }
-
-    :where([data-section='settings'], [data-page-scope='settings']) .sidebar-page-item .toggle-switch {
-        width: 100%;
     }
 }

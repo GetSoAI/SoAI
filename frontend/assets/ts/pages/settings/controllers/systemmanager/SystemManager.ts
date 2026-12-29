@@ -7,21 +7,16 @@ import { narrowButton } from '@core/dom/narrowElement.ts';
 import { renderSettingsSection } from '@core/settings/settingsSectionRuntime.ts';
 import { SettingsSectionLifecycle } from '@features/settings/public.ts';
 import { SETTINGS_SYSTEM_CLEAR_PROMPT_HISTORY_ACTION, SETTINGS_SYSTEM_DELETE_ALL_CONVERSATIONS_ACTION, SETTINGS_SYSTEM_FACTORY_RESET_ACTION, SETTINGS_SYSTEM_RESET_ACL_POLICY_ACTION, SETTINGS_SYSTEM_RESET_APPEARANCE_ACTION, SETTINGS_SYSTEM_RESET_CHAT_PRESETS_ACTION, SETTINGS_SYSTEM_RESET_CONFIGURATION_ACTION, SETTINGS_SYSTEM_RESET_HARDWARE_HISTORY_ACTION, SETTINGS_SYSTEM_RESET_METRICS_ACTION, SETTINGS_SYSTEM_RESET_PAGE_LAYOUTS_ACTION, SETTINGS_SYSTEM_RESET_PASSWORD_MANAGER_ACTION, SETTINGS_SYSTEM_RESET_PREFERENCES_ACTION, SETTINGS_SYSTEM_RESET_RECENT_SEARCHES_ACTION, SETTINGS_SYSTEM_RESET_TOOL_APPROVAL_PERMISSIONS_ACTION } from '@pages/settings/controllers/systemmanager/constants.ts';
-import type { FactoryResetExecutionContext, ManagedTimerState, ResetActionExecutionContext, SystemManagerActionId, SystemManagerDependencies, SystemManagerHost } from '@pages/settings/controllers/systemmanager/contracts.ts';
+import type { ResetActionExecutionContext, SystemManagerActionId, SystemManagerDependencies, SystemManagerHost } from '@pages/settings/controllers/systemmanager/contracts.ts';
 import { executeClearPromptHistory, executeConfigurationReset, executeFactoryReset, executeResetAclPolicy, executeResetAppearance, executeResetHardwareHistory, executeResetMetrics, executeResetPasswordManager, executeResetPreferences, executeResetToolApprovalPermissions } from '@pages/settings/controllers/systemmanager/controller.ts';
 import { executeDeleteAllConversations } from '@pages/settings/controllers/systemmanager/deleteallconversationsreset/service.ts';
 import { isSystemManagerActionId } from '@pages/settings/controllers/systemmanager/guards.ts';
 import { executeResetChatPresets, executeResetMovablePageLayouts, executeResetRecentSearches } from '@pages/settings/controllers/systemmanager/localresetactions/service.ts';
 import { renderSystemManagerSection } from '@pages/settings/controllers/systemmanager/view.ts';
 
-const createTimerState = (): ManagedTimerState => ({
-    value: null
-});
-
 class SystemManager {
     readonly #host: SystemManagerHost;
     readonly #lifecycle: SettingsSectionLifecycle = new SettingsSectionLifecycle();
-    #factoryResetTimerState: ManagedTimerState = createTimerState();
 
     constructor({ host }: SystemManagerDependencies) {
         if (!host) {
@@ -84,14 +79,7 @@ class SystemManager {
     }
 
     dispose(): void {
-        try {
-            this.#lifecycle.dispose('system-manager-dispose');
-        } finally {
-            if (this.#factoryResetTimerState.value !== null) {
-                this.#host.view.pageResources.clearTimer(this.#factoryResetTimerState.value);
-                this.#factoryResetTimerState.value = null;
-            }
-        }
+        this.#lifecycle.dispose('system-manager-dispose');
     }
 
     async resetPreferences(button: HTMLButtonElement): Promise<void> {
@@ -191,12 +179,7 @@ class SystemManager {
     }
 
     async showFactoryResetConfirmation(button: HTMLButtonElement): Promise<void> {
-        const context: FactoryResetExecutionContext = {
-            host: this.#host,
-            button,
-            timerState: this.#factoryResetTimerState
-        };
-        return executeFactoryReset(context);
+        return executeFactoryReset({ host: this.#host, button });
     }
 
     #renderAndBindContent(): void {

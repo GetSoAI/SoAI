@@ -7,8 +7,9 @@ import { HEADER_ACTION_IDS } from '@core/headeractions/constants.ts';
 import type { HeaderServiceResolver } from '@core/layout/HeaderInterface.ts';
 import { getRestartStateService } from '@core/restartStateService.ts';
 import type { RestartState } from '@core/restartStateGateway.ts';
-import { navigateToRestartTarget, type RestartTargetRouter } from '@core/restartTarget.ts';
-import { isFunction, isObject } from '@core/typeGuards.ts';
+import { navigateToRestartTarget } from '@core/restartTarget.ts';
+import { isFunction } from '@core/typeGuards.ts';
+import { isRouterInterface } from '@core/layout/header/searchmanager/guards.ts';
 
 export interface RestartReminderHost {
     resolveService: HeaderServiceResolver;
@@ -28,8 +29,6 @@ interface NormalizedState {
 interface RestartReminderManagerOptions {
     header: RestartReminderHost;
 }
-
-const isRouterInterface = <T>(value: T): value is T & RestartTargetRouter => isObject(value) && 'navigate' in value && isFunction(value.navigate) && 'navigateWithQuery' in value && isFunction(value.navigateWithQuery);
 
 export class RestartReminderManager {
     readonly #presentationOwner = createGlobalPresentationOwner('RestartReminderManager');

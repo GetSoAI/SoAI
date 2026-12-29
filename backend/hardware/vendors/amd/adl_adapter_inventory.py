@@ -6,11 +6,8 @@ from __future__ import annotations
 import ctypes
 
 from core.errors.exceptions import ValidationError
-from hardware.vendors.amd.adl_abi import (
-    AdlAdapterInfo,
-    AdlAdapterObservation,
-    validate_adl_layouts,
-)
+from hardware.vendors.amd.adl_abi import AdlAdapterInfo, validate_adl_layouts
+from hardware.vendors.amd.adl_observations import AdlAdapterObservation
 
 __all__ = ("decode_adl_adapters",)
 

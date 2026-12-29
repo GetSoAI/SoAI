@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 __all__ = (
     "ToolOutputDeltaDrainResult",
     "drain_pending_tool_output_deltas_locked",
+    "acknowledge_tool_output_drain_locked",
 )
 
 
@@ -33,6 +34,12 @@ def drain_pending_tool_output_deltas_locked(
     normalized_call_id = call_id.strip()
     if not normalized_call_id:
         return None
+    shell_range = runtime.pending_shell_output_ranges.get(normalized_call_id)
+    if shell_range is not None:
+        return ToolOutputDeltaDrainResult(
+            tool_result={"activity_output": shell_range},
+            has_output=True,
+        )
     pending = runtime.pending_tool_output_deltas_by_call_id.get(normalized_call_id)
     if not pending:
         return None
@@ -53,3 +60,14 @@ def drain_pending_tool_output_deltas_locked(
         tool_result={"output": accumulated_output},
         has_output=has_output,
     )
+
+
+def acknowledge_tool_output_drain_locked(
+    runtime: AssistantTimelineRuntime,
+    call_id: str,
+    result: ToolOutputDeltaDrainResult,
+) -> None:
+    pending = runtime.pending_shell_output_ranges.get(call_id)
+    if pending is not None and result.tool_result.get("activity_output") is pending:
+        runtime.pending_shell_output_ranges.pop(call_id, None)
+    runtime.tool_output_delta_last_flush_monotonic_ms_by_call_id[call_id] = monotonic_ms()

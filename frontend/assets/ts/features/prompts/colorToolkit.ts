@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { i18n } from '@core/i18n/index.ts';
-import { BaseColorToolkit, COLOR_GROUPS, COLOR_OPTIONS, COLOR_VALUES, type ColorKey, type ColorToolkitConfig, type ColorToolkitHost, type ColorValueInput } from '@core/ui/colorToolkitBase.ts';
+import { BaseColorToolkit, type ColorKey, type ColorToolkitConfig, type ColorToolkitHost, type ColorValueInput } from '@core/ui/colorToolkitBase.ts';
 
 const PROMPTS_ACTION_COLOR_SELECT = 'prompts.colorSelect';
 
@@ -70,9 +70,9 @@ class ColorToolkit extends BaseColorToolkit {
         }
         card.dataset['selectedColor'] = normalized ?? '';
         if (normalized) {
-            card.dataset['promptColor'] = normalized;
+            card.dataset['surfaceColor'] = normalized;
         } else {
-            delete card.dataset['promptColor'];
+            delete card.dataset['surfaceColor'];
         }
     }
 
@@ -83,9 +83,9 @@ class ColorToolkit extends BaseColorToolkit {
         const normalized = this.normalize(colorValue);
         modal.dataset['selectedColor'] = normalized ?? '';
         if (normalized) {
-            modal.dataset['promptColor'] = normalized;
+            modal.dataset['surfaceColor'] = normalized;
         } else {
-            delete modal.dataset['promptColor'];
+            delete modal.dataset['surfaceColor'];
         }
         const picker = this.host.optionalUI('.prompt-color-picker', modal);
         if (picker) {
@@ -94,4 +94,4 @@ class ColorToolkit extends BaseColorToolkit {
     }
 }
 
-export { COLOR_GROUPS, COLOR_OPTIONS, COLOR_VALUES, ColorToolkit, PROMPTS_ACTION_COLOR_SELECT };
+export { ColorToolkit, PROMPTS_ACTION_COLOR_SELECT };

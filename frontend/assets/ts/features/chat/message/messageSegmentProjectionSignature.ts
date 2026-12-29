@@ -4,6 +4,7 @@
 import { formatHashSignature } from '@core/realtime/streammanager/hashSignature.ts';
 import { isArray, isNumber, isString } from '@core/typeGuards.ts';
 import type { AssistantTimelineIndexState } from '@features/chat/assistanteventtimeline/timelineIndexState.ts';
+import { resolveAssistantTerminalState } from '@features/chat/message/assistantTerminalState.ts';
 import type { ChatMessage } from '@features/chat/ChatTypes.ts';
 import { resolveToolProjectionActiveStreamingSignature } from '@features/chat/toolactivity/toolProjectionStreamingSignature.ts';
 
@@ -69,7 +70,7 @@ const resolveTimelineProjectionHash = (message: ChatMessage, timelineIndexState:
 };
 
 const resolveChatMessageSegmentProjectionSignature = (message: ChatMessage, timelineIndexState?: AssistantTimelineIndexState | null): string => {
-    return [message.role, String(message.timestamp ?? 0), String(message.assistantTurnAtMs ?? 0), String(message.modelVariantIndex ?? 0), resolveContentProjectionHash(message, timelineIndexState), resolveTimelineProjectionHash(message, timelineIndexState), resolveToolProjectionHash(message, timelineIndexState), resolveProjectionHash(message.inlineToolCollapsedByCallId), resolveProjectionHash(message.inlineThinkingCollapsedByCallId)].join('|');
+    return [message.role, resolveAssistantTerminalState(message) ?? 'open', String(message.streamWaitTimingRecovery !== undefined), String(message.timestamp ?? 0), String(message.assistantTurnAtMs ?? 0), String(message.modelVariantIndex ?? 0), resolveContentProjectionHash(message, timelineIndexState), resolveTimelineProjectionHash(message, timelineIndexState), resolveToolProjectionHash(message, timelineIndexState), resolveProjectionHash(message.inlineToolCollapsedByCallId), resolveProjectionHash(message.inlineThinkingCollapsedByCallId)].join('|');
 };
 
 export { resolveChatMessageSegmentProjectionSignature };

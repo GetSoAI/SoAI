@@ -49,6 +49,9 @@ interface ComposerDraftProjection {
     textTooLong: boolean;
 }
 
+type ComposerDraftWrite = ComposerDraftProjection & { mutationToken: number };
+type ComposerDraftSubmission = { revision: number; recoverLegacy?: boolean } | { localId: string };
+
 interface ParsedComposerDraft {
     text: string;
     sourceText: string;
@@ -75,4 +78,4 @@ interface ComposerDraftSurfaceSnapshot {
 
 type ComposerDraftLoadSettlement = { status: 'ready'; draft: ParsedComposerDraft } | { status: 'failed'; error: Error };
 
-export type { ComposerDraftApi, ComposerDraftFlushOptions, ComposerDraftLoadSettlement, ComposerDraftManagerDependencies, ComposerDraftProjection, ComposerDraftSurfaceSnapshot, ComposerDraftTransferTicket, ParsedComposerDraft };
+export type { ComposerDraftApi, ComposerDraftFlushOptions, ComposerDraftLoadSettlement, ComposerDraftManagerDependencies, ComposerDraftProjection, ComposerDraftSubmission, ComposerDraftSurfaceSnapshot, ComposerDraftTransferTicket, ComposerDraftWrite, ParsedComposerDraft };

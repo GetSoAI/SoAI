@@ -32,6 +32,7 @@ from features.api.runtime.chat_stream_usage_preview_callback import (
 from features.api.streaming.agentic_sse_generator import (
     create_agentic_sse_stream_generator,
 )
+from features.assistant_timeline.token_delivery import record_token_delivery
 
 if TYPE_CHECKING:
     from core.events.types_base import Event
@@ -107,6 +108,11 @@ def create_ws_chat_agent_stream(
     async def on_visible_usage_resolved(usage: CanonicalUsage) -> None:
         runtime.canonical_usage = build_internal_usage_payload(usage)
 
+    def on_completion_progress(token_delta: int, observed_at_ms: int) -> None:
+        record_token_delivery(
+            runtime, api_context.dependencies.event_bus, token_delta, observed_at_ms
+        )
+
     return create_agentic_sse_stream_generator(
         request=request,
         api_context=api_context,
@@ -119,6 +125,7 @@ def create_ws_chat_agent_stream(
         prepared_agent_request=prepared_agent_request,
         request_source=REQUEST_SOURCE_WEBUI_WS,
         include_usage=True,
+        on_completion_progress=on_completion_progress,
         cancel_on_disconnect=cancel_on_disconnect,
         on_compacted_prompt_occupancy=None,
         on_inference_payload_prepared=build_chat_stream_usage_preview_refresh_callback(
@@ -135,7 +142,6 @@ def create_ws_chat_agent_stream(
             stream_transcript=stream_transcript,
             model_parameter_service=api_context.dependencies.model_parameter_service,
             plugin_manager=api_context.dependencies.plugin_manager,
-            state_aggregator=api_context.dependencies.state_aggregator,
             orchestrator_lifecycle=api_context.dependencies.orchestrator_lifecycle,
             chat_template_role_policy_resolver=api_context.dependencies.chat_template_role_policy_resolver,
             request_context=context,
@@ -147,6 +153,7 @@ def create_ws_chat_agent_stream(
             api_dependencies=api_context.dependencies,
             runtime=runtime,
             request_json=request_json,
+            access_actions=context.access_actions,
         ),
         first_iteration_cancellation_id=first_iteration_cancellation_id,
         initial_output_publication_mode=(

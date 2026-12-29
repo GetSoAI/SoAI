@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import re
+import sqlite3
 from collections.abc import Mapping
 from typing import Literal
 
@@ -17,6 +18,7 @@ from core.errors.exceptions import ValidationError
 from core.licensing.backup_recovery import (
     LicensingRecoverySummary,
     LicensingRecoveryTarget,
+    connection_has_bound_licensing_state,
     snapshot_has_bound_licensing_state,
     validate_licensing_recovery_edition,
     validate_licensing_recovery_pair,
@@ -70,7 +72,7 @@ def validate_restore_licensing_pair(
     project_root: str | None = None,
     *,
     expected_edition: Edition,
-    live_database_path: str | None = None,
+    live_database_connection: sqlite3.Connection | None = None,
 ) -> None:
     summary = _parse_summary(manifest.get("licensing_recovery"))
     files = manifest.get("files")
@@ -99,9 +101,8 @@ def validate_restore_licensing_pair(
             os.path.join(backup_directory, database_relative)
         )
         live_database_bound = (
-            live_database_path is not None
-            and os.path.isfile(live_database_path)
-            and snapshot_has_bound_licensing_state(live_database_path)
+            live_database_connection is not None
+            and connection_has_bound_licensing_state(live_database_connection)
         )
         if selected_database_bound or live_database_bound:
             raise ValidationError(

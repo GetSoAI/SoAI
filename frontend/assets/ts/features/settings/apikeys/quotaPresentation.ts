@@ -1,37 +1,17 @@
 /* SoAI - Settings feature quota presentation [frontend/assets/ts/features/settings/apikeys/quotaPresentation.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { resolveQuotaWindowLabel, type QuotaWindowName } from '@core/settings/quotaWindows.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { clampPercent } from '@core/primitives/clampNumber.ts';
 import { formatDuration } from '@core/primitives/duration.ts';
 import type { ApiKeyQuotaStatus } from '@core/settings/contracts.ts';
 import { PROGRESS_WIDTH_ATTRIBUTE } from '@core/ui/progressWidths.ts';
 
-type QuotaWindowName = 'hourly' | 'daily' | 'weekly' | 'monthly';
-
 interface QuotaWindowRenderHost {
     sanitizeAttribute: (value: string) => string;
     sanitizeHtml: (value: string) => string;
 }
-
-const QUOTA_WINDOWS: readonly QuotaWindowName[] = Object.freeze(['hourly', 'daily', 'weekly', 'monthly']);
-
-const resolveQuotaWindowLabel = (windowName: QuotaWindowName): string => {
-    switch (windowName) {
-        case 'hourly':
-            return i18n.t('settings.apiKeys.quota.windows.hourly');
-        case 'daily':
-            return i18n.t('settings.apiKeys.quota.windows.daily');
-        case 'weekly':
-            return i18n.t('settings.apiKeys.quota.windows.weekly');
-        case 'monthly':
-            return i18n.t('settings.apiKeys.quota.windows.monthly');
-        default: {
-            const exhaustive: never = windowName;
-            throw new Error(`Unhandled quota window: ${exhaustive}`);
-        }
-    }
-};
 
 const renderQuotaWindowStatus = (host: QuotaWindowRenderHost, quotaStatus: ApiKeyQuotaStatus, windowName: QuotaWindowName, nowTs: number): string => {
     const entry = quotaStatus[windowName];
@@ -49,4 +29,4 @@ const renderQuotaWindowStatus = (host: QuotaWindowRenderHost, quotaStatus: ApiKe
     return `<div class="api-key-quota-window settings-card-surface" data-quota-window="${host.sanitizeAttribute(windowName)}" data-tooltip="${host.sanitizeAttribute(`${label} • ${usedLabel} • ${resetText}`)}"><div class="api-key-quota-window-header"><span class="api-key-quota-window-label">${label}</span><span class="api-key-quota-window-value">${host.sanitizeHtml(usedLabel)}</span></div><div class="progress-bar progress-bar--continuous api-key-quota-progress"><div class="progress-fill" ${PROGRESS_WIDTH_ATTRIBUTE}="${percentUsed.toFixed(1)}"></div></div><div class="api-key-quota-window-meta">${resetText}</div></div>`;
 };
 
-export { QUOTA_WINDOWS, renderQuotaWindowStatus };
+export { renderQuotaWindowStatus };

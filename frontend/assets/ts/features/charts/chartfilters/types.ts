@@ -82,22 +82,4 @@ interface ChartFiltersOptions {
 
 type FilterValueChangeHandler = (type: FilterType, value: FilterValue) => void;
 
-interface FilterBuildOptions {
-    type: FilterType;
-    options: FilterOptionsInput;
-    selected: FilterValue | null;
-    useButtonGroup: boolean;
-    onChange: FilterValueChangeHandler;
-    onSync: (type: FilterType) => void;
-    formatValue?: ((value: FilterValue) => string) | undefined;
-}
-
-interface RefreshFilterOptions {
-    type: FilterType;
-    control: HTMLSelectElement | HTMLDivElement;
-    options: FilterOptionsInput;
-    selected: FilterValue | null;
-    formatValue?: ((value: FilterValue) => string) | undefined;
-}
-
-export type { ChartFiltersCallbacks, ChartFiltersConfig, ChartFiltersElements, ChartFiltersOptions, ChartFiltersState, ChartRuntimeContract, FilterBuildOptions, FilterIdMap, FilterLabelMap, FilterOption, FilterOptionInput, FilterOptionsInput, FilterType, FilterValue, FilterValueChangeHandler, InternalChartFiltersConfig, RefreshFilterOptions };
+export type { ChartFiltersCallbacks, ChartFiltersConfig, ChartFiltersElements, ChartFiltersOptions, ChartFiltersState, ChartRuntimeContract, FilterIdMap, FilterLabelMap, FilterOption, FilterOptionInput, FilterOptionsInput, FilterType, FilterValue, FilterValueChangeHandler, InternalChartFiltersConfig };

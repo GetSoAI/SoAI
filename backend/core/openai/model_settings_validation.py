@@ -45,6 +45,7 @@ def validate_model_settings(settings: JSONValue | str) -> JSONDict:
         "parallel_tool_calls",
         "echo",
         "store",
+        "temperature_send_enabled",
         "reasoning_effort_send_enabled",
         "max_completion_tokens_send_enabled",
         "top_p_send_enabled",

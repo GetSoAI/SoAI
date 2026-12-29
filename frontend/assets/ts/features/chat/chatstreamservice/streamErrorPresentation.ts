@@ -3,6 +3,7 @@
 
 import { i18n } from '@core/i18n/index.ts';
 import { resolveOperationCauseMessage } from '@core/errors/operationCausePresentation.ts';
+import { resolveMemoryErrorMessage } from '@core/errors/memoryErrorPresentation.ts';
 import { isSkillErrorCode, resolveSkillErrorMessage, type SkillErrorCode } from '@core/skills/errorPresentation.ts';
 import type { ChatStreamErrorsTranslationKey } from '@core/i18n/translationkeys/chat/stream__errors.generated.ts';
 import { isJsonObject, type JsonRecord, type JsonValue } from '@core/types/jsonValues.ts';
@@ -11,7 +12,7 @@ import { resolveContextBudgetErrorMessage, resolveContextUsageMessage } from '@f
 import { resolvePreviewContractReasonMessage } from '@features/chat/chatstreamservice/streamPreviewContractPresentation.ts';
 
 type ChatStreamClientErrorCode = 'ws_disconnected' | 'stream_hydration_failed' | 'sequence_mismatch' | 'protocol_error' | 'client_error' | 'client_hook_failed';
-type ChatStreamServerErrorCode = SkillErrorCode | 'server_error' | 'service_unavailable' | 'empty_response' | 'model_output_contract_error' | 'model_stopped_error' | 'model_deleted_error' | 'tool_sequence_contract_violation' | 'preview_contract_violation' | 'forbidden_error' | 'not_found_error' | 'conflict_error' | 'accelerator_memory_exhausted' | 'system_memory_exhausted';
+type ChatStreamServerErrorCode = SkillErrorCode | 'model_parameter_invalid' | 'input_audio_endpoint_unsupported' | 'plugin_quarantined_error' | 'plugin_disabled_error' | 'server_error' | 'service_unavailable' | 'empty_response' | 'model_output_contract_error' | 'model_stopped_error' | 'model_deleted_error' | 'tool_sequence_contract_violation' | 'preview_contract_violation' | 'forbidden_error' | 'not_found_error' | 'conflict_error' | 'accelerator_memory_exhausted' | 'system_memory_exhausted';
 
 const isChatStreamClientErrorCode = (value: JsonValue): value is ChatStreamClientErrorCode => {
     if (!isString(value)) {
@@ -53,6 +54,10 @@ const isChatStreamServerErrorCode = (value: JsonValue): value is ChatStreamServe
     }
     if (isSkillErrorCode(value)) return true;
     switch (value) {
+        case 'model_parameter_invalid':
+        case 'input_audio_endpoint_unsupported':
+        case 'plugin_quarantined_error':
+        case 'plugin_disabled_error':
         case 'server_error':
         case 'service_unavailable':
         case 'empty_response':
@@ -75,6 +80,8 @@ const isChatStreamServerErrorCode = (value: JsonValue): value is ChatStreamServe
 const resolveChatStreamServerErrorBaseMessage = (code: string): string => {
     const skillMessage = resolveSkillErrorMessage(code);
     if (skillMessage) return skillMessage;
+    const memoryMessage = resolveMemoryErrorMessage(code);
+    if (memoryMessage !== null) return memoryMessage;
     switch (code) {
         case 'server_error':
             return i18n.t('chat.stream.errors.server_error');
@@ -98,10 +105,6 @@ const resolveChatStreamServerErrorBaseMessage = (code: string): string => {
             return i18n.t('chat.stream.errors.not_found_error');
         case 'conflict_error':
             return i18n.t('chat.stream.errors.conflict_error');
-        case 'accelerator_memory_exhausted':
-            return i18n.t('chat.stream.errors.accelerator_memory_exhausted');
-        case 'system_memory_exhausted':
-            return i18n.t('chat.stream.errors.system_memory_exhausted');
         case 'invalid_request_error':
             return i18n.t('chat.stream.errors.invalid_request_error');
         case 'authentication_error':
@@ -122,7 +125,12 @@ const resolveChatStreamServerErrorBaseMessage = (code: string): string => {
     }
 };
 
-const resolveChatStreamServerErrorMessage = (technicalMessage: string, code: string, details?: JsonValue, parameterName?: string, trustedSummary: boolean = false): string => {
+const resolveChatStreamServerErrorMessage = (technicalMessage: string, code: string, details?: JsonValue, parameterName?: string, trustedSummary: boolean = false, previewContract?: JsonValue): string => {
+    if (code === 'preview_contract_violation') {
+        const summary = resolveChatStreamServerErrorBaseMessage(code);
+        const reason = previewContract === undefined ? null : resolvePreviewContractReasonMessage(previewContract);
+        return reason === null ? summary : `${summary} ${reason}`;
+    }
     const causeMessage = resolveSkillErrorMessage(code, { details: details ?? null }) ?? resolveOperationCauseMessage(code, { payload: { details: details ?? null } });
     if (causeMessage) return causeMessage;
     const category = isJsonObject(details) ? details['upstream_failure_type'] : null;
@@ -185,6 +193,9 @@ const resolveChatStreamServerErrorMessage = (technicalMessage: string, code: str
         case 'invalid_request':
             message = resolveChatStreamServerErrorBaseMessage('invalid_request_error');
             break;
+        case 'chat_template_required':
+            message = i18n.t('chat.stream.errors.chatTemplateRequired');
+            break;
         default:
             message = resolveContextBudgetErrorMessage(code, details) ?? (trustedSummary && technicalMessage.trim() ? technicalMessage.trim() : resolveChatStreamServerErrorBaseMessage(code));
     }
@@ -205,7 +216,7 @@ const buildChatStreamClientErrorPresentation = (inputArguments: { code: ChatStre
         lastError: {
             message: technicalMessage,
             code: inputArguments.code,
-            userMessage: userMessage
+            'user_message': userMessage
         },
         timelineMessage
     };
@@ -213,17 +224,15 @@ const buildChatStreamClientErrorPresentation = (inputArguments: { code: ChatStre
 
 const buildChatStreamServerErrorPresentation = (inputArguments: { code: string; technicalMessage: string; referenceId: string; previewContract?: JsonValue; explanation?: string | undefined; parameterName?: string | undefined; details?: JsonValue | undefined; trustedSummary?: boolean }): { lastError: JsonRecord; timelineMessage: string } => {
     const technicalMessage = inputArguments.technicalMessage.trim() ? inputArguments.technicalMessage.trim() : inputArguments.code;
-    const baseMessage = resolveChatStreamServerErrorMessage(technicalMessage, inputArguments.code, inputArguments.details, inputArguments.parameterName, inputArguments.trustedSummary);
-    const previewReason = inputArguments.code === 'preview_contract_violation' && inputArguments.previewContract !== undefined ? resolvePreviewContractReasonMessage(inputArguments.previewContract) : null;
-    const actionableMessage = previewReason === null ? baseMessage : `${baseMessage} ${previewReason}`;
-    const timelineMessage = i18n.t('chat.stream.errors.withReference', { message: actionableMessage, code: inputArguments.code, referenceId: inputArguments.referenceId });
+    const message = resolveChatStreamServerErrorMessage(technicalMessage, inputArguments.code, inputArguments.details, inputArguments.parameterName, inputArguments.trustedSummary, inputArguments.previewContract);
+    const timelineMessage = i18n.t('chat.stream.errors.withReference', { message, code: inputArguments.code, referenceId: inputArguments.referenceId });
     const explanation = resolveProviderExplanationText(inputArguments.explanation);
     return {
         lastError: {
             message: technicalMessage,
             code: inputArguments.code,
             referenceId: inputArguments.referenceId,
-            userMessage: explanation ? `${timelineMessage}\n${explanation}` : timelineMessage,
+            'user_message': explanation ? `${timelineMessage}\n${explanation}` : timelineMessage,
             ...(inputArguments.explanation !== undefined ? { explanation: inputArguments.explanation } : {}),
             ...(inputArguments.parameterName !== undefined ? { 'param': inputArguments.parameterName } : {}),
             ...(inputArguments.details !== undefined ? { details: inputArguments.details } : {}),
@@ -235,6 +244,7 @@ const buildChatStreamServerErrorPresentation = (inputArguments: { code: string; 
 
 const buildChatStreamErrorTranslations = (): Record<ChatStreamErrorsTranslationKey, string> => {
     return {
+        'chat.stream.errors.chatTemplateRequired': i18n.t('chat.stream.errors.chatTemplateRequired'),
         'chat.stream.errors.client_error': i18n.t('chat.stream.errors.client_error'),
         'chat.stream.errors.client_hook_failed': i18n.t('chat.stream.errors.client_hook_failed'),
         'chat.stream.errors.accelerator_memory_exhausted': i18n.t('chat.stream.errors.accelerator_memory_exhausted'),
@@ -277,6 +287,9 @@ const buildChatStreamErrorTranslations = (): Record<ChatStreamErrorsTranslationK
         'chat.stream.errors.providerAudio': i18n.t('chat.stream.errors.providerAudio'),
         'chat.stream.errors.providerModelUnavailable': i18n.t('chat.stream.errors.providerModelUnavailable'),
         'chat.stream.errors.providerUnavailable': i18n.t('chat.stream.errors.providerUnavailable'),
+        'chat.stream.errors.providerDisconnected': i18n.t('chat.stream.errors.providerDisconnected'),
+        'chat.stream.errors.providerStreamTimeout': i18n.t('chat.stream.errors.providerStreamTimeout'),
+        'chat.stream.errors.responseDeliveryTimeout': i18n.t('chat.stream.errors.responseDeliveryTimeout'),
         'chat.stream.errors.providerRetryAfter': i18n.t('chat.stream.errors.providerRetryAfter', { seconds: '{seconds}' }),
         'chat.stream.errors.providerMediaFormat': i18n.t('chat.stream.errors.providerMediaFormat'),
         'chat.stream.errors.providerMediaSize': i18n.t('chat.stream.errors.providerMediaSize'),

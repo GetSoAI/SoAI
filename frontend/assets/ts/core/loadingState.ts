@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { CSS_CLASSES } from '@core/cssConstants.ts';
+import { insertWithPresence, removeWithPresence } from '@core/animations/presence/public.ts';
 import { dom } from '@core/dom/dom.ts';
 import { isBoolean, isElementNode, isString } from '@core/typeGuards.ts';
 import { setAriaBusy } from '@core/ui/controls/ariaBusy.ts';
@@ -56,6 +57,7 @@ const normalizeLoadingText = (text: string): string => {
 const ensureSpinner = (element: Element): Element => {
     const existing = dom.resolve(`.${LOADING_CONTAINER_CLASS}`, element);
     if (existing) {
+        if (existing instanceof HTMLElement) insertWithPresence(existing.parentElement ?? element, existing);
         if (!dom.resolve(`.${SPINNER_CLASS}`, existing)) {
             const spinnerIcon = dom.getDocument().createElement('span');
             dom.addClass(spinnerIcon, SPINNER_CLASS);
@@ -82,7 +84,7 @@ const ensureSpinner = (element: Element): Element => {
 
     dom.appendChild(spinnerContainer, spinnerIcon);
     dom.appendChild(spinnerContainer, spinnerText);
-    dom.appendChild(element, spinnerContainer);
+    insertWithPresence(element, spinnerContainer);
 
     return spinnerContainer;
 };
@@ -99,8 +101,8 @@ const ensureSpinnerText = (spinner: Element, text: string): void => {
 
 const removeSpinner = (element: Element): void => {
     const spinner = dom.resolve(`.${LOADING_CONTAINER_CLASS}`, element);
-    if (spinner) {
-        dom.remove(spinner);
+    if (spinner instanceof HTMLElement) {
+        removeWithPresence(spinner);
     }
 };
 
@@ -274,4 +276,4 @@ const loadingState: LoadingStateApi = Object.freeze({
     }
 });
 
-export { LoadingState, LoadingStateManager, loadingState };
+export { applyLoadingState, LoadingState, LoadingStateManager, loadingState };

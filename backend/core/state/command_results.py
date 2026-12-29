@@ -5,12 +5,13 @@ from __future__ import annotations
 
 from collections.abc import Hashable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, TypeGuard
+from typing import TYPE_CHECKING, Literal
 
 from core.errors.error_types import ErrorType
 from core.events.types_plugins import ErrorEvent
 from core.events.types_tasks import TaskCompleteEvent
 from core.serialization.json import normalize_for_json
+from core.types.json import is_json_dict_candidate
 
 if TYPE_CHECKING:
     from core.types.json import JSONValue
@@ -51,7 +52,7 @@ def normalize_command_result[T](result: T) -> CommandResultView[T | dict[Hashabl
             message=result.message,
             raw=result,
         )
-    if _is_result_dict_candidate(result):
+    if is_json_dict_candidate(result):
         return CommandResultView(
             result_type="payload",
             success=True,
@@ -69,11 +70,3 @@ def normalize_command_result[T](result: T) -> CommandResultView[T | dict[Hashabl
         message=None,
         raw=result,
     )
-
-
-def _is_result_dict_candidate[T](
-    value: T,
-    _value_type: type[T] | None = None,
-) -> TypeGuard[dict[Hashable, JSONValue]]:
-    _ = _value_type
-    return isinstance(value, dict)

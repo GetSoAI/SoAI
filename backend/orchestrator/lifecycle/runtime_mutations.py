@@ -109,6 +109,10 @@ class OrchestratorLifecycleRuntimeMutations:
         )
 
     async def submit_stop_command(self, command: RequestPluginStopAndWaitCommand) -> None:
+        lifecycle = self._deps.orchestrator.plugin_manager.lifecycle
+        if lifecycle.is_plugin_lock_owned_by_current_task(command.plugin_name):
+            await self._deps.stop_command_handler(command)
+            return
         await self._submit_command(
             command.plugin_name,
             PluginStopCommandRuntimeMutation(command=command),

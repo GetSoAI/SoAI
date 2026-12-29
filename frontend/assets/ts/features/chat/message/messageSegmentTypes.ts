@@ -2,11 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { InlineActionUpdateSegment, InlineLoadingActivitySegment, InlineProcessingActivitySegment, InlineThinkingActivitySegment, InlineToolActivitySegment, InlineWaitForUserActivitySegment, MessageSegment } from '@features/chat/message/messageSegments.ts';
-import { isInlineStatusActivitySegment } from '@features/chat/message/inlineStatusActivityIdentity.ts';
 
 type InlineRefreshActivitySegment = InlineToolActivitySegment | InlineThinkingActivitySegment | InlineLoadingActivitySegment | InlineProcessingActivitySegment | InlineWaitForUserActivitySegment;
 type InlineDetailsSegment = InlineToolActivitySegment | InlineThinkingActivitySegment;
-type InlineStatusActivitySegment = InlineLoadingActivitySegment | InlineProcessingActivitySegment | InlineWaitForUserActivitySegment;
 type InlineTimelineSequenceSegment = InlineActionUpdateSegment | InlineThinkingActivitySegment;
 
 const isInlineRefreshActivitySegment = (segment: MessageSegment): segment is InlineRefreshActivitySegment => {
@@ -25,5 +23,5 @@ const isThinkingRenderSegment = (segment: MessageSegment): boolean => {
     return isInlineTimelineSequenceSegment(segment);
 };
 
-export { isInlineDetailsSegment, isInlineRefreshActivitySegment, isInlineStatusActivitySegment, isInlineTimelineSequenceSegment, isThinkingRenderSegment };
-export type { InlineDetailsSegment, InlineRefreshActivitySegment, InlineStatusActivitySegment, InlineTimelineSequenceSegment };
+export { isInlineDetailsSegment, isInlineRefreshActivitySegment, isInlineTimelineSequenceSegment, isThinkingRenderSegment };
+export type { InlineDetailsSegment, InlineRefreshActivitySegment, InlineTimelineSequenceSegment };

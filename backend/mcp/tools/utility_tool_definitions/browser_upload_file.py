@@ -28,7 +28,7 @@ def build_browser_upload_file_tool_definitions() -> dict[str, JSONDict]:
     return {
         "browser_upload_file": {
             "title": "Browser Upload File",
-            "description": "Upload one or more files under workspace_path to a file input element by ref.",
+            "description": "Requires approval. Upload one or more files under workspace_path to a file input element by ref. The files leave the workspace for the open website.",
             "icons": icons,
             "input_schema": {
                 "type": "object",
@@ -60,6 +60,7 @@ def build_browser_upload_file_tool_definitions() -> dict[str, JSONDict]:
                 destructive=False,
                 idempotent=False,
                 open_world=True,
+                requires_approval=True,
             ),
         },
     }

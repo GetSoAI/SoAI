@@ -39,6 +39,7 @@ from database.repositories.files.service_rag_reads import (
     get_rag_chunks_for_document_cleanup,
     get_rag_chunks_for_document_page,
     get_rag_collection_metadata,
+    get_rag_completed_chunk_count,
     get_rag_config,
     get_rag_counts_for_conversation,
     get_rag_counts_for_conversation_with_active_links,
@@ -70,6 +71,7 @@ __all__ = ("DatabaseFiles",)
 
 class DatabaseFiles:
     def __init__(self, deps: DatabaseRepositoryDependencies) -> None:
+        self.config = deps.config
         self.core = deps.core
 
     get_rag_documents_for_conversation = get_rag_documents_for_conversation
@@ -100,6 +102,7 @@ class DatabaseFiles:
     get_rag_chunks_for_conversation = get_rag_chunks_for_conversation
     get_rag_chunks_for_conversation_page = get_rag_chunks_for_conversation_page
     get_rag_counts_for_conversation = get_rag_counts_for_conversation
+    get_rag_completed_chunk_count = get_rag_completed_chunk_count
     get_rag_counts_for_conversation_with_active_links = (
         get_rag_counts_for_conversation_with_active_links
     )

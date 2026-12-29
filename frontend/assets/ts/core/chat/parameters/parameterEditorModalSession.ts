@@ -16,14 +16,13 @@ import { bindDataActionListener } from '@core/dom/dataActionBinding.ts';
 import { dom } from '@core/dom/dom.ts';
 import { setControlValidity } from '@core/dom/formValidity.ts';
 import { createFormChangeSurfaceTracker } from '@core/forms/formChangeSurfaceTracker.ts';
-import { attachBeforeCloseConfirmationGuard } from '@core/modals/closeGuard.ts';
+import { attachBeforeCloseConfirmationGuard, attachPendingOperationCloseGuard } from '@core/modals/closeGuard.ts';
 import type { ModalPresenterApi } from '@core/modals/modalPresenter.ts';
 import { runModalSession } from '@core/modals/modalSession.ts';
 import { modalUiSelector } from '@core/modals/uiIds.ts';
 import { showUnsavedChangesConfirmation } from '@core/modals/unsavedChangesConfirmation.ts';
 import { toTrimmedString } from '@core/normalize.ts';
-import { encodeSegment } from '@core/identifiers.ts';
-import { requireRouter } from '@core/routing/router/routerRuntime.ts';
+import { buildModelDetailRoute } from '@core/models/modelDetailRoute.ts';
 import { createSaveController, SAVE_HEADER_PRIORITY_MODAL } from '@core/save/public.ts';
 import { updateToggleLabel } from '@core/toggleSwitch.ts';
 import { isArray, isNumber } from '@core/typeGuards.ts';
@@ -45,10 +44,6 @@ type OpenChatParameterEditorModalOptions = {
 };
 
 const isOpenModelSettingsAction = (value: string | undefined): value is typeof CHAT_PARAMETER_ACTION_OPEN_MODEL_SETTINGS => value === CHAT_PARAMETER_ACTION_OPEN_MODEL_SETTINGS;
-
-const openModelParameters = (detailUniversalId: string): void => {
-    requireRouter().navigateWithQuery(`model/${encodeSegment(detailUniversalId)}`, { tab: 'parameters' });
-};
 
 const requireSaveButton = (modal: HTMLElement, modalId: string): HTMLButtonElement => {
     const element = dom.resolve(modalUiSelector(modalId, 'save-button'), modal);
@@ -195,7 +190,8 @@ const openChatParameterEditorModal = async (options: OpenChatParameterEditorModa
         onAlreadyOpen: 'replace',
         initialResult: null,
         initialize: ({ modal, signal, setResult, close }) => {
-            const detailUniversalId = configureModelParameterNavigation(modal, options.resolveModelDetailId());
+            const routing = options.owner.type === 'global' ? null : options.owner.routing;
+            const detailUniversalId = configureModelParameterNavigation(modal, routing ? options.resolveModelDetailId() : null);
             const reasoningEffortControl = new ReasoningEffortControl(modal, options.modalId, draft.parameters.reasoningEffort, options.supportedReasoningLevels, resolveChatParameterControlStrings());
             writeEditorState(modal, draft);
             reasoningEffortControl.syncValidity(draft.parameters.reasoningEffort);
@@ -255,8 +251,8 @@ const openChatParameterEditorModal = async (options: OpenChatParameterEditorModa
                 mouseButton: 'primary',
                 ignoreDisabled: true,
                 stopPropagation: true,
-                onAction: (): void => {
-                    if (detailUniversalId) openModelParameters(detailUniversalId);
+                onAction: async (): Promise<void> => {
+                    if (detailUniversalId && routing) await routing.navigate(buildModelDetailRoute(detailUniversalId, { tab: 'parameters' }));
                 }
             });
             const detachDirtyGuard = attachBeforeCloseConfirmationGuard({
@@ -266,8 +262,10 @@ const openChatParameterEditorModal = async (options: OpenChatParameterEditorModa
                 shouldConfirmClose: () => !completed && !save.isSaving() && changeSurfaces.hasChanges(),
                 confirmClose: () => showUnsavedChangesConfirmation({ owner: options.owner })
             });
+            const detachPendingGuard = attachPendingOperationCloseGuard({ modal, presenter: options.presenter, isPending: () => save.isSaving() && !completed });
             return {
                 dispose: (): void => {
+                    detachPendingGuard();
                     detachDirtyGuard();
                     changeSurfaces.clear();
                     save.dispose();

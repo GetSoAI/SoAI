@@ -2,16 +2,14 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    .chat-attach-empty-state-title,
-    .chat-attach-result-item-title {
+    .chat-attach-empty-state-title {
         margin: 0;
         color: var(--text-primary);
         font-size: var(--font-size-sm);
         line-height: 1.25;
     }
 
-    .chat-attach-modal-hint,
-    .chat-attach-result-item-status {
+    .chat-attach-modal-hint {
         margin: 0;
         color: var(--text-secondary);
         font-size: var(--font-size-xs);
@@ -40,12 +38,7 @@
         outline: none;
     }
 
-    .chat-attach-modal-soai-link-input::placeholder {
-        color: var(--text-tertiary);
-    }
-
-    .chat-attach-empty-state,
-    .chat-attach-modal-info {
+    .chat-attach-empty-state {
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -56,15 +49,5 @@
         border-radius: var(--border-radius);
         background: var(--glass-surface-light);
         text-align: center;
-    }
-
-    .chat-attach-empty-state-icon,
-    .chat-attach-modal-info-icon,
-    .chat-attach-result-item-icon {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        color: var(--text-secondary);
-        flex: 0 0 auto;
     }
 }

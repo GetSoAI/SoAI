@@ -11,7 +11,7 @@ import { createModalElementResolver } from '@core/modals/modalElementResolver.ts
 import { renderModalBody, renderSplitModalFooter, renderStandardModalHeader } from '@core/modals/scaffold.ts';
 import { modalUiId, modalUiSelector } from '@core/modals/uiIds.ts';
 import { uiHtml } from '@core/security/uiHtml.ts';
-import { getIconSync } from '@core/ui/icons/iconservice/public.ts';
+import { renderModalHeroIcon } from '@core/ui/icons/heroIcons.ts';
 import { buildSettingsTokenModalDefinition, createSettingsTokenModalElement, runSettingsTokenModalSession } from '@features/settings/tokenflow/modalScaffold.ts';
 import type { SettingsTokenExpiryChoice, SettingsTokenExpiryModalConfig } from '@features/settings/tokenflow/types.ts';
 
@@ -22,7 +22,7 @@ const createSettingsTokenExpiryModalElement = (config: SettingsTokenExpiryModalC
             modalId: config.modalId,
             title: config.title
         }),
-        body: renderModalBody(uiHtml`<div class="confirmation-body"><div class="confirmation-icon" aria-hidden="true">${getIconSync('clock-modal', { size: 28 })}</div><div class="confirmation-message" data-modal-localize="text">${config.help}</div><div class="confirmation-description" data-modal-localize="text">${config.description}</div></div>`, { className: 'prompt-modal-content' }),
+        body: renderModalBody(uiHtml`<div class="confirmation-body"><div class="confirmation-icon" aria-hidden="true">${renderModalHeroIcon('modal-clock')}</div><div class="confirmation-message" data-modal-localize="text">${config.help}</div><div class="confirmation-description" data-modal-localize="text">${config.description}</div></div>`, { className: 'prompt-modal-content' }),
         footer: renderSplitModalFooter({
             left: toTrustedUiHtml(
                 renderModalFooterActionButton({
@@ -41,7 +41,7 @@ const createSettingsTokenExpiryModalElement = (config: SettingsTokenExpiryModalC
                     renderModalFooterActionButton({
                         id: modalUiId(config.modalId, '90days'),
                         text: config.ninetyDaysLabel,
-                        variant: 'primary'
+                        variant: 'neutral'
                     }).html
                 }`
             )

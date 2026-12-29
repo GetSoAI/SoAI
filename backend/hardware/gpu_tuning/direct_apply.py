@@ -36,6 +36,7 @@ from hardware.gpu_tuning.direct_prepared_apply import (
     execute_gpu_settings_plan,
     prepare_gpu_settings_plan,
     rejected_gpu_settings_outcome,
+    unbound_gpu_settings_outcome,
 )
 from hardware.gpu_tuning.effective_control_state import build_apply_settings_for_modes
 from hardware.gpu_tuning.result_flags import is_success_result
@@ -241,12 +242,7 @@ async def async_apply_prepared_gpu_settings(
         or binding.state != GPUPhysicalBindingState.BOUND
         or binding.device is None
     ):
-        return rejected_gpu_settings_outcome(
-            str(gpu_index),
-            GPUControlPreflightRejection(
-                "device_unavailable", "GPU inventory has no unique strong physical target."
-            ),
-        ).payload
+        return unbound_gpu_settings_outcome(str(gpu_index)).payload
     modes = (
         derive_field_modes_from_settings(settings)
         if field_modes is None

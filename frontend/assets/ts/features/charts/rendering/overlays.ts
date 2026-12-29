@@ -3,13 +3,17 @@
 
 import { hasRtlScriptLetters, isolateLtrText } from '@core/localization/public.ts';
 import { i18n } from '@core/i18n/index.ts';
+import { measureUiViewport } from '@core/layout/elementGeometry.ts';
+import { formatRelativeTime } from '@core/primitives/dateTime.ts';
+import { MIDDLE_ELLIPSIS } from '@core/primitives/text.ts';
 import { serverEpochMs } from '@core/time/clock.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import { isFiniteNumber } from '@core/typeGuards.ts';
 import type { ChartOptions, ColorPalette, CrosshairState } from '@features/charts/chartTypes.ts';
 import { isOhlcChartType } from '@features/charts/chartTypeNormalization.ts';
 import type { ChartRenderingScene } from '@features/charts/rendering/chartRenderingHost.ts';
-import { drawCoordinateLabel, drawRoundedRect, requireThemeColor, resolveThemeColor } from '@features/charts/rendering/primitives.ts';
+import { drawCoordinateLabel, drawRoundedRect, fitCanvasText, requireThemeColor, resolveThemeColor } from '@features/charts/rendering/primitives.ts';
+import { drawLegendReadout, type LegendPart } from '@features/charts/rendering/legendLayout.ts';
 import { getChartTextStyle } from '@features/charts/rendering/textStyle.ts';
 
 const { max, min, round } = Math;
@@ -73,6 +77,7 @@ const drawTooltip = (scene: ChartRenderingScene, context: CanvasRenderingContext
         }
     }
 
+    if (lines.length === 0) return;
     const tooltipBg = requireThemeColor(theme, 'crosshairValueBackground');
     const tooltipText = requireThemeColor(theme, 'crosshairValueTextColor');
 
@@ -81,20 +86,52 @@ const drawTooltip = (scene: ChartRenderingScene, context: CanvasRenderingContext
     context.font = `12px ${textStyle.fontFamily}`;
     context.direction = textStyle.direction;
     const lineHeight = 16;
-    const maxWidth = lines.reduce((acc, line) => max(acc, context.measureText(line.text).width), 0);
+    let maxWidth = 0;
+    for (const line of lines) {
+        context.font = line.font ?? `12px ${textStyle.fontFamily}`;
+        maxWidth = max(maxWidth, context.measureText(line.text).width);
+    }
     const boxPaddingX = 10;
     const boxPaddingY = 8;
-    const boxWidth = maxWidth + boxPaddingX * 2;
-    const boxHeight = lines.length * lineHeight + boxPaddingY * 2;
     const chartDims = scene.geometry.getChartDimensions();
-    const boxX = xCoordinate + 12;
-    const boxY = min(max(scene.state.padding.top, yCoordinate - boxHeight / 2), chartDims.top + chartDims.chartHeight - boxHeight);
+    const inset = 4;
+    const boxWidth = min(maxWidth + boxPaddingX * 2, max(1, chartDims.chartWidth - inset * 2));
+    let boxHeight = min(lines.length * lineHeight + boxPaddingY * 2, max(1, chartDims.chartHeight - inset * 2));
+    const left = chartDims.left + inset;
+    const right = chartDims.right - inset;
+    const top = chartDims.top + inset;
+    const bottom = chartDims.top + chartDims.chartHeight - inset;
+    const anchorX = max(left, min(xCoordinate, right));
+    const anchorY = max(top, min(yCoordinate, bottom));
+    const pointerGap = 12;
+    let boxX = anchorX + pointerGap;
+    let boxY = max(top, min(anchorY - boxHeight / 2, bottom - boxHeight));
+    if (boxX + boxWidth > right) {
+        boxX = anchorX - pointerGap - boxWidth;
+        if (boxX < left) {
+            const above = max(0, anchorY - pointerGap - top);
+            const below = max(0, bottom - anchorY - pointerGap);
+            boxHeight = min(boxHeight, max(above, below));
+            if (boxHeight <= 0) {
+                context.restore();
+                return;
+            }
+            boxX = max(left, min(anchorX - boxWidth / 2, right - boxWidth));
+            boxY = above >= below ? anchorY - pointerGap - boxHeight : anchorY + pointerGap;
+        }
+    }
 
     context.fillStyle = tooltipBg;
     drawRoundedRect(context, boxX, boxY, boxWidth, boxHeight, 6);
     context.fill();
 
-    for (let index = 0; index < lines.length; index++) {
+    const contentWidth = max(1, boxWidth - boxPaddingX * 2);
+    const contentHeight = max(1, boxHeight - boxPaddingY * 2);
+    context.beginPath();
+    context.rect(boxX + boxPaddingX, boxY + boxPaddingY, contentWidth, contentHeight);
+    context.clip();
+    const visibleLines = max(1, Math.floor(contentHeight / lineHeight));
+    for (let index = 0; index < min(lines.length, visibleLines); index++) {
         const line = lines[index];
         if (!line) continue;
         context.font = line.font ?? `12px ${textStyle.fontFamily}`;
@@ -103,7 +140,8 @@ const drawTooltip = (scene: ChartRenderingScene, context: CanvasRenderingContext
         context.globalAlpha = line.secondary ? baseAlpha * TOOLTIP_SECONDARY_ALPHA : baseAlpha;
         context.textAlign = textStyle.direction === 'rtl' ? 'right' : 'left';
         context.textBaseline = 'middle';
-        context.fillText(line.text, textStyle.direction === 'rtl' ? boxX + boxWidth - boxPaddingX : boxX + boxPaddingX, boxY + boxPaddingY + lineHeight * (index + 0.5));
+        const text = lines.length > visibleLines && index === visibleLines - 1 ? `${line.text} ${MIDDLE_ELLIPSIS}` : line.text;
+        context.fillText(fitCanvasText(context, text, contentWidth), textStyle.direction === 'rtl' ? boxX + boxWidth - boxPaddingX : boxX + boxPaddingX, boxY + boxPaddingY + lineHeight * (index + 0.5));
     }
     context.restore();
 };
@@ -129,8 +167,7 @@ const drawCrosshair = (scene: ChartRenderingScene, context: CanvasRenderingConte
     context.stroke();
     context.restore();
 
-    if (!scene.state.chartOptions.showAxisCoordinates || !isFiniteNumber(value)) return;
-    if (!crosshair.gap) {
+    if (scene.state.chartOptions.showAxisCoordinates && isFiniteNumber(value) && !crosshair.gap) {
         const label = isolateLtrText(scene.format.formatValue(value));
         context.save();
         context.font = '600 12px sans-serif';
@@ -147,10 +184,12 @@ const drawCrosshair = (scene: ChartRenderingScene, context: CanvasRenderingConte
 
 const drawLegend = (scene: ChartRenderingScene, context: CanvasRenderingContext2D): void => {
     const legend = scene.state.legendData;
-    const { value, min: mn, max: mx, avg, baseline, delta, status, timestamp, open, high, low, close } = legend;
+    const { value, min: mn, max: mx, avg, baseline, delta, timestamp, open, high, low, close } = legend;
     const valueNumber = optionalFiniteNumber(value);
     const closeNumber = optionalFiniteNumber(close);
     if (valueNumber === null && closeNumber === null) return;
+    const element = scene.state.element;
+    if (element === null) throw new Error('Chart legend requires its surface element');
 
     const meta = getOhlcMetadata();
     const deltaPrefix = i18n.t('charts.legend.deltaPrefix');
@@ -159,140 +198,61 @@ const drawLegend = (scene: ChartRenderingScene, context: CanvasRenderingContext2
     const baselinePrefix = i18n.t('charts.legend.baselinePrefix');
     const deviationPrefix = i18n.t('charts.legend.deviationPrefix');
     const avgPrefix = i18n.t('charts.legend.avgPrefix');
-    const realtimeLabel = i18n.t('charts.legend.realtimeLabel');
     const secondsAgoSuffix = i18n.t('charts.legend.secondsAgoSuffix');
     const partSeparator = i18n.t('charts.legend.partSeparator');
-    const metricNameSeparator = i18n.t('charts.legend.metricNameSeparator');
-    const nameValueSeparator = i18n.t('charts.legend.nameValueSeparator');
     const statusMarker = i18n.t('charts.legend.statusMarker');
-    const statusMarkerSpacing = i18n.t('charts.legend.statusMarkerSpacing');
+    const viewportWidth = measureUiViewport(element).width;
+    const compact = viewportWidth < 640;
+    const minimal = viewportWidth < 480;
+    const realtimeLabel = compact ? statusMarker : i18n.t('charts.legend.realtimeLabel');
+    const options: ChartOptions = scene.state.chartOptions;
+    const colors: ColorPalette = options.colors;
+    const themeStyles = scene.geometry.getThemeStyles();
+    const legendColor = resolveThemeColor(themeStyles, colors, ['legendTextColor', 'text', 'textSecondary', 'axisGuideColor', 'statusYellow']);
+    const realtimeColor = resolveThemeColor(themeStyles, colors, ['statusRed', 'statusYellow', 'axisGuideColor', 'text', 'primary']);
+    const parts: LegendPart[] = [];
 
-    const parts: string[] = [];
-    const span = scene.geometry.getVisibleTimeSpan?.() ?? 0;
     const crosshair: CrosshairState = scene.state.crosshair;
     const inGap = crosshair.visible && crosshair.gap;
-    if (crosshair.visible && isFiniteNumber(crosshair.timestamp)) {
-        parts.push(String(scene.format.formatDetailedTimestamp(crosshair.timestamp, { includeSeconds: span <= 90000 })));
-    }
-
-    const options: ChartOptions = scene.state.chartOptions;
     if (isOhlcType(scene, options)) {
         const openNumber = optionalFiniteNumber(open);
         const highNumber = optionalFiniteNumber(high);
         const lowNumber = optionalFiniteNumber(low);
         const closeValue = closeNumber ?? valueNumber;
-        if (openNumber !== null) parts.push(`${meta.open}${isolateLtrText(scene.format.formatValue(openNumber))}`);
-        if (highNumber !== null) parts.push(`${meta.high}${isolateLtrText(scene.format.formatValue(highNumber))}`);
-        if (lowNumber !== null) parts.push(`${meta.low}${isolateLtrText(scene.format.formatValue(lowNumber))}`);
-        if (closeValue !== null) parts.push(`${meta.close}${isolateLtrText(scene.format.formatValue(closeValue))}`);
+        if (!compact && !inGap && openNumber !== null) parts.push({ text: `${meta.open}${isolateLtrText(scene.format.formatValue(openNumber))}`, priority: 2, color: legendColor });
+        if (!compact && !inGap && highNumber !== null) parts.push({ text: `${meta.high}${isolateLtrText(scene.format.formatValue(highNumber))}`, priority: 2, color: legendColor });
+        if (!compact && !inGap && lowNumber !== null) parts.push({ text: `${meta.low}${isolateLtrText(scene.format.formatValue(lowNumber))}`, priority: 2, color: legendColor });
+        if (closeValue !== null) parts.push({ text: inGap ? i18n.t('charts.legend.noDataLabel') : `${meta.close}${isolateLtrText(scene.format.formatValue(closeValue))}`, priority: 0, color: legendColor });
     } else if (valueNumber !== null) {
-        parts.push(inGap ? i18n.t('charts.legend.noDataLabel') : isolateLtrText(scene.format.formatValue(valueNumber)));
+        parts.push({ text: inGap ? i18n.t('charts.legend.noDataLabel') : isolateLtrText(scene.format.formatValue(valueNumber)), priority: 0, color: legendColor });
     }
 
     const deltaNumber = optionalFiniteNumber(delta);
-    if (options.showDelta && deltaNumber !== null && !inGap) parts.push(formatNumberDelta(deltaPrefix, deltaNumber, (value) => scene.format.formatValue(value)));
+    if (!compact && options.showDelta && deltaNumber !== null && !inGap) parts.push({ text: formatNumberDelta(deltaPrefix, deltaNumber, (value) => scene.format.formatValue(value)), priority: 3, color: legendColor });
     const minNumber = optionalFiniteNumber(mn);
     const maxNumber = optionalFiniteNumber(mx);
-    if (minNumber !== null) parts.push(`${minPrefix}${isolateLtrText(scene.format.formatValue(minNumber))}`);
-    if (maxNumber !== null) parts.push(`${maxPrefix}${isolateLtrText(scene.format.formatValue(maxNumber))}`);
+    const rangeParts: string[] = [];
+    if (minNumber !== null) rangeParts.push(`${minPrefix}${isolateLtrText(scene.format.formatValue(minNumber))}`);
+    if (maxNumber !== null) rangeParts.push(`${maxPrefix}${isolateLtrText(scene.format.formatValue(maxNumber))}`);
+    if (!minimal && rangeParts.length) parts.push({ text: rangeParts.join(partSeparator), priority: 2, color: legendColor });
 
     const baselineNumber = optionalFiniteNumber(baseline);
     if (options.chartType === 'deviation' && baselineNumber !== null) {
-        parts.push(`${baselinePrefix}${isolateLtrText(scene.format.formatValue(baselineNumber))}`);
-        if (valueNumber !== null) parts.push(formatNumberDelta(deviationPrefix, valueNumber - baselineNumber, (value) => scene.format.formatValue(value)));
+        parts.push({ text: `${baselinePrefix}${isolateLtrText(scene.format.formatValue(baselineNumber))}`, priority: 1, color: legendColor });
+        if (valueNumber !== null && !inGap) parts.push({ text: formatNumberDelta(deviationPrefix, valueNumber - baselineNumber, (value) => scene.format.formatValue(value)), priority: 1, color: legendColor });
     } else {
         const avgNumber = optionalFiniteNumber(avg);
-        if (avgNumber !== null) parts.push(`${avgPrefix}${isolateLtrText(scene.format.formatValue(avgNumber))}`);
-    }
-
-    const datasetValues = crosshair.datasetValues;
-    if (datasetValues && !inGap) {
-        for (const [name, rawValue] of Object.entries(datasetValues)) parts.push(`${name}${nameValueSeparator}${isolateLtrText(scene.format.formatValue(rawValue))}`);
+        if (!compact && avgNumber !== null) parts.push({ text: `${avgPrefix}${isolateLtrText(scene.format.formatValue(avgNumber))}`, priority: 4, color: legendColor });
     }
 
     const timestampNumber = optionalFiniteNumber(timestamp);
-    if (options.showLegendTimestamp && timestampNumber !== null) {
-        const age = serverEpochMs() - timestampNumber;
-        parts.push(age < 5000 ? realtimeLabel : age < 60000 ? `${isolateLtrText(String(round(age / 1000)))}${secondsAgoSuffix}` : String(scene.format.formatTimestamp(timestampNumber, 'full')));
+    if (options.showLegendTimestamp && timestampNumber !== null && !crosshair.visible) {
+        const now = serverEpochMs();
+        const age = now - timestampNumber;
+        if (age >= 5000 || !minimal) parts.push({ text: age < 5000 ? realtimeLabel : age < 60000 ? `${isolateLtrText(String(round(age / 1000)))}${secondsAgoSuffix}` : formatRelativeTime(timestampNumber, now), priority: 0, color: age < 5000 ? realtimeColor : legendColor });
     }
 
-    const metricNamePrefix = options.metricName ? `${options.metricName}${metricNameSeparator}` : '';
-    const textStyle = getChartTextStyle(scene.state.element);
-    const chartDims = scene.geometry.getChartDimensions();
-    const narrow = chartDims.width <= 600;
-    const legendMaxWidth = max(1, chartDims.width - 8 - scene.state.padding.left);
-    const startX = scene.state.padding.left;
-    const endX = chartDims.width - 8;
-    const rtl = textStyle.direction === 'rtl';
-    const directionSign = rtl ? -1 : 1;
-    const anchorX = rtl ? endX : startX;
-    context.save();
-    Object.assign(context, { font: `12px ${textStyle.fontFamily}`, direction: textStyle.direction, textAlign: rtl ? 'right' : 'left', textBaseline: 'top' });
-    if (narrow) {
-        const fullText = `${status ? statusMarkerSpacing : ''}${metricNamePrefix}${parts.join(partSeparator)}`;
-        const fullWidth = context.measureText(fullText).width;
-        const fontSize = max(9, min(11, Math.floor((12 * legendMaxWidth) / max(1, fullWidth))));
-        context.font = `${fontSize}px ${textStyle.fontFamily}`;
-    }
-    const colors: ColorPalette = options.colors;
-    const themeStyles = scene.geometry.getThemeStyles();
-    const legendColor = resolveThemeColor(themeStyles, colors, ['legendTextColor', 'text', 'textSecondary', 'axisGuideColor', 'statusYellow']);
-    const realtimeColor = resolveThemeColor(themeStyles, colors, ['statusRed', 'statusYellow', 'axisGuideColor', 'text', 'primary']);
-    type LegendRun = { text: string; color: string; alpha: number; width: number };
-    let currentRow: LegendRun[] = [];
-    const rows: LegendRun[][] = [currentRow];
-    let rowWidth = 0;
-    if (status) {
-        const key = `status${String(status)[0]?.toUpperCase()}${String(status).slice(1)}`;
-        const statusColor = colors[key];
-        if (statusColor) {
-            const width = context.measureText(statusMarkerSpacing).width;
-            currentRow.push({ text: statusMarker, color: statusColor, alpha: 1, width });
-            rowWidth += width;
-        }
-    }
-    const lineHeight = 18;
-    const maxRows = narrow ? 1 : max(1, Math.floor((scene.state.padding.top - 4) / lineHeight));
-    const separatorWidth = context.measureText(partSeparator).width;
-    for (let index = 0; index < parts.length; index += 1) {
-        const part = `${index === 0 ? metricNamePrefix : ''}${parts[index] ?? ''}`;
-        const partWidth = context.measureText(part).width;
-        if (index > 0 && rowWidth + separatorWidth + partWidth > legendMaxWidth && rows.length < maxRows) {
-            currentRow = [];
-            rows.push(currentRow);
-            rowWidth = 0;
-        } else if (index > 0) {
-            currentRow.push({ text: partSeparator, color: legendColor, alpha: 0.42, width: separatorWidth });
-            rowWidth += separatorWidth;
-        }
-        const realtimeIndex = realtimeLabel ? part.indexOf(realtimeLabel) : -1;
-        if (realtimeIndex === -1) {
-            currentRow.push({ text: part, color: legendColor, alpha: 1, width: partWidth });
-        } else {
-            const before = part.slice(0, realtimeIndex);
-            const after = part.slice(realtimeIndex + realtimeLabel.length);
-            currentRow.push({ text: before, color: legendColor, alpha: 1, width: context.measureText(before).width }, { text: realtimeLabel, color: realtimeColor, alpha: 1, width: context.measureText(realtimeLabel).width }, { text: after, color: legendColor, alpha: 1, width: context.measureText(after).width });
-        }
-        rowWidth += partWidth;
-    }
-    const baseAlpha = context.globalAlpha;
-    const firstY = scene.state.padding.top - 16 - lineHeight * (rows.length - 1);
-    for (const [rowIndex, row] of rows.entries()) {
-        const width = row.reduce((total, run) => total + run.width, 0);
-        const scale = min(1, legendMaxWidth / max(1, width));
-        context.save();
-        context.transform(scale, 0, 0, 1, anchorX * (1 - scale), 0);
-        let cursor = 0;
-        for (const run of row) {
-            context.direction = hasRtlScriptLetters(run.text) ? 'rtl' : 'ltr';
-            context.fillStyle = run.color;
-            context.globalAlpha = baseAlpha * run.alpha;
-            context.fillText(run.text, anchorX + directionSign * cursor, firstY + rowIndex * lineHeight);
-            cursor += run.width;
-        }
-        context.restore();
-    }
-    context.restore();
+    drawLegendReadout(scene, context, parts, compact, legendColor);
 };
 
 export { drawCrosshair, drawTooltip, drawLegend };

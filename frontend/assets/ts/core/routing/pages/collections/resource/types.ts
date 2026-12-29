@@ -1,7 +1,7 @@
 /* SoAI - Shared routing resource contracts [frontend/assets/ts/core/routing/pages/collections/resource/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { CollectionLayout, HeaderConfig, HeaderMetadata, RawCollectionLayout, ResolvedCollectionLayout } from '@core/routing/pages/collections/types.ts';
+import type { CollectionLayout, RawCollectionLayout, ResolvedCollectionLayout } from '@core/routing/pages/collections/types.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { ModelRecord } from '@core/types/modelTypes.ts';
 
@@ -63,4 +63,4 @@ type CollectionLayoutState = {
     value: ResolvedCollectionLayout | null;
 };
 
-export type { CollectionConfig, CollectionLayoutState, HeaderConfig, HeaderMetadata, HostInterface, LayoutElements, ModelInterface, RawCollectionLayout, ResolvedCollectionLayout, RouterInterface, WaitBudget, WaitOptions, WithLoadingOptions };
+export type { CollectionConfig, CollectionLayoutState, HostInterface, LayoutElements, ModelInterface, RawCollectionLayout, ResolvedCollectionLayout, RouterInterface, WaitBudget, WaitOptions, WithLoadingOptions };

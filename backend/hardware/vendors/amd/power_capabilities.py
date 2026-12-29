@@ -67,7 +67,11 @@ def apply_amd_smi_power_capabilities(gpu_caps: JSONDict, static_payload: JSONVal
 
 
 def query_amd_native_power_capabilities(
-    executor: CommandExecutorProtocol, logger: TraceLogger | None, selected: JSONDict
+    executor: CommandExecutorProtocol,
+    logger: TraceLogger | None,
+    selected: JSONDict,
+    *,
+    control_backend: str = "amd_smi",
 ) -> JSONDict | None:
     binding = resolve_gpu_physical_binding(selected, [selected])
     target = binding.device
@@ -76,25 +80,29 @@ def query_amd_native_power_capabilities(
     if target.vendor != "amd" or target.identity.pci_bdf_full is None:
         return None
     try:
-        state = acquire_amd_control_state(executor, target=target, fields=("power_limit",))
+        state = acquire_amd_control_state(
+            executor, target=target, fields=("power_limit",), control_backend=control_backend
+        )
         if not state.power_domains:
             return None
         minimum = max(power.minimum for power in state.power_domains)
         maximum = min(power.maximum for power in state.power_domains)
-        if minimum >= maximum:
+        minimum_watts = max(1, (minimum + 999999) // 1000000)
+        maximum_watts = maximum // 1000000
+        if minimum_watts >= maximum_watts:
             raise StateError("AMD native power domains have no common configurable range.")
         currents = {power.current for power in state.power_domains}
         defaults = {power.default for power in state.power_domains}
         current = next(iter(currents)) if len(currents) == 1 else None
         default = next(iter(defaults)) if len(defaults) == 1 else None
         return {
-            "min": minimum / 1000000,
-            "max": maximum / 1000000,
+            "min": minimum_watts,
+            "max": maximum_watts,
             "current": current / 1000000 if current is not None else None,
             "default": default / 1000000 if default is not None else None,
             "supported": True,
             "requires_admin": True,
-            "control_backend": "amd_smi",
+            "control_backend": control_backend,
             "unsupported_reason": None,
             "unit": "W",
             "error": None,

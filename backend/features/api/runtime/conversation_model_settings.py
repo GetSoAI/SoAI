@@ -11,7 +11,7 @@ from core.automation.automation_tool_blocklist import (
 from core.conversations.settings_authority import (
     resolve_conversation_settings_authority,
 )
-from core.errors.exceptions import StateError
+from core.errors.exceptions import ConflictError, StateError
 from core.model_settings.normalization import normalize_model_selection_settings
 from core.validation.epoch import is_unix_epoch_ms
 from features.api.runtime.conversation_settings_mutation import (
@@ -28,8 +28,16 @@ if TYPE_CHECKING:
 
     from core.types.json import JSONDict
     from features.api.runtime.context import ApiContext
+    from features.api.runtime.user_types import CurrentUser
 
-__all__ = ("update_conversation_model_settings",)
+__all__ = ("require_conversation_workspace_revision", "update_conversation_model_settings")
+
+
+def require_conversation_workspace_revision(user: CurrentUser) -> int:
+    revision = user.get("identity_revision")
+    if revision is None:
+        raise ConflictError("The account workspace could not be verified. Refresh and retry.")
+    return revision
 
 
 async def update_conversation_model_settings(
@@ -39,6 +47,8 @@ async def update_conversation_model_settings(
     conv_id: str,
     user_id: int,
     model_settings: JSONDict,
+    expected_workspace_revision: int | None = None,
+    use_for_new_conversations: bool = True,
 ) -> JSONDict:
     existing_record = await webui_fetch_or_404(
         request,
@@ -59,6 +69,8 @@ async def update_conversation_model_settings(
         conv_id,
         user_id,
         normalized_settings,
+        expected_workspace_revision=expected_workspace_revision,
+        use_for_new_conversations=use_for_new_conversations,
     )
     if commit is None:
         raise_not_found(request, "Conversation not found.")
@@ -66,6 +78,4 @@ async def update_conversation_model_settings(
     last_modified_at_ms = updated_record.get("last_modified_at_ms")
     if not is_unix_epoch_ms(last_modified_at_ms, enforce_maximum=False):
         raise StateError("Conversation update returned invalid last_modified_at_ms.")
-    normalized_record: JSONDict = dict(updated_record)
-    normalized_record["model_settings"] = normalized_settings
-    return normalized_record
+    return updated_record

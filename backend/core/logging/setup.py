@@ -137,7 +137,7 @@ def setup_logging(
         if "stream" in handler_config:
             buffer_size = config.get_int("OBSERVABILITY.LOGGING.STREAMING_LOG_BUFFER_SIZE")
             if not streaming_handler or streaming_handler.capacity != buffer_size:
-                streaming_handler = StreamingLogHandler(maxlen=buffer_size)
+                streaming_handler = StreamingLogHandler(maxlen=buffer_size, severity_history=True)
                 manager.streaming_handlers["core"] = streaming_handler
             streaming_handler.set_loop(manager.main_loop)
             new_handlers.append(streaming_handler)

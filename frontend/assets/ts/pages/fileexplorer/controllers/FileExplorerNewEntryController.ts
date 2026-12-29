@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { PresentationOwner } from '@core/routing/router/types.ts';
-import { joinVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
+import { joinVirtualPath, normalizeFileExplorerRenameLeaf, validateFileExplorerRenameLeaf } from '@core/fileexplorerbrowser/paths.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { requireDialogsService } from '@core/ui/modals/dialogs/service.ts';
 import { isFileExplorerNewEntryValue, type FileExplorerNewEntryValue } from '@pages/fileexplorer/contracts/contracts.ts';
 import type { FileExplorerContentPreviewModalController } from '@pages/fileexplorer/controllers/FileExplorerContentPreviewModalController.ts';
-import { filenameFromPath } from '@pages/fileexplorer/controllers/fileExplorerOperations.ts';
+import { resolveRenameLeafValidationMessage } from '@pages/fileexplorer/controllers/fileExplorerOperations.ts';
 import type { FileExplorerOperationsController } from '@pages/fileexplorer/controllers/FileExplorerOperationsController.ts';
 
 interface FileExplorerNewEntryControllerDependencies {
@@ -64,16 +64,20 @@ class FileExplorerNewEntryController {
             message: i18n.t('fileExplorer.modals.createFolder.nameLabel'),
             placeholder: '',
             confirmText: i18n.t('fileExplorer.modals.createFolder.confirm'),
-            validate: (candidate: string): string | null => (candidate.trim().length > 0 ? null : i18n.t('fileExplorer.errors.createFolderNameRequired'))
+            validate: (candidate: string): string | null => {
+                const error = validateFileExplorerRenameLeaf(candidate, '');
+                if (error === null) return null;
+                return error === 'required' ? i18n.t('fileExplorer.errors.createFolderNameRequired') : resolveRenameLeafValidationMessage(error);
+            }
         });
         if (name === null || this.#isDisposed()) {
             return;
         }
-        await this.#operations.createDirectory(this.#buildDestinationPath(name.trim()));
+        await this.#operations.createDirectory(this.#buildDestinationPath(normalizeFileExplorerRenameLeaf(name)));
     }
 
     #buildDestinationPath(name: string): string {
-        return joinVirtualPath(this.#getCurrentPath(), filenameFromPath(name));
+        return joinVirtualPath(this.#getCurrentPath(), name);
     }
 }
 

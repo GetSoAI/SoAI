@@ -7,7 +7,7 @@ import asyncio
 import uuid
 from typing import TYPE_CHECKING
 
-from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.logging.trace import get_logger
 from core.metrics.keyspace_paths_mcp_search import (
     MCP_SEARCH_COUNTER_FETCHES_FAILED,
@@ -134,6 +134,22 @@ async def fetch_url(
                 "fetch_url",
             )
         )
+    except asyncio.CancelledError:
+        if task and task_registry:
+            await mark_web_fetch_task_cancelled_noncritical(
+                task_registry=task_registry,
+                task=task,
+                cancellation_history=cancellation_history,
+                logger=logger,
+            )
+        raise
+    except HANDLED_RUNTIME_EXCEPTIONS as exception:
+        if metrics:
+            metrics.increment_counter(*MCP_SEARCH_COUNTER_FETCHES_FAILED)
+        if task and created_task and task_registry:
+            await fail_task(task_registry, task.task_id, exception)
+        raise
+    else:
         if metrics:
             metrics.increment_counter(*MCP_SEARCH_COUNTER_FETCHES_SUCCEEDED)
         if task and created_task and task_registry and reporter is not None:
@@ -146,21 +162,6 @@ async def fetch_url(
                 logger=logger,
             )
         return result
-    except asyncio.CancelledError:
-        if task and task_registry:
-            await mark_web_fetch_task_cancelled_noncritical(
-                task_registry=task_registry,
-                task=task,
-                cancellation_history=cancellation_history,
-                logger=logger,
-            )
-        raise
-    except RECOVERABLE_EXCEPTIONS as exception:
-        if metrics:
-            metrics.increment_counter(*MCP_SEARCH_COUNTER_FETCHES_FAILED)
-        if task and created_task and task_registry:
-            await fail_task(task_registry, task.task_id, str(exception))
-        raise
     finally:
         if metrics:
             metrics.record_timing(

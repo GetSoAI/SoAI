@@ -160,18 +160,8 @@ def sync_log_hardware_metrics(
                 clock_info: Mapping[str, JSONValue] = (
                     raw_clock if isinstance(raw_clock, Mapping) else {}
                 )
-                clock_core = clock_info.get("core_mhz")
-                clock_memory = clock_info.get("memory_mhz")
-                clock_core_value = (
-                    coerce_float_from_text(clock_core, default=None)
-                    if isinstance(clock_core, int | float | str | bool)
-                    else None
-                )
-                clock_memory_value = (
-                    coerce_float_from_text(clock_memory, default=None)
-                    if isinstance(clock_memory, int | float | str | bool)
-                    else None
-                )
+                clock_core = gpu.get("core_clock_mhz", clock_info.get("core_mhz"))
+                clock_memory = gpu.get("mem_clock_mhz", clock_info.get("memory_mhz"))
                 gpu_rows.append(
                     (
                         gpu_time,
@@ -182,8 +172,8 @@ def sync_log_hardware_metrics(
                         coerce_float_from_text(gpu.get("temperature"), default=None),
                         coerce_float_from_text(gpu.get("power_draw_watts"), default=None),
                         coerce_float_from_text(gpu.get("power_limit_watts"), default=None),
-                        clock_core_value,
-                        clock_memory_value,
+                        coerce_float_from_text(clock_core, default=None),
+                        coerce_float_from_text(clock_memory, default=None),
                     ),
                 )
         if gpu_rows:

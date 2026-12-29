@@ -6,7 +6,7 @@ import { isCircuitBreakerStateActive, normalizeCircuitBreakerState, requireActiv
 import { PLUGIN_STATUS_DISABLED, PLUGIN_STATUS_INCOMPATIBLE, PLUGIN_STATUS_QUARANTINED, PLUGIN_STATUS_STOPPED, PLUGIN_STATUS_UNKNOWN } from '@core/state/pluginStatus.ts';
 import { readFiniteNumberOrNullValue } from '@core/types/payloadNumberReaders.ts';
 import { isString } from '@core/typeGuards.ts';
-import { PROVIDER_MODE, resolveProviderMode, type ProviderModeValue } from '@core/plugins/providerMode.ts';
+import { PROVIDER_MODE, resolveProviderMode } from '@core/plugins/providerMode.ts';
 import type { CircuitBreakerInfo, CompatibilityInfo, NormalizedPlugin, Plugin } from '@core/types/catalogPluginTypes.ts';
 import { isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 
@@ -182,5 +182,4 @@ function normalizePlugin(plugin: Plugin | null | undefined): Readonly<Normalized
 }
 
 export { getPluginCompatibility, getCircuitBreakerInfo, isHardwareCompatibilityAcknowledged, isPluginPermanentlyDisabled, isCircuitBreakerActive, normalizePlugin, resolveProviderMode, PROVIDER_MODE };
-export type ProviderMode = ProviderModeValue;
-export type { CompatibilityInfo, CircuitBreakerInfo, ProviderModeValue };
+export type { CompatibilityInfo, CircuitBreakerInfo };

@@ -6,13 +6,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Literal
 
+from core.hardware.device_identity import create_device_id
 from core.hardware.gpu_identity_normalization import normalize_observed_full_pci_bdf
 from core.system.commands import run_argv_capture
 from hardware.gpu_inventory.entries import apply_gpu_clock_metrics, build_gpu_entry
 from hardware.gpu_inventory.executable_resolution import acquire_gpu_executable
 from hardware.gpu_inventory.identity import normalize_pci_bdf
 from hardware.gpu_inventory.memory_metrics import memory_percent_used
-from hardware.operations import create_device_id
 from hardware.vendors.nvidia.smi_runtime_info import query_nvidia_smi_runtime_info
 from hardware.vendors.nvidia.smi_values import (
     parse_smi_csv_rows,

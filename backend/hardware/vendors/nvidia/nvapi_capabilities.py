@@ -35,6 +35,7 @@ from hardware.vendors.nvidia.nvapi_control_observations import (
     nvapi_clock_readiness_recheck,
 )
 from hardware.vendors.nvidia.nvapi_fan_controls import (
+    acquire_nvapi_fan_setter,
     query_nvapi_fan_controls,
     read_nvapi_fan_topology,
 )
@@ -95,9 +96,7 @@ def _set_control_forms(section: JSONDict, *, numeric: bool, automatic: bool) -> 
 def _collect_fan(bound: NvApiBoundDevice, query_interface: Callable[[int], int | None]) -> JSONDict:
     control, status = query_nvapi_fan_controls(bound.handle, query_interface=query_interface)
     fans = read_nvapi_fan_topology(control, status)
-    setter = resolve_nvapi_function(
-        "NvAPI_GPU_ClientFanCoolersSetControl", query_interface=query_interface
-    )
+    setter = acquire_nvapi_fan_setter(bound.handle, query_interface=query_interface)
     values = {fan.value for fan in fans}
     modes = {fan.mode for fan in fans}
     minimum, maximum = max(fan.minimum for fan in fans), min(fan.maximum for fan in fans)
@@ -179,14 +178,19 @@ def _collect_clock(
         )
         section["numeric_unavailable_reason"] = "native_clock_conversion_unavailable"
         return section
-    minimum = max(1, baseline + (clock.minimum + 999) // 1000)
+    minimum = baseline + (clock.minimum + 999) // 1000
+    if baseline > 0:
+        minimum = max(1, minimum)
     maximum = baseline + clock.maximum // 1000
     current = baseline + clock.value / 1000
     section.update(
-        current=current if current > 0 else None, default=baseline, min=minimum, max=maximum
+        current=current if current > 0 or baseline == 0 else None,
+        default=baseline,
+        min=minimum,
+        max=maximum,
     )
     _set_control_forms(
-        section, numeric=setter is not None and minimum <= maximum, automatic=automatic
+        section, numeric=setter is not None and minimum < maximum, automatic=automatic
     )
     return section
 

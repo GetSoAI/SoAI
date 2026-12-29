@@ -1,10 +1,10 @@
 /* SoAI - Validated resource reconciliation policy [frontend/assets/ts/core/realtime/streammanager/resources/resourceReconciliationPolicy.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { MEMORY_LIBRARY, CHAT_PRESETS } from '@core/realtime/streammanager/resources/ids.ts';
+import { PEOPLE_CHAT, MEMORY_LIBRARY, CHAT_PRESETS, MODELS_DISCOVERY, STUDIO_PRESETS } from '@core/realtime/streammanager/resources/ids.ts';
 import type { ResourceReconciliationSnapshot, ReconciliationPolicy } from '@core/realtime/streammanager/resources/resourceReconciliationTypes.ts';
 
-const isSubscriptionOwnedResource = (name: string): boolean => name === MEMORY_LIBRARY || name === CHAT_PRESETS;
+const isSubscriptionOwnedResource = (name: string): boolean => name === PEOPLE_CHAT || name === MEMORY_LIBRARY || name === CHAT_PRESETS || name === STUDIO_PRESETS || name === MODELS_DISCOVERY;
 
 const isResourceRecoveryBlocked = (snapshot: ResourceReconciliationSnapshot): boolean => snapshot.maintenance || snapshot.status === 'disconnected' || ['resource-interest-rejected', 'library-access-denied', 'library-protocol-invalid'].includes(snapshot.authoritativeReason ?? '');
 

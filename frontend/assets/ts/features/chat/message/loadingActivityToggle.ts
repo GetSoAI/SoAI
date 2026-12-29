@@ -3,6 +3,10 @@
 
 import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
 import { dom } from '@core/dom/dom.ts';
+import type { ChatMessage } from '@features/chat/ChatTypes.ts';
+import { INLINE_ACTIVITY_DETAILS_OPEN_REQUESTED_ATTRIBUTE } from '@features/chat/message/inlineActivityDetailsIdentity.ts';
+import { resolveInlineActivityDetailsIdentity } from '@features/chat/message/inlineActivityDetailsLifecycle.ts';
+import { resetInlineActivityDetailsClosedState } from '@features/chat/message/inlineActivityDetailsPendingState.ts';
 import { normalizeConversationId } from '@features/chat/validation/ids.ts';
 import { CHAT_SELECTORS } from '@features/chat/chatConstants.ts';
 import type { ChatMessageActionsDependencies } from '@features/chat/message/actionDeps.ts';
@@ -13,7 +17,24 @@ import { beginLoadingActivityAnimations, beginLoadingActivityToggleSequence, can
 
 type LoadingActivityToggleDependencies = {
     session: Pick<ChatMessageActionsDependencies['session'], 'getCurrentConversation'>;
-    presentation: Pick<ChatMessageActionsDependencies['presentation'], 'resolveMessageReference' | 'resolveMessageContainer' | 'toggleLoadingActivityCollapsedState' | 'isShowActivitiesEnabled' | 'invalidateMessageCache' | 'invalidateActiveStreamDomCache' | 'assistantRenderPort' | 'postRender'>;
+    presentation: Pick<ChatMessageActionsDependencies['presentation'], 'resolveMessageReference' | 'resolveMessageContainer' | 'toggleLoadingActivityCollapsedState' | 'isShowActivitiesEnabled' | 'invalidateMessageCache' | 'invalidateActiveStreamDomCache' | 'assistantRenderPort' | 'cancelInlineActivityDetailsRender' | 'postRender'>;
+};
+
+const closeMessageActivityDetails = (dependencies: LoadingActivityToggleDependencies, conversationId: string, message: ChatMessage, messageText: HTMLElement): void => {
+    const selector = `.inline-activity[data-call-id]:is([data-collapsed="false"], [${INLINE_ACTIVITY_DETAILS_OPEN_REQUESTED_ATTRIBUTE}], [data-collapsing="true"])`;
+    const toolState = Object.fromEntries(Object.keys(message.inlineToolCollapsedByCallId ?? {}).map((callId) => [callId, true]));
+    const thinkingState = Object.fromEntries(Object.keys(message.inlineThinkingCollapsedByCallId ?? {}).map((callId) => [callId, true]));
+    for (const activity of dom.resolveAll(selector, messageText)) {
+        if (!(activity instanceof HTMLElement)) continue;
+        const identity = resolveInlineActivityDetailsIdentity(activity, conversationId);
+        if (identity === null) continue;
+        dependencies.presentation.cancelInlineActivityDetailsRender({ ...identity, conversationId });
+        resetInlineActivityDetailsClosedState(activity);
+        const state = identity.expectedType === 'inline_thinking_activity' ? thinkingState : toolState;
+        state[identity.callId] = true;
+    }
+    if (Object.keys(toolState).length > 0) message.inlineToolCollapsedByCallId = toolState;
+    if (Object.keys(thinkingState).length > 0) message.inlineThinkingCollapsedByCallId = thinkingState;
 };
 
 const toggleLoadingActivityItem = (dependencies: LoadingActivityToggleDependencies, messageId: string): void => {
@@ -53,6 +74,7 @@ const toggleLoadingActivityItem = (dependencies: LoadingActivityToggleDependenci
         if (currentMessage === null || currentMessage.role !== 'assistant') {
             return;
         }
+        if (nextCollapsed) closeMessageActivityDetails(dependencies, conversationId, currentMessage, messageTextNode);
         dependencies.presentation.invalidateMessageCache(currentMessage);
         const result = patchRenderedAssistantMessageInConversation({ optionalUI: (selector, parent) => (parent ? dom.resolve(selector, parent) : messagesArea.matches(selector) ? messagesArea : dom.resolve(selector, messagesArea)), messageManager: dependencies.presentation.assistantRenderPort }, { conversation: currentConversation, conversationId, message: currentMessage, comparisonTurn: null, forceSettledAssistantActions: false, intent: 'activityToggle' });
         if (result === null) {

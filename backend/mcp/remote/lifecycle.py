@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
 from core.errors.exception_logging import log_exception, log_handled_exception
-from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.errors.exceptions import SoAIError
 from core.logging.trace import get_logger
 from mcp.protocol.types import MCPServerConfig
 from mcp.registry.internal_protocols import MCPConnectionRegistryProtocol
@@ -37,7 +37,7 @@ async def auto_connect_servers(
         if row.get("enabled", True):
             try:
                 await connection_manager_connect(mcp_server_config_from_db_row(row))
-            except RECOVERABLE_EXCEPTIONS as exception:
+            except (SoAIError, TimeoutError) as exception:
                 log_exception(
                     logger,
                     exception,

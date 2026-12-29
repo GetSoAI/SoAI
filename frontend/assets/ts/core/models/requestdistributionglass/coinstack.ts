@@ -3,10 +3,11 @@
 
 import type { RequestDistributionEntry } from '@core/models/requestDistribution.ts';
 import { resolveRequestDistributionColor, toSurfaceColor } from '@core/models/requestDistributionColors.ts';
-import { bodyTint, clipPathDef, clipUrl, composeBackground, darkenFace, depthTint, glassFaceMarkup, groundShadowMarkup, lightenFace, nextGlassClipId, radialSpecular, rimEllipse, rimPath, roundTo } from '@core/models/requestdistributionglass/glassMaterial.ts';
+import { capFill, clipPathDef, clipUrl, cylinderSidePath, cylinderWall, frontArcPath, glassFaceMarkup, groundShadowMarkup, nextGlassClipId, rimEllipse, rimPath } from '@core/models/requestdistributionglass/glassMaterial.ts';
 import type { RequestDistributionGlassInput, RequestDistributionGlassParts } from '@core/models/requestdistributionglass/glassParts.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import { EMPTY_UI_HTML, joinUiHtml, uiHtml } from '@core/security/uiHtml.ts';
+import { formatVectorNumber } from '@core/ui/icons/requestDistributionVectorMarkup.ts';
 
 interface CoinPileGeometry {
     centerX: number;
@@ -27,9 +28,10 @@ const COIN_PADDING_TOP = 14;
 const COIN_PADDING_BOTTOM = 14;
 const COIN_PADDING_SIDE = 18;
 const COIN_RADIUS_RATIO = 0.32;
-const COIN_TILT_RATIO = 0.32;
+const COIN_TILT_RATIO = 0.42;
 const COIN_MIN_RADIUS_X = 28;
 const COIN_MAX_RADIUS_X = 78;
+const COIN_SEAM_LIP_OFFSET = 1.2;
 
 const computeCoinPileGeometry = (width: number, height: number): CoinPileGeometry | null => {
     const usableWidth = width - COIN_PADDING_SIDE * 2;
@@ -66,29 +68,18 @@ const buildCoinBands = (entries: readonly RequestDistributionEntry[], colors: re
     return bands;
 };
 
-const bandSidePath = (geometry: CoinPileGeometry, band: CoinBand): string => {
-    const leftX = roundTo(geometry.centerX - geometry.radiusX);
-    const rightX = roundTo(geometry.centerX + geometry.radiusX);
-    const radii = `${roundTo(geometry.radiusX)} ${roundTo(geometry.radiusY)}`;
-    return `M ${leftX} ${roundTo(band.topY)} A ${radii} 0 0 0 ${rightX} ${roundTo(band.topY)} L ${rightX} ${roundTo(band.bottomY)} A ${radii} 0 0 1 ${leftX} ${roundTo(band.bottomY)} Z`;
-};
-
-const frontArc = (centerX: number, yCoordinate: number, radiusX: number, radiusY: number): string => `M ${roundTo(centerX - radiusX)} ${roundTo(yCoordinate)} A ${roundTo(radiusX)} ${roundTo(radiusY)} 0 0 0 ${roundTo(centerX + radiusX)} ${roundTo(yCoordinate)}`;
-
 const buildBandSide = (geometry: CoinPileGeometry, band: CoinBand): { def: TrustedHtml; body: TrustedHtml } => {
     const id = nextGlassClipId('coin');
-    const def = clipPathDef(id, uiHtml`<path d="${bandSidePath(geometry, band)}" />`);
-    const background = `linear-gradient(90deg, ${depthTint(darkenFace(band.color, 0.7), 84)} 0%, ${bodyTint(lightenFace(band.color, 0.24), 54)} 50%, ${depthTint(darkenFace(band.color, 0.76), 84)} 100%)`;
+    const def = clipPathDef(id, uiHtml`<path d="${cylinderSidePath(geometry.centerX, geometry.radiusX, geometry.radiusY, band.topY, band.bottomY)}" />`);
+    const background = cylinderWall(geometry.centerX - geometry.radiusX, geometry.centerX + geometry.radiusX, band.topY, band.bottomY + geometry.radiusY, band.color);
     const body = glassFaceMarkup({ background, clipPath: clipUrl(id), className: 'distribution-chart-3d__face--depth' });
     return { def, body };
 };
 
 const buildTopCap = (geometry: CoinPileGeometry, band: CoinBand): { def: TrustedHtml; body: TrustedHtml; rim: TrustedHtml } => {
     const id = nextGlassClipId('coincap');
-    const def = clipPathDef(id, uiHtml`<ellipse cx="${roundTo(geometry.centerX)}" cy="${roundTo(band.topY)}" rx="${roundTo(geometry.radiusX)}" ry="${roundTo(geometry.radiusY)}" />`);
-    const specular = radialSpecular(geometry.centerX - geometry.radiusX * 0.35, band.topY - geometry.radiusY * 0.45, geometry.radiusX, 62);
-    const fill = `radial-gradient(circle ${roundTo(geometry.radiusX)}px at ${roundTo(geometry.centerX)}px ${roundTo(band.topY)}px, ${bodyTint(lightenFace(band.color, 0.36), 58)} 0%, ${bodyTint(band.color, 52)} 100%)`;
-    const body = glassFaceMarkup({ background: composeBackground([specular, fill]), clipPath: clipUrl(id), className: null });
+    const def = clipPathDef(id, uiHtml`<ellipse cx="${formatVectorNumber(geometry.centerX)}" cy="${formatVectorNumber(band.topY)}" rx="${formatVectorNumber(geometry.radiusX)}" ry="${formatVectorNumber(geometry.radiusY)}" />`);
+    const body = glassFaceMarkup({ background: capFill(geometry.centerX, band.topY, geometry.radiusX, geometry.radiusY, band.color), clipPath: clipUrl(id), className: null });
     const rim = rimEllipse(geometry.centerX, band.topY, geometry.radiusX, geometry.radiusY, 'distribution-chart-3d__rim distribution-chart-3d__rim--bright');
     return { def, body, rim };
 };
@@ -113,12 +104,9 @@ const buildCoinstackGlassParts = (input: RequestDistributionGlassInput): Request
         defs.push(side.def);
         bodies.push(side.body);
     }
-    for (let index = 0; index < bands.length - 1; index += 1) {
-        const upper = bands[index + 1];
-        if (!upper) {
-            continue;
-        }
-        rims.push(rimPath(frontArc(geometry.centerX, upper.bottomY, geometry.radiusX, geometry.radiusY), 'distribution-chart-3d__rim distribution-chart-3d__rim--separator'));
+    for (const upper of bands.slice(1)) {
+        rims.push(rimPath(frontArcPath(geometry.centerX, upper.bottomY, geometry.radiusX, geometry.radiusY), 'distribution-chart-3d__rim distribution-chart-3d__rim--separator'));
+        rims.push(rimPath(frontArcPath(geometry.centerX, upper.bottomY + COIN_SEAM_LIP_OFFSET, geometry.radiusX, geometry.radiusY), 'distribution-chart-3d__rim distribution-chart-3d__rim--lip'));
     }
     const topBand = bands[bands.length - 1];
     if (topBand) {

@@ -64,6 +64,7 @@ class ReadVideoLeaseRequest:
     now_ms: int
     active_task_id: str | None
     active_tool_call_id: str | None
+    max_active_jobs: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

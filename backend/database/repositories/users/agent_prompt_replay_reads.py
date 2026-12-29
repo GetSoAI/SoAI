@@ -10,6 +10,7 @@ import aiosqlite
 
 from core.agent.prompt_replay import AgentInferencePromptReplay, AgentTurnPromptReplaySnapshot
 from core.errors.exceptions import ValidationError
+from core.openai.provider_replay import read_provider_replay
 from core.openai.stream_transcript.payload_segments import extract_reasoning_text_from_source
 from core.serialization.json import normalize_for_json, serialize_json_compact_stable
 from core.serialization.json_parsing import parse_json_dict, parse_json_value
@@ -77,6 +78,7 @@ async def query_agent_prompt_replay_snapshot(
     entries: list[tuple[int, int, int, list[JSONDict]]] = []
     captured: set[int] = set()
     pending_reasoning = ""
+    pending_provider_replay = None
     for row in rows:
         row_iteration = coerce_int_from_sqlite(row.get("iteration_index"))
         sequence = coerce_int_from_sqlite(row.get("append_sequence"))
@@ -101,6 +103,7 @@ async def query_agent_prompt_replay_snapshot(
             if row_iteration != iteration or assistant is None:
                 raise ValidationError("Earlier agent replay batch is incomplete.")
             pending_reasoning = extract_reasoning_text_from_source(assistant)
+            pending_provider_replay = read_provider_replay(assistant)
             continue
         messages = require_json_dict_list(
             parse_json_value(
@@ -184,6 +187,7 @@ async def query_agent_prompt_replay_snapshot(
         latest_replay_json=latest_json,
         history_messages_json=serialize_json_compact_stable(history),
         pending_reasoning_text=pending_reasoning,
+        pending_provider_replay=pending_provider_replay,
         identity=identity,
         skill_activation=skill_activation,
     )

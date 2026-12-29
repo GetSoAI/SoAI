@@ -11,8 +11,8 @@ from core.config.numeric_lenient import coerce_lenient_bounded_float
 from core.errors.exceptions import ValidationError
 from core.network.http_transport import build_pinned_host_extensions
 from core.network.policy import (
-    enforce_url_local_only_policy,
-    enforce_url_network_policy,
+    resolve_url_local_only_policy_addresses,
+    resolve_url_network_policy_addresses,
 )
 from core.network.urls import is_local_url, require_absolute_http_url
 from core.runtime.network_policy import OfflineModeError
@@ -102,9 +102,9 @@ async def resolve_configured_endpoint_from_spec(
 
 def _resolve_request_base_url(
     endpoint_base_url: str,
-    pinned_ip: str | None,
+    addresses: tuple[str, ...],
 ) -> ConfiguredEndpointNetworkTarget:
-    if pinned_ip is None:
+    if not addresses:
         return ConfiguredEndpointNetworkTarget(base_url=endpoint_base_url, extensions=None)
     parsed = urlparse(endpoint_base_url)
     original_host = parsed.hostname
@@ -112,22 +112,22 @@ def _resolve_request_base_url(
         raise MCPToolError(-32602, "Configured endpoint must include a hostname.")
     return ConfiguredEndpointNetworkTarget(
         base_url=endpoint_base_url,
-        extensions=build_pinned_host_extensions(pinned_ip, original_host),
+        extensions=build_pinned_host_extensions(addresses, original_host),
     )
 
 
-async def _resolve_pinned_local_ip(
+async def _resolve_local_endpoint_addresses(
     *,
     endpoint_base_url: str,
     dns_timeout_sec: float,
     source: str,
     config_key: str,
-) -> str | None:
+) -> tuple[str, ...]:
     parsed_endpoint_url = urlparse(endpoint_base_url)
     if parsed_endpoint_url.scheme.lower() != "http" or is_local_url(endpoint_base_url):
-        return None
+        return ()
     try:
-        pinned_ip = await enforce_url_local_only_policy(
+        return await resolve_url_local_only_policy_addresses(
             endpoint_base_url,
             dns_timeout_sec=dns_timeout_sec,
             source=source,
@@ -137,9 +137,6 @@ async def _resolve_pinned_local_ip(
             -32602,
             f"{config_key} must use https unless it targets a local endpoint.",
         ) from exception
-    if pinned_ip is None:
-        raise MCPToolError(-32602, f"{config_key} must resolve to a local endpoint.")
-    return pinned_ip
 
 
 async def resolve_configured_endpoint_network_target(
@@ -155,7 +152,7 @@ async def resolve_configured_endpoint_network_target(
     network_blocked_message: str,
 ) -> ConfiguredEndpointNetworkTarget:
     try:
-        offline_pinned_ip = await require_url_allowed_when_offline(
+        offline_addresses = await require_url_allowed_when_offline(
             runtime_flags,
             tool_name=tool_name,
             url=endpoint_base_url,
@@ -169,9 +166,9 @@ async def resolve_configured_endpoint_network_target(
         minimum=0.5,
         maximum=30.0,
     )
-    if offline_pinned_ip is not None:
-        return _resolve_request_base_url(endpoint_base_url, offline_pinned_ip)
-    pinned_ip = await _resolve_pinned_local_ip(
+    if offline_addresses:
+        return _resolve_request_base_url(endpoint_base_url, offline_addresses)
+    addresses = await _resolve_local_endpoint_addresses(
         endpoint_base_url=endpoint_base_url,
         dns_timeout_sec=dns_timeout_sec,
         source=local_policy_source,
@@ -181,11 +178,11 @@ async def resolve_configured_endpoint_network_target(
         not bool(config.get_bool(f"{config_prefix}.BLOCK_PRIVATE_NETWORK_EGRESS"))
         or is_offline_mode_enabled(runtime_flags)
         or is_local_url(endpoint_base_url)
-        or pinned_ip is not None
+        or addresses
     ):
-        return _resolve_request_base_url(endpoint_base_url, pinned_ip)
+        return _resolve_request_base_url(endpoint_base_url, addresses)
     try:
-        pinned_ip = await enforce_url_network_policy(
+        addresses = await resolve_url_network_policy_addresses(
             endpoint_base_url,
             block_private_networks=True,
             dns_timeout_sec=dns_timeout_sec,
@@ -193,4 +190,4 @@ async def resolve_configured_endpoint_network_target(
         )
     except ValidationError as exception:
         raise MCPToolError(-32602, network_blocked_message) from exception
-    return _resolve_request_base_url(endpoint_base_url, pinned_ip)
+    return _resolve_request_base_url(endpoint_base_url, addresses)

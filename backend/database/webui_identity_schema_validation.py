@@ -13,6 +13,7 @@ from core.users.username import require_canonical_username
 from core.workspaces.user_workspace_path import require_default_workspace_path
 from database.core.savepoints import SQLiteSavepoint
 from database.repositories.users.webui_identity_maintenance import (
+    FutureSessionLineagePrune,
     sync_prune_future_session_lineage_state,
 )
 from database.repositories.users.webui_session_lineage_validation import (
@@ -61,11 +62,17 @@ def _validate_pending_password_outbox_payloads(conn: sqlite3.Connection) -> None
         raise StateError("Pending password event payload predates the current V1 contract.")
 
 
-def validate_current_webui_identity_rows(conn: sqlite3.Connection) -> None:
+def validate_current_webui_identity_rows(
+    conn: sqlite3.Connection, *, repair_future_sessions: bool = True
+) -> None:
     observed_at_ms = epoch_ms()
     with SQLiteSavepoint(conn, "validate_webui_identity_rows"):
         _validate_account_rows(conn)
-        pruned = sync_prune_future_session_lineage_state(conn, observed_at_ms)
+        pruned = (
+            sync_prune_future_session_lineage_state(conn, observed_at_ms)
+            if repair_future_sessions
+            else FutureSessionLineagePrune(session_count=0, rotation_count=0)
+        )
         sync_validate_rotation_lineages(conn, observed_at_ms)
         _validate_pending_password_outbox_payloads(conn)
     if pruned.session_count or pruned.rotation_count:

@@ -12,6 +12,7 @@ from core.files.database_types import (
     RAGConversationConfigRecord,
     RAGVectorCollectionMetadataRecord,
 )
+from core.rag.config_metadata import replace_retired_rerank_model
 from core.rag.config_values import RAG_CONFIG_VALUE_FIELDS
 from core.timing.epoch import epoch_ms
 from database.core.json_codec import serialize_optional_json_object_field
@@ -96,6 +97,8 @@ def sync_update_rag_config(
     embedding_model: str | None = None,
     config_metadata: JSONDict | None = None,
 ) -> None:
+    if config_metadata is not None:
+        config_metadata = replace_retired_rerank_model(config_metadata)
     now = epoch_ms()
     row = sync_fetch_one_as_dict(
         conn.execute(

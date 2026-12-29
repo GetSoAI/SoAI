@@ -29,7 +29,8 @@ soai_launcher__run_post_update_hook() {
 
 soai_launcher__run_backend_install_deps() {
     local python_bin="${SOAI_VENV_PATH}/bin/python"
-    soai_install__run_noisy_command "$python_bin" "$MAIN_PY_PATH" "install-deps"
+    SOAI_INSTALL_LOCK_HELD_PATH="${SOAI_INSTALL_LOCK_DIR:-${SOAI_INSTALL_LOCK_HELD_PATH:-}}" \
+        soai_install__run_noisy_command "$python_bin" -B "$MAIN_PY_PATH" "install-deps"
 }
 
 soai_launcher__run_python_dependency_bootstrap() {
@@ -37,12 +38,16 @@ soai_launcher__run_python_dependency_bootstrap() {
     if [ ! -x "$python_bin" ]; then
         soai_managed_runtime__die "Cannot bootstrap Python dependencies because managed Python is missing: ${python_bin}" || return 1
     fi
+    local -a dependency_command=("$python_bin" -B -P -c 'from app.updater.installation_runtime_protection import prepare_installation_python_dependencies
+from core.bootstrap.python_dependencies_cli import main
+main(dependency_preparer=prepare_installation_python_dependencies)
+' "$SCRIPT_DIR")
     if [ "${SOAI_INSTALL_UI_ENABLED:-0}" = 1 ]; then
         local previous_directory="$PWD"
         local status=0
         cd "${SCRIPT_DIR}/backend" || return 1
         SOAI_LOCKS_PATH="$SOAI_LOCKS_PATH" SOAI_STAGE0_OFFLINE_MODE="$OFFLINE_MODE_ENABLED" \
-            soai_install__run_noisy_command "$python_bin" -m core.bootstrap.python_dependencies_cli "$SCRIPT_DIR" || status=$?
+            soai_install__run_noisy_command "${dependency_command[@]}" || status=$?
         cd "$previous_directory" || return 1
         return "$status"
     fi
@@ -50,7 +55,7 @@ soai_launcher__run_python_dependency_bootstrap() {
         cd "${SCRIPT_DIR}/backend" && \
         SOAI_LOCKS_PATH="$SOAI_LOCKS_PATH" \
         SOAI_STAGE0_OFFLINE_MODE="$OFFLINE_MODE_ENABLED" \
-        soai_install__run_noisy_command "$python_bin" -m core.bootstrap.python_dependencies_cli "$SCRIPT_DIR"
+        soai_install__run_noisy_command "${dependency_command[@]}"
     )
 }
 
@@ -130,7 +135,7 @@ soai_launcher__run_mcp_stdio() {
         python_path="${python_path}:${PYTHONPATH}"
     fi
     cd "$SCRIPT_DIR" || return 1
-    PYTHONPATH="$python_path" exec "${SOAI_VENV_PATH}/bin/python" -m app.mcp_stdio_proxy 1>&3 3>&-
+    PYTHONPATH="$python_path" SOAI_MCP_EDITION="$SOAI_EXPLICIT_EDITION" exec "${SOAI_VENV_PATH}/bin/python" -m app.mcp_stdio_proxy 1>&3 3>&-
 }
 
 soai_launcher__dispatch() {
@@ -147,7 +152,7 @@ soai_launcher__dispatch() {
             trap 'exit 129' HUP
             ;;
     esac
-    soai_launcher__configure_paths
+    soai_launcher__configure_paths || return 1
     case "$SOAI_LAUNCHER_COMMAND" in
         install)
             if [ "$SOAI_PASSTHROUGH_ARGS_PRESENT" = "1" ]; then

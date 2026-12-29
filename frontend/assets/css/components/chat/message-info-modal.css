@@ -6,18 +6,6 @@
         --status-badge-color: var(--status-red);
     }
 
-    [data-soai-modal-root='true'].chat-message-info-modal .message-info-value.message-info-value--error {
-        color: var(--status-red);
-    }
-
-    [data-soai-modal-root='true'].chat-message-info-modal .message-info-value.message-info-value--success {
-        color: var(--status-green);
-    }
-
-    [data-soai-modal-root='true'].chat-message-info-modal .message-info-value.message-info-value--warning {
-        color: var(--status-orange);
-    }
-
     [data-soai-modal-root='true'].chat-message-info-modal .message-info-nodata {
         color: var(--text-tertiary);
         font-style: var(--font-style-emphasis);

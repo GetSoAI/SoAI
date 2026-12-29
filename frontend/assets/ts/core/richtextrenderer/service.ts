@@ -7,11 +7,12 @@ import { LANGUAGE_ALIASES } from '@core/richtextrenderer/constants.ts';
 import { buildFootnotesSection, buildRenderBlocks, extractFootnoteDefinitions, normalizeMultilineInput } from '@core/richtextrenderer/mappers.ts';
 import { processTextLines } from '@core/richtextrenderer/adapters.ts';
 import { processTablesInText } from '@core/richtextrenderer/tableRendering.ts';
-import type { CodeBlockDescriptor, FootnoteDefinition, RenderOptions, RichTextRendererOptions, RenderBlock, RichTextTableMode } from '@core/richtextrenderer/types.ts';
+import type { CodeBlockDescriptor, FootnoteDefinition, RenderOptions, RichTextRendererOptions, RichTextTableMode } from '@core/richtextrenderer/types.ts';
 import { createPlaceholder, createPlaceholderState, type PlaceholderState, renderInlineText } from '@core/richtextrenderer/effects.ts';
 import { createMermaidPlaceholder } from '@core/mermaid/placeholder.ts';
+import { isHtmlDocumentSource } from '@core/richtextrenderer/htmlCodeSource.ts';
 import { highlightToHtml } from '@core/syntaxhighlighter/highlightToHtml.ts';
-import { resolvePresentedLanguage } from '@core/syntaxhighlighter/service.ts';
+import { normalizeLanguageId, resolvePresentedLanguage } from '@core/syntaxhighlighter/service.ts';
 
 type MermaidFenceVariant = {
     isMermaid: boolean;
@@ -62,13 +63,13 @@ export class RichTextRenderer {
             throw new Error('Rich-text table sort action must be a non-empty trimmed string');
         }
         const normalized = normalizeMultilineInput(content);
-        if (!normalized) {
+        if (!normalized && !options.footnotes?.size) {
             return '<p dir="auto"></p>';
         }
-        const footnoteResult = extractFootnoteDefinitions(normalized);
-        const blocks = buildRenderBlocks(footnoteResult.processedText, (rawLanguageHint) => this.#normalizeLanguageHint(rawLanguageHint));
-        const bodyHtml = blocks.map((block) => (block.type === 'code' ? this.#renderCodeBlock(block.value, block.language, options.wrapCodeBlock) : this.#renderTextBlock(block.value, footnoteResult.footnotes, options))).join('');
-        const footnotesHtml = this.#buildFootnotesSection(footnoteResult.footnotes);
+        const footnoteResult = options.footnotes === undefined ? extractFootnoteDefinitions(normalized) : { processedText: normalized, footnotes: new Map(options.footnotes) };
+        const blocks = normalized ? buildRenderBlocks(footnoteResult.processedText, (rawLanguageHint) => this.#normalizeLanguageHint(rawLanguageHint)) : [];
+        const bodyHtml = blocks.map((block) => (block.type === 'code' ? this.#renderCodeBlock(block.value, block.language, block.closed, options.wrapCodeBlock) : this.#renderTextBlock(block.value, footnoteResult.footnotes, options))).join('');
+        const footnotesHtml = options.omitFootnotes ? '' : this.#buildFootnotesSection(footnoteResult.footnotes);
         return bodyHtml + footnotesHtml;
     }
 
@@ -87,7 +88,7 @@ export class RichTextRenderer {
         }
         const placeholderState: PlaceholderState = createPlaceholderState();
         const mathResult = this.#mathRenderer.processMathInText(normalized, (renderedMath: string) => {
-            return createPlaceholder(renderedMath, placeholderState.placeholders, placeholderState.placeholderIndexRef);
+            return createPlaceholder(renderedMath.replace(/\n/g, '&#10;'), placeholderState.placeholders, placeholderState.placeholderIndexRef);
         });
         const inlineRenderer = (valueToRender: string): string => {
             return this.#renderInlineText(valueToRender, footnotes, placeholderState);
@@ -100,7 +101,7 @@ export class RichTextRenderer {
         return processTextLines(withTables, footnotes, inlineRenderer);
     }
 
-    #renderCodeBlock(normalized: string, languageHint: string | null, wrapper?: (descriptor: CodeBlockDescriptor) => string): string {
+    #renderCodeBlock(normalized: string, languageHint: string | null, closed: boolean, wrapper?: (descriptor: CodeBlockDescriptor) => string): string {
         const language = languageHint && languageHint.length > 0 ? languageHint : null;
 
         if (language) {
@@ -112,8 +113,10 @@ export class RichTextRenderer {
         }
 
         const codeRecognitionEnabled = this.#isCodeRecognitionEnabled();
-        const presentedLanguage = resolvePresentedLanguage(normalized, language, codeRecognitionEnabled);
-        const html = highlightToHtml(normalized, presentedLanguage, codeRecognitionEnabled);
+        const languageForHighlighting = closed ? language : (normalizeLanguageId(language) ?? 'plaintext');
+        const presentedLanguage = resolvePresentedLanguage(normalized, languageForHighlighting, codeRecognitionEnabled);
+        const htmlPreview = closed && Boolean(normalized.trim()) && (language === 'html' || (language === null && isHtmlDocumentSource(normalized)));
+        const html = highlightToHtml(normalized, presentedLanguage, codeRecognitionEnabled, { htmlPreview, unfinished: !closed });
         if (wrapper) {
             return wrapper({
                 html,
@@ -171,4 +174,4 @@ export class RichTextRenderer {
     }
 }
 
-export type { RenderOptions, RichTextRendererOptions, RenderBlock, CodeBlockDescriptor, RichTextTableMode };
+export type { RenderOptions, CodeBlockDescriptor, RichTextTableMode };

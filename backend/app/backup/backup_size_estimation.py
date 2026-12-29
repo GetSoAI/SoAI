@@ -30,6 +30,7 @@ from core.filesystem.size_calculation import get_path_size
 from core.logging.protocols import StandardLogger
 from core.logging.trace import get_logger
 from core.plugins.file_suffixes import PLUGIN_CONFIG_FILE_SUFFIX
+from core.state.errors import DatabaseMissingError
 from core.validation.integers import is_strict_int
 
 __all__ = ("estimate_backup_required_bytes",)
@@ -80,10 +81,10 @@ async def estimate_backup_required_bytes(
 async def _estimate_database_bytes(logger: StandardLogger, source_path: str) -> int:
     if not isinstance(source_path, str) or not source_path.strip():
         return 0
-    if not await async_path_exists(source_path):
-        return 0
     try:
         return await asyncio.to_thread(get_sqlite_source_physical_size_bytes, source_path)
+    except DatabaseMissingError:
+        return 0
     except RECOVERABLE_EXCEPTIONS as exception:
         log_exception(
             logger,

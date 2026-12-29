@@ -43,8 +43,9 @@ class ChatTtsAudioCache {
         }
         const entry: ChatTtsAudioCacheEntry = { url, retainCount: 0 };
         this.#entries.set(key, entry);
+        const retained = this.#retainEntry(entry);
         this.#evictIfNeeded();
-        return this.#retainEntry(entry);
+        return retained;
     }
 
     dispose(): void {

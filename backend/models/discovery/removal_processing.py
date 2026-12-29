@@ -6,11 +6,20 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import StateError
+from core.files.path_policy import is_path_inside_directory
 from core.logging.trace import get_logger
 from core.metrics.protocols import MetricsManagerProtocol
+from core.models.artifact_observation import model_discovery_artifact_id
+from core.models.discovery_snapshot import ModelDiscoverySnapshot
 from core.models.protocols_database import DatabaseModelsProtocol
 from core.models.provider_backing import is_provider_backed_model
 from models.discovery.provider_bounded_execution import ProviderCatalogDiscovery
+from models.discovery.storage_authority import (
+    configured_storage_root,
+    corroborated_legacy_roots,
+    scanned_storage_owns_model,
+    storage_root_was_removed,
+)
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -24,41 +33,94 @@ __all__ = (
 LOGGER_NAME = "SoAI.models.discovery.removal_processing"
 
 
+def _can_remove_model(
+    snapshot: ModelDiscoverySnapshot,
+    record: JSONDict,
+    configured: set[str],
+    configured_ids: set[str],
+    legacy_roots: set[str],
+) -> bool:
+    if not snapshot.inventory_complete and not snapshot.scanned_roots:
+        return False
+    if is_provider_backed_model(record):
+        return (
+            snapshot.inventory_complete
+            and record.get("provider_id") in snapshot.provider_configuration_fingerprints
+        )
+    roots = snapshot.storage_root_fingerprints
+    if roots is not None:
+        if (
+            roots
+            and snapshot.configured_storage_roots is not None
+            and storage_root_was_removed(configured, configured_ids, record)
+        ):
+            return True
+        root = configured_storage_root(record, configured)
+        return root is not None and scanned_storage_owns_model(roots, root, record, legacy_roots)
+    if snapshot.inventory_complete:
+        return True
+    path = record.get("path") or record.get("file_path")
+    return isinstance(path, str) and any(
+        is_path_inside_directory(root, path) for root in snapshot.scanned_roots
+    )
+
+
 def identify_and_log_removed_models(
     discovered_data: dict[str, PluginDiscoveryResult],
     existing_models_by_plugin: dict[str, dict[str, JSONDict]],
     all_discovered_universal_ids_by_plugin: dict[str, set[str]],
     startup_discovery_complete: bool,
 ) -> list[str]:
+    if not startup_discovery_complete or not all_discovered_universal_ids_by_plugin:
+        return []
     removed_universal_ids: list[str] = []
-    if startup_discovery_complete and not all_discovered_universal_ids_by_plugin:
-        return removed_universal_ids
     for plugin_name, discovery_result in discovered_data.items():
-        provider_catalog_only = isinstance(discovery_result, ProviderCatalogDiscovery)
+        provider_catalog_only = isinstance(discovery_result, ProviderCatalogDiscovery) or (
+            isinstance(discovery_result, ModelDiscoverySnapshot)
+            and discovery_result.provider_catalog_only
+        )
         models = (
             discovery_result.models
-            if isinstance(discovery_result, ProviderCatalogDiscovery)
+            if isinstance(discovery_result, ProviderCatalogDiscovery | ModelDiscoverySnapshot)
             else discovery_result
         )
-        if not isinstance(models, dict):
-            continue
-        if (
-            not startup_discovery_complete
-            and not models
-            and existing_models_by_plugin.get(plugin_name)
+        if not isinstance(models, dict) or (
+            not models
+            and not isinstance(discovery_result, ProviderCatalogDiscovery | ModelDiscoverySnapshot)
         ):
             continue
+        snapshot = (
+            discovery_result if isinstance(discovery_result, ModelDiscoverySnapshot) else None
+        )
+        configured: set[str] = (
+            set(snapshot.configured_storage_roots or snapshot.storage_root_fingerprints or ())
+            if snapshot is not None
+            else set()
+        )
+        configured_ids = {model_discovery_artifact_id(root) for root in configured}
+        previous = existing_models_by_plugin.get(plugin_name, {})
+        legacy_roots: set[str] = (
+            corroborated_legacy_roots(
+                snapshot.models, previous, snapshot.storage_root_fingerprints, configured
+            )
+            if snapshot is not None and snapshot.storage_root_fingerprints
+            else set()
+        )
         removed_universal_ids.extend(
             {
                 universal_id
-                for model_record in existing_models_by_plugin.get(plugin_name, {}).values()
+                for model_record in previous.values()
                 if isinstance((universal_id := model_record.get("universal_id")), str)
                 and (not provider_catalog_only or is_provider_backed_model(model_record))
+                and (
+                    snapshot is None
+                    or _can_remove_model(
+                        snapshot, model_record, configured, configured_ids, legacy_roots
+                    )
+                )
             }
             - all_discovered_universal_ids_by_plugin.get(plugin_name, set()),
         )
-    if not startup_discovery_complete:
-        return []
     return removed_universal_ids
 
 

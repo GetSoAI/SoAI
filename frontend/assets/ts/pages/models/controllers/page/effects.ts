@@ -12,7 +12,7 @@ import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import { setupCatalogBackedCollection, type CatalogStore, type CatalogSubscriptionManager } from '@features/catalog/public.ts';
 import { requireModelsUi } from '@pages/models/dom.ts';
 import type { ModelsUiRefs } from '@pages/models/types.ts';
-import type { PageCollectionsHost } from '@core/routing/pages/basepagecollections/PageCollections.ts';
+
 import type { PageDomOwnerHost } from '@core/routing/pages/basepagecore/PageDom.ts';
 import { signalAborted } from '@core/lifecycle/abortSignals.ts';
 
@@ -27,6 +27,7 @@ interface ModelsPluginState {
 interface ModelsPluginUiDependencies {
     updateProviderButtonVisibility: () => void;
     updateVirtualModelsButtonVisibility: () => void;
+    refreshDownloadModalPlugins: () => void;
 }
 
 interface ModelsCatalogSubscriptionDependencies {
@@ -36,13 +37,6 @@ interface ModelsCatalogSubscriptionDependencies {
     applyPluginSnapshot: (store: CatalogStore, options?: { plugins?: ReadonlyArray<PluginRecord> | null; updateUI?: boolean; reapply?: boolean }) => void;
 }
 
-interface ModelsPagePluginSnapshotHost extends ModelsPluginState, PageCollectionsHost {}
-
-interface ModelsPagePluginSnapshotDependencies {
-    providersManager: { updateProviderButtonVisibility(): void };
-    updateVirtualModelsButtonVisibility: () => void;
-}
-
 interface ModelsPageLoadDataHost {
     cardController: { showLoading(): void; setDataInitialized(): void };
     loadBaseData: (parameters: JsonObject | undefined, context: { signal?: AbortSignal }) => Promise<void>;
@@ -50,11 +44,6 @@ interface ModelsPageLoadDataHost {
         withLoading: <T extends JsonValue | null>(task: () => Promise<T>, options: WithLoadingOptions<T>) => Promise<T>;
     };
     ensureCollectionStream: (options: { allowDiscovery: boolean; signal?: AbortSignal }) => Promise<void>;
-    catalogStore: {
-        ensureLoaded: (options: { force: boolean }) => Promise<ReadonlyArray<PluginRecord>>;
-        ensureCapabilityManifestReady: () => Promise<JsonObject | null>;
-    };
-    ensureDataSubscriptions: () => Promise<void>;
     setupCatalogSubscription: () => void;
     populateProviderFilter: () => void;
     updateStats: () => void;
@@ -64,8 +53,6 @@ interface ModelsPageLoadDataHost {
 
 interface ModelsRealtimeRefreshHost {
     refreshModelsCollection: () => Promise<void>;
-    refreshPluginCatalog: () => Promise<void>;
-    ensureDataSubscriptions: () => Promise<void>;
     reapplyCollection: (options: { shouldRender: boolean; updateStats: boolean; updateFilters: boolean }) => void;
 }
 
@@ -124,6 +111,7 @@ const applyPluginSnapshot = (
     if (updateUI) {
         uiDependencies.updateProviderButtonVisibility();
         uiDependencies.updateVirtualModelsButtonVisibility();
+        if (catalogStore.isFresh()) uiDependencies.refreshDownloadModalPlugins();
     }
 };
 
@@ -137,20 +125,6 @@ const setupCatalogSubscription = (dependencies: ModelsCatalogSubscriptionDepende
     });
 };
 
-const applyModelsPagePluginSnapshot = (host: ModelsPagePluginSnapshotHost, store: CatalogStore, dependencies: ModelsPagePluginSnapshotDependencies, { plugins, updateUI = true, reapply = false }: { plugins?: ReadonlyArray<PluginRecord> | null; updateUI?: boolean; reapply?: boolean } = {}): void => {
-    const snapshotOptions = typeof plugins === 'undefined' ? { updateUI, reapply } : { plugins, updateUI, reapply };
-    applyPluginSnapshot(
-        host,
-        store,
-        {
-            updateProviderButtonVisibility: () => dependencies.providersManager.updateProviderButtonVisibility(),
-            updateVirtualModelsButtonVisibility: () => dependencies.updateVirtualModelsButtonVisibility()
-        },
-        snapshotOptions,
-        (options) => host.collections.reapply(options)
-    );
-};
-
 const loadModelsPageData = async (host: ModelsPageLoadDataHost, parameters: JsonObject | undefined, context: { signal?: AbortSignal }): Promise<void> => {
     const recentItemsSync = host.beginRecentItemsSync();
     host.cardController.showLoading();
@@ -159,15 +133,13 @@ const loadModelsPageData = async (host: ModelsPageLoadDataHost, parameters: Json
     await host.collectionLifecycle.withLoading(
         async () => {
             const streamOptions = context.signal ? { allowDiscovery: true, signal: context.signal } : { allowDiscovery: true };
-            await Promise.all([host.ensureCollectionStream(streamOptions), host.catalogStore.ensureLoaded({ force: false }), host.catalogStore.ensureCapabilityManifestReady()]);
+            await host.ensureCollectionStream(streamOptions);
             return true;
         },
         context.signal ? { loadingText: i18n.t('models.loading.models'), signal: context.signal } : { loadingText: i18n.t('models.loading.models') }
     );
     if (signalAborted(context.signal ?? null)) return;
     host.cardController.setDataInitialized();
-    await host.ensureDataSubscriptions();
-    if (signalAborted(context.signal ?? null)) return;
     host.setupCatalogSubscription();
     host.populateProviderFilter();
     host.updateStats();
@@ -175,8 +147,7 @@ const loadModelsPageData = async (host: ModelsPageLoadDataHost, parameters: Json
 };
 
 const refreshModelsPageRealtimeData = async (host: ModelsRealtimeRefreshHost): Promise<void> => {
-    await host.ensureDataSubscriptions();
-    await Promise.all([host.refreshModelsCollection(), host.refreshPluginCatalog()]);
+    await host.refreshModelsCollection();
     host.reapplyCollection({ shouldRender: false, updateStats: true, updateFilters: true });
 };
 
@@ -225,5 +196,5 @@ const getPluginByName = (state: ModelsPluginState, name: string): PluginRecord |
     return state.pluginLookup.get(key) ?? state.pluginLookup.get(key.toLowerCase()) ?? null;
 };
 
-export { applyModelsPagePluginSnapshot, applyPluginSnapshot, getPluginByName, isDownloadPluginOperational, initializeModelsPageShell, loadModelsPageData, normalizeCatalogPlugins, refreshModelsPageRealtimeData, refreshPluginCaches, setupCatalogSubscription };
+export { applyPluginSnapshot, getPluginByName, isDownloadPluginOperational, initializeModelsPageShell, loadModelsPageData, normalizeCatalogPlugins, refreshModelsPageRealtimeData, refreshPluginCaches, setupCatalogSubscription };
 export type { ModelsCatalogSubscriptionDependencies, ModelsPageLoadDataHost, ModelsPluginState, ModelsPluginUiDependencies, ModelsRealtimeRefreshHost };

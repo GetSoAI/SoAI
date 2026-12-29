@@ -2,18 +2,23 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { PresentationOwner } from '@core/routing/router/types.ts';
+import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { normalizeNonBlankStringOrNull } from '@core/storage/normalization.ts';
 import { createSaveController, SAVE_HEADER_PRIORITY_PAGE, type SaveController } from '@core/save/public.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import { uiHtml } from '@core/security/uiHtml.ts';
-import { renderDashboardTitlebarButton } from '@pages/dashboard/rendering/titlebar/view.ts';
+import { updateDashboardControls } from '@pages/dashboard/rendering/titlebar/view.ts';
+import { showOperationFailureNotification } from '@core/ui/notifications/operationFailure.ts';
+import { renderSectionButton } from '@core/ui/sectionButton.ts';
 import { DASHBOARD_ACTION_MEMO_CANCEL, DASHBOARD_ACTION_MEMO_EDIT, DASHBOARD_ACTION_MEMO_SAVE } from '@pages/dashboard/actions.ts';
 import type { DashboardHost } from '@core/edition/dashboardContribution.ts';
 
 interface DashboardMemoStorage {
     getDashboardMemo: () => string | null;
     setDashboardMemo: (value: string | null) => void;
+    flushPending: () => Promise<void>;
+    subscribeUiPreferenceChanges: (listener: () => void) => () => void;
 }
 
 interface DashboardMemoControllerDependencies {
@@ -29,6 +34,7 @@ class DashboardMemoController {
     readonly #storage: DashboardMemoStorage;
     readonly #isDestroyed: () => boolean;
     #save: SaveController | null = null;
+    #unsubscribe: (() => void) | null = null;
     #editing = false;
     #baselineText = '';
 
@@ -41,11 +47,11 @@ class DashboardMemoController {
 
     buildControlsMarkup(): TrustedHtml {
         if (this.#editing) {
-            const save = renderDashboardTitlebarButton({ id: 'dashboard-memo-save', action: DASHBOARD_ACTION_MEMO_SAVE, label: i18n.t('common.save'), icon: 'save', variant: 'ui-variant-accent' });
-            const cancel = renderDashboardTitlebarButton({ id: 'dashboard-memo-cancel', action: DASHBOARD_ACTION_MEMO_CANCEL, label: i18n.t('common.cancel'), icon: 'close' });
+            const save = renderSectionButton({ id: 'dashboard-memo-save', action: DASHBOARD_ACTION_MEMO_SAVE, label: i18n.t('common.save'), icon: 'save', variant: 'ui-round-button--success' });
+            const cancel = renderSectionButton({ id: 'dashboard-memo-cancel', action: DASHBOARD_ACTION_MEMO_CANCEL, label: i18n.t('common.cancel'), icon: 'close', variant: 'ui-round-button--dark' });
             return uiHtml`${save}${cancel}`;
         }
-        return renderDashboardTitlebarButton({ id: 'dashboard-memo-edit', action: DASHBOARD_ACTION_MEMO_EDIT, label: i18n.t('common.edit'), icon: 'edit' });
+        return renderSectionButton({ id: 'dashboard-memo-edit', action: DASHBOARD_ACTION_MEMO_EDIT, label: i18n.t('common.edit'), icon: 'edit' });
     }
 
     renderSection(): void {
@@ -67,13 +73,16 @@ class DashboardMemoController {
         this.updateControls();
         this.#attachSaveController();
         this.#focusEditor();
+        this.#unsubscribe ??= this.#storage.subscribeUiPreferenceChanges(() => {
+            if (this.#editing || this.#isDestroyed() || this.#baselineText === (this.#storage.getDashboardMemo() ?? '')) return;
+            if (this.#host.optionalUI('dashboard-memo-content')) this.renderSection();
+        });
     }
 
     updateControls(): void {
         const section = this.#host.requireUI('[data-section-id="memo"]');
         const controlsContainer = this.#host.requireUI('.section-controls', section);
-        this.#host.replaceElementContent(controlsContainer, this.buildControlsMarkup(), { escape: false });
-        this.#host.flushDOMUpdates();
+        updateDashboardControls(controlsContainer, this.buildControlsMarkup());
     }
 
     startEditing(): void {
@@ -115,6 +124,8 @@ class DashboardMemoController {
     }
 
     destroy(): void {
+        this.#unsubscribe?.();
+        this.#unsubscribe = null;
         this.#editing = false;
         this.#baselineText = this.#storage.getDashboardMemo() ?? '';
         this.#disposeSaveController();
@@ -160,9 +171,12 @@ class DashboardMemoController {
                 {
                     id: 'dashboard.memo',
                     hasChanges: (): boolean => this.hasChanges(),
-                    save: (): void => this.#saveDraft()
+                    save: (): Promise<void> => this.#saveDraft()
                 }
-            ]
+            ],
+            onSaveFailed: (error): void => {
+                showOperationFailureNotification({ error, rawMessage: true, showNotification: (message, level) => this.#host.notify(message, level) });
+            }
         });
         return this.#save;
     }
@@ -203,13 +217,23 @@ class DashboardMemoController {
         editor.focus();
     }
 
-    #saveDraft(): void {
+    async #saveDraft(): Promise<void> {
         const normalized = normalizeNonBlankStringOrNull(this.#readDraftText());
+        const previous = this.#storage.getDashboardMemo();
         this.#storage.setDashboardMemo(normalized);
+        try {
+            await this.#storage.flushPending();
+        } catch (error) {
+            this.#storage.setDashboardMemo(previous);
+            throw ensureError(error);
+        }
+        if (this.#isDestroyed()) return;
         this.#baselineText = normalized ?? '';
-        this.#editing = false;
-        this.#disposeSaveController();
-        this.renderSection();
+        if (!this.hasChanges()) {
+            this.#editing = false;
+            this.#disposeSaveController();
+            this.renderSection();
+        }
         this.#host.notify(i18n.t('dashboard.sections.memo.saved'), 'success');
     }
 

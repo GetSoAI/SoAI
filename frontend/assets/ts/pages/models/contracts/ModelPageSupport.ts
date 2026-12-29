@@ -1,7 +1,6 @@
 /* SoAI - Models page support contracts [frontend/assets/ts/pages/models/contracts/ModelPageSupport.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { MODEL_STATUS_LOADING_VALUES, PLUGIN_STATUS_ERROR_VALUES, PLUGIN_STATUS_LOADING_VALUES, PLUGIN_STATUS_READY_VALUES } from '@core/models/modelStatus.ts';
 import { isNullOrUndefined } from '@core/typeGuards.ts';
 import type { ModelRecord } from '@core/types/modelTypes.ts';
 import { MODELS_ACTION_DELETE, MODELS_ACTION_EDIT_MODEL, MODELS_ACTION_EDIT_PARAMETERS, MODELS_ACTION_EDIT_VIRTUAL, MODELS_ACTION_STOP_MODEL, MODELS_ACTION_TOGGLE_ENABLED } from '@pages/models/actions.ts';
@@ -40,6 +39,6 @@ const MODEL_ACTION_HANDLERS = Object.freeze({
     }
 } satisfies Record<string, ModelActionHandler>);
 
-export { ACTIVE_MODEL_STATUSES, MODEL_ACTION_HANDLERS, MODEL_STATUS_LOADING_VALUES, PLUGIN_STATUS_ERROR_VALUES, PLUGIN_STATUS_LOADING_VALUES, PLUGIN_STATUS_READY_VALUES, THIRD_PARTY_MODEL_LOGOS, VIRTUAL_MODEL_LOGO };
+export { ACTIVE_MODEL_STATUSES, MODEL_ACTION_HANDLERS, THIRD_PARTY_MODEL_LOGOS, VIRTUAL_MODEL_LOGO };
 
 export type { ModelsActionHost };

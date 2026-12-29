@@ -1,6 +1,7 @@
 /* SoAI - Safe localized licensing error presentation [frontend/assets/ts/core/licensing/errorPresentation.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { PAYLOAD_TOO_LARGE, resolveUploadSizeErrorMessage } from '@core/errors/uploadSizeError.ts';
 import { APIError } from '@core/apiError.ts';
 import { i18n } from '@core/i18n/index.ts';
 
@@ -49,8 +50,8 @@ const messageForCode = (code: string | undefined): string => {
 
 const presentLicensingError = <Value>(error: Value): string => {
     if (!(error instanceof APIError)) return i18n.t('licensing.errors.actionFailed');
-    const message = messageForCode(error.code);
-    return error.traceId ? `${message} ${i18n.t('licensing.errors.reference', { traceId: error.traceId })}` : message;
+    const message = error.status === 413 || error.code === PAYLOAD_TOO_LARGE ? resolveUploadSizeErrorMessage(error) : messageForCode(error.code);
+    return error.traceId ? `${message} · ${i18n.t('licensing.errors.reference', { traceId: error.traceId })}` : message;
 };
 
 export { presentLicensingError };

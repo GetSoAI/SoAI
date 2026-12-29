@@ -3,9 +3,8 @@
 
 import { isKeyboardCompositionEvent } from '@core/dom/keyboardComposition.ts';
 import { readTrimmedInputValue } from '@core/dom/formValues.ts';
-import { measureLayoutViewport } from '@core/layout/elementGeometry.ts';
+import { measureUiViewport } from '@core/layout/elementGeometry.ts';
 import { isElementNode } from '@core/typeGuards.ts';
-import { beginLoadingButtonWithClear } from '@core/ui/loadingbuttons/service.ts';
 import { CHAT_ACTIONS, CHAT_MOBILE_SIDEBAR_BREAKPOINT_PX, isMarkdownTableHeaderLinkTarget, optionalAskUserCancelButton, resolveMarkdownTableSortHeader } from '@features/chat/public.ts';
 import { handleAskUserHotkeyAction, handleAskUserSubmitHotkey } from '@pages/chat/controllers/page/events/askUserSubmitHotkey.ts';
 import { resolveChatInputTarget } from '@pages/chat/controllers/page/events/chatInputTargetController.ts';
@@ -33,7 +32,7 @@ const handleAskUserCancelHotkey = (host: ChatRootEventsHost, target: Element, ev
     });
 };
 
-const dispatchComposerPrimaryHotkey = (host: ChatRootEventsHost, event: KeyboardEvent, operationId: string, action: typeof CHAT_ACTIONS.SEND_OR_STOP | typeof CHAT_ACTIONS.STOP_STREAMING = CHAT_ACTIONS.SEND_OR_STOP): boolean => {
+const dispatchComposerPrimaryHotkey = (host: ChatRootEventsHost, event: KeyboardEvent, action: typeof CHAT_ACTIONS.SEND_OR_STOP | typeof CHAT_ACTIONS.STOP_STREAMING = CHAT_ACTIONS.SEND_OR_STOP): boolean => {
     const sendButton = resolveSendButton(host);
     if (!(sendButton instanceof HTMLButtonElement)) {
         return false;
@@ -42,33 +41,8 @@ const dispatchComposerPrimaryHotkey = (host: ChatRootEventsHost, event: Keyboard
     if (isActionElementDisabled(sendButton) && (admission === null || admission.phase === 'inactive')) {
         return true;
     }
-    if (action === CHAT_ACTIONS.STOP_STREAMING) {
-        host.shell.dispatchDataAction(action, sendButton, event);
-    } else {
-        host.shell.runUiTask(operationId, () => host.shell.dispatchDataAction(action, sendButton, event));
-    }
+    host.shell.dispatchDataAction(action, sendButton, event);
     return true;
-};
-
-const createSendButtonLoadingClear = (button: HTMLButtonElement | null): (() => void) | null => {
-    return button === null ? null : beginLoadingButtonWithClear(button);
-};
-
-const sendMessageClearingOnCommit = async (host: ChatRootEventsHost, clearLoading: (() => void) | null): Promise<void> => {
-    await host.composer.sendMessage(clearLoading === null ? {} : { onEffectiveSendCommitted: clearLoading });
-};
-
-const submitChatInputTabAction = async (host: ChatRootEventsHost, clearLoading: (() => void) | null): Promise<void> => {
-    const admission = await host.composer.resolveSyncedCurrentTurnAdmission();
-    if (admission?.canQueuePrompt === true || admission?.canSteerPrompt === true) {
-        const outcome = await host.composer.queueConversationInputFromComposer('queued');
-        if (outcome !== 'not-admitted') {
-            return;
-        }
-        await sendMessageClearingOnCommit(host, clearLoading);
-        return;
-    }
-    await sendMessageClearingOnCommit(host, clearLoading);
 };
 
 const handleChatInputHistoryHotkey = (host: ChatRootEventsHost, event: KeyboardEvent, input: HTMLTextAreaElement, direction: 'up' | 'down'): void => {
@@ -82,6 +56,7 @@ const handleRootKeydown = (host: ChatRootEventsHost, event: Event): void => {
     if (!(event instanceof KeyboardEvent) || isKeyboardCompositionEvent(event)) {
         return;
     }
+    if (event.key === 'Escape' && isElementNode(event.target) && event.target.closest('.conversation-item:has(.page-actions__menu--open)')) return;
     if (event.key === 'Escape' && host.conversations.isConversationSelectionActive()) {
         event.preventDefault();
         host.conversations.exitConversationSelectMode();
@@ -104,11 +79,12 @@ const handleRootKeydown = (host: ChatRootEventsHost, event: Event): void => {
         const admission = host.composer.resolveCurrentTurnAdmission();
         if (admission?.canStop === true) {
             event.preventDefault();
-            dispatchComposerPrimaryHotkey(host, event, 'chat:stopStreamingHotkey', CHAT_ACTIONS.STOP_STREAMING);
+            dispatchComposerPrimaryHotkey(host, event, CHAT_ACTIONS.STOP_STREAMING);
             return;
         }
     }
-    const chatInput = resolveChatInputTarget(target);
+    const privateInput = target instanceof HTMLTextAreaElement && target.matches('.people-text');
+    const chatInput = privateInput ? target : resolveChatInputTarget(target);
     if (chatInput && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) {
             return;
@@ -136,6 +112,12 @@ const handleRootKeydown = (host: ChatRootEventsHost, event: Event): void => {
     if (handleConversationRenameKeydown(host, target, event)) {
         return;
     }
+    if ((event.key === 'Enter' || event.key === ' ') && target instanceof HTMLElement && target.matches('.inline-activity-group-summary > .inline-activity-header[role="button"]')) {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        if (!event.repeat) host.shell.dispatchDataAction(CHAT_ACTIONS.TOGGLE_TOOL_ACTIVITY_ITEM, target, event);
+        return;
+    }
     const markdownTableHeader = resolveMarkdownTableSortHeader(target);
     if (markdownTableHeader !== null && (event.key === 'Enter' || event.key === ' ')) {
         if (isMarkdownTableHeaderLinkTarget(target, markdownTableHeader)) {
@@ -150,7 +132,7 @@ const handleRootKeydown = (host: ChatRootEventsHost, event: Event): void => {
     }
     if (target.matches('.conversation-title') && (event.key === 'Enter' || event.key === ' ')) {
         event.preventDefault();
-        if (measureLayoutViewport(host.shell.ensureRootElement()).width <= CHAT_MOBILE_SIDEBAR_BREAKPOINT_PX) {
+        if (measureUiViewport(host.shell.ensureRootElement()).width <= CHAT_MOBILE_SIDEBAR_BREAKPOINT_PX) {
             return;
         }
         if (!(target instanceof HTMLElement)) {
@@ -163,6 +145,10 @@ const handleRootKeydown = (host: ChatRootEventsHost, event: Event): void => {
         if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) {
             return;
         }
+        if (privateInput) {
+            if (event.shiftKey) event.preventDefault();
+            return;
+        }
         const queuedText = readTrimmedInputValue(chatInput);
         const attachmentCount = host.composer.getComposerAttachmentCount();
         if (!queuedText && attachmentCount === 0) {
@@ -173,24 +159,12 @@ const handleRootKeydown = (host: ChatRootEventsHost, event: Event): void => {
         if (sendButton !== null && isActionElementDisabled(sendButton)) {
             return;
         }
-        const clearLoading = createSendButtonLoadingClear(sendButton);
-        host.shell.runUiTask('chat:submitChatInputTab', async () => {
-            try {
-                await submitChatInputTabAction(host, clearLoading);
-            } finally {
-                clearLoading?.();
-            }
-        });
+        host.shell.dispatchDataAction(CHAT_ACTIONS.SEND_OR_STOP, sendButton ?? chatInput, event);
         return;
     }
-    if (chatInput && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+    if (chatInput && event.key === 'Enter' && (event.ctrlKey || event.metaKey || (!event.shiftKey && !event.altKey && !event.repeat && !host.composer.isCtrlEnterSendRequired()))) {
         event.preventDefault();
-        dispatchComposerPrimaryHotkey(host, event, 'chat:sendOrStopHotkey');
-        return;
-    }
-    if (chatInput && event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.isComposing && !event.repeat && !host.composer.isCtrlEnterSendRequired()) {
-        event.preventDefault();
-        dispatchComposerPrimaryHotkey(host, event, 'chat:sendOrStopHotkey');
+        dispatchComposerPrimaryHotkey(host, event);
         return;
     }
     if (target.matches('.message-edit-input') && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {

@@ -3,13 +3,28 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.agent.status_values import SUBAGENT_STATUS_CANCELLED
+from core.agent.subagent_child_tool_calls import SubagentBackgroundChildUpdate
+from core.agent.subagent_parent_stream_finalization import (
+    CHILD_BACKGROUND_FIELD,
+    CHILD_OWNER_TASK_ID_FIELD,
+    SUBAGENT_CHILD_CANCELLED_MESSAGE,
+    SUBAGENT_CHILD_UNFINISHED_MESSAGE,
+)
 from core.assistant_timeline.tool_result_truncation import (
     TIMELINE_TOOL_RESULT_OUTPUT_INLINE_MAX_CHARS,
 )
 from core.errors.exceptions import ValidationError
+from core.tool_calls.status_values import (
+    TOOL_CALL_STATUS_CANCELLED,
+    TOOL_CALL_STATUS_ERROR,
+    TOOL_CALL_STATUS_RUNNING,
+    is_terminal_tool_call_status,
+)
 from core.validation.integers import is_strict_int
 
 if TYPE_CHECKING:
@@ -18,11 +33,15 @@ if TYPE_CHECKING:
 
 __all__ = (
     "ChildToolCallState",
+    "BackgroundChildState",
+    "apply_background_child_state",
+    "finalize_unfinished_child_tool_calls",
     "TextBlockState",
     "build_live_subagent_record",
     "build_subagent_parent_tool_result",
     "normalize_result_with_output_delta",
     "order_child_tool_call_payloads",
+    "running_background_shell_ids",
 )
 
 
@@ -134,6 +153,7 @@ class ChildToolCallState:
     result: JSONValue | None = None
     error: str | None = None
     code_diffs: list[JSONDict] | None = None
+    background_owner_task_id: str | None = None
 
     def to_json_dict(self) -> JSONDict:
         stream_order, started_at_ms, sequence_index, _, _ = _resolve_child_tool_call_ordering_key(
@@ -158,6 +178,9 @@ class ChildToolCallState:
             payload["code_diffs"] = [dict(entry) for entry in self.code_diffs]
         if isinstance(self.error, str) and self.error.strip():
             payload["error"] = self.error.strip()
+        if self.background_owner_task_id is not None:
+            payload[CHILD_BACKGROUND_FIELD] = True
+            payload[CHILD_OWNER_TASK_ID_FIELD] = self.background_owner_task_id
         return payload
 
 
@@ -187,3 +210,84 @@ def order_child_tool_call_payloads(child_tool_calls: list[ChildToolCallState]) -
         key=_resolve_child_tool_call_ordering_key,
     )
     return [item.to_json_dict() for item in ordered]
+
+
+@dataclass(slots=True)
+class BackgroundChildState:
+    owner_task_id: str
+    result: JSONValue
+    terminal_update: SubagentBackgroundChildUpdate | None = None
+
+
+def update_background_child_state(
+    background: BackgroundChildState, update: SubagentBackgroundChildUpdate
+) -> None:
+    if update.status == TOOL_CALL_STATUS_RUNNING:
+        if update.result_payload is not None:
+            background.result = update.result_payload
+    else:
+        background.terminal_update = update
+
+
+def apply_background_child_state(
+    child_tool_call: ChildToolCallState,
+    background: BackgroundChildState,
+) -> None:
+    child_tool_call.background_owner_task_id = background.owner_task_id
+    child_tool_call.status = TOOL_CALL_STATUS_RUNNING
+    child_tool_call.result = background.result
+    child_tool_call.error = None
+    child_tool_call.duration_ms = None
+    terminal_update = background.terminal_update
+    if terminal_update is None:
+        return
+    child_tool_call.status = terminal_update.status
+    child_tool_call.duration_ms = terminal_update.duration_ms
+    if terminal_update.result_payload is not None:
+        child_tool_call.result = terminal_update.result_payload
+    child_tool_call.error = terminal_update.error_message
+
+
+def finalize_unfinished_child_tool_calls(
+    child_tool_calls: list[ChildToolCallState],
+    subagent_status: str,
+    terminal_timestamp_ms: int,
+) -> None:
+    child_terminal_status = (
+        TOOL_CALL_STATUS_CANCELLED
+        if subagent_status == SUBAGENT_STATUS_CANCELLED
+        else TOOL_CALL_STATUS_ERROR
+    )
+    for child_tool_call in child_tool_calls:
+        if is_terminal_tool_call_status(child_tool_call.status):
+            continue
+        if child_tool_call.background_owner_task_id is not None:
+            continue
+        child_tool_call.status = child_terminal_status
+        child_started_at_ms = (
+            int(child_tool_call.started_at_ms)
+            if is_strict_int(child_tool_call.started_at_ms) and child_tool_call.started_at_ms >= 0
+            else terminal_timestamp_ms
+        )
+        child_tool_call.duration_ms = max(
+            0,
+            terminal_timestamp_ms - child_started_at_ms,
+        )
+        child_tool_call.error = (
+            SUBAGENT_CHILD_CANCELLED_MESSAGE
+            if child_terminal_status == TOOL_CALL_STATUS_CANCELLED
+            else SUBAGENT_CHILD_UNFINISHED_MESSAGE
+        )
+
+
+def running_background_shell_ids(
+    background_children: Iterable[BackgroundChildState],
+) -> tuple[int, ...]:
+    running_ids: list[int] = []
+    for background in background_children:
+        if background.terminal_update is not None or not isinstance(background.result, dict):
+            continue
+        session_id = background.result.get("session_id")
+        if is_strict_int(session_id):
+            running_ids.append(session_id)
+    return tuple(running_ids)

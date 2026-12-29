@@ -11,14 +11,6 @@ from core.tasks.status_transitions import update_progress
 from hardware.soaibench.phase_telemetry import PhaseTelemetryRunResult, run_phase_with_telemetry
 from hardware.soaibench.runtime import STANDARD_PHASE_TIMEOUT_SECONDS
 from hardware.soaibench.telemetry import SoAIBenchTelemetryAccumulator
-from hardware.soaibench.worker_execution import (
-    run_alu_phase,
-    run_compute_phase,
-    run_latency_phase,
-    run_matrix_phase,
-    run_memory_phase,
-    run_mixed_phase,
-)
 from hardware.soaibench.worker_runtime_conditions import (
     finish_cancelled_if_stopped,
     finish_unstable_for_telemetry,
@@ -68,9 +60,10 @@ async def run_standard_phases(
         return None
     compute_run = await _run_monitored_phase(
         checkpoint,
-        run_compute_phase(
-            opencl_pool=opencl_pool,
-            identity=runtime_context.identity,
+        opencl_pool.phase(
+            "compute",
+            runtime_context.identity,
+            stress=False,
             timeout_sec=STANDARD_PHASE_TIMEOUT_SECONDS,
         ),
         "soaibench-standard-compute",
@@ -85,9 +78,10 @@ async def run_standard_phases(
     compute = compute_run.require_phase_result()
     alu_run = await _run_monitored_phase(
         checkpoint,
-        run_alu_phase(
-            opencl_pool=opencl_pool,
-            identity=runtime_context.identity,
+        opencl_pool.phase(
+            "alu",
+            runtime_context.identity,
+            stress=False,
             timeout_sec=STANDARD_PHASE_TIMEOUT_SECONDS,
         ),
         "soaibench-standard-alu",
@@ -97,9 +91,10 @@ async def run_standard_phases(
     alu = alu_run.require_phase_result()
     matrix_run = await _run_monitored_phase(
         checkpoint,
-        run_matrix_phase(
-            opencl_pool=opencl_pool,
-            identity=runtime_context.identity,
+        opencl_pool.phase(
+            "matrix",
+            runtime_context.identity,
+            stress=False,
             timeout_sec=STANDARD_PHASE_TIMEOUT_SECONDS,
         ),
         "soaibench-standard-matrix",
@@ -109,9 +104,10 @@ async def run_standard_phases(
     matrix = matrix_run.require_phase_result()
     latency_run = await _run_monitored_phase(
         checkpoint,
-        run_latency_phase(
-            opencl_pool=opencl_pool,
-            identity=runtime_context.identity,
+        opencl_pool.phase(
+            "latency",
+            runtime_context.identity,
+            stress=False,
             timeout_sec=STANDARD_PHASE_TIMEOUT_SECONDS,
         ),
         "soaibench-standard-latency",
@@ -121,9 +117,10 @@ async def run_standard_phases(
     latency = latency_run.require_phase_result()
     memory_run = await _run_monitored_phase(
         checkpoint,
-        run_memory_phase(
-            opencl_pool=opencl_pool,
-            identity=runtime_context.identity,
+        opencl_pool.phase(
+            "memory",
+            runtime_context.identity,
+            stress=False,
             timeout_sec=STANDARD_PHASE_TIMEOUT_SECONDS,
         ),
         "soaibench-standard-memory",
@@ -133,9 +130,9 @@ async def run_standard_phases(
     memory = memory_run.require_phase_result()
     mixed_run = await _run_monitored_phase(
         checkpoint,
-        run_mixed_phase(
-            opencl_pool=opencl_pool,
-            identity=runtime_context.identity,
+        opencl_pool.phase(
+            "mixed",
+            runtime_context.identity,
             stress=False,
             timeout_sec=STANDARD_PHASE_TIMEOUT_SECONDS,
         ),

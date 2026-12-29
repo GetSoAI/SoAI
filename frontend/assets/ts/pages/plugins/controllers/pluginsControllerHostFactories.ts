@@ -20,7 +20,7 @@ interface PluginsCompatibilityControllerHostDependencies {
 
 interface PluginsStatsControllerHostDependencies {
     getCollectionRuntime: () => CollectionRuntime | null;
-    getPluginStatus: PluginsStatsControllerHost['getPluginStatus'];
+    isPluginActive: PluginsStatsControllerHost['isPluginActive'];
     isPluginStoppable: PluginsStatsControllerHost['isPluginStoppable'];
     getMaxConcurrentPlugins: PluginsStatsControllerHost['getMaxConcurrentPlugins'];
     findPlugin: PluginsStatsControllerHost['findPlugin'];
@@ -56,7 +56,7 @@ function createPluginsStatsControllerHost(dependencies: PluginsStatsControllerHo
             }
             return collection.getAll().filter(isPluginRecord);
         },
-        getPluginStatus: (plugin: PluginRecord): string => dependencies.getPluginStatus(plugin),
+        isPluginActive: (plugin: PluginRecord): boolean => dependencies.isPluginActive(plugin),
         isPluginStoppable: (plugin: PluginRecord): boolean => dependencies.isPluginStoppable(plugin),
         getMaxConcurrentPlugins: (): number | null => dependencies.getMaxConcurrentPlugins(),
         findPlugin: (pluginName: string): PluginRecord | null => dependencies.findPlugin(pluginName),

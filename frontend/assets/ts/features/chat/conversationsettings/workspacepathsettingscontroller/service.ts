@@ -5,7 +5,6 @@ import { terminateHandledPromise } from '@core/primitives/terminateHandledPromis
 import { i18n } from '@core/i18n/index.ts';
 import { showFolderPickerModal, type FolderPickerModalOptions, type FolderPickerResult } from '@core/fileexplorerbrowser/folderPickerModal.ts';
 import { resolveFolderPickerPathOverride } from '@core/fileexplorerbrowser/folderPickerPathOverride.ts';
-import { buildFolderPickerLabels } from '@core/fileexplorerbrowser/folderPickerLabels.ts';
 import { isAbsoluteFilesystemPath } from '@core/filePathResolution.ts';
 import { resolveWorkspaceBrowserAccess } from '@core/fileexplorerbrowser/workspaceBrowserAccess.ts';
 import { setFieldSurfaceModified } from '@core/forms/fieldSurface.ts';
@@ -92,7 +91,10 @@ class ConversationWorkspacePathSettingsController {
     }
 
     canCommitWorkingOverride(workspacePath: string | null): boolean {
-        return workspacePath === null || isAbsoluteFilesystemPath(workspacePath);
+        if (workspacePath === null) return true;
+        if (!workspacePath.trim() || workspacePath.includes('\0')) return false;
+        if (isAbsoluteFilesystemPath(workspacePath)) return true;
+        return workspacePath.split(/[\\/]/).every((segment) => segment !== '' && segment !== '.' && segment !== '..');
     }
 
     baselineConfig(): ConversationWorkspacePathConfig | null {
@@ -139,16 +141,17 @@ class ConversationWorkspacePathSettingsController {
             throw new Error('Workspace path settings require a persisted conversation id.');
         }
         return async (): Promise<boolean> => {
+            const ownsWorkspaceUpdate = this.#host.workflow.captureWorkspaceUpdate(conversationId);
             let config: ConversationWorkspacePathConfig;
             try {
                 config = parseConversationWorkspacePathConfig(await this.#host.data.api.webui.chat.workspacePath.getConfig(conversationId));
             } catch (error) {
-                if (!isPresentationActive() || this.#host.data.getCurrentConversation() !== conversation || this.#conversationId !== conversationId) return true;
+                if (!ownsWorkspaceUpdate() || !isPresentationActive() || this.#host.data.getCurrentConversation() !== conversation || this.#conversationId !== conversationId) return true;
                 this.#retainStaleProjection(nextOverride, baseline);
                 errorHandler.warn('ChatConversationSettings', 'Workspace path projection requires refresh', ensureError(error));
                 return false;
             }
-            if (!isPresentationActive() || this.#host.data.getCurrentConversation() !== conversation || this.#conversationId !== conversationId) {
+            if (!ownsWorkspaceUpdate() || !isPresentationActive() || this.#host.data.getCurrentConversation() !== conversation || this.#conversationId !== conversationId) {
                 return true;
             }
             try {
@@ -240,14 +243,12 @@ class ConversationWorkspacePathSettingsController {
             scopedBrowserApi: this.#host.data.api.fileExplorer
         });
         if (!this.#isCurrentConversation()) return;
-        const initialPath = this.#workingOverride ?? config.effectiveWorkspacePath;
+        const initialPath = this.isDirty() || this.#derivedProjectionStale ? (this.#workingOverride ?? config.effectiveWorkspacePath) : config.effectiveWorkspacePath;
         const pickerOptions = {
             owner: this.#host.owner,
-            source: { type: 'workspace', api: access.browserApi },
+            source: { type: 'workspace', api: access.browserApi, awaitTask: this.#host.data.awaitListingTask },
             title: i18n.t('chat.configuration.filesFolder.pickerTitle'),
             message: i18n.t('chat.configuration.filesFolder.pickerMessage'),
-            labels: buildFolderPickerLabels({ chooseCurrent: i18n.t('common.save') }),
-            allowManualPathEntry: true,
             ...(initialPath && isAbsoluteFilesystemPath(initialPath) ? { initialAbsolutePathToBrowse: initialPath } : {}),
             ...(initialPath && !isAbsoluteFilesystemPath(initialPath) ? { initialVirtualPath: initialPath } : {})
         } satisfies FolderPickerModalOptions;

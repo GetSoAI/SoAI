@@ -9,6 +9,7 @@ from core.errors.exception_logging import log_exception, log_handled_exception
 from core.errors.exceptions import StateError, ValidationError
 from core.errors.payload import ErrorPublicPayload
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.hardware.gpu_control_operation_types import GPUControlUnsupportedError
 from core.hardware.gpu_physical_observations import read_gpu_physical_identity
 from core.runtime.platform import get_runtime_platform
 from hardware.gpu_capabilities.payloads import (
@@ -31,6 +32,12 @@ from hardware.vendors.intel.commands import (
     resolve_intel_read_dialect,
 )
 from hardware.vendors.intel.i915_frequency import acquire_i915_frequency_state
+from hardware.vendors.intel.i915_power import (
+    apply_i915_power_capability,
+    record_i915_control_route,
+)
+from hardware.vendors.intel.igcl_frequency_control import read_igcl_frequency_capability
+from hardware.vendors.intel.igcl_power import read_igcl_power
 from hardware.vendors.intel.runtime import is_xpu_smi_available
 
 if TYPE_CHECKING:
@@ -77,6 +84,7 @@ def sync_get_intel_capabilities(
         ).to_dict()
         mark_all_control_capabilities_unsupported(gpu_caps, reason, force=True)
         _apply_i915_capabilities(gpu_caps, selected_gpu, logger)
+        _apply_igcl_capabilities(gpu_caps, selected_gpu, logger)
         return gpu_caps
     failure: Exception | None = None
     reason = "parse_error"
@@ -115,7 +123,58 @@ def sync_get_intel_capabilities(
         mark_all_control_capabilities_unsupported(gpu_caps, reason, force=True)
     gpu_caps = normalize_gpu_control_capabilities(gpu_caps, "intel_xpum")
     _apply_i915_capabilities(gpu_caps, selected_gpu, logger)
+    _apply_igcl_capabilities(gpu_caps, selected_gpu, logger)
     return gpu_caps
+
+
+def _apply_igcl_capabilities(
+    gpu_caps: JSONDict, selected_gpu: JSONDict | None, logger: TraceLogger | None
+) -> None:
+    if (
+        selected_gpu is None
+        or selected_gpu.get("type") != "intel"
+        or not get_runtime_platform().is_windows
+    ):
+        return
+    try:
+        identity = read_gpu_physical_identity(selected_gpu)
+    except ValidationError as exception:
+        if logger is not None:
+            log_handled_exception(
+                logger,
+                exception,
+                message="Intel Windows physical capability identity is unavailable.",
+                operation=OPERATION,
+                level="trace",
+            )
+        return
+    if identity is None or identity.pci_bdf_full is None:
+        return
+    backends = gpu_caps.get("control_backends")
+    available = list(backends) if isinstance(backends, list) else []
+    for field, read in (
+        ("power_limit_watts", read_igcl_power),
+        ("core_clock_mhz", read_igcl_frequency_capability),
+    ):
+        try:
+            capability = read(identity.pci_bdf_full)
+        except (AttributeError, OSError, StateError, ValidationError) as exception:
+            if logger is not None:
+                log_handled_exception(
+                    logger,
+                    exception,
+                    message="Intel Windows native capability is unavailable.",
+                    operation=OPERATION,
+                    level="trace",
+                    details={"field": field},
+                )
+        else:
+            update_control_capability_section(gpu_caps, field, capability)
+            available.append(capability["control_backend"])
+            gpu_caps["pci_bdf_full"] = identity.pci_bdf_full
+            gpu_caps["pci_bdf_observations"] = [identity.pci_bdf_full]
+            gpu_caps.pop("error", None)
+    gpu_caps["control_backends"] = available
 
 
 def _apply_i915_capabilities(
@@ -129,9 +188,11 @@ def _apply_i915_capabilities(
         identity = read_gpu_physical_identity(selected_gpu)
         if identity is None or identity.pci_bdf_full is None:
             return
+        apply_i915_power_capability(gpu_caps, identity.pci_bdf_full, logger)
         state = acquire_i915_frequency_state(identity.pci_bdf_full)
     except (OSError, StateError, ValidationError) as exception:
-        if logger is not None and not isinstance(exception, FileNotFoundError):
+        unavailable = isinstance(exception, FileNotFoundError | GPUControlUnsupportedError)
+        if logger is not None and not unavailable:
             log_handled_exception(
                 logger,
                 exception,
@@ -144,11 +205,7 @@ def _apply_i915_capabilities(
             core["unsupported_reason"] = (
                 "permission_denied"
                 if isinstance(exception, PermissionError)
-                else (
-                    "i915_unavailable"
-                    if isinstance(exception, FileNotFoundError)
-                    else "i915_invalid"
-                )
+                else ("i915_unavailable" if unavailable else "i915_invalid")
             )
         return
     if not state.writable:
@@ -183,13 +240,7 @@ def _apply_i915_capabilities(
             "step": 1,
         },
     )
-    backends = gpu_caps.get("control_backends")
-    gpu_caps["control_backends"] = (
-        list(backends) + ["intel_i915"] if isinstance(backends, list) else ["intel_i915"]
-    )
-    gpu_caps["pci_bdf_full"] = state.pci_bdf
-    gpu_caps["pci_bdf_observations"] = [state.pci_bdf]
-    gpu_caps.pop("error", None)
+    record_i915_control_route(gpu_caps, state.pci_bdf)
 
 
 def _read_dump_device(
@@ -198,6 +249,8 @@ def _read_dump_device(
     vendor_id: int,
     dialect: IntelReadDialect,
 ) -> JSONDict:
+    if dialect.protocol == "metrics":
+        return {}
     try:
         return extract_intel_dump_device(
             execute_intel_dump_json(executor, vendor_id, dialect=dialect)
@@ -261,6 +314,7 @@ def _apply_clock_caps(gpu_caps: JSONDict, config_device: JSONDict) -> None:
             "max": frequency.maximum_mhz,
             "current": frequency.current_maximum_mhz,
             "default": frequency.default_mhz,
+            "allowed_values": list(frequency.allowed_values),
             "supported": True,
             "requires_admin": not get_runtime_platform().is_windows,
             "numeric_supported": True,

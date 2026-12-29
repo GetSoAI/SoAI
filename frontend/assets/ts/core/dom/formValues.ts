@@ -59,13 +59,4 @@ const readBoundedFlooredIntegerInputValueOrNull = (input: HTMLInputElement, mini
     return Math.floor(parsed);
 };
 
-const readBoundedCeiledIntegerInputValueOrNull = (input: HTMLInputElement, minimum: number, maximum: number): number | null => {
-    requireInputNumberBounds(minimum, maximum);
-    const parsed = readFiniteInputValueOrNull(input);
-    if (parsed === null || parsed < minimum || parsed > maximum) {
-        return null;
-    }
-    return Math.ceil(parsed);
-};
-
-export { readBoundedCeiledIntegerInputValueOrNull, readBoundedFlooredIntegerInputValueOrNull, readFiniteInputValueOrNull, readOptionalTrimmedInputValue, readSelectedOptionTrimmedDataValue, readTrimmedInputValue, readTrimmedSelectValue };
+export { readBoundedFlooredIntegerInputValueOrNull, readFiniteInputValueOrNull, readOptionalTrimmedInputValue, readSelectedOptionTrimmedDataValue, readTrimmedInputValue, readTrimmedSelectValue };

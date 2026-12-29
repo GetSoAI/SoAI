@@ -67,6 +67,7 @@ def create_response_events_stream(
                 trace_id = None
         resolved_model = "unknown"
         resolved_created_at: int | None = None
+        previous_response_id: str | None = None
         try:
             record = await api_context.dependencies.database_openai_responses.get_response_record(
                 response_id=response_id,
@@ -88,6 +89,9 @@ def create_response_events_stream(
             response_json_value = record.get("response_json")
             response_json = coerce_json_dict(response_json_value)
             if response_json is not None:
+                previous_response_id = coerce_optional_trimmed_str(
+                    response_json.get("previous_response_id")
+                )
                 model_value = response_json.get("model")
                 normalized_model = (
                     model_value.strip()
@@ -130,6 +134,7 @@ def create_response_events_stream(
                         code="server_error",
                         model=resolved_model,
                         created_at=resolved_created_at,
+                        previous_response_id=previous_response_id,
                     )
                     yield failed_chunk
                     yield done_chunk
@@ -174,6 +179,7 @@ def create_response_events_stream(
                 code="server_error",
                 model=resolved_model,
                 created_at=resolved_created_at,
+                previous_response_id=previous_response_id,
             )
             yield failed_chunk
             yield done_chunk

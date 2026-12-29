@@ -9,12 +9,15 @@ import uuid
 from core.errors.exceptions import StateError
 from core.notifications.notification_contracts import (
     NOTIFICATION_TYPE_SQL_VALUES,
+    NotificationLinkType,
     NotificationTemplateId,
 )
+from core.notifications.notification_record_models import NotificationLink, NotificationRecord
 from core.notifications.notification_text_models import (
     notification_text_from_template,
     serialize_notification_text_db,
 )
+from core.notifications.source_alerts import SourceAlert
 from database.core.query_execution import (
     sync_fetch_all_as_dicts,
     sync_fetch_one_as_dict,
@@ -22,11 +25,33 @@ from database.core.query_execution import (
 from database.core.sqlite_numbers import (
     coerce_required_int_from_sqlite_row,
 )
+from database.repositories.users.notification_recipients import (
+    sync_list_notification_recipient_user_ids,
+)
 from database.repositories.users.notifications_sync_creation import (
     sync_create_notification,
+    sync_create_notification_record,
 )
 
-__all__ = ("sync_create_template_admin_alert_if_due",)
+__all__ = (
+    "sync_create_source_alert_if_due",
+    "sync_create_template_admin_alert_if_due",
+    "sync_resolve_alert_count",
+    "sync_register_alert_observer",
+)
+
+
+def sync_register_alert_observer(
+    connection: sqlite3.Connection, alert_id: str, generation: str, now_ms: int
+) -> None:
+    connection.execute(
+        """INSERT INTO webui_notification_alert_state (
+            alert_id, last_emitted_at_ms, pending_count, updated_at_ms, observation_generation
+        ) VALUES (?, NULL, 0, ?, ?)
+        ON CONFLICT(alert_id) DO UPDATE SET observation_generation = excluded.observation_generation,
+            observation_sequence = 0, updated_at_ms = excluded.updated_at_ms""",
+        (alert_id, now_ms, generation),
+    )
 
 
 def _require_alert_string(value: str, label: str) -> str:
@@ -47,7 +72,7 @@ def _validate_alert_inputs(now_ms: int, cooldown_ms: int, max_per_user: int) -> 
         raise StateError("Notification alert max_per_user is invalid.")
 
 
-def _sync_resolve_alert_count(
+def sync_resolve_alert_count(
     conn: sqlite3.Connection,
     alert_id: str,
     now_ms: int,
@@ -177,7 +202,7 @@ def sync_create_template_admin_alert_if_due(
         message_template_value,
         _build_message_params(message_params, normalized_aggregate_param_name, 1),
     )
-    alert_count = _sync_resolve_alert_count(
+    alert_count = sync_resolve_alert_count(
         conn,
         normalized_alert_id,
         int(now_ms),
@@ -210,3 +235,42 @@ def sync_create_template_admin_alert_if_due(
         )
         created_count += 1
     return created_count
+
+
+def sync_create_source_alert_if_due(
+    connection: sqlite3.Connection, alert: SourceAlert, now_ms: int, max_per_user: int
+) -> int:
+    recipients = sync_list_notification_recipient_user_ids(connection, alert.source)
+    if not recipients:
+        return 0
+    title = notification_text_from_template(alert.title_template)
+    message = notification_text_from_template(alert.message_template, alert.message_params)
+    link = NotificationLink(link_type=NotificationLinkType.URL, value=alert.link_url)
+    due_counts = [
+        sync_resolve_alert_count(
+            connection,
+            alert_id,
+            now_ms,
+            (alert.repeat_after_seconds or 0) * 1000,
+            once_per_identity=alert.repeat_after_seconds is None,
+        )
+        for alert_id in alert.alert_ids
+    ]
+    if not any(due_counts):
+        return 0
+    for user_id in recipients:
+        sync_create_notification_record(
+            connection,
+            NotificationRecord(
+                id=f"notif_source_alert_{uuid.uuid4().hex}",
+                user_id=user_id,
+                created_at_ms=now_ms,
+                type=alert.notification_type,
+                title=title,
+                message=message,
+                source=alert.source,
+                link=link,
+            ),
+            max_per_user,
+        )
+    return len(recipients)

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { HardwareGpuSnapshot, HardwareSnapshotResponse } from '@core/api/contracts/hardwareContracts.ts';
+import { isGpuComputeCandidate } from '@core/hardwareSnapshot.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { toTrimmedLower } from '@core/normalize.ts';
 import { isFiniteNumber } from '@core/typeGuards.ts';
@@ -58,7 +59,7 @@ const isGpuBindingEligibleRecord = (entry: HardwareGpuSnapshot): boolean => {
     if (!readStringField(entry, ['deviceId'])) {
         return false;
     }
-    if (entry.computeCapable === false || hasInactiveGpuRuntime(entry)) {
+    if (!isGpuComputeCandidate(entry) || hasInactiveGpuRuntime(entry)) {
         return false;
     }
     const memoryMb = readNumberField(entry, ['memoryTotalMb']);

@@ -7,6 +7,7 @@ import re
 from datetime import date
 from typing import TYPE_CHECKING
 
+from app.updater.release_manifest_fields import require_release_fields, require_release_sha256
 from app.updater.release_manifest_types import (
     ReleaseIdentity,
     ReleaseLegalFingerprint,
@@ -14,7 +15,6 @@ from app.updater.release_manifest_types import (
     ReleasePublicTrust,
 )
 from core.errors.exceptions import ValidationError
-from core.serialization.sha256_hexdigest import is_canonical_sha256_hexdigest
 from core.types.json_value import require_json_dict_list
 from core.validation.strings import coerce_required_non_empty_str
 
@@ -26,11 +26,6 @@ __all__ = (
     "parse_public_trust",
     "parse_release_identity",
 )
-
-
-def _exact_fields(payload: JSONDict, fields: frozenset[str], label: str) -> None:
-    if frozenset(payload) != fields:
-        raise ValidationError(f"{label} fields do not match the V1 contract.")
 
 
 def _commit(value: JSONValue, field: str) -> str:
@@ -64,7 +59,7 @@ def _publication_record(
     publication_date: date,
     change_date: date,
 ) -> ReleasePublicationRecord:
-    _exact_fields(
+    require_release_fields(
         payload,
         frozenset(
             {
@@ -107,7 +102,7 @@ def _publication_record(
 def parse_release_identity(value: JSONValue, expected_version: str) -> ReleaseIdentity:
     if not isinstance(value, dict):
         raise ValidationError("release_identity must be an object.")
-    _exact_fields(
+    require_release_fields(
         value,
         frozenset(
             {
@@ -152,16 +147,10 @@ def parse_release_identity(value: JSONValue, expected_version: str) -> ReleaseId
     )
 
 
-def _sha256(value: JSONValue, field: str) -> str:
-    if not isinstance(value, str) or not is_canonical_sha256_hexdigest(value):
-        raise ValidationError(f"{field} must be a canonical SHA-256 digest.")
-    return value
-
-
 def parse_legal_fingerprints(value: JSONValue) -> tuple[ReleaseLegalFingerprint, ...]:
     records: list[ReleaseLegalFingerprint] = []
     for entry in require_json_dict_list(value, label="legal_fingerprints"):
-        _exact_fields(entry, frozenset({"document_id", "sha256"}), "Legal fingerprint")
+        require_release_fields(entry, frozenset({"document_id", "sha256"}), "Legal fingerprint")
         document_id = coerce_required_non_empty_str(
             entry.get("document_id"),
             label="legal document ID",
@@ -171,7 +160,7 @@ def parse_legal_fingerprints(value: JSONValue) -> tuple[ReleaseLegalFingerprint,
         records.append(
             ReleaseLegalFingerprint(
                 document_id=document_id,
-                sha256=_sha256(entry.get("sha256"), f"{document_id}.sha256"),
+                sha256=require_release_sha256(entry.get("sha256"), f"{document_id}.sha256"),
             )
         )
     identifiers = tuple(record.document_id for record in records)
@@ -192,17 +181,17 @@ def parse_public_trust(value: JSONValue) -> ReleasePublicTrust:
             "licensing_issuer_catalog_sha256",
         }
     )
-    _exact_fields(value, fields, "Release public trust")
+    require_release_fields(value, fields, "Release public trust")
     return ReleasePublicTrust(
-        release_signing_key_sha256=_sha256(
+        release_signing_key_sha256=require_release_sha256(
             value.get("release_signing_key_sha256"),
             "release_signing_key_sha256",
         ),
-        licensing_root_key_sha256=_sha256(
+        licensing_root_key_sha256=require_release_sha256(
             value.get("licensing_root_key_sha256"),
             "licensing_root_key_sha256",
         ),
-        licensing_issuer_catalog_sha256=_sha256(
+        licensing_issuer_catalog_sha256=require_release_sha256(
             value.get("licensing_issuer_catalog_sha256"),
             "licensing_issuer_catalog_sha256",
         ),

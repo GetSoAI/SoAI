@@ -27,15 +27,17 @@ from core.oauth.state_tokens import (
     OAUTH_STATE_TOKEN_TYPE_MCP_SERVER,
     encode_wrapped_oauth_flow_state,
 )
-from core.oauth.types import OAuthError, OAuthFlowState
+from core.oauth.types import OAuthError, OAuthErrorCode, OAuthFlowState
 from core.oauth.url_policy import create_oauth_runtime_url_validator
 from core.oauth.www_authenticate import parse_www_authenticate_bearer_challenge
 from core.runtime.network_policy import validate_local_only_url
 from core.security.secret_crypto import decrypt_optional_secret
 from core.timing.epoch import epoch_ms
 from core.types.json import JSONDict
+from mcp.protocol.connection_failures import build_connection_failure_error
 from mcp.protocol.http_headers import build_mcp_http_headers
 from mcp.protocol.jsonrpc import build_core_app_info, build_jsonrpc_request
+from mcp.protocol.types import MCPConnectionFailure, MCPTransportType
 from mcp.remote.config_coercion import mcp_server_config_from_db_row
 from mcp.remote.internal_protocols import MCPRemoteOAuthOperationsSurface
 
@@ -69,7 +71,7 @@ async def start_oauth_authorization_method(
     if server_row is None:
         raise ValidationError(f"MCP server '{server_id}' not found.")
     config = mcp_server_config_from_db_row(server_row)
-    if str(config.transport_type) != "streamable_http":
+    if config.transport_type != MCPTransportType.STREAMABLE_HTTP:
         raise ValidationError("OAuth is only supported for Streamable HTTP MCP servers.")
     configured_base_url = str(self.public_origin or "")
     callback_url = resolve_mcp_oauth_callback_url(
@@ -113,18 +115,29 @@ async def start_oauth_authorization_method(
             details={"server_id": server_id},
             level="warning",
         )
-        return {"status": "error", "error": "MCP server request failed."}
+        raise build_connection_failure_error(
+            MCPConnectionFailure.UNREACHABLE,
+            cause=exception,
+        ) from exception
 
     if response.status_code in (200, 202):
         await connect_to_server_by_id_method(self, server_id)
         return {"status": "not_required"}
 
     if response.status_code not in (401, 403):
-        return {"status": "error", "error": f"initialize returned HTTP {response.status_code}"}
+        get_logger(LOGGER_NAME).warning(
+            "MCP server %s answered initialize with HTTP %d",
+            config.name,
+            response.status_code,
+        )
+        raise build_connection_failure_error(MCPConnectionFailure.INCOMPATIBLE)
 
     challenge = parse_www_authenticate_bearer_challenge(response.headers.get("WWW-Authenticate"))
     if challenge is None:
-        return {"status": "error", "error": "Missing OAuth WWW-Authenticate challenge."}
+        raise OAuthError(
+            OAuthErrorCode.AUTH_REQUIRED,
+            "The MCP server refused access without offering OAuth.",
+        )
 
     oauth_http = OAuthHTTPClientAdapter(self.http_client)
 

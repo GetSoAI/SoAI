@@ -231,4 +231,4 @@ class PageRuntime {
     }
 }
 export { PageRuntime };
-export type { PageRuntimeOptions, PageRuntimePhases, TimingPoint, MetricsContext };
+export type { PageRuntimePhases };

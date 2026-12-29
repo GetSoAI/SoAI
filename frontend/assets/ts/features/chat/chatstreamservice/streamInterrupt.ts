@@ -83,6 +83,7 @@ const interruptChatStreamSession = (inputArguments: InterruptChatStreamSessionAr
     inputArguments.retainedToolTimeline.clearRequest(conversationId, requestId);
     inputArguments.wsBridge.disposeFollowerRequest(conversationId, requestId);
     activeSession.active = false;
+    inputArguments.runtime.activityChanged?.();
     if (inputArguments.sessions.get(conversationId) === activeSession) {
         inputArguments.sessions.delete(conversationId);
     }

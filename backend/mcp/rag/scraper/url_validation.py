@@ -5,9 +5,9 @@ from __future__ import annotations
 
 from urllib.parse import ParseResult, parse_qsl, urlencode, urlparse, urlunparse
 
-from core.network.policy import enforce_url_network_policy
+from core.network.policy import resolve_url_network_policy_addresses
 from core.network.urls import normalize_http_url
-from core.runtime.network_policy import is_offline_mode_enabled, validate_local_only_url
+from core.runtime.network_policy import is_offline_mode_enabled, resolve_local_only_url_addresses
 from core.runtime.protocols import RuntimeFlagsViewProtocol
 
 __all__ = (
@@ -105,19 +105,19 @@ async def validate_fetch_url(
     *,
     source: str,
     block_private_networks: bool = True,
-) -> tuple[str, str | None]:
+) -> tuple[str, tuple[str, ...]]:
     normalized = normalize_http_url(url)
     if is_offline_mode_enabled(runtime_flags):
-        pinned_ip = await validate_local_only_url(
+        addresses = await resolve_local_only_url_addresses(
             runtime_flags,
             normalized,
             source=source,
         )
-        return (normalized, pinned_ip)
-    pinned_ip = await enforce_url_network_policy(
+        return (normalized, addresses)
+    addresses = await resolve_url_network_policy_addresses(
         normalized,
         block_private_networks=block_private_networks,
         dns_timeout_sec=dns_timeout_sec,
         source=source,
     )
-    return (normalized, pinned_ip)
+    return (normalized, addresses)

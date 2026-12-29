@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { CHAT_SELECTORS } from '@features/chat/chatConstants.ts';
+import { captureReorderMotion } from '@core/animations/reorderMotion.ts';
+import { requestAnimatedAutoScrollFollow } from '@features/chat/chatuimanager/autoScrollLockRuntime.ts';
 import { captureFirstVisibleMessageAnchor, restoreMessageScrollAnchor, type MessageWindowScrollAnchor } from '@features/chat/chatuimanager/messageWindowScrollAnchor.ts';
-import { isMainTimelineAtBottom, isMainTimelineAutoScrollLocked, isMainTimelineScrollRestoring, writeMainTimelineScrollTop } from '@features/chat/mainTimelineScroll.ts';
+import { resolveMainTimelineBottom, isMainTimelineAtBottom, isMainTimelineAutoScrollLocked, isMainTimelineScrollRestoring, writeMainTimelineScrollTop } from '@features/chat/mainTimelineScroll.ts';
 
 type AssistantViewportStability = {
     element: HTMLElement;
@@ -30,18 +32,21 @@ const captureAssistantViewportStability = (container: Element): AssistantViewpor
     if (!element) {
         return null;
     }
+    const stickToBottom = isMainTimelineAutoScrollLocked(element) && (requestAnimatedAutoScrollFollow(element) || isMainTimelineAtBottom(element));
     return {
         element,
-        messageAnchor: captureFirstVisibleMessageAnchor(element),
+        messageAnchor: stickToBottom ? null : captureFirstVisibleMessageAnchor(element),
         scrollTop: element.scrollTop,
-        stickToBottom: isMainTimelineAutoScrollLocked(element) && isMainTimelineAtBottom(element)
+        stickToBottom
     };
 };
 
 const applyAssistantViewportStability = (state: AssistantViewportStability): void => {
     if (isMainTimelineScrollRestoring(state.element)) return;
-    const maxScrollTop = Math.max(0, state.element.scrollHeight - state.element.clientHeight);
-    if (state.stickToBottom) {
+    const stillFollowingBottom = state.stickToBottom && isMainTimelineAutoScrollLocked(state.element);
+    if (stillFollowingBottom && requestAnimatedAutoScrollFollow(state.element)) return;
+    const maxScrollTop = resolveMainTimelineBottom(state.element);
+    if (stillFollowingBottom) {
         writeMainTimelineScrollTop(state.element, maxScrollTop);
         return;
     }
@@ -67,12 +72,19 @@ const withCapturedAssistantViewportStability = (state: AssistantViewportStabilit
     }
 };
 
-const withAssistantViewportStability = (container: Element, update: () => void): void => {
+const withAssistantViewportStability = (container: Element, update: () => void, change: 'content' | 'prepend' = 'content'): void => {
     const state = captureAssistantViewportStability(container);
+    const bottomGap = change === 'prepend' && state?.stickToBottom ? resolveMainTimelineBottom(state.element) - state.scrollTop : null;
+    const motion = bottomGap === 0 && state?.scrollTop === 0 && container instanceof HTMLElement ? captureReorderMotion(container) : null;
     try {
         update();
     } finally {
-        restoreAssistantViewportStability(state);
+        if (bottomGap !== null && state?.element.isConnected && isMainTimelineAutoScrollLocked(state.element)) {
+            writeMainTimelineScrollTop(state.element, resolveMainTimelineBottom(state.element) - bottomGap);
+            motion?.play(undefined, false);
+        } else {
+            restoreAssistantViewportStability(state);
+        }
     }
 };
 

@@ -5,26 +5,17 @@ import { handleApiResult } from '@core/api/apiResultHandler.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { isAbortError, throwIfAborted } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
-import { SEARCH_MINIMUM_QUERY_LENGTH, createSearchCacheKey, normalizeSearchDisplayQuery, normalizeSearchMatchQuery } from '@core/search/searchQuery.ts';
+import { isGlobalSearchQuery, SEARCH_MINIMUM_QUERY_LENGTH, createSearchCacheKey, normalizeSearchDisplayQuery, normalizeSearchMatchQuery } from '@core/search/searchQuery.ts';
+import { hasStudioRoute } from '@core/studio/presentation.ts';
+import { STUDIO_READ_ACTIONS } from '@core/studio/access.ts';
 import { normalizeRemoteResults } from '@core/search/searchResultNormalization.ts';
-import type { SearchResultsResponse } from '@core/api/contracts/searchContracts.ts';
 import type { SearchItem, SearchOptions } from '@core/search/searchTypes.ts';
 import { collectSearchResults, mergeSearchResults } from '@features/search/panel/mappers.ts';
 import type { SearchBackendState } from '@features/search/panel/state.ts';
 
-interface SearchExecutionContext {
-    dependencies: {
-        apiClient: {
-            whenReady: (options: { allowDiscovery: boolean }) => Promise<string>;
-            search: (query: string, limit: number, options?: SearchOptions) => Promise<SearchResultsResponse>;
-        };
-    };
-    state: SearchBackendState;
-    onSearchResults: (query: string, results: SearchItem[]) => void;
-    ensureApiReady: () => Promise<void>;
-    primeDataResources: () => Promise<void>;
-    waitForSystemReady: (timeout: number) => Promise<boolean>;
-}
+import type { SearchExecutionContext } from '@features/search/panel/executionContext.ts';
+
+const shouldSearchStudio = ({ grantedActions }: SearchBackendState): boolean => hasStudioRoute() && STUDIO_READ_ACTIONS.every((action) => grantedActions.has(action));
 
 const getSearchLocalResults = (context: SearchExecutionContext, term: string): SearchItem[] => {
     return collectSearchResults(context.state.ensureSearchIndex(), term);
@@ -49,7 +40,8 @@ const resolveSearchLimitAndOptions = (limitOrOptions: number | SearchOptions, op
 
 const fetchRemoteResults = async (context: SearchExecutionContext, query: string, limit: number, options: SearchOptions): Promise<SearchItem[]> => {
     throwIfAborted(options.signal);
-    const response = await handleApiResult(context.dependencies.apiClient.search(query, limit, options), {
+    if (!isGlobalSearchQuery(query)) return [];
+    const response = await handleApiResult(context.dependencies.apiClient.search(query, limit, { signal: options.signal, includeStudio: false }), {
         boundaryName: 'SearchPanel',
         silent: true,
         notifyOnError: false,
@@ -57,20 +49,42 @@ const fetchRemoteResults = async (context: SearchExecutionContext, query: string
         logErrors: false
     });
     throwIfAborted(options.signal);
-    return normalizeRemoteResults(response);
+    return normalizeRemoteResults(response).filter((item) => item.type !== 'studio');
 };
 
 const isSearchGenerationCurrent = (context: SearchExecutionContext, generation: number): boolean => context.state.isSearchGenerationActive(generation);
 
-const executeRemoteSearch = async (context: SearchExecutionContext, query: string, limit: number, options: SearchOptions, cacheKey: string, generation: number, readyBeforeSearch = false): Promise<SearchItem[]> => {
-    if (!isSearchGenerationCurrent(context, generation)) {
-        return [];
-    }
+const searchStudio = async (context: SearchExecutionContext, query: string, limit: number, signal: SearchOptions['signal'], generation: number): Promise<SearchItem[]> => {
+    if (!shouldSearchStudio(context.state) || !isGlobalSearchQuery(query)) return [];
+    await context.ensureApiReady();
+    throwIfAborted(signal);
+    if (!isSearchGenerationCurrent(context, generation)) return [];
+    const response = await context.dependencies.apiClient.search(query, limit, { signal, studioOnly: true });
+    throwIfAborted(signal);
+    if (!isSearchGenerationCurrent(context, generation) || !shouldSearchStudio(context.state)) return [];
+    if (response.studioSearchError) throw new Error(response.studioSearchError);
+    return normalizeRemoteResults(response).filter((item) => item.type === 'studio');
+};
+
+const executeRemoteSearch = async (context: SearchExecutionContext, query: string, limit: number, options: SearchOptions, cacheKey: string, generation: number): Promise<SearchItem[]> => {
+    if (!isSearchGenerationCurrent(context, generation)) return [];
+    throwIfAborted(options.signal);
+    await context.ensureApiReady();
+    throwIfAborted(options.signal);
+    await context.primeDataResources();
+    throwIfAborted(options.signal);
+    if (!isSearchGenerationCurrent(context, generation)) return [];
+    const readyBeforeSearch = context.state.isSystemReady();
     const remoteResults = await fetchRemoteResults(context, query, limit, options);
-    if (!isSearchGenerationCurrent(context, generation)) {
-        return [];
+    if (!isSearchGenerationCurrent(context, generation)) return [];
+    let localResults = getSearchLocalResults(context, query);
+    if (!remoteResults.length && !localResults.length && !readyBeforeSearch) {
+        await context.waitForSystemReady(4000);
+        throwIfAborted(options.signal);
+        if (!isSearchGenerationCurrent(context, generation)) return [];
+        localResults = getSearchLocalResults(context, query);
     }
-    const combined = combineSearchResults(remoteResults, getSearchLocalResults(context, query), limit, options);
+    const combined = combineSearchResults(remoteResults, localResults, limit, options);
     if (combined.length > 0 || readyBeforeSearch || context.state.isSystemReady()) {
         context.state.searchCache.set(cacheKey, {
             results: combined,
@@ -89,17 +103,7 @@ const scheduleRemoteSearch = (context: SearchExecutionContext, query: string, li
     }
     const task = Promise.resolve().then(async (): Promise<void> => {
         try {
-            throwIfAborted(options.signal);
-            await context.ensureApiReady();
-            throwIfAborted(options.signal);
-            await context.primeDataResources();
-            throwIfAborted(options.signal);
-            const ready = await context.waitForSystemReady(4000);
-            throwIfAborted(options.signal);
-            if (!isSearchGenerationCurrent(context, generation)) {
-                return;
-            }
-            const results = await executeRemoteSearch(context, query, limit, options, cacheKey, generation, ready);
+            const results = await executeRemoteSearch(context, query, limit, options, cacheKey, generation);
             if (!isSearchGenerationCurrent(context, generation)) {
                 return;
             }
@@ -121,18 +125,16 @@ const scheduleRemoteSearch = (context: SearchExecutionContext, query: string, li
 
 const searchCatalog = async (context: SearchExecutionContext, query: string, limitOrOptions: number | SearchOptions = 10, options: SearchOptions = {}): Promise<SearchItem[]> => {
     const searchTerm = normalizeSearchMatchQuery(query);
-    if (!searchTerm || searchTerm.length < SEARCH_MINIMUM_QUERY_LENGTH) {
-        return [];
-    }
     const remoteQuery = normalizeSearchDisplayQuery(query);
-
     const resolved = resolveSearchLimitAndOptions(limitOrOptions, options);
     const limit = resolved.limit;
     const resolvedOptions = resolved.options;
     const generation = context.state.getSearchGeneration();
     throwIfAborted(resolvedOptions.signal);
+    if ((resolvedOptions.studioOnly || shouldSearchStudio(context.state) ? remoteQuery : searchTerm).length < SEARCH_MINIMUM_QUERY_LENGTH) return [];
+    if (resolvedOptions.studioOnly) return await searchStudio(context, remoteQuery, limit, resolvedOptions.signal, generation);
     const immediate = !!resolvedOptions.immediate;
-    const cacheKey = `${createSearchCacheKey(searchTerm, limit)}::${resolvedOptions.presentation ?? 'compact'}`;
+    const cacheKey = `${createSearchCacheKey(remoteQuery, limit)}::${resolvedOptions.presentation ?? 'compact'}`;
     const cached = context.state.searchCache.get(cacheKey);
 
     if (cached && Date.now() - cached.timestamp < context.state.cacheTimeout && (immediate || !cached.partial)) {
@@ -154,14 +156,7 @@ const searchCatalog = async (context: SearchExecutionContext, query: string, lim
         return combined;
     }
 
-    throwIfAborted(resolvedOptions.signal);
-    await context.ensureApiReady();
-    throwIfAborted(resolvedOptions.signal);
-    await context.primeDataResources();
-    throwIfAborted(resolvedOptions.signal);
-    const readyBeforeSearch = await context.waitForSystemReady(4000);
-    throwIfAborted(resolvedOptions.signal);
-    return await executeRemoteSearch(context, remoteQuery, limit, resolvedOptions, cacheKey, generation, readyBeforeSearch);
+    return await executeRemoteSearch(context, remoteQuery, limit, resolvedOptions, cacheKey, generation);
 };
 
 export { searchCatalog, getSearchLocalResults, combineSearchResults };

@@ -3,6 +3,12 @@
 
 @layer foundations {
     .theme-light {
+        --surface-panel-gloss-strength: 51%;
+        --surface-panel-sheen-strength: 34%;
+        --surface-panel-shade-strength: 5%;
+        --surface-panel-rim-strength: 9%;
+        --control-round-button-neutral-lift: 35%;
+        --control-round-button-close-bg: color-mix(in srgb, var(--ui-button-neutral-color) var(--ui-button-neutral-tint-strength), var(--surface-card));
         color-scheme: light;
     }
 }

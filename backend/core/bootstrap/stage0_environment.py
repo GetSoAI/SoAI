@@ -8,20 +8,40 @@ import shutil
 import sys
 import uuid
 
+from core.bootstrap.install_locks import (
+    acquire_lock_dir,
+    publish_lock_owner,
+    read_lock_pid,
+    require_lock_owner_identity,
+)
 from core.bootstrap.launch_console import emit
+from core.bootstrap.lock import (
+    INSTALLATION_TRANSACTION_LOCK_FILENAME,
+    acquire_interprocess_lock,
+    require_no_foreign_install_lock,
+)
 from core.bootstrap.offline_mode import read_yaml_boolean_key
-from core.bootstrap.runtime_directories import ensure_runtime_directory_environment
+from core.bootstrap.runtime_directories import (
+    LAUNCHER_RUNTIME_LOCK_DIR_ENV,
+    ensure_runtime_directory_environment,
+    resolve_inherited_startup_reservation,
+    resolve_startup_reservation_path,
+)
 from core.bootstrap.venv_paths import get_venv_path, get_venv_python_executable
 from core.config.file_permissions import secure_runtime_config_paths
-from core.errors.exceptions import StateError
+from core.errors.exceptions import ConflictError, SoAIError, StateError
 from core.filesystem.descriptor_io import open_descriptor
 from core.filesystem.path_coercion import normalize_filesystem_path
 from core.meta.paths import get_config_yaml_path, join_data_abs
+from core.system.process_birth import read_process_ancestor_birth
 from core.system.process_launcher import SUBPROCESS_RECOVERABLE_EXCEPTIONS
 from core.system.process_replacement import replace_current_process
+from core.timing.constants import CONTROL_TIMEOUT_SEC
 
 __all__ = (
     "ensure_stage0_config_yaml_exists",
+    "ensure_stage0_startup_reservation",
+    "require_startup_reservation_owner",
     "ensure_stage0_soai_python_version",
     "is_running_in_soai_venv",
     "is_stage0_offline_mode_enabled",
@@ -29,6 +49,7 @@ __all__ = (
     "relaunch_in_venv_or_emit_failure",
     "repo_root",
     "resolve_stage0_config_path",
+    "WINDOWS_INSTALLATION_PREPARATION_EXCEPTIONS",
 )
 
 MINIMUM_PYTHON_VERSION: tuple[int, int] = (3, 13)
@@ -36,6 +57,43 @@ RELAUNCH_FAILURE_EXCEPTIONS: tuple[type[BaseException], ...] = (
     *SUBPROCESS_RECOVERABLE_EXCEPTIONS,
     ValueError,
 )
+WINDOWS_INSTALLATION_PREPARATION_EXCEPTIONS: tuple[type[Exception], ...] = (
+    RuntimeError,
+    ValueError,
+    SoAIError,
+    *SUBPROCESS_RECOVERABLE_EXCEPTIONS,
+)
+
+
+def ensure_stage0_startup_reservation(base_dir: str) -> None:
+    directory = resolve_startup_reservation_path(base_dir)
+    with acquire_interprocess_lock(
+        join_data_abs(base_dir, "locks", INSTALLATION_TRANSACTION_LOCK_FILENAME),
+        timeout_sec=CONTROL_TIMEOUT_SEC,
+    ):
+        require_no_foreign_install_lock(base_dir)
+        resolve_inherited_startup_reservation(base_dir)
+        if not os.path.lexists(directory):
+            acquire_lock_dir(directory, timeout_seconds=0)
+        else:
+            owner_pid = require_startup_reservation_owner(base_dir)
+            if owner_pid != os.getpid():
+                publish_lock_owner(directory, os.getpid())
+        os.environ[LAUNCHER_RUNTIME_LOCK_DIR_ENV] = directory
+
+
+def require_startup_reservation_owner(base_dir: str) -> int:
+    directory = resolve_startup_reservation_path(base_dir)
+    inherited = resolve_inherited_startup_reservation(base_dir)
+    owner_pid = read_lock_pid(directory)
+    if owner_pid is None:
+        raise ConflictError("Startup ownership is incomplete; preserve it for repair.")
+    require_lock_owner_identity(directory, owner_pid)
+    if owner_pid != os.getpid() and (
+        inherited is None or read_process_ancestor_birth(os.getpid(), owner_pid) is None
+    ):
+        raise ConflictError("Another startup owns the installation; wait before retrying.")
+    return owner_pid
 
 
 def repo_root() -> str:
@@ -127,10 +185,4 @@ def ensure_stage0_config_yaml_exists(repo_root_path: str) -> None:
 
 def is_stage0_offline_mode_enabled(repo_root_path: str) -> bool:
     config_path = resolve_stage0_config_path(repo_root_path)
-    if not os.path.isfile(config_path):
-        return False
-    try:
-        parsed = read_yaml_boolean_key(config_path, key="SYSTEM.RUNTIME.STAY_OFFLINE")
-    except (OSError, ValueError):
-        parsed = None
-    return bool(parsed)
+    return bool(read_yaml_boolean_key(config_path, key="SYSTEM.RUNTIME.STAY_OFFLINE"))

@@ -1,17 +1,22 @@
 /* SoAI - Chat page current conversation message controller [frontend/assets/ts/pages/chat/controllers/page/renderer/currentConversationMessageController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isAbortError, raceWithAbortSignal } from '@core/errors/abort.ts';
+import { isPresenceExiting, removeWithPresence, resolvePresenceAnimation } from '@core/animations/presence/public.ts';
+import { waitForElementAnimations } from '@core/pageTransitions.ts';
+import { waitForPendingCodePreviews } from '@core/richtextrenderer/svgCodePreview.ts';
 import { waitForTimerDelay } from '@core/concurrency/timerDelay.ts';
 import { monotonicMs } from '@core/time/clock.ts';
 import { joinUiHtml } from '@core/security/uiHtml.ts';
 import { formatHashSignature } from '@core/realtime/streammanager/hashSignature.ts';
 import { arraysEqual } from '@core/primitives/equality.ts';
-import { applyConversationEntryMutation, resolveConversationEntryElements, resolveConversationRenderEntrySignature, withAssistantViewportStability, type Conversation, type ConversationMessage, type ChatPostRenderRequestType, type ConversationRenderEntry } from '@features/chat/public.ts';
+import { applyConversationEntryEntrance, applyConversationEntryMutation, resolveConversationEntryElements, resolveConversationRenderEntrySignature, withAssistantViewportStability, type Conversation, type ConversationMessage, type ChatPostRenderRequestType, type ConversationRenderEntry } from '@features/chat/public.ts';
 import type { ChatCurrentConversationRenderDependencies, ConversationRenderCache } from '@pages/chat/controllers/page/renderer/contracts.ts';
 import { ConversationMessageDomReconcileController, type PreparedConversationEntry } from '@pages/chat/controllers/page/renderer/ConversationMessageDomReconcileController.ts';
 import { renderConversationEntryMarkup } from '@pages/chat/controllers/page/renderer/conversationEntryRendererController.ts';
 import { messageWindowLoadingElementsMatch, renderMessageWindowLoadingMarkup, syncMessageWindowLoadingElements } from '@pages/chat/controllers/page/renderer/currentConversationMessageWindowLoadingController.ts';
-import { createConversationRenderCache, deleteConversationRenderCacheSignature, getOrCreateConversationRenderCache, replaceConversationRenderCacheIndex } from '@pages/chat/controllers/page/renderer/currentConversationStateController.ts';
+import { deleteConversationRenderCacheSignature } from '@pages/chat/state/ChatViewStateManager.ts';
+import { createConversationRenderCache, getOrCreateConversationRenderCache, replaceConversationRenderCacheIndex } from '@pages/chat/controllers/page/renderer/currentConversationStateController.ts';
 
 type RenderCurrentConversationMessageStateArguments = {
     host: ChatCurrentConversationRenderDependencies;
@@ -19,10 +24,12 @@ type RenderCurrentConversationMessageStateArguments = {
     previousCache: ConversationRenderCache | null;
     conversationKey: string;
     renderEntries: ConversationRenderEntry[];
+    firstSend: boolean;
     isCurrentStreaming: boolean;
     showEarlierMessagesLoading: boolean;
     showNewerMessagesLoading: boolean;
     isCurrent(): boolean;
+    activationSignal: AbortSignal;
     history: Conversation['history'];
     viewportStabilityScope: 'transaction' | 'caller';
 };
@@ -71,6 +78,7 @@ const resolveConversationEntryPresentationCacheSignatures = (host: ChatCurrentCo
             avatar: resolveMessageAvatarCacheSignature(host, snapshot, role)
         };
     }
+    if (entry.type === 'inputFailure') return { label: '', avatar: '' };
     const labels: string[] = [];
     const avatars: string[] = [];
     for (const variant of entry.variants) {
@@ -126,7 +134,7 @@ const prepareConversationMarkup = async (inputArguments: RenderCurrentConversati
         if (!domId || unchangedDomIds.has(domId)) continue;
         if (!inputArguments.isCurrent()) return null;
         const markup = renderConversationEntryMarkup(inputArguments.host, entry, inputArguments.conversationKey);
-        const replacement = prepareRoots && entry.type === 'message' && entry.presentation.normalizedRole !== 'assistant' ? applyConversationEntryMutation({ intent: 'insert', documentRef: inputArguments.container.ownerDocument, nextMarkup: markup, messageDomId: domId, animate: false }).root : undefined;
+        const replacement = prepareRoots && entry.type === 'message' && entry.presentation.normalizedRole !== 'assistant' ? applyConversationEntryMutation({ intent: 'insert', documentRef: inputArguments.container.ownerDocument, nextMarkup: markup, messageDomId: domId, entrance: 'none' }).root : undefined;
         preparedEntriesByDomId.set(domId, { markup, replacement });
         if (monotonicMs() - sliceStartedAt >= 6) {
             await waitForTimerDelay(inputArguments.container.ownerDocument.defaultView, 0, null);
@@ -134,7 +142,17 @@ const prepareConversationMarkup = async (inputArguments: RenderCurrentConversati
         }
     }
     if (!inputArguments.isCurrent()) return null;
-    if (preparedEntriesByDomId.size > 0) await waitForTimerDelay(inputArguments.container.ownerDocument.defaultView, 0, null);
+    const empty = inputArguments.firstSend ? inputArguments.container.firstElementChild : null;
+    if (empty instanceof HTMLElement && empty.classList.contains('chat-page-empty-state')) {
+        if (!isPresenceExiting(empty)) {
+            inputArguments.host.emptyState.dispose();
+            empty.setAttribute('data-presence-atomic', '');
+            empty.setAttribute('data-presence-visual-only', '');
+            removeWithPresence(empty);
+        }
+        const exit = resolvePresenceAnimation(empty);
+        if (exit) await waitForElementAnimations(empty, { ensureStarted: false, signal: inputArguments.activationSignal, animations: [exit] });
+    } else if (preparedEntriesByDomId.size > 0) await waitForTimerDelay(inputArguments.container.ownerDocument.defaultView, 0, null);
     if (!inputArguments.isCurrent()) return null;
     const currentPlan = buildConversationRenderPlan(inputArguments.host, inputArguments.renderEntries, inputArguments.isCurrentStreaming);
     if (currentPlan.signatureByDomId.size !== signatures.size) return null;
@@ -143,6 +161,41 @@ const prepareConversationMarkup = async (inputArguments: RenderCurrentConversati
     }
     return preparedEntriesByDomId;
 };
+
+const prepareLateRefreshMarkup = (inputArguments: RenderCurrentConversationMessageStateArguments, refreshes: readonly { entry: ConversationRenderEntry }[], preparedEntriesByDomId: Map<string, PreparedConversationEntry>): void => {
+    for (const { entry } of refreshes) {
+        if (entry.domId && !preparedEntriesByDomId.has(entry.domId)) preparedEntriesByDomId.set(entry.domId, { markup: renderConversationEntryMarkup(inputArguments.host, entry, inputArguments.conversationKey) });
+    }
+};
+
+const initialPreviewLoads = new WeakMap<Element, Promise<void>>();
+const INITIAL_PREVIEW_LOADING_CLASS = 'chat-messages--waiting-for-code-previews';
+
+const startInitialPreviewLoad = (container: Element, signal: AbortSignal): void => {
+    const pending = waitForPendingCodePreviews(container);
+    if (pending === null) {
+        initialPreviewLoads.delete(container);
+        container.classList.remove(INITIAL_PREVIEW_LOADING_CLASS);
+        return;
+    }
+    container.classList.add(INITIAL_PREVIEW_LOADING_CLASS);
+    const reveal = async (): Promise<void> => {
+        try {
+            await raceWithAbortSignal(pending, signal);
+        } catch (error) {
+            if (!isAbortError(error)) throw error;
+        } finally {
+            if (initialPreviewLoads.get(container) === load) {
+                initialPreviewLoads.delete(container);
+                container.classList.remove(INITIAL_PREVIEW_LOADING_CLASS);
+            }
+        }
+    };
+    const load = reveal();
+    initialPreviewLoads.set(container, load);
+};
+
+const readInitialPreviewLoad = (container: Element): Promise<void> | undefined => initialPreviewLoads.get(container);
 
 const renderCurrentConversationMessageState = async (inputArguments: RenderCurrentConversationMessageStateArguments): Promise<'unchanged' | 'updated' | 'superseded'> => {
     const renderPlan = buildConversationRenderPlan(inputArguments.host, inputArguments.renderEntries, inputArguments.isCurrentStreaming);
@@ -162,7 +215,14 @@ const renderCurrentConversationMessageState = async (inputArguments: RenderCurre
         replaceConversationRenderCacheIndex({ cache: bulkCache, domIdsInOrder: renderPlan.domIdsInOrder, signatures: renderPlan.signatureByDomId });
         inputArguments.host.viewState.conversationRenderCache = bulkCache;
         inputArguments.host.pageDom.updateHtml(inputArguments.container, joinUiHtml(parts), { escape: false });
+        if (inputArguments.firstSend) {
+            for (const root of resolveConversationEntryElements(inputArguments.container)) {
+                if (root.classList.contains('user')) applyConversationEntryEntrance(root, 'entry');
+                else if (root.classList.contains('assistant') && inputArguments.isCurrentStreaming) applyConversationEntryEntrance(root, 'assistantStartup');
+            }
+        }
         inputArguments.host.conversationRuntime.requireMessages().postRenderRequest(inputArguments.container, 'initialConversation');
+        startInitialPreviewLoad(inputArguments.container, inputArguments.activationSignal);
         bulkCache.renderedHistory = inputArguments.history;
         return 'updated';
     }
@@ -206,6 +266,7 @@ const renderCurrentConversationMessageState = async (inputArguments: RenderCurre
                 entryRefreshes = ConversationMessageDomReconcileController.resolveEntryRefreshes({ renderEntries: inputArguments.renderEntries, cache, nodesByDomId: finalNodesByDomId, renderSignatureByDomId: nextSignatureByDomId, isCurrentStreaming: inputArguments.isCurrentStreaming });
             }
 
+            prepareLateRefreshMarkup(inputArguments, entryRefreshes, preparedEntriesByDomId);
             postRenderRequests.push(
                 ...ConversationMessageDomReconcileController.refreshMessageMarkupIfNeeded({
                     refreshes: entryRefreshes,
@@ -221,7 +282,11 @@ const renderCurrentConversationMessageState = async (inputArguments: RenderCurre
         if (postRenderRequests.length > 0) inputArguments.host.conversationRuntime.requireMessages().postRenderRequests(postRenderRequests);
     };
     if (inputArguments.viewportStabilityScope === 'caller') reconcile();
-    else withAssistantViewportStability(inputArguments.container, reconcile);
+    else {
+        const firstExisting = existing.idsInOrder[0];
+        const prepending = !structureMatches && firstExisting !== undefined && expectedDomIds.indexOf(firstExisting) > 0;
+        withAssistantViewportStability(inputArguments.container, reconcile, prepending ? 'prepend' : 'content');
+    }
     cache.renderedHistory = inputArguments.history;
     if (messageDomStable) {
         return loadingElementsUpdated ? 'updated' : 'unchanged';
@@ -230,4 +295,4 @@ const renderCurrentConversationMessageState = async (inputArguments: RenderCurre
     return 'updated';
 };
 
-export { renderCurrentConversationMessageState };
+export { readInitialPreviewLoad, renderCurrentConversationMessageState };

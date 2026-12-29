@@ -4,6 +4,7 @@
 import { createGlobalPresentationOwner } from '@core/presentationOwner.ts';
 import { handleApiResult } from '@core/api/apiResultHandler.ts';
 import { notificationOpenPath, notificationPath, notificationsMarkReadPath, notificationsPath } from '@core/api/endpoints/uiPaths.ts';
+import { NOTIFICATION_HEADERS } from '@core/notifications/contracts.ts';
 import type { ApiClient } from '@core/api/service.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { trimStringList } from '@core/normalize.ts';
@@ -30,7 +31,7 @@ class NotificationCenterActions {
         if (normalizedIds.length === 0) {
             return;
         }
-        await handleApiResult(this.#apiClient.post(notificationsMarkReadPath(), serializeNotificationReadRequest(normalizedIds)), {
+        await handleApiResult(this.#apiClient.post(notificationsMarkReadPath(), serializeNotificationReadRequest(normalizedIds), { headers: NOTIFICATION_HEADERS }), {
             boundaryName: LOG_ID,
             notifyOnError: false,
             logErrors: true,
@@ -43,13 +44,15 @@ class NotificationCenterActions {
             owner: this.#presentationOwner,
             title: i18n.t('header.notificationCenter.actions.clearAll'),
             message: i18n.t('header.notificationCenter.confirmations.clearAllMessage', { count: notificationCount }),
+            irreversible: true,
             confirmText: i18n.t('header.notificationCenter.actions.clearAll'),
-            cancelText: i18n.t('common.cancel')
+            cancelText: i18n.t('common.cancel'),
+            variant: 'delete'
         });
         if (!confirmed) {
             return false;
         }
-        const result = await handleApiResult(this.#apiClient.delete(notificationsPath()), {
+        const result = await handleApiResult(this.#apiClient.delete(notificationsPath(), { headers: NOTIFICATION_HEADERS }), {
             boundaryName: LOG_ID,
             notifyOnError: true,
             logErrors: true,
@@ -64,7 +67,7 @@ class NotificationCenterActions {
         if (!normalizedId) {
             throw new Error('NotificationCenter open requires a notification id');
         }
-        const result = await handleApiResult(this.#apiClient.post(notificationOpenPath(normalizedId), {}), {
+        const result = await handleApiResult(this.#apiClient.post(notificationOpenPath(normalizedId), {}, { headers: NOTIFICATION_HEADERS }), {
             boundaryName: LOG_ID,
             notifyOnError: false,
             logErrors: true,
@@ -78,7 +81,7 @@ class NotificationCenterActions {
         if (!normalizedId) {
             throw new Error('NotificationCenter delete requires a notification id');
         }
-        const result = await handleApiResult(this.#apiClient.delete(notificationPath(normalizedId)), {
+        const result = await handleApiResult(this.#apiClient.delete(notificationPath(normalizedId), { headers: NOTIFICATION_HEADERS }), {
             boundaryName: LOG_ID,
             notifyOnError: true,
             logErrors: true,

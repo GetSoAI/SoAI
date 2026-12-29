@@ -35,6 +35,8 @@ def monitor_db_file_throughput(
     bound_loop: asyncio.AbstractEventLoop | None,
     queue_size: int,
     config: ConfigProtocol,
+    *,
+    process_io_available: bool = True,
 ) -> tuple[dict[str, int], float, float, str | None]:
     if metrics_recorder is None:
         return (
@@ -73,7 +75,7 @@ def monitor_db_file_throughput(
     total_bytes = sum(current_sizes.values())
     write_rate_kbps = (write_bytes / delta_time) / 1024 if delta_time else 0.0
     truncate_rate_kbps = (truncate_bytes / delta_time) / 1024 if delta_time else 0.0
-    if write_rate_kbps <= 0.0 < last_process_write_rate_kbps:
+    if process_io_available and write_rate_kbps <= 0.0 < last_process_write_rate_kbps:
         write_rate_kbps = last_process_write_rate_kbps
     emit_gauge(
         metrics_recorder,
@@ -107,14 +109,15 @@ def monitor_db_file_throughput(
         "db_write_kbps",
         value=write_rate_kbps,
     )
-    emit_gauge(
-        metrics_recorder,
-        bound_loop,
-        METRIC_BLOCK_DATABASE,
-        METRIC_METRIC_GAUGES,
-        "db_read_kbps",
-        value=last_process_read_rate_kbps,
-    )
+    if process_io_available:
+        emit_gauge(
+            metrics_recorder,
+            bound_loop,
+            METRIC_BLOCK_DATABASE,
+            METRIC_METRIC_GAUGES,
+            "db_read_kbps",
+            value=last_process_read_rate_kbps,
+        )
     new_log_time = last_db_io_log_time
     new_log_payload = last_db_io_log_payload
     if now - last_db_io_log_time > 60.0:

@@ -13,7 +13,10 @@ from core.bootstrap.background_probe import (
     check_api_health,
     resolve_runtime_endpoint_probe,
 )
-from core.bootstrap.background_runtime_lock import transfer_launcher_runtime_lock
+from core.bootstrap.background_runtime_lock import (
+    ensure_launcher_runtime_reservation,
+    transfer_launcher_runtime_lock,
+)
 from core.bootstrap.launch_console import emit
 from core.bootstrap.runtime_record_path import resolve_runtime_record_path
 from core.bootstrap.venv_paths import get_venv_path, get_venv_python_executable
@@ -273,6 +276,17 @@ def launch_background(
             f"Virtual environment python not found at '{python_executable}'. Run bootstrap first.",
         )
         return 1
+    ownership_failure: OSError | SoAIError | None = None
+    try:
+        ensure_launcher_runtime_reservation(repo_root_path)
+    except (OSError, SoAIError) as exception:
+        ownership_failure = exception
+    if ownership_failure is not None:
+        emit(
+            "ERROR",
+            f"Background startup ownership could not be verified: {ownership_failure} Complete active maintenance or repair ownership before retrying.",
+        )
+        return 1
     try:
         child_process = _spawn_detached_child(command)
     except (OSError, ValueError) as spawn_error:
@@ -282,7 +296,9 @@ def launch_background(
         )
         exit_code = 1
     else:
-        if not transfer_launcher_runtime_lock(child_process.pid):
+        if not transfer_launcher_runtime_lock(
+            child_process.pid, base_dir=repo_root_path, expected_edition=expected_edition
+        ):
             _terminate_child_after_lock_transfer_failure(child_process)
             return 1
         emit(

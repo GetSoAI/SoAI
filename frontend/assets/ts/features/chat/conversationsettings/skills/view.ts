@@ -1,6 +1,7 @@
 /* SoAI - Incremental skill settings collection presentation [frontend/assets/ts/features/chat/conversationsettings/skills/view.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { prepareSvgCodePreviews } from '@core/richtextrenderer/svgCodePreview.ts';
 import { checkerboardService, dom, narrowInput, narrowHTMLElement, narrowButton } from '@core/dom/dom.ts';
 import { insertWithPresence, removeWithPresence } from '@core/animations/presence/public.ts';
 import { setFieldSurfaceInvalid, setFieldSurfaceModified } from '@core/forms/fieldSurface.ts';
@@ -65,7 +66,7 @@ class SkillSettingsView {
         const searchSurface = dom.create('div', { className: 'searchbar-container searchbar-container--collection' });
         this.search = narrowInput(dom.create('input', { type: 'search', className: 'searchbar-input', autocomplete: 'off', spellcheck: 'false', placeholder: i18n.t('chat.configuration.skills.search'), 'aria-label': i18n.t('chat.configuration.skills.search'), 'data-action': 'skills-search' }), 'Skills search');
         searchSurface.append(this.search, ...createSearchFieldActions(root.ownerDocument));
-        this.upload = narrowInput(dom.create('input', { type: 'file', accept: '.md,.zip', className: 'u-hidden', 'data-action': 'skills-upload', 'aria-label': i18n.t('chat.configuration.skills.add') }), 'Skills upload');
+        this.upload = narrowInput(dom.create('input', { type: 'file', accept: '.md,.zip,.skill', className: 'u-hidden', 'data-action': 'skills-upload', 'aria-label': i18n.t('chat.configuration.skills.add') }), 'Skills upload');
         const add = dom.create('button', { type: 'button', className: 'ui-button ui-variant-accent', 'data-action': 'skills-add' });
         add.textContent = i18n.t('chat.configuration.skills.add');
         controls.replaceChildren(searchSurface, add, this.upload);
@@ -74,7 +75,7 @@ class SkillSettingsView {
     }
 
     render(library: SkillLibrary | null, draft: SkillSelectionDraft, options: SkillRenderOptions): void {
-        this.root.dataset['chatLibraryLoading'] = String(options.loading === true && library === null);
+        this.root.dataset['libraryLoading'] = String(options.loading === true && library === null);
         setAriaBusy(this.root, options.busy || options.loading === true);
         if (options.loading) {
             for (const row of this.#rows.values()) setControlDisabledState(row.toggle, true);
@@ -133,7 +134,7 @@ class SkillSettingsView {
     }
 
     showDetails(details: SkillDetails): void {
-        const header = dom.create('div', { className: 'chat-config-field-header' });
+        const header = dom.create('div', { className: 'configuration-field-header' });
         const heading = dom.create('h3', { textContent: details.name, dir: 'auto' });
         const close = dom.create('button', { type: 'button', className: 'ui-round-button ui-round-button--inline ui-round-button--modal-close', 'data-action': 'skills-close-details', 'aria-label': i18n.t('common.close') });
         setTooltipText(close, i18n.t('common.close'));
@@ -148,6 +149,7 @@ class SkillSettingsView {
             resources.append(item);
         }
         this.#details.replaceChildren(header, dom.create('p', { textContent: details.description }), source, resources);
+        prepareSvgCodePreviews(source);
         if (details.compatibility) this.#details.append(dom.create('p', { textContent: details.compatibility }));
         this.#details.classList.remove('u-hidden');
     }
@@ -181,7 +183,7 @@ class SkillSettingsView {
     }
 
     #createRow(skill: SkillSummary): SkillRow {
-        const root = dom.create('div', { className: 'collection-list-item chat-skills-row glass-surface-interactive setting-change-surface', role: 'listitem', 'data-skill-id': skill.skillId });
+        const root = dom.create('div', { className: 'collection-list-item configuration-library-row chat-skills-row glass-surface-interactive setting-change-surface', role: 'listitem', 'data-skill-id': skill.skillId });
         const toggleSurface = createToggleSwitch({ id: `skill-toggle-${skill.skillId}`, checked: false, labels: { trueLabel: i18n.t('common.enabled'), falseLabel: i18n.t('common.disabled') }, showLabel: false, ariaLabel: skill.name, inputDataset: { action: 'skills-toggle', skillId: skill.skillId } });
         const input = dom.resolve('input', toggleSurface);
         if (!input) throw new Error('Skill toggle requires its checkbox.');
@@ -189,13 +191,13 @@ class SkillSettingsView {
         const summary = dom.create('div', { className: 'collection-list-item-main chat-skills-summary' });
         const name = dom.create('label', { for: toggle.id, className: 'collection-list-item-title', dir: 'auto' });
         const description = dom.create('p', { className: 'collection-list-item-meta', dir: 'auto' });
-        const availability = dom.create('span', { className: 'chat-configuration-hint' });
+        const availability = dom.create('span', { className: 'configuration-hint' });
         const metadata = dom.create('div', { className: 'chat-skills-metadata' });
         metadata.append(dom.create('code', { textContent: `$${skill.name}`, dir: 'ltr' }), availability);
         summary.append(name, description, metadata);
-        const actions = dom.create('div', { className: 'ui-collection-list__actions chat-skills-actions' });
+        const actions = dom.create('div', { className: 'ui-collection-list__actions configuration-library-row-actions chat-skills-actions' });
         const details = dom.create('button', { type: 'button', className: 'ui-round-button ui-round-button--inline ui-round-button--settings', 'data-action': 'skills-details', 'data-skill-id': skill.skillId, 'aria-label': i18n.t('common.view') });
-        const remove = dom.create('button', { type: 'button', className: 'ui-round-button ui-round-button--inline ui-round-button--delete', 'data-action': 'skills-remove', 'data-skill-id': skill.skillId, 'aria-label': i18n.t('common.delete') });
+        const remove = dom.create('button', { type: 'button', className: 'ui-round-button ui-round-button--inline ui-round-button--delete', 'data-action': 'skills-remove', 'data-skill-id': skill.skillId, 'aria-label': i18n.t('chat.configuration.skills.removeAction') });
         setTooltipText(details, i18n.t('common.view'));
         setTooltipText(remove, i18n.t('common.delete'));
         details.append(createIconSlot(root.ownerDocument, this.#icons('eye-open')));

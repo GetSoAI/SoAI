@@ -1,6 +1,7 @@
 /* SoAI - Wizard UI coordination [frontend/assets/ts/pages/wizard/controllers/wizardUiController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setBackDismissal } from '@core/backDismissal.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { dom, optionalInput } from '@core/dom/dom.ts';
 import { narrowInput, narrowSelect } from '@core/dom/narrowElement.ts';
@@ -8,6 +9,7 @@ import { syncFlagSelect } from '@core/ui/dropdown/flagSelect.ts';
 import { buildLanguageOptions } from '@core/languageservice/languageOptions.ts';
 import { isLicensingOperationInProgress } from '@core/licensing/operationLifecycle.ts';
 import { resolveBrowserCountryCode } from '@core/localization/public.ts';
+import { waitForElementAnimations } from '@core/pageTransitions.ts';
 import { normalizeProgressRatio } from '@core/primitives/progress.ts';
 import { scrollElementIntoView } from '@core/scroll.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
@@ -21,6 +23,7 @@ import { isAiSetupWizardStepId } from '@pages/wizard/contracts/constants.ts';
 import { requireWizardAccountUi, requireWizardUi } from '@pages/wizard/dom.ts';
 import { isWizardAccountFormEligibleForSubmit } from '@pages/wizard/guards/validation.ts';
 import type { ProductAccessFlow, WizardAccountUi, WizardUi, WizardViewContext } from '@pages/wizard/types.ts';
+import { readProductAccessFlow } from '@pages/wizard/services/productAccessController.ts';
 
 interface WizardLanguageService {
     getLanguage: () => string;
@@ -55,11 +58,6 @@ interface ProductAccessNavigation {
     reason: string;
 }
 
-const productAccessFlow = (value: string): ProductAccessFlow | null => {
-    if (value === 'evaluation' || value === 'online_activation' || value === 'offline_activation') return value;
-    return null;
-};
-
 class WizardPageUiController {
     readonly #dependencies: WizardPageUiDependencies;
 
@@ -70,6 +68,7 @@ class WizardPageUiController {
     }
 
     reset(): void {
+        if (this.#ui) setBackDismissal(this.#ui.root, null);
         this.#ui = null;
     }
 
@@ -86,6 +85,10 @@ class WizardPageUiController {
         return requireWizardAccountUi(this.#dependencies);
     }
 
+    optionalProductKeyInput(ui: WizardUi | null = this.#ui): HTMLInputElement | null {
+        return ui === null ? null : optionalInput(dom.resolve('#wizard-product-key', ui.content), 'Wizard product key input');
+    }
+
     syncWelcomeLanguageFlag(content: HTMLElement): void {
         syncFlagSelect(narrowSelect(this.#dependencies.requireHTMLElement('#language-select', content), 'Wizard language select'));
     }
@@ -98,17 +101,37 @@ class WizardPageUiController {
         const currentLanguage = currentLanguageValue.trim();
         const languageCandidates = this.#dependencies.languageService.getAvailableLanguages();
         return {
-            getIconSync: (name, options) =>
-                this.#dependencies.getIconSync(name, {
-                    width: options.width,
-                    height: options.height
-                }),
+            getIconSync: (name, options) => this.#dependencies.getIconSync(name, { width: options.width, height: options.height }),
             sanitizer: this.#dependencies.sanitizer,
             state: this.#dependencies.state,
             currentLanguage,
             languageOptions: buildLanguageOptions(languageCandidates, currentLanguage),
             aiSetup: null
         };
+    }
+
+    async exitStep(ui: WizardUi, signal: AbortSignal): Promise<void> {
+        const step = dom.resolve(':scope > .wizard-step', ui.content);
+        if (step instanceof HTMLElement) await this.#exit(step, step, 'data-wizard-step-exiting', signal);
+    }
+
+    async exitForLanguage(ui: WizardUi, signal: AbortSignal): Promise<void> {
+        await this.#exit(ui.root, this.#dependencies.requireHTMLElement('.wizard-card', ui.root), 'data-wizard-language-pending', signal);
+    }
+
+    restoreAfterLanguage(ui: WizardUi): void {
+        this.#dependencies.updateAttribute(ui.root, 'data-wizard-language-pending', null);
+    }
+
+    async #exit(owner: HTMLElement, surface: HTMLElement, attribute: string, signal: AbortSignal): Promise<void> {
+        this.#dependencies.updateAttribute(owner, attribute, '');
+        dom.flush();
+        try {
+            await waitForElementAnimations(surface, { signal });
+        } catch (error) {
+            this.#dependencies.updateAttribute(owner, attribute, null);
+            throw error;
+        }
     }
 
     updateProgress(ui: WizardUi): void {
@@ -135,6 +158,7 @@ class WizardPageUiController {
         const aiStep = isAiSetupWizardStepId(stepId) ? stepId : null;
         const showBack = stepId !== 'welcome' && stepId !== 'complete' && stepId !== 'ai_sources' && !(state.isAiSetupResume && state.stepIndex === 0);
         const canGoBack = showBack && !isBusy;
+        setBackDismissal(ui.root, showBack || isBusy ? () => ui.navBackButton.click() : null);
         const showSkip = aiStep === 'ai_sources' && !state.isAiSetupResume;
         this.#dependencies.toggleHidden(ui.navFinishLaterButton, aiStep === null || showSkip);
         this.#dependencies.updateProperty(ui.navFinishLaterButton, 'disabled', isBusy);
@@ -163,7 +187,7 @@ class WizardPageUiController {
 
         const label = productAccess?.label ?? (aiStep === null ? this.#getNextLabel(stepId, ui) : this.#dependencies.aiSetup.nextLabel(aiStep));
         syncAttributeValue(ui.navNextButton, 'data-action', productAccess?.action ?? 'wizard-next');
-        this.#dependencies.updateText(ui.navNextButton, label);
+        this.#dependencies.updateText(ui.navNextLabel, label);
         syncAttributeValue(ui.navNextButton, 'aria-label', label);
         if (getTooltipText(ui.navNextButton) !== label) setTooltipText(ui.navNextButton, label);
     }
@@ -200,13 +224,13 @@ class WizardPageUiController {
 
     selectedProductAccessFlow(ui: WizardUi): ProductAccessFlow | null {
         const selected = optionalInput(dom.resolve('input[name="wizard-product-access"]:checked', ui.content), 'Selected product access choice');
-        return selected === null ? null : productAccessFlow(selected.value);
+        return selected === null ? null : readProductAccessFlow(selected.value);
     }
 
     syncProductAccessSelection(ui: WizardUi, selected: ProductAccessFlow | null, focusPanel: boolean): void {
         for (const element of dom.resolveAll('input[name="wizard-product-access"]', ui.content)) {
             if (!(element instanceof HTMLInputElement)) throw new TypeError('Wizard product access choice must be an input');
-            const flow = productAccessFlow(element.value);
+            const flow = readProductAccessFlow(element.value);
             if (flow === null) throw new TypeError('Wizard product access choice is invalid');
             const card = element.closest('.wizard-choice-card');
             if (!(card instanceof HTMLElement)) throw new TypeError('Wizard product access choice card is unavailable');
@@ -262,7 +286,7 @@ class WizardPageUiController {
     }
 
     #activationNavigation(ui: WizardUi): ProductAccessNavigation {
-        const key = optionalInput(dom.resolve('#wizard-product-key', ui.content), 'Wizard product key input');
+        const key = this.optionalProductKeyInput(ui);
         if ((key?.value.trim().length ?? 0) < 16) return { action: 'wizard-activate', disabled: true, label: i18n.t('wizard.productAccess.key.action'), reason: i18n.t('wizard.productAccess.blocked.licenseKey') };
         const acceptance = optionalInput(dom.resolve('#wizard-activation-acceptance', ui.content), 'Wizard activation acceptance');
         if (acceptance?.checked !== true) return { action: 'wizard-activate', disabled: true, label: i18n.t('wizard.productAccess.key.action'), reason: '' };

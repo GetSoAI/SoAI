@@ -23,7 +23,6 @@ const settingsApiKeyQuotaModalDefinition: ModalDefinition = {
             description: i18n.t('common.modalDescriptions.settingsApiKeyQuota'),
             body: toTrustedUiHtml(`<div id="${API_KEY_QUOTA_MODAL_BODY_CONTAINER_ID}"></div>`),
             footer: EMPTY_UI_HTML,
-            contentClassName: 'api-key-quota-modal-content',
             footerLayout: 'split',
             footerId: API_KEY_QUOTA_MODAL_FOOTER_CONTAINER_ID,
             rootAttributes: { 'data-page-scope': 'settings' }

@@ -9,7 +9,9 @@ import { ensureError } from '@core/errors/coerce.ts';
 import { TimeoutTimer } from '@core/timers/timeoutTimer.ts';
 import type { ChatRenderWorkerRequestQueueDependencies, PendingRequest, QueuedRequest } from '@features/chat/messagerenderworker/workerRequestQueueTypes.ts';
 
-const expectedResponseType = (payload: WorkerRequest): PendingRequest['expectedResponseType'] => (payload.type === 'initResources' ? 'ok' : payload.type === 'renderSearchText' ? 'searchText' : 'rendered');
+const expectedResponseType = (payload: WorkerRequest): PendingRequest['expectedResponseType'] => (payload.type === 'initResources' || payload.type === 'forgetConversation' ? 'ok' : payload.type === 'renderSearchText' ? 'searchText' : 'rendered');
+
+const renderConversationId = (payload: WorkerRequest): string | null => (payload.type === 'renderAssistantBodyFromMessage' || payload.type === 'renderInlineDetailsFromMessage' ? payload.context.conversationId.trim() : null);
 
 class ChatRenderWorkerRequestQueue {
     readonly #dependencies: ChatRenderWorkerRequestQueueDependencies;
@@ -85,9 +87,12 @@ class ChatRenderWorkerRequestQueue {
         }
         const requestId = admission.requestId;
         const deferred = createDeferred<string>();
-        this.#workerBusy[inputArguments.workerIndex] = true;
+        const ownsWorkerSlot = inputArguments.payload.type !== 'forgetConversation';
+        if (ownsWorkerSlot) this.#workerBusy[inputArguments.workerIndex] = true;
         const pending: PendingRequest = {
             workerIndex: inputArguments.workerIndex,
+            ownsWorkerSlot,
+            conversationId: renderConversationId(inputArguments.payload),
             expectedResponseType: expectedResponseType(inputArguments.payload),
             resolve: (html: string): void => deferred.resolve(html),
             reject: (error: Error): void => deferred.reject(error),
@@ -135,6 +140,15 @@ class ChatRenderWorkerRequestQueue {
         }
     }
 
+    cancelConversationRequests(conversationId: string): void {
+        for (const [requestId, pending] of this.#pending) {
+            if (pending.conversationId === conversationId) this.cancelRequest(requestId);
+        }
+        for (const [requestId, queued] of this.#queue) {
+            if (renderConversationId(queued.payload) === conversationId) this.cancelRequest(requestId);
+        }
+    }
+
     handleWorkerResponse(workerIndex: number, response: WorkerResponse): void {
         const pending = this.#pending.get(response.requestId) ?? null;
         if (!pending) {
@@ -151,7 +165,7 @@ class ChatRenderWorkerRequestQueue {
         }
         this.#pending.delete(response.requestId);
         this.#clearPendingLifecycle(pending);
-        this.#workerBusy[workerIndex] = false;
+        if (pending.ownsWorkerSlot) this.#workerBusy[workerIndex] = false;
         if (pending.cancelled) {
             this.#pumpQueue();
             return;
@@ -220,7 +234,7 @@ class ChatRenderWorkerRequestQueue {
             }
             this.#queue.delete(next.requestId);
             this.#workerBusy[workerIndex] = true;
-            const pending: PendingRequest = { workerIndex, expectedResponseType: expectedResponseType(next.payload), resolve: next.resolve, reject: next.reject, abortDisposer: next.abortDisposer, deadlineTimer: null, cancelled: false };
+            const pending: PendingRequest = { workerIndex, ownsWorkerSlot: true, conversationId: renderConversationId(next.payload), expectedResponseType: expectedResponseType(next.payload), resolve: next.resolve, reject: next.reject, abortDisposer: next.abortDisposer, deadlineTimer: null, cancelled: false };
             this.#pending.set(next.requestId, pending);
             next.abortDisposer = null;
             this.#armDeadline(next.requestId, pending);

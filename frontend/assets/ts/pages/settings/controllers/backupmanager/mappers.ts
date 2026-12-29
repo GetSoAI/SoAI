@@ -28,7 +28,7 @@ const parseBackupCompletionPayload = (value: JsonValue): BackupCompletionPayload
     if (!taskId) {
         return null;
     }
-    return { taskId, success: value['success'] === true, message: toTrimmedString(value['message']) };
+    return { taskId, success: value['success'] === true, message: toTrimmedString(value['message']), errorType: toTrimmedString(value['errorType']) };
 };
 
 export { parseBackupCompletionPayload, parseBackupProgressPayload };

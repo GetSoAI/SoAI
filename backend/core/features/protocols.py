@@ -34,6 +34,7 @@ class CommandDispatcherProtocol[TCommand: Event](Protocol):
         response_timeout: JSONValue | None = None,
         mutation_admission: MutationAdmissionDraft | None = None,
         sensitive_command_fields: frozenset[str] = frozenset(),
+        accepted_response_extra: Mapping[str, JSONValue] | None = None,
     ) -> Response: ...
 
     async def execute_model_mutation_command(

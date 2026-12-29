@@ -7,7 +7,8 @@ import { uiAttr } from '@core/security/uiHtml.ts';
 import { renderStandardDropdownSelectControl } from '@core/ui/dropdown/selectControl.ts';
 import { CHAT_CONFIGURATION_MODAL_ID } from '@features/chat/modals/constants.ts';
 import type { ChatPageMarkupContext } from '@features/chat/modals/markup/chatPageMarkupContext.ts';
-import { buildToggleSwitchMarkup, resolveEnabledDisabledToggleLabels } from '@features/chat/modals/markup/chatconfigurationmodal/controls.ts';
+import { renderConfigurationToggle } from '@core/forms/configurationFieldMarkup.ts';
+import { resolveEnabledDisabledToggleLabels } from '@features/chat/modals/markup/chatconfigurationmodal/controls.ts';
 
 const buildKnowledgeTabMarkup = (context: ChatPageMarkupContext): string => {
     const { strings, sanitizer, sectionHeader, isDetached } = context;
@@ -20,20 +21,20 @@ const buildKnowledgeTabMarkup = (context: ChatPageMarkupContext): string => {
 
     return `
 <div id="${uiIdAttr('knowledge-content')}" class="tab-content">
-  <div class="chat-config-grid">
+  <div class="configuration-grid ui-modal-grid">
   <div class="form-group setting-change-surface">
     <label for="${uiIdAttr('rag-enabled-toggle')}" data-modal-localize="text">${strings.ragEnabled}</label>
-    ${buildToggleSwitchMarkup({
+    ${renderConfigurationToggle({
         modalId,
         token: 'rag-enabled-toggle',
         inputClassName: 'rag-enabled-toggle rag-config-input',
         checked: true,
         labels: enabledDisabledLabels
     })}
-    <span class="chat-configuration-hint" data-modal-localize="text">${strings.ragEnabledHint}</span>
+    <span class="configuration-hint" data-modal-localize="text">${strings.ragEnabledHint}</span>
   </div>
 
-  <div class="form-group setting-change-surface chat-config-span-2">
+  <div class="form-group setting-change-surface configuration-span-full">
     <div class="form-row-split${isDetached ? '' : ' form-row-split--with-action'}">
       <div class="form-col-main">
         <label for="${uiIdAttr('rag-embedding-model')}" data-modal-localize="text">${strings.ragEmbeddingModel}</label>
@@ -55,7 +56,7 @@ const buildKnowledgeTabMarkup = (context: ChatPageMarkupContext): string => {
       </div>`
       }
     </div>
-    <span class="chat-configuration-hint" data-modal-localize="text">${strings.ragEmbeddingHint}</span>
+    <span class="configuration-hint" data-modal-localize="text">${strings.ragEmbeddingHint}</span>
   </div>
 
   <div class="form-group setting-change-surface">

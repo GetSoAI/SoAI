@@ -142,6 +142,7 @@ class PluginsProgressController {
             modals: this.#dependencies.modals,
             optionalHTMLElement: (selector: string, context?: Element): HTMLElement | null => this.#dependencies.pageDom.optionalHTMLElement(selector, context),
             updateText: (target: Element | string, text: string): void => this.#dependencies.pageDom.updateText(target, text),
+            updateAttribute: (target: Element | string, attribute: string, value: string | null): void => this.#dependencies.pageDom.updateAttribute(target, attribute, value),
             getPluginStatus: (plugin: PluginRecord): string => this.#dependencies.getPluginStatus(plugin),
             getBackendStatus: (plugin: PluginRecord): string => this.#dependencies.getBackendStatus(plugin),
             getBackendVersion: (plugin: PluginRecord): string => this.#dependencies.getBackendVersion(plugin),

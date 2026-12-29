@@ -14,6 +14,7 @@ from core.errors.exception_logging import log_exception, log_handled_exception
 from core.errors.exceptions import ValidationError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.hardware.device_display_name import build_device_display_name
+from core.hardware.device_identity import create_device_id
 from core.logging.trace import get_logger
 from core.runtime.platform import get_runtime_platform
 from core.serialization.json_parsing import parse_json_dict
@@ -26,7 +27,6 @@ from hardware.cpu_inventory.linux_topology import (
 from hardware.cpu_inventory.thermal_sensors import read_cpu_temperatures
 from hardware.cpu_inventory.topology_totals import kernel_package_counts
 from hardware.cpu_rapl import RaplEnergyCache, sample_rapl_cpu_power
-from hardware.operations import create_device_id
 from hardware.windows_cpu_info import get_windows_cpu_info, sanitize_cpu_display_name
 
 if TYPE_CHECKING:

@@ -1,12 +1,11 @@
 /* SoAI - Shared modals drag state [frontend/assets/ts/core/modals/modalhost/drag/dragState.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
+import { resolveModalContentBounds } from '@core/modals/modalhost/geometry.ts';
 import { dom } from '@core/dom/dom.ts';
 import type { ModalHostState } from '@core/modals/modalhost/contracts.ts';
-import { applyPosition, clampPosition, getTransformTranslate } from '@core/modals/modalhost/effects.ts';
+import { applyPosition, clampPosition, readModalPosition } from '@core/modals/modalhost/effects.ts';
 import type { DragState } from '@core/modals/modalhost/types.ts';
-import { clampNumber } from '@core/primitives/clampNumber.ts';
 
 const MIN_MODAL_SIZE = 1;
 
@@ -16,8 +15,8 @@ const normalizeDragPosition = (content: HTMLElement, position: { x: number; y: n
         position,
         sizeOverride: { width, height }
     });
-    const current = getTransformTranslate(content);
-    if (!current || current.x !== bounded.x || current.y !== bounded.y) {
+    const current = readModalPosition(content);
+    if (current.x !== bounded.x || current.y !== bounded.y) {
         applyPosition(content, bounded);
     }
     return bounded;
@@ -71,13 +70,13 @@ const findActiveDragEntry = (state: ModalHostState): [string, DragState] | null 
 };
 
 const startDrag = (state: ModalHostState, event: Event, modalId: string, point: { clientX: number; clientY: number; isTouch: boolean }, content: HTMLElement, handle: HTMLElement | null): void => {
-    const rect = measureLayoutBox(content);
+    const currentPosition = readModalPosition(content);
+    const rect = resolveModalContentBounds(content, currentPosition);
     const width = Math.max(rect.width, MIN_MODAL_SIZE);
     const height = Math.max(rect.height, MIN_MODAL_SIZE);
-    const currentPosition = getTransformTranslate(content);
-    const bounded = normalizeDragPosition(content, currentPosition ?? { x: 0, y: 0 }, width, height);
-    const pointerOffsetX = clampNumber(point.clientX - rect.left, 0, width);
-    const pointerOffsetY = clampNumber(point.clientY - rect.top, 0, height);
+    const bounded = normalizeDragPosition(content, currentPosition, width, height);
+    const pointerOffsetX = point.clientX - rect.left - (bounded.x - currentPosition.x);
+    const pointerOffsetY = point.clientY - rect.top - (bounded.y - currentPosition.y);
     state.dragState.set(modalId, {
         isDragging: true,
         isFullscreenRestorePending: false,

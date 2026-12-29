@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { DOMTarget } from '@core/dom/dom.ts';
-import { i18n } from '@core/i18n/index.ts';
 import { attachViewportResize, createStandardSearch, getTabsComponent, initializeTabs, registerUnsavedChangesProtection, updateGridPosition } from '@core/routing/pages/basepagelayout/actions.ts';
 import { cleanupBasePageLayoutTransientState } from '@core/routing/pages/basepagelayout/cleanup.ts';
 import type { BasePageLayoutHost } from '@core/routing/pages/basepagelayout/contracts.ts';
@@ -10,6 +9,7 @@ import { attachExternalLinkConfirmation, bindHeaderActionMenu, bindPrefixedHeade
 import { refreshHeaderActionsLayout } from '@core/routing/pages/basepagelayout/dom.ts';
 import { createLayoutHeaderActionMenuCallbacks, queueLayoutHeaderActionsLayoutUpdate, queueLayoutHeaderActionsLayoutUpdateForMutation, resolveLayoutHeaderActionContext, resolveLayoutHeaderActionsRoot } from '@core/routing/pages/basepagelayout/headerActions.ts';
 import { updateHeaderStatCard } from '@core/routing/pages/basepagelayout/headerStats.ts';
+import { bindHeaderStatsPresentation } from '@core/routing/pages/basepagelayout/headerStatsPresentation.ts';
 import { applyHeaderStatsLayoutNow, cleanupLayoutState, queueResponsiveLayoutUpdate, setupHeaderStatsLayout, setupResponsiveLayout, updateResponsiveLayout, type ResponsiveLayoutCallbacks } from '@core/routing/pages/basepagelayout/layout.ts';
 import { createBasePageLayoutState, type BasePageLayoutState } from '@core/routing/pages/basepagelayout/state.ts';
 import { attachHeaderAnimator, onHide } from '@core/routing/pages/basepagelayout/transitions.ts';
@@ -17,6 +17,7 @@ import { buildHeaderStatsMarkup, buildStandardHeaderMarkup } from '@core/routing
 import type { AttachViewportResizeOptions, CreateStandardSearchOptions, GenerateStandardHeaderOptions, GridPosition, HeaderStatDefinition, StandardSearchResult, UnsavedChangesGuardOptions } from '@core/routing/pages/pagetypes/public.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import { isString } from '@core/typeGuards.ts';
+import { runCleanupStepCollectingFailure, throwCollectedCleanupFailures } from '@core/lifecycle/cleanup.ts';
 import type { TabsComponent } from '@core/ui/controls/Tabs.ts';
 import type { TabsOptions } from '@core/ui/controls/tabs/types.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
@@ -44,7 +45,6 @@ interface PageLayoutControls {
     getActionsMenuBreakpoint?: (() => number) | undefined;
     getActionsMenuSidebarState?: (() => boolean) | undefined;
     onActionsMenuCollapsedChange?: ((collapsed: boolean) => void) | undefined;
-    collapseActionsMenuToFit?: boolean | undefined;
     onTabChange?: ((target: string, previousTarget?: string | null) => void) | undefined;
     onResponsiveLayout?: (() => void) | undefined;
     updateCheckerboard?: (() => void) | undefined;
@@ -178,11 +178,14 @@ class PageLayout implements PageLayoutContract {
     }
 
     setupResponsive(): void {
-        setupResponsiveLayout(this.#host, this.#state, this.#responsiveCallbacks());
+        setupResponsiveLayout(this.#host, this.#state, this.#responsiveCallbacks(), this.#pageDom.requireHTMLElement('[data-section]', this.#pageDom.resolveContext()));
     }
 
     setupHeaderStats(): void {
+        const existingLayouts = this.#state.headerStatsLayouts;
         setupHeaderStatsLayout(this.#host, this.#state);
+        if (this.#state.headerStatsLayouts === existingLayouts) return;
+        for (const { container } of this.#state.headerStatsLayouts ?? []) this.#host.trackDisposable(bindHeaderStatsPresentation(this.#host, container));
     }
 
     applyHeaderStats(scope?: Element | null): void {
@@ -194,7 +197,7 @@ class PageLayout implements PageLayoutContract {
     }
 
     generateHeader(options: GenerateStandardHeaderOptions = {}): TrustedHtml {
-        return buildStandardHeaderMarkup({ pageId: this.#host.pageId, isDetached: () => this.#host.services.isDetached(), getIconSync: (icon, iconOptions) => this.#host.services.getIconSync(icon, iconOptions) }, options);
+        return buildStandardHeaderMarkup({ pageId: this.#host.pageId, headerStatsCollapsed: this.#host.services.loadFromStorage(`header_stats_collapsed_${this.#host.pageId}`) === true, isDetached: () => this.#host.services.isDetached(), getIconSync: (icon, iconOptions) => this.#host.services.getIconSync(icon, iconOptions) }, options);
     }
 
     generateStats(statDefinitions: HeaderStatDefinition[] = []): TrustedHtml {
@@ -204,12 +207,8 @@ class PageLayout implements PageLayoutContract {
     updateHeaderStat(id: string, label: string, value: number | string): void {
         const valueElement = this.#host.getUI(id);
         if (!valueElement) return;
-        if (typeof value === 'number') {
-            updateHeaderStatCard({ pageDom: this.#pageDom }, valueElement, label, i18n.formatNumber(value));
-            return;
-        }
         updateHeaderStatCard({ pageDom: this.#pageDom }, valueElement, label, value);
-        if (valueElement instanceof HTMLElement) setTooltipText(valueElement, value);
+        if (typeof value === 'string' && valueElement instanceof HTMLElement) setTooltipText(valueElement, value);
     }
 
     attachHeaderAnimator(): void {
@@ -228,8 +227,7 @@ class PageLayout implements PageLayoutContract {
             createLayoutHeaderActionMenuCallbacks({
                 ...(this.#controls.getActionsMenuBreakpoint ? { getActionsMenuBreakpoint: this.#controls.getActionsMenuBreakpoint } : {}),
                 ...(this.#controls.getActionsMenuSidebarState ? { getActionsMenuSidebarState: this.#controls.getActionsMenuSidebarState } : {}),
-                ...(this.#controls.onActionsMenuCollapsedChange ? { onActionsMenuCollapsedChange: this.#controls.onActionsMenuCollapsedChange } : {}),
-                collapseActionsMenuToFit: this.#controls.collapseActionsMenuToFit ?? true
+                ...(this.#controls.onActionsMenuCollapsedChange ? { onActionsMenuCollapsedChange: this.#controls.onActionsMenuCollapsedChange } : {})
             })
         );
     }
@@ -258,22 +256,30 @@ class PageLayout implements PageLayoutContract {
     }
 
     attachViewportResize(handler: () => void, options: AttachViewportResizeOptions = {}): () => void {
-        return attachViewportResize(this.#host, this.#state, handler, options);
+        return attachViewportResize(this.#host, this.#pageDom.requireHTMLElement('[data-section]', this.#pageDom.resolveContext()), handler, options);
     }
 
     async hide(): Promise<void> {
+        this.#state.pageActionsMenu?.hide(false);
         await onHide(this.#host, this.#pageDom.getContext() ? this.#pageHost.getSection() : null);
     }
 
     async cleanup(): Promise<void> {
-        cleanupLayoutState(this.#state, this.#pageDom.getContext());
-        cleanupBasePageLayoutTransientState(this.#state);
+        const failures: Error[] = [];
+        runCleanupStepCollectingFailure(() => cleanupLayoutState(this.#state, this.#pageDom.getContext()), failures);
+        runCleanupStepCollectingFailure(() => cleanupBasePageLayoutTransientState(this.#state), failures);
+        throwCollectedCleanupFailures(failures);
     }
 
     destroy(): void {
-        cleanupBasePageLayoutTransientState(this.#state);
-        this.#classMutationDisposer?.();
+        const failures: Error[] = [];
+        runCleanupStepCollectingFailure(() => cleanupLayoutState(this.#state, this.#pageDom.getContext()), failures);
+        runCleanupStepCollectingFailure(() => cleanupBasePageLayoutTransientState(this.#state), failures);
+        runCleanupStepCollectingFailure(() => this.#state.pageActionsMenuStyleScope?.release(), failures);
+        runCleanupStepCollectingFailure(() => this.#classMutationDisposer?.(), failures);
+        this.#state.pageActionsMenuStyleScope = null;
         this.#classMutationDisposer = null;
+        throwCollectedCleanupFailures(failures);
     }
 }
 

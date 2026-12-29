@@ -29,18 +29,6 @@ interface ApplyDefaultToolsToggleChangeOptions {
     updateApplyState: () => void;
 }
 
-interface ApplyToolModeTabChangeOptions {
-    host: ConversationSettingsHost;
-    tabElement: Element;
-    activeToolTab: McpToolMode;
-    setActiveToolTab: (mode: McpToolMode) => void;
-    readMcpConfig: () => McpConfig | null;
-    readFormValues: () => McpFormValues | null;
-    renderConfig: (config: McpConfig) => void;
-    handleDefaultToolsModalOpen: () => void;
-    updateApplyState: () => void;
-}
-
 interface ApplyToolModeResetOptions {
     host: ConversationSettingsHost;
     activeToolTab: McpToolMode;
@@ -153,21 +141,6 @@ const applyDefaultToolsToggleChange = ({ host, element, activeToolTab, modalRoot
     updateApplyState();
 };
 
-const applyToolModeTabChange = ({ host, tabElement, activeToolTab, setActiveToolTab, readMcpConfig, readFormValues, renderConfig, handleDefaultToolsModalOpen, updateApplyState }: ApplyToolModeTabChangeOptions): void => {
-    const modeValue = readData(host, tabElement, 'toolMode');
-    if (!isMcpToolMode(modeValue) || activeToolTab === modeValue) {
-        return;
-    }
-
-    setActiveToolTab(modeValue);
-    const renderConfigValue = resolveMcpConfigSnapshot(readMcpConfig(), readFormValues());
-    if (renderConfigValue) {
-        renderConfig(renderConfigValue);
-    }
-    handleDefaultToolsModalOpen();
-    updateApplyState();
-};
-
 const applyToolModeReset = ({ host, activeToolTab, modalRoot, defaultToolsModalRoot, canonicalToolDefaults, applyServerToolAvailability: applyToolAvailability, readFormValues, updateApplyState }: ApplyToolModeResetOptions): void => {
     const canonicalTools = resolveCanonicalToolsForMode(canonicalToolDefaults, activeToolTab);
     if (!canonicalTools) {
@@ -182,5 +155,5 @@ const applyToolModeReset = ({ host, activeToolTab, modalRoot, defaultToolsModalR
     updateApplyState();
 };
 
-export { applyDefaultToolsToggleChange, applyToolModeReset, applyToolModeTabChange, buildMcpConfigUpdatePlan, hasMcpConfigChanges, resolveInitialToolTab, resolveMcpConfigSnapshot };
+export { applyDefaultToolsToggleChange, applyToolModeReset, buildMcpConfigUpdatePlan, hasMcpConfigChanges, resolveInitialToolTab, resolveMcpConfigSnapshot };
 export type { McpConfigUpdatePlan };

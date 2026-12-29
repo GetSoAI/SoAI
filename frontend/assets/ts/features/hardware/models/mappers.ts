@@ -3,6 +3,7 @@
 
 import type { HardwareCpuSnapshot, HardwareGpuSnapshot, HardwareNetworkInterface, HardwareVolumeSnapshot } from '@core/api/contracts/hardwareContractTypes.ts';
 import { resolveHardwareObservation } from '@core/api/contracts/hardwareComponentObservationContracts.ts';
+import { isGpuComputeCandidate } from '@core/hardwareSnapshot.ts';
 import { clampPercent } from '@core/primitives/clampNumber.ts';
 import { isFiniteNumber, isPlainObject, isString } from '@core/typeGuards.ts';
 import { DEFAULT_IGNORED_FILESYSTEMS, DEFAULT_IGNORED_MOUNTS, DEFAULT_MIN_VOLUME_CAPACITY_GB } from '@features/hardware/models/constants.ts';
@@ -24,7 +25,7 @@ const getCpuDevices = (snapshot: HardwareSnapshot | null | undefined): HardwareC
 
 const isComputeGpuDevice = (gpu: HardwareGpuSnapshot): boolean => {
     const displayAdapterType = gpu.displayAdapterType;
-    return gpu.computeCapable !== false && !(isString(displayAdapterType) && displayAdapterType.trim());
+    return isGpuComputeCandidate(gpu) && !(isString(displayAdapterType) && displayAdapterType.trim());
 };
 
 const getGpuDevices = (snapshot: HardwareSnapshot | null | undefined): HardwareGpuSnapshot[] => {

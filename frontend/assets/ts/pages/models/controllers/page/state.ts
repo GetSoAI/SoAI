@@ -1,6 +1,7 @@
 /* SoAI - Models page state [frontend/assets/ts/pages/models/controllers/page/state.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { getCatalogModel, isModelDiscoveryItem } from '@pages/models/state/modelDiscoveryState.ts';
 import { normalizeModelRecord } from '@core/models/modelRecordNormalization.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { toJsonCompatibleValue } from '@core/primitives/clone.ts';
@@ -19,7 +20,7 @@ const isModelData = (value: ResourceIncomingValue | null | undefined): value is 
 };
 
 const normalizeModelRecordStrict = (item: ResourceIncomingValue | null | undefined, context: string): ModelRecord => {
-    if (item === null || item === undefined) {
+    if (item === null || item === undefined || isModelDiscoveryItem(item)) {
         throw new TypeError(`${context} requires a model record`);
     }
     const jsonItem = isJsonValue(item) ? item : toJsonCompatibleValue(item);
@@ -34,16 +35,8 @@ const getAllModels = (collection: { getAll(): ResourceItem[] }): ModelRecord[] =
     const allItems = collection.getAll();
     const models: ModelRecord[] = [];
     for (const item of allItems) {
-        models.push(normalizeModelRecordStrict(item, 'ModelsPage.getAllModels'));
-    }
-    return models;
-};
-
-const getFilteredModels = (collection: { getFiltered(): ResourceItem[] }): ModelRecord[] => {
-    const filteredItems = collection.getFiltered();
-    const models: ModelRecord[] = [];
-    for (const item of filteredItems) {
-        models.push(normalizeModelRecordStrict(item, 'ModelsPage.getFilteredModels'));
+        const catalogModel = isModelDiscoveryItem(item) ? getCatalogModel(item) : item;
+        if (catalogModel) models.push(normalizeModelRecordStrict(catalogModel, 'ModelsPage.getAllModels'));
     }
     return models;
 };
@@ -57,6 +50,7 @@ const getItemSearchFields = (
         getModelProvider: (item: ResourceItem | null | undefined) => string;
     }
 ): string[] => {
+    model = getCatalogModel(model) ?? model;
     if (!isObject(model)) {
         return [];
     }
@@ -73,4 +67,4 @@ const matchesProviderFilter = (model: ResourceItem | null | undefined, filterPro
     return true;
 };
 
-export { getAllModels, getFilteredModels, getItemSearchFields, isModelData, matchesProviderFilter, normalizeModelRecordStrict };
+export { getAllModels, getItemSearchFields, isModelData, matchesProviderFilter, normalizeModelRecordStrict };

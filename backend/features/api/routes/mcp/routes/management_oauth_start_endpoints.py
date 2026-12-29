@@ -54,9 +54,9 @@ async def start_mcp_oauth(
             user_id=current_user["id"],
         )
     except ValidationError as exception:
-        raise_invalid_request(request, str(exception))
+        raise_invalid_request(request, str(exception), error_type=str(exception.code))
     except OAuthError as exception:
-        raise_invalid_request(request, str(exception))
+        raise_invalid_request(request, str(exception), error_type=exception.code.value)
     except StateError as exception:
         raise_server_error(request, str(exception), error_type="invalid_server_state")
     return JSONResponse(content=result)

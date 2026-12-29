@@ -8,11 +8,13 @@ from typing import TYPE_CHECKING
 
 from playwright.async_api import Error
 
+from core.concurrency.wait_race import WaitRaceOutcome
 from core.mcp.argument_shapes import require_trimmed_bounded_string_value
 from core.validation.integers import is_strict_int
 from mcp.tools.argument_fields import require_allowed_keys
 from mcp.tools.argument_scalars import parse_optional_int_strict
 from mcp.tools.browser.action_preflight import prepare_action_page_preflight
+from mcp.tools.browser.dialog_interruption import run_until_dialog
 from mcp.tools.browser.download_support import downloads_to_dicts
 from mcp.tools.browser.interaction_failures import (
     raise_if_dialog_pending,
@@ -32,7 +34,10 @@ from mcp.tools.browser.timeouts import build_wall_clock_timeout_sec
 from mcp.tools.error import MCPToolError, build_invalid_params_error, get_arg
 
 if TYPE_CHECKING:
+    from playwright.async_api import Page
+
     from core.types.json import JSONDict, JSONValue
+    from mcp.tools.browser.types import BrowserSessionState
     from mcp.tools.internal_protocols import MCPUtilityToolsProtocol
 
 __all__ = ("tool_browser_eval",)
@@ -111,6 +116,38 @@ def _resolve_result_type(value: JSONValue) -> str:
     return "unknown"
 
 
+async def _evaluate_after_dom_ready(
+    page: Page,
+    *,
+    script: str,
+    arg: JSONValue,
+    timeout_ms: int,
+) -> JSONValue:
+    await page.wait_for_load_state("domcontentloaded", timeout=timeout_ms)
+    raw_result: JSONValue = await page.evaluate(_wrap_as_function_body(script), arg)
+    return raw_result
+
+
+def _build_dialog_opened_error(state: BrowserSessionState) -> MCPToolError:
+    dialog = state.dialogs[-1] if state.dialogs else None
+    dialog_type = dialog.type if dialog is not None else "browser"
+    return MCPToolError(
+        -32603,
+        (
+            f"browser_eval could not finish because the page opened a blocking {dialog_type} "
+            "dialog while the script was running, and page scripts stay paused until it is "
+            "handled. Call browser_dialog(action='list'), then accept or dismiss the dialog. The "
+            "script resumes on its own afterwards, so do not run it again; its return value is "
+            "not reported."
+        ),
+        {
+            "dialog_opened": True,
+            "dialog_id": dialog.dialog_id if dialog is not None else None,
+            "dialog_type": dialog.type if dialog is not None else None,
+        },
+    )
+
+
 async def tool_browser_eval(
     utility_tools: MCPUtilityToolsProtocol,
     arguments: JSONDict,
@@ -131,8 +168,6 @@ async def tool_browser_eval(
             downloads_dir = preflight.downloads_dir
             page = preflight.page
             raise_if_dialog_pending(state, tool_name="browser_eval")
-
-        raw_result: JSONValue
         try:
             async with asyncio.timeout(
                 build_wall_clock_timeout_sec(
@@ -142,11 +177,23 @@ async def tool_browser_eval(
                     buffer_sec=10.0,
                 ),
             ):
-                await page.wait_for_load_state("domcontentloaded", timeout=timeout_ms)
-                raw_result = await page.evaluate(_wrap_as_function_body(script), arg)
+                evaluation = await run_until_dialog(
+                    page,
+                    _evaluate_after_dom_ready(
+                        page,
+                        script=script,
+                        arg=arg,
+                        timeout_ms=timeout_ms,
+                    ),
+                )
         except (TimeoutError, Error) as exception:
             rewritten = rewrite_interaction_exception(exception, tool_name="browser_eval")
             if rewritten is not None:
+                await require_browser_page_output_allowed(
+                    utility_tools,
+                    page,
+                    tool_name="browser_eval",
+                )
                 raise rewritten from exception
             if isinstance(exception, Error) and not str(exception).strip():
                 raise MCPToolError(
@@ -161,6 +208,8 @@ async def tool_browser_eval(
                 state=state,
                 downloads_dir=downloads_dir,
             )
+            if evaluation.outcome is WaitRaceOutcome.EVENT_TRIGGERED:
+                raise _build_dialog_opened_error(state)
             await require_browser_page_output_allowed(
                 utility_tools,
                 page,
@@ -171,7 +220,7 @@ async def tool_browser_eval(
                 state=state,
                 reason="browser_eval",
             )
-            result: JSONValue = raw_result
+            result: JSONValue = evaluation.value
             return {
                 "evaluated": True,
                 "result": result,

@@ -54,8 +54,15 @@ const shouldResetModeToolSelection = (mcpSettings: ConversationMcpSettings | nul
     return selectedTools === null || selectedTools.length === 0;
 };
 
-const mergeMcpPatch = (patch: ConversationModelSettingsUpdate, updates: ConversationMcpSettingsUpdate): void => {
-    patch.mcp = { ...(patch.mcp ?? {}), ...updates };
+const buildAgentModeSettingsPatch = (modelSettings: ConversationModelSettings, mode: AgentMode): ConversationModelSettingsUpdate => {
+    const currentMcp = modelSettings.mcp ?? null;
+    const toolsWereEnabled = currentMcp?.toolsEnabled === true;
+    const resetTools = shouldResetModeToolSelection(currentMcp, mode);
+    const toolsEnabled = isToolAgentMode(mode) || (toolsWereEnabled && !resetTools);
+    const mcp: ConversationMcpSettingsUpdate = {};
+    if (toolsEnabled !== toolsWereEnabled) mcp.toolsEnabled = toolsEnabled;
+    if (isToolAgentMode(mode) && resetTools) mcp[resolveMcpToolFieldForAgentMode(mode)] = null;
+    return { agent: { mode }, ...(Object.keys(mcp).length ? { mcp } : {}) };
 };
 
 const selectAndPersistAgentMode = async (host: AgentModeControllerHost, targetMode: AgentMode | null): Promise<void> => {
@@ -75,26 +82,15 @@ const selectAndPersistAgentMode = async (host: AgentModeControllerHost, targetMo
     const agentSettings = ensureAgentSettings(conversation);
     agentSettings.mode = nextMode;
     const currentMcpSettings = conversation.modelSettings.mcp ?? null;
-    const currentToolsEnabled = currentMcpSettings?.toolsEnabled ?? null;
-    const shouldEnableTools = isToolAgentMode(nextMode) && currentToolsEnabled !== true;
-    const targetToolsEnabled = shouldEnableTools || currentToolsEnabled === true;
-    const shouldResetToolsForNextMode = isToolAgentMode(nextMode) && targetToolsEnabled && shouldResetModeToolSelection(currentMcpSettings, nextMode);
+    const patch = buildAgentModeSettingsPatch(conversation.modelSettings, nextMode);
+    const targetToolsEnabled = patch.mcp?.toolsEnabled;
     const hadMcpSettings = currentMcpSettings !== null;
     const previousToolsEnabled = currentMcpSettings?.toolsEnabled;
-    if (shouldEnableTools) {
-        ensureMcpSettings(conversation).toolsEnabled = true;
+    if (typeof targetToolsEnabled === 'boolean') {
+        ensureMcpSettings(conversation).toolsEnabled = targetToolsEnabled;
     }
     host.onModeChanged(conversation.id, nextMode);
     try {
-        const patch: ConversationModelSettingsUpdate = {
-            agent: { mode: nextMode }
-        };
-        if (shouldEnableTools) {
-            mergeMcpPatch(patch, { toolsEnabled: true });
-        }
-        if (shouldResetToolsForNextMode) {
-            mergeMcpPatch(patch, { [resolveMcpToolFieldForAgentMode(nextMode)]: null });
-        }
         await host.updateConversationSettings(conversation.id, patch);
     } catch (error) {
         if (!hadAgentSettings) {
@@ -106,7 +102,7 @@ const selectAndPersistAgentMode = async (host: AgentModeControllerHost, targetMo
         } else {
             agentSettings.mode = previousAgentModeValue;
         }
-        if (shouldEnableTools) {
+        if (typeof targetToolsEnabled === 'boolean') {
             if (!hadMcpSettings) {
                 delete conversation.modelSettings.mcp;
             } else {
@@ -135,5 +131,5 @@ const handleExternalModeChange = (host: ExternalAgentModeChangeHost, conversatio
     host.onModeChanged(conversationId, newMode);
 };
 
-export { handleExternalModeChange, selectAndPersistAgentMode };
+export { buildAgentModeSettingsPatch, handleExternalModeChange, selectAndPersistAgentMode };
 export type { AgentModeControllerHost, AgentModeConversation, ExternalAgentModeChangeHost };

@@ -10,11 +10,15 @@ from typing import TYPE_CHECKING, override
 
 from core.errors.exceptions import StateError
 from core.errors.payload import ErrorPublicPayload
+from core.openai.completion_token_progress import CompletionTokenProgressSampler
+from core.openai.model_output_contract_errors import is_malformed_provider_stream_error
+from core.openai.provider_replay import read_provider_replay
 from core.openai.stream_transcript.transcript import OpenAIStreamTranscript
 from core.runtime.request_context import RequestContext
 from core.streaming.protocols import StreamGeneratorStateProtocol
 from core.tasks.enums import TaskStatus
 from core.tasks.task_public_fields import resolve_public_task_terminal_fields
+from core.timing.monotonic import monotonic_ms
 from features.agent.internal_protocols import (
     AgentStreamingInferenceOutcome,
     AgentStreamingInferenceRunnerProtocol,
@@ -78,6 +82,8 @@ class StreamingInferenceRunnerCallbacks(StreamingRunnerCallbackBases):
     should_skip_error_chunk: Callable[[str, tuple[str, str]], Awaitable[bool]]
     read_cancel_state: Callable[[str], Awaitable[tuple[bool, str | None]]]
     resolve_stream_id: Callable[[StreamingIterationSession, JSONDict | None], str | None]
+    create_progress_sampler: Callable[[Task], CompletionTokenProgressSampler] | None = None
+    on_completion_progress: Callable[[int, int], None] | None = None
     public_error_state: StreamGeneratorStateProtocol | None = None
     read_terminal_task: Callable[[str], Awaitable[Task | None]] | None = None
 
@@ -176,6 +182,8 @@ class StreamingInferenceRunner(AgentStreamingInferenceRunnerProtocol):
             iteration_index,
             iteration_task.task_id,
         )
+        if self.callbacks.public_error_state is not None:
+            self.callbacks.public_error_state.public_error = None
         stream_state = StreamGeneratorState()
         stream_transcript = self.callbacks.create_stream_transcript(iteration_task)
         stream_generator = self.callbacks.create_stream_generator(
@@ -195,12 +203,32 @@ class StreamingInferenceRunner(AgentStreamingInferenceRunnerProtocol):
                     and terminal_task.error_type == "timeout_error"
                 ):
                     return False
+            public_error = stream_state.public_error
+            if public_error is not None and is_malformed_provider_stream_error(
+                code=public_error.code, details=public_error.details
+            ):
+                return True
             return await self.callbacks.should_skip_error_chunk(
                 effective_cancellation_id,
                 parsed_error,
             )
 
+        sampler = (
+            self.callbacks.create_progress_sampler(iteration_task)
+            if self.callbacks.create_progress_sampler is not None
+            else None
+        )
+
+        def sample_progress(*, force: bool = False) -> None:
+            if sampler is None or self.callbacks.on_completion_progress is None:
+                return
+            observed_at_ms = monotonic_ms()
+            token_delta = sampler.sample(stream_transcript, now_ms=observed_at_ms, force=force)
+            if token_delta > 0:
+                self.callbacks.on_completion_progress(token_delta, observed_at_ms)
+
         async def deliver_bytes(chunk: bytes) -> None:
+            sample_progress()
             if (
                 self.callbacks.public_error_state is not None
                 and stream_state.public_error is not None
@@ -210,16 +238,20 @@ class StreamingInferenceRunner(AgentStreamingInferenceRunnerProtocol):
             if delivery is not None:
                 await delivery
 
-        finalized_payload, captured_error = await self.iteration_session.collect_payload(
-            stream_generator,
-            stream_transcript,
-            stream_state,
-            deliver_bytes,
-            on_visible_deltas,
-            on_tool_calls_detected,
-            should_skip_error_chunk,
-        )
+        try:
+            finalized_payload, captured_error = await self.iteration_session.collect_payload(
+                stream_generator,
+                stream_transcript,
+                stream_state,
+                deliver_bytes,
+                on_visible_deltas,
+                on_tool_calls_detected,
+                should_skip_error_chunk,
+            )
+        finally:
+            sample_progress(force=True)
         cancelled, cancel_reason = await self.callbacks.read_cancel_state(effective_cancellation_id)
+        provider_replay = None
         if self.callbacks.read_terminal_task is not None:
             terminal_task = await self.callbacks.read_terminal_task(iteration_task.task_id)
             if terminal_task is not None and terminal_task.status in {
@@ -227,9 +259,13 @@ class StreamingInferenceRunner(AgentStreamingInferenceRunnerProtocol):
                 TaskStatus.FAILED,
             }:
                 cancelled = False
+                if terminal_task.status == TaskStatus.COMPLETED:
+                    provider_replay = read_provider_replay(terminal_task.result)
                 if terminal_task.status == TaskStatus.FAILED:
                     stream_state.stream_successful = False
                     terminal_fields = resolve_public_task_terminal_fields(terminal_task)
+                    if terminal_task.error_type == "timeout_error":
+                        stream_state.public_error = None
                     if terminal_task.public_error_message is not None:
                         stream_state.public_error = (
                             replace(
@@ -268,6 +304,7 @@ class StreamingInferenceRunner(AgentStreamingInferenceRunnerProtocol):
                 error_type = "server_error"
         return AgentStreamingInferenceOutcome(
             payload=finalized_payload.payload,
+            provider_replay=provider_replay,
             stream_successful=bool(stream_state.stream_successful),
             done_sent=stream_state.done_sent,
             stream_id=self.callbacks.resolve_stream_id(

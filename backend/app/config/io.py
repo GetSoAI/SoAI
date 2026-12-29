@@ -172,7 +172,9 @@ class ConfigIO:
             )
 
         try:
-            async with async_guarded_file_lock(lock_path, timeout=5, on_timeout=_on_lock_timeout):
+            async with async_guarded_file_lock(
+                lock_path, timeout=5, on_timeout=_on_lock_timeout, preserve_lock_file=True
+            ):
                 raw_bytes, _ = await asyncio.to_thread(_read_file_snapshot, config_path)
                 raw_contents, current_hash = _decode_file_snapshot(raw_bytes, config_path)
             return (raw_contents, current_hash)

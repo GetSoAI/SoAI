@@ -11,8 +11,8 @@ const readWord = (words: Uint32Array, index: number): number => {
 
 const rotateRight = (value: number, distance: number): number => (value >>> distance) | (value << (32 - distance));
 
-const sha256Hex = (value: string): string => {
-    const encoded = new TextEncoder().encode(value);
+const sha256Hex = (value: string | Uint8Array): string => {
+    const encoded = typeof value === 'string' ? new TextEncoder().encode(value) : value;
     const padded = new Uint8Array(Math.ceil((encoded.length + 9) / 64) * 64);
     padded.set(encoded);
     padded[encoded.length] = 0x80;

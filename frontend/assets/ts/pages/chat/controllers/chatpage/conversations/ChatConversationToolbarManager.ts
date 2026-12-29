@@ -1,11 +1,13 @@
 /* SoAI - Chat conversation toolbar and archived conversation ownership [frontend/assets/ts/pages/chat/controllers/chatpage/conversations/ChatConversationToolbarManager.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { deleteConfirmedModelConversations } from '@pages/chat/controllers/conversationDeletionDomain.ts';
+import { peopleThreadId } from '@core/chat/conversationIdentifier.ts';
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import { requireNonNull } from '@core/assertions.ts';
 import type { SanitizerApi } from '@core/pagecontext/public.ts';
 import type { ChatPageApi } from '@features/chat/public.ts';
-import { initializeConversationToolbarForPage, runBatchArchiveForPage, runBatchCloneForPage, runBatchDeleteForPage, type ToolbarWiringHost } from '@pages/chat/controllers/chatpage/construction/toolbarWiring.ts';
+import { initializeConversationToolbarForPage, runBatchArchiveForPage, runConversationCloneForPage, runBatchDeleteForPage, type ToolbarWiringHost } from '@pages/chat/controllers/chatpage/construction/toolbarWiring.ts';
 import { ArchivedConversationsModalController } from '@pages/chat/controllers/modals/archivedconversations/ArchivedConversationsModalController.ts';
 import type { ConversationToolbarController } from '@pages/chat/widgets/conversationtoolbar/toolbarController.ts';
 import type { ChatUiTaskScopeHost } from '@pages/chat/controllers/chatpage/runtime/ChatUiTaskScopeManager.ts';
@@ -59,6 +61,15 @@ class ChatConversationToolbarManager {
         this.#requireController().exitSelectMode();
     }
 
+    selectConversation(conversationId: string): void {
+        if (!this.#page.conversationState.conversations.has(conversationId) && !this.#page.conversationState.peopleCatalog?.participant(conversationId)) throw new Error('Conversation is required for selection');
+        this.#requireController().enterSelectMode(conversationId);
+    }
+
+    selectedIds(): readonly string[] {
+        return this.#page.conversationSelection.list();
+    }
+
     isSelectionActive(): boolean {
         return this.#page.conversationSelection.isActive();
     }
@@ -75,8 +86,12 @@ class ChatConversationToolbarManager {
         await runBatchDeleteForPage(this.#page, this.#requireController());
     }
 
+    async cloneConversation(conversationId: string): Promise<void> {
+        await runConversationCloneForPage(this.#page, this.#requireController(), conversationId);
+    }
+
     async executeBatchClone(): Promise<void> {
-        await runBatchCloneForPage(this.#page, this.#requireController());
+        await runConversationCloneForPage(this.#page, this.#requireController());
     }
 
     async executeBatchArchive(): Promise<void> {
@@ -92,28 +107,35 @@ class ChatConversationToolbarManager {
                 pageContext: this.#page.pageContext,
                 api: this.#page.api,
                 getCachedIcon: (name, options) => this.#page.presentation.cachedIcon(name, options),
-                openConversationEnsuringLoaded: (conversationId) => this.#page.conversationView.requireActions().openConversationEnsuringLoaded(conversationId),
-                deleteArchivedConversations: (conversationIds) => this.deleteArchivedConversations(conversationIds),
+                archivedPeople: async (signal, modalSignal) => this.#page.conversationState.peopleCatalog?.archived(signal, modalSignal) ?? [],
+                openConversationEnsuringLoaded: (conversationId) => {
+                    const thread = peopleThreadId(conversationId);
+                    if (thread) this.#page.taskScope.run('chat:openArchivedConversations', async () => this.#page.conversationState.recipients?.open(thread));
+                    else this.#page.conversationView.requireActions().openConversationEnsuringLoaded(conversationId);
+                },
+                deleteArchivedConversations: (ids, removed) => this.deleteArchivedConversations(ids, removed),
                 refreshSidebarConversationList: () => this.#page.conversationRuntime.requireStorage().refreshConversationList()
             });
             await this.#archivedModal.open();
         });
     }
 
-    async deleteArchivedConversations(conversationIds: readonly string[]): Promise<readonly string[]> {
-        const deletedIds = await this.#page.taskScope.runResult('chat:batchOperation', () => this.#deleteArchivedConversationRecords(conversationIds));
-        if (deletedIds === undefined) {
-            throw new Error('Archived conversation delete task did not produce a result');
-        }
-        return deletedIds;
-    }
-
-    async #deleteArchivedConversationRecords(conversationIds: readonly string[]): Promise<readonly string[]> {
-        const mappedIds = conversationIds.filter((conversationId) => this.#page.conversationState.conversations.has(conversationId));
-        const unmappedIds = conversationIds.filter((conversationId) => !this.#page.conversationState.conversations.has(conversationId));
-        const deletedMappedIds = mappedIds.length === 0 ? [] : await this.#page.conversationView.requireActions().deleteConversations(mappedIds, { confirm: false, notify: false, batchNotify: true });
-        const deletedUnmappedIds = unmappedIds.length === 0 ? [] : [...(await this.#page.api.webui.chat.batchDelete(unmappedIds)).deletedIds];
-        return [...deletedMappedIds, ...deletedUnmappedIds];
+    async deleteArchivedConversations(conversationIds: readonly string[], removed: Set<string>): Promise<void> {
+        const completed = await this.#page.taskScope.runResult('chat:batchOperation', async () => {
+            const loaded: string[] = [];
+            const archived: string[] = [];
+            for (const id of conversationIds) {
+                if (this.#page.conversationState.conversations.has(id)) loaded.push(id);
+                else archived.push(id);
+            }
+            if (loaded.length) await deleteConfirmedModelConversations(this.#page, loaded, removed);
+            if (archived.length) {
+                const { deletedIds } = await this.#page.api.webui.chat.batchDelete(archived);
+                for (const id of deletedIds) removed.add(id);
+            }
+            return true;
+        });
+        if (!completed) throw new Error('Archived conversation delete task did not produce a result');
     }
 
     #requireController(): ConversationToolbarController {

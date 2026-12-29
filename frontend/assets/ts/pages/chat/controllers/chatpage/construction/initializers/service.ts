@@ -1,12 +1,16 @@
 /* SoAI - Chat page initializers service [frontend/assets/ts/pages/chat/controllers/chatpage/construction/initializers/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { requireTaskOperationsApi } from '@core/tasks/serviceAccess.ts';
+import { createDirectoryListingTaskObserver } from '@core/fileexplorerbrowser/directoryListingTask.ts';
+import { buildWebuiConversationSoaiPathThumbnailPath } from '@core/api/endpoints/webuiConversationPaths.ts';
 import { getAuthManager } from '@core/auth/public.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { WEBSOCKET_EVENT_CONTRACTS } from '@core/realtime/eventcontracts/registry.ts';
 import { subscribeManagedWebSocketContract } from '@core/realtime/websocketBatchSubscription.ts';
 import { isPlainObject } from '@core/typeGuards.ts';
-import { ChatAttachmentManager, ChatAttachmentProcessor, ChatAudioManager, ChatConversationSettingsManager, ChatTtsManager, ChatUIManager, cloneSoaiPathDraftRecordContentPart, type ConversationInputPreview, type ConversationSettingsHost, type SoaiPathDraftRecord } from '@features/chat/public.ts';
+import { ChatAttachmentTransfers, ChatAttachmentManager, ChatAttachmentProcessor, ChatAudioManager, ChatConversationSettingsManager, ChatTtsManager, ChatUIManager, cloneSoaiPathDraftRecordContentPart, type ConversationInputPreview, type ConversationSettingsHost, type SoaiPathDraftRecord } from '@features/chat/public.ts';
+import { bindWorkspaceRefresh } from '@pages/chat/controllers/chatpage/construction/initializers/workspaceRefreshController.ts';
 import { captureChatAttachmentIntake } from '@pages/chat/controllers/chatpage/construction/initializers/attachmentIntakeController.ts';
 import type { ChatControllerInitializationContext, Logger } from '@pages/chat/controllers/chatpage/construction/initializers/contracts.ts';
 import { requestConversationMessageWindow } from '@pages/chat/controllers/chatpage/construction/initializers/messageWindowPagingController.ts';
@@ -59,6 +63,8 @@ const initializeUIManager = (page: ChatControllerInitializationContext): void =>
             },
             session: {
                 isConversationFindOpen: () => page.state.viewState.conversationFindOpen,
+                privateDraft: () => page.state.conversationState.peopleSession,
+                privateTimeline: () => page.state.conversationState.peopleSession?.transcript ?? null,
                 getCurrentConversationId: () => page.state.conversationState.currentConversationId,
                 getCurrentConversation: () => page.sessions.conversationView.current(),
                 getCurrentModel: () => page.state.conversationState.currentModel,
@@ -73,6 +79,7 @@ const initializeUIManager = (page: ChatControllerInitializationContext): void =>
             navigation: page.state.settings.navigationMemory,
             messageManager: page.runtime.conversationRuntime.requireMessages(),
             hydrateToolImageProjection: (inputArguments) => page.platform.toolImages.hydrate(inputArguments),
+            renderCurrentConversation: () => page.sessions.conversationView.renderCurrent({ untilShown: true }),
             drafts: {
                 getAttachments: () => {
                     const manager = page.runtime.composerSurface.optionalAttachments();
@@ -81,11 +88,14 @@ const initializeUIManager = (page: ChatControllerInitializationContext): void =>
                 getRagIngestionStatus: () => page.sessions.messageSending.rag.currentStatus(),
                 getDraftKnowledgeAttachments: () => page.sessions.messageSending.rag.currentKnowledgeDrafts(),
                 refreshDraftKnowledgeAttachments: () => page.sessions.messageSending.rag.refreshKnowledgeDrafts(),
-                cancelRagIngestion: () => page.sessions.messageSending.rag.cancelCurrent(),
                 hasDispatchingConversationInput: () => {
                     const conversationId = page.state.conversationState.currentConversationId;
                     const manager = page.runtime.turnRuntime.optionalConversationInputs();
                     return conversationId !== null && manager !== null && manager.hasDispatchingInput(conversationId);
+                },
+                getQueueRead: () => {
+                    const conversationId = page.state.conversationState.currentConversationId;
+                    return conversationId === null ? null : (page.runtime.turnRuntime.optionalConversationInputs()?.getQueueRead(conversationId) ?? null);
                 },
                 getConversationInputs: () => {
                     const conversationId = page.state.conversationState.currentConversationId;
@@ -99,16 +109,19 @@ const initializeUIManager = (page: ChatControllerInitializationContext): void =>
                     const prompts = manager.getQueuedPrompts(conversationId);
                     const previews: ConversationInputPreview[] = prompts.map((prompt) => ({
                         inputId: prompt.inputId,
+                        acceptedAtMs: prompt.acceptedAtMs,
                         inputType: prompt.inputType === 'steer' ? 'steer' : 'prompt',
                         state: prompt.state,
                         text: prompt.text,
                         attachmentContent: prompt.attachmentContent,
+                        ...(prompt.pendingMediaCount === undefined ? {} : { pendingMediaCount: prompt.pendingMediaCount }),
                         isHeld: prompt.isHeld
                     }));
                     const retryable = manager.getRetryableRegeneration(conversationId);
                     if (retryable) {
                         previews.push({
                             inputId: retryable.inputId,
+                            acceptedAtMs: retryable.acceptedAtMs,
                             inputType: 'prompt',
                             state: 'regeneration_failed',
                             text: i18n.t('pageOutlet.retry'),
@@ -119,7 +132,11 @@ const initializeUIManager = (page: ChatControllerInitializationContext): void =>
                     return previews;
                 },
                 saveChatState: (force: boolean | undefined) => page.runtime.conversationRuntime.requireStorage().saveChatState(force),
-                requestMessageWindow: (direction) => requestConversationMessageWindow(page, pendingMessageWindowRequests, direction)
+                requestMessageWindow: (direction) => {
+                    const session = page.state.conversationState.peopleSession;
+                    if (session) session.requestWindow(direction);
+                    else requestConversationMessageWindow(page, pendingMessageWindowRequests, direction);
+                }
             },
             runtime: {
                 on: (target, event, handler, options) => page.page.pageResources.on(target, event, handler, options),
@@ -165,26 +182,28 @@ const initializeConversationSettingsManager = (page: ChatControllerInitializatio
             api: page.platform.api,
             conversationManager: {
                 ensureConversationPersisted: (conversation) => page.runtime.conversationRuntime.requireConversation().ensureConversationPersisted(conversation),
-                updateConversationSettings: (conversationId, patch) => page.runtime.conversationRuntime.requireConversation().updateConversationSettings(conversationId, patch)
+                updateConversationSettings: async (conversationId, patch) => {
+                    const result = await page.runtime.conversationRuntime.requireConversation().updateConversationSettings(conversationId, patch);
+                    if (Object.hasOwn(patch, 'workspacePath')) page.state.preferences.invalidateWorkspaceUpdate(conversationId);
+                    return result;
+                }
             },
             storageManager: {
                 saveState: (force?: boolean) => page.runtime.conversationRuntime.requireStorage().saveState(force)
             },
+            isPeopleConversation: () => page.state.conversationState.peopleThreadId !== null,
             getCurrentConversation: () => page.sessions.conversationView.current(),
             getCurrentModel: () => page.state.conversationState.currentModel,
+            awaitListingTask: createDirectoryListingTaskObserver(async () => await page.page.streaming.ensureRuntime()),
             isConversationExecuting: (conversationId) => page.sessions.conversationView.isExecuting(conversationId)
         },
         rag: {
-            getRagIngestionStatus: (conversationId) => page.sessions.messageSending.rag.statusForConversation(conversationId),
-            subscribeRagIngestionStatus: (handler) => page.sessions.messageSending.rag.subscribeStatus(handler),
-            startRagIngestion: async ({ conversationId, conversation, files, attachmentSource }) => {
-                await page.sessions.messageSending.rag.start({ conversationId, conversation, files, attachmentSource });
-            },
-            cancelRagIngestion: (conversationId) => page.sessions.messageSending.rag.cancel(conversationId)
+            getRagIngestionStatus: (conversationId) => page.sessions.messageSending.rag.statusForConversation(conversationId)
         },
         workflow: {
             isAdmin: () => getAuthManager().isAdmin(),
             applyMcpConfigToConversationModelSettings: (conversationId, config) => page.state.preferences.applyMcpConfig(conversationId, config),
+            captureWorkspaceUpdate: (conversationId) => page.state.preferences.captureWorkspaceUpdate(conversationId),
             updateConversationWorkspacePathConfig: (conversationId, config) => page.state.preferences.updateWorkspacePath(conversationId, config),
             prepareMcpDefaultsProjection: () => page.state.preferences.prepareMcpDefaultsProjection(),
             prepareRagDefaultsProjection: () => page.state.preferences.prepareRagDefaultsProjection(),
@@ -200,7 +219,7 @@ const initializeConversationSettingsManager = (page: ChatControllerInitializatio
                 return page.state.conversationState.models;
             },
             invalidateChatMarkup: (scope) => page.sessions.conversationView.invalidate(scope),
-            renderCurrentConversation: () => page.sessions.conversationView.renderCurrent(),
+            renderCurrentConversation: () => page.sessions.conversationView.renderCurrent({ untilShown: true }),
             refreshTokenCounterPreview: () => page.sessions.composer.refreshTokenCounterPreview()
         }
     };
@@ -217,7 +236,7 @@ const loadSoaiPathImagePreview = async (page: ChatControllerInitializationContex
         return null;
     }
     const contentPart = cloneSoaiPathDraftRecordContentPart(record);
-    const response = await page.platform.api.webui.chat.soaiPaths.download(conversationId, { contentPart: contentPart }, { rawResponse: true, signal });
+    const response = await page.platform.api.request('GET', buildWebuiConversationSoaiPathThumbnailPath(conversationId, contentPart), null, { rawResponse: true, signal });
     if (!(typeof Response === 'function' && response instanceof Response)) {
         throw new Error('SoAI path image preview download did not return a Response');
     }
@@ -239,27 +258,41 @@ const initializeAttachmentManager = (page: ChatControllerInitializationContext, 
     if (page.runtime.composerSurface.hasAttachments()) {
         return;
     }
-    const deletePhysicalAttachment = page.platform.api.webui.chat.attachments.delete;
+    const withdrawPhysicalUpload = page.platform.api.webui.chat.attachments.withdrawUpload;
     const uiManager = page.runtime.composerSurface.requireUi();
-    const attachmentProcessor = new ChatAttachmentProcessor({
-        api: page.platform.api,
-        runWithBoundary: <T>(scope: string, handler: () => Promise<T>) => page.page.pageLifecycle.run(scope, handler),
-        uiManager
-    });
+    const tasks = requireTaskOperationsApi();
+    const transfers = new ChatAttachmentTransfers(
+        tasks,
+        () => page.state.conversationState.currentConversationId,
+        (conversationId, clientId) => withdrawPhysicalUpload(conversationId, clientId)
+    );
+    const attachmentProcessor = new ChatAttachmentProcessor(page.platform.api);
     page.runtime.composerSurface.initializeAttachments(
         new ChatAttachmentManager({
+            transfers,
             captureIntake: () => captureChatAttachmentIntake(page),
             attachmentProcessor,
             uiManager,
             logger,
-            errorHandler: (err, title, options) => page.page.feedback.handle(err, title, options),
-            deletePhysicalAttachment: async (conversationId: string, attachmentId: string) => {
-                return await deletePhysicalAttachment(conversationId, attachmentId, { signal: page.page.pageLifecycle.signal() ?? undefined });
+            errorHandler: (error, title, message) => {
+                page.page.feedback.handle(error, title, { presentation: 'inline' });
+                page.page.feedback.error(message);
             },
+            withdrawPhysicalUpload: (conversationId, clientAttachmentId) => withdrawPhysicalUpload(conversationId, clientAttachmentId, { signal: page.page.pageLifecycle.signal() ?? undefined }),
             loadSoaiPathImagePreview: (record, signal) => loadSoaiPathImagePreview(page, record, signal),
+            loadAttachmentDraft: (conversationId, signal) => page.platform.api.webui.chat.draft.get(conversationId, { signal, timeoutMs: 5000 }),
+            loadPhysicalAttachmentStatus: (conversationId, attachmentId, signal) => page.platform.api.webui.chat.attachments.get(conversationId, attachmentId, { signal, timeoutMs: 5000 }),
+            subscribeConnected: (listener) => subscribeManagedWebSocketContract({ label: 'ChatAttachments', contract: WEBSOCKET_EVENT_CONTRACTS.lifecycle.connected, handler: listener }),
             subscribeAttachmentChanged: (listener) => subscribeManagedWebSocketContract({ label: 'ChatAttachments', contract: WEBSOCKET_EVENT_CONTRACTS.attachment.conversationChanged, handler: listener })
         })
     );
+    page.page.pageResources.track(
+        transfers.subscribeChanges(() => {
+            uiManager.updateAttachmentsPreview();
+            uiManager.updateInputState();
+        })
+    );
+    bindWorkspaceRefresh(page, logger);
 };
 
 const initializeAudioManager = (page: ChatControllerInitializationContext): void => {

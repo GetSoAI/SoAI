@@ -146,8 +146,10 @@ export const executeItemDeletionAction = async (context: CollectionDeletionConte
         owner: context.owner,
         title: confirmTitle,
         message: confirmMessage,
+        irreversible: true,
         confirmText: confirmButton,
-        cancelText: cancelLabel
+        cancelText: cancelLabel,
+        variant: 'delete'
     });
     if (!confirmed) {
         return;
@@ -184,7 +186,6 @@ export const executeItemDeletionAction = async (context: CollectionDeletionConte
 
         if (result?.success) {
             removeItemByIdAction(context, identifier, true);
-            card?.remove();
         }
         context.showSuccess(resolveDeleteSuccessMessage(result, successMessage));
     } catch (error) {

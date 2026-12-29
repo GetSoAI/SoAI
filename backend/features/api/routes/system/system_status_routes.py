@@ -54,8 +54,6 @@ def _get_restart_state_snapshot(
 def _collect_security_posture(
     api_context: ApiContext,
     request_scheme: str | None,
-    *,
-    openai_anonymous_mode_enabled: bool,
 ) -> JSONDict:
     config = api_context.dependencies.config
     security_snapshot = api_context.dependencies.security_runtime_state.snapshot()
@@ -82,7 +80,8 @@ def _collect_security_posture(
     payload["cookie_secure_current_request"] = cookie_secure_current_request
     payload["cookie_secure_over_https"] = cookie_secure_https
     payload["secure_transport_required"] = secure_transport_required
-    payload["openai_anonymous_mode_enabled"] = openai_anonymous_mode_enabled
+    protection_state = api_context.dependencies.webui_manager.get_openai_api_protection_state()
+    payload["openai_anonymous_mode_enabled"] = protection_state is OpenAIProtectionState.OPEN
     payload["proxy_header_anomalies"] = proxy_alert_json
     return normalize_to_json_dict(
         normalize_for_json(payload),
@@ -116,6 +115,7 @@ async def collect_system_status_snapshot(
     )
     restart_info = _get_restart_state_snapshot(api_context.dependencies.restart_state_manager)
     main_state = main_state_snapshot.get("state") if isinstance(main_state_snapshot, dict) else None
+    hardware_manager = api_context.dependencies.hw_manager
     payload = {
         "timestamp_ms": epoch_ms(),
         "soai_version": get_core_version(),
@@ -125,14 +125,12 @@ async def collect_system_status_snapshot(
         "hardware": hw_info,
         "orchestrator": orch_status,
         "system_state": restart_info,
+        "storage_space": {
+            "low": hardware_manager is not None and hardware_manager.storage_space_low
+        },
     }
     if include_security:
-        protection_state = api_context.dependencies.webui_manager.database_api_keys.protection_state
-        payload["security"] = _collect_security_posture(
-            api_context,
-            request_scheme,
-            openai_anonymous_mode_enabled=(protection_state is OpenAIProtectionState.OPEN),
-        )
+        payload["security"] = _collect_security_posture(api_context, request_scheme)
     return normalize_to_json_dict(
         normalize_for_json(payload),
         message="System status snapshot is invalid.",
@@ -201,13 +199,8 @@ def register_routes(routers: ApiRouters) -> None:
         request: Request,
         api_context: ApiContext = Depends(resolve_api_context),
     ) -> Response:
-        protection_state = api_context.dependencies.webui_manager.database_api_keys.protection_state
         return JSONResponse(
-            content=_collect_security_posture(
-                api_context,
-                request.url.scheme,
-                openai_anonymous_mode_enabled=(protection_state is OpenAIProtectionState.OPEN),
-            ),
+            content=_collect_security_posture(api_context, request.url.scheme),
         )
 
     routers.system.add_api_route(

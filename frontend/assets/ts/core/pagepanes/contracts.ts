@@ -9,15 +9,24 @@ const PAGE_PANE_ROUTE_LIMIT = 8192;
 const PAGE_PANE_RECORD_LIMIT = 65536;
 const isPagePaneIdentity = <Value>(value: Value): value is Value & string => isString(value) && value.length <= PAGE_PANE_ID_LIMIT && /^[A-Za-z0-9_-]+$/u.test(value);
 
+interface PagePaneChrome {
+    readonly root: HTMLElement;
+    readonly title: HTMLElement;
+    readonly controls: HTMLElement;
+    readonly close: HTMLButtonElement;
+}
+
 interface PagePaneSlot {
     readonly pane: RoutePane;
     readonly root: HTMLElement;
+    readonly chrome: PagePaneChrome;
     readonly outlet: HTMLElement;
+    readonly releaseStyles: () => void;
     focusOrdinal: number;
     parkedOrdinal: number;
     state: 'mounted' | 'opening' | 'parked' | 'closing';
     admitted: boolean;
 }
 
-export type { PagePaneSlot };
+export type { PagePaneChrome, PagePaneSlot };
 export { PAGE_PANE_ID_LIMIT, PAGE_PANE_ROUTE_LIMIT, PAGE_PANE_RECORD_LIMIT, isPagePaneIdentity };

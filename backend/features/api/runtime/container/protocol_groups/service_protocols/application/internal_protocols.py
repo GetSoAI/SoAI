@@ -36,6 +36,13 @@ if TYPE_CHECKING:
     from core.licensing.protocols import LicensingRepairPlaneCoordinatorProtocol
     from core.licensing.trust_material import ReleaseTrustMaterial
     from core.os.protocols import HostManagementServicesProtocol
+    from core.studio.protocols import (
+        StudioImageArtifactsProtocol,
+        StudioImageSubmissionProtocol,
+    )
+    from core.studio.protocols_storage import (
+        StudioCreationDeletionProtocol,
+    )
     from features.licensing.administration_operations import LicensingAdministrationOperations
     from features.licensing.deployment_operations import LicensingDeploymentOperations
     from features.licensing.maintenance_operations import LicensingMaintenanceOperations
@@ -79,6 +86,15 @@ class LicensingServicesProtocol(Protocol):
 
 
 class ApplicationServicesProtocol(Protocol):
+    @property
+    def studio_submission(self) -> StudioImageSubmissionProtocol: ...
+
+    @property
+    def studio_artifacts(self) -> StudioImageArtifactsProtocol: ...
+
+    @property
+    def studio_deletion(self) -> StudioCreationDeletionProtocol: ...
+
     @property
     def configuration(self) -> ConfigurationServicesProtocol: ...
 

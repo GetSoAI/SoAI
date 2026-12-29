@@ -6,8 +6,17 @@
         opacity: 0.5;
     }
 
+    :where(.chat-container) .chat-message.user > .message-content > .message-text {
+        --presence-scale-from: 1;
+        --presence-blur-from: 0;
+        --presence-translate-from: 0 var(--space-1);
+        flex: 0 0 auto;
+    }
+
     :where(.chat-container) .message-edit-input {
+        display: block;
         width: 100%;
+        min-inline-size: 0;
         background: var(--text-field-bg);
         -webkit-backdrop-filter: var(--glass-blur-base);
 
@@ -89,12 +98,11 @@
         --status-badge-color: var(--accent-red);
         --status-badge-font-size: calc(var(--font-size-sm) * var(--chat-text-scale));
         --status-badge-line-height: 1.5;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-
-    :where(.chat-container) .thinking-phase-tool-main {
-        gap: var(--space-15);
+        display: block;
+        max-width: 100%;
+        min-width: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
     }
 
     :where(.chat-container) .thinking-phase-tool-name {
@@ -110,12 +118,6 @@
 
     :where(.chat-container) .message-response {
         display: block;
-    }
-
-    :where(.chat-container) .message-loading {
-        display: flex;
-        align-items: center;
-        padding: var(--space-2) var(--space-3);
     }
 
     :where(.chat-container) .chat-page-input-hint {
@@ -139,16 +141,27 @@
         }
     }
 
-    :where(.chat-container) .ask-user-preview {
-        flex-direction: column;
-        flex-wrap: nowrap;
+    :where(.chat-container) .chat-previews-container > :is(.ask-user-preview, .secret-prompt-preview, .tool-approval-preview) {
+        flex: 0 1 auto;
+        flex-flow: column nowrap;
         align-items: stretch;
+        min-block-size: 0;
     }
 
-    :where(.chat-container) .secret-prompt-preview {
+    :where(.chat-container) .chat-previews-container .ask-user-questions {
+        display: flex;
         flex-direction: column;
-        flex-wrap: nowrap;
-        align-items: stretch;
+        gap: var(--space-2);
+    }
+
+    :where(.chat-container) .chat-previews-container :is(.ask-user-questions, .secret-prompt-body, .tool-approval-body) {
+        min-block-size: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+
+    :where(.chat-container) .chat-previews-container :is(.ask-user-header, .secret-prompt-header, .tool-approval-header, .ask-user-footer, .secret-prompt-footer, .tool-approval-footer) {
+        flex-shrink: 0;
     }
 
     :where(.chat-container) .ask-user-header {
@@ -223,6 +236,7 @@
     }
 
     :where(.chat-container) .secret-prompt-root {
+        min-block-size: 0;
         width: 100%;
         min-width: 0;
         display: flex;

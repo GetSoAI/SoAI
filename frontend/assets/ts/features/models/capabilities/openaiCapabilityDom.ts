@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { resolveOpenAICapabilityRequirement } from '@features/models/capabilities/openaiCapabilityDependencies.ts';
+import { reconcileOpenAICapabilityDraft, type OpenAICapabilityResolutionInput } from '@features/models/capabilities/openaiCapabilityResolution.ts';
 import { reconcileElementChildrenFromTrustedHtml } from '@core/dom/childNodeReconciliation.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import { setControlDisabledState } from '@core/ui/controls/disabledState.ts';
+import { normalizeOpenAICapabilityToken } from '@core/openai/capabilityChecks.ts';
 import { dom } from '@core/dom/dom.ts';
 import { isString } from '@core/typeGuards.ts';
 import { createBusyDisabledToken, getBusyDisabledToken, setBusyDisabledState } from '@core/ui/controls/busyDisabledState.ts';
-import { setOpenAICapabilityOverrideMode, isOpenAICapabilityOverrideCategory, isSafeOpenAICapabilityToken, normalizeOverrideToken, resolveOpenAICapabilityOverrideMode, type OpenAICapabilityOverrideState, type OpenAICapabilityOverrideCategory, type OpenAICapabilityOverrideMode } from '@features/models/capabilities/openaiCapabilityState.ts';
+import { setOpenAICapabilityOverrideMode, isOpenAICapabilityOverrideCategory, isSafeOpenAICapabilityToken, resolveOpenAICapabilityOverrideMode, type OpenAICapabilityOverrideState, type OpenAICapabilityOverrideCategory, type OpenAICapabilityOverrideMode } from '@features/models/capabilities/openaiCapabilityState.ts';
 import { EDIT_MODEL_MODAL_ACTION_TOGGLE_OPENAI_CAPABILITY } from '@features/models/modals/constants.ts';
 
 interface OpenAICapabilityToggleRequest {
@@ -27,7 +29,7 @@ const parseOpenAICapabilityToggleRequest = (element: HTMLElement, state: OpenAIC
     const categoryRaw = element.dataset['category'];
     const tokenRaw = element.dataset['token'];
     const category = isString(categoryRaw) ? categoryRaw.trim() : '';
-    const token = isString(tokenRaw) ? normalizeOverrideToken(tokenRaw) : '';
+    const token = isString(tokenRaw) ? normalizeOpenAICapabilityToken(tokenRaw) : '';
     const input = dom.resolve('input[type="checkbox"]', element);
     if (!(input instanceof HTMLInputElement)) {
         throw new TypeError('OpenAI capability override requires a checkbox');
@@ -47,10 +49,10 @@ const parseOpenAICapabilityToggleRequest = (element: HTMLElement, state: OpenAIC
     return { category, token, mode };
 };
 
-const applyOpenAICapabilityToggleRequest = (element: HTMLElement, state: OpenAICapabilityOverrideState): void => {
+const applyOpenAICapabilityToggleRequest = (element: HTMLElement, state: OpenAICapabilityOverrideState, profile: Omit<OpenAICapabilityResolutionInput, 'state'>): void => {
     const request = parseOpenAICapabilityToggleRequest(element, state);
     const input = dom.resolve('input[type="checkbox"]', element);
-    const requirement = resolveOpenAICapabilityRequirement(request.category, request.token);
+    const requirement = resolveOpenAICapabilityRequirement(request.category, request.token, element.dataset['declaredImageEdit'] === 'true');
     const draft = { ...state };
     if (input instanceof HTMLInputElement && input.checked && requirement) {
         const root = element.closest('.openai-capabilities-overrides');
@@ -66,6 +68,7 @@ const applyOpenAICapabilityToggleRequest = (element: HTMLElement, state: OpenAIC
         }
     }
     setOpenAICapabilityOverrideMode(draft, request.category, request.token, request.mode);
+    reconcileOpenAICapabilityDraft({ ...profile, state: draft });
     state.current = draft.current;
 };
 

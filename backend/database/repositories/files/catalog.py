@@ -53,7 +53,7 @@ def sync_add_file(
         label="File catalog content_sha256",
     )
     conn.execute(
-        "INSERT INTO files_catalog (id, filename, purpose, size_bytes, content_sha256, created_at_ms, file_path, user_id, api_key_id, status, status_details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO files_catalog (id, filename, purpose, size_bytes, content_sha256, created_at_ms, file_path, user_id, api_key_id, status, status_details, anonymous_owner_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             file_id,
             filename,
@@ -66,6 +66,7 @@ def sync_add_file(
             scope.api_key_id,
             status,
             status_details,
+            scope.anonymous_owner_id,
         ),
     )
     return True
@@ -87,8 +88,8 @@ async def get_file_info_query(
     """
     params: tuple[SQLiteValue, ...] = (file_id,)
     if enforce_owner:
-        sql += "\n          AND user_id IS ?\n          AND api_key_id IS ?"
-        params = (file_id, scope.user_id, scope.api_key_id)
+        sql += "\n          AND user_id IS ?\n          AND api_key_id IS ?\n          AND anonymous_owner_id IS ?"
+        params = (file_id, scope.user_id, scope.api_key_id, scope.anonymous_owner_id)
     rows = await query_to_dicts(
         database,
         sql,
@@ -115,8 +116,8 @@ async def get_file_info_with_path_query(
     """
     params: tuple[SQLiteValue, ...] = (file_id,)
     if enforce_owner:
-        sql += "\n          AND user_id IS ?\n          AND api_key_id IS ?"
-        params = (file_id, scope.user_id, scope.api_key_id)
+        sql += "\n          AND user_id IS ?\n          AND api_key_id IS ?\n          AND anonymous_owner_id IS ?"
+        params = (file_id, scope.user_id, scope.api_key_id, scope.anonymous_owner_id)
     rows = await query_to_dicts(
         database,
         sql,
@@ -138,8 +139,8 @@ def sync_delete_file(
     sql = "DELETE FROM files_catalog WHERE id = ?"
     params: tuple[SQLiteValue, ...] = (file_id,)
     if enforce_owner:
-        sql += "\n  AND user_id IS ?\n  AND api_key_id IS ?"
-        params = (file_id, scope.user_id, scope.api_key_id)
+        sql += "\n  AND user_id IS ?\n  AND api_key_id IS ?\n  AND anonymous_owner_id IS ?"
+        params = (file_id, scope.user_id, scope.api_key_id, scope.anonymous_owner_id)
     return conn.execute(sql, params).rowcount > 0
 
 

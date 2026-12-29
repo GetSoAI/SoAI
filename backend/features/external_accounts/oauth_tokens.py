@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from core.errors.exceptions import ValidationError
+from core.errors.http_recoverable import HTTP_RECOVERABLE_EXCEPTIONS
 from core.external_accounts.oauth_config import (
     build_account_auth_server,
     build_account_client_credentials,
@@ -11,11 +12,15 @@ from core.external_accounts.oauth_config import (
     resolve_account_requested_scopes,
     resolve_account_resource,
 )
-from core.external_accounts.oauth_updates import build_oauth_token_updates
+from core.external_accounts.oauth_updates import (
+    build_oauth_auth_error_updates,
+    build_oauth_token_updates,
+)
 from core.external_accounts.state import (
     parse_scope_text,
     raise_for_oauth_status,
 )
+from core.network.urls import parse_http_url_host_port
 from core.oauth.flows import oauth_token_expires_within_skew, refresh_access_token
 from core.oauth.http_client_adapter import OAuthHTTPClientAdapter
 from core.oauth.types import OAuthError, OAuthErrorCode
@@ -33,11 +38,14 @@ from features.external_accounts.internal_protocols import (
 from features.external_accounts.oauth_account_loading import (
     locked_oauth2_external_account,
 )
+from features.external_accounts.server_errors import build_account_connect_error
 
 __all__ = (
     "build_xoauth2_sasl_method",
     "get_access_token_method",
 )
+
+OPERATION = "features.external_accounts.oauth_tokens"
 
 
 async def get_access_token_method(
@@ -81,15 +89,35 @@ async def get_access_token_method(
 
         validate_url = create_oauth_runtime_url_validator(self.runtime_flags)
 
-        tokens = await refresh_access_token(
-            oauth_http,
-            auth_server=build_account_auth_server(account),
-            client=build_account_client_credentials(account),
-            refresh_token=refresh_token_value,
-            resource=resolve_account_resource(account, None),
-            validate_url=validate_url,
-            now_ms=epoch_ms,
-        )
+        auth_server = build_account_auth_server(account)
+        try:
+            tokens = await refresh_access_token(
+                oauth_http,
+                auth_server=auth_server,
+                client=build_account_client_credentials(account),
+                refresh_token=refresh_token_value,
+                resource=resolve_account_resource(account, None),
+                validate_url=validate_url,
+                now_ms=epoch_ms,
+            )
+        except OAuthError:
+            updates, _ = build_oauth_auth_error_updates(status_code=401, www_authenticate=None)
+            await self.update_account(
+                user_id=user_id,
+                external_account_id=external_account_id,
+                updates=updates,
+            )
+            raise
+        except HTTP_RECOVERABLE_EXCEPTIONS as exception:
+            host, port = parse_http_url_host_port(auth_server.token_endpoint)
+            raise build_account_connect_error(
+                exception,
+                message=f"Could not renew the OAuth sign-in at {host}:{port}.",
+                service="OAuth",
+                host=host,
+                port=port,
+                operation=OPERATION,
+            ) from exception
         oauth_status = resolve_account_oauth_grant_status(
             account,
             granted_scopes=parse_scope_text(tokens.scope)

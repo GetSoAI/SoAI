@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
+from core.concurrency.cancellation_cleanup import cancellation_cleanup
 from core.concurrency.lock_registry import (
     TTLAsyncLockRegistry,
     TTLAsyncLockRegistryDependencies,
@@ -15,7 +16,7 @@ from core.tasks.enums import TaskStatus
 from core.tasks.identifiers import normalize_optional_task_id, require_task_id
 from core.tasks.task import Task
 from core.validation.requirements import require_non_negative_int, require_positive_int
-from tasks.registry.cache_operations import clear_task_from_caches, update_task_cache
+from tasks.registry.cache_operations import clear_tasks_from_caches, update_task_cache
 from tasks.registry.completion_waiting import wait_for_task_completion
 from tasks.registry.dependencies import TaskRegistryDependencies
 from tasks.registry.lifecycle import (
@@ -40,6 +41,7 @@ from tasks.registry.terminal_progress import (
 )
 
 if TYPE_CHECKING:
+    from core.database.protocols import DatabaseOperationStatusProtocol
     from core.database.protocols_tasks import DatabaseTasksProtocol
     from core.events.protocols import EventBusProtocol
     from core.tasks.protocols import (
@@ -54,6 +56,9 @@ __all__ = ("TaskRegistry",)
 class TaskRegistry:
     def __init__(self, deps: TaskRegistryDependencies) -> None:
         self.database_tasks: DatabaseTasksProtocol = deps.database_tasks
+        self.database_operation_status: DatabaseOperationStatusProtocol = (
+            deps.database_operation_status
+        )
         self.event_bus: EventBusProtocol = deps.event_bus
         self.cancellation_coordinator: CancellationCoordinatorProtocol = (
             deps.cancellation_coordinator
@@ -78,6 +83,7 @@ class TaskRegistry:
         )
         self.tasks: dict[str, Task] = {}
         self.tasks_lock = asyncio.Lock()
+        self._cache_purge_generation = 0
         self.terminal_cache: dict[str, tuple[Task, float]] = {}
         self.terminal_cache_ttl = (
             float(
@@ -140,11 +146,14 @@ class TaskRegistry:
             return
         await self._completion_events.release(normalized_task_id)
 
-    async def update_task_cache(self, task: Task) -> None:
-        await update_task_cache(
+    async def update_task_cache(
+        self, task: Task, *, admitted_generation: int | None = None
+    ) -> Task | None:
+        return await update_task_cache(
             self,
             task,
             lambda tid, terminal: self.ensure_completion_event(tid, set_if_terminal=terminal),
+            admitted_generation=admitted_generation,
         )
 
     def try_log_terminal_progress(self, task: Task, *, old_status: TaskStatus) -> None:
@@ -209,10 +218,7 @@ class TaskRegistry:
             self.database_tasks,
             task_id,
             force_refresh=force_refresh,
-            ensure_completion_event_fn=lambda tid, terminal: self.ensure_completion_event(
-                tid,
-                set_if_terminal=terminal,
-            ),
+            completion_events=self._completion_events,
         )
 
     async def get_many(
@@ -220,16 +226,13 @@ class TaskRegistry:
         task_ids: tuple[str, ...],
         *,
         force_refresh: bool = False,
-    ) -> list[Task]:
+    ) -> tuple[list[Task], int]:
         return await retrieve_tasks(
             self,
             self.database_tasks,
             task_ids,
             force_refresh=force_refresh,
-            ensure_completion_event_fn=lambda tid, terminal: self.ensure_completion_event(
-                tid,
-                set_if_terminal=terminal,
-            ),
+            completion_events=self._completion_events,
         )
 
     async def get_cached(self, task_id: str) -> Task | None:
@@ -256,15 +259,36 @@ class TaskRegistry:
         )
 
     async def clear_task_from_caches(self, task_id: str) -> None:
-        await clear_task_from_caches(self, task_id)
+        await self.clear_tasks_from_caches((task_id,))
+
+    async def clear_tasks_from_caches(self, task_ids: tuple[str, ...]) -> None:
+        if task_ids:
+            await clear_tasks_from_caches(self, self._completion_events, task_ids)
+
+    def cache_purge_generation(self) -> int:
+        return self._cache_purge_generation
+
+    def advance_cache_purge_generation(self) -> None:
+        self._cache_purge_generation += 1
+
+    async def forget_purged_task(self, task_id: str) -> None:
+        await cancellation_cleanup(
+            self.clear_task_from_caches(task_id), retain_resources_until_complete=True
+        )
+        await self.drop_task_lock(task_id)
 
     async def delete(self, task_id: str) -> bool:
-        db_success = await self.database_tasks.delete_unified_task(task_id)
-        if not db_success:
-            return False
-        await clear_task_from_caches(self, task_id)
-        await self.drop_task_lock(task_id)
-        return True
+        async def delete_and_invalidate() -> bool:
+            if not await self.database_tasks.delete_unified_task(task_id):
+                return False
+            await self.forget_purged_task(task_id)
+            return True
+
+        return await cancellation_cleanup(
+            delete_and_invalidate(),
+            propagate_cancellation=True,
+            retain_resources_until_complete=True,
+        )
 
     def start_cleanup_loop(self) -> None:
         self._cleanup_task = start_task_registry_cleanup_loop(

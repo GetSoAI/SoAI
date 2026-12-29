@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { resolveRequestDistributionColor, toSurfaceColor } from '@core/models/requestDistributionColors.ts';
-import { bodyTint, composeBackground, darkenFace, depthTint, glassFaceMarkup, groundShadowMarkup, lightenFace, radialSpecular, roundTo } from '@core/models/requestdistributionglass/glassMaterial.ts';
+import { capFill, glassFaceMarkup, groundShadowMarkup } from '@core/models/requestdistributionglass/glassMaterial.ts';
 import type { RequestDistributionGlassInput, RequestDistributionGlassParts } from '@core/models/requestdistributionglass/glassParts.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import { EMPTY_UI_HTML, joinUiHtml } from '@core/security/uiHtml.ts';
+import { formatVectorNumber } from '@core/ui/icons/requestDistributionVectorMarkup.ts';
 
 interface SphereLayoutCell {
     centerX: number;
@@ -16,6 +17,7 @@ interface SphereLayoutCell {
 const SPHERES_PADDING = 14;
 const SPHERES_MIN_RADIUS_RATIO = 0.32;
 const SPHERES_CELL_PADDING_RATIO = 0.78;
+const SPHERES_BODY_SHADE = 0.62;
 const computeGridDimensions = (count: number, width: number, height: number): { columns: number; rows: number } => {
     if (count <= 0) {
         return { columns: 1, rows: 1 };
@@ -52,12 +54,8 @@ const resolveSphereRadius = (cell: SphereLayoutCell, valueRatio: number): number
 };
 
 const buildSphereBody = (cell: SphereLayoutCell, radius: number, base: string): TrustedHtml => {
-    const highlightX = cell.centerX - radius * 0.35;
-    const highlightY = cell.centerY - radius * 0.4;
-    const body = `radial-gradient(circle ${roundTo(radius * 1.08)}px at ${roundTo(cell.centerX)}px ${roundTo(cell.centerY)}px, ${bodyTint(lightenFace(base, 0.12), 56)} 26%, ${bodyTint(base, 52)} 66%, ${depthTint(darkenFace(base, 0.6), 78)} 100%)`;
-    const specular = radialSpecular(highlightX, highlightY, radius * 0.52, 80);
-    const clip = `circle(${roundTo(radius)}px at ${roundTo(cell.centerX)}px ${roundTo(cell.centerY)}px)`;
-    return glassFaceMarkup({ background: composeBackground([specular, body]), clipPath: clip, className: 'distribution-chart-3d__face--sphere' });
+    const clip = `circle(${formatVectorNumber(radius)}px at ${formatVectorNumber(cell.centerX)}px ${formatVectorNumber(cell.centerY)}px)`;
+    return glassFaceMarkup({ background: capFill(cell.centerX, cell.centerY, radius, radius, base, SPHERES_BODY_SHADE), clipPath: clip, className: 'distribution-chart-3d__face--sphere' });
 };
 
 const buildPart = (cell: SphereLayoutCell, radius: number, base: string): { body: TrustedHtml; ground: TrustedHtml } => {

@@ -14,6 +14,8 @@ import type { NavPluginsTranslationKey } from '@core/i18n/translationkeys/nav/pl
 import type { NavPowerTranslationKey } from '@core/i18n/translationkeys/nav/power.generated.ts';
 import type { NavPromptsTranslationKey } from '@core/i18n/translationkeys/nav/prompts.generated.ts';
 import type { NavSettingsTranslationKey } from '@core/i18n/translationkeys/nav/settings.generated.ts';
+import type { NavStudioTranslationKey } from '@core/i18n/translationkeys/nav/studio.generated.ts';
 import type { NavTerminalTranslationKey } from '@core/i18n/translationkeys/nav/terminal.generated.ts';
+import type { NavTranslateTranslationKey } from '@core/i18n/translationkeys/nav/translate.generated.ts';
 
-export type NavTranslationKey = NavAboutTranslationKey | NavAutomationTranslationKey | NavChatTranslationKey | NavDashboardTranslationKey | NavFileExplorerTranslationKey | NavHardwareTranslationKey | NavHelpTranslationKey | NavMetricsTranslationKey | NavModelsTranslationKey | NavPluginsTranslationKey | NavPowerTranslationKey | NavPromptsTranslationKey | NavSettingsTranslationKey | NavTerminalTranslationKey;
+export type NavTranslationKey = NavAboutTranslationKey | NavAutomationTranslationKey | NavChatTranslationKey | NavDashboardTranslationKey | NavFileExplorerTranslationKey | NavHardwareTranslationKey | NavHelpTranslationKey | NavMetricsTranslationKey | NavModelsTranslationKey | NavPluginsTranslationKey | NavPowerTranslationKey | NavPromptsTranslationKey | NavSettingsTranslationKey | NavStudioTranslationKey | NavTerminalTranslationKey | NavTranslateTranslationKey;

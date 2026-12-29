@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from urllib.parse import urlparse
 
-from core.errors.exceptions import ValidationError
+from core.errors.exceptions import OAuthPublicOriginError, ValidationError
 from core.network.urls import normalize_base_url
 from core.system_api.route_paths import (
     MCP_OAUTH_CALLBACK_PATH,
@@ -65,17 +65,20 @@ def build_mcp_oauth_urls(base_url: str) -> tuple[str, str]:
 def resolve_oauth_public_origin(configured_base_url: str) -> str:
     configured = str(configured_base_url or "").strip()
     if not configured:
-        raise ValidationError("SERVER.PUBLIC_ORIGIN is not configured.")
+        raise OAuthPublicOriginError("SERVER.PUBLIC_ORIGIN is not configured.")
     parsed = urlparse(configured)
     if parsed.scheme.lower() != "https":
-        raise ValidationError("SERVER.PUBLIC_ORIGIN must use https.")
-    normalized = normalize_base_url(configured)
-    require_https_url(normalized, "SERVER.PUBLIC_ORIGIN")
+        raise OAuthPublicOriginError("SERVER.PUBLIC_ORIGIN must use https.")
+    try:
+        normalized = normalize_base_url(configured)
+        require_https_url(normalized, "SERVER.PUBLIC_ORIGIN")
+    except ValidationError as exception:
+        raise OAuthPublicOriginError(exception.message) from exception
     normalized_parsed = urlparse(normalized)
     if normalized_parsed.path not in {"", "/"} or normalized_parsed.params:
-        raise ValidationError("SERVER.PUBLIC_ORIGIN must not include a path.")
+        raise OAuthPublicOriginError("SERVER.PUBLIC_ORIGIN must not include a path.")
     if normalized_parsed.query or normalized_parsed.fragment:
-        raise ValidationError("SERVER.PUBLIC_ORIGIN must not include a query or fragment.")
+        raise OAuthPublicOriginError("SERVER.PUBLIC_ORIGIN must not include a query or fragment.")
     return normalized
 
 

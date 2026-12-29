@@ -10,6 +10,7 @@ from core.tasks.protocols import CancellationHistoryProtocol, TaskRegistryProtoc
 from core.tasks.protocols_query import TaskRegistryQueryView
 from orchestrator.internal_protocols import (
     OrchestratorActiveInferenceProtocol,
+    OrchestratorInferenceExecutorProtocol,
     OrchestratorTaskOutcomesProtocol,
 )
 from orchestrator.queueing.internal_protocols import QueueServiceView
@@ -19,6 +20,7 @@ __all__ = ("OrchestratedTaskRecoveryDependencies",)
 
 @dataclass(frozen=True, slots=True)
 class OrchestratedTaskRecoveryDependencies:
+    inference_executor: OrchestratorInferenceExecutorProtocol
     queue: QueueServiceView
     active_inferences: OrchestratorActiveInferenceProtocol
     outcomes: OrchestratorTaskOutcomesProtocol
@@ -30,6 +32,7 @@ class OrchestratedTaskRecoveryDependencies:
         require_dependencies(
             owner="OrchestratedTaskRecoveryDependencies",
             active_inferences=self.active_inferences,
+            inference_executor=self.inference_executor,
             cancellation_history=self.cancellation_history,
             outcomes=self.outcomes,
             queue=self.queue,

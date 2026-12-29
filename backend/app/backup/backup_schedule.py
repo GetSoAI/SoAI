@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 
+from app.backup.backup_failure_notifications import notify_backup_overdue_noncritical
 from app.backup.backup_retention import list_completed_backups
 from app.backup.backup_timeout_settings import (
     get_backup_retry_base_seconds,
@@ -23,7 +24,7 @@ from core.concurrency.shutdown_waits import wait_for_shutdown_or_schedule_change
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_handled_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
-from core.errors.unexpected_exceptions import UNEXPECTED_RUNTIME_EXCEPTIONS
+from core.errors.unexpected_exceptions import TERMINAL_RUNTIME_EXCEPTIONS
 from core.filesystem.async_queries import async_isdir
 from core.formatting.time import format_duration_hhmm
 from core.logging.trace import get_logger
@@ -216,7 +217,7 @@ async def run_backup_loop(
                 level="warning",
             )
             consecutive_failures += 1
-        except UNEXPECTED_RUNTIME_EXCEPTIONS as exception:
+        except TERMINAL_RUNTIME_EXCEPTIONS as exception:
             coerced = coerce_to_soai_error(
                 exception,
                 operation="application_backup.run_backup_loop",
@@ -235,6 +236,12 @@ async def run_backup_loop(
             consecutive_failures - 1,
             base_seconds=retry_base,
             maximum_seconds=retry_max,
+        )
+        await notify_backup_overdue_noncritical(
+            runtime_dependencies=runtime_dependencies,
+            last_success_at_ms=self.last_backup_timestamp_ms,
+            interval_ms=interval_ms,
+            log=logger,
         )
         next_run_ts_ms = epoch_ms() + int(retry_delay * 1000)
         logger.warning(

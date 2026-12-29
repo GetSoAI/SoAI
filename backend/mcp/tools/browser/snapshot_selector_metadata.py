@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.types.json_value import coerce_json_dict
+from mcp.tools.browser.aria_snapshot_lines import parse_aria_snapshot_role_and_name
 
 if TYPE_CHECKING:
     from playwright.async_api import Frame
@@ -20,7 +22,8 @@ __all__ = (
 )
 
 _SNAPSHOT_SELECTOR_METADATA_SCRIPT = """
-    () => {
+    (representedElements) => {
+        const represented = new Set(representedElements);
         const normalizeText = (value) => String(value || '').replace(/\\s+/g, ' ').trim();
         const escapeCss = (value) => {
             if (globalThis.CSS && typeof globalThis.CSS.escape === 'function') {
@@ -138,11 +141,14 @@ _SNAPSHOT_SELECTOR_METADATA_SCRIPT = """
             }
             const derivedName = labelTextFor(element) || `Select ${selectIndex}`;
             selectIndex += 1;
+            if (represented.has(element)) {
+                continue;
+            }
             supplemental.push({
                 role: 'combobox',
                 name: derivedName,
                 selector,
-                rendered_line: `- combobox "${derivedName}":`,
+                rendered_line: `- combobox ${JSON.stringify(derivedName)}:`,
             });
         }
         return { overrides, supplemental };
@@ -213,10 +219,29 @@ def _collect_supplemental_items(raw_items: JSONValue) -> tuple[SnapshotSupplemen
     return tuple(collected)
 
 
+def _native_combobox_names_pattern(snapshot_text: str) -> re.Pattern[str] | None:
+    names: dict[str, None] = {}
+    for line in snapshot_text.splitlines():
+        parsed = parse_aria_snapshot_role_and_name(line)
+        if parsed is not None and parsed[0].lower() == "combobox":
+            names[parsed[1]] = None
+    if not names:
+        return None
+    alternatives = "|".join(re.escape(name).replace("/", "\\/") for name in names)
+    return re.compile(f"^(?:{alternatives})$")
+
+
 async def collect_snapshot_selector_metadata(
     frame: Frame,
+    snapshot_text: str,
 ) -> tuple[tuple[SnapshotSelectorOverride, ...], tuple[SnapshotSupplementalRef, ...]]:
-    raw_result = await frame.evaluate(_SNAPSHOT_SELECTOR_METADATA_SCRIPT)
+    names_pattern = _native_combobox_names_pattern(snapshot_text)
+    if names_pattern is None:
+        raw_result = await frame.evaluate(_SNAPSHOT_SELECTOR_METADATA_SCRIPT, [])
+    else:
+        raw_result = await frame.get_by_role("combobox", name=names_pattern).evaluate_all(
+            _SNAPSHOT_SELECTOR_METADATA_SCRIPT,
+        )
     result = coerce_json_dict(raw_result)
     if result is None:
         return ((), ())

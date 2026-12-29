@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING
 
 from fastapi import Depends, Request
@@ -10,7 +11,12 @@ from starlette.responses import Response
 
 from core.errors.exception_logging import log_handled_exception
 from core.errors.exceptions import ValidationError
+from core.errors.public_projection import project_public_error
 from core.logging.trace import get_logger
+from core.openai.inference_normalization import run_openai_request_validation
+from core.openai.responses_function_sequence import validate_responses_function_sequence
+from core.validation.strings import coerce_optional_trimmed_str
+from features.api.openai.openai_error_responses import build_openai_error_json_response
 from features.api.openai.request_payloads import parse_json_object_body
 from features.api.routes.openai.responses.background_start import (
     start_background_response_request,
@@ -104,8 +110,13 @@ async def handle_responses(
                 param="input",
                 trace_id=context.trace_id,
             )
-    validated_payload = validate_responses_create_payload_or_response(
-        payload_json,
+    validated_payload = await run_openai_request_validation(
+        api_context.dependencies.file_content_pool,
+        partial(
+            validate_responses_create_payload_or_response,
+            payload_json,
+            trace_id=context.trace_id,
+        ),
         trace_id=context.trace_id,
     )
     if isinstance(validated_payload, Response):
@@ -134,10 +145,26 @@ async def handle_responses(
     )
     if isinstance(effective_input_items, Response):
         return effective_input_items
+    try:
+        validate_responses_function_sequence(effective_input_items)
+    except ValidationError as exception:
+        public = project_public_error(exception, trace_id=context.trace_id)
+        return build_openai_error_json_response(
+            status_code=400,
+            message=public.message,
+            canonical_error_type="invalid_request_error",
+            param=public.param,
+            code=str(public.code),
+            trace_id=context.trace_id,
+            headers=exception.headers,
+        )
     store_effective_input_items(request, effective_input_items)
     payload_json["input"] = list(effective_input_items)
     task_request_json: JSONDict = dict(payload_json)
-    task_request_json.pop("background", None)
+    for consumed_field in ("background", "previous_response_id", "conversation"):
+        task_request_json.pop(consumed_field, None)
+    if coerce_optional_trimmed_str(payload_json.get("instructions")) is not None:
+        task_request_json["input"] = list(effective_input_items[1:])
     task_setup = await setup_responses_inference_task(
         request=request,
         api_context=api_context,
@@ -156,6 +183,9 @@ async def handle_responses(
             model=model,
             effective_input_items=effective_input_items,
             stream_enabled=stream,
+            previous_response_id=coerce_optional_trimmed_str(
+                payload_json.get("previous_response_id")
+            ),
         )
     if stream:
         return create_passthrough_responses_streaming_response(

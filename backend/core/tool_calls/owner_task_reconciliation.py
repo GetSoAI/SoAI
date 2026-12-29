@@ -12,6 +12,7 @@ from core.execution.owned_execution_tasks import (
     finalize_owned_execution_task,
     request_owned_execution_cancellation,
 )
+from core.tasks.type_catalog import TASK_OWNER_FILE_EXPLORER_CONVERT
 from core.tool_calls.status_values import (
     TOOL_CALL_STATUS_CANCELLED,
     TOOL_CALL_STATUS_COMPLETED,
@@ -97,10 +98,14 @@ async def reconcile_tool_call_owner_task_terminal_state(
             owner_task_id=owner_task_id,
             reason=terminal_message or "Tool call finalized.",
         )
+        if task.owner_id == TASK_OWNER_FILE_EXPLORER_CONVERT:
+            return
         await _wait_for_terminal_task(task_registry, owner_task_id=owner_task_id)
         task = await task_registry.get(owner_task_id, force_refresh=True)
         if task is None or task.status.is_terminal():
             return
+    if task.owner_id == TASK_OWNER_FILE_EXPLORER_CONVERT:
+        return
     final_status = (
         normalized_status
         if normalized_status in (TOOL_CALL_STATUS_COMPLETED, TOOL_CALL_STATUS_CANCELLED)

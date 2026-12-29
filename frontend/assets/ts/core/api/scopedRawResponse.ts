@@ -8,6 +8,8 @@ import { errorHandler } from '@core/errorHandler.ts';
 
 interface ScopedRawResponseDependencies {
     registerNetworkError(): void;
+    refreshTimeoutOnProgress?: boolean;
+    retainScopeAfterBody?: boolean;
 }
 
 class ScopedRawResponse extends Response {
@@ -47,7 +49,7 @@ const buildBodyReadError = (error: Error): APIError => new APIError(0, error.mes
 
 const createScopedRawResponse = (response: Response, scope: ApiAbortScope, dependencies: ScopedRawResponseDependencies): Response => {
     if (response.body === null) {
-        scope.cleanup();
+        if (!dependencies.retainScopeAfterBody) scope.cleanup();
         return response;
     }
     const upstreamReader = response.body.getReader();
@@ -60,7 +62,7 @@ const createScopedRawResponse = (response: Response, scope: ApiAbortScope, depen
         }
         terminal = true;
         scope.signal.removeEventListener('abort', handleAbort);
-        scope.cleanup();
+        if (!dependencies.retainScopeAfterBody) scope.cleanup();
     };
     const reportNetworkFailure = (): void => {
         if (failureReported) {
@@ -112,6 +114,7 @@ const createScopedRawResponse = (response: Response, scope: ApiAbortScope, depen
                     finish();
                     return;
                 }
+                if (dependencies.refreshTimeoutOnProgress && result.value.byteLength > 0) scope.refreshTimeout();
                 streamController.enqueue(result.value);
             } catch (error) {
                 if (terminal) {

@@ -5,16 +5,17 @@ import { terminateHandledPromise } from '@core/primitives/terminateHandledPromis
 import { createCardActionDispatcher } from '@core/dom/cardActionDispatcher.ts';
 import { hasDataActionElement, shouldPreventDefaultForDelegatedActionElement } from '@core/dom/dataAction.ts';
 import { ensureError } from '@core/errors/coerce.ts';
-import { encodeSegment } from '@core/identifiers.ts';
+import { buildModelDetailRoute } from '@core/models/modelDetailRoute.ts';
 import { MODELS_ACTION_ADD_PROVIDER, MODELS_ACTION_DOWNLOAD_MODEL, MODELS_ACTION_MANAGE_PROVIDERS, MODELS_ACTION_MANAGE_VIRTUAL_MODELS, MODELS_ACTION_METRIC_BADGE, MODELS_ACTION_OPEN_METRICS, MODELS_ACTION_OPEN_PROVIDER_TAB } from '@core/models/pageActions.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { isActionToggleInteractionDisabled } from '@core/toggleSwitch.ts';
 import { hasOwn, isNullOrUndefined } from '@core/typeGuards.ts';
 import type { ResourceIncomingValue } from '@core/data/ClientDataHub.ts';
 import type { ModelRecord } from '@core/types/modelTypes.ts';
-import { MODELS_ACTION_SORT_LIST, MODELS_ACTION_TOGGLE_ENABLED, MODELS_ACTION_TOGGLE_VIEW_MODE, isModelsActionId, isModelsPageActionId, type ModelsActionId, type ModelsDataActionId } from '@pages/models/actions.ts';
+import { MODELS_ACTION_DELETE, MODELS_ACTION_SORT_LIST, MODELS_ACTION_STOP_MODEL, MODELS_ACTION_TOGGLE_ENABLED, MODELS_ACTION_TOGGLE_VIEW_MODE, isModelsActionId, isModelsPageActionId, type ModelsActionId, type ModelsDataActionId } from '@pages/models/actions.ts';
 import { MODEL_ACTION_HANDLERS, type ModelsActionHost } from '@pages/models/contracts/ModelPageSupport.ts';
-import { isModelRecord } from '@pages/models/controllers/modelsModelProperties.ts';
+
+import { isModelDiscoveryItem, isModelRecord } from '@pages/models/state/modelDiscoveryState.ts';
 
 type InitialActionContext = { action: string; plugin?: string; vm?: string };
 interface ModelsActionClickDependencies {
@@ -36,13 +37,6 @@ interface ModelsActionClickDependencies {
 
 const isKnownModelAction = (value: string): value is keyof typeof MODEL_ACTION_HANDLERS => {
     return hasOwn(MODEL_ACTION_HANDLERS, value);
-};
-
-const consumeInitialActionContext = (context: InitialActionContext | null): InitialActionContext | null => {
-    if (!context) {
-        return null;
-    }
-    return { ...context };
 };
 
 const requireActionHTMLElement = (actionElement: Element): HTMLElement => {
@@ -152,6 +146,7 @@ const handleModelActionClick = (event: Event, action: ModelsDataActionId, action
         resolveItem: (resolvedCard): ModelRecord | null => {
             const card = cardOverride ?? resolvedCard;
             const modelCandidate = isNullOrUndefined(modelOverride) ? dependencies.getItemFromCard(card) : modelOverride;
+            if ((action === MODELS_ACTION_DELETE || action === MODELS_ACTION_STOP_MODEL) && isModelDiscoveryItem(modelCandidate) && modelCandidate.catalogModel) return modelCandidate.catalogModel;
             if (!isModelRecord(modelCandidate)) {
                 dependencies.logInvalidActionModel(action, modelCandidate);
                 return null;
@@ -193,7 +188,6 @@ const navigateToModelDetail = (
     dependencies: {
         router: {
             navigate(path: string): Promise<void> | void;
-            navigateWithQuery?: (path: string, query: Record<string, string>) => Promise<void> | void;
         };
         onInvalidModel: (model: ModelRecord) => void;
     }
@@ -203,7 +197,6 @@ const navigateToModelDetail = (
         dependencies.onInvalidModel(model);
         return;
     }
-    const path = `model/${encodeSegment(universalId)}`;
     const query: Record<string, string> = {};
     if (options?.tab) {
         query['tab'] = options.tab;
@@ -211,12 +204,8 @@ const navigateToModelDetail = (
     if (options?.action) {
         query['action'] = options.action;
     }
-    if (Object.keys(query).length > 0 && dependencies.router.navigateWithQuery) {
-        void dependencies.router.navigateWithQuery(path, query);
-    } else {
-        void dependencies.router.navigate(path);
-    }
+    void dependencies.router.navigate(buildModelDetailRoute(universalId, query));
 };
 
-export { consumeInitialActionContext, createRootClickHandler, handleModelActionClick, handlePageActionClick, navigateToModelDetail };
+export { createRootClickHandler, handleModelActionClick, handlePageActionClick, navigateToModelDetail };
 export type { InitialActionContext, ModelsActionClickDependencies };

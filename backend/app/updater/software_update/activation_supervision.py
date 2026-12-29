@@ -39,6 +39,11 @@ from core.runtime.instance_record import (
     read_verified_runtime_instance_record,
     runtime_record_matches_process_tree,
 )
+from core.system.systemd_service_control import (
+    StartedSystemdProcess,
+    stop_started_systemd_service,
+    systemd_service_is_running,
+)
 from core.tasks.software_update_result import write_software_update_result
 from core.timing.constants import (
     CONTROL_TIMEOUT_SEC,
@@ -64,8 +69,25 @@ __all__ = (
 @dataclass(frozen=True, slots=True)
 class UpdateActivationCandidate:
     pending: UpdateActivationIdentity
-    process_handle: ManagedProcess | None
+    runtime: ManagedProcess | StartedSystemdProcess | None
     expected: RuntimeInstanceRecord | None
+
+
+def _candidate_is_running(runtime: ManagedProcess | StartedSystemdProcess) -> bool:
+    if isinstance(runtime, StartedSystemdProcess):
+        return systemd_service_is_running(runtime)
+    return poll_process_exit_without_reaping(runtime) is None
+
+
+def _stop_candidate(runtime: ManagedProcess | StartedSystemdProcess, *, platform_name: str) -> None:
+    if isinstance(runtime, StartedSystemdProcess):
+        stop_started_systemd_service(runtime)
+    else:
+        terminate_process_and_wait(
+            runtime,
+            timeout_sec=CONTROL_TIMEOUT_SEC,
+            process_group=platform_name != "Windows",
+        )
 
 
 def _has_committed_receipt(
@@ -97,7 +119,7 @@ def start_update_activation(
             raise StateError("Candidate activation failed; restore the update before startup.")
         if os.path.lexists(activation_process_path(pending.paths)):
             raise StateError("An earlier candidate requires recovery before another startup.")
-        process_handle = start_soai(
+        runtime = start_soai(
             logger=logger,
             platform_name=platform_name,
             base_path=pending.paths.base_path,
@@ -107,28 +129,21 @@ def start_update_activation(
         expected = None
         candidate_created = False
         try:
-            if (
-                process_handle is not None
-                and poll_process_exit_without_reaping(process_handle) is None
-            ):
+            if runtime is not None and _candidate_is_running(runtime):
                 try:
                     expected = create_runtime_instance_record(
-                        pid=process_handle.pid,
+                        pid=runtime.pid,
                         base_dir=pending.paths.base_path,
                         edition=pending.edition,
                     )
                 except StateError:
-                    if poll_process_exit_without_reaping(process_handle) is None:
+                    if _candidate_is_running(runtime):
                         raise
-            candidate = UpdateActivationCandidate(pending, process_handle, expected)
+            candidate = UpdateActivationCandidate(pending, runtime, expected)
             candidate_created = True
         finally:
-            if not candidate_created and process_handle is not None:
-                terminate_process_and_wait(
-                    process_handle,
-                    timeout_sec=CONTROL_TIMEOUT_SEC,
-                    process_group=platform_name != "Windows",
-                )
+            if not candidate_created and runtime is not None:
+                _stop_candidate(runtime, platform_name=platform_name)
     return candidate
 
 
@@ -136,14 +151,14 @@ def wait_for_update_activation(
     candidate: UpdateActivationCandidate, *, logger: LoggerProtocol
 ) -> bool:
     pending = candidate.pending
-    process_handle = candidate.process_handle
+    runtime = candidate.runtime
     expected = candidate.expected
-    if process_handle is not None and expected is not None:
+    if runtime is not None and expected is not None:
         deadline = deadline_after(LONG_IDLE_TIMEOUT_SEC)
         while not deadline.expired():
             if _has_committed_receipt(pending, expected):
                 break
-            if poll_process_exit_without_reaping(process_handle) is not None:
+            if not _candidate_is_running(runtime):
                 break
             sleep_seconds(MODERATE_DELAY_SEC)
     with acquire_interprocess_lock(
@@ -177,12 +192,8 @@ def supervise_update_activation(deps: SoftwareUpdateServiceDependencies) -> bool
     try:
         activated = wait_for_update_activation(candidate, logger=deps.logger)
     finally:
-        if not activated and candidate.process_handle is not None:
-            terminate_process_and_wait(
-                candidate.process_handle,
-                timeout_sec=CONTROL_TIMEOUT_SEC,
-                process_group=deps.platform_name != "Windows",
-            )
+        if not activated and candidate.runtime is not None:
+            _stop_candidate(candidate.runtime, platform_name=deps.platform_name)
     if activated:
         return True
     expected = candidate.expected

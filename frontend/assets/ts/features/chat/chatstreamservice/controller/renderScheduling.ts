@@ -24,8 +24,4 @@ const renderCurrentConversationSafely = async (context: ChatStreamingControllerC
     }
 };
 
-const scheduleNotedConversationListRender = (context: ChatStreamingControllerContext, note: string): void => {
-    scheduleConversationListRender(context, `Failed to render conversation list (${note})`);
-};
-
-export { renderCurrentConversationSafely, scheduleConversationListRender, scheduleNotedConversationListRender };
+export { renderCurrentConversationSafely, scheduleConversationListRender };

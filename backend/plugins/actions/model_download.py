@@ -4,12 +4,16 @@
 from __future__ import annotations
 
 import asyncio
+from functools import partial
 from typing import TYPE_CHECKING
 
 from core.concurrency.cancellation import create_cancellation_watch_task
+from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
 from core.concurrency.protocols import CancellationTokenProtocol
+from core.errors.backend_lifecycle import IpcCancellationCleanupError
 from core.errors.exception_logging import log_exception, log_handled_exception
-from core.errors.exceptions import InsufficientDiskSpaceError
+from core.errors.exceptions import InsufficientDiskSpaceError, SoAIError
+from core.errors.public_projection import project_public_error
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.events.types_models_model_commands import ModelDownloadCommand
 from core.logging.trace import get_logger
@@ -31,6 +35,7 @@ from plugins.actions.progress import (
     send_progress_with_task,
     send_unexpected_error_completion_for_plugin_manager,
 )
+from plugins.manager.instances import clear_loaded_plugin_state
 from plugins.manager.transfer_outcomes import ModelDiscoveryQueueStatus
 from plugins.protocols_internal.runtime.internal_protocols import (
     PluginManagerRuntimeProtocol,
@@ -79,6 +84,7 @@ async def process_model_download_async(
             plugin_name=plugin_name,
             metadata=metadata,
             acquire_plugin_lock=True,
+            share_lock_with_invocations=True,
             user_id=user_id,
             task_id=existing_task_id,
             context=context,
@@ -157,12 +163,23 @@ async def _execute_download_within_scope(
             per_task_shutdown_event,
             name=f"plugin-download-cancel-watch-{task_id or command.plugin_name}",
         )
-        success, message, download_stats = await run_plugin_download(
-            validated.plugin_instance,
-            command,
-            per_task_shutdown_event,
-            stream_cb,
-        )
+        try:
+            success, message, download_stats = await run_plugin_download(
+                validated.plugin_instance,
+                command,
+                per_task_shutdown_event,
+                stream_cb,
+                partial(
+                    manager.dependencies.infrastructure.lifecycle.share_lock_with_engine,
+                    command.plugin_name,
+                ),
+            )
+        except IpcCancellationCleanupError:
+            await uncancel_then_cleanup(
+                clear_loaded_plugin_state(manager, command.plugin_name),
+                retain_resources_until_complete=True,
+            )
+            raise
         if success:
             await stream_cb({"message": "Download complete. Queuing model discovery..."})
             stats = parse_download_stats(download_stats)
@@ -234,6 +251,7 @@ async def _execute_download_within_scope(
             message=str(exception.message),
             error_code=507,
             error_message=str(exception.message),
+            public_error=project_public_error(exception),
             mutation_fencing_token=mutation_fencing_token,
             task_registry=manager.dependencies.infrastructure.task_registry,
             send_task_complete_event_callable=manager.dependencies.infrastructure.task_helpers.send_task_complete_event,
@@ -245,13 +263,27 @@ async def _execute_download_within_scope(
                 context=command.context,
                 discovery_requested=False,
             )
-        log_exception(
-            logger,
-            exception,
-            message="Error during model download",
-            operation=OPERATION_PLUGIN_FLOW_PROCESS_MODEL_DOWNLOAD_ASYNC,
-            details={"model_id": command.model_id, "plugin": display_name},
+        expected_refusal = (
+            isinstance(exception, SoAIError)
+            and exception.public_message is not None
+            and int(exception.http_status) < 500
         )
+        if expected_refusal:
+            log_handled_exception(
+                logger,
+                exception,
+                message="Model download was refused.",
+                operation=OPERATION_PLUGIN_FLOW_PROCESS_MODEL_DOWNLOAD_ASYNC,
+                details={"model_id": command.model_id, "plugin": display_name},
+            )
+        else:
+            log_exception(
+                logger,
+                exception,
+                message="Error during model download",
+                operation=OPERATION_PLUGIN_FLOW_PROCESS_MODEL_DOWNLOAD_ASYNC,
+                details={"model_id": command.model_id, "plugin": display_name},
+            )
         await send_unexpected_error_completion_for_plugin_manager(
             manager,
             reply_channel,

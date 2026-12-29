@@ -1,13 +1,13 @@
 /* SoAI - Models page domain state ownership [frontend/assets/ts/pages/models/controllers/page/ModelsPageSession.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { ModelsDiscoveryProjection } from '@pages/models/state/modelDiscoveryState.ts';
 import { CollectionGroupingState } from '@core/collectionpage/collectionGroupingState.ts';
 import { createRecentItemTracker } from '@core/collectionpage/recentItemTracker.ts';
 import type { ResourceSnapshot } from '@core/data/ClientDataHub.ts';
-import { toJsonCompatibleValue } from '@core/primitives/clone.ts';
 import { serverEpochMs } from '@core/time/clock.ts';
 import { parseEpochMsOrNull } from '@core/time/epochMs.ts';
-import { isJsonObject, type JsonObject } from '@core/types/jsonValues.ts';
+import type { JsonObject } from '@core/types/jsonValues.ts';
 import type { ModelRecord } from '@core/types/modelTypes.ts';
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import { resolveInitialCollectionDisplayMode, type CollectionDisplayMode, type ViewModeController } from '@core/uiprimitives/viewmode/public.ts';
@@ -22,6 +22,7 @@ const MODELS_VIEW_MODE_STORAGE_KEY = 'soai.models.viewMode';
 
 class ModelsPageSession {
     readonly catalogStore: CatalogStore;
+    readonly discovery = new ModelsDiscoveryProjection();
     readonly recentItems = createRecentItemTracker();
     readonly availablePlugins: PluginRecord[] = [];
     readonly allPlugins: PluginRecord[] = [];
@@ -70,8 +71,7 @@ class ModelsPageSession {
         }
         this.recentItems.unmarkMany(orphanedIdentifiers);
         const boundaryMs = this.#recentItemsBoundaryMs;
-        const value = toJsonCompatibleValue(snapshot);
-        this.recentItems.consumeSnapshot(isJsonObject(value) ? value : null, (identifier) => {
+        this.recentItems.consumeSnapshot({ diff: { added: [...snapshot.diff.added], removed: [...snapshot.diff.removed] } }, (identifier) => {
             const model = modelsByIdentifier.get(identifier);
             if (!model || model.isOrphaned === true || boundaryMs === null) {
                 return false;

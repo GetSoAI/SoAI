@@ -35,6 +35,7 @@ __all__ = (
     "resolve_upstream_failure_summary",
     "resolve_upstream_failure_type",
     "resolve_upstream_failure_error_type",
+    "resolve_upstream_rejected_parameter",
     "split_provider_error_message",
 )
 
@@ -51,6 +52,7 @@ class UpstreamFailureType(str, Enum):
     CONTEXT_LENGTH = "context_length"
     INVALID_PARAMETER = "invalid_parameter"
     INVALID_REQUEST = "invalid_request"
+    CHAT_TEMPLATE_REQUIRED = "chat_template_required"
     INVALID_MEDIA = "invalid_media"
     UNSUPPORTED_VISION_REQUEST = "unsupported_vision_request"
     UNSUPPORTED_AUDIO_REQUEST = "unsupported_audio_request"
@@ -65,14 +67,14 @@ def _detail_text(details: Mapping[str, JSONValue], key: str, *, max_length: int)
     )
 
 
-def _rejected_parameter(details: Mapping[str, JSONValue]) -> str | None:
+def resolve_upstream_rejected_parameter(details: Mapping[str, JSONValue]) -> str | None:
     return normalize_provider_error_token(details.get("upstream_error_param"))
 
 
 def resolve_upstream_failure_summary(
     failure_type: UpstreamFailureType, details: Mapping[str, JSONValue]
 ) -> str:
-    parameter = _rejected_parameter(details)
+    parameter = resolve_upstream_rejected_parameter(details)
     if (
         failure_type in (UpstreamFailureType.INVALID_PARAMETER, UpstreamFailureType.INVALID_REQUEST)
         and parameter is not None
@@ -95,12 +97,14 @@ def resolve_upstream_failure_summary(
         case UpstreamFailureType.CONTEXT_LENGTH:
             return "The request exceeds the model context window. Compact the conversation, lower the max tokens setting or select a model with a larger context."
         case UpstreamFailureType.INVALID_PARAMETER:
-            parameter = _rejected_parameter(details)
+            parameter = resolve_upstream_rejected_parameter(details)
             if parameter is None:
                 return "The provider rejected a model parameter. Review the model parameters and retry."
             return f"The provider rejected the '{parameter}' parameter. Change or reset '{parameter}' in the model parameters and retry."
         case UpstreamFailureType.INVALID_REQUEST:
             return "The provider rejected the request as invalid. Check the selected model and the request content."
+        case UpstreamFailureType.CHAT_TEMPLATE_REQUIRED:
+            return "This model requires a chat template. Configure a supported template in the model's provider settings, then reload the model and retry."
         case UpstreamFailureType.INVALID_MEDIA:
             return "The provider rejected an attachment. Check its format, size and contents, or upload it again."
         case UpstreamFailureType.UNSUPPORTED_VISION_REQUEST:
@@ -121,7 +125,7 @@ def build_provider_failure_explanation(details: Mapping[str, JSONValue]) -> str 
         facts = f"{provider} returned HTTP {status}"
     elif details.get("upstream_transport_error") is True:
         facts = f"{provider} could not be reached"
-    parameter = _rejected_parameter(details)
+    parameter = resolve_upstream_rejected_parameter(details)
     if facts and parameter is not None:
         facts = f"{facts} for parameter '{parameter}'"
     retry_after = _detail_text(details, "upstream_retry_after", max_length=64)
@@ -270,11 +274,15 @@ def build_upstream_provider_public_error(
         )
     else:
         summary = resolve_upstream_failure_summary(failure_type, source)
-        explanation = build_provider_failure_explanation(source)
+        explanation = (
+            None
+            if failure_type is UpstreamFailureType.CHAT_TEMPLATE_REQUIRED
+            else build_provider_failure_explanation(source)
+        )
     return ErrorPublicPayload(
         code=error_type.value,
         message=compose_provider_error_message(summary, explanation),
-        param=_rejected_parameter(source),
+        param=resolve_upstream_rejected_parameter(source),
         details=_build_public_details(source, failure_type),
         http_status=error_type_to_status_code(error_type),
         trace_id=trace_id,

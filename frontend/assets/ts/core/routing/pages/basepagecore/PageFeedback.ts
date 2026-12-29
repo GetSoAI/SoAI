@@ -10,6 +10,7 @@ import type { NotificationType } from '@core/ui/notifications/notifications.ts';
 
 interface PageErrorOptions {
     notify?: boolean;
+    presentation?: 'inline';
     rethrow?: boolean;
     severity?: 'debug' | 'info' | 'warn' | 'error';
 }
@@ -44,12 +45,12 @@ class PageFeedback {
     }
 
     handle(error: Error, context = '', options: PageErrorOptions = {}): void {
-        const { notify = false, severity = 'error', rethrow = false } = options;
-        const handledByNotifier = notifyHandledOperationError(error);
+        const { notify = false, presentation, severity = 'error', rethrow = false } = options;
+        const handledByNotifier = presentation !== 'inline' && notifyHandledOperationError(error);
         const message = coerceErrorMessage(error);
         const formatted = context ? `${context}: ${message}` : message;
         errorHandler[severity](this.#pageId, formatted, error);
-        if (notify && !handledByNotifier) {
+        if (notify && presentation !== 'inline' && !handledByNotifier) {
             const type: NotificationType = severity === 'warn' ? 'warning' : severity === 'error' ? 'error' : 'info';
             this.show(i18n.t('common.errors.operationFailed'), type);
         }

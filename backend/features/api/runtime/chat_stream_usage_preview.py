@@ -14,6 +14,7 @@ from core.openai.token_accounting import (
 from core.openai.usage.transcript_completion_token_estimation import (
     estimate_transcript_completion_tokens,
 )
+from features.agent.runtime.tool_schema_disclosure import prepare_provider_request
 from features.openai.model_aware_prompt_tokens import count_model_aware_prompt_occupancy
 
 if TYPE_CHECKING:
@@ -32,7 +33,6 @@ if TYPE_CHECKING:
     from core.orchestrator.routing_config import VirtualModelConfig
     from core.plugins.protocols import PluginManagerProtocol
     from core.runtime.request_context import RequestContext
-    from core.state.protocols import StateAggregatorProtocol
     from core.types.json import JSONDict
     from features.assistant_timeline.models import AssistantTimelineRuntime
 
@@ -115,7 +115,6 @@ async def refresh_chat_stream_usage_preview_from_inference_payload(
     ),
     model_parameter_service: ModelParameterServiceProtocol,
     plugin_manager: PluginManagerProtocol,
-    state_aggregator: StateAggregatorProtocol,
     orchestrator_lifecycle: OrchestratorLifecycleProtocol,
     chat_template_role_policy_resolver: ChatTemplateRolePolicyResolver,
     request_context: RequestContext,
@@ -127,14 +126,15 @@ async def refresh_chat_stream_usage_preview_from_inference_payload(
     occupancy, runtime_profile = await count_model_aware_prompt_occupancy(
         config=config,
         prompt_token_counter=prompt_token_counter,
-        request_payload=inference_request_payload,
+        request_payload=await prompt_token_counter.run_blocking(
+            prepare_provider_request, inference_request_payload
+        ),
         model_resolution_service=model_resolution_service,
         model_information_service=model_information_service,
         model_parameter_service=model_parameter_service,
         provider_get_external=model_provider_coordinator.provider_get_external,
         plugin_manager=plugin_manager,
         virtual_model_get=virtual_model_get,
-        state_aggregator=state_aggregator,
         orchestrator_lifecycle=orchestrator_lifecycle,
         chat_template_role_policy_resolver=chat_template_role_policy_resolver,
         request_context=request_context,

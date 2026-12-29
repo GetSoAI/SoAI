@@ -23,7 +23,7 @@ const renderContextWindowPresetsMarkup = (modalId: string): TrustedHtml => {
     const buttons = joinUiHtml(
         CONTEXT_WINDOW_PRESETS.map((tokens) => {
             const label = `${formatInvariantNumber(tokens / 1024)}k`;
-            return uiHtml`<button type="button" class="ui-button ui-button-xs" data-action="${uiAttr(CONTEXT_WINDOW_PRESET_ACTION)}" value="${uiAttr(tokens)}" dir="ltr" ${renderLabelAttributes(label)} data-modal-localize="text">${label}</button>`;
+            return uiHtml`<button type="button" class="ui-button ui-button-xs" data-action="${uiAttr(CONTEXT_WINDOW_PRESET_ACTION)}" value="${uiAttr(tokens)}" dir="ltr" ${renderLabelAttributes(label)} disabled aria-disabled="true" data-modal-localize="text">${label}</button>`;
         })
     );
     return uiHtml`<div class="chat-context-window-presets" role="group" aria-labelledby="${uiAttr(modalUiId(modalId, 'chat-model-context-window-tokens-label'))}">${buttons}</div>`;

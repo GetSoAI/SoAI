@@ -23,7 +23,12 @@ export type SettingsEffectsTranslationKey =
     | 'settings.effects.glassEffects.label'
     | 'settings.effects.header.autoHide.help'
     | 'settings.effects.header.autoHide.label'
+    | 'settings.effects.interfaceFont.help'
+    | 'settings.effects.interfaceFont.label'
+    | 'settings.effects.interfaceFont.systemUi'
     | 'settings.effects.scrollToTopButton.help'
     | 'settings.effects.scrollToTopButton.label'
     | 'settings.effects.subgroupDescription'
-    | 'settings.effects.subgroupTitle';
+    | 'settings.effects.subgroupTitle'
+    | 'settings.effects.transparencyEffects.help'
+    | 'settings.effects.transparencyEffects.label';

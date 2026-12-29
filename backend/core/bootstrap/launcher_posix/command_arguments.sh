@@ -115,11 +115,8 @@ soai_launcher__parse_args() {
                 ;;
         esac
     done
-    if [ -z "$SOAI_INSTALL_TARGET" ]; then
-        SOAI_INSTALL_TARGET="$(soai_install__default_target)"
-    fi
-    if [ "${SOAI_INSTALL_FAST:-0}" = "1" ]; then
-        SOAI_INSTALL_TARGET="$(soai_install__default_target)"
+    if [ "$SOAI_LAUNCHER_COMMAND" = "install" ] && { [ -z "$SOAI_INSTALL_TARGET" ] || [ "${SOAI_INSTALL_FAST:-0}" = "1" ]; }; then
+        SOAI_INSTALL_TARGET="$(soai_install__default_target)" || return 1
     fi
     if [ "$SOAI_LAUNCHER_COMMAND" != "install" ] && [ "$SOAI_LAUNCHER_COMMAND" != "install-deps" ] && [ "$SOAI_INSTALL_OPTIONS_USED" = "1" ]; then
         soai_managed_runtime__die "Install options require the install or install-deps command." || return 1

@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import functools
 from collections.abc import Coroutine
+from contextlib import nullcontext
 
 from core.events.types_base import Event
 from core.logging.trace import get_logger
@@ -13,13 +14,16 @@ from core.orchestrator.protocols_lifecycle import (
     InferenceAdmissionReceipt,
     InferenceAdmissionRequest,
 )
+from core.runtime.request_sources import REQUEST_SOURCE_OPENAI
 from core.tasks.protocols import TaskRegistryProtocol
+from core.translation.admission import TranslationOperationRequest, TranslationReceipt
 from core.types.json import JSONDict
 from orchestrator.control import config_management, request_routing, task_management
 from orchestrator.control.context_holder import ComponentContextHolder
 from orchestrator.control.dependencies import OrchestratorControlDependencies
 from orchestrator.control.guardian_ref import GuardianRef
 from orchestrator.control.inference_admission import accept_inference_request
+from orchestrator.control.local_image_admission import accept_local_image_request
 from orchestrator.control.planner_workers import apply_planner_worker_config
 from orchestrator.control.plugin_command_dependencies import (
     OrchestratorPluginCommandDependencies,
@@ -37,6 +41,10 @@ from orchestrator.control.task_recovery_dependencies import (
     OrchestratedTaskRecoveryDependencies,
 )
 from orchestrator.control.tracked_task_creation import create_tracked_background_task
+from orchestrator.control.translation_admission import (
+    accept_translation_operation,
+    read_translation_context,
+)
 from orchestrator.types import OrchestratorDependencies
 
 __all__ = ("OrchestratorControl",)
@@ -51,6 +59,8 @@ class OrchestratorControl:
     def __init__(self, deps: OrchestratorControlDependencies) -> None:
         self._subscriptions_registered = False
         self._deps = deps.orchestrator
+        self._translation = deps.translation
+        self.local_images = deps.local_images
         self._guardian_builder = deps.guardian_builder
         self._spawn_tracked_task = deps.spawn_tracked_task
         self._cancel_task = deps.cancel_task
@@ -74,6 +84,7 @@ class OrchestratorControl:
         self.max_concurrent_plugins = deps.config.max_concurrent_plugins
         self._background_tasks: set[asyncio.Task[None]] = set()
         self._tasks_lock = asyncio.Lock()
+        self._openai_admission_slots = asyncio.Semaphore(4)
         self._planner_worker_count, self._planner_worker_next_id = 0, 0
         self.guardian_ref = GuardianRef()
         self._disabled = False
@@ -103,12 +114,16 @@ class OrchestratorControl:
             routing_config=self.lifecycle.routing_config,
         )
         self.request_deps = request_routing.OrchestratorRequestRoutingDependencies(
+            spawn_background_task=self.spawn_tracked_background_task,
             queue=self.queue,
             scheduler=self.scheduler,
             outcomes=self.outcomes,
             handlers=self.handlers,
             planner=self.scheduler.planner,
             licensing_status=self._deps.licensing_status,
+            accept_local_image=functools.partial(
+                accept_local_image_request, self, self.local_images
+            ),
         )
         self.task_deps = task_management.OrchestratorTaskManagementDependencies(
             orchestrator=self._deps,
@@ -119,6 +134,7 @@ class OrchestratorControl:
             task_registry_queries=self._task_registry_queries,
         )
         task_recovery_deps = OrchestratedTaskRecoveryDependencies(
+            inference_executor=self.inference_executor,
             queue=self.queue,
             active_inferences=self.active_inferences,
             outcomes=self.outcomes,
@@ -195,17 +211,17 @@ class OrchestratorControl:
         cancellation_id: str | None = None,
         name: str | None = None,
     ) -> asyncio.Task[None]:
-        task = create_tracked_background_task(
-            coro=coro,
-            owner=owner,
-            metadata=metadata,
-            cancellation_id=cancellation_id,
-            name=name,
-            spawn_tracked_task=self._spawn_tracked_task,
-            cancellation_binder=self._deps.task_cancellation_binder,
-            finalizer_tracker=self._deps.task_finalizer_tracker,
-        )
         async with self._tasks_lock:
+            task = create_tracked_background_task(
+                coro=coro,
+                owner=owner,
+                metadata=metadata,
+                cancellation_id=cancellation_id,
+                name=name,
+                spawn_tracked_task=self._spawn_tracked_task,
+                cancellation_binder=self._deps.task_cancellation_binder,
+                finalizer_tracker=self._deps.task_finalizer_tracker,
+            )
             self._background_tasks.add(task)
             task.add_done_callback(self._background_tasks.discard)
         return task
@@ -282,4 +298,17 @@ class OrchestratorControl:
         self,
         request: InferenceAdmissionRequest,
     ) -> InferenceAdmissionReceipt:
-        return await accept_inference_request(self, request)
+        async with (
+            self._openai_admission_slots
+            if request.request_source == REQUEST_SOURCE_OPENAI
+            else nullcontext()
+        ):
+            return await accept_inference_request(self, request)
+
+    async def accept_translation(
+        self, operation: TranslationOperationRequest
+    ) -> TranslationReceipt:
+        return await accept_translation_operation(self, self._translation, operation)
+
+    async def translation_context(self) -> JSONDict:
+        return await read_translation_context(self, self._translation)

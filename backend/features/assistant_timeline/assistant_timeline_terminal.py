@@ -3,13 +3,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from core.errors.payload import ErrorPublicPayload
+from core.openai.usage.resolution import aggregate_canonical_usage, normalize_provider_usage
 from core.openai.usage.serialization import (
-    extract_public_usage_payload,
+    build_internal_usage_payload,
     is_aggregate_usage_source,
+)
+from core.preview_contract.preview_contract import (
+    PREVIEW_CONTRACT_VIOLATION_CODE,
+    PREVIEW_CONTRACT_VIOLATION_PUBLIC_MESSAGE,
 )
 from core.tasks.enums import TaskStatus
 from core.tool_calls.status_values import (
@@ -36,6 +42,8 @@ from features.assistant_timeline.stream_finalize_success import (
 )
 
 if TYPE_CHECKING:
+    from core.openai.usage.models import CanonicalUsage
+    from core.preview_contract.preview_contract import PreviewContractOutputValidationResult
     from core.tasks.task import Task
     from core.types.json import JSONDict, JSONValue
     from features.assistant_timeline.assistant_timeline_session import (
@@ -51,18 +59,15 @@ __all__ = (
 )
 
 
-def _coerce_public_usage_payload_to_internal(
-    usage_payload: JSONValue,
-) -> JSONDict | None:
-    public_usage = extract_public_usage_payload(usage_payload)
-    if public_usage is None:
-        return None
-    return {
-        "prompt_tokens": public_usage["prompt_tokens"],
-        "completion_tokens": public_usage["completion_tokens"],
-        "total_tokens": public_usage["total_tokens"],
-        "usage_source": "provider_reported",
-    }
+def _resolve_task_usage(usage_payload: JSONValue) -> CanonicalUsage | None:
+    usage = normalize_provider_usage(usage_payload=usage_payload, prompt_tokens_hint=None).usage
+    if (
+        usage is not None
+        and isinstance(usage_payload, dict)
+        and usage_payload.get("usage_source") == "reconstructed_transcript"
+    ):
+        return replace(usage, usage_source="reconstructed_transcript")
+    return usage
 
 
 def _is_aggregate_usage_payload(value: JSONDict) -> bool:
@@ -75,14 +80,17 @@ async def finalize_assistant_timeline_non_agentic(
     task: Task,
     task_lookup: Callable[[str], Awaitable[Task | None]],
     public_error: ErrorPublicPayload | None = None,
-) -> None:
+    stream_usage: JSONDict | None = None,
+    retry_preview: bool = False,
+    prior_attempt_usage: Sequence[CanonicalUsage | None] = (),
+) -> tuple[PreviewContractOutputValidationResult, CanonicalUsage | None] | None:
     if session.runtime.cancellation_requested:
         await finalize_assistant_timeline_cancelled(
             session,
             session.runtime.cancellation_reason or "Chat stream was cancelled.",
             code=session.runtime.cancellation_code,
         )
-        return
+        return None
     refreshed_task = await wait_for_task_terminal_state(
         task_id=task.task_id,
         task_lookup=task_lookup,
@@ -93,7 +101,7 @@ async def finalize_assistant_timeline_non_agentic(
             message="Chat stream task state is unavailable.",
             code="server_error",
         )
-        return
+        return None
     if session.runtime.cancellation_requested:
         await finalize_assistant_timeline_cancelled(
             session,
@@ -103,13 +111,53 @@ async def finalize_assistant_timeline_non_agentic(
             or "Chat stream was cancelled.",
             code=session.runtime.cancellation_code,
         )
-        return
+        return None
     if refreshed_task.status == TaskStatus.COMPLETED:
         result_payload = coerce_json_dict(refreshed_task.result)
-        if result_payload is not None and session.runtime.canonical_usage is None:
-            internal_usage = _coerce_public_usage_payload_to_internal(result_payload.get("usage"))
-            if internal_usage is not None:
-                session.runtime.canonical_usage = internal_usage
+        usage_payload = result_payload.get("usage") if result_payload is not None else None
+        current_usage = _resolve_task_usage(stream_usage) or _resolve_task_usage(usage_payload)
+        validated_text: str | None = None
+        validate_output = session.runtime.validate_non_agent_visible_output
+        if validate_output is not None:
+            validation_result = await validate_output(
+                session.stream_transcript.get_visible_text(),
+            )
+            if session.runtime.cancellation_requested:
+                await finalize_assistant_timeline_cancelled(
+                    session,
+                    session.runtime.cancellation_reason or "Chat stream was cancelled.",
+                    code=session.runtime.cancellation_code,
+                )
+                return None
+            if not validation_result.compliant:
+                if retry_preview:
+                    return validation_result, current_usage
+                await finalize_assistant_timeline_error(
+                    session,
+                    message=PREVIEW_CONTRACT_VIOLATION_PUBLIC_MESSAGE,
+                    code=PREVIEW_CONTRACT_VIOLATION_CODE,
+                    preview_contract={
+                        "reason_code": validation_result.reason_code,
+                        "detail": validation_result.retry_detail,
+                        "repair_attempted": validation_result.repair_attempted,
+                        "repair_succeeded": validation_result.repair_succeeded,
+                    },
+                )
+                return None
+            validated_text = validation_result.resolved_text
+        if prior_attempt_usage:
+            aggregate_usage = current_usage
+            for attempt_usage in prior_attempt_usage:
+                if aggregate_usage is None or attempt_usage is None:
+                    aggregate_usage = None
+                    break
+                aggregate_usage = aggregate_canonical_usage(aggregate_usage, attempt_usage)
+            if aggregate_usage is None:
+                session.runtime.aggregate_usage_incomplete = True
+            else:
+                session.runtime.aggregate_usage = build_internal_usage_payload(aggregate_usage)
+        if session.runtime.canonical_usage is None and current_usage is not None:
+            session.runtime.canonical_usage = build_internal_usage_payload(current_usage)
         finalized = await finalize_chat_stream_success(
             build_chat_stream_finalize_context(
                 session.runtime,
@@ -121,10 +169,11 @@ async def finalize_assistant_timeline_non_agentic(
                 session.task_registry,
                 session.event_bus,
             ),
+            validated_visible_text=validated_text,
         )
         if finalized:
             await publish_assistant_timeline_message_events(session)
-        return
+        return None
     if refreshed_task.status == TaskStatus.CANCELLED:
         await finalize_assistant_timeline_cancelled(
             session,
@@ -133,7 +182,7 @@ async def finalize_assistant_timeline_non_agentic(
             or refreshed_task.status_message
             or "Chat stream was cancelled.",
         )
-        return
+        return None
     if refreshed_task.status == TaskStatus.FAILED:
         await finalize_assistant_timeline_error(
             session,
@@ -143,7 +192,7 @@ async def finalize_assistant_timeline_non_agentic(
             code=refreshed_task.error_type or "server_error",
             public_error=public_error,
         )
-        return
+        return None
     await finalize_assistant_timeline_error(
         session,
         message=refreshed_task.error_message
@@ -151,6 +200,7 @@ async def finalize_assistant_timeline_non_agentic(
         or "Chat stream failed.",
         code="server_error",
     )
+    return None
 
 
 async def finalize_assistant_timeline_agentic(
@@ -238,6 +288,7 @@ async def finalize_assistant_timeline_error(
     message: str,
     code: str,
     public_error: ErrorPublicPayload | None = None,
+    preview_contract: JSONDict | None = None,
 ) -> None:
     finalized = await finalize_chat_stream_error(
         build_chat_stream_finalize_context(
@@ -254,6 +305,7 @@ async def finalize_assistant_timeline_error(
         code=code,
         flush_deferred_visible_text=True,
         public_error=public_error,
+        preview_contract=preview_contract,
     )
     if finalized:
         await publish_assistant_timeline_message_events(session)

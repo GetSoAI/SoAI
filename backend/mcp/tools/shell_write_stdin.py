@@ -3,24 +3,23 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING
 
-from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.logging.trace import get_logger
 from core.state.access import AccessAction
+from core.terminal.shell_output_policy import resolve_max_output_chars
 from mcp.tools.access_control import require_tool_action
 from mcp.tools.argument_fields import reject_unexpected_parameters
 from mcp.tools.argument_scalars import parse_int
 from mcp.tools.error import MCPToolError, get_arg
 from mcp.tools.internal_protocols import MCPUtilityToolsProtocol
+from mcp.tools.shell_command_lines import encode_shell_input_text
 from mcp.tools.shell_interactive_input_policy import (
     parse_shell_input,
     project_shell_input,
 )
 from mcp.tools.shell_output_arguments import parse_shell_output_limit
-from mcp.tools.shell_output_payloads import build_shell_incremental_output_payload
 from mcp.tools.shell_policy import enforce_shell_policy
 from mcp.tools.shell_session_cleanup import (
     ShellSessionCleanupDeps,
@@ -32,11 +31,10 @@ from mcp.tools.shell_session_support import (
     load_shell_blacklist,
     parse_optional_bounded_int,
     parse_session_id,
-    resolve_max_output_chars,
 )
 from mcp.tools.shell_write_stdin_completion import (
-    complete_closed_shell_write_stdin_session,
     complete_exited_shell_write_stdin_session,
+    complete_shell_write_stdin_session,
     drain_shell_write_stdin_output,
 )
 
@@ -178,23 +176,13 @@ async def tool_shell_write_stdin(
                 if input_payload.chars:
                     await utility_tools.terminal.write_pty_input(
                         session.terminal_session_id,
-                        input_payload.chars.encode("utf-8", errors="replace"),
+                        encode_shell_input_text(input_payload.chars),
                     )
                 for payload in input_payload.encoded_keys:
                     await utility_tools.terminal.write_pty_input(
                         session.terminal_session_id,
                         payload,
                     )
-            except asyncio.CancelledError:
-                await uncancel_then_cleanup(
-                    close_shell_session_resources(
-                        cleanup_deps,
-                        operation=OPERATION_MCP_TOOLS_WRITESTDIN_CLOSE_CLEANUP,
-                        shell_session_id=session.session_id,
-                        terminal_session_id=session.terminal_session_id,
-                    )
-                )
-                raise
             except HANDLED_RUNTIME_EXCEPTIONS:
                 await close_shell_session_resources(
                     cleanup_deps,
@@ -225,26 +213,12 @@ async def tool_shell_write_stdin(
     exit_code_value = drain_result.exit_code
     if exit_code_value is None and session_after is not None:
         exit_code_value = session_after.exit_code
-    if exit_code_value is not None:
-        if session.background_watch_started:
-            return build_shell_incremental_output_payload(
-                utility_tools.runtime_sessions,
-                session_id=session_id,
-                limit=output_limit,
-                exit_code=int(exit_code_value),
-                status=None,
-            )
-        return await complete_closed_shell_write_stdin_session(
-            cleanup_deps,
-            session=session,
-            output_limit=output_limit,
-            exit_code=int(exit_code_value),
-            operation=OPERATION_MCP_TOOLS_WRITESTDIN_CLOSE_CLEANUP,
-        )
-    return build_shell_incremental_output_payload(
-        utility_tools.runtime_sessions,
-        session_id=session_id,
-        limit=output_limit,
-        exit_code=None,
-        status=None,
+    return await complete_shell_write_stdin_session(
+        utility_tools,
+        cleanup_deps,
+        session=session,
+        output_limit=output_limit,
+        max_output_chars=max_output_chars,
+        exit_code=exit_code_value,
+        operation=OPERATION_MCP_TOOLS_WRITESTDIN_CLOSE_CLEANUP,
     )

@@ -7,11 +7,15 @@ import ast
 import keyword
 import math
 import re
+import sys
+import tokenize
 from collections.abc import Collection
 from dataclasses import dataclass
+from io import StringIO
+from itertools import pairwise
 
-from core.math.errors import MathExpressionError, build_unsupported_element_error
-from core.math.exact_integers import ensure_integer_within_budget
+from core.math.errors import MathExpressionError, build_unsupported_element_error, statement_errors
+from core.math.exact_integers import ensure_integer_within_budget, exact_decimal_ratio
 from core.math.expression_limits import (
     MAX_PROGRAM_NODES,
     MAX_REWRITTEN_EXPRESSION_CHARS,
@@ -20,6 +24,7 @@ from core.math.expression_limits import (
 from core.math.expression_text import (
     detect_unsupported_notation,
     normalize_expression_text,
+    normalize_math_identifier,
     rewrite_common_operator_aliases,
 )
 from core.validation.integers import is_strict_int
@@ -40,7 +45,6 @@ _SYNTAX_HINTS = (
     ("invalid decimal literal", _EXPLICIT_MULTIPLICATION_HINT),
     ("invalid imaginary literal", _EXPLICIT_MULTIPLICATION_HINT),
 )
-_NUMBER_FOLLOWED_BY_NAME_PATTERN = r"(?<![\w.])(?>0[xXoObB][0-9a-fA-F_]+|(?:[0-9][0-9_]*\.?[0-9_]*|\.[0-9][0-9_]*)(?:[eE][+-]?[0-9][0-9_]*)?[jJ]?)(?=\w)(\w+)"
 _MAX_REPORTED_TOKEN_CHARS = 40
 
 
@@ -77,16 +81,29 @@ def parse_math_program(
     max_nodes: int,
 ) -> MathProgram:
     normalized = normalize_expression_text(expression)
-    rewritten = _separate_numbers_from_keywords(rewrite_common_operator_aliases(normalized))
+    try:
+        rewritten = _rewrite_program(normalized)
+    except MathExpressionError:
+        sources = _logical_statements(normalized)
+        if len(sources) > 1:
+            for index, source in enumerate(sources, 1):
+                with statement_errors(index, len(sources)):
+                    _rewrite_program(source)
+        raise
     if len(rewritten) > MAX_REWRITTEN_EXPRESSION_CHARS:
         raise MathExpressionError("expression exceeds max length after normalization")
-    detect_unsupported_notation(rewritten)
     try:
         module = ast.parse(rewritten, mode="exec")
     except SyntaxError as exception:
         raise MathExpressionError(build_syntax_error_message(exception)) from exception
-    except (RecursionError, MemoryError) as exception:
+    except ValueError as exception:
+        raise MathExpressionError("Invalid expression syntax: invalid identifier") from exception
+    except RecursionError as exception:
         raise MathExpressionError("Expression is too deeply nested") from exception
+    except MemoryError as exception:
+        raise MathExpressionError(
+            "There was not enough memory to parse the expression; simplify it or split it into smaller steps"
+        ) from exception
     if not module.body:
         raise MathExpressionError("expression must contain at least one calculation")
     if len(module.body) > MAX_STATEMENTS:
@@ -95,19 +112,45 @@ def parse_math_program(
         )
     statements: list[MathStatement] = []
     total_nodes = 0
-    for statement in module.body:
-        statement_nodes = count_nodes(statement)
-        if statement_nodes > max_nodes:
-            raise MathExpressionError(
-                f"Expression is too complex: a statement may contain at most {max_nodes} elements; pass many values as one list, such as sum([...]), or split the work into steps"
-            )
-        total_nodes += statement_nodes
-        if total_nodes > MAX_PROGRAM_NODES:
-            raise MathExpressionError(
-                f"Expression is too complex: a calculation may contain at most {MAX_PROGRAM_NODES} elements; split it into separate calls"
-            )
-        statements.append(_build_statement(statement, reserved_names=reserved_names))
+    for index, statement in enumerate(module.body, 1):
+        with statement_errors(index, len(module.body)):
+            statement_nodes = count_nodes(statement)
+            if statement_nodes > max_nodes:
+                raise MathExpressionError(
+                    f"Expression is too complex: a statement may contain at most {max_nodes} elements; pass many values as one list, such as sum([...]), or split the work into steps"
+                )
+            total_nodes += statement_nodes
+            if total_nodes > MAX_PROGRAM_NODES:
+                raise MathExpressionError(
+                    f"Expression is too complex: a calculation may contain at most {MAX_PROGRAM_NODES} elements; split it into separate calls"
+                )
+            statements.append(_build_statement(statement, reserved_names=reserved_names))
     return MathProgram(source=rewritten, statements=tuple(statements))
+
+
+def _rewrite_program(source: str) -> str:
+    rewritten = rewrite_common_operator_aliases(source)
+    detect_unsupported_notation(rewritten)
+    return _normalize_number_tokens(rewritten)
+
+
+def _logical_statements(source: str) -> list[str]:
+    statements: list[str] = []
+    lines = source.splitlines(keepends=True)
+    offsets = [0]
+    for line in lines:
+        offsets.append(offsets[-1] + len(line))
+    start = 0
+    try:
+        for token in tokenize.generate_tokens(StringIO(source).readline):
+            if token.type == tokenize.NEWLINE or token.string == ";":
+                end = offsets[token.start[0] - 1] + token.start[1]
+                if statement := source[start:end].strip():
+                    statements.append(statement)
+                start = end + len(token.string)
+    except (tokenize.TokenError, IndentationError):
+        return []
+    return statements
 
 
 def read_real_literal(node: ast.Constant) -> int | float:
@@ -124,6 +167,7 @@ def read_real_literal(node: ast.Constant) -> int | float:
 
 
 def validate_assignment_name(name: str, *, reserved_names: Collection[str]) -> str:
+    name = normalize_math_identifier(name)
     if name.startswith("_"):
         raise MathExpressionError(f"Invalid variable name: {name}")
     if name in reserved_names:
@@ -155,15 +199,60 @@ def build_syntax_error_message(exception: SyntaxError) -> str:
     return f"Invalid expression syntax at line {lineno}, column {offset}: {detail}"
 
 
-def _separate_numbers_from_keywords(expression: str) -> str:
-    return re.sub(_NUMBER_FOLLOWED_BY_NAME_PATTERN, _split_number_from_keyword, expression)
+def _normalize_number_tokens(expression: str) -> str:
+    lines = expression.split("\n")
+    replacements: list[tuple[int, int, int, str]] = []
+    digit_limit = sys.get_int_max_str_digits()
+    try:
+        for number, following in pairwise(tokenize.generate_tokens(StringIO(expression).readline)):
+            if number.type != tokenize.NUMBER:
+                continue
+            literal, suffix = number.string, ""
+            end = number.end[1]
+            if following.type in (tokenize.NAME, tokenize.NUMBER) and number.end == following.start:
+                literal, name = _split_number_from_keyword(
+                    literal + following.string, following.string
+                )
+                end = following.end[1]
+                suffix = f" {name}"
+            if digit_limit and len(literal) > digit_limit:
+                literal = _normalize_wide_decimal_literal(literal, digit_limit)
+            if suffix or literal != number.string:
+                line, start = number.start
+                replacements.append((line - 1, start, end, literal + suffix))
+    except tokenize.TokenError as exception:
+        syntax_error = exception.__context__
+        if isinstance(syntax_error, SyntaxError):
+            syntax_error.offset = max(1, syntax_error.offset or 1)
+            if syntax_error.lineno is not None and 1 <= syntax_error.lineno <= len(lines):
+                syntax_error.text = lines[syntax_error.lineno - 1]
+            raise MathExpressionError(build_syntax_error_message(syntax_error)) from exception
+        raise MathExpressionError(f"Invalid expression syntax: {exception}") from exception
+    except IndentationError as exception:
+        raise MathExpressionError(build_syntax_error_message(exception)) from exception
+    for line, start, end, replacement in reversed(replacements):
+        lines[line] = lines[line][:start] + replacement + lines[line][end:]
+    return "\n".join(lines)
 
 
-def _split_number_from_keyword(match: re.Match[str]) -> str:
-    token = match.group(0)
-    name = match.group(1)
+def _normalize_wide_decimal_literal(literal: str, digit_limit: int) -> str:
+    if re.fullmatch(r"(?:[1-9](?:_?[0-9])*|0(?:_?0)*)", literal):
+        digits = literal.replace("_", "")
+        if len(digits) > digit_limit:
+            integer, _scale = exact_decimal_ratio(digits)
+            return hex(integer).ljust(len(literal))
+    return literal
+
+
+def _split_number_from_keyword(token: str, name: str) -> tuple[str, str]:
     if keyword.iskeyword(name):
-        return f"{token[: -len(name)]} {name}"
+        return token[: -len(name)], name
+    if token[:2].lower() == "0x":
+        for candidate in keyword.kwlist:
+            if len(candidate) > len(name) and token.endswith(candidate):
+                literal = token[: -len(candidate)]
+                if len(literal) > 2 and literal[-1] != "_":
+                    return literal, candidate
     reported = token[:_MAX_REPORTED_TOKEN_CHARS]
     raise MathExpressionError(
         f"Invalid expression syntax: '{reported}' is not a valid number ({_EXPLICIT_MULTIPLICATION_HINT})"

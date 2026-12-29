@@ -6,6 +6,8 @@ import { normalizeHexColorCanonicalOrNull } from '@core/theme/hexColor.ts';
 
 type RgbColor = { red: number; green: number; blue: number };
 type HslColor = { hue: number; saturation: number; lightness: number };
+type OklchColor = { lightness: number; chroma: number; hue: number };
+type LinearRgb = readonly [number, number, number];
 
 const clamp01 = (value: number): number => {
     return clampFiniteNumber(value, 0, 0, 1);
@@ -92,5 +94,62 @@ const hslToRgb = ({ hue, saturation, lightness }: HslColor): RgbColor => {
     return { red, green, blue };
 };
 
-export { formatHexColor, hslToRgb, parseHexColor, rgbToHsl };
-export type { HslColor, RgbColor };
+const OKLCH_GAMUT_EPSILON = 1e-6;
+const OKLCH_GAMUT_SEARCH_STEPS = 24;
+
+const srgbChannelToLinear = (channel: number): number => {
+    const normalized = channel / 255;
+    return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+};
+
+const linearChannelToSrgb = (channel: number): number => {
+    const normalized = clamp01(channel);
+    return (normalized <= 0.0031308 ? normalized * 12.92 : 1.055 * normalized ** (1 / 2.4) - 0.055) * 255;
+};
+
+const rgbToOklch = ({ red, green, blue }: RgbColor): OklchColor => {
+    const linearRed = srgbChannelToLinear(red);
+    const linearGreen = srgbChannelToLinear(green);
+    const linearBlue = srgbChannelToLinear(blue);
+    const long = Math.cbrt(0.4122214708 * linearRed + 0.5363325363 * linearGreen + 0.0514459929 * linearBlue);
+    const medium = Math.cbrt(0.2119034982 * linearRed + 0.6806995451 * linearGreen + 0.1073969566 * linearBlue);
+    const short = Math.cbrt(0.0883024619 * linearRed + 0.2817188376 * linearGreen + 0.6299787005 * linearBlue);
+    const axisA = 1.9779984951 * long - 2.428592205 * medium + 0.4505937099 * short;
+    const axisB = 0.0259040371 * long + 0.7827717662 * medium - 0.808675766 * short;
+    return {
+        lightness: 0.2104542553 * long + 0.793617785 * medium - 0.0040720468 * short,
+        chroma: Math.hypot(axisA, axisB),
+        hue: ((Math.atan2(axisB, axisA) * 180) / Math.PI + 360) % 360
+    };
+};
+
+const oklchToLinearRgb = ({ lightness, chroma, hue }: OklchColor): LinearRgb => {
+    const hueRadians = (hue * Math.PI) / 180;
+    const axisA = chroma * Math.cos(hueRadians);
+    const axisB = chroma * Math.sin(hueRadians);
+    const long = (lightness + 0.3963377774 * axisA + 0.2158037573 * axisB) ** 3;
+    const medium = (lightness - 0.1055613458 * axisA - 0.0638541728 * axisB) ** 3;
+    const short = (lightness - 0.0894841775 * axisA - 1.291485548 * axisB) ** 3;
+    return [4.0767416621 * long - 3.3077115913 * medium + 0.2309699292 * short, -1.2684380046 * long + 2.6097574011 * medium - 0.3413193965 * short, -0.0041960863 * long - 0.7034186147 * medium + 1.707614701 * short];
+};
+
+const isLinearRgbInGamut = (channels: LinearRgb): boolean => channels.every((channel) => channel >= -OKLCH_GAMUT_EPSILON && channel <= 1 + OKLCH_GAMUT_EPSILON);
+
+const oklchToRgb = (color: OklchColor): RgbColor => {
+    let inGamutChroma = Math.max(0, color.chroma);
+    if (!isLinearRgbInGamut(oklchToLinearRgb({ ...color, chroma: inGamutChroma }))) {
+        let lowerChroma = 0;
+        let upperChroma = inGamutChroma;
+        for (let step = 0; step < OKLCH_GAMUT_SEARCH_STEPS; step += 1) {
+            const candidateChroma = (lowerChroma + upperChroma) / 2;
+            if (isLinearRgbInGamut(oklchToLinearRgb({ ...color, chroma: candidateChroma }))) lowerChroma = candidateChroma;
+            else upperChroma = candidateChroma;
+        }
+        inGamutChroma = lowerChroma;
+    }
+    const [red, green, blue] = oklchToLinearRgb({ ...color, chroma: inGamutChroma });
+    return { red: linearChannelToSrgb(red), green: linearChannelToSrgb(green), blue: linearChannelToSrgb(blue) };
+};
+
+export { formatHexColor, hslToRgb, oklchToRgb, parseHexColor, rgbToHsl, rgbToOklch };
+export type { HslColor, OklchColor, RgbColor };

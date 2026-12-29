@@ -78,14 +78,6 @@ interface ApiInterface {
     };
 }
 
-interface RouterInterface {
-    navigate(route: string, options?: { force?: boolean }): void;
-}
-
-interface LayoutShellInterface {
-    teardown(): Promise<void>;
-}
-
 interface InitializeOptions {
     wizardState?: WizardStatus | null;
     skipSessionProbe?: boolean;
@@ -112,4 +104,4 @@ interface AuthEpochIntent {
 }
 type AuthEpochIntentCallback = (intent: AuthEpochIntent) => void;
 
-export type { AuthCallback, AuthEpochIntent, AuthEpochIntentCallback, InitializeOptions, LayoutShellInterface, LoginCallback, LoginResult, RouterInterface, SessionInvalidationResult, SessionReconciliationResult, SessionPayload, SharedAuthState, StateManager, StorageInterface, ApiInterface, AuthApiInterface, TabStateEvent, WebuiUser, WizardApiInterface, WizardCompletionResult, WizardStatus };
+export type { AuthCallback, AuthEpochIntent, AuthEpochIntentCallback, InitializeOptions, LoginCallback, LoginResult, SessionInvalidationResult, SessionReconciliationResult, SessionPayload, SharedAuthState, StateManager, StorageInterface, ApiInterface, AuthApiInterface, TabStateEvent, WebuiUser, WizardApiInterface, WizardCompletionResult, WizardStatus };

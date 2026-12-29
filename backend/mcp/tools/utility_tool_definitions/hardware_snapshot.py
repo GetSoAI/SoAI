@@ -15,9 +15,8 @@ if TYPE_CHECKING:
 __all__ = ("build_hardware_snapshot_tool_definitions",)
 
 _DESCRIPTION = (
-    "Return a live hardware snapshot from SoAI (CPU/RAM/GPU temps and usage, plus disk space "
-    "for the SoAI installation path). Use this before GPU tuning to identify device_id, "
-    "vendor, temperature, utilization, VRAM usage, power, clocks, and system memory pressure."
+    "Inspect live CPU, memory, GPU, disk, and network information. Use GPU device IDs and "
+    "telemetry to select and monitor a device before tuning."
 )
 
 

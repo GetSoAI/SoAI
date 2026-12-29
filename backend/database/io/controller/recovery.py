@@ -8,7 +8,7 @@ from typing import NoReturn
 
 from core.concurrency.threading_async import join_thread, wait_for_threading_event
 from core.errors.exception_logging import log_handled_exception
-from core.errors.exceptions import DatabaseError
+from core.errors.exceptions import DatabaseQuiescenceError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.protocols import LoggerProtocol
 from core.state.errors import DatabaseUnavailableError
@@ -123,7 +123,7 @@ def raise_writer_thread_leak(
     logger.critical(
         "FATAL: Database writer thread did not shut down cleanly within timeout. Refusing to detach the live writer connection because it would fork the WAL lineage and corrupt the database.",
     )
-    raise DatabaseError(
+    raise DatabaseQuiescenceError(
         "Database writer thread could not be joined; the writer connection must not outlive shutdown.",
         operation=operation,
     )

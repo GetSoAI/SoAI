@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from typing import TYPE_CHECKING
 
+from app.backup.backup_damage import backup_is_recorded_as_damaged
 from app.backup.backup_retention import list_completed_backups
 from core.logging.rate_limited_logger import RateLimitedLogger
 from core.logging.trace import get_logger
@@ -45,6 +47,7 @@ async def build_backup_listing(
                 "targets_enabled": manifest.get("targets_enabled", {}),
                 "targets_completed": manifest.get("targets_completed", {}),
                 "licensing_recovery_state": recovery["state"],
+                "damaged": await asyncio.to_thread(backup_is_recorded_as_damaged, backup_path),
             },
         )
 

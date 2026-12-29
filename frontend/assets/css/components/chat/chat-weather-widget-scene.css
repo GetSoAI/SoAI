@@ -1,0 +1,133 @@
+/* SoAI - Chat weather widget layered sky scene component styles [frontend/assets/css/components/chat/chat-weather-widget-scene.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    :where(.chat-container) .assistant-weather-widget__scene {
+        --assistant-weather-wind: 0;
+        display: grid;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene[data-wind='breezy'] {
+        --assistant-weather-wind: 0.45;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene[data-wind='windy'] {
+        --assistant-weather-wind: 1;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene-layer {
+        --assistant-weather-layer-x: 0%;
+        --assistant-weather-layer-y: 0%;
+        --assistant-weather-layer-scale: 1;
+        --assistant-weather-layer-order: 0;
+        grid-area: 1 / 1;
+        background: center / contain no-repeat;
+
+        /* direction: physical — sky artwork is composed in fixed artwork coordinates */
+        translate: var(--assistant-weather-layer-x) var(--assistant-weather-layer-y);
+        scale: var(--assistant-weather-layer-scale);
+        pointer-events: none;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene-layer[data-layer='sun'] {
+        background-image: url('../../../img/icons/hero/weather/sun.svg');
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene-layer[data-layer='sun-rays'] {
+        background-image: url('../../../img/icons/hero/weather/sun-rays.svg');
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene-layer[data-layer='moon'] {
+        background-image: url('../../../img/icons/hero/weather/moon.svg');
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene-layer[data-layer='star'] {
+        background-image: url('../../../img/icons/hero/weather/star.svg');
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene-layer[data-layer='cloud'] {
+        background-image: url('../../../img/icons/hero/weather/cloud.svg');
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene-layer[data-layer='cloud-grey'] {
+        background-image: url('../../../img/icons/hero/weather/cloud-grey.svg');
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene-layer[data-layer='cloud-storm'] {
+        background-image: url('../../../img/icons/hero/weather/cloud-storm.svg');
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene-layer[data-layer='drop'] {
+        background-image: url('../../../img/icons/hero/weather/drop.svg');
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene-layer[data-layer='flake'] {
+        background-image: url('../../../img/icons/hero/weather/flake.svg');
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene-layer[data-layer='mist'] {
+        background-image: url('../../../img/icons/hero/weather/mist.svg');
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene-layer[data-layer='gust'] {
+        background-image: url('../../../img/icons/hero/weather/gust.svg');
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene-layer[data-shape='1'] {
+        background-image: url('../../../img/icons/hero/weather/bolt-1.svg');
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene-layer[data-shape='2'] {
+        background-image: url('../../../img/icons/hero/weather/bolt-2.svg');
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene-layer[data-shape='3'] {
+        background-image: url('../../../img/icons/hero/weather/bolt-3.svg');
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene-layer[data-shape='4'] {
+        background-image: url('../../../img/icons/hero/weather/bolt-4.svg');
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene-layer[data-shape='5'] {
+        background-image: url('../../../img/icons/hero/weather/bolt-5.svg');
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene-layer[data-shape='6'] {
+        background-image: url('../../../img/icons/hero/weather/bolt-6.svg');
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene-layer[data-role='back'] {
+        opacity: 0.9;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__scene-layer:is([data-role='alternate'], [data-layer='gust']) {
+        opacity: 0;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__sky > .assistant-weather-widget__scene {
+        grid-area: 1 / 1;
+        display: none;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector[data-scene-slot='0']:checked) .assistant-weather-widget__sky > .assistant-weather-widget__scene[data-scene-slot='0'],
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector[data-scene-slot='1']:checked) .assistant-weather-widget__sky > .assistant-weather-widget__scene[data-scene-slot='1'],
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector[data-scene-slot='2']:checked) .assistant-weather-widget__sky > .assistant-weather-widget__scene[data-scene-slot='2'],
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector[data-scene-slot='3']:checked) .assistant-weather-widget__sky > .assistant-weather-widget__scene[data-scene-slot='3'],
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector[data-scene-slot='4']:checked) .assistant-weather-widget__sky > .assistant-weather-widget__scene[data-scene-slot='4'],
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector[data-scene-slot='5']:checked) .assistant-weather-widget__sky > .assistant-weather-widget__scene[data-scene-slot='5'],
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector[data-scene-slot='6']:checked) .assistant-weather-widget__sky > .assistant-weather-widget__scene[data-scene-slot='6'],
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector[data-scene-slot='7']:checked) .assistant-weather-widget__sky > .assistant-weather-widget__scene[data-scene-slot='7'],
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector[data-scene-slot='8']:checked) .assistant-weather-widget__sky > .assistant-weather-widget__scene[data-scene-slot='8'],
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector[data-scene-slot='9']:checked) .assistant-weather-widget__sky > .assistant-weather-widget__scene[data-scene-slot='9'],
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector[data-scene-slot='10']:checked) .assistant-weather-widget__sky > .assistant-weather-widget__scene[data-scene-slot='10'],
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector[data-scene-slot='11']:checked) .assistant-weather-widget__sky > .assistant-weather-widget__scene[data-scene-slot='11'],
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector[data-scene-slot='12']:checked) .assistant-weather-widget__sky > .assistant-weather-widget__scene[data-scene-slot='12'],
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector[data-scene-slot='13']:checked) .assistant-weather-widget__sky > .assistant-weather-widget__scene[data-scene-slot='13'] {
+        display: grid;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__sky [data-layer='drop'] {
+        rotate: calc(var(--assistant-weather-wind) * 24deg);
+    }
+}

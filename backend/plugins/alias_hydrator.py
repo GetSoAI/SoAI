@@ -75,7 +75,7 @@ class PluginAliasHydrator:
         if normalized_name in loaded_plugin_surfaces:
             return
         try:
-            deleted = await self._deps.database_plugins.permanently_delete_plugin_record(
+            deleted = await self._deps.database_plugins.prune_empty_absent_plugin_record(
                 normalized_name,
             )
             if deleted:

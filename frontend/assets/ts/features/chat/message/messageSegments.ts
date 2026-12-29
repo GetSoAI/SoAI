@@ -7,76 +7,10 @@ import type { SoaiFilePreviewType } from '@features/chat/attachments/attachmentP
 import type { SoaiFileUnavailablePart, SoaiKnowledgeUnavailablePart } from '@features/chat/attachments/soaiUnavailableContentPart.ts';
 import type { ChatContent, ChatMessage, ToolActivityCodeDiff, ToolActivityStatus } from '@features/chat/ChatTypes.ts';
 
-interface ImageValue {
-    url: string;
-    detail?: string;
-}
-
-interface TextContentPart {
-    type: 'text';
-    text: string;
-}
-
-interface ThinkingContentPart {
-    type: 'thinking';
-    text: string;
-}
-
-interface ImageContentPart {
-    type: 'image_url';
-    imageUrl: ImageValue;
-    title?: string;
-    alt?: string;
-}
-
-interface ToolCallContentPart {
-    type: 'tool_call';
-    name?: string;
-    id?: string | number;
-    toolArguments?: JsonValue;
-    functionArguments?: JsonValue;
-    input?: JsonValue;
-    parameters?: JsonValue;
-    metadata?: JsonValue;
-    function?: JsonObject;
-}
-
 type SoaiKnowledgeStatusCounts = Record<string, number>;
-
-interface SoaiFileContentPart {
-    type: 'soai_file';
-    attachmentId: string;
-    fileId: string;
-    filename: string;
-    mimeType: string;
-    sizeBytes: number;
-    previewType: SoaiFilePreviewType;
-    attachmentRevision: number;
-    createdAtMs: number;
-}
-
-interface SoaiKnowledgeContentPart {
-    type: 'soai_knowledge';
-    knowledgeAttachmentId: string;
-    summaryId: string;
-    sourceType: string;
-    operationType: string;
-    title: string;
-    totalCount: number;
-    visibleCount: number;
-    hiddenCount: number;
-    statusCounts: SoaiKnowledgeStatusCounts;
-    attachmentRevision: number;
-    firstEventId: number | null;
-    lastEventId: number | null;
-    createdAtMs: number;
-    finalizedAtMs: number;
-}
 
 type SoaiFileUnavailableSegment = SoaiFileUnavailablePart;
 type SoaiKnowledgeUnavailableSegment = SoaiKnowledgeUnavailablePart;
-
-type MessageContentPart = TextContentPart | ThinkingContentPart | ImageContentPart | ToolCallContentPart | SoaiFileContentPart | SoaiKnowledgeContentPart;
 
 type MessageContent = ChatContent | null | undefined;
 
@@ -174,7 +108,11 @@ interface InlineToolActivitySegment {
     error?: string;
     durationMs?: number;
     startedAtMs?: number;
+    followedAtMs?: number | null;
+    groupCollapsed?: boolean;
     streamOrder?: number;
+    backgroundShell?: boolean;
+    waitTimingRecovering?: boolean;
     collapsed: boolean;
 }
 
@@ -238,7 +176,7 @@ interface InlineWaitForUserActivitySegment {
 
 type MessageSegment = TextSegment | ImageSegment | ToolCallSegment | SoaiPathSegment | SoaiFileSegment | SoaiKnowledgeSegment | SoaiFileUnavailableSegment | SoaiKnowledgeUnavailableSegment | ThinkingSegment | InlineToolActivitySegment | InlineThinkingActivitySegment | InlineActionUpdateSegment | InlineLoadingActivitySegment | InlineProcessingActivitySegment | InlineWaitForUserActivitySegment;
 
-export type { MessageContentPart, MessageContent, MessageSegment, TextSegment, ImageSegment };
+export type { MessageContent, MessageSegment, TextSegment, ImageSegment };
 export type { ToolCallSegment, SoaiPathSegment, SoaiFileSegment, SoaiKnowledgeSegment, SoaiKnowledgeStatusCounts, ThinkingSegment, InlineToolActivitySegment };
 export type { SoaiFileUnavailableSegment, SoaiKnowledgeUnavailableSegment };
 export type { InlineThinkingActivitySegment, InlineActionUpdateSegment, InlineLoadingActivitySegment, InlineProcessingActivitySegment };

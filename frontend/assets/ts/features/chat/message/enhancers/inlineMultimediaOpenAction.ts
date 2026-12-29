@@ -58,10 +58,13 @@ const createInlineMediaVideoOpenAction = (inputArguments: OpenActionArgumentsBas
     return createInlineMediaOpenAction('video', inputArguments);
 };
 
-const createInlineMediaTextOpenAction = (inputArguments: { textContent: string; openSourceUrl: string; title: string; contentType: string | null; contentLength: number | null; sourceReference: ContentPreviewSourceReference | null }): InlineMediaOpenAction => {
+const createInlineMediaTextOpenAction = (inputArguments: { textContent: string; downloadUrl?: string | null; encoding?: string; truncated?: boolean; openSourceUrl: string; title: string; contentType: string | null; contentLength: number | null; sourceReference: ContentPreviewSourceReference | null }): InlineMediaOpenAction => {
     return {
         type: 'text',
         textContent: inputArguments.textContent,
+        downloadUrl: inputArguments.downloadUrl ?? null,
+        encoding: inputArguments.encoding,
+        truncated: inputArguments.truncated,
         openSourceUrl: inputArguments.openSourceUrl,
         title: inputArguments.title,
         contentType: inputArguments.contentType,

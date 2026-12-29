@@ -1,6 +1,7 @@
 /* SoAI - WebUI identity mutation API contracts [frontend/assets/ts/core/api/contracts/webuiIdentityMutationContracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { APIError } from '@core/apiError.ts';
 import { decodeWebuiUser, type WebuiUser } from '@core/api/contracts/webuiUserContracts.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
 import { requireMutationRequestId } from '@core/mutations/mutationIdentity.ts';
@@ -87,5 +88,7 @@ const decodeSessionRotationRecovery = (value: ApiResponsePayload): SessionRotati
     return { status, user: decodeWebuiUser(record['user'], 'Session rotation recovery.user'), operation: operationValue === null || operationValue === undefined ? null : decodeIdentityMutationStatus(operationValue) };
 };
 
-export { decodeIdentityMutationStatus, decodeIdentityMutationSuccess, decodeSessionRotationRecovery };
+const identityMutationFailure = (status: Extract<IdentityMutationStatus, { status: 'failed' }>): APIError => new APIError(409, 'Identity mutation failed.', status.traceId === null ? { code: status.errorCode } : { code: status.errorCode, traceId: status.traceId });
+
+export { identityMutationFailure, decodeIdentityMutationStatus, decodeIdentityMutationSuccess, decodeSessionRotationRecovery };
 export type { IdentityMutationResult, IdentityMutationStatus, IdentityMutationSuccess, PasswordChangeResult, SessionRotationRecovery, UsernameRenameResult };

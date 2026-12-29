@@ -22,6 +22,10 @@ from features.api.runtime.context import (
     get_current_user_optional,
     resolve_api_context,
 )
+from features.api.webui_csp import (
+    build_oauth_popup_content_security_policy,
+    generate_csp_nonce,
+)
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -82,7 +86,12 @@ async def _complete_oauth_callback(
 
 
 def _build_popup_response(payload: JSONDict) -> HTMLResponse:
-    return HTMLResponse(status_code=200, content=build_popup_html(payload))
+    nonce = generate_csp_nonce()
+    return HTMLResponse(
+        status_code=200,
+        content=build_popup_html(payload, script_nonce=nonce),
+        headers={"Content-Security-Policy": build_oauth_popup_content_security_policy(nonce)},
+    )
 
 
 def register_endpoints(router: APIRouter) -> None:

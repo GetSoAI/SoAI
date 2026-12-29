@@ -20,10 +20,14 @@ from hardware.vendors.nvidia.nvapi_function_acquisition import (
     require_nvapi_native_success,
     resolve_nvapi_function,
 )
+from hardware.vendors.nvidia.nvapi_legacy_coolers import (
+    query_legacy_coolers,
+    resolve_legacy_cooler_setter,
+)
 
 if TYPE_CHECKING:
     from core.hardware.gpu_recovery_records import GPURecoveryMember, GPURecoveryRecord
-    from hardware.vendors.nvidia.internal_protocols import NvApiFanControlFunctionProtocol
+    from hardware.vendors.nvidia.nvapi.internal_protocols import NvApiFanControlFunctionProtocol
 
 
 __all__ = (
@@ -31,10 +35,14 @@ __all__ = (
     "NvApiFanMember",
     "read_nvapi_fan_topology",
     "stage_nvapi_fan_control",
+    "acquire_nvapi_fan_setter",
     "query_nvapi_fan_controls",
     "read_nvapi_fan_control_member",
     "prepare_nvapi_fan_actuation",
 )
+
+
+_NOT_SUPPORTED = -104
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,14 +144,35 @@ def query_nvapi_fan_controls(
         raise StateError("NvAPI fan original policy or topology facility is unavailable.")
     control, status = NvApiFanControl(), NvApiFanStatus()
     control.version, status.version = 0x105AC, 0x106A8
-    require_nvapi_native_success(
-        control_getter(handle, ctypes.pointer(control)), actuator_invoked=False
-    )
+    control_status = control_getter(handle, ctypes.pointer(control))
+    if control_status == _NOT_SUPPORTED:
+        control, status = query_legacy_coolers(handle, query_interface=query_interface)
+        read_nvapi_fan_topology(control, status)
+        return control, status
+    require_nvapi_native_success(control_status, actuator_invoked=False)
     require_nvapi_native_success(
         status_getter(handle, ctypes.pointer(status)), actuator_invoked=False
     )
     read_nvapi_fan_topology(control, status)
     return control, status
+
+
+def acquire_nvapi_fan_setter(
+    handle: ctypes.c_void_p, *, query_interface: Callable[[int], int | None]
+) -> NvApiFanControlFunctionProtocol | None:
+    control_getter = resolve_nvapi_function(
+        "NvAPI_GPU_ClientFanCoolersGetControl", query_interface=query_interface
+    )
+    control = NvApiFanControl()
+    control.version = 0x105AC
+    if (
+        control_getter is not None
+        and control_getter(handle, ctypes.pointer(control)) == _NOT_SUPPORTED
+    ):
+        return resolve_legacy_cooler_setter(query_interface=query_interface)
+    return resolve_nvapi_function(
+        "NvAPI_GPU_ClientFanCoolersSetControl", query_interface=query_interface
+    )
 
 
 def read_nvapi_fan_control_member(
@@ -238,9 +267,7 @@ def prepare_nvapi_fan_actuation(
         for row, current in zip(frozen_fans, observations, strict=True)
     ):
         return observed, None
-    setter = resolve_nvapi_function(
-        "NvAPI_GPU_ClientFanCoolersSetControl", query_interface=query_interface
-    )
+    setter = acquire_nvapi_fan_setter(handle, query_interface=query_interface)
     if setter is None:
         raise StateError("NvAPI selected fan actuator is unavailable.")
     control, status = query_nvapi_fan_controls(handle, query_interface=query_interface)

@@ -1,7 +1,7 @@
 /* SoAI - Chat feature streamed preview state store [frontend/assets/ts/features/chat/stream/streamedPreviewStateStore.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { clearFadingTextTimers } from '@features/chat/stream/fadingTextScheduler.ts';
+import { clearCheckpointTimer } from '@features/chat/stream/fadingTextScheduler.ts';
 import { createDocumentScopedStringKeyMap } from '@core/dom/documentScopedStringKeyMap.ts';
 
 interface StreamedPreviewState {
@@ -38,7 +38,10 @@ const deleteStreamedPreviewState = (document: Document, key: string): void => {
 };
 
 const clearStreamedPreviewTimers = (state: StreamedPreviewState): void => {
-    clearFadingTextTimers(state);
+    clearCheckpointTimer(state);
+    if (state.fadeTimer !== null) state.view?.clearTimeout(state.fadeTimer);
+    state.fadeTimer = null;
+    state.pendingText = null;
 };
 
 const disposeStreamedPreviewRuntime = (document: Document): void => {

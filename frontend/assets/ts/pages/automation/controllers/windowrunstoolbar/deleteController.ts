@@ -36,6 +36,7 @@ interface OccurrenceDeleteConfirmation {
     title: string;
     message: string;
     confirmText: string;
+    variant: 'delete' | 'danger';
 }
 
 const resolveOccurrenceDeleteType = (zone: AutomationOccurrenceResponse, nowMs: number): OccurrenceDeleteType => {
@@ -45,23 +46,24 @@ const resolveOccurrenceDeleteType = (zone: AutomationOccurrenceResponse, nowMs: 
     return zone.status === 'scheduled' && zone.scheduledAtMs > nowMs ? 'skip' : 'remove';
 };
 
-const resolveDeleteConfirmation = (targets: readonly AutomationOccurrenceResponse[]): OccurrenceDeleteConfirmation => {
+const resolveDeleteConfirmation = (targets: readonly AutomationOccurrenceResponse[], nowMs: number): OccurrenceDeleteConfirmation => {
     const [single] = targets;
     if (targets.length !== 1 || single === undefined) {
         return {
             title: i18n.t('automation.pane.windowRuns.confirmations.deleteTitle'),
-            message: i18n.t('automation.pane.windowRuns.confirmations.deleteMessage', { count: targets.length }),
-            confirmText: i18n.t('common.delete')
+            message: i18n.t('automation.pane.windowRuns.confirmations.deleteMessage', { count: i18n.formatNumber(targets.length) }),
+            confirmText: i18n.t('common.delete'),
+            variant: 'delete'
         };
     }
     const title = single.title;
-    switch (resolveOccurrenceDeleteType(single, serverEpochMs())) {
+    switch (resolveOccurrenceDeleteType(single, nowMs)) {
         case 'skip':
-            return { title: i18n.t('automation.pane.windowRuns.confirmations.skipTitle'), message: i18n.t('automation.pane.windowRuns.confirmations.skipMessage', { title }), confirmText: i18n.t('automation.pane.windowRuns.confirmations.skipConfirm') };
+            return { title: i18n.t('automation.pane.windowRuns.confirmations.skipTitle'), message: i18n.t('automation.pane.windowRuns.confirmations.skipMessage', { title }), confirmText: i18n.t('automation.pane.windowRuns.confirmations.skipConfirm'), variant: 'danger' };
         case 'stop':
-            return { title: i18n.t('automation.pane.windowRuns.confirmations.stopTitle'), message: i18n.t('automation.pane.windowRuns.confirmations.stopMessage', { title }), confirmText: i18n.t('automation.pane.windowRuns.confirmations.stopConfirm') };
+            return { title: i18n.t('automation.pane.windowRuns.confirmations.stopTitle'), message: i18n.t('automation.pane.windowRuns.confirmations.stopMessage', { title }), confirmText: i18n.t('automation.pane.windowRuns.confirmations.stopConfirm'), variant: 'delete' };
         case 'remove':
-            return { title: i18n.t('automation.pane.windowRuns.confirmations.removeTitle'), message: i18n.t('automation.pane.windowRuns.confirmations.removeMessage', { title }), confirmText: i18n.t('automation.pane.windowRuns.confirmations.removeConfirm') };
+            return { title: i18n.t('automation.pane.windowRuns.confirmations.removeTitle'), message: i18n.t('automation.pane.windowRuns.confirmations.removeMessage', { title }), confirmText: i18n.t('automation.pane.windowRuns.confirmations.removeConfirm'), variant: 'delete' };
     }
 };
 
@@ -126,14 +128,15 @@ class AutomationWindowRunsDeleteController {
                 this.#dependencies.showNotification(i18n.t('automation.pane.windowRuns.notifications.tooManySelected', { max: AUTOMATION_OCCURRENCES_DELETE_MAX_ITEMS }), 'warning');
                 return false;
             }
-            const confirmation = resolveDeleteConfirmation(targets);
-            const meaning = this.#confirmationIdentity(targets);
-            const confirmed = await raceWithAbortSignal(requireDialogsService().showConfirmation({ owner: this.#dependencies.owner, ...confirmation, cancelText: i18n.t('common.cancel'), variant: 'danger', signal }), signal);
+            const nowMs = serverEpochMs();
+            const confirmation = resolveDeleteConfirmation(targets, nowMs);
+            const meaning = this.#confirmationIdentity(targets, nowMs);
+            const confirmed = await raceWithAbortSignal(requireDialogsService().showConfirmation({ owner: this.#dependencies.owner, ...confirmation, cancelText: i18n.t('common.cancel'), signal }), signal);
             if (!confirmed || !isCurrent()) {
                 return false;
             }
             confirmedTargets = this.#resolveTargets(readKeys());
-            if (this.#confirmationIdentity(confirmedTargets) === meaning) break;
+            if (this.#confirmationIdentity(confirmedTargets, serverEpochMs()) === meaning) break;
         }
         if (!isCurrent()) return false;
         let result: AutomationOccurrencesDeleteResponse;
@@ -155,8 +158,7 @@ class AutomationWindowRunsDeleteController {
         return true;
     }
 
-    #confirmationIdentity(targets: readonly AutomationOccurrenceResponse[]): string {
-        const nowMs = serverEpochMs();
+    #confirmationIdentity(targets: readonly AutomationOccurrenceResponse[], nowMs: number): string {
         return JSON.stringify(targets.map((zone) => [buildAutomationZoneKeyForZone(zone), resolveOccurrenceDeleteType(zone, nowMs), zone.title, zone.runId]).sort((left, right) => String(left[0]).localeCompare(String(right[0]), 'en')));
     }
 

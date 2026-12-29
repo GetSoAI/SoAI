@@ -14,6 +14,7 @@ from core.openai.response_terminal_policy import (
 )
 from core.openai.responses_events import build_response_event_from_json
 from core.serialization.json import serialize_json_compact_stable
+from core.validation.strings import coerce_optional_trimmed_str
 from database.core.json_codec import safe_json_deserialize_required_object
 from database.core.query_execution import sync_fetch_all_as_dicts, sync_fetch_one_as_dict
 from database.core.sqlite_numbers import (
@@ -99,6 +100,11 @@ def _sync_finalize_linked_background_responses(
             row["response_json"],
             error_message="Stored background Response payload must be a JSON object.",
         )
+        previous_response_id = coerce_optional_trimmed_str(
+            current_response_json.get("previous_response_id")
+        )
+        if previous_response_id is not None:
+            response_json["previous_response_id"] = previous_response_id
         event_json = build_response_event_from_json(
             response_json=response_json,
             default_status=target_status,

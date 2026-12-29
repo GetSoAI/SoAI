@@ -9,14 +9,17 @@ import { resistImageDisplacement, type Point } from '@core/ui/modals/contentprev
 import type { ContentPreviewImageNavigationDirection } from '@core/ui/modals/contentpreview/types.ts';
 
 type ImageViewerGestureActions = Readonly<{
+    allowsTouchPaging?: () => boolean;
     canNavigate: () => boolean;
     isBlocked: () => boolean;
+    drawingOwnsSinglePointer?: () => boolean;
+    releaseTouchStroke?: (pointerId: number) => void;
     requestNavigation: (direction: ContentPreviewImageNavigationDirection, offset: number) => void;
     requestClose: () => void;
 }>;
 type ImageViewerPagingMode = 'page' | 'dismiss';
 
-const createContentPreviewImageViewerPaging = (refs: ContentPreviewImageViewerRefs, resources: ResourceTracker, actions: ImageViewerGestureActions) => {
+const createContentPreviewImageViewerPaging = (refs: Pick<ContentPreviewImageViewerRefs, 'viewport' | 'scene'>, resources: ResourceTracker, actions: ImageViewerGestureActions) => {
     let offset: Point = { x: 0, y: 0 };
     let frame: number | null = null;
 

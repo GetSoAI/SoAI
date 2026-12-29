@@ -95,8 +95,11 @@ class ModelProviderCoordinator:
         provider_id: str,
         status: str,
         error: str | None = None,
+        expected_configuration_fingerprint: str | None = None,
     ) -> None:
-        await self._deps.database.update_provider_status(provider_id, status, error)
+        await self._deps.database.update_provider_status(
+            provider_id, status, error, expected_configuration_fingerprint
+        )
 
     async def provider_delete_external_v1(
         self,

@@ -1,248 +1,174 @@
-"""SoAI - Shared RapidOCR and Tesseract execution [backend/core/media/ocr_engine.py]"""
+"""SoAI - Managed Tesseract execution [backend/core/media/ocr_engine.py]"""
 # SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 from __future__ import annotations
 
-import functools
 import os
-from collections.abc import Callable, Sequence
+from contextlib import ExitStack
 from typing import TYPE_CHECKING
 
-import numpy
-import pytesseract
-from PIL import Image
+from PIL import Image, ImageOps, UnidentifiedImageError
 
-from core.errors.exception_logging import log_handled_exception
-from core.errors.exceptions import StateError
-from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
-from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
-from core.imports.availability import module_available, require_module
-from core.logging.trace import get_logger
-from core.media.image_preprocessing import (
-    ImagePreprocessor,
-    ImagePreprocessorConfig,
-    ImagePreprocessorDependencies,
-)
-from core.media.opencv_backend import create_optional_opencv_api
-from core.media.tesseract_data import require_tesseract_data_root, require_tesseract_model
-from core.media.tesseract_languages import require_ocr_language
+from core.concurrency.joined_thread_call import run_joined_thread_call
+from core.errors.exceptions import ProcessError, SoAITimeoutError, StateError, ValidationError
+from core.files.temp_directory_scope import scoped_temp_directory
+from core.filesystem.open_files import open_binary
+from core.media.tesseract_data import require_tesseract_model
+from core.security.public_text_redaction import sanitize_public_diagnostic_text
+from core.system.async_process_capture import run_argv_capture_async
+from core.system.subprocess_env import build_minimal_subprocess_env
 from core.timing.constants import OCR_TIMEOUT_SEC
 
 if TYPE_CHECKING:
-    from core.media.protocols import (
-        OcrBoundingBox,
-        OcrEngineProtocol,
-        OcrRawEntry,
-        OcrResult,
-    )
+    from collections.abc import Callable
 
-__all__ = (
-    "DEFAULT_OCR_CONFIDENCE_THRESHOLD",
-    "configure_tesseract_runtime",
-    "ocr_image_file",
-    "ocr_readtext",
-    "ocr_readtext_multipass",
-    "ocr_tesseract_image_to_text",
-)
+    from core.concurrency.bounded_blocking import BoundedBlockingPool
+    from core.concurrency.deadlines import MonotonicDeadline
+    from core.system.commands import CommandResult
 
-DEFAULT_OCR_CONFIDENCE_THRESHOLD = 0.3
-LOGGER_NAME = "SoAI.core.media.ocr_engine"
-OPERATION = "core.media.ocr_engine.multipass_variant"
+__all__ = ("ocr_tesseract",)
+
+_TESSERACT_INPUT = "input.png"
+_TESSERACT_SCRATCH_PREFIX = "soai-tesseract-"
 
 
-def configure_tesseract_runtime(executable: str, data_directory: str) -> None:
-    resolved_executable = os.path.abspath(executable)
-    resolved_data_directory = os.path.abspath(data_directory)
-    if not os.path.isfile(resolved_executable):
-        raise StateError("Managed Tesseract executable is missing.")
-    require_tesseract_data_root(resolved_data_directory)
-    pytesseract.pytesseract.tesseract_cmd = resolved_executable
-    os.environ["SOAI_TESSERACT_CMD"] = resolved_executable
-    os.environ["TESSDATA_PREFIX"] = resolved_data_directory
-
-
-def _raise_rapid_ocr_unavailable() -> OcrEngineProtocol:
-    require_module("rapidocr_onnxruntime", feature="OCR")
-    require_module("cv2", feature="RapidOCR")
-    raise StateError("RapidOCR is unavailable.")
-
-
-rapid_ocr_engine_builder: Callable[[], OcrEngineProtocol] = _raise_rapid_ocr_unavailable
-if module_available("rapidocr_onnxruntime") and module_available("cv2"):
-    from onnxruntime import disable_telemetry_events
-    from rapidocr_onnxruntime import RapidOCR
-
-    def _build_rapid_ocr_engine() -> OcrEngineProtocol:
-        disable_telemetry_events()
-        return RapidOCR()
-
-    rapid_ocr_engine_builder = _build_rapid_ocr_engine
-
-
-@functools.cache
-def _get_ocr_engine() -> OcrEngineProtocol:
-    require_module("rapidocr_onnxruntime", feature="OCR")
-    require_module("cv2", feature="RapidOCR")
-    return rapid_ocr_engine_builder()
-
-
-@functools.cache
-def _get_ocr_preprocessor() -> ImagePreprocessor | None:
-    opencv_api = create_optional_opencv_api()
-    if opencv_api is None:
-        return None
-    return ImagePreprocessor(
-        ImagePreprocessorDependencies(
-            opencv_api=opencv_api,
-            config=ImagePreprocessorConfig(),
-            logger=get_logger(LOGGER_NAME),
-        ),
-    )
-
-
-def ocr_readtext(image: numpy.ndarray) -> list[OcrResult]:
-    results, _diagnostics = _get_ocr_engine()(image)
-    normalized: list[OcrResult] = []
-    for entry in results or ():
-        normalized_entry = _normalize_entry(entry)
-        if normalized_entry is not None:
-            normalized.append(normalized_entry)
-    return normalized
-
-
-def _normalize_entry(entry: OcrRawEntry) -> OcrResult | None:
-    if len(entry) < 3:
-        return None
-    bounding_box, text, confidence = entry[0], entry[1], entry[2]
-    if not isinstance(text, str) or not isinstance(confidence, int | float):
-        return None
-    if not isinstance(bounding_box, list | tuple):
-        return None
-    return bounding_box, " ".join(text.split()), float(confidence)
-
-
-def ocr_readtext_multipass(image_variants: Sequence[numpy.ndarray]) -> list[OcrResult]:
-    logger = get_logger(LOGGER_NAME)
-    selected: dict[str, OcrResult] = {}
-    for variant in image_variants:
-        try:
-            for result in ocr_readtext(variant):
-                _record_best_ocr_result(selected, result)
-        except RECOVERABLE_EXCEPTIONS as exception:
-            log_handled_exception(
-                logger,
-                exception,
-                message="Multi-pass OCR variant failed (non-critical).",
-                operation=OPERATION,
-                level="debug",
-            )
-    values = list(selected.values())
-    values.sort(key=lambda item: (_get_bbox_y(item[0]), _get_bbox_x(item[0])))
-    return values
-
-
-def _text_similar(first: str, second: str) -> bool:
-    if abs(len(first) - len(second)) > 2:
-        return False
-    if len(first) < 3 or len(second) < 3:
-        return first == second
-    distance = sum(left != right for left, right in zip(first, second, strict=False))
-    distance += abs(len(first) - len(second))
-    return distance <= 2
-
-
-def _record_best_ocr_result(selected: dict[str, OcrResult], result: OcrResult) -> None:
-    text_key = "".join(result[1].casefold().split())
-    if not text_key:
-        return
-    existing_key = _find_existing_ocr_text_key(selected, text_key)
-    if existing_key is None:
-        selected[text_key] = result
-        return
-    if result[2] > selected[existing_key][2]:
-        selected[existing_key] = result
-
-
-def _find_existing_ocr_text_key(selected: dict[str, OcrResult], text_key: str) -> str | None:
-    if text_key in selected:
-        return text_key
-    for existing_key in selected:
-        if _text_similar(text_key, existing_key):
-            return existing_key
-    return None
-
-
-def _get_bbox_y(bounding_box: OcrBoundingBox) -> float:
-    if bounding_box and len(bounding_box[0]) >= 2:
-        return float(bounding_box[0][1])
-    return 0.0
-
-
-def _get_bbox_x(bounding_box: OcrBoundingBox) -> float:
-    if bounding_box and bounding_box[0]:
-        return float(bounding_box[0][0])
-    return 0.0
-
-
-def ocr_tesseract_image_to_text(
-    image: Image.Image,
-    *,
-    ocr_language: str,
-    timeout_sec: float = OCR_TIMEOUT_SEC,
-) -> str:
-    require_module("pytesseract", feature="Tesseract OCR")
-    require_ocr_language(ocr_language)
-    _configure_tesseract_from_environment()
-    require_tesseract_model(os.environ["TESSDATA_PREFIX"], ocr_language)
-    try:
-        text = pytesseract.image_to_string(image, lang=ocr_language, timeout=timeout_sec)
-    except RuntimeError as exception:
-        if "timeout" in str(exception).casefold():
-            raise TimeoutError("Image OCR timed out.") from exception
-        raise
-    except pytesseract.TesseractNotFoundError as exception:
-        raise FileNotFoundError("tesseract binary not found") from exception
-    return "\n".join(line.strip() for line in text.splitlines() if line.strip())
-
-
-def _configure_tesseract_from_environment() -> None:
-    executable = os.environ.get("SOAI_TESSERACT_CMD", "").strip()
-    data_directory = os.environ.get("TESSDATA_PREFIX", "").strip()
+def _tesseract_command(ocr_language: str) -> tuple[tuple[str, ...], dict[str, str]]:
+    environment = os.environ.copy()
+    executable = environment.get("SOAI_TESSERACT_CMD", "").strip()
+    data_directory = environment.get("TESSDATA_PREFIX", "").strip()
     if not executable or not data_directory:
         raise StateError("Managed Tesseract runtime environment is not configured.")
-    configure_tesseract_runtime(executable, data_directory)
+    executable = os.path.abspath(executable)
+    data_directory = os.path.abspath(data_directory)
+    if not os.path.isfile(executable):
+        raise StateError("Managed Tesseract executable is missing.")
+    require_tesseract_model(data_directory, ocr_language)
+    environment["TESSDATA_PREFIX"] = data_directory
+    return (executable, _TESSERACT_INPUT, "stdout", "-l", ocr_language, "txt"), environment
 
 
-def ocr_image_file(file_path: str, ocr_language: str) -> tuple[str, float]:
-    require_ocr_language(ocr_language)
-    with Image.open(file_path) as opened:
-        image = opened.convert("RGB")
-        image_array = numpy.array(image)
-        try:
-            preprocessor = _get_ocr_preprocessor()
-            if preprocessor is None:
-                results = ocr_readtext(image_array)
-            else:
-                is_complex, _diagnostics = preprocessor.detect_complexity(image_array)
-                if is_complex:
-                    results = ocr_readtext_multipass(
-                        preprocessor.preprocess_complex(image_array),
-                    )
-                else:
-                    results = ocr_readtext(preprocessor.preprocess_simple(image_array))
-        except HANDLED_RUNTIME_EXCEPTIONS as exception:
-            log_handled_exception(
-                get_logger(LOGGER_NAME),
-                exception,
-                message="RapidOCR frame extraction failed; using Tesseract.",
-                operation=OPERATION,
-                level="debug",
-            )
-            results = []
-        accepted = [result for result in results if result[2] >= DEFAULT_OCR_CONFIDENCE_THRESHOLD]
-        if accepted:
-            return "\n".join(result[1] for result in accepted), sum(
-                result[2] for result in accepted
-            ) / len(accepted)
-        text = ocr_tesseract_image_to_text(image, ocr_language=ocr_language)
-        return text, 0.0
+def _write_tesseract_input(image: Image.Image, directory: str) -> None:
+    with open_binary(os.path.join(directory, _TESSERACT_INPUT), mode="xb") as handle:
+        if "A" in image.getbands():
+            with (
+                Image.new("RGB", image.size, "white") as background,
+                image.getchannel("A") as alpha,
+            ):
+                background.paste(image, (0, 0), alpha)
+                background.save(handle, format="PNG")
+        else:
+            image.save(handle, format="PNG")
+
+
+def _normalize_integer_grayscale(image: Image.Image) -> Image.Image:
+    with image.convert("I") as grayscale:
+        minimum, maximum = grayscale.getextrema()
+        if isinstance(minimum, tuple) or isinstance(maximum, tuple):
+            raise StateError("OCR expected a single grayscale band.")
+        if maximum == minimum:
+            return grayscale.convert("L")
+        scale = 255 / (maximum - minimum)
+        with grayscale.point(lambda sample: (sample - minimum) * scale) as normalized:
+            return normalized.convert("L")
+
+
+def _read_tesseract_output(result: CommandResult) -> str:
+    if result.timed_out:
+        raise SoAITimeoutError("OCR timed out.")
+    if result.startup_failure == "not_found":
+        raise FileNotFoundError("Tesseract executable is missing.")
+    if result.startup_failure == "permission_denied":
+        raise PermissionError("Permission to start Tesseract was denied.")
+    if result.startup_failure == "unavailable":
+        raise OSError("Tesseract could not be started.")
+    if result.return_code != 0:
+        raise ProcessError(
+            "Tesseract OCR failed.",
+            operation="core.media.ocr_engine.tesseract",
+            details={
+                "return_code": result.return_code,
+                "stderr": sanitize_public_diagnostic_text(result.stderr),
+            },
+        )
+    return "\n".join(line.strip() for line in result.stdout.splitlines() if line.strip())
+
+
+def _stage_input(
+    source_path: str,
+    ocr_language: str,
+    directory: str,
+    inspect_image: Callable[[Image.Image], None] | None,
+    document_raster: bool,
+    video_frame: bool,
+) -> tuple[tuple[str, ...], dict[str, str]]:
+    try:
+        with ExitStack() as images:
+            image: Image.Image = images.enter_context(Image.open(source_path))
+            if inspect_image is not None:
+                inspect_image(image)
+            argv, environment = _tesseract_command(ocr_language)
+            ImageOps.exif_transpose(image, in_place=True)
+            if image.mode in {"I;16", "I;16B", "I;16L", "I"}:
+                image = images.enter_context(_normalize_integer_grayscale(image))
+            elif image.mode == "P" and "transparency" in image.info:
+                image = images.enter_context(image.convert("RGBA"))
+            elif image.mode not in {"L", "RGB", "RGBA", "LA"}:
+                image = images.enter_context(image.convert("RGB"))
+            if document_raster and "A" not in image.getbands():
+                gray = images.enter_context(image.convert("L"))
+                histogram = gray.histogram()
+                if not (histogram[0] and histogram[-1]) and max(histogram) < sum(histogram):
+                    image = images.enter_context(ImageOps.autocontrast(gray))
+            _write_tesseract_input(image, directory)
+    except Image.DecompressionBombError as error:
+        raise ValidationError(
+            "Image too large or suspiciously large (possible decompression bomb)"
+        ) from error
+    except UnidentifiedImageError as error:
+        raise ValidationError("Unsupported or corrupted image file") from error
+    if video_frame:
+        environment = build_minimal_subprocess_env(
+            {"TESSDATA_PREFIX": environment["TESSDATA_PREFIX"]}
+        )
+    return argv, environment
+
+
+async def ocr_tesseract(
+    source_path: str,
+    ocr_language: str,
+    *,
+    deadline: MonotonicDeadline,
+    pool: BoundedBlockingPool,
+    inspect_image: Callable[[Image.Image], None] | None,
+    document_raster: bool,
+    video_frame: bool,
+) -> str:
+    async with scoped_temp_directory(
+        directory=None, prefix=_TESSERACT_SCRATCH_PREFIX, operation_label="tesseract-ocr"
+    ) as directory:
+        argv, environment = await run_joined_thread_call(
+            _stage_input,
+            source_path,
+            ocr_language,
+            directory,
+            inspect_image,
+            document_raster,
+            video_frame,
+            task_name="tesseract-input",
+            pool=pool,
+            admission_deadline=deadline,
+            retain_resources_until_complete=True,
+            preserve_cancellation_requests=True,
+        )
+        if deadline.expired():
+            raise SoAITimeoutError("OCR timed out.")
+        result = await run_argv_capture_async(
+            argv,
+            cwd=directory,
+            env=environment,
+            timeout=None if document_raster or video_frame else OCR_TIMEOUT_SEC,
+            deadline=deadline,
+            errors="strict" if video_frame else "replace",
+            preparation_pool=pool,
+        )
+        return _read_tesseract_output(result)

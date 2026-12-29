@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -20,6 +20,7 @@ from core.config.changes import (
     compute_core_changed_config_areas,
     compute_top_level_changed_keys,
 )
+from core.config.dotted_key_access import get_nested_config_value
 from core.config.locks import get_lock_path
 from core.config.types import KnownFileState
 from core.di.validation import require_dependencies
@@ -29,6 +30,7 @@ from core.events.protocols import EventBusProtocol
 from core.events.types_system import ConfigReloadedEvent
 from core.files.locking import async_guarded_file_lock
 from core.logging.protocols import LoggerProtocol
+from core.runtime.api_endpoint import require_api_port
 from core.serialization.json import normalize_for_json
 from core.validation.coercion import coerce_json_dict_stringify_non_json_values
 
@@ -132,7 +134,9 @@ class ConfigSaveCoordinator:
         config_mapping: CommentedMap
         resolved_changed_keys: frozenset[str]
         outcome: ConfigSaveOutcome
-        async with async_guarded_file_lock(lock_path, timeout=5, on_timeout=_on_timeout):
+        async with async_guarded_file_lock(
+            lock_path, timeout=5, on_timeout=_on_timeout, preserve_lock_file=True
+        ):
             previous_state = self._deps.reconciler.known_files_state.get(config_path)
             current_mapping = await load_current_config_from_disk(
                 self._deps.io,
@@ -166,6 +170,16 @@ class ConfigSaveCoordinator:
                 config_mapping = CommentedMap(updated_mapping)
             after_plain_raw = normalize_for_json(config_mapping)
             after_plain = coerce_json_dict_stringify_non_json_values(after_plain_raw)
+            if config_name == "core":
+                network = get_nested_config_value(after_plain, "SERVER.HTTP.NETWORK")
+                port_key = "SERVER.HTTP.NETWORK.PORT"
+                if isinstance(network, Mapping) and "PORT" in network:
+                    require_api_port(network["PORT"], field=port_key)
+                elif (
+                    before_plain is not None
+                    and get_nested_config_value(before_plain, port_key) is not None
+                ):
+                    raise ValidationError(f"{port_key} cannot be removed.")
             if changed_keys is not None:
                 resolved_changed_keys = changed_keys
             elif config_name == "core":

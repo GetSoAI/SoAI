@@ -6,26 +6,25 @@ import { ensureError } from '@core/errors/coerce.ts';
 import { requireStorageService } from '@core/storage/runtime.ts';
 import { hasFunctionProperty, isPlainObject } from '@core/typeGuards.ts';
 import { SOUND_EFFECT_PRESETS } from '@core/ui/sound/presets.ts';
-import type { SoundEffectName, SoundEffectPreferences, SoundEffectStoragePreferences, SoundToneSpec } from '@core/ui/sound/types.ts';
+import type { SoundEffectName, SoundEffectPreferences, SoundToneSpec } from '@core/ui/sound/types.ts';
 
 let soundAudioContext: AudioContext | null = null;
 let soundUnlockRegistered = false;
 let soundPreferencesCache: SoundEffectPreferences | null = null;
 
-const isSoundEffectStoragePreferences = <T>(value: T): value is T & SoundEffectStoragePreferences => isPlainObject(value) && hasFunctionProperty(value, 'getSoundEffects');
-
 const requireSoundPreferences = (): SoundEffectPreferences => {
-    if (soundPreferencesCache) {
-        return soundPreferencesCache;
+    if (soundPreferencesCache) return soundPreferencesCache;
+    const storage = requireStorageService();
+    if (!isPlainObject(storage) || !hasFunctionProperty(storage, 'getSoundEffects') || !hasFunctionProperty(storage, 'getNotificationVolume') || !hasFunctionProperty(storage, 'getAuthenticatedIdentity')) {
+        throw new TypeError('Storage service must expose sound preferences and session identity');
     }
-    const storageCandidate = requireStorageService();
-    if (!isSoundEffectStoragePreferences(storageCandidate)) {
-        throw new TypeError('Storage service must expose a getSoundEffects() method');
-    }
-    soundPreferencesCache = Object.freeze({
-        getSoundEffects: (): boolean => storageCandidate.getSoundEffects() === true
-    });
-    return soundPreferencesCache;
+    soundPreferencesCache = storage;
+    return storage;
+};
+
+export const resolveSoundGain = (effect: SoundEffectName, preferences: SoundEffectPreferences): number => {
+    if (!preferences.getSoundEffects()) return 0;
+    return effect === 'notificationSuccess' || effect === 'notificationWarning' || effect === 'notificationDanger' ? preferences.getNotificationVolume() / 100 : 1;
 };
 
 const initializeSoundAudioContext = (): void => {
@@ -57,7 +56,7 @@ const initializeSoundEffectsUnlock = (): void => {
     window.addEventListener('touchstart', initializeSoundAudioContext, { capture: true, once: true });
 };
 
-const playTone = (context: AudioContext, startTime: number, spec: SoundToneSpec): void => {
+const playTone = (context: AudioContext, startTime: number, spec: SoundToneSpec, multiplier: number): void => {
     const osc = context.createOscillator();
     const gain = context.createGain();
     const endTime = startTime + spec.durationS;
@@ -66,9 +65,9 @@ const playTone = (context: AudioContext, startTime: number, spec: SoundToneSpec)
     if (spec.endHz !== undefined) {
         osc.frequency.linearRampToValueAtTime(spec.endHz, endTime);
     }
-    gain.gain.setValueAtTime(0.0001, startTime);
-    gain.gain.exponentialRampToValueAtTime(spec.peakGain, startTime + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, endTime);
+    gain.gain.setValueAtTime(0.0001 * multiplier, startTime);
+    gain.gain.exponentialRampToValueAtTime(spec.peakGain * multiplier, startTime + spec.attackS);
+    gain.gain.exponentialRampToValueAtTime(0.0001 * multiplier, endTime);
     osc.connect(gain);
     gain.connect(context.destination);
     osc.start(startTime);
@@ -79,18 +78,22 @@ const playTone = (context: AudioContext, startTime: number, spec: SoundToneSpec)
     };
 };
 
-const playSoundEffectPreset = (context: AudioContext, effect: SoundEffectName): void => {
+const playSoundEffectPreset = (context: AudioContext, effect: SoundEffectName, multiplier: number): void => {
     const currentTime = context.currentTime;
-    SOUND_EFFECT_PRESETS[effect].forEach((tone) => playTone(context, currentTime + tone.offsetS, tone));
+    SOUND_EFFECT_PRESETS[effect].forEach((tone) => playTone(context, currentTime + tone.offsetS, tone, multiplier));
 };
 
 const resumeAndPlaySoundEffect = (context: AudioContext, effect: SoundEffectName): void => {
+    const preferences = requireSoundPreferences();
+    const identity = preferences.getAuthenticatedIdentity();
     void context
         .resume()
         .then(() => {
-            if (context === soundAudioContext && context.state === 'running') {
-                playSoundEffectPreset(context, effect);
-            }
+            if (context !== soundAudioContext || context.state !== 'running') return;
+            const current = preferences.getAuthenticatedIdentity();
+            if (identity?.userId !== current?.userId || identity?.authEpoch !== current?.authEpoch) return;
+            const multiplier = resolveSoundGain(effect, preferences);
+            if (multiplier > 0) playSoundEffectPreset(context, effect, multiplier);
         })
         .catch((error) => {
             const runtimeError = ensureError(error);
@@ -100,7 +103,8 @@ const resumeAndPlaySoundEffect = (context: AudioContext, effect: SoundEffectName
 
 const playSoundEffect = (effect: SoundEffectName): void => {
     try {
-        if (!requireSoundPreferences().getSoundEffects()) {
+        const multiplier = resolveSoundGain(effect, requireSoundPreferences());
+        if (multiplier === 0) {
             return;
         }
         const context = soundAudioContext;
@@ -114,7 +118,7 @@ const playSoundEffect = (effect: SoundEffectName): void => {
         if (context.state !== 'running') {
             return;
         }
-        playSoundEffectPreset(context, effect);
+        playSoundEffectPreset(context, effect, multiplier);
     } catch (error) {
         const runtimeError = ensureError(error);
         errorHandler.error('SoundEffects', 'Playing sound effect failed', runtimeError);

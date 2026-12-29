@@ -3,7 +3,7 @@
 
 import type { ApiRequestBody } from '@core/api/types/request.ts';
 import { errorHandler } from '@core/errorHandler.ts';
-import { createAbortSignalScope, isAbortError, raceWithAbortSignal } from '@core/errors/abort.ts';
+import { createAbortSignalScope, isAbortError, raceWithAbortSignal, throwIfAborted } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { LifecycleCancellationError, isLifecycleCancellationError } from '@core/errors/lifecycleCancellation.ts';
 import { fetchStreamPayload, requestStreamResponse } from '@core/realtime/streammanager/effects.ts';
@@ -125,6 +125,8 @@ class StreamResourceLoader {
         const generation = this.#readiness.generation;
         const signalScope = createAbortSignalScope([this.#readiness.resetSignal, signal]);
         try {
+            const preparation = this.#prepareInitialTransport(name, signalScope.signal);
+            if (preparation) await preparation;
             return await this.#store.start(
                 name,
                 { forceRefresh, signal: signalScope.signal, generation },
@@ -147,6 +149,8 @@ class StreamResourceLoader {
         try {
             this.#store.requireStartAllowed();
             if (!this.#readiness.ready) await this.ensureReady({ allowDiscovery: options.allowDiscovery !== false, signal: signalScope.signal });
+            const preparation = this.#prepareInitialTransport(name, signalScope.signal);
+            if (preparation) await preparation;
             return await this.#store.ensureStarted(name, signalScope.signal, (resourceName, startOptions) => this.startResource(resourceName, startOptions));
         } catch (error) {
             if (options.throwOnError === false) return null;
@@ -154,6 +158,20 @@ class StreamResourceLoader {
         } finally {
             signalScope.cleanup();
         }
+    }
+
+    #prepareInitialTransport(name: string, signal: AbortSignal): Promise<void> | undefined {
+        const resource = this.#store.get(name);
+        if (!resource?.config.websocketOnly || resource.reconciler.snapshot.transportEpoch !== 0) return;
+        const lifecycleGeneration = resource.reconciler.snapshot.lifecycleGeneration;
+        const configurationRevision = resource.configurationRevision;
+        const webSocket = this.#transport.ensureInitialized();
+        if (!webSocket) throw new Error('WebSocket client is unavailable');
+        return webSocket.waitForConnection(undefined, { signal }).then(() => {
+            throwIfAborted(signal);
+            if (this.#store.get(name) !== resource || resource.configurationRevision !== configurationRevision || resource.reconciler.snapshot.lifecycleGeneration !== lifecycleGeneration || this.#transport.webSocket !== webSocket) throw new LifecycleCancellationError(`Resource ${name} initial transport was superseded`, 'resource-start-superseded');
+            if (resource.reconciler.snapshot.transportEpoch < webSocket.connectionEpoch) resource.reconciler.replaceTransportEpoch(webSocket.connectionEpoch);
+        });
     }
 
     async ensureBundleResources(definition: BundleDefinition, options: { allowDiscovery?: boolean } = {}): Promise<(JsonValue | null)[]> {

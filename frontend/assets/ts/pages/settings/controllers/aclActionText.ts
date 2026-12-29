@@ -9,6 +9,8 @@ const resolveAclActionLabel = (action: string): string => {
             return i18n.t('settings.acl.actions.WIZARD_BOOTSTRAP');
         case 'AUTH_COOKIE':
             return i18n.t('settings.acl.actions.AUTH_COOKIE');
+        case 'PEOPLE_CHAT':
+            return i18n.t('settings.acl.actions.PEOPLE_CHAT');
         case 'USER_ADMIN':
             return i18n.t('settings.acl.actions.USER_ADMIN');
         case 'CONFIG_PATCH':
@@ -96,6 +98,8 @@ const resolveAclActionDescription = (action: string): string => {
             return i18n.t('settings.acl.actionDescriptions.WIZARD_BOOTSTRAP');
         case 'AUTH_COOKIE':
             return i18n.t('settings.acl.actionDescriptions.AUTH_COOKIE');
+        case 'PEOPLE_CHAT':
+            return i18n.t('settings.acl.actionDescriptions.PEOPLE_CHAT');
         case 'USER_ADMIN':
             return i18n.t('settings.acl.actionDescriptions.USER_ADMIN');
         case 'CONFIG_PATCH':

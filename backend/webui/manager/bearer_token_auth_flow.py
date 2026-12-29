@@ -20,8 +20,8 @@ from webui.manager.auth_failure_reporter import AuthFailureReporter
 from webui.manager.request_client_ip import resolve_request_client_ip
 
 if TYPE_CHECKING:
+    from core.auth.protocols import AuthGuardProtocol
     from core.types.json import JSONDict, JSONValue
-    from core.wallpaper.protocols import AuthGuardProtocol
 
 __all__ = (
     "BearerTokenAuthAttempt",

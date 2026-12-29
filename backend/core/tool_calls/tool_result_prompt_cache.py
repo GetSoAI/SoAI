@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 
+from core.tool_calls.shell_output_projection import strip_shell_activity_output
 from core.tool_calls.tool_result_prompt_primitives import safe_json_dumps
 from core.tool_calls.tool_result_prompt_shaping import shape_tool_result_json_for_prompt
 from core.types.json import JSONValue
@@ -22,6 +23,7 @@ class _ToolResultPromptShapeKey:
     max_depth: int
     max_items: int
     max_keys: int
+    continuation: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,7 +48,9 @@ class ToolResultPromptShapeCache:
         max_depth: int,
         max_items: int,
         max_keys: int,
+        continuation: str = "",
     ) -> str:
+        tool_result = strip_shell_activity_output(tool_name, tool_result)
         payload_text = safe_json_dumps(tool_result)
         key = _ToolResultPromptShapeKey(
             tool_name=str(tool_name or "").strip(),
@@ -58,6 +62,7 @@ class ToolResultPromptShapeCache:
             max_depth=max_depth,
             max_items=max_items,
             max_keys=max_keys,
+            continuation=continuation,
         )
         entries = self._entries.get(key)
         if entries is not None:
@@ -71,6 +76,7 @@ class ToolResultPromptShapeCache:
             max_depth=max_depth,
             max_items=max_items,
             max_keys=max_keys,
+            continuation=continuation,
         )
         if len(self._entries) >= self._max_entries:
             self._entries.clear()

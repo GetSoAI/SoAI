@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from core.hardware.constants import DEFAULT_DISK_FREE_SPACE_TOLERANCE_MB
+
 if TYPE_CHECKING:
     from core.config.value_types import ConfigDict
 
@@ -16,7 +18,7 @@ def build_hardware_manager_defaults() -> ConfigDict:
         "HARDWARE": {
             "ENABLED": True,
             "GPU_SETTINGS_SLOTS_PATH": "gpu/gpu_settings_slots.json",
-            "DISK_FREE_SPACE_TOLERANCE_MB": 750,
+            "DISK_FREE_SPACE_TOLERANCE_MB": DEFAULT_DISK_FREE_SPACE_TOLERANCE_MB,
             "DISK_RESERVATION_LOCK_TIMEOUT_SEC": 10.0,
             "MONITORING_INTERVAL_MS": 3000,
             "HARDWARE_CACHE_TTL": 2,

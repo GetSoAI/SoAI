@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { i18n } from '@core/i18n/index.ts';
-import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
+import type { OverlayHeroIconName } from '@core/ui/icons/heroIcons.ts';
 
 type PowerActionKey = 'shutdownSystem' | 'shutdownApplication' | 'suspendSystem' | 'hibernateSystem';
 
 interface ActionConfigEntry {
-    overlayClass: string;
-    statusIcon: IconName;
+    overlayClass: 'power-overlay--danger' | 'power-overlay--warning' | 'power-overlay--suspend' | null;
+    statusIcon: OverlayHeroIconName;
     getTitle: () => string;
     getMonitoring: () => string;
     getOffline: () => string;
@@ -17,28 +17,28 @@ interface ActionConfigEntry {
 const ACTION_CONFIG: Record<PowerActionKey, ActionConfigEntry> = {
     shutdownSystem: {
         overlayClass: 'power-overlay--danger',
-        statusIcon: 'power',
+        statusIcon: 'overlay-power',
         getTitle: () => i18n.t('power.actions.shutdownSystem.overlayMessage'),
         getMonitoring: () => i18n.t('power.overlays.shutdown.monitoring'),
         getOffline: () => i18n.t('power.overlays.shutdown.offline')
     },
     shutdownApplication: {
         overlayClass: 'power-overlay--warning',
-        statusIcon: 'shutdown-application',
+        statusIcon: 'overlay-shutdown-application',
         getTitle: () => i18n.t('power.actions.shutdownApplication.overlayMessage'),
         getMonitoring: () => i18n.t('power.overlays.applicationShutdown.monitoring'),
         getOffline: () => i18n.t('power.overlays.applicationShutdown.offline')
     },
     suspendSystem: {
         overlayClass: 'power-overlay--suspend',
-        statusIcon: 'suspend',
+        statusIcon: 'overlay-suspend',
         getTitle: () => i18n.t('power.actions.suspendSystem.overlayMessage'),
         getMonitoring: () => i18n.t('power.overlays.suspend.monitoring'),
         getOffline: () => i18n.t('power.overlays.suspend.offline')
     },
     hibernateSystem: {
-        overlayClass: 'power-overlay--info',
-        statusIcon: 'hibernate',
+        overlayClass: null,
+        statusIcon: 'overlay-hibernate',
         getTitle: () => i18n.t('power.actions.hibernateSystem.overlayMessage'),
         getMonitoring: () => i18n.t('power.overlays.hibernate.monitoring'),
         getOffline: () => i18n.t('power.overlays.hibernate.offline')

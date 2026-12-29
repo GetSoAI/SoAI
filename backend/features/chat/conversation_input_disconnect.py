@@ -9,6 +9,7 @@ from core.validation.integers import is_strict_int
 from features.api.routes.system.events.chat_stream.cancel import (
     schedule_ws_chat_stream_cancel,
 )
+from features.api.runtime.chat_stream_registry_types import execution_owns_runtime
 from features.chat.conversation_stream_cancellation import (
     mark_conversation_stream_runtime_cancellation_requested,
 )
@@ -49,7 +50,7 @@ async def cancel_running_chat_input_for_disconnected_client(
             user_id=int(user_id_value),
             conv_id=conv_id,
         )
-        if runtime is None or runtime.request_id != request_id:
+        if runtime is None or not execution_owns_runtime(request_id, runtime):
             continue
         mark_conversation_stream_runtime_cancellation_requested(runtime, reason)
         _ = schedule_ws_chat_stream_cancel(

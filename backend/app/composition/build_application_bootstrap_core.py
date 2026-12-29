@@ -34,6 +34,7 @@ from app.system_restart_requester import (
 from core.bootstrap.disk_reservation_provider import (
     create_bootstrap_disk_reservation_provider,
 )
+from core.concurrency.bounded_blocking import create_bounded_thread_pool
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.events.bus import EventBus
 from core.hardware.speed_test.disk_service import (
@@ -130,13 +131,19 @@ async def build_core_bootstrap_stage(
         finalizer_tracker=cancellation_system.finalizer_tracker,
         lifecycle_logger=lifecycle_logger,
     )
-    log_manager = LoggingManager(LoggingManagerDependencies())
-    log_manager.setup_logging(
-        config,
-        main_loop=runtime_state.async_loop,
+    log_manager = LoggingManager(
+        LoggingManagerDependencies(
+            history_pool=create_bounded_thread_pool(
+                label="core-log-history",
+                thread_name_prefix="soai-log-history",
+                max_workers=2,
+                max_in_flight=4,
+            )
+        )
     )
-    event_bus.start()
     try:
+        log_manager.setup_logging(config, main_loop=runtime_state.async_loop)
+        event_bus.start()
         disk_speed_test_service = DiskSpeedTestService(
             DiskSpeedTestServiceDependencies(
                 reservation_provider=create_bootstrap_disk_reservation_provider(
@@ -181,6 +188,7 @@ async def build_core_bootstrap_stage(
             network_speed_test_service=network_speed_test_service,
         )
     except asyncio.CancelledError:
+        log_manager.shutdown_history()
         await LifecycleRunner(logger=lifecycle_logger).run_entries_continue(
             (
                 LifecycleEntry(
@@ -194,6 +202,7 @@ async def build_core_bootstrap_stage(
         )
         raise
     except RECOVERABLE_EXCEPTIONS:
+        log_manager.shutdown_history()
         await LifecycleRunner(logger=lifecycle_logger).run_entries_continue(
             (
                 LifecycleEntry(

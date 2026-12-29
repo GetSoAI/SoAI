@@ -58,7 +58,8 @@ def build_plugin_catalog_schema_sql() -> str:
             supports_model_variant_discovery INTEGER NOT NULL DEFAULT 0 CHECK(supports_model_variant_discovery IN (0, 1)),
             runtime_loaded INTEGER NOT NULL DEFAULT 0 CHECK(runtime_loaded IN (0, 1)),
             backend_status TEXT CHECK(backend_status IS NULL OR json_valid(backend_status)),
-            catalog_reconciled_at_ms INTEGER CHECK(catalog_reconciled_at_ms IS NULL OR catalog_reconciled_at_ms >= {EPOCH_MS_MIN})
+            catalog_reconciled_at_ms INTEGER CHECK(catalog_reconciled_at_ms IS NULL OR catalog_reconciled_at_ms >= {EPOCH_MS_MIN}),
+            model_discovery TEXT CHECK(model_discovery IS NULL OR json_valid(model_discovery))
         ) STRICT;
         CREATE INDEX IF NOT EXISTS idx_plugin_state ON plugins_catalog (state);
         CREATE INDEX IF NOT EXISTS idx_plugins_last_used_revision

@@ -9,6 +9,7 @@ import shutil
 import sys
 
 from core.errors.exceptions import ProcessError, StateError
+from core.errors.external_service_exception import ExternalServiceError
 from core.system.async_process_capture import run_argv_capture_async
 from core.system.commands import CommandResult
 
@@ -18,6 +19,15 @@ __all__ = (
     "install_plugin_environment_requirements",
     "query_plugin_environment_freeze",
     "resolve_plugin_environment_python",
+)
+
+_PIP_DOWNLOAD_FAILURE_LINES = frozenset(
+    (
+        "error: connection-failed",
+        "error: connection-timeout",
+        "error: incomplete-download",
+        "error: proxy-connection-failed",
+    )
 )
 
 
@@ -37,10 +47,19 @@ async def _run_env_command(argv: list[str], *, timeout_sec: float | None) -> Com
     )
 
 
+def _is_pip_download_failure(stderr: str) -> bool:
+    return any(
+        line in _PIP_DOWNLOAD_FAILURE_LINES
+        or (line.startswith("ERROR:") and line.endswith("(from versions: none)"))
+        for line in map(str.strip, stderr.splitlines())
+    )
+
+
 def _require_env_command_success(result: CommandResult, argv: list[str], *, operation: str) -> None:
     if result.return_code == 0:
         return
-    raise ProcessError(
+    error_type = ExternalServiceError if _is_pip_download_failure(result.stderr) else ProcessError
+    raise error_type(
         "Plugin environment command failed.",
         operation=operation,
         details={

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from core.errors.exceptions import StateError, ValidationError
+from core.hardware.gpu_control_operation_types import GPUControlUnsupportedError
 from core.validation.strict_integer import is_strict_int
 from core.validation.strict_numbers import require_positive_int_strict
 from hardware.vendors.nvidia.nvapi_control_observation import NvApiControlObservation
@@ -22,10 +23,8 @@ from hardware.vendors.nvidia.nvml_physical_binding import acquire_nvml_physical_
 if TYPE_CHECKING:
     from core.hardware.gpu_physical_identity import GPUPhysicalDevice
     from core.hardware.gpu_recovery_records import GPURecoveryMember, GPURecoveryRecord
-    from hardware.vendors.nvidia.internal_protocols import (
-        NvApiPowerStatusFunctionProtocol,
-        NvmlControlModuleProtocol,
-    )
+    from hardware.vendors.nvidia.internal_protocols import NvmlControlModuleProtocol
+    from hardware.vendors.nvidia.nvapi.internal_protocols import NvApiPowerStatusFunctionProtocol
 
 
 __all__ = (
@@ -59,6 +58,8 @@ def read_nvapi_power_member(info: NvApiPowerInfo, status: NvApiPowerStatus) -> N
         raise ValidationError("NvAPI power query buffers are invalid.")
     if info.version != 0x100B8 or status.version != 0x10048:
         raise ValidationError("NvAPI power query returned an invalid native layout version.")
+    if info.valid == 0 and info.count == 0 and status.count == 0:
+        raise GPUControlUnsupportedError("NvAPI reports no power policy for this GPU.")
     if (
         info.valid != 1
         or not 1 <= info.count <= 4

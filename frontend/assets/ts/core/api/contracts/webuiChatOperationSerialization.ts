@@ -26,6 +26,7 @@ const serializeConversationPdfExportStart = (request: ConversationPdfExportStart
     'export_date': request.exportDate,
     'small_logo_data_uri': request.smallLogoDataUri,
     'conversation_id': request.conversationId,
+    ...(request.peopleSnapshot ? { 'people_snapshot': request.peopleSnapshot } : {}),
     'expected_last_modified_at_ms': request.expectedLastModifiedAtMs,
     'cover_html': request.coverHtml,
     'cover_sha256': request.coverSha256,

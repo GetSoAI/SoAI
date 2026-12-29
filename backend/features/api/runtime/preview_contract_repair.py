@@ -10,7 +10,10 @@ from core.formatting.markdown_code_segments import (
     split_fenced_segments,
     split_inline_code_segments,
 )
-from core.preview_contract.preview_contract import build_preview_reference
+from core.preview_contract.preview_contract import build_preview_reference, parse_preview_references
+from core.preview_contract.preview_contract_renderable_text import (
+    coerce_renderable_preview_contract_text,
+)
 
 __all__ = (
     "PreviewContractRepairResult",
@@ -23,6 +26,7 @@ _HTML_IMAGE_PATTERN_TEXT = r"<img\b[^>]*>"
 _HTML_SRC_PATTERN_TEXT = r"""src\s*=\s*(['"])(https://[^'"]+)\1"""
 _HTML_ALT_PATTERN_TEXT = r"""alt\s*=\s*(['"])([^'"]*)\1"""
 _HTML_TITLE_PATTERN_TEXT = r"""title\s*=\s*(['"])([^'"]*)\1"""
+_ANGLED_REMOTE_REFERENCE = r"(\[\[preview:remote_url:)\s*<(https://[^<>\s|\]]+)>\s*(?=[|\]])"
 _RAW_REMOTE_URL_PATTERN_TEXT = r"""(?<!\[\[preview:remote_url:)([<"']?)https://[^\s<>\]"']+"""
 _CANONICAL_PREVIEW_REFERENCE_PATTERN_TEXT = (
     r"^\s*\[\[preview:(absolute_path|virtual_path|remote_url):([^\]|]+)(?:\|([^\]]+))?\]\]\s*$"
@@ -47,7 +51,7 @@ def _unwrap_inline_code_preview_reference(code_span: str) -> str | None:
     delimiter = normalized[:index]
     if len(normalized) < (len(delimiter) * 2) or not normalized.endswith(delimiter):
         return None
-    inner = normalized[len(delimiter) : -len(delimiter)]
+    inner = re.sub(_ANGLED_REMOTE_REFERENCE, r"\1\2", normalized[len(delimiter) : -len(delimiter)])
     match = re.match(_CANONICAL_PREVIEW_REFERENCE_PATTERN_TEXT, inner)
     if match is None:
         return None
@@ -129,7 +133,7 @@ def _replace_raw_remote_url(match: re.Match[str]) -> str:
     return f"{preserve_leading_delimiter}{_build_remote_reference(resolved_url)}{suffix}"
 
 
-def _repair_prose_segment(text: str) -> str:
+def _repair_prose_segment(text: str, *, allow_plain_urls: bool) -> str:
     repaired = re.sub(
         _HTML_IMAGE_PATTERN_TEXT,
         _replace_html_image,
@@ -141,6 +145,9 @@ def _repair_prose_segment(text: str) -> str:
         _replace_markdown_image,
         repaired,
     )
+    repaired = re.sub(_ANGLED_REMOTE_REFERENCE, r"\1\2", repaired)
+    if allow_plain_urls:
+        return repaired
     repaired = re.sub(
         _MARKDOWN_LINK_PATTERN_TEXT,
         _replace_markdown_link,
@@ -153,10 +160,15 @@ def _repair_prose_segment(text: str) -> str:
     )
 
 
-def attempt_preview_contract_repair(text: str) -> PreviewContractRepairResult:
+def attempt_preview_contract_repair(
+    text: str, *, allow_plain_urls: bool = False
+) -> PreviewContractRepairResult:
     normalized_text = str(text or "")
     if not normalized_text:
         return PreviewContractRepairResult(text="", changed=False)
+    unwrap_inline_references = not parse_preview_references(
+        coerce_renderable_preview_contract_text(normalized_text)
+    )
     repaired_segments: list[str] = []
     for protected_fence, fenced_segment in split_fenced_segments(normalized_text):
         if protected_fence:
@@ -164,10 +176,16 @@ def attempt_preview_contract_repair(text: str) -> PreviewContractRepairResult:
             continue
         for protected_inline_code, prose_segment in split_inline_code_segments(fenced_segment):
             if protected_inline_code:
-                unwrapped = _unwrap_inline_code_preview_reference(prose_segment)
+                unwrapped = (
+                    _unwrap_inline_code_preview_reference(prose_segment)
+                    if unwrap_inline_references
+                    else None
+                )
                 repaired_segments.append(unwrapped if unwrapped is not None else prose_segment)
                 continue
-            repaired_segments.append(_repair_prose_segment(prose_segment))
+            repaired_segments.append(
+                _repair_prose_segment(prose_segment, allow_plain_urls=allow_plain_urls)
+            )
     repaired_text = "".join(repaired_segments)
     return PreviewContractRepairResult(
         text=repaired_text,

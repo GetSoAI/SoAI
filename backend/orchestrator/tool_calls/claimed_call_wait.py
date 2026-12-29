@@ -5,6 +5,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from core.serialization.json_parsing import parse_json_dict
+from core.studio.tool_intent import StudioToolIntent, require_matching_tool_arguments
+from core.timing.constants import BACKGROUND_TIMEOUT_SEC, SETUP_TIMEOUT_SEC
+from core.tool_calls.active_owned_tool_call import FILE_CONVERSION_TOOL_NAME
 from orchestrator.tool_calls.execution_persistence import (
     persist_tool_call_timeout_result,
 )
@@ -37,14 +41,26 @@ async def wait_for_claimed_tool_call_result(
     logger: LoggerProtocol,
     deadline_monotonic: float | None,
 ) -> JSONValue:
+    image_intent = persistence_context.request_context.studio_image_intent
+    if isinstance(image_intent, StudioToolIntent):
+        require_matching_tool_arguments(
+            image_intent, parse_json_dict(record.arguments_json or "{}"), tool_name=record.tool_name
+        )
+    conversion = record.tool_name == FILE_CONVERSION_TOOL_NAME
+    observe_only = conversion or persistence_context.request_context.parallel_read_batch is not None
     payload = await wait_for_existing_tool_call_terminal(
         database_tool_calls=database_tool_calls,
+        observations=persistence_context.observations,
         tool_context=tool_context,
         storage_call_id=storage_call_identifier,
         logger=logger,
         deadline_monotonic=deadline_monotonic,
+        image_intent=image_intent if isinstance(image_intent, StudioToolIntent) else None,
+        trace_id=persistence_context.request_context.trace_id,
+        observe_only=observe_only,
+        wait_timeout_seconds=SETUP_TIMEOUT_SEC + BACKGROUND_TIMEOUT_SEC if conversion else None,
     )
-    if is_tool_call_timeout_payload(payload) and isinstance(payload, dict):
+    if not observe_only and is_tool_call_timeout_payload(payload) and isinstance(payload, dict):
         existing_call = await database_tool_calls.get_tool_call_by_storage_id(
             storage_call_identifier,
         )

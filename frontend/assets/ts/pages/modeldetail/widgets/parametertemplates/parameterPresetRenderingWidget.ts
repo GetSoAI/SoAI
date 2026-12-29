@@ -20,13 +20,25 @@ const requireTemplateIcon = (context: ParameterTemplateContext, key: string): st
     return iconMarkup.html;
 };
 
-const renderBooleanInput = (_context: ParameterTemplateContext, { id, key, value }: BooleanInputProps): string =>
-    renderToggleSwitch({
+const renderParameterSelect = (id: string, key: string, value: string, options: readonly { value: string; label: string }[]): string => {
+    const markup = options.map((option) => `<option value="${securityApi.escapeAttribute(option.value)}" ${option.value === value ? 'selected' : ''}>${securityApi.escapeHtml(option.label)}</option>`).join('');
+    return renderStandardDropdownSelectControl(`<select id="${securityApi.escapeAttribute(id)}" data-param="${securityApi.escapeAttribute(key)}" class="model-parameter-input glass-surface-full">${markup}</select>`);
+};
+
+const renderBooleanInput = (_context: ParameterTemplateContext, { id, key, value, automatic }: BooleanInputProps): string => {
+    if (automatic)
+        return renderParameterSelect(id, key, value === null || value === undefined ? '' : String(value), [
+            { value: '', label: i18n.t('modelDetail.parameters.backendDefault') },
+            { value: 'true', label: i18n.t('common.boolean.true') },
+            { value: 'false', label: i18n.t('common.boolean.false') }
+        ]);
+    return renderToggleSwitch({
         id,
         checked: value === true || value === 'true',
         labels: { trueLabel: i18n.t('common.boolean.true'), falseLabel: i18n.t('common.boolean.false') },
         inputDataset: { 'param': key }
     });
+};
 
 const renderPlaceholderAttribute = (placeholder: string | undefined): string => (placeholder ? ` placeholder="${securityApi.escapeAttribute(placeholder)}"` : '');
 
@@ -40,9 +52,10 @@ const renderNumericInput = (_context: ParameterTemplateContext, props: NumericIn
 };
 
 const renderChoiceInput = (_context: ParameterTemplateContext, props: ChoiceInputProps): string => {
-    const { id, key, value, choices } = props;
-    const options = isArray(choices) ? choices.map((choice) => `<option value="${securityApi.escapeAttribute(String(choice))}" ${Object.is(choice, value) ? 'selected' : ''}>${securityApi.escapeHtml(String(choice))}</option>`).join('') : '';
-    return renderStandardDropdownSelectControl(`<select id="${securityApi.escapeAttribute(id)}" data-param="${securityApi.escapeAttribute(key)}" class="model-parameter-input glass-surface-full">${options}</select>`);
+    const { id, key, value, choices, automatic } = props;
+    const options = isArray(choices) ? choices.map((choice) => ({ value: String(choice), label: String(choice) })) : [];
+    if (automatic) options.unshift({ value: '', label: i18n.t('modelDetail.parameters.backendDefault') });
+    return renderParameterSelect(id, key, value === null || value === undefined ? '' : String(value), options);
 };
 
 const renderTextInput = (_context: ParameterTemplateContext, props: TextInputProps): string => {

@@ -10,7 +10,7 @@ import { isControlSupported } from '@pages/hardware/controllers/gpucontrol/gpuco
 
 const resolveGpuControlAvailability = (capabilities: GpuCapabilitiesByIndex | null, index: string | number, type: string, isAuto: boolean, pending: boolean, locked: boolean): { manualDisabled: boolean; toggleDisabled: boolean } => ({
     manualDisabled: pending || locked || !isControlSupported(capabilities, index, type, 'manual'),
-    toggleDisabled: pending || locked || !isControlSupported(capabilities, index, type, isAuto ? 'manual' : 'auto')
+    toggleDisabled: locked || !isControlSupported(capabilities, index, type, isAuto ? 'manual' : 'auto')
 });
 
 const syncGpuControlInputAvailability = (root: Element, capabilities: GpuCapabilitiesByIndex | null, index: string | number, pending: boolean, locked: boolean, previewSlot: string | null): void => {
@@ -20,7 +20,11 @@ const syncGpuControlInputAvailability = (root: Element, capabilities: GpuCapabil
         for (const control of [slider, valueTrigger, valueInput]) {
             if (control) setControlDisabledState(control, availability.manualDisabled);
         }
-        if (toggle) setControlDisabledState(toggle, availability.toggleDisabled);
+        if (toggle) {
+            setControlDisabledState(toggle, availability.toggleDisabled);
+            toggle.inert = pending;
+            for (const label of toggle.labels ?? []) label.inert = pending;
+        }
     }
     const boot = dom.resolve(`#gpu-boot-toggle-${index}`, root);
     if (boot instanceof HTMLInputElement) setControlDisabledState(boot, pending || locked || previewSlot === null);

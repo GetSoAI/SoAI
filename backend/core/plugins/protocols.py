@@ -14,6 +14,7 @@ __all__ = (
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+    from contextlib import AbstractAsyncContextManager
 
     from core.hardware.protocols import HardwareManagerProtocol
     from core.orchestrator.protocols_lifecycle import OrchestratorLifecycleProtocol
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
     from core.runtime.request_context import RequestContext
     from core.runtime.startup_status import StartupPhaseResult
     from core.state.compatibility import CompatibilityInfo
+    from core.studio.runtime_ownership import ImageRuntimeOwnership
     from core.types.json import JSONDict
     from core.types.json_value import JSONValue
     from core.types.protocols import HttpClientProtocol
@@ -65,6 +67,7 @@ class OpenAICapabilityPluginClassProtocol(Protocol):
 
 
 class PluginManagerProtocol(Protocol):
+    async def read_backend_license(self, plugin_name: str, archive_hash: str) -> str | None: ...
     async def prepare_logo(
         self, plugin_name: str, archive_hash: str
     ) -> PluginLogoResult | None: ...
@@ -91,6 +94,7 @@ class PluginManagerProtocol(Protocol):
     async def reload_plugin_instance(self, plugin_name: str) -> None: ...
     async def wait_for_initial_reconciliation(self, timeout: float | None = None) -> bool: ...
     async def perform_startup_recovery_stop_sweep(self) -> None: ...
+    async def retire_windows_guests(self) -> None: ...
     async def list_plugins(self) -> list[JSONDict]: ...
     async def get_plugin_display_names(self, plugin_names: Iterable[str]) -> dict[str, str]: ...
     async def get_plugin_display_name(self, plugin_name: str) -> str: ...
@@ -109,6 +113,13 @@ class PluginManagerProtocol(Protocol):
     async def patch_plugin_configuration(self, plugin_name: str, changes: JSONDict) -> None: ...
     async def update_runtime_flags(self, runtime_flags: RuntimeFlagsViewProtocol) -> None: ...
     def describe_worker_ownership(self, plugin_name: str) -> JSONDict: ...
+    async def acquire_image_runtime_ownership(
+        self,
+        plugin_name: str,
+        *,
+        expected_instance: PluginInstanceProtocol,
+        expected_worker_generation: int,
+    ) -> ImageRuntimeOwnership: ...
     async def refresh_plugin_runtime_configuration(
         self,
         plugin_name: str,
@@ -121,6 +132,7 @@ class PluginManagerProtocol(Protocol):
         *,
         discover_installed_variant: bool = True,
     ) -> JSONDict: ...
+    async def get_installed_backend_variant(self, plugin_name: str) -> JSONDict: ...
     async def save_backend_variant_selection(
         self,
         plugin_name: str,
@@ -154,6 +166,8 @@ class PluginManagerProtocol(Protocol):
     async def check_backend_update(self, plugin_name: str) -> JSONDict: ...
 
     async def check_for_backend_updates(self) -> dict[str, JSONDict]: ...
+    @property
+    def orchestrator_lifecycle(self) -> OrchestratorLifecycleProtocol | None: ...
     def bind_orchestrator_lifecycle(
         self,
         orchestrator_lifecycle: OrchestratorLifecycleProtocol,
@@ -198,6 +212,13 @@ class PluginManagerProtocol(Protocol):
         *,
         already_serialized: bool = False,
     ) -> PluginInstanceProtocol: ...
+    def borrow_model_catalog_plugin(
+        self, plugin_name: str, *, already_serialized: bool = False
+    ) -> AbstractAsyncContextManager[PluginInstanceProtocol]: ...
     async def release_discovery_plugin_instance(
-        self, plugin_name: str, *, expected_instance: PluginInstanceProtocol | None = None
+        self,
+        plugin_name: str,
+        *,
+        expected_instance: PluginInstanceProtocol | None = None,
+        retain_during_operation: bool = False,
     ) -> None: ...

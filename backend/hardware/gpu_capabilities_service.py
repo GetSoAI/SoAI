@@ -8,7 +8,7 @@ import copy
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from core.concurrency.singleflight import AsyncSingleflight
@@ -17,6 +17,7 @@ from core.di.validation import require_dependencies
 from core.errors.exceptions import SoAIError
 from core.validation.runtime import is_success_payload
 from hardware.gpu_capabilities.aggregate_payloads import build_probe_error_payload
+from hardware.gpu_observation import gpu_probe_timeout_seconds
 from hardware.probe import sync_get_raw_capabilities
 from hardware.vendors.amd.adl_session import AdlRuntime
 from hardware.vendors.nvidia.smi import NvidiaSettingsController
@@ -52,7 +53,7 @@ class GpuCapabilitiesServiceDependencies:
     operation: str
     thread_name: str
     logger: TraceLogger
-    probe_timeout_seconds: float = 15.0
+    probe_timeout_seconds: float = field(default_factory=gpu_probe_timeout_seconds)
     adl_runtime: AdlRuntime | None = None
 
     def __post_init__(self) -> None:
@@ -252,18 +253,3 @@ class GpuCapabilitiesService:
                     "stale_probe", "GPU inventory changed while probing capabilities."
                 )
             return copy.deepcopy(observation.payload)
-
-    async def get_cached_capabilities(self) -> JSONDict | None:
-        async with self._cache_lock:
-            with (
-                self._gpu_info_cache_service.lock,
-                self._nvidia_capabilities_cache_service.publication_snapshot() as nvidia_snapshot,
-            ):
-                if self._cache is None or not self._cached_sources_are_current(
-                    cache_revision=self._cache_gpu_info_revision,
-                    gpu_info_revision=self._gpu_info_cache_service.revision(),
-                    nvidia_revision=nvidia_snapshot[0],
-                    nvidia_expiry=nvidia_snapshot[1],
-                ):
-                    return None
-                return copy.deepcopy(self._cache)

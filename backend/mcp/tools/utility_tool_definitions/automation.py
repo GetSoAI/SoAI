@@ -30,8 +30,8 @@ def build_automation_tool_definitions() -> dict[str, JSONDict]:
         "automation_create": {
             "title": "Automation Create",
             "description": (
-                "Create an automation for the authenticated user. The payload must use the "
-                "SoAI automation contract (timezone/start_local/recurrence/turns)."
+                "Schedule an automation to execute an ordered set of turns at a local time and "
+                "timezone, once or on a recurring schedule."
             ),
             "icons": [build_tool_icon_entry(ICON_AUTOMATION)],
             "input_schema": {
@@ -50,7 +50,10 @@ def build_automation_tool_definitions() -> dict[str, JSONDict]:
         },
         "automation_update": {
             "title": "Automation Update",
-            "description": "Update an existing automation for the authenticated user.",
+            "description": (
+                "Change selected fields of an existing automation. Omitted settings retain their "
+                "values."
+            ),
             "icons": [build_tool_icon_entry(ICON_AUTOMATION)],
             "input_schema": {
                 "type": "object",
@@ -71,7 +74,10 @@ def build_automation_tool_definitions() -> dict[str, JSONDict]:
         },
         "automation_run_enqueue": {
             "title": "Automation Run Now",
-            "description": "Enqueue an immediate automation run for the authenticated user.",
+            "description": (
+                "Queue an immediate run of an existing automation. Use its run ID with "
+                "automation_run_get or automation_run_wait."
+            ),
             "icons": [build_tool_icon_entry(ICON_AUTOMATION)],
             "input_schema": {
                 "type": "object",
@@ -89,7 +95,7 @@ def build_automation_tool_definitions() -> dict[str, JSONDict]:
         },
         "automation_run_get": {
             "title": "Automation Get Run",
-            "description": "Fetch an automation run record for the authenticated user.",
+            "description": "Check an automation run’s current status by run_id without waiting.",
             "icons": [build_tool_icon_entry(ICON_AUTOMATION)],
             "input_schema": {
                 "type": "object",
@@ -107,7 +113,10 @@ def build_automation_tool_definitions() -> dict[str, JSONDict]:
         },
         "automation_run_wait": {
             "title": "Automation Wait Run",
-            "description": "Wait for an automation run to reach a terminal state and return its record.",
+            "description": (
+                "Wait for an automation run to finish. Set timeout_ms=0 for its current snapshot. A "
+                "missing run returns run=null."
+            ),
             "icons": [build_tool_icon_entry(ICON_AUTOMATION)],
             "input_schema": {
                 "type": "object",

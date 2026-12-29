@@ -17,12 +17,6 @@ __all__ = (
 class DatabaseChatIdentityDefaultsProtocol(Protocol):
     async def get_identity_defaults(self, user_id: int) -> JSONDict | None: ...
 
-    async def upsert_user_display_name(
-        self,
-        user_id: int,
-        user_display_name: str | None,
-    ) -> None: ...
-
 
 class DatabaseChatModelDefaultsProtocol(Protocol):
     async def get_model_defaults(self, user_id: int, model_id: str) -> JSONDict | None: ...

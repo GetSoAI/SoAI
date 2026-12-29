@@ -3,9 +3,10 @@
 
 @layer components {
     :where(.chat-container) .conversation-action-btn.color-picker-trigger::after {
+        --status-led-size: var(--status-led-size-lg);
         content: '';
-        width: 10px;
-        height: 10px;
+        width: var(--status-led-size);
+        height: var(--status-led-size);
         border-radius: var(--border-radius);
         background: var(--conversation-item-overlay-accent);
     }
@@ -16,32 +17,25 @@
     }
 
     :where(.chat-container) .conversation-item[data-terminal-indicator='complete'] .conversation-action-btn.color-picker-trigger::after {
-        background: var(--accent-primary);
-        border: none;
-        box-shadow:
-            0 0 0 1px color-mix(in srgb, var(--glass-underlay-surface) 72%, transparent),
-            0 0 10px color-mix(in srgb, var(--accent-primary) 48%, transparent);
+        --status-led-color: var(--accent-primary);
     }
 
     :where(.chat-container) .conversation-item[data-terminal-indicator='error'] .conversation-action-btn.color-picker-trigger::after {
-        background: var(--status-red);
-        border: none;
-        box-shadow:
-            0 0 0 1px color-mix(in srgb, var(--glass-underlay-surface) 72%, transparent),
-            0 0 10px color-mix(in srgb, var(--status-red) 50%, transparent);
+        --status-led-color: var(--status-red);
     }
 
     :where(.chat-container) .conversation-item:is([data-conversation-execution-status='chat_streaming'], [data-conversation-execution-status='agent_running']) .conversation-action-btn.color-picker-trigger::after {
-        background: var(--status-orange);
-        border: none;
-        box-shadow:
-            0 0 0 1px color-mix(in srgb, var(--glass-underlay-surface) 72%, transparent),
-            0 0 12px color-mix(in srgb, var(--status-orange) 55%, transparent);
+        --status-led-color: var(--status-orange);
+    }
+
+    :where(.chat-container) .conversation-item[data-conversation-execution-status='background_active'] .conversation-action-btn.color-picker-trigger::after {
+        --status-led-color: color-mix(in srgb, var(--status-orange) 45%, transparent);
     }
 
     :where(.chat-container) .conversation-action-btn.conversation-favorite-color-picker {
         --ui-button-border: var(--ui-button-danger-color);
-        --ui-button-border-hover: var(--ui-button-danger-color-hover);
+        --ui-button-border-hover: var(--ui-button-danger-color);
+        --control-button-border-hover-strength: var(--control-button-border-tinted-hover-strength);
         border-color: color-mix(in srgb, var(--ui-button-danger-color) var(--control-button-border-strength), transparent);
     }
 

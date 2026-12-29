@@ -17,6 +17,7 @@ from core.concurrency.deadlines import (
 )
 from core.concurrency.protocols import CancellationTokenProtocol
 from core.errors.exceptions import StateError
+from core.files.windows_reparse_points import is_windows_reparse_point
 from core.system.native_image_budget import native_image_allowance
 from core.timing.retry_backoff import compute_exponential_backoff_seconds
 from core.timing.sleep import sleep_seconds
@@ -37,14 +38,17 @@ MAXIMUM_RETRY_DELAY_SECONDS = 2.0
 RETRY_JITTER_RATIO = 0.1
 
 
-def is_windows_sharing_conflict(exception: BaseException) -> bool:
+def _windows_error_code(exception: BaseException) -> int | None:
     if sys.platform != "win32" or not isinstance(exception, OSError):
-        return False
+        return None
     try:
-        native_code = exception.winerror
+        return exception.winerror
     except AttributeError:
-        native_code = None
-    return native_code in (32, 33)
+        return None
+
+
+def is_windows_sharing_conflict(exception: BaseException) -> bool:
+    return _windows_error_code(exception) in (32, 33)
 
 
 def sharing_conflict_deadline(
@@ -75,6 +79,7 @@ def retry_windows_sharing_conflicts[Result](
     failure: OSError | None = None,
     cancellation: CancellationTokenProtocol | None = None,
     validate_identity: Callable[[], None] | None = None,
+    rename_destination: str | None = None,
 ) -> Result:
     if path is None and validate_identity is None:
         raise StateError("A sharing retry requires an anchored identity validator or a path.")
@@ -89,7 +94,17 @@ def retry_windows_sharing_conflicts[Result](
                 return operation()
             except OSError as exception:
                 failure = exception
-        if not is_windows_sharing_conflict(failure):
+        possible_open_child = (
+            attempt == 0
+            and rename_destination is not None
+            and _windows_error_code(failure) == 5
+            and identity is not None
+            and identity[2] == stat.S_IFDIR
+            and path is not None
+            and not is_windows_reparse_point(os.lstat(path))
+            and _path_identity(rename_destination) is None
+        )
+        if not possible_open_child and not is_windows_sharing_conflict(failure):
             raise failure
         if operation_deadline is None:
             operation_deadline = deadline()
@@ -116,6 +131,10 @@ def retry_windows_sharing_conflicts[Result](
             raise StateError(
                 "A managed file changed while waiting for another program to release it."
             ) from failure
+        if rename_destination is not None and _path_identity(rename_destination) is not None:
+            raise StateError(
+                "The destination appeared while waiting to rename a managed entry."
+            ) from failure
         failure = None
 
 
@@ -130,6 +149,7 @@ def rename_with_sharing_retry(
 ) -> None:
     retry_windows_sharing_conflicts(
         partial(os.rename, source, destination),
+        rename_destination=destination,
         path=source,
         deadline=_bounded_deadline(source, ceiling),
     )

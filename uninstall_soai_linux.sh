@@ -14,6 +14,7 @@ SOAI_UNINSTALL_KEEP_DATA=0
 SOAI_UNINSTALL_DRY_RUN=0
 SOAI_UNINSTALL_REMOVE_UNIT=0
 SOAI_UNINSTALL_REMOVE_COMMAND=0
+SOAI_UNINSTALL_PURGE_LOCK=""
 SOAI_UNINSTALL_TARGETS=()
 
 soai_uninstall__status() {
@@ -162,7 +163,17 @@ soai_uninstall__command_belongs_to_root() {
 soai_uninstall__collect_targets() {
     local entry=""
     local path=""
+    path="${SOAI_UNINSTALL_ROOT}/restart_purge.sentinel.worker.lock"
+    if [ ! -L "$path" ] && [ -f "$path" ] && [ ! -s "$path" ]; then
+        SOAI_UNINSTALL_PURGE_LOCK="$path"
+        SOAI_UNINSTALL_TARGETS+=("$path")
+    fi
     while IFS= read -r entry; do
+        if [ "$SOAI_UNINSTALL_KEEP_DATA" = "1" ]; then
+            case "$entry" in
+                VERSION|.soai_install_manifest.json|plugins) continue ;;
+            esac
+        fi
         path="${SOAI_UNINSTALL_ROOT}/${entry}"
         if [ -e "$path" ] || [ -L "$path" ]; then
             SOAI_UNINSTALL_TARGETS+=("$path")
@@ -189,7 +200,7 @@ installation directory, and shared system packages are kept.
 options:
   -h, --help       Print this help message and exit.
   -y, --yes        Remove without asking for interactive confirmation.
-      --keep-data  Keep the data directory (models, database, chats, logs, config).
+      --keep-data  Keep user data, installed plugins, and plugin settings.
       --dry-run    Print what would be removed and exit without changing anything.
 USAGE
 }
@@ -345,6 +356,13 @@ soai_uninstall__remove_command() {
     rm -f -- "$SOAI_UNINSTALL_COMMAND_PATH" || soai_uninstall__die "Failed to remove ${SOAI_UNINSTALL_COMMAND_PATH}."
 }
 
+soai_uninstall__require_purge_lock_identity() {
+    if [ -L "$SOAI_UNINSTALL_PURGE_LOCK" ] || [ ! -f "$SOAI_UNINSTALL_PURGE_LOCK" ] \
+        || [ -s "$SOAI_UNINSTALL_PURGE_LOCK" ] || [ ! "$SOAI_UNINSTALL_PURGE_LOCK" -ef "/proc/self/fd/${SOAI_UNINSTALL_PURGE_DESCRIPTOR}" ]; then
+        soai_uninstall__die "The restart purge lock changed. Stop SoAI and retry the uninstall."
+    fi
+}
+
 soai_uninstall__remove_targets() {
     local path=""
     for path in "${SOAI_UNINSTALL_TARGETS[@]:-}"; do
@@ -355,7 +373,12 @@ soai_uninstall__remove_targets() {
             "${SOAI_UNINSTALL_ROOT}"/*) ;;
             *) soai_uninstall__die "Refusing to remove a path outside the installation: ${path}" ;;
         esac
-        rm -rf -- "$path" || soai_uninstall__die "Failed to remove: ${path}"
+        if [ "$path" = "$SOAI_UNINSTALL_PURGE_LOCK" ]; then
+            soai_uninstall__require_purge_lock_identity
+            rm -f -- "$path" || soai_uninstall__die "Failed to remove: ${path}"
+        else
+            rm -rf -- "$path" || soai_uninstall__die "Failed to remove: ${path}"
+        fi
     done
 }
 
@@ -395,6 +418,11 @@ soai_uninstall__main() {
     fi
     soai_uninstall__confirm
     soai_uninstall__elevate_if_required "$@"
+    if [ -n "$SOAI_UNINSTALL_PURGE_LOCK" ]; then
+        exec {SOAI_UNINSTALL_PURGE_DESCRIPTOR}< "$SOAI_UNINSTALL_PURGE_LOCK" || soai_uninstall__die "Cannot open the restart purge lock."
+        flock -n "$SOAI_UNINSTALL_PURGE_DESCRIPTOR" || soai_uninstall__die "Cannot acquire the restart purge lock. Stop SoAI and retry the uninstall."
+        soai_uninstall__require_purge_lock_identity
+    fi
     soai_uninstall__remove_service
     soai_uninstall__remove_command
     soai_uninstall__remove_targets

@@ -1,6 +1,7 @@
 /* SoAI - Wizard licensing mutation and product-access lifecycle [frontend/assets/ts/pages/wizard/services/WizardLicensingActionController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setCalloutMessage, updateCallout } from '@core/ui/callout.ts';
 import type { WizardStatusResponse } from '@core/api/contracts/wizardLicensingContracts.ts';
 import { licensingLegalAcceptances } from '@core/api/contracts/licensingRequestSerialization.ts';
 import { dom, optionalHTMLElement, optionalInput } from '@core/dom/dom.ts';
@@ -143,7 +144,7 @@ class WizardLicensingActionController {
     }
 
     clearProductKey(): void {
-        const input = optionalInput(dom.resolve('#wizard-product-key', this.#host.view.requireUi().content), 'Wizard product key input');
+        const input = this.#host.view.optionalProductKeyInput();
         if (input) input.value = '';
     }
 
@@ -153,12 +154,13 @@ class WizardLicensingActionController {
     }
 
     async #activate(source: HTMLElement): Promise<void> {
-        const input = optionalInput(dom.resolve('#wizard-product-key', this.#host.view.requireUi().content), 'Wizard product key input');
+        const ui = this.#host.view.requireUi();
+        const input = this.#host.view.optionalProductKeyInput(ui);
         const status = this.#requireStatus();
         const flow = status.edition === 'soai-os' && status.declaration === 'personal' ? 'personal_os_activation' : 'commercial_activation';
         const documents = this.#host.view.state.legalDocumentSets.get(flow);
-        const acceptance = optionalInput(dom.resolve('#wizard-activation-acceptance', this.#host.view.requireUi().content), 'Wizard activation acceptance');
-        const environmentElement = dom.resolve('#wizard-online-deployment-environment', this.#host.view.requireUi().content);
+        const acceptance = optionalInput(dom.resolve('#wizard-activation-acceptance', ui.content), 'Wizard activation acceptance');
+        const environmentElement = dom.resolve('#wizard-online-deployment-environment', ui.content);
         const environment = environmentElement instanceof HTMLSelectElement && (environmentElement.value === 'production' || environmentElement.value === 'non_production') ? environmentElement.value : null;
         if (documents === undefined) throw new TypeError(`Wizard activation governing documents are unavailable for ${flow}`);
         if (input === null || input.value.trim().length < 16 || acceptance?.checked !== true) return;
@@ -243,8 +245,7 @@ class WizardLicensingActionController {
         for (const element of dom.resolveAll('[data-wizard-licensing-error]', this.#host.view.requireUi().content)) {
             const error = optionalHTMLElement(element, 'Wizard licensing error');
             if (error === null) continue;
-            this.#host.view.updateText(error, message);
-            this.#host.view.toggleHidden(error, message.length === 0);
+            setCalloutMessage({ surface: error, message });
         }
     }
 
@@ -268,10 +269,16 @@ class WizardLicensingActionController {
         const banner = statusElement.closest('.wizard-operation-banner');
         if (!(banner instanceof HTMLElement)) throw new TypeError('Wizard operation banner is unavailable');
         const operationState = status.operation === null ? null : presentLicensingOperationState(status.operation.state);
-        this.#host.view.updateText(statusElement, operationState ?? '');
-        this.#host.view.toggleHidden(banner, operationState === null);
-        const warning = optionalHTMLElement(dom.resolve('[data-wizard-operation-warning]', banner), 'Wizard operation switch warning');
-        if (warning !== null) this.#host.view.toggleHidden(warning, status.operation === null || !isLicensingOperationInProgress(status.operation.state));
+        updateCallout(banner, operationState !== null, () => {
+            this.#host.view.updateText(statusElement, operationState ?? '');
+            this.#host.view.toggleHidden(banner, operationState === null);
+            const warning = optionalHTMLElement(dom.resolve('[data-wizard-operation-warning]', banner), 'Wizard operation switch warning');
+            if (warning !== null) {
+                const inProgress = status.operation !== null && isLicensingOperationInProgress(status.operation.state);
+                banner.dataset['tone'] = inProgress ? 'warning' : 'info';
+                this.#host.view.toggleHidden(warning, !inProgress);
+            }
+        });
     }
 }
 

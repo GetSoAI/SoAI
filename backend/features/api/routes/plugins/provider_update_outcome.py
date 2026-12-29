@@ -36,7 +36,7 @@ def resolve_provider_update_outcome(
     if outcome.outcome == "conflict":
         raise_conflict(
             request,
-            "A provider with the requested URL or name already exists.",
+            "A provider with the requested name already exists.",
             error_type="conflict",
         )
     if outcome.outcome == "not_found" or provider is None:

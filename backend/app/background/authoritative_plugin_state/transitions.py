@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, override
 from app.background.authoritative_plugin_state.waiters import (
     AuthoritativePluginStateWaiters,
 )
+from core.concurrency.cancellation_cleanup import cancellation_cleanup
 from core.concurrency.deadlines import wait_for_hard_deadline
 from core.concurrency.lock_registry import (
     TTLAsyncLockRegistry,
@@ -30,6 +31,7 @@ from core.events.types_plugins import (
     PluginInstallationStateChangedEvent,
     PluginRuntimeStateChangedEvent,
 )
+from core.media.built_in_media_catalog import is_built_in_media_runtime
 from core.runtime.request_context import RequestContext
 from core.state.protocols import (
     AuthoritativePluginStateTransitionReceipt,
@@ -163,6 +165,8 @@ class AuthoritativePluginStateTransitions:
         details: JSONDict | None = None,
         expected_previous_state: PluginRuntimeStateName | None = None,
     ) -> AuthoritativePluginStateTransitionReceipt | None:
+        if is_built_in_media_runtime(plugin_name):
+            return None
         async with self._runtime_state_transition_locks.lock(plugin_name):
             runtime_state_side_effects = self._runtime_state_side_effects
             if runtime_state_side_effects is None:
@@ -198,9 +202,7 @@ class AuthoritativePluginStateTransitions:
                     details=normalized_details,
                     context=context,
                 )
-                receipt = await self._record_transition(event)
-                await runtime_state_side_effects.apply_local_publication(event)
-                return receipt
+                return await self._record_runtime_transition(event, runtime_state_side_effects)
             valid_transitions = get_valid_state_transitions(previous_state)
             if new_state not in valid_transitions:
                 raise ServiceUnavailableError(
@@ -220,9 +222,7 @@ class AuthoritativePluginStateTransitions:
                 details=normalized_details,
                 context=context,
             )
-            receipt = await self._record_transition(event)
-            await runtime_state_side_effects.apply_local_publication(event)
-            return receipt
+            return await self._record_runtime_transition(event, runtime_state_side_effects)
 
     async def begin_installation_transition(
         self,
@@ -269,7 +269,19 @@ class AuthoritativePluginStateTransitions:
                 reason=reason,
                 context=context,
             )
-            return await self._record_transition(event)
+            receipt = await self._record_transition(event)
+            self._deps.waiters.delivery_requested.set()
+            return receipt
+
+    async def _record_runtime_transition(
+        self,
+        event: PluginRuntimeStateChangedEvent,
+        runtime_state_side_effects: RuntimeStatePublicationSideEffectsProtocol,
+    ) -> AuthoritativePluginStateTransitionReceipt:
+        receipt = await self._record_transition(event)
+        await runtime_state_side_effects.apply_local_publication(event)
+        self._deps.waiters.delivery_requested.set()
+        return receipt
 
     async def _record_transition(
         self,
@@ -288,12 +300,16 @@ class AuthoritativePluginStateTransitions:
                     type(event).__name__,
                     payload_json,
                     int(event.timestamp * 1000.0),
+                    retain_resources_until_complete=True,
                 )
             )
             transition_recorded = True
         finally:
             if not transition_recorded:
-                await asyncio.shield(self._deps.waiters.discard(event.event_id))
+                await cancellation_cleanup(
+                    self._deps.waiters.discard(event.event_id),
+                    retain_resources_until_complete=True,
+                )
         await self._deps.state_aggregator.apply_authoritative_plugin_state_change(event)
         return RecordedAuthoritativePluginStateTransitionReceipt(
             event=event,

@@ -21,14 +21,14 @@ from core.errors.exceptions import (
     ValidationError,
 )
 from core.events.types_base import Event
-from core.events.types_tasks import TaskCreatedEvent
 from core.logging.trace import get_logger
 from core.runtime.request_sources import RequestSource, normalize_request_source
 from core.serialization.json import serialize_json_compact_stable
 from core.tasks.enums import TaskStatus
 from core.tasks.errors import MutationAdmissionConflictError, TaskIDCollisionError
 from core.tasks.eviction import cleanup_evicted_events, evict_if_needed
-from core.tasks.notifications import publish_event
+from core.tasks.metadata_json import serialize_task_metadata
+from core.tasks.notifications import build_task_created_event, publish_event
 from core.tasks.orchestration_context import OrchestrationContext
 from core.tasks.protocols import TaskRegistryProtocol
 from core.tasks.task import Task
@@ -142,7 +142,11 @@ async def create(
         ttl_ms=task.ttl_ms,
         poll_interval_ms=task.poll_interval_ms,
         progress_total=task.progress_total,
-        metadata=(serialize_json_compact_stable(task.metadata) if task.metadata else None),
+        metadata=(
+            serialize_task_metadata(task.metadata, task_type=task.task_type)
+            if task.metadata
+            else None
+        ),
         cancellation_id=task.cancellation_id,
         orchestration_state=orchestration_state_json,
         status_message=task.status_message,
@@ -228,18 +232,7 @@ async def create(
     if created_new:
         await publish_event(
             registry.event_bus,
-            TaskCreatedEvent(
-                task_id=task.task_id,
-                task_type=task.task_type,
-                owner_id=task.owner_id,
-                owner_type=task.owner_type,
-                user_id=task.user_id,
-                status=task.status.value,
-                status_message=task.status_message,
-                metadata=task.metadata or {},
-                progress_current=task.progress_current,
-                progress_total=task.progress_total,
-            ),
+            build_task_created_event(task),
             "TaskCreatedEvent",
         )
     return task

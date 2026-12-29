@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { ModelRecord } from '@core/types/modelTypes.ts';
+import type { PluginRecord } from '@core/types/pluginTypes.ts';
+import { requireCatalogStore } from '@features/catalog/public.ts';
 import { hasOpenAICapabilityOverrides, applyOpenAICapabilityToggleRequest, resetOpenAICapabilityOverrideState, type OpenAICapabilityOverrideState } from '@features/models/public.ts';
 
 interface ModelDetailOpenAICapabilityActionsHost {
@@ -12,7 +14,7 @@ interface ModelDetailOpenAICapabilityActionsHost {
     notifySaveChanged: () => void;
 }
 
-const toggleModelDetailOpenAICapabilityOverride = (host: ModelDetailOpenAICapabilityActionsHost, element: HTMLElement): void => {
+const toggleModelDetailOpenAICapabilityOverride = (host: ModelDetailOpenAICapabilityActionsHost, element: HTMLElement, plugin: PluginRecord | null): void => {
     if (!host.model || host.isVirtualModel()) {
         return;
     }
@@ -23,7 +25,7 @@ const toggleModelDetailOpenAICapabilityOverride = (host: ModelDetailOpenAICapabi
     if (!state) {
         throw new Error('ModelDetailPage requires OpenAI capability state');
     }
-    applyOpenAICapabilityToggleRequest(element, state);
+    applyOpenAICapabilityToggleRequest(element, state, { model: host.model, plugin, manifest: requireCatalogStore().getCapabilityManifest() });
     host.populateDetailCards();
     host.notifySaveChanged();
 };

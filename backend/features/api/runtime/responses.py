@@ -9,6 +9,7 @@ from fastapi import Response, status
 from fastapi.responses import JSONResponse
 
 from core.errors.exceptions import StateError, ValidationError
+from core.openai.provider_replay import project_public_inference_payload
 from features.api.runtime.response_body import (
     create_json_body_response,
     parse_response_body_json_dict,
@@ -67,7 +68,10 @@ def create_json_response_with_task_id(
     status_code: int = 200,
     operation_id: str | None = None,
 ) -> JSONResponse:
-    response = create_json_body_response(status_code=status_code, content=content)
+    public_content = (
+        project_public_inference_payload(content) if isinstance(content, dict) else content
+    )
+    response = create_json_body_response(status_code=status_code, content=public_content)
     apply_task_id_header(response, task_id)
     apply_operation_id_header(response, operation_id)
     return response

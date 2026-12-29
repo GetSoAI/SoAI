@@ -25,10 +25,10 @@ from core.ipc.ndjson import IpcStreamClosedError
 from core.ipc.settings import build_ndjson_codec_from_env
 from core.logging.trace import get_logger
 from core.openai.chat_template_role_policy import (
-    extract_chat_template_role_rejection_http_status,
+    extract_chat_template_rejection,
 )
 from core.openai.chat_template_role_rejection import (
-    CHAT_TEMPLATE_ROLE_REJECTION_CATEGORY,
+    CHAT_TEMPLATE_MISSING_USER_CATEGORY,
     CHAT_TEMPLATE_ROLE_REJECTION_CATEGORY_KEY,
 )
 from core.timing.constants import LOCAL_IO_TIMEOUT_SEC
@@ -37,6 +37,9 @@ from core.validation.record_fields import require_json_object
 from plugins.worker.cancellation_settlement import (
     BACKEND_LIFECYCLE_WORKER_METHODS,
     CANCELLATION_SETTLED_WORKER_METHODS,
+    DELETE_MODEL_WORKER_METHOD,
+    DEMAND_BACKEND_WORKER_METHODS,
+    DOWNLOAD_MODEL_WORKER_METHOD,
 )
 
 __all__ = ("PluginWorkerIpcClient",)
@@ -62,7 +65,11 @@ class PluginWorkerIpcClient:
         self._write_lock = asyncio.Lock()
         self._pending: dict[str, asyncio.Future[JSONDict]] = {}
         self._active_calls: dict[str, asyncio.Task[None]] = {}
-        self._active_lifecycle_calls: set[str] = set()
+        self._deferred_cancellation_calls: dict[str, str] = {}
+        self._demand_backend_methods: frozenset[str] = frozenset()
+
+    def enable_demand_backend_cancellation(self) -> None:
+        self._demand_backend_methods = DEMAND_BACKEND_WORKER_METHODS
 
     async def run(self) -> None:
         try:
@@ -86,15 +93,26 @@ class PluginWorkerIpcClient:
                     )
                     self._active_calls[request_id] = task
                     method = message.get("method")
-                    if isinstance(method, str) and method in BACKEND_LIFECYCLE_WORKER_METHODS:
-                        self._active_lifecycle_calls.add(request_id)
+                    payload = message.get("payload")
+                    incremental_discovery = (
+                        method == "call.discover_models"
+                        and isinstance(payload, dict)
+                        and isinstance(payload.get("report_channel"), str)
+                    )
+                    if isinstance(method, str) and (
+                        method in BACKEND_LIFECYCLE_WORKER_METHODS
+                        or method in self._demand_backend_methods
+                        or method in (DELETE_MODEL_WORKER_METHOD, DOWNLOAD_MODEL_WORKER_METHOD)
+                        or incremental_discovery
+                    ):
+                        self._deferred_cancellation_calls[request_id] = method
 
                     def remove_active_call(
                         _task: asyncio.Task[None],
                         key: str = request_id,
                     ) -> None:
                         self._active_calls.pop(key, None)
-                        self._active_lifecycle_calls.discard(key)
+                        self._deferred_cancellation_calls.pop(key, None)
 
                     task.add_done_callback(remove_active_call)
                     continue
@@ -177,19 +195,21 @@ class PluginWorkerIpcClient:
                 else:
                     result = await self._request_handler(request_id, method, payload)
             except asyncio.CancelledError:
-                if method in CANCELLATION_SETTLED_WORKER_METHODS:
+                if self._requires_cancellation_completion(method):
                     await self._write_terminal_response(
                         request_id, method, {"cancelled": True}, ok=True
                     )
                 raise
             except Exception as exception:
                 error_details: JSONDict = {"method": method}
-                rejection_status = extract_chat_template_role_rejection_http_status(exception)
-                if rejection_status is not None:
-                    error_details[CHAT_TEMPLATE_ROLE_REJECTION_CATEGORY_KEY] = (
-                        CHAT_TEMPLATE_ROLE_REJECTION_CATEGORY
-                    )
-                    error_details["upstream_http_status"] = rejection_status
+                rejection = extract_chat_template_rejection(exception)
+                counting = method == "call.count_prompt_tokens"
+                missing_user = (
+                    rejection is not None and rejection[0] == CHAT_TEMPLATE_MISSING_USER_CATEGORY
+                )
+                if rejection is not None and (counting or not missing_user):
+                    error_details[CHAT_TEMPLATE_ROLE_REJECTION_CATEGORY_KEY] = rejection[0]
+                    error_details["upstream_http_status"] = rejection[1]
                 error = coerce_to_soai_error(
                     (
                         SystemMemoryExhaustedError(SYSTEM_MEMORY_EXHAUSTED_MESSAGE, cause=exception)
@@ -200,7 +220,7 @@ class PluginWorkerIpcClient:
                     details=error_details,
                 )
                 if (
-                    method != "call.download_model"
+                    method != DOWNLOAD_MODEL_WORKER_METHOD
                     and method not in BACKEND_LIFECYCLE_WORKER_METHODS
                     and error.code != InsufficientDiskSpaceError.code
                 ):
@@ -210,7 +230,7 @@ class PluginWorkerIpcClient:
                         message="Plugin worker IPC call failed.",
                         operation=OPERATION_IPC_CLIENT_REQUEST,
                         details={"request_id": request_id, **error_details},
-                        level="warning",
+                        level=("debug" if counting and missing_user else "warning"),
                     )
                 if error is exception:
                     raise
@@ -225,7 +245,7 @@ class PluginWorkerIpcClient:
     async def _write_terminal_response(
         self, request_id: str, method: str, payload: JSONDict, *, ok: bool
     ) -> None:
-        if method not in CANCELLATION_SETTLED_WORKER_METHODS:
+        if not self._requires_cancellation_completion(method):
             await self._write_response(request_id, payload, ok=ok)
             return
         write = create_ephemeral_task(
@@ -235,6 +255,11 @@ class PluginWorkerIpcClient:
         )
         await run_idempotent_current_task_operation(lambda: asyncio.shield(write))
 
+    def _requires_cancellation_completion(self, method: str) -> bool:
+        return (
+            method in CANCELLATION_SETTLED_WORKER_METHODS or method in self._demand_backend_methods
+        )
+
     async def _cancel_call(self, payload: JSONDict) -> None:
         target_value = payload.get("request_id")
         target = target_value if isinstance(target_value, str) else ""
@@ -242,9 +267,11 @@ class PluginWorkerIpcClient:
             await self._cancel_handler(target)
         task = self._active_calls.get(target)
         if task is not None:
+            if self._deferred_cancellation_calls.get(target) == DOWNLOAD_MODEL_WORKER_METHOD:
+                return
             if not task.cancelling():
                 task.cancel()
-            if target in self._active_lifecycle_calls:
+            if target in self._deferred_cancellation_calls:
                 return
             try:
                 await asyncio.wait_for(asyncio.shield(task), timeout=LOCAL_IO_TIMEOUT_SEC)

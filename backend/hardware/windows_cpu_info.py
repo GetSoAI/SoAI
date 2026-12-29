@@ -11,12 +11,12 @@ import psutil
 
 from core.errors.exception_logging import log_handled_exception
 from core.errors.exceptions import ValidationError
+from core.hardware.device_identity import create_device_id
 from core.logging.trace import get_logger
 from core.serialization.json_parsing import parse_json_value
 from core.types.json_value import filter_json_dict_list
 from core.validation.numbers import coerce_int_from_json
 from core.validation.strings import coerce_optional_trimmed_str
-from hardware.operations import create_device_id
 from hardware.probe_failure_logging import execute_hardware_probe_command
 from hardware.windows_commands import build_windows_powershell_command
 

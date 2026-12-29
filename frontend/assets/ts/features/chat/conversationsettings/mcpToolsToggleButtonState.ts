@@ -32,6 +32,7 @@ const applyMcpToolsToggleButtonState = (button: Element, state: McpToolsToggleBu
     const active = state.toolsEnabled || state.modeRequiresTools;
     const toggleRestricted = state.modeRequiresTools || state.conversationExecuting;
     const toggleToolsLabel = i18n.t('chat.header.toggleTools');
+    button.classList.toggle('u-hidden', state.modeRequiresTools);
     button.classList.toggle('is-tools-active', active);
     syncAttributeValue(button, 'data-tools-mode-locked', state.modeRequiresTools ? 'true' : 'false');
     syncAttributeValue(button, 'data-tools-execution-locked', state.conversationExecuting ? 'true' : 'false');

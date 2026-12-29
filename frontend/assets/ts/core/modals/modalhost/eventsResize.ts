@@ -1,13 +1,12 @@
 /* SoAI - Shared modals events resize [frontend/assets/ts/core/modals/modalhost/eventsResize.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
 import { dom } from '@core/dom/dom.ts';
-import { calculateAnchoredResize } from '@core/modals/modalhost/geometry.ts';
-import { applyPosition, enforceBoundaries } from '@core/modals/modalhost/effects.ts';
+import { calculateAnchoredResize, resolveModalContentBounds } from '@core/modals/modalhost/geometry.ts';
+import { applyPosition, enforceBoundaries, readModalPosition } from '@core/modals/modalhost/effects.ts';
 import { applySizeConstraints } from '@core/modals/modalhost/sizePolicy.ts';
 import { shouldPersistModalDesktopState } from '@core/modals/modalhost/layoutPolicy.ts';
-import { getClientPoint } from '@core/modals/modalhost/guards.ts';
+import { getClientPoint, resolveModalGestureTarget } from '@core/modals/modalhost/guards.ts';
 import type { ModalHostState } from '@core/modals/modalhost/contracts.ts';
 
 const handleResizeStart = (state: ModalHostState, event: Event): void => {
@@ -15,17 +14,11 @@ const handleResizeStart = (state: ModalHostState, event: Event): void => {
         return;
     }
 
-    const target = event.target;
-    const targetElement = target instanceof Element ? target : null;
-    const handleCandidate = targetElement?.closest?.('.modal-resize-handle');
-    const handle = handleCandidate instanceof HTMLElement ? handleCandidate : null;
-    const modalCandidate = handle?.closest('.ui-modal');
-    const modal = modalCandidate instanceof HTMLElement ? modalCandidate : null;
-    const contentCandidate = modal ? dom.resolve('.modal-content', modal) : null;
-    const content = contentCandidate instanceof HTMLElement ? contentCandidate : null;
-    if (!content || !modal) {
+    const gestureTarget = resolveModalGestureTarget(event.target, '.modal-resize-handle');
+    if (!gestureTarget) {
         return;
     }
+    const { handle, modal, content } = gestureTarget;
     if (state.fullscreenState.has(modal.id)) {
         state.resizeState.delete(modal.id);
         return;
@@ -36,7 +29,7 @@ const handleResizeStart = (state: ModalHostState, event: Event): void => {
 
     const config = state.registry.getConfig(modal.id);
     if (!config.resizable || config.presentation === 'viewport') return;
-    const direction = handle?.dataset['direction'] || '';
+    const direction = handle.dataset['direction'] || '';
     const point = getClientPoint(event, content);
     if (!point) {
         return;
@@ -51,7 +44,7 @@ const handleResizeStart = (state: ModalHostState, event: Event): void => {
         return;
     }
 
-    const rect = measureLayoutBox(content);
+    const rect = resolveModalContentBounds(content, readModalPosition(content));
     state.resizeState.set(modal.id, {
         isResizing: true,
         startX: point.clientX,
@@ -121,7 +114,7 @@ const handleResizeEnd = (state: ModalHostState): void => {
         return;
     }
 
-    const rect = measureLayoutBox(resizeState.modalContent);
+    const rect = resolveModalContentBounds(resizeState.modalContent, readModalPosition(resizeState.modalContent));
     if (shouldPersistModalDesktopState(state.isMobileViewportState)) {
         state.desktopOpenHeights.set(id, rect.height);
         state.storage.setModalState(id, { size: { width: rect.width, height: rect.height } });

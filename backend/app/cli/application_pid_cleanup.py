@@ -21,6 +21,7 @@ from core.runtime.instance_record import (
     canonicalize_runtime_base_dir,
     read_runtime_instance_record,
 )
+from core.runtime.process_identity_signals import read_process_create_time_ns
 
 if TYPE_CHECKING:
     from app.application_controller import ApplicationController
@@ -112,9 +113,7 @@ def _unlink_owned_runtime_record(
         )
         return False
     try:
-        process_create_time_ns = int(
-            round(psutil.Process(os.getpid()).create_time() * 1_000_000_000),
-        )
+        process_create_time_ns = read_process_create_time_ns(psutil.Process(os.getpid()))
     except psutil.Error as exception:
         log_exception(
             lifecycle_logger,

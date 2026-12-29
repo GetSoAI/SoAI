@@ -1,6 +1,7 @@
 /* SoAI - Shared UI primitives service [frontend/assets/ts/core/uiprimitives/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { renderRoundActions } from '@core/roundActionMenu.ts';
 import { isString } from '@core/typeGuards.ts';
 import { safeStr } from '@core/uiprimitives/adapters.ts';
 import { combineClasses } from '@core/uiprimitives/dom.ts';
@@ -29,7 +30,7 @@ class CollectionCardFactory {
                 this.builder.section({
                     tag: 'div',
                     className: config.actionsWrapperClass || 'ui-collection-card__action-bar',
-                    children: config.actions.map((action) => (isString(action) ? action : this.builder.button(action))).join('')
+                    children: renderRoundActions(config.actions.map((action) => (isString(action) ? action : this.builder.button(action))).join(''))
                 })
             );
         }

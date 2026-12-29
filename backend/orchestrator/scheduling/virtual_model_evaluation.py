@@ -6,7 +6,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from core.errors.public_projection import project_public_error
 from core.events.bus_dispatch_logging import resolve_event_trace_id
 from core.logging.trace import get_logger
 from core.orchestrator.execution_plan import (
@@ -15,12 +14,11 @@ from core.orchestrator.execution_plan import (
     EXECUTION_PLAN_STATUS_ON_COOLDOWN,
     ExecutionPlan,
     resolve_execution_plan_failure_reason,
-    resolve_execution_plan_validation_error,
+    resolve_execution_plan_public_error,
 )
 from core.orchestrator.routing_config import VirtualModelConfig
 from core.tasks.errors import TASK_STATE_PERSISTENCE_FAILED_MESSAGE
 from core.tasks.orchestration_context import OrchestrationContext
-from core.tasks.orchestration_persistence import cache_and_persist_orchestration_state
 from core.tasks.task import Task
 from orchestrator.queueing.execution_plan_context import (
     apply_execution_plan_context,
@@ -28,9 +26,15 @@ from orchestrator.queueing.execution_plan_context import (
 from orchestrator.queueing.execution_plan_error_handling import (
     run_execution_plan_with_reservation_guard,
 )
+from orchestrator.queueing.execution_reservations import change_execution_reservation
+from orchestrator.queueing.routing_transition import (
+    CandidateRevalidationDecision,
+    commit_routing_transition,
+)
 from orchestrator.scheduling.action_generation_dependencies import (
     SchedulerActionGenerationDependencies,
 )
+from orchestrator.scheduling.model_eligibility_result import ModelEligibilityResult
 
 if TYPE_CHECKING:
     from core.errors.payload import ErrorPublicPayload
@@ -66,7 +70,7 @@ async def evaluate_virtual_model_routing(
     routing_key: str,
     virtual_model_map: dict[str, VirtualModelConfig],
 ) -> VirtualModelResolutionResult:
-    if routing_key not in virtual_model_map:
+    if context.virtual_model_name is None and routing_key not in virtual_model_map:
         return VirtualModelResolutionResult(
             status="not_virtual",
             task=task,
@@ -92,8 +96,8 @@ async def evaluate_virtual_model_routing(
     )
     if plan["status"] == EXECUTION_PLAN_STATUS_AVAILABLE:
         return await run_execution_plan_with_reservation_guard(
-            reservations=deps.queue.execution_reservations,
-            tracking_id=context.tracking_id,
+            queue=deps.queue,
+            task=task,
             awaitable=_handle_available_plan(deps, task, context, routing_key, plan),
             logger=get_logger(LOGGER_NAME),
             operation=OPERATION_HANDLE_AVAILABLE_PLAN,
@@ -117,7 +121,6 @@ async def evaluate_virtual_model_routing(
         plan,
         default_reason=DEFAULT_NO_VIRTUAL_MODELS_REASON,
     )
-    validation_error = resolve_execution_plan_validation_error(plan)
     return VirtualModelResolutionResult(
         status="unavailable",
         task=task,
@@ -126,10 +129,10 @@ async def evaluate_virtual_model_routing(
         pending_key=routing_key,
         moved=False,
         failure_reason=resolved_failure_reason,
-        public_error=(
-            project_public_error(validation_error, trace_id=resolve_event_trace_id(context.event))
-            if validation_error is not None
-            else None
+        public_error=resolve_execution_plan_public_error(
+            plan,
+            established_pool_plan=context.has_established_pool_plan,
+            trace_id=resolve_event_trace_id(context.event),
         ),
     )
 
@@ -161,7 +164,7 @@ async def _handle_available_plan(
     resolved_model = plan_context.resolved_model
     if updated_context.execution_universal_ids and resolved_model is None:
         primary_universal_id = updated_context.execution_universal_ids[0]
-        await deps.queue.execution_reservations.release(updated_context.tracking_id)
+        await change_execution_reservation(deps.queue, task, None)
         return VirtualModelResolutionResult(
             status="unavailable",
             task=updated_task,
@@ -172,15 +175,29 @@ async def _handle_available_plan(
             failure_reason=plan_context.error_reason
             or f"Model info for {primary_universal_id} is invalid.",
         )
-    persisted, _ = await cache_and_persist_orchestration_state(
-        deps.task_registry,
-        updated_task,
-        logger=logger,
-        operation="orchestrator.scheduler.virtual_model.persist_context",
-        trace_id=resolve_event_trace_id(updated_context.event),
+    transition = await commit_routing_transition(
+        deps.queue,
+        CandidateRevalidationDecision(
+            expected_task=task,
+            pending_from_key=routing_key,
+            prepared_context=updated_context,
+            eligibility=ModelEligibilityResult(
+                "eligible", resolved_model.model_info if resolved_model else None
+            ),
+        ),
     )
-    if not persisted:
-        await deps.queue.execution_reservations.release(updated_context.tracking_id)
+    updated_task = transition.task
+    if transition.status == "stale":
+        return VirtualModelResolutionResult(
+            status="on_cooldown",
+            task=updated_task,
+            context=context,
+            universal_id=None,
+            pending_key=routing_key,
+            moved=False,
+        )
+    updated_context = updated_task.require_orchestration_context()
+    if transition.status == "persistence_failed":
         return VirtualModelResolutionResult(
             status="unavailable",
             task=updated_task,
@@ -191,7 +208,7 @@ async def _handle_available_plan(
             failure_reason=TASK_STATE_PERSISTENCE_FAILED_MESSAGE,
         )
     if not updated_context.execution_universal_ids:
-        await deps.queue.execution_reservations.release(updated_context.tracking_id)
+        await change_execution_reservation(deps.queue, task, None)
         return VirtualModelResolutionResult(
             status="unavailable",
             task=updated_task,
@@ -202,17 +219,8 @@ async def _handle_available_plan(
             failure_reason=DEFAULT_NO_VIRTUAL_MODELS_REASON,
         )
     universal_id = updated_context.execution_universal_ids[0]
-    moved = False
-    pending_key = routing_key
-    if universal_id:
-        moved = await deps.queue.tracking.move_pending_task(
-            updated_task,
-            routing_key,
-            universal_id,
-            insert_left=True,
-        )
-        if moved:
-            pending_key = universal_id
+    moved = transition.moved
+    pending_key = universal_id if moved else routing_key
     return VirtualModelResolutionResult(
         status="resolved",
         task=updated_task,

@@ -11,6 +11,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
+from core.archives.zip_creation import deflate_upper_bound
 from core.archives.zip_plan import ValidatedZipMember
 from core.errors.exceptions import StateError
 from core.filesystem.open_files import open_regular_binary_no_symlink
@@ -49,10 +50,6 @@ class ClonePackageSourceSnapshot:
     source_digest: bytes
 
 
-def _deflate_bound(size_bytes: int) -> int:
-    return size_bytes + (size_bytes >> 12) + (size_bytes >> 14) + (size_bytes >> 25) + 13
-
-
 def _clone_reservation_bytes(
     members: tuple[ValidatedZipMember, ...],
     entrypoint_size: int,
@@ -66,7 +63,7 @@ def _clone_reservation_bytes(
         filename_size = len(member.archive_path.encode("utf-8"))
         extra_size = len(member.zip_info.extra)
         comment_size = len(member.zip_info.comment)
-        required_bytes += _deflate_bound(source_size)
+        required_bytes += deflate_upper_bound(source_size)
         required_bytes += ZIP_LOCAL_HEADER_BYTES + filename_size + extra_size
         required_bytes += ZIP_CENTRAL_HEADER_BYTES + filename_size + extra_size + comment_size
         required_bytes += ZIP64_CONSERVATIVE_MEMBER_BYTES

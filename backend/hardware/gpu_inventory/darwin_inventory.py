@@ -13,12 +13,13 @@ from typing import TYPE_CHECKING
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import SoAIError, StateError, ValidationError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.hardware.device_identity import create_device_id
 from core.hardware.gpu_physical_identity import GPUInventoryReadState
 from core.logging.trace import get_logger
+from core.serialization.json_parsing import parse_json_value
 from hardware.gpu_inventory.darwin_registry import parse_darwin_registry
 from hardware.gpu_inventory.entries import build_gpu_entry
 from hardware.gpu_inventory.physical_observations import select_gpu_physical_read_state
-from hardware.operations import create_device_id
 
 if TYPE_CHECKING:
     from core.system.protocols import CommandExecutorProtocol
@@ -28,10 +29,12 @@ LOGGER_NAME = "SoAI.hardware.gpu_inventory.darwin_inventory"
 
 
 __all__ = (
+    "DARWIN_GPU_INVENTORY_TIMEOUT_SECONDS",
     "DarwinGpuInventory",
     "read_darwin_gpu_inventory",
 )
 
+DARWIN_GPU_INVENTORY_TIMEOUT_SECONDS = 30.0
 _OPERATION = "hardware.gpu_inventory.darwin_inventory"
 _QUERY_FAILURES: tuple[type[Exception], ...] = (*RECOVERABLE_EXCEPTIONS, OSError)
 
@@ -45,15 +48,19 @@ class DarwinGpuInventory:
 
 
 def read_darwin_gpu_inventory(executor: CommandExecutorProtocol) -> DarwinGpuInventory:
-    deadline = monotonic() + 30
+    deadline = monotonic() + DARWIN_GPU_INVENTORY_TIMEOUT_SECONDS
     diagnostics: list[SoAIError] = []
     states: list[GPUInventoryReadState] = []
     profiler: list[JSONDict] = []
     registry: list[JSONDict] = []
+    silent_profiler = False
     for command, source in (
         (["system_profiler", "SPDisplaysDataType"], "profiler"),
-        (["ioreg", "-a", "-l", "-p", "IOService"], "registry"),
+        (["ioreg", "-a", "-k", "class-code", "-p", "IOService"], "registry"),
+        (["system_profiler", "-json", "SPDisplaysDataType"], "empty_confirmation"),
     ):
+        if source == "empty_confirmation" and not silent_profiler:
+            continue
         try:
             remaining = deadline - monotonic()
             if remaining <= 0:
@@ -100,9 +107,20 @@ def read_darwin_gpu_inventory(executor: CommandExecutorProtocol) -> DarwinGpuInv
             if len(result.stdout) > 8388608:
                 raise ValidationError("Darwin GPU response exceeds bounded input size.")
             if source == "profiler":
-                profiler = _parse_profiler(result.stdout)
-            else:
+                silent_profiler = result.stdout == "" and result.stderr == ""
+                if not silent_profiler:
+                    profiler = _parse_profiler(result.stdout)
+            elif source == "registry":
                 registry = parse_darwin_registry(result.stdout)
+            else:
+                structured = parse_json_value(
+                    result.stdout,
+                    field="SPDisplaysDataType",
+                    max_depth=3,
+                    reject_duplicate_keys=True,
+                )
+                if result.stderr or structured != {"SPDisplaysDataType": []}:
+                    raise ValidationError("Darwin display profiler did not confirm an empty list.")
         except ValidationError as exception:
             diagnostics.append(
                 StateError(

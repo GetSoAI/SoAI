@@ -35,7 +35,6 @@ export type HelpSectionsTranslationKey =
     | 'help.sections.gettingStarted.troubleshooting'
     | 'help.sections.models.bundled'
     | 'help.sections.models.catalog'
-    | 'help.sections.models.engineCtranslate2'
     | 'help.sections.models.engineEmbeddings'
     | 'help.sections.models.engineExternal'
     | 'help.sections.models.engineGguf'

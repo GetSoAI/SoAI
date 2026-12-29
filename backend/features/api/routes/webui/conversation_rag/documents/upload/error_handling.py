@@ -88,6 +88,7 @@ async def handle_rag_document_upload_exception(
                 default_server_message="Failed to upload RAG document.",
             )
         )
+        details = dict(exception.public_details) if exception.public_details else None
         await finalize_task_and_raise_api_error(
             request,
             registry=registry,
@@ -100,6 +101,8 @@ async def handle_rag_document_upload_exception(
             error_message=error_message,
             error_code=error_http_status,
             status_message=status_message,
+            result=details,
+            extra=details,
             headers=error_headers,
         )
     if isinstance(exception, RECOVERABLE_EXCEPTIONS):

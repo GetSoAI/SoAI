@@ -33,11 +33,17 @@ class OAuthErrorCode(str, Enum):
     INVALID_METADATA = "invalid_metadata"
 
 
-@dataclass(frozen=True, slots=True)
 class OAuthError(Exception):
-    code: OAuthErrorCode
-    message: str
-    details: JSONDict | None = None
+    def __init__(
+        self,
+        code: OAuthErrorCode,
+        message: str,
+        details: JSONDict | None = None,
+    ) -> None:
+        super().__init__(code, message, details)
+        self.code = code
+        self.message = message
+        self.details = details
 
     @override
     def __str__(self) -> str:

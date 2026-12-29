@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { optionalTrimmedDataAttribute } from '@core/dom/attributes.ts';
-import { replaceChildrenFromHtml } from '@core/dom/html.ts';
 import { patchOrderedChildren } from '@core/dom/orderedChildPatching.ts';
 import { parseSingleRootElement } from '@core/dom/parseSingleRootElement.ts';
-import { replaceChildrenIfChanged, syncElementShell } from '@core/dom/patching.ts';
+import { reconcileChildNodes, reconcileElementChildrenFromHtml } from '@core/dom/childNodeReconciliation.ts';
+import { syncElementShell } from '@core/dom/patching.ts';
 import { securityApi, toTrustedHtml } from '@core/security/public.ts';
 
 const createTemplateRow = (documentRef: Document, markup: string): HTMLElement => {
@@ -26,7 +26,7 @@ const patchRowElement = (target: HTMLElement, source: HTMLElement): boolean => {
         return false;
     }
     syncElementShell({ target, source });
-    replaceChildrenIfChanged(target, source);
+    reconcileChildNodes(target, Array.from(source.childNodes));
     return true;
 };
 
@@ -51,8 +51,8 @@ const replaceUnsupportedRows = (container: HTMLElement, createdParent: HTMLEleme
 
 const patchKeyedRows = (container: HTMLElement, rows: ReadonlyArray<{ key: string; markup: string }>, emptyMarkup: string): void => {
     if (rows.length === 0) {
-        replaceChildrenFromHtml({
-            element: container,
+        reconcileElementChildrenFromHtml({
+            target: container,
             html: securityApi.sanitizeHtml(emptyMarkup),
             context: container
         });

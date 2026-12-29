@@ -4,7 +4,7 @@
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
 import type { OpenAiChatCompletionChoice, OpenAiChatCompletionResponse, OpenAiChatMessage, OpenAiCompletionChoice, OpenAiCompletionResponse, OpenAiEmbedding, OpenAiEmbeddingResponse, OpenAiEmbeddingUsage, OpenAiImageData, OpenAiImageResponse, OpenAiImageTokenDetails, OpenAiImageUsage, OpenAiTranscriptionResponse, OpenAiUsage } from '@core/api/contracts/openAiResponseContractTypes.ts';
 import { readNullableFiniteNumberValue, readRequiredFiniteNumberValue, readRequiredNonNegativeIntegerValue } from '@core/types/payloadNumberReaders.ts';
-import { requireRecord } from '@core/types/payloadRecordReaders.ts';
+import { requireRecord, readNullableJsonObjectValue } from '@core/types/payloadRecordReaders.ts';
 import { readNullableTrimmedStringValue, readRequiredEnumValue, readRequiredStringValue, readRequiredTrimmedString } from '@core/types/payloadValueReaders.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 
@@ -14,19 +14,14 @@ const decodeRecordArray = (value: JsonValue | undefined, label: string, optional
     return value.map((entry, index) => requireRecord(entry, `${label}[${String(index)}]`));
 };
 
-const decodeNullableRecord = (value: JsonValue | undefined, label: string): JsonObject | null => {
-    if (value === null || value === undefined) return null;
-    return requireRecord(value, label);
-};
-
 const decodeUsage = (value: JsonValue | undefined, label: string): OpenAiUsage => {
     const record = requireRecord(value, label);
     return {
         promptTokens: readRequiredNonNegativeIntegerValue(record['prompt_tokens'], `${label}.prompt_tokens`),
         completionTokens: readRequiredNonNegativeIntegerValue(record['completion_tokens'], `${label}.completion_tokens`),
         totalTokens: readRequiredNonNegativeIntegerValue(record['total_tokens'], `${label}.total_tokens`),
-        promptTokensDetails: decodeNullableRecord(record['prompt_tokens_details'], `${label}.prompt_tokens_details`),
-        completionTokensDetails: decodeNullableRecord(record['completion_tokens_details'], `${label}.completion_tokens_details`)
+        promptTokensDetails: readNullableJsonObjectValue(record['prompt_tokens_details'], `${label}.prompt_tokens_details`),
+        completionTokensDetails: readNullableJsonObjectValue(record['completion_tokens_details'], `${label}.completion_tokens_details`)
     };
 };
 
@@ -43,7 +38,7 @@ const decodeChatMessage = (value: JsonValue | undefined, label: string): OpenAiC
         refusal: readNullableTrimmedStringValue(record['refusal'], `${label}.refusal`),
         toolCalls: decodeRecordArray(record['tool_calls'], `${label}.tool_calls`, true),
         annotations: decodeRecordArray(record['annotations'], `${label}.annotations`, true),
-        audio: decodeNullableRecord(record['audio'], `${label}.audio`)
+        audio: readNullableJsonObjectValue(record['audio'], `${label}.audio`)
     };
 };
 
@@ -54,7 +49,7 @@ const decodeChatChoice = (value: JsonValue, index: number): OpenAiChatCompletion
         index: readRequiredNonNegativeIntegerValue(record['index'], `${label}.index`),
         message: decodeChatMessage(record['message'], `${label}.message`),
         finishReason: readNullableTrimmedStringValue(record['finish_reason'], `${label}.finish_reason`),
-        logprobs: decodeNullableRecord(record['logprobs'], `${label}.logprobs`)
+        logprobs: readNullableJsonObjectValue(record['logprobs'], `${label}.logprobs`)
     };
 };
 
@@ -79,7 +74,7 @@ const decodeCompletionChoice = (value: JsonValue, index: number): OpenAiCompleti
     return {
         text: readRequiredStringValue(record['text'], `${label}.text`),
         index: readRequiredNonNegativeIntegerValue(record['index'], `${label}.index`),
-        logprobs: decodeNullableRecord(record['logprobs'], `${label}.logprobs`),
+        logprobs: readNullableJsonObjectValue(record['logprobs'], `${label}.logprobs`),
         finishReason: readNullableTrimmedStringValue(record['finish_reason'], `${label}.finish_reason`)
     };
 };
@@ -192,10 +187,10 @@ const decodeOpenAiTranscriptionResponse = (value: ApiResponsePayload): OpenAiTra
         duration: readNullableFiniteNumberValue(record['duration'], `${label}.duration`),
         words: decodeRecordArray(record['words'], `${label}.words`, true),
         segments: decodeRecordArray(record['segments'], `${label}.segments`, true),
-        usage: decodeNullableRecord(record['usage'], `${label}.usage`)
+        usage: readNullableJsonObjectValue(record['usage'], `${label}.usage`)
     };
     return response;
 };
 
 export { decodeOpenAiChatResponse, decodeOpenAiCompletionResponse, decodeOpenAiEmbeddingResponse, decodeOpenAiImageResponse, decodeOpenAiTranscriptionResponse };
-export type { OpenAiChatCompletionChoice, OpenAiChatCompletionResponse, OpenAiChatMessage, OpenAiCompletionChoice, OpenAiCompletionResponse, OpenAiEmbedding, OpenAiEmbeddingResponse, OpenAiEmbeddingUsage, OpenAiImageData, OpenAiImageResponse, OpenAiTranscriptionResponse, OpenAiUsage } from '@core/api/contracts/openAiResponseContractTypes.ts';
+export type { OpenAiChatCompletionResponse, OpenAiCompletionResponse, OpenAiEmbeddingResponse, OpenAiImageResponse, OpenAiTranscriptionResponse } from '@core/api/contracts/openAiResponseContractTypes.ts';

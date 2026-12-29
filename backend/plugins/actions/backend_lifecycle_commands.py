@@ -7,9 +7,14 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
+from core.concurrency.deadlines import deadline_after, wait_for_hard_deadline
+from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception, log_handled_exception
-from core.errors.exceptions import ValidationError
+from core.errors.exceptions import StateError, ValidationError
+from core.errors.external_service_exception import ExternalServiceError
+from core.errors.public_projection import project_public_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.events.types_plugins import (
     InstallPluginBackendCommand,
     RemovePluginBackendCommand,
@@ -18,6 +23,7 @@ from core.events.types_plugins import (
 from core.logging.trace import get_logger
 from core.tasks.cancellation_ids import require_cancellation_id
 from core.tasks.errors import TaskIDCollisionError
+from plugins.actions.backend_lifecycle_error_handling import handle_lifecycle_preflight_failure
 from plugins.actions.backend_lifecycle_execution import execute_lifecycle_task
 from plugins.actions.backend_lifecycle_stop import build_stop_running_plugin_pre_execute_hook
 from plugins.actions.backend_lifecycle_validation import validate_action_for_state_async
@@ -71,7 +77,7 @@ async def _process_backend_action_async(
     mutation_fencing_token = (
         command.context.mutation_fencing_token if command.context is not None else None
     )
-    action_succeeded = False
+    action_succeeded: bool | None = False
     async with serialized_plugin_load_scope(manager, plugin_name):
         try:
             if task_id is not None:
@@ -101,7 +107,13 @@ async def _process_backend_action_async(
                 recovering_update=recovering_update,
             ):
                 return
-            instance = await manager.require_loaded_plugin(plugin_name, auto_load=True)
+            try:
+                instance = await manager.require_loaded_plugin(plugin_name, auto_load=True)
+            except StateError as exception:
+                service_error = exception.__cause__
+                if isinstance(service_error, ExternalServiceError):
+                    raise service_error from service_error.__cause__
+                raise
             try:
                 manager.require_plugin_capability(
                     instance,
@@ -140,11 +152,16 @@ async def _process_backend_action_async(
                 operation=OPERATION,
                 details={"action": action_name, "plugin": resolved_display_name},
             )
+            error = coerce_to_soai_error(exception)
+            public_error = project_public_exception(error)
             await send_completion_with_task(
                 reply_channel,
                 task_id,
                 success=False,
                 message=f"Failed to process {action_name} command: {exception}",
+                public_error=public_error,
+                error_code=error.http_status,
+                error_type=str(public_error.code),
                 mutation_fencing_token=mutation_fencing_token,
                 task_registry=manager.dependencies.infrastructure.task_registry,
                 send_task_complete_event_callable=manager.dependencies.infrastructure.task_helpers.send_task_complete_event,
@@ -258,34 +275,42 @@ async def process_update_command_async(
     manager: PluginManagerRuntimeProtocol,
     command: UpdatePluginBackendCommand,
 ) -> None:
-    manager.require_online_mode("update plugin backends")
-    if command.backend_variant_id is None:
-        command.backend_variant_id = await manager.snapshot_backend_variant_selection(
-            command.plugin_name,
-        )
-    async with (
-        backend_update_availability(manager) as wake,
-        asyncio.timeout(AUTOMATIC_BACKEND_UPDATE_WAIT_SECONDS),
-    ):
-        while True:
-            wake.clear()
-            async with backend_update_network_scope(
-                manager,
-                mutation_task_id=command.mutation_claim.task_id if command.mutation_claim else None,
-            ):
-                if await _run_backend_lifecycle_command(
+    try:
+        manager.require_online_mode("update plugin backends")
+        if command.backend_variant_id is None:
+            command.backend_variant_id = await manager.snapshot_backend_variant_selection(
+                command.plugin_name,
+            )
+        availability_deadline = deadline_after(AUTOMATIC_BACKEND_UPDATE_WAIT_SECONDS)
+        async with backend_update_availability(manager) as wake:
+            while True:
+                wake.clear()
+                async with backend_update_network_scope(
                     manager,
-                    command,
-                    action_name="update_backend",
-                    capability_error_message="does not support backend updates",
-                    pre_execute_hook=build_stop_running_plugin_pre_execute_hook(
-                        manager,
-                        command.plugin_name,
-                        command.reply_channel,
+                    mutation_task_id=(
+                        command.mutation_claim.task_id if command.mutation_claim else None
                     ),
                 ):
-                    return
-            await wake.wait()
+                    if await _run_backend_lifecycle_command(
+                        manager,
+                        command,
+                        action_name="update_backend",
+                        capability_error_message="does not support backend updates",
+                        pre_execute_hook=build_stop_running_plugin_pre_execute_hook(
+                            manager,
+                            command.plugin_name,
+                            command.reply_channel,
+                        ),
+                    ):
+                        return
+                await wait_for_hard_deadline(
+                    availability_deadline.deadline_monotonic,
+                    lambda remaining: asyncio.wait_for(wake.wait(), timeout=remaining),
+                )
+    except HANDLED_RUNTIME_EXCEPTIONS as exception:
+        await handle_lifecycle_preflight_failure(
+            manager, command, exception, get_logger(LOGGER_NAME)
+        )
 
 
 async def process_remove_command_async(

@@ -17,6 +17,7 @@ if TYPE_CHECKING:
         TaskFinalizerTrackerProtocol,
     )
     from core.types.json import JSONDict
+    from orchestrator.execution.invocation_outcome import InferenceExecutionOutcome
 
 __all__ = (
     "create_linked_task",
@@ -25,7 +26,7 @@ __all__ = (
 
 
 def create_linked_task(
-    awaitable: Awaitable[bool],
+    awaitable: Awaitable[InferenceExecutionOutcome],
     *,
     cancellation_binder: TaskCancellationBinderProtocol,
     cancellation_id: str,
@@ -35,7 +36,7 @@ def create_linked_task(
     finalizer_tracker: TaskFinalizerTrackerProtocol,
     metadata: JSONDict | None = None,
     owner_observes_result: bool = False,
-) -> asyncio.Task[bool]:
+) -> asyncio.Task[InferenceExecutionOutcome]:
     task = spawn_tracked_task(
         awaitable,
         cancellation_binder=cancellation_binder,

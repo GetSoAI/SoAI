@@ -16,7 +16,13 @@ __all__ = ("sync_enqueue_library_changed",)
 def sync_enqueue_library_changed(
     conn: sqlite3.Connection,
     user_id: int,
-    event_type: Literal["MemoryLibraryChangedEvent", "ChatPresetLibraryChangedEvent"],
+    event_type: Literal[
+        "PeopleChatChangedEvent",
+        "NotificationsClearedEvent",
+        "MemoryLibraryChangedEvent",
+        "ChatPresetLibraryChangedEvent",
+        "StudioPresetLibraryChangedEvent",
+    ],
 ) -> None:
     created_at_ms = epoch_ms()
     sync_enqueue_domain_event_payload(

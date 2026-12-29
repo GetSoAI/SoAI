@@ -4,10 +4,59 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
+from core.openai.token_rate_calculation import TOKEN_RATE_UPDATE_INTERVAL_MS
 from core.types.json import JSONDict, JSONValue
 
-__all__ = ("CompletionTokenSnapshotCursor",)
+if TYPE_CHECKING:
+    from core.openai.protocols_usage import CompletionTokenTranscriptProtocol
+    from core.openai.token_counter import PromptTokenCounter
+    from core.openai.token_estimation_profile import TokenEstimationProfile
+
+__all__ = (
+    "CompletionTokenSnapshotCursor",
+    "CompletionTokenProgressSampler",
+    "count_completion_token_fragments",
+)
+
+
+def count_completion_token_fragments(
+    fragments: tuple[str, ...],
+    *,
+    prompt_token_counter: PromptTokenCounter,
+    model_name: str | None,
+    profile: TokenEstimationProfile | None,
+) -> int:
+    if not fragments:
+        return 0
+    return prompt_token_counter.count_text_tokens(
+        "".join(fragments), model_name=model_name, profile=profile
+    )
+
+
+@dataclass(slots=True)
+class CompletionTokenProgressSampler:
+    prompt_token_counter: PromptTokenCounter
+    model_name: str | None
+    profile: TokenEstimationProfile | None = None
+    last_sample_at_ms: int = 0
+
+    def sample(
+        self, transcript: CompletionTokenTranscriptProtocol, *, now_ms: int, force: bool = False
+    ) -> int:
+        if now_ms < self.last_sample_at_ms or (
+            not force and now_ms - self.last_sample_at_ms < TOKEN_RATE_UPDATE_INTERVAL_MS
+        ):
+            return 0
+        fragments = transcript.drain_completion_token_fragments()
+        self.last_sample_at_ms = now_ms
+        return count_completion_token_fragments(
+            fragments,
+            prompt_token_counter=self.prompt_token_counter,
+            model_name=self.model_name,
+            profile=self.profile,
+        )
 
 
 @dataclass(slots=True)

@@ -7,11 +7,8 @@ from typing import TYPE_CHECKING
 
 from core.mcp.schema import build_tool_annotation_flags, build_tool_icon_entry
 from mcp.tools.icons import ICON_TERMINAL
-from mcp.tools.shell_output_arguments import (
-    DEFAULT_SHELL_OUTPUT_PAGE_LINES,
-    MAX_SHELL_OUTPUT_PAGE_LINES,
-)
 from mcp.tools.utility_tool_definitions.terminal_session_schema import (
+    build_shell_output_request_properties,
     build_terminal_session_output_properties,
 )
 
@@ -33,6 +30,8 @@ def build_shell_output_schema() -> JSONDict:
             "has_more": {"type": "boolean"},
             "output_offset_bytes": {"type": "integer"},
             "next_output_offset_bytes": {"type": "integer"},
+            "output_offset_chars": {"type": "integer"},
+            "next_output_offset_chars": {"type": "integer"},
             "transcript_truncated": {"type": "boolean"},
         },
     )
@@ -48,8 +47,8 @@ def build_shell_output_tool_definitions() -> dict[str, JSONDict]:
         "shell_output_read": {
             "title": "Read Shell Output",
             "description": (
-                "Read a paginated shell transcript by line offset. Use this when shell or "
-                "shell_write_stdin reports has_more=true or when inspecting earlier/later output."
+                "Read retained shell output by line, from the end, or from a byte cursor. When "
+                "paginating by bytes, pass next_output_offset_bytes as output_offset_bytes."
             ),
             "icons": [build_tool_icon_entry(ICON_TERMINAL)],
             "input_schema": {
@@ -58,10 +57,11 @@ def build_shell_output_tool_definitions() -> dict[str, JSONDict]:
                 "properties": {
                     "session_id": {"type": "integer"},
                     "offset": {"type": "integer", "default": 1},
-                    "limit": {
+                    **build_shell_output_request_properties(),
+                    "output_offset_bytes": {
                         "type": "integer",
-                        "default": DEFAULT_SHELL_OUTPUT_PAGE_LINES,
-                        "description": f"Maximum lines to return (max {MAX_SHELL_OUTPUT_PAGE_LINES}).",
+                        "minimum": 0,
+                        "description": "Resume at next_output_offset_bytes; omit offset and from_end when using this cursor.",
                     },
                     "from_end": {"type": "boolean", "default": False},
                 },
@@ -72,7 +72,10 @@ def build_shell_output_tool_definitions() -> dict[str, JSONDict]:
         },
         "shell_output_search": {
             "title": "Search Shell Output",
-            "description": "Search a retained shell transcript and return matching line numbers/content.",
+            "description": (
+                "Search retained shell output for literal text and return matching lines and line "
+                "numbers."
+            ),
             "icons": [build_tool_icon_entry(ICON_TERMINAL)],
             "input_schema": {
                 "type": "object",
@@ -81,11 +84,7 @@ def build_shell_output_tool_definitions() -> dict[str, JSONDict]:
                     "session_id": {"type": "integer"},
                     "query": {"type": "string"},
                     "offset": {"type": "integer", "default": 1},
-                    "limit": {
-                        "type": "integer",
-                        "default": DEFAULT_SHELL_OUTPUT_PAGE_LINES,
-                        "description": f"Maximum matches to return (max {MAX_SHELL_OUTPUT_PAGE_LINES}).",
-                    },
+                    **build_shell_output_request_properties(),
                     "case_sensitive": {"type": "boolean", "default": False},
                 },
                 "required": ["session_id", "query"],
@@ -102,6 +101,7 @@ def build_shell_output_tool_definitions() -> dict[str, JSONDict]:
                     "returned_matches": {"type": "integer"},
                     "next_offset": {"type": ["integer", "null"]},
                     "has_more": {"type": "boolean"},
+                    "search_scan_limited": {"type": "boolean"},
                     "transcript_truncated": {"type": "boolean"},
                     "matches": {
                         "type": "array",
@@ -110,6 +110,8 @@ def build_shell_output_tool_definitions() -> dict[str, JSONDict]:
                             "properties": {
                                 "line": {"type": "integer"},
                                 "content": {"type": "string"},
+                                "content_is_truncated": {"type": "boolean"},
+                                "output_offset_bytes": {"type": "integer"},
                             },
                         },
                     },

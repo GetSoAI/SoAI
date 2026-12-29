@@ -29,15 +29,24 @@ def build_browser_snapshot_tool_definitions() -> dict[str, JSONDict]:
     return {
         "browser_snapshot": {
             "title": "Browser Snapshot",
-            "description": "Return an accessibility snapshot with stable element refs for the current page. Requires TOOLS.MCP.BROWSER.ENABLED=true. Refs become stale after navigation or tab changes. Supports pagination using start_char and next_start_char.",
+            "description": (
+                "Read the active page’s accessibility tree and element refs. Refresh refs after "
+                "navigation or tab changes. For unfiltered snapshots, pass next_start_char as "
+                "start_char to continue."
+            ),
             "icons": [build_tool_icon_entry(ICON_BROWSER_SNAPSHOT)],
             "input_schema": {
                 "type": "object",
                 "additionalProperties": False,
                 "properties": {
                     **session_params,
-                    "start_char": nullable_integer_schema(minimum=0),
-                    "snapshot_roles": nullable_non_empty_string_array_schema(),
+                    "start_char": nullable_integer_schema(
+                        minimum=0,
+                        description="For an unfiltered snapshot, pass the previous next_start_char.",
+                    ),
+                    "snapshot_roles": nullable_non_empty_string_array_schema(
+                        description="Filter by role. Omit start_char or set it to zero."
+                    ),
                 },
             },
             "output_schema": {

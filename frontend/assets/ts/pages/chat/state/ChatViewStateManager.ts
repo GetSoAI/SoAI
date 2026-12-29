@@ -1,6 +1,7 @@
 /* SoAI - Chat presentation and render state ownership [frontend/assets/ts/pages/chat/state/ChatViewStateManager.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { PageActionsMenuManager } from '@core/pageActionsMenu.ts';
 import type { Conversation } from '@features/chat/public.ts';
 import { SearchBar } from '@features/controls/public.ts';
 import { IconMarkupCache } from '@core/ui/icons/iconMarkupCache.ts';
@@ -27,6 +28,7 @@ class ChatViewState {
     conversationFindOpen = false;
     activeColorPickerConversationId: string | null = null;
     activeColorPickerElement: HTMLElement | null = null;
+    activeColorPickerManager: PageActionsMenuManager | null = null;
     searchUiHost: ChatSearchUiHost | null = null;
 
     get searchQuery(): string {
@@ -44,6 +46,27 @@ class ChatViewState {
 }
 
 export { ChatViewState };
+const setConversationRenderCacheSignature = (inputArguments: { cache: ConversationRenderCache; domId: string; signature: string | null }): void => {
+    if (inputArguments.signature !== null) {
+        inputArguments.cache.renderSignatureByDomId.set(inputArguments.domId, inputArguments.signature);
+        return;
+    }
+    inputArguments.cache.renderSignatureByDomId.delete(inputArguments.domId);
+};
+
+const deleteConversationRenderCacheSignature = (cache: ConversationRenderCache, domId: string): void => {
+    cache.renderSignatureByDomId.delete(domId);
+};
+
+const migrateConversationRenderCacheSignature = (inputArguments: { cache: ConversationRenderCache; previousDomId: string; nextDomId: string }): void => {
+    const signature = inputArguments.cache.renderSignatureByDomId.get(inputArguments.previousDomId) ?? null;
+    deleteConversationRenderCacheSignature(inputArguments.cache, inputArguments.previousDomId);
+    if (signature !== null) {
+        inputArguments.cache.renderSignatureByDomId.set(inputArguments.nextDomId, signature);
+    }
+};
+
+export { setConversationRenderCacheSignature, deleteConversationRenderCacheSignature, migrateConversationRenderCacheSignature };
 export type { ConversationRenderCache };
 export interface ChatViewStateHost {
     viewState: ChatViewState;

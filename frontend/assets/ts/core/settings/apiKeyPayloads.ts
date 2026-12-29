@@ -2,12 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { ApiKey } from '@core/settings/contracts.ts';
-import type { ApiResponsePayload } from '@core/api/types/payload.ts';
-import { requireJsonResponsePayload } from '@core/api/jsonResponsePayload.ts';
-import { readOptionalRecordArrayField, readRequiredTrimmedStringField } from '@core/types/payloadFieldReaders.ts';
+import { readOptionalRecordArrayField } from '@core/types/payloadFieldReaders.ts';
 import { requireRecord } from '@core/types/payloadRecordReaders.ts';
 import { readNullableStringArrayValue } from '@core/types/payloadArrayReaders.ts';
-import { readOptionalBooleanValue, readOptionalFiniteNumberValue, readOptionalStringValue } from '@core/types/payloadValueReaders.ts';
+import { readOptionalBooleanValue, readOptionalFiniteNumberValue, readOptionalStringValue, readRequiredTrimmedString } from '@core/types/payloadValueReaders.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 
 interface ApiKeyUsageRow {
@@ -55,7 +53,7 @@ const readOptionalPositiveTimestamp = (value: JsonValue | null | undefined, labe
 
 const normalizeApiKeyEntry = (value: JsonValue | null | undefined, index: number): ApiKey => {
     const record = requireRecord(value, `API key entry at index ${String(index)}`);
-    const keyId = readRequiredTrimmedStringField(record, 'key_id', `API key entry at index ${String(index)} key_id`);
+    const keyId = readRequiredTrimmedString(record, 'key_id', `API key entry at index ${String(index)} key_id`);
     const label = readOptionalStringValue(record['label'], `API key entry ${keyId} label`);
     const prefix = readOptionalStringValue(record['prefix'], `API key entry ${keyId} prefix`);
     const revoked = readOptionalBooleanValue(record['revoked'], `API key entry ${keyId} revoked`);
@@ -82,19 +80,9 @@ const normalizeApiKeyEntry = (value: JsonValue | null | undefined, index: number
     };
 };
 
-const normalizeApiKeysListResponse = (value: ApiResponsePayload): ApiKey[] => {
-    const payload = requireJsonResponsePayload(value, 'API keys list');
-    if (payload === null) {
-        return [];
-    }
-    const record = requireRecord(payload, 'API keys list response');
-    const entries = readOptionalRecordArrayField(record, 'keys', 'API keys list response.keys');
-    return entries.map((entry, index) => normalizeApiKeyEntry(entry, index));
-};
-
 const normalizeApiKeyUsageRow = (value: JsonValue | null | undefined, index: number): ApiKeyUsageRow => {
     const record = requireRecord(value, `API key usage entry at index ${String(index)}`);
-    const keyId = readRequiredTrimmedStringField(record, 'key_id', `API key usage entry at index ${String(index)} key_id`);
+    const keyId = readRequiredTrimmedString(record, 'key_id', `API key usage entry at index ${String(index)} key_id`);
     return {
         keyId: keyId,
         label: readOptionalStringValue(record['label'], `API key usage entry ${keyId} label`) || '',
@@ -116,5 +104,5 @@ const normalizeApiKeyUsageSnapshot = (value: JsonValue | null | undefined): ApiK
     return entries.map((entry, index) => normalizeApiKeyUsageRow(entry, index));
 };
 
-export { normalizeApiKeyEntry, normalizeApiKeyUsageSnapshot, normalizeApiKeysListResponse };
+export { normalizeApiKeyEntry, normalizeApiKeyUsageSnapshot };
 export type { ApiKeyUsageRow };

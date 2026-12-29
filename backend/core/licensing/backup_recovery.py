@@ -31,6 +31,7 @@ from core.licensing.deployment_transition_validation import (
 from core.licensing.trust import IssuerAuthorizationCatalog
 from core.licensing.types import Edition
 from core.sqlite.connections import connect_sqlite
+from core.sqlite.integrity import inspect_sqlite_integrity
 from core.sqlite.policy import resolve_sqlite_database_target
 from core.types.json import JSONValue
 
@@ -49,7 +50,7 @@ class LicensingRecoverySummary(TypedDict):
 def snapshot_has_bound_licensing_state(database_path: str) -> bool:
     connection = _open_read_only_database(database_path)
     try:
-        return _connection_has_bound_state(connection)
+        return connection_has_bound_licensing_state(connection)
     finally:
         connection.close()
 
@@ -60,7 +61,7 @@ def validate_licensing_recovery_edition(
 ) -> None:
     connection = _open_read_only_database(database_path)
     try:
-        if _connection_has_bound_state(connection):
+        if connection_has_bound_licensing_state(connection):
             _require_expected_edition(connection, expected_edition)
         else:
             _require_expected_edition_if_present(connection, expected_edition)
@@ -76,7 +77,7 @@ def validate_licensing_recovery_pair(
 ) -> None:
     connection = _open_read_only_database(database_path)
     try:
-        if not _connection_has_bound_state(connection):
+        if not connection_has_bound_licensing_state(connection):
             _require_expected_edition_if_present(connection, expected_edition)
             return
         row = (
@@ -117,10 +118,10 @@ def validate_licensing_recovery_pair(
         _validate_persisted_records(connection, public_key, historical_keys)
         if trust_catalog is not None:
             validate_active_licensing_state(connection, trust_catalog, public_key)
-        integrity = connection.execute("PRAGMA integrity_check").fetchone()
-        if integrity is None or integrity[0] != "ok":
+        integrity_state = inspect_sqlite_integrity(connection)
+        if integrity_state == "corrupt":
             raise StateError("Licensing database integrity validation failed.")
-        if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
+        if integrity_state == "invalid_references":
             raise StateError("Licensing database relationship validation failed.")
     finally:
         connection.close()
@@ -168,7 +169,7 @@ def _open_read_only_database(database_path: str) -> sqlite3.Connection:
     )
 
 
-def _connection_has_bound_state(connection: sqlite3.Connection) -> bool:
+def connection_has_bound_licensing_state(connection: sqlite3.Connection) -> bool:
     return any(
         _table_has_row(connection, table_name)
         for table_name in (
@@ -273,6 +274,7 @@ def _require_canonical_record(content: bytes, label: str) -> JSONValue:
 
 __all__ = (
     "LicensingRecoverySummary",
+    "connection_has_bound_licensing_state",
     "snapshot_has_bound_licensing_state",
     "validate_licensing_recovery_edition",
     "validate_licensing_recovery_pair",

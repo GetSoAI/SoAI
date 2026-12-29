@@ -203,17 +203,6 @@ class DOMUpdateService implements DOMUpdateServiceRuntime {
         };
     }
 
-    registerListener(element: Element, event: string, handler: EventListener): void {
-        if (!element || !event || !handler) return;
-        const existing = this.listenerRegistry.get(element);
-        if (!this.dependencies.isNullOrUndefined(existing) && !this.dependencies.isArray(existing)) {
-            throw new TypeError('Listener registry must contain arrays');
-        }
-        const listeners = existing ?? [];
-        listeners.push({ event, handler });
-        this.listenerRegistry.set(element, listeners);
-    }
-
     destroy(): void {
         if (this.batchTimer) {
             const cancelAnimationFrame = this.dependencies.getCancelAnimationFrame();
@@ -222,10 +211,6 @@ class DOMUpdateService implements DOMUpdateServiceRuntime {
         }
         this.pendingUpdates.clear();
         this.listenerRegistry = new WeakMap();
-    }
-
-    setBatchingEnabled(enabled: boolean): void {
-        this.batchingEnabled = Boolean(enabled);
     }
 
     #enqueue(target: DOMTarget, context: DOMContext, update: DOMUpdate): void {

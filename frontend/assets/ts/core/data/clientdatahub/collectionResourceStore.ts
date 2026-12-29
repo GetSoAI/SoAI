@@ -77,21 +77,21 @@ class CollectionResourceStore {
 
     applyResourceState(input: CollectionResourceStateInput): CollectionResourceSnapshot {
         if (!Number.isSafeInteger(input.revision) || input.revision < this.#snapshot.authoritativeRevision) return this.#snapshot;
-        if (input.status === 'ready') {
+        if (input.status === 'ready' || (input.status === 'recovering' && input.value !== null && input.revision > this.#snapshot.authoritativeRevision)) {
             if (!Array.isArray(input.value)) throw new Error(`${this.#resource} ready state requires an array value`);
             this.#replaceAuthoritative(input.value, input.revision);
-            this.#clearMatchingSuccessfulOptimism(input.revision);
-            const reconcilingOptimism = this.#hasSuccessfulOptimism();
+            if (input.status === 'ready') this.#clearMatchingSuccessfulOptimism(input.revision);
+            const recovering = input.status === 'recovering' || this.#hasSuccessfulOptimism();
             return this.#publishProjection({
-                status: reconcilingOptimism ? 'recovering' : 'ready',
-                availability: reconcilingOptimism ? 'stale' : this.#authoritativeOrder.length === 0 ? 'ready-empty' : 'ready',
+                status: recovering ? 'recovering' : 'ready',
+                availability: recovering ? 'stale' : this.#authoritativeOrder.length === 0 ? 'ready-empty' : 'ready',
                 hasAuthoritativeSnapshot: true,
                 authoritativeRevision: input.revision,
                 authoritativeUpdatedAtMonotonicMs: input.committedAtMonotonicMs,
-                staleSinceMonotonicMs: reconcilingOptimism ? (this.#snapshot.staleSinceMonotonicMs ?? input.committedAtMonotonicMs) : null,
+                staleSinceMonotonicMs: recovering ? (this.#snapshot.staleSinceMonotonicMs ?? input.committedAtMonotonicMs) : null,
                 authoritativeSource: input.source,
                 authoritativeReason: input.reason,
-                retained: reconcilingOptimism
+                retained: recovering
             });
         }
         const hasAuthoritativeSnapshot = this.#snapshot.hasAuthoritativeSnapshot;

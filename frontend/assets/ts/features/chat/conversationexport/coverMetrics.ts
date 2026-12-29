@@ -121,7 +121,7 @@ const collectRenderedMetrics = (turns: readonly ConversationExportTurn[], defaul
             const text = segmentText(segments);
             const tokenCounts = messageTokens(message);
             addModel(message.modelId);
-            attachments += countAttachments(segments);
+            attachments += message.participant?.files.length ?? countAttachments(segments);
             toolCalls += resolveConversationExportActivitySummary(message, segments).toolCalls;
             tokens += tokenCounts.total;
             promptTokens += tokenCounts.prompt;
@@ -216,14 +216,18 @@ const buildCoverSummaryItems = (turns: readonly ConversationExportTurn[], conver
     const compactions = isFiniteNumber(conversation.compactionCount) && conversation.compactionCount > 0 ? Math.floor(conversation.compactionCount) : 0;
     const userLabel = resolveConversationExportRoleSummaryLabel(conversation);
     const items: ConversationExportSummaryItem[] = [
-        { label: i18n.t('chat.export.pdf.summary.messages'), value: i18n.t('chat.export.pdf.summary.messagesValue', { ...roles, userLabel }) },
+        { label: i18n.t('chat.export.pdf.summary.messages'), value: conversation.peopleSnapshot ? String(roles.total) : i18n.t('chat.export.pdf.summary.messagesValue', { ...roles, userLabel }) },
         { label: i18n.t('chat.export.pdf.summary.attachments'), value: String(metrics.attachments) },
-        { label: metrics.models.length > 1 ? i18n.t('chat.export.pdf.summary.models') : i18n.t('chat.export.pdf.summary.model'), value: resolveModelsValue(metrics.models) },
-        { label: i18n.t('chat.export.pdf.summary.toolCalls'), value: String(metrics.toolCalls) },
+        ...(conversation.peopleSnapshot
+            ? []
+            : [
+                  { label: metrics.models.length > 1 ? i18n.t('chat.export.pdf.summary.models') : i18n.t('chat.export.pdf.summary.model'), value: resolveModelsValue(metrics.models) },
+                  { label: i18n.t('chat.export.pdf.summary.toolCalls'), value: String(metrics.toolCalls) }
+              ]),
         { label: i18n.t('chat.export.pdf.summary.created'), value: resolveTimestampValue(conversation.createdAt) },
         { label: i18n.t('chat.export.pdf.summary.updated'), value: resolveTimestampValue(conversation.updatedAt) },
         { label: i18n.t('chat.export.pdf.summary.span'), value: resolveSpanValue(conversation) },
-        { label: i18n.t('chat.export.pdf.summary.compactions'), value: String(compactions) }
+        ...(conversation.peopleSnapshot ? [] : [{ label: i18n.t('chat.export.pdf.summary.compactions'), value: String(compactions) }])
     ];
     if (metrics.tokens > 0) {
         items.push({ label: i18n.t('chat.export.pdf.summary.tokensUsed'), value: String(metrics.tokens) });

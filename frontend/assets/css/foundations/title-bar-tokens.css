@@ -5,5 +5,11 @@
     :root {
         --title-bar-background: linear-gradient(180deg, color-mix(in srgb, var(--glass-surface-medium) 96%, var(--color-white) 4%) 0%, color-mix(in srgb, var(--glass-surface-medium) 98%, var(--color-white) 2%) 52%, var(--glass-surface-medium) 100%);
         --title-bar-min-height: 2.25rem;
+        --title-bar-padding: var(--space-2) var(--space-35);
+        --title-bar-edge-shadow-opacity: 10%;
+    }
+
+    .theme-dark {
+        --title-bar-edge-shadow-opacity: 28%;
     }
 }

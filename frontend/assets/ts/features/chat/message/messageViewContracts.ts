@@ -19,6 +19,7 @@ interface ChatMessagePresentationPreferencesPort {
     isCodeRecognitionEnabled: () => boolean;
     isInlineMultimediaPreviewsEnabled: () => boolean;
     isShowActivitiesEnabled: () => boolean;
+    isActivityGroupingEnabled: () => boolean;
     getActivityDurationDisplayMode: () => ChatActivityDurationDisplayMode;
 }
 

@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from core.errors.exception_coercion import coerce_to_soai_error
@@ -17,6 +17,7 @@ from core.orchestrator.types import MCPToolContext
 from core.runtime.request_context import RequestContext
 from core.tool_calls.chronology import resolve_tool_call_chronology_fields
 from core.tool_calls.protocols import DatabaseToolCallsProtocol
+from orchestrator.tool_calls.wait_for_terminal import ToolCallObservations
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
@@ -45,6 +46,7 @@ class ToolCallPersistenceContext:
     tool_context: MCPToolContext
     persist_visible_rows: bool
     publish_events: bool
+    observations: ToolCallObservations = field(default_factory=ToolCallObservations)
 
 
 @dataclass(frozen=True, slots=True)

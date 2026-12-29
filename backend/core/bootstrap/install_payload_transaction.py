@@ -3,19 +3,28 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 from collections.abc import Callable
+from contextlib import ExitStack
 from typing import TYPE_CHECKING
 
 from core.bootstrap.install_payload import (
     INSTALL_MANIFEST_FILENAME,
     managed_root_entries,
     validate_existing_install_edition,
+    validate_installation_source_target,
     write_install_manifest,
 )
+from core.bootstrap.install_payload_copy import copy_install_entry, install_entry_copy_size
+from core.errors.exceptions import ProcessGroupCleanupError
 from core.files.temp_files import create_secure_temp_directory
 from core.filesystem.atomic_write_primitives import fsync_directory
+from core.filesystem.exclusive_rename import (
+    exchange_filesystem_entries,
+    rename_file_without_replacement,
+)
 from core.filesystem.file_sync import fsync_install_entry
 from core.filesystem.path_coercion import normalize_filesystem_path
 from core.filesystem.windows_access_control import copy_windows_discretionary_acl
@@ -24,11 +33,11 @@ from core.filesystem.windows_sharing_conflicts import (
     replace_with_sharing_retry,
 )
 from core.meta.paths import join_data_abs
+from core.platform.os import is_linux
 
 __all__ = (
-    "copy_install_entry",
     "copy_managed_payload",
-    "install_entry_copy_size",
+    "publish_staged_install_entry",
     "replace_install_entry",
 )
 
@@ -50,10 +59,12 @@ def copy_managed_payload(
 ) -> None:
     source_root = os.path.abspath(source)
     target_root = os.path.abspath(target)
+    same_root = validate_installation_source_target(source_root, target_root)
     validate_existing_install_edition(target_root, edition)
     root_entries = (*managed_root_entries(edition), INSTALL_MANIFEST_FILENAME)
-    if os.path.normcase(source_root) == os.path.normcase(target_root):
+    if same_root:
         payload_completed = False
+        cleanup_verified = True
         try:
             if prepare_staging is not None:
                 prepare_staging(source_root)
@@ -68,31 +79,44 @@ def copy_managed_payload(
             if complete_installation is not None:
                 complete_installation()
             payload_completed = True
+        except ProcessGroupCleanupError:
+            cleanup_verified = False
+            raise
         finally:
-            if not payload_completed and rollback_installation is not None:
+            if not payload_completed and cleanup_verified and rollback_installation is not None:
                 rollback_installation()
         return
-    staging = create_secure_temp_directory(directory=target_root, prefix=".soai_install_staging.")
-    backup = create_secure_temp_directory(directory=target_root, prefix=".soai_install_previous.")
-    required_bytes = _managed_payload_copy_size(source_root, root_entries)
-    reservation = reservation_provider.reserve_disk_space(
-        path=target_root,
-        required_bytes=required_bytes,
-        operation="core.bootstrap.install_payload.copy_managed_payload",
-        details={
-            "source_root": source_root,
-            "target_root": target_root,
-            "required_bytes": required_bytes,
-        },
-    )
-    original_entries = frozenset(
-        path
-        for path in (
-            *(os.path.join(target_root, entry) for entry in root_entries),
-            join_data_abs(target_root, "vendor"),
+    with ExitStack() as allocation:
+        staging = create_secure_temp_directory(
+            directory=target_root, prefix=".soai_install_staging."
         )
-        if os.path.lexists(path)
-    )
+        allocation.callback(_safe_remove, target_root, staging)
+        backup = create_secure_temp_directory(
+            directory=target_root, prefix=".soai_install_previous."
+        )
+        allocation.callback(_safe_remove, target_root, backup)
+        required_bytes = _managed_payload_copy_size(source_root, root_entries)
+        reservation = reservation_provider.reserve_disk_space(
+            path=target_root,
+            required_bytes=required_bytes,
+            operation="core.bootstrap.install_payload.copy_managed_payload",
+            details={
+                "source_root": source_root,
+                "target_root": target_root,
+                "required_bytes": required_bytes,
+            },
+        )
+        allocation.callback(reservation.release)
+        original_entries = frozenset(
+            path
+            for path in (
+                *(os.path.join(target_root, entry) for entry in root_entries),
+                join_data_abs(target_root, "vendor"),
+            )
+            if os.path.lexists(path)
+        )
+        allocation.pop_all()
+    cleanup_verified = True
     try:
         payload_completed = False
         try:
@@ -114,17 +138,27 @@ def copy_managed_payload(
             if complete_installation is not None:
                 complete_installation()
             payload_completed = True
+        except ProcessGroupCleanupError as exception:
+            cleanup_verified = False
+
+            async def release_verified_reservation() -> None:
+                reservation.release()
+
+            exception.owned_cleanup_callbacks.append(release_verified_reservation)
+            raise
         finally:
-            if not payload_completed:
+            if not payload_completed and cleanup_verified:
                 if rollback_installation is not None:
                     rollback_installation()
                 _restore_managed_entries(target_root, backup, root_entries, original_entries)
                 _safe_remove(target_root, staging)
+                _safe_remove(target_root, backup)
         if os.path.isdir(backup):
             _safe_remove(target_root, backup)
         _safe_remove(target_root, staging)
     finally:
-        reservation.release()
+        if cleanup_verified:
+            reservation.release()
 
 
 def _managed_payload_copy_size(
@@ -135,34 +169,6 @@ def _managed_payload_copy_size(
     for entry in root_entries:
         total_size += install_entry_copy_size(os.path.join(source_root, entry))
     total_size += install_entry_copy_size(join_data_abs(source_root, "vendor"))
-    return total_size
-
-
-def install_entry_copy_size(source_entry: str) -> int:
-    source_entry = normalize_filesystem_path(source_entry)
-    if not os.path.lexists(source_entry):
-        return 0
-    if os.path.islink(source_entry):
-        return os.lstat(source_entry).st_size
-    if os.path.isfile(source_entry):
-        return os.path.getsize(source_entry)
-    total_size = 0
-    for directory_path, directory_names, file_names in os.walk(
-        source_entry,
-        followlinks=False,
-    ):
-        for directory_name in directory_names:
-            directory_entry = os.path.join(directory_path, directory_name)
-            if os.path.islink(directory_entry):
-                total_size += os.lstat(directory_entry).st_size
-        directory_names[:] = [
-            directory_name
-            for directory_name in directory_names
-            if not os.path.islink(os.path.join(directory_path, directory_name))
-        ]
-        for file_name in file_names:
-            file_entry = os.path.join(directory_path, file_name)
-            total_size += os.lstat(file_entry).st_size
     return total_size
 
 
@@ -180,26 +186,26 @@ def _copy_staging_payload(
         copy_install_entry(vendor_source, join_data_abs(staging))
 
 
-def copy_install_entry(source_entry: str, target_parent: str) -> None:
+def publish_staged_install_entry(
+    source_entry: str, target_parent: str, *, staging_root: str
+) -> None:
     source_entry = normalize_filesystem_path(source_entry)
     target_parent = normalize_filesystem_path(target_parent)
-    os.makedirs(target_parent, exist_ok=True)
     target_entry = os.path.join(target_parent, os.path.basename(source_entry))
-    if os.path.isdir(source_entry) and not os.path.islink(source_entry):
-        shutil.copytree(source_entry, target_entry, symlinks=True, copy_function=_copy_install_file)
-        if os.name == "nt":
-            for directory, _, _ in os.walk(source_entry, topdown=False, followlinks=False):
-                destination = os.path.join(target_entry, os.path.relpath(directory, source_entry))
-                copy_windows_discretionary_acl(directory, destination)
-        return
-    _copy_install_file(source_entry, target_entry, follow_symlinks=False)
-
-
-def _copy_install_file(source: str, destination: str, *, follow_symlinks: bool = True) -> str:
-    copied_path = shutil.copy2(source, destination, follow_symlinks=follow_symlinks)
-    if os.name == "nt" and not os.path.islink(source):
-        copy_windows_discretionary_acl(source, copied_path)
-    return copied_path
+    if is_linux():
+        try:
+            if os.path.lexists(target_entry):
+                exchange_filesystem_entries(source_entry, target_entry)
+            else:
+                rename_file_without_replacement(source_entry, target_entry)
+        except OSError as exception:
+            if exception.errno not in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
+                raise
+        else:
+            fsync_directory(target_parent, strict=True)
+            fsync_directory(os.path.dirname(source_entry), strict=True)
+            return
+    replace_install_entry(source_entry, target_parent, staging_root=staging_root)
 
 
 def replace_install_entry(source_entry: str, target_parent: str, *, staging_root: str) -> None:

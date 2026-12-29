@@ -10,6 +10,7 @@ import psutil
 
 from core.errors.exception_logging import log_handled_exception
 from core.errors.exceptions import StateError
+from core.platform.os import is_windows
 
 __all__ = (
     "force_kill_process_native",
@@ -22,12 +23,18 @@ OPERATION_APP_CLI_INSTANCE_LOCK_PROCESS_TREE_SIGNAL_PROCESS_TREE = (
 )
 
 
-def _build_process_tree(pid: int) -> list[psutil.Process]:
+def _resolve_process(pid: int) -> list[psutil.Process]:
     try:
-        process = psutil.Process(pid)
+        return [psutil.Process(pid)]
     except psutil.NoSuchProcess:
         return []
-    processes = [process]
+
+
+def _build_process_tree(pid: int) -> list[psutil.Process]:
+    processes = _resolve_process(pid)
+    if not processes:
+        return []
+    process = processes[0]
     try:
         processes.extend(process.children(recursive=True))
     except psutil.Error:
@@ -71,7 +78,8 @@ def terminate_process_native(
     logger: logging.Logger,
     exclude_pids: set[int] | None = None,
 ) -> bool:
-    return _signal_process_tree(
+    return _signal_processes(
+        _build_process_tree(pid) if is_windows() else _resolve_process(pid),
         pid,
         logger=logger,
         exclude_pids=exclude_pids,
@@ -89,7 +97,8 @@ def force_kill_process_native(
     logger: logging.Logger,
     exclude_pids: set[int] | None = None,
 ) -> bool:
-    return _signal_process_tree(
+    return _signal_processes(
+        _build_process_tree(pid),
         pid,
         logger=logger,
         exclude_pids=exclude_pids,
@@ -101,7 +110,8 @@ def force_kill_process_native(
     )
 
 
-def _signal_process_tree(
+def _signal_processes(
+    processes: list[psutil.Process],
     pid: int,
     *,
     logger: logging.Logger,
@@ -113,7 +123,6 @@ def _signal_process_tree(
     failure_operation: str,
 ) -> bool:
     protected = exclude_pids or set()
-    processes = _build_process_tree(pid)
     if not processes:
         return False
     sent = False

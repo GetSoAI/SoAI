@@ -2,8 +2,13 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    :root {
-        --table-row-hover-background: var(--glass-surface-interactive-hover);
+    :root,
+    .theme-dark {
+        --table-row-hover-background: var(--glass-surface-interactive-hover-base);
+        --surface-table-row-light: var(--alternating-grey-light);
+        --surface-table-row-dark: var(--alternating-grey-dark);
+        --surface-table-header: var(--glass-surface-darker);
+        --surface-table-header-active: color-mix(in srgb, var(--surface-table-header) var(--hover-layer-moderate-base), var(--hover-layer-mix-base) var(--hover-layer-moderate));
         --table-cell-padding-inline: var(--space-2);
         --sortable-header-indicator-size: 14px;
         --sortable-header-indicator-gap: var(--space-1);
@@ -11,6 +16,16 @@
 
     :where(th:has(> .sort-indicator)) {
         position: relative;
+    }
+
+    [data-windowed-table-scroller] {
+        overflow-anchor: none;
+    }
+
+    .windowed-table-spacer {
+        --windowed-table-spacer-height: 0;
+
+        pointer-events: none;
     }
 
     .data-table-wrapper {
@@ -23,12 +38,34 @@
         overscroll-behavior-x: contain;
         overscroll-behavior-y: auto;
         border: var(--border-width-1) solid var(--surface-card-border);
-        background: var(--surface-card);
+        background: var(--recessed-surface-fill-background);
+        -webkit-backdrop-filter: var(--recessed-surface-backdrop-filter);
+        backdrop-filter: var(--recessed-surface-backdrop-filter);
         border-radius: 0 0 var(--border-radius) var(--border-radius);
+    }
+
+    :where(table) tbody tr {
+        transition: background-color var(--transition-fast);
+    }
+
+    :where(table) tbody tr:nth-of-type(odd) {
+        background: var(--surface-table-row-light);
+    }
+
+    :where(table) tbody tr:nth-of-type(even) {
+        background: var(--surface-table-row-dark);
+    }
+
+    :where(table) tbody tr:hover {
+        background: var(--table-row-hover-background);
     }
 
     .table-compact {
         border-collapse: collapse;
+    }
+
+    :where(:root:not(.glass-disabled)) .table-compact:has(> thead) {
+        transform: translateZ(0);
     }
 
     .data-table-wrapper .table-compact {
@@ -43,11 +80,8 @@
         padding: var(--space-2) var(--table-cell-padding-inline);
         font-size: var(--font-size-caption-plus);
         font-weight: 700;
-        color: var(--text-primary);
-        text-transform: var(--text-case-label);
         letter-spacing: var(--tracking-035px);
         border-bottom: var(--border-width-2) solid var(--surface-card-border);
-        background: var(--surface-card);
         position: sticky;
         top: 0;
         z-index: var(--z-above-sibling);
@@ -62,34 +96,6 @@
         color: var(--text-primary);
         vertical-align: middle;
         overflow-wrap: break-word;
-    }
-
-    .table-compact th.sortable {
-        user-select: none;
-        transition:
-            background-color var(--transition-fast),
-            color var(--transition-fast),
-            border-color var(--transition-fast);
-    }
-
-    .table-compact th.sortable:hover {
-        background: var(--table-row-hover-background);
-        color: var(--text-primary);
-    }
-
-    .table-compact th.sortable.is-active {
-        color: var(--text-secondary);
-        background: color-mix(in srgb, var(--surface-card) 88%, var(--border-color) 12%);
-        border-bottom-color: var(--border-color);
-        font-weight: 700;
-    }
-
-    .table-compact th.sortable.is-active .sort-indicator {
-        color: var(--text-secondary);
-    }
-
-    .table-compact th.sortable.is-active .sort-indicator svg {
-        stroke: currentColor;
     }
 
     .table-compact tbody tr + tr td {
@@ -142,7 +148,83 @@
         vertical-align: middle;
     }
 
-    .table-compact tbody tr:hover td {
-        background: var(--table-row-hover-background);
+    @container ui-viewport (width <= 900px) {
+        .metrics-card-content--table > .table-compact :is(th, td) {
+            padding: var(--space-15);
+            font-size: var(--font-size-compact);
+        }
+    }
+
+    @container ui-viewport (width <= 640px) {
+        .metrics-card-content--table > .table-compact :is(th, td) {
+            padding: var(--space-1) var(--space-15);
+            font-size: var(--font-size-caption);
+        }
+    }
+}
+
+@layer overrides {
+    :where(.table-compact, .ui-collection-list__table, .file-explorer-table) th {
+        background: var(--surface-table-header);
+        -webkit-backdrop-filter: var(--glass-blur-base);
+        backdrop-filter: var(--glass-blur-base);
+        border-bottom-color: var(--surface-card-border);
+        color: var(--text-secondary);
+        text-transform: none;
+    }
+
+    :where(.table-compact, .ui-collection-list__table, .file-explorer-table) th.sortable {
+        cursor: pointer;
+        user-select: none;
+        transition:
+            background-color var(--transition-fast),
+            color var(--transition-fast),
+            border-color var(--transition-fast);
+    }
+
+    :where(.table-compact, .ui-collection-list__table, .file-explorer-table) th.sortable.is-active {
+        border-bottom-color: var(--border-color);
+    }
+
+    :where(.table-compact, .ui-collection-list__table, .file-explorer-table) th.sortable:is(.is-active, :hover, :focus-visible) {
+        background-color: var(--surface-table-header-active);
+        color: var(--text-primary);
+        font-weight: 700;
+        outline: none;
+    }
+
+    :where(.table-compact, .ui-collection-list__table, .file-explorer-table) .sort-indicator {
+        color: var(--text-secondary);
+    }
+
+    :where(.table-compact, .ui-collection-list__table, .file-explorer-table) th.sortable:is(:hover, :focus-visible) .sort-indicator {
+        color: inherit;
+    }
+
+    .windowed-table-spacer {
+        background: transparent;
+    }
+
+    .windowed-table-spacer > td {
+        height: var(--windowed-table-spacer-height);
+        padding: 0;
+        border: none;
+        background: transparent;
+    }
+
+    .data-table-wrapper.ui-recessed-table {
+        position: relative;
+        border-radius: 0 0 var(--border-radius-inset) var(--border-radius-inset);
+
+        --table-overflow-y: auto;
+        overflow: auto var(--table-overflow-y);
+    }
+
+    @container ui-viewport (width <= 640px) {
+        .metrics-card-content--table.data-table-wrapper.ui-recessed-table {
+            -webkit-overflow-scrolling: touch;
+            scrollbar-gutter: auto;
+            scrollbar-width: thin;
+        }
     }
 }

@@ -1,6 +1,7 @@
 /* SoAI - Providers modal refresh and mutation ownership [frontend/assets/ts/features/models/modals/providersmodal/ProvidersManager.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { APIError } from '@core/apiError.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
@@ -101,17 +102,29 @@ class ProvidersManager {
     }
 
     async #runProviderDelete(pluginName: string, providerId: string, providerName: string, revision: number): Promise<void> {
+        const generation = this.#modalGeneration;
         const confirmed = await requireDialogsService().showConfirmation({
             owner: this.#dependencies.owner,
             title: i18n.t('models.confirmations.deleteProvider'),
             message: i18n.t('models.confirmations.deleteProviderMessage', { provider: providerName }),
+            irreversible: true,
             confirmText: i18n.t('models.confirmations.deleteProviderConfirm'),
-            cancelText: i18n.t('models.confirmations.deleteProviderCancel')
+            cancelText: i18n.t('models.confirmations.deleteProviderCancel'),
+            variant: 'delete'
         });
-        if (!confirmed) return;
+        if (!confirmed || generation !== this.#modalGeneration) return;
         try {
             await this.#dependencies.deleteProvider(pluginName, providerId, revision);
         } catch (error) {
+            if (error instanceof APIError && (error.status === 404 || error.code === 'stale_revision')) {
+                this.#dependencies.showNotification(i18n.t('models.errors.providerChanged'), 'warning');
+                if (this.#isModalOpen && generation === this.#modalGeneration) await this.loadProvidersList();
+                return;
+            }
+            if (error instanceof APIError && (error.status === 403 || error.status === 401)) {
+                this.#dependencies.showNotification(i18n.t('models.errors.providerAccess'), 'error');
+                return;
+            }
             errorHandler.error('ProvidersController', 'Failed to delete provider', ensureError(error));
             this.#dependencies.showNotification(i18n.t('models.notifications.providerDeleteFailed'), 'error');
             return;
@@ -125,7 +138,7 @@ class ProvidersManager {
         }
         if (!this.#isModalOpen) return;
         this.#refreshController.updatePlugins(this.#activePluginNames());
-        this.#closeAfterAuthoritativeEmpty = true;
+        this.#closeAfterAuthoritativeEmpty = generation === this.#modalGeneration;
         await this.#refreshController.refresh('provider-delete');
         this.updateProviderButtonVisibility();
     }
@@ -140,7 +153,7 @@ class ProvidersManager {
         const providers = result.providers.map((provider) => normalizeProviderRecord(provider));
         if (providers.length === 0) {
             if (result.status === 'degraded') {
-                this.#dependencies.updateHTML(providersList, uiHtml`<div class="form-disclaimer form-disclaimer-warning providers-degraded-state" role="status">${i18n.t('models.modal.providers.degraded')}</div>`);
+                this.#dependencies.updateHTML(providersList, uiHtml`<div class="form-disclaimer form-disclaimer-warning providers-degraded-state" data-presence data-presence-atomic role="status">${i18n.t('models.modal.providers.degraded')}</div>`);
                 return;
             }
             this.#dependencies.updateHTML(providersList, uiHtml`<div class="ui-empty-state--simple">${i18n.t('models.modal.providers.noProviders')}</div>`);
@@ -148,7 +161,7 @@ class ProvidersManager {
             return;
         }
         const providersMarkup = renderProvidersListMarkup(providers, this.#dependencies.sanitizer);
-        const degraded = result.status === 'degraded' ? uiHtml`<div class="form-disclaimer form-disclaimer-warning providers-degraded-state" role="status">${i18n.t('models.modal.providers.degraded')}</div>` : uiHtml``;
+        const degraded = result.status === 'degraded' ? uiHtml`<div class="form-disclaimer form-disclaimer-warning providers-degraded-state" data-presence data-presence-atomic role="status">${i18n.t('models.modal.providers.degraded')}</div>` : uiHtml``;
         this.#dependencies.updateHTML(providersList, uiHtml`${degraded}${providersMarkup}`);
         this.#applyFocus(providersList);
     }

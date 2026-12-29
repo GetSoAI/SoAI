@@ -17,12 +17,17 @@
         padding: 0;
     }
 
-    :where(.chat-container) .inline-tool-code-diff-entry > .code-block {
+    :where(.chat-container) .inline-tool-code-diff-entry .code-block {
         margin: 0;
     }
 
-    :where(.chat-container) .inline-tool-code-diff-entry > .code-block > code {
+    :where(.chat-container) .inline-tool-code-diff-entry .code-block > code {
         scrollbar-gutter: auto;
+    }
+
+    :where(.chat-container) :is(.inline-tool-code-diff-entry, [data-field-key='viewed_file_content']) > .message-code-block {
+        min-inline-size: 0;
+        margin: 0;
     }
 
     :where(.chat-container) .inline-tool-code-diff-path {

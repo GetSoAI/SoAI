@@ -12,11 +12,11 @@ from core.errors.exception_logging import log_handled_exception
 from core.errors.exceptions import ProcessError, ValidationError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.files.mount_filters import is_internal_mount_entry
+from core.hardware.device_identity import create_device_id
 from core.logging.trace import get_logger
 from core.runtime.platform import get_runtime_platform
 from core.serialization.json_parsing import parse_json_dict
 from core.timing.epoch import epoch_ms
-from hardware.operations import create_device_id
 from hardware.storage.disk_io_snapshot import (
     collect_disk_io_counters,
     find_disk_io_entry,
@@ -157,11 +157,19 @@ def get_disk_info(executor: CommandExecutorProtocol) -> DiskInventoryResult:
             "permission_denied" if isinstance(exception, PermissionError) else "query_unavailable"
         )
         diagnostics.append(DiskInventoryDiagnostic("partitions", reason))
+    visible_mount_indexes: dict[str, int] = {}
+    for item_index, partition in enumerate(partitions):
+        try:
+            visible_mount_indexes[partition.mountpoint] = item_index
+        except AttributeError:
+            continue
     for item_index, partition in enumerate(partitions):
         try:
             mountpoint = partition.mountpoint
         except AttributeError:
             mountpoint = ""
+        if mountpoint and visible_mount_indexes[mountpoint] != item_index:
+            continue
         try:
             fstype_value = partition.fstype
         except AttributeError:

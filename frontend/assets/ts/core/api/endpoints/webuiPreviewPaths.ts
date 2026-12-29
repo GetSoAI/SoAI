@@ -10,10 +10,14 @@ const buildMediaProxyUrl = (url: string, download: boolean): string => {
     return `${PROXY_PREFIX}${encodeURIComponent(url)}&download=${flag}`;
 };
 
+const buildWebsiteFaviconUrl = (origin: string): string => {
+    return `${WEBUI_PREVIEWS_BASE_PATH}/favicon?origin=${encodeURIComponent(origin)}`;
+};
+
 const buildLinkPreviewUrl = (url: string): string => {
     return `${WEBUI_PREVIEWS_BASE_PATH}/link_preview?url=${encodeURIComponent(url)}`;
 };
 
 const isMediaProxyUrl = (url: URL): boolean => url.pathname === WEBUI_PREVIEW_PROXY_PATH && url['searchParams'].has('url');
 
-export { PROXY_PREFIX, buildLinkPreviewUrl, buildMediaProxyUrl, isMediaProxyUrl };
+export { PROXY_PREFIX, buildLinkPreviewUrl, buildMediaProxyUrl, buildWebsiteFaviconUrl, isMediaProxyUrl };

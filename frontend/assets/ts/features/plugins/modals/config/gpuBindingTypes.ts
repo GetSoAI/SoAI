@@ -33,9 +33,9 @@ interface PluginGpuBindingSelectorState {
 const createPluginGpuBindingConfigValue = (selectedIds: Set<string>): JsonObject => {
     const deviceIds = Array.from(selectedIds).filter((id) => id !== PLUGIN_GPU_ALL_ID);
     if (deviceIds.length === 0) {
-        return { mode: 'all', deviceIds: [] };
+        return { mode: 'all', 'device_ids': [] };
     }
-    return { mode: 'selected', deviceIds: deviceIds };
+    return { mode: 'selected', 'device_ids': deviceIds };
 };
 
 export { PLUGIN_GPU_ALL_ID, PLUGIN_GPU_BINDING_KEY, createPluginGpuBindingConfigValue };

@@ -23,7 +23,16 @@ from core.errors.public_projection import (
     project_specific_public_exception,
 )
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.files.content_errors import FileContentChangedError
 from core.files.managed_storage_errors import FileInUseError
+from core.files.move_errors import DestinationExistsError
+from core.files.path_policy import PathNameTooLongError, SymbolicLinkPathError
+from core.files.text_decoding import (
+    AmbiguousTextEncodingError,
+    BinaryContentError,
+    UnsupportedTextEncodingError,
+)
+from core.filesystem.operation_errors import build_filesystem_operation_error
 from features.api.runtime.context import raise_api_error
 from features.api.runtime.errors import (
     raise_conflict,
@@ -46,6 +55,7 @@ __all__ = (
 
 FILE_EXPLORER_ROUTE_EXCEPTIONS: tuple[type[Exception], ...] = (
     TaskCancelledError,
+    FileContentChangedError,
     SecurityError,
     ValidationError,
     NotFoundError,
@@ -53,6 +63,7 @@ FILE_EXPLORER_ROUTE_EXCEPTIONS: tuple[type[Exception], ...] = (
     ConflictError,
     PayloadTooLargeError,
     StateError,
+    OSError,
     *RECOVERABLE_EXCEPTIONS,
 )
 
@@ -76,21 +87,43 @@ async def handle_file_explorer_route_exception(
 ) -> NoReturn:
     if isinstance(exception, TaskCancelledError):
         raise_api_error(request, 499, "cancelled", "Request cancelled.")
+    if isinstance(exception, SymbolicLinkPathError):
+        raise_invalid_request(request, exception.message, error_type=str(exception.code))
     if isinstance(exception, SecurityError):
-        raise_invalid_request(request, exception.message)
-    if handle_validation_error and isinstance(exception, ValidationError):
         raise_invalid_request(request, exception.message)
     if isinstance(exception, NotFoundError):
         raise_not_found(request, exception.message, error_type=str(exception.code))
+    if isinstance(exception, OSError) and not isinstance(exception, RECOVERABLE_EXCEPTIONS):
+        exception = build_filesystem_operation_error(exception, reference=log_trace_id)
+        log_exception(
+            logger,
+            exception,
+            message=log_message,
+            operation=operation,
+            trace_id=log_trace_id,
+            details=log_details,
+            level="warning" if 400 <= exception.http_status < 500 else "error",
+        )
     if isinstance(exception, ExternalServiceError):
         projected = project_specific_public_exception(exception, trace_id=log_trace_id)
         if projected is not None:
             raise_api_error(request, exception.http_status, str(projected.code), projected.message)
-    if isinstance(exception, FileInUseError):
+    if isinstance(
+        exception,
+        FileInUseError
+        | FileContentChangedError
+        | DestinationExistsError
+        | PathNameTooLongError
+        | AmbiguousTextEncodingError
+        | UnsupportedTextEncodingError
+        | BinaryContentError,
+    ):
         public_error = project_public_exception(exception, trace_id=log_trace_id)
         raise_api_error(
             request, exception.http_status, str(public_error.code), public_error.message
         )
+    if handle_validation_error and isinstance(exception, ValidationError):
+        raise_invalid_request(request, exception.message)
     if isinstance(exception, ConflictError):
         raise_conflict(request, exception.message, error_type=str(exception.code))
     if handle_disk_space and isinstance(exception, InsufficientDiskSpaceError):

@@ -4,16 +4,38 @@
 @layer utilities {
     .setting-change-surface {
         --setting-change-surface-underlay: color-mix(in srgb, var(--glass-surface-medium-base) 62%, var(--app-background-base-source));
-        --setting-change-surface-modified-bg: color-mix(in srgb, var(--accent-green-default) var(--badge-bg-opacity-medium), var(--setting-change-surface-underlay));
-        --setting-change-surface-modified-border: color-mix(in srgb, var(--accent-green-default) var(--badge-border-opacity-base), var(--setting-change-surface-underlay));
-        --setting-change-surface-invalid-bg: color-mix(in srgb, var(--status-red) var(--badge-bg-opacity-medium), var(--setting-change-surface-underlay));
-        --setting-change-surface-invalid-border: color-mix(in srgb, var(--status-red) var(--badge-border-opacity-base), var(--setting-change-surface-underlay));
-        --setting-change-surface-shadow: var(--glass-shadow-base);
+        --setting-change-surface-color: var(--accent-green-default);
+        --setting-change-surface-bg: color-mix(in srgb, var(--setting-change-surface-color) var(--control-change-surface-tint-opacity), var(--setting-change-surface-underlay));
+        --setting-change-surface-border: color-mix(in srgb, var(--setting-change-surface-color) var(--control-change-surface-border-opacity), var(--setting-change-surface-underlay));
+        position: relative;
+        isolation: isolate;
         border-radius: var(--border-radius);
+        transition: var(--transition-interactive-border);
+    }
+
+    :where(.mcp-tools-scope) .mcp-tool-group-header.setting-change-surface {
+        transition: var(--transition-interactive-full);
+    }
+
+    .setting-change-surface::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: var(--z-layer-background);
+        pointer-events: none;
+        border-radius: inherit;
+        background-color: var(--setting-change-surface-bg);
+        box-shadow: inset 0 0 0 var(--border-width-1) var(--setting-change-surface-border);
+        opacity: 0;
         transition:
-            background var(--transition-fast),
-            border-color var(--transition-fast),
+            opacity var(--transition-fast),
+            background-color var(--transition-fast),
             box-shadow var(--transition-fast);
+    }
+
+    :where(.mcp-tools-scope) .mcp-tool-group-header.setting-change-surface:is(:hover, :has(:is(.mcp-tool-group-toggle-button, .mcp-tool-group-chevron-button, .mcp-server-toggle):focus-visible)) {
+        --glass-surface-bg: var(--glass-surface-hover);
+        background: var(--surface-header-lighting), var(--glass-surface-hover);
     }
 
     .mcp-tool-group.is-expanded > .mcp-tool-group-header.setting-change-surface {
@@ -21,49 +43,33 @@
         border-end-end-radius: 0;
     }
 
-    .setting-change-surface:is(.form-group, .model-edit-field, .config-field-item, .concurrent-plugins-form-group, .modal-body-section) {
+    .setting-change-surface:is(.form-group, .config-field-item, .concurrent-plugins-form-group, .modal-body-section) {
         padding: var(--space-2);
     }
 
-    .setting-change-surface:not(.setting-item, .glass-surface, .glass-surface-strong, .glass-surface-medium, .glass-surface-light, .glass-surface-darker, .glass-surface-weak, .glass-surface-interactive, .glass-surface-interactive-strong, .glass-surface-full, .glass-input) {
+    .setting-change-surface:not(.u-border-none, .setting-item, .gpu-slider-container, .glass-surface, .glass-surface-strong, .glass-surface-medium, .glass-surface-light, .glass-surface-darker, .glass-surface-weak, .glass-surface-interactive, .glass-surface-interactive-strong, .glass-surface-full, .glass-input) {
         border: var(--border-width-1) solid transparent;
     }
 
-    .setting-change-surface.modified {
-        --glass-surface-bg: var(--setting-change-surface-modified-bg);
-        background: var(--setting-change-surface-modified-bg);
-        border-color: var(--setting-change-surface-modified-border);
-        box-shadow:
-            var(--setting-change-surface-shadow),
-            inset 0 0 0 var(--border-width-1) var(--setting-change-surface-modified-border);
+    .setting-change-surface:is(.mcp-tool-item, .configuration-section-header, .settings-record-item) {
+        border-color: var(--glass-border-subtle);
     }
 
-    :where(.mcp-tools-scope) .mcp-tool-group-header.setting-change-surface:not(.is-invalid):is(:hover, :focus-within) {
-        --glass-surface-bg: var(--glass-surface-hover);
-        background: var(--glass-surface-hover);
+    .setting-change-surface:is(.modified:not(.setting-change-surface--child-selection), .is-invalid) {
+        border-color: var(--setting-change-surface-border);
     }
 
-    .setting-change-surface.setting-change-surface--child-selection.modified {
-        --glass-surface-bg: transparent;
-        background: transparent;
-        border-color: transparent;
-        box-shadow: none;
-    }
-
-    :where(.glass-surface, .glass-surface-strong, .glass-surface-medium, .glass-surface-light, .glass-surface-darker, .glass-surface-weak, .glass-surface-interactive, .glass-surface-interactive-strong, .glass-surface-full).setting-change-surface.modified {
-        background: transparent;
+    .setting-change-surface:is(.modified:not(.setting-change-surface--child-selection), .is-invalid)::after {
+        opacity: 1;
     }
 
     .setting-change-surface.is-invalid {
-        --glass-surface-bg: var(--setting-change-surface-invalid-bg);
-        background: var(--setting-change-surface-invalid-bg);
-        border-color: var(--setting-change-surface-invalid-border);
-        box-shadow:
-            var(--setting-change-surface-shadow),
-            inset 0 0 0 var(--border-width-1) var(--setting-change-surface-invalid-border);
+        --setting-change-surface-color: var(--status-red);
     }
 
-    :where(.glass-surface, .glass-surface-strong, .glass-surface-medium, .glass-surface-light, .glass-surface-darker, .glass-surface-weak, .glass-surface-interactive, .glass-surface-interactive-strong, .glass-surface-full).setting-change-surface.is-invalid {
-        background: transparent;
+    @starting-style {
+        .setting-change-surface::after {
+            opacity: 0;
+        }
     }
 }

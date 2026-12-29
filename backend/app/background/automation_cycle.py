@@ -12,6 +12,7 @@ from core.automation.automation_constants import (
     AUTOMATION_SCHEDULER_DEFAULT_DUE_BATCH_LIMIT,
     AUTOMATION_SCHEDULER_DEFAULT_TICK_SECONDS,
 )
+from core.automation.run_limits import load_max_concurrent_automation_runs_per_user
 from core.config.numeric import coerce_positive_float, coerce_positive_int
 from core.config.protocols import ConfigProtocol
 from core.errors.exceptions import StateError
@@ -64,17 +65,11 @@ def load_automation_service_settings(
         minimum=1,
         label="AUTOMATION.MAX_CONCURRENT_RUNS",
     )
-    max_concurrent_runs_per_user = coerce_positive_int(
-        config.get("AUTOMATION.MAX_CONCURRENT_RUNS_PER_USER"),
-        default=1,
-        minimum=1,
-        label="AUTOMATION.MAX_CONCURRENT_RUNS_PER_USER",
-    )
     return AutomationServiceSettings(
         tick_seconds=tick_seconds,
         due_batch_limit=due_batch_limit,
         max_concurrent_runs=max_concurrent_runs,
-        max_concurrent_runs_per_user=max_concurrent_runs_per_user,
+        max_concurrent_runs_per_user=load_max_concurrent_automation_runs_per_user(config),
         queue_size=max(due_batch_limit, max_concurrent_runs),
     )
 
@@ -98,6 +93,11 @@ async def claim_due_automation_runs(
         due_automations = await api_dependencies.database_automations.list_due_automations(
             now_ms,
             remaining_run_slots,
+            excluded_user_ids=[
+                user_id
+                for user_id, active_runs in active_run_counts.items()
+                if active_runs >= max_concurrent_runs_per_user
+            ],
         )
         for automation_record in due_automations:
             if remaining_run_slots <= 0:

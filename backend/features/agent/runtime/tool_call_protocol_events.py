@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.agent.tool_call_fields import resolve_tool_call_name
 from core.errors.exceptions import StateError
 from core.events.types_base import Event
 from core.events.types_conversation import ToolCallCompletedEvent, ToolCallCreatedEvent
@@ -17,7 +19,9 @@ from core.tool_calls.canonical_requests import build_canonical_tool_call_request
 from core.tool_calls.chronology import resolve_required_non_negative_integer
 from core.tool_calls.status_values import TOOL_CALL_STATUS_ERROR
 from core.tool_calls.visibility import should_persist_visible_tool_call_rows
+from core.validation.integers import is_strict_int
 from core.validation.strict_numbers import coerce_optional_non_negative_int_strict
+from core.validation.strings import coerce_required_non_empty_str
 
 if TYPE_CHECKING:
     from core.agent.turn_state_writer import TurnStateWriter
@@ -27,7 +31,11 @@ if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
     from features.agent.runtime.turn_engine import TurnPrimitives
 
-__all__ = ("publish_rejected_tool_call_events",)
+__all__ = (
+    "ToolCallRejectionContext",
+    "publish_rejected_tool_call_events",
+    "reject_orphaned_detected_tool_calls",
+)
 
 
 async def publish_rejected_tool_call_events(
@@ -243,3 +251,85 @@ def _read_required_nonnegative_int(value: JSONValue, field_name: str) -> int:
 
 def _read_optional_nonnegative_int(value: JSONValue) -> int | None:
     return coerce_optional_non_negative_int_strict(value)
+
+
+def build_orphaned_detected_tool_rejections(
+    *,
+    detected_tool_calls: list[JSONDict],
+    accepted_tool_calls: list[JSONDict],
+) -> tuple[list[JSONDict], list[JSONValue]]:
+    accepted_call_ids = {
+        str(tool_call.get("id") or "").strip()
+        for tool_call in accepted_tool_calls
+        if str(tool_call.get("id") or "").strip()
+    }
+    rejected_calls: list[JSONDict] = []
+    rejected_results: list[JSONValue] = []
+    for detected_tool_call in detected_tool_calls:
+        call_id = str(detected_tool_call.get("id") or "").strip()
+        if not call_id or call_id in accepted_call_ids:
+            continue
+        tool_name = coerce_required_non_empty_str(
+            resolve_tool_call_name(detected_tool_call),
+            label="Detected tool call name",
+        )
+        rejected_call: JSONDict = {
+            "id": call_id,
+            "name": tool_name,
+            "arguments": {},
+        }
+        for field_name in (
+            "sequence_index",
+            "content_index_before",
+            "thinking_index_before",
+            "thinking_duration_before_ms",
+        ):
+            field_value = detected_tool_call.get(field_name)
+            if is_strict_int(field_value) and field_value >= 0:
+                rejected_call[field_name] = field_value
+        rejected_calls.append(rejected_call)
+        rejected_results.append(
+            {
+                "error": "The streamed tool call did not produce an executable final call.",
+                "code": "streamed_tool_call_not_executable",
+                "tool_name": rejected_call["name"],
+                "raw_arguments_omitted": True,
+            },
+        )
+    return rejected_calls, rejected_results
+
+
+@dataclass(frozen=True, slots=True)
+class ToolCallRejectionContext:
+    tool_context: MCPToolContext
+    primitives: TurnPrimitives
+    iteration_index: int
+    turn_state_writer: TurnStateWriter
+    next_action_sequence: Callable[[], Awaitable[int]]
+    emit_event: Callable[[Event], Awaitable[None]]
+    database_tool_calls: DatabaseToolCallsProtocol
+    request_context: RequestContext
+
+
+async def reject_orphaned_detected_tool_calls(
+    *,
+    detected_tool_calls: list[JSONDict],
+    accepted_tool_calls: list[JSONDict],
+    context: ToolCallRejectionContext,
+) -> None:
+    calls, results = build_orphaned_detected_tool_rejections(
+        detected_tool_calls=detected_tool_calls, accepted_tool_calls=accepted_tool_calls
+    )
+    if calls:
+        await publish_rejected_tool_call_events(
+            prompt_tool_calls=calls,
+            prompt_tool_results=results,
+            tool_context=context.tool_context,
+            primitives=context.primitives,
+            iteration_index=context.iteration_index,
+            turn_state_writer=context.turn_state_writer,
+            next_action_sequence=context.next_action_sequence,
+            emit_event=context.emit_event,
+            database_tool_calls=context.database_tool_calls,
+            request_context=context.request_context,
+        )

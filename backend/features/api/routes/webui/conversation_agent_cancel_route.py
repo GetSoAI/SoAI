@@ -7,13 +7,9 @@ from fastapi import Depends, Request
 
 from core.agent.turn_scope_values import TURN_SCOPE_ROOT
 from core.agent.turn_snapshot import require_agent_turn_snapshot
-from core.concurrency.ephemeral_tasks import create_ephemeral_task
-from core.errors.exception_logging import log_handled_exception
-from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
-from core.logging.trace import get_logger
-from core.tasks.cancellation import publish_cancel
-from features.api.runtime.automation_run_cancellation import (
-    publish_automation_run_cancellation_for_conversation,
+from core.chat.execution_identity import (
+    agent_turn_stop_request_id,
+    resolve_conversation_input_request_id,
 )
 from features.api.runtime.container.api_routers import ApiRouters
 from features.api.runtime.context import ApiContext, resolve_api_context
@@ -22,14 +18,9 @@ from features.api.runtime.current_user import CurrentUser, get_current_user
 from features.api.runtime.errors import raise_conflict, raise_not_found
 from features.api.runtime.webui_records import webui_fetch_or_404
 from features.api.schemas.agent_state import AgentTurnCancelRequest, AgentTurnCancelResponse
-from features.chat.conversation_input_cancellation import (
-    prepare_forced_steers_before_cancellation,
-)
+from features.chat.conversation_stream_cancellation_operation import accept_chat_stream_cancellation
 
 __all__ = ("register_cancel_route",)
-
-LOGGER_NAME = "SoAI.features.api.conversation_agent_cancel_route"
-OPERATION_CLEANUP_SHELL_SESSIONS = "webui.conversation_agent.cancel.cleanup_shell_sessions"
 
 
 def register_cancel_route(routers: ApiRouters) -> None:
@@ -85,71 +76,49 @@ def register_cancel_route(routers: ApiRouters) -> None:
             cancellation_ids.append(candidate)
         if not cancellation_ids:
             raise_conflict(request, "No cancellable operation was found for this turn.")
-        if payload.force_pending_steers:
-            await prepare_forced_steers_before_cancellation(
-                api_context.dependencies,
-                user_id=current_user["id"],
-                conv_id=conversation_context.resolved_conv_id,
-                agent_turn_id=turn_id,
+        conv_id = conversation_context.resolved_conv_id
+        user_id = current_user["id"]
+        dependencies = api_context.dependencies
+        runtime = await dependencies.chat_stream_registry.get(user_id=user_id, conv_id=conv_id)
+        request_id = agent_turn_stop_request_id(turn_id)
+        if runtime is not None and runtime.agent_turn_id == turn_id:
+            request_id = runtime.request_id
+        else:
+            inputs = await dependencies.database_input_queue.list_active_inputs(
+                conv_id=conv_id, user_id=user_id
             )
-        for cancellation_id in cancellation_ids:
-            await publish_cancel(
-                api_context.dependencies.event_bus,
-                api_context.dependencies.cancellation_coordinator,
-                api_context.dependencies.cancellation_history,
-                request.state.context,
-                "Agent turn cancellation requested.",
-                cancellation_id=cancellation_id,
-            )
-        await publish_automation_run_cancellation_for_conversation(
-            request,
-            api_context,
-            conversation_record=conversation_context.record,
-            user_id=current_user["id"],
-            conv_id=conversation_context.resolved_conv_id,
-            reason="Automation run cancellation requested from chat stop.",
+            for entry in inputs:
+                input_id = entry.get("input_id")
+                if (
+                    entry.get("agent_turn_id") == turn_id
+                    and entry.get("state") in {"materializing", "running", "input_required"}
+                    and isinstance(input_id, str)
+                ):
+                    request_id = resolve_conversation_input_request_id(
+                        input_id, entry.get("request_id")
+                    )
+                    break
+        shared_stop = await accept_chat_stream_cancellation(
+            api_dependencies=dependencies,
+            context=request.state.context,
+            user_id=user_id,
+            conv_id=conv_id,
+            request_id=request_id,
+            force_pending_steers=payload.force_pending_steers,
+            agent_turn_id=turn_id,
+            reason="Agent turn cancellation requested.",
         )
-        logger = get_logger(LOGGER_NAME)
-        context = request.state.context
-        shell_sessions = api_context.dependencies.mcp_server.snapshot_openai_shell_sessions(
-            user_id=current_user["id"],
-            conv_id=conversation_context.resolved_conv_id,
-        )
-
-        async def cleanup_shell_sessions() -> None:
-            try:
-                await api_context.dependencies.mcp_server.cancel_captured_openai_shell_sessions(
-                    user_id=current_user["id"],
-                    conv_id=conversation_context.resolved_conv_id,
-                    sessions=shell_sessions,
-                )
-            except RECOVERABLE_EXCEPTIONS as exception:
-                log_handled_exception(
-                    logger,
-                    exception,
-                    message="Failed to cancel OpenAI shell sessions after agent turn cancellation (non-critical).",
-                    trace_id=context.trace_id,
-                    operation=OPERATION_CLEANUP_SHELL_SESSIONS,
-                    level="debug",
-                    details={
-                        "user_id": current_user["id"],
-                        "conv_id": conversation_context.resolved_conv_id,
-                        "turn_id": turn_id,
-                    },
-                )
-
-        cleanup_task = create_ephemeral_task(
-            cleanup_shell_sessions(),
-            name=f"agent-turn-cancel-shell-cleanup-{conversation_context.resolved_conv_id}",
-        )
-        api_context.dependencies.application_control.track_background_task(cleanup_task)
-        terminated_shell_sessions = 0
+        if shared_stop.status == "superseded":
+            raise_conflict(request, "The requested agent turn is no longer current.")
         return AgentTurnCancelResponse(
             conv_id=conversation_context.resolved_conv_id,
             turn_id=turn_id,
             iteration_index=turn_snapshot.iteration_index,
             sequence=turn_snapshot.sequence,
-            status="cancellation_requested",
-            cancellation_ids=cancellation_ids,
-            terminated_shell_sessions=terminated_shell_sessions,
+            status=shared_stop.status,
+            terminal_status=shared_stop.terminal_status,
+            cancellation_ids=(
+                cancellation_ids if shared_stop.status == "cancellation_requested" else None
+            ),
+            terminated_shell_sessions=0 if shared_stop.status == "cancellation_requested" else None,
         )

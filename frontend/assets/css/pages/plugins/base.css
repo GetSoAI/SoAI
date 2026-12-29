@@ -2,12 +2,6 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer pages {
-    :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-backend-link svg {
-        flex-shrink: 0;
-        width: 0.75rem;
-        height: 0.75rem;
-    }
-
     :where([data-section='plugins'], [data-page-scope='plugins']) :is(.download-plugin svg, .plugin-logo-small) {
         width: 19px;
         height: 19px;
@@ -22,7 +16,8 @@
     }
 
     :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-logo-small {
-        border-radius: var(--border-radius);
+        border-radius: var(--border-radius-plugin-logo);
+        outline: var(--border-width-1) solid var(--surface-card-border);
         margin-inline-end: var(--space-2);
         object-fit: contain;
         flex-shrink: 0;
@@ -92,10 +87,6 @@
 
     :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-compatibility-banner {
         margin: 0;
-        padding: var(--space-3) var(--space-25);
-        border-radius: var(--border-radius);
-        font-size: var(--font-size-body-sm);
-        line-height: 1.4;
         text-align: start;
         display: flex;
         gap: var(--space-2);
@@ -104,30 +95,6 @@
     :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-compatibility-banner:is(.incompatible, .circuit-breaker) {
         justify-content: space-between;
         align-items: center;
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']) .plugins-empty {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        min-height: 400px;
-        padding: var(--space-8);
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']) .plugins-empty.u-hidden {
-        display: none;
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-compatibility-banner.incompatible {
-        background: var(--badge-bg-red);
-        border: var(--border-width-1) solid var(--badge-border-red);
-        color: var(--status-red);
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-compatibility-banner.circuit-breaker {
-        background: var(--badge-bg-orange);
-        border: var(--border-width-1) solid var(--badge-border-orange);
-        color: color-mix(in srgb, var(--status-orange) 85%, var(--text-secondary));
     }
 
     :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-compatibility-banner svg {
@@ -150,26 +117,6 @@
         top: 30px;
     }
 
-    :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-card .ui-round-button--edit-config {
-        top: 53px;
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-card:not(:has(.ui-round-button--clone)) .ui-round-button--edit-config {
-        top: 30px;
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-card:has(.ui-round-button--stop:not(.ui-round-button--inline)) .ui-round-button--clone {
-        top: 53px;
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-card:has(.ui-round-button--stop:not(.ui-round-button--inline)) .ui-round-button--edit-config {
-        top: 76px;
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-card:not(:has(.ui-round-button--clone)):has(.ui-round-button--stop:not(.ui-round-button--inline)) .ui-round-button--edit-config {
-        top: 53px;
-    }
-
     :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-card .status-install-button {
         margin-inline-start: auto;
         flex-shrink: 0;
@@ -178,7 +125,7 @@
         gap: var(--space-1);
     }
 
-    :where([data-section='plugins'], [data-page-scope='plugins']) :is(.plugin-card, .plugins-list-row)[data-operation-active='true'] :is(.status-install-button, .ui-round-button--run-now, .ui-round-button--update) {
+    :where([data-section='plugins'], [data-page-scope='plugins']) :is(.plugin-card, .plugins-list-row)[data-operation-active='true'] :is(.status-install-button, .ui-round-button--run-now, .ui-round-button--update, .page-actions__item.ui-variant-success, .page-actions__item[data-action='manage-backend'].ui-variant-primary) {
         display: var(--hidden-display);
     }
 
@@ -201,40 +148,19 @@
     }
 
     :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-config-grid {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr);
         gap: var(--space-4);
     }
 
-    @container (width >= 640px) {
-        :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-config-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-    }
-
-    @container (width >= 960px) {
-        :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-config-grid {
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-        }
-    }
-
-    :where([data-section='plugins'], [data-page-scope='plugins']) .config-field-item--full,
-    :where([data-section='plugins'], [data-page-scope='plugins']).plugin-info-modal .plugin-info-row-full {
+    :where([data-section='plugins'], [data-page-scope='plugins']) .config-field-item--full {
         grid-column: 1 / -1;
     }
 
     :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-config-validation {
         display: none;
-        font-size: var(--font-size-xs);
-        padding: var(--space-3);
-        border-radius: var(--border-radius);
     }
 
     :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-config-validation.error {
         display: block;
-        color: var(--status-red);
-        background: var(--badge-bg-red);
-        border: var(--border-width-1) solid var(--badge-border-red);
     }
 
     :where([data-section='plugins'], [data-page-scope='plugins']) .plugin-card .ui-metric-badge.ui-metric-badge--secondary[data-status='BACKEND_NOT_INSTALLED'] {

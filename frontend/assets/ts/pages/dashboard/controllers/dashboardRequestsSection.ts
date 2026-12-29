@@ -1,6 +1,7 @@
 /* SoAI - Dashboard page requests section [frontend/assets/ts/pages/dashboard/controllers/dashboardRequestsSection.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { reconcileChildNodes } from '@core/dom/childNodeReconciliation.ts';
 import { measureElementLayoutDimensions } from '@core/layout/elementGeometry.ts';
 import { narrowHTMLElement } from '@core/dom/narrowElement.ts';
 import { errorHandler } from '@core/errorHandler.ts';
@@ -9,8 +10,8 @@ import { i18n } from '@core/i18n/index.ts';
 import { renderContentImmediately, transitionContentElements } from '@core/animations/contentFadeTransition.ts';
 import { buildApiKeyRequestDistributionDataset, buildModelRequestDistributionDataset, buildModelTokenDistributionDataset, buildPluginRequestDistributionDataset, type RequestDistributionDataset, type RequestDistributionSource } from '@core/models/requestDistribution.ts';
 import type { ElementResizeRedrawWatcher } from '@core/layout/elementResizeRedraw.ts';
-import { renderRequestDistributionChartMarkup, renderRequestDistributionEmptyStateMarkup } from '@core/models/requestdistributionglass/chartMarkup.ts';
-import { EMPTY_REQUEST_DISTRIBUTION_SIGNATURE, claimRequestDistributionRender, computeRequestDistributionChartSignature, computeRequestDistributionLegendSignature } from '@core/models/requestDistributionRenderState.ts';
+import { renderRequestDistributionChart, renderRequestDistributionEmptyState } from '@core/models/requestdistributionglass/chartMarkup.ts';
+import { EMPTY_REQUEST_DISTRIBUTION_SIGNATURE, claimRequestDistributionRender, computeRequestDistributionLegendSignature } from '@core/models/requestDistributionRenderState.ts';
 import { buildRequestDistributionPresentation, resolveRequestDistributionEmptyStateText, resolveRequestDistributionOthersColor, resolveRequestDistributionPalette, resolveRequestDistributionSourceToggleLabel, resolveRequestDistributionTitle, type RequestDistributionLegendItem, type RequestDistributionViewState } from '@core/models/requestDistributionRendering.ts';
 import { formatCompactNumber } from '@core/primitives/compactNumber.ts';
 import { isJsonObject, isJsonValue, type JsonValue } from '@core/types/jsonValues.ts';
@@ -178,10 +179,7 @@ const createDashboardRequestsSectionRenderer = (dependencies: DashboardRequestsR
         };
         const renderEmptyChart = (): void => {
             setEmptyChartLayout(true);
-            if (!claimRequestDistributionRender(surfaces.mount, EMPTY_REQUEST_DISTRIBUTION_SIGNATURE)) {
-                return;
-            }
-            host.replaceElementContent(surfaces.mount, renderRequestDistributionEmptyStateMarkup(resolveRequestDistributionEmptyStateText()), { escape: false });
+            renderRequestDistributionEmptyState(surfaces.mount, resolveRequestDistributionEmptyStateText());
         };
         const renderChart = (): void => {
             if (chartDataset === null || !chartDataset.entries.length || !legendColors.length) {
@@ -193,12 +191,8 @@ const createDashboardRequestsSectionRenderer = (dependencies: DashboardRequestsR
                 renderEmptyChart();
                 return;
             }
-            if (!claimRequestDistributionRender(surfaces.mount, computeRequestDistributionChartSignature({ kind, width: chartSize, height: chartSize, colors: legendColors, dataset: chartDataset }))) {
-                return;
-            }
             try {
-                const markup = renderRequestDistributionChartMarkup({ width: chartSize, height: chartSize, dataset: chartDataset, colors: legendColors, kind });
-                host.replaceElementContent(surfaces.mount, markup, { escape: false });
+                renderRequestDistributionChart(surfaces.mount, { width: chartSize, height: chartSize, dataset: chartDataset, colors: legendColors, kind, animateValueChanges: options.transition !== true });
             } catch (error) {
                 errorHandler.warn('DashboardPage', 'Request distribution chart render failed', ensureError(error));
                 renderEmptyChart();
@@ -212,10 +206,10 @@ const createDashboardRequestsSectionRenderer = (dependencies: DashboardRequestsR
                 return;
             }
             if (!items.length) {
-                host.replaceElementContent(surfaces.legend, '');
+                reconcileChildNodes(surfaces.legend, []);
                 return;
             }
-            host.replaceElementContent(surfaces.legend, buildDashboardRequestsLegendList(host, items), { escape: false });
+            reconcileChildNodes(surfaces.legend, [buildDashboardRequestsLegendList(host, items)]);
         };
         const renderChartAndLegend = (): void => {
             renderChart();

@@ -3,9 +3,11 @@
 
 import { isString } from '@core/typeGuards.ts';
 import { isImageMimeType } from '@core/media/mimeTypes.ts';
-import { isSoaiFileAttachmentReadyForSend } from '@features/chat/attachments/soaiFileContentPart.ts';
+import { hasCanonicalSoaiFileMetadata } from '@features/chat/attachments/soaiFileContentPart.ts';
 import { isSoaiPathDraftRecord } from '@features/chat/attachments/soaiPathDraftRecords.ts';
 import type { ChatAttachment } from '@features/chat/ChatTypes.ts';
+
+const CHAT_IMAGE_FILE_EXTENSIONS: ReadonlySet<string> = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic', 'heif']);
 
 const getFileExtension = (name: string | null | undefined): string | null => {
     if (!isString(name)) return null;
@@ -14,27 +16,6 @@ const getFileExtension = (name: string | null | undefined): string | null => {
         return null;
     }
     return name.slice(index + 1).toLowerCase();
-};
-
-const resolveMimeTypeGuessFromExtension = (extension: string): string | null => {
-    const normalized = extension.trim().toLowerCase();
-    if (!normalized) {
-        return null;
-    }
-    if (normalized === 'jpg' || normalized === 'jpeg') return 'image/jpeg';
-    if (normalized === 'png') return 'image/png';
-    if (normalized === 'gif') return 'image/gif';
-    if (normalized === 'webp') return 'image/webp';
-    if (normalized === 'bmp') return 'image/bmp';
-    if (normalized === 'heic') return 'image/heic';
-    if (normalized === 'heif') return 'image/heif';
-    if (normalized === 'pdf') return 'application/pdf';
-    if (normalized === 'txt') return 'text/plain';
-    if (normalized === 'md' || normalized === 'markdown') return 'text/markdown';
-    if (normalized === 'csv') return 'text/csv';
-    if (normalized === 'json') return 'application/json';
-    if (normalized === 'xml') return 'application/xml';
-    return null;
 };
 
 const isSupportedChatImageFile = (file: { type?: string | null; name?: string | null } | null | undefined): boolean => {
@@ -51,8 +32,7 @@ const isSupportedChatImageFile = (file: { type?: string | null; name?: string | 
     if (!extension) {
         return false;
     }
-    const guessed = resolveMimeTypeGuessFromExtension(extension);
-    return Boolean(guessed && isImageMimeType(guessed));
+    return CHAT_IMAGE_FILE_EXTENSIONS.has(extension.trim());
 };
 
 const isChatAttachmentReadyForSend = (attachment: ChatAttachment | null | undefined): boolean => {
@@ -62,7 +42,7 @@ const isChatAttachmentReadyForSend = (attachment: ChatAttachment | null | undefi
     if (isSoaiPathDraftRecord(attachment.soaiPathRecord)) {
         return attachment.parseStatus === 'ready';
     }
-    if (!isSoaiFileAttachmentReadyForSend(attachment)) {
+    if (!hasCanonicalSoaiFileMetadata(attachment)) {
         return false;
     }
     return attachment.parseStatus === 'ready';

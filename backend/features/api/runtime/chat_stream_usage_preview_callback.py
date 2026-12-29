@@ -29,7 +29,6 @@ if TYPE_CHECKING:
     from core.orchestrator.routing_config import VirtualModelConfig
     from core.plugins.protocols import PluginManagerProtocol
     from core.runtime.request_context import RequestContext
-    from core.state.protocols import StateAggregatorProtocol
     from core.types.json import JSONDict
     from features.assistant_timeline.models import AssistantTimelineRuntime
 
@@ -55,7 +54,6 @@ def build_chat_stream_usage_preview_refresh_callback(
     stream_transcript: OpenAIStreamTranscript,
     model_parameter_service: ModelParameterServiceProtocol,
     plugin_manager: PluginManagerProtocol,
-    state_aggregator: StateAggregatorProtocol,
     orchestrator_lifecycle: OrchestratorLifecycleProtocol,
     chat_template_role_policy_resolver: ChatTemplateRolePolicyResolver,
     request_context: RequestContext,
@@ -73,7 +71,6 @@ def build_chat_stream_usage_preview_refresh_callback(
                 virtual_model_get=virtual_model_get,
                 model_parameter_service=model_parameter_service,
                 plugin_manager=plugin_manager,
-                state_aggregator=state_aggregator,
                 orchestrator_lifecycle=orchestrator_lifecycle,
                 chat_template_role_policy_resolver=chat_template_role_policy_resolver,
                 request_context=request_context,

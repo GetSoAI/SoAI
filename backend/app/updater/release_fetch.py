@@ -49,13 +49,23 @@ def _resolve_discovery_response(response: httpx2.Response) -> str:
     )
 
 
-def _read_release_response(response: httpx2.Response) -> tuple[JSONDict | None, str]:
+def _read_release_response(
+    response: httpx2.Response, release_url: str
+) -> tuple[JSONDict | None, str]:
+    selected_tag = release_url.rsplit("/", 1)[-1]
     if response.status_code == 404:
+        if selected_tag != "latest":
+            return (None, f"The selected SoAI release {selected_tag} is unavailable.")
         return (None, RELEASE_NOT_FOUND_MESSAGE)
     if response.status_code != 200:
         response.raise_for_status()
         raise ValidationError("GitHub release response must use HTTP 200.")
-    return (read_http_json_dict(response, field="GitHub release response"), "Success")
+    release = read_http_json_dict(response, field="GitHub release response")
+    if selected_tag != "latest" and release.get("tag_name") != selected_tag:
+        raise ValidationError("GitHub release does not match the selected version.")
+    if release.get("draft") is not False or release.get("prerelease") is not False:
+        raise ValidationError("GitHub release must be published and stable.")
+    return (release, "Success")
 
 
 def _log_release_fetch_failure(
@@ -100,7 +110,7 @@ def fetch_latest_release_sync(
                 headers=build_github_api_headers(github_token=github_token),
                 follow_redirects=False,
             )
-            payload, message = _read_release_response(release_response)
+            payload, message = _read_release_response(release_response, active_url)
         return (payload is not None, payload, message)
     except (http_client_module.RequestError, http_client_module.HTTPStatusError) as exception:
         resolved_logger = logger or get_logger(LOGGER_NAME)
@@ -155,7 +165,7 @@ async def fetch_latest_release_async(
             follow_redirects=False,
             timeout=float(timeout),
         )
-        payload, message = _read_release_response(release_response)
+        payload, message = _read_release_response(release_response, active_url)
         return (payload is not None, payload, message)
     except (http_client_module.RequestError, http_client_module.HTTPStatusError) as exception:
         resolved_logger = logger or get_logger(LOGGER_NAME)

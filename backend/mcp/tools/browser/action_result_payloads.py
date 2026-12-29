@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.types.json import JSONDict
+from mcp.tools.browser.dialog_interruption import pending_dialogs_to_dicts
 from mcp.tools.browser.download_support import downloads_to_dicts
 from mcp.tools.browser.security_policy import require_browser_page_output_allowed
 from mcp.tools.browser.session_access import mark_page_load
@@ -81,12 +82,14 @@ async def build_action_result_payload(
         "downloads_dir": downloads_dir,
         "downloads": downloads_to_dicts(state.downloads),
     }
+    if state.dialogs:
+        result["dialogs"] = pending_dialogs_to_dicts(state)
     await attach_inline_snapshot_payload(
         utility_tools,
         state,
         page,
         result,
-        include_snapshot=include_snapshot,
+        include_snapshot=include_snapshot and not state.dialogs,
         roles=snapshot_roles,
     )
     return result

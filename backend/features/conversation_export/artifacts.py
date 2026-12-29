@@ -6,13 +6,16 @@ from __future__ import annotations
 import os
 import shutil
 from collections.abc import Mapping
+from contextlib import ExitStack
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.errors.exception_logging import log_handled_exception
 from core.errors.exceptions import SecurityError, ValidationError
+from core.files.anchored_directory import open_anchored_workspace_parent
+from core.files.file_identity import FileIdentity
 from core.files.operations import secure_filename
-from core.files.path_policy import is_path_inside_directory, is_same_path
+from core.files.path_policy import is_same_path
 from core.filesystem.open_files import open_text
 from core.logging.trace import get_logger
 from core.timing.epoch import epoch_ms
@@ -26,7 +29,7 @@ __all__ = (
     "build_conversation_pdf_artifact_paths",
     "cleanup_conversation_pdf_intermediate_artifacts",
     "cleanup_conversation_pdf_task_directory",
-    "require_export_artifact_path",
+    "open_export_artifact",
     "write_conversation_pdf_task_marker",
 )
 
@@ -61,14 +64,22 @@ def build_conversation_pdf_artifact_paths(
     )
 
 
-def require_export_artifact_path(temp_dir: str, pdf_path: str) -> str:
-    root = os.path.realpath(temp_dir)
-    candidate = os.path.realpath(pdf_path)
-    if is_same_path(root, candidate) or not is_path_inside_directory(root, candidate):
-        raise SecurityError("PDF export artifact path is outside the export directory.")
-    if not os.path.isfile(candidate):
-        raise ValidationError("PDF export artifact is missing.")
-    return candidate
+def open_export_artifact(
+    temp_dir: str, task_id: str, recorded_path: str
+) -> tuple[int, FileIdentity]:
+    paths = build_conversation_pdf_artifact_paths(temp_dir, task_id)
+    if not is_same_path(paths.pdf_path, recorded_path):
+        raise SecurityError("PDF export artifact does not belong to this task.")
+    with ExitStack() as ownership:
+        with open_anchored_workspace_parent(temp_dir, paths.pdf_path, writable=False) as (
+            _,
+            directory,
+        ):
+            descriptor = directory.open_file(os.path.basename(paths.pdf_path))
+            ownership.callback(os.close, descriptor)
+            identity = FileIdentity.from_stat(os.fstat(descriptor))
+        ownership.pop_all()
+    return descriptor, identity
 
 
 def _log_cleanup_failure(
@@ -90,10 +101,15 @@ def cleanup_conversation_pdf_task_directory(task_dir: str) -> None:
     if not task_dir or not os.path.isdir(task_dir):
         return
     marker_path = os.path.join(task_dir, CONVERSATION_PDF_EXPORT_MARKER_NAME)
-    if not os.path.isfile(marker_path):
-        return
+    if os.path.isfile(marker_path):
+        _remove_task_directory(task_dir)
+
+
+def _remove_task_directory(task_dir: str) -> None:
     try:
         shutil.rmtree(task_dir)
+    except FileNotFoundError:
+        return
     except OSError as exception:
         _log_cleanup_failure(
             exception,
@@ -117,7 +133,11 @@ def cleanup_conversation_pdf_intermediate_artifacts(paths: ConversationPdfArtifa
 
 
 def write_conversation_pdf_task_marker(task_dir: str) -> None:
-    os.makedirs(task_dir, exist_ok=True)
+    os.makedirs(task_dir)
     marker_path = os.path.join(task_dir, CONVERSATION_PDF_EXPORT_MARKER_NAME)
-    with open_text(marker_path, mode="w", encoding="utf-8", errors="strict") as handle:
-        handle.write(str(epoch_ms()))
+    try:
+        with open_text(marker_path, mode="x", encoding="utf-8", errors="strict") as handle:
+            handle.write(str(epoch_ms()))
+    except OSError:
+        _remove_task_directory(task_dir)
+        raise

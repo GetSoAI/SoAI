@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
 from core.types.json import JSONDict, JSONValue, is_json_value
+from core.validation.numbers import coerce_finite_number
 
 if TYPE_CHECKING:
     type CoercibleValue = JSONValue | bytes | bytearray
@@ -129,89 +130,41 @@ def coerce_int_strict(value: CoercibleValue) -> int:
     if isinstance(value, int):
         return value
     if isinstance(value, float):
-        if not math.isfinite(value):
-            return 0
-        return int(value)
+        return int(value) if math.isfinite(value) else 0
     if isinstance(value, str):
         try:
-            stripped = value.strip()
-            if not stripped:
-                return 0
-            return int(stripped)
+            return int(value.strip() or "0")
         except ValueError:
             return 0
     return 0
 
 
 def coerce_float(value: CoercibleValue) -> float | None:
-    if value is None or isinstance(value, bool):
+    if value is None:
         return None
-    if isinstance(value, int | float):
-        result = float(value)
-        if not math.isfinite(result):
-            return None
-        return result
-    if isinstance(value, str):
-        try:
-            stripped = value.strip()
-            if not stripped:
-                return None
-            result = float(stripped)
-            if not math.isfinite(result):
-                return None
-            return result
-        except ValueError:
-            return None
-    return None
+    number = coerce_finite_number(value)
+    if number is not None or not isinstance(value, str):
+        return number
+    trimmed = value.strip()
+    if not trimmed:
+        return None
+    try:
+        parsed = float(trimmed)
+    except ValueError:
+        return None
+    return parsed if math.isfinite(parsed) else None
 
 
 def coerce_float_from_scalar_text_bytes(value: CoercibleValue) -> float | None:
-    if value is None or isinstance(value, bool):
-        return None
-    if isinstance(value, int | float):
-        result = float(value)
-        if not math.isfinite(result):
-            return None
-        return result
     if isinstance(value, bytes | bytearray):
-        text = bytes(value).decode("utf-8", errors="replace").strip()
-    elif isinstance(value, str):
-        text = value.strip()
-    else:
-        return None
-    if not text:
-        return None
-    try:
-        result = float(text)
-    except (TypeError, ValueError):
-        return None
-    if not math.isfinite(result):
-        return None
-    return result
+        value = bytes(value).decode("utf-8", errors="replace")
+    return coerce_float(value)
 
 
 def coerce_float_with_bool(value: CoercibleValue) -> float | None:
-    if value is None:
-        return None
     if isinstance(value, bool):
-        return 1.0 if value else 0.0
-    if isinstance(value, int | float):
-        result = float(value)
-        if not math.isfinite(result):
-            return None
-        return result
-    if isinstance(value, str):
-        stripped = value.strip()
-        if not stripped:
-            return None
-        try:
-            result = float(stripped)
-        except ValueError:
-            return None
-        if not math.isfinite(result):
-            return None
-        return result
-    return None
+        return float(value)
+    return coerce_float(value)
 
 
 def coerce_json_dict_stringify_non_json_values(value: CoercibleValue) -> JSONDict:

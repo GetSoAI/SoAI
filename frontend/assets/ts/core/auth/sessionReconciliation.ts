@@ -45,7 +45,8 @@ const reconcileAuthSession = async (request: SessionReconciliationRequest): Prom
 
 const readAuthSession = async (request: SessionReconciliationRequest): Promise<SessionReconciliationResult> => {
     const expectedEpoch = request.state.authEpoch;
-    const isCurrent = (): boolean => !request.signal.aborted && request.state.authEpoch === expectedEpoch && request.state.terminalEpoch === null;
+    const expectedReadGeneration = request.state.sessionReadGeneration.value;
+    const isCurrent = (): boolean => !request.signal.aborted && request.state.authEpoch === expectedEpoch && request.state.sessionReadGeneration.isActive(expectedReadGeneration) && request.state.terminalEpoch === null;
     await raceWithAbortSignal(request.transitions.waitForCookieTransition(), request.signal);
     if (!isCurrent()) return { status: 'superseded', authEpoch: request.state.authEpoch };
     const api = await request.resolveApi();

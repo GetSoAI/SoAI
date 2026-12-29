@@ -1,64 +1,66 @@
 /* SoAI - Settings feature quota modal payload [frontend/assets/ts/features/settings/apikeys/quotaModalPayload.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { readTrimmedInputValue } from '@core/dom/formValues.ts';
-import { toTrimmedLower } from '@core/normalize.ts';
 import type { ApiKeyQuotaUpdateRequest } from '@core/api/contracts/apiKeyQuotaContracts.ts';
-import type { ApiKeyQuotaMode } from '@core/settings/contracts.ts';
-import { readRequiredPositiveIntegerTextValue } from '@core/types/payloadNumberReaders.ts';
-import { setControlDisabledStateForEach } from '@core/ui/controls/disabledState.ts';
+import { readFiniteInputValueOrNull } from '@core/dom/formValues.ts';
+import type { ApiKeyQuotaConfig, ApiKeyQuotaMode } from '@core/settings/contracts.ts';
+import { QUOTA_WINDOWS, type QuotaWindowName } from '@core/settings/quotaWindows.ts';
 
-const readOptionalPositiveInt = (input: HTMLInputElement): number | null => {
-    const trimmed = readTrimmedInputValue(input);
-    if (!trimmed) {
-        return null;
+type QuotaLimitField = `${QuotaWindowName}-limit` | 'hourly-window';
+const QUOTA_LIMIT_FIELDS: readonly QuotaLimitField[] = ['hourly-limit', 'hourly-window', 'daily-limit', 'weekly-limit', 'monthly-limit'];
+type QuotaFieldError = 'number' | 'pair' | 'maximum' | 'order';
+
+const quotaLimitValues = (config: ApiKeyQuotaConfig): Record<QuotaLimitField, number | null> => ({
+    'hourly-limit': config.hourly?.limitUnits ?? null,
+    'hourly-window': config.hourly?.windowHours ?? null,
+    'daily-limit': config.daily?.limitUnits ?? null,
+    'weekly-limit': config.weekly?.limitUnits ?? null,
+    'monthly-limit': config.monthly?.limitUnits ?? null
+});
+
+const readQuotaLimit = (input: HTMLInputElement): number | null => (input.validity.badInput ? NaN : readFiniteInputValueOrNull(input));
+
+const validateQuotaDraft = (mode: ApiKeyQuotaMode, limits: Record<QuotaLimitField, number | null>, maximum: number): ReadonlyMap<QuotaLimitField, QuotaFieldError> => {
+    const issues = new Map<QuotaLimitField, QuotaFieldError>();
+    if (mode === 'none') return issues;
+    for (const field of QUOTA_LIMIT_FIELDS) {
+        const value = limits[field];
+        if (value !== null && (!Number.isSafeInteger(value) || value < 1)) issues.set(field, 'number');
     }
-    return readRequiredPositiveIntegerTextValue(trimmed, 'Value must be a positive integer');
+    const hours = limits['hourly-window'];
+    if (!issues.has('hourly-window') && hours !== null && hours > maximum) issues.set('hourly-window', 'maximum');
+    if (!issues.has('hourly-limit') && !issues.has('hourly-window') && (limits['hourly-limit'] === null) !== (hours === null)) {
+        issues.set(hours === null ? 'hourly-window' : 'hourly-limit', 'pair');
+    }
+    let previous: number | null = null;
+    for (const windowName of QUOTA_WINDOWS) {
+        const field: QuotaLimitField = `${windowName}-limit`;
+        const value = limits[field];
+        if (issues.has(field) || (windowName === 'hourly' && issues.has('hourly-window'))) previous = null;
+        else if (value !== null) {
+            if (previous !== null && value < previous) issues.set(field, 'order');
+            previous = value;
+        }
+    }
+    return issues;
 };
 
-const coerceQuotaMode = (value: string): ApiKeyQuotaMode => {
-    const normalized = toTrimmedLower(value);
-    if (normalized === 'none' || normalized === 'tokens' || normalized === 'requests') {
-        return normalized;
-    }
-    throw new TypeError('Quota mode is invalid');
-};
-
-const buildQuotaUpdatePayload = (
-    mode: ApiKeyQuotaMode,
-    fields: {
-        hourlyLimit: number | null;
-        hourlyWindowHours: number | null;
-        dailyLimit: number | null;
-        weeklyLimit: number | null;
-        monthlyLimit: number | null;
-    }
-): ApiKeyQuotaUpdateRequest => {
-    if (mode === 'none') {
-        return { mode };
-    }
-
+const buildQuotaUpdatePayload = (mode: ApiKeyQuotaMode, limits: Record<QuotaLimitField, number | null>): ApiKeyQuotaUpdateRequest => {
     const payload: ApiKeyQuotaUpdateRequest = { mode };
-    if ((fields.hourlyLimit === null) !== (fields.hourlyWindowHours === null)) {
-        throw new TypeError('Hourly quota requires both limit and window hours.');
-    }
-    if (fields.hourlyLimit !== null && fields.hourlyWindowHours !== null) {
-        payload.hourly = { limitUnits: fields.hourlyLimit, windowHours: fields.hourlyWindowHours };
-    }
-    if (fields.dailyLimit !== null) {
-        payload.daily = { limitUnits: fields.dailyLimit };
-    }
-    if (fields.weeklyLimit !== null) {
-        payload.weekly = { limitUnits: fields.weeklyLimit };
-    }
-    if (fields.monthlyLimit !== null) {
-        payload.monthly = { limitUnits: fields.monthlyLimit };
+    if (mode === 'none') return payload;
+    const hours = limits['hourly-window'];
+    for (const windowName of QUOTA_WINDOWS) {
+        const limitUnits = limits[`${windowName}-limit`];
+        if (limitUnits === null) continue;
+        if (windowName === 'hourly') {
+            if (hours === null) throw new Error('Validated hourly quota requires window hours');
+            payload.hourly = { limitUnits, windowHours: hours };
+        } else {
+            payload[windowName] = { limitUnits };
+        }
     }
     return payload;
 };
 
-const setInputsEnabled = (inputs: HTMLInputElement[], enabled: boolean): void => {
-    setControlDisabledStateForEach(inputs, !enabled);
-};
-
-export { buildQuotaUpdatePayload, coerceQuotaMode, readOptionalPositiveInt, setInputsEnabled };
+export { buildQuotaUpdatePayload, QUOTA_LIMIT_FIELDS, quotaLimitValues, readQuotaLimit, validateQuotaDraft };
+export type { QuotaFieldError, QuotaLimitField };

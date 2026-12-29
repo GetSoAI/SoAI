@@ -7,12 +7,14 @@ import type { AnimationSpeed, AnimationType, ChartColorModeType, ModalState, Ter
 import { isString } from '@core/typeGuards.ts';
 import type { InterfaceScalePercent } from '@core/layout/interfaceScale.ts';
 import type { DefaultWallpaperId } from '@core/theme/defaultWallpapers.ts';
+import type { InterfaceFontId } from '@core/theme/interfaceFont.ts';
 
 const createPresentationPreferenceState = (
     core: StorageRuntime
 ): {
     getTerminalPreferences: () => TerminalCache;
     getTerminalTextZoom: (defaultZoom?: number) => number;
+    getNotificationVolume: () => number;
     getNotificationDuration: () => number;
     getCodeRecognitionEnabled: () => boolean;
     getReduceMotions: () => boolean;
@@ -21,11 +23,13 @@ const createPresentationPreferenceState = (
     getHeaderAutoHide: () => boolean;
     getShowScrollToTopButton: () => boolean;
     getGlassEnabled: () => boolean;
+    getTransparencyEnabled: () => boolean;
     getPageAnimation: () => AnimationType;
     getModalAnimation: () => AnimationType;
     getNotificationAnimation: () => AnimationType;
     getAnimationSpeed: () => AnimationSpeed;
     getInterfaceScale: () => InterfaceScalePercent;
+    getInterfaceFont: () => InterfaceFontId;
     getSoundEffects: () => boolean;
     getLiveStatusOverlayEnabled: () => boolean;
     getModalState: (modalId: string) => ModalState | null;
@@ -66,6 +70,8 @@ const createPresentationPreferenceState = (
 
     const getGlassEnabled = (): boolean => state.cache.ui.glassEnabled !== false;
 
+    const getTransparencyEnabled = (): boolean => state.cache.ui.transparencyEnabled !== false;
+
     const getPageAnimation = (): AnimationType => state.cache.ui.pageAnimation;
 
     const getModalAnimation = (): AnimationType => state.cache.ui.modalAnimation;
@@ -75,6 +81,8 @@ const createPresentationPreferenceState = (
     const getAnimationSpeed = (): AnimationSpeed => state.cache.ui.animationSpeed;
 
     const getInterfaceScale = (): InterfaceScalePercent => state.cache.ui.interfaceScale;
+
+    const getInterfaceFont = (): InterfaceFontId => state.cache.ui.interfaceFont;
 
     const getSoundEffects = (): boolean => !!state.cache.ui.soundEffects;
 
@@ -116,6 +124,7 @@ const createPresentationPreferenceState = (
     return {
         getTerminalPreferences,
         getTerminalTextZoom,
+        getNotificationVolume: () => state.cache.ui.notificationVolume,
         getNotificationDuration,
         getCodeRecognitionEnabled,
         getReduceMotions,
@@ -124,11 +133,13 @@ const createPresentationPreferenceState = (
         getHeaderAutoHide,
         getShowScrollToTopButton,
         getGlassEnabled,
+        getTransparencyEnabled,
         getPageAnimation,
         getModalAnimation,
         getNotificationAnimation,
         getAnimationSpeed,
         getInterfaceScale,
+        getInterfaceFont,
         getSoundEffects,
         getLiveStatusOverlayEnabled,
         getModalState,

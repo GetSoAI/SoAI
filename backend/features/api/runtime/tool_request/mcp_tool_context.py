@@ -22,6 +22,7 @@ from core.validation.strings import coerce_optional_trimmed_str
 from features.agent.runtime.model_tool_calling import (
     build_supports_tool_calling_callable,
 )
+from features.api.runtime.context import require_request_context_instance
 from features.api.runtime.conversation_message_counts import (
     resolve_conversation_message_count,
 )
@@ -96,12 +97,16 @@ async def build_mcp_tool_context(
     try:
         request_model_id = resolve_optional_model_name(request_json)
         context_model_id = coerce_optional_trimmed_str(conversation.requested_model)
+        request_context = require_request_context_instance(request)
         return await prepare_mcp_tool_context(
             request_json=request_json,
             agent_mode=conversation.agent_mode,
             normalized_mcp=conversation.normalized_mcp,
             conv_id=conversation.resolved_conv_id,
             user_id=int(conversation.user_id),
+            credential_actions=(
+                request_context.access_actions if request_context.access_actions_resolved else None
+            ),
             message_index=resolved_message_index,
             assistant_at_ms=resolved_assistant_at_ms,
             assistant_turn_at_ms=assistant_turn_at_ms,

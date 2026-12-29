@@ -13,7 +13,7 @@ def sync_cancel_access_operation(
     connection: sqlite3.Connection,
     changed_at_ms: int,
 ) -> None:
-    operation = _blocking_operation(connection)
+    operation = sync_read_blocking_access_operation(connection)
     if operation is not None:
         _retire_operation(connection, operation, changed_at_ms)
 
@@ -30,13 +30,15 @@ def sync_supersede_access_operation(
         "offline_import",
     }:
         raise ValidationError("Licensing access operation type is invalid.")
-    operation = _blocking_operation(connection)
+    operation = sync_read_blocking_access_operation(connection)
     if operation is None or operation[1] == target_operation_type:
         return
     _retire_operation(connection, operation, changed_at_ms)
 
 
-def _blocking_operation(connection: sqlite3.Connection) -> tuple[str, str, str] | None:
+def sync_read_blocking_access_operation(
+    connection: sqlite3.Connection,
+) -> tuple[str, str, str] | None:
     row = connection.execute("""SELECT operation_id, operation_type, state FROM licensing_operations
         WHERE state IN ('prepared', 'sending', 'outcome_unknown', 'reconciling',
         'retry_wait') LIMIT 1""").fetchone()
@@ -68,5 +70,6 @@ def _retire_operation(
 
 __all__ = (
     "sync_cancel_access_operation",
+    "sync_read_blocking_access_operation",
     "sync_supersede_access_operation",
 )

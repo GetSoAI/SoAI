@@ -13,11 +13,6 @@ interface ConnectionEventPayload {
     maxAttempts?: number | null;
 }
 
-interface StreamPayloadContext {
-    type?: JsonValue;
-    raw?: JsonValue | null;
-}
-
 interface TelemetryPayload {
     stage: string;
     message: string;
@@ -67,4 +62,4 @@ interface StopStreamHost {
     rejectWaiters: (error: Error) => void;
 }
 
-export type { ConnectionEventPayload, EnsureStreamHost, SnapshotProcessingHost, StopStreamHost, StreamPayloadContext, TelemetryPayload };
+export type { ConnectionEventPayload, EnsureStreamHost, SnapshotProcessingHost, StopStreamHost, TelemetryPayload };

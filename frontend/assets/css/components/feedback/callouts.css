@@ -1,0 +1,138 @@
+/* SoAI - Shared feedback surfaces [frontend/assets/css/components/feedback/callouts.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    .form-field-error {
+        margin-top: var(--space-2);
+    }
+
+    .form-disclaimer {
+        margin-top: var(--space-3);
+    }
+
+    .ui-modal-tab-panel > .form-disclaimer {
+        align-self: flex-start;
+        max-inline-size: 100%;
+        margin-block-start: 0;
+    }
+
+    :where(.confirmation-modal, .notification-item, .restart-overlay, .power-overlay) {
+        --feedback-title-color: var(--text-primary);
+    }
+
+    .confirmation-modal:is(.error-modal, .danger-modal, .delete-modal),
+    .notification-item--error,
+    .power-overlay--danger {
+        --feedback-title-color: var(--status-error-text);
+    }
+
+    .confirmation-modal.warning-modal,
+    .notification-item--warning,
+    .restart-overlay--warning,
+    .power-overlay--warning {
+        --feedback-title-color: var(--status-warning-text);
+    }
+
+    .confirmation-modal:is(.success-modal, .accent-modal),
+    .notification-item--success {
+        --feedback-title-color: var(--status-success-text);
+    }
+
+    .confirmation-modal .notice-section-heading {
+        color: var(--feedback-title-color);
+    }
+
+    :is(.form-disclaimer, .form-field-error, .form-error, .login-success, .wizard-error, .wizard-operation-banner, .wizard-ai-connected, .json-validation, .plugin-config-validation, .plugin-compatibility-banner, .variant-check-advisory, .hardware-soaibench-run-reason, .settings-connect__callout, .external-account-modal__surface, .power-mode-restart-notice, .ui-collection-notice, .message-error, .message-output-notice, .mermaid-error-container, .voice-call-error, .chat-character-map-error, .chat-memory-profile-load-error, .chat-attachment-overflow-error, .inline-tool-error, .math-error, .chat-inline-media-card--error, .ui-notification, .ui-notification__action-error, .chat-inline-media-card__media-error) {
+        --callout-accent: var(--status-red);
+        --callout-text: var(--status-error-text);
+        --callout-icon: url('../../../img/icons/error.svg');
+        --presence-scale-from: 1;
+        --presence-blur-from: 0;
+        --presence-translate-from: 0 var(--space-05);
+        --presence-enter-ease: var(--ease-emphasized);
+        --presence-exit-ease: var(--ease-material);
+
+        &:where(.form-disclaimer:not(.form-disclaimer-error), .hardware-soaibench-run-reason, .power-mode-restart-notice, .plugin-compatibility-banner:is(.hardware-incompatible, .circuit-breaker), .variant-check-advisory--warn, .settings-connect__callout--warning, .ui-collection-notice--warning, .ui-notification--warning, [data-tone='warning']) {
+            --callout-accent: var(--status-orange-bright);
+            --callout-text: var(--status-warning-text);
+            --callout-icon: url('../../../img/icons/warning.svg');
+        }
+
+        &:where(.form-disclaimer-info, .variant-check-advisory--neutral, .ui-notification--refresh, .wizard-operation-banner:not([data-tone]), .message-output-notice, .settings-connect__callout--info, .ui-notification--info, .ui-notification--copy, .ui-collection-notice:not(.ui-collection-notice--warning, .ui-collection-notice--error), [data-tone='info']) {
+            --callout-accent: var(--text-secondary);
+            --callout-text: var(--text-primary);
+            --callout-icon: url('../../../img/icons/info.svg');
+        }
+
+        &:where(.login-success, .form-disclaimer-success, .wizard-ai-connected, .variant-check-advisory--ok, .ui-notification--success, .ui-notification--download, [data-tone='success']) {
+            --callout-accent: var(--status-green);
+            --callout-text: var(--status-success-text);
+            --callout-icon: url('../../../img/icons/check.svg');
+        }
+
+        color: var(--callout-text);
+        background-color: color-mix(in srgb, var(--callout-accent) 12%, var(--bg-secondary-base));
+        border: var(--border-width-1) solid color-mix(in srgb, var(--callout-accent) 35%, var(--bg-secondary-base));
+        border-radius: var(--border-radius);
+        overflow-wrap: anywhere;
+
+        &:where(:not(.ui-notification)) {
+            background-image: var(--surface-inset-background);
+            box-shadow: var(--recessed-surface-compact-shadow);
+        }
+
+        & :is(h1, h2, h3, h4, h5, h6, strong, .inline-tool-label, .chat-inline-media-card__title, .variant-check-advisory-header) {
+            color: var(--callout-text);
+        }
+
+        &:where(:not(.ui-notification, .chat-inline-media-card, .math-error, .power-mode-restart-notice)) {
+            --presence-collapse-block: 1;
+            --callout-height: var(--control-height);
+            --callout-padding-block: max(var(--space-1), calc((var(--callout-height) - 1lh) / 2 - var(--border-width-1)));
+            --callout-padding-inline: var(--control-padding-inline);
+
+            padding: var(--callout-padding-block) var(--callout-padding-inline);
+            min-inline-size: 0;
+            font-size: var(--font-size-sm);
+            line-height: 1.4;
+
+            .message-response & {
+                --callout-height: var(--title-bar-min-height);
+                --callout-padding-inline: var(--space-25);
+
+                font-size: calc(var(--font-size-sm) * var(--chat-text-scale));
+            }
+
+            transition:
+                background-color var(--transition-fast),
+                border-color var(--transition-fast),
+                color var(--transition-fast);
+        }
+
+        &:where(:not(.ui-notification, .chat-inline-media-card, .power-mode-restart-notice, .wizard-ai-hint, .plugin-compatibility-banner:has(> svg), .message-error, .message-output-notice, .mermaid-error-container, .ui-collection-notice, .settings-connect__callout)),
+        :where(.chat-inline-media-card__error-message) {
+            &::before {
+                content: '';
+                display: inline-block;
+                inline-size: var(--space-4);
+                block-size: var(--space-4);
+                margin-inline-end: var(--space-1);
+                vertical-align: text-bottom;
+                background-color: currentColor;
+                mask: var(--callout-icon) center / contain no-repeat;
+                pointer-events: none;
+            }
+
+            &:where(:not(.math-error, .chat-inline-media-card__error-message)) {
+                position: relative;
+                padding-inline-start: calc(var(--callout-padding-inline) + var(--space-4) + var(--space-2));
+            }
+
+            &:where(:not(.math-error, .chat-inline-media-card__error-message))::before {
+                position: absolute;
+                inset-inline-start: var(--callout-padding-inline);
+                inset-block-start: calc(var(--callout-padding-block) + (1lh - var(--space-4)) / 2);
+            }
+        }
+    }
+}

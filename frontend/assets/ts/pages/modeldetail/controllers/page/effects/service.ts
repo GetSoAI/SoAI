@@ -1,6 +1,7 @@
 /* SoAI - Model detail page control layer effects service [frontend/assets/ts/pages/modeldetail/controllers/page/effects/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { MODELS } from '@core/realtime/streammanager/resources/ids.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { isAbortError } from '@core/errors/abort.ts';
@@ -10,15 +11,14 @@ import { toJsonCompatibleValue } from '@core/primitives/clone.ts';
 import { isObject } from '@core/typeGuards.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 import type { ModelRecord } from '@core/types/modelTypes.ts';
-import { MODEL_SNAPSHOT_CACHE, MODEL_STORAGE_PREFIX, PARAMETER_STORAGE_PREFIX, modelDetailLogger, readSnapshot, writeSnapshot } from '@pages/modeldetail/contracts/modelDetailPageSupport.ts';
+import { MODEL_STORAGE_PREFIX, PARAMETER_STORAGE_PREFIX, modelDetailLogger, readSnapshot, writeSnapshot } from '@pages/modeldetail/contracts/modelDetailPageSupport.ts';
 import type { ModelDetailEffectsDependencies, ModelDetailEffectsHost, ModelDetailParameterAvailabilityPort } from '@pages/modeldetail/controllers/page/effects/types.ts';
 import { extractModelDetailPayload } from '@pages/modeldetail/controllers/page/mappers.ts';
-import { getModelDetailPluginName } from '@pages/modeldetail/controllers/page/state.ts';
 import { setModelDetailPageState, updateModelDetailBackendDocumentationLink } from '@pages/modeldetail/controllers/page/view/service.ts';
 import { fetchModelSnapshotFromCollection } from '@pages/modeldetail/services/modelDetailSnapshotFetch.ts';
 import { handleModelDetailMetricsUpdate, handleModelDetailPluginCollectionUpdate, handleModelDetailRealtimeModelUpdate } from '@pages/modeldetail/controllers/page/effects/events.ts';
 import { ensureModelDetailRealtimeCollectionsReady } from '@pages/modeldetail/controllers/page/events.ts';
-import { serializeModelDetailParameterPayload } from '@pages/modeldetail/mappers/ModelDetailParameterPayloadDomain.ts';
+import { serializeModelParameterPayload } from '@core/api/contracts/modelParameterContracts.ts';
 import { invalidateModelDetailParameters, markModelDetailParametersStale, readCachedModelDetailParameters, refreshModelDetailParameters, showCachedModelDetailParameters } from '@pages/modeldetail/controllers/page/effects/parameterSnapshotRuntime.ts';
 
 const composeModelDetailEffects = (host: ModelDetailEffectsDependencies, parameterAvailability: ModelDetailParameterAvailabilityPort): ModelDetailEffectsHost => {
@@ -116,7 +116,6 @@ const composeModelDetailEffects = (host: ModelDetailEffectsDependencies, paramet
             updateTestPluginStatusDisplay: () => host.updateTestPluginStatusDisplay(),
             populateDetailCards: () => host.populateDetailCards(),
             setInfo: (id, value) => host.setInfo(id, value),
-            getModelPluginName: (): string => getModelDetailPluginName(host.session.model),
             onModelDeleted: (): void => {
                 host.feedback.show(i18n.t('modelDetail.notifications.modelDeleted'), 'info');
                 const router = host.router;
@@ -136,63 +135,23 @@ const isModelDetailNotFoundError = (value: Error | JsonValue | null | undefined)
     const message = extractErrorMessage(value);
     return Boolean(message && message.includes('not found in collection'));
 };
-interface SnapshotMemoryCache<T> {
-    get(key: string): T | null;
-    set(key: string, value: T): void;
-    delete(key: string): void;
-}
-
-const fetchModelDetailSnapshotData = async <T>(cache: SnapshotMemoryCache<T | null>, modelId: string, debugStartMessage: string, debugDoneMessage: string, emptyMessage: string, taskFunctionValue: () => Promise<T | null>, errorMessage: string, isDestroyed: boolean): Promise<T | null> => {
-    const cached = cache.get(modelId);
-    if (cached) {
-        return cached;
-    }
-    errorHandler.debug('ModelDetailPage', debugStartMessage, { id: modelId });
-    try {
-        const data = await taskFunctionValue();
-        if (!data) {
-            throw new Error(emptyMessage);
-        }
-        cache.set(modelId, data);
-        errorHandler.debug('ModelDetailPage', debugDoneMessage, { id: modelId });
-        return data;
-    } catch (error) {
-        const runtimeError = ensureError(error);
-        if (!isModelDetailSnapshotAbortError(runtimeError, isDestroyed)) {
-            if (isModelDetailNotFoundError(runtimeError)) {
-                errorHandler.warn('ModelDetailPage', errorMessage, { id: modelId, error: runtimeError });
-            } else {
-                errorHandler.error('ModelDetailPage', errorMessage, { id: modelId, error: runtimeError });
-            }
-        }
-        cache.delete(modelId);
-        throw runtimeError;
-    }
-};
 const fetchModelDetailSnapshot = async (host: ModelDetailEffectsHost): Promise<ModelRecord | null> => {
-    if (!host.state.modelId) {
-        throw new Error('ModelDetailPage requires a model identifier');
-    }
-    return fetchModelDetailSnapshotData(
-        MODEL_SNAPSHOT_CACHE,
-        host.state.modelId,
-        'Fetching model from collection stream',
-        'Model snapshot received from collection',
-        'Model data unavailable',
-        () =>
-            fetchModelSnapshotFromCollection({
-                modelId: host.state.modelId,
-                streamManager: host.state.streamManager,
-                extractModelPayload: (raw: JsonValue | null) => extractModelDetailPayload(host.state.modelId, raw)
-            }),
-        'Model snapshot request failed',
-        host.state.isDestroyed
-    );
+    const modelId = host.state.modelId;
+    if (!modelId) throw new Error('ModelDetailPage requires a model identifier');
+    return fetchModelSnapshotFromCollection({
+        signal: host.state.signal,
+        modelId,
+        streamManager: host.state.streamManager,
+        extractModelPayload: (raw) => extractModelDetailPayload(modelId, raw)
+    });
 };
 const loadModelDetailData = async (host: ModelDetailEffectsHost): Promise<void> => {
     await host.rendering.runWithBoundary('modelDetail:loadModelDetails', async (): Promise<void> => {
+        const requestedId = host.state.modelId;
+        const signal = host.state.signal;
         try {
-            const cachedModel = host.state.modelId ? readSnapshot(MODEL_STORAGE_PREFIX, host.state.modelId) : null;
+            const currentModel = extractModelDetailPayload(host.state.modelId, host.state.streamManager.resources.getResource(MODELS));
+            const cachedModel = currentModel ?? (host.state.modelId ? readSnapshot(MODEL_STORAGE_PREFIX, host.state.modelId) : null);
             const cachedParameters = host.state.modelId ? readCachedModelDetailParameters(host.state.modelId) : null;
             if (cachedModel && cachedParameters && isObject(cachedModel)) {
                 host.rendering.setLoadError(null);
@@ -205,7 +164,10 @@ const loadModelDetailData = async (host: ModelDetailEffectsHost): Promise<void> 
                 return;
             }
             await host.state.ensureRealtimeCollectionsReady();
-            const modelSnapshot = await fetchModelDetailSnapshot(host);
+            if (host.state.isDestroyed || host.state.modelId !== requestedId || signal?.aborted || host.state.signal !== signal) return;
+            const fetchedModel = await fetchModelDetailSnapshot(host);
+            if (host.state.isDestroyed || host.state.modelId !== requestedId || signal?.aborted || host.state.signal !== signal) return;
+            const modelSnapshot = extractModelDetailPayload(requestedId, host.state.streamManager.resources.getResource(MODELS)) ?? fetchedModel;
             if (!isObject(modelSnapshot)) {
                 throw new Error('Model snapshot is unavailable');
             }
@@ -236,9 +198,14 @@ const loadModelDetailData = async (host: ModelDetailEffectsHost): Promise<void> 
     });
 };
 const refreshModelDetailSnapshots = async (host: ModelDetailEffectsHost): Promise<void> => {
+    const requestedId = host.state.modelId;
+    const signal = host.state.signal;
     try {
         await host.state.ensureRealtimeCollectionsReady();
-        const modelSnapshot = await fetchModelDetailSnapshot(host);
+        if (host.state.isDestroyed || host.state.modelId !== requestedId || signal?.aborted || host.state.signal !== signal) return;
+        const fetchedModel = await fetchModelDetailSnapshot(host);
+        if (host.state.isDestroyed || host.state.modelId !== requestedId || signal?.aborted || host.state.signal !== signal) return;
+        const modelSnapshot = extractModelDetailPayload(requestedId, host.state.streamManager.resources.getResource(MODELS)) ?? fetchedModel;
         if (!isObject(modelSnapshot)) {
             throw new Error('Model snapshot is unavailable');
         }
@@ -260,7 +227,7 @@ const persistModelDetailSnapshots = (modelId: string | null, model: ModelDetailE
         writeSnapshot(MODEL_STORAGE_PREFIX, modelId, toJsonCompatibleValue(model));
     }
     if (parameters) {
-        writeSnapshot(PARAMETER_STORAGE_PREFIX, modelId, serializeModelDetailParameterPayload(parameters));
+        writeSnapshot(PARAMETER_STORAGE_PREFIX, modelId, serializeModelParameterPayload(parameters));
     }
 };
 

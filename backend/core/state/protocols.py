@@ -51,7 +51,13 @@ class AuthoritativePluginStateTransitionReceipt:
 
 
 class RestartStateManagerProtocol(Protocol):
-    async def require_restart(self, reason: str, source: str = "unknown") -> None: ...
+    async def require_restart(
+        self, reason: str, source: str = "unknown", *, host_reboot: bool = False
+    ) -> None: ...
+
+    def effective_target(self) -> str | None: ...
+
+    async def set_backend_reboot_required(self, required: bool) -> bool: ...
 
     async def clear_restart_requirement(self, reason: str = "restart_completed") -> None: ...
 
@@ -73,7 +79,11 @@ class RestartStateManagerProtocol(Protocol):
 
 
 class SystemRestartRequesterProtocol(Protocol):
-    async def require_restart(self, reason: str, source: str = "unknown") -> None: ...
+    async def set_backend_reboot_required(self, required: bool) -> None: ...
+
+    async def require_restart(
+        self, reason: str, source: str = "unknown", *, host_reboot: bool = False
+    ) -> None: ...
 
 
 class SearchDataStoreProtocol(Protocol):

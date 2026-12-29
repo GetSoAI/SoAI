@@ -4,7 +4,7 @@
 import { OAUTH_STATUSES, type OauthStatus } from '@core/api/contracts/oauthContracts.ts';
 import { isAllowedStringValue } from '@core/types/payloadValueReaders.ts';
 
-const SETTINGS_OAUTH_TERMINAL_STATUSES: readonly OauthStatus[] = ['ready', 'auth_required', 'insufficient_scope', 'expired', 'error'];
+const SETTINGS_OAUTH_TERMINAL_STATUSES: readonly OauthStatus[] = ['ready', 'insufficient_scope', 'expired', 'error'];
 const SETTINGS_OAUTH_ACTION_BLOCKED_STATUSES: readonly OauthStatus[] = ['auth_required', 'insufficient_scope', 'expired', 'error'];
 const SETTINGS_OAUTH_WARNING_STATUSES: readonly OauthStatus[] = ['auth_required', 'insufficient_scope', 'expired'];
 

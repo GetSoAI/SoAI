@@ -42,6 +42,7 @@ const PAGE_PANE_STORAGE_KEY = 'soai.pagePanes';
 class PagePanePersistence {
     readonly #readSlots: () => Iterable<PagePaneSlot>;
     readonly #readFocus: () => string | null;
+    readonly #readWeights: () => ReadonlyMap<string, number>;
     readonly #writes = new SequenceToken();
     readonly #changes = new ChangeNotificationSource();
     #dependencies: PagePanePersistenceDependencies | null = null;
@@ -50,9 +51,10 @@ class PagePanePersistence {
     #invalidationFailed = false;
     #invalidating = false;
 
-    constructor(readSlots: () => Iterable<PagePaneSlot>, readFocus: () => string | null) {
+    constructor(readSlots: () => Iterable<PagePaneSlot>, readFocus: () => string | null, readWeights: () => ReadonlyMap<string, number>) {
         this.#readSlots = readSlots;
         this.#readFocus = readFocus;
+        this.#readWeights = readWeights;
     }
 
     configure(dependencies: PagePanePersistenceDependencies): void {
@@ -159,7 +161,7 @@ class PagePanePersistence {
         const session = this.#session;
         const dependencies = this.#dependencies;
         if (!session || !dependencies || session.phase !== 'ready' || !this.#isCurrent(session)) return;
-        const captured = capturePagePaneLayout(this.#readSlots(), this.#readFocus(), session.identity, dependencies.parseRoute);
+        const captured = capturePagePaneLayout(this.#readSlots(), this.#readFocus(), this.#readWeights(), session.identity, dependencies.parseRoute);
         const canMutate = (): boolean => this.#writes.isActive(token) && session.phase === 'ready' && this.#isCurrent(session) && this.#writes.isActive(token);
         if (!canMutate()) return;
         if (captured.type === 'unavailable') {
@@ -180,7 +182,7 @@ class PagePanePersistence {
         const dependencies = this.#dependencies;
         if (!session || !dependencies || !this.canRecover) return null;
         const token = this.#writes.next();
-        const captured = capturePagePaneLayout(this.#readSlots(), this.#readFocus(), session.identity, dependencies.parseRoute);
+        const captured = capturePagePaneLayout(this.#readSlots(), this.#readFocus(), this.#readWeights(), session.identity, dependencies.parseRoute);
         if (!this.#isCurrent(session) || !this.#writes.isActive(token)) return null;
         if (captured.type === 'unavailable') {
             this.#setStatus(captured.reason);
@@ -197,7 +199,7 @@ class PagePanePersistence {
             requiresConfirmation: ownership === 'foreign' || ownership === 'incompatible' || (stored.type === 'invalid' && stored.reason === 'size') || session.phase === 'restore-failed',
             commit: () => {
                 if (!this.#isCurrent(session) || !this.#writes.isActive(token) || !this.canRecover) return;
-                const current = capturePagePaneLayout(this.#readSlots(), this.#readFocus(), session.identity, dependencies.parseRoute);
+                const current = capturePagePaneLayout(this.#readSlots(), this.#readFocus(), this.#readWeights(), session.identity, dependencies.parseRoute);
                 if (current.type !== 'record' || !deepEqual(current.record, captured.record, { nullishEqual: false })) return;
                 if (!this.#isCurrent(session) || !this.#writes.isActive(token)) return;
                 this.#write(captured.record, session, this.#writes.next(), stored);

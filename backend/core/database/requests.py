@@ -29,8 +29,10 @@ __all__ = (
     "ManualCompactionTerminalCommitRequest",
     "ManualCompactionTerminalCommitResult",
     "RecordToolCallLiveEventRequest",
+    "SubagentParentToolCallFinalizationResult",
     "UpdateRAGConfigRequest",
     "UpdateRAGConfigWithDefaultsRequest",
+    "UpdateSubagentChildToolCallRequest",
     "WriteAgentTurnStateRequest",
 )
 
@@ -62,6 +64,7 @@ class CreateToolCallRequest:
     created_at_ms: int | None = None
     completed_at_ms: int | None = None
     exclusive_claim: bool = False
+    return_committed_claim: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,6 +168,21 @@ class RecordToolCallLiveEventRequest:
     tool_result: str | None = None
     error_message: str | None = None
     completed_at_ms: int | None = None
+    expected_running_storage_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class UpdateSubagentChildToolCallRequest:
+    conv_id: str
+    assistant_turn_at_ms: int
+    model_variant_index: int
+    parent_call_id: str
+    child_call_id: str
+    owner_task_id: str
+    status: str
+    duration_ms: int
+    error_message: str | None
+    tool_result: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -281,3 +299,9 @@ class UpdateRAGConfigWithDefaultsRequest:
     user_id: int
     expected_embedding_selector: str | None = None
     require_matching_embedding_selector: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class SubagentParentToolCallFinalizationResult:
+    row: JSONDict | None
+    corruption_message: str | None = None

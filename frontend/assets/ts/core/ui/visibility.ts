@@ -29,18 +29,6 @@ export const setVisibilityState = (element: HTMLElement | null, visible: boolean
     dom.flush();
 };
 
-export const setElementVisibility = (element: HTMLElement | null, visible: boolean): void => {
-    setVisibilityState(element, visible);
-};
-
-export const showElement = (element: HTMLElement | null): void => {
-    setElementVisibility(element, true);
-};
-
-export const hideElement = (element: HTMLElement | null): void => {
-    setElementVisibility(element, false);
-};
-
 export const toggleHidden = (element: HTMLElement | null, isHidden: boolean): void => {
     setVisibilityState(element, !isHidden);
 };

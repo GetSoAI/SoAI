@@ -8,7 +8,7 @@
         }
 
         :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr {
-            grid-template-columns: var(--file-explorer-select-col-width) auto auto 1fr;
+            grid-template-columns: var(--file-explorer-select-col-width) repeat(2, fit-content(25%)) minmax(0, 1fr);
             grid-template-rows: auto auto;
             column-gap: var(--space-1);
             row-gap: var(--space-05);
@@ -18,21 +18,8 @@
             border-bottom: var(--border-width-1) solid var(--glass-border-strong);
         }
 
-        :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr:nth-of-type(odd) {
-            background: var(--alternating-grey-light);
-        }
-
-        :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr:nth-of-type(even) {
-            background: var(--alternating-grey-dark);
-        }
-
         :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr.session-recent-row {
-            background: var(--surface-collection-row-background);
             border-bottom-color: var(--border-collection-row);
-        }
-
-        :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr.session-recent-row:hover {
-            background: var(--glass-surface-interactive-hover);
         }
 
         :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body td {
@@ -47,6 +34,10 @@
             display: flex;
             align-items: center;
             justify-content: center;
+        }
+
+        :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr > td:has(> .file-explorer-row-select) {
+            align-self: stretch;
         }
 
         :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr > td:nth-child(2) {
@@ -69,10 +60,6 @@
         :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr > td:nth-child(5) {
             grid-column: 4 / -1;
             grid-row: 2;
-            min-width: 0;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
         }
 
         :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr:nth-of-type(odd) td,
@@ -84,34 +71,15 @@
         :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr:has(.file-explorer-empty-row) {
             grid-template-columns: 1fr;
             grid-template-rows: auto;
-            min-height: 100%;
             padding: 0;
             border-bottom: 0;
             border-radius: var(--border-radius);
             overflow: hidden;
         }
 
-        :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr[data-collection-loader] {
-            grid-template-columns: 1fr;
-            grid-template-rows: auto;
-        }
-
         :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr > td.file-explorer-empty-row:nth-child(1) {
             grid-column: 1 / -1;
             grid-row: 1;
-            min-height: 100%;
-        }
-
-        :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr[data-collection-loader] > td:nth-child(1) {
-            grid-column: 1 / -1;
-            grid-row: 1;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-
-        :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr:not(:has(.file-explorer-empty-row)):hover {
-            background: var(--glass-surface-interactive-hover);
         }
 
         :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-entry-name {
@@ -132,7 +100,8 @@
             color: var(--text-secondary);
             font-size: var(--font-size-compact-plus);
             padding: 0 var(--space-1);
-            white-space: nowrap;
+            white-space: normal;
+            overflow-wrap: anywhere;
         }
 
         :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-layout[data-view-mode='list'] .file-explorer-meta-cell--directory-size {

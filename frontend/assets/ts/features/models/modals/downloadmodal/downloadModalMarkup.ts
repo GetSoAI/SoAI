@@ -70,7 +70,7 @@ const buildDownloadModalBody = (page: DownloadModalViewHost): TrustedHtml => {
                     <div class="form-row-split form-row-split--search">
                         <div class="form-col-main">
                             <div class="searchbar-container searchbar-container--collection">
-                                <input type="text" id="${modalUiId(modalId, 'model-search-input')}" class="form-input searchbar-input" placeholder="" autocomplete="off">
+                                <input type="text" id="${modalUiId(modalId, 'model-search-input')}" aria-describedby="${modalUiId(modalId, 'model-search-help')}" class="form-input searchbar-input" placeholder="" autocomplete="off">
                                 ${renderSearchFieldActions()}
                             </div>
                         </div>
@@ -78,8 +78,8 @@ const buildDownloadModalBody = (page: DownloadModalViewHost): TrustedHtml => {
                             <button class="ui-button" id="${modalUiId(modalId, 'model-search-button')}" type="button" aria-label="${uiAttr(i18n.t('models.modal.addModel.searchButton'))}" data-tooltip="${uiAttr(i18n.t('models.modal.addModel.searchButton'))}" disabled data-modal-localize="text aria-label data-tooltip">${i18n.t('models.modal.addModel.searchButton')}</button>
                         </div>
                     </div>
-                    <div class="form-help" data-modal-localize="text">${i18n.t('models.modal.addModel.searchHelp')}</div>
-                    <div class="u-hidden model-search-results" id="${modalUiId(modalId, 'model-search-results')}"></div>
+                    <div id="${modalUiId(modalId, 'model-search-help')}" class="form-help" data-modal-localize="text">${i18n.t('models.modal.addModel.searchHelp')}</div>
+                    <div class="u-hidden model-search-results ui-modal-grid" id="${modalUiId(modalId, 'model-search-results')}"></div>
                 </div>
                 <div id="${modalUiId(modalId, 'download-plugin-warning')}" class="form-disclaimer u-hidden"></div>
                 <div class="form-group u-hidden model-id-group" id="${modalUiId(modalId, 'model-id-group')}">
@@ -121,11 +121,11 @@ const buildDownloadModalBody = (page: DownloadModalViewHost): TrustedHtml => {
                 <div class="form-group u-hidden" id="${modalUiId(modalId, 'repository-link-group')}">
                     <label data-modal-localize="text">${i18n.t('models.modal.addModel.repositoryLabel')}</label>
                     <div class="repository-link-display">
-                        <a id="${modalUiId(modalId, 'repository-link')}" href="#" target="_blank" rel="noopener noreferrer" class="repository-link">
+                        <a id="${modalUiId(modalId, 'repository-link')}" href="#" target="_blank" rel="noopener noreferrer" class="ui-icon-link external-link-confirmation" data-external-link-type="model-repository">
                             ${page.getIconSync('external-link', { size: 16, strokeWidth: 1.5 })}<span id="${modalUiId(modalId, 'repository-link-text')}"></span>
                         </a>
                     </div>
-                    <div id="${modalUiId(modalId, 'repository-badges-container')}" class="repository-badges-container"></div>
+                    <div id="${modalUiId(modalId, 'repository-badges-container')}" class="repository-badges-container ui-model-type-badges"></div>
                 </div>
                 `
             })}
@@ -191,8 +191,8 @@ const buildDownloadModalBody = (page: DownloadModalViewHost): TrustedHtml => {
         ${renderModalFooter(
             uiHtml`
             <span class="download-model-selected-model-label" data-modal-localize="text">${i18n.t('models.modal.addModel.selectedLabel')}</span>
-            <span class="download-model-selected-model-id"></span>
-            <span class="download-model-selected-model-quant"></span>
+            <span data-tooltip-overflow="text" class="download-model-selected-model-id"></span>
+            <span data-tooltip-overflow="text" class="download-model-selected-model-quant"></span>
         `,
             {
                 className: 'download-model-selected-model-bar u-hidden',

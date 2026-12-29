@@ -1,15 +1,17 @@
 /* SoAI - Logging feature log stream service events [frontend/assets/ts/features/logging/logstreamservice/events.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { LogStreamError } from '@core/realtime/streammanager/transport/logStreamError.ts';
+import { readLogStreamPolicy, type LogStreamPolicy } from '@core/realtime/eventcontracts/logStreamContracts.ts';
+import { DEFAULT_LOG_SOURCE, getNow, RECONNECT_NOTICE_DELAY_MS } from '@features/logging/logstreamservice/constants.ts';
+import { LogStreamError, resolveLogStreamErrorRecovery } from '@core/realtime/streammanager/transport/logStreamError.ts';
+import { SnapshotError } from '@core/websocketclient/snapshotManager.ts';
 import { APIError, isNetworkError } from '@core/apiError.ts';
 import { shouldReportReconnectAttempt } from '@core/websocketclient/WebSocketReconnectScheduler.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import { isArray, isFunction, isObject } from '@core/typeGuards.ts';
 import type { TelemetryFields } from '@core/telemetry/contracts.ts';
-import { getNow, RECONNECT_NOTICE_DELAY_MS } from '@features/logging/logstreamservice/constants.ts';
-import { type LogStreamLogger } from '@features/logging/logstreamservice/actions.ts';
+import { notifySubscribers, type LogStreamLogger } from '@features/logging/logstreamservice/actions.ts';
 import { normalizeStreamEventType, normalizeStreamMessage } from '@features/logging/logstreamservice/mappers.ts';
 import { handleLogBatch, handleSingleLogLine, type StreamUpdateContext } from '@features/logging/logstreamservice/streamUpdateHandlers.ts';
 import type { LogStreamEvent, StreamManagerWithLogs, StreamSubscriptionHandle } from '@features/logging/logstreamservice/types.ts';
@@ -56,6 +58,9 @@ const teardownStreamConnection = (context: Pick<StreamConnectionContext, 'state'
     }
     context.state.teardownInProgress = true;
     try {
+        context.state.historyCurrent = false;
+        context.state.fulfilledHistoryLimit = 0;
+        context.state.connectionHistoryLimit = 0;
         context.state.connectionGeneration += 1;
         context.state.connectionAbort?.abort();
         context.state.connectionAbort = null;
@@ -65,7 +70,7 @@ const teardownStreamConnection = (context: Pick<StreamConnectionContext, 'state'
         context.state.isConnected = false;
         clearReconnectNotice(context);
         context.state.connectionStartedAt = 0;
-        closeStreamSubscriptionHandle(handle, streamManager, detachOnly);
+        closeStreamSubscriptionHandle(handle, streamManager, context.state.snapshotMeta.source === DEFAULT_LOG_SOURCE ? false : detachOnly);
     } finally {
         context.state.teardownInProgress = false;
     }
@@ -134,16 +139,21 @@ const handleStreamError = (context: StreamConnectionContext, error: Error): void
         return;
     }
     const awaitingConnection = error instanceof LogStreamError && error.recovery === 'await-connection';
-    const retryable = error instanceof LogStreamError ? error.recovery === 'retry' : isNetworkError(error) || (error instanceof APIError && error.status >= 500);
+    const retryable = error instanceof LogStreamError ? error.recovery === 'retry' : error instanceof SnapshotError ? resolveLogStreamErrorRecovery(error.code) === 'retry' : isNetworkError(error) || (error instanceof APIError && error.status >= 500);
     if (!awaitingConnection) teardownStreamConnection(context, state.connectionHandle, state.streamManager, true);
     state.isConnected = false;
     state.recoveryStopped = !retryable;
     context.publishMetric('logs.stream.error', 1, { source: state.snapshotMeta.source });
     const generation = state.connectionGeneration;
-    context.notify({ type: 'connection', status: 'error' });
+    const scopedError = error instanceof LogStreamError || error instanceof SnapshotError ? error : null;
+    context.notify({ type: 'connection', status: 'error', recovery: awaitingConnection ? 'await-connection' : retryable ? 'retry' : 'stop', ...(scopedError?.code ? { code: scopedError.code } : {}), ...(scopedError?.traceId ? { traceId: scopedError.traceId } : {}) });
     if (generation !== state.connectionGeneration || state.subscribers.size === 0 || state.recoverySuspended) return;
     if (retryable) scheduleRecovery(context, error);
     else context.logger.logWarn('Log stream unavailable', error);
+};
+
+const notifyPolicy = (context: StreamUpdateContext, policy: LogStreamPolicy): void => {
+    notifySubscribers(context.state, { type: 'policy', ...policy }, context.logger, context.publishMetric);
 };
 
 const handleStreamUpdate = (context: StreamUpdateContext, payload: JsonValue | null | undefined, type: JsonValue | null | undefined, raw: JsonValue | null | undefined): void => {
@@ -152,6 +162,13 @@ const handleStreamUpdate = (context: StreamUpdateContext, payload: JsonValue | n
         return;
     }
     const normalizedType = normalizeStreamEventType(message.type);
+    if (normalizedType === 'logstreamsubscribed' && message.payload && context.state.snapshotMeta.source === DEFAULT_LOG_SOURCE) {
+        const policy = readLogStreamPolicy(message.payload);
+        context.state.lastReceivedSequence = context.state.policy?.handlerId === policy.handlerId ? Math.max(context.state.lastReceivedSequence, policy.watermark) : policy.watermark;
+        context.state.policy = policy;
+        notifyPolicy(context, policy);
+        return;
+    }
     if (normalizedType === 'logbatch') {
         const payloadValue = message.payload;
         const entries = payloadValue?.['entries'];
@@ -159,7 +176,7 @@ const handleStreamUpdate = (context: StreamUpdateContext, payload: JsonValue | n
             context.logger.logWarn('Received log batch without entries array', message.payload);
             return;
         }
-        handleLogBatch(context, entries, payloadValue?.['source'], payloadValue?.['mode']);
+        handleLogBatch(context, entries, payloadValue?.['source'], payloadValue?.['mode'], payloadValue);
         return;
     }
     if (normalizedType === 'logline') {

@@ -41,8 +41,8 @@ const buildCopyableMessageText = (dependencies: ChatMessageCopyDependencies, mes
     return parts.join('\n\n').trim();
 };
 
-const copyMessageText = async (dependencies: ChatMessageCopyDependencies, message: ChatMessage): Promise<void> => {
-    const text = buildCopyableMessageText(dependencies, message);
+const copyMessageText = async (dependencies: ChatMessageCopyDependencies, message: ChatMessage | string): Promise<void> => {
+    const text = typeof message === 'string' ? message : buildCopyableMessageText(dependencies, message);
     await copyTextWithNotification(dependencies, 'chat:copyMessageText', text, i18n.t('chat.message.copied'));
 };
 

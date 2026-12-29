@@ -3,20 +3,20 @@
 
 import type { FileExplorerBatchUploadResponse, FileExplorerUploadResponse } from '@core/api/contracts/fileExplorerContractTypes.ts';
 import { downloadAuthenticatedResponse } from '@core/api/authenticatedDownload.ts';
-import { resolveOperationCauseMessage } from '@core/errors/operationCausePresentation.ts';
+import { resolveHandledOperationCause } from '@core/operationErrorNotifier.ts';
 import { isFileExplorerOperationActive, requireFileExplorerOperation } from '@pages/fileexplorer/guards/fileExplorerOperationAdmissionDomain.ts';
-import { ensureError } from '@core/errors/coerce.ts';
-import { joinVirtualPath, parentVirtualPath, toVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
+import { ensureError, isErrorHttpStatus } from '@core/errors/coerce.ts';
+import { downloadFileExplorerPath } from '@core/fileexplorerbrowser/pathDownload.ts';
+import { joinVirtualPath, parentVirtualPath, toVirtualPath, normalizeFileExplorerRenameLeaf, validateFileExplorerRenameLeaf } from '@core/fileexplorerbrowser/paths.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { isAbortError } from '@core/errors/abort.ts';
-import { registerDirtyStateGuard } from '@core/navigationGuards.ts';
-import { navigationResult } from '@core/navigationMiddleware.ts';
+import { runBackgroundFileTransfer } from '@core/api/backgroundFileTransfer.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { FILE_EXPLORER_HTTP_STATUS_MESSAGES } from '@core/api/statusMessageCatalog.ts';
 import { createDedupingOperationFailureReporter, type DedupingOperationFailureReporter } from '@core/ui/notifications/operationFailure.ts';
 import { requireDialogsService } from '@core/ui/modals/dialogs/service.ts';
-import { notifyFileExplorerBrowserError } from '@pages/fileexplorer/controllers/fileExplorerHttpErrorController.ts';
-import { filenameFromPath, normalizeFileExplorerRenameLeaf, toFiles, validateFileExplorerRenameLeaf } from '@pages/fileexplorer/controllers/fileExplorerOperations.ts';
+import { reportFileExplorerOperationFailure } from '@pages/fileexplorer/controllers/fileExplorerHttpErrorController.ts';
+import { filenameFromPath, toFiles } from '@pages/fileexplorer/controllers/fileExplorerOperations.ts';
 import type { FileExplorerRecentUploadController } from '@pages/fileexplorer/controllers/FileExplorerRecentUploadController.ts';
 import type { FileExplorerSelectionModel } from '@pages/fileexplorer/state/FileExplorerSelectionState.ts';
 import type { FileExplorerControllerHost, FileExplorerSelectionProvider, FileExplorerUploadMarkerSession, FileExplorerUploadUi } from '@pages/fileexplorer/types.ts';
@@ -56,10 +56,8 @@ class FileExplorerOperationsController {
     }
 
     async uploadFiles(files: FileList): Promise<void> {
-        let releaseProtection: (() => void) | null = null;
         try {
             this.#requireActive();
-            releaseProtection = registerDirtyStateGuard(() => navigationResult.block('file-upload-active'), { owner: this.#host.owner, hasUnsavedChanges: () => true, isDestructionBlocked: () => true, getProtectionRevision: () => 0 });
             const fileList = toFiles(files);
             const destinationPath = this.#selection.getCurrentPath();
             const uploadSession = this.#recentUploads.beginUploadSession();
@@ -75,20 +73,17 @@ class FileExplorerOperationsController {
             if (fileList.length === 1 && !hasDirectoryHierarchy) {
                 const file = fileList[0];
                 if (!file) throw new Error('Upload file is required');
-                response = await this.#host.api.upload(file, destinationPath);
+                response = await runBackgroundFileTransfer(() => this.#host.api.upload(file, destinationPath));
             } else {
-                response = await this.#host.api.uploadBatch(fileList, relativePaths, destinationPath);
+                response = await runBackgroundFileTransfer(() => this.#host.api.uploadBatch(fileList, relativePaths, destinationPath));
             }
-            if (!isFileExplorerOperationActive(this.#host, this.#disposed)) {
-                return;
-            }
-            const uploadMarked = this.#recentUploads.markUploadResponse(uploadSession, response);
+            const uploadMarked = isFileExplorerOperationActive(this.#host, this.#disposed) && this.#recentUploads.markUploadResponse(uploadSession, response);
             if ('failed' in response && response.failed > 0) {
                 const causes = [
                     ...new Set(
                         response.results
                             .filter((result) => !result.success)
-                            .map((result) => resolveOperationCauseMessage(result.code ?? null))
+                            .map((result) => resolveHandledOperationCause(result))
                             .filter((message) => message !== null)
                     )
                 ].join(' ');
@@ -103,12 +98,8 @@ class FileExplorerOperationsController {
             }
             await this.#refreshRetainingMarks(uploadSession, uploadMarked);
         } catch (error) {
-            if (!isFileExplorerOperationActive(this.#host, this.#disposed)) {
-                return;
-            }
-            this.#handleError(ensureError(error), 'File Explorer upload failed');
-        } finally {
-            releaseProtection?.();
+            if (isAbortError(error) || isErrorHttpStatus(error, 499)) return;
+            reportFileExplorerOperationFailure(this.#host, ensureError(error), 'File Explorer upload failed');
         }
     }
 
@@ -128,7 +119,7 @@ class FileExplorerOperationsController {
             if (!isFileExplorerOperationActive(this.#host, this.#disposed)) {
                 return;
             }
-            this.#handleError(ensureError(error), 'File Explorer mkdir failed');
+            reportFileExplorerOperationFailure(this.#host, ensureError(error), 'File Explorer mkdir failed');
         }
     }
 
@@ -137,7 +128,7 @@ class FileExplorerOperationsController {
             this.#requireActive();
             const destination = toVirtualPath(path);
             const uploadSession = this.#recentUploads.beginUploadSession();
-            await this.#host.api.write(destination, content);
+            await this.#host.api.write(destination, content, { overwrite: false });
             if (!isFileExplorerOperationActive(this.#host, this.#disposed)) {
                 return;
             }
@@ -148,16 +139,16 @@ class FileExplorerOperationsController {
             if (!isFileExplorerOperationActive(this.#host, this.#disposed)) {
                 return;
             }
-            this.#handleError(runtimeError, 'File Explorer create file failed');
+            reportFileExplorerOperationFailure(this.#host, runtimeError, 'File Explorer create file failed');
             throw runtimeError;
         }
     }
 
-    async writeFile(path: string, content: string): Promise<void> {
+    async writeFile(path: string, content: string, expectedSha256: string): Promise<void> {
         try {
             this.#requireActive();
             const normalized = toVirtualPath(path);
-            await this.#host.api.write(normalized, content);
+            await this.#host.api.write(normalized, content, { expectedSha256 });
             if (!isFileExplorerOperationActive(this.#host, this.#disposed)) {
                 return;
             }
@@ -167,18 +158,18 @@ class FileExplorerOperationsController {
             if (!isFileExplorerOperationActive(this.#host, this.#disposed)) {
                 return;
             }
-            this.#handleError(runtimeError, 'File Explorer write failed');
+            reportFileExplorerOperationFailure(this.#host, runtimeError, 'File Explorer write failed');
             throw runtimeError;
         }
     }
 
-    async movePath(sourcePath: string, destinationPath: string): Promise<void> {
+    async movePath(sourcePath: string, destinationPath: string, expectedSha256?: string): Promise<void> {
         const source = toVirtualPath(sourcePath);
         const destination = toVirtualPath(destinationPath);
         if (source === destination) {
             throw new Error('File Explorer move requires different source and destination paths');
         }
-        await this.#commitMove(source, destination, false);
+        await this.#commitMove(source, destination, false, expectedSha256);
     }
 
     async renamePath(sourcePath: string, newLeafName: string): Promise<void> {
@@ -194,11 +185,12 @@ class FileExplorerOperationsController {
         await this.#commitMove(source, destination, true);
     }
 
-    async #commitMove(source: string, destination: string, renamed: boolean): Promise<void> {
+    async #commitMove(source: string, destination: string, renamed: boolean, expectedSha256?: string): Promise<void> {
         const capturedSelection = this.#selectionModel.captureSelection([source]);
         try {
             this.#requireActive();
-            await this.#host.api.move(source, destination);
+            if (expectedSha256) await this.#host.api.move(source, destination, { expectedSha256 });
+            else await this.#host.api.move(source, destination);
             if (!isFileExplorerOperationActive(this.#host, this.#disposed)) {
                 return;
             }
@@ -210,7 +202,7 @@ class FileExplorerOperationsController {
             if (!isFileExplorerOperationActive(this.#host, this.#disposed)) {
                 return;
             }
-            this.#handleError(runtimeError, renamed ? 'File Explorer rename failed' : 'File Explorer move failed');
+            reportFileExplorerOperationFailure(this.#host, runtimeError, renamed ? 'File Explorer rename failed' : 'File Explorer move failed');
             throw runtimeError;
         }
     }
@@ -221,9 +213,10 @@ class FileExplorerOperationsController {
             owner: this.#host.owner,
             title: i18n.t('fileExplorer.confirmations.deleteTitle'),
             message: i18n.t('fileExplorer.confirmations.deleteMessage', { path: normalizedPath }),
+            irreversible: true,
             confirmText: i18n.t('fileExplorer.confirmations.confirmDelete'),
             cancelText: i18n.t('common.cancel'),
-            variant: 'danger'
+            variant: 'delete'
         });
         if (!confirmed) {
             return 'cancelled';
@@ -247,12 +240,7 @@ class FileExplorerOperationsController {
         try {
             this.#requireActive();
             const normalizedPath = toVirtualPath(path);
-            const responseValue = await this.#host.api.download(normalizedPath, options);
-            if (!isFileExplorerOperationActive(this.#host, this.#disposed)) {
-                return;
-            }
-            const filename = filenameFromPath(path);
-            await downloadAuthenticatedResponse(responseValue, { filename });
+            await downloadFileExplorerPath(this.#host.api, normalizedPath, { signal: options.signal, isCurrent: () => isFileExplorerOperationActive(this.#host, this.#disposed) });
             if (!isFileExplorerOperationActive(this.#host, this.#disposed)) {
                 return;
             }
@@ -261,7 +249,7 @@ class FileExplorerOperationsController {
             if (!isFileExplorerOperationActive(this.#host, this.#disposed)) {
                 return;
             }
-            this.#handleError(ensureError(error), 'File Explorer download failed');
+            reportFileExplorerOperationFailure(this.#host, ensureError(error), 'File Explorer download failed');
         }
     }
 
@@ -279,7 +267,7 @@ class FileExplorerOperationsController {
             this.#host.showNotification(i18n.t('fileExplorer.notifications.downloadSelectionSuccess', { count: normalizedPaths.length }), 'download');
         } catch (error) {
             if (!isFileExplorerOperationActive(this.#host, this.#disposed)) return;
-            this.#handleError(ensureError(error), 'File Explorer selection download failed');
+            reportFileExplorerOperationFailure(this.#host, ensureError(error), 'File Explorer selection download failed');
         }
     }
 
@@ -302,14 +290,6 @@ class FileExplorerOperationsController {
             errorHandler.warn('FileExplorer', 'File mutation committed before the view refresh failed', ensureError(error));
             this.#host.showNotification(i18n.t('fileExplorer.errors.changeRefreshFailed'), 'warning');
         }
-    }
-
-    #handleError(error: Error, context: string): void {
-        if (isAbortError(error)) return;
-        if (notifyFileExplorerBrowserError(this.#host, error)) {
-            return;
-        }
-        this.#host.handleError(error, context, { notify: true });
     }
 
     #requireActive(): void {

@@ -4,13 +4,13 @@
 import { readTrimmedInputValue, readTrimmedSelectValue } from '@core/dom/formValues.ts';
 import { dom } from '@core/dom/dom.ts';
 import { FIELD_MODIFIED_CLASS } from '@core/forms/fieldSurface.ts';
-import { FieldStateTracker } from '@core/forms/fieldStateTracker.ts';
+import { createBaselineFieldStateTracker } from '@core/forms/formChangeSurfaceTracker.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { clearMcpToolChangeSurfaces, syncMcpToolChangeSurfaces } from '@core/mcp/toolChangeSurfaces.ts';
 import type { McpFormValues } from '@core/mcp/configTypes.ts';
 import { modalUiSelector } from '@core/modals/uiIds.ts';
 import { setFieldErrorMessage } from '@core/ui/forms/fieldError.ts';
-import { clearStatusSurface, setStatusSurface } from '@core/ui/statusSurface.ts';
+import { setCalloutMessage } from '@core/ui/callout.ts';
 import { AUTOMATION_CONFIGURATION_MODAL_ID } from '@features/automation/public.ts';
 import type { AutomationConfigurationFieldErrorTarget } from '@pages/automation/controllers/configurationmodal/AutomationConfigurationFormUi.ts';
 import { AUTOMATION_EDITOR_ISSUE_FIELDS, type AutomationEditorIssueField, type AutomationEditorValidation } from '@pages/automation/controllers/configurationmodal/AutomationEditorValidationDomain.ts';
@@ -31,8 +31,7 @@ interface AutomationConfigurationFieldStateDependencies {
 class AutomationConfigurationFieldStateController {
     readonly #dependencies: AutomationConfigurationFieldStateDependencies;
     readonly #modal: HTMLElement;
-    readonly #tracker: FieldStateTracker;
-    readonly #baseline = new Map<string, string>();
+    readonly #fieldState: ReturnType<typeof createBaselineFieldStateTracker>;
     readonly #touched = new Set<string>();
     #mcpBaseline: McpFormValues | null = null;
     #revealAll = false;
@@ -40,10 +39,10 @@ class AutomationConfigurationFieldStateController {
     constructor(dependencies: AutomationConfigurationFieldStateDependencies) {
         this.#dependencies = dependencies;
         this.#modal = dependencies.modal;
-        this.#tracker = new FieldStateTracker({
-            getElement: (key: string) => dom.resolve(selectorForField(key), this.#modal),
-            getCurrentValue: (key: string) => this.#readValue(key),
-            getOriginalValue: (key: string) => this.#baseline.get(key) ?? ''
+        this.#fieldState = createBaselineFieldStateTracker({
+            keys: FIELD_KEYS,
+            getElement: (key) => dom.resolve(selectorForField(key), this.#modal),
+            read: (key) => this.#readValue(key)
         });
         this.#resetBaseline();
     }
@@ -53,12 +52,9 @@ class AutomationConfigurationFieldStateController {
     }
 
     #resetBaseline(): void {
-        this.#baseline.clear();
         this.#touched.clear();
         this.#revealAll = false;
-        for (const key of FIELD_KEYS) {
-            this.#baseline.set(key, this.#readValue(key));
-        }
+        this.#fieldState.captureBaseline();
         this.#mcpBaseline = this.#readMcpValues();
         this.sync();
     }
@@ -101,12 +97,12 @@ class AutomationConfigurationFieldStateController {
     sync(validation: AutomationEditorValidation = this.#dependencies.validate()): AutomationEditorValidation {
         const invalidTurns = new Set(validation.invalidTurnIndexes);
         for (const key of FIELD_KEYS) {
-            this.#tracker.update(key);
+            this.#fieldState.tracker.update(key);
         }
         for (const field of AUTOMATION_EDITOR_ISSUE_FIELDS) {
             const issue = validation.issues.find((candidate) => candidate.field === field) ?? null;
             const visibleMessage = issue && (this.#revealAll || this.#touched.has(field)) ? issue.message : null;
-            this.#tracker.setInvalid(field, visibleMessage);
+            this.#fieldState.tracker.setInvalid(field, visibleMessage);
             const target = this.#dependencies.fieldErrors[field];
             if (field === 'turns') {
                 this.#syncTurnErrors(target, visibleMessage, invalidTurns);
@@ -115,9 +111,9 @@ class AutomationConfigurationFieldStateController {
             setFieldErrorMessage(target.control, target.message, visibleMessage);
         }
         if (this.#revealAll && validation.issues.length > 0) {
-            setStatusSurface({ surface: this.#dependencies.validationSummary, message: i18n.t('automation.modal.validation.summary', { count: validation.issues.length }) });
+            setCalloutMessage({ surface: this.#dependencies.validationSummary, message: i18n.t('automation.modal.validation.summary', { count: validation.issues.length }) });
         } else {
-            clearStatusSurface(this.#dependencies.validationSummary);
+            setCalloutMessage({ surface: this.#dependencies.validationSummary, message: null });
         }
         syncMcpToolChangeSurfaces({ modalRoot: this.#modal, baseline: this.#mcpBaseline, current: this.#readMcpValues() });
         dom.resolve(selectorForField('mcp'), this.#modal)?.classList.remove(FIELD_MODIFIED_CLASS);
@@ -125,8 +121,7 @@ class AutomationConfigurationFieldStateController {
     }
 
     clear(): void {
-        this.#tracker.clearAll();
-        this.#baseline.clear();
+        this.#fieldState.clear();
         this.#touched.clear();
         this.#revealAll = false;
         this.#mcpBaseline = null;
@@ -138,7 +133,7 @@ class AutomationConfigurationFieldStateController {
             }
             setFieldErrorMessage(target.control, target.message, null);
         }
-        clearStatusSurface(this.#dependencies.validationSummary);
+        setCalloutMessage({ surface: this.#dependencies.validationSummary, message: null });
         clearMcpToolChangeSurfaces(this.#modal);
         dom.resolve(selectorForField('mcp'), this.#modal)?.classList.remove(FIELD_MODIFIED_CLASS);
     }

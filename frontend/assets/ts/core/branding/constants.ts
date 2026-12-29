@@ -26,6 +26,4 @@ const BASE_BRANDING: BrandingDescriptor = Object.freeze({
 
 const LOGO_TYPES: readonly LogoType[] = ['small', 'ui'];
 const BRAND_VARIANTS: readonly BrandVariant[] = ['standard', 'product'];
-const LOGO_TRANSITION_DURATION_MS = 300;
-
-export { BASE_BRANDING, BRAND_VARIANTS, LOGO_TRANSITION_DURATION_MS, LOGO_TYPES, STANDARD_LOGO_TYPES };
+export { BASE_BRANDING, BRAND_VARIANTS, LOGO_TYPES, STANDARD_LOGO_TYPES };

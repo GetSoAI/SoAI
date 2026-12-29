@@ -103,7 +103,5 @@ const finishContentPreviewTextSave = (state: ContentPreviewSessionState, saveRes
     });
 };
 
-const closeContentPreviewSessionState = (): ContentPreviewClosedSessionState => createClosedContentPreviewSessionState();
-
-export { beginContentPreviewTextSave, closeContentPreviewSessionState, createClosedContentPreviewSessionState, enterContentPreviewTextEditMode, exitContentPreviewTextEditMode, finishContentPreviewTextSave, isContentPreviewTextSessionState, openContentPreviewSessionState };
+export { beginContentPreviewTextSave, createClosedContentPreviewSessionState, enterContentPreviewTextEditMode, exitContentPreviewTextEditMode, finishContentPreviewTextSave, isContentPreviewTextSessionState, openContentPreviewSessionState };
 export type { ContentPreviewSessionState, ContentPreviewTextSessionState };

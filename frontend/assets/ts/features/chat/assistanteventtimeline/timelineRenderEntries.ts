@@ -4,13 +4,14 @@
 import { isArray, isNumber, isString } from '@core/typeGuards.ts';
 import { resolveThinkingDisplayContract } from '@features/chat/assistanteventtimeline/thinkingDisplayContract.ts';
 import type { AssistantChronologyRenderEntry } from '@features/chat/assistanteventtimeline/timelineChronology.ts';
-import { resolveAssistantTimelineActivitySegments, resolveAssistantTimelineOverlays, resolveCollapsedOverrideMap } from '@features/chat/assistanteventtimeline/timelineIndexResolution.ts';
+import { resolveActivityGroupCollapsedKey, resolveAssistantTimelineActivitySegments, resolveAssistantTimelineOverlays, resolveCollapsedOverrideMap } from '@features/chat/assistanteventtimeline/timelineIndexResolution.ts';
 import type { AssistantTimelineIndexState } from '@features/chat/assistanteventtimeline/timelineIndexState.ts';
 import type { ChatMessage, ThinkingTimelineItem, ToolActivityItem } from '@features/chat/ChatTypes.ts';
 import { CONTEXT_COMPACTION_TOOL_LEAF, isRemovedContextCompactionResult } from '@features/chat/message/contextcompaction/detection.ts';
 import { applySubagentChildToolCollapsedOverrides } from '@features/chat/message/messageview/subagentToolCallSegments.ts';
 import type { InlineActionUpdateSegment, InlineThinkingActivitySegment, InlineToolActivitySegment } from '@features/chat/message/messageSegments.ts';
 import { requireAssistantVariantIdentity } from '@core/chat/assistantIdentity.ts';
+import { isTerminalToolActivityStatus } from '@features/chat/toolactivity/toolActivityStatus.ts';
 import { normalizeToolLeafName } from '@features/chat/toolactivity/toolLeafName.ts';
 
 const THINKING_PREFACE_ORDER = 0;
@@ -31,7 +32,7 @@ const resolveRevisionSequence = (signatureSequence: number | undefined, eventSeq
     return eventSequence;
 };
 
-const buildInlineToolSegmentFromItem = (item: ToolActivityItem, nestedCollapsedOverrides: Map<string, boolean>, identity: { assistantTurnTimestamp: number; modelVariantIndex: number }): InlineToolActivitySegment => {
+const buildInlineToolSegmentFromItem = (item: ToolActivityItem, collapsedOverrides: Map<string, boolean>, identity: { assistantTurnTimestamp: number; modelVariantIndex: number }, waitTimingRecovering: boolean): InlineToolActivitySegment => {
     const segment: InlineToolActivitySegment = {
         type: 'inline_tool_activity',
         callId: item.callId,
@@ -42,6 +43,10 @@ const buildInlineToolSegmentFromItem = (item: ToolActivityItem, nestedCollapsedO
         modelVariantIndex: identity.modelVariantIndex,
         collapsed: item.collapsed !== false
     };
+    const groupCollapsed = collapsedOverrides.get(resolveActivityGroupCollapsedKey(item.callId));
+    if (groupCollapsed !== undefined) {
+        segment.groupCollapsed = groupCollapsed;
+    }
     const signatureSequence = resolveRevisionSequence(item.signatureSequence, item.sequenceIndex);
     segment.signatureSequence = signatureSequence;
     if (item.inputArguments !== undefined) {
@@ -51,7 +56,7 @@ const buildInlineToolSegmentFromItem = (item: ToolActivityItem, nestedCollapsedO
         segment.codeDiffs = item.codeDiffs;
     }
     if (item.result !== undefined) {
-        segment.result = normalizeToolLeafName(item.toolName) === 'subagent_spawn' ? applySubagentChildToolCollapsedOverrides(item.result, item.callId, nestedCollapsedOverrides) : item.result;
+        segment.result = normalizeToolLeafName(item.toolName) === 'subagent_spawn' ? applySubagentChildToolCollapsedOverrides(item.result, item.callId, collapsedOverrides) : item.result;
     }
     if (item.error !== undefined) {
         segment.error = item.error;
@@ -62,6 +67,14 @@ const buildInlineToolSegmentFromItem = (item: ToolActivityItem, nestedCollapsedO
     if (item.startedAtMs !== undefined) {
         segment.startedAtMs = item.startedAtMs;
     }
+    if (item.completedAtMs !== undefined && isTerminalToolActivityStatus(item.status)) {
+        if (item.startedAtMs === undefined && item.durationMs !== undefined && item.completedAtMs >= item.durationMs) {
+            segment.startedAtMs = item.completedAtMs - item.durationMs;
+        } else if (item.durationMs === undefined && item.startedAtMs !== undefined && item.completedAtMs >= item.startedAtMs) {
+            segment.durationMs = item.completedAtMs - item.startedAtMs;
+        }
+    }
+    if (item.toolName === 'wait' && (waitTimingRecovering || item.syncStatus === 'out_of_sync')) segment.waitTimingRecovering = true;
     return segment;
 };
 
@@ -146,28 +159,38 @@ const buildThinkingRenderEntries = (timeline: ThinkingTimelineItem[], timelineIn
     return entries;
 };
 
+const withAppearedAt = (entry: AssistantChronologyRenderEntry, timelineIndexState: AssistantTimelineIndexState): AssistantChronologyRenderEntry => {
+    const appearedAtMs = timelineIndexState.eventCreatedAtMsBySequence.get(entry.eventSequence);
+    return appearedAtMs === undefined ? entry : { ...entry, appearedAtMs };
+};
+
 const resolveAssistantTimelineRenderEntries = (message: ChatMessage, timelineIndexState: AssistantTimelineIndexState): AssistantChronologyRenderEntry[] => {
     const overlays = resolveAssistantTimelineOverlays(message, timelineIndexState);
-    const nestedCollapsedOverrides = resolveCollapsedOverrideMap(message.inlineToolCollapsedByCallId);
+    const collapsedOverrides = resolveCollapsedOverrideMap(message.inlineToolCollapsedByCallId);
     const identity = requireAssistantVariantIdentity({
         assistantTurnTimestamp: message.assistantTurnAtMs,
         modelVariantIndex: message.modelVariantIndex,
         context: 'Assistant tool segments'
     });
-    const entries: AssistantChronologyRenderEntry[] = [...resolveAssistantTimelineActivitySegments(timelineIndexState)];
+    const entries: AssistantChronologyRenderEntry[] = resolveAssistantTimelineActivitySegments(timelineIndexState).map((entry) => withAppearedAt(entry, timelineIndexState));
     for (const item of overlays.toolActivity) {
         if (isRemovedContextCompactionToolActivity(item)) {
             continue;
         }
         const eventSequence = requireTimelineSequence(timelineIndexState.toolRenderSequenceByCallId, item.callId, 'tool activity');
-        entries.push({
+        const completedAtMs = timelineIndexState.toolCompletedEventAtMsByCallId.get(item.callId);
+        const entry: AssistantChronologyRenderEntry = {
             contentIndexBefore: item.contentIndexBefore,
             eventSequence,
             revisionSequence: resolveRevisionSequence(item.signatureSequence, eventSequence),
-            segment: buildInlineToolSegmentFromItem(item, nestedCollapsedOverrides, identity)
-        });
+            ...(completedAtMs === undefined ? {} : { completedAtMs }),
+            segment: buildInlineToolSegmentFromItem(item, collapsedOverrides, identity, message.streamWaitTimingRecovery !== undefined)
+        };
+        entries.push(timelineIndexState.toolSourceByCallId.get(item.callId) === 'lifecycle' ? withAppearedAt(entry, timelineIndexState) : entry);
     }
-    entries.push(...buildThinkingRenderEntries(overlays.thinkingTimeline, timelineIndexState));
+    for (const entry of buildThinkingRenderEntries(overlays.thinkingTimeline, timelineIndexState)) {
+        entries.push(withAppearedAt(entry, timelineIndexState));
+    }
     return entries;
 };
 

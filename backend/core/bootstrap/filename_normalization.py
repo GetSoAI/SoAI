@@ -13,6 +13,7 @@ from core.bootstrap.filename_layout import (
     verified_filename_bytes,
 )
 from core.errors.exceptions import ConflictError, StateError
+from core.files.path_policy import is_same_path
 from core.filesystem.atomic_write_primitives import (
     allocate_atomic_temporary_file,
     cleanup_temp_file_on_failure,
@@ -46,6 +47,12 @@ def validate_filename_destinations(
         record.canonical: record
         for record in load_packaged_filenames(previous_root or destination_root)
     }
+    if (
+        is_same_path(incoming_root, destination_root)
+        and not has_pending_filename_cleanup(incoming_root)
+        and normalized_filenames_are_usable(incoming_root)
+    ):
+        return
     for record in load_packaged_filenames(incoming_root):
         verified_filename_bytes(incoming_root, record.original, record.sha256)
         destination = os.path.join(destination_root, record.canonical)

@@ -70,7 +70,7 @@ def prepare_skill_collection(
                     source.read(MAX_UPLOAD_BYTES + 1), filename=filename
                 )
                 packages.append(_stage_package(directory, "", package, content_names, cancellation))
-            elif filename.lower().endswith(".zip"):
+            elif filename.lower().endswith((".zip", ".skill")):
                 for root, package in iter_skill_collection_packages(
                     source, upload_digest=expected_digest, cancellation=cancellation
                 ):

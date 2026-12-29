@@ -4,21 +4,29 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Literal
 
 from core.config.gpu_binding import GPU_BINDING_RUNTIME_CUDA, gpu_binding_selected_device_ids
 from core.config.gpu_binding_devices import (
+    collect_gpu_binding_available_entries,
     resolve_gpu_binding_selected_entries,
     resolve_gpu_binding_visibility_tokens,
 )
 from core.errors.exceptions import ValidationError
+from core.hardware.gpu_inventory_errors import GPUObservationUnavailableError
 from core.hardware.gpu_physical_identity import (
     GPUPhysicalBindingState,
     compare_gpu_physical_identities,
 )
-from core.hardware.gpu_physical_observations import read_gpu_physical_identity, read_gpu_vendor
+from core.hardware.gpu_physical_observations import (
+    gpu_uuid_observation_fields,
+    read_gpu_physical_identity,
+    read_gpu_vendor,
+)
 from core.types.json import JSONDict, JSONValue
 
 __all__ = (
+    "require_exclusive_gpu_uuids",
     "resolve_native_runtime_default_device",
     "resolve_native_execution_devices",
     "native_execution_devices_unchanged",
@@ -160,3 +168,31 @@ def resolve_native_runtime_default_device(
         return matches
     except ValidationError:
         return None
+
+
+def require_exclusive_gpu_uuids(
+    inventory: Mapping[str, JSONValue],
+    selected: list[str],
+    identifiers: list[str],
+    *,
+    runtime: Literal["cuda", "xpu"],
+) -> None:
+    if not selected:
+        return
+    claimed = {identifier.casefold() for identifier in identifiers}
+    for entry in collect_gpu_binding_available_entries(inventory):
+        if entry.get("device_id") in selected:
+            continue
+        fields = (
+            gpu_uuid_observation_fields(entry)
+            if runtime == GPU_BINDING_RUNTIME_CUDA
+            else ("level_zero_uuid",)
+        )
+        for field in fields:
+            value = entry.get(field)
+            observations = value if isinstance(value, list) else [value]
+            for token in observations:
+                if isinstance(token, str) and token.strip().casefold() in claimed:
+                    raise GPUObservationUnavailableError(
+                        "Another GPU claims the selected device UUID."
+                    )

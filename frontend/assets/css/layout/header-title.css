@@ -9,7 +9,7 @@
         opacity: 1;
         visibility: visible;
         transform: translateY(0);
-        font-size: var(--font-size-130);
+        font-size: var(--font-size-125);
         font-weight: 400;
         text-align: start;
         max-width: 24ch;
@@ -43,7 +43,7 @@
         grid-area: 1 / 1;
         transition:
             opacity var(--duration-150) var(--ease-in-out),
-            transform var(--duration-240) var(--ease-emphasized);
+            transform var(--duration-240) var(--ease-in-out);
         will-change: opacity, transform;
     }
 
@@ -55,13 +55,13 @@
 
     .page-title-logo {
         width: auto;
-        height: 26px;
+        height: var(--space-6);
         max-width: 100%;
     }
 
     .page-title-text {
         min-width: 0;
-        overflow: hidden;
+        overflow: clip visible;
         text-overflow: ellipsis;
         opacity: 0;
         transform: translateY(65%);
@@ -84,8 +84,14 @@
         transform: translateY(var(--page-title-navigation-exit-y));
     }
 
-    .page-title.is-navigation-entering {
-        animation: page-title-navigation-enter var(--duration-240) var(--ease-emphasized);
+    .page-title.is-navigation-entering[data-title-pending] {
+        opacity: 0;
+        transition: none;
+    }
+
+    .page-title.is-navigation-entering:not([data-title-pending]) {
+        transition: none;
+        animation: page-title-navigation-enter var(--duration-240) var(--ease-in-out) both;
     }
 
     .page-title:is(.is-navigating, .is-navigation-entering) :is(.page-title-logo-slot, .page-title-text) {
@@ -98,24 +104,23 @@
         visibility: hidden;
     }
 
-    body:has(.page-workspace[data-pane-split='true']) .page-title,
-    body:has(.page-workspace[data-pane-split='true']) .page-title :is(.page-title-logo-slot, .page-title-text) {
+    body :where(.header):has(~ .page-workspace[data-pane-split='true']) .page-title {
         animation: none;
         transition: none;
     }
 
-    body:not(.sidebar-expanded):has(.page-workspace[data-pane-split='true']) .page-title {
+    body:not(.sidebar-expanded) :where(.header):has(~ .page-workspace[data-pane-split='true']) .page-title {
         opacity: 1;
         visibility: visible;
         transform: none;
     }
 
-    body:has(.page-workspace[data-pane-split='true']) .page-title-logo-slot {
+    body :where(.header):has(~ .page-workspace[data-pane-split='true']) .page-title-logo-slot {
         opacity: 1;
         transform: none;
     }
 
-    body:has(.page-workspace[data-pane-split='true']) .page-title-text {
+    body :where(.header):has(~ .page-workspace[data-pane-split='true']) .page-title-text {
         opacity: 0;
     }
 
@@ -136,7 +141,6 @@
             flex-wrap: wrap;
             align-items: center;
             align-content: center;
-            gap: var(--space-3);
         }
 
         .header-left {
@@ -145,7 +149,7 @@
         }
 
         .page-title {
-            font-size: var(--font-size-110);
+            font-size: var(--font-size-105);
             max-width: 20ch;
         }
 
@@ -154,7 +158,6 @@
             justify-content: flex-end;
             align-content: center;
             flex-wrap: wrap;
-            gap: var(--space-3);
         }
 
         .header-right .ui-icon-button:not(.clock-button) {
@@ -179,38 +182,12 @@
     }
 
     @container ui-viewport (width <= 768px) {
-        .header {
-            padding: var(--space-3);
-        }
-
-        .header-right {
-            flex-direction: row;
-            align-items: center;
-            gap: var(--header-button-gap);
-            margin-inline-end: 0;
-        }
-
-        .page-title {
-            display: none;
-        }
-    }
-
-    @container ui-viewport (width <= 320px) {
         .page-title {
             display: none;
         }
     }
 
     @container ui-viewport (width <= 480px) {
-        .header-right {
-            margin-inline-end: 0;
-            padding-inline-end: 0;
-        }
-
-        .page-title {
-            display: none;
-        }
-
         .header-action-zone .header-action--detach {
             display: none;
         }

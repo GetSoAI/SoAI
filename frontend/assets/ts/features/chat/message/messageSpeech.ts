@@ -7,6 +7,7 @@ import { replaceChildrenFromHtml } from '@core/dom/html.ts';
 import { beginLoadingButton, endLoadingButton } from '@core/ui/loadingbuttons/service.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
 import { SPEECH_EXCLUDE_ATTRIBUTE } from '@features/chat/message/speechConstants.ts';
+import { collapseWhitespace } from '@core/primitives/text.ts';
 
 type SpeakButtonLoadingToken = string;
 type SpeakButtonMode = 'speak' | 'stop';
@@ -47,7 +48,7 @@ const normalizeSpeechTextLines = (value: string): string => {
     const lines = value
         .replace(/\r/g, '')
         .split('\n')
-        .map((line) => line.replace(/\s+/g, ' ').trim());
+        .map((line) => collapseWhitespace(line));
     const normalizedLines: string[] = [];
     for (const line of lines) {
         if (!line) {
@@ -134,4 +135,4 @@ const extractSpeechTextFromMarkdown = (markdown: string): string => {
     return stripMarkdownResidueForSpeech(markdown);
 };
 
-export { extractSpeechTextFromHtml, extractSpeechTextFromMarkdown, setSpeakButtonLoading, setSpeakButtonMode, SPEECH_EXCLUDE_ATTRIBUTE };
+export { extractSpeechTextFromHtml, extractSpeechTextFromMarkdown, setSpeakButtonLoading, setSpeakButtonMode };

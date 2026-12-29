@@ -17,8 +17,13 @@ if TYPE_CHECKING:
 
     from core.types.json import JSONValue
 
+    type _ExceptionReconstructionArguments = tuple[
+        tuple[JSONValue | BaseException | None, ...], Mapping[str, JSONValue | BaseException | None]
+    ]
+
 __all__ = (
     "CONVERSATION_INPUT_NOT_CANCELLABLE_CODE",
+    "INSUFFICIENT_DISK_SPACE_MESSAGE",
     "ApiError",
     "AcceleratorMemoryExhaustedError",
     "ArchivedConversationLimitError",
@@ -29,6 +34,7 @@ __all__ = (
     "ConflictError",
     "ConversationInputNotCancellableError",
     "DatabaseError",
+    "DatabaseQuiescenceError",
     "DurableDeliveryDeferredError",
     "EditionUnavailableError",
     "FeatureDisabledError",
@@ -37,12 +43,14 @@ __all__ = (
     "IpcRemoteRequestError",
     "ModelOutputContractError",
     "NotFoundError",
+    "OAuthPublicOriginError",
     "OneShotAutomationStartNotFutureError",
     "PayloadTooLargeError",
     "PreconditionError",
     "ProcessError",
     "ProcessGroupCleanupError",
     "RateLimitError",
+    "ReportedHttpResponseError",
     "SecurityError",
     "ServiceUnavailableError",
     "SoAIError",
@@ -54,6 +62,10 @@ __all__ = (
 )
 
 CONVERSATION_INPUT_NOT_CANCELLABLE_CODE = "conversation_input_not_cancellable"
+INSUFFICIENT_DISK_SPACE_MESSAGE = "Not enough storage headroom. Free space or wait, then retry."
+
+
+class ReportedHttpResponseError(Exception): ...
 
 
 class SoAIError(Exception):
@@ -89,11 +101,7 @@ class SoAIError(Exception):
     def __str__(self) -> str:
         return self.message
 
-    def __getnewargs_ex__(
-        self,
-    ) -> tuple[
-        tuple[JSONValue | BaseException | None, ...], Mapping[str, JSONValue | BaseException | None]
-    ]:
+    def __getnewargs_ex__(self) -> _ExceptionReconstructionArguments:
         return (
             (self.message,),
             {
@@ -132,11 +140,7 @@ class ApiError(SoAIError):
         return self.message
 
     @override
-    def __getnewargs_ex__(
-        self,
-    ) -> tuple[
-        tuple[JSONValue | BaseException | None, ...], Mapping[str, JSONValue | BaseException | None]
-    ]:
+    def __getnewargs_ex__(self) -> _ExceptionReconstructionArguments:
         arguments, keywords = super().__getnewargs_ex__()
         return arguments, {**keywords, "code": self.code, "http_status": self.http_status}
 
@@ -151,6 +155,10 @@ class GPUControlInputValidationError(ValidationError): ...
 
 class OneShotAutomationStartNotFutureError(ValidationError):
     code: str | int = "automation_one_shot_start_not_future"
+
+
+class OAuthPublicOriginError(ValidationError):
+    code: str | int = "oauth_public_origin_invalid"
 
 
 class ModelOutputContractError(SoAIError):
@@ -175,7 +183,7 @@ class AutomationRevisionConflictError(PreconditionError):
 class InsufficientDiskSpaceError(SoAIError):
     code: str | int = "insufficient_disk_space"
     http_status = 507
-    public_message: str | None = "Not enough storage headroom. Free space or wait, then retry."
+    public_message: str | None = INSUFFICIENT_DISK_SPACE_MESSAGE
 
 
 class AcceleratorMemoryExhaustedError(SoAIError):
@@ -247,6 +255,10 @@ class ConflictError(SoAIError):
     http_status = 409
 
 
+class AutomationRunLimitError(ConflictError):
+    code: str | int = "automation_run_limit_reached"
+
+
 class ArchivedConversationLimitError(ConflictError):
     code: str | int = "archive_limit_reached"
 
@@ -273,11 +285,7 @@ class TaskConcurrencyLimitError(ConcurrencyError):
         return self.message
 
     @override
-    def __getnewargs_ex__(
-        self,
-    ) -> tuple[
-        tuple[JSONValue | BaseException | None, ...], Mapping[str, JSONValue | BaseException | None]
-    ]:
+    def __getnewargs_ex__(self) -> _ExceptionReconstructionArguments:
         return ((self.owner_type, self.owner_id, self.limit), {})
 
 
@@ -297,7 +305,7 @@ class ProcessGroupCleanupError(ProcessError):
         self,
         message: str,
         *,
-        process: subprocess.Popen[str] | subprocess.Popen[bytes],
+        process: subprocess.Popen[str] | subprocess.Popen[bytes] | asyncio.subprocess.Process,
         read_connections: tuple[tuple[asyncio.ReadTransport, asyncio.StreamReader], ...] = (),
         stdin_writer: asyncio.StreamWriter | None = None,
         operation: str | None = None,
@@ -316,9 +324,7 @@ class ProcessGroupCleanupError(ProcessError):
 
     @override
     def __str__(self) -> str:
-        if self.process.returncode is None:
-            return self.message
-        return f"{self.message} Owned group exit was later verified."
+        return self.message
 
     @override
     def __reduce_ex__(self, protocol: SupportsIndex) -> Never:
@@ -331,3 +337,7 @@ class DatabaseError(SoAIError):
     code: str | int = "database_error"
     http_status = 503
     is_transient = True
+
+
+class DatabaseQuiescenceError(DatabaseError):
+    is_transient = False

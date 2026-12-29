@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from core.licensing.types import Edition
     from core.notifications.protocols_database import DatabaseNotificationsProtocol
     from core.orchestrator.protocols_lifecycle import OrchestratorControlProtocol
+    from core.studio.protocols import ImageAssetsLeaseProtocol
     from core.tasks.protocols import (
         CancellationCoordinatorProtocol,
         TaskCancellationBinderProtocol,
@@ -50,6 +51,7 @@ class ApplicationBackupServiceDependencies:
     storage_manager: StorageManagerProtocol
     logs_export_pool: BoundedBlockingPool
     request_restart: Callable[[str], bool]
+    image_assets_lease: ImageAssetsLeaseProtocol
     startup_ready_event: asyncio.Event | None = None
 
     def __post_init__(self) -> None:
@@ -66,6 +68,7 @@ class ApplicationBackupServiceDependencies:
             logs_export_pool=self.logs_export_pool,
             orchestrator_control=self.orchestrator_control,
             request_restart=self.request_restart,
+            image_assets_lease=self.image_assets_lease,
             storage_manager=self.storage_manager,
             task_cancellation_binder=self.task_cancellation_binder,
             task_finalizer_tracker=self.task_finalizer_tracker,

@@ -4,14 +4,15 @@
 import { isHardwareObservationFresh, resolveHardwareObservation, shouldDimHardwareObservation } from '@core/api/contracts/hardwareComponentObservationContracts.ts';
 import { serverEpochMs } from '@core/time/clock.ts';
 
-import { renderContentImmediately, transitionContentElements } from '@core/animations/contentFadeTransition.ts';
+import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { i18n } from '@core/i18n/index.ts';
 import type { HardwareProcessesResource } from '@core/realtime/streammanager/resources/resourceValueContracts.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
 import { buildMemorySwapRenderModel } from '@pages/hardware/widgets/memoryswap/mappers.ts';
-import { createMemorySwapPanel, renderMemorySwapPanel } from '@pages/hardware/widgets/memoryswap/view.ts';
+import { playProcessHandoff } from '@pages/hardware/widgets/memoryswap/effects.ts';
+import { createMemorySwapPanel, renderMemorySwapGauges, renderMemorySwapPanel, renderMemorySwapProcesses } from '@pages/hardware/widgets/memoryswap/view.ts';
 import type { HardwarePageSnapshot } from '@pages/hardware/types.ts';
-import type { MemorySwapMode, MemorySwapPanelHost, MemorySwapPanelSurfaces } from '@pages/hardware/widgets/memoryswap/types.ts';
+import type { MemorySwapMode, MemorySwapPanelHost, MemorySwapPanelSurfaces, MemorySwapRenderModel } from '@pages/hardware/widgets/memoryswap/types.ts';
 import type { ProcessRecord } from '@pages/hardware/widgets/processes/types.ts';
 
 class MemorySwapPanelController {
@@ -22,9 +23,11 @@ class MemorySwapPanelController {
     #processes: ProcessRecord[] = [];
     #processDataReady = false;
     #canViewProcesses = false;
-    #summary: HTMLElement | null = null;
     #toggle: HTMLElement | null = null;
     #surfaces: MemorySwapPanelSurfaces | null = null;
+    #model: MemorySwapRenderModel | null = null;
+    #handoffSequence = 0;
+    #handoffActive = false;
 
     constructor(host: MemorySwapPanelHost) {
         this.#host = host;
@@ -32,12 +35,10 @@ class MemorySwapPanelController {
 
     initialize(): void {
         const content = this.#host.optionalHTMLElement('hardwareMemorySwapContent');
-        const summary = this.#host.optionalHTMLElement('hardwareMemorySwapSummary');
         const toggle = this.#host.optionalHTMLElement('hardwareMemorySwapToggle');
-        if (!content || !summary || !toggle) {
+        if (!content || !toggle) {
             throw new Error('Hardware Memory panel DOM is incomplete');
         }
-        this.#summary = summary;
         this.#toggle = toggle;
         this.#surfaces = createMemorySwapPanel(this.#host, content);
         this.#render();
@@ -86,16 +87,17 @@ class MemorySwapPanelController {
         this.#staleCounts = {};
         this.#processes = [];
         this.#processDataReady = false;
-        this.#summary = null;
         this.#toggle = null;
         this.#surfaces = null;
+        this.#model = null;
+        this.#handoffSequence += 1;
+        this.#handoffActive = false;
     }
 
     #render(animate: boolean = false): void {
-        const summary = this.#summary;
         const toggle = this.#toggle;
         const surfaces = this.#surfaces;
-        if (!summary || !toggle || !surfaces) {
+        if (!toggle || !surfaces) {
             return;
         }
         const model = buildMemorySwapRenderModel({
@@ -110,18 +112,29 @@ class MemorySwapPanelController {
             model.ramUsage.stale = shouldDimHardwareObservation(resolveHardwareObservation(this.#snapshot, 'memory'), this.#staleCounts['memory'] ?? 0, serverEpochMs(), interval);
             model.swapUsage.stale = shouldDimHardwareObservation(resolveHardwareObservation(this.#snapshot, 'swap'), this.#staleCounts['swap'] ?? 0, serverEpochMs(), interval);
         }
-        this.#host.updateText(summary, model.summary);
         const toggleLabel = this.#mode === 'ram' ? i18n.t('hardware.cards.memorySwap.actions.showSwap') : i18n.t('hardware.cards.memorySwap.actions.showRam');
         toggle.setAttribute('aria-label', toggleLabel);
         setTooltipText(toggle, toggleLabel);
         toggle.setAttribute('aria-pressed', this.#mode === 'swap' ? 'true' : 'false');
-        const render = (): void => renderMemorySwapPanel(this.#host, surfaces, model);
-        const elements = [surfaces.gauges, surfaces.processes];
+        this.#model = model;
         if (animate) {
-            transitionContentElements({ elements, render });
+            terminateHandledPromise(this.#playHandoff(surfaces, model));
             return;
         }
-        renderContentImmediately({ elements, render });
+        if (this.#handoffActive) {
+            renderMemorySwapGauges(this.#host, surfaces, model);
+            return;
+        }
+        renderMemorySwapPanel(this.#host, surfaces, model);
+    }
+
+    async #playHandoff(surfaces: MemorySwapPanelSurfaces, model: MemorySwapRenderModel): Promise<void> {
+        const sequence = ++this.#handoffSequence;
+        const isCurrent = (): boolean => sequence === this.#handoffSequence;
+        this.#handoffActive = true;
+        renderMemorySwapGauges(this.#host, surfaces, model);
+        await playProcessHandoff(surfaces.processes, () => renderMemorySwapProcesses(this.#host, surfaces, this.#model ?? model, false), isCurrent);
+        if (isCurrent()) this.#handoffActive = false;
     }
 }
 

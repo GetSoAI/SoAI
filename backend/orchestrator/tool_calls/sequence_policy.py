@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from core.errors.exceptions import StateError
 from core.openai.tool_calls import resolve_normalized_tool_calls
+from core.studio.tool_intent import STUDIO_TOOL_INTENT_KEY
 from core.validation.integers import is_strict_int
 
 if TYPE_CHECKING:
@@ -29,11 +30,21 @@ def assign_tool_call_sequences(
     *,
     raw_tool_calls: list[JSONDict],
     existing_calls: list[JSONDict],
+    matching_storage_ids: set[str] | None = None,
 ) -> ToolCallSequenceAssignment:
     normalized_calls = resolve_normalized_tool_calls(raw_tool_calls)
+    intents = {
+        str(call["id"]): call[STUDIO_TOOL_INTENT_KEY]
+        for call in raw_tool_calls
+        if isinstance(call.get("id"), str) and STUDIO_TOOL_INTENT_KEY in call
+    }
+    for call in normalized_calls:
+        intent = intents.get(str(call.get("id")))
+        if intent is not None:
+            call[STUDIO_TOOL_INTENT_KEY] = intent
     if not normalized_calls:
         return ToolCallSequenceAssignment(calls=[], existing_by_call_id={})
-    existing_sequence = _load_existing_sequence(existing_calls)
+    existing_sequence = _load_existing_sequence(existing_calls, matching_storage_ids)
     next_sequence_index = len(existing_calls)
     assigned_sequence_by_call_id = dict(existing_sequence.sequence_by_call_id)
     for tool_call in normalized_calls:
@@ -62,7 +73,10 @@ class _ExistingToolCallSequence:
     existing_by_call_id: dict[str, JSONDict]
 
 
-def _load_existing_sequence(existing_calls: list[JSONDict]) -> _ExistingToolCallSequence:
+def _load_existing_sequence(
+    existing_calls: list[JSONDict],
+    matching_storage_ids: set[str] | None,
+) -> _ExistingToolCallSequence:
     existing_by_call_id: dict[str, JSONDict] = {}
     sequence_by_call_id: dict[str, int] = {}
     sequence_indexes: list[int] = []
@@ -71,6 +85,11 @@ def _load_existing_sequence(existing_calls: list[JSONDict]) -> _ExistingToolCall
         if not is_strict_int(sequence_value):
             continue
         sequence_indexes.append(sequence_value)
+        storage_id = existing.get("id")
+        if matching_storage_ids is not None and (
+            not isinstance(storage_id, str) or storage_id not in matching_storage_ids
+        ):
+            continue
         call_id = _read_storage_call_id(existing)
         if call_id and call_id not in sequence_by_call_id:
             sequence_by_call_id[call_id] = sequence_value

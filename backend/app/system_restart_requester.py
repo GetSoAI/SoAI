@@ -44,16 +44,31 @@ class SystemRestartRequester:
     def __init__(self, deps: SystemRestartRequesterDependencies) -> None:
         self._deps = deps
 
-    async def require_restart(self, reason: str, source: str = "unknown") -> None:
+    async def require_restart(
+        self, reason: str, source: str = "unknown", *, host_reboot: bool = False
+    ) -> None:
         normalized_reason = (reason or "Restart required").strip()
         normalized_source = (source or "unknown").strip()
         restart_state_manager = self._deps.restart_state_manager
-        await restart_state_manager.require_restart(normalized_reason, normalized_source)
+        await restart_state_manager.require_restart(
+            normalized_reason, normalized_source, host_reboot=host_reboot
+        )
+        await self._publish(normalized_reason, normalized_source)
+
+    async def set_backend_reboot_required(self, required: bool) -> None:
+        if await self._deps.restart_state_manager.set_backend_reboot_required(required):
+            await self._publish("Backend installation", "plugins")
+
+    async def _publish(self, normalized_reason: str, normalized_source: str) -> None:
+        restart_state_manager = self._deps.restart_state_manager
+        target = restart_state_manager.effective_target()
         connection_transition = restart_state_manager.get_connection_transition()
         try:
             await self._deps.event_bus.publish(
                 self._deps.system_restart_required_event(
                     reason=normalized_reason,
+                    required=target is not None,
+                    effective_target=target,
                     changed_path=normalized_source,
                     connection_transition=(
                         None

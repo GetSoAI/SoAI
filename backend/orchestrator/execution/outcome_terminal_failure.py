@@ -10,7 +10,9 @@ from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
 from core.errors.error_types import ErrorType
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
+from core.errors.exceptions import SoAIError
 from core.errors.payload import ErrorPublicPayload
+from core.errors.public_projection import project_public_error, project_specific_public_error
 from core.errors.status_mapping import error_type_to_status_code
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.logging.trace import get_logger
@@ -23,7 +25,11 @@ from core.metrics.keyspace_paths_reply_queue import (
 )
 from core.tasks.enums import TaskStatus
 from core.tasks.finalization import finalize
-from orchestrator.execution.event_context import is_streaming_request
+from core.tasks.orchestration_authority import (
+    is_current_image_timeout_owner,
+    is_current_routing_binding,
+)
+from orchestrator.execution.event_context import is_streaming_request, resolve_request_trace_id
 from orchestrator.execution.outcome_api_key_quotas import finalize_openai_api_key_quota
 from orchestrator.execution.outcome_delivery import (
     prepare_failure_delivery,
@@ -51,11 +57,20 @@ if TYPE_CHECKING:
     )
     from orchestrator.queueing.internal_protocols import QueueServiceView
 
-__all__ = ("execute_terminal_failure_outcome",)
+__all__ = ("can_claim_failure", "execute_terminal_failure_outcome")
 
 LOGGER_NAME = "SoAI.orchestrator.execution.outcome_terminal_failure"
 OPERATION_CANCEL_TASK = "orchestrator.execution.outcomes.cancel_task"
 OPERATION_FAIL_TASK = "orchestrator.execution.outcomes.fail_task"
+
+
+def can_claim_failure(task: Task, current: Task, error_type: ErrorType) -> bool:
+    if is_current_image_timeout_owner(task, current):
+        return True
+    if task.status is TaskStatus.AWAITING_SCHEDULER and error_type is ErrorType.TIMEOUT_ERROR:
+        if current.status is not task.status or current.cancellation_requested_at_ms is not None:
+            return False
+    return is_current_routing_binding(task, current)
 
 
 async def execute_terminal_failure_outcome(
@@ -74,6 +89,9 @@ async def execute_terminal_failure_outcome(
     public_error: ErrorPublicPayload | None = None,
     audio_upload_error_response: JSONDict | None = None,
 ) -> None:
+    pool_observation = finalization_dependencies.virtual_model_health.capture_pool_outcome(
+        task, success=False, error_type=error_type if status is TaskStatus.FAILED else None
+    )
     context, task, delivery_version, dedup_hash, dedup_exception = await prepare_failure_delivery(
         queue, delivery, task, reason=reason, task_registry=task_registry
     )
@@ -84,6 +102,25 @@ async def execute_terminal_failure_outcome(
     )
     if status != TaskStatus.CANCELLED and public_error is not None:
         normalized_reason = public_error.message
+    if status == TaskStatus.FAILED and public_error is None:
+        trace_id = resolve_request_trace_id(context)
+        status_code = error_type_to_status_code(error_type)
+        if reason_is_public:
+            public_error = ErrorPublicPayload(
+                code=error_type.value,
+                message=normalized_reason,
+                http_status=status_code,
+                trace_id=trace_id,
+            )
+        else:
+            diagnostic_error = coerce_to_soai_error(
+                SoAIError(normalized_reason),
+                code=error_type.value,
+                http_status=status_code,
+            )
+            public_error = project_specific_public_error(diagnostic_error, trace_id=trace_id)
+            if public_error is None and status_code < 500:
+                public_error = project_public_error(diagnostic_error, trace_id=trace_id)
     outcome_finalizer = PersistedOutcomeFinalizer(
         dependencies=finalization_dependencies,
         delivery=delivery,
@@ -92,6 +129,8 @@ async def execute_terminal_failure_outcome(
         dedup_hash=dedup_hash,
         dedup_result=audio_upload_error_response,
         dedup_exception=dedup_exception if audio_upload_error_response is None else None,
+        dedup_public_error=public_error,
+        dedup_error_type=error_type,
         metrics_counter=(
             METRIC_KEY_CANCELLED if status == TaskStatus.CANCELLED else METRIC_KEY_FAILED
         ),
@@ -110,6 +149,13 @@ async def execute_terminal_failure_outcome(
             task_registry,
             task.task_id,
             status,
+            expected_task=(
+                task
+                if task.status is TaskStatus.AWAITING_SCHEDULER
+                and status is TaskStatus.FAILED
+                and error_type is ErrorType.TIMEOUT_ERROR
+                else None
+            ),
             error_code=(
                 None
                 if status == TaskStatus.CANCELLED
@@ -129,6 +175,7 @@ async def execute_terminal_failure_outcome(
             status_message=(normalized_reason if status == TaskStatus.CANCELLED else None),
             emit_reply_completion_event=False,
             delivery_version=delivery_version,
+            pool_observation=pool_observation,
         )
         if finalized_task is None or finalized_task.status != status:
             await outcome_finalizer.abandon_unpersisted_claim()

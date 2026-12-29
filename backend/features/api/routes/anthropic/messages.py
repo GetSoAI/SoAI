@@ -12,6 +12,11 @@ from starlette.responses import Response
 from core.events.types_models_requests import InferenceRequestReceived
 from core.openai.stream_transcript.transcript import OpenAIStreamTranscript
 from features.api.routes.anthropic.error_responses import project_error_response
+from features.api.routes.anthropic.json_transport import (
+    AnthropicJSONRoute,
+    restore_calculator_variable_tokens,
+    serialize_anthropic_message,
+)
 from features.api.routes.anthropic.request_translation import (
     translate_anthropic_request,
 )
@@ -36,6 +41,7 @@ from features.api.runtime.context import (
 )
 from features.api.runtime.response_body import (
     create_json_body_response,
+    create_serialized_json_body_response,
     parse_response_body_json_dict,
 )
 from features.api.schemas.anthropic_messages import (
@@ -79,7 +85,6 @@ async def _count_prompt_occupancy(
         provider_get_external=dependencies.model_provider_coordinator.provider_get_external,
         plugin_manager=dependencies.plugin_manager,
         virtual_model_get=dependencies.model_virtual_model_service.virtual_model_get,
-        state_aggregator=dependencies.state_aggregator,
         orchestrator_lifecycle=dependencies.orchestrator_lifecycle,
         chat_template_role_policy_resolver=dependencies.chat_template_role_policy_resolver,
         request_context=require_request_context_instance(request),
@@ -89,6 +94,8 @@ async def _count_prompt_occupancy(
 
 
 def register_routes(routers: ApiRouters) -> None:
+    routers.anthropic_public.route_class = AnthropicJSONRoute
+
     @routers.anthropic_public.post(
         "/messages/count_tokens",
         dependencies=[openai_api_dependency()],
@@ -99,6 +106,7 @@ def register_routes(routers: ApiRouters) -> None:
         api_context: ApiContext = Depends(resolve_api_context),
     ) -> Response:
         _require_anthropic_version(request)
+        payload = await restore_calculator_variable_tokens(request, payload)
         translation = translate_anthropic_request(payload)
         occupancy = await _count_prompt_occupancy(request, api_context, translation.request_json)
         return create_json_body_response(content={"input_tokens": occupancy.prompt_tokens})
@@ -113,6 +121,7 @@ def register_routes(routers: ApiRouters) -> None:
         api_context: ApiContext = Depends(resolve_api_context),
     ) -> Response:
         _require_anthropic_version(request)
+        payload = await restore_calculator_variable_tokens(request, payload)
         translation = translate_anthropic_request(payload)
         chat_payload = ChatCompletionRequest.model_validate(translation.request_json)
         prompt_occupancy = await _count_prompt_occupancy(
@@ -177,9 +186,11 @@ def register_routes(routers: ApiRouters) -> None:
         if response.status_code >= 400:
             return project_error_response(response)
         openai_payload = parse_response_body_json_dict(response, field="OpenAI completion response")
-        return create_json_body_response(
-            content=build_anthropic_message_from_openai_payload(
-                openai_payload,
-                projection_settings,
+        return create_serialized_json_body_response(
+            serialized_content=serialize_anthropic_message(
+                build_anthropic_message_from_openai_payload(
+                    openai_payload,
+                    projection_settings,
+                )
             ),
         )

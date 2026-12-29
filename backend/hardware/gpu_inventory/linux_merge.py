@@ -21,6 +21,7 @@ from hardware.gpu_inventory.physical_binding import (
     match_gpu_inventory_sources,
     retain_gpu_native_aliases,
 )
+from hardware.vendors.vendor_types import AMD_VENDOR
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -42,6 +43,7 @@ BASELINE_IDENTITY_KEYS = (
     "pci_class_id",
     "pci_vendor_id",
     "pci_device_id",
+    "pci_revision",
     "kernel_driver",
     "kernel_modules",
     "gpu_uuid",
@@ -59,6 +61,7 @@ CURRENT_SENSOR_KEYS = (
     "utilization",
     "temperature",
     "power_draw_watts",
+    "power_limit_watts",
     "core_clock_mhz",
     "mem_clock_mhz",
     "fan_speed",
@@ -155,12 +158,20 @@ def _merge_gpu_entry(baseline_gpu: JSONDict, telemetry_gpu: JSONDict) -> JSONDic
     )
     merged = copy.deepcopy(baseline_gpu)
     baseline_index = baseline_gpu.get("index")
+    preserve_amd_memory_usage = (
+        baseline_gpu.get("type") == AMD_VENDOR
+        and baseline_gpu.get("memory_used_mb") is not None
+        and baseline_gpu.get("percent_used") is not None
+        and telemetry_gpu.get("memory_used_mb") is None
+    )
     for key, value in telemetry_gpu.items():
         if key == "compute_capable" and baseline_gpu.get("compute_capable") is False:
             continue
         if key in BASELINE_IDENTITY_KEYS and key in baseline_gpu:
             continue
         if key in CURRENT_SENSOR_KEYS and value is None and baseline_gpu.get(key) is not None:
+            continue
+        if preserve_amd_memory_usage and key in ("memory_used_mb", "percent_used"):
             continue
         merged[key] = copy.deepcopy(value)
     merged["pci_bdf_observations"] = observations

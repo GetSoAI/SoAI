@@ -101,11 +101,6 @@ const readRoundedPositiveIntegerOrFallbackValue = <T>(value: T, fallback: number
     return Number.isFinite(numericValue) && numericValue > 0 ? numericValue : fallback;
 };
 
-const readClampedFiniteNumberOrFallbackValue = <T>(value: T, fallback: number, minimum: number | undefined, maximum: number | undefined): number => {
-    const numericValue = readCoercedFiniteNumberOrNullValue(value);
-    return numericValue !== null ? clampNumber(numericValue, minimum, maximum) : fallback;
-};
-
 const readClampedRoundedIntegerOrFallbackValue = <T>(value: T, fallback: number, minimum: number | undefined, maximum: number | undefined): number => {
     const numericValue = readCoercedFiniteNumberOrNullValue(value);
     return numericValue !== null ? clampNumber(Math.round(numericValue), minimum, maximum) : fallback;
@@ -124,4 +119,4 @@ const readRequiredPositiveNumberRoundedIntegerValue = <T>(value: T, errorMessage
     return Math.max(1, Math.round(numericValue));
 };
 
-export { readClampedFiniteNumberOrFallbackValue, readClampedFlooredIntegerOrFallbackValue, readClampedRoundedIntegerOrFallbackValue, readCoercedFiniteNumberOrNullValue, readNumberCoercedFiniteNumberValue, readPositiveNumberRoundedIntegerOrNullValue, readRequiredPositiveNumberRoundedIntegerValue, readRoundedIntegerAtLeastValue, readRoundedIntegerMinimumValue, readRoundedPositiveIntegerOrFallbackValue, readRoundedPositiveIntegerOrNullValue, readRuntimeFiniteNumberOrFallbackValue };
+export { readClampedFlooredIntegerOrFallbackValue, readClampedRoundedIntegerOrFallbackValue, readCoercedFiniteNumberOrNullValue, readNumberCoercedFiniteNumberValue, readPositiveNumberRoundedIntegerOrNullValue, readRequiredPositiveNumberRoundedIntegerValue, readRoundedIntegerAtLeastValue, readRoundedIntegerMinimumValue, readRoundedPositiveIntegerOrFallbackValue, readRoundedPositiveIntegerOrNullValue, readRuntimeFiniteNumberOrFallbackValue };

@@ -1,25 +1,30 @@
 /* SoAI - Chat feature inline activity details pending state [frontend/assets/ts/features/chat/message/inlineActivityDetailsPendingState.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setPresenceHidden } from '@core/animations/presence/public.ts';
+import { cancelInlineActivityMediaReadiness, prepareInlineActivityMediaReadiness } from '@features/chat/message/inlineActivityMediaReadiness.ts';
 import { syncAttributeValue } from '@core/dom/patching.ts';
 import { dom } from '@core/dom/dom.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { getTooltipText, setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
 import { buildInlineActivityDetailsDomKey } from '@features/chat/message/inlineActivityDetailsLifecycle.ts';
 import { INLINE_ACTIVITY_DETAILS_OPEN_REQUESTED_ATTRIBUTE, resolveDirectInlineActivityDetailsRoot } from '@features/chat/message/inlineActivityDetailsIdentity.ts';
-import { cancelInlineActivityDetailsMotion, openInlineActivityDetailsWithMotion } from '@features/chat/message/inlineActivityDetailsMotion.ts';
+import { cancelInlineActivityDetailsMotion, openInlineActivityDetailsWithMotion, showInlineActivityHeaderActions } from '@features/chat/message/inlineActivityDetailsMotion.ts';
 import { patchInlineActivityLayoutWithMotion } from '@features/chat/message/messageview/inlineActivityLayoutMotion.ts';
-import { followInlineActivityDetailsOpeningBottom } from '@features/chat/message/inlineActivityDetailsOpeningScroll.ts';
+import { followInlineActivityDetailsOpeningBottom, revealInlineActivityInConversation } from '@features/chat/message/inlineActivityDetailsOpeningScroll.ts';
 
 const INLINE_ACTIVITY_DETAILS_OPEN_PENDING_ATTRIBUTE = 'data-details-open-pending';
 const INLINE_ACTIVITY_DETAILS_LOADING_ATTRIBUTE = 'data-details-loading';
 const INLINE_ACTIVITY_DETAILS_LOADING_SPINNER_CLASS = 'inline-activity-details-loading-spinner';
 const INLINE_ACTIVITY_CLOSE_BUTTON_SELECTOR = ':scope > .inline-activity-header > .inline-activity-close-button';
 const INLINE_ACTIVITY_DETAILS_LOADING_DELAY_MS = 250;
+const INLINE_ACTIVITY_DETACHED_CLEANUP_DELAY_MS = 250;
 
 interface PendingInlineActivityDetailsState {
     activity: HTMLElement | null;
+    cleanupTimer: number | null;
     loadingTimer: number | null;
+    loadingDelayElapsed: boolean;
     closeButtonAriaLabel: string | null;
     closeButtonTooltip: string | null;
     closeButtonAttributesCaptured: boolean;
@@ -38,7 +43,9 @@ const closeButtonHasLoadingSpinner = (button: HTMLButtonElement): boolean => {
 
 const createPendingState = (): PendingInlineActivityDetailsState => ({
     activity: null,
+    cleanupTimer: null,
     loadingTimer: null,
+    loadingDelayElapsed: false,
     closeButtonAriaLabel: null,
     closeButtonTooltip: null,
     closeButtonAttributesCaptured: false
@@ -60,10 +67,14 @@ const resolvePendingState = (activity: HTMLElement): PendingInlineActivityDetail
     return created;
 };
 
+const clearCleanupTimer = (activity: HTMLElement, state: PendingInlineActivityDetailsState): void => {
+    if (state.cleanupTimer === null) return;
+    activity.ownerDocument.defaultView?.clearTimeout(state.cleanupTimer);
+    state.cleanupTimer = null;
+};
+
 const clearLoadingTimer = (activity: HTMLElement, state: PendingInlineActivityDetailsState): void => {
-    if (state.loadingTimer === null) {
-        return;
-    }
+    if (state.loadingTimer === null) return;
     activity.ownerDocument.defaultView?.clearTimeout(state.loadingTimer);
     state.loadingTimer = null;
 };
@@ -105,10 +116,10 @@ const renderLoadingSpinner = (button: HTMLButtonElement): void => {
 };
 
 const showInlineActivityDetailsLoading = (activity: HTMLElement): void => {
-    if (activity.getAttribute(INLINE_ACTIVITY_DETAILS_OPEN_PENDING_ATTRIBUTE) !== 'true') {
+    const state = resolvePendingState(activity);
+    if (!state.loadingDelayElapsed || activity.getAttribute(INLINE_ACTIVITY_DETAILS_OPEN_PENDING_ATTRIBUTE) !== 'true') {
         return;
     }
-    const state = resolvePendingState(activity);
     const button = resolveCloseButton(activity);
     if (!(button instanceof HTMLButtonElement)) {
         return;
@@ -116,6 +127,7 @@ const showInlineActivityDetailsLoading = (activity: HTMLElement): void => {
     if (!closeButtonHasLoadingSpinner(button)) {
         captureCloseButtonState(button, state);
     }
+    setPresenceHidden(button, false, { animate: false });
     const loadingLabel = i18n.t('common.loading');
     syncAttributeValue(button, 'aria-label', loadingLabel);
     if (getTooltipText(button) !== loadingLabel) setTooltipText(button, loadingLabel);
@@ -123,35 +135,43 @@ const showInlineActivityDetailsLoading = (activity: HTMLElement): void => {
     renderLoadingSpinner(button);
 };
 
+const scheduleInlineActivityDetailsLoading = (activity: HTMLElement, state: PendingInlineActivityDetailsState): void => {
+    const view = activity.ownerDocument.defaultView;
+    if (view === null) return;
+    state.loadingTimer = view.setTimeout(() => {
+        state.loadingTimer = null;
+        state.loadingDelayElapsed = true;
+        if (state.activity !== activity || !activity.isConnected) return;
+        showInlineActivityDetailsLoading(activity);
+    }, INLINE_ACTIVITY_DETAILS_LOADING_DELAY_MS);
+};
+
 const beginInlineActivityDetailsPendingState = (activity: HTMLElement): void => {
     const key = resolvePendingStateKey(activity);
     const state = resolvePendingState(activity);
+    clearCleanupTimer(activity, state);
     clearLoadingTimer(activity, state);
     state.activity = activity;
-    patchInlineActivityLayoutWithMotion(activity, () => {
-        const changed = syncAttributeValue(activity, INLINE_ACTIVITY_DETAILS_OPEN_PENDING_ATTRIBUTE, 'true');
-        activity.removeAttribute(INLINE_ACTIVITY_DETAILS_LOADING_ATTRIBUTE);
-        restoreCloseButton(activity, state);
-        return changed;
-    });
+    state.loadingDelayElapsed = false;
+    patchInlineActivityLayoutWithMotion(
+        activity,
+        () => {
+            const changed = syncAttributeValue(activity, INLINE_ACTIVITY_DETAILS_OPEN_PENDING_ATTRIBUTE, 'true');
+            showInlineActivityHeaderActions(activity);
+            showInlineActivityDetailsLoading(activity);
+            return changed;
+        },
+        { captureHeaderChildren: true }
+    );
+    scheduleInlineActivityDetailsLoading(activity, state);
     const view = activity.ownerDocument.defaultView;
-    if (view === null) {
-        showInlineActivityDetailsLoading(activity);
-        return;
+    if (view !== null && key !== null) {
+        state.cleanupTimer = view.setTimeout(() => {
+            if (pendingStateByActivityKey.get(key) !== state || state.activity !== activity) return;
+            state.cleanupTimer = null;
+            if (!activity.isConnected) pendingStateByActivityKey.delete(key);
+        }, INLINE_ACTIVITY_DETACHED_CLEANUP_DELAY_MS);
     }
-    state.loadingTimer = view.setTimeout(() => {
-        if (state.activity !== activity || (key !== null && pendingStateByActivityKey.get(key) !== state)) {
-            return;
-        }
-        state.loadingTimer = null;
-        if (!activity.isConnected) {
-            if (key !== null && pendingStateByActivityKey.get(key) === state && state.activity === activity) {
-                pendingStateByActivityKey.delete(key);
-            }
-            return;
-        }
-        showInlineActivityDetailsLoading(activity);
-    }, INLINE_ACTIVITY_DETAILS_LOADING_DELAY_MS);
 };
 
 const ensureInlineActivityDetailsPendingState = (activity: HTMLElement): void => {
@@ -159,16 +179,10 @@ const ensureInlineActivityDetailsPendingState = (activity: HTMLElement): void =>
     const state = key === null ? null : (pendingStateByActivityKey.get(key) ?? null);
     const isPending = activity.getAttribute(INLINE_ACTIVITY_DETAILS_OPEN_PENDING_ATTRIBUTE) === 'true';
     const isLoading = activity.getAttribute(INLINE_ACTIVITY_DETAILS_LOADING_ATTRIBUTE) === 'true';
-    if (state !== null && state.activity === activity && (state.loadingTimer !== null || (isPending && isLoading))) {
+    if (state !== null && state.activity === activity && isPending) {
         return;
     }
-    if (isPending && isLoading) {
-        const adoptedState = resolvePendingState(activity);
-        clearLoadingTimer(activity, adoptedState);
-        adoptedState.activity = activity;
-        showInlineActivityDetailsLoading(activity);
-        return;
-    }
+    if (isPending && isLoading) activity.removeAttribute(INLINE_ACTIVITY_DETAILS_LOADING_ATTRIBUTE);
     beginInlineActivityDetailsPendingState(activity);
 };
 
@@ -183,16 +197,18 @@ const clearInlineActivityDetailsPendingState = (activity: HTMLElement): void => 
         return changed;
     });
     if (registeredState === null || state.activity === activity) {
+        clearCleanupTimer(activity, state);
         clearLoadingTimer(activity, state);
         restoreCloseButton(activity, state);
         state.activity = null;
+        state.loadingDelayElapsed = false;
     }
     if (key !== null && registeredState === state && state.activity === null) {
         pendingStateByActivityKey.delete(key);
     }
 };
 
-const completeInlineActivityDetailsOpenState = (activity: HTMLElement): void => {
+const openPreparedInlineActivityDetails = (activity: HTMLElement): void => {
     activity.removeAttribute(INLINE_ACTIVITY_DETAILS_OPEN_REQUESTED_ATTRIBUTE);
     openInlineActivityDetailsWithMotion(
         activity,
@@ -202,6 +218,7 @@ const completeInlineActivityDetailsOpenState = (activity: HTMLElement): void => 
             clearInlineActivityDetailsPendingState(activity);
         },
         () => {
+            revealInlineActivityInConversation(activity);
             const detailsRoot = resolveDirectInlineActivityDetailsRoot(activity);
             if (detailsRoot instanceof HTMLElement) {
                 const followsRunningThinking = activity.classList.contains('inline-activity-type-thinking') && activity.classList.contains('inline-activity-status-running');
@@ -212,7 +229,14 @@ const completeInlineActivityDetailsOpenState = (activity: HTMLElement): void => 
     );
 };
 
+const completeInlineActivityDetailsOpenState = (activity: HTMLElement): void => {
+    const images = dom.resolveAll(':scope > .inline-activity-details img', activity);
+    if (activity.getAttribute('data-collapsed') === 'true' && images.some((element) => element instanceof HTMLImageElement && !element.complete)) beginInlineActivityDetailsPendingState(activity);
+    prepareInlineActivityMediaReadiness(activity, () => openPreparedInlineActivityDetails(activity));
+};
+
 const resetInlineActivityDetailsClosedState = (activity: HTMLElement): void => {
+    cancelInlineActivityMediaReadiness(activity);
     activity.removeAttribute(INLINE_ACTIVITY_DETAILS_OPEN_REQUESTED_ATTRIBUTE);
     activity.removeAttribute('data-collapsing');
     syncAttributeValue(activity, 'data-collapsed', 'true');

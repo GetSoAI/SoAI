@@ -64,7 +64,19 @@ const syncRunningActivitySummaryElement = (summaryElement: HTMLElement, summary:
         throw new Error('Assistant running activity summary is missing text label.');
     }
     if (label.textContent !== summary.text) {
-        label.textContent = summary.text;
+        const current = label.firstChild;
+        if (!summary.text) label.setAttribute('data-exit-text', label.textContent ?? '');
+        else label.removeAttribute('data-exit-text');
+        if (current instanceof Text && current.nextSibling === null) {
+            const previous = current.data;
+            const next = summary.text;
+            let start = 0;
+            let end = 0;
+            const limit = Math.min(previous.length, next.length);
+            while (start < limit && previous[start] === next[start]) start++;
+            while (end < limit - start && previous[previous.length - 1 - end] === next[next.length - 1 - end]) end++;
+            current.replaceData(start, previous.length - start - end, next.slice(start, next.length - end));
+        } else label.textContent = summary.text;
         changed = true;
     }
     if (text.getAttribute('aria-label') !== summary.text) {

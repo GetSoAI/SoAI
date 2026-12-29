@@ -3,22 +3,40 @@
 
 @layer components {
     :where(.chat-container) :is(.inline-activity-close-button, .inline-activity-stop-button).ui-round-button {
-        --ui-round-button-surface: var(--control-round-button-activity-close-bg);
-        --ui-round-button-surface-hover: var(--control-round-button-activity-close-bg-hover);
+        --presence-enter-duration: var(--presence-morph-duration);
+        --presence-exit-duration: var(--presence-morph-duration);
+        --presence-exit-ease: var(--presence-enter-ease);
         display: none;
-        margin-inline-start: auto;
-        position: relative;
-        inset: auto;
+        margin-inline-start: 0;
+        margin-block: auto;
+        position: absolute;
+        inset-block: 0;
+        inset-inline-end: var(--space-25);
         z-index: var(--z-above-sibling);
         flex: 0 0 auto;
-        border-radius: var(--border-radius);
-        box-shadow: none;
         overflow: hidden;
         cursor: pointer;
     }
 
-    :where(.chat-container) .inline-activity-stop-button.ui-round-button + .inline-activity-close-button.ui-round-button {
-        margin-inline-start: 0;
+    :where(.chat-container) .inline-activity:has(> .inline-activity-header > :is(.inline-activity-close-button, .inline-activity-stop-button)) {
+        --inline-activity-header-actions-space: calc(var(--control-round-button-size) + var(--chat-activity-header-gap));
+    }
+
+    :where(.chat-container) .inline-activity:has(> .inline-activity-header > .inline-activity-close-button):has(> .inline-activity-header > .inline-activity-stop-button) {
+        --inline-activity-header-actions-space: calc(2 * (var(--control-round-button-size) + var(--chat-activity-header-gap)));
+    }
+
+    :where(.chat-container) .inline-activity[data-collapsed='true']:not(.inline-activity-group-summary, [data-collapsing='true'], [data-details-open-pending='true']):has(> .inline-activity-header > :is(.inline-activity-close-button, .inline-activity-stop-button)) {
+        margin-inline-end: var(--inline-activity-header-actions-space);
+    }
+
+    :where(.chat-container) .inline-activity-group-summary > .inline-activity-header[aria-expanded='true'],
+    :where(.chat-container) .inline-activity:is([data-collapsed='false'], [data-collapsing='true'], [data-details-open-pending='true']) > .inline-activity-header:has(> :is(.inline-activity-close-button, .inline-activity-stop-button)) {
+        padding-inline-end: calc(var(--space-25) + var(--inline-activity-header-actions-space));
+    }
+
+    :where(.chat-container) .inline-activity-stop-button.ui-round-button:has(~ .inline-activity-close-button) {
+        inset-inline-end: calc(var(--space-25) + var(--control-round-button-size) + var(--chat-activity-header-gap));
     }
 
     :where(.chat-container) :is(.inline-activity-close-button, .inline-activity-stop-button).ui-round-button > :is(.ui-icon, .sidebar-icon, svg):not(.status-indicator, .status-led) {
@@ -28,11 +46,15 @@
 
     :where(.chat-container) :is(.inline-activity-close-button, .inline-activity-stop-button).ui-round-button::before {
         inset: 0;
-        border-radius: var(--border-radius);
         pointer-events: none;
     }
 
-    :where(.chat-container) .inline-activity:is([data-collapsed='false'], [data-collapsing='true']) > .inline-activity-header :is(.inline-activity-close-button, .inline-activity-stop-button).ui-round-button {
+    :where(.chat-container) .inline-activity-group-summary > .inline-activity-header[aria-expanded='true'] > .inline-activity-close-button.ui-round-button:not([hidden]),
+    :where(.chat-container) .inline-activity:is([data-collapsed='false'], [data-collapsing='true']) > .inline-activity-header :is(.inline-activity-close-button, .inline-activity-stop-button).ui-round-button:not([hidden]) {
+        display: inline-grid;
+    }
+
+    :where(.chat-container) .inline-activity-header > :is(.inline-activity-close-button, .inline-activity-stop-button).ui-round-button[data-presence-state='exiting'] {
         display: inline-grid;
     }
 }

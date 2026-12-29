@@ -1,11 +1,15 @@
 /* SoAI - Conversation PDF export document controller [frontend/assets/ts/pages/chat/controllers/chatmessagesendingcontroller/conversationExportPdfDocumentController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { stripSvgCodePreviewsForExport } from '@core/richtextrenderer/svgCodePreview.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
 import { STANDARD_LOGO_TYPES } from '@core/branding/constants.ts';
 import { resolveAssetPath } from '@core/assetPaths.ts';
 import { dom } from '@core/dom/dom.ts';
 import { replaceChildrenFromHtml, serializeElementChildrenToHtml } from '@core/dom/html.ts';
+import { prepareRichTextFootnotes } from '@core/richtextrenderer/footnoteNavigation.ts';
+import { renderAllMermaidDiagrams } from '@core/mermaidRenderer.ts';
+import { throwIfAborted } from '@core/errors/abort.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { encodeBase64Bytes } from '@core/primitives/base64.ts';
@@ -31,12 +35,12 @@ type ConversationPdfExportBuildRequest = {
     exportedAt: Date;
     coverData: ConversationExportCoverData;
     soaiVersion: string | null;
+    signal: AbortSignal | null;
 };
 
 type ConversationPdfExportDocumentHost = {
     platform: {
         getDocument: () => Document;
-        getRuntimeAbortSignal: () => AbortSignal | null;
     };
     services: {
         getChatApi: () => {
@@ -205,6 +209,7 @@ const markCompactInlineMediaCards = (container: HTMLElement): void => {
 };
 
 const removeInteractiveExportUi = (container: HTMLElement): void => {
+    stripSvgCodePreviewsForExport(container);
     dom.resolveAll(INTERACTIVE_EXPORT_UI_SELECTOR, container).forEach((element) => element.remove());
 };
 
@@ -214,9 +219,12 @@ const buildMessageDocumentHtml = (bodyHtml: string, title: string, language: str
 
 const buildConversationPdfExportDocument = async (host: ConversationPdfExportDocumentHost, request: ConversationPdfExportBuildRequest): Promise<ConversationPdfExportDocument> => {
     const documentRef = host.platform.getDocument();
-    const signal = host.platform.getRuntimeAbortSignal();
+    const { signal } = request;
+    throwIfAborted(signal);
     const container = documentRef.createElement('div');
-    container.hidden = true;
+    container.className = 'chat-export-pdf-render-stage';
+    container.inert = true;
+    container.setAttribute('aria-hidden', 'true');
     documentRef.body.appendChild(container);
     try {
         replaceChildrenFromHtml({
@@ -224,13 +232,17 @@ const buildConversationPdfExportDocument = async (host: ConversationPdfExportDoc
             html: host.services.renderConversationExportMessages(request.conversation),
             context: container
         });
-        await host.services.enhanceConversationExportInlineMedia(container, request.conversation.id);
+        if (!request.conversation.peopleSnapshot) await host.services.enhanceConversationExportInlineMedia(container, request.conversation.id);
         replacePlayableMedia(container);
         markCompactInlineMediaCards(container);
         flattenConversationExportAttachmentCards(container);
         removeInteractiveExportUi(container);
         await inlineImages(host, container, signal);
         await waitForConversationExportAssets(container);
+        throwIfAborted(signal);
+        await renderAllMermaidDiagrams(container, 'default');
+        throwIfAborted(signal);
+        for (const message of dom.resolveAll('.chat-export-message', container)) if (message instanceof HTMLElement) prepareRichTextFootnotes(message);
         const bodyHtml = serializeElementChildrenToHtml(container);
         const language = documentRef.documentElement.lang;
         const direction = documentRef.documentElement.dir;

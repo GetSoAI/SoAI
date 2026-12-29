@@ -7,6 +7,8 @@ from core.errors.exceptions import ValidationError
 from core.types.json import JSONDict
 
 __all__ = (
+    "TOOL_IMAGE_RELAY_MESSAGE_TYPE",
+    "is_tool_image_relay_message",
     "AGENT_CAPABILITY_POLICIES_MESSAGE_TYPE",
     "AGENT_INSTRUCTIONS_MESSAGE_TYPE",
     "AGENT_MODE_MESSAGE_TYPE",
@@ -24,6 +26,13 @@ __all__ = (
     "build_internal_system_message",
     "has_internal_message_type",
 )
+
+TOOL_IMAGE_RELAY_MESSAGE_TYPE = "tool_image_relay"
+
+
+def is_tool_image_relay_message(message: JSONDict) -> bool:
+    return message.get(SOAI_MESSAGE_TYPE_FIELD) == TOOL_IMAGE_RELAY_MESSAGE_TYPE
+
 
 SOAI_MESSAGE_TYPE_FIELD = "soai_message_type"
 SOAI_PROMPT_PROJECTION_MESSAGE_TYPE = "soai_prompt_projection"

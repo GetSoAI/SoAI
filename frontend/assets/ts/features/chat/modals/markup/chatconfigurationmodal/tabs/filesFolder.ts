@@ -16,7 +16,7 @@ const buildFilesFolderTabMarkup = (context: ChatPageMarkupContext): string => {
 
     return `
 <div id="${uiIdAttr('files-folder-content')}" class="tab-content chat-config-files-folder-tab">
-  <div class="chat-config-grid">
+  <div class="configuration-grid ui-modal-grid">
     ${
         buildWorkspaceFolderFieldMarkup({
             pathInputId: uiId('chat-files-folder-path'),

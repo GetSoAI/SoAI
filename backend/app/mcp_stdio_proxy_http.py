@@ -12,7 +12,8 @@ from core.mcp.mcp_2025_11_25 import (
     MCP_PROTOCOL_VERSION_HEADER,
     MCP_SESSION_ID_HEADER,
 )
-from core.serialization.json import serialize_json_compact_stable_strict
+from core.mcp.tool_call_arguments import encode_mcp_json_integer
+from core.serialization.json_decimal_serialization import serialize_json_preserving_decimal_tokens
 from core.serialization.json_parsing import parse_json_value
 from core.validation.record_fields import require_json_object
 
@@ -38,7 +39,7 @@ async def perform_whoami_handshake(
         headers={"Authorization": f"Bearer {token}"},
     )
     if response.status_code != 200:
-        raise StateError("MCP whoami handshake failed.")
+        raise StateError(f"MCP whoami handshake failed (HTTP {response.status_code}).")
     parsed = require_json_object(
         parse_json_value(response.text, field="whoami response"),
         label="whoami response",
@@ -73,7 +74,9 @@ async def post_json(
     }
     if session_id is not None:
         headers[MCP_SESSION_ID_HEADER] = session_id
-    body = serialize_json_compact_stable_strict(payload)
+    body = serialize_json_preserving_decimal_tokens(
+        payload, integer_encoder=encode_mcp_json_integer
+    )
     return await client.post(
         url,
         content=body,

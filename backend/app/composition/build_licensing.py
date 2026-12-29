@@ -142,6 +142,7 @@ async def build_licensing_services(
                 wizard_repository=wizard_repository,
                 database_plugins=database_plugins,
                 trust_material=trust_material,
+                controlling_license_fingerprint=controlling_license.fingerprint,
             )
         )
         recovery_actor = LicensingRecoveryActor(

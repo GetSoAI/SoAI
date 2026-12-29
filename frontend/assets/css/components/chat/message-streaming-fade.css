@@ -11,8 +11,17 @@
                 opacity: 1;
             }
         }
-        :where(.chat-container) .stream-word-reveal {
+        @keyframes stream-text-reveal {
+            0% {
+                color: transparent;
+            }
+        }
+        :where(.chat-container) .stream-word-reveal,
+        :where(.chat-container) .assistant-image-widget__stage[data-media-load-state='loaded'] > .assistant-image-widget__preview {
             animation: stream-word-reveal var(--duration-1000) var(--ease-smooth) both;
+        }
+        :where(.chat-container) span[class='stream-word-reveal'] {
+            animation-name: stream-text-reveal;
         }
 
         :where(.chat-container) .inline-activity-details .stream-word-reveal {

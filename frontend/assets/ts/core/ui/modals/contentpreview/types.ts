@@ -2,9 +2,14 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { PresentationOwner } from '@core/routing/router/types.ts';
+import type { ContentPreviewImageViewportTransform } from '@core/ui/modals/contentpreview/imageViewerStateTypes.ts';
+import type { DrawingSurfaceLimits } from '@core/drawing/editorContracts.ts';
+import type { FooterButtonVariant } from '@core/modals/footerButtons.ts';
+import type { FileShareRequest } from '@core/api/contracts/fileShareContracts.ts';
 
-export type ContentPreviewScope = 'prompts' | 'fileExplorer' | 'chat';
-export type ContentPreviewType = 'text' | 'image' | 'audio' | 'video' | 'embed' | 'document' | 'file';
+export type ContentPreviewScope = 'prompts' | 'fileExplorer' | 'chat' | 'studio';
+export type ContentPreviewShareSource = FileShareRequest | Readonly<{ type: 'inline' | 'download'; url: string; filename: string }>;
+export type ContentPreviewType = 'text' | 'image' | 'audio' | 'video' | 'embed' | 'pdf' | 'document' | 'file';
 
 export type ContentPreviewTextLanguageMode = 'default' | 'plaintextIfSql';
 
@@ -25,6 +30,7 @@ export type ContentPreviewButtonLabels = Readonly<{
 }>;
 
 export type ContentPreviewTextBaseline = Readonly<{
+    sourceBytes?: number | undefined;
     title: string;
     content: string;
     promptColor: string | null;
@@ -47,9 +53,17 @@ export type ContentPreviewEnhanceAction = Readonly<{
     onRequestEnhance: () => Promise<void> | void;
 }>;
 
+export type ContentPreviewImageAction = Readonly<{
+    id: string;
+    label: string;
+    variant?: FooterButtonVariant;
+    onRequest: () => Promise<void> | void;
+}>;
+
 export type ContentPreviewImageMetadata = Readonly<{
     contentType: string | null;
     contentLength: number | null;
+    seed?: Readonly<{ value: string; use?: () => void }>;
 }>;
 
 export type ContentPreviewImageNavigation = Readonly<{
@@ -58,8 +72,8 @@ export type ContentPreviewImageNavigation = Readonly<{
     nextLabel: string;
     previousLoadingPath: string;
     nextLoadingPath: string;
-    onRequestPrevious: () => Promise<void> | void;
-    onRequestNext: () => Promise<void> | void;
+    onRequestPrevious: (signal?: AbortSignal) => Promise<void> | void;
+    onRequestNext: (signal?: AbortSignal) => Promise<void> | void;
 }>;
 
 export type ContentPreviewImageNavigationDirection = 'previous' | 'next';
@@ -86,6 +100,7 @@ export type ContentPreviewTextSaveResult = Readonly<{
 }>;
 
 export type ContentPreviewTextRequest = Readonly<{
+    shareSource?: ContentPreviewShareSource | null;
     readonly owner: PresentationOwner;
     scope: ContentPreviewScope;
     type: 'text';
@@ -94,6 +109,8 @@ export type ContentPreviewTextRequest = Readonly<{
     editable: boolean;
     isUnsavedDraft: boolean;
     languageMode: ContentPreviewTextLanguageMode;
+    plaintext?: boolean;
+    htmlPreview?: 'html' | 'truncated' | undefined;
     labels: ContentPreviewButtonLabels;
     disableCopyWhenEmpty: boolean;
     disableDownloadWhenEmpty: boolean;
@@ -103,16 +120,37 @@ export type ContentPreviewTextRequest = Readonly<{
     validateDraft?: (draft: ContentPreviewTextDraftSnapshot) => boolean;
     onRequestSave: ((draft: ContentPreviewTextDraftSnapshot) => Promise<ContentPreviewTextSaveResult | null>) | null;
     onSaveComplete: (() => void) | null;
-    onRequestDownload: (() => Promise<void> | void) | null;
+    onRequestDownload: ((signal?: AbortSignal) => Promise<void> | void) | null;
     onRequestCopy: ((text: string) => Promise<void> | void) | null;
-    onRequestAttach?: (() => Promise<void> | void) | null;
+    onRequestAttach?: ((signal?: AbortSignal) => Promise<void> | void) | null;
     enhance: ContentPreviewEnhanceAction | null;
     openSourceUrl: string | null;
     externalOpenBehavior: ContentPreviewExternalOpenBehavior;
     onStatePotentiallyChanged: (() => void) | null;
 }>;
 
+export type ContentPreviewImageEdit = Readonly<{
+    encodedWidth: number;
+    encodedHeight: number;
+    limits: DrawingSurfaceLimits;
+    save: (blob: Blob, signal: AbortSignal) => Promise<ContentPreviewMediaRequest>;
+    onSaveError: (error: Error) => void;
+}>;
+
+export type ContentPreviewImageComparisonTarget = Readonly<{
+    label: string;
+    load(signal: AbortSignal): Promise<Blob>;
+}>;
+
+export type ContentPreviewImageComparison = Readonly<{
+    targets: readonly [ContentPreviewImageComparisonTarget, ...ContentPreviewImageComparisonTarget[]];
+    signal: AbortSignal;
+    startActive?: boolean;
+}>;
+
 export type ContentPreviewMediaRequest = Readonly<{
+    shareSource?: ContentPreviewShareSource | null;
+    startFullscreen?: boolean;
     readonly owner: PresentationOwner;
     scope: ContentPreviewScope;
     type: Exclude<ContentPreviewType, 'text' | 'document' | 'file'>;
@@ -121,16 +159,23 @@ export type ContentPreviewMediaRequest = Readonly<{
     sourceUrl: string;
     imageMetadata: ContentPreviewImageMetadata | null;
     imageNavigation?: ContentPreviewImageNavigation | null;
+    imageComparison?: ContentPreviewImageComparison | null;
+    resolveWorkspacePath?: ((signal: AbortSignal) => Promise<string>) | null;
+    imageEdit?: ContentPreviewImageEdit | 'unavailable';
+    studioEdit?: (() => void) | 'unavailable';
+    imageActions?: readonly ContentPreviewImageAction[] | null;
+    imageViewportTransform?: ContentPreviewImageViewportTransform;
     sourceReference: ContentPreviewSourceReference | null;
     labels: ContentPreviewButtonLabels;
-    onRequestDownload: (() => Promise<void> | void) | null;
-    onRequestAttach?: (() => Promise<void> | void) | null;
+    onRequestDownload: ((signal?: AbortSignal) => Promise<void> | void) | null;
+    onRequestAttach?: ((signal?: AbortSignal) => Promise<void> | void) | null;
     onSourceUrlRelease?: (() => void) | null;
     openSourceUrl: string | null;
     externalOpenBehavior: ContentPreviewExternalOpenBehavior;
 }>;
 
 export type ContentPreviewDocumentRequest = Readonly<{
+    shareSource?: ContentPreviewShareSource | null;
     readonly owner: PresentationOwner;
     scope: ContentPreviewScope;
     type: 'document' | 'file';
@@ -138,8 +183,8 @@ export type ContentPreviewDocumentRequest = Readonly<{
     title: string;
     sourceReference: ContentPreviewSourceReference | null;
     labels: ContentPreviewButtonLabels;
-    onRequestDownload: (() => Promise<void> | void) | null;
-    onRequestAttach?: (() => Promise<void> | void) | null;
+    onRequestDownload: ((signal?: AbortSignal) => Promise<void> | void) | null;
+    onRequestAttach?: ((signal?: AbortSignal) => Promise<void> | void) | null;
     openSourceUrl: string | null;
     externalOpenBehavior: ContentPreviewExternalOpenBehavior;
 }>;

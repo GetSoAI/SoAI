@@ -1,6 +1,7 @@
 /* SoAI - Shared frontend WebSocket client connection wait [frontend/assets/ts/core/websocketclient/connectionWait.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { LifecycleCancellationError } from '@core/errors/lifecycleCancellation.ts';
 import { createAbortError } from '@core/errors/abort.ts';
 
 interface WaitForConnectionRuntime {
@@ -17,7 +18,7 @@ const waitForWebSocketConnection = (options: WaitForConnectionRuntime): Promise<
         return Promise.resolve();
     }
     if (options.isDestroyed()) {
-        return Promise.reject(new Error('WebSocketClient has been destroyed'));
+        return Promise.reject(new LifecycleCancellationError('WebSocketClient has been destroyed', 'destroyed'));
     }
     if (options.signal?.aborted) {
         return Promise.reject(createAbortError());
@@ -73,7 +74,7 @@ const waitForWebSocketConnection = (options: WaitForConnectionRuntime): Promise<
         } else if (options.isConnected()) {
             settleResolve();
         } else if (options.isDestroyed()) {
-            settleReject(new Error('WebSocketClient has been destroyed'));
+            settleReject(new LifecycleCancellationError('WebSocketClient has been destroyed', 'destroyed'));
         }
     });
 };

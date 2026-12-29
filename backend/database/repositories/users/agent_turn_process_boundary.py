@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 
 import aiosqlite
 
+from core.tasks.type_catalog import FILE_CONVERSION_TASK_PREFIX
+from core.tool_calls.active_owned_tool_call import FILE_CONVERSION_TOOL_NAME
 from database.core.query_execution import query_to_dicts
 from database.repositories.users.agent_turn_rows import format_agent_turn_row
 
@@ -113,10 +115,17 @@ class DatabaseAgentTurnProcessBoundary:
                   AND at.status IN ('completed', 'cancelled', 'error', 'max_iterations', 'abandoned')
                   AND at.finished_at_ms IS NOT NULL
                   AND tc.status IN ('pending', 'running')
+                  AND (tc.owner_task_id IS NULL OR tc.tool_name != ?
+                       OR substr(tc.owner_task_id, 1, length(?)) != ?)
                 ORDER BY at.finished_at_ms ASC, tc.sequence_index ASC, tc.id ASC
                 LIMIT ?
                 """,
-                (int(limit),),
+                (
+                    FILE_CONVERSION_TOOL_NAME,
+                    FILE_CONVERSION_TASK_PREFIX,
+                    FILE_CONVERSION_TASK_PREFIX,
+                    int(limit),
+                ),
             )
             return [_format_active_tool_call_row(row) for row in rows]
 

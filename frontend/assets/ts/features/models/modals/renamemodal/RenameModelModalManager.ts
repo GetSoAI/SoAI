@@ -4,18 +4,20 @@
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { readTrimmedInputValue } from '@core/dom/formValues.ts';
 import { requireButtonElement, requireInputElement } from '@core/dom/typedElements.ts';
+import { isAbortError } from '@core/errors/abort.ts';
+import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import type { FieldStateTracker } from '@core/forms/fieldStateTracker.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { LifecycleScope } from '@core/lifecycle/lifecycleScope.ts';
 import { modalUiSelector } from '@core/modals/uiIds.ts';
-import { resolveModelSourceName } from '@core/models/modelIdentity.ts';
-import type { SaveController } from '@core/save/public.ts';
+import { resolveModelAlias, resolveModelSourceName } from '@core/models/modelIdentity.ts';
+import type { SaveController, SaveUnitResult } from '@core/save/public.ts';
 import type { ModelRecord } from '@core/types/modelTypes.ts';
 import { MODELS_RENAME_MODEL_MODAL_ID } from '@features/models/modals/constants.ts';
 import { clearRenameFormFields } from '@features/models/modals/renamemodal/effects.ts';
 import { createRenameModelFieldStateTracker, syncRenameModelFieldState } from '@features/models/modals/renamemodal/fieldState.ts';
-import { hasRenameFormChanges, resolveCurrentModelAlias, resolveModelUniversalId } from '@features/models/modals/renamemodal/mappers.ts';
+import { isModelAliasValid, hasRenameFormChanges, resolveModelUniversalId } from '@features/models/modals/renamemodal/mappers.ts';
 import { createModelModalSaveSession } from '@features/models/modals/saveSession.ts';
 import type { RenameModelModalHost, RenameModelModalManagerDependencies, RenameModelModalState } from '@features/models/modals/renamemodal/types.ts';
 
@@ -28,6 +30,7 @@ class RenameModelModalManager {
     #saveSessionDispose: (() => void) | null = null;
     #listenersScope: LifecycleScope = new LifecycleScope();
     #modalSession = 0;
+    #unsubscribeModels: (() => void) | null = null;
 
     readonly #onSaveClick = (): void => {
         terminateHandledPromise(this.requestSave());
@@ -42,6 +45,8 @@ class RenameModelModalManager {
     }
 
     #resetListeners(): void {
+        this.#unsubscribeModels?.();
+        this.#unsubscribeModels = null;
         this.#listenersScope.abort('rename-model-modal-reset');
     }
 
@@ -87,7 +92,7 @@ class RenameModelModalManager {
         const saveButton = requireButtonElement(this.#host, modalUiSelector(this.modalId, 'save'), 'RenameModelModalManager save button', modalRoot);
 
         this.state.selectedModel = model;
-        this.state.originalAlias = resolveCurrentModelAlias(model);
+        this.state.originalAlias = resolveModelAlias(model);
 
         this.#host.updateText(modalTitle, i18n.t('models.modal.rename.title'));
         this.#host.updateText(sourceName, sourceModelName);
@@ -103,6 +108,7 @@ class RenameModelModalManager {
             headerContextId: 'rename-model',
             requestContextLabel: 'Rename model save',
             resolveSaveButtons: () => [saveButton],
+            isValid: () => this.state.selectedModel !== null && isModelAliasValid(readTrimmedInputValue(aliasInput)),
             hasChanges: () => hasRenameFormChanges(readTrimmedInputValue(aliasInput), this.state.originalAlias),
             save: async () => await this.#applyRenameSave(modalSession),
             busyRoots: [modalRoot]
@@ -119,6 +125,17 @@ class RenameModelModalManager {
         aliasInput.addEventListener('input', updateModalState, { signal });
         saveButton.addEventListener('click', this.#onSaveClick, { signal });
         updateModalState();
+        this.#unsubscribeModels = this.#host.subscribeModels((models) => {
+            if (modalSession !== this.#modalSession || this.#save?.isSaving()) return;
+            const currentModel = models.find((candidate) => resolveModelUniversalId(candidate) === universalId) ?? null;
+            const dirty = hasRenameFormChanges(readTrimmedInputValue(aliasInput), this.state.originalAlias);
+            this.state.selectedModel = currentModel;
+            if (currentModel) {
+                this.state.originalAlias = resolveModelAlias(currentModel);
+                if (!dirty) this.#host.setUIValue(aliasInput, this.state.originalAlias, { attribute: 'value' });
+            }
+            updateModalState();
+        });
 
         this.#host.modals.open(this.modalId, { owner: this.#host.owner });
     }
@@ -130,7 +147,7 @@ class RenameModelModalManager {
         await this.#save.requestSave();
     }
 
-    async #applyRenameSave(modalSession: number): Promise<void> {
+    async #applyRenameSave(modalSession: number): Promise<SaveUnitResult> {
         const selectedModel = this.state.selectedModel;
         if (!selectedModel) {
             throw new Error('RenameModelModalManager save requires an active model');
@@ -147,15 +164,11 @@ class RenameModelModalManager {
             if (isAliasUpdate) {
                 await this.#host.runWithBoundary('models:renameModel', async () =>
                     this.#host.modelActions.updateAlias(universalId, {
-                        displayName: nextAlias,
-                        description: typeof selectedModel.description === 'string' ? selectedModel.description : null
+                        displayName: nextAlias
                     })
                 );
             } else {
                 await this.#host.runWithBoundary('models:removeModelAlias', async () => this.#host.modelActions.removeAlias(universalId));
-            }
-            if (modalSession === this.#modalSession) {
-                await this.#host.runWithBoundary('models:refreshRenamedModelCollection', async () => this.#host.refreshModelsCollection());
             }
         } catch (error) {
             const runtimeError = ensureError(error);
@@ -171,14 +184,24 @@ class RenameModelModalManager {
         if (modalSession !== this.#modalSession) {
             return;
         }
+        this.state.originalAlias = nextAlias;
+        syncRenameModelFieldState(this.#fieldState);
+        this.#save?.notifyChanged();
+        try {
+            await this.#host.runWithBoundary('models:refreshRenamedModelCollection', async () => this.#host.refreshModelsCollection());
+        } catch (error) {
+            const runtimeError = ensureError(error);
+            if (modalSession !== this.#modalSession || isAbortError(runtimeError)) return;
+            errorHandler.warn('RenameModelModalManager', 'Catalog refresh failed after saving the model name', runtimeError);
+            this.#host.showNotification(i18n.t('models.notifications.aliasSavedRefreshFailed'), 'warning');
+            return { type: 'continue-degraded' };
+        }
+        if (modalSession !== this.#modalSession) return;
         if (isAliasUpdate) {
             this.#host.showNotification(i18n.t('models.notifications.aliasUpdateSuccess', { model: resolveModelSourceName(selectedModel) }), 'success');
         } else {
             this.#host.showNotification(i18n.t('models.notifications.aliasRemoveSuccess', { model: resolveModelSourceName(selectedModel) }), 'success');
         }
-        this.state.originalAlias = nextAlias;
-        syncRenameModelFieldState(this.#fieldState);
-        this.#save?.notifyChanged();
         if (readTrimmedInputValue(aliasInput) !== nextAlias) {
             return;
         }
@@ -195,4 +218,3 @@ class RenameModelModalManager {
 }
 
 export { RenameModelModalManager };
-export type { RenameModelModalHost };

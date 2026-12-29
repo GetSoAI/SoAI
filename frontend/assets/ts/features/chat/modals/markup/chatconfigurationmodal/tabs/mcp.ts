@@ -18,9 +18,9 @@ const buildMcpTabMarkup = (context: ChatPageMarkupContext): string => {
 
     return `
 <div id="${uiIdAttr('mcp-content')}" class="tab-content chat-configuration-mcp-content">
-  <div class="chat-config-grid">
-  <div class="chat-config-span-2">
-    <div class="chat-configuration-hint mcp-automation-ephemeral-hint u-hidden" data-modal-localize="text">${i18n.html(sanitizer, 'chat.configuration.mcp.automationEphemeralHint')}</div>
+  <div class="configuration-grid ui-modal-grid">
+  <div class="configuration-span-full">
+    <div class="configuration-hint mcp-automation-ephemeral-hint u-hidden" data-modal-localize="text">${i18n.html(sanitizer, 'chat.configuration.mcp.automationEphemeralHint')}</div>
     ${buildMcpConversationSettingsBodyMarkup({
         modalId,
         toolsEnabledToggle: {

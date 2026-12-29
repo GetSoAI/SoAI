@@ -12,6 +12,7 @@ from core.auth.api_keys import (
     revoke_openai_api_key,
     rotate_openai_api_key,
 )
+from core.quotas.api_key_quota_windows import resolve_max_hourly_window_hours
 from core.state.access import AccessAction
 from core.timing.epoch import epoch_ms
 from features.api.routes.webui.key_quota_status_listing import list_quota_status_payload
@@ -189,14 +190,24 @@ async def handle_get_openai_api_key_quota(
     api_context: ApiContext = Depends(resolve_api_context),
 ) -> Response:
     database_api_keys = api_context.dependencies.webui_manager.database_api_keys
-    await webui_fetch_or_404(
+    key = await webui_fetch_or_404(
         request,
         database_api_keys.get_key_by_id(key_id),
         message="API key not found.",
     )
     config = await database_api_keys.get_quota_config(key_id)
     quota_status = await database_api_keys.get_quota_status(key_id, epoch_ms())
-    return JSONResponse(content={"key_id": key_id, "config": config, "status": quota_status})
+    return JSONResponse(
+        content={
+            "key_id": key_id,
+            "config": config,
+            "status": quota_status,
+            "max_hourly_window_hours": resolve_max_hourly_window_hours(
+                api_context.dependencies.config
+            ),
+            "assigned_user_id": key.get("assigned_user_id"),
+        }
+    )
 
 
 async def handle_update_openai_api_key_quota(

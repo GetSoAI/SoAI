@@ -20,23 +20,16 @@
 
     .code-block-plain {
         font-family: var(--font-family-mono);
-        background: var(--glass-surface-interactive);
+    }
+
+    .code-block-plain:not(.message-code-block > *) {
+        background: var(--surface-code-plain);
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
-        border: var(--border-width-1) solid var(--surface-card-border);
         box-shadow: var(--surface-card-shadow);
         padding: var(--space-4);
-        border-radius: var(--border-radius);
         overflow-x: auto;
         color: var(--text-primary);
-    }
-
-    .code-block-plain::before {
-        color: var(--text-primary);
-    }
-
-    .code-block-plain code {
-        color: inherit;
     }
 
     .code-block-plain.code-block > code:empty::before {
@@ -45,16 +38,20 @@
         font-size: var(--font-size-body);
     }
 
-    .code-block::before {
-        content: attr(data-language-label);
+    .code-block::before,
+    .code-block > .code-preview-language-badge {
         position: absolute;
         top: var(--space-2);
         inset-inline-end: var(--space-35);
         font-size: var(--font-size-compact-plus);
         letter-spacing: var(--tracking-08em);
-        text-transform: var(--text-case-label);
+        text-transform: uppercase;
         color: var(--surface-code-label);
         pointer-events: none;
+    }
+
+    .code-block:not([data-code-preview-ready])::before {
+        content: attr(data-language-label);
     }
 
     .code-block code {
@@ -71,6 +68,10 @@
         overflow: auto;
         max-height: inherit;
         scrollbar-gutter: stable;
+    }
+
+    .code-block-section--lines {
+        display: block;
     }
 
     .code-block .token {
@@ -153,6 +154,16 @@
     .code-block .token-diff.token-viewed {
         color: var(--accent-blue);
         background: color-mix(in srgb, var(--accent-blue) 12%, transparent);
+    }
+
+    .code-block .token-diff-block-start {
+        border-start-start-radius: var(--border-radius);
+        border-start-end-radius: var(--border-radius);
+    }
+
+    .code-block .token-diff-block-end {
+        border-end-start-radius: var(--border-radius);
+        border-end-end-radius: var(--border-radius);
     }
 
     .code-block .token-diff.token-range {

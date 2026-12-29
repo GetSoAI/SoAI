@@ -8,6 +8,9 @@ from typing import TYPE_CHECKING
 
 from core.errors.exceptions import SoAIError, StateError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.openai.reasoning_effort_sanitization import (
+    sanitize_reasoning_effort_for_model,
+)
 from core.orchestrator.protocols_lifecycle import InferenceAdmissionRequest
 from features.api.runtime.openai_execution.contracts import (
     AcceptedOpenAIExecution,
@@ -19,9 +22,6 @@ from features.api.runtime.openai_quota_reservations import (
     release_token_quota_reservation_if_present,
 )
 from features.api.runtime.openai_task_failures import handle_task_creation_failure
-from features.openai.reasoning_effort_sanitization import (
-    sanitize_reasoning_effort_for_model,
-)
 
 if TYPE_CHECKING:
     from features.api.runtime.openai_context.internal_protocols import (

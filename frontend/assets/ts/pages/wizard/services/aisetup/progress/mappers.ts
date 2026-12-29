@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { ModelDownloadOutcome } from '@features/models/public.ts';
+import { normalizeOperationError } from '@core/errors/operationFailure.ts';
 import type { OperationProgressData } from '@core/operationprogress/types.ts';
 import type { AiSetupBackend, AiSetupModel, AiSetupState, AiSetupTestOutcome } from '@core/storage/aisetup/aiSetupTypes.ts';
 import type { ModelData } from '@core/types/modelTypes.ts';
@@ -9,7 +10,9 @@ import { findItemModel, readConfigurationFingerprint, readModelLabel } from '@pa
 import { isEngineInstalled, readEngineName, type AiSetupFacts } from '@pages/wizard/services/aisetup/facts/service.ts';
 import { findModelCatalogEntry } from '@pages/wizard/services/aisetup/catalog/constants.ts';
 
-type TaskObservation = { status: 'cancelling'; taskId: string | null } | { status: 'cancelled' } | { status: 'checking'; taskId: string | null } | { status: 'running'; taskId: string | null; progress: OperationProgressData | null } | { status: 'succeeded' } | { status: 'failed'; insufficientDiskSpace: boolean };
+type TaskFailure = { status: 'failed'; insufficientDiskSpace: boolean; code?: string };
+
+type TaskObservation = { status: 'cancelling'; taskId: string | null } | { status: 'cancelled' } | { status: 'checking'; taskId: string | null } | { status: 'running'; taskId: string | null; progress: OperationProgressData | null } | { status: 'succeeded' } | TaskFailure;
 
 type ReadinessPhase = 'configuring' | 'testing';
 
@@ -82,6 +85,8 @@ const createRow = (fields: AiSetupRowIdentity, phase: AiSetupRowPhase, extra: Pa
     ready: phase === 'ready'
 });
 
+const readFailureMetadata = (failure: TaskFailure): AiSetupModel['test']['failure'] => (failure.code ? { code: failure.code, runId: null } : null);
+
 const deriveBackendRow = (inputs: AiSetupRowInputs, backend: AiSetupBackend): AiSetupRow | null => {
     const key = backendRowKey(backend.pluginName);
     const observation = inputs.observations.get(key);
@@ -90,7 +95,7 @@ const deriveBackendRow = (inputs: AiSetupRowInputs, backend: AiSetupBackend): Ai
     if (observation === undefined && backend.taskId === null && inputs.facts !== null && isEngineInstalled(inputs.facts, backend.pluginName)) return null;
     if (observation?.status === 'cancelling' || observation?.status === 'cancelled') return createRow(fields, observation.status, { actions: observation.status === 'cancelled' ? ['retry_installation', 'skip'] : [] });
     if (observation?.status === 'running') return createRow(fields, 'installing', { progress: observation.progress });
-    if (observation?.status === 'failed') return createRow(fields, 'failed', { failure: 'install_failed', actions: ['retry_installation', 'skip'] });
+    if (observation?.status === 'failed') return createRow(fields, 'failed', { failure: observation.insufficientDiskSpace ? 'no_disk_space' : 'install_failed', failureMetadata: readFailureMetadata(observation), actions: ['retry_installation', 'skip'] });
     if (resolveEngineState(inputs, backend.pluginName) === 'ready') return createRow(fields, 'installed');
     return createRow(fields, 'checking');
 };
@@ -116,7 +121,7 @@ const deriveUndiscoveredRow = (inputs: AiSetupRowInputs, item: AiSetupModel, fie
     const observation = inputs.observations.get(item.itemId);
     if (observation?.status === 'cancelling' || observation?.status === 'cancelled') return createRow(fields, observation.status, { actions: observation.status === 'cancelled' ? ['retry', 'skip'] : [] });
     if (observation?.status === 'running') return createRow(fields, 'downloading', { progress: observation.progress });
-    if (observation?.status === 'failed') return createRow(fields, 'failed', { failure: observation.insufficientDiskSpace ? 'no_disk_space' : 'download_failed', actions: ['retry', 'skip'] });
+    if (observation?.status === 'failed') return createRow(fields, 'failed', { failure: observation.insufficientDiskSpace ? 'no_disk_space' : 'download_failed', failureMetadata: readFailureMetadata(observation), actions: ['retry', 'skip'] });
     if (observation?.status === 'succeeded' || item.modelId !== null) return createRow(fields, 'discovering', {});
     if (observation?.status === 'checking' || item.downloadTaskId !== null) return createRow(fields, 'checking');
     const engine = resolveEngineState(inputs, item.pluginName);
@@ -133,7 +138,7 @@ const deriveModelRow = (inputs: AiSetupRowInputs, item: AiSetupModel): AiSetupRo
 
 const deriveAiSetupProgress = (inputs: AiSetupRowInputs): AiSetupProgressSummary => {
     const backendRows = inputs.setup.engine.backends.filter((backend) => !backend.excluded).flatMap((backend) => deriveBackendRow(inputs, backend) ?? []);
-    const models = inputs.setup.models.filter((item) => !item.excluded);
+    const models = inputs.setup.models.filter((item) => !item.excluded && (item.source === 'cloud' || item.itemId === inputs.setup.committedLocalItemId || findItemModel(inputs.models, item) !== null));
     const modelRows = [...models.filter((item) => item.source === 'cloud'), ...models.filter((item) => item.source === 'local')].map((item) => deriveModelRow(inputs, item));
     const readyCount = modelRows.filter((row) => row.ready).length;
     return {
@@ -148,16 +153,19 @@ const isRowReady = (summary: AiSetupProgressSummary, itemId: string): boolean =>
 export { backendRowKey, deriveAiSetupProgress, isRowReady, readBackendRowPlugin, resolveEngineState };
 export type { AiSetupProgressSummary, AiSetupRow, AiSetupRowAction, AiSetupRowFailure, AiSetupRowInputs, AiSetupRowPhase, EngineState, ReadinessPhase, TaskObservation };
 
-type SettledTaskResult = 'cancelled' | 'succeeded' | 'failed' | 'failed_disk' | 'detached';
+type SettledTaskResult = 'cancelled' | 'succeeded' | 'detached' | TaskFailure;
+
+const readTaskFailure = (error: Error | null): TaskFailure => {
+    const failure = error === null ? null : normalizeOperationError(error);
+    return { status: 'failed', insufficientDiskSpace: failure?.isInsufficientDiskSpace === true, ...(failure?.code ? { code: failure.code } : {}) };
+};
 
 const readDownloadResult = (outcome: Exclude<ModelDownloadOutcome, { status: 'rejected' }>): SettledTaskResult => {
     if (outcome.status === 'finished') return 'succeeded';
-    if (outcome.status === 'detached') return 'detached';
-    if (outcome.status === 'cancelled') return 'cancelled';
-    return outcome.status === 'failed' && outcome.insufficientDiskSpace ? 'failed_disk' : 'failed';
+    return outcome.status === 'failed' ? readTaskFailure(outcome.error) : outcome.status;
 };
 
-export { readDownloadResult };
+export { readDownloadResult, readTaskFailure };
 export type { SettledTaskResult };
 
 const isLocalDownloadComplete = (setup: AiSetupState, observations: ReadonlyMap<string, TaskObservation>): boolean => setup.models.some((item) => item.source === 'local' && !item.excluded && (item.modelId !== null || observations.get(item.itemId)?.status === 'succeeded'));

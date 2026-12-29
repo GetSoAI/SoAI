@@ -28,6 +28,7 @@ from core.system.process_replacement import (
     flush_process_replacement_output,
     replace_current_process,
 )
+from core.timing.constants import SETUP_TIMEOUT_SEC
 
 __all__ = ("handle_restart_purge_sentinel",)
 
@@ -70,8 +71,12 @@ def handle_restart_purge_sentinel(
                     manifest_path,
                 )
                 try:
-                    return_code = purger.wait(timeout=60.0)
+                    return_code = purger.wait(timeout=SETUP_TIMEOUT_SEC)
                 except subprocess.TimeoutExpired as exception:
+                    logger.critical(
+                        "Restart purge exceeded its limit of %d seconds and was stopped.",
+                        SETUP_TIMEOUT_SEC,
+                    )
                     purger.terminate()
                     try:
                         purger.wait(timeout=5.0)

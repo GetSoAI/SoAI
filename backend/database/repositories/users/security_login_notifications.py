@@ -7,9 +7,11 @@ import math
 import sqlite3
 
 from core.notifications.notification_contracts import (
-    SECURITY_LOGIN_NOTIFICATION_SOURCE,
     NotificationTemplateId,
     NotificationType,
+)
+from core.notifications.notification_source_visibility import (
+    SECURITY_LOGIN_NOTIFICATION_SOURCE,
 )
 from database.repositories.users.notification_admin_alerts import (
     sync_create_template_admin_alert_if_due,

@@ -3,13 +3,12 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
-import os
 import shutil
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.config.byte_sizes import MIB_BYTES
 from core.errors.exceptions import PayloadTooLargeError, ValidationError
 from core.files.upload_size_validation import (
@@ -17,7 +16,8 @@ from core.files.upload_size_validation import (
     parse_size_bytes_field,
 )
 from core.files.upload_staging import cleanup_temp_file
-from core.filesystem.atomic_writes import atomic_write_text_content
+from core.filesystem.atomic_binary_writes import atomic_write_binary
+from core.hardware.reserved_writes import write_reserved_bytes
 from core.logging.trace import get_logger
 from core.tasks.cancellation_token_scope import cancellation_token_scope
 from features.api.routes.upload_streaming_multipart import (
@@ -35,8 +35,11 @@ from features.api.routes.upload_streaming_reservations import (
 )
 
 if TYPE_CHECKING:
+    from io import BufferedIOBase
+
     from fastapi import Request
 
+    from core.hardware.protocols_storage import DiskSpaceReservationProviderProtocol
     from core.tasks.task import Task
     from features.api.runtime.context import ApiContext
     from features.conversation_export.artifacts import ConversationPdfArtifactPaths
@@ -62,7 +65,7 @@ _REQUIRED_FIELDS = frozenset(
         "footer_pages_label",
     },
 )
-_OPTIONAL_FIELDS = frozenset({"content_type", "cover_sha256", "html_sha256"})
+_OPTIONAL_FIELDS = frozenset({"content_type", "cover_sha256", "html_sha256", "people_snapshot"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,13 +94,25 @@ def _require_cover_html(fields: dict[str, tuple[str, ...]]) -> str:
     return cover_html
 
 
-async def _stage_cover_document(
+def _stage_render_inputs(
     fields: dict[str, tuple[str, ...]],
-    cover_html_path: str,
+    source_path: str,
+    paths: ConversationPdfArtifactPaths,
+    storage: DiskSpaceReservationProviderProtocol,
 ) -> str:
-    cover_html = _require_cover_html(fields)
-    await asyncio.to_thread(atomic_write_text_content, cover_html_path, cover_html)
-    return hashlib.sha256(cover_html.encode("utf-8")).hexdigest()
+    cover_html = _require_cover_html(fields).encode("utf-8")
+    with storage.reserve_disk_space(
+        path=paths.task_dir,
+        required_bytes=len(cover_html),
+        operation="webui.conversation_pdf_export.stage_cover",
+    ) as reservation:
+
+        def write_cover(target: BufferedIOBase) -> None:
+            write_reserved_bytes(target, cover_html, reservation=reservation)
+
+        atomic_write_binary(paths.cover_html_path, write_cover, ensure_parent=False)
+    shutil.move(source_path, paths.upload_path)
+    return hashlib.sha256(cover_html).hexdigest()
 
 
 async def stage_conversation_pdf_export_upload(
@@ -166,6 +181,7 @@ async def stage_conversation_pdf_export_upload(
                 report_bytes=lambda _bytes_done: None,
                 report_field=report_field,
                 report_stream_bytes=report_stream_bytes,
+                interrupt_body_on_cancellation=True,
                 logger=get_logger(LOGGER_NAME),
                 write_controller=reservation_tracker,
             )
@@ -180,9 +196,17 @@ async def stage_conversation_pdf_export_upload(
             staged_size=part.size_bytes,
         )
         _require_html_content_type(part.content_type)
-        os.makedirs(paths.task_dir, exist_ok=True)
-        await asyncio.to_thread(shutil.move, part.temp_path, paths.upload_path)
-        cover_sha256 = await _stage_cover_document(parsed.fields, paths.cover_html_path)
+        cover_sha256 = await run_joined_thread_call(
+            _stage_render_inputs,
+            parsed.fields,
+            part.temp_path,
+            paths,
+            api_context.dependencies.storage_manager,
+            task_name="stage-conversation-pdf-inputs",
+            pool=api_context.dependencies.file_content_pool,
+            retain_resources_until_complete=True,
+            preserve_cancellation_requests=True,
+        )
         return ConversationPdfStagedUpload(
             html_path=paths.upload_path,
             html_size_bytes=part.size_bytes,

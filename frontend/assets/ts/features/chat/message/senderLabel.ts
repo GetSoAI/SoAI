@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { i18n } from '@core/i18n/index.ts';
-import { toTrimmedString, toTrimmedStringOrNull } from '@core/normalize.ts';
+import { toTrimmedStringOrNull } from '@core/normalize.ts';
 import type { ChatUiParameters } from '@core/types/chatParameters.ts';
 import type { ChatMessage, ConversationContract } from '@features/chat/ChatTypes.ts';
 import { isMessagingAccountConversation } from '@features/chat/conversation/conversationSettingsEligibility.ts';
@@ -33,8 +33,13 @@ const resolveIdentityUserName = (conversation: ConversationContract | null): str
     return toTrimmedStringOrNull(conversation?.modelSettings?.identity?.userDisplayName);
 };
 
-const resolveSelectableModelId = (value: string | null | undefined): string | null => {
-    return toTrimmedString(value) ? (value ?? null) : null;
+const resolveAssistantModelId = (message: ChatMessage, conversation: ConversationContract | null, currentModel: string | null): string | null => {
+    const explicit = toTrimmedStringOrNull(message.modelId);
+    if (explicit) return explicit;
+    const variant = message.modelVariantIndex ?? 0;
+    const settings = conversation?.modelSettings;
+    if (variant > 0) return toTrimmedStringOrNull(settings?.comparisonModels?.[variant - 1]);
+    return toTrimmedStringOrNull(settings?.model) ?? toTrimmedStringOrNull(currentModel);
 };
 
 const resolveLiveUserSenderLabel = (context: MessageSenderLabelContext): string => {
@@ -51,7 +56,7 @@ const resolveConversationExportUserSenderLabel = (context: ConversationExportUse
 };
 
 const resolveAssistantSenderLabel = (context: MessageSenderLabelContext): string => {
-    const preferredModelId = resolveSelectableModelId(context.message.modelId) ?? resolveSelectableModelId(context.conversation?.modelSettings?.model) ?? resolveSelectableModelId(context.currentModel);
+    const preferredModelId = resolveAssistantModelId(context.message, context.conversation, context.currentModel);
     const modelDisplayName = context.getModelDisplayName(preferredModelId);
     const realModelName = modelDisplayName ? modelDisplayName : i18n.t('chat.message.assistant');
     const assistantDisplayName = toTrimmedStringOrNull(context.conversation?.modelSettings?.identity?.assistantDisplayName);
@@ -86,5 +91,5 @@ const resolveConversationExportSenderLabel = (context: MessageSenderLabelContext
     });
 };
 
-export { resolveConversationExportSenderLabel, resolveConversationExportUserSenderLabel, resolveMessageSenderLabel };
+export { resolveAssistantModelId, resolveConversationExportSenderLabel, resolveConversationExportUserSenderLabel, resolveMessageSenderLabel };
 export type { ConversationExportUserSenderLabelContext, MessageSenderLabelContext };

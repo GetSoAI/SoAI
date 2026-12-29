@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { insertWithPresence, removeWithPresence } from '@core/animations/presence/public.ts';
-import { CSS_CLASSES } from '@core/cssConstants.ts';
 import { dom } from '@core/dom/dom.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { isNullOrUndefined } from '@core/typeGuards.ts';
@@ -42,8 +41,6 @@ const findTabById = (tabs: TabConfig[], tabId: string): TabConfig | null => {
     return tab ?? null;
 };
 
-const resolveActiveTabAfterRemoval = (tabs: TabConfig[], activeTab: string | null, removedTabId: string): string | null => (activeTab === removedTabId ? (tabs[0]?.id ?? null) : activeTab);
-
 const setTabDisabled = (options: TabDisabledUpdateOptions): void => {
     const tabElement = options.resolveElement(`[data-tab="${options.tabId}"]`);
     const tab = findTabById(options.tabs, options.tabId);
@@ -64,13 +61,6 @@ const setTabDisabled = (options: TabDisabledUpdateOptions): void => {
     const firstEnabledTab = findFirstEnabledTab(options.tabs, (candidateTabId) => options.resolveElement(`[data-tab="${candidateTabId}"]`));
     if (firstEnabledTab) {
         options.activateTab(firstEnabledTab.id);
-    }
-};
-
-const setRightButtonVisibility = (resolveElement: ResolveTabElement, buttonId: string, isVisible: boolean): void => {
-    const buttonElement = resolveElement(`#${buttonId}`);
-    if (buttonElement) {
-        dom.toggleClass(buttonElement, CSS_CLASSES.HIDDEN, !isVisible);
     }
 };
 
@@ -157,4 +147,4 @@ const clearNotifyBadges = (tabs: TabConfig[], resolveElement: ResolveTabElement)
     });
 };
 
-export { setRightButtonVisibility, clearNotifyBadges, resolveActiveTabAfterRemoval, setTabDisabled, updateTabBadge, updateTabNotifyBadge };
+export { clearNotifyBadges, setTabDisabled, updateTabBadge, updateTabNotifyBadge };

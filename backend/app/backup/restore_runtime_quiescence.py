@@ -63,9 +63,11 @@ class RestoreRuntimeQuiescence:
         )
         failures = await LifecycleRunner(logger=self._logger).run_entries_continue(entries)
         if failures:
-            raise StateError(
+            error = StateError(
                 "Runtime services did not quiesce safely for database restore.",
                 details={
                     "failed_components": [failure.component_name for failure in failures],
                 },
             )
+            error.public_message = "SoAI could not pause all of its services for the restore. Wait until it has restarted, then retry the restore."
+            raise error

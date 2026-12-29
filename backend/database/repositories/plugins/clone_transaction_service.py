@@ -35,6 +35,8 @@ __all__ = ("DatabasePluginCloneTransactions",)
 class DatabasePluginCloneTransactions:
     def __init__(self, core: DatabaseCoreProtocol) -> None:
         self._core = core
+        self._possible_integrity_holds: set[str] = set()
+        self._committed_inventory_loaded = False
 
     async def commit(self, request: CloneCommitRequest) -> int | None:
         return await self._core.writer.queue_write_operation(
@@ -51,11 +53,22 @@ class DatabasePluginCloneTransactions:
     async def get_committed_for_target(
         self,
         target_plugin_name: str,
+        *,
+        recovery_only: bool = False,
     ) -> CloneTransactionRecord | None:
-        return await self._core.writer.queue_write_operation(
+        if (
+            recovery_only
+            and self._committed_inventory_loaded
+            and target_plugin_name not in self._possible_integrity_holds
+        ):
+            return None
+        transaction = await self._core.writer.queue_write_operation(
             sync_get_committed_clone_for_target,
             target_plugin_name,
         )
+        if recovery_only and transaction is not None and transaction.phase != "recovery_required":
+            return None
+        return transaction
 
     async def get_target_owner(self, target_plugin_name: str) -> str | None:
         return await self._core.writer.queue_write_operation(
@@ -75,9 +88,16 @@ class DatabasePluginCloneTransactions:
         )
 
     async def list_committed(self) -> tuple[CloneTransactionRecord, ...]:
-        return await self._core.writer.queue_write_operation(
+        transactions = await self._core.writer.queue_write_operation(
             sync_list_committed_clone_transactions,
         )
+        self._possible_integrity_holds.update(
+            transaction.target_plugin_name
+            for transaction in transactions
+            if transaction.phase == "recovery_required"
+        )
+        self._committed_inventory_loaded = True
+        return transactions
 
     async def mark_integrity_failure(
         self,
@@ -85,6 +105,7 @@ class DatabasePluginCloneTransactions:
         target_plugin_name: str,
         recovery_error: str,
     ) -> bool:
+        self._possible_integrity_holds.add(target_plugin_name)
         return await self._core.writer.queue_write_operation(
             sync_mark_committed_clone_integrity_failure,
             task_id,

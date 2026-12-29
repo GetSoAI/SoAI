@@ -13,15 +13,21 @@ import { toTrimmedString } from '@core/normalize.ts';
 import { copyTextWithHostClipboardFeedback } from '@core/ui/notifications/clipboardCopy.ts';
 import { DOWNLOAD_PLUGIN_MODAL_ID } from '@features/plugins/modals/downloadPluginModal.ts';
 import type { DownloadManagerHost, DownloadManagerOptions, ManualPluginState, ProgressReporter } from '@features/plugins/modals/downloadmanager/contracts.ts';
-import { applyDownloadModalMode, resetDownloadModalUi, setDownloadModalBusyIfPresent, syncDownloadConfirmButtonState, syncDownloadManualInstallVisibility, syncDownloadModalDisclaimerVisibility, syncSelectedPluginFileName, updateManualPluginCopyControl, updateManualPluginPathField } from '@features/plugins/modals/downloadmanager/dom.ts';
-import { ensureManualPluginDetails, installFromFile, installFromUrl, isProgressReporter, updateManualPluginMessage } from '@features/plugins/modals/downloadmanager/operations.ts';
-import { bindPluginPackageDropArea, canAcceptPluginPackageDrop, isAcceptedPluginPackageDrop, isPluginPackageFile } from '@features/plugins/modals/downloadmanager/pluginPackageDrop.ts';
+import { synchronizePluginFileSelection, applyDownloadModalMode, resetDownloadModalUi, setDownloadModalBusyIfPresent, syncDownloadConfirmButtonState, syncDownloadManualInstallVisibility, syncDownloadModalDisclaimerVisibility, updateManualPluginCopyControl, updateManualPluginPathField } from '@features/plugins/modals/downloadmanager/dom.ts';
+import { installFromFile, installFromUrl, isProgressReporter } from '@features/plugins/modals/downloadmanager/operations.ts';
+import { bindPluginPackageDropArea, canAcceptPluginPackageDrop, isAcceptedPluginPackageDrop } from '@features/plugins/modals/downloadmanager/pluginPackageDrop.ts';
 import { createManualPluginState } from '@features/plugins/modals/downloadmanager/state.ts';
+
+import { ensureManualPluginDetails, updateManualPluginMessage } from '@features/plugins/modals/downloadmanager/manualInstallation.ts';
 
 class PluginDownloadModalManager {
     readonly #host: DownloadManagerHost;
     readonly #classNames: DownloadManagerOptions['classNames'];
     readonly #modalId = DOWNLOAD_PLUGIN_MODAL_ID;
+    readonly #opening = new SequenceToken();
+    readonly #submissions = new Set<number>();
+    #disposed = false;
+    readonly #cancellations = new Map<string, () => Promise<void>>();
     #progressReporter: ProgressReporter | null = null;
     readonly #manualPluginToken = new SequenceToken();
     #manualPluginState: ManualPluginState = createManualPluginState();
@@ -39,7 +45,10 @@ class PluginDownloadModalManager {
             return this.#progressReporter;
         }
         const reporterRaw = this.#host.execution.createOperationProgressReporter(modalUiId(this.#modalId, 'operation-progress-list'), {
-            onCancel: (key: string): void => this.#host.execution.cancelDownload(key)
+            onCancel: (key: string): void | Promise<void> => {
+                const cancel = this.#cancellations.get(key);
+                return cancel ? cancel() : this.#host.execution.cancelDownload(key);
+            }
         });
         if (!isProgressReporter(reporterRaw)) {
             throw new TypeError('Plugins operation progress reporter must implement ProgressReporter');
@@ -49,7 +58,7 @@ class PluginDownloadModalManager {
     }
 
     #hasActiveDownloads(): boolean {
-        return this.#progressReporter?.hasActiveOperations() === true;
+        return this.#submissions.size > 0 || this.#progressReporter?.hasActiveOperations() === true;
     }
 
     #setBusy(isBusy: boolean): void {
@@ -66,6 +75,7 @@ class PluginDownloadModalManager {
     }
 
     #openModal(mode: 'file' | 'url'): void {
+        this.#opening.next();
         const modalRoot = this.#host.view.modals.requireElement(this.#modalId);
         resetDownloadModalUi(this.#host, this.#modalId, modalRoot, {
             preserveActiveDownloads: this.#hasActiveDownloads()
@@ -132,24 +142,9 @@ class PluginDownloadModalManager {
         this.#syncConfirmButtonState();
     }
 
-    #synchronizePluginFileSelection(modalRoot: HTMLElement): File | null | undefined {
-        const resolver = createModalElementResolver(modalRoot, 'Plugin download modal');
-        const fileInput = requireInputElement(resolver, modalUiSelector(this.#modalId, 'plugin-file'), 'Plugin download modal file input', modalRoot);
-        const file = fileInput.files?.item(0) ?? null;
-        const acceptedFile = file === null || isPluginPackageFile(file) ? file : undefined;
-        if (acceptedFile === undefined) {
-            fileInput.value = '';
-            this.#host.session.showNotification(i18n.t('plugins.modal.addPlugin.fileHelp'), 'warning');
-        }
-        syncSelectedPluginFileName(this.#host, this.#modalId, modalRoot, acceptedFile?.name ?? '');
-        syncDownloadModalDisclaimerVisibility(this.#host, this.#modalId, modalRoot);
-        this.#syncConfirmButtonState();
-        return acceptedFile;
-    }
-
     handlePluginFileChange(_event: Event): void {
         const modalRoot = this.#host.view.modals.requireElement(this.#modalId);
-        this.#synchronizePluginFileSelection(modalRoot);
+        synchronizePluginFileSelection(this.#host, this.#modalId, this.#classNames, modalRoot);
     }
 
     canAcceptPluginFileDrag(event: DragEvent): boolean {
@@ -170,6 +165,15 @@ class PluginDownloadModalManager {
     }
 
     async handleConfirmPluginDownload(): Promise<void> {
+        const opening = this.#opening.value;
+        if (this.#disposed || this.#submissions.has(opening)) return;
+        const isActive = (): boolean => !this.#disposed;
+        const isCurrentPresentation = (): boolean => isActive() && this.#opening.isActive(opening);
+        const setBusy = (busy: boolean): void => {
+            if (busy) this.#submissions.add(opening);
+            else this.#submissions.delete(opening);
+            if (isCurrentPresentation()) this.#setBusy(busy);
+        };
         const modalRoot = this.#host.view.modals.requireElement(this.#modalId);
         const urlTab = this.#host.view.requireHTMLElement(modalUiSelector(this.#modalId, 'url-tab'), modalRoot);
         const fileTab = this.#host.view.requireHTMLElement(modalUiSelector(this.#modalId, 'file-tab'), modalRoot);
@@ -186,12 +190,23 @@ class PluginDownloadModalManager {
                 modalId: this.#modalId,
                 url,
                 getProgressReporter,
-                setBusy: (isBusy: boolean) => this.#setBusy(isBusy)
+                setBusy,
+                isActive,
+                isCurrentPresentation,
+                onStream: (key, stream): void => {
+                    if (!stream) this.#cancellations.delete(key);
+                    else if (!this.#disposed && stream.requestCancellation) {
+                        const requestCancellation = stream.requestCancellation;
+                        this.#cancellations.set(key, async () => {
+                            await requestCancellation(null);
+                        });
+                    }
+                }
             });
             return;
         }
         if (fileTab.classList.contains(this.#classNames.active)) {
-            const file = this.#synchronizePluginFileSelection(modalRoot);
+            const file = synchronizePluginFileSelection(this.#host, this.#modalId, this.#classNames, modalRoot);
             if (file === undefined) {
                 return;
             }
@@ -200,7 +215,9 @@ class PluginDownloadModalManager {
                 modalId: this.#modalId,
                 file,
                 getProgressReporter,
-                setBusy: (isBusy: boolean) => this.#setBusy(isBusy)
+                setBusy,
+                isActive,
+                isCurrentPresentation
             });
         }
     }
@@ -235,7 +252,6 @@ class PluginDownloadModalManager {
         if (!this.#host.session.isAdmin()) {
             return;
         }
-        this.#host.view.modals.close(this.#modalId);
         await this.#host.session.router.navigate('fileExplorer');
     }
 
@@ -243,7 +259,6 @@ class PluginDownloadModalManager {
         if (!this.#host.session.isAdmin()) {
             return;
         }
-        this.#host.view.modals.close(this.#modalId);
         await this.#host.session.router.navigate('power');
     }
 
@@ -286,6 +301,7 @@ class PluginDownloadModalManager {
     }
 
     onModalClosed(): void {
+        this.#opening.invalidate();
         try {
             this.#setBusy(false);
             this.#resetState(!this.#hasActiveDownloads());
@@ -296,6 +312,9 @@ class PluginDownloadModalManager {
     }
 
     disposeForPageDestroy(): void {
+        this.#disposed = true;
+        this.#cancellations.clear();
+        this.#opening.invalidate();
         try {
             this.#setBusy(false);
             this.#resetState(true);

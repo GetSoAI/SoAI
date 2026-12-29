@@ -8,6 +8,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Literal
 
 from core.errors.exceptions import StateError, ValidationError
+from core.types.json import is_json_dict
 from core.validation.strict_integer import is_strict_int
 from hardware.vendors.command_probe import (
     JsonCommandProbeResult,
@@ -22,7 +23,7 @@ from hardware.vendors.intel.runtime import resolve_xpu_smi_path
 
 if TYPE_CHECKING:
     from core.system.protocols import CommandExecutorProtocol
-    from core.types.json import JSONValue
+    from core.types.json import JSONDict, JSONValue
 
 
 __all__ = (
@@ -33,7 +34,13 @@ __all__ = (
     "execute_intel_config_json",
     "execute_intel_dump_json",
     "execute_intel_json_command",
+    "execute_intel_metrics_dump",
     "resolve_intel_read_dialect",
+)
+
+_SNAPSHOT_METRICS = (
+    "uuid,pci.bus_id,memory.total,memory.used,temperature.gpu,utilization.gpu,"
+    "power.draw,power.limit,clocks.current.graphics,clocks.current.memory"
 )
 
 
@@ -61,6 +68,7 @@ class IntelReadError(StateError):
 class IntelReadDialect:
     executable: str
     protocol: Literal["legacy", "metrics"]
+    supports_short_metric_samples: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -70,6 +78,10 @@ class IntelReadDialect:
             or self.protocol not in ("legacy", "metrics")
         ):
             raise ValidationError("Intel read dialect authority is invalid.")
+        if not isinstance(self.supports_short_metric_samples, bool) or (
+            self.supports_short_metric_samples and self.protocol != "metrics"
+        ):
+            raise ValidationError("Intel short sampling requires the metrics dialect.")
 
 
 def _read_failure(
@@ -129,7 +141,13 @@ def resolve_intel_read_dialect(executor: CommandExecutorProtocol) -> IntelReadDi
         and "-d,--device" not in help_text
         and metrics_selector_supported
     ):
-        return IntelReadDialect(executable, "metrics")
+        return IntelReadDialect(
+            executable,
+            "metrics",
+            supports_short_metric_samples=(
+                "--loop-ms" in help_text and "Individual field names also accepted" in help_text
+            ),
+        )
     if dump_usage and json_option and "-d,--device" in help_text and not any(new_options):
         return IntelReadDialect(executable, "legacy")
     raise _read_failure(result, state=IntelReadState.UNSUPPORTED_PROTOCOL)
@@ -141,8 +159,11 @@ def execute_intel_json_command(
     *,
     timeout: int,
     use_sudo: bool,
+    framing: Literal["strict", "ndjson"] = "strict",
 ) -> JSONValue:
-    result = run_json_command_probe(executor, command, timeout=timeout, use_sudo=use_sudo)
+    result = run_json_command_probe(
+        executor, command, timeout=timeout, use_sudo=use_sudo, framing=framing
+    )
     if result.state != JsonCommandProbeState.OBSERVED or result.payload is None:
         raise _read_failure(result)
     return result.payload
@@ -163,8 +184,6 @@ def execute_intel_config_json(
         timeout=5,
         use_sudo=False,
     )
-    if authority.protocol != "legacy":
-        raise _read_failure(state=IntelReadState.UNSUPPORTED_PROTOCOL)
     device = extract_intel_config_device(payload)
     if not device:
         raise _read_failure(state=IntelReadState.UNSUPPORTED_DEVICE)
@@ -182,16 +201,13 @@ def execute_intel_dump_json(
     if vendor_id is not None and (not is_strict_int(vendor_id) or vendor_id < 0):
         raise StateError("Intel inventory requires a valid device locator.")
     authority = dialect if dialect is not None else resolve_intel_read_dialect(executor)
+    if authority.protocol != "legacy":
+        raise _read_failure(state=IntelReadState.UNSUPPORTED_PROTOCOL)
     command = [authority.executable, "dump"]
-    if authority.protocol == "metrics":
-        command.extend(["--device", str(vendor_id if vendor_id is not None else -1)])
-        command.extend(["--metrics", "ALL", "--number", "1"])
-    elif vendor_id is not None:
+    if vendor_id is not None:
         command.extend(["-d", str(vendor_id)])
     command.append("-j")
     payload = execute_intel_json_command(executor, command, timeout=10, use_sudo=False)
-    if authority.protocol != "legacy":
-        raise _read_failure(state=IntelReadState.UNSUPPORTED_PROTOCOL)
     devices = extract_intel_dump_devices(payload)
     if vendor_id is not None and not devices:
         raise _read_failure(state=IntelReadState.UNSUPPORTED_DEVICE)
@@ -201,6 +217,49 @@ def execute_intel_dump_json(
     ):
         raise _read_failure(state=IntelReadState.MALFORMED_RESPONSE)
     return payload
+
+
+def execute_intel_metrics_dump(
+    executor: CommandExecutorProtocol, dialect: IntelReadDialect
+) -> dict[int, JSONDict]:
+    if dialect.protocol != "metrics":
+        raise _read_failure(state=IntelReadState.UNSUPPORTED_PROTOCOL)
+    sampling_options = (
+        [_SNAPSHOT_METRICS, "--loop-ms", "200"]
+        if dialect.supports_short_metric_samples
+        else ["ALL"]
+    )
+    payload = execute_intel_json_command(
+        executor,
+        [
+            dialect.executable,
+            "dump",
+            "--device",
+            "-1",
+            "--metrics",
+            *sampling_options,
+            "--number",
+            "1",
+            "-j",
+        ],
+        timeout=10,
+        use_sudo=False,
+        framing="ndjson",
+    )
+    if not isinstance(payload, list):
+        raise _read_failure(state=IntelReadState.MALFORMED_RESPONSE)
+    samples: dict[int, JSONDict] = {}
+    for row in payload:
+        if not is_json_dict(row):
+            raise _read_failure(state=IntelReadState.UNSUPPORTED_PROTOCOL)
+        device_id = row.get("device")
+        metrics = row.get("metrics")
+        if not is_json_dict(metrics):
+            raise _read_failure(state=IntelReadState.UNSUPPORTED_PROTOCOL)
+        if not is_strict_int(device_id) or device_id < 0 or device_id in samples:
+            raise _read_failure(state=IntelReadState.MALFORMED_RESPONSE)
+        samples[device_id] = metrics
+    return samples
 
 
 def execute_intel_config_command(

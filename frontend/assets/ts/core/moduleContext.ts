@@ -7,17 +7,6 @@ import type { TelemetryValue } from '@core/telemetry/contracts.ts';
 type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 type ModuleLogger = (level: LogLevel, message: string, data?: TelemetryValue) => void;
 
-interface DiagnosticsOptions {
-    timeoutMs?: number | undefined;
-    defaultLevel?: LogLevel | undefined;
-}
-
-interface DiagnosticsResult {
-    context: string;
-    timeoutMs: number | undefined;
-    defaultLevel: LogLevel;
-}
-
 let loggerFactory: ModuleLoggerFactory | null = null;
 
 const getLoggerFactory = (): ModuleLoggerFactory => {
@@ -29,25 +18,6 @@ const getLoggerFactory = (): ModuleLoggerFactory => {
 
 const createModuleLogger = (context: string, options: LoggerOptions = {}): ModuleLogger => getLoggerFactory()(context, options);
 
-const normalizeLogLevel = (value: string | undefined, fallback: LogLevel): LogLevel => {
-    if (value === 'debug' || value === 'info' || value === 'warn' || value === 'error') {
-        return value;
-    }
-    return fallback;
-};
+export { createModuleLogger, createSafeInvoker };
 
-const createDiagnostics = (context: string, options: DiagnosticsOptions = {}): DiagnosticsResult => {
-    const timeoutCandidate = options.timeoutMs;
-    const timeoutMs = typeof timeoutCandidate === 'number' && Number.isFinite(timeoutCandidate) && timeoutCandidate > 0 ? timeoutCandidate : undefined;
-    const defaultLevel = normalizeLogLevel(options.defaultLevel, 'warn');
-
-    return {
-        context,
-        timeoutMs,
-        defaultLevel
-    };
-};
-
-export { createDiagnostics, createModuleLogger, createSafeInvoker };
-
-export type { LogLevel, ModuleLogger, SafeInvoker, DiagnosticsOptions, DiagnosticsResult };
+export type { LogLevel, ModuleLogger, SafeInvoker };

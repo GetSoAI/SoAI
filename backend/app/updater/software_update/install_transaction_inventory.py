@@ -70,6 +70,7 @@ class UpdateRollbackInventory:
     replacement_roots: tuple[str, ...]
     persisted_state: PersistedUpdateState
     runtime_directory: str | None
+    original_hashes: dict[str, str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,12 +202,14 @@ def inspect_rollback_inventory(
     ):
         raise StateError("Update runtime ownership does not match its directory inventory.")
     original_hashes = payload.get("original_hashes")
-    if (
-        not isinstance(original_hashes, dict)
-        or set(original_hashes) != set(entries)
-        or not all(isinstance(value, str) for value in original_hashes.values())
-    ):
+    if not isinstance(original_hashes, dict) or set(original_hashes) != set(entries):
         raise StateError("Update original fingerprints do not match the recorded inventory.")
+    verified_original_hashes: dict[str, str] = {}
+    for entry in entries:
+        original_hash = original_hashes[entry]
+        if not isinstance(original_hash, str):
+            raise StateError("Update original fingerprints do not match the recorded inventory.")
+        verified_original_hashes[entry] = original_hash
     expected_roots = {entry.split("/", 1)[0] for entry in entries}
     if set(os.listdir(paths.rollback_old_path)).difference(expected_roots):
         raise StateError("Update rollback storage contains unrecorded content.")
@@ -261,12 +264,12 @@ def inspect_rollback_inventory(
                 actual = capture_fingerprint_snapshot(source)
             except (OSError, StateError) as exception:
                 return RollbackSourceFailure(entry, entry_index, source, exception)
-            if actual.aggregate != original_hashes[entry]:
+            if actual.aggregate != verified_original_hashes[entry]:
                 return RollbackContentMismatch(
                     entry,
                     entry_index,
                     source,
-                    str(original_hashes[entry]),
+                    verified_original_hashes[entry],
                     actual,
                     time.monotonic() - traversal_started,
                 )
@@ -287,7 +290,7 @@ def inspect_rollback_inventory(
                         "destination": destination,
                     },
                 )
-    return UpdateRollbackInventory(tuple(roots), state, runtime_directory)
+    return UpdateRollbackInventory(tuple(roots), state, runtime_directory, verified_original_hashes)
 
 
 def require_rollback_inventory(

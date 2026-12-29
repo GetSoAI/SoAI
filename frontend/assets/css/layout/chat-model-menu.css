@@ -1,0 +1,89 @@
+/* SoAI - Searchable command menu layout [frontend/assets/css/layout/chat-model-menu.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer layout {
+    .chat-model-menu.command-menu:popover-open,
+    .command-menu--search.command-menu:popover-open {
+        display: flex;
+        flex-direction: column;
+        width: min(300px, var(--page-actions-menu-max-width));
+        max-width: min(300px, var(--page-actions-menu-max-width));
+        max-height: min(420px, var(--page-actions-menu-max-height));
+        overflow: hidden;
+    }
+
+    .chat-model-menu-search,
+    .command-menu__search {
+        flex: none;
+        width: 100%;
+        min-width: 0;
+    }
+
+    .chat-model-menu-view {
+        --presence-scale-from: 1;
+        --presence-translate-from: initial;
+
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        min-height: 0;
+    }
+
+    .chat-model-menu-nav {
+        flex: none;
+    }
+
+    .chat-model-menu-nav:not(:empty) {
+        border-block-end: var(--border-width-1) solid color-mix(in srgb, var(--glass-border-strong) 65%, transparent);
+    }
+
+    .chat-model-menu-list,
+    .command-menu__results {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: hidden auto;
+        overflow-anchor: none;
+        overscroll-behavior: contain;
+    }
+
+    .chat-model-menu .command-menu__item {
+        transition:
+            background-color var(--transition-fast),
+            color var(--transition-fast);
+    }
+
+    .chat-model-menu .command-menu__item[role='option'] {
+        height: var(--command-menu-row-height);
+    }
+
+    .chat-model-menu .command-menu__item[role='option'] > [data-button-text] {
+        overflow-wrap: normal;
+        white-space: nowrap;
+    }
+
+    .chat-model-menu .chat-model-menu-led {
+        display: inline-flex;
+        flex: 0 0 var(--icon-size);
+        align-items: center;
+        justify-content: center;
+        width: var(--icon-size);
+        height: var(--icon-size);
+    }
+
+    .chat-model-menu-missing > .chat-model-menu-led {
+        color: var(--status-orange);
+    }
+
+    .chat-model-menu .chat-model-menu-drill {
+        margin-inline-start: auto;
+        color: var(--text-tertiary);
+    }
+
+    .chat-model-menu-empty,
+    .command-menu__empty {
+        padding: var(--space-3);
+        color: var(--text-tertiary);
+        font-size: var(--font-size-sm);
+        text-align: center;
+    }
+}

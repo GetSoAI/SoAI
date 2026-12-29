@@ -54,6 +54,7 @@ def build_completed_turn_terminal_outcome() -> TurnTerminalOutcome:
         status=AGENT_TURN_STATUS_COMPLETED,
         error_message=None,
         error_type=None,
+        preserve_active_subagents=True,
     )
 
 

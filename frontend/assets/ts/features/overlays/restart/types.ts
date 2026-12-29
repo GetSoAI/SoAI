@@ -3,12 +3,12 @@
 
 import type { SystemHealthResponse, SystemStatusResponse } from '@core/api/contracts/systemContracts.ts';
 import type { RequestOptions } from '@core/api/types/request.ts';
-import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
+import type { OverlayHeroIconName } from '@core/ui/icons/heroIcons.ts';
 
 interface RestartContent {
     message: string;
     description: string;
-    statusIcon: IconName;
+    statusIcon: OverlayHeroIconName;
 }
 
 type PersistentRestartOperationType = 'restart-application' | 'system-reboot' | 'system-shutdown' | 'system-sleep' | 'update-soai' | 'restore-backup';

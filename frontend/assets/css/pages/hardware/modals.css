@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer pages {
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-soaibench-history-modal .modal-body {
+    :where([data-section='hardware'], [data-page-scope='hardware']).hardware-soaibench-history-modal .modal-body {
         display: flex;
         flex-direction: column;
         min-height: 0;
@@ -34,7 +34,7 @@
         overflow: hidden;
     }
 
-    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-soaibench-history-modal .hardware-soaibench-history-table-wrapper {
+    :where([data-section='hardware'], [data-page-scope='hardware']).hardware-soaibench-history-modal .hardware-soaibench-history-table-wrapper {
         flex: 1 1 auto;
         align-self: stretch;
         width: 100%;

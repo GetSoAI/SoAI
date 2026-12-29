@@ -21,6 +21,7 @@ from core.plugins.errors import PluginIncompatibleError
 from core.state.compatibility import CompatibilityInfo
 from core.state.state_names import PluginRuntimeStateName
 from core.types.json import JSONDict, is_json_dict
+from plugins.clone.clone_committed_integrity import is_clone_integrity_quarantined
 from plugins.load_cleanup import preserve_plugin_load_failure
 from plugins.loader.announcement import announce_loaded_plugin
 from plugins.loader.configured_worker_load import load_plugin_worker_with_config
@@ -71,6 +72,8 @@ async def load_and_announce_plugin(
     preflight_result: PluginPreflightResult | None = None,
     policy: PluginLoadPolicy | None = None,
 ) -> PluginLoadOutcome:
+    if await is_clone_integrity_quarantined(manager, plugin_name):
+        raise StateError("Plugin is quarantined for clone integrity recovery.")
     resolved_policy = policy or PluginLoadPolicy(
         catalog_state=None,
         announce=True,
@@ -157,6 +160,7 @@ async def load_and_announce_plugin(
                 plugin_name,
                 final_instance,
                 existing_record,
+                package_audit.content.archive_hash,
             )
         else:
             initial_state = resolved_policy.initial_state

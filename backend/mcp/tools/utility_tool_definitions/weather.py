@@ -43,13 +43,8 @@ def build_weather_tool_definitions() -> dict[str, JSONDict]:
         "weather": {
             "title": "Weather",
             "description": (
-                "Get current conditions and a daily forecast (1-14 days, default 3) for a "
-                "user-provided location using the configured no-key Open-Meteo-compatible "
-                "endpoints, optionally with an hourly forecast (up to 48 hours). Use this for "
-                "weather questions, include country_code when a location is ambiguous, set "
-                "units to imperial only when the user asks for Fahrenheit or imperial units, "
-                "set forecast_days to the asked window, and set hourly_hours when intra-day "
-                "detail is requested."
+                "Get current weather and daily or hourly forecasts in metric or imperial units. "
+                "Use country_code to disambiguate place names."
             ),
             "icons": [build_tool_icon_entry(ICON_WEATHER)],
             "input_schema": {
@@ -79,8 +74,7 @@ def build_weather_tool_definitions() -> dict[str, JSONDict]:
                         "minimum": 1,
                         "maximum": 14,
                         "description": (
-                            "Days of daily forecast to include (1-14). Defaults to 3. Use 1 for "
-                            "current conditions only; 7 for a week ahead."
+                            "Days of daily forecast to include (1–14). Defaults to 3. Use 1 for a one-day forecast or 7 for a week."
                         ),
                     },
                     "hourly_hours": {

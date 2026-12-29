@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.errors.exceptions import ValidationError
 from core.hardware.types import GPUSettingsOutcome
+from hardware.gpu_tuning.backend_apply_results import gpu_apply_result_changed
 from hardware.gpu_tuning.control_operation_delivery import run_finalized_gpu_control_operation
 from hardware.gpu_tuning.control_worker_results import GPUControlOperationOutcome
 from hardware.gpu_tuning.mutation_leases import (
@@ -20,9 +21,6 @@ from hardware.gpu_tuning.mutation_leases import (
 from hardware.gpu_tuning.mutation_policy import (
     hardware_mutation_disabled_outcome,
     hardware_mutation_disabled_payload,
-)
-from hardware.gpu_tuning.service_capability_refresh import (
-    refresh_capabilities_if_gpu_apply_changed,
 )
 from hardware.gpu_tuning.service_mutations import (
     apply_gpu_settings_direct_for_service,
@@ -142,7 +140,8 @@ async def apply_gpu_slot_with_lease(
         slot=slot,
         apply_at_boot=apply_at_boot,
     )
-    await refresh_capabilities_if_gpu_apply_changed(service, result)
+    if gpu_apply_result_changed(result):
+        await service.refresh_gpu_capabilities()
     return result
 
 

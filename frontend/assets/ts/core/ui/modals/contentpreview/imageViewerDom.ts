@@ -8,7 +8,7 @@ import { getIconSync } from '@core/ui/icons/iconservice/public.ts';
 import { createIconSlot } from '@core/ui/icons/view.ts';
 import { CONTENT_PREVIEW_ACTION_ATTR, CONTENT_PREVIEW_ACTIONS, type ContentPreviewAction } from '@core/ui/modals/contentpreview/constants.ts';
 import { appendContentPreviewSourceReferenceMetric, type ContentPreviewSourceReferenceMetric } from '@core/ui/modals/contentpreview/sourceReference.ts';
-import type { ContentPreviewImageNavigation, ContentPreviewSourceReference } from '@core/ui/modals/contentpreview/types.ts';
+import type { ContentPreviewImageMetadata, ContentPreviewImageNavigation, ContentPreviewSourceReference } from '@core/ui/modals/contentpreview/types.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
 
 type ContentPreviewImageViewerInfoItem = Readonly<{
@@ -52,6 +52,7 @@ const createInfoItem = (documentRef: Document, host: HTMLDListElement, label: st
 
     const value = documentRef.createElement('dd');
     value.className = 'content-preview-image-info-value';
+    value.dir = 'auto';
     value.textContent = i18n.t('common.unknown');
 
     item.appendChild(title);
@@ -165,6 +166,7 @@ const createContentPreviewImageViewerDom = (container: HTMLElement, sourceUrl: s
     const format = createInfoItem(documentRef, metadataItems, i18n.t('contentPreview.imageInfo.format'));
     const size = createInfoItem(documentRef, metadataItems, i18n.t('contentPreview.imageInfo.size'));
     const zoom = createInfoItem(documentRef, metadataItems, i18n.t('contentPreview.imageInfo.zoom'));
+    zoom.value.classList.add('content-preview-image-zoom-value');
 
     const loadingStatus = documentRef.createElement('div');
     loadingStatus.className = 'content-preview-image-info-loading content-preview-image-info-item';
@@ -178,8 +180,11 @@ const createContentPreviewImageViewerDom = (container: HTMLElement, sourceUrl: s
     loadingStatus.appendChild(loadingPath);
     metadata.appendChild(metadataItems);
     metadata.appendChild(loadingStatus);
-    info.appendChild(metadata);
+    const actions = documentRef.createElement('div');
+    actions.className = 'content-preview-image-info-actions';
+    info.append(metadata, actions);
     const position = documentRef.createElement('span');
+    position.className = 'content-preview-image-info-label';
     position.setAttribute('aria-live', 'polite');
     position.hidden = !imageNavigation?.position;
     if (imageNavigation?.position) {
@@ -192,7 +197,7 @@ const createContentPreviewImageViewerDom = (container: HTMLElement, sourceUrl: s
         previousButton = navigation.previousButton;
         nextButton = navigation.nextButton;
         navigation.controls.insertBefore(position, navigation.previousButton);
-        info.appendChild(navigation.controls);
+        actions.appendChild(navigation.controls);
     }
 
     viewport.appendChild(scene);
@@ -234,6 +239,26 @@ const createContentPreviewImageViewerDom = (container: HTMLElement, sourceUrl: s
     });
 };
 
+const updateContentPreviewImageSeed = (refs: ContentPreviewImageViewerRefs, seed: ContentPreviewImageMetadata['seed']): void => {
+    dom.resolve('.content-preview-image-seed', refs.metadataItems)?.remove();
+    if (seed === undefined) return;
+    const documentRef = refs.metadataItems.ownerDocument;
+    const metric = createInfoItem(documentRef, refs.metadataItems, i18n.t('studio.seed.label'));
+    metric.value.parentElement?.classList.add('content-preview-image-seed');
+    metric.value.dir = 'ltr';
+    metric.value.textContent = seed.value;
+    if (seed.use === undefined) return;
+    const action = documentRef.createElement('dd');
+    action.className = 'content-preview-image-info-value';
+    const use = documentRef.createElement('button');
+    use.type = 'button';
+    use.className = 'ui-button ui-button--sm ui-variant-ghost content-preview-image-seed-use';
+    use.textContent = i18n.t('studio.viewer.useSeed');
+    use.onclick = seed.use;
+    action.append(use);
+    metric.value.after(action);
+};
+
 const updateContentPreviewImageNavigation = (refs: ContentPreviewImageViewerRefs, navigation: ContentPreviewImageNavigation | null): void => {
     refs.position.hidden = !navigation?.position;
     refs.position.textContent = navigation?.position ? i18n.t('contentPreview.imageInfo.position', navigation.position) : '';
@@ -246,5 +271,5 @@ const updateContentPreviewImageNavigation = (refs: ContentPreviewImageViewerRefs
     }
 };
 
-export { createContentPreviewImageViewerDom, updateContentPreviewImageNavigation };
+export { createContentPreviewImageViewerDom, updateContentPreviewImageNavigation, updateContentPreviewImageSeed };
 export type { ContentPreviewImageViewerInfoItem, ContentPreviewImageViewerRefs };

@@ -33,7 +33,5 @@ const requireApiNotificationBridge = (): ApiNotificationBridge => {
     return activeBridge;
 };
 
-const getApiNotificationBridge = (): ApiNotificationBridge | null => activeBridge;
-
-export { getApiNotificationBridge, requireApiNotificationBridge, resetApiNotificationBridge, setApiNotificationBridge };
+export { requireApiNotificationBridge, resetApiNotificationBridge, setApiNotificationBridge };
 export type { ApiNotificationBridge, ApiNotificationType };

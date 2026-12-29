@@ -6,8 +6,10 @@ from __future__ import annotations
 import sqlite3
 from typing import TYPE_CHECKING
 
+from core.concurrency.deadlines import deadline_after
 from core.errors.exceptions import ConflictError, ValidationError
 from core.openai.model_settings_validation import validate_model_settings
+from core.timing.constants import INTERACTIVE_TIMEOUT_SEC
 from core.workspaces.conversation_workspace_path import (
     fingerprint_conversation_workspace_root,
     read_conversation_workspace_path_override,
@@ -23,6 +25,7 @@ from core.workspaces.soai_path_resolution import build_soai_path_content_part
 from database.core.query_execution import sync_fetch_one_as_dict
 
 if TYPE_CHECKING:
+    from core.concurrency.deadlines import MonotonicDeadline
     from core.plugins.protocols_instance import FilesProtocol
     from core.types.json import JSONDict
 
@@ -84,6 +87,7 @@ def _canonicalize_part(
     effective_root: str,
     root_fingerprint: str,
     resolved_at_ms: int,
+    deadline: MonotonicDeadline,
 ) -> JSONDict:
     try:
         validated_part = validate_soai_path_content_part(part)
@@ -96,8 +100,9 @@ def _canonicalize_part(
             root_fingerprint=root_fingerprint,
             conversation_virtual_path=source_reference_value(validated_part),
             resolved_at_ms=resolved_at_ms,
+            deadline=deadline,
         )
-    except ValidationError as exception:
+    except (TimeoutError, ValidationError) as exception:
         raise ConflictError(
             "SoAI path target could not be verified before message write.",
         ) from exception
@@ -127,6 +132,7 @@ def _canonicalize_messages(
     resolved_at_ms: int,
 ) -> list[JSONDict]:
     canonical_messages: list[JSONDict] = []
+    deadline = deadline_after(float(INTERACTIVE_TIMEOUT_SEC))
     for message in messages:
         next_message = dict(message)
         content = next_message.get("content")
@@ -149,6 +155,7 @@ def _canonicalize_messages(
                     effective_root=effective_root,
                     root_fingerprint=root_fingerprint,
                     resolved_at_ms=resolved_at_ms,
+                    deadline=deadline,
                 ),
             )
         next_message["content"] = canonical_content

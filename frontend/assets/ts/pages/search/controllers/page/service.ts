@@ -2,31 +2,36 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { ApiClient } from '@core/api/service.ts';
-import { openFileExplorerContentPreview } from '@core/fileexplorerbrowser/contentPreview.ts';
+import { cancelFileExplorerContentPreviewRequest, openFileExplorerContentPreview } from '@core/fileexplorerbrowser/contentPreview.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { createModuleLogger } from '@core/runtime/runtimeContext.ts';
 import type { PageContext } from '@core/pagecontext/public.ts';
+import type { ResourceTracker } from '@core/resourcetracker/service.ts';
 import type { PageDom } from '@core/routing/pages/basepagecore/PageDom.ts';
 import type { PageFeedback } from '@core/routing/pages/basepagecore/PageFeedback.ts';
 import type { PageServices } from '@core/routing/pages/basepagecore/PageServices.ts';
 import type { PageUi } from '@core/routing/pages/basepagecore/PageUi.ts';
 import type { PageLayout } from '@core/routing/pages/basepagelayout/PageLayout.ts';
 import type { PageRouting } from '@core/routing/router/types.ts';
-import { normalizeSearchFilter, resolveSearchTabLabel, SEARCH_VISIBLE_TAB_IDS } from '@core/search/searchCategory.ts';
-import { normalizeSearchDisplayQuery } from '@core/search/searchQuery.ts';
+import { normalizeSearchFilter, resolveSearchTabLabel, getVisibleSearchTabIds } from '@core/search/searchCategory.ts';
 import type { StateManager } from '@core/state/StateManager.ts';
 import type { StorageService } from '@core/storage/StorageService.ts';
 import { requireRecentSearchStorage } from '@core/storage/guards.ts';
-import { isFunction } from '@core/typeGuards.ts';
 import { showOperationFailureNotification } from '@core/ui/notifications/operationFailure.ts';
-import { throwIfAborted } from '@core/errors/abort.ts';
+import { raceWithAbortSignal, throwIfAborted } from '@core/errors/abort.ts';
+import { ensureError } from '@core/errors/coerce.ts';
+import { createDeferred } from '@core/runtime/deferred.ts';
+import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { renderSearchNoResultsIcon, createSearchRenderControllerDependencies, createSearchViewDependencies, type SearchPageAdapterDependencies } from '@pages/search/adapters/adapters.ts';
 import { isStatusIndicatorFactory, type SearchComponentContract } from '@pages/search/contracts/contracts.ts';
+import { SearchLandingController } from '@pages/search/controllers/landingController.ts';
+import type { SearchActionId } from '@pages/search/actions.ts';
 import { SearchDataController } from '@pages/search/controllers/dataController.ts';
 import { SearchRenderController } from '@pages/search/controllers/renderController.ts';
 import { requireSearchUi } from '@pages/search/dom.ts';
+import type { SearchNavigationDependencies } from '@pages/search/services/contracts.ts';
 import { SearchPageService } from '@pages/search/services/service.ts';
-import type { SearchUiRefs } from '@pages/search/types.ts';
+import type { SearchRoute, SearchRouteMode, SearchUiRefs } from '@pages/search/types.ts';
 import type { StandardSearchResult } from '@core/routing/pages/pagetypes/public.ts';
 
 const logger = createModuleLogger('SearchPage', { defaultLevel: 'warn' });
@@ -36,6 +41,7 @@ interface SearchPageRuntimeOwners {
     stateManager: StateManager;
     pageContext: PageContext;
     pageDom: PageDom;
+    resources: Pick<ResourceTracker, 'requestAnimationFrame'>;
     feedback: PageFeedback;
     services: PageServices;
     pageElements: PageUi;
@@ -51,6 +57,8 @@ class SearchPageRuntime {
     readonly #owners: SearchPageRuntimeOwners;
     #searchBar: StandardSearchResult | null = null;
     #ui: SearchUiRefs | null = null;
+    readonly #landing: SearchLandingController;
+    #mode: SearchRouteMode | null = null;
 
     constructor(searchComponent: SearchComponentContract, owners: SearchPageRuntimeOwners) {
         this.#component = searchComponent;
@@ -80,47 +88,91 @@ class SearchPageRuntime {
             setTabNotifyBadge: (tab, count) => owners.layout.getTabs()?.updateTabNotifyBadge?.(tab, count)
         };
         const renderController = new SearchRenderController(createSearchRenderControllerDependencies(this.searchAdapter));
+        const navigation: SearchNavigationDependencies = {
+            navigate: (path) => owners.router.navigate(path),
+            navigateWithQuery: (path, query, options) => owners.router.navigateWithQuery(path, query, options),
+            cancelFilePreview: () => cancelFileExplorerContentPreviewRequest(owners.services.mountScope),
+            openFilePreview: async (path) => await openFileExplorerContentPreview(owners.api, path, owners.services.mountScope),
+            openPromptPreview: async (promptId) => await searchComponent.openPromptPreview(promptId)
+        };
         this.service = new SearchPageService({
             dataController,
             renderController,
             searchHistory: recentSearches,
             view: createSearchViewDependencies(this.searchAdapter),
-            navigation: {
-                navigate: (path) => owners.router.navigate(path),
-                navigateWithQuery: (path, query) => {
-                    if (!isFunction(owners.router.navigateWithQuery)) {
-                        this.#reportError(new Error('PageRouting navigateWithQuery is unavailable'), { context: 'navigation', userMessage: i18n.t('search.errors.genericError') });
-                        return;
-                    }
-                    owners.router.navigateWithQuery(path, query);
-                },
-                openFilePreview: async (path) => await openFileExplorerContentPreview(owners.api, path, owners.services.mountScope),
-                openPromptPreview: async (promptId) => await searchComponent.openPromptPreview(promptId)
-            },
+            navigation,
             errors: { reportError: (error, options) => this.#reportError(error, options) }
+        });
+        this.#landing = new SearchLandingController({
+            pageDom: owners.pageDom,
+            resources: owners.resources,
+            layout: owners.layout,
+            data: dataController,
+            renderer: renderController,
+            history: recentSearches,
+            navigate: (query) => navigation.navigateWithQuery('search', query),
+            cancelFilePreview: navigation.cancelFilePreview,
+            activate: (element) => this.service.handleSearchItemClick(element),
+            reportError: (error) => this.#reportError(error, { context: 'search-suggestions' })
         });
     }
 
-    async initializeShell(query: string, signal: AbortSignal | null = null): Promise<void> {
-        const normalizedQuery = normalizeSearchDisplayQuery(query);
-        if (!this.#component.isInitialized) await this.#component.initialize();
+    bindLandingEvents(signal: AbortSignal): void {
+        if (this.#mode === 'landing') this.#landing.bindEvents(signal);
+    }
+
+    handleLandingAction(action: SearchActionId, element: HTMLElement): boolean {
+        if (this.#mode !== 'landing') return false;
+        this.#landing.handleAction(action, element);
+        return true;
+    }
+
+    focusLanding(): void {
+        if (this.#mode === 'landing') this.#landing.focus();
+    }
+
+    async initializeShell(route: SearchRoute, signal: AbortSignal | null = null): Promise<void> {
         throwIfAborted(signal);
+        if (route.mode === 'landing') {
+            this.#mode = 'landing';
+            this.#landing.initialize();
+            return;
+        }
+        this.service.selectInitialFilter(route.tab);
         this.#ui = requireSearchUi({ pageDom: this.#owners.pageDom });
+        this.#mode = 'results';
         renderSearchNoResultsIcon(this.searchAdapter);
         this.#owners.layout.initializeTabs('search-tabs-container', {
-            tabs: SEARCH_VISIBLE_TAB_IDS.map((id) => ({ id, label: resolveSearchTabLabel(id) })),
-            activeTab: 'all',
+            tabs: getVisibleSearchTabIds().map((id) => ({ id, label: resolveSearchTabLabel(id) })),
+            activeTab: route.tab,
             className: 'tabs'
         });
         this.#owners.layout.setupResponsive();
         this.#setupSearchHandlers();
         throwIfAborted(signal);
-        if (normalizedQuery) {
-            this.#searchBar?.setValue(normalizedQuery);
-            await this.service.search(normalizedQuery);
-            return;
-        }
-        this.service.clearSearch();
+        this.#searchBar?.setValue(route.query);
+    }
+
+    async loadData(route: SearchRoute, signal: AbortSignal | null = null): Promise<void> {
+        if (!this.#component.isInitialized) await this.#component.initialize();
+        throwIfAborted(signal);
+        if (route.mode === 'landing') return;
+        const cancel = (): void => this.service.cancelPendingSearch();
+        signal?.addEventListener('abort', cancel, { once: true });
+        const primaryReady = createDeferred<void>();
+        const completion = this.service
+            .search(route.query, () => primaryReady.resolve(undefined))
+            .finally(() => {
+                signal?.removeEventListener('abort', cancel);
+            });
+        const ready = Promise.race([primaryReady.promise, completion]);
+        await (signal === null ? ready : raceWithAbortSignal(ready, signal));
+        throwIfAborted(signal);
+        terminateHandledPromise(
+            completion.catch((error) => {
+                if (!signal?.aborted) this.#reportError(ensureError(error), { context: 'search' });
+            })
+        );
     }
 
     onTabChange(tab: string): void {
@@ -130,7 +182,9 @@ class SearchPageRuntime {
     }
 
     destroy(): void {
-        this.service.resetState();
+        if (this.#mode === 'landing') this.#landing.destroy();
+        else if (this.#mode === 'results') this.service.resetState();
+        this.#mode = null;
         this.#searchBar = null;
         this.#ui = null;
     }

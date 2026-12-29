@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { parseMaxCssDurationMs } from '@core/animations/parseMaxCssDurationMs.ts';
-import { bindEventGroup } from '@core/dom/eventBindingGroup.ts';
 import { dom } from '@core/dom/dom.ts';
 import { getComputedStyleStrict } from '@core/environment/public.ts';
 import { isRtl } from '@core/layout/direction.ts';
 import { measureViewportBox, measureViewportPoint } from '@core/layout/elementGeometry.ts';
 import { clampNumber } from '@core/primitives/clampNumber.ts';
 import { isActionToggleInteractionDisabled } from '@core/toggleSwitch.ts';
+import { bindDragLifecycle, createDragClickSuppression, resolveHorizontalDragIntent } from '@core/ui/controls/dragGesture.ts';
 
 const TOGGLE_DRAG_PROGRESS_PROPERTY = '--toggle-drag-progress';
 
@@ -35,21 +35,8 @@ const isAvailable = (gesture: ToggleDrag): boolean => {
 const createToggleSwitchDragRuntime = (documentRef: Document) => {
     let cleanup: (() => void) | null = null;
     let active: ToggleDrag | null = null;
-    let suppressed: HTMLElement | null = null;
-    let suppressionTimer: ReturnType<typeof setTimeout> | null = null;
+    const suppression = createDragClickSuppression();
     const settling = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
-
-    const clearSuppression = (): void => {
-        if (suppressionTimer !== null) clearTimeout(suppressionTimer);
-        suppressionTimer = null;
-        suppressed = null;
-    };
-
-    const suppressClick = (wrapper: HTMLElement): void => {
-        clearSuppression();
-        suppressed = wrapper;
-        suppressionTimer = setTimeout(clearSuppression, 1000);
-    };
 
     const clearSettling = (wrapper: HTMLElement): void => {
         const timer = settling.get(wrapper);
@@ -70,7 +57,7 @@ const createToggleSwitchDragRuntime = (documentRef: Document) => {
         if (!gesture) return;
         const { wrapper, slider, input, pointerId, dragging } = gesture;
         const available = isAvailable(gesture);
-        if (dragging) suppressClick(wrapper);
+        if (dragging) suppression.suppress(wrapper);
         if (slider.hasPointerCapture?.(pointerId)) slider.releasePointerCapture(pointerId);
         if (commit && dragging && available) {
             const checked = gesture.progress === 0.5 ? gesture.checked : gesture.progress > 0.5;
@@ -102,7 +89,7 @@ const createToggleSwitchDragRuntime = (documentRef: Document) => {
     };
 
     const cancel = (): void => {
-        if (active) suppressClick(active.wrapper);
+        if (active) suppression.suppress(active.wrapper);
         finish(false);
     };
 
@@ -112,7 +99,7 @@ const createToggleSwitchDragRuntime = (documentRef: Document) => {
             cancel();
             return;
         }
-        clearSuppression();
+        suppression.clear();
         const slider = event.target instanceof Element ? event.target.closest('.toggle-switch > .slider') : null;
         const wrapper = slider?.parentElement;
         const input = wrapper ? dom.resolve(':scope > input[type="checkbox"]', wrapper) : null;
@@ -150,8 +137,9 @@ const createToggleSwitchDragRuntime = (documentRef: Document) => {
         const horizontal = position.x - gesture.startX;
         const vertical = position.y - gesture.startY;
         if (!gesture.dragging) {
-            if (Math.max(Math.abs(horizontal), Math.abs(vertical)) < 4) return;
-            if (Math.abs(vertical) > Math.abs(horizontal)) {
+            const intent = resolveHorizontalDragIntent(horizontal, vertical);
+            if (intent === 'pending') return;
+            if (intent === 'vertical') {
                 cancel();
                 return;
             }
@@ -168,54 +156,15 @@ const createToggleSwitchDragRuntime = (documentRef: Document) => {
         gesture.wrapper.style.setProperty(TOGGLE_DRAG_PROGRESS_PROPERTY, String(gesture.progress));
     };
 
-    const pointerUp = (event: Event): void => {
-        if (!(event instanceof PointerEvent) || !active || event.pointerId !== active.pointerId) return;
-        pointerMove(event);
-        if (active?.dragging) event.preventDefault();
-        finish(true);
-    };
-
-    const pointerCancel = (event: Event): void => {
-        if (event instanceof PointerEvent && event.pointerId === active?.pointerId) cancel();
-    };
-
-    const click = (event: Event): void => {
-        if (!(event instanceof MouseEvent) || event.detail === 0 || !suppressed || !(event.target instanceof Node) || !suppressed.contains(event.target)) return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-    };
-
-    const keyDown = (event: Event): void => {
-        if (event instanceof KeyboardEvent && event.key === 'Escape') cancel();
-    };
-
-    const visibility = (): void => {
-        if (documentRef.hidden) cancel();
-    };
-
     return {
         initialize(): void {
             if (cleanup) return;
-            const view = documentRef.defaultView;
-            if (!view) throw new Error('Toggle switch dragging requires an owning window');
-            cleanup = bindEventGroup([
-                { target: documentRef, type: 'pointerdown', listener: pointerDown, options: true },
-                { target: documentRef, type: 'pointermove', listener: pointerMove, options: { capture: true, passive: false } },
-                { target: documentRef, type: 'pointerup', listener: pointerUp, options: true },
-                { target: documentRef, type: 'pointercancel', listener: pointerCancel, options: true },
-                { target: documentRef, type: 'lostpointercapture', listener: pointerCancel, options: true },
-                { target: documentRef, type: 'click', listener: click, options: true },
-                { target: documentRef, type: 'keydown', listener: keyDown, options: true },
-                { target: documentRef, type: 'visibilitychange', listener: visibility },
-                { target: view, type: 'blur', listener: cancel },
-                { target: view, type: 'pagehide', listener: cancel }
-            ]);
+            cleanup = bindDragLifecycle(documentRef, { pointerDown, pointerMove, active: () => (active ? { pointerId: active.pointerId, dragging: active.dragging, captureTarget: active.slider } : null), finish, cancel, suppression });
         },
         destroy(): void {
-            cancel();
-            cleanup?.();
+            const unbind = cleanup;
             cleanup = null;
-            clearSuppression();
+            unbind?.();
             for (const wrapper of settling.keys()) clearSettling(wrapper);
         }
     };

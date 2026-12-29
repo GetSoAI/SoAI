@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { handleApiResult } from '@core/api/apiResultHandler.ts';
+import { isSetupRequiredApiError } from '@core/auth/sessionFailure.ts';
 import { dom } from '@core/dom/dom.ts';
 import { getLocation, requireDocument } from '@core/environment/public.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { createDeferred } from '@core/runtime/deferred.ts';
 import { reloadCurrentLocation } from '@features/overlays/restart/actions.ts';
-import { DEFAULT_MAX_RETRIES, RESTART_STATUS_ICON_HIDDEN_CLASS, UPDATE_MAX_RETRIES, UPDATE_SLOW_NOTICE_RETRIES } from '@features/overlays/restart/constants.ts';
+import { DEFAULT_MAX_RETRIES, RESTART_STATUS_ICON_HIDDEN_CLASS, UPDATE_MAX_RETRIES, UPDATE_SLOW_NOTICE_RETRIES, shouldReloadPageAfterRestartOperation } from '@features/overlays/restart/constants.ts';
 import type { NotificationType } from '@core/ui/notifications/notifications.ts';
 import type { ApiInterface, OperationType, OverlayElements, RestartSessionRepository } from '@features/overlays/restart/types.ts';
 
@@ -82,7 +83,7 @@ const checkRestartBackendStatus = async (input: RestartBackendStatusInput): Prom
         input.updateText(input.description, i18n.t('restartOverlay.reconnecting'));
     }
     if (input.currentType === 'update-soai' && currentRetry >= UPDATE_SLOW_NOTICE_RETRIES && input.description) {
-        input.updateText(input.description, i18n.t('restartOverlay.descriptions.updatingSlow'));
+        input.updateText(input.description, i18n.t('restartOverlay.descriptions.connectionLost'));
     }
 
     const result = await handleApiResult(input.api.system.health({ timeoutMs: 5000 }), {
@@ -95,6 +96,7 @@ const checkRestartBackendStatus = async (input: RestartBackendStatusInput): Prom
 
     const interruptionObserved = input.interruptionObserved || (input.observeTransition && !result);
     const online = Boolean(result) && (!input.observeTransition || interruptionObserved);
+    let setupRequired = false;
     const status =
         online && input.observeTransition
             ? await handleApiResult(input.api.system.status(), {
@@ -102,11 +104,14 @@ const checkRestartBackendStatus = async (input: RestartBackendStatusInput): Prom
                   silent: true,
                   notifyOnError: false,
                   rethrow: false,
-                  logErrors: false
+                  logErrors: false,
+                  onError: (error) => {
+                      setupRequired = isSetupRequiredApiError(error);
+                  }
               })
             : null;
     return {
-        isOnline: online && (!input.observeTransition || (Boolean(status) && status?.mainState !== 'stopping')),
+        isOnline: online && (!input.observeTransition || setupRequired || (Boolean(status) && status?.mainState !== 'stopping')),
         currentRetry,
         interruptionObserved
     };
@@ -121,7 +126,7 @@ const handleRestartBackendOnline = (input: RestartBackendOnlineInput): number | 
     return input.setTimer(async () => {
         input.hide();
 
-        if (completedType === 'update-soai') {
+        if (completedType !== null && shouldReloadPageAfterRestartOperation(completedType)) {
             reloadCurrentLocation(getLocation);
         } else {
             await input.api.initialize();

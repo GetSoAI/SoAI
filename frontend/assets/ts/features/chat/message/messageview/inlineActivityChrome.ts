@@ -33,6 +33,7 @@ const renderInlineActivityChrome = (
         mainIconHtml?: string | undefined;
         previewHtml?: string | undefined;
         previewText?: string | undefined;
+        durationHtml?: string | undefined;
     }
 ): InlineActivityChrome => {
     const mainIconHtml = inputArguments.mainIconHtml ?? renderInlineStatusIcon(host, inputArguments.segment.status, inputArguments.defaultIconName ?? 'plugin');
@@ -43,7 +44,7 @@ const renderInlineActivityChrome = (
         statusClass: `inline-activity-status-${inputArguments.segment.status}`,
         statusDotHtml: renderInlineStatusDot(host, inputArguments.segment.status),
         mainIconHtml,
-        durationHtml: shouldRenderActivityDuration(displayMode, inputArguments.segment.status) ? renderInlineActivityDuration(host, resolveInlineActivityDurationArguments(inputArguments.segment, host.nowMs()), { animateEntrance: shouldAnimateSettledActivityDuration(displayMode, inputArguments.segment.status) }) : '',
+        durationHtml: inputArguments.durationHtml ?? (shouldRenderActivityDuration(displayMode, inputArguments.segment.status) ? renderInlineActivityDuration(host, resolveInlineActivityDurationArguments(inputArguments.segment, host.nowMs()), { animateEntrance: shouldAnimateSettledActivityDuration(displayMode, inputArguments.segment.status) }) : ''),
         previewHtml,
         startedAtAttr: typeof startedAtMs === 'number' && isEpochMsNumber(startedAtMs) ? ` data-started-at-ms="${host.escapeAttribute(String(startedAtMs))}"` : '',
         settledDurationAttr: renderSettledActivityDurationAttribute((value) => host.escapeAttribute(value), inputArguments.segment.status, inputArguments.segment.durationMs)

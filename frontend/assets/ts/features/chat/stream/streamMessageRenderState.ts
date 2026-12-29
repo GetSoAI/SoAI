@@ -24,12 +24,16 @@ const resetStreamingRenderCache = (cached: StreamingElementCache): void => {
     resetStreamingActivityCacheState(cached);
 };
 
-const syncStreamingMessagePassiveState = (inputArguments: { message: RenderStreamingMessageContentArguments['message']; target: HTMLElement; messageManager: RenderStreamingMessageContentArguments['messageManager']; cached?: StreamingElementCache | null; segments?: readonly MessageSegment[] | null }): boolean => {
+const syncStreamingMessagePassiveState = (inputArguments: { message: RenderStreamingMessageContentArguments['message']; target: HTMLElement; messageManager: RenderStreamingMessageContentArguments['messageManager']; cached?: StreamingElementCache | null; verifiedTextAppend?: boolean; segments?: readonly MessageSegment[] | null }): boolean => {
     let updated = false;
     if (syncStreamingStatusPreviewAttributes(inputArguments.message, inputArguments.target, true, inputArguments.segments ?? undefined)) {
         updated = true;
     }
-    const summary = inputArguments.messageManager.resolveRunningActivitySummary(inputArguments.message, serverEpochMs());
+    const { message, cached } = inputArguments;
+    const hasProjections = Boolean(message.toolCallProjections?.length);
+    const previous = inputArguments.verifiedTextAppend && !hasProjections ? cached?.emptyActivitySummary : null;
+    const summary = previous ?? inputArguments.messageManager.resolveRunningActivitySummary(message, serverEpochMs());
+    if (cached) cached.emptyActivitySummary = !hasProjections && !summary.text && summary.nextVisibleAtMs === null ? summary : null;
     if (syncRunningActivitySummaryForMessageTextRoot(summary, inputArguments.target, inputArguments.cached ?? null)) {
         updated = true;
     }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { normalizeModelsFilter, normalizeNonEmptyString } from '@core/api/apiNormalizers.ts';
-import { decodeBackendVariantsResponse, decodePluginBackendUpdateResponse, type PluginBackendUpdateStatus, decodePluginBackendUpdatesResponse, decodePluginCompatibilityOverrideResponse, serializeBackendVariantSelectionRequest, type BackendVariantsResponse, type PluginBackendUpdatesResponse, type PluginCompatibilityOverrideResponse } from '@core/api/contracts/pluginManagementContracts.ts';
+import { decodeClonePorts, type ClonePort, decodeBackendVariantsResponse, decodePluginBackendLicenseResponse, decodePluginBackendUpdateResponse, type PluginBackendUpdateStatus, decodePluginBackendUpdatesResponse, decodePluginCompatibilityOverrideResponse, serializeBackendVariantSelectionRequest, type BackendVariantsResponse, type PluginBackendUpdatesResponse, type PluginCompatibilityOverrideResponse } from '@core/api/contracts/pluginManagementContracts.ts';
 import { decodeManualInstallPathResponse, type ManualInstallPathResponse } from '@core/api/contracts/manualInstallPathContracts.ts';
 import { decodeExternalProviderCreateResponse, decodeExternalProviderListResponse, decodeExternalProviderRecord, type ExternalProviderCreateResponse, type ExternalProviderRecord } from '@core/api/contracts/pluginProviderContracts.ts';
 import { decodeRemoteModelSearchResponse, type RemoteModelSearchResult } from '@core/api/contracts/pluginSearchContracts.ts';
@@ -29,6 +29,8 @@ const createPluginsEndpoints = (
     searchModels: (name: string, query: string, options?: SearchModelsOptions) => Promise<RemoteModelSearchResult[]>;
     delete: (name: string, deleteModels?: boolean) => Promise<ModelTaskAcceptedResponse>;
     overrideIncompatibility: (name: string, override: boolean) => Promise<PluginCompatibilityOverrideResponse>;
+    getClonePorts: (name: string, options?: SignalOptions) => Promise<ClonePort[]>;
+    getBackendLicense: (name: string, revision: string, options?: SignalOptions) => Promise<string | null>;
     getBackendVariants: (name: string, options?: SignalOptions) => Promise<BackendVariantsResponse>;
     saveBackendVariantSelection: (name: string, variantId: string) => Promise<BackendVariantsResponse>;
     checkBackendUpdate: (name: string, options?: SignalOptions) => Promise<PluginBackendUpdateStatus>;
@@ -55,6 +57,8 @@ const createPluginsEndpoints = (
         },
         delete: async (name: string, deleteModels: boolean = false): Promise<ModelTaskAcceptedResponse> => decodeModelTaskAcceptedResponse(await api.delete(`/api/v1/plugins/${api.encodePathSegment(name)}`, { query: { 'delete_models': deleteModels } })),
         overrideIncompatibility: async (name: string, override: boolean): Promise<PluginCompatibilityOverrideResponse> => decodePluginCompatibilityOverrideResponse(await api.post(`/api/v1/plugins/${api.encodePathSegment(name)}/override-incompatibility`, { override })),
+        getClonePorts: async (name: string, options: SignalOptions = {}): Promise<ClonePort[]> => decodeClonePorts(await api.get(`/api/v1/plugins/${api.encodePathSegment(name)}/clone-ports`, { ...buildSignalRequestOptions(options), cache: 'no-store' })),
+        getBackendLicense: async (name: string, revision: string, options: SignalOptions = {}): Promise<string | null> => decodePluginBackendLicenseResponse(await api.get(`/api/v1/plugins/${api.encodePathSegment(name)}/backend-license/${api.encodePathSegment(revision)}`, { ...buildSignalRequestOptions(options), timeoutMs: secondsToMs(5), cache: 'no-store' })),
         getBackendVariants: async (name: string, options: SignalOptions = {}): Promise<BackendVariantsResponse> => decodeBackendVariantsResponse(await api.get(`/api/v1/plugins/${api.encodePathSegment(name)}/backend-variants`, buildSignalRequestOptions(options))),
         saveBackendVariantSelection: async (name: string, variantId: string): Promise<BackendVariantsResponse> => decodeBackendVariantsResponse(await api.put(`/api/v1/plugins/${api.encodePathSegment(name)}/backend-variant-selection`, serializeBackendVariantSelectionRequest(variantId))),
         checkBackendUpdate: async (name: string, options: SignalOptions = {}): Promise<PluginBackendUpdateStatus> => decodePluginBackendUpdateResponse(await api.post(`/api/v1/actions/plugins/${api.encodePathSegment(name)}/check-for-updates`, undefined, buildSignalRequestOptions(options))),

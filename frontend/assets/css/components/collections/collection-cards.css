@@ -4,6 +4,8 @@
 @layer components {
     .ui-collection-card {
         background: var(--glass-surface-strong);
+        background-image: var(--surface-panel-lighting);
+        background-clip: padding-box;
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
         box-shadow: var(--glass-shadow-base);
@@ -29,13 +31,6 @@
     @container ui-viewport (width <= 1024px) {
         .ui-collection-card {
             min-width: 300px;
-        }
-    }
-
-    @container ui-viewport (width <= 640px) {
-        .ui-collection-card {
-            aspect-ratio: auto;
-            min-height: auto;
         }
     }
 
@@ -133,19 +128,19 @@
         visibility: visible;
     }
 
-    .plugin-card.is-disabled .ui-round-button--delete {
+    .plugin-card.is-disabled .ui-round-button--delete,
+    .plugin-card.is-disabled .ui-collection-card__action-bar > .ui-round-button--edit-config {
         visibility: visible;
     }
 
     .plugin-card.is-disabled .ui-collection-card__action-bar > .ui-round-button[data-action='delete'] {
-        top: 7px;
-        inset-inline-end: 7px;
+        --ui-round-button-surface: var(--control-round-button-danger-bg);
+        --ui-round-button-shade: var(--control-gel-badge-shade);
+        top: var(--control-round-button-inset);
+        inset-inline-end: var(--control-round-button-inset);
         visibility: visible;
         opacity: 1;
         filter: none;
-
-        --ui-round-button-surface: var(--control-round-button-danger-bg);
-        --ui-round-button-surface-hover: var(--control-round-button-danger-bg-hover);
     }
 
     .plugin-card.is-disabled .ui-collection-card__action-bar {
@@ -156,6 +151,7 @@
     .ui-collection-card__header {
         position: relative;
         padding: var(--layout-collection-card-header-padding-block) var(--space-4) var(--space-4);
+        padding-inline-end: var(--control-round-button-reserve);
     }
 
     .ui-collection-card__title-bar {
@@ -176,12 +172,8 @@
         margin: 0;
         flex: 1;
         min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
         display: flex;
         align-items: center;
-        max-width: 100%;
         position: relative;
     }
 
@@ -191,7 +183,6 @@
         white-space: nowrap;
         flex: 1;
         min-width: 0;
-        max-width: 215px;
         transition: opacity var(--transition-fast);
         font-size: var(--font-size-105);
     }
@@ -217,7 +208,8 @@
         height: calc(var(--font-size-compact-plus) * var(--line-height-body-compact) * 2);
     }
 
-    .plugin-card > .ui-collection-card__subtitle.plugin-description {
+    .plugin-card > .ui-collection-card__subtitle.plugin-description,
+    .model-card > .model-universal-id {
         padding: var(--layout-collection-card-horizontal-padding-block) var(--space-4);
         height: calc((var(--font-size-compact-plus) * var(--line-height-body-compact) * 3) + (var(--layout-collection-card-horizontal-padding-block) * 2));
         min-height: calc((var(--font-size-compact-plus) * var(--line-height-body-compact) * 3) + (var(--layout-collection-card-horizontal-padding-block) * 2));
@@ -228,13 +220,8 @@
     }
 
     .model-card > .ui-collection-card__subtitle.model-universal-id {
-        padding: var(--layout-collection-card-horizontal-padding-block) var(--space-4);
-        height: calc((var(--font-size-compact-plus) * var(--line-height-body-compact) * 3) + (var(--layout-collection-card-horizontal-padding-block) * 2));
-        min-height: calc((var(--font-size-compact-plus) * var(--line-height-body-compact) * 3) + (var(--layout-collection-card-horizontal-padding-block) * 2));
-        display: -webkit-box;
-        -webkit-line-clamp: 3;
-        -webkit-box-orient: vertical;
-        white-space: pre-line;
+        line-height: 1.5;
+        padding-block: calc(var(--layout-collection-card-horizontal-padding-block) - (1lh - var(--font-size-compact-plus) * var(--line-height-body-compact)) * 1.5);
     }
 
     .ui-collection-card__content {

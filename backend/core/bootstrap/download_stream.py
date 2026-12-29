@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import tempfile
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
 from functools import partial
 from urllib.parse import urljoin, urlsplit
 
@@ -17,6 +19,8 @@ from core.archives.reservations import (
     open_disk_reservation,
     open_write_claim,
 )
+from core.concurrency.cancellation import CancellationToken
+from core.concurrency.deadlines import MonotonicDeadline
 from core.config.byte_sizes import MIB_BYTES
 from core.errors.exceptions import StateError, ValidationError
 from core.filesystem.open_files import open_binary
@@ -27,11 +31,19 @@ from core.hardware.protocols_storage import (
 )
 from core.hardware.reserved_writes import write_reserved_bytes
 from core.network.errors import HTTPDownloadInsecureSchemeError, HTTPDownloadSizeLimitError
+from core.network.http_download import download_http_stream_to_file
 from core.network.resumable_downloads import DownloadStreamState
 from core.network.resumable_http_stream_sync import ResumableHTTPStreamSync
 from core.network.transfer_retry import build_http_transfer_retry_policy
 
-__all__ = ("download_http_binary_to_path", "download_http_text")
+__all__ = ("BootstrapDownloadScope", "download_http_binary_to_path", "download_http_text")
+
+
+@dataclass(frozen=True, slots=True)
+class BootstrapDownloadScope:
+    loop: asyncio.AbstractEventLoop
+    deadline: MonotonicDeadline
+
 
 DOWNLOAD_FLUSH_THRESHOLD_BYTES = MIB_BYTES
 
@@ -45,7 +57,21 @@ def download_http_binary_to_path(
     reservation_provider: StorageManagerProtocol,
     max_bytes: int | None = None,
     require_https_final_url: bool = False,
+    scope: BootstrapDownloadScope | None = None,
 ) -> None:
+    if scope is not None:
+        asyncio.run_coroutine_threadsafe(
+            _download_until_deadline(
+                url,
+                target_path=target_path,
+                user_agent=user_agent,
+                max_bytes=max_bytes,
+                reservation_provider=reservation_provider,
+                deadline=scope.deadline,
+            ),
+            scope.loop,
+        ).result()
+        return
     state = DownloadStreamState(
         url=url,
         headers={"User-Agent": user_agent},
@@ -77,7 +103,7 @@ def download_http_binary_to_path(
             ) as reservation:
                 write_buffer: list[bytes] = []
                 buffered_bytes = 0
-                with open_binary(temp_path, mode="wb") as target_handle:
+                with open_binary(temp_path, mode="wb", buffering=0) as target_handle:
                     flush = partial(
                         _flush_download_buffer,
                         write_buffer,
@@ -112,6 +138,31 @@ def download_http_binary_to_path(
     finally:
         if temp_path and os.path.exists(temp_path):
             os.unlink(temp_path)
+
+
+async def _download_until_deadline(
+    url: str,
+    *,
+    target_path: str,
+    user_agent: str,
+    max_bytes: int | None,
+    reservation_provider: StorageManagerProtocol,
+    deadline: MonotonicDeadline,
+) -> None:
+    if deadline.expired():
+        raise TimeoutError("The managed asset download deadline expired.")
+    async with asyncio.timeout_at(deadline.deadline_monotonic), httpx2.AsyncClient() as client:
+        await download_http_stream_to_file(
+            client,
+            url,
+            target_path,
+            cancellation_token=CancellationToken("bootstrap-asset-download"),
+            retry_policy=build_http_transfer_retry_policy("artifact"),
+            max_bytes=max_bytes,
+            reservation_provider=reservation_provider,
+            timeout_seconds=deadline.remaining_seconds(),
+            request_headers={"User-Agent": user_agent},
+        )
 
 
 def download_http_text(

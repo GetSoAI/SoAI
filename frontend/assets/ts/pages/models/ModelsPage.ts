@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { BasePageDependencies } from '@core/routing/pages/pagetypes/public.ts';
-import { prepareCollectionReveal, releasePreparedCollection } from '@core/collectionpage/revealLifecycle.ts';
 import { signalAborted } from '@core/lifecycle/abortSignals.ts';
+import { runWithAbortSignalScope } from '@core/errors/abort.ts';
 import { bindPageActionDispatcher } from '@core/dom/dataActionBinding.ts';
-import { METRICS, MODELS, MODELS_LAST_USED } from '@core/realtime/streammanager/resources/ids.ts';
+import { MODELS } from '@core/realtime/streammanager/resources/ids.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import { StaticBasePage } from '@core/StaticBasePage.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
 import { bindPluginLogoFallbacks } from '@features/catalog/public.ts';
-import { PAGE_ID, PAGE_MODULE_ID } from '@pages/models/contracts/modelsPageConstants.ts';
+import { PAGE_ID } from '@pages/models/contracts/modelsPageConstants.ts';
 import { isModelsDataActionId } from '@pages/models/actions.ts';
 import { handleModelsInitialAction } from '@pages/models/controllers/modelsPageInitialActions.ts';
 import { bindModelsModalLifecycleEvents } from '@pages/models/controllers/page/modelsModalLifecycleController.ts';
@@ -52,7 +52,7 @@ class ModelsPage extends StaticBasePage {
     }
 
     override getRequiredResources(): string[] {
-        return [MODELS, METRICS, MODELS_LAST_USED];
+        return [MODELS];
     }
 
     override async renderView(): Promise<TrustedHtml> {
@@ -60,12 +60,13 @@ class ModelsPage extends StaticBasePage {
     }
 
     override async setupPage(parameters: JsonObject | null = null, context: { signal?: AbortSignal } = {}): Promise<void> {
-        await this.#domain.setupMetrics();
-        this.#domain.setupLastUsed();
         if (signalAborted(context.signal ?? null)) {
             return;
         }
+        this.#domain.setupMetrics();
+        this.#domain.setupLastUsed();
         this.#domain.initializeView();
+        this.#domain.setupDiscovery();
         await super.setupPage(parameters, context);
     }
 
@@ -110,14 +111,13 @@ class ModelsPage extends StaticBasePage {
         });
     }
 
-    override async onRefresh(parameters: JsonObject | null): Promise<void> {
-        await super.onRefresh(parameters);
-        await this.#domain.pageLifecycleController.refresh();
+    override async onRefresh(parameters: JsonObject | null, context: { signal?: AbortSignal } = {}): Promise<void> {
+        await super.onRefresh(parameters, context);
+        if (!signalAborted(context.signal)) await this.#domain.pageLifecycleController.refresh(context.signal);
     }
 
     override async prepareInitialContent(parameters?: JsonObject, context: { signal?: AbortSignal } = {}): Promise<void> {
         if (signalAborted(context.signal ?? null) || this.isDestroyed) return;
-        await this.#domain.pageLifecycleController.show();
         await super.prepareInitialContent(parameters, context);
         if (!signalAborted(context.signal ?? null) && !this.isDestroyed && this.#domain.collections.runtime) this.#domain.renderItems();
     }
@@ -126,17 +126,9 @@ class ModelsPage extends StaticBasePage {
         await this.#domain.lifecycle.startLiveUpdates({ signal: context.signal });
         await super.startLiveUpdates(parameters, context);
         if (signalAborted(context.signal ?? null) || this.isDestroyed) return;
-        await handleModelsInitialAction(this.#domain.bindings.controllerBundle.initialActionHost, parameters ?? null);
-    }
-
-    override async commitInitialContent(context: { signal?: AbortSignal } = {}): Promise<void> {
-        await prepareCollectionReveal({ pageId: this.pageId, collections: this.#domain.collections, layout: this.#domain.layout, isDestroyed: () => this.isDestroyed }, this.pageHost.getSection(), context.signal ?? null);
-        await super.commitInitialContent(context);
-    }
-
-    override async afterPageReveal(context: { signal?: AbortSignal } = {}): Promise<void> {
-        await super.afterPageReveal(context);
-        releasePreparedCollection(this.pageHost.getSection(), context.signal ?? null);
+        if (parameters?.['action']) {
+            this.pageLifecycle.runDetached('models:initialAction', (signal) => runWithAbortSignalScope([signal, context.signal], (actionSignal) => handleModelsInitialAction(this.#domain.bindings.controllerBundle.initialActionHost, parameters, actionSignal)));
+        }
     }
 
     override async onHide(): Promise<void> {
@@ -166,4 +158,4 @@ class ModelsPage extends StaticBasePage {
     }
 }
 
-export { ModelsPage, PAGE_ID, PAGE_MODULE_ID };
+export { ModelsPage };

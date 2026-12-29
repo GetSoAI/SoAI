@@ -63,3 +63,5 @@ export const LANGUAGE_ALIASES: Readonly<Record<string, string>> = Object.freeze(
     latex: 'latex',
     sql: 'sql'
 });
+
+export const RICH_TEXT_FOOTNOTE_ACTION = 'rich-text:footnote';

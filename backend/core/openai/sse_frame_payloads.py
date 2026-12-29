@@ -15,25 +15,28 @@ if TYPE_CHECKING:
 __all__ = (
     "parse_openai_sse_frame_payloads",
     "require_openai_sse_frame_payloads",
+    "require_openai_sse_frame_text",
 )
 
 OPERATION_PARSE_OPENAI_SSE_FRAME_PAYLOADS = "sse_frame_payloads.parse_openai_sse_frame_payloads"
 
 
 def parse_openai_sse_frame_payloads(frame: bytes | str) -> tuple[JSONDict, ...]:
-    if isinstance(frame, bytes):
-        try:
-            frame_text = frame.decode("utf-8")
-        except UnicodeDecodeError as exception:
-            raise ModelOutputContractError(
-                "OpenAI SSE frame contains invalid UTF-8.",
-                details={"failure_type": "invalid_utf8"},
-                cause=exception,
-            ) from exception
-    else:
-        frame_text = frame
-    decoded = decode_openai_sse_block(frame_text)
+    decoded = decode_openai_sse_block(
+        require_openai_sse_frame_text(frame) if isinstance(frame, bytes) else frame
+    )
     return require_openai_sse_frame_payloads(decoded)
+
+
+def require_openai_sse_frame_text(frame: bytes) -> str:
+    try:
+        return frame.decode("utf-8")
+    except UnicodeDecodeError as exception:
+        raise ModelOutputContractError(
+            "OpenAI SSE frame contains invalid UTF-8.",
+            details={"failure_type": "invalid_utf8"},
+            cause=exception,
+        ) from exception
 
 
 def require_openai_sse_frame_payloads(decoded: DecodedSSEBlock) -> tuple[JSONDict, ...]:

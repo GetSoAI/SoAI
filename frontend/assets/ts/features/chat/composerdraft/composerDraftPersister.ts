@@ -10,7 +10,9 @@ import { isProjectionEmpty } from '@features/chat/composerdraft/composerDraftEnt
 import { resolveComposerDraftKeepaliveOptions } from '@features/chat/composerdraft/composerDraftKeepalive.ts';
 import type { ComposerDraftMemoryStore } from '@features/chat/composerdraft/composerDraftMemoryStore.ts';
 import type { ComposerDraftSaveChain } from '@features/chat/composerdraft/composerDraftSaveChain.ts';
-import type { ComposerDraftFlushOptions, ComposerDraftManagerDependencies, ComposerDraftProjection } from '@features/chat/composerdraft/composerDraftTypes.ts';
+import type { ComposerDraftFlushOptions, ComposerDraftManagerDependencies, ComposerDraftWrite } from '@features/chat/composerdraft/composerDraftTypes.ts';
+
+type ComposerDraftConflictResolution = 'retry-local' | 'keep-remote';
 
 interface ComposerDraftPersisterDependencies {
     readonly managerDependencies: ComposerDraftManagerDependencies;
@@ -18,10 +20,11 @@ interface ComposerDraftPersisterDependencies {
     readonly saveChain: ComposerDraftSaveChain;
     readonly mutations: ComposerDraftClientMutations;
     readonly getOwnerConversationId: () => string | null;
-    readonly markApplied: (signature: string) => void;
+    readonly markApplied: (projection: ComposerDraftWrite, revision: number) => void;
     readonly getRevision: (conversationId: string) => number;
     readonly recordRevision: (conversationId: string, revision: number, conflicted: boolean) => void;
     readonly observeRevision: (conversationId: string, revision: number) => void;
+    readonly reloadRemoteDraft: (conversationId: string) => void;
 }
 
 class ComposerDraftPersister {
@@ -30,10 +33,12 @@ class ComposerDraftPersister {
     readonly #saveChain: ComposerDraftSaveChain;
     readonly #mutations: ComposerDraftClientMutations;
     readonly #getOwnerConversationId: () => string | null;
-    readonly #markApplied: (signature: string) => void;
+    readonly #markApplied: ComposerDraftPersisterDependencies['markApplied'];
     readonly #getRevision: (conversationId: string) => number;
     readonly #recordRevision: (conversationId: string, revision: number, conflicted: boolean) => void;
     readonly #observeRevision: (conversationId: string, revision: number) => void;
+    readonly #reloadRemoteDraft: (conversationId: string) => void;
+    readonly #pending = new Map<string, { projection: ComposerDraftWrite; immediate: boolean; promise: Promise<boolean> }>();
     #tooLongNotificationShown = false;
 
     constructor(initialize: ComposerDraftPersisterDependencies) {
@@ -46,44 +51,53 @@ class ComposerDraftPersister {
         this.#getRevision = initialize.getRevision;
         this.#recordRevision = initialize.recordRevision;
         this.#observeRevision = initialize.observeRevision;
+        this.#reloadRemoteDraft = initialize.reloadRemoteDraft;
     }
 
-    async persist(projection: ComposerDraftProjection, options: ComposerDraftFlushOptions): Promise<void> {
+    async persist(projection: ComposerDraftWrite, options: ComposerDraftFlushOptions, alreadyApplied = false): Promise<boolean> {
         const conversationId = projection.conversationId;
-        if (!conversationId) {
-            return;
-        }
+        if (!conversationId) return false;
+        const pending = this.#pending.get(conversationId);
+        const sameDraft = pending?.projection.signature === projection.signature && pending.projection.mutationToken === projection.mutationToken;
+        const immediate = options.immediate === true;
+        if (sameDraft && (!immediate || pending.immediate)) return await pending.promise;
+        if (alreadyApplied && (!pending || sameDraft)) return isProjectionEmpty(projection);
+        const promise = this.#write(conversationId, projection, options).finally(() => {
+            if (this.#pending.get(conversationId)?.promise === promise) this.#pending.delete(conversationId);
+        });
+        this.#pending.set(conversationId, { projection, immediate, promise });
+        return await promise;
+    }
+
+    async #write(conversationId: string, projection: ComposerDraftWrite, options: ComposerDraftFlushOptions): Promise<boolean> {
         if (!this.#dependencies.isConversationPersisted(conversationId)) {
             if (isProjectionEmpty(projection)) {
                 this.#memoryDrafts.delete(conversationId);
-                if (this.#getOwnerConversationId() === conversationId) {
-                    this.#markApplied(projection.signature);
-                }
-                return;
+                this.#markAppliedForOwner(conversationId, projection, 0);
+                return true;
             }
             this.#memoryDrafts.saveProjection(conversationId, projection, this.#dependencies.attachmentManager.getAttachments());
-            if (this.#getOwnerConversationId() === conversationId) {
-                this.#markApplied(projection.signature);
-            }
-            return;
+            this.#markAppliedForOwner(conversationId, projection, 0);
+            return false;
         }
         if (projection.textTooLong) {
             if (!this.#tooLongNotificationShown) {
                 this.#dependencies.showNotification(i18n.t('chat.draft.tooLong'), 'warning');
                 this.#tooLongNotificationShown = true;
             }
-            return;
+            return false;
         }
         this.#tooLongNotificationShown = false;
         if (isProjectionEmpty(projection)) {
+            let settled = false;
             const deleteDraft = async (isCurrent: () => boolean): Promise<void> => {
-                await this.#persistWithRevisionRetry(conversationId, projection.signature, isCurrent, async (baseRevision) => await this.#dependencies.api.delete(conversationId, buildComposerDraftMutationRequestOptions(this.#mutations.next(), baseRevision, resolveComposerDraftKeepaliveOptions(options.keepalive, undefined))));
+                settled = await this.#persistWithRevisionRetry(conversationId, projection, 'keep-remote', isCurrent, async (baseRevision) => await this.#dependencies.api.delete(conversationId, buildComposerDraftMutationRequestOptions(this.#mutations.next(), baseRevision, resolveComposerDraftKeepaliveOptions(options.keepalive, undefined))));
             };
             await this.#dispatch(conversationId, options, deleteDraft);
-            return;
+            return settled;
         }
         const saveDraft = async (isCurrent: () => boolean): Promise<void> => {
-            await this.#persistWithRevisionRetry(conversationId, projection.signature, isCurrent, async (baseRevision) => {
+            await this.#persistWithRevisionRetry(conversationId, projection, 'retry-local', isCurrent, async (baseRevision) => {
                 const payload = {
                     text: projection.text,
                     sourceText: projection.sourceText,
@@ -94,6 +108,7 @@ class ComposerDraftPersister {
             });
         };
         await this.#dispatch(conversationId, options, saveDraft);
+        return false;
     }
 
     async #dispatch(conversationId: string, options: ComposerDraftFlushOptions, operation: (isCurrent: () => boolean) => Promise<void>): Promise<void> {
@@ -104,7 +119,7 @@ class ComposerDraftPersister {
         await this.#saveChain.enqueue(conversationId, operation);
     }
 
-    async #persistWithRevisionRetry(conversationId: string, signature: string, isCurrent: () => boolean, execute: (baseRevision: number) => Promise<ConversationDraftResponse>): Promise<void> {
+    async #persistWithRevisionRetry(conversationId: string, projection: ComposerDraftWrite, conflictResolution: ComposerDraftConflictResolution, isCurrent: () => boolean, execute: (baseRevision: number) => Promise<ConversationDraftResponse>): Promise<boolean> {
         let response: ConversationDraftResponse;
         let retried = false;
         try {
@@ -116,32 +131,53 @@ class ComposerDraftPersister {
             const authoritative = await this.#dependencies.api.get(conversationId);
             if (!isCurrent()) {
                 this.#observeRevision(conversationId, authoritative.revision);
-                return;
+                return false;
             }
-            this.#recordRevision(conversationId, authoritative.revision, true);
+            const changedElsewhere = authoritative.draft?.clientId !== this.#mutations.clientId;
+            if (conflictResolution === 'keep-remote' && changedElsewhere) {
+                this.#settleWithoutDelete(conversationId, projection, authoritative.revision);
+                if (authoritative.draft !== null) this.#reloadRemoteDraft(conversationId);
+                return authoritative.draft === null;
+            }
+            this.#recordRevision(conversationId, authoritative.revision, changedElsewhere);
             response = await execute(authoritative.revision);
             retried = true;
         }
         if (!isCurrent()) {
             this.#observeRevision(conversationId, response.revision);
-            return;
+            return false;
         }
         const knownRevision = this.#getRevision(conversationId);
         if (response.revision < knownRevision) {
+            if (conflictResolution === 'keep-remote') {
+                this.#settleWithoutDelete(conversationId, projection, knownRevision);
+                this.#reloadRemoteDraft(conversationId);
+                return false;
+            }
             this.#recordRevision(conversationId, knownRevision, true);
             if (retried) throw this.#revisionConflict();
             response = await execute(knownRevision);
             if (!isCurrent()) {
                 this.#observeRevision(conversationId, response.revision);
-                return;
+                return false;
             }
             if (response.revision < this.#getRevision(conversationId)) {
                 throw this.#revisionConflict();
             }
         }
         this.#recordRevision(conversationId, response.revision, false);
+        this.#markAppliedForOwner(conversationId, projection, response.revision);
+        return response.draft === null;
+    }
+
+    #settleWithoutDelete(conversationId: string, projection: ComposerDraftWrite, revision: number): void {
+        this.#recordRevision(conversationId, revision, false);
+        this.#markAppliedForOwner(conversationId, projection, 0);
+    }
+
+    #markAppliedForOwner(conversationId: string, projection: ComposerDraftWrite, revision: number): void {
         if (this.#getOwnerConversationId() === conversationId) {
-            this.#markApplied(signature);
+            this.#markApplied(projection, revision);
         }
     }
 

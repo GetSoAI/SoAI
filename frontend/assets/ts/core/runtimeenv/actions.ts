@@ -26,11 +26,6 @@ interface ReleaseDependencies extends RuntimeEnvLogger {
     clearInterval: (id: number) => void;
 }
 
-interface PagePreparationDependencies extends RuntimeEnvLogger {
-    warmLogBundle: () => Promise<void>;
-    trackAsyncTask: (task: Promise<void> | undefined, contextMessage: string) => void;
-}
-
 const getWindowRecordForAction = (state: MetadataStoreState, windowId: JsonValue, contextMessage: string, logger: RuntimeEnvLogger, options: { requireHandle?: boolean } = {}): { key: string; record: WindowRecord } | null => {
     const requireHandle = options.requireHandle !== false;
     const key = validateWindowIdentifier(windowId, contextMessage, logger);
@@ -87,19 +82,6 @@ const takePendingWindowMetadata = (state: MetadataStoreState, windowId: JsonValu
     }
     logger.logDetachedWarning('Detached window metadata missing', { windowId: key });
     return null;
-};
-
-const prepareDetachedContextForPage = (pageId: string | null | undefined, dependencies: PagePreparationDependencies): void => {
-    if (isNullOrUndefined(pageId)) {
-        return;
-    }
-    if (!isValidRuntimeString(pageId)) {
-        dependencies.logDetachedWarning('Detached context preparation requires a pageId string', { pageId });
-        return;
-    }
-    if (pageId.trim() === 'logs') {
-        dependencies.trackAsyncTask(dependencies.warmLogBundle(), 'Detached log bundle warmup failed');
-    }
 };
 
 const collectDetachedContext = (windowId: string, metadata: WindowMetadata, dependencies: ContextCollectionDependencies): DetachedContext | null => {
@@ -225,4 +207,4 @@ const clearWindowMonitor = (monitorId: number): void => {
     getWindow().clearInterval(monitorId);
 };
 
-export { clearWindowMonitor, closeAllOpenWindows, collectDetachedContext, getWindowRecordForAction, listOpenWindows, prepareDetachedContextForPage, releaseWindowRecord, safeReleaseWindowRecord, storeWindowMetadata, takePendingWindowMetadata };
+export { clearWindowMonitor, closeAllOpenWindows, collectDetachedContext, getWindowRecordForAction, listOpenWindows, releaseWindowRecord, safeReleaseWindowRecord, storeWindowMetadata, takePendingWindowMetadata };

@@ -12,6 +12,7 @@ from core.hardware.gpu_physical_identity import GPUPhysicalDevice
 from core.hardware.gpu_recovery_records import GPURecoveryMember, GPURecoveryRecord
 from core.system.protocols import CommandExecutorProtocol
 from core.validation.strict_integer import is_strict_int
+from hardware.vendors.amd.fan_control_targets import AMD_FAN_COUNTER_UNIT, read_amdgpu_fan_member
 from hardware.vendors.amd.native_control_observations import acquire_amd_control_state
 
 __all__ = (
@@ -39,7 +40,10 @@ def read_amd_member_state(
     if member.backend not in ("amd_smi", "amd_overdrive") or goal not in ("requested", "original"):
         raise ValidationError("AMD member requires its explicit native backend and goal.")
     state = acquire_amd_control_state(
-        executor, target=target, fields=tuple(record.requested_settings)
+        executor,
+        target=target,
+        fields=tuple(record.requested_settings),
+        control_backend=member.backend,
     )
     value, mode = (
         (member.original_value, member.original_mode)
@@ -92,6 +96,19 @@ def read_amd_member_state(
             ((power.path, str(value)),),
         )
     if member.field == "fan_speed":
+        if member.native_unit == AMD_FAN_COUNTER_UNIT:
+            fan_members = tuple(item for item in record.members if item.field == "fan_speed")
+            if len(state.fans) != 1 or fan_members != (member,):
+                raise StateError("AMD configured fan controller coverage changed.")
+            observation, safe, counter_commands = read_amdgpu_fan_member(
+                executor,
+                target=state.device,
+                fan=state.fans[0],
+                record=record,
+                member=member,
+                goal=goal,
+            )
+            return AmdMemberState(observation, safe, counter_commands)
         selected_fans = tuple(
             fan for fan in state.fans if member.member_id == f"fan:{fan.native_id}"
         )
@@ -185,6 +202,8 @@ def read_amd_member_state(
         )
         for index, clock in levels
     }
+    if table.core_offset is not None:
+        native_levels["core_clock", 0, "clock:offset"] = table.core_offset
     recorded_levels = {
         (item.field, item.domain_id, item.member_id)
         for item in record.members
@@ -195,22 +214,21 @@ def read_amd_member_state(
     key = (member.field, member.domain_id, member.member_id)
     if set(native_levels) != recorded_levels or key not in native_levels:
         raise StateError("AMD native commit domain coverage changed.")
-    ranges = {name: (minimum, maximum) for name, minimum, maximum in table.ranges}
-    range_name = "SCLK" if member.domain_id == 0 else "MCLK"
+    limits = table.adjustable_range(member.field)
     if (
-        range_name not in ranges
+        limits is None
         or not is_strict_int(value)
         or member.native_unit != "MHz"
         or mode is not None
     ):
         raise ValidationError("AMD clock native target or constraints are invalid.")
-    minimum, maximum = ranges[range_name]
-    valid = (
-        minimum <= value <= maximum
-        and is_strict_int(member.original_value)
-        and minimum <= member.original_value <= maximum
-    )
     current = native_levels[key]
+    retained = member.original_value == member.requested_value
+    valid = is_strict_int(member.original_value) and (
+        retained
+        or limits[0] <= value <= limits[1]
+        and limits[0] <= member.original_value <= limits[1]
+    )
     configured = state.performance_mode == "manual" or current == value
     if not stage and not configured:
         configured = any(
@@ -220,8 +238,9 @@ def read_amd_member_state(
             and item.requested_mode == "manual"
             for item in record.members
         )
+    command = "s" if member.domain_id == 0 else "m"
     index = member.member_id.removeprefix("clock:")
-    payload = f"{'s' if member.domain_id == 0 else 'm'} {index} {value}"
+    payload = f"{command} {value}" if index == "offset" else f"{command} {index} {value}"
     return AmdMemberState(
         NativeMemberObservation(current, None, current == value and valid and configured),
         valid and configured and (goal == "original" or current == member.original_value),

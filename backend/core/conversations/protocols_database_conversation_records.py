@@ -12,10 +12,8 @@ if TYPE_CHECKING:
     )
     from core.conversations.conversation_deletion import DeletedConversationRecord
     from core.conversations.conversation_input_active_state import ActiveConversationInputSummary
-    from core.conversations.settings_commit import (
-        ConversationSettingsCommitResult,
-        ConversationToolDefaultsCommitResult,
-    )
+    from core.conversations.settings_commit import ConversationSettingsCommitResult
+    from core.people_chat.identity import PeopleSession
     from core.types.json import JSONDict
 
 __all__ = ("DatabaseConversationsProtocol",)
@@ -113,18 +111,10 @@ class DatabaseConversationsProtocol(Protocol):
         conv_id: str,
         user_id: int,
         new_settings: JSONDict,
-    ) -> ConversationSettingsCommitResult | None: ...
-    async def reconcile_conversation_tool_defaults(
-        self,
         *,
-        conv_id: str,
-        user_id: int,
-        tool_field: str,
-        expected_tools_enabled: bool,
-        expected_tools: list[str],
-        tools_enabled: bool,
-        updated_tools: list[str],
-    ) -> ConversationToolDefaultsCommitResult: ...
+        expected_workspace_revision: int | None = None,
+        use_for_new_conversations: bool = True,
+    ) -> ConversationSettingsCommitResult | None: ...
     async def update_conversation_color(
         self,
         conv_id: str,
@@ -153,4 +143,6 @@ class DatabaseConversationsProtocol(Protocol):
         conv_ids: tuple[str, ...],
         user_id: int,
     ) -> list[DeletedConversationRecord]: ...
-    async def delete_all_conversations(self, user_id: int) -> list[DeletedConversationRecord]: ...
+    async def delete_all_conversations(
+        self, user_id: int, *, session: PeopleSession | None
+    ) -> list[DeletedConversationRecord]: ...

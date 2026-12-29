@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 __all__ = (
     "RUN_COLUMNS",
     "RUN_PLACEHOLDERS",
+    "identity_model_keys",
     "identity_text_or_empty",
     "materialize_row",
     "materialize_run",
@@ -115,6 +116,11 @@ def identity_text_or_empty(value: JSONValue) -> str:
     return ""
 
 
+def identity_model_keys(identity: JSONDict) -> list[JSONValue]:
+    model_keys = identity.get("gpu_model_keys")
+    return model_keys if isinstance(model_keys, list) else []
+
+
 def _same_text(left: JSONDict, right: JSONDict, key: str) -> bool:
     left_value = identity_text_or_empty(left.get(key))
     right_value = identity_text_or_empty(right.get(key))
@@ -122,10 +128,10 @@ def _same_text(left: JSONDict, right: JSONDict, key: str) -> bool:
 
 
 def _compatible_gpu_identity(row: JSONDict, identity: JSONDict) -> bool:
-    if not _same_text(row, identity, "gpu_model_key"):
+    if row.get("gpu_model_key") not in identity_model_keys(identity):
         return False
     vendor = identity_text_or_empty(identity.get("vendor"))
-    return not vendor or row.get("vendor") == vendor
+    return not vendor or identity_text_or_empty(row.get("vendor")).lower() == vendor.lower()
 
 
 def _json_field(payload: JSONDict, key: str) -> JSONDict:

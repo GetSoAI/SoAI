@@ -18,6 +18,7 @@ from hardware.gpu_inventory.darwin_inventory import read_darwin_gpu_inventory
 from hardware.gpu_inventory.linux_merge import merge_linux_gpu_inventory
 from hardware.gpu_inventory.linux_pci import read_linux_pci_gpu_inventory
 from hardware.gpu_inventory.linux_platform import read_linux_platform_gpu_inventory
+from hardware.gpu_inventory.model_names import apply_catalog_model_names
 from hardware.gpu_inventory.payloads import build_gpu_payload, simplify_gpu_payload
 from hardware.gpu_inventory.physical_observations import gpu_inventory_sources_incomplete
 from hardware.gpu_inventory.sensor_observations import reconcile_gpu_sensor_observations
@@ -129,9 +130,8 @@ def get_gpu_observation(
         display_adapters: list[JSONDict] = []
         inventory_sources: JSONDict | None = None
         acquisition_diagnostics: list[SoAIError] = []
-        detected_vendors = vendor_detection_service.get_system_gpu_vendors()
-        vendor_hints = vendor_hints_or_all(detected_vendors)
         if runtime_platform.is_windows:
+            vendor_hints = vendor_hints_or_all(vendor_detection_service.get_system_gpu_vendors())
             retained_capacity = cache_service.get_retained_observation()
             monitoring_runtime = cache_service.adl_monitoring_runtime
             inventory = collect_windows_gpu_inventory(
@@ -142,17 +142,21 @@ def get_gpu_observation(
                 nvidia_capabilities_cache_service=nvidia_capabilities_cache_service,
                 adl_runtime=monitoring_runtime if monitoring_runtime is not None else adl_runtime,
             )
-            if cache_service.windows_gpu_enricher is not None:
-                cache_service.windows_gpu_enricher(inventory.gpus)
+            if cache_service.windows_gpu_performance is not None:
+                cache_service.windows_gpu_performance.enrich(inventory.gpus)
             reconcile_windows_capacity_observations(
                 inventory.gpus, retained_capacity.payload if retained_capacity is not None else None
             )
+            level_zero_version = cache_service.level_zero_roster.observe(inventory.gpus)
             all_gpus.extend(inventory.gpus)
             all_drivers.update(inventory.compute_drivers)
+            if level_zero_version is not None and "Level Zero" not in all_drivers:
+                all_drivers["Level Zero"] = {"version": level_zero_version}
             display_adapters = inventory.display_adapters
             inventory_sources = inventory.source_states
         elif runtime_platform.is_macos:
             darwin_inventory = read_darwin_gpu_inventory(executor)
+            acquisition_diagnostics.extend(darwin_inventory.diagnostics)
             all_gpus.extend(darwin_inventory.gpus)
             inventory_sources = {
                 "darwin": {
@@ -161,6 +165,7 @@ def get_gpu_observation(
                 }
             }
         elif runtime_platform.is_linux:
+            vendor_hints = vendor_hints_or_all(vendor_detection_service.get_system_gpu_vendors())
             platform_inventory = read_linux_platform_gpu_inventory(sysfs_root="/sys")
             acquisition_diagnostics.extend(platform_inventory.diagnostics)
             pci_inventory = read_linux_pci_gpu_inventory(
@@ -213,7 +218,8 @@ def get_gpu_observation(
             all_drivers.update(nvidia_drivers)
             all_drivers.update(amd_drivers)
             all_drivers.update(intel_drivers)
-        observe_vulkan_gpu_capabilities(all_gpus)
+        apply_catalog_model_names([*all_gpus, *display_adapters])
+        observe_vulkan_gpu_capabilities(all_gpus, roster=cache_service.vulkan_device_roster)
         payload = build_gpu_payload(all_gpus, all_drivers, display_adapters)
         simplified_payload = simplify_gpu_payload(payload) if not detailed else payload
         if inventory_sources is not None:

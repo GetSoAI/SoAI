@@ -4,7 +4,7 @@
 import { isAbsoluteHttpUrl } from '@core/security/public.ts';
 
 const STREAMING_TAIL_SELECTOR = '[data-stream-text-tail="true"]';
-const INLINE_MEDIA_EXCLUDED_ANCESTORS_SELECTOR = 'pre, code, .chat-inline-media-card, .message-error, .inline-activity-details, .assistant-news-widget, .assistant-plan-widget, .assistant-weather-widget, .assistant-image-widget, .chat-message.user';
+const INLINE_MEDIA_EXCLUDED_ANCESTORS_SELECTOR = 'pre, code, [data-inline-media-literal], .chat-inline-media-card, .message-error, .inline-activity-details, .inline-action-update, .assistant-news-widget, .assistant-plan-widget, .assistant-weather-widget, .assistant-image-widget, .chat-message.user';
 
 const isElementInOwnDocument = (node: Node): node is Element => {
     const ownerDocument = node.ownerDocument;
@@ -77,7 +77,7 @@ const shouldSkipInlineMediaAnchor = (element: Element): boolean => {
 };
 
 const resolveEligibleInlineMediaRemoteAnchorHref = (anchor: HTMLAnchorElement): string | null => {
-    if (shouldSkipInlineMediaAnchor(anchor)) {
+    if (shouldSkipInlineMediaAnchor(anchor) || anchor.closest('.chat-message.assistant')) {
         return null;
     }
     const href = (anchor.getAttribute('href') ?? '').trim();

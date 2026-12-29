@@ -1,0 +1,97 @@
+/* SoAI - Inline shell transcript styles [frontend/assets/css/components/chat/inline-tool-shell.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    .inline-tool-shell {
+        display: grid;
+        gap: var(--space-2);
+        min-inline-size: 0;
+    }
+
+    .inline-tool-shell-frame {
+        min-inline-size: 0;
+        overflow: hidden;
+        background: var(--glass-surface-medium);
+        border: var(--border-width-1) solid var(--glass-border-medium);
+        border-radius: var(--border-radius);
+    }
+
+    .inline-tool-shell-surface {
+        background: var(--terminal-surface);
+        color: var(--terminal-foreground);
+        color-scheme: dark;
+        font-family: var(--font-family-mono);
+        font-size: calc(var(--font-size-sm) * var(--chat-text-scale) * 0.92);
+    }
+
+    .inline-tool-shell-command {
+        display: flex;
+        gap: var(--space-2);
+        padding: var(--space-2) var(--space-2) 0;
+        align-items: baseline;
+    }
+
+    .inline-tool-shell-command > span {
+        color: var(--terminal-cursor);
+    }
+
+    .inline-tool-shell-screen {
+        padding: var(--space-2);
+    }
+
+    .inline-tool-shell-screen .inline-tool-field-key {
+        display: none;
+    }
+
+    :where(.chat-container) .inline-tool-shell-screen .inline-tool-field-pre[data-output-window] {
+        max-block-size: min(var(--layout-tool-output-max-height), 11.2em);
+        padding: 0;
+        border: none;
+        border-radius: 0;
+        background: transparent;
+        scrollbar-gutter: auto;
+    }
+
+    :where(.chat-container) .inline-activity-details .inline-tool-shell-screen .inline-tool-field-pre code {
+        color: var(--terminal-foreground);
+        font: inherit;
+    }
+
+    :where(.chat-container) .chat-message .message-content .message-text .inline-tool-shell-command > code {
+        min-inline-size: 0;
+        padding: 0;
+        background: transparent;
+        box-shadow: none;
+        color: inherit;
+        font: inherit;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+
+    .inline-tool-shell-viewport,
+    .inline-tool-shell-emulator {
+        min-inline-size: 0;
+    }
+
+    .inline-tool-shell-viewport .xterm {
+        padding: 0;
+    }
+
+    .inline-tool-shell-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: var(--space-1) var(--space-2);
+        padding: var(--space-1) var(--space-2);
+    }
+
+    .inline-tool-shell-footer .inline-tool-fields {
+        flex-flow: row wrap;
+        gap: var(--space-1) var(--space-2);
+    }
+
+    .inline-tool-shell-copy {
+        margin-inline-start: auto;
+    }
+}

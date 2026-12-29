@@ -15,6 +15,7 @@ from core.errors.public_projection import project_public_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.events.types_file_explorer import FileExplorerOperation
+from core.filesystem.operation_errors import build_filesystem_operation_error
 from core.logging.protocols import StandardLogger
 from core.tasks.enums import TaskStatus
 from core.tasks.finalization import finalize
@@ -114,15 +115,23 @@ async def run_batch_task(
                 )
                 return
             except HANDLED_RUNTIME_EXCEPTIONS as exception:
+                recoverable = isinstance(exception, RECOVERABLE_EXCEPTIONS)
+                failure = (
+                    build_filesystem_operation_error(exception, reference=task_id)
+                    if isinstance(exception, OSError) and not recoverable
+                    else exception
+                )
                 failed += 1
                 results.append(
                     {
                         "path": item_path,
                         "success": False,
-                        "error": project_public_exception(exception).message,
+                        "error": project_public_exception(failure).message,
                     }
                 )
-                if not isinstance(exception, RECOVERABLE_EXCEPTIONS):
+                if failure is not exception:
+                    raise failure from exception
+                if not recoverable:
                     raise
                 log_exception(
                     logger,

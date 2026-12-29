@@ -21,16 +21,11 @@
         gap: var(--space-3);
         padding: var(--space-2) var(--space-25);
         border-radius: var(--border-radius);
-        border: var(--border-width-1) solid transparent;
-        background: var(--glass-underlay-surface);
+        border: var(--border-width-1) solid var(--glass-border-subtle);
     }
 
     .openai-capability-row.is-locked {
         opacity: 1;
-    }
-
-    .openai-capability-row.is-overridden {
-        border-color: transparent;
     }
 
     .openai-capability-meta {

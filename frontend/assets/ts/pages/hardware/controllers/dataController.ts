@@ -6,13 +6,13 @@ import { isHardwareSnapshotResource } from '@core/realtime/streammanager/resourc
 import type { SystemMetricsResponse } from '@core/api/contracts/systemMetricsContracts.ts';
 import { toString } from '@core/normalize.ts';
 import { readCoercedFiniteNumberOrNullValue } from '@core/types/numberCoercionReaders.ts';
-import { isFiniteNumber, isNullOrUndefined } from '@core/typeGuards.ts';
+import { isFiniteNumber } from '@core/typeGuards.ts';
 import { isJsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import { HISTORY_CHART_MIN_POINTS, resolveHistoryChartStorageCapacity } from '@features/charts/public.ts';
-import { METRIC_CONFIG, normalizeHistoryComponent, normalizeIdentifier } from '@features/hardware/public.ts';
+import { METRIC_CONFIG, normalizeHistoryComponent } from '@features/hardware/public.ts';
 import type { ChartOhlcContract } from '@pages/hardware/contracts/contracts.ts';
-import { STR_GPU } from '@pages/hardware/contracts/hardwarePageSupport.ts';
-import { getDefaultMetricForDevice, isHistoryComponentSupported, metricSupportsDevice, parseDeviceSelection, resolveSupportedHistoryComponent } from '@pages/hardware/state/hardwareSelection.ts';
+
+import { getDefaultMetricForDevice, metricSupportsDevice, parseDeviceSelection, resolveSupportedHistoryComponent } from '@pages/hardware/state/hardwareSelection.ts';
 import type { HardwarePageState } from '@pages/hardware/state/state.ts';
 import type { DeviceSelection, HardwareCapabilities, HardwarePageSnapshot, ModuleLoggerFunctionValue } from '@pages/hardware/types.ts';
 
@@ -44,10 +44,6 @@ class HardwareDataController {
         this.logger = dependencies.logger;
     }
 
-    isHistoryComponentSupported(component: JsonValue | null | undefined): boolean {
-        return isHistoryComponentSupported(this.state.lastSnapshot ?? null, this.state.supportedHistoryComponents, component);
-    }
-
     resolveSupportedHistoryComponent(component: JsonValue | null | undefined): string {
         return resolveSupportedHistoryComponent(this.state.lastSnapshot ?? null, this.state.supportedHistoryComponents, component);
     }
@@ -58,14 +54,6 @@ class HardwareDataController {
 
     getSelectedHistoryTarget(): DeviceSelection {
         return this.parseDeviceSelection(this.state.selectedDevice);
-    }
-
-    isDeviceSelected(component: JsonValue | null | undefined, id: JsonValue | null = null): boolean {
-        const target = this.getSelectedHistoryTarget();
-        const normalized = normalizeHistoryComponent(toString(component));
-        if (target.type !== normalized) return false;
-        if (normalized === STR_GPU) return Number(id) === (target.gpuIndex ?? 0);
-        return isNullOrUndefined(id) || normalizeIdentifier(normalized, toString(id)) === target.identifierKey;
     }
 
     ensureMetricForDevice(component: JsonValue | null | undefined): void {

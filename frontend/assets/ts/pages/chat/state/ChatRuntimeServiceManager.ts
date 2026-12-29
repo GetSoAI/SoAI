@@ -6,7 +6,7 @@ import type { VoiceCallRuntimeAssets } from '@core/media/voiceCallRuntimeAssets.
 import type { ChatToolIconServiceContract, ChatPagePresenceServiceContract } from '@core/chat/protocols.ts';
 import type { FirstRunModalService } from '@core/firstrun/protocols.ts';
 import type { ChatConversationAttentionService, ChatStreamService } from '@features/chat/public.ts';
-import type { TimerHost } from '@pages/chat/controllers/chatUiBehaviors.ts';
+import type { TimerHost } from '@pages/chat/controllers/chatAutoSaveController.ts';
 
 interface ChatPageDependencies {
     chatStreamService: ChatStreamService;

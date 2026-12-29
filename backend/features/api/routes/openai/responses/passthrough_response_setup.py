@@ -14,6 +14,7 @@ from core.openai.responses_provider_state import (
 from core.timing.durations import ms_to_seconds_floor
 from core.timing.epoch import epoch_ms
 from core.types.json import JSONDict
+from core.validation.strings import coerce_optional_trimmed_str
 from features.api.routes.openai.responses.response_event_storage import (
     ResponseStorageTarget,
 )
@@ -34,6 +35,7 @@ class ResponsesPassthroughResponseSetup:
     user_id: int | None
     api_key_id: str | None
     provider_state: ResponsesProviderState
+    previous_response_id: str | None = None
 
     def storage_target(self, *, task_id: str, stream_enabled: bool) -> ResponseStorageTarget:
         return ResponseStorageTarget(
@@ -45,6 +47,7 @@ class ResponsesPassthroughResponseSetup:
             created_at=self.created_at,
             is_background=False,
             stream_enabled=stream_enabled,
+            previous_response_id=self.previous_response_id,
         )
 
 
@@ -75,4 +78,5 @@ def prepare_responses_passthrough_response_setup(
             model=model,
             created_at=created_at,
         ),
+        previous_response_id=coerce_optional_trimmed_str(request_json.get("previous_response_id")),
     )

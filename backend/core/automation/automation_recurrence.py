@@ -47,7 +47,11 @@ def resolve_next_run_at(
         pivot_naive=now_local_naive,
         inclusive=False,
     )
-    return resolve_local_naive_to_utc_ms(candidate_naive, timezone_name)
+    scheduled_at = resolve_local_naive_to_utc_ms(candidate_naive, timezone_name)
+    while scheduled_at <= now_ms:
+        candidate_naive = advance_occurrence_naive(candidate_naive, start_naive, recurrence)
+        scheduled_at = resolve_local_naive_to_utc_ms(candidate_naive, timezone_name)
+    return scheduled_at
 
 
 def resolve_due_run_slots_and_next_run_at(

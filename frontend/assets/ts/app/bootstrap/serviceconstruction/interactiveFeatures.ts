@@ -35,6 +35,7 @@ import { ChatConversationAttentionService } from '@features/chat/background/Chat
 import { ChatRagIngestionService } from '@features/chat/ragingestion/ChatRagIngestionService.ts';
 import { ChatStreamService } from '@features/chat/chatstreamservice/service.ts';
 import { ChatToolIconService } from '@features/chat/ChatToolIconService.ts';
+import { HeaderLogPreviewController } from '@features/logging/HeaderLogPreviewController.ts';
 import { LogStream } from '@features/logging/logstreamservice/service.ts';
 import { LiveStatusOverlay } from '@features/indicators/service.ts';
 import { createPowerActionOverlay } from '@features/overlays/PowerAction.ts';
@@ -151,7 +152,8 @@ const createBootstrapInteractiveFeatures = (dependencies: BootstrapInteractiveFe
         header: dependencies.header,
         apiClient: dependencies.apiClient,
         stream,
-        taskOperations: taskManager
+        taskOperations: taskManager,
+        createLogPreview: (hide) => new HeaderLogPreviewController(logStream, hide)
     });
     const aiSetupAttention = new AiSetupAttentionService({ storage: dependencies.storage, taskOperations: taskManager, router: dependencies.router });
     const componentLookup = new Map<string, ComponentInstance>([

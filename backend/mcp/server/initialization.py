@@ -115,7 +115,15 @@ def create_mcp_server_intermediate_services(
     state.mcp_search_api_keys = mcp_search_api_keys
     step_started_ms = monotonic_ms()
     utility_tools = create_utility_tools(
+        protected_paths=deps.protected_paths,
+        file_content_pool=deps.file_content_pool,
+        vision_preparation=deps.vision_preparation,
+        database_path=deps.database_path,
+        mutation_locks=deps.mutation_locks,
         numeric_math_pool=deps.numeric_math_pool,
+        random_generation_pool=deps.random_generation_pool,
+        ripgrep_setup_pool_factory=deps.ripgrep_setup_pool_factory,
+        symbolic_preparation_pool_factory=deps.symbolic_preparation_pool_factory,
         http_client=http_client,
         web_fetcher=web_fetcher,
         config=deps.config,

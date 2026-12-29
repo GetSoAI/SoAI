@@ -164,6 +164,10 @@ async def tool_read_video(utility_tools: MCPUtilityToolsProtocol, arguments: JSO
                 repository=utility_tools.database_read_video,
                 task_registry=utility_tools.task_registry,
                 storage_manager=utility_tools.storage_manager,
+                mutation_locks=utility_tools.mutation_locks,
+                file_content_pool=utility_tools.file_content_pool,
+                workspace=lambda: utility_tools.runtime_sessions.require_workspace_path(owner_key),
+                protected_paths=utility_tools.protected_paths,
                 transcriber=utility_tools.read_audio_gateway,
                 on_progress=lambda progress: publish_read_video_progress(
                     utility_tools,

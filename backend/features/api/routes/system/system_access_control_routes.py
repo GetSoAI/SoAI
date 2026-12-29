@@ -8,10 +8,7 @@ from fastapi.responses import JSONResponse
 from starlette.responses import Response
 
 from core.state.access import AccessAction, AccessState
-from core.state.access_policy import (
-    AccessPolicyOverrideError,
-    AccessPolicyUpdate,
-)
+from core.state.access_policy import AccessPolicyOverrideError
 from core.state.access_policy_overrides import (
     build_access_policy_response,
     load_access_policy_overrides,
@@ -19,6 +16,7 @@ from core.state.access_policy_overrides import (
     persist_access_policy_overrides,
     validate_override_entry,
 )
+from features.api.routes.system.access_policy_models import AccessPolicyUpdate
 from features.api.runtime.access_dependencies import require_action_dependencies
 from features.api.runtime.audit import log_audit_event
 from features.api.runtime.container.api_routers import ApiRouters

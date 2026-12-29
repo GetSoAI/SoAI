@@ -5,14 +5,47 @@
 
 @layer foundations {
     :root {
-        --boot-radius: 12px;
         --color-black: #000;
-        --boot-spinner-size: clamp(40px, calc(15 * var(--ui-viewport-width-unit)), 78px);
+        --boot-spinner-size: clamp(44px, calc(17 * var(--ui-viewport-width-unit)), 92px);
         --boot-spinner-ring: max(2px, calc(var(--boot-spinner-size) * 0.05));
         --preloader-exit-duration: 300ms;
         --preloader-exit-easing: cubic-bezier(0, 0, 0.58, 1);
         --preloader-exit-rise: 18px;
-        --preloader-bg-gradient: linear-gradient(180deg, rgb(36 38 36) 0%, 70.7107%, rgb(23 25 23) 100%);
+        --preloader-background-image: url('../img/background-dark.png');
+        --preloader-logo-unit: calc(var(--boot-spinner-size) / 208);
+        --preloader-logo-width: calc(900 * var(--preloader-logo-unit));
+        --preloader-logo-height: calc(382 * var(--preloader-logo-unit));
+        --preloader-logo-offset-x: calc(-295.588 * var(--preloader-logo-unit));
+        --preloader-logo-offset-y: calc(-134.622 * var(--preloader-logo-unit));
+        --preloader-logo-top: calc(-203.622 * var(--preloader-logo-unit));
+        --preloader-logo-bottom: calc(104.378 * var(--preloader-logo-unit));
+        --preloader-logo-o-x: 44.3987%;
+        --preloader-logo-o-y: 62.4665%;
+        --preloader-logo-s-edge: 32%;
+        --preloader-logo-counter-radius: calc(80 * var(--preloader-logo-unit));
+        --preloader-logo-ring-middle: calc(94.45 * var(--preloader-logo-unit));
+        --preloader-logo-ring-width: calc(19.1 * var(--preloader-logo-unit));
+        --preloader-logo-glyph-clearance: calc(111 * var(--preloader-logo-unit));
+        --preloader-status-gap: calc(60 * var(--preloader-logo-unit));
+        --preloader-status-font-size: 0.72rem;
+        --preloader-status-leading: 1.4;
+        --preloader-failure-color: rgb(225 140 140);
+        --preloader-lockup-offset-x: calc(-40.412 * var(--preloader-logo-unit));
+        --preloader-lockup-offset-y: calc((-1 * var(--preloader-logo-top) - var(--preloader-logo-bottom) - var(--preloader-status-gap) - var(--preloader-status-font-size) * var(--preloader-status-leading)) / 2);
+        --preloader-reveal-easing: cubic-bezier(0.16, 1, 0.3, 1);
+        --preloader-settle-easing: cubic-bezier(0.4, 0, 0.1, 1);
+        --preloader-mark-duration: var(--duration-1000);
+        --preloader-mark-fade-duration: calc(var(--duration-1000) * 0.6);
+        --preloader-mark-stagger: calc(var(--duration-1000) * 0.08);
+        --preloader-mark-travel: calc(64 * var(--preloader-logo-unit));
+        --preloader-core-delay: calc(var(--duration-1000) * 0.3);
+        --preloader-ring-duration: calc(var(--duration-1000) * 0.75);
+        --preloader-ring-easing: cubic-bezier(0.4, 0, 0.2, 1);
+        --preloader-status-duration: var(--duration-900);
+        --preloader-step-duration: calc(var(--duration-1000) * 0.6);
+        --preloader-accent: #86b31e;
+        --preloader-comet-merged-color: #4d4d4d;
+        --preloader-comet-merged-opacity: 0.4;
     }
 
     :root[data-soai-boot-state] {
@@ -26,12 +59,8 @@
         --ui-viewport-width-unit: calc(1vw / var(--ui-scale));
         --ui-viewport-height-unit: calc(1vh / var(--ui-scale));
         --font-family-sans: 'SoAIType', 'SoAI Arabic', system-ui, -apple-system, 'Segoe UI', roboto, 'Noto Sans', sans-serif;
-        --border-round: 50%;
-        --space-15: 0.375rem;
-        --space-6: 1.5rem;
         --bg-primary: #151515;
-        --text-primary: #e6e6e6;
-        --accent-primary: #86b31e;
+        --text-primary: #e0e0e0;
         --z-tooltip: 700;
         --duration-300: 300ms;
         --duration-500: 500ms;
@@ -40,7 +69,6 @@
         --spinner-duration-1000: 1000ms;
         --ease-linear: linear;
         --ease-out: ease-out;
-        --font-size-095: 0.95rem;
     }
 
     :root[data-soai-boot-state][data-interface-scale='50'] {
@@ -64,15 +92,17 @@
     }
 
     :root.theme-light {
-        --preloader-bg-gradient: linear-gradient(180deg, rgb(217 217 217) 0%, 70.7107%, rgb(173 173 173) 100%);
+        --preloader-background-image: url('../img/background-light.png');
+        --preloader-accent: #668212;
+        --preloader-comet-merged-color: #bdbdbd;
+        --preloader-failure-color: rgb(160 40 40);
     }
 
     :root.theme-light[data-soai-boot-state] {
         color-scheme: light;
 
         --bg-primary: #dedede;
-        --text-primary: #0f0f11;
-        --accent-primary: #668212;
+        --text-primary: #151517;
     }
 
     :root[data-soai-boot-state][data-animation-speed='fast'] {
@@ -102,22 +132,38 @@
     }
 
     @keyframes preloader-exit {
-        from {
-            opacity: 1;
-        }
-
         to {
             opacity: 0;
         }
     }
 
     @keyframes preloader-content-exit {
-        from {
-            transform: translateY(0);
-        }
-
         to {
             transform: translateY(calc(var(--preloader-exit-rise) * -1));
+        }
+    }
+
+    @keyframes preloader-reveal-fade-out {
+        to {
+            opacity: 0;
+        }
+    }
+
+    @keyframes preloader-reveal-comet-in {
+        to {
+            opacity: var(--preloader-comet-merged-opacity);
+        }
+    }
+
+    @keyframes spinner-trail-rotate {
+        to {
+            transform: rotate(360deg);
+        }
+    }
+
+    @keyframes spin {
+        to {
+            --soai-spinner-angle: 360deg;
         }
     }
 }
@@ -131,6 +177,7 @@
     }
 
     html[data-soai-boot-state] body {
+        margin: 0;
         block-size: calc(100 * var(--ui-viewport-height-unit));
         font-family: var(--font-family-sans);
         inline-size: calc(100 * var(--ui-viewport-width-unit));
@@ -163,7 +210,9 @@
         justify-content: center;
         inline-size: calc(100% * var(--ui-scale));
         background-color: var(--bg-primary);
-        background-image: var(--preloader-bg-gradient);
+        background-image: var(--preloader-background-image);
+        background-repeat: repeat-x;
+        background-size: 32px 100%;
         z-index: var(--z-tooltip);
         opacity: 1;
         pointer-events: auto;
@@ -173,10 +222,6 @@
         transform-origin: top left;
     }
 
-    .page-preloader::before {
-        content: none;
-    }
-
     .page-preloader.page-preloader--exiting {
         animation: preloader-exit var(--preloader-exit-duration) var(--preloader-exit-easing) both;
         pointer-events: none;
@@ -184,13 +229,11 @@
 
     .page-preloader-content {
         --motion-essential-duration: var(--preloader-exit-duration);
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 0;
+        position: relative;
+        flex: none;
+        inline-size: var(--boot-spinner-size);
+        block-size: var(--boot-spinner-size);
         transform: translateY(0);
-        transition: gap var(--duration-500) var(--ease-out);
     }
 
     html[data-soai-early-wallpaper-pending] .page-preloader-content {
@@ -198,67 +241,68 @@
         animation: preloader-spinner-fade-in var(--duration-300) var(--ease-out) var(--duration-1000) forwards;
     }
 
-    html.preloader-logo-ready .page-preloader-content {
-        gap: calc(var(--space-6) + var(--space-15));
-    }
-
     .page-preloader.page-preloader--exiting .page-preloader-content {
         animation: preloader-content-exit var(--preloader-exit-duration) var(--preloader-exit-easing) both;
     }
 
-    @keyframes spinner-trail-rotate {
-        to {
-            transform: rotate(360deg);
-        }
-    }
     @property --soai-spinner-angle {
         syntax: '<angle>';
         inherits: false;
         initial-value: 0deg;
     }
 
-    @keyframes spin {
-        to {
-            --soai-spinner-angle: 360deg;
-        }
-    }
-
     .page-preloader-spinner {
-        position: relative;
-
         --soai-spinner-stroke: var(--boot-spinner-ring);
+        --soai-spinner-track-color: color-mix(in srgb, var(--text-primary) 15%, transparent);
+        --soai-spinner-head-radius: calc((var(--soai-spinner-stroke) + 1px) / 2);
+        --soai-spinner-head-inset: var(--soai-spinner-head-radius);
+        --soai-spinner-head-cap: currentcolor calc(100% - 1px), transparent 100%;
+        --soai-spinner-head: none;
+        --soai-spinner-ring-mask: radial-gradient(farthest-side, transparent calc(100% - var(--soai-spinner-stroke) - 1px), var(--color-black) calc(100% - var(--soai-spinner-stroke)), var(--color-black) calc(100% - 1px), transparent 100%);
         --motion-essential-duration: 0ms;
-        display: inline-block;
-        flex-shrink: 0;
+        --preloader-spinner-spin: spin var(--soai-spinner-duration) var(--soai-spinner-easing) infinite;
+        --preloader-spinner-motion: var(--preloader-spinner-spin), preloader-spinner-fade-in var(--duration-1000) var(--ease-out) both;
+        --preloader-spinner-reveal: preloader-reveal-fade-out var(--preloader-ring-duration) var(--preloader-ring-easing) both;
+        display: block;
         width: var(--boot-spinner-size);
         height: var(--boot-spinner-size);
         border: none;
         border-radius: 0;
-        color: #86b31e;
-        background-color: color-mix(in srgb, var(--text-primary) 15%, transparent);
+        color: var(--preloader-accent);
         background-image: none;
-        mask: radial-gradient(farthest-side, transparent calc(100% - var(--soai-spinner-stroke) - 1px), var(--color-black) calc(100% - var(--soai-spinner-stroke)), var(--color-black) calc(100% - 1px), transparent 100%);
+        mask: none;
         animation: preloader-spinner-fade-in var(--duration-1000) var(--ease-out) both;
 
+        --soai-spinner-angle: 0deg;
         --soai-spinner-trail: conic-gradient(from var(--soai-spinner-angle), transparent 0deg 28deg, color-mix(in srgb, currentcolor 1%, transparent) 54deg, color-mix(in srgb, currentcolor 2%, transparent) 78deg, color-mix(in srgb, currentcolor 4%, transparent) 102deg, color-mix(in srgb, currentcolor 7%, transparent) 126deg, color-mix(in srgb, currentcolor 11%, transparent) 150deg, color-mix(in srgb, currentcolor 17%, transparent) 174deg, color-mix(in srgb, currentcolor 24%, transparent) 198deg, color-mix(in srgb, currentcolor 33%, transparent) 222deg, color-mix(in srgb, currentcolor 44%, transparent) 246deg, color-mix(in srgb, currentcolor 57%, transparent) 270deg, color-mix(in srgb, currentcolor 70%, transparent) 292deg, color-mix(in srgb, currentcolor 82%, transparent) 312deg, color-mix(in srgb, currentcolor 91%, transparent) 330deg, color-mix(in srgb, currentcolor 97%, transparent) 346deg, currentcolor 360deg);
         --soai-spinner-duration: var(--spinner-duration-1000);
         --soai-spinner-easing: var(--ease-linear);
-        --soai-spinner-angle: 0deg;
+        position: relative;
         overflow: clip;
+    }
+
+    @supports (width: calc(1px * sin(90deg))) {
+        .page-preloader-spinner {
+            --soai-spinner-head: radial-gradient(circle var(--soai-spinner-head-radius) at calc(50% + (50% - var(--soai-spinner-head-inset)) * sin(var(--soai-spinner-angle))) calc(50% - (50% - var(--soai-spinner-head-inset)) * cos(var(--soai-spinner-angle))), var(--soai-spinner-head-cap));
+        }
     }
 
     .page-preloader-spinner::before {
         content: '';
         position: absolute;
-        inset: -25%;
-        background-image: var(--soai-spinner-trail);
+        inset: 0;
+        background-color: var(--soai-spinner-track-color);
+        background-image: radial-gradient(ellipse calc(var(--soai-spinner-head-radius) * 2) var(--soai-spinner-head-radius) at 50% var(--soai-spinner-head-inset), var(--soai-spinner-head-cap)), var(--soai-spinner-trail);
+        mask: var(--soai-spinner-ring-mask);
         animation: spinner-trail-rotate var(--soai-spinner-duration) var(--soai-spinner-easing) infinite;
     }
 
     @media (resolution < 1dppx) {
         .page-preloader-spinner {
             --motion-essential-duration: var(--spinner-duration-1000), 0ms;
-            background-image: var(--soai-spinner-trail);
+            background-color: var(--soai-spinner-track-color);
+            background-image: var(--soai-spinner-head), var(--soai-spinner-trail);
+            mask: var(--soai-spinner-ring-mask);
             animation:
                 spin var(--soai-spinner-duration) var(--soai-spinner-easing) infinite,
                 preloader-spinner-fade-in var(--duration-1000) var(--ease-out) both;
@@ -270,61 +314,34 @@
         }
     }
 
-    :root.theme-light .page-preloader-spinner {
-        color: #668212;
+    @media (resolution >= 1dppx) {
+        .page-preloader-spinner {
+            --preloader-spinner-spin: none;
+        }
     }
 
-    .page-preloader-text {
-        display: none;
-    }
-
-    .page-preloader-status {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        max-width: min(calc(78 * var(--ui-viewport-width-unit)), 520px);
-        text-align: center;
-        color: color-mix(in srgb, var(--text-primary) 68%, transparent);
-        font-size: var(--font-size-095);
-        font-weight: 500;
-        line-height: 1.4;
-        max-height: 0;
+    .page-preloader-spinner.page-preloader-spinner--merged {
+        --soai-spinner-stroke: var(--preloader-logo-ring-width);
+        --soai-spinner-track-color: transparent;
+        --soai-spinner-ring-mask: radial-gradient(farthest-side, transparent calc(var(--preloader-logo-ring-middle) - var(--soai-spinner-stroke) / 2 - 1px), var(--color-black) calc(var(--preloader-logo-ring-middle) - var(--soai-spinner-stroke) / 2), var(--color-black) calc(var(--preloader-logo-ring-middle) + var(--soai-spinner-stroke) / 2 - 1px), transparent calc(var(--preloader-logo-ring-middle) + var(--soai-spinner-stroke) / 2));
+        --soai-spinner-head-inset: calc(var(--boot-spinner-size) / 2 - var(--preloader-logo-ring-middle) + 0.5px);
+        --preloader-spinner-motion: var(--preloader-spinner-spin);
+        --preloader-spinner-reveal: preloader-reveal-comet-in var(--preloader-ring-duration) var(--preloader-ring-easing) both;
+        position: absolute;
+        inset: 0;
+        color: var(--preloader-comet-merged-color);
         opacity: 0;
-        overflow: hidden;
-        transform: translateY(-12px);
-        transition:
-            opacity var(--duration-900) var(--ease-out),
-            max-height var(--duration-500) var(--ease-out),
-            transform var(--duration-500) var(--ease-out);
+        animation: var(--preloader-spinner-motion);
     }
 
-    html.preloader-status-ready .page-preloader-status {
-        opacity: 1;
-        max-height: 1.4rem;
-        transform: translateY(0);
+    html.preloader-logo-ready .page-preloader-spinner {
+        animation: var(--preloader-spinner-motion), var(--preloader-spinner-reveal);
     }
 
-    .page-preloader-logo {
-        display: block;
-        width: 100%;
-        max-width: min(calc(80 * var(--ui-viewport-width-unit)), 420px);
-        height: auto;
-        aspect-ratio: 1800 / 750;
-        object-fit: contain;
-        margin-bottom: calc(-100% * 39 / 382 / 2.4);
-        max-height: 0;
-        opacity: 0;
-        overflow: hidden;
-        transform: translateY(-24px);
-        transition:
-            opacity var(--duration-900) var(--ease-out),
-            max-height var(--duration-500) var(--ease-out),
-            transform var(--duration-500) var(--ease-out);
-    }
-
-    html.preloader-logo-ready .page-preloader-logo {
-        opacity: 1;
-        max-height: min(calc(30 * var(--ui-viewport-height-unit)), 260px);
-        transform: translateY(0);
+    html.preloader-failed .page-preloader-spinner {
+        animation:
+            var(--preloader-spinner-motion),
+            var(--preloader-spinner-reveal),
+            preloader-reveal-fade-out var(--duration-500) var(--ease-out) both;
     }
 }

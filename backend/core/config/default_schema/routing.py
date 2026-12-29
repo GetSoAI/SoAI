@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from core.config.byte_sizes import mib_to_bytes
+from core.studio.operation_deadline import DEFAULT_IMAGE_EXECUTION_DURATION_MS
 
 if TYPE_CHECKING:
     from core.config.value_types import ConfigDict
@@ -16,7 +17,11 @@ __all__ = ("build_routing_defaults",)
 def build_routing_defaults() -> ConfigDict:
     return {
         "ROUTING": {
-            "MAX_CONCURRENT_PLUGINS": 2,
+            "IMAGE_OPERATIONS": {
+                "ADMISSION_TIMEOUT_SEC": 300.0,
+                "EXECUTION_TIMEOUT_SEC": DEFAULT_IMAGE_EXECUTION_DURATION_MS / 1000,
+            },
+            "MAX_CONCURRENT_PLUGINS": 1,
             "TASK_QUEUE_MAX_SIZE": 1000,
             "SCHEDULER_SAFETY_NET_DELAY_SEC": 0.5,
             "DURABLE_QUEUE_LEASE_TTL_SEC": 30,

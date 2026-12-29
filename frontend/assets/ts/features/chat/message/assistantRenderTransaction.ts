@@ -1,6 +1,7 @@
 /* SoAI - Central assistant render transaction and render-signature commit [frontend/assets/ts/features/chat/message/assistantRenderTransaction.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { captureChatDeleteControlFocus } from '@features/chat/message/chatMessageInlineStatePreservation.ts';
 import { cancelLoadingActivityTransition } from '@features/chat/message/loadingActivityToggleRegistry.ts';
 import { resolveAssistantMessageParts } from '@features/chat/message/assistantMessageMarkupParts.ts';
 import type { ChatMessage } from '@features/chat/ChatTypes.ts';
@@ -12,11 +13,12 @@ import { hasStreamingAssistantDom, normalizeSettledAssistantDom } from '@feature
 import { withAssistantViewportStability, type AssistantViewportStabilityScope } from '@features/chat/message/assistantViewportStability.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import { dom } from '@core/dom/dom.ts';
-import { animatePresenceMorph, deferUntilPresenceExitsSettle, isPresenceMorphing, measurePresenceSize, prepareEnterWithPresence, stopPresenceAnimation } from '@core/animations/presence/public.ts';
+import { animatePresenceMorph, deferUntilPresenceExitsSettle, isPresenceMorphing, measurePresenceSize, prepareEnterWithPresence, stopPresenceAnimation, type PresenceSize } from '@core/animations/presence/public.ts';
 import { optionalClosestElement } from '@core/dom/attributes.ts';
 import { CHAT_SELECTORS } from '@features/chat/chatConstants.ts';
 import { isMainTimelineAutoScrollLocked } from '@features/chat/mainTimelineScroll.ts';
 import { isSpinnerStatusTerminalTransitionActive } from '@features/chat/stream/streamMessageSpinnerStatusTerminalReconcile.ts';
+import { applyKeyedScrollableState } from '@features/chat/stream/streamScrollableState.ts';
 
 type AssistantRenderIntent = 'streamingChrome' | 'runningUpdate' | 'terminalFinalize' | 'idleRefresh' | 'activityToggle';
 
@@ -75,15 +77,36 @@ const commitAssistantTransactionRenderCache = (inputArguments: AssistantTransact
     });
 };
 
+const replacementHasFeedback = (source: AssistantRenderReplacement): boolean => (source.replacement === undefined ? /message-(?:error|output-notice)/u.test(source.nextMarkup.html) : dom.resolve(CHAT_SELECTORS.MESSAGE_FEEDBACK, source.replacement) !== null);
+
+const morphMessageTextFrom = (root: HTMLElement, messageText: HTMLElement, previousSize: PresenceSize, feedbackAdded: boolean): void => {
+    const area = optionalClosestElement(root, CHAT_SELECTORS.MESSAGES_AREA);
+    if (!(area instanceof HTMLElement)) return;
+    const followsLatest = isMainTimelineAutoScrollLocked(area);
+    const actions = resolveAssistantMessageParts(root)?.actions ?? null;
+    if (!followsLatest && (actions === null || !isSpinnerStatusTerminalTransitionActive(actions))) return;
+    if (isPresenceMorphing(messageText)) stopPresenceAnimation(messageText);
+    const nextSize = measurePresenceSize(messageText);
+    if (nextSize === null) return;
+    const outgoingActions = feedbackAdded && followsLatest ? null : dom.resolve('.message-action-buttons-left', root);
+    const animation = animatePresenceMorph(messageText, previousSize, nextSize, { fadeChildren: false, preserveWrapping: true, ...(outgoingActions === null ? {} : { afterExitOf: outgoingActions }) });
+    if (animation === null || outgoingActions === null) return;
+    deferUntilPresenceExitsSettle(outgoingActions, () => {
+        if (!isMainTimelineAutoScrollLocked(area) && (animation.playState === 'paused' || animation.playState === 'running')) withAssistantViewportStability(root, () => animation.finish());
+    });
+};
+
 const applyAssistantRenderTransaction = (inputArguments: AssistantRenderTransactionArguments): AssistantRenderTransactionResult => {
+    const restoreDeleteControlFocus = captureChatDeleteControlFocus(inputArguments.existingMessageRoot);
     const effectiveIntent = resolveEffectiveAssistantRenderIntent(inputArguments.existingMessageRoot, inputArguments.intent);
-    const existingFeedback = dom.resolve('.message-error', inputArguments.existingMessageRoot);
+    const existingFeedback = dom.resolve(CHAT_SELECTORS.MESSAGE_FEEDBACK, inputArguments.existingMessageRoot);
     const previousFeedbackText = existingFeedback?.textContent;
     const messageText = resolveAssistantMessageParts(inputArguments.existingMessageRoot)?.text;
     if (effectiveIntent !== 'activityToggle' && messageText !== undefined) {
         cancelLoadingActivityTransition(messageText);
     }
-    const previousTextSize = effectiveIntent === 'terminalFinalize' && messageText !== undefined ? measurePresenceSize(messageText) : null;
+    const mayResizeText = effectiveIntent === 'terminalFinalize' || (effectiveIntent === 'idleRefresh' && existingFeedback === null && replacementHasFeedback(inputArguments));
+    const previousTextSize = mayResizeText && messageText !== undefined ? measurePresenceSize(messageText) : null;
     const assistantDomState = inputArguments.assistantDomState ?? collectAssistantDomState(inputArguments.existingMessageRoot);
     const forceTextPatch = effectiveIntent === 'terminalFinalize' && inputArguments.forceSettledAssistantBody === true;
     let changed = false;
@@ -121,26 +144,13 @@ const applyAssistantRenderTransaction = (inputArguments: AssistantRenderTransact
             changed = true;
             requiresPostRender = true;
         }
-        if (effectiveIntent === 'terminalFinalize') {
-            const feedback = dom.resolve('.message-error', applied.root);
-            if (feedback instanceof HTMLElement && existingFeedback === null) prepareEnterWithPresence(feedback, true, true)();
-            const bodyChanged = applied.requiresPostRender || previousFeedbackText !== feedback?.textContent;
-            if (bodyChanged) {
-                const area = optionalClosestElement(applied.root, CHAT_SELECTORS.MESSAGES_AREA);
-                const actions = resolveAssistantMessageParts(applied.root)?.actions;
-                const holdsOutgoingStatus = actions !== undefined && actions !== null && isSpinnerStatusTerminalTransitionActive(actions);
-                if (area instanceof HTMLElement && (isMainTimelineAutoScrollLocked(area) || holdsOutgoingStatus) && messageText !== undefined && previousTextSize !== null) {
-                    if (isPresenceMorphing(messageText)) stopPresenceAnimation(messageText);
-                    const nextTextSize = measurePresenceSize(messageText);
-                    const outgoingActions = dom.resolve('.message-action-buttons-left', applied.root);
-                    const animation = nextTextSize === null ? null : animatePresenceMorph(messageText, previousTextSize, nextTextSize, { fadeChildren: false, preserveWrapping: true, ...(outgoingActions === null ? {} : { afterExitOf: outgoingActions }) });
-                    if (animation !== null && outgoingActions !== null)
-                        deferUntilPresenceExitsSettle(outgoingActions, () => {
-                            if (!isMainTimelineAutoScrollLocked(area) && (animation.playState === 'paused' || animation.playState === 'running')) withAssistantViewportStability(applied.root, () => animation.finish());
-                        });
-                }
-            }
-        }
+        if (requiresPostRender) applyKeyedScrollableState(applied.root, assistantDomState.scrollState, { scope: 'assistant-previews', followNewPreviews: effectiveIntent === 'runningUpdate' || effectiveIntent === 'terminalFinalize' });
+        const feedback = dom.resolve(CHAT_SELECTORS.MESSAGE_FEEDBACK, applied.root);
+        const feedbackAdded = feedback instanceof HTMLElement && feedback !== existingFeedback;
+        if (!mayResizeText || (effectiveIntent !== 'terminalFinalize' && !feedbackAdded)) return;
+        if (feedbackAdded) prepareEnterWithPresence(feedback, true, true)();
+        const bodyChanged = applied.requiresPostRender || previousFeedbackText !== feedback?.textContent;
+        if (bodyChanged && messageText !== undefined && previousTextSize !== null) morphMessageTextFrom(applied.root, messageText, previousTextSize, feedbackAdded);
     };
 
     if (inputArguments.viewportStabilityScope === 'caller') {
@@ -149,6 +159,7 @@ const applyAssistantRenderTransaction = (inputArguments: AssistantRenderTransact
         withAssistantViewportStability(inputArguments.existingMessageRoot, applyMarkupToLiveTree);
     }
 
+    restoreDeleteControlFocus();
     const conversationId = inputArguments.conversationId;
     if (shouldCommitRenderCache(effectiveIntent) && conversationId !== undefined) {
         commitAssistantTransactionRenderCache({

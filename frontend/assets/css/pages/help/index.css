@@ -10,19 +10,25 @@
         max-width: 1400px;
         margin: 0 auto;
         display: grid;
-        grid-template-columns: repeat(2, 1fr);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: var(--space-6);
+        overflow-wrap: anywhere;
+    }
+
+    :where([data-section='help'], [data-page-scope='help']) :is(.help-logo-box, .help-intro, .help-section) {
+        padding: var(--space-6);
+        background: var(--surface-card);
+        -webkit-backdrop-filter: var(--glass-blur-base);
+        backdrop-filter: var(--glass-blur-base);
+        border: var(--border-width-1) solid var(--surface-card-border);
+        border-radius: var(--border-radius);
+        box-shadow: var(--surface-card-shadow);
     }
 
     :where([data-section='help'], [data-page-scope='help']) .help-logo-box {
         grid-column: 1;
         padding: var(--space-10);
         background: color-mix(in srgb, var(--glass-surface-strong) 97%, var(--accent-green) 3%);
-        -webkit-backdrop-filter: var(--glass-blur-base);
-        backdrop-filter: var(--glass-blur-base);
-        border: var(--border-width-1) solid var(--surface-card-border);
-        border-radius: var(--border-radius);
-        box-shadow: var(--surface-card-shadow);
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -33,13 +39,6 @@
 
     :where([data-section='help'], [data-page-scope='help']) .help-intro {
         grid-column: 2;
-        padding: var(--space-6);
-        background: var(--surface-card);
-        -webkit-backdrop-filter: var(--glass-blur-base);
-        backdrop-filter: var(--glass-blur-base);
-        border: var(--border-width-1) solid var(--surface-card-border);
-        border-radius: var(--border-radius);
-        box-shadow: var(--surface-card-shadow);
     }
 
     :where([data-section='help'], [data-page-scope='help']) .help-intro p {
@@ -49,34 +48,19 @@
         margin-bottom: var(--space-4);
     }
 
-    :where([data-section='help'], [data-page-scope='help']) .help-intro p:last-child {
-        margin-bottom: 0;
-    }
-
-    :where([data-section='help'], [data-page-scope='help']) .help-section {
-        padding: var(--space-6);
-        background: var(--surface-card);
-        -webkit-backdrop-filter: var(--glass-blur-base);
-        backdrop-filter: var(--glass-blur-base);
-        border: var(--border-width-1) solid var(--surface-card-border);
-        border-radius: var(--border-radius);
-        box-shadow: var(--surface-card-shadow);
-    }
-
     :where([data-section='help'], [data-page-scope='help']) .help-actions {
         display: flex;
-        gap: var(--space-4);
+        gap: var(--control-action-gap);
         margin-top: var(--space-6);
     }
 
     @container ui-viewport (width <= 1024px) {
-        :where([data-section='help'], [data-page-scope='help']) .help-root {
-            grid-template-columns: 1fr;
-            gap: var(--space-6);
+        :where([data-section='help'], [data-page-scope='help']) .help-actions {
+            justify-content: center;
         }
 
-        :where([data-section='help'], [data-page-scope='help']) .help-logo-box {
-            grid-column: 1;
+        :where([data-section='help'], [data-page-scope='help']) .help-root {
+            grid-template-columns: minmax(0, 1fr);
         }
 
         :where([data-section='help'], [data-page-scope='help']) .help-intro {
@@ -89,7 +73,7 @@
             gap: var(--space-4);
         }
 
-        :where([data-section='help'], [data-page-scope='help']) :is(.help-logo-box, .help-intro, .help-section) {
+        :where([data-section='help'], [data-page-scope='help']) :is(.help-intro, .help-section) {
             padding: var(--space-4);
         }
 
@@ -100,10 +84,6 @@
 
         :where([data-section='help'], [data-page-scope='help']) .help-logo-box .logo-ui-help {
             max-width: 180px;
-        }
-
-        :where([data-section='help'], [data-page-scope='help']) .help-actions {
-            flex-direction: column;
         }
     }
 }

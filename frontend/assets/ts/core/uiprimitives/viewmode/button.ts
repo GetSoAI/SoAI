@@ -11,7 +11,7 @@ const applyViewModeButton = (button: HTMLButtonElement, option: ViewModeOption, 
     const iconMarkup = renderIcon(option);
     reconcileElementChildrenFromTrustedHtml({
         target: button,
-        html: uiHtml`${iconMarkup}<span>${option.label}</span>`
+        html: uiHtml`${iconMarkup}<span data-button-text>${option.label}</span>`
     });
     button.setAttribute('aria-pressed', option.pressed ? 'true' : 'false');
     button.setAttribute('aria-label', option.label);

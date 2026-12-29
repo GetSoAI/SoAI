@@ -1,8 +1,8 @@
 /* SoAI - Automation page DOM contracts [frontend/assets/ts/pages/automation/dom.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { narrowButton, optionalHTMLElement, resolve } from '@core/dom/dom.ts';
-import { resolveButtonList, resolveHTMLElementList, resolveInputList, resolveTextareaList } from '@core/dom/typedElementResolver.ts';
+import { narrowButton, narrowSelect, optionalHTMLElement, resolve } from '@core/dom/dom.ts';
+import { resolveHTMLElementList, resolveInputList, resolveTextareaList } from '@core/dom/typedElementResolver.ts';
 import { modalUiId } from '@core/modals/uiIds.ts';
 import type { AutomationUiRefs } from '@pages/automation/types.ts';
 
@@ -44,25 +44,9 @@ const optionalAutomationCalendarStage = (calendarRoot: HTMLElement): HTMLElement
     return optionalHTMLElement(resolve(selector, calendarRoot), selector);
 };
 
-const requireAutomationCalendarScroll = (calendarRoot: HTMLElement): HTMLElement => {
-    const element = optionalAutomationCalendarScroll(calendarRoot);
-    if (element) {
-        return element;
-    }
-    throw new Error('Automation calendar scroll container missing');
-};
-
 const optionalAutomationCalendarTrack = (calendarRoot: HTMLElement): HTMLElement | null => {
     const selector = '[data-automation-calendar-track="true"]';
     return optionalHTMLElement(resolve(selector, calendarRoot), selector);
-};
-
-const requireAutomationCalendarTrack = (calendarRoot: HTMLElement): HTMLElement => {
-    const element = optionalAutomationCalendarTrack(calendarRoot);
-    if (element) {
-        return element;
-    }
-    throw new Error('Automation calendar track missing');
 };
 
 const queryAutomationCalendarPeriods = (calendarRoot: HTMLElement): HTMLElement[] => {
@@ -111,18 +95,6 @@ const requireAutomationTimeGridCanvasInner = (canvas: Element): HTMLElement => {
     throw new Error('Automation time grid canvas inner missing');
 };
 
-const queryAutomationViewToggleButtons = (viewToggle: HTMLElement): HTMLButtonElement[] => {
-    return resolveButtonList('button[data-view]', viewToggle, 'Automation view toggle button');
-};
-
-const requireAutomationViewCycleButton = (viewToggle: HTMLElement): HTMLButtonElement => {
-    const element = resolve('#automation-view-cycle-button', viewToggle);
-    if (element instanceof HTMLButtonElement) {
-        return element;
-    }
-    throw new Error('Automation view cycle button missing');
-};
-
 const queryAutomationTurnTextareas = (turnsList: HTMLElement): HTMLTextAreaElement[] => {
     return resolveTextareaList('textarea[data-turn-index]', turnsList, 'Automation turn textarea');
 };
@@ -148,8 +120,6 @@ const resolveAutomationTimeGridCanvas = (container: Element): HTMLElement => {
     throw new Error('Automation time grid canvas missing');
 };
 
-const optionalAutomationRoot = (host: AutomationDomHost): HTMLElement | null => host.optionalHTMLElement('#automation-root');
-
 const requireAutomationUi = (host: AutomationDomHost): AutomationUiRefs => {
     const root = host.requireHTMLElement('#automation-root');
     const contentWrapper = host.requireHTMLElement('#automation-content-wrapper', root);
@@ -163,6 +133,9 @@ const requireAutomationUi = (host: AutomationDomHost): AutomationUiRefs => {
     const windowRunsRoot = host.requireHTMLElement('#automation-window-runs-root', registryScroll);
     const splitter = host.requireHTMLElement('#automation-splitter', root);
     const viewToggle = host.requireHTMLElement('#automation-view-toggle', root);
+    const viewChoice = narrowSelect(host.requireHTMLElement('#automation-view-choice', root), 'automation view choice');
+    const viewCycleButton = narrowButton(host.requireHTMLElement('#automation-view-cycle-button', root), 'automation view cycle button');
+    const viewCycleLabel = host.requireHTMLElement('[data-button-text]', viewCycleButton);
     const registryOverlayToggle = narrowButton(host.requireHTMLElement('#automation-registry-overlay-toggle', root), 'registry overlay toggle');
     const dataRecovery = host.requireHTMLElement('#automation-data-recovery', root);
     const dataRecoveryMessage = host.requireHTMLElement('#automation-data-recovery-message', dataRecovery);
@@ -180,14 +153,17 @@ const requireAutomationUi = (host: AutomationDomHost): AutomationUiRefs => {
         windowRunsRoot,
         splitter,
         viewToggle,
+        viewChoice,
+        viewCycleButton,
+        viewCycleLabel,
         registryOverlayToggle,
         dataRecovery,
         dataRecoveryMessage
     };
 };
 
-export { optionalAutomationRoot, queryAutomationColorInputs, queryAutomationTurnTextareas, queryAutomationViewToggleButtons, requireAutomationUi, requireAutomationViewCycleButton, resolveAutomationTimeGridCanvas };
-export { optionalAutomationCalendarScroll, optionalAutomationCalendarTrack, queryAutomationCalendarPeriods, requireActionButton, requireAutomationCalendarScroll, requireAutomationCalendarTrack, requireAutomationTimeGridCanvasInner };
+export { queryAutomationColorInputs, queryAutomationTurnTextareas, requireAutomationUi, resolveAutomationTimeGridCanvas };
+export { optionalAutomationCalendarScroll, optionalAutomationCalendarTrack, queryAutomationCalendarPeriods, requireActionButton, requireAutomationTimeGridCanvasInner };
 export { optionalAutomationMonthDay, optionalAutomationMonthDayHeader, optionalAutomationMonthZones, optionalAutomationZoneChip };
 export { queryAutomationNowLines, queryAutomationNowTags };
 export { optionalAutomationCalendarLoading, optionalAutomationCalendarStage, requireAutomationCalendarStage, requireAutomationToggleLabel };

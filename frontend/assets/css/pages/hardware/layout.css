@@ -44,14 +44,10 @@
         padding-bottom: var(--layout-container-padding);
     }
 
-    @container ui-viewport (width <= 1400px) {
-        :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-memory-swap-card.metrics-panel.card > .section-header .u-text-muted {
-            display: none;
-        }
-    }
-
     :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-process-table-wrapper {
         --process-primary-column: 27%;
+        --process-secondary-columns: 4;
+        --table-overflow-y: scroll;
         flex: 1 1 auto;
         min-height: 0;
         height: 100%;
@@ -74,10 +70,10 @@
 
     :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-process-table-wrapper .table-compact th:not(:first-child),
     :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-process-table-wrapper .table-compact td:not(:first-child) {
-        width: calc((100% - var(--process-primary-column)) / 4);
+        width: calc((100% - var(--process-primary-column)) / var(--process-secondary-columns));
     }
 
-    :where([data-section='hardware'], [data-page-scope='hardware']) :is(.process-name, .hardware-gpu-header, .hardware-metric-value, .gpu-slider-value, .hardware-insight-title) {
+    :where([data-section='hardware'], [data-page-scope='hardware']) :is(.process-name, .hardware-metric-value, .hardware-insight-title) {
         font-weight: 600;
         color: var(--text-primary);
     }
@@ -132,6 +128,10 @@
         margin-inline-start: var(--space-15);
     }
 
+    :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-process-table-wrapper > .table-compact {
+        --presence-scale-from: 1;
+    }
+
     :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-process-table-wrapper:has(.hardware-process-body-loading) > .table-compact {
         display: block;
         height: 100%;
@@ -155,6 +155,7 @@
         justify-content: center;
         width: 100%;
         min-height: 100%;
+        background: transparent;
     }
 
     :where([data-section='hardware'], [data-page-scope='hardware']) .hardware-process-loading-cell {

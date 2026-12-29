@@ -30,17 +30,13 @@ interface ShebangInfo {
     inputArguments: string[];
 }
 
-interface LanguageMetadata {
-    id: string;
-    label: string;
-    aliases: string[];
-}
-
 interface HighlightOptions {
     className?: string | undefined;
     wrap?: boolean | undefined;
     language?: string | undefined;
     force?: boolean | undefined;
+    htmlPreview?: boolean | undefined;
+    unfinished?: boolean | undefined;
 }
 
-export type { GrammarRule, HighlightOptions, LanguageDefinition, LanguageMetadata, ShebangInfo, Token };
+export type { GrammarRule, HighlightOptions, LanguageDefinition, ShebangInfo, Token };

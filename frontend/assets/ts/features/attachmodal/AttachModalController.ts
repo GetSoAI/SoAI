@@ -5,7 +5,8 @@ import { i18n } from '@core/i18n/index.ts';
 import { AsyncOnceGuard } from '@core/concurrency/AsyncOnce.ts';
 import { SequenceToken } from '@core/concurrency/sequenceToken.ts';
 import { bindTypedResolvedDataActionListener } from '@core/dom/dataActionBinding.ts';
-import { checkerboardService } from '@core/dom/dom.ts';
+import { checkerboardService, dom } from '@core/dom/dom.ts';
+import { isAvailableFocusTarget } from '@core/dom/focusTarget.ts';
 import { getRequestAnimationFrame } from '@core/environment/public.ts';
 import { createAbortSignalScope, isAbortError, type AbortSignalScope } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
@@ -46,6 +47,7 @@ const focusTokens = (tab: AttachModalTab): readonly string[] => {
 
 class AttachModalController {
     readonly #consumer: AttachModalConsumer;
+    readonly #modalId: string;
     readonly #lifetime = new LifecycleScope();
     readonly #sequence = new SequenceToken();
     #session: AttachSession | null = null;
@@ -53,6 +55,7 @@ class AttachModalController {
 
     constructor(consumer: AttachModalConsumer) {
         this.#consumer = consumer;
+        this.#modalId = consumer.modalId ?? ATTACH_MODAL_ID;
     }
 
     open(options: AttachModalOpenOptions = {}): void {
@@ -87,7 +90,7 @@ class AttachModalController {
         const session = this.#session;
         if (session === null) return;
         this.#end(session);
-        this.#consumer.presenter.close(ATTACH_MODAL_ID, { force: true, reason: 'owner-cancelled', restoreFocus: false });
+        this.#consumer.presenter.close(this.#modalId, { force: true, reason: 'owner-cancelled', restoreFocus: false });
     }
 
     #current(session: AttachSession, token?: number): boolean {
@@ -95,12 +98,12 @@ class AttachModalController {
     }
 
     #begin(options: AttachModalOpenOptions): AttachSession {
-        const modal = this.#consumer.presenter.requireElement(ATTACH_MODAL_ID);
+        const modal = this.#consumer.presenter.requireElement(this.#modalId);
         const run = this.#lifetime.begin();
         const scope = createAbortSignalScope([run.signal, this.#consumer.signal()]);
         const session: AttachSession = { run, scope, modal, once: new AsyncOnceGuard<void>(), cleanups: [], tabs: null, content: null, camera: null, busy: new Map(), tab: resolveInitialAttachTab(this.#consumer, modal, options) };
         this.#session = session;
-        bindManagedModalLifecycleEvents({ signal: scope.signal, resolveModalElement: () => modal, bindings: [createManagedModalCloseBinding(ATTACH_MODAL_ID, this)] });
+        bindManagedModalLifecycleEvents({ signal: scope.signal, resolveModalElement: () => modal, bindings: [createManagedModalCloseBinding(this.#modalId, this)] });
         scope.signal.addEventListener(
             'abort',
             () => {
@@ -121,7 +124,7 @@ class AttachModalController {
             session.cleanups.push(
                 attachBeforeCloseConfirmationGuard({
                     modal: session.modal,
-                    modalId: ATTACH_MODAL_ID,
+                    modalId: this.#modalId,
                     presenter: this.#consumer.presenter,
                     shouldConfirmClose: () => session.camera !== null && session.camera.getCapturedFile() !== null,
                     confirmClose: () => showUnsavedChangesConfirmation({ owner: this.#consumer.owner, message: i18n.t('chat.attachModal.cameraDiscardConfirm'), confirmText: i18n.t('common.discard') }),
@@ -141,7 +144,20 @@ class AttachModalController {
                 if (this.#current(session)) this.#sync(session);
             })
         );
-        bindTypedResolvedDataActionListener({ root: session.modal, signal: session.scope.signal, eventType: 'click', isAction: isAttachModalAction, preventDefault: 'always', onAction: ({ action, actionElement, event }) => this.#action(session, action, actionElement, event) });
+        bindTypedResolvedDataActionListener({ root: session.modal, signal: session.scope.signal, eventType: 'click', isAction: isAttachModalAction, preventDefault: 'click-always-except-checkbox', onAction: ({ action, actionElement, event }) => this.#action(session, action, actionElement, event) });
+        bindTypedResolvedDataActionListener({
+            root: session.modal,
+            signal: session.scope.signal,
+            eventType: 'keydown',
+            isAction: isAttachModalAction,
+            preventDefault: 'never',
+            beforeEvent: (event) => !(event instanceof KeyboardEvent && (event.key === 'Enter' || event.key === ' ')),
+            onAction: ({ action, actionElement, event }) => {
+                if (action !== ATTACH_MODAL_ACTIONS.BROWSE_SORT) return;
+                event.preventDefault();
+                return this.#action(session, action, actionElement, event);
+            }
+        });
         this.#sync(session);
     }
 
@@ -164,14 +180,14 @@ class AttachModalController {
     async #select(session: AttachSession, tab: AttachModalTab, token: number): Promise<void> {
         requireAttachTabAvailable(this.#consumer, tab);
         if (session.tabs === null) return;
-        session.tabs.activeTab = attachTabComponentId(tab);
+        session.tabs.activeTab = attachTabComponentId(session.modal.id, tab);
         activateAttachTab(session.modal, tab, this.#consumer.policy.enabledTabs);
         session.modal.dataset['chatAttachActiveTab'] = tab;
         session.camera?.suspend();
         session.content?.deactivate();
         session.content?.activate(tab);
         if (!this.#current(session, token)) return;
-        this.#consumer.presenter.open(ATTACH_MODAL_ID, { owner: this.#consumer.owner });
+        this.#consumer.presenter.open(this.#modalId, { owner: this.#consumer.owner });
         if (tab === 'camera') await session.camera?.activate();
         if (!this.#current(session, token)) return;
     }
@@ -193,32 +209,39 @@ class AttachModalController {
 
     async #action(session: AttachSession, action: AttachModalAction, element: HTMLElement, event: Event): Promise<void> {
         if (!this.#current(session)) return;
-        const button = element instanceof HTMLButtonElement ? element : null;
+        const button = element instanceof HTMLButtonElement && !element.classList.contains('file-explorer-address-bar__navigate') ? element : null;
         if (button !== null && session.busy.has(button)) return;
         const camera = session.camera;
-        const intake = action === ATTACH_MODAL_ACTIONS.CAMERA_USE ? this.#consumer.captureCamera() : null;
+        const intake = action === ATTACH_MODAL_ACTIONS.CAMERA_USE && session.tab === 'camera' ? session.content?.captureCamera?.() : undefined;
+        const tabRevision = this.#sequence.value;
+        const buttonHadFocus = button !== null && dom.getActiveElement() === button;
         if (button !== null) session.busy.set(button, setBusyDisabledState(button, { isBusy: true, createToken: createBusyDisabledToken }));
         try {
             if (action === ATTACH_MODAL_ACTIONS.REMOVE_ALL) {
                 const source = this.#consumer.policy.enabledTabs.find((tab) => requireAttachModalButton(session.modal, `${tab === 'soaiLink' ? 'soai-link' : tab}-remove-all`) === element);
                 if (source === undefined) throw new Error('Attachment removal requires an owning tab');
                 await this.#consumer.removeAll(source);
-            } else if (action === ATTACH_MODAL_ACTIONS.CAMERA_USE && camera !== null && intake !== null) {
+            } else if (action === ATTACH_MODAL_ACTIONS.CAMERA_USE && camera !== null && intake !== undefined) {
                 requireAttachTabAvailable(this.#consumer, 'camera');
                 const file = await camera.useCapturedFile();
-                if (file === null || !this.#current(session) || !intake.scope.isCurrent()) return;
+                if (file === null || !this.#current(session, tabRevision) || !intake.scope.isCurrent()) return;
+                if (intake.close === 'after-accept') {
+                    const isCaptureCurrent = (): boolean => this.#current(session, tabRevision) && camera.getCapturedFile() === file;
+                    if ((await intake.submit(file, isCaptureCurrent)) && this.#current(session)) this.#consumer.presenter.close(this.#modalId, { force: true, reason: 'camera-submission' });
+                    return;
+                }
                 const submission = intake.submit(file);
                 const failures: Error[] = [];
-                runCleanupStepCollectingFailure(() => this.#consumer.presenter.close(ATTACH_MODAL_ID, { force: true, reason: 'camera-submission' }), failures);
+                runCleanupStepCollectingFailure(() => this.#consumer.presenter.close(this.#modalId, { force: true, reason: 'camera-submission' }), failures);
                 await runAsyncCleanupStepCollectingFailure(() => submission, failures);
                 throwCollectedCleanupFailures(failures);
-            } else if (camera !== null && (action === ATTACH_MODAL_ACTIONS.CAMERA_SHUTTER || action === ATTACH_MODAL_ACTIONS.CAMERA_RETAKE || action === ATTACH_MODAL_ACTIONS.CAMERA_SWITCH)) {
+            } else if (camera !== null && session.tab === 'camera' && (action === ATTACH_MODAL_ACTIONS.CAMERA_SHUTTER || action === ATTACH_MODAL_ACTIONS.CAMERA_RETAKE || action === ATTACH_MODAL_ACTIONS.CAMERA_SWITCH)) {
                 requireAttachTabAvailable(this.#consumer, 'camera');
                 if (action === ATTACH_MODAL_ACTIONS.CAMERA_SHUTTER) await camera.capture();
                 if (action === ATTACH_MODAL_ACTIONS.CAMERA_RETAKE) await camera.retake();
                 if (action === ATTACH_MODAL_ACTIONS.CAMERA_SWITCH) await camera.switchCamera();
             } else if (await session.content?.handleAction(action, element, event)) {
-                if (this.#current(session)) this.#consumer.presenter.close(ATTACH_MODAL_ID);
+                if (this.#current(session)) this.#consumer.presenter.close(this.#modalId);
             }
         } finally {
             const busy = button === null ? undefined : session.busy.get(button);
@@ -226,7 +249,10 @@ class AttachModalController {
                 session.busy.delete(button);
                 if (this.#current(session)) setBusyDisabledState(button, { isBusy: false, token: busy });
             }
-            if (this.#current(session)) this.#sync(session);
+            if (this.#current(session)) {
+                this.#sync(session);
+                if (button !== null && buttonHadFocus && dom.getActiveElement() === button.ownerDocument.body && isAvailableFocusTarget(button)) button.focus({ preventScroll: true });
+            }
         }
     }
 

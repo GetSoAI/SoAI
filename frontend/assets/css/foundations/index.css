@@ -13,6 +13,7 @@
 @import url('./status-tokens.css') layer(foundations);
 @import url('./control-tokens.css') layer(foundations);
 @import url('./layout-tokens.css') layer(foundations);
+@import url('./chat-widget-tokens.css') layer(foundations);
 @import url('./radius-tokens.css') layer(foundations);
 @import url('./motion-tokens.css') layer(foundations);
 @import url('./spacing-tokens.css') layer(foundations);
@@ -20,6 +21,7 @@
 @import url('./wallpaper-tokens.css') layer(foundations);
 @import url('./badge-tokens.css') layer(foundations);
 @import url('./button-tokens.css') layer(foundations);
+@import url('./surface-lighting-tokens.css') layer(foundations);
 @import url('./collection-tokens.css') layer(foundations);
 @import url('./syntax-tokens.css') layer(foundations);
 @import url('./prompt-tokens.css') layer(foundations);
@@ -32,7 +34,6 @@
 @import url('./misc-ui-tokens.css') layer(foundations);
 @import url('./typography.css') layer(foundations);
 @import url('./loading-animations.css') layer(foundations);
-@import url('./modal-animations.css') layer(foundations);
 @import url('./card-animations.css') layer(foundations);
 @import url('./wizard-animations.css') layer(foundations);
 @import url('./theme-light.css') layer(foundations);

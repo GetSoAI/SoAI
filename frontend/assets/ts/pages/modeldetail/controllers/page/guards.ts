@@ -28,7 +28,7 @@ interface ModelDetailLoadDependencies {
 
 interface ModelDetailDestroyDependencies {
     parameterView: { dispose: () => void };
-    testModalManager: { teardownLogStream: () => void };
+    testModalManager: { dispose: () => void };
 }
 
 const setupModelDetailPage = async (session: ModelDetailSession, host: ModelDetailSetupDependencies): Promise<void> => {
@@ -81,7 +81,7 @@ const cleanupModelDetailPage = (session: ModelDetailSession, host: ModelDetailDe
     session.modelSubscription = null;
     session.backendDocumentationUrl = null;
     host.parameterView.dispose();
-    host.testModalManager.teardownLogStream();
+    host.testModalManager.dispose();
 };
 
 const ensureModelDetailUi = <UiValue>(session: { ui: UiValue | null }, pageDom: PageDomOwnerHost['pageDom'], createUi: (resolvers: { requireHTMLElement: (selector: string, context?: ParentNode) => HTMLElement; optionalHTMLElement: (selector: string, context?: ParentNode) => HTMLElement | null }) => UiValue): UiValue => {

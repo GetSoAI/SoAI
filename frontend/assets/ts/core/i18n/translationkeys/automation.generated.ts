@@ -11,8 +11,9 @@ import type { AutomationPaneTranslationKey } from '@core/i18n/translationkeys/au
 import type { AutomationPlaceholdersTranslationKey } from '@core/i18n/translationkeys/automation/placeholders.generated.ts';
 import type { AutomationPreferencesCorruptTranslationKey } from '@core/i18n/translationkeys/automation/preferencesCorrupt.generated.ts';
 import type { AutomationRecurrenceTranslationKey } from '@core/i18n/translationkeys/automation/recurrence.generated.ts';
+import type { AutomationRunStatusMessageTranslationKey } from '@core/i18n/translationkeys/automation/runStatusMessage.generated.ts';
 import type { AutomationStatusTranslationKey } from '@core/i18n/translationkeys/automation/status.generated.ts';
 import type { AutomationToolbarTranslationKey } from '@core/i18n/translationkeys/automation/toolbar.generated.ts';
 import type { AutomationViewsTranslationKey } from '@core/i18n/translationkeys/automation/views.generated.ts';
 
-export type AutomationTranslationKey = AutomationCalendarTranslationKey | AutomationCalendarSettingsTranslationKey | AutomationConfirmationsTranslationKey | AutomationErrorsTranslationKey | AutomationModalTranslationKey | AutomationNotificationsTranslationKey | AutomationPaneTranslationKey | AutomationPlaceholdersTranslationKey | AutomationPreferencesCorruptTranslationKey | AutomationRecurrenceTranslationKey | AutomationStatusTranslationKey | AutomationToolbarTranslationKey | AutomationViewsTranslationKey;
+export type AutomationTranslationKey = AutomationCalendarTranslationKey | AutomationCalendarSettingsTranslationKey | AutomationConfirmationsTranslationKey | AutomationErrorsTranslationKey | AutomationModalTranslationKey | AutomationNotificationsTranslationKey | AutomationPaneTranslationKey | AutomationPlaceholdersTranslationKey | AutomationPreferencesCorruptTranslationKey | AutomationRecurrenceTranslationKey | AutomationRunStatusMessageTranslationKey | AutomationStatusTranslationKey | AutomationToolbarTranslationKey | AutomationViewsTranslationKey;

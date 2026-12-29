@@ -10,9 +10,9 @@ import { createContentPreviewImageViewerMotion } from '@core/ui/modals/contentpr
 import { createContentPreviewImageViewerPaging, type ImageViewerGestureActions } from '@core/ui/modals/contentpreview/imageViewerPaging.ts';
 import type { ContentPreviewImageViewerRefs } from '@core/ui/modals/contentpreview/imageViewerDom.ts';
 import { CONTENT_PREVIEW_IMAGE_MAX_SCALE, resolveElasticImageScale, resolveViewerOffsets, restoreImageDisplacement, type Point } from '@core/ui/modals/contentpreview/imageViewerGeometry.ts';
-import type { ContentPreviewImageViewerState } from '@core/ui/modals/contentpreview/imageViewerStateTypes.ts';
+import type { ContentPreviewImageViewportState } from '@core/ui/modals/contentpreview/imageViewerStateTypes.ts';
 
-type MountArguments = Readonly<{ refs: ContentPreviewImageViewerRefs; state: ContentPreviewImageViewerState; actions: ImageViewerGestureActions }>;
+type MountArguments = Readonly<{ refs: Pick<ContentPreviewImageViewerRefs, 'viewport' | 'stage' | 'scene'>; state: ContentPreviewImageViewportState; actions: ImageViewerGestureActions }>;
 type TrackedPointer = Readonly<{ x: number; y: number; pointerType: string }>;
 type PanState = { pointerId: number; start: Point; last: Point; offset: Point; startedAt: number; lastAt: number; velocity: Point; moved: boolean; mode: 'pending' | 'pan' | 'page' | 'dismiss' };
 type PinchState = Readonly<{ firstId: number; secondId: number; distance: number; scale: number; content: Point }>;
@@ -29,6 +29,9 @@ const createContentPreviewImageViewerGestures = ({ refs, state, actions }: Mount
     let lastPinchCenter: Point | undefined;
     let wheelTarget: number | null = null;
     let lastWheelAt = -Infinity;
+
+    const drawingOwnsSinglePointer = (): boolean => actions.drawingOwnsSinglePointer?.() === true;
+    const hasViewerGesture = (): boolean => pan !== null || pinch !== null;
 
     const localPoint = (point: Point): Point => {
         const bounds = measureLayoutBox(refs.viewport);
@@ -81,31 +84,77 @@ const createContentPreviewImageViewerGestures = ({ refs, state, actions }: Mount
         refs.stage.classList.remove('is-gesturing');
     };
 
-    const cancelGesture = (): void => {
+    const suspend = (resetPaging = false): void => {
         clearPointers();
         activation.clearTap();
         wheelTarget = null;
         motion.cancel();
-        paging.reset(true);
+        if (resetPaging) paging.reset(true);
+        else paging.cancel();
+    };
+
+    const cancelGesture = (): void => {
+        suspend(true);
         const transform = state.getTransform();
         state.applyTransform(transform.scale, transform.offsetX, transform.offsetY, false);
     };
 
-    const handlePointerDown = (event: Event): void => {
-        if (!(event instanceof PointerEvent) || !state.isReady() || actions.isBlocked() || (event.pointerType !== 'touch' && event.button !== 0)) {
-            return;
-        }
-        if (event.pointerType !== 'touch') {
-            event.preventDefault();
-        }
+    const trackPointer = (event: PointerEvent): void => {
+        pointers.set(event.pointerId, { ...measureLayoutPoint(event, refs.viewport), pointerType: event.pointerType });
+    };
+
+    const beginViewerGesture = (pointerIds: Iterable<number>): void => {
         motion.cancel();
         paging.reset(true);
         wheelTarget = null;
         refs.stage.classList.add('is-gesturing');
-        refs.viewport.setPointerCapture(event.pointerId);
-        pointers.set(event.pointerId, { ...measureLayoutPoint(event, refs.viewport), pointerType: event.pointerType });
+        for (const pointerId of pointerIds) {
+            refs.viewport.setPointerCapture(pointerId);
+        }
+    };
+
+    const startViewerPointer = (event: PointerEvent): void => {
+        if (event.pointerType !== 'touch') {
+            event.preventDefault();
+        }
+        beginViewerGesture([event.pointerId]);
+        trackPointer(event);
         if (pointers.size <= 2) {
             rebase();
+        }
+    };
+
+    const observeDrawingTouch = (event: PointerEvent): void => {
+        if (hasViewerGesture()) {
+            if (!actions.isBlocked()) startViewerPointer(event);
+            return;
+        }
+        trackPointer(event);
+        if (pointers.size < 2) return;
+        for (const pointerId of pointers.keys()) actions.releaseTouchStroke?.(pointerId);
+        if (!actions.isBlocked()) {
+            beginViewerGesture(pointers.keys());
+            rebase();
+        }
+    };
+
+    const settleBeforeDrawing = (event: Event): void => {
+        if (!(event instanceof PointerEvent) || !state.isReady() || !drawingOwnsSinglePointer()) return;
+        if (hasViewerGesture() && event.pointerType !== 'touch') event.stopPropagation();
+        if (pointers.size > 0) return;
+        wheelTarget = null;
+        activation.clearTap();
+        motion.animateTo(state.getTransform(), 0);
+    };
+
+    const handlePointerDown = (event: Event): void => {
+        if (!(event instanceof PointerEvent) || !state.isReady() || (event.pointerType !== 'touch' && event.button !== 0)) {
+            return;
+        }
+        if (drawingOwnsSinglePointer()) {
+            if (event.pointerType === 'touch') observeDrawingTouch(event);
+        } else if (!actions.isBlocked()) {
+            startViewerPointer(event);
         }
     };
 
@@ -151,7 +200,7 @@ const createContentPreviewImageViewerGestures = ({ refs, state, actions }: Mount
         activation.clearTap();
         if (pan.mode === 'pending') {
             const atFit = state.getTransform().scale <= state.getGeometry().fitScale * 1.001;
-            pan.mode = event.pointerType === 'touch' && atFit && !multiTouch ? (Math.abs(delta.x) >= Math.abs(delta.y) ? 'page' : 'dismiss') : 'pan';
+            pan.mode = event.pointerType === 'touch' && atFit && !multiTouch && actions.allowsTouchPaging?.() !== false ? (Math.abs(delta.x) >= Math.abs(delta.y) ? 'page' : 'dismiss') : 'pan';
         }
         if (pan.mode === 'page' || pan.mode === 'dismiss') {
             paging.drag(pan.mode, delta);
@@ -165,7 +214,11 @@ const createContentPreviewImageViewerGestures = ({ refs, state, actions }: Mount
     };
 
     const handlePointerEnd = (event: Event): void => {
-        if (!(event instanceof PointerEvent) || !pointers.has(event.pointerId)) {
+        if (!(event instanceof PointerEvent) || !pointers.has(event.pointerId) || (event.type === 'lostpointercapture' && event.target !== refs.viewport)) {
+            return;
+        }
+        if (!hasViewerGesture()) {
+            pointers.delete(event.pointerId);
             return;
         }
         if (event.type !== 'pointerup') {
@@ -206,44 +259,64 @@ const createContentPreviewImageViewerGestures = ({ refs, state, actions }: Mount
     };
 
     const handleWheel = (event: Event): void => {
-        if (!(event instanceof WheelEvent) || !state.isReady() || actions.isBlocked() || pointers.size > 0) {
+        if (!(event instanceof WheelEvent) || !state.isReady()) {
             return;
         }
+        if (event.ctrlKey) {
+            event.preventDefault();
+        }
+        if (actions.isBlocked() || pointers.size > 0) {
+            return;
+        }
+        const deltaMode = event.deltaMode;
+        if (!Number.isFinite(event.deltaY) || event.deltaY === 0 || (!event.ctrlKey && Math.abs(event.deltaX) > Math.abs(event.deltaY))) {
+            return;
+        }
+        const directZoom = deltaMode === WheelEvent.DOM_DELTA_PIXEL && !event.ctrlKey;
         event.preventDefault();
         motion.cancel();
         activation.clearTap();
         paging.reset(true);
         const geometry = state.getGeometry();
         const now = performance.now();
-        const currentScale = wheelTarget !== null && now - lastWheelAt < 160 ? wheelTarget : state.getTransform().scale;
-        const delta = normalizeWheelDeltaPx(event.deltaY, event.deltaMode, geometry.viewportHeight);
+        const currentScale = !directZoom && wheelTarget !== null && now - lastWheelAt < 160 ? wheelTarget : state.getTransform().scale;
+        const delta = normalizeWheelDeltaPx(event.deltaY, deltaMode, geometry.viewportHeight);
         const nextScale = clampNumber(currentScale * Math.exp(-delta * 0.0016), geometry.fitScale, CONTENT_PREVIEW_IMAGE_MAX_SCALE);
         lastWheelAt = now;
-        wheelTarget = nextScale;
+        wheelTarget = directZoom ? null : nextScale;
         if (nextScale !== state.getTransform().scale) {
-            motion.zoomAt(nextScale, localPoint(measureLayoutPoint(event, refs.viewport)), 140);
+            motion.zoomAt(nextScale, localPoint(measureLayoutPoint(event, refs.viewport)), directZoom ? 0 : 140);
         }
     };
 
-    resources.addEventListener(refs.image, 'dragstart', (event: Event) => event.preventDefault());
+    resources.addEventListener(refs.viewport, 'dragstart', (event: Event) => event.preventDefault());
     resources.addEventListener(refs.viewport, 'wheel', handleWheel, { passive: false });
+    resources.addEventListener(refs.viewport, 'pointerdown', settleBeforeDrawing, { capture: true });
     resources.addEventListener(refs.viewport, 'pointerdown', handlePointerDown);
     resources.addEventListener(refs.viewport, 'pointermove', handlePointerMove);
     resources.addEventListener(refs.viewport, 'pointerup', handlePointerEnd);
     resources.addEventListener(refs.viewport, 'pointercancel', handlePointerEnd);
     resources.addEventListener(refs.viewport, 'lostpointercapture', handlePointerEnd);
+    resources.addEventListener(refs.viewport.ownerDocument, 'pointerup', handlePointerEnd);
+    resources.addEventListener(refs.viewport.ownerDocument, 'pointercancel', handlePointerEnd);
     resources.addEventListener(refs.viewport, 'dblclick', (event: Event) => {
-        if (event instanceof MouseEvent && state.isReady() && !actions.isBlocked() && pointers.size === 0) {
+        if (event instanceof MouseEvent && state.isReady() && !actions.isBlocked() && !drawingOwnsSinglePointer() && pointers.size === 0) {
             event.preventDefault();
             wheelTarget = null;
             activation.doubleClick(localPoint(measureLayoutPoint(event, refs.viewport)));
         }
     });
-    resources.addEventListener(refs.viewer.ownerDocument, 'visibilitychange', () => {
-        if (refs.viewer.ownerDocument.hidden && !actions.isBlocked()) {
+    resources.addEventListener(refs.viewport.ownerDocument, 'visibilitychange', () => {
+        if (refs.viewport.ownerDocument.hidden && !actions.isBlocked()) {
             cancelGesture();
         }
     });
+    const view = refs.viewport.ownerDocument.defaultView;
+    if (view) {
+        resources.addEventListener(view, 'blur', (): void => {
+            if (pointers.size > 0) cancelGesture();
+        });
+    }
     resources.track(
         state.subscribeResize(() => {
             motion.cancel();
@@ -251,19 +324,13 @@ const createContentPreviewImageViewerGestures = ({ refs, state, actions }: Mount
                 paging.reset(true);
             }
             wheelTarget = null;
-            multiTouch = pointers.size > 0;
             activation.clearTap();
-            rebase();
+            if (hasViewerGesture()) {
+                multiTouch = true;
+                rebase();
+            }
         })
     );
-
-    const suspend = (): void => {
-        clearPointers();
-        activation.clearTap();
-        wheelTarget = null;
-        motion.cancel();
-        paging.cancel();
-    };
 
     return Object.freeze({
         suspend,

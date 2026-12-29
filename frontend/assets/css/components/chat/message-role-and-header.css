@@ -38,23 +38,25 @@
     }
 
     :where(.chat-container) .chat-message.user > .glass-surface--no-shadow.glass-surface-strong.message-content--with-header.message-content > .message-header > .message-role > .message-role-badge {
-        background: var(--glass-surface-chat-message-user-badge);
+        --status-badge-color: var(--accent-green);
+        background-color: var(--glass-surface-chat-message-user-badge);
+        background-image: var(--control-button-raised-surface);
         border: var(--border-width-1) solid var(--glass-border-chat-message-user);
     }
 
-    :where(.chat-container) :is(.chat-sidebar, .chat-draft-tray, .attached-files-preview, .ask-user-preview, .secret-prompt-preview, .tool-approval-preview, .input-queue-preview, .voice-recording-preview, .chat-main-container) {
+    :where(.chat-container) :is(.chat-sidebar, .chat-draft-tray, .ask-user-preview, .secret-prompt-preview, .tool-approval-preview, .voice-recording-preview, .chat-main-container) {
         border: var(--border-width-1) solid var(--glass-border-strong);
         border-radius: var(--border-radius);
     }
 
-    :where(.chat-container) :is(.chat-sidebar-header, .chat-toolbar-container, .attached-files-preview, .ask-user-preview, .secret-prompt-preview, .tool-approval-preview, .input-queue-preview, .voice-recording-preview, .chat-conversation-header):not(.glass-surface, .glass-surface-strong, .glass-surface-medium, .glass-surface-light, .glass-surface-darker, .glass-surface-weak, .glass-surface-interactive, .glass-surface-interactive-strong, .glass-surface-full) {
+    :where(.chat-container) :is(.chat-sidebar-header, .chat-toolbar-container, .ask-user-preview, .secret-prompt-preview, .tool-approval-preview, .voice-recording-preview):not(.glass-surface, .glass-surface-strong, .glass-surface-medium, .glass-surface-light, .glass-surface-darker, .glass-surface-weak, .glass-surface-interactive, .glass-surface-interactive-strong, .glass-surface-full) {
         background: var(--glass-surface-strong);
         -webkit-backdrop-filter: var(--glass-blur-base);
 
         backdrop-filter: var(--glass-blur-base);
     }
 
-    :where(.chat-container) :is(.chat-draft-tray, .attached-files-preview, .ask-user-preview, .secret-prompt-preview, .tool-approval-preview, .input-queue-preview, .voice-recording-preview) {
+    :where(.chat-container) :is(.chat-draft-tray, .ask-user-preview, .secret-prompt-preview, .tool-approval-preview, .voice-recording-preview) {
         display: flex;
         flex-wrap: wrap;
         gap: var(--space-2);
@@ -62,11 +64,10 @@
         box-shadow: var(--glass-shadow-base);
     }
 
-    :where(.chat-container) .attached-files-preview.u-hidden,
+    :where(.chat-container) .chat-draft-tray.u-hidden,
     :where(.chat-container) .ask-user-preview.u-hidden,
     :where(.chat-container) .secret-prompt-preview.u-hidden,
     :where(.chat-container) .tool-approval-preview.u-hidden,
-    :where(.chat-container) .input-queue-preview.u-hidden,
     :where(.chat-container) .voice-recording-preview.u-hidden {
         display: none;
     }
@@ -213,11 +214,6 @@
             display: flex;
             flex-direction: column;
             align-items: stretch;
-        }
-
-        :where(.chat-container) .chat-messages-area .chat-message.user > .message-avatar {
-            align-self: flex-end;
-            margin: 0 0 var(--space-2);
         }
     }
 }

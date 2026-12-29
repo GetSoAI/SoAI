@@ -107,6 +107,7 @@ class DatabaseLicensingWizard:
         retire_active_entitlement: bool,
         changed_at_ms: int,
         actor_user_id: int,
+        controlling_license_fingerprint: str,
     ) -> LicensingWizardDraft:
         updated = await self._core.writer.queue_write_operation(
             sync_set_authenticated_declaration,
@@ -119,6 +120,7 @@ class DatabaseLicensingWizard:
             retire_active_entitlement,
             changed_at_ms,
             actor_user_id,
+            controlling_license_fingerprint,
         )
         notify_domain_event_outbox_dispatch_requested(self._event_bus)
         return updated

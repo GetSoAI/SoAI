@@ -12,6 +12,7 @@ from core.config.byte_sizes import require_config_mib_to_bytes
 from core.config.numeric import coerce_positive_float
 from core.config.path_resolution import resolve_path
 from core.errors.exceptions import ValidationError
+from core.hardware.constants import DEFAULT_DISK_FREE_SPACE_TOLERANCE_MB
 from core.timing.constants import CONTROL_TIMEOUT_SEC
 
 __all__ = (
@@ -21,7 +22,6 @@ __all__ = (
 
 _DEFAULT_SYSTEM_DATA_PATH = "data"
 _DEFAULT_LOCKS_PATH = "locks"
-_DEFAULT_DISK_TOLERANCE_MB = "750"
 _DEFAULT_LOCK_TIMEOUT_SEC = "10.0"
 
 
@@ -49,7 +49,7 @@ def resolve_bootstrap_disk_reservation_config(
     )
     tolerance_raw = (
         read_yaml_scalar_key(config_path, key="SYSTEM.HARDWARE.DISK_FREE_SPACE_TOLERANCE_MB")
-        or _DEFAULT_DISK_TOLERANCE_MB
+        or DEFAULT_DISK_FREE_SPACE_TOLERANCE_MB
     )
     lock_timeout_raw = (
         read_yaml_scalar_key(config_path, key="SYSTEM.HARDWARE.DISK_RESERVATION_LOCK_TIMEOUT_SEC")

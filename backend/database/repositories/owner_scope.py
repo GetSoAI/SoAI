@@ -21,22 +21,36 @@ if TYPE_CHECKING:
 
 __all__ = (
     "OwnerScope",
+    "is_anonymous_owner_id",
     "normalize_owner_scope",
     "read_stored_owner_scope",
 )
+
+
+_ANONYMOUS_OWNER_PREFIX = "__anon__:"
 
 
 @dataclass(frozen=True, slots=True)
 class OwnerScope:
     user_id: int | None
     api_key_id: str | None
+    anonymous_owner_id: str | None = None
 
 
 def normalize_owner_scope(*, user_id: int | None, api_key_id: str | None) -> OwnerScope:
-    return OwnerScope(
-        user_id=normalize_optional_user_id(user_id),
-        api_key_id=normalize_optional_api_key_id(api_key_id),
-    )
+    normalized_user_id = normalize_optional_user_id(user_id)
+    owner_key = normalize_optional_api_key_id(api_key_id)
+    if owner_key is None or not owner_key.startswith(_ANONYMOUS_OWNER_PREFIX):
+        return OwnerScope(user_id=normalized_user_id, api_key_id=owner_key)
+    if not is_anonymous_owner_id(owner_key):
+        raise ValidationError("Anonymous ownership is invalid.")
+    if normalized_user_id is not None:
+        raise ValidationError("Anonymous ownership cannot include a user.")
+    return OwnerScope(user_id=None, api_key_id=None, anonymous_owner_id=owner_key)
+
+
+def is_anonymous_owner_id(value: str) -> bool:
+    return value.startswith(_ANONYMOUS_OWNER_PREFIX) and len(value) > len(_ANONYMOUS_OWNER_PREFIX)
 
 
 def _read_stored_value(

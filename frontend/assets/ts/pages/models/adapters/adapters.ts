@@ -19,13 +19,14 @@ const buildModelsHeader = (page: ModelsLayoutViewHost) => {
         title: i18n.t('models.title'),
         description: i18n.t('models.description'),
         actions: [
-            { type: 'search' },
-            { type: 'custom', html: renderSortControl(createModelsSortControlDefinition(normalizeModelsSortState({ sortBy: page.sortBy, sortOrder: page.sortOrder }))) },
+            { type: 'search', attributes: { 'data-page-actions-menu-order': 20 } },
+            { type: 'custom', html: renderSortControl({ ...createModelsSortControlDefinition(normalizeModelsSortState({ sortBy: page.sortBy, sortOrder: page.sortOrder })), attributes: { 'data-page-actions-menu-order': 40, 'data-command-menu-group': 'view' } }) },
             {
                 type: 'filter',
                 filter: {
                     type: 'select',
                     id: 'models-provider-filter',
+                    attributes: { 'data-page-actions-menu-order': 30, 'data-command-menu-group': 'view' },
                     options: [{ value: 'all', label: i18n.t('models.filters.allPlugins') }]
                 }
             },
@@ -33,14 +34,14 @@ const buildModelsHeader = (page: ModelsLayoutViewHost) => {
                 type: 'button',
                 content: uiHtml`${page.getIconSync('model-virtual', { size: 24, strokeWidth: 1.5 })}<span>${i18n.t('models.actions.virtualModelsButton')}</span>`,
                 id: MODELS_ACTION_MANAGE_VIRTUAL_MODELS,
-                attributes: { 'data-action': MODELS_ACTION_MANAGE_VIRTUAL_MODELS },
+                attributes: { 'data-page-actions-menu-order': 60, 'data-command-menu-group': 'manage', 'data-action': MODELS_ACTION_MANAGE_VIRTUAL_MODELS },
                 ariaLabel: i18n.t('models.actions.manageVirtualModels')
             },
             {
                 type: 'button',
                 content: uiHtml`${page.getIconSync('provider', { size: 24, strokeWidth: 1.5 })}<span>${i18n.t('models.actions.providersButton')}</span>`,
                 id: MODELS_ACTION_MANAGE_PROVIDERS,
-                attributes: { 'data-action': MODELS_ACTION_MANAGE_PROVIDERS },
+                attributes: { 'data-page-actions-menu-order': 70, 'data-command-menu-group': 'manage', 'data-action': MODELS_ACTION_MANAGE_PROVIDERS },
                 ariaLabel: i18n.t('models.actions.manageProviders')
             },
             {
@@ -48,7 +49,7 @@ const buildModelsHeader = (page: ModelsLayoutViewHost) => {
                 content: uiHtml`${page.getIconSync(viewModeOption.icon, { size: 24, strokeWidth: 1.5 })}<span>${viewModeOption.label}</span>`,
                 variant: 'ui-variant-neutral',
                 id: 'models-view-mode-toggle',
-                attributes: { 'data-action': MODELS_ACTION_TOGGLE_VIEW_MODE, 'aria-pressed': String(viewModeOption.pressed) },
+                attributes: { 'data-page-actions-menu-order': 50, 'data-command-menu-group': 'view', 'data-action': MODELS_ACTION_TOGGLE_VIEW_MODE, 'aria-pressed': String(viewModeOption.pressed) },
                 ariaLabel: viewModeOption.label
             },
             {
@@ -56,7 +57,7 @@ const buildModelsHeader = (page: ModelsLayoutViewHost) => {
                 content: uiHtml`${page.getIconSync('add', { size: 24, strokeWidth: 1.5 })}<span>${i18n.t('models.actions.addModel')}</span>`,
                 variant: 'ui-variant-accent',
                 id: MODELS_ACTION_DOWNLOAD_MODEL,
-                attributes: { 'data-action': MODELS_ACTION_DOWNLOAD_MODEL },
+                attributes: { 'data-page-actions-menu-order': 10, 'data-action': MODELS_ACTION_DOWNLOAD_MODEL },
                 ariaLabel: i18n.t('models.actions.addModel')
             }
         ],
@@ -86,7 +87,7 @@ const buildModelsHeader = (page: ModelsLayoutViewHost) => {
 };
 
 const buildModelsListColumns = (page: Pick<ModelsLayoutViewHost, 'sortBy' | 'sortOrder'>): readonly ListTableColumn[] => [
-    { label: i18n.t('models.table.model'), sortKey: 'name', sortAction: MODELS_ACTION_SORT_LIST, active: page.sortBy === 'name', direction: page.sortBy === 'name' ? page.sortOrder : undefined },
+    { label: i18n.t('models.table.name'), sortKey: 'name', sortAction: MODELS_ACTION_SORT_LIST, active: page.sortBy === 'name', direction: page.sortBy === 'name' ? page.sortOrder : undefined },
     { label: i18n.t('models.table.type'), sortKey: 'type', sortAction: MODELS_ACTION_SORT_LIST, active: page.sortBy === 'type', direction: page.sortBy === 'type' ? page.sortOrder : undefined },
     { label: i18n.t('models.table.provider'), sortKey: 'provider', sortAction: MODELS_ACTION_SORT_LIST, active: page.sortBy === 'provider', direction: page.sortBy === 'provider' ? page.sortOrder : undefined },
     { label: i18n.t('models.sort.byPlugin'), sortKey: 'plugin', sortAction: MODELS_ACTION_SORT_LIST, active: page.sortBy === 'plugin', direction: page.sortBy === 'plugin' ? page.sortOrder : undefined },
@@ -102,7 +103,7 @@ const buildModelsSections = (page: Pick<ModelsLayoutViewHost, 'sortBy' | 'sortOr
         emptyStates: [
             buildEmptyState({
                 id: MODEL_EMPTY_STATES.empty,
-                className: 'models-empty ui-collection-list__empty-state',
+                className: 'models-empty',
                 icon: { name: 'search', options: { size: 48, strokeWidth: 1.5 } },
                 title: i18n.t('models.empty.noModels'),
                 description: i18n.t('models.empty.getStarted'),
@@ -119,10 +120,10 @@ const buildModelsSections = (page: Pick<ModelsLayoutViewHost, 'sortBy' | 'sortOr
             }),
             buildEmptyState({
                 id: MODEL_EMPTY_STATES.filtered ?? '',
-                className: 'models-filtered-empty ui-collection-list__empty-state',
+                className: 'models-filtered-empty',
                 icon: { name: 'search', options: { size: 48, strokeWidth: 1.5 } },
-                title: i18n.t('models.empty.noMatch'),
-                description: i18n.t('models.empty.tryAdjusting')
+                title: i18n.t('models.empty.noModels'),
+                description: i18n.t('common.search.tryDifferentKeywordsOrFilters')
             })
         ]
     });

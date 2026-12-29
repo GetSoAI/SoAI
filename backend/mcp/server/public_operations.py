@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Coroutine
+from typing import TYPE_CHECKING
 
 from core.runtime.request_context import RequestContext
 from core.types.json import JSONDict, JSONValue
@@ -16,10 +17,9 @@ from mcp.server.internal_protocols import (
     OpenAIExecutionServerProtocol,
 )
 from mcp.server.openai_execution import (
-    cancel_captured_openai_shell_sessions_method,
     cancel_user_shell_sessions_method,
     execute_openai_tool_call_method,
-    snapshot_openai_shell_sessions_method,
+    prepare_image_tool_intent_method,
 )
 from mcp.server.request_methods import (
     handle_mcp_request_method,
@@ -36,16 +36,32 @@ from mcp.server.service_runtime_attachment import (
     start_method,
 )
 
+if TYPE_CHECKING:
+    from core.state.access import AccessAction
+    from core.studio.tool_intent import StudioConversationLineage
+
 __all__ = ("MCPServerOperations",)
 
 
 class MCPServerOperations:
+    async def prepare_image_tool_intent(
+        self: OpenAIExecutionServerProtocol,
+        arguments: JSONDict,
+        tool_name: str = "generate_image",
+        lineage: StudioConversationLineage | None = None,
+    ) -> JSONDict | None:
+        return await prepare_image_tool_intent_method(
+            self, arguments, tool_name=tool_name, lineage=lineage
+        )
+
     async def handle_mcp_request(
         self: MCPServerDispatchSurface,
         request_data: JSONDict,
         client_id: str,
         session_id: str | None = None,
         protocol_version: str | None = None,
+        *,
+        credential_actions: frozenset[AccessAction] = frozenset(),
     ) -> JSONDict:
         return await handle_mcp_request_method(
             self,
@@ -53,6 +69,7 @@ class MCPServerOperations:
             client_id,
             session_id,
             protocol_version,
+            credential_actions=credential_actions,
         )
 
     def list_registered_prompt_names(
@@ -102,28 +119,6 @@ class MCPServerOperations:
             sequence_index=sequence_index,
             content_index_before=content_index_before,
             thinking_index_before=thinking_index_before,
-        )
-
-    def snapshot_openai_shell_sessions(
-        self: OpenAIExecutionServerProtocol,
-        *,
-        user_id: int,
-        conv_id: str,
-    ) -> tuple[tuple[int, str], ...]:
-        return snapshot_openai_shell_sessions_method(self, user_id=user_id, conv_id=conv_id)
-
-    async def cancel_captured_openai_shell_sessions(
-        self: OpenAIExecutionServerProtocol,
-        *,
-        user_id: int,
-        conv_id: str,
-        sessions: tuple[tuple[int, str], ...],
-    ) -> int:
-        return await cancel_captured_openai_shell_sessions_method(
-            self,
-            user_id=user_id,
-            conv_id=conv_id,
-            sessions=sessions,
         )
 
     async def cancel_user_shell_sessions(

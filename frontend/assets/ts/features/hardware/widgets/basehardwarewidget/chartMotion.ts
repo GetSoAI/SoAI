@@ -55,6 +55,7 @@ class HardwareWidgetChartMotion {
             return;
         }
         this.#from = this.#alignSource(target, now);
+        this.#visible = this.#from.map((point) => ({ ...point }));
         this.#fromNow = this.#visibleNow;
         this.#startedAt = monotonicMs();
         this.#cancelFrame = scheduleRequiredRender(this.#advance);
@@ -99,13 +100,19 @@ class HardwareWidgetChartMotion {
         const elapsed = Math.max(0, timestamp - this.#startedAt);
         const finished = elapsed >= this.#duration || scaleChartAnimationDurationMs(SERIES_TRANSITION_MS, this.#area) === 0;
         const progress = finished ? 1 : easeOutCubic(elapsed / this.#duration);
-        this.#visible = finished
-            ? this.#target
-            : this.#target.map((point, index) => {
-                  const source = this.#from[index];
-                  if (!source) throw new Error('Widget chart motion target has no source point');
-                  return { x: source.x + (point.x - source.x) * progress, y: source.y + (point.y - source.y) * progress };
-              });
+        if (finished) this.#visible = this.#target;
+        else {
+            for (let index = 0; index < this.#target.length; index += 1) {
+                const target = this.#target[index];
+                const source = this.#from[index];
+                if (!target || !source) throw new Error('Widget chart motion target has no source point');
+                const visible = this.#visible[index] ?? { x: 0, y: 0 };
+                visible.x = source.x + (target.x - source.x) * progress;
+                visible.y = source.y + (target.y - source.y) * progress;
+                this.#visible[index] = visible;
+            }
+            this.#visible.length = this.#target.length;
+        }
         this.#visibleNow = this.#fromNow + (this.#targetNow - this.#fromNow) * progress;
         this.#paint();
         if (!finished) this.#cancelFrame = scheduleRequiredRender(this.#advance);
@@ -113,8 +120,8 @@ class HardwareWidgetChartMotion {
 
     #paint(): void {
         const paths = createSmoothPathValues(this.#visible, WIDGET_CONSTANTS.SVG_VIEWBOX);
-        this.#area?.setAttribute('d', paths.areaPath);
-        this.#line?.setAttribute('d', paths.linePath);
+        if (this.#area && this.#area.getAttribute('d') !== paths.areaPath) this.#area.setAttribute('d', paths.areaPath);
+        if (this.#line && this.#line.getAttribute('d') !== paths.linePath) this.#line.setAttribute('d', paths.linePath);
     }
 }
 

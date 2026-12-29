@@ -8,13 +8,16 @@ from enum import Enum
 
 from app.backup.restore_journal import require_no_pending_restore
 from app.installation_transaction_admission import (
+    INSTALLATION_TRANSACTION_LOCK_FILENAME,
     TRANSACTION_PREFIX,
     list_update_transaction_storage,
 )
 from app.updater.software_update.activation_state import (
+    activation_commit_lock_path,
     activation_process_path,
     read_pending_update_activation,
     read_update_activation_identity,
+    require_armed_update_transaction,
     require_update_candidate_stopped,
     validate_update_recovery_evidence,
 )
@@ -39,12 +42,17 @@ from app.updater.software_update.install_transaction_state import (
     paths_from_transaction_directory,
 )
 from app.updater.software_update.update_lock import guarded_software_update_recovery
+from core.bootstrap.install_locks import inherited_install_lock_is_valid
+from core.bootstrap.lock import acquire_interprocess_lock, require_no_foreign_install_lock
 from core.errors.exceptions import StateError
+from core.meta.paths import join_data_abs
+from core.timing.constants import CONTROL_TIMEOUT_SEC
 
 __all__ = (
     "UpdateRecoveryAction",
     "inspect_update_restorations",
     "plan_transaction_recovery",
+    "admit_pending_update_startup",
 )
 
 
@@ -53,6 +61,33 @@ class UpdateRecoveryAction(Enum):
     RESTORE = "restore"
     CLEAN_COMMITTED = "clean_committed"
     CLEAN_INTERRUPTED = "clean_interrupted"
+
+
+def admit_pending_update_startup(base_path: str) -> bool:
+    with (
+        acquire_interprocess_lock(
+            join_data_abs(base_path, "locks", INSTALLATION_TRANSACTION_LOCK_FILENAME),
+            timeout_sec=CONTROL_TIMEOUT_SEC,
+        ),
+        acquire_interprocess_lock(
+            activation_commit_lock_path(base_path), timeout_sec=CONTROL_TIMEOUT_SEC
+        ),
+    ):
+        require_no_foreign_install_lock(
+            base_path, inherited_install_lock_validator=inherited_install_lock_is_valid
+        )
+        require_no_pending_restore(base_path)
+        storage = list_update_transaction_storage(base_path)
+        if not storage or not os.path.basename(storage[0]).startswith(TRANSACTION_PREFIX):
+            return False
+        paths = paths_from_transaction_directory(base_path, storage[0])
+        if (
+            plan_transaction_recovery(paths, allow_pending_activation=True)
+            is not UpdateRecoveryAction.ACTIVATE
+        ):
+            return False
+        require_armed_update_transaction(paths)
+        return True
 
 
 def plan_transaction_recovery(

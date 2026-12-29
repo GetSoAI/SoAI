@@ -25,12 +25,5 @@ const decideConversationEntryDomRefresh = (inputArguments: { previousSignature: 
     return 'refresh';
 };
 
-const shouldAnimateInsertedConversationEntry = (isCurrentStreaming: boolean): boolean => {
-    if (!isCurrentStreaming) {
-        return true;
-    }
-    return false;
-};
-
-export { decideConversationEntryDomRefresh, hasStaleIdleStreamingAssistantDom, shouldAnimateInsertedConversationEntry };
+export { decideConversationEntryDomRefresh, hasStaleIdleStreamingAssistantDom };
 export type { ConversationEntryRefreshDecision };

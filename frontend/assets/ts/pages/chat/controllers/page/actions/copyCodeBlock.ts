@@ -3,7 +3,7 @@
 
 import { i18n } from '@core/i18n/index.ts';
 import type { NotificationType } from '@core/ui/notifications/notifications.ts';
-import { copyTextWithHostClipboardFeedback } from '@core/ui/notifications/clipboardCopy.ts';
+import { copyTextWithHostClipboardFeedback, readProvidedClipboardText } from '@core/ui/notifications/clipboardCopy.ts';
 import type { PageFeedbackOwnerHost } from '@core/routing/pages/basepagecore/PageFeedback.ts';
 
 interface CopyCodeBlockHost extends PageFeedbackOwnerHost {
@@ -33,7 +33,8 @@ const resolveCodeBlockClipboardText = (button: Element, options?: CopyCodeBlockO
 };
 
 const copyCodeBlock = async (host: CopyCodeBlockHost, button: Element, options?: CopyCodeBlockOptions): Promise<void> => {
-    const decoded = resolveCodeBlockClipboardText(button, options);
+    const providedText = readProvidedClipboardText(button);
+    const decoded = providedText ?? resolveCodeBlockClipboardText(button, options);
     if (decoded === null) {
         return;
     }
@@ -45,6 +46,7 @@ const copyCodeBlock = async (host: CopyCodeBlockHost, button: Element, options?:
         },
         {
             text: decoded,
+            preserveText: providedText !== null,
             successMessage: i18n.t('chat.message.copied'),
             errorMessage: i18n.t('chat.message.copyFailed'),
             unavailableMessage: i18n.t('chat.message.copyFailed'),

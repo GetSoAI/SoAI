@@ -25,12 +25,6 @@ const setTabDefinitionVisibility = (host: ConversationSettingsHost, modal: Eleme
     host.view.toggleClassName(pane, 'u-hidden', hidden);
 };
 
-const setConfigurationTabVisibility = (host: ConversationSettingsHost, modal: Element, managed: boolean): void => {
-    for (const definition of CHAT_CONFIGURATION_TAB_DEFINITIONS) {
-        setTabDefinitionVisibility(host, modal, definition.id, managed && isManagedConfigurationTabHidden(definition.id));
-    }
-};
-
 const resolveActiveTabId = (modal: Element): ChatConfigurationTabId | null => {
     const activeTab = dom.resolve('.tabs-tab.is-active[data-tab]', modal);
     if (!activeTab) {
@@ -44,21 +38,18 @@ const resolveActiveTabId = (modal: Element): ChatConfigurationTabId | null => {
     return definition ? definition.id : null;
 };
 
-const ensureVisibleActiveTab = (host: ConversationSettingsHost, modal: Element, managed: boolean): void => {
-    if (!managed) {
-        return;
-    }
-    const activeTabId = resolveActiveTabId(modal);
-    if (activeTabId !== null && !isManagedConfigurationTabHidden(activeTabId)) {
-        return;
-    }
-    host.workflow.activateConversationSettingsTab('general');
-};
-
 const applyManagedModalVisibility = (host: ConversationSettingsHost, modal: Element, conversation: Conversation | null): void => {
     const managed = isConversationAuthorityLocked(conversation);
-    setConfigurationTabVisibility(host, modal, managed);
-    ensureVisibleActiveTab(host, modal, managed);
+    const people = host.data.isPeopleConversation();
+    host.view.toggleClassName(modal, 'chat-configuration-modal--people', people);
+    const activeTab = resolveActiveTabId(modal);
+    let activeVisible = false;
+    for (const { id } of CHAT_CONFIGURATION_TAB_DEFINITIONS) {
+        const hidden = people ? id !== 'general' && id !== 'appearance' : managed && isManagedConfigurationTabHidden(id);
+        setTabDefinitionVisibility(host, modal, id, hidden);
+        if (activeTab === id && !hidden) activeVisible = true;
+    }
+    if ((managed || people) && !activeVisible) host.workflow.activateConversationSettingsTab('general');
 };
 
 export { applyManagedModalVisibility };

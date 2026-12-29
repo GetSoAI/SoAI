@@ -31,7 +31,7 @@ async def resolve_docker_storage() -> DockerStorageLocation:
 
 async def revalidate_docker_storage(admitted: DockerStorageLocation) -> DockerStorageLocation:
     current = await resolve_docker_storage()
-    if current != admitted:
+    if not admitted.is_unchanged_in(current):
         reject_docker_storage(DOCKER_STORAGE_CHANGED, "storage_identity_changed")
     return current
 

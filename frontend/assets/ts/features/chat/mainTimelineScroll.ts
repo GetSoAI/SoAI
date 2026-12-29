@@ -36,11 +36,16 @@ type MainTimelineScrollMeasurement = {
     scrollTop: number;
 };
 
-const measureMainTimelineScroll = (element: HTMLElement): MainTimelineScrollMeasurement => ({
+const measureMainTimelineScroll = (element: HTMLElement, scrollTop = element.scrollTop): MainTimelineScrollMeasurement => ({
     clientHeight: element.clientHeight,
     scrollHeight: element.scrollHeight,
-    scrollTop: element.scrollTop
+    scrollTop
 });
+
+const resolveMainTimelineBottom = ({ scrollHeight, clientHeight, scrollTop }: MainTimelineScrollMeasurement): number => {
+    const bottom = Math.max(0, scrollHeight - clientHeight);
+    return bottom - scrollTop <= 0.5 ? scrollTop : bottom;
+};
 
 const isMainTimelineMeasurementAtBottom = (measurement: MainTimelineScrollMeasurement): boolean => measurement.scrollHeight - measurement.scrollTop - measurement.clientHeight <= CHAT_SCROLL_BOTTOM_THRESHOLD;
 
@@ -50,20 +55,21 @@ const isMainTimelineAutoScrollLocked = (element: HTMLElement): boolean => elemen
 
 const isMainTimelineScrollRestoring = (element: HTMLElement): boolean => element.getAttribute(MAIN_TIMELINE_AUTO_SCROLL_LOCK_ATTRIBUTE) === 'restoring';
 
-const recordMainTimelineProgrammaticScrollOffset = (element: HTMLElement, previousTop: number): void => {
-    const appliedOffset = element.scrollTop - previousTop;
+const recordMainTimelineProgrammaticScrollOffset = (element: HTMLElement, appliedOffset: number): void => {
     if (appliedOffset !== 0) programmaticScrollOffsets.set(element, (programmaticScrollOffsets.get(element) ?? 0) + appliedOffset);
 };
 
-const writeMainTimelineScrollTop = (element: HTMLElement, top: number): void => {
-    const previousTop = element.scrollTop;
-    if (top !== previousTop) element.scrollTop = top;
-    recordMainTimelineProgrammaticScrollOffset(element, previousTop);
+const writeMainTimelineScrollTop = (element: HTMLElement, top: number, previousTop: number = element.scrollTop): number => {
+    if (top === previousTop) return previousTop;
+    element.scrollTop = top;
+    const currentTop = element.scrollTop;
+    recordMainTimelineProgrammaticScrollOffset(element, currentTop - previousTop);
+    return currentTop;
 };
 
 const writeMainTimelineScrollOffset = (element: HTMLElement, offset: number, previousTop: number = element.scrollTop): void => {
     if (offset !== 0) element.scrollBy({ top: offset, behavior: 'instant' });
-    recordMainTimelineProgrammaticScrollOffset(element, previousTop);
+    recordMainTimelineProgrammaticScrollOffset(element, element.scrollTop - previousTop);
 };
 
 const consumeMainTimelineProgrammaticScrollOffset = (element: HTMLElement): number => {
@@ -72,5 +78,5 @@ const consumeMainTimelineProgrammaticScrollOffset = (element: HTMLElement): numb
     return offset;
 };
 
-export { isMainTimelineKeyboardScrollForArea, beginMainTimelineProgrammaticScroll, isMainTimelineProgrammaticScrollActive, MAIN_TIMELINE_AUTO_SCROLL_LOCK_ATTRIBUTE, consumeMainTimelineProgrammaticScrollOffset, isEditableKeyTarget, isMainTimelineKeyboardScrollEvent, isMainTimelineAtBottom, isMainTimelineAutoScrollLocked, isMainTimelineScrollRestoring, isMainTimelineMeasurementAtBottom, measureMainTimelineScroll, writeMainTimelineScrollOffset, writeMainTimelineScrollTop };
+export { resolveMainTimelineBottom, isMainTimelineKeyboardScrollForArea, beginMainTimelineProgrammaticScroll, isMainTimelineProgrammaticScrollActive, MAIN_TIMELINE_AUTO_SCROLL_LOCK_ATTRIBUTE, consumeMainTimelineProgrammaticScrollOffset, isEditableKeyTarget, isMainTimelineKeyboardScrollEvent, isMainTimelineAtBottom, isMainTimelineAutoScrollLocked, isMainTimelineScrollRestoring, isMainTimelineMeasurementAtBottom, measureMainTimelineScroll, writeMainTimelineScrollOffset, writeMainTimelineScrollTop };
 export type { MainTimelineScrollMeasurement };

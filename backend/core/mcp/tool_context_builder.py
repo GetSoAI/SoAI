@@ -15,8 +15,12 @@ from core.config.user_interaction_timeout import DEFAULT_USER_INTERACTION_TIMEOU
 from core.errors.exceptions import ValidationError
 from core.mcp.agent_config_normalization import NormalizedAgentMCPConfig
 from core.mcp.protocols import MCPToolCatalogSourcesProtocol
-from core.mcp.tool_catalog import collect_mcp_tool_catalog
-from core.mcp.tool_catalog_scope import MCPToolCatalogScope
+from core.mcp.tool_catalog import build_openai_tool_definition, collect_mcp_tool_catalog
+from core.mcp.tool_catalog_scope import (
+    CONVERSATION_MCP_TOOL_CATALOG_SCOPE,
+    INTERNAL_ADMIN_MCP_TOOL_CATALOG_SCOPE,
+    MCPToolCatalogScope,
+)
 from core.mcp.tool_choice import extract_tool_names, normalize_tool_choice
 from core.mcp.tool_name_suggestions import (
     append_tool_suggestions_to_message,
@@ -24,8 +28,15 @@ from core.mcp.tool_name_suggestions import (
     build_tool_name_candidates_from_names,
     suggest_tool_names,
 )
+from core.mcp.tool_schema_search import (
+    DIRECT_TOOL_SCHEMA_LIMIT,
+    TOOL_SCHEMA_DIRECT_FIELD,
+    TOOL_SCHEMA_SEARCH_NAME,
+)
 from core.orchestrator.types import MCPToolContext
-from core.types.json import JSONDict, JSONValue
+from core.state.access import AccessAction
+from core.studio.tool_operations import LOCAL_IMAGE_TOOL_NAMES
+from core.types.json import JSONDict, JSONValue, is_json_dict
 from core.validation.strings import coerce_optional_trimmed_str
 
 __all__ = (
@@ -95,6 +106,7 @@ async def build_mcp_tool_context(
     normalized_mcp: NormalizedAgentMCPConfig,
     conv_id: str,
     user_id: int,
+    credential_actions: frozenset[AccessAction] | None = None,
     message_index: int,
     assistant_at_ms: int,
     assistant_turn_at_ms: int,
@@ -190,9 +202,18 @@ async def build_mcp_tool_context(
             "Tools are enabled but no tools are selected for chat mode. Select at least one default tool or disable tools.",
         )
 
-    selected_names = list(
-        dict.fromkeys([*selected_names, *_normalize_forced_tool_names(request_tool_names)])
-    )
+    normalized_request_tool_names = _normalize_forced_tool_names(request_tool_names)
+    direct_schema_names = {*normalized_forced_tool_names, *normalized_request_tool_names}
+    selected_names = list(dict.fromkeys([*selected_names, *normalized_request_tool_names]))
+    if (
+        not tools_provided
+        and choice_mode == "auto"
+        and local_tool_catalog_scope
+        in (CONVERSATION_MCP_TOOL_CATALOG_SCOPE, INTERNAL_ADMIN_MCP_TOOL_CATALOG_SCOPE)
+        and len(selected_names) > DIRECT_TOOL_SCHEMA_LIMIT
+        and TOOL_SCHEMA_SEARCH_NAME not in selected_names
+    ):
+        selected_names.append(TOOL_SCHEMA_SEARCH_NAME)
     if tool_name_validator is not None:
         for tool_name in selected_names:
             tool_name_validator(tool_name)
@@ -227,6 +248,17 @@ async def build_mcp_tool_context(
     if missing:
         raise ValidationError(_build_unavailable_tools_message(missing, allowed_tool_map))
 
+    if (
+        "calculator" in selected_names
+        and allowed_tool_map["calculator"].get("server_id") is None
+        and not await sources.mcp_server.utility_tools.user_has_tool_action(
+            user_id=user_id,
+            action=AccessAction.MCP_USE,
+            credential_actions=credential_actions,
+        )
+    ):
+        raise ValidationError("MCP_USE permission required for calculator.")
+
     blocked = collect_plan_mode_block_reasons(
         agent_mode=agent_mode,
         tool_names=selected_names,
@@ -239,11 +271,36 @@ async def build_mcp_tool_context(
             details={"blocked_tools": blocked},
         )
 
+    local_image_definitions = {
+        tool_name: raw
+        for tool_name in selected_names
+        if tool_name in LOCAL_IMAGE_TOOL_NAMES
+        and allowed_tool_map[tool_name].get("server_id") is None
+        and is_json_dict(raw := allowed_tool_map[tool_name].get("raw"))
+    }
+    projected_image_definitions = (
+        await sources.mcp_server.utility_tools.project_image_tool_definitions(
+            local_image_definitions, user_id=user_id, credential_actions=credential_actions
+        )
+        if local_image_definitions
+        else {}
+    )
     selected_tool_map: dict[str, dict[str, JSONValue]] = {}
     normalized_definitions: list[JSONDict] = []
     visible_tool_names: list[str] = []
     for tool_name in selected_names:
         tool_entry = allowed_tool_map[tool_name]
+        projected_raw = projected_image_definitions.get(tool_name)
+        if projected_raw is not None:
+            tool_entry = {
+                **tool_entry,
+                "definition": build_openai_tool_definition(
+                    tool_name, projected_raw, plain_object=True
+                ),
+                "raw": projected_raw,
+            }
+        if tool_name in direct_schema_names:
+            tool_entry = {**tool_entry, TOOL_SCHEMA_DIRECT_FIELD: True}
         selected_tool_map[tool_name] = tool_entry
         definition = tool_entry.get("definition")
         if not isinstance(definition, dict):

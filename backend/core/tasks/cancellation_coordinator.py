@@ -217,10 +217,12 @@ class CancellationCoordinator(CancellationCoordinatorProtocol):
                         newly_cancelled_ids.append(scope_id)
             remaining = deadline_remaining(deadline)
             if remaining <= 0:
-                raise StateError(
+                error = StateError(
                     "Cancellation scopes did not quiesce before the release deadline.",
                     details={"pending_cancellation_ids": pending_scopes},
                 )
+                error.public_message = "Running work did not stop in time. Stop running chats, downloads and installations, then try again."
+                raise error
             await asyncio.sleep(min(remaining, SHORT_POLL_INTERVAL_SEC))
 
     @override

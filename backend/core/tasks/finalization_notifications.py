@@ -16,20 +16,25 @@ from core.openai.capability_taxonomy import OpenAIModality
 from core.openai.request_requirement_failures import (
     classify_openai_request_requirement_mismatch,
 )
+from core.studio.lifecycle_logging import log_studio_lifecycle
 from core.tasks.enums import TaskStatus
 from core.tasks.finalization_reply_queue import deliver_completion_event_to_reply_queue
 from core.tasks.notifications import notify_status_changed, publish_event
+from core.tasks.owned_task_projection import project_owned_task
 from core.tasks.task_public_fields import resolve_public_task_terminal_fields
+from core.tasks.type_catalog import TASK_TYPE_STUDIO_JOB
 
 if TYPE_CHECKING:
     from core.events.types_base import Event
+    from core.logging.protocols import LoggerProtocol
     from core.tasks.protocols import TaskRegistryLifecycleView
     from core.tasks.task import Task
 
-__all__ = ("publish_terminal_notifications",)
+__all__ = ("publish_terminal_notifications", "signal_terminal_completion")
 
 LOGGER_NAME_LIFECYCLE = "SoAI.core.tasks.registry_lifecycle"
 LOGGER_NAME_PROGRESS = "SoAI.core.tasks.task_registry_progress"
+OPERATION_SIGNAL_COMPLETION = "core.tasks.finalization.signal_completion"
 OPERATION_LOG_TERMINAL_PROGRESS = "core.tasks.finalization_notifications.log_terminal_progress"
 OPERATION_PUBLISH_TERMINAL_NOTIFICATIONS = (
     "core.tasks.finalization_notifications.publish_terminal_notifications"
@@ -56,12 +61,21 @@ def _should_log_failure_as_warning(task: Task) -> bool:
 def _log_terminal_progress(task: Task, old_status: TaskStatus, final_message: str) -> None:
     logger = get_logger(LOGGER_NAME_LIFECYCLE)
     progress_logger = get_logger(LOGGER_NAME_PROGRESS)
-    if task.is_progress_trackable() or task.execution_timeout_pending:
-        return
-    log_line = f"[Task/{task.task_type}] {final_message} ({task.task_id})"
     try:
+        if task.task_type == TASK_TYPE_STUDIO_JOB and log_studio_lifecycle(
+            task, "terminal", progress_logger
+        ):
+            return
+        if task.is_progress_trackable() or task.execution_timeout_pending:
+            return
+        owned_projection = project_owned_task(task)
+        if owned_projection is not None:
+            final_message = owned_projection.terminal_fields.status_message or task.status.value
+        log_line = f"[Task/{task.task_type}] {final_message} ({task.task_id})"
         if task.status == TaskStatus.FAILED:
-            if _should_log_failure_as_warning(task):
+            if owned_projection is not None:
+                progress_logger.info(log_line)
+            elif _should_log_failure_as_warning(task):
                 progress_logger.warning(log_line)
             else:
                 progress_logger.error(log_line)
@@ -105,6 +119,9 @@ async def publish_terminal_notifications(
         _log_terminal_progress(task, old_status, final_message)
         await notify_status_changed(registry.event_bus, task, old_status)
         public_terminal_fields = resolve_public_task_terminal_fields(task)
+        owned_projection = project_owned_task(task)
+        if owned_projection is not None:
+            public_terminal_fields = owned_projection.terminal_fields
         completion_event = TaskCompleteEvent(
             success=task.status == TaskStatus.COMPLETED,
             message=public_terminal_fields.status_message or final_message,
@@ -133,5 +150,28 @@ async def publish_terminal_notifications(
             message="Post-commit terminal task notifications failed.",
             operation=OPERATION_PUBLISH_TERMINAL_NOTIFICATIONS,
             details={"task_id": task.task_id},
+            level="warning",
+        )
+
+
+async def signal_terminal_completion(
+    registry: TaskRegistryLifecycleView,
+    task_id: str,
+    *,
+    logger: LoggerProtocol,
+) -> None:
+    try:
+        await registry.ensure_completion_event(task_id, set_if_terminal=True)
+    except HANDLED_RUNTIME_EXCEPTIONS as exception:
+        coerced = coerce_to_soai_error(
+            exception,
+            operation=OPERATION_SIGNAL_COMPLETION,
+        )
+        log_exception(
+            logger,
+            coerced,
+            message="Failed to signal terminal task completion.",
+            operation=OPERATION_SIGNAL_COMPLETION,
+            details={"task_id": task_id},
             level="warning",
         )

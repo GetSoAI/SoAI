@@ -25,6 +25,11 @@ export interface AssistantTimelineIndexState {
     timelineLatestAssistantRevision: number;
     processedLength: number;
     processedEventSignatures: string[];
+    eventCreatedAtMsBySequence: Map<number, number>;
+    latestEventIsTextDelta: boolean;
+    textRunCreatedAtMsByContentIndex: Map<number, number>;
+    toolCompletedEventAtMsByCallId: Map<string, number>;
+    terminalEventCreatedAtMs: number | null;
     toolRenderSequenceByCallId: Map<string, number>;
     toolLifecycleStatusRankByCallId: Map<string, number>;
     thinkingSequenceByCallId: Map<string, number>;
@@ -57,6 +62,11 @@ const createAssistantTimelineIndexState = (): AssistantTimelineIndexState => {
         timelineLatestAssistantRevision: 0,
         processedLength: 0,
         processedEventSignatures: [],
+        eventCreatedAtMsBySequence: new Map(),
+        latestEventIsTextDelta: false,
+        textRunCreatedAtMsByContentIndex: new Map(),
+        toolCompletedEventAtMsByCallId: new Map(),
+        terminalEventCreatedAtMs: null,
         toolRenderSequenceByCallId: new Map(),
         toolLifecycleStatusRankByCallId: new Map(),
         thinkingSequenceByCallId: new Map(),
@@ -89,6 +99,11 @@ const resetAssistantTimelineIndexState = (state: AssistantTimelineIndexState): v
     state.timelineProjectionHash = '';
     state.timelineLatestAssistantRevision = 0;
     state.processedEventSignatures = [];
+    state.eventCreatedAtMsBySequence.clear();
+    state.latestEventIsTextDelta = false;
+    state.textRunCreatedAtMsByContentIndex.clear();
+    state.toolCompletedEventAtMsByCallId.clear();
+    state.terminalEventCreatedAtMs = null;
     state.toolRenderSequenceByCallId.clear();
     state.toolLifecycleStatusRankByCallId.clear();
     state.thinkingSequenceByCallId.clear();

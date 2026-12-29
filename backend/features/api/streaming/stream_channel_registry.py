@@ -35,10 +35,11 @@ class TaskStreamChannelRegistryDependencies:
 
 
 class TaskStreamChannelRegistry:
-    __slots__ = ("_channels", "_deps", "_lock")
+    __slots__ = ("_channels", "_deps", "_lock", "idle_refresh_slots")
 
     def __init__(self, deps: TaskStreamChannelRegistryDependencies) -> None:
         self._deps = deps
+        self.idle_refresh_slots = asyncio.Semaphore(1)
         self._channels: dict[asyncio.Queue[Event], TaskStreamChannel] = {}
         self._lock: asyncio.Lock | None = None
 

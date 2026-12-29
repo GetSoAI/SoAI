@@ -4,42 +4,60 @@
 @layer components {
     @property --chat-conversation-header-offset {
         syntax: '<length>';
-        inherits: true;
+        inherits: false;
         initial-value: 0;
+    }
+
+    @property --chat-conversation-header-fold-progress {
+        syntax: '<number>';
+        inherits: false;
+        initial-value: 1;
     }
 
     :where(.chat-container) .chat-main-container {
         --chat-conversation-header-fold-clip-overflow: calc(-100 * max(var(--ui-viewport-width-unit), var(--ui-viewport-height-unit)));
-        --chat-conversation-header-fold-clip-right: var(--chat-conversation-header-fold-clip-overflow);
-        --chat-conversation-header-fold-clip-left: 0;
-        --chat-conversation-header-fold-corner-radii: var(--border-radius) 0 0 0;
+        --chat-conversation-header-fold-clip-start: calc(-1 * var(--chat-floating-surface-inset));
+        --chat-conversation-header-fold-clip-right: 0;
+        --chat-conversation-header-fold-clip-left: var(--chat-conversation-header-fold-clip-start);
+        transition:
+            --chat-conversation-header-fold-progress var(--header-fold-duration) var(--header-fold-easing),
+            translate var(--chat-sidebar-motion),
+            opacity var(--chat-sidebar-motion),
+            border-radius var(--chat-sidebar-motion),
+            visibility var(--chat-sidebar-motion-duration) var(--ease-linear);
     }
 
     :root[dir='rtl'] :where(.chat-container) .chat-main-container {
-        --chat-conversation-header-fold-clip-right: 0;
-        --chat-conversation-header-fold-clip-left: var(--chat-conversation-header-fold-clip-overflow);
-        --chat-conversation-header-fold-corner-radii: 0 var(--border-radius) 0 0;
+        --chat-conversation-header-fold-clip-right: var(--chat-conversation-header-fold-clip-start);
+        --chat-conversation-header-fold-clip-left: 0;
     }
 
-    :where(.chat-container) .chat-main-container > .chat-conversation-header {
-        --chat-conversation-header-top-overlap: max(var(--border-width-1), calc(var(--border-width-1) * var(--ui-scale-inverse)));
-        top: calc(-1 * var(--chat-conversation-header-top-overlap));
-        height: calc(var(--chat-conversation-header-height) + var(--chat-conversation-header-top-overlap));
-        padding-block-start: var(--chat-conversation-header-top-overlap);
-        translate: 0 calc(var(--chat-conversation-header-offset) - var(--chat-conversation-header-height));
+    :where(.chat-container) .chat-main-container .chat-conversation-header {
+        --chat-conversation-header-fold-offset: calc((var(--chat-conversation-header-height) + var(--chat-conversation-header-rendered-inset)) * (1 - var(--chat-conversation-header-fold-progress)));
+        --chat-conversation-header-visibility-delay: 0s;
+        transform: translateY(calc(-1 * var(--chat-conversation-header-fold-offset)));
         overflow: visible;
-        clip-path: inset(calc(var(--chat-conversation-header-height) - var(--chat-conversation-header-offset)) var(--chat-conversation-header-fold-clip-right) var(--chat-conversation-header-fold-clip-overflow) var(--chat-conversation-header-fold-clip-left) round var(--chat-conversation-header-fold-corner-radii));
-        transition: visibility 0s var(--ease-linear);
+        clip-path: inset(calc(var(--chat-conversation-header-fold-offset) - var(--chat-conversation-header-rendered-inset) - var(--chat-global-header-overlap)) var(--chat-conversation-header-fold-clip-right) var(--chat-conversation-header-fold-clip-overflow) var(--chat-conversation-header-fold-clip-left));
+        transition:
+            visibility 0s var(--ease-linear) var(--chat-conversation-header-visibility-delay),
+            --chat-conversation-header-rendered-inset var(--chat-sidebar-dock-motion),
+            margin-inline-start var(--chat-sidebar-dock-motion),
+            padding-inline-end var(--chat-sidebar-motion),
+            border-start-start-radius var(--chat-sidebar-dock-motion);
     }
 
-    :where(.chat-container) .chat-main-container > .chat-conversation-header .chat-header-left > .chat-sidebar-toggle-btn {
-        translate: 0 calc(var(--chat-conversation-header-height) - var(--chat-conversation-header-offset));
+    :where(.chat-container) .chat-main-container .chat-conversation-header .chat-header-left > .chat-sidebar-toggle-btn {
+        translate: 0 var(--chat-conversation-header-fold-offset);
     }
 
-    :where(.chat-container) .chat-main-container--conversation-header-auto-hidden > .chat-conversation-header {
-        pointer-events: none;
+    :where(.chat-container) .chat-main-container--conversation-header-auto-hidden .chat-conversation-header {
+        --chat-conversation-header-visibility-delay: var(--header-fold-duration);
+
         visibility: hidden;
-        transition: visibility 0s var(--ease-linear) var(--header-fold-duration);
+    }
+
+    :where(.chat-container) .chat-main-container--conversation-header-auto-hidden .chat-conversation-header > * {
+        pointer-events: none;
     }
 
     :where(.chat-container) .chat-main-container--conversation-header-auto-hidden .agent-todo-panel-container[data-agent-todo-panel-visibility='visible'] {
@@ -49,7 +67,7 @@
         pointer-events: none;
     }
 
-    :where(.chat-container) .chat-main-container--conversation-header-auto-hidden > .chat-conversation-header .chat-header-left > .chat-sidebar-toggle-btn {
+    :where(.chat-container) .chat-main-container--conversation-header-auto-hidden .chat-conversation-header .chat-header-left > .chat-sidebar-toggle-btn {
         pointer-events: auto;
         visibility: visible;
     }

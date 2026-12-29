@@ -47,11 +47,6 @@ class ClipboardService {
         this.scope = scope ?? getGlobalScope();
     }
 
-    setNotificationHandler(handler: NotificationHandler | null): () => void {
-        this.notificationHandlers.clear();
-        return handler ? this.registerNotificationHandler(handler) : () => {};
-    }
-
     registerNotificationHandler(handler: NotificationHandler): () => void {
         if (!isFunction(handler)) {
             return () => {};
@@ -185,11 +180,9 @@ const getClipboardService = (): ClipboardService => {
     return clipboardServiceInstance;
 };
 
-const registerClipboardNotificationHandler = (handler: NotificationHandler): (() => void) => getClipboardService().registerNotificationHandler(handler);
-
 const copyText = (text: ClipboardCopyInput, options: CopyOptions = {}): Promise<boolean> => getClipboardService().copyText(text, options);
 
 const isClipboardSupported = (): boolean => getClipboardService().isSupported();
 
-export { ClipboardService, copyText, getClipboardService, isClipboardSupported, registerClipboardNotificationHandler };
+export { ClipboardService, copyText, getClipboardService, isClipboardSupported };
 export type { ClipboardCopyInput, CopyOptions };

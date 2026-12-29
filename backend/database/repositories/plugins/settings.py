@@ -12,6 +12,7 @@ from core.plugins.protocols_database import CircuitBreakerStatePayload
 from core.serialization.json import serialize_json_compact_stable_strict
 from database.core.json_codec import safe_json_deserialize
 from database.core.query_execution import query_one_to_dict, query_to_dicts
+from database.repositories.people_chat.realtime import advance_directory
 from database.repositories.row_formatting import format_row
 
 if TYPE_CHECKING:
@@ -45,6 +46,8 @@ def sync_set_system_setting(conn: sqlite3.Connection, key: str, value: JSONValue
         "INSERT INTO webui_system_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         (key, json_value),
     )
+    if key == "access_policy_overrides":
+        advance_directory(conn)
 
 
 async def get_all_circuit_breaker_states_query(

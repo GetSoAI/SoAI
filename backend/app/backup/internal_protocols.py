@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol, overload
 
 from core.backup.types import BackupCreateResult, BackupManifest
+from core.types.json import JSONDict
 
 if TYPE_CHECKING:
     from core.config.protocols import ConfigManagerProtocol, ConfigValue
@@ -21,13 +22,13 @@ if TYPE_CHECKING:
     from core.licensing.types import Edition
     from core.notifications.protocols_database import DatabaseNotificationsProtocol
     from core.orchestrator.protocols_lifecycle import OrchestratorControlProtocol
+    from core.studio.protocols import ImageAssetsLeaseProtocol
     from core.tasks.protocols import (
         CancellationCoordinatorProtocol,
         TaskCancellationBinderProtocol,
         TaskFinalizerTrackerProtocol,
         TaskRegistryProtocol,
     )
-    from core.types.json import JSONDict
 
 __all__ = (
     "BackupRuntimeDependenciesProtocol",
@@ -67,6 +68,9 @@ class RestoreRuntimeQuiescenceProtocol(Protocol):
 
 
 class BackupRuntimeDependenciesProtocol(Protocol):
+    @property
+    def image_assets_lease(self) -> ImageAssetsLeaseProtocol: ...
+
     @property
     def request_restart(self) -> Callable[[str], bool]: ...
 
@@ -171,3 +175,4 @@ class BackupTargetParams:
     total_enabled_targets: int
     task_id: str | None
     user_data_sources: tuple[UserDataSource, ...]
+    failures: list[JSONDict] = field(default_factory=list[JSONDict])

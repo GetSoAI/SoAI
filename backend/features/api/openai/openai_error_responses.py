@@ -15,7 +15,7 @@ from core.errors.http_status_classification import (
 from core.errors.payload import ErrorPublicPayload
 from core.openai.openai_error_objects import (
     build_openai_error_payload,
-    normalize_openai_error_code_subtype,
+    normalize_openai_error_code,
 )
 from core.openai.request_requirement_failures import (
     classify_openai_request_requirement_mismatch,
@@ -58,10 +58,7 @@ def build_openai_error_json_response(
             message=message,
             error_type=canonical_error_type,
             param=param,
-            code=normalize_openai_error_code_subtype(
-                code=code,
-                canonical_error_type=canonical_error_type,
-            ),
+            code=normalize_openai_error_code(code=code) or canonical_error_type,
         ),
         no_store=True,
     )

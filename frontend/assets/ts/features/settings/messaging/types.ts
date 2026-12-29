@@ -9,6 +9,7 @@ import type { McpFormCatalog } from '@core/mcp/configTypes.ts';
 import type { ConfirmationOptions } from '@core/ui/modals/dialogs/types.ts';
 import type { PageDomOwnerHost } from '@core/routing/pages/basepagecore/PageDom.ts';
 import type { PageFeedbackOwnerHost } from '@core/routing/pages/basepagecore/PageFeedback.ts';
+import type { FileBrowserTaskObserver } from '@core/fileexplorerbrowser/types.ts';
 import type { WorkspaceBrowserAccess } from '@core/fileexplorerbrowser/workspaceBrowserAccess.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
 import type { ModelCatalogResponse } from '@core/api/contracts/modelCatalogContracts.ts';
@@ -52,6 +53,7 @@ interface MessagingAccountModalOptions {
     loadModelCatalog(options?: RequestOptions): Promise<ModelCatalogResponse>;
     mcpCatalog: McpFormCatalog;
     workspaceBrowserAccess: WorkspaceBrowserAccess;
+    awaitListingTask: FileBrowserTaskObserver;
     persist(payload: MessagingAccountCreate | MessagingAccountUpdate): Promise<MessagingAccount>;
 }
 
@@ -61,6 +63,7 @@ interface MessagingManagerHost extends PageDomOwnerHost, PageFeedbackOwnerHost {
     readonly subscribeModelCatalog: ModelCatalogSubscriber;
     loadModelCatalog(options?: RequestOptions): Promise<ModelCatalogResponse>;
     resolveWorkspaceBrowserAccess(): Promise<WorkspaceBrowserAccess>;
+    awaitListingTask: FileBrowserTaskObserver;
     runWithBoundary<T>(name: string, task: () => Promise<T> | T): Promise<T>;
     confirmAndExecute<Result>(boundaryName: string, confirmOptions: Omit<ConfirmationOptions, 'owner'> | null, action: () => Promise<Result>, successMessage: string | null, onSuccess: (() => Promise<void> | void) | null, onError: ((error: Error) => void) | null): Promise<void>;
     hasSearchQuery(): boolean;

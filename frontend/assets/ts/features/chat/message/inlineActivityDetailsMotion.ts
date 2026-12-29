@@ -1,12 +1,16 @@
 /* SoAI - Sequenced inline activity width and details motion [frontend/assets/ts/features/chat/message/inlineActivityDetailsMotion.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { animateInlineActivityWidth, measureInlineActivityLayout, stopInlineActivityLayoutMotion, type InlineActivityLayout } from '@features/chat/message/messageview/inlineActivityLayoutMotion.ts';
+import { exitWithPresence, isPresenceAnimating, isPresenceExiting, preparePresenceEnter, setPresenceHidden } from '@core/animations/presence/public.ts';
+import { dom } from '@core/dom/dom.ts';
+import { getComputedStyleStrict } from '@core/environment/public.ts';
 import { isReducedAnimationScope } from '@core/animations/speed.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { isAbortError } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { waitForElementAnimations } from '@core/pageTransitions.ts';
+import { animateInlineActivityWidth, measureInlineActivityLayout, stopInlineActivityLayoutMotion, type InlineActivityLayout } from '@features/chat/message/messageview/inlineActivityLayoutMotion.ts';
+import { cancelInlineActivityOpeningScroll } from '@features/chat/message/inlineActivityDetailsOpeningScroll.ts';
 import { resolveDirectInlineActivityDetailsRoot } from '@features/chat/message/inlineActivityDetailsIdentity.ts';
 
 interface DetailsMotion {
@@ -15,9 +19,19 @@ interface DetailsMotion {
 }
 
 const INLINE_ACTIVITY_DETAILS_EXPANDING_ATTRIBUTE = 'data-details-expanding';
+const INLINE_ACTIVITY_HEADER_ACTION_SELECTOR = ':scope > .inline-activity-header > .inline-activity-close-button, :scope > .inline-activity-header > .inline-activity-stop-button';
 const motionByActivity = new WeakMap<HTMLElement, DetailsMotion>();
 
+const showInlineActivityHeaderActions = (activity: HTMLElement, animate = true): void => {
+    for (const element of dom.resolveAll(INLINE_ACTIVITY_HEADER_ACTION_SELECTOR, activity)) {
+        if (!(element instanceof HTMLElement)) continue;
+        if (element.hidden || isPresenceExiting(element)) setPresenceHidden(element, false, { animate, visualOnly: true });
+        else if (animate && !isPresenceAnimating(element)) preparePresenceEnter(element, true)();
+    }
+};
+
 const cancelInlineActivityDetailsMotion = (activity: HTMLElement): void => {
+    cancelInlineActivityOpeningScroll(activity);
     const state = motionByActivity.get(activity);
     if (state !== undefined) {
         motionByActivity.delete(activity);
@@ -40,7 +54,7 @@ const observeDetailsMotion = (activity: HTMLElement, state: DetailsMotion, targe
 };
 
 const animateDetailsWidth = (activity: HTMLElement, previousSize: InlineActivityLayout | null, state: DetailsMotion, complete: () => void): void => {
-    const animation = animateInlineActivityWidth(activity, previousSize);
+    const animation = animateInlineActivityWidth(activity, previousSize, { preserveHeaderChildren: false });
     if (animation === null) complete();
     else observeDetailsMotion(activity, state, activity, [animation], complete);
 };
@@ -51,9 +65,11 @@ const openInlineActivityDetailsWithMotion = (activity: HTMLElement, commit: () =
         commit();
         return;
     }
+    const headerActionsWereRevealedWhilePending = activity.hasAttribute('data-details-open-pending');
     if (motionByActivity.get(activity)?.phase === 'closing' && activity.hasAttribute('data-collapsing')) {
         cancelInlineActivityDetailsMotion(activity);
         commit();
+        showInlineActivityHeaderActions(activity);
         if (activity.isConnected) reveal();
         return;
     }
@@ -64,13 +80,16 @@ const openInlineActivityDetailsWithMotion = (activity: HTMLElement, commit: () =
     motionByActivity.set(activity, state);
     activity.setAttribute(INLINE_ACTIVITY_DETAILS_EXPANDING_ATTRIBUTE, 'true');
     commit();
+    showInlineActivityHeaderActions(activity, !headerActionsWereRevealedWhilePending);
     animateDetailsWidth(activity, previousSize, state, () => {
         cancelInlineActivityDetailsMotion(activity);
-        if (activity.isConnected && activity.getAttribute('data-collapsed') === 'false') reveal();
+        if (activity.isConnected && activity.getAttribute('data-collapsed') === 'false') {
+            reveal();
+        }
     });
 };
 
-const closeInlineActivityDetailsWithMotion = (activity: HTMLElement): void => {
+const closeInlineActivityDetailsWithMotion = (activity: HTMLElement, onClosed?: () => void): void => {
     const previousSize = measureInlineActivityLayout(activity);
     const wasExpanding = activity.hasAttribute(INLINE_ACTIVITY_DETAILS_EXPANDING_ATTRIBUTE);
     const details = resolveDirectInlineActivityDetailsRoot(activity);
@@ -79,8 +98,32 @@ const closeInlineActivityDetailsWithMotion = (activity: HTMLElement): void => {
     motionByActivity.set(activity, state);
     const shrink = (): void => {
         const from = wasExpanding ? previousSize : measureInlineActivityLayout(activity);
+        const actions = dom
+            .resolveAll(INLINE_ACTIVITY_HEADER_ACTION_SELECTOR, activity)
+            .filter((element): element is HTMLElement => element instanceof HTMLElement)
+            .map((element) => {
+                const style = getComputedStyleStrict(element);
+                return { element, opacity: element.hidden || style.display === 'none' ? 0 : Number.parseFloat(style.opacity || '1') };
+            });
+        for (const action of actions) setPresenceHidden(action.element, true, { animate: false });
         activity.removeAttribute('data-collapsing');
-        animateDetailsWidth(activity, from, state, () => cancelInlineActivityDetailsMotion(activity));
+        const animation = animateInlineActivityWidth(activity, from, { preserveHeaderChildren: false });
+        const animations = animation === null ? [] : [animation];
+        if (!isReducedAnimationScope(activity)) {
+            for (const action of actions) {
+                if (action.opacity <= 0) continue;
+                setPresenceHidden(action.element, false, { animate: false });
+                exitWithPresence(action.element, null, (element) => setPresenceHidden(element, true, { animate: false }), { fromOpacity: action.opacity });
+                animations.push(...action.element.getAnimations());
+            }
+        }
+        const complete = (): void => {
+            for (const action of actions) setPresenceHidden(action.element, true, { animate: false });
+            cancelInlineActivityDetailsMotion(activity);
+            onClosed?.();
+        };
+        if (animations.length === 0) complete();
+        else observeDetailsMotion(activity, state, activity, animations, complete);
     };
     activity.setAttribute('data-collapsed', 'true');
     if (details === null || wasExpanding || isReducedAnimationScope(activity)) {
@@ -96,4 +139,4 @@ const closeInlineActivityDetailsWithMotion = (activity: HTMLElement): void => {
 
 const isInlineActivityDetailsClosing = (activity: HTMLElement): boolean => motionByActivity.get(activity)?.phase === 'closing';
 
-export { INLINE_ACTIVITY_DETAILS_EXPANDING_ATTRIBUTE, cancelInlineActivityDetailsMotion, closeInlineActivityDetailsWithMotion, isInlineActivityDetailsClosing, openInlineActivityDetailsWithMotion };
+export { INLINE_ACTIVITY_DETAILS_EXPANDING_ATTRIBUTE, cancelInlineActivityDetailsMotion, closeInlineActivityDetailsWithMotion, isInlineActivityDetailsClosing, openInlineActivityDetailsWithMotion, showInlineActivityHeaderActions };

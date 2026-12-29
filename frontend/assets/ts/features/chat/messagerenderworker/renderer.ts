@@ -116,7 +116,7 @@ class ChatMessageWorkerRenderer {
     renderAssistantBodyFromMessageHtml(inputArguments: AssistantBodyRenderArguments): string {
         const host = this.#createRenderHost(inputArguments);
         const segments = resolveRenderableSegments(inputArguments);
-        const contentHtml = renderTimelineMarkup(host, segments, { sortableTextTables: true });
+        const contentHtml = renderTimelineMarkup(host, segments, { groupSimilarActivities: inputArguments.groupSimilarActivities, sortableTextTables: true, imageWidgets: !inputArguments.suppressAssistantActivityWidgets });
         const widgetsHtml = inputArguments.suppressAssistantActivityWidgets ? '' : renderAssistantActivityWidgets(host, segments);
         return `${contentHtml}${widgetsHtml}${renderMessageFeedback(host, inputArguments.message)}`;
     }

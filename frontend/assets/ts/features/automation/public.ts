@@ -4,7 +4,7 @@
 export type { AutomationRealtimeUpdate, AutomationRunActivityServiceContract } from '@features/automation/runactivity/types.ts';
 export { AutomationApiService } from '@features/automation/AutomationApiService.ts';
 export type { AutomationApiClient } from '@features/automation/AutomationApiService.ts';
-export type { AutomationColor, AutomationDataService, AutomationDefinitionResponse, AutomationDefinitionsPageResponse, AutomationLatestRunResponse, AutomationMcpCatalogResponse, AutomationModelOption, AutomationModelSettings, AutomationOccurrenceKeyRequest, AutomationOccurrenceResponse, AutomationOccurrencesDeleteResponse, AutomationOccurrencesPageResponse, AutomationRunResponse, AutomationSchedulePreviewRequest, AutomationSchedulePreviewResponse, AutomationWorkspaceAccess, CreateAutomationRequest, UpdateAutomationRequest } from '@features/automation/contracts.ts';
+export type { AutomationColor, AutomationDataService, AutomationDefinitionResponse, AutomationDefinitionsPageResponse, AutomationMcpCatalogResponse, AutomationModelOption, AutomationOccurrenceResponse, AutomationOccurrencesDeleteResponse, AutomationOccurrencesPageResponse, AutomationRunResponse, AutomationSchedulePreviewRequest, AutomationSchedulePreviewResponse, CreateAutomationRequest, UpdateAutomationRequest } from '@features/automation/contracts.ts';
 export { parseAutomationModelOptions } from '@features/automation/modelOptions.ts';
 export { isAutomationActionId } from '@features/automation/actions.ts';
 export type { AutomationActionId } from '@features/automation/actions.ts';
@@ -52,4 +52,4 @@ export {
     AUTOMATION_ACTION_WINDOW_RUNS_TOGGLE_SELECTED
 } from '@features/automation/actions.ts';
 export { AUTOMATION_CALENDAR_SETTINGS_MODAL_ID, AUTOMATION_CONFIGURATION_MODAL_ID, AUTOMATION_OCCURRENCE_MODAL_ID, AUTOMATION_PARAMETERS_MODAL_ID } from '@features/automation/modals/constants.ts';
-export { queryAutomationMcpModalDisableableControls, queryAutomationMcpServerToggleInputs, queryAutomationMcpToolToggleInputs, requireAutomationMcpToolsEmpty, requireAutomationMcpToolsList } from '@features/automation/modals/mcpDom.ts';
+export { requireAutomationMcpToolsEmpty, requireAutomationMcpToolsList } from '@features/automation/modals/mcpDom.ts';

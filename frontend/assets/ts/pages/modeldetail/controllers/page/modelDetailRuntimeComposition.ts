@@ -13,10 +13,10 @@ import type { PageUi } from '@core/routing/pages/basepagecore/PageUi.ts';
 import type { PageCollapsibleCards } from '@core/routing/pages/basepagelayout/PageCollapsibleCards.ts';
 import type { PageStreaming } from '@core/routing/pages/basepagestreams/PageStreaming.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
-import type { ModelRecord } from '@core/types/modelTypes.ts';
-import { isBoolean, isNumber, isObject, isString } from '@core/typeGuards.ts';
+import { isBoolean, isNumber, isObject } from '@core/typeGuards.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
 import { i18n } from '@core/i18n/index.ts';
+import { isModelRuntimeLoaded } from '@core/models/modelStatus.ts';
 import { copyTextWithHostClipboardFeedback } from '@core/ui/notifications/clipboardCopy.ts';
 import type { NotificationType } from '@core/ui/notifications/notifications.ts';
 import { TestModalManager, type TestModalManagerHost } from '@features/modeldetail/public.ts';
@@ -29,7 +29,7 @@ import { isCollapseController, isTestModalLogStreamHandle } from '@pages/modelde
 import { ParameterStateManager } from '@pages/modeldetail/controllers/ParameterStateManager.ts';
 import { ParameterViewManager } from '@pages/modeldetail/controllers/ParameterViewManager.ts';
 import type { ParameterViewHost } from '@pages/modeldetail/controllers/parameterviewmanager/types.ts';
-import { getModelDetailDisplayName, getModelDetailPluginStatus, getModelDetailSourceModelId } from '@pages/modeldetail/controllers/page/state.ts';
+import { canStopModelDetailPlugin, getModelDetailDisplayName, getModelDetailPluginStatus } from '@pages/modeldetail/controllers/page/state.ts';
 import { toModelDetailIconOptions } from '@pages/modeldetail/rendering/modelDetailIconOptions.ts';
 
 interface ModelDetailRuntimeOwners {
@@ -94,19 +94,16 @@ const createTestModalDependencies = (owners: ModelDetailRuntimeOwners, streamMan
         model: {
             getDocument: () => owners.dom.getDocument(),
             getModel: () => owners.session.model,
-            get modelId() {
-                const identifier = owners.session.modelId;
-                return isString(identifier) && identifier.trim() ? identifier : null;
-            },
             modalPresenter: owners.modalPresenter,
             streamLogs: (source, handlers, options) => {
                 const handle = streamManager.connection.streamLogs(source, handlers, options ?? {});
                 if (!isTestModalLogStreamHandle(handle)) throw new Error('ModelDetailPage requires streamLogs handle with close()');
                 return handle;
             },
-            getPluginStatus: () => getModelDetailPluginStatus(owners.session.model),
-            getModelDisplayName: () => getModelDetailDisplayName(owners.session.model),
-            getModelSourceModelId: () => requireSourceModelId(owners.session.model)
+            getPluginStatus: () => getModelDetailPluginStatus(owners.session.model, owners.session.pluginSnapshot),
+            isModelLoaded: () => owners.session.model !== null && isModelRuntimeLoaded(status, owners.session.model),
+            canStopPlugin: () => canStopModelDetailPlugin(owners.session.model, owners.session.pluginSnapshot),
+            getModelDisplayName: () => getModelDetailDisplayName(owners.session.model)
         },
         view: {
             optionalUI: (selector, context) => owners.pageDom.optional(selector, context),
@@ -127,11 +124,9 @@ const createTestModalDependencies = (owners: ModelDetailRuntimeOwners, streamMan
         },
         workflow: {
             statusManager: {
-                allowedColors: status.listColors(),
+                getColor: (value) => status.getColor(value),
                 getDescription: (value) => status.getDescription(value),
-                normalizeStatus: (value) => status.normalizeStatus(value),
-                isError: (value) => status.isError(value),
-                createStatusBadge: (value, description) => createStatusBadge(owners, status.createStatusBadge(value, description))
+                isError: (value) => status.isError(value)
             },
             runWithBoundary: (name, functionValue) => owners.pageLifecycle.run(name, functionValue),
             createLogsCollapseController: (options) => {
@@ -155,19 +150,6 @@ const normalizeTimerOptions = (options?: JsonObject): { repeat?: boolean; immedi
 const requireTimer = (timerId: number | null): number => {
     if (timerId === null) throw new Error('ModelDetail test modal timer was not scheduled');
     return timerId;
-};
-
-const requireSourceModelId = (model: ModelRecord | null): string => {
-    const identifier = getModelDetailSourceModelId(model);
-    if (!isString(identifier) || !identifier.trim()) throw new Error('ModelDetailPage requires a model sourceModelId for test modal rendering');
-    return identifier;
-};
-
-const createStatusBadge = (owners: ModelDetailRuntimeOwners, badge: HTMLElement | string): HTMLElement => {
-    if (badge instanceof HTMLElement) return badge;
-    const element = owners.dom.getDocument().createElement('span');
-    owners.pageDom.updateText(element, badge);
-    return element;
 };
 
 const copyModelDetailText = async (owners: ModelDetailRuntimeOwners, value: string, options?: { notify?: (message: string, type: NotificationType) => void }): Promise<void> => {

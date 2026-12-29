@@ -1,6 +1,7 @@
 /* SoAI - Assistant message keyed child retention registry [frontend/assets/ts/features/chat/message/assistantKeyedChildRetention.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isPresenceExiting } from '@core/animations/presence/public.ts';
 import type { StreamChildItem } from '@features/chat/message/assistantKeyedPatchContracts.ts';
 import { ASSISTANT_BODY_KEY_ATTRIBUTE_NAME, ASSISTANT_BODY_SIGNATURE_ATTRIBUTE_NAME, formatAssistantBodySegmentSignature } from '@features/chat/message/assistantMessageMarkupParts.ts';
 
@@ -43,7 +44,7 @@ const orderedChildrenMatchKeys = (children: readonly HTMLElement[], orderedKeys:
 };
 
 const canSkipAssistantKeyedPatch = (inputArguments: { container: HTMLElement; orderedKeys: readonly string[]; desiredSignatureByKey: ReadonlyMap<string, string | null> }): boolean => {
-    const children = Array.from(inputArguments.container.children).filter((node): node is HTMLElement => node instanceof HTMLElement);
+    const children = Array.from(inputArguments.container.children).filter((node): node is HTMLElement => node instanceof HTMLElement && !isPresenceExiting(node));
     if (!orderedChildrenMatchKeys(children, inputArguments.orderedKeys)) {
         return false;
     }

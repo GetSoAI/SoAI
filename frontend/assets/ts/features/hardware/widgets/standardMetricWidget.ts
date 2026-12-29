@@ -163,7 +163,7 @@ const updateStandardWidgetDisplayValues = (inputArguments: StandardWidgetDisplay
     } else if (inputArguments.data && powerElement && powerUnit && isFiniteNumber(inputArguments.data.powerWatts) && inputArguments.data.powerWatts >= 0) {
         dom.setText(powerElement, formatPowerWatts(inputArguments.data.powerWatts, powerUnit.current));
     } else if (powerElement) {
-        dom.setText(powerElement, '');
+        dom.setText(powerElement, unavailableLabel());
     }
 
     const temperatureElement = inputArguments.elements['temperature'];
@@ -174,6 +174,7 @@ const updateStandardWidgetDisplayValues = (inputArguments: StandardWidgetDisplay
         } else {
             const rawTemperature = inputArguments.data && isFiniteNumber(inputArguments.data.temperature) && inputArguments.data.temperature >= 0 ? inputArguments.data.temperature : null;
             updateTemperatureDisplay(temperatureElement, rawTemperature, temperatureUnit.current);
+            if (rawTemperature === null) dom.setText(temperatureElement, unavailableLabel());
         }
     }
 };

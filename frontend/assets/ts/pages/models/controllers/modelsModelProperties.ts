@@ -1,10 +1,11 @@
 /* SoAI - Models page model properties [frontend/assets/ts/pages/models/controllers/modelsModelProperties.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isModelRecord, isModelDiscoveryItem, resolveModelsItemId } from '@pages/models/state/modelDiscoveryState.ts';
 import { resolveAssetPath } from '@core/assetPaths.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { canDeleteModelRecord, isProviderBackedModelRecord } from '@core/models/modelDeletionEligibility.ts';
-import { extractCleanModelId, resolveModelDisplayName, resolveModelItemCardId, resolveModelOriginId, resolveModelPluginName, resolveModelProviderName } from '@core/models/modelIdentity.ts';
+import { extractCleanModelId, resolveModelDisplayName, resolveModelOriginId, resolveModelPluginName, resolveModelProviderName } from '@core/models/modelIdentity.ts';
 import { resolveModelStatus } from '@core/models/modelStatus.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { capitalize } from '@core/primitives/text.ts';
@@ -40,19 +41,11 @@ const isModelObjectInput = (value: ModelPropertyInput): value is ModelRecord | R
     return true;
 };
 
-const isModelRecord = (value: ModelPropertyInput): value is ModelRecord => {
-    if (!isModelObjectInput(value)) return false;
-    const id = value['id'];
-    const name = value['name'];
-    const universalId = value['universalId'];
-    return isString(id) || isString(name) || isString(universalId);
-};
-
-const getModelPlugin = (model: ModelPropertyInput): string => (isModelRecord(model) ? resolveModelPluginName(model) : '');
+const getModelPlugin = (model: ModelPropertyInput): string => (isModelDiscoveryItem(model) ? model.plugin : isModelRecord(model) ? resolveModelPluginName(model) : '');
 
 const getModelProvider = (model: ModelPropertyInput): string => (isModelRecord(model) ? resolveModelProviderName(model) : '');
 
-const resolveModelsItemCardId = (model: ModelPropertyInput): string => (isModelRecord(model) ? resolveModelItemCardId(model) : '');
+const resolveModelsItemCardId = (model: ModelPropertyInput): string => resolveModelsItemId(model);
 
 const resolveModelEnabledToggleTarget = (model: ModelPropertyInput): ModelEnabledToggleTarget | null => {
     if (!isModelRecord(model)) {
@@ -88,7 +81,7 @@ const resolveModelEnabledToggleTarget = (model: ModelPropertyInput): ModelEnable
 
 const getModelOriginId = (model: ModelPropertyInput): string => (isModelRecord(model) ? resolveModelOriginId(model) : '');
 
-const getModelDisplayName = (model: ModelPropertyInput): string => (isModelRecord(model) ? resolveModelDisplayName(model) : '');
+const getModelDisplayName = (model: ModelPropertyInput): string => (isModelDiscoveryItem(model) ? model.name : isModelRecord(model) ? resolveModelDisplayName(model) : '');
 
 const extractCleanModelRuntimeId = (id: string): string => extractCleanModelId(id);
 
@@ -221,7 +214,7 @@ const getSortValue = (inputArguments: { model: ModelPropertyInput; field: string
     }
 };
 
-export { createModelsModelProperties, extractCleanModelId, formatStrategyLabel, getModelDisplayName, getModelIcon, getModelOriginId, getModelPlugin, getModelProvider, getModelStatus, getSortValue, isModelRecord, resolveGroupHeading, resolveModelEnabledToggleTarget, resolveModelsItemCardId };
+export { createModelsModelProperties, extractCleanModelId, formatStrategyLabel, getModelDisplayName, getModelIcon, getModelOriginId, getModelPlugin, getModelProvider, getModelStatus, getSortValue, resolveGroupHeading, resolveModelEnabledToggleTarget, resolveModelsItemCardId };
 export type { ModelEnabledToggleTarget, ModelPropertyInput };
 
 function createModelsModelProperties(dependencies: ModelsModelPropertiesDependencies): {

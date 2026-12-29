@@ -79,7 +79,6 @@ class DatabaseAPIKeysProtocol(Protocol):
 
     async def finalize_quota_reservation(
         self,
-        key_id: str,
         reservation: JSONDict,
         actual_units: int,
         now_ts: int,

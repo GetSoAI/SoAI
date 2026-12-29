@@ -1,12 +1,15 @@
 /* SoAI - Chat preview container layout ownership [frontend/assets/ts/features/chat/chatuimanager/previewLayout.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { parsePositiveCssPixelValue } from '@core/dom/attributes.ts';
+import { syncStyleProperty } from '@core/dom/patching.ts';
+import { getComputedStyleStrict } from '@core/environment/public.ts';
 import { isRtl } from '@core/layout/direction.ts';
 import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
 import { INTERFACE_SCALE_CHANGED_EVENT } from '@core/layout/interfaceScale.ts';
 import { clampNumber } from '@core/primitives/clampNumber.ts';
 import { CHAT_SELECTORS } from '@features/chat/chatConstants.ts';
-import { getElement } from '@features/chat/chatuimanager/dom.ts';
+import { getElement, getComposerInput } from '@features/chat/chatuimanager/dom.ts';
 import type { ChatUIManagerContext } from '@features/chat/chatuimanager/types.ts';
 import { acquireMainTimelineCoordinator } from '@features/chat/mainTimelineCoordinator.ts';
 
@@ -18,7 +21,14 @@ const CHAT_MAIN_CONTAINER_SELECTOR = '.chat-main-container';
 const CHAT_INPUT_ACTIONS_SELECTOR = '.chat-input-actions';
 const AGENT_MODE_POPUP_SELECTOR = '.agent-mode-popup';
 
-function applyPreviewsContainerInsets(context: ChatUIManagerContext, containerElement: HTMLElement, mainContainer: HTMLElement, inputWrapper: HTMLElement, chatInput: HTMLTextAreaElement, popupWidth: number, extraInlineStartPadding: number): void {
+export const measureRestingPreviewEdges = (container: HTMLElement): { top: number; bottom: number; height: number } => {
+    const { top, bottom, height } = measureLayoutBox(container);
+    const [, verticalTranslation] = getComputedStyleStrict(container).getPropertyValue('translate').split(' ');
+    const offset = parsePositiveCssPixelValue(verticalTranslation ?? null, 0);
+    return { top: top - offset, bottom: bottom - offset, height };
+};
+
+function applyPreviewsContainerInsets(containerElement: HTMLElement, mainContainer: HTMLElement, inputWrapper: HTMLElement, chatInput: HTMLTextAreaElement, popupWidth: number, extraInlineStartPadding: number): void {
     const mainContainerRect = measureLayoutBox(mainContainer);
     const wrapperRect = measureLayoutBox(inputWrapper);
     const inputRect = measureLayoutBox(chatInput);
@@ -35,20 +45,20 @@ function applyPreviewsContainerInsets(context: ChatUIManagerContext, containerEl
     const focusedInlineStartInset = Math.max(0, rawInlineStartInset + clampedPopupWidth + clampedExtraPadding);
     const inlineEndInset = Math.max(0, rawInlineEndInset);
 
-    context.dependencies.dom.setStyle(containerElement, CHAT_PREVIEWS_CONTAINER_BOTTOM_VAR, `calc(${bottomInset}px + var(--chat-previews-container-gap))`);
-    context.dependencies.dom.setStyle(containerElement, CHAT_PREVIEWS_CONTAINER_INLINE_START_VAR, `${inlineStartInset}px`);
-    context.dependencies.dom.setStyle(containerElement, CHAT_PREVIEWS_CONTAINER_FOCUS_INLINE_START_VAR, `${focusedInlineStartInset}px`);
-    context.dependencies.dom.setStyle(containerElement, CHAT_PREVIEWS_CONTAINER_INLINE_END_VAR, `${inlineEndInset}px`);
+    syncStyleProperty(containerElement, CHAT_PREVIEWS_CONTAINER_BOTTOM_VAR, `calc(${bottomInset}px + var(--chat-previews-container-gap))`);
+    syncStyleProperty(containerElement, CHAT_PREVIEWS_CONTAINER_INLINE_START_VAR, `${inlineStartInset}px`);
+    syncStyleProperty(containerElement, CHAT_PREVIEWS_CONTAINER_FOCUS_INLINE_START_VAR, `${focusedInlineStartInset}px`);
+    syncStyleProperty(containerElement, CHAT_PREVIEWS_CONTAINER_INLINE_END_VAR, `${inlineEndInset}px`);
 }
 
-function clearPreviewsContainerInsets(context: ChatUIManagerContext, containerElement: HTMLElement): void {
-    context.dependencies.dom.setStyle(containerElement, CHAT_PREVIEWS_CONTAINER_BOTTOM_VAR, null);
-    context.dependencies.dom.setStyle(containerElement, CHAT_PREVIEWS_CONTAINER_INLINE_START_VAR, null);
-    context.dependencies.dom.setStyle(containerElement, CHAT_PREVIEWS_CONTAINER_FOCUS_INLINE_START_VAR, null);
-    context.dependencies.dom.setStyle(containerElement, CHAT_PREVIEWS_CONTAINER_INLINE_END_VAR, null);
+function clearPreviewsContainerInsets(containerElement: HTMLElement): void {
+    syncStyleProperty(containerElement, CHAT_PREVIEWS_CONTAINER_BOTTOM_VAR, '');
+    syncStyleProperty(containerElement, CHAT_PREVIEWS_CONTAINER_INLINE_START_VAR, '');
+    syncStyleProperty(containerElement, CHAT_PREVIEWS_CONTAINER_FOCUS_INLINE_START_VAR, '');
+    syncStyleProperty(containerElement, CHAT_PREVIEWS_CONTAINER_INLINE_END_VAR, '');
 }
 
-export function setupPreviewsContainerLayout(context: ChatUIManagerContext, refreshAttachmentsPreview: () => void): void {
+export function setupPreviewsContainerLayout(context: ChatUIManagerContext, refreshDraftPreview: () => void): void {
     if (context.state.attachedFilesPreviewLayoutDisposer) {
         return;
     }
@@ -98,21 +108,19 @@ export function setupPreviewsContainerLayout(context: ChatUIManagerContext, refr
 
     const update = (): void => {
         if (!previewsContainer.isConnected || !inputElement.isConnected || !mainContainer.isConnected) {
-            clearPreviewsContainerInsets(context, previewsContainer);
-            return;
-        }
-        if (previewsContainer.classList.contains('u-hidden')) {
-            clearPreviewsContainerInsets(context, previewsContainer);
+            clearPreviewsContainerInsets(previewsContainer);
             return;
         }
 
-        const inputRect = measureLayoutBox(inputElement);
-        const previewsRect = measureLayoutBox(previewsContainer);
+        const activeInput = getComposerInput(context);
+        if (!(activeInput instanceof HTMLTextAreaElement)) return;
+        const inputRect = measureLayoutBox(activeInput);
+        const previewsRect = measureRestingPreviewEdges(previewsContainer);
         const verticalGap = inputRect.top - previewsRect.bottom;
         const extraInlineStartPadding = verticalGap > 0 ? verticalGap : 0;
 
-        applyPreviewsContainerInsets(context, previewsContainer, mainContainer, wrapper, inputElement, resolvePopupWidth(), extraInlineStartPadding);
-        refreshAttachmentsPreview();
+        applyPreviewsContainerInsets(previewsContainer, mainContainer, wrapper, activeInput, resolvePopupWidth(), extraInlineStartPadding);
+        refreshDraftPreview();
     };
 
     const scheduleUpdate = (): void => {
@@ -176,6 +184,6 @@ export function setupPreviewsContainerLayout(context: ChatUIManagerContext, refr
         observedPopup = null;
         coordinator.cancelFrame('previews-container-layout');
         coordinator.release();
-        clearPreviewsContainerInsets(context, previewsContainer);
+        clearPreviewsContainerInsets(previewsContainer);
     };
 }

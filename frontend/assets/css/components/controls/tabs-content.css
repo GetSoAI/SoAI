@@ -3,37 +3,21 @@
 
 @layer components {
     .tab-notify-badge {
+        --status-badge-color: var(--status-green);
+        --status-badge-min-height: var(--count-badge-size);
+        --status-badge-padding: var(--count-badge-padding);
+        --status-badge-font-size: var(--count-badge-font-size);
         position: absolute;
         top: 2px;
         inset-inline-end: -6px;
-        background: var(--accent-green);
-        color: var(--color-white);
-        font-size: var(--font-size-compact);
-        font-weight: 600;
-        padding: var(--space-05) var(--space-15);
-        border-radius: var(--border-radius);
-        min-width: 18px;
-        height: 18px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        border: var(--border-width-2) solid var(--glass-surface-interactive);
-        box-shadow: var(--glass-shadow-base);
+        min-width: var(--count-badge-size);
+        height: var(--count-badge-size);
+        letter-spacing: var(--tracking-0);
         z-index: var(--z-notification);
-        transition:
-            background-color var(--transition-fast),
-            border-color var(--transition-fast),
-            box-shadow var(--transition-fast),
-            transform var(--transition-fast);
     }
 
     .tab-notify-badge:empty {
         display: none;
-    }
-
-    .theme-dark .tab-notify-badge {
-        border-color: var(--bg-primary);
-        box-shadow: 0 2px 8px color-mix(in srgb, var(--color-black) 30%, transparent);
     }
 
     .tab-content {
@@ -52,15 +36,34 @@
         display: none;
     }
 
+    @container ui-viewport (width <= 768px) {
+        .tab-notify-badge {
+            top: 1px;
+            inset-inline-end: -4px;
+        }
+    }
+
+    @container ui-viewport (width <= 480px) {
+        .tab-notify-badge {
+            --status-badge-min-height: 14px;
+            --status-badge-font-size: var(--font-size-micro);
+            top: 0;
+            inset-inline-end: -3px;
+            min-width: 14px;
+            height: 14px;
+        }
+    }
+
     @media (prefers-contrast: more) {
-        .tabs-tab.is-active {
+        .tabs-tab.is-active,
+        .tabs-tab[aria-selected='true'] {
             border-width: var(--border-width-2);
         }
 
         .tab-notify-badge {
-            border: var(--border-width-1) solid currentcolor;
-            border-width: var(--border-width-2);
-            font-weight: 700;
+            --control-gel-border-color: currentcolor;
+            --status-badge-border-width: var(--border-width-2);
+            --status-badge-font-weight: 700;
         }
     }
 }

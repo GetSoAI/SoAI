@@ -1,13 +1,14 @@
 /* SoAI - Automation page pager gesture recognizer controller [frontend/assets/ts/pages/automation/controllers/pager/PagerGestureRecognizerController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { clampNumber } from '@core/primitives/clampNumber.ts';
-import { measureLayoutPoint } from '@core/layout/elementGeometry.ts';
+import { measureLayoutBox, measureLayoutPoint } from '@core/layout/elementGeometry.ts';
+import { bindDragLifecycle, createDragClickSuppression } from '@core/ui/controls/dragGesture.ts';
 
 type PagerCommitDirection = -1 | 1;
 
 interface PagerGestureCallbacks {
-    onDragStart: (pointerType: string) => void;
+    onPointerStart: () => void;
+    onDragStart: () => void;
     onDragMove: (deltaPx: number) => number;
     onDragCancel: () => void;
     onDragCommit: (commit: PagerCommitDirection | null, velocityPxMs: number) => void;
@@ -29,22 +30,18 @@ class PagerGestureRecognizerController {
     readonly #dependencies: PagerGestureRecognizerControllerDependencies;
     #pointerId: number | null = null;
     #dragging = false;
-    #axisLocked = false;
     #startX = 0;
     #startY = 0;
     #pagingDelta = 0;
+    readonly #clickSuppression = createDragClickSuppression();
+    #unbind: (() => void) | null = null;
+    #connectionSignal: AbortSignal | null = null;
     #velocitySamples: { t: number; y: number }[] = [];
-    readonly #onPointerDown = (event: PointerEvent): void => {
-        this.#handlePointerDown(event);
-    };
-    readonly #onPointerMove = (event: PointerEvent): void => {
-        this.#handlePointerMove(event);
-    };
-    readonly #onPointerUp = (event: PointerEvent): void => {
-        this.#handlePointerUp(event);
-    };
-    readonly #onPointerCancel = (event: PointerEvent): void => {
-        this.#handlePointerCancel(event);
+    readonly disconnect = (): void => {
+        this.#connectionSignal?.removeEventListener('abort', this.disconnect);
+        this.#connectionSignal = null;
+        this.#unbind?.();
+        this.#unbind = null;
     };
 
     constructor(dependencies: PagerGestureRecognizerControllerDependencies) {
@@ -52,32 +49,59 @@ class PagerGestureRecognizerController {
     }
 
     connect(signal: AbortSignal): void {
+        if (signal.aborted || this.#unbind) return;
+        this.#connectionSignal = signal;
         const viewport = this.#dependencies.viewport;
-        viewport.addEventListener('pointerdown', this.#onPointerDown, { signal });
-        viewport.addEventListener('pointermove', this.#onPointerMove, { signal });
-        viewport.addEventListener('pointerup', this.#onPointerUp, { signal });
-        viewport.addEventListener('pointercancel', this.#onPointerCancel, { signal });
+        this.#unbind = bindDragLifecycle(viewport.ownerDocument, {
+            pointerDown: (event) => {
+                if (event instanceof PointerEvent) this.#handlePointerDown(event);
+            },
+            pointerMove: (event) => {
+                if (event instanceof PointerEvent) this.#handlePointerMove(event);
+            },
+            active: () => (this.#pointerId === null ? null : { pointerId: this.#pointerId, dragging: this.#dragging, captureTarget: viewport }),
+            finish: () => this.#handlePointerUp(),
+            cancel: () => this.cancel(),
+            suppression: this.#clickSuppression
+        });
+        signal.addEventListener('abort', this.disconnect, { once: true });
     }
 
     isDragging(): boolean {
         return this.#dragging;
     }
 
+    cancel(): void {
+        const wasDragging = this.#dragging;
+        this.#releaseCapture();
+        if (wasDragging) this.#dependencies.callbacks.onDragCancel();
+    }
+
     #handlePointerDown(event: PointerEvent): void {
-        if (this.#dependencies.isLocked() || this.#dragging) {
+        if (!event.isPrimary) {
+            this.cancel();
+            return;
+        }
+        if (event.defaultPrevented || this.#dependencies.isLocked() || this.#pointerId !== null) {
             return;
         }
         if (event.pointerType === 'mouse' && event.button !== 0) {
             return;
         }
         const target = event.target;
-        if (target instanceof Element && target.closest('button, a, input, textarea, select')) {
+        if (!(target instanceof Element) || !this.#dependencies.viewport.contains(target)) return;
+        this.#dependencies.callbacks.onPointerStart();
+        this.#clickSuppression.clear();
+        if (target.closest(event.pointerType === 'mouse' ? 'button, a, input, textarea, select, [contenteditable="true"]' : 'input, textarea, select, [contenteditable="true"]')) {
             return;
+        }
+        const point = measureLayoutPoint(event, this.#dependencies.viewport);
+        if (target instanceof HTMLElement && (target.scrollHeight > target.clientHeight || target.scrollWidth > target.clientWidth)) {
+            const bounds = measureLayoutBox(target);
+            if (point.x < bounds.left + target.clientLeft || point.x >= bounds.left + target.clientLeft + target.clientWidth || point.y >= bounds.top + target.clientTop + target.clientHeight) return;
         }
         this.#pointerId = event.pointerId;
         this.#dragging = false;
-        this.#axisLocked = false;
-        const point = measureLayoutPoint(event, this.#dependencies.viewport);
         this.#startX = point.x;
         this.#startY = point.y;
         this.#pagingDelta = 0;
@@ -88,23 +112,27 @@ class PagerGestureRecognizerController {
         if (this.#pointerId !== event.pointerId) {
             return;
         }
+        if (this.#dependencies.isLocked()) {
+            this.cancel();
+            return;
+        }
         const point = measureLayoutPoint(event, this.#dependencies.viewport);
         const dx = point.x - this.#startX;
         const dy = point.y - this.#startY;
-        if (!this.#axisLocked) {
+        if (!this.#dragging) {
             const absDx = Math.abs(dx);
             const absDy = Math.abs(dy);
             if (Math.max(absDx, absDy) < DRAG_AXIS_LOCK_PX) {
                 return;
             }
             if (absDy <= absDx) {
-                this.#abort(event);
+                this.cancel();
                 return;
             }
-            this.#axisLocked = true;
             this.#dragging = true;
+            this.#clickSuppression.suppress(this.#dependencies.viewport);
             this.#dependencies.viewport.setPointerCapture(event.pointerId);
-            this.#dependencies.callbacks.onDragStart(event.pointerType);
+            this.#dependencies.callbacks.onDragStart();
         }
         const now = performance.now();
         this.#velocitySamples.push({ t: now, y: point.y });
@@ -115,20 +143,15 @@ class PagerGestureRecognizerController {
             }
             this.#velocitySamples.shift();
         }
-        const height = this.#dependencies.getViewportHeightPx();
-        const clamped = clampNumber(dy, -height, height);
-        this.#pagingDelta = this.#dependencies.callbacks.onDragMove(clamped);
+        this.#pagingDelta = this.#dependencies.callbacks.onDragMove(dy);
         event.preventDefault();
     }
 
-    #handlePointerUp(event: PointerEvent): void {
-        if (this.#pointerId !== event.pointerId) {
-            return;
-        }
+    #handlePointerUp(): void {
         const wasDragging = this.#dragging;
         const paging = this.#pagingDelta;
         const velocity = this.#resolveVelocityPxPerMs();
-        this.#releaseCapture(event);
+        this.#releaseCapture();
         if (!wasDragging) {
             return;
         }
@@ -148,29 +171,12 @@ class PagerGestureRecognizerController {
         this.#dependencies.callbacks.onDragCommit(direction, velocity);
     }
 
-    #handlePointerCancel(event: PointerEvent): void {
-        if (this.#pointerId !== event.pointerId) {
-            return;
-        }
-        const wasDragging = this.#dragging;
-        this.#releaseCapture(event);
-        if (wasDragging) {
-            this.#dependencies.callbacks.onDragCancel();
-        }
-    }
-
-    #abort(event: PointerEvent): void {
-        this.#releaseCapture(event);
-    }
-
-    #releaseCapture(event: PointerEvent): void {
+    #releaseCapture(): void {
         const viewport = this.#dependencies.viewport;
-        if (viewport.hasPointerCapture(event.pointerId)) {
-            viewport.releasePointerCapture(event.pointerId);
-        }
+        const pointerId = this.#pointerId;
         this.#pointerId = null;
         this.#dragging = false;
-        this.#axisLocked = false;
+        if (pointerId !== null && viewport.hasPointerCapture(pointerId)) viewport.releasePointerCapture(pointerId);
     }
 
     #resolveVelocityPxPerMs(): number {
@@ -179,7 +185,7 @@ class PagerGestureRecognizerController {
         }
         const first = this.#velocitySamples[0];
         const last = this.#velocitySamples[this.#velocitySamples.length - 1];
-        if (first === undefined || last === undefined) {
+        if (first === undefined || last === undefined || performance.now() - last.t > VELOCITY_WINDOW_MS) {
             return 0;
         }
         const dt = last.t - first.t;

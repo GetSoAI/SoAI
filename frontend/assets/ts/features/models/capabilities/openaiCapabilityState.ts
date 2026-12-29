@@ -23,18 +23,12 @@ interface OpenAICapabilityOverrideApi {
     replaceOpenAICapabilityOverrides: (modelId: string, payload: OpenAICapabilityOverrideReplaceRequest) => Promise<SuccessfulMutationResponse>;
 }
 
-const OPENAI_CAPABILITY_OVERRIDE_MODES: readonly OpenAICapabilityOverrideMode[] = ['auto', 'enabled', 'disabled'];
-
-const isOpenAICapabilityOverrideMode = (value: string): value is OpenAICapabilityOverrideMode => value === 'auto' || value === 'enabled' || value === 'disabled';
-
-const normalizeOverrideToken = (value: string): string => normalizeOpenAICapabilityToken(value);
-
 const readOverrideTokens = (section: JsonValue | undefined, category: OpenAICapabilityOverrideCategory): string[] => {
     if (!isJsonObject(section)) {
         return [];
     }
     return filterStringArrayValue(section[category])
-        .map((entry) => normalizeOverrideToken(entry))
+        .map((entry) => normalizeOpenAICapabilityToken(entry))
         .filter((token: string): boolean => Boolean(token) && isSafeOpenAICapabilityToken(token));
 };
 
@@ -58,7 +52,7 @@ const extractOpenAICapabilityOverrideMap = (overrides: JsonValue | null | undefi
     return result;
 };
 
-const resolveOpenAICapabilityOverrideMode = (source: OpenAICapabilityOverrideMap, category: OpenAICapabilityOverrideCategory, token: string): OpenAICapabilityOverrideMode => source.get(category)?.get(normalizeOverrideToken(token)) ?? 'auto';
+const resolveOpenAICapabilityOverrideMode = (source: OpenAICapabilityOverrideMap, category: OpenAICapabilityOverrideCategory, token: string): OpenAICapabilityOverrideMode => source.get(category)?.get(normalizeOpenAICapabilityToken(token)) ?? 'auto';
 
 const hasOpenAICapabilityOverrides = (source: OpenAICapabilityOverrideMap): boolean => source.size > 0;
 
@@ -106,7 +100,7 @@ const hasOpenAICapabilityOverrideChanges = (state: OpenAICapabilityOverrideState
 };
 
 const setOpenAICapabilityOverrideMode = (state: OpenAICapabilityOverrideState, category: OpenAICapabilityOverrideCategory, token: string, mode: OpenAICapabilityOverrideMode): void => {
-    const normalizedToken = normalizeOverrideToken(token);
+    const normalizedToken = normalizeOpenAICapabilityToken(token);
     if (!isSafeOpenAICapabilityToken(normalizedToken)) {
         throw new Error('OpenAI capability override token is invalid');
     }
@@ -152,5 +146,5 @@ const saveOpenAICapabilityOverrideState = async (dependencies: { api: OpenAICapa
     return { ...model, openaiCapabilitiesOverrides: buildOpenAICapabilityOverridesPayload(submitted.current) };
 };
 
-export { OPENAI_CAPABILITY_OVERRIDE_CATEGORIES, OPENAI_CAPABILITY_OVERRIDE_MODES, createOpenAICapabilityOverrideState, discardOpenAICapabilityOverrideChanges, hasOpenAICapabilityOverrideChanges, hasOpenAICapabilityOverrides, isOpenAICapabilityOverrideCategory, isOpenAICapabilityOverrideConflict, isOpenAICapabilityOverrideMode, isSafeOpenAICapabilityToken, normalizeOverrideToken, resetOpenAICapabilityOverrideState, resolveOpenAICapabilityOverrideMode, saveOpenAICapabilityOverrideState, setOpenAICapabilityOverrideMode };
+export { OPENAI_CAPABILITY_OVERRIDE_CATEGORIES, createOpenAICapabilityOverrideState, discardOpenAICapabilityOverrideChanges, hasOpenAICapabilityOverrideChanges, hasOpenAICapabilityOverrides, isOpenAICapabilityOverrideCategory, isOpenAICapabilityOverrideConflict, isSafeOpenAICapabilityToken, resetOpenAICapabilityOverrideState, resolveOpenAICapabilityOverrideMode, saveOpenAICapabilityOverrideState, setOpenAICapabilityOverrideMode };
 export type { OpenAICapabilityOverrideApi, OpenAICapabilityOverrideCategory, OpenAICapabilityOverrideMap, OpenAICapabilityOverrideMode, OpenAICapabilityOverrideReplaceRequest, OpenAICapabilityOverrideSet, OpenAICapabilityOverrideState };

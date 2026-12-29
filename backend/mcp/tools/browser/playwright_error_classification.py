@@ -8,6 +8,7 @@ import re
 __all__ = (
     "CHROME_INTERNAL_ERROR_URL",
     "is_browser_target_closed_error",
+    "is_browser_target_lost_error",
     "is_chrome_internal_error_url",
     "is_download_starting_error",
     "is_download_starting_message",
@@ -26,6 +27,10 @@ _CHROMIUM_NET_ERROR_CODE_PATTERN_TEXT = r"\bnet::(ERR_[A-Z0-9_]+)"
 _NAVIGATION_TIMEOUT_PATTERN_TEXT = r"\btimeout \d+ms exceeded\b"
 _URL_TOKEN_PATTERN_TEXT = r"\b[a-z][a-z0-9+.-]*:\S+"
 _TARGET_CLOSED_WORD_PATTERN_TEXT = r"\b(?:closed|crashed)\b"
+_TARGET_LOST_PATTERN_TEXT = (
+    r"^(?:\w+\.\w+: )?(?:target|page|browser|session|frame|pipe|connection|playwright)\b"
+    r"[^:'\"`]*\b(?:closed|crashed)\b"
+)
 
 _TRANSIENT_SNAPSHOT_ERROR_SNIPPETS: tuple[str, ...] = (
     "frame was detached",
@@ -102,6 +107,17 @@ def is_browser_target_closed_error(exception: BaseException) -> bool:
         flags=re.IGNORECASE,
     )
     return re.search(_TARGET_CLOSED_WORD_PATTERN_TEXT, first_line, re.IGNORECASE) is not None
+
+
+def is_browser_target_lost_error(exception: BaseException) -> bool:
+    return (
+        re.search(
+            _TARGET_LOST_PATTERN_TEXT,
+            _first_error_message_line(exception),
+            re.IGNORECASE,
+        )
+        is not None
+    )
 
 
 def is_transient_snapshot_error(exception: BaseException) -> bool:

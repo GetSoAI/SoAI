@@ -13,9 +13,7 @@ from core.errors.exception_logging import log_exception, log_handled_exception
 from core.errors.exceptions import ApiError, ValidationError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.logging.trace import get_logger
-from core.state.access import AccessAction
 from features.api.routes.system.events.internal_protocols import WebSocketMessageTypes
-from features.api.routes.system.events.permissions import SNAPSHOT_PERMISSION_RULES
 from features.api.routes.system.events.snapshots.error_events import (
     send_permission_error,
     send_snapshot_error_event,
@@ -23,11 +21,12 @@ from features.api.routes.system.events.snapshots.error_events import (
 from features.api.routes.system.events.snapshots.payloads import (
     build_snapshot_response_event,
 )
-from features.api.routes.system.events.snapshots.resource_registry import (
-    resolve_snapshot_handler,
+from features.api.routes.system.events.websocket_resource_registry import (
+    RESOURCE_POWER_OPERATIONS,
+    resolve_websocket_resource,
 )
 from features.api.runtime.event_enqueue import enqueue_correlated_event
-from features.api.streaming.websocket import WebsocketConnection
+from features.api.streaming.websocket import WebsocketConnection, websocket_actions_allow
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
@@ -137,12 +136,12 @@ async def handle_snapshot_request(
     delivery_shutdown_event = shutdown_event if shutdown_event is not None else asyncio.Event()
     try:
         resource, snapshot_id, handler_payload = _parse_snapshot_request_envelope(data)
-        required_permission: AccessAction | None = None
-        for allowed_resource, permission in SNAPSHOT_PERMISSION_RULES:
-            if resource == allowed_resource:
-                required_permission = permission
-                break
-        if not required_permission or required_permission not in connection.granted_actions:
+        registration = resolve_websocket_resource(resource)
+        if (
+            registration is None
+            or (registration[1] is None and resource != RESOURCE_POWER_OPERATIONS)
+            or not websocket_actions_allow(connection.granted_actions, registration[0])
+        ):
             await send_permission_error(
                 resource,
                 snapshot_id,
@@ -152,8 +151,8 @@ async def handle_snapshot_request(
                 delivery_shutdown_event,
             )
             return
-        handler = resolve_snapshot_handler(resource)
-        if not handler:
+        _, handler, _ = registration
+        if handler is None:
             raise ValidationError(f"Unknown resource: {resource}")
         handler_snapshot_data: JSONValue = await handler(handler_payload, connection, websocket)
         response_event = build_snapshot_response_event(resource, snapshot_id, handler_snapshot_data)

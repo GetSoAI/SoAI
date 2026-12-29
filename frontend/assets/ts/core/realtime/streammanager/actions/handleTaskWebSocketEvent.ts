@@ -90,6 +90,7 @@ const handleTaskWebSocketEvent = (options: HandleTaskWebSocketEventOptions): voi
     }
 
     if (eventType === WEBSOCKET_EVENT_TYPES.TASK_PROGRESS) {
+        if (payload['studio_inference_progress'] !== undefined) return;
         const taskId = toTrimmedString(payload['task_id']);
         if (!taskId) {
             return;

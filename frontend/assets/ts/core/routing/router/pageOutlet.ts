@@ -15,9 +15,8 @@ interface RouterLifecycleDependencies {
     navigationPresentation?: () => NavigationPresentation;
     dom: { getBody: () => HTMLElement };
     stateManager: { setTabState: (key: string, value: JsonValue | null | undefined) => void };
-    cleanupManager: { cleanupAll: () => Promise<void> };
     closeOpenModals: (owner: PageMountScope | null) => number;
-    queryUI: (selector: string) => Element[];
+    prepareModalClose: (owner: PageMountScope | null) => { restore: () => void; whenClosed: Promise<void> };
     emitRouterEvent: (stage: string, data?: Record<string, string | null>, severity?: string) => void;
 }
 
@@ -139,7 +138,7 @@ const pushRouteState = (historyApi: History, targetPath: string, title: string, 
 
 const updateBodyPageClass = (dependencies: RouterLifecycleDependencies, route: RouteDefinition): void => {
     const componentName = toTrimmedString(route.component);
-    if (!componentName || !isString(componentName)) return;
+    if (!componentName) return;
     let body: HTMLElement;
     try {
         body = dependencies.dom.getBody();
@@ -151,13 +150,6 @@ const updateBodyPageClass = (dependencies: RouterLifecycleDependencies, route: R
     const remove = Array.from(body.classList).filter((cls) => cls.startsWith('page-'));
     if (remove.length) body.classList.remove(...remove);
     body.classList.add(`page-${toLowerCase(componentName).replace(/[^a-z0-9]+/g, '-')}`);
-
-    const scope = toTrimmedString(componentName);
-    if (scope) {
-        body.setAttribute('data-page-scope', scope);
-    } else {
-        body.removeAttribute('data-page-scope');
-    }
 
     if (route.layout.scrollToTopAction === false) {
         body.setAttribute('data-scroll-top-action', 'disabled');

@@ -12,9 +12,6 @@ from core.plugins.protocols import PluginManagerProtocol
 from core.types.json_value import copy_json_dict
 from core.validation.integers import is_strict_int
 from orchestrator.internal_protocols import OrchestratorCapacityProtocol
-from orchestrator.lifecycle.service_interfaces.internal_protocols import (
-    OrchestratorLifecycleCoordinatorProtocol,
-)
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
@@ -33,7 +30,6 @@ DEFAULT_CONCURRENCY_LIMIT: int = 4
 @dataclass(frozen=True, slots=True)
 class SchedulerCapacityDependencies:
     capacity: OrchestratorCapacityProtocol
-    lifecycle: OrchestratorLifecycleCoordinatorProtocol
     plugin_manager: PluginManagerProtocol
     concurrency_config: JSONDict | None
 
@@ -41,7 +37,6 @@ class SchedulerCapacityDependencies:
         require_dependencies(
             owner="SchedulerCapacityDependencies",
             capacity=self.capacity,
-            lifecycle=self.lifecycle,
             plugin_manager=self.plugin_manager,
         )
 
@@ -116,17 +111,3 @@ class SchedulerCapacity:
             return
         limit = await self.get_concurrency_limit_for_plugin(plugin_name)
         await self._deps.capacity.ensure_plugin_capacity(plugin_name, limit, 1)
-
-    async def snapshot_outstanding_counts(self, plugin_names: set[str]) -> dict[str, int]:
-        if not plugin_names:
-            return {}
-        state_snapshot = await self._deps.lifecycle.watchers.get_plugin_states_snapshot(
-            plugin_names,
-        )
-        queue_sizes = await self._deps.capacity.get_queue_sizes(list(plugin_names))
-        outstanding: dict[str, int] = {}
-        for name in plugin_names:
-            state = state_snapshot.get(name)
-            active = len(state.active_tasks) if state is not None else 0
-            outstanding[name] = active + queue_sizes.get(name, 0)
-        return outstanding

@@ -34,7 +34,7 @@ from webui.manager.wallpaper_storage_files import (
     resolve_latest_wallpaper_file,
 )
 from webui.manager.wallpaper_upload_validation import (
-    validate_staged_image_file,
+    validate_staged_wallpaper_file,
 )
 
 if TYPE_CHECKING:
@@ -159,7 +159,7 @@ class WallpaperManager:
     ) -> None:
         settings = self._resolve_settings()
         safe_filename = secure_filename(original_filename or "")
-        validated_image = await validate_staged_image_file(
+        validated_file = await validate_staged_wallpaper_file(
             staged_file_path=staged_file_path,
             filename=safe_filename,
             content_type=content_type,
@@ -168,10 +168,10 @@ class WallpaperManager:
         )
         await self._finalize_staged_wallpaper(
             staged_file_path=staged_file_path,
-            extension=validated_image.extension,
+            extension=validated_file.extension,
             cancellation_token=cancellation_token,
             settings=settings,
-            required_bytes=validated_image.size_bytes,
+            required_bytes=validated_file.size_bytes,
         )
 
     async def set_wallpaper_from_url(
@@ -229,7 +229,7 @@ class WallpaperManager:
                 )
                 filename_from_url = os.path.basename(result.final_url.split("?", maxsplit=1)[0])
                 safe_filename = secure_filename(filename_from_url or "")
-                validated_image = await validate_staged_image_file(
+                validated_file = await validate_staged_wallpaper_file(
                     staged_file_path=staged_file_path,
                     filename=safe_filename,
                     content_type=result.content_type,
@@ -238,10 +238,10 @@ class WallpaperManager:
                 )
                 await self._finalize_staged_wallpaper(
                     staged_file_path=staged_file_path,
-                    extension=validated_image.extension,
+                    extension=validated_file.extension,
                     cancellation_token=token,
                     settings=settings,
-                    required_bytes=validated_image.size_bytes,
+                    required_bytes=validated_file.size_bytes,
                 )
                 staged_file_path = None
         finally:

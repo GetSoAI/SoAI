@@ -59,13 +59,6 @@
         align-self: stretch;
     }
 
-    .clipboard-hidden {
-        position: fixed;
-        opacity: 0;
-        pointer-events: none;
-        z-index: var(--z-layer-background);
-    }
-
     .u-grid {
         display: grid;
         gap: var(--space-4);
@@ -126,7 +119,7 @@
     }
 
     @container ui-viewport (width <= 640px) {
-        .u-hide-mobile-portrait {
+        :where(body:not(:has(> .page-workspace[data-pane-split='true'], > .app-container > .page-workspace[data-pane-split='true']))) .u-hide-mobile-portrait {
             display: none;
         }
 

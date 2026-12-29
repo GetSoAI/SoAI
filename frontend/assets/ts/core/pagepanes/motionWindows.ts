@@ -14,7 +14,7 @@ interface PagePaneLayerMotion {
     readonly root: readonly [number, number];
     readonly frame: readonly [number, number];
     readonly content: readonly [number, number];
-    readonly lift: number;
+    readonly lift: readonly [number, number];
 }
 
 interface PagePaneLayerShift {
@@ -40,12 +40,12 @@ const resolvePagePaneLayerShift = (box: GeometryBox, window: PagePaneSpan, ancho
 
 const isPagePaneWindowBounded = (spans: readonly PagePaneSpan[], bounds: GeometryBox, rtl: boolean): boolean => spans.every((span) => (rtl ? span.left <= bounds.left + PAGE_PANE_WINDOW_TOLERANCE_PX : span.right >= bounds.right - PAGE_PANE_WINDOW_TOLERANCE_PX));
 
-const resolvePagePaneLayerMotion = (box: GeometryBox, origin: PagePaneSpan, target: PagePaneSpan, anchor: PagePaneAnchor, bounds: GeometryBox, rtl: boolean, lift: number): PagePaneLayerMotion | null => {
+const resolvePagePaneLayerMotion = (box: GeometryBox, origin: PagePaneSpan, target: PagePaneSpan, anchor: PagePaneAnchor, bounds: GeometryBox, rtl: boolean, lift: readonly [number, number]): PagePaneLayerMotion | null => {
     const bounded = isPagePaneWindowBounded([origin, target], bounds, rtl);
     const first = resolvePagePaneLayerShift(box, origin, anchor, rtl, bounded);
     const last = resolvePagePaneLayerShift(box, target, anchor, rtl, bounded);
     const motion: PagePaneLayerMotion = { root: [first.root, last.root], frame: [first.frame, last.frame], content: [first.content, last.content], lift };
-    const moves = [...motion.root, ...motion.frame, ...motion.content, lift].some((value) => Math.abs(value) > PAGE_PANE_WINDOW_TOLERANCE_PX);
+    const moves = [...motion.root, ...motion.frame, ...motion.content, ...lift].some((value) => Math.abs(value) > PAGE_PANE_WINDOW_TOLERANCE_PX);
     return moves ? motion : null;
 };
 

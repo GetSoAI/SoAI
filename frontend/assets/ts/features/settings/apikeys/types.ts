@@ -3,8 +3,7 @@
 
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import type { ApiKeyAssignmentResponse, ApiKeyCreateRequest, ApiKeyDeleteAllResponse, ApiKeyRevokeResponse, ApiKeySecretResponse } from '@core/api/contracts/apiKeyContracts.ts';
-import type { ApiKeyQuotaUpdateRequest } from '@core/api/contracts/apiKeyQuotaContracts.ts';
-import type { ToggleLabelState } from '@core/toggleSwitch.ts';
+import type { ApiKeyQuotaEditorData, ApiKeyQuotaUpdateRequest } from '@core/api/contracts/apiKeyQuotaContracts.ts';
 import type { DomEventHost, DomMutationHost, DomQueryHost, ExecutionHost, NotificationHost, SearchHost } from '@core/ui/controllerHosts.ts';
 import type { ApiKey, ApiKeyQuotaSummary } from '@core/settings/contracts.ts';
 import type { SignalOptions } from '@core/api/requestOptions.ts';
@@ -23,7 +22,7 @@ interface ApiKeysManagerApiHost {
     rotateApiKey: (keyId: string) => Promise<ApiKeySecretResponse>;
     deleteApiKey: (keyId: string) => Promise<void>;
     deleteAllApiKeys: () => Promise<ApiKeyDeleteAllResponse>;
-    getApiKeyQuota: (keyId: string) => Promise<ApiKeyQuotaSummary>;
+    getApiKeyQuota: (keyId: string) => Promise<ApiKeyQuotaEditorData>;
     updateApiKeyQuota: (keyId: string, payload: ApiKeyQuotaUpdateRequest) => Promise<ApiKeyQuotaSummary>;
     listApiKeyQuotaStatus: (options?: SignalOptions) => Promise<Record<string, ApiKeyQuotaSummary>>;
     assignApiKeyToUser: (keyId: string, userId: number) => Promise<ApiKeyAssignmentResponse>;
@@ -46,7 +45,6 @@ interface ApiKeysManagerExecutionHost extends ExecutionHost {
 interface ApiKeysManagerStateHost {
     getApiKeys: () => ApiKey[];
     setApiKeys: (keys: ApiKey[]) => void;
-    getApiKeyQuotaSummaries: () => Record<string, ApiKeyQuotaSummary>;
     setApiKeyQuotaSummaries: (summaries: Record<string, ApiKeyQuotaSummary>) => void;
     getApiKeyQuotaSummary: (keyId: string) => ApiKeyQuotaSummary | null;
     getShowRevokedKeys: () => boolean;
@@ -70,4 +68,4 @@ interface ApiKeysViewRenderHost {
 
 type ApiKeysDomResolverHost = DomQueryHost;
 
-export type { ApiKeysManagerDependencies, ApiKeyOperation, ApiKeysManagerHost, ApiKeysViewRenderHost, ApiKeysDomResolverHost, ApiKey, ToggleLabelState };
+export type { ApiKeysManagerDependencies, ApiKeyOperation, ApiKeysManagerHost, ApiKeysViewRenderHost, ApiKeysDomResolverHost, ApiKey };

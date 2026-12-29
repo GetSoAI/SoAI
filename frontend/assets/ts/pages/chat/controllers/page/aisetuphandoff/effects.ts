@@ -5,7 +5,8 @@ import type { ConversationModelSettingsUpdate } from '@core/chat/executionSettin
 import { i18n } from '@core/i18n/index.ts';
 import { isAiSetupHandoffRequest } from '@core/routing/router/aiSetupRoutes.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
-import { isChatConversationSettingsWritable, isConversationEmpty, readConversationIdFromRouteParameters, type Conversation } from '@features/chat/public.ts';
+import { readConversationIdFromRouteParameters } from '@core/chat/chatRoutes.ts';
+import { isChatConversationSettingsWritable, isConversationEmpty, type Conversation } from '@features/chat/public.ts';
 import type { ChatPageStorageSource } from '@pages/chat/controllers/chatpage/construction/baseHost.ts';
 
 interface ChatAiSetupHandoffHost {
@@ -16,7 +17,7 @@ interface ChatAiSetupHandoffHost {
     createConversation(): Promise<void>;
     selectPrimaryModel(modelId: string): Promise<boolean>;
     isSelectableModel(modelId: string): boolean;
-    updateConversationSettings(conversationId: string, patch: ConversationModelSettingsUpdate): Promise<void>;
+    applyTrialSettings(conversationId: string, patch: ConversationModelSettingsUpdate): Promise<void>;
     refreshConversationSettings(conversationId: string): void;
 }
 
@@ -49,7 +50,7 @@ const applyChatAiSetupHandoff = async (host: ChatAiSetupHandoffHost, parameters:
     if (!isReusableTrialConversation(trialConversation)) return false;
     if (!(await host.selectPrimaryModel(modelId))) return false;
     if (host.isCancelled() || host.currentConversation()?.id !== trialConversation.id) return false;
-    await host.updateConversationSettings(trialConversation.id, buildModelTrialConversationSettings());
+    await host.applyTrialSettings(trialConversation.id, buildModelTrialConversationSettings());
     if (host.isCancelled() || host.currentConversation()?.id !== trialConversation.id) return false;
     clearPendingHandoff(host);
     host.refreshConversationSettings(trialConversation.id);

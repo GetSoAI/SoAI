@@ -4,20 +4,18 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.concurrency.lock_registry import (
     TTLAsyncLockRegistry,
     TTLAsyncLockRegistryDependencies,
 )
-from core.di.validation import require_dependencies
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import StateError
-from core.events.protocols import EventBusProtocol
 from core.events.types_system import ChatStreamActivityChangedEvent
 from core.logging.trace import get_logger
+from features.api.runtime.chat_stream_registry_dependencies import ChatStreamRegistryDependencies
 from features.api.runtime.chat_stream_registry_types import (
     ChatStreamCancellationIntent,
     ChatStreamRegistrySnapshot,
@@ -33,7 +31,6 @@ if TYPE_CHECKING:
 __all__ = (
     "ChatStreamCancellationIntent",
     "ChatStreamRegistry",
-    "ChatStreamRegistryDependencies",
     "ChatStreamRegistrySnapshot",
     "ChatStreamReservation",
     "chat_stream_registry_slot_accepts_runtime",
@@ -44,17 +41,10 @@ OPERATION_PUBLISH_REGISTRATION = "api_runtime.chat_stream_registry.register.publ
 OPERATION_PUBLISH_REMOVAL = "api_runtime.chat_stream_registry.remove.publish"
 
 
-@dataclass(frozen=True, slots=True)
-class ChatStreamRegistryDependencies:
-    event_bus: EventBusProtocol
-
-    def __post_init__(self) -> None:
-        require_dependencies(owner="ChatStreamRegistryDependencies", event_bus=self.event_bus)
-
-
 class ChatStreamRegistry:
     __slots__ = (
         "_active_by_key",
+        "_background_conversation_ids_by_user",
         "_cancellation_intents_by_key",
         "_cancellation_tasks_by_key",
         "_deps",
@@ -74,6 +64,7 @@ class ChatStreamRegistry:
             ),
         )
         self._active_by_key: dict[tuple[int, str], AssistantTimelineRuntime] = {}
+        self._background_conversation_ids_by_user: dict[int, tuple[str, ...]] = {}
         self._reservations_by_key: dict[tuple[int, str], ChatStreamReservation] = {}
         self._cancellation_intents_by_key: dict[tuple[int, str], ChatStreamCancellationIntent] = {}
         self._cancellation_tasks_by_key: dict[tuple[int, str], tuple[str, asyncio.Task[None]]] = {}
@@ -212,9 +203,9 @@ class ChatStreamRegistry:
     async def release_reservation(self, reservation: ChatStreamReservation) -> None:
         key = (int(reservation.user_id), reservation.conv_id)
         async with self._lock:
-            existing = self._reservations_by_key.get(key)
-            if existing == reservation:
+            if self._reservations_by_key.get(key) == reservation:
                 del self._reservations_by_key[key]
+                self._clear_cancellation_locked(key, reservation.request_id)
 
     async def clear_cancellation_intent_if_same(
         self,
@@ -225,12 +216,15 @@ class ChatStreamRegistry:
     ) -> None:
         key = (int(user_id), conv_id)
         async with self._lock:
-            intent = self._cancellation_intents_by_key.get(key)
-            if intent is not None and intent.request_id == request_id:
-                del self._cancellation_intents_by_key[key]
-            task_entry = self._cancellation_tasks_by_key.get(key)
-            if task_entry is not None and task_entry[0] == request_id:
-                del self._cancellation_tasks_by_key[key]
+            self._clear_cancellation_locked(key, request_id)
+
+    def _clear_cancellation_locked(self, key: tuple[int, str], request_id: str) -> None:
+        intent = self._cancellation_intents_by_key.get(key)
+        if intent is not None and intent.request_id == request_id:
+            del self._cancellation_intents_by_key[key]
+        task_entry = self._cancellation_tasks_by_key.get(key)
+        if task_entry is not None and task_entry[0] == request_id:
+            del self._cancellation_tasks_by_key[key]
 
     async def snapshot(self, *, user_id: int, conv_id: str) -> ChatStreamRegistrySnapshot:
         key = (int(user_id), conv_id)
@@ -253,6 +247,29 @@ class ChatStreamRegistry:
     async def snapshot_active_conversation_ids(self, *, user_id: int) -> tuple[str, ...]:
         async with self._lock:
             return self._active_conversation_ids_locked(int(user_id))
+
+    async def publish_background_conversation_ids(
+        self,
+        *,
+        user_id: int,
+        conversation_ids: tuple[str, ...],
+    ) -> None:
+        normalized_user_id = int(user_id)
+        async with self._lock:
+            previous = self._background_conversation_ids_by_user.get(normalized_user_id, ())
+            if previous == conversation_ids:
+                return
+            self._background_conversation_ids_by_user[normalized_user_id] = conversation_ids
+            published = False
+            try:
+                await self._publish_activity(
+                    normalized_user_id,
+                    self._active_conversation_ids_locked(normalized_user_id),
+                )
+                published = True
+            finally:
+                if not published:
+                    self._background_conversation_ids_by_user[normalized_user_id] = previous
 
     async def remove_if_same(self, runtime: AssistantTimelineRuntime) -> None:
         key = (int(runtime.user_id), runtime.conv_id)
@@ -283,9 +300,10 @@ class ChatStreamRegistry:
                 )
                 raise
             if runtime.terminal_persistence_completed:
-                intent = self._cancellation_intents_by_key.get(key)
-                if intent is not None and execution_owns_runtime(intent.request_id, runtime):
-                    del self._cancellation_intents_by_key[key]
+                if key not in self._reservations_by_key:
+                    intent = self._cancellation_intents_by_key.get(key)
+                    if intent is not None and execution_owns_runtime(intent.request_id, runtime):
+                        del self._cancellation_intents_by_key[key]
                 task_entry = self._cancellation_tasks_by_key.get(key)
                 if task_entry is not None and execution_owns_runtime(task_entry[0], runtime):
                     del self._cancellation_tasks_by_key[key]
@@ -323,5 +341,8 @@ class ChatStreamRegistry:
             ChatStreamActivityChangedEvent(
                 user_id=user_id,
                 active_conversation_ids=list(active_conversation_ids),
+                background_conversation_ids=list(
+                    self._background_conversation_ids_by_user.get(user_id, ()),
+                ),
             ),
         )

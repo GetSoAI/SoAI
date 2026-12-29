@@ -13,6 +13,7 @@ from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
 from core.mcp.protocol_versions import MCP_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS
 from core.serialization.json import normalize_for_json
+from mcp.protocol.connection_failures import record_connection_failure
 from mcp.protocol.connection_state import MCPServerConnection
 from mcp.protocol.jsonrpc import (
     build_core_app_info,
@@ -20,7 +21,7 @@ from mcp.protocol.jsonrpc import (
     get_preferred_protocol_versions,
     is_protocol_version_error,
 )
-from mcp.protocol.types import MCPJSONRPCError
+from mcp.protocol.types import MCPConnectionFailure, MCPJSONRPCError
 
 if TYPE_CHECKING:
     from core.mcp.protocols_storage import DatabaseMCPProtocol
@@ -93,6 +94,8 @@ class MCPProtocolNegotiator:
                     last_error = exception
                     continue
                 raise
+            if connection.failure is MCPConnectionFailure.TIMEOUT:
+                return False
             if candidate and isinstance(candidate, dict):
                 init_response = candidate
                 negotiated_value = candidate.get("protocolVersion")
@@ -115,6 +118,7 @@ class MCPProtocolNegotiator:
                     connection.config.name,
                     last_error.message,
                 )
+                record_connection_failure(connection, MCPConnectionFailure.INCOMPATIBLE)
             return False
         connection.protocol_version = negotiated
         capabilities_value = init_response.get("capabilities")
@@ -127,18 +131,24 @@ class MCPProtocolNegotiator:
             dict(notification) if isinstance(notification, dict) else {}
         )
         await self._send_host_mode_message(connection, notification_payload)
-        connection.tools = await self._fetch_all_pages(
-            request_sender,
-            connection.config.name,
-            "tools/list",
-            "tools",
-        )
-        connection.resources = await self._fetch_all_pages(
-            request_sender,
-            connection.config.name,
-            "resources/list",
-            "resources",
-        )
+        if isinstance(connection.capabilities, dict) and "tools" in connection.capabilities:
+            connection.tools = await self._fetch_all_pages(
+                request_sender,
+                connection.config.name,
+                "tools/list",
+                "tools",
+            )
+        else:
+            connection.tools = []
+        if isinstance(connection.capabilities, dict) and "resources" in connection.capabilities:
+            connection.resources = await self._fetch_all_pages(
+                request_sender,
+                connection.config.name,
+                "resources/list",
+                "resources",
+            )
+        else:
+            connection.resources = []
         if isinstance(connection.capabilities, dict) and "prompts" in connection.capabilities:
             connection.prompts = await self._fetch_all_pages(
                 request_sender,

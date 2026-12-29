@@ -1,12 +1,12 @@
 /* SoAI - Shared modals geometry [frontend/assets/ts/core/modals/modalhost/geometry.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
+import { measureElementBorderBoxDimensions, measureLayoutBox } from '@core/layout/elementGeometry.ts';
 import type { Boundaries, ResizeState } from '@core/modals/modalhost/types.ts';
 import type { Position } from '@core/modals/types.ts';
 import { clampNumber } from '@core/primitives/clampNumber.ts';
 
-interface ModalFrameBounds {
+interface ModalBounds {
     left: number;
     top: number;
     right: number;
@@ -32,7 +32,7 @@ interface ResizeResult {
     position: Position;
 }
 
-const resolveModalFrameBounds = (content: Element): ModalFrameBounds => {
+const resolveModalFrameBounds = (content: Element): ModalBounds => {
     const modal = content.closest('.ui-modal');
     if (modal instanceof HTMLElement) {
         const rect = measureLayoutBox(modal);
@@ -48,6 +48,14 @@ const resolveModalFrameBounds = (content: Element): ModalFrameBounds => {
     }
 
     throw new Error('Modal content must be mounted inside a modal root');
+};
+
+const resolveModalContentBounds = (content: HTMLElement, position: Position): ModalBounds => {
+    const frame = resolveModalFrameBounds(content);
+    const { width, height } = measureElementBorderBoxDimensions(content);
+    const left = frame.left + (frame.width - width) / 2 + position.x;
+    const top = frame.top + (frame.height - height) / 2 + position.y;
+    return { left, top, right: left + width, bottom: top + height, width, height };
 };
 
 const calculateModalPositionFromClientRect = ({ content, left, top, width, height }: ClientRectPositionInput): Position => {
@@ -114,4 +122,4 @@ const calculateAnchoredResize = ({ resizeState, deltaX, deltaY }: { resizeState:
     };
 };
 
-export { calculateAnchoredResize, calculateModalPositionFromClientRect, calculateModalTranslateBoundaries, resolveModalFrameBounds };
+export { calculateAnchoredResize, calculateModalPositionFromClientRect, calculateModalTranslateBoundaries, resolveModalContentBounds, resolveModalFrameBounds };

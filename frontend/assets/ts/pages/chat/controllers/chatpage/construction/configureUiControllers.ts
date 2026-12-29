@@ -3,7 +3,7 @@
 
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
-import { measureLayoutViewport } from '@core/layout/elementGeometry.ts';
+import { measureUiViewport } from '@core/layout/elementGeometry.ts';
 import { requireModalPresenter } from '@core/modals/modalPresenter.ts';
 import { CHAT_CONFIGURATION_MODAL_ID, isChatConversationSettingsWritable } from '@features/chat/public.ts';
 import { ChatConfigurationController } from '@pages/chat/controllers/chatconfigurationcontroller/ChatConfigurationController.ts';
@@ -53,8 +53,8 @@ const createUiBehaviorsHost = (page: ChatUiRuntimeDependencies) => {
             pageDom: page.pageDom,
             getCachedIcon: (name, iconOptions) => page.presentation.cachedIcon(name, iconOptions),
             updatePageActionsMenuState: () => page.updatePageActionsMenuState(),
-            getViewportWidth: () => measureLayoutViewport(page.dom.getDocument()).width,
-            isMobileSidebarViewport: () => measureLayoutViewport(page.dom.getDocument()).width <= CHAT_SIDEBAR_OVERLAY_BREAKPOINT_PX,
+            getViewportWidth: () => measureUiViewport(page.pageDom.resolveContext()).width,
+            isMobileSidebarViewport: () => measureUiViewport(page.pageDom.resolveContext()).width <= CHAT_SIDEBAR_OVERLAY_BREAKPOINT_PX,
             hasOpenModals: () => requireModalPresenter().hasOpenModals()
         },
         persistence: {
@@ -72,6 +72,7 @@ const createUiBehaviorsHost = (page: ChatUiRuntimeDependencies) => {
         },
         conversations: {
             getSidebarOpen: () => page.viewState.sidebarOpen,
+            collapseSidebarIfNarrowViewport: () => page.conversationView.requireActions().collapseSidebarIfNarrowViewport(),
             setSidebarOpen: (open) => {
                 page.viewState.sidebarOpen = open;
             },

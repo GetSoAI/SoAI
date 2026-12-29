@@ -10,6 +10,7 @@ interface StreamMutation {
 }
 
 interface StreamRuntime {
+    activityChanged?: () => void;
     notify: (session: ChatStreamSession, mutation?: StreamMutation | undefined) => void;
     notifyCheckpoint: (session: ChatStreamSession, mutation: StreamMutation) => Promise<void>;
     notifyUser: (session: ChatStreamSession) => void;

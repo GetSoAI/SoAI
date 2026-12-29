@@ -7,7 +7,7 @@ import hashlib
 import os
 import tempfile
 
-from core.bootstrap.download_stream import download_http_binary_to_path
+from core.bootstrap.download_stream import BootstrapDownloadScope, download_http_binary_to_path
 from core.config.byte_sizes import MIB_BYTES
 from core.errors.exceptions import StateError
 from core.filesystem.open_files import open_binary
@@ -25,6 +25,7 @@ def download_and_verify_sha256(
     prefix: str = "soai-bootstrap-download-",
     timeout_sec: float = 120.0,
     max_bytes: int | None = None,
+    download_scope: BootstrapDownloadScope | None = None,
 ) -> str:
     expected = expected_sha256.strip().lower()
     if not expected or any(ch not in "0123456789abcdef" for ch in expected) or len(expected) != 64:
@@ -40,6 +41,7 @@ def download_and_verify_sha256(
             timeout_sec=timeout_sec,
             max_bytes=max_bytes,
             reservation_provider=reservation_provider,
+            scope=download_scope,
         )
         digest = hashlib.sha256()
         with open_binary(temp_path, mode="rb") as digest_handle:

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { awaitPresentationFrame } from '@core/runtime/animationFrames.ts';
+import { signalAborted } from '@core/lifecycle/abortSignals.ts';
 import { initializeChatSearch, refreshConversationsUI, renderCurrentConversationView, type ChatConversationListRenderDependencies, type ChatConversationRenderOutcome, type ChatCurrentConversationRenderDependencies, type ChatSearchDependencies } from '@pages/chat/controllers/page/view.ts';
 import { CHAT_SELECTORS, ChatPageEmptyState, resolveConversationChatStreaming, resolveConversationExecutionState, type Conversation } from '@features/chat/public.ts';
 import type { ChatConversationActionsContract } from '@pages/chat/controllers/chatconversationactionscontroller/contracts.ts';
@@ -9,43 +10,13 @@ import { replaceChatConversationRoute } from '@pages/chat/controllers/navigation
 import { invalidateCurrentConversationMarkup } from '@pages/chat/controllers/page/renderer/chatMarkupInvalidationController.ts';
 import { getCurrentConversation, reportRequestFailure } from '@pages/chat/controllers/page/state.ts';
 import type { ChatConversationTerminalIndicator } from '@core/chat/protocols.ts';
-import type { ChatConversationRenderOptions, ChatConversationViewContract, ConversationSidebarStatus, ConversationSidebarStatusSyncOptions, SidebarListReadiness } from '@pages/chat/controllers/chatpage/conversations/contracts.ts';
-import type { PageFeedbackOwnerHost } from '@core/routing/pages/basepagecore/PageFeedback.ts';
-import type { ChatConfigurationRuntimeOwner } from '@pages/chat/controllers/chatpage/runtime/ChatConfigurationRuntime.ts';
-import type { ChatComposerSurfaceRuntimeOwner } from '@pages/chat/controllers/chatpage/runtime/ChatComposerSurfaceRuntime.ts';
-import type { ChatConversationRuntimeOwner } from '@pages/chat/controllers/chatpage/runtime/ChatConversationRuntime.ts';
-import type { ChatTurnRuntimeOwner } from '@pages/chat/controllers/chatpage/runtime/ChatTurnRuntime.ts';
-import type { ChatConversationStateHost } from '@pages/chat/state/ChatConversationStateManager.ts';
-import type { ChatSettingsStateHost } from '@pages/chat/state/ChatSettingsStateManager.ts';
-import type { ChatViewStateHost } from '@pages/chat/state/ChatViewStateManager.ts';
-import type { ChatRuntimeServicesHost } from '@pages/chat/state/ChatRuntimeServiceManager.ts';
-import type { ChatUiTaskScopeHost } from '@pages/chat/controllers/chatpage/runtime/ChatUiTaskScopeManager.ts';
-import type { PageServicesOwnerHost } from '@core/routing/pages/basepagecore/PageServices.ts';
-import type { PageLifecycleOwnerHost } from '@core/routing/pages/basepage/PageLifecycle.ts';
-import type { PageDomOwnerHost } from '@core/routing/pages/basepagecore/PageDom.ts';
-import type { SanitizerApi } from '@core/pagecontext/public.ts';
-import type { SelectionState } from '@core/selection/state.ts';
-import type { ChatModelSessionContract } from '@pages/chat/controllers/chatpage/models/contracts.ts';
+import type { ChatConversationRenderOptions, ChatConversationViewDependencies, ChatConversationViewContract, ConversationSidebarStatus, ConversationSidebarStatusSyncOptions, SidebarListReadiness } from '@pages/chat/controllers/chatpage/conversations/contracts.ts';
 import type { ChatPagePresentationContract } from '@pages/chat/controllers/chatpage/presentation/contracts.ts';
 import { updateHeaderFavoriteButton, updateHeaderToolsToggleButton } from '@pages/chat/controllers/chatUiBehaviors.ts';
-import { initializeEmptyStateNav } from '@pages/chat/controllers/page/renderer/emptyState.ts';
+import { emptyStateLayout, initializeEmptyStateNav } from '@pages/chat/controllers/page/renderer/emptyState.ts';
 import { buildAiSetupResumeRoute } from '@core/routing/router/aiSetupRoutes.ts';
-import type { ChatPageStorageSource } from '@pages/chat/controllers/chatpage/construction/baseHost.ts';
 import { ConversationListPresentationController } from '@pages/chat/controllers/page/renderer/ConversationListPresentationController.ts';
 import { syncCurrentConversationColorAttribute, syncCurrentConversationTitleUi } from '@pages/chat/controllers/page/renderer/currentConversationStateController.ts';
-
-interface ChatConversationViewStatePort extends ChatComposerSurfaceRuntimeOwner, ChatConfigurationRuntimeOwner, ChatConversationRuntimeOwner, ChatTurnRuntimeOwner, ChatConversationStateHost, ChatSettingsStateHost, ChatViewStateHost, ChatRuntimeServicesHost {}
-
-interface ChatConversationViewRuntimePort extends ChatUiTaskScopeHost, PageServicesOwnerHost, PageLifecycleOwnerHost, PageDomOwnerHost, PageFeedbackOwnerHost {}
-
-interface ChatConversationViewDependencies extends ChatConversationViewStatePort, ChatConversationViewRuntimePort {
-    router: Parameters<typeof replaceChatConversationRoute>[0]['router'];
-    pageContext: { sanitizer: SanitizerApi };
-    modelSession: ChatModelSessionContract;
-    presentation: ChatPagePresentationContract;
-    conversationSelection: SelectionState;
-    aiSetupStorage: Pick<ChatPageStorageSource, 'isAiSetupResumable'>;
-}
 
 class ChatConversationViewController implements ChatConversationViewContract {
     readonly #dependencies: ChatConversationViewDependencies;
@@ -101,6 +72,7 @@ class ChatConversationViewController implements ChatConversationViewContract {
     }
 
     initializeSearch(): void {
+        if (this.#disposed) return;
         initializeChatSearch(this.#search);
     }
 
@@ -130,12 +102,23 @@ class ChatConversationViewController implements ChatConversationViewContract {
         this.#actions = actions;
     }
 
+    readonly renderPeopleEmpty = (container: HTMLElement, writable: boolean): void => {
+        const markup = ChatPageEmptyState.buildPeopleMarkup(emptyStateLayout(this.#currentRender), writable);
+        this.#currentRender.pageDom.updateHtml(container, markup, { escape: false });
+    };
+
     initializeEmptyStateNavigation(container: Element): void {
         initializeEmptyStateNav(this.#currentRender, container);
     }
 
     async refresh(): Promise<void> {
+        const signal = this.#dependencies.pageLifecycle.signal();
+        if (this.#dependencies.conversationState.peopleThreadId) {
+            this.syncTitle();
+            return this.#renderList();
+        }
         const outcome = await refreshConversationsUI({
+            canCommit: () => this.#isRefreshCurrent(signal),
             renderList: () => this.#renderList(),
             current: this.#currentRender,
             updateHeaderActions: () => this.#updateHeaderActions()
@@ -145,9 +128,9 @@ class ChatConversationViewController implements ChatConversationViewContract {
 
     async refreshListAndHeader(): Promise<void> {
         const signal = this.#dependencies.pageLifecycle.signal();
-        if (this.#disposed || this.#dependencies.pageLifecycle.isDestroyed || signal?.aborted) return;
+        if (!this.#isRefreshCurrent(signal)) return;
         await this.#renderList();
-        if (this.#disposed || this.#dependencies.pageLifecycle.isDestroyed || signal?.aborted || this.#dependencies.pageLifecycle.signal() !== signal) return;
+        if (!this.#isRefreshCurrent(signal)) return;
         const conversation = this.current();
         syncCurrentConversationTitleUi(this.#currentRender, conversation);
         const messagesContainer = this.#dependencies.pageDom.optional(CHAT_SELECTORS.MESSAGES_CONTAINER);
@@ -183,12 +166,26 @@ class ChatConversationViewController implements ChatConversationViewContract {
         await this.#listPresentation.render();
     }
 
+    #isRefreshCurrent(signal: AbortSignal | null): boolean {
+        return !this.#disposed && !this.#dependencies.pageLifecycle.isDestroyed && !signalAborted(signal) && this.#dependencies.pageLifecycle.signal() === signal;
+    }
+
     async syncSidebarListVisibility(visible: boolean): Promise<SidebarListReadiness> {
         return await this.#listPresentation.syncVisibility(visible);
     }
 
     async renderCurrent(options?: ChatConversationRenderOptions): Promise<void> {
-        const outcome = await renderCurrentConversationView(this.#currentRender, options);
+        if (this.#dependencies.conversationState.peopleThreadId) {
+            this.syncTitle();
+            return this.#dependencies.conversationState.recipients?.refreshAvatar();
+        }
+        const { concurrency } = this.#dependencies.taskScope;
+        const activation = concurrency.captureConversationActivationSnapshot();
+        const pageSignal = this.#dependencies.pageLifecycle.signal();
+        let outcome = await renderCurrentConversationView(this.#currentRender, options);
+        while (outcome === 'superseded' && options?.untilShown === true && this.#isRefreshCurrent(pageSignal) && concurrency.isConversationActivationSnapshotLive(activation)) {
+            outcome = await renderCurrentConversationView(this.#currentRender, options);
+        }
         if (options?.viewportStabilityScope === 'caller' && outcome === 'dom-reconciled') {
             await awaitPresentationFrame(this.#dependencies.pageLifecycle.signal(), 'Conversation reveal presentation cancelled');
             if (options.canCommit?.() === false) return;
@@ -207,6 +204,12 @@ class ChatConversationViewController implements ChatConversationViewContract {
         return getCurrentConversation(this.#dependencies);
     }
 
+    peopleRendered(name: string): void {
+        this.#dependencies.conversationState.recipientName = name;
+        this.syncTitle();
+        this.#emitRendered('dom-reconciled');
+    }
+
     syncTitle(): void {
         syncCurrentConversationTitleUi(this.#currentRender, this.current());
     }
@@ -217,12 +220,14 @@ class ChatConversationViewController implements ChatConversationViewContract {
     }
 
     refreshWorkerRendering(): void {
+        if (this.#disposed) return;
         this.#dependencies.taskScope.concurrency.bumpWorkerRenderEpoch();
         this.#dependencies.conversationRuntime.requireMessages().refreshRenderWorkerResources();
         this.invalidate('both');
     }
 
     invalidateMessagePresentation(): void {
+        if (this.#disposed) return;
         this.#dependencies.taskScope.concurrency.bumpWorkerRenderEpoch();
         this.#dependencies.conversationRuntime.requireMessages().invalidatePresentationRendering();
         this.invalidate('current');
@@ -233,8 +238,13 @@ class ChatConversationViewController implements ChatConversationViewContract {
         return this.#actions;
     }
 
-    replaceRoute(conversationId: string | null, options: { signal?: AbortSignal | null } = {}): Promise<void> {
-        return replaceChatConversationRoute(this.#dependencies, conversationId, options);
+    async replaceRoute(conversationId: string | null, options: { signal?: AbortSignal | null } = {}): Promise<void> {
+        const state = this.#dependencies.conversationState;
+        if (state.peopleThreadId && !options.signal?.aborted) {
+            await state.recipients?.leave(options.signal);
+            if (state.peopleThreadId || this.#disposed || state.currentConversationId !== conversationId) return;
+        }
+        await replaceChatConversationRoute(this.#dependencies, conversationId, options);
     }
 
     isStreaming(conversationId: string): boolean {
@@ -248,13 +258,14 @@ class ChatConversationViewController implements ChatConversationViewContract {
     resolveSidebarStatus(conversationId: string): ConversationSidebarStatus {
         const execution = resolveConversationExecutionState({
             activeChatConversationIds: this.#dependencies.conversationState.activeChatConversationIds,
+            backgroundConversationIds: this.#dependencies.conversationState.backgroundConversationIds,
             conversationId,
             isStreamingConversation: (candidateConversationId) => this.#dependencies.turnRuntime.requireStreaming().isStreamingConversation(candidateConversationId),
             isAgentRenderingActive: (candidateConversationId) => this.#dependencies.turnRuntime.requireAgent().isRenderingActive(candidateConversationId)
         });
         return {
             executionStatus: execution.executionStatus,
-            terminalStatus: execution.isExecuting ? null : this.terminalIndicator(conversationId),
+            terminalStatus: execution.executionStatus === 'idle' ? this.terminalIndicator(conversationId) : null,
             attentionStatus: 'none',
             isExecuting: execution.isExecuting,
             isChatStreaming: execution.isChatStreaming

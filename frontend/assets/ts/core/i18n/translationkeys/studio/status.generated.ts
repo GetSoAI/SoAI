@@ -1,0 +1,4 @@
+/* SoAI - Frontend core Translation declarations for key group `studio.status` [frontend/assets/ts/core/i18n/translationkeys/studio/status.generated.ts] */
+// SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
+
+export type StudioStatusTranslationKey = 'studio.status.blocked' | 'studio.status.cancelled' | 'studio.status.cancelling' | 'studio.status.checking' | 'studio.status.completed' | 'studio.status.editing' | 'studio.status.failed' | 'studio.status.generating' | 'studio.status.interrupted' | 'studio.status.partial' | 'studio.status.queued' | 'studio.status.queuedPhase' | 'studio.status.rejected' | 'studio.status.running' | 'studio.status.starting' | 'studio.status.startingPhase' | 'studio.status.submitting' | 'studio.status.unavailable' | 'studio.status.uncertain' | 'studio.status.unconfirmed' | 'studio.status.unknown' | 'studio.status.unreadable' | 'studio.status.upscaling';

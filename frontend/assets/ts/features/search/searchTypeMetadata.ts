@@ -16,6 +16,7 @@ const DEFAULT_TYPE_METADATA_MAP: Readonly<Record<string, TypeMetadata>> = Object
     files: { icon: 'file-generic' },
     conversation: { icon: 'chat' },
     prompt: { icon: 'prompt' },
+    studio: { icon: 'studio' },
     help: { icon: 'help' },
     modal: { icon: 'settings' },
     'power-actions': { icon: 'power' }

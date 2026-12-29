@@ -11,6 +11,7 @@ from fastapi import Request
 from core.errors.error_types import ErrorType
 from core.errors.exception_logging import log_exception, log_handled_exception
 from core.errors.exceptions import InsufficientDiskSpaceError
+from core.errors.public_projection import project_public_error
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
 from core.notifications.system_admin_alerts import create_low_disk_space_admin_alert
@@ -203,9 +204,13 @@ async def raise_disk_space_api_error(
     await _notify_low_disk_space_noncritical(
         request=request,
         exception=exception,
-        fallback_operation_label=operation,
+        operation=operation,
         trace_id=trace_id,
     )
+    public_error = project_public_error(exception, trace_id=trace_id)
+    api_error_details: JSONDict = dict(public_error.details or {})
+    if task_id:
+        api_error_details["task_id"] = task_id
     if registry is not None and task_id:
         await finalize_task_safely(
             registry=registry,
@@ -213,21 +218,22 @@ async def raise_disk_space_api_error(
             status=TaskStatus.FAILED,
             operation=f"{operation}.finalize_failed",
             trace_id=trace_id,
+            result=dict(api_error_details),
             error_code=exception.http_status,
-            error_message="Insufficient disk space.",
-            status_message="Insufficient disk space.",
+            error_type=str(public_error.code),
+            error_message=public_error.message,
+            status_message=public_error.message,
             details=resolved_details,
         )
-    api_error_details: JSONDict | None = {"task_id": task_id} if task_id else None
     api_error_headers = (
         _build_task_error_headers(task_id=task_id, headers=None) if task_id else None
     )
     raise_api_error(
         request,
         exception.http_status,
-        str(exception.code),
-        "Insufficient disk space.",
-        extra=api_error_details,
+        str(public_error.code),
+        public_error.message,
+        extra=api_error_details or None,
         headers=api_error_headers,
     )
 
@@ -236,7 +242,7 @@ async def _notify_low_disk_space_noncritical(
     *,
     request: Request,
     exception: InsufficientDiskSpaceError,
-    fallback_operation_label: str,
+    operation: str,
     trace_id: str | None,
 ) -> None:
     try:
@@ -244,7 +250,6 @@ async def _notify_low_disk_space_noncritical(
         await create_low_disk_space_admin_alert(
             api_context.dependencies.database_notifications,
             exception=exception,
-            fallback_operation_label=fallback_operation_label,
         )
     except RECOVERABLE_EXCEPTIONS as notify_exception:
         log_exception(
@@ -253,7 +258,7 @@ async def _notify_low_disk_space_noncritical(
             message="Failed to create low disk space notification.",
             operation=OPERATION_FEATURES_API_RUNTIME_TASK_API_ERRORS_LOW_DISK_NOTIFICATION,
             trace_id=trace_id,
-            details={"fallback_operation_label": fallback_operation_label},
+            details={"requested_operation": operation},
             level="warning",
         )
 

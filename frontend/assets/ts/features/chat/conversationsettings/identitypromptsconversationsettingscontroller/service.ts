@@ -1,6 +1,9 @@
 /* SoAI - Chat feature identity prompts conversation settings controller service [frontend/assets/ts/features/chat/conversationsettings/identitypromptsconversationsettingscontroller/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { resolveConversationAuthorityLock } from '@core/chat/conversationAuthorityLock.ts';
+import { resolveAgentMode } from '@features/chat/agent/agentModeState.ts';
+import { buildAgentModeSettingsPatch } from '@features/chat/agent/agentModeController.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { isUnicodeScalarText, unicodeCodePointLength } from '@core/primitives/text.ts';
 import { i18n } from '@core/i18n/index.ts';
@@ -11,7 +14,7 @@ import { isChatConversationSettingsWritable } from '@features/chat/conversation/
 import type { ConversationSettingsHost } from '@features/chat/conversationsettings/conversationSettingsHost.ts';
 import { readUserSystemPromptLockState, writeUserSystemPromptLockState } from '@features/chat/systemPromptLock.ts';
 import { resolveIdentityPromptsFromConversation, snapshotsEqual, type IdentityPromptsSnapshot } from '@features/chat/conversationsettings/identitypromptsconversationsettingscontroller/identityPromptsSnapshot.ts';
-import { applyIdentityPromptsSnapshotToForm, readIdentityPromptsSnapshotFromForm } from '@features/chat/conversationsettings/identitypromptsconversationsettingscontroller/snapshotBindings.ts';
+import { applyIdentityPromptsSnapshotToForm, readIdentityPromptsSnapshotFromForm, renderManagedMode } from '@features/chat/conversationsettings/identitypromptsconversationsettingscontroller/snapshotBindings.ts';
 import { createIdentityPromptsChangeTracker, syncIdentityPromptsChangeTracker } from '@features/chat/conversationsettings/identitypromptsconversationsettingscontroller/changeTracking.ts';
 import type { ConversationModelSettingsUpdate } from '@core/chat/executionSettingsTypes.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
@@ -23,12 +26,7 @@ class IdentityPromptsConversationSettingsController {
     #working: IdentityPromptsSnapshot | null = null;
     #settingChangeTracker: FieldStateTracker | null = null;
     #dirtyCallback: ((hasChanges: boolean) => void) | null = null;
-    readonly #handleSettingInput = (event: Event): void => {
-        this.#handleSettingEvent(event);
-    };
-    readonly #handleSettingChange = (event: Event): void => {
-        this.#handleSettingEvent(event);
-    };
+    readonly #onSettingEvent = (event: Event): void => this.#handleSettingEvent(event);
 
     constructor(options: { host: ConversationSettingsHost; onDirtyStateChange: (hasChanges: boolean) => void }) {
         this.#host = options.host;
@@ -41,8 +39,8 @@ class IdentityPromptsConversationSettingsController {
         const abortController = new AbortController();
         const { signal } = abortController;
 
-        modal.addEventListener('input', this.#handleSettingInput, { signal });
-        modal.addEventListener('change', this.#handleSettingChange, { signal });
+        modal.addEventListener('input', this.#onSettingEvent, { signal });
+        modal.addEventListener('change', this.#onSettingEvent, { signal });
 
         return [
             () => {
@@ -71,7 +69,9 @@ class IdentityPromptsConversationSettingsController {
             return;
         }
         const lockState = readUserSystemPromptLockState(this.#host.data.storage.getChatPreferences());
-        const snapshot = resolveIdentityPromptsFromConversation(conversation, lockState.enabled);
+        const authorityLock = resolveConversationAuthorityLock(conversation);
+        const snapshot = resolveIdentityPromptsFromConversation(isChatConversationSettingsWritable(conversation) ? conversation : null, lockState.enabled);
+        renderManagedMode(this.#modal, resolveAgentMode(conversation), authorityLock?.reason ?? null);
         this.#baseline = snapshot;
         this.#working = { ...snapshot };
         applyIdentityPromptsSnapshotToForm(this.#host, this.#modal, snapshot);
@@ -150,17 +150,12 @@ class IdentityPromptsConversationSettingsController {
         this.#updateApplyState();
     }
 
-    rebase(snapshot: IdentityPromptsSnapshot): void {
-        this.#baseline = { ...snapshot };
-        this.#working = { ...snapshot };
-        this.refreshWorkingPresentation();
-    }
-
     conversationPatch(): ConversationModelSettingsUpdate {
         const current = this.#working;
         const baseline = this.#baseline;
         if (!current) return {};
-        const patch: ConversationModelSettingsUpdate = {};
+        const conversation = this.#host.data.getCurrentConversation();
+        const patch = current.agentMode !== null && current.agentMode !== baseline?.agentMode && isChatConversationSettingsWritable(conversation) ? buildAgentModeSettingsPatch(conversation.modelSettings, current.agentMode) : {};
         if (!baseline || current.userDisplayName !== baseline.userDisplayName || current.assistantDisplayName !== baseline.assistantDisplayName) {
             patch.identity = {};
             if (!baseline || current.userDisplayName !== baseline.userDisplayName) patch.identity.userDisplayName = current.userDisplayName;
@@ -179,7 +174,7 @@ class IdentityPromptsConversationSettingsController {
         const current = this.#working;
         if (!current || !isChatConversationSettingsWritable(conversation)) return;
         const lockBaseline = this.#baseline?.userSystemPromptLockEnabled ?? current.userSystemPromptLockEnabled;
-        this.#baseline = { ...current, userSystemPromptLockEnabled: lockBaseline };
+        this.#baseline = { ...current, agentMode: resolveAgentMode(conversation), userSystemPromptLockEnabled: lockBaseline };
         this.#working = { ...current };
         this.refreshWorkingPresentation();
         this.#host.workflow.invalidateChatMarkup('current');
@@ -191,7 +186,8 @@ class IdentityPromptsConversationSettingsController {
         const current = this.#working;
         if (!current) return;
         writeUserSystemPromptLockState(this.#host.data.storage, { enabled: current.userSystemPromptLockEnabled, value: current.userSystemPrompt });
-        this.rebase(current);
+        this.#baseline = { ...current, agentMode: this.#baseline?.agentMode ?? null };
+        this.refreshWorkingPresentation();
     }
 
     #handleSettingEvent(event: Event): void {
@@ -200,7 +196,8 @@ class IdentityPromptsConversationSettingsController {
             return;
         }
         const settingTarget = target.closest('[data-setting]');
-        if (!(settingTarget instanceof HTMLInputElement) && !(settingTarget instanceof HTMLTextAreaElement)) {
+        const modeSelect = settingTarget instanceof HTMLSelectElement && settingTarget.dataset['setting'] === 'agent.mode';
+        if (modeSelect ? settingTarget.hidden || !this.isHydrated() : !(settingTarget instanceof HTMLInputElement || settingTarget instanceof HTMLTextAreaElement)) {
             return;
         }
         const setting = this.#host.view.dom.getData(settingTarget, 'setting');
@@ -211,6 +208,9 @@ class IdentityPromptsConversationSettingsController {
             updateToggleLabel(settingTarget, { checked: settingTarget.checked });
         }
         this.#working = readIdentityPromptsSnapshotFromForm(this.#modal);
+        if (settingTarget instanceof HTMLSelectElement && this.#working.agentMode !== null) {
+            settingTarget.dataset['agentMode'] = this.#working.agentMode;
+        }
         this.#updateApplyState();
     }
 

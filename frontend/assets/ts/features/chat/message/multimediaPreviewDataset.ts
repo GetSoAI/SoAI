@@ -1,11 +1,12 @@
 /* SoAI - Chat feature multimedia preview dataset [frontend/assets/ts/features/chat/message/multimediaPreviewDataset.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { readFileShareSource, renderFileShareSource, applyFileShareSource } from '@core/ui/modals/contentpreview/fileShareSource.ts';
 import { optionalBooleanFlagFromString, parseNonNegativeIntegerFromString } from '@core/dom/attributes.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import { joinUiHtml, uiAttributes } from '@core/security/uiHtml.ts';
-import type { ContentPreviewSourceReference } from '@core/ui/modals/contentpreview/types.ts';
+import type { ContentPreviewSourceReference, ContentPreviewShareSource } from '@core/ui/modals/contentpreview/types.ts';
 import { CHAT_ACTIONS } from '@features/chat/chatActionIds.ts';
 import { isInlineMediaOpenActionType, type InlineMediaOpenAction } from '@features/chat/message/enhancers/inlineMultimediaCardTypes.ts';
 import { applyChatMultimediaPreviewSourceReferenceDataset, readChatMultimediaPreviewSourceReference, renderChatMultimediaPreviewSourceReferenceAttributes, resolveChatMultimediaPreviewSourceReferenceForUrl } from '@features/chat/message/multimediaPreviewSourceReferenceDataset.ts';
@@ -19,9 +20,12 @@ type ChatInlineMediaMetadata = Readonly<{
 
 type ChatMultimediaPreviewDataset = Readonly<{
     type: ChatMultimediaPreviewType;
+    shareSource?: ContentPreviewShareSource | null;
     title: string;
     previewUrl: string | null;
     textContent: string | null;
+    encoding?: string | undefined;
+    truncated?: boolean;
     openSourceUrl: string | null;
     downloadName: string | null;
     downloadUrl: string | null;
@@ -103,12 +107,15 @@ const readChatMultimediaPreviewDataset = (actionElement: HTMLElement): ChatMulti
         }
         return {
             type,
+            shareSource: readFileShareSource(actionElement),
             title,
             previewUrl: null,
             textContent,
+            encoding: actionElement.dataset['mediaEncoding'],
+            truncated: actionElement.dataset['mediaTruncated'] === '1',
             openSourceUrl,
-            downloadName: null,
-            downloadUrl: null,
+            downloadName,
+            downloadUrl,
             contentType,
             contentLength,
             sourceReference,
@@ -122,6 +129,7 @@ const readChatMultimediaPreviewDataset = (actionElement: HTMLElement): ChatMulti
 
     return {
         type,
+        shareSource: readFileShareSource(actionElement),
         title,
         previewUrl,
         textContent: null,
@@ -149,17 +157,21 @@ const applyChatMultimediaPreviewOpenActionDataset = (element: HTMLElement, actio
     if (!isInlineMediaOpenActionType(type)) {
         throw new Error(`Chat multimedia preview open action has an unsupported type: "${type}".`);
     }
+    applyFileShareSource(element, action.shareSource);
     element.dataset.action = CHAT_ACTIONS.OPEN_MULTIMEDIA_PREVIEW;
     element.dataset['mediaType'] = type;
     element.dataset['mediaTitle'] = action.title;
     element.dataset['mediaOpenSourceUrl'] = action.openSourceUrl;
     applyChatMultimediaPreviewSourceReferenceDataset(element, action.sourceReference);
 
+    delete element.dataset['mediaEncoding'];
+    delete element.dataset['mediaTruncated'];
     if (type === 'text') {
+        if (action.encoding) element.dataset['mediaEncoding'] = action.encoding;
+        if (action.truncated) element.dataset['mediaTruncated'] = '1';
         element.dataset['mediaTextContent'] = action.textContent;
         delete element.dataset['mediaPreviewUrl'];
-        delete element.dataset['mediaDownloadName'];
-        delete element.dataset['mediaDownloadUrl'];
+
         delete element.dataset['mediaRequireMetadata'];
     } else {
         element.dataset['mediaPreviewUrl'] = action.previewUrl;
@@ -169,16 +181,16 @@ const applyChatMultimediaPreviewOpenActionDataset = (element: HTMLElement, actio
         } else {
             delete element.dataset['mediaRequireMetadata'];
         }
-        if (action.downloadName) {
-            element.dataset['mediaDownloadName'] = action.downloadName;
-        } else {
-            delete element.dataset['mediaDownloadName'];
-        }
-        if (action.downloadUrl) {
-            element.dataset['mediaDownloadUrl'] = action.downloadUrl;
-        } else {
-            delete element.dataset['mediaDownloadUrl'];
-        }
+    }
+    if (action.downloadName) {
+        element.dataset['mediaDownloadName'] = action.downloadName;
+    } else {
+        delete element.dataset['mediaDownloadName'];
+    }
+    if (action.downloadUrl) {
+        element.dataset['mediaDownloadUrl'] = action.downloadUrl;
+    } else {
+        delete element.dataset['mediaDownloadUrl'];
     }
 
     if (action.contentType) {
@@ -201,6 +213,9 @@ const renderChatMultimediaPreviewActionAttributes = (action: InlineMediaOpenActi
     }
 
     const sharedAttributes = uiAttributes({
+        [CHAT_MULTIMEDIA_PREVIEW_DATASET.downloadName.attributeName]: action.downloadName,
+        [CHAT_MULTIMEDIA_PREVIEW_DATASET.downloadUrl.attributeName]: action.downloadUrl,
+
         [CHAT_MULTIMEDIA_PREVIEW_DATASET.action.attributeName]: actionType === 'download' ? CHAT_ACTIONS.DOWNLOAD_MULTIMEDIA : CHAT_ACTIONS.OPEN_MULTIMEDIA_PREVIEW,
         [CHAT_MULTIMEDIA_PREVIEW_DATASET.type.attributeName]: type,
         [CHAT_MULTIMEDIA_PREVIEW_DATASET.title.attributeName]: action.title,
@@ -211,16 +226,14 @@ const renderChatMultimediaPreviewActionAttributes = (action: InlineMediaOpenActi
     const sourceAttributes = renderChatMultimediaPreviewSourceReferenceAttributes(action.sourceReference);
 
     if (type === 'text') {
-        return joinUiHtml([sharedAttributes, sourceAttributes, uiAttributes({ [CHAT_MULTIMEDIA_PREVIEW_DATASET.textContent.attributeName]: action.textContent })]);
+        return joinUiHtml([renderFileShareSource(action.shareSource), sharedAttributes, sourceAttributes, uiAttributes({ [CHAT_MULTIMEDIA_PREVIEW_DATASET.textContent.attributeName]: action.textContent, 'data-media-encoding': action.encoding, 'data-media-truncated': action.truncated ? '1' : undefined })]);
     }
 
     const imageAttributes = uiAttributes({
         [CHAT_MULTIMEDIA_PREVIEW_DATASET.previewUrl.attributeName]: action.previewUrl,
-        [CHAT_MULTIMEDIA_PREVIEW_DATASET.downloadName.attributeName]: action.downloadName,
-        [CHAT_MULTIMEDIA_PREVIEW_DATASET.downloadUrl.attributeName]: action.downloadUrl,
         [CHAT_MULTIMEDIA_PREVIEW_DATASET.requireMetadata.attributeName]: action.requireMetadata ? '1' : undefined
     });
-    return joinUiHtml([sharedAttributes, sourceAttributes, imageAttributes]);
+    return joinUiHtml([renderFileShareSource(action.shareSource), sharedAttributes, sourceAttributes, imageAttributes]);
 };
 
 export { CHAT_MULTIMEDIA_PREVIEW_DATASET, applyChatMultimediaPreviewOpenActionDataset, createChatMultimediaPreviewMetadata, readChatMultimediaPreviewDataset, renderChatMultimediaPreviewActionAttributes, requireChatMultimediaPreviewUrl, resolveChatMultimediaPreviewSourceReferenceForUrl };

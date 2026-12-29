@@ -20,8 +20,7 @@ from core.errors.public_projection import build_error_payload
 from core.files.content_types import content_type_is_html
 from core.filesystem.open_files import open_binary
 from core.logging.trace import get_logger
-from core.serialization.base64_values import encode_base64_ascii
-from features.api.webui_csp import build_webui_content_security_policy
+from features.api.webui_csp import build_webui_content_security_policy, generate_csp_nonce
 
 __all__ = ("SecureStaticFiles",)
 
@@ -43,10 +42,6 @@ class SecureStaticFiles(StaticFiles):
 
     def __init__(self, *, directory: str | os.PathLike[str]) -> None:
         super().__init__(directory=directory, html=True)
-
-    @staticmethod
-    def _generate_nonce() -> str:
-        return encode_base64_ascii(os.urandom(16))
 
     @classmethod
     async def _get_cached_html_content(cls, file_path: str) -> bytes:
@@ -105,7 +100,7 @@ class SecureStaticFiles(StaticFiles):
         scope: Scope | None = None,
         status_code: int = status.HTTP_200_OK,
     ) -> Response:
-        nonce = cls._generate_nonce()
+        nonce = generate_csp_nonce()
         content = await cls._get_cached_html_content(file_path)
         nonce_meta_tag = f'\n        <meta name="csp-nonce" content="{nonce}" />'.encode()
         match = cls._CSP_HEAD_INJECTION_PATTERN.search(content)

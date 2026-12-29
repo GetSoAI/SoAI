@@ -1,82 +1,113 @@
-/* SoAI - Chat model popover geometry and presentation lifetime [frontend/assets/ts/pages/chat/controllers/chatmodelcontrol/chatModelMenuLayoutController.ts] */
+/* SoAI - Chat model command menu placement, motion and presentation lifetime [frontend/assets/ts/pages/chat/controllers/chatmodelcontrol/chatModelMenuLayoutController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { replaceContentWithFade } from '@core/animations/contentReplacement.ts';
+import { animatePresenceMorph, measurePresenceSize } from '@core/animations/presence/public.ts';
+import { setBackDismissal } from '@core/backDismissal.ts';
 import { dom } from '@core/dom/dom.ts';
-import { getWindow } from '@core/environment/public.ts';
-import { measureLayoutBox, measureLayoutViewport } from '@core/layout/elementGeometry.ts';
-import { INTERFACE_SCALE_CHANGED_EVENT } from '@core/layout/interfaceScale.ts';
-import { MENU_VIEWPORT_GAP_PX, syncPageActionsMenuPosition } from '@core/pageActionsMenuPosition.ts';
-import { ensureError } from '@core/errors/coerce.ts';
+import { bindEventGroup } from '@core/dom/eventBindingGroup.ts';
+import { measureLayoutBox, measureUiViewport, type GeometryBox } from '@core/layout/elementGeometry.ts';
+import { createMicrotaskScheduler } from '@core/primitives/microtaskScheduler.ts';
 import { scrollElementToScrollerCenter } from '@core/scroll.ts';
+import { hideCommandMenuPopover, observeCommandMenuViewport, positionCommandMenu, showCommandMenuPopover } from '@core/ui/commandMenuViewport.ts';
+import { CHAT_MOBILE_SIDEBAR_BREAKPOINT_PX } from '@features/chat/public.ts';
 import type { ModelControlScope } from '@pages/chat/controllers/chatmodelcontrol/ChatModelControlWidget.ts';
+import { CHAT_MODEL_MENU_SEARCH_INPUT_SELECTOR } from '@pages/chat/controllers/chatmodelcontrol/ChatModelControlMenuSearchWidget.ts';
+import { handleChatModelMenuKeyDown, resolvePreferredMenuRow, type ChatModelMenuKeyboardHost } from '@pages/chat/controllers/chatmodelcontrol/chatModelMenuKeyboardController.ts';
 
-const CHAT_MODEL_MENU_CURRENT_OPTION_SELECTOR = ".chat-model-menu-option[aria-current='true']:not(.u-hidden)";
+interface ChatModelMenuPresentation {
+    readonly menu: HTMLElement;
+    readonly trigger: HTMLElement;
+    dispose(animate: boolean): void;
+}
 
-const openChatModelMenuLayout = (menu: HTMLElement, trigger: HTMLElement, scope: ModelControlScope, boundary: HTMLElement | null): (() => void) => {
-    const controller = new AbortController();
-    const sync = (): void => {
-        const triggerRect = measureLayoutBox(trigger);
-        const boundaryBottom = boundary === null ? null : measureLayoutBox(boundary).bottom;
-        const availableAbove = triggerRect.top - MENU_VIEWPORT_GAP_PX - (scope === 'composer' && boundaryBottom !== null ? boundaryBottom : MENU_VIEWPORT_GAP_PX);
-        const availableBelow = (boundaryBottom ?? measureLayoutViewport(menu).height - MENU_VIEWPORT_GAP_PX) - triggerRect.bottom - MENU_VIEWPORT_GAP_PX;
-        const header = dom.resolve('.chat-model-menu-header', menu);
-        const option = dom.resolve('.chat-model-menu-option:not(.u-hidden)', menu);
-        const headerHeight = header instanceof HTMLElement ? measureLayoutBox(header).height : 0;
-        const minimumContentHeight = headerHeight + (option instanceof HTMLElement ? measureLayoutBox(option).height : 0);
-        const opensAbove = scope === 'composer' || (scope === 'empty-state' && availableBelow < minimumContentHeight && availableAbove > availableBelow);
-        dom.setStyle(menu, '--chat-model-menu-header-height', `${String(headerHeight)}px`);
-        dom.setStyle(menu, '--chat-model-menu-max-height', `${String(Math.max(0, opensAbove ? availableAbove : availableBelow))}px`);
-        dom.flush();
-        syncPageActionsMenuPosition(menu, trigger, opensAbove ? { alignment: 'start', placement: 'above' } : { alignment: 'start' });
-        dom.flush();
+const clampMenuBounds = (bounds: GeometryBox, scope: ModelControlScope, boundary: HTMLElement | null): GeometryBox => {
+    if (boundary === null) return bounds;
+    const edge = measureLayoutBox(boundary, { uiViewportCoordinates: true }).bottom;
+    const top = scope === 'composer' ? Math.max(bounds.top, edge) : bounds.top;
+    const bottom = scope === 'composer' ? bounds.bottom : Math.min(bounds.bottom, edge);
+    return { ...bounds, y: top, top, bottom, height: Math.max(0, bottom - top) };
+};
+
+const focusInitialMenuControl = (menu: HTMLElement, trigger: HTMLElement): void => {
+    const input = dom.resolve(CHAT_MODEL_MENU_SEARCH_INPUT_SELECTOR, menu);
+    const preferred = resolvePreferredMenuRow(menu);
+    const list = dom.resolve('.chat-model-menu-list', menu);
+    if (preferred?.getAttribute('aria-selected') === 'true' && list instanceof HTMLElement && list.contains(preferred)) scrollElementToScrollerCenter(list, preferred, { behavior: 'instant' });
+    const target = measureUiViewport(trigger).width > CHAT_MOBILE_SIDEBAR_BREAKPOINT_PX ? input : preferred;
+    if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+};
+
+const presentChatModelMenu = (inputArguments: { menu: HTMLElement; trigger: HTMLElement; scope: ModelControlScope; boundary: HTMLElement | null; keyboard: ChatModelMenuKeyboardHost; lost(): void }): ChatModelMenuPresentation => {
+    const { menu, trigger, scope, boundary } = inputArguments;
+    const release = new AbortController();
+    const place = (preservePlacement: boolean): boolean => positionCommandMenu(menu, trigger, { preservePlacement, alignment: 'start', clampBounds: (bounds) => clampMenuBounds(bounds, scope, boundary) }) || positionCommandMenu(menu, trigger, { preservePlacement, alignment: 'start' });
+    const position = (): void => {
+        if (!release.signal.aborted && !place(true)) inputArguments.lost();
     };
-    const observer = new ResizeObserver(sync);
-    const layoutRoot = scope === 'composer' ? trigger.closest('.chat-input-actions') : trigger.parentElement;
-    if (layoutRoot === null) throw new Error('Chat model menu requires its control layout surface');
-    const layoutObserver = new MutationObserver((records) => {
-        if (records.some((record) => !menu.contains(record.target))) sync();
+    const reportLost = createMicrotaskScheduler(() => inputArguments.lost(), { label: 'ChatModelMenu', isDisposed: () => release.signal.aborted });
+    showCommandMenuPopover(menu);
+    if (!place(false)) reportLost();
+    const view = menu.ownerDocument.defaultView;
+    if (!view) throw new Error('Chat model menu requires a document window');
+    let frame: number | null = null;
+    const schedule = (): void => {
+        frame ??= view.requestAnimationFrame(() => {
+            frame = null;
+            position();
+        });
+    };
+    const stopViewport = observeCommandMenuViewport(menu, position);
+    const resize = new ResizeObserver(schedule);
+    resize.observe(trigger);
+    if (boundary !== null) resize.observe(boundary);
+    const layoutRoot = trigger.closest('.chat-input-actions') ?? trigger.parentElement;
+    const layout = new MutationObserver((records) => {
+        if (records.some((record) => !menu.contains(record.target))) schedule();
     });
-    const releaseResources = (): void => {
-        observer.disconnect();
-        layoutObserver.disconnect();
-        controller.abort();
-    };
-    let opened = false;
-    menu.addEventListener(
-        'beforetoggle',
-        (event: Event): void => {
-            if (event instanceof ToggleEvent && event.newState === 'closed') {
-                releaseResources();
-            }
-        },
-        { signal: controller.signal }
-    );
-    try {
-        menu.showPopover();
-        opened = true;
-        sync();
-        const currentOption = dom.resolve(CHAT_MODEL_MENU_CURRENT_OPTION_SELECTOR, menu);
-        if (currentOption instanceof HTMLElement) {
-            scrollElementToScrollerCenter(menu, currentOption, { behavior: 'instant' });
+    if (layoutRoot !== null) layout.observe(layoutRoot, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'data-presence-state'] });
+    bindEventGroup([{ target: menu, type: 'keydown', listener: (event) => event instanceof KeyboardEvent && handleChatModelMenuKeyDown(menu, event, inputArguments.keyboard) }], release.signal);
+    setBackDismissal(menu, () => inputArguments.keyboard.close());
+    focusInitialMenuControl(menu, trigger);
+    return {
+        menu,
+        trigger,
+        dispose(animate: boolean): void {
+            if (release.signal.aborted) return;
+            release.abort();
+            stopViewport();
+            resize.disconnect();
+            layout.disconnect();
+            if (frame !== null) view.cancelAnimationFrame(frame);
+            setBackDismissal(menu, null);
+            dom.removeClass(menu, 'is-open');
+            for (const element of [menu, ...dom.resolveAll('[id]', menu)]) element.removeAttribute('id');
+            if (menu.contains(menu.ownerDocument.activeElement) && trigger.isConnected) trigger.focus({ preventScroll: true });
+            hideCommandMenuPopover(menu, animate && menu.isConnected, () => dom.remove(menu));
         }
-        observer.observe(trigger);
-        observer.observe(menu);
-        observer.observe(layoutRoot);
-        layoutObserver.observe(layoutRoot, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'data-presence-state'] });
-        if (boundary !== null) observer.observe(boundary);
-        const windowRef = getWindow();
-        windowRef.addEventListener('resize', sync, { signal: controller.signal });
-        windowRef.addEventListener(INTERFACE_SCALE_CHANGED_EVENT, sync, { signal: controller.signal });
-        menu.ownerDocument.addEventListener('scroll', sync, { capture: true, signal: controller.signal });
-    } catch (error) {
-        releaseResources();
-        if (opened) menu.hidePopover();
-        throw ensureError(error);
-    }
-    return (): void => {
-        releaseResources();
-        if (menu.isConnected) menu.hidePopover();
     };
 };
 
-export { openChatModelMenuLayout };
+const transitionChatModelMenuView = (menu: HTMLElement, target: 'models' | 'users', commit: () => void): void => {
+    const view = dom.resolve('.chat-model-menu-view', menu);
+    if (!(view instanceof HTMLElement)) throw new Error('Chat model menu view transition requires a view');
+    replaceContentWithFade(
+        view,
+        target,
+        () => {
+            if (!menu.isConnected) return;
+            const from = measurePresenceSize(menu);
+            view.setAttribute('data-presence-suspended', '');
+            commit();
+            const to = measurePresenceSize(menu);
+            if (from && to) animatePresenceMorph(menu, from, to, { fadeChildren: false, preserveWrapping: true });
+            menu.ownerDocument.defaultView?.requestAnimationFrame(() => view.removeAttribute('data-presence-suspended'));
+            const list = dom.resolve('.chat-model-menu-list', menu);
+            if (list instanceof HTMLElement) list.scrollTop = 0;
+        },
+        menu.dataset['menuView'] ?? null
+    );
+};
+
+export { presentChatModelMenu, transitionChatModelMenuView };
+export type { ChatModelMenuPresentation };

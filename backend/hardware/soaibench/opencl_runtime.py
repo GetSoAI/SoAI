@@ -11,7 +11,11 @@ from dataclasses import dataclass
 
 from hardware.soaibench.device_matching import match_opencl_device
 from hardware.soaibench.errors import SoAIBenchUnsupported
-from hardware.soaibench.opencl_bindings import OpenCLBindings, check_opencl_result
+from hardware.soaibench.opencl_bindings import (
+    OpenCLBindings,
+    check_opencl_result,
+    create_opencl_context,
+)
 from hardware.soaibench.opencl_device_info import OpenCLDeviceInfo
 from hardware.soaibench.opencl_devices import enumerate_opencl_gpu_devices_for_bindings
 from hardware.soaibench.opencl_loader import load_opencl_library
@@ -42,27 +46,8 @@ def build_opencl_runtime(identity: SoAIBenchGpuIdentity) -> OpenCLRuntime:
     match = match_opencl_device(
         identity, enumerate_opencl_gpu_devices_for_bindings(bindings, identity)
     )
-    device_array = (ctypes.c_void_p * 1)(ctypes.c_void_p(match.device.device_handle))
-    error_code = ctypes.c_int(0)
     sys.stderr.write("SoAI Bench OpenCL stage: context creation\n")
-    context = bindings.library.clCreateContext(
-        None,
-        1,
-        device_array,
-        None,
-        None,
-        ctypes.byref(error_code),
-    )
-    check_opencl_result(
-        int(error_code.value),
-        "opencl_context_create_failed",
-        "OpenCL context creation failed.",
-    )
-    if not context:
-        raise SoAIBenchUnsupported(
-            reason="opencl_context_create_failed",
-            message="OpenCL returned an empty context handle.",
-        )
+    context = create_opencl_context(bindings, match.device.device_handle)
     try:
         sys.stderr.write("SoAI Bench OpenCL stage: command queue creation\n")
         queue, queue_api = _create_queue(

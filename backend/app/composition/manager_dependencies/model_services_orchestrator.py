@@ -93,7 +93,7 @@ def build_model_services_and_orchestrator_dependencies(
         _database_messaging_accounts_instance,
         _database_messaging_ingress_instance,
         _database_messaging_deliveries_instance,
-        _database_notifications_instance,
+        database_notifications_instance,
         _database_tool_calls_instance,
     ) = resolve_database_preconditions(preconditions)
     (
@@ -156,6 +156,7 @@ def build_model_services_and_orchestrator_dependencies(
         database_models=database_models,
         database_plugins=database_plugins,
         database_api_keys=database_api_keys,
+        database_notifications=database_notifications_instance,
         model_services_ready_event=model_manager_instance.model_services_ready_event,
         plugin_manager=plugin_manager,
         routing_config=routing_config,

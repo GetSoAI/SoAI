@@ -9,6 +9,7 @@ import { evaluateDirtyStateGuardBatch } from '@core/navigationGuards.ts';
 import { normalizeMiddlewareOutcome } from '@core/routing/router/navigationMiddlewareNormalization.ts';
 
 import { createAbortError, throwIfAborted } from '@core/errors/abort.ts';
+import { NavigationProtectionChangedError } from '@core/errors/navigationProtection.ts';
 
 type RouterMiddleware = (context: NavigationContext, next: () => Promise<NavigationResultType>) => Promise<NavigationResultType>;
 
@@ -16,7 +17,8 @@ const evaluatePlacementDestruction = (placement: NavigationPlacementAdmission): 
 
 const validatePlacementDestruction = (placement: NavigationPlacementAdmission, approvals: readonly NavigationProtectionApproval[], signal: AbortSignal): void => {
     throwIfAborted(signal);
-    if (approvals.length !== placement.guardContexts.length || !approvals.every((approval) => approval.isCurrent())) throw createAbortError('Navigation protection changed during page preparation');
+    if (approvals.length !== placement.guardContexts.length) throw createAbortError('Navigation continued without matching destruction approval');
+    if (!approvals.every((approval) => approval.isCurrent())) throw new NavigationProtectionChangedError();
 };
 
 const admitPlacementDestruction = (placement: NavigationPlacementAdmission, approvals: readonly NavigationProtectionApproval[], signal: AbortSignal): void => {

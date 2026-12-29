@@ -74,6 +74,7 @@ async def finalize_and_publish_loading_error(
     message: str,
     code: str,
     public_error: ErrorPublicPayload | None = None,
+    preview_contract: JSONDict | None = None,
     publish_loading_activity: bool = True,
 ) -> None:
     loading_error_transition_already_started = runtime.loading_activity.status == "error"
@@ -104,6 +105,7 @@ async def finalize_and_publish_loading_error(
         code=normalized_code,
         explanation=explanation,
         public_error=public_error,
+        preview_contract=preview_contract,
     )
     finalization = TerminalAssistantMessageFinalization(
         finish_reason="error",
@@ -144,6 +146,7 @@ def _build_error_event_payload(
     code: str,
     explanation: str | None,
     public_error: ErrorPublicPayload | None,
+    preview_contract: JSONDict | None,
 ) -> JSONDict:
     payload: JSONDict = {
         "assistant_at_ms": runtime.assistant_at_ms,
@@ -153,6 +156,8 @@ def _build_error_event_payload(
     }
     if explanation is not None:
         payload["explanation"] = explanation
+    if preview_contract is not None:
+        payload["preview_contract"] = dict(preview_contract)
     if public_error is not None:
         if public_error.param is not None:
             payload["param"] = public_error.param

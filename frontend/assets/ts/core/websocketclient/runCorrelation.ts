@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { APIError, type APIErrorMetadata } from '@core/apiError.ts';
-import { normalizeRequestTimeoutMs } from '@core/api/mappers.ts';
+import { normalizeRequestTimeoutMs, populateApiErrorDetail } from '@core/api/mappers.ts';
 import type { RequestOptions } from '@core/api/types/request.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { createAbortError } from '@core/errors/abort.ts';
@@ -47,7 +47,7 @@ interface WebSocketRunCorrelation<T> {
     cancel(error?: Error): void;
 }
 
-type PreparedWebSocketRunOptions<T> = Omit<WebSocketRunCorrelationOptions<T>, 'connectionEpoch' | 'timeoutMs' | 'deadlineMs'> & {
+type PreparedWebSocketRunOptions<T> = Omit<WebSocketRunCorrelationOptions<T>, 'connectionEpoch' | 'timeoutMs'> & {
     requestOptions?: RequestOptions | undefined;
 };
 
@@ -67,9 +67,11 @@ const resolveRunErrorStatus = (code: string | null): number => {
 
 const buildWebSocketRunError = (payload: JsonValue): APIError => {
     const message = readRunErrorString(payload, 'message') ?? 'Request failed';
-    const code = readRunErrorString(payload, 'code');
-    const taskId = readRunErrorString(payload, 'task_id');
+    const errorDetail = isJsonObject(payload) ? payload['error'] : null;
     const metadata: APIErrorMetadata = { payload };
+    populateApiErrorDetail(metadata, isJsonObject(errorDetail) ? errorDetail : null);
+    const code = readRunErrorString(payload, 'code') ?? metadata.code ?? null;
+    const taskId = readRunErrorString(payload, 'task_id');
     if (code) metadata.code = code;
     if (taskId) metadata.taskId = taskId;
     return new APIError(resolveRunErrorStatus(code), message, metadata);
@@ -207,9 +209,9 @@ const waitForWebSocketRunResult = <T>(options: WebSocketRunCorrelationOptions<T>
 
 const prepareWebSocketRun = async <T>(options: PreparedWebSocketRunOptions<T>): Promise<WebSocketRunCorrelation<T>> => {
     const ws = getWebSocketClient();
-    const timeoutMs = normalizeRequestTimeoutMs(options.requestOptions?.timeoutMs);
-    const deadlineMs = monotonicMs() + timeoutMs;
+    const deadlineMs = options.deadlineMs ?? monotonicMs() + normalizeRequestTimeoutMs(options.requestOptions?.timeoutMs);
     if (options.requestOptions?.signal?.aborted) throw createAbortError('Request aborted');
+    if (monotonicMs() >= deadlineMs) throw createRunTimeoutError();
     ws.connect();
     try {
         await ws.waitForConnection(Math.max(0, deadlineMs - monotonicMs()), { signal: options.requestOptions?.signal });
@@ -230,5 +232,5 @@ const prepareWebSocketRun = async <T>(options: PreparedWebSocketRunOptions<T>): 
     });
 };
 
-export { createWebSocketRunCorrelation, createWebSocketRunId, prepareWebSocketRun, waitForWebSocketRunResult };
+export { createRunTimeoutError, createWebSocketRunCorrelation, createWebSocketRunId, prepareWebSocketRun, waitForWebSocketRunResult };
 export type { WebSocketRunCorrelation, WebSocketRunDeadlineSettlement };

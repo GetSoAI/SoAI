@@ -88,8 +88,13 @@ class SendLockLease {
 class ConversationSendLockManager {
     readonly #heldByKey = new Map<string, number>();
     readonly #waiters: SendLockWaiter[] = [];
+    readonly #pendingModelSelections = new Map<string, Deferred<boolean>>();
     #nextLeaseId = 0;
     #nextWaiterId = 0;
+
+    isHeld(key: string): boolean {
+        return this.#heldByKey.has(key);
+    }
 
     tryAcquire(keys: readonly string[]): SendLockLease | null {
         const normalizedKeys = normalizeLockKeys(keys);
@@ -129,7 +134,31 @@ class ConversationSendLockManager {
         return await completion.promise;
     }
 
+    async runModelSelection(key: string, selection: () => Promise<void>): Promise<void> {
+        const lease = this.tryAcquire([key]);
+        if (lease === null) throw new Error('Chat model selection requires idle message admission');
+        const settlement = createDeferred<boolean>();
+        this.#pendingModelSelections.set(key, settlement);
+        let saved = false;
+        try {
+            await selection();
+            saved = true;
+        } finally {
+            this.#pendingModelSelections.delete(key);
+            lease.release();
+            settlement.resolve(saved);
+        }
+    }
+
+    async tryAcquireAfterModelSelection(key: string): Promise<SendLockLease | null> {
+        const pendingModelSelection = this.#pendingModelSelections.get(key);
+        if (pendingModelSelection !== undefined && !(await pendingModelSelection.promise)) return null;
+        return this.tryAcquire([key]);
+    }
+
     clear(): void {
+        for (const pendingModelSelection of this.#pendingModelSelections.values()) pendingModelSelection.resolve(false);
+        this.#pendingModelSelections.clear();
         for (const waiter of this.#waiters.splice(0)) {
             waiter.removeAbortListener();
             waiter.completion.reject(createAbortError('Chat send lock manager was disposed.'));

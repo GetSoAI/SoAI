@@ -1,4 +1,4 @@
-"""SoAI - Signed release manifest V1 validation [backend/app/updater/release_manifest.py]"""
+"""SoAI - Signed release manifest validation [backend/app/updater/release_manifest.py]"""
 # SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 from __future__ import annotations
@@ -7,13 +7,20 @@ import os
 import unicodedata
 from typing import TYPE_CHECKING
 
-from app.updater.release_contract import validate_release_artifact_contract
+from app.updater.release_contract import (
+    release_signing_policy,
+    validate_release_artifact_contract,
+)
 from app.updater.release_identity import (
     parse_legal_fingerprints,
     parse_public_trust,
     parse_release_identity,
 )
 from app.updater.release_manifest_bindings import validate_release_manifest_bindings
+from app.updater.release_manifest_fields import (
+    require_release_fields,
+    require_release_sha256,
+)
 from app.updater.release_manifest_types import (
     ReleaseFileRecord,
     ReleaseInstaller,
@@ -28,8 +35,11 @@ from core.meta.software_update_platforms import (
 )
 from core.runtime.platform import normalize_platform_id
 from core.serialization.json_parsing import parse_json_dict
-from core.serialization.sha256_hexdigest import is_canonical_sha256_hexdigest
 from core.types.json_value import require_json_dict_list
+from core.validation.strict_numbers import (
+    require_non_negative_int_strict,
+    require_positive_int_strict,
+)
 from core.validation.strings import coerce_required_non_empty_str
 
 if TYPE_CHECKING:
@@ -42,27 +52,17 @@ __all__ = (
     "select_update_archive",
 )
 
-RELEASE_MANIFEST_SCHEMA_VERSION = 1
 RELEASE_PRODUCT = "SoAI"
-RELEASE_SIGNATURE_ALGORITHM = "ed25519"
 
 
 def _require_positive_exact_int(value: JSONValue, *, field: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        raise ValidationError(f"{field} must be a positive integer.")
-    return value
+    return require_positive_int_strict(value, error_message=f"{field} must be a positive integer.")
 
 
 def _require_nonnegative_exact_int(value: JSONValue, *, field: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise ValidationError(f"{field} must be a non-negative integer.")
-    return value
-
-
-def _require_sha256(value: JSONValue, *, field: str) -> str:
-    if not isinstance(value, str) or not is_canonical_sha256_hexdigest(value):
-        raise ValidationError(f"{field} must be a canonical SHA-256 digest.")
-    return value
+    return require_non_negative_int_strict(
+        value, error_message=f"{field} must be a non-negative integer."
+    )
 
 
 def _require_platforms(value: JSONValue, *, field: str) -> tuple[str, ...]:
@@ -110,7 +110,7 @@ def _parse_file_records(value: JSONValue, *, archive_name: str) -> tuple[Release
     paths: set[str] = set()
     casefold_paths: set[str] = set()
     for entry in entries:
-        _require_exact_fields(
+        require_release_fields(
             entry,
             frozenset({"path", "size_bytes", "sha256"}),
             label=f"{archive_name}.files entry",
@@ -128,7 +128,7 @@ def _parse_file_records(value: JSONValue, *, archive_name: str) -> tuple[Release
                     entry.get("size_bytes"),
                     field=f"{archive_name}.{path}.size_bytes",
                 ),
-                sha256=_require_sha256(
+                sha256=require_release_sha256(
                     entry.get("sha256"),
                     field=f"{archive_name}.{path}.sha256",
                 ),
@@ -140,7 +140,7 @@ def _parse_file_records(value: JSONValue, *, archive_name: str) -> tuple[Release
 
 
 def _parse_update_archive(entry: JSONDict) -> ReleaseUpdateArchive:
-    _require_exact_fields(
+    require_release_fields(
         entry,
         frozenset(
             {
@@ -170,14 +170,14 @@ def _parse_update_archive(entry: JSONDict) -> ReleaseUpdateArchive:
         name=name,
         platforms=_require_platforms(entry.get("platforms"), field=f"{name}.platforms"),
         size_bytes=_require_positive_exact_int(entry.get("size_bytes"), field=f"{name}.size_bytes"),
-        sha256=_require_sha256(entry.get("sha256"), field=f"{name}.sha256"),
+        sha256=require_release_sha256(entry.get("sha256"), field=f"{name}.sha256"),
         archive_root=archive_root,
         files=_parse_file_records(entry.get("files"), archive_name=name),
     )
 
 
 def _parse_installer(entry: JSONDict) -> ReleaseInstaller:
-    _require_exact_fields(
+    require_release_fields(
         entry,
         frozenset({"type", "name", "platforms", "size_bytes", "sha256"}),
         label="Installer",
@@ -191,16 +191,8 @@ def _parse_installer(entry: JSONDict) -> ReleaseInstaller:
         name=name,
         platforms=_require_platforms(entry.get("platforms"), field=f"{name}.platforms"),
         size_bytes=_require_positive_exact_int(entry.get("size_bytes"), field=f"{name}.size_bytes"),
-        sha256=_require_sha256(entry.get("sha256"), field=f"{name}.sha256"),
+        sha256=require_release_sha256(entry.get("sha256"), field=f"{name}.sha256"),
     )
-
-
-def _require_exact_fields(
-    payload: JSONDict, expected_fields: frozenset[str], *, label: str
-) -> None:
-    actual_fields = frozenset(payload)
-    if actual_fields != expected_fields:
-        raise ValidationError(f"{label} fields do not match the V1 contract.")
 
 
 def parse_release_manifest_bytes(
@@ -215,7 +207,7 @@ def parse_release_manifest_bytes(
         field="SoAI release manifest",
         reject_duplicate_keys=True,
     )
-    _require_exact_fields(
+    require_release_fields(
         payload,
         frozenset(
             {
@@ -234,8 +226,12 @@ def parse_release_manifest_bytes(
         ),
         label="Release manifest",
     )
-    if payload.get("schema_version") != RELEASE_MANIFEST_SCHEMA_VERSION:
-        raise ValidationError("Release manifest schema_version must be 1.")
+    policy = release_signing_policy(expected_version, expected_edition)
+    if (
+        _require_positive_exact_int(payload.get("schema_version"), field="schema_version")
+        != policy.schema
+    ):
+        raise ValidationError(f"Release manifest schema_version must be {policy.schema}.")
     if payload.get("product") != RELEASE_PRODUCT:
         raise ValidationError("Release manifest product must be SoAI.")
     edition = coerce_required_non_empty_str(payload.get("edition"), label="release edition")
@@ -250,8 +246,8 @@ def parse_release_manifest_bytes(
     )
     if core_version != version:
         raise ValidationError("SoAI release version and core_version must match.")
-    if payload.get("signature_algorithm") != RELEASE_SIGNATURE_ALGORITHM:
-        raise ValidationError("Release manifest signature_algorithm must be ed25519.")
+    if payload.get("signature_algorithm") != policy.algorithm:
+        raise ValidationError(f"Release manifest signature_algorithm must be {policy.algorithm}.")
     archives = tuple(
         _parse_update_archive(entry)
         for entry in require_json_dict_list(payload.get("update_archives"), label="update_archives")

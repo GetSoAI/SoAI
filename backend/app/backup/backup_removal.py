@@ -9,7 +9,7 @@ import stat
 from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import SecurityError, ValidationError
-from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.filesystem.async_queries import async_path_exists
 from core.filesystem.path_coercion import normalize_filesystem_path
 from core.logging.protocols import LoggerProtocol
@@ -81,7 +81,7 @@ async def safe_cleanup_path(
         return
     try:
         await remove_tree_no_symlinks(path)
-    except RECOVERABLE_EXCEPTIONS as exception:
+    except HANDLED_RUNTIME_EXCEPTIONS as exception:
         log_exception(
             log,
             exception,

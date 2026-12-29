@@ -12,6 +12,7 @@ from core.files.content_types import (
     content_type_is_document,
     content_type_is_html,
     content_type_is_image,
+    content_type_is_javascript,
     content_type_is_text,
     content_type_is_video,
     normalize_content_type,
@@ -185,7 +186,14 @@ def classify_mime_type_for_file_preview(
         return MEDIA_TYPE_AUDIO
     if content_type_is_video(normalized):
         return MEDIA_TYPE_VIDEO
-    if content_type_is_text(normalized):
+    if (
+        content_type_is_text(normalized)
+        or content_type_is_javascript(normalized)
+        or normalized
+        in {"application/jsonl", "application/x-ndjson", "application/graphql", "application/sql"}
+        or normalized.startswith("application/")
+        and normalized.endswith(("+json", "+xml"))
+    ):
         return MEDIA_TYPE_TEXT
     if content_type_is_document(normalized):
         return MEDIA_TYPE_DOCUMENT

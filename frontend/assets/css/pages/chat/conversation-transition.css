@@ -2,8 +2,31 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer pages {
-    :where([data-section='chat'], [data-page-scope='chat']) .chat-main-container--conversation-transition :is(.chat-input-area, .chat-previews-container, .agent-todo-panel-container, .chat-advanced-scroll) {
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-messages--waiting-for-code-previews {
+        visibility: hidden;
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-main-container--conversation-transition :is(.chat-previews-container > :not(.chat-draft-tray), .agent-todo-panel-container) {
         visibility: hidden;
         pointer-events: none;
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-messages {
+        --chat-conversation-fade-duration: var(--duration-300);
+
+        transition:
+            opacity var(--chat-conversation-fade-duration) var(--ease-smooth),
+            inset-inline-start var(--chat-sidebar-motion),
+            max-inline-size var(--chat-sidebar-motion);
+    }
+
+    .page-workspace[data-pane-resizing] :where([data-section='chat'], [data-page-scope='chat']) .chat-messages {
+        transition: opacity var(--chat-conversation-fade-duration) var(--ease-smooth);
+    }
+
+    :where([data-section='chat'], [data-page-scope='chat']) .chat-messages--transition-hidden {
+        --chat-conversation-fade-duration: var(--duration-200);
+
+        opacity: 0;
     }
 }

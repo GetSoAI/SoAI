@@ -42,6 +42,7 @@ class ActiveInferenceService:
         self._deps = deps
         self.get_active_inference_tasks = deps.active_inferences.tasks
         self.get_active_inferences_snapshot = deps.active_inferences.snapshot
+        self.read_studio_progress = deps.active_inferences.read_studio_progress
 
     async def fail_active_tasks(
         self,

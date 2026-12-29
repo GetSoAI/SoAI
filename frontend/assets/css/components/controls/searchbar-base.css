@@ -17,7 +17,7 @@
         --searchbar-bg-focus: var(--searchbar-bg);
         --searchbar-bg-disabled: var(--text-field-bg-disabled);
         --searchbar-height: var(--control-height);
-        --searchbar-font-size: var(--font-size-body-md);
+        --searchbar-font-size: var(--control-font-size);
         --searchbar-padding-block: var(--control-padding-block-lg);
         --searchbar-padding-inline: var(--space-35);
         --searchbar-padding-inline-end: var(--space-12);
@@ -35,20 +35,20 @@
         --searchbar-stroke-strength: var(--control-button-border-hover-strength);
     }
 
-    .searchbar-container:hover:not(:has(.searchbar-input:is(:disabled, [aria-disabled='true']))) {
+    .searchbar-container:hover:not(:has(.searchbar-input:is(:disabled, [aria-disabled='true']), .header-search__dropdown:hover)) {
         --searchbar-current-border: var(--searchbar-border-hover);
         --searchbar-color: var(--ui-button-neutral-color-hover);
     }
 
     .searchbar-container.compact {
         --searchbar-height: var(--control-height-compact);
-        --searchbar-font-size: var(--font-size-body-sm);
         --searchbar-padding-block: var(--control-padding-block);
         --searchbar-padding-inline: var(--control-padding-inline);
         --searchbar-padding-inline-end: var(--space-10);
     }
 
     .searchbar-container.header-search {
+        --header-search-presentation: inline;
         --searchbar-height: var(--icon-button-size);
         --searchbar-padding-block: var(--control-padding-block);
         --searchbar-padding-inline: var(--control-padding-inline);
@@ -67,7 +67,7 @@
         display: none;
     }
 
-    .searchbar-container.header-search .header-search__icon {
+    .searchbar-container.header-search .header-search__action {
         display: none;
     }
 

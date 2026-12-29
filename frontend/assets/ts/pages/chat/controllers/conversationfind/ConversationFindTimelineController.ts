@@ -17,7 +17,7 @@ interface ConversationFindTimelineControllerDependencies {
     root: HTMLElement;
     search: ConversationFindSearchController;
     resources: ResourceTracker;
-    current(): Conversation | null;
+    current(): Conversation | import('@pages/chat/controllers/people/PeopleTranscriptController.ts').PeopleTranscriptController | null;
     createProjection(): MessageSearchTextProjection;
     isPendingDeletion(conversation: Conversation, messageId: string): boolean;
     runTask(operationId: string, task: () => Promise<void>): void;
@@ -80,7 +80,7 @@ class ConversationFindTimelineController {
         this.#dirty.clear();
         this.#fullRefresh = true;
         this.highlights.stopMovement();
-        this.highlights.clear();
+        this.highlights.clear(this.#dependencies.search.snapshot.open);
         this.mounted.clear();
     }
 

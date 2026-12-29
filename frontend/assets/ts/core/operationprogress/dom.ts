@@ -56,7 +56,7 @@ const createProgressElement = (key: string, message: string, options: { showCanc
     return progressElement;
 };
 
-const updateProgressElement = (element: HTMLElement, progress: number | undefined, message: string | undefined, badge: string | undefined, details: string | undefined, state: 'success' | 'error' | 'downloading' | 'pending' | 'info' | undefined, cancelable: boolean | undefined, indeterminate: boolean | undefined): void => {
+const updateProgressElement = (element: HTMLElement, progress: number | undefined, message: string | undefined, badge: string | undefined, details: string | undefined, state: 'success' | 'error' | 'downloading' | 'pending' | 'info' | undefined, cancelable: boolean | undefined, indeterminate: boolean | undefined, reserveControls?: boolean): void => {
     const messageElement = dom.resolve('.ui-operation-progress__message', element);
     const badgeElement = dom.resolve('.ui-operation-progress__badge', element);
     const fillElement = dom.resolve('.ui-operation-progress__fill', element);
@@ -109,6 +109,12 @@ const updateProgressElement = (element: HTMLElement, progress: number | undefine
         cancelButton.hidden = !cancelable;
         cancelButton.disabled = !enabled;
         cancelButton.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+    }
+
+    if (reserveControls !== undefined) {
+        element.toggleAttribute('data-operation-progress-reserved', reserveControls);
+        if (reserveControls && percentageElement instanceof HTMLElement) percentageElement.hidden = false;
+        if (reserveControls && cancelButton instanceof HTMLButtonElement) cancelButton.hidden = false;
     }
 };
 

@@ -7,13 +7,14 @@ import math
 from typing import TYPE_CHECKING, Literal
 
 from core.errors.exceptions import ValidationError
+from core.openai.completion_token_progress import count_completion_token_fragments
 from core.openai.token_accounting import PromptOccupancy, build_token_usage_snapshot
 from core.openai.token_rate_calculation import (
     TOKEN_RATE_UPDATE_INTERVAL_MS,
     calculate_smoothed_token_rate,
 )
 from core.timing.monotonic import monotonic_ms
-from core.validation.integers import is_non_negative_strict_int
+from core.validation.integers import is_non_negative_strict_int, is_positive_strict_int
 
 if TYPE_CHECKING:
     from core.openai.stream_transcript.transcript import OpenAIStreamTranscript
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
     from features.assistant_timeline.models import AssistantTimelineRuntime
 
 __all__ = (
+    "advance_runtime_completion_usage",
     "finalize_runtime_usage_preview",
     "freeze_runtime_usage_preview",
     "take_usage_preview_snapshot_for_emit",
@@ -49,6 +51,18 @@ def _update_completion_rate(
     )
 
 
+def _validate_preview_context(runtime: AssistantTimelineRuntime) -> None:
+    if not is_non_negative_strict_int(runtime.usage_preview_completion_baseline_tokens):
+        raise ValidationError(
+            "Runtime usage preview completion baseline must be a non-negative integer.",
+        )
+    if not is_non_negative_strict_int(runtime.usage_preview_prompt_tokens):
+        raise ValidationError("Runtime usage preview prompt tokens must be a non-negative integer.")
+    context_window = runtime.usage_preview_context_window_tokens
+    if context_window is not None and not is_positive_strict_int(context_window):
+        raise ValidationError("Runtime usage preview context window must be a positive integer.")
+
+
 def update_runtime_completion_usage_preview_if_due(
     *,
     runtime: AssistantTimelineRuntime,
@@ -60,44 +74,36 @@ def update_runtime_completion_usage_preview_if_due(
     last_compute_ms = runtime.usage_preview_last_compute_ms
     if resolved_now_ms - last_compute_ms < TOKEN_RATE_UPDATE_INTERVAL_MS:
         return
-    baseline_tokens = runtime.usage_preview_completion_baseline_tokens
-    if not is_non_negative_strict_int(baseline_tokens):
-        raise ValidationError(
-            "Runtime usage preview completion baseline must be a non-negative integer.",
-        )
-    prompt_tokens = runtime.usage_preview_prompt_tokens
-    if not is_non_negative_strict_int(prompt_tokens):
-        raise ValidationError("Runtime usage preview prompt tokens must be a non-negative integer.")
-    prompt_tokens_value = int(prompt_tokens)
-    context_window = runtime.usage_preview_context_window_tokens
-    if context_window is None:
-        context_window_value = None
-    else:
-        if (
-            isinstance(context_window, bool)
-            or not isinstance(context_window, int)
-            or context_window <= 0
-        ):
-            raise ValidationError(
-                "Runtime usage preview context window must be a positive integer.",
-            )
-        context_window_value = int(context_window)
+    _validate_preview_context(runtime)
     fragments = stream_transcript.drain_completion_token_fragments()
     runtime.usage_preview_last_compute_ms = resolved_now_ms
     if not fragments:
         return
     model_name = runtime.model_id if runtime.model_id else None
-    token_delta = prompt_token_counter.count_text_tokens(
-        "".join(fragments),
+    token_delta = count_completion_token_fragments(
+        fragments,
+        prompt_token_counter=prompt_token_counter,
         model_name=model_name,
         profile=runtime.usage_preview_token_estimation_profile,
     )
+    advance_runtime_completion_usage(
+        runtime=runtime, token_delta=token_delta, now_ms=resolved_now_ms
+    )
+
+
+def advance_runtime_completion_usage(
+    *, runtime: AssistantTimelineRuntime, token_delta: int, now_ms: int
+) -> None:
+    _validate_preview_context(runtime)
+    baseline_tokens = runtime.usage_preview_completion_baseline_tokens
+    prompt_tokens_value = runtime.usage_preview_prompt_tokens
+    context_window_value = runtime.usage_preview_context_window_tokens
     completion_tokens = runtime.usage_preview_estimated_completion_tokens + token_delta
     runtime.usage_preview_estimated_completion_tokens = completion_tokens
     _update_completion_rate(
         runtime=runtime,
         token_delta=token_delta,
-        now_ms=resolved_now_ms,
+        now_ms=now_ms,
     )
     context_completion_tokens = max(0, int(completion_tokens) - int(baseline_tokens))
     capped_reason_value = runtime.usage_preview_prompt_tokens_capped_reason

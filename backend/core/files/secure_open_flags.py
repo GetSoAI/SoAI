@@ -4,10 +4,18 @@
 from __future__ import annotations
 
 import os
+import sys
 
 from core.files.managed_storage_errors import FileStorageSecurityError
 
-__all__ = ("secure_read_only_open_flags",)
+__all__ = ("secure_directory_search_open_flags", "secure_read_only_open_flags")
+
+
+def secure_directory_search_open_flags() -> int:
+    flags = secure_read_only_open_flags(directory=True)
+    if sys.platform == "linux":
+        return (flags & ~os.O_NONBLOCK) | os.O_PATH
+    return flags
 
 
 def secure_read_only_open_flags(*, directory: bool) -> int:

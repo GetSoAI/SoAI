@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
+from core.chat.execution_identity import resolve_conversation_input_request_id
 from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
 from core.conversations.interaction_checkpoint import ConversationInputSuspended
 from core.errors.exception_coercion import coerce_to_soai_error
@@ -65,9 +66,11 @@ async def execute_claimed_conversation_input(
     input_id, conv_id, user_id, claim_generation = require_conversation_input_identity(
         input_record,
     )
+    request_id = resolve_conversation_input_request_id(input_id, input_record.get("request_id"))
     terminal_state: InputVariantTerminalState = "completed"
     terminal_code = "completed"
-    suspended = False
+    terminal_args: JSONDict = {}
+    should_settle = True
     try:
         existing_outcomes = (
             await api_dependencies.database_input_execution.list_input_variant_outcomes(
@@ -84,19 +87,24 @@ async def execute_claimed_conversation_input(
                 if terminal_state == "completed":
                     continue
                 break
+            if await api_dependencies.database_stream_cancellations.is_accepted(
+                conv_id=conv_id, user_id=user_id, request_id=request_id
+            ):
+                terminal_state, terminal_code = "cancelled", "cancelled"
+                break
             terminal_state, terminal_code = await execute_conversation_input_variant(
                 api_dependencies,
                 input_record=apply_conversation_input_variant(input_record, variant),
                 claim_owner=claim_owner,
                 server_boot_id=server_boot_id,
+                terminal_args=terminal_args,
             )
             if terminal_state != "completed":
                 break
     except ConversationInputSuspended:
-        suspended = True
+        should_settle = False
     except asyncio.CancelledError:
-        terminal_state = "cancelled"
-        terminal_code = "cancelled"
+        should_settle = False
         raise
     except HANDLED_RUNTIME_EXCEPTIONS as exception:
         coerced = coerce_to_soai_error(exception, operation=OPERATION)
@@ -110,7 +118,7 @@ async def execute_claimed_conversation_input(
             details={"input_id": input_id, "conv_id": conv_id},
         )
     finally:
-        if not suspended:
+        if should_settle:
             try:
                 await uncancel_then_cleanup(
                     api_dependencies.database_input_execution.terminalize_input(
@@ -120,7 +128,7 @@ async def execute_claimed_conversation_input(
                         server_boot_id=server_boot_id,
                         terminal_state=terminal_state,
                         terminal_code=terminal_code,
-                        terminal_args={},
+                        terminal_args=terminal_args,
                     ),
                 )
             except ConflictError:

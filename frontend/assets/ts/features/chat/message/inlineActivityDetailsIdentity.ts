@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { i18n } from '@core/i18n/index.ts';
+import { deepEqual } from '@core/primitives/equality.ts';
 import type { ChatMessage } from '@features/chat/ChatTypes.ts';
 import { findInlineActivitySegment, type InlineActivityLookupType } from '@features/chat/message/inlineActivitySegmentLookup.ts';
+import type { InlineToolActivitySegment } from '@features/chat/message/messageSegments.ts';
 import { resolveInlineActivityDetailsSignature } from '@features/chat/message/messageSegmentSignatures.ts';
 import { resolveMessageContentSegmentsForRendering } from '@features/chat/message/messageSegmentsResolution.ts';
 
@@ -33,6 +35,7 @@ type InlineActivityDetailsCancelRequest = {
     expectedType: InlineActivityLookupType;
     callId: string;
     timelineSequenceIndex: number | null;
+    deferShellOutputRelease?: (release: () => void) => void;
 };
 
 type InlineActivityDetailsSignatureCheckRequest = {
@@ -63,14 +66,42 @@ const buildInlineActivityDetailsRequestKey = (inputArguments: InlineActivityDeta
     return buildInlineActivityDetailsIdentityKey(inputArguments);
 };
 
-const resolveInlineActivityDetailsSignatureFromMessage = (inputArguments: { message: ChatMessage; expectedType: InlineActivityLookupType; callId: string; timelineSequenceIndex: number | null; nowMs: number }): string | null => {
-    const segments = resolveMessageContentSegmentsForRendering(inputArguments.message, {
+type InlineActivityDetailsSource = Pick<InlineActivityDetailsIdentity, 'expectedType' | 'callId' | 'timelineSequenceIndex'> & { nowMs: number };
+
+const resolveInlineActivityDetailsSegment = (message: ChatMessage, source: InlineActivityDetailsSource) => {
+    const segments = resolveMessageContentSegmentsForRendering(message, {
         cancelledPlaceholderText: i18n.t('chat.notifications.requestCancelled'),
-        nowMs: inputArguments.nowMs
+        nowMs: source.nowMs
     });
-    const segment = findInlineActivitySegment(segments, inputArguments.expectedType, inputArguments.callId.trim(), inputArguments.timelineSequenceIndex);
+    return findInlineActivitySegment(segments, source.expectedType, source.callId.trim(), source.timelineSequenceIndex);
+};
+
+const resolveInlineActivityDetailsSignatureFromMessage = (inputArguments: InlineActivityDetailsSource & { message: ChatMessage }): string | null => {
+    const segment = resolveInlineActivityDetailsSegment(inputArguments.message, inputArguments);
     return segment === null ? null : resolveInlineActivityDetailsSignature({ ...segment, collapsed: false }, inputArguments.nowMs);
 };
 
-export { INLINE_ACTIVITY_DETAILS_OPEN_REQUESTED_ATTRIBUTE, INLINE_ACTIVITY_DETAILS_SIGNATURE_ATTRIBUTE, buildInlineActivityDetailsIdentityKey, buildInlineActivityDetailsRequestKey, resolveDirectInlineActivityDetailsRoot, resolveInlineActivityDetailsSignatureFromMessage };
+const withoutGroupState = (segment: InlineToolActivitySegment): InlineToolActivitySegment => {
+    const details = { ...segment };
+    delete details.followedAtMs;
+    delete details.groupCollapsed;
+    return details;
+};
+
+const inlineToolDetailsSourceIsUnchanged = (rendered: ChatMessage, current: ChatMessage, source: InlineActivityDetailsSource): boolean => {
+    const renderedSegment = resolveInlineActivityDetailsSegment(rendered, source);
+    const currentSegment = resolveInlineActivityDetailsSegment(current, source);
+    return renderedSegment?.type === 'inline_tool_activity' && currentSegment?.type === 'inline_tool_activity' && deepEqual(withoutGroupState(renderedSegment), withoutGroupState(currentSegment), { nullishEqual: false });
+};
+
+const isInlineThinkingDetailsProgress = (rendered: ChatMessage, current: ChatMessage, source: InlineActivityDetailsSource): boolean => {
+    const previousSegment = resolveInlineActivityDetailsSegment(rendered, source);
+    const currentSegment = resolveInlineActivityDetailsSegment(current, source);
+    if (previousSegment?.type !== 'inline_thinking_activity' || currentSegment?.type !== 'inline_thinking_activity') return false;
+    const bothRunning = previousSegment.status === 'running' && currentSegment.status === 'running';
+    const sameAnchor = previousSegment.startedAtMs === currentSegment.startedAtMs && previousSegment.contentIndexBefore === currentSegment.contentIndexBefore;
+    return bothRunning && sameAnchor && currentSegment.text.startsWith(previousSegment.text);
+};
+
+export { INLINE_ACTIVITY_DETAILS_SIGNATURE_ATTRIBUTE, INLINE_ACTIVITY_DETAILS_OPEN_REQUESTED_ATTRIBUTE, buildInlineActivityDetailsIdentityKey, buildInlineActivityDetailsRequestKey, inlineToolDetailsSourceIsUnchanged, isInlineThinkingDetailsProgress, resolveDirectInlineActivityDetailsRoot, resolveInlineActivityDetailsSignatureFromMessage };
 export type { InlineActivityDetailsCancelRequest, InlineActivityDetailsIdentity, InlineActivityDetailsRenderRequest, InlineActivityDetailsSignatureCheckRequest, InlineActivityLookupType };

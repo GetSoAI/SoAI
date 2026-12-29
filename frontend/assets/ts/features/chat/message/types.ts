@@ -11,10 +11,8 @@ import type { IconOptions } from '@core/ui/icons/iconservice/public.ts';
 import type { NotificationType } from '@core/ui/notifications/notifications.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import type { ChatToolIconServiceContract } from '@core/chat/protocols.ts';
-import type { ChatContent, ChatMessage, ConversationContract, ConversationMessage } from '@features/chat/ChatTypes.ts';
+import type { ChatMessage, ConversationContract, ConversationMessage } from '@features/chat/ChatTypes.ts';
 import type { ChatKnowledgeAttachmentsApi, ChatSoaiPathsApi } from '@features/chat/pagecontracts/types.ts';
-import type { ChatMessageRenderModel } from '@features/chat/message/messageRenderModel.ts';
-import type { MessageSegment } from '@features/chat/message/messageSegments.ts';
 import type { ChatMessageRuntimeOperations } from '@features/chat/message/runtimeOperations.ts';
 import type { ConversationRunningActivitySnapshot } from '@features/chat/storage/storageModels.ts';
 import type { ChatActivityDurationDisplayMode } from '@features/chat/message/messageview/activityDurationDisplay.ts';
@@ -37,6 +35,7 @@ interface ChatMessagePresentationPort {
     isCodeRecognitionEnabled: () => boolean;
     isInlineMultimediaPreviewsEnabled: () => boolean;
     isShowActivitiesEnabled: () => boolean;
+    isActivityGroupingEnabled: () => boolean;
     getActivityDurationDisplayMode: () => ChatActivityDurationDisplayMode;
     dom: { getDocument: () => Document };
     getAssistantAvatarUrl: () => string | null;
@@ -52,6 +51,7 @@ interface ChatMessageSessionPort {
     isConversationExecuting: (conversationId: string) => boolean;
     getActiveComparisonRun: (conversationId: string) => { assistantTurnTimestamp: number; variantCount: number } | null;
     getActiveStreamIdentity: (conversationId: string) => ChatTurnAdmissionStreamIdentity | null;
+    getPeopleThreadId?(): string | null;
     getCurrentConversation: () => ConversationContract | null;
     getCurrentRunningActivitySnapshot: () => ConversationRunningActivitySnapshot | null;
     resolveConversationById: (conversationId: string) => ConversationContract | null;
@@ -96,4 +96,4 @@ type ChatPostRenderContainerKey = {
 type ChatQueuedPostRenderMode = 'initialConversation' | 'canonicalFull' | 'full' | 'terminal';
 
 export type { ChatMessageBoundaryPort, ChatMessageInteractionPort, ChatMessageManagerDependencies, ChatMessagePresentationPort, ChatMessageRenderingPort, ChatMessageSessionPort };
-export type { ChatContent, ChatMessage, ChatMessageRenderModel, ChatPostRenderCommit, ChatPostRenderContainerKey, ChatPostRenderRequest, ChatPostRenderRequestType, ChatQueuedPostRenderMode, ConversationContract, ConversationMessage, MessageSegment, IconName, IconOptions };
+export type { ChatMessage, ChatPostRenderCommit, ChatPostRenderContainerKey, ChatPostRenderRequest, ChatPostRenderRequestType, ChatQueuedPostRenderMode, ConversationContract };

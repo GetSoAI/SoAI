@@ -65,11 +65,9 @@ const sendPtyMessage = async (connection: PtyTerminalConnection, payload: JsonOb
 
 const sendPtyConnectMessage = (connection: PtyTerminalAcquisition, cols: number, rows: number, shell: string | null, signal?: AbortSignal): Promise<void> => sendPtyMessage(connection, { type: WEBSOCKET_MESSAGE_TYPES.PTY_CONNECT, cols, rows, shell, 'runtime_id': connection.runtimeId, 'acquisition_id': connection.acquisitionId }, signal);
 
-const sendPtyDisconnectMessage = (connection: PtyTerminalConnection): Promise<void> => sendPtyMessage(connection, { type: WEBSOCKET_MESSAGE_TYPES.PTY_DISCONNECT });
-
 const sendPtyInputMessage = (connection: PtyTerminalConnection, data: string): Promise<void> => sendPtyMessage(connection, { type: WEBSOCKET_MESSAGE_TYPES.PTY_INPUT, data: encodeTerminalInput(data) });
 
 const sendPtyResizeMessage = (connection: PtyTerminalConnection, cols: number, rows: number): Promise<void> => sendPtyMessage(connection, { type: WEBSOCKET_MESSAGE_TYPES.PTY_RESIZE, cols, rows });
 
-export { sendPtyReleaseMessage, waitForPtyRuntime, sendPtyConnectMessage, sendPtyDisconnectMessage, sendPtyInputMessage, sendPtyResizeMessage };
+export { sendPtyReleaseMessage, waitForPtyRuntime, sendPtyConnectMessage, sendPtyInputMessage, sendPtyResizeMessage };
 export type { PtyTerminalAcquisition, PtyTerminalConnection };

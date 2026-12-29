@@ -10,8 +10,15 @@ from core.browser.html_pdf_renderer import PdfBrowserUnavailableError
 from core.concurrency.cancellation import TaskCancelledError
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
-from core.errors.exceptions import ConflictError
+from core.errors.exceptions import (
+    ConflictError,
+    InsufficientDiskSpaceError,
+    PayloadTooLargeError,
+    SoAITimeoutError,
+)
 from core.errors.external_service_exception import ExternalServiceError
+from core.errors.public_projection import project_public_error
+from core.filesystem.operation_errors import build_filesystem_operation_error
 from core.logging.trace import get_logger
 from core.tasks.enums import TaskStatus
 from core.tasks.errors import TaskFinalizationPersistenceError
@@ -33,10 +40,29 @@ if TYPE_CHECKING:
     from features.conversation_export.artifacts import ConversationPdfArtifactPaths
     from features.conversation_export.settings import ConversationPdfExportSettings
 
-__all__ = ("run_conversation_pdf_export_render_task",)
+__all__ = ("run_conversation_pdf_export_render_task", "settle_cancelled_pdf_export")
 
 LOGGER_NAME = "SoAI.features.api.conversation_pdf_export_outcomes"
 OPERATION_RENDER = "webui.conversation_pdf_export.render"
+
+
+async def settle_cancelled_pdf_export(
+    registry: TaskRegistryProtocol, task_id: str, paths: ConversationPdfArtifactPaths
+) -> None:
+    terminal = await finalize(
+        registry,
+        task_id,
+        TaskStatus.CANCELLED,
+        error_message="PDF export was cancelled.",
+        status_message="PDF export cancelled",
+    )
+    if terminal is None:
+        raise TaskFinalizationPersistenceError(
+            "PDF export task is missing after cancellation finalization.",
+            details={"task_id": task_id},
+        )
+    if terminal.status is not TaskStatus.COMPLETED:
+        cleanup_conversation_pdf_task_directory(paths.task_dir)
 
 
 async def run_conversation_pdf_export_render_task(
@@ -62,24 +88,27 @@ async def run_conversation_pdf_export_render_task(
             staged=staged,
             user_id=user_id,
         )
-    except (asyncio.CancelledError, TaskCancelledError) as exception:
-        terminal = await finalize(
-            registry,
-            task_id,
-            TaskStatus.CANCELLED,
-            error_message="PDF export was cancelled.",
-            status_message="PDF export cancelled",
-        )
-        if terminal is None:
-            raise TaskFinalizationPersistenceError(
-                "PDF export task is missing after cancellation finalization.",
-                details={"task_id": task_id},
-            ) from exception
-        if terminal.status is not TaskStatus.COMPLETED:
-            cleanup_conversation_pdf_task_directory(paths.task_dir)
+    except (asyncio.CancelledError, TaskCancelledError):
+        await settle_cancelled_pdf_export(registry, task_id, paths)
         raise
     except Exception as exception:
-        if isinstance(exception, ConflictError):
+        if isinstance(exception, TimeoutError):
+            exception = SoAITimeoutError("PDF export timed out.", cause=exception)
+        if isinstance(
+            exception,
+            InsufficientDiskSpaceError | OSError | PayloadTooLargeError | SoAITimeoutError,
+        ):
+            classified = (
+                build_filesystem_operation_error(exception, reference=trace_id)
+                if isinstance(exception, OSError)
+                else exception
+            )
+            projected = project_public_error(classified, trace_id=trace_id)
+            error_code = projected.http_status or classified.http_status
+            error_type = str(projected.code)
+            error_message = projected.message
+            status_message = "PDF export failed"
+        elif isinstance(exception, ConflictError):
             error_code = 409
             error_type = None
             error_message = str(exception)

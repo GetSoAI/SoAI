@@ -34,6 +34,15 @@ interface ClipboardCopyFeedbackOptions extends ClipboardCopyNotificationOptions 
     preserveText?: boolean | undefined;
 }
 
+const clipboardTextProviders = new WeakMap<Element, () => string>();
+
+const setClipboardTextProvider = (control: Element, provider: (() => string) | null): void => {
+    if (provider === null) clipboardTextProviders.delete(control);
+    else clipboardTextProviders.set(control, provider);
+};
+
+const readProvidedClipboardText = (control: Element): string | null => clipboardTextProviders.get(control)?.() ?? null;
+
 const normalizeClipboardNotificationType = (value: string): NotificationType => {
     const normalized = toTrimmedString(value).toLowerCase();
     if (normalized === 'success' || normalized === 'info' || normalized === 'warning' || normalized === 'danger' || normalized === 'error' || normalized === 'copy' || normalized === 'refresh' || normalized === 'download') {
@@ -106,4 +115,4 @@ const copyTextWithBrowserClipboardFeedback = async (host: ClipboardNotificationH
     );
 };
 
-export { copyTextWithBrowserClipboardFeedback, copyTextWithClipboardFeedback, copyTextWithHostClipboardFeedback, normalizeClipboardNotificationType };
+export { copyTextWithBrowserClipboardFeedback, copyTextWithClipboardFeedback, copyTextWithHostClipboardFeedback, normalizeClipboardNotificationType, readProvidedClipboardText, setClipboardTextProvider };

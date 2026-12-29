@@ -6,7 +6,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal
 
 from core.errors.exceptions import StateError, ValidationError
-from core.hardware.gpu_control_operation_types import GPUClockConversionUnavailableError
+from core.hardware.gpu_control_operation_types import (
+    GPUClockCombinationUnsupportedError,
+    GPUClockConversionUnavailableError,
+)
 from core.hardware.gpu_recovery_records import (
     GPUEffectState,
     GPUOriginalObservationState,
@@ -16,23 +19,27 @@ from core.hardware.gpu_recovery_records import (
     GPUVerificationState,
 )
 from core.types.json import JSONDict
-from core.validation.strict_integer import is_strict_int
 from core.validation.strict_numbers import require_positive_int_strict
 from hardware.vendors.nvidia.internal_protocols import (
     NvmlApplicationClockDefaultModuleProtocol,
     NvmlApplicationClockModuleProtocol,
+    NvmlApplicationClockResetModuleProtocol,
     NvmlControlModuleProtocol,
     NvmlControlObservation,
 )
+from hardware.vendors.nvidia.nvml_clock_observations import require_nvml_clock_roster
+from hardware.vendors.nvidia.nvml_clock_offset_abi import nvml_facility_is_absent
 
 if TYPE_CHECKING:
     from hardware.vendors.nvidia.internal_protocols import NvmlDeviceHandle
 
 
 __all__ = (
+    "nvml_application_clocks_are_absent",
     "require_nvml_application_module",
     "read_application_clock_pair",
     "read_application_default",
+    "require_nvml_application_reset_module",
     "require_supported_application_pair",
     "prepare_nvml_application_members",
     "application_clock_members",
@@ -58,6 +65,20 @@ def require_nvml_application_module(
     ):
         raise StateError("NVML absolute application-clock conversion facilities are malformed.")
     return module
+
+
+def nvml_application_clocks_are_absent(
+    module: NvmlControlModuleProtocol, handle: NvmlDeviceHandle
+) -> bool:
+    if not isinstance(module, NvmlApplicationClockModuleProtocol):
+        return False
+    try:
+        module.nvmlDeviceGetApplicationsClock(handle, 0)
+    except module.NVMLError as exception:
+        if nvml_facility_is_absent(exception):
+            return True
+        raise
+    return False
 
 
 def read_application_clock_pair(
@@ -104,29 +125,39 @@ def read_application_default(
     )
 
 
+def require_nvml_application_reset_module(
+    module: NvmlControlModuleProtocol,
+) -> NvmlApplicationClockResetModuleProtocol:
+    if not isinstance(module, NvmlApplicationClockResetModuleProtocol) or not callable(
+        module.nvmlDeviceResetApplicationsClocks
+    ):
+        raise GPUClockConversionUnavailableError(
+            "NVML automatic application-clock reset facility is unavailable."
+        )
+    return module
+
+
+def _application_pair_is_supported(
+    module: NvmlApplicationClockModuleProtocol,
+    handle: NvmlDeviceHandle,
+    pair: tuple[int, int],
+) -> bool:
+    memories = module.nvmlDeviceGetSupportedMemoryClocks(handle)
+    require_nvml_clock_roster(memories)
+    if pair[1] not in memories:
+        raise ValidationError("NVML memory application clock is outside its actual roster.")
+    graphics = module.nvmlDeviceGetSupportedGraphicsClocks(handle, pair[1])
+    require_nvml_clock_roster(graphics)
+    return pair[0] in graphics
+
+
 def require_supported_application_pair(
     module: NvmlApplicationClockModuleProtocol,
     handle: NvmlDeviceHandle,
     pair: tuple[int, int],
 ) -> None:
-    memories = module.nvmlDeviceGetSupportedMemoryClocks(handle)
-    _require_clock_roster(memories)
-    if pair[1] not in memories:
-        raise ValidationError("NVML memory application clock is outside its actual roster.")
-    graphics = module.nvmlDeviceGetSupportedGraphicsClocks(handle, pair[1])
-    _require_clock_roster(graphics)
-    if pair[0] not in graphics:
+    if not _application_pair_is_supported(module, handle, pair):
         raise ValidationError("NVML graphics application clock conflicts with its memory pair.")
-
-
-def _require_clock_roster(values: list[int]) -> None:
-    if (
-        not isinstance(values, list)
-        or not values
-        or any(not is_strict_int(value) or not 0 < value < 2**32 for value in values)
-        or len(set(values)) != len(values)
-    ):
-        raise ValidationError("NVML actual application-clock roster is invalid.")
 
 
 def prepare_nvml_application_members(
@@ -136,6 +167,10 @@ def prepare_nvml_application_members(
     modes: JSONDict,
 ) -> tuple[GPURecoveryMember, ...]:
     application = require_nvml_application_module(module)
+    if any(
+        modes.get(field) == "auto" for field in ("core_clock", "mem_clock") if field in settings
+    ):
+        require_nvml_application_reset_module(module)
     original = read_application_clock_pair(application, handle)
     require_supported_application_pair(application, handle, original)
     requested: list[int] = []
@@ -149,7 +184,10 @@ def prepare_nvml_application_members(
                 settings[field], error_message="NVML requested application clock is invalid."
             )
         )
-    require_supported_application_pair(application, handle, (requested[0], requested[1]))
+    if not _application_pair_is_supported(application, handle, (requested[0], requested[1])):
+        raise GPUClockCombinationUnsupportedError(
+            "NVML requested application clocks are not a supported pair."
+        )
     if read_application_clock_pair(application, handle) != original:
         raise StateError("NVML application-clock pair changed during preparation.")
     return tuple(
@@ -216,6 +254,8 @@ def read_nvml_application_observations(
     handle: NvmlDeviceHandle,
     record: GPURecoveryRecord,
     goal: Literal["requested", "original"],
+    *,
+    confirmed_resets: tuple[str, ...] = (),
 ) -> tuple[NvmlControlObservation, ...]:
     members = application_clock_members(record)
     application = require_nvml_application_module(module)
@@ -236,10 +276,14 @@ def read_nvml_application_observations(
     meaning = True
     if goal == "requested":
         require_supported_application_pair(application, handle, (requested[0], requested[1]))
-        for member, domain in zip(members, (0, 2), strict=True):
+        for member, domain, configured in zip(members, (0, 2), current, strict=True):
             if record.requested_modes[member.field] == "auto":
                 default = read_application_default(application, handle, domain)
-                meaning = meaning and default == member.requested_value
+                mirrors_manual = (
+                    member.field in confirmed_resets
+                    and default == configured == member.original_value
+                )
+                meaning = meaning and (default == member.requested_value or mirrors_manual)
     elif goal != "original":
         raise ValidationError("NVML application read requires an explicit goal.")
     return tuple(NvmlControlObservation(value, None, meaning, True, None) for value in current)

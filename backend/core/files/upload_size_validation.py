@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 from core.errors.exceptions import PayloadTooLargeError, ValidationError
+from core.errors.payload import ErrorPublicPayload
+from core.errors.public_projection import apply_public_error_payload
 from core.validation.requirements import require_non_negative_exact_int
 
 __all__ = (
@@ -11,6 +13,7 @@ __all__ = (
     "UPLOAD_MAX_SIZE_EXCEEDED_MESSAGE",
     "ensure_safe_frontend_integer",
     "ensure_staged_size_matches_declared",
+    "ensure_upload_size_within_limit",
     "parse_size_bytes_field",
 )
 
@@ -31,9 +34,22 @@ def parse_size_bytes_field(
         range_message=f"{field_name} must be >= 0.",
     )
     ensure_safe_frontend_integer(normalized_size, field_name=field_name)
-    if max_upload_bytes is not None and normalized_size > max_upload_bytes:
-        raise PayloadTooLargeError(UPLOAD_MAX_SIZE_EXCEEDED_MESSAGE)
+    ensure_upload_size_within_limit(normalized_size, maximum_bytes=max_upload_bytes)
     return normalized_size
+
+
+def ensure_upload_size_within_limit(size_bytes: int, *, maximum_bytes: int | None) -> None:
+    if maximum_bytes is not None and size_bytes > maximum_bytes:
+        error = PayloadTooLargeError(UPLOAD_MAX_SIZE_EXCEEDED_MESSAGE)
+        apply_public_error_payload(
+            error,
+            ErrorPublicPayload(
+                code=error.code,
+                message=error.message,
+                details={"upload_limit_bytes": maximum_bytes},
+            ),
+        )
+        raise error
 
 
 def ensure_safe_frontend_integer(value: int, *, field_name: str) -> None:

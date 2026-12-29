@@ -3,8 +3,9 @@
 
 import { resolveAssistantTimelineRenderEntries } from '@features/chat/assistanteventtimeline/timelineRenderEntries.ts';
 import type { AssistantTimelineIndexState } from '@features/chat/assistanteventtimeline/timelineIndexState.ts';
-import { resolveAnchoredAssistantSegments } from '@features/chat/message/anchoredAssistantSegments.ts';
+import { resolveAnchoredAssistantSegments, type AssistantTurnProgress } from '@features/chat/message/anchoredAssistantSegments.ts';
 import { resolveAssistantCancellationReason } from '@features/chat/message/assistantOutputNotice.ts';
+import { resolveAssistantTerminalState } from '@features/chat/message/assistantTerminalState.ts';
 import { isCancelledAssistantMessage } from '@features/chat/message/placeholderAssistantMessage.ts';
 import type { ChatMessage } from '@features/chat/ChatTypes.ts';
 import type { MessageSegment } from '@features/chat/message/messageSegments.ts';
@@ -81,6 +82,12 @@ const resolveAssistantTextState = (baseSegments: MessageSegment[], timelineIndex
     };
 };
 
+const resolveAssistantTurnProgress = (message: ChatMessage, timelineIndexState: AssistantTimelineIndexState): AssistantTurnProgress => ({
+    open: !timelineIndexState.hasTerminalEvent && resolveAssistantTerminalState(message) === null,
+    endedAtMs: timelineIndexState.terminalEventCreatedAtMs,
+    textAppearedAtMsByContentIndex: timelineIndexState.textRunCreatedAtMsByContentIndex
+});
+
 const resolveAssistantMessageSegmentsFromTimeline = (inputArguments: { cancelledPlaceholderText: string; message: ChatMessage; baseSegments: MessageSegment[]; timelineIndexState: AssistantTimelineIndexState }): MessageSegment[] => {
     const { message, baseSegments, timelineIndexState } = inputArguments;
     const timelineEntries = resolveAssistantTimelineRenderEntries(message, timelineIndexState);
@@ -88,7 +95,7 @@ const resolveAssistantMessageSegmentsFromTimeline = (inputArguments: { cancelled
         return ensureCancelledPlaceholder(inputArguments.cancelledPlaceholderText, message, baseSegments);
     }
     const retainedBaseSegments = timelineIndexState.hasAssistantTextDeltas ? baseSegments.filter((segment) => shouldRetainAssistantBaseSegment(segment, timelineIndexState)) : resolveBaseAssistantTrailingSegments(baseSegments, timelineIndexState);
-    const timelineOrderedSegments = resolveAnchoredAssistantSegments(resolveAssistantTextState(baseSegments, timelineIndexState), timelineEntries, retainedBaseSegments);
+    const timelineOrderedSegments = resolveAnchoredAssistantSegments(resolveAssistantTextState(baseSegments, timelineIndexState), timelineEntries, retainedBaseSegments, resolveAssistantTurnProgress(message, timelineIndexState));
     return ensureCancelledPlaceholder(inputArguments.cancelledPlaceholderText, message, timelineOrderedSegments);
 };
 

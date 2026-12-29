@@ -6,12 +6,3 @@ export const normalizeSortFilterValue = (value: string | null | undefined, allow
     const normalized = String(value).toLowerCase().trim();
     return allowed.includes(normalized) ? normalized : defaultValue;
 };
-
-export const resolveSortComparator = <T>(sortBy: string, defaultSort: string, comparators: Record<string, (firstValue: T, secondValue: T) => number>, context: string): ((firstValue: T, secondValue: T) => number) => {
-    const key = sortBy || defaultSort;
-    const comparator = comparators[key];
-    if (!comparator) {
-        throw new Error(`${context} is missing a sort comparator for key "${key}"`);
-    }
-    return comparator;
-};

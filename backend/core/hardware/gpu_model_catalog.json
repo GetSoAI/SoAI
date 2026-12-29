@@ -9582,7 +9582,8 @@
       "vendor": "AMD",
       "aliases": [
         "FirePro S7100X",
-        "FirePro(TM) S7100X"
+        "FirePro(TM) S7100X",
+        "PCI\\VEN_1002&DEV_6929&REV_01"
       ]
     },
     {
@@ -9590,7 +9591,8 @@
       "name": "AMD FirePro S7150",
       "vendor": "AMD",
       "aliases": [
-        "FirePro S7150"
+        "FirePro S7150",
+        "PCI\\VEN_1002&DEV_6929&REV_00"
       ]
     },
     {
@@ -9672,7 +9674,8 @@
       "vendor": "AMD",
       "aliases": [
         "FirePro S9300 X2",
-        "FirePro(TM) S9300 X2"
+        "FirePro(TM) S9300 X2",
+        "PCI\\VEN_1002&DEV_7300&REV_C1"
       ]
     },
     {
@@ -9733,7 +9736,8 @@
       "vendor": "AMD",
       "aliases": [
         "FirePro W2100",
-        "FirePro(TM) W2100"
+        "FirePro(TM) W2100",
+        "PCI\\VEN_1002&DEV_6608&REV_00"
       ]
     },
     {
@@ -9742,7 +9746,8 @@
       "vendor": "AMD",
       "aliases": [
         "FirePro W4100",
-        "FirePro(TM) W4100"
+        "FirePro(TM) W4100",
+        "PCI\\VEN_1002&DEV_682C&REV_00"
       ]
     },
     {
@@ -9796,7 +9801,8 @@
       "vendor": "AMD",
       "aliases": [
         "FirePro W5100",
-        "FirePro(TM) W5100"
+        "FirePro(TM) W5100",
+        "PCI\\VEN_1002&DEV_6649&REV_00"
       ]
     },
     {
@@ -9823,7 +9829,8 @@
       "vendor": "AMD",
       "aliases": [
         "FirePro W600",
-        "FirePro(TM) W600"
+        "FirePro(TM) W600",
+        "PCI\\VEN_1002&DEV_6828&REV_00"
       ]
     },
     {
@@ -9849,7 +9856,8 @@
       "vendor": "AMD",
       "aliases": [
         "FirePro W7000",
-        "FirePro(TM) W7000"
+        "FirePro(TM) W7000",
+        "PCI\\VEN_1002&DEV_6808&REV_00"
       ]
     },
     {
@@ -9858,7 +9866,8 @@
       "vendor": "AMD",
       "aliases": [
         "FirePro W7100",
-        "FirePro(TM) W7100"
+        "FirePro(TM) W7100",
+        "PCI\\VEN_1002&DEV_692B&REV_00"
       ]
     },
     {
@@ -9876,7 +9885,8 @@
       "vendor": "AMD",
       "aliases": [
         "FirePro W8000",
-        "FirePro(TM) W8000"
+        "FirePro(TM) W8000",
+        "PCI\\VEN_1002&DEV_678A&REV_00"
       ]
     },
     {
@@ -9894,7 +9904,8 @@
       "vendor": "AMD",
       "aliases": [
         "FirePro W9000",
-        "FirePro(TM) W9000"
+        "FirePro(TM) W9000",
+        "PCI\\VEN_1002&DEV_6780&REV_00"
       ]
     },
     {
@@ -9922,7 +9933,8 @@
       "aliases": [
         "Instinct MI100",
         "MI100",
-        "AMD Instinct(TM) MI100"
+        "AMD Instinct(TM) MI100",
+        "PCI\\VEN_1002&DEV_738C&REV_01"
       ]
     },
     {
@@ -9932,7 +9944,8 @@
       "aliases": [
         "Instinct MI210",
         "MI210",
-        "AMD Instinct(TM) MI210"
+        "AMD Instinct(TM) MI210",
+        "PCI\\VEN_1002&DEV_740F&REV_02"
       ]
     },
     {
@@ -9943,7 +9956,10 @@
         "Instinct MI25",
         "MI25",
         "Radeon Instinct MI25",
-        "Instinct(TM) MI25"
+        "Instinct(TM) MI25",
+        "PCI\\VEN_1002&DEV_6860&REV_00",
+        "PCI\\VEN_1002&DEV_6860&REV_01",
+        "PCI\\VEN_1002&DEV_6860&REV_02"
       ]
     },
     {
@@ -9963,7 +9979,8 @@
       "aliases": [
         "Instinct MI250X",
         "MI250X",
-        "AMD Instinct(TM) MI250X"
+        "AMD Instinct(TM) MI250X",
+        "PCI\\VEN_1002&DEV_7408&REV_00"
       ]
     },
     {
@@ -9984,7 +10001,8 @@
         "Instinct MI300A",
         "MI300A",
         "AMD Instinct(TM) MI300A",
-        "Radeon Instinct MI300A"
+        "Radeon Instinct MI300A",
+        "PCI\\VEN_1002&DEV_74A0&REV_00"
       ]
     },
     {
@@ -9997,7 +10015,11 @@
         "AMD Instinct(TM) MI300X",
         "Radeon Instinct MI300X",
         "Instinct MI300X VF",
-        "Instinct MI300X HF"
+        "Instinct MI300X HF",
+        "PCI\\VEN_1002&DEV_74A1&REV_00",
+        "PCI\\VEN_1002&DEV_74A9&REV_00",
+        "PCI\\VEN_1002&DEV_74B5&REV_00",
+        "PCI\\VEN_1002&DEV_74BD&REV_00"
       ]
     },
     {
@@ -10007,7 +10029,9 @@
       "aliases": [
         "Instinct MI308X",
         "MI308X",
-        "Radeon Instinct MI308X"
+        "Radeon Instinct MI308X",
+        "PCI\\VEN_1002&DEV_74A2&REV_00",
+        "PCI\\VEN_1002&DEV_74B6&REV_00"
       ]
     },
     {
@@ -10019,7 +10043,8 @@
         "MI325X",
         "AMD Instinct(TM) MI325X",
         "Radeon Instinct MI325X",
-        "Instinct MI325X VF"
+        "Instinct MI325X VF",
+        "PCI\\VEN_1002&DEV_74A5&REV_00"
       ]
     },
     {
@@ -10039,7 +10064,8 @@
         "Instinct MI350X",
         "MI350X",
         "AMD Instinct(TM) MI350X",
-        "Radeon Instinct MI350X"
+        "Radeon Instinct MI350X",
+        "PCI\\VEN_1002&DEV_75A0&REV_00"
       ]
     },
     {
@@ -10050,7 +10076,8 @@
         "Instinct MI355X",
         "MI355X",
         "AMD Instinct(TM) MI355X",
-        "Radeon Instinct MI355X"
+        "Radeon Instinct MI355X",
+        "PCI\\VEN_1002&DEV_75A3&REV_00"
       ]
     },
     {
@@ -10175,7 +10202,10 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon 540",
-        "Radeon(TM) 540"
+        "Radeon(TM) 540",
+        "Radeon 540 Graphics",
+        "PCI\\VEN_1002&DEV_6987&REV_C7",
+        "PCI\\VEN_1002&DEV_699F&REV_C9"
       ]
     },
     {
@@ -10212,7 +10242,16 @@
       "aliases": [
         "Radeon 610M",
         "AMD Radeon(TM) 610M",
-        "AMD Radeon 610M Graphics"
+        "AMD Radeon 610M Graphics",
+        "PCI\\VEN_1002&DEV_1506&REV_C1",
+        "PCI\\VEN_1002&DEV_1506&REV_C2",
+        "PCI\\VEN_1002&DEV_1506&REV_C3",
+        "PCI\\VEN_1002&DEV_1506&REV_C4",
+        "PCI\\VEN_1002&DEV_164E&REV_D8",
+        "PCI\\VEN_1002&DEV_164E&REV_D9",
+        "PCI\\VEN_1002&DEV_164E&REV_DA",
+        "PCI\\VEN_1002&DEV_164E&REV_DB",
+        "PCI\\VEN_1002&DEV_164E&REV_DC"
       ]
     },
     {
@@ -10249,7 +10288,10 @@
       "aliases": [
         "Radeon 660M",
         "AMD Radeon(TM) 660M",
-        "AMD Radeon 660M Graphics"
+        "AMD Radeon 660M Graphics",
+        "PCI\\VEN_1002&DEV_1681&REV_07",
+        "PCI\\VEN_1002&DEV_1681&REV_0B",
+        "PCI\\VEN_1002&DEV_1681&REV_C9"
       ]
     },
     {
@@ -10259,7 +10301,11 @@
       "aliases": [
         "Radeon 680M",
         "AMD Radeon(TM) 680M",
-        "AMD Radeon 680M Graphics"
+        "AMD Radeon 680M Graphics",
+        "PCI\\VEN_1002&DEV_1681&REV_06",
+        "PCI\\VEN_1002&DEV_1681&REV_0A",
+        "PCI\\VEN_1002&DEV_1681&REV_C7",
+        "PCI\\VEN_1002&DEV_1681&REV_C8"
       ]
     },
     {
@@ -10271,7 +10317,47 @@
         "Radeon 740M",
         "Radeon 740M Graphics",
         "AMD Radeon(TM) 740M",
-        "AMD Radeon(TM) 740M Graphics"
+        "AMD Radeon(TM) 740M Graphics",
+        "PCI\\VEN_1002&DEV_15BF&REV_07",
+        "PCI\\VEN_1002&DEV_15BF&REV_08",
+        "PCI\\VEN_1002&DEV_15BF&REV_C5",
+        "PCI\\VEN_1002&DEV_15BF&REV_CA",
+        "PCI\\VEN_1002&DEV_15BF&REV_CC",
+        "PCI\\VEN_1002&DEV_15BF&REV_CE",
+        "PCI\\VEN_1002&DEV_15BF&REV_D8",
+        "PCI\\VEN_1002&DEV_15BF&REV_DE",
+        "PCI\\VEN_1002&DEV_15C8&REV_C1",
+        "PCI\\VEN_1002&DEV_15C8&REV_C2",
+        "PCI\\VEN_1002&DEV_15C8&REV_C3",
+        "PCI\\VEN_1002&DEV_15C8&REV_C4",
+        "PCI\\VEN_1002&DEV_15C8&REV_C5",
+        "PCI\\VEN_1002&DEV_15C8&REV_C6",
+        "PCI\\VEN_1002&DEV_15C8&REV_C7",
+        "PCI\\VEN_1002&DEV_15C8&REV_C8",
+        "PCI\\VEN_1002&DEV_15C8&REV_D1",
+        "PCI\\VEN_1002&DEV_15C8&REV_D2",
+        "PCI\\VEN_1002&DEV_15C8&REV_D3",
+        "PCI\\VEN_1002&DEV_15C8&REV_D4",
+        "PCI\\VEN_1002&DEV_15C8&REV_D5",
+        "PCI\\VEN_1002&DEV_15C8&REV_D6",
+        "PCI\\VEN_1002&DEV_15C8&REV_D7",
+        "PCI\\VEN_1002&DEV_15C8&REV_D8",
+        "PCI\\VEN_1002&DEV_1901&REV_C1",
+        "PCI\\VEN_1002&DEV_1901&REV_C2",
+        "PCI\\VEN_1002&DEV_1901&REV_C3",
+        "PCI\\VEN_1002&DEV_1901&REV_C6",
+        "PCI\\VEN_1002&DEV_1901&REV_C7",
+        "PCI\\VEN_1002&DEV_1901&REV_C8",
+        "PCI\\VEN_1002&DEV_1901&REV_C9",
+        "PCI\\VEN_1002&DEV_1901&REV_CA",
+        "PCI\\VEN_1002&DEV_1901&REV_D1",
+        "PCI\\VEN_1002&DEV_1901&REV_D2",
+        "PCI\\VEN_1002&DEV_1901&REV_D3",
+        "PCI\\VEN_1002&DEV_1901&REV_D4",
+        "PCI\\VEN_1002&DEV_1901&REV_D5",
+        "PCI\\VEN_1002&DEV_1901&REV_D6",
+        "PCI\\VEN_1002&DEV_1901&REV_D7",
+        "PCI\\VEN_1002&DEV_1901&REV_D8"
       ]
     },
     {
@@ -10283,7 +10369,38 @@
         "Radeon 760M",
         "Radeon 760M Graphics",
         "AMD Radeon(TM) 760M",
-        "AMD Radeon(TM) 760M Graphics"
+        "AMD Radeon(TM) 760M Graphics",
+        "PCI\\VEN_1002&DEV_15BF&REV_01",
+        "PCI\\VEN_1002&DEV_15BF&REV_03",
+        "PCI\\VEN_1002&DEV_15BF&REV_05",
+        "PCI\\VEN_1002&DEV_15BF&REV_C3",
+        "PCI\\VEN_1002&DEV_15BF&REV_C8",
+        "PCI\\VEN_1002&DEV_15BF&REV_CB",
+        "PCI\\VEN_1002&DEV_15BF&REV_CD",
+        "PCI\\VEN_1002&DEV_15BF&REV_D5",
+        "PCI\\VEN_1002&DEV_15BF&REV_D6",
+        "PCI\\VEN_1002&DEV_15BF&REV_DB",
+        "PCI\\VEN_1002&DEV_15BF&REV_DF",
+        "PCI\\VEN_1002&DEV_15BF&REV_F0",
+        "PCI\\VEN_1002&DEV_1900&REV_02",
+        "PCI\\VEN_1002&DEV_1900&REV_04",
+        "PCI\\VEN_1002&DEV_1900&REV_07",
+        "PCI\\VEN_1002&DEV_1900&REV_B7",
+        "PCI\\VEN_1002&DEV_1900&REV_B8",
+        "PCI\\VEN_1002&DEV_1900&REV_C1",
+        "PCI\\VEN_1002&DEV_1900&REV_C3",
+        "PCI\\VEN_1002&DEV_1900&REV_C6",
+        "PCI\\VEN_1002&DEV_1900&REV_C8",
+        "PCI\\VEN_1002&DEV_1900&REV_CA",
+        "PCI\\VEN_1002&DEV_1900&REV_CD",
+        "PCI\\VEN_1002&DEV_1900&REV_CF",
+        "PCI\\VEN_1002&DEV_1900&REV_D1",
+        "PCI\\VEN_1002&DEV_1900&REV_D3",
+        "PCI\\VEN_1002&DEV_1900&REV_D6",
+        "PCI\\VEN_1002&DEV_1900&REV_D8",
+        "PCI\\VEN_1002&DEV_1900&REV_DA",
+        "PCI\\VEN_1002&DEV_1900&REV_DD",
+        "PCI\\VEN_1002&DEV_1900&REV_DF"
       ]
     },
     {
@@ -10295,7 +10412,60 @@
         "Radeon 780M",
         "Radeon 780M Graphics",
         "AMD Radeon(TM) 780M",
-        "AMD Radeon(TM) 780M Graphics"
+        "AMD Radeon(TM) 780M Graphics",
+        "PCI\\VEN_1002&DEV_15BF&REV_00",
+        "PCI\\VEN_1002&DEV_15BF&REV_02",
+        "PCI\\VEN_1002&DEV_15BF&REV_06",
+        "PCI\\VEN_1002&DEV_15BF&REV_C1",
+        "PCI\\VEN_1002&DEV_15BF&REV_C2",
+        "PCI\\VEN_1002&DEV_15BF&REV_C4",
+        "PCI\\VEN_1002&DEV_15BF&REV_C6",
+        "PCI\\VEN_1002&DEV_15BF&REV_C7",
+        "PCI\\VEN_1002&DEV_15BF&REV_C9",
+        "PCI\\VEN_1002&DEV_15BF&REV_CF",
+        "PCI\\VEN_1002&DEV_15BF&REV_D0",
+        "PCI\\VEN_1002&DEV_15BF&REV_D1",
+        "PCI\\VEN_1002&DEV_15BF&REV_D3",
+        "PCI\\VEN_1002&DEV_15BF&REV_D4",
+        "PCI\\VEN_1002&DEV_15BF&REV_D7",
+        "PCI\\VEN_1002&DEV_15BF&REV_D9",
+        "PCI\\VEN_1002&DEV_15BF&REV_DA",
+        "PCI\\VEN_1002&DEV_15BF&REV_DD",
+        "PCI\\VEN_1002&DEV_1900&REV_01",
+        "PCI\\VEN_1002&DEV_1900&REV_03",
+        "PCI\\VEN_1002&DEV_1900&REV_05",
+        "PCI\\VEN_1002&DEV_1900&REV_06",
+        "PCI\\VEN_1002&DEV_1900&REV_B0",
+        "PCI\\VEN_1002&DEV_1900&REV_B1",
+        "PCI\\VEN_1002&DEV_1900&REV_B2",
+        "PCI\\VEN_1002&DEV_1900&REV_B3",
+        "PCI\\VEN_1002&DEV_1900&REV_B4",
+        "PCI\\VEN_1002&DEV_1900&REV_B5",
+        "PCI\\VEN_1002&DEV_1900&REV_B6",
+        "PCI\\VEN_1002&DEV_1900&REV_B9",
+        "PCI\\VEN_1002&DEV_1900&REV_BA",
+        "PCI\\VEN_1002&DEV_1900&REV_BB",
+        "PCI\\VEN_1002&DEV_1900&REV_C0",
+        "PCI\\VEN_1002&DEV_1900&REV_C2",
+        "PCI\\VEN_1002&DEV_1900&REV_C4",
+        "PCI\\VEN_1002&DEV_1900&REV_C5",
+        "PCI\\VEN_1002&DEV_1900&REV_C7",
+        "PCI\\VEN_1002&DEV_1900&REV_C9",
+        "PCI\\VEN_1002&DEV_1900&REV_CB",
+        "PCI\\VEN_1002&DEV_1900&REV_CC",
+        "PCI\\VEN_1002&DEV_1900&REV_CE",
+        "PCI\\VEN_1002&DEV_1900&REV_D0",
+        "PCI\\VEN_1002&DEV_1900&REV_D2",
+        "PCI\\VEN_1002&DEV_1900&REV_D4",
+        "PCI\\VEN_1002&DEV_1900&REV_D5",
+        "PCI\\VEN_1002&DEV_1900&REV_D7",
+        "PCI\\VEN_1002&DEV_1900&REV_D9",
+        "PCI\\VEN_1002&DEV_1900&REV_DB",
+        "PCI\\VEN_1002&DEV_1900&REV_DC",
+        "PCI\\VEN_1002&DEV_1900&REV_DE",
+        "PCI\\VEN_1002&DEV_1900&REV_F0",
+        "PCI\\VEN_1002&DEV_1900&REV_F1",
+        "PCI\\VEN_1002&DEV_1900&REV_F2"
       ]
     },
     {
@@ -10305,7 +10475,8 @@
       "aliases": [
         "Radeon 8040S Graphics",
         "AMD Radeon 8040S",
-        "Radeon 8040S"
+        "Radeon 8040S",
+        "PCI\\VEN_1002&DEV_1586&REV_D5"
       ]
     },
     {
@@ -10315,7 +10486,11 @@
       "aliases": [
         "Radeon 8050S Graphics",
         "AMD Radeon 8050S",
-        "Radeon 8050S"
+        "Radeon 8050S",
+        "PCI\\VEN_1002&DEV_1586&REV_C2",
+        "PCI\\VEN_1002&DEV_1586&REV_C4",
+        "PCI\\VEN_1002&DEV_1586&REV_D2",
+        "PCI\\VEN_1002&DEV_1586&REV_D4"
       ]
     },
     {
@@ -10325,7 +10500,11 @@
       "aliases": [
         "Radeon 8060S Graphics",
         "AMD Radeon 8060S",
-        "Radeon 8060S"
+        "Radeon 8060S",
+        "PCI\\VEN_1002&DEV_1586&REV_C1",
+        "PCI\\VEN_1002&DEV_1586&REV_C3",
+        "PCI\\VEN_1002&DEV_1586&REV_C6",
+        "PCI\\VEN_1002&DEV_1586&REV_D1"
       ]
     },
     {
@@ -10345,7 +10524,10 @@
       "aliases": [
         "Radeon 820M",
         "AMD Radeon(TM) 820M",
-        "AMD Radeon 820M Graphics"
+        "AMD Radeon 820M Graphics",
+        "PCI\\VEN_1002&DEV_1902&REV_C2",
+        "PCI\\VEN_1002&DEV_1902&REV_C6",
+        "PCI\\VEN_1002&DEV_1902&REV_C9"
       ]
     },
     {
@@ -10357,7 +10539,25 @@
         "Radeon 840M",
         "Radeon 840M graphics",
         "AMD Radeon(TM) 840M",
-        "AMD Radeon(TM) 840M graphics"
+        "AMD Radeon(TM) 840M graphics",
+        "PCI\\VEN_1002&DEV_1114&REV_C3",
+        "PCI\\VEN_1002&DEV_1114&REV_D3",
+        "PCI\\VEN_1002&DEV_1114&REV_E5",
+        "PCI\\VEN_1002&DEV_1114&REV_EA",
+        "PCI\\VEN_1002&DEV_1114&REV_EE",
+        "PCI\\VEN_1002&DEV_1114&REV_F3",
+        "PCI\\VEN_1002&DEV_1114&REV_FA",
+        "PCI\\VEN_1002&DEV_1114&REV_FD",
+        "PCI\\VEN_1002&DEV_1902&REV_C0",
+        "PCI\\VEN_1002&DEV_1902&REV_C1",
+        "PCI\\VEN_1002&DEV_1902&REV_C3",
+        "PCI\\VEN_1002&DEV_1902&REV_C7",
+        "PCI\\VEN_1002&DEV_1902&REV_C8",
+        "PCI\\VEN_1002&DEV_1902&REV_CA",
+        "PCI\\VEN_1002&DEV_1902&REV_D1",
+        "PCI\\VEN_1002&DEV_1902&REV_D3",
+        "PCI\\VEN_1002&DEV_1902&REV_D7",
+        "PCI\\VEN_1002&DEV_1902&REV_D8"
       ]
     },
     {
@@ -10369,7 +10569,16 @@
         "Radeon 860M",
         "Radeon 860M graphics",
         "AMD Radeon(TM) 860M",
-        "AMD Radeon(TM) 860M graphics"
+        "AMD Radeon(TM) 860M graphics",
+        "PCI\\VEN_1002&DEV_1114&REV_C2",
+        "PCI\\VEN_1002&DEV_1114&REV_D2",
+        "PCI\\VEN_1002&DEV_1114&REV_E2",
+        "PCI\\VEN_1002&DEV_1114&REV_E4",
+        "PCI\\VEN_1002&DEV_1114&REV_E9",
+        "PCI\\VEN_1002&DEV_1114&REV_ED",
+        "PCI\\VEN_1002&DEV_1114&REV_F2",
+        "PCI\\VEN_1002&DEV_1114&REV_F9",
+        "PCI\\VEN_1002&DEV_1114&REV_FC"
       ]
     },
     {
@@ -10379,7 +10588,9 @@
       "aliases": [
         "Radeon 880M",
         "AMD Radeon(TM) 880M",
-        "AMD Radeon 880M Graphics"
+        "AMD Radeon 880M Graphics",
+        "PCI\\VEN_1002&DEV_150E&REV_C4",
+        "PCI\\VEN_1002&DEV_150E&REV_D2"
       ]
     },
     {
@@ -10389,7 +10600,18 @@
       "aliases": [
         "Radeon 890M",
         "AMD Radeon(TM) 890M",
-        "AMD Radeon 890M Graphics"
+        "AMD Radeon 890M Graphics",
+        "PCI\\VEN_1002&DEV_150E&REV_C1",
+        "PCI\\VEN_1002&DEV_150E&REV_C5",
+        "PCI\\VEN_1002&DEV_150E&REV_C6",
+        "PCI\\VEN_1002&DEV_150E&REV_C7",
+        "PCI\\VEN_1002&DEV_150E&REV_D1",
+        "PCI\\VEN_1002&DEV_150E&REV_D3",
+        "PCI\\VEN_1002&DEV_150E&REV_E1",
+        "PCI\\VEN_1002&DEV_150E&REV_E3",
+        "PCI\\VEN_1002&DEV_150E&REV_E4",
+        "PCI\\VEN_1002&DEV_150E&REV_F1",
+        "PCI\\VEN_1002&DEV_150E&REV_F3"
       ]
     },
     {
@@ -10410,7 +10632,8 @@
         "AMD Radeon AI PRO R9600D",
         "AMD Radeon(TM) AI PRO R9600D",
         "AMD Radeon AI PRO 9600D",
-        "Radeon AI PRO 9600D"
+        "Radeon AI PRO 9600D",
+        "PCI\\VEN_1002&DEV_7551&REV_C8"
       ]
     },
     {
@@ -10420,7 +10643,8 @@
       "aliases": [
         "Radeon AI PRO R9700",
         "AMD Radeon AI PRO R9700",
-        "AMD Radeon(TM) AI PRO R9700"
+        "AMD Radeon(TM) AI PRO R9700",
+        "PCI\\VEN_1002&DEV_7551&REV_C0"
       ]
     },
     {
@@ -10462,7 +10686,8 @@
       "name": "AMD Radeon E8860",
       "vendor": "AMD",
       "aliases": [
-        "Radeon E8860"
+        "Radeon E8860",
+        "PCI\\VEN_1002&DEV_6822&REV_00"
       ]
     },
     {
@@ -10478,7 +10703,8 @@
       "name": "AMD Radeon E9550",
       "vendor": "AMD",
       "aliases": [
-        "Radeon E9550"
+        "Radeon E9550",
+        "PCI\\VEN_1002&DEV_67C0&REV_80"
       ]
     },
     {
@@ -11390,7 +11616,8 @@
       "name": "AMD Radeon HD 7970M",
       "vendor": "AMD",
       "aliases": [
-        "Radeon HD 7970M"
+        "Radeon HD 7970M",
+        "PCI\\VEN_1002&DEV_6800&REV_00"
       ]
     },
     {
@@ -11407,7 +11634,8 @@
       "name": "AMD Radeon HD 8180",
       "vendor": "AMD",
       "aliases": [
-        "Radeon HD 8180"
+        "Radeon HD 8180",
+        "PCI\\VEN_1002&DEV_9839&REV_00"
       ]
     },
     {
@@ -11416,7 +11644,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon HD 8210",
-        "AMD Radeon(TM) HD 8210"
+        "AMD Radeon(TM) HD 8210",
+        "PCI\\VEN_1002&DEV_9834&REV_00"
       ]
     },
     {
@@ -11424,7 +11653,8 @@
       "name": "AMD Radeon HD 8210E",
       "vendor": "AMD",
       "aliases": [
-        "Radeon HD 8210E"
+        "Radeon HD 8210E",
+        "PCI\\VEN_1002&DEV_9835&REV_00"
       ]
     },
     {
@@ -11444,7 +11674,8 @@
       "name": "AMD Radeon HD 8250",
       "vendor": "AMD",
       "aliases": [
-        "Radeon HD 8250"
+        "Radeon HD 8250",
+        "PCI\\VEN_1002&DEV_983D&REV_00"
       ]
     },
     {
@@ -11461,7 +11692,8 @@
       "name": "AMD Radeon HD 8280E",
       "vendor": "AMD",
       "aliases": [
-        "Radeon HD 8280E"
+        "Radeon HD 8280E",
+        "PCI\\VEN_1002&DEV_9837&REV_00"
       ]
     },
     {
@@ -11478,7 +11710,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon HD 8330",
-        "AMD Radeon(TM) HD 8330"
+        "AMD Radeon(TM) HD 8330",
+        "PCI\\VEN_1002&DEV_9832&REV_00"
       ]
     },
     {
@@ -11486,7 +11719,8 @@
       "name": "AMD Radeon HD 8330E",
       "vendor": "AMD",
       "aliases": [
-        "Radeon HD 8330E"
+        "Radeon HD 8330E",
+        "PCI\\VEN_1002&DEV_9833&REV_00"
       ]
     },
     {
@@ -11528,7 +11762,8 @@
       "name": "AMD Radeon HD 8400E",
       "vendor": "AMD",
       "aliases": [
-        "Radeon HD 8400E"
+        "Radeon HD 8400E",
+        "PCI\\VEN_1002&DEV_9831&REV_00"
       ]
     },
     {
@@ -11611,7 +11846,8 @@
       "name": "AMD Radeon HD 8570",
       "vendor": "AMD",
       "aliases": [
-        "Radeon HD 8570"
+        "Radeon HD 8570",
+        "Radeon HD 8570 Graphics"
       ]
     },
     {
@@ -11748,7 +11984,8 @@
         "AMD Radeon HD 8790M Series GPU",
         "Radeon HD 8790M",
         "Radeon HD 8790M Series GPU",
-        "AMD Radeon(TM) HD 8790M Series GPU"
+        "AMD Radeon(TM) HD 8790M Series GPU",
+        "PCI\\VEN_1002&DEV_6606&REV_00"
       ]
     },
     {
@@ -11789,7 +12026,8 @@
       "name": "AMD Radeon HD 8950",
       "vendor": "AMD",
       "aliases": [
-        "Radeon HD 8950"
+        "Radeon HD 8950",
+        "PCI\\VEN_1002&DEV_6640&REV_00"
       ]
     },
     {
@@ -11800,7 +12038,8 @@
         "AMD Radeon HD 8970M Series GPU",
         "Radeon HD 8970M",
         "Radeon HD 8970M Series GPU",
-        "AMD Radeon(TM) HD 8970M Series GPU"
+        "AMD Radeon(TM) HD 8970M Series GPU",
+        "PCI\\VEN_1002&DEV_6801&REV_00"
       ]
     },
     {
@@ -11896,7 +12135,8 @@
       "name": "AMD Radeon Pro 5600M",
       "vendor": "AMD",
       "aliases": [
-        "Radeon Pro 5600M"
+        "Radeon Pro 5600M",
+        "PCI\\VEN_1002&DEV_7360&REV_41"
       ]
     },
     {
@@ -11968,7 +12208,9 @@
       "name": "AMD Radeon Pro 580X",
       "vendor": "AMD",
       "aliases": [
-        "Radeon Pro 580X"
+        "Radeon Pro 580X",
+        "PCI\\VEN_1002&DEV_67DF&REV_C0",
+        "PCI\\VEN_1002&DEV_67DF&REV_EB"
       ]
     },
     {
@@ -11977,7 +12219,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Pro Duo",
-        "Radeon(TM) Pro Duo"
+        "Radeon(TM) Pro Duo",
+        "PCI\\VEN_1002&DEV_7300&REV_C9"
       ]
     },
     {
@@ -11986,7 +12229,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Pro SSG",
-        "Radeon(TM) Pro SSG"
+        "Radeon(TM) Pro SSG",
+        "PCI\\VEN_1002&DEV_6862&REV_00"
       ]
     },
     {
@@ -11994,7 +12238,8 @@
       "name": "AMD Radeon Pro V320",
       "vendor": "AMD",
       "aliases": [
-        "Radeon Pro V320"
+        "Radeon Pro V320",
+        "PCI\\VEN_1002&DEV_6860&REV_07"
       ]
     },
     {
@@ -12002,7 +12247,10 @@
       "name": "AMD Radeon Pro V340",
       "vendor": "AMD",
       "aliases": [
-        "Radeon Pro V340"
+        "Radeon Pro V340",
+        "PCI\\VEN_1002&DEV_6860&REV_03",
+        "PCI\\VEN_1002&DEV_6864&REV_03",
+        "PCI\\VEN_1002&DEV_6864&REV_05"
       ]
     },
     {
@@ -12011,7 +12259,9 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon PRO V520",
-        "AMD Radeon(TM) PRO V520"
+        "AMD Radeon(TM) PRO V520",
+        "PCI\\VEN_1002&DEV_7360&REV_C3",
+        "PCI\\VEN_1002&DEV_7362&REV_C3"
       ]
     },
     {
@@ -12020,7 +12270,9 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon PRO V620",
-        "AMD Radeon(TM) PRO V620"
+        "AMD Radeon(TM) PRO V620",
+        "PCI\\VEN_1002&DEV_73A1&REV_00",
+        "PCI\\VEN_1002&DEV_73AE&REV_00"
       ]
     },
     {
@@ -12029,7 +12281,9 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon PRO V710",
-        "AMD Radeon(TM) PRO V710"
+        "AMD Radeon(TM) PRO V710",
+        "PCI\\VEN_1002&DEV_7460&REV_00",
+        "PCI\\VEN_1002&DEV_7461&REV_00"
       ]
     },
     {
@@ -12102,7 +12356,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Pro VII",
-        "Radeon(TM) Pro VII"
+        "Radeon(TM) Pro VII",
+        "PCI\\VEN_1002&DEV_66A1&REV_06"
       ]
     },
     {
@@ -12111,7 +12366,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Pro W5500",
-        "Radeon(TM) Pro W5500"
+        "Radeon(TM) Pro W5500",
+        "PCI\\VEN_1002&DEV_7341&REV_00"
       ]
     },
     {
@@ -12119,7 +12375,8 @@
       "name": "AMD Radeon Pro W5500M",
       "vendor": "AMD",
       "aliases": [
-        "Radeon Pro W5500M"
+        "Radeon Pro W5500M",
+        "PCI\\VEN_1002&DEV_7347&REV_00"
       ]
     },
     {
@@ -12145,7 +12402,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Pro W5700",
-        "Radeon(TM) Pro W5700"
+        "Radeon(TM) Pro W5700",
+        "PCI\\VEN_1002&DEV_7312&REV_00"
       ]
     },
     {
@@ -12162,7 +12420,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon PRO W6300M",
-        "AMD Radeon(TM) PRO W6300M"
+        "AMD Radeon(TM) PRO W6300M",
+        "PCI\\VEN_1002&DEV_7423&REV_00"
       ]
     },
     {
@@ -12171,7 +12430,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Pro W6400",
-        "AMD Radeon(TM) PRO W6400"
+        "AMD Radeon(TM) PRO W6400",
+        "PCI\\VEN_1002&DEV_7422&REV_00"
       ]
     },
     {
@@ -12180,7 +12440,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon PRO W6500M",
-        "AMD Radeon(TM) PRO W6500M"
+        "AMD Radeon(TM) PRO W6500M",
+        "PCI\\VEN_1002&DEV_7421&REV_00"
       ]
     },
     {
@@ -12189,7 +12450,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Pro W6600",
-        "AMD Radeon(TM) PRO W6600"
+        "AMD Radeon(TM) PRO W6600",
+        "PCI\\VEN_1002&DEV_73E3&REV_00"
       ]
     },
     {
@@ -12198,7 +12460,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon PRO W6600M",
-        "AMD Radeon(TM) PRO W6600M"
+        "AMD Radeon(TM) PRO W6600M",
+        "PCI\\VEN_1002&DEV_73E1&REV_00"
       ]
     },
     {
@@ -12215,7 +12478,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Pro W6800",
-        "AMD Radeon(TM) PRO W6800"
+        "AMD Radeon(TM) PRO W6800",
+        "PCI\\VEN_1002&DEV_73A3&REV_00"
       ]
     },
     {
@@ -12248,7 +12512,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon PRO W7400",
-        "AMD Radeon(TM) PRO W7400"
+        "AMD Radeon(TM) PRO W7400",
+        "PCI\\VEN_1002&DEV_7499&REV_00"
       ]
     },
     {
@@ -12257,7 +12522,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Pro W7500",
-        "AMD Radeon(TM) PRO W7500"
+        "AMD Radeon(TM) PRO W7500",
+        "PCI\\VEN_1002&DEV_7489&REV_00"
       ]
     },
     {
@@ -12275,7 +12541,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Pro W7600",
-        "AMD Radeon(TM) PRO W7600"
+        "AMD Radeon(TM) PRO W7600",
+        "PCI\\VEN_1002&DEV_7480&REV_00"
       ]
     },
     {
@@ -12284,7 +12551,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Pro W7700",
-        "AMD Radeon(TM) PRO W7700"
+        "AMD Radeon(TM) PRO W7700",
+        "PCI\\VEN_1002&DEV_7470&REV_00"
       ]
     },
     {
@@ -12293,7 +12561,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Pro W7800",
-        "AMD Radeon(TM) PRO W7800"
+        "AMD Radeon(TM) PRO W7800",
+        "PCI\\VEN_1002&DEV_745E&REV_CC"
       ]
     },
     {
@@ -12302,7 +12571,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon PRO W7800 48GB",
-        "AMD Radeon(TM) PRO W7800 48GB"
+        "AMD Radeon(TM) PRO W7800 48GB",
+        "PCI\\VEN_1002&DEV_7449&REV_00"
       ]
     },
     {
@@ -12311,7 +12581,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Pro W7900",
-        "AMD Radeon(TM) PRO W7900"
+        "AMD Radeon(TM) PRO W7900",
+        "PCI\\VEN_1002&DEV_7448&REV_00"
       ]
     },
     {
@@ -12320,7 +12591,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon PRO W7900 Dual Slot",
-        "AMD Radeon(TM) PRO W7900 Dual Slot"
+        "AMD Radeon(TM) PRO W7900 Dual Slot",
+        "PCI\\VEN_1002&DEV_744A&REV_00"
       ]
     },
     {
@@ -12329,7 +12601,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon PRO W7900D",
-        "AMD Radeon(TM) PRO W7900D"
+        "AMD Radeon(TM) PRO W7900D",
+        "PCI\\VEN_1002&DEV_744B&REV_00"
       ]
     },
     {
@@ -12338,7 +12611,10 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Pro WX 2100",
-        "Radeon(TM) Pro WX 2100"
+        "Radeon(TM) Pro WX 2100",
+        "PCI\\VEN_1002&DEV_6986&REV_00",
+        "PCI\\VEN_1002&DEV_6995&REV_00",
+        "PCI\\VEN_1002&DEV_6997&REV_00"
       ]
     },
     {
@@ -12356,7 +12632,9 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Pro WX 3100",
-        "Radeon(TM) Pro WX 3100"
+        "Radeon(TM) Pro WX 3100",
+        "PCI\\VEN_1002&DEV_6980&REV_00",
+        "PCI\\VEN_1002&DEV_6985&REV_00"
       ]
     },
     {
@@ -12392,7 +12670,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Pro WX 4100",
-        "Radeon(TM) Pro WX 4100"
+        "Radeon(TM) Pro WX 4100",
+        "PCI\\VEN_1002&DEV_67E3&REV_00"
       ]
     },
     {
@@ -12452,7 +12731,9 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Pro WX 5100",
-        "Radeon(TM) Pro WX 5100"
+        "Radeon(TM) Pro WX 5100",
+        "Radeon Pro WX 5100 Graphics",
+        "PCI\\VEN_1002&DEV_67C7&REV_00"
       ]
     },
     {
@@ -12461,7 +12742,10 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Pro WX 7100",
-        "Radeon(TM) Pro WX 7100"
+        "Radeon(TM) Pro WX 7100",
+        "Radeon Pro WX 7100 Graphics",
+        "PCI\\VEN_1002&DEV_67C0&REV_00",
+        "PCI\\VEN_1002&DEV_67C4&REV_00"
       ]
     },
     {
@@ -12487,7 +12771,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Pro WX 8200",
-        "Radeon(TM) Pro WX 8200"
+        "Radeon(TM) Pro WX 8200",
+        "PCI\\VEN_1002&DEV_6868&REV_00"
       ]
     },
     {
@@ -12496,7 +12781,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Pro WX 9100",
-        "Radeon(TM) Pro WX 9100"
+        "Radeon(TM) Pro WX 9100",
+        "PCI\\VEN_1002&DEV_6861&REV_00"
       ]
     },
     {
@@ -12505,7 +12791,20 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R2 Graphics",
-        "AMD Radeon(TM) R2 Graphics"
+        "AMD Radeon(TM) R2 Graphics",
+        "PCI\\VEN_1002&DEV_9850&REV_40",
+        "PCI\\VEN_1002&DEV_9852&REV_00",
+        "PCI\\VEN_1002&DEV_9853&REV_00",
+        "PCI\\VEN_1002&DEV_9853&REV_03",
+        "PCI\\VEN_1002&DEV_9853&REV_40",
+        "PCI\\VEN_1002&DEV_9854&REV_05",
+        "PCI\\VEN_1002&DEV_9856&REV_00",
+        "PCI\\VEN_1002&DEV_9856&REV_02",
+        "PCI\\VEN_1002&DEV_9856&REV_06",
+        "PCI\\VEN_1002&DEV_98E4&REV_D0",
+        "PCI\\VEN_1002&DEV_98E4&REV_D1",
+        "PCI\\VEN_1002&DEV_98E4&REV_D2",
+        "PCI\\VEN_1002&DEV_98E4&REV_D4"
       ]
     },
     {
@@ -12514,7 +12813,16 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R3 Graphics",
-        "AMD Radeon(TM) R3 Graphics"
+        "AMD Radeon(TM) R3 Graphics",
+        "PCI\\VEN_1002&DEV_9850&REV_00",
+        "PCI\\VEN_1002&DEV_9850&REV_03",
+        "PCI\\VEN_1002&DEV_9850&REV_45",
+        "PCI\\VEN_1002&DEV_9854&REV_00",
+        "PCI\\VEN_1002&DEV_9854&REV_02",
+        "PCI\\VEN_1002&DEV_9854&REV_07",
+        "PCI\\VEN_1002&DEV_98E4&REV_DB",
+        "PCI\\VEN_1002&DEV_98E4&REV_E1",
+        "PCI\\VEN_1002&DEV_98E4&REV_E2"
       ]
     },
     {
@@ -12524,7 +12832,19 @@
       "aliases": [
         "Radeon R4 Graphics",
         "AMD Radeon(TM) R4 Graphics",
-        "Radeon(TM) R4 Graphics"
+        "Radeon(TM) R4 Graphics",
+        "PCI\\VEN_1002&DEV_130B&REV_00",
+        "PCI\\VEN_1002&DEV_131B&REV_00",
+        "PCI\\VEN_1002&DEV_9851&REV_00",
+        "PCI\\VEN_1002&DEV_9851&REV_40",
+        "PCI\\VEN_1002&DEV_9854&REV_06",
+        "PCI\\VEN_1002&DEV_9855&REV_05",
+        "PCI\\VEN_1002&DEV_98E4&REV_C0",
+        "PCI\\VEN_1002&DEV_98E4&REV_C2",
+        "PCI\\VEN_1002&DEV_98E4&REV_C8",
+        "PCI\\VEN_1002&DEV_98E4&REV_C9",
+        "PCI\\VEN_1002&DEV_98E4&REV_E9",
+        "PCI\\VEN_1002&DEV_98E4&REV_EA"
       ]
     },
     {
@@ -12582,7 +12902,8 @@
       "name": "AMD Radeon R5 340",
       "vendor": "AMD",
       "aliases": [
-        "Radeon R5 340"
+        "Radeon R5 340",
+        "PCI\\VEN_1002&DEV_6610&REV_83"
       ]
     },
     {
@@ -12608,7 +12929,30 @@
       "aliases": [
         "Radeon R5 Graphics",
         "AMD Radeon(TM) R5 Graphics",
-        "Radeon(TM) R5 Graphics"
+        "Radeon(TM) R5 Graphics",
+        "PCI\\VEN_1002&DEV_130E&REV_00",
+        "PCI\\VEN_1002&DEV_1315&REV_00",
+        "PCI\\VEN_1002&DEV_1315&REV_D4",
+        "PCI\\VEN_1002&DEV_1315&REV_D5",
+        "PCI\\VEN_1002&DEV_1315&REV_D6",
+        "PCI\\VEN_1002&DEV_1315&REV_D7",
+        "PCI\\VEN_1002&DEV_1316&REV_00",
+        "PCI\\VEN_1002&DEV_1318&REV_00",
+        "PCI\\VEN_1002&DEV_9851&REV_05",
+        "PCI\\VEN_1002&DEV_9851&REV_45",
+        "PCI\\VEN_1002&DEV_9874&REV_87",
+        "PCI\\VEN_1002&DEV_9874&REV_C7",
+        "PCI\\VEN_1002&DEV_9874&REV_CA",
+        "PCI\\VEN_1002&DEV_9874&REV_CB",
+        "PCI\\VEN_1002&DEV_9874&REV_CE",
+        "PCI\\VEN_1002&DEV_9874&REV_E5",
+        "PCI\\VEN_1002&DEV_9874&REV_E6",
+        "PCI\\VEN_1002&DEV_98E4&REV_C1",
+        "PCI\\VEN_1002&DEV_98E4&REV_C4",
+        "PCI\\VEN_1002&DEV_98E4&REV_C6",
+        "PCI\\VEN_1002&DEV_98E4&REV_CA",
+        "PCI\\VEN_1002&DEV_98E4&REV_D9",
+        "PCI\\VEN_1002&DEV_98E4&REV_DA"
       ]
     },
     {
@@ -12626,7 +12970,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R5 M240",
-        "AMD Radeon(TM) R5 M240"
+        "AMD Radeon(TM) R5 M240",
+        "PCI\\VEN_1002&DEV_6607&REV_00"
       ]
     },
     {
@@ -12644,7 +12989,9 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R5 M255",
-        "AMD Radeon(TM) R5 M255"
+        "AMD Radeon(TM) R5 M255",
+        "PCI\\VEN_1002&DEV_6901&REV_00",
+        "PCI\\VEN_1002&DEV_6907&REV_00"
       ]
     },
     {
@@ -12662,7 +13009,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R5 M315",
-        "AMD Radeon(TM) R5 M315"
+        "AMD Radeon(TM) R5 M315",
+        "PCI\\VEN_1002&DEV_6907&REV_87"
       ]
     },
     {
@@ -12671,7 +13019,9 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R5 M320",
-        "AMD Radeon(TM) R5 M320"
+        "AMD Radeon(TM) R5 M320",
+        "PCI\\VEN_1002&DEV_6663&REV_83",
+        "PCI\\VEN_1002&DEV_6665&REV_83"
       ]
     },
     {
@@ -12680,7 +13030,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R5 M330",
-        "AMD Radeon(TM) R5 M330"
+        "AMD Radeon(TM) R5 M330",
+        "PCI\\VEN_1002&DEV_6660&REV_83"
       ]
     },
     {
@@ -12689,7 +13040,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R5 M335",
-        "AMD Radeon(TM) R5 M335"
+        "AMD Radeon(TM) R5 M335",
+        "PCI\\VEN_1002&DEV_6660&REV_81"
       ]
     },
     {
@@ -12723,7 +13075,15 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R6 Graphics",
-        "AMD Radeon(TM) R6 Graphics"
+        "AMD Radeon(TM) R6 Graphics",
+        "PCI\\VEN_1002&DEV_130A&REV_00",
+        "PCI\\VEN_1002&DEV_130D&REV_00",
+        "PCI\\VEN_1002&DEV_131D&REV_00",
+        "PCI\\VEN_1002&DEV_9855&REV_02",
+        "PCI\\VEN_1002&DEV_9874&REV_81",
+        "PCI\\VEN_1002&DEV_9874&REV_85",
+        "PCI\\VEN_1002&DEV_9874&REV_C5",
+        "PCI\\VEN_1002&DEV_9874&REV_C6"
       ]
     },
     {
@@ -12802,7 +13162,8 @@
       "name": "AMD Radeon R7 350",
       "vendor": "AMD",
       "aliases": [
-        "Radeon R7 350"
+        "Radeon R7 350",
+        "PCI\\VEN_1002&DEV_6610&REV_81"
       ]
     },
     {
@@ -12846,7 +13207,29 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R7 Graphics",
-        "AMD Radeon(TM) R7 Graphics"
+        "AMD Radeon(TM) R7 Graphics",
+        "PCI\\VEN_1002&DEV_1309&REV_00",
+        "PCI\\VEN_1002&DEV_130C&REV_00",
+        "PCI\\VEN_1002&DEV_130F&REV_00",
+        "PCI\\VEN_1002&DEV_130F&REV_D4",
+        "PCI\\VEN_1002&DEV_130F&REV_D5",
+        "PCI\\VEN_1002&DEV_130F&REV_D6",
+        "PCI\\VEN_1002&DEV_130F&REV_D7",
+        "PCI\\VEN_1002&DEV_1313&REV_00",
+        "PCI\\VEN_1002&DEV_1313&REV_D4",
+        "PCI\\VEN_1002&DEV_1313&REV_D5",
+        "PCI\\VEN_1002&DEV_1313&REV_D6",
+        "PCI\\VEN_1002&DEV_131C&REV_00",
+        "PCI\\VEN_1002&DEV_9874&REV_84",
+        "PCI\\VEN_1002&DEV_9874&REV_C4",
+        "PCI\\VEN_1002&DEV_9874&REV_C8",
+        "PCI\\VEN_1002&DEV_9874&REV_C9",
+        "PCI\\VEN_1002&DEV_9874&REV_CC",
+        "PCI\\VEN_1002&DEV_9874&REV_CD",
+        "PCI\\VEN_1002&DEV_9874&REV_E1",
+        "PCI\\VEN_1002&DEV_9874&REV_E2",
+        "PCI\\VEN_1002&DEV_9874&REV_E3",
+        "PCI\\VEN_1002&DEV_9874&REV_E4"
       ]
     },
     {
@@ -12855,7 +13238,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R7 M260",
-        "AMD Radeon(TM) R7 M260"
+        "AMD Radeon(TM) R7 M260",
+        "PCI\\VEN_1002&DEV_6900&REV_00"
       ]
     },
     {
@@ -12909,7 +13293,9 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R7 M340",
-        "AMD Radeon(TM) R7 M340"
+        "AMD Radeon(TM) R7 M340",
+        "PCI\\VEN_1002&DEV_6605&REV_81",
+        "PCI\\VEN_1002&DEV_6900&REV_83"
       ]
     },
     {
@@ -12918,7 +13304,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R7 M350",
-        "AMD Radeon(TM) R7 M350"
+        "AMD Radeon(TM) R7 M350",
+        "PCI\\VEN_1002&DEV_6604&REV_81"
       ]
     },
     {
@@ -12927,7 +13314,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R7 M360",
-        "AMD Radeon(TM) R7 M360"
+        "AMD Radeon(TM) R7 M360",
+        "PCI\\VEN_1002&DEV_6900&REV_81"
       ]
     },
     {
@@ -12954,7 +13342,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R7 M370",
-        "AMD Radeon(TM) R7 M370"
+        "AMD Radeon(TM) R7 M370",
+        "PCI\\VEN_1002&DEV_6600&REV_81"
       ]
     },
     {
@@ -12972,7 +13361,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R7 M380",
-        "AMD Radeon(TM) R7 M380"
+        "AMD Radeon(TM) R7 M380",
+        "PCI\\VEN_1002&DEV_6821&REV_87"
       ]
     },
     {
@@ -13068,7 +13458,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R9 290",
-        "AMD Radeon(TM) R9 290"
+        "AMD Radeon(TM) R9 290",
+        "PCI\\VEN_1002&DEV_67B1&REV_00"
       ]
     },
     {
@@ -13078,7 +13469,8 @@
       "aliases": [
         "Radeon R9 290X",
         "R9 290X",
-        "AMD Radeon(TM) R9 290X"
+        "AMD Radeon(TM) R9 290X",
+        "PCI\\VEN_1002&DEV_67B0&REV_00"
       ]
     },
     {
@@ -13149,7 +13541,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R9 390",
-        "AMD Radeon(TM) R9 390"
+        "AMD Radeon(TM) R9 390",
+        "PCI\\VEN_1002&DEV_67B1&REV_80"
       ]
     },
     {
@@ -13168,7 +13561,8 @@
       "aliases": [
         "Radeon R9 390X",
         "R9 390X",
-        "AMD Radeon(TM) R9 390X"
+        "AMD Radeon(TM) R9 390X",
+        "PCI\\VEN_1002&DEV_67B0&REV_80"
       ]
     },
     {
@@ -13215,7 +13609,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R9 M275X",
-        "AMD Radeon(TM) R9 M275X"
+        "AMD Radeon(TM) R9 M275X",
+        "PCI\\VEN_1002&DEV_6820&REV_00"
       ]
     },
     {
@@ -13233,7 +13628,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R9 M280X",
-        "AMD Radeon(TM) R9 M280X"
+        "AMD Radeon(TM) R9 M280X",
+        "PCI\\VEN_1002&DEV_6646&REV_00"
       ]
     },
     {
@@ -13251,7 +13647,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R9 M290X",
-        "AMD Radeon(TM) R9 M290X"
+        "AMD Radeon(TM) R9 M290X",
+        "PCI\\VEN_1002&DEV_6806&REV_00"
       ]
     },
     {
@@ -13269,7 +13666,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R9 M360",
-        "AMD Radeon(TM) R9 M360"
+        "AMD Radeon(TM) R9 M360",
+        "PCI\\VEN_1002&DEV_682B&REV_87"
       ]
     },
     {
@@ -13286,7 +13684,8 @@
       "name": "AMD Radeon R9 M370X",
       "vendor": "AMD",
       "aliases": [
-        "Radeon R9 M370X"
+        "Radeon R9 M370X",
+        "PCI\\VEN_1002&DEV_6821&REV_83"
       ]
     },
     {
@@ -13295,7 +13694,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R9 M375",
-        "AMD Radeon(TM) R9 M375"
+        "AMD Radeon(TM) R9 M375",
+        "PCI\\VEN_1002&DEV_6820&REV_81"
       ]
     },
     {
@@ -13304,7 +13704,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R9 M375X",
-        "AMD Radeon(TM) R9 M375X"
+        "AMD Radeon(TM) R9 M375X",
+        "PCI\\VEN_1002&DEV_6820&REV_83"
       ]
     },
     {
@@ -13313,7 +13714,9 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R9 M380",
-        "AMD Radeon(TM) R9 M380"
+        "AMD Radeon(TM) R9 M380",
+        "PCI\\VEN_1002&DEV_6640&REV_80",
+        "PCI\\VEN_1002&DEV_6647&REV_80"
       ]
     },
     {
@@ -13349,7 +13752,9 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R9 M390X",
-        "AMD Radeon(TM) R9 M390X"
+        "AMD Radeon(TM) R9 M390X",
+        "PCI\\VEN_1002&DEV_6920&REV_01",
+        "PCI\\VEN_1002&DEV_6921&REV_00"
       ]
     },
     {
@@ -13367,7 +13772,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon R9 M395X",
-        "AMD Radeon(TM) R9 M395X"
+        "AMD Radeon(TM) R9 M395X",
+        "PCI\\VEN_1002&DEV_6920&REV_00"
       ]
     },
     {
@@ -13412,7 +13818,10 @@
         "Radeon RX 460",
         "RX 460",
         "Radeon(TM) RX 460",
-        "Radeon RX 460 Graphics"
+        "Radeon RX 460 Graphics",
+        "PCI\\VEN_1002&DEV_67EF&REV_C5",
+        "PCI\\VEN_1002&DEV_67EF&REV_CF",
+        "PCI\\VEN_1002&DEV_67EF&REV_FF"
       ]
     },
     {
@@ -13423,7 +13832,10 @@
         "Radeon RX 470",
         "RX 470",
         "Radeon(TM) RX 470",
-        "Radeon RX 470 Graphics"
+        "Radeon RX 470 Graphics",
+        "PCI\\VEN_1002&DEV_67DF&REV_C5",
+        "PCI\\VEN_1002&DEV_67DF&REV_CF",
+        "PCI\\VEN_1002&DEV_67DF&REV_D7"
       ]
     },
     {
@@ -13442,7 +13854,9 @@
         "Radeon RX 480",
         "RX 480",
         "AMD Radeon(TM) RX 480",
-        "Radeon RX 480 Graphics"
+        "Radeon RX 480 Graphics",
+        "PCI\\VEN_1002&DEV_67DF&REV_C4",
+        "PCI\\VEN_1002&DEV_67DF&REV_C7"
       ]
     },
     {
@@ -13452,7 +13866,8 @@
       "aliases": [
         "Radeon RX 5300",
         "RX 5300",
-        "AMD Radeon(TM) RX 5300"
+        "AMD Radeon(TM) RX 5300",
+        "PCI\\VEN_1002&DEV_7340&REV_CF"
       ]
     },
     {
@@ -13461,7 +13876,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon RX 5300M",
-        "AMD Radeon(TM) RX 5300M"
+        "AMD Radeon(TM) RX 5300M",
+        "PCI\\VEN_1002&DEV_7340&REV_C3"
       ]
     },
     {
@@ -13491,7 +13907,8 @@
         "Radeon RX 550",
         "RX 550",
         "Radeon(TM) RX 550",
-        "Radeon RX 550 Series"
+        "Radeon RX 550 Series",
+        "PCI\\VEN_1002&DEV_67FF&REV_FF"
       ]
     },
     {
@@ -13509,7 +13926,8 @@
       "aliases": [
         "Radeon RX 5500",
         "RX 5500",
-        "AMD Radeon(TM) RX 5500"
+        "AMD Radeon(TM) RX 5500",
+        "PCI\\VEN_1002&DEV_7340&REV_C7"
       ]
     },
     {
@@ -13519,7 +13937,8 @@
       "aliases": [
         "Radeon RX 5500 XT",
         "RX 5500 XT",
-        "AMD Radeon(TM) RX 5500 XT"
+        "AMD Radeon(TM) RX 5500 XT",
+        "PCI\\VEN_1002&DEV_7340&REV_C5"
       ]
     },
     {
@@ -13528,7 +13947,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon RX 5500M",
-        "AMD Radeon(TM) RX 5500M"
+        "AMD Radeon(TM) RX 5500M",
+        "PCI\\VEN_1002&DEV_7340&REV_C1"
       ]
     },
     {
@@ -13556,7 +13976,14 @@
         "Radeon RX 560",
         "RX 560",
         "Radeon(TM) RX 560",
-        "Radeon RX 560 Series"
+        "Radeon RX 560 Series",
+        "Radeon RX 560 Graphics",
+        "PCI\\VEN_1002&DEV_67EF&REV_E0",
+        "PCI\\VEN_1002&DEV_67EF&REV_E5",
+        "PCI\\VEN_1002&DEV_67EF&REV_E7",
+        "PCI\\VEN_1002&DEV_67FF&REV_C1",
+        "PCI\\VEN_1002&DEV_67FF&REV_CF",
+        "PCI\\VEN_1002&DEV_67FF&REV_EF"
       ]
     },
     {
@@ -13582,7 +14009,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon RX 5600",
-        "AMD Radeon(TM) RX 5600"
+        "AMD Radeon(TM) RX 5600",
+        "PCI\\VEN_1002&DEV_731F&REV_CB"
       ]
     },
     {
@@ -13592,7 +14020,8 @@
       "aliases": [
         "Radeon RX 5600 XT",
         "RX 5600 XT",
-        "AMD Radeon(TM) RX 5600 XT"
+        "AMD Radeon(TM) RX 5600 XT",
+        "PCI\\VEN_1002&DEV_731F&REV_CA"
       ]
     },
     {
@@ -13601,7 +14030,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon RX 5600M",
-        "AMD Radeon(TM) RX 5600M"
+        "AMD Radeon(TM) RX 5600M",
+        "PCI\\VEN_1002&DEV_731F&REV_C2"
       ]
     },
     {
@@ -13618,7 +14048,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon RX 560X",
-        "Radeon(TM) RX 560X"
+        "Radeon(TM) RX 560X",
+        "PCI\\VEN_1002&DEV_67EF&REV_E2"
       ]
     },
     {
@@ -13629,7 +14060,11 @@
         "Radeon RX 570",
         "RX 570",
         "Radeon(TM) RX 570",
-        "Radeon RX 570 Series"
+        "Radeon RX 570 Series",
+        "Radeon RX 570 Graphics",
+        "PCI\\VEN_1002&DEV_67DF&REV_C2",
+        "PCI\\VEN_1002&DEV_67DF&REV_C6",
+        "PCI\\VEN_1002&DEV_67DF&REV_EF"
       ]
     },
     {
@@ -13648,7 +14083,8 @@
       "aliases": [
         "Radeon RX 5700",
         "RX 5700",
-        "AMD Radeon(TM) RX 5700"
+        "AMD Radeon(TM) RX 5700",
+        "PCI\\VEN_1002&DEV_731F&REV_C4"
       ]
     },
     {
@@ -13658,7 +14094,9 @@
       "aliases": [
         "Radeon RX 5700 XT",
         "RX 5700 XT",
-        "AMD Radeon(TM) RX 5700 XT"
+        "AMD Radeon(TM) RX 5700 XT",
+        "PCI\\VEN_1002&DEV_731F&REV_C1",
+        "PCI\\VEN_1002&DEV_731F&REV_C5"
       ]
     },
     {
@@ -13667,7 +14105,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon RX 5700 XT 50th Anniversary",
-        "AMD Radeon(TM) RX 5700 XT 50th Anniversary"
+        "AMD Radeon(TM) RX 5700 XT 50th Anniversary",
+        "PCI\\VEN_1002&DEV_731F&REV_C0"
       ]
     },
     {
@@ -13676,7 +14115,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon RX 5700M",
-        "AMD Radeon(TM) RX 5700M"
+        "AMD Radeon(TM) RX 5700M",
+        "PCI\\VEN_1002&DEV_731F&REV_C3"
       ]
     },
     {
@@ -13696,7 +14136,11 @@
         "Radeon RX 580",
         "RX 580",
         "Radeon(TM) RX 580",
-        "Radeon RX 580 Series"
+        "Radeon RX 580 Series",
+        "Radeon RX 580 Graphics",
+        "PCI\\VEN_1002&DEV_67DF&REV_C1",
+        "PCI\\VEN_1002&DEV_67DF&REV_C3",
+        "PCI\\VEN_1002&DEV_67DF&REV_E7"
       ]
     },
     {
@@ -13704,7 +14148,8 @@
       "name": "AMD Radeon RX 580 2048SP",
       "vendor": "AMD",
       "aliases": [
-        "Radeon RX 580 2048SP"
+        "Radeon RX 580 2048SP",
+        "PCI\\VEN_1002&DEV_6FDF&REV_EF"
       ]
     },
     {
@@ -13740,7 +14185,8 @@
       "name": "AMD Radeon RX 590 GME",
       "vendor": "AMD",
       "aliases": [
-        "Radeon RX 590 GME"
+        "Radeon RX 590 GME",
+        "PCI\\VEN_1002&DEV_6FDF&REV_E7"
       ]
     },
     {
@@ -13748,7 +14194,8 @@
       "name": "AMD Radeon RX 6300",
       "vendor": "AMD",
       "aliases": [
-        "Radeon RX 6300"
+        "Radeon RX 6300",
+        "PCI\\VEN_1002&DEV_7424&REV_00"
       ]
     },
     {
@@ -13758,7 +14205,8 @@
       "aliases": [
         "Radeon RX 6300M",
         "RX 6300M",
-        "AMD Radeon(TM) RX 6300M"
+        "AMD Radeon(TM) RX 6300M",
+        "PCI\\VEN_1002&DEV_743F&REV_CF"
       ]
     },
     {
@@ -13767,7 +14215,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon RX 640",
-        "Radeon(TM) RX 640"
+        "Radeon(TM) RX 640",
+        "PCI\\VEN_1002&DEV_6987&REV_C1"
       ]
     },
     {
@@ -13777,7 +14226,9 @@
       "aliases": [
         "Radeon RX 6400",
         "RX 6400",
-        "AMD Radeon(TM) RX 6400"
+        "AMD Radeon(TM) RX 6400",
+        "PCI\\VEN_1002&DEV_743F&REV_C7",
+        "PCI\\VEN_1002&DEV_743F&REV_D7"
       ]
     },
     {
@@ -13787,7 +14238,8 @@
       "aliases": [
         "Radeon RX 6450M",
         "RX 6450M",
-        "AMD Radeon(TM) RX 6450M"
+        "AMD Radeon(TM) RX 6450M",
+        "PCI\\VEN_1002&DEV_743F&REV_CE"
       ]
     },
     {
@@ -13797,7 +14249,8 @@
       "aliases": [
         "Radeon RX 6500 XT",
         "RX 6500 XT",
-        "AMD Radeon(TM) RX 6500 XT"
+        "AMD Radeon(TM) RX 6500 XT",
+        "PCI\\VEN_1002&DEV_743F&REV_C1"
       ]
     },
     {
@@ -13826,7 +14279,8 @@
       "aliases": [
         "Radeon RX 6550M",
         "RX 6550M",
-        "AMD Radeon(TM) RX 6550M"
+        "AMD Radeon(TM) RX 6550M",
+        "PCI\\VEN_1002&DEV_743F&REV_D3"
       ]
     },
     {
@@ -13845,7 +14299,8 @@
       "aliases": [
         "Radeon RX 6600",
         "RX 6600",
-        "AMD Radeon(TM) RX 6600"
+        "AMD Radeon(TM) RX 6600",
+        "PCI\\VEN_1002&DEV_73FF&REV_C7"
       ]
     },
     {
@@ -13854,7 +14309,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon RX 6600 LE",
-        "RX 6600 LE"
+        "RX 6600 LE",
+        "PCI\\VEN_1002&DEV_73FF&REV_CF"
       ]
     },
     {
@@ -13864,7 +14320,8 @@
       "aliases": [
         "Radeon RX 6600 XT",
         "RX 6600 XT",
-        "AMD Radeon(TM) RX 6600 XT"
+        "AMD Radeon(TM) RX 6600 XT",
+        "PCI\\VEN_1002&DEV_73FF&REV_C1"
       ]
     },
     {
@@ -13874,7 +14331,9 @@
       "aliases": [
         "Radeon RX 6600M",
         "RX 6600M",
-        "AMD Radeon(TM) RX 6600M"
+        "AMD Radeon(TM) RX 6600M",
+        "PCI\\VEN_1002&DEV_73E0&REV_00",
+        "PCI\\VEN_1002&DEV_73FF&REV_C3"
       ]
     },
     {
@@ -13884,7 +14343,8 @@
       "aliases": [
         "Radeon RX 6600S",
         "RX 6600S",
-        "AMD Radeon(TM) RX 6600S"
+        "AMD Radeon(TM) RX 6600S",
+        "PCI\\VEN_1002&DEV_73FF&REV_CB"
       ]
     },
     {
@@ -13894,7 +14354,8 @@
       "aliases": [
         "Radeon RX 6650 XT",
         "RX 6650 XT",
-        "AMD Radeon(TM) RX 6650 XT"
+        "AMD Radeon(TM) RX 6650 XT",
+        "PCI\\VEN_1002&DEV_73EF&REV_C1"
       ]
     },
     {
@@ -13904,7 +14365,8 @@
       "aliases": [
         "Radeon RX 6650M",
         "RX 6650M",
-        "AMD Radeon(TM) RX 6650M"
+        "AMD Radeon(TM) RX 6650M",
+        "PCI\\VEN_1002&DEV_73EF&REV_C3"
       ]
     },
     {
@@ -13914,7 +14376,8 @@
       "aliases": [
         "Radeon RX 6650M XT",
         "RX 6650M XT",
-        "AMD Radeon(TM) RX 6650M XT"
+        "AMD Radeon(TM) RX 6650M XT",
+        "PCI\\VEN_1002&DEV_73EF&REV_C4"
       ]
     },
     {
@@ -13923,7 +14386,9 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon RX 6700",
-        "AMD Radeon(TM) RX 6700"
+        "AMD Radeon(TM) RX 6700",
+        "PCI\\VEN_1002&DEV_73DF&REV_DF",
+        "PCI\\VEN_1002&DEV_73DF&REV_FF"
       ]
     },
     {
@@ -13933,7 +14398,9 @@
       "aliases": [
         "Radeon RX 6700 XT",
         "RX 6700 XT",
-        "AMD Radeon(TM) RX 6700 XT"
+        "AMD Radeon(TM) RX 6700 XT",
+        "PCI\\VEN_1002&DEV_73DF&REV_C1",
+        "PCI\\VEN_1002&DEV_73DF&REV_C5"
       ]
     },
     {
@@ -13943,7 +14410,8 @@
       "aliases": [
         "Radeon RX 6700M",
         "RX 6700M",
-        "AMD Radeon(TM) RX 6700M"
+        "AMD Radeon(TM) RX 6700M",
+        "PCI\\VEN_1002&DEV_73DF&REV_CF"
       ]
     },
     {
@@ -13953,7 +14421,8 @@
       "aliases": [
         "Radeon RX 6700S",
         "RX 6700S",
-        "AMD Radeon(TM) RX 6700S"
+        "AMD Radeon(TM) RX 6700S",
+        "PCI\\VEN_1002&DEV_73EF&REV_C2"
       ]
     },
     {
@@ -13961,7 +14430,8 @@
       "name": "AMD Radeon RX 6750 GRE 10GB",
       "vendor": "AMD",
       "aliases": [
-        "Radeon RX 6750 GRE 10GB"
+        "Radeon RX 6750 GRE 10GB",
+        "PCI\\VEN_1002&DEV_73FF&REV_DF"
       ]
     },
     {
@@ -13969,7 +14439,9 @@
       "name": "AMD Radeon RX 6750 GRE 12GB",
       "vendor": "AMD",
       "aliases": [
-        "Radeon RX 6750 GRE 12GB"
+        "Radeon RX 6750 GRE 12GB",
+        "PCI\\VEN_1002&DEV_73DF&REV_D5",
+        "PCI\\VEN_1002&DEV_73DF&REV_E5"
       ]
     },
     {
@@ -13979,7 +14451,8 @@
       "aliases": [
         "Radeon RX 6750 XT",
         "RX 6750 XT",
-        "AMD Radeon(TM) RX 6750 XT"
+        "AMD Radeon(TM) RX 6750 XT",
+        "PCI\\VEN_1002&DEV_73DF&REV_C0"
       ]
     },
     {
@@ -13989,7 +14462,8 @@
       "aliases": [
         "Radeon RX 6800",
         "RX 6800",
-        "AMD Radeon(TM) RX 6800"
+        "AMD Radeon(TM) RX 6800",
+        "PCI\\VEN_1002&DEV_73BF&REV_C3"
       ]
     },
     {
@@ -13999,7 +14473,8 @@
       "aliases": [
         "Radeon RX 6800 XT",
         "RX 6800 XT",
-        "AMD Radeon(TM) RX 6800 XT"
+        "AMD Radeon(TM) RX 6800 XT",
+        "PCI\\VEN_1002&DEV_73BF&REV_C1"
       ]
     },
     {
@@ -14018,7 +14493,9 @@
       "aliases": [
         "Radeon RX 6800M",
         "RX 6800M",
-        "AMD Radeon(TM) RX 6800M"
+        "AMD Radeon(TM) RX 6800M",
+        "PCI\\VEN_1002&DEV_73DF&REV_C2",
+        "PCI\\VEN_1002&DEV_73DF&REV_C3"
       ]
     },
     {
@@ -14028,7 +14505,8 @@
       "aliases": [
         "Radeon RX 6800S",
         "RX 6800S",
-        "AMD Radeon(TM) RX 6800S"
+        "AMD Radeon(TM) RX 6800S",
+        "PCI\\VEN_1002&DEV_73EF&REV_C0"
       ]
     },
     {
@@ -14048,7 +14526,9 @@
       "aliases": [
         "Radeon RX 6900 XT",
         "RX 6900 XT",
-        "AMD Radeon(TM) RX 6900 XT"
+        "AMD Radeon(TM) RX 6900 XT",
+        "PCI\\VEN_1002&DEV_73AF&REV_C0",
+        "PCI\\VEN_1002&DEV_73BF&REV_C0"
       ]
     },
     {
@@ -14058,7 +14538,8 @@
       "aliases": [
         "Radeon RX 6950 XT",
         "RX 6950 XT",
-        "AMD Radeon(TM) RX 6950 XT"
+        "AMD Radeon(TM) RX 6950 XT",
+        "PCI\\VEN_1002&DEV_73A5&REV_C0"
       ]
     },
     {
@@ -14068,7 +14549,8 @@
       "aliases": [
         "Radeon RX 7400",
         "RX 7400",
-        "AMD Radeon(TM) RX 7400"
+        "AMD Radeon(TM) RX 7400",
+        "PCI\\VEN_1002&DEV_7499&REV_C0"
       ]
     },
     {
@@ -14078,7 +14560,8 @@
       "aliases": [
         "Radeon RX 7600",
         "RX 7600",
-        "AMD Radeon(TM) RX 7600"
+        "AMD Radeon(TM) RX 7600",
+        "PCI\\VEN_1002&DEV_7480&REV_CF"
       ]
     },
     {
@@ -14088,7 +14571,8 @@
       "aliases": [
         "Radeon RX 7600 XT",
         "RX 7600 XT",
-        "AMD Radeon(TM) RX 7600 XT"
+        "AMD Radeon(TM) RX 7600 XT",
+        "PCI\\VEN_1002&DEV_7480&REV_C0"
       ]
     },
     {
@@ -14098,7 +14582,8 @@
       "aliases": [
         "Radeon RX 7600M",
         "RX 7600M",
-        "AMD Radeon(TM) RX 7600M"
+        "AMD Radeon(TM) RX 7600M",
+        "PCI\\VEN_1002&DEV_7483&REV_CF"
       ]
     },
     {
@@ -14108,7 +14593,8 @@
       "aliases": [
         "Radeon RX 7600M XT",
         "RX 7600M XT",
-        "AMD Radeon(TM) RX 7600M XT"
+        "AMD Radeon(TM) RX 7600M XT",
+        "PCI\\VEN_1002&DEV_7480&REV_C7"
       ]
     },
     {
@@ -14118,7 +14604,8 @@
       "aliases": [
         "Radeon RX 7600S",
         "RX 7600S",
-        "AMD Radeon(TM) RX 7600S"
+        "AMD Radeon(TM) RX 7600S",
+        "PCI\\VEN_1002&DEV_7480&REV_C3"
       ]
     },
     {
@@ -14126,7 +14613,8 @@
       "name": "AMD Radeon RX 7650 GRE",
       "vendor": "AMD",
       "aliases": [
-        "Radeon RX 7650 GRE"
+        "Radeon RX 7650 GRE",
+        "PCI\\VEN_1002&DEV_7480&REV_C2"
       ]
     },
     {
@@ -14135,7 +14623,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon RX 7700",
-        "AMD Radeon(TM) RX 7700"
+        "AMD Radeon(TM) RX 7700",
+        "PCI\\VEN_1002&DEV_747E&REV_DB"
       ]
     },
     {
@@ -14145,7 +14634,8 @@
       "aliases": [
         "Radeon RX 7700 XT",
         "RX 7700 XT",
-        "AMD Radeon(TM) RX 7700 XT"
+        "AMD Radeon(TM) RX 7700 XT",
+        "PCI\\VEN_1002&DEV_747E&REV_FF"
       ]
     },
     {
@@ -14155,7 +14645,8 @@
       "aliases": [
         "Radeon RX 7700S",
         "RX 7700S",
-        "AMD Radeon(TM) RX 7700S"
+        "AMD Radeon(TM) RX 7700S",
+        "PCI\\VEN_1002&DEV_7480&REV_C1"
       ]
     },
     {
@@ -14165,7 +14656,8 @@
       "aliases": [
         "Radeon RX 7800 XT",
         "RX 7800 XT",
-        "AMD Radeon(TM) RX 7800 XT"
+        "AMD Radeon(TM) RX 7800 XT",
+        "PCI\\VEN_1002&DEV_747E&REV_C8"
       ]
     },
     {
@@ -14175,7 +14667,8 @@
       "aliases": [
         "Radeon RX 7800M",
         "RX 7800M",
-        "AMD Radeon(TM) RX 7800M"
+        "AMD Radeon(TM) RX 7800M",
+        "PCI\\VEN_1002&DEV_747E&REV_D8"
       ]
     },
     {
@@ -14185,7 +14678,8 @@
       "aliases": [
         "Radeon RX 7900 GRE",
         "RX 7900 GRE",
-        "AMD Radeon(TM) RX 7900 GRE"
+        "AMD Radeon(TM) RX 7900 GRE",
+        "PCI\\VEN_1002&DEV_744C&REV_CE"
       ]
     },
     {
@@ -14195,7 +14689,8 @@
       "aliases": [
         "Radeon RX 7900 XT",
         "RX 7900 XT",
-        "AMD Radeon(TM) RX 7900 XT"
+        "AMD Radeon(TM) RX 7900 XT",
+        "PCI\\VEN_1002&DEV_744C&REV_CC"
       ]
     },
     {
@@ -14205,7 +14700,8 @@
       "aliases": [
         "Radeon RX 7900 XTX",
         "RX 7900 XTX",
-        "AMD Radeon(TM) RX 7900 XTX"
+        "AMD Radeon(TM) RX 7900 XTX",
+        "PCI\\VEN_1002&DEV_744C&REV_C8"
       ]
     },
     {
@@ -14215,7 +14711,8 @@
       "aliases": [
         "Radeon RX 7900M",
         "RX 7900M",
-        "AMD Radeon(TM) RX 7900M"
+        "AMD Radeon(TM) RX 7900M",
+        "PCI\\VEN_1002&DEV_744C&REV_CF"
       ]
     },
     {
@@ -14244,7 +14741,8 @@
       "aliases": [
         "Radeon RX 9060",
         "RX 9060",
-        "AMD Radeon(TM) RX 9060"
+        "AMD Radeon(TM) RX 9060",
+        "PCI\\VEN_1002&DEV_7590&REV_C7"
       ]
     },
     {
@@ -14254,7 +14752,8 @@
       "aliases": [
         "Radeon RX 9060 XT",
         "RX 9060 XT",
-        "AMD Radeon(TM) RX 9060 XT"
+        "AMD Radeon(TM) RX 9060 XT",
+        "PCI\\VEN_1002&DEV_7590&REV_C0"
       ]
     },
     {
@@ -14281,7 +14780,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon RX 9060 XT LP",
-        "AMD Radeon(TM) RX 9060 XT LP"
+        "AMD Radeon(TM) RX 9060 XT LP",
+        "PCI\\VEN_1002&DEV_7590&REV_C1"
       ]
     },
     {
@@ -14291,7 +14791,8 @@
       "aliases": [
         "Radeon RX 9070",
         "RX 9070",
-        "AMD Radeon(TM) RX 9070"
+        "AMD Radeon(TM) RX 9070",
+        "PCI\\VEN_1002&DEV_7550&REV_C3"
       ]
     },
     {
@@ -14300,7 +14801,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon RX 9070 GRE",
-        "AMD Radeon(TM) RX 9070 GRE"
+        "AMD Radeon(TM) RX 9070 GRE",
+        "PCI\\VEN_1002&DEV_7550&REV_C2"
       ]
     },
     {
@@ -14319,25 +14821,8 @@
       "aliases": [
         "Radeon RX 9070 XT",
         "RX 9070 XT",
-        "AMD Radeon(TM) RX 9070 XT"
-      ]
-    },
-    {
-      "model_key": "amd-radeon-rx-vega-10-graphics",
-      "name": "AMD Radeon RX Vega 10 Graphics",
-      "vendor": "AMD",
-      "aliases": [
-        "Radeon RX Vega 10 Graphics",
-        "Radeon(TM) RX Vega 10 Graphics"
-      ]
-    },
-    {
-      "model_key": "amd-radeon-rx-vega-11-graphics",
-      "name": "AMD Radeon RX Vega 11 Graphics",
-      "vendor": "AMD",
-      "aliases": [
-        "Radeon RX Vega 11 Graphics",
-        "Radeon(TM) RX Vega 11 Graphics"
+        "AMD Radeon(TM) RX 9070 XT",
+        "PCI\\VEN_1002&DEV_7550&REV_C0"
       ]
     },
     {
@@ -14355,7 +14840,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon RX Vega 64",
-        "Radeon(TM) RX Vega 64"
+        "Radeon(TM) RX Vega 64",
+        "PCI\\VEN_1002&DEV_687F&REV_C1"
       ]
     },
     {
@@ -14381,7 +14867,17 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Vega 10 Graphics",
-        "Radeon(TM) Vega 10 Graphics"
+        "Radeon(TM) Vega 10 Graphics",
+        "amd-radeon-rx-vega-10-graphics",
+        "Radeon RX Vega 10 Graphics",
+        "Radeon(TM) RX Vega 10 Graphics",
+        "Radeon Vega 10 Mobile Graphics",
+        "Radeon RX Vega 10 Mobile Graphics",
+        "PCI\\VEN_1002&DEV_15D8&REV_A1",
+        "PCI\\VEN_1002&DEV_15D8&REV_B1",
+        "PCI\\VEN_1002&DEV_15D8&REV_C1",
+        "PCI\\VEN_1002&DEV_15D8&REV_D1",
+        "PCI\\VEN_1002&DEV_15DD&REV_D0"
       ]
     },
     {
@@ -14390,7 +14886,21 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Vega 11 Graphics",
-        "Radeon(TM) Vega 11 Graphics"
+        "Radeon(TM) Vega 11 Graphics",
+        "amd-radeon-rx-vega-11-graphics",
+        "Radeon RX Vega 11 Graphics",
+        "Radeon(TM) RX Vega 11 Graphics",
+        "Radeon RX Vega 11 Processor Graphics",
+        "PCI\\VEN_1002&DEV_15D8&REV_C8",
+        "PCI\\VEN_1002&DEV_15D8&REV_CA",
+        "PCI\\VEN_1002&DEV_15D8&REV_D8",
+        "PCI\\VEN_1002&DEV_15D8&REV_DA",
+        "PCI\\VEN_1002&DEV_15DD&REV_86",
+        "PCI\\VEN_1002&DEV_15DD&REV_C1",
+        "PCI\\VEN_1002&DEV_15DD&REV_C6",
+        "PCI\\VEN_1002&DEV_15DD&REV_C9",
+        "PCI\\VEN_1002&DEV_15DD&REV_D3",
+        "PCI\\VEN_1002&DEV_15DD&REV_D6"
       ]
     },
     {
@@ -14399,7 +14909,30 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Vega 3 Graphics",
-        "Radeon(TM) Vega 3 Graphics"
+        "Radeon(TM) Vega 3 Graphics",
+        "Radeon Vega 3 Mobile Graphics",
+        "PCI\\VEN_1002&DEV_15D8&REV_91",
+        "PCI\\VEN_1002&DEV_15D8&REV_92",
+        "PCI\\VEN_1002&DEV_15D8&REV_A4",
+        "PCI\\VEN_1002&DEV_15D8&REV_B4",
+        "PCI\\VEN_1002&DEV_15D8&REV_C4",
+        "PCI\\VEN_1002&DEV_15D8&REV_C5",
+        "PCI\\VEN_1002&DEV_15D8&REV_CC",
+        "PCI\\VEN_1002&DEV_15D8&REV_CE",
+        "PCI\\VEN_1002&DEV_15D8&REV_D4",
+        "PCI\\VEN_1002&DEV_15D8&REV_DC",
+        "PCI\\VEN_1002&DEV_15D8&REV_DD",
+        "PCI\\VEN_1002&DEV_15D8&REV_DE",
+        "PCI\\VEN_1002&DEV_15D8&REV_DF",
+        "PCI\\VEN_1002&DEV_15D8&REV_E3",
+        "PCI\\VEN_1002&DEV_15D8&REV_E4",
+        "PCI\\VEN_1002&DEV_15DD&REV_C5",
+        "PCI\\VEN_1002&DEV_15DD&REV_CB",
+        "PCI\\VEN_1002&DEV_15DD&REV_CE",
+        "PCI\\VEN_1002&DEV_15DD&REV_CF",
+        "PCI\\VEN_1002&DEV_15DD&REV_D8",
+        "PCI\\VEN_1002&DEV_15DD&REV_E1",
+        "PCI\\VEN_1002&DEV_15DD&REV_E2"
       ]
     },
     {
@@ -14408,7 +14941,14 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Vega 6 Graphics",
-        "Radeon(TM) Vega 6 Graphics"
+        "Radeon(TM) Vega 6 Graphics",
+        "PCI\\VEN_1002&DEV_15D8&REV_A3",
+        "PCI\\VEN_1002&DEV_15D8&REV_B3",
+        "PCI\\VEN_1002&DEV_15D8&REV_C3",
+        "PCI\\VEN_1002&DEV_15D8&REV_D3",
+        "PCI\\VEN_1002&DEV_15DD&REV_84",
+        "PCI\\VEN_1002&DEV_15DD&REV_CC",
+        "PCI\\VEN_1002&DEV_15DD&REV_D9"
       ]
     },
     {
@@ -14417,7 +14957,24 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Vega 8 Graphics",
-        "Radeon(TM) Vega 8 Graphics"
+        "Radeon(TM) Vega 8 Graphics",
+        "Radeon Vega 8 Mobile Graphics",
+        "PCI\\VEN_1002&DEV_15D8&REV_A2",
+        "PCI\\VEN_1002&DEV_15D8&REV_B2",
+        "PCI\\VEN_1002&DEV_15D8&REV_C2",
+        "PCI\\VEN_1002&DEV_15D8&REV_C9",
+        "PCI\\VEN_1002&DEV_15D8&REV_CB",
+        "PCI\\VEN_1002&DEV_15D8&REV_D2",
+        "PCI\\VEN_1002&DEV_15D8&REV_D9",
+        "PCI\\VEN_1002&DEV_15DD&REV_83",
+        "PCI\\VEN_1002&DEV_15DD&REV_88",
+        "PCI\\VEN_1002&DEV_15DD&REV_C2",
+        "PCI\\VEN_1002&DEV_15DD&REV_C4",
+        "PCI\\VEN_1002&DEV_15DD&REV_C8",
+        "PCI\\VEN_1002&DEV_15DD&REV_CA",
+        "PCI\\VEN_1002&DEV_15DD&REV_D1",
+        "PCI\\VEN_1002&DEV_15DD&REV_D5",
+        "PCI\\VEN_1002&DEV_15DD&REV_D7"
       ]
     },
     {
@@ -14435,7 +14992,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon Vega Frontier Edition",
-        "Vega Frontier Edition"
+        "Vega Frontier Edition",
+        "PCI\\VEN_1002&DEV_6863&REV_00"
       ]
     },
     {
@@ -14462,7 +15020,8 @@
       "vendor": "AMD",
       "aliases": [
         "Radeon VII",
-        "AMD Radeon(TM) VII"
+        "AMD Radeon(TM) VII",
+        "PCI\\VEN_1002&DEV_66AF&REV_C1"
       ]
     },
     {
@@ -15642,7 +16201,8 @@
       "name": "ATI Radeon 3000",
       "vendor": "AMD",
       "aliases": [
-        "Radeon 3000"
+        "Radeon 3000",
+        "ATI Radeon 3000 Graphics"
       ]
     },
     {
@@ -15650,7 +16210,8 @@
       "name": "ATI Radeon 3100",
       "vendor": "AMD",
       "aliases": [
-        "Radeon 3100"
+        "Radeon 3100",
+        "ATI Radeon 3100 Graphics"
       ]
     },
     {
@@ -15935,7 +16496,8 @@
       "name": "ATI Radeon HD 3200",
       "vendor": "AMD",
       "aliases": [
-        "Radeon HD 3200"
+        "Radeon HD 3200",
+        "ATI Radeon HD 3200 Graphics"
       ]
     },
     {
@@ -15943,7 +16505,8 @@
       "name": "ATI Radeon HD 3300",
       "vendor": "AMD",
       "aliases": [
-        "Radeon HD 3300"
+        "Radeon HD 3300",
+        "ATI Radeon HD 3300 Graphics"
       ]
     },
     {
@@ -17047,7 +17610,8 @@
       "name": "AMD Radeon Pro V5300X",
       "vendor": "AMD",
       "aliases": [
-        "Radeon Pro V5300X"
+        "Radeon Pro V5300X",
+        "PCI\\VEN_1002&DEV_67EB&REV_00"
       ]
     },
     {
@@ -17119,7 +17683,9 @@
       "name": "AMD Radeon RX Vega M GH",
       "vendor": "AMD",
       "aliases": [
-        "Radeon RX Vega M GH"
+        "Radeon RX Vega M GH",
+        "Radeon RX Vega M GH Graphics",
+        "PCI\\VEN_1002&DEV_694C&REV_C0"
       ]
     },
     {
@@ -17127,7 +17693,9 @@
       "name": "AMD Radeon RX Vega M GL",
       "vendor": "AMD",
       "aliases": [
-        "Radeon RX Vega M GL"
+        "Radeon RX Vega M GL",
+        "Radeon RX Vega M GL Graphics",
+        "PCI\\VEN_1002&DEV_694E&REV_C0"
       ]
     },
     {
@@ -17327,7 +17895,8 @@
       "name": "AMD Radeon R3E Graphics",
       "vendor": "AMD",
       "aliases": [
-        "Radeon R3E Graphics"
+        "Radeon R3E Graphics",
+        "PCI\\VEN_1002&DEV_9854&REV_01"
       ]
     },
     {
@@ -17382,7 +17951,8 @@
         "Arc A310 Graphics",
         "Intel(R) Arc(TM) A310 Graphics",
         "Intel Arc A310 LP Graphics",
-        "Arc A310 LP Graphics"
+        "Arc A310 LP Graphics",
+        "PCI\\VEN_8086&DEV_56A6"
       ]
     },
     {
@@ -17393,7 +17963,8 @@
         "Intel Arc A310E Graphics",
         "Arc A310E",
         "Arc A310E Graphics",
-        "Intel(R) Arc(TM) A310E Graphics"
+        "Intel(R) Arc(TM) A310E Graphics",
+        "PCI\\VEN_8086&DEV_56BB"
       ]
     },
     {
@@ -17404,7 +17975,8 @@
         "Intel Arc A350E Graphics",
         "Arc A350E",
         "Arc A350E Graphics",
-        "Intel(R) Arc(TM) A350E Graphics"
+        "Intel(R) Arc(TM) A350E Graphics",
+        "PCI\\VEN_8086&DEV_56BD"
       ]
     },
     {
@@ -17414,7 +17986,8 @@
       "aliases": [
         "Arc A350M Graphics",
         "Intel(R) Arc(TM) A350M Graphics",
-        "Arc A350M"
+        "Arc A350M",
+        "PCI\\VEN_8086&DEV_5694"
       ]
     },
     {
@@ -17425,7 +17998,8 @@
         "Intel Arc A370E Graphics",
         "Arc A370E",
         "Arc A370E Graphics",
-        "Intel(R) Arc(TM) A370E Graphics"
+        "Intel(R) Arc(TM) A370E Graphics",
+        "PCI\\VEN_8086&DEV_56BC"
       ]
     },
     {
@@ -17435,7 +18009,8 @@
       "aliases": [
         "Arc A370M Graphics",
         "Intel(R) Arc(TM) A370M Graphics",
-        "Arc A370M"
+        "Arc A370M",
+        "PCI\\VEN_8086&DEV_5693"
       ]
     },
     {
@@ -17448,7 +18023,8 @@
         "A380",
         "Intel Arc A380 Graphics",
         "Arc A380 Graphics",
-        "Intel(R) Arc(TM) A380 Graphics"
+        "Intel(R) Arc(TM) A380 Graphics",
+        "PCI\\VEN_8086&DEV_56A5"
       ]
     },
     {
@@ -17470,7 +18046,8 @@
         "Intel Arc A380E Graphics",
         "Arc A380E",
         "Arc A380E Graphics",
-        "Intel(R) Arc(TM) A380E Graphics"
+        "Intel(R) Arc(TM) A380E Graphics",
+        "PCI\\VEN_8086&DEV_56BA"
       ]
     },
     {
@@ -17481,7 +18058,8 @@
         "Intel Arc A530M Graphics",
         "Arc A530M",
         "Arc A530M Graphics",
-        "Intel(R) Arc(TM) A530M Graphics"
+        "Intel(R) Arc(TM) A530M Graphics",
+        "PCI\\VEN_8086&DEV_5697"
       ]
     },
     {
@@ -17492,7 +18070,8 @@
         "Intel Arc A550M Graphics",
         "Arc A550M",
         "Arc A550M Graphics",
-        "Intel(R) Arc(TM) A550M Graphics"
+        "Intel(R) Arc(TM) A550M Graphics",
+        "PCI\\VEN_8086&DEV_5692"
       ]
     },
     {
@@ -17503,7 +18082,8 @@
         "Intel Arc A570M Graphics",
         "Arc A570M",
         "Arc A570M Graphics",
-        "Intel(R) Arc(TM) A570M Graphics"
+        "Intel(R) Arc(TM) A570M Graphics",
+        "PCI\\VEN_8086&DEV_5696"
       ]
     },
     {
@@ -17516,7 +18096,8 @@
         "A580",
         "Intel Arc A580 Graphics",
         "Arc A580 Graphics",
-        "Intel(R) Arc (TM) A580 Graphics"
+        "Intel(R) Arc (TM) A580 Graphics",
+        "PCI\\VEN_8086&DEV_56A2"
       ]
     },
     {
@@ -17527,7 +18108,8 @@
         "Intel Arc A730M Graphics",
         "Arc A730M",
         "Arc A730M Graphics",
-        "Intel(R) Arc(TM) A730M Graphics"
+        "Intel(R) Arc(TM) A730M Graphics",
+        "PCI\\VEN_8086&DEV_5691"
       ]
     },
     {
@@ -17540,7 +18122,8 @@
         "A750",
         "Intel Arc A750 Graphics",
         "Arc A750 Graphics",
-        "Intel(R) Arc(TM) A750 Graphics"
+        "Intel(R) Arc(TM) A750 Graphics",
+        "PCI\\VEN_8086&DEV_56A1"
       ]
     },
     {
@@ -17549,7 +18132,8 @@
       "vendor": "Intel",
       "aliases": [
         "Intel Arc A770 Graphics (16GB)",
-        "Arc A770 Graphics (16GB)"
+        "Arc A770 Graphics (16GB)",
+        "PCI\\VEN_8086&DEV_56A0 (16GB)"
       ]
     },
     {
@@ -17558,7 +18142,8 @@
       "vendor": "Intel",
       "aliases": [
         "Intel Arc A770 Graphics (8GB)",
-        "Arc A770 Graphics (8GB)"
+        "Arc A770 Graphics (8GB)",
+        "PCI\\VEN_8086&DEV_56A0 (8GB)"
       ]
     },
     {
@@ -17569,7 +18154,8 @@
         "Intel Arc A770M Graphics",
         "Arc A770M",
         "Arc A770M Graphics",
-        "Intel(R) Arc(TM) A770M Graphics"
+        "Intel(R) Arc(TM) A770M Graphics",
+        "PCI\\VEN_8086&DEV_5690"
       ]
     },
     {
@@ -17580,7 +18166,9 @@
         "Arc B370 GPU",
         "Intel(R) Arc(TM) B370 GPU",
         "Intel Arc B370 10 Xe3 Panther Lake iGPU",
-        "Arc B370"
+        "Arc B370",
+        "PCI\\VEN_8086&DEV_B081",
+        "PCI\\VEN_8086&DEV_B083"
       ]
     },
     {
@@ -17591,7 +18179,9 @@
         "Arc B390 GPU",
         "Intel(R) Arc(TM) B390 GPU",
         "Intel Arc B390 12 Xe3 Panther Lake iGPU",
-        "Arc B390"
+        "Arc B390",
+        "PCI\\VEN_8086&DEV_B080",
+        "PCI\\VEN_8086&DEV_B082"
       ]
     },
     {
@@ -17604,7 +18194,8 @@
         "B570",
         "Intel Arc B570 Graphics",
         "Arc B570 Graphics",
-        "Intel(R) Arc(TM) B570 Graphics"
+        "Intel(R) Arc(TM) B570 Graphics",
+        "PCI\\VEN_8086&DEV_E20C"
       ]
     },
     {
@@ -17617,7 +18208,8 @@
         "B580",
         "Intel Arc B580 Graphics",
         "Arc B580 Graphics",
-        "Intel(R) Arc(TM) B580 Graphics"
+        "Intel(R) Arc(TM) B580 Graphics",
+        "PCI\\VEN_8086&DEV_E20B"
       ]
     },
     {
@@ -17626,7 +18218,8 @@
       "vendor": "Intel",
       "aliases": [
         "Arc Graphics",
-        "Intel(R) Arc(TM) Graphics"
+        "Intel(R) Arc(TM) Graphics",
+        "PCI\\VEN_8086&DEV_7D55"
       ]
     },
     {
@@ -17694,7 +18287,8 @@
         "Arc Pro A30M",
         "Intel Arc Pro A30M Graphics",
         "Arc Pro A30M Graphics",
-        "Intel(R) Arc(TM) Pro A30M Graphics"
+        "Intel(R) Arc(TM) Pro A30M Graphics",
+        "PCI\\VEN_8086&DEV_56B0"
       ]
     },
     {
@@ -17728,7 +18322,8 @@
         "Arc Pro A60",
         "Intel Arc Pro A60 Graphics",
         "Arc Pro A60 Graphics",
-        "Intel(R) Arc (TM) Pro A60 Graphics"
+        "Intel(R) Arc (TM) Pro A60 Graphics",
+        "PCI\\VEN_8086&DEV_56B3"
       ]
     },
     {
@@ -17740,7 +18335,8 @@
         "Arc Pro A60M",
         "Intel Arc Pro A60M Graphics",
         "Arc Pro A60M Graphics",
-        "Intel(R) Arc (TM) Pro A60M Graphics"
+        "Intel(R) Arc (TM) Pro A60M Graphics",
+        "PCI\\VEN_8086&DEV_56B2"
       ]
     },
     {
@@ -17752,7 +18348,8 @@
         "Arc Pro B50",
         "Intel Arc Pro B50 Graphics",
         "Arc Pro B50 Graphics",
-        "Intel(R) Arc(TM) Pro B50 Graphics"
+        "Intel(R) Arc(TM) Pro B50 Graphics",
+        "PCI\\VEN_8086&DEV_E212"
       ]
     },
     {
@@ -17763,7 +18360,9 @@
         "Arc Pro B370",
         "Intel Arc Pro B370 Graphics",
         "Arc Pro B370 Graphics",
-        "Intel(R) Arc(TM) Pro B370 Graphics"
+        "Intel(R) Arc(TM) Pro B370 Graphics",
+        "PCI\\VEN_8086&DEV_B085",
+        "PCI\\VEN_8086&DEV_B087"
       ]
     },
     {
@@ -17774,7 +18373,9 @@
         "Arc Pro B390",
         "Intel Arc Pro B390 Graphics",
         "Arc Pro B390 Graphics",
-        "Intel(R) Arc(TM) Pro B390 Graphics"
+        "Intel(R) Arc(TM) Pro B390 Graphics",
+        "PCI\\VEN_8086&DEV_B084",
+        "PCI\\VEN_8086&DEV_B086"
       ]
     },
     {
@@ -17786,7 +18387,8 @@
         "Arc Pro B60",
         "Intel Arc Pro B60 Graphics",
         "Arc Pro B60 Graphics",
-        "Intel(R) Arc(TM) Pro B60 Graphics"
+        "Intel(R) Arc(TM) Pro B60 Graphics",
+        "PCI\\VEN_8086&DEV_E211"
       ]
     },
     {
@@ -17830,7 +18432,8 @@
       "aliases": [
         "Data Center GPU Flex 140",
         "Flex 140",
-        "Intel(R) Data Center GPU Flex 140"
+        "Intel(R) Data Center GPU Flex 140",
+        "PCI\\VEN_8086&DEV_56C1"
       ]
     },
     {
@@ -17840,7 +18443,8 @@
       "aliases": [
         "Data Center GPU Flex 170",
         "Flex 170",
-        "Intel(R) Data Center GPU Flex 170"
+        "Intel(R) Data Center GPU Flex 170",
+        "PCI\\VEN_8086&DEV_56C0"
       ]
     },
     {
@@ -17849,7 +18453,8 @@
       "vendor": "Intel",
       "aliases": [
         "Data Center GPU Flex 170V",
-        "Flex 170V"
+        "Flex 170V",
+        "PCI\\VEN_8086&DEV_56C2"
       ]
     },
     {
@@ -18079,7 +18684,29 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics",
-        "Intel(R) HD Graphics"
+        "Intel(R) HD Graphics",
+        "PCI\\VEN_8086&DEV_0042",
+        "PCI\\VEN_8086&DEV_0046",
+        "PCI\\VEN_8086&DEV_015A",
+        "PCI\\VEN_8086&DEV_0402",
+        "PCI\\VEN_8086&DEV_0406",
+        "PCI\\VEN_8086&DEV_040A",
+        "PCI\\VEN_8086&DEV_0A06",
+        "PCI\\VEN_8086&DEV_0A22",
+        "PCI\\VEN_8086&DEV_0A2A",
+        "PCI\\VEN_8086&DEV_0D16",
+        "PCI\\VEN_8086&DEV_0F31",
+        "PCI\\VEN_8086&DEV_1602",
+        "PCI\\VEN_8086&DEV_1606",
+        "PCI\\VEN_8086&DEV_160A",
+        "PCI\\VEN_8086&DEV_160B",
+        "PCI\\VEN_8086&DEV_160D",
+        "PCI\\VEN_8086&DEV_160E",
+        "PCI\\VEN_8086&DEV_161B",
+        "PCI\\VEN_8086&DEV_161D",
+        "PCI\\VEN_8086&DEV_162D",
+        "PCI\\VEN_8086&DEV_162E",
+        "PCI\\VEN_8086&DEV_22B0"
       ]
     },
     {
@@ -18088,7 +18715,10 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 2000",
-        "Intel(R) HD Graphics 2000"
+        "Intel(R) HD Graphics 2000",
+        "PCI\\VEN_8086&DEV_0102",
+        "PCI\\VEN_8086&DEV_0106",
+        "PCI\\VEN_8086&DEV_010A"
       ]
     },
     {
@@ -18097,7 +18727,9 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 2500",
-        "Intel(R) HD Graphics 2500"
+        "Intel(R) HD Graphics 2500",
+        "PCI\\VEN_8086&DEV_0152",
+        "PCI\\VEN_8086&DEV_0156"
       ]
     },
     {
@@ -18106,7 +18738,11 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 3000",
-        "Intel(R) HD Graphics 3000"
+        "Intel(R) HD Graphics 3000",
+        "PCI\\VEN_8086&DEV_0112",
+        "PCI\\VEN_8086&DEV_0116",
+        "PCI\\VEN_8086&DEV_0122",
+        "PCI\\VEN_8086&DEV_0126"
       ]
     },
     {
@@ -18123,7 +18759,9 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 4000",
-        "Intel(R) HD Graphics 4000"
+        "Intel(R) HD Graphics 4000",
+        "PCI\\VEN_8086&DEV_0162",
+        "PCI\\VEN_8086&DEV_0166"
       ]
     },
     {
@@ -18140,7 +18778,8 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 4200",
-        "Intel(R) HD Graphics 4200"
+        "Intel(R) HD Graphics 4200",
+        "PCI\\VEN_8086&DEV_0A1E"
       ]
     },
     {
@@ -18149,7 +18788,9 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 4400",
-        "Intel(R) HD Graphics 4400"
+        "Intel(R) HD Graphics 4400",
+        "PCI\\VEN_8086&DEV_041E",
+        "PCI\\VEN_8086&DEV_0A16"
       ]
     },
     {
@@ -18158,7 +18799,10 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 4600",
-        "Intel(R) HD Graphics 4600"
+        "Intel(R) HD Graphics 4600",
+        "PCI\\VEN_8086&DEV_0412",
+        "PCI\\VEN_8086&DEV_0416",
+        "PCI\\VEN_8086&DEV_0D12"
       ]
     },
     {
@@ -18167,7 +18811,8 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 500",
-        "Intel(R) HD Graphics 500"
+        "Intel(R) HD Graphics 500",
+        "PCI\\VEN_8086&DEV_5A85"
       ]
     },
     {
@@ -18176,7 +18821,8 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 5000",
-        "Intel(R) HD Graphics 5000"
+        "Intel(R) HD Graphics 5000",
+        "PCI\\VEN_8086&DEV_0A26"
       ]
     },
     {
@@ -18185,7 +18831,8 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 505",
-        "Intel(R) HD Graphics 505"
+        "Intel(R) HD Graphics 505",
+        "PCI\\VEN_8086&DEV_5A84"
       ]
     },
     {
@@ -18194,7 +18841,10 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 510",
-        "Intel(R) HD Graphics 510"
+        "Intel(R) HD Graphics 510",
+        "PCI\\VEN_8086&DEV_1902",
+        "PCI\\VEN_8086&DEV_1906",
+        "PCI\\VEN_8086&DEV_190B"
       ]
     },
     {
@@ -18203,7 +18853,8 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 515",
-        "Intel(R) HD Graphics 515"
+        "Intel(R) HD Graphics 515",
+        "PCI\\VEN_8086&DEV_191E"
       ]
     },
     {
@@ -18212,7 +18863,9 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 520",
-        "Intel(R) HD Graphics 520"
+        "Intel(R) HD Graphics 520",
+        "PCI\\VEN_8086&DEV_1916",
+        "PCI\\VEN_8086&DEV_1921"
       ]
     },
     {
@@ -18221,7 +18874,9 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 530",
-        "Intel(R) HD Graphics 530"
+        "Intel(R) HD Graphics 530",
+        "PCI\\VEN_8086&DEV_1912",
+        "PCI\\VEN_8086&DEV_191B"
       ]
     },
     {
@@ -18230,7 +18885,8 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 5300",
-        "Intel(R) HD Graphics 5300"
+        "Intel(R) HD Graphics 5300",
+        "PCI\\VEN_8086&DEV_161E"
       ]
     },
     {
@@ -18239,7 +18895,8 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 535",
-        "Intel(R) HD Graphics 535"
+        "Intel(R) HD Graphics 535",
+        "PCI\\VEN_8086&DEV_1923"
       ]
     },
     {
@@ -18248,7 +18905,8 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 5500",
-        "Intel(R) HD Graphics 5500"
+        "Intel(R) HD Graphics 5500",
+        "PCI\\VEN_8086&DEV_1616"
       ]
     },
     {
@@ -18257,7 +18915,8 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 5600",
-        "Intel(R) HD Graphics 5600"
+        "Intel(R) HD Graphics 5600",
+        "PCI\\VEN_8086&DEV_1612"
       ]
     },
     {
@@ -18266,7 +18925,8 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 6000",
-        "Intel(R) HD Graphics 6000"
+        "Intel(R) HD Graphics 6000",
+        "PCI\\VEN_8086&DEV_1626"
       ]
     },
     {
@@ -18275,7 +18935,10 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 610",
-        "Intel(R) HD Graphics 610"
+        "Intel(R) HD Graphics 610",
+        "PCI\\VEN_8086&DEV_5902",
+        "PCI\\VEN_8086&DEV_5906",
+        "PCI\\VEN_8086&DEV_590B"
       ]
     },
     {
@@ -18284,7 +18947,8 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 615",
-        "Intel(R) HD Graphics 615"
+        "Intel(R) HD Graphics 615",
+        "PCI\\VEN_8086&DEV_591E"
       ]
     },
     {
@@ -18293,7 +18957,9 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 620",
-        "Intel(R) HD Graphics 620"
+        "Intel(R) HD Graphics 620",
+        "PCI\\VEN_8086&DEV_5916",
+        "PCI\\VEN_8086&DEV_5921"
       ]
     },
     {
@@ -18302,7 +18968,9 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 630",
-        "Intel(R) HD Graphics 630"
+        "Intel(R) HD Graphics 630",
+        "PCI\\VEN_8086&DEV_5912",
+        "PCI\\VEN_8086&DEV_591B"
       ]
     },
     {
@@ -18311,7 +18979,8 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics 635",
-        "Intel(R) HD Graphics 635"
+        "Intel(R) HD Graphics 635",
+        "PCI\\VEN_8086&DEV_5923"
       ]
     },
     {
@@ -18328,7 +18997,8 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics P4000",
-        "Intel(R) HD Graphics P4000"
+        "Intel(R) HD Graphics P4000",
+        "PCI\\VEN_8086&DEV_016A"
       ]
     },
     {
@@ -18353,7 +19023,8 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics P530",
-        "Intel(R) HD Graphics P530"
+        "Intel(R) HD Graphics P530",
+        "PCI\\VEN_8086&DEV_191D"
       ]
     },
     {
@@ -18362,7 +19033,8 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics P5700",
-        "Intel(R) HD Graphics P5700"
+        "Intel(R) HD Graphics P5700",
+        "PCI\\VEN_8086&DEV_161A"
       ]
     },
     {
@@ -18371,7 +19043,9 @@
       "vendor": "Intel",
       "aliases": [
         "HD Graphics P630",
-        "Intel(R) HD Graphics P630"
+        "Intel(R) HD Graphics P630",
+        "PCI\\VEN_8086&DEV_591A",
+        "PCI\\VEN_8086&DEV_591D"
       ]
     },
     {
@@ -18383,7 +19057,8 @@
         "Intel(R) Iris 5100",
         "Intel Iris 5100",
         "Iris Graphics 5100",
-        "Intel(R) Iris(R) Graphics 5100"
+        "Intel(R) Iris(R) Graphics 5100",
+        "PCI\\VEN_8086&DEV_0A2E"
       ]
     },
     {
@@ -18395,7 +19070,8 @@
         "Intel(R) Iris 540",
         "Intel Iris 540",
         "Iris Graphics 540",
-        "Intel(R) Iris(R) Graphics 540"
+        "Intel(R) Iris(R) Graphics 540",
+        "PCI\\VEN_8086&DEV_1926"
       ]
     },
     {
@@ -18407,7 +19083,8 @@
         "Intel(R) Iris 550",
         "Intel Iris 550",
         "Iris Graphics 550",
-        "Intel(R) Iris(R) Graphics 550"
+        "Intel(R) Iris(R) Graphics 550",
+        "PCI\\VEN_8086&DEV_1927"
       ]
     },
     {
@@ -18419,7 +19096,8 @@
         "Intel(R) Iris 6100",
         "Intel Iris 6100",
         "Iris Graphics 6100",
-        "Intel(R) Iris(R) Graphics 6100"
+        "Intel(R) Iris(R) Graphics 6100",
+        "PCI\\VEN_8086&DEV_162B"
       ]
     },
     {
@@ -18428,7 +19106,8 @@
       "vendor": "Intel",
       "aliases": [
         "Iris Graphics 555",
-        "Intel(R) Iris(R) Graphics 555"
+        "Intel(R) Iris(R) Graphics 555",
+        "PCI\\VEN_8086&DEV_192B"
       ]
     },
     {
@@ -18439,7 +19118,8 @@
         "Iris Graphics P555",
         "Intel(R) Iris(R) Graphics P555",
         "Intel Iris Pro Graphics P555",
-        "Iris Pro Graphics P555"
+        "Iris Pro Graphics P555",
+        "PCI\\VEN_8086&DEV_192D"
       ]
     },
     {
@@ -18459,7 +19139,8 @@
       "aliases": [
         "Iris Plus Graphics 645",
         "Intel(R) Iris Plus Graphics 645",
-        "Intel(R) Iris(R) Plus Graphics 645"
+        "Intel(R) Iris(R) Plus Graphics 645",
+        "PCI\\VEN_8086&DEV_3EA6"
       ]
     },
     {
@@ -18479,7 +19160,9 @@
       "aliases": [
         "Iris Plus Graphics 655",
         "Intel(R) Iris Plus Graphics 655",
-        "Intel(R) Iris(R) Plus Graphics 655"
+        "Intel(R) Iris(R) Plus Graphics 655",
+        "PCI\\VEN_8086&DEV_3EA5",
+        "PCI\\VEN_8086&DEV_3EA8"
       ]
     },
     {
@@ -18488,7 +19171,13 @@
       "vendor": "Intel",
       "aliases": [
         "Iris Plus Graphics",
-        "Intel(R) Iris(R) Plus Graphics"
+        "Intel(R) Iris(R) Plus Graphics",
+        "PCI\\VEN_8086&DEV_8A51",
+        "PCI\\VEN_8086&DEV_8A52",
+        "PCI\\VEN_8086&DEV_8A53",
+        "PCI\\VEN_8086&DEV_8A54",
+        "PCI\\VEN_8086&DEV_8A5A",
+        "PCI\\VEN_8086&DEV_8A5C"
       ]
     },
     {
@@ -18500,7 +19189,8 @@
         "Intel(R) Iris Pro 5200",
         "Intel Iris Pro 5200",
         "Iris Pro Graphics 5200",
-        "Intel(R) Iris(R) Pro Graphics 5200"
+        "Intel(R) Iris(R) Pro Graphics 5200",
+        "PCI\\VEN_8086&DEV_0D22"
       ]
     },
     {
@@ -18512,7 +19202,8 @@
         "Intel(R) Iris Pro 6200",
         "Intel Iris Pro 6200",
         "Iris Pro Graphics 6200",
-        "Intel(R) Iris(R) Pro Graphics 6200"
+        "Intel(R) Iris(R) Pro Graphics 6200",
+        "PCI\\VEN_8086&DEV_1622"
       ]
     },
     {
@@ -18521,7 +19212,9 @@
       "vendor": "Intel",
       "aliases": [
         "Iris Pro Graphics 580",
-        "Intel(R) Iris(R) Pro Graphics 580"
+        "Intel(R) Iris(R) Pro Graphics 580",
+        "PCI\\VEN_8086&DEV_1932",
+        "PCI\\VEN_8086&DEV_193B"
       ]
     },
     {
@@ -18530,7 +19223,8 @@
       "vendor": "Intel",
       "aliases": [
         "Iris Pro Graphics P5200",
-        "Intel(R) Iris(R) Pro Graphics P5200"
+        "Intel(R) Iris(R) Pro Graphics P5200",
+        "PCI\\VEN_8086&DEV_0D26"
       ]
     },
     {
@@ -18539,7 +19233,9 @@
       "vendor": "Intel",
       "aliases": [
         "Iris Pro Graphics P580",
-        "Intel(R) Iris(R) Pro Graphics P580"
+        "Intel(R) Iris(R) Pro Graphics P580",
+        "PCI\\VEN_8086&DEV_193A",
+        "PCI\\VEN_8086&DEV_193D"
       ]
     },
     {
@@ -18548,7 +19244,8 @@
       "vendor": "Intel",
       "aliases": [
         "Iris Pro Graphics P6300",
-        "Intel(R) Iris(R) Pro Graphics P6300"
+        "Intel(R) Iris(R) Pro Graphics P6300",
+        "PCI\\VEN_8086&DEV_162A"
       ]
     },
     {
@@ -18558,7 +19255,15 @@
       "aliases": [
         "Iris Xe Graphics",
         "Intel(R) Iris Xe Graphics",
-        "Intel(R) Iris(R) Xe Graphics"
+        "Intel(R) Iris(R) Xe Graphics",
+        "PCI\\VEN_8086&DEV_46A6",
+        "PCI\\VEN_8086&DEV_46A8",
+        "PCI\\VEN_8086&DEV_46AA",
+        "PCI\\VEN_8086&DEV_4908",
+        "PCI\\VEN_8086&DEV_9A40",
+        "PCI\\VEN_8086&DEV_9A49",
+        "PCI\\VEN_8086&DEV_A7A0",
+        "PCI\\VEN_8086&DEV_A7A1"
       ]
     },
     {
@@ -18594,7 +19299,8 @@
       "aliases": [
         "Intel Iris Xe MAX Graphics",
         "Iris Xe MAX Graphics",
-        "Intel(R) Iris(R) Xe MAX Graphics"
+        "Intel(R) Iris(R) Xe MAX Graphics",
+        "PCI\\VEN_8086&DEV_4905"
       ]
     },
     {
@@ -18612,7 +19318,21 @@
       "vendor": "Intel",
       "aliases": [
         "UHD Graphics",
-        "Intel(R) UHD Graphics"
+        "Intel(R) UHD Graphics",
+        "PCI\\VEN_8086&DEV_468A",
+        "PCI\\VEN_8086&DEV_468B",
+        "PCI\\VEN_8086&DEV_4E55",
+        "PCI\\VEN_8086&DEV_4E61",
+        "PCI\\VEN_8086&DEV_4E71",
+        "PCI\\VEN_8086&DEV_9A60",
+        "PCI\\VEN_8086&DEV_9A68",
+        "PCI\\VEN_8086&DEV_9A70",
+        "PCI\\VEN_8086&DEV_9B41",
+        "PCI\\VEN_8086&DEV_9BAA",
+        "PCI\\VEN_8086&DEV_9BAC",
+        "PCI\\VEN_8086&DEV_9BC4",
+        "PCI\\VEN_8086&DEV_9BCA",
+        "PCI\\VEN_8086&DEV_9BCC"
       ]
     },
     {
@@ -18629,7 +19349,8 @@
       "vendor": "Intel",
       "aliases": [
         "UHD Graphics 600",
-        "Intel(R) UHD Graphics 600"
+        "Intel(R) UHD Graphics 600",
+        "PCI\\VEN_8086&DEV_3185"
       ]
     },
     {
@@ -18638,7 +19359,8 @@
       "vendor": "Intel",
       "aliases": [
         "UHD Graphics 605",
-        "Intel(R) UHD Graphics 605"
+        "Intel(R) UHD Graphics 605",
+        "PCI\\VEN_8086&DEV_3184"
       ]
     },
     {
@@ -18647,7 +19369,14 @@
       "vendor": "Intel",
       "aliases": [
         "UHD Graphics 610",
-        "Intel(R) UHD Graphics 610"
+        "Intel(R) UHD Graphics 610",
+        "PCI\\VEN_8086&DEV_3E90",
+        "PCI\\VEN_8086&DEV_3E93",
+        "PCI\\VEN_8086&DEV_3E99",
+        "PCI\\VEN_8086&DEV_3E9C",
+        "PCI\\VEN_8086&DEV_3EA1",
+        "PCI\\VEN_8086&DEV_9BA5",
+        "PCI\\VEN_8086&DEV_9BA8"
       ]
     },
     {
@@ -18656,7 +19385,8 @@
       "vendor": "Intel",
       "aliases": [
         "UHD Graphics 615",
-        "Intel(R) UHD Graphics 615"
+        "Intel(R) UHD Graphics 615",
+        "PCI\\VEN_8086&DEV_591C"
       ]
     },
     {
@@ -18665,7 +19395,8 @@
       "vendor": "Intel",
       "aliases": [
         "UHD Graphics 617",
-        "Intel(R) UHD Graphics 617"
+        "Intel(R) UHD Graphics 617",
+        "PCI\\VEN_8086&DEV_87C0"
       ]
     },
     {
@@ -18674,7 +19405,10 @@
       "vendor": "Intel",
       "aliases": [
         "UHD Graphics 620",
-        "Intel(R) UHD Graphics 620"
+        "Intel(R) UHD Graphics 620",
+        "PCI\\VEN_8086&DEV_3EA0",
+        "PCI\\VEN_8086&DEV_3EA9",
+        "PCI\\VEN_8086&DEV_5917"
       ]
     },
     {
@@ -18683,7 +19417,13 @@
       "vendor": "Intel",
       "aliases": [
         "UHD Graphics 630",
-        "Intel(R) UHD Graphics 630"
+        "Intel(R) UHD Graphics 630",
+        "PCI\\VEN_8086&DEV_3E91",
+        "PCI\\VEN_8086&DEV_3E92",
+        "PCI\\VEN_8086&DEV_3E98",
+        "PCI\\VEN_8086&DEV_3E9B",
+        "PCI\\VEN_8086&DEV_9BC5",
+        "PCI\\VEN_8086&DEV_9BC8"
       ]
     },
     {
@@ -18694,7 +19434,8 @@
         "UHD Graphics 710",
         "Intel(R) UHD Graphics 710",
         "Intel UHD Graphics 710 Mobile",
-        "UHD Graphics 710 Mobile"
+        "UHD Graphics 710 Mobile",
+        "PCI\\VEN_8086&DEV_4693"
       ]
     },
     {
@@ -18703,7 +19444,9 @@
       "vendor": "Intel",
       "aliases": [
         "UHD Graphics 730",
-        "Intel(R) UHD Graphics 730"
+        "Intel(R) UHD Graphics 730",
+        "PCI\\VEN_8086&DEV_4682",
+        "PCI\\VEN_8086&DEV_4692"
       ]
     },
     {
@@ -18723,7 +19466,9 @@
         "UHD Graphics 770",
         "Intel(R) UHD Graphics 770",
         "Intel UHD Graphics 770 Mobile",
-        "UHD Graphics 770 Mobile"
+        "UHD Graphics 770 Mobile",
+        "PCI\\VEN_8086&DEV_4680",
+        "PCI\\VEN_8086&DEV_4690"
       ]
     },
     {
@@ -18732,7 +19477,13 @@
       "vendor": "Intel",
       "aliases": [
         "UHD Graphics P630",
-        "Intel(R) UHD Graphics P630"
+        "Intel(R) UHD Graphics P630",
+        "PCI\\VEN_8086&DEV_3E94",
+        "PCI\\VEN_8086&DEV_3E96",
+        "PCI\\VEN_8086&DEV_3E9A",
+        "PCI\\VEN_8086&DEV_9BC6",
+        "PCI\\VEN_8086&DEV_9BE6",
+        "PCI\\VEN_8086&DEV_9BF6"
       ]
     },
     {

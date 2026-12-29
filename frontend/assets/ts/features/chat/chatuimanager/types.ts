@@ -1,6 +1,7 @@
 /* SoAI - Chat UI manager contracts [frontend/assets/ts/features/chat/chatuimanager/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { ConversationInputQueueRead } from '@features/chat/conversationinputs/ConversationInputTypes.ts';
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import type { DomPropertyValue } from '@core/dom/propertyValues.ts';
 import type { ConversationInputActiveState } from '@core/chat/protocols.ts';
@@ -17,7 +18,23 @@ import type { MessageReferenceResolver } from '@features/chat/message/messageRef
 import type { RagIngestionStatus } from '@features/chat/ingestion/types.ts';
 import type { ChatTurnAdmissionSnapshot } from '@features/chat/chatstreamservice/types.ts';
 import type { ChatNavigationMemory } from '@features/chat/storage/chatNavigationMemory.ts';
+import type { MainTimelineScrollMeasurement } from '@features/chat/mainTimelineScroll.ts';
 import type { MessageWindowScrollAnchor } from '@features/chat/chatuimanager/messageWindowScrollAnchor.ts';
+import type { Deferred } from '@core/runtime/deferred.ts';
+
+import type { ModalSessionContext } from '@core/modals/modalSession.ts';
+import type { AttachmentPreviewEntry } from '@features/chat/chatuimanager/attachmentPreviewReconciler.ts';
+
+export interface DraftPreviewEntry extends AttachmentPreviewEntry {
+    addedAtMs: number;
+}
+
+export type DraftPreviewModalSession = {
+    conversationId: string | null;
+    list: HTMLElement;
+    closeButton: HTMLElement;
+    close: ModalSessionContext<undefined>['close'];
+};
 
 type DebouncedHandler = {
     (): void;
@@ -30,6 +47,8 @@ export type ConversationInputPreview = {
     state: ConversationInputActiveState | 'regeneration_failed';
     text: string;
     attachmentContent: readonly ChatContentSegment[];
+    pendingMediaCount?: number;
+    acceptedAtMs?: number;
     isHeld: boolean;
 };
 
@@ -65,7 +84,7 @@ export type AdvancedScrollPreviewVisibilityController = {
 };
 
 export type ChatChromeVisibilityRuntime = {
-    observeScroll: () => void;
+    observeScroll: () => MainTimelineScrollMeasurement | null;
     sync: () => void;
     reset: () => void;
     revealComposer: () => void;
@@ -74,7 +93,7 @@ export type ChatChromeVisibilityRuntime = {
 
 export type ChatComposerActionMode = 'send' | 'stop' | 'steer' | 'queue' | 'resume';
 
-export type ElementSelectorKey = 'input' | 'actionBtn' | 'attachBtn' | 'messagesArea' | 'preview' | 'inputQueuePreview' | 'toolApprovalPreview' | 'askUserPreview' | 'secretPromptPreview' | 'voiceRecordingPreview';
+export type ElementSelectorKey = 'input' | 'actionBtn' | 'attachBtn' | 'messagesArea' | 'preview' | 'toolApprovalPreview' | 'askUserPreview' | 'secretPromptPreview' | 'voiceRecordingPreview';
 
 interface ChatUiCompositionPort {
     applyTextZoom: () => void;
@@ -96,6 +115,8 @@ interface ChatUiSidebarPort {
 type ChatUiNavigationPort = Pick<ChatNavigationMemory, 'getConversationScrollSnapshot' | 'rememberConversationScrollSnapshot' | 'forgetConversationScrollSnapshot' | 'persistConversationScrollSnapshots'>;
 
 interface ChatUiSessionPort {
+    privateDraft?(): { readonly signal: AbortSignal; readonly composer: Pick<import('@features/chat/composerdraft/PeopleComposerController.ts').PeopleComposerController, 'files' | 'canSend' | 'hasText'> } | null;
+    privateTimeline?(): { readonly thread: { id: string } | null; readonly hasNewer: boolean; get(id: string): { created: number; position: number } | undefined } | null;
     isConversationFindOpen?: () => boolean;
     getCurrentConversationId: () => string | null;
     getCurrentConversation: () => ConversationContract | null;
@@ -114,7 +135,7 @@ interface ChatUiDraftPort {
     getRagIngestionStatus: () => RagIngestionStatus | null;
     getDraftKnowledgeAttachments: () => readonly KnowledgeAttachmentSummary[] | null;
     refreshDraftKnowledgeAttachments: () => void;
-    cancelRagIngestion: () => Promise<void>;
+    getQueueRead?: () => ConversationInputQueueRead | null;
     getConversationInputs: () => ConversationInputPreview[] | null;
     hasDispatchingConversationInput: () => boolean;
     saveChatState: (force?: boolean) => void;
@@ -166,14 +187,20 @@ export interface ChatUiManagerDependencies {
 
     messageManager: ChatUiMessagePort;
     hydrateToolImageProjection: (inputArguments: { conversationId: string; callId: string; assistantTurnAtMs: number; modelVariantIndex: number }) => Promise<ToolActivityItem | null>;
+    renderCurrentConversation: () => Promise<void>;
 }
 
 export interface ChatUIManagerState {
+    draftPreviewConversationId: string | null;
+    draftAttachmentEntries: readonly DraftPreviewEntry[];
+    draftPromptEntries: readonly DraftPreviewEntry[];
+    draftPreviewModal: DraftPreviewModalSession | null;
     speechSetupAbortController: AbortController | null;
     speechSetupSelection: ((mimeTypes: readonly string[], persisted?: boolean) => void) | null;
     conversationInputModal: ConversationInputModalSession | null;
     autoScrollEnabled: boolean;
     autoScrollUserIntentActive: boolean;
+    autoScrollRevealPendingDeparture: boolean;
     autoScrollIntentDisposers: Array<() => void>;
     elementCache: Partial<Record<ElementSelectorKey, HTMLElement | null>>;
     scrollTimer: number | null;
@@ -188,7 +215,7 @@ export interface ChatUIManagerState {
     pendingConversationScrollRestoreConversationId: string | null;
     userStoppedTurn: { conversationId: string; requestId: string | null } | null;
     failedConversationScrollRestoreConversationId: string | null;
-    activeConversationScrollRestore: { conversationId: string; generation: number; messagesArea: HTMLElement; renderAnchor: MessageWindowScrollAnchor | 'bottom'; disposers: Array<() => void>; deadlineTimer: number | null; completion: (cancelled: boolean) => void } | null;
+    activeConversationScrollRestore: { conversationId: string; generation: number; messagesArea: HTMLElement; renderAnchor: MessageWindowScrollAnchor | 'bottom'; disposers: Array<() => void>; deadlineTimer: number | null; firstMovement: Deferred<void>; settled: Deferred<void>; completion: (cancelled: boolean) => void } | null;
     conversationScrollRestoreGeneration: number;
     attachedFilesPreviewLayoutDisposer: (() => void) | null;
     advancedScrollPreviewDisposer: (() => void) | null;
@@ -196,6 +223,7 @@ export interface ChatUIManagerState {
     advancedScrollPreviewVisibilityController: AdvancedScrollPreviewVisibilityController | null;
     activeConversationTransitionId: number | null;
     messagesAreaInsetsDisposer: (() => void) | null;
+    generatedImageRecoveryDisposer: (() => void) | null;
     chatChromeVisibilityRuntime: ChatChromeVisibilityRuntime | null;
     modalPresenter: ModalPresenterApi | null;
 }

@@ -19,8 +19,10 @@ __all__ = (
 
 
 class WriteTextRequest(BaseModel):
+    expected_sha256: str | None = None
     path: str = Field(description="Virtual file path")
     content: str = Field(description="UTF-8 text content to write")
+    overwrite: bool = Field(default=True, description="Overwrite the file if it exists")
 
 
 class MkdirRequest(BaseModel):
@@ -39,6 +41,7 @@ class DownloadSelectionRequest(BaseModel):
 
 
 class MoveRequest(BaseModel):
+    expected_sha256: str | None = None
     source: str = Field(description="Source virtual path")
     destination: str = Field(description="Destination virtual path")
     overwrite: bool = Field(default=False, description="Overwrite destination if it exists")

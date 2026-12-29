@@ -8,8 +8,6 @@ import os
 from dataclasses import dataclass
 from io import RawIOBase
 
-from tika import tika
-
 from core.bootstrap.java_runtime import ensure_java_runtime_installed
 from core.bootstrap.tika_runtime_assets import TIKA_EXPECTED_VERSION, TIKA_SERVER_CONFIG_NAME
 from core.bootstrap.tika_server_jar import ensure_tika_server_jar_installed
@@ -120,7 +118,7 @@ class TikaRuntime:
         )
         expected_parts = self._expected_command_parts(java_binary, jar_path)
         if not is_macos() and await self._attach_or_remove_verified_listener(expected_parts):
-            self._configure_tika_client()
+            self._logger.info("Managed Apache Tika server is ready on %s.", TIKA_ENDPOINT)
             return
         startup_allowance = await asyncio.to_thread(tika_startup_allowance, java_binary)
         log_path = join_data_abs(self._repo_root_path, "state", "tika", "logs", "server.log")
@@ -184,7 +182,7 @@ class TikaRuntime:
                 expected_version=TIKA_EXPECTED_VERSION,
                 startup_allowance=startup_allowance,
             )
-            self._configure_tika_client()
+            self._logger.info("Managed Apache Tika server is ready on %s.", TIKA_ENDPOINT)
         except ProcessGroupCleanupError as exception:
             self._process = retain_managed_process_cleanup(exception)
             self._log_handle = log_handle
@@ -286,11 +284,6 @@ class TikaRuntime:
         if self._log_handle is not None:
             self._log_handle.close()
             self._log_handle = None
-
-    def _configure_tika_client(self) -> None:
-        tika.TikaClientOnly = True
-        tika.ServerEndpoint = TIKA_ENDPOINT
-        self._logger.info("Managed Apache Tika server is ready on %s.", TIKA_ENDPOINT)
 
     @staticmethod
     def _expected_command_parts(java_binary: str, jar_path: str) -> tuple[str, ...]:

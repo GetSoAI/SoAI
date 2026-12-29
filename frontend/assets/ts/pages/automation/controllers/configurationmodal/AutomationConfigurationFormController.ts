@@ -8,7 +8,7 @@ import { setSelectValueAndSyncDefault } from '@core/dom/selectSelection.ts';
 import { readBoundedPositiveIntegerTextOrNullValue } from '@core/types/payloadNumberReaders.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import type { ModalPresenterApi } from '@core/modals/modalPresenter.ts';
-import type { ReadOnlyFileBrowserApi } from '@core/fileexplorerbrowser/types.ts';
+import type { FileBrowserTaskObserver, ReadOnlyFileBrowserApi } from '@core/fileexplorerbrowser/types.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import type { IconOptions } from '@core/ui/icons/iconservice/public.ts';
 import { DEFAULT_AUTOMATION_CONFIGURATION_LIMITS, HARD_MAX_RUN_MINUTES, normalizeAutomationColorSelection } from '@pages/automation/controllers/configurationmodal/AutomationConfigurationFormModel.ts';
@@ -165,8 +165,8 @@ class AutomationConfigurationFormController {
         this.#turns.removeTurn(indexCandidate);
     }
 
-    async openWorkspaceModal(api: ReadOnlyFileBrowserApi, canApply: () => boolean, signal?: AbortSignal): Promise<boolean> {
-        return await this.#modelSettings.openWorkspaceModal(api, canApply, signal);
+    async openWorkspaceModal(api: ReadOnlyFileBrowserApi, awaitTask: FileBrowserTaskObserver, canApply: () => boolean, signal?: AbortSignal): Promise<boolean> {
+        return await this.#modelSettings.openWorkspaceModal(api, awaitTask, canApply, signal);
     }
 
     async openParametersModal(canApply: () => boolean, signal?: AbortSignal): Promise<boolean> {

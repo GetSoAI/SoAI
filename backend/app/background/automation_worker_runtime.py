@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 
 from app.background.runtime_api_dependencies import resolve_api_dependencies_from_runtime
 from core.automation.automation_identifiers import build_automation_run_cancellation_id
+from core.concurrency.cancellation_cleanup import current_task_has_pending_cancellation
+from core.concurrency.ephemeral_tasks import create_ephemeral_task
 from core.concurrency.task_groups import QueueEventWaiter, QueueWaitResult
 from core.errors.exceptions import StateError
 from core.tasks.cancellation_token_scope import cancellation_token_scope
@@ -18,6 +20,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from core.runtime.protocols import RuntimeStateStoreProtocol
+    from features.api.runtime.container.types import ApiDependencies
 
 __all__ = (
     "run_automation_worker_loop",
@@ -58,21 +61,42 @@ async def run_automation_worker_loop(
             run_queue.task_done()
             queued_run_ids.discard(run_id)
             continue
+        run_task = create_ephemeral_task(
+            _execute_run_in_cancellation_scope(
+                api_dependencies,
+                run_id=run_id,
+                worker_index=worker_index,
+            ),
+            name=f"automation-run:{run_id}",
+            log_exceptions=False,
+        )
         try:
-            async with cancellation_token_scope(
-                api_dependencies.token_collection,
-                api_dependencies.cancellation_history,
-                api_dependencies.cancellation_event_bus,
-                cancellation_id=build_automation_run_cancellation_id(run_id),
-                owner=f"automation-worker-{worker_index}",
-                metadata={"run_id": run_id, "worker_index": worker_index},
-            ):
-                await execute_automation_run(api_dependencies, run_id=run_id)
+            await run_task
+        except asyncio.CancelledError:
+            if current_task_has_pending_cancellation():
+                raise
         finally:
             run_queue.task_done()
             queued_run_ids.discard(run_id)
             if refill_run_queue is not None:
                 refill_run_queue()
+
+
+async def _execute_run_in_cancellation_scope(
+    api_dependencies: ApiDependencies,
+    *,
+    run_id: str,
+    worker_index: int,
+) -> None:
+    async with cancellation_token_scope(
+        api_dependencies.token_collection,
+        api_dependencies.cancellation_history,
+        api_dependencies.cancellation_event_bus,
+        cancellation_id=build_automation_run_cancellation_id(run_id),
+        owner=f"automation-worker-{worker_index}",
+        metadata={"run_id": run_id, "worker_index": worker_index},
+    ):
+        await execute_automation_run(api_dependencies, run_id=run_id)
 
 
 def _require_run_id(result: QueueWaitResult[str]) -> str:

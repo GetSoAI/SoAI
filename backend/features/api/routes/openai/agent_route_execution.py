@@ -20,6 +20,9 @@ from features.agent.runtime.context_compaction.outcome import (
 )
 from features.agent.runtime.execution_preparation import AgentRuntimePreparation
 from features.agent.runtime.prepared_request_state import PreparedExecutionRequest
+from features.agent.session.compaction_budget import (
+    resolve_compaction_budget_from_agent_settings,
+)
 from features.api.routes.openai.internal_protocols import AgentRuntimePreparerProtocol
 from features.api.runtime.context import ApiContext
 from features.api.runtime.errors import raise_invalid_request
@@ -140,7 +143,7 @@ async def prepare_agent_route_execution(
         context=context,
         request_json=base_request_payload,
         mode=settings.mode,
-        compaction_context_window_tokens=settings.compaction_context_window_tokens,
+        compaction_budget=resolve_compaction_budget_from_agent_settings(settings),
         task_type=task_type,
         owner_type=runtime_preparation.owner_type,
         owner_id=runtime_preparation.owner_id,

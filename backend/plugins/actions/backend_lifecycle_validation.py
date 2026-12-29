@@ -16,6 +16,7 @@ from core.filesystem.async_queries import async_path_exists
 from core.logging.trace import get_logger
 from core.plugins.protocols_instance import PluginInstanceProtocol
 from core.state.state_names import (
+    PLUGIN_STATE_BACKEND_NOT_INSTALLED,
     PLUGIN_STATE_BACKEND_UPDATING,
     PLUGIN_STATE_NOT_DETECTED,
     resolve_plugin_runtime_state_name,
@@ -23,6 +24,7 @@ from core.state.state_names import (
 from core.state.state_transition_sets import ALL_TRANSIENT_STATES
 from plugins.actions.progress import send_completion_with_task
 from plugins.manager.compatibility import compatibility_from_record
+from plugins.manager.windows_guest_staging import has_retained_guest
 from plugins.protocols_internal.runtime.internal_protocols import (
     PluginManagerRuntimeProtocol,
 )
@@ -130,6 +132,12 @@ async def validate_action_for_state_async(
                     and current_state == PLUGIN_STATE_BACKEND_UPDATING
                 ):
                     return True
+                if (
+                    current_state == PLUGIN_STATE_BACKEND_NOT_INSTALLED
+                    and action_name == "remove_backend"
+                    and await has_retained_guest(plugin_name)
+                ):
+                    return True
                 display_name = plugin_info.get("name", plugin_name)
                 action_str = action_name.replace("_", " ")
                 if current_state in ALL_TRANSIENT_STATES and action_name not in {
@@ -156,6 +164,7 @@ async def validate_action_for_state_async(
                 success=False,
                 message=error_message,
                 error_code=error_type_to_status_code(error_type),
+                error_type=error_type.value,
                 mutation_fencing_token=mutation_fencing_token,
                 task_registry=manager.dependencies.infrastructure.task_registry,
                 send_task_complete_event_callable=task_helpers.send_task_complete_event,

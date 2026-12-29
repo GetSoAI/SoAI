@@ -70,6 +70,7 @@ def _sync_assistant_event_rows(
             event_type=event_type,
             payload=payload,
         )
+        event_created_at_ms = event.get("created_at_ms")
         rows.append(
             (
                 conv_id,
@@ -78,7 +79,14 @@ def _sync_assistant_event_rows(
                 assistant_revision,
                 event_type,
                 serialize_json_compact_stable_strict(sanitized_payload_json),
-                validated_created_at_ms,
+                (
+                    validated_created_at_ms
+                    if event_created_at_ms is None
+                    else validate_assistant_event_epoch_timestamp(
+                        event_created_at_ms,
+                        field_name="created_at_ms",
+                    )
+                ),
             ),
         )
     conn.executemany(

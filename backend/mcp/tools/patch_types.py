@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from core.files.file_identity import FileIdentity
+
 __all__ = (
     "AddOperation",
     "DeleteOperation",
@@ -42,3 +44,4 @@ class FileSnapshot:
     path: str
     existed: bool
     content: bytes | None
+    identity: FileIdentity | None

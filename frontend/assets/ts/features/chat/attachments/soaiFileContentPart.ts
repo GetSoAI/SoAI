@@ -91,7 +91,7 @@ const buildSoaiFileContentPartFromAttachment = (attachment: ChatAttachment): Soa
     const candidate = soaiFileContentPartCandidateFromAttachment(attachment);
     const normalized = normalizeSoaiFileContentPart(candidate);
     if (normalized === null) {
-        throw new Error('Ready attachment metadata is invalid.');
+        throw new Error('Accepted attachment metadata is invalid.');
     }
     return normalized;
 };
@@ -108,9 +108,9 @@ const serializeSoaiFileContentPart = (part: SoaiFileContentPartFields): JsonObje
     'created_at_ms': part.createdAtMs
 });
 
-const isSoaiFileAttachmentReadyForSend = (attachment: ChatAttachment): boolean => {
+const hasCanonicalSoaiFileMetadata = (attachment: ChatAttachment): boolean => {
     return normalizeSoaiFileContentPart(soaiFileContentPartCandidateFromAttachment(attachment)) !== null;
 };
 
-export { buildSoaiFileContentPartFromAttachment, isSoaiFileAttachmentReadyForSend, normalizeSoaiFileContentPart, normalizeSoaiFileStoragePart, serializeSoaiFileContentPart };
+export { buildSoaiFileContentPartFromAttachment, hasCanonicalSoaiFileMetadata, normalizeSoaiFileContentPart, normalizeSoaiFileStoragePart, serializeSoaiFileContentPart };
 export type { SoaiFileStoragePart };

@@ -1,6 +1,7 @@
 /* SoAI - Chat tool code-diff parsing and normalization [frontend/assets/ts/core/chat/codeDiffParsing.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { partitionToolPreviewSequence } from '@core/chat/toolPreviewOmission.ts';
 import { tryParseJsonText } from '@core/serialization/json.ts';
 import { isBoolean, isString } from '@core/typeGuards.ts';
 import { isJsonArray, isJsonObject, type JsonValue } from '@core/types/jsonValues.ts';
@@ -71,7 +72,7 @@ const parseCodeDiffArrayStrict = (value: JsonValue | undefined): ToolActivityCod
         return null;
     }
     const normalized: ToolActivityCodeDiff[] = [];
-    for (const entry of value) {
+    for (const entry of partitionToolPreviewSequence(value).items) {
         const parsed = parseCodeDiffEntryStrict(entry);
         if (parsed === null) {
             return null;

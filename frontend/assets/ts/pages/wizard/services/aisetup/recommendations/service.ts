@@ -7,7 +7,8 @@ import type { AutomaticEngine } from '@pages/wizard/services/aisetup/engines/ser
 
 const GIBIBYTE = 1024 * 1024 * 1024;
 const RUNTIME_OVERHEAD_BYTES = GIBIBYTE;
-const STARTER_CONTEXT_TOKENS = 16384;
+const ENGINE_DEFAULT_CONTEXT_TOKENS = 65536;
+const CATALOG_CONTEXT_TOKENS = 16384;
 const REDUCED_CONTEXT_TOKENS = 8192;
 const MAX_RECOMMENDATION_CARDS = 3;
 const GPU_FAST_ACTIVE_PARAMETERS_B = 12;
@@ -37,7 +38,9 @@ interface FittingEntry {
     contextTokens: number;
 }
 
-const reducedContextMemoryBytes = (entry: ModelCatalogEntry): number => entry.memoryNeededBytes - (entry.memoryNeededBytes - entry.downloadBytes - RUNTIME_OVERHEAD_BYTES) / 2;
+const contextMemoryBytes = (entry: ModelCatalogEntry, contextTokens: number): number => entry.memoryNeededBytes + (entry.memoryNeededBytes - entry.downloadBytes - RUNTIME_OVERHEAD_BYTES) * (contextTokens / CATALOG_CONTEXT_TOKENS - 1);
+
+const reducedContextMemoryBytes = (entry: ModelCatalogEntry): number => contextMemoryBytes(entry, REDUCED_CONTEXT_TOKENS);
 
 const gpuBudgetBytes = (memoryBytes: number): number => memoryBytes - Math.max(GIBIBYTE, memoryBytes * 0.15);
 
@@ -51,11 +54,18 @@ const resolveGpuBudget = (hardware: HardwareFacts): number | null => {
     return budgets.length > 0 ? Math.max(...budgets) : null;
 };
 
-const fitEntries = (catalog: readonly ModelCatalogEntry[], budget: number): FittingEntry[] =>
+const resolveFittingContextTokens = (entry: ModelCatalogEntry, budget: number, engineDefaultTokens: number): number | null => {
+    const minimumTokens = Math.min(REDUCED_CONTEXT_TOKENS, engineDefaultTokens);
+    for (let tokens = engineDefaultTokens; tokens >= minimumTokens; tokens = Math.floor(tokens / 2)) {
+        if (contextMemoryBytes(entry, tokens) <= budget) return tokens;
+    }
+    return null;
+};
+
+const fitEntries = (catalog: readonly ModelCatalogEntry[], budget: number, engineDefaultTokens: number): FittingEntry[] =>
     catalog.flatMap((entry) => {
-        if (entry.memoryNeededBytes <= budget) return [{ entry, contextTokens: STARTER_CONTEXT_TOKENS }];
-        if (reducedContextMemoryBytes(entry) <= budget) return [{ entry, contextTokens: REDUCED_CONTEXT_TOKENS }];
-        return [];
+        const contextTokens = resolveFittingContextTokens(entry, budget, engineDefaultTokens);
+        return contextTokens === null ? [] : [{ entry, contextTokens }];
     });
 
 const readSpeed = (entry: ModelCatalogEntry, runsOn: RecommendationRunsOn): RecommendationSpeed => {
@@ -79,6 +89,17 @@ const pickDistinct = (fitting: readonly FittingEntry[], chosen: readonly Fitting
     return remaining.find((candidate) => !usedFamilies.has(candidate.entry.family)) ?? remaining[0] ?? null;
 };
 
+const holdsRoleClaim = (role: RecommendationRole, pick: FittingEntry, chosen: readonly FittingEntry[]): boolean => {
+    switch (role) {
+        case 'recommended':
+            return true;
+        case 'faster':
+            return chosen.every((candidate) => pick.entry.parametersActiveB < candidate.entry.parametersActiveB);
+        case 'smallest':
+            return chosen.every((candidate) => pick.entry.downloadBytes < candidate.entry.downloadBytes);
+    }
+};
+
 const assignRoles = (fitting: readonly FittingEntry[], runsOn: RecommendationRunsOn): RecommendationCard[] => {
     const rolePicks: readonly [RecommendationRole, (left: FittingEntry, right: FittingEntry) => number][] = [
         ['recommended', runsOn === 'cpu' ? byCpuSpeedClass : byQuality],
@@ -90,18 +111,18 @@ const assignRoles = (fitting: readonly FittingEntry[], runsOn: RecommendationRun
     for (const [role, compare] of rolePicks) {
         const pick = pickDistinct(fitting, chosen, compare);
         if (!pick) break;
+        cards.push({ entry: pick.entry, role: holdsRoleClaim(role, pick, chosen) ? role : null, runsOn, speed: readSpeed(pick.entry, runsOn), contextTokens: pick.contextTokens });
         chosen.push(pick);
-        cards.push({ entry: pick.entry, role, runsOn, speed: readSpeed(pick.entry, runsOn), contextTokens: pick.contextTokens });
     }
     return cards;
 };
 
 const selectUnassessed = (catalog: readonly ModelCatalogEntry[], runsOn: RecommendationRunsOn): RecommendationSelection => {
     const smallest = [...catalog].sort((left, right) => left.downloadBytes - right.downloadBytes || left.qualityOrder - right.qualityOrder).slice(0, MAX_RECOMMENDATION_CARDS);
-    return { cards: smallest.map((entry) => ({ entry, role: null, runsOn, speed: readSpeed(entry, runsOn), contextTokens: STARTER_CONTEXT_TOKENS })), emptyReason: 'assessment_unknown', emptyDetail: null };
+    return { cards: smallest.map((entry) => ({ entry, role: null, runsOn, speed: readSpeed(entry, runsOn), contextTokens: CATALOG_CONTEXT_TOKENS })), emptyReason: 'assessment_unknown', emptyDetail: null };
 };
 
-const selectRecommendations = (catalog: readonly ModelCatalogEntry[], hardware: HardwareFacts, engine: AutomaticEngine): RecommendationSelection => {
+const selectRecommendations = (catalog: readonly ModelCatalogEntry[], hardware: HardwareFacts, engine: AutomaticEngine, engineDefaultTokens: number = ENGINE_DEFAULT_CONTEXT_TOKENS): RecommendationSelection => {
     if (engine.status === 'none') {
         return { cards: [], emptyReason: 'no_compatible_engine', emptyDetail: null };
     }
@@ -110,7 +131,7 @@ const selectRecommendations = (catalog: readonly ModelCatalogEntry[], hardware: 
         return { cards: [], emptyReason: null, emptyDetail: null };
     }
     const gpuBudget = engine.gpuBudgetEligible ? resolveGpuBudget(hardware) : null;
-    const gpuFitting = gpuBudget === null ? [] : fitEntries(entries, gpuBudget);
+    const gpuFitting = gpuBudget === null ? [] : fitEntries(entries, gpuBudget, engineDefaultTokens);
     if (gpuFitting.length > 0) {
         return { cards: assignRoles(gpuFitting, 'gpu'), emptyReason: null, emptyDetail: null };
     }
@@ -118,7 +139,7 @@ const selectRecommendations = (catalog: readonly ModelCatalogEntry[], hardware: 
         return selectUnassessed(entries, engine.gpuBudgetEligible ? 'gpu' : 'cpu');
     }
     const cpuBudget = cpuBudgetBytes(hardware.systemRamBytes);
-    const cpuFitting = fitEntries(entries, cpuBudget);
+    const cpuFitting = fitEntries(entries, cpuBudget, engineDefaultTokens);
     if (cpuFitting.length > 0) {
         return { cards: assignRoles(cpuFitting, 'cpu'), emptyReason: null, emptyDetail: null };
     }
@@ -126,9 +147,9 @@ const selectRecommendations = (catalog: readonly ModelCatalogEntry[], hardware: 
     return { cards: [], emptyReason: 'insufficient_memory', emptyDetail: { requiredBytes, availableBytes: Math.max(0, gpuBudget ?? 0, cpuBudget) } };
 };
 
-const resolveStarterContextTokens = (entry: ModelCatalogEntry, hardware: HardwareFacts, engine: AutomaticEngine): number => selectRecommendations([entry], hardware, engine).cards[0]?.contextTokens ?? REDUCED_CONTEXT_TOKENS;
+const resolveStarterContextTokens = (entry: ModelCatalogEntry, hardware: HardwareFacts, engine: AutomaticEngine, engineDefaultTokens: number | null): number => selectRecommendations([entry], hardware, engine, engineDefaultTokens ?? undefined).cards[0]?.contextTokens ?? REDUCED_CONTEXT_TOKENS;
 
 const isLimitedSelection = (selection: RecommendationSelection): boolean => selection.emptyReason === 'no_compatible_engine' || selection.emptyReason === 'insufficient_memory';
 
-export { isLimitedSelection, REDUCED_CONTEXT_TOKENS, reducedContextMemoryBytes, resolveStarterContextTokens, selectRecommendations, STARTER_CONTEXT_TOKENS };
+export { isLimitedSelection, REDUCED_CONTEXT_TOKENS, reducedContextMemoryBytes, resolveStarterContextTokens, selectRecommendations };
 export type { RecommendationCard, RecommendationEmptyReason, RecommendationRole, RecommendationRunsOn, RecommendationSelection, RecommendationSpeed };

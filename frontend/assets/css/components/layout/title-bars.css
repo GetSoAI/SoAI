@@ -2,13 +2,13 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    :is(.card-title-bar, .section-header, .inline-activity-header, .modeldetail-card-header, .automation-pane-section-header, .gpu-control-header) {
+    :is(.ui-raised-header, .card-title-bar, .section-header, .inline-activity-header, .modeldetail-card-header, .automation-pane-section-header, .gpu-control-header) {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding: var(--space-2) var(--space-35);
+        padding: var(--title-bar-padding);
         border-bottom: var(--border-width-1) solid var(--glass-border-strong);
-        background: var(--title-bar-background);
+        background: var(--surface-header-background);
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
         box-shadow: var(--glass-shadow-base);
@@ -19,16 +19,73 @@
         row-gap: var(--space-2);
     }
 
-    :is(.card-title-bar, .section-header, .modeldetail-card-header, .gpu-control-header) {
+    :is(.ui-raised-header, .card-title-bar, .section-header, .modeldetail-card-header, .gpu-control-header) {
         margin: 0;
         border-radius: var(--border-radius-inset) var(--border-radius-inset) 0 0;
+    }
+
+    .ui-raised-header.ui-raised-header--menu {
+        flex: 0 0 var(--title-bar-min-height);
+        gap: var(--space-2);
+        block-size: var(--title-bar-min-height);
+        padding: var(--title-bar-padding);
+        border-radius: 0;
+        flex-wrap: nowrap;
+        user-select: none;
+    }
+
+    .ui-raised-header:is([role='button'], [data-action]) {
+        cursor: pointer;
+    }
+
+    .ui-raised-header .ui-raised-header__label {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-1);
+        min-width: 0;
+        flex: 1 1 auto;
+    }
+
+    .ui-raised-header__title {
+        min-width: 0;
+        padding: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .ui-raised-header .ui-raised-header__chevron {
+        --icon-size: 16px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: var(--space-5);
+        height: var(--space-5);
+        min-width: var(--space-5);
+        min-height: var(--space-5);
+        color: var(--text-tertiary);
+        transition: transform var(--transition-fast);
+    }
+
+    :is(.ui-raised-header[aria-expanded='true'], .ui-raised-header [aria-expanded='true']) .ui-raised-header__chevron {
+        transform: rotate(180deg);
+    }
+
+    :where(.studio-container) .studio-surface-body > .card-title-bar::after {
+        content: '';
+        position: absolute;
+        inset-inline: 0;
+        inset-block-start: 100%;
+        block-size: var(--space-3);
+        background-image: linear-gradient(to bottom, color-mix(in srgb, var(--color-black) var(--title-bar-edge-shadow-opacity), transparent), transparent);
+        pointer-events: none;
     }
 
     .card-title-bar:is(.card-title-bar--clickable, [data-card-toggle]) {
         cursor: pointer;
     }
 
-    :is(.card-title, .section-title, .gpu-control-title, .modeldetail-card-title, .automation-pane-section-title) {
+    :is(.ui-raised-header__title, .card-title, .section-title, .gpu-control-title, .modeldetail-card-title, .automation-pane-section-title) {
         margin: 0;
     }
 
@@ -54,7 +111,7 @@
     }
 
     @container ui-viewport (width <= 900px) {
-        :is(.card-title-bar, .section-header, .inline-activity-header, .modeldetail-card-header, .automation-pane-section-header, .gpu-control-header) {
+        :is(.ui-raised-header, .card-title-bar, .section-header, .inline-activity-header, .modeldetail-card-header, .automation-pane-section-header, .gpu-control-header) {
             padding: var(--space-2) var(--space-3);
         }
     }

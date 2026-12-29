@@ -15,7 +15,9 @@ from app.cli.windows_console_service import (
 )
 from core.bootstrap.runtime_directories import ensure_runtime_directory_environment
 from core.meta.paths import join_data_abs
+from core.runtime.environment_flags import REQUIRE_EXTERNAL_API_AUTH_ENV
 from core.runtime.platform import get_runtime_platform
+from core.runtime.process_identity_signals import read_process_create_time
 from core.system.process_launcher import DEVNULL_STREAM, spawn_handoff_process
 from core.system.process_replacement import (
     flush_process_replacement_output,
@@ -49,7 +51,7 @@ def relaunch_application(
     runtime_platform = get_runtime_platform()
     if runtime_platform.is_windows:
         flags = _windows_creation_flags(lifecycle_logger)
-        parent_create_time = psutil.Process(os.getpid()).create_time()
+        parent_create_time = read_process_create_time(psutil.Process(os.getpid()))
         error_log_path = join_data_abs(base_dir, "logs", "soai_restart_launcher_error.log")
         launcher_cmd = [
             sys.executable,
@@ -78,10 +80,13 @@ def spawn_replacement_application(
     base_dir: str,
     lifecycle_logger: logging.Logger,
     cli_module: str,
+    require_openai_api_key: bool,
 ) -> None:
     ensure_runtime_directory_environment(base_dir)
     backend_dir = os.path.join(base_dir, "backend")
     replacement_argv = _build_entrypoint_argv(cli_module, ["--start"])
+    environment = os.environ.copy()
+    environment[REQUIRE_EXTERNAL_API_AUTH_ENV] = "1" if require_openai_api_key else "0"
     runtime_platform = get_runtime_platform()
     if runtime_platform.is_windows:
         flags = _windows_creation_flags(lifecycle_logger)
@@ -89,13 +94,13 @@ def spawn_replacement_application(
             replacement_argv,
             cwd=backend_dir,
             creationflags=flags,
-            env=os.environ.copy(),
+            env=environment,
         )
         return
     spawn_handoff_process(
         replacement_argv,
         cwd=backend_dir,
-        env=os.environ.copy(),
+        env=environment,
         start_new_session=True,
         stdin=DEVNULL_STREAM,
         stdout=DEVNULL_STREAM,

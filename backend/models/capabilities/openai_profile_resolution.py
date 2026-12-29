@@ -7,17 +7,21 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
+from core.media.image_descriptor_encoding import encode_image_model_descriptor
 from core.openai.capabilities import normalize_openai_capabilities
 from core.openai.capability_checks import is_openai_capability_enabled
 from core.openai.compatibility import normalize_openai_modalities_strict
 from core.openai.effective_profile import (
     OPENAI_MODALITY_CHAT_FEATURE_LINKS,
+    OPENAI_MODALITY_MEDIA_CAPABILITY_LINKS,
     compute_effective_openai_model_profile,
     parse_openai_capability_enabled_overrides,
 )
 from core.validation.boolean_coercion import coerce_bool_with_default
+from models.capabilities.image_profile_resolution import resolve_model_image_descriptor
 
 if TYPE_CHECKING:
+    from core.media.image_contracts import ImageModelDescriptor
     from core.types.json import JSONDict, JSONValue
 
 __all__ = (
@@ -71,6 +75,8 @@ def compose_model_openai_base_profile(
                 _enable_capability(composed_openai_capabilities, category, token)
     if composed_openai_capabilities:
         base_profile["openai_capabilities"] = composed_openai_capabilities
+    if "image_descriptor" in model_data:
+        base_profile["image_descriptor"] = model_data["image_descriptor"]
     return base_profile
 
 
@@ -82,6 +88,9 @@ def _link_enabled_overrides(enabled: dict[str, set[str]]) -> dict[str, set[str]]
         if modality in modalities or feature in features:
             modalities.add(modality)
             features.add(feature)
+    for category, modality, feature in OPENAI_MODALITY_MEDIA_CAPABILITY_LINKS:
+        if feature in linked.get(category, set()):
+            modalities.add(modality)
     if modalities:
         linked[_MODALITIES_CATEGORY] = modalities
     if features:
@@ -181,26 +190,55 @@ def resolve_effective_openai_profile(
     base_profile: JSONDict,
     overrides: JSONValue,
 ) -> JSONDict:
+    image_descriptor, _image_error = resolve_model_image_descriptor(base_profile)
+    descriptors: tuple[ImageModelDescriptor, ...] = (
+        (image_descriptor,) if image_descriptor is not None else ()
+    )
+    alternatives = base_profile.get("image_descriptors")
+    if isinstance(alternatives, list):
+        for alternative in alternatives:
+            decoded, _error = resolve_model_image_descriptor({"image_descriptor": alternative})
+            if decoded is not None:
+                descriptors += (decoded,)
     try:
         effective_modalities, effective_caps = compute_effective_openai_model_profile(
             base_modalities=base_profile.get("modalities"),
             base_openai_capabilities=base_profile.get("openai_capabilities"),
             overrides=overrides,
+            image_descriptors=descriptors,
         )
     except ValidationError as error:
         raise ValidationError(
             f"Model '{model_id}' has an invalid OpenAI capability profile.",
         ) from error
-    return {
+    result: JSONDict = {
         "modalities": list(effective_modalities),
         "openai_capabilities": dict(effective_caps),
     }
+    if descriptors:
+        result["image_descriptors"] = [
+            encode_image_model_descriptor(descriptor) for descriptor in descriptors
+        ]
+    return result
 
 
 def build_virtual_openai_profile(constituent_profiles: list[JSONDict]) -> JSONDict | None:
     modality_tokens: list[str] = []
+    image_descriptors: list[JSONValue] = []
     merged_capabilities: JSONDict = {}
     for profile in constituent_profiles:
+        alternatives = profile.get("image_descriptors")
+        if isinstance(alternatives, list):
+            for alternative in alternatives:
+                descriptor, _error = resolve_model_image_descriptor(
+                    {"image_descriptor": alternative}
+                )
+                if descriptor is not None:
+                    image_descriptors.append(encode_image_model_descriptor(descriptor))
+        else:
+            descriptor, _error = resolve_model_image_descriptor(profile)
+            if descriptor is not None:
+                image_descriptors.append(encode_image_model_descriptor(descriptor))
         modalities_value = profile.get("modalities")
         if isinstance(modalities_value, list):
             for item in modalities_value:
@@ -220,6 +258,8 @@ def build_virtual_openai_profile(constituent_profiles: list[JSONDict]) -> JSONDi
         )
     if merged_capabilities:
         payload["openai_capabilities"] = merged_capabilities
+    if image_descriptors:
+        payload["image_descriptors"] = image_descriptors
     return payload or None
 
 

@@ -11,30 +11,30 @@ import { windowIdentity } from '@core/runtime/windowIdentity.ts';
 
 const CHAT_PARAMETER_ACTION_OPEN_MODEL_SETTINGS = 'chat-parameters:open-model-settings';
 
-const renderModelParameterNavigationMarkup = (action: string): TrustedHtml => {
-    if (windowIdentity.isDetachedContext()) return EMPTY_UI_HTML;
+const renderModelParameterNavigationMarkup = (action: string, { isDetached = windowIdentity.isDetachedContext(), showUnavailableHint = true }: { isDetached?: boolean; showUnavailableHint?: boolean } = {}): TrustedHtml => {
+    if (isDetached) return EMPTY_UI_HTML;
     const title = i18n.t('chat.configuration.model_settings.title');
     const buttonLabel = i18n.t('settings.title');
     const buttonTitle = i18n.t('header.actions.openSettings');
-    const unavailable = i18n.t('chat.configuration.model_settings.detailUnavailable');
+    const unavailable = showUnavailableHint ? uiHtml`<span class="configuration-hint" data-model-detail-unavailable data-modal-localize="text">${uiText(i18n.t('chat.configuration.model_settings.detailUnavailable'))}</span>` : EMPTY_UI_HTML;
     return uiHtml`
-        <div class="chat-configuration-section-header">
+        <div class="configuration-section-header">
             <div class="chat-configuration-section-title" data-modal-localize="text">${uiText(title)}</div>
             <button type="button" class="ui-button model-settings-link" data-action="${uiAttr(action)}" aria-label="${uiAttr(buttonTitle)}" data-tooltip="${uiAttr(buttonTitle)}" disabled aria-disabled="true" data-modal-localize="text aria-label data-tooltip">${uiText(buttonLabel)}</button>
         </div>
-        <span class="chat-configuration-hint" data-model-detail-unavailable data-modal-localize="text">${uiText(unavailable)}</span>
+        ${unavailable}
     `;
 };
 
-const configureModelParameterNavigation = (modal: HTMLElement, detailUniversalId: string | null): string | null => {
+const configureModelParameterNavigation = (modal: Element, detailUniversalId: string | null, action: string = CHAT_PARAMETER_ACTION_OPEN_MODEL_SETTINGS): string | null => {
     if (windowIdentity.isDetachedContext()) return null;
-    const button = dom.resolve(`[data-action="${CHAT_PARAMETER_ACTION_OPEN_MODEL_SETTINGS}"]`, modal);
+    const button = dom.resolve(`[data-action="${action}"]`, modal);
     const unavailable = dom.resolve('[data-model-detail-unavailable]', modal);
     if (!(button instanceof HTMLButtonElement)) throw new Error('Model parameter navigation button is missing');
-    if (!(unavailable instanceof HTMLElement)) throw new Error('Model parameter navigation status is missing');
+    if (action === CHAT_PARAMETER_ACTION_OPEN_MODEL_SETTINGS && !(unavailable instanceof HTMLElement)) throw new Error('Model parameter navigation status is missing');
     const normalized = toTrimmedString(detailUniversalId);
     setControlDisabledState(button, !normalized);
-    unavailable.classList.toggle('u-hidden', Boolean(normalized));
+    unavailable?.classList.toggle('u-hidden', Boolean(normalized));
     return normalized || null;
 };
 

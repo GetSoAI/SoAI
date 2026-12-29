@@ -25,7 +25,10 @@ from mcp.tools.shell_session_cleanup import (
 if TYPE_CHECKING:
     from core.tasks.protocols import TaskRegistryProtocol
     from core.tool_calls.current_tool_call import CurrentToolCallIdentity
-    from core.tool_calls.protocols import DatabaseToolCallsProtocol
+    from core.tool_calls.protocols import (
+        DatabaseToolCallsProtocol,
+        DeferredToolCallResultSinkProtocol,
+    )
 
 __all__ = (
     "cleanup_cancelled_shell_background_start",
@@ -33,41 +36,67 @@ __all__ = (
 )
 
 
+async def _record_shell_background_start_failure(
+    *,
+    database_tool_calls: DatabaseToolCallsProtocol,
+    identity: CurrentToolCallIdentity,
+    child_result_sink: DeferredToolCallResultSinkProtocol | None,
+    error_message: str,
+) -> None:
+    if child_result_sink is not None:
+        await child_result_sink.update(
+            status=TOOL_CALL_STATUS_ERROR,
+            duration_ms=0,
+            error_message=error_message,
+            result_payload=None,
+        )
+        return
+    await persist_deferred_tool_call_start_failure(
+        database_tool_calls=database_tool_calls,
+        storage_call_id=identity.storage_call_id,
+        error_message=error_message,
+    )
+
+
 async def cleanup_cancelled_shell_background_start(
     *,
     task_registry: TaskRegistryProtocol,
     database_tool_calls: DatabaseToolCallsProtocol,
     identity: CurrentToolCallIdentity,
+    child_result_sink: DeferredToolCallResultSinkProtocol | None,
     cleanup_deps: ShellSessionCleanupDeps,
     owner_task_id: str,
     shell_session_id: int,
     terminal_session_id: str,
     error_message: str,
 ) -> None:
-    await uncancel_then_cleanup(
-        finalize_owned_execution_task(
-            task_registry,
-            owner_task_id=owner_task_id,
-            final_status=TOOL_CALL_STATUS_CANCELLED,
-            status_message="Cancelled",
-            error_message=error_message,
-        ),
-    )
-    await uncancel_then_cleanup(
-        persist_deferred_tool_call_start_failure(
-            database_tool_calls=database_tool_calls,
-            storage_call_id=identity.storage_call_id,
-            error_message=error_message,
-        ),
-    )
-    await uncancel_then_cleanup(
-        close_shell_session_resources(
-            cleanup_deps,
-            operation="mcp.tools.shell_background.service.start_cancelled",
-            shell_session_id=shell_session_id,
-            terminal_session_id=terminal_session_id,
-        ),
-    )
+    try:
+        await uncancel_then_cleanup(
+            finalize_owned_execution_task(
+                task_registry,
+                owner_task_id=owner_task_id,
+                final_status=TOOL_CALL_STATUS_CANCELLED,
+                status_message="Cancelled",
+                error_message=error_message,
+            ),
+        )
+        await uncancel_then_cleanup(
+            _record_shell_background_start_failure(
+                database_tool_calls=database_tool_calls,
+                identity=identity,
+                child_result_sink=child_result_sink,
+                error_message=error_message,
+            ),
+        )
+    finally:
+        await uncancel_then_cleanup(
+            close_shell_session_resources(
+                cleanup_deps,
+                operation="mcp.tools.shell_background.service.start_cancelled",
+                shell_session_id=shell_session_id,
+                terminal_session_id=terminal_session_id,
+            ),
+        )
 
 
 async def cleanup_failed_shell_background_start(
@@ -75,32 +104,36 @@ async def cleanup_failed_shell_background_start(
     task_registry: TaskRegistryProtocol,
     database_tool_calls: DatabaseToolCallsProtocol,
     identity: CurrentToolCallIdentity,
+    child_result_sink: DeferredToolCallResultSinkProtocol | None,
     cleanup_deps: ShellSessionCleanupDeps,
     owner_task_id: str,
     shell_session_id: int,
     terminal_session_id: str,
 ) -> None:
-    await uncancel_and_wait(
-        finalize_owned_execution_task(
-            task_registry,
-            owner_task_id=owner_task_id,
-            final_status=TOOL_CALL_STATUS_ERROR,
-            status_message="Failed",
-            error_message="Shell background watch failed to start.",
-        ),
-    )
-    await uncancel_and_wait(
-        persist_deferred_tool_call_start_failure(
-            database_tool_calls=database_tool_calls,
-            storage_call_id=identity.storage_call_id,
-            error_message="Shell background watch failed to start.",
-        ),
-    )
-    await uncancel_and_wait(
-        close_shell_session_resources(
-            cleanup_deps,
-            operation="mcp.tools.shell_background.service.start_failed",
-            shell_session_id=shell_session_id,
-            terminal_session_id=terminal_session_id,
-        ),
-    )
+    try:
+        await uncancel_and_wait(
+            finalize_owned_execution_task(
+                task_registry,
+                owner_task_id=owner_task_id,
+                final_status=TOOL_CALL_STATUS_ERROR,
+                status_message="Failed",
+                error_message="Shell background watch failed to start.",
+            ),
+        )
+        await uncancel_and_wait(
+            _record_shell_background_start_failure(
+                database_tool_calls=database_tool_calls,
+                identity=identity,
+                child_result_sink=child_result_sink,
+                error_message="Shell background watch failed to start.",
+            ),
+        )
+    finally:
+        await uncancel_and_wait(
+            close_shell_session_resources(
+                cleanup_deps,
+                operation="mcp.tools.shell_background.service.start_failed",
+                shell_session_id=shell_session_id,
+                terminal_session_id=terminal_session_id,
+            ),
+        )

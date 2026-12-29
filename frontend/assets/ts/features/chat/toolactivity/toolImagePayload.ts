@@ -1,8 +1,10 @@
 /* SoAI - Shared tool image payload presentation and signatures [frontend/assets/ts/features/chat/toolactivity/toolImagePayload.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { ContentPreviewShareSource } from '@core/ui/modals/contentpreview/types.ts';
 import { isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
-import { isNonNegativeInteger, isString } from '@core/typeGuards.ts';
+import { isNonNegativeInteger, isPositiveInteger, isString } from '@core/typeGuards.ts';
+import { collectToolMediaRecordSignatures, findToolMediaDescriptor, buildToolMediaPathType } from '@features/chat/toolactivity/toolMediaTraversal.ts';
 import { hashToolMediaPayloadString } from '@features/chat/toolactivity/toolMediaPayloadHash.ts';
 
 interface ToolImagePayload {
@@ -99,7 +101,7 @@ const resolveToolImagePayload = (payload: JsonValue | undefined, options: ToolIm
 
 const resolveOmittedTotalChars = (record: JsonObject): number | null => {
     const totalChars = record[TOOL_IMAGE_BASE64_TOTAL_CHARS_FIELD];
-    return typeof totalChars === 'number' && Number.isFinite(totalChars) && Number.isInteger(totalChars) && totalChars > 0 ? totalChars : null;
+    return isPositiveInteger(totalChars) ? totalChars : null;
 };
 
 const resolveOmittedToolImageSignature = (pathType: string, record: JsonObject, options: ToolImageDescriptorOptions = {}): string | null => {
@@ -116,8 +118,6 @@ const buildToolImagePayloadSignature = (pathType: string, payload: ToolImagePayl
     return ['inline', pathType, payload.contentType, String(payload.contentLength ?? ''), String(payload.imageBase64.length), hashToolMediaPayloadString(payload.imageBase64)].join(':');
 };
 
-const buildPathType = (path: readonly string[]): string => (path.length === 0 ? 'flat' : path.join('.'));
-
 const buildConsumedKeys = (path: readonly string[]): string[] => {
     if (path.length === 0) {
         return [TOOL_IMAGE_CONTENT_TYPE_FIELD, TOOL_IMAGE_BASE64_FIELD, TOOL_IMAGE_BASE64_OMITTED_FIELD, TOOL_IMAGE_BASE64_TOTAL_CHARS_FIELD, TOOL_IMAGE_SIZE_BYTES_FIELD, 'byte_size'];
@@ -131,7 +131,7 @@ const buildToolImageDescriptor = (path: string[], record: JsonObject, options: T
     if (payload === null) {
         return null;
     }
-    const pathType = buildPathType(path);
+    const pathType = buildToolMediaPathType(path);
     return {
         consumedKeys: buildConsumedKeys(path),
         path,
@@ -142,7 +142,7 @@ const buildToolImageDescriptor = (path: string[], record: JsonObject, options: T
 };
 
 const buildOmittedToolImageDescriptor = (path: string[], record: JsonObject, options: ToolImageDescriptorOptions): OmittedToolImageDescriptor | null => {
-    const pathType = buildPathType(path);
+    const pathType = buildToolMediaPathType(path);
     const signature = resolveOmittedToolImageSignature(pathType, record, options);
     if (signature === null) {
         return null;
@@ -158,64 +158,17 @@ const buildOmittedToolImageDescriptor = (path: string[], record: JsonObject, opt
     };
 };
 
-const findToolImageDescriptor = (payload: JsonValue | undefined, path: string[], options: ToolImageDescriptorOptions): ToolImageDescriptor | null => {
-    if (!isJsonObject(payload)) {
-        return null;
-    }
-    for (const fieldName of TOOL_IMAGE_CONTAINER_FIELDS) {
-        const child = payload[fieldName];
-        if (isJsonObject(child)) {
-            const nested = findToolImageDescriptor(child, [...path, fieldName], options);
-            if (nested !== null) {
-                return nested;
-            }
-        }
-    }
-    return buildToolImageDescriptor(path, payload, options);
-};
-
-const findOmittedToolImageDescriptor = (payload: JsonValue | undefined, path: string[], options: ToolImageDescriptorOptions): OmittedToolImageDescriptor | null => {
-    if (!isJsonObject(payload)) {
-        return null;
-    }
-    for (const fieldName of TOOL_IMAGE_CONTAINER_FIELDS) {
-        const child = payload[fieldName];
-        if (isJsonObject(child)) {
-            const nested = findOmittedToolImageDescriptor(child, [...path, fieldName], options);
-            if (nested !== null) {
-                return nested;
-            }
-        }
-    }
-    return buildOmittedToolImageDescriptor(path, payload, options);
-};
-
 const collectToolImageStateSignatures = (payload: JsonValue | undefined, path: string[] = [], options: ToolImageDescriptorOptions = {}): string[] => {
-    if (!isJsonObject(payload)) {
-        return [];
-    }
-    const signatures: string[] = [];
-    const inline = buildToolImageDescriptor(path, payload, options);
-    if (inline !== null) {
-        signatures.push(buildToolImagePayloadSignature(inline.pathType, inline.payload));
-    } else {
-        const omitted = buildOmittedToolImageDescriptor(path, payload, options);
-        if (omitted !== null) {
-            signatures.push(omitted.signature);
-        }
-    }
-    for (const fieldName of TOOL_IMAGE_CONTAINER_FIELDS) {
-        const child = payload[fieldName];
-        if (isJsonObject(child)) {
-            signatures.push(...collectToolImageStateSignatures(child, [...path, fieldName], options));
-        }
-    }
-    return signatures;
+    return collectToolMediaRecordSignatures(payload, path, TOOL_IMAGE_CONTAINER_FIELDS, (record, recordPath) => {
+        const inline = buildToolImageDescriptor(recordPath, record, options);
+        if (inline !== null) return buildToolImagePayloadSignature(inline.pathType, inline.payload);
+        return buildOmittedToolImageDescriptor(recordPath, record, options)?.signature ?? null;
+    });
 };
 
-const resolveToolImageDescriptor = (payload: JsonValue | undefined, options: ToolImageDescriptorOptions = {}): ToolImageDescriptor | null => findToolImageDescriptor(payload, [], options);
+const resolveToolImageDescriptor = (payload: JsonValue | undefined, options: ToolImageDescriptorOptions = {}): ToolImageDescriptor | null => findToolMediaDescriptor(payload, [], TOOL_IMAGE_CONTAINER_FIELDS, (record, recordPath) => buildToolImageDescriptor(recordPath, record, options));
 
-const resolveOmittedToolImageDescriptor = (payload: JsonValue | undefined, options: ToolImageDescriptorOptions = {}): OmittedToolImageDescriptor | null => findOmittedToolImageDescriptor(payload, [], options);
+const resolveOmittedToolImageDescriptor = (payload: JsonValue | undefined, options: ToolImageDescriptorOptions = {}): OmittedToolImageDescriptor | null => findToolMediaDescriptor(payload, [], TOOL_IMAGE_CONTAINER_FIELDS, (record, recordPath) => buildOmittedToolImageDescriptor(recordPath, record, options));
 
 const resolveToolImageHydrationRank = (payload: JsonValue | undefined, options: ToolImageDescriptorOptions = {}): number => {
     if (resolveToolImageDescriptor(payload, options) !== null) {
@@ -243,3 +196,12 @@ const omitToolImageFields = (payload: JsonValue | undefined, consumedKeys: reado
 
 export { TOOL_IMAGE_BASE64_FIELD, TOOL_IMAGE_BASE64_OMITTED_FIELD, TOOL_IMAGE_BASE64_TOTAL_CHARS_FIELD, buildInlineImageDataUrl, buildToolImagePayloadSignature, collectToolImageStateSignatures, omitToolImageFields, resolveImageDownloadName, resolveOmittedToolImageDescriptor, resolveToolImageDescriptor, resolveToolImageHydrationRank, resolveToolImagePayload };
 export type { OmittedToolImageDescriptor, ToolImageDescriptor, ToolImageDescriptorOptions, ToolImagePayload };
+
+const resolveToolImageShareSource = (record: JsonObject, inlineUrl: string, filename: string): ContentPreviewShareSource | null => {
+    const saved = record['studio_task'];
+    if (isJsonObject(saved) && isString(saved['task_id']) && saved['task_id'].trim() && isNonNegativeInteger(saved['output_index']) && saved['output_index'] <= 9) return { type: 'studio', taskId: saved['task_id'], outputIndex: saved['output_index'] };
+    const path = record['path'];
+    if (isString(path) && path.trim()) return { type: 'tool', path };
+    return inlineUrl.startsWith('data:') ? { type: 'inline', url: inlineUrl, filename } : null;
+};
+export { resolveToolImageShareSource };

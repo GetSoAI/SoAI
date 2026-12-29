@@ -1,6 +1,7 @@
 /* SoAI - Chat composer interaction and prompt resolution ownership [frontend/assets/ts/pages/chat/controllers/chatpage/composer/ChatComposerController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { composeTextareaInsertion } from '@core/dom/textareaInsertion.ts';
 import { isAvailableFocusTarget } from '@core/dom/focusTarget.ts';
 import { createAbortError } from '@core/errors/abort.ts';
 import { isPresentationOwnerFocused, isPresentationOwnerMutationAllowed } from '@core/presentationOwner.ts';
@@ -31,7 +32,7 @@ class ChatComposerController implements ChatComposerContract {
         this.#promptHistory = new ChatPromptHistoryNavigationController({
             api: dependencies.platform.api.webui.chat.promptHistory,
             taskScope: dependencies.sessions.taskScope,
-            getInput: () => dependencies.input.getChatInput(),
+            getInput: () => this.#activeInput(),
             getLifecycleSignal: () => dependencies.page.getLifecycleSignal(),
             applyValue: (input, value) => this.#applyPromptHistoryValue(input, value),
             reportFailure: (error, title) => dependencies.page.feedback.handle(error, title, { notify: true })
@@ -119,6 +120,15 @@ class ChatComposerController implements ChatComposerContract {
         return true;
     }
 
+    #activeInput(): HTMLTextAreaElement | null {
+        return this.#dependencies.state.conversationState.peopleSession?.input ?? this.#dependencies.input.getChatInput();
+    }
+
+    notePrivateEdit(input: HTMLTextAreaElement): void {
+        this.resizeInput(input);
+        this.#promptHistory.noteExternalEdit();
+    }
+
     noteDraftChanged(value: string): void {
         this.#promptHistory.noteExternalEdit();
         this.#dependencies.runtime.composerSurface.requireSoaiLinkResolution().noteDisplayedTextChanged(value);
@@ -126,8 +136,8 @@ class ChatComposerController implements ChatComposerContract {
         this.#session.draft?.notifyComposerChanged();
     }
 
-    refreshTokenCounterPreview(): void {
-        this.#session.withTokenCounter((controller) => controller.noteRequestParametersChanged());
+    refreshTokenCounterPreview(reason?: 'modelRuntimeChanged'): void {
+        this.#session.withTokenCounter((controller) => controller.noteRequestParametersChanged(reason));
     }
 
     handleConversationRendered(conversationId: string | null): void {
@@ -170,10 +180,10 @@ class ChatComposerController implements ChatComposerContract {
     }
 
     #applyPromptHistoryValue(input: HTMLTextAreaElement, value: string): void {
-        this.#dependencies.runtime.composerSurface.requireSoaiLinkResolution().resetToLiteral(value);
+        if (input.readOnly || input.disabled) return;
+        if (!input.matches('.people-text')) this.#dependencies.runtime.composerSurface.requireSoaiLinkResolution().resetToLiteral(value);
         this.#dependencies.input.setUIValue(input, value, { attribute: 'value' });
-        refreshChatInputUiState(this.#dependencies.input, input);
-        this.noteDraftChanged(value);
+        this.#commitText(input, value);
         input.setSelectionRange(value.length, value.length);
     }
 
@@ -199,23 +209,23 @@ class ChatComposerController implements ChatComposerContract {
     insertTextAtCaret(text: string, mode: 'inline' | 'block'): void {
         const owner = this.#dependencies.page.services.mountScope;
         if (!isPresentationOwnerMutationAllowed(owner)) throw createAbortError('Chat input mutation is no longer admitted');
-        const input = this.#dependencies.input.getChatInput();
+        const input = this.#activeInput();
+        if (input?.disabled || input?.readOnly) return;
         if (!(input instanceof HTMLTextAreaElement)) throw new TypeError('Chat input must be a textarea element');
-        const value = input.value;
-        const selectionStart = input.selectionStart;
-        const selectionEnd = input.selectionEnd;
-        const before = value.slice(0, selectionStart);
-        const after = value.slice(selectionEnd);
-        const hasSelection = selectionStart !== selectionEnd;
-        const prefix = mode === 'block' && !hasSelection && before.length > 0 && !before.endsWith('\n') ? '\n\n' : '';
-        const suffix = mode === 'block' && !hasSelection && after.length > 0 && !after.startsWith('\n') ? '\n\n' : '';
-        const nextValue = `${before}${prefix}${text}${suffix}${after}`;
-        const nextCaret = before.length + prefix.length + text.length;
+        const { value: nextValue, caret: nextCaret } = composeTextareaInsertion(input, text, mode);
         this.#dependencies.input.setUIValue(input, nextValue, { attribute: 'value' });
         if (isPresentationOwnerFocused(owner) && isAvailableFocusTarget(input)) input.focus({ preventScroll: true });
         input.setSelectionRange(nextCaret, nextCaret);
+        this.#commitText(input, nextValue);
+    }
+
+    #commitText(input: HTMLTextAreaElement, value: string): void {
+        if (input.matches('.people-text')) {
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            return;
+        }
         refreshChatInputUiState(this.#dependencies.input, input);
-        this.noteDraftChanged(nextValue);
+        this.noteDraftChanged(value);
     }
 
     resizeInput(textarea: Element): void {

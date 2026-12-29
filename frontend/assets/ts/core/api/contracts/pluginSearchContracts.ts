@@ -1,6 +1,7 @@
 /* SoAI - Frontend plugin model search contracts [frontend/assets/ts/core/api/contracts/pluginSearchContracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { readOmittedOrRequiredTrimmedStringArrayValue } from '@core/types/payloadArrayReaders.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
 import { readNullableFiniteNumberValue, readNullableNonNegativeIntegerValue } from '@core/types/payloadNumberReaders.ts';
 import { requireRecord } from '@core/types/payloadRecordReaders.ts';
@@ -28,12 +29,6 @@ interface RemoteModelSearchResult {
     variants: RemoteModelSearchVariant[];
 }
 
-const decodeStringArray = (value: JsonValue | undefined, label: string): string[] => {
-    if (value === undefined) return [];
-    if (!Array.isArray(value)) throw new TypeError(`${label} must be an array.`);
-    return value.map((entry, index) => readRequiredTrimmedString({ entry }, 'entry', `${label}[${String(index)}]`));
-};
-
 const decodeVariant = (value: JsonValue, index: number): RemoteModelSearchVariant => {
     const label = `Remote model search response.variants[${String(index)}]`;
     const record = requireRecord(value, label);
@@ -59,7 +54,7 @@ const decodeSearchResult = (value: JsonValue, index: number): RemoteModelSearchR
         source: readRequiredTrimmedString(record, 'source', `${label}.source`),
         summary: readNullableTrimmedStringValue(record['summary'], `${label}.summary`),
         score: readNullableFiniteNumberValue(record['score'], `${label}.score`),
-        tags: decodeStringArray(record['tags'], `${label}.tags`),
+        tags: readOmittedOrRequiredTrimmedStringArrayValue(record['tags'], `${label}.tags`),
         metadata: record['metadata'] === undefined ? {} : requireRecord(record['metadata'], `${label}.metadata`),
         variants: variants?.map(decodeVariant) ?? []
     };

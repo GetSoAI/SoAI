@@ -1,12 +1,14 @@
 /* SoAI - Chat page agent effects [frontend/assets/ts/pages/chat/controllers/chatpageagent/effects.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isPresenceExiting } from '@core/animations/presence/public.ts';
 import type { AgentMode } from '@core/chat/agentMode.ts';
+import { measureUiViewport } from '@core/layout/elementGeometry.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { isArray, isObject } from '@core/typeGuards.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
-import { applyAgentModeBorderIndicator, CHAT_ICON_SIZE_SM, resolveAgentMode, resolveAgentModeLabel, updateAgentTodoPanelElement, type Conversation } from '@features/chat/public.ts';
+import { AGENT_PLAN_MODAL_ID, applyAgentModeBorderIndicator, CHAT_ICON_SIZE_SM, resolveAgentMode, resolveAgentModeLabel, updateAgentTodoPanelElement, type Conversation } from '@features/chat/public.ts';
 import { applyAuthorityLockedButtonState, resolveAuthorityLockedControlLabel, resolveConversationAuthorityLock, type ConversationAuthorityLock } from '@core/chat/conversationAuthorityLock.ts';
 import { removeAgentModePopup, showAgentModePopup } from '@pages/chat/controllers/chatpageagent/agentModePopupController.ts';
 import type { ChatPageAgentHost } from '@pages/chat/controllers/chatpageagent/contracts.ts';
@@ -23,17 +25,19 @@ const AGENT_PLAN_BAR_TOGGLE_SELECTOR = '.plan-bar-toggle-btn';
 
 interface AgentPlanBarState {
     hasPlan: boolean;
+    hasTodo: boolean;
     available: boolean;
     shown: boolean;
 }
 
 const resolveAgentPlanBarState = (host: ChatPageAgentHost, state: ChatPageAgentState, conversation: Conversation | null): AgentPlanBarState => {
     if (conversation === null) {
-        return { hasPlan: false, available: false, shown: false };
+        return { hasPlan: false, hasTodo: false, available: false, shown: false };
     }
     const hasPlan = state.canonicalPlanRevision > 0;
-    const available = hasPlan || state.canonicalTodo.length > 0;
-    return { hasPlan, available, shown: available && host.planBar.isVisible() };
+    const hasTodo = state.canonicalTodo.length > 0;
+    const available = hasPlan || hasTodo;
+    return { hasPlan, hasTodo, available, shown: hasTodo && host.planBar.isVisible() };
 };
 
 const resolveChatInput = (host: ChatPageAgentHost, state: ChatPageAgentState): HTMLTextAreaElement | null => {
@@ -172,54 +176,40 @@ const updateAgentModeIndicator = (host: ChatPageAgentHost, conversation: Convers
     applyAgentModeIndicatorAuthorityLock(host, indicatorSelect, lock);
 };
 
-const applyAgentTodoPanelVisibility = (host: ChatPageAgentHost, container: HTMLElement, visible: boolean): void => {
-    container.dataset['agentTodoPanelVisibility'] = visible ? 'visible' : 'hidden';
-    host.workflow.pageDom.updateAttribute(container, 'inert', visible ? null : '');
-};
-
-const clearAgentTodoPanel = (host: ChatPageAgentHost, container: HTMLElement): void => {
-    if (container.childElementCount > 0 || container.textContent !== '') {
-        host.workflow.pageDom.updateHtml(container, '');
-    }
-    applyAgentTodoPanelVisibility(host, container, false);
-    delete container.dataset['agentTodoPanelSignature'];
-    delete container.dataset['agentTodoPanelCollapsed'];
-};
-
 const updateAgentTodoPanel = (host: ChatPageAgentHost, state: ChatPageAgentState, planBar: AgentPlanBarState): void => {
     const container = resolveTodoPanelContainer(host, state);
     const messageHost = host.rendering.messages;
     if (!container) {
         return;
     }
-    if (!planBar.available) {
-        clearAgentTodoPanel(host, container);
-        return;
-    }
+    const desktopMenu = measureUiViewport(container).width >= 640;
     updateAgentTodoPanelElement(
         container,
         {
             escapeHtml: (value) => messageHost.escapeHtml(value),
             getIcon: (iconName, options) => host.rendering.getCachedIcon(iconName, options),
             hasPlan: planBar.hasPlan,
-            planHasUnseenUpdate: state.planHasUnseenUpdate
+            planHasUnseenUpdate: state.planHasUnseenUpdate,
+            desktopMenu,
+            visible: planBar.shown
         },
-        state.canonicalTodo,
-        state.todoPanelCollapsed
+        planBar.available ? state.canonicalTodo : []
     );
-    applyAgentTodoPanelVisibility(host, container, planBar.shown);
 };
 
 const updatePlanBarToggleButton = (host: ChatPageAgentHost, planBar: AgentPlanBarState): void => {
     const iconName: IconName = planBar.hasPlan ? 'plan' : 'tasks';
-    const label = planBar.hasPlan ? i18n.t('chat.header.togglePlanBar') : i18n.t('chat.header.toggleTodoBar');
+    const opensPlanModal = planBar.hasPlan && !planBar.hasTodo;
+    const label = opensPlanModal ? i18n.t('chat.agent.plan.viewPlan') : i18n.t('chat.agent.todo.title');
     const renderSignature = `${iconName}|${label}`;
     for (const candidate of host.workflow.pageDom.query(AGENT_PLAN_BAR_TOGGLE_SELECTOR)) {
         if (!(candidate instanceof HTMLButtonElement)) {
             continue;
         }
-        host.workflow.pageDom.toggleClass(candidate, 'u-hidden', !planBar.available);
-        host.workflow.pageDom.updateAttribute(candidate, 'aria-expanded', planBar.shown ? 'true' : 'false');
+        if (candidate.classList.contains('u-hidden') === planBar.available || isPresenceExiting(candidate)) host.workflow.pageDom.toggleClass(candidate, 'u-hidden', !planBar.available);
+        host.workflow.pageDom.updateAttribute(candidate, 'aria-expanded', opensPlanModal ? null : planBar.shown ? 'true' : 'false');
+        host.workflow.pageDom.updateAttribute(candidate, 'aria-controls', opensPlanModal ? AGENT_PLAN_MODAL_ID : 'agent-todo-panel-container');
+        host.workflow.pageDom.updateAttribute(candidate, 'aria-haspopup', opensPlanModal ? 'dialog' : null);
         host.workflow.pageDom.updateAttribute(candidate, 'aria-label', label);
         setTooltipText(candidate, label);
         if (candidate.dataset['planBarToggleSignature'] === renderSignature) {
@@ -245,7 +235,7 @@ const updateAgentCompactButton = (host: ChatPageAgentHost, state: ChatPageAgentS
         if (!(candidate instanceof HTMLButtonElement)) {
             continue;
         }
-        host.workflow.pageDom.toggleClass(candidate, 'u-hidden', !show);
+        if (candidate.classList.contains('u-hidden') === show || isPresenceExiting(candidate)) host.workflow.pageDom.toggleClass(candidate, 'u-hidden', !show);
         const unlockedDisabled = !show || !conversation || state.manualCompactionStartingConversationId === conversation.id || host.conversation.isConversationExecuting(conversation.id);
         applyAuthorityLockedButtonState(candidate, {
             lock,

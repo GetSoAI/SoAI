@@ -79,6 +79,8 @@ class TaskStreamChannelPumpProtocol(TaskStreamChannelBroadcastProtocol, Protocol
 
 
 class TaskStreamChannelRegistryProtocol(Protocol):
+    idle_refresh_slots: asyncio.Semaphore
+
     async def acquire_stream_subscription(
         self,
         reply_queue: asyncio.Queue[Event],

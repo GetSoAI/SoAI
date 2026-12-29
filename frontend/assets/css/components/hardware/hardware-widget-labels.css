@@ -6,7 +6,7 @@
         position: absolute;
         top: 3cqw;
         inset-inline-start: 3cqw;
-        color: var(--hardware-widget-text-muted);
+        color: var(--text-primary-alt);
         font-size: clamp(var(--font-size-micro), 3cqw, var(--font-size-xs));
         font-weight: 400;
         opacity: 0.5;
@@ -23,7 +23,7 @@
         left: 50%;
         transform: translateX(-50%);
         text-align: center;
-        color: var(--hardware-widget-text-muted);
+        color: var(--text-primary-alt);
         font-size: clamp(var(--font-size-sm), 9cqw, var(--font-size-2xl));
         font-weight: 600;
         line-height: 1.2;
@@ -41,7 +41,7 @@
     }
 
     .hardware-widget .hardware-widget__device-name-secondary {
-        color: var(--hardware-widget-text-muted);
+        color: var(--text-primary-alt);
         font-weight: 400;
         font-size: var(--font-size-em-080);
         margin-inline-start: 0.3em;

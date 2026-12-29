@@ -1,0 +1,10 @@
+{
+  "rootfs_url": "https://releases.ubuntu.com/noble/ubuntu-24.04.5-wsl-amd64.wsl",
+  "rootfs_bytes": 388975696,
+  "rootfs_sha256": "bb415d824822c4b878125729af451a5d18fb13d1cf5cbed9a7393ad64ac6039e",
+  "installed_bytes": 3221225472,
+  "wsl_url": "https://github.com/microsoft/WSL/releases/download/3.0.5/wsl.3.0.5.0.x64.msi",
+  "wsl_bytes": 367788032,
+  "wsl_sha256": "2313efc5873e3f8552f42e77f950fabd913c0289078fa89d2100f3421a525eaa",
+  "wsl_workspace_bytes": 2147483648
+}

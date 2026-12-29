@@ -18,13 +18,14 @@ from sympy import (
     Integral,
     Interval,
     Ne,
+    Order,
     Piecewise,
     Rational,
     Rel,
     S,
     Symbol,
+    false,
     fraction,
-    integrate,
     nan,
     oo,
     sign,
@@ -35,21 +36,30 @@ from sympy import (
 )
 from sympy.logic.boolalg import And, Boolean, Not, Or
 
+from core.math.symbolic_complex_admission import admitted_complex_components
+from core.math.symbolic_factors import zero_factors
+from core.math.symbolic_guard_logic import settle_connective
+from core.math.symbolic_integer_lattice import (
+    integer_lattice_interior,
+    integer_lattice_operand,
+    reduce_integer_lattice_region,
+)
+from core.math.symbolic_integration import integrate_expression
 from core.math.symbolic_piecewise_forms import is_analytic
-from core.math.symbolic_regions import connect_condition
-from core.math.symbolic_values import SYMBOLIC_FAILURES
+from core.math.symbolic_undefined import condition_at, term_reachability
+from core.math.symbolic_values import SYMBOLIC_FAILURES, UNEVALUATED_SYMBOLIC_TYPES
 from core.math.symbolic_vanishing import (
     UNDECIDED_CONDITION_MESSAGE,
     expression_of,
     identically_zero,
     vanishing_cases,
     vanishing_coefficients,
-    zero_factors,
 )
 
 __all__ = (
     "infinite_axis",
     "integral_path",
+    "integral_remainder_needs_deferral",
     "solved_condition",
     "span_condition",
     "span_contains",
@@ -88,7 +98,7 @@ def infinite_axis(low: Expr, high: Expr) -> Expr | None:
     for bound in (low, high):
         if not bound.has(oo, -oo, zoo, nan):
             continue
-        real, imaginary = bound.as_real_imag()
+        real, imaginary = admitted_complex_components(bound)
         if real.has(oo, -oo) and not imaginary.has(oo, -oo, zoo, nan):
             axes.add(Integer(1))
         elif imaginary.has(oo, -oo) and not real.has(oo, -oo, zoo, nan):
@@ -110,7 +120,7 @@ def unbounded_path(low: Expr, high: Expr) -> tuple[Expr, Expr, Expr, Expr] | Non
     heights: list[Expr] = []
     anchors: list[Expr] = []
     for bound in (low, high):
-        real, imaginary = bound.as_real_imag()
+        real, imaginary = admitted_complex_components(bound)
         longitudinal, transverse = (real, imaginary) if axis == Integer(1) else (imaginary, -real)
         if bound.has(oo, -oo, zoo, nan):
             terms = longitudinal.args if isinstance(longitudinal, Add) else (longitudinal,)
@@ -138,7 +148,7 @@ def span_contains(point: Expr, low: Expr, high: Expr, *, strict: bool = False) -
     beyond = Gt if strict else Ge
     if path is not None:
         origin, axis, start, end = path
-        position, transverse = ((point - origin) / axis).as_real_imag()
+        position, transverse = admitted_complex_components((point - origin) / axis)
         return And(
             Ne(low, high),
             Eq(transverse, Integer(0)),
@@ -147,9 +157,9 @@ def span_contains(point: Expr, low: Expr, high: Expr, *, strict: bool = False) -
                 And(beyond(position - end, 0), beyond(start - position, 0)),
             ),
         )
-    start, start_imaginary = low.as_real_imag()
-    end, end_imaginary = high.as_real_imag()
-    position, imaginary = point.as_real_imag()
+    start, start_imaginary = admitted_complex_components(low)
+    end, end_imaginary = admitted_complex_components(high)
+    position, imaginary = admitted_complex_components(point)
     horizontal, vertical = end - start, end_imaginary - start_imaginary
     offset, offset_imaginary = position - start, imaginary - start_imaginary
     along = offset * horizontal + offset_imaginary * vertical
@@ -164,15 +174,27 @@ def span_contains(point: Expr, low: Expr, high: Expr, *, strict: bool = False) -
 
 
 def span_condition(condition: Boolean, symbol: Symbol, low: Expr, high: Expr) -> Boolean:
+    if low == high:
+        return false
     if symbol not in condition.free_symbols:
         return And(condition, Ne(low, high))
+    if any(integer_lattice_operand(relation) is not None for relation in condition.atoms(Rel)):
+        coordinate = Dummy(symbol.name, real=True)
+        path = integral_path(low, high)
+        if path is not None:
+            offset, scale, low, high = path
+            condition = condition_at(condition, {symbol: offset + scale * coordinate})
+            symbol = coordinate
+        elif low.is_extended_real is True and high.is_extended_real is True:
+            condition = condition_at(condition, {symbol: coordinate})
+            symbol = coordinate
     if not (condition.free_symbols | low.free_symbols | high.free_symbols) - {symbol}:
         measure = _measure(condition, low, high)
         if measure is not None:
             return true if measure.is_extended_positive is True else S.false
     equivalent = _measure_equivalent(condition, symbol, low, high)
     try:
-        mass = integrate(
+        mass = integrate_expression(
             Piecewise((Integer(1), equivalent), (Integer(0), true)), (symbol, low, high)
         )
     except SYMBOLIC_FAILURES as exception:
@@ -182,10 +204,37 @@ def span_condition(condition: Boolean, symbol: Symbol, low: Expr, high: Expr) ->
     return solved_condition(Ne(mass, Integer(0)))
 
 
+def integral_remainder_needs_deferral(
+    integrand: Expr, limits: Symbol | tuple[Symbol, Expr, Expr]
+) -> bool:
+    remainders = integrand.atoms(Order)
+    if not remainders:
+        return False
+    if isinstance(limits, tuple):
+        reached = Or(*(term_reachability(integrand, remainder) for remainder in remainders))
+        try:
+            return span_condition(reached, *limits) != false
+        except ValueError:
+            return True
+    direct_terms = {integrand} if isinstance(integrand, Order) else set(integrand.args)
+    return (
+        not isinstance(integrand, Add | Order)
+        or not remainders <= direct_terms
+        or any(
+            remainder.variables != (limits,)
+            or remainder.point != (Integer(0),)
+            or not remainder.expr.is_polynomial(limits)
+            for remainder in remainders
+        )
+    )
+
+
 def solved_condition(condition: Boolean) -> Boolean:
     if len(condition.free_symbols) != 1:
         return condition
     (parameter,) = condition.free_symbols
+    if parameter.is_real is not True:
+        return condition
     relations = condition.atoms(Rel)
     if len(relations) > _MAX_SOLVED_RELATIONS or any(
         not isinstance(function, Abs | sign) for function in condition.atoms(Function)
@@ -209,18 +258,22 @@ def solved_condition(condition: Boolean) -> Boolean:
 def _measure_equivalent(condition: Boolean, symbol: Symbol, low: Expr, high: Expr) -> Boolean:
     if symbol not in condition.free_symbols:
         return condition
+    if isinstance(condition, And):
+        condition = reduce_integer_lattice_region(condition, symbol)
+        if symbol not in condition.free_symbols:
+            return condition
     if isinstance(condition, And | Or | Not):
-        return connect_condition(
-            condition,
-            [
-                _measure_equivalent(argument, symbol, low, high)
-                for argument in condition.args
-                if isinstance(argument, Boolean)
-            ],
+        return settle_connective(
+            condition, lambda argument: _measure_equivalent(argument, symbol, low, high)
         )
     if not isinstance(condition, Rel):
         raise ValueError(UNDECIDED_CONDITION_MESSAGE)
     if condition.rel_op in ("==", "!="):
+        operand = integer_lattice_operand(condition)
+        if operand is not None:
+            interior = integer_lattice_interior(operand, symbol)
+            if interior is not None:
+                return interior
         vanishes = _span_zero(condition.lhs - condition.rhs, symbol, low, high)
         return vanishes if condition.rel_op == "==" else Not(vanishes)
     return condition
@@ -250,6 +303,15 @@ def _span_zero(difference: Expr, symbol: Symbol, low: Expr, high: Expr) -> Boole
 
 
 def _measure(condition: Boolean, low: Expr, high: Expr) -> Expr | None:
+    if any(bound.has(*UNEVALUATED_SYMBOLIC_TYPES) for bound in (low, high)):
+        return None
+    components = [admitted_complex_components(bound) for bound in (low, high)]
+    if any(
+        imaginary.is_zero is not True or real.is_extended_real is not True
+        for real, imaginary in components
+    ):
+        return None
+    low, high = components[0][0], components[1][0]
     try:
         span = Interval(low, high) if (high - low).is_extended_nonnegative else Interval(high, low)
         measure = sympify(condition.as_set().intersect(span).measure)

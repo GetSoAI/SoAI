@@ -118,9 +118,6 @@ function Invoke-CSharpCompilerApi {
         [Parameter(Mandatory=$true)][string]$OutputPath,
         [Parameter(Mandatory=$true)][string[]]$ReferencePaths
     )
-    # Hosts without the .NET Framework compiler, such as the Wine release builder, use the
-    # Roslyn compiler bundled with PowerShell 7 against pinned .NET Framework reference
-    # assemblies. C# 5 keeps the source compatible with the .NET Framework csc.exe path.
     $references = [System.Collections.Generic.List[Microsoft.CodeAnalysis.MetadataReference]]::new()
     foreach ($referencePath in $ReferencePaths) {
         if (!(Test-Path -LiteralPath $referencePath -PathType Leaf)) {
@@ -184,7 +181,25 @@ function Invoke-CSharpCompilerApi {
 $outputRoot = Resolve-FullPath $OutputDir
 New-Item -ItemType Directory -Force -Path $outputRoot | Out-Null
 
-$source = Join-Path $PSScriptRoot 'src\SoAILauncher.cs'
+$sourceRoot = Join-Path $PSScriptRoot 'src'
+$sourceNames = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'sources.json') -Raw | ConvertFrom-Json
+if ($sourceNames.Count -eq 0 -or @($sourceNames | Select-Object -Unique).Count -ne $sourceNames.Count) {
+    throw 'Launcher compilation source inventory is empty or contains duplicates.'
+}
+$sources = @($sourceNames | ForEach-Object {
+    if ($_ -notmatch '^(?:[A-Za-z]+/)*[A-Za-z.]+\.cs$') {
+        throw "Launcher compilation source path is invalid: $_"
+    }
+    $sourcePath = Join-Path $sourceRoot $_
+    if (!(Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
+        throw "Launcher compilation source is missing: $_"
+    }
+    $sourcePath
+})
+$discoveredSources = @(Get-ChildItem -LiteralPath $sourceRoot -Recurse -Filter '*.cs' -File)
+if ($discoveredSources.Count -ne $sources.Count -or @($discoveredSources | Where-Object { $_.FullName -notin $sources }).Count -gt 0) {
+    throw 'Launcher compilation source inventory does not match its source directory.'
+}
 $manifestTemplate = Join-Path $PSScriptRoot 'src\soai.exe.manifest.in'
 $manifest = Join-Path $outputRoot 'soai.exe.manifest'
 $versionParts = @($Version.Split('.'))
@@ -243,7 +258,7 @@ try {
             '/optimize+',
             "/win32manifest:$manifest",
             "/out:$outExe"
-        ) + $references + @($source, $assemblyInfo)
+        ) + $references + $sources + @($assemblyInfo)
 
         if ($IconPath -and (Test-Path -LiteralPath $IconPath)) {
             $args = @(
@@ -254,7 +269,7 @@ try {
                 "/win32icon:$IconPath",
                 "/win32manifest:$manifest",
                 "/out:$outExe"
-            ) + $references + @($source, $assemblyInfo)
+            ) + $references + $sources + @($assemblyInfo)
         }
 
         & $csc @args
@@ -280,7 +295,7 @@ try {
         ) | ForEach-Object { Join-Path $referenceRoot $_ }) + $webView2References
         Write-Host 'Compiling launcher with the PowerShell Roslyn compiler and pinned .NET Framework 4.8 reference assemblies.'
         Invoke-CSharpCompilerApi `
-            -SourcePaths @($source, $assemblyInfo) `
+            -SourcePaths @($sources + @($assemblyInfo)) `
             -ManifestPath $manifest `
             -IconPath $IconPath `
             -OutputPath $outExe `

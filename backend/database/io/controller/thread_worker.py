@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import sqlite3
 import threading
 from collections.abc import Callable
@@ -27,6 +26,7 @@ from database.io.metrics_monitor import DatabaseIOMetricsMonitor
 from database.io.operation_status_tracker import OperationStatusTracker
 from database.io.writer_loop import run_database_writer_loop
 from database.migrations.runner import upgrade_database_schema_to_current
+from database.schema_creation import sync_create_database_schema
 
 __all__ = ("run_database_writer_thread",)
 
@@ -85,16 +85,16 @@ def run_database_writer_thread(
         ),
     )
     try:
-        directory = os.path.dirname(manager.db_path)
-        if directory and not directory.startswith("file:"):
-            os.makedirs(directory, exist_ok=True)
-        logger.debug("DB writer thread is performing initial schema creation...")
+        logger.debug("DB writer thread is preparing the database schema...")
         connection = wal_lifecycle.open_writer()
-        upgrade_database_schema_to_current(
-            connection,
-            logger=logger,
-            task_catalog=task_catalog,
-        )
+        if manager.is_shared_memory_mode:
+            sync_create_database_schema(connection, task_catalog)
+        else:
+            upgrade_database_schema_to_current(
+                connection,
+                logger=logger,
+                task_catalog=task_catalog,
+            )
         connection.commit()
         wal_lifecycle.open_anchor()
         logger.debug("DB writer thread successfully initialized the database schema.")

@@ -1,0 +1,41 @@
+/* SoAI - Shared choice chips [frontend/assets/css/components/controls/choice-chips.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    .ui-choice-chips {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: var(--control-action-gap);
+        max-width: 100%;
+    }
+
+    .ui-choice-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-1);
+        max-width: 100%;
+        padding: var(--space-1) var(--space-3);
+        border-radius: var(--border-radius);
+        font-size: var(--control-font-size);
+        overflow-wrap: anywhere;
+        cursor: pointer;
+        transition:
+            background-color var(--duration-150) var(--ease-out),
+            border-color var(--duration-150) var(--ease-out),
+            color var(--duration-150) var(--ease-out);
+    }
+
+    .ui-choice-chip.is-selected:not(:where(.ui-choice-chip--neutral)) {
+        --surface-lighting-color: var(--ui-button-dynamic-accent-color);
+        --surface-lighting-tint-strength: 65%;
+        --ui-button-bg: var(--ui-button-dynamic-accent-bg);
+        --ui-button-bg-hover: var(--ui-button-dynamic-accent-bg-hover);
+        --ui-button-border: var(--ui-button-dynamic-accent-color);
+        --ui-button-border-hover: var(--ui-button-dynamic-accent-color);
+        --control-button-border-hover-strength: var(--control-button-border-tinted-hover-strength);
+        --ui-button-color: var(--ui-button-dynamic-accent-color);
+        --ui-button-color-hover: var(--ui-button-dynamic-accent-color-hover);
+        --ui-button-focus-ring: var(--ui-button-dynamic-accent-focus-ring);
+    }
+}

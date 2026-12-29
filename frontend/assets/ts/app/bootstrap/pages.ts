@@ -39,8 +39,10 @@ import { PluginsPage } from '@pages/plugins/PluginsPage.ts';
 import type { PluginsFiltersStorage } from '@features/plugins/public.ts';
 import { PromptsPage } from '@pages/prompts/PromptsPage.ts';
 import { SearchPage } from '@pages/search/SearchPage.ts';
+import { StudioPage, StudioSession, studioSessionOwner } from '@pages/studio/StudioPage.ts';
 import type { ModelCatalogSubscriber } from '@core/models/modelCatalogObservation.ts';
 import { SettingsPage } from '@pages/settings/SettingsPage.ts';
+import { TranslatePage } from '@pages/translate/index.ts';
 import { TerminalPage } from '@pages/terminal/TerminalPage.ts';
 import { UpdatesPage } from '@pages/updates/UpdatesPage.ts';
 import { WizardPage } from '@pages/wizard/WizardPage.ts';
@@ -101,6 +103,9 @@ interface PageRegistrationDependencies {
 const registerPages = ({ basePageDependencies, chatStreamService, chatPagePresence, chatConversationAttention, chatToolIconService, firstRunModals, automationRunActivity, logStream, restartOverlay, searchComponent, catalogStore, storage, modelCatalogSubscriber, automationDataService }: PageRegistrationDependencies): void => {
     const sharedStorage = ensureSharedStorage(storage);
     const dependenciesForMount = (mountScope: PageMountScope): BasePageDependencies => Object.freeze({ ...basePageDependencies, router: mountScope.routing, mountScope });
+    const studioSession = new StudioSession(basePageDependencies.storage.optionalRecords);
+    basePageDependencies.auth.onLogout(() => studioSession.release());
+    basePageDependencies.auth.onLogin(() => studioSession.retain(studioSessionOwner(basePageDependencies.auth.getCurrentUser())));
 
     registerPage('about', AboutPage, { factory: (mountScope) => new AboutPage(dependenciesForMount(mountScope)) });
     registerPage('automation', AutomationPage, {
@@ -150,6 +155,7 @@ const registerPages = ({ basePageDependencies, chatStreamService, chatPagePresen
             )
     });
     registerPage('prompts', PromptsPage, { factory: (mountScope) => new PromptsPage(dependenciesForMount(mountScope)) });
+    registerPage('studio', StudioPage, { factory: (mountScope) => new StudioPage({ session: studioSession, catalogStore }, dependenciesForMount(mountScope)) });
     registerPage('search', SearchPage, { factory: (mountScope) => new SearchPage({ searchComponent }, dependenciesForMount(mountScope)) });
     registerPage('settings', SettingsPage, {
         factory: (mountScope) =>
@@ -157,20 +163,22 @@ const registerPages = ({ basePageDependencies, chatStreamService, chatPagePresen
                 {
                     restartOverlay,
                     subscribeModelCatalog: modelCatalogSubscriber,
-                    product: requireFrontendEditionComposition().settings,
-                    dashboardTitle: requireFrontendEditionComposition().dashboard?.getTitle ?? null
+                    product: requireFrontendEditionComposition().settings
                 },
                 dependenciesForMount(mountScope)
             )
     });
+    registerPage('translate', TranslatePage, { factory: (mountScope) => new TranslatePage(modelCatalogSubscriber, dependenciesForMount(mountScope)) });
     registerPage('terminal', TerminalPage, { factory: (mountScope) => new TerminalPage(dependenciesForMount(mountScope)) });
     registerPage('updates', UpdatesPage, {
         factory: (mountScope) => new UpdatesPage({ catalogStore, restartOverlay, product: requireFrontendEditionComposition().updates }, dependenciesForMount(mountScope))
     });
+    const wizardLanguageHandoff = { returnToWelcome: false };
     registerPage('wizard', WizardPage, {
         factory: (mountScope) =>
             new WizardPage(
                 {
+                    languageHandoff: wizardLanguageHandoff,
                     licenseService: getLicenseService()
                 },
                 dependenciesForMount(mountScope)

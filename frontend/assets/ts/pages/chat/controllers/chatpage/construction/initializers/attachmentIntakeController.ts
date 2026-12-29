@@ -5,6 +5,13 @@ import { captureSoaiLinkWorkspaceSnapshot, matchesSoaiLinkWorkspaceSnapshot, nor
 import type { ChatControllerInitializationContext } from '@pages/chat/controllers/chatpage/construction/initializers/contracts.ts';
 
 const captureChatAttachmentIntake = (page: ChatControllerInitializationContext): ChatAttachmentIntake => {
+    const recipient = page.state.conversationState.peopleSession;
+    if (recipient)
+        return {
+            scope: { signal: recipient.signal, isCurrent: () => !recipient.signal.aborted && page.state.conversationState.peopleSession === recipient },
+            transferPrivateFiles: (files) => recipient.composer.transfer(files),
+            acceptConversation: async () => null
+        };
     const manager = page.runtime.composerSurface.requireAttachments();
     const draft = page.sessions.composer.draftManager();
     if (draft === null) throw new Error('Attachment intake requires composer draft ownership');
@@ -15,7 +22,7 @@ const captureChatAttachmentIntake = (page: ChatControllerInitializationContext):
     let workspace = captureSoaiLinkWorkspaceSnapshot(conversation);
     let adoptedConversationId: string | undefined;
     let acceptance: Promise<string | null> | null = null;
-    const isCurrent = (): boolean => signal?.aborted !== true && page.runtime.composerSurface.optionalAttachments() === manager && page.sessions.composer.draftManager() === draft && ownsDraft(adoptedConversationId) && page.sessions.conversationView.current() === conversation && (conversation === null || matchesSoaiLinkWorkspaceSnapshot(conversation, workspace));
+    const isCurrent = (): boolean => signal?.aborted !== true && !page.state.conversationState.peopleSession && page.runtime.composerSurface.optionalAttachments() === manager && page.sessions.composer.draftManager() === draft && ownsDraft(adoptedConversationId) && page.sessions.conversationView.current() === conversation && (conversation === null || matchesSoaiLinkWorkspaceSnapshot(conversation, workspace));
     const accept = async (): Promise<string | null> => {
         if (!isCurrent()) return null;
         if (conversation === null) {

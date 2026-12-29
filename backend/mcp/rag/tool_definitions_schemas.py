@@ -5,44 +5,46 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from core.mcp.schema import build_search_results_schema
+
 if TYPE_CHECKING:
-    from core.types.json import JSONDict, JSONValue
+    from core.types.json import JSONDict
 
 __all__ = (
     "build_fetch_result_properties",
-    "build_immediate_context_schema",
     "build_ingest_limits_schema",
     "build_output_limits_schema",
-    "build_rag_search_result_properties",
+    "build_rag_search_schema",
 )
 
 
-def build_rag_search_result_properties() -> dict[str, JSONValue]:
-    return {
-        "content": {"type": "string"},
-        "similarity": {"type": "number"},
-        "document_id": {"type": "string"},
-        "chunk_index": {"type": "integer"},
-        "source_type": {"type": "string"},
-        "source_url": {"type": "string"},
-    }
-
-
-def build_immediate_context_schema(
-    rag_search_result_properties: dict[str, JSONValue],
-) -> JSONDict:
-    return {
-        "type": "object",
-        "properties": {
-            "query": {"type": "string"},
-            "retrieval_strategy": {"type": "string"},
-            "count": {"type": "integer"},
-            "results": {
-                "type": "array",
-                "items": {"type": "object", "properties": rag_search_result_properties},
+def build_rag_search_schema(*, include_retrieval_strategy: bool = False) -> JSONDict:
+    extra_properties: JSONDict = {
+        "reranking": {
+            "type": "object",
+            "properties": {
+                "status": {"const": "degraded"},
+                "code": {"type": "string"},
+                "message": {"type": "string"},
+                "trace_id": {"type": "string"},
             },
+            "required": ["status", "code", "message"],
+            "additionalProperties": False,
         },
     }
+    if include_retrieval_strategy:
+        extra_properties["retrieval_strategy"] = {"type": "string"}
+    return build_search_results_schema(
+        {
+            "content": {"type": "string"},
+            "similarity": {"type": "number"},
+            "document_id": {"type": "string"},
+            "chunk_index": {"type": "integer"},
+            "source_type": {"type": "string"},
+            "source_url": {"type": "string"},
+        },
+        extra_properties=extra_properties,
+    )
 
 
 def build_output_limits_schema() -> JSONDict:

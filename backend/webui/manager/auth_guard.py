@@ -6,6 +6,10 @@ from __future__ import annotations
 import asyncio
 from typing import TypedDict
 
+from core.auth.auth_failure_windows import (
+    advance_auth_failure_window,
+    resolve_auth_failure_throttle,
+)
 from core.timing.epoch import epoch_ms
 
 __all__ = ("AuthFailureGuard",)
@@ -23,9 +27,6 @@ class AuthFailureGuard:
         self._max_entries = max(int(max_entries) or 1000, 1000)
         self._lock = asyncio.Lock()
         self._entries: dict[str, _AuthFailureEntry] = {}
-
-    def _count_is_throttled(self, count: int) -> bool:
-        return int(count) >= int(self.max_failures)
 
     def _prune_expired_entries_unlocked(self, now: int) -> None:
         expired_keys = [
@@ -51,9 +52,12 @@ class AuthFailureGuard:
             if now >= entry["window_start"] + self.window_ms:
                 del self._entries[identifier_value]
                 return (False, None)
-            if self._count_is_throttled(entry["count"]):
-                return (True, entry["window_start"] + self.window_ms)
-            return (False, None)
+            return resolve_auth_failure_throttle(
+                entry["count"],
+                entry["window_start"],
+                max_failures=self.max_failures,
+                window_ms=self.window_ms,
+            )
 
     async def register_failure(self, identifier: str) -> tuple[bool, int | None]:
         identifier_value = identifier or "unknown"
@@ -61,18 +65,21 @@ class AuthFailureGuard:
         async with self._lock:
             self._prune_expired_entries_unlocked(now)
             current = self._entries.get(identifier_value)
-            if current is None or now >= current["window_start"] + self.window_ms:
+            if current is None:
                 updated: _AuthFailureEntry = {"count": 1, "window_start": now}
             else:
-                updated = {
-                    "count": current["count"] + 1,
-                    "window_start": current["window_start"],
-                }
+                count, window_start = advance_auth_failure_window(
+                    current["count"], current["window_start"], now_ms=now, window_ms=self.window_ms
+                )
+                updated = {"count": count, "window_start": window_start}
             self._entries[identifier_value] = updated
             self._prune_expired_entries_unlocked(now)
-            if self._count_is_throttled(updated["count"]):
-                return (True, updated["window_start"] + self.window_ms)
-            return (False, None)
+            return resolve_auth_failure_throttle(
+                updated["count"],
+                updated["window_start"],
+                max_failures=self.max_failures,
+                window_ms=self.window_ms,
+            )
 
     async def reset(self, identifier: str) -> None:
         identifier_value = identifier or "unknown"

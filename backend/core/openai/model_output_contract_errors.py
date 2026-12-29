@@ -11,6 +11,7 @@ from core.types.json import JSONValue
 __all__ = (
     "INVALID_TOOL_CALL_JSON_FAILURE_TYPE",
     "MODEL_OUTPUT_CONTRACT_ERROR_CODE",
+    "is_malformed_provider_stream_error",
     "build_invalid_tool_call_json_error_details",
     "is_invalid_tool_call_json_contract_error",
 )
@@ -84,3 +85,22 @@ def build_invalid_tool_call_json_error_details(
     details["source_model_id"] = str(source_model_id or "").strip()
     details["provider_detail"] = detail[:_DETAIL_MAX_CHARS]
     return details
+
+
+def is_malformed_provider_stream_error(
+    *, code: str | int | None, details: Mapping[str, JSONValue] | None
+) -> bool:
+    failure_type = (details or {}).get("failure_type")
+    return (
+        code == MODEL_OUTPUT_CONTRACT_ERROR_CODE
+        and isinstance(failure_type, str)
+        and failure_type
+        in {
+            "malformed_provider_stream",
+            "missing_terminal",
+            "invalid_utf8",
+            "unterminated_frame",
+            "malformed_frame",
+            "multiple_data_events",
+        }
+    )

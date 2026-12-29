@@ -9,8 +9,14 @@ import type { ModalCreationOptions } from '@core/modals/types.ts';
 import { createModalElement } from '@core/modals/scaffoldDom.ts';
 import { renderModalBody, renderSplitModalFooter, renderStandardModalHeader } from '@core/modals/scaffold.ts';
 import { modalUiId, modalUiSelector } from '@core/modals/uiIds.ts';
+import { renderPageActionButton } from '@core/routing/pages/basepagelayout/view.ts';
+import type { TrustedHtml } from '@core/security/public.ts';
 import { uiHtml } from '@core/security/uiHtml.ts';
-import { CONTENT_PREVIEW_ACTION_ATTR, CONTENT_PREVIEW_ACTIONS, CONTENT_PREVIEW_MODAL_ID, CONTENT_PREVIEW_UI_TOKENS } from '@core/ui/modals/contentpreview/constants.ts';
+import { getIconSync } from '@core/ui/icons/iconservice/public.ts';
+import { renderIconSlot } from '@core/ui/icons/view.ts';
+import { CONTENT_PREVIEW_ACTION_ATTR, CONTENT_PREVIEW_ACTIONS, CONTENT_PREVIEW_MODAL_ID, CONTENT_PREVIEW_UI_TOKENS, type ContentPreviewAction } from '@core/ui/modals/contentpreview/constants.ts';
+
+const renderImageEditOption = (id: string, action: ContentPreviewAction, icon: 'studio' | 'brush', label: string): TrustedHtml => renderPageActionButton({ type: 'button', id, variant: 'ui-variant-neutral', ariaLabel: label, attributes: { 'data-modal-localize-label': 'true', [CONTENT_PREVIEW_ACTION_ATTR]: action }, content: uiHtml`${renderIconSlot(getIconSync(icon))}<span data-button-text data-modal-localize="text">${label}</span>` });
 
 const createContentPreviewModalElement = (): HTMLElement => {
     const modalId = CONTENT_PREVIEW_MODAL_ID;
@@ -29,7 +35,11 @@ const createContentPreviewModalElement = (): HTMLElement => {
     const openSourceButtonId = modalUiId(modalId, CONTENT_PREVIEW_UI_TOKENS.OPEN_SOURCE);
     const enhanceButtonId = modalUiId(modalId, CONTENT_PREVIEW_UI_TOKENS.ENHANCE);
     const editButtonId = modalUiId(modalId, CONTENT_PREVIEW_UI_TOKENS.EDIT);
+    const editMenuId = modalUiId(modalId, CONTENT_PREVIEW_UI_TOKENS.EDIT_MENU);
+    const editInStudioId = modalUiId(modalId, CONTENT_PREVIEW_UI_TOKENS.EDIT_IN_STUDIO);
+    const drawOnImageId = modalUiId(modalId, CONTENT_PREVIEW_UI_TOKENS.DRAW_ON_IMAGE);
     const saveButtonId = modalUiId(modalId, CONTENT_PREVIEW_UI_TOKENS.SAVE);
+    const imageActionsId = modalUiId(modalId, CONTENT_PREVIEW_UI_TOKENS.IMAGE_ACTIONS);
 
     const closeLabel = i18n.t('common.close');
     const openSourceLabel = i18n.t('contentPreview.actions.openSource');
@@ -72,13 +82,21 @@ const createContentPreviewModalElement = (): HTMLElement => {
         id: footerId,
         left: renderModalFooterCloseButton({ modalId, id: closeButtonId, text: closeLabel, attributes: { [CONTENT_PREVIEW_ACTION_ATTR]: CONTENT_PREVIEW_ACTIONS.CLOSE } }),
         right: uiHtml`
+            ${renderModalFooterActionButton({ id: enhanceButtonId, text: enhanceLabel, variant: 'violet', className: 'u-hidden', ariaHidden: true, attributes: { [CONTENT_PREVIEW_ACTION_ATTR]: CONTENT_PREVIEW_ACTIONS.ENHANCE } })}
+            <div class="round-action-menu" id="${editMenuId}" data-presence data-presence-atomic data-presence-visual-only>
+                ${renderModalFooterActionButton({ id: editButtonId, text: editLabel, variant: 'warning', attributes: { [CONTENT_PREVIEW_ACTION_ATTR]: CONTENT_PREVIEW_ACTIONS.EDIT } })}
+                <div class="page-actions__menu">
+                    ${renderImageEditOption(editInStudioId, CONTENT_PREVIEW_ACTIONS.EDIT_IN_STUDIO, 'studio', i18n.t('contentPreview.actions.editInStudio'))}
+                    ${renderImageEditOption(drawOnImageId, CONTENT_PREVIEW_ACTIONS.DRAW_ON_IMAGE, 'brush', i18n.t('contentPreview.actions.drawOnImage'))}
+                </div>
+            </div>
             ${renderModalFooterActionButton({ id: openSourceButtonId, text: openSourceLabel, className: 'u-hidden', ariaHidden: true, attributes: { [CONTENT_PREVIEW_ACTION_ATTR]: CONTENT_PREVIEW_ACTIONS.OPEN_SOURCE } })}
             ${renderModalFooterActionButton({ id: copyButtonId, text: copyLabel, variant: 'primary', attributes: { [CONTENT_PREVIEW_ACTION_ATTR]: CONTENT_PREVIEW_ACTIONS.COPY } })}
+            <span class="content-preview-image-actions" id="${imageActionsId}"></span>
             ${renderModalFooterActionButton({ id: attachButtonId, text: attachLabel, variant: 'violet', className: 'u-hidden', ariaHidden: true, attributes: { [CONTENT_PREVIEW_ACTION_ATTR]: CONTENT_PREVIEW_ACTIONS.ATTACH } })}
             ${renderModalFooterActionButton({ id: downloadButtonId, text: downloadLabel, variant: 'accent', attributes: { [CONTENT_PREVIEW_ACTION_ATTR]: CONTENT_PREVIEW_ACTIONS.DOWNLOAD } })}
-            ${renderModalFooterActionButton({ id: enhanceButtonId, text: enhanceLabel, variant: 'violet', className: 'u-hidden', ariaHidden: true, attributes: { [CONTENT_PREVIEW_ACTION_ATTR]: CONTENT_PREVIEW_ACTIONS.ENHANCE } })}
-            ${renderModalFooterActionButton({ id: editButtonId, text: editLabel, variant: 'warning', attributes: { [CONTENT_PREVIEW_ACTION_ATTR]: CONTENT_PREVIEW_ACTIONS.EDIT } })}
             ${renderModalFooterActionButton({ id: saveButtonId, text: saveLabel, variant: 'accent', className: 'u-hidden', ariaHidden: true, attributes: { [CONTENT_PREVIEW_ACTION_ATTR]: CONTENT_PREVIEW_ACTIONS.SAVE } })}
+            ${renderModalFooterActionButton({ id: modalUiId(modalId, 'save-copy'), text: i18n.t('drawing.saveCopy'), variant: 'accent', attributes: { hidden: true, 'data-presence-defaults': true, 'data-presence-visual-only': true, [CONTENT_PREVIEW_ACTION_ATTR]: CONTENT_PREVIEW_ACTIONS.SAVE } })}
         `
     });
 

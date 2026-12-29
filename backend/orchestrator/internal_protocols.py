@@ -17,6 +17,7 @@ from core.events.types_models_requests import (
     ImageVariationRequestReceived,
     InferenceRequestReceived,
 )
+from core.notifications.model_pool_observations import ModelPoolObservation
 from core.orchestrator.routing_config import ConstituentModelConfig, RoutingConfig
 from core.orchestrator.runtime_config import OrchestratorRuntimeConfig
 from orchestrator.capacity.slot_lease import PluginSlotLease
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
     from core.runtime.request_context import RequestContext
     from core.tasks.task import Task
     from core.types.json import JSONDict
+    from orchestrator.execution.invocation_outcome import InferenceExecutionOutcome
     from orchestrator.execution.streaming_completion import StreamingCompletion
 
 __all__ = (
@@ -53,15 +55,26 @@ class OrchestratorInferenceExecutorProtocol(Protocol):
 
     def update_config(self, config: OrchestratorRuntimeConfig) -> None: ...
 
+    async def materialize_image_outputs(self, task: Task) -> None: ...
+
+    async def reconcile_translation(self, task: Task) -> None: ...
+
     async def execute_inference_on_task(
         self,
         task: Task,
         plugin_name: str,
         model_info: JSONDict,
+        *,
+        native_cleanup_handoff: asyncio.Event | None = None,
     ) -> bool: ...
 
 
 class OrchestratorTaskOutcomesProtocol(Protocol):
+    async def settle_expired_image_task(self, task: Task) -> None: ...
+    async def settle_interrupted_image_resources(
+        self, task: Task, *, reclaim_deleted_original: bool = False
+    ) -> None: ...
+
     async def fail_task(
         self,
         task: Task,
@@ -146,7 +159,7 @@ class OrchestratorActiveInferenceProtocol(Protocol):
 
     async def get_active_task_count(self, plugin_name: str) -> int: ...
 
-    async def get_active_inference_tasks(self) -> list[asyncio.Task[bool]]: ...
+    async def get_active_inference_tasks(self) -> list[asyncio.Task[InferenceExecutionOutcome]]: ...
 
     async def get_active_inferences_snapshot(self) -> list[JSONDict]: ...
 
@@ -173,7 +186,15 @@ class OrchestratorHandlersProtocol(Protocol):
 
 
 class OrchestratorCapacityProtocol(Protocol):
-    async def acquire_plugin_slot(self, plugin_name: str) -> PluginSlotLease: ...
+    def get_plugin_lease_counts(self) -> dict[str, tuple[int, int]]: ...
+
+    def try_acquire_plugin_slot(
+        self, plugin_name: str, *, model_info: JSONDict | None = None
+    ) -> PluginSlotLease | None: ...
+
+    async def acquire_plugin_slot(
+        self, plugin_name: str, *, model_info: JSONDict | None = None
+    ) -> PluginSlotLease: ...
     async def ensure_plugin_capacity(
         self,
         plugin_name: str,
@@ -213,6 +234,17 @@ class TransientFailureCooldownsProtocol(Protocol):
 
 
 class VirtualModelHealthProtocol(Protocol):
+    async def prepare_pool_notifications(self) -> None: ...
+    async def handle_task_status_changed(self, event: Event) -> None: ...
+    def capture_pool_routing_observation(self, pool_name: str) -> ModelPoolObservation | None: ...
+    async def record_pool_routing_observation(self, observation: ModelPoolObservation) -> None: ...
+    async def reconcile_pool_notification_ownership(self) -> None: ...
+    def record_pool_execution_started(self, task: Task) -> None: ...
+    def complete_pool_observation(self, task: Task) -> None: ...
+    def capture_pool_outcome(
+        self, task: Task, *, success: bool, error_type: ErrorType | None = None
+    ) -> ModelPoolObservation | None: ...
+
     def update_cooldown(self, cooldown_seconds: float) -> None: ...
     async def record_success(self, virtual_model_name: str) -> None: ...
     async def record_failure(self, virtual_model_name: str) -> None: ...

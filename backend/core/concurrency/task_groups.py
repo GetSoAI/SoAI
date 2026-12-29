@@ -16,6 +16,7 @@ from core.errors.exception_logging import log_exception
 from core.errors.exceptions import SoAITimeoutError, ValidationError
 from core.logging.protocols import LoggerProtocol
 from core.logging.trace import get_logger
+from core.timing.constants import YIELD_CONTROL_SEC
 
 __all__ = (
     "ManagedTaskGroup",
@@ -110,6 +111,18 @@ class QueueEventWaiter[T]:
         return result.event
 
     async def wait_with_result(self, timeout: float | None = None) -> QueueWaitResult[T]:
+        if (
+            not self._queue.empty()
+            and not self._shutdown_event.is_set()
+            and (timeout is None or timeout > 0)
+        ):
+            loop = asyncio.get_running_loop()
+            started = loop.time()
+            await asyncio.sleep(YIELD_CONTROL_SEC)
+            if not self._queue.empty():
+                return QueueWaitResult(event=self._queue.get_nowait(), retrieved_from_queue=True)
+            if timeout is not None:
+                timeout -= loop.time() - started
         if self._shutdown_event.is_set():
             await self.cancel()
             try:

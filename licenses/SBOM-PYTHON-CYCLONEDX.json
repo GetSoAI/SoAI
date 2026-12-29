@@ -2,49 +2,6 @@
   "bomFormat": "CycloneDX",
   "components": [
     {
-      "bom-ref": "pkg:pypi/aiohappyeyeballs@2.7.1",
-      "licenses": [
-        {
-          "license": {
-            "name": "PSFL"
-          }
-        }
-      ],
-      "name": "aiohappyeyeballs",
-      "purl": "pkg:pypi/aiohappyeyeballs@2.7.1",
-      "scope": "required",
-      "type": "library",
-      "version": "2.7.1"
-    },
-    {
-      "bom-ref": "pkg:pypi/aiohttp@3.14.5",
-      "licenses": [
-        {
-          "expression": "Apache-2.0 AND MIT"
-        }
-      ],
-      "name": "aiohttp",
-      "purl": "pkg:pypi/aiohttp@3.14.5",
-      "scope": "required",
-      "type": "library",
-      "version": "3.14.5"
-    },
-    {
-      "bom-ref": "pkg:pypi/aiosignal@1.4.0",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ],
-      "name": "aiosignal",
-      "purl": "pkg:pypi/aiosignal@1.4.0",
-      "scope": "required",
-      "type": "library",
-      "version": "1.4.0"
-    },
-    {
       "bom-ref": "pkg:pypi/aiosqlite@0.22.1",
       "licenses": [
         {
@@ -150,21 +107,6 @@
       "version": "26.1.0"
     },
     {
-      "bom-ref": "pkg:pypi/backoff@2.2.1",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "backoff",
-      "purl": "pkg:pypi/backoff@2.2.1",
-      "scope": "required",
-      "type": "library",
-      "version": "2.2.1"
-    },
-    {
       "bom-ref": "pkg:pypi/backports-zstd@1.8.0",
       "licenses": [
         {
@@ -240,21 +182,6 @@
       "version": "1.5.0"
     },
     {
-      "bom-ref": "pkg:pypi/cachetools@7.1.7",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "cachetools",
-      "purl": "pkg:pypi/cachetools@7.1.7",
-      "scope": "required",
-      "type": "library",
-      "version": "7.1.7"
-    },
-    {
       "bom-ref": "pkg:pypi/certifi@2026.10.19",
       "licenses": [
         {
@@ -300,7 +227,7 @@
       "version": "3.4.9"
     },
     {
-      "bom-ref": "pkg:pypi/chromadb@1.5.9+soai.1",
+      "bom-ref": "pkg:pypi/chromadb@1.5.9+soai.3",
       "licenses": [
         {
           "license": {
@@ -309,10 +236,10 @@
         }
       ],
       "name": "chromadb",
-      "purl": "pkg:pypi/chromadb@1.5.9+soai.1",
+      "purl": "pkg:pypi/chromadb@1.5.9+soai.3",
       "scope": "required",
       "type": "library",
-      "version": "1.5.9+soai.1"
+      "version": "1.5.9+soai.3"
     },
     {
       "bom-ref": "pkg:pypi/click@8.4.2",
@@ -373,22 +300,7 @@
       "version": "0.7.1"
     },
     {
-      "bom-ref": "pkg:pypi/distro@1.9.0",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ],
-      "name": "distro",
-      "purl": "pkg:pypi/distro@1.9.0",
-      "scope": "required",
-      "type": "library",
-      "version": "1.9.0"
-    },
-    {
-      "bom-ref": "pkg:pypi/dnspython@2.9.0",
+      "bom-ref": "pkg:pypi/dnspython@2.9.2",
       "licenses": [
         {
           "license": {
@@ -397,25 +309,10 @@
         }
       ],
       "name": "dnspython",
-      "purl": "pkg:pypi/dnspython@2.9.0",
+      "purl": "pkg:pypi/dnspython@2.9.2",
       "scope": "required",
       "type": "library",
-      "version": "2.9.0"
-    },
-    {
-      "bom-ref": "pkg:pypi/durationpy@0.10",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "durationpy",
-      "purl": "pkg:pypi/durationpy@0.10",
-      "scope": "required",
-      "type": "library",
-      "version": "0.10"
+      "version": "2.9.2"
     },
     {
       "bom-ref": "pkg:pypi/fake-useragent@2.2.0",
@@ -448,7 +345,7 @@
       "version": "0.141.1"
     },
     {
-      "bom-ref": "pkg:pypi/filelock@4.2.4",
+      "bom-ref": "pkg:pypi/filelock@4.3.3",
       "licenses": [
         {
           "license": {
@@ -457,10 +354,10 @@
         }
       ],
       "name": "filelock",
-      "purl": "pkg:pypi/filelock@4.2.4",
+      "purl": "pkg:pypi/filelock@4.3.3",
       "scope": "required",
       "type": "library",
-      "version": "4.2.4"
+      "version": "4.3.3"
     },
     {
       "bom-ref": "pkg:pypi/flatbuffers@25.12.19",
@@ -478,21 +375,6 @@
       "version": "25.12.19"
     },
     {
-      "bom-ref": "pkg:pypi/frozenlist@1.8.0",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ],
-      "name": "frozenlist",
-      "purl": "pkg:pypi/frozenlist@1.8.0",
-      "scope": "required",
-      "type": "library",
-      "version": "1.8.0"
-    },
-    {
       "bom-ref": "pkg:pypi/fsspec@2026.7.0",
       "licenses": [
         {
@@ -506,21 +388,6 @@
       "scope": "required",
       "type": "library",
       "version": "2026.7.0"
-    },
-    {
-      "bom-ref": "pkg:pypi/google-auth@2.56.3",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ],
-      "name": "google-auth",
-      "purl": "pkg:pypi/google-auth@2.56.3",
-      "scope": "required",
-      "type": "library",
-      "version": "2.56.3"
     },
     {
       "bom-ref": "pkg:pypi/googleapis-common-protos@1.75.1",
@@ -761,21 +628,6 @@
       "version": "3.18"
     },
     {
-      "bom-ref": "pkg:pypi/importlib-metadata@9.0.0",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ],
-      "name": "importlib-metadata",
-      "purl": "pkg:pypi/importlib-metadata@9.0.0",
-      "scope": "required",
-      "type": "library",
-      "version": "9.0.0"
-    },
-    {
       "bom-ref": "pkg:pypi/importlib-resources@7.1.0",
       "licenses": [
         {
@@ -789,21 +641,6 @@
       "scope": "required",
       "type": "library",
       "version": "7.1.0"
-    },
-    {
-      "bom-ref": "pkg:pypi/jinja2@3.1.6",
-      "licenses": [
-        {
-          "license": {
-            "name": "BSD"
-          }
-        }
-      ],
-      "name": "jinja2",
-      "purl": "pkg:pypi/jinja2@3.1.6",
-      "scope": "required",
-      "type": "library",
-      "version": "3.1.6"
     },
     {
       "bom-ref": "pkg:pypi/jsonschema-specifications@2025.9.1",
@@ -836,21 +673,6 @@
       "version": "4.26.0"
     },
     {
-      "bom-ref": "pkg:pypi/kubernetes@36.0.3",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ],
-      "name": "kubernetes",
-      "purl": "pkg:pypi/kubernetes@36.0.3",
-      "scope": "required",
-      "type": "library",
-      "version": "36.0.3"
-    },
-    {
       "bom-ref": "pkg:pypi/lxml@6.1.1",
       "licenses": [
         {
@@ -881,21 +703,6 @@
       "version": "4.2.0"
     },
     {
-      "bom-ref": "pkg:pypi/markupsafe@3.0.3",
-      "licenses": [
-        {
-          "license": {
-            "id": "BSD-3-Clause"
-          }
-        }
-      ],
-      "name": "markupsafe",
-      "purl": "pkg:pypi/markupsafe@3.0.3",
-      "scope": "required",
-      "type": "library",
-      "version": "3.0.3"
-    },
-    {
       "bom-ref": "pkg:pypi/mdurl@0.1.2",
       "licenses": [
         {
@@ -909,6 +716,19 @@
       "scope": "required",
       "type": "library",
       "version": "0.1.2"
+    },
+    {
+      "bom-ref": "pkg:pypi/meteorjson@3.13.0",
+      "licenses": [
+        {
+          "expression": "MPL-2.0 AND (Apache-2.0 OR MIT)"
+        }
+      ],
+      "name": "meteorjson",
+      "purl": "pkg:pypi/meteorjson@3.13.0",
+      "scope": "required",
+      "type": "library",
+      "version": "3.13.0"
     },
     {
       "bom-ref": "pkg:pypi/mmh3@5.2.1",
@@ -941,21 +761,6 @@
       "version": "1.3.0"
     },
     {
-      "bom-ref": "pkg:pypi/multidict@7.1.0",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ],
-      "name": "multidict",
-      "purl": "pkg:pypi/multidict@7.1.0",
-      "scope": "required",
-      "type": "library",
-      "version": "7.1.0"
-    },
-    {
       "bom-ref": "pkg:pypi/numpy@2.5.2",
       "licenses": [
         {
@@ -984,21 +789,6 @@
       "version": "13.610.43"
     },
     {
-      "bom-ref": "pkg:pypi/oauthlib@4.0.0",
-      "licenses": [
-        {
-          "license": {
-            "id": "BSD-3-Clause"
-          }
-        }
-      ],
-      "name": "oauthlib",
-      "purl": "pkg:pypi/oauthlib@4.0.0",
-      "scope": "required",
-      "type": "library",
-      "version": "4.0.0"
-    },
-    {
       "bom-ref": "pkg:pypi/onnxruntime@1.28.0",
       "licenses": [
         {
@@ -1014,22 +804,7 @@
       "version": "1.28.0"
     },
     {
-      "bom-ref": "pkg:pypi/opencv-python@5.0.0.93",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ],
-      "name": "opencv-python",
-      "purl": "pkg:pypi/opencv-python@5.0.0.93",
-      "scope": "required",
-      "type": "library",
-      "version": "5.0.0.93"
-    },
-    {
-      "bom-ref": "pkg:pypi/opentelemetry-api@1.45.1",
+      "bom-ref": "pkg:pypi/opentelemetry-api@1.45.2",
       "licenses": [
         {
           "license": {
@@ -1038,13 +813,13 @@
         }
       ],
       "name": "opentelemetry-api",
-      "purl": "pkg:pypi/opentelemetry-api@1.45.1",
+      "purl": "pkg:pypi/opentelemetry-api@1.45.2",
       "scope": "required",
       "type": "library",
-      "version": "1.45.1"
+      "version": "1.45.2"
     },
     {
-      "bom-ref": "pkg:pypi/opentelemetry-exporter-otlp-common@0.66b1",
+      "bom-ref": "pkg:pypi/opentelemetry-exporter-otlp-common@0.66b2",
       "licenses": [
         {
           "license": {
@@ -1053,13 +828,13 @@
         }
       ],
       "name": "opentelemetry-exporter-otlp-common",
-      "purl": "pkg:pypi/opentelemetry-exporter-otlp-common@0.66b1",
+      "purl": "pkg:pypi/opentelemetry-exporter-otlp-common@0.66b2",
       "scope": "required",
       "type": "library",
-      "version": "0.66b1"
+      "version": "0.66b2"
     },
     {
-      "bom-ref": "pkg:pypi/opentelemetry-exporter-otlp-proto-common@1.45.1",
+      "bom-ref": "pkg:pypi/opentelemetry-exporter-otlp-proto-common@1.45.2",
       "licenses": [
         {
           "license": {
@@ -1068,13 +843,13 @@
         }
       ],
       "name": "opentelemetry-exporter-otlp-proto-common",
-      "purl": "pkg:pypi/opentelemetry-exporter-otlp-proto-common@1.45.1",
+      "purl": "pkg:pypi/opentelemetry-exporter-otlp-proto-common@1.45.2",
       "scope": "required",
       "type": "library",
-      "version": "1.45.1"
+      "version": "1.45.2"
     },
     {
-      "bom-ref": "pkg:pypi/opentelemetry-exporter-otlp-proto-grpc@1.45.1",
+      "bom-ref": "pkg:pypi/opentelemetry-exporter-otlp-proto-grpc@1.45.2",
       "licenses": [
         {
           "license": {
@@ -1083,13 +858,13 @@
         }
       ],
       "name": "opentelemetry-exporter-otlp-proto-grpc",
-      "purl": "pkg:pypi/opentelemetry-exporter-otlp-proto-grpc@1.45.1",
+      "purl": "pkg:pypi/opentelemetry-exporter-otlp-proto-grpc@1.45.2",
       "scope": "required",
       "type": "library",
-      "version": "1.45.1"
+      "version": "1.45.2"
     },
     {
-      "bom-ref": "pkg:pypi/opentelemetry-proto@1.45.1",
+      "bom-ref": "pkg:pypi/opentelemetry-proto@1.45.2",
       "licenses": [
         {
           "license": {
@@ -1098,13 +873,13 @@
         }
       ],
       "name": "opentelemetry-proto",
-      "purl": "pkg:pypi/opentelemetry-proto@1.45.1",
+      "purl": "pkg:pypi/opentelemetry-proto@1.45.2",
       "scope": "required",
       "type": "library",
-      "version": "1.45.1"
+      "version": "1.45.2"
     },
     {
-      "bom-ref": "pkg:pypi/opentelemetry-sdk@1.45.1",
+      "bom-ref": "pkg:pypi/opentelemetry-sdk@1.45.2",
       "licenses": [
         {
           "license": {
@@ -1113,13 +888,13 @@
         }
       ],
       "name": "opentelemetry-sdk",
-      "purl": "pkg:pypi/opentelemetry-sdk@1.45.1",
+      "purl": "pkg:pypi/opentelemetry-sdk@1.45.2",
       "scope": "required",
       "type": "library",
-      "version": "1.45.1"
+      "version": "1.45.2"
     },
     {
-      "bom-ref": "pkg:pypi/opentelemetry-semantic-conventions@0.66b1",
+      "bom-ref": "pkg:pypi/opentelemetry-semantic-conventions@0.66b2",
       "licenses": [
         {
           "license": {
@@ -1128,23 +903,10 @@
         }
       ],
       "name": "opentelemetry-semantic-conventions",
-      "purl": "pkg:pypi/opentelemetry-semantic-conventions@0.66b1",
+      "purl": "pkg:pypi/opentelemetry-semantic-conventions@0.66b2",
       "scope": "required",
       "type": "library",
-      "version": "0.66b1"
-    },
-    {
-      "bom-ref": "pkg:pypi/orjson@3.11.9",
-      "licenses": [
-        {
-          "expression": "MPL-2.0 AND (Apache-2.0 OR MIT)"
-        }
-      ],
-      "name": "orjson",
-      "purl": "pkg:pypi/orjson@3.11.9",
-      "scope": "required",
-      "type": "library",
-      "version": "3.11.9"
+      "version": "0.66b2"
     },
     {
       "bom-ref": "pkg:pypi/overrides@7.7.0",
@@ -1220,21 +982,6 @@
       "version": "1.64.1"
     },
     {
-      "bom-ref": "pkg:pypi/posthog@7.38.4",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "posthog",
-      "purl": "pkg:pypi/posthog@7.38.4",
-      "scope": "required",
-      "type": "library",
-      "version": "7.38.4"
-    },
-    {
       "bom-ref": "pkg:pypi/primp@1.3.1",
       "licenses": [
         {
@@ -1248,21 +995,6 @@
       "scope": "required",
       "type": "library",
       "version": "1.3.1"
-    },
-    {
-      "bom-ref": "pkg:pypi/propcache@0.5.2",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ],
-      "name": "propcache",
-      "purl": "pkg:pypi/propcache@0.5.2",
-      "scope": "required",
-      "type": "library",
-      "version": "0.5.2"
     },
     {
       "bom-ref": "pkg:pypi/protobuf@7.35.1",
@@ -1295,36 +1027,6 @@
       "version": "7.2.2"
     },
     {
-      "bom-ref": "pkg:pypi/pyasn1-modules@0.4.2",
-      "licenses": [
-        {
-          "license": {
-            "name": "BSD"
-          }
-        }
-      ],
-      "name": "pyasn1-modules",
-      "purl": "pkg:pypi/pyasn1-modules@0.4.2",
-      "scope": "required",
-      "type": "library",
-      "version": "0.4.2"
-    },
-    {
-      "bom-ref": "pkg:pypi/pyasn1@0.6.5",
-      "licenses": [
-        {
-          "license": {
-            "id": "BSD-2-Clause"
-          }
-        }
-      ],
-      "name": "pyasn1",
-      "purl": "pkg:pypi/pyasn1@0.6.5",
-      "scope": "required",
-      "type": "library",
-      "version": "0.6.5"
-    },
-    {
       "bom-ref": "pkg:pypi/pybase64@1.5.0",
       "licenses": [
         {
@@ -1338,21 +1040,6 @@
       "scope": "required",
       "type": "library",
       "version": "1.5.0"
-    },
-    {
-      "bom-ref": "pkg:pypi/pyclipper@1.4.0",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "pyclipper",
-      "purl": "pkg:pypi/pyclipper@1.4.0",
-      "scope": "required",
-      "type": "library",
-      "version": "1.4.0"
     },
     {
       "bom-ref": "pkg:pypi/pycparser@3.0",
@@ -1505,21 +1192,6 @@
       "version": "1.2.0"
     },
     {
-      "bom-ref": "pkg:pypi/pytesseract@0.3.13",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ],
-      "name": "pytesseract",
-      "purl": "pkg:pypi/pytesseract@0.3.13",
-      "scope": "required",
-      "type": "library",
-      "version": "0.3.13"
-    },
-    {
       "bom-ref": "pkg:pypi/python-dateutil@2.9.0.post0",
       "licenses": [
         {
@@ -1570,6 +1242,21 @@
       "version": "0.0.32"
     },
     {
+      "bom-ref": "pkg:pypi/pywinpty@3.0.5",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "pywinpty",
+      "purl": "pkg:pypi/pywinpty@3.0.5",
+      "scope": "required",
+      "type": "library",
+      "version": "3.0.5"
+    },
+    {
       "bom-ref": "pkg:pypi/pyyaml@6.0.3",
       "licenses": [
         {
@@ -1583,21 +1270,6 @@
       "scope": "required",
       "type": "library",
       "version": "6.0.3"
-    },
-    {
-      "bom-ref": "pkg:pypi/rapidocr-onnxruntime@1.2.3",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ],
-      "name": "rapidocr-onnxruntime",
-      "purl": "pkg:pypi/rapidocr-onnxruntime@1.2.3",
-      "scope": "required",
-      "type": "library",
-      "version": "1.2.3"
     },
     {
       "bom-ref": "pkg:pypi/rarfile@4.5",
@@ -1643,21 +1315,6 @@
       "version": "2026.7.19"
     },
     {
-      "bom-ref": "pkg:pypi/requests-oauthlib@2.0.0",
-      "licenses": [
-        {
-          "license": {
-            "name": "BSD"
-          }
-        }
-      ],
-      "name": "requests-oauthlib",
-      "purl": "pkg:pypi/requests-oauthlib@2.0.0",
-      "scope": "required",
-      "type": "library",
-      "version": "2.0.0"
-    },
-    {
       "bom-ref": "pkg:pypi/requests@2.34.2",
       "licenses": [
         {
@@ -1671,21 +1328,6 @@
       "scope": "required",
       "type": "library",
       "version": "2.34.2"
-    },
-    {
-      "bom-ref": "pkg:pypi/rerankers@0.10.0",
-      "licenses": [
-        {
-          "license": {
-            "name": "NOASSERTION"
-          }
-        }
-      ],
-      "name": "rerankers",
-      "purl": "pkg:pypi/rerankers@0.10.0",
-      "scope": "required",
-      "type": "library",
-      "version": "0.10.0"
     },
     {
       "bom-ref": "pkg:pypi/rich@15.0.0",
@@ -1716,21 +1358,6 @@
       "scope": "required",
       "type": "library",
       "version": "2026.6.3"
-    },
-    {
-      "bom-ref": "pkg:pypi/rsa@4.9.1",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ],
-      "name": "rsa",
-      "purl": "pkg:pypi/rsa@4.9.1",
-      "scope": "required",
-      "type": "library",
-      "version": "4.9.1"
     },
     {
       "bom-ref": "pkg:pypi/ruamel-yaml-clib@0.2.15",
@@ -1778,21 +1405,6 @@
       "version": "84.2.1"
     },
     {
-      "bom-ref": "pkg:pypi/shapely@2.1.2",
-      "licenses": [
-        {
-          "license": {
-            "name": "BSD"
-          }
-        }
-      ],
-      "name": "shapely",
-      "purl": "pkg:pypi/shapely@2.1.2",
-      "scope": "required",
-      "type": "library",
-      "version": "2.1.2"
-    },
-    {
       "bom-ref": "pkg:pypi/shellingham@1.5.4",
       "licenses": [
         {
@@ -1838,7 +1450,7 @@
       "version": "1.0.0"
     },
     {
-      "bom-ref": "pkg:pypi/soupsieve@2.9.2",
+      "bom-ref": "pkg:pypi/soupsieve@4.1",
       "licenses": [
         {
           "license": {
@@ -1847,10 +1459,10 @@
         }
       ],
       "name": "soupsieve",
-      "purl": "pkg:pypi/soupsieve@2.9.2",
+      "purl": "pkg:pypi/soupsieve@4.1",
       "scope": "required",
       "type": "library",
-      "version": "2.9.2"
+      "version": "4.1"
     },
     {
       "bom-ref": "pkg:pypi/starlette@1.6.0",
@@ -1898,26 +1510,11 @@
       "version": "9.1.4"
     },
     {
-      "bom-ref": "pkg:pypi/tika@3.3.2",
-      "licenses": [
-        {
-          "license": {
-            "name": "NOASSERTION"
-          }
-        }
-      ],
-      "name": "tika",
-      "purl": "pkg:pypi/tika@3.3.2",
-      "scope": "required",
-      "type": "library",
-      "version": "3.3.2"
-    },
-    {
       "bom-ref": "pkg:pypi/tiktoken@0.13.0",
       "licenses": [
         {
           "license": {
-            "name": "NOASSERTION"
+            "id": "MIT"
           }
         }
       ],
@@ -1926,21 +1523,6 @@
       "scope": "required",
       "type": "library",
       "version": "0.13.0"
-    },
-    {
-      "bom-ref": "pkg:pypi/tinytag@2.3.2",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "tinytag",
-      "purl": "pkg:pypi/tinytag@2.3.2",
-      "scope": "required",
-      "type": "library",
-      "version": "2.3.2"
     },
     {
       "bom-ref": "pkg:pypi/tokenizers@0.23.1",
@@ -2111,21 +1693,6 @@
       "version": "1.2.0"
     },
     {
-      "bom-ref": "pkg:pypi/websocket-client@1.9.0",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ],
-      "name": "websocket-client",
-      "purl": "pkg:pypi/websocket-client@1.9.0",
-      "scope": "required",
-      "type": "library",
-      "version": "1.9.0"
-    },
-    {
       "bom-ref": "pkg:pypi/websockets@17.0.1",
       "licenses": [
         {
@@ -2139,59 +1706,11 @@
       "scope": "required",
       "type": "library",
       "version": "17.0.1"
-    },
-    {
-      "bom-ref": "pkg:pypi/yarl@1.25.1",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ],
-      "name": "yarl",
-      "purl": "pkg:pypi/yarl@1.25.1",
-      "scope": "required",
-      "type": "library",
-      "version": "1.25.1"
-    },
-    {
-      "bom-ref": "pkg:pypi/zipp@4.1.0",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "zipp",
-      "purl": "pkg:pypi/zipp@4.1.0",
-      "scope": "required",
-      "type": "library",
-      "version": "4.1.0"
-    },
-    {
-      "bom-ref": "pkg:pypi/zstandard@0.25.0",
-      "licenses": [
-        {
-          "license": {
-            "id": "BSD-3-Clause"
-          }
-        }
-      ],
-      "name": "zstandard",
-      "purl": "pkg:pypi/zstandard@0.25.0",
-      "scope": "required",
-      "type": "library",
-      "version": "0.25.0"
     }
   ],
   "dependencies": [
     {
       "dependsOn": [
-        "pkg:pypi/aiohappyeyeballs@2.7.1",
-        "pkg:pypi/aiohttp@3.14.5",
-        "pkg:pypi/aiosignal@1.4.0",
         "pkg:pypi/aiosqlite@0.22.1",
         "pkg:pypi/annotated-doc@0.0.5",
         "pkg:pypi/annotated-types@0.8.0",
@@ -2199,31 +1718,25 @@
         "pkg:pypi/argon2-cffi-bindings@25.1.0",
         "pkg:pypi/argon2-cffi@25.1.0",
         "pkg:pypi/attrs@26.1.0",
-        "pkg:pypi/backoff@2.2.1",
         "pkg:pypi/backports-zstd@1.8.0",
         "pkg:pypi/bcrypt@5.0.0",
         "pkg:pypi/beautifulsoup4@4.15.0",
         "pkg:pypi/brotli@1.2.1",
         "pkg:pypi/build@1.5.0",
-        "pkg:pypi/cachetools@7.1.7",
         "pkg:pypi/certifi@2026.10.19",
         "pkg:pypi/cffi@2.1.1",
         "pkg:pypi/charset-normalizer@3.4.9",
-        "pkg:pypi/chromadb@1.5.9+soai.1",
+        "pkg:pypi/chromadb@1.5.9+soai.3",
         "pkg:pypi/click@8.4.2",
         "pkg:pypi/cryptography@50.0.2",
         "pkg:pypi/ddgs@9.14.4",
         "pkg:pypi/defusedxml@0.7.1",
-        "pkg:pypi/distro@1.9.0",
-        "pkg:pypi/dnspython@2.9.0",
-        "pkg:pypi/durationpy@0.10",
+        "pkg:pypi/dnspython@2.9.2",
         "pkg:pypi/fake-useragent@2.2.0",
         "pkg:pypi/fastapi@0.141.1",
-        "pkg:pypi/filelock@4.2.4",
+        "pkg:pypi/filelock@4.3.3",
         "pkg:pypi/flatbuffers@25.12.19",
-        "pkg:pypi/frozenlist@1.8.0",
         "pkg:pypi/fsspec@2026.7.0",
-        "pkg:pypi/google-auth@2.56.3",
         "pkg:pypi/googleapis-common-protos@1.75.1",
         "pkg:pypi/greenlet@3.5.5",
         "pkg:pypi/grpcio@1.83.0",
@@ -2240,46 +1753,34 @@
         "pkg:pypi/hyperframe@6.1.0",
         "pkg:pypi/icalendar@7.2.2",
         "pkg:pypi/idna@3.18",
-        "pkg:pypi/importlib-metadata@9.0.0",
         "pkg:pypi/importlib-resources@7.1.0",
-        "pkg:pypi/jinja2@3.1.6",
         "pkg:pypi/jsonschema-specifications@2025.9.1",
         "pkg:pypi/jsonschema@4.26.0",
-        "pkg:pypi/kubernetes@36.0.3",
         "pkg:pypi/lxml@6.1.1",
         "pkg:pypi/markdown-it-py@4.2.0",
-        "pkg:pypi/markupsafe@3.0.3",
         "pkg:pypi/mdurl@0.1.2",
+        "pkg:pypi/meteorjson@3.13.0",
         "pkg:pypi/mmh3@5.2.1",
         "pkg:pypi/mpmath@1.3.0",
-        "pkg:pypi/multidict@7.1.0",
         "pkg:pypi/numpy@2.5.2",
         "pkg:pypi/nvidia-ml-py@13.610.43",
-        "pkg:pypi/oauthlib@4.0.0",
         "pkg:pypi/onnxruntime@1.28.0",
-        "pkg:pypi/opencv-python@5.0.0.93",
-        "pkg:pypi/opentelemetry-api@1.45.1",
-        "pkg:pypi/opentelemetry-exporter-otlp-common@0.66b1",
-        "pkg:pypi/opentelemetry-exporter-otlp-proto-common@1.45.1",
-        "pkg:pypi/opentelemetry-exporter-otlp-proto-grpc@1.45.1",
-        "pkg:pypi/opentelemetry-proto@1.45.1",
-        "pkg:pypi/opentelemetry-sdk@1.45.1",
-        "pkg:pypi/opentelemetry-semantic-conventions@0.66b1",
-        "pkg:pypi/orjson@3.11.9",
+        "pkg:pypi/opentelemetry-api@1.45.2",
+        "pkg:pypi/opentelemetry-exporter-otlp-common@0.66b2",
+        "pkg:pypi/opentelemetry-exporter-otlp-proto-common@1.45.2",
+        "pkg:pypi/opentelemetry-exporter-otlp-proto-grpc@1.45.2",
+        "pkg:pypi/opentelemetry-proto@1.45.2",
+        "pkg:pypi/opentelemetry-sdk@1.45.2",
+        "pkg:pypi/opentelemetry-semantic-conventions@0.66b2",
         "pkg:pypi/overrides@7.7.0",
         "pkg:pypi/packaging@26.3",
         "pkg:pypi/pi-heif@1.4.0",
         "pkg:pypi/pillow@13.0.0",
         "pkg:pypi/playwright@1.64.1",
-        "pkg:pypi/posthog@7.38.4",
         "pkg:pypi/primp@1.3.1",
-        "pkg:pypi/propcache@0.5.2",
         "pkg:pypi/protobuf@7.35.1",
         "pkg:pypi/psutil@7.2.2",
-        "pkg:pypi/pyasn1-modules@0.4.2",
-        "pkg:pypi/pyasn1@0.6.5",
         "pkg:pypi/pybase64@1.5.0",
-        "pkg:pypi/pyclipper@1.4.0",
         "pkg:pypi/pycparser@3.0",
         "pkg:pypi/pydantic-core@2.46.4",
         "pkg:pypi/pydantic-settings@2.15.0",
@@ -2290,35 +1791,28 @@
         "pkg:pypi/pypdfium2@5.14.0+soai.1",
         "pkg:pypi/pypika@0.51.1",
         "pkg:pypi/pyproject-hooks@1.2.0",
-        "pkg:pypi/pytesseract@0.3.13",
         "pkg:pypi/python-dateutil@2.9.0.post0",
         "pkg:pypi/python-dotenv@1.2.3",
         "pkg:pypi/python-multipart@0.0.32",
+        "pkg:pypi/pywinpty@3.0.5",
         "pkg:pypi/pyyaml@6.0.3",
-        "pkg:pypi/rapidocr-onnxruntime@1.2.3",
         "pkg:pypi/rarfile@4.5",
         "pkg:pypi/referencing@0.37.0",
         "pkg:pypi/regex@2026.7.19",
-        "pkg:pypi/requests-oauthlib@2.0.0",
         "pkg:pypi/requests@2.34.2",
-        "pkg:pypi/rerankers@0.10.0",
         "pkg:pypi/rich@15.0.0",
         "pkg:pypi/rpds-py@2026.6.3",
-        "pkg:pypi/rsa@4.9.1",
         "pkg:pypi/ruamel-yaml-clib@0.2.15",
         "pkg:pypi/ruamel-yaml@0.19.1",
         "pkg:pypi/setuptools@84.2.1",
-        "pkg:pypi/shapely@2.1.2",
         "pkg:pypi/shellingham@1.5.4",
         "pkg:pypi/six@1.17.0",
         "pkg:pypi/socksio@1.0.0",
-        "pkg:pypi/soupsieve@2.9.2",
+        "pkg:pypi/soupsieve@4.1",
         "pkg:pypi/starlette@1.6.0",
         "pkg:pypi/sympy@1.14.0",
         "pkg:pypi/tenacity@9.1.4",
-        "pkg:pypi/tika@3.3.2",
         "pkg:pypi/tiktoken@0.13.0",
-        "pkg:pypi/tinytag@2.3.2",
         "pkg:pypi/tokenizers@0.23.1",
         "pkg:pypi/tqdm@4.70.1",
         "pkg:pypi/truststore@0.10.4",
@@ -2330,25 +1824,9 @@
         "pkg:pypi/uvicorn@0.52.1",
         "pkg:pypi/uvloop@0.22.1",
         "pkg:pypi/watchfiles@1.2.0",
-        "pkg:pypi/websocket-client@1.9.0",
-        "pkg:pypi/websockets@17.0.1",
-        "pkg:pypi/yarl@1.25.1",
-        "pkg:pypi/zipp@4.1.0",
-        "pkg:pypi/zstandard@0.25.0"
+        "pkg:pypi/websockets@17.0.1"
       ],
-      "ref": "pkg:generic/soai@1.4.2"
-    },
-    {
-      "dependsOn": [],
-      "ref": "pkg:pypi/aiohappyeyeballs@2.7.1"
-    },
-    {
-      "dependsOn": [],
-      "ref": "pkg:pypi/aiohttp@3.14.5"
-    },
-    {
-      "dependsOn": [],
-      "ref": "pkg:pypi/aiosignal@1.4.0"
+      "ref": "pkg:generic/soai@2.0.0"
     },
     {
       "dependsOn": [],
@@ -2380,10 +1858,6 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/backoff@2.2.1"
-    },
-    {
-      "dependsOn": [],
       "ref": "pkg:pypi/backports-zstd@1.8.0"
     },
     {
@@ -2404,10 +1878,6 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/cachetools@7.1.7"
-    },
-    {
-      "dependsOn": [],
       "ref": "pkg:pypi/certifi@2026.10.19"
     },
     {
@@ -2420,7 +1890,7 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/chromadb@1.5.9+soai.1"
+      "ref": "pkg:pypi/chromadb@1.5.9+soai.3"
     },
     {
       "dependsOn": [],
@@ -2440,15 +1910,7 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/distro@1.9.0"
-    },
-    {
-      "dependsOn": [],
-      "ref": "pkg:pypi/dnspython@2.9.0"
-    },
-    {
-      "dependsOn": [],
-      "ref": "pkg:pypi/durationpy@0.10"
+      "ref": "pkg:pypi/dnspython@2.9.2"
     },
     {
       "dependsOn": [],
@@ -2460,7 +1922,7 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/filelock@4.2.4"
+      "ref": "pkg:pypi/filelock@4.3.3"
     },
     {
       "dependsOn": [],
@@ -2468,15 +1930,7 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/frozenlist@1.8.0"
-    },
-    {
-      "dependsOn": [],
       "ref": "pkg:pypi/fsspec@2026.7.0"
-    },
-    {
-      "dependsOn": [],
-      "ref": "pkg:pypi/google-auth@2.56.3"
     },
     {
       "dependsOn": [],
@@ -2544,15 +1998,7 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/importlib-metadata@9.0.0"
-    },
-    {
-      "dependsOn": [],
       "ref": "pkg:pypi/importlib-resources@7.1.0"
-    },
-    {
-      "dependsOn": [],
-      "ref": "pkg:pypi/jinja2@3.1.6"
     },
     {
       "dependsOn": [],
@@ -2564,10 +2010,6 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/kubernetes@36.0.3"
-    },
-    {
-      "dependsOn": [],
       "ref": "pkg:pypi/lxml@6.1.1"
     },
     {
@@ -2576,11 +2018,11 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/markupsafe@3.0.3"
+      "ref": "pkg:pypi/mdurl@0.1.2"
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/mdurl@0.1.2"
+      "ref": "pkg:pypi/meteorjson@3.13.0"
     },
     {
       "dependsOn": [],
@@ -2592,10 +2034,6 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/multidict@7.1.0"
-    },
-    {
-      "dependsOn": [],
       "ref": "pkg:pypi/numpy@2.5.2"
     },
     {
@@ -2604,47 +2042,35 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/oauthlib@4.0.0"
-    },
-    {
-      "dependsOn": [],
       "ref": "pkg:pypi/onnxruntime@1.28.0"
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/opencv-python@5.0.0.93"
+      "ref": "pkg:pypi/opentelemetry-api@1.45.2"
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/opentelemetry-api@1.45.1"
+      "ref": "pkg:pypi/opentelemetry-exporter-otlp-common@0.66b2"
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/opentelemetry-exporter-otlp-common@0.66b1"
+      "ref": "pkg:pypi/opentelemetry-exporter-otlp-proto-common@1.45.2"
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/opentelemetry-exporter-otlp-proto-common@1.45.1"
+      "ref": "pkg:pypi/opentelemetry-exporter-otlp-proto-grpc@1.45.2"
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/opentelemetry-exporter-otlp-proto-grpc@1.45.1"
+      "ref": "pkg:pypi/opentelemetry-proto@1.45.2"
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/opentelemetry-proto@1.45.1"
+      "ref": "pkg:pypi/opentelemetry-sdk@1.45.2"
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/opentelemetry-sdk@1.45.1"
-    },
-    {
-      "dependsOn": [],
-      "ref": "pkg:pypi/opentelemetry-semantic-conventions@0.66b1"
-    },
-    {
-      "dependsOn": [],
-      "ref": "pkg:pypi/orjson@3.11.9"
+      "ref": "pkg:pypi/opentelemetry-semantic-conventions@0.66b2"
     },
     {
       "dependsOn": [],
@@ -2668,15 +2094,7 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/posthog@7.38.4"
-    },
-    {
-      "dependsOn": [],
       "ref": "pkg:pypi/primp@1.3.1"
-    },
-    {
-      "dependsOn": [],
-      "ref": "pkg:pypi/propcache@0.5.2"
     },
     {
       "dependsOn": [],
@@ -2688,19 +2106,7 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/pyasn1-modules@0.4.2"
-    },
-    {
-      "dependsOn": [],
-      "ref": "pkg:pypi/pyasn1@0.6.5"
-    },
-    {
-      "dependsOn": [],
       "ref": "pkg:pypi/pybase64@1.5.0"
-    },
-    {
-      "dependsOn": [],
-      "ref": "pkg:pypi/pyclipper@1.4.0"
     },
     {
       "dependsOn": [],
@@ -2744,10 +2150,6 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/pytesseract@0.3.13"
-    },
-    {
-      "dependsOn": [],
       "ref": "pkg:pypi/python-dateutil@2.9.0.post0"
     },
     {
@@ -2760,11 +2162,11 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/pyyaml@6.0.3"
+      "ref": "pkg:pypi/pywinpty@3.0.5"
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/rapidocr-onnxruntime@1.2.3"
+      "ref": "pkg:pypi/pyyaml@6.0.3"
     },
     {
       "dependsOn": [],
@@ -2780,15 +2182,7 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/requests-oauthlib@2.0.0"
-    },
-    {
-      "dependsOn": [],
       "ref": "pkg:pypi/requests@2.34.2"
-    },
-    {
-      "dependsOn": [],
-      "ref": "pkg:pypi/rerankers@0.10.0"
     },
     {
       "dependsOn": [],
@@ -2797,10 +2191,6 @@
     {
       "dependsOn": [],
       "ref": "pkg:pypi/rpds-py@2026.6.3"
-    },
-    {
-      "dependsOn": [],
-      "ref": "pkg:pypi/rsa@4.9.1"
     },
     {
       "dependsOn": [],
@@ -2816,10 +2206,6 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/shapely@2.1.2"
-    },
-    {
-      "dependsOn": [],
       "ref": "pkg:pypi/shellingham@1.5.4"
     },
     {
@@ -2832,7 +2218,7 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/soupsieve@2.9.2"
+      "ref": "pkg:pypi/soupsieve@4.1"
     },
     {
       "dependsOn": [],
@@ -2848,15 +2234,7 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/tika@3.3.2"
-    },
-    {
-      "dependsOn": [],
       "ref": "pkg:pypi/tiktoken@0.13.0"
-    },
-    {
-      "dependsOn": [],
-      "ref": "pkg:pypi/tinytag@2.3.2"
     },
     {
       "dependsOn": [],
@@ -2904,28 +2282,12 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:pypi/websocket-client@1.9.0"
-    },
-    {
-      "dependsOn": [],
       "ref": "pkg:pypi/websockets@17.0.1"
-    },
-    {
-      "dependsOn": [],
-      "ref": "pkg:pypi/yarl@1.25.1"
-    },
-    {
-      "dependsOn": [],
-      "ref": "pkg:pypi/zipp@4.1.0"
-    },
-    {
-      "dependsOn": [],
-      "ref": "pkg:pypi/zstandard@0.25.0"
     }
   ],
   "metadata": {
     "component": {
-      "bom-ref": "pkg:generic/soai@1.4.2",
+      "bom-ref": "pkg:generic/soai@2.0.0",
       "description": "Smart Orchestrator for Artificial Intelligence",
       "licenses": [
         {
@@ -2935,9 +2297,9 @@
         }
       ],
       "name": "SoAI",
-      "purl": "pkg:generic/soai@1.4.2",
+      "purl": "pkg:generic/soai@2.0.0",
       "type": "application",
-      "version": "1.4.2"
+      "version": "2.0.0"
     },
     "properties": [
       {
@@ -2946,7 +2308,7 @@
       },
       {
         "name": "soai:sbom:delivery",
-        "value": "installed into the managed runtime environment at first start"
+        "value": "installed into the managed runtime environment; selected patched wheels are shipped"
       },
       {
         "name": "soai:sbom:frontend-components",
@@ -2960,7 +2322,7 @@
       ]
     }
   },
-  "serialNumber": "urn:uuid:73c16492-e175-59d5-84e1-2dbe87542f8a",
+  "serialNumber": "urn:uuid:aa3cb120-9fe2-528f-be09-24834eb2cef2",
   "specVersion": "1.6",
   "version": 1
 }

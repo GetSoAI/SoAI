@@ -3,16 +3,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from core.config.protocols import ConfigProtocol
-from core.notifications.notification_contracts import NotificationType
-from core.users.user_id import is_strict_user_id
 from core.validation.booleans import parse_bool
-from database.repositories.users.automation_run_completion_notification_delivery import (
-    emit_automation_run_completion_notification_if_enabled,
-)
 from database.repositories.users.automation_run_terminal_transitions import (
     sync_complete_run_terminal,
 )
@@ -22,11 +16,13 @@ from database.repositories.users.automation_run_transitions import (
 from database.repositories.users.domain_event_outbox_dispatch_signal import (
     notify_domain_event_outbox_dispatch_requested,
 )
+from database.repositories.users.notifications_value_validation import (
+    read_max_notifications_per_user,
+)
 
 if TYPE_CHECKING:
     from typing import Literal
 
-    from core.notifications.protocols_database import DatabaseNotificationsProtocol
     from core.types.json import JSONDict
     from database.repositories.dependencies import DatabaseRepositoryDependencies
 
@@ -51,39 +47,8 @@ def _read_automation_run_notification_emission_settings(
     return bool(emit_notifications)
 
 
-async def _emit_completion_notifications_for_records(
-    database_notifications: DatabaseNotificationsProtocol,
-    run_records: Sequence[JSONDict],
-    *,
-    emit_notifications: bool,
-    fallback_run_id: str,
-    fallback_user_id: int,
-    notification_type: NotificationType,
-    status_message: str | None,
-) -> None:
-    if not emit_notifications:
-        return
-    for run_record in run_records:
-        run_id_value = run_record.get("run_id")
-        notification_run_id = run_id_value if isinstance(run_id_value, str) else fallback_run_id
-        user_id_value = run_record.get("user_id")
-        notification_user_id = (
-            user_id_value if is_strict_user_id(user_id_value) else fallback_user_id
-        )
-        await emit_automation_run_completion_notification_if_enabled(
-            database_notifications,
-            run_record,
-            emit_notifications=True,
-            run_id=notification_run_id,
-            user_id=notification_user_id,
-            notification_type=notification_type,
-            status_message=status_message,
-        )
-
-
 async def _complete_automation_run_terminal(
     deps: DatabaseRepositoryDependencies,
-    database_notifications: DatabaseNotificationsProtocol,
     config: ConfigProtocol,
     *,
     run_id: str,
@@ -92,7 +57,6 @@ async def _complete_automation_run_terminal(
     final_status: AutomationRunTerminalStatus,
     status_message: str | None,
     result_excerpt: str | None,
-    notification_type: NotificationType,
 ) -> JSONDict | None:
     emit_notifications = _read_automation_run_notification_emission_settings(config)
     result = await deps.core.writer.queue_write_operation(
@@ -103,24 +67,15 @@ async def _complete_automation_run_terminal(
         final_status,
         status_message,
         result_excerpt,
+        read_max_notifications_per_user(config) if emit_notifications else None,
     )
     if isinstance(result, dict):
         notify_domain_event_outbox_dispatch_requested(deps.event_bus)
-        await _emit_completion_notifications_for_records(
-            database_notifications,
-            (result,),
-            emit_notifications=emit_notifications,
-            fallback_run_id=run_id,
-            fallback_user_id=user_id,
-            notification_type=notification_type,
-            status_message=status_message,
-        )
     return result
 
 
 async def complete_automation_run_completed(
     deps: DatabaseRepositoryDependencies,
-    database_notifications: DatabaseNotificationsProtocol,
     config: ConfigProtocol,
     *,
     run_id: str,
@@ -130,7 +85,6 @@ async def complete_automation_run_completed(
 ) -> JSONDict | None:
     return await _complete_automation_run_terminal(
         deps,
-        database_notifications,
         config,
         run_id=run_id,
         user_id=user_id,
@@ -138,13 +92,11 @@ async def complete_automation_run_completed(
         final_status="completed",
         status_message=None,
         result_excerpt=result_excerpt,
-        notification_type=NotificationType.SUCCESS,
     )
 
 
 async def complete_automation_run_cancelled(
     deps: DatabaseRepositoryDependencies,
-    database_notifications: DatabaseNotificationsProtocol,
     config: ConfigProtocol,
     *,
     run_id: str,
@@ -155,7 +107,6 @@ async def complete_automation_run_cancelled(
 ) -> JSONDict | None:
     return await _complete_automation_run_terminal(
         deps,
-        database_notifications,
         config,
         run_id=run_id,
         user_id=user_id,
@@ -163,13 +114,11 @@ async def complete_automation_run_cancelled(
         final_status="cancelled",
         status_message=status_message,
         result_excerpt=result_excerpt,
-        notification_type=NotificationType.WARNING,
     )
 
 
 async def complete_automation_run_error(
     deps: DatabaseRepositoryDependencies,
-    database_notifications: DatabaseNotificationsProtocol,
     config: ConfigProtocol,
     *,
     run_id: str,
@@ -180,7 +129,6 @@ async def complete_automation_run_error(
 ) -> JSONDict | None:
     return await _complete_automation_run_terminal(
         deps,
-        database_notifications,
         config,
         run_id=run_id,
         user_id=user_id,
@@ -188,13 +136,11 @@ async def complete_automation_run_error(
         final_status="error",
         status_message=status_message,
         result_excerpt=result_excerpt,
-        notification_type=NotificationType.ERROR,
     )
 
 
 async def complete_automation_run_abandoned(
     deps: DatabaseRepositoryDependencies,
-    database_notifications: DatabaseNotificationsProtocol,
     config: ConfigProtocol,
     *,
     run_id: str,
@@ -205,7 +151,6 @@ async def complete_automation_run_abandoned(
 ) -> JSONDict | None:
     return await _complete_automation_run_terminal(
         deps,
-        database_notifications,
         config,
         run_id=run_id,
         user_id=user_id,
@@ -213,13 +158,11 @@ async def complete_automation_run_abandoned(
         final_status="abandoned",
         status_message=status_message,
         result_excerpt=result_excerpt,
-        notification_type=NotificationType.WARNING,
     )
 
 
 async def mark_restarted_running_automation_runs(
     deps: DatabaseRepositoryDependencies,
-    database_notifications: DatabaseNotificationsProtocol,
     config: ConfigProtocol,
     *,
     now_ms: int,
@@ -230,16 +173,8 @@ async def mark_restarted_running_automation_runs(
         sync_mark_restarted_running_runs,
         now_ms,
         status_message,
+        read_max_notifications_per_user(config) if emit_notifications else None,
     )
     if result:
         notify_domain_event_outbox_dispatch_requested(deps.event_bus)
-    await _emit_completion_notifications_for_records(
-        database_notifications,
-        result,
-        emit_notifications=emit_notifications,
-        fallback_run_id="",
-        fallback_user_id=0,
-        notification_type=NotificationType.ERROR,
-        status_message=status_message,
-    )
     return result

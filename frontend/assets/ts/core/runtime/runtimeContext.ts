@@ -3,17 +3,13 @@
 
 import { assertNonEmptyString } from '@core/assertions.ts';
 import { constants, TIMEOUTS } from '@core/constants.ts';
-import { createDiagnostics, createModuleLogger, type DiagnosticsResult, type LogLevel, type ModuleLogger } from '@core/moduleContext.ts';
-import { getServiceContainer } from '@core/serviceContainer.ts';
-import { isFiniteNumber, isString } from '@core/typeGuards.ts';
+import { createModuleLogger, type LogLevel, type ModuleLogger } from '@core/moduleContext.ts';
+import { getServiceContainer, isCanonicalServiceId } from '@core/serviceContainer.ts';
+import { isFiniteNumber } from '@core/typeGuards.ts';
 
 interface DiagnosticsOptions {
     timeoutMs?: number | undefined;
     defaultLevel?: LogLevel | undefined;
-}
-
-interface ModuleLoggerOptions {
-    defaultLevel?: LogLevel;
 }
 
 const getConstants = (): typeof constants => {
@@ -29,8 +25,6 @@ const getCoreTimeout = (key: TimeoutKey): number => {
     if (isFiniteNumber(value) && value > 0) return value;
     throw new Error(`Timeout configuration missing for ${String(key)}`);
 };
-
-const isCanonicalServiceId = (value: string): boolean => value.startsWith('core.') || value.startsWith('features.') || value.startsWith('pages.');
 
 const assertKernelServiceId = (identifier: string): string => {
     const token = assertNonEmptyString(identifier, 'Service identifier');
@@ -69,17 +63,6 @@ function resolveOptionalKernelService(identifier: string): KernelServiceValue | 
 
 const createKernelResolver = (): ((identifier: string) => KernelServiceValue) => (identifier) => resolveKernelService(identifier);
 
-const ensureDiagnostics = (name: string, options: DiagnosticsOptions = {}): DiagnosticsResult => {
-    const merged = { ...options };
-    if (!isFiniteNumber(merged.timeoutMs) || merged.timeoutMs <= 0) {
-        merged.timeoutMs = getCoreTimeout('CORE_MODULES');
-    }
-    if (!isString(merged.defaultLevel) || !merged.defaultLevel) {
-        merged.defaultLevel = 'warn';
-    }
-    return createDiagnostics(name, merged);
-};
-
 function waitForKernelService<TServiceName extends KernelServiceId>(identifier: TServiceName, options?: { timeoutMs?: number | undefined }): Promise<SoAIServiceRegistry[TServiceName]>;
 function waitForKernelService(identifier: string, options?: { timeoutMs?: number | undefined }): Promise<KernelServiceValue>;
 function waitForKernelService(identifier: string, options: { timeoutMs?: number | undefined } = {}): Promise<KernelServiceValue> {
@@ -90,13 +73,6 @@ function waitForKernelService(identifier: string, options: { timeoutMs?: number 
     return serviceContainer.waitFor(token, { timeoutMs });
 }
 
-const waitForKernelServices = (identifiers: string[], options: { timeoutMs?: number | undefined } = {}): Promise<KernelServiceValue[]> => {
-    const serviceContainer = getServiceContainer();
-    const rawTimeoutMs = options.timeoutMs;
-    const timeoutMs = typeof rawTimeoutMs === 'number' && Number.isFinite(rawTimeoutMs) && rawTimeoutMs > 0 ? rawTimeoutMs : getCoreTimeout('CORE_MODULES');
-    return Promise.all(identifiers.map((identifier) => serviceContainer.waitFor(assertKernelServiceId(identifier), { timeoutMs })));
-};
+export { createKernelResolver, createModuleLogger, getConstants, getCoreTimeout, hasKernelService, resolveOptionalKernelService, resolveKernelService, waitForKernelService };
 
-export { createKernelResolver, createModuleLogger, ensureDiagnostics, getConstants, getCoreTimeout, hasKernelService, resolveOptionalKernelService, resolveKernelService, waitForKernelService, waitForKernelServices };
-
-export type { LogLevel, DiagnosticsOptions, ModuleLoggerOptions, ModuleLogger, TimeoutKey };
+export type { LogLevel, DiagnosticsOptions, ModuleLogger, TimeoutKey };

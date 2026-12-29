@@ -5,8 +5,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from core.openai.token_accounting import PromptOccupancy, count_history_prompt_occupancy
-from features.agent.runtime.request_messages import strip_internal_message_metadata
+from core.openai.token_accounting import PromptOccupancy, count_prompt_occupancy
+from features.agent.runtime.tool_schema_disclosure import prepare_provider_request
 
 if TYPE_CHECKING:
     from core.openai.token_counter import PromptTokenCounter
@@ -29,10 +29,11 @@ def count_compaction_history_occupancy(
     message_history: list[JSONDict],
     token_estimation_profile: TokenEstimationProfile | None = None,
 ) -> PromptOccupancy:
-    return count_history_prompt_occupancy(
+    request_payload = dict(base_request_payload)
+    request_payload["messages"] = message_history
+    return count_prompt_occupancy(
         prompt_token_counter=prompt_token_counter,
-        base_request_payload=base_request_payload,
-        message_history=strip_internal_message_metadata(message_history),
+        request_payload=prepare_provider_request(request_payload),
         token_estimation_profile=token_estimation_profile,
     )
 

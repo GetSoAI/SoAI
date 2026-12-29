@@ -166,4 +166,4 @@ class HistoryChartRuntime implements HistoryChartRuntimeContract {
 }
 
 export { HistoryChartRuntime };
-export type { ChartFactory, HistoryChartDataTransformsModule, HistoryChartDefaults, HistoryChartInstance, HistoryChartOhlcModule, HistoryChartRuntimeConfig, HistoryChartRuntimeContract, InitializeChartOptions, LoadChartDefaultsOptions, ResolvePointBudgetOptions };
+export type { HistoryChartRuntimeConfig };

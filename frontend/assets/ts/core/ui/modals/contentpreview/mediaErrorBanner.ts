@@ -3,11 +3,13 @@
 
 import { i18n } from '@core/i18n/index.ts';
 
-const createMediaErrorBanner = (documentRef: Document): HTMLElement => {
+const createMediaErrorBanner = (surface: HTMLElement): HTMLElement => {
+    const documentRef = surface.ownerDocument;
     const banner = documentRef.createElement('div');
     banner.className = 'content-preview-media-error u-hidden';
     banner.setAttribute('role', 'alert');
     banner.setAttribute('aria-live', 'polite');
+    banner.setAttribute('aria-hidden', 'true');
     const title = documentRef.createElement('div');
     title.className = 'content-preview-media-error-title';
     title.textContent = i18n.t('contentPreview.errors.loadFailedTitle');
@@ -16,7 +18,15 @@ const createMediaErrorBanner = (documentRef: Document): HTMLElement => {
     message.textContent = i18n.t('contentPreview.errors.loadFailedMessage');
     banner.appendChild(title);
     banner.appendChild(message);
+    surface.appendChild(banner);
     return banner;
+};
+
+const createMediaPreviewSurface = (element: HTMLElement): HTMLDivElement => {
+    const surface = element.ownerDocument.createElement('div');
+    surface.className = 'content-preview-media-surface';
+    surface.appendChild(element);
+    return surface;
 };
 
 const showMediaError = (banner: HTMLElement): void => {
@@ -43,15 +53,26 @@ const wireMediaErrorBannerForMediaElement = (element: HTMLMediaElement, banner: 
     };
 };
 
-const wireMediaErrorBannerForIframe = (iframe: HTMLIFrameElement, banner: HTMLElement): (() => void) => {
-    const onLoad = (): void => hideMediaError(banner);
+const wireMediaErrorBannerForIframe = (iframe: HTMLIFrameElement, banner: HTMLElement, type: 'pdf' | 'embed'): (() => void) => {
+    let blocked = false;
+    const onViolation = (event: SecurityPolicyViolationEvent): void => {
+        if (event.effectiveDirective === 'frame-src' && event.blockedURI === iframe.src && event.disposition !== 'report') {
+            blocked = true;
+            showMediaError(banner);
+        }
+    };
+    const onLoad = (): void => {
+        if (type === 'embed' && !blocked) hideMediaError(banner);
+    };
     const onError = (): void => showMediaError(banner);
+    iframe.ownerDocument.addEventListener('securitypolicyviolation', onViolation);
     iframe.addEventListener('load', onLoad);
     iframe.addEventListener('error', onError);
     return (): void => {
+        iframe.ownerDocument.removeEventListener('securitypolicyviolation', onViolation);
         iframe.removeEventListener('load', onLoad);
         iframe.removeEventListener('error', onError);
     };
 };
 
-export { createMediaErrorBanner, hideMediaError, showMediaError, wireMediaErrorBannerForIframe, wireMediaErrorBannerForMediaElement };
+export { createMediaErrorBanner, createMediaPreviewSurface, hideMediaError, showMediaError, wireMediaErrorBannerForIframe, wireMediaErrorBannerForMediaElement };

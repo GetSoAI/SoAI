@@ -7,7 +7,9 @@ import asyncio
 from typing import TYPE_CHECKING
 
 from core.concurrency.cancellation_cleanup import cancellation_cleanup
+from core.errors.backend_lifecycle import BackendRebootRequired
 from core.errors.exceptions import SoAIError, StateError
+from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.events.completion_waiting import await_publication_receipt
 from core.events.types_plugins import (
     InstallPluginBackendCommand,
@@ -15,9 +17,13 @@ from core.events.types_plugins import (
     UpdatePluginBackendCommand,
 )
 from core.logging.trace import get_logger
-from core.runtime.network_policy import is_offline_mode_enabled
+from core.runtime.network_policy import OfflineModeError, is_offline_mode_enabled
 from core.runtime.request_context import RequestContext
-from core.tasks.protocols import TaskRegistryProtocol
+from plugins.actions.backend_install_checkpoints import (
+    execute_install_callback,
+    prepare_backend_install,
+    suspend_backend_install,
+)
 from plugins.actions.backend_lifecycle_backend_actions import (
     execute_backend_action,
     finalize_successful_backend_action,
@@ -45,6 +51,7 @@ from plugins.actions.backend_update_verification import (
 from plugins.actions.progress import (
     send_completion_with_task,
     send_progress_with_task,
+    send_unexpected_error_completion_for_plugin_manager,
 )
 from plugins.manager.capability_support import supports_plugin_capability_from_instance
 from plugins.manager.policy import LifecycleActionPolicy
@@ -68,7 +75,6 @@ async def _require_lifecycle_action_allowed_or_respond(
     action: str,
     reply_channel: asyncio.Queue[Event] | None,
     task_id: str | None,
-    task_registry: TaskRegistryProtocol,
     mutation_fencing_token: int | None,
 ) -> bool:
     if action not in {"install_backend", "update_backend"}:
@@ -77,16 +83,12 @@ async def _require_lifecycle_action_allowed_or_respond(
         return True
     if task_id is None:
         return False
-    await send_completion_with_task(
+    await send_unexpected_error_completion_for_plugin_manager(
+        manager,
         reply_channel,
         task_id,
-        success=False,
-        message="Backend install/update is disabled because SYSTEM.RUNTIME.STAY_OFFLINE is enabled.",
+        OfflineModeError("Backend installation and updates are disabled in offline mode."),
         mutation_fencing_token=mutation_fencing_token,
-        task_registry=task_registry,
-        send_task_complete_event_callable=(
-            manager.dependencies.infrastructure.task_helpers.send_task_complete_event
-        ),
     )
     return False
 
@@ -131,7 +133,7 @@ async def execute_lifecycle_task(
     is_part_of_delete: bool = False,
     task_id: str | None = None,
     progress_mapper: Callable[[int], int] | None = None,
-) -> bool:
+) -> bool | None:
     logger = get_logger(LOGGER_NAME)
     plugin_name, reply_channel, context = (
         command.plugin_name,
@@ -168,12 +170,12 @@ async def execute_lifecycle_task(
         action=action,
         reply_channel=reply_channel,
         task_id=task_id,
-        task_registry=task_registry,
         mutation_fencing_token=mutation_fencing_token,
     ):
         return False
     plugin_instance = None
     failure: Exception | None = None
+    finalized_backend_is_current = False
     error_context: LifecycleErrorContext = {
         "action": action,
         "display_name": display_name,
@@ -188,6 +190,7 @@ async def execute_lifecycle_task(
         "mutation_fencing_token": mutation_fencing_token,
     }
     try:
+        manager.state.catalog.installed_backends.invalidate(plugin_name)
         if not isinstance(command, UpdatePluginBackendCommand):
             await manager.dependencies.databases.plugins.invalidate_backend_update(plugin_name)
         plugin_instance = await manager.require_loaded_plugin(plugin_name, auto_load=True)
@@ -223,12 +226,28 @@ async def execute_lifecycle_task(
                     raise StateError(
                         "Interrupted backend update requires repair; mutation was not repeated."
                     )
-        success = recovered_callback or await execute_backend_action(
-            action=action,
-            command=command,
-            plugin_instance=plugin_instance,
-            output_callback=output_progress.output_callback,
-        )
+        prepared = None
+        if isinstance(command, InstallPluginBackendCommand):
+            prepared = await prepare_backend_install(manager, command, plugin_instance, task_id)
+        installation = None if prepared is None else prepared[0]
+        try:
+            if prepared is not None and isinstance(command, InstallPluginBackendCommand):
+                success = await execute_install_callback(
+                    manager, command, *prepared, plugin_instance, output_progress.output_callback
+                )
+            else:
+                success = recovered_callback or await execute_backend_action(
+                    action=action,
+                    command=command,
+                    plugin_instance=plugin_instance,
+                    output_callback=output_progress.output_callback,
+                )
+        except BackendRebootRequired:
+            if action != "install_backend" or not isinstance(command, InstallPluginBackendCommand):
+                raise
+            await output_progress.flush()
+            await suspend_backend_install(manager, command, plugin_instance, installation)
+            return None
         if not success:
             raise StateError(
                 f"Action '{action}' failed during execution, plugin returned unsuccessful.",
@@ -239,6 +258,7 @@ async def execute_lifecycle_task(
             await validate_updated_backend(manager, command, plugin_instance)
         if isinstance(command, RemovePluginBackendCommand):
             await finalize_successful_model_removal(manager, command)
+        manager.state.catalog.installed_backends.invalidate(plugin_name)
         if not is_part_of_delete:
             await finalize_successful_backend_action(
                 manager=manager,
@@ -266,11 +286,17 @@ async def execute_lifecycle_task(
                     task_registry=manager.dependencies.infrastructure.task_registry,
                     send_task_complete_event_callable=manager.dependencies.infrastructure.task_helpers.send_task_complete_event,
                 )
+            finalized_backend_is_current = True
             return True
     except asyncio.CancelledError:
         try:
             if isinstance(command, UpdatePluginBackendCommand):
                 await cancellation_cleanup(contain_backend_update(manager, command))
+                plugin_instance = await cancellation_cleanup(
+                    manager.require_loaded_plugin(
+                        plugin_name, auto_load=True, already_serialized=True
+                    )
+                )
             await cancellation_cleanup(
                 handle_lifecycle_cancelled(
                     manager,
@@ -283,9 +309,11 @@ async def execute_lifecycle_task(
             failure = exception
         else:
             raise
-    except (SoAIError, TimeoutError) as exception:
+    except HANDLED_RUNTIME_EXCEPTIONS as exception:
         failure = exception
     finally:
+        if not finalized_backend_is_current:
+            manager.state.catalog.installed_backends.invalidate(plugin_name)
         await output_progress.flush()
     if failure is not None:
         if isinstance(command, UpdatePluginBackendCommand):

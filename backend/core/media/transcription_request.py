@@ -17,6 +17,7 @@ from core.media.types import TranscriptionResult
 
 if TYPE_CHECKING:
     from core.files.types import ParseExecutionContext, ParseProgressCallback
+    from core.media.media_source import MediaFileSource
     from core.media.protocols import MediaTranscriptionRuntimeProtocol
 
 __all__ = (
@@ -42,15 +43,18 @@ async def request_media_transcription(
     runtime: MediaTranscriptionRuntimeProtocol,
     *,
     context: ParseExecutionContext,
+    source: MediaFileSource,
     duration_seconds: float,
+    stream_index: int,
     selector: str,
     progress_callback: ParseProgressCallback | None,
 ) -> TranscriptionResult:
     return await await_media_operation(
         runtime.transcribe(
             MediaTranscriptionRequest(
-                source_path=context.source_path,
+                source=source,
                 duration_seconds=duration_seconds,
+                stream_index=stream_index,
                 selector=selector,
                 options=SpeechTranscriptionOptions(
                     task=SpeechTask.TRANSCRIBE,
@@ -71,7 +75,9 @@ async def request_document_transcription(
     runtime: MediaTranscriptionRuntimeProtocol,
     *,
     context: ParseExecutionContext,
+    source: MediaFileSource,
     duration_seconds: float,
+    stream_index: int,
     selector: str,
     progress_callback: ParseProgressCallback | None,
 ) -> DocumentTranscription:
@@ -79,7 +85,9 @@ async def request_document_transcription(
         result = await request_media_transcription(
             runtime,
             context=context,
+            source=source,
             duration_seconds=duration_seconds,
+            stream_index=stream_index,
             selector=selector,
             progress_callback=progress_callback,
         )

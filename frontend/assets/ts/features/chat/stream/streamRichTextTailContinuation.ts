@@ -3,11 +3,11 @@
 
 import { resolveAll } from '@core/dom/dom.ts';
 import { prefersReducedMotion } from '@core/animations/prefersReducedMotion.ts';
-import { appendWordGroupNode, releaseStreamingContinuation, retireStreamingRevealElement, splitTextIntoWordGroups, STREAM_WORD_CONTINUATION_ATTRIBUTE, STREAM_WORD_CONTINUATION_SELECTOR } from '@features/chat/stream/streamingTextFadeWrap.ts';
-
-const STREAMING_TAIL_ATTRIBUTE = 'data-stream-text-tail';
+import { prepareStreamingMarkdown } from '@core/richtextrenderer/streamingMarkdownPresentation.ts';
+import { projectStreamingRichTextBlocks, resolveStreamingMutableRenderSource, streamingTextHasDeferredReferences } from '@core/richtextrenderer/streamingBlockProjection.ts';
+import { isTableRowStartLine } from '@core/richtextrenderer/richTextBlockSyntax.ts';
+import { appendWordGroupNode, releaseStreamingContinuation, splitTextIntoWordGroups, STREAM_WORD_CONTINUATION_ATTRIBUTE, STREAM_WORD_CONTINUATION_SELECTOR } from '@features/chat/stream/streamingTextFadeWrap.ts';
 const TAIL_OWNER_SELECTOR = 'a, img, pre, code, .message-code-block, .markdown-table-scroll, table, .mermaid-container, .chat-inline-media-card[data-inline-media-card="1"]';
-const STREAMING_TAIL_SELECTOR = `[${STREAMING_TAIL_ATTRIBUTE}="true"]`;
 
 type StreamingPlainTextTailPatchResult = {
     patched: boolean;
@@ -40,6 +40,21 @@ const resolveInlineContinuationTail = (settled: HTMLElement): HTMLElement | null
     return marker?.tagName.toLowerCase() === 'span' && !isUnsafeContinuationTail(marker) ? marker : null;
 };
 
+const resolveStreamingTailContinuation = (tail: HTMLElement, source: string): HTMLElement | null => {
+    const marker = resolveInlineContinuationTail(tail);
+    if (marker === null) return null;
+    if (tail.lastElementChild?.matches('.footnotes-section')) {
+        if (tail.lastElementChild.previousElementSibling?.tagName !== 'P') return null;
+        const paragraph = source.slice(source.lastIndexOf('\n\n') + 2);
+        if (!projectStreamingRichTextBlocks(paragraph).plainTextAppendSafe) return null;
+        source = paragraph;
+    }
+    const text = marker.textContent ?? '';
+    if (text.length === 0 || marker.closest('blockquote') !== null || !source.endsWith(text) || source.endsWith('\\') || source.endsWith('`') || isTableRowStartLine(source.slice(source.lastIndexOf('\n') + 1)) || resolveStreamingMutableRenderSource(source) !== source || streamingTextHasDeferredReferences(source)) return null;
+    const presentation = prepareStreamingMarkdown(source, false);
+    return presentation.pendingHeader === null && presentation.source === source ? marker : null;
+};
+
 const appendStreamingTailText = (target: HTMLElement, appendText: string): void => {
     const parent = target.parentNode;
     if (parent === null) {
@@ -57,24 +72,26 @@ const appendStreamingTailText = (target: HTMLElement, appendText: string): void 
         }
         groupIndex = 1;
     }
-    const fragment = target.ownerDocument.createDocumentFragment();
-    const appendedRevealElements: HTMLElement[] = [];
+    const doc = target.ownerDocument;
+    const fragment = doc.createDocumentFragment();
     let nextContinuation: HTMLElement | null = null;
+    if (groupIndex < groups.length && !prefersReducedMotion(target)) {
+        nextContinuation = appendWordGroupNode(fragment, doc, groups.slice(groupIndex).join(''));
+        groupIndex = groups.length;
+    }
     for (; groupIndex < groups.length; groupIndex += 1) {
-        const appended = appendWordGroupNode(fragment, target.ownerDocument, groups[groupIndex] ?? '');
-        if (appended !== null) {
-            appendedRevealElements.push(appended);
-            nextContinuation = appended;
+        const group = groups[groupIndex] ?? '';
+        if (groupIndex === groups.length - 1 && group.trim().length > 0) {
+            nextContinuation = doc.createElement('span');
+            nextContinuation.textContent = group;
+            fragment.appendChild(nextContinuation);
+        } else {
+            fragment.appendChild(doc.createTextNode(group));
         }
     }
+    nextContinuation?.setAttribute(STREAM_WORD_CONTINUATION_ATTRIBUTE, 'true');
     parent.appendChild(fragment);
     if (nextContinuation !== null) {
-        nextContinuation.setAttribute(STREAM_WORD_CONTINUATION_ATTRIBUTE, 'true');
-        if (prefersReducedMotion(nextContinuation)) {
-            for (const appendedRevealElement of appendedRevealElements) {
-                retireStreamingRevealElement(appendedRevealElement);
-            }
-        }
         releaseStreamingContinuation(target);
     }
 };
@@ -91,5 +108,5 @@ const patchStreamingPlainTextContinuation = (inputArguments: { tail: HTMLElement
     return { patched: true, updated: true };
 };
 
-export { patchStreamingPlainTextContinuation, STREAMING_TAIL_ATTRIBUTE, TAIL_OWNER_SELECTOR, STREAMING_TAIL_SELECTOR };
+export { appendStreamingTailText, resolveStreamingTailContinuation, patchStreamingPlainTextContinuation, TAIL_OWNER_SELECTOR };
 export type { StreamingPlainTextTailPatchResult };

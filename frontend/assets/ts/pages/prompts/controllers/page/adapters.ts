@@ -2,18 +2,24 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { ResourceIncomingValue } from '@core/data/ClientDataHub.ts';
+import { readDecodedModelCollection } from '@core/models/decodedModelCollection.ts';
+import { resolveModelAlias, resolveOpenAiEndpointModelId } from '@core/models/modelIdentity.ts';
+import { MODELS } from '@core/realtime/streammanager/resources/ids.ts';
+import { errorHandler } from '@core/errorHandler.ts';
+import { ensureError } from '@core/errors/coerce.ts';
 import { hasWebuiAction } from '@core/access/webuiPermissions.ts';
 import type { SaveController } from '@core/save/public.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { createCardPageController, type CardPageController } from '@core/routing/pages/collections/cardgridpage/public.ts';
 import { promptsPageConfig } from '@core/routing/pages/collections/collectionPageConfig.ts';
 import { isPlainObject } from '@core/typeGuards.ts';
+import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { ColorToolkitHost } from '@core/ui/colorToolkitBase.ts';
 import { requireContentPreviewModalService } from '@core/ui/modals/contentpreview/service.ts';
 import type { PromptPreviewHost } from '@features/prompts/public.ts';
 import { formatRelativeTime } from '@pages/prompts/mappers/mappers.ts';
-import type { PromptEnhancerHost } from '@pages/prompts/controllers/promptenhancer/types.ts';
-import { createPromptRecord, requirePromptsApi, updatePromptRecord } from '@pages/prompts/controllers/page/promptRecordManager.ts';
+import type { PromptEnhancerHost, PromptEnhancerModelLabels } from '@pages/prompts/controllers/promptenhancer/types.ts';
+import { createPromptRecord, requirePromptsApi } from '@pages/prompts/controllers/page/promptRecordManager.ts';
 import type { PromptCardHost } from '@pages/prompts/rendering/CardRenderer.ts';
 import type { PromptsRuntimeCore, PromptsRuntimeOwners } from '@pages/prompts/controllers/page/contracts.ts';
 import type { PromptEnhancerController } from '@pages/prompts/controllers/promptenhancer/service/PromptEnhancerController.ts';
@@ -24,7 +30,7 @@ const createPromptsCardHost = (host: PromptsPageAdaptersHost, colorToolkit: impo
     dom: { createFragment: (html) => host.owners.dom.createFragment(html) },
     sanitizeClassName: (className, type) => host.owners.services.sanitizeClassName(className, type),
     normalizePromptColor: (value) => colorToolkit.normalize(value),
-    formatDate: (timestamp) => formatRelativeTime(timestamp),
+    formatDate: (timestamp, compact) => formatRelativeTime(timestamp, compact),
     renderColorPicker: (color, options) => colorToolkit.renderPicker(color, options)
 });
 
@@ -55,6 +61,45 @@ const createPromptsPromptPreviewHost = (host: PromptsPageAdaptersHost, promptEnh
     promptEnhancer
 });
 
+const indexPromptEnhancerModelLabels = (payload: JsonValue): ReadonlyMap<string, string> => {
+    const aliases = new Map<string, string[]>();
+    for (const model of readDecodedModelCollection(payload) ?? []) {
+        const modelId = resolveOpenAiEndpointModelId(model);
+        aliases.set(modelId, [...(aliases.get(modelId) ?? []), resolveModelAlias(model)]);
+    }
+    return new Map([...aliases].flatMap(([modelId, [alias, ...duplicates]]): Array<[string, string]> => (alias && duplicates.length === 0 ? [[modelId, alias]] : [])));
+};
+
+const createPromptsPromptEnhancerModelLabels = (host: PromptsPageAdaptersHost): PromptEnhancerModelLabels => {
+    let indexedPayload: JsonValue | null = null;
+    let labels: ReadonlyMap<string, string> = new Map();
+    return {
+        resolve: (modelId) => {
+            const payload = host.owners.streaming.runtime().resources.getResource(MODELS) ?? [];
+            if (payload !== indexedPayload) {
+                indexedPayload = payload;
+                labels = indexPromptEnhancerModelLabels(payload);
+            }
+            return labels.get(modelId) ?? modelId;
+        },
+        subscribe: (listener) => {
+            let active = true;
+            let unsubscribe: (() => void) | null = null;
+            void hasWebuiAction('MODEL_READ')
+                .then((permitted) => {
+                    if (active && permitted) unsubscribe = host.owners.streaming.subscribeResourceValue(MODELS, () => listener());
+                })
+                .catch((error) => {
+                    if (active) errorHandler.warn('PromptEnhancer', 'Model labels could not be loaded', ensureError(error));
+                });
+            return () => {
+                active = false;
+                unsubscribe?.();
+            };
+        }
+    };
+};
+
 const createPromptsPromptEnhancerHost = (host: PromptsPageAdaptersHost): PromptEnhancerHost => ({
     owner: host.owners.services.mountScope,
     pageDom: host.owners.pageDom,
@@ -70,7 +115,6 @@ const createPromptsPromptEnhancerHost = (host: PromptsPageAdaptersHost): PromptE
         return normalized;
     },
     createPrompt: async (payload) => createPromptRecord(host, { name: payload.name, content: payload.content, color: payload.color ?? null }, 'PromptEnhancer.createPrompt'),
-    updatePrompt: async (id, payload) => updatePromptRecord(host, id, { name: payload.name, content: payload.content, color: payload.color ?? null }, 'PromptEnhancer.updatePrompt'),
     runTask: (name, task, options) => host.owners.streaming.runTask(name, task, options),
     fetchModelCatalog: async (signal) => ((await hasWebuiAction('OPENAI_API')) ? host.owners.api.openai.models({ signal }) : null),
     subscribeUiPreferenceChanges: (listener) => host.owners.storage.subscribeUiPreferenceChanges(listener),
@@ -79,8 +123,7 @@ const createPromptsPromptEnhancerHost = (host: PromptsPageAdaptersHost): PromptE
     downloadTextFile: (content, filename, mimeType) => host.operations.downloadTextFile(content, filename, mimeType),
     copyPromptContent: (content) => host.operations.copyPromptContent(content),
     buildPromptFilename: (name) => host.operations.ensureDataAdapter().buildPromptFilename(name),
-    closePromptView: () => requireContentPreviewModalService().close(),
-    getViewedPromptId: () => host.state.viewedPromptId
+    closePromptView: () => requireContentPreviewModalService().close()
 });
 
 const createPromptsCardController = (host: PromptsPageAdaptersHost, normalizeId: (item: ResourceIncomingValue) => string | null): CardPageController =>
@@ -114,5 +157,5 @@ const createPromptsCardController = (host: PromptsPageAdaptersHost, normalizeId:
         }
     );
 
-export { createPromptsCardController, createPromptsCardHost, createPromptsColorToolkitHost, createPromptsPromptEnhancerHost, createPromptsPromptPreviewHost };
+export { createPromptsCardController, createPromptsCardHost, createPromptsColorToolkitHost, createPromptsPromptEnhancerHost, createPromptsPromptEnhancerModelLabels, createPromptsPromptPreviewHost };
 export type { PromptsPageAdaptersHost };

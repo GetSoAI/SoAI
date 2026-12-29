@@ -10,6 +10,8 @@ import { applyUserSession } from '@core/auth/state.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { i18n } from '@core/i18n/index.ts';
+import { beginAuthenticationAttempt, isAuthenticationAttemptCurrent, type AuthenticationAttempt } from '@core/auth/authenticationAdmission.ts';
+import { createAbortError, isAbortError } from '@core/errors/abort.ts';
 
 const resolveRejectedLogin = (error: Error): LoginResult => {
     if (!(error instanceof APIError)) {
@@ -34,30 +36,40 @@ const resolveRejectedLogin = (error: Error): LoginResult => {
     return { status: 'rejected', error: i18n.t('login.errors.loginFailed') };
 };
 
-const activateIssuedSession = async (state: AuthManagerStateHandle, resolveApi: AuthManagerServiceResolver['resolveApi'], resolveStorage: AuthManagerServiceResolver['resolveStorage'], expectedEpoch: number): Promise<WebuiUser> => {
+const activateIssuedSession = async (state: AuthManagerStateHandle, resolveApi: AuthManagerServiceResolver['resolveApi'], resolveStorage: AuthManagerServiceResolver['resolveStorage'], attempt: AuthenticationAttempt): Promise<WebuiUser> => {
+    if (!isAuthenticationAttemptCurrent(state, attempt)) throw createAbortError('Authentication attempt was superseded');
     const api = await resolveApi();
+    if (!isAuthenticationAttemptCurrent(state, attempt)) throw createAbortError('Authentication attempt was superseded');
     const user = await api.webui.auth.getMe({ authTransitionOwned: true });
-    const wasApplied = await applyUserSession(state, user, resolveStorage, undefined, expectedEpoch);
+    const wasApplied = await applyUserSession(state, user, resolveStorage, undefined, attempt.authEpoch, 'cookie-transition', attempt);
     if (!wasApplied) {
+        if (!isAuthenticationAttemptCurrent(state, attempt)) throw createAbortError('Authentication attempt was superseded');
         throw new Error('Authenticated session response did not contain a valid user');
     }
     return user;
 };
 
-const loginAuthManager = async (state: AuthManagerStateHandle, username: string, password: string, resolveApi: AuthManagerServiceResolver['resolveApi'], resolveStorage: AuthManagerServiceResolver['resolveStorage'], expectedEpoch: number = state.authEpoch): Promise<LoginResult> => {
-    const api = await resolveApi();
+const loginAuthManager = async (state: AuthManagerStateHandle, username: string, password: string, resolveApi: AuthManagerServiceResolver['resolveApi'], resolveStorage: AuthManagerServiceResolver['resolveStorage'], attempt: AuthenticationAttempt = beginAuthenticationAttempt(state)): Promise<LoginResult> => {
     try {
-        await api.webui.auth.login(username, password);
-    } catch (error) {
-        return resolveRejectedLogin(ensureError(error));
-    }
+        const api = await resolveApi();
+        if (!isAuthenticationAttemptCurrent(state, attempt)) return { status: 'sessionActivationFailed', error: i18n.t('common.cancellation.cancelled') };
+        try {
+            await api.webui.auth.login(username, password);
+        } catch (error) {
+            if (!isAuthenticationAttemptCurrent(state, attempt)) return { status: 'sessionActivationFailed', error: i18n.t('common.cancellation.cancelled') };
+            return resolveRejectedLogin(ensureError(error));
+        }
 
-    try {
-        const activeUser = await activateIssuedSession(state, resolveApi, resolveStorage, expectedEpoch);
-        return { status: 'authenticated', user: activeUser };
-    } catch (error) {
-        errorHandler.warn(AUTH_TAG, 'Login succeeded but session activation failed', ensureError(error));
-        return { status: 'sessionActivationFailed', error: i18n.t('login.errors.sessionActivationFailed') };
+        try {
+            const activeUser = await activateIssuedSession(state, resolveApi, resolveStorage, attempt);
+            return { status: 'authenticated', user: activeUser };
+        } catch (error) {
+            if (isAbortError(error)) return { status: 'sessionActivationFailed', error: i18n.t('common.cancellation.cancelled') };
+            errorHandler.warn(AUTH_TAG, 'Login succeeded but session activation failed', ensureError(error));
+            return { status: 'sessionActivationFailed', error: i18n.t('login.errors.sessionActivationFailed') };
+        }
+    } finally {
+        state.authenticationAttempts.complete(attempt.run);
     }
 };
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { i18n } from '@core/i18n/index.ts';
+import { resolveProviderStatusErrorMessage } from '@core/models/providerSetupErrors.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { formatNullableEpochMsMinuteWithFallback } from '@core/primitives/dateTime.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
@@ -39,20 +40,19 @@ const resolveProviderAvailabilityTone = (status: ProviderAvailabilityStatus): Pr
     return 'neutral';
 };
 
-const buildProviderAvailabilityPresentation = (status: ProviderAvailabilityStatus, lastError: string | null, lastCheckedAtMs: number | null): ProviderAvailabilityPresentation => {
+const buildProviderAvailabilityPresentation = (status: ProviderAvailabilityStatus, errorPayload: JsonValue | null | undefined, lastCheckedAtMs: number | null): ProviderAvailabilityPresentation => {
     const tone = resolveProviderAvailabilityTone(status);
     return {
         statusLabel: resolveProviderAvailabilityLabel(status),
         statusClassName: `provider-status-badge provider-status-badge--${tone}`,
         checkedLabel: formatNullableEpochMsMinuteWithFallback(lastCheckedAtMs, i18n.t('common.notAvailable')),
-        errorLabel: lastError ?? i18n.t('common.notAvailable'),
+        errorLabel: resolveProviderStatusErrorMessage(status, errorPayload) ?? i18n.t('common.notAvailable'),
         tone
     };
 };
 
 const normalizeProviderRecord = (record: ExternalProviderRecord): ProviderData => {
     const lastStatus = readProviderAvailabilityStatus(record.lastStatus);
-    const lastError = record.lastError;
     const lastCheckedAtMs = record.lastCheckedAtMs;
     return {
         id: readRequiredTrimmedStringValue(record.id, 'Provider id'),
@@ -61,9 +61,8 @@ const normalizeProviderRecord = (record: ExternalProviderRecord): ProviderData =
         revision: record.revision,
         apiUrl: readRequiredTrimmedStringValue(record.apiUrl, 'Provider apiUrl'),
         lastStatus: lastStatus,
-        lastError: lastError,
         lastCheckedAtMs: lastCheckedAtMs,
-        availability: buildProviderAvailabilityPresentation(lastStatus, lastError, lastCheckedAtMs)
+        availability: buildProviderAvailabilityPresentation(lastStatus, record.lastErrorPayload, lastCheckedAtMs)
     };
 };
 

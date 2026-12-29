@@ -38,11 +38,28 @@ const appendActionIcon = (doc: Document, element: HTMLAnchorElement | HTMLButton
     element.appendChild(icon);
 };
 
-const createOpenButton = (doc: Document, action: InlineMediaOpenAction, options: { iconName?: IconName } = {}): HTMLButtonElement => {
+type CardOpenAction = InlineMediaOpenAction | ((element: HTMLButtonElement) => void);
+
+const setOpenAction = (element: HTMLButtonElement, action: CardOpenAction): void => {
+    if (typeof action === 'function') action(element);
+    else applyChatMultimediaPreviewOpenActionDataset(element, action);
+};
+
+const createClickableTextExcerpt = (doc: Document, excerptText: string, openAction: CardOpenAction): HTMLButtonElement => {
+    const excerpt = doc.createElement('button');
+    excerpt.type = 'button';
+    excerpt.className = 'chat-inline-media-card__excerpt chat-inline-media-card__excerpt--clickable';
+    excerpt.textContent = excerptText;
+    setOpenAction(excerpt, openAction);
+    excerpt.setAttribute('aria-label', i18n.t('common.view'));
+    return excerpt;
+};
+
+const createOpenButton = (doc: Document, action: CardOpenAction, options: { iconName?: IconName } = {}): HTMLButtonElement => {
     const button = doc.createElement('button');
     button.type = 'button';
     button.className = 'ui-icon-button ui-icon-button-small ui-variant-neutral chat-inline-media-card__action chat-inline-media-card__action--icon chat-inline-media-card__open';
-    applyChatMultimediaPreviewOpenActionDataset(button, action);
+    setOpenAction(button, action);
     const label = i18n.t('common.view');
     setLabeledActionAttributes(button, label);
     appendActionIcon(doc, button, options.iconName ?? 'external-link');
@@ -180,4 +197,4 @@ const createOpenFilesFolderSettingsButton = (doc: Document): HTMLButtonElement =
     return button;
 };
 
-export { appendInlineMediaDownloadAction, appendInlineMediaSourceActions, createCopyButton, createLinkAction, createOpenButton, createOpenFilesFolderSettingsButton, createOpenSourceAction };
+export { appendInlineMediaDownloadAction, appendInlineMediaSourceActions, createCopyButton, createClickableTextExcerpt, createLinkAction, createOpenButton, createOpenFilesFolderSettingsButton, createOpenSourceAction };

@@ -1,0 +1,123 @@
+/* SoAI - Image comparison in the content preview [frontend/assets/css/components/modals/content-preview-comparison.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    .content-preview-modal .content-preview-comparison-toolbar:not([hidden]) {
+        display: flex;
+        flex: 0 1 auto;
+        align-items: center;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+        gap: var(--control-action-gap);
+        min-inline-size: 0;
+    }
+
+    .content-preview-modal .content-preview-comparison-toolbar > * {
+        max-inline-size: 100%;
+    }
+
+    .content-preview-comparison-status.is-loading {
+        position: absolute;
+        inset: 0;
+        z-index: var(--z-raised);
+        inline-size: max-content;
+        block-size: max-content;
+        margin: auto;
+        padding: var(--space-1) var(--space-2);
+        border-radius: var(--border-radius);
+        background: var(--glass-surface-strong);
+        pointer-events: none;
+    }
+
+    .content-preview-modal .content-preview-comparison-stage:not([hidden]) {
+        position: relative;
+        display: grid;
+        place-items: center;
+        container-type: size;
+        flex: 1;
+        min-block-size: max(var(--control-height), calc(32 * var(--ui-viewport-height-unit)));
+        overflow: hidden;
+        background: var(--glass-surface-darker);
+    }
+
+    .content-preview-modal .content-preview-comparison-images {
+        --comparison-position: 50%;
+
+        position: absolute;
+        inset: 0;
+        direction: ltr;
+    }
+
+    .content-preview-modal .content-preview-comparison-images > .content-preview-comparison-viewport,
+    .content-preview-comparison-layers,
+    .content-preview-comparison-original-layer,
+    .content-preview-comparison-modified-layer {
+        position: absolute;
+        inset: 0;
+    }
+
+    .content-preview-comparison-layers img {
+        position: absolute;
+        inset: 0 auto auto 0;
+        inline-size: var(--comparison-width);
+        block-size: var(--comparison-height);
+        object-fit: contain;
+        transform-origin: 0 0;
+        transform: var(--comparison-transform);
+        user-select: none;
+        pointer-events: none;
+    }
+
+    .content-preview-comparison-layers:is(.is-animating, .is-gesturing) img {
+        will-change: transform;
+    }
+
+    .content-preview-comparison-stage[data-mode='original'] .content-preview-comparison-modified-layer,
+    .content-preview-comparison-stage[data-mode='modified'] .content-preview-comparison-original-layer {
+        visibility: hidden;
+    }
+
+    .content-preview-comparison-stage[data-mode='split'] .content-preview-comparison-original-layer {
+        clip-path: inset(0 calc(100% - var(--comparison-position)) 0 0);
+    }
+
+    .content-preview-comparison-stage[data-mode='split'] .content-preview-comparison-modified-layer {
+        clip-path: inset(0 0 0 var(--comparison-position));
+    }
+
+    .content-preview-modal .content-preview-comparison-seam {
+        --comparison-seam-width: var(--space-3);
+
+        inset-block: 0;
+        inset-inline-start: clamp(0%, calc(var(--comparison-position) - var(--comparison-seam-width) / 2), calc(100% - var(--comparison-seam-width)));
+        inline-size: var(--comparison-seam-width);
+        cursor: col-resize;
+        touch-action: none;
+    }
+
+    .content-preview-modal .content-preview-comparison-divider {
+        position: absolute;
+        inset: 0;
+        inline-size: 100%;
+        block-size: 100%;
+        margin: 0;
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    @container ui-viewport (height <= 480px) {
+        .content-preview-modal .content-preview-comparison-stage:not([hidden]) {
+            min-block-size: var(--control-height);
+        }
+
+        .content-preview-image-viewer:has(> .content-preview-comparison-stage:not([hidden])) .content-preview-image-info-metadata {
+            display: none;
+        }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        body:not(.reduce-motions) .content-preview-comparison-images:not([hidden]) {
+            animation: effect-fade-enter var(--duration-150) var(--ease-out) both;
+        }
+    }
+}

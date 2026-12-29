@@ -16,8 +16,11 @@ from core.events.types_models_requests import (
     InferenceRequestReceived,
     TextToSpeechRequestReceived,
 )
+from core.media.vision_encoded_allowance import decode_vision_encoded_allowances
+from core.media.vision_image_policy import decode_vision_image_policies
 from core.orchestrator.types import MCPToolContext
 from core.runtime.request_context import RequestContext
+from core.studio.execution_policy import resolve_task_image_execution
 from core.tasks.task import Task
 from core.types.json import JSONValue, is_json_dict
 from core.validation.integers import is_strict_int
@@ -136,6 +139,12 @@ def _build_request_context(task: Task) -> RequestContext:
     workspace_value = payload.get("agent_workspace_path")
     agent_workspace_path = workspace_value if isinstance(workspace_value, str) else None
     return RequestContext(
+        vision_encoded_allowances=decode_vision_encoded_allowances(
+            payload.get("vision_encoded_allowances", [])
+        ),
+        vision_image_policies=decode_vision_image_policies(
+            payload.get("vision_image_policies", [])
+        ),
         trace_id=trace_id_value,
         client_ip=client_ip,
         user_id=user_id,
@@ -151,7 +160,12 @@ def _build_request_context(task: Task) -> RequestContext:
 
 
 def restore_durable_inference_event(task: Task) -> Task:
+    execution = resolve_task_image_execution(task)
+    if execution is not None and not execution.can_replay:
+        raise StateError("Image execution requires settlement before durable request replay.")
     context = task.require_orchestration_context()
+    if context.translation_checkpoint is not None and not context.translation_checkpoint.can_replay:
+        raise StateError("Translation execution requires settlement before durable replay.")
     if context.event is not None:
         return task
     if not context.request_payload:

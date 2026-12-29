@@ -22,8 +22,8 @@ interface WidgetStructureInput {
 const isLongDeviceName = (name: string): boolean => name.length > 30;
 
 const applyWidgetSize = (container: HTMLElement, size: { WIDTH: number; HEIGHT: number }): void => {
-    dom.setStyle(container, '--hardware-widget-width', `${size.WIDTH}px`);
-    dom.setStyle(container, '--hardware-widget-height', `${size.HEIGHT}px`);
+    dom.setStyle(container, '--layout-hardware-widget-width', `${size.WIDTH}px`);
+    dom.setStyle(container, '--layout-hardware-widget-height', `${size.HEIGHT}px`);
 };
 
 const applyWidgetManufacturerClass = (container: HTMLElement, name: string | undefined): void => {
@@ -70,12 +70,9 @@ const createMetricRows = (
     const metricValues: Record<string, HTMLElement> = {};
     const metricIndicators: Record<string, HTMLElement> = {};
     Object.keys(parameters.metricsConfig).forEach((key: string) => {
-        if (!parameters.availableMetrics.includes(key)) {
-            return;
-        }
-
         const row = createElement('div', 'hardware-widget__metric-row');
         row.dataset['metric'] = key;
+        row.classList.toggle('u-hidden', !parameters.availableMetrics.includes(key));
 
         const labelWrapper = createElement('div', 'hardware-widget__metric-label-wrapper');
         const labelChip = createElement('div', 'hardware-widget__metric-label-chip');

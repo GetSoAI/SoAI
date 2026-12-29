@@ -5,13 +5,20 @@
     .ui-button {
         gap: var(--space-2);
         padding: var(--space-2) var(--space-4);
-        font-size: var(--font-size-sm);
+        font-size: var(--control-font-size);
         font-weight: 500;
         line-height: var(--line-height-body-compact);
         border-radius: var(--border-radius);
         overflow: hidden;
 
         --button-icon-scale: 0.15;
+        --button-icon-size: calc(1em + (var(--button-icon-scale) * 1rem));
+    }
+
+    button:is([aria-haspopup='true'], [aria-haspopup='menu'], [aria-haspopup='listbox']):not(.ui-round-button),
+    :where(select):not([multiple]) {
+        background-image: var(--control-button-raised-surface);
+        background-clip: padding-box;
     }
 
     .ui-button svg {

@@ -174,6 +174,8 @@ export const settleUserStoppedTurn = (context: ChatUIManagerContext): void => {
 };
 
 export const resolveComposerControlState = (context: ChatUIManagerContext): ChatComposerControlState => {
+    const draft = context.dependencies.session.privateDraft?.();
+    if (draft) return { isExecuting: false, isChatStreaming: false, streamLifecycle: 'inactive', actionMode: 'send', isDispatchingInput: false, canStopHandoff: false, hasText: draft.composer.hasText, canStop: false, canSend: draft.composer.canSend, canQueue: false };
     const conversationId = toTrimmedString(context.dependencies.session.getCurrentConversationId());
     const isExecuting = resolveConversationExecutionState(context, conversationId);
     const admission = resolveTurnAdmissionState(context, conversationId);

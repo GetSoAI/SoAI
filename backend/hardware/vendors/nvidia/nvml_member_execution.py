@@ -75,6 +75,7 @@ def preflight_nvml_control_record(
     *,
     resolver: NvmlNativeFunctionResolverProtocol | None,
     goal: Literal["requested", "original"],
+    confirmed_resets: tuple[str, ...] = (),
 ) -> tuple[GPUControlPreflightRejection | None, tuple[Exception, ...]]:
     native_failures: tuple[type[Exception], ...] = (
         module.NVMLError,
@@ -87,7 +88,13 @@ def preflight_nvml_control_record(
             if member.backend != "nvml":
                 continue
             observed = read_nvml_control_member(
-                module, bound.handle, member, record, resolver, goal
+                module,
+                bound.handle,
+                member,
+                record,
+                resolver,
+                goal,
+                confirmed_resets=confirmed_resets,
             )
             if not nvml_precondition_matches(member, observed, goal):
                 failures = (
@@ -130,10 +137,20 @@ def invoke_nvml_prepared_member(
     member: GPURecoveryMember,
     resolver: NvmlNativeFunctionResolverProtocol | None,
     goal: Literal["requested", "original"],
+    *,
+    confirmed_resets: tuple[str, ...] = (),
 ) -> GPUControlMemberInvocation:
     if member.member_id == "application_clocks":
         return invoke_nvml_application_pair(
-            module, record, prepared, recovery, token, member, resolver, goal
+            module,
+            record,
+            prepared,
+            recovery,
+            token,
+            member,
+            resolver,
+            goal,
+            confirmed_resets=confirmed_resets,
         )
     if token.thread_event.is_set():
         return GPUControlMemberInvocation(
@@ -253,10 +270,14 @@ def read_nvml_control_member(
     record: GPURecoveryRecord,
     resolver: NvmlNativeFunctionResolverProtocol | None,
     goal: Literal["requested", "original"],
+    *,
+    confirmed_resets: tuple[str, ...] = (),
 ) -> NvmlControlObservation:
     if member.member_id == "application_clocks":
         pair = application_clock_members(record)
-        return read_nvml_application_observations(module, handle, record, goal)[pair.index(member)]
+        return read_nvml_application_observations(
+            module, handle, record, goal, confirmed_resets=confirmed_resets
+        )[pair.index(member)]
     if goal == "original":
         if member.field == "power_limit":
             return read_nvml_original_power_member(module, handle, member)

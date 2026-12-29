@@ -16,8 +16,6 @@
 
     .chat-attach-knowledge-documents-list,
     .chat-attach-draft-attachment-list {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr);
         gap: var(--space-2);
         align-items: stretch;
     }
@@ -56,7 +54,7 @@
         border: var(--border-width-1) solid var(--glass-border-subtle);
         border-radius: var(--border-radius);
         background: var(--glass-surface-light);
-        transition: border-color var(--transition-fast);
+        transition: var(--transition-surface-color);
     }
 
     .chat-attach-modal .ui-modal-tab-panel :is(.rag-document-item, .chat-attach-draft-attachment-row):is(:hover, :focus-within) {
@@ -118,7 +116,7 @@
     .chat-attach-modal .ui-modal-tab-panel .rag-document-progress-bar {
         height: 100%;
         border-radius: var(--border-radius);
-        background: var(--soai-progress-color);
+        background-color: var(--soai-progress-color);
         transition: width var(--transition-normal);
     }
 
@@ -156,23 +154,6 @@
         border-top: var(--border-width-1) solid var(--glass-border-subtle);
         color: var(--text-secondary);
         font-size: var(--font-size-xs);
-    }
-
-    @container (width >= 640px) {
-        .chat-attach-knowledge-documents-list,
-        .chat-attach-draft-attachment-list {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-    }
-
-    @container (width >= 960px) {
-        .chat-attach-knowledge-documents-list {
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-        }
-
-        .chat-attach-draft-attachment-list {
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-        }
     }
 
     @container ui-viewport (width <= 480px) {

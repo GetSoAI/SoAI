@@ -1,6 +1,7 @@
 /* SoAI - Routed page scoped DOM query and mutation ownership [frontend/assets/ts/core/routing/pages/basepagecore/PageDom.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { normalizeScopedDataAttributeName } from '@core/dom/attributes.ts';
 import { getDomUpdateService, type DOMTarget, type DOMUpdateService } from '@core/dom/dom.ts';
 import type { DomPropertyMap, DomPropertyValue } from '@core/dom/propertyValues.ts';
 import { resolvePageUiElement, resolvePageUiElements } from '@core/routing/pages/basepagecore/selectors.ts';
@@ -15,21 +16,6 @@ interface PageDomHtmlOptions {
     escape?: boolean;
     context?: Element | null;
 }
-
-const normalizeDataAttributeName = (name: string): string => {
-    let normalized = String(name || '').trim();
-    if (!normalized) {
-        return '';
-    }
-    normalized = normalized.startsWith('data-') ? normalized.slice(5) : normalized;
-    normalized = normalized
-        .replace(/[_\s]+/g, '-')
-        .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
-        .replace(/-+/g, '-')
-        .replace(/^-+/, '')
-        .toLowerCase();
-    return normalized ? `data-${normalized}` : '';
-};
 
 class PageDom {
     readonly #controls: PageDomControls;
@@ -146,7 +132,7 @@ class PageDom {
     }
 
     setDataAttribute(target: DOMTarget, name: string, value: string | null, context?: Element | null): void {
-        const attribute = normalizeDataAttributeName(name);
+        const attribute = normalizeScopedDataAttributeName(name);
         if (attribute) {
             this.updateAttribute(target, attribute, value, context);
         }
@@ -156,7 +142,7 @@ class PageDom {
         if (!isHTMLElement(target)) {
             return null;
         }
-        const attribute = normalizeDataAttributeName(name);
+        const attribute = normalizeScopedDataAttributeName(name);
         return attribute ? target.getAttribute(attribute) : null;
     }
 

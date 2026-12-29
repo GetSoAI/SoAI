@@ -15,7 +15,6 @@ import { canManagePluginBackends } from '@core/plugins/backendUpdateAccess.ts';
 import { loadWebuiPermissionsSnapshot } from '@core/access/webuiPermissions.ts';
 import type { BackendUpdateAccess } from '@core/plugins/backendUpdates.ts';
 import { ChangeNotificationSource } from '@core/primitives/changeNotificationSource.ts';
-import { getRestartState, subscribeRestartState } from '@core/restartStateService.ts';
 import { requireTaskOperationsApi } from '@core/tasks/serviceAccess.ts';
 
 const PLUGINS_VIEW_MODE_STORAGE_KEY = 'soai.plugins.viewMode';
@@ -49,7 +48,7 @@ class PluginsPageSession {
     }
 
     subscribeBackendUpdateAccess(listener: () => void): () => void {
-        const disposers = [this.#backendUpdateChanges.subscribe(listener), subscribeRestartState(listener, { immediate: false }), requireTaskOperationsApi().subscribeOperations({}, listener)];
+        const disposers = [this.#backendUpdateChanges.subscribe(listener), requireTaskOperationsApi().subscribeOperations({}, listener)];
         return () => {
             for (const dispose of disposers) dispose();
         };
@@ -82,7 +81,6 @@ class PluginsPageSession {
         return {
             canAdminister: this.canAdministerPlugins,
             online: isJsonObject(runtime) && runtime['STAY_OFFLINE'] === false,
-            restartPending: getRestartState().required,
             catalogFresh: this.catalogStore.isFresh(),
             operationActive: requireTaskOperationsApi().getOperations({ pluginName: plugin.name }).length > 0
         };

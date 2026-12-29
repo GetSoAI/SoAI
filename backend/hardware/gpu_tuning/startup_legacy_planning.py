@@ -4,7 +4,10 @@
 from __future__ import annotations
 
 from core.errors.exceptions import StateError, ValidationError
-from core.hardware.gpu_control_operation_types import GPUControlPreflightRejection
+from core.hardware.gpu_control_operation_types import (
+    GPUClockCombinationUnsupportedError,
+    GPUControlPreflightRejection,
+)
 from core.hardware.gpu_physical_identity import GPUInventoryReadState, GPUPhysicalDevice
 from core.hardware.gpu_recovery_records import (
     GPUOriginalObservationState,
@@ -12,10 +15,14 @@ from core.hardware.gpu_recovery_records import (
     GPUStartupLegacyRecoveryRecord,
     GPUStartupRecoveryRecord,
 )
-from core.hardware.gpu_settings_contract import GPU_DIRECT_SETTING_FIELDS
+from core.hardware.gpu_settings_contract import (
+    GPU_CLOCK_SETTING_FIELDS,
+    GPU_DIRECT_SETTING_FIELDS,
+)
 from core.logging.protocols import TraceLogger
 from core.system.protocols import CommandExecutorProtocol
 from core.types.json import JSONDict
+from hardware.gpu_inventory.display_adapters import classify_display_adapter
 from hardware.gpu_tuning.control_recovery_records import recovery_member_key
 from hardware.gpu_tuning.service_dependencies import GpuServiceDependencies
 from hardware.gpu_tuning.startup_recorded_facilities import acquire_recorded_startup_facilities
@@ -31,6 +38,18 @@ from hardware.vendors.amd.sysfs_telemetry import read_radeon_control_facilities
 __all__ = ("plan_gpu_legacy_reset_device",)
 
 _FIELDS = GPU_DIRECT_SETTING_FIELDS
+_CONTROL_ROUTES = (
+    ("nvapi", "nvidia_nvapi"),
+    ("nvml", "nvidia_nvml"),
+    ("nvidia_settings", "nvidia_settings"),
+    ("amd_adl", "amd_adl"),
+    ("amd_smi", "amd_smi"),
+    ("amd_overdrive", "amd_overdrive"),
+    ("intel_igcl", "intel_igcl"),
+    ("intel_igcl_frequency", "intel_igcl_frequency"),
+    ("intel_xpum", "intel_xpum"),
+    ("intel_i915", "intel_i915"),
+)
 
 
 def plan_gpu_legacy_reset_device(
@@ -52,6 +71,47 @@ def plan_gpu_legacy_reset_device(
     routes = _available_routes(target, rosters)
     selected: dict[str, JSONDict] = {}
     radeon_facilities: dict[str, bool] | None = None
+
+    def scope_facility(
+        backend: str,
+        field: str,
+        state: GPUOriginalObservationState,
+        reason: str | None,
+        record: GPURecoveryRecord | None = None,
+        member_backend: str | None = None,
+    ) -> GPUStartupFacilityScope:
+        return GPUStartupFacilityScope(
+            target,
+            backend,
+            field,
+            tuple(
+                recovery_member_key(member)
+                for member in (record.members if record is not None else ())
+                if member.field == field and member_backend in (None, member.backend)
+            ),
+            state,
+            reason,
+        )
+
+    def prepare(
+        grouped: dict[str, JSONDict],
+    ) -> GPURecoveryRecord | GPUControlPreflightRejection:
+        settings: JSONDict = {
+            field: value for group in grouped.values() for field, value in group.items()
+        }
+        return prepare_vendor_backend_settings(
+            executor=executor,
+            logger=logger,
+            nvidia_settings_controller=gpu_services.nvidia_settings_controller,
+            gpu_services=gpu_services,
+            target=target,
+            operation_id=operation_id,
+            normalized_settings=settings,
+            requested_modes={field: "auto" for field in settings},
+            grouped_settings=grouped,
+            clock_control_types=None,
+        )
+
     if (
         target.vendor == "amd"
         and target.platform_driver == "radeon"
@@ -61,111 +121,81 @@ def plan_gpu_legacy_reset_device(
             radeon_facilities = read_radeon_control_facilities(target.identity.pci_bdf_full)
         except (OSError, StateError, ValidationError):
             radeon_facilities = None
+    planned: dict[str, GPUStartupFacilityScope] = {}
     for field in _FIELDS:
-        if field in protected_fields:
+        if field in protected_fields or (
+            field in planned and planned[field].state == GPUOriginalObservationState.OBSERVED
+        ):
             continue
         if target.platform_driver == "radeon":
             unsupported = radeon_facilities is not None and radeon_facilities[field] is False
-            facilities.append(
-                GPUStartupFacilityScope(
-                    target,
-                    "radeon",
-                    field,
-                    (),
-                    (
-                        GPUOriginalObservationState.UNSUPPORTED
-                        if unsupported
-                        else GPUOriginalObservationState.UNAVAILABLE
-                    ),
-                    (
-                        "radeon_native_field_unsupported"
-                        if unsupported
-                        else "radeon_reset_authority_unavailable"
-                    ),
-                )
+            planned[field] = scope_facility(
+                "radeon",
+                field,
+                (
+                    GPUOriginalObservationState.UNSUPPORTED
+                    if unsupported
+                    else GPUOriginalObservationState.UNAVAILABLE
+                ),
+                (
+                    "radeon_native_field_unsupported"
+                    if unsupported
+                    else "radeon_reset_authority_unavailable"
+                ),
             )
             continue
-        chosen: GPURecoveryRecord | None = None
+        evidence: tuple[str, str] | None = None
+        unproved = _has_unread_route(target, field, rosters)
         for backend in routes:
-            if backend == "intel_i915" or (
-                backend == "amd_adl" and field in ("power_limit", "fan_speed")
-            ):
+            if not _route_controls_field(backend, field):
                 continue
-            candidate = prepare_vendor_backend_settings(
-                executor=executor,
-                logger=logger,
-                nvidia_settings_controller=gpu_services.nvidia_settings_controller,
-                gpu_services=gpu_services,
-                target=target,
-                operation_id=operation_id,
-                normalized_settings={field: "auto"},
-                requested_modes={field: "auto"},
-                grouped_settings={backend: {field: "auto"}},
-                clock_control_types=None,
-            )
+            fixed_reason = _fixed_unsupported_reason(backend, field)
+            if fixed_reason is not None:
+                evidence = evidence or (backend, fixed_reason)
+                continue
+            settings: JSONDict = {field: "auto"}
+            candidate = prepare({backend: settings})
+            if (
+                isinstance(candidate, GPUControlPreflightRejection)
+                and candidate.code == GPUClockCombinationUnsupportedError.code
+                and protected_fields.isdisjoint(GPU_CLOCK_SETTING_FIELDS)
+            ):
+                settings = {clock_field: "auto" for clock_field in GPU_CLOCK_SETTING_FIELDS}
+                candidate = prepare({backend: settings})
             if isinstance(candidate, GPURecoveryRecord):
-                chosen = candidate
-                if backend not in selected:
-                    selected[backend] = {}
-                selected[backend][field] = "auto"
-                facilities.append(
-                    GPUStartupFacilityScope(
-                        target,
-                        chosen.members[0].backend or backend,
-                        field,
-                        tuple(
-                            recovery_member_key(member)
-                            for member in chosen.members
-                            if member.field == field
-                        ),
+                for group in selected.values():
+                    for covered in settings:
+                        group.pop(covered, None)
+                selected[backend] = {**selected.get(backend, {}), **settings}
+                for covered in settings:
+                    planned[covered] = scope_facility(
+                        candidate.members[0].backend or backend,
+                        covered,
                         GPUOriginalObservationState.OBSERVED,
                         None,
+                        candidate,
                     )
-                )
                 break
-        if chosen is None:
-            if routes == ("amd_adl",) and field in ("power_limit", "fan_speed"):
-                facilities.append(
-                    GPUStartupFacilityScope(
-                        target,
-                        "amd_adl",
-                        field,
-                        (),
-                        GPUOriginalObservationState.UNSUPPORTED,
-                        "adl_public_quantity_unsupported",
-                    )
+            if candidate.control_unsupported:
+                evidence = evidence or (backend, candidate.code)
+            else:
+                unproved = True
+        else:
+            if evidence is not None and not unproved:
+                planned[field] = scope_facility(
+                    evidence[0], field, GPUOriginalObservationState.UNSUPPORTED, evidence[1]
                 )
-                continue
-            if routes == ("intel_i915",) and field != "core_clock":
-                facilities.append(
-                    GPUStartupFacilityScope(
-                        target,
-                        "intel_i915",
-                        field,
-                        (),
-                        GPUOriginalObservationState.UNSUPPORTED,
-                        "i915_frequency_only_route",
-                    )
+            elif _unsupported_platform_controls(target, gpu_services, initial_records):
+                planned[field] = scope_facility(
+                    "platform",
+                    field,
+                    GPUOriginalObservationState.UNSUPPORTED,
+                    "platform_control_route_unsupported",
                 )
-                continue
-            if _unsupported_platform_controls(target, gpu_services, initial_records):
-                facilities.append(
-                    GPUStartupFacilityScope(
-                        target,
-                        "platform",
-                        field,
-                        (),
-                        GPUOriginalObservationState.UNSUPPORTED,
-                        "platform_control_route_unsupported",
-                    )
-                )
-                continue
-            facilities.append(
-                GPUStartupFacilityScope(
-                    target,
+            else:
+                planned[field] = scope_facility(
                     routes[0] if routes else target.vendor,
                     field,
-                    (),
                     GPUOriginalObservationState.UNAVAILABLE,
                     (
                         "i915_original_frequency_authority_unavailable"
@@ -173,7 +203,8 @@ def plan_gpu_legacy_reset_device(
                         else "native_automatic_original_or_target_unavailable"
                     ),
                 )
-            )
+    facilities.extend(planned.values())
+    selected = {backend: settings for backend, settings in selected.items() if settings}
     if not selected:
         if {facility.field for facility in facilities}.issuperset(_FIELDS) and all(
             facility.state
@@ -197,21 +228,7 @@ def plan_gpu_legacy_reset_device(
                 ),
             ),
         )
-    requested = {
-        field: value for settings in selected.values() for field, value in settings.items()
-    }
-    captured = prepare_vendor_backend_settings(
-        executor=executor,
-        logger=logger,
-        nvidia_settings_controller=gpu_services.nvidia_settings_controller,
-        gpu_services=gpu_services,
-        target=target,
-        operation_id=operation_id,
-        normalized_settings=requested,
-        requested_modes={field: "auto" for field in requested},
-        grouped_settings=selected,
-        clock_control_types=None,
-    )
+    captured = prepare(selected)
     if isinstance(captured, GPUControlPreflightRejection):
         return GPULegacyResetDevicePlan(target, tuple(facilities), None, captured)
     if protected_fields.intersection(member.field for member in captured.members):
@@ -226,17 +243,13 @@ def plan_gpu_legacy_reset_device(
     for captured_backend, field in dict.fromkeys(
         (member.backend, member.field) for member in captured.members
     ):
-        facility = GPUStartupFacilityScope(
-            target,
+        facility = scope_facility(
             captured_backend or target.vendor,
             field,
-            tuple(
-                recovery_member_key(member)
-                for member in captured.members
-                if member.backend == captured_backend and member.field == field
-            ),
             GPUOriginalObservationState.OBSERVED,
             None,
+            captured,
+            captured_backend,
         )
         positions = [index for index, existing in enumerate(facilities) if existing.field == field]
         if positions:
@@ -256,23 +269,40 @@ def _available_routes(
         and row.state == GPUInventoryReadState.OBSERVED
         and any(same_startup_physical_device(target, peer) for peer in row.devices)
     }
-    if target.vendor == "nvidia":
-        return tuple(
-            public
-            for native, public in (
-                ("nvapi", "nvidia_nvapi"),
-                ("nvml", "nvidia_nvml"),
-                ("nvidia_settings", "nvidia_settings"),
-            )
-            if native in observed
-        )
-    if target.vendor == "amd" and "amd_adl" in observed:
-        return ("amd_adl",)
-    if target.vendor == "amd" and "amd_smi" in observed:
-        return ("amd_smi", "amd_overdrive")
-    if target.vendor == "intel":
-        return tuple(route for route in ("intel_xpum", "intel_i915") if route in observed)
-    return ()
+    return tuple(route for native, route in _CONTROL_ROUTES if native in observed)
+
+
+def _route_controls_field(route: str, field: str) -> bool:
+    if route == "amd_smi":
+        return field not in GPU_CLOCK_SETTING_FIELDS
+    return route != "nvidia_settings" or field != "power_limit"
+
+
+def _fixed_unsupported_reason(route: str, field: str) -> str | None:
+    if route == "intel_i915" and field != "core_clock":
+        return "i915_legacy_reset_unavailable"
+    if route == "intel_igcl_frequency" or (route == "intel_igcl" and field != "power_limit"):
+        return "intel_igcl_legacy_reset_unavailable"
+    return None
+
+
+def _has_unread_route(
+    target: GPUPhysicalDevice, field: str, rosters: tuple[GPULegacyResetRoster, ...]
+) -> bool:
+    for native, route in _CONTROL_ROUTES:
+        if not _route_controls_field(route, field) or (
+            _fixed_unsupported_reason(route, field) is not None
+        ):
+            continue
+        for roster in rosters:
+            if (roster.vendor, roster.backend) != (target.vendor, native):
+                continue
+            if roster.state == GPUInventoryReadState.RUNTIME_UNAVAILABLE:
+                if native in ("nvml", "nvapi"):
+                    return True
+            elif roster.state != GPUInventoryReadState.OBSERVED:
+                return True
+    return False
 
 
 def _unsupported_platform_controls(
@@ -291,6 +321,8 @@ def _unsupported_platform_controls(
         and target.platform_driver == "IOPCIDevice"
     ):
         return not any(record.device_id == target.device_id for record in initial_records)
+    if classify_display_adapter(target.vendor, "", target.platform_driver) is not None:
+        return True
     if target.vendor != "unknown" or path is None or not path.startswith("linux:"):
         return False
     compatible_prefixes = {

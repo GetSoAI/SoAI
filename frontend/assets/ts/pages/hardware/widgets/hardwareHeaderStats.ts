@@ -17,7 +17,7 @@ interface HardwareHeaderStatsInput {
 
 interface HardwareHeaderStatsOutput {
     hasVram: boolean;
-    processes: string;
+    processes: number;
     cpu: string;
     totalRam: string;
     totalVram: string;
@@ -67,7 +67,7 @@ export const buildHardwareHeaderStats = (input: HardwareHeaderStatsInput): Hardw
 
     return {
         hasVram: Number.isFinite(totalVram) && totalVram > 0,
-        processes: String(input.processCount),
+        processes: input.processCount,
         cpu: avgCpu !== null ? `${Math.round(avgCpu)}%` : i18n.t('common.notAvailableShort'),
         totalRam: totalRamLabel,
         totalVram: totalVramLabel,

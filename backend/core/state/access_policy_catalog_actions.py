@@ -40,6 +40,11 @@ def build_access_action_catalog() -> tuple[AccessActionCatalogEntry, ...]:
             order=25,
         ),
         AccessActionCatalogEntry(
+            action=AccessAction.PEOPLE_CHAT,
+            roles=frozenset({AccessState.ADMIN, AccessState.STANDARD}),
+            order=27,
+        ),
+        AccessActionCatalogEntry(
             action=AccessAction.USER_ADMIN,
             roles=frozenset({AccessState.ADMIN}),
             order=30,
@@ -182,7 +187,7 @@ def build_access_action_catalog() -> tuple[AccessActionCatalogEntry, ...]:
         ),
         AccessActionCatalogEntry(
             action=AccessAction.FILE_EXPLORER_WRITE,
-            roles=frozenset({AccessState.ADMIN}),
+            roles=frozenset({AccessState.ADMIN, AccessState.STANDARD}),
             order=310,
         ),
         AccessActionCatalogEntry(

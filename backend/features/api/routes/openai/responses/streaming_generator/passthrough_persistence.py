@@ -108,6 +108,7 @@ class ResponsesPassthroughPersistence:
             model=self.storage_target.model,
             created_at=ms_to_seconds_floor(epoch_ms()),
             public_error=public_error,
+            previous_response_id=self.storage_target.previous_response_id,
         )
 
     def emit_response_event(
@@ -146,6 +147,7 @@ class ResponsesPassthroughPersistence:
             created_at=event.created_at,
             is_background=False,
             stream_enabled=True,
+            previous_response_id=self.storage_target.previous_response_id,
         )
 
     def _buffer_stored_event(self, *, sequence: int, event: StoredResponseEvent) -> None:
@@ -222,21 +224,18 @@ class ResponsesPassthroughPersistence:
                 event_created_at_ms=now_epoch_ms,
             )
         )
-        if not persisted:
+        if persisted:
+            metrics = self.api_context.dependencies.metrics_manager
+            metrics.increment_counter("api", "openai", "responses_stream", "persist_flushes_total")
+            metrics.increment_counter(
+                "api",
+                "openai",
+                "responses_stream",
+                "persist_events_total",
+                value=len(self._pending_event_payloads),
+            )
+        else:
             self.store = False
-        self.api_context.dependencies.metrics_manager.increment_counter(
-            "api",
-            "openai",
-            "responses_stream",
-            "persist_flushes_total",
-        )
-        self.api_context.dependencies.metrics_manager.increment_counter(
-            "api",
-            "openai",
-            "responses_stream",
-            "persist_events_total",
-            value=len(self._pending_event_payloads),
-        )
         self._pending_event_payloads.clear()
         self._pending_sequence_start = None
         self._pending_response_json = None

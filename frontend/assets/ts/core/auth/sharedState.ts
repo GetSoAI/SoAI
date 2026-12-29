@@ -12,6 +12,7 @@ import { AUTH_TAG } from '@core/auth/constants.ts';
 import type { SharedAuthState, StateManager, StorageInterface, WebuiUser } from '@core/auth/types.ts';
 import type { AuthManagerStateHandle } from '@core/auth/internalContracts.ts';
 import { parseSharedAuthState, serializeSharedAuthState, serializeUser } from '@core/auth/stateMappers.ts';
+import { resolveAuthenticatedWizardStatus } from '@core/auth/wizardStatus.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { isFunction, isObject, isString } from '@core/typeGuards.ts';
 import { compareWebuiUserRevision } from '@core/users/userRevision.ts';
@@ -63,6 +64,12 @@ const commitSharedState = async (state: AuthManagerStateHandle, snapshot: Shared
     if (!isCurrentSharedRevision(state, ownership)) {
         return false;
     }
+    if (!snapshot.isAuthenticated && !state.isAuthenticated) {
+        await hooks.persistLogout();
+        if (!isCurrentSharedRevision(state, ownership)) return false;
+        state.sessionReadGeneration.invalidate();
+        return true;
+    }
     const committedOwnership = { ...ownership, authEpoch: state.authEpoch + 1 };
     if (!snapshot.isAuthenticated) {
         beginTerminalAuthIntent(state);
@@ -84,10 +91,18 @@ const commitSharedState = async (state: AuthManagerStateHandle, snapshot: Shared
             if (!isCurrentSharedRevision(state, ownership) || state.isLoggingOut) {
                 return false;
             }
+            if (!acceptsSharedUserRevision(state, candidate)) return false;
+            const currentUser = state.user;
+            if (state.isAuthenticated && state.terminalEpoch === null && currentUser?.id === candidate.id && compareWebuiUserRevision(currentUser, candidate) === 'equal' && currentUser.workspacePathResolved === candidate.workspacePathResolved) {
+                state.sessionReadGeneration.invalidate();
+                return true;
+            }
             beginAuthenticatedEpoch(state);
             if (!isCurrentSharedRevision(state, committedOwnership)) return false;
             state.user = candidate;
             state.isAuthenticated = true;
+            state.wizardStatusSnapshot = resolveAuthenticatedWizardStatus(state.wizardStatusSnapshot);
+            state.sessionReadGeneration.invalidate();
             await hooks.notifyLogin(state);
             return isCurrentSharedRevision(state, committedOwnership);
         }
@@ -152,6 +167,7 @@ const applySharedState = async (state: AuthManagerStateHandle, snapshot: SharedA
     if (hasUser && !acceptsSharedUserRevision(state, user)) return false;
     state.stateRevision = revision;
     const ownership = { revision, generation: state.sharedStateGeneration, authEpoch: state.authEpoch };
+    if (!isAuthenticated && !state.isAuthenticated) state.authenticationAttempts.abort('signed-out-in-another-window');
     const serialized = hasUser ? await serialize(user) : null;
     return await queueSharedStateCommit(state, snapshot, serialized, hooks, ownership, runTransition);
 };

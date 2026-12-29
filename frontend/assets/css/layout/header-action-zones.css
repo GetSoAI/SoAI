@@ -2,17 +2,14 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer layout {
-    .advanced-toggle-btn {
-        display: none;
-    }
-
     .header-action-zone {
         display: flex;
         align-items: center;
         gap: var(--header-button-gap);
     }
 
-    .header-action-zone.u-hidden {
+    .header-action-zone.u-hidden,
+    .header-action-zone:not(:has(> .header-action-button:not(.header-action-button--space-suppressed))) {
         display: none;
     }
 
@@ -49,19 +46,19 @@
     }
 
     .header-action-zone .header-action-badge {
+        --status-badge-color: var(--count-badge-color);
         position: absolute;
         top: -4px;
         inset-inline-end: -4px;
-        min-width: 16px;
-        height: 16px;
-        padding: 0 var(--space-1);
+        min-width: var(--count-badge-size);
+        height: var(--count-badge-size);
+        padding: var(--count-badge-padding);
         border-radius: var(--border-radius);
-        font-size: var(--font-size-compact);
+        font-size: var(--count-badge-font-size);
         font-weight: 600;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        background: var(--status-red);
         color: var(--color-white);
     }
 
@@ -70,19 +67,26 @@
     }
 
     .header-action-button.header-action--save {
+        --surface-lighting-color: var(--ui-button-accent-color);
+        --surface-lighting-tint-strength: 65%;
         --ui-button-color: var(--ui-button-accent-color);
         --ui-button-color-hover: var(--ui-button-accent-color-hover);
         --ui-button-border: var(--ui-button-accent-color);
-        --ui-button-border-hover: var(--ui-button-accent-color-hover);
+        --ui-button-border-hover: var(--ui-button-accent-color);
+        --control-button-border-hover-strength: var(--control-button-border-tinted-hover-strength);
         --ui-button-bg: color-mix(in srgb, var(--ui-button-accent-color) var(--interactive-tint-opacity-idle), var(--ui-button-inherited-underlay));
         --ui-button-bg-hover: color-mix(in srgb, var(--ui-button-accent-color-hover) 18%, var(--ui-button-inherited-underlay));
     }
 
-    .header-action-button.header-action--restart {
+    .header-action-button.header-action--restart,
+    .header-action-button.header-action--storage {
+        --surface-lighting-color: var(--ui-button-warning-color);
+        --surface-lighting-tint-strength: 65%;
         --ui-button-color: var(--ui-button-warning-color);
         --ui-button-color-hover: var(--ui-button-warning-color-hover);
         --ui-button-border: var(--ui-button-warning-color);
-        --ui-button-border-hover: var(--ui-button-warning-color-hover);
+        --ui-button-border-hover: var(--ui-button-warning-color);
+        --control-button-border-hover-strength: var(--control-button-border-tinted-hover-strength);
         --ui-button-bg: color-mix(in srgb, var(--ui-button-warning-color) var(--interactive-tint-opacity-idle), var(--ui-button-inherited-underlay));
         --ui-button-bg-hover: color-mix(in srgb, var(--ui-button-warning-color-hover) 18%, var(--ui-button-inherited-underlay));
     }
@@ -96,10 +100,6 @@
     @container ui-viewport (width <= 480px) {
         .header-right .user-wrapper {
             display: none;
-        }
-
-        .settings-logout-item {
-            display: block;
         }
     }
 }

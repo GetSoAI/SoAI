@@ -75,19 +75,20 @@ async def tool_browser_snapshot(
                 and state.last_snapshot_text is not None
             ):
                 full_text = state.last_snapshot_text
-                returned_start_char = min(requested_start_char, len(full_text))
-                snapshot_text = full_text[returned_start_char:]
-                truncated = len(snapshot_text) > max_chars
+                total_chars = len(full_text)
+                returned_start_char = min(requested_start_char, total_chars)
+                truncated = total_chars - returned_start_char > max_chars
                 next_start_char = returned_start_char + max_chars if truncated else None
-                remaining_chars = max(0, len(full_text) - (next_start_char or len(full_text)))
+                remaining_chars = max(0, total_chars - (next_start_char or total_chars))
+                snapshot_text = full_text[returned_start_char:next_start_char]
                 if truncated:
-                    snapshot_text = f"{snapshot_text[:max_chars].rstrip()}\n…"
+                    snapshot_text = f"{snapshot_text.rstrip()}\n…"
                 return {
                     "snapshot": snapshot_text,
                     "refs": [],
                     "truncated": truncated,
                     "url": output_url,
-                    "total_chars": len(full_text),
+                    "total_chars": total_chars,
                     "returned_start_char": returned_start_char,
                     "next_start_char": next_start_char,
                     "remaining_chars": remaining_chars,

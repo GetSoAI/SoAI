@@ -49,7 +49,7 @@ def build_ask_user_tool_definitions() -> dict[str, JSONDict]:
             },
             "is_secret": {
                 "type": "boolean",
-                "description": "Mask free-text input in the UI while still returning the plain answer to the tool call (default false).",
+                "description": "Mask non-credential confidential text in the UI. The model still receives the plain answer. Request credentials through the vault.",
             },
             "options": {
                 "type": "array",
@@ -75,10 +75,9 @@ def build_ask_user_tool_definitions() -> dict[str, JSONDict]:
         "ask_user": {
             "title": "Ask User",
             "description": (
-                "Present one to six questions to the user in the chat UI, pause execution, "
-                "and wait for their response or cancellation. Prefer one to three questions "
-                "and two to four choices when options are needed. Use is_secret only for "
-                "non-credential confidential free-text."
+                "Ask the user up to six chat questions and wait for answers or cancellation. "
+                "Masked free text is still returned to the model. Use a vault request for "
+                "credentials."
             ),
             "icons": [build_tool_icon_entry(ICON_CHAT)],
             "input_schema": {

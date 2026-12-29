@@ -1,7 +1,6 @@
 /* SoAI - Search feature file results [frontend/assets/ts/features/search/panel/fileResults.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { handleApiResult } from '@core/api/apiResultHandler.ts';
 import type { FileExplorerMetadataResponse, FileExplorerSearchResponse } from '@core/api/contracts/fileExplorerContractTypes.ts';
 import { APIError } from '@core/apiError.ts';
 import { resolveFileEntryIconName } from '@core/fileexplorerbrowser/entryIconResolution.ts';
@@ -10,7 +9,7 @@ import { parseFileBrowserLoadResponse } from '@core/fileexplorerbrowser/parsing.
 import { parseFileBrowserMetadataPayload } from '@core/fileexplorerbrowser/payloads.ts';
 import { resolveAbsolutePath, toVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
 import type { FileBrowserRecord, FileBrowserSearchOptions } from '@core/fileexplorerbrowser/types.ts';
-import { isAbortError, throwIfAborted } from '@core/errors/abort.ts';
+import { throwIfAborted } from '@core/errors/abort.ts';
 import { SEARCH_MINIMUM_QUERY_LENGTH, normalizeSearchDisplayQuery } from '@core/search/searchQuery.ts';
 import type { SearchItem, SearchOptions } from '@core/search/searchTypes.ts';
 
@@ -19,10 +18,6 @@ interface FileSearchApiClient {
         metadata(path: string, options?: { includeHash?: boolean; signal?: AbortSignal }): Promise<FileExplorerMetadataResponse>;
         search(options: FileBrowserSearchOptions): Promise<FileExplorerSearchResponse>;
     };
-}
-
-interface FileSearchContext {
-    apiClient: FileSearchApiClient;
 }
 
 const mapFileSearchEntry = (entry: FileBrowserRecord, workspacePathResolved: string | null): SearchItem => {
@@ -42,40 +37,28 @@ const mapFileSearchEntry = (entry: FileBrowserRecord, workspacePathResolved: str
     };
 };
 
-const searchFileExplorerResults = async (context: FileSearchContext, query: string, limit: number, options: SearchOptions = {}): Promise<SearchItem[]> => {
+const searchFileExplorerResults = async (apiClient: FileSearchApiClient, query: string, limit: number, options: SearchOptions = {}): Promise<SearchItem[]> => {
     const normalizedQuery = normalizeSearchDisplayQuery(query);
     if (!normalizedQuery || normalizedQuery.length < SEARCH_MINIMUM_QUERY_LENGTH) {
         return [];
     }
     throwIfAborted(options.signal);
-    const response = await handleApiResult(
-        context.apiClient.fileExplorer.search({
-            path: '/',
-            query: normalizedQuery,
-            limit,
-            includeTotal: false,
-            ...(options.signal ? { signal: options.signal } : {})
-        }),
-        {
-            boundaryName: 'SearchPanel.fileExplorer',
-            silent: true,
-            notifyOnError: false,
-            rethrow: (error) => isAbortError(error),
-            logErrors: false
-        }
-    );
+    const response = await apiClient.fileExplorer.search({
+        path: '/',
+        query: normalizedQuery,
+        limit,
+        includeTotal: false,
+        ...(options.signal ? { signal: options.signal } : {})
+    });
     throwIfAborted(options.signal);
-    if (response === null) {
-        throw new TypeError('File search response is required.');
-    }
     const parsed = parseFileBrowserLoadResponse(response, normalizedQuery);
     return parsed.entries.map((entry) => mapFileSearchEntry(entry, parsed.workspacePathResolved));
 };
 
-const resolveSoaiPathFileResult = async (context: FileSearchContext, virtualPath: string, options: SearchOptions = {}): Promise<SearchItem[]> => {
+const resolveSoaiPathFileResult = async (apiClient: FileSearchApiClient, virtualPath: string, options: SearchOptions = {}): Promise<SearchItem[]> => {
     throwIfAborted(options.signal);
     try {
-        const response = await context.apiClient.fileExplorer.metadata(toVirtualPath(virtualPath), { includeHash: false, ...(options.signal ? { signal: options.signal } : {}) });
+        const response = await apiClient.fileExplorer.metadata(toVirtualPath(virtualPath), { includeHash: false, ...(options.signal ? { signal: options.signal } : {}) });
         throwIfAborted(options.signal);
         return [mapFileSearchEntry(parseFileBrowserMetadataPayload(response), null)];
     } catch (error) {
@@ -87,4 +70,4 @@ const resolveSoaiPathFileResult = async (context: FileSearchContext, virtualPath
 };
 
 export { resolveSoaiPathFileResult, searchFileExplorerResults };
-export type { FileSearchApiClient, FileSearchContext };
+export type { FileSearchApiClient };

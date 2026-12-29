@@ -1,20 +1,23 @@
 /* SoAI - Chat feature TTS manager [frontend/assets/ts/features/chat/ChatTtsManager.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { APIError } from '@core/apiError.ts';
 import { SequenceToken } from '@core/concurrency/sequenceToken.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
+import { PAYLOAD_TOO_LARGE } from '@core/errors/uploadSizeError.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { createDeferred } from '@core/runtime/deferred.ts';
 import { decodeBase64Bytes } from '@core/primitives/base64.ts';
 import { optionalTrimmedString } from '@core/types/payloadValueReaders.ts';
 import type { WebuiMediaApiClient } from '@features/chat/api/webuiMediaAudio.ts';
-import { ChatTtsAudioCache, type PreparedChatTtsAudio } from '@features/chat/tts/chatTtsAudioCache.ts';
+import { ChatTtsAudioCache } from '@features/chat/tts/chatTtsAudioCache.ts';
 import { fetchOpenAiAudioUrl, type OpenAiSpeechPayload, type TtsResponseFormat } from '@features/chat/tts/chatTtsOpenAiAudio.ts';
 import { splitTextForTts } from '@features/chat/tts/chatTtsTextChunker.ts';
 
 const DEFAULT_CACHE_LIMIT = 16;
 const TTS_CHUNK_MAX_CHARS = 4000;
+const TTS_MINIMUM_RETRY_CHARS = 128;
 const SILENT_WAV_BASE64 = 'UklGRsQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 
 class ChatTtsManager {
@@ -181,65 +184,49 @@ class ChatTtsManager {
         const abortController = new AbortController();
         this.#currentAbort = abortController;
 
-        const chunks = splitTextForTts(normalized, { chunkMaxChars: TTS_CHUNK_MAX_CHARS });
-        for (let index = 0; index < chunks.length; index += 1) {
-            if (abortController.signal.aborted || !this.#speakToken.isActive(token)) {
-                return;
-            }
-            const chunk = chunks[index];
-            if (!chunk) {
-                throw new Error('Text-to-speech chunk resolution failed.');
-            }
-            const payload: OpenAiSpeechPayload = voice ? { model, input: chunk, voice, responseFormat, speed } : { model, input: chunk, responseFormat, speed };
-            const existing = this.#cache.retain(payload);
-            if (existing) {
-                try {
-                    if (index === 0) {
-                        await this.#playPreparedSpeech(existing, { signal: abortController.signal, onPlaybackStart: options.onPlaybackStart ?? null });
-                    } else {
-                        await this.#playPreparedSpeech(existing, { signal: abortController.signal });
+        const pendingChunks = splitTextForTts(normalized, { chunkMaxChars: TTS_CHUNK_MAX_CHARS }).reverse();
+        const signal = abortController.signal;
+        let onPlaybackStart = options.onPlaybackStart ?? null;
+        try {
+            for (let chunk = pendingChunks.pop(); chunk !== undefined; chunk = pendingChunks.pop()) {
+                if (signal.aborted || !this.#speakToken.isActive(token)) {
+                    return;
+                }
+                const payload: OpenAiSpeechPayload = { model, input: chunk, responseFormat, speed, ...(voice ? { voice } : {}) };
+                let prepared = this.#cache.retain(payload);
+                if (!prepared) {
+                    let url: string;
+                    try {
+                        url = await fetchOpenAiAudioUrl(this.#apiClient, payload, signal);
+                    } catch (error) {
+                        if (signal.aborted) {
+                            return;
+                        }
+                        if (error instanceof APIError && error.code === PAYLOAD_TOO_LARGE && !error.taskId && chunk.length > TTS_MINIMUM_RETRY_CHARS) {
+                            const smaller = splitTextForTts(chunk, { chunkMaxChars: Math.ceil(chunk.length / 2) });
+                            pendingChunks.push(...smaller.reverse());
+                            continue;
+                        }
+                        throw error;
                     }
+                    if (signal.aborted || !this.#speakToken.isActive(token)) {
+                        URL.revokeObjectURL(url);
+                        return;
+                    }
+                    prepared = this.#cache.storeAndRetain(payload, url);
+                }
+                try {
+                    await this.#playUrl(prepared.url, signal, { onPlaybackStart });
+                    onPlaybackStart = null;
                 } finally {
-                    existing.release();
+                    prepared.release();
                 }
-                continue;
             }
-            let url: string | null = null;
-            try {
-                url = await fetchOpenAiAudioUrl(this.#apiClient, payload, abortController.signal);
-            } catch (error) {
-                if (abortController.signal.aborted) {
-                    return;
-                }
-                throw error;
-            }
-            if (!url) {
-                throw new Error('Text-to-speech request returned no audio');
-            }
-            if (abortController.signal.aborted || !this.#speakToken.isActive(token)) {
-                URL.revokeObjectURL(url);
-                return;
-            }
-            const prepared = this.#cache.storeAndRetain(payload, url);
-            try {
-                if (index === 0) {
-                    await this.#playPreparedSpeech(prepared, { signal: abortController.signal, onPlaybackStart: options.onPlaybackStart ?? null });
-                } else {
-                    await this.#playPreparedSpeech(prepared, { signal: abortController.signal });
-                }
-            } catch (error) {
-                if (abortController.signal.aborted) {
-                    return;
-                }
-                throw error;
-            } finally {
-                prepared.release();
+        } finally {
+            if (this.#speakToken.isActive(token)) {
+                this.#currentAbort = null;
             }
         }
-    }
-
-    async #playPreparedSpeech(prepared: PreparedChatTtsAudio, options: { signal: AbortSignal; onPlaybackStart?: (() => void) | null }): Promise<void> {
-        await this.#playUrl(prepared.url, options.signal, { onPlaybackStart: options.onPlaybackStart ?? null });
     }
 }
 export { ChatTtsManager };

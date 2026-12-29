@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
+from core.hardware.device_identity import create_device_id
 from core.hardware.gpu_physical_identity import (
     GPUInventoryReadState,
     GPUPhysicalDevice,
@@ -30,9 +31,9 @@ from hardware.gpu_inventory.windows_adapters import (
     build_windows_gpu_entry,
     coerce_windows_gpu_name,
     detect_windows_adapter_vendor,
+    is_virtual_windows_display_adapter,
 )
-from hardware.gpu_inventory.windows_physical_acquisition import read_windows_physical_acquisition
-from hardware.operations import create_device_id
+from hardware.gpu_inventory.windows_physical_acquisition import read_windows_pnp_acquisition
 from hardware.vendors.vendor_types import AMD_VENDOR, INTEL_VENDOR, NVIDIA_VENDOR, UNKNOWN_VENDOR
 
 if TYPE_CHECKING:
@@ -57,7 +58,7 @@ def acquire_gpu_physical_snapshot(
     if runtime_platform.is_linux and runtime_platform.is_windows:
         raise ValidationError("GPU physical acquisition platform is contradictory.")
     if runtime_platform.is_windows:
-        return _windows_snapshot(executor, acquisition_id)
+        return _windows_snapshot(acquisition_id)
     if runtime_platform.is_macos:
         darwin = read_darwin_gpu_inventory(executor)
         return GPUPhysicalSnapshot(
@@ -97,6 +98,7 @@ def acquire_gpu_physical_snapshot(
             gpu_index=None,
             vendor_index=None,
             pci_bdf_observations=(record.slot, record.pci_bdf),
+            platform_driver=record.kernel_driver,
         )
         for record in sorted(acquisition.records, key=lambda row: row.slot)
         if record.pci_class_id in GPU_CLASS_IDS
@@ -136,18 +138,15 @@ def _platform_device(row: JSONDict) -> GPUPhysicalDevice:
     return GPUPhysicalDevice(device_id, vendor, identity, None, None, (), driver, compatible)
 
 
-def _windows_snapshot(
-    executor: CommandExecutorProtocol, acquisition_id: str
-) -> GPUPhysicalSnapshot:
-    acquisition = read_windows_physical_acquisition(executor)
+def _windows_snapshot(acquisition_id: str) -> GPUPhysicalSnapshot:
+    acquisition = read_windows_pnp_acquisition()
     states = {vendor: acquisition.state for vendor in _SCOPE_VENDORS}
     reasons = {vendor: acquisition.reason_code for vendor in _SCOPE_VENDORS}
-    if acquisition.state == GPUInventoryReadState.OBSERVED and not acquisition.records:
-        states = {vendor: GPUInventoryReadState.RUNTIME_UNAVAILABLE for vendor in _SCOPE_VENDORS}
-        reasons = {vendor: "wmi_physical_scope_unproven" for vendor in _SCOPE_VENDORS}
     devices: list[GPUPhysicalDevice] = []
     for index, row in enumerate(acquisition.records):
         name = coerce_windows_gpu_name(row.get("Name"))
+        if is_virtual_windows_display_adapter(row, name):
+            continue
         vendor = detect_windows_adapter_vendor(row, name)
         entry = build_windows_gpu_entry(
             gpu_info=row, gpu_index=index, vendor=vendor, vendor_id=None, name=name
@@ -163,6 +162,9 @@ def _windows_snapshot(
         if not isinstance(device_id, str):
             raise ValidationError("Windows physical row lost its observed device identifier.")
         devices.append(GPUPhysicalDevice(device_id, vendor, identity, index, None, ()))
+    if acquisition.state == GPUInventoryReadState.OBSERVED and not devices:
+        states = {vendor: GPUInventoryReadState.RUNTIME_UNAVAILABLE for vendor in _SCOPE_VENDORS}
+        reasons = {vendor: "wmi_physical_scope_unproven" for vendor in _SCOPE_VENDORS}
     for device in devices:
         if (
             sum(

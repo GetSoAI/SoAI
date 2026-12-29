@@ -11,7 +11,7 @@ import { requireInputElement } from '@core/dom/typedElements.ts';
 import { bindPageActionDispatcher } from '@core/dom/dataActionBinding.ts';
 import { requireModalPresenter } from '@core/modals/modalPresenter.ts';
 import { setControlDisabledStateForEach } from '@core/ui/controls/disabledState.ts';
-import { CHAT_CONFIGURATION_MODAL_ID, CHAT_MCP_DEFAULT_TOOLS_MODAL_ID, CHAT_PRESET_SECTION_DEFINITIONS } from '@features/chat/public.ts';
+import { CHAT_CONFIGURATION_MODAL_ID, CHAT_MCP_DEFAULT_TOOLS_MODAL_ID } from '@features/chat/public.ts';
 import { isChatActionId, isChatHostedActionId } from '@pages/chat/actions.ts';
 import { dispatchResolvedActionCandidate } from '@pages/chat/controllers/page/events/dispatch.ts';
 import type { ChatRootEventsHost } from '@pages/chat/controllers/page/events/contracts.ts';
@@ -25,9 +25,6 @@ interface ChatConfigurationInputBindingsHost {
     handleModelSearchInput(input: HTMLInputElement): void;
     closeModelMenu(): void;
     updateMemorySearch(value: string): void;
-    updatePresetSearch(value: string): void;
-    updatePresetName(value: string): void;
-    updatePresetSection(sectionId: (typeof CHAT_PRESET_SECTION_DEFINITIONS)[number]['id'], selected: boolean): void;
 }
 
 interface ChatConfigurationModalEventsHost {
@@ -43,29 +40,38 @@ interface ChatConfigurationModalEventsHost {
 
 const bindChatConfigurationModalEvents = (host: ChatConfigurationModalEventsHost, signal: AbortSignal, getRootEventsHost: () => ChatRootEventsHost | null): void => {
     const bindModal = (modalId: string, onOpen: (modal: HTMLElement) => void, onClose: () => void, requireInitialActions: boolean): void => {
-        const modal = requireModalPresenter().requireElement(modalId);
+        const presenter = requireModalPresenter();
+        const modal = presenter.requireElement(modalId);
+        const ownsModal = (): boolean => presenter.getOwnership(modalId)?.owner === host.owner;
         const elements = createElementResolver(modal, 'Chat configuration');
         const syncPresetButtons = (): void => {
-            if (modalId !== CHAT_CONFIGURATION_MODAL_ID) return;
+            if (modalId !== CHAT_CONFIGURATION_MODAL_ID || !ownsModal()) return;
             const buttons = dom.resolveAll(`[data-action="${CONTEXT_WINDOW_PRESET_ACTION}"]`, modal).map((element) => narrowButton(element, 'Context-window preset'));
             setControlDisabledStateForEach(buttons, !host.configuration.isEditingConfiguration() || !host.configuration.operationGate().canAcquire());
         };
         if (modalId === CHAT_CONFIGURATION_MODAL_ID) {
             attachChatConfigurationCloseGuards({ owner: host.owner, modal, configuration: host.configuration, hasPresetDraft: host.hasPresetDraft, signal });
             signal.addEventListener('abort', host.configuration.operationGate().subscribe(syncPresetButtons), { once: true });
-            syncPresetButtons();
         }
-        const handleOpen = (): void => {
+        const handleOpen = (event: Event): void => {
+            if (event.target !== modal || !ownsModal()) return;
             onOpen(modal);
             syncPresetButtons();
         };
-        const handleClose = (): void => {
+        const handleClose = (event: Event): void => {
+            if (event.target !== modal || !ownsModal()) return;
             onClose();
             syncPresetButtons();
         };
         modal.addEventListener('core.modal.open', handleOpen, { signal });
         modal.addEventListener('core.modal.close', handleClose, { signal });
-        modal.addEventListener('core.modal.localize', host.localizeConfiguration, { signal });
+        modal.addEventListener(
+            'core.modal.localize',
+            (event) => {
+                if (event.target === modal && ownsModal()) host.localizeConfiguration();
+            },
+            { signal }
+        );
         bindPageActionDispatcher({
             root: modal,
             signal,
@@ -74,6 +80,7 @@ const bindChatConfigurationModalEvents = (host: ChatConfigurationModalEventsHost
             assertKnownActions: requireInitialActions,
             events: {
                 click: {
+                    beforeEvent: () => !ownsModal(),
                     mouseButton: 'primary',
                     preventDefault: 'never',
                     ignorePrevented: true,
@@ -112,19 +119,6 @@ const bindChatConfigurationInputs = (host: ChatConfigurationInputBindingsHost, m
             if (!(input instanceof HTMLInputElement)) return;
             if (input.matches(CHAT_MODEL_MENU_SEARCH_INPUT_SELECTOR)) host.handleModelSearchInput(input);
             else if (input.id === modalUiId(CHAT_CONFIGURATION_MODAL_ID, 'memory-search')) host.updateMemorySearch(input.value);
-            else if (input.id === modalUiId(CHAT_CONFIGURATION_MODAL_ID, 'preset-search')) host.updatePresetSearch(input.value);
-            else if (input.dataset['chatPresetEditorName'] === 'true') host.updatePresetName(input.value);
-        },
-        { signal }
-    );
-    modal.addEventListener(
-        'change',
-        (event) => {
-            const input = event.target;
-            if (!(input instanceof HTMLInputElement) || input.type !== 'checkbox') return;
-            const sectionId = input.dataset['chatPresetSection'];
-            const definition = CHAT_PRESET_SECTION_DEFINITIONS.find((candidate) => candidate.id === sectionId);
-            if (definition) host.updatePresetSection(definition.id, input.checked);
         },
         { signal }
     );

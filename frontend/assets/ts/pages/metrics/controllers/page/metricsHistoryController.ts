@@ -1,13 +1,11 @@
 /* SoAI - Metrics page stored history lifecycle [frontend/assets/ts/pages/metrics/controllers/page/metricsHistoryController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { serializeSystemMetricsHistoryRequest, type SystemMetricsHistoryRequest } from '@core/api/contracts/systemMetricsRequestContracts.ts';
 import { isAbortError, throwIfAborted } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { decodeMetricsHistoryPayload, type MetricsHistoryPayload } from '@core/realtime/metricsHistoryContracts.ts';
 import { serverEpochMs } from '@core/time/clock.ts';
-import { requestWebSocketSnapshotRecord } from '@core/websocketclient/snapshotPayload.ts';
+import { requestMetricsHistory } from '@features/metrics/public.ts';
 import { FILTER_TYPES, followHistoryRange, HistoryPager, HistoryRangeAvailability, HistoryResolutionFollower, HistorySession, renderHistoryChartStatus, resolveHistoryChartStatusElement, resolveHistoryResolutionChange, settleHistoryAvailability, type HistoryPageWindow, type HistoryPagerPage, type HistoryResolutionWindow } from '@features/charts/public.ts';
 import { METRICS_ACTION_HISTORY_RETRY } from '@pages/metrics/actions.ts';
 import { applyMetricsCandlestickHistory, applyMetricsValueHistory, prependMetricsCandlestickHistory, resolveMetricsCandlestickHistoryRequest, resolveMetricsValueHistoryRequest } from '@pages/metrics/controllers/page/adapters.ts';
@@ -57,7 +55,7 @@ class MetricsHistoryController {
             const request = isMetricsCandlestickActive(host) ? resolveMetricsCandlestickHistoryRequest(host, null) : resolveMetricsValueHistoryRequest(host, null);
             if (!request?.intervalMs) throw new Error('Metrics availability request requires a history interval');
             const endTsMs = request.endTsMs;
-            const response = await this.#request({ ...request, startTsMs: Math.max(0, endTsMs - request.intervalMs), points: 1, includeAvailability: true }, lease.signal);
+            const response = await requestMetricsHistory({ ...request, startTsMs: Math.max(0, endTsMs - request.intervalMs), points: 1, includeAvailability: true }, lease.signal);
             if (!isCurrent()) return;
             if (!response.metadata.availability || response.metadata.availability.observedAtMs < this.#clearedThroughMs) throw new Error('Metrics availability is missing or predates the last reset');
             const settlement = await settleHistoryAvailability({
@@ -148,7 +146,7 @@ class MetricsHistoryController {
                 const candlestick = isMetricsCandlestickActive(host);
                 const request = candlestick ? resolveMetricsCandlestickHistoryRequest(host, null) : resolveMetricsValueHistoryRequest(host, null);
                 if (!request) throw new Error('Metrics history request could not be resolved');
-                const response = await this.#request({ ...request, includeAvailability: true }, lease.signal);
+                const response = await requestMetricsHistory({ ...request, includeAvailability: true }, lease.signal);
                 if (!isCurrent()) return;
                 if (!response.metadata.availability || response.metadata.availability.observedAtMs < this.#clearedThroughMs) {
                     throw new Error('Metrics history availability is missing or predates the last reset');
@@ -228,7 +226,7 @@ class MetricsHistoryController {
         this.pager.suspend();
         this.#session.beginRealtimeCapture();
         try {
-            const response = await this.#request({ ...request, includeAvailability: true }, lease.signal);
+            const response = await requestMetricsHistory({ ...request, includeAvailability: true }, lease.signal);
             if (!isCurrent()) return;
             const availability = response.metadata.availability;
             if (!availability || availability.observedAtMs < this.#clearedThroughMs) throw new Error('Metrics resolution availability is missing or predates the last reset');
@@ -255,7 +253,7 @@ class MetricsHistoryController {
         const candlestick = isMetricsCandlestickActive(host);
         const request = candlestick ? resolveMetricsCandlestickHistoryRequest(host, window) : resolveMetricsValueHistoryRequest(host, window);
         if (!request) throw new Error('Metrics older history request could not be resolved');
-        const response = await this.#request(request, signal);
+        const response = await requestMetricsHistory(request, signal);
         throwIfAborted(signal);
         const { prepended, capped } = candlestick ? prependMetricsCandlestickHistory(host, response) : applyMetricsValueHistory(host, response, 'prepend');
         return { points: buildMetricsDisplaySeries(host, prepended, candlestick), capped };
@@ -294,16 +292,6 @@ class MetricsHistoryController {
 
     #intervalMs(candlestick: boolean): number {
         return candlestick ? getEffectiveMetricsCandlestickIntervalMs(this.#host) : resolveMetricsValueIntervalMs(this.#host);
-    }
-
-    async #request(request: SystemMetricsHistoryRequest, signal: AbortSignal): Promise<MetricsHistoryPayload> {
-        const payload = await requestWebSocketSnapshotRecord('system.metrics.history', serializeSystemMetricsHistoryRequest(request), { signal });
-        const response = decodeMetricsHistoryPayload(payload);
-        if (response.metadata.metricKey !== request.metricKey || response.metadata.aggregation !== request.aggregation || response.aggregation !== request.aggregation) {
-            throw new TypeError('Metrics history response does not match its request');
-        }
-        if (response.intervalMs !== response.metadata.intervalMs) throw new TypeError('Metrics history interval differs between payload and metadata');
-        return response;
     }
 
     #status(message: string | null, tone: string | null = null, overlay = false, retryAction: string | null = null): void {

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterable, AsyncIterator, Callable
 from typing import TYPE_CHECKING, Self
 
@@ -14,18 +15,79 @@ from core.concurrency.async_iterators import (
 from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
 from core.concurrency.ephemeral_tasks import create_ephemeral_task
 from core.errors.exceptions import SoAITimeoutError
+from core.tasks.execution_budget import ExecutionBudget, ExecutionLimit
 from core.tasks.protocols import TaskFinalizerTrackerProtocol, TaskRegistryProtocol
 from core.tasks.task import Task
-from orchestrator.execution.execution_phase_timeouts import await_execution_phase
+from orchestrator.execution.execution_phase_timeouts import (
+    ExecutionPhase,
+    await_execution_phase,
+    await_within_execution_budget,
+    execution_phase_timeout_error,
+)
+from orchestrator.execution.result_handlers import buffer_stream_to_result
 from orchestrator.execution.streaming import StreamingIdleTimeoutError, StreamingSourceTimeoutError
 
 if TYPE_CHECKING:
     from core.streaming.stream_chunk import StreamChunk
+    from core.types.json import JSONDict
+    from orchestrator.execution.internal_protocols import ResultProcessorProtocol
 
 __all__ = (
     "prefetch_first_stream_item",
+    "prefetch_stream_within_execution_budget",
+    "buffer_stream_within_execution_budget",
     "yield_prefetched_then_iterate",
 )
+
+
+async def buffer_stream_within_execution_budget(
+    results: ResultProcessorProtocol,
+    task: Task,
+    model_info: JSONDict,
+    result: AsyncIterator[StreamChunk],
+    *,
+    plugin_name: str,
+    budget: ExecutionBudget,
+    task_registry: TaskRegistryProtocol,
+) -> JSONDict:
+    try:
+        return await await_within_execution_budget(
+            buffer_stream_to_result(results, task, model_info, result, plugin_name=plugin_name),
+            budget=budget,
+            phase=ExecutionPhase.BUFFERED_RESPONSE,
+            task_registry=task_registry,
+            task=task,
+        )
+    finally:
+        await close_async_iterator_if_supported(result)
+
+
+async def prefetch_stream_within_execution_budget(
+    result: AsyncIterable[StreamChunk],
+    *,
+    budget: ExecutionBudget,
+    limit: ExecutionLimit,
+    task_registry: TaskRegistryProtocol,
+    task: Task,
+) -> tuple[StreamChunk | None, AsyncIterator[StreamChunk]]:
+    started = time.monotonic()
+    timeout = min(limit.seconds, budget.deadline.remaining_seconds())
+    try:
+        return await prefetch_first_stream_item(
+            result,
+            timeout=timeout,
+            task_registry=task_registry,
+            task=task,
+            timeout_error=lambda: execution_phase_timeout_error(
+                budget,
+                ExecutionPhase.FIRST_TOKEN,
+                wait_started_monotonic=started,
+                limit_seconds=timeout,
+                phase_cap=limit,
+            ),
+        )
+    except TimeoutError as exception:
+        raise StreamingSourceTimeoutError(limit.seconds) from exception
 
 
 async def prefetch_first_stream_item(

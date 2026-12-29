@@ -10,11 +10,6 @@ import type { OptimisticOperation } from '@core/data/clientdatahub/types.ts';
 
 type StoredPlugin = Omit<PluginRecord, 'compatibility' | 'circuitBreaker'> & NormalizedPlugin;
 
-interface CapabilityManifestState {
-    data: JsonObject | null;
-    error: Error | null;
-}
-
 interface CatalogStreamOptions {
     allowDiscovery?: boolean | undefined;
     immediate?: boolean | undefined;
@@ -67,4 +62,4 @@ interface PluginStoreApi {
     ensureCapabilityManifestReady: () => Promise<JsonObject | null>;
 }
 
-export type { CatalogStreamController, CatalogStreamOptions, CatalogStreamState, CapabilityManifestState, PluginStoreApi, StreamResourceApi, StoredPlugin };
+export type { CatalogStreamController, CatalogStreamOptions, CatalogStreamState, PluginStoreApi, StreamResourceApi, StoredPlugin };

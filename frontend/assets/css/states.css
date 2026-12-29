@@ -76,10 +76,7 @@
         --transition-header: var(--duration-200) var(--ease-smooth);
         --transition-effect-enter: var(--duration-150) var(--ease-smooth);
         --transition-effect-exit: var(--duration-150) var(--ease-in-out);
-        --effect-page-enter-duration: var(--duration-250);
-        --effect-page-exit-duration: var(--duration-150);
-        --effect-modal-enter-duration: var(--duration-100);
-        --effect-modal-exit-duration: 75ms;
+        --motion-card-delay-factor: 0.5;
         --effect-notification-enter-duration: 125ms;
         --effect-notification-exit-duration: var(--duration-100);
         --motion-empty-state-appear-duration: 75ms;
@@ -208,31 +205,28 @@
     }
 
     .header-notification-tasks .header-task-manager-panel .dropdown-item.task-item {
-        background: var(--task-item-row-bg);
+        background-color: var(--task-item-row-bg);
     }
 
     .header-notification-center .notification-item.dropdown-item {
-        background: var(--notification-item-row-bg);
+        background-color: var(--notification-item-row-bg);
     }
 
     :where(.session-recent-card, .session-recent-row) {
         --session-recent-overlay-accent: var(--prompts-color-yellow);
         --session-recent-overlay-strong: 28%;
         --session-recent-overlay-soft: 16%;
-        --session-recent-outline-opacity: 38%;
     }
 
     .theme-dark :where(.session-recent-card, .session-recent-row) {
         --session-recent-overlay-strong: 16%;
         --session-recent-overlay-soft: 8%;
-        --session-recent-outline-opacity: 24%;
     }
 
     :where(.ui-collection-card, .model-card, .plugin-card).session-recent-card:not(.pending-delete, .removing, .deleting) {
-        border-color: var(--session-recent-overlay-accent);
-        box-shadow:
-            var(--glass-shadow-base),
-            0 0 0 1.5px color-mix(in srgb, var(--session-recent-overlay-accent) var(--session-recent-outline-opacity), var(--glass-underlay-surface));
+        border-width: var(--border-collection-highlight-width);
+        border-color: color-mix(in srgb, var(--session-recent-overlay-accent) var(--border-collection-highlight-color-strength), var(--glass-border-strong));
+        box-shadow: var(--glass-shadow-base);
         isolation: isolate;
     }
 
@@ -241,7 +235,7 @@
         position: absolute;
         inset: 0;
         border-radius: inherit;
-        background: linear-gradient(135deg, color-mix(in srgb, var(--session-recent-overlay-accent) var(--session-recent-overlay-strong), var(--glass-underlay-surface)), color-mix(in srgb, var(--session-recent-overlay-accent) var(--session-recent-overlay-soft), var(--glass-underlay-surface)));
+        background: linear-gradient(135deg, color-mix(in srgb, var(--session-recent-overlay-accent) var(--session-recent-overlay-strong), var(--surface-item-underlay)), color-mix(in srgb, var(--session-recent-overlay-accent) var(--session-recent-overlay-soft), var(--surface-item-underlay)));
         pointer-events: none;
         z-index: var(--z-base);
     }
@@ -257,12 +251,8 @@
     }
 
     .session-recent-row {
-        --surface-collection-row-background: linear-gradient(135deg, color-mix(in srgb, var(--session-recent-overlay-accent) var(--session-recent-overlay-strong), var(--glass-underlay-surface)), color-mix(in srgb, var(--session-recent-overlay-accent) var(--session-recent-overlay-soft), var(--glass-underlay-surface)));
-        --border-collection-row: color-mix(in srgb, var(--session-recent-overlay-accent) 58%, var(--glass-border-strong));
-    }
-
-    .ui-collection-list__table tbody tr:is(.session-recent-row, .plugins-list-row.plugins-list-row--incompatible) {
-        background: var(--surface-collection-row-background);
+        --surface-row-tint: linear-gradient(135deg, color-mix(in srgb, var(--session-recent-overlay-accent) var(--session-recent-overlay-strong), var(--surface-item-underlay)), color-mix(in srgb, var(--session-recent-overlay-accent) var(--session-recent-overlay-soft), var(--surface-item-underlay)));
+        --border-collection-row: color-mix(in srgb, var(--session-recent-overlay-accent) var(--border-collection-highlight-color-strength), var(--glass-border-strong));
     }
 
     .ui-collection-list__table tbody tr:is(.session-recent-row, .plugins-list-row.plugins-list-row--incompatible) > td {
@@ -285,12 +275,34 @@
         z-index: calc(var(--z-raised) + 2);
     }
 
-    .session-recent-row:hover {
-        --surface-collection-row-background: var(--table-row-hover-background);
+    .ui-collection-list__table tbody tr.session-recent-row:not(.plugins-list-row--incompatible),
+    .file-explorer-layout[data-view-mode='list'] .file-explorer-rows-body tr.session-recent-row,
+    .prompts-list-row[data-surface-color]:not(.is-selected) {
+        position: relative;
+        isolation: isolate;
+        background: transparent;
+
+        &::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            z-index: var(--z-layer-background);
+            background: var(--surface-row-tint);
+            transition: opacity var(--transition-fast);
+        }
+
+        &:hover {
+            background-color: var(--table-row-hover-background);
+        }
+
+        &:hover::before {
+            opacity: 0;
+        }
     }
 
     .plugins-list-row.plugins-list-row--incompatible {
-        --surface-collection-row-background: linear-gradient(135deg, color-mix(in srgb, var(--status-red) 20%, var(--glass-underlay-surface)), color-mix(in srgb, var(--status-red) 10%, var(--glass-underlay-surface)));
         --border-collection-row: color-mix(in srgb, var(--status-red) 58%, var(--glass-border-strong));
+        background: linear-gradient(135deg, color-mix(in srgb, var(--status-red) 20%, var(--glass-underlay-surface)), color-mix(in srgb, var(--status-red) 10%, var(--glass-underlay-surface)));
     }
 }

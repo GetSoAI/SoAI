@@ -1,83 +1,54 @@
 /* SoAI - Archived conversations modal pagination [frontend/assets/ts/pages/chat/controllers/modals/archivedconversations/pagination/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { LifecycleScope } from '@core/lifecycle/lifecycleScope.ts';
 import { parseArchivedConversationSearchResponse, parseArchivedConversationsPage } from '@features/chat/public.ts';
 import type { ArchivedConversationsModalHost, ArchivedConversationsModalState } from '@pages/chat/controllers/modals/archivedconversations/types.ts';
 
-const ARCHIVED_CONVERSATIONS_PAGE_SIZE = 50;
+const createArchiveState = (query: string): ArchivedConversationsModalState => ({
+    conversations: [],
+    totalCount: 0,
+    nextCursor: null,
+    query,
+    request: new LifecycleScope(),
+    selectedIds: new Set(),
+    selectionActive: false,
+    renamingId: null,
+    renameDraft: '',
+    colorPickerOpenId: null
+});
 
-const resetArchivedConversationState = (state: ArchivedConversationsModalState, query: string): void => {
-    state.conversations = [];
-    state.totalCount = 0;
-    state.nextCursor = null;
-    state.query = query;
-    state.loading = false;
-    state.searchMode = Boolean(query);
-    state.requestVersion += 1;
-    state.selectedIds.clear();
-    state.selectionActive = false;
-    state.renamingId = null;
-    state.renameDraft = '';
-};
-
-const loadArchivedConversationsPage = async (host: ArchivedConversationsModalHost, state: ArchivedConversationsModalState, signal: AbortSignal): Promise<void> => {
-    if (state.loading || state.searchMode || (state.conversations.length > 0 && state.nextCursor === null)) {
-        return;
-    }
-    const requestVersion = state.requestVersion + 1;
-    state.requestVersion = requestVersion;
-    state.loading = true;
+const loadArchivedConversationsPage = async (host: Pick<ArchivedConversationsModalHost, 'api' | 'archivedPeople'>, state: ArchivedConversationsModalState, modalSignal: AbortSignal, query?: string): Promise<ArchivedConversationsModalState | null> => {
+    const { request } = state;
+    const cursor = query === undefined ? state.nextCursor : null;
+    if (modalSignal.aborted || (query === undefined && (!cursor || request.controller))) return null;
+    const run = request.begin();
+    const { signal } = run;
+    const chat = host.api.webui.chat;
     try {
-        const cursor = state.nextCursor;
-        const response = await host.api.webui.chat.listArchived(
-            {
-                limit: ARCHIVED_CONVERSATIONS_PAGE_SIZE,
-                beforeLastModifiedAtMs: cursor?.lastModifiedAtMs,
-                beforeId: cursor?.id
-            },
-            { signal }
-        );
-        if (signal.aborted || state.requestVersion !== requestVersion || state.searchMode) {
-            return;
-        }
-        const page = parseArchivedConversationsPage(response);
-        state.conversations = [...state.conversations, ...page.conversations];
-        state.totalCount = page.totalCount;
-        state.nextCursor = page.nextCursor;
+        const models = query
+            ? chat.searchArchived({ q: query, limit: 200 }, { signal }).then((response) => ({
+                  conversations: parseArchivedConversationSearchResponse(response),
+                  totalCount: response.length,
+                  nextCursor: null
+              }))
+            : chat.listArchived({ limit: 50, beforeLastModifiedAtMs: cursor?.lastModifiedAtMs, beforeId: cursor?.id }, { signal }).then(parseArchivedConversationsPage);
+        const [page, people] = await Promise.all([models, cursor ? [] : (host.archivedPeople?.(signal, modalSignal) ?? [])]);
+        if (modalSignal.aborted || !request.isCurrent(run)) return null;
+        const next = query === undefined ? state : createArchiveState(query);
+        const needle = next.query.toLowerCase();
+        const matches = needle ? people.filter((row) => row.title.toLowerCase().includes(needle)) : people;
+        next.conversations = [...next.conversations, ...matches, ...page.conversations];
+        next.totalCount = page.totalCount + next.conversations.filter((row) => row.participant).length;
+        next.nextCursor = page.nextCursor;
+        return next;
+    } catch (error) {
+        if (modalSignal.aborted || !request.isCurrent(run)) return null;
+        request.abort();
+        throw error;
     } finally {
-        if (state.requestVersion === requestVersion) {
-            state.loading = false;
-        }
+        request.complete(run);
     }
 };
 
-const searchArchivedConversations = async (host: ArchivedConversationsModalHost, state: ArchivedConversationsModalState, signal: AbortSignal): Promise<void> => {
-    if (!state.query) {
-        return;
-    }
-    const query = state.query;
-    const requestVersion = state.requestVersion + 1;
-    state.requestVersion = requestVersion;
-    state.loading = true;
-    try {
-        const response = await host.api.webui.chat.searchArchived(
-            {
-                q: query,
-                limit: 200
-            },
-            { signal }
-        );
-        if (signal.aborted || state.requestVersion !== requestVersion || state.query !== query || !state.searchMode) {
-            return;
-        }
-        state.conversations = parseArchivedConversationSearchResponse(response);
-        state.totalCount = state.conversations.length;
-        state.nextCursor = null;
-    } finally {
-        if (state.requestVersion === requestVersion) {
-            state.loading = false;
-        }
-    }
-};
-
-export { loadArchivedConversationsPage, resetArchivedConversationState, searchArchivedConversations };
+export { createArchiveState, loadArchivedConversationsPage };

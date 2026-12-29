@@ -1,0 +1,4 @@
+/* SoAI - Frontend core Translation declarations for key group `studio.presets` [frontend/assets/ts/core/i18n/translationkeys/studio/presets.generated.ts] */
+// SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
+
+export type StudioPresetsTranslationKey = 'studio.presets.appliedSummary' | 'studio.presets.appliedWithSkipped' | 'studio.presets.applyConfirmMessage' | 'studio.presets.createDescription' | 'studio.presets.emptyDetail' | 'studio.presets.noChanges' | 'studio.presets.replaceDescription' | 'studio.presets.resetMessage' | 'studio.presets.sectionDescriptions.display' | 'studio.presets.sectionDescriptions.generation' | 'studio.presets.sectionDescriptions.prompt' | 'studio.presets.sectionDescriptions.upscale' | 'studio.presets.sections.display' | 'studio.presets.sections.generation' | 'studio.presets.sections.prompt' | 'studio.presets.sections.upscale' | 'studio.presets.sectionUnavailable' | 'studio.presets.skippedOnly';

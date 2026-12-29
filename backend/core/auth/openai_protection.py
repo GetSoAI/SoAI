@@ -10,5 +10,6 @@ __all__ = ("OpenAIProtectionState",)
 
 class OpenAIProtectionState(StrEnum):
     OPEN = "open"
+    UNCONFIGURED = "unconfigured"
     REQUIRED = "required"
     INDETERMINATE = "indeterminate"

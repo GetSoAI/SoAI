@@ -3,14 +3,22 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import aiosqlite
 
-from core.errors.exceptions import ValidationError
+from core.errors.exceptions import StateError, ValidationError
 from core.tasks.cancellation_ids import SYSTEM_CANCELLATION_ID_PREFIX
 from core.tasks.status_policy import ACTIVE_TASK_STATUS_VALUES, active_task_status_placeholders
+from core.tasks.type_catalog import TASK_TYPE_CONVERSATION_PDF_EXPORT, TASK_TYPE_MODEL_DISCOVERY
 from database.core.query_execution import query_to_dicts
+from database.core.sqlite_numbers import coerce_required_nonempty_str_from_sqlite_row
+from database.repositories.tasks.image_task_state import decode_image_task_state
+from database.repositories.tasks.record_rejection import (
+    decode_retained_task_record,
+    has_image_record_sections,
+)
 from database.repositories.tasks.task_rows import format_unified_task_row
 
 if TYPE_CHECKING:
@@ -18,6 +26,12 @@ if TYPE_CHECKING:
     from database.core.sqlite_values import SQLiteValue
 
 __all__ = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ActiveTaskQueryPage:
+    rows: tuple[JSONDict, ...]
+    invalid_image_task_ids: tuple[str, ...]
 
 
 async def query_active_tasks_for_cancellation_id_keyset_query(
@@ -61,7 +75,7 @@ async def query_active_tasks_by_type_keyset_query(
     after_created_at_ms: int,
     after_task_id: str,
     limit: int,
-) -> list[JSONDict]:
+) -> ActiveTaskQueryPage:
     placeholders = active_task_status_placeholders()
     rows = await query_to_dicts(
         database,
@@ -85,7 +99,23 @@ async def query_active_tasks_by_type_keyset_query(
             int(limit),
         ),
     )
-    return [formatted for row in rows if (formatted := format_unified_task_row(row))]
+    valid_rows: list[JSONDict] = []
+    invalid_image_task_ids: list[str] = []
+    for row in rows:
+        metadata = decode_retained_task_record(row.get("metadata"))
+        state = decode_retained_task_record(row.get("orchestration_state"))
+        if has_image_record_sections(metadata, state):
+            try:
+                decode_image_task_state(row)
+            except (ValidationError, StateError):
+                invalid_image_task_ids.append(
+                    coerce_required_nonempty_str_from_sqlite_row(row, "task_id")
+                )
+                continue
+        formatted = format_unified_task_row(row)
+        if formatted is not None:
+            valid_rows.append(formatted)
+    return ActiveTaskQueryPage(tuple(valid_rows), tuple(invalid_image_task_ids))
 
 
 async def query_active_cancellation_ids_query(
@@ -133,6 +163,7 @@ async def query_stuck_active_tasks_query(
     exclude_task_types: tuple[str, ...],
     limit: int,
     *,
+    discovery_restart_epoch_ms: int | None = None,
     after_updated_at_ms: int | None = None,
     after_task_id: str | None = None,
 ) -> list[JSONDict]:
@@ -156,12 +187,25 @@ async def query_stuck_active_tasks_query(
         if after_updated_at_ms is not None
         else ""
     )
+    stale_clause = "updated_at_ms < ? AND cancellation_requested_at_ms IS NULL"
+    stale_params: tuple[SQLiteValue, ...] = (cutoff_epoch_ms,)
+    if discovery_restart_epoch_ms is not None:
+        stale_clause = f"""
+            ({stale_clause} AND task_type NOT IN (?, ?))
+            OR (task_type IN (?, ?) AND created_at_ms < ?)
+        """
+        stale_params += (
+            TASK_TYPE_MODEL_DISCOVERY,
+            TASK_TYPE_CONVERSATION_PDF_EXPORT,
+            TASK_TYPE_MODEL_DISCOVERY,
+            TASK_TYPE_CONVERSATION_PDF_EXPORT,
+            discovery_restart_epoch_ms,
+        )
     query = f"""
         SELECT * FROM unified_tasks
         WHERE status IN ({active_placeholders})
-        AND updated_at_ms < ?
+        AND ({stale_clause})
         AND orchestration_state IS NULL
-        AND cancellation_requested_at_ms IS NULL
         AND NOT EXISTS (
             SELECT 1 FROM mutation_admissions
             WHERE accepted_task_id = unified_tasks.task_id
@@ -174,7 +218,7 @@ async def query_stuck_active_tasks_query(
         LIMIT ?
     """
     params: list[SQLiteValue] = list(ACTIVE_TASK_STATUS_VALUES)
-    params.append(cutoff_epoch_ms)
+    params.extend(stale_params)
     if exclude_owner_types:
         params.extend(exclude_owner_types)
     if exclude_task_types:

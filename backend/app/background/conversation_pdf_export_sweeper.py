@@ -19,15 +19,21 @@ from core.tasks.progress import (
     await_background_task_shutdown,
     run_background_periodic_task,
 )
-from core.timing.constants import LONG_IDLE_TIMEOUT_SEC
-from features.conversation_export.retention import sweep_conversation_pdf_export_artifacts
+from core.timing.constants import BACKGROUND_TIMEOUT_SEC
+from features.conversation_export.retention import (
+    recover_orphaned_conversation_pdf_exports,
+    sweep_conversation_pdf_export_artifacts,
+)
 from features.conversation_export.settings import resolve_conversation_pdf_export_settings
 
 if TYPE_CHECKING:
     from core.tasks.protocols import (
         TaskCancellationBinderProtocol,
         TaskFinalizerTrackerProtocol,
+        TaskRegistryLifecycleView,
     )
+    from core.tasks.protocols_query import TaskRegistryQueryView
+    from features.conversation_export.leases import ConversationPdfExportLeases
     from features.conversation_export.settings import ConversationPdfExportSettings
 
 __all__ = (
@@ -44,6 +50,9 @@ class ConversationPdfExportSweeperDependencies:
     config: ConfigProtocol
     cancellation_binder: TaskCancellationBinderProtocol
     finalizer_tracker: TaskFinalizerTrackerProtocol
+    registry: TaskRegistryLifecycleView
+    leases: ConversationPdfExportLeases
+    queries: TaskRegistryQueryView
 
     def __post_init__(self) -> None:
         require_dependencies(
@@ -51,6 +60,9 @@ class ConversationPdfExportSweeperDependencies:
             cancellation_binder=self.cancellation_binder,
             config=self.config,
             finalizer_tracker=self.finalizer_tracker,
+            registry=self.registry,
+            leases=self.leases,
+            queries=self.queries,
         )
 
 
@@ -74,7 +86,7 @@ class ConversationPdfExportSweeper:
 
         self._task = run_background_periodic_task(
             shutdown_event=self._shutdown_event,
-            interval_seconds=float(LONG_IDLE_TIMEOUT_SEC),
+            interval_seconds=float(BACKGROUND_TIMEOUT_SEC),
             task=_run_once,
             cancellation_binder=self._deps.cancellation_binder,
             finalizer_tracker=self._deps.finalizer_tracker,
@@ -87,7 +99,7 @@ class ConversationPdfExportSweeper:
             name="conversation-pdf-export-sweeper",
             logger=self._logger,
             metadata={
-                "interval_ms": LONG_IDLE_TIMEOUT_SEC * 1000,
+                "interval_ms": BACKGROUND_TIMEOUT_SEC * 1000,
                 "retention_sec": settings.artifact_retention_sec,
             },
             task_name="conversation_pdf_export_artifact_cleanup",
@@ -96,10 +108,17 @@ class ConversationPdfExportSweeper:
 
     async def _run_once(self, settings: ConversationPdfExportSettings) -> None:
         try:
-            removed_directories = await asyncio.to_thread(
-                sweep_conversation_pdf_export_artifacts,
+            await recover_orphaned_conversation_pdf_exports(
+                temp_dir=settings.temp_dir,
+                registry=self._deps.registry,
+                queries=self._deps.queries,
+                leases=self._deps.leases,
+            )
+            removed_directories = await sweep_conversation_pdf_export_artifacts(
                 temp_dir=settings.temp_dir,
                 retention_sec=settings.artifact_retention_sec,
+                registry=self._deps.registry,
+                leases=self._deps.leases,
             )
             pruned_fonts = await asyncio.to_thread(
                 prune_pdf_font_cache,

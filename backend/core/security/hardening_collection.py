@@ -18,6 +18,7 @@ from core.security.hardening_warnings import (
     collect_security_hardening_issues,
     is_network_exposure_configured,
 )
+from core.security.storage_hardening import collect_storage_hardening_issues
 from core.security.workspace_hardening_collection import (
     WorkspaceHardeningCollectionDependencies,
     collect_workspace_hardening_issues,
@@ -26,6 +27,8 @@ from core.users.bootstrap_state import BootstrapState
 from core.validation.strict_numbers import require_non_negative_int_strict
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from core.auth.protocols_database_api_keys import DatabaseAPIKeysProtocol
     from core.auth.protocols_database_mcp_access_tokens import (
         DatabaseMcpAccessTokensProtocol,
@@ -33,6 +36,8 @@ if TYPE_CHECKING:
     from core.auth.protocols_database_tokens import DatabaseTokensProtocol
     from core.config.protocols import ConfigProtocol
     from core.files.protocols import FilesPathResolverProtocol
+    from core.hardware.protocols import HardwareManagerProtocol
+    from core.hardware.protocols_storage import StorageManagerProtocol
     from core.users.protocols_database import DatabaseUsersProtocol
 
 __all__ = (
@@ -52,6 +57,9 @@ class SecurityHardeningCollectionDependencies:
     database_tokens: DatabaseTokensProtocol
     database_api_keys: DatabaseAPIKeysProtocol
     database_mcp_access_tokens: DatabaseMcpAccessTokensProtocol
+    get_openai_api_protection_state: Callable[[], OpenAIProtectionState]
+    hardware_manager: HardwareManagerProtocol
+    storage_manager: StorageManagerProtocol
 
     def __post_init__(self) -> None:
         require_dependencies(
@@ -62,6 +70,9 @@ class SecurityHardeningCollectionDependencies:
             database_tokens=self.database_tokens,
             database_users=self.database_users,
             files=self.files,
+            get_openai_api_protection_state=self.get_openai_api_protection_state,
+            hardware_manager=self.hardware_manager,
+            storage_manager=self.storage_manager,
         )
         if not isinstance(self.base_dir, str) or not self.base_dir.strip():
             raise ValidationError("Application base_dir is required.")
@@ -106,7 +117,7 @@ async def _collect_credential_hardening_issues(
         )
         return (_credential_hardening_check_failed_issue(),)
     issues: list[SecurityHardeningIssue] = []
-    protection_state = deps.database_api_keys.protection_state
+    protection_state = deps.get_openai_api_protection_state()
     if bootstrap_state is BootstrapState.COMPLETE and is_network_exposure_configured(config):
         if protection_state is OpenAIProtectionState.OPEN:
             issues.append(
@@ -183,4 +194,5 @@ async def collect_complete_security_hardening_issues(
         *await collect_workspace_hardening_issues(workspace_deps),
         *await collect_admin_session_hardening_issues(deps.database_tokens),
         *await _collect_credential_hardening_issues(config, deps),
+        *await collect_storage_hardening_issues(deps.hardware_manager, deps.storage_manager),
     )

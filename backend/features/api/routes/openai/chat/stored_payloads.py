@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from core.openai.provider_replay import project_public_inference_payload
 from core.timing.durations import ms_to_seconds_floor
 from core.timing.epoch import epoch_seconds
 from core.types.json import JSONDict
@@ -69,7 +70,7 @@ def prepare_stored_chat_completion_payload(
         return None
     metadata_json = _resolve_metadata(request_json)
     created_at_seconds = _resolve_created_at_seconds(completion_json)
-    normalized_completion_json: JSONDict = dict(completion_json)
+    normalized_completion_json = project_public_inference_payload(completion_json)
     normalized_completion_json["id"] = completion_id
     normalized_completion_json["object"] = CHAT_COMPLETION_OBJECT
     normalized_completion_json["model"] = model
@@ -92,7 +93,7 @@ def _build_stored_chat_completion_response_payload(
     fallback_model: str | None,
     fallback_created_at_seconds: int | None,
 ) -> JSONDict:
-    normalized: JSONDict = dict(completion_json)
+    normalized = project_public_inference_payload(completion_json)
     metadata_payload = metadata_json if isinstance(metadata_json, dict) else {}
     normalized["object"] = CHAT_COMPLETION_OBJECT
     normalized["metadata"] = dict(metadata_payload)

@@ -95,6 +95,9 @@ async def execute_clone(
         storage_reservation = None
         release_storage_reservation = False
         try:
+            await plugin_manager.require_loaded_plugin(
+                source_plugin_name, auto_load=True, already_serialized=True
+            )
             config_manager = plugin_manager.dependencies.infrastructure.config_manager
             async with config_manager.plugin_config_mutation_scope(
                 source_plugin_name, operation="plugin_clone.configuration_snapshot"

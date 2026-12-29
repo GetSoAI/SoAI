@@ -73,7 +73,7 @@
 
     .chat-configuration-modal .rag-document-progress-bar {
         height: 100%;
-        background: var(--soai-progress-color);
+        background-color: var(--soai-progress-color);
         border-radius: var(--border-radius);
         transition: width var(--transition-normal);
     }
@@ -115,7 +115,6 @@
         border-radius: var(--border-radius);
         border: var(--border-width-1) solid var(--glass-border-strong);
         background: color-mix(in srgb, var(--message-avatar-accent) 14%, color-mix(in srgb, var(--glass-surface-medium) 65%, var(--glass-underlay-surface)));
-        box-shadow: var(--glass-shadow-base);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -172,11 +171,11 @@
         cursor: pointer;
     }
 
-    :where(.chat-container) .message-avatar-icon:is(:hover, :focus-within) .message-avatar-icon-upload {
+    :where(.chat-container) .message-avatar-icon--uploadable:is([data-avatar-pointer-hover]:hover, :focus-within) .message-avatar-icon-upload {
         opacity: 1;
     }
 
-    :where(.chat-container) .message-avatar-icon:is(:hover, :focus-within) .message-avatar-icon-default {
+    :where(.chat-container) .message-avatar-icon--uploadable:is([data-avatar-pointer-hover]:hover, :focus-within) .message-avatar-icon-default {
         opacity: 0;
     }
 
@@ -191,19 +190,15 @@
         object-fit: cover;
     }
 
-    :where(.chat-container) .chat-message.user .message-avatar {
-        margin-top: var(--space-4);
+    :where(.chat-container) .chat-message:is(.user, .assistant) .message-avatar {
+        margin-top: 0;
 
         --message-avatar-accent: var(--status-grey);
-        border-color: color-mix(in srgb, var(--status-grey) 28%, var(--glass-border-strong));
+        border-color: var(--glass-border-chat-message-user);
     }
 
     :where(.chat-container) .chat-message.assistant .message-avatar {
-        margin-top: var(--border-width-1);
-        align-self: flex-start;
-
-        --message-avatar-accent: var(--status-grey);
-        border-color: color-mix(in srgb, var(--status-grey) 28%, var(--glass-border-strong));
+        border-color: color-mix(in srgb, var(--status-blue) 32%, var(--glass-underlay-surface));
     }
 
     :where(.chat-container) .chat-message.system .message-avatar {
@@ -212,6 +207,10 @@
     }
 
     :where(.chat-container) .chat-message .message-avatar::before {
+        --chat-pointer-content-inset-factor: 0;
+        --chat-pointer-stroke-center: calc((var(--chat-pointer-size) * (1 + cos(45deg)) + var(--chat-pointer-stroke)) / 2);
+        --chat-pointer-offset: calc((var(--chat-message-gap) + var(--chat-message-avatar-margin) + var(--border-width-1) * var(--chat-pointer-content-inset-factor)) / 2 + var(--border-width-1) - var(--chat-pointer-stroke-center));
+
         content: '';
         position: absolute;
         top: 50%;
@@ -227,20 +226,23 @@
         content: none;
     }
 
-    :where(.chat-container) .chat-message.assistant .message-avatar::before {
-        /* direction: physical — callout side is selected from physical viewport space */
-        left: calc(100% + 0.5rem);
-        transform: translateY(-50%) rotate(-45deg);
+    :where(.chat-container) .chat-message.assistant .message-avatar::before,
+    :where(.chat-container) .chat-message.user[data-own='false'] .message-avatar::before {
+        inset-inline-start: calc(100% + var(--chat-pointer-offset));
+        transform: translateY(-50%) scaleX(var(--dir-sign)) rotate(-45deg);
     }
 
-    :where(.chat-container) .chat-message.user .message-avatar::before {
-        /* direction: physical — callout side is selected from physical viewport space */
-        right: calc(100% + 0.5rem);
-        transform: translateY(-50%) rotate(135deg);
+    :where(.chat-container) .chat-message.user:not([data-own='false']) .message-avatar::before {
+        inset-inline-end: calc(100% + var(--chat-pointer-offset));
+        transform: translateY(-50%) scaleX(var(--dir-sign)) rotate(135deg);
+    }
+
+    :where(.chat-container) .chat-message.assistant:has(> .message-content--with-header) > .message-avatar::before {
+        --chat-pointer-content-inset-factor: 1;
     }
 
     :where(.chat-container) .chat-messages-area .message-avatar-icon {
-        overflow: hidden;
+        overflow: clip;
         border-radius: inherit;
     }
 
@@ -268,8 +270,9 @@
         gap: 0;
         justify-content: center;
     }
-
-    :where(.chat-container) .chat-messages-area .chat-message.user .message-avatar {
-        margin-top: 0;
+    .chat-configuration-modal--people .modal-header-description,
+    .chat-configuration-modal--people .chat-config-general-tab .form-group:not(:has(.user-avatar-preview, .ctrl-enter-send-toggle, .show-people-toggle)),
+    .chat-configuration-modal--people .chat-config-appearance-tab .form-group:not(:has(.input-action-file-toggle, .input-action-camera-toggle, .input-action-prompts-toggle, .input-action-sketch-toggle, .input-action-new-conversation-toggle, .input-action-character-map-toggle, .input-action-find-toggle, .text-zoom-slider, [data-param='widescreen_mode'], [data-param='auto_hide_chat_composer'], [data-param='auto_hide_chat_header'], [data-param^='hide_'])) {
+        display: none;
     }
 }

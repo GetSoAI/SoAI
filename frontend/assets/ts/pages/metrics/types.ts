@@ -3,15 +3,10 @@
 
 import type { TrustedHtml } from '@core/security/public.ts';
 import type { ApiKeyUsageRow } from '@core/settings/apiKeyPayloads.ts';
-import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { SystemMetricsResponse } from '@core/api/contracts/systemMetricsContracts.ts';
 import type { MetricsCapabilities, MetricsCatalogEntry } from '@core/realtime/streammanager/resources/systemMetricsMetadataContracts.ts';
-import type { CandlestickPoint, ChartColorContext, HistoryChartInstance } from '@features/charts/public.ts';
+import type { CandlestickPoint, HistoryChartInstance } from '@features/charts/public.ts';
 import type { Metrics } from '@features/metrics/public.ts';
-
-export interface MetricExtractors {
-    [key: string]: (match: MetricsData) => number | null;
-}
 
 export type MetricsData = Metrics & SystemMetricsResponse;
 
@@ -45,12 +40,6 @@ export type { ApiKeyUsageRow };
 export interface ScaleBounds {
     min?: number | undefined;
     max?: number | undefined;
-}
-
-export interface ChartModuleDefaults {
-    timeRanges?: number[] | undefined;
-    candleIntervals?: number[] | undefined;
-    constants?: JsonValue | null | undefined;
 }
 
 export type ChartInstanceWithMethods = HistoryChartInstance;
@@ -91,6 +80,4 @@ export interface ValueHistoryResult {
 }
 
 export type CapabilitiesData = MetricsCapabilities;
-
-export type HistoryResponse = JsonValue;
-export type { ChartColorContext, MetricsCatalogEntry };
+export type { MetricsCatalogEntry };

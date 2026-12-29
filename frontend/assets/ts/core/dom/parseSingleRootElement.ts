@@ -8,8 +8,14 @@ const ELEMENT_NODE_TYPE = 1;
 const TEXT_NODE_TYPE = 3;
 const COMMENT_NODE_TYPE = 8;
 
-const parseSingleRootElement = (inputArguments: { documentRef: Document; html: TrustedHtml; context: Element | Document }): HTMLElement | null => {
-    const fragment = createHtmlFragment({ documentRef: inputArguments.documentRef, html: inputArguments.html.html, context: inputArguments.context });
+interface SingleRootMarkup {
+    readonly documentRef: Document;
+    readonly html: TrustedHtml;
+    readonly context?: Element | Document;
+}
+
+const parseSingleRootElement = ({ documentRef, html, context = documentRef }: SingleRootMarkup): HTMLElement | null => {
+    const fragment = createHtmlFragment({ documentRef, html: html.html, context });
     const elements = Array.from(fragment.children);
     if (elements.length !== 1) {
         return null;
@@ -26,4 +32,10 @@ const parseSingleRootElement = (inputArguments: { documentRef: Document; html: T
     return node instanceof HTMLElement ? node : null;
 };
 
-export { parseSingleRootElement };
+const requireSingleRootElement = (markup: SingleRootMarkup): HTMLElement => {
+    const node = parseSingleRootElement(markup);
+    if (node === null) throw new TypeError('Markup must render exactly one HTML element');
+    return node;
+};
+
+export { parseSingleRootElement, requireSingleRootElement };

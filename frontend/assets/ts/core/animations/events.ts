@@ -26,7 +26,11 @@ class PageHeaderAnimator {
             this.resizeObserver = new ResizeObserver((entries) => {
                 const processed = new Set<HeaderAnimator>();
                 for (const entry of entries) {
-                    const container = entry.target.parentElement;
+                    if (entry.target.matches('.header')) {
+                        for (const animator of this.animators.values()) animator.updateHeaderHeight();
+                        continue;
+                    }
+                    const container = entry.target instanceof HTMLElement && this.animators.has(entry.target) ? entry.target : entry.target.parentElement;
                     if (!container) {
                         continue;
                     }
@@ -39,6 +43,8 @@ class PageHeaderAnimator {
                 }
             });
         }
+        const shellHeader = dom.resolve('.header');
+        if (shellHeader) this.resizeObserver.observe(shellHeader, { box: 'border-box' });
         this.bindAutoHideListener();
         this.setAutoHideEnabled(this.resolveAutoHideEnabled());
     }

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from core.chat.execution_identity import resolve_conversation_input_request_id
 from core.errors.exceptions import StateError
 from core.types.json import JSONDict
 from core.validation.record_fields import require_int, require_non_empty_str
@@ -16,11 +17,11 @@ __all__ = ("terminalize_claimed_input_if_cancelled",)
 
 def _resolve_claimed_input_request_id(claimed: JSONDict, input_id: str) -> str:
     request_id = claimed.get("request_id")
-    if isinstance(request_id, str) and request_id.strip():
-        return request_id.strip()
-    if claimed.get("state") == "materializing":
-        return f"chat_{input_id}"
-    raise StateError("Conversation input request id is invalid.")
+    if claimed.get("state") != "materializing":
+        return require_non_empty_str(
+            request_id, label="Conversation input request id", build_error=StateError
+        )
+    return resolve_conversation_input_request_id(input_id, request_id)
 
 
 async def terminalize_claimed_input_if_cancelled(
@@ -51,14 +52,11 @@ async def terminalize_claimed_input_if_cancelled(
     )
     if not accepted:
         return False
-    await api_dependencies.database_input_execution.terminalize_input(
-        input_id=input_id,
-        claim_generation=claim_generation,
+    await api_dependencies.database_input_execution.reconcile_abandoned_input_claims(
         claim_owner=claim_owner,
         server_boot_id=server_boot_id,
-        terminal_state="cancelled",
-        terminal_code="cancelled",
-        terminal_args={},
+        input_id=input_id,
+        claim_generation=claim_generation,
     )
     await publish_current_input_queue_changed(
         api_dependencies=api_dependencies,

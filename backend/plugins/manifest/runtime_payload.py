@@ -42,6 +42,7 @@ async def build_runtime_plugin_manifest_payload(
             license_managed_backend=instance.LICENSE_MANAGED_BACKEND,
             model_repository=instance.MODEL_REPOSITORY,
             model_types=list(instance.MODEL_TYPES),
+            model_discovery=(dict(instance.MODEL_DISCOVERY) if instance.MODEL_DISCOVERY else None),
             required_soai_version=instance.REQUIRED_SOAI_VERSION,
             aliases=list(instance.ALIASES),
             plugin_dependencies=list(instance.PLUGIN_DEPENDENCIES),

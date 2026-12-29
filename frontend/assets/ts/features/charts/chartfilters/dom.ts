@@ -96,7 +96,8 @@ const createFilterPanel = (): HTMLDivElement => {
 const createFullscreenButton = (): HTMLButtonElement => {
     const button = dom.create('button', {
         type: 'button',
-        className: 'ui-icon-button ui-icon-button--titlebar ui-variant-neutral chart-fullscreen-btn',
+        'data-presence': '',
+        className: 'ui-button ui-button--titlebar ui-variant-neutral chart-fullscreen-btn',
         'aria-label': i18n.t('charts.filters.fullscreen.label'),
         'aria-pressed': 'false',
         html: resolveIconMarkup(FILTER_ICON_NAMES.FULLSCREEN_ENTER),

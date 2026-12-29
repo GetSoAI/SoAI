@@ -18,8 +18,8 @@ from features.api.routes.system.events.conversation_presence import (
     handle_conversation_presence_update,
 )
 from features.api.routes.system.events.internal_protocols import WebSocketMessageTypes
-from features.api.routes.system.events.websocket_chat_token_count.handler import (
-    handle_chat_token_count,
+from features.api.routes.system.events.websocket_chat_token_count.scheduling import (
+    schedule_chat_token_count,
 )
 
 if TYPE_CHECKING:
@@ -57,14 +57,7 @@ async def try_handle_chat_message(
             )
             return True
         case WebSocketMessageTypes.CHAT_TOKEN_COUNT:
-            await handle_chat_token_count(
-                data,
-                request=runtime_context.request,
-                api_context=runtime_context.api_context,
-                connection=runtime_context.connection,
-                enqueue_warning_tracker=runtime_context.enqueue_warning_tracker,
-                trace_id=runtime_context.trace_id,
-            )
+            schedule_chat_token_count(data, runtime_context=runtime_context)
             return True
         case WebSocketMessageTypes.CONVERSATION_PRESENCE_UPDATE:
             await handle_conversation_presence_update(

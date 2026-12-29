@@ -41,7 +41,7 @@ from hardware.presets.slot_storage import serialize_gpu_slot_write_bytes
 if TYPE_CHECKING:
     from core.hardware.gpu_control_types import GPUSlotReadResult
     from core.hardware.protocols import GpuSlotStorageManagerProtocol
-    from core.types.json import JSONDict
+    from core.types.json import JSONDict, JSONValue
 
 
 __all__ = (
@@ -67,15 +67,22 @@ def commit_startup_boot_disablement(
         _require_saved_projections(initial_read, read, verification.scope.policy)
         payload = copy.deepcopy(read.payload)
         devices = require_json_dict(payload.get("devices"), label="GPU startup devices")
+        initial_devices = require_json_dict(
+            initial_read.payload.get("devices"), label="GPU initial devices"
+        )
         affected: dict[str, JSONDict] = {}
         for device_id, value in devices.items():
             if not isinstance(value, dict):
                 raise ValidationError("GPU startup saved device authority is invalid.")
-            boot = value.get("boot")
-            if isinstance(boot, dict) and parse_bool(boot.get("enabled"), default=False):
-                boot["enabled"] = False
+            enabled = _boot_enabled(value)
+            if enabled:
+                value["boot"] = {
+                    **require_json_dict(value["boot"], label="GPU boot preferences"),
+                    "enabled": False,
+                }
+            if enabled or _boot_enabled(initial_devices.get(device_id)):
                 affected[device_id] = copy.deepcopy(value)
-        if affected:
+        if payload != read.payload:
             expected_revision = hashlib.sha256(serialize_gpu_slot_write_bytes(payload)).hexdigest()
             storage.write_payload(payload, expected_read=read)
         elif read.revision is not None:
@@ -317,6 +324,11 @@ def _require_saved_projections(
             comparable, device_id
         ):
             raise ValidationError("GPU startup original saved authority changed.")
+
+
+def _boot_enabled(entry: JSONValue) -> bool:
+    boot = entry.get("boot") if isinstance(entry, dict) else None
+    return isinstance(boot, dict) and parse_bool(boot.get("enabled"), default=False)
 
 
 def _completed_payload(read: GPUSlotReadResult) -> JSONDict:

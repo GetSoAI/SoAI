@@ -137,7 +137,7 @@ const hasRunningBackgroundWork = (tool: DurableBackgroundToolActivity): boolean 
     });
 };
 
-const newerRunningActivityTarget = (current: RunningActivityTarget | null, candidate: RunningActivityTarget): RunningActivityTarget => {
+const newerRunningActivityTarget = <Target extends { startedAtMs: number }>(current: Target | null, candidate: Target): Target => {
     if (current === null || candidate.startedAtMs >= current.startedAtMs) {
         return candidate;
     }
@@ -284,5 +284,5 @@ const resolveCountedRunningActivitySummaryFingerprint = (message: ChatMessage): 
     return `${String(timelineLength)}|${projectionFingerprint}`;
 };
 
-export { applyToolActivityToRunningCounts, createRunningActivityCounts, hasRunningBackgroundWork, isDurableBackgroundToolActivity, resolveCountedRunningActivitySummaryFingerprint };
+export { applyToolActivityToRunningCounts, createRunningActivityCounts, hasRunningBackgroundWork, isDurableBackgroundToolActivity, newerRunningActivityTarget, resolveCountedRunningActivitySummaryFingerprint };
 export type { DurableBackgroundToolActivity, RunningActivityCounts, RunningActivityTarget };

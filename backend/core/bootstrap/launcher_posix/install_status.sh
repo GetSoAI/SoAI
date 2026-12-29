@@ -4,18 +4,11 @@
 
 SOAI_INSTALL_JSON_EVENTS=0
 SOAI_INSTALL_STATUS_FILE=""
-SOAI_INSTALL_OPERATION_ID=""
+SOAI_INSTALL_OPERATION_ID="soai-install-$(date -u '+%Y%m%dT%H%M%SZ')-$$"
 SOAI_INSTALL_COMPLETED_STAGES=""
 
 soai_install__utc_now() {
     date -u '+%Y-%m-%dT%H:%M:%SZ'
-}
-
-soai_install__operation_id() {
-    if [ -z "$SOAI_INSTALL_OPERATION_ID" ]; then
-        SOAI_INSTALL_OPERATION_ID="soai-install-$(date -u '+%Y%m%dT%H%M%SZ')-$$"
-    fi
-    printf "%s" "$SOAI_INSTALL_OPERATION_ID"
 }
 
 soai_install__json_escape() {
@@ -87,7 +80,7 @@ soai_install__write_status() {
     local escaped_operation
     escaped_operation="$(soai_install__json_escape "$operation")"
     local escaped_operation_id
-    escaped_operation_id="$(soai_install__json_escape "$(soai_install__operation_id)")"
+    escaped_operation_id="$(soai_install__json_escape "$SOAI_INSTALL_OPERATION_ID")"
     local completed_json
     completed_json="$(soai_install__completed_json)"
     if ! cat > "$tmp_path" <<STATUS_JSON
@@ -125,7 +118,7 @@ soai_install__emit_stage() {
         local timestamp
         timestamp="$(soai_install__utc_now)"
         printf '{"schema_version":1,"event_type":"soai.install.stage","operation_id":"%s","operation":"%s","stage":"%s","state":"%s","message":"%s","timestamp":"%s"}\n' \
-            "$(soai_install__json_escape "$(soai_install__operation_id)")" \
+            "$(soai_install__json_escape "$SOAI_INSTALL_OPERATION_ID")" \
             "$(soai_install__json_escape "$operation")" \
             "$(soai_install__json_escape "$stage")" \
             "$state" \

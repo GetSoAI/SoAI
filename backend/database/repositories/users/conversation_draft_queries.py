@@ -11,13 +11,18 @@ import aiosqlite
 from core.attachments.attachment_content_parts import content_part_from_file_attachment
 from core.conversations.conversation_draft_state import ConversationDraftState
 from core.errors.exceptions import StateError
-from database.core.query_execution import query_one_to_dict, sync_fetch_one_as_dict
-from database.core.sqlite_row_scalars import require_sqlite_row_int
-from database.repositories.users.conversation_attachment_file_lookup import (
-    fetch_file_attachment_by_id,
+from database.core.query_execution import (
+    query_one_to_dict,
+    query_to_dicts,
+    sync_fetch_all_as_dicts,
+    sync_fetch_one_as_dict,
 )
+from database.core.sqlite_row_scalars import require_sqlite_row_int
 from database.repositories.users.conversation_attachment_rows import (
     format_attachment_row,
+)
+from database.repositories.users.conversation_draft_attachment_content import (
+    is_restorable_draft_file,
 )
 from database.repositories.users.conversation_draft_row_mapping import (
     format_conversation_draft_row,
@@ -34,153 +39,84 @@ __all__ = (
 )
 
 
-def _fetch_draft_row(
-    conn: sqlite3.Connection,
-    *,
-    conv_id: str,
-    user_id: int,
-) -> SQLiteRowDict | None:
-    return sync_fetch_one_as_dict(
-        conn.execute(
-            """
-            SELECT *
-            FROM webui_conversation_drafts
-            WHERE conv_id = ? AND user_id = ?
-            """,
-            (conv_id, user_id),
-        ),
-    )
+_DRAFT_ROW_SQL = """
+    SELECT * FROM webui_conversation_drafts WHERE conv_id = ? AND user_id = ?
+"""
+_DRAFT_FILES_SQL = """
+    SELECT a.*
+    FROM json_each(?) AS entry
+    JOIN webui_conversation_attachments AS a
+      ON a.id = json_extract(entry.value, '$.attachment_id')
+     AND a.conv_id = ? AND a.user_id = ?
+    WHERE json_extract(entry.value, '$.type') = 'soai_file'
+"""
 
 
-def _restorable_attachment(row: JSONDict | None) -> JSONDict | None:
+def _draft_content(
+    row: SQLiteRowDict | None,
+) -> tuple[int, SQLiteRowDict | None, str | None]:
     if row is None:
-        return None
-    if row.get("state") != "staged" or row.get("parse_state") != "ready":
-        return None
-    return row
+        return 0, None, None
+    revision = require_sqlite_row_int(
+        row, "revision", label="Conversation draft revision", minimum=1
+    )
+    is_deleted = require_sqlite_row_int(
+        row, "is_deleted", label="Conversation draft deletion state", minimum=0
+    )
+    if is_deleted == 1:
+        return revision, None, None
+    if is_deleted != 0:
+        raise StateError("Conversation draft deletion state is invalid.")
+    content = row.get("attachment_content_json")
+    if not isinstance(content, str):
+        raise StateError("Conversation draft attachment_content_json is invalid.")
+    return revision, row, content
 
 
-def _draft_file_attachment(
-    conn: sqlite3.Connection,
-    *,
-    conv_id: str,
-    user_id: int,
-    entry: JSONDict,
-) -> JSONDict | None:
-    attachment_id = entry.get("attachment_id")
-    if not isinstance(attachment_id, str) or not attachment_id:
-        return None
-    return _restorable_attachment(
-        fetch_file_attachment_by_id(
-            conn,
-            conv_id=conv_id,
-            user_id=user_id,
-            attachment_id=attachment_id,
+def _has_file_entries(entries: list[JSONValue]) -> bool:
+    return any(isinstance(entry, dict) and entry.get("type") == "soai_file" for entry in entries)
+
+
+def _hydrate_draft(
+    row: SQLiteRowDict,
+    revision: int,
+    entries: list[JSONValue],
+    rows: list[SQLiteRowDict],
+) -> ConversationDraftState:
+    available = {
+        attachment_id: attachment
+        for raw in rows
+        if (attachment := format_attachment_row(raw)) is not None
+        and is_restorable_draft_file(attachment)
+        and isinstance(attachment_id := attachment.get("attachment_id"), str)
+    }
+    hydrated: list[JSONValue] = []
+    attachments: list[JSONDict] = []
+    dropped = 0
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise StateError("Validated draft entry is not an object.")
+        if entry.get("type") == "soai_path_record":
+            hydrated.append(dict(entry))
+            continue
+        if entry.get("type") != "soai_file":
+            raise StateError("Validated draft entry type is unsupported.")
+        attachment_id = entry.get("attachment_id")
+        attachment = available.get(attachment_id) if isinstance(attachment_id, str) else None
+        if attachment is None:
+            dropped += 1
+            continue
+        hydrated.append(content_part_from_file_attachment(attachment))
+        attachments.append(attachment)
+    return ConversationDraftState(
+        draft=format_conversation_draft_row(
+            row,
+            attachment_content=hydrated,
+            attachments=attachments,
+            dropped_attachment_count=dropped,
         ),
+        revision=revision,
     )
-
-
-async def _async_fetch_draft_row(
-    database: aiosqlite.Connection,
-    *,
-    conv_id: str,
-    user_id: int,
-) -> SQLiteRowDict | None:
-    return await query_one_to_dict(
-        database,
-        """
-        SELECT *
-        FROM webui_conversation_drafts
-        WHERE conv_id = ? AND user_id = ?
-        """,
-        (conv_id, user_id),
-    )
-
-
-async def _async_draft_file_attachment(
-    database: aiosqlite.Connection,
-    *,
-    conv_id: str,
-    user_id: int,
-    entry: JSONDict,
-) -> JSONDict | None:
-    attachment_id = entry.get("attachment_id")
-    if not isinstance(attachment_id, str) or not attachment_id:
-        return None
-    row = await query_one_to_dict(
-        database,
-        """
-        SELECT *
-        FROM webui_conversation_attachments
-        WHERE conv_id = ? AND user_id = ? AND id = ?
-        """,
-        (conv_id, user_id, attachment_id),
-    )
-    return _restorable_attachment(format_attachment_row(row))
-
-
-def _hydrate_draft_content(
-    conn: sqlite3.Connection,
-    *,
-    conv_id: str,
-    user_id: int,
-    entries: list[JSONValue],
-) -> tuple[list[JSONValue], list[JSONDict], int]:
-    hydrated_entries: list[JSONValue] = []
-    attachments: list[JSONDict] = []
-    dropped_count = 0
-    for entry in entries:
-        if not isinstance(entry, dict):
-            raise StateError("Validated draft entry is not an object.")
-        if entry.get("type") == "soai_path_record":
-            hydrated_entries.append(dict(entry))
-            continue
-        if entry.get("type") != "soai_file":
-            raise StateError("Validated draft entry type is unsupported.")
-        attachment = _draft_file_attachment(
-            conn,
-            conv_id=conv_id,
-            user_id=user_id,
-            entry=entry,
-        )
-        if attachment is None:
-            dropped_count += 1
-            continue
-        hydrated_entries.append(content_part_from_file_attachment(attachment))
-        attachments.append(attachment)
-    return hydrated_entries, attachments, dropped_count
-
-
-async def _async_hydrate_draft_content(
-    database: aiosqlite.Connection,
-    *,
-    conv_id: str,
-    user_id: int,
-    entries: list[JSONValue],
-) -> tuple[list[JSONValue], list[JSONDict], int]:
-    hydrated_entries: list[JSONValue] = []
-    attachments: list[JSONDict] = []
-    dropped_count = 0
-    for entry in entries:
-        if not isinstance(entry, dict):
-            raise StateError("Validated draft entry is not an object.")
-        if entry.get("type") == "soai_path_record":
-            hydrated_entries.append(dict(entry))
-            continue
-        if entry.get("type") != "soai_file":
-            raise StateError("Validated draft entry type is unsupported.")
-        attachment = await _async_draft_file_attachment(
-            database,
-            conv_id=conv_id,
-            user_id=user_id,
-            entry=entry,
-        )
-        if attachment is None:
-            dropped_count += 1
-            continue
-        hydrated_entries.append(content_part_from_file_attachment(attachment))
-        attachments.append(attachment)
-    return hydrated_entries, attachments, dropped_count
 
 
 def query_conversation_draft_state(
@@ -188,38 +124,18 @@ def query_conversation_draft_state(
     conv_id: str,
     user_id: int,
 ) -> ConversationDraftState:
-    row = _fetch_draft_row(conn, conv_id=conv_id, user_id=user_id)
-    if row is None:
-        return ConversationDraftState(draft=None, revision=0)
-    revision = require_sqlite_row_int(
-        row, "revision", label="Conversation draft revision", minimum=1
+    revision, row, content = _draft_content(
+        sync_fetch_one_as_dict(conn.execute(_DRAFT_ROW_SQL, (conv_id, user_id)))
     )
-    is_deleted = require_sqlite_row_int(
-        row, "is_deleted", label="Conversation draft deletion state", minimum=0
-    )
-    if is_deleted > 1:
-        raise StateError("Conversation draft deletion state is invalid.")
-    if is_deleted == 1:
+    if row is None or content is None:
         return ConversationDraftState(draft=None, revision=revision)
-    raw_attachment_content = row.get("attachment_content_json")
-    if not isinstance(raw_attachment_content, str):
-        raise StateError("Conversation draft attachment_content_json is invalid.")
-    entries = parse_conversation_draft_attachment_json(raw_attachment_content)
-    hydrated_entries, attachments, dropped_count = _hydrate_draft_content(
-        conn,
-        conv_id=conv_id,
-        user_id=user_id,
-        entries=entries,
+    entries = parse_conversation_draft_attachment_json(content)
+    rows = (
+        sync_fetch_all_as_dicts(conn.execute(_DRAFT_FILES_SQL, (content, conv_id, user_id)))
+        if _has_file_entries(entries)
+        else []
     )
-    return ConversationDraftState(
-        draft=format_conversation_draft_row(
-            row,
-            attachment_content=hydrated_entries,
-            attachments=attachments,
-            dropped_attachment_count=dropped_count,
-        ),
-        revision=revision,
-    )
+    return _hydrate_draft(row, revision, entries, rows)
 
 
 async def async_query_conversation_draft_state(
@@ -227,35 +143,15 @@ async def async_query_conversation_draft_state(
     conv_id: str,
     user_id: int,
 ) -> ConversationDraftState:
-    row = await _async_fetch_draft_row(database, conv_id=conv_id, user_id=user_id)
-    if row is None:
-        return ConversationDraftState(draft=None, revision=0)
-    revision = require_sqlite_row_int(
-        row, "revision", label="Conversation draft revision", minimum=1
+    revision, row, content = _draft_content(
+        await query_one_to_dict(database, _DRAFT_ROW_SQL, (conv_id, user_id))
     )
-    is_deleted = require_sqlite_row_int(
-        row, "is_deleted", label="Conversation draft deletion state", minimum=0
-    )
-    if is_deleted > 1:
-        raise StateError("Conversation draft deletion state is invalid.")
-    if is_deleted == 1:
+    if row is None or content is None:
         return ConversationDraftState(draft=None, revision=revision)
-    raw_attachment_content = row.get("attachment_content_json")
-    if not isinstance(raw_attachment_content, str):
-        raise StateError("Conversation draft attachment_content_json is invalid.")
-    entries = parse_conversation_draft_attachment_json(raw_attachment_content)
-    hydrated_entries, attachments, dropped_count = await _async_hydrate_draft_content(
-        database,
-        conv_id=conv_id,
-        user_id=user_id,
-        entries=entries,
+    entries = parse_conversation_draft_attachment_json(content)
+    rows = (
+        await query_to_dicts(database, _DRAFT_FILES_SQL, (content, conv_id, user_id))
+        if _has_file_entries(entries)
+        else []
     )
-    return ConversationDraftState(
-        draft=format_conversation_draft_row(
-            row,
-            attachment_content=hydrated_entries,
-            attachments=attachments,
-            dropped_attachment_count=dropped_count,
-        ),
-        revision=revision,
-    )
+    return _hydrate_draft(row, revision, entries, rows)

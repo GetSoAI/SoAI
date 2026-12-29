@@ -63,13 +63,13 @@ const resolveStatusText = (entry: SoAIBenchRunEntry, phase: SoAIBenchRunPhase, f
 
 class SoAIBenchRunSectionView {
     readonly root: HTMLElement;
+    readonly actions: HTMLElement;
     readonly #host: SoAIBenchRunModalHost;
     readonly #heading: HTMLElement;
     readonly #started: HTMLElement;
     readonly #badge: HTMLElement;
     readonly #content: HTMLElement;
     readonly #status: HTMLElement;
-    readonly #actions: HTMLElement;
     #mode: SectionContentMode | null = null;
     #reportSignature = '';
     #progressSignature = '';
@@ -84,7 +84,7 @@ class SoAIBenchRunSectionView {
         this.#badge = requireSlot(this.root, 'badge');
         this.#content = requireSlot(this.root, 'content');
         this.#status = requireSlot(this.root, 'status');
-        this.#actions = requireSlot(this.root, 'actions');
+        this.actions = requireSlot(this.root, 'actions');
     }
 
     render(entry: SoAIBenchRunEntry, context: SoAIBenchSectionRenderContext): void {
@@ -156,7 +156,7 @@ class SoAIBenchRunSectionView {
 
     #renderActions(entry: SoAIBenchRunEntry, actions: readonly SoAIBenchSectionAction[]): void {
         const existing = new Map<string, HTMLButtonElement>();
-        for (const child of this.#actions.children) {
+        for (const child of this.actions.children) {
             const action = child instanceof HTMLButtonElement ? (child.dataset['action'] ?? '') : '';
             if (child instanceof HTMLButtonElement && action && !existing.has(action)) {
                 existing.set(action, child);
@@ -167,12 +167,12 @@ class SoAIBenchRunSectionView {
             const button = existing.get(action.action) ?? this.#createActionButton(entry, action);
             existing.delete(action.action);
             this.#updateActionButton(entry, button, action);
-            const anchor: Element | null = previous === null ? this.#actions.firstElementChild : previous.nextElementSibling;
-            if (button.parentElement !== this.#actions || isPresenceExiting(button)) {
-                insertWithPresence(this.#actions, button, anchor);
+            const anchor: Element | null = previous === null ? this.actions.firstElementChild : previous.nextElementSibling;
+            if (button.parentElement !== this.actions || isPresenceExiting(button)) {
+                insertWithPresence(this.actions, button, anchor);
             }
             if (anchor !== button) {
-                this.#actions.insertBefore(button, anchor);
+                this.actions.insertBefore(button, anchor);
             }
             previous = button;
         }

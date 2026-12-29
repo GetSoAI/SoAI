@@ -2,6 +2,12 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer pages {
+    @container ui-viewport (width < 400px) {
+        :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-address-bar__navigate--home {
+            display: none;
+        }
+    }
+
     :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .page-actions:not(.page-actions--dropdown) .page-actions__menu > .file-explorer-new-entry-shell {
         margin-inline-start: auto;
     }
@@ -49,24 +55,10 @@
         margin: 0;
     }
 
-    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .page-actions--dropdown .toggle-selection-mode.is-active {
-        width: 100%;
-        min-width: 0;
-        height: auto;
-        min-height: var(--control-height);
-        padding: var(--space-2) var(--space-3);
-        justify-content: flex-start;
-        gap: var(--space-2);
-    }
-
-    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .page-actions--dropdown .toggle-selection-mode.is-active .toggle-selection-mode-label {
-        display: inline-flex;
-    }
-
     :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-address-bar {
         display: flex;
         align-items: center;
-        gap: var(--space-15);
+        gap: var(--header-button-gap);
         min-width: 0;
     }
 
@@ -75,10 +67,32 @@
     }
 
     :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-address-bar__field {
+        --file-explorer-address-content-inset: calc(var(--space-2) + var(--control-icon-size) + var(--space-05));
+
         display: flex;
         align-items: center;
-        flex: 1 1 auto;
+        flex: 1 1 0;
         min-width: 0;
+    }
+
+    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-breadcrumb__root-icon,
+    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-breadcrumb__separator,
+    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-breadcrumb__segment {
+        display: inline-flex;
+        align-items: center;
+        flex: 0 0 auto;
+        color: var(--text-tertiary);
+    }
+
+    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-address-bar__field > .file-explorer-breadcrumb__root-icon {
+        position: absolute;
+        inset-inline-start: calc(var(--space-2) + var(--border-width-1));
+        top: 50%;
+        transform: translateY(-50%);
+        justify-content: center;
+        width: var(--control-icon-size);
+        z-index: var(--z-above-sibling);
+        pointer-events: none;
     }
 
     :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-address-bar__field .ui-inline-action-field__icon,
@@ -91,44 +105,40 @@
         display: flex;
         align-items: center;
         flex: 1 1 auto;
-        gap: var(--space-05);
         min-width: 0;
         height: var(--control-height);
 
         --inline-action-input-padding: var(--space-2);
 
-        padding-inline: var(--space-2) calc(var(--space-2) + var(--inline-action-field-width));
+        padding-inline: var(--file-explorer-address-content-inset) calc(var(--space-2) + var(--inline-action-field-width));
         border: var(--border-width-1) solid var(--text-field-border);
         border-radius: var(--border-radius);
         background: var(--text-field-bg);
         overflow: hidden;
     }
 
-    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-breadcrumb__root-icon,
-    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-breadcrumb__separator,
-    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-breadcrumb__segment {
-        display: inline-flex;
-        align-items: center;
-        flex: 0 0 auto;
-        color: var(--text-tertiary);
-    }
-
-    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-breadcrumb--truncate-current .file-explorer-breadcrumb__segment:last-of-type {
-        flex-shrink: 1;
+    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-breadcrumb__scrollport {
+        flex: 1 1 auto;
         min-width: 0;
+        height: 100%;
+        overflow-x: auto;
+        overflow-y: hidden;
+        overscroll-behavior-x: contain;
     }
 
-    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-breadcrumb__ellipsis {
-        flex: 0 0 auto;
-        color: var(--text-tertiary);
-        font-size: var(--font-size-caption-plus);
-        font-weight: 600;
+    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-breadcrumb__track {
+        display: flex;
+        align-items: center;
+        gap: var(--space-05);
+        width: max-content;
+        min-width: 100%;
+        height: calc(var(--control-height) - var(--border-width-2));
     }
 
     :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-breadcrumb__crumb {
         appearance: none;
         flex: 0 0 auto;
-        padding: var(--space-05) var(--space-15);
+        padding: 0 var(--space-15);
         border: var(--border-width-1) solid transparent;
         border-radius: var(--border-radius);
         background: transparent;
@@ -139,15 +149,9 @@
 
     :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) :is(.file-explorer-breadcrumb__crumb, .file-explorer-address-bar__input) {
         color: var(--ui-button-color);
-        font-size: var(--control-dropdown-font-size);
+        font-size: var(--control-font-size);
         font-weight: var(--font-weight-regular);
         line-height: var(--line-height-compact);
-    }
-
-    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-breadcrumb--truncate-current .file-explorer-breadcrumb__segment:last-of-type .file-explorer-breadcrumb__crumb {
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
     }
 
     :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-breadcrumb__tail {
@@ -168,6 +172,7 @@
 
         --inline-action-input-padding: var(--space-2);
 
+        padding-inline-start: calc(var(--file-explorer-address-content-inset) + var(--space-15) + var(--border-width-1));
         padding-inline-end: calc(var(--space-2) + var(--inline-action-field-width));
     }
 
@@ -187,6 +192,7 @@
     }
 
     :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-status-bar {
+        --presence-morph-fade-from: 1;
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -194,10 +200,15 @@
         gap: var(--space-2);
         flex-shrink: 0;
         padding: var(--space-2) var(--space-3);
-        border-top: var(--border-width-1) solid var(--glass-border-strong);
+        border-top: var(--border-width-1) solid var(--surface-card-border);
+        border-end-start-radius: var(--border-radius);
+        border-end-end-radius: var(--border-radius);
+        background: var(--surface-table-header);
+        -webkit-backdrop-filter: var(--glass-blur-base);
+        backdrop-filter: var(--glass-blur-base);
     }
 
-    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-status-bar__freshness {
+    :where([data-section='fileExplorer'], [data-page-scope='fileExplorer']) .file-explorer-status-bar__message {
         flex: 1 1 auto;
         min-inline-size: 0;
         overflow-wrap: anywhere;

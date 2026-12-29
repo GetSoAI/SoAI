@@ -33,6 +33,7 @@ _AUDIO_MIME_TYPES: frozenset[str] = frozenset(
         "audio/flac",
         "audio/x-flac",
         "audio/webm",
+        "video/webm",
         "audio/aac",
     ),
 )

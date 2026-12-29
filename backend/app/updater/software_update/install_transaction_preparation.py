@@ -25,7 +25,7 @@ from app.updater.software_update.install_transaction_inventory_writer import (
 )
 from app.updater.software_update.install_transaction_managed_data import (
     copy_managed_data_to_rollback,
-    prepare_managed_data_commit,
+    prepare_managed_data_rollback,
 )
 from app.updater.software_update.install_transaction_snapshot_evidence import (
     CHECK_INSTALLED_ORIGINAL,
@@ -56,11 +56,12 @@ from app.updater.software_update.update_lock import (
     resolve_software_update_lock_dir,
 )
 from core.bootstrap.filename_normalization import validate_filename_destinations
-from core.bootstrap.install_payload_transaction import copy_install_entry
+from core.bootstrap.install_payload_copy import copy_install_entry
 from core.errors.exceptions import SoAIError, StateError
 from core.files.path_policy import safe_join_relative_under_base_lexical
 from core.filesystem.atomic_write_primitives import fsync_directory
 from core.filesystem.file_sync import fsync_install_entry
+from core.filesystem.install_tree_sync import fsync_install_tree
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -89,7 +90,7 @@ def _copy_snapshot(
         fsync_directory(paths.base_path, strict=True)
     progress.copy_seconds = time.monotonic() - copy_started
     sync_started = time.monotonic()
-    fsync_install_entry(paths.rollback_old_path)
+    fsync_install_tree(paths.rollback_old_path)
     progress.sync_seconds = time.monotonic() - sync_started
 
 
@@ -289,7 +290,7 @@ def prepare_update_rollback(
     identity: UpdateActivationIdentity,
     state_files: tuple[str, ...] = (),
     state_directories: tuple[str, ...] = (),
-    additional_roots: tuple[str, ...] = (),
+    replacement_roots: tuple[str, ...] | None = None,
     retained_installation_root: str | None = None,
 ) -> None:
     if os.path.lexists(os.path.join(paths.transaction_path, ROLLBACK_INVENTORY_FILENAME)) or (
@@ -297,8 +298,9 @@ def prepare_update_rollback(
     ):
         raise StateError("Update rollback preparation already has evidence; recover it first.")
     validate_filename_destinations(paths.staged_new_path, paths.base_path)
-    replacement_roots = plan_replacement_roots(paths, identity.edition, additional_roots)
-    prepare_managed_data_commit(paths)
+    if replacement_roots is None:
+        replacement_roots = plan_replacement_roots(paths, identity.edition)
+    prepare_managed_data_rollback(paths)
     written = write_rollback_inventory(
         paths,
         replacement_roots,

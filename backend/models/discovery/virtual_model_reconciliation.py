@@ -26,12 +26,16 @@ async def reconcile_virtual_models_for_removed_universal_ids(
     virtual_model_get: Callable[[str], Awaitable[VirtualModelConfig | None]],
     virtual_model_delete: Callable[[str], Awaitable[bool]],
     virtual_model_update: Callable[[str, JSONDict], Awaitable[VirtualModelConfig]],
+    *,
+    captured_memberships: dict[str, list[str]] | None = None,
 ) -> bool:
     logger = get_logger(LOGGER_NAME)
     if not removed_universal_ids:
         return False
-    uid_to_virtual_models = await database_models.find_virtual_models_using_universal_ids(
-        removed_universal_ids,
+    uid_to_virtual_models = (
+        captured_memberships
+        if captured_memberships is not None
+        else await database_models.find_virtual_models_using_universal_ids(removed_universal_ids)
     )
     virtual_models_by_name: dict[str, set[str]] = defaultdict(set)
     for universal_id, virtual_model_names in uid_to_virtual_models.items():
@@ -49,12 +53,11 @@ async def reconcile_virtual_models_for_removed_universal_ids(
                 if model_entry.universal_id not in model_universal_ids
             ]
             if len(virtual_model.models) <= 1:
-                logger.critical(
-                    "Virtual model '%s' has %s constituent(s) left (minimum is 2). Deleting it.",
-                    virtual_model_name,
-                    len(virtual_model.models),
-                )
-                await virtual_model_delete(virtual_model_name)
+                if await virtual_model_delete(virtual_model_name):
+                    logger.warning(
+                        "Deleted virtual model '%s' with fewer than two constituents.",
+                        virtual_model_name,
+                    )
             elif len(virtual_model.models) < original_count:
                 logger.warning(
                     "Removed %s stale model(s) from virtual model '%s'.",

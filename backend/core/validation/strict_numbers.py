@@ -3,11 +3,11 @@
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
 from core.validation.integers import is_non_negative_strict_int, is_strict_int
+from core.validation.numbers import coerce_finite_number
 
 if TYPE_CHECKING:
     from core.types.json import JSONValue
@@ -46,10 +46,8 @@ def coerce_non_negative_int_strict_or_zero(value: JSONValue | None) -> int:
 
 
 def coerce_non_negative_float_strict_or_zero(value: JSONValue | None) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return 0.0
-    resolved = float(value)
-    if not math.isfinite(resolved) or resolved < 0.0:
+    resolved = coerce_finite_number(value)
+    if resolved is None or resolved < 0.0:
         return 0.0
     return resolved
 
@@ -61,13 +59,8 @@ def require_non_negative_int_strict(value: JSONValue, *, error_message: str) -> 
 
 
 def require_finite_float_strict(value: JSONValue, *, error_message: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ValidationError(error_message)
-    try:
-        number = float(value)
-    except OverflowError as exception:
-        raise ValidationError(error_message) from exception
-    if not math.isfinite(number):
+    number = coerce_finite_number(value)
+    if number is None:
         raise ValidationError(error_message)
     return number
 
@@ -85,10 +78,8 @@ def require_positive_int_strict(value: JSONValue, *, error_message: str) -> int:
 
 
 def require_unit_interval_ratio_strict(value: JSONValue, *, error_message: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ValidationError(error_message)
-    ratio = float(value)
-    if not math.isfinite(ratio) or ratio <= 0.0 or ratio >= 1.0:
+    ratio = require_finite_float_strict(value, error_message=error_message)
+    if ratio <= 0.0 or ratio >= 1.0:
         raise ValidationError(error_message)
     return ratio
 

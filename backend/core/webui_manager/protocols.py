@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 from core.auth.auth_decisions import AuthenticationDecision
+from core.auth.protocols import AuthGuardProtocol
 from core.auth.protocols_database_api_keys import DatabaseAPIKeysProtocol
 from core.auth.protocols_database_mcp_access_tokens import (
     DatabaseMcpAccessTokensProtocol,
@@ -31,17 +32,19 @@ from core.prompts.protocols_database import DatabasePromptsProtocol
 from core.runtime.protocols import RequestProtocol
 from core.tool_calls.protocols import DatabaseToolCallsProtocol
 from core.users.protocols_database import DatabaseUsersProtocol
-from core.wallpaper.protocols import AuthGuardProtocol, WallpaperManagerProtocol
+from core.wallpaper.protocols import WallpaperManagerProtocol
 
 if TYPE_CHECKING:
     import httpx2
 
+    from core.auth.openai_protection import OpenAIProtectionState
     from core.runtime.protocols import RuntimeFlagsViewProtocol
     from core.types.json import JSONDict
     from core.users.bootstrap_state import BootstrapState
 
 __all__ = (
     "WebUIAuthContextProtocol",
+    "WebUIFaviconServiceProtocol",
     "WebUILinkPreviewScreenshotCapturerProtocol",
     "WebUILinkPreviewServiceProtocol",
     "WebUIManagerDatabaseDependencies",
@@ -90,6 +93,7 @@ class WebUIAuthContextProtocol(Protocol):
 
     async def has_human_users(self) -> bool: ...
     async def get_bootstrap_state(self) -> BootstrapState: ...
+    def get_openai_api_protection_state(self) -> OpenAIProtectionState: ...
 
     async def log_openai_auth_failure(
         self,
@@ -123,6 +127,7 @@ class WebUIAuthContextProtocol(Protocol):
 class WebUIManagerProtocol(WebUIAuthContextProtocol, Protocol):
 
     wallpaper: WallpaperManagerProtocol
+    favicons: WebUIFaviconServiceProtocol
     link_previews: WebUILinkPreviewServiceProtocol
     text_previews: WebUITextPreviewServiceProtocol
     proxy_files: WebUIProxyFileServiceProtocol
@@ -180,7 +185,23 @@ class WebUIManagerProtocol(WebUIAuthContextProtocol, Protocol):
     async def reset_user_preferences(self, user_id: int) -> bool: ...
 
 
+class WebUIFaviconServiceProtocol(Protocol):
+    async def get_favicon(
+        self,
+        http_client: httpx2.AsyncClient,
+        runtime_flags: RuntimeFlagsViewProtocol,
+        origin: str,
+    ) -> bytes: ...
+
+
 class WebUILinkPreviewServiceProtocol(Protocol):
+    async def probe_link_image(
+        self,
+        http_client: httpx2.AsyncClient,
+        runtime_flags: RuntimeFlagsViewProtocol,
+        source_url: str,
+    ) -> bool: ...
+
     async def get_link_preview(
         self,
         http_client: httpx2.AsyncClient,

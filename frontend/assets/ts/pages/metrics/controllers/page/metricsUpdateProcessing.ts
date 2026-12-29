@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isFiniteNumber, isObject } from '@core/typeGuards.ts';
-import { formatCompactNumber } from '@core/primitives/compactNumber.ts';
-import { updateAdaptiveNumber } from '@core/ui/adaptiveNumber.ts';
+import { updateAdaptiveCount } from '@core/ui/adaptiveNumber.ts';
 import { appendHistoryValue, buildHistoryDisplaySeries, markChartViewportFitted, resolveChartViewportReset, type ChartPointInput } from '@features/charts/public.ts';
-import { KPI_CONFIG, refreshMetricsAdvancedModalIfOpen, resolveMetricsTotalTokens } from '@features/metrics/public.ts';
+import { KPI_CONFIG, refreshMetricsAdvancedModalIfOpen } from '@features/metrics/public.ts';
 import type { MetricsPageActionsHost } from '@pages/metrics/controllers/page/contracts.ts';
 import { extractMetricsTimestamp, extractMetricsValue, getEffectiveMetricsCandlestickIntervalMs, getMetricsHistoryAggregation, getMetricsHistoryKey, getMetricsMetricScaleBounds, isMetricsCandlestickActive, resolveMetricsValueIntervalMs } from '@pages/metrics/controllers/page/state.ts';
 import { trimMetricsHistory } from '@pages/metrics/mappers/metricsHistoryMapping.ts';
@@ -60,12 +59,13 @@ const updateMetricsKpiCards = (host: MetricsPageActionsHost): void => {
     const metrics = host.state.currentMetrics;
     for (const entry of KPI_CONFIG) {
         const value = metrics ? entry.value(host.metricsServices.kpiHost, metrics) : null;
-        host.owners.pageElements.setValue(entry.id, value, { allowNull: true });
-    }
-    const totalTokensElement = host.operations.getCachedUI('totalTokens');
-    if (metrics && totalTokensElement) {
-        const totalTokens = resolveMetricsTotalTokens(metrics);
-        updateAdaptiveNumber({ pageDom: host.owners.pageDom }, totalTokensElement, host.metricsServices.metricsFormatter.number(totalTokens), formatCompactNumber(totalTokens), 'ui-adaptive-number metrics-adaptive-number');
+        const element = host.operations.getCachedUI(entry.id);
+        const formatted = typeof value === 'number' ? host.metricsServices.metricsFormatter.number(value) : value;
+        if (typeof value === 'number' && element && formatted !== null) {
+            updateAdaptiveCount(element, value, formatted);
+        } else {
+            host.owners.pageElements.setValue(entry.id, formatted, { allowNull: true });
+        }
     }
 };
 

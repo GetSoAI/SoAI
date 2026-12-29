@@ -7,9 +7,11 @@ import { applyAssistantRenderTransaction, type AssistantRenderIntent } from '@fe
 import { applyChatMessageRootPatchTransaction } from '@features/chat/message/chatMessageRootPatchTransaction.ts';
 import type { AssistantViewportStabilityScope } from '@features/chat/message/assistantViewportStability.ts';
 import { applyComparisonTurnEntryMutation } from '@features/chat/message/comparisonTurnEntryMutation.ts';
-import { applyChatMessageEnterAnimation } from '@features/chat/message/messageMotion.ts';
+import { applyAssistantStartupEntrance, applyChatMessageEnterAnimation, withMessageDeletionMotion } from '@features/chat/message/messageMotion.ts';
 import { parseRenderedMarkupRoot } from '@features/chat/message/renderedMarkupRoot.ts';
 import type { ChatPostRenderRequestType } from '@features/chat/message/types.ts';
+import { dom } from '@core/dom/dom.ts';
+import { isReducedAnimationScope } from '@core/animations/speed.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 
 type ConversationEntryPostRenderRequest = {
@@ -23,7 +25,7 @@ type InsertConversationEntryMutation = {
     documentRef: Document;
     nextMarkup: TrustedHtml;
     messageDomId: string;
-    animate: boolean;
+    entrance: 'none' | 'entry' | 'assistantStartup';
 };
 
 type RefreshConversationEntryMutation = {
@@ -68,6 +70,8 @@ type ConversationEntryMutationResult = {
     postRenderRequests: ConversationEntryPostRenderRequest[];
 };
 
+const ASSISTANT_STARTUP_SELECTOR = ':scope > .message-avatar, :scope > .message-content > .message-header .message-role-activity, :scope > .message-content > .message-text .inline-activity-type-loading';
+
 const applyAssistantEntryMutation = (inputArguments: RefreshConversationEntryMutation | StreamConversationEntryMutation): ConversationEntryMutationResult => {
     const isStreamUpdate = inputArguments.intent === 'streamUpdate';
     const applied = applyAssistantRenderTransaction({
@@ -93,6 +97,15 @@ const applyAssistantEntryMutation = (inputArguments: RefreshConversationEntryMut
     };
 };
 
+const applyConversationEntryEntrance = (root: HTMLElement, entrance: InsertConversationEntryMutation['entrance']): void => {
+    if (entrance === 'none' || isReducedAnimationScope(root)) return;
+    if (entrance === 'entry') {
+        applyChatMessageEnterAnimation(root);
+        return;
+    }
+    applyAssistantStartupEntrance(dom.resolveAll(ASSISTANT_STARTUP_SELECTOR, root).filter((element): element is HTMLElement => element instanceof HTMLElement));
+};
+
 const applyConversationEntryMutation = (inputArguments: ConversationEntryMutation): ConversationEntryMutationResult => {
     if (inputArguments.intent === 'insert') {
         const createdRoot =
@@ -103,23 +116,22 @@ const applyConversationEntryMutation = (inputArguments: ConversationEntryMutatio
                 context: inputArguments.documentRef,
                 failureMessage: 'Chat conversation entry insertion failed to parse rendered markup.'
             });
-        if (!createdRoot.classList.contains('chat-message') && !createdRoot.classList.contains('chat-comparison-turn')) {
+        if (!createdRoot.matches('.chat-message, .chat-comparison-turn, .chat-input-failure')) {
             throw new Error('Chat conversation entry insertion requires a canonical entry root.');
         }
         if (createdRoot.getAttribute('data-id') !== inputArguments.messageDomId) {
             createdRoot.setAttribute('data-id', inputArguments.messageDomId);
         }
-        if (inputArguments.animate) {
-            applyChatMessageEnterAnimation(createdRoot);
-        }
+        const isMessageEntry = !createdRoot.matches('.chat-input-failure');
+        if (isMessageEntry) applyConversationEntryEntrance(createdRoot, inputArguments.entrance);
         return {
             root: createdRoot,
             changed: true,
-            postRenderRequests: [{ root: createdRoot, type: 'canonicalFull' }]
+            postRenderRequests: isMessageEntry ? [{ root: createdRoot, type: 'canonicalFull' }] : []
         };
     }
     if (inputArguments.intent === 'streamUpdate' || inputArguments.intent === 'refresh') {
-        return applyAssistantEntryMutation(inputArguments);
+        return withMessageDeletionMotion(inputArguments.existingRoot, inputArguments.nextMarkup, () => applyAssistantEntryMutation(inputArguments));
     }
     if (inputArguments.intent === 'comparisonUpdate') {
         const applied = applyComparisonTurnEntryMutation(inputArguments);
@@ -129,12 +141,7 @@ const applyConversationEntryMutation = (inputArguments: ConversationEntryMutatio
             postRenderRequests: applied.postRenderRequests
         };
     }
-    const patched = applyChatMessageRootPatchTransaction({
-        existingRoot: inputArguments.existingRoot,
-        nextMarkup: inputArguments.nextMarkup,
-        messageDomId: inputArguments.messageDomId,
-        replacement: inputArguments.replacement
-    });
+    const patched = withMessageDeletionMotion(inputArguments.existingRoot, inputArguments.nextMarkup, () => applyChatMessageRootPatchTransaction({ existingRoot: inputArguments.existingRoot, nextMarkup: inputArguments.nextMarkup, messageDomId: inputArguments.messageDomId, replacement: inputArguments.replacement }));
     return {
         root: patched.root,
         changed: patched.changed,
@@ -142,4 +149,4 @@ const applyConversationEntryMutation = (inputArguments: ConversationEntryMutatio
     };
 };
 
-export { applyConversationEntryMutation };
+export { applyConversationEntryEntrance, applyConversationEntryMutation };

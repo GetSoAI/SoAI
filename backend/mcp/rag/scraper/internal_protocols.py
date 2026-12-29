@@ -8,7 +8,6 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Protocol, override
 
 import httpx2
-from charset_normalizer.models import CharsetMatches
 
 from core.browser.playwright_session_resources import PlaywrightSessionResources
 from core.browser_adblock.protocols import EasyListAdblockServiceProtocol
@@ -17,24 +16,15 @@ from core.files.protocols import FileParserProtocol
 from core.hardware.protocols_storage import StorageManagerProtocol
 from core.mcp.protocols_main import MCPWebFetcherProtocol
 from core.runtime.protocols import RuntimeFlagsViewProtocol
+from core.web.protocols import CharsetDetectorProtocol
 
 if TYPE_CHECKING:
-    type CharsetDetectionResultProtocol = CharsetMatches
     type ProgressCallbackProtocol = Callable[[int, int | None, str], None | Awaitable[None]]
 
 __all__ = (
-    "CharsetDetectorProtocol",
     "MagicDetectorProtocol",
     "WebContentFetcherProtocol",
 )
-
-
-class CharsetDetectorProtocol(Protocol):
-    def __call__(
-        self,
-        _sequences: bytes | bytearray,
-        /,
-    ) -> CharsetDetectionResultProtocol: ...
 
 
 class MagicDetectorProtocol(Protocol):

@@ -30,28 +30,22 @@ def compile_backend_bytecode(
     packages = [entry for entry in entries if os.path.isdir(os.path.join(backend, entry))]
     modules = [entry for entry in entries if entry.endswith(".py")]
     batches = [[package] for package in packages] + ([modules] if modules else [])
-    for batch in batches:
-        result = run_argv_capture(
-            [
-                python_executable,
-                "-m",
-                "compileall",
-                "-q",
-                "-j",
-                "0",
-                *(os.path.join(backend, entry) for entry in batch),
-            ],
-            timeout=BACKEND_BYTECODE_TIMEOUT_SEC,
-            cwd=root,
+    if not batches:
+        return
+    result = run_argv_capture(
+        [python_executable, "-m", "compileall", "-q", "-j", "0", backend],
+        timeout=BACKEND_BYTECODE_TIMEOUT_SEC,
+        cwd=root,
+    )
+    if result.return_code != 0:
+        raise StateError(
+            "SoAI backend bytecode preparation failed.",
+            details={
+                "entries": [entry for batch in batches for entry in batch],
+                "return_code": result.return_code,
+                "output": (result.stdout + result.stderr).strip()[-2000:],
+            },
         )
-        if result.return_code != 0:
-            raise StateError(
-                "SoAI backend bytecode preparation failed.",
-                details={
-                    "entries": batch,
-                    "return_code": result.return_code,
-                    "output": (result.stdout + result.stderr).strip()[-2000:],
-                },
-            )
-        if progress is not None:
+    if progress is not None:
+        for batch in batches:
             progress(", ".join(batch))

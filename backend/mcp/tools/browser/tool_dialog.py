@@ -11,6 +11,7 @@ from core.mcp.argument_shapes import require_trimmed_bounded_string_value
 from core.mcp.argument_validation import require_non_empty_string_value
 from core.timing.constants import INTERACTIVE_TIMEOUT_SEC
 from mcp.tools.argument_fields import require_allowed_keys
+from mcp.tools.browser.dialog_interruption import pending_dialogs_to_dicts
 from mcp.tools.browser.playwright_operation_exceptions import (
     PLAYWRIGHT_OPERATION_EXCEPTIONS,
 )
@@ -110,15 +111,7 @@ async def tool_browser_dialog(
             await sync_session_state(utility_tools.config, state)
             if action == "list":
                 return {
-                    "dialogs": [
-                        {
-                            "dialog_id": item.dialog_id,
-                            "type": item.type,
-                            "message": item.message,
-                            "default_value": item.default_value,
-                        }
-                        for item in list(state.dialogs)
-                    ],
+                    "dialogs": pending_dialogs_to_dicts(state),
                 }
             if action in {"accept", "dismiss", "prompt"}:
                 dialog_id = _optional_dialog_id(arguments)

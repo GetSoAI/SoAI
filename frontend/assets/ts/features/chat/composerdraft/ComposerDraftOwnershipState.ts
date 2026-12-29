@@ -88,7 +88,8 @@ class ComposerDraftOwnershipState {
     }
 
     isLocalProjectionAuthoritative(): boolean {
-        return this.#phase !== 'loading' || this.#mode === 'adopt-current' || this.#mutationToken !== this.#loadingMutationToken;
+        if (this.#mode === 'adopt-current') return this.#phase !== 'ready';
+        return this.#phase === 'loading' && this.#mutationToken !== this.#loadingMutationToken;
     }
 
     finish(snapshot: ComposerDraftOwnershipSnapshot, degraded: boolean): void {

@@ -55,6 +55,7 @@ class BasePluginDefaults:
     REQUIRED_SOAI_VERSION: ClassVar[str] = ">=1.0.0"
     MODEL_REPOSITORY: ClassVar[str | None] = None
     MODEL_TYPES: ClassVar[tuple[str, ...]] = ()
+    MODEL_DISCOVERY: ClassVar[Mapping[str, JSONValue] | None] = None
     WEBSITE_BACKEND: ClassVar[str | None] = None
     LICENSE_MANAGED_BACKEND: ClassVar[str | None] = None
     MAX_CONCURRENT_REQUESTS: ClassVar[int | None] = None
@@ -66,6 +67,7 @@ class BasePluginDefaults:
     LOCAL_RESOURCES: ClassVar[bool] = False
     LOCAL_MODELS: ClassVar[bool] = False
     PERSISTENT: ClassVar[bool] = False
+    STARTS_BACKEND_ON_DEMAND: ClassVar[bool] = False
     SUPPORTS_BACKEND_INSTALLATION: ClassVar[bool] = False
     SUPPORTS_BACKEND_PROCESS_TRACKING: ClassVar[bool] = False
     SUPPORTS_MODEL_DOWNLOAD: ClassVar[bool] = False
@@ -73,6 +75,8 @@ class BasePluginDefaults:
     SUPPORTS_CONFIGURATION: ClassVar[bool] = False
     SUPPORTS_GPU_BINDING: ClassVar[bool] = False
     SUPPORTS_PROMPT_TOKEN_COUNTING: ClassVar[bool] = False
+    SUPPORTS_BACKEND_INSTALL_REBOOT: ClassVar[bool] = False
+    SUPPORTS_IMAGE_STEP_PROGRESS: ClassVar[bool] = False
     SUPPORTS_EXTERNAL_PROVIDERS: ClassVar[bool] = False
     SUPPORTS_EMBEDDINGS: ClassVar[bool] = False
     SUPPORTS_CHAT_COMPLETIONS: ClassVar[bool] = True

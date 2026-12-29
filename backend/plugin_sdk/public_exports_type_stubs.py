@@ -98,6 +98,9 @@ class BasePlugin(PluginSdkRuntimeAttributesProtocol):
     def backend_lifecycle_shutdown_event(self) -> asyncio.Event | None:
         return None
 
+    async def retire_backend_resources(self) -> None:
+        del self
+
     def raise_if_backend_lifecycle_cancelled(self) -> None:
         del self
 

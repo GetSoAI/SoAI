@@ -1,12 +1,12 @@
 /* SoAI - Search feature panel contracts [frontend/assets/ts/features/search/panel/contracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { SearchResultsResponse } from '@core/api/contracts/searchContracts.ts';
+import type { SearchRequestOptions, SearchResultsResponse } from '@core/api/contracts/searchContracts.ts';
 import type { ConnectionEvent, StatusSnapshot } from '@core/connectionstatus/public.ts';
 import type { GetStreamManagerOptions, PeekStreamManagerOptions } from '@core/lifecyclemodel/types.ts';
 import type { StreamRuntimeOwners } from '@core/realtime/streammanager/public.ts';
 import type { SearchIndexContributor, SearchStaticIndexContributor } from '@core/search/protocols.ts';
-import type { SearchIndex, SearchItem, SearchOptions } from '@core/search/searchTypes.ts';
+import type { SearchIndex, SearchItem } from '@core/search/searchTypes.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { DisposableResource } from '@core/resourcetracker/types.ts';
 import type { FileSearchApiClient } from '@features/search/panel/fileResults.ts';
@@ -16,7 +16,7 @@ type SearchIndexKey = keyof SearchIndex;
 interface SearchBackendDependencies {
     apiClient: {
         whenReady: (options: { allowDiscovery: boolean }) => Promise<string>;
-        search: (query: string, limit: number, options?: SearchOptions) => Promise<SearchResultsResponse>;
+        search: (query: string, limit: number, options?: SearchRequestOptions) => Promise<SearchResultsResponse>;
     } & FileSearchApiClient;
     storage: {
         getRecentSearches?: () => string[];

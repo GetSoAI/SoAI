@@ -4,7 +4,7 @@
 import { measureLayoutBox, measureLayoutPoint } from '@core/layout/elementGeometry.ts';
 import { CSS_CLASSES } from '@core/cssConstants.ts';
 import { clampNumber } from '@core/primitives/clampNumber.ts';
-import { syncAutoScrollLockAttribute } from '@features/chat/chatuimanager/autoScrollLockRuntime.ts';
+import { markUserScrollIntent, syncAutoScrollLockAttribute } from '@features/chat/chatuimanager/autoScrollLockRuntime.ts';
 import { mapAdvancedScrollPreviewClickToScrollTop } from '@features/chat/chatuimanager/advancedScrollPreviewMath.ts';
 import { writeMainTimelineScrollTop } from '@features/chat/mainTimelineScroll.ts';
 import type { ChatUIManagerContext } from '@features/chat/chatuimanager/types.ts';
@@ -43,7 +43,7 @@ export const createAdvancedScrollPreviewDragRuntime = (input: DragRuntimeInput):
     let dragBlurDisposer: (() => void) | null = null;
 
     const markMinimapScrollIntent = (): void => {
-        input.context.state.autoScrollUserIntentActive = true;
+        markUserScrollIntent(input.context);
         input.context.state.autoScrollEnabled = false;
         syncAutoScrollLockAttribute(input.context, input.messagesArea);
     };

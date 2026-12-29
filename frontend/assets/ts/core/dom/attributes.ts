@@ -12,16 +12,25 @@ const optionalTrimmedStringAttribute = (element: Element, attributeName: string)
     return optionalTrimmedAttributeValue(element.getAttribute(attributeName));
 };
 
-const normalizeDataAttributeName = (key: string): string => {
-    const normalized = key
-        .trim()
-        .replace(/^data[-_]?/i, '')
-        .replace(/_/g, '-')
-        .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+const hyphenateDataAttributeName = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, '$1-$2');
+
+const normalizeScopedDataAttributeName = (name: string): string | null => {
+    const input = name.trim();
+    const normalized = hyphenateDataAttributeName((input.startsWith('data-') ? input.slice(5) : input).replace(/[_\s]+/g, '-'))
+        .replace(/-+/g, '-')
+        .replace(/^-+/, '')
         .toLowerCase();
-    if (!normalized) {
-        throw new Error('Data attribute key is required');
-    }
+    return normalized ? `data-${normalized}` : null;
+};
+
+const normalizeDataAttributeName = (key: string): string => {
+    const normalized = hyphenateDataAttributeName(
+        key
+            .trim()
+            .replace(/^data[-_]?/i, '')
+            .replace(/_/g, '-')
+    ).toLowerCase();
+    if (!normalized) throw new Error('Data attribute key is required');
     return `data-${normalized}`;
 };
 
@@ -143,4 +152,4 @@ const requireClosestElement = (element: Element, selector: string, context: stri
     return candidate;
 };
 
-export { normalizeDataAttributeName, optionalBooleanFlagFromString, optionalClosestElement, optionalNonNegativeIntegerAttribute, optionalNonNegativeIntegerDataAttribute, optionalTrimmedAttributeValue, optionalTrimmedDataAttribute, optionalTrimmedStringAttribute, parseFirstPositiveCssPixelValue, parseNonNegativeIntegerFromString, parseNonNegativeIntegerFromStringOrNull, parsePositiveCssPixelValue, requireClosestElement, requireNonNegativeIntegerAttribute, requireNonNegativeIntegerDataAttribute, requireTrimmedDataAttribute };
+export { normalizeDataAttributeName, normalizeScopedDataAttributeName, optionalBooleanFlagFromString, optionalClosestElement, optionalNonNegativeIntegerAttribute, optionalNonNegativeIntegerDataAttribute, optionalTrimmedAttributeValue, optionalTrimmedDataAttribute, optionalTrimmedStringAttribute, parseFirstPositiveCssPixelValue, parseNonNegativeIntegerFromString, parseNonNegativeIntegerFromStringOrNull, parsePositiveCssPixelValue, requireClosestElement, requireNonNegativeIntegerAttribute, requireNonNegativeIntegerDataAttribute, requireTrimmedDataAttribute };

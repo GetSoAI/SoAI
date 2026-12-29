@@ -35,8 +35,10 @@ from core.hardware.protocols_speed_test import (
     NetworkSpeedTestServiceProtocol,
 )
 from core.logging.trace import get_logger
+from core.notifications.protocols_database import DatabaseNotificationsProtocol
 from core.runtime.platform import get_runtime_platform
 from core.system.command_executor import CommandExecutor
+from core.system.windows_restart_memory import remember_until_restart
 from core.tasks.protocols import (
     TaskCancellationBinderProtocol,
     TaskFinalizerTrackerProtocol,
@@ -59,11 +61,13 @@ from hardware.gpu_observation import GPUInfoCacheServiceDependencies
 from hardware.gpu_tuning.null_service import NullHardwareGpuTuningService
 from hardware.gpu_tuning.service import HardwareGpuTuningService
 from hardware.manager.settings_factory import resolve_hardware_manager_settings
+from hardware.monitoring.storage_headroom_observer import StorageHeadroomObserver
 from hardware.vendor_detection_service import (
     GPUVendorDetectionService,
     GPUVendorDetectionServiceDependencies,
 )
 from hardware.vendors.amd.adl_session import AdlRuntime, AdlRuntimeDependencies
+from hardware.vendors.intel.igcl_lifetime import IgclLifetime, IgclLifetimeDependencies
 from hardware.vendors.nvidia.nvml_preflight import probe_nvml_runtime
 
 if TYPE_CHECKING:
@@ -81,6 +85,8 @@ def build_hardware_services(
     base_dir: str,
     event_bus: EventBusProtocol | None,
     database_hardware: DatabaseHardwareProtocol | None,
+    database_notifications: DatabaseNotificationsProtocol | None = None,
+    storage_headroom_observer: StorageHeadroomObserver | None = None,
     cancellation_binder: TaskCancellationBinderProtocol,
     finalizer_tracker: TaskFinalizerTrackerProtocol,
     lifecycle_coordinator: LifecycleCoordinator,
@@ -115,8 +121,12 @@ def build_hardware_services(
     gpu_info_cache_service = GPUInfoCacheService(
         GPUInfoCacheServiceDependencies(
             adl_monitoring_runtime=adl_monitoring_runtime,
-            windows_gpu_enricher=(
-                WindowsGpuPerformance(WindowsGpuPerformanceDependencies()).enrich
+            windows_gpu_performance=(
+                WindowsGpuPerformance(
+                    WindowsGpuPerformanceDependencies(
+                        igcl_lifetime=IgclLifetime(IgclLifetimeDependencies())
+                    )
+                )
                 if get_runtime_platform().is_windows
                 else None
             ),
@@ -125,7 +135,7 @@ def build_hardware_services(
             ),
         )
     )
-    adl_runtime = AdlRuntime(AdlRuntimeDependencies())
+    adl_runtime = AdlRuntime(AdlRuntimeDependencies(remember_until_restart=remember_until_restart))
     nvidia_environment = create_nvidia_nvml_environment(
         nvml_runtime_status=probe_nvml_runtime(),
     )
@@ -209,6 +219,8 @@ def build_hardware_services(
         base_dir=base_dir,
         event_bus=event_bus,
         database_hardware=database_hardware,
+        database_notifications=database_notifications,
+        storage_headroom_observer=storage_headroom_observer,
         cancellation_binder=cancellation_binder,
         finalizer_tracker=finalizer_tracker,
         hardware_config=hardware_config,

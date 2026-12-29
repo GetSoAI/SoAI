@@ -60,6 +60,8 @@ const recordsEqual = (left: Record<string, boolean>, right: Record<string, boole
     return true;
 };
 
+const cloneMcpFormValues = (values: McpFormValues): McpFormValues => ({ ...values, defaultTools: [...values.defaultTools], planTools: [...values.planTools], executeTools: [...values.executeTools], serverConfigs: { ...values.serverConfigs } });
+
 const normalizeMcpConfigValues = (config: McpConfig): McpFormValues => {
     const serverConfigs: Record<string, boolean> = {};
     for (const [serverId, enabled] of Object.entries(config.serverConfigs)) {
@@ -180,4 +182,4 @@ const haveMcpFormValuesChanged = (current: McpFormValues, baseline: McpFormValue
     return !stringMultisetsEqual(current.defaultTools, baseline.defaultTools) || !stringMultisetsEqual(current.planTools, baseline.planTools) || !stringMultisetsEqual(current.executeTools, baseline.executeTools) || !recordsEqual(current.serverConfigs, baseline.serverConfigs) || current.toolsEnabled !== baseline.toolsEnabled || current.toolApprovalRequired !== baseline.toolApprovalRequired;
 };
 
-export { clearMcpToolChangeSurfaces, haveMcpFormValuesChanged, normalizeMcpConfigValues, syncMcpToolChangeSurfaces };
+export { clearMcpToolChangeSurfaces, cloneMcpFormValues, haveMcpFormValuesChanged, normalizeMcpConfigValues, syncMcpToolChangeSurfaces };

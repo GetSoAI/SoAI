@@ -31,6 +31,9 @@ __all__ = ("project_soai_knowledge_for_provider",)
 
 _LIVE_DOCUMENT_OPERATION_TYPES = frozenset(("added", "reindexed", "updated"))
 _LIVE_SOURCE_PAGE_LIMIT = 100
+_LINKED_AVAILABILITY_FIELDS = frozenset(
+    ("attachment_revision", "visible_count", "hidden_count", "status_counts")
+)
 
 
 def _safe(value: JSONValue, fallback: str) -> str:
@@ -84,14 +87,40 @@ def _unavailable_text(part: JSONDict, *, reason: str) -> str:
     return f"Knowledge unavailable: {title}; {sanitized_reason}"
 
 
-def _metadata_matches_part(part: JSONDict, summary: JSONDict) -> bool:
-    if summary.get("state") != "committed":
-        return False
+def _resolve_live_part(
+    context: WebuiAttachmentProjectionContext, part: JSONDict, summary: JSONDict
+) -> JSONDict | None:
+    if (
+        summary.get("state") != "committed"
+        or summary.get("conv_id") != context.conv_id
+        or not is_strict_int(summary.get("user_id"))
+        or summary.get("user_id") != context.user_id
+    ):
+        return None
     try:
         summary_part = content_part_from_knowledge_summary(summary)
     except (KeyError, TypeError, ValidationError, ValueError):
-        return False
-    return summary_part == part
+        return None
+    if part.get("source_type") != "linked_knowledge":
+        return summary_part if summary_part == part else None
+    if any(
+        summary_part.get(field) != value
+        for field, value in part.items()
+        if field not in _LINKED_AVAILABILITY_FIELDS
+    ):
+        return None
+    revision = coerce_non_negative_int_strict_or_zero(part.get("attachment_revision"))
+    live_revision = coerce_non_negative_int_strict_or_zero(summary_part.get("attachment_revision"))
+    return summary_part if live_revision >= revision else None
+
+
+def _linked_source_available(summary: JSONDict, live_part: JSONDict) -> bool:
+    status_counts = live_part.get("status_counts")
+    return (
+        summary.get("processing_state") == "ready"
+        and isinstance(status_counts, dict)
+        and coerce_non_negative_int_strict_or_zero(status_counts.get("completed")) > 0
+    )
 
 
 def _requires_live_document_source(part: JSONDict) -> bool:
@@ -182,16 +211,22 @@ async def project_soai_knowledge_for_provider(
         user_id=context.user_id,
         knowledge_attachment_id=knowledge_attachment_id,
     )
-    if summary is None or not _metadata_matches_part(canonical, summary):
+    live_part = _resolve_live_part(context, canonical, summary) if summary is not None else None
+    if live_part is None or summary is None:
         return [
             {
                 "type": "text",
                 "text": _unavailable_text(canonical, reason="Knowledge attachment is unavailable."),
             },
         ]
-    if _requires_live_document_source(canonical) and not await _has_live_completed_source(
-        context,
-        knowledge_attachment_id=knowledge_attachment_id,
+    if (
+        canonical.get("source_type") == "linked_knowledge"
+        and not _linked_source_available(summary, live_part)
+    ) or (
+        _requires_live_document_source(canonical)
+        and not await _has_live_completed_source(
+            context, knowledge_attachment_id=knowledge_attachment_id
+        )
     ):
         return [
             {
@@ -199,4 +234,4 @@ async def project_soai_knowledge_for_provider(
                 "text": _unavailable_text(canonical, reason="Knowledge source is unavailable."),
             },
         ]
-    return [{"type": "text", "text": knowledge_reference_text(canonical)}]
+    return [{"type": "text", "text": knowledge_reference_text(live_part)}]

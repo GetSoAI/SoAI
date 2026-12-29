@@ -6,12 +6,13 @@ import { terminateHandledPromise } from '@core/primitives/terminateHandledPromis
 import { createActionIdSet } from '@core/dom/actions/actionIdGuard.ts';
 import { bindPageActionDispatcher } from '@core/dom/dataActionBinding.ts';
 import { replaceChildrenFromHtml } from '@core/dom/html.ts';
-import { basenameVirtualPath, toVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
+import { basenameVirtualPath, toVirtualPath, normalizeFileExplorerRenameLeaf, validateFileExplorerRenameLeaf } from '@core/fileexplorerbrowser/paths.ts';
 import type { FileBrowserMetadata } from '@core/fileexplorerbrowser/types.ts';
 import { i18n } from '@core/i18n/index.ts';
 import type { ModalPresenterApi } from '@core/modals/modalPresenter.ts';
 import { modalUiSelector } from '@core/modals/uiIds.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
+import { ensureError } from '@core/errors/coerce.ts';
 import { securityApi } from '@core/security/public.ts';
 import { buildSoaiPathToken } from '@core/soailinks/codec.ts';
 import { requireDialogsService } from '@core/ui/modals/dialogs/service.ts';
@@ -24,31 +25,21 @@ import type { FileExplorerDataController } from '@pages/fileexplorer/controllers
 import type { FileExplorerOperationsController } from '@pages/fileexplorer/controllers/FileExplorerOperationsController.ts';
 import type { FileExplorerTaskProgressController } from '@pages/fileexplorer/controllers/FileExplorerTaskProgressController.ts';
 import type { FileExplorerSelectionModel } from '@pages/fileexplorer/state/FileExplorerSelectionState.ts';
-import { filenameFromPath, normalizeFileExplorerRenameLeaf, validateFileExplorerRenameLeaf, type FileExplorerRenameLeafError } from '@pages/fileexplorer/controllers/fileExplorerOperations.ts';
+import { filenameFromPath, resolveRenameLeafValidationMessage } from '@pages/fileexplorer/controllers/fileExplorerOperations.ts';
+import { reportFileExplorerOperationFailure } from '@pages/fileexplorer/controllers/fileExplorerHttpErrorController.ts';
+import type { FileExplorerControllerHost } from '@pages/fileexplorer/types.ts';
 import { renderMetadataMarkup } from '@pages/fileexplorer/rendering/FileExplorerMetadataMarkupWidget.ts';
 
 interface SelectionActionsHost {
     readonly owner: PresentationOwner;
     showNotification: (message: string, type: NotificationType) => void;
+    handleError: FileExplorerControllerHost['handleError'];
     requireHTMLElement: (selector: string, context?: HTMLElement) => HTMLElement;
     modalPresenter: ModalPresenterApi;
 }
 
 const METADATA_MODAL_ID = FILE_EXPLORER_METADATA_MODAL_ID;
 const { guard: isMetadataCopyAction } = createActionIdSet(FILE_EXPLORER_ACTION_METADATA_COPY);
-
-const resolveRenameLeafValidationMessage = (error: FileExplorerRenameLeafError): string => {
-    if (error === 'required') {
-        return i18n.t('fileExplorer.errors.renameNameRequired');
-    }
-    if (error === 'unchanged') {
-        return i18n.t('fileExplorer.errors.renameNameUnchanged');
-    }
-    if (error === 'pathSeparator') {
-        return i18n.t('fileExplorer.errors.renameNamePathSeparator');
-    }
-    return i18n.t('fileExplorer.errors.renameNameInvalid');
-};
 
 class FileExplorerSelectionActionsController {
     readonly #host: SelectionActionsHost;
@@ -77,7 +68,14 @@ class FileExplorerSelectionActionsController {
         if (this.#disposed) return;
         const selection = this.#requireSelection();
         if (selection === null) return;
+        try {
+            await this.#openMetadata(selection);
+        } catch (error) {
+            if (!this.#disposed) reportFileExplorerOperationFailure(this.#host, ensureError(error), 'File Explorer metadata failed');
+        }
+    }
 
+    async #openMetadata(selection: readonly string[]): Promise<void> {
         const modalRoot = this.#host.modalPresenter.requireElement(METADATA_MODAL_ID);
         this.#ensureMetadataCopyWired(modalRoot);
         const body = this.#host.requireHTMLElement(modalUiSelector(METADATA_MODAL_ID, 'body'), modalRoot);

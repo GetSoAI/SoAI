@@ -8,20 +8,8 @@
             --status-badge-padding: var(--space-05) var(--space-15);
             --status-badge-font-size: var(--font-size-xs);
         }
-        .modeldetail-status-badge--ready {
-            --status-badge-color: var(--status-green);
-        }
-        .modeldetail-status-badge--loading {
-            --status-badge-color: var(--status-blue);
-        }
         .modeldetail-status-badge--error {
             --status-badge-color: var(--status-red);
-        }
-        .modeldetail-status-badge--stopped {
-            --status-badge-color: var(--status-grey);
-        }
-        .modeldetail-status-badge--virtual {
-            --status-badge-color: var(--accent-blue);
         }
         .modeldetail-constituent-name {
             overflow: hidden;
@@ -59,7 +47,6 @@
             padding: var(--space-2) var(--space-3);
             border-radius: 0;
             background: none;
-            border: none;
             box-shadow: none;
         }
         .modeldetail-status-capabilities .openai-capability-reason {
@@ -90,7 +77,6 @@
             margin-block-end: var(--space-3);
             padding: var(--space-3) var(--space-4);
             border: var(--border-width-1) solid var(--surface-card-border);
-            border-inline-start: var(--border-width-3) solid var(--status-orange);
             border-radius: var(--border-radius);
             background: var(--surface-card);
             color: var(--text-secondary);

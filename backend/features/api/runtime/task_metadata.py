@@ -110,6 +110,8 @@ def build_command_task_metadata(
     audit_target: str,
     audit_details: Mapping[str, JSONValue] | None,
     command_fields: Mapping[str, JSONValue],
+    *,
+    correlation_run_id: str | None = None,
 ) -> JSONDict:
     context = request.state.context
     trace_id_value = context.trace_id
@@ -136,6 +138,8 @@ def build_command_task_metadata(
         if metadata_key in ("reply_channel", "context"):
             continue
         task_metadata[str(metadata_key)] = metadata_value
+    if correlation_run_id is not None:
+        task_metadata["run_id"] = correlation_run_id
     api_key_id, quota_reservation = _extract_openai_api_key_metadata(request, path=path)
     if api_key_id is not None:
         task_metadata["api_key_id"] = api_key_id

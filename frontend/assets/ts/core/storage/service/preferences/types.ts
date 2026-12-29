@@ -1,12 +1,14 @@
 /* SoAI - Shared storage preferences contracts [frontend/assets/ts/core/storage/service/preferences/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { FirstDayOfWeek } from '@core/time/localCalendar.ts';
 import type { StorageApiClientContract, StorageRuntime } from '@core/storage/service/types.ts';
 import type { DateFormatPreference, MeasurementUnitsPreference, RegionalLocalePreference } from '@core/localization/public.ts';
 import type { ChatPreferencesManager, ImageFitType, ThemeType, UiPreferences } from '@core/storage/types.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 import type { InterfaceScalePercent } from '@core/layout/interfaceScale.ts';
 import type { DefaultWallpaperId } from '@core/theme/defaultWallpapers.ts';
+import type { InterfaceFontId } from '@core/theme/interfaceFont.ts';
 
 interface PreferenceDelegates {
     setLanguage(language: string): void;
@@ -14,6 +16,8 @@ interface PreferenceDelegates {
     setRegionalLocale(locale: RegionalLocalePreference): void;
     setDateFormat(format: DateFormatPreference): void;
     setMeasurementUnits(units: MeasurementUnitsPreference): void;
+    setFirstDayOfWeek(day: FirstDayOfWeek): void;
+    setNotificationVolume(volume: number): void;
     setNotificationDuration(duration: number): void;
     setCodeRecognitionEnabled(enabled: boolean): void;
     setClockPreferences(headerClockEnabled: boolean, clockSecondsEnabled: boolean): void;
@@ -26,6 +30,7 @@ interface PreferenceDelegates {
     setSolidBackground(color: string | null): void;
     setDefaultWallpaper(id: DefaultWallpaperId | null): void;
     setGlassEnabled(enabled: boolean): void;
+    setTransparencyEnabled(enabled: boolean): void;
     setHiddenSidebarPages(pages: string[]): void;
     setShowMainStatusIndicator(enabled: boolean): void;
     setHiddenDashboardElements(elements: string[]): void;
@@ -43,10 +48,11 @@ interface PreferenceDelegates {
     setNotificationAnimation(value: string): void;
     setAnimationSpeed(value: string): void;
     setInterfaceScale(value: InterfaceScalePercent): void;
+    setInterfaceFont(value: InterfaceFontId): void;
     setPromptEnhancerModel(value: string | null): void;
 }
 
-type PreferenceHandler = (value: JsonValue | null | undefined) => void;
+type PreferenceHandler = (value: JsonValue | null | undefined) => boolean;
 
 interface StoragePreferenceMethods {
     refresh(options?: { authTransitionOwned?: boolean }): Promise<void>;

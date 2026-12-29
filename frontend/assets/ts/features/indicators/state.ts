@@ -46,13 +46,4 @@ const clearLiveStatusOverlayRefreshHandle = (state: LiveStatusOverlayState, time
     state.refreshHandle = null;
 };
 
-const resetTelemetryMetrics = (state: LiveStatusOverlayState): void => {
-    state.metrics = {
-        connection: null,
-        latency: null,
-        queue: null
-    };
-    state.lastEvent = null;
-};
-
-export { clearLiveStatusOverlayRefreshHandle, createLiveStatusOverlayState, isLiveStatusOverlayGenerationCurrent, resetTelemetryMetrics };
+export { clearLiveStatusOverlayRefreshHandle, createLiveStatusOverlayState, isLiveStatusOverlayGenerationCurrent };

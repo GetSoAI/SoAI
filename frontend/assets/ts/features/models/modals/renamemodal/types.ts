@@ -18,7 +18,7 @@ interface RenameModelModalState {
 }
 
 interface RenameModelActions {
-    updateAlias: (universalId: string, payload: { displayName: string; description: string | null }) => Promise<SuccessfulMutationResponse>;
+    updateAlias: (universalId: string, payload: { displayName: string }) => Promise<SuccessfulMutationResponse>;
     removeAlias: (universalId: string) => Promise<SuccessfulMutationResponse>;
 }
 
@@ -29,6 +29,7 @@ interface RenameModelModalHost extends RenameFormResetHost {
     showNotification(message: string, type: NotificationType, duration?: number): void;
     runWithBoundary<T>(operation: string, task: () => Promise<T>): Promise<T>;
     updateText(element: Element, text: string): void;
+    subscribeModels(listener: (models: readonly ModelRecord[]) => void): () => void;
     refreshModelsCollection(): Promise<void>;
     modelActions: RenameModelActions;
 }

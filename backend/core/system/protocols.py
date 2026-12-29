@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
-from typing import TYPE_CHECKING, Protocol
+from types import TracebackType
+from typing import TYPE_CHECKING, Protocol, Self
 
 if TYPE_CHECKING:
     from core.system.power_operations import PowerOperation, PowerOperationAction
@@ -20,6 +21,7 @@ __all__ = (
     "PowerOperationRepositoryProtocol",
     "PowerOperationSupervisorProtocol",
     "StartupInfoProtocol",
+    "SynchronousBinaryStreamProtocol",
 )
 
 
@@ -150,3 +152,23 @@ class AsyncCommandExecutorProtocol(Protocol):
         on_stdout_line: Callable[[str], Awaitable[None]] | None = None,
         on_stderr_line: Callable[[str], Awaitable[None]] | None = None,
     ) -> CommandResultProtocol: ...
+
+
+class SynchronousBinaryStreamProtocol(Protocol):
+    def read(self, size: int = -1, /) -> bytes: ...
+
+    def write(self, content: bytes | bytearray | memoryview, /) -> int: ...
+
+    def flush(self) -> None: ...
+
+    def close(self) -> None: ...
+
+    def __enter__(self) -> Self: ...
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+        /,
+    ) -> None: ...

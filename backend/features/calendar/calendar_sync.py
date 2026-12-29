@@ -6,6 +6,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
+from core.external_accounts.sync_warnings import (
+    extend_sync_warnings,
+)
 from core.logging.trace import get_logger
 from core.types.json import JSONDict
 from features.calendar.calendar_caldav_client import discover_calendar_account
@@ -27,9 +30,6 @@ from features.calendar.calendar_sync_range_support import (
     resolve_default_window,
 )
 from features.calendar.calendar_sync_status_support import read_sync_count
-from features.calendar.calendar_sync_warning_support import (
-    extend_sync_warnings,
-)
 
 if TYPE_CHECKING:
     from features.calendar.calendar_caldav_context import (

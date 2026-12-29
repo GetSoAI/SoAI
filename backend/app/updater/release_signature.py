@@ -1,4 +1,4 @@
-"""SoAI - Ed25519 release manifest verification [backend/app/updater/release_signature.py]"""
+"""SoAI - Versioned release manifest verification [backend/app/updater/release_signature.py]"""
 # SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 from __future__ import annotations
@@ -8,14 +8,19 @@ import hashlib
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA87PublicKey
 
+from app.updater.release_contract import ReleaseSigningPolicy
 from core.errors.exceptions import ValidationError
 from core.filesystem.open_files import open_binary
 
-__all__ = ("release_public_key_fingerprint", "verify_release_manifest_signature")
+__all__ = (
+    "MAX_RELEASE_SIGNATURE_BYTES",
+    "release_public_key_fingerprint",
+    "verify_release_manifest_signature",
+)
 
-ED25519_PUBLIC_KEY_BYTES = 32
-ED25519_SIGNATURE_BYTES = 64
+MAX_RELEASE_SIGNATURE_BYTES = 8192
 
 
 def _decode_base64_exact(raw_bytes: bytes, *, expected_size: int, label: str) -> bytes:
@@ -28,20 +33,25 @@ def _decode_base64_exact(raw_bytes: bytes, *, expected_size: int, label: str) ->
     return decoded
 
 
-def _read_release_public_key(public_key_path: str) -> bytes:
+def _read_release_public_key(public_key_path: str, policy: ReleaseSigningPolicy) -> bytes:
     try:
         with open_binary(public_key_path, mode="rb") as file_handle:
+            encoded = file_handle.read(4097)
+            if len(encoded) > 4096:
+                raise ValidationError("Release public key exceeds its size limit.")
             return _decode_base64_exact(
-                file_handle.read(),
-                expected_size=ED25519_PUBLIC_KEY_BYTES,
+                encoded,
+                expected_size=policy.public_key_bytes,
                 label="Release public key",
             )
     except OSError as exception:
         raise ValidationError("Release public key is missing or unreadable.") from exception
 
 
-def release_public_key_fingerprint(public_key_path: str) -> str:
-    return hashlib.sha256(_read_release_public_key(public_key_path)).hexdigest()
+def release_public_key_fingerprint(
+    public_key_path: str, policy: ReleaseSigningPolicy = ReleaseSigningPolicy.ED25519
+) -> str:
+    return hashlib.sha256(_read_release_public_key(public_key_path, policy)).hexdigest()
 
 
 def verify_release_manifest_signature(
@@ -49,15 +59,21 @@ def verify_release_manifest_signature(
     manifest_bytes: bytes,
     signature_bytes: bytes,
     public_key_path: str,
-) -> None:
+    policy: ReleaseSigningPolicy = ReleaseSigningPolicy.ED25519,
+) -> str:
     try:
-        public_key_bytes = _read_release_public_key(public_key_path)
+        public_key_bytes = _read_release_public_key(public_key_path, policy)
         signature = _decode_base64_exact(
             signature_bytes,
-            expected_size=ED25519_SIGNATURE_BYTES,
+            expected_size=policy.signature_bytes,
             label="Release manifest signature",
         )
-        public_key = Ed25519PublicKey.from_public_bytes(public_key_bytes)
-        public_key.verify(signature, manifest_bytes)
+        if policy == ReleaseSigningPolicy.MLDSA87:
+            MLDSA87PublicKey.from_public_bytes(public_key_bytes).verify(signature, manifest_bytes)
+        elif policy == ReleaseSigningPolicy.ED25519:
+            Ed25519PublicKey.from_public_bytes(public_key_bytes).verify(signature, manifest_bytes)
+        else:
+            raise ValidationError("Unsupported release signing policy.")
+        return hashlib.sha256(public_key_bytes).hexdigest()
     except InvalidSignature as exception:
         raise ValidationError("Release manifest signature verification failed.") from exception

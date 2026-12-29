@@ -36,7 +36,10 @@ def build_browser_action_wait_and_select_tool_definitions() -> dict[str, JSONDic
     return {
         "browser_select_option": {
             "title": "Browser Select Option",
-            "description": "Select options in a native HTML <select> element by ref from browser_snapshot. Requires TOOLS.MCP.BROWSER.ENABLED=true. Refs become stale after navigation or major page changes. Provide the visible option text exactly as shown in browser_snapshot. For custom JavaScript dropdowns, use browser_click on the individual option elements instead.",
+            "description": (
+                "Select native HTML options using the select element’s combobox ref and exact "
+                "visible labels. Use browser_click for custom dropdowns."
+            ),
             "icons": [build_tool_icon_entry(ICON_BROWSER_SELECT_OPTION)],
             "input_schema": {
                 "type": "object",
@@ -63,15 +66,30 @@ def build_browser_action_wait_and_select_tool_definitions() -> dict[str, JSONDic
         },
         "browser_wait_for": {
             "title": "Browser Wait For",
-            "description": "Wait for time, for text to appear/disappear, for a browser_snapshot ref to reach a specific state, or for a URL pattern to match. Requires TOOLS.MCP.BROWSER.ENABLED=true. If the page changed before the wait starts, refresh refs with browser_snapshot first. Note: native <select> <option> elements are hidden by default, so waiting for option refs defaults to state='attached' unless you explicitly request another state.",
+            "description": (
+                "Wait for elapsed time, visible text to appear or disappear, an element ref state, "
+                "or a URL pattern or prefix. Option refs default to attached."
+            ),
             "icons": [build_tool_icon_entry(ICON_BROWSER_WAIT)],
             "input_schema": {
                 "type": "object",
                 "additionalProperties": False,
                 "properties": {
                     "time": nullable_number_schema(minimum=0, maximum=3600),
-                    "text": nullable_non_empty_string_schema(),
-                    "text_gone": nullable_non_empty_string_schema(),
+                    "text": nullable_non_empty_string_schema(
+                        description=(
+                            "Wait until visible page content contains this text "
+                            "(case-insensitive substring). The document title and hidden "
+                            "elements are not visible page text, so title-only text never matches."
+                        ),
+                    ),
+                    "text_gone": nullable_non_empty_string_schema(
+                        description=(
+                            "Wait until no visible page content contains this text "
+                            "(case-insensitive substring). Text that remains only in the document "
+                            "title or in hidden elements counts as gone."
+                        ),
+                    ),
                     "url_pattern": nullable_non_empty_string_schema(
                         description=(
                             "Wait until page.url matches this SoAI URL pattern "

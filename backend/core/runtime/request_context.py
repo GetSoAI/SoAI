@@ -3,10 +3,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
+from core.media.vision_encoded_allowance import VisionEncodedAllowance
+from core.media.vision_image_policy import VisionImagePolicy
 from core.runtime.request_context_normalization import (
     normalize_optional_non_negative_int,
     normalize_optional_string,
@@ -24,6 +27,9 @@ if TYPE_CHECKING:
     from core.orchestrator.types import MCPToolContext
     from core.skills.execution import SkillExecutionContext
     from core.skills.protocols import SkillActivationCallback
+    from core.studio.inference_progress import ImageStepReporter
+    from core.studio.tool_intent import StudioToolIntent, StudioToolIntentFailure
+    from core.tool_calls.parallel_reads import ParallelReadBatch
 
 __all__ = (
     "RequestContext",
@@ -31,10 +37,23 @@ __all__ = (
 )
 
 
+class _UnresolvedAccessActions(frozenset[AccessAction]):
+    __slots__ = ()
+
+    def __new__(cls, actions: Iterable[AccessAction] = ()) -> _UnresolvedAccessActions:
+        if any(True for _action in actions):
+            raise ValidationError("Unresolved access actions must be empty.")
+        return super().__new__(cls)
+
+
 @dataclass(init=False, slots=True)
 class RequestContext:
     trace_id: str
     cancellation_id: str
+    vision_image_policies: list[VisionImagePolicy] = field(default_factory=list[VisionImagePolicy])
+    vision_encoded_allowances: list[VisionEncodedAllowance] = field(
+        default_factory=list[VisionEncodedAllowance]
+    )
     client_ip: str | None = None
     user_id: int = 0
     timestamp: float = field(default_factory=epoch_seconds_float)
@@ -56,6 +75,7 @@ class RequestContext:
     agent_display_name: str | None = None
     agent_requested_model: str | None = None
     agent_owner_task_id: str | None = None
+    parallel_read_batch: ParallelReadBatch | None = None
     agent_workspace_path: str | None = None
     conversation_input_id: str | None = None
     conversation_input_claim_generation: int | None = None
@@ -66,6 +86,8 @@ class RequestContext:
     conversation_input_resume_tool_call_id: str | None = None
     conversation_input_resume_generation: int | None = None
     access_actions: frozenset[AccessAction] = frozenset()
+    studio_image_intent: StudioToolIntent | StudioToolIntentFailure | None = None
+    image_step_reporter: ImageStepReporter | None = field(default=None, repr=False, compare=False)
 
     def __init__(
         self,
@@ -93,6 +115,7 @@ class RequestContext:
         agent_display_name: str | None = None,
         agent_requested_model: str | None = None,
         agent_owner_task_id: str | None = None,
+        parallel_read_batch: ParallelReadBatch | None = None,
         agent_workspace_path: str | None = None,
         conversation_input_id: str | None = None,
         conversation_input_claim_generation: int | None = None,
@@ -103,6 +126,10 @@ class RequestContext:
         conversation_input_resume_tool_call_id: str | None = None,
         conversation_input_resume_generation: int | None = None,
         access_actions: frozenset[AccessAction] | None = None,
+        studio_image_intent: StudioToolIntent | StudioToolIntentFailure | None = None,
+        image_step_reporter: ImageStepReporter | None = None,
+        vision_image_policies: list[VisionImagePolicy] | None = None,
+        vision_encoded_allowances: list[VisionEncodedAllowance] | None = None,
     ) -> None:
         task_id_value, trace_id_value, client_ip_value = resolve_context_identifier_args(
             args,
@@ -208,8 +235,9 @@ class RequestContext:
             conversation_input_resume_generation,
             label="RequestContext.conversation_input_resume_generation",
         )
+        normalized_access_actions: frozenset[AccessAction]
         if access_actions is None:
-            normalized_access_actions = frozenset[AccessAction]()
+            normalized_access_actions = _UnresolvedAccessActions()
         elif isinstance(access_actions, frozenset) and all(
             isinstance(action, AccessAction) for action in access_actions
         ):
@@ -230,6 +258,25 @@ class RequestContext:
         self.agent_turn_scope = normalized_agent_turn_scope
         self.agent_turn_execution_token = normalized_agent_turn_execution_token
         self.agent_prompt_replay_snapshot = agent_prompt_replay_snapshot
+        if vision_image_policies is not None and (
+            not isinstance(vision_image_policies, list)
+            or not all(isinstance(policy, VisionImagePolicy) for policy in vision_image_policies)
+        ):
+            raise ValidationError("RequestContext requires validated vision image policies.")
+        if vision_encoded_allowances is not None and (
+            not isinstance(vision_encoded_allowances, list)
+            or not all(
+                isinstance(allowance, VisionEncodedAllowance)
+                for allowance in vision_encoded_allowances
+            )
+        ):
+            raise ValidationError("RequestContext requires validated vision encoded allowances.")
+        self.vision_image_policies = (
+            vision_image_policies if vision_image_policies is not None else []
+        )
+        self.vision_encoded_allowances = (
+            vision_encoded_allowances if vision_encoded_allowances is not None else []
+        )
         self.skill_execution_context = skill_execution_context
         self.skill_activation_callback = skill_activation_callback
         self.agent_iteration_index = normalized_agent_iteration_index
@@ -240,6 +287,7 @@ class RequestContext:
         self.agent_requested_model = normalized_agent_requested_model
         self.agent_owner_task_id = normalized_agent_owner_task_id
         self.agent_workspace_path = normalized_workspace_path
+        self.parallel_read_batch = parallel_read_batch
         self.conversation_input_id = normalized_conversation_input_id
         self.conversation_input_claim_generation = normalized_conversation_input_claim_generation
         self.conversation_input_claim_owner = normalized_conversation_input_claim_owner
@@ -251,6 +299,12 @@ class RequestContext:
         )
         self.conversation_input_resume_generation = normalized_conversation_input_resume_generation
         self.access_actions = normalized_access_actions
+        self.studio_image_intent = studio_image_intent
+        self.image_step_reporter = image_step_reporter
+
+    @property
+    def access_actions_resolved(self) -> bool:
+        return not isinstance(self.access_actions, _UnresolvedAccessActions)
 
 
 def create_system_context(reason: str, *, user_id: int = 0) -> RequestContext:

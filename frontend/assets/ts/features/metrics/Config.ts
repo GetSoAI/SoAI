@@ -5,7 +5,6 @@ import { i18n } from '@core/i18n/index.ts';
 import { formatPercent } from '@core/primitives/percent.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import { isFiniteNumber, isObject } from '@core/typeGuards.ts';
-import { DEFAULT_CHART_TYPE_SEQUENCE, DEFAULT_PRIMARY_BOTTOM_AXIS_PADDING, resolveChartPadding, type ChartPadding } from '@core/charts/constants.ts';
 import { resolveMetricsCurrentTokenRateOrNull } from '@features/metrics/liveTokenRates.ts';
 import type { Metrics } from '@features/metrics/metricsSnapshot.ts';
 
@@ -31,10 +30,6 @@ interface MetricHistoryOhlcAggregations {
     tokens: string;
     queue: string;
     throughput: string;
-}
-
-interface MetricValueTransforms {
-    latency: (value: number) => number;
 }
 
 interface ScaleBound {
@@ -65,7 +60,7 @@ interface MetricsKpiHost {
 interface KPIConfigItem {
     id: string;
     getLabel: () => string;
-    value: (host: MetricsKpiHost, metrics: Metrics) => string;
+    value: (host: MetricsKpiHost, metrics: Metrics) => string | number;
 }
 
 interface SystemStatsConfigItem {
@@ -86,7 +81,7 @@ const METRIC_HISTORY_KEYS: Readonly<MetricHistoryKeys> = Object.freeze({
     latency: 'director.gauges.request_latency_ms',
     tokens: 'billing.total_tokens_generated',
     queue: 'director.gauges.queue_size',
-    throughput: 'token_rates.total.effective_rate'
+    throughput: 'token_rates.total.delivered_rate_5s'
 });
 
 const METRIC_HISTORY_AGGREGATIONS: Readonly<MetricHistoryAggregations> = Object.freeze({
@@ -105,10 +100,6 @@ const METRIC_HISTORY_OHLC_AGGREGATIONS: Readonly<MetricHistoryOhlcAggregations> 
     throughput: 'ohlc'
 });
 
-const METRIC_VALUE_TRANSFORMS: Readonly<MetricValueTransforms> = Object.freeze({
-    latency: (value: number): number => value
-});
-
 const METRIC_SCALE_BOUNDS: Readonly<MetricScaleBounds> = Object.freeze({
     requests: { min: 0 },
     latency: { min: 0 },
@@ -116,11 +107,6 @@ const METRIC_SCALE_BOUNDS: Readonly<MetricScaleBounds> = Object.freeze({
     queue: { min: 0 },
     throughput: { min: 0 }
 });
-
-const CHART_TYPE_SEQUENCE = DEFAULT_CHART_TYPE_SEQUENCE;
-
-const PRIMARY_CHART_PADDING: Readonly<ChartPadding> = Object.freeze(resolveChartPadding(undefined));
-const PRIMARY_BOTTOM_AXIS_PADDING = DEFAULT_PRIMARY_BOTTOM_AXIS_PADDING;
 
 const METRICS_HISTORY_API_POINT_LIMIT = 50000;
 
@@ -168,17 +154,12 @@ const KPI_CONFIG: Readonly<KPIConfigItem[]> = Object.freeze([
     {
         id: 'totalRequests',
         getLabel: (): string => i18n.t('metrics.stats.totalRequests'),
-        value: (host: MetricsKpiHost, metrics: Metrics): string => {
-            const total = host.calculateTotalRequests(metrics) ?? 0;
-            return host.metricsFormatter.number(total);
-        }
+        value: (host: MetricsKpiHost, metrics: Metrics): number => host.calculateTotalRequests(metrics) ?? 0
     },
     {
         id: 'totalTokens',
         getLabel: (): string => i18n.t('metrics.stats.tokensGenerated'),
-        value: (host: MetricsKpiHost, metrics: Metrics): string => {
-            return host.metricsFormatter.number(resolveMetricsTotalTokens(metrics));
-        }
+        value: (_host: MetricsKpiHost, metrics: Metrics): number => resolveMetricsTotalTokens(metrics)
     },
     {
         id: 'avgLatency',
@@ -209,18 +190,12 @@ const KPI_CONFIG: Readonly<KPIConfigItem[]> = Object.freeze([
     {
         id: 'modelLoads',
         getLabel: (): string => i18n.t('metrics.stats.modelLoads'),
-        value: (host: MetricsKpiHost, metrics: Metrics): string => {
-            const loads = metrics.director?.modelLoads?.successful ?? 0;
-            return host.metricsFormatter.number(loads);
-        }
+        value: (_host: MetricsKpiHost, metrics: Metrics): number => metrics.director?.modelLoads?.successful ?? 0
     },
     {
         id: 'deduplicated',
         getLabel: (): string => i18n.t('metrics.stats.deduplicated'),
-        value: (host: MetricsKpiHost, metrics: Metrics): string => {
-            const dedup = metrics.director?.requests?.deduplicated ?? 0;
-            return host.metricsFormatter.number(dedup);
-        }
+        value: (_host: MetricsKpiHost, metrics: Metrics): number => metrics.director?.requests?.deduplicated ?? 0
     }
 ]);
 
@@ -247,33 +222,5 @@ const SYSTEM_STATS_CONFIG: Readonly<SystemStatsConfigItem[]> = Object.freeze([
     { id: 'failedModelLoads', getLabel: (): string => i18n.t('metrics.cards.systemPerformance.stats.failedModelLoads'), value: (metrics: Metrics): number => metrics.director?.modelLoads?.failed ?? 0 }
 ]);
 
-interface MetricsConfigModule {
-    METRIC_HISTORY_KEYS: Readonly<MetricHistoryKeys>;
-    METRIC_HISTORY_AGGREGATIONS: Readonly<MetricHistoryAggregations>;
-    METRIC_HISTORY_OHLC_AGGREGATIONS: Readonly<MetricHistoryOhlcAggregations>;
-    METRIC_VALUE_TRANSFORMS: Readonly<MetricValueTransforms>;
-    METRIC_SCALE_BOUNDS: Readonly<MetricScaleBounds>;
-    CHART_TYPE_SEQUENCE: readonly string[];
-    PRIMARY_CHART_PADDING: Readonly<ChartPadding>;
-    PRIMARY_BOTTOM_AXIS_PADDING: number;
-    METRICS_HISTORY_API_POINT_LIMIT: number;
-    KPI_CONFIG: Readonly<KPIConfigItem[]>;
-    SYSTEM_STATS_CONFIG: Readonly<SystemStatsConfigItem[]>;
-}
-
-const metricsConfig: Readonly<MetricsConfigModule> = Object.freeze({
-    METRIC_HISTORY_KEYS,
-    METRIC_HISTORY_AGGREGATIONS,
-    METRIC_HISTORY_OHLC_AGGREGATIONS,
-    METRIC_VALUE_TRANSFORMS,
-    METRIC_SCALE_BOUNDS,
-    CHART_TYPE_SEQUENCE,
-    PRIMARY_CHART_PADDING,
-    PRIMARY_BOTTOM_AXIS_PADDING,
-    METRICS_HISTORY_API_POINT_LIMIT,
-    KPI_CONFIG,
-    SYSTEM_STATS_CONFIG
-});
-
-export { metricsConfig, METRIC_HISTORY_KEYS, METRIC_HISTORY_AGGREGATIONS, METRIC_HISTORY_OHLC_AGGREGATIONS, METRIC_VALUE_TRANSFORMS, METRIC_SCALE_BOUNDS, CHART_TYPE_SEQUENCE, PRIMARY_CHART_PADDING, PRIMARY_BOTTOM_AXIS_PADDING, METRICS_HISTORY_API_POINT_LIMIT, KPI_CONFIG, SYSTEM_STATS_CONFIG, resolveMetricsTotalTokens, resolveMetricsActiveInferences };
-export type { MetricHistoryKeys, MetricHistoryAggregations, MetricHistoryOhlcAggregations, MetricValueTransforms, ScaleBound, MetricScaleBounds, MetricsFormatter, MetricsKpiHost, KPIConfigItem, SystemStatsConfigItem, MetricsConfigModule };
+export { METRIC_HISTORY_KEYS, METRIC_HISTORY_AGGREGATIONS, METRIC_HISTORY_OHLC_AGGREGATIONS, METRIC_SCALE_BOUNDS, METRICS_HISTORY_API_POINT_LIMIT, KPI_CONFIG, SYSTEM_STATS_CONFIG, resolveMetricsTotalTokens, resolveMetricsActiveInferences };
+export type { MetricHistoryKeys, MetricHistoryAggregations, MetricHistoryOhlcAggregations, ScaleBound, MetricScaleBounds, MetricsFormatter, MetricsKpiHost, KPIConfigItem, SystemStatsConfigItem };

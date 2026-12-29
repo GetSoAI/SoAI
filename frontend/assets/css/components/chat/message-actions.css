@@ -2,6 +2,29 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
+    @property --chat-streaming-footer-follow-gap {
+        syntax: '<length> | none';
+        inherits: false;
+        initial-value: none;
+    }
+
+    :where(.chat-container .chat-messages-area[data-auto-scroll-lock='true'] .chat-messages) > .chat-message.assistant:last-child,
+    :where(.chat-container .chat-messages-area[data-auto-scroll-lock='true'] .chat-messages > .chat-message.assistant:last-child) > .message-content {
+        --chat-streaming-footer-follow-gap: inherit;
+    }
+
+    :where(.chat-container) .message-content > .message-actions[data-stream-spinner-visible='true'] {
+        --chat-streaming-footer-follow-gap: inherit;
+
+        translate: 0 calc(-1 * var(--chat-streaming-footer-follow-gap));
+    }
+
+    :where(.chat-container) .message-content:has(> .message-actions[data-stream-spinner-visible='true']) > .message-text {
+        --chat-streaming-footer-follow-gap: inherit;
+
+        clip-path: inset(calc(-100 * var(--ui-viewport-height-unit)) calc(-100 * var(--ui-viewport-width-unit)) var(--chat-streaming-footer-follow-gap));
+    }
+
     :where(.chat-container) .message-actions {
         --chat-stream-spinner-fade-duration: 150ms;
         --chat-stream-spinner-inline-size: 13px;
@@ -25,7 +48,8 @@
         --chat-stream-spinner-fade-duration: 300ms;
     }
 
-    :where(.chat-container) .message-actions[data-user-input-required='true'] .message-action-buttons {
+    :where(.chat-container) .message-actions[data-user-input-required='true']:where(:not([data-message-streaming='true'])) .message-action-buttons,
+    :where(.chat-container) .message-actions[data-user-input-required='true'][data-message-streaming='true'] .message-action-buttons-right {
         display: none;
     }
 
@@ -42,18 +66,13 @@
         --presence-blur-from: 0;
     }
 
-    :where(.chat-container) .message-action-buttons-left > .message-action {
+    :where(.chat-container) .message-action-buttons-left > .message-action,
+    .modeldetail-copy-button {
         --ui-control-opacity: var(--ui-button-subdued-opacity);
         opacity: var(--ui-control-opacity);
         transition:
             var(--transition-interactive-full),
             opacity var(--transition-fast);
-    }
-
-    .modeldetail-copy-button {
-        --ui-control-opacity: var(--ui-button-subdued-opacity);
-        opacity: var(--ui-control-opacity);
-        transition: opacity var(--transition-fast);
     }
 
     :where(.chat-container) :where(.chat-message.assistant:hover, .chat-message.user > .message-content--with-header.message-content:hover, .chat-message.is-editing, .chat-message:focus-within) .message-action-buttons-left > .message-action:not(:disabled, [aria-disabled='true'], [data-toggle-disabled='true']),
@@ -132,9 +151,9 @@
     :where(.chat-container) :is(.message-action.ui-icon-button, .chat-inline-media-card__copy.code-copy-btn, .chat-inline-media-card__action--icon.ui-icon-button) {
         --ui-button-bg: var(--ui-button-surface-strong);
         --ui-button-border: var(--ui-button-border-strong);
-        --ui-button-color: var(--ui-button-neutral-color);
+        --ui-button-color: var(--ui-button-neutral-text-color);
         --ui-button-bg-hover: var(--ui-button-surface-hover-strong);
-        --ui-button-color-hover: var(--ui-button-neutral-color-hover);
+        --ui-button-color-hover: var(--ui-button-neutral-text-color);
         --ui-button-focus-ring: var(--ui-button-neutral-focus-ring);
         box-shadow: var(--glass-shadow-base);
     }
@@ -144,23 +163,32 @@
         --icon-button-size-small: var(--chat-round-action-button-size);
     }
 
+    :where(.chat-container) .message-action-buttons-left > .message-timestamp-btn,
     :where(.chat-container) .message-code-block .code-copy-btn.ui-icon-button.ui-icon-button-small,
     :where(.chat-container) .chat-inline-media-card__action--icon.ui-icon-button,
     :where(.chat-container) .message-action-buttons-left > .message-action.ui-icon-button.ui-icon-button-small,
     :where(.chat-container) .conversation-item-actions > .conversation-action-btn.ui-icon-button.ui-icon-button-small,
     .archived-conversation-actions > .archived-conversation-action.ui-icon-button.ui-icon-button-small,
     .modeldetail-copy-button.ui-icon-button.ui-icon-button-small {
-        width: var(--icon-button-size-small);
-        height: var(--icon-button-size-small);
-        min-width: var(--icon-button-size-small);
-        min-height: var(--icon-button-size-small);
-        flex-basis: var(--icon-button-size-small);
         border-radius: var(--border-radius-small-button);
 
+        &:where(:not(.message-timestamp-btn)) {
+            width: var(--icon-button-size-small);
+            height: var(--icon-button-size-small);
+            min-width: var(--icon-button-size-small);
+            min-height: var(--icon-button-size-small);
+            flex-basis: var(--icon-button-size-small);
+
+            --icon-size: var(--chat-message-action-icon-size);
+        }
+    }
+
+    :where(.chat-container) .message-code-block .svg-code-preview-toggle {
         --icon-size: var(--chat-message-action-icon-size);
     }
 
     :where(.chat-container) :is(.code-copy-btn, .message-code-block .code-copy-btn, .chat-inline-media-card__copy.code-copy-btn) {
+        display: inline-grid;
         animation: effect-fade-enter var(--duration-200) var(--ease-out);
     }
 
@@ -174,32 +202,60 @@
         }
     }
 
-    :where(.chat-container) :is(.chat-messages-area[data-chat-executing='true'], .chat-message:has(.message-actions[data-message-streaming='true'])) :is(.code-copy-btn, .message-code-block .code-copy-btn, .chat-inline-media-card__copy.code-copy-btn) {
+    :where(.chat-container :is(.chat-messages-area[data-chat-executing='true'], .chat-message:has(> .message-content > .message-actions[data-message-streaming='true']))) :is(.code-copy-btn, .message-code-block .code-copy-btn, .chat-inline-media-card__copy.code-copy-btn) {
         display: none;
     }
 
     :where(.chat-container) .chat-inline-media-card__actions .chat-inline-media-card__action--icon.ui-icon-button {
         --ui-button-border: var(--ui-button-border-strong);
         --ui-button-border-hover: var(--ui-button-neutral-color-hover);
-        --ui-button-color: var(--ui-button-neutral-color);
-        --ui-button-color-hover: var(--ui-button-neutral-color-hover);
+        --ui-button-color: var(--ui-button-neutral-text-color);
+        --ui-button-color-hover: var(--ui-button-neutral-text-color);
         --ui-button-focus-ring: var(--ui-button-neutral-focus-ring);
     }
 
-    :where(.chat-container) .message-action-buttons-left > .message-action.ui-icon-button,
+    :where(.chat-container) .message-action-buttons-left > .message-action:is(.ui-icon-button, .message-timestamp-btn),
     :where(.chat-container) .message-action-buttons-right > .message-action.ui-icon-button,
     .modeldetail-copy-button.ui-icon-button {
         --ui-button-bg: transparent;
         --ui-button-bg-hover: var(--ui-button-surface-hover-strong);
         --ui-button-border: transparent;
         --ui-button-border-hover: var(--ui-button-neutral-color-hover);
-        --ui-button-color: var(--text-tertiary);
-        --ui-button-color-hover: var(--ui-button-neutral-color);
+        --ui-button-color: var(--ui-button-neutral-text-color);
+        --ui-button-color-hover: var(--ui-button-neutral-text-color);
         --ui-button-focus-ring: var(--ui-button-neutral-focus-ring);
-        background: transparent;
+        --surface-lighting-tint-strength: 0%;
+
+        background-color: transparent;
+        background-image: none;
         border-color: transparent;
         box-shadow: none;
         cursor: pointer;
+        position: relative;
+        isolation: isolate;
+
+        --message-action-lighting-opacity: 0;
+
+        &:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true'], [data-toggle-disabled='true']) {
+            --message-action-lighting-opacity: 1;
+            background-color: var(--ui-button-bg-hover);
+            border-color: color-mix(in srgb, var(--ui-button-border-hover) var(--control-button-border-strength), transparent);
+            color: var(--ui-button-color-hover);
+        }
+    }
+
+    :where(.chat-container) .message-action-buttons-left > .message-action:is(.ui-icon-button, .message-timestamp-btn)::before,
+    :where(.chat-container) .message-action-buttons-right > .message-action.ui-icon-button::before,
+    .modeldetail-copy-button.ui-icon-button::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        pointer-events: none;
+        z-index: var(--z-layer-background);
+        background: var(--control-button-raised-surface);
+        opacity: var(--message-action-lighting-opacity);
+        transition: opacity var(--transition-fast);
     }
 
     :where(.chat-container) .message-action-buttons-right > .message-action.ui-icon-button.ui-icon-button-small {
@@ -209,14 +265,6 @@
         min-height: var(--chat-message-action-button-size);
 
         --icon-size: var(--chat-message-action-icon-size);
-    }
-
-    :where(.chat-container) .message-action-buttons-left > .message-action.ui-icon-button:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']),
-    :where(.chat-container) .message-action-buttons-right > .message-action.ui-icon-button:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']),
-    .modeldetail-copy-button.ui-icon-button:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) {
-        background-color: var(--ui-button-bg-hover);
-        border-color: color-mix(in srgb, var(--ui-button-border-hover) var(--control-button-border-strength), transparent);
-        color: var(--ui-button-color-hover);
     }
 
     :where(.chat-container) .chat-message.chat-message--compaction-boundary > .message-content--compaction-boundary > .message-actions {
@@ -259,6 +307,11 @@
         :where(.chat-container) .chat-messages-area {
             padding: 0;
             background: var(--color-white);
+            box-shadow: none;
+        }
+
+        :where(.chat-container) .chat-transcript-content {
+            padding: 0;
         }
     }
 }

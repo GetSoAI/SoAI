@@ -17,7 +17,6 @@ interface ProviderData {
     revision: number;
     apiUrl: string;
     lastStatus: ProviderAvailabilityStatus;
-    lastError: string | null;
     lastCheckedAtMs: number | null;
     availability: ProviderAvailabilityPresentation;
 }

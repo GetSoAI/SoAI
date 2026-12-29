@@ -9,7 +9,7 @@ const logComposerDraftTaskFailure = (dependencies: ComposerDraftManagerDependenc
     dependencies.logWarning(message, ensureError(error));
 };
 
-const trackComposerDraftTaskFailure = (task: Promise<void>, dependencies: ComposerDraftManagerDependencies, message: string): void => {
+const trackComposerDraftTaskFailure = (task: Promise<boolean | void>, dependencies: ComposerDraftManagerDependencies, message: string): void => {
     void task.catch((error) => logComposerDraftTaskFailure(dependencies, message, error));
 };
 

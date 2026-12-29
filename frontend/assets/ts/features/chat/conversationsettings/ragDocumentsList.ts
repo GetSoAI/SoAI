@@ -92,7 +92,7 @@ const renderRagDocumentsList = ({ host, container, emptyState, documents, count,
         replaceChildrenFromTrustedHtml({ element: leadingIcon, html: getIconSync(resolveFileEntryIconName({ name: item.filename, isDirectory: false }), { size: 20, strokeWidth: 1.5 }), context: leadingIcon });
         const info = host.createElement('div', { class: 'rag-document-info' });
         const header = host.createElement('div', { class: 'rag-document-header' });
-        const name = host.createElement('div', { class: 'rag-document-name', dir: 'auto' });
+        const name = host.createElement('div', { class: 'rag-document-name', dir: 'auto', 'data-tooltip-overflow': 'text' });
         host.updateText(name, sanitizeTitle(item.filename));
         const statusInfo = resolveRagStatus(item);
         const badge = host.createElement('span', { class: `ui-status-badge ${statusInfo.className}` });

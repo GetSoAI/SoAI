@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { McpServerAuthType, McpServerTransportType } from '@core/mcp/serverValues.ts';
-import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
+import type { JsonObject } from '@core/types/jsonValues.ts';
 import type { OauthStatus } from '@core/api/contracts/oauthContracts.ts';
 
 interface McpStatus {
@@ -123,7 +123,7 @@ interface McpServerUpdatePayload {
     apiKey?: string | null;
     oauthClientId?: string | null;
     oauthClientSecret?: string | null;
-    timeoutMs?: number | null;
+    timeoutMs?: number;
     autoReconnect?: boolean | null;
     enabled?: boolean | null;
 }
@@ -146,7 +146,7 @@ interface McpOauthStatusResponse {
     lastError: string | null;
 }
 
-type McpOauthStartResponse = { status: 'not_required' } | { status: 'manual_required' } | { status: 'redirect'; redirectUrl: string } | { status: 'error'; error: JsonValue | null };
+type McpOauthStartResponse = { status: 'not_required' } | { status: 'manual_required' } | { status: 'redirect'; redirectUrl: string };
 
 interface McpSearchKeysResponse {
     keys: McpSearchKeyEntry[];

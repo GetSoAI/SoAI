@@ -9,9 +9,10 @@ import threading
 from collections.abc import Callable
 from queue import Full, Queue
 
+from core.concurrency.cancellation_cleanup import cancellation_cleanup
 from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.database.write_storage import DatabaseWriteStorage
-from core.errors.exceptions import SoAIError
+from core.errors.exceptions import ConflictError, SoAIError
 from core.logging.trace import get_logger
 from core.mutations.identifiers import create_timestamped_operation_id
 from core.state.errors import (
@@ -62,6 +63,8 @@ class DatabaseWriteOperationQueue:
         enqueue_timeout: float | None = None,
         operation_timeout: float | None = None,
         storage: DatabaseWriteStorage | None = None,
+        retain_resources_until_complete: bool = False,
+        return_committed_result: bool = False,
     ) -> T:
         logger = get_logger(LOGGER_NAME)
         if not self._is_running():
@@ -71,29 +74,40 @@ class DatabaseWriteOperationQueue:
         except AttributeError:
             operation_name = "unknown"
         operation_id = create_timestamped_operation_id("dbop")
-        future: asyncio.Future[T] | None = asyncio.get_running_loop().create_future()
+        loop = asyncio.get_running_loop()
+        future: asyncio.Future[T] | None = loop.create_future()
         if future is None:
             raise DatabaseUnavailableError("Future was not created.")
         cancelled = threading.Event()
         submitted = threading.Event()
+        retain_execution = (
+            storage is not None or retain_resources_until_complete or return_committed_result
+        )
+        completed: asyncio.Future[None] | None = loop.create_future() if retain_execution else None
+        job = DatabaseWriteJob(
+            func=func,
+            args=args,
+            future=future,
+            cancelled=cancelled,
+            operation_id=operation_id,
+            operation_name=operation_name,
+            storage=storage,
+            completed=completed,
+            return_committed_result=return_committed_result,
+        )
+        skipped_pending = False
         try:
             self._status_tracker.record(operation_id, OperationStatus.PENDING)
             try:
                 await self._enqueue_job(
-                    DatabaseWriteJob(
-                        func=func,
-                        args=args,
-                        future=future,
-                        cancelled=cancelled,
-                        operation_id=operation_id,
-                        operation_name=operation_name,
-                        storage=storage,
-                    ),
+                    job,
                     enqueue_timeout=enqueue_timeout,
-                    submitted=submitted if storage is not None else None,
+                    submitted=submitted if retain_execution else None,
                 )
             except asyncio.CancelledError:
-                self._mark_cancelled_by_caller(operation_id, cancelled=cancelled, future=future)
+                skipped_pending = self._mark_cancelled_by_caller(
+                    operation_id, cancelled=cancelled, future=future
+                )
                 logger.debug(
                     "Cancelled while enqueuing database operation: %s (op_id=%s)",
                     operation_name,
@@ -111,7 +125,9 @@ class DatabaseWriteOperationQueue:
                 self._status_tracker.mark_acknowledged(operation_id)
                 return result
             except asyncio.CancelledError:
-                self._mark_cancelled_by_caller(operation_id, cancelled=cancelled, future=future)
+                skipped_pending = self._mark_cancelled_by_caller(
+                    operation_id, cancelled=cancelled, future=future
+                )
                 status = self._status_tracker.get_status(operation_id)
                 logger.debug(
                     "Cancelled while waiting for database operation result: %s (op_id=%s, status=%s)",
@@ -120,10 +136,41 @@ class DatabaseWriteOperationQueue:
                     status,
                 )
                 raise
-            except TimeoutError as exception:
+            except (TimeoutError, DatabaseUnavailableError) as exception:
+                if return_committed_result and completed is not None:
+                    cancelled.set()
+                    skipped_pending = self._status_tracker.skip_pending(
+                        operation_id, error_type=type(exception).__name__
+                    )
+                    if not skipped_pending:
+                        await cancellation_cleanup(
+                            completed,
+                            propagate_cancellation=True,
+                            retain_resources_until_complete=True,
+                        )
+                    outcome = job.claim_outcome
+                    if isinstance(outcome, ConflictError):
+                        raise outcome from exception
+                    if outcome is not None:
+                        (committed_result,) = outcome
+                        self._status_tracker.mark_acknowledged(operation_id)
+                        return committed_result
+                if isinstance(exception, DatabaseUnavailableError):
+                    raise
                 cancelled.set()
                 future.cancel()
                 status = self._status_tracker.get_status(operation_id)
+                if return_committed_result and status is OperationStatus.SKIPPED:
+                    raise DatabaseTimeoutError(
+                        "Database operation timed out before executing.",
+                        details={
+                            "operation_id": operation_id,
+                            "status_url": self._status_url(operation_id),
+                            "retry_guidance": "check_status_before_retry",
+                            "status": status.value,
+                        },
+                        headers={"X-SoAI-Operation-Id": operation_id},
+                    ) from exception
                 if status is OperationStatus.COMMITTED:
                     raise DatabaseTimeoutError(
                         "Database operation timed out after commit.",
@@ -203,10 +250,21 @@ class DatabaseWriteOperationQueue:
             exception.headers = {**(exception.headers or {}), "X-SoAI-Operation-Id": operation_id}
             raise
         finally:
-            if storage is not None and submitted.is_set():
-                await run_joined_thread_call(
-                    storage.completed.wait,
-                    task_name=f"database.write.resources:{operation_id}",
+            skip_resource_wait = (
+                return_committed_result
+                and skipped_pending
+                and storage is None
+                and not retain_resources_until_complete
+            )
+            if (
+                completed is not None
+                and submitted.is_set()
+                and not completed.done()
+                and not skip_resource_wait
+            ):
+                await cancellation_cleanup(
+                    completed,
+                    propagate_cancellation=True,
                     retain_resources_until_complete=True,
                 )
 
@@ -216,17 +274,11 @@ class DatabaseWriteOperationQueue:
         *,
         cancelled: threading.Event,
         future: asyncio.Future[T] | None = None,
-    ) -> None:
+    ) -> bool:
         cancelled.set()
         if future is not None and not future.done():
             future.cancel()
-        status = self._status_tracker.get_status(operation_id)
-        if status is OperationStatus.PENDING:
-            self._status_tracker.record(
-                operation_id,
-                OperationStatus.SKIPPED,
-                error_type="CancelledByCaller",
-            )
+        return self._status_tracker.skip_pending(operation_id, error_type="CancelledByCaller")
 
     async def _enqueue_job(
         self,

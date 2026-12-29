@@ -46,10 +46,6 @@ class CPUWidget extends BaseHardwareWidget<CPUDeviceData> {
         return 'cpu';
     }
 
-    override getDefaultMetric(): string {
-        return 'core';
-    }
-
     override getMetricsConfig(): MetricsConfigMap {
         return CPU_METRICS_MAP;
     }

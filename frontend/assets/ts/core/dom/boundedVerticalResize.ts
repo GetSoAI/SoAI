@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { dom } from '@core/dom/dom.ts';
+import { ensureError } from '@core/errors/coerce.ts';
+import { runCleanupStepCollectingFailure, throwCollectedCleanupFailures } from '@core/lifecycle/cleanup.ts';
 import { parsePositiveCssPixelValue } from '@core/dom/attributes.ts';
 import { bindEventGroup } from '@core/dom/eventBindingGroup.ts';
 import { getMatchMedia, getRequestAnimationFrame, getCancelAnimationFrame, getComputedStyleStrict, getMutationObserverCtor } from '@core/environment/public.ts';
+import { observeUiViewport } from '@core/layout/uiViewportObservation.ts';
 import { INTERFACE_SCALE_CHANGED_EVENT } from '@core/layout/interfaceScale.ts';
-import { measureLayoutBox, measureLayoutPoint, measureLayoutViewport } from '@core/layout/elementGeometry.ts';
+import { measureLayoutBox, measureLayoutPoint, measureUiViewport } from '@core/layout/elementGeometry.ts';
 import { clampNumber } from '@core/primitives/clampNumber.ts';
 import { AutoScroller } from '@core/ui/AutoScroller.ts';
 import { readRootPosition, resolveCollectionScrollRoot, type CollectionScrollRoot } from '@core/data/boundedcollectionrenderer/scrollRoot.ts';
@@ -16,6 +19,7 @@ interface ResizeGesture {
     pointerId: number;
     startY: number;
     startHeight: number;
+    height: number;
     minimum: number;
     maximum: number;
     pointerY: number;
@@ -33,7 +37,8 @@ const bindBoundedVerticalResize = (root: HTMLElement, selector: string, signal: 
     let gesture: ResizeGesture | null = null;
     let frameId: number | null = null;
     const isEnabled = (): boolean => {
-        const viewport = measureLayoutViewport(root);
+        if (signal.aborted) return false;
+        const viewport = measureUiViewport(root);
         return media.matches && viewport.width >= 1024 && viewport.height >= 600;
     };
     const finish = (): void => {
@@ -47,14 +52,9 @@ const bindBoundedVerticalResize = (root: HTMLElement, selector: string, signal: 
         current?.surface.parentElement?.removeAttribute('data-resize-active');
         if (current !== null && current.surface.hasPointerCapture(current.pointerId)) current.surface.releasePointerCapture(current.pointerId);
     };
-    const applySurfaceHeight = (surface: HTMLElement, height: number): void => {
-        surface.style.height = `${height}px`;
-        surface.style.setProperty('--resize-surface-max-height', `${height}px`);
-    };
     const clearSurface = (surface: HTMLElement): void => {
         surface.removeAttribute('data-resizable-surface');
         surface.parentElement?.removeAttribute('data-resize-owner');
-        surface.style.removeProperty('height');
         surface.style.removeProperty('--resize-surface-max-height');
         surfaces.delete(surface);
     };
@@ -64,22 +64,19 @@ const bindBoundedVerticalResize = (root: HTMLElement, selector: string, signal: 
         if (!signal.aborted) prepareTree(root);
     };
     const prepare = (target: EventTarget | null): HTMLElement | null => {
-        if (!isEnabled() || !(target instanceof Element)) return null;
+        if (!(target instanceof Element)) return null;
         const owner = target.closest('[data-resize-owner]');
         const surface = target.closest(selector) ?? (owner === null ? null : dom.resolve(selector, owner));
-        if (!(surface instanceof HTMLElement) || !root.contains(surface) || surface.parentElement === null) return null;
+        if (!(surface instanceof HTMLElement) || !root.contains(surface) || surface.parentElement === null || !isEnabled()) return null;
         for (const registered of surfaces.keys()) if (!registered.isConnected) clearSurface(registered);
-        const minimumHeight = surfaces.get(surface);
-        if (minimumHeight === undefined) {
+        if (!surfaces.has(surface)) {
             surfaces.set(surface, null);
             surface.parentElement.setAttribute('data-resize-owner', 'true');
         }
-        if (minimumHeight === undefined || minimumHeight === null) {
-            if (surface.getAnimations().some((animation) => animation.playState === 'running')) return null;
+        if (!surface.hasAttribute('data-resizable-surface')) {
+            if (surface.getAnimations().some((animation) => animation.pending || animation.playState === 'running' || animation.playState === 'paused')) return null;
             const box = measureLayoutBox(surface);
             if (box.width <= 0 || box.height <= 0) return null;
-            surfaces.set(surface, box.height);
-            applySurfaceHeight(surface, box.height);
             surface.setAttribute('data-resizable-surface', 'true');
         }
         return surface;
@@ -96,22 +93,25 @@ const bindBoundedVerticalResize = (root: HTMLElement, selector: string, signal: 
         const handleHeight = parsePositiveCssPixelValue(getComputedStyleStrict(owner).paddingBlockEnd, 0);
         if (handleHeight <= 0) throw new Error('Resize handle height must be positive');
         if (point.y < ownerBox.bottom - handleHeight || point.y > ownerBox.bottom || point.x < box.left || point.x > box.right) return;
-        const minimum = surfaces.get(surface);
-        if (minimum === undefined || minimum === null) throw new Error('Resizable surface baseline is unavailable');
+        const minimum = Math.min(surfaces.get(surface) ?? box.height, box.height);
         const contentHeight = surface.scrollHeight + surface.offsetHeight - surface.clientHeight;
         const scrollRoot = resolveCollectionScrollRoot(owner);
-        const scrollViewportHeight = scrollRoot instanceof HTMLElement ? measureLayoutBox(scrollRoot).height : measureLayoutViewport(root).height;
-        const maximum = Math.max(minimum, Math.min(contentHeight, scrollViewportHeight, measureLayoutViewport(root).height));
+        const scrollViewportHeight = scrollRoot instanceof HTMLElement ? measureLayoutBox(scrollRoot).height : measureUiViewport(root).height;
+        const maximum = Math.max(minimum, Math.min(contentHeight, scrollViewportHeight, measureUiViewport(root).height));
         event.preventDefault();
         surface.setPointerCapture(event.pointerId);
         surface.parentElement?.setAttribute('data-resize-active', 'true');
-        gesture = { surface, pointerId: event.pointerId, startY: point.y, startHeight: box.height, minimum, maximum, pointerY: point.y, scrollRoot, startScrollPosition: readRootPosition(scrollRoot), autoScroller: new AutoScroller({ scrollContainer: scrollRoot }) };
+        gesture = { surface, pointerId: event.pointerId, startY: point.y, startHeight: box.height, height: box.height, minimum, maximum, pointerY: point.y, scrollRoot, startScrollPosition: readRootPosition(scrollRoot), autoScroller: new AutoScroller({ scrollContainer: scrollRoot }) };
         frameId = getRequestAnimationFrame()(tick);
     };
     const applyHeight = (current: ResizeGesture): number => {
         const scrollDelta = readRootPosition(current.scrollRoot) - current.startScrollPosition;
         const height = clampNumber(current.startHeight + current.pointerY - current.startY + scrollDelta, current.minimum, current.maximum);
-        applySurfaceHeight(current.surface, height);
+        if (height !== current.height) {
+            current.height = height;
+            surfaces.set(current.surface, current.minimum);
+            current.surface.style.setProperty('--resize-surface-max-height', `${height}px`);
+        }
         return height;
     };
     const tick = (): void => {
@@ -139,7 +139,7 @@ const bindBoundedVerticalResize = (root: HTMLElement, selector: string, signal: 
     const prepareEvent = (event: Event): void => {
         prepare(event.target);
     };
-    bindEventGroup(
+    const releaseEvents = bindEventGroup(
         [
             { target: root, type: 'pointerover', listener: prepareEvent },
             { target: root, type: 'transitionend', listener: prepareEvent },
@@ -172,16 +172,34 @@ const bindBoundedVerticalResize = (root: HTMLElement, selector: string, signal: 
             for (const node of record.addedNodes) if (node instanceof Element) prepareTree(node);
         }
     });
-    observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-collapsed'] });
-    prepareTree(root);
-    signal.addEventListener(
-        'abort',
-        () => {
-            observer.disconnect();
-            reset();
-        },
-        { once: true }
-    );
+    let releaseViewport: (() => void) | null = null;
+    const cleanup = (): void => {
+        const failures: Error[] = [];
+        signal.removeEventListener('abort', cleanup);
+        runCleanupStepCollectingFailure(() => releaseViewport?.(), failures);
+        releaseViewport = null;
+        runCleanupStepCollectingFailure(() => observer.disconnect(), failures);
+        runCleanupStepCollectingFailure(releaseEvents, failures);
+        runCleanupStepCollectingFailure(() => {
+            finish();
+            for (const surface of surfaces.keys()) clearSurface(surface);
+        }, failures);
+        throwCollectedCleanupFailures(failures);
+    };
+    try {
+        observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-collapsed'] });
+        prepareTree(root);
+        releaseViewport = observeUiViewport(root, () => {
+            if (!isEnabled()) reset();
+            else prepareTree(root);
+        });
+        signal.addEventListener('abort', cleanup, { once: true });
+        if (signal.aborted) cleanup();
+    } catch (error) {
+        const failures = [ensureError(error)];
+        runCleanupStepCollectingFailure(cleanup, failures);
+        throwCollectedCleanupFailures(failures);
+    }
 };
 
 const isBoundedVerticalResizeGesture = (event: Event): boolean => event instanceof PointerEvent && event.defaultPrevented && event.target instanceof Element && event.target.closest('[data-resize-active="true"]') !== null;
@@ -191,7 +209,6 @@ const preserveBoundedVerticalResizeState = (existing: HTMLElement, created: HTML
     if (existing.getAttribute('data-resize-active') === 'true') created.setAttribute('data-resize-active', 'true');
     if (existing.getAttribute('data-resizable-surface') !== 'true') return;
     created.setAttribute('data-resizable-surface', 'true');
-    created.style.height = existing.style.height;
     created.style.setProperty('--resize-surface-max-height', existing.style.getPropertyValue('--resize-surface-max-height'));
 };
 

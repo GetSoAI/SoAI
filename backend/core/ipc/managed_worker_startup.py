@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 
+from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
 from core.concurrency.ephemeral_tasks import create_ephemeral_task
 from core.concurrency.task_groups import cancel_and_await
 from core.errors.exceptions import ProcessError
@@ -27,13 +29,18 @@ async def wait_for_worker_or_exit(
     timeout_value = max(0.1, float(startup_timeout_sec))
     wait_connected = create_ephemeral_task(
         server.wait_for_worker(worker_id_value, timeout_sec=timeout_value),
+        log_exceptions=False,
     )
-    wait_exited = create_ephemeral_task(
-        wait_for_managed_process_group(process.process)
-        if isinstance(process, ManagedAsyncProcess)
-        else process.wait()
-    )
+    wait_exited: asyncio.Task[int] | None = None
     try:
+        wait_exited = create_ephemeral_task(
+            (
+                wait_for_managed_process_group(process.process)
+                if isinstance(process, ManagedAsyncProcess)
+                else process.wait()
+            ),
+            log_exceptions=False,
+        )
         done, _ = await asyncio.wait(
             {wait_connected, wait_exited},
             return_when=asyncio.FIRST_COMPLETED,
@@ -72,13 +79,19 @@ async def wait_for_worker_or_exit(
             },
         )
     finally:
-        await cancel_and_await(
-            (wait_connected, wait_exited),
-            task_label="IPC worker connect wait tasks",
+        primary_exception = sys.exception()
+        await uncancel_then_cleanup(
+            cancel_and_await(
+                (wait_connected, wait_exited),
+                task_label="IPC worker connect wait tasks",
+            )
         )
         for task in (wait_connected, wait_exited):
-            if task.cancelled():
+            if task is None or task.cancelled():
                 continue
             exception = task.exception()
             if exception is not None:
-                raise exception
+                if primary_exception is None:
+                    raise exception
+                if exception is not primary_exception:
+                    primary_exception.add_note(f"IPC startup wait also failed: {exception}")

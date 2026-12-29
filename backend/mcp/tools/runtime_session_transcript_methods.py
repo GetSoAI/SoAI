@@ -53,6 +53,7 @@ def read_shell_transcript_incremental(
     self: MCPToolRuntimeSessionShellStoreProtocol,
     session_id: int,
     limit: int,
+    max_chars: int | None = None,
 ) -> JSONDict:
     session = self.shell_sessions.get(session_id)
     if session is not None:
@@ -60,13 +61,14 @@ def read_shell_transcript_incremental(
     transcript = self.shell_transcripts.get(session_id)
     if transcript is None:
         return build_empty_shell_output_payload(limit=limit)
-    return transcript.read_incremental(limit=limit)
+    return transcript.read_incremental(limit=limit, max_chars=max_chars)
 
 
 def snapshot_shell_transcript_page(
     self: MCPToolRuntimeSessionShellStoreProtocol,
     session_id: int,
     limit: int,
+    max_chars: int | None = None,
 ) -> JSONDict:
     session = self.shell_sessions.get(session_id)
     if session is not None:
@@ -74,7 +76,7 @@ def snapshot_shell_transcript_page(
     transcript = self.shell_transcripts.get(session_id)
     if transcript is None:
         return build_empty_shell_output_payload(limit=limit)
-    return transcript.snapshot_page(limit=limit)
+    return transcript.snapshot_page(limit=limit, max_chars=max_chars)
 
 
 def read_shell_transcript_lines(

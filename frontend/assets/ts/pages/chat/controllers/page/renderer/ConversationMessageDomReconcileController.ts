@@ -2,23 +2,35 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { TrustedHtml } from '@core/security/public.ts';
+import { isPresenceExiting, resolveNextPresenceAnchor } from '@core/animations/presence/public.ts';
 import { dom } from '@core/dom/dom.ts';
-import { applyChatMessageDeletedExitAnimation, applyConversationEntryMutation, type ChatPostRenderRequestType, type ConversationRenderEntry } from '@features/chat/public.ts';
-import type { ConversationRenderCache } from '@pages/chat/controllers/page/renderer/contracts.ts';
-import { decideConversationEntryDomRefresh, shouldAnimateInsertedConversationEntry, type ConversationEntryRefreshDecision } from '@pages/chat/controllers/page/renderer/conversationEntryRefreshController.ts';
-import { setConversationRenderCacheSignature } from '@pages/chat/controllers/page/renderer/currentConversationStateController.ts';
+import { CHAT_ACTIONS, CHAT_SELECTORS, applyConversationEntryMutation, removeChatMessage, type ChatPostRenderRequestType, type ConversationRenderEntry } from '@features/chat/public.ts';
+import { setConversationRenderCacheSignature, type ConversationRenderCache } from '@pages/chat/state/ChatViewStateManager.ts';
+import { decideConversationEntryDomRefresh, type ConversationEntryRefreshDecision } from '@pages/chat/controllers/page/renderer/conversationEntryRefreshController.ts';
+import { isAvailableFocusTarget } from '@core/dom/focusTarget.ts';
 import { resolveMigratedMessageNode } from '@pages/chat/controllers/page/renderer/identitymigration/service.ts';
 type PreparedConversationEntry = { markup: TrustedHtml; replacement?: HTMLElement | undefined };
 type ExistingMessageNodes = { byId: Map<string, HTMLElement>; idsInOrder: string[]; entriesInOrder: HTMLElement[]; duplicateNodes: HTMLElement[]; unkeyedNodes: HTMLElement[]; hasUnstableEntries: boolean };
 type ConversationEntryRefresh = { entry: ConversationRenderEntry; node: HTMLElement; nextSignature: string; decision: Exclude<ConversationEntryRefreshDecision, 'skip'> };
 
+const focusComposerBeforeRemovingDeleteControl = (root: Element): void => {
+    const active = root.ownerDocument.activeElement;
+    if (!(active instanceof HTMLElement) || !root.contains(active) || active.getAttribute('aria-disabled') !== 'true') return;
+    const action = active.getAttribute('data-action');
+    if (action !== CHAT_ACTIONS.DELETE_NOW && action !== CHAT_ACTIONS.DELETE_UNDO) return;
+    const chat = root.closest('.chat-container');
+    if (chat === null) return;
+    const composer = dom.resolve(root.closest('.chat-main-container[data-people]') ? '.people-text' : CHAT_SELECTORS.INPUT, chat);
+    if (composer instanceof HTMLTextAreaElement && isAvailableFocusTarget(composer)) composer.focus({ preventScroll: true });
+};
+
 const isConversationEntryRoot = (node: Element): node is HTMLElement => {
-    return node instanceof HTMLElement && (node.classList.contains('chat-message') || node.classList.contains('chat-comparison-turn'));
+    return node instanceof HTMLElement && (node.classList.contains('chat-message') || node.classList.contains('chat-comparison-turn') || node.classList.contains('chat-input-failure'));
 };
 
 class ConversationMessageDomReconcileController {
     static resolveExistingMessageNodes(container: Element): ExistingMessageNodes {
-        const nodes = dom.resolveAll(':scope > .chat-message, :scope > .chat-comparison-turn', container).filter((node): node is HTMLElement => isConversationEntryRoot(node));
+        const nodes = dom.resolveAll(':scope > .chat-message, :scope > .chat-comparison-turn, :scope > .chat-input-failure', container).filter((node): node is HTMLElement => isConversationEntryRoot(node) && !isPresenceExiting(node));
         const byId = new Map<string, HTMLElement>();
         const idsInOrder: string[] = [];
         const duplicateNodes: HTMLElement[] = [];
@@ -39,7 +51,7 @@ class ConversationMessageDomReconcileController {
         return { byId, idsInOrder, entriesInOrder: nodes, duplicateNodes, unkeyedNodes, hasUnstableEntries: duplicateNodes.length > 0 || unkeyedNodes.length > 0 };
     }
 
-    static reconcileConversationDom(inputArguments: { container: Element; renderEntries: ConversationRenderEntry[]; renderSignatureByDomId: ReadonlyMap<string, string>; expectedDomIds: ReadonlySet<string>; existing: ExistingMessageNodes; cache: ConversationRenderCache; isCurrentStreaming: boolean; preparedEntriesByDomId: ReadonlyMap<string, PreparedConversationEntry> }): { postRenderRequests: { root: HTMLElement; type: ChatPostRenderRequestType }[]; removedIds: string[]; finalNodesByDomId: Map<string, HTMLElement> } {
+    static reconcileConversationDom(inputArguments: { container: Element; renderEntries: (ConversationRenderEntry | { type: 'person'; domId: string })[]; renderSignatureByDomId: ReadonlyMap<string, string>; expectedDomIds: ReadonlySet<string>; existing: ExistingMessageNodes; cache: ConversationRenderCache; isCurrentStreaming: boolean; preparedEntriesByDomId: ReadonlyMap<string, PreparedConversationEntry> }): { postRenderRequests: { root: HTMLElement; type: ChatPostRenderRequestType }[]; removedIds: string[]; finalNodesByDomId: Map<string, HTMLElement> } {
         const documentRef = inputArguments.container.ownerDocument;
         const existing = inputArguments.existing;
         const postRenderRequests: { root: HTMLElement; type: ChatPostRenderRequestType }[] = [];
@@ -57,7 +69,16 @@ class ConversationMessageDomReconcileController {
                 continue;
             }
             let node = remaining.get(domId) ?? null;
-            if (!node) {
+            if (node && entry.type === 'person' && inputArguments.cache.renderSignatureByDomId.get(domId) !== inputArguments.renderSignatureByDomId.get(domId)) {
+                const prepared = inputArguments.preparedEntriesByDomId.get(domId);
+                const signature = inputArguments.renderSignatureByDomId.get(domId);
+                if (!prepared || !signature) throw new Error('Missing private message projection.');
+                const updated = applyConversationEntryMutation({ intent: 'replace', existingRoot: node, nextMarkup: prepared.markup, messageDomId: domId });
+                if (anchor === node) anchor = updated.root;
+                node = updated.root;
+                setConversationRenderCacheSignature({ cache: inputArguments.cache, domId, signature });
+            }
+            if (!node && entry.type !== 'person') {
                 const migrated = resolveMigratedMessageNode({
                     entry,
                     expectedDomId: domId,
@@ -75,13 +96,16 @@ class ConversationMessageDomReconcileController {
             if (!node) {
                 const prepared = inputArguments.preparedEntriesByDomId.get(domId);
                 if (prepared === undefined) throw new Error(`Prepared conversation markup missing for ${domId}`);
+                const isLiveAssistant = entry.type === 'message' && entry.isActiveStreamingEntry;
+                const next = inputArguments.renderEntries[index + 1];
+                const isNewPrompt = entry.type === 'message' && entry.presentation.normalizedRole === 'user' && (next === undefined || (next.type === 'message' && next.isActiveStreamingEntry));
                 const insertion = applyConversationEntryMutation({
                     intent: 'insert',
                     documentRef,
                     nextMarkup: prepared.markup,
                     replacement: prepared.replacement,
                     messageDomId: domId,
-                    animate: shouldAnimateInsertedConversationEntry(inputArguments.isCurrentStreaming)
+                    entrance: !inputArguments.isCurrentStreaming || isNewPrompt ? 'entry' : isLiveAssistant ? 'assistantStartup' : 'none'
                 });
                 const created = insertion.root;
                 const signature = inputArguments.renderSignatureByDomId.get(domId) ?? null;
@@ -96,29 +120,15 @@ class ConversationMessageDomReconcileController {
             if (anchor !== node) {
                 inputArguments.container.insertBefore(node, anchor);
             } else {
-                anchor = node.nextSibling;
+                anchor = resolveNextPresenceAnchor(node);
             }
             remaining.delete(domId);
         }
         if (remaining.size > 0) {
             remaining.forEach((node, domId) => {
                 removedIds.push(domId);
-                if (inputArguments.isCurrentStreaming) {
-                    node.remove();
-                    return;
-                }
-
-                if (dom.resolve('.message-content--deleted', node) === null) {
-                    node.remove();
-                    return;
-                }
-
-                const applied = applyChatMessageDeletedExitAnimation(node, () => {
-                    node.remove();
-                });
-                if (!applied) {
-                    node.remove();
-                }
+                focusComposerBeforeRemovingDeleteControl(node);
+                removeChatMessage(node);
             });
         }
         const finalNodes = new Set(finalNodesByDomId.values());
@@ -232,7 +242,7 @@ class ConversationMessageDomReconcileController {
     }
 }
 
-export { ConversationMessageDomReconcileController };
+export { ConversationMessageDomReconcileController, focusComposerBeforeRemovingDeleteControl };
 export { decideConversationEntryDomRefresh };
 
 export type { PreparedConversationEntry };

@@ -47,14 +47,14 @@
         scrollbar-gutter: auto;
     }
 
-    :where([data-section='hardware'], [data-page-scope='hardware']) :is(.hardware-network-card, .hardware-storage-card) > .section-header .u-text-muted {
+    :where([data-section='hardware'], [data-page-scope='hardware']) :is(.hardware-network-card, .hardware-storage-card) > .section-header .u-text-tertiary {
         font-size: var(--font-size-compact);
         letter-spacing: var(--tracking-04px);
         text-transform: var(--text-case-label);
     }
 
     @container ui-viewport (width <= 1400px) {
-        :where([data-section='hardware'], [data-page-scope='hardware']) :is(.hardware-network-card, .hardware-storage-card) > .section-header .u-text-muted {
+        :where([data-section='hardware'], [data-page-scope='hardware']) :is(.hardware-network-card, .hardware-storage-card) > .section-header .u-text-tertiary {
             display: none;
         }
     }

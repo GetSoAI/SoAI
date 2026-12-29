@@ -3,10 +3,10 @@
 
 import type { ContentPreviewImageViewerMotion } from '@core/ui/modals/contentpreview/imageViewerMotion.ts';
 import type { Point } from '@core/ui/modals/contentpreview/imageViewerGeometry.ts';
-import type { ContentPreviewImageViewerState } from '@core/ui/modals/contentpreview/imageViewerStateTypes.ts';
+import type { ContentPreviewImageViewportState } from '@core/ui/modals/contentpreview/imageViewerStateTypes.ts';
 
 type MountArguments = Readonly<{
-    state: ContentPreviewImageViewerState;
+    state: ContentPreviewImageViewportState;
     motion: ContentPreviewImageViewerMotion;
 }>;
 

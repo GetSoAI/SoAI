@@ -93,8 +93,8 @@ const createChatMemoryProfileModalElement = (): HTMLElement => {
     });
     const body = renderModalBody(uiHtml`
         <div class="chat-memory-profile-copy" data-modal-localize="text">${i18n.t('chat.memory.profile.description')}</div>
-        <div id="${modalUiId(modalId, 'load-error')}" class="chat-memory-profile-load-error u-hidden" role="alert"><span data-modal-localize="text">${i18n.t('chat.memory.profile.loadFailed')}</span><button type="button" id="${modalUiId(modalId, 'retry')}" class="ui-button ui-button--sm ui-variant-neutral" aria-label="${uiAttr(i18n.t('chat.memory.profile.retry'))}" data-tooltip="${uiAttr(i18n.t('chat.memory.profile.retry'))}" data-modal-localize="text aria-label data-tooltip">${i18n.t('chat.memory.profile.retry')}</button></div>
-        <div class="chat-memory-profile-grid">${fieldsMarkup}</div>
+        <div id="${modalUiId(modalId, 'load-error')}" class="chat-memory-profile-load-error u-hidden" data-presence data-presence-atomic role="alert"><span data-modal-localize="text">${i18n.t('chat.memory.profile.loadFailed')}</span><button type="button" id="${modalUiId(modalId, 'retry')}" class="ui-button ui-button--sm ui-variant-neutral" aria-label="${uiAttr(i18n.t('chat.memory.profile.retry'))}" data-tooltip="${uiAttr(i18n.t('chat.memory.profile.retry'))}" data-modal-localize="text aria-label data-tooltip">${i18n.t('chat.memory.profile.retry')}</button></div>
+        <div class="chat-memory-profile-grid ui-modal-grid">${fieldsMarkup}</div>
     `);
     const skipText = i18n.t('chat.memory.profile.skip');
     const saveText = i18n.t('chat.memory.profile.save');

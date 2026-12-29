@@ -19,11 +19,15 @@ if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
 
 __all__ = (
+    "CPU_FEATURE_OBSERVATION_WINDOWS_X86",
+    "missing_cpu_instruction_features",
     "require_cpu_instruction_features",
     "require_cuda_13_device_support",
 )
 
 CPU_FEATURE_OBSERVATION_COMPLETE = "complete"
+CPU_FEATURE_OBSERVATION_WINDOWS_X86 = "windows_x86"
+_WINDOWS_X86_FEATURES = frozenset(("sse", "sse2", "avx", "avx2"))
 CUDA_13_UNSUPPORTED_NVIDIA_ARCHITECTURES = frozenset((2, 3, 4, 5))
 CUDA_DEVICE_ARCHITECTURE_REASON = "cuda_device_architecture_unsupported"
 CPU_FEATURES_REASON = "native_cpu_features_unsupported"
@@ -90,18 +94,31 @@ def require_cuda_13_device_support(
     )
 
 
+def missing_cpu_instruction_features(
+    capabilities: Mapping[str, JSONValue], required: Sequence[str]
+) -> list[str] | None:
+    observation = capabilities.get("cpu_features_observation")
+    observed = capabilities.get("cpu_features")
+    if not isinstance(observed, list) or not all(isinstance(feature, str) for feature in observed):
+        return None
+    features = {feature.lower() for feature in observed if isinstance(feature, str)}
+    if observation == CPU_FEATURE_OBSERVATION_WINDOWS_X86:
+        if capabilities.get("platform_id") != "windows-x64" or "sse2" not in features:
+            return None
+        measured = [feature for feature in required if feature in _WINDOWS_X86_FEATURES]
+        missing = [feature for feature in measured if feature not in features]
+        return missing if missing or len(measured) == len(required) else None
+    if observation != CPU_FEATURE_OBSERVATION_COMPLETE:
+        return None
+    return [feature for feature in required if feature not in features]
+
+
 def require_cpu_instruction_features(
     capabilities: Mapping[str, JSONValue], required: Sequence[str]
 ) -> None:
-    if capabilities.get("cpu_features_observation") != CPU_FEATURE_OBSERVATION_COMPLETE:
-        return
-    observed = capabilities.get("cpu_features")
-    if not isinstance(observed, list) or not all(isinstance(feature, str) for feature in observed):
-        return
-    features = {feature.lower() for feature in observed if isinstance(feature, str)}
-    missing: list[JSONValue] = [feature for feature in required if feature not in features]
+    missing = missing_cpu_instruction_features(capabilities, required)
     if missing:
         raise ValidationError(
             "This processor lacks CPU instructions that the installed backend variant requires.",
-            details={"reason": CPU_FEATURES_REASON, "missing_cpu_features": missing},
+            details={"reason": CPU_FEATURES_REASON, "missing_cpu_features": list(missing)},
         )

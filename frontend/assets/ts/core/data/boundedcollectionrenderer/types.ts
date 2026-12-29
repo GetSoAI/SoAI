@@ -1,6 +1,7 @@
 /* SoAI - Bounded collection renderer contracts [frontend/assets/ts/core/data/boundedcollectionrenderer/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { CollectionRevealSelection } from '@core/collectionpage/cardReveal.ts';
 import type { ChildReconciliationOptions } from '@core/dom/childNodeReconciliation.ts';
 import type { CollectionRange, CollectionRangePolicy } from '@core/data/boundedcollectionrenderer/range.ts';
 
@@ -25,8 +26,10 @@ interface BoundedCollectionRendererOptions<TItem> {
     loadingLabel: () => string;
     alignRows?: boolean | undefined;
     preserveGridScrollExtent?: boolean | undefined;
+    keepContainerVisibleWhenEmpty?: boolean | undefined;
     patchMountedItems?: boolean | undefined;
     mountedItemState?: ChildReconciliationOptions | undefined;
+    viewModeRevealSelection?: CollectionRevealSelection | undefined;
     onCommit?: ((context: BoundedCollectionCommitContext) => void) | undefined;
     onError?: ((error: Error) => void) | undefined;
 }
@@ -81,7 +84,7 @@ interface CollectionBuild<TItem> {
     itemPatches: CollectionItemPatch[];
     enteringElements: HTMLElement[];
     cursor: number;
-    loader: HTMLElement | null;
+    loadingState: { ariaBusy: string | null; ariaLabel: string | null } | null;
     edge: CollectionEdge | null;
     resetScroll: boolean;
     animateLayout: boolean;
@@ -89,6 +92,7 @@ interface CollectionBuild<TItem> {
     revealId: string | null;
     focusOwner: CollectionFocusOwner;
     modeAnchor: CollectionViewportAnchor | null;
+    viewModeChanged: boolean;
     previousIds: readonly string[];
     previousLookup: ReadonlyMap<string, TItem>;
     gridScrollExtent?: { apply(container: HTMLElement, range: CollectionRange, total: number, policy: CollectionRangePolicy): void } | null;

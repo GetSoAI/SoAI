@@ -6,12 +6,13 @@ import type { StreamFinishedValue } from '@core/routing/pages/pagetypes/stream/t
 import { modelPath, stopPluginActionPath } from '@core/api/endpoints/uiPaths.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { toTrimmedString } from '@core/normalize.ts';
-import { createTaskFailureError } from '@core/operationErrorNotifier.ts';
+import { createTaskFailureError } from '@core/errors/operationFailure.ts';
 import { isCancelledTaskStatus } from '@core/tasks/operationPayloads.ts';
 import { resolveTaskOperationFailureText } from '@core/tasks/operationText.ts';
 import { settleTrackedTaskStream } from '@core/tasks/trackedTaskStream.ts';
 import { isBoolean, isNumber, isObject, isString } from '@core/typeGuards.ts';
 import { requireDialogsService } from '@core/ui/modals/dialogs/service.ts';
+import { localModelDeletionMessage } from '@features/models/public.ts';
 import { isStreamHandle } from '@pages/modeldetail/contracts/modelDetailPageSupport.ts';
 import type { ModelDetailOperationsHost } from '@pages/modeldetail/controllers/page/operations/types.ts';
 import { clearModelDetailDeleteProgressState, setModelDetailDeleteBusy, updateModelDetailDeleteProgress } from '@pages/modeldetail/controllers/page/operations/view.ts';
@@ -27,7 +28,7 @@ const stopModelDetailPlugin = async (host: ModelDetailOperationsHost): Promise<v
             return;
         }
         const pluginName = host.model.plugin;
-        if (host.getPluginStatus() === 'PERSISTENT_READY') {
+        if (host.isPluginPersistent()) {
             host.feedback.show(i18n.t('modelDetail.notifications.persistentPlugin'), 'warning');
             return;
         }
@@ -86,22 +87,25 @@ const deleteModelDetailModel = async (host: ModelDetailOperationsHost): Promise<
             return;
         }
         const displayName = host.getModelDisplayName() || i18n.t('modelDetail.notifications.thisModel');
+        const virtualModel = host.isVirtualModel();
+        const virtualModelName = toTrimmedString(host.model?.name);
         const confirmed = await requireDialogsService().showConfirmation({
             owner: host.owner,
-            title: i18n.t('modelDetail.confirmations.deleteModel'),
-            message: i18n.t('modelDetail.confirmations.deleteModelMessage', { model: displayName }),
-            confirmText: i18n.t('modelDetail.confirmations.deleteModelConfirm'),
-            cancelText: i18n.t('modelDetail.confirmations.cancel')
+            title: virtualModel ? i18n.t('models.modal.virtualModels.confirmDelete') : i18n.t('models.confirmations.deleteModel'),
+            message: virtualModel ? i18n.t('models.modal.virtualModels.confirmDeleteMessage', { name: virtualModelName || displayName }) : localModelDeletionMessage(displayName, host.model?.sizeBytes),
+            irreversible: true,
+            confirmText: virtualModel ? i18n.t('common.delete') : i18n.t('models.confirmations.deleteModelButton'),
+            cancelText: i18n.t('common.cancel'),
+            variant: 'delete'
         });
         if (!confirmed) {
             return;
         }
-        if (host.isVirtualModel()) {
-            const modelName = toTrimmedString(host.model?.name);
-            if (!modelName) {
+        if (virtualModel) {
+            if (!virtualModelName) {
                 throw new Error('ModelDetailPage virtual model deletion requires model.name');
             }
-            await host.api.routing.virtualModels.delete(modelName);
+            await host.api.routing.virtualModels.delete(virtualModelName);
             host.feedback.show(i18n.t('modelDetail.notifications.modelDeleted', { model: displayName }), 'info');
             host.pageResources.setTimeout(() => host.router.navigate('models'), 400);
             return;

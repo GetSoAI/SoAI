@@ -88,11 +88,9 @@ def build_read_video_tool_definitions() -> dict[str, JSONDict]:
         "read_video": {
             "title": "Read Video",
             "description": (
-                "Read frames and optional audio transcript from a local workspace video. "
-                "The transcript uses the local speech-to-text model chosen by the speech model "
-                "setting ('auto', a Whisper size, or an installed model ID), provided by an "
-                "installed plugin. Use include_audio=false to read frames without speech setup. "
-                "The call blocks until the selected range is parsed or cancelled."
+                "Read sampled frames and an optional local speech transcript from a workspace "
+                "video. Use include_audio=false for frames only. Pass next_cursor as cursor to "
+                "continue, or cancel=true with job_id or cursor to cancel."
             ),
             "icons": [build_tool_icon_entry(ICON_VIDEO)],
             "input_schema": {
@@ -100,20 +98,33 @@ def build_read_video_tool_definitions() -> dict[str, JSONDict]:
                 "additionalProperties": False,
                 "properties": {
                     "file_path": build_workspace_file_path_schema(
-                        description="Path to a video under workspace_path.",
+                        description="Workspace video path, required to start a new job.",
                     ),
                     "frames_per_second": {
                         "type": "number",
                         "minimum": 0.000001,
                         "maximum": 1.0,
-                        "default": 1.0,
+                        "description": "Omit to use the configured sampling rate, capped by the configured maximum.",
                     },
-                    "include_audio": {"type": "boolean", "default": True},
+                    "include_audio": {
+                        "type": "boolean",
+                        "description": "Omit for the configured default. Set false for frames only.",
+                    },
                     "start_seconds": {"type": "number", "minimum": 0, "default": 0},
                     "end_seconds": {"type": "number", "minimum": 0},
-                    "job_id": {"type": ["string", "null"]},
-                    "cursor": {"type": ["string", "null"]},
-                    "cancel": {"type": "boolean", "default": False},
+                    "job_id": {
+                        "type": ["string", "null"],
+                        "description": "Resume or cancel this job.",
+                    },
+                    "cursor": {
+                        "type": ["string", "null"],
+                        "description": "Pass next_cursor to read the next page.",
+                    },
+                    "cancel": {
+                        "type": "boolean",
+                        "default": False,
+                        "description": "Cancel the job identified by job_id or cursor.",
+                    },
                 },
             },
             "output_schema": {

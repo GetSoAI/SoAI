@@ -10,6 +10,7 @@ from core.errors.exception_logging import log_exception
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.logging.trace import get_logger
 from core.orchestrator.protocols_queue import QueueCycleType
+from orchestrator.queueing.execution_reservations import change_execution_reservation
 
 if TYPE_CHECKING:
     from core.tasks.task import Task
@@ -40,7 +41,7 @@ async def release_terminal_resources(queue: QueueServiceView, task: Task) -> Tas
         )
     if tracking_id is not None:
         try:
-            await queue.execution_reservations.release(tracking_id)
+            await change_execution_reservation(queue, task, None)
         except HANDLED_RUNTIME_EXCEPTIONS as exception:
             coerced = coerce_to_soai_error(exception, operation=OPERATION)
             log_exception(

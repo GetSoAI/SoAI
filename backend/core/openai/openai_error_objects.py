@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from core.errors.exceptions import ModelOutputContractError
 from core.openai.provider_error_reports import normalize_provider_error_token
 from core.openai.sse_block_decoder import (
-    decode_openai_sse_block,
+    is_native_responses_error,
     is_valid_openai_decoded_block,
 )
 from core.openai.sse_frame_payloads import (
@@ -18,6 +18,7 @@ from core.openai.sse_frame_payloads import (
 from core.types.json_value import coerce_json_dict
 
 if TYPE_CHECKING:
+    from core.openai.sse_block_decoder import DecodedSSEBlock
     from core.types.json import JSONDict, JSONValue
 
 __all__ = (
@@ -27,11 +28,11 @@ __all__ = (
     "extract_openai_error_fields_from_payload",
     "extract_openai_error_message_and_type_from_envelope",
     "extract_openai_sse_error_from_payloads",
-    "normalize_openai_error_code_subtype",
+    "normalize_openai_error_code",
     "parse_openai_http_exception_detail_message_and_type",
     "parse_openai_sse_error_frame",
     "parse_openai_sse_error_frame_message_and_type",
-    "parse_validated_openai_sse_error_frame",
+    "parse_validated_openai_sse_frame",
 )
 
 
@@ -104,15 +105,14 @@ def parse_openai_sse_error_frame(
     return extract_openai_sse_error_from_payloads(parse_openai_sse_frame_payloads(frame))
 
 
-def parse_validated_openai_sse_error_frame(
-    frame: str,
+def parse_validated_openai_sse_frame(
+    decoded: DecodedSSEBlock,
     *,
     operation: str,
     allow_responses_events: bool = False,
     allow_image_events: bool = False,
     allow_transcription_events: bool = False,
-) -> tuple[str, str | None, str | None, str | None] | None:
-    decoded = decode_openai_sse_block(frame)
+) -> tuple[tuple[JSONDict, ...], bool]:
     if not is_valid_openai_decoded_block(
         decoded,
         allow_responses_events=allow_responses_events,
@@ -125,7 +125,9 @@ def parse_validated_openai_sse_error_frame(
             operation=operation,
             details={"failure_type": "malformed_frame"},
         )
-    return extract_openai_sse_error_from_payloads(require_openai_sse_frame_payloads(decoded))
+    return require_openai_sse_frame_payloads(decoded), any(
+        event.is_done for event in decoded.data_events
+    )
 
 
 def extract_openai_sse_error_from_payloads(
@@ -133,7 +135,9 @@ def extract_openai_sse_error_from_payloads(
 ) -> tuple[str, str | None, str | None, str | None] | None:
     for payload in payloads:
         error_obj = payload.get("error")
-        if "error" not in payload:
+        if is_native_responses_error(payload):
+            error_obj = payload
+        elif "error" not in payload:
             response = payload.get("response")
             if (
                 payload.get("type") != "response.failed"
@@ -184,16 +188,13 @@ def build_openai_error_payload(
     }
 
 
-def normalize_openai_error_code_subtype(
+def normalize_openai_error_code(
     *,
     code: str | None,
-    canonical_error_type: str,
 ) -> str | None:
     if not code:
         return None
     normalized = code.strip()
     if not normalized:
-        return None
-    if normalized == canonical_error_type:
         return None
     return normalized

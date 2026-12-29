@@ -30,23 +30,6 @@ class CompressionHelper:
             suffix = ".gz"
         return path if not suffix or path.endswith(suffix) else f"{path}{suffix}"
 
-    def _resolve_existing_archive(self, path: str) -> str | None:
-        if os.path.exists(path):
-            return path
-        try:
-            suffix = self._handler.compression_suffix
-        except AttributeError:
-            suffix = ".gz"
-        try:
-            compress_enabled = bool(self._handler.compress)
-        except AttributeError:
-            compress_enabled = False
-        if compress_enabled and suffix and path.endswith(suffix):
-            stripped = path[: -len(suffix)]
-            if os.path.exists(stripped):
-                return stripped
-        return None
-
     def remove_destination(self, path: str) -> None:
         target = self.apply_suffix(path)
         if os.path.exists(target):

@@ -60,8 +60,10 @@ export const executeStreamItemDeletion = async (host: StreamItemDeletionHost, co
         owner: host.owner,
         title: confirmTitle,
         message: confirmMessage,
+        irreversible: true,
         confirmText: confirmButton,
-        cancelText: cancelButton
+        cancelText: cancelButton,
+        variant: 'delete'
     });
     if (!confirmed) {
         return;
@@ -85,7 +87,8 @@ export const executeStreamItemDeletion = async (host: StreamItemDeletionHost, co
         const rawResult = await stream.finished;
         const result = requireDeletionResult(rawResult);
         const cancelledValue = 'cancelled' in result ? result.cancelled : null;
-        if (cancelledValue === true) {
+        const detachedValue = 'detached' in result ? result['detached'] : null;
+        if (cancelledValue === true || detachedValue === true) {
             return;
         }
         const successValue = 'success' in result ? result.success : null;
@@ -99,9 +102,6 @@ export const executeStreamItemDeletion = async (host: StreamItemDeletionHost, co
         }
 
         if (projectLocally) host.removeItemById(normalizedIdentifier);
-        if (card) {
-            card.remove();
-        }
 
         const messageValue = 'message' in result ? result.message : null;
         const notifyMessage = isString(messageValue) && messageValue.trim() ? messageValue.trim() : successMessage;

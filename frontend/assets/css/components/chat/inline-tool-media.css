@@ -2,13 +2,21 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
+    :where(.chat-container) .inline-tool-result-media {
+        display: flex;
+        justify-content: flex-start;
+        max-width: 100%;
+
+        --inline-tool-preview-height: calc(var(--resize-surface-max-height) - var(--space-3) - var(--space-1));
+    }
+
     :where(.chat-container) .inline-tool-image {
         display: inline-flex;
         flex-direction: column;
         gap: var(--space-1);
         margin: 0;
-        width: min(100%, 38rem);
-        max-width: 100%;
+        inline-size: 100%;
+        block-size: var(--inline-tool-preview-height);
         padding: var(--space-15);
         border: var(--border-width-1) solid var(--glass-border-medium);
         border-radius: var(--border-radius);
@@ -23,22 +31,15 @@
         object-fit: cover;
     }
 
-    :where(.chat-container) .inline-activity-details .inline-tool-image img {
+    :where(.chat-container) .inline-activity-details .inline-tool-image img,
+    :where(.chat-container) .inline-tool-video-player {
         display: block;
-        width: 100%;
-        height: auto;
-        max-width: 100%;
-        min-height: 12rem;
-        max-height: min(calc(42 * var(--ui-viewport-height-unit)), 24rem);
-        aspect-ratio: 16 / 10;
+        flex: 1 1 0;
+        inline-size: 100%;
+        min-block-size: 0;
         border-radius: var(--border-radius);
         background: color-mix(in srgb, var(--glass-underlay-surface) 72%, transparent);
         object-fit: contain;
-    }
-
-    :where(.chat-container) .inline-activity-details .inline-tool-image img[data-media-load-state='loaded'] {
-        min-height: 0;
-        aspect-ratio: auto;
     }
 
     :where(.chat-container) .inline-tool-image figcaption {
@@ -68,8 +69,8 @@
         display: flex;
         flex-direction: column;
         gap: var(--space-1);
-        width: min(100%, 42rem);
-        max-width: 100%;
+        inline-size: 100%;
+        block-size: var(--inline-tool-preview-height);
         margin: 0;
         padding: var(--space-15);
         border: var(--border-width-1) solid var(--glass-border-medium);
@@ -82,15 +83,6 @@
         color: var(--text-secondary);
         font-size: var(--font-size-sm);
         line-height: 1.4;
-    }
-
-    :where(.chat-container) .inline-tool-video-player {
-        display: block;
-        width: 100%;
-        max-height: min(calc(46 * var(--ui-viewport-height-unit)), 26rem);
-        aspect-ratio: 16 / 9;
-        border-radius: var(--border-radius);
-        background: color-mix(in srgb, var(--glass-underlay-surface) 72%, transparent);
     }
 
     :where(.chat-container) .inline-tool-video-frames,

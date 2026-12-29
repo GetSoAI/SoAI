@@ -10,7 +10,9 @@ import sys
 import threading
 
 from core.concurrency.cancellation import TaskCancelledError
+from core.errors.exceptions import NotFoundError
 from core.files.operations import remove_if_exists
+from core.files.protected_subtrees import ProtectedFileRoots, require_unprotected_file_path
 from core.sqlite.connections import connect_sqlite
 from features.file_explorer.mime import (
     classify_file_entry_type,
@@ -100,7 +102,12 @@ def build_directory_listing_snapshot(
     real_path: str,
     cancellation_event: threading.Event,
     allow_symlinks: bool,
+    protected_paths: tuple[str, ...] = (),
 ) -> int:
+    require_unprotected_file_path(real_path, protected_paths, operation="file_explorer.listing")
+    if not os.path.isdir(real_path):
+        raise NotFoundError("Directory not found.", operation="file_explorer.listing")
+    is_protected = ProtectedFileRoots(protected_paths).batch_matcher()
     connection: sqlite3.Connection | None = None
     directory_fd: int | None = None
     completed = False
@@ -120,6 +127,8 @@ def build_directory_listing_snapshot(
         with os.scandir(scan_target) as iterator:
             for entry in iterator:
                 _raise_if_cancelled(cancellation_event)
+                if is_protected(os.path.join(real_path, entry.name)):
+                    continue
                 try:
                     entry_stat = entry.stat(follow_symlinks=allow_symlinks)
                 except OSError:

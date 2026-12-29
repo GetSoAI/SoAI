@@ -83,6 +83,7 @@ async def prepare_conversation_turn_request(
         for skill_id in skill_context.snapshot.explicit_skill_ids:
             skill_context = propose_skill_activation(skill_context, skill_id)
     prepared_assembly = await build_agentic_request_assembly(
+        request_context=request_context,
         api_dependencies=api_dependencies,
         request_json=request_json,
         message_source=message_source,

@@ -6,57 +6,15 @@ from __future__ import annotations
 from core.errors.exceptions import ValidationError
 
 __all__ = (
-    "is_dalle_image_model",
-    "is_gpt_image_model",
     "validate_image_background",
     "validate_image_count",
-    "validate_image_edit_json_model",
     "validate_image_edit_quality",
-    "validate_image_edit_response_format_model",
-    "validate_image_generation_model_fields",
     "validate_image_input_fidelity",
     "validate_image_output_compression",
     "validate_image_output_format",
     "validate_image_partial_images",
     "validate_image_response_format",
 )
-
-
-def is_gpt_image_model(model: str) -> bool:
-    return model.strip().lower().startswith("gpt-image-")
-
-
-def is_dalle_image_model(model: str) -> bool:
-    return model.strip().lower().startswith("dall-e-")
-
-
-def validate_image_generation_model_fields(
-    model: str,
-    *,
-    has_response_format: bool,
-    has_style: bool,
-    has_background: bool,
-    has_output_format: bool,
-    has_output_compression: bool,
-) -> None:
-    if is_gpt_image_model(model):
-        if has_response_format:
-            raise ValidationError("response_format is not supported for GPT Image models.")
-        if has_style:
-            raise ValidationError("style is not supported for GPT Image models.")
-        return
-    if is_dalle_image_model(model):
-        if has_background:
-            raise ValidationError("background is not supported for DALL·E models.")
-        if has_output_format:
-            raise ValidationError("output_format is not supported for DALL·E models.")
-        if has_output_compression:
-            raise ValidationError("output_compression is not supported for DALL·E models.")
-
-
-def validate_image_edit_json_model(model: str) -> None:
-    if is_dalle_image_model(model):
-        raise ValidationError("JSON edits do not support DALL·E models.")
 
 
 def validate_image_count(image_count: int | None) -> None:
@@ -67,11 +25,6 @@ def validate_image_count(image_count: int | None) -> None:
 def validate_image_response_format(response_format: str | None) -> None:
     if response_format is not None and response_format not in ("url", "b64_json"):
         raise ValidationError("Field 'response_format' has an unsupported value.")
-
-
-def validate_image_edit_response_format_model(model: str, response_format: str | None) -> None:
-    if response_format is not None and not is_dalle_image_model(model):
-        raise ValidationError("Field 'response_format' is only supported for DALL·E models.")
 
 
 def validate_image_output_compression(output_compression: int | None) -> None:

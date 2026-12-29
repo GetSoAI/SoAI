@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, TypedDict
 
 from core.config.numeric import coerce_positive_float, coerce_positive_int
 from core.errors.exceptions import ValidationError
-from core.openai.payload_validation import RERANK_API_PROVIDERS
 from core.rag.bm25_options import (
     BM25_STOPWORD_MODES,
     BM25_TOKENIZERS,
@@ -15,6 +14,11 @@ from core.rag.bm25_options import (
     DEFAULT_BM25_TOKENIZER,
 )
 from core.rag.parameter_validation import validate_finite_float
+from core.rag.reranking_providers import (
+    DEFAULT_RERANK_PROVIDER,
+    normalize_rerank_model,
+    resolve_rerank_provider,
+)
 from core.serialization.json_parsing import parse_json_dict
 from core.types.json_value import require_json_dict
 from core.validation.strings import coerce_optional_trimmed_str
@@ -45,11 +49,11 @@ __all__ = (
     "normalize_rag_hybrid_similarity_threshold",
     "normalize_stored_rag_bool",
     "parse_rag_config_metadata_value",
+    "replace_retired_rerank_model",
 )
 
 DEFAULT_HYBRID_SIMILARITY_THRESHOLD = 0.2
 
-_DEFAULT_RERANK_PROVIDER = "cohere"
 _DEFAULT_RERANK_TOP_N = 5
 _DEFAULT_HYBRID_SEMANTIC_WEIGHT = 0.7
 _DEFAULT_HYBRID_BM25_WEIGHT = 0.3
@@ -72,7 +76,9 @@ def parse_rag_config_metadata_value(value: JSONValue | None) -> JSONDict:
         if not raw:
             return {}
         try:
-            return parse_json_dict(raw, field="stored RAG config_metadata")
+            return replace_retired_rerank_model(
+                parse_json_dict(raw, field="stored RAG config_metadata")
+            )
         except ValidationError as exception:
             raise ValidationError(
                 "Invalid stored RAG config_metadata (expected JSON object)",
@@ -80,8 +86,21 @@ def parse_rag_config_metadata_value(value: JSONValue | None) -> JSONDict:
     if value is None:
         return {}
     if isinstance(value, dict):
-        return require_json_dict(value, label="stored RAG config_metadata")
+        return replace_retired_rerank_model(
+            require_json_dict(value, label="stored RAG config_metadata")
+        )
     raise ValidationError("Invalid stored RAG config_metadata (expected JSON object)")
+
+
+def replace_retired_rerank_model(metadata: JSONDict) -> JSONDict:
+    normalized = dict(metadata)
+    provider = metadata.get("rerank_provider")
+    model = metadata.get("rerank_model")
+    if isinstance(provider, str) and isinstance(model, str):
+        replacement = normalize_rerank_model(provider.strip().casefold(), model.strip())
+        if replacement != model.strip():
+            normalized["rerank_model"] = replacement
+    return normalized
 
 
 def _normalize_metadata_bool(metadata: JSONDict, key: str, default: bool) -> bool:
@@ -145,13 +164,13 @@ def normalize_rag_hybrid_similarity_threshold(metadata: JSONDict) -> float:
 def _normalize_rerank_provider(metadata: JSONDict) -> str:
     raw = metadata.get("rerank_provider")
     if raw is None:
-        return _DEFAULT_RERANK_PROVIDER
+        return DEFAULT_RERANK_PROVIDER
     if not isinstance(raw, str):
         raise ValidationError("Invalid stored RAG rerank_provider")
     provider = raw.strip().lower()
     if not provider:
-        return _DEFAULT_RERANK_PROVIDER
-    if provider not in RERANK_API_PROVIDERS:
+        return DEFAULT_RERANK_PROVIDER
+    if resolve_rerank_provider(provider) is None:
         raise ValidationError("Invalid stored RAG rerank_provider")
     return provider
 
@@ -205,7 +224,10 @@ def normalize_rag_config_metadata(metadata: JSONDict) -> NormalizedRAGConfigMeta
     return {
         "rerank_enabled": _normalize_metadata_bool(metadata, "rerank_enabled", False),
         "rerank_provider": provider,
-        "rerank_model": rerank_model or ("rerank-v3.5" if provider == "cohere" else provider),
+        "rerank_model": normalize_rerank_model(
+            provider,
+            rerank_model or ("rerank-v3.5" if provider == DEFAULT_RERANK_PROVIDER else provider),
+        ),
         "rerank_top_n": _normalize_metadata_positive_int(
             metadata,
             key="rerank_top_n",

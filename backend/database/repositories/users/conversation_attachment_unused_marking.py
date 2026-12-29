@@ -7,6 +7,9 @@ import sqlite3
 
 from database.core.query_execution import sync_fetch_one_as_dict
 from database.core.sqlite_values import SQLiteRowDict
+from database.repositories.users.conversation_attachment_cleanup_eligibility import (
+    attachment_input_reclaimable_sql,
+)
 from database.repositories.users.conversation_attachment_draft_reference_sql import (
     attachment_not_referenced_by_draft_sql,
 )
@@ -66,20 +69,11 @@ def sync_mark_reclaimable_attachment_unused_by_id(
           AND user_id = ?
           AND id = ?
           AND state IN ('staged', 'queued')
-          AND (
-                conversation_input_id IS NULL
-                OR NOT EXISTS (
-                    SELECT 1
-                    FROM webui_conversation_inputs p
-                    WHERE p.input_id = webui_conversation_attachments.conversation_input_id
-                      AND p.conv_id = webui_conversation_attachments.conv_id
-                      AND p.user_id = webui_conversation_attachments.user_id
-                      AND p.state = 'pending'
-                )
-          )
+          AND expires_at_ms <= ?
+          {attachment_input_reclaimable_sql("webui_conversation_attachments")}
           {attachment_not_referenced_by_draft_sql("webui_conversation_attachments")}
         RETURNING *
         """,
-            (updated_at_ms, conv_id, user_id, attachment_id),
+            (updated_at_ms, conv_id, user_id, attachment_id, updated_at_ms),
         ),
     )

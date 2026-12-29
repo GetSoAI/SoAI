@@ -44,15 +44,15 @@ if TYPE_CHECKING:
     from core.openai.streaming_usage import OpenAIPublicUsageProjection
     from core.openai.token_accounting import PromptOccupancy
     from core.openai.usage.models import CanonicalUsage
+    from core.preview_contract.preview_contract import (
+        PreviewContractOutputValidationResult,
+    )
     from core.runtime.protocols import RequestProtocol
     from core.streaming.protocols import StreamGeneratorStateProtocol
     from core.types.json import JSONDict
     from features.agent.internal_protocols import AgentStreamingInferenceRunnerProtocol
     from features.agent.runtime.turn_iteration_policy_types import (
         AgentOutputPublicationMode,
-    )
-    from features.api.runtime.preview_contract_output_validation import (
-        PreviewContractOutputValidationResult,
     )
 
 __all__ = ("create_agentic_sse_stream_generator",)
@@ -103,6 +103,7 @@ async def create_agentic_sse_stream_generator(
     acknowledge_stream_consumption: bool = False,
     stream_result_state: StreamGeneratorStateProtocol | None = None,
     public_usage_projection: OpenAIPublicUsageProjection | None = None,
+    on_completion_progress: Callable[[int, int], None] | None = None,
 ) -> AsyncGenerator[bytes]:
     logger = get_logger(LOGGER_NAME)
     done_chunk = sse_done_chunk()
@@ -182,6 +183,7 @@ async def create_agentic_sse_stream_generator(
             cancellation_history=api_context.dependencies.cancellation_history,
             on_task_ready=on_iteration_task_ready,
             public_error_state=stream_result_state,
+            on_completion_progress=on_completion_progress,
         )
     )
     bridge = AgenticSseOutputBridge(

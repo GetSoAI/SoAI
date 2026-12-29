@@ -131,6 +131,18 @@ const resolveVirtualPathFromAbsolute = (rootPathResolved: string, absolutePath: 
     return toVirtualPath(absoluteComparable.slice(prefix.length));
 };
 
+const normalizeVirtualPathSegments = (path: string): string | null => {
+    const segments: string[] = [];
+    for (const segment of toVirtualPath(path).split('/')) {
+        if (segment === '' || segment === '.') continue;
+        if (segment !== '..') segments.push(segment);
+        else if (segments.pop() === undefined) return null;
+    }
+    return `/${segments.join('/')}`;
+};
+
+const isSameFilesystemLocation = (first: string, second: string): boolean => resolveVirtualPathFromAbsolute(first, second) === '/';
+
 const resolveFileBrowserEnteredPath = (rootPathResolved: string | null, enteredPath: string): string | null => {
     const trimmedPath = enteredPath.trim();
     if (!trimmedPath) {
@@ -148,4 +160,40 @@ const resolveFileBrowserEnteredPath = (rootPathResolved: string | null, enteredP
     return toVirtualPath(trimmedPath);
 };
 
-export { basenameVirtualPath, joinVirtualPath, parentVirtualPath, resolveAbsolutePath, resolveFileBrowserEnteredPath, resolveVirtualPathFromAbsolute, toVirtualPath };
+export { basenameVirtualPath, isSameFilesystemLocation, joinVirtualPath, normalizeVirtualPathSegments, parentVirtualPath, resolveAbsolutePath, resolveFileBrowserEnteredPath, resolveVirtualPathFromAbsolute, toVirtualPath };
+type FileExplorerRenameLeafError = 'invalid' | 'pathSeparator' | 'required' | 'unchanged';
+
+const FORBIDDEN_RENAME_LEAF_CHARACTERS: readonly string[] = [':', '*', '?', '"', '<', '>', '|'];
+const RESERVED_WINDOWS_RENAME_LEAF_PATTERN = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
+
+const normalizeFileExplorerRenameLeaf = (value: string): string => value.trim();
+
+const validateFileExplorerRenameLeaf = (value: string, currentLeaf: string): FileExplorerRenameLeafError | null => {
+    const normalized = normalizeFileExplorerRenameLeaf(value);
+    if (!normalized) {
+        return 'required';
+    }
+    if (value === currentLeaf || normalized === currentLeaf) {
+        return 'unchanged';
+    }
+    if (normalized.includes('/') || normalized.includes('\\')) {
+        return 'pathSeparator';
+    }
+    if (normalized.includes('\x00') || normalized === '.' || normalized === '..') {
+        return 'invalid';
+    }
+    if (normalized.endsWith('.') || RESERVED_WINDOWS_RENAME_LEAF_PATTERN.test(normalized)) {
+        return 'invalid';
+    }
+    if (FORBIDDEN_RENAME_LEAF_CHARACTERS.some((character) => normalized.includes(character))) {
+        return 'invalid';
+    }
+    return null;
+};
+
+export { normalizeFileExplorerRenameLeaf, validateFileExplorerRenameLeaf };
+export type { FileExplorerRenameLeafError };
+
+const encodeVirtualPathAttribute = (path: string): string => (path.startsWith('/') && (path.trimEnd() !== path || /[\r\n\t]/u.test(path)) ? encodeURIComponent(path) : path);
+const decodeVirtualPathAttribute = (value: string): string => (value.startsWith('%2F') ? decodeURIComponent(value) : value);
+export { encodeVirtualPathAttribute, decodeVirtualPathAttribute };

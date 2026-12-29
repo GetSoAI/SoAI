@@ -13,32 +13,24 @@
     }
 
     .logs-page:where([data-section='logs'], [data-page-scope='logs']) {
-        display: flex;
-        flex-direction: column;
-        overflow: hidden auto;
         padding-bottom: 0;
     }
 
     body:not(.detached-window) .logs-page:where([data-section='logs'], [data-page-scope='logs']) {
-        background-color: var(--recessed-surface-fill-background);
-        background-image: var(--page-scrollbar-gutter-fill), var(--recessed-surface-fill);
-        background-blend-mode: normal, var(--recessed-surface-texture-blend);
-        background-size:
-            var(--ui-scrollbar-inline-size) 100%,
-            var(--recessed-surface-texture-size);
-        background-position:
-            var(--inline-end-edge),
-            0 0,
-            0 0;
-        background-repeat: no-repeat, repeat, repeat;
-        background-origin: border-box, padding-box, padding-box;
-        box-shadow: var(--recessed-surface-shadow);
+        --page-pane-scroll-surface-image: var(--recessed-surface-fill);
+        --page-pane-scroll-surface-size: var(--recessed-surface-texture-size);
+        --page-pane-scroll-surface-position: 0 0, 0 0;
+        --page-pane-scroll-surface-repeat: repeat, repeat;
+
         height: 100%;
         min-height: 0;
+        background-color: var(--recessed-surface-fill-background);
+        -webkit-backdrop-filter: var(--recessed-surface-backdrop-filter);
+        backdrop-filter: var(--recessed-surface-backdrop-filter);
     }
 
     .logs-page:where([data-section='logs'], [data-page-scope='logs']) .page-header-panel {
-        margin-bottom: 0;
+        --page-header-content-gap: 0;
     }
 
     body.detached-window .logs-page:where([data-section='logs'], [data-page-scope='logs']) .page-header-panel {
@@ -48,23 +40,20 @@
         position: sticky;
         top: 0;
         translate: 0 var(--page-header-fold-offset);
-        border-inline-end: none;
-        border-inline-start: none;
     }
 
     body.detached-window .logs-page:where([data-section='logs'], [data-page-scope='logs']) .page-header {
         align-items: center;
         gap: var(--space-4);
-        margin-bottom: 0;
     }
 
-    body.detached-window .logs-page:where([data-section='logs'], [data-page-scope='logs']) .page-actions__menu {
+    body.detached-window .logs-page:where([data-section='logs'], [data-page-scope='logs']) .page-actions:not(.page-actions--dropdown) .page-actions__menu {
         justify-content: flex-end;
         flex-wrap: wrap;
         min-width: 0;
     }
 
-    body.detached-window .logs-page:where([data-section='logs'], [data-page-scope='logs']) .logs-line-limit-select-shell {
+    body.detached-window .logs-page:where([data-section='logs'], [data-page-scope='logs']) .page-actions:not(.page-actions--dropdown) .logs-line-limit-select-shell {
         width: auto;
         max-width: min(12rem, calc(42 * var(--ui-viewport-width-unit)));
     }
@@ -76,9 +65,7 @@
 
     body.detached-window .logs-page:where([data-section='logs'], [data-page-scope='logs']) .page-content-area {
         flex: 1 0 auto;
-        min-height: 0;
-        padding: 0;
-        overflow: visible;
+        margin-inline: 0;
     }
 
     :where([data-section='logs'], [data-page-scope='logs']) .logs-root {
@@ -96,12 +83,6 @@
     }
 
     :where([data-section='logs'], [data-page-scope='logs']) .logs-output-container {
-        background: var(--glass-surface-darker);
-        -webkit-backdrop-filter: var(--glass-blur-base);
-        backdrop-filter: var(--glass-blur-base);
-        border: none;
-        border-radius: 0;
-        box-shadow: none;
         padding: var(--space-6) var(--space-8) var(--space-8);
         overflow: visible;
         overflow-anchor: none;
@@ -109,11 +90,10 @@
         min-height: 0;
     }
 
-    body:not(.detached-window) :where([data-section='logs'], [data-page-scope='logs']) .logs-output-container {
-        background: transparent;
-        -webkit-backdrop-filter: none;
-        backdrop-filter: none;
-        box-shadow: none;
+    body.detached-window :where([data-section='logs'], [data-page-scope='logs']) .logs-output-container {
+        background: var(--glass-surface-darker);
+        -webkit-backdrop-filter: var(--glass-blur-base);
+        backdrop-filter: var(--glass-blur-base);
     }
 
     :where([data-section='logs'], [data-page-scope='logs']) .logs-output-content {
@@ -129,7 +109,7 @@
 
     .logs-page:where([data-section='logs'], [data-page-scope='logs']) .log-entry {
         display: grid;
-        grid-template-columns: fit-content(13rem) fit-content(18rem) fit-content(6rem) minmax(0, 1fr);
+        grid-template-columns: fit-content(20%) fit-content(25%) max-content minmax(0, 1fr);
         align-items: stretch;
         gap: var(--space-1);
         margin-bottom: var(--space-1);
@@ -155,6 +135,11 @@
 
     .logs-page:where([data-section='logs'], [data-page-scope='logs']) .log-message {
         white-space: pre-wrap;
+        font-size: var(--font-size-relative-base);
+    }
+
+    .logs-page:where([data-section='logs'], [data-page-scope='logs']) .log-level {
+        white-space: nowrap;
     }
 
     .logs-page:where([data-section='logs'], [data-page-scope='logs']) .log-placeholder {
@@ -164,101 +149,49 @@
         text-align: center;
     }
 
+    .logs-page:where([data-section='logs'], [data-page-scope='logs']) .page-actions:not(.page-actions--dropdown) .page-actions__menu :is(.logs-source-select-shell, .logs-level-select-shell) {
+        width: fit-content;
+        flex: 0 0 auto;
+    }
+
     @container ui-viewport (width <= 768px) {
-        .logs-page:where([data-section='logs'], [data-page-scope='logs']) {
-            padding-top: 0;
-        }
-
-        .logs-page:where([data-section='logs'], [data-page-scope='logs']) .page-header-panel.is-floating {
-            position: sticky;
-            top: var(--layout-top-offset);
-            translate: 0 var(--page-header-fold-offset);
-        }
-
         .logs-page:where([data-section='logs'], [data-page-scope='logs']) .page-content-area {
             margin-inline: calc(-1 * var(--space-3));
         }
+    }
 
-        :where([data-section='logs'], [data-page-scope='logs']) .logs-output-container {
-            width: max-content;
-            min-width: 100%;
-            padding: var(--space-3);
-        }
-
-        :where([data-section='logs'], [data-page-scope='logs']) .logs-output-content {
-            font-size: var(--font-size-caption-plus);
-            width: max-content;
-            min-width: 100%;
-            padding-top: calc(var(--layout-top-offset) + var(--space-3));
-        }
-
-        .logs-page:where([data-section='logs'], [data-page-scope='logs']) .log-entry {
-            display: inline-flex;
-            flex-wrap: nowrap;
-            flex-shrink: 0;
-            gap: var(--space-3);
-            width: max-content;
-            min-width: 100%;
-            margin-bottom: var(--space-3);
-        }
-
-        .logs-page:where([data-section='logs'], [data-page-scope='logs']) .log-entry :where(.log-timestamp, .log-component, .log-level, .log-message) {
-            flex: 0 0 auto;
-            width: max-content;
-            min-width: max-content;
-            max-width: none;
-            padding: var(--space-3);
-            overflow-wrap: normal;
-            white-space: pre;
-            word-break: normal;
-        }
-
-        .logs-page:where([data-section='logs'], [data-page-scope='logs']) .page-actions--dropdown .page-actions__menu {
-            max-width: calc(calc(100 * var(--ui-viewport-width-unit)) - (var(--space-3) * 2));
-            min-width: min(220px, calc(calc(100 * var(--ui-viewport-width-unit)) - (var(--space-3) * 2)));
+    @container ui-viewport (width <= 1024px) {
+        .logs-page:where([data-section='logs'], [data-page-scope='logs']) .page-header-panel.is-floating {
+            position: sticky;
+            top: calc(-1 * var(--layout-section-padding));
+            translate: 0 var(--page-header-fold-offset);
+            clip-path: var(--page-header-fold-clip);
         }
     }
 
-    @container ui-viewport (width <= 480px) {
+    @container ui-viewport (width < 768px) {
         :where([data-section='logs'], [data-page-scope='logs']) .logs-output-container {
-            width: 100%;
             min-width: 0;
+            padding: var(--space-6) var(--space-3) var(--space-3);
+            overflow-x: auto;
+            overscroll-behavior-x: contain;
         }
 
-        :where([data-section='logs'], [data-page-scope='logs']) .logs-output-content {
-            font-size: var(--font-size-compact);
-            width: 100%;
-            min-width: 0;
+        .logs-page:where([data-section='logs'], [data-page-scope='logs']) :is(.log-timestamp, .log-component, .log-level) {
+            font-size: var(--font-size-relative-body-sm);
         }
 
         .logs-page:where([data-section='logs'], [data-page-scope='logs']) .log-entry {
-            display: grid;
-            grid-template-columns: max-content minmax(0, 1fr) max-content;
-            gap: var(--space-1);
-            width: 100%;
-            min-width: 0;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) max-content;
             margin-bottom: var(--space-2);
         }
 
         .logs-page:where([data-section='logs'], [data-page-scope='logs']) .log-entry :where(.log-timestamp, .log-component, .log-level, .log-message) {
-            width: auto;
-            min-width: 0;
-            max-width: 100%;
             padding: var(--space-15) var(--space-2);
-        }
-
-        .logs-page:where([data-section='logs'], [data-page-scope='logs']) .log-component {
-            overflow-wrap: anywhere;
-            white-space: normal;
-            word-break: break-word;
         }
 
         .logs-page:where([data-section='logs'], [data-page-scope='logs']) .log-message {
             grid-column: 1 / -1;
-            min-height: auto;
-            overflow-wrap: anywhere;
-            white-space: pre-wrap;
-            word-break: break-word;
         }
     }
 }

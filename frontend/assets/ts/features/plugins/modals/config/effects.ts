@@ -1,6 +1,7 @@
 /* SoAI - Plugin configuration modal effects [frontend/assets/ts/features/plugins/modals/config/effects.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setValidationMessage } from '@core/ui/callout.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { modalUiSelector } from '@core/modals/uiIds.ts';
@@ -24,8 +25,7 @@ const setPluginConfigFieldValidationMessage = (host: ConfigManagerHost, validati
     if (!validation) {
         return;
     }
-    host.updateText(validation, message ?? '');
-    host.toggleClassName(validation, 'error', Boolean(message));
+    setValidationMessage(validation, message);
 };
 
 const clearPluginConfigFormIfPresent = (host: ConfigManagerHost, modalId: string, modalRoot: HTMLElement): void => {

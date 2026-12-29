@@ -14,6 +14,7 @@ from core.assistant_timeline.tool_sequence_ownership import (
 )
 from core.errors.exceptions import ValidationError
 from core.tool_calls.status_values import TOOL_CALL_PERSISTED_STATUSES
+from core.validation.epoch import is_unix_epoch_ms
 from core.validation.record_fields import require_bool, require_int, require_non_empty_str
 
 if TYPE_CHECKING:
@@ -224,6 +225,16 @@ def validate_assistant_event_timeline(
                 "assistant_event_timeline tool_call_output_delta is not a supported timeline event.",
                 details={
                     "param": f"messages[{message_index}].assistant_event_timeline[{expected_sequence}].event_type",
+                },
+            )
+        if "created_at_ms" in entry and not is_unix_epoch_ms(
+            entry["created_at_ms"],
+            enforce_maximum=False,
+        ):
+            raise ValidationError(
+                "assistant_event_timeline.created_at_ms must be an epoch-millisecond integer when provided.",
+                details={
+                    "param": f"messages[{message_index}].assistant_event_timeline[{expected_sequence}].created_at_ms",
                 },
             )
         payload_value = entry.get("payload")

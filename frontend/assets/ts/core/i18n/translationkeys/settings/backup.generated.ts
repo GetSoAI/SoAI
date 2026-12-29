@@ -25,6 +25,7 @@ export type SettingsBackupTranslationKey =
     | 'settings.backup.list.valid'
     | 'settings.backup.notifications.createFailed'
     | 'settings.backup.notifications.createSuccess'
+    | 'settings.backup.notifications.databaseMissing'
     | 'settings.backup.notifications.deleteFailed'
     | 'settings.backup.notifications.deleteSuccess'
     | 'settings.backup.notifications.restoreFailed'

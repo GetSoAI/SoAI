@@ -11,6 +11,7 @@ import { createModuleLogger } from '@core/runtime/runtimeContext.ts';
 import type { ResourceReconciliationSnapshot } from '@core/realtime/streammanager/resources/resourceReconciliationTypes.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import { isFunction, isObject, isString, hasOwn } from '@core/typeGuards.ts';
+import { hasWebuiAction } from '@core/access/webuiPermissions.ts';
 
 const STREAM_ID = STATUS;
 const log = createModuleLogger('RestartStateService', { defaultLevel: 'debug' });
@@ -61,6 +62,7 @@ class RestartStateService extends LifecycleModel {
         const snapshotGeneration = this.#snapshotGeneration;
         this.bootstrapTask = (async () => {
             try {
+                if (!(await hasWebuiAction('SYSTEM_STATUS_READ')) || snapshotGeneration !== this.#snapshotGeneration) return undefined;
                 const state = await fetchRestartState();
                 if (snapshotGeneration === this.#snapshotGeneration) {
                     this.applyState(this.#acceptConnectionTransition(state, null));
@@ -115,8 +117,9 @@ class RestartStateService extends LifecycleModel {
         }
         if (!this.streamTask && this.unsubscribeStream === null) {
             this.streamTask = (async () => {
+                let retry = true;
                 try {
-                    await this.startStream();
+                    retry = await this.startStream();
                 } catch (error) {
                     const runtimeError = ensureError(error);
                     if (!isLifecycleCancellationError(runtimeError)) {
@@ -126,7 +129,7 @@ class RestartStateService extends LifecycleModel {
                     this.scheduleRetry();
                 } finally {
                     this.streamTask = null;
-                    if (this.subscribers.size > 0 && this.unsubscribeStream === null) this.scheduleRetry();
+                    if (retry && this.subscribers.size > 0 && this.unsubscribeStream === null) this.scheduleRetry();
                 }
             })();
         }
@@ -146,17 +149,19 @@ class RestartStateService extends LifecycleModel {
         }, 2500);
     }
 
-    async startStream(): Promise<void> {
+    async startStream(): Promise<boolean> {
         const streamGeneration = this.#streamGeneration;
+        if (!(await hasWebuiAction('SYSTEM_STATUS_READ'))) return false;
+        if (streamGeneration !== this.#streamGeneration || this.subscribers.size === 0) return false;
         const manager = await this.ensureStreamResources([STREAM_ID], {
             allowDiscovery: true,
             strict: true
         });
-        if (streamGeneration !== this.#streamGeneration || this.subscribers.size === 0) return;
+        if (streamGeneration !== this.#streamGeneration || this.subscribers.size === 0) return false;
         const unsubscribe = manager.subscriptions.subscribeResourceState(STREAM_ID, (snapshot: ResourceReconciliationSnapshot) => this.handleResourceSnapshot(snapshot), { immediate: true });
         if (streamGeneration !== this.#streamGeneration || this.subscribers.size === 0) {
             if (isFunction(unsubscribe)) unsubscribe();
-            return;
+            return false;
         }
         this.unsubscribeStream = () => {
             if (isFunction(unsubscribe)) {
@@ -164,6 +169,7 @@ class RestartStateService extends LifecycleModel {
             }
             this.unsubscribeStream = null;
         };
+        return true;
     }
 
     stopStream(): void {

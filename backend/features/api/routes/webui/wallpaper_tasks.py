@@ -76,6 +76,7 @@ async def finalize_wallpaper_task_failed(
     operation: str,
     error_code: int,
     error_message: str,
+    result: dict[str, JSONValue] | None = None,
 ) -> None:
     await finalize_task_safely(
         registry=registry,
@@ -85,6 +86,7 @@ async def finalize_wallpaper_task_failed(
         trace_id=trace_id,
         error_code=error_code,
         error_message=error_message,
+        result=result,
         details={"purpose": "wallpaper_update"},
     )
 

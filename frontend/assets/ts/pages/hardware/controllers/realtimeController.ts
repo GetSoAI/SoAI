@@ -21,7 +21,6 @@ import type { GpuControlManager } from '@pages/hardware/controllers/gpucontrol/G
 import type { HardwareRealtimeControllerDependencies } from '@pages/hardware/controllers/realtime/contracts.ts';
 import { HardwareHistoryController } from '@pages/hardware/controllers/realtime/hardwareHistoryController.ts';
 import { runChartBootstrap } from '@pages/hardware/controllers/realtime/hardwareRealtimeBootstrapController.ts';
-import { loadHardwareInitialRealtimeSnapshots } from '@pages/hardware/controllers/realtime/initialSnapshotsController.ts';
 import { loadHardwareWebuiPermissions } from '@pages/hardware/controllers/realtime/permissionsController.ts';
 import { handleDecodedHardwareSnapshotRenderEvent, handleHardwareProcessRenderEvent, handleHardwareSnapshotRenderEvent, type HardwareRealtimeRenderEventContext } from '@pages/hardware/controllers/realtime/hardwareRealtimeRenderController.ts';
 import { handleMetricsUpdate } from '@pages/hardware/controllers/render/rendering.ts';
@@ -161,15 +160,16 @@ class HardwareRealtimeController implements HardwareRealtimeHost {
             throwIfAborted(options.signal);
             await initializeHardwareRealtime(this, streams, this.logger, options.signal);
             throwIfAborted(options.signal);
-            await loadHardwareInitialRealtimeSnapshots(this, options.signal);
-            throwIfAborted(options.signal);
             if (this.state.lastSnapshot && !this.renderController.renderCache.widgetManagerInitialized) {
                 handleDecodedHardwareSnapshotRenderEvent(this.renderEventContext, this.state.lastSnapshot, { scheduleChartBootstrap: false });
                 await this.renderController.refreshChartControls();
                 await this.renderController.waitForInitialWidgets();
             } else if (!this.state.lastSnapshot) {
-                const rawSnapshot = await requestWebSocketSnapshotRecord(HARDWARE);
-                this.handleSnapshot(decodeHardwareSnapshotResource(rawSnapshot), { scheduleChartBootstrap: false });
+                const rawSnapshot = await requestWebSocketSnapshotRecord(HARDWARE, { 'include_gpu_capabilities': false }, { ...options, retryOnReconnect: true });
+                throwIfAborted(options.signal);
+                if (!this.state.lastSnapshot) {
+                    this.handleSnapshot(decodeHardwareSnapshotResource(rawSnapshot), { scheduleChartBootstrap: false });
+                }
                 await this.renderController.refreshChartControls();
                 await this.renderController.waitForInitialWidgets();
             }
@@ -262,10 +262,6 @@ class HardwareRealtimeController implements HardwareRealtimeHost {
 
     gpuResourceAvailable(resource: HardwareGpuResource): boolean {
         return this.gpuResourceState.usable(resource);
-    }
-
-    gpuResourceGeneration(resource: HardwareGpuResource): number {
-        return this.gpuResourceState[resource].generation;
     }
 
     handleGpuResourceUnavailable(resource: HardwareGpuResource, error: Error): void {

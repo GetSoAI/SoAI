@@ -1,6 +1,7 @@
 /* SoAI - Immutable accepted MCP configuration operations [frontend/assets/ts/features/chat/conversationsettings/mcpconversationsettingscontroller/preparedConfigApply.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { cloneMcpFormValues } from '@core/mcp/toolChangeSurfaces.ts';
 import { executeMcpConfigApply, reconcileCommittedMcpConfig, type ExecuteMcpConfigApplyOptions } from '@features/chat/conversationsettings/mcpconversationsettingscontroller/effects.ts';
 import { hasMcpConfigChanges } from '@features/chat/conversationsettings/mcpconversationsettingscontroller/actions.ts';
 import type { McpConfig, McpFormValues } from '@features/chat/conversationsettings/settingsModels.ts';
@@ -13,13 +14,12 @@ type PreparedMcpConfigApplyOptions = Omit<ExecuteMcpConfigApplyOptions, 'convers
     settleProjection: (config: McpConfig, reconciled: boolean) => void;
 };
 
-const cloneValues = (values: McpFormValues): McpFormValues => ({ ...values, defaultTools: [...values.defaultTools], planTools: [...values.planTools], executeTools: [...values.executeTools], serverConfigs: { ...values.serverConfigs } });
-const cloneConfig = (config: McpConfig): McpConfig => ({ ...config, ...cloneValues(config), knowledgeState: config.knowledgeState ? { ...config.knowledgeState } : null });
+const cloneConfig = (config: McpConfig): McpConfig => ({ ...cloneMcpFormValues(config), knowledgeState: config.knowledgeState ? { ...config.knowledgeState } : null });
 
 const prepareMcpConfigApply = (options: PreparedMcpConfigApplyOptions): (() => Promise<boolean>) => {
     const conversationId = options.conversationId;
     const baselineConfig = options.baselineConfig ? cloneConfig(options.baselineConfig) : null;
-    const currentValues = options.currentValues ? cloneValues(options.currentValues) : null;
+    const currentValues = options.currentValues ? cloneMcpFormValues(options.currentValues) : null;
     const projectionConfig = options.projectionConfig ? cloneConfig(options.projectionConfig) : null;
     return async (): Promise<boolean> => {
         if (!conversationId || !baselineConfig || !currentValues) return true;

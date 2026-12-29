@@ -9,17 +9,13 @@ import { i18n } from '@core/i18n/index.ts';
 import { CHAT_ACTION_ID_SECRET_PROMPT_CANCEL, CHAT_ACTION_ID_SECRET_PROMPT_SUBMIT } from '@features/chat/chatConstants.ts';
 import type { MarkupEscaper } from '@features/chat/message/markupEscaper.ts';
 
-const buildSecretPromptScopeLabel = (prompt: SecretPrompt): string => {
-    return prompt.scope.origin;
-};
-
 function buildSecretPromptPreviewMarkup(dependencies: { messageManager: MarkupEscaper }, prompt: SecretPrompt): TrustedHtml {
     const title = dependencies.messageManager.escapeHtml(prompt.title);
     const message = dependencies.messageManager.escapeHtml(prompt.message);
-    const scopeLabel = dependencies.messageManager.escapeHtml(buildSecretPromptScopeLabel(prompt));
+    const scopeLabel = dependencies.messageManager.escapeHtml(prompt.scope.origin);
     const allowSave = prompt.allowSaveToVault === true;
     const taskIdAttr = dependencies.messageManager.escapeAttribute(prompt.taskId);
-    const fieldsLayoutClassName = prompt.fields.length >= 2 ? 'secret-prompt-fields secret-prompt-fields--two-col' : 'secret-prompt-fields';
+    const fieldsLayoutClassName = `secret-prompt-fields${prompt.fields.length >= 2 ? ' ui-modal-grid' : ''}`;
     const resolveFieldLabel = (field: SecretPrompt['fields'][number]): string => {
         switch (field.id) {
             case 'username':

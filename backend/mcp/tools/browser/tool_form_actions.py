@@ -22,6 +22,7 @@ from mcp.tools.browser.action_result_payloads import (
 from mcp.tools.browser.argument_validation import (
     parse_inline_snapshot_request,
 )
+from mcp.tools.browser.dialog_interruption import run_until_dialog
 from mcp.tools.browser.interaction_failures import (
     raise_if_dialog_pending,
     raise_rewritten_interaction_exception,
@@ -105,6 +106,14 @@ async def tool_browser_type(
                     f"browser_type requires a typeable element role (textbox/searchbox/combobox); ref '{ref}' resolved to role '{role}'",
                 )
             locator = locator_by_ref(state, page, ref)
+
+        async def enter_text() -> None:
+            await locator.fill(text_raw)
+            if submit:
+                await locator.press("Enter")
+            if stabilize_ms:
+                await page.wait_for_timeout(stabilize_ms)
+
         try:
             async with action_timeout_scope(utility_tools, stabilize_ms=stabilize_ms):
                 type_attr_raw = await locator.get_attribute("type")
@@ -136,11 +145,7 @@ async def tool_browser_type(
                         -32602,
                         "browser_type cannot be used on native select controls. Use browser_select_option instead.",
                     )
-                await locator.fill(text_raw)
-                if submit:
-                    await locator.press("Enter")
-                if stabilize_ms:
-                    await page.wait_for_timeout(stabilize_ms)
+                await run_until_dialog(page, enter_text())
         except (TimeoutError, Error) as exception:
             raise_rewritten_interaction_exception(exception, tool_name="browser_type")
         async with state.lock:
@@ -174,11 +179,15 @@ async def tool_browser_press_key(
             page = preflight.page
             stabilize_ms = preflight.stabilize_ms
             raise_if_dialog_pending(state, tool_name="browser_press_key")
+
+        async def press_key() -> None:
+            await page.keyboard.press(key)
+            if stabilize_ms:
+                await page.wait_for_timeout(stabilize_ms)
+
         try:
             async with action_timeout_scope(utility_tools, stabilize_ms=stabilize_ms):
-                await page.keyboard.press(key)
-                if stabilize_ms:
-                    await page.wait_for_timeout(stabilize_ms)
+                await run_until_dialog(page, press_key())
         except (TimeoutError, Error) as exception:
             raise_rewritten_interaction_exception(exception, tool_name="browser_press_key")
         async with state.lock:

@@ -99,7 +99,7 @@ async def finalize_soaibench_deferred_tool_activity(
     terminal_run = dict(run)
     terminal_run["task_id"] = task_id
     projection = terminal_projection(terminal_run)
-    await DeferredToolCallStreamer(deps=activity.streamer_deps).finalize(
+    await DeferredToolCallStreamer(deps=activity.streamer_deps).update(
         status=projection.tool_status,
         duration_ms=_duration_ms(terminal_run),
         error_message=projection.tool_error_message,

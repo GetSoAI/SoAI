@@ -1,6 +1,8 @@
 /* SoAI - Models feature constituent picker DOM contracts [frontend/assets/ts/features/models/modals/virtualmodelsmodal/constituentpicker/dom.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { resolveModelAlias, resolveModelIdentityCandidates } from '@core/models/modelIdentity.ts';
+import { reconcileRepeatedElementChildrenFromTrustedHtml } from '@core/dom/childNodeReconciliation.ts';
 import { toTrustedUiHtml } from '@core/security/public.ts';
 import { checkerboardService } from '@core/dom/dom.ts';
 import { i18n } from '@core/i18n/index.ts';
@@ -49,16 +51,16 @@ const buildEntries = (models: ModelRecord[]): ConstituentEntry[] => {
         if (model.type === 'virtual') continue;
         const universalId = toTrimmedStringOrNull(model.universalId) || '';
         if (!universalId) continue;
-        const label = model.displayName || model.alias || model.name || model.id || universalId;
+        const label = resolveModelAlias(model) || model.displayName || model.name || model.id || universalId;
         const typeLabel = toTrimmedStringOrNull(model.type) || '';
         const pluginLabel = toTrimmedStringOrNull(model['plugin']) || '';
-        const haystack = `${label} ${universalId} ${typeLabel} ${pluginLabel}`.toLowerCase();
+        const haystack = `${label} ${resolveModelIdentityCandidates(model).join(' ')} ${universalId} ${typeLabel} ${pluginLabel}`.toLowerCase();
         entries.push({ universalId, label, typeLabel, pluginLabel, haystack });
     }
     return entries;
 };
 
-const buildCard = (entry: ConstituentEntry, isSelected: boolean, host: VirtualModelsHost): string => {
+const buildCard = (entry: ConstituentEntry, isSelected: boolean, pinned: boolean, host: VirtualModelsHost): string => {
     const sanitizer = host.view.sanitizer;
     const labelSafe = sanitizer.html(entry.label);
     const idSafe = sanitizer.html(entry.universalId);
@@ -71,7 +73,7 @@ const buildCard = (entry: ConstituentEntry, isSelected: boolean, host: VirtualMo
     }
     const tooltipAttribute = sanitizer.attribute(tooltipLines.join('\n'));
     const badge = entry.typeLabel ? `<span class="search-item-badge">${sanitizer.html(entry.typeLabel)}</span>` : '';
-    const pluginLine = entry.pluginLabel ? `<div class="u-text-muted">${sanitizer.html(entry.pluginLabel)}</div>` : '';
+    const pluginLine = entry.pluginLabel ? `<div class="u-text-tertiary">${sanitizer.html(entry.pluginLabel)}</div>` : '';
     const titleHtml = entry.label.includes('/')
         ? (() => {
               const parts = entry.label.split('/');
@@ -81,7 +83,7 @@ const buildCard = (entry: ConstituentEntry, isSelected: boolean, host: VirtualMo
           })()
         : `<span class="search-item-model">${labelSafe}</span>`;
     const stateClass = isSelected ? ' is-selected' : '';
-    return `<button type="button" class="search-item search-item--card${stateClass}" data-constituent-id="${sanitizer.attribute(entry.universalId)}" aria-label="${tooltipAttribute}" data-tooltip="${tooltipAttribute}" aria-pressed="${isSelected ? 'true' : 'false'}"><span class="search-item-content"><div class="search-item-header"><span class="search-item-title">${titleHtml}</span>${badge}</div><div class="search-item-description">${idSafe}</div>${pluginLine}</span></button>`;
+    return `<button type="button" class="search-item search-item--card${stateClass}" ${pinned ? 'data-constituent-pinned ' : ''}data-constituent-id="${sanitizer.attribute(entry.universalId)}" aria-label="${tooltipAttribute}" data-tooltip="${tooltipAttribute}" aria-pressed="${isSelected ? 'true' : 'false'}"><span class="search-item-content"><div class="search-item-header"><span class="search-item-title">${titleHtml}</span>${badge}</div><div class="search-item-description">${idSafe}</div>${pluginLine}</span></button>`;
 };
 
 const renderCards = (dependencies: ConstituentPickerDependencies, store: HTMLSelectElement, results: HTMLDivElement, query: string): void => {
@@ -91,17 +93,29 @@ const renderCards = (dependencies: ConstituentPickerDependencies, store: HTMLSel
             .filter((option) => option.selected)
             .map((option) => option.value)
     );
+    const availableIds = new Set(allEntries.map((entry) => entry.universalId));
+    for (const option of Array.from(store.selectedOptions)) {
+        if (availableIds.has(option.value)) continue;
+        allEntries.push({
+            universalId: option.value,
+            label: option.textContent || option.value,
+            typeLabel: '',
+            pluginLabel: '',
+            haystack: option.value.toLowerCase()
+        });
+    }
     const normalizedQuery = query.trim().toLowerCase();
-    const filtered = allEntries.filter((entry) => selectedIds.has(entry.universalId) || !normalizedQuery || entry.haystack.includes(normalizedQuery));
+    const matches = (entry: ConstituentEntry): boolean => availableIds.has(entry.universalId) && entry.haystack.includes(normalizedQuery);
+    const filtered = allEntries.filter((entry) => selectedIds.has(entry.universalId) || matches(entry));
     if (!filtered.length) {
         const emptyMessage = uiHtml`<div class="constituent-empty">${i18n.t('models.modal.virtualModels.searchEmpty')}</div>`;
-        dependencies.host.view.updateHTML(results, emptyMessage);
+        reconcileRepeatedElementChildrenFromTrustedHtml({ target: results, html: emptyMessage });
         checkerboardService.applyCheckerboard(results, CONSTITUENT_CARD_SELECTOR);
         return;
     }
-    const html = filtered.map((entry) => buildCard(entry, selectedIds.has(entry.universalId), dependencies.host)).join('');
+    const html = filtered.map((entry) => buildCard(entry, selectedIds.has(entry.universalId), !matches(entry), dependencies.host)).join('');
     const cardsMarkup = toTrustedUiHtml(html);
-    dependencies.host.view.updateHTML(results, cardsMarkup);
+    reconcileRepeatedElementChildrenFromTrustedHtml({ target: results, html: cardsMarkup, options: { childKeyAttribute: 'data-constituent-id' } });
     checkerboardService.applyCheckerboard(results, CONSTITUENT_CARD_SELECTOR);
 };
 
@@ -114,6 +128,7 @@ const ensureStoreOptions = (dependencies: ConstituentPickerDependencies, store: 
                   .filter((option) => option.selected)
                   .map((option) => option.value)
           );
+    const availableIds = new Set(allEntries.map((entry) => entry.universalId));
     while (store.firstChild) {
         store.removeChild(store.firstChild);
     }
@@ -126,6 +141,14 @@ const ensureStoreOptions = (dependencies: ConstituentPickerDependencies, store: 
         }
         store.appendChild(option);
     }
+    for (const identity of previousSelected) {
+        if (availableIds.has(identity)) continue;
+        const option = store.ownerDocument.createElement('option');
+        option.value = identity;
+        option.textContent = `${identity} (${i18n.t('common.notAvailable')})`;
+        option.selected = true;
+        store.appendChild(option);
+    }
 };
 
 const renderConstituentPicker = (dependencies: ConstituentPickerDependencies, selectedIds?: string[]): void => {
@@ -133,12 +156,12 @@ const renderConstituentPicker = (dependencies: ConstituentPickerDependencies, se
     const results = resolveTarget(dependencies.host, dependencies.modalId, dependencies.token, 'results', dependencies.modalRoot, isHTMLDivElement);
     ensureStoreOptions(dependencies, store, selectedIds);
     const picker = results.closest('[data-constituent-picker]');
-    if (picker instanceof HTMLElement) {
-        picker.removeAttribute(ATTR_QUERY);
-    }
     const searchInput = resolveTarget(dependencies.host, dependencies.modalId, dependencies.token, 'search', dependencies.modalRoot, isHTMLInputElement);
-    searchInput.value = '';
-    renderCards(dependencies, store, results, '');
+    if (selectedIds !== undefined) {
+        searchInput.value = '';
+        picker?.removeAttribute(ATTR_QUERY);
+    }
+    renderCards(dependencies, store, results, searchInput.value);
 };
 
 const attachConstituentPicker = (dependencies: ConstituentPickerDependencies): void => {
@@ -167,8 +190,13 @@ const attachConstituentPicker = (dependencies: ConstituentPickerDependencies): v
             throw new Error(`Constituent picker option missing for ${id}`);
         }
         option.selected = !option.selected;
+        if (!option.selected && card.hasAttribute('data-constituent-pinned')) {
+            rerender();
+        } else {
+            card.classList.toggle('is-selected', option.selected);
+            card.setAttribute('aria-pressed', String(option.selected));
+        }
         store.dispatchEvent(new Event('change', { bubbles: true }));
-        rerender();
     });
     dependencies.host.data.on(searchInput, 'input', () => {
         picker.setAttribute(ATTR_QUERY, searchInput.value);

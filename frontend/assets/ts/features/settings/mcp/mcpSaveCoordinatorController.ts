@@ -1,6 +1,7 @@
 /* SoAI - MCP pending save coordinator [frontend/assets/ts/features/settings/mcp/mcpSaveCoordinatorController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { SaveUnitResult } from '@core/save/public.ts';
 import type { McpRootsManager } from '@features/settings/mcp/mcpRoots.ts';
 import type { McpSearchKeysManager } from '@features/settings/mcp/mcpSearchKeys.ts';
 import type { McpServersManager } from '@features/settings/mcp/mcpServers.ts';
@@ -8,7 +9,7 @@ import type { McpServersManager } from '@features/settings/mcp/mcpServers.ts';
 interface McpSaveCoordinator {
     hasChanges: () => boolean;
     arePendingChangesValid: () => boolean;
-    savePendingChanges: () => Promise<void>;
+    savePendingChanges: () => Promise<SaveUnitResult>;
 }
 
 const createMcpSaveCoordinator = (dependencies: { servers: McpServersManager; roots: McpRootsManager; searchKeys: McpSearchKeysManager; reload: () => Promise<boolean> }): McpSaveCoordinator => {
@@ -36,33 +37,14 @@ const createMcpSaveCoordinator = (dependencies: { servers: McpServersManager; ro
             }
             return true;
         },
-        savePendingChanges: async (): Promise<void> => {
+        savePendingChanges: async (): Promise<SaveUnitResult> => {
             const dirty = computeDirtyState();
-            if (dirty.servers && !dependencies.servers.validatePendingChanges()) {
-                return;
-            }
-            if (dirty.searchKeys && !dependencies.searchKeys.validatePendingChanges()) {
-                return;
-            }
-            if (dirty.roots && !dependencies.roots.validatePendingChanges()) {
-                return;
-            }
-            let shouldReload = false;
-            if (dirty.servers) {
-                const changed = await dependencies.servers.saveServer({ reloadAfterSave: false });
-                shouldReload = shouldReload || changed;
-            }
-            if (dirty.searchKeys) {
-                const changed = await dependencies.searchKeys.saveSearchKey({ reloadAfterSave: false });
-                shouldReload = shouldReload || changed;
-            }
-            if (dirty.roots) {
-                const changed = await dependencies.roots.saveRoot({ reloadAfterSave: false });
-                shouldReload = shouldReload || changed;
-            }
-            if (shouldReload) {
-                await dependencies.reload();
-            }
+            if ((dirty.servers && !dependencies.servers.validatePendingChanges()) || (dirty.searchKeys && !dependencies.searchKeys.validatePendingChanges()) || (dirty.roots && !dependencies.roots.validatePendingChanges())) return { type: 'stop' };
+            const server = dirty.servers ? await dependencies.servers.saveServer() : null;
+            const keySaved = dirty.searchKeys && (await dependencies.searchKeys.saveSearchKey());
+            const rootSaved = dirty.roots && (await dependencies.roots.saveRoot());
+            if ((server?.shouldReload || keySaved || rootSaved) && !(await dependencies.reload())) return { type: 'continue-degraded' };
+            if (server?.completed === false || (dirty.searchKeys && !keySaved) || (dirty.roots && !rootSaved)) return { type: 'stop' };
         }
     };
 };

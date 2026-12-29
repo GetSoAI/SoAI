@@ -12,7 +12,12 @@ from python_multipart.exceptions import FormParserError
 from core.concurrency.cancellation import TaskCancelledError
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
-from core.errors.exceptions import PayloadTooLargeError, StateError, ValidationError
+from core.errors.exceptions import (
+    InsufficientDiskSpaceError,
+    PayloadTooLargeError,
+    StateError,
+    ValidationError,
+)
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.logging.protocols import TraceLogger
 from features.api.routes.internal_protocols import (
@@ -83,7 +88,13 @@ def drain_progress_callbacks(
             report_field=report_field,
             report_file_start=report_file_start,
         )
-    except (ValidationError, PayloadTooLargeError, StateError, TaskCancelledError) as exception:
+    except (
+        ValidationError,
+        InsufficientDiskSpaceError,
+        PayloadTooLargeError,
+        StateError,
+        TaskCancelledError,
+    ) as exception:
         return capture_callback_error(exception)
     except HANDLED_RUNTIME_EXCEPTIONS as exception:
         coerced = coerce_to_soai_error(
@@ -107,6 +118,7 @@ def build_field_handler(
     progress_queue: queue.SimpleQueue[
         BytesProgressEvent | FieldProgressEvent | FileStartProgressEvent
     ],
+    notify_progress: Callable[[], None] | None = None,
 ) -> Callable[[BoundedMultipartField], None]:
     def on_field(field_obj: BoundedMultipartField) -> None:
         field_name_value = field_obj.field_name
@@ -133,6 +145,8 @@ def build_field_handler(
         else:
             parts.fields[name] = [normalized]
         progress_queue.put(FieldProgressEvent(name, normalized))
+        if notify_progress is not None:
+            notify_progress()
 
     return on_field
 
@@ -149,14 +163,19 @@ def process_multipart_stream(
 ) -> None:
     def report_bytes_from_parser(bytes_done: int) -> None:
         state.progress_queue.put(BytesProgressEvent(max(0, int(bytes_done))))
+        if state.notify_progress is not None:
+            state.notify_progress()
 
     def report_file_start_from_parser(filename: str) -> None:
         state.progress_queue.put(FileStartProgressEvent(filename))
+        if state.notify_progress is not None:
+            state.notify_progress()
 
     on_field = build_field_handler(
         spec=spec,
         parts=state.parts,
         progress_queue=state.progress_queue,
+        notify_progress=state.notify_progress,
     )
     file_factory = build_streaming_multipart_file_factory(
         spec=spec,

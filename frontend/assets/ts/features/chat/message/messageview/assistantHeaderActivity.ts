@@ -45,7 +45,7 @@ const renderAssistantHeaderActivity = (
     const isComparisonVariant = comparisonTurn !== null && comparisonTurn.invalidReason === null && comparisonTurn.variantCount > 1;
     const modelVariantIndex = isComparisonVariant && comparisonTurn ? comparisonTurn.modelVariantIndex : 0;
     const variantIndexAttr = ` data-model-variant-index="${String(modelVariantIndex)}"`;
-    const activityLabel = senderLabel;
+    const actionable = Boolean(modelId) && !windowIdentity.isDetachedContext();
 
     const leadingIconHtml = renderInlineActivityLeadingIcon(dependencies, {
         variant: 'dot',
@@ -80,15 +80,16 @@ const renderAssistantHeaderActivity = (
         leadingIconHtml,
         statusLedHtml: statusLed,
         mainIconHtml: iconHtml,
-        name: activityLabel,
+        name: senderLabel,
         previewHtml: modePreview,
         durationHtml,
         separatorDotHidden: modelTypeLabel === null,
-        toggleEnabled: false
+        toggleEnabled: actionable
     });
-    const modelActionAttr = modelId && !windowIdentity.isDetachedContext() ? ` data-action="${CHAT_ACTION_ID_OPEN_MODEL_DETAIL}"` : '';
-    const titleAttr = activityLabel.trim() ? ` data-tooltip="${dependencies.escapeAttribute(activityLabel)}"` : '';
-    return `<span class="message-role-activity inline-activity${statusClassName}" data-collapsed="true"${modelIdAttr}${variantIndexAttr}${startedAtAttr}${responseStatusAttr}${modelActionAttr}${titleAttr}>${headerHtml}</span>`;
+    const tag = actionable ? 'button' : 'span';
+    const modelActionAttr = actionable ? ` type="button" data-action="${CHAT_ACTION_ID_OPEN_MODEL_DETAIL}"` : '';
+    const titleAttr = senderLabel.trim() ? ` data-tooltip="${dependencies.escapeAttribute(senderLabel)}"` : '';
+    return `<${tag} class="message-role-activity inline-activity${statusClassName}" data-collapsed="true"${modelIdAttr}${variantIndexAttr}${startedAtAttr}${responseStatusAttr}${modelActionAttr}${titleAttr}>${headerHtml}</${tag}>`;
 };
 
 export { renderAssistantHeaderActivity };

@@ -11,25 +11,10 @@ import { renderLabelAttributes, toTrustedUiHtml, type TrustedHtml } from '@core/
 import { EMPTY_UI_HTML, uiAttr, uiHtml, uiText } from '@core/security/uiHtml.ts';
 import { renderStandardDropdownSelectControl } from '@core/ui/dropdown/selectControl.ts';
 import { renderEmptyState } from '@core/ui/emptyState.ts';
+import { CHARACTER_MAP_FONTS, renderUiFontOptions } from '@core/ui/fontCatalog.ts';
 import { renderSearchFieldActions } from '@core/ui/searchField.ts';
 import { CHARACTER_MAP_ACTIONS } from '@features/chat/charactermap/actions.ts';
-import { CHARACTER_MAP_DEFAULT_FONT_ID, CHARACTER_MAP_FONTS, type CharacterMapFontId } from '@features/chat/charactermap/fontCatalog.ts';
 import { CHAT_CHARACTER_MAP_MODAL_ID } from '@features/chat/modals/constants.ts';
-
-const renderFontLabel = (fontId: CharacterMapFontId): string => {
-    if (fontId === 'soai-sans') return i18n.t('chat.characterMap.fonts.soaiSans');
-    if (fontId === 'soai-mono') return i18n.t('chat.characterMap.fonts.soaiMono');
-    if (fontId === 'serif') return i18n.t('chat.characterMap.fonts.serif');
-    if (fontId === 'sans-serif') return i18n.t('chat.characterMap.fonts.sansSerif');
-    if (fontId === 'monospace') return i18n.t('chat.characterMap.fonts.monospace');
-    if (fontId === 'symbols') return i18n.t('chat.characterMap.fonts.symbols');
-    return i18n.t('chat.characterMap.fonts.emoji');
-};
-
-const renderFontOptions = (): TrustedHtml => {
-    const options = CHARACTER_MAP_FONTS.map((font) => (font.id === CHARACTER_MAP_DEFAULT_FONT_ID ? uiHtml`<option value="${uiAttr(font.id)}" selected data-modal-localize="text">${uiText(renderFontLabel(font.id))}</option>` : uiHtml`<option value="${uiAttr(font.id)}" data-modal-localize="text">${uiText(renderFontLabel(font.id))}</option>`));
-    return toTrustedUiHtml(options.map((option) => option.html).join(''));
-};
 
 const renderSelectControl = (id: string, className: string, options: TrustedHtml): TrustedHtml => {
     const select = uiHtml`<select id="${uiAttr(id)}" class="${uiAttr(className)}" disabled aria-disabled="true">${options}</select>`;
@@ -64,7 +49,7 @@ const renderControls = (modalId: string): TrustedHtml => {
         <section class="chat-character-map-controls">
             <div class="form-group chat-character-map-select-field">
                 <label for="${uiAttr(fontId)}" data-modal-localize="text">${uiText(i18n.t('chat.characterMap.font'))}</label>
-                ${renderSelectControl(fontId, 'form-input chat-character-map-font-select', renderFontOptions())}
+                ${renderSelectControl(fontId, 'form-input chat-character-map-font-select', renderUiFontOptions(CHARACTER_MAP_FONTS))}
             </div>
             <div class="form-group chat-character-map-select-field">
                 <label for="${uiAttr(subsetId)}" data-modal-localize="text">${uiText(i18n.t('chat.characterMap.subset'))}</label>
@@ -87,7 +72,7 @@ const renderWorkbench = (modalId: string): TrustedHtml => {
             <div id="${uiAttr(modalUiId(modalId, 'status'))}" class="chat-character-map-status" aria-live="polite"></div>
             <div class="chat-character-map-results-surface" data-modal-localize="text">
                 ${renderModalLoadingState({ id: modalUiId(modalId, 'loading'), text: i18n.t('common.loading') })}
-                <div id="${uiAttr(modalUiId(modalId, 'error'))}" class="chat-character-map-error u-hidden">
+                <div id="${uiAttr(modalUiId(modalId, 'error'))}" class="chat-character-map-error u-hidden" data-presence data-presence-atomic>
                     <p data-modal-localize="text">${uiText(i18n.t('chat.characterMap.loadFailure'))}</p>
                     <button type="button" class="ui-button ui-variant-neutral" data-action="${uiAttr(CHARACTER_MAP_ACTIONS.RETRY)}" ${renderLabelAttributes(retryLabel)} data-modal-localize="text">${uiText(retryLabel)}</button>
                 </div>

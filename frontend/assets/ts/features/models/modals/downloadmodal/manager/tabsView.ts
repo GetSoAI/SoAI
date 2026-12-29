@@ -70,6 +70,7 @@ const renderConfirmButtonContent = (runtime: DownloadModalManagerRuntime, label:
 };
 
 const updateDownloadModalUI = (runtime: DownloadModalManagerRuntime, activeTab: string): void => {
+    if (activeTab !== 'provider') runtime.state.providerDiscoveryAbort?.abort();
     const modalId = runtime.modalId;
     const modalRoot = runtime.host.session.modals.requireElement(modalId);
     const canUseManual = runtime.host.session.isAdmin();
@@ -81,20 +82,13 @@ const updateDownloadModalUI = (runtime: DownloadModalManagerRuntime, activeTab: 
         const element = runtime.host.session.requireHTMLElement(modalUiSelector(modalId, token), modalRoot);
         runtime.host.view.toggleClassName(element, CSS_CLASSES.HIDDEN, hidden);
     };
-    const setActive = (token: string, active: boolean): void => {
-        const element = runtime.host.session.requireHTMLElement(modalUiSelector(modalId, token), modalRoot);
-        runtime.host.view.toggleClassName(element, CSS_CLASSES.ACTIVE, active);
-    };
-    setActive('download-tab', isDownload);
-    setActive('provider-tab', isProvider);
-    setActive('manual-tab', isManual);
-    setHidden('manual-tab', !canUseManual);
     const downloadTab = runtime.host.session.requireHTMLElement(modalUiSelector(modalId, 'download-tab'), modalRoot);
     const providerTab = runtime.host.session.requireHTMLElement(modalUiSelector(modalId, 'provider-tab'), modalRoot);
     const manualTab = runtime.host.session.requireHTMLElement(modalUiSelector(modalId, 'manual-tab'), modalRoot);
     const downloadPanel = runtime.host.session.requireHTMLElement(modalUiSelector(modalId, 'download-form'), modalRoot);
     const providerPanel = runtime.host.session.requireHTMLElement(modalUiSelector(modalId, 'provider-form'), modalRoot);
     const manualPanel = runtime.host.session.requireHTMLElement(modalUiSelector(modalId, 'manual-add-panel'), modalRoot);
+    updateTabAvailabilityState(manualTab, canUseManual);
     updateTabSelectionState(downloadTab, downloadPanel, isDownload);
     updateTabSelectionState(providerTab, providerPanel, isProvider);
     updateTabSelectionState(manualTab, manualPanel, isManual);
@@ -109,11 +103,6 @@ const updateDownloadModalUI = (runtime: DownloadModalManagerRuntime, activeTab: 
         runtime.host.view.updateText(runtime.host.session.requireHTMLElement(modalUiSelector(modalId, 'manual-discovery-text'), modalRoot), '');
         runtime.host.view.setUIValue(pathInput, '', { attribute: 'value' });
         setTooltipText(pathInput, '');
-    }
-    for (const token of ['manual-tab']) {
-        const element = runtime.host.session.requireHTMLElement(modalUiSelector(modalId, token), modalRoot);
-        runtime.host.view.updateAttribute(element, 'aria-hidden', canUseManual ? 'false' : 'true');
-        runtime.host.view.updateProperty(element, 'tabIndex', canUseManual ? 0 : -1);
     }
     for (const token of ['manual-discovery-button', 'manual-copy-path', 'manual-open-file-explorer']) {
         const element = runtime.host.session.requireHTMLElement(modalUiSelector(modalId, token), modalRoot);
@@ -151,12 +140,8 @@ const updateModalTabsVisibility = (runtime: DownloadModalManagerRuntime, autoSwi
     const modalRoot = runtime.host.session.modals.requireElement(modalId);
     const hasProviders = runtime.host.catalog.getProviderPlugins().length > 0;
     const providerTab = runtime.host.session.requireHTMLElement(modalUiSelector(modalId, 'provider-tab'), modalRoot);
-    const providerForm = runtime.host.session.requireHTMLElement(modalUiSelector(modalId, 'provider-form'), modalRoot);
     const manualTab = runtime.host.session.requireHTMLElement(modalUiSelector(modalId, 'manual-tab'), modalRoot);
     const canUseManual = runtime.host.session.isAdmin();
-    runtime.host.view.toggleClassName(providerTab, CSS_CLASSES.HIDDEN, !hasProviders);
-    runtime.host.view.toggleClassName(providerForm, CSS_CLASSES.HIDDEN, !hasProviders);
-    runtime.host.view.toggleClassName(manualTab, CSS_CLASSES.HIDDEN, !canUseManual);
     updateTabAvailabilityState(providerTab, hasProviders);
     updateTabAvailabilityState(manualTab, canUseManual);
     const confirmButton = runtime.host.session.requireHTMLElement(modalUiSelector(modalId, 'confirm-download'), modalRoot);

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { identitiesMatchActiveStatus, type ActiveChatStreamStatus, type ChatStreamStatusSnapshot } from '@features/chat/chatstreamservice/activeStreamStatus.ts';
+import { applySessionTokenRate } from '@features/chat/chatstreamservice/streamTokenRateState.ts';
 import { applyAssistantMessageSnapshot, applyStatusPreviewSnapshot, createActiveFollowerSession, fetchFollowerMessageSnapshot, isChatStreamSessionReplaced, sessionMatchesActiveStatus } from '@features/chat/chatstreamservice/activeStatusSessionState.ts';
 import { fetchCurrentChatStreamStatusSnapshot, resolveUncommittedStatusReconciliation } from '@features/chat/chatstreamservice/activeStatusAdmissionCommit.ts';
 import { finalizeInactiveFollowerFromHydratedMessage, finalizeInactiveOwnerSession, terminalizeInactiveFollower, waitForInactiveTerminalSnapshot, type ActiveStatusInactiveTransitionArguments, type InactiveTerminalizationResult } from '@features/chat/chatstreamservice/activeStatusInactiveTransition.ts';
@@ -212,6 +213,8 @@ const syncActiveFollower = async (inputArguments: ActiveStatusFollowerSyncArgume
                 if (applicationResult === 'terminal') {
                     return requireCanonicalMessageLoad('terminalized-session', 'busy');
                 }
+                delete current.assistantMessage.streamWaitTimingRecovery;
+                applySessionTokenRate(current, candidateStatus.tokenRate, true);
                 applyStatusPreviewSnapshot(candidateStatus, current.assistantMessage);
                 inputArguments.runtime.notify(current, { type: 'replay' });
                 return skipCanonicalMessageLoad('active-stream', 'busy');
@@ -235,6 +238,8 @@ const syncActiveFollower = async (inputArguments: ActiveStatusFollowerSyncArgume
                 } else if (applicationResult === 'terminal') {
                     return requireCanonicalMessageLoad('terminalized-session', 'busy');
                 }
+                delete current.assistantMessage.streamWaitTimingRecovery;
+                applySessionTokenRate(current, candidateStatus.tokenRate, true);
                 applyStatusPreviewSnapshot(candidateStatus, current.assistantMessage);
                 inputArguments.runtime.notify(current, { type: 'replay' });
                 return skipCanonicalMessageLoad('active-stream', 'busy');

@@ -19,7 +19,6 @@ const cloneTodo = (todo: AgentPlanStep[]): AgentPlanStep[] => {
 };
 
 const resetConversationAgentRealtimeState = (state: ChatPageAgentState): void => {
-    state.todoPanelCollapsed = true;
     state.canonicalTodo = [];
     state.canonicalTodoExplanation = null;
     state.canonicalTodoRevision = 0;

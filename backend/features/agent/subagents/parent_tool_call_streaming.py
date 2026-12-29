@@ -58,7 +58,7 @@ class SubagentParentToolCallStreamer:
             result_payload=result_payload,
             token_usage=token_usage,
         )
-        await self._core_streamer().finalize(
+        await self._core_streamer().update(
             status=status,
             duration_ms=max(0, int(duration_ms)),
             error_message=resolved_error_message,

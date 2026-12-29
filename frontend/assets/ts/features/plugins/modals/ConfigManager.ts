@@ -170,7 +170,6 @@ class ConfigManager {
         this.#formListenerDisposers = bindPluginConfigModalListeners({
             host: this.#host,
             form,
-            security: this.security,
             manager: this.#configurationManager,
             gpuBindingState,
             onFieldValueChanged: (key: string) => this.updateConfigFieldModifiedState(key),

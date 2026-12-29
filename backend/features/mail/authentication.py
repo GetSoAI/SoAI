@@ -27,6 +27,7 @@ async def resolve_mail_authentication(
         external_accounts=external_accounts,
         external_account=runtime_state.external_account,
         user_id=user_id,
+        service=runtime_state.protocol.upper(),
         missing_access_token_message="OAuth access token is not available.",
         build_xoauth2_sasl=True,
     )

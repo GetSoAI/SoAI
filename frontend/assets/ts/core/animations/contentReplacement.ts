@@ -12,38 +12,39 @@ interface ContentReplacement {
     commit(value: string): void;
     animation: Animation | null;
     timer: ReturnType<typeof setTimeout> | null;
-    phase: 'out' | 'in';
+    phase: 'out' | 'commit' | 'in';
     restingOpacity: string;
 }
 
 const replacements = new WeakMap<Element, ContentReplacement>();
 
-const replaceContentWithFade = (element: Element, value: string, commit: (value: string) => void, currentValue: string | null = element.textContent): boolean => {
+const clearReplacement = (state: ContentReplacement): void => {
+    if (state.timer !== null) clearTimeout(state.timer);
+    state.timer = null;
+    const animation = state.animation;
+    state.animation = null;
+    animation?.cancel();
+};
+
+const replaceContentWithFade = (element: Element, value: string, commit: (value: string) => void, currentValue: string | null = element.textContent, animate = true): boolean => {
     const current = replacements.get(element);
-    if ((current?.value ?? currentValue) === value) return false;
+    if (animate ? (current?.value ?? currentValue) === value : current === undefined && currentValue === value) return false;
     const view = element.ownerDocument.defaultView;
-    const style = view?.getComputedStyle(element);
-    const duration = isReducedAnimationScope(element) ? 0 : parseMaxCssDurationMs(style?.getPropertyValue('--motion-content-replacement-duration') ?? '');
-    const clear = (state: ContentReplacement): void => {
-        if (state.timer !== null) clearTimeout(state.timer);
-        state.timer = null;
-        const animation = state.animation;
-        state.animation = null;
-        animation?.cancel();
-    };
-    if (!element.isConnected || !view || duration === 0 || typeof element.animate !== 'function') {
+    const style = animate && element.isConnected && !isReducedAnimationScope(element) ? view?.getComputedStyle(element) : undefined;
+    const duration = parseMaxCssDurationMs(style?.getPropertyValue('--motion-content-replacement-duration') ?? '');
+    if (!view || duration === 0 || typeof element.animate !== 'function') {
         replacements.delete(element);
-        if (current) clear(current);
-        commit(value);
-        return true;
+        if (current) clearReplacement(current);
+        if (currentValue !== value) commit(value);
+        return currentValue !== value;
     }
     if (current?.phase === 'out') {
         current.value = value;
         current.commit = commit;
         return true;
     }
-    const opacity = style?.opacity ?? '1';
-    if (current) clear(current);
+    const opacity = current?.phase === 'commit' ? '0' : (style?.opacity ?? '1');
+    if (current) clearReplacement(current);
     const restingOpacity = current?.restingOpacity ?? view.getComputedStyle(element).opacity;
     const state: ContentReplacement = { value, commit, animation: null, timer: null, phase: 'out', restingOpacity };
     replacements.set(element, state);
@@ -61,9 +62,16 @@ const replaceContentWithFade = (element: Element, value: string, commit: (value:
         state.animation = animation;
         const finish = (): void => {
             if (replacements.get(element) !== state || state.animation !== animation) return;
-            clear(state);
+            clearReplacement(state);
             if (phase === 'out') {
-                state.commit(state.value);
+                state.phase = 'commit';
+                try {
+                    state.commit(state.value);
+                } catch (error) {
+                    if (replacements.get(element) === state) replacements.delete(element);
+                    throw error;
+                }
+                if (replacements.get(element) !== state) return;
                 play('in', '0', restingOpacity);
             } else {
                 replacements.delete(element);

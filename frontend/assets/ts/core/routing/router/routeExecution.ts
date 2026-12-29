@@ -2,16 +2,20 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { createAbortError, throwIfAborted } from '@core/errors/abort.ts';
+import { runCleanupStepCollectingFailure, throwCollectedCleanupFailures } from '@core/lifecycle/cleanup.ts';
+import { resolveReadySection } from '@core/pageTransitions.ts';
 import { createPageMountScope } from '@core/routing/pages/basepagecore/pageMountScope.ts';
 import type { RoutePane } from '@core/routing/router/RoutePane.ts';
-import type { RouterComponentLoader } from '@core/routing/router/componentLoader.ts';
+import { warmRouteData } from '@core/routing/router/routeDataWarmup.ts';
 import { resolveRouteDetails } from '@core/routing/router/actions.ts';
+import { isAuthRouteComponent } from '@core/routing/router/authRouteTarget.ts';
 import { normalizeNavigationRequest } from '@core/routing/router/navigationRequest.ts';
 import { resolveRouteTitle } from '@core/routing/router/navigation.ts';
+import { type RouterLifecycleDependencies, updateBodyPageClass } from '@core/routing/router/pageOutlet.ts';
 import { isSidebarServiceContract, resolveSidebarService } from '@core/routing/router/routerInternals.ts';
 import { acquireNavigationConnectionHold, releaseNavigationConnectionHold } from '@core/routing/router/routerConnectionHold.ts';
 import { runCommittedNavigationCleanup } from '@core/pageoutlet/actions.ts';
-import { createRouterLifecycleDependencies, executeNavigationRequest, type RouterPageRenderOptions } from '@core/routing/router/service.ts';
+import { executeNavigationRequest, type RouterPageRenderOptions } from '@core/routing/router/service.ts';
 import type { RouterDependencies } from '@core/routing/router/routerDependencies.ts';
 import type { NavigationContext, NavigationOptions, NavigationRequest, RouteDefinition, RouteParameters, SidebarComponentTargets, PageRouting } from '@core/routing/router/types.ts';
 
@@ -28,8 +32,9 @@ interface RouteExecutionDependencies {
     router: Pick<PageRouting, 'parseRoute' | 'getDefaultRoute'> & { ensureInitialized(): void };
     auth: RouterDependencies['auth'];
     navigationMiddleware: NavigationMiddlewareController;
-    componentLoader: RouterComponentLoader;
-    lifecycle: ReturnType<typeof createRouterLifecycleDependencies>;
+    streamManager: RouterDependencies['streamManager'];
+    errorHandler: RouterDependencies['errorHandler'];
+    lifecycle: RouterLifecycleDependencies;
     sectionTracker: { initialize(): void };
     sidebarTargets: SidebarComponentTargets;
     getSidebarService: RouterDependencies['getSidebarService'];
@@ -63,7 +68,7 @@ const executeRoutePaneNavigation = async (dependencies: RouteExecutionDependenci
                     };
                 },
                 authEpoch,
-                router: { parseRoute: (path: string) => dependencies.router.parseRoute(path), getDefaultRoute: () => dependencies.router.getDefaultRoute() },
+                router: { parseRoute: (path: string) => dependencies.router.parseRoute(path), getDefaultRoute: (signal) => dependencies.router.getDefaultRoute(signal) },
                 state: {
                     get presentation() {
                         return pane.presentation;
@@ -94,7 +99,7 @@ const executeRoutePaneNavigation = async (dependencies: RouteExecutionDependenci
                     }
                 },
                 runNavigationMiddleware: async (context: NavigationContext) => dependencies.navigationMiddleware.run(context),
-                preloadDependencies: async (route: RouteDefinition) => dependencies.componentLoader.preloadDependencies(route, signal),
+                warmRouteData: (route) => warmRouteData(dependencies.streamManager, dependencies.errorHandler, route, signal),
                 get pageOutlet() {
                     return pane.outlet;
                 },
@@ -104,8 +109,12 @@ const executeRoutePaneNavigation = async (dependencies: RouteExecutionDependenci
                 lifecycle: { ...dependencies.lifecycle, navigationPresentation: () => ({ paneId: pane.id, mountGeneration: pane.outlet.getPageHost().getCurrentMountScope()?.generation ?? null, focused: pane.presentation.isFocused() }) },
                 sectionTracker: dependencies.sectionTracker,
                 loadPageComponent: async (componentName: string, parameters: RouteParameters, renderOptions: RouterPageRenderOptions): Promise<boolean> => {
+                    const authPageMounted = isAuthRouteComponent(pane.outlet.peekPageHost()?.getCurrent()?.name ?? '');
+                    const outgoingRoute = pane.currentRoute && authPageMounted && dependencies.pagePanes.getFocusedPane() === pane && resolveReadySection(pane.outlet.getContainer()) ? (dependencies.router.parseRoute(pane.currentRoute)?.route ?? null) : null;
+                    let layoutPublished = false;
                     const rendered = await pane.outlet.render({
                         component: componentName,
+                        retainCurrentPresentation: outgoingRoute !== null,
                         createMountScope: (binding) =>
                             createPageMountScope({
                                 type: 'pane',
@@ -124,11 +133,18 @@ const executeRoutePaneNavigation = async (dependencies: RouteExecutionDependenci
                                 placement?.publication.commit();
                                 renderOptions.mountPublication.commit();
                                 if (!pane.setNavigationCommitted(signal, true)) throw createAbortError('Navigation lost its native commit owner');
+                                if (outgoingRoute && dependencies.pagePanes.getFocusedPane() === pane) {
+                                    layoutPublished = true;
+                                    updateBodyPageClass(dependencies.lifecycle, renderOptions.route);
+                                }
                             },
                             rollback: () => {
                                 pane.setNavigationCommitted(signal, false);
-                                renderOptions.mountPublication.rollback();
-                                placement?.publication.rollback();
+                                const failures: Error[] = [];
+                                if (layoutPublished && outgoingRoute) runCleanupStepCollectingFailure(() => updateBodyPageClass(dependencies.lifecycle, outgoingRoute), failures);
+                                runCleanupStepCollectingFailure(renderOptions.mountPublication.rollback, failures);
+                                runCleanupStepCollectingFailure(() => placement?.publication.rollback(), failures);
+                                throwCollectedCleanupFailures(failures);
                             }
                         },
                         afterCommit: async (previousContainer) => {

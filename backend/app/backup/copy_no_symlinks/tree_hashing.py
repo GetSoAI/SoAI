@@ -1,4 +1,4 @@
-"""SoAI - Secure directory hashing (no symlinks) [backend/app/backup/copy_no_symlinks/tree_hashing.py]"""
+"""SoAI - Secure directory hashing without following links [backend/app/backup/copy_no_symlinks/tree_hashing.py]"""
 # SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 from __future__ import annotations
@@ -11,9 +11,10 @@ from app.backup.copy_no_symlinks.file_copy import sync_copy_file_and_hash_no_sym
 from app.backup.copy_no_symlinks.tree_hash_format import (
     update_tree_hasher_for_relative_directory,
     update_tree_hasher_for_relative_file,
+    update_tree_hasher_for_relative_link,
 )
 from core.errors.exceptions import ValidationError
-from core.filesystem.directory_walk import raise_directory_walk_error
+from core.filesystem.directory_walk import raise_directory_walk_error, take_directory_links
 from core.filesystem.path_coercion import normalize_filesystem_path
 from files.archive import sync_raise_if_symlink
 
@@ -47,16 +48,18 @@ def sync_hash_directory_no_symlinks(
             )
         )
         check_deadline(deadline_monotonic, context=f"hash_dir:{root}")
-        dir_names.sort()
-        file_names.sort()
+        link_names = take_directory_links(filesystem_root, dir_names, file_names)
         relative_root = os.path.relpath(root, source_root)
         if relative_root == ".":
             relative_root = ""
         if relative_root:
             update_tree_hasher_for_relative_directory(dir_hasher, relative_root)
-        for directory_name in dir_names:
-            directory_path = os.path.join(root, directory_name)
-            sync_raise_if_symlink(directory_path, context="tree hash entry")
+        for link_name in link_names:
+            update_tree_hasher_for_relative_link(
+                dir_hasher,
+                os.path.join(relative_root, link_name),
+                os.readlink(os.path.join(filesystem_root, link_name)),
+            )
         for file_name in file_names:
             source_file = os.path.join(root, file_name)
             relative_file = os.path.relpath(source_file, source_root)

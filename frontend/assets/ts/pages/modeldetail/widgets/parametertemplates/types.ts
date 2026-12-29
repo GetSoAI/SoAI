@@ -3,7 +3,7 @@
 
 import type { JsonArray, JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 
-type BooleanInputProps = { id: string; key: string; value: string | boolean | null | undefined };
+type BooleanInputProps = { automatic?: boolean | undefined; id: string; key: string; value: string | boolean | null | undefined };
 
 type NumericInputProps = {
     id: string;
@@ -15,12 +15,7 @@ type NumericInputProps = {
     placeholder?: string | undefined;
 };
 
-type ChoiceInputProps = {
-    id: string;
-    key: string;
-    value: JsonValue | undefined;
-    choices?: JsonValue[];
-};
+type ChoiceInputProps = { automatic?: boolean | undefined; id: string; key: string; value: JsonValue | undefined; choices?: JsonValue[] };
 
 type TextInputProps = {
     id: string;

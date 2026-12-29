@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from core.agent.turn_record_fields import read_turn_optional_text
 from core.automation.automation_identifiers import build_automation_run_cancellation_id
 from core.errors.exceptions import ConflictError
+from core.mcp.owner_keys import build_openai_conversation_owner_key
 from core.tasks.cancellation import publish_cancel
 from core.timing.constants import CONTROL_TIMEOUT_SEC, TIGHT_POLL_INTERVAL_SEC
 
@@ -163,6 +164,77 @@ async def _cancel_snapshot_execution(
             published_cancellation_ids.add(cancellation_id)
 
 
+async def _close_conversation_shell_sessions(
+    *,
+    api_context: ApiContext,
+    user_id: int,
+    conv_ids: tuple[str, ...],
+    include_watched_sessions: bool,
+) -> None:
+    utility_tools = api_context.dependencies.mcp_server.utility_tools
+    service = utility_tools.shell_background_service
+    if service is None:
+        return
+    for conv_id in conv_ids:
+        await service.close_conversation_shell_sessions(
+            runtime_sessions=utility_tools.runtime_sessions,
+            terminal=utility_tools.terminal,
+            owner_key=build_openai_conversation_owner_key(user_id=user_id, conv_id=conv_id),
+            include_watched_sessions=include_watched_sessions,
+        )
+
+
+async def _publish_cancellations_until_quiet(
+    *,
+    request: Request,
+    api_context: ApiContext,
+    user_id: int,
+    conv_ids: tuple[str, ...],
+    reason: str,
+    timeout_seconds: float,
+) -> None:
+    snapshots = await _load_execution_snapshots(
+        api_context=api_context,
+        conv_ids=conv_ids,
+        user_id=user_id,
+    )
+    published_cancellation_ids: set[str] = set()
+    await _cancel_snapshot_execution(
+        request=request,
+        api_context=api_context,
+        snapshots=snapshots,
+        reason=reason,
+        published_cancellation_ids=published_cancellation_ids,
+    )
+    await _close_conversation_shell_sessions(
+        api_context=api_context,
+        user_id=user_id,
+        conv_ids=conv_ids,
+        include_watched_sessions=False,
+    )
+    if not any(snapshot.active for snapshot in snapshots):
+        return
+    deadline = time.monotonic() + max(0.0, timeout_seconds)
+    while time.monotonic() < deadline:
+        await asyncio.sleep(TIGHT_POLL_INTERVAL_SEC)
+        snapshots = await _load_execution_snapshots(
+            api_context=api_context,
+            conv_ids=conv_ids,
+            user_id=user_id,
+        )
+        await _cancel_snapshot_execution(
+            request=request,
+            api_context=api_context,
+            snapshots=snapshots,
+            reason=reason,
+            published_cancellation_ids=published_cancellation_ids,
+        )
+        if not any(snapshot.active for snapshot in snapshots):
+            return
+    active_ids = ", ".join(snapshot.conv_id for snapshot in snapshots if snapshot.active)
+    raise ConflictError(f"Conversation execution did not quiesce before deletion: {active_ids}")
+
+
 async def quiesce_conversations_before_deletion(
     *,
     request: Request,
@@ -177,37 +249,24 @@ async def quiesce_conversations_before_deletion(
     )
     if not deduplicated_conv_ids:
         return
-    snapshots = await _load_execution_snapshots(
-        api_context=api_context,
-        conv_ids=deduplicated_conv_ids,
-        user_id=user_id,
-    )
-    published_cancellation_ids: set[str] = set()
-    await _cancel_snapshot_execution(
-        request=request,
-        api_context=api_context,
-        snapshots=snapshots,
-        reason=reason,
-        published_cancellation_ids=published_cancellation_ids,
-    )
-    if not any(snapshot.active for snapshot in snapshots):
-        return
-    deadline = time.monotonic() + max(0.0, timeout_seconds)
-    while time.monotonic() < deadline:
-        await asyncio.sleep(TIGHT_POLL_INTERVAL_SEC)
-        snapshots = await _load_execution_snapshots(
-            api_context=api_context,
-            conv_ids=deduplicated_conv_ids,
-            user_id=user_id,
-        )
-        await _cancel_snapshot_execution(
+    shell_service = api_context.dependencies.mcp_server.utility_tools.shell_background_service
+    if shell_service is not None:
+        shell_service.begin_conversation_shell_teardown(deduplicated_conv_ids)
+    try:
+        await _publish_cancellations_until_quiet(
             request=request,
             api_context=api_context,
-            snapshots=snapshots,
+            user_id=user_id,
+            conv_ids=deduplicated_conv_ids,
             reason=reason,
-            published_cancellation_ids=published_cancellation_ids,
+            timeout_seconds=timeout_seconds,
         )
-        if not any(snapshot.active for snapshot in snapshots):
-            return
-    active_ids = ", ".join(snapshot.conv_id for snapshot in snapshots if snapshot.active)
-    raise ConflictError(f"Conversation execution did not quiesce before deletion: {active_ids}")
+        await _close_conversation_shell_sessions(
+            api_context=api_context,
+            user_id=user_id,
+            conv_ids=deduplicated_conv_ids,
+            include_watched_sessions=True,
+        )
+    finally:
+        if shell_service is not None:
+            shell_service.end_conversation_shell_teardown(deduplicated_conv_ids)

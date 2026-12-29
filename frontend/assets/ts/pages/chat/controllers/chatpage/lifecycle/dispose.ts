@@ -46,7 +46,6 @@ const disposeUiControllerGroup = (page: ChatPageDisposeSource): void => {
     page.configurationRuntime.disposeConversationSettings();
     page.conversationToolbarSession.dispose();
     page.promptPickerSession.dispose();
-    page.modelSession.dispose();
     page.lifecycleResources.detachAction = disposeChatController(page.lifecycleResources.detachAction);
 };
 
@@ -55,6 +54,7 @@ const disposeChatPageLifecycle = (page: ChatPageDisposeSource): void => {
     page.taskScope.dispose();
     page.configurationSession.dispose();
     page.configurationRuntime.optionalConfiguration()?.dispose();
+    page.modelSession.dispose();
     disposePrimaryControllerGroup(page);
     page.pageDom.optional(CHAT_SELECTORS.SEARCH_CONTAINER)?.remove();
     page.viewState.searchUiHost = null;

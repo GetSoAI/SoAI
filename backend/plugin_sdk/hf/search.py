@@ -18,6 +18,7 @@ from plugin_sdk.hf.client import (
     hf_fetch_repo_variants,
     hf_prepare_headers,
 )
+from plugin_sdk.hf.model_card import hf_fetch_model_description
 from plugin_sdk.hf.types import (
     RemoteModelSearchError,
     RemoteModelSearchResult,
@@ -175,7 +176,8 @@ async def hf_model_search(
         if not catalog_tasks:
             return []
 
-        semaphore = asyncio.Semaphore(6)
+        variant_slots = asyncio.Semaphore(6)
+        description_slots = asyncio.Semaphore(6)
 
         async def enrich(repo_id: str, entry: JSONDict) -> RemoteModelSearchResult | None:
             variants: list[RemoteModelSearchVariant] = []
@@ -203,7 +205,7 @@ async def hf_model_search(
                 ):
                     return None
             try:
-                async with semaphore:
+                async with variant_slots:
                     variants = await hf_fetch_repo_variants(
                         client,
                         repo_id,
@@ -239,8 +241,10 @@ async def hf_model_search(
                 tags.append(pipeline_tag)
             card_data = entry.get("cardData")
             summary = entry.get("description")
-            if isinstance(card_data, dict) and (not summary):
+            summary_text = _collapse_whitespace(summary) if isinstance(summary, str) else None
+            if isinstance(card_data, dict) and not summary_text:
                 summary = card_data.get("summary")
+                summary_text = _collapse_whitespace(summary) if isinstance(summary, str) else None
             metadata_payload: JSONDict = {
                 "author": entry.get("author"),
                 "sha": entry.get("sha"),
@@ -250,7 +254,16 @@ async def hf_model_search(
                 metadata_payload["model_types"] = list(normalized_model_types)
             name_value = entry.get("modelId") or entry.get("id") or repo_id
             name = str(name_value).strip() or repo_id
-            summary_text = summary if isinstance(summary, str) else None
+            if not summary_text:
+                async with description_slots:
+                    summary_text = await hf_fetch_model_description(
+                        client,
+                        repo_id,
+                        headers,
+                        branch=branch,
+                        timeout=timeout,
+                        logger=trace_logger,
+                    )
             score_value = entry.get("likes") or entry.get("downloads")
             score: int | None = None
             if isinstance(score_value, int | float | str):

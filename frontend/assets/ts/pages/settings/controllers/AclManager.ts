@@ -114,7 +114,6 @@ class AclManager {
             this.#availability.set(markSettingsCapabilityReady());
             this.#syncCheckboxDefaults(root);
             this.#syncAllActionDirtyStates(root);
-            this.#host.feedback.show(i18n.t('settings.acl.notifications.saveSuccess'), 'success');
             this.#host.notifySaveChanged();
             dispatchCustomEvent('soai:search:request-refresh', {});
         });

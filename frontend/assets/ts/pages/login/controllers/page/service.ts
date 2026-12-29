@@ -1,9 +1,11 @@
 /* SoAI - Login page service [frontend/assets/ts/pages/login/controllers/page/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { updateCallout } from '@core/ui/callout.ts';
 import { getBranding } from '@core/branding/public.ts';
 import { readTrimmedInputValue } from '@core/dom/formValues.ts';
 import { getRequestAnimationFrame } from '@core/environment/public.ts';
+import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { AUTH_ROUTE_WIZARD } from '@core/routing/router/authRouteTarget.ts';
 import { scrollElementIntoView } from '@core/scroll.ts';
@@ -109,7 +111,7 @@ const redirectLoginToWizardIfNeeded = async (page: LoginPageHost): Promise<boole
     if (auth?.checkWizardStatus && isFunction(auth.checkWizardStatus)) {
         const needsWizard = await auth.checkWizardStatus();
         if (needsWizard) {
-            await page.router.navigate(AUTH_ROUTE_WIZARD, { replace: true });
+            terminateHandledPromise(page.router.navigate(AUTH_ROUTE_WIZARD, { replace: true }));
             return true;
         }
     }
@@ -129,13 +131,14 @@ const setLoginDisabled = (ui: LoginUiRefs, disabled: boolean): void => {
 };
 
 const updateLoginStatusMessage = (page: LoginPageHost, ui: LoginUiRefs, message = '', type: 'error' | 'success' = 'error'): void => {
-    page.pageDom.updateText(ui.loginError, message);
-    page.pageDom.removeClass(ui.loginError, ['login-success', 'form-disclaimer', 'form-disclaimer-error', 'u-hidden']);
-    if (message) {
-        page.pageDom.addClass(ui.loginError, type === 'success' ? 'login-success' : ['form-disclaimer', 'form-disclaimer-error']);
-    } else {
-        page.pageDom.addClass(ui.loginError, ['form-disclaimer', 'form-disclaimer-error', 'u-hidden']);
-    }
+    updateCallout(ui.loginError, Boolean(message), () => {
+        page.pageDom.updateText(ui.loginError, message);
+        const success = Boolean(message) && type === 'success';
+        ui.loginError.classList.toggle('login-success', success);
+        ui.loginError.classList.toggle('form-disclaimer', !success);
+        ui.loginError.classList.toggle('form-disclaimer-error', !success);
+        ui.loginError.classList.toggle('u-hidden', !message);
+    });
     if (message) {
         scrollElementIntoView(ui.loginError, { behavior: 'smooth', block: 'nearest' });
     }

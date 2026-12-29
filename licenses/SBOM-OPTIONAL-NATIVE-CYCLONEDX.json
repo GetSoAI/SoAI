@@ -1,0 +1,236 @@
+{
+  "bomFormat": "CycloneDX",
+  "components": [
+    {
+      "bom-ref": "pkg:conda/conda-forge/libsndfile@1.2.2",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/libsndfile/libsndfile"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "LGPL-2.1-or-later"
+          }
+        }
+      ],
+      "name": "libsndfile",
+      "properties": [
+        {
+          "name": "soai:delivery",
+          "value": "MeloTTS managed Linux native environment"
+        }
+      ],
+      "purl": "pkg:conda/conda-forge/libsndfile@1.2.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.2.2"
+    },
+    {
+      "bom-ref": "pkg:conda/conda-forge/gcc_linux-aarch64@13.4.0",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/conda-forge/ctng-compiler-activation-feedstock"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "name": "gcc_linux-aarch64",
+      "properties": [
+        {
+          "name": "soai:delivery",
+          "value": "vLLM managed Linux compiler environment"
+        }
+      ],
+      "purl": "pkg:conda/conda-forge/gcc_linux-aarch64@13.4.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "13.4.0"
+    },
+    {
+      "bom-ref": "pkg:conda/conda-forge/gxx_linux-aarch64@13.4.0",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/conda-forge/ctng-compiler-activation-feedstock"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "name": "gxx_linux-aarch64",
+      "properties": [
+        {
+          "name": "soai:delivery",
+          "value": "vLLM managed Linux compiler environment"
+        }
+      ],
+      "purl": "pkg:conda/conda-forge/gxx_linux-aarch64@13.4.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "13.4.0"
+    },
+    {
+      "bom-ref": "pkg:conda/conda-forge/sysroot_linux-aarch64@2.28",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/conda-forge/linux-sysroot-feedstock"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "LGPL-2.0-or-later AND LGPL-2.0-or-later WITH exceptions AND GPL-2.0-or-later; some 2.28 builds additionally declare MPL-2.0"
+          }
+        }
+      ],
+      "name": "sysroot_linux-aarch64",
+      "properties": [
+        {
+          "name": "soai:delivery",
+          "value": "vLLM managed Linux compiler environment"
+        }
+      ],
+      "purl": "pkg:conda/conda-forge/sysroot_linux-aarch64@2.28",
+      "scope": "optional",
+      "type": "library",
+      "version": "2.28"
+    },
+    {
+      "bom-ref": "pkg:conda/conda-forge/gcc_linux-64@13.4.0",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/conda-forge/ctng-compiler-activation-feedstock"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "name": "gcc_linux-64",
+      "properties": [
+        {
+          "name": "soai:delivery",
+          "value": "vLLM managed Linux compiler environment"
+        }
+      ],
+      "purl": "pkg:conda/conda-forge/gcc_linux-64@13.4.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "13.4.0"
+    },
+    {
+      "bom-ref": "pkg:conda/conda-forge/gxx_linux-64@13.4.0",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/conda-forge/ctng-compiler-activation-feedstock"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "name": "gxx_linux-64",
+      "properties": [
+        {
+          "name": "soai:delivery",
+          "value": "vLLM managed Linux compiler environment"
+        }
+      ],
+      "purl": "pkg:conda/conda-forge/gxx_linux-64@13.4.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "13.4.0"
+    },
+    {
+      "bom-ref": "pkg:conda/conda-forge/sysroot_linux-64@2.28",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/conda-forge/linux-sysroot-feedstock"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "LGPL-2.0-or-later AND LGPL-2.0-or-later WITH exceptions AND GPL-2.0-or-later; some 2.28 builds additionally declare MPL-2.0"
+          }
+        }
+      ],
+      "name": "sysroot_linux-64",
+      "properties": [
+        {
+          "name": "soai:delivery",
+          "value": "vLLM managed Linux compiler environment"
+        }
+      ],
+      "purl": "pkg:conda/conda-forge/sysroot_linux-64@2.28",
+      "scope": "optional",
+      "type": "library",
+      "version": "2.28"
+    },
+    {
+      "bom-ref": "pkg:conda/conda-forge/libnuma@2.0.19",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/numactl/numactl"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "LGPL-2.1-only"
+          }
+        }
+      ],
+      "name": "libnuma",
+      "properties": [
+        {
+          "name": "soai:delivery",
+          "value": "vLLM managed Linux native environment"
+        }
+      ],
+      "purl": "pkg:conda/conda-forge/libnuma@2.0.19",
+      "scope": "optional",
+      "type": "library",
+      "version": "2.0.19"
+    }
+  ],
+  "metadata": {
+    "component": {
+      "name": "SoAI",
+      "type": "application",
+      "version": "2.0.0"
+    },
+    "properties": [
+      {
+        "name": "soai:scope",
+        "value": "Explicit optional native Conda dependencies of the bundled MeloTTS and vLLM plugins"
+      }
+    ]
+  },
+  "specVersion": "1.6",
+  "version": 1
+}

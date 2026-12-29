@@ -11,9 +11,12 @@ from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.concurrency.bounded_blocking import BoundedBlockingPool, shutdown_bounded_pool_executor
 from core.config.protocols import ConfigProtocol
 from core.di.validation import require_dependencies
-from core.errors.exceptions import StateError, ValidationError
+from core.errors.exceptions import FeatureDisabledError, StateError, ValidationError
+from core.errors.payload import ErrorPublicPayload
+from core.errors.public_projection import apply_public_error_payload
 from core.logging.banner import LogBannerSystem, get_colorized_ascii_banner_lines
 from core.logging.configuration_constants import DEFAULT_MAIN_LOG_FILENAME
 from core.logging.formatter_support import ROOT_LOGGER_NAME
@@ -47,6 +50,8 @@ _UTILS_AVAILABLE = True
 
 @dataclass(frozen=True, slots=True)
 class LoggingManagerDependencies:
+    history_pool: BoundedBlockingPool | None = None
+
     def __post_init__(self) -> None:
         require_dependencies(owner="LoggingManagerDependencies")
 
@@ -160,7 +165,19 @@ class LoggingManager:
         idle_ping_interval: float = 0.2,
         min_batch_interval: float = 0.0,
         history_limit: int | None = None,
+        minimum_level: str | None = None,
+        scoped: bool = False,
     ) -> AsyncGenerator[JSONDict]:
+        if scoped and not self.config_logging_enabled:
+            disabled_error = FeatureDisabledError("Core logging is disabled by configuration.")
+            apply_public_error_payload(
+                disabled_error,
+                ErrorPublicPayload(
+                    code="feature_disabled",
+                    message="Core logging is disabled. Enable logging in settings and restart SoAI.",
+                ),
+            )
+            raise disabled_error
         if self.disabled:
             raise StateError("Logging manager is disabled.")
         if not self.config_logging_enabled:
@@ -179,9 +196,16 @@ class LoggingManager:
             idle_ping_interval=idle_ping_interval,
             min_batch_interval=min_batch_interval,
             history_limit=history_limit,
+            minimum_level=minimum_level,
+            scoped=scoped,
+            history_pool=self._deps.history_pool,
             get_current_handler=current_handler_getter,
         ):
             yield payload
+
+    def shutdown_history(self) -> None:
+        if self._deps.history_pool is not None:
+            shutdown_bounded_pool_executor(self._deps.history_pool)
 
     def attach_streaming_handler_to_plugin(self, plugin_name: str, config: ConfigProtocol) -> None:
         attach_streaming_handler_to_plugin(

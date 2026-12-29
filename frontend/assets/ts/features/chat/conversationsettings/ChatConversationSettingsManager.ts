@@ -19,7 +19,7 @@ import type { ChatConversationSettingsManagerDependencies, ConversationSettingsS
 import { CHAT_CONFIGURATION_MODAL_ID, CHAT_MCP_DEFAULT_TOOLS_MODAL_ID } from '@features/chat/modals/constants.ts';
 import type { ConversationModelSettingsUpdate } from '@core/chat/executionSettingsTypes.ts';
 import { resolveMcpParameterDefaults } from '@features/chat/conversationsettings/mcpconversationsettingscontroller/mcpPresetStaging.ts';
-import type { ChatPresetSections } from '@core/api/contracts/webuiChatPresetContractTypes.ts';
+import type { ChatPresetSections } from '@core/api/contracts/webuiChatPresetContracts.ts';
 import type { ChatParameters } from '@core/chat/parameters/types.ts';
 import { buildConversationSettingsSavePlan } from '@features/chat/conversationsettings/conversationSettingsSavePlan.ts';
 import { resolveInitialToolTab } from '@features/chat/conversationsettings/mcpconversationsettingscontroller/actions.ts';

@@ -39,6 +39,8 @@ def build_response_input_items(input_value: JSONValue) -> tuple[JSONDict, ...]:
         copied = dict(item_dict)
         item_id_value = copied.get("id")
         if not (isinstance(item_id_value, str) and item_id_value.strip()):
+            if copied.get("type") == "item_reference":
+                raise ValidationError("item_reference.id must be a nonblank string.")
             copied["id"] = create_prefixed_hex_id("item")
         normalized.append(copied)
     return tuple(normalized)

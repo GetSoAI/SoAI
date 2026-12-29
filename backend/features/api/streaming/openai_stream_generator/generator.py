@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
 from core.errors.exception_logging import log_exception
-from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
+from core.errors.unexpected_exceptions import TERMINAL_RUNTIME_EXCEPTIONS
 from core.events.types_base import Event
 from core.logging.trace import get_logger
 from core.openai.sse_events import format_openai_stream_error_chunk
@@ -181,8 +181,7 @@ async def create_stream_generator(
             allow_image_events=allow_image_events,
         ):
             yield stream_bytes
-    except HANDLED_RUNTIME_EXCEPTIONS as exception:
-        state.is_stream_successful = False
+    except TERMINAL_RUNTIME_EXCEPTIONS as exception:
         log_exception(
             logger,
             exception,
@@ -190,6 +189,9 @@ async def create_stream_generator(
             trace_id=trace_id,
             operation=OPERATION,
         )
+        if state.is_done_sent:
+            return
+        state.is_stream_successful = False
         async for chunk in send_error(
             "An unexpected server error occurred in the stream generator.",
             "server_error",

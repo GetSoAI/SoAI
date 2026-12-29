@@ -79,7 +79,8 @@ def _provider_mutation_outcome_from_row(
         return None
     if row["owner_id"] != owner_id:
         raise PermissionError("Provider mutation identity belongs to another owner.")
-    expected = (operation_type, plugin_name, provider_id, expected_revision, request_digest)
+    target_id = row["provider_id"] if operation_type == "create" else provider_id
+    expected = (operation_type, plugin_name, target_id, expected_revision, request_digest)
     persisted = tuple(
         row[field_name]
         for field_name in (

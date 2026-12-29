@@ -27,7 +27,10 @@ def build_browser_eval_tool_definitions() -> dict[str, JSONDict]:
     return {
         "browser_eval": {
             "title": "Browser Eval",
-            "description": "Evaluate JavaScript in the active page (must be enabled via TOOLS.MCP.BROWSER.JS_EVAL_ENABLED).",
+            "description": (
+                "Evaluate a JavaScript function body in the active page. Use return for a result. "
+                "Requires TOOLS.MCP.BROWSER.JS_EVAL_ENABLED."
+            ),
             "icons": icons,
             "input_schema": {
                 "type": "object",

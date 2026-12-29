@@ -8,7 +8,9 @@ import { i18n } from '@core/i18n/index.ts';
 import type { McpConfig, McpFormCatalog, McpFormValues, McpToolMode } from '@core/mcp/configTypes.ts';
 import { isMcpToolServerEnabled } from '@core/mcp/serverSettings.ts';
 import { applyMcpToolGroupToggle } from '@core/mcp/toolGroupToggle.ts';
-import { renderMcpToolModeGroups } from '@core/mcp/toolModeRendering.ts';
+import { renderMcpToolModeGroups, selectMcpToolMode } from '@core/mcp/toolModeRendering.ts';
+import { resolveMcpToolsForMode } from '@core/mcp/toolModeSelection.ts';
+import { syncMcpToolSearchSelection, TOOL_SCHEMA_SEARCH_NAME } from '@core/mcp/toolSearchSelection.ts';
 import { filterMcpToolGroupTools } from '@core/mcp/toolSearchFilter.ts';
 import { toTrustedHtml, type TrustedHtml } from '@core/security/public.ts';
 import { createToggleSwitch, updateToggleLabel } from '@core/toggleSwitch.ts';
@@ -162,10 +164,10 @@ class McpFormController {
             return;
         }
         if (eventType === 'click' && action === actions.toolModeSelect) {
-            const mode = requireTrimmedDataAttribute(element, 'toolMode', 'MCP tool mode');
+            const mode = requireTrimmedDataAttribute(element, 'segmentedValue', 'MCP tool mode');
             if (mode !== 'default' && mode !== 'plan' && mode !== 'execute') throw new Error('MCP tool mode is invalid');
+            selectMcpToolMode(this.#options.toolsList, mode);
             this.#activeToolMode = mode;
-            this.#render();
             return;
         }
         if (eventType === 'click' && action === actions.toolGroupToggle) {
@@ -195,6 +197,7 @@ class McpFormController {
             if (mode === 'default') this.#config.defaultTools = next;
             if (mode === 'plan') this.#config.planTools = next;
             if (mode === 'execute') this.#config.executeTools = next;
+            this.#applyAvailability(this.#config.serverConfigs);
             return true;
         }
         if (element.classList.contains('mcp-tools-enabled-toggle')) {
@@ -215,6 +218,11 @@ class McpFormController {
 
     #applyAvailability(serverConfigs: Record<string, boolean>): void {
         applyMcpServerAvailability(this.#options.root, serverConfigs, this.#readOnly);
+        const requiredModes = syncMcpToolSearchSelection(this.#options.root, serverConfigs, this.#readOnly);
+        for (const mode of requiredModes) {
+            const selected = resolveMcpToolsForMode(this.#config, mode);
+            if (!selected.includes(TOOL_SCHEMA_SEARCH_NAME)) selected.push(TOOL_SCHEMA_SEARCH_NAME);
+        }
     }
 
     #syncTopLevelToggles(): void {

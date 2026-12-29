@@ -166,6 +166,7 @@ class ConcurrentModalManager {
             const runtimeError = ensureError(error);
             errorHandler.error('ConcurrentController', i18n.t('plugins.notifications.concurrentPluginsSaveFailed'), runtimeError);
             this.#host.view.showNotification(i18n.t('plugins.notifications.concurrentPluginsSaveFailed'), 'error');
+            return;
         }
         this.#host.state.setMaxConcurrentPlugins(parsedValue);
         this.#host.state.setCoreConfigCache(buildConcurrentCoreConfigCache(this.#host.state.getCoreConfigCache(), parsedValue));

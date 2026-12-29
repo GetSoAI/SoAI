@@ -22,6 +22,8 @@ class DatabasePluginCloneTransactionsProtocol(Protocol):
     async def get_committed_for_target(
         self,
         target_plugin_name: str,
+        *,
+        recovery_only: bool = False,
     ) -> CloneTransactionRecord | None: ...
 
     async def get_target_owner(self, target_plugin_name: str) -> str | None: ...

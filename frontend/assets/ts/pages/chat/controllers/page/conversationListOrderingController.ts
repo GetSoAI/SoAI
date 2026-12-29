@@ -5,7 +5,7 @@ import { parseConversationId } from '@core/chat/conversationIdentifier.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { matchesSearchFilterQuery } from '@core/search/searchQuery.ts';
 import { compareConversationRecency, isMessagingAccountConversation, resolveConversationDisplayTitleFromConversation, type Conversation } from '@features/chat/public.ts';
-import type { ChatConversationStateHost } from '@pages/chat/state/ChatConversationStateManager.ts';
+import type { ChatConversationStateHost, PeopleRow } from '@pages/chat/state/ChatConversationStateManager.ts';
 import type { ChatSettingsStateHost } from '@pages/chat/state/ChatSettingsStateManager.ts';
 import type { ChatViewStateHost } from '@pages/chat/state/ChatViewStateManager.ts';
 import type { ConversationDeleteFallbackSnapshot } from '@pages/chat/controllers/chatconversationactionscontroller/contracts.ts';
@@ -25,32 +25,39 @@ const UNFILTERED_CONVERSATION_LIST_FILTERS: ConversationListFilters = {
     hideMessagingConversations: false
 };
 
-const compareVisibleConversationOrder = (host: ConversationListOrderingHost, left: Conversation, right: Conversation): number => {
-    if (host.viewState.showFavoritesAtTop) {
-        const leftFavorite = left.isFavorite === true;
-        const rightFavorite = right.isFavorite === true;
-        if (leftFavorite && !rightFavorite) {
-            return -1;
+const favoritePriority = (host: ConversationListOrderingHost, favorite?: boolean): number => Number(host.viewState.showFavoritesAtTop && favorite === true);
+
+const compareVisibleConversationOrder = (host: ConversationListOrderingHost, left: Conversation, right: Conversation): number => favoritePriority(host, right.isFavorite) - favoritePriority(host, left.isFavorite) || compareConversationRecency(left, right);
+
+const matchesSidebarIdentity = (host: ConversationListOrderingHost, key: string, id: string, referencedConversationId: string | null): boolean | null => {
+    const rename = host.conversationState.conversationRenameState;
+    if (!host.viewState.searchQueryLower || (rename?.scope === 'sidebar' && rename.conversationId === key)) return true;
+    return referencedConversationId === null ? null : referencedConversationId === id;
+};
+
+const resolveSidebarPeopleOrder = (host: ConversationListOrderingHost): PeopleRow[] => {
+    const referenced = parseConversationId(host.viewState.searchQuery);
+    if (!referenced && host.settings.parameters.hidePeopleConversations) return [];
+    const rows: PeopleRow[] = [];
+    const regular: PeopleRow[] = [];
+    for (const row of host.conversationState.peopleRows) {
+        if (!row.threadId) {
+            rows.push(...regular);
+            if (!referenced) rows.push(row);
+            regular.length = 0;
+            continue;
         }
-        if (!leftFavorite && rightFavorite) {
-            return 1;
-        }
+        if (!(matchesSidebarIdentity(host, row.key, row.threadId, referenced) ?? matchesSearchFilterQuery(row.title, host.viewState.searchQueryLower))) continue;
+        if (favoritePriority(host, row.favorite)) rows.push(row);
+        else regular.push(row);
     }
-    return compareConversationRecency(left, right);
+    return rows.concat(regular);
 };
 
 const conversationMatchesSearch = (host: ConversationListOrderingHost, conversation: Conversation, referencedConversationId: string | null): boolean => {
+    const match = matchesSidebarIdentity(host, conversation.id, conversation.id, referencedConversationId);
+    if (match !== null) return match;
     const query = host.viewState.searchQueryLower;
-    if (!query) {
-        return true;
-    }
-    const renameConversationId = host.conversationState.conversationRenameState?.scope === 'sidebar' ? host.conversationState.conversationRenameState.conversationId : null;
-    if (renameConversationId === conversation.id) {
-        return true;
-    }
-    if (referencedConversationId !== null) {
-        return referencedConversationId === conversation.id;
-    }
     const title = resolveConversationDisplayTitleFromConversation(conversation, i18n.t('chat.conversation.untitled'));
     if (matchesSearchFilterQuery(title, query)) {
         return true;
@@ -158,5 +165,5 @@ const resolveConversationDeleteFallbackId = (snapshot: ConversationDeleteFallbac
     return firstRemainingId(snapshot.preferredUnarchivedConversationIds, deletedConversationIds, conversations) ?? firstRemainingId(snapshot.allUnarchivedConversationIds, deletedConversationIds, conversations);
 };
 
-export { captureConversationDeleteFallbackSnapshot, resolveConversationDeleteFallbackId, resolveSidebarConversationOrder };
+export { captureConversationDeleteFallbackSnapshot, resolveConversationDeleteFallbackId, resolveSidebarConversationOrder, resolveSidebarPeopleOrder };
 export type { ConversationDeleteFallbackSnapshot, ConversationListOrderingHost };

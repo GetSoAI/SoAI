@@ -21,11 +21,10 @@ class OpenAIStreamToolCallContractState:
         *,
         call_index: int | None,
         call_id: str | None,
-        existing_arguments: str | None,
+        existing_argument_chars: int,
         arguments_fragment: str | None,
         call_started: bool,
     ) -> None:
-        existing_arguments_text = existing_arguments if existing_arguments else None
         arguments_fragment_text = arguments_fragment if arguments_fragment else None
         has_out_of_order_arguments = (
             call_index is not None
@@ -33,7 +32,7 @@ class OpenAIStreamToolCallContractState:
             and self._highest_started_stream_index > call_index
         )
         if (
-            existing_arguments_text is not None
+            existing_argument_chars > 0
             and arguments_fragment_text is not None
             and has_out_of_order_arguments
             and self._violation_summary is None
@@ -43,7 +42,7 @@ class OpenAIStreamToolCallContractState:
                 "resumed_stream_index": call_index,
                 "highest_started_stream_index": self._highest_started_stream_index,
                 "call_id": call_id,
-                "existing_arguments_length": len(existing_arguments_text),
+                "existing_arguments_length": existing_argument_chars,
                 "appended_arguments_length": len(arguments_fragment_text),
             }
         if (

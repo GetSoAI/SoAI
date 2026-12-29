@@ -15,6 +15,7 @@ from core.files.database_types import (
     RAGDocumentRecord,
     RAGVectorCollectionMetadataRecord,
 )
+from core.rag.config_metadata import parse_rag_config_metadata_value
 from core.serialization.sha256_hexdigest import require_canonical_sha256_hexdigest
 from database.core.json_codec import coerce_optional_json_from_sqlite_row
 from database.core.sqlite_numbers import (
@@ -74,6 +75,7 @@ def parse_file_catalog_reconciliation_record(row: SQLiteRow) -> FileCatalogRecon
 
 
 def parse_rag_conversation_config_record(row: SQLiteRow) -> RAGConversationConfigRecord:
+    metadata = coerce_optional_json_from_sqlite_row(row, "config_metadata")
     return {
         "conv_id": coerce_required_nonempty_str_from_sqlite_row(row, "conv_id"),
         "enabled": coerce_required_bool_from_sqlite_row(row, "enabled"),
@@ -87,7 +89,9 @@ def parse_rag_conversation_config_record(row: SQLiteRow) -> RAGConversationConfi
         "chunk_size": coerce_required_int_from_sqlite_row(row, "chunk_size"),
         "chunk_overlap": coerce_required_int_from_sqlite_row(row, "chunk_overlap"),
         "embedding_model": coerce_optional_str_from_sqlite_row(row, "embedding_model"),
-        "config_metadata": coerce_optional_json_from_sqlite_row(row, "config_metadata"),
+        "config_metadata": (
+            parse_rag_config_metadata_value(metadata) if metadata is not None else None
+        ),
         "created_at_ms": coerce_required_int_from_sqlite_row(row, "created_at_ms"),
         "last_modified_at_ms": coerce_required_int_from_sqlite_row(row, "last_modified_at_ms"),
     }

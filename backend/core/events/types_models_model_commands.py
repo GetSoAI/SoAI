@@ -3,10 +3,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from core.events.types_base import ReplyableUserCommand, UserCommand
+from core.events.types_base import Event, ReplyableUserCommand, UserCommand
 from core.runtime.request_context import RequestContext
 
 if TYPE_CHECKING:
@@ -32,6 +33,8 @@ class TriggerModelDiscoveryCommand(UserCommand):
     plugins_to_scan: list[str] | None = None
     context: RequestContext | None = None
     wait_for_completion: bool = False
+    reply_channel: asyncio.Queue[Event] | None = None
+    owner_handoff: asyncio.Future[None] | None = None
 
 
 @dataclass(slots=True)

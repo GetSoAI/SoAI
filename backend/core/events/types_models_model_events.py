@@ -5,12 +5,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from core.events.types_base import Event
+from core.events.types_base import Event, PayloadEvent
 from core.runtime.request_context import RequestContext
 
 __all__ = (
+    "InitialModelSetupCompletedEvent",
     "LoadFailedEvent",
     "ModelDatabaseChangeEvent",
+    "ModelDiscoveryChangedEvent",
     "ModelLoadedEvent",
     "ModelLastUsedChangedEvent",
     "ModelParametersChangedEvent",
@@ -23,6 +25,7 @@ class ModelLoadedEvent(Event):
     context: RequestContext
     plugin_name: str
     universal_id: str
+    needs_capability_refinement: bool = True
 
 
 @dataclass(slots=True)
@@ -31,6 +34,10 @@ class LoadFailedEvent(Event):
     plugin_name: str
     universal_id: str
     error: str
+
+
+@dataclass(slots=True)
+class InitialModelSetupCompletedEvent(Event): ...
 
 
 @dataclass(slots=True)
@@ -56,3 +63,7 @@ class ModelParametersRequireReloadEvent(Event):
     plugin_name: str
     universal_id: str
     reason: str
+
+
+@dataclass(slots=True)
+class ModelDiscoveryChangedEvent(PayloadEvent): ...

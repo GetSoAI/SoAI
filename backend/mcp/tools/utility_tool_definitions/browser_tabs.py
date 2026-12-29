@@ -26,10 +26,7 @@ def build_browser_tabs_tool_definitions() -> dict[str, JSONDict]:
     return {
         "browser_tabs": {
             "title": "Browser Tabs",
-            "description": (
-                "List, open, switch, or close tabs in the current browser session. This can "
-                "change the active tab and may close an existing tab."
-            ),
+            "description": ("List, open, switch, or close tabs in the current browser session."),
             "icons": [build_tool_icon_entry(ICON_BROWSER_TABS)],
             "input_schema": build_browser_action_input_schema(
                 actions=("list", "new", "switch", "close"),

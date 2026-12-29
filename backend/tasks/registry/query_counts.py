@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from core.tasks.type_catalog import TaskTypeId
+from core.tasks.type_catalog import TASK_TYPE_CONVERSATION_PDF_EXPORT, TaskTypeId
 from tasks.registry.query_requests import enum_value
 
 if TYPE_CHECKING:
@@ -62,7 +62,7 @@ async def count_active_by_user(
         user_id=user_id,
         task_type=enum_value(task_type),
         active_only=True,
-        exclude_cancellation_requested=True,
+        exclude_cancellation_requested=task_type != TASK_TYPE_CONVERSATION_PDF_EXPORT,
     )
 
 
@@ -76,7 +76,7 @@ async def count_active_filtered(
         task_type=enum_value(task_type),
         owner_type=owner_type,
         active_only=True,
-        exclude_cancellation_requested=True,
+        exclude_cancellation_requested=task_type != TASK_TYPE_CONVERSATION_PDF_EXPORT,
     )
 
 

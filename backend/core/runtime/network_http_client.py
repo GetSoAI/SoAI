@@ -11,9 +11,14 @@ import httpx2
 from httpx2._utils import get_environment_proxies
 
 from core.network.dns_cache import DnsResolutionCache
-from core.network.http_transport import PinnedHost, PolicyPinnedAsyncHTTPTransport
+from core.network.http_transport import PolicyPinnedAsyncHTTPTransport
 from core.network.outbound_http_profiles import build_outbound_request_headers
-from core.runtime.network_policy import guard_outbound_http_request, require_online_mode
+from core.network.pinned_connections import PinnedHost
+from core.runtime.network_policy import (
+    require_online_mode,
+    require_runtime_http_pin,
+    resolve_outbound_http_request_addresses,
+)
 from core.runtime.protocols import RuntimeFlagsViewProtocol
 
 __all__ = ("create_guarded_async_http_client",)
@@ -40,23 +45,25 @@ def create_guarded_async_http_client(
     effective_limits = limits or httpx2.Limits()
 
     async def request_pinner(request: httpx2.Request) -> PinnedHost | None:
-        pinned_ip = await guard_outbound_http_request(
+        addresses = await resolve_outbound_http_request_addresses(
             flags,
             request,
             source=source,
             dns_cache=effective_dns_cache,
         )
-        if not pinned_ip:
-            return None
         original_host = request.url.host or ""
-        if not original_host:
+        if not addresses or not original_host:
             return None
-        return PinnedHost(pinned_ip=pinned_ip, original_host=original_host)
+        return PinnedHost(addresses=addresses, original_host=original_host)
+
+    def admit_pin(request: httpx2.Request, pinned: PinnedHost) -> None:
+        require_runtime_http_pin(flags, pinned.addresses, url=str(request.url), source=source)
 
     transport = PolicyPinnedAsyncHTTPTransport(
         request_pinner=request_pinner,
         limits=effective_limits,
         trust_env=trust_env,
+        pinned_admission=admit_pin,
     )
 
     def admit_environment_proxy() -> None:
@@ -72,6 +79,7 @@ def create_guarded_async_http_client(
                     trust_env=True,
                     proxy=httpx2.Proxy(proxy_url),
                     proxy_admission=admit_environment_proxy,
+                    pinned_admission=admit_pin,
                 )
                 if proxy_url is not None
                 else None

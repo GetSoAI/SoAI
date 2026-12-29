@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
+from core.browser.chromium_redirect_policy import ChromiumRedirectPolicy
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_handled_exception
 from core.errors.exceptions import ValidationError
@@ -16,7 +17,8 @@ from core.network.browser_policy_error_text import (
 )
 from core.network.errors import NetworkPolicyDeniedError
 from core.network.urls import normalize_http_url
-from core.runtime.network_policy import OfflineModeError
+from core.runtime.network_policy import OfflineModeError, is_offline_mode_enabled
+from mcp.tools.browser.security_policy import require_browser_direct_network_destination
 from webui.manager.media_preview_remote_policy import RemoteMediaPolicy
 
 if TYPE_CHECKING:
@@ -37,8 +39,20 @@ def build_link_preview_screenshot_route_handler(
     runtime_flags: RuntimeFlagsViewProtocol,
     policy: RemoteMediaPolicy,
     logger: LoggerProtocol,
-) -> Callable[[Route, Request], Awaitable[None]]:
+) -> tuple[Callable[[Route, Request], Awaitable[None]], ChromiumRedirectPolicy]:
     host_block_cache: set[str] = set()
+
+    async def validate_request_url(request_url: str) -> None:
+        normalized_url = normalize_http_url(request_url)
+        pinned_host = await policy.enforce(
+            runtime_flags,
+            normalized_url,
+            source="WebUI link preview screenshot",
+        )
+        if is_offline_mode_enabled(runtime_flags):
+            require_browser_direct_network_destination(normalized_url, pinned_host)
+
+    redirects = ChromiumRedirectPolicy(validate_request_url)
 
     async def _route_handler(route: Route, request: Request) -> None:
         request_url = str(request.url or "")
@@ -55,13 +69,8 @@ def build_link_preview_screenshot_route_handler(
             if host and host in host_block_cache:
                 await route.abort()
                 return
-            normalized_url = normalize_http_url(request_url)
-            await policy.enforce(
-                runtime_flags,
-                normalized_url,
-                source="WebUI link preview screenshot",
-            )
-            await route.continue_()
+            await validate_request_url(request_url)
+            await redirects.continue_request(route, request)
         except (OfflineModeError, ValidationError) as exception:
             normalized_message = normalize_browser_policy_error_message(str(exception))
             handled_error = ValidationError(normalized_message)
@@ -91,4 +100,4 @@ def build_link_preview_screenshot_route_handler(
             )
             await route.abort()
 
-    return _route_handler
+    return _route_handler, redirects

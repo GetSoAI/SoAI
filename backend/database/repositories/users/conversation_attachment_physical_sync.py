@@ -7,19 +7,26 @@ import sqlite3
 import uuid
 from typing import TYPE_CHECKING
 
-from core.attachments.attachment_constants import WEBUI_CHAT_ATTACHMENT_PURPOSE
-from core.errors.exceptions import ConflictError, StateError, ValidationError
+from core.attachments.attachment_constants import (
+    COMPOSER_UPLOAD_ORIGINS,
+    WEBUI_CHAT_ATTACHMENT_PURPOSE,
+)
+from core.attachments.direct_upload_metadata import matches_released_upload_filename
+from core.errors.exceptions import ConflictError, SoAITimeoutError, StateError, ValidationError
 from core.serialization.json import serialize_json_compact_stable_strict
 from core.serialization.sha256_hexdigest import require_canonical_sha256_hexdigest
+from core.timing.monotonic import monotonic_ms
 from database.core.query_execution import sync_fetch_one_as_dict
 from database.core.sqlite_errors import parse_sqlite_integrity_error
 from database.repositories.files.catalog import sync_add_file
 from database.repositories.users.conversation_attachment_file_lookup import (
+    fetch_file_attachment_by_client_id,
     fetch_file_attachment_by_id,
 )
 from database.repositories.users.conversation_attachment_rows import (
     format_attachment_row,
 )
+from database.repositories.users.conversation_draft_uploads import register_composer_upload_in_draft
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -34,41 +41,26 @@ def _new_attachment_id() -> str:
     return f"att_{uuid.uuid4().hex}"
 
 
-def _fetch_attachment_by_client_id(
-    conn: sqlite3.Connection,
-    *,
-    conv_id: str,
-    user_id: int,
-    client_attachment_id: str,
-) -> JSONDict | None:
-    row = sync_fetch_one_as_dict(
-        conn.execute(
-            """
-            SELECT *
-            FROM webui_conversation_attachments
-            WHERE conv_id = ? AND user_id = ? AND client_attachment_id = ?
-            """,
-            (conv_id, user_id, client_attachment_id),
-        ),
-    )
-    return format_attachment_row(row)
-
-
 def _ensure_existing_stage_matches(
     existing: JSONDict,
     *,
     existing_content_sha256: str,
     filename: str,
-    mime_type: str,
     size_bytes: int,
     content_sha256: str,
-    preview_type: str,
+    upload_origin: str,
 ) -> None:
+    existing_name = existing.get("filename")
+    existing_origin = existing.get("upload_origin")
+    matching_name = existing_name == filename or (
+        existing_origin is None
+        and isinstance(existing_name, str)
+        and matches_released_upload_filename(existing_name, filename)
+    )
     if (
-        existing.get("filename") == filename
-        and existing.get("mime_type") == mime_type
+        matching_name
+        and (existing_origin is None or existing_origin == upload_origin)
         and existing.get("size_bytes") == size_bytes
-        and existing.get("preview_type") == preview_type
         and existing_content_sha256 == content_sha256
     ):
         return
@@ -128,8 +120,27 @@ def sync_stage_conversation_attachment(
     client_attachment_id: str,
     created_at_ms: int,
     expires_at_ms: int,
+    upload_origin: str = "direct",
+    vision_input_allowed: bool = True,
+    upload_deadline_monotonic_ms: int | None = None,
 ) -> JSONDict:
-    existing = _fetch_attachment_by_client_id(
+    if upload_origin != "direct":
+        if upload_deadline_monotonic_ms is None:
+            raise StateError("Composer upload acceptance requires a deadline.")
+        if monotonic_ms() >= upload_deadline_monotonic_ms:
+            raise SoAITimeoutError("Attachment upload expired before acceptance.")
+        if (
+            conn.execute(
+                """
+            SELECT 1 FROM webui_conversation_attachment_upload_withdrawals
+            WHERE conv_id = ? AND user_id = ? AND client_attachment_id = ?
+            """,
+                (conv_id, user_id, client_attachment_id),
+            ).fetchone()
+            is not None
+        ):
+            raise ConflictError("This attachment upload was withdrawn.")
+    existing = fetch_file_attachment_by_client_id(
         conn,
         conv_id=conv_id,
         user_id=user_id,
@@ -144,10 +155,9 @@ def sync_stage_conversation_attachment(
                 user_id=user_id,
             ),
             filename=filename,
-            mime_type=mime_type,
             size_bytes=size_bytes,
             content_sha256=content_sha256,
-            preview_type=preview_type,
+            upload_origin=upload_origin,
         )
         return existing
     attachment_id = _new_attachment_id()
@@ -173,9 +183,9 @@ def sync_stage_conversation_attachment(
                 size_bytes, preview_type, provider_mode, provider_text, provider_text_truncated,
                 parse_state, parse_error, parsed_at_ms, state, conversation_input_id,
                 message_created_at_ms, attachment_revision, created_at_ms, updated_at_ms,
-                expires_at_ms
+                expires_at_ms, upload_origin, vision_input_allowed
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, 'pending', NULL, NULL,
-                'staged', NULL, NULL, 0, ?, ?, ?)
+                'staged', NULL, NULL, 0, ?, ?, ?, ?, ?)
             """,
             (
                 attachment_id,
@@ -190,6 +200,8 @@ def sync_stage_conversation_attachment(
                 created_at_ms,
                 created_at_ms,
                 expires_at_ms,
+                upload_origin,
+                int(vision_input_allowed),
             ),
         )
     except sqlite3.IntegrityError as exception:
@@ -202,6 +214,10 @@ def sync_stage_conversation_attachment(
     )
     if inserted is None:
         raise StateError("Attachment row missing after insert.")
+    if upload_origin in COMPOSER_UPLOAD_ORIGINS:
+        inserted["draft_revision"] = register_composer_upload_in_draft(
+            conn, conv_id=conv_id, user_id=user_id, attachment=inserted, at_ms=created_at_ms
+        )
     return inserted
 
 

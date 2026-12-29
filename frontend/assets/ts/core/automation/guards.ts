@@ -1,7 +1,7 @@
 /* SoAI - Shared automation validation [frontend/assets/ts/core/automation/guards.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { AUTOMATION_CALENDAR_FIRST_DAYS, AUTOMATION_CALENDAR_RANGE_TITLE_FORMATS, AUTOMATION_CALENDAR_TIME_FORMATS, AUTOMATION_CALENDAR_WEEK_NUMBERINGS, AUTOMATION_RECURRENCES, AUTOMATION_RUN_STATUSES, AUTOMATION_VIEW_MODES, AUTOMATION_ZONE_STATUSES, type AutomationCalendarFirstDay, type AutomationCalendarRangeTitleFormat, type AutomationCalendarTimeFormat, type AutomationCalendarWeekNumbering, type AutomationRecurrence, type AutomationRunStatus, type AutomationViewMode, type AutomationZoneStatus } from '@core/automation/protocols.ts';
+import { AUTOMATION_CALENDAR_FIRST_DAYS, AUTOMATION_CALENDAR_RANGE_TITLE_FORMATS, AUTOMATION_CALENDAR_TIME_FORMATS, AUTOMATION_CALENDAR_WEEK_NUMBERINGS, AUTOMATION_RECURRENCES, AUTOMATION_RUN_STATUSES, AUTOMATION_VIEW_MODES, type AutomationCalendarFirstDay, type AutomationCalendarRangeTitleFormat, type AutomationCalendarTimeFormat, type AutomationCalendarWeekNumbering, type AutomationRecurrence, type AutomationRunStatus, type AutomationViewMode } from '@core/automation/protocols.ts';
 
 const isValueIn = <T, TValue extends string>(value: T, values: readonly TValue[]): value is T & TValue => {
     if (typeof value !== 'string') {
@@ -30,6 +30,4 @@ const isAutomationRecurrence = <T>(value: T): value is T & AutomationRecurrence 
 
 const isAutomationRunStatus = <T>(value: T): value is T & AutomationRunStatus => isValueIn(value, AUTOMATION_RUN_STATUSES);
 
-const isAutomationZoneStatus = <T>(value: T): value is T & AutomationZoneStatus => isValueIn(value, AUTOMATION_ZONE_STATUSES);
-
-export { isAutomationCalendarFirstDay, isAutomationCalendarRangeTitleFormat, isAutomationCalendarTimeFormat, isAutomationCalendarWeekNumbering, isAutomationRecurrence, isAutomationRunStatus, isAutomationViewMode, isAutomationZoneStatus };
+export { isAutomationCalendarFirstDay, isAutomationCalendarRangeTitleFormat, isAutomationCalendarTimeFormat, isAutomationCalendarWeekNumbering, isAutomationRecurrence, isAutomationRunStatus, isAutomationViewMode };

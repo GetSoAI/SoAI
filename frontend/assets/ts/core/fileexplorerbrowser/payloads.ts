@@ -1,7 +1,7 @@
 /* SoAI - Shared file explorer browser payloads [frontend/assets/ts/core/fileexplorerbrowser/payloads.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { FileExplorerListResponse, FileExplorerMetadataResponse, FileExplorerReadResponse } from '@core/api/contracts/fileExplorerContractTypes.ts';
+import type { FileExplorerListResponse, FileExplorerMetadataResponse, FileExplorerPreviewResponse } from '@core/api/contracts/fileExplorerContractTypes.ts';
 import { formatDateTime } from '@core/primitives/dateTime.ts';
 import { parseFileBrowserEntriesPayload } from '@core/fileexplorerbrowser/parsing.ts';
 import { toVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
@@ -9,7 +9,7 @@ import type { FileBrowserListPayload, FileBrowserMetadata, FileBrowserReadPayloa
 
 const parseFileBrowserMetadataPayload = (record: FileExplorerMetadataResponse): FileBrowserMetadata => {
     return {
-        path: toVirtualPath(record.path),
+        path: record.path,
         name: record.name,
         isDirectory: record.isDirectory,
         size: record.size,
@@ -22,11 +22,9 @@ const parseFileBrowserMetadataPayload = (record: FileExplorerMetadataResponse): 
     };
 };
 
-const parseFileBrowserReadPayload = (record: FileExplorerReadResponse): FileBrowserReadPayload => {
-    return {
-        path: toVirtualPath(record.path),
-        content: record.content
-    };
+const parseFileBrowserReadPayload = (record: FileExplorerPreviewResponse, path: string): FileBrowserReadPayload => {
+    if (record.path !== path || typeof record.editable !== 'boolean') throw new Error('Invalid file preview identity');
+    return record;
 };
 
 const parseFileBrowserListPayload = (record: FileExplorerListResponse): FileBrowserListPayload => {

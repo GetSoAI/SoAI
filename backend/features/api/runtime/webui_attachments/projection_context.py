@@ -7,12 +7,15 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from core.media.vision_animation_budget import VisionAnimationBudget
+    from core.runtime.request_context import RequestContext
     from features.api.runtime.container.types import ApiDependencies
     from features.api.runtime.webui_attachments.provider_projection_session import (
         ProviderAttachmentProjectionSession,
     )
     from features.api.runtime.webui_attachments.provider_video_budget import (
         ProviderVideoAllocation,
+        ProviderVideoPosition,
     )
 
 __all__ = ("SoaiPathToolAccess", "WebuiAttachmentProjectionContext")
@@ -21,8 +24,8 @@ __all__ = ("SoaiPathToolAccess", "WebuiAttachmentProjectionContext")
 @dataclass(frozen=True, slots=True)
 class SoaiPathToolAccess:
     workspace_path: str
-    can_read_files: bool
-    can_list_folders: bool
+    tool_names: frozenset[str]
+    document_extensions: frozenset[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,4 +38,6 @@ class WebuiAttachmentProjectionContext:
     storage_root: str
     provider_text_char_budget: int
     video_session: ProviderAttachmentProjectionSession
-    video_allocations: dict[str, ProviderVideoAllocation]
+    video_allocations: dict[ProviderVideoPosition, ProviderVideoAllocation]
+    animation_budget: VisionAnimationBudget
+    request_context: RequestContext | None = None

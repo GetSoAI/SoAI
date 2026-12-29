@@ -12,12 +12,9 @@ import { handleServiceUpdate } from '@features/chat/chatstreamservice/controller
 import { createChatStreamingControllerContext, disposeContext, getConversationStreamState, invalidateMatchingStreamingElementCache, isConversationStreamingUiActive, reconcileInactiveSyncedConversation, requireConversationStreamState, requireScheduleStreamRender, resolveTerminalRenderStateForMessage, suspendPresentationContext } from '@features/chat/chatstreamservice/controller/state.ts';
 import { waitForTerminalReconciliation } from '@features/chat/chatstreamservice/controller/terminalizationState.ts';
 import { buildTurnAdmissionSnapshot, resolveSyncedTurnAdmissionSnapshot } from '@features/chat/chatstreamservice/controller/turnAdmission.ts';
-import type { ChatStreamingControllerContext, ChatStreamingControllerDependencies, ChatStreamingControllerOptions, ChatStreamingControllerState, ChatStreamResponseOptions, StreamUpdate } from '@features/chat/chatstreamservice/controller/types.ts';
-import type { ChatStreamLifecycle, ChatStreamStartAdmission, ChatStreamStopOptions, ChatStreamTerminalRenderState, ChatTurnAdmissionSnapshot, ChatTurnAdmissionStreamIdentity, StreamListener } from '@features/chat/chatstreamservice/types.ts';
+import type { ChatStreamingControllerContext, ChatStreamingControllerDependencies, ChatStreamingControllerOptions, ChatStreamResponseOptions, StreamUpdate } from '@features/chat/chatstreamservice/controller/types.ts';
+import type { ChatStreamLifecycle, ChatStreamStopOptions, ChatStreamTerminalRenderState, ChatTurnAdmissionSnapshot, ChatTurnAdmissionStreamIdentity, StreamListener } from '@features/chat/chatstreamservice/types.ts';
 import { normalizeConversationId } from '@features/chat/validation/ids.ts';
-import { createAbortSignalScope, isAbortError } from '@core/errors/abort.ts';
-import { TimeoutTimer } from '@core/timers/timeoutTimer.ts';
-import { CHAT_STREAM_CANCEL_TIMEOUT_MS } from '@features/chat/chatstreamservice/streamCancel.ts';
 
 class ChatStreamingController {
     readonly #context: ChatStreamingControllerContext;
@@ -122,14 +119,6 @@ class ChatStreamingController {
         await this.#context.dependencies.presentation.renderCurrentConversation();
     }
 
-    async resolveStartAdmission(conversationId: string, signal?: AbortSignal | null): Promise<ChatStreamStartAdmission> {
-        const normalizedConversationId = normalizeConversationId(conversationId);
-        if (!normalizedConversationId) {
-            return 'unknown';
-        }
-        return (await this.resolveSyncedTurnAdmission(normalizedConversationId, signal ?? null)).startAdmission;
-    }
-
     getCachedTurnAdmission(conversationId: string): ChatTurnAdmissionSnapshot {
         return buildTurnAdmissionSnapshot(this.#context, conversationId);
     }
@@ -149,38 +138,6 @@ class ChatStreamingController {
             signal: signal ?? null,
             isIdle: () => !isConversationStreamingUiActive(this.#context, normalizedConversationId)
         });
-    }
-
-    async waitForConversationRequestExit(conversationId: string, requestId: string, signal?: AbortSignal | null): Promise<void> {
-        const normalizedConversationId = normalizeConversationId(conversationId);
-        const normalizedRequestId = requestId.trim();
-        if (!normalizedConversationId || !normalizedRequestId) {
-            throw new Error('Chat stream request exit wait requires a valid conversation and request id.');
-        }
-        const timeoutController = new AbortController();
-        const timeoutTimer = new TimeoutTimer(CHAT_STREAM_CANCEL_TIMEOUT_MS, () => timeoutController.abort());
-        const signalScope = createAbortSignalScope([signal ?? null, timeoutController.signal]);
-        timeoutTimer.start();
-        try {
-            await waitForConversationIdleState({
-                waiters: this.#context.idleWaitersByConversationId,
-                conversationId: normalizedConversationId,
-                signal: signalScope.signal,
-                isIdle: () => {
-                    const stateRequestId = getConversationStreamState(this.#context, normalizedConversationId)?.requestId ?? null;
-                    const serviceRequestId = this.#context.dependencies.chatStreamService.getStreamIdentity(normalizedConversationId)?.requestId ?? null;
-                    return stateRequestId !== normalizedRequestId && serviceRequestId !== normalizedRequestId;
-                }
-            });
-        } catch (error) {
-            if (timeoutController.signal.aborted && signal?.aborted !== true && isAbortError(error)) {
-                throw new Error('Chat stream cancellation reconciliation timed out.');
-            }
-            throw error;
-        } finally {
-            timeoutTimer.stop();
-            signalScope.cleanup();
-        }
     }
 
     async waitForTerminalReconciliation(conversationId: string, signal?: AbortSignal | null): Promise<void> {
@@ -272,4 +229,4 @@ class ChatStreamingController {
 }
 
 export { ChatStreamingController };
-export type { ChatStreamingControllerDependencies, ChatStreamingControllerState };
+export type { ChatStreamingControllerDependencies };

@@ -7,16 +7,6 @@
         --chat-configuration-avatar-preview-icon-size: calc(var(--space-3) * 4.5);
     }
 
-    .chat-configuration-modal .chat-avatar-upload-grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: var(--space-4);
-    }
-
-    .chat-configuration-modal .chat-avatar-upload-column {
-        min-width: 0;
-    }
-
     .chat-configuration-modal .chat-avatar-upload-row {
         display: grid;
         grid-template-columns: repeat(2, max-content);
@@ -41,11 +31,22 @@
         min-height: var(--chat-configuration-avatar-preview-size);
         margin: 0;
         align-self: center;
-        position: static;
+        position: relative;
         top: auto;
         overflow: hidden;
         box-shadow: var(--glass-shadow-base);
         color: var(--text-primary);
+    }
+
+    :where(.chat-container) .message-avatar-icon::after,
+    .chat-configuration-modal .chat-avatar-preview.message-avatar::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background-image: var(--control-button-raised-surface);
+        pointer-events: none;
+        z-index: var(--z-raised);
     }
 
     .chat-configuration-modal .chat-avatar-preview.message-avatar > .chat-avatar-preview-placeholder {
@@ -53,7 +54,7 @@
         place-items: center;
         width: 100%;
         height: 100%;
-        background: radial-gradient(circle at 30% 30%, color-mix(in srgb, var(--glass-surface-light) 88%, var(--color-white) 12%) 0%, transparent 58%), color-mix(in srgb, var(--glass-surface-light) 82%, var(--text-primary) 18%);
+        background: color-mix(in srgb, var(--glass-surface-light) 82%, var(--text-primary) 18%);
     }
 
     .chat-configuration-modal .chat-avatar-preview.message-avatar > .chat-avatar-preview-placeholder > svg {
@@ -69,11 +70,5 @@
         height: 100%;
         border-radius: 0;
         object-fit: cover;
-    }
-
-    @container ui-viewport (width <= 640px) {
-        .chat-configuration-modal .chat-avatar-upload-grid {
-            grid-template-columns: 1fr;
-        }
     }
 }

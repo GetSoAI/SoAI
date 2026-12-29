@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { errorHandler } from '@core/errorHandler.ts';
+import { AnimationFrameRenderQueue } from '@core/animations/renderQueue.ts';
 import { enterMaintenanceMode } from '@core/realtime/streammanager/maintenance/maintenanceMode.ts';
 import { isResourceSnapshot } from '@core/realtime/streammanager/internals.ts';
 import { applyResourceError, applyResourceUpdate, getResourceSnapshot, notifyResourceUpdate } from '@core/realtime/streammanager/resources/resourceState.ts';
@@ -15,13 +16,23 @@ import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 import { createAbortError } from '@core/errors/abort.ts';
 import { ensureStart, startResource } from '@core/realtime/streammanager/resources/resourceLifecycle.ts';
 import { handleStreamWebSocketEvent } from '@core/realtime/streammanager/transport/webSocketLifecycle.ts';
-import { releaseResourceDemand, hasResourceLiveDemand, listAutoResourceStarts, listReconnectResources, startListenedResources } from '@core/realtime/streammanager/resources/resourceActivationPolicy.ts';
+import { releaseResourceDemand, hasResourceLiveDemand, listAutoResourceStarts, listReconnectResources, needsSubscribedStart, startListenedResources } from '@core/realtime/streammanager/resources/resourceActivationPolicy.ts';
 import { resetResourceRuntime } from '@core/realtime/streammanager/resources/resourceRuntimeReset.ts';
 import { bindResourceReconciliation } from '@core/realtime/streammanager/resources/resourceSnapshotProjection.ts';
 import { applyResourceTransportEvent } from '@core/realtime/streammanager/resources/resourceTransportEpoch.ts';
+import { MODELS_DISCOVERY } from '@core/realtime/streammanager/resources/ids.ts';
 import type { WebSocketDispatchContext } from '@core/websocketclient/types.ts';
 
 const MODULE = 'StreamManager';
+
+interface DiscoveryPush {
+    payload: JsonValue | null;
+    raw: JsonValue | null;
+    transport: WebSocketDispatchContext;
+    resource: ResourceEntry;
+    configurationRevision: number;
+    reconciliationRevision: number;
+}
 
 class StreamResourceStore {
     #resources = new Map<string, ResourceEntry>();
@@ -33,6 +44,13 @@ class StreamResourceStore {
     #transportEpoch = 0;
     #receiveSequence = 0;
     #runtimeGeneration = 0;
+    readonly #discoveryPushes = new AnimationFrameRenderQueue<DiscoveryPush>({
+        label: 'Model discovery resource',
+        required: true,
+        keyOf: (push) => String(push.transport.receiveSequence),
+        merge: (_previous, push) => push,
+        renderBatch: (pushes) => this.#applyDiscoveryPushes(pushes)
+    });
 
     constructor(stateService: StateServiceInterface) {
         this.#stateService = stateService;
@@ -175,6 +193,18 @@ class StreamResourceStore {
     }
 
     update(name: string, payload: JsonValue | null, updateType: string, raw: JsonValue | null, transportContext: WebSocketDispatchContext): ResourceUpdateOutcome {
+        const resource = this.get(name);
+        if (name === MODELS_DISCOVERY && updateType === 'websocket-push' && resource && !resource.reconciler.snapshot.maintenance) {
+            this.#discoveryPushes.schedule({
+                payload,
+                raw,
+                resource,
+                transport: transportContext,
+                configurationRevision: resource.configurationRevision,
+                reconciliationRevision: resource.reconciler.snapshot.desiredReconciliationRevision
+            });
+            return 'ignored';
+        }
         return applyResourceUpdate({
             module: MODULE,
             name,
@@ -186,10 +216,28 @@ class StreamResourceStore {
         });
     }
 
+    #applyDiscoveryPushes(pushes: readonly DiscoveryPush[]): void {
+        const current = this.get(MODELS_DISCOVERY);
+        if (!current) return;
+        const active = pushes.filter((push) => push.resource === current && push.transport.connectionEpoch === this.#transportEpoch && push.configurationRevision === current.configurationRevision && push.reconciliationRevision === current.reconciler.snapshot.desiredReconciliationRevision);
+        const last = active.at(-1);
+        if (!last) return;
+        applyResourceUpdate({
+            module: MODULE,
+            name: MODELS_DISCOVERY,
+            payload: active.map((push) => push.payload),
+            updateType: 'websocket-push',
+            raw: last.raw,
+            transportContext: last.transport,
+            getResource: (name) => this.get(name)
+        });
+    }
+
     #acceptTransportEvent(context: WebSocketDispatchContext): boolean {
         if (!Number.isSafeInteger(context.connectionEpoch) || context.connectionEpoch < 0 || !Number.isSafeInteger(context.receiveSequence) || context.receiveSequence <= 0) return false;
         if (context.connectionEpoch < this.#transportEpoch) return false;
         if (context.connectionEpoch > this.#transportEpoch) {
+            this.#discoveryPushes.cancel();
             this.#transportEpoch = context.connectionEpoch;
             this.#receiveSequence = 0;
         }
@@ -232,7 +280,7 @@ class StreamResourceStore {
         const immediate = options.immediate !== false;
         const snapshot = immediate ? this.snapshot(name) : null;
         if (snapshot) this.safe(listener, snapshot, { type: 'immediate' });
-        const shouldStartUnavailable = resource.status === 'unavailable' && (resource.config.autoStart || options.ensureStart !== false);
+        const shouldStartUnavailable = needsSubscribedStart(resource) && (resource.config.autoStart || options.ensureStart !== false);
         const shouldArmSeededResource = resource.status === 'ready';
         if (active && runtime.ready && (shouldStartUnavailable || shouldArmSeededResource)) runtime.startOwned(name);
         return unsubscribe;
@@ -282,6 +330,7 @@ class StreamResourceStore {
     }
 
     resetRuntime(clearValues: boolean, clearListeners = false): void {
+        this.#discoveryPushes.cancel();
         this.#runtimeGeneration += 1;
         if (clearValues) this.#maintenance = { active: false, reason: null, resources: [] };
         resetResourceRuntime(this.#resources, clearValues, clearListeners);

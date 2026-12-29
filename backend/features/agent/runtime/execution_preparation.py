@@ -49,6 +49,8 @@ def build_agent_turn_engine_dependencies(
     logger: LoggerProtocol,
 ) -> AgentTurnEngineDependencies:
     return AgentTurnEngineDependencies(
+        file_content_pool=api_dependencies.file_content_pool,
+        vision_preparation=api_dependencies.vision_preparation,
         database_agent_turns=api_dependencies.database_agent_turns,
         database_tool_calls=api_dependencies.database_tool_calls,
         database_agent_todo_state=api_dependencies.database_agent_todo_state,

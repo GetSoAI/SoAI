@@ -168,6 +168,7 @@ async def execute_wallpaper_upload_flow(
         )
         raise
     except PayloadTooLargeError as exception:
+        details = dict(exception.public_details) if exception.public_details else None
         await finalize_wallpaper_task_failed(
             registry=registry,
             task_id=task.task_id,
@@ -175,6 +176,7 @@ async def execute_wallpaper_upload_flow(
             operation="api_theme.upload_wallpaper.fail_task",
             error_code=413,
             error_message=str(exception),
+            result=details,
         )
         raise_api_error_with_task(
             request,
@@ -182,6 +184,7 @@ async def execute_wallpaper_upload_flow(
             "payload_too_large",
             UPLOAD_MAX_SIZE_EXCEEDED_MESSAGE,
             task_id=task.task_id,
+            extra=details,
         )
     except InsufficientDiskSpaceError as exception:
         return await handle_wallpaper_disk_space_error(registry, task.task_id, request, exception)

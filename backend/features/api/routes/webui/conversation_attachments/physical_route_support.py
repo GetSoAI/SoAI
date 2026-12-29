@@ -6,6 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NoReturn
 
+from core.concurrency.cancellation import TaskCancelledError
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import (
     ConflictError,
@@ -41,6 +42,7 @@ __all__ = (
 OPERATION_WEBUI_PHYSICAL_ATTACHMENT_ROUTE = "webui.conversation_attachments.physical_route"
 PHYSICAL_ATTACHMENT_ROUTE_ERROR_MESSAGE = "Conversation physical attachment route failed."
 PHYSICAL_ATTACHMENT_ROUTE_EXCEPTIONS: tuple[type[Exception], ...] = (
+    TaskCancelledError,
     ConflictError,
     InsufficientDiskSpaceError,
     PayloadTooLargeError,
@@ -98,7 +100,8 @@ def raise_physical_attachment_route_error(
 ) -> NoReturn:
     if isinstance(
         exception,
-        ConflictError
+        TaskCancelledError
+        | ConflictError
         | InsufficientDiskSpaceError
         | PayloadTooLargeError
         | ValidationError

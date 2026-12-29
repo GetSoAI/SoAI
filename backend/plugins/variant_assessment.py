@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING
 
 from core.errors.exception_logging import log_handled_exception
@@ -21,6 +20,7 @@ from core.models.capacity import evaluate_variant_capacity
 from core.plugins.protocols_database import DatabasePluginsProtocol
 from core.types.json import is_json_dict
 from core.validation.coercion import coerce_float_with_bool, coerce_int
+from core.validation.numbers import coerce_finite_number
 from plugins.manager.catalog_reads import borrow_model_catalog_plugin
 from plugins.manager.model_variants import get_model_variants
 from plugins.protocols_internal.runtime.internal_protocols import (
@@ -53,17 +53,12 @@ class PluginVariantAssessor:
         database_hardware: DatabaseHardwareProtocol | None = None,
         http_client: HttpClientProtocol | None = None,
     ) -> list[JSONDict]:
-        normalized_model_id = model_id
-        match = re.search("huggingface\\.co/([^/]+/[^/]+)", model_id)
-        if match:
-            normalized_model_id = match.group(1).strip("/")
-            self.logger.debug("Normalized URL to '%s'", normalized_model_id)
         normalized_name = manager.normalize_plugin_name(plugin_name)
         if not normalized_name:
             raise ValidationError(f"Plugin '{plugin_name}' not found.")
         await manager.ensure_plugin_compatible(normalized_name)
         async with borrow_model_catalog_plugin(manager, normalized_name) as instance:
-            variants = await get_model_variants(manager, normalized_name, normalized_model_id)
+            variants = await get_model_variants(manager, normalized_name, model_id)
             models_dir = instance.get_models_directory()
         active_hw_mgr = (
             hw_manager if hw_manager is not None else manager.dependencies.infrastructure.hw_manager
@@ -111,21 +106,20 @@ class PluginVariantAssessor:
                 db_caps = record.get("required_system_capabilities")
                 if is_json_dict(db_caps):
                     required_caps = db_caps
-        compatibility_key = "cpu_gpu"
-        compatibility_label = "CPU/GPU compatible"
-        if "gpu" in required_caps:
-            compatibility_key = "gpu_only"
-            compatibility_label = "GPU only"
+        plugin_requires_gpu = "gpu" in required_caps
         disk_free_bytes = coerce_int(context_data.get("disk_free_bytes"))
         available_vram_gb = coerce_float_with_bool(context_data.get("available_vram_gb"))
         total_memory_gb = coerce_float_with_bool(context_data.get("total_memory_gb"))
-        system_ram_gb = coerce_float_with_bool(context_data.get("system_ram_gb"))
+        system_ram_gb = coerce_finite_number(context_data.get("system_ram_gb"))
         disk_template_value = context_data.get("disk_speed_template")
         disk_template = disk_template_value if is_json_dict(disk_template_value) else None
         network_template_value = context_data.get("network_speed_template")
         network_template = network_template_value if is_json_dict(network_template_value) else None
         render_speed = render_variant_speed_template
         for variant in variants:
+            requires_gpu = (
+                plugin_requires_gpu or variant.get("hardware_compatibility") == "gpu_only"
+            )
             disk_fit, vram_fit, total_memory_fit, advisory = evaluate_variant_capacity(
                 variant,
                 available_vram_gb,
@@ -137,8 +131,10 @@ class PluginVariantAssessor:
                     "disk_fit": disk_fit,
                     "vram_fit": vram_fit,
                     "vram_ram_fit": total_memory_fit,
-                    "hardware_compatibility": compatibility_key,
-                    "hardware_compatibility_label": compatibility_label,
+                    "hardware_compatibility": "gpu_only" if requires_gpu else "cpu_gpu",
+                    "hardware_compatibility_label": (
+                        "GPU only" if requires_gpu else "CPU/GPU compatible"
+                    ),
                     "system_ram_available_gb": system_ram_gb,
                     "vram_available_gb": available_vram_gb,
                     "advisory": advisory,
@@ -153,11 +149,17 @@ class PluginVariantAssessor:
                         ) / 1024**3
                     except (TypeError, ValueError, OverflowError):
                         variant["disk_remaining_gb"] = None
-            if vram_fit is False or total_memory_fit is False:
+            required_ram_gb = coerce_finite_number(variant.get("ram_required_gb"))
+            cpu_memory_fits = (
+                not requires_gpu
+                and total_memory_fit is True
+                and system_ram_gb is not None
+                and required_ram_gb is not None
+                and 0 < required_ram_gb <= system_ram_gb
+            )
+            if total_memory_fit is False or (vram_fit is False and not cpu_memory_fits):
                 variant["runnable"] = False
-            elif (vram_fit is True and (total_memory_fit is True or total_memory_fit is None)) or (
-                vram_fit is None and total_memory_fit is True
-            ):
+            elif vram_fit is True or total_memory_fit is True:
                 variant["runnable"] = True
             else:
                 variant["runnable"] = None

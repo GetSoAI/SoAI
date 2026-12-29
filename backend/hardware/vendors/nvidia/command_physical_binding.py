@@ -34,6 +34,7 @@ __all__ = (
     "NvidiaCommandBoundDevice",
     "acquire_nvidia_command_roster",
     "acquire_nvidia_command_binding",
+    "nvidia_smi_device_locator",
 )
 
 
@@ -161,3 +162,15 @@ def _device_entry(device: NvidiaCommandDevice) -> JSONDict:
         "pci_bdf_full": device.identity.pci_bdf_full,
         "pci_bdf_observations": list(device.pci_bdf_observations),
     }
+
+
+def nvidia_smi_device_locator(selected_gpu: JSONDict) -> str | None:
+    try:
+        identity = read_gpu_physical_identity(selected_gpu)
+    except ValidationError:
+        return None
+    if identity is None:
+        return None
+    if identity.uuid is not None and identity.uuid.casefold().startswith("gpu-"):
+        return identity.uuid
+    return identity.pci_bdf_full

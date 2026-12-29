@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import os
 from collections import defaultdict, deque
-from collections.abc import Hashable, Mapping
+from collections.abc import Hashable
 from typing import TYPE_CHECKING, TypeGuard
 
 if TYPE_CHECKING:
@@ -14,28 +14,10 @@ if TYPE_CHECKING:
 __all__ = (
     "is_json_defaultdict_candidate",
     "is_json_deque_candidate",
-    "is_json_dict_candidate",
-    "is_json_mapping_candidate",
     "is_json_pathlike_candidate",
     "is_json_sequence_candidate",
     "is_json_set_candidate",
 )
-
-
-def is_json_mapping_candidate[T](
-    value: T,
-    _value_type: type[T] | None = None,
-) -> TypeGuard[Mapping[Hashable, JSONValue]]:
-    _ = _value_type
-    return isinstance(value, Mapping)
-
-
-def is_json_dict_candidate[T](
-    value: T,
-    _value_type: type[T] | None = None,
-) -> TypeGuard[dict[Hashable, JSONValue]]:
-    _ = _value_type
-    return isinstance(value, dict)
 
 
 def is_json_sequence_candidate[T](

@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Hashable
 from typing import TYPE_CHECKING
 
+from core.types.json import JSONValue
 from core.validation.integers import is_non_negative_strict_int
 from core.validation.strict_numbers import coerce_optional_non_negative_int_strict
 
@@ -15,6 +16,7 @@ if TYPE_CHECKING:
 __all__ = (
     "accumulate_tool_call",
     "finalize_tool_calls_sorted",
+    "tool_call_argument_chars",
 )
 
 
@@ -100,7 +102,9 @@ def accumulate_tool_call(
         entry = {
             "id": call_id,
             "type": call.get("type", "function"),
-            "function": {"name": "", "arguments": ""},
+            "function": {"name": ""},
+            "_argument_chunks": [],
+            "_argument_chars": 0,
             "_index": call_index,
             "_key": key,
             "_sequence_index": resolved_sequence_index,
@@ -126,18 +130,35 @@ def accumulate_tool_call(
     if isinstance(function_payload, dict):
         function_entry = entry.get("function")
         if not isinstance(function_entry, dict):
-            function_entry = {"name": "", "arguments": ""}
+            function_entry = {"name": ""}
             entry["function"] = function_entry
         name = function_payload.get("name")
         if isinstance(name, str) and name.strip():
             function_entry["name"] = name.strip()
         arguments = function_payload.get("arguments")
-        if isinstance(arguments, str):
-            existing_arguments = function_entry.get("arguments")
-            if isinstance(existing_arguments, str):
-                function_entry["arguments"] = existing_arguments + arguments
-            else:
-                function_entry["arguments"] = arguments
+        if isinstance(arguments, str) and arguments:
+            _append_argument_chunk(entry, arguments)
+
+
+def _argument_chunks(entry: JSONDict) -> list[str]:
+    chunks = entry.get("_argument_chunks", [])
+    if not isinstance(chunks, list):
+        raise ValueError("Tool call entry field '_argument_chunks' must be a list.")
+    return [chunk for chunk in chunks if isinstance(chunk, str)]
+
+
+def _append_argument_chunk(entry: JSONDict, arguments: str) -> None:
+    chunks = _argument_chunks(entry)
+    chunks.append(arguments)
+    while len(chunks) > 1 and len(chunks[-2]) <= len(chunks[-1]):
+        tail = chunks.pop()
+        chunks[-1] += tail
+    entry["_argument_chunks"] = list[JSONValue](chunks)
+    entry["_argument_chars"] = tool_call_argument_chars(entry) + len(arguments)
+
+
+def tool_call_argument_chars(entry: JSONDict) -> int:
+    return _require_entry_integer(entry, "_argument_chars") if "_argument_chars" in entry else 0
 
 
 def _require_entry_integer(entry: JSONDict, key: str) -> int:
@@ -147,7 +168,9 @@ def _require_entry_integer(entry: JSONDict, key: str) -> int:
     return value
 
 
-def finalize_tool_calls_sorted(tool_calls: dict[Hashable, JSONDict]) -> list[JSONDict]:
+def finalize_tool_calls_sorted(
+    tool_calls: dict[Hashable, JSONDict], *, include_arguments: bool = True
+) -> list[JSONDict]:
     def sort_key(entry: JSONDict) -> tuple[int, bool, int]:
         sequence_index = _require_entry_integer(entry, "_sequence_index")
         index_value = entry.get("_index")
@@ -163,10 +186,15 @@ def finalize_tool_calls_sorted(tool_calls: dict[Hashable, JSONDict]) -> list[JSO
     entries.sort(key=sort_key)
     finalized_calls: list[JSONDict] = []
     for entry in entries:
+        function_entry = entry.get("function")
+        name = function_entry.get("name") if isinstance(function_entry, dict) else None
+        function: JSONDict = {"name": name if isinstance(name, str) else ""}
+        if include_arguments:
+            function["arguments"] = "".join(_argument_chunks(entry))
         tool_call: JSONDict = {
             "id": entry.get("id") or str(entry.get("_key", "")),
             "type": entry.get("type", "function"),
-            "function": entry.get("function", {}),
+            "function": function,
             "sequence_index": _require_entry_integer(entry, "_sequence_index"),
             "content_index_before": _require_entry_integer(entry, "_content_index_before"),
             "thinking_index_before": _require_entry_integer(entry, "_thinking_index_before"),

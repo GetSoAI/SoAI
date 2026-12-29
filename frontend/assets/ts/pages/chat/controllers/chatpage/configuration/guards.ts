@@ -18,8 +18,9 @@ interface ChatConfigurationCloseGuardOptions {
 
 const attachChatConfigurationCloseGuards = (options: ChatConfigurationCloseGuardOptions): void => {
     const isPending = (): boolean => options.configuration.operationGate().activeOperation() !== null;
-    const detachPendingGuard = attachPendingOperationCloseGuard({ modal: options.modal, presenter: requireModalPresenter(), isPending });
+    const detachPendingGuard = attachPendingOperationCloseGuard({ owner: options.owner, modal: options.modal, presenter: requireModalPresenter(), isPending });
     const detachDirtyGuard = attachBeforeCloseConfirmationGuard({
+        owner: options.owner,
         modal: options.modal,
         presenter: requireModalPresenter(),
         modalId: CHAT_CONFIGURATION_MODAL_ID,

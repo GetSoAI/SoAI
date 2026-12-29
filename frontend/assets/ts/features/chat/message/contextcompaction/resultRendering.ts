@@ -63,7 +63,7 @@ const renderContextCompactionToolResult = (host: ChatMessageRenderHost, callId: 
     if (sections.length === 0) {
         return null;
     }
-    return renderInlineToolSection(host, 'inline-tool-result inline-tool-result-compaction', i18n.t('chat.toolActivity.result'), sections.join(''));
+    return `<div class="inline-tool-result inline-tool-result-compaction">${sections.join('')}</div>`;
 };
 
 export { renderContextCompactionToolResult };

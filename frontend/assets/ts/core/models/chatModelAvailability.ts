@@ -1,7 +1,7 @@
 /* SoAI - Shared models chat model availability [frontend/assets/ts/core/models/chatModelAvailability.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { supportsOpenAIEndpointForEntry, supportsOpenAIEndpointForModel } from '@core/openai/capabilityChecks.ts';
+import { supportsChatExecutionForEntry, supportsOpenAIEndpointForModel } from '@core/openai/capabilityChecks.ts';
 import { isArray, isString } from '@core/typeGuards.ts';
 import type { ModelData } from '@core/types/modelTypes.ts';
 
@@ -10,8 +10,8 @@ const EMBEDDING_TOKEN_PATTERN = /(^|[^a-z0-9])embed(ding)?([^a-z0-9]|$)/i;
 const normalizeModelAvailabilityToken = (value: string | undefined): string => (isString(value) ? value.trim().toLowerCase() : '');
 
 const isEmbeddingModel = (model: ModelData): boolean => {
-    const supportsChatCompletions = supportsOpenAIEndpointForModel(model, 'chat_completions');
-    if (supportsChatCompletions) {
+    const supportsChatExecution = supportsChatExecutionForEntry(model);
+    if (supportsChatExecution) {
         return false;
     }
     if (supportsOpenAIEndpointForModel(model, 'embeddings')) {
@@ -41,12 +41,14 @@ const isEmbeddingModel = (model: ModelData): boolean => {
     return EMBEDDING_TOKEN_PATTERN.test(searchableName);
 };
 
-const isChatCapableModel = (model: ModelData): boolean => supportsOpenAIEndpointForEntry(model, 'chat_completions', !isEmbeddingModel(model));
+const isChatCapableModel = (model: ModelData): boolean => supportsChatExecutionForEntry(model, !isEmbeddingModel(model));
 
-const isChatSelectableModel = (model: ModelData): boolean => (model.loaded === true || model.available === true) && isChatCapableModel(model);
+const isModelEnabled = (model: Pick<ModelData, 'isEnabled'>): boolean => model.isEnabled !== false;
+
+const isChatSelectableModel = (model: ModelData): boolean => isModelEnabled(model) && (model.loaded === true || model.available === true) && isChatCapableModel(model);
 
 const hasChatSelectableModels = (models: readonly ModelData[] | null | undefined): boolean => {
     return Array.isArray(models) && models.some((model) => isChatSelectableModel(model));
 };
 
-export { hasChatSelectableModels, isChatCapableModel, isChatSelectableModel };
+export { hasChatSelectableModels, isChatCapableModel, isChatSelectableModel, isModelEnabled };

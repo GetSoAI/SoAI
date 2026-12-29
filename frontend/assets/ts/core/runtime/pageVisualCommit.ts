@@ -1,7 +1,7 @@
 /* SoAI - Shared runtime page visual commit [frontend/assets/ts/core/runtime/pageVisualCommit.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
+import { measureElementBorderBoxDimensions } from '@core/layout/elementGeometry.ts';
 import { isAbortError } from '@core/errors/abort.ts';
 import { signalAborted } from '@core/lifecycle/abortSignals.ts';
 import { requirePageTransitionSurface } from '@core/pageTransitions.ts';
@@ -11,6 +11,7 @@ interface PageVisualCommitHost {
     pageId: string;
     section: Element | null;
     flushDOMUpdates: () => void;
+    contentSized?: boolean;
 }
 
 interface SurfaceLayoutSnapshot {
@@ -19,34 +20,38 @@ interface SurfaceLayoutSnapshot {
     top: number;
     left: number;
     childCount: number;
+    offsetParent: Element | null;
 }
 
 const STABLE_FRAME_COUNT = 8;
 
 const readSurfaceLayout = (surface: Element): SurfaceLayoutSnapshot => {
-    const rect = measureLayoutBox(surface);
+    if (!(surface instanceof HTMLElement)) throw new Error('Page transition surface must be an HTMLElement');
+    const dimensions = measureElementBorderBoxDimensions(surface);
     return {
-        width: rect.width,
-        height: rect.height,
-        top: rect.top,
-        left: rect.left,
-        childCount: surface.childElementCount
+        width: dimensions.width,
+        height: dimensions.height,
+        top: surface.offsetTop,
+        left: surface.offsetLeft,
+        childCount: surface.childElementCount,
+        offsetParent: surface.offsetParent
     };
 };
 
 const isSameSurfaceLayout = (previous: SurfaceLayoutSnapshot, next: SurfaceLayoutSnapshot): boolean => {
-    return previous.width === next.width && previous.height === next.height && previous.top === next.top && previous.left === next.left && previous.childCount === next.childCount;
+    return previous.width === next.width && previous.height === next.height && previous.top === next.top && previous.left === next.left && previous.childCount === next.childCount && previous.offsetParent === next.offsetParent;
 };
 
 const commitPageInitialVisualState = async (host: PageVisualCommitHost, signal: AbortSignal | null): Promise<void> => {
     host.flushDOMUpdates();
+    if (signalAborted(signal)) return;
     try {
-        const initialFrame = await awaitPresentationFrame(signal, 'Page visual commit aborted.');
+        const initialFrame = host.contentSized === false ? null : await awaitPresentationFrame(signal, 'Page visual commit aborted.');
         if (signalAborted(signal)) return;
         const section = host.section;
         if (!section) throw new Error(`${host.pageId}: transition section missing before reveal`);
         const { surface } = requirePageTransitionSurface(section);
-        if (initialFrame === 'hidden') return;
+        if (initialFrame !== 'frame') return;
         let stableFrames = 0;
         let previous = readSurfaceLayout(surface);
         while (stableFrames < STABLE_FRAME_COUNT) {

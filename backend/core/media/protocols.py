@@ -8,10 +8,13 @@ from typing import TYPE_CHECKING, Protocol
 from core.ipc.protocols import IpcConnectionWaitServerProtocol
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable
 
-    import numpy
+    from PIL import Image
 
+    from core.concurrency.deadlines import MonotonicDeadline
+    from core.concurrency.protocols import CancellationTokenProtocol
+    from core.media.image_contracts import ImageGeometry
     from core.media.speech_catalog import SpeechCatalogSnapshot
     from core.media.speech_selection import ResolvedSpeechModel
     from core.media.speech_setup import SpeechTask
@@ -24,29 +27,30 @@ if TYPE_CHECKING:
         TranscriptionChunkResult,
         TranscriptionResult,
     )
-    from core.types.json import JSONValue
-
-    type OcrCoordinate = int | float
-    type OcrBoundingBox = Sequence[Sequence[OcrCoordinate]]
-    type OcrResult = tuple[OcrBoundingBox, str, float]
-    type OcrRawValue = OcrBoundingBox | str | float | int
-    type OcrRawEntry = Sequence[OcrRawValue]
+    from core.media.vision_preparation_async import VisionPreparationResources
 
 __all__ = (
+    "MediaParsingResourcesProtocol",
     "MediaIpcServerLifecycleProtocol",
     "MediaOcrRuntimeProtocol",
     "MediaTranscriptionRuntimeProtocol",
-    "OcrEngineProtocol",
+    "ImageResampler",
     "SpeechCatalogProtocol",
     "TranscriptionChunkGatewayProtocol",
 )
 
 
-class OcrEngineProtocol(Protocol):
+class ImageResampler(Protocol):
     def __call__(
         self,
-        image: numpy.ndarray,
-    ) -> tuple[Sequence[OcrRawEntry] | None, JSONValue]: ...
+        image: Image.Image,
+        target: ImageGeometry,
+        *,
+        has_alpha: bool,
+        cancellation: CancellationTokenProtocol,
+        deadline: MonotonicDeadline,
+        operation: str,
+    ) -> Image.Image: ...
 
 
 class MediaIpcServerLifecycleProtocol(IpcConnectionWaitServerProtocol, Protocol):
@@ -56,6 +60,16 @@ class MediaIpcServerLifecycleProtocol(IpcConnectionWaitServerProtocol, Protocol)
 
 
 class MediaOcrRuntimeProtocol(Protocol):
+    async def read_text(
+        self,
+        source_path: str,
+        ocr_language: str,
+        *,
+        deadline: MonotonicDeadline,
+        inspect_image: Callable[[Image.Image], None] | None = None,
+        document_raster: bool = False,
+    ) -> str: ...
+
     async def read_frame(
         self,
         *,
@@ -86,3 +100,8 @@ class TranscriptionChunkGatewayProtocol(Protocol):
     async def transcribe_chunk(self, request: SpeechChunkRequest) -> TranscriptionChunkResult: ...
 
     async def shutdown(self) -> None: ...
+
+
+class MediaParsingResourcesProtocol(Protocol):
+    @property
+    def vision_preparation(self) -> VisionPreparationResources: ...

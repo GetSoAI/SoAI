@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { getDefaultChatParameters } from '@core/chat/parameters/chatParameterDefaults.ts';
-import { CHAT_PARAMETER_WIRE_KEYS, CHAT_WIRE_TO_PARAMETER_KEYS, STORED_CHAT_PARAMETER_KEYS } from '@core/chat/parameters/chatParameterKeySets.ts';
+import { CHAT_PARAMETER_SEND_FLAG_KEYS, CHAT_PARAMETER_WIRE_KEYS, CHAT_WIRE_TO_PARAMETER_KEYS, STORED_CHAT_PARAMETER_KEYS } from '@core/chat/parameters/chatParameterKeySets.ts';
 import { getParameterMeta } from '@core/chat/parameters/chatParameterMeta.ts';
 import { isReasoningEffortLevel } from '@core/chat/parameters/reasoningEffort.ts';
 import { isChatServiceTier } from '@core/chat/parameters/serviceTier.ts';
@@ -12,7 +12,7 @@ import { isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonV
 const ROOT_KEYS = new Set(['model', 'parameters', 'agent', 'mcp']);
 const AGENT_KEYS = new Set(['max_iterations']);
 const MCP_KEYS = new Set(['tools_enabled', 'tool_approval_required']);
-const BOOLEAN_PARAMETERS = new Set(['logprobs', 'reasoningEffortSendEnabled', 'maxCompletionTokensSendEnabled', 'topPSendEnabled', 'frequencyPenaltySendEnabled', 'presencePenaltySendEnabled', 'stopSendEnabled', 'logprobsSendEnabled']);
+const BOOLEAN_PARAMETERS = new Set(['logprobs', ...CHAT_PARAMETER_SEND_FLAG_KEYS]);
 const NULLABLE_NUMBERS = new Set(['contextWindowTokens', 'maxCompletionTokens', 'topLogprobs']);
 const PARAMETER_KEYS = new Set(STORED_CHAT_PARAMETER_KEYS.map((key) => CHAT_PARAMETER_WIRE_KEYS[key] ?? key));
 

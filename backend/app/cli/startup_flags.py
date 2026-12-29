@@ -13,6 +13,8 @@ from core.bootstrap.install_deps_flags import (
     INSTALL_DEPS_LONG_OPTION,
     INSTALL_DEPS_SHORT_OPTION,
 )
+from core.bootstrap.provisioning_arguments import information_cli_action
+from core.errors.exceptions import ValidationError
 from core.meta.version import __version__
 
 if TYPE_CHECKING:
@@ -30,6 +32,7 @@ __all__ = (
     "build_argument_parser",
     "handle_information_cli_request",
     "normalize_cli_args",
+    "requests_background_start",
     "resolve_startup_action",
 )
 
@@ -41,9 +44,13 @@ def normalize_cli_args(raw_args: list[str]) -> list[str]:
     value_options = {
         "-reset-user-password",
         "--reset-user-password",
+        "--provision-initial-user",
     }
     bare_to_option = {
+        "background": "--background",
         "reset-user-password": "--reset-user-password",
+        "provision-initial-user": "--provision-initial-user",
+        "password-stdin": "--password-stdin",
         "help": "--help",
         "version": "--version",
         "start-no-browser": "--start-no-browser",
@@ -55,7 +62,15 @@ def normalize_cli_args(raw_args: list[str]) -> list[str]:
         "start": "--start",
     }
 
+    terminated = False
     for token in raw_args:
+        if terminated:
+            normalized.append(token)
+            continue
+        if token == "--":
+            terminated = True
+            normalized.append(token)
+            continue
         if expects_value_for is not None:
             normalized.append(token)
             expects_value_for = None
@@ -107,6 +122,22 @@ def build_argument_parser(program_name: str | None = None) -> argparse.ArgumentP
         help="Run the password reset utility for the specified user and exit.",
     )
     parser.add_argument(
+        "--provision-initial-user",
+        metavar="USERNAME",
+        help="Create the initial administrator offline in a stopped SoAI Core installation.",
+    )
+    parser.add_argument(
+        "--password-stdin",
+        action="store_true",
+        help="Read the initial password as one bounded UTF-8 value through EOF.",
+    )
+    parser.add_argument(
+        "-background",
+        "--background",
+        action="store_true",
+        help="Start the application as a background process.",
+    )
+    parser.add_argument(
         "-start-no-browser",
         "--start-no-browser",
         action="store_true",
@@ -156,11 +187,11 @@ def handle_information_cli_request(
     *,
     program_name: str | None = None,
 ) -> int | None:
-    normalized_args = normalize_cli_args(raw_args)
-    if "-h" in normalized_args or "--help" in normalized_args:
+    action = information_cli_action(raw_args)
+    if action == "help":
         build_argument_parser(program_name=program_name).print_help()
         return 0
-    if "-version" in normalized_args or "--version" in normalized_args:
+    if action == "version":
         sys.stdout.write(f"SoAI {__version__}\n")
         return 0
     return None
@@ -177,6 +208,10 @@ def apply_environment_flags(args: argparse.Namespace) -> bool:
 
 
 def resolve_startup_action(parsed_args: argparse.Namespace) -> StartupAction:
+    if parsed_args.provision_initial_user is not None or parsed_args.password_stdin:
+        raise ValidationError(
+            "Offline provisioning requires the installed edition's foreground management launcher."
+        )
     if parsed_args.install_deps:
         return "install_deps"
     if parsed_args.restart:
@@ -188,3 +223,8 @@ def resolve_startup_action(parsed_args: argparse.Namespace) -> StartupAction:
     if parsed_args.reset_user_password:
         return "password_reset"
     return "start"
+
+
+def requests_background_start(raw_args: list[str]) -> bool:
+    parsed = build_argument_parser().parse_args(normalize_cli_args(raw_args))
+    return parsed.background is True and resolve_startup_action(parsed) == "start"

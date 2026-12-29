@@ -76,6 +76,7 @@ class PluginModelRegistryRuntimeProtocol(Protocol):
         provider_id: str,
         status: str,
         error: str | None = None,
+        expected_configuration_fingerprint: str | None = None,
     ) -> None: ...
 
     async def upsert_plugin_managed_provider(

@@ -20,12 +20,10 @@ async def cleanup_invalid_virtual_models(
     logger = get_logger(LOGGER_NAME)
     deleted_count = 0
     for virtual_model in await database_models.list_all_virtual_models():
-        if len(virtual_model.models) <= 1:
-            logger.critical(
-                "Virtual model '%s' has %s constituent(s) (minimum is 2). Deleting it.",
+        if len(virtual_model.models) <= 1 and await virtual_model_delete(virtual_model.name):
+            logger.warning(
+                "Deleted virtual model '%s' with fewer than two constituents.",
                 virtual_model.name,
-                len(virtual_model.models),
             )
-            if await virtual_model_delete(virtual_model.name):
-                deleted_count += 1
+            deleted_count += 1
     return deleted_count

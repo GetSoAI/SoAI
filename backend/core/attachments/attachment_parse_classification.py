@@ -3,25 +3,18 @@
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
-from functools import partial
 from typing import TYPE_CHECKING
 
-from core.concurrency.deadlines import deadline_after
-from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.errors.exception_logging import log_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
-from core.files.content_snapshot import FileSnapshot, capture_file_snapshot
 from core.files.document_type_detection import extract_extension, is_image_type
 from core.files.extraction_state import ExtractionState
-from core.files.temp_files import system_temp_directory
-from core.files.upload_staging import cleanup_temp_file
 from core.logging.trace import get_logger
 from core.timing.constants import INTERACTIVE_TIMEOUT_SEC
 
 if TYPE_CHECKING:
-    from core.concurrency.bounded_blocking import BoundedBlockingPool
+    from core.attachments.attachment_descriptor_snapshot import AttachmentDescriptorSnapshot
     from core.files.protocols import (
         DocumentReaderProtocol,
         FileParserRegistryFactoryProtocol,
@@ -32,7 +25,7 @@ if TYPE_CHECKING:
 __all__ = (
     "ATTACHMENT_PARSE_CONTEXT_REASON",
     "AttachmentParseOutcome",
-    "classify_attachment_descriptor_for_provider",
+    "classify_attachment_snapshot_for_provider",
     "read_result_outcome",
 )
 
@@ -49,38 +42,6 @@ class AttachmentParseOutcome:
     parse_state: str
     parse_error: str | None
     missing_capabilities: tuple[str, ...] = ()
-
-
-async def _read_document(
-    *,
-    ocr_language: str,
-    request_context: RequestContext,
-    document_reader: DocumentReaderProtocol,
-    parser_registry_factory: FileParserRegistryFactoryProtocol,
-    file_path: str,
-    parse_timeout_sec: float,
-    max_chars: int,
-    display_name: str,
-) -> DocumentReadResult:
-    return await document_reader.read_document_to_text(
-        file_path=file_path,
-        ocr_language=ocr_language,
-        request_context=request_context,
-        parser_registry=parser_registry_factory(),
-        parse_timeout_sec=parse_timeout_sec,
-        max_chars=max_chars,
-        offset_chars=0,
-        display_name=display_name,
-    )
-
-
-def _provider_descriptor_path(descriptor: int) -> str | None:
-    if os.name != "posix":
-        return None
-    descriptor_path = f"/proc/{os.getpid()}/fd/{descriptor}"
-    if not os.path.isfile(descriptor_path):
-        return None
-    return descriptor_path
 
 
 def _parse_failure_outcome(*, image: bool) -> AttachmentParseOutcome:
@@ -139,27 +100,28 @@ def read_result_outcome(*, image: bool, result: DocumentReadResult) -> Attachmen
     )
 
 
-async def _classify_provider_file(
+async def classify_attachment_snapshot_for_provider(
     *,
     ocr_language: str,
     request_context: RequestContext,
     document_reader: DocumentReaderProtocol,
     parser_registry_factory: FileParserRegistryFactoryProtocol,
-    file_path: str,
+    snapshot: AttachmentDescriptorSnapshot,
     filename: str,
     mime_type: str,
     max_chars: int,
     parse_timeout_sec: float = float(INTERACTIVE_TIMEOUT_SEC),
+    allow_image_input: bool = True,
 ) -> AttachmentParseOutcome:
     extension = extract_extension(filename)
-    image = is_image_type(mime_type, extension)
+    image = allow_image_input and is_image_type(mime_type, extension)
     try:
-        result = await _read_document(
+        result = await document_reader.read_document_to_text(
             ocr_language=ocr_language,
             request_context=request_context,
-            document_reader=document_reader,
-            parser_registry_factory=parser_registry_factory,
-            file_path=file_path,
+            parser_registry=parser_registry_factory(),
+            file_path=snapshot.temp_path,
+            offset_chars=0,
             parse_timeout_sec=parse_timeout_sec,
             max_chars=max_chars,
             display_name=filename,
@@ -174,66 +136,3 @@ async def _classify_provider_file(
         )
         return _parse_failure_outcome(image=image)
     return read_result_outcome(image=image, result=result)
-
-
-def _remove_cancelled_snapshot(snapshot: FileSnapshot) -> None:
-    os.unlink(snapshot.content.file_path)
-
-
-async def classify_attachment_descriptor_for_provider(
-    *,
-    ocr_language: str,
-    request_context: RequestContext,
-    document_reader: DocumentReaderProtocol,
-    parser_registry_factory: FileParserRegistryFactoryProtocol,
-    file_content_pool: BoundedBlockingPool,
-    descriptor: int,
-    filename: str,
-    mime_type: str,
-    max_chars: int,
-    parse_timeout_sec: float = float(INTERACTIVE_TIMEOUT_SEC),
-) -> AttachmentParseOutcome:
-    descriptor_path = _provider_descriptor_path(descriptor)
-    if descriptor_path is not None:
-        return await _classify_provider_file(
-            ocr_language=ocr_language,
-            request_context=request_context,
-            document_reader=document_reader,
-            parser_registry_factory=parser_registry_factory,
-            file_path=descriptor_path,
-            filename=filename,
-            mime_type=mime_type,
-            parse_timeout_sec=parse_timeout_sec,
-            max_chars=max_chars,
-        )
-    capture_deadline = deadline_after(parse_timeout_sec)
-    snapshot = await run_joined_thread_call(
-        partial(
-            capture_file_snapshot,
-            descriptor=descriptor,
-            directory=system_temp_directory(),
-            suffix=os.path.splitext(filename)[1],
-            maximum_bytes=os.fstat(descriptor).st_size,
-            deadline=capture_deadline,
-        ),
-        task_name="attachment-classification-snapshot",
-        admission_deadline=capture_deadline,
-        pool=file_content_pool,
-        cancelled_result_cleanup=_remove_cancelled_snapshot,
-        retain_resources_until_complete=True,
-    )
-    temp_path = snapshot.content.file_path
-    try:
-        return await _classify_provider_file(
-            ocr_language=ocr_language,
-            request_context=request_context,
-            document_reader=document_reader,
-            parser_registry_factory=parser_registry_factory,
-            file_path=temp_path,
-            filename=filename,
-            mime_type=mime_type,
-            parse_timeout_sec=capture_deadline.remaining_seconds(),
-            max_chars=max_chars,
-        )
-    finally:
-        await cleanup_temp_file(temp_path)

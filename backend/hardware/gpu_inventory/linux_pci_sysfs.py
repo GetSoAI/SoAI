@@ -57,11 +57,15 @@ def iter_linux_pci_sysfs_records(sysfs_root: str) -> Iterator[dict[str, list[str
                         observed, 16
                     ) != int(expected, 16):
                         raise ValidationError("Linux PCI sysfs identity observations conflict.")
+                revision = read_sysfs_device_text(descriptor, "revision").strip()
+                if re.fullmatch(r"0x[0-9A-Fa-f]{2}", revision) is None:
+                    raise ValidationError("Linux PCI sysfs revision observation is malformed.")
                 record = {
                     "Slot": [name],
                     "Class": [f"[{int(class_value, 16) >> 8:04x}]"],
                     "Vendor": [f"[{vendor}]"],
                     "Device": [f"PCI device [{device}]"],
+                    "Rev": [revision[2:]],
                     "sysfs_uevent": ["\n".join(f"{key}={value}" for key, value in facts.items())],
                 }
                 driver = facts.get("DRIVER")

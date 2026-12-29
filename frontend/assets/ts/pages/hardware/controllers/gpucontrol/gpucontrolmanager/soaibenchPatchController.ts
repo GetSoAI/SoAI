@@ -1,48 +1,28 @@
 /* SoAI - SoAI Bench GPU patch controller [frontend/assets/ts/pages/hardware/controllers/gpucontrol/gpucontrolmanager/soaibenchPatchController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { isPresenceExiting } from '@core/animations/presence/public.ts';
+import { insertWithPresence, removeWithPresence, isPresenceExiting } from '@core/animations/presence/public.ts';
 import { patchGpuPrimaryActionGroup } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/gpuActionReconciliationController.ts';
+import { reconcileNode } from '@core/dom/childNodeReconciliation.ts';
+import { narrowHTMLElement } from '@core/dom/narrowElement.ts';
 import { dom } from '@core/dom/dom.ts';
-import { createElementFromMarkup } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/dom.ts';
+import { resolveGpuControlPanel, createElementFromMarkup } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/dom.ts';
 import type { GpuControlManagerViewContext } from '@pages/hardware/controllers/gpucontrol/gpucontrolmanager/internalContracts.ts';
 import { hasActiveSoAIBenchRunForDevice, hasActiveStressSoAIBenchRunForDevice, isCertifiedSoAIBenchRunLocked, isSoAIBenchToggleDisabled, renderSoAIBenchActions, renderSoAIBenchHistoryButton, renderSoAIBenchState, renderSoAIBenchToggleButton } from '@pages/hardware/controllers/gpucontrol/soaibench/soaibenchRenderController.ts';
-
-const keys = Object.keys;
-const str = String;
-
-const resolveGpuControlPanel = (container: HTMLElement, index: string): HTMLElement | null => {
-    for (const element of dom.resolveAll('.gpu-control-panel', container)) {
-        if (element instanceof HTMLElement && element.dataset['gpuIndex'] === index) {
-            return element;
-        }
-    }
-    return null;
-};
 
 const patchOptionalElement = (parent: HTMLElement, selector: string, markup: string, insertAfter: Element | null, insertBefore: Element | null = null): void => {
     const existing = dom.resolve(selector, parent);
     if (!markup) {
-        existing?.remove();
+        if (existing) removeWithPresence(narrowHTMLElement(existing, 'SoAI Bench control'));
         return;
     }
-    const next = createElementFromMarkup(parent.ownerDocument, markup);
+    const next = narrowHTMLElement(createElementFromMarkup(parent.ownerDocument, markup), 'SoAI Bench control');
     if (existing) {
-        if (existing.outerHTML === next.outerHTML) {
-            return;
-        }
-        existing.replaceWith(next);
+        insertWithPresence(parent, narrowHTMLElement(existing, 'SoAI Bench control'));
+        reconcileNode(existing, next);
         return;
     }
-    if (insertAfter) {
-        insertAfter.after(next);
-        return;
-    }
-    if (insertBefore) {
-        insertBefore.before(next);
-        return;
-    }
-    parent.appendChild(next);
+    insertWithPresence(parent, next, insertAfter ? insertAfter.nextSibling : insertBefore);
 };
 
 const syncSoAIBenchStateBadge = (context: GpuControlManagerViewContext, panel: HTMLElement, index: string): void => {
@@ -100,7 +80,7 @@ const syncGpuControlSoAIBenchUi = (context: GpuControlManagerViewContext, { only
     if (!(container instanceof HTMLElement)) {
         return;
     }
-    const targets = only?.map(str).filter(Boolean) ?? keys(context.capabilitiesByIndex ?? {});
+    const targets = only?.map(String).filter(Boolean) ?? Object.keys(context.capabilitiesByIndex ?? {});
     const lockTransitions: string[] = [];
     targets.forEach((index) => {
         const panel = resolveGpuControlPanel(container, index);

@@ -47,7 +47,7 @@ export const buildHistorySeriesFromPayload = (inputArguments: { payload: Hardwar
         if (!Number.isFinite(intervalMs) || intervalMs <= 0) {
             throw new TypeError('ohlc metadata.intervalMs must be a positive number');
         }
-        const metadata: HistoryMetadata = { ...parsed.metadata, intervalMs: Math.max(1, Math.round(intervalMs)) };
+        const metadata: HistoryMetadata = { ...parsed.metadata, intervalMs: Math.max(1, Math.round(intervalMs)), offlineGapsMs: payload.metadata.offlineGapsMs };
 
         return {
             type: STR_OHLC,
@@ -66,6 +66,6 @@ export const buildHistorySeriesFromPayload = (inputArguments: { payload: Hardwar
     return {
         type: 'value',
         series: result.series,
-        metadata: result.metadata
+        metadata: { ...result.metadata, offlineGapsMs: payload.metadata.offlineGapsMs }
     };
 };

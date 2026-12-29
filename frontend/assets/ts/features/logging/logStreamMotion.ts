@@ -31,7 +31,7 @@ class LogStreamMotion {
         this.#cancel();
     }
 
-    prepare(output: Element, following: boolean): (() => void) | null {
+    prepare(output: Element, following: boolean, scrollViewport: HTMLElement | null, newestFirst: boolean): (() => void) | null {
         const count = this.#pendingEntries;
         const suppressed = this.#suppressed;
         this.#pendingEntries = 0;
@@ -43,7 +43,7 @@ class LogStreamMotion {
         }
         this.#windowEntries += count;
         if (count > LOG_MOTION_BATCH_LIMIT || this.#windowEntries > LOG_MOTION_WINDOW_LIMIT || (count > 0 && now < this.#resumeAfter)) this.#resumeAfter = now + LOG_MOTION_WINDOW_MS;
-        if (count === 0 || suppressed || !following || now < this.#resumeAfter || this.#animationFailed || !(output instanceof HTMLElement) || !output.isConnected || output.ownerDocument.visibilityState === 'hidden' || isReducedAnimationScope(output)) {
+        if (!scrollViewport || count === 0 || suppressed || !following || now < this.#resumeAfter || this.#animationFailed || !(output instanceof HTMLElement) || !output.isConnected || output.ownerDocument.visibilityState === 'hidden' || isReducedAnimationScope(output)) {
             this.#cancel();
             return null;
         }
@@ -59,7 +59,15 @@ class LogStreamMotion {
             output.before(viewport);
             viewport.append(output);
         }
-        const anchor = output.lastElementChild;
+        const maximumTravelRatio = Number(style.getPropertyValue('--motion-log-max-travel-ratio').trim());
+        if (!Number.isFinite(maximumTravelRatio) || maximumTravelRatio <= 0 || maximumTravelRatio > 1) {
+            this.#animationFailed = true;
+            this.#cancel();
+            errorHandler.warn('LogStreamMotion', 'Live log animation is unavailable', new Error('Log motion requires a maximum travel ratio between zero and one'));
+            return null;
+        }
+        const maximumTravel = scrollViewport.clientHeight * maximumTravelRatio;
+        const anchor = newestFirst ? output.firstElementChild : output.lastElementChild;
         const previousTop = anchor === null ? null : measureViewportBox(anchor).top;
         this.#cancel();
         const offset = style.getPropertyValue('--motion-log-entry-offset').trim();
@@ -72,14 +80,15 @@ class LogStreamMotion {
                     const box = measureViewportBox(anchor);
                     if (box.height > 0) delta = ((previousTop - box.top) * anchor.offsetHeight) / box.height;
                 }
-                if (delta > 0.5) {
-                    this.#animations.push(output.animate({ translate: [`0px ${delta}px`, '0px 0px'] }, timing));
+                if (newestFirst ? delta < -0.5 : delta > 0.5) {
+                    const travel = Math.max(-maximumTravel, Math.min(delta, maximumTravel));
+                    this.#animations.push(output.animate({ translate: [`0px ${travel}px`, '0px 0px'] }, timing));
                     return;
                 }
-                let entry = anchor?.parentElement === output ? anchor.nextElementSibling : output.firstElementChild;
+                let entry = anchor?.parentElement === output ? (newestFirst ? anchor.previousElementSibling : anchor.nextElementSibling) : newestFirst ? output.lastElementChild : output.firstElementChild;
                 for (let index = 0; entry instanceof HTMLElement && index < count; index += 1) {
                     this.#animations.push(entry.animate({ translate: [`0px ${offset}`, '0px 0px'] }, timing));
-                    entry = entry.nextElementSibling;
+                    entry = newestFirst ? entry.previousElementSibling : entry.nextElementSibling;
                 }
             } catch (error) {
                 this.#animationFailed = true;

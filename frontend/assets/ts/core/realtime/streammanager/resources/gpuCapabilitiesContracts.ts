@@ -40,6 +40,7 @@ type GpuCapabilityControlInfo = JsonObject & {
     ticks?: number;
     minimum?: number;
     maximum?: number;
+    allowedValues?: number[];
     unit?: string;
     mode?: 'auto' | 'manual';
     controlBackend?: string | null;
@@ -51,7 +52,6 @@ type GpuCapabilityControlInfo = JsonObject & {
 type GpuClockCapabilityInfo = GpuCapabilityControlInfo & {
     clockControlType?: string | null;
     levels?: Array<JsonObject & { level: number; mhz: number }>;
-    allowedValues?: number[];
     offsetMin?: number;
     offsetMax?: number;
 };
@@ -187,6 +187,10 @@ const decodeControlCapability = (value: JsonValue | undefined, label: string): G
     if (hasOwn(record, 'numeric_supported')) capability.numericSupported = readRequiredBooleanValue(record['numeric_supported'], `${label}.numeric_supported`);
     if (hasOwn(record, 'auto_supported')) capability.autoSupported = readRequiredBooleanValue(record['auto_supported'], `${label}.auto_supported`);
     assignCapabilityNumbers(record, capability, label);
+    if (record['allowed_values'] !== undefined) {
+        if (!Array.isArray(record['allowed_values']) || !record['allowed_values'].every(isFiniteNumber)) throw new TypeError(`${label}.allowed_values must be a finite number array`);
+        capability.allowedValues = [...record['allowed_values']];
+    }
     const unit = optionalText(record, 'unit', label);
     if (unit !== undefined && unit !== null) capability.unit = unit;
     const mode = record['mode'];
@@ -218,10 +222,6 @@ const decodeClockCapability = (value: JsonValue | undefined, label: string): Gpu
     const offsetMax = optionalNumber(record, 'offset_max', label);
     if (offsetMin !== undefined) clock.offsetMin = offsetMin;
     if (offsetMax !== undefined) clock.offsetMax = offsetMax;
-    if (record['allowed_values'] !== undefined) {
-        if (!Array.isArray(record['allowed_values']) || !record['allowed_values'].every(isFiniteNumber)) throw new TypeError(`${label}.allowed_values must be a finite number array`);
-        clock.allowedValues = [...record['allowed_values']];
-    }
     if (record['levels'] !== undefined) {
         if (!Array.isArray(record['levels'])) throw new TypeError(`${label}.levels must be an array`);
         clock.levels = record['levels'].map((entry, index) => {

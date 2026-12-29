@@ -9,7 +9,7 @@ import { narrowHTMLElement } from '@core/dom/narrowElement.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { isolateLtrText } from '@core/localization/public.ts';
 import { formatGigabytesAsStorageUnit } from '@core/primitives/byteSize.ts';
-import { clampPercent } from '@core/primitives/clampNumber.ts';
+import { resolveHardwareFillStep } from '@features/hardware/cardProgress.ts';
 import { formatPercent } from '@core/primitives/percent.ts';
 import { isNullOrUndefined } from '@core/typeGuards.ts';
 import { resolveProgressColor } from '@core/ui/progressColors.ts';
@@ -35,8 +35,6 @@ interface StorageRowOptions {
     labels: StorageCardLabelSet;
 }
 
-const FILL_STEP_SIZE = 5;
-
 const formatStorageStatValue = (value: string | number | null | undefined): string => {
     if (isNullOrUndefined(value)) {
         return '—';
@@ -57,13 +55,13 @@ const createStorageStatItem = (host: StorageCardViewHost, label: string, value: 
     return item;
 };
 
-const resolveFillStep = (value: number): string => {
-    const percent = clampPercent(value);
-    if (percent === 0) {
-        return '0';
-    }
-    return String(Math.max(FILL_STEP_SIZE, Math.round(percent / FILL_STEP_SIZE) * FILL_STEP_SIZE));
-};
+const getStorageLabels = (): StorageCardLabelSet => ({
+    mount: i18n.t('hardware.cards.storage.labels.mount'),
+    type: i18n.t('hardware.cards.storage.labels.type'),
+    used: i18n.t('hardware.cards.storage.labels.used'),
+    available: i18n.t('hardware.cards.storage.labels.available'),
+    total: i18n.t('hardware.cards.storage.labels.total')
+});
 
 const createStorageInterfaceRow = ({ host, volume, index, labels }: StorageRowOptions): HTMLElement => {
     const progressColor = resolveProgressColor(volume.percentUsed, 'usage');
@@ -82,7 +80,7 @@ const createStorageInterfaceRow = ({ host, volume, index, labels }: StorageRowOp
     const bar = narrowHTMLElement(host.createElement('div', { className: 'hardware-storage-bar progress-bar progress-bar--continuous' }), 'storage row bar');
     const fill = narrowHTMLElement(host.createElement('div', { className: 'hardware-resource-bar-fill progress-fill' }), 'storage row bar fill');
     dom.setStyle(fill, '--soai-progress-color', progressColor);
-    fill.dataset['fillStep'] = resolveFillStep(volume.percentUsed);
+    fill.dataset['fillStep'] = resolveHardwareFillStep(volume.percentUsed);
     bar.appendChild(fill);
 
     const stats = narrowHTMLElement(host.createElement('div', { className: 'hardware-storage-stats hardware-resource-stats' }), 'storage row stats');
@@ -129,5 +127,5 @@ const buildStorageSummaryText = (volumes: readonly VolumeModel[]): string => {
     });
 };
 
-export { buildStorageSummaryText, createStorageInterfaceRow, syncStorageObservationPresentation, isStorageUnavailable };
+export { getStorageLabels, buildStorageSummaryText, createStorageInterfaceRow, syncStorageObservationPresentation, isStorageUnavailable };
 export type { StorageCardLabelSet, StorageCardViewHost };

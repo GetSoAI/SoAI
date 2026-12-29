@@ -2,6 +2,10 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer pages {
+    :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-calendar-scroll, .automation-calendar-period) {
+        touch-action: pan-x pinch-zoom;
+    }
+
     :where([data-section='automation'], [data-page-scope='automation']) .automation-calendar-loading {
         position: absolute;
         inset: 0;
@@ -12,20 +16,6 @@
         pointer-events: none;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-registry-root {
-        flex: 1 1 auto;
-        min-height: 0;
-        display: flex;
-        flex-direction: column;
-    }
-
-    :where([data-section='automation'], [data-page-scope='automation']) [data-automation-calendar-stage='true'] {
-        flex: 1 1 auto;
-        min-height: 0;
-        display: flex;
-        flex-direction: column;
-    }
-
     :where([data-section='automation'], [data-page-scope='automation']) .automation-calendar-scroll {
         overflow: hidden;
         display: flex;
@@ -33,18 +23,14 @@
         flex: 1 1 auto;
         min-height: 0;
         position: relative;
-        touch-action: pan-x;
         contain: layout paint;
         overscroll-behavior-x: contain;
-        overscroll-behavior-y: auto;
+        overscroll-behavior-y: contain;
+        overflow-anchor: none;
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-calendar-stream {
         position: relative;
-        flex: 1 1 auto;
-        min-height: 0;
-        display: flex;
-        flex-direction: column;
         overflow: hidden;
     }
 
@@ -81,15 +67,13 @@
     :where([data-section='automation'], [data-page-scope='automation']) .automation-calendar-period--day {
         overflow-y: auto;
         overscroll-behavior-x: contain;
-        overscroll-behavior-y: auto;
+        overscroll-behavior-y: contain;
         -webkit-overflow-scrolling: touch;
         padding-block: var(--space-3);
-        touch-action: pan-x;
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-calendar-period--month {
         overflow: hidden;
-        touch-action: none;
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -108,10 +92,6 @@
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-month {
         --automation-month-sparkline-marker-thickness-scale: 0.65;
-        display: flex;
-        flex-direction: column;
-        flex: 1 1 auto;
-        min-height: 0;
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-month-heading {
@@ -134,13 +114,13 @@
         flex: 0 0 auto;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-month.has-week-numbers .automation-month-weekdays {
+    :where([data-section='automation'], [data-page-scope='automation']) .automation-month.has-week-numbers :is(.automation-month-weekdays, .automation-month-grid) {
         grid-template-columns: 52px repeat(7, minmax(0, 1fr));
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-month-weekday--weeknumber, .automation-month-weeknumber) {
         font-variant-numeric: tabular-nums;
-        color: var(--text-muted);
+        color: var(--text-tertiary);
         font-size: var(--font-size-body-xs);
         display: flex;
         justify-content: flex-end;
@@ -157,7 +137,7 @@
         text-transform: var(--text-case-label);
         font-size: var(--font-size-body-xs);
         letter-spacing: var(--tracking-08em);
-        color: var(--text-muted);
+        color: var(--text-tertiary);
         padding: 0 var(--space-2);
     }
 
@@ -169,10 +149,6 @@
         padding: var(--space-3);
         flex: 1 1 auto;
         min-height: 0;
-    }
-
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-month.has-week-numbers .automation-month-grid {
-        grid-template-columns: 52px repeat(7, minmax(0, 1fr));
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-month-day {
@@ -207,12 +183,8 @@
         transition: opacity var(--transition-fast);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-month-day:hover {
-        border-color: var(--glass-border-strong);
-    }
-
     :where([data-section='automation'], [data-page-scope='automation']) .automation-month-day:has(.automation-month-day-number:focus-visible) {
-        border-color: var(--glass-border-strong);
+        border-color: var(--automation-calendar-border);
         box-shadow:
             0 0 0 var(--control-focus-ring-width) var(--ui-button-focus-ring),
             var(--shadow-lift-soft);
@@ -223,18 +195,11 @@
         opacity: 1;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-month-day.is-outside {
+    :where([data-section='automation'], [data-page-scope='automation']) .automation-month-day.is-outside > * {
         opacity: 0.55;
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-month-day.is-today {
-        border-color: color-mix(in srgb, var(--accent-green) 55%, var(--glass-border-strong));
-        box-shadow: var(--shadow-lift-soft);
-    }
-
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-month-day.is-selected {
-        border-color: var(--ui-tone-green-border-selected);
-        background: var(--ui-tone-green-surface-selected);
         box-shadow: var(--shadow-lift-soft);
     }
 }

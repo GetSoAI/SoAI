@@ -24,7 +24,7 @@ interface AiSetupReadinessManagerHost {
     getSetup(): AiSetupState;
     updateSetup(update: (setup: AiSetupState) => AiSetupState): void;
     getModels(): readonly ModelData[];
-    resolveStarterContextTokens(item: AiSetupModel): number | null;
+    resolveStarterContextTokens(item: AiSetupModel, engineDefaultTokens: number | null): number | null;
     refreshModels(): Promise<readonly ModelData[]>;
     onChange(): void;
 }
@@ -117,8 +117,9 @@ class AiSetupReadinessManager {
         this.#ensureLocalActive(item.itemId);
         const model = findItemModel(models, item);
         if (model === null) throw new Error('AI setup model is unavailable during configuration');
-        const contextTokens = this.#host.resolveStarterContextTokens(item);
-        if (contextTokens === null || model.modelHasCustomParameters === true) return readConfigurationFingerprint(model) ?? UNVERSIONED_CONFIGURATION;
+        const engineDefaultTokens = model.contextWindowTokens ?? null;
+        const contextTokens = this.#host.resolveStarterContextTokens(item, engineDefaultTokens);
+        if (contextTokens === null || contextTokens === engineDefaultTokens || model.modelHasCustomParameters === true) return readConfigurationFingerprint(model) ?? UNVERSIONED_CONFIGURATION;
         await getApiClient().models.updateParameters(readModelOperationId(model), { [MODEL_CONTEXT_WINDOW_PARAMETER_KEY]: contextTokens });
         throwIfAborted(this.#abortController.signal);
         const refreshed = await this.#host.refreshModels();

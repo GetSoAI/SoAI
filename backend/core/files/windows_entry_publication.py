@@ -19,12 +19,14 @@ from core.system.windows_ctypes import load_windows_library
 __all__ = ("rename_windows_directory_without_replacement", "publish_windows_entry_handle")
 
 
-def publish_windows_entry_handle(handle: int, parent_handle: int, destination: str) -> None:
+def publish_windows_entry_handle(
+    handle: int, parent_handle: int, destination: str, *, overwrite: bool = False
+) -> None:
     require_direct_entry_name(destination)
     destination_bytes = destination.encode("utf-16-le")
     if len(destination_bytes) > 510 or ":" in destination:
         raise StateError("Windows publication name is invalid.")
-    rename_header = pack("@IPI", 0, parent_handle, len(destination_bytes))
+    rename_header = pack("@IPI", int(overwrite), parent_handle, len(destination_bytes))
     information = ctypes.create_string_buffer(rename_header + destination_bytes)
     rename = load_windows_library("ntdll").NtSetInformationFile
     rename.argtypes = (

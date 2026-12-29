@@ -165,10 +165,6 @@ class SectionTracker {
         this.#contentRoot = null;
         this.#generation += 1;
     }
-
-    forceUpdate(section: string, subsection: string | null = null): void {
-        this.updateActiveSection({ section, subsection });
-    }
 }
 
 export { SectionTracker };

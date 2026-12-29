@@ -1,0 +1,123 @@
+/* SoAI - Studio size and count choices [frontend/assets/css/pages/studio/choices.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer pages {
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-choice-group {
+        display: grid;
+        gap: var(--space-2);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-choice-group.ui-choice-chips {
+        justify-content: start;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-choice-group > .ui-button {
+        min-inline-size: 0;
+        block-size: var(--control-height);
+        min-block-size: var(--control-height);
+        max-block-size: var(--control-height);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-choice-group > .ui-button[aria-disabled='true'] {
+        pointer-events: none;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-choice-group--sizes {
+        --control-height: var(--space-14);
+        grid-auto-flow: column;
+        grid-auto-columns: max-content;
+        overflow-x: auto;
+        padding: var(--space-1);
+        scroll-padding-inline: var(--space-1);
+        scrollbar-width: thin;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-choice-group--count {
+        display: flex;
+        flex-wrap: wrap;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-image-count-choices.studio-choice-group--count {
+        flex-wrap: nowrap;
+        min-inline-size: 0;
+        overflow-x: auto;
+        scrollbar-width: thin;
+        padding: var(--space-1);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-image-count-choices > .studio-count-option {
+        flex-shrink: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-size-option.ui-button {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: var(--space-05);
+        padding: 0 var(--space-3);
+        line-height: var(--line-height-tight);
+        white-space: nowrap;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-size-option.ui-button:has(> .studio-size-option-glyph) {
+        display: grid;
+        grid-template-rows: var(--control-icon-size-lg) auto;
+        justify-items: center;
+        align-content: center;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-size-option-glyph {
+        align-self: center;
+        width: var(--studio-glyph-w);
+        height: var(--studio-glyph-h);
+        border: var(--border-width-150) solid currentColor;
+        border-radius: var(--border-radius-flag);
+        opacity: 0.8;
+        transition: background-color var(--transition-fast);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-size-option-glyph--custom {
+        --studio-glyph-w: 1.125rem;
+        --studio-glyph-h: 0.8125rem;
+        border-style: dashed;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-size-option.is-selected .studio-size-option-glyph {
+        background-color: color-mix(in srgb, currentColor 18%, transparent);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-size-option-label {
+        font-size: var(--font-size-xs);
+        font-weight: var(--font-weight-medium);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-count-option.ui-button:not([data-choice-value='custom']) {
+        inline-size: var(--control-height);
+        padding: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-count-custom {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 8rem);
+        align-items: center;
+        gap: var(--space-2);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-count-custom > :is(label, .form-help, .form-field-error) {
+        grid-column: 1 / -1;
+        margin-block-start: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-count-custom > :is(.ui-range, .form-input) {
+        margin-block: 0;
+        min-inline-size: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-custom-size {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        align-items: end;
+        gap: var(--space-2);
+    }
+}

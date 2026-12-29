@@ -3,8 +3,6 @@
 
 import type { ChatParameters } from '@core/chat/parameters/types.ts';
 import { isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
-
-const AGENT_MAX_ITERATIONS_PARAMETER_KEY = 'agent_max_iterations';
 const DEFAULT_AGENT_MAX_ITERATIONS = 1_000_000;
 const MAX_AGENT_MAX_ITERATIONS = 1_000_000_000;
 
@@ -40,4 +38,4 @@ const applyAgentMaxIterationsParameterFromModelSettings = (parameters: ChatParam
     parameters.agentMaxIterations = readAgentMaxIterationsFromModelSettings(modelSettings);
 };
 
-export { AGENT_MAX_ITERATIONS_PARAMETER_KEY, DEFAULT_AGENT_MAX_ITERATIONS, MAX_AGENT_MAX_ITERATIONS, applyAgentMaxIterationsParameterFromModelSettings, buildAgentSettingsWithMaxIterations, normalizeAgentMaxIterationsParameter, readAgentMaxIterationsFromAgentSettings, readAgentMaxIterationsFromModelSettings };
+export { DEFAULT_AGENT_MAX_ITERATIONS, MAX_AGENT_MAX_ITERATIONS, applyAgentMaxIterationsParameterFromModelSettings, buildAgentSettingsWithMaxIterations, normalizeAgentMaxIterationsParameter, readAgentMaxIterationsFromAgentSettings, readAgentMaxIterationsFromModelSettings };

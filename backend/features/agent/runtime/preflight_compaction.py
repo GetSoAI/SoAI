@@ -9,9 +9,11 @@ from typing import TYPE_CHECKING
 from core.errors.exceptions import ValidationError
 from core.events.types_base import Event
 from core.openai.token_accounting import count_prompt_occupancy_async
-from features.agent.runtime.request_messages import strip_internal_message_metadata
+from features.agent.runtime.request_messages import project_provider_messages
+from features.agent.runtime.tool_schema_disclosure import prepare_provider_request
 from features.agent.runtime.turn_compaction_actions import try_compact_message_history
 from features.agent.session.agent_output_tokens import resolve_agent_output_token_limit
+from features.agent.session.compaction_budget import resolve_agent_usable_context_tokens
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -36,6 +38,7 @@ class PreflightCompactionOutcome:
     compacted_messages: list[JSONDict]
     provider_messages: list[JSONDict]
     output_token_limit: int
+    provider_payload: JSONDict
 
 
 async def fit_prompt_to_compaction_budget(
@@ -45,7 +48,7 @@ async def fit_prompt_to_compaction_budget(
     base_request_payload: JSONDict,
     prompt_token_counter: PromptTokenCounter,
     agent_settings: AgentSettings,
-    compaction_budget: ResolvedCompactionBudget,
+    compaction_budget: ResolvedCompactionBudget | None,
     summarize_messages: Callable[[list[JSONDict]], Awaitable[str]] | None,
     user_id: int,
     conv_id: str,
@@ -59,6 +62,7 @@ async def fit_prompt_to_compaction_budget(
     ) = None,
     on_compacted_prompt_occupancy: Callable[[PromptOccupancy], None] | None = None,
 ) -> PreflightCompactionOutcome:
+    usable_context_tokens = resolve_agent_usable_context_tokens(agent_settings)
     compacted_messages = await try_compact_message_history(
         message_history=message_history,
         boundary_source_messages=boundary_source_messages,
@@ -79,24 +83,29 @@ async def fit_prompt_to_compaction_budget(
         on_compacted_prompt_occupancy=on_compacted_prompt_occupancy,
         on_completed_compaction=on_completed_compaction,
     )
-    stripped_messages = strip_internal_message_metadata(compacted_messages)
+    stripped_messages = project_provider_messages(compacted_messages)
     budget_payload = dict(base_request_payload)
-    budget_payload["messages"] = stripped_messages
+    budget_payload["messages"] = compacted_messages
+    provider_payload = await prompt_token_counter.run_blocking(
+        prepare_provider_request, budget_payload
+    )
     prompt_occupancy = await count_prompt_occupancy_async(
         prompt_token_counter=prompt_token_counter,
-        request_payload=budget_payload,
+        request_payload=provider_payload,
         token_estimation_profile=agent_settings.token_estimation_profile,
     )
     output_token_limit = resolve_agent_output_token_limit(
         request_json=base_request_payload,
         agent_settings=agent_settings,
-        compaction_budget=compaction_budget,
-        prompt_tokens=prompt_occupancy.prompt_tokens,
+        usable_context_tokens=usable_context_tokens,
+        prompt_occupancy=prompt_occupancy,
     )
     if output_token_limit <= 0:
         raise ValidationError("Agent prompt leaves no safe output token budget.")
+    provider_payload["max_tokens"] = output_token_limit
     return PreflightCompactionOutcome(
         compacted_messages=compacted_messages,
+        provider_payload=provider_payload,
         provider_messages=stripped_messages,
         output_token_limit=output_token_limit,
     )

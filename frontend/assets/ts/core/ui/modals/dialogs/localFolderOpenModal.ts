@@ -14,7 +14,7 @@ interface LocalFolderOpenModalApi {
 
 const renderFolderDescription = (path: string, description: string | null): string => {
     const leadingDescription = description ? `<p class="confirmation-description">${securityApi.escapeHtml(description)}</p>` : '';
-    return `${leadingDescription}<p class="confirmation-description confirmation-description--link"><span class="confirmation-description-link">${securityApi.escapeHtml(path)}</span></p>`;
+    return `${leadingDescription}<p class="confirmation-description confirmation-description--path" dir="auto">${securityApi.escapeHtml(path)}</p>`;
 };
 
 const createLocalFolderOpenModal = (dependencies: { confirmationFlow: ConfirmationFlowApi }): LocalFolderOpenModalApi => {
@@ -24,7 +24,7 @@ const createLocalFolderOpenModal = (dependencies: { confirmationFlow: Confirmati
             throw new Error('Local folder confirmation requires a path');
         }
         const variant = toTrimmedLower(options.variant || 'info');
-        const icon = options.icon !== false ? options.icon || 'folder-modal' : null;
+        const icon = options.icon !== false ? options.icon || 'modal-folder' : null;
         const resolvedIcon = options.icon === false ? null : icon || resolveVariantIcon(variant);
         const confirmVariant = options.confirmVariant || VARIANT_CLASS_MAP[variant] || 'ui-variant-neutral';
         const actions: ConfirmationActionButtons = Object.freeze({

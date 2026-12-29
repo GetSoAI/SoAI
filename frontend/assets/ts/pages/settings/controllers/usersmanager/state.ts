@@ -3,32 +3,33 @@
 
 import type { WebuiUser } from '@core/api/contracts/webuiUserContracts.ts';
 import { compareWebuiUserRevision } from '@core/users/userRevision.ts';
-import type { UserStats } from '@pages/settings/controllers/usersmanager/types.ts';
+import { indexRecords } from '@pages/settings/controllers/usersmanager/recordWindowController.ts';
 
-const getUserById = (users: readonly WebuiUser[], userId: string): WebuiUser | null => users.find((user) => String(user.id) === userId) ?? null;
-
+const createUserSnapshot = (users: WebuiUser[]) => {
+    let adminCount = 0;
+    const records = indexRecords(users, (user) => {
+        if (!Number.isSafeInteger(user.id) || user.id <= 0) throw new Error('Invalid user identifier');
+        if (user.isAdmin) adminCount++;
+        return String(user.id);
+    });
+    return { ...records, users, totalUsers: users.length, adminCount };
+};
+type UserSnapshot = ReturnType<typeof createUserSnapshot>;
 const isCurrentUser = (currentUserId: string | null, user: WebuiUser): boolean => currentUserId !== null && String(user.id) === currentUserId;
-
-const getUserStats = (users: readonly WebuiUser[]): UserStats => {
-    const adminCount = users.filter((user) => user.isAdmin).length;
-    return {
-        totalUsers: users.length,
-        adminCount
-    };
+const shouldPreventAdminDemotion = (snapshot: UserSnapshot, userId: string): boolean => {
+    const user = snapshot.lookup.get(userId);
+    return !user || (user.isAdmin && snapshot.adminCount <= 1);
 };
+const shouldPreventUserDeletion = (snapshot: UserSnapshot, userId: string): boolean => snapshot.totalUsers <= 1 || shouldPreventAdminDemotion(snapshot, userId);
 
-const shouldPreventAdminDemotion = (users: readonly WebuiUser[], userId: string): boolean => {
-    const user = getUserById(users, userId);
-    if (!user || !user.isAdmin) {
-        return false;
-    }
-    return getUserStats(users).adminCount <= 1;
-};
-
-const shouldPreventUserDeletion = (users: readonly WebuiUser[], userId: string): boolean => {
-    const stats = getUserStats(users);
-    return stats.totalUsers <= 1 || shouldPreventAdminDemotion(users, userId);
-};
+const reconcileMembership = (snapshot: UserSnapshot, users: WebuiUser[]): WebuiUser[] =>
+    users.map((incoming) => {
+        const current = snapshot.lookup.get(String(incoming.id));
+        if (!current) return incoming;
+        const decision = compareWebuiUserRevision(current, incoming);
+        if (decision === 'integrity_error') throw new Error('User membership conflicts with the current identity revision.');
+        return decision === 'stale' ? current : incoming;
+    });
 
 const mergeUserMutationResult = (users: readonly WebuiUser[], incoming: WebuiUser): WebuiUser[] =>
     users.map((current) => {
@@ -38,4 +39,5 @@ const mergeUserMutationResult = (users: readonly WebuiUser[], incoming: WebuiUse
         return decision === 'newer' ? incoming : current;
     });
 
-export { getUserById, isCurrentUser, getUserStats, mergeUserMutationResult, shouldPreventAdminDemotion, shouldPreventUserDeletion };
+export type { UserSnapshot };
+export { createUserSnapshot, reconcileMembership, isCurrentUser, mergeUserMutationResult, shouldPreventAdminDemotion, shouldPreventUserDeletion };

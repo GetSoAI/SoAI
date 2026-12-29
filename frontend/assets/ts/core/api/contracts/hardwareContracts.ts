@@ -1,20 +1,21 @@
 /* SoAI - Frontend hardware API boundary contracts [frontend/assets/ts/core/api/contracts/hardwareContracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { decodeApiContractArray } from '@core/api/contracts/apiContractArrays.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
 import { decodeHardwareNumberArray, decodeHardwareStringArray, readOptionalHardwareString } from '@core/api/contracts/hardwareContractReaders.ts';
 import { decodeRawResponse } from '@core/api/contracts/systemContracts.ts';
 import { decodeHardwareCapabilities, decodeHardwareSnapshot } from '@core/api/contracts/hardwareSnapshotContracts.ts';
 import { decodeGpuSoAIBenchHistoryRun } from '@core/api/contracts/hardwareSoAIBenchHistoryContracts.ts';
 import { decodeGpuSoAIBenchRun, serializeGpuSoAIBenchRun } from '@core/api/contracts/hardwareSoAIBenchRunContracts.ts';
-import { decodeOptionalHistoryAvailability } from '@core/realtime/historyAvailabilityContracts.ts';
+import { decodeHistoryMetadata } from '@core/realtime/historyPayloads.ts';
 import { decodeHardwareComponentObservation } from '@core/api/contracts/hardwareComponentObservationContracts.ts';
 import { requireRecord } from '@core/types/payloadRecordReaders.ts';
-import { readNullableFiniteNumberValue, readRequiredFiniteIntegerValue, readRequiredFiniteNumberValue } from '@core/types/payloadNumberReaders.ts';
+import { readRequiredFiniteIntegerValue, readRequiredFiniteNumberValue } from '@core/types/payloadNumberReaders.ts';
 import { readNullableTrimmedStringValue, readRequiredBooleanValue, readRequiredTrimmedStringValue } from '@core/types/payloadValueReaders.ts';
 import { hasOwn } from '@core/typeGuards.ts';
 import { isJsonObject, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
-import type { GpuIdentity, GpuOperationResponse, GpuSettingValue, GpuSettingsUpdateRequest, GpuSlotStoreRequest, GpuSoAIBenchHistoryRun, GpuSoAIBenchRun, GpuSoAIBenchStartRequest, HardwareCapabilitiesResponse, HardwareGpuSnapshot, HardwareHistoryConfiguration, HardwareHistoryMetadata, HardwareHistoryResponse, HardwareMemorySnapshot, HardwareNetworkInterface, HardwareNetworkSpeed, HardwareSnapshotResponse, HardwareSummary, HardwareVolumeSnapshot, KillProcessResponse, WindowsNetworkInventoryStatus } from '@core/api/contracts/hardwareContractTypes.ts';
+import type { GpuOperationResponse, GpuSettingValue, GpuSettingsUpdateRequest, GpuSlotStoreRequest, GpuSoAIBenchHistoryRun, GpuSoAIBenchRun, GpuSoAIBenchStartRequest, HardwareCapabilitiesResponse, HardwareGpuSnapshot, HardwareHistoryConfiguration, HardwareHistoryResponse, HardwareSnapshotResponse, KillProcessResponse, WindowsNetworkInventoryStatus } from '@core/api/contracts/hardwareContractTypes.ts';
 
 type GpuTextField = 'code' | 'status' | 'failure_reason' | 'unsupported_reason' | 'run_id' | 'profile';
 
@@ -86,11 +87,6 @@ const decodeGpuFieldModes = (value: JsonValue | undefined, label: string): GpuSl
     return fieldModes;
 };
 
-const decodeObjectArray = (value: JsonValue | undefined, label: string): JsonObject[] => {
-    if (!Array.isArray(value)) throw new TypeError(`${label} must be an array`);
-    return value.map((entry, index) => requireRecord(entry, `${label}[${String(index)}]`));
-};
-
 const decodeGpuOperationResponse = (value: ApiResponsePayload): GpuOperationResponse => {
     const record = requireRecord(value, 'Hardware GPU response');
     const response: GpuOperationResponse = {};
@@ -127,12 +123,27 @@ const decodeHardwareHistory = (value: ApiResponsePayload): HardwareHistoryRespon
     const intervalMs = readRequiredFiniteNumberValue(record['interval_ms'], 'Hardware history.interval_ms');
     const timestampsMs = decodeHardwareNumberArray(record['timestamps_ms'], 'Hardware history.timestamps_ms') ?? [];
     const metrics = decodeHardwareStringArray(record['metrics'], 'Hardware history.metrics') ?? [];
-    const data = decodeObjectArray(record['data'], 'Hardware history.data');
+    const data = decodeApiContractArray(record['data'], 'Hardware history.data', requireRecord);
+    const runtimeStartsMs = decodeHardwareNumberArray(metadataRecord['runtime_starts_ms'], 'Hardware history.metadata.runtime_starts_ms');
+    if (runtimeStartsMs?.some((timestamp, index) => !Number.isSafeInteger(timestamp) || timestamp <= (runtimeStartsMs[index - 1] ?? 0))) {
+        throw new TypeError('Hardware history runtime starts must be positive, strictly ordered epoch milliseconds');
+    }
+    const rawOfflineGaps = metadataRecord['offline_gaps_ms'];
+    const offlineGapsMs =
+        rawOfflineGaps === undefined
+            ? undefined
+            : decodeApiContractArray(rawOfflineGaps, 'Hardware history.metadata.offline_gaps_ms', (entry, label) => {
+                  if (!Array.isArray(entry) || entry.length !== 2) throw new TypeError(`${label} must contain two sample bucket timestamps`);
+                  const previous = readRequiredFiniteIntegerValue(entry[0], `${label}[0]`);
+                  const current = readRequiredFiniteIntegerValue(entry[1], `${label}[1]`);
+                  if (previous < 0 || current <= previous) throw new TypeError(`${label} must contain ascending nonnegative epoch milliseconds`);
+                  return [previous, current];
+              });
     if (aggregation !== 'ohlc' && record['sample_counts'] === undefined) throw new TypeError('Hardware value history.sample_counts is required');
     const sampleCounts =
         record['sample_counts'] === undefined
             ? undefined
-            : decodeObjectArray(record['sample_counts'], 'Hardware history.sample_counts').map((row, index) => {
+            : decodeApiContractArray(record['sample_counts'], 'Hardware history.sample_counts', requireRecord).map((row, index) => {
                   const counts: JsonObject = {};
                   for (const metric of metrics) {
                       const count = readRequiredFiniteIntegerValue(row[metric], `Hardware history.sample_counts[${String(index)}].${metric}`);
@@ -151,34 +162,13 @@ const decodeHardwareHistory = (value: ApiResponsePayload): HardwareHistoryRespon
         sampleCounts,
         metadata: {
             ...(metadataRecord['identity_observation'] !== undefined ? { identityObservation: decodeHardwareComponentObservation(metadataRecord['identity_observation'], 'Hardware history.metadata.identity_observation') } : {}),
-            aggregation: readRequiredTrimmedStringValue(metadataRecord['aggregation'], 'Hardware history.metadata.aggregation'),
-            intervalMs: readRequiredFiniteNumberValue(metadataRecord['interval_ms'], 'Hardware history.metadata.interval_ms'),
-            requestedIntervalMs: readNullableFiniteNumberValue(metadataRecord['requested_interval_ms'], 'Hardware history.metadata.requested_interval_ms'),
-            intervalSource: readRequiredTrimmedStringValue(metadataRecord['interval_source'], 'Hardware history.metadata.interval_source'),
-            startTsMs: readRequiredFiniteNumberValue(metadataRecord['start_ts_ms'], 'Hardware history.metadata.start_ts_ms'),
-            requestedStartTsMs: readRequiredFiniteNumberValue(metadataRecord['requested_start_ts_ms'], 'Hardware history.metadata.requested_start_ts_ms'),
-            endTsMs: readRequiredFiniteNumberValue(metadataRecord['end_ts_ms'], 'Hardware history.metadata.end_ts_ms'),
-            requestedEndTsMs: readRequiredFiniteNumberValue(metadataRecord['requested_end_ts_ms'], 'Hardware history.metadata.requested_end_ts_ms'),
-            alignedStartTsMs: readRequiredFiniteNumberValue(metadataRecord['aligned_start_ts_ms'], 'Hardware history.metadata.aligned_start_ts_ms'),
-            alignedEndTsMs: readRequiredFiniteNumberValue(metadataRecord['aligned_end_ts_ms'], 'Hardware history.metadata.aligned_end_ts_ms'),
-            durationMs: readRequiredFiniteNumberValue(metadataRecord['duration_ms'], 'Hardware history.metadata.duration_ms'),
-            requestedDurationMs: readRequiredFiniteNumberValue(metadataRecord['requested_duration_ms'], 'Hardware history.metadata.requested_duration_ms'),
-            points: readRequiredFiniteNumberValue(metadataRecord['points'], 'Hardware history.metadata.points'),
-            requestedPoints: readRequiredFiniteNumberValue(metadataRecord['requested_points'], 'Hardware history.metadata.requested_points'),
-            effectivePoints: readRequiredFiniteNumberValue(metadataRecord['effective_points'], 'Hardware history.metadata.effective_points'),
-            maxPoints: readRequiredFiniteNumberValue(metadataRecord['max_points'], 'Hardware history.metadata.max_points'),
-            bucketCount: readRequiredFiniteNumberValue(metadataRecord['bucket_count'], 'Hardware history.metadata.bucket_count'),
-            bucketGapCount: readRequiredFiniteNumberValue(metadataRecord['bucket_gap_count'], 'Hardware history.metadata.bucket_gap_count'),
-            loggingIntervalMs: readRequiredFiniteNumberValue(metadataRecord['logging_interval_ms'], 'Hardware history.metadata.logging_interval_ms'),
+            ...(runtimeStartsMs === undefined ? {} : { runtimeStartsMs }),
+            ...(offlineGapsMs === undefined ? {} : { offlineGapsMs }),
+            ...decodeHistoryMetadata(metadataRecord, 'hardware'),
             monitoringIntervalMs: readRequiredFiniteNumberValue(metadataRecord['monitoring_interval_ms'], 'Hardware history.metadata.monitoring_interval_ms'),
-            supportsOhlc: readRequiredBooleanValue(metadataRecord['supports_ohlc'], 'Hardware history.metadata.supports_ohlc'),
-            retentionApplied: readRequiredBooleanValue(metadataRecord['retention_applied'], 'Hardware history.metadata.retention_applied'),
-            retentionStartTsMs: readNullableFiniteNumberValue(metadataRecord['retention_start_ts_ms'], 'Hardware history.metadata.retention_start_ts_ms'),
-            supportedIntervalsMs: decodeHardwareNumberArray(metadataRecord['supported_intervals_ms'], 'Hardware history.metadata.supported_intervals_ms') ?? [],
             component: readRequiredTrimmedStringValue(metadataRecord['component'], 'Hardware history.metadata.component'),
             deviceId: readNullableTrimmedStringValue(metadataRecord['device_id'], 'Hardware history.metadata.device_id'),
-            identifier: readNullableTrimmedStringValue(metadataRecord['identifier'], 'Hardware history.metadata.identifier'),
-            availability: decodeOptionalHistoryAvailability(metadataRecord, 'Hardware history.metadata')
+            identifier: readNullableTrimmedStringValue(metadataRecord['identifier'], 'Hardware history.metadata.identifier')
         }
     };
 };
@@ -197,4 +187,4 @@ const decodeKillProcessResponse = (value: ApiResponsePayload): KillProcessRespon
 const decodeHardwareExportResponse = (value: ApiResponsePayload): Response => decodeRawResponse(value, 'Hardware history export response');
 
 export { decodeGpuOperationResponse, decodeGpuSoAIBenchRun, decodeHardwareCapabilities, decodeHardwareExportResponse, decodeHardwareHistory, decodeHardwareSnapshot, decodeKillProcessResponse, decodeOptionalHardwareHistory, serializeGpuSoAIBenchRun };
-export type { GpuIdentity, GpuOperationResponse, GpuSettingsUpdateRequest, GpuSlotStoreRequest, GpuSoAIBenchHistoryRun, GpuSoAIBenchRun, GpuSoAIBenchStartRequest, HardwareCapabilitiesResponse, HardwareGpuSnapshot, HardwareHistoryConfiguration, HardwareHistoryMetadata, HardwareHistoryResponse, HardwareMemorySnapshot, HardwareNetworkInterface, HardwareNetworkSpeed, HardwareSnapshotResponse, HardwareSummary, HardwareVolumeSnapshot, KillProcessResponse, WindowsNetworkInventoryStatus };
+export type { GpuOperationResponse, GpuSettingsUpdateRequest, GpuSlotStoreRequest, GpuSoAIBenchHistoryRun, GpuSoAIBenchRun, GpuSoAIBenchStartRequest, HardwareCapabilitiesResponse, HardwareGpuSnapshot, HardwareHistoryConfiguration, HardwareHistoryResponse, HardwareSnapshotResponse, KillProcessResponse, WindowsNetworkInventoryStatus };

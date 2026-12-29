@@ -3,95 +3,97 @@
 
 import { i18n } from '@core/i18n/index.ts';
 import type { ChatMessageRenderHost, MessageSegment } from '@features/chat/message/messageview/types.ts';
-import { resolveToolResultWeatherPayload, type ToolResultWeatherPayload, type WeatherDailyPayload, type WeatherHourlyPayload } from '@features/chat/message/messageview/toolResultWeatherPayload.ts';
+import { resolveToolResultWeatherPayload, type ToolResultWeatherPayload, type WeatherDailyPayload } from '@features/chat/message/messageview/toolResultWeatherPayload.ts';
 import { renderAssistantActivityWidgetFooter } from '@features/chat/message/messageview/assistantActivityWidgetFooter.ts';
-import { WEATHER_FORECAST_ICON_OPTIONS, WEATHER_HEADER_ICON_OPTIONS, resolveWeatherIconName } from '@features/chat/message/messageview/weatherWidgetIcons.ts';
-import { renderDayPanel } from '@features/chat/message/messageview/weatherWidgetDayDetail.ts';
-import { MIN_VISIBLE_PRECIP_PERCENT, formatDailyRange, formatDayLabel, formatDayNumber, formatHourLabel, formatHourlyRange, formatWeatherForecastDayCount, formatWeatherMeasurementUnitsLabel, formatWeatherTemperature, normalizeConditionAttribute, resolveLocalIsoDate, type UnitSystem } from '@features/chat/message/messageview/weatherWidgetFormatters.ts';
+import { WEATHER_HEADER_ICON_OPTIONS } from '@features/chat/message/messageview/weatherWidgetIcons.ts';
+import { renderWeatherDayPanel, renderWeatherMeter, resolveWeatherDayReading, type WeatherDayReading } from '@features/chat/message/messageview/weatherWidgetDayDetail.ts';
+import { renderWeatherHourlyChart } from '@features/chat/message/messageview/weatherWidgetHourlyChart.ts';
+import { composeWeatherScene, renderWeatherScene, resolveWeatherBoltShapes, type WeatherScene } from '@features/chat/message/messageview/weatherWidgetScene.ts';
+import { formatDailyRange, formatDayLabel, formatWeatherDegrees, formatWeatherForecastDayCount, formatWeatherMeasurementUnitsLabel, formatWholePercent, resolveLocalIsoDate, resolveWeatherRangeRatio, resolveWindKilometersPerHour, type UnitSystem } from '@features/chat/message/messageview/weatherWidgetFormatters.ts';
 import { normalizeToolLeafName } from '@features/chat/toolactivity/toolLeafName.ts';
 
 const WEATHER_TOOL_NAME = 'weather';
 
-const renderWeatherScope = (host: ChatMessageRenderHost, payload: ToolResultWeatherPayload, locationLabel: string): string => {
-    const location = locationLabel.trim() || i18n.t('common.notAvailableShort');
+const renderWeatherScope = (host: ChatMessageRenderHost, payload: ToolResultWeatherPayload): string => {
     const days = formatWeatherForecastDayCount(payload.daily.length);
     const unitSystem = formatWeatherMeasurementUnitsLabel();
-    return [location, days, unitSystem].map((value) => host.escapeHtml(value)).join(' &middot; ');
+    return [days, unitSystem].map((value) => host.escapeHtml(value)).join(' &middot; ');
 };
 
-const renderWeatherHeader = (host: ChatMessageRenderHost, payload: ToolResultWeatherPayload, locationLabel: string): string => {
+const renderWeatherHeader = (host: ChatMessageRenderHost, payload: ToolResultWeatherPayload): string => {
     const headerIcon = host.getIconHtml('weather-cloud', WEATHER_HEADER_ICON_OPTIONS);
     const label = host.escapeHtml(i18n.t('chat.weather.label'));
     const dailyRangeText = formatDailyRange(payload.daily);
     const dailyRange = dailyRangeText ? `<span class="assistant-activity-widget__subtitle">${host.escapeHtml(dailyRangeText)}</span>` : '';
-    const scope = renderWeatherScope(host, payload, locationLabel);
+    const scope = renderWeatherScope(host, payload);
     return ['<header class="assistant-weather-widget__header">', '<span class="assistant-weather-widget__title">', `<span class="assistant-weather-widget__title-icon">${headerIcon}</span>`, `<span class="assistant-weather-widget__label">${label}</span>`, dailyRange, '</span>', `<span class="assistant-weather-widget__scope">${scope}</span>`, '</header>'].join('');
 };
 
-const renderHourlyEntry = (host: ChatMessageRenderHost, entry: WeatherHourlyPayload, unitSystem: UnitSystem, isNow: boolean): string => {
-    const icon = host.getIconHtml(resolveWeatherIconName(entry.conditionType, entry.isDay), WEATHER_FORECAST_ICON_OPTIONS);
-    const label = host.escapeHtml(formatHourLabel(entry.time));
-    const temperature = host.escapeHtml(formatWeatherTemperature(entry.temperature, unitSystem));
-    const condition = host.escapeAttribute(normalizeConditionAttribute(entry.conditionType));
-    const precipChance = Math.round(entry.precipitationProbability);
-    const precipLabel = host.escapeHtml(i18n.t('chat.weather.precipitation'));
-    const precip = precipChance >= MIN_VISIBLE_PRECIP_PERCENT ? `<span class="assistant-weather-widget__hour-precip" aria-label="${precipLabel}">${String(precipChance)}%</span>` : '<span class="assistant-weather-widget__hour-precip" aria-hidden="true"></span>';
-    const nowAttribute = isNow ? ' aria-current="time"' : '';
-    return [`<div class="assistant-weather-widget__hour"${nowAttribute}>`, `<span class="assistant-weather-widget__hour-label">${label}</span>`, `<span class="assistant-weather-widget__hour-icon" data-condition="${condition}">${icon}</span>`, precip, `<span class="assistant-weather-widget__hour-temp">${temperature}</span>`, '</div>'].join('');
+interface WeatherForecastDay {
+    readonly entry: WeatherDailyPayload;
+    readonly reading: WeatherDayReading;
+    readonly scene: WeatherScene;
+    readonly sceneSlot: number;
+    readonly radioId: string;
+    readonly isToday: boolean;
+}
+
+const MIN_DAY_PRECIPITATION_PERCENT = 20;
+
+const renderForecastDay = (host: ChatMessageRenderHost, day: WeatherForecastDay, unitSystem: UnitSystem, coldest: number, warmest: number): string => {
+    const precipitationChance = Math.round(day.entry.precipitationProbability);
+    const precipitation = precipitationChance >= MIN_DAY_PRECIPITATION_PERCENT ? `<span class="assistant-weather-widget__day-precip" aria-label="${host.escapeAttribute(i18n.t('chat.weather.precipitation'))}">${host.escapeHtml(formatWholePercent(precipitationChance))}</span>` : '';
+    const range = renderWeatherMeter(host, 'range', resolveWeatherRangeRatio(day.entry.temperatureMin, coldest, warmest), resolveWeatherRangeRatio(day.entry.temperatureMax, coldest, warmest));
+    return [`<label class="assistant-weather-widget__day" for="${host.escapeAttribute(day.radioId)}"${day.isToday ? ' aria-current="date"' : ''}>`, `<span class="assistant-weather-widget__day-label">${host.escapeHtml(formatDayLabel(day.entry.date))}</span>`, `<span class="assistant-weather-widget__day-sky">${renderWeatherScene(host, day.scene, null)}${precipitation}</span>`, `<span class="assistant-weather-widget__day-temp"><strong>${host.escapeHtml(formatWeatherDegrees(day.entry.temperatureMax, unitSystem))}</strong><span>${host.escapeHtml(formatWeatherDegrees(day.entry.temperatureMin, unitSystem))}</span></span>`, range, '</label>'].join('');
 };
 
-const renderHourlyStrip = (host: ChatMessageRenderHost, entries: readonly WeatherHourlyPayload[], currentTime: string, unitSystem: UnitSystem): string => {
-    if (entries.length === 0) {
-        return '';
-    }
-    const titleText = i18n.t('chat.weather.hourly');
-    const title = host.escapeHtml(titleText);
-    const ariaLabel = host.escapeAttribute(titleText);
-    const rangeText = formatHourlyRange(entries);
-    const range = rangeText ? `<span class="assistant-weather-widget__strip-range">${host.escapeHtml(rangeText)}</span>` : '';
-    const currentHour = currentTime.slice(0, 13);
-    const hourlyEntries = entries.map((entry) => renderHourlyEntry(host, entry, unitSystem, entry.time.slice(0, 13) === currentHour)).join('');
-    return [`<div class="assistant-weather-widget__strip" aria-label="${ariaLabel}">`, '<header class="assistant-weather-widget__strip-header">', `<span class="assistant-weather-widget__strip-title">${title}</span>`, range, '</header>', `<div class="assistant-weather-widget__hourly">${hourlyEntries}</div>`, '</div>'].join('');
+const renderForecast = (host: ChatMessageRenderHost, days: readonly WeatherForecastDay[], unitSystem: UnitSystem): string => {
+    const coldest = Math.min(...days.map((day) => day.entry.temperatureMin));
+    const warmest = Math.max(...days.map((day) => day.entry.temperatureMax));
+    const style = host.escapeAttribute(`--assistant-weather-day-count:${String(days.length)}`);
+    return `<div class="assistant-weather-widget__forecast" aria-label="${host.escapeAttribute(i18n.t('chat.weather.forecast'))}" style="${style}">${days.map((day) => renderForecastDay(host, day, unitSystem, coldest, warmest)).join('')}</div>`;
 };
 
-const renderForecastCard = (host: ChatMessageRenderHost, entry: WeatherDailyPayload, unitSystem: UnitSystem, isToday: boolean, radioId: string): string => {
-    const icon = host.getIconHtml(resolveWeatherIconName(entry.conditionType), WEATHER_FORECAST_ICON_OPTIONS);
-    const label = host.escapeHtml(formatDayLabel(entry.date));
-    const dayNumber = host.escapeHtml(formatDayNumber(entry.date));
-    const max = host.escapeHtml(formatWeatherTemperature(entry.temperatureMax, unitSystem));
-    const min = host.escapeHtml(formatWeatherTemperature(entry.temperatureMin, unitSystem));
-    const condition = host.escapeAttribute(normalizeConditionAttribute(entry.conditionType));
-    const precipChance = Math.round(entry.precipitationProbability);
-    const precipLabel = host.escapeHtml(i18n.t('chat.weather.precipitation'));
-    const precip = precipChance >= MIN_VISIBLE_PRECIP_PERCENT ? `<span class="assistant-weather-widget__day-precip" aria-label="${precipLabel}">${String(precipChance)}%</span>` : '<span class="assistant-weather-widget__day-precip" aria-hidden="true"></span>';
-    const todayAttribute = isToday ? ' aria-current="date"' : '';
-    return [`<label class="assistant-weather-widget__day" for="${host.escapeAttribute(radioId)}"${todayAttribute}>`, `<span class="assistant-weather-widget__day-label">${label}</span>`, `<span class="assistant-weather-widget__day-date">${dayNumber}</span>`, `<span class="assistant-weather-widget__day-icon" data-condition="${condition}">${icon}</span>`, precip, `<span class="assistant-weather-widget__day-temp"><strong>${max}</strong><span>${min}</span></span>`, '</label>'].join('');
+const renderLocation = (host: ChatMessageRenderHost, payload: ToolResultWeatherPayload): string => {
+    const region = [payload.admin1, payload.country].filter((value) => Boolean(value)).join(', ');
+    return region === '' ? host.escapeHtml(payload.locationName) : `${host.escapeHtml(payload.locationName)}<span class="assistant-weather-widget__region">${host.escapeHtml(`, ${region}`)}</span>`;
+};
+
+const resolveForecastDays = (payload: ToolResultWeatherPayload, callId: string, todayIsoDate: string): readonly WeatherForecastDay[] => {
+    const boltShapes = resolveWeatherBoltShapes(callId);
+    const days = payload.daily.map((entry, index) => {
+        const isToday = entry.date === todayIsoDate;
+        const reading = resolveWeatherDayReading(payload, entry, isToday);
+        const scene = composeWeatherScene({ conditionType: reading.conditionType, isDay: reading.isDay, precipitationProbability: entry.precipitationProbability, windKilometersPerHour: resolveWindKilometersPerHour(reading.windSpeed, payload.unitSystem), boltShapes });
+        return { entry, reading, scene, radioId: `weather-day-${callId}-${String(index)}`, isToday };
+    });
+    const signatures = [...new Set(days.map((day) => day.scene.signature))];
+    return days.map((day) => ({ ...day, sceneSlot: signatures.indexOf(day.scene.signature) }));
 };
 
 const renderWeatherWidget = (host: ChatMessageRenderHost, payload: ToolResultWeatherPayload, callId: string, startedAtMs: number | undefined): string => {
-    const locationParts = [payload.locationName, payload.admin1, payload.country].filter((value) => Boolean(value));
-    const locationLabel = locationParts.join(', ');
-    const location = host.escapeHtml(locationLabel);
     const todayIsoDate = resolveLocalIsoDate();
-    const radioGroupName = `weather-day-${callId}`;
-    const todayIndex = payload.daily.findIndex((entry) => entry.date === todayIsoDate);
-    const selectedIndex = todayIndex >= 0 ? todayIndex : 0;
-    const panels = payload.daily
-        .map((entry, index) => {
-            const radioId = `weather-day-${callId}-${String(index)}`;
-            const hourlyEntries = payload.hourly.filter((hourlyEntry) => hourlyEntry.time.startsWith(`${entry.date}T`));
-            const hourlyHtml = renderHourlyStrip(host, hourlyEntries, payload.current.time, payload.unitSystem);
-            return renderDayPanel(host, payload, entry, index === selectedIndex, entry.date === todayIsoDate, location, radioId, radioGroupName, hourlyHtml);
-        })
-        .join('');
-    const cards = payload.daily.map((entry, index) => renderForecastCard(host, entry, payload.unitSystem, entry.date === todayIsoDate, `weather-day-${callId}-${String(index)}`)).join('');
-    const forecastTitle = host.escapeHtml(i18n.t('chat.weather.forecast'));
-    const forecastRangeText = formatDailyRange(payload.daily);
-    const forecastRange = forecastRangeText ? `<span class="assistant-weather-widget__strip-range">${host.escapeHtml(forecastRangeText)}</span>` : '';
-    const headlineCondition = host.escapeAttribute(normalizeConditionAttribute(payload.current.conditionType));
-    const headlineTimeOfDay = payload.current.isDay ? 'day' : 'night';
+    const days = resolveForecastDays(payload, callId, todayIsoDate);
+    const selectedIndex = Math.max(
+        days.findIndex((day) => day.isToday),
+        0
+    );
+    const locationHtml = renderLocation(host, payload);
+    const strongestWind = Math.max(...days.map((day) => day.reading.windSpeed));
+    const panels = days.map((day, index) => {
+        const chartHtml = renderWeatherHourlyChart(
+            host,
+            payload.hourly.filter((hourlyEntry) => hourlyEntry.time.startsWith(`${day.entry.date}T`)),
+            day.isToday ? payload.current.time : '',
+            payload.unitSystem
+        );
+        return renderWeatherDayPanel(host, { entry: day.entry, reading: day.reading, unitSystem: payload.unitSystem, locationHtml, radioId: day.radioId, radioGroupName: `weather-day-${callId}`, isSelected: index === selectedIndex, sceneSlot: day.sceneSlot, strongestWind, chartHtml });
+    });
+    const heroScenes = days.filter((day, index) => days.findIndex((candidate) => candidate.sceneSlot === day.sceneSlot) === index).map((day) => renderWeatherScene(host, day.scene, day.sceneSlot));
+    const hasDayChoice = days.length > 1;
+    const body = [...panels, `<div class="assistant-weather-widget__sky">${heroScenes.join('')}</div>`, hasDayChoice ? renderForecast(host, days, payload.unitSystem) : ''].join('');
     const ariaLabel = host.escapeAttribute(i18n.t('chat.weather.label'));
-    return [`<section class="assistant-weather-widget" aria-label="${ariaLabel}" data-condition="${headlineCondition}" data-time-of-day="${headlineTimeOfDay}">`, renderWeatherHeader(host, payload, locationLabel), panels, '<div class="assistant-weather-widget__strip">', '<header class="assistant-weather-widget__strip-header">', `<span class="assistant-weather-widget__strip-title">${forecastTitle}</span>`, forecastRange, '</header>', `<div class="assistant-weather-widget__forecast">${cards}</div>`, '</div>', renderAssistantActivityWidgetFooter(host, startedAtMs), '</section>'].join('');
+    return [`<section class="assistant-weather-widget" aria-label="${ariaLabel}" data-entry-layout="${hasDayChoice ? 'list' : 'single'}">`, renderWeatherHeader(host, payload), `<div class="assistant-weather-widget__body">${body}</div>`, renderAssistantActivityWidgetFooter(host, startedAtMs), '</section>'].join('');
 };
 
 const renderAssistantWeatherWidget = (host: ChatMessageRenderHost, segment: MessageSegment): string => {

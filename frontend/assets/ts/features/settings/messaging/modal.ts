@@ -200,13 +200,14 @@ const openMessagingAccountModal = async (options: MessagingAccountModalOptions):
                     }
                 });
                 for (const changeSurface of changeSurfaces) changeSurface.captureBaseline();
-                const detachPendingGuard = attachPendingOperationCloseGuard({ modal, presenter: requireModalPresenter(), isPending: () => save.isSaving() || workspacePending || parametersPending });
+                const isWriting = (): boolean => save.isSaving() || workspacePending;
+                const detachPendingGuard = attachPendingOperationCloseGuard({ modal, presenter: requireModalPresenter(), isPending: () => isWriting() || parametersPending, isNavigationPending: isWriting });
                 cleanup.add(detachPendingGuard);
                 const detachDirtyGuard = attachBeforeCloseConfirmationGuard({
                     modal,
                     presenter: requireModalPresenter(),
                     modalId: SETTINGS_MESSAGING_ACCOUNT_MODAL_ID,
-                    shouldConfirmClose: () => !completed && !save.isSaving() && !workspacePending && !parametersPending && hasChanges(),
+                    shouldConfirmClose: () => !completed && !isWriting() && hasChanges(),
                     confirmClose: () => showUnsavedChangesConfirmation({ owner: options.owner })
                 });
 
@@ -260,12 +261,12 @@ const openMessagingAccountModal = async (options: MessagingAccountModalOptions):
                                     const changed = await workspace.open({
                                         owner: options.owner,
                                         access: options.workspaceBrowserAccess,
+                                        awaitTask: options.awaitListingTask,
                                         readOnly: false,
                                         canApply: () => !signal.aborted,
                                         strings: {
                                             title: i18n.t('chat.configuration.filesFolder.pickerTitle'),
-                                            message: i18n.t('chat.configuration.filesFolder.pickerMessage'),
-                                            chooseCurrent: i18n.t('common.save')
+                                            message: i18n.t('chat.configuration.filesFolder.pickerMessage')
                                         }
                                     });
                                     if (changed) requireElement(modal, 'workspace', HTMLInputElement).value = workspace.getSummary();

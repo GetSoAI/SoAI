@@ -13,7 +13,7 @@ from core.errors.exceptions import ValidationError
 from core.logging.trace import get_logger
 from core.mcp.error_mapping import map_json_rpc_error_to_http_status
 from core.mcp.jsonrpc_responses import build_error_response
-from core.serialization.json_parsing import MAX_JSON_NESTING_DEPTH, parse_json_value
+from core.mcp.tool_call_arguments import parse_mcp_json_body
 from features.api.runtime.request_media_types import require_non_multipart_media_type
 from features.api.runtime.response_body import create_json_body_response
 
@@ -50,12 +50,7 @@ async def read_jsonrpc_body_or_error_response(request: Request) -> JSONDict | Re
     logger = get_logger(LOGGER_NAME)
     try:
         require_non_multipart_media_type(request)
-        body = parse_json_value(
-            await request.body(),
-            field="MCP JSON-RPC body",
-            max_depth=MAX_JSON_NESTING_DEPTH,
-            strict_utf8=True,
-        )
+        body = parse_mcp_json_body(await request.body(), field="MCP JSON-RPC body")
     except ValidationError as exception:
         log_handled_exception(
             logger,

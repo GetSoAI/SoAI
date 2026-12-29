@@ -1,6 +1,8 @@
 /* SoAI - Frontend application initialize core services [frontend/assets/ts/app/bootstrap/stages/initializeCoreServices.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { bindSelectPickers } from '@core/ui/dropdown/selectPicker.ts';
+import { requireDocument } from '@core/environment/public.ts';
 import { getCoreTimeout } from '@core/runtime/runtimeContext.ts';
 import { getConnectionState } from '@core/connectionstate/service.ts';
 import { getBranding } from '@core/branding/public.ts';
@@ -23,6 +25,7 @@ const requireStorageServiceContract = (): StorageService => {
     return candidate;
 };
 
+let releaseSelectPickers: (() => void) | null = null;
 let initializationPromise: Promise<void> | null = null;
 
 const initializeCoreServices = async (): Promise<void> => {
@@ -48,6 +51,7 @@ const initializeCoreServices = async (): Promise<void> => {
             await getBranding().initialize();
             getTooltipService().initialize();
             requireOperationErrorNotifier().initialize();
+            releaseSelectPickers ??= bindSelectPickers(requireDocument());
         })();
     }
     try {
@@ -59,6 +63,8 @@ const initializeCoreServices = async (): Promise<void> => {
 };
 
 const resetInitializeCoreServices = (): void => {
+    releaseSelectPickers?.();
+    releaseSelectPickers = null;
     initializationPromise = null;
 };
 

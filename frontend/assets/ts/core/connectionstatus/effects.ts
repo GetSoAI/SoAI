@@ -9,16 +9,8 @@ import { readQueueDepth } from '@core/connectionstatus/deps.ts';
 import { METRIC_QD, METRIC_STAT, MODULE_NAME, SRC, type TelemetryOptions, type TelemetrySeverity } from '@core/connectionstatus/constants.ts';
 import type { ConnectionStatusState } from '@core/connectionstatus/state.ts';
 
-const copyJsonObject = (value: JsonObject): JsonObject => {
-    const copied: JsonObject = {};
-    for (const [key, entry] of Object.entries(value)) {
-        copied[key] = entry;
-    }
-    return copied;
-};
-
 const normalizeTelemetryData = (data: JsonValue): JsonObject['data'] => {
-    if (isJsonObject(data)) return copyJsonObject(data);
+    if (isJsonObject(data)) return { ...data };
     return isJsonValue(data) ? data : null;
 };
 

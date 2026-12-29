@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from mcp.shared.tool_annotations import build_tool_annotation_profiles
-from mcp.shared.tool_definitions import build_tool_definition
+from mcp.shared.tool_definitions import build_contact_address_schema, build_tool_definition
 from mcp.tools.icons import ICON_MAIL
 
 if TYPE_CHECKING:
@@ -65,7 +65,7 @@ def build_mail_tool_definitions() -> dict[str, JSONDict]:
         ),
         "mail_messages_list": _build_definition(
             title="Mail Messages List",
-            description="List cached mail messages for one folder using cache-first filters.",
+            description="Filter and page through cached messages in one mail folder.",
             icon_src=ICON_MAIL,
             properties=message_list_properties,
             required=("folder_id",),
@@ -73,7 +73,11 @@ def build_mail_tool_definitions() -> dict[str, JSONDict]:
         ),
         "mail_message_read": _build_definition(
             title="Mail Message Read",
-            description="Read one cached mail message with standard chunked-read arguments.",
+            description=(
+                "Read a message body or selected part by message ID. A missing cached body or a "
+                "requested part needs mail-server access. Pass next_offset_chars as offset_chars to "
+                "continue."
+            ),
             icon_src=ICON_MAIL,
             properties={
                 "message_id": {"type": "string"},
@@ -86,7 +90,7 @@ def build_mail_tool_definitions() -> dict[str, JSONDict]:
         ),
         "mail_attachment_download": _build_definition(
             title="Mail Attachment Download",
-            description="Persist one mail attachment into SoAI files storage.",
+            description="Download a mail attachment to SoAI file storage and return its file_id.",
             icon_src=ICON_MAIL,
             properties={"attachment_id": {"type": "string"}},
             required=("attachment_id",),
@@ -94,7 +98,7 @@ def build_mail_tool_definitions() -> dict[str, JSONDict]:
         ),
         "mail_account_sync": _build_definition(
             title="Mail Account Sync",
-            description="Run an explicit cache refresh for one mail account.",
+            description="Refresh the cache for a mail account, optionally targeting one folder.",
             icon_src=ICON_MAIL,
             properties={"account_id": {"type": "string"}, "folder_id": {"type": "string"}},
             required=("account_id",),
@@ -121,7 +125,10 @@ def build_mail_tool_definitions() -> dict[str, JSONDict]:
         ),
         "mail_folder_backfill": _build_definition(
             title="Mail Folder Backfill",
-            description="Import the next older cache batch for one folder.",
+            description=(
+                "Fetch the next batch of older messages from the mail server into a folder’s cache. "
+                "Check has_more before requesting another batch."
+            ),
             icon_src=ICON_MAIL,
             properties={
                 "folder_id": {"type": "string"},
@@ -133,27 +140,48 @@ def build_mail_tool_definitions() -> dict[str, JSONDict]:
         ),
         "mail_message_compose": _build_definition(
             title="Mail Message Compose",
-            description="Compose and send or save a draft message for one mail account.",
+            description=(
+                "Send or save a draft of a new message, reply, reply-all, or forward. Replies and "
+                "forwards require base_message_id. New messages and forwards require a to recipient."
+            ),
             icon_src=ICON_MAIL,
             properties={
                 "account_id": {"type": "string"},
                 "mode": {"type": "string", "enum": ["new", "reply", "reply_all", "forward"]},
                 "delivery": {"type": "string", "enum": ["send", "save_draft"]},
-                "base_message_id": {"type": "string"},
-                "to": {"type": "array", "items": {"type": "object"}},
-                "cc": {"type": "array", "items": {"type": "object"}},
-                "bcc": {"type": "array", "items": {"type": "object"}},
+                "base_message_id": {
+                    "type": "string",
+                    "description": "Required for reply, reply_all and forward.",
+                },
+                **{
+                    field: {"type": ["array", "null"], "items": build_contact_address_schema()}
+                    for field in ("to", "cc", "bcc")
+                },
                 "subject": {"type": "string"},
                 "body_text": {"type": "string"},
                 "body_html": {"type": "string"},
-                "attachments": {"type": "array", "items": {"type": "object"}},
+                "attachments": {
+                    "type": ["array", "null"],
+                    "description": (
+                        "Use owned file IDs. First call local convert_file with action=register "
+                        "and a workspace file_path or Studio studio_task to obtain a file_id."
+                    ),
+                    "items": {
+                        "type": "object",
+                        "properties": {"file_id": {"type": "string", "minLength": 1}},
+                        "required": ["file_id"],
+                    },
+                },
             },
             required=("account_id", "mode", "delivery", "subject", "body_text"),
             annotations=destructive_annotations,
         ),
         "mail_message_update": _build_definition(
             title="Mail Message Update",
-            description="Apply a mailbox mutation to one cached mail message.",
+            description=(
+                "Mark a message read or unread, flag, archive, move, copy, delete, or restore it. "
+                "Move and copy require destination_folder_id."
+            ),
             icon_src=ICON_MAIL,
             properties={
                 "message_id": {"type": "string"},
@@ -172,14 +200,20 @@ def build_mail_tool_definitions() -> dict[str, JSONDict]:
                         "restore",
                     ],
                 },
-                "destination_folder_id": {"type": "string"},
+                "destination_folder_id": {
+                    "type": "string",
+                    "description": "Required for move and copy.",
+                },
             },
             required=("message_id", "action"),
             annotations=destructive_annotations,
         ),
         "mail_folder_update": _build_definition(
             title="Mail Folder Update",
-            description="Create, rename, delete, or change subscription state for one folder.",
+            description=(
+                "Create, rename, delete, subscribe to, or unsubscribe from an IMAP folder. Create "
+                "and rename need folder_name. Changes to an existing folder need folder_id."
+            ),
             icon_src=ICON_MAIL,
             properties={
                 "account_id": {"type": "string"},
@@ -187,8 +221,11 @@ def build_mail_tool_definitions() -> dict[str, JSONDict]:
                     "type": "string",
                     "enum": ["create", "rename", "delete", "subscribe", "unsubscribe"],
                 },
-                "folder_id": {"type": "string"},
-                "folder_name": {"type": "string"},
+                "folder_id": {
+                    "type": "string",
+                    "description": "Required for changes to an existing folder.",
+                },
+                "folder_name": {"type": "string", "description": "Required for create and rename."},
             },
             required=("account_id", "action"),
             annotations=destructive_annotations,

@@ -31,8 +31,8 @@ const renderAutomationOccurrenceModalMarkup = (): TrustedHtml => {
     const body = renderModalBody(
         uiHtml`<div class="automation-occurrence-modal-body">
             <section id="${modalUiId(modalId, 'summary')}" class="automation-occurrence-summary" aria-labelledby="${titleId}">
-                <div class="automation-occurrence-summary-main">
-                    <div id="${modalUiId(modalId, 'occurrence-title')}" class="automation-occurrence-title" data-modal-localize="text">${unsetPlaceholder}</div>
+                <div class="u-flex u-flex-col u-gap-2 u-min-w-0 u-flex-auto">
+                    <div id="${modalUiId(modalId, 'occurrence-title')}" data-tooltip-overflow="text" class="automation-occurrence-title" data-modal-localize="text">${unsetPlaceholder}</div>
                     <div id="${modalUiId(modalId, 'when')}" class="automation-occurrence-when" data-modal-localize="text">${unsetPlaceholder}</div>
                 </div>
                 <div class="automation-occurrence-summary-side">

@@ -7,6 +7,8 @@ import os
 import sys
 
 from app.cli.startup_flags import handle_information_cli_request
+from app.installation_transaction_admission import reject_unfinished_installation_transactions
+from app.updater.installation_runtime_protection import prepare_installation_python_dependencies
 from core.bootstrap.launch_console import emit
 from core.bootstrap.stage0_application import run_stage0_application
 from core.edition.preflight import require_core_edition_request
@@ -30,6 +32,9 @@ def _main() -> int:
     return run_stage0_application(
         bootstrap_module="app.bootstrap_entrypoint",
         entrypoint_path=__file__,
+        initial_user_bootstrap_module="app.cli.entrypoint",
+        dependency_preparer=prepare_installation_python_dependencies,
+        check_transaction_admission=reject_unfinished_installation_transactions,
     )
 
 

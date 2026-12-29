@@ -26,7 +26,6 @@ from mcp.registry.tasks_handlers import (
     handle_tasks_result,
 )
 from mcp.registry.tools_call import handle_tools_call
-from mcp.registry.tools_list import handle_tools_list
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -53,8 +52,6 @@ __all__ = (
 
 def resolve_server_mode_params_only_handler(method: str) -> ServerParametersHandler | None:
     match method:
-        case "tools/list":
-            return handle_tools_list
         case "resources/list":
             return handle_resources_list
         case "resources/templates/list":

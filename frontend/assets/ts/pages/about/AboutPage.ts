@@ -22,7 +22,6 @@ import type { AboutHardwareCapabilities, AboutSystemInfo, AboutUiRefs } from '@p
 import { renderAboutPageView } from '@pages/about/view.ts';
 
 export const PAGE_ID = 'about';
-export const PAGE_MODULE_ID = 'pages.AboutPage';
 
 class AboutPage extends StaticBasePage {
     readonly #resources = new ResourceTracker();
@@ -140,7 +139,7 @@ class AboutPage extends StaticBasePage {
 
     #applyBranding(): void {
         const ui = this.#requireUi();
-        applyLogoBranding(this.pageDom, ui.logo);
+        applyLogoBranding(this.pageDom, ui.logo, this.pageResources.tracker);
     }
 
     #updateVersion(): void {
@@ -164,7 +163,7 @@ class AboutPage extends StaticBasePage {
         const logoSection = optionalAboutLogoSection(domHost);
         if (!logoSection) return;
         this.#easterEggController = new EasterEggController(this.pageContext.presentationOwner);
-        this.#easterEggController.attach(logoSection, () => this.#systemInfo?.version ?? null);
+        this.#easterEggController.attach(logoSection);
     }
 
     #requireUi(): AboutUiRefs {

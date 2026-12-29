@@ -51,6 +51,7 @@ class TurnIterationPolicyState:
     tool_call_protocol_retries: int
     tool_call_protocol_retry_signature: str
     preview_contract_retries: int
+    background_work_reminded: bool = False
 
 
 @dataclass(frozen=True, slots=True)

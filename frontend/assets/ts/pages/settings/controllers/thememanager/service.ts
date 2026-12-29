@@ -1,33 +1,31 @@
 /* SoAI - Settings page theme manager service [frontend/assets/ts/pages/settings/controllers/thememanager/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { inlineDelta, scrollByInline } from '@core/layout/direction.ts';
-import { measureLayoutBox } from '@core/layout/elementGeometry.ts';
 import { INTERFACE_SCALE_CHANGED_EVENT } from '@core/layout/interfaceScale.ts';
 import { LatestRequestController } from '@core/concurrency/latestRequest.ts';
-import { optionalClosestElement, parseFirstPositiveCssPixelValue, requireClosestElement } from '@core/dom/attributes.ts';
+import { optionalClosestElement } from '@core/dom/attributes.ts';
 import { dom } from '@core/dom/dom.ts';
 import { readFiniteInputValueOrNull, readTrimmedInputValue } from '@core/dom/formValues.ts';
 import { narrowButton, narrowInput } from '@core/dom/narrowElement.ts';
-import { getComputedStyleStrict, getWindow } from '@core/environment/public.ts';
+import { getDocument, getWindow } from '@core/environment/public.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { normalizeProgressPercent } from '@core/primitives/progress.ts';
 import { securityApi } from '@core/security/public.ts';
-import type { DefaultWallpaperId } from '@core/theme/defaultWallpapers.ts';
-
+import { bindWallpaperVideoPlaybackPolicy, isWallpaperFile } from '@core/theme/wallpaperMedia.ts';
+import { bindFileInputDrop } from '@core/ui/fileDropArea.ts';
 import { setControlDisabledState } from '@core/ui/controls/disabledState.ts';
-import { OverflowNavController } from '@core/ui/controls/OverflowNav.ts';
 import { setLoadingButtonState } from '@core/ui/loadingbuttons/service.ts';
 import { showOperationFailureNotification } from '@core/ui/notifications/operationFailure.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
 import { UI_IDS } from '@features/settings/public.ts';
 import { commitDefaultWallpaper } from '@pages/settings/controllers/thememanager/backgroundSelection.ts';
 import type { AddThemeManagerCleanup, RunDetachedWithBoundary, ThemeManagerHost } from '@pages/settings/controllers/thememanager/contracts.ts';
-import { readBuiltInWallpaperOptionId, refreshWallpaperPreview, updateWallpaperUI } from '@pages/settings/controllers/thememanager/effects.ts';
+import { readBuiltInWallpaperOptionId, refreshWallpaperPreview, syncWallpaperPreviewHeight, updateWallpaperUI } from '@pages/settings/controllers/thememanager/effects.ts';
+import { setupThemeOptionCarousel } from '@pages/settings/controllers/thememanager/themeOptionCarouselWidget.ts';
 import { setupWallpaperThumbnailLoading } from '@pages/settings/controllers/thememanager/wallpaperThumbnailState.ts';
 import { formatWallpaperOverlayValue } from '@pages/settings/controllers/thememanager/mappers.ts';
-import { syncSolidBackgroundControl } from '@pages/settings/controllers/thememanager/solidBackgroundController.ts';
+import { WallpaperPreviewController } from '@pages/settings/controllers/thememanager/wallpaperPreviewController.ts';
 import { requireUiPrefsWallpaperOverlay } from '@pages/settings/controllers/uiprefs/guards.ts';
 
 interface ThemeWallpaperControllerDependencies {
@@ -35,6 +33,7 @@ interface ThemeWallpaperControllerDependencies {
     addCleanup: AddThemeManagerCleanup;
     runDetachedWithBoundary: RunDetachedWithBoundary;
     isMounted: () => boolean;
+    syncThemeProjections: () => void;
 }
 
 class ThemeWallpaperController {
@@ -42,12 +41,15 @@ class ThemeWallpaperController {
     readonly #addCleanup: AddThemeManagerCleanup;
     readonly #runDetachedWithBoundary: RunDetachedWithBoundary;
     readonly #isMounted: () => boolean;
+    readonly #syncThemeProjections: () => void;
     readonly #wallpaperRefresh = new LatestRequestController();
     #wallpaperDownloadInFlight = false;
-    #defaultSelectionInFlight = false;
-    #builtInOverflowNav: OverflowNavController | null = null;
+    #backgroundSelectionInFlight = false;
+    #transfersInFlight = 0;
+    #previewController: WallpaperPreviewController | null = null;
 
-    constructor({ host, addCleanup, runDetachedWithBoundary, isMounted }: ThemeWallpaperControllerDependencies) {
+    constructor({ host, addCleanup, runDetachedWithBoundary, isMounted, syncThemeProjections }: ThemeWallpaperControllerDependencies) {
+        this.#syncThemeProjections = syncThemeProjections;
         this.#host = host;
         this.#addCleanup = addCleanup;
         this.#runDetachedWithBoundary = runDetachedWithBoundary;
@@ -56,6 +58,7 @@ class ThemeWallpaperController {
 
     setupEventListeners(): void {
         const uploadButton = narrowButton(this.#host.pageDom.requireHTMLElement(UI_IDS.WALLPAPER_UPLOAD), 'Wallpaper upload button');
+        const previewUploadButton = narrowButton(this.#host.pageDom.requireHTMLElement(UI_IDS.NO_WALLPAPER_MESSAGE), 'Wallpaper preview upload button');
         const fileInput = narrowInput(this.#host.pageDom.requireHTMLElement(UI_IDS.WALLPAPER_FILE), 'Wallpaper file input');
         const urlInput = narrowInput(this.#host.pageDom.requireHTMLElement(UI_IDS.WALLPAPER_URL), 'Wallpaper url input');
         const downloadButton = narrowButton(this.#host.pageDom.requireHTMLElement(UI_IDS.WALLPAPER_DOWNLOAD), 'Wallpaper download button');
@@ -68,8 +71,18 @@ class ThemeWallpaperController {
             throw new TypeError('Wallpaper overlay slider must be type="range"');
         }
         this.#syncDownloadButtonVisibility(urlInput, downloadButton);
-        this.#syncWallpaperPreviewHeight();
+        this.#previewController = new WallpaperPreviewController(
+            {
+                container: this.#host.pageDom.requireHTMLElement('.wallpaper-preview-container'),
+                preview: this.#host.pageDom.requireHTMLElement(UI_IDS.WALLPAPER_PREVIEW),
+                busy: this.#host.pageDom.requireHTMLElement(UI_IDS.WALLPAPER_PREVIEW_BUSY)
+            },
+            this.#host.pageResources
+        );
+        syncWallpaperPreviewHeight(this.#host);
         this.#setupBuiltInWallpaperOptions();
+        this.#addCleanup(bindFileInputDrop(previewUploadButton, fileInput, this.#host.pageResources, () => this.#host.canManageWallpaper() && this.#host.getCurrentWallpaper() === null && !uploadButton.disabled && !this.#wallpaperDownloadInFlight && !this.#backgroundSelectionInFlight, isWallpaperFile));
+        this.#addCleanup(bindWallpaperVideoPlaybackPolicy(() => this.#previewController?.syncPlayback()));
         this.#addCleanup(
             this.#host.pageResources.on(uploadButton, 'click', () => {
                 if (this.#host.getCurrentWallpaper() !== null) {
@@ -81,8 +94,15 @@ class ThemeWallpaperController {
                 fileInput.click();
             })
         );
-        this.#addCleanup(this.#host.pageResources.on(getWindow(), 'resize', () => this.#syncWallpaperPreviewHeight()));
-        this.#addCleanup(this.#host.pageResources.on(getWindow(), INTERFACE_SCALE_CHANGED_EVENT, () => this.#syncWallpaperPreviewHeight()));
+        this.#addCleanup(
+            this.#host.pageResources.on(previewUploadButton, 'click', () => {
+                if (this.#host.getCurrentWallpaper() === null) fileInput.click();
+            })
+        );
+        this.#addCleanup(this.#host.pageResources.on(getWindow(), 'resize', () => syncWallpaperPreviewHeight(this.#host)));
+        this.#addCleanup(this.#host.pageResources.on(getWindow(), INTERFACE_SCALE_CHANGED_EVENT, () => syncWallpaperPreviewHeight(this.#host)));
+        const fonts = getDocument().fonts;
+        if (fonts) this.#addCleanup(this.#host.pageResources.on(fonts, 'loadingdone', () => syncWallpaperPreviewHeight(this.#host)));
         this.#addCleanup(
             this.#host.pageResources.on(fileInput, 'change', () => {
                 const file = fileInput.files?.[0];
@@ -138,15 +158,38 @@ class ThemeWallpaperController {
             this.#host.pageResources.on(overlaySlider, 'input', () => {
                 const safe = readFiniteInputValueOrNull(overlaySlider) ?? 0;
                 const value = normalizeProgressPercent(safe) ?? 0;
-                this.#host.setUiPrefValue('wallpaperOverlay', value);
+                this.#host.uiPrefs.set('wallpaperOverlay', value);
                 this.syncOverlay();
             })
         );
-        updateWallpaperUI(this.#host);
+        this.syncView();
+    }
+
+    syncView(): void {
+        if (this.#previewController !== null) updateWallpaperUI(this.#host, this.#previewController);
+    }
+
+    selectBackground(commit: () => void): void {
+        this.#runDetachedWithBoundary('settings:theme:selectBackground', async () => {
+            if (this.#backgroundSelectionInFlight || this.#transfersInFlight > 0) {
+                return;
+            }
+            if (this.#host.getCurrentWallpaper() === null) {
+                commit();
+                this.#syncThemeProjections();
+                return;
+            }
+            this.#backgroundSelectionInFlight = true;
+            try {
+                await this.#deleteWallpaper(commit);
+            } finally {
+                this.#backgroundSelectionInFlight = false;
+            }
+        });
     }
 
     syncOverlay(): void {
-        const value = requireUiPrefsWallpaperOverlay(this.#host.getUiPrefValue('wallpaperOverlay'));
+        const value = requireUiPrefsWallpaperOverlay(this.#host.uiPrefs.get('wallpaperOverlay'));
         const slider = narrowInput(this.#host.pageDom.requireHTMLElement(UI_IDS.WALLPAPER_OVERLAY_SLIDER), 'Wallpaper overlay slider');
         if (slider.value !== String(value)) slider.value = String(value);
         this.#host.pageDom.updateText(this.#host.pageDom.requireHTMLElement(UI_IDS.WALLPAPER_OVERLAY_VALUE), formatWallpaperOverlayValue(value));
@@ -164,26 +207,14 @@ class ThemeWallpaperController {
 
     dispose(): void {
         this.#wallpaperRefresh.invalidate();
-        this.#builtInOverflowNav?.dispose();
-        this.#builtInOverflowNav = null;
+        this.#previewController?.dispose();
+        this.#previewController = null;
     }
 
     #setupBuiltInWallpaperOptions(): void {
         const options = this.#host.pageDom.requireHTMLElement(UI_IDS.WALLPAPER_BUILTIN_OPTIONS);
-        const carousel = requireClosestElement(options, '.wallpaper-builtin-carousel', 'Built-in wallpaper options');
-        const leftButton = this.#host.pageDom.requireHTMLElement('.wallpaper-builtin-nav--left', carousel);
-        const rightButton = this.#host.pageDom.requireHTMLElement('.wallpaper-builtin-nav--right', carousel);
-        const selected = dom.resolve('.wallpaper-builtin-option[aria-pressed="true"]', options);
-        if (selected instanceof HTMLElement) {
-            const optionsBox = measureLayoutBox(options);
-            const selectedBox = measureLayoutBox(selected);
-            const centerDelta = selectedBox.left + selectedBox.width / 2 - optionsBox.left - optionsBox.width / 2;
-            scrollByInline(options, inlineDelta(centerDelta, options), 'instant');
-        }
-        this.#builtInOverflowNav?.dispose();
-        this.#builtInOverflowNav = new OverflowNavController(options, leftButton, rightButton);
-        this.#builtInOverflowNav.initialize((target, type, listener, listenerOptions) => this.#host.pageResources.on(target, type, listener, listenerOptions));
-        setupWallpaperThumbnailLoading(options, this.#host.pageResources, this.#addCleanup);
+        setupThemeOptionCarousel(options, this.#host, this.#addCleanup);
+        setupWallpaperThumbnailLoading(options, '.wallpaper-builtin-option', this.#host.pageResources, this.#addCleanup);
         this.#addCleanup(
             this.#host.pageResources.on(options, 'click', (event: Event) => {
                 const option = event.target instanceof Element ? optionalClosestElement(event.target, '.wallpaper-builtin-option', options) : null;
@@ -191,28 +222,11 @@ class ThemeWallpaperController {
                     return;
                 }
                 const id = readBuiltInWallpaperOptionId(option);
-                this.#runDetachedWithBoundary('settings:theme:selectDefaultWallpaper', async () => {
-                    await this.#selectDefaultWallpaper(id);
-                });
+                if (this.#host.storage.getDefaultWallpaper() !== id) {
+                    this.selectBackground(() => commitDefaultWallpaper(this.#host, id));
+                }
             })
         );
-    }
-
-    async #selectDefaultWallpaper(id: DefaultWallpaperId | null): Promise<void> {
-        if (this.#defaultSelectionInFlight || this.#host.storage.getDefaultWallpaper() === id) {
-            return;
-        }
-        this.#defaultSelectionInFlight = true;
-        try {
-            if (id !== null && this.#host.getCurrentWallpaper() !== null && !(await this.#deleteWallpaper())) {
-                return;
-            }
-            commitDefaultWallpaper(this.#host, id);
-            syncSolidBackgroundControl(this.#host);
-            updateWallpaperUI(this.#host);
-        } finally {
-            this.#defaultSelectionInFlight = false;
-        }
     }
 
     #setWallpaperButtonLoading(isLoading: boolean): HTMLButtonElement {
@@ -227,10 +241,13 @@ class ThemeWallpaperController {
     async #uploadWallpaper(file: File): Promise<void> {
         this.#setWallpaperButtonLoading(true);
         try {
-            if (await this.#runWallpaperMutation(() => this.#host.uploadWallpaper(file), i18n.t('settings.notifications.wallpaperUploadSuccess'), 'success', 'Theme wallpaper upload')) {
-                commitDefaultWallpaper(this.#host, null);
-                await this.reload();
-            }
+            await this.#runWallpaperMutation(
+                () => this.#host.uploadWallpaper(file),
+                i18n.t('settings.notifications.wallpaperUploadSuccess'),
+                'success',
+                'Theme wallpaper upload',
+                () => commitDefaultWallpaper(this.#host, null)
+            );
         } finally {
             this.#setWallpaperButtonLoading(false);
         }
@@ -242,48 +259,62 @@ class ThemeWallpaperController {
         this.#wallpaperDownloadInFlight = true;
         setControlDisabledState(downloadButton, true);
         try {
-            if (await this.#runWallpaperMutation(() => this.#host.downloadWallpaper(url), i18n.t('settings.notifications.wallpaperDownloadSuccess'), 'download', 'Theme wallpaper download')) {
-                urlInput.value = '';
-                commitDefaultWallpaper(this.#host, null);
-                await this.reload();
-            }
+            await this.#runWallpaperMutation(
+                () => this.#host.downloadWallpaper(url),
+                i18n.t('settings.notifications.wallpaperDownloadSuccess'),
+                'download',
+                'Theme wallpaper download',
+                () => {
+                    urlInput.value = '';
+                    commitDefaultWallpaper(this.#host, null);
+                }
+            );
         } finally {
             this.#wallpaperDownloadInFlight = false;
             this.#syncDownloadButtonVisibility(urlInput, downloadButton);
         }
     }
 
-    async #deleteWallpaper(): Promise<boolean> {
+    async #deleteWallpaper(commit: () => void = () => undefined): Promise<void> {
         this.#setWallpaperButtonLoading(true);
         try {
-            const deleted = await this.#runWallpaperMutation(() => this.#host.deleteWallpaper(), i18n.t('settings.notifications.wallpaperDeleteSuccess'), 'success', 'Theme wallpaper delete');
-            if (deleted) {
-                await this.reload();
-            }
-            return deleted;
+            await this.#runWallpaperMutation(() => this.#host.deleteWallpaper(), i18n.t('settings.notifications.wallpaperDeleteSuccess'), 'success', 'Theme wallpaper delete', commit);
         } finally {
             this.#setWallpaperButtonLoading(false);
         }
     }
 
-    async #runWallpaperMutation<T>(operation: () => Promise<T>, successMessage: string, notificationType: 'success' | 'download', context: string): Promise<boolean> {
-        let succeeded = false;
+    async #runWallpaperMutation<T>(operation: () => Promise<T>, successMessage: string, notificationType: 'success' | 'download', context: string, commit: () => void): Promise<void> {
+        const releaseBusy = this.#previewController?.holdBusy();
+        this.#transfersInFlight += 1;
+        try {
+            if (!(await this.#attemptWallpaperOperation(operation, context))) {
+                return;
+            }
+            this.#host.feedback.show(successMessage, notificationType);
+            commit();
+            await this.reload();
+        } finally {
+            this.#transfersInFlight -= 1;
+            releaseBusy?.();
+        }
+    }
+
+    async #attemptWallpaperOperation<T>(operation: () => Promise<T>, context: string): Promise<boolean> {
         try {
             await operation();
-            succeeded = true;
+            return true;
         } catch (error) {
             this.#reportWallpaperOperationError(ensureError(error), context);
+            return false;
         }
-        if (succeeded) {
-            this.#host.feedback.show(successMessage, notificationType);
-        }
-        return succeeded;
     }
 
     async #refreshWallpaperPreview(): Promise<void> {
         await this.#wallpaperRefresh.runLatest(async (run) => {
             await refreshWallpaperPreview({
                 host: this.#host,
+                syncView: this.#syncThemeProjections,
                 isMounted: this.#isMounted,
                 signal: run.signal,
                 isCurrent: run.isCurrent
@@ -310,20 +341,6 @@ class ThemeWallpaperController {
         const isValidUrl = this.#readDownloadWallpaperUrl(input) !== null;
         button.hidden = !isValidUrl;
         setControlDisabledState(button, !isValidUrl || this.#wallpaperDownloadInFlight);
-    }
-
-    #syncWallpaperPreviewHeight(): void {
-        const preview = this.#host.pageDom.requireHTMLElement('.wallpaper-preview-container');
-        const detailsColumn = this.#host.pageDom.requireHTMLElement('.wallpaper-details-column');
-        const sampleItem = this.#host.pageDom.requireHTMLElement('.wallpaper-details-column > .wallpaper-upload-state');
-        const sampleHeight = measureLayoutBox(sampleItem).height;
-        if (!Number.isFinite(sampleHeight) || sampleHeight <= 0) {
-            return;
-        }
-        const detailsStyle = getComputedStyleStrict(detailsColumn);
-        const gapPx = parseFirstPositiveCssPixelValue(detailsStyle.rowGap, parseFirstPositiveCssPixelValue(detailsStyle.gap, 0));
-        const targetHeightPx = Math.ceil(sampleHeight * 6 + gapPx * 5);
-        preview.style.setProperty('--wallpaper-preview-target-height', `${targetHeightPx}px`);
     }
 }
 

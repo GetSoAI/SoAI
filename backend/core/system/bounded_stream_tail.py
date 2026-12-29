@@ -32,11 +32,14 @@ class BoundedStreamTail:
                 continue
             if not chunk:
                 return
-            self.received_bytes += len(chunk)
-            self.content.extend(chunk)
-            del self.content[: max(0, len(self.content) - self.maximum_bytes)]
+            self.append(chunk)
 
-    def diagnostic(self) -> str:
+    def append(self, chunk: bytes) -> None:
+        self.received_bytes += len(chunk)
+        self.content.extend(chunk)
+        del self.content[: max(0, len(self.content) - self.maximum_bytes)]
+
+    def diagnostic(self, encoding: str = "utf-8", errors: str = "replace") -> str:
         truncated = max(0, self.received_bytes - len(self.content))
-        text = self.content.decode("utf-8", errors="replace")
+        text = self.content.decode(encoding, errors=errors)
         return f"{text}\n[truncated_bytes={truncated}]" if truncated else text

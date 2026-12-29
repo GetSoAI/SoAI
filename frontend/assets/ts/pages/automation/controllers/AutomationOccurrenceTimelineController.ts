@@ -36,9 +36,9 @@ const formatTodoMarker = (status: AgentPlanStep['status']): string => {
     }
 };
 
-const renderAutomationHighlightedContent = (element: HTMLElement, content: string, highlighter: SyntaxHighlighter): void => {
+const renderAutomationHighlightedContent = (element: HTMLElement, content: string, highlighter: SyntaxHighlighter, language: string = highlighter.detectLanguage(content)): void => {
     element.textContent = '';
-    element.appendChild(highlighter.highlight(content, highlighter.detectLanguage(content)));
+    element.appendChild(highlighter.highlight(content, language));
     element.classList.remove('is-empty');
 };
 

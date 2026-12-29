@@ -29,6 +29,8 @@ def create_database_block() -> dict[str, MetricValue]:
         "db_read_kbps": 0.0,
         "db_write_kbps": 0.0,
         "write_queue_depth": 0,
+        "process_io_available": 0.0,
+        "process_io_last_sample_ms": 0.0,
         "process_read_kbps": 0.0,
         "process_write_kbps": 0.0,
         "db_file_write_kbps": 0.0,

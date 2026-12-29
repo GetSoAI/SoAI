@@ -22,6 +22,9 @@ from database.repositories.users.api_key_quota_config import (
     normalize_quota_config_row,
     sync_get_quota_config_row,
 )
+from database.repositories.users.api_key_quota_usage_windows.notifications import (
+    sync_notify_approaching_quota,
+)
 from database.repositories.users.api_key_quota_usage_windows.state import (
     sync_get_quota_status,
 )
@@ -53,6 +56,7 @@ def sync_reserve_quota_units(
     estimate_units: int,
     now_ts_ms: int,
     reservation_ttl_ms: int,
+    notification_max_per_user: int = 1000,
 ) -> JSONDict:
     require_unix_epoch_ms(
         now_ts_ms,
@@ -151,6 +155,7 @@ def sync_reserve_quota_units(
         "config_updated_at_ms": int(config_updated_at_ms),
     }
     status_after = sync_get_quota_status(conn, key_id, now_ts_ms)
+    sync_notify_approaching_quota(conn, key_id, status_after, now_ts_ms, notification_max_per_user)
     return {"allowed": True, "reservation": reservation, "status": status_after}
 
 
@@ -161,6 +166,7 @@ def sync_reserve_quota_units_for_mode(
     estimate_units: int,
     now_ts_ms: int,
     reservation_ttl_ms: int,
+    notification_max_per_user: int = 1000,
 ) -> JSONDict:
     normalized_expected_mode = normalize_api_key_quota_expected_mode(expected_mode)
     config_row = sync_get_quota_config_row(conn, key_id)
@@ -175,6 +181,7 @@ def sync_reserve_quota_units_for_mode(
         int(estimate_units),
         int(now_ts_ms),
         int(reservation_ttl_ms),
+        notification_max_per_user,
     )
 
 
@@ -186,6 +193,7 @@ def sync_reserve_quota_units_for_mode_with_usage(
     now_ts_ms: int,
     reservation_ttl_ms: int,
     client_ip: str | None,
+    notification_max_per_user: int = 1000,
 ) -> JSONDict:
     resolved_ip = str(client_ip or "").strip() or None
     try:
@@ -220,4 +228,5 @@ def sync_reserve_quota_units_for_mode_with_usage(
         int(estimate_units),
         int(now_ts_ms),
         int(reservation_ttl_ms),
+        notification_max_per_user,
     )

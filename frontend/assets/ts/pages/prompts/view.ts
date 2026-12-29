@@ -17,4 +17,3 @@ const buildPromptsLayoutConfig = ({ getIconSync, viewMode, sortBy, sortOrder, on
 };
 
 export { buildPromptsLayoutConfig };
-export type { PromptsLayoutBuildDependencies };

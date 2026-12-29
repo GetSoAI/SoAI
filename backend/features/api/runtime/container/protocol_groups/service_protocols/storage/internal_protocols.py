@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
+    from core.files.private_storage import PrivateStorage
     from core.files.protocols import (
         DocumentReaderProtocol,
         FileExplorerBatchProtocol,
@@ -16,12 +17,19 @@ if TYPE_CHECKING:
         FileExplorerTaskLauncherProtocol,
         FileParserRegistryFactoryProtocol,
     )
+    from core.media.protocols import MediaParsingResourcesProtocol
     from features.api.runtime.internal_protocols import BackupServiceProtocol
 
 __all__ = ("StorageServicesProtocol",)
 
 
 class StorageServicesProtocol(Protocol):
+    @property
+    def media_parsing(self) -> MediaParsingResourcesProtocol: ...
+
+    @property
+    def private_storage(self) -> PrivateStorage: ...
+
     @property
     def backup_service(self) -> BackupServiceProtocol: ...
 

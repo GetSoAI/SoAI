@@ -35,9 +35,10 @@ def _binding_device(entry: JSONDict) -> JSONDict | None:
     device_id = entry.get("device_id")
     if not isinstance(device_id, str) or not device_id.strip():
         return None
+    display_name = entry.get("display_name")
     payload: JSONDict = {
         "device_id": device_id,
-        "label": entry.get("name") if isinstance(entry.get("name"), str) else device_id,
+        "label": display_name if isinstance(display_name, str) else device_id,
         "vendor": entry.get("type") if isinstance(entry.get("type"), str) else "unknown",
         "index": entry.get("index"),
         "binding_index": entry.get("vendor_id"),

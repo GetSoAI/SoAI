@@ -21,6 +21,7 @@ from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.filesystem.atomic_writes import atomic_write_text_content
 from core.filesystem.open_files import open_text
 from core.runtime.process_exit_deadline import ProcessExitDeadline
+from core.runtime.process_identity_signals import read_process_create_time
 from core.serialization.json import serialize_json_compact_stable_strict
 from core.serialization.json_parsing import parse_json_dict
 from core.tasks.task_cancellation_ops import cancel_task
@@ -76,7 +77,7 @@ def write_lifecycle_request(
     payload: _LifecycleRequestFields = {
         "action": action,
         "pid": int(pid),
-        "create_time": float(process.create_time()),
+        "create_time": float(read_process_create_time(process)),
     }
     lifecycle_payload = filter_json_mapping_strict(
         payload,
@@ -188,7 +189,7 @@ def _consume_matching_lifecycle_request(
         _remove_lifecycle_request(request_path, logger)
         return None
     try:
-        current_create_time = psutil.Process(current_pid).create_time()
+        current_create_time = read_process_create_time(psutil.Process(current_pid))
     except psutil.Error as exception:
         log_exception(
             logger,

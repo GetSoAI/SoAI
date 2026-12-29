@@ -7,7 +7,7 @@ import type { UiPreferenceKey } from '@core/settings/settingsFieldKeys.ts';
 import { UI_IDS } from '@features/settings/public.ts';
 import { normalizeNotificationDuration } from '@pages/settings/controllers/preferences/service.ts';
 import type { PreferencesManagerHost } from '@pages/settings/controllers/preferences/types.ts';
-import { requireUiPrefsInterfaceScale, requireUiPrefsNotificationDuration } from '@pages/settings/controllers/uiprefs/guards.ts';
+import { requireNotificationVolume, requireUiPrefsInterfaceScale, requireUiPrefsNotificationDuration } from '@pages/settings/controllers/uiprefs/guards.ts';
 
 interface PreferenceSliderDefinition {
     id: string;
@@ -16,6 +16,7 @@ interface PreferenceSliderDefinition {
     min: number;
     max: number;
     step: number;
+    isDisabled?: () => boolean;
     getValue: () => number;
     setValue: (value: number) => void;
     formatValue: (value: number) => string;
@@ -24,6 +25,20 @@ interface PreferenceSliderDefinition {
 }
 
 const createPreferenceSliderDefinitions = (host: PreferencesManagerHost): PreferenceSliderDefinition[] => [
+    {
+        id: UI_IDS.NOTIFICATION_VOLUME_SLIDER,
+        valueId: UI_IDS.NOTIFICATION_VOLUME_VALUE,
+        uiPrefKey: 'notificationVolume',
+        min: 0,
+        max: 100,
+        step: 1,
+        isDisabled: () => host.getUiPrefValue('soundEffects') !== true,
+        getValue: () => requireNotificationVolume(host.getUiPrefValue('notificationVolume')),
+        setValue: (value) => host.setUiPrefValue('notificationVolume', requireNotificationVolume(value)),
+        formatValue: (value) => i18n.t('settings.preferences.interfaceScale.value', { percent: value }),
+        getLabel: () => i18n.t('settings.preferences.behavior.volume'),
+        getHelp: () => i18n.t('settings.preferences.behavior.volumeHelp')
+    },
     {
         id: UI_IDS.NOTIFICATION_DURATION_SLIDER,
         valueId: UI_IDS.NOTIFICATION_DURATION_VALUE,

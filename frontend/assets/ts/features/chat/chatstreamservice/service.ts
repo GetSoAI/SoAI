@@ -1,7 +1,8 @@
 /* SoAI - Chat feature stream service [frontend/assets/ts/features/chat/chatstreamservice/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { CHAT_STREAM_SERVICE_ID } from '@core/chat/protocols.ts';
+import { ChangeNotificationSource } from '@core/primitives/changeNotificationSource.ts';
+import { createMicrotaskScheduler } from '@core/primitives/microtaskScheduler.ts';
 import type { ChatStreamApiClient, ChatStreamStopApiClient } from '@features/chat/chatstreamservice/chatStreamApi.ts';
 import type { ChatMessage } from '@features/chat/ChatTypes.ts';
 import { ChatStreamConversationTitleResolution, type ConversationTitleResolver } from '@features/chat/chatstreamservice/conversationTitleResolution.ts';
@@ -23,10 +24,10 @@ import { subscribeToChatStreamUpdates } from '@features/chat/chatstreamservice/s
 import { ChatStreamActiveStatusSyncRunner } from '@features/chat/chatstreamservice/activeStatusSyncRunner.ts';
 import { ChatStreamAdmissionState } from '@features/chat/chatstreamservice/admissionState.ts';
 import type { ChatStreamMessageSavedReconciliation } from '@features/chat/chatstreamservice/messageSavedReconciliation.ts';
-import type { ChatStreamLifecycle, ChatStreamSession, ChatStreamStartOptions, ChatStreamStartOutcome, ChatTurnAdmissionStreamIdentity, InterruptedStreamSnapshot, StreamListener, StreamTransportMode, StreamUpdate } from '@features/chat/chatstreamservice/types.ts';
+import type { ChatStreamLifecycle, ChatStreamSession, ChatStreamStartOptions, ChatStreamStartOutcome, ChatTurnAdmissionStreamIdentity, InterruptedStreamSnapshot, StreamListener, StreamTransportMode } from '@features/chat/chatstreamservice/types.ts';
 import { ChatStreamPresentationSession } from '@features/chat/chatstreamservice/presentationSession.ts';
 import { ChatStreamWebSocketControlLifecycle } from '@features/chat/chatstreamservice/websocketControlLifecycle.ts';
-import { resolveActiveStreamingSession } from '@features/chat/chatstreamservice/activeStreamingSession.ts';
+import { resolveActiveStreamingSession, isActiveStreamingSession } from '@features/chat/chatstreamservice/activeStreamingSession.ts';
 import { normalizeConversationId } from '@features/chat/validation/ids.ts';
 
 class ChatStreamService {
@@ -38,6 +39,8 @@ class ChatStreamService {
     #requestDispositions = new StreamRequestDispositionRegistry();
     #ownerDispatch = new ChatStreamOwnerDispatch();
     #conversationTitles = new ChatStreamConversationTitleResolution();
+    readonly #activity = new ChangeNotificationSource();
+    readonly #activityChanged = createMicrotaskScheduler(() => this.#activity.notify());
     #admissionState = new ChatStreamAdmissionState();
     #stopOperations: ChatStreamStopOperationOwner;
     #lifecycle = new ChatStreamServiceLifecycle();
@@ -54,6 +57,7 @@ class ChatStreamService {
     constructor(inputArguments: { apiClient: ChatStreamApiClient & ChatStreamStopApiClient; presentationInterests: ChatPresentationInterests }) {
         this.#apiClient = inputArguments.apiClient;
         this.#runtime = createChatStreamRuntime({
+            activityChanged: this.#activityChanged,
             requestDispositions: this.#requestDispositions,
             notificationQueue: this.#notificationQueue,
             conversationTitles: this.#conversationTitles,
@@ -105,6 +109,8 @@ class ChatStreamService {
         if (!this.#lifecycle.initialize()) {
             return;
         }
+        this.#notificationQueue.activate();
+        this.#retainedToolTimeline.activate();
         try {
             this.#webSocketControl.initialize();
         } catch (error) {
@@ -113,6 +119,7 @@ class ChatStreamService {
             this.#presentationSession.dispose();
             this.#activeStatusSyncRunner.dispose();
             this.#notificationQueue.dispose();
+            this.#retainedToolTimeline.dispose();
             throw error;
         }
     }
@@ -161,6 +168,8 @@ class ChatStreamService {
             conversationTitles: this.#conversationTitles
         });
         this.#admissionState.clearAll();
+        this.#activity.notify();
+        this.#activity.clear();
     }
 
     subscribe(listener: StreamListener): () => void {
@@ -171,6 +180,19 @@ class ChatStreamService {
             sessions: this.#sessions,
             notificationQueue: this.#notificationQueue
         });
+    }
+
+    subscribeStreamingActivity(listener: (streaming: boolean) => void): () => void {
+        this.#lifecycle.requireActive('subscribe streaming activity');
+        let previous: boolean | undefined;
+        const reconcile = (): void => {
+            const streaming = Array.from(this.#sessions.values()).some(isActiveStreamingSession);
+            if (streaming === previous) return;
+            previous = streaming;
+            listener(streaming);
+        };
+        reconcile();
+        return this.#activity.subscribe(reconcile);
     }
 
     isStreaming(conversationId: string | null | undefined): boolean {
@@ -305,5 +327,5 @@ class ChatStreamService {
     }
 }
 
-export { ChatStreamService, CHAT_STREAM_SERVICE_ID };
-export type { StreamListener, StreamUpdate };
+export { ChatStreamService };
+export type { StreamListener };

@@ -25,7 +25,6 @@ export type HardwareCardsTranslationKey =
     | 'hardware.cards.memorySwap.states.noProcessUsage'
     | 'hardware.cards.memorySwap.states.noSwapProcessUsage'
     | 'hardware.cards.memorySwap.states.processSwapUnavailable'
-    | 'hardware.cards.memorySwap.summary.totalRamVram'
     | 'hardware.cards.memorySwap.title'
     | 'hardware.cards.memorySwap.unavailableShort'
     | 'hardware.cards.network.empty'

@@ -14,6 +14,7 @@ class ResourceReconciliationTransitions {
     readonly #listenerDiagnosticTimes = new Map<ResourceReconciliationListener, number>();
     #snapshot: ResourceReconciliationSnapshot;
     #disposed = false;
+    #minimumReadinessRevision = 0;
 
     constructor(name: string) {
         this.#name = name;
@@ -56,14 +57,24 @@ class ResourceReconciliationTransitions {
         };
     }
 
+    get minimumReadinessRevision(): number {
+        return this.#minimumReadinessRevision;
+    }
+
+    requireReadinessRevision(revision: number): void {
+        this.#minimumReadinessRevision = Math.max(this.#minimumReadinessRevision, revision);
+    }
+
     acceptReconciliation(): number {
         const desiredReconciliationRevision = this.#snapshot.desiredReconciliationRevision + 1;
+        this.requireReadinessRevision(desiredReconciliationRevision);
         this.#commit({ desiredReconciliationRevision, transitionType: 'reconciliation-accepted' });
         return desiredReconciliationRevision;
     }
 
-    invalidate(reason: string): number {
+    invalidate(reason: string, requiresFreshSnapshot = true): number {
         const desiredReconciliationRevision = this.#snapshot.desiredReconciliationRevision + 1;
+        if (requiresFreshSnapshot) this.requireReadinessRevision(desiredReconciliationRevision);
         this.#commit({
             desiredReconciliationRevision,
             transitionType: 'invalidation',
@@ -88,21 +99,22 @@ class ResourceReconciliationTransitions {
     commitValue(values: { value: JsonValue; reconciliationRevision: number; source: string; reason: string; receiveSequence: number; committedAtMonotonicMs: number }): void {
         this.#commit({
             value: values.value,
-            status: 'ready',
+            status: values.reconciliationRevision < this.#snapshot.desiredReconciliationRevision ? 'recovering' : 'ready',
             committedReconciliationRevision: values.reconciliationRevision,
             receiveSequence: values.receiveSequence,
             transitionType: values.reason,
             authoritativeSource: values.source,
             authoritativeReason: values.reason,
             authoritativeUpdatedAtMonotonicMs: values.committedAtMonotonicMs,
-            staleSinceMonotonicMs: null,
-            retained: false,
+            staleSinceMonotonicMs: values.reconciliationRevision < this.#snapshot.desiredReconciliationRevision ? (this.#snapshot.staleSinceMonotonicMs ?? performance.now()) : null,
+            retained: values.reconciliationRevision < this.#snapshot.desiredReconciliationRevision,
             error: null
         });
     }
 
     commitPush(values: { value: JsonValue; transportEpoch: number; receiveSequence: number; source: string; reason: string; committedAtMonotonicMs: number }): number {
         const reconciliationRevision = this.#snapshot.desiredReconciliationRevision + 1;
+        this.requireReadinessRevision(reconciliationRevision);
         this.#commit({
             value: values.value,
             status: 'ready',
@@ -119,17 +131,6 @@ class ResourceReconciliationTransitions {
             error: null
         });
         return reconciliationRevision;
-    }
-
-    markRecovering(reason: string): void {
-        this.#commit({
-            status: 'recovering',
-            transitionType: reason,
-            authoritativeReason: reason,
-            staleSinceMonotonicMs: this.#snapshot.staleSinceMonotonicMs ?? performance.now(),
-            retained: this.#snapshot.value !== null,
-            error: null
-        });
     }
 
     markError(error: Error, reason: string): void {
@@ -159,6 +160,7 @@ class ResourceReconciliationTransitions {
 
     rejectPush(error: Error): number {
         const desiredReconciliationRevision = this.#snapshot.desiredReconciliationRevision + 1;
+        this.requireReadinessRevision(desiredReconciliationRevision);
         this.#commit({
             desiredReconciliationRevision,
             transitionType: 'malformed-complete-push',

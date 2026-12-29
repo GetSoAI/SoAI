@@ -16,6 +16,7 @@ type ChatStreamRuntimeAdmissionState = {
 };
 
 type ChatStreamRuntimeNotificationDependencies = {
+    activityChanged?: () => void;
     requestDispositions: StreamRequestDispositionRegistry;
     notificationQueue: ChatStreamNotificationQueue;
     conversationTitles: ChatStreamConversationTitleResolution;
@@ -25,7 +26,9 @@ type ChatStreamRuntimeNotificationDependencies = {
 };
 
 const createChatStreamRuntime = (inputArguments: ChatStreamRuntimeNotificationDependencies): StreamRuntime => ({
+    ...(inputArguments.activityChanged ? { activityChanged: inputArguments.activityChanged } : {}),
     notify: (session, mutation) => {
+        if (mutation?.type === 'replay' || mutation?.type === 'terminal') inputArguments.activityChanged?.();
         if (inputArguments.requestDispositions.isRequestSuppressed(session.conversationId, session.requestId)) {
             return;
         }

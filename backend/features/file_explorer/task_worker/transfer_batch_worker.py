@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 
+from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.errors.exceptions import NotFoundError, ValidationError
 from core.events.types_file_explorer import FileExplorerOperation
 from core.logging.trace import get_logger
@@ -13,7 +14,6 @@ from features.file_explorer.dependencies import (
 )
 from features.file_explorer.path_resolution import canonicalize_virtual_path
 from features.file_explorer.task_worker.batch_task import run_batch_task
-from features.file_explorer.workspace_scope import FileSystemRootScope
 
 __all__ = ("FileExplorerTransferBatchWorker",)
 
@@ -21,12 +21,12 @@ LOGGER_NAME = "SoAI.features.file_explorer.transfer_batch_worker"
 
 
 class FileExplorerTransferBatchWorker:
-    __slots__ = ("_allow_symlinks", "_core", "_task_registry")
+    __slots__ = ("_pool", "_core", "_task_registry")
 
     def __init__(self, deps: FileExplorerTransferBatchWorkerDependencies) -> None:
+        self._pool = deps.pool
         self._task_registry = deps.task_registry
         self._core = deps.core
-        self._allow_symlinks = bool(deps.allow_symlinks)
 
     async def copy_batch_async(
         self,
@@ -78,13 +78,12 @@ class FileExplorerTransferBatchWorker:
         overwrite: bool,
     ) -> None:
         logger = get_logger(LOGGER_NAME)
-        root_scope = FileSystemRootScope(
-            root_path=workspace_path_resolved,
-            allow_symlinks=self._allow_symlinks,
-        )
+        root_scope = self._core.create_workspace_scope(workspace_path_resolved)
         source_paths = [canonicalize_virtual_path(root_scope, sp) for sp in source_paths]
         destination_dir = canonicalize_virtual_path(root_scope, destination_dir)
-        dest_parent_real = root_scope.resolve(destination_dir)
+        dest_parent_real = await run_joined_thread_call(
+            root_scope.resolve, destination_dir, pool=self._pool, task_name="file-explorer-resolve"
+        )
         if not os.path.isdir(dest_parent_real):
             raise NotFoundError(
                 f"Destination directory not found: {destination_dir}",

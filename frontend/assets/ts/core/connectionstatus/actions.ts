@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isFunction, isNumber, isObject, isString } from '@core/typeGuards.ts';
-import { EVT_DISCO, STATEFUL_STATUS_EVENTS } from '@core/connectionstatus/constants.ts';
+import { STATEFUL_STATUS_EVENTS } from '@core/connectionstatus/constants.ts';
 import { nextDelayMs, normalizeDelayMs } from '@core/connectionstatus/retries.ts';
 import { createDefaultRestartInfo, hasSystemStateKey, normalizeRestartInfo, areRestartInfosEqual } from '@core/connectionstatus/health.ts';
 import { type ConnectionHold } from '@core/connectionstatus/types.ts';
@@ -113,15 +113,6 @@ const releaseConnection = (state: ConnectionStatusState, token: symbol, clearTim
     return true;
 };
 
-const releaseAllConnectionHolds = (state: ConnectionStatusState, clearTimer: (timerId: number | null) => void): void => {
-    const tokens = Array.from(state.connectionHolds.keys());
-    for (const token of tokens) {
-        releaseConnection(state, token, clearTimer);
-    }
-};
-
-const isDisconnectedEvent = (eventType: JsonValue): boolean => isString(eventType) && eventType.toLowerCase() === EVT_DISCO;
-
 const updateRestartInfo = (
     state: ConnectionStatusState,
     systemState: JsonObject | null,
@@ -159,6 +150,6 @@ const resetRestartInfoState = (state: ConnectionStatusState): boolean => {
     return true;
 };
 
-export { isStatefulStatusEvent, connectionSnapshotHasReadyStatus, hasActiveConsumers, clearDisconnectTimer, clearRestartTimer, scheduleDisconnectEvaluation, scheduleStreamRestart, retainConnection, releaseConnection, releaseAllConnectionHolds, isDisconnectedEvent, updateRestartInfo, resetRestartInfoState };
+export { isStatefulStatusEvent, connectionSnapshotHasReadyStatus, hasActiveConsumers, clearDisconnectTimer, clearRestartTimer, scheduleDisconnectEvaluation, scheduleStreamRestart, retainConnection, releaseConnection, updateRestartInfo, resetRestartInfoState };
 
 export type { RestartHost };

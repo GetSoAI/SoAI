@@ -1,11 +1,12 @@
 /* SoAI - Frontend application core registrations [frontend/assets/ts/app/bootstrap/serviceconstruction/coreRegistrations.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { createWorkspaceImageEditAccess } from '@core/fileexplorerbrowser/workspaceImageEdit.ts';
+import { createFileSharePreparer } from '@core/api/endpoints/fileShares.ts';
 import { createBootstrapDisplayServices } from '@app/bootstrap/serviceconstruction/display.ts';
 import { createBootstrapFoundationServices } from '@app/bootstrap/serviceconstruction/foundation.ts';
 import { SYSTEM_LIMITS_SERVICE_ID } from '@core/api/systemLimitsService.ts';
 import { createConnectionState } from '@core/connectionstate/service.ts';
-import { configureCollection } from '@core/componentsupport/public.ts';
 import { dom, DomObserver, getDomUpdateService } from '@core/dom/dom.ts';
 import { operationProgress } from '@core/operationprogress/public.ts';
 import { ErrorBoundary } from '@core/ErrorBoundary.ts';
@@ -74,8 +75,6 @@ const registerCoreBootstrapServices = (dependencies: CoreRegistrationsDependenci
     registerService('core.runtimeEnv', runtimeEnv);
     registerService('core.eventBus', dependencies.foundation.globalEventBus);
     registerService('core.componentRegistry', dependencies.foundation.componentRegistry);
-    registerService('core.componentSupport', dependencies.foundation.componentSupport);
-    registerService('core.collectionSupport', { configure: configureCollection });
     registerService(CLIENT_DATA_HUB_SERVICE_ID, dependencies.clientDataHub, {
         moduleId: CLIENT_DATA_HUB_SERVICE_ID,
         initialized: true
@@ -122,7 +121,7 @@ const registerCoreBootstrapServices = (dependencies: CoreRegistrationsDependenci
         moduleId: DIALOGS_SERVICE_ID,
         initialized: true
     });
-    const contentPreviewModalService = createContentPreviewModalService();
+    const contentPreviewModalService = createContentPreviewModalService(createFileSharePreparer(dependencies.foundation.apiClient), createWorkspaceImageEditAccess(dependencies.foundation.apiClient.fileExplorer));
     registerService(CONTENT_PREVIEW_SERVICE_ID, contentPreviewModalService, {
         moduleId: CONTENT_PREVIEW_SERVICE_ID,
         initialized: true

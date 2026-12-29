@@ -26,13 +26,21 @@ interface RunAppLifecycleBootstrapOptions {
     registerAuthHandlers: () => void;
     releaseAuthHandlers: () => void;
     refreshSoaiOsAccess: () => Promise<void>;
-    resolveInitialRoute: (isAuthenticated: boolean, needsWizard: boolean) => string;
+    resolveInitialRoute: (isAuthenticated: boolean, needsWizard: boolean) => string | null;
     setupAuthenticatedSession: (options: { force?: boolean; initialRoute?: string | null }) => Promise<void>;
     applyBackground: (route: LifecycleRoute, options?: LifecycleBackgroundOptions) => Promise<void>;
     monitorConnectionStatus: () => void;
     toggleMainUI: (show: boolean) => void;
     destroyRegisteredComponents: () => Promise<void>;
 }
+
+const revealApplication = async (boot: AppLifecycleDependencies['boot']): Promise<void> => {
+    const preloaderFinalization = boot.finalizePreloader();
+    boot.clearBootState();
+    await preloaderFinalization.catch((error) => {
+        errorHandler.warn('AppLifecycle', 'Preloader finalization failed after bootstrap', ensureError(error));
+    });
+};
 
 const runAppLifecycleBootstrap = async (options: RunAppLifecycleBootstrapOptions): Promise<boolean> => {
     const { dependencies } = options;
@@ -80,7 +88,12 @@ const runAppLifecycleBootstrap = async (options: RunAppLifecycleBootstrapOptions
         }
         requireCurrentSession();
         const renderedRoute = await runInitializationStage('routeRendering', async () => {
-            const finalRoute = options.resolveInitialRoute(isAuthenticated, needsWizard);
+            let finalRoute = options.resolveInitialRoute(isAuthenticated, needsWizard);
+            if (finalRoute === null) {
+                const landing = await dependencies.router.getDefaultRoute();
+                requireCurrentSession();
+                finalRoute = options.resolveInitialRoute(isAuthenticated, needsWizard) ?? landing;
+            }
             if (!finalRoute) {
                 throw new Error('Route skeleton rendering requires a non-empty route identifier');
             }
@@ -118,11 +131,7 @@ const runAppLifecycleBootstrap = async (options: RunAppLifecycleBootstrapOptions
             }
             dependencies.backgroundTasks.applyForRoute(currentRoute);
             options.monitorConnectionStatus();
-            const preloaderFinalization = dependencies.boot.finalizePreloader();
-            dependencies.boot.clearBootState();
-            await preloaderFinalization.catch((error) => {
-                errorHandler.warn('AppLifecycle', 'Preloader finalization failed after bootstrap', ensureError(error));
-            });
+            await revealApplication(dependencies.boot);
         });
         if (dependencies.auth.isAuthenticated) {
             void dependencies.streamManager.resources.startAuto().catch((error) => {
@@ -136,6 +145,7 @@ const runAppLifecycleBootstrap = async (options: RunAppLifecycleBootstrapOptions
     } catch (error) {
         if (isIntentionalInitializationCancellation(error) && admittedEpoch !== null && dependencies.auth.authEpoch !== admittedEpoch) {
             dependencies.router.setBrowserNavigationSuspended(false);
+            await revealApplication(dependencies.boot);
             return false;
         }
         dependencies.router.setBrowserNavigationSuspended(true);

@@ -18,7 +18,10 @@ def build_list_dir_tool_definitions() -> dict[str, JSONDict]:
     return {
         "list_dir": {
             "title": "List Dir",
-            "description": "List files and directories under workspace_path.",
+            "description": (
+                "List workspace files and directories. Set depth for recursion and continue with next_offset. "
+                "If hidden_omitted is true, restart with show_hidden=true to include them."
+            ),
             "icons": [build_tool_icon_entry(ICON_FOLDER)],
             "input_schema": {
                 "type": "object",
@@ -27,6 +30,11 @@ def build_list_dir_tool_definitions() -> dict[str, JSONDict]:
                     "path": {
                         "type": "string",
                         "description": "Directory path under workspace_path (or an absolute path within it). Empty or omitted means workspace_path.",
+                    },
+                    "show_hidden": {
+                        "type": "boolean",
+                        "default": False,
+                        "description": "Include hidden files and directories at each depth.",
                     },
                     "offset": {
                         "type": "integer",
@@ -54,6 +62,10 @@ def build_list_dir_tool_definitions() -> dict[str, JSONDict]:
                     "offset": {"type": "integer"},
                     "limit": {"type": "integer"},
                     "depth": {"type": "integer"},
+                    "hidden_omitted": {
+                        "type": "boolean",
+                        "description": "Hidden entries were skipped in the directories scanned.",
+                    },
                     "total_entries": {"type": ["integer", "null"]},
                     "truncated": {"type": "boolean"},
                     "has_more": {"type": "boolean"},

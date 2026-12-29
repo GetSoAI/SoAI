@@ -24,6 +24,8 @@ from features.api.routes.file_explorer.route_execution import (
     execute_file_explorer_route_json,
 )
 from features.api.routes.file_explorer.search_cancellation import (
+    DirectorySearchOptions,
+    directory_search_options,
     run_file_explorer_directory_search_with_disconnect_watch,
 )
 from features.api.runtime.access_dependencies import require_action_dependencies
@@ -79,6 +81,7 @@ def register_routes(routers: ApiRouters) -> None:
     async def locate_host_directory(
         request: Request,
         payload: AdminWorkspaceBrowserLocate,
+        api_context: ApiContext = Depends(resolve_api_context),
     ) -> Response:
         log_audit_event(
             request,
@@ -92,6 +95,7 @@ def register_routes(routers: ApiRouters) -> None:
             root_scope = FileSystemRootScope(
                 root_path=location.root_path,
                 allow_symlinks=True,
+                protected_paths=api_context.dependencies.private_storage.protected_paths,
             )
             return {
                 "root_path": root_scope.root_path,
@@ -138,7 +142,11 @@ def register_routes(routers: ApiRouters) -> None:
                 if root_path is None
                 else resolve_host_filesystem_root(root_path)
             )
-            root_scope = FileSystemRootScope(root_path=resolved_root, allow_symlinks=True)
+            root_scope = FileSystemRootScope(
+                root_path=resolved_root,
+                allow_symlinks=True,
+                protected_paths=api_context.dependencies.private_storage.protected_paths,
+            )
             result = await file_explorer_core.list_directory(
                 root_scope,
                 path,
@@ -168,18 +176,15 @@ def register_routes(routers: ApiRouters) -> None:
         request: Request,
         path: str = Query(default="/", description="Virtual directory path"),
         root_path: str | None = Query(default=None, description="Native filesystem root"),
-        query: str = Query(description="Search pattern"),
-        offset: int = Query(default=0, ge=0),
         limit: int | None = Query(default=None, ge=1, le=1000),
-        case_sensitive: bool = Query(default=False),
-        include_total: bool = Query(default=False),
+        options: DirectorySearchOptions = Depends(directory_search_options),
         api_context: ApiContext = Depends(resolve_api_context),
     ) -> Response:
         log_audit_event(
             request,
             "SEARCH_WORKSPACE_BROWSER",
             "file_explorer",
-            {"path": path, "query": query, "root_path": root_path},
+            {"path": path, "query": options.query, "root_path": root_path},
         )
         file_explorer_search = api_context.dependencies.file_explorer_search
         if file_explorer_search is None:
@@ -191,17 +196,18 @@ def register_routes(routers: ApiRouters) -> None:
                 if root_path is None
                 else resolve_host_filesystem_root(root_path)
             )
-            root_scope = FileSystemRootScope(root_path=resolved_root, allow_symlinks=True)
+            root_scope = FileSystemRootScope(
+                root_path=resolved_root,
+                allow_symlinks=True,
+                protected_paths=api_context.dependencies.private_storage.protected_paths,
+            )
             result = await run_file_explorer_directory_search_with_disconnect_watch(
                 request=request,
                 file_explorer_search=file_explorer_search,
                 root_scope=root_scope,
                 path=path,
-                query=query,
-                offset=offset,
                 limit=limit,
-                case_sensitive=case_sensitive,
-                include_total=include_total,
+                options=options,
             )
             payload = serialize_search_result(result)
             payload["workspace_path_resolved"] = root_scope.root_path

@@ -87,7 +87,7 @@ const queryDefaultToolsModalElements = (defaultToolsModalRoot: Element | null, s
 
 const readExpandedToolGroupIds = (root: Element | null): Set<string> => {
     const expanded = new Set<string>();
-    for (const group of dom.resolveAll('.mcp-tool-group.is-expanded[data-server-id]', requireModalRoot(root))) {
+    for (const group of dom.resolveAll('.mcp-tool-mode-panel--active .mcp-tool-group.is-expanded[data-server-id]', requireModalRoot(root))) {
         if (group instanceof HTMLElement && group.dataset['serverId']) {
             expanded.add(group.dataset['serverId']);
         }
@@ -132,4 +132,4 @@ const readData = (host: ConversationSettingsHost, element: Element, key: string)
     return typeof value === 'string' && value.trim() ? value.trim() : null;
 };
 
-export { buildMcpToggleSwitch, openDefaultToolsModal, queryDefaultToolsModalElements, queryModalElements, readData, readExpandedToolGroupIds, requireDefaultToolsModalElement, requireModalElement, requireModalInput, requireToggleCheckbox, updateToggleState };
+export { buildMcpToggleSwitch, openDefaultToolsModal, queryDefaultToolsModalElements, queryModalElements, readData, readExpandedToolGroupIds, requireDefaultToolsModalElement, requireDefaultToolsModalRoot, requireModalElement, requireModalInput, requireToggleCheckbox, updateToggleState };

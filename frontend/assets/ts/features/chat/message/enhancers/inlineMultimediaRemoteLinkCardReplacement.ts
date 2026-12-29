@@ -174,6 +174,7 @@ const createInlineMultimediaRemoteLinkReplacementCard = (options: RemoteLinkRepl
 
     const action: InlineMediaOpenAction = createInlineMediaTextOpenAction({
         textContent: excerptResult.excerpt,
+        downloadUrl: preview.downloadUrl,
         openSourceUrl: preview.sourceUrl,
         title,
         contentType: null,

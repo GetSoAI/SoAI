@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
@@ -13,7 +14,9 @@ from core.events.types_models_requests import InferenceRequestReceived
 from core.logging.trace import get_logger
 from core.openai.inference_normalization import (
     normalize_openai_inference_payload_triple,
+    run_openai_request_validation,
 )
+from core.openai.provider_replay import extract_provider_replays, restore_provider_replays
 from core.openai.request_fields import resolve_optional_model_name
 from core.openai.token_accounting import PromptOccupancy, count_prompt_occupancy_async
 from core.runtime.protocols import RequestProtocol
@@ -76,13 +79,15 @@ def _normalize_agent_payload(
     context: RequestContext,
     payload: JSONDict,
 ) -> tuple[JSONDict, tuple[str, ...], tuple[str, ...]]:
-    return normalize_openai_inference_payload_triple(
-        payload,
+    clean, replays = extract_provider_replays(payload)
+    normalized, capabilities, modalities = normalize_openai_inference_payload_triple(
+        clean,
         logger=get_logger(LOGGER_NAME),
         trace_id=context.trace_id,
         base_capabilities=(),
         filter_request_fields=True,
     )
+    return (restore_provider_replays(normalized, replays), capabilities, modalities)
 
 
 async def create_agent_inference_task(
@@ -104,9 +109,14 @@ async def create_agent_inference_task(
     )
     try:
         normalized_payload, normalized_required_capabilities, normalized_required_modalities = (
-            _normalize_agent_payload(
-                context=context,
-                payload=cleaned_payload,
+            await run_openai_request_validation(
+                api_context.dependencies.file_content_pool,
+                partial(
+                    _normalize_agent_payload,
+                    context=context,
+                    payload=cleaned_payload,
+                ),
+                trace_id=context.trace_id,
             )
         )
         prompt_count = await _resolve_prompt_count(api_context, normalized_payload)

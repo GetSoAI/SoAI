@@ -1,7 +1,7 @@
 /* SoAI - Shared errors coerce [frontend/assets/ts/core/errors/coerce.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { toTrimmedString } from '@core/normalize.ts';
+import { toTrimmedString, toTrimmedStringOrNull } from '@core/normalize.ts';
 import { isNumber, isString } from '@core/typeGuards.ts';
 
 type ErrorFieldPrimitive = string | number | boolean | bigint | symbol | null | undefined | void;
@@ -111,11 +111,6 @@ const extractErrorMessage = <T>(value: T): string | null => {
     return null;
 };
 
-const normalizeMessageCandidate = <T>(value: T): string | null => {
-    const message = toTrimmedString(value);
-    return message || null;
-};
-
 const normalizeStringifiedMessageCandidate = <T>(value: T): string | null => {
     if (value === null || value === undefined) return null;
     const message = String(value).trim();
@@ -126,19 +121,19 @@ const normalizeStringifiedMessageCandidate = <T>(value: T): string | null => {
 const extractErrorMessageByFields = <T>(value: T, fields: readonly string[], options: ErrorMessageFieldExtractionOptions = {}): string | null => {
     const includeErrorMessage = options.includeErrorMessage !== false;
     if (options.includeValueString) {
-        const message = normalizeMessageCandidate(value);
+        const message = toTrimmedStringOrNull(value);
         if (message) return message;
     }
     if (!options.preferFields && includeErrorMessage && value instanceof Error) {
-        const message = normalizeMessageCandidate(value.message);
+        const message = toTrimmedStringOrNull(value.message);
         if (message) return message;
     }
     for (const field of fields) {
-        const message = normalizeMessageCandidate(readErrorPathValue(value, field.split('.')));
+        const message = toTrimmedStringOrNull(readErrorPathValue(value, field.split('.')));
         if (message) return message;
     }
     if (options.preferFields && includeErrorMessage && value instanceof Error) {
-        const message = normalizeMessageCandidate(value.message);
+        const message = toTrimmedStringOrNull(value.message);
         if (message) return message;
     }
     if (options.includeStringifiedFallback) {
@@ -215,4 +210,4 @@ const normalizeErrorTelemetryFields = <T>(error: T): Record<string, string> | nu
     return output;
 };
 
-export { coerceErrorMessage, ensureError, extractApiErrorMessage, extractErrorCode, extractErrorMessage, extractErrorMessageByFields, extractUserFacingErrorMessage, isErrorHttpStatus, normalizeErrorTelemetryFields, requireErrorMessage };
+export { coerceErrorMessage, ensureError, extractApiErrorMessage, extractErrorCode, extractErrorMessage, extractErrorMessageByFields, extractUserFacingErrorMessage, isErrorHttpStatus, normalizeErrorTelemetryFields, readHttpStatus, requireErrorMessage };

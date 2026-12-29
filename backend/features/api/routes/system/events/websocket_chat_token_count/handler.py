@@ -11,7 +11,7 @@ from core.errors.exception_logging import log_handled_exception
 from core.errors.exceptions import SoAIError, ValidationError
 from core.errors.payload import ErrorPublicPayload
 from core.errors.public_projection import project_public_error, project_specific_public_error
-from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.logging.trace import get_logger
 from features.api.routes.system.events.chat_stream.command_payload_parsing import (
     connection_has_chat_command_access,
@@ -63,6 +63,35 @@ def _project_token_count_validation_error(
         code=ErrorType.INVALID_REQUEST.value,
         message=str(exception),
         trace_id=trace_id,
+    )
+
+
+async def _answer_failed_token_count(
+    exception: Exception,
+    *,
+    operation: str,
+    connection: WebsocketConnection,
+    enqueue_warning_tracker: EnqueueWarningTracker,
+    trace_id: str | None,
+    conv_id: str,
+    request_id: str,
+) -> None:
+    coerced = coerce_to_soai_error(exception, operation=operation)
+    log_handled_exception(
+        get_logger(LOGGER_NAME),
+        coerced,
+        message="Token count request failed.",
+        trace_id=trace_id,
+        operation=operation,
+        level="warning",
+        details={"conv_id": conv_id, "request_id": request_id},
+    )
+    await enqueue_token_count_public_error(
+        connection=connection,
+        enqueue_warning_tracker=enqueue_warning_tracker,
+        conv_id=conv_id,
+        request_id=request_id,
+        public_error=project_public_error(coerced, trace_id=trace_id),
     )
 
 
@@ -135,19 +164,18 @@ async def handle_chat_token_count(
         )
         return
 
-    database_messages = api_context.dependencies.webui_manager.database_messages
-    canonical_history = await database_messages.get_canonical_agent_history(conv_id, user_id)
-    if canonical_history is None:
-        await enqueue_conversation_not_found_token_count_error(
-            connection=connection,
-            enqueue_warning_tracker=enqueue_warning_tracker,
-            trace_id=trace_id,
-            conv_id=conv_id,
-            request_id=request_id,
-        )
-        return
-
     try:
+        database_messages = api_context.dependencies.webui_manager.database_messages
+        canonical_history = await database_messages.get_canonical_agent_history(conv_id, user_id)
+        if canonical_history is None:
+            await enqueue_conversation_not_found_token_count_error(
+                connection=connection,
+                enqueue_warning_tracker=enqueue_warning_tracker,
+                trace_id=trace_id,
+                conv_id=conv_id,
+                request_id=request_id,
+            )
+            return
         prepared_request = await prepare_chat_usage_preview_request(
             request=request,
             api_context=api_context,
@@ -194,28 +222,15 @@ async def handle_chat_token_count(
             public_error=project_public_error(exception, trace_id=trace_id),
         )
         return
-    except (AttributeError, KeyError, TypeError, ValueError) as exception:
-        coerced = coerce_to_soai_error(
+    except HANDLED_RUNTIME_EXCEPTIONS as exception:
+        await _answer_failed_token_count(
             exception,
-            operation="webui_ws_chat_token_count.prepare",
-        )
-        log_handled_exception(
-            logger,
-            coerced,
-            message="Token count request failed.",
-            trace_id=trace_id,
             operation=OPERATION_WEBUI_WS_CHAT_TOKEN_COUNT_PREPARE,
-            level="warning",
-        )
-        public_error = project_public_error(coerced, trace_id=trace_id)
-        await enqueue_token_count_error(
             connection=connection,
             enqueue_warning_tracker=enqueue_warning_tracker,
             trace_id=trace_id,
             conv_id=conv_id,
             request_id=request_id,
-            code=str(public_error.code),
-            message=public_error.message,
         )
         return
 
@@ -227,6 +242,7 @@ async def handle_chat_token_count(
             conv_id=conv_id,
             request_id=request_id,
             inference_request_json=prepared_request.inference_request_json,
+            compaction_warning=prepared_request.compaction_warning,
         )
     except ValidationError as exception:
         log_handled_exception(
@@ -247,27 +263,13 @@ async def handle_chat_token_count(
             request_id=request_id,
             public_error=_project_token_count_validation_error(exception, trace_id=trace_id),
         )
-    except RECOVERABLE_EXCEPTIONS as exception:
-        coerced = coerce_to_soai_error(
+    except HANDLED_RUNTIME_EXCEPTIONS as exception:
+        await _answer_failed_token_count(
             exception,
-            operation="webui_ws_chat_token_count.count",
-        )
-        log_handled_exception(
-            logger,
-            coerced,
-            message="Token count request failed.",
-            trace_id=trace_id,
             operation=OPERATION_WEBUI_WS_CHAT_TOKEN_COUNT_COUNT,
-            level="warning",
-            details={"conv_id": conv_id, "request_id": request_id},
-        )
-        public_error = project_public_error(coerced, trace_id=trace_id)
-        await enqueue_token_count_error(
             connection=connection,
             enqueue_warning_tracker=enqueue_warning_tracker,
             trace_id=trace_id,
             conv_id=conv_id,
             request_id=request_id,
-            code=str(public_error.code),
-            message=public_error.message,
         )

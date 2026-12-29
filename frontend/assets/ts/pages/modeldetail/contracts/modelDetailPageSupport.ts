@@ -7,7 +7,6 @@ import { createModuleLogger } from '@core/runtime/runtimeContext.ts';
 import { createTtlCache, readTtlStorageEntry, writeTtlStorageValue } from '@core/storage/ttlStorageCache.ts';
 import { isFunction, isNullOrUndefined, isObject, isString, isThenable } from '@core/typeGuards.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
-import type { ModelRecord } from '@core/types/modelTypes.ts';
 import type { ModelDetailParametersData } from '@pages/modeldetail/types.ts';
 
 type ParametersData = ModelDetailParametersData;
@@ -71,7 +70,6 @@ const isModelEntryMatch = (entry: JsonValue | null | undefined, modelId: string)
 };
 
 const SNAPSHOT_CACHE_TTL_MS = 60000;
-const MODEL_SNAPSHOT_CACHE = createTtlCache<ModelRecord | null>(SNAPSHOT_CACHE_TTL_MS);
 const PARAMETER_SNAPSHOT_CACHE = createTtlCache<ParametersData | null>(SNAPSHOT_CACHE_TTL_MS);
 
 const MODEL_STORAGE_PREFIX = 'soai.modelDetail.snapshot.';
@@ -85,7 +83,7 @@ const writeSnapshot = (prefix: string, key: string, value: JsonValue | null): vo
     writeTtlStorageValue('sessionStorage', prefix + key, value);
 };
 
-export { isCollapseController, isModelEntryMatch, isStreamHandle, isTestModalLogStreamHandle, MODEL_SNAPSHOT_CACHE, MODEL_STORAGE_PREFIX, PARAMETER_SNAPSHOT_CACHE, PARAMETER_STORAGE_PREFIX, readSnapshot, readSnapshotEntry, writeSnapshot };
+export { isCollapseController, isModelEntryMatch, isStreamHandle, isTestModalLogStreamHandle, MODEL_STORAGE_PREFIX, PARAMETER_SNAPSHOT_CACHE, PARAMETER_STORAGE_PREFIX, readSnapshot, readSnapshotEntry, writeSnapshot };
 
 export { modelDetailLogger };
 export type { ParametersData, StreamHandle, StreamSubscription, TestModalLogStreamHandle };

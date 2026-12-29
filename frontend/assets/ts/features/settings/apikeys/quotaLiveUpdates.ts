@@ -3,10 +3,9 @@
 
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { optionalTrimmedDataAttribute, requireTrimmedDataAttribute } from '@core/dom/attributes.ts';
-import { reconcileElementChildrenFromTrustedHtml } from '@core/dom/childNodeReconciliation.ts';
+import { reconcileNode, reconcileElementChildrenFromTrustedHtml } from '@core/dom/childNodeReconciliation.ts';
 import { appendHtml, insertHtmlBefore } from '@core/dom/html.ts';
 import { parseSingleRootElement } from '@core/dom/parseSingleRootElement.ts';
-import { replaceChildrenIfChanged, syncElementShell } from '@core/dom/patching.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { isAbortError } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
@@ -21,8 +20,14 @@ import type { ApiKeysManagerHost } from '@features/settings/apikeys/types.ts';
 
 type ApiKeyQuotaSummaries = ReturnType<typeof decodeApiKeyQuotaStatusListResponse>;
 
+interface ApiKeyQuotaLiveHost {
+    api: Pick<ApiKeysManagerHost['api'], 'isAdmin' | 'sanitizeHtml' | 'sanitizeAttribute'>;
+    state: Pick<ApiKeysManagerHost['state'], 'getApiKeys' | 'getShowRevokedKeys' | 'getApiKeyQuotaSummary' | 'setApiKeyQuotaSummaries'>;
+    view: Pick<ApiKeysManagerHost['view'], 'pageDom' | 'setTimer'>;
+}
+
 interface StartApiKeyQuotaLiveUpdatesArguments {
-    host: ApiKeysManagerHost;
+    host: ApiKeyQuotaLiveHost;
     root: HTMLElement;
     getIsActive: () => boolean;
     getIsMounted: () => boolean;
@@ -46,18 +51,7 @@ const parseRenderedElement = (owner: HTMLElement, markup: TrustedHtml, errorMess
     return element;
 };
 
-const patchRenderedElement = (target: HTMLElement, source: HTMLElement): boolean => {
-    if (target.outerHTML === source.outerHTML) {
-        return false;
-    }
-    let changed = syncElementShell({ target, source });
-    if (replaceChildrenIfChanged(target, source)) {
-        changed = true;
-    }
-    return changed;
-};
-
-const applyQuotaSummariesLive = (host: ApiKeysManagerHost, root: HTMLElement, summaries: ApiKeyQuotaSummaries): void => {
+const applyQuotaSummariesLive = (host: ApiKeyQuotaLiveHost, root: HTMLElement, summaries: ApiKeyQuotaSummaries): void => {
     host.state.setApiKeyQuotaSummaries(summaries);
     listApiKeyItems(root).forEach((apiKeyItem) => {
         const keyId = requireTrimmedDataAttribute(apiKeyItem, 'key-id', 'API key quota item');
@@ -70,7 +64,7 @@ const applyQuotaSummariesLive = (host: ApiKeysManagerHost, root: HTMLElement, su
         }
         if (existingSummary) {
             const nextSummary = parseRenderedElement(apiKeyItem, nextMarkup, 'API key quota summary render did not produce an element');
-            patchRenderedElement(existingSummary, nextSummary);
+            reconcileNode(existingSummary, nextSummary);
             applyProgressWidths(apiKeyItem, (element: Element, property: string, value: string | null): void => host.view.pageDom.updateStyle(element, property, value));
             return;
         }
@@ -107,7 +101,7 @@ const applyQuotaSummariesLive = (host: ApiKeysManagerHost, root: HTMLElement, su
     applyProgressWidths(statusContainer, (element: Element, property: string, value: string | null): void => host.view.pageDom.updateStyle(element, property, value));
 };
 
-const syncQuotaModeBadge = (host: ApiKeysManagerHost, apiKeyItem: HTMLElement, keyId: string): void => {
+const syncQuotaModeBadge = (host: ApiKeyQuotaLiveHost, apiKeyItem: HTMLElement, keyId: string): void => {
     const existingBadge = findApiKeyQuotaModeBadgeElement(apiKeyItem);
     const nextMarkup = renderApiKeyQuotaModeBadge(host, keyId);
     if (!nextMarkup.html) {
@@ -120,7 +114,7 @@ const syncQuotaModeBadge = (host: ApiKeysManagerHost, apiKeyItem: HTMLElement, k
     }
     const nextBadge = parseRenderedElement(apiKeyItem, nextMarkup, 'API key quota mode badge render did not produce an element');
     if (existingBadge) {
-        patchRenderedElement(existingBadge, nextBadge);
+        reconcileNode(existingBadge, nextBadge);
         return;
     }
     statusBadge.after(nextBadge);

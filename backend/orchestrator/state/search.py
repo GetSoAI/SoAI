@@ -8,7 +8,6 @@ from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING
 
 from core.logging.protocols import TraceLogger
-from core.types.json_value import copy_json_dict, copy_json_dict_list_map
 from orchestrator.state.search_devices import (
     resolve_device_search_result,
     resolve_device_search_text,
@@ -21,7 +20,6 @@ if TYPE_CHECKING:
 __all__ = (
     "empty_search_result",
     "perform_search",
-    "prepare_search_inputs",
 )
 
 _NON_ALPHANUM_PATTERN = r"[^a-z0-9\s]"
@@ -109,7 +107,7 @@ def _search_models(
     models = (model for cat_list in categorized_models.values() for model in cat_list)
 
     def model_text(data: JSONDict) -> str:
-        if not isinstance(data, dict):
+        if not isinstance(data, dict) or data.get("is_built_in") is True:
             return ""
         tags = data.get("tags") or []
         tags_str = (
@@ -180,21 +178,3 @@ def perform_search(
         "models": _search_models(model_data, word_regexes, limit),
         "devices": _search_devices(hardware_data, word_regexes, limit),
     }
-
-
-def prepare_search_inputs(
-    *,
-    plugin_data: Iterable[JSONDict] | None,
-    model_data: dict[str, list[JSONDict]] | None,
-    hardware_data: JSONDict | None,
-) -> tuple[
-    list[JSONDict] | None,
-    dict[str, list[JSONDict]] | None,
-    JSONDict | None,
-]:
-    processed_plugin_data = list(plugin_data) if plugin_data is not None else None
-    return (
-        processed_plugin_data,
-        copy_json_dict_list_map(model_data) if model_data is not None else None,
-        copy_json_dict(hardware_data) if hardware_data is not None else None,
-    )

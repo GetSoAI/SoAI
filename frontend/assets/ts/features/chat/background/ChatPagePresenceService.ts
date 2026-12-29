@@ -1,7 +1,7 @@
 /* SoAI - Chat feature page presence service [frontend/assets/ts/features/chat/background/ChatPagePresenceService.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { CHAT_PAGE_PRESENCE_SERVICE_ID, type ChatPagePresenceOwner, type ChatPagePresenceServiceContract, type ChatPresentationState } from '@core/chat/protocols.ts';
+import { type ChatPagePresenceOwner, type ChatPagePresenceServiceContract, type ChatPresentationState } from '@core/chat/protocols.ts';
 import { SequenceToken } from '@core/concurrency/sequenceToken.ts';
 import { CleanupStack } from '@core/lifecycle/cleanupStack.ts';
 import { runCleanupStepCollectingFailure, throwCollectedCleanupFailures } from '@core/lifecycle/cleanup.ts';
@@ -238,4 +238,4 @@ class ChatPagePresenceService implements ChatPagePresenceServiceContract {
     }
 }
 
-export { ChatPagePresenceService, CHAT_PAGE_PRESENCE_SERVICE_ID };
+export { ChatPagePresenceService };

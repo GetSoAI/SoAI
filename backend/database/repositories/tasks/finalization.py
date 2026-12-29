@@ -1,32 +1,45 @@
-"""SoAI - Atomic unified-task finalization persistence [backend/database/repositories/tasks/finalization.py]"""
+"""SoAI - Atomic unified-task finalization and terminal notifications [backend/database/repositories/tasks/finalization.py]"""
 # SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 from __future__ import annotations
 
 import sqlite3
+from functools import partial
 from typing import TYPE_CHECKING
 
 from cryptography.fernet import Fernet
 
 from core.database.task_requests import UnifiedTaskFinalizationWriteResult
-from core.tasks.status_policy import ACTIVE_TASK_STATUS_VALUES, active_task_status_placeholders
-from core.timing.epoch import epoch_ms
-from core.validation.strict_numbers import require_positive_int_strict
-from database.core.query_execution import sync_fetch_one_as_dict
-from database.repositories.tasks.conversation_interaction_finalization import (
-    sync_apply_conversation_interaction_mutation,
+from core.errors.exceptions import StateError
+from core.notifications.model_pool_observations import ModelPoolObservation
+from core.tasks.enums import TaskStatus
+from core.tasks.task_public_fields import TaskTerminalFields
+from core.tasks.type_catalog import (
+    TASK_TYPE_BACKGROUND_JOB,
+    TASK_TYPE_RAG_DOCUMENT_UPLOAD,
+    TASK_TYPE_RAG_REINDEX,
+    TASK_TYPE_RAG_WEB_FETCH_INGEST,
 )
-from database.repositories.tasks.conversation_interaction_wake import (
-    sync_wake_conversation_input_for_terminal_interaction,
+from database.core.sqlite_values import SQLiteRowDict
+from database.repositories.tasks.discovery_notifications import (
+    sync_create_model_discovery_terminal_notifications,
 )
-from database.repositories.tasks.mutation_finalization import sync_finalize_mutation_for_task
-from database.repositories.tasks.orchestrator_queue_phases import (
-    sync_finalize_orchestrator_queue_item,
+from database.repositories.tasks.download_notifications import (
+    sync_create_model_download_terminal_notification,
 )
+from database.repositories.tasks.studio_notifications import sync_notify_studio_image_terminal
+from database.repositories.tasks.terminal_commit import sync_commit_task_finalization
+from database.repositories.users.conversation_attachment_knowledge_producer import (
+    sync_finalize_knowledge_attachment_producer,
+)
+from database.repositories.users.knowledge_notifications import sync_notify_knowledge_task_terminal
+from database.repositories.users.notification_model_pool import sync_apply_model_pool_observation
 
 if TYPE_CHECKING:
+    from core.studio.image_terminal_result import ImageFinalizationClaim
     from core.tasks.interaction_mutations import ConversationInteractionMutation
-    from database.core.sqlite_values import SQLiteValue
+    from core.translation.lifecycle import TranslationFinalizationClaim
+    from core.types.json import JSONDict
 
 __all__ = ("sync_finalize_unified_task",)
 
@@ -44,108 +57,83 @@ def sync_finalize_unified_task(
     mutation_fencing_token: int | None = None,
     interaction_mutation: ConversationInteractionMutation | None = None,
     public_error_message: str | None = None,
+    image_finalization: ImageFinalizationClaim | None = None,
+    translation_finalization: TranslationFinalizationClaim | None = None,
+    notification_max_per_user: int = 1000,
+    pool_observation: ModelPoolObservation | None = None,
 ) -> UnifiedTaskFinalizationWriteResult:
-    if mutation_fencing_token is not None:
-        require_positive_int_strict(
-            mutation_fencing_token,
-            error_message="Task finalization requires a positive mutation fencing token.",
-        )
-    now = epoch_ms()
-    mutation_claim_predicate = ""
-    mutation_claim_parameters: tuple[SQLiteValue, ...] = ()
-    if mutation_fencing_token is not None:
-        mutation_claim_predicate = """AND EXISTS (
-                   SELECT 1 FROM mutation_admissions
-                   WHERE accepted_task_id = ?
-                     AND lifecycle_status = 'running'
-                     AND fencing_token = ?
-                     AND claim_owner IS NOT NULL
-        )"""
-        mutation_claim_parameters = (task_id, mutation_fencing_token)
-    else:
-        mutation_claim_predicate = """AND NOT EXISTS (
-                   SELECT 1 FROM mutation_admissions
-                   WHERE accepted_task_id = ?
-                     AND lifecycle_status = 'running'
-               )"""
-        mutation_claim_parameters = (task_id,)
-    updated = (
-        conn.execute(
-            f"""
-            UPDATE unified_tasks
-               SET status = ?,
-                   result = ?,
-                   error_code = ?,
-                   error_type = ?,
-                   error_message = ?,
-                   public_error_message = ?,
-                   status_message = ?,
-                   updated_at_ms = ?,
-                   completed_at_ms = ?,
-                   orchestration_state = NULL,
-                   progress_current = CASE
-                       WHEN progress_total IS NOT NULL THEN progress_total
-                       ELSE progress_current
-                   END
-             WHERE task_id = ?
-               AND status IN ({active_task_status_placeholders()})
-               {mutation_claim_predicate}
-            """,
-            (
-                status,
-                result,
-                error_code,
-                error_type,
-                error_message,
-                public_error_message,
-                status_message,
-                now,
-                now,
-                task_id,
-                *ACTIVE_TASK_STATUS_VALUES,
-                *mutation_claim_parameters,
-            ),
-        ).rowcount
-        > 0
+    return sync_commit_task_finalization(
+        conn=conn,
+        fernets=fernets,
+        task_id=task_id,
+        status=status,
+        result=result,
+        error_code=error_code,
+        error_type=error_type,
+        error_message=error_message,
+        status_message=status_message,
+        mutation_fencing_token=mutation_fencing_token,
+        interaction_mutation=interaction_mutation,
+        public_error_message=public_error_message,
+        image_finalization=image_finalization,
+        translation_finalization=translation_finalization,
+        notification_max_per_user=notification_max_per_user,
+        terminal_notification=partial(_notify_terminal_task, pool_observation=pool_observation),
     )
-    if updated:
-        if interaction_mutation is not None:
-            sync_apply_conversation_interaction_mutation(
-                conn,
-                fernets,
-                task_id=task_id,
-                mutation=interaction_mutation,
-                created_at_ms=now,
-            )
-        sync_wake_conversation_input_for_terminal_interaction(
-            conn,
-            task_id=task_id,
-            task_status=status,
-            resolved_at_ms=now,
+
+
+def _notify_terminal_task(
+    connection: sqlite3.Connection,
+    row: SQLiteRowDict | None,
+    fields: TaskTerminalFields,
+    result: str | None,
+    image_submission_namespace: str | None,
+    now_ms: int,
+    max_per_user: int,
+    *,
+    pool_observation: ModelPoolObservation | None,
+) -> tuple[JSONDict, ...]:
+    knowledge_updates: tuple[JSONDict, ...] = ()
+    if row is not None and row.get("task_type") in {
+        TASK_TYPE_BACKGROUND_JOB,
+        TASK_TYPE_RAG_DOCUMENT_UPLOAD,
+        TASK_TYPE_RAG_REINDEX,
+        TASK_TYPE_RAG_WEB_FETCH_INGEST,
+    }:
+        task_id = row["task_id"]
+        if not isinstance(task_id, str):
+            raise StateError("Knowledge task finalization requires its accepted identity.")
+        knowledge_updates = sync_finalize_knowledge_attachment_producer(
+            connection, task_id, fields.status.value, now_ms
         )
-        sync_finalize_orchestrator_queue_item(conn, task_id, status)
-        sync_finalize_mutation_for_task(
-            conn,
-            task_id,
-            status,
-            result,
-            completed_at_ms=now,
+        sync_notify_knowledge_task_terminal(connection, task_id, now_ms, max_per_user)
+    if row is not None and image_submission_namespace is not None:
+        sync_notify_studio_image_terminal(
+            connection, row, image_submission_namespace, now_ms, max_per_user
         )
-        return UnifiedTaskFinalizationWriteResult(
-            updated=True,
-            current_status=status,
-            completed_at_ms=now,
-        )
-    current = sync_fetch_one_as_dict(
-        conn.execute(
-            "SELECT status, completed_at_ms FROM unified_tasks WHERE task_id = ?",
-            (task_id,),
-        ),
+    sync_create_model_discovery_terminal_notifications(
+        connection, row, fields, result, now_ms, max_per_user
     )
-    current_status_value = current.get("status") if current is not None else None
-    completed_at_value = current.get("completed_at_ms") if current is not None else None
-    return UnifiedTaskFinalizationWriteResult(
-        updated=False,
-        current_status=(current_status_value if isinstance(current_status_value, str) else None),
-        completed_at_ms=(completed_at_value if isinstance(completed_at_value, int) else None),
+    sync_create_model_download_terminal_notification(
+        connection,
+        row,
+        terminal_fields=fields,
+        result=result,
+        created_at_ms=now_ms,
+        max_per_user=max_per_user,
     )
+    if pool_observation is not None:
+        expected_status = (
+            TaskStatus.COMPLETED
+            if pool_observation.outcome == "executed"
+            else TaskStatus.FAILED if pool_observation.outcome == "exhausted" else None
+        )
+        if (
+            row is None
+            or row.get("task_id") != pool_observation.task_id
+            or fields.status is not expected_status
+        ):
+            raise StateError("Pool observation requires its winning task terminal outcome.")
+        sync_apply_model_pool_observation(connection, pool_observation, now_ms, max_per_user)
+
+    return knowledge_updates

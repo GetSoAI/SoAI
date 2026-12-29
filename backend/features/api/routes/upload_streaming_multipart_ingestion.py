@@ -3,9 +3,18 @@
 
 from __future__ import annotations
 
+import asyncio
+from contextlib import aclosing
 from typing import TYPE_CHECKING
 
-from core.errors.exceptions import ValidationError
+from starlette.requests import ClientDisconnect
+
+from core.concurrency.cancellation import TaskCancelledError, create_cancellation_watch_task
+from core.concurrency.cancellation_cleanup import cancellation_cleanup
+from core.concurrency.ephemeral_tasks import create_ephemeral_task
+from core.concurrency.queue_race import QueueRaceOutcome, race_queue_operation_against_signals
+from core.concurrency.task_groups import cancel_and_await
+from core.errors.exceptions import StateError, ValidationError
 from core.logging.protocols import TraceLogger
 from features.api.routes.internal_protocols import (
     MultipartBytesReporter,
@@ -98,45 +107,105 @@ async def ingest_request_stream(
     report_file_start: MultipartFileStartReporter | None,
     report_stream_bytes: MultipartBytesReporter | None,
     logger: TraceLogger,
+    interrupt_body_on_cancellation: bool = False,
 ) -> Exception | None:
-    stream_bytes_done = 0
-    async for chunk in request.stream():
+    async def read_body() -> Exception | None:
+        stream_bytes_done = 0
+        async with aclosing(request.stream()) as body:
+            async for chunk in body:
+                token.raise_if_cancelled()
+                callback_error = drain_progress(
+                    state=state,
+                    report_bytes=report_bytes,
+                    report_field=report_field,
+                    report_file_start=report_file_start,
+                    token=token,
+                    logger=logger,
+                )
+                if callback_error is not None:
+                    return callback_error
+                if not chunk:
+                    continue
+                stream_bytes_done = note_stream_bytes_done(
+                    stream_bytes_done=stream_bytes_done,
+                    chunk=chunk,
+                    report_stream_bytes=report_stream_bytes,
+                )
+                await enqueue_chunk_or_fail(
+                    state=state,
+                    item=chunk,
+                    token=token,
+                    stall_message="Multipart parser stalled while reading request body.",
+                )
+                callback_error = drain_progress(
+                    state=state,
+                    report_bytes=report_bytes,
+                    report_field=report_field,
+                    report_file_start=report_file_start,
+                    token=token,
+                    logger=logger,
+                )
+                if state.has_failed() or callback_error is not None:
+                    return callback_error
+                token.raise_if_cancelled()
+        return None
+
+    callback_failed = asyncio.Event()
+
+    async def pump_progress() -> Exception | None:
+        while True:
+            await state.progress_ready.wait()
+            state.progress_ready.clear()
+            failure = drain_progress(
+                state=state,
+                report_bytes=report_bytes,
+                report_field=report_field,
+                report_file_start=report_file_start,
+                token=token,
+                logger=logger,
+            )
+            if failure is not None or state.has_failed():
+                callback_failed.set()
+                return failure
+
+    progress_task = create_ephemeral_task(pump_progress())
+
+    def reported_callback_failure() -> Exception | None:
+        return progress_task.result() if progress_task.done() else None
+
+    cancelled = asyncio.Event()
+    watcher = (
+        create_cancellation_watch_task(token, cancelled, name="multipart-body-cancellation")
+        if interrupt_body_on_cancellation
+        else None
+    )
+    try:
+        signals = (callback_failed, cancelled) if watcher is not None else (callback_failed,)
+        result = await race_queue_operation_against_signals(
+            read_body(), signals, timeout_seconds=None
+        )
+        callback_failure = reported_callback_failure()
+        if callback_failure is not None:
+            return callback_failure
+        if result.outcome is QueueRaceOutcome.OPERATION_COMPLETED:
+            return result.value
+        state.raise_if_failed()
         token.raise_if_cancelled()
-        callback_error = drain_progress(
-            state=state,
-            report_bytes=report_bytes,
-            report_field=report_field,
-            report_file_start=report_file_start,
-            token=token,
-            logger=logger,
+        raise StateError("Multipart cancellation completed without a cancelled token.")
+    except TaskCancelledError:
+        callback_failure = reported_callback_failure()
+        if callback_failure is None:
+            raise
+        return callback_failure
+    except ClientDisconnect as exception:
+        raise TaskCancelledError(token.cancellation_id, "Client disconnected.") from exception
+    finally:
+        tasks = (progress_task, watcher) if watcher is not None else (progress_task,)
+        await cancellation_cleanup(
+            cancel_and_await(tasks, task_label="multipart body progress and cancellation"),
+            retain_resources_until_complete=True,
+            propagate_cancellation=True,
         )
-        if callback_error is not None:
-            return callback_error
-        if not chunk:
-            continue
-        stream_bytes_done = note_stream_bytes_done(
-            stream_bytes_done=stream_bytes_done,
-            chunk=chunk,
-            report_stream_bytes=report_stream_bytes,
-        )
-        await enqueue_chunk_or_fail(
-            state=state,
-            item=chunk,
-            token=token,
-            stall_message="Multipart parser stalled while reading request body.",
-        )
-        callback_error = drain_progress(
-            state=state,
-            report_bytes=report_bytes,
-            report_field=report_field,
-            report_file_start=report_file_start,
-            token=token,
-            logger=logger,
-        )
-        if state.has_failed() or callback_error is not None:
-            return callback_error
-        token.raise_if_cancelled()
-    return None
 
 
 async def finalize_parser_input(

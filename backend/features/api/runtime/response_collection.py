@@ -18,6 +18,7 @@ from core.events.non_streaming_hard_deadline import (
     run_inactivity_timeout_event_loop,
 )
 from core.events.types_base import Event, PayloadEvent
+from core.events.types_models_requests import AudioTranslationRequestReceived
 from core.events.types_models_streaming import InferenceResultEvent
 from core.events.types_plugins import ErrorEvent
 from core.events.types_tasks import TaskCompleteEvent, TaskProgressEvent
@@ -81,6 +82,13 @@ async def collect_final_response(
             raise StateError("Task reply channel closed before completion.")
         return event
 
+    async def resolve_translation_deadline() -> float | None:
+        task = await registry.get(task_id)
+        if task is None or task.status.is_terminal() or task.orchestration_context is None:
+            return None
+        budget = task.orchestration_context.execution_budget
+        return budget.deadline.deadline_monotonic if budget is not None else None
+
     return await run_inactivity_timeout_event_loop(
         inactivity_timeout_seconds=timeout_value,
         next_event=next_event,
@@ -142,6 +150,11 @@ async def collect_final_response(
             ),
         ),
         cleanup_callbacks=(waiter.cancel,),
+        resolve_later_deadline=(
+            resolve_translation_deadline
+            if isinstance(cmd, AudioTranslationRequestReceived)
+            else None
+        ),
         timeout_message=(
             f"Command '{command_type.__name__}' timed out after {timeout_value}s without new task events."
         ),

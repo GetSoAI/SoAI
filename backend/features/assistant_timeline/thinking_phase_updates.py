@@ -45,11 +45,14 @@ async def finalize_thinking_phase_before_tool_call(
     thinking_state = context.thinking_state
     lock = ensure_chat_stream_publish_lock(runtime)
     async with lock:
-        thinking_text = stream_transcript.get_thinking_text()
-        boundary = max(0, min(len(thinking_text), max(0, thinking_index_before)))
+        boundary = max(0, min(stream_transcript.get_thinking_char_count(), thinking_index_before))
         start_cursor = max(0, runtime.thinking_phase_cursor)
         should_emit_phase = boundary > start_cursor
-        phase_text = thinking_text[start_cursor:boundary] if should_emit_phase else ""
+        phase_text = (
+            stream_transcript.get_thinking_text_range(start_cursor, boundary)
+            if should_emit_phase
+            else ""
+        )
         phase_text_for_emit = (
             normalize_thinking_phase_text_for_rendering(phase_text) if should_emit_phase else ""
         )

@@ -62,8 +62,8 @@ def build_webui_defaults() -> ConfigDict:
             "PROVIDER_IMAGE": {
                 "MAX_SOURCE_BYTES": mib_to_bytes(128),
                 "MAX_ENCODED_CHARS": mib_to_bytes(16),
-                "MAX_PIXELS": 4_000_000,
-                "JPEG_QUALITY": 85,
+                "MAX_PIXELS": 8_000_000,
+                "JPEG_QUALITY": 90,
             },
             "PROVIDER_VIDEO": {
                 "MAX_FRAMES_PER_REQUEST": 12,

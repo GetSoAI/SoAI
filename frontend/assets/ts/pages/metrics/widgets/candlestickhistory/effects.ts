@@ -28,9 +28,6 @@ const applyCandlestickMetadata = (context: CandlestickHistoryContext, chartOhlc:
             maxDataPoints: context.limits.maxHistoryPoints
         });
     }
-    const limit = context.limits.pointBudget;
-    const effectivePoints = readRoundedPositiveIntegerOrNullValue(metadata.effectivePoints);
-    context.limits.currentHistoryPointBudget = effectivePoints ? Math.min(limit, effectivePoints) : limit;
 };
 
 const trimCandlestickData = (context: CandlestickHistoryContext, force = false): boolean => {

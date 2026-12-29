@@ -1,0 +1,4 @@
+/* SoAI - Frontend core Translation declarations for key group `studio.model` [frontend/assets/ts/core/i18n/translationkeys/studio/model.generated.ts] */
+// SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
+
+export type StudioModelTranslationKey = 'studio.model.cannotCreate' | 'studio.model.cannotCreateGroup' | 'studio.model.cannotEdit' | 'studio.model.cannotEditGroup' | 'studio.model.cannotUpscaleGroup' | 'studio.model.choose' | 'studio.model.chooseUpscaler' | 'studio.model.invalidSettingsAsk' | 'studio.model.invalidSettingsManage' | 'studio.model.label' | 'studio.model.modelsGroup' | 'studio.model.noModel' | 'studio.model.noUpscaler' | 'studio.model.onlyCapability' | 'studio.model.pool' | 'studio.model.poolOption.plural' | 'studio.model.poolOption.singular' | 'studio.model.poolPicks' | 'studio.model.poolsGroup' | 'studio.model.quantizationRequirements' | 'studio.model.withMasks';

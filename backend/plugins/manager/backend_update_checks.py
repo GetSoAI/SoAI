@@ -18,6 +18,10 @@ from core.errors.exceptions import (
     SoAIError,
     SoAITimeoutError,
 )
+from core.errors.public_projection import (
+    project_public_exception,
+    project_specific_public_exception,
+)
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.plugins.backend_update_records import BackendUpdateRecord
 from core.plugins.backend_update_results import (
@@ -60,6 +64,21 @@ OPERATION = "plugins.manager.backend_update_checks"
 CHECK_TIMEOUT_SECONDS = 120.0
 CHECK_FAILURES: tuple[type[Exception], ...] = (*RECOVERABLE_EXCEPTIONS, SoAIError, RuntimeError)
 CHECK_ADMISSION_FAILURES: tuple[type[Exception], ...] = (Timeout, *CHECK_FAILURES)
+
+
+def _backend_update_check_failure(exception: BaseException, message: str) -> BackendUpdateResult:
+    if isinstance(exception, TimeoutError):
+        exception = SoAITimeoutError(
+            "The backend update check timed out. Check the network connection and retry.",
+            cause=exception,
+        )
+        exception.public_message = exception.message
+    result = backend_update_error("server_error", message)
+    public_error = project_specific_public_exception(exception)
+    if public_error is None:
+        public_error = replace(project_public_exception(exception), message=message)
+    result.payload["error"] = public_error.to_dict()
+    return result
 
 
 async def _read_backend_update_callback(
@@ -117,7 +136,9 @@ async def _read_backend_update_callback(
             details={"plugin_name": instance.plugin_name},
             level="warning",
         )
-        return backend_update_error("server_error", "Update check could not complete.")
+        return _backend_update_check_failure(
+            exception, "Update check could not complete. Check the backend and network, then retry."
+        )
     except CHECK_FAILURES as exception:
         log_exception(
             manager.logger,
@@ -127,7 +148,10 @@ async def _read_backend_update_callback(
             details={"plugin_name": instance.plugin_name},
             level="warning",
         )
-        return backend_update_error("server_error", "Update check failed.")
+        return _backend_update_check_failure(
+            exception,
+            "Update check failed. Check the network connection and selected backend, then retry.",
+        )
 
 
 async def _commit_check_result(
@@ -192,14 +216,9 @@ async def check_instance_backend_update(
             await database.materialize_backend_update(latest_identity)
             return backend_update_error("superseded", "Backend identity changed; check deferred.")
         succeeded = result.status in {"current", "update_available"}
-        failure_code = None
-        if not succeeded:
-            error = result.payload.get("error")
-            failure_code = (
-                coerce_optional_trimmed_str(error.get("code"))
-                if isinstance(error, dict)
-                else "backend_absent"
-            )
+        failure_code = result.failure_code
+        if result.status == "absent":
+            failure_code = "backend_absent"
         stored_status: BackendUpdateStatus = "check_failed"
         if result.status in ("current", "update_available"):
             stored_status = result.status
@@ -283,6 +302,6 @@ async def check_backend_update(
             details={"plugin_name": plugin_name},
             level="warning",
         )
-        return backend_update_error(
-            "server_error", "Update check could not complete. Try again later."
+        return _backend_update_check_failure(
+            exception, "Update check could not complete. Check the backend and network, then retry."
         ).payload

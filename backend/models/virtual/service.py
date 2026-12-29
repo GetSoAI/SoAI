@@ -123,30 +123,37 @@ class VirtualModelService:
 
     async def virtual_model_update(self, name: str, updates: JSONDict) -> VirtualModelConfig:
         self._ensure_virtual_model_mutation_allowed(name)
-        if not await self._deps.database_models.get_virtual_model(name):
-            raise ValidationError(f"Virtual model '{name}' not found.")
-        virtual_model = await self._deps.virtual_model_coordinator.virtual_model_update(
-            name,
-            updates,
-            self._validate_virtual_model_config,
-        )
+        async with self._mutation_locks.lock(name.strip()):
+            if not await self._deps.database_models.get_virtual_model(name):
+                raise ValidationError(f"Virtual model '{name}' not found.")
+            virtual_model = await self._deps.virtual_model_coordinator.virtual_model_update(
+                name,
+                updates,
+                self._validate_virtual_model_config,
+            )
         await self._notify_model_database_changed()
         return virtual_model
 
     async def virtual_model_set_enabled(self, name: str, enabled: bool) -> VirtualModelConfig:
         self._ensure_virtual_model_mutation_allowed(name)
-        if not await self._deps.database_models.get_virtual_model(name):
-            raise ValidationError(f"Virtual model '{name}' not found.")
-        virtual_model = await self._deps.virtual_model_coordinator.virtual_model_set_enabled(
-            name,
-            enabled,
-        )
+        async with self._mutation_locks.lock(name.strip()):
+            if not await self._deps.database_models.get_virtual_model(name):
+                raise ValidationError(f"Virtual model '{name}' not found.")
+            virtual_model = await self._deps.virtual_model_coordinator.virtual_model_set_enabled(
+                name,
+                enabled,
+            )
         await self._notify_model_database_changed()
         return virtual_model
 
-    async def virtual_model_delete(self, name: str) -> bool:
+    async def virtual_model_delete(self, name: str, *, only_if_invalid: bool = False) -> bool:
         self._ensure_virtual_model_mutation_allowed(name)
-        deleted = await self._deps.virtual_model_coordinator.virtual_model_delete(name)
+        async with self._mutation_locks.lock(name.strip()):
+            if only_if_invalid:
+                current = await self._deps.database_models.get_virtual_model(name)
+                if current is None or len(current.models) > 1:
+                    return False
+            deleted = await self._deps.virtual_model_coordinator.virtual_model_delete(name)
         if deleted:
             await self._notify_model_database_changed()
         return deleted

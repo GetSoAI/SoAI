@@ -3,15 +3,24 @@
 
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from app.backup.backup_target_paths import get_base_path
 from app.backup.backup_timeout_settings import get_positive_float_config
 from app.backup.restore_execution import restore_backup_internal
+from app.backup.restore_staging import StagedRestorePaths
 from app.backup.task_registry_reporting import update_progress_noncritical
+from core.backup.paths import get_backup_relative_database_path
 from core.concurrency.joined_thread_call import run_joined_thread_call
+from core.errors.exceptions import StateError
 from core.logging.trace import get_logger
 from core.sqlite.file_permissions import secure_sqlite_file_permissions
+from database.core.sqlite_restore_gate import (
+    sync_open_sqlite_restore_gate,
+    sync_transfer_sqlite_database,
+)
 
 if TYPE_CHECKING:
     from app.backup.internal_protocols import (
@@ -24,7 +33,7 @@ if TYPE_CHECKING:
 __all__ = (
     "RestorePhaseResult",
     "execute_restore_phase",
-    "shutdown_database_for_restore",
+    "acquire_restore_database_ownership",
 )
 
 LOGGER_NAME = "SoAI.app.backup.restore_phases"
@@ -36,13 +45,21 @@ class RestorePhaseResult:
     has_errors: bool
 
 
-async def shutdown_database_for_restore(
+async def acquire_restore_database_ownership(
     *,
     runtime_dependencies: BackupRuntimeDependenciesProtocol,
-) -> None:
+    database_path: str,
+) -> sqlite3.Connection:
     await runtime_dependencies.database_core.vacuum.shutdown()
     await runtime_dependencies.database_core.reader.shutdown()
     await runtime_dependencies.database_core.writer.shutdown()
+    return await run_joined_thread_call(
+        sync_open_sqlite_restore_gate,
+        database_path,
+        task_name="backup-restore-database-ownership",
+        cancelled_result_cleanup=sqlite3.Connection.close,
+        retain_resources_until_complete=True,
+    )
 
 
 async def execute_restore_phase(
@@ -57,6 +74,8 @@ async def execute_restore_phase(
     task_id: str,
     user_id: int,
     database_core_shutdown: bool,
+    staged_database: StagedRestorePaths | None,
+    database_gate: sqlite3.Connection | None,
 ) -> RestorePhaseResult | None:
     logger = get_logger(LOGGER_NAME)
     if not manifest_files:
@@ -73,11 +92,19 @@ async def execute_restore_phase(
         level="debug",
     )
     db_path = restore_destinations.get("db_path")
+    database_rel_path = get_backup_relative_database_path()
     restore_manifest: JSONDict = dict(manifest)
-    restore_manifest["files"] = manifest_files
+    restore_manifest["files"] = {
+        rel_path: entry
+        for rel_path, entry in manifest_files.items()
+        if rel_path != database_rel_path
+    }
     restore_result = await restore_backup_internal(
         backup_path=backup_path,
         manifest=restore_manifest,
+        database_gate=database_gate,
+        staged_database=staged_database,
+        base_path=get_base_path(config) if database_gate is not None else None,
         task_id=task_id,
         user_id=user_id,
         update_task_registry=not database_core_shutdown,
@@ -95,12 +122,25 @@ async def execute_restore_phase(
         task_registry=registry,
         event_bus=runtime_dependencies.event_bus,
     )
+    errors = restore_result.get("errors")
+    has_errors = bool(isinstance(errors, list) and errors)
+    if staged_database is not None and not has_errors:
+        if database_gate is None:
+            raise StateError("The database transfer requires exclusive SQLite ownership.")
+        await run_joined_thread_call(
+            sync_transfer_sqlite_database,
+            staged_database.staging_path,
+            database_gate,
+            task_name="backup-restore-database-transfer",
+            retain_resources_until_complete=True,
+        )
+        restored_files = restore_result.get("files_restored")
+        if isinstance(restored_files, list):
+            restored_files.append(database_rel_path)
     if database_core_shutdown and db_path:
         await run_joined_thread_call(
             secure_sqlite_file_permissions,
             db_path,
             task_name="backup-restore-database-permissions",
         )
-    errors = restore_result.get("errors")
-    has_errors = bool(isinstance(errors, list) and errors)
     return RestorePhaseResult(result=restore_result, has_errors=has_errors)

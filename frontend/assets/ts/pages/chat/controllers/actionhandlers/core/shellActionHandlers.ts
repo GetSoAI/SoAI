@@ -1,10 +1,9 @@
 /* SoAI - Chat page shell action handlers [frontend/assets/ts/pages/chat/controllers/actionhandlers/core/shellActionHandlers.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { encodeSegment } from '@core/identifiers.ts';
+import { buildModelDetailRoute } from '@core/models/modelDetailRoute.ts';
 import { MODELS_ACTION_DOWNLOAD_MODEL } from '@core/models/pageActions.ts';
 import { toTrimmedString } from '@core/normalize.ts';
-import { isString } from '@core/typeGuards.ts';
 import { CHAT_ACTIONS } from '@features/chat/public.ts';
 import { createMappedActionHandlers } from '@pages/chat/controllers/actionhandlers/core/effects.ts';
 import type { ChatActionHandler, ChatComposerActionPort, ChatConfigurationActionPort, ChatConversationActionPort, ChatExecutionActionPort, ChatNavigationActionPort, ChatPresentationActionPort, ChatToolbarActionPort } from '@pages/chat/controllers/actionhandlers/core/contracts.ts';
@@ -52,38 +51,6 @@ type ChatShellActionId =
     | typeof CHAT_ACTIONS.RESTORE_PARAMETER_DEFAULTS
     | typeof CHAT_ACTIONS.OPEN_MODEL_DETAIL;
 
-const resolveEncodedModelPath = (modelId: string | null): string | null => {
-    const normalizedId = toTrimmedString(modelId);
-    if (!normalizedId) {
-        return null;
-    }
-    return `model/${encodeSegment(normalizedId)}`;
-};
-
-const navigateToModelPath = (host: ChatShellActionsHost, modelId: string | null, query: Record<string, string> | null = null): boolean => {
-    const modelPath = resolveEncodedModelPath(modelId);
-    if (!modelPath) {
-        return false;
-    }
-    if (query) {
-        host.navigation.navigateWithQuery(modelPath, query);
-        return true;
-    }
-    host.navigation.navigate(modelPath);
-    return true;
-};
-
-const createModelNavigationHandler = (host: ChatShellActionsHost, resolveModelId: (actionElement: HTMLElement | null) => string | null, options: { query?: Record<string, string>; defaultPage?: string } = {}): ChatActionHandler => {
-    return (actionElement: HTMLElement): void => {
-        if (navigateToModelPath(host, resolveModelId(actionElement), options.query ?? null)) {
-            return;
-        }
-        if (isString(options.defaultPage) && options.defaultPage) {
-            host.navigation.navigate(options.defaultPage);
-        }
-    };
-};
-
 const exportCurrentConversationIfIdle = (host: ChatShellActionsHost): void => {
     const conversationId = host.conversation.currentId();
     if (conversationId !== null && host.conversation.isExecuting(conversationId)) {
@@ -128,10 +95,14 @@ const createChatShellActionHandlers = (host: ChatShellActionsHost): Record<ChatS
         [CHAT_ACTIONS.SUBMIT_PRESET_EDITOR]: () => host.configuration.submitPresetEditor(),
         [CHAT_ACTIONS.CANCEL_PRESET_EDITOR]: () => host.configuration.cancelPresetEditor(),
         [CHAT_ACTIONS.REVIEW_PRESET_EDITOR]: () => host.configuration.reviewPresetEditor(),
-        [CHAT_ACTIONS.GOTO_MODEL_SETTINGS]: createModelNavigationHandler(host, () => host.conversation.currentModel(), { query: { tab: 'parameters' }, defaultPage: 'models' }),
-        [CHAT_ACTIONS.OPEN_MODEL_DETAIL]: createModelNavigationHandler(host, (actionElement) => {
-            return actionElement ? host.presentation.actionData(actionElement, 'model-id') : null;
-        })
+        [CHAT_ACTIONS.GOTO_MODEL_SETTINGS]: () => {
+            const modelId = host.configuration.modelDetailId();
+            if (modelId) host.navigation.navigate(buildModelDetailRoute(modelId, { tab: 'parameters' }));
+        },
+        [CHAT_ACTIONS.OPEN_MODEL_DETAIL]: (actionElement) => {
+            const modelId = toTrimmedString(host.presentation.actionData(actionElement, 'model-id'));
+            if (modelId) host.navigation.navigate(buildModelDetailRoute(modelId));
+        }
     };
 };
 

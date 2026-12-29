@@ -12,6 +12,11 @@ from core.openai.chat_messages_contracts import (
     extract_expected_tool_call_ids,
     validate_internal_chat_messages_contracts,
 )
+from core.openai.provider_replay import (
+    ProviderReplay,
+    extract_provider_replays,
+    read_provider_replay,
+)
 from core.serialization.json import serialize_json_compact_stable
 from core.serialization.json_parsing import parse_json_dict, parse_json_value
 from core.types.json_value import require_json_dict_list
@@ -44,6 +49,10 @@ class AgentInferencePromptReplay:
             reasoning = assistant.get("reasoning_content")
             if reasoning is not None and not isinstance(reasoning, str):
                 raise ValidationError("Agent replay reasoning must be text.")
+        if assistant is not None:
+            replay = read_provider_replay(assistant)
+            if replay is not None and not replay.matches_assistant(assistant):
+                raise ValidationError("Agent provider replay does not match its assistant batch.")
         if self.following_messages_json is None:
             if assistant is None:
                 raise ValidationError("Pending agent replay requires tool calls.")
@@ -53,7 +62,16 @@ class AgentInferencePromptReplay:
             label="Agent replay following messages",
         )
         messages = [*([assistant] if assistant is not None else []), *following]
-        validate_internal_chat_messages_contracts({"messages": messages})
+        clean, _replays = extract_provider_replays({"messages": messages})
+        validate_internal_chat_messages_contracts(clean)
+
+    @property
+    def provider_replay(self) -> ProviderReplay | None:
+        if self.assistant_tool_message_json is None:
+            return None
+        return read_provider_replay(
+            parse_json_dict(self.assistant_tool_message_json, field="agent replay assistant")
+        )
 
     @classmethod
     def from_messages(
@@ -87,3 +105,4 @@ class AgentTurnPromptReplaySnapshot:
     identity: AssistantTurnVariantIdentity
     claimed_execution_token: str | None = None
     skill_activation: SkillActivationCheckpoint | None = None
+    pending_provider_replay: ProviderReplay | None = None

@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from core.types.json import JSONValue
 
 __all__ = (
+    "coerce_finite_number",
     "coerce_float_from_json",
     "coerce_int_clamped_with_default",
     "coerce_int_from_json",
@@ -65,6 +66,16 @@ def coerce_int_from_json(
     return default
 
 
+def coerce_finite_number(value: JSONValue | bytes | bytearray) -> float | None:
+    if isinstance(value, float) or (isinstance(value, int) and not isinstance(value, bool)):
+        try:
+            number = float(value)
+        except OverflowError:
+            return None
+        return number if math.isfinite(number) else None
+    return None
+
+
 def coerce_float_from_json(
     value: JSONValue,
     *,
@@ -77,7 +88,10 @@ def coerce_float_from_json(
     if isinstance(value, bool):
         return float(value) if allow_bool else default
     if isinstance(value, int | float):
-        parsed = float(value)
+        try:
+            parsed = float(value)
+        except OverflowError:
+            return default
         if (not allow_nonfinite) and not math.isfinite(parsed):
             return default
         return parsed

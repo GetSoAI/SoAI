@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { applyConversationTitleMetadata } from '@features/chat/conversation/conversationPersistenceSnapshots.ts';
+import type { WebuiConversationResponse } from '@core/api/contracts/webuiConversationContracts.ts';
+import { APIError } from '@core/apiError.ts';
 import { WEBSOCKET_EVENT_CONTRACTS } from '@core/realtime/eventcontracts/registry.ts';
 import type { ConversationCreatedEvent, ConversationDeletedEvent, ConversationUpdatedEvent } from '@core/realtime/eventcontracts/conversationContracts.ts';
 import { createWebSocketContractBinding, subscribeManagedWebSocketContracts } from '@core/realtime/websocketBatchSubscription.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
-import { invalidateConversationListRefresh, refreshConversationList } from '@features/chat/storage/conversationListRefresh.ts';
-import { parseBackendConversationUpdateEvent } from '@features/chat/storage/conversationPayloadParsing.ts';
+import { captureConversationListInsertGuard, invalidateConversationListRefresh, isConversationListReadingSnapshot, refreshConversationList } from '@features/chat/storage/conversationListRefresh.ts';
+import { parseBackendConversationRecord, parseBackendConversationUpdateEvent } from '@features/chat/storage/conversationPayloadParsing.ts';
 import type { ChatStorageManagerContract } from '@features/chat/storage/managerContracts.ts';
 import type { Conversation } from '@features/chat/storage/storageModels.ts';
 import { i18n } from '@core/i18n/index.ts';
@@ -18,18 +20,22 @@ import { handleMessageSaved } from '@features/chat/storage/messageSavedEvents.ts
 
 type ChatStorageEventsRuntime = Pick<ChatStorageManagerContract, 'api' | 'chatStreamService' | 'clearConversationSelection' | 'consumeMatchingLocalMessageWrite' | 'conversationManager' | 'errorHandler' | 'evictConversationMessages' | 'handleConversationDeleted' | 'handleConversationSettingsAuthorityChanged' | 'invalidateChatMarkup' | 'isActive' | 'loadConversationMessages' | 'refreshConversationListUI' | 'refreshConversationMetadataUI' | 'refreshConversationsUI' | 'showNotification' | 'state' | 'stopStreaming'>;
 
+type ConversationCreationReads = Map<string, AbortController>;
+
+const CONVERSATION_CREATED_FAILURE = 'Failed to handle conversation created event';
+
 const shouldIgnoreConversationEventFailure = <T>(manager: ChatStorageEventsRuntime, error: T): boolean => {
     return !manager.isActive() || (isPageTerminating() && isAbortError(error));
 };
 
-const reportEventRefreshFailure = <T>(manager: ChatStorageEventsRuntime, message: string, errorValue: T): void => {
+const reportEventRefreshFailure = async <T>(manager: ChatStorageEventsRuntime, message: string, errorValue: T): Promise<void> => {
     if (shouldIgnoreConversationEventFailure(manager, errorValue)) {
         return;
     }
     const error = ensureError(errorValue);
     manager.errorHandler?.warn?.('ChatStorageManager', message, error);
     manager.showNotification(i18n.t('chat.errors.syncFailed'), 'error');
-    void refreshConversationList(manager).catch((refreshError) => {
+    await refreshConversationList(manager).catch((refreshError) => {
         if (shouldIgnoreConversationEventFailure(manager, refreshError)) {
             return;
         }
@@ -91,35 +97,83 @@ const shouldRemoveArchivedConversationFromList = (manager: ChatStorageEventsRunt
     return conversation?.isArchived === true;
 };
 
-const handleConversationCreated = async (manager: ChatStorageEventsRuntime, event: ConversationCreatedEvent): Promise<void> => {
-    if (!manager.isActive()) {
-        return;
-    }
-    const conversationId = event.convId;
-    markConversationPersisted(manager, conversationId);
-    if (manager.state.getConversations().has(conversationId) || manager.conversationManager.isConversationCreationPending(conversationId)) {
-        return;
-    }
-    await refreshConversationList(manager);
+const cancelConversationCreationRead = (reads: ConversationCreationReads, conversationId: string): void => {
+    reads.get(conversationId)?.abort();
+    reads.delete(conversationId);
 };
 
-const handleConversationUpdated = async (manager: ChatStorageEventsRuntime, event: ConversationUpdatedEvent): Promise<void> => {
+const runConversationCreationRead = async (reads: ConversationCreationReads, conversationId: string, operation: (signal: AbortSignal) => Promise<void>): Promise<void> => {
+    reads.get(conversationId)?.abort();
+    const read = new AbortController();
+    reads.set(conversationId, read);
+    try {
+        await operation(read.signal);
+    } finally {
+        if (reads.get(conversationId) === read) reads.delete(conversationId);
+    }
+};
+
+const reconcileCreatedConversation = async (manager: ChatStorageEventsRuntime, event: ConversationCreatedEvent, signal: AbortSignal): Promise<void> => {
+    const conversationId = event.convId;
+    const canInsertIntoCatalog = captureConversationListInsertGuard(manager);
+    let response: WebuiConversationResponse;
+    try {
+        response = await manager.api.webui.chat.get(conversationId, { signal });
+    } catch (error) {
+        if (signal.aborted || (error instanceof APIError && error.status === 404)) return;
+        throw error;
+    }
+    if (signal.aborted || !manager.isActive() || manager.conversationManager.isConversationCreationPending(conversationId)) return;
+    const conversations = manager.state.getConversations();
+    if (conversations.has(conversationId)) return;
+    const conversation = parseBackendConversationRecord(response);
+    if (conversation.id !== conversationId || conversation.updatedAt < event.lastModifiedAtMs) throw new Error('Conversation detail does not match the creation event');
+    if (conversation.isArchived === true) return;
+    if (!canInsertIntoCatalog()) {
+        await refreshConversationList(manager);
+        return;
+    }
+    conversations.set(conversationId, conversation);
+    await manager.refreshConversationListUI();
+};
+
+const handleConversationCreated = async (manager: ChatStorageEventsRuntime, event: ConversationCreatedEvent, reads: ConversationCreationReads): Promise<void> => {
+    if (!manager.isActive()) return;
+    const conversationId = event.convId;
+    markConversationPersisted(manager, conversationId);
+    if (reads.has(conversationId) || manager.state.getConversations().has(conversationId) || manager.conversationManager.isConversationCreationPending(conversationId)) {
+        return;
+    }
+    await runConversationCreationRead(reads, conversationId, async (signal) => {
+        try {
+            await reconcileCreatedConversation(manager, event, signal);
+        } catch (error) {
+            if (signal.aborted || shouldIgnoreConversationEventFailure(manager, error)) return;
+            await reportEventRefreshFailure(manager, CONVERSATION_CREATED_FAILURE, ensureError(error));
+        }
+    });
+};
+
+const handleConversationUpdated = async (manager: ChatStorageEventsRuntime, event: ConversationUpdatedEvent, reads: ConversationCreationReads): Promise<void> => {
     if (!manager.isActive()) {
         return;
     }
     const conversationId = event.convId;
     const wasInMap = manager.state.getConversations().has(conversationId);
+    const creationReadPending = !wasInMap && reads.has(conversationId);
+    const updateOverlapsCatalogRead = !wasInMap && isConversationListReadingSnapshot(manager);
     markConversationPersisted(manager, conversationId);
     const settingsAuthorityChanged = applyConversationUpdatedEventPayload(manager, event);
     if (!manager.isActive()) {
         return;
     }
-    if (settingsAuthorityChanged) {
-        await refreshConversationList(manager);
+    if (settingsAuthorityChanged || creationReadPending || updateOverlapsCatalogRead) {
+        if (creationReadPending) await runConversationCreationRead(reads, conversationId, () => refreshConversationList(manager));
+        else await refreshConversationList(manager);
         if (!manager.isActive()) {
             return;
         }
-        manager.handleConversationSettingsAuthorityChanged(conversationId);
+        if (settingsAuthorityChanged) manager.handleConversationSettingsAuthorityChanged(conversationId);
         return;
     }
     const updatedConversation = manager.state.getConversations().get(conversationId);
@@ -137,11 +191,12 @@ const handleConversationUpdated = async (manager: ChatStorageEventsRuntime, even
     await manager.refreshConversationMetadataUI();
 };
 
-const handleConversationDeleted = async (manager: ChatStorageEventsRuntime, event: ConversationDeletedEvent): Promise<void> => {
+const handleConversationDeleted = async (manager: ChatStorageEventsRuntime, event: ConversationDeletedEvent, reads: ConversationCreationReads): Promise<void> => {
     if (!manager.isActive()) {
         return;
     }
     const conversationId = event.convId;
+    cancelConversationCreationRead(reads, conversationId);
     invalidateConversationListRefresh(manager);
     const currentConversationId = manager.state.getCurrentConversationId();
     const shouldStopStreaming = currentConversationId === conversationId || manager.chatStreamService.isStreaming(conversationId);
@@ -152,26 +207,54 @@ const handleConversationDeleted = async (manager: ChatStorageEventsRuntime, even
 };
 
 const subscribeToConversationEvents = (manager: ChatStorageEventsRuntime, resources: ResourceTracker): void => {
+    const reads: ConversationCreationReads = new Map();
+    const cancelCreationReads = (): void => {
+        for (const conversationId of reads.keys()) cancelConversationCreationRead(reads, conversationId);
+    };
+    let catalogRecoveryPending = false;
     try {
+        resources.track(cancelCreationReads);
         resources.track(
             subscribeManagedWebSocketContracts({
                 label: 'ChatStorageManager',
                 events: [
                     createWebSocketContractBinding({
                         contract: WEBSOCKET_EVENT_CONTRACTS.conversation.created,
-                        handler: (event) => runConversationEventHandler(manager, 'Failed to handle conversation created event', () => handleConversationCreated(manager, event))
+                        handler: (event) => runConversationEventHandler(manager, CONVERSATION_CREATED_FAILURE, () => handleConversationCreated(manager, event, reads))
                     }),
                     createWebSocketContractBinding({
                         contract: WEBSOCKET_EVENT_CONTRACTS.conversation.updated,
-                        handler: (event) => runConversationEventHandler(manager, 'Failed to handle conversation updated event', () => handleConversationUpdated(manager, event))
+                        handler: (event) => runConversationEventHandler(manager, 'Failed to handle conversation updated event', () => handleConversationUpdated(manager, event, reads))
                     }),
                     createWebSocketContractBinding({
                         contract: WEBSOCKET_EVENT_CONTRACTS.conversation.deleted,
-                        handler: (event) => runConversationEventHandler(manager, 'Failed to handle conversation deleted event', () => handleConversationDeleted(manager, event))
+                        handler: (event) => runConversationEventHandler(manager, 'Failed to handle conversation deleted event', () => handleConversationDeleted(manager, event, reads))
                     }),
                     createWebSocketContractBinding({
                         contract: WEBSOCKET_EVENT_CONTRACTS.conversation.messageSaved,
-                        handler: (event) => runConversationEventHandler(manager, 'Failed to handle message saved event', () => handleMessageSaved(manager, event))
+                        handler: (event) =>
+                            runConversationEventHandler(manager, 'Failed to handle message saved event', () => {
+                                if (reads.has(event.convId) && !manager.state.getConversations().has(event.convId)) {
+                                    return runConversationCreationRead(reads, event.convId, () => handleMessageSaved(manager, event));
+                                }
+                                return handleMessageSaved(manager, event);
+                            })
+                    }),
+                    createWebSocketContractBinding({
+                        contract: WEBSOCKET_EVENT_CONTRACTS.lifecycle.disconnected,
+                        handler: (event) => {
+                            catalogRecoveryPending = event.sessionClosure !== 'invalidate';
+                            cancelCreationReads();
+                            invalidateConversationListRefresh(manager);
+                        }
+                    }),
+                    createWebSocketContractBinding({
+                        contract: WEBSOCKET_EVENT_CONTRACTS.lifecycle.connected,
+                        handler: () => {
+                            if (!catalogRecoveryPending) return;
+                            catalogRecoveryPending = false;
+                            runConversationEventHandler(manager, 'Failed to reconcile conversations after reconnecting', () => refreshConversationList(manager));
+                        }
                     })
                 ]
             })

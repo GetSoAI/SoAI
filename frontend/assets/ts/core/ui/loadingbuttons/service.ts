@@ -117,6 +117,16 @@ const beginLoadingButtonWithClear = (button: BusyDisabledTarget): (() => void) =
     };
 };
 
+const runWithLoadingButton = async <T>(control: HTMLElement | null, task: () => Promise<T>): Promise<T> => {
+    const target = control === null ? null : coerceBusyDisabledTarget(control);
+    const clear = target === null ? null : beginLoadingButtonWithClear(target);
+    try {
+        return await task();
+    } finally {
+        clear?.();
+    }
+};
+
 const setLoadingButtonState = (dom: LoadingButtonDomApi, button: HTMLElement, isLoading: boolean, options: SetLoadingButtonOptions = {}): void => {
     const busyTarget = coerceBusyDisabledTarget(button);
     if (busyTarget !== null) {
@@ -135,5 +145,5 @@ const setLoadingButtonState = (dom: LoadingButtonDomApi, button: HTMLElement, is
     applyButtonLoadingText(dom, button, isLoading, options);
 };
 
-export { BUTTON_TEXT_SELECTOR, beginLoadingButton, beginLoadingButtonWithClear, clearLoadingButtonIfNeeded, coerceBusyDisabledTarget, endLoadingButton, setLoadingButtonState };
+export { BUTTON_TEXT_SELECTOR, beginLoadingButton, beginLoadingButtonWithClear, clearLoadingButtonIfNeeded, coerceBusyDisabledTarget, endLoadingButton, runWithLoadingButton, setLoadingButtonState };
 export type { LoadingButtonDomApi, SetButtonLoadingOptions, SetLoadingButtonOptions };

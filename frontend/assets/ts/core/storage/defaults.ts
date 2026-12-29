@@ -1,9 +1,13 @@
 /* SoAI - Shared storage defaults [frontend/assets/ts/core/storage/defaults.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { DEFAULT_FIRST_DAY_OF_WEEK } from '@core/time/localCalendar.ts';
+import { DEFAULT_NOTIFICATION_VOLUME } from '@core/ui/sound/volume.ts';
 import type { StorageCache } from '@core/storage/types.ts';
 import { getDefaultChatParameters } from '@core/chat/parameters/chatParameterDefaults.ts';
 import { DEFAULT_INTERFACE_SCALE_PERCENT } from '@core/layout/interfaceScale.ts';
+import { DEFAULT_INTERFACE_FONT } from '@core/theme/interfaceFont.ts';
+import { DEFAULT_HIDDEN_SIDEBAR_PAGES } from '@core/storage/sidebarPreferences.ts';
 
 const createStorageDefaults = (): StorageCache => {
     const chatPreferenceParameters = getDefaultChatParameters();
@@ -17,6 +21,7 @@ const createStorageDefaults = (): StorageCache => {
             promptEnhancerModel: null,
             dashboardLayout: null,
             interfaceScale: DEFAULT_INTERFACE_SCALE_PERCENT,
+            interfaceFont: DEFAULT_INTERFACE_FONT,
             language: 'en',
             clockFormat: '24h',
             headerClockEnabled: true,
@@ -24,6 +29,8 @@ const createStorageDefaults = (): StorageCache => {
             regionalLocale: 'auto',
             dateFormat: 'auto',
             measurementUnits: 'auto',
+            firstDayOfWeek: DEFAULT_FIRST_DAY_OF_WEEK,
+            notificationVolume: DEFAULT_NOTIFICATION_VOLUME,
             notificationDuration: 5,
             codeRecognitionEnabled: true,
             reduceMotions: false,
@@ -34,7 +41,8 @@ const createStorageDefaults = (): StorageCache => {
             solidBackground: null,
             defaultWallpaper: null,
             glassEnabled: false,
-            hiddenSidebarPages: ['settings', 'about', 'logs'],
+            transparencyEnabled: true,
+            hiddenSidebarPages: [...DEFAULT_HIDDEN_SIDEBAR_PAGES],
             showMainStatusIndicator: true,
             mainStatePreferenceVersion: 1,
             hiddenDashboardElements: [],

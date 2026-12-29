@@ -96,21 +96,25 @@ def _rewrite_tool_call_offsets(
 
 def _rewrite_tool_calls_in_choices(
     payload: JSONDict,
-    callback: Callable[[JSONValue], bool],
+    callback: Callable[[JSONValue, int, bool], bool],
 ) -> bool:
     changed = False
     choices_value = payload.get("choices")
     if not isinstance(choices_value, list):
         return False
-    for choice_value in choices_value:
+    for choice_ordinal, choice_value in enumerate(choices_value):
         if not isinstance(choice_value, dict):
             continue
+        index_value = choice_value.get("index")
+        choice_index = (
+            index_value if is_strict_int(index_value) and index_value >= 0 else choice_ordinal
+        )
         delta_value = choice_value.get("delta")
         if isinstance(delta_value, dict):
-            changed = callback(delta_value.get("tool_calls")) or changed
+            changed = callback(delta_value.get("tool_calls"), choice_index, True) or changed
         message_value = choice_value.get("message")
         if isinstance(message_value, dict):
-            changed = callback(message_value.get("tool_calls")) or changed
+            changed = callback(message_value.get("tool_calls"), choice_index, False) or changed
     return changed
 
 
@@ -124,7 +128,7 @@ def rewrite_agentic_tool_call_chronology_in_frame(
     def rewrite_payload(payload: JSONDict) -> bool:
         return _rewrite_tool_calls_in_choices(
             payload,
-            lambda tool_calls: _rewrite_tool_call_offsets(
+            lambda tool_calls, choice_index, is_delta: _rewrite_tool_call_offsets(
                 tool_calls,
                 tool_sequence_offset=tool_sequence_offset,
                 content_index_offset=content_index_offset,
@@ -141,49 +145,62 @@ def rewrite_agentic_tool_call_chronology_in_frame(
 def _ensure_tool_call_ids(
     tool_calls_value: JSONValue,
     *,
-    tool_call_ids_by_index: dict[int, str],
-    tool_call_ids_by_ordinal: dict[int, str],
+    choice_index: int,
+    is_delta: bool,
+    tool_call_ids_by_index: dict[tuple[int, int], str],
+    tool_call_ids_by_ordinal: dict[tuple[int, int], tuple[int, str]],
 ) -> bool:
     if not isinstance(tool_calls_value, list) or not tool_calls_value:
         return False
-    local_changed = False
+    changed = False
     for ordinal, call_value in enumerate(tool_calls_value):
         if not isinstance(call_value, dict):
             continue
-        existing_id = call_value.get("id")
-        normalized_existing_id = existing_id.strip() if isinstance(existing_id, str) else ""
+        ordinal_key = (choice_index, ordinal)
+        ordinal_identity = tool_call_ids_by_ordinal.get(ordinal_key)
         index_value = call_value.get("index")
-        index = index_value if is_strict_int(index_value) and index_value >= 0 else None
-        if normalized_existing_id:
-            if index is not None and index not in tool_call_ids_by_index:
-                tool_call_ids_by_index[index] = normalized_existing_id
-            if ordinal not in tool_call_ids_by_ordinal:
-                tool_call_ids_by_ordinal[ordinal] = normalized_existing_id
+        index = (
+            index_value
+            if is_strict_int(index_value) and index_value >= 0
+            else ordinal_identity[0] if ordinal_identity is not None else ordinal
+        )
+        if is_delta and index_value is None:
+            call_value["index"] = index
+            changed = True
+        index_key = (choice_index, index)
+        known_id = tool_call_ids_by_index.get(index_key)
+        existing_id = call_value.get("id")
+        provider_id = existing_id.strip() if isinstance(existing_id, str) else ""
+        if provider_id:
+            if known_id is None:
+                tool_call_ids_by_index[index_key] = provider_id
+                if ordinal_key not in tool_call_ids_by_ordinal:
+                    tool_call_ids_by_ordinal[ordinal_key] = (index, provider_id)
+            elif is_delta and known_id == provider_id:
+                del call_value["id"]
+                changed = True
             continue
-        if index is not None:
-            call_id = tool_call_ids_by_index.get(index)
-            if call_id is None:
-                call_id = create_prefixed_hex_id("call")
-                tool_call_ids_by_index[index] = call_id
-            if ordinal not in tool_call_ids_by_ordinal:
-                tool_call_ids_by_ordinal[ordinal] = call_id
-            call_value["id"] = call_id
-            local_changed = True
-            continue
-        call_id = tool_call_ids_by_ordinal.get(ordinal)
-        if call_id is None:
-            call_id = create_prefixed_hex_id("call")
-            tool_call_ids_by_ordinal[ordinal] = call_id
-        call_value["id"] = call_id
-        local_changed = True
-    return local_changed
+        if known_id is None:
+            known_id = create_prefixed_hex_id("call")
+            tool_call_ids_by_index[index_key] = known_id
+            if ordinal_key not in tool_call_ids_by_ordinal:
+                tool_call_ids_by_ordinal[ordinal_key] = (index, known_id)
+            call_value["id"] = known_id
+            changed = True
+        elif not is_delta:
+            call_value["id"] = known_id
+            changed = True
+        elif "id" in call_value:
+            del call_value["id"]
+            changed = True
+    return changed
 
 
 def rewrite_missing_tool_call_ids_in_sse_frame(
     frame_text: str,
     *,
-    tool_call_ids_by_index: dict[int, str],
-    tool_call_ids_by_ordinal: dict[int, str],
+    tool_call_ids_by_index: dict[tuple[int, int], str],
+    tool_call_ids_by_ordinal: dict[tuple[int, int], tuple[int, str]],
 ) -> str:
     if "tool_calls" not in frame_text:
         return frame_text
@@ -192,8 +209,10 @@ def rewrite_missing_tool_call_ids_in_sse_frame(
     def rewrite_payload(payload: JSONDict) -> bool:
         return _rewrite_tool_calls_in_choices(
             payload,
-            lambda tool_calls: _ensure_tool_call_ids(
+            lambda tool_calls, choice_index, is_delta: _ensure_tool_call_ids(
                 tool_calls,
+                choice_index=choice_index,
+                is_delta=is_delta,
                 tool_call_ids_by_index=tool_call_ids_by_index,
                 tool_call_ids_by_ordinal=tool_call_ids_by_ordinal,
             ),

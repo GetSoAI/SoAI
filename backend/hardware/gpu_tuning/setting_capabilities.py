@@ -86,7 +86,14 @@ def clock_capability_requires_current_observation(capability: Mapping[str, JSONV
         return True
     if capability.get("clock_control_type") == "application_clocks" or capability.get(
         "control_backend"
-    ) in ("amd_overdrive", "amd_adl", "intel_i915", "intel_xpum", "nvidia_nvapi"):
+    ) in (
+        "amd_overdrive",
+        "amd_adl",
+        "intel_i915",
+        "intel_xpum",
+        "intel_igcl_frequency",
+        "nvidia_nvapi",
+    ):
         return True
     minimum = coerce_int_from_json(capability.get("offset_min"))
     maximum = coerce_int_from_json(capability.get("offset_max"))
@@ -100,6 +107,8 @@ def clock_capability_requires_current_observation(capability: Mapping[str, JSONV
 
 def fan_capability_observes_configured_mode(capability: Mapping[str, JSONValue]) -> bool:
     return capability.get("control_backend") in (
+        "amd_overdrive",
+        "amd_adl",
         "nvidia_nvml",
         "nvidia_nvapi",
         "nvidia_settings",
@@ -188,18 +197,20 @@ def sanitize_ranged_setting(
         parse_float_strings=True,
         round_float_strings=True,
     )
+    native_unit = caps.get("unit")
+    unit = native_unit if isinstance(native_unit, str) and native_unit else descriptor.unit
     if (min_limit is not None and value_int < min_limit) or (
         max_limit is not None and value_int > max_limit
     ):
         raise build_gpu_range_validation_error(
-            descriptor.request_key, value_int, min_limit, max_limit, descriptor.unit
+            descriptor.request_key, value_int, min_limit, max_limit, unit
         )
     allowed_values = _allowed_int_values(caps)
     if allowed_values and value_int not in allowed_values:
         raise ValidationError(
             _allowed_values_error_message(
                 label=descriptor.label,
-                unit=descriptor.unit,
+                unit=unit,
                 values=allowed_values,
             ),
         )

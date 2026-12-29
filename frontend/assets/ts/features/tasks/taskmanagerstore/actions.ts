@@ -4,7 +4,7 @@
 import { isString } from '@core/typeGuards.ts';
 import type { OperationDefinition, OperationEntry, PluginEntry } from '@features/tasks/taskmanager/taskManagerModels.ts';
 import { OPERATION_TYPE_CONFIG } from '@features/tasks/taskmanagerstore/constants.ts';
-import { isActiveStatus, isBlockingPluginStatus, isPersistentStatus, shouldShowProgress } from '@features/tasks/taskmanagerstore/statusProgress.ts';
+import { isActiveStatus, isPersistentStatus } from '@features/tasks/taskmanagerstore/statusProgress.ts';
 import type { TaskManagerStoreState } from '@features/tasks/taskmanagerstore/state.ts';
 
 const getPlugins = (state: TaskManagerStoreState): PluginEntry[] => state.plugins;
@@ -74,23 +74,6 @@ const getActivePluginCount = (state: TaskManagerStoreState, resolvePluginKey: (s
     return pluginKeys.size;
 };
 
-const getBlockingPluginCount = (state: TaskManagerStoreState, normalizeStatus: (status: string | null | undefined) => string): number => {
-    return state.activePlugins.reduce((count, plugin) => count + (isBlockingPluginStatus(plugin.state, normalizeStatus) ? 1 : 0), 0);
-};
-
-const hasBlockingActivity = (state: TaskManagerStoreState, normalizeStatus: (status: string | null | undefined) => string): boolean => {
-    if (state.operations.size > 0) {
-        return true;
-    }
-
-    for (const plugin of state.activePlugins) {
-        if (isBlockingPluginStatus(plugin.state, normalizeStatus)) {
-            return true;
-        }
-    }
-    return false;
-};
-
 const getOperationDefinition = (type: string | null | undefined): OperationDefinition | null => {
     if (!isString(type)) return null;
     const normalized = type.trim();
@@ -98,4 +81,4 @@ const getOperationDefinition = (type: string | null | undefined): OperationDefin
     return OPERATION_TYPE_CONFIG[normalized] || { cancelable: true };
 };
 
-export { getActiveOperationCount, getActiveOperations, getActivePluginCount, getActivePlugins, getBlockingPluginCount, getCancelableOperations, getCancelableOperationsForPluginKey, getOperationById, getOperationCountForPlugin, getOperationDefinition, getPlugins, getStoppablePlugins, hasBlockingActivity, isActiveStatus, isPersistentStatus, shouldShowProgress };
+export { getActiveOperationCount, getActiveOperations, getActivePluginCount, getActivePlugins, getCancelableOperations, getCancelableOperationsForPluginKey, getOperationById, getOperationCountForPlugin, getOperationDefinition, getPlugins, getStoppablePlugins, isActiveStatus, isPersistentStatus };

@@ -1,309 +1,332 @@
 /* SoAI - Shared storage preferences actions [frontend/assets/ts/core/storage/service/preferences/actions.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { isFirstDayOfWeek } from '@core/time/localCalendar.ts';
+import { isNotificationVolume } from '@core/ui/sound/volume.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
-import { errorHandler } from '@core/errorHandler.ts';
 import { normalizeModalStatesRecord } from '@core/storage/modalState.ts';
 import { isChartColorModeType, isClockFormatType, isDateFormatPreference, isImageFitType, isInterfaceScalePercent, isMeasurementUnitsPreference, isRegionalLocalePreference } from '@core/storage/guards.ts';
 import { normalizeStringArray } from '@core/storage/normalization.ts';
 import { isDefaultWallpaperId } from '@core/theme/defaultWallpapers.ts';
+import { isInterfaceFontId } from '@core/theme/interfaceFont.ts';
 import { isJsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import { isArray, isBoolean, isNumber, isString } from '@core/typeGuards.ts';
 import type { PreferenceHandler, PreferenceHandlerContext } from '@core/storage/service/preferences/types.ts';
 
-const warnInvalidPreference = (key: string, value: JsonValue | null | undefined): void => {
-    errorHandler.warn('StorageManager', `Invalid ${key} preference value`, value);
-};
-
 const createPreferenceHandlers = ({ core, delegates, setTheme, saveDashboardLayout }: PreferenceHandlerContext): Record<string, PreferenceHandler> => {
     const state = core.state;
     return {
-        theme: (value: JsonValue | null | undefined): void => {
+        'theme': (value: JsonValue | null | undefined): boolean => {
             if (isString(value)) {
                 setTheme(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('theme', value);
+            return false;
         },
-        accentColor: (value: JsonValue | null | undefined): void => {
+        'accent_color': (value: JsonValue | null | undefined): boolean => {
             if (value === null || value === undefined || isString(value)) {
                 delegates.setAccentColor(value === undefined ? null : value);
-                return;
+                return true;
             }
-            warnInvalidPreference('accent_color', value);
+            return false;
         },
-        surfaceColor: (value: JsonValue | null | undefined): void => {
+        'surface_color': (value: JsonValue | null | undefined): boolean => {
             if (value === null || value === undefined || isString(value)) {
                 delegates.setSurfaceColor(value === undefined ? null : value);
-                return;
+                return true;
             }
-            warnInvalidPreference('surface_color', value);
+            return false;
         },
-        promptEnhancerModel: (value: JsonValue | null | undefined): void => {
+        'prompt_enhancer_model': (value: JsonValue | null | undefined): boolean => {
             if (value === null || value === undefined || isString(value)) {
                 delegates.setPromptEnhancerModel(value === undefined ? null : value);
-                return;
+                return true;
             }
-            warnInvalidPreference('prompt_enhancer_model', value);
+            return false;
         },
-        dashboardLayout: (value: JsonValue | null | undefined): void => {
+        'dashboard_layout': (value: JsonValue | null | undefined): boolean => {
             saveDashboardLayout(isJsonObject(value) ? value : null);
+            return true;
         },
-        interfaceScale: (value: JsonValue | null | undefined): void => {
+        'interface_scale': (value: JsonValue | null | undefined): boolean => {
             if (isInterfaceScalePercent(value)) {
                 delegates.setInterfaceScale(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('interface_scale', value);
+            return false;
         },
-        language: (value: JsonValue | null | undefined): void => {
+        'interface_font': (value: JsonValue | null | undefined): boolean => {
+            if (isInterfaceFontId(value)) {
+                delegates.setInterfaceFont(value);
+                return true;
+            }
+            return false;
+        },
+        'language': (value: JsonValue | null | undefined): boolean => {
             if (isString(value) && value.trim()) {
                 delegates.setLanguage(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('language', value);
+            return false;
         },
-        clockFormat: (value: JsonValue | null | undefined): void => {
+        'clock_format': (value: JsonValue | null | undefined): boolean => {
             if (isClockFormatType(value)) {
                 delegates.setClockFormat(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('clock_format', value);
+            return false;
         },
-        regionalLocale: (value: JsonValue | null | undefined): void => {
+        'regional_locale': (value: JsonValue | null | undefined): boolean => {
             if (isRegionalLocalePreference(value)) {
                 delegates.setRegionalLocale(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('regional_locale', value);
+            return false;
         },
-        dateFormat: (value: JsonValue | null | undefined): void => {
+        'date_format': (value: JsonValue | null | undefined): boolean => {
             if (isDateFormatPreference(value)) {
                 delegates.setDateFormat(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('date_format', value);
+            return false;
         },
-        measurementUnits: (value: JsonValue | null | undefined): void => {
+        'measurement_units': (value: JsonValue | null | undefined): boolean => {
             if (isMeasurementUnitsPreference(value)) {
                 delegates.setMeasurementUnits(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('measurement_units', value);
+            return false;
         },
-        notificationDuration: (value: JsonValue | null | undefined): void => {
+        'first_day_of_week': (value) => {
+            if (!isFirstDayOfWeek(value)) return false;
+            delegates.setFirstDayOfWeek(value);
+            return true;
+        },
+        'notification_volume': (value) => {
+            if (!isNotificationVolume(value)) return false;
+            delegates.setNotificationVolume(value);
+            return true;
+        },
+        'notification_duration': (value: JsonValue | null | undefined): boolean => {
             if (isNumber(value) && Number.isFinite(value)) {
                 delegates.setNotificationDuration(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('notification_duration', value);
+            return false;
         },
-        codeRecognitionEnabled: (value: JsonValue | null | undefined): void => {
+        'code_recognition_enabled': (value: JsonValue | null | undefined): boolean => {
             if (isBoolean(value)) {
                 delegates.setCodeRecognitionEnabled(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('code_recognition_enabled', value);
+            return false;
         },
-        headerClockEnabled: (value: JsonValue | null | undefined): void => {
+        'header_clock_enabled': (value: JsonValue | null | undefined): boolean => {
             if (isBoolean(value)) {
                 delegates.setClockPreferences(value, state.cache.ui.clockSecondsEnabled === true);
-                return;
+                return true;
             }
-            warnInvalidPreference('header_clock_enabled', value);
+            return false;
         },
-        clockSecondsEnabled: (value: JsonValue | null | undefined): void => {
+        'clock_seconds_enabled': (value: JsonValue | null | undefined): boolean => {
             if (isBoolean(value)) {
                 delegates.setClockPreferences(state.cache.ui.headerClockEnabled !== false, value);
-                return;
+                return true;
             }
-            warnInvalidPreference('clock_seconds_enabled', value);
+            return false;
         },
-        reduceMotions: (value: JsonValue | null | undefined): void => {
+        'reduce_motions': (value: JsonValue | null | undefined): boolean => {
             if (isBoolean(value)) {
                 delegates.setReduceMotions(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('reduce_motions', value);
+            return false;
         },
-        soundEffects: (value: JsonValue | null | undefined): void => {
+        'sound_effects': (value: JsonValue | null | undefined): boolean => {
             if (isBoolean(value)) {
                 delegates.setSoundEffects(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('sound_effects', value);
+            return false;
         },
-        liveStatusOverlayEnabled: (value: JsonValue | null | undefined): void => {
+        'live_status_overlay_enabled': (value: JsonValue | null | undefined): boolean => {
             if (isBoolean(value)) {
                 delegates.setLiveStatusOverlayEnabled(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('live_status_overlay_enabled', value);
+            return false;
         },
-        modalStates: (value: JsonValue | null | undefined): void => {
+        'modal_states': (value: JsonValue | null | undefined): boolean => {
             const modalStates = normalizeModalStatesRecord(value);
             if (modalStates !== null) {
                 state.cache.ui.modalStates = modalStates;
                 terminateHandledPromise(core.queuePersist('ui'));
-                return;
+                return true;
             }
-            warnInvalidPreference('modal_states', value);
+            return false;
         },
-        wallpaperOverlay: (value: JsonValue | null | undefined): void => {
+        'wallpaper_overlay': (value: JsonValue | null | undefined): boolean => {
             if (isNumber(value) && Number.isFinite(value)) {
                 delegates.setWallpaperOverlay(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('wallpaper_overlay', value);
+            return false;
         },
-        solidBackground: (value: JsonValue | null | undefined): void => {
+        'solid_background': (value: JsonValue | null | undefined): boolean => {
             if (value === null || value === undefined || isString(value)) {
                 delegates.setSolidBackground(value === undefined ? null : value);
-                return;
+                return true;
             }
-            warnInvalidPreference('solid_background', value);
+            return false;
         },
-        defaultWallpaper: (value: JsonValue | null | undefined): void => {
+        'default_wallpaper': (value: JsonValue | null | undefined): boolean => {
             if (value === null || value === undefined || isDefaultWallpaperId(value)) {
                 delegates.setDefaultWallpaper(value ?? null);
-                return;
+                return true;
             }
-            warnInvalidPreference('default_wallpaper', value);
+            return false;
         },
-        glassEnabled: (value: JsonValue | null | undefined): void => {
+        'glass_enabled': (value: JsonValue | null | undefined): boolean => {
             if (isBoolean(value)) {
                 delegates.setGlassEnabled(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('glass_enabled', value);
+            return false;
         },
-        hiddenSidebarPages: (value: JsonValue | null | undefined): void => {
+        'transparency_enabled': (value: JsonValue | null | undefined): boolean => {
+            if (isBoolean(value)) {
+                delegates.setTransparencyEnabled(value);
+                return true;
+            }
+            return false;
+        },
+        'hidden_sidebar_pages': (value: JsonValue | null | undefined): boolean => {
             if (isArray(value)) {
                 delegates.setHiddenSidebarPages(normalizeStringArray(value, 200));
-                return;
+                return true;
             }
-            warnInvalidPreference('hidden_sidebar_pages', value);
+            return false;
         },
-        showMainStatusIndicator: (value: JsonValue | null | undefined): void => {
+        'show_main_status_indicator': (value: JsonValue | null | undefined): boolean => {
             if (isBoolean(value)) {
                 delegates.setShowMainStatusIndicator(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('show_main_status_indicator', value);
+            return false;
         },
-        mainStatePreferenceVersion: (value: JsonValue | null | undefined): void => {
+        'main_state_preference_version': (value: JsonValue | null | undefined): boolean => {
             if (isNumber(value) && Number.isFinite(value)) {
                 state.cache.ui.mainStatePreferenceVersion = value;
                 terminateHandledPromise(core.queuePersist('ui'));
-                return;
+                return true;
             }
-            warnInvalidPreference('main_state_preference_version', value);
+            return false;
         },
-        hiddenDashboardElements: (value: JsonValue | null | undefined): void => {
+        'hidden_dashboard_elements': (value: JsonValue | null | undefined): boolean => {
             if (isArray(value)) {
                 delegates.setHiddenDashboardElements(normalizeStringArray(value, 200));
-                return;
+                return true;
             }
-            warnInvalidPreference('hidden_dashboard_elements', value);
+            return false;
         },
-        dashboardLocked: (value: JsonValue | null | undefined): void => {
+        'dashboard_locked': (value: JsonValue | null | undefined): boolean => {
             if (isBoolean(value)) {
                 delegates.setDashboardLocked(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('dashboard_locked', value);
+            return false;
         },
-        dashboardImageCard: (value: JsonValue | null | undefined): void => {
+        'dashboard_image_card': (value: JsonValue | null | undefined): boolean => {
             if (value === null || value === undefined || isString(value)) {
                 delegates.setDashboardImageCard(value === undefined ? null : value);
-                return;
+                return true;
             }
-            warnInvalidPreference('dashboard_image_card', value);
+            return false;
         },
-        dashboardImageCardFit: (value: JsonValue | null | undefined): void => {
+        'dashboard_image_card_fit': (value: JsonValue | null | undefined): boolean => {
             if (isString(value) && isImageFitType(value)) {
                 delegates.setDashboardImageCardFit(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('dashboard_image_card_fit', value);
+            return false;
         },
-        dashboardMemo: (value: JsonValue | null | undefined): void => {
+        'dashboard_memo': (value: JsonValue | null | undefined): boolean => {
             if (value === null || value === undefined || isString(value)) {
                 delegates.setDashboardMemo(value === undefined ? null : value);
-                return;
+                return true;
             }
-            warnInvalidPreference('dashboard_memo', value);
+            return false;
         },
-        defaultPage: (value: JsonValue | null | undefined): void => {
+        'default_page': (value: JsonValue | null | undefined): boolean => {
             if (value === null || value === undefined || isString(value)) {
                 delegates.setDefaultPage(value === undefined ? null : value);
-                return;
+                return true;
             }
-            warnInvalidPreference('default_page', value);
+            return false;
         },
-        chartColorMode: (value: JsonValue | null | undefined): void => {
+        'chart_color_mode': (value: JsonValue | null | undefined): boolean => {
             if (isString(value) && isChartColorModeType(value)) {
                 delegates.setChartColorMode(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('chart_color_mode', value);
+            return false;
         },
-        chartStaticColor: (value: JsonValue | null | undefined): void => {
+        'chart_static_color': (value: JsonValue | null | undefined): boolean => {
             if (isString(value) && value.trim()) {
                 delegates.setChartStaticColor(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('chart_static_color', value);
+            return false;
         },
-        headerAutoHide: (value: JsonValue | null | undefined): void => {
+        'header_auto_hide': (value: JsonValue | null | undefined): boolean => {
             if (isBoolean(value)) {
                 delegates.setHeaderAutoHide(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('header_auto_hide', value);
+            return false;
         },
-        showScrollToTopButton: (value: JsonValue | null | undefined): void => {
+        'show_scroll_to_top_button': (value: JsonValue | null | undefined): boolean => {
             if (isBoolean(value)) {
                 delegates.setShowScrollToTopButton(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('show_scroll_to_top_button', value);
+            return false;
         },
-        pageAnimation: (value: JsonValue | null | undefined): void => {
+        'page_animation': (value: JsonValue | null | undefined): boolean => {
             if (isString(value)) {
                 delegates.setPageAnimation(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('page_animation', value);
+            return false;
         },
-        modalAnimation: (value: JsonValue | null | undefined): void => {
+        'modal_animation': (value: JsonValue | null | undefined): boolean => {
             if (isString(value)) {
                 delegates.setModalAnimation(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('modal_animation', value);
+            return false;
         },
-        notificationAnimation: (value: JsonValue | null | undefined): void => {
+        'notification_animation': (value: JsonValue | null | undefined): boolean => {
             if (isString(value)) {
                 delegates.setNotificationAnimation(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('notification_animation', value);
+            return false;
         },
-        animationSpeed: (value: JsonValue | null | undefined): void => {
+        'animation_speed': (value: JsonValue | null | undefined): boolean => {
             if (isString(value)) {
                 delegates.setAnimationSpeed(value);
-                return;
+                return true;
             }
-            warnInvalidPreference('animation_speed', value);
+            return false;
         },
-        lastVirtualModelStrategy: (value: JsonValue | null | undefined): void => {
+        'last_virtual_model_strategy': (value: JsonValue | null | undefined): boolean => {
             if (value === 'load_balancing' || value === 'failover') {
                 state.cache.ui.lastVirtualModelStrategy = value;
                 terminateHandledPromise(core.queuePersist('ui'));
-                return;
+                return true;
             }
-            warnInvalidPreference('last_virtual_model_strategy', value);
+            return false;
         }
     };
 };

@@ -20,19 +20,19 @@ const attachModalTabToken = (tab: AttachModalTab): string => {
     return tab;
 };
 
-const attachTabComponentId = (tab: AttachModalTab): string => modalUiId(ATTACH_MODAL_ID, `tab-${attachModalTabToken(tab)}`);
+const attachTabComponentId = (modalId: string, tab: AttachModalTab): string => modalUiId(modalId, `tab-${attachModalTabToken(tab)}`);
 
 const requireAttachTabButton = (modal: HTMLElement, tab: AttachModalTab): HTMLButtonElement => {
-    const tabButton = dom.resolve(`[data-tab="${attachTabComponentId(tab)}"]`, modal);
+    const tabButton = dom.resolve(`[data-tab="${attachTabComponentId(modal.id, tab)}"]`, modal);
     if (!(tabButton instanceof HTMLButtonElement)) {
         throw new Error(`Chat attach modal requires "${tab}" tab button`);
     }
     return tabButton;
 };
 
-const resolveAttachTabFromComponentId = (tabId: string): AttachModalTab | null => {
+const resolveAttachTabFromComponentId = (modalId: string, tabId: string): AttachModalTab | null => {
     for (const tab of ATTACH_MODAL_TABS) {
-        if (tabId === attachTabComponentId(tab)) {
+        if (tabId === attachTabComponentId(modalId, tab)) {
             return tab;
         }
     }
@@ -55,21 +55,22 @@ const resolveAttachTabLabel = (tab: AttachModalTab): string => {
 };
 
 const syncAttachTabBadges = (host: AttachModalConsumer, tabsComponent: TabsComponent): void => {
+    const modalId = host.modalId ?? ATTACH_MODAL_ID;
     const counts = host.counts();
     for (const tab of host.policy.enabledTabs) {
         const count = counts[tab];
-        tabsComponent.updateTabBadge(attachTabComponentId(tab), count > 0 ? count : null);
+        tabsComponent.updateTabBadge(attachTabComponentId(modalId, tab), count > 0 ? count : null);
     }
 };
 
 const createAttachTabsComponent = (modal: HTMLElement, activeTab: AttachModalTab, enabledTabs: readonly AttachModalTab[], onTabSelected: (tab: AttachModalTab) => void): TabsComponent => {
     const tabsContainer = requireAttachModalChild(modal, 'tabs');
     const tabsComponent = new TabsComponent(tabsContainer, {
-        tabs: enabledTabs.map((tab) => ({ id: attachTabComponentId(tab), label: resolveAttachTabLabel(tab) })),
-        activeTab: attachTabComponentId(activeTab),
+        tabs: enabledTabs.map((tab) => ({ id: attachTabComponentId(modal.id, tab), label: resolveAttachTabLabel(tab) })),
+        activeTab: attachTabComponentId(modal.id, activeTab),
         className: 'tabs',
         onTabChange: (activeTab: string): void => {
-            const tab = resolveAttachTabFromComponentId(activeTab);
+            const tab = resolveAttachTabFromComponentId(modal.id, activeTab);
             if (tab !== null) {
                 onTabSelected(tab);
             }
@@ -95,15 +96,16 @@ const resolveFirstAvailableAttachTab = (host: AttachModalConsumer): AttachModalT
 };
 
 const syncAttachTabAvailability = (host: AttachModalConsumer, tabsComponent: TabsComponent): void => {
-    const activeTab = resolveAttachTabFromComponentId(tabsComponent.getActiveTab() ?? '');
+    const modalId = host.modalId ?? ATTACH_MODAL_ID;
+    const activeTab = resolveAttachTabFromComponentId(modalId, tabsComponent.getActiveTab() ?? '');
     if (activeTab !== null && !isAttachTabAvailable(host, activeTab)) {
-        tabsComponent.setActiveTab(attachTabComponentId(resolveFirstAvailableAttachTab(host)));
+        tabsComponent.setActiveTab(attachTabComponentId(modalId, resolveFirstAvailableAttachTab(host)));
     }
     for (const tab of host.policy.enabledTabs) {
         if (isAttachTabAvailable(host, tab)) {
-            tabsComponent.enableTab(attachTabComponentId(tab));
+            tabsComponent.enableTab(attachTabComponentId(modalId, tab));
         } else {
-            tabsComponent.disableTab(attachTabComponentId(tab), host.disabledLabel(tab));
+            tabsComponent.disableTab(attachTabComponentId(modalId, tab), host.disabledLabel(tab));
         }
     }
 };
@@ -112,7 +114,6 @@ const setAttachTabState = (modal: HTMLElement, tab: AttachModalTab, activeTab: A
     const isActive = tab === activeTab;
     const tabButton = requireAttachTabButton(modal, tab);
     const pane = requireAttachModalChild(modal, `pane-${attachModalTabToken(tab)}`);
-    tabButton.classList.toggle('is-active', isActive);
     tabButton.setAttribute('tabindex', isActive ? '0' : '-1');
     updateTabSelectionState(tabButton, pane, isActive);
 };
@@ -136,4 +137,4 @@ const resolveInitialAttachTab = (host: AttachModalConsumer, modal: HTMLElement, 
 };
 
 export { activateAttachTab, attachTabComponentId, createAttachTabsComponent, requireAttachTabAvailable, resolveInitialAttachTab, syncAttachTabAvailability, syncAttachTabBadges };
-export type { AttachModalOpenOptions, AttachModalTab };
+export type { AttachModalTab };

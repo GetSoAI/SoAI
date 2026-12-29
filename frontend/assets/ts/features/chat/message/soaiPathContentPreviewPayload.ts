@@ -2,9 +2,20 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { SoaiPathOpenResponse, SoaiPathPreviewResponse, SoaiPathTokenResponse } from '@core/api/contracts/webuiChatOperationContracts.ts';
+import type { ContentPreviewReasonCode } from '@features/chat/contentPreviewContracts.ts';
 import type { ContentPreviewSourceReference } from '@core/ui/modals/contentpreview/types.ts';
 import { cloneSoaiPathStoragePart, type SoaiPathStoragePart } from '@features/chat/attachments/soaiPathContentPart.ts';
 import { normalizeConversationVirtualPathValue } from '@features/chat/validation/soaiPathValues.ts';
+
+class SoaiPathPreviewError extends Error {
+    constructor(
+        message: string,
+        readonly reasonCode: ContentPreviewReasonCode
+    ) {
+        super(message);
+        this.name = 'SoaiPathPreviewError';
+    }
+}
 
 const requireSoaiPathContentPart = (value: SoaiPathStoragePart): SoaiPathStoragePart => cloneSoaiPathStoragePart(value);
 
@@ -59,4 +70,4 @@ const parseFolderEntriesText = (response: SoaiPathPreviewResponse): string => {
     return lines.join('\n');
 };
 
-export { buildSourceReference, parseFolderEntriesText, parseOpenVirtualPath, parseSoaiPathToken, requireSoaiPathContentPart, resolveContentLength, resolveContentType, resolvePreviewType };
+export { SoaiPathPreviewError, buildSourceReference, parseFolderEntriesText, parseOpenVirtualPath, parseSoaiPathToken, requireSoaiPathContentPart, resolveContentLength, resolveContentType, resolvePreviewType };

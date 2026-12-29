@@ -8,8 +8,64 @@ from collections import defaultdict
 from collections.abc import Sequence
 
 from core.errors.exceptions import StateError
+from core.orchestrator.execution_plan import EXECUTION_PLAN_STATUS_AVAILABLE, ExecutionPlan
+from core.orchestrator.protocols_queue import OrchestratorQueueProtocol
+from core.tasks.orchestration_authority import is_current_routing_binding
+from core.tasks.task import Task
+from core.tasks.task_lock_control import task_lock_control
 
-__all__ = ("QueueExecutionReservations",)
+__all__ = (
+    "QueueExecutionReservations",
+    "change_execution_reservation",
+    "reserve_execution_plan_primary",
+)
+
+
+async def reserve_execution_plan_primary(
+    queue: OrchestratorQueueProtocol, task: Task | None, plan: ExecutionPlan
+) -> None:
+    if plan["status"] != EXECUTION_PLAN_STATUS_AVAILABLE:
+        await change_execution_reservation(queue, task, None)
+        return
+    virtual_model_name = plan.get("virtual_model_name")
+    universal_ids = plan["universal_ids_to_try"]
+    if not isinstance(virtual_model_name, str) or not virtual_model_name or not universal_ids:
+        await change_execution_reservation(queue, task, None)
+        return
+    await change_execution_reservation(queue, task, universal_ids[0])
+
+
+async def change_execution_reservation(
+    queue: OrchestratorQueueProtocol, expected: Task | None, universal_id: str | None
+) -> bool:
+    if expected is None:
+        return False
+    context = expected.orchestration_context
+    if context is None:
+        return False
+    async with task_lock_control(queue.task_registry, expected.task_id):
+        current = await queue.task_registry.get(expected.task_id)
+        if current is not None and not is_current_routing_binding(expected, current):
+            if universal_id is not None:
+                return False
+            terminal_receipt_matches = (
+                current.task_id == expected.task_id
+                and current.status.is_terminal()
+                and current.status == expected.status
+                and current.completed_at_ms == expected.completed_at_ms
+            )
+            if not terminal_receipt_matches or current.snapshot_tracking_id != context.tracking_id:
+                return False
+        if universal_id is not None and (
+            (current is not None and current.status.is_terminal())
+            or await queue.is_task_cancelled(current or expected)
+        ):
+            return False
+        if universal_id is None:
+            await queue.execution_reservations.release(context.tracking_id)
+        else:
+            await queue.execution_reservations.reserve(context.tracking_id, universal_id)
+        return True
 
 
 class QueueExecutionReservations:

@@ -1,7 +1,9 @@
 /* SoAI - Shared layout header events [frontend/assets/ts/core/layout/header/events.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { LOGOUT_ICON } from '@core/headeractions/constants.ts';
 import { dom } from '@core/dom/dom.ts';
+import { bindMenuDismissal } from '@core/menuDismissal.ts';
 import { getWindow } from '@core/environment/public.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { isElementNode, isFunction, isNode, isObject, isString } from '@core/typeGuards.ts';
@@ -9,7 +11,11 @@ import { isSidebarCollapseApi, type SidebarService } from '@core/layout/header/c
 import type { CloseDropdownsOptions, CustomEventDetail, HeaderController } from '@core/layout/header/state.ts';
 import type { HeaderControllers } from '@core/layout/HeaderInterface.ts';
 import { CLOCK_PREFERENCES_CHANGED_EVENT } from '@core/storage/clockPreferences.ts';
+import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
+import { getIconSync } from '@core/ui/icons/iconservice/public.ts';
+import { createIconSlot } from '@core/ui/icons/view.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
+import { TOOLTIP_OVERFLOW_ATTRIBUTE } from '@core/ui/tooltips/tooltipOverflow.ts';
 
 interface HeaderLocalizationContext {
     controllers: HeaderControllers;
@@ -27,7 +33,7 @@ interface HeaderSidebarCollapseContext {
 interface HeaderClickContext {
     getDomMany: (keys: string[]) => (HTMLElement | null)[];
     closeDropdowns: (options?: CloseDropdownsOptions) => void;
-    on: (target: EventTarget, event: string, handler: (event: Event) => void) => (() => void) | void;
+    addCleanup: (cleanup: () => void) => void;
 }
 
 interface HeaderEventsContext {
@@ -36,6 +42,17 @@ interface HeaderEventsContext {
     applyLocalization: () => void;
     controllers: HeaderControllers;
 }
+
+const HEADER_COMMAND_ICONS: readonly (readonly [string, IconName])[] = [
+    ['#goto-settings', 'settings'],
+    ['#goto-logs', 'logs'],
+    ['#goto-updates', 'updates'],
+    ['#goto-about', 'info'],
+    ['#goto-power', 'power'],
+    ['#settings-logout', LOGOUT_ICON],
+    ['#current-user-item', 'user'],
+    ['#logout', LOGOUT_ICON]
+];
 
 const applyHeaderLocalization = (context: HeaderLocalizationContext): void => {
     for (const controller of context.controllerOrder) {
@@ -100,12 +117,12 @@ const applyHeaderLocalization = (context: HeaderLocalizationContext): void => {
             setTooltipText(node, i18n.t('header.actions.openSettings'));
         }
     }
-    setText('#goto-settings', i18n.t('header.menu.settings'));
-    setText('#goto-power', i18n.t('header.menu.power'));
-    setText('#goto-logs', i18n.t('header.menu.logs'));
-    setText('#goto-updates', i18n.t('header.menu.updates'));
-    setText('#goto-about', i18n.t('header.menu.about'));
-    setText('#settings-logout', i18n.t('header.menu.logout'));
+    for (const [selector, icon] of HEADER_COMMAND_ICONS) {
+        const button = dom.resolve(selector, documentRef);
+        if (!(button instanceof HTMLElement)) continue;
+        dom.setAttribute(button, TOOLTIP_OVERFLOW_ATTRIBUTE, '');
+        if (!dom.resolve(':scope > .ui-icon', button)) button.prepend(createIconSlot(documentRef, getIconSync(icon, { size: 18 })));
+    }
     setAttr('#user-button', 'aria-label', i18n.t('header.actions.openUserMenu'));
     {
         const node = dom.resolve('#user-button', documentRef);
@@ -113,7 +130,6 @@ const applyHeaderLocalization = (context: HeaderLocalizationContext): void => {
             setTooltipText(node, i18n.t('header.actions.openUserMenu'));
         }
     }
-    setText('#logout', i18n.t('header.menu.logout'));
     setAttr('#clock-button', 'aria-label', i18n.t('header.actions.toggleClockFormat'));
     {
         const node = dom.resolve('#clock-button', documentRef);
@@ -177,8 +193,9 @@ const bindHeaderSidebarCollapse = (context: HeaderSidebarCollapseContext): void 
 };
 
 const setupHeaderGlobalClickHandler = (context: HeaderClickContext): void => {
-    const keys = ['searchInput', 'searchDropdown', 'searchButton', 'notificationButton', 'notificationCenter', 'settingsButton', 'settingsDropdown', 'userButton', 'userDropdown'];
-    const [searchInput, searchDropdown, searchButton, notificationButton, notificationCenter, settingsButton, settingsDropdown, userButton, userDropdown] = context.getDomMany(keys);
+    const keys = ['searchBar', 'searchInput', 'searchDropdown', 'searchButton', 'notificationButton', 'notificationCenter', 'settingsButton', 'settingsDropdown', 'userButton', 'userDropdown'];
+    const elements = context.getDomMany(keys);
+    const [, searchInput, searchDropdown, searchButton, , , settingsButton, settingsDropdown] = elements;
 
     const required = [searchInput, searchDropdown, searchButton, settingsButton, settingsDropdown];
     const labels = ['Header search input', 'Header search dropdown', 'Header search button', 'Header settings button', 'Header settings dropdown'];
@@ -188,25 +205,7 @@ const setupHeaderGlobalClickHandler = (context: HeaderClickContext): void => {
         }
     }
 
-    context.on(document, 'click', (event: Event) => {
-        const target = event.target;
-        if (!isNode(target)) {
-            return;
-        }
-        if (searchInput?.contains(target) || searchDropdown?.contains(target) || searchButton?.contains(target)) {
-            return;
-        }
-        if (notificationButton?.contains(target) || notificationCenter?.contains(target)) {
-            return;
-        }
-        if (settingsButton?.contains(target) || settingsDropdown?.contains(target)) {
-            return;
-        }
-        if (userButton?.contains(target) || userDropdown?.contains(target)) {
-            return;
-        }
-        context.closeDropdowns();
-    });
+    context.addCleanup(bindMenuDismissal({ documentRef: document, elements: () => elements, isOpen: () => true, dismiss: () => context.closeDropdowns() }));
 };
 
 const readCustomEventDetail = (event: Event): CustomEventDetail | null => {

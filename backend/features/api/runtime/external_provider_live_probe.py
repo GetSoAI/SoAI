@@ -14,6 +14,11 @@ from core.errors.exception_logging import log_handled_exception
 from core.errors.exceptions import FeatureDisabledError, ValidationError
 from core.errors.http_recoverable import HTTP_RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
+from core.network.errors import (
+    NetworkPolicyDeniedError,
+    NetworkPolicyResolutionError,
+    is_certificate_verification_failure,
+)
 from core.network.http_json import read_http_json_value
 from core.openai.provider_transport import compose_openai_provider_url
 from core.runtime.network_policy import OfflineModeError
@@ -60,17 +65,25 @@ async def probe_models_endpoint(
             models_entry={"url": models_url, "status": "timeout"},
             error_message=f"Provider did not respond to GET /models within {timeout_sec:g}s.",
         )
-    except httpx2.RequestError:
+    except (httpx2.RequestError, NetworkPolicyResolutionError) as exception:
+        certificate_rejected = is_certificate_verification_failure(exception)
         return ModelsProbeOutcome(
             ok=False,
-            models_entry={"url": models_url, "status": "network_error"},
-            error_message=f"Could not connect to provider at {normalized_url}.",
+            models_entry={
+                "url": models_url,
+                "status": "certificate_rejected" if certificate_rejected else "network_error",
+            },
+            error_message=(
+                f"The certificate of the provider at {normalized_url} could not be verified."
+                if certificate_rejected
+                else f"Could not connect to provider at {normalized_url}."
+            ),
         )
-    except (OfflineModeError, FeatureDisabledError) as exception:
+    except (OfflineModeError, FeatureDisabledError, NetworkPolicyDeniedError):
         return ModelsProbeOutcome(
             ok=False,
             models_entry={"url": models_url, "status": "blocked"},
-            error_message=f"Outbound HTTP request blocked by runtime policy: {exception}",
+            error_message="Outbound HTTP request blocked by runtime policy. Review network settings.",
         )
 
     models_http_status = int(models_response.status_code)
@@ -88,7 +101,14 @@ async def probe_models_endpoint(
         )
         return ModelsProbeOutcome(
             ok=False,
-            models_entry={"url": models_url, "status": "missing", "http_status": 404},
+            models_entry={
+                "url": models_url,
+                "status": "missing",
+                "http_status": 404,
+                "reason": (
+                    "base_url_is_endpoint" if entered_endpoint_suffix else "model_list_missing"
+                ),
+            },
             error_message=error_message,
         )
     if models_http_status in (401, 403):

@@ -173,3 +173,19 @@ class PromptSlotState:
             value=self._slots_held,
         )
         return task.with_orchestration_context(context)
+
+    def transfer(self, previous: Task, updated: Task) -> Task:
+        source = previous.require_orchestration_context().tracking_id
+        context = updated.require_orchestration_context()
+        if source == context.tracking_id:
+            return updated
+        generation = self._held_generation_by_tracking_id.pop(source, None)
+        if generation is not None:
+            self._held_generation_by_tracking_id[context.tracking_id] = generation
+        return updated.with_orchestration_context(
+            replace(
+                context,
+                prompt_slot_active=generation is not None,
+                prompt_slot_generation=generation,
+            )
+        )

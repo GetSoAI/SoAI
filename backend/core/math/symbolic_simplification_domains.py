@@ -9,8 +9,11 @@ from typing import TYPE_CHECKING
 
 from sympy import (
     Add,
+    And,
     Contains,
+    Eq,
     Expr,
+    ImmutableMatrix,
     Integer,
     Integral,
     Mod,
@@ -23,8 +26,10 @@ from sympy import (
     Sum,
     Symbol,
     floor,
+    log,
 )
 
+from core.math.symbolic_bindings import compose_symbol_substitutions
 from core.math.symbolic_domain import record_restriction
 from core.math.symbolic_operation_domains import BOUNDED_BODY_FUNCTIONS
 from core.math.symbolic_values import DomainRestriction, require_expression, require_expressions
@@ -35,7 +40,7 @@ if TYPE_CHECKING:
 __all__ = ("record_cancelled_operands", "record_function_simplification")
 
 _VALUE_TRANSFORMS = frozenset(
-    {"simplify", "expand", "factor", "cancel", "apart", "together", "trigsimp"}
+    {"simplify", "expand", "factor", "cancel", "apart", "together", "trigsimp", "N"}
 )
 
 
@@ -74,9 +79,33 @@ def record_function_simplification(
     arguments: Sequence[SymbolicValue],
     result: SymbolicValue,
 ) -> None:
+    if (
+        name in ("N", "subs")
+        and arguments
+        and isinstance(arguments[0], ImmutableMatrix)
+        and isinstance(result, ImmutableMatrix)
+    ):
+        for original_entry, entry in zip(arguments[0], result, strict=True):
+            record_function_simplification(
+                restrictions, name, (original_entry, *arguments[1:]), entry
+            )
+        return
     if not arguments or not isinstance(result, Expr):
         return
     original: Expr
+    if (
+        name == "subs"
+        and isinstance(arguments[0], Expr)
+        and isinstance(arguments[1], Symbol)
+        and isinstance(arguments[2], Expr)
+    ):
+        original = arguments[0]
+        bindings = compose_symbol_substitutions(
+            original.free_symbols, (), {arguments[1]: arguments[2]}
+        )
+        symbols = {symbol for _original, value in bindings for symbol in value.free_symbols}
+        _record_nonfinite_substitutions(restrictions, original, result, symbols, bindings)
+        return
     if name in _VALUE_TRANSFORMS and isinstance(arguments[0], Expr):
         original = arguments[0]
     elif (
@@ -94,6 +123,9 @@ def record_function_simplification(
             original = Sum(value, bounds)
         else:
             original = Product(value, bounds)
+    elif name == "log" and len(arguments) == 2:
+        argument, base = require_expressions(arguments)
+        original = Mul(log(argument), Pow(log(base), Integer(-1), evaluate=False), evaluate=False)
     elif name in ("sum", "prod", "mean", "hypot"):
         values = require_expressions(arguments)
         if name == "prod":
@@ -112,17 +144,39 @@ def record_function_simplification(
         return
     symbols = (
         original.free_symbols - result.free_symbols
-        if name in BOUNDED_BODY_FUNCTIONS
+        if name == "integrate"
         else original.free_symbols
     )
     _record_nonfinite_substitutions(restrictions, original, result, symbols)
 
 
 def _record_nonfinite_substitutions(
-    restrictions: list[DomainRestriction], original: Expr, result: Expr, symbols: set[Symbol]
+    restrictions: list[DomainRestriction],
+    original: Expr,
+    result: Expr,
+    symbols: set[Symbol],
+    bindings: tuple[tuple[Symbol, Expr], ...] = (),
 ) -> None:
     if original == result:
         return
+    for restriction in tuple(restrictions):
+        if (
+            restriction.nonfinite_bindings is not None
+            or not restriction.zero.free_symbols
+            or not original.has(restriction.term)
+        ):
+            continue
+        record_restriction(
+            restrictions,
+            DomainRestriction(
+                term=original,
+                zero=restriction.zero,
+                condition=And(
+                    restriction.condition, Eq(restriction.zero, Integer(0), evaluate=False)
+                ),
+                nonfinite_bindings=bindings,
+            ),
+        )
     for symbol in symbols:
         record_restriction(
             restrictions,
@@ -130,6 +184,6 @@ def _record_nonfinite_substitutions(
                 term=original,
                 zero=symbol,
                 condition=Not(Contains(symbol, S.Complexes)),
-                nonfinite_bindings=(),
+                nonfinite_bindings=bindings,
             ),
         )

@@ -3,9 +3,6 @@
 
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import { isArray, isBoolean, isObject } from '@core/typeGuards.ts';
-import type { ChatMessage } from '@features/chat/ChatTypes.ts';
-
-type CollapsedOverrideFieldName = 'inlineThinkingCollapsedByCallId' | 'inlineToolCollapsedByCallId';
 
 const cloneCollapsedOverrideRecord = (value: JsonValue | null | undefined): Record<string, boolean> | null => {
     if (!isObject(value) || isArray(value)) {
@@ -22,24 +19,4 @@ const cloneCollapsedOverrideRecord = (value: JsonValue | null | undefined): Reco
     return Object.keys(clone).length > 0 ? clone : null;
 };
 
-const preserveCollapsedOverrideRecordField = (source: ChatMessage, target: ChatMessage, fieldName: CollapsedOverrideFieldName): void => {
-    const sourceRecord = cloneCollapsedOverrideRecord(source[fieldName]);
-    if (sourceRecord) {
-        target[fieldName] = sourceRecord;
-        return;
-    }
-    const targetRecord = cloneCollapsedOverrideRecord(target[fieldName]);
-    if (targetRecord) {
-        target[fieldName] = targetRecord;
-        return;
-    }
-    delete target[fieldName];
-};
-
-const preserveAssistantCollapsedOverrideRecords = (source: ChatMessage, target: ChatMessage): void => {
-    preserveCollapsedOverrideRecordField(source, target, 'inlineThinkingCollapsedByCallId');
-    preserveCollapsedOverrideRecordField(source, target, 'inlineToolCollapsedByCallId');
-};
-
-export { cloneCollapsedOverrideRecord, preserveAssistantCollapsedOverrideRecords };
-export type { CollapsedOverrideFieldName };
+export { cloneCollapsedOverrideRecord };

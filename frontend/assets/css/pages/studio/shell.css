@@ -1,0 +1,140 @@
+/* SoAI - Studio page shell, panes and surfaces [frontend/assets/css/pages/studio/shell.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer pages {
+    :where([data-section='studio'], [data-page-scope='studio']).studio-container {
+        --studio-composer-width: clamp(16rem, 34%, 30rem);
+        position: relative;
+        width: 100%;
+        height: 100%;
+        padding: 0;
+        margin: 0;
+    }
+
+    [data-page-outlet-root='true'] > :where([data-section='studio'], [data-page-scope='studio']).studio-container {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-content-wrapper {
+        position: absolute;
+        inset-block: calc(var(--layout-top-offset) + var(--layout-container-padding)) var(--layout-bottom-safe-padding);
+        inset-inline: var(--layout-container-padding);
+        display: flex;
+        flex-direction: column;
+        gap: var(--layout-container-padding);
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-split {
+        display: grid;
+        grid-template-columns: var(--studio-composer-width) minmax(0, 1fr);
+        gap: var(--layout-container-padding);
+        flex: 1 1 auto;
+        min-height: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-pane--results {
+        container: studio-results-pane / inline-size;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-pane-section-header {
+        flex: 0 0 auto;
+        min-height: var(--title-bar-min-height);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-composer-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--header-button-gap);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-surface-body > .card-title-bar {
+        position: relative;
+        z-index: var(--z-raised);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-surface-body > .card-title-bar.studio-pane-section-header {
+        padding: var(--space-2);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-surface-body > .card-title-bar::after {
+        opacity: 0;
+        transition: opacity var(--transition-fast);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-surface-body[data-scrolled='true'] > .card-title-bar::after {
+        opacity: 1;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-pane--composer .studio-surface {
+        position: relative;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-pane--composer .studio-surface::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: var(--z-dropdown);
+        border-radius: inherit;
+        border: var(--border-width-150) dashed var(--accent-primary);
+        background-color: color-mix(in srgb, var(--accent-primary) 6%, transparent);
+        background-image: var(--text-field-inset-surface);
+        opacity: 0;
+        transition: opacity var(--transition-fast);
+        pointer-events: none;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-pane--composer .studio-surface.is-drop-target::after {
+        opacity: 1;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-composer-scroll, .studio-results-scroll) {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: hidden auto;
+        contain: size layout;
+        background-color: var(--recessed-surface-fill-background);
+        background-image: var(--recessed-surface-fill);
+        background-blend-mode: var(--recessed-surface-texture-blend);
+        background-size: var(--recessed-surface-texture-size);
+        -webkit-backdrop-filter: var(--recessed-surface-backdrop-filter);
+        backdrop-filter: var(--recessed-surface-backdrop-filter);
+        box-shadow: var(--recessed-surface-shadow);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-composer-scroll {
+        overscroll-behavior: contain;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-results-scroll {
+        --studio-stage-block-size: 100cqb;
+        container: studio-stage / size;
+        display: flex;
+        flex-direction: column;
+        scroll-padding-block: var(--space-3);
+        overscroll-behavior-y: auto;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-choice-group.ui-choice-chips, .studio-prompt-actions, .studio-reference-actions) {
+        column-gap: var(--header-button-gap);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-count-option.ui-button, .studio-custom-size input, .studio-field-label-row > .form-help, .studio-prompt-counter, .studio-field-row input[type='number'], .studio-readonly-value, .studio-generate-summary, .studio-history-list[data-view-mode='cards'] .studio-history-date, .studio-job-row-main > .studio-job-row-meta, .studio-history-group-count, .studio-history-end, .studio-mask-status.form-help, .studio-output-pending-size, .studio-output-relation, .studio-reference-meta, .studio-count-badge) {
+        font-variant-numeric: tabular-nums;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-pane-section {
+        display: flex;
+        flex-direction: column;
+        flex: 1 0 auto;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-pane-section--results {
+        position: relative;
+    }
+}

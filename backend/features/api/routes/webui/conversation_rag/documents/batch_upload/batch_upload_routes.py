@@ -209,6 +209,7 @@ async def upload_rag_documents_batch(
             http_status,
             code,
             message,
+            extra=dict(exception.public_details) if exception.public_details else None,
             headers=dict(headers) if headers else None,
         )
     except RECOVERABLE_EXCEPTIONS as exception:

@@ -22,7 +22,7 @@ def build_rss_read_tool_definitions() -> dict[str, JSONDict]:
     return {
         "rss_read": {
             "title": "RSS Feed Reader",
-            "description": "Fetch and parse RSS or Atom feed from a URL, returning structured feed items",
+            "description": "Fetch an RSS or Atom feed and return its entries.",
             "icons": [build_tool_icon_entry(ICON_RSS)],
             "input_schema": {
                 "type": "object",

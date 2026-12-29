@@ -52,7 +52,7 @@ def classify_startup_route(
     if roster.state == GPUInventoryReadState.OBSERVED:
         return GPUStartupRouteApplicability.OBSERVED
     if any(
-        ("amd_smi" if member.backend == "amd_overdrive" else member.backend) == roster.backend
+        member.backend == roster.backend
         for record in _recorded_children(initial_records)
         for member in record.members
     ):

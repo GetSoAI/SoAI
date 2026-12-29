@@ -19,10 +19,8 @@ from core.files.protocols import FileParserProtocol
 from core.hardware.protocols_storage import StorageManagerProtocol
 from core.logging.trace import get_logger
 from core.runtime.protocols import RuntimeFlagsViewProtocol
-from mcp.rag.scraper.internal_protocols import (
-    CharsetDetectorProtocol,
-    MagicDetectorProtocol,
-)
+from core.web.protocols import CharsetDetectorProtocol
+from mcp.rag.scraper.internal_protocols import MagicDetectorProtocol
 
 __all__ = (
     "WebContentFetcherDependencies",

@@ -1,7 +1,10 @@
 /* SoAI - Shared frontend hardware snapshot [frontend/assets/ts/core/hardwareSnapshot.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { HardwareGpuSnapshot } from '@core/api/contracts/hardwareContractTypes.ts';
 import { isJsonArray, isJsonObject, type JsonArray, type JsonObject, type JsonValue } from '@core/types/jsonValues.ts';
+
+const isGpuComputeCandidate = (gpu: HardwareGpuSnapshot): boolean => gpu.computeCapable === true || gpu.computeCapable === undefined;
 
 const readJsonObjectProperty = (value: JsonObject | null, key: string): JsonObject | null => {
     if (!value) {
@@ -46,4 +49,4 @@ const hardwareSnapshotHasGpu = (value: JsonValue | null | undefined): boolean =>
     return devices !== null && devices.length > 0;
 };
 
-export { hardwareSnapshotHasGpu };
+export { hardwareSnapshotHasGpu, isGpuComputeCandidate };

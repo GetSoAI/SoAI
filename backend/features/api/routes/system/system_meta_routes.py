@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import os
 from collections.abc import Iterator
+from typing import TYPE_CHECKING
 
 from fastapi import Depends, Request, status
 from fastapi.responses import (
@@ -21,8 +22,9 @@ from core.config.byte_sizes import MIB_BYTES
 from core.config.remote_storage import find_remote_storage_settings
 from core.config.upload_limits import UploadLimitType, resolve_upload_limit_bytes
 from core.database.vacuum_result import DatabaseVacuumStartupResult
-from core.errors.exceptions import ValidationError
+from core.errors.exceptions import ConfigurationError, ValidationError
 from core.files.export import build_content_disposition_inline
+from core.files.upload_size_validation import ensure_safe_frontend_integer
 from core.filesystem.async_queries import async_path_exists
 from core.meta.instance_identity import (
     build_instance_identity_payload,
@@ -32,6 +34,7 @@ from core.meta.instance_identity import (
 from core.state.access import AccessAction
 from core.types.json import JSONDict
 from core.types.json_value import filter_json_mapping_strict
+from core.wallpaper.settings import resolve_wallpaper_max_size_bytes
 from features.api.middleware.acl_enforcement import (
     deny_if_licensing_restricted,
     request_has_action,
@@ -48,6 +51,9 @@ from features.api.runtime.system_about import (
     load_system_requirements_text,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 __all__ = ("register_routes",)
 
 _EMBEDDED_API_TEST_SUITE = "<html><head><title>SoAI API Test Suite</title></head><body><h1>SoAI API Test Suite</h1><p>This instance does not ship with soai_test_api.html. Use API clients or import a test plan.</p></body></html>"
@@ -56,6 +62,15 @@ _REQUIREMENTS_FILENAME = "requirements.txt"
 
 def _iter_text_payload(text: str) -> Iterator[bytes]:
     yield text.encode("utf-8")
+
+
+def _resolve_optional_upload_limit(resolve_limit: Callable[[], int], *, field: str) -> int | None:
+    try:
+        limit = resolve_limit()
+        ensure_safe_frontend_integer(limit, field_name=field)
+    except (ConfigurationError, ValidationError):
+        return None
+    return limit if limit > 0 else None
 
 
 class InstanceNameUpdate(BaseModel):
@@ -153,27 +168,30 @@ def register_routes(routers: ApiRouters) -> None:
         _request: Request,
         api_context: ApiContext = Depends(resolve_api_context),
     ) -> Response:
-        max_file_upload_bytes = resolve_upload_limit_bytes(
-            api_context.dependencies.config,
-            UploadLimitType.FILE,
+        config = api_context.dependencies.config
+        max_file_upload_bytes = resolve_upload_limit_bytes(config, UploadLimitType.FILE)
+        payload: JSONDict = {
+            "max_file_upload_bytes": max_file_upload_bytes,
+            "max_file_upload_mb": max_file_upload_bytes // MIB_BYTES,
+            "camera_vision_upload_enabled": config.get_bool(
+                "SERVER.WEBUI.CHAT.CAMERA_VISION_UPLOAD_ENABLED",
+            ),
+            "camera_vision_image_optimization_enabled": config.get_bool(
+                "SERVER.WEBUI.CHAT.CAMERA_VISION_IMAGE_OPTIMIZATION_ENABLED",
+            ),
+        }
+        optional_limits = (
+            (
+                "max_audio_upload_bytes",
+                lambda: resolve_upload_limit_bytes(config, UploadLimitType.AUDIO),
+            ),
+            ("max_wallpaper_upload_bytes", lambda: resolve_wallpaper_max_size_bytes(config)),
         )
-        max_file_upload_mb = max_file_upload_bytes / MIB_BYTES
-        camera_vision_upload_enabled = api_context.dependencies.config.get_bool(
-            "SERVER.WEBUI.CHAT.CAMERA_VISION_UPLOAD_ENABLED",
-        )
-        camera_vision_image_optimization_enabled = api_context.dependencies.config.get_bool(
-            "SERVER.WEBUI.CHAT.CAMERA_VISION_IMAGE_OPTIMIZATION_ENABLED",
-        )
-        return JSONResponse(
-            content={
-                "max_file_upload_bytes": max_file_upload_bytes,
-                "max_file_upload_mb": int(max_file_upload_mb),
-                "camera_vision_upload_enabled": bool(camera_vision_upload_enabled),
-                "camera_vision_image_optimization_enabled": bool(
-                    camera_vision_image_optimization_enabled,
-                ),
-            },
-        )
+        for field, resolve_limit in optional_limits:
+            limit = _resolve_optional_upload_limit(resolve_limit, field=field)
+            if limit is not None:
+                payload[field] = limit
+        return JSONResponse(content=payload)
 
     @routers.system.get("/info")
     async def system_info(

@@ -1,6 +1,7 @@
 /* SoAI - Username-rename modal flow [frontend/assets/ts/core/ui/modals/dialogs/usernameRenameFlow.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setCalloutMessage } from '@core/ui/callout.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { attachPendingOperationCloseGuard } from '@core/modals/closeGuard.ts';
@@ -17,8 +18,7 @@ interface UsernameRenameFlowApi {
 }
 
 const setRenameError = (elements: UsernameRenameDom, message: string | null): void => {
-    elements.errorElement.hidden = message === null;
-    elements.errorElement.textContent = message ?? '';
+    setCalloutMessage({ surface: elements.errorElement, message, visibility: 'hiddenAttribute' });
 };
 
 const setRenamePending = (elements: UsernameRenameDom, pending: boolean): void => {

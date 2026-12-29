@@ -5,7 +5,7 @@ import { renderReloadFailure, bindReloadFailure } from '@core/ui/reloadFailure.t
 import { toTrustedUiHtml, type TrustedHtml } from '@core/security/public.ts';
 import { checkerboardService, dom } from '@core/dom/dom.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { renderSearchCategoryStateMarkup } from '@core/search/searchCategoryStateMarkup.ts';
+import { renderSearchCategoryStateMarkup, type SearchCategoryStateMarkupOptions } from '@core/search/searchCategoryStateMarkup.ts';
 import { SEARCH_MINIMUM_QUERY_LENGTH, normalizeSearchMatchQuery } from '@core/search/searchQuery.ts';
 import type { SearchFilter } from '@core/search/searchCategory.ts';
 import type { SearchItem } from '@core/search/searchTypes.ts';
@@ -19,6 +19,7 @@ type SearchStatusCopy = { title: string; message: string; reload?: boolean };
 type FileSearchStatus = 'idle' | 'loading' | 'empty' | 'error';
 
 interface SearchPageResultsState {
+    studioState?: SearchCategoryStateMarkupOptions | undefined;
     primaryResults: SearchItem[];
     fileResults: SearchItem[];
     fileStatus: FileSearchStatus;
@@ -37,7 +38,7 @@ const resolveSearchStatusCopy = (statusType: SearchStatusType, query: string): S
         if (normalizeSearchMatchQuery(query).length < SEARCH_MINIMUM_QUERY_LENGTH) return { title: i18n.t('search.noResults.emptyTitle'), message: i18n.t('search.noResults.minimumCharacters', { count: SEARCH_MINIMUM_QUERY_LENGTH }) };
         return {
             title: i18n.t('search.noResults.title'),
-            message: i18n.t('search.noResults.notFound', { query })
+            message: i18n.t('common.search.tryDifferentKeywords')
         };
     }
     return {
@@ -116,7 +117,7 @@ class SearchPageResultPresenter {
             this.#dependencies.view.setTabNotifyBadge('recent', 0);
             return;
         }
-        this.#renderResultsMarkup(this.#dependencies.renderController.renderRecentSearchesMarkup(recentSearches));
+        this.#renderResultsMarkup(this.#dependencies.renderController.renderRecentSearchesMarkup(recentSearches, 'results'));
         this.#currentStatus = null;
         this.#dependencies.view.setTabNotifyBadge('recent', recentSearches.length);
         this.#dependencies.view.toggleResultsVisibility(true);
@@ -131,6 +132,12 @@ class SearchPageResultPresenter {
         const output = this.#renderSearchResults(aggregateResults, state.currentFilter);
         if (options.updateBadges) {
             this.#updateAggregateBadges(state);
+        }
+        const studioState = state.currentFilter === 'all' || state.currentFilter === 'studio' ? state.studioState : undefined;
+        if (studioState) {
+            const fileState = state.currentFilter === 'all' && (state.fileStatus === 'loading' || state.fileStatus === 'error') ? renderFileStateMarkup(state.fileStatus) : EMPTY_UI_HTML;
+            this.#renderResultsMarkup(uiHtml`${output.html}${renderSearchCategoryStateMarkup(studioState)}${fileState}`);
+            return;
         }
         if (!output.hasVisibleResults && state.currentFilter === 'all' && (state.fileStatus === 'loading' || state.fileStatus === 'error')) {
             this.#renderStandaloneFileState(state, options);

@@ -20,6 +20,7 @@ __all__ = (
     "cancel",
     "mark_task_cancellation_requested",
     "request_cancellation_scope",
+    "request_system_cancellation_scope",
     "request_task_cancellation",
 )
 
@@ -37,6 +38,14 @@ async def request_cancellation_scope(
         cancellation_timestamp,
     )
     await registry.cancellation_coordinator.cancel_scope(normalized_id, normalized_reason)
+
+
+async def request_system_cancellation_scope(
+    registry: TaskRegistryLifecycleView,
+    cancellation_id: str,
+    reason: str,
+) -> None:
+    await registry.cancellation_coordinator.cancel_scope(cancellation_id, reason)
 
 
 async def request_task_cancellation(
@@ -58,6 +67,22 @@ async def request_task_cancellation(
     return result_task
 
 
+async def _mark_locked_task_cancellation(registry: TaskRegistryLifecycleView, task: Task) -> Task:
+    if task.cancellation_requested_at_ms is None:
+        cancellation_timestamp = epoch_ms()
+        task = dataclasses.replace(
+            task,
+            cancellation_requested_at_ms=cancellation_timestamp,
+            update_counter=task.update_counter + 1,
+        )
+        await registry.database_tasks.update_cancellation_requested_at_ms(
+            task.task_id,
+            cancellation_timestamp,
+        )
+        await registry.update_task_cache(task)
+    return task
+
+
 async def mark_task_cancellation_requested(
     registry: TaskRegistryLifecycleView,
     task_id: str,
@@ -68,19 +93,7 @@ async def mark_task_cancellation_requested(
             return None
         if task.status.is_terminal():
             return task
-        if task.cancellation_requested_at_ms is None:
-            cancellation_timestamp = epoch_ms()
-            task = dataclasses.replace(
-                task,
-                cancellation_requested_at_ms=cancellation_timestamp,
-                update_counter=task.update_counter + 1,
-            )
-            await registry.database_tasks.update_cancellation_requested_at_ms(
-                task_id,
-                cancellation_timestamp,
-            )
-            await registry.update_task_cache(task)
-        return task
+        return await _mark_locked_task_cancellation(registry, task)
 
 
 async def cancel(
@@ -88,6 +101,7 @@ async def cancel(
     task_id: str,
     reason: str = "Cancelled by user",
     *,
+    expected_task: Task | None = None,
     context: RequestContextProtocol | None = None,
     mutation_fencing_token: int | None = None,
 ) -> Task | None:
@@ -98,23 +112,14 @@ async def cancel(
     result_task: Task | None = None
 
     async with task_lock_control(registry, task_id) as lock_control:
-        task = await load_task_with_drop_control(registry, lock_control, task_id)
+        task = await load_task_with_drop_control(
+            registry, lock_control, task_id, expected_task=expected_task
+        )
         if task is None:
             return None
         if task.status.is_terminal():
             return task
-        if task.cancellation_requested_at_ms is None:
-            cancellation_timestamp = epoch_ms()
-            task = dataclasses.replace(
-                task,
-                cancellation_requested_at_ms=cancellation_timestamp,
-                update_counter=task.update_counter + 1,
-            )
-            await registry.database_tasks.update_cancellation_requested_at_ms(
-                task_id,
-                cancellation_timestamp,
-            )
-            await registry.update_task_cache(task)
+        task = await _mark_locked_task_cancellation(registry, task)
         cancellation_id = task.cancellation_id
         owner_settles_terminal = requires_owner_terminal_settlement(
             task.task_type, owner_id=task.owner_id
@@ -141,6 +146,7 @@ async def cancel(
         registry,
         task_id,
         TaskStatus.CANCELLED,
+        expected_task=expected_task,
         error_message=normalized_reason,
         status_message=normalized_reason,
         mutation_fencing_token=mutation_fencing_token,

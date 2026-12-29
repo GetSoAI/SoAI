@@ -14,6 +14,7 @@ from core.concurrency.deadlines import deadline_after
 from core.errors.exceptions import SoAIError, SoAITimeoutError, StateError, ValidationError
 from core.files.directory_descriptor_scope import open_secure_directory_descriptor
 from core.filesystem.open_files import open_text
+from core.hardware.device_identity import create_device_id
 from core.hardware.gpu_identity_normalization import normalize_observed_full_pci_bdf
 from core.hardware.gpu_physical_identity import GPUInventoryReadState
 from hardware.gpu_inventory.drm_physical_observations import parse_drm_uevent
@@ -28,7 +29,6 @@ from hardware.gpu_inventory.linux_sysfs_scope import (
     read_sysfs_device_text,
 )
 from hardware.gpu_inventory.physical_observations import select_gpu_physical_read_state
-from hardware.operations import create_device_id
 from hardware.vendors.vendor_types import UNKNOWN_VENDOR
 
 if TYPE_CHECKING:
@@ -120,7 +120,7 @@ def read_linux_platform_gpu_inventory(*, sysfs_root: str) -> LinuxPlatformInvent
                 model = _read_text(join(node, "gpu_model")).strip() if interface == "kgsl" else None
                 if interface == "kgsl" and not model:
                     raise ValidationError("KGSL actual GPU model response is empty.")
-                is_display = driver == "msm_drm"
+                is_display = driver in ("msm_drm", "simple-framebuffer")
                 known = driver in _GPU_DRIVERS or is_display
                 row = _entry(identity, driver, compatible, model, is_display)
                 if interface == "kgsl":
@@ -198,7 +198,7 @@ def read_linux_platform_gpu_inventory(*, sysfs_root: str) -> LinuxPlatformInvent
         diagnostics.append(exception)
         states.append(GPUInventoryReadState.QUERY_FAILED)
         reason = "platform_acquisition_deadline_expired"
-    if displays and not kgsl_present:
+    if not kgsl_present and any(row["platform_driver"] == "msm_drm" for row in displays):
         states.append(GPUInventoryReadState.RUNTIME_UNAVAILABLE)
         diagnostics.append(
             StateError(

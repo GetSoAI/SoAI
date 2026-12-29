@@ -1,149 +1,185 @@
-/* SoAI - Chat weather widget forecast component styles [frontend/assets/css/components/chat/chat-weather-widget-forecast.css] */
+/* SoAI - Chat weather widget forecast strip component styles [frontend/assets/css/components/chat/chat-weather-widget-forecast.css] */
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
-    :where(.chat-container) .assistant-weather-widget__strip {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr);
-        gap: var(--space-15);
-        padding-top: var(--space-2);
-        border-top: var(--border-width-1) solid color-mix(in srgb, var(--glass-border-subtle) 60%, transparent);
-    }
-
-    :where(.chat-container) .assistant-weather-widget__strip-header {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: var(--space-2);
-        min-width: 0;
-    }
-
-    :where(.chat-container) .assistant-weather-widget__strip-title {
-        color: var(--text-tertiary);
-        white-space: nowrap;
-    }
-
-    :where(.chat-container) .assistant-weather-widget__strip-range {
-        font-size: var(--font-size-068);
-        font-weight: 500;
-        color: var(--text-secondary);
-        font-feature-settings: 'tnum' 1;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        text-align: end;
-    }
-
     :where(.chat-container) .assistant-weather-widget__forecast {
-        display: flex;
-        flex-wrap: nowrap;
-        gap: 0;
-        border: var(--border-width-1) solid color-mix(in srgb, var(--surface-card-border) 72%, transparent);
-        border-radius: var(--border-radius);
-        overflow-y: hidden;
-        overflow-x: auto;
+        --assistant-weather-day-count: 1;
+        --assistant-weather-day-column: 4.8em;
+        grid-column: 1 / -1;
+        position: relative;
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(var(--assistant-weather-day-column), 1fr);
+        padding: var(--chat-widget-gap-sm);
+        border-radius: var(--border-radius-inset);
+        background: var(--assistant-activity-widget-inset-surface);
+        font-size: var(--chat-widget-text-caption);
+        overflow: auto hidden;
         scrollbar-width: thin;
-        scrollbar-color: color-mix(in srgb, var(--glass-border-strong) 60%, transparent) transparent;
-        scroll-snap-type: x mandatory;
     }
 
-    :where(.chat-container) .assistant-weather-widget__hourly {
-        display: flex;
-        flex-wrap: nowrap;
-        gap: var(--space-15);
-        overflow-x: auto;
-        scrollbar-width: thin;
-        scrollbar-color: color-mix(in srgb, var(--glass-border-strong) 60%, transparent) transparent;
-        scroll-snap-type: x mandatory;
+    :where(.chat-container) .assistant-weather-widget__forecast::before {
+        content: '';
+        position: absolute;
+        inset-block: var(--chat-widget-gap-sm);
+        inset-inline-start: var(--chat-widget-gap-sm);
+        inline-size: max(var(--assistant-weather-day-column), calc((100% - 2 * var(--chat-widget-gap-sm)) / var(--assistant-weather-day-count)));
+        border-radius: var(--chat-widget-forecast-marker-radius);
+        background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+        box-shadow:
+            inset 0 0 0 var(--border-width-1) color-mix(in srgb, var(--text-primary) 10%, transparent),
+            var(--shadow-lift-soft);
+        translate: calc(var(--assistant-weather-selected-day) * 100% * var(--dir-sign)) 0;
+        transition: translate var(--duration-400) var(--ease-spring);
     }
 
-    :where(.chat-container) .assistant-weather-widget__hour {
-        flex: 0 0 auto;
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector:focus-visible) .assistant-weather-widget__forecast::before {
+        outline: var(--control-focus-ring-width) solid var(--control-focus-ring-color);
+        outline-offset: calc(-1 * var(--control-focus-ring-width));
+    }
+
+    :where(.chat-container) .assistant-weather-widget__day {
+        position: relative;
+        z-index: var(--z-above-sibling);
         display: grid;
         justify-items: center;
-        gap: calc(var(--space-05) / 2);
-        min-width: 3.25rem;
-        padding: var(--space-15) var(--space-1);
-        border-radius: var(--border-radius);
-        background: color-mix(in srgb, var(--glass-surface-light) 50%, transparent);
-        border: var(--border-width-1) solid color-mix(in srgb, var(--glass-border-subtle) 50%, transparent);
-        scroll-snap-align: start;
+        gap: var(--chat-widget-gap-xs);
+        min-inline-size: 0;
+        margin-block-end: 0;
+        padding-block: var(--chat-widget-gap-md);
+        color: var(--text-secondary);
+        cursor: pointer;
+        transition: color var(--duration-200) var(--ease-out);
     }
 
-    :where(.chat-container) .assistant-weather-widget__hour[aria-current='time'] {
-        background: color-mix(in srgb, var(--weather-accent) 18%, var(--glass-surface-light) 60%);
-        border-color: color-mix(in srgb, var(--weather-accent) 55%, transparent);
-        box-shadow: 0 0 0 0.0625rem color-mix(in srgb, var(--weather-accent) 35%, transparent) inset;
+    :where(.chat-container) .assistant-weather-widget__day:hover {
+        color: var(--text-primary);
     }
 
-    :where(.chat-container) .assistant-weather-widget__hour-label {
-        color: var(--text-tertiary);
-        font-feature-settings: 'tnum' 1;
+    :where(.chat-container) .assistant-weather-widget__day-label {
+        font-size: var(--chat-widget-text-caption);
+        font-weight: 600;
     }
 
-    :where(.chat-container) .assistant-weather-widget__hour-icon {
-        display: grid;
-        place-items: center;
+    :where(.chat-container) .assistant-weather-widget__day[aria-current='date'] > .assistant-weather-widget__day-label {
+        font-weight: 700;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__day-sky {
+        display: flex;
+        align-items: center;
+        gap: var(--chat-widget-gap-xs);
+    }
+
+    :where(.chat-container) .assistant-weather-widget__day-sky > .assistant-weather-widget__scene {
+        inline-size: var(--chat-widget-icon-forecast);
+        block-size: var(--chat-widget-icon-forecast);
+    }
+
+    :where(.chat-container) .assistant-weather-widget__day-precip {
+        display: none;
+        font-size: var(--chat-widget-text-meta);
+        font-weight: 600;
         color: var(--accent-blue);
     }
 
-    :where(.chat-container) .assistant-weather-widget__hour-icon[data-condition='clear'],
-    :where(.chat-container) .assistant-weather-widget__hour-icon[data-condition='mostly_clear'] {
-        color: var(--accent-yellow);
-    }
-
-    :where(.chat-container) .assistant-weather-widget__hour-icon[data-condition*='thunder'] {
-        color: color-mix(in srgb, var(--accent-yellow) 60%, var(--accent-purple) 40%);
-    }
-
-    :where(.chat-container) .assistant-weather-widget__hour-temp {
-        font-size: var(--font-size-xs);
-        font-weight: 600;
-        color: var(--text-primary);
-        font-feature-settings: 'tnum' 1;
+    :where(.chat-container) .assistant-weather-widget__day-temp {
+        display: flex;
         white-space: nowrap;
+        gap: var(--chat-widget-gap-md);
+        font-size: var(--chat-widget-text-caption);
+        font-weight: 500;
+        color: var(--text-tertiary);
     }
 
-    :where(.chat-container) .assistant-weather-widget__hour[aria-current='time'] .assistant-weather-widget__hour-label {
+    :where(.chat-container) .assistant-weather-widget__day-temp > strong {
+        font-weight: 600;
         color: var(--text-primary);
     }
 
-    :where(.chat-container) .assistant-weather-widget__hour-precip {
-        font-size: var(--font-size-068);
-        font-weight: 600;
-        color: var(--accent-blue);
-        font-feature-settings: 'tnum' 1;
-        min-block-size: 1em;
-        line-height: 1;
+    :where(.chat-container) .assistant-weather-widget__day > .assistant-weather-widget__meter {
+        display: none;
+        inline-size: 64%;
+        margin-block-start: 0;
     }
 
-    @container assistant-activity-widgets (width >= 23.75rem) {
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector:nth-of-type(1):checked) {
+        --assistant-weather-selected-day: 0;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector:nth-of-type(2):checked) {
+        --assistant-weather-selected-day: 1;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector:nth-of-type(3):checked) {
+        --assistant-weather-selected-day: 2;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector:nth-of-type(4):checked) {
+        --assistant-weather-selected-day: 3;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector:nth-of-type(5):checked) {
+        --assistant-weather-selected-day: 4;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector:nth-of-type(6):checked) {
+        --assistant-weather-selected-day: 5;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector:nth-of-type(7):checked) {
+        --assistant-weather-selected-day: 6;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector:nth-of-type(8):checked) {
+        --assistant-weather-selected-day: 7;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector:nth-of-type(9):checked) {
+        --assistant-weather-selected-day: 8;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector:nth-of-type(10):checked) {
+        --assistant-weather-selected-day: 9;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector:nth-of-type(11):checked) {
+        --assistant-weather-selected-day: 10;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector:nth-of-type(12):checked) {
+        --assistant-weather-selected-day: 11;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector:nth-of-type(13):checked) {
+        --assistant-weather-selected-day: 12;
+    }
+
+    :where(.chat-container) .assistant-weather-widget__body:has(> .assistant-weather-widget__day-selector:nth-of-type(14):checked) {
+        --assistant-weather-selected-day: 13;
+    }
+
+    @container assistant-activity-widgets (width < 300px) {
         :where(.chat-container) .assistant-weather-widget__forecast {
-            display: grid;
-            grid-template-columns: none;
-            grid-template-rows: minmax(0, 1fr);
-            grid-auto-flow: column;
-            grid-auto-columns: minmax(4.625rem, 1fr);
-            gap: 0;
-            overflow-x: auto;
-            scroll-snap-type: x mandatory;
+            --assistant-weather-day-column: 2.4em;
         }
 
-        :where(.chat-container) .assistant-weather-widget__hourly {
-            display: grid;
-            grid-template-columns: none;
-            grid-template-rows: minmax(0, 1fr);
-            grid-auto-flow: column;
-            grid-auto-columns: minmax(3.5rem, 1fr);
-            overflow-x: auto;
-            scroll-snap-type: x mandatory;
+        :where(.chat-container) .assistant-weather-widget__day-temp > span {
+            display: none;
         }
     }
 
-    @container assistant-activity-widgets (width >= 28.75rem) {
-        :where(.chat-container) .assistant-weather-widget__strip {
-            grid-column: 1 / -1;
+    @container assistant-activity-widgets (width >= 640px) {
+        :where(.chat-container) .assistant-weather-widget__forecast {
+            --assistant-weather-day-column: 6em;
+        }
+
+        :where(.chat-container) .assistant-weather-widget__day-precip {
+            display: inline;
+        }
+
+        :where(.chat-container) .assistant-weather-widget__day > .assistant-weather-widget__meter {
+            display: block;
         }
     }
 }

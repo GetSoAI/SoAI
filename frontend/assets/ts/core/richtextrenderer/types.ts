@@ -18,6 +18,7 @@ interface CodeRenderBlock {
     type: 'code';
     value: string;
     language: string | null;
+    closed: boolean;
 }
 
 export type RenderBlock = TextRenderBlock | CodeRenderBlock;
@@ -31,6 +32,8 @@ export interface CodeBlockDescriptor {
 export type RichTextTableMode = 'strict' | 'streaming';
 
 export interface RenderOptions {
+    footnotes?: ReadonlyMap<string, FootnoteDefinition>;
+    omitFootnotes?: boolean;
     wrapCodeBlock?: (descriptor: CodeBlockDescriptor) => string;
     tableMode?: RichTextTableMode;
     tableSortAction?: string;

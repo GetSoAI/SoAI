@@ -1,14 +1,23 @@
 /* SoAI - Logging feature log stream service state [frontend/assets/ts/features/logging/logstreamservice/state.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { LogLevel } from '@core/logvalidation/severity.ts';
+import type { LogStreamPolicy } from '@core/realtime/eventcontracts/logStreamContracts.ts';
 import type { LogEntry } from '@core/logNormalization.ts';
 import { ResourceRecoverySupervisor } from '@core/realtime/streammanager/resources/resourceRecoverySupervisor.ts';
 import { DEFAULT_RECONCILIATION_POLICY } from '@core/realtime/streammanager/resources/resourceReconciliationPolicy.ts';
-import { DEFAULT_LOG_SOURCE, DEFAULT_REPLAY_LIMIT, MAX_BUFFER_SIZE } from '@features/logging/logstreamservice/constants.ts';
-import type { LogApi, LogBundleSubscription, LogStreamListener, SnapshotExpansionTask, SnapshotMeta, StreamManagerWithLogs, StreamSubscriptionHandle } from '@features/logging/logstreamservice/types.ts';
+import { DEFAULT_LOG_SOURCE, DEFAULT_REPLAY_LIMIT } from '@features/logging/logstreamservice/constants.ts';
+import type { LogApi, LogStreamListener, LogSubscriber, SnapshotExpansionTask, SnapshotMeta, StreamManagerWithLogs, StreamSubscriptionHandle } from '@features/logging/logstreamservice/types.ts';
 
 interface LogStreamMutableState {
-    subscribers: Map<LogStreamListener, number>;
+    key: string;
+    minimumLevel: LogLevel | null;
+    policy: LogStreamPolicy | null;
+    lastReceivedSequence: number;
+    fulfilledHistoryLimit: number;
+    connectionHistoryLimit: number;
+    historyCurrent: boolean;
+    subscribers: Map<LogStreamListener, LogSubscriber>;
     replayedSubscribers: Set<LogStreamListener>;
     logBuffer: LogEntry[];
     snapshotMeta: SnapshotMeta;
@@ -24,11 +33,7 @@ interface LogStreamMutableState {
     streamManager: StreamManagerWithLogs | null;
     api: LogApi | null;
     currentBufferSize: number;
-    snapshotSubscription: LogBundleSubscription | null;
-    sharedSnapshotEntries: LogEntry[];
     pendingSnapshotExpansion: SnapshotExpansionTask | null;
-    sharedSyncScheduled: boolean;
-    sharedSyncTimerId: number | null;
     reconnectNoticeTimerId: number | null;
     maintenanceSubscription: (() => void) | null;
     recoverySuspended: boolean;
@@ -39,8 +44,15 @@ const createInitialSnapshotMeta = (source: string): SnapshotMeta => {
     return { source, limit: DEFAULT_REPLAY_LIMIT, receivedAt: Date.now() };
 };
 
-const createLogStreamMutableState = (source: string = DEFAULT_LOG_SOURCE): LogStreamMutableState => {
+const createLogStreamMutableState = (source: string = DEFAULT_LOG_SOURCE, minimumLevel: LogLevel | null = null): LogStreamMutableState => {
     return {
+        key: JSON.stringify([source, minimumLevel]),
+        minimumLevel,
+        policy: null,
+        lastReceivedSequence: 0,
+        fulfilledHistoryLimit: 0,
+        connectionHistoryLimit: 0,
+        historyCurrent: false,
         subscribers: new Map(),
         replayedSubscribers: new Set(),
         logBuffer: [],
@@ -57,11 +69,7 @@ const createLogStreamMutableState = (source: string = DEFAULT_LOG_SOURCE): LogSt
         streamManager: null,
         api: null,
         currentBufferSize: DEFAULT_REPLAY_LIMIT,
-        snapshotSubscription: null,
-        sharedSnapshotEntries: [],
         pendingSnapshotExpansion: null,
-        sharedSyncScheduled: false,
-        sharedSyncTimerId: null,
         reconnectNoticeTimerId: null,
         maintenanceSubscription: null,
         recoverySuspended: false,
@@ -76,7 +84,6 @@ const resetMutableStateAfterDestroy = (state: LogStreamMutableState): void => {
     state.subscribers.clear();
     state.replayedSubscribers.clear();
     state.logBuffer = [];
-    state.sharedSnapshotEntries = [];
     state.currentBufferSize = DEFAULT_REPLAY_LIMIT;
     state.connectionGeneration += 1;
     state.connectionAbort?.abort();
@@ -87,10 +94,7 @@ const resetMutableStateAfterDestroy = (state: LogStreamMutableState): void => {
     state.connectionHandle = null;
     state.streamManager = null;
     state.api = null;
-    state.snapshotSubscription = null;
     state.pendingSnapshotExpansion = null;
-    state.sharedSyncScheduled = false;
-    state.sharedSyncTimerId = null;
     state.reconnectNoticeTimerId = null;
     state.maintenanceSubscription = null;
     state.recoverySuspended = false;
@@ -99,10 +103,5 @@ const resetMutableStateAfterDestroy = (state: LogStreamMutableState): void => {
     state.snapshotMeta = createInitialSnapshotMeta(source);
 };
 
-const setSnapshotEntries = (state: LogStreamMutableState, entries: LogEntry[]): void => {
-    state.logBuffer = entries.slice(-MAX_BUFFER_SIZE);
-    state.sharedSnapshotEntries = state.logBuffer.map((entry) => Object.freeze({ ...entry }));
-};
-
-export { createLogStreamMutableState, resetMutableStateAfterDestroy, setSnapshotEntries };
+export { createLogStreamMutableState, resetMutableStateAfterDestroy };
 export type { LogStreamMutableState };

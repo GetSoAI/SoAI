@@ -3,6 +3,7 @@
 
 import { createAbortError, isAbortError, throwIfAborted } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
+import { deepEqual } from '@core/primitives/equality.ts';
 import { createDeferred } from '@core/runtime/deferred.ts';
 import type { RouterLocalizationRefreshController } from '@core/routing/router/localizationRefresh.ts';
 import type { PageOutletService } from '@core/pageoutlet/types.ts';
@@ -23,12 +24,16 @@ interface RoutePaneDependencies {
     resolveTarget: (target: string | NavigationTarget) => { path: string; route: RouteDefinition; parameters: RouteParameters };
     replaceProjection: (path: string, title: string, previousRoute: string, pane: RoutePane) => void;
     reportFailure: (error: Error) => void;
+    readAuthEpoch?: () => number;
+    isCurrentFocusIntent?: (intent: number) => boolean;
     captureFocusIntent?: ((request: NavigationRequest, pane: RoutePane) => number | null) | undefined;
 }
 
 interface RoutePaneNavigation {
     owner: RoutePaneNavigationOwner;
     readonly request: NavigationRequest;
+    readonly authEpoch: number | undefined;
+    readonly browserNavigation: boolean;
     readonly controller: AbortController;
     readonly completion: Promise<void>;
     focusIntent: number | null;
@@ -46,6 +51,8 @@ class RoutePane {
     readonly localization: RouterLocalizationRefreshController;
     readonly #executeNavigation: RoutePaneDependencies['executeNavigation'];
     readonly #onNavigationSettled: () => void;
+    readonly #readAuthEpoch: RoutePaneDependencies['readAuthEpoch'];
+    readonly #isCurrentFocusIntent: RoutePaneDependencies['isCurrentFocusIntent'];
     readonly #captureFocusIntent: RoutePaneDependencies['captureFocusIntent'];
     readonly routing: PageRouting;
     readonly presentation: PageMountPresentation;
@@ -56,6 +63,7 @@ class RoutePane {
     currentRoute: string | null = null;
     #activeNavigation: RoutePaneNavigation | null = null;
     #latestNavigationCompletion: Promise<void> | null = null;
+    #transferredNavigation: RoutePaneNavigation | null = null;
     #retainedNavigation: RoutePaneNavigation | null = null;
     #disposed = false;
     readonly #navigationOwner = Object.freeze<RoutePaneNavigationOwner>({
@@ -68,6 +76,8 @@ class RoutePane {
     constructor(dependencies: RoutePaneDependencies) {
         this.id = dependencies.id;
         this.#executeNavigation = dependencies.executeNavigation;
+        this.#readAuthEpoch = dependencies.readAuthEpoch;
+        this.#isCurrentFocusIntent = dependencies.isCurrentFocusIntent;
         this.#captureFocusIntent = dependencies.captureFocusIntent;
         this.presentation = Object.freeze({
             isVisible: () => this.#visible,
@@ -122,9 +132,16 @@ class RoutePane {
     readonly navigate = (request: NavigationRequest, capturedFocusIntent?: number | null): Promise<void> => {
         if (this.#disposed) return Promise.reject(createAbortError('Route pane is disposed'));
         const predecessor = this.#activeNavigation;
+        const authEpoch = this.#readAuthEpoch?.();
+        const browserNavigation = capturedFocusIntent !== undefined;
+        const pending = this.#transferredNavigation ?? predecessor;
+        if (pending && !pending.controller.signal.aborted && !browserNavigation && !pending.browserNavigation && !request.force && request.presentation !== 'background' && request.intent !== 'close' && request.intent !== 'restore' && pending.authEpoch === authEpoch && this.#focused && (pending.focusIntent === null ? !this.#captureFocusIntent : this.#isCurrentFocusIntent?.(pending.focusIntent) !== false) && deepEqual(pending.request, request, { nullishEqual: false })) {
+            return pending.completion;
+        }
+        this.#transferredNavigation = null;
         const navigation = new AbortController();
         const completion = createDeferred<void>();
-        const operation: RoutePaneNavigation = { owner: this.#navigationOwner, request, controller: navigation, completion: completion.promise, focusIntent: null, committed: false };
+        const operation: RoutePaneNavigation = { owner: this.#navigationOwner, request, authEpoch, browserNavigation, controller: navigation, completion: completion.promise, focusIntent: null, committed: false };
         if (predecessor?.committed) this.#retainedNavigation = predecessor;
         this.#activeNavigation = operation;
         this.#latestNavigationCompletion = completion.promise;
@@ -143,6 +160,7 @@ class RoutePane {
             } catch (error) {
                 if (!isAbortError(error) || !navigation.signal.aborted) throw error;
             } finally {
+                if (this.#transferredNavigation === operation) this.#transferredNavigation = null;
                 operation.owner.settle(operation);
             }
         };
@@ -171,6 +189,8 @@ class RoutePane {
         this.#activeNavigation = this.#retainedNavigation;
         this.#retainedNavigation = null;
         if (this.#latestNavigationCompletion === operation.completion) this.#latestNavigationCompletion = this.#activeNavigation?.completion ?? null;
+        this.#transferredNavigation = operation;
+        destination.#transferredNavigation = null;
         operation.owner = destination.#navigationOwner;
         destination.#activeNavigation = operation;
         destination.#latestNavigationCompletion = operation.completion;
@@ -213,6 +233,7 @@ class RoutePane {
     }
 
     cancel(reason: string): void {
+        this.#transferredNavigation = null;
         const navigation = this.#activeNavigation;
         const retained = this.#retainedNavigation;
         this.#activeNavigation = null;
@@ -220,6 +241,14 @@ class RoutePane {
         retained?.controller.abort(reason);
         navigation?.controller.abort(reason);
         this.outlet.cancelActive(reason);
+    }
+
+    async retireSession(): Promise<void> {
+        const retiredRoute = this.currentRoute;
+        const retiredComponent = this.outlet.getPageHost().getOwnership().currentComponent;
+        await this.outlet.destroyCurrent({ force: true });
+        const ownership = this.outlet.getPageHost().getOwnership();
+        if (retiredComponent !== null && this.currentRoute === retiredRoute && ownership.components.length === 0 && ownership.release === 'settled') this.currentRoute = null;
     }
 
     captureCancellation(reason: string): () => void {

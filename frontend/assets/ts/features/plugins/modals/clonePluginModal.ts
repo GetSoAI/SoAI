@@ -9,7 +9,7 @@ import { modalUiId, modalUiSelector } from '@core/modals/uiIds.ts';
 import { createModalElement } from '@core/modals/scaffoldDom.ts';
 import { renderModalBody, renderSplitModalFooter, renderStandardModalHeader } from '@core/modals/scaffold.ts';
 
-import { uiAttr, uiHtml } from '@core/security/uiHtml.ts';
+import { uiHtml } from '@core/security/uiHtml.ts';
 import { PLUGINS_ACTION_CLONE_START } from '@features/plugins/contracts/pluginActionIds.ts';
 
 const CLONE_PLUGIN_MODAL_ID = 'clone-plugin-modal';
@@ -28,20 +28,12 @@ const createClonePluginModalElement = (): HTMLElement => {
         uiHtml`
             <div id="${modalUiId(modalId, 'progress-container')}" class="ui-operation-progress-list clone-progress-container"></div>
             <div id="${modalUiId(modalId, 'plugin-info')}"></div>
-            <div id="${modalUiId(modalId, 'name-input-container')}" class="plugin-clone-name-input u-hidden">
-                <input
-                    type="text"
-                    id="${modalUiId(modalId, 'name-input')}"
-                    class="form-input"
-                    placeholder="${uiAttr(i18n.t('plugins.modal.clonePlugin.namePlaceholder'))}"
-                / data-modal-localize="placeholder">
-            </div>
         `,
         { className: 'modal-body--sectioned' }
     );
     const footer = renderSplitModalFooter({
         left: renderModalFooterCloseButton({ modalId, text: i18n.t('plugins.modal.clonePlugin.close') }),
-        right: renderModalFooterActionButton({ id: modalUiId(modalId, 'start'), text: i18n.t('plugins.modal.clonePlugin.clone'), action: PLUGINS_ACTION_CLONE_START, variant: 'warning' })
+        right: renderModalFooterActionButton({ id: modalUiId(modalId, 'start'), text: i18n.t('plugins.modal.clonePlugin.clone'), action: PLUGINS_ACTION_CLONE_START, variant: 'warning', disabled: true })
     });
     return createModalElement({
         id: modalId,
@@ -56,7 +48,7 @@ const createClonePluginModalElement = (): HTMLElement => {
 const clonePluginModalDefinition: ModalDefinition = Object.freeze({
     id: CLONE_PLUGIN_MODAL_ID,
     layout: 'md',
-    initialFocusSelector: modalUiSelector(CLONE_PLUGIN_MODAL_ID, 'start'),
+    initialFocusSelector: modalUiSelector(CLONE_PLUGIN_MODAL_ID, 'plugin-toggle'),
     createElement: (_options: ModalCreationOptions): HTMLElement => createClonePluginModalElement()
 });
 

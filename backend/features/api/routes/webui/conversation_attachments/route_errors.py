@@ -7,6 +7,7 @@ from typing import NoReturn
 
 from fastapi import Request
 
+from core.concurrency.cancellation import TaskCancelledError
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import (
     ConflictError,
@@ -36,21 +37,23 @@ def raise_attachment_route_error(
     *,
     already_logged: bool = False,
 ) -> NoReturn:
+    if isinstance(exception, TaskCancelledError):
+        raise_api_error(request, 499, "cancelled", "Request cancelled.")
     if isinstance(exception, ConflictError):
         raise_conflict(request, str(exception))
     if isinstance(exception, ValidationError):
         raise_invalid_request(request, str(exception))
     if isinstance(exception, InsufficientDiskSpaceError | PayloadTooLargeError):
-        status_code, error_type, message, detail_message, headers = resolve_upload_api_error(
+        status_code, error_type, message, _, headers = resolve_upload_api_error(
             exception,
             default_server_message="Attachment upload failed.",
         )
-        _ = detail_message
         raise_api_error(
             request,
             status_code,
             error_type,
             message,
+            extra=dict(exception.public_details) if exception.public_details else None,
             headers=dict(headers) if headers is not None else None,
         )
     if isinstance(exception, FileStorageSecurityError):

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import StateError, ValidationError
+from core.hardware.device_identity import create_device_id
 from core.hardware.gpu_identity_normalization import observed_pci_bdf_components
 from core.hardware.gpu_physical_identity import (
     GPUPhysicalBindingState,
@@ -21,7 +22,6 @@ from hardware.gpu_inventory.physical_binding import (
     match_gpu_physical_identity,
     resolve_gpu_physical_binding,
 )
-from hardware.operations import create_device_id
 from hardware.vendors.nvidia.command_physical_binding import acquire_nvidia_command_roster
 
 if TYPE_CHECKING:
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from hardware.vendors.nvidia.command_physical_binding import (
         NvidiaCommandDevice,
     )
-    from hardware.vendors.nvidia.internal_protocols import (
+    from hardware.vendors.nvidia.nvapi.internal_protocols import (
         NvApiBusFunctionProtocol,
         NvApiEnumPhysicalGpusFunctionProtocol,
     )
@@ -66,13 +66,7 @@ def acquire_nvapi_physical_binding(
     if target.vendor.casefold() != "nvidia":
         raise ValidationError("NvAPI binding requires a NVIDIA physical target.")
     physical_roster = acquire_nvidia_command_roster(executor, executable=executable)
-    target_entry: JSONDict = {
-        "device_id": target.device_id,
-        "type": target.vendor,
-        "uuid": target.identity.uuid,
-        "pci_bdf_full": target.identity.pci_bdf_full,
-        "pci_bdf_observations": list(target.pci_bdf_observations),
-    }
+    target_entry = gpu_physical_device_observations(target)
     physical_buses: list[int] = []
     candidates: list[JSONDict] = []
     selected_buses: list[int] = []

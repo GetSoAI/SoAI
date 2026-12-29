@@ -6,12 +6,13 @@ from __future__ import annotations
 import math
 import os
 from collections.abc import Callable
-from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ConfigurationError, ValidationError
 from core.logging.protocols import LoggerProtocol
+from core.validation.coercion import coerce_int_from_numberish
 from core.validation.integers import is_strict_int
+from core.validation.numbers import coerce_float_from_json
 
 if TYPE_CHECKING:
     from core.config.protocols import ConfigValue
@@ -35,19 +36,15 @@ def _coerce_int_value(value: NumericCoercible) -> int:
         return int(value)
     if isinstance(value, int):
         return value
-    if isinstance(value, float):
-        if not math.isfinite(value):
+    if isinstance(value, float | str):
+        parsed = coerce_int_from_numberish(value)
+        if parsed is not None:
+            return parsed
+        if isinstance(value, float):
             raise ValidationError("Float value must be finite.")
-        return int(value)
-    if isinstance(value, str):
-        stripped = value.strip()
-        if not stripped:
+        if not value.strip():
             raise ValidationError("String value is empty.")
-        try:
-            parsed = Decimal(stripped)
-        except InvalidOperation as exception:
-            raise ValidationError("String value is not a valid number.") from exception
-        return int(parsed)
+        raise ValidationError("String value is not a valid number.")
     if isinstance(value, os.PathLike):
         return _coerce_int_value(os.fspath(value))
     raise TypeError(f"Unsupported numeric value type: {type(value).__name__}")
@@ -56,16 +53,15 @@ def _coerce_int_value(value: NumericCoercible) -> int:
 def _coerce_float_value(value: NumericCoercible) -> float:
     if isinstance(value, bool):
         raise ValidationError("Boolean value is not a valid number.")
-    if isinstance(value, int | float):
-        return float(value)
-    if isinstance(value, str):
-        stripped = value.strip()
-        if not stripped:
-            raise ValidationError("String value is empty.")
-        try:
-            return float(stripped)
-        except ValueError as exception:
-            raise ValidationError("String value is not a valid number.") from exception
+    if isinstance(value, int | float | str):
+        parsed = coerce_float_from_json(value, default=None, allow_nonfinite=True)
+        if parsed is None:
+            if isinstance(value, str):
+                if not value.strip():
+                    raise ValidationError("String value is empty.")
+                raise ValidationError("String value is not a valid number.")
+            raise ValidationError("Number is outside the float range.")
+        return parsed
     if isinstance(value, os.PathLike):
         return _coerce_float_value(os.fspath(value))
     raise TypeError(f"Unsupported numeric value type: {type(value).__name__}")
@@ -135,7 +131,7 @@ def _coerce_strict_config_int_value(value: NumericCoercible) -> int:
     raise TypeError(f"Unsupported integer value type: {type(value).__name__}")
 
 
-def resolve_default_numeric[Numeric: int | float](
+def resolve_default_numeric[Numeric: (int, float)](
     default_value: NumericCoercible,
     *,
     minimum: Numeric,
@@ -149,10 +145,10 @@ def resolve_default_numeric[Numeric: int | float](
     except (TypeError, ValidationError, ValueError) as exception:
         name = label or "value"
         raise ConfigurationError(f"Default {name} must be a valid {description}.") from exception
-    if float(resolved_default) < float(minimum):
+    if resolved_default < minimum:
         name = label or "value"
         raise ConfigurationError(f"Default {name} must be >= {minimum}.")
-    if maximum is not None and float(resolved_default) > float(maximum):
+    if maximum is not None and resolved_default > maximum:
         name = label or "value"
         raise ConfigurationError(f"Default {name} must be <= {maximum}.")
     return resolved_default
@@ -202,7 +198,7 @@ def coerce_positive_float(
     )
 
 
-def coerce_positive_numeric[Numeric: int | float](
+def coerce_positive_numeric[Numeric: (int, float)](
     value: NumericCoercible,
     *,
     default: Numeric,
@@ -230,12 +226,12 @@ def coerce_positive_numeric[Numeric: int | float](
         if logger:
             logger.warning(message)
         raise ValidationError(message) from exception
-    if float(numeric) < float(minimum):
+    if numeric < minimum:
         message = invalid_message(value, label)
         if logger:
             logger.warning(message)
         raise ValidationError(message)
-    if maximum is not None and float(numeric) > float(maximum):
+    if maximum is not None and numeric > maximum:
         name = label or "value"
         if logger:
             logger.warning(

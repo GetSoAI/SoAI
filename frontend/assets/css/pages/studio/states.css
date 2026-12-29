@@ -1,0 +1,334 @@
+/* SoAI - Studio visibility, loading, empty and notice states [frontend/assets/css/pages/studio/states.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer pages {
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.ui-status-badge, .studio-restore-loading, .studio-pane-section, .studio-outputs, .studio-reference-upload)[hidden] {
+        display: none;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-model-facts-host, .studio-job-notices, .studio-history-actions, .studio-history-footer, .studio-generate-summary-model):empty {
+        display: none;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) img:not([src]) {
+        visibility: hidden;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-restore-loading, .studio-output-viewer-loading, .studio-output-media-loading, .studio-reference-upload) {
+        position: absolute;
+        inset: 0;
+        z-index: var(--z-raised);
+        display: grid;
+        place-items: center;
+        pointer-events: none;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output-frame:where(:not(:has(> .studio-output-open > [data-media-load-state='loading'])), :has(> [data-studio-ref='pending'])) > .studio-output-media-loading,
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-output:where(:has(> .studio-output-viewer-loading)) .studio-output-media-loading {
+        display: none;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-composer-fields:has(> .studio-loading) {
+        display: grid;
+        place-items: center;
+        min-block-size: 100%;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-list > .studio-history-loading:only-child {
+        margin-block: auto;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-history-loading.loading-container, .studio-loading.loading-container, .studio-history-end) {
+        color: var(--text-tertiary);
+        font-size: var(--font-size-xs);
+        font-weight: var(--font-weight-regular);
+        letter-spacing: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-history-loading, .studio-loading).loading-container {
+        padding: var(--space-6);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-loading.studio-loading-chip {
+        gap: var(--space-2);
+        padding: var(--space-2) var(--space-4);
+        color: var(--text-primary);
+    }
+
+    @container ui-viewport (width <= 720px) {
+        :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-composer-fields:has(> .studio-loading), .studio-pane-section--results:has(.studio-restore-loading:not([hidden]), .studio-placeholder > .studio-loading), .studio-history-list:has(> .studio-history-loading)) {
+            min-block-size: min(12rem, 50svb);
+        }
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-history-loading, .studio-loading, .studio-history-footer) .loading-text {
+        color: inherit;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-history-loading, .studio-loading) .loading-spinner {
+        --soai-spinner-stroke: var(--border-width-1);
+        width: var(--control-icon-size);
+        height: var(--control-icon-size);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-skeleton-line {
+        display: block;
+        block-size: 0.75rem;
+        inline-size: 70%;
+        border-radius: var(--border-radius-inset);
+        background: linear-gradient(90deg, var(--glass-surface-light), color-mix(in srgb, var(--glass-surface-light) 40%, transparent), var(--glass-surface-light));
+        opacity: 0.8;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-inline-notice.form-disclaimer {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        margin-block-start: var(--space-2);
+        gap: var(--space-2);
+        font-size: var(--font-size-sm);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-inline-notice.form-disclaimer[hidden] {
+        display: none;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-setup-notice-copy {
+        flex: 1 1 min(100%, 10rem);
+        min-inline-size: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-setup-notice-actions {
+        flex: 0 0 auto;
+        margin-inline-start: auto;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-notice.form-disclaimer {
+        margin-top: 0;
+        font-size: var(--font-size-sm);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-notice[data-has-action='true'] {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-2) var(--space-3);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-notice[data-has-action='true'] > span {
+        flex: 1 1 min(100%, 14rem);
+        min-inline-size: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-job-notice[data-has-action='true'] > .ui-button {
+        margin-inline-start: auto;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-error.form-disclaimer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-3);
+        inline-size: 100%;
+        margin: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-empty.ui-empty-state--simple {
+        margin-block: auto;
+        padding: var(--space-6) var(--space-4);
+        text-align: center;
+        font-size: var(--font-size-sm);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-placeholder {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: var(--space-4);
+        padding: var(--space-6) var(--space-2);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-placeholder--empty {
+        gap: 0;
+        justify-content: center;
+        min-block-size: 26rem;
+        text-align: center;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-examples {
+        inline-size: 100%;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-examples-track {
+        position: relative;
+        inset-block-start: 50%;
+        display: grid;
+        grid-template-rows: minmax(0, 1fr);
+        transition: grid-template-rows var(--duration-350) var(--ease-emphasized);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-examples[inert] .studio-examples-track {
+        grid-template-rows: minmax(0, 0fr);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-examples-content {
+        display: grid;
+        align-self: start;
+        grid-template-columns: minmax(0, 1fr);
+        padding-block-start: var(--space-6);
+        translate: 0 -50%;
+        transition:
+            translate var(--duration-350) var(--ease-emphasized),
+            opacity var(--duration-350) var(--ease-emphasized),
+            visibility var(--duration-350) allow-discrete;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-examples[inert] .studio-examples-content {
+        translate: calc(-100% * var(--dir-sign)) -50%;
+        opacity: 0;
+        visibility: hidden;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-examples-set {
+        display: flex;
+        grid-area: 1 / 1;
+        justify-content: center;
+        min-inline-size: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-examples[data-studio-examples-fade] .studio-examples-set, .studio-empty-subtitle-text) {
+        transition:
+            opacity var(--duration-150) var(--ease-out) var(--duration-200),
+            visibility 0s var(--duration-200);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-examples[data-studio-examples-fade] .studio-examples-set[inert], .studio-empty-subtitle-text[inert]) {
+        transition:
+            opacity var(--duration-150) var(--ease-out),
+            visibility 0s var(--duration-150);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-examples-set, .studio-empty-subtitle-text)[inert] {
+        opacity: 0;
+        visibility: hidden;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-results-list > .studio-placeholder:is(:only-child, :has(+ .studio-placeholder[data-presence-state='exiting']), [data-presence-state='exiting']:has(+ .studio-placeholder)) {
+        margin-block: auto;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-placeholder :is(.ui-empty-state, .form-disclaimer) {
+        width: min(100%, 34rem);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-placeholder .form-disclaimer {
+        margin-top: 0;
+        text-align: center;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-placeholder .ui-empty-state__actions {
+        margin-top: var(--space-3);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-placeholder .ui-empty-state__actions a.ui-button {
+        gap: var(--space-2);
+        text-decoration: none;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-empty-header {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: var(--space-2);
+        max-inline-size: 30rem;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-empty-title-row {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: var(--space-3);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-empty-icon {
+        display: block;
+        inline-size: 2.5rem;
+        block-size: 2.5rem;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-empty-icon svg {
+        width: 100%;
+        height: 100%;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-empty-icon svg path:first-child {
+        stroke: var(--text-secondary);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-empty-icon svg path:not(:first-child) {
+        stroke: var(--accent-green);
+        fill: var(--accent-green);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-placeholder .ui-collection-empty__icon svg {
+        width: 1.75rem;
+        height: 1.75rem;
+        color: var(--accent-primary);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-empty-heading {
+        margin: 0;
+        font-size: var(--font-size-xl);
+        font-weight: var(--font-weight-medium);
+        color: var(--text-primary);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-empty-subtitles {
+        display: grid;
+        margin: 0;
+        font-size: var(--font-size-sm);
+        color: var(--text-secondary);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-empty-subtitle-text {
+        grid-area: 1 / 1;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-examples-track, .studio-examples-content, .studio-examples[data-studio-examples-fade] .studio-examples-set, .studio-empty-subtitle-text)[inert],
+        :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-examples-track, .studio-examples-content, .studio-examples[data-studio-examples-fade] .studio-examples-set, .studio-empty-subtitle-text) {
+            transition: none;
+        }
+    }
+
+    :where(body.reduce-motions) :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-examples-track, .studio-examples-content, .studio-examples[data-studio-examples-fade] .studio-examples-set, .studio-empty-subtitle-text)[inert],
+    :where(body.reduce-motions) :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-examples-track, .studio-examples-content, .studio-examples[data-studio-examples-fade] .studio-examples-set, .studio-empty-subtitle-text) {
+        transition: none;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        :where(body:not(.reduce-motions)) :where([data-section='studio'], [data-page-scope='studio']) .studio-skeleton-line {
+            animation: soai-running-surface-pulse var(--duration-2000) var(--ease-in-out) infinite;
+        }
+
+        :where(body:not(.reduce-motions)) :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-restore-loading, .studio-reference-upload) {
+            transition:
+                opacity var(--transition-fast),
+                display var(--transition-fast) allow-discrete;
+        }
+
+        :where(body:not(.reduce-motions)) :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-restore-loading, .studio-reference-upload)[hidden] {
+            opacity: 0;
+        }
+
+        :where(body:not(.reduce-motions)) :where([data-section='studio'], [data-page-scope='studio']) .studio-pane-section {
+            transition: opacity var(--transition-fast);
+        }
+
+        @starting-style {
+            :where(body:not(.reduce-motions)) :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-restore-loading, .studio-reference-upload, .studio-pane-section):not([hidden]) {
+                opacity: 0;
+            }
+        }
+    }
+}

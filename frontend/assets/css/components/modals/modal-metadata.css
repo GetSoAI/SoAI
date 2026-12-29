@@ -1,0 +1,53 @@
+/* SoAI - Shared modal metadata sections [frontend/assets/css/components/modals/modal-metadata.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    [data-soai-modal-root='true'].modal-metadata .message-info-section {
+        padding: var(--space-3);
+        border-bottom: var(--border-width-1) solid var(--glass-border-strong);
+    }
+
+    [data-soai-modal-root='true'].modal-metadata .message-info-section:last-child {
+        border-bottom: none;
+    }
+
+    [data-soai-modal-root='true'].modal-metadata .message-info-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+        gap: var(--space-3);
+    }
+
+    [data-soai-modal-root='true'].modal-metadata .message-info-row {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+        padding: var(--space-2) var(--space-3);
+        border: none;
+    }
+
+    [data-soai-modal-root='true'].modal-metadata .message-info-value {
+        font-size: var(--font-size-sm);
+        color: var(--text-primary);
+        word-break: break-word;
+    }
+
+    [data-soai-modal-root='true'].modal-metadata .message-info-value--error {
+        color: var(--status-red);
+    }
+
+    [data-soai-modal-root='true'].modal-metadata .message-info-value--success {
+        color: var(--status-green);
+    }
+
+    [data-soai-modal-root='true'].modal-metadata .message-info-value--warning {
+        color: var(--status-orange);
+    }
+
+    [data-soai-modal-root='true'].modal-metadata :is(h4.message-info-section-title, dl.message-info-grid, dd.message-info-value) {
+        margin: 0;
+    }
+
+    [data-soai-modal-root='true'].modal-metadata .message-info-row[data-metadata-full-width] {
+        grid-column: 1 / -1;
+    }
+}

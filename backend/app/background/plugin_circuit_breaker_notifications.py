@@ -14,12 +14,14 @@ from core.events.types_base import Event
 from core.events.types_plugins import CircuitBreakerStateChangedEvent
 from core.logging.trace import get_logger
 from core.notifications.notification_contracts import (
-    PLUGIN_CIRCUIT_BREAKER_NOTIFICATION_SOURCE,
     NotificationLinkType,
     NotificationTemplateId,
     NotificationType,
 )
 from core.notifications.notification_record_models import NotificationLink
+from core.notifications.notification_source_visibility import (
+    PLUGIN_CIRCUIT_BREAKER_NOTIFICATION_SOURCE,
+)
 from core.notifications.notification_text_models import notification_text_from_template
 from core.notifications.protocols_database import DatabaseNotificationsProtocol
 from core.plugins.protocols_database import DatabasePluginsProtocol

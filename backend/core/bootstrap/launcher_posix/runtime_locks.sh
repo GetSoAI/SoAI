@@ -2,6 +2,40 @@
 # SoAI - POSIX launcher runtime installation lock coordination [backend/core/bootstrap/launcher_posix/runtime_locks.sh]
 # SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+soai_managed_runtime__recovery_python() {
+    local recovery_root="$1"
+    local control_python="${2:-}"
+    local runtime_path="${SOAI_VENV_PATH:-${recovery_root}/soai_main_venv}"
+    case "$runtime_path" in
+        /*) ;;
+        *) runtime_path="${SCRIPT_DIR}/${runtime_path}" ;;
+    esac
+    local installed_python="${runtime_path}/bin/python"
+    local system_python=""
+    system_python="$(command -v python3 || true)"
+    local candidate
+    for candidate in "$installed_python" "${recovery_root}/soai_main_venv/bin/python" "$control_python" "$system_python"; do
+        if [ -n "$candidate" ] && [ -x "$candidate" ] \
+            && "$candidate" -S -c 'import sys; raise SystemExit(sys.version_info < (3, 13))' >/dev/null 2>&1; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+    done
+    soai_managed_runtime__die "Verified ownership recovery requires Python 3.13 or later. Repair the managed interpreter or provide a supported python3, then retry; lock evidence was preserved." || return 1
+}
+
+soai_managed_runtime__recover_abandoned_reservations() {
+    local recovery_root="${1:-$SCRIPT_DIR}"
+    local recovery_locks="${SOAI_LOCKS_PATH:-${recovery_root}/data/state/locks}"
+    if [ "$recovery_root" != "$SCRIPT_DIR" ]; then
+        recovery_locks="${recovery_root}/data/state/locks"
+    fi
+    local recovery_python
+    recovery_python="$(soai_managed_runtime__recovery_python "$recovery_root" "${SOAI_INSTALL_CONTROL_PYTHON:-}")" || return 1
+    PYTHONPATH="${SCRIPT_DIR}/backend" PYTHONDONTWRITEBYTECODE=1 SOAI_LOCKS_PATH="$recovery_locks" \
+        "$recovery_python" -S -m app.cli.installation_reservation_recovery --base-path "$recovery_root"
+}
+
 soai_managed_runtime__refresh_lock_wait_state() {
     local lock_dir="$1"
     local pid_file="$2"
@@ -12,59 +46,40 @@ soai_managed_runtime__refresh_lock_wait_state() {
         SOAI_MANAGED_RUNTIME_LOCK_MISSING_PID_SEEN_TS=""
         return 1
     fi
-    if [ -f "$pid_file" ]; then
-        local existing_pid
-        existing_pid="$(cat "$pid_file" 2>/dev/null || true)"
-        if [ -n "$existing_pid" ] && ! kill -0 "$existing_pid" >/dev/null 2>&1; then
-            rm -f "$pid_file" >/dev/null 2>&1 || true
-            rmdir "$lock_dir" >/dev/null 2>&1 || true
-            SOAI_MANAGED_RUNTIME_LOCK_MISSING_PID_SEEN_TS=""
-            return 1
-        fi
-        if [ -n "$existing_pid" ]; then
-            SOAI_MANAGED_RUNTIME_LOCK_MISSING_PID_SEEN_TS=""
-            return 0
-        fi
-        if [ -z "$missing_pid_seen_ts" ]; then
-            SOAI_MANAGED_RUNTIME_LOCK_MISSING_PID_SEEN_TS="$now_ts"
-            return 0
-        fi
-        if [ $((now_ts - missing_pid_seen_ts)) -ge 5 ]; then
-            rm -f "$pid_file" >/dev/null 2>&1 || true
-            rmdir "$lock_dir" >/dev/null 2>&1 || true
-            SOAI_MANAGED_RUNTIME_LOCK_MISSING_PID_SEEN_TS=""
-            return 1
-        fi
-        return 0
-    fi
     if [ -z "$missing_pid_seen_ts" ]; then
         SOAI_MANAGED_RUNTIME_LOCK_MISSING_PID_SEEN_TS="$now_ts"
-        return 0
-    fi
-    if [ $((now_ts - missing_pid_seen_ts)) -ge 5 ]; then
-        rmdir "$lock_dir" >/dev/null 2>&1 || true
-        SOAI_MANAGED_RUNTIME_LOCK_MISSING_PID_SEEN_TS=""
-        return 1
     fi
     return 0
 }
 
 soai_managed_runtime__acquire_lock_dir() {
     local lock_dir="$1"
+    local recovery_root="${2:-$SCRIPT_DIR}"
+    local next_recovery_timestamp=0
     local pid_file="${lock_dir}/pid"
     local start_ts
     start_ts="$(date +%s)"
     local missing_pid_seen_ts=""
     while true; do
-        if mkdir "$lock_dir" >/dev/null 2>&1; then
-            if ! printf "%s\n" "$$" > "$pid_file"; then
-                rmdir "$lock_dir" >/dev/null 2>&1
+        if mkdir -m 700 "$lock_dir" >/dev/null 2>&1; then
+            if ! printf "%s\n" "$$" > "$pid_file" || ! chmod 600 "$pid_file"; then
+                if ! rm -f "$pid_file" || ! rmdir "$lock_dir" >/dev/null 2>&1; then
+                    soai_managed_runtime__die "Failed to clean up incomplete lock: ${lock_dir}" || return 1
+                fi
                 soai_managed_runtime__die "Failed to write lock pid file: ${pid_file}" || return 1
             fi
             return 0
         fi
         local now_ts
         now_ts="$(date +%s)"
+        if [ "${lock_dir##*/}" = "soai.managed_runtime.lock.d" ] && [ -d "$lock_dir" ]; then
+            soai_managed_runtime__recover_abandoned_reservations "$recovery_root" || return 1
+        elif { [ "${lock_dir##*/}" = "soai.install.lock.d" ] \
+            || [ "${lock_dir##*/}" = "soai.runtime.lock.d" ]; } \
+            && [ -d "$lock_dir" ] && [ "$now_ts" -ge "$next_recovery_timestamp" ]; then
+            soai_managed_runtime__recover_abandoned_reservations "$recovery_root" || return 1
+            next_recovery_timestamp=$((now_ts + 15))
+        fi
         if ! soai_managed_runtime__refresh_lock_wait_state "$lock_dir" "$pid_file" "$now_ts" "$missing_pid_seen_ts"; then
             missing_pid_seen_ts="$SOAI_MANAGED_RUNTIME_LOCK_MISSING_PID_SEEN_TS"
             continue
@@ -111,17 +126,7 @@ soai_managed_runtime__lock_dir_has_live_owner() {
     if [ ! -d "$lock_dir" ]; then
         return 1
     fi
-    if [ ! -f "$pid_file" ]; then
-        return 0
-    fi
-    local existing_pid
-    existing_pid="$(cat "$pid_file" 2>/dev/null || true)"
-    if [ -n "$existing_pid" ] && kill -0 "$existing_pid" >/dev/null 2>&1; then
-        return 0
-    fi
-    rm -f "$pid_file" >/dev/null 2>&1
-    rmdir "$lock_dir" >/dev/null 2>&1
-    return 1
+    return 0
 }
 
 soai_managed_runtime__wait_for_lock_dir_clear() {

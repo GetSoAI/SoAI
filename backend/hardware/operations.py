@@ -25,7 +25,6 @@ if TYPE_CHECKING:
 
 __all__ = (
     "can_emit_events",
-    "create_device_id",
     "schedule_event_bus_publish",
     "sum_vram_gb",
 )
@@ -34,15 +33,6 @@ OPERATION_HARDWARE_OPERATIONS_DISPATCH_EVENT = "hardware.operations.dispatch_eve
 OPERATION_HARDWARE_OPERATIONS_SCHEDULE_EVENT_BUS_PUBLISH = (
     "hardware.operations.schedule_event_bus_publish"
 )
-
-
-def create_device_id(prefix: str, primary: str | float | None) -> str:
-    if primary is None:
-        raise ValidationError(f"{prefix} device identifier is missing.")
-    token = str(primary).strip()
-    if not token:
-        raise ValidationError(f"{prefix} device identifier is empty.")
-    return f"{prefix}:{token.lower()}"
 
 
 def sum_vram_gb(gpu_info: JSONDict | None) -> float:

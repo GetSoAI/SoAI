@@ -1,8 +1,9 @@
 /* SoAI - Chat feature inline activity preview patching [frontend/assets/ts/features/chat/message/messageview/inlineActivityPreviewPatching.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { COLLAPSED_LOADING_SUMMARY_SELECTOR } from '@features/chat/message/messageview/loadingActivityCollapsePolicy.ts';
 import { haveEqualChildNodes, syncAttribute, syncClass } from '@core/dom/patching.ts';
-import { STREAMED_PREVIEW_ATTRIBUTE_NAMES } from '@features/chat/message/messageview/inlineActivityText.ts';
+import { isCompletedThinkingPreview, STREAMED_PREVIEW_ATTRIBUTE_NAMES } from '@features/chat/message/messageview/inlineActivityText.ts';
 import { resolveHeaderChildren, resolveInlineActivityPreviewText } from '@features/chat/message/messageview/inlineActivityHeaderChildrenDomOps.ts';
 
 const STREAMED_PREVIEW_SYNCED_ATTRIBUTE_NAMES = [STREAMED_PREVIEW_ATTRIBUTE_NAMES.root, STREAMED_PREVIEW_ATTRIBUTE_NAMES.status, STREAMED_PREVIEW_ATTRIBUTE_NAMES.latest, STREAMED_PREVIEW_ATTRIBUTE_NAMES.revealAt];
@@ -23,6 +24,13 @@ const haveSameClassSet = (left: HTMLElement, right: HTMLElement): boolean => {
 
 const isStreamedPreviewNode = (preview: HTMLElement | null): preview is HTMLElement => {
     return preview?.getAttribute(STREAMED_PREVIEW_ATTRIBUTE_NAMES.root) === 'true';
+};
+
+export const retainsStreamedPreviewText = (existing: HTMLElement | null, created: HTMLElement | null): boolean => {
+    if (!isStreamedPreviewNode(existing) || !isStreamedPreviewNode(created)) return false;
+    const status = created.getAttribute(STREAMED_PREVIEW_ATTRIBUTE_NAMES.status);
+    if (status === 'running') return !existing.closest(COLLAPSED_LOADING_SUMMARY_SELECTOR);
+    return isCompletedThinkingPreview(created) && Boolean(created.getAttribute(STREAMED_PREVIEW_ATTRIBUTE_NAMES.latest));
 };
 
 const patchStreamedPreview = (existingPreview: HTMLElement, createdPreview: HTMLElement): boolean => {
@@ -46,8 +54,7 @@ const patchStreamedPreview = (existingPreview: HTMLElement, createdPreview: HTML
     if (syncClass(existingText, createdText)) {
         changed = true;
     }
-    const status = createdPreview.getAttribute(STREAMED_PREVIEW_ATTRIBUTE_NAMES.status);
-    if (status === 'running') {
+    if (retainsStreamedPreviewText(existingPreview, createdPreview)) {
         return changed;
     }
     if (syncAttribute({ target: existingPreview, source: createdPreview, name: STREAMED_PREVIEW_ATTRIBUTE_NAMES.visible })) {

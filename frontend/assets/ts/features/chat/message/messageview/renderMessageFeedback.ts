@@ -7,6 +7,13 @@ import { isJsonObject } from '@core/types/jsonValues.ts';
 import { resolveAssistantOutputNoticeText } from '@features/chat/message/assistantOutputNotice.ts';
 import { renderMessageError, renderMessageOutputNotice } from '@features/chat/message/messageview/renderCallDetails.ts';
 import type { ChatMessageRenderHost } from '@features/chat/message/messageview/types.ts';
+import type { ConversationInputFailure } from '@core/api/contracts/chatQueueDraftContracts.ts';
+import { formatConversationInputFailure } from '@features/chat/conversationinputs/conversationInputFailurePresentation.ts';
+
+const renderInputFailureFeedback = (host: ChatMessageRenderHost, failure: ConversationInputFailure): string => {
+    const message = formatConversationInputFailure(failure);
+    return failure.state === 'failed' ? renderMessageError(host, message, null) : renderMessageOutputNotice(host, message);
+};
 
 const renderMessageFeedback = (host: ChatMessageRenderHost, message: ChatMessage): string => {
     const errorText = resolveLoadingActivityErrorText(message);
@@ -19,4 +26,4 @@ const renderMessageFeedback = (host: ChatMessageRenderHost, message: ChatMessage
     return notice ? renderMessageOutputNotice(host, notice) : '';
 };
 
-export { renderMessageFeedback };
+export { renderInputFailureFeedback, renderMessageFeedback };

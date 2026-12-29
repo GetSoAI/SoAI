@@ -4,6 +4,7 @@
 import { isHttpRequestError } from '@core/api/jsonRequestGate.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { toTrimmedString } from '@core/normalize.ts';
+import { showOperationFailureNotification } from '@core/ui/notifications/operationFailure.ts';
 import type { ContentPreviewReasonCode } from '@features/chat/contentPreviewContracts.ts';
 
 type RemoteLinkPreviewFailureReason = 'upstream_not_found' | 'upstream_gone' | 'invalid_reference' | 'request_failed';
@@ -43,6 +44,19 @@ const resolveInlinePreviewRequestFailure = (error: Error, options: { openFilesFo
         reasonCode: 'request_failed',
         openFilesFolderSettings: false
     };
+};
+
+const reportInlinePreviewRequestFailure = (error: Error, showNotification: (message: string, type: 'error') => void): void => {
+    showOperationFailureNotification({
+        error,
+        fallbackMessage: resolveInlinePreviewRequestFailure(error).message,
+        statusMessages: {
+            forbidden: () => i18n.t('chat.inlinePreviews.accessDeniedMessage'),
+            missing: () => i18n.t('chat.inlinePreviews.notFoundMessage'),
+            precondition: () => i18n.t('chat.inlinePreviews.unavailableMessage')
+        },
+        showNotification
+    });
 };
 
 const resolveAbsolutePathsPreviewFailure = (errorCode: string | null): InlinePreviewRequestFailure => {
@@ -105,5 +119,5 @@ const resolveRemoteLinkPreviewFailureReason = (error: Error): RemoteLinkPreviewF
     return 'request_failed';
 };
 
-export { resolveInlinePreviewRequestFailure, resolveAbsolutePathsPreviewFailure, resolveRemoteLinkPreviewFailureReason };
+export { reportInlinePreviewRequestFailure, resolveInlinePreviewRequestFailure, resolveAbsolutePathsPreviewFailure, resolveRemoteLinkPreviewFailureReason };
 export type { InlinePreviewRequestFailure, RemoteLinkPreviewFailureReason };

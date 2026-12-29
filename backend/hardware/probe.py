@@ -43,6 +43,10 @@ from hardware.internal_protocols import (
 from hardware.operations import sum_vram_gb
 from hardware.vendors.amd.capabilities import sync_get_amd_capabilities
 from hardware.vendors.intel.capabilities import sync_get_intel_capabilities
+from hardware.vendors.nvidia.discovery import (
+    NVIDIA_PRODUCT_BRAND_PROBE_STATE,
+    NvidiaSmiBrandProbeState,
+)
 from hardware.vendors.nvidia.metrics import sync_get_nvidia_capabilities
 from hardware.vendors.nvidia.smi import NvidiaSettingsController
 from hardware.vendors.vendor_metadata import resolve_driver_version
@@ -180,17 +184,34 @@ def sync_get_raw_capabilities(
                     )
         if not isinstance(caps_payload, dict):
             continue
-        if vendor_type == NVIDIA_VENDOR and optional_deadline.remaining_seconds() < 1:
+        caps_copy = project_inventory_capability_identity(gpu, caps_payload)
+        brand_probe_state = caps_copy.pop(NVIDIA_PRODUCT_BRAND_PROBE_STATE, None)
+        if vendor_type == NVIDIA_VENDOR and (
+            brand_probe_state is not None or optional_deadline.remaining_seconds() < 1
+        ):
             unfinished_device = gpu.get("device_id")
             if isinstance(unfinished_device, str):
                 unfinished_after.append(unfinished_device)
-            capabilities["error"] = ErrorPublicPayload(
-                code="timeout", message="Optional GPU capability discovery is incomplete."
-            ).to_dict()
-        caps_copy = project_inventory_capability_identity(gpu, caps_payload)
+            if (
+                brand_probe_state == NvidiaSmiBrandProbeState.TIMEOUT
+                or optional_deadline.remaining_seconds() < 1
+            ):
+                capabilities["error"] = ErrorPublicPayload(
+                    code="timeout",
+                    message=(
+                        "NVIDIA product brand query timed out."
+                        if brand_probe_state == NvidiaSmiBrandProbeState.TIMEOUT
+                        else "Optional GPU capability discovery is incomplete."
+                    ),
+                ).to_dict()
+            elif "error" not in capabilities:
+                capabilities["error"] = ErrorPublicPayload(
+                    code="gpu_probe_failed", message="NVIDIA product brand query failed."
+                ).to_dict()
         _apply_inventory_runtime_reasons(caps_copy, gpu, vendor_type)
         driver = resolve_driver_version(compute_drivers, vendor_type)
-        caps_copy["name"] = select_gpu_display_name(gpu.get("name"), caps_copy.get("name")) or str(
+        reported_name = None if gpu.get("reported_name") else caps_copy.get("name")
+        caps_copy["name"] = select_gpu_display_name(gpu.get("name"), reported_name) or str(
             caps_copy.get("name") or gpu.get("name") or "GPU",
         )
         caps_copy["display_name"] = build_device_display_name(caps_copy["name"])

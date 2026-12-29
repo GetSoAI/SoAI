@@ -1,6 +1,145 @@
 
 # SoAI Release Notes
 
+## 2.0.0
+
+SoAI 2.0.0 adds SoAI Studio for creating, editing, and upscaling images, a Translate workspace, private messaging between users, and file conversion in Chat. It also adds one-click vLLM installation on Windows, theme presets and resizable panes, and improves recovery for Chat, model downloads, and application updates.
+
+### Highlights
+
+- Open Studio to create an image from a prompt, edit an existing image, or upscale it with a built-in upscaler or a compatible model. Supported editors let you paint a mask to change part of an image. Studio keeps jobs in History so you can reopen results, compare an edit with its source, or reuse the settings. Images made with local image tools in Chat can also appear there.
+- Open Translate from Dashboard > Quick actions, or add it to the sidebar under Settings > Theme > Sidebar. Choose an eligible local model or a model from a connected provider. You can translate between 276 languages, and SoAI can detect the source language. To keep the text on your server, choose an individual local model.
+- Exchange private messages and files with other users on the same SoAI server. Open the model selector in Chat and select Users to choose a recipient. Private conversations work without installing a model or connecting a provider. Administrators can enable private messaging for regular users under Settings > ACL.
+- Enable the `convert_file` tool in Chat to inspect and convert uploaded or workspace files locally. The agent can explain what a conversion may lose before saving a copy. For example, it can export one worksheet from an Excel workbook as a CSV and warn you about formulas and formatting.
+- Read Chat replies aloud with either of SoAI's built-in English voices, SoAI Voice Female or SoAI Voice Male. Both run locally without a separate download and are available through the OpenAI-compatible speech API.
+- Install vLLM on 64-bit Windows with one click and run models on the CPU or a compatible NVIDIA GPU. SoAI sets up and manages the WSL 2 environment for you. Windows may need to restart after WSL 2 is installed.
+- Change the whole look of the WebUI at once with theme presets under Settings > Theme > Style. You can also choose the interface font and use a short video as the wallpaper.
+- SoAI’s new GPU testing pool includes 20+ GPUs from NVIDIA, AMD, and Intel, spanning integrated graphics, legacy cards, and mixed-vendor multi-GPU systems.
+- SoAI 2.0.0 adds support for verifying software updates signed with ML-DSA-87, a post-quantum digital signature algorithm. Version 2.0.0 itself is signed with Ed25519 so existing installations can verify it. Version 2.0.1 and subsequent releases will use ML-DSA-87.
+
+### Improvements
+
+- Resize split panes by dragging the divider or using the arrow keys while the divider has focus. In desktop Chat, hover over the sidebar toggle to peek at the conversation list, or select it to keep the sidebar open.
+- Open Dashboard > Quick actions > Search for the new Global Search landing page. It shows recent queries, and results can now include Studio jobs.
+- Add the Search or Updates pages to the sidebar from Settings > Theme > Sidebar.
+- Add editable text to Chat sketches and supported images in Files, with eight fonts and controls for size and color. In Files, you can also draw on an image, add shapes, and save your edits as a separate PNG copy.
+- Turn on desktop notifications under Settings > General > Behavior to know when a reply, download, or installation finishes while the SoAI tab is in the background. You can also keep the screen awake during active work. Both are off by default.
+- Dashboard adds Recent chats, a 24-hour chart of requests and tokens in Status, and a recent history view in Throughput.
+- Press and hold a section header in Dashboard, Metrics, or Hardware to move or hide sections.
+- Chat groups consecutive calls to the same tool into one row. You can turn off Group similar activities in Chat configuration.
+- Files keeps a text file's line endings when you save it, and asks before opening a file with an uncertain encoding.
+- SoAI can check for new versions automatically and notify you. This is off by default and never installs an update by itself.
+- Preview SVG and HTML code blocks in the WebUI and switch back to the source code.
+- Ask Chat to crop or resize an image, inspect selected animation frames, or read available image metadata with `read_image`.
+- Images prepared for vision models use an 8 megapixel default limit and JPEG quality 90. SoAI preserves transparency and keeps the configured JPEG quality.
+- Scanned PDFs use 300 DPI for OCR by default. Administrators can adjust the resolution for documents with small print.
+- Models with small context windows can answer requests that fit even when there is not enough room for automatic compaction.
+- Search folders, enter a path, or switch between list and icon views in the folder picker. Browse folders directly when attaching files in Chat or Studio, and press and hold a row to select it in Files and the pickers.
+- Uploads in Chat and Files continue when you switch to another page in the WebUI.
+- When composing an email in Chat, you can now include attachments directly from your workspace or Studio History without downloading and uploading them again.
+- Clone a conversation while a reply is running. The copy includes saved messages, completed tool activity, and ready attachments. The running reply and queued prompts stay with the original conversation.
+- SoAI’s default instructions tell the assistant to delegate to subagents only when you explicitly ask it to.
+- Inference logs use a consistent format that identifies the plugin, model, trace ID, request details, and startup and live parameter groups.
+- Chat’s Message Info shows message and request IDs when available, so you can trace a reply when troubleshooting.
+- Models shows which files are being inspected and explains why a model file couldn’t be imported when a reason is available.
+- When a bundled backend license is available, Manage Backend shows it for review and acceptance before installation.
+- New installations default to 1 concurrent non-persistent plugin backend. Updates preserve your saved limit, which you can adjust from Plugins > Configure concurrent plugins.
+- On macOS, you can preview what will be removed during uninstallation and choose whether to keep your data and plugins.
+- The notification center reports model download results, manual model discovery, indexing results for Chat attachments, and initial or startup backup failures. It warns when storage runs low, a GPU overheats, a model pool cannot serve a request, or an API key nears its quota. It also tells you when backups are overdue, an HTTPS certificate needs renewal, an MCP server cannot be reached, or an administrator changes your password or role. Automation notifications can include a short excerpt of the result.
+- On a new installation with an initialized database, create the first administrator from the command line while SoAI is stopped. This lets you start the service with the account already in place. Complete licensing in the WebUI and create an OpenAI API key on a private connection before exposing `/v1/*` to external traffic.
+- Administrators can set `SOAI_REQUIRE_OPENAI_API_KEY=1` to require API keys for external requests from startup, before the first key is created.
+- The WebUI has a redesigned look across its pages. Buttons, menus, dialogs, and settings controls share a more consistent style, and Chat widgets have a new layout that adapts to the width of the conversation. Moving between pages, panes, and dialogs is smoother, and labels that do not fit show their full text in a tooltip.
+- Menus group related actions and fit narrow windows better. The conversation sidebar and range sliders move more smoothly, and Terminal keeps its controls inside the panel.
+
+#### Performance
+
+- Improved request scheduling and multi-plugin dispatch under heavy load. Stress tests completed 6,000 concurrent chat requests across llama.cpp and vLLM and 5,000+ concurrent embedding requests, with a 100% completion rate. Scheduler testing covered over one million admissions, 250,000 cancellations and 50,000 simultaneous purge attempts.
+- Reduced SoAI Core’s Python dependencies from 147 to 114. OCR now runs directly on managed Tesseract, and audio tags are read with FFprobe.
+- A no-match literal path glob over `backend/` took 0.057 seconds, down from 1.12 seconds, a 95% reduction in scan time.
+- The built-in system prompt is about 30% shorter. With default tools and a short opening message, Chat, Execute, and Plan use about 50% fewer tokens for first-turn overhead. SoAI loads additional tool definitions as needed, leaving more room in the model’s context.
+- When you start a chat in another session, the sidebar can fetch the new conversation directly. With 50 saved chats, the new chat appeared in 83% less time and the WebUI received 98% less conversation data. With 250 saved chats, the reductions were 86% and 99.6%.
+- When a reply streams while you’re reading earlier messages, Chat does less work to preserve your scroll position. In conversations with 500 to 1,000 rendered messages, finding the first visible message took 97% to 99% less time in Chromium and Firefox.
+- Reading a conversation’s queued prompts took 24% to 26% less time in tests with 1,000 to 50,000 saved queue records. Both versions returned the same 10 prompts in the same order.
+- The Hardware process table renders rows as you scroll. When sorting lists of 600 to 1,000 processes, the browser spent about 92% less time on its main thread.
+- The WebUI does less work when a displayed value has not changed. Processing 1,000 repeated updates took 64% to 81% less time for Dashboard status values in Chromium and Firefox, and 93% to 99% less time for a number.
+- Settings loads users and active sessions as you scroll. With 500 users and 500 sessions, the WebUI initially renders 86% fewer records. With 10,000 saved sessions, processing the list while the Users tab is hidden takes 98% less time. Search covers all records without additional server requests.
+- Hardware charts avoid redundant redraws.
+- The OpenAI-compatible API used 70% less backend processing time for a reply streamed in 4,000 chunks. The streamed output was identical. Assembling reasoning fragments took 19% to 27% less time with 1,000 to 4,000 chunks.
+- Logs sends the requested portion of its history. Loading the latest 500 entries from a full 10,000-entry history produced 95% less uncompressed data and used 91% less backend CPU time. The 500 most recent entries matched. Logs also does less layout work when following new entries.
+- Agents can run independent file searches together. Batches of 4 or 8 searches took 45% to 47% less time and returned the same files in the same order.
+- Global Search finds files faster in large workspaces. Tests of Windows and Linux builds returned 200 matches in about 90% less time.
+- Knowledge took 22% to 45% less time to select the same best matches from 30 to 120 search candidates. With a warm index of 1,000 or 10,000 chunks, hybrid search spent 57% to 64% less time on keyword retrieval and returned the same top matches.
+- OCR took about 98% less time on two small images that previously fell back to Tesseract. The extracted text was identical.
+- The backend shares a catalog read across simultaneous requests for the same WebUI model list. With 10 to 100 simultaneous requests, this reduced catalog reads by 90% to 99% while returning the same list to each caller.
+- Virtual-model routing reads member information in batches. Checking 10 models in a pool takes one catalog query, down from 10.
+- SoAI watches supported local model folders for file changes, so newly added models can appear before the next scheduled scan.
+- Paging through large cached snapshots in the browser tools used 66% to 92% less temporary memory. Computing history statistics for 10 tracked metrics used 77% less CPU time.
+- Installer upgrades from SoAI 1.4.2 take 50% less time on Windows and Linux. On Linux, replacing files during an update took 70% less time and wrote 50% less data.
+
+### Fixes
+
+- Fixed race conditions involving request cancellation, plugin shutdown, model changes and execution capacity. Improved WebSocket responsiveness and model discovery under heavy inference workloads.
+- Switching conversations preserves newer drafts. After a connection drops, Chat recovers accepted uploads and queued prompts so you can check what went through before retrying. Streamed replies also display code blocks, diagrams, and footnotes more consistently.
+- Chat displays commentary sent by compatible Responses API models, including progress updates from models that keep their reasoning private.
+- Model downloads follow the selected variant, including all parts of a split model. When the files are saved and discovery is still pending, SoAI shows that distinction so you can check Models before downloading again. Studio and Translate stay accessible after initial setup, including when you remove the last model or provider.
+- Removing a model’s custom display name preserves its saved description.
+- Connection errors for model providers, MCP servers, mail, and calendars give the cause, such as rejected credentials, a rejected certificate, or a server that cannot be reached. Provider setup also identifies incompatible endpoints and shows a separate warning when the provider is saved but its model list fails to refresh.
+- Mail accounts that sign in with OAuth can connect over IMAP.
+- An account that reaches its limit of concurrent automation runs no longer delays automations for other accounts. Runs that did not finish show the reason.
+- Application updates keep verified rollback data until the updated application starts successfully. On Linux and macOS, interrupted installer rollbacks can resume. SoAI also checks available disk space before work such as downloads and installations and identifies the volume that needs space.
+- Hardware avoids stalls when a Windows GPU probe times out and handles telemetry from suspended Radeon GPUs on Linux more accurately.
+- Compatible Chat Completions requests can use Responses upstream while retaining the Chat Completions format for the client. MCP task errors return information suitable for the caller while keeping internal diagnostics in server logs.
+- Knowledge now respects your configured chunk size, overlap, and splitting strategy when indexing uploaded documents. Searches also prioritize exact error-code matches, making it easier to find relevant troubleshooting information.
+- If a configured Knowledge reranker is blocked or fails, search returns the original matches and reports degraded reranking.
+- The calculator handles more symbolic expressions with the correct domains and precision. The unit conversion tool preserves exact values for supported conversions.
+- SoAI preserves custom chat templates, provider options, and output limits when adapting text-generation requests.
+- Interrupted or cancelled Chat turns no longer leave saved replies appearing to run indefinitely.
+- Model parameter editors preserve staged values, including arrays and switches that use the backend default.
+- GPU tuning shows which settings the device supports, validates typed values before applying them, and preserves fractional Intel clock-offset readings.
+- On macOS, SoAI can track process disk activity again.
+- Windows installation handles runtime preparation and cleanup more reliably and preserves runtime files needed for rollback. Application updates on Windows also handle the final migration step more reliably.
+
+SoAI 2.0.0 updates the dependencies and managed backends below. The listed impacts describe the upstream vulnerabilities. Exposure through SoAI has not been established.
+
+| Component | Corrected vulnerabilities and impact |
+|---|---|
+| DOMPurify 3.5.1 | Template sanitization bypasses (CVE-2026-140391 and CVE-2026-144292). |
+| Soup Sieve 4.1 | CPU exhaustion and excessive recursion during CSS selector parsing and matching (CVE-2026-126189 through CVE-2026-126193). |
+| dnspython 2.9.2 | CPU and memory exhaustion when parsing crafted DNS zone files (CVE-2026-128089). |
+| OpenTelemetry API 1.45.2 | CPU exhaustion when parsing malformed `traceparent` headers (CVE-2026-126360). |
+| vLLM 0.33.0 | Code execution, resource exhaustion, permissive cross-origin defaults, request validation, and cache isolation flaws (CVE-2026-94624, CVE-2026-114050, CVE-2026-114053, CVE-2026-114055, CVE-2026-115911 through CVE-2026-115918, and CVE-2026-129356). This release also fixes directory traversal in model configuration (GHSA-qrj2-j723-m6w8). |
+| Ollama 0.40.16 | Model downloads could make requests to internal services or write files outside the model store (CVE-2026-85180 and CVE-2026-103663). |
+
+### Models
+
+- SoAI can run legacy text-generation models such as GPT-2 in text-only chats through a compatible backend, including models without a chat template.
+- The updated llama.cpp plugin adds support for compatible GGUF versions of Qwen4-35B-A3B, Inkling 2 Mini, Inkling 2 Small, Domyn Edge 4B, Zaya1 8B, MiniCPM5-15B-A2.5B, and Amazon Ergo. It also supports text generation with Apertus v1.5 8B and 70B.
+- The updated llama.cpp Embeddings plugin adds support for EmbeddingGemma 2 for local text embeddings.
+- The updated vLLM plugin adds support for models including Reflection Beam 1.0, Muse Spark Open, MiniCPM-V 4.7, and LFM2.5-Embedding-350M on compatible hardware. It also supports local transcription with Qwen3-ASR.
+- The updated Ollama plugin adds support for MiMo V2.6 Distill 9B, Ripple-65B Preview, Nemotron 3.5 Bolt E4B, and Liquid AI's LFM3 family.
+- Studio supports FLUX.2 klein 4B for image generation and editing, Qwen-Image-2.1 and Z-Image Turbo for generation, and Qwen-Image-Edit-2511 for editing on supported Linux x86-64 and Windows x64 systems.
+
+### Plugin updates
+
+- vLLM plugin 2.0.0 adds one-click installation on Windows x64.
+- The vLLM plugin now supports image models, so you can create, edit, and upscale images on your own hardware. Its managed backend release is vLLM 0.33.0.
+- The llama.cpp and llama.cpp Embeddings plugins, both at 1.2.2, use the stable llama.cpp 1.2.0 backend for text inference and embeddings, respectively.
+- Ollama plugin 1.0.4 updates its managed backend to Ollama 0.40.16.
+
+### Upgrade notes
+
+- Update directly to 2.0.0 from any supported 1.x release, including 1.4.2. If you update from 1.x after a later 2.x release is available, install 2.0.0 first, then update again.
+- To update from any 1.x release, do not use the Updates page in the WebUI. Back up your data, then run the 2.0.0 installer over your existing installation. It keeps your accounts, conversations, settings, and models.
+  - Linux: run `curl -fsSL https://soai.to/install/linux | bash`. This updates SoAI in `/opt/soai`.
+  - Windows: run `SoAI-2.0.0-windows-x64-setup.exe` and select your existing installation folder.
+  - macOS: run `curl -fsSL https://soai.to/install/mac | bash`. This updates SoAI in `/Applications/SoAI`.
+  - If SoAI is in another folder on Linux or macOS, stop it, extract the complete 2.0.0 archive to a separate folder, and run its installer with `--target` set to your existing installation folder.
+- When a 1.x release runs as a Linux service, an update started from the WebUI can shut SoAI down without installing the new version. Your data is kept, but SoAI stays offline until you run `sudo systemctl start soai.service`. You can then update with the installer. Starting with 2.0.0, the updater runs separately from the service.
+- Minimum RAM increases from 4 GB to 8 GB for a smoother experience. You can still install and run SoAI with 4 GB or less.
+- All seven plugins bundled with SoAI 2.0.0 require SoAI 2.0.0 or later. If you update plugins manually, update SoAI first.
+- SoAI retires the bundled CTranslate2 plugin in favor of Translate, which works with eligible local language models and models from connected providers. The updater removes recognized, unmodified bundled copies and preserves customized archives, independently named clones, model files, and saved plugin settings.
+- If a saved Chat configuration or automation used Google Custom Search, switch it to an available search tool such as DuckDuckGo, Brave, or SearXNG. Edit the tool selection in Chat or in the automation's schedule.
+
 ## 1.4.2
 
 SoAI 1.4.2 adds split view for working with several pages in one window. It also reduces WebUI and backend overhead, improves GPU monitoring on Windows and Linux, and fixes settings saves, file browsing, terminal cleanup and slow update downloads.

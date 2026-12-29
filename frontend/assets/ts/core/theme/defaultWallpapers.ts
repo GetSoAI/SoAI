@@ -5,9 +5,9 @@ import { resolveAssetPath } from '@core/assetPaths.ts';
 import { isNumber } from '@core/typeGuards.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 
-type DefaultWallpaperId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+type DefaultWallpaperId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
 
-const DEFAULT_WALLPAPER_IDS: readonly DefaultWallpaperId[] = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+const DEFAULT_WALLPAPER_IDS: readonly DefaultWallpaperId[] = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
 
 const isDefaultWallpaperId = (value: JsonValue | null | undefined): value is DefaultWallpaperId => isNumber(value) && DEFAULT_WALLPAPER_IDS.some((id) => id === value);
 

@@ -43,8 +43,6 @@ interface TaskManagerStoreApi {
     getActivePlugins: () => PluginEntry[];
     getStoppablePlugins: () => PluginEntry[];
     getActivePluginCount: () => number;
-    getBlockingPluginCount: () => number;
-    hasBlockingActivity: () => boolean;
     isPersistentStatus: (status: string) => boolean;
 
     getActiveOperations: () => OperationEntry[];

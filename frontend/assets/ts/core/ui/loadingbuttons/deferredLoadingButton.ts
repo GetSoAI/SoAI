@@ -10,7 +10,7 @@ class DeferredButtonLoading {
     #timeoutId: number | null = null;
     #clearLoading: (() => void) | null = null;
 
-    begin(button: HTMLElement | null): void {
+    begin(button: HTMLElement | null, delayMs = DEFERRED_BUTTON_LOADING_DELAY_MS): void {
         this.settle();
         const busyTarget = button === null ? null : coerceBusyDisabledTarget(button);
         if (busyTarget === null) {
@@ -19,7 +19,7 @@ class DeferredButtonLoading {
         this.#timeoutId = getWindow().setTimeout(() => {
             this.#timeoutId = null;
             this.#clearLoading = beginLoadingButtonWithClear(busyTarget);
-        }, DEFERRED_BUTTON_LOADING_DELAY_MS);
+        }, delayMs);
     }
 
     settle(): void {

@@ -9,10 +9,11 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from core.concurrency.joined_thread_call import run_joined_thread_call
-from core.errors.exceptions import ConflictError, ServiceUnavailableError, ValidationError
+from core.errors.exceptions import ServiceUnavailableError, ValidationError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.hardware.gpu_control_types import GPURecoveryAdmission, GPURecoveryAdmissionState
 from core.hardware.gpu_physical_identity import GPUPhysicalBindingState
+from core.hardware.gpu_recovery_failures import GPURecoveryUnresolvedError
 from core.hardware.soaibench_persistence import task_id_for_run
 from core.tool_calls.deferred_tool_call_streamer import DeferredToolCallActivity
 from hardware.activity_leases import lease_conflict_payload
@@ -163,7 +164,7 @@ async def start_soaibench_run(
                     operation=START_FLOW_OPERATION,
                 )
                 if admission.state == GPURecoveryAdmissionState.STORE_UNAVAILABLE
-                else ConflictError(
+                else GPURecoveryUnresolvedError(
                     "GPU recovery must complete before benchmarking this device.",
                     operation=START_FLOW_OPERATION,
                     details={"recovery_state": admission.state.value},

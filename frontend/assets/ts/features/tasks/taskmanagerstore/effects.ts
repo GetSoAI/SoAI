@@ -6,28 +6,12 @@ import { errorHandler } from '@core/errorHandler.ts';
 import { isAbortError } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { PLUGINS } from '@core/realtime/streammanager/resources/ids.ts';
-import type { DisposableResource } from '@core/resourcetracker/types.ts';
-import type { JsonValue } from '@core/types/jsonValues.ts';
 import { isFunction } from '@core/typeGuards.ts';
 import { buildOperationUpdate } from '@features/tasks/taskmanagerstore/events.ts';
 import { buildPluginSnapshotSignature, coercePluginEntries } from '@features/tasks/taskmanagerstore/mappers.ts';
 import { handleTerminalTaskEvent } from '@features/tasks/taskmanagerstore/terminalEvents.ts';
-import type { OperationDefinition, OperationEvent, PluginEntry } from '@features/tasks/taskmanager/taskManagerModels.ts';
-import type { TaskManagerStoreDependencies } from '@features/tasks/taskmanagerstore/contracts.ts';
-import type { TaskManagerStoreState } from '@features/tasks/taskmanagerstore/state.ts';
-
-interface TaskManagerStoreEffectContext {
-    state: TaskManagerStoreState;
-    dependencies: TaskManagerStoreDependencies;
-    pluginKey: (source: PluginEntry | string | null | undefined) => string | null;
-    isActiveStatus: (status: string | null | undefined) => boolean;
-    getOperationDefinition: (type: string | null | undefined) => OperationDefinition | null;
-    normalizeProgress: (value: JsonValue | null | undefined) => number | null;
-    isCurrentLifecycle: () => boolean;
-    notify: () => void;
-    trackDisposable: <T extends DisposableResource>(resource: T, onDispose?: ((resource: T) => void) | undefined) => void;
-    untrackOperationSubscription: (unsubscribe: (() => void) | null | undefined) => void;
-}
+import type { OperationEvent, PluginEntry } from '@features/tasks/taskmanager/taskManagerModels.ts';
+import type { TaskManagerStoreEffectContext } from '@features/tasks/taskmanagerstore/contracts.ts';
 
 const updatePlugins = (context: TaskManagerStoreEffectContext, rawPlugins: PluginEntry[]): void => {
     const plugins = rawPlugins;

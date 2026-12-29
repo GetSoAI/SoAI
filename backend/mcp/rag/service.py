@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 
+from core.concurrency.bounded_blocking import shutdown_bounded_pool_executor
 from core.logging.trace import get_logger
 from core.timing.constants import SHORT_POLL_INTERVAL_SEC
 from core.types.json import JSONDict
@@ -41,6 +42,7 @@ class MCPRAG:
         self.shutdown_event = deps.shutdown_event
         self.http_client = deps.http_client
         self.storage_manager = deps.storage_manager
+        self.vision_preparation = deps.vision_preparation
         self.task_registry = deps.task_registry
         runtime_components = build_rag_runtime_components(deps)
         self.storage: MCPStorageProtocol = runtime_components.storage
@@ -63,10 +65,10 @@ class MCPRAG:
         filename: str,
         content_base64: str,
         file_type: str,
-        chunk_size: int = 500,
-        chunk_overlap: int = 100,
+        chunk_size: int | None = None,
+        chunk_overlap: int | None = None,
         embedding_model: str | None = None,
-        chunking_strategy: str = "token_based",
+        chunking_strategy: str | None = None,
         knowledge_attachment_id: str | None = None,
         knowledge_item_index: int | None = None,
         knowledge_source_type: str | None = None,
@@ -98,10 +100,10 @@ class MCPRAG:
         source_path: str,
         filename: str,
         file_type: str,
-        chunk_size: int = 500,
-        chunk_overlap: int = 100,
+        chunk_size: int | None = None,
+        chunk_overlap: int | None = None,
         embedding_model: str | None = None,
-        chunking_strategy: str = "token_based",
+        chunking_strategy: str | None = None,
         existing_task_id: str | None = None,
         transfer_progress_start: int = 0,
         transfer_progress_end: int = 9,
@@ -238,9 +240,12 @@ class MCPRAG:
         logger = get_logger(LOGGER_NAME)
         logger.debug("Shutting down RAG Engine...")
         self.shutdown_event.set()
-        await asyncio.sleep(SHORT_POLL_INTERVAL_SEC)
-        await self.worker.stop_workers()
-        await self.storage.chroma.shutdown()
+        try:
+            await asyncio.sleep(SHORT_POLL_INTERVAL_SEC)
+            await self.worker.stop_workers()
+            await self.storage.chroma.shutdown()
+        finally:
+            shutdown_bounded_pool_executor(self.storage.retrieval_pool)
         logger.debug("RAG Engine shut down")
 
     async def validate_and_resolve_embedding_model(self, model_id: str) -> tuple[str, int]:

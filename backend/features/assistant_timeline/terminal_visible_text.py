@@ -20,6 +20,8 @@ def drain_terminal_visible_text(
     stream_transcript: OpenAIStreamTranscript,
 ) -> str:
     drained_visible_text = "".join(stream_transcript.drain_visible_text_deltas())
+    if runtime.validate_non_agent_visible_output is not None:
+        return ""
     transcript_text = stream_transcript.get_visible_text()
     projected_text = f"{runtime.assistant_visible_text}{drained_visible_text}"
     if transcript_text == projected_text:

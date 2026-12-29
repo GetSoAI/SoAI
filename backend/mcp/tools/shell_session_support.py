@@ -3,8 +3,6 @@
 
 from __future__ import annotations
 
-import os
-import shlex
 from typing import TYPE_CHECKING
 
 from core.logging.protocols import LoggerProtocol
@@ -21,32 +19,16 @@ if TYPE_CHECKING:
     from mcp.tools.internal_protocols import MCPUtilityToolsProtocol
 
 __all__ = (
-    "build_interactive_shell",
-    "build_non_tty_shell_command",
     "cleanup_pruned_shell_sessions",
     "load_shell_blacklist",
     "parse_optional_bounded_int",
     "parse_session_id",
-    "resolve_max_output_chars",
     "resolve_requested_workdir",
     "validate_shell_value",
 )
 
 DEFAULT_SHELL_YIELD_MS: int = 10_000
 DEFAULT_WRITE_YIELD_MS: int = 250
-DEFAULT_MAX_OUTPUT_CHARS: int = 20_000
-
-
-def resolve_max_output_chars(max_output_tokens: JSONValue) -> int:
-    if isinstance(max_output_tokens, bool):
-        return DEFAULT_MAX_OUTPUT_CHARS
-    if isinstance(max_output_tokens, int):
-        return max(1, min(int(max_output_tokens) * 4, DEFAULT_MAX_OUTPUT_CHARS))
-    if isinstance(max_output_tokens, float) and max_output_tokens.is_integer():
-        return max(1, min(int(max_output_tokens) * 4, DEFAULT_MAX_OUTPUT_CHARS))
-    if isinstance(max_output_tokens, str) and max_output_tokens.strip().isdigit():
-        return max(1, min(int(max_output_tokens.strip()) * 4, DEFAULT_MAX_OUTPUT_CHARS))
-    return DEFAULT_MAX_OUTPUT_CHARS
 
 
 def validate_shell_value(shell: JSONValue) -> str | None:
@@ -100,31 +82,6 @@ def parse_optional_bounded_int(
             f"{key} must be between {min_value} and {max_value} (inclusive) when provided"
         ),
     )
-
-
-def build_non_tty_shell_command(
-    *,
-    shell_exe: str,
-    login: bool,
-    workdir: str,
-    cmd: str,
-) -> str:
-    normalized_shell = shell_exe.strip() or "bash"
-    shell_name = os.path.basename(normalized_shell).strip().lower()
-    command_to_run = f"cd {shlex.quote(workdir)} && {cmd}"
-    if shell_name in {"bash", "zsh"}:
-        return f"{normalized_shell} {'-lc' if login else '-c'} {shlex.quote(command_to_run)}"
-    return f"{normalized_shell} -c {shlex.quote(command_to_run)}"
-
-
-def build_interactive_shell(*, shell_exe: str, login: bool) -> str | None:
-    normalized_shell = shell_exe.strip() if shell_exe else ""
-    if not normalized_shell:
-        return None
-    shell_name = os.path.basename(normalized_shell).strip().lower()
-    if login and shell_name in {"bash", "zsh"}:
-        return f"{normalized_shell} -l"
-    return normalized_shell
 
 
 async def cleanup_pruned_shell_sessions(

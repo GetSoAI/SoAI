@@ -9,10 +9,11 @@ import type { StreamRuntimeOwners } from '@core/realtime/streammanager/public.ts
 import { requestWebSocketSnapshotRecord } from '@core/websocketclient/snapshotPayload.ts';
 import { isObject, isString } from '@core/typeGuards.ts';
 import type { ModelRecord } from '@core/types/modelTypes.ts';
-import { decodeModelDetailParameterPayload } from '@pages/modeldetail/mappers/ModelDetailParameterPayloadDomain.ts';
+import { decodeModelParameterPayload } from '@core/api/contracts/modelParameterContracts.ts';
 import type { ModelDetailParametersData } from '@pages/modeldetail/types.ts';
 
 interface FetchModelSnapshotHost {
+    signal?: AbortSignal | null;
     modelId: string | null;
     streamManager: StreamRuntimeOwners;
     extractModelPayload(raw: JsonValue | null): ModelRecord | null;
@@ -27,6 +28,7 @@ interface FetchParametersSnapshotHost {
 
 const fetchModelSnapshotFromCollection = async (host: FetchModelSnapshotHost): Promise<ModelRecord> => {
     return waitForResourceSnapshot({
+        signal: host.signal ?? null,
         host: {
             getResource: (resourceName) => host.streamManager.resources.getResource(resourceName),
             subscribe: (resourceName, listener, options) => host.streamManager.subscriptions.subscribeResourceState(resourceName, listener, options),
@@ -54,7 +56,7 @@ const resolveUniversalModelId = (host: FetchParametersSnapshotHost): string => {
 const fetchParametersViaWebSocketSnapshot = async (host: FetchParametersSnapshotHost): Promise<ModelDetailParametersData> => {
     const universalId = resolveUniversalModelId(host);
     const payload = await requestWebSocketSnapshotRecord('models.parameters', { 'universal_id': universalId }, { signal: host.signal, timeoutMs: host.timeoutMs });
-    return decodeModelDetailParameterPayload(payload);
+    return decodeModelParameterPayload(payload);
 };
 
 export { fetchModelSnapshotFromCollection, fetchParametersViaWebSocketSnapshot };

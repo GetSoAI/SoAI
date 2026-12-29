@@ -15,23 +15,14 @@ import type { ApiKeyCreateRequest, ApiKeyDeleteAllResponse, ApiKeyRevokeResponse
 import type { ApiKeyQuotaUpdateRequest } from '@core/api/contracts/apiKeyQuotaContracts.ts';
 import type { BackupListResponse, BackupTaskAcceptedResponse, FactoryResetResponse } from '@core/api/contracts/adminContracts.ts';
 import type { PasswordVaultResetResponse, WebuiUser } from '@core/api/contracts/webuiUserContracts.ts';
-import type { IdentityMutationSuccess } from '@core/api/contracts/webuiIdentityMutationContracts.ts';
-import type { SelfMutationRecoveryRequest } from '@core/auth/rotationRecovery.ts';
 import type { McpConnection, McpInteractionEntry, McpInteractionResolvePayload, McpOauthStartResponse, McpOauthStatusResponse, McpPromptEntry, McpResourceEntry, McpRootEntry, McpRootsResponse, McpSearchKeyEntry, McpSearchKeysResponse, McpServer, McpServerConnectionResponse, McpServerCreatePayload, McpServerCreateResponse, McpServerUpdatePayload, McpStatus, McpToolEntry } from '@core/mcp/contracts.ts';
 import type { HostFilesystemBrowserApi, ReadOnlyFileBrowserApi } from '@core/fileexplorerbrowser/types.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 import type { ConversationDeleteAllResponse, WebuiConversationResponse } from '@core/api/contracts/webuiConversationContracts.ts';
 import type { ConversationSearchConfigResponse } from '@core/api/contracts/webuiChatOperationContracts.ts';
 import type { InterfaceScalePercent } from '@core/layout/interfaceScale.ts';
+import type { InterfaceFontId } from '@core/theme/interfaceFont.ts';
 import type { SignalOptions } from '@core/api/requestOptions.ts';
-
-interface AuthService {
-    isAuthenticated: boolean;
-    getCurrentUser: () => WebuiUser | null;
-    isAdmin: () => boolean;
-    logout: () => void;
-    runOwnIdentityMutation: (request: Omit<SelfMutationRecoveryRequest, 'signal'>) => Promise<IdentityMutationSuccess>;
-}
 
 interface StorageService {
     ready: Promise<void>;
@@ -62,6 +53,8 @@ interface StorageService {
     setSurfaceColor: (color: string | null) => void;
     getGlassEnabled: () => boolean;
     setGlassEnabled: (enabled: boolean) => void;
+    getTransparencyEnabled: () => boolean;
+    setTransparencyEnabled: (enabled: boolean) => void;
     getPageAnimation: () => string;
     setPageAnimation: (animation: string) => void;
     getModalAnimation: () => string;
@@ -72,13 +65,14 @@ interface StorageService {
     setAnimationSpeed: (speed: AnimationSpeed) => void;
     getInterfaceScale: () => InterfaceScalePercent;
     setInterfaceScale: (percent: InterfaceScalePercent) => void;
+    getInterfaceFont: () => InterfaceFontId;
+    setInterfaceFont: (font: InterfaceFontId) => void;
     getWallpaperOverlay: () => number;
     setWallpaperOverlay: (value: number) => void;
     getSolidBackground: () => string | null;
     getDefaultWallpaper: () => DefaultWallpaperId | null;
     getHiddenSidebarPages: () => string[];
     setHiddenSidebarPages: (pages: string[]) => void;
-    getHiddenDashboardElements: () => string[];
     setHiddenDashboardElements: (elements: string[]) => void;
     getSoundEffects: () => boolean;
     setSoundEffects: (enabled: boolean) => void;
@@ -103,22 +97,6 @@ interface StorageService {
     };
     clearSession?: () => void;
     setAuthenticated?: (authenticated: boolean) => Promise<void>;
-}
-
-interface ApiKeyCreateResponse {
-    key: string;
-    keyId: string;
-    label?: string;
-    prefix?: string;
-}
-
-interface ApiKeyRotateResponse {
-    key: string;
-    keyId: string;
-}
-
-interface ApiKeyListResponse {
-    keys: ApiKey[];
 }
 
 interface SettingsPageApi {
@@ -150,7 +128,7 @@ interface SettingsPageApi {
             create: (username: string, password: string, isAdmin: boolean) => Promise<WebuiUser>;
             update: (userId: number, isAdmin: boolean) => Promise<WebuiUser>;
             workspaceBrowser: HostFilesystemBrowserApi;
-            updateWorkspacePath: (userId: number, workspacePath: string | null) => Promise<WebuiUser>;
+            updateWorkspacePath: (userId: number, workspacePath: string | null, expectedIdentityRevision: number) => Promise<WebuiUser>;
             delete: (userId: number) => Promise<void>;
         };
         wallpaper: {
@@ -240,21 +218,9 @@ interface SettingsPageApi {
     };
 }
 
-interface PageRouter {
-    navigate(route: string, options?: { force?: boolean; replace?: boolean }): void;
-}
-
 interface PageSanitizer {
     html(input: string): string;
     attribute(input: string): string;
 }
 
-interface PageContext {
-    sanitizer: PageSanitizer;
-}
-
-interface AdvancedRenderer {
-    renderSectionContent(sectionKey: string, config: JsonObject): DocumentFragment | null;
-}
-
-export type { AuthService, StorageService, ApiKeyCreateResponse, ApiKeyRotateResponse, ApiKeyListResponse, MessageResponse, SettingsPageApi, PageRouter, PageSanitizer, PageContext, AdvancedRenderer };
+export type { StorageService, MessageResponse, SettingsPageApi, PageSanitizer };

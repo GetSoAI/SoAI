@@ -14,12 +14,12 @@ export type ChatChromeSurfaceConfig = {
     isTemporaryHideExempt: (shown: boolean) => boolean;
     isRevealBlocked: () => boolean;
     isPointerTargetIgnored: (target: EventTarget | null) => boolean;
-    project: (element: HTMLElement, visible: boolean) => void;
+    project: (element: HTMLElement, visible: boolean) => boolean;
 };
 
 export type ChatChromeSurfaceController = {
-    observeDelta: (delta: number, hideableDistance: number) => void;
-    sync: (hideableDistance: number | null) => void;
+    observeDelta: (delta: number, hideableDistance: number) => boolean;
+    sync: (measureHideableDistance: () => number | null) => void;
     handlePointerMove: (event: Event, allowReveal?: boolean) => void;
     commit: () => void;
     reset: () => void;
@@ -60,7 +60,7 @@ export const createChatChromeSurfaceController = (context: ChatUIManagerContext,
         );
     };
 
-    const apply = (next: ChatChromeSurfaceVisibilityState): void => {
+    const apply = (next: ChatChromeSurfaceVisibilityState): boolean => {
         const previousDismissAt = state.hoverDismissAt;
         const element = config.resolveElement();
         const pinned = isGlobalPinned() || (element !== null && config.isPinned(element));
@@ -70,9 +70,9 @@ export const createChatChromeSurfaceController = (context: ChatUIManagerContext,
             else if (state.hoverActive) state = holdChatChromeSurfaceHoverReveal(state);
         }
         if (state.hoverDismissAt !== previousDismissAt) scheduleDismissTimer();
-        if (element === null) return;
+        if (element === null) return false;
         shown = (suspendedVisibility === null && pinned) || (!config.isRevealBlocked() && (state.visible || (suspendedVisibility !== null && config.isTemporaryHideExempt(shown))));
-        config.project(element, shown);
+        return config.project(element, shown);
     };
 
     const isWithinRevealStrip = (event: PointerEvent): boolean => {
@@ -137,7 +137,10 @@ export const createChatChromeSurfaceController = (context: ChatUIManagerContext,
 
     return {
         observeDelta: (delta, hideableDistance) => apply(suspendedVisibility === null ? applyChatChromeSurfaceVisibilityScroll(state, { delta, hideableDistance }) : state),
-        sync: (hideableDistance) => apply(suspendedVisibility !== null || state.visible || hideableDistance === null ? state : applyChatChromeSurfaceVisibilityScroll(state, { delta: 0, hideableDistance })),
+        sync: (measureHideableDistance) => {
+            const hideableDistance = suspendedVisibility !== null || state.visible ? null : measureHideableDistance();
+            apply(hideableDistance === null ? state : applyChatChromeSurfaceVisibilityScroll(state, { delta: 0, hideableDistance }));
+        },
         handlePointerMove,
         commit: () => apply(state),
         reset: () => {

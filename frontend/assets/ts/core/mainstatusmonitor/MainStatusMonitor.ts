@@ -14,6 +14,7 @@ import type { StatusCallback, StreamSnapshot } from '@core/mainstatusmonitor/typ
 import { createModuleLogger } from '@core/moduleContext.ts';
 import type { SystemStatusResource } from '@core/realtime/streammanager/resourceRegistry.ts';
 import { resolveKernelService } from '@core/runtime/runtimeContext.ts';
+import { hasWebuiAction } from '@core/access/webuiPermissions.ts';
 
 const log = createModuleLogger('MainStatusMonitor', { defaultLevel: 'warn' });
 
@@ -64,6 +65,8 @@ class MainStatusMonitor extends LifecycleModel {
     }
 
     override async onInitialize(): Promise<void> {
+        const generation = this.#generation;
+        if (!requireMainStatusAuthManager().isAuthenticated || !(await hasWebuiAction('SYSTEM_STATUS_READ')) || !this.#isGenerationActive(generation)) return;
         void this.ensureDeclaredResources().catch((error) => {
             errorHandler.warn('MainStatusMonitor', 'Required stream resources declaration failed', error);
         });
@@ -85,7 +88,9 @@ class MainStatusMonitor extends LifecycleModel {
         if (!auth.isAuthenticated) {
             return null;
         }
-        const fetchInitialState = async (): Promise<void> => {
+        const fetchInitialState = async (): Promise<null | void> => {
+            if (!(await hasWebuiAction('SYSTEM_STATUS_READ'))) return null;
+            if (!this.#isGenerationActive(generation)) return null;
             const manager = await this.#streamBridge.getReadyStreamManager(this.#activityAbort.signal);
             if (!this.#isGenerationActive(generation)) {
                 return;
@@ -188,6 +193,7 @@ class MainStatusMonitor extends LifecycleModel {
             if (!requireMainStatusAuthManager().isAuthenticated) {
                 return false;
             }
+            if (!(await hasWebuiAction('SYSTEM_STATUS_READ'))) return false;
             if (!this.#isGenerationActive(generation)) {
                 return false;
             }

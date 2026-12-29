@@ -62,6 +62,7 @@ interface BackupCompletionPayload {
     taskId: string;
     success: boolean;
     message: string;
+    errorType: string;
 }
 
 export { type BackupCompletionPayload, type BackupManagerApiHost, type BackupManagerDependencies, type BackupManagerDomHost, type BackupManagerHost, type BackupManagerStateHost, type BackupManagerTaskHost, type BackupProgressPayload };

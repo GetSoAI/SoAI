@@ -1,10 +1,11 @@
 /* SoAI - Chat feature RAG ingestion start [frontend/assets/ts/features/chat/ragingestion/ragIngestionStart.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { getMaxFileUploadBytes } from '@core/api/systemLimitsService.ts';
+import { createUploadSizeError } from '@core/errors/uploadSizeError.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { isArray } from '@core/typeGuards.ts';
-import { createChatUploadFileTooLargeMessage, getChatUploadFileSizeLimit } from '@features/chat/attachments/attachmentValidation.ts';
 import { normalizeConversationId, type RagIngestionAttachmentSource, type RagIngestionStatus } from '@features/chat/public.ts';
 import { isRagIngestionTerminal } from '@features/chat/ragingestion/finalization/state.ts';
 
@@ -63,7 +64,7 @@ const initializeStatusForIngestionStart = (existing: RagIngestionStatus | null, 
 type RagIngestionQueueValidationResult = {
     queuedFiles: File[];
     skippedCount: number;
-    lastError: string | null;
+    lastError: Error | null;
 };
 
 const validateRagIngestionStartRequest = (inputArguments: RagIngestionStartRequest): ValidatedRagIngestionStartRequest | null => {
@@ -79,21 +80,21 @@ const validateRagIngestionStartRequest = (inputArguments: RagIngestionStartReque
 };
 
 const buildValidatedIngestionQueue = (files: readonly File[]): RagIngestionQueueValidationResult => {
-    const sizeLimit = getChatUploadFileSizeLimit();
+    const maximumBytes = getMaxFileUploadBytes();
     const queuedFiles: File[] = [];
     let skippedCount = 0;
-    let lastError: string | null = null;
+    let lastError: Error | null = null;
 
     for (const file of files) {
         const fileName = toTrimmedString(file.name);
         if (!fileName) {
             skippedCount += 1;
-            lastError = i18n.t('chat.upload.invalidFileName');
+            lastError ??= new Error(i18n.t('chat.upload.invalidFileName'));
             continue;
         }
-        if (file.size > sizeLimit.maxBytes) {
+        if (file.size > maximumBytes) {
             skippedCount += 1;
-            lastError = createChatUploadFileTooLargeMessage(fileName, sizeLimit);
+            lastError = createUploadSizeError(maximumBytes, fileName);
             continue;
         }
         queuedFiles.push(file);

@@ -27,10 +27,8 @@ def build_error_response(
     *,
     public_error: ErrorPublicPayload | None = None,
 ) -> JSONDict:
-    public_message, public_data = (
-        (public_error.message, public_error.to_dict())
-        if public_error is not None
-        else project_mcp_error_fields(code, message, data)
+    public_message, public_data = project_mcp_error_fields(
+        code, message, data, public_error=public_error
     )
     payload: JSONDict = {"code": code, "message": public_message}
     if public_data is not None:

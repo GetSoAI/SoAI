@@ -16,7 +16,7 @@ interface WebuiChatAttachmentEndpoints {
     stage(conversationId: string, payload: WebuiChatAttachmentStagePayload, options?: RequestOptions): Promise<PhysicalAttachmentResponse>;
     get(conversationId: string, attachmentId: string, options?: RequestOptions): Promise<PhysicalAttachmentResponse>;
     delete(conversationId: string, attachmentId: string, options?: RequestOptions): Promise<void>;
-    contentPath(conversationId: string, attachmentId: string, download: boolean): string;
+    withdrawUpload(conversationId: string, clientAttachmentId: string, options?: RequestOptions): Promise<void>;
     knowledge: WebuiChatKnowledgeAttachmentEndpoints;
 }
 
@@ -112,11 +112,11 @@ const createWebuiChatAttachmentEndpoints = (api: ApiClientContext, paths: WebuiC
                 throw new Error('webui.chat.attachments.stage requires a File');
             }
             const formData = new FormData();
-            formData.append('file', payload.file, payload.file.name);
             formData.append('display_name', payload.displayName);
             formData.append('source', payload.source);
             formData.append('client_attachment_id', payload.clientAttachmentId);
             formData.append('client_request_id', payload.clientRequestId);
+            formData.append('file', payload.file, payload.file.name);
             return decodePhysicalAttachment(
                 await api.post(paths.attachments(conversationId), formData, {
                     ...options,
@@ -127,7 +127,7 @@ const createWebuiChatAttachmentEndpoints = (api: ApiClientContext, paths: WebuiC
         },
         get: async (conversationId, attachmentId, options = {}): Promise<PhysicalAttachmentResponse> => decodePhysicalAttachment(await api.get(paths.attachment(conversationId, attachmentId), options)),
         delete: async (conversationId, attachmentId, options = {}): Promise<void> => decodeNoContentResponse(await api.delete(paths.attachment(conversationId, attachmentId), options), 'Physical attachment delete response'),
-        contentPath: (conversationId, attachmentId, download): string => paths.attachmentContent(conversationId, attachmentId, download),
+        withdrawUpload: async (conversationId, clientAttachmentId, options = {}): Promise<void> => decodeNoContentResponse(await api.delete(paths.attachment(conversationId, clientAttachmentId), { timeoutMs: 5000, ...options, query: { ...options.query, 'by_client_id': 1 } }), 'Physical attachment withdrawal response'),
         knowledge: {
             reusable: async (options = null): Promise<KnowledgeAttachmentCollectionResponse> => decodeSummaryCollection(await api.post('/api/v1/webui/knowledge-attachments/reusable', buildReusableKnowledgePayload(options), buildSignalRequestOptions(options ?? {}))),
             draft: async (conversationId, options = null): Promise<KnowledgeAttachmentCollectionResponse> => decodeSummaryCollection(await api.get(paths.knowledgeAttachmentsDraft(conversationId), buildKnowledgeDraftRequestOptions(options))),

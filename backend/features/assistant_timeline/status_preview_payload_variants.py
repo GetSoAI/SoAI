@@ -24,7 +24,6 @@ _TOOLS_WITH_DETAIL: tuple[str, ...] = (
     "automation_run_get",
     "automation_run_wait",
     "knowledge_search",
-    "knowledge_ingest",
     "knowledge_reindex",
     "web_fetch",
     "knowledge_web_fetch",
@@ -38,6 +37,7 @@ _TOOLS_WITH_DETAIL: tuple[str, ...] = (
     "shell_output_read",
     "shell_output_search",
     "shell_write_stdin",
+    "shell_wait",
     "todo_write",
     "plan_get",
     "plan_write",
@@ -62,6 +62,8 @@ def _to_detail_key(variant: str) -> str:
 
 def tool_preview_key_variants_plain() -> dict[str, tuple[str, ...]]:
     return {
+        "tool_search": ("chat.stream.preview.tools.tool_search.1",),
+        "convert_file": ("chat.stream.preview.tools.convert_file.1",),
         "skill_read": ("chat.stream.preview.tools.skill_read.1",),
         "skill_materialize": ("chat.stream.preview.tools.skill_materialize.1",),
         "read_file": (
@@ -89,7 +91,6 @@ def tool_preview_key_variants_plain() -> dict[str, tuple[str, ...]]:
             "chat.stream.preview.tools.ask_user.1",
             "chat.stream.preview.tools.ask_user.2",
         ),
-        "vault_secret_request": ("chat.stream.preview.tools.vault_secret_request.1",),
         "subagent_spawn": ("chat.stream.preview.tools.subagent_spawn.1",),
         "subagent_observe": ("chat.stream.preview.tools.subagent_observe.1",),
         "subagent_cancel": ("chat.stream.preview.tools.subagent_cancel.1",),
@@ -99,7 +100,6 @@ def tool_preview_key_variants_plain() -> dict[str, tuple[str, ...]]:
         "automation_run_get": ("chat.stream.preview.tools.automation_run_get.1",),
         "automation_run_wait": ("chat.stream.preview.tools.automation_run_wait.1",),
         "knowledge_search": ("chat.stream.preview.tools.knowledge_search.1",),
-        "knowledge_ingest": ("chat.stream.preview.tools.knowledge_ingest.1",),
         "knowledge_config_get": ("chat.stream.preview.tools.knowledge_config_get.1",),
         "knowledge_list": ("chat.stream.preview.tools.knowledge_list.1",),
         "knowledge_reindex": (
@@ -143,6 +143,8 @@ def tool_preview_key_variants_plain() -> dict[str, tuple[str, ...]]:
         "text_stats": ("chat.stream.preview.tools.text_stats.1",),
         "message_parse": ("chat.stream.preview.tools.message_parse.1",),
         "generate_image": ("chat.stream.preview.tools.generate_image.1",),
+        "edit_image": ("chat.stream.preview.tools.edit_image.1",),
+        "upscale_image": ("chat.stream.preview.tools.upscale_image.1",),
         "calculator": ("chat.stream.preview.tools.calculator.1",),
         "datetime_current": ("chat.stream.preview.tools.datetime_current.1",),
         "hardware_snapshot": ("chat.stream.preview.tools.hardware_snapshot.1",),
@@ -156,6 +158,7 @@ def tool_preview_key_variants_plain() -> dict[str, tuple[str, ...]]:
         "shell_output_read": ("chat.stream.preview.tools.shell_output_read.1",),
         "shell_output_search": ("chat.stream.preview.tools.shell_output_search.1",),
         "shell_write_stdin": ("chat.stream.preview.tools.shell_write_stdin.1",),
+        "shell_wait": ("chat.stream.preview.tools.shell_wait.1",),
         "todo_write": ("chat.stream.preview.tools.todo_write.1",),
         "plan_get": ("chat.stream.preview.tools.plan_get.1",),
         "plan_write": ("chat.stream.preview.tools.plan_write.1",),

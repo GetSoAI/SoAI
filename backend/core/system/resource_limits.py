@@ -81,24 +81,26 @@ def limit_current_process_memory(max_bytes: int, *, exceeded_exit_code: int) -> 
             limit_windows_process_memory(max_bytes)
         _start_resident_memory_watchdog(max_bytes, exceeded_exit_code)
         return
-    _soft, hard = RESOURCE.getrlimit(RESOURCE.RLIMIT_AS)
-    limit = max_bytes if hard == RESOURCE.RLIM_INFINITY else min(max_bytes, hard)
     try:
-        RESOURCE.setrlimit(RESOURCE.RLIMIT_AS, (limit, hard))
+        soft, hard = RESOURCE.getrlimit(RESOURCE.RLIMIT_AS)
+        infinity = RESOURCE.RLIM_INFINITY
+        limit = min(bound for bound in (max_bytes, soft, hard) if bound != infinity)
+        if limit != soft:
+            RESOURCE.setrlimit(RESOURCE.RLIMIT_AS, (limit, hard))
     except (ValueError, OSError) as exception:
         raise ProcessError("Process address space limit could not be applied.") from exception
 
 
 def _start_resident_memory_watchdog(max_bytes: int, exceeded_exit_code: int) -> None:
-    watchdog = threading.Thread(
-        target=_watch_resident_memory,
-        args=(psutil.Process(), max_bytes, exceeded_exit_code),
-        name="soai-process-memory-watchdog",
-        daemon=True,
-    )
     try:
+        watchdog = threading.Thread(
+            target=_watch_resident_memory,
+            args=(psutil.Process(), max_bytes, exceeded_exit_code),
+            name="soai-process-memory-watchdog",
+            daemon=True,
+        )
         watchdog.start()
-    except (RuntimeError, OSError) as exception:
+    except (psutil.Error, RuntimeError, OSError) as exception:
         raise ProcessError("Process memory watchdog could not start.") from exception
 
 
@@ -108,6 +110,6 @@ def _watch_resident_memory(
     try:
         while process.memory_info().rss <= max_bytes:
             sleep_seconds(TIGHT_POLL_INTERVAL_SEC)
-    except (psutil.Error, OSError):
+    except (psutil.Error, OSError, MemoryError):
         os._exit(PROCESS_MEMORY_SUPERVISION_EXIT_CODE)
     os._exit(exceeded_exit_code)

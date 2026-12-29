@@ -12,13 +12,13 @@
     }
 
     :where(.chat-container) .message-text table.markdown-table th.markdown-table-sortable-header:is(:hover, :focus-visible) {
-        background: var(--glass-surface-interactive-hover);
+        background: var(--surface-table-header-active);
         color: var(--text-primary);
         outline: none;
     }
 
     :where(.chat-container) .message-text table.markdown-table th.markdown-table-sortable-header.is-active {
-        background: color-mix(in srgb, var(--glass-surface-medium) 88%, var(--border-color) 12%);
+        background: var(--surface-table-header-active);
         border-bottom-color: var(--border-color);
         color: var(--text-primary);
         font-weight: 700;

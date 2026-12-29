@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import math
 import sqlite3
+from collections.abc import AsyncGenerator, Generator
+from contextlib import aclosing
 from typing import TYPE_CHECKING
 
 import aiosqlite
@@ -22,6 +24,8 @@ if TYPE_CHECKING:
 __all__ = (
     "query_one_to_dict",
     "query_to_dicts",
+    "query_iter_dicts",
+    "sync_iter_dicts",
     "sync_fetch_all_as_dicts",
     "sync_fetch_all_as_json_dicts",
     "sync_fetch_all_first_column",
@@ -49,15 +53,23 @@ async def query_to_dicts(
     sql: str,
     params: tuple[SQLiteValue, ...] = (),
 ) -> list[SQLiteRowDict]:
+    async with aclosing(query_iter_dicts(database, sql, params)) as rows:
+        return [row async for row in rows]
+
+
+async def query_iter_dicts(
+    database: aiosqlite.Connection,
+    sql: str,
+    params: tuple[SQLiteValue, ...] = (),
+) -> AsyncGenerator[SQLiteRowDict, None]:
     cursor = await database.execute(sql, params)
     try:
-        rows: list[SQLiteRowDict] = []
         while True:
             batch = tuple(await cursor.fetchmany(QUERY_FETCH_BATCH_SIZE))
             if not batch:
-                return rows
+                return
             for row in batch:
-                rows.append(dict(row))
+                yield dict(row)
     finally:
         await wait_for_aiosqlite_cleanup(_close_cursor(cursor))
 
@@ -73,6 +85,18 @@ async def query_one_to_dict(
         return dict(row) if row is not None else None
     finally:
         await wait_for_aiosqlite_cleanup(_close_cursor(cursor))
+
+
+def sync_iter_dicts(cursor: sqlite3.Cursor) -> Generator[SQLiteRowDict, None, None]:
+    try:
+        while True:
+            batch = cursor.fetchmany(QUERY_FETCH_BATCH_SIZE)
+            if not batch:
+                return
+            for row in batch:
+                yield dict(row)
+    finally:
+        _close_sync_cursor(cursor)
 
 
 def sync_fetch_all_as_dicts(cursor: sqlite3.Cursor) -> list[SQLiteRowDict]:

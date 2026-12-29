@@ -12,9 +12,27 @@ import { INTERNAL_REMOTE_KEYS } from '@core/storage/keys.ts';
 import type { StorageRuntimeEvents, StorageRuntimeEventDependencies, StorageUiPreferenceChange } from '@core/storage/service/types.ts';
 import { createStoragePersistenceHandlers } from '@core/storage/service/events/persistence.ts';
 import { createStorageSyncHandlers } from '@core/storage/service/events/sync/service.ts';
+import { readStudioConfiguration } from '@core/studio/configurationPreference.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
+import { throwIfAborted } from '@core/errors/abort.ts';
+import { errorHandler } from '@core/errorHandler.ts';
+import { runCleanup } from '@core/lifecycle/cleanup.ts';
 
 const createStorageEvents = ({ state, dependencies, createDefaults, adapters, effects }: StorageRuntimeEventDependencies): StorageRuntimeEvents => {
+    const bootstrapSignal = dependencies.bootstrapSignal;
+    if (bootstrapSignal) {
+        throwIfAborted(bootstrapSignal);
+        state.resources.addEventListener(
+            bootstrapSignal,
+            'abort',
+            () =>
+                runCleanup(
+                    () => state.resources.dispose(),
+                    (error) => errorHandler.warn('StorageManager', 'Storage bootstrap cleanup failed', error)
+                ),
+            { once: true }
+        );
+    }
     let requestBroadcast: () => void = () => {};
 
     const persistenceHandlers = createStoragePersistenceHandlers({
@@ -35,6 +53,7 @@ const createStorageEvents = ({ state, dependencies, createDefaults, adapters, ef
         adapters,
         effects,
         syncLocal: persistenceHandlers.syncLocal,
+        queuePersist: persistenceHandlers.queuePersist,
         ensureMainState: persistenceHandlers.ensureMainState,
         flushPending: persistenceHandlers.flushPending
     });
@@ -56,12 +75,13 @@ const createStorageEvents = ({ state, dependencies, createDefaults, adapters, ef
                 syncLocal: persistenceHandlers.syncLocal,
                 applyTheme: syncHandlers.applyTheme,
                 bodyClass: effects.bodyClass,
-                setGlassDisabled: effects.setGlassDisabled,
+                setDocumentModeClass: effects.setDocumentModeClass,
                 setAttr: effects.setAttr,
                 ensureMainState: persistenceHandlers.ensureMainState
             },
             remote
         );
+        state.studioConfiguration = readStudioConfiguration(remote);
     };
 
     const subscribeUiPreferenceChanges: StorageRuntimeEvents['subscribeUiPreferenceChanges'] = (listener) => {

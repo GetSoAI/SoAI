@@ -3,6 +3,7 @@
 
 @layer components {
     .ui-collection-card__status-line {
+        --duration-collection-progress-slide: 0ms;
         position: absolute;
         bottom: 0;
         inset-inline-start: 0;
@@ -32,11 +33,25 @@
 
     .ui-collection-card__status-line.ui-collection-card__status-line--progress {
         --ui-collection-card-progress: 0%;
+    }
 
+    .ui-collection-card__status-line--progress:not(.ui-collection-card__status-line--slide) {
         background-color: var(--status-grey);
     }
 
-    .ui-collection-card__status-line.ui-collection-card__status-line--progress::after {
+    .ui-collection-card__status-line--slide {
+        overflow: hidden;
+    }
+
+    .ui-collection-card__status-line--slide::before {
+        position: absolute;
+        inset: 0;
+        content: '';
+        background-color: var(--status-grey);
+        transition: translate var(--duration-collection-progress-slide) var(--ease-emphasized);
+    }
+
+    :is(.ui-collection-card__status-line--slide, .ui-collection-card__status-line--progress)::after {
         position: absolute;
         inset-block: 0 0;
         inset-inline: 0 auto;
@@ -46,6 +61,18 @@
         border-radius: var(--control-progress-radius);
         transition:
             width var(--transition-normal),
-            background-color var(--transition-slow);
+            background-color var(--transition-slow),
+            translate var(--duration-collection-progress-slide) var(--ease-emphasized);
+    }
+
+    .ui-collection-card__status-line--slide:not(.ui-collection-card__status-line--progress)::before,
+    .ui-collection-card__status-line--slide:not(.ui-collection-card__status-line--progress)::after {
+        translate: 0 100%;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        :where(html:not([data-transition-level='none']) body:not(.reduce-motions)) .ui-collection-card__status-line--slide {
+            --duration-collection-progress-slide: var(--presence-enter-duration);
+        }
     }
 }

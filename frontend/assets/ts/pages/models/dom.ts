@@ -34,10 +34,6 @@ export const requireModelsUi = (dependencies: PageDomOwnerHost): ModelsUiRefs =>
     return { root, downloadProgress, grid, listBody, viewModeToggleButton };
 };
 
-export const optionalModelsRoot = (dependencies: PageDomOwnerHost): HTMLElement | null => {
-    return dependencies.pageDom.optionalHTMLElement('[data-section="models"]');
-};
-
 export const requireModelsRoot = (dependencies: PageDomOwnerHost): HTMLElement => {
     return dependencies.pageDom.requireHTMLElement('[data-section="models"]');
 };

@@ -24,6 +24,7 @@ type ChatAttachBrowseResult =
           modifiedLabel: string;
           sortModified: number;
           path: string;
+          directory?: { path: string; attachable: boolean };
           entryType: 'file' | 'folder';
       }
     | {
@@ -70,6 +71,7 @@ const createWorkspaceResult = (entry: FileBrowserEntry): ChatAttachBrowseResult 
         modifiedLabel: entry.modifiedAt,
         sortModified: entry.modifiedAtTimestamp,
         path: entry.path,
+        ...(entry.isDirectory ? { directory: { path: entry.path, attachable: true } } : {}),
         entryType: entry.isDirectory ? 'folder' : 'file'
     };
 };

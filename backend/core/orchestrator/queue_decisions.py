@@ -29,6 +29,8 @@ __all__ = (
 
 
 class QueueDecisionType(Enum):
+    MATERIALIZE_IMAGE = "materialize_image"
+    SETTLE_EXPIRED_IMAGE = "settle_expired_image"
     DISPATCH_CANDIDATE = "dispatch_candidate"
     FAIL_TASK = "fail_task"
     CANCEL_TASK = "cancel_task"

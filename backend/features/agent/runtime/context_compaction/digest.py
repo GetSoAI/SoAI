@@ -6,14 +6,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from core.openai.content_text_rendering import render_openai_content_text
+from core.openai.internal_message_metadata import is_tool_image_relay_message
 from features.agent.runtime.context_compaction.history import (
     is_assistant_tool_call_message,
 )
 from features.agent.runtime.context_compaction.text import truncate_compaction_line
 from features.agent.runtime.context_compaction.tool_digests import digest_tool_exchange
-from features.agent.runtime.tool_image_relay_messages import (
-    is_tool_image_relay_message,
-)
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict

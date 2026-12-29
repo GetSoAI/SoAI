@@ -81,10 +81,10 @@ export const applyModelDetailMetricsUpdate = (host: ModelDetailMetricsHost, data
     const model = host.getModel();
     if (model) {
         const count = resolveModelRequestCount(payload, model);
-        host.setInfo('modeldetail-total-requests', i18n.formatNumber(count));
+        host.setInfo('modeldetail-total-requests', count);
     }
     const universalId = model && isString(model.universalId) && model.universalId ? model.universalId : null;
-    host.setInfo('modeldetail-tokens-generated', model && universalId ? i18n.formatNumber(resolveModelTokenCount(payload, model)) : null);
+    host.setInfo('modeldetail-tokens-generated', model && universalId ? resolveModelTokenCount(payload, model) : null);
 
     if (universalId) {
         const usageByModel = usage && isJsonObject(usage['byModel']) ? usage['byModel'] : null;

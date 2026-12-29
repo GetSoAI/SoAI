@@ -6,13 +6,17 @@ from __future__ import annotations
 import hashlib
 import os
 import stat
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import dataclass
 from enum import Enum
 
 from core.errors.exceptions import StateError
-from core.files.staged_transfer import compute_file_sha256
+from core.files.staged_transfer import STAGED_TRANSFER_CHUNK_SIZE, compute_file_sha256
 from core.files.windows_reparse_points import is_windows_reparse_point
 from core.filesystem.path_coercion import normalize_filesystem_path
+from core.platform.os import is_windows
 from core.serialization.json import serialize_json_compact_stable_strict
 
 __all__ = (
@@ -30,6 +34,9 @@ MAX_REPORTED_DIFFERENCES = 64
 SYMLINK_DESCRIPTOR_PREFIX = "symlink"
 FILE_DESCRIPTOR_PREFIX = "file"
 DIRECTORY_DESCRIPTOR_PREFIX = "directory"
+FINGERPRINT_READ_WORKERS = 8
+FINGERPRINT_PENDING_LIMIT = 16
+FINGERPRINT_WINDOWS_CHUNK_SIZE = 64 * 1024
 
 
 class FingerprintDifferenceType(Enum):
@@ -74,27 +81,60 @@ def compute_fingerprint_aggregate(descriptors: dict[str, str]) -> str:
 def capture_fingerprint_snapshot(path: str) -> FingerprintSnapshot:
     descriptors: dict[str, str] = {}
     pending = [(normalize_filesystem_path(path), "")]
-    while pending:
-        entry_path, relative_path = pending.pop()
-        metadata = os.lstat(entry_path)
-        if is_windows_reparse_point(metadata) and not stat.S_ISLNK(metadata.st_mode):
-            raise StateError("Update originals contain an unsupported Windows reparse point.")
-        if stat.S_ISLNK(metadata.st_mode):
-            descriptors[relative_path] = f"{SYMLINK_DESCRIPTOR_PREFIX}:{os.readlink(entry_path)}"
-        elif stat.S_ISREG(metadata.st_mode):
-            digest = compute_file_sha256(entry_path).sha256_hex
-            descriptors[relative_path] = (
-                f"{FILE_DESCRIPTOR_PREFIX}:{stat.S_IMODE(metadata.st_mode)}:{digest}"
-            )
-        elif stat.S_ISDIR(metadata.st_mode):
-            descriptors[relative_path] = (
-                f"{DIRECTORY_DESCRIPTOR_PREFIX}:{stat.S_IMODE(metadata.st_mode)}"
-            )
-            for name in os.listdir(entry_path):
-                pending.append((os.path.join(entry_path, name), f"{relative_path}/{name}"))
-        else:
-            raise StateError("Update originals contain an unsupported filesystem entry.")
+    file_reads: deque[tuple[str, Future[str]]] = deque()
+    with (
+        ThreadPoolExecutor(
+            max_workers=FINGERPRINT_READ_WORKERS, thread_name_prefix="soai-update-fingerprint"
+        )
+        if is_windows()
+        else nullcontext(None)
+    ) as executor:
+        while pending:
+            entry_path, relative_path = pending.pop()
+            metadata = os.lstat(entry_path)
+            if is_windows_reparse_point(metadata) and not stat.S_ISLNK(metadata.st_mode):
+                raise StateError("Update originals contain an unsupported Windows reparse point.")
+            if stat.S_ISLNK(metadata.st_mode):
+                descriptors[relative_path] = (
+                    f"{SYMLINK_DESCRIPTOR_PREFIX}:{os.readlink(entry_path)}"
+                )
+            elif stat.S_ISREG(metadata.st_mode):
+                if executor is None:
+                    descriptors[relative_path] = _fingerprint_regular_file(
+                        entry_path, metadata.st_mode
+                    )
+                else:
+                    file_reads.append(
+                        (
+                            relative_path,
+                            executor.submit(
+                                _fingerprint_regular_file, entry_path, metadata.st_mode
+                            ),
+                        )
+                    )
+                    if len(file_reads) >= FINGERPRINT_PENDING_LIMIT:
+                        name, future = file_reads.popleft()
+                        descriptors[name] = future.result()
+            elif stat.S_ISDIR(metadata.st_mode):
+                descriptors[relative_path] = (
+                    f"{DIRECTORY_DESCRIPTOR_PREFIX}:{stat.S_IMODE(metadata.st_mode)}"
+                )
+                for name in os.listdir(entry_path):
+                    pending.append((os.path.join(entry_path, name), f"{relative_path}/{name}"))
+            else:
+                raise StateError("Update originals contain an unsupported filesystem entry.")
+        while file_reads:
+            name, future = file_reads.popleft()
+            descriptors[name] = future.result()
     return FingerprintSnapshot(descriptors, compute_fingerprint_aggregate(descriptors))
+
+
+def _fingerprint_regular_file(path: str, mode: int) -> str:
+    digest = compute_file_sha256(
+        path,
+        chunk_size=(FINGERPRINT_WINDOWS_CHUNK_SIZE if is_windows() else STAGED_TRANSFER_CHUNK_SIZE),
+    ).sha256_hex
+    return f"{FILE_DESCRIPTOR_PREFIX}:{stat.S_IMODE(mode)}:{digest}"
 
 
 def _classify_difference(expected: str | None, actual: str | None) -> FingerprintDifferenceType:

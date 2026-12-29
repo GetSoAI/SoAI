@@ -13,7 +13,6 @@ interface DeferredSessionActivationOptions {
     getCurrentListener: () => (() => void) | null;
     setCurrentListener: (listener: (() => void) | null) => void;
     activate: () => Promise<void>;
-    onActivationError: (error: Error) => void;
     onCleanupError: (error: Error) => void;
 }
 
@@ -31,23 +30,4 @@ const clearDeferredSessionActivation = ({ getCurrentListener, setCurrentListener
     }
 };
 
-const ensureDeferredSessionActivation = ({ auth, getCurrentListener, setCurrentListener, activate, onActivationError, onCleanupError }: DeferredSessionActivationOptions): boolean => {
-    const currentListener = getCurrentListener();
-    if (auth.isAuthenticated || currentListener) {
-        return false;
-    }
-    const unsubscribe = auth.onLogin(() => {
-        clearDeferredSessionActivation({
-            getCurrentListener,
-            setCurrentListener,
-            onCleanupError
-        });
-        void activate().catch((error) => {
-            onActivationError(ensureError(error));
-        });
-    });
-    setCurrentListener(typeof unsubscribe === 'function' ? unsubscribe : null);
-    return true;
-};
-
-export { clearDeferredSessionActivation, ensureDeferredSessionActivation };
+export { clearDeferredSessionActivation };

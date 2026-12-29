@@ -143,7 +143,7 @@ def _build_file_open_url(*, canonical_path: str) -> str:
     return build_file_explorer_deeplink(
         directory_path=directory_path,
         highlight_path=canonical_path,
-        search=os.path.basename(canonical_path),
+        search=None,
     )
 
 

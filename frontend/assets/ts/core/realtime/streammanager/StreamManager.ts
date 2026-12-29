@@ -14,6 +14,7 @@ import { isStreamManagerDependencies } from '@core/realtime/streammanager/intern
 import { StreamResourceLoader } from '@core/realtime/streammanager/resourceLoader.ts';
 import { StreamReadiness } from '@core/realtime/streammanager/streamReadiness.ts';
 import { registerDefaultResources } from '@core/realtime/streammanager/resources/registerDefaultResources.ts';
+import { isSubscriptionOwnedResource } from '@core/realtime/streammanager/resources/resourceReconciliationPolicy.ts';
 import { StreamResourceStore } from '@core/realtime/streammanager/resourceStore.ts';
 import { DEFAULT_BUNDLES } from '@core/realtime/streammanager/subscriptions/defaultResourceGroups.ts';
 import { StreamTransport } from '@core/realtime/streammanager/streamTransport.ts';
@@ -49,8 +50,11 @@ class StreamManager {
         this.#store = new StreamResourceStore(dependencies.state);
         this.#transport = new StreamTransport({
             auth: dependencies.auth,
-            onInterestRejected: (resources) => {
-                for (const resourceName of resources) this.#store.get(resourceName)?.reconciler.markUnavailable('resource-interest-rejected');
+            onInterestRejected: (resources, reason) => {
+                for (const resourceName of resources) {
+                    const accessDenied = reason === 'forbidden' && isSubscriptionOwnedResource(resourceName);
+                    this.#store.get(resourceName)?.reconciler.markUnavailable(accessDenied ? 'library-access-denied' : 'resource-interest-rejected');
+                }
             }
         });
         const readiness = new StreamReadiness({ auth: dependencies.auth, tracker: this.#tracker, initializeTransport: () => this.#transport.ensureInitialized() });

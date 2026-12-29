@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, override
 
 from core.config.protocols import ConfigProtocol
 from core.errors.exceptions import StateError
+from core.models.discovery_snapshot import ModelDiscoverySnapshot
 from core.plugins.base_plugin_capabilities import build_openai_capabilities
 from core.plugins.base_plugin_defaults import BasePluginDefaults
 from core.plugins.base_plugin_surface import (
@@ -35,6 +36,7 @@ from core.runtime.network_policy import enforce_offline_policy, require_online_m
 from core.runtime.request_context import RequestContext
 
 if TYPE_CHECKING:
+    from core.models.discovery_context import ModelDiscoveryContext
     from core.types.json import JSONDict, JSONValue
 
 __all__ = ("BasePlugin",)
@@ -73,6 +75,24 @@ class BasePlugin(BasePluginDefaults, abc.ABC):
         self._backend_lifecycle_shutdown: ContextVar[asyncio.Event | None] = ContextVar(
             "backend_lifecycle_shutdown", default=None
         )
+
+        self._backend_retirement: ContextVar[Callable[[], Awaitable[None]] | None] = ContextVar(
+            "backend_retirement", default=None
+        )
+
+    @contextmanager
+    def backend_retirement_scope(self, retire: Callable[[], Awaitable[None]]) -> Generator[None]:
+        token = self._backend_retirement.set(retire)
+        try:
+            yield
+        finally:
+            self._backend_retirement.reset(token)
+
+    async def retire_backend_resources(self) -> None:
+        retire = self._backend_retirement.get()
+        if retire is None:
+            raise StateError("Backend retirement requires an authorized removal operation.")
+        await retire()
 
     @property
     def backend_lifecycle_shutdown_event(self) -> asyncio.Event | None:
@@ -176,6 +196,10 @@ class BasePlugin(BasePluginDefaults, abc.ABC):
     async def cleanup_partial_installation(self) -> None:
         return None
 
+    async def get_windows_guest_plan(self, backend_variant_id: str) -> JSONDict:
+        _ = backend_variant_id
+        return {}
+
     @abc.abstractmethod
     async def get_status(self) -> JSONDict: ...
 
@@ -192,7 +216,9 @@ class BasePlugin(BasePluginDefaults, abc.ABC):
     async def discover_models(
         self,
         existing_models: dict[str, JSONDict] | None = None,
-    ) -> dict[str, JSONDict] | None: ...
+        *,
+        discovery_context: ModelDiscoveryContext | None = None,
+    ) -> dict[str, JSONDict] | ModelDiscoverySnapshot | None: ...
 
     @abc.abstractmethod
     async def start(self) -> bool: ...

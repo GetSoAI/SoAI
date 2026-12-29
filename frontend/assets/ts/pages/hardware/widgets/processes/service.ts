@@ -4,10 +4,11 @@
 import { captureReorderMotion } from '@core/animations/reorderMotion.ts';
 import type { HardwareProcessesResource } from '@core/realtime/streammanager/resources/resourceValueContracts.ts';
 import { requireSortableColumn, requireSortableHeaders, resolveNextSortState } from '@core/ui/tables/sortableTable.ts';
+import type { WindowedTableRows } from '@core/ui/tables/windowedTableRows.ts';
 import { normalizeProcessRecord, selectTopCpuProcess } from '@pages/hardware/widgets/processes/mappers.ts';
 import { ProcessKillController } from '@pages/hardware/widgets/processes/processKillController.ts';
 import { createProcessRowOrder } from '@pages/hardware/widgets/processes/processRowOrderManager.ts';
-import { renderProcessLoadingState, renderProcessTable, type ProcessRowRefs, type ProcessTableElements } from '@pages/hardware/widgets/processes/processTableRendering.ts';
+import { PROCESS_ROW_SELECTOR, createProcessRowWindow, renderProcessLoadingState, renderProcessTable, resolveProcessRowKey, type ProcessRowRecord, type ProcessRowRefs, type ProcessTableElements } from '@pages/hardware/widgets/processes/processTableRendering.ts';
 import { PROCESS_SORT_COLUMNS, PROCESS_SORT_DEFAULT_DIRECTIONS } from '@pages/hardware/widgets/processes/ProcessSortDefinitionsWidget.ts';
 import type { ProcessRecord, ProcessSortColumn, ProcessTableManagerDependencies, SortDirection } from '@pages/hardware/widgets/processes/types.ts';
 
@@ -21,6 +22,7 @@ class ProcessTableManager {
     readonly #killController: ProcessKillController;
     #elements: ProcessTableElements | null = null;
     #rowsByPid: Map<number, ProcessRowRefs> = new Map();
+    #rowWindow: WindowedTableRows<ProcessRowRecord> | null = null;
     #emptyRow: HTMLTableRowElement | null = null;
     #lastSortIndicator: { column: ProcessSortColumn; direction: SortDirection } | null = null;
     #orderedPids: number[] = [];
@@ -71,7 +73,8 @@ class ProcessTableManager {
         this.sortDirection = nextSort.direction;
         this.#dependencies.onSortChanged({ column: this.sortColumn, direction: this.sortDirection });
         const tbody = this.#ensureElements()?.tbody ?? null;
-        const motion = tbody === null ? null : captureReorderMotion(tbody);
+        const motion = tbody === null ? null : captureReorderMotion(tbody, resolveProcessRowKey, this.#orderedPids.map(String), PROCESS_ROW_SELECTOR);
+        this.#rowWindow?.suspendNextAnchor();
         this.#orderedPids = [];
         this.renderProcessCard();
         motion?.play();
@@ -139,6 +142,8 @@ class ProcessTableManager {
         this.sortDirection = 'desc';
         this.#elements = null;
         this.#rowsByPid.clear();
+        this.#rowWindow?.dispose();
+        this.#rowWindow = null;
         this.#emptyRow = null;
         this.#lastSortIndicator = null;
         this.#orderedPids = [];
@@ -168,6 +173,7 @@ class ProcessTableManager {
             topProcess,
             allowKillButtons: this.canKillProcesses,
             rowsByPid: this.#rowsByPid,
+            rowWindow: this.#resolveRowWindow(elements),
             emptyRow: this.#emptyRow,
             sortColumn: this.sortColumn,
             sortDirection: this.sortDirection,
@@ -176,11 +182,20 @@ class ProcessTableManager {
         this.#emptyRow = updated.emptyRow;
         this.#lastSortIndicator = updated.lastSortIndicator;
     }
+    #resolveRowWindow(elements: ProcessTableElements): WindowedTableRows<ProcessRowRecord> | null {
+        if (this.#rowWindow?.tbody === elements.tbody) {
+            return this.#rowWindow;
+        }
+        this.#rowWindow?.dispose();
+        this.#rowWindow = createProcessRowWindow(elements);
+        return this.#rowWindow;
+    }
     #renderProcessLoadingState(): void {
         const elements = this.#ensureElements();
         if (!elements) {
             return;
         }
+        this.#rowWindow?.release();
         const updated = renderProcessLoadingState({
             dependencies: this.#dependencies,
             elements,

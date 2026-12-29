@@ -10,6 +10,7 @@ from core.errors.exceptions import StateError, ValidationError
 from core.mcp.schema import is_auto_embedding_model_sentinel
 from core.models.model_info_fields import is_model_info_active_and_enabled
 from core.openai.capability_checks import is_openai_capability_enabled
+from core.openai.capability_evidence import build_openai_model_unknown_defaults
 from core.rag.availability_errors import build_embedding_model_unavailable_error
 from core.serialization.json_parsing import parse_json_value
 from core.validation.strings import coerce_optional_trimmed_str
@@ -48,7 +49,7 @@ def _normalize_string_entries(value: JSONValue) -> list[str]:
     return list(dict.fromkeys(normalized))
 
 
-def _model_has_embedding_hint(model_id: str, model_info: JSONDict | None) -> bool:
+def _has_embedding_preference(model_info: JSONDict | None) -> bool:
     if model_info:
         capabilities = _normalize_string_entries(model_info.get("capabilities"))
         tags = _normalize_string_entries(model_info.get("tags"))
@@ -64,7 +65,14 @@ def _model_has_embedding_hint(model_id: str, model_info: JSONDict | None) -> boo
         ):
             if entry in {"embed", "embedding", "embeddings", "text-embedding"}:
                 return True
-    return "embed" in model_id.lower()
+        inspection = model_info.get("capability_inspection")
+        upstream_name = (
+            inspection.get("upstream_model_name") if isinstance(inspection, dict) else None
+        )
+        if isinstance(upstream_name, str):
+            defaults = build_openai_model_unknown_defaults(upstream_name)
+            return is_openai_capability_enabled(defaults, "endpoints", "embeddings")
+    return False
 
 
 def _require_embedding_model_services(
@@ -85,19 +93,6 @@ def _require_embedding_model_services(
 
 
 async def _is_embedding_model_candidate(self: MCPStorageProtocol, model_id: str) -> bool:
-    return await _is_embedding_model_candidate_with_hint_requirement(
-        self,
-        model_id,
-        require_hint=True,
-    )
-
-
-async def _is_embedding_model_candidate_with_hint_requirement(
-    self: MCPStorageProtocol,
-    model_id: str,
-    *,
-    require_hint: bool,
-) -> bool:
     model_resolution_service, model_information_service = _require_embedding_model_services(self)
     normalized_model_id = coerce_optional_trimmed_str(model_id)
     if normalized_model_id is None:
@@ -117,18 +112,7 @@ async def _is_embedding_model_candidate_with_hint_requirement(
         "embeddings",
     ):
         return False
-    if require_hint:
-        return _model_has_embedding_hint(normalized_model_id, model_info)
     return True
-
-
-def _is_automatic_embedding_model(
-    model_id: str, model_info: JSONDict, openai_capabilities: JSONDict
-) -> bool:
-    return _model_has_embedding_hint(model_id, model_info) or not any(
-        is_openai_capability_enabled(openai_capabilities, "endpoints", endpoint)
-        for endpoint in ("chat_completions", "completions", "responses")
-    )
 
 
 async def is_embedding_model_available(self: MCPStorageProtocol, model_id: str) -> bool:
@@ -147,11 +131,7 @@ async def resolve_embedding_model_for_embeddings_request(
     if is_auto_embedding_model_sentinel(requested):
         return await ensure_any_embedding_model_available(self)
     if requested.lower() != "auto":
-        if not await _is_embedding_model_candidate_with_hint_requirement(
-            self,
-            requested,
-            require_hint=False,
-        ):
+        if not await _is_embedding_model_candidate(self, requested):
             raise ValidationError(
                 f"Embedding model '{requested}' is not available or does not support embeddings.",
             )
@@ -217,9 +197,9 @@ async def ensure_any_embedding_model_available(self: MCPStorageProtocol) -> str:
         model_id = coerce_optional_trimmed_str(model_id_value)
         if model_id is None:
             continue
-        if _model_has_embedding_hint(model_id, model):
+        if _has_embedding_preference(model):
             auto_candidates.append(model_id)
-        elif _is_automatic_embedding_model(model_id, model, openai_caps):
+        else:
             embedding_only_candidates.append(model_id)
     if not auto_candidates and not embedding_only_candidates:
         raise build_embedding_model_unavailable_error()

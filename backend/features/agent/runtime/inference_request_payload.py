@@ -11,12 +11,20 @@ from core.agent.prompt_injection_messages import (
 )
 from core.agent.turn_scope_values import TURN_SCOPE_SUBAGENT
 from core.errors.exceptions import ValidationError
+from core.mcp.tool_schema_search import TOOL_SCHEMA_SEARCH_NAME, TOOL_SCHEMA_SEARCH_PERMITTED_FIELD
+from core.openai.internal_message_metadata import (
+    AGENT_CAPABILITY_POLICIES_MESSAGE_TYPE,
+    AGENT_TOOL_CONTEXT_MESSAGE_TYPE,
+    AGENT_TOOL_HINTS_MESSAGE_TYPE,
+    has_internal_message_type,
+)
 from core.openai.token_accounting import count_prompt_occupancy_async
 from core.runtime.request_context import RequestContext
-from features.agent.runtime.request_messages import strip_internal_message_metadata
+from core.skills.execution_policy import skill_tool_is_permitted
 from features.agent.runtime.tool_image_relay_messages import (
     has_tool_image_relay_message,
 )
+from features.agent.runtime.tool_schema_disclosure import prepare_provider_request
 from features.agent.runtime.turn_tool_result_postprocessors import (
     build_todo_state_prompt_payload,
 )
@@ -24,7 +32,7 @@ from features.agent.session.agent_output_tokens import (
     resolve_agent_output_token_limit,
 )
 from features.agent.session.compaction_budget import (
-    resolve_compaction_budget_from_agent_settings,
+    resolve_agent_usable_context_tokens,
 )
 from features.agent.subagents.summaries import (
     list_serialized_subagent_snapshots_for_prompt,
@@ -52,9 +60,7 @@ async def _apply_current_prompt_output_token_cap(
     bootstrap: AgentTurnBootstrap,
     request_payload: JSONDict,
 ) -> None:
-    compaction_budget = resolve_compaction_budget_from_agent_settings(bootstrap.settings)
-    if compaction_budget is None:
-        return
+    usable_context_tokens = resolve_agent_usable_context_tokens(bootstrap.settings)
     prompt_occupancy = await count_prompt_occupancy_async(
         prompt_token_counter=deps.prompt_token_counter,
         request_payload=request_payload,
@@ -63,8 +69,8 @@ async def _apply_current_prompt_output_token_cap(
     output_token_limit = resolve_agent_output_token_limit(
         request_json=request_payload,
         agent_settings=bootstrap.settings,
-        compaction_budget=compaction_budget,
-        prompt_tokens=prompt_occupancy.prompt_tokens,
+        usable_context_tokens=usable_context_tokens,
+        prompt_occupancy=prompt_occupancy,
     )
     if output_token_limit <= 0:
         raise ValidationError("Agent prompt leaves no safe output token budget.")
@@ -119,7 +125,34 @@ async def build_turn_inference_request_payload(
             subagent_summaries=serialized_subagent_summaries,
         )
     request_payload = dict(base_request_payload)
-    request_payload["messages"] = strip_internal_message_metadata(prompt_history)
+    request_payload["messages"] = prompt_history
+    if suppress_tools:
+        request_payload["messages"] = [
+            message
+            for message in prompt_history
+            if not (
+                message.get("role") == "system"
+                and has_internal_message_type(
+                    message,
+                    frozenset(
+                        (
+                            AGENT_TOOL_CONTEXT_MESSAGE_TYPE,
+                            AGENT_TOOL_HINTS_MESSAGE_TYPE,
+                            AGENT_CAPABILITY_POLICIES_MESSAGE_TYPE,
+                        ),
+                    ),
+                )
+            )
+        ]
+        request_payload.pop("tools", None)
+        request_payload.pop("parallel_tool_calls", None)
+        request_payload.pop("tool_choice", None)
+    request_payload[TOOL_SCHEMA_SEARCH_PERMITTED_FIELD] = skill_tool_is_permitted(
+        context.skill_execution_context, TOOL_SCHEMA_SEARCH_NAME
+    )
+    request_payload = await deps.prompt_token_counter.run_blocking(
+        prepare_provider_request, request_payload
+    )
     await _apply_current_prompt_output_token_cap(
         deps=deps,
         bootstrap=bootstrap,
@@ -127,10 +160,6 @@ async def build_turn_inference_request_payload(
     )
     if has_tool_image_relay_message(current_history):
         request_payload[AGENT_TOOL_IMAGE_RELAY_REQUESTED_FIELD] = True
-    if suppress_tools:
-        request_payload.pop("tools", None)
-        request_payload.pop("parallel_tool_calls", None)
-        request_payload["tool_choice"] = "none"
     return request_payload
 
 

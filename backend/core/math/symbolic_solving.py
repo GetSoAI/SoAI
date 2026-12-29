@@ -7,7 +7,6 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from sympy import (
-    ConditionSet,
     Contains,
     Dummy,
     Eq,
@@ -16,38 +15,55 @@ from sympy import (
     FiniteSet,
     Integer,
     Ne,
-    Poly,
+    Order,
     Rel,
     S,
     Symbol,
+    atan,
+    atanh,
     default_sort_key,
-    reduce_inequalities,
     solve,
 )
 from sympy.logic.boolalg import And, Boolean, Not, Or
 
+from core.math.result_projection import OUTCOME_ALL_VALUES, OUTCOME_NO_SOLUTION
 from core.math.symbolic_condition_cases import resolve_condition_cases
+from core.math.symbolic_condition_sets import equation_residual
 from core.math.symbolic_domain import (
     active_restrictions,
     localize_restrictions,
     region_condition,
+    region_restriction,
     required_condition,
     restriction_points,
     undefined_condition,
 )
+from core.math.symbolic_expansion_admission import admit_dense_polynomial
+from core.math.symbolic_integer_budget import prepare_symbolic_transformation
 from core.math.symbolic_parameter_cases import resolve_parameter_cases
-from core.math.symbolic_regions import connect_condition
+from core.math.symbolic_periodic import has_trigonometric_condition
+from core.math.symbolic_piecewise_forms import undefined_region
 from core.math.symbolic_solution_sets import (
     all_values,
-    as_expression,
     attach_item_restrictions,
     no_solution,
     solve_single_unknown,
+    undetermined,
+)
+from core.math.symbolic_solver_certificates import as_expression, is_equation_identity
+from core.math.symbolic_solver_predicates import (
+    filter_solution_condition,
+    real_solution_domain,
+    solve_boolean_condition,
 )
 from core.math.symbolic_systems import solve_system
-from core.math.symbolic_undefined import condition_at
+from core.math.symbolic_undefined import (
+    condition_at,
+    finite_complex_condition,
+    oscillation_condition,
+    relation_residual,
+)
 from core.math.symbolic_values import SymbolicOutcome, require_symbol
-from core.math.symbolic_vanishing import zero_set
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -68,23 +84,58 @@ def solve_equations(
     *,
     excluded: Sequence[DomainRestriction] = (),
 ) -> SymbolicValue:
-    targets = (
-        [_equation(item, position=1) for item in equations]
-        if isinstance(equations, list)
-        else [_equation(equations, position=1)]
-    )
+    entries = equations if isinstance(equations, list) else [equations]
+    targets = [_equation(item, position=1) for item in entries]
     if not targets:
         raise ValueError("argument 1 must contain at least one equation")
     symbols = _unknowns(unknowns)
-    if any(_is_inequality(target) for target in targets):
-        return _solve_inequalities(targets, symbols, excluded)
-    return _solve_targets(targets, list(excluded), (), symbols=symbols, depth=0)
+    if any(oscillation_condition(target) != S.false for target in targets):
+        return undetermined("an oscillating result has no single value")
+    if any(target.has(Order) for target in targets):
+        determined: list[SymbolicValue] = [target for target in targets if not target.has(Order)]
+        if determined:
+            checked = solve_equations(determined, unknowns, excluded=excluded)
+            if isinstance(checked, SymbolicOutcome) and checked.outcome == OUTCOME_NO_SOLUTION:
+                return checked
+        return undetermined("a local series remainder does not determine the solutions")
+    restrictions = [
+        (
+            region_restriction(undefined_region(restriction))
+            if isinstance(restriction.term, atan | atanh)
+            else restriction
+        )
+        for restriction in excluded
+    ]
+    has_inequalities = any(_is_inequality(target) for target in targets)
+    residual_of = relation_residual if has_inequalities else equation_residual
+    predicates = [
+        target for target in targets if isinstance(target, Equality) and residual_of(target) is None
+    ]
+    if predicates:
+        symbols = symbols or _infer_unknowns(targets, restrictions)
+        remaining = [target for target in targets if target not in predicates]
+        if not has_inequalities:
+            generic = _solve_targets(
+                remaining, restrictions, (), remaining, symbols=symbols, depth=0
+            )
+            filtered = filter_solution_condition(generic, symbols, And(*predicates))
+            if filtered is not None:
+                return filtered
+        return And(
+            *(Eq(target, Integer(0)) if isinstance(target, Expr) else target for target in targets),
+            *_exclusion_constraints(restrictions, symbols, domain=S.Complexes),
+            *(finite_complex_condition(symbol) for symbol in symbols),
+        )
+    if has_inequalities:
+        return _solve_inequalities(targets, symbols, restrictions)
+    return _solve_targets(targets, restrictions, (), targets, symbols=symbols, depth=0)
 
 
 def _solve_targets(
     targets: list[Expr | Boolean],
     restrictions: list[DomainRestriction],
     assumptions: tuple[Boolean, ...],
+    source_targets: list[Expr | Boolean],
     *,
     symbols: list[Symbol],
     depth: int,
@@ -92,8 +143,14 @@ def _solve_targets(
     system = len(targets) > 1
     if any(_is_contradiction(target) for target in targets):
         return no_solution(system=system)
-    remaining = [target for target in targets if not _is_identity(target)]
-    unknowns = symbols or _infer_unknowns(remaining, active_restrictions(restrictions, targets))
+    retained = [
+        (target, source)
+        for target, source in zip(targets, source_targets, strict=True)
+        if not is_equation_identity(target)
+    ]
+    remaining = [target for target, _source in retained]
+    sources = [source for _target, source in retained]
+    unknowns = symbols or _infer_unknowns(remaining, active_restrictions(restrictions, remaining))
     localized = localize_restrictions(restrictions, unknowns)
     solve_case = (
         partial(_solve_targets, symbols=unknowns, depth=depth + 1)
@@ -101,11 +158,16 @@ def _solve_targets(
         else None
     )
     split = resolve_condition_cases(
-        remaining, unknowns, localized, assumptions, solve_case=solve_case
+        remaining,
+        unknowns,
+        localized,
+        assumptions,
+        solve_case=solve_case,
+        source_targets=sources,
     )
     if split is not None:
         return split
-    active = active_restrictions(localized, targets)
+    active = active_restrictions(localized, remaining)
     if not remaining:
         generic = all_values(unknowns, active)
     elif any(not target.free_symbols & set(unknowns) for target in remaining):
@@ -113,7 +175,9 @@ def _solve_targets(
     elif len(remaining) == 1 and len(unknowns) == 1:
         generic = solve_single_unknown(as_expression(remaining[0]), unknowns[0], active)
     else:
-        generic = solve_system(remaining, unknowns, localized)
+        generic = solve_system(remaining, unknowns, localized, source_targets=sources)
+    if remaining and localized and generic.outcome == OUTCOME_ALL_VALUES:
+        generic = all_values(unknowns, active_restrictions(localized, ()))
     return resolve_parameter_cases(
         remaining,
         unknowns,
@@ -121,6 +185,7 @@ def _solve_targets(
         attach_item_restrictions(generic, unknowns, localized),
         assumptions,
         solve_case=solve_case,
+        source_targets=sources,
     )
 
 
@@ -139,9 +204,14 @@ def _solve_inequalities(
     restrictions: Sequence[DomainRestriction],
 ) -> Boolean:
     unknowns = symbols or _infer_unknowns(targets, restrictions)
-    ordered = any(
-        relation.rel_op not in ("==", "!=") for target in targets for relation in target.atoms(Rel)
-    )
+    ordered = [
+        relation
+        for target in targets
+        for relation in target.atoms(Rel)
+        if relation.rel_op not in ("==", "!=")
+    ]
+    for relation in ordered:
+        admit_dense_polynomial(relation.lhs - relation.rhs, *unknowns)
     complex_conditions = not ordered or any(
         isinstance(target, And | Or | Not) for target in targets
     )
@@ -153,67 +223,51 @@ def _solve_inequalities(
         condition = And(
             *(Eq(target, Integer(0)) if isinstance(target, Expr) else target for target in targets)
         )
-        return And(_solve_boolean_condition(condition, unknowns), *exclusions)
+        return And(
+            solve_boolean_condition(condition, unknowns),
+            *exclusions,
+            *(finite_complex_condition(symbol) for symbol in unknowns),
+        )
     constraints = [*targets, *exclusions]
     result: list[dict[Symbol, Expr]] | Boolean
-    if any(isinstance(target, And | Or | Not) for target in constraints):
-        result = _solve_boolean_condition(
+    if any(
+        isinstance(target, And | Or | Not | Contains)
+        or not target.free_symbols.issubset(unknowns)
+        or any(has_trigonometric_condition(target, symbol) for symbol in unknowns)
+        for target in constraints
+    ):
+        result = solve_boolean_condition(
             And(
                 *(
                     Eq(target, Integer(0)) if isinstance(target, Expr) else target
-                    for target in constraints
+                    for target in targets
                 )
             ),
             unknowns,
         )
-    elif len(constraints) == 1:
-        result = solve(constraints[0], *symbols)
+        result = And(result, *exclusions)
     else:
-        result = solve(constraints, symbols) if symbols else solve(constraints)
+        constraints = [
+            _equation(prepare_symbolic_transformation(target), position=1) for target in constraints
+        ]
+        for target in exclusions:
+            for relation in target.atoms(Rel):
+                admit_dense_polynomial(relation.lhs - relation.rhs, *unknowns)
+        if len(constraints) == 1:
+            result = solve(constraints[0], *symbols)
+        else:
+            result = solve(constraints, symbols) if symbols else solve(constraints)
     if isinstance(result, Boolean):
-        return And(result, *_parameter_constraints(considered, unknowns))
+        return And(
+            real_solution_domain(result, unknowns),
+            *(
+                Contains(symbol, S.Reals)
+                for symbol in unknowns
+                if not any(symbol in target.free_symbols for target in targets)
+            ),
+            *_parameter_constraints(considered, unknowns),
+        )
     raise ValueError("inequalities can be solved for one unknown at a time")
-
-
-def _solve_boolean_condition(condition: Boolean, unknowns: Sequence[Symbol]) -> Boolean:
-    if isinstance(condition, And | Or | Not):
-        return connect_condition(
-            condition,
-            [
-                _solve_boolean_condition(part, unknowns)
-                for part in condition.args
-                if isinstance(part, Boolean)
-            ],
-        )
-    if isinstance(condition, Rel) and condition.rel_op in ("==", "!="):
-        involved = [symbol for symbol in unknowns if symbol in condition.free_symbols]
-        if not involved:
-            return condition
-        if len(involved) != 1:
-            raise ValueError(
-                "each Boolean equation must involve only one unknown; solve coupled equations as a list"
-            )
-        (symbol,) = involved
-        expression = condition.lhs - condition.rhs
-        if expression.free_symbols - {symbol} and (
-            not expression.is_polynomial(symbol)
-            or Poly(expression, symbol).LC().is_zero is not False
-        ):
-            raise ValueError(
-                "the Boolean equation may have additional solutions for special parameter values; substitute values for the parameters or solve its equations separately"
-            )
-        solutions = zero_set(expression, symbol, domain=S.Complexes)
-        if solutions.has(ConditionSet):
-            raise ValueError(
-                "the complex solutions of this Boolean equation could not be determined; solve its equations separately"
-            )
-        result = (
-            Or(*(Eq(symbol, value) for value in solutions.args))
-            if isinstance(solutions, FiniteSet)
-            else Contains(symbol, solutions)
-        )
-        return Not(result) if condition.rel_op == "!=" else result
-    return reduce_inequalities([condition], list(unknowns))
 
 
 def _parameter_constraints(
@@ -274,18 +328,17 @@ def _unknowns(value: SymbolicValue | None) -> list[Symbol]:
     if value is None:
         return []
     if isinstance(value, list):
-        return [require_symbol(item, position=2) for item in value]
+        symbols = [require_symbol(item, position=2) for item in value]
+        if not symbols or len(set(symbols)) != len(symbols):
+            raise ValueError("argument 2 must contain a nonempty list of distinct unknowns")
+        return symbols
     return [require_symbol(value, position=2)]
 
 
 def _is_inequality(target: Expr | Boolean) -> bool:
-    return isinstance(target, And | Or | Not) or (
+    return isinstance(target, And | Or | Not | Contains) or (
         isinstance(target, Rel) and not isinstance(target, Equality)
     )
-
-
-def _is_identity(target: Expr | Boolean) -> bool:
-    return target == S.true or (isinstance(target, Expr) and target.is_zero is True)
 
 
 def _is_contradiction(target: Expr | Boolean) -> bool:

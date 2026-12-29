@@ -6,7 +6,7 @@ import { getRequestAnimationFrame } from '@core/environment/public.ts';
 import { createAbortError, throwIfAborted } from '@core/errors/abort.ts';
 import { monotonicMs } from '@core/time/clock.ts';
 import { errorHandler } from '@core/errorHandler.ts';
-import { isFiniteNumber, isNode } from '@core/typeGuards.ts';
+import { isFiniteNumber } from '@core/typeGuards.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 
 interface ObserveMutationsOptions {
@@ -58,38 +58,6 @@ const observeMutationsUntil = <T>(evaluator: () => T | null | undefined | false,
 };
 
 class DomObserver {
-    static async waitForElement(selector: string, parent?: Element | Document | null, timeout = 5000): Promise<Element> {
-        try {
-            const doc = getDomDocument();
-            const searchRoot = parent ?? doc.body;
-            const evaluator = (): Element | null => searchRoot?.querySelector?.(selector) ?? null;
-            const observationRoot = isNode(searchRoot) ? searchRoot : doc.body;
-            return await observeMutationsUntil(evaluator, {
-                root: observationRoot,
-                timeout,
-                rejectionMessage: `Timeout waiting for element: ${selector}`
-            });
-        } catch (error) {
-            const runtimeError = ensureError(error);
-            errorHandler.error('DomObserver', `Failed to wait for element ${selector}`, runtimeError);
-            throw runtimeError;
-        }
-    }
-
-    static async waitForCondition(conditionFunctionValue: () => boolean, timeout = 5000): Promise<void> {
-        try {
-            await observeMutationsUntil(conditionFunctionValue, {
-                timeout,
-                includeAttributes: true,
-                rejectionMessage: 'Timeout waiting for condition'
-            });
-        } catch (error) {
-            const runtimeError = ensureError(error);
-            errorHandler.error('DomObserver', 'Failed to wait for condition', runtimeError);
-            throw runtimeError;
-        }
-    }
-
     static async animationFrame(): Promise<DOMHighResTimeStamp> {
         try {
             const requestAnimationFrame = getRequestAnimationFrame();
@@ -97,16 +65,6 @@ class DomObserver {
         } catch (error) {
             const runtimeError = ensureError(error);
             errorHandler.error('DomObserver', 'Animation frame failed', runtimeError);
-            throw runtimeError;
-        }
-    }
-
-    static async nextTick(): Promise<void> {
-        try {
-            await Promise.resolve();
-        } catch (error) {
-            const runtimeError = ensureError(error);
-            errorHandler.error('DomObserver', 'Next tick failed', runtimeError);
             throw runtimeError;
         }
     }

@@ -8,15 +8,17 @@ import { createModalElementResolver } from '@core/modals/modalElementResolver.ts
 import { modalUiSelector } from '@core/modals/uiIds.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import { isObject, isString } from '@core/typeGuards.ts';
+import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import { resolveNotifyBadgeText } from '@core/ui/controls/tabs/service.ts';
 import { applyDownloadPluginSelection, applyProviderPluginSelection, populateDownloadPluginDropdown, populateProviderPluginDropdown, renderDownloadPluginWarning, updateRepositoryLink } from '@features/models/modals/downloadmodal/effects.ts';
 import type { DownloadModalManagerRuntime } from '@features/models/modals/downloadmodal/manager/contracts.ts';
 import { countActiveModelDownloads } from '@features/models/downloads/modelDownloadOperations.ts';
 import { MODEL_DOWNLOAD_OPERATION_TYPE } from '@features/models/modelDownloadOperation.ts';
-import { cancelModelSearchRequest, clearModelSearchResults, handleModelSearchPluginChange, resetModelSearchState, updateModelIdGroupVisibility, updateModelSearchButtonState, updateModelSearchPlaceholder, updateModelSearchVisibility } from '@features/models/modals/downloadmodal/manager/searchControls.ts';
+import { cancelModelSearchRequest, clearModelSearchResults, handleModelSearchPluginChange, resetModelSearchState, updateModelIdGroupVisibility, updateModelSearchButtonState, updateModelSearchVisibility } from '@features/models/modals/downloadmodal/manager/searchControls.ts';
 import { updateDownloadModalUI, updateModalTabsVisibility, updateSelectedModelDisplay, updateVariantControlsVisibility } from '@features/models/modals/downloadmodal/manager/tabsView.ts';
 
 const openDownloadModelModal = (runtime: DownloadModalManagerRuntime, _event?: Event): void => {
+    runtime.state.providerDiscoveryAbort?.abort();
     const modalId = runtime.modalId;
     const modalRoot = runtime.host.session.modals.requireElement(modalId);
     const rawContext = runtime.host.session.consumeInitialActionContext();
@@ -200,6 +202,23 @@ const populatePluginDropdowns = (runtime: DownloadModalManagerRuntime): void => 
     populateProviderPluginDropdown(runtime.host, modalId, modalRoot);
 };
 
+const refreshPluginDropdowns = (runtime: DownloadModalManagerRuntime): void => {
+    const { host, modalId } = runtime;
+    const modalRoot = host.session.modals.requireElement(modalId);
+    const resolver = createModalElementResolver(modalRoot, 'Download modal');
+    const refreshDropdown = (token: string, isOperational: (plugin: PluginRecord) => boolean, populate: typeof populateDownloadPluginDropdown, applySelectionChange: (runtime: DownloadModalManagerRuntime) => void): void => {
+        const select = requireSelectElement(resolver, modalUiSelector(modalId, token), `Download modal ${token}`, modalRoot);
+        const selectedName = select.value;
+        const selectedPlugin = selectedName ? host.catalog.getPluginByName(selectedName) : null;
+        const selectionBecameUnavailable = selectedName !== '' && (selectedPlugin === null || !isOperational(selectedPlugin));
+        if (selectionBecameUnavailable) return;
+        populate(host, modalId, modalRoot);
+        if (select.value !== selectedName) applySelectionChange(runtime);
+    };
+    refreshDropdown('download-plugin-select', (plugin) => host.catalog.isDownloadPluginOperational(plugin), populateDownloadPluginDropdown, handlePluginSelectChange);
+    refreshDropdown('provider-plugin-select', (plugin) => host.catalog.isProviderPluginOperational(plugin), populateProviderPluginDropdown, handleProviderPluginSelectChange);
+};
+
 const updateDownloadBadge = (runtime: DownloadModalManagerRuntime): void => {
     const modalId = runtime.modalId;
     const modalRoot = runtime.host.session.modals.requireElement(modalId);
@@ -211,4 +230,4 @@ const updateDownloadBadge = (runtime: DownloadModalManagerRuntime): void => {
 
 const hasActiveModelDownloads = (runtime: DownloadModalManagerRuntime): boolean => countActiveModelDownloads() > 0 || runtime.host.execution.requireStreamManager().hasActiveOperationsOfType(MODEL_DOWNLOAD_OPERATION_TYPE);
 
-export { cancelModelSearchRequest, clearDownloadFormFields, clearModelSearchResults, clearProviderFormFields, closeDownloadModelModal, handleDownloadTabClick, handleModelSearchPluginChange, handlePluginSelectChange, handleProviderPluginSelectChange, handleProviderTabClick, handleVariantInputChange, hasActiveModelDownloads, openDownloadModelModal, populatePluginDropdowns, resetModelSearchState, updateDownloadBadge, updateDownloadButtonState, updateDownloadModalUI, updateModelIdGroupVisibility, updateModelSearchButtonState, updateModelSearchPlaceholder, updateModelSearchVisibility, updateModalTabsVisibility, updatePluginRequiredMarkers };
+export { cancelModelSearchRequest, clearDownloadFormFields, clearModelSearchResults, clearProviderFormFields, closeDownloadModelModal, handleDownloadTabClick, handleModelSearchPluginChange, handlePluginSelectChange, handleProviderPluginSelectChange, handleProviderTabClick, handleVariantInputChange, hasActiveModelDownloads, openDownloadModelModal, populatePluginDropdowns, refreshPluginDropdowns, updateDownloadBadge, updateDownloadButtonState, updateDownloadModalUI, updateModelIdGroupVisibility, updateModelSearchButtonState, updatePluginRequiredMarkers };

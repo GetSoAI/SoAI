@@ -86,8 +86,11 @@ def build_agent_tool_hints_text(
     lines: list[str] = []
     lines.append(get_text_prompt_v1("agent.tool_hints.base.use_only_listed_tools.v1"))
     lines.append(get_text_prompt_v1("agent.tool_hints.base.unexpected_content.v1"))
-    if "web" in categories or "browser" in categories:
+    lines.append(get_text_prompt_v1("agent.tool_hints.base.failure_handling.v1"))
+    if collect_profiles_from_tool_payloads(tools)["live_research"]:
         lines.append(get_text_prompt_v1("agent.tool_hints.web_live_facts.v1"))
+    if "weather" in normalized_names:
+        lines.append(get_text_prompt_v1("agent.tool_hints.weather.v1"))
     if normalized_mode == "plan":
         lines.append(get_text_prompt_v1("agent.tool_hints.plan_mode.no_destructive.v1"))
         if "plan_write" in decoded_names:
@@ -100,6 +103,8 @@ def build_agent_tool_hints_text(
         lines.append(get_text_prompt_v1("agent.tool_hints.edits.read_before_write.v1"))
     if "shell" in decoded_names:
         lines.append(get_text_prompt_v1("agent.tool_hints.shell.use_shell.v1"))
+        if "shell_wait" in decoded_names:
+            lines.append(get_text_prompt_v1("agent.tool_hints.shell.wait_for_long_running.v1"))
         if "shell_output_read" in decoded_names or "shell_output_search" in decoded_names:
             lines.append(get_text_prompt_v1("agent.tool_hints.shell.read_paginated_output.v1"))
         lines.append(get_text_prompt_v1("agent.tool_hints.shell.git_if_available.v1"))

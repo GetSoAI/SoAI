@@ -16,12 +16,17 @@ from core.concurrency.cancellation_cleanup import (
 from core.concurrency.ephemeral_tasks import create_ephemeral_task
 from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.concurrency.path_tree_lock import AsyncPathTreeLock
-from core.errors.exceptions import PayloadTooLargeError, ValidationError
+from core.errors.exception_logging import log_exception
+from core.errors.exceptions import PayloadTooLargeError, SecurityError, StateError, ValidationError
 from core.hardware.protocols_storage import StorageManagerProtocol
 from core.hardware.reservation_claims import claim_reserved_write
+from core.logging.trace import get_logger
 from features.file_explorer.download_archive_plan import build_download_archive_plan
 
 __all__ = ("create_download_archive",)
+
+LOGGER_NAME = "SoAI.features.file_explorer.download_archive"
+OPERATION_ARCHIVE_CLEANUP = "file_explorer.download_archive.cleanup"
 
 
 async def create_download_archive(
@@ -76,7 +81,13 @@ async def create_download_archive(
                                 retain_resources_until_complete=True,
                             )
                         )
-                    except OSError as cleanup_exception:
+                    except (OSError, SecurityError, StateError) as cleanup_exception:
+                        log_exception(
+                            get_logger(LOGGER_NAME),
+                            cleanup_exception,
+                            message="Could not remove a cancelled download archive.",
+                            operation=OPERATION_ARCHIVE_CLEANUP,
+                        )
                         cancellation_exception.add_note(
                             f"Cancelled download archive cleanup failed: {cleanup_exception}",
                         )

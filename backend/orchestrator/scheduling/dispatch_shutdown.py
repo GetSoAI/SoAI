@@ -58,6 +58,7 @@ async def fail_purged_dispatch(
         task,
         purge_snapshot.reason,
         allow_failover=purge_snapshot.allow_failover,
+        error_type=purge_snapshot.error_type,
     )
 
 
@@ -66,6 +67,7 @@ async def finalize_plugin_queue_shutdown(
     plugin_name: str,
     queue: QueueGetNowaitProtocol[Task] | None,
     active_tasks: list[Task],
+    dispatcher: asyncio.Task[None],
     deps: SchedulerDispatchingDependencies,
     snapshot_purge_state: Callable[[str], Awaitable[PurgeStateSnapshot]],
     plugin_queue_dispatchers: dict[str, asyncio.Task[None]],
@@ -95,6 +97,7 @@ async def finalize_plugin_queue_shutdown(
                 resolved_task,
                 failure_reason,
                 allow_failover=should_allow_failover,
+                error_type=purge_snapshot.error_type,
             )
             return _TaskFinalizationOutcome.FAILED
         requeue_result = await execute_requeue_attempt(
@@ -134,29 +137,35 @@ async def finalize_plugin_queue_shutdown(
                 details={"task_id": active_task.task_id, "plugin": plugin_name},
                 level="warning",
             )
-    if queue:
-        while True:
-            try:
-                queue_item = queue.get_nowait()
-            except asyncio.QueueEmpty:
+    while True:
+        async with dispatcher_lock:
+            registered = plugin_queue_dispatchers.get(plugin_name)
+            if registered is not None and registered is not dispatcher:
                 break
             try:
-                outcome = await _finalize_task_item(queue_item)
-                if outcome is _TaskFinalizationOutcome.FAILED:
-                    failed += 1
-                elif outcome is _TaskFinalizationOutcome.CANCELLED:
-                    cancelled += 1
-                elif outcome is _TaskFinalizationOutcome.REQUEUED:
-                    requeued += 1
-            except RECOVERABLE_EXCEPTIONS as exception:
-                log_exception(
-                    logger,
-                    exception,
-                    message="Failed to finalize task while shutting down plugin queue dispatcher.",
-                    operation=OPERATION,
-                    details={"task_id": queue_item.task_id, "plugin": plugin_name},
-                    level="warning",
-                )
+                queue_item = queue.get_nowait() if queue is not None else None
+            except asyncio.QueueEmpty:
+                queue_item = None
+            if queue_item is None:
+                plugin_queue_dispatchers.pop(plugin_name, None)
+                break
+        try:
+            outcome = await _finalize_task_item(queue_item)
+            if outcome is _TaskFinalizationOutcome.FAILED:
+                failed += 1
+            elif outcome is _TaskFinalizationOutcome.CANCELLED:
+                cancelled += 1
+            elif outcome is _TaskFinalizationOutcome.REQUEUED:
+                requeued += 1
+        except RECOVERABLE_EXCEPTIONS as exception:
+            log_exception(
+                logger,
+                exception,
+                message="Failed to finalize task while shutting down plugin queue dispatcher.",
+                operation=OPERATION,
+                details={"task_id": queue_item.task_id, "plugin": plugin_name},
+                level="warning",
+            )
     if requeued:
         logger.warning(
             (
@@ -180,8 +189,3 @@ async def finalize_plugin_queue_shutdown(
             plugin_name,
             failure_reason,
         )
-    current_task = asyncio.current_task()
-    async with dispatcher_lock:
-        registered_dispatcher = plugin_queue_dispatchers.get(plugin_name)
-        if registered_dispatcher is current_task:
-            plugin_queue_dispatchers.pop(plugin_name, None)

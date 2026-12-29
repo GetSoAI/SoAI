@@ -23,7 +23,52 @@ export const isUnicodeScalarText = (value: string): boolean => {
     return true;
 };
 
-export const unicodeCodePointLength = (value: string): number => Array.from(value).length;
+export const unicodeCodePointLength = (value: string): number => {
+    let length = 0;
+    for (const _character of value) length += 1;
+    return length;
+};
+
+export const sliceUnicodeCodePoints = (value: string, start: number, end: number = Number.POSITIVE_INFINITY): string => {
+    let position = 0;
+    let offset = 0;
+    let firstOffset = value.length;
+    for (const character of value) {
+        if (position === start) firstOffset = offset;
+        if (position === end) return value.slice(firstOffset, offset);
+        position += 1;
+        offset += character.length;
+    }
+    return value.slice(firstOffset);
+};
+
+export const textLineCount = (value: string): number => {
+    if (!value) return 0;
+    let lines = Number(!value.endsWith('\n'));
+    for (const character of value) if (character === '\n') lines += 1;
+    return lines;
+};
+
+export const sliceTextLines = (value: string, maxLines: number, edge: 'head' | 'tail'): string => {
+    if (maxLines >= value.length) return value;
+    if (edge === 'head') {
+        let position = 0;
+        for (let line = 0; line < maxLines; line += 1) {
+            const newline = value.indexOf('\n', position);
+            if (newline < 0) return value;
+            position = newline + 1;
+        }
+        return value.slice(0, position);
+    }
+    let position = value.length - 1 - Number(value.endsWith('\n'));
+    for (let line = 0; line < maxLines; line += 1) {
+        if (position < 0) return value;
+        const newline = value.lastIndexOf('\n', position);
+        if (newline < 0) return value;
+        position = newline - 1;
+    }
+    return value.slice(position + 2);
+};
 
 const isPythonWhitespace = (character: string): boolean => {
     const codePoint = character.codePointAt(0);
@@ -67,6 +112,8 @@ export const middleEllipsisText = (value: string, maxLength: number): string => 
     const segments = splitMiddleEllipsisText(value, maxLength);
     return segments.truncated ? `${segments.leading}${MIDDLE_ELLIPSIS}${segments.trailing}` : segments.full;
 };
+
+export const collapseWhitespace = (value: string): string => value.replace(/\s+/gu, ' ').trim();
 
 export const capitalize = (str: string): string => (str ? str.charAt(0).toUpperCase() + str.slice(1) : '');
 

@@ -1,6 +1,7 @@
 /* SoAI - Chat page create models controller [frontend/assets/ts/pages/chat/controllers/chatpage/construction/createModelsController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { hasCommittedResourceValue } from '@core/realtime/streammanager/resources/resourceSnapshotProjection.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { MODELS } from '@core/realtime/streammanager/resources/ids.ts';
@@ -26,7 +27,10 @@ type ChatPageLogWarning = (message: string, error?: Error | JsonValue) => void;
 const createChatModelsController = (page: ChatModelsControllerDependencies, logWarning: ChatPageLogWarning): ChatModelsController => {
     return new ChatModelsController({
         streamHost: {
-            subscribeToData: (streamId, handler) => page.streaming.subscribeResourceValue(streamId, handler),
+            subscribeToData: (streamId, handler) =>
+                page.streaming.subscribeResourceState(streamId, (snapshot) => {
+                    if (hasCommittedResourceValue(snapshot)) handler(snapshot.value);
+                }),
             ensureDataSubscriptions: () => page.streaming.ensureSubscriptions(),
             trackDisposable: (disposer) => page.pageResources.track(disposer),
             logWarn: (message, error): void => logWarning(message, error)
@@ -57,7 +61,8 @@ const createChatModelsController = (page: ChatModelsControllerDependencies, logW
         },
         callbacks: {
             updateModelUI: () => page.modelSession.updateUi(),
-            notifyModelStreamUpdate: (models) => {
+            notifyModelStreamUpdate: (models, countInputsChanged) => {
+                if (countInputsChanged) page.composer.refreshTokenCounterPreview('modelRuntimeChanged');
                 page.configurationRuntime.optionalConversationSettings()?.handleModelStreamUpdate?.(models);
                 page.configurationRuntime.optionalConfiguration()?.refreshModelControlPresentation();
             },

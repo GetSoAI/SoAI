@@ -7,8 +7,11 @@ from typing import Protocol
 
 from cryptography.fernet import Fernet
 
+from core.config.protocols import ConfigProtocol
 from core.database.protocols import DatabaseCoreProtocol
+from core.events.protocols import EventBusProtocol
 from core.mutations.storage_composition import MutationStorageComposition
+from database.repositories.tasks.durable_acceptance_policy import DurableAcceptancePolicy
 
 __all__ = (
     "DatabaseTasksCoreAndSecretsOwnerProtocol",
@@ -26,4 +29,18 @@ class DatabaseTasksQueueCoreOwnerProtocol(Protocol):
 
 class DatabaseTasksCoreAndSecretsOwnerProtocol(DatabaseTasksQueueCoreOwnerProtocol, Protocol):
     @property
+    def config(self) -> ConfigProtocol: ...
+
+    @property
+    def event_bus(self) -> EventBusProtocol | None: ...
+
+    @property
     def fernets(self) -> tuple[Fernet, ...]: ...
+
+
+class DatabaseTaskAdmissionOwnerProtocol(DatabaseTasksQueueCoreOwnerProtocol, Protocol):
+    @property
+    def durable_acceptance_policy(self) -> DurableAcceptancePolicy: ...
+
+    @property
+    def event_bus(self) -> EventBusProtocol | None: ...

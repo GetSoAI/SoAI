@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { decodeAiSetupState } from '@core/storage/aisetup/aiSetupCodec.ts';
-import { normalizeStringArray } from '@core/storage/normalization.ts';
+import { normalizeRecentSearches } from '@core/storage/normalization.ts';
 import type { HardwareCache, LogsCache, StorageCache, TerminalCache } from '@core/storage/persistence/mergeremotepreferences/types.ts';
 import { isJsonObject, isJsonValue, type JsonRecord, type JsonValue } from '@core/types/jsonValues.ts';
 import { isArray, isBoolean, isNumber, isObject } from '@core/typeGuards.ts';
@@ -39,7 +39,7 @@ const applySearchPatch = (patch: JsonValue | undefined, target: StorageCache['se
 
     const recent = patch['recent'];
     if (isArray(recent)) {
-        target.recent = normalizeStringArray(recent, 50);
+        target.recent = normalizeRecentSearches(recent, 50);
     }
 };
 

@@ -27,6 +27,7 @@ from mcp.tools.browser.argument_validation import (
     parse_inline_snapshot_request,
     parse_optional_wait_until_strict,
 )
+from mcp.tools.browser.dialog_interruption import run_until_dialog
 from mcp.tools.browser.interaction_failures import (
     raise_if_dialog_pending,
     raise_rewritten_interaction_exception,
@@ -51,17 +52,12 @@ from mcp.tools.error import MCPToolError
 if TYPE_CHECKING:
     from core.types.json import JSONDict
     from mcp.tools.browser.argument_validation import PageWaitUntil
-    from mcp.tools.browser.types import BrowserSessionState
     from mcp.tools.internal_protocols import MCPUtilityToolsProtocol
 
 __all__ = (
     "tool_browser_click",
     "tool_browser_hover",
 )
-
-
-def _dialog_count(state: BrowserSessionState) -> int:
-    return len(state.dialogs) + state.dialog_queue.qsize()
 
 
 async def tool_browser_click(
@@ -138,7 +134,6 @@ async def tool_browser_click(
                     raise MCPToolError(-32602, "selector is required when ref is omitted")
                 locator = page.locator(selector)
             action_timeout_sec = resolve_action_timeout_sec(utility_tools)
-            dialog_count_before = _dialog_count(state)
             button = parse_button(arguments.get("button"))
             double_click = parse_bool_strict_default(
                 arguments.get("double_click"),
@@ -148,6 +143,24 @@ async def tool_browser_click(
             modifiers = parse_modifiers(arguments.get("modifiers"))
             wait_timeout_ms: int | None = None
             click_completed = False
+
+        async def perform_click() -> None:
+            nonlocal click_completed
+            await locator.scroll_into_view_if_needed(timeout=int(action_timeout_sec) * 1000)
+            if double_click:
+                await locator.dblclick(button=button, modifiers=modifiers)
+            else:
+                await locator.click(button=button, modifiers=modifiers)
+            click_completed = True
+            if wait_for_url_pattern is not None:
+                await page.wait_for_url(
+                    wait_for_url_pattern,
+                    timeout=wait_timeout_ms,
+                    wait_until=wait_for_url_wait_until,
+                )
+            if stabilize_ms:
+                await page.wait_for_timeout(stabilize_ms)
+
         try:
             wall_clock_timeout_sec = resolve_action_wall_clock_timeout_sec(
                 utility_tools,
@@ -169,20 +182,7 @@ async def tool_browser_click(
                     ),
                 )
             async with asyncio.timeout(wall_clock_timeout_sec):
-                await locator.scroll_into_view_if_needed(timeout=int(action_timeout_sec) * 1000)
-                if double_click:
-                    await locator.dblclick(button=button, modifiers=modifiers)
-                else:
-                    await locator.click(button=button, modifiers=modifiers)
-                click_completed = True
-                if wait_for_url_pattern is not None:
-                    await page.wait_for_url(
-                        wait_for_url_pattern,
-                        timeout=wait_timeout_ms,
-                        wait_until=wait_for_url_wait_until,
-                    )
-                if stabilize_ms:
-                    await page.wait_for_timeout(stabilize_ms)
+                await run_until_dialog(page, perform_click())
         except (TimeoutError, Error) as exception:
             async with state.lock:
                 await sync_session_state(
@@ -190,15 +190,6 @@ async def tool_browser_click(
                     state,
                     downloads_dir=preflight.downloads_dir,
                 )
-                if _dialog_count(state) > dialog_count_before:
-                    return await build_action_success_payload(
-                        utility_tools,
-                        state,
-                        preflight=preflight,
-                        reason="browser_click",
-                        snapshot=BrowserInlineSnapshotRequest(include_snapshot, snapshot_roles),
-                        success=BrowserActionSuccessFlag("clicked", True),
-                    )
                 if click_completed and wait_for_url is not None:
                     current_url = await require_browser_page_output_allowed(
                         utility_tools,

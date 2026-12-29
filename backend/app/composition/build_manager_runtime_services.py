@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING
 
@@ -11,23 +12,25 @@ from app.composition.build_mcp import build_mcp_services_coordinator
 from app.composition.build_media_parsing import build_media_parsing_services
 from app.composition.build_storage import build_storage_services
 from app.composition.manager_preconditions import ManagerPreconditions
-from app.composition.orchestrator_service_components import (
-    OrchestratorServiceComponents,
-)
+from app.composition.storage_file_explorer_composition import FileExplorerFoundation
 from app.internal_protocols import LifecycleCoordinatorProtocol
 from app.types_services_foundation import InfrastructureServices
 from app.types_services_runtime import (
     ModelContextProtocolServices,
+    OrchestratorServiceComponents,
     OrchestratorServices,
     StorageServices,
 )
 from core.concurrency.bounded_blocking import BoundedBlockingPool
 from core.config.protocols import ConfigManagerProtocol, ConfigProtocol
+from core.files.conversion_publication import resolve_conversion_storage_root
+from core.files.conversion_staging import ConversionResources
 from core.files.upload_policy import resolve_temp_directory_runtime
 from core.licensing.protocols import LicensingStatusProtocol
 from core.licensing.types import Edition
 from core.media.speech_child_tasks import SpeechChildTaskOwner, SpeechChildTaskOwnerDependencies
 from core.media.speech_transcription_gateway import SpeechTranscriptionGatewayDependencies
+from core.media.vision_preparation_async import VisionPreparationResources
 from core.models.protocols import (
     ModelInformationServiceProtocol,
     ModelResolutionServiceProtocol,
@@ -39,6 +42,11 @@ from core.plugins.protocols_instance import FilesProtocol
 from core.runtime.process_exit_deadline import ProcessExitDeadline
 from core.runtime.protocols import RuntimeFlagsViewProtocol, RuntimeStateStoreProtocol
 from core.tool_calls.protocols import ToolCallExecutorProtocol
+from files.conversion_dispatch import CONVERSION_INPUT_BYTES
+from files.conversion_input import ConversionInputCatalog
+from files.conversion_service import FileConversionService
+from files.dependencies import FileConversionServiceDependencies
+from files.parsers.document_conversion import DocumentConversionResources
 from models.information.speech_catalog import (
     SpeechCatalogService,
     SpeechCatalogServiceDependencies,
@@ -49,6 +57,7 @@ from orchestrator.tool_calls.service import ToolCallProcessor
 if TYPE_CHECKING:
     import httpx2
 
+    from core.concurrency.protocols import AsyncLockRegistryProtocol
     from core.events.protocols import EventBusProtocol
     from core.tasks.protocols import (
         TaskCancellationBinderProtocol,
@@ -81,6 +90,7 @@ def _build_tool_call_processor(
 
 def build_manager_runtime_services(
     *,
+    file_explorer: FileExplorerFoundation,
     config: ConfigProtocol,
     files: FilesProtocol,
     runtime_flags: RuntimeFlagsViewProtocol,
@@ -102,13 +112,18 @@ def build_manager_runtime_services(
     edition: Edition,
     process_exit_deadline: ProcessExitDeadline,
     logs_export_pool: BoundedBlockingPool,
+    file_content_pool: BoundedBlockingPool,
+    vision_preparation: VisionPreparationResources,
+    user_workspace_locks: AsyncLockRegistryProtocol[int],
 ) -> tuple[
     OrchestratorServices,
     StorageServices,
     ModelContextProtocolServices,
 ]:
     media_parsing = build_media_parsing_services(
+        vision_preparation=vision_preparation,
         config=config,
+        file_content_pool=file_content_pool,
         storage_manager=infrastructure_services.hardware.storage,
         speech_transcription=SpeechTranscriptionGatewayDependencies(
             children=SpeechChildTaskOwner(
@@ -133,6 +148,10 @@ def build_manager_runtime_services(
         ),
     )
     mcp_coordinator_instance = build_mcp_services_coordinator(
+        file_content_pool=file_content_pool,
+        database_path=preconditions.database_core.writer.db_path,
+        mutation_locks=file_explorer.locks,
+        protected_paths=file_explorer.core.protected_paths,
         playwright_sessions=infrastructure_services.playwright_sessions,
         config=config,
         runtime_flags=runtime_flags,
@@ -193,6 +212,37 @@ def build_manager_runtime_services(
         media_parsing=media_parsing,
         licensing_status=licensing_status,
     )
+    mcp_coordinator_instance.server.utility_tools.attach_file_conversion(
+        FileConversionService(
+            FileConversionServiceDependencies(
+                explorer=file_explorer.core,
+                database_operation_status=preconditions.database_operation_status,
+                inputs=ConversionInputCatalog(
+                    preconditions.database_files,
+                    config,
+                    files,
+                    file_content_pool,
+                    CONVERSION_INPUT_BYTES,
+                    preconditions.database_users,
+                ),
+                documents=DocumentConversionResources(
+                    staging=ConversionResources(
+                        pool=file_content_pool,
+                        storage=infrastructure_services.hardware.storage,
+                        capacity=asyncio.BoundedSemaphore(1),
+                        scratch_directory=resolve_conversion_storage_root(files),
+                    ),
+                    document_reader=media_parsing.document_reader,
+                    parser_registry=media_parsing.parser_registry,
+                    playwright_sessions=infrastructure_services.playwright_sessions,
+                ),
+                registry=preconditions.task_registry,
+                binder=preconditions.cancellation_binder,
+                database_tool_calls=preconditions.database_tool_calls,
+                workspace_locks=user_workspace_locks,
+            )
+        )
+    )
     tool_executor: ToolCallExecutorProtocol = mcp_coordinator_instance.server
     tool_call_processor_instance = _build_tool_call_processor(
         database_tool_calls=preconditions.database_tool_calls,
@@ -202,6 +252,7 @@ def build_manager_runtime_services(
         finalizer_tracker=preconditions.finalizer_tracker,
     )
     storage_services = build_storage_services(
+        file_explorer=file_explorer,
         edition=edition,
         config=config,
         files=files,
@@ -226,6 +277,7 @@ def build_manager_runtime_services(
         media_parsing=media_parsing,
         process_exit_deadline=process_exit_deadline,
         logs_export_pool=logs_export_pool,
+        file_content_pool=file_content_pool,
     )
     inactivity_monitor_instance = build_inactivity_monitor(
         config=config,
@@ -239,6 +291,7 @@ def build_manager_runtime_services(
         process_exit_deadline=process_exit_deadline,
     )
     orchestrator_services = OrchestratorServices(
+        image_submission=orchestrator_components.image_submission,
         queue=orchestrator_components.queue,
         scheduler=orchestrator_components.scheduler,
         inference_executor=orchestrator_components.inference_executor,

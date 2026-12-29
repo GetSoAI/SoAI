@@ -10,6 +10,7 @@ from core.config.upload_limits import UploadLimitType, resolve_upload_limit_byte
 from core.files.upload_policy import resolve_temp_directory_path
 from core.logging.protocols import TraceLogger
 from core.tasks.cancellation_token_scope import cancellation_token_scope
+from features.api.routes.internal_protocols import MultipartBytesReporter, MultipartFieldReporter
 from features.api.routes.upload_streaming_multipart import (
     parse_and_stage_single_file_multipart,
 )
@@ -61,6 +62,8 @@ async def stage_single_file_upload_request(
     *,
     api_context: ApiContext,
     spec: SingleFileUploadRequestSpec,
+    report_bytes: MultipartBytesReporter | None = None,
+    report_field: MultipartFieldReporter | None = None,
 ) -> StagedSingleFileUploadRequest:
     temp_dir = resolve_temp_directory_path(
         api_context.dependencies.config,
@@ -96,6 +99,8 @@ async def stage_single_file_upload_request(
             token=token,
             reservation_controller=reservation_tracker,
             logger=spec.logger,
+            report_bytes=report_bytes,
+            report_field=report_field,
         )
     return StagedSingleFileUploadRequest(parsed=parsed, cancellation_id=cancellation_id)
 

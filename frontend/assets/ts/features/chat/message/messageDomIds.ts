@@ -133,21 +133,6 @@ const resolvePersistedMessageIdentifier = (messageId: string): string | null => 
     return persistedId;
 };
 
-const resolveConversationInputMessageIdentifier = (messageId: string): string | null => {
-    const normalized = normalizeMessageDomId(messageId);
-    if (!normalized) {
-        return null;
-    }
-    if (!normalized.startsWith(MESSAGE_DOM_CONVERSATION_INPUT_PREFIX)) {
-        return null;
-    }
-    const inputId = normalized.slice(MESSAGE_DOM_CONVERSATION_INPUT_PREFIX.length).trim();
-    if (!inputId) {
-        return null;
-    }
-    return inputId;
-};
-
 const resolveIndexedMessageDomPosition = (messageId: string): number | null => {
     const normalized = normalizeMessageDomId(messageId);
     if (!normalized) {
@@ -163,7 +148,7 @@ const resolveIndexedMessageDomPosition = (messageId: string): number | null => {
     return parseNonNegativeIntegerFromStringOrNull(indexText);
 };
 
-export { normalizeMessageDomId, resolveAssistantVariantMessageIdentifier, resolveIndexedMessageDomPosition, resolveMessageDomId, resolveMessageDomIdFromElement, resolveConversationInputMessageIdentifier, resolveConversationInputMessageIdentifierFromMessage, resolvePersistedMessageIdentifier };
+export { normalizeMessageDomId, resolveAssistantVariantMessageIdentifier, resolveIndexedMessageDomPosition, resolveMessageDomId, resolveMessageDomIdFromElement, resolveConversationInputMessageIdentifierFromMessage, resolvePersistedMessageIdentifier };
 export { resolveStableMessageDomId };
 export { buildAssistantVariantMessageDomId, buildConversationInputMessageDomId };
 export { isIndexedToPersistedMessageDomIdUpgrade };

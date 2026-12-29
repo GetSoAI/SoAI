@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Generator
+from contextlib import contextmanager
 
 from app.lifecycle.failure_recording import record_critical_lifecycle_failures
 from app.lifecycle.results import LifecycleFailure
@@ -34,7 +35,8 @@ async def run_shutdown_stage_continue(
     awaitable: Awaitable[None],
 ) -> None:
     try:
-        await awaitable
+        with _shutdown_failure_boundary(application_context, component_name):
+            await awaitable
     except asyncio.CancelledError as exception:
         if current_task_has_pending_cancellation():
             raise
@@ -42,42 +44,6 @@ async def run_shutdown_stage_continue(
         log_exception(
             application_context.logging.logger,
             exception,
-            message=message,
-            operation=OPERATION_RUN_SHUTDOWN_STAGE,
-            level="critical",
-        )
-        _record_shutdown_stage_failure(application_context, component_name, message)
-    except TaskCancelledError as exception:
-        _record_shutdown_stage_failure(
-            application_context,
-            component_name,
-            f"Shutdown stage was cancelled for {component_name}: {exception.reason}",
-        )
-    except LIFECYCLE_OPERATION_EXCEPTIONS as exception:
-        message = (
-            f"Shutdown stage failed for {component_name}: "
-            f"{type(exception).__name__}: {exception}"
-        )
-        log_exception(
-            application_context.logging.logger,
-            exception,
-            message=message,
-            operation=OPERATION_RUN_SHUTDOWN_STAGE,
-            level="critical",
-        )
-        _record_shutdown_stage_failure(application_context, component_name, message)
-    except UNEXPECTED_RUNTIME_EXCEPTIONS as exception:
-        message = (
-            f"Shutdown stage failed unexpectedly for {component_name}: "
-            f"{type(exception).__name__}: {exception}"
-        )
-        coerced = coerce_to_soai_error(
-            exception,
-            operation=OPERATION_RUN_SHUTDOWN_STAGE,
-        )
-        log_exception(
-            application_context.logging.logger,
-            coerced,
             message=message,
             operation=OPERATION_RUN_SHUTDOWN_STAGE,
             level="critical",
@@ -91,8 +57,17 @@ def run_sync_shutdown_stage_continue(
     component_name: str,
     action: Callable[[], None],
 ) -> None:
-    try:
+    with _shutdown_failure_boundary(application_context, component_name):
         action()
+
+
+@contextmanager
+def _shutdown_failure_boundary(
+    application_context: ApplicationContext,
+    component_name: str,
+) -> Generator[None]:
+    try:
+        yield
     except TaskCancelledError as exception:
         _record_shutdown_stage_failure(
             application_context,

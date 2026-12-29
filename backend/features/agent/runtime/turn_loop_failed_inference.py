@@ -6,6 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.openai.model_output_contract_errors import is_malformed_provider_stream_error
 from features.agent.runtime.turn_loop_inference_failures import (
     resolve_turn_loop_inference_failure_transition,
 )
@@ -17,6 +18,7 @@ if TYPE_CHECKING:
 
     from core.logging.protocols import LoggerProtocol
     from core.types.json import JSONDict
+    from features.agent.runtime.turn_loop_inference_state import TurnLoopInferenceState
     from features.agent.runtime.turn_loop_models import TurnLoopInferenceResult
     from features.agent.runtime.turn_terminal_state import TurnTerminalOutcome
 
@@ -33,11 +35,17 @@ class FailedInferenceTransition:
     inference_admission_retries: int
     terminal_outcome: TurnTerminalOutcome | None
     final_text: str | None
+    malformed_stream_retries: int = 0
+    iteration_advance: int = 0
 
 
 async def resolve_failed_inference_transition(
     *,
     inference: TurnLoopInferenceResult,
+    recovery: TurnLoopInferenceState,
+    malformed_stream_retries: int,
+    iteration_index: int,
+    max_iterations: int,
     message_history: list[JSONDict],
     boundary_source_messages: list[JSONDict],
     relay_retry_attempted: bool,
@@ -46,6 +54,27 @@ async def resolve_failed_inference_transition(
     logger: LoggerProtocol,
     turn_cancelled: Callable[[], Awaitable[bool]],
 ) -> FailedInferenceTransition:
+    malformed_stream = is_malformed_provider_stream_error(
+        code=inference.error_type, details=inference.error_details
+    )
+    if malformed_stream:
+        await recovery.settle(inference, iteration_index)
+    if malformed_stream and recovery.can_retry(
+        malformed_stream_retries, iteration_index, max_iterations
+    ):
+        retry_outcome = await recovery.checkpoint(
+            inference, iteration_index, malformed_stream_retries
+        )
+        retry_ready = retry_outcome is None
+        return FailedInferenceTransition(
+            should_retry=retry_ready,
+            relay_retry_attempted=relay_retry_attempted,
+            inference_admission_retries=inference_admission_retries,
+            terminal_outcome=retry_outcome,
+            final_text=None,
+            malformed_stream_retries=malformed_stream_retries + 1,
+            iteration_advance=1 if retry_ready else 0,
+        )
     failure_transition = resolve_turn_loop_inference_failure_transition(
         inference=inference,
         message_history=message_history,
@@ -75,6 +104,7 @@ async def resolve_failed_inference_transition(
             inference_admission_retries=failure_transition.inference_admission_retries,
             terminal_outcome=None,
             final_text=None,
+            malformed_stream_retries=malformed_stream_retries,
         )
     return FailedInferenceTransition(
         should_retry=False,

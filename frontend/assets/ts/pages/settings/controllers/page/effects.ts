@@ -104,7 +104,6 @@ const createAdminSettingsManagers = (page: SettingsRuntimeContext, state: Settin
                 setApiKeys: (keys: ApiKey[]): void => {
                     state.apiKeys = keys;
                 },
-                getApiKeyQuotaSummaries: () => state.apiKeyQuotaSummaries,
                 setApiKeyQuotaSummaries: (summaries) => {
                     state.apiKeyQuotaSummaries = summaries;
                 },

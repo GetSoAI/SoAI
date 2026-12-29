@@ -5,21 +5,21 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import time
 from collections.abc import Callable
 from contextlib import ExitStack
-from typing import TYPE_CHECKING
 
 from core.bootstrap.disk_reservation_provider import (
     create_bootstrap_disk_reservation_provider,
 )
 from core.bootstrap.install_arguments import ParsedInstallArguments
-from core.bootstrap.install_filesystem import unlink_if_exists
 from core.bootstrap.install_lock_recovery import (
     recover_windows_install_lock,
     recover_windows_startup_install_lock,
 )
 from core.bootstrap.install_locks import (
+    FRESH_INSTALLATION_TARGET_ENV,
     LOCK_TIMEOUT_SECONDS,
     acquire_lock_dir,
     build_install_lock_environment,
@@ -27,34 +27,43 @@ from core.bootstrap.install_locks import (
     lock_dir_has_live_owner,
     release_lock_dir,
 )
-from core.bootstrap.install_payload import validate_existing_install_edition
+from core.bootstrap.install_payload import (
+    InstallationSourceIdentity,
+    read_installation_source_identity,
+    remove_installation_in_progress_marker,
+    validate_existing_install_edition,
+    validate_installation_source_target,
+    write_installation_in_progress_marker,
+)
 from core.bootstrap.install_payload_transaction import copy_managed_payload
 from core.bootstrap.install_status import InstallStatusOptions, InstallStatusReporter
 from core.bootstrap.install_target_windows import (
-    create_windows_install_directories,
     normalize_windows_install_target,
     recognizable_windows_install_target,
     reject_running_windows_target,
-    retain_windows_install_ancestors,
     validate_windows_install_target,
     validate_windows_launcher_configuration,
+    validate_windows_upgrade_access,
 )
 from core.bootstrap.lock import INSTALLATION_TRANSACTION_LOCK_FILENAME, acquire_interprocess_lock
-from core.bootstrap.windows_installation_diagnostics import stage_windows_installation_diagnostics
+from core.bootstrap.windows_installation_support import stage_windows_installation_support
+from core.concurrency.deadlines import deadline_after
 from core.errors.exceptions import (
     ConflictError,
+    ProcessGroupCleanupError,
     SoAIError,
     SoAITimeoutError,
     StateError,
     ValidationError,
 )
+from core.files.windows_managed_path_handles import (
+    create_retained_windows_directories,
+    retain_windows_path_ancestors,
+)
 from core.filesystem.path_coercion import normalize_filesystem_path
 from core.meta.paths import join_data_abs
-from core.system.process_launcher import spawn_managed_process
+from core.system.commands import run_argv_capture
 from core.timing.sleep import sleep_seconds
-
-if TYPE_CHECKING:
-    from core.hardware.protocols_storage import StorageManagerProtocol
 
 __all__ = (
     "default_windows_install_target",
@@ -70,20 +79,6 @@ def default_windows_install_target() -> str:
         system_drive = os.environ.get("SystemDrive", "C:").strip() or "C:"
         program_files = os.path.join(system_drive, "Program Files")
     return os.path.abspath(os.path.join(program_files, "SoAI"))
-
-
-def _read_source_version(source_root: str) -> str:
-    version_path = os.path.join(source_root, "VERSION")
-    try:
-        with open(
-            normalize_filesystem_path(version_path), encoding="utf-8", errors="strict"
-        ) as version_file:
-            version = version_file.read().strip()
-    except (OSError, UnicodeDecodeError) as exception:
-        raise ValidationError("SoAI Core VERSION is missing or unreadable.") from exception
-    if not version or any(character.isspace() for character in version):
-        raise ValidationError("SoAI Core VERSION is invalid.")
-    return version
 
 
 def wait_for_windows_install_to_finish(
@@ -124,9 +119,13 @@ def install_to_target(
     prepare_staging: Callable[[str], None] | None = None,
     finish_installation: Callable[[], None] | None = None,
     rollback_installation: Callable[[], None] | None = None,
+    stop_installation: Callable[[], None] | None = None,
+    source_identity: InstallationSourceIdentity | None = None,
 ) -> None:
-    source_version = _read_source_version(source_root)
+    source_identity = source_identity or read_installation_source_identity(source_root)
+    source_version = source_identity.version
     target_root = normalize_windows_install_target(parsed_args.target)
+    validate_installation_source_target(source_root, target_root)
     reporter = InstallStatusReporter(
         InstallStatusOptions(
             silent=parsed_args.silent,
@@ -145,41 +144,60 @@ def install_to_target(
     admitted = False
     try:
         mutation_scope.enter_context(guard_windows_installer_gate())
-        retain_windows_install_ancestors(target_root, mutation_scope)
+        retain_windows_path_ancestors(source_root, mutation_scope)
+        if read_installation_source_identity(source_root) != source_identity:
+            raise StateError(
+                "Source release changed after preparation. Retry from a verified release."
+            )
+        retain_windows_path_ancestors(target_root, mutation_scope)
         validate_windows_install_target(target_root, create=False)
         if not recognizable_windows_install_target(target_root):
             raise ValidationError("Install target changed before exclusive admission.")
-        create_windows_install_directories(target_root, mutation_scope)
+        fresh_target = not os.path.exists(target_root) or not os.listdir(target_root)
+        if not fresh_target:
+            validate_windows_upgrade_access(target_root, target_version=source_version)
+        create_retained_windows_directories(target_root, mutation_scope)
         validate_windows_install_target(target_root)
-        create_windows_install_directories(join_data_abs(target_root, "locks"), mutation_scope)
-        create_windows_install_directories(
+        create_retained_windows_directories(join_data_abs(target_root, "locks"), mutation_scope)
+        create_retained_windows_directories(
             join_data_abs(target_root, "state", "locks"), mutation_scope
         )
-        mutation_scope.enter_context(
-            acquire_interprocess_lock(
-                join_data_abs(target_root, "locks", INSTALLATION_TRANSACTION_LOCK_FILENAME),
-                timeout_sec=30.0,
+        with acquire_interprocess_lock(
+            join_data_abs(target_root, "locks", INSTALLATION_TRANSACTION_LOCK_FILENAME),
+            timeout_sec=30.0,
+        ):
+            check_transaction_admission(target_root)
+            validate_windows_launcher_configuration(source_root, target_root)
+            recover_windows_install_lock(
+                join_data_abs(target_root, "state", "locks", "soai.install.lock.d"),
+                os.path.join(source_root, "soai.exe"),
             )
-        )
-        check_transaction_admission(target_root)
-        validate_windows_launcher_configuration(source_root, target_root)
-        recover_windows_install_lock(
-            join_data_abs(target_root, "state", "locks", "soai.install.lock.d"),
-            os.path.join(source_root, "soai.exe"),
-        )
-        lock = acquire_lock_dir(join_data_abs(target_root, "state", "locks", "soai.install.lock.d"))
+            lock = acquire_lock_dir(
+                join_data_abs(target_root, "state", "locks", "soai.install.lock.d")
+            )
+            mutation_scope.callback(release_lock_dir, lock)
         admitted = True
     finally:
         if not admitted:
             mutation_scope.close()
     lock_dir = lock.path
+    try:
+        prior_fresh_target = os.environ[FRESH_INSTALLATION_TARGET_ENV]
+    except KeyError:
+        prior_fresh_target = None
+    os.environ[FRESH_INSTALLATION_TARGET_ENV] = "1" if fresh_target else "0"
     copy_succeeded = False
+    cleanup_verified = True
     installation_stage = "copy"
     try:
-        reject_running_windows_target(target_root, expected_edition="soai-core")
         validate_existing_install_edition(target_root, "soai-core")
+        if stop_installation is not None:
+            stop_installation()
+        reject_running_windows_target(target_root, expected_edition="soai-core")
         reservation_provider = create_bootstrap_disk_reservation_provider(target_root)
-        _write_in_progress_marker(target_root, reservation_provider=reservation_provider)
+        write_installation_in_progress_marker(
+            target_root, reservation_provider=reservation_provider
+        )
         reporter.emit_stage(
             install_root=target_root,
             operation="install",
@@ -189,7 +207,7 @@ def install_to_target(
         )
 
         def prepare_payload(staging_root: str) -> None:
-            stage_windows_installation_diagnostics(target_root, staging_root, reservation_provider)
+            stage_windows_installation_support(target_root, staging_root, reservation_provider)
             if prepare_staging is not None:
                 prepare_staging(staging_root)
 
@@ -212,6 +230,8 @@ def install_to_target(
             )
             try:
                 run_target_install_deps(target_root, parsed_args, lock_dir)
+            except ProcessGroupCleanupError:
+                raise
             except (OSError, SoAIError, ValueError, subprocess.SubprocessError):
                 reporter.emit_stage(
                     install_root=target_root,
@@ -220,7 +240,7 @@ def install_to_target(
                     state="failed",
                     message=f"SoAI runtime dependency provisioning failed in {target_root}.",
                 )
-                _remove_in_progress_marker(target_root)
+                remove_installation_in_progress_marker(target_root)
                 raise
             reporter.emit_stage(
                 install_root=target_root,
@@ -232,6 +252,7 @@ def install_to_target(
             installation_stage = "complete"
             if finish_installation is not None:
                 finish_installation()
+            remove_installation_in_progress_marker(target_root)
 
         try:
             copy_managed_payload(
@@ -246,6 +267,14 @@ def install_to_target(
                 rollback_installation=rollback_installation,
             )
             copy_succeeded = True
+        except ProcessGroupCleanupError as exception:
+            cleanup_verified = False
+
+            async def release_verified_ownership() -> None:
+                mutation_scope.close()
+
+            exception.owned_cleanup_callbacks.append(release_verified_ownership)
+            raise
         except (OSError, SoAIError, ValueError, subprocess.SubprocessError):
             if installation_stage != "dependencies":
                 reporter.emit_stage(
@@ -255,7 +284,7 @@ def install_to_target(
                     state="failed",
                     message=f"SoAI installation {installation_stage} failed for {target_root}.",
                 )
-            _remove_in_progress_marker(target_root)
+            remove_installation_in_progress_marker(target_root)
             raise
         reporter.emit_stage(
             install_root=target_root,
@@ -265,11 +294,13 @@ def install_to_target(
             message=f"SoAI install completed successfully at {target_root}.",
         )
     finally:
-        if not copy_succeeded:
-            _remove_in_progress_marker(target_root)
-        try:
-            release_lock_dir(lock)
-        finally:
+        if prior_fresh_target is None:
+            os.environ.pop(FRESH_INSTALLATION_TARGET_ENV, None)
+        else:
+            os.environ[FRESH_INSTALLATION_TARGET_ENV] = prior_fresh_target
+        if cleanup_verified:
+            if not copy_succeeded:
+                remove_installation_in_progress_marker(target_root)
             mutation_scope.close()
 
 
@@ -291,35 +322,22 @@ def run_target_install_deps(
     command.extend(parsed_args.passthrough_args)
     env = dict(os.environ)
     env.update(build_install_lock_environment(lock_dir))
-    with spawn_managed_process(command, cwd=target_root, env=env) as process:
-        exit_code = process.wait()
-    if exit_code != 0:
-        raise subprocess.CalledProcessError(exit_code, command)
+    result = run_argv_capture(
+        command,
+        cwd=target_root,
+        env=env,
+        timeout=7200,
+        deadline=deadline_after(7200),
+        encoding="utf-8",
+        errors="replace",
+        on_output_line=_forward_dependency_output,
+    )
+    if result.return_code != 0:
+        raise subprocess.CalledProcessError(
+            result.return_code, command, output=result.stdout, stderr=result.stderr
+        )
 
 
-def _write_in_progress_marker(
-    target_root: str,
-    *,
-    reservation_provider: StorageManagerProtocol,
-) -> None:
-    marker_path = os.path.join(target_root, ".soai_install_in_progress")
-    marker_text = "installing\n"
-    marker_bytes = marker_text.encode("utf-8")
-    with (
-        reservation_provider.reserve_disk_space(
-            path=marker_path,
-            required_bytes=len(marker_bytes),
-            operation="core.bootstrap.install_windows.write_in_progress_marker",
-            details={"marker_path": marker_path},
-        ) as reservation,
-        reservation.claim_write_bytes(len(marker_bytes)) as claim,
-    ):
-        with open(
-            normalize_filesystem_path(marker_path), "w", encoding="utf-8", errors="strict"
-        ) as handle:
-            handle.write(marker_text)
-        claim.commit()
-
-
-def _remove_in_progress_marker(target_root: str) -> None:
-    unlink_if_exists(os.path.join(target_root, ".soai_install_in_progress"))
+def _forward_dependency_output(line: str) -> None:
+    sys.stdout.write(f"{line}\n")
+    sys.stdout.flush()

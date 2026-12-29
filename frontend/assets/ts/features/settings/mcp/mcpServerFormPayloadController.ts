@@ -1,7 +1,6 @@
 /* SoAI - MCP server form payload validation [frontend/assets/ts/features/settings/mcp/mcpServerFormPayloadController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { readBoundedCeiledIntegerInputValueOrNull } from '@core/dom/formValues.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { isMcpServerAuthCompatibleWithTransport, isMcpServerAuthType, isMcpServerTransportType, type McpServerAuthType } from '@core/mcp/serverValues.ts';
@@ -9,7 +8,7 @@ import { parseJsonFormValue } from '@core/serialization/jsonForm.ts';
 import type { McpServerFormData } from '@features/settings/mcp/mcpManagerTypes.ts';
 import { readMcpServerFormTextSnapshot, resolveRequiredMcpServerFormFields, type McpServerFormFields, type McpServerFormHost } from '@features/settings/mcp/mcpServerFormSnapshot.ts';
 import { parseMcpServerArgumentsText, parseMcpServerScalarRecordText } from '@features/settings/mcp/mcpServerJsonFields.ts';
-import { MCP_SERVER_TIMEOUT_MAX_SECONDS, MCP_SERVER_TIMEOUT_MIN_SECONDS, hasMcpServerNoneAuthApiKeyConflict, isMcpServerApiKeyRequired } from '@features/settings/mcp/mcpServerFormRules.ts';
+import { isMcpServerNameValid, parseMcpServerTimeoutMs, hasMcpServerNoneAuthApiKeyConflict, isMcpServerApiKeyRequired } from '@features/settings/mcp/mcpServerFormRules.ts';
 
 type McpServerFormDraft = Omit<McpServerFormData, 'transportType' | 'authType'> & {
     transportType: string;
@@ -60,8 +59,8 @@ const readMcpServerForm = (host: McpServerFormHost, modalId: string): McpServerF
         return null;
     }
 
-    const timeoutSeconds = readBoundedCeiledIntegerInputValueOrNull(fields.timeoutInput, MCP_SERVER_TIMEOUT_MIN_SECONDS, MCP_SERVER_TIMEOUT_MAX_SECONDS);
-    if (snapshot.timeoutText && timeoutSeconds === null) {
+    const timeoutMs = parseMcpServerTimeoutMs(snapshot.timeoutText);
+    if (fields.timeoutInput.validity.badInput || timeoutMs === null) {
         host.warnAndFocus(fields.timeoutInput, i18n.t('settings.mcp.servers.form.timeout.help'));
         return null;
     }
@@ -73,7 +72,7 @@ const readMcpServerForm = (host: McpServerFormHost, modalId: string): McpServerF
             transportType: snapshot.transportType,
             endpoint: snapshot.endpoint,
             authType: snapshot.authType,
-            timeoutMs: timeoutSeconds !== null ? timeoutSeconds * 1000 : null,
+            timeoutMs,
             autoReconnect: snapshot.autoReconnect,
             enabled: snapshot.enabled,
             inputArguments,
@@ -92,7 +91,7 @@ const validateMcpServerForm = (host: McpServerFormHost, modalId: string, baselin
         return null;
     }
     const { fields, payload } = draft;
-    if (!payload.name) {
+    if (!isMcpServerNameValid(payload.name)) {
         host.warnAndFocus(fields.nameInput, i18n.t('settings.mcp.notifications.serverNameRequired'));
         return null;
     }

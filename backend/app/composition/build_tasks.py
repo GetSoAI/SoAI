@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from core.database.protocols import DatabaseOperationStatusProtocol
 from core.database.protocols_tasks import DatabaseTasksProtocol
 from core.events.protocols import EventBusProtocol
 from core.tasks.protocols import (
@@ -49,6 +50,7 @@ def create_task_registry(
     finalizer_tracker: TaskFinalizerTrackerProtocol,
     task_catalog: TaskTypeCatalog,
     *,
+    database_operation_status: DatabaseOperationStatusProtocol,
     max_concurrent_per_owner: int | None = None,
     max_concurrent_by_owner_type: dict[str, int] | None = None,
     default_ttl_ms: int | None = None,
@@ -79,6 +81,7 @@ def create_task_registry(
     )
     registry_deps = TaskRegistryDependencies(
         database_tasks=database_tasks,
+        database_operation_status=database_operation_status,
         event_bus=event_bus,
         cancellation_coordinator=cancellation_coordinator,
         cancellation_history=cancellation_history,

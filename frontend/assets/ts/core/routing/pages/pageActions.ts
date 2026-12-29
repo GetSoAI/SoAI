@@ -4,3 +4,4 @@
 import { CSS_CLASSES } from '@core/cssConstants.ts';
 
 export const HEADER_ACTION_VISIBILITY_CLASSES = new Set([CSS_CLASSES.HIDDEN, 'u-invisible']);
+export const PAGE_TOOLBAR_MENU_SELECTOR = '.page-actions > .page-actions__menu';

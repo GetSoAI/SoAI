@@ -6,6 +6,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from core.errors.exceptions import StateError
+from core.studio.execution_policy import resolve_task_image_assets
 from core.tasks.orchestration_context import OrchestrationContext
 from core.tasks.task import Task
 from orchestrator.model_info_resolution import (
@@ -13,6 +15,7 @@ from orchestrator.model_info_resolution import (
     resolve_orchestrator_model,
 )
 from orchestrator.queueing.parameter_snapshot import (
+    apply_image_parameter_snapshot_to_context,
     apply_parameter_snapshot_state_to_context,
     copy_parameter_overrides,
 )
@@ -65,9 +68,25 @@ def apply_execution_plan_fields(
     *,
     routing_key: str | None,
 ) -> OrchestrationContext:
+    selected_ids = plan["universal_ids_to_try"]
+    if context.translation_checkpoint is not None:
+        if tuple(selected_ids) != context.execution_universal_ids:
+            raise StateError("Accepted translation cannot replace its pinned model.")
+        return context
+    image_snapshot = (
+        plan.get("image_parameter_snapshots", {}).get(selected_ids[0]) if selected_ids else None
+    )
     return replace(
         context,
-        execution_universal_ids=tuple(plan["universal_ids_to_try"]),
+        image_binding=(
+            image_snapshot.binding if image_snapshot is not None else context.image_binding
+        ),
+        parameter_snapshot=(
+            (dict(image_snapshot.parameters), image_snapshot.parameter_version)
+            if image_snapshot is not None
+            else context.parameter_snapshot
+        ),
+        execution_universal_ids=tuple(selected_ids),
         parameter_overrides=copy_parameter_overrides(plan["parameter_overrides"]),
         virtual_model_name=plan["virtual_model_name"],
         routing_key=routing_key,
@@ -85,14 +104,13 @@ async def apply_primary_model_context(
         routing_key=resolved_model.universal_id,
         plugin_name=resolved_model.plugin_name,
     )
-    updated_task = task.with_orchestration_context(updated_context)
     updated_context = await apply_parameter_snapshot_state_to_context(
         queue=queue,
-        task=updated_task,
+        task=task,
         context=updated_context,
         plugin_name=resolved_model.plugin_name,
     )
-    updated_task = updated_task.with_orchestration_context(updated_context)
+    updated_task = task.with_orchestration_context(updated_context)
     return (updated_task, updated_context)
 
 
@@ -118,6 +136,8 @@ async def apply_execution_plan_context(
     plan: ExecutionPlan,
     routing_key: str | None,
 ) -> ExecutionPlanContextResult:
+    original_context = context
+    assets = resolve_task_image_assets(task)
     context = apply_execution_plan_fields(
         context,
         plan,
@@ -144,7 +164,24 @@ async def apply_execution_plan_context(
             resolved_model=None,
             error_reason=error_reason or f"Model info for {universal_id} is invalid.",
         )
-    task, context = await apply_primary_model_context(queue, task, context, resolved_model)
+    if assets is not None:
+        snapshot = plan.get("image_parameter_snapshots", {}).get(universal_id)
+        if snapshot is None:
+            raise StateError("Accepted image routing requires its captured member parameters.")
+        context = replace(context, plugin_name=resolved_model.plugin_name)
+        context = apply_image_parameter_snapshot_to_context(
+            context, snapshot, resolved_model.plugin_name
+        )
+        return ExecutionPlanContextResult(
+            task.with_orchestration_context(context), context, resolved_model, None
+        )
+    if not (
+        original_context.parameter_snapshot is not None
+        and original_context.execution_universal_ids
+        and original_context.execution_universal_ids[0] == resolved_model.universal_id
+        and original_context.plugin_name == resolved_model.plugin_name
+    ):
+        task, context = await apply_primary_model_context(queue, task, context, resolved_model)
     return ExecutionPlanContextResult(
         task=task,
         context=context,

@@ -24,6 +24,8 @@ options:
   --verbose             Enable verbose bootstrap logging output.
   --reset-user-password USERNAME
                         Run the password reset utility for the specified user and exit.
+  --provision-initial-user USERNAME [--password-stdin] [--verbose]
+                        Create the initial administrator offline while SoAI Core is stopped.
 EOF
 }
 
@@ -45,25 +47,29 @@ soai_launcher__print_version() {
     printf "SoAI %s\n" "$version_value"
 }
 
-soai_launcher__emit_information_if_requested() {
+soai_launcher__requested_information() {
     local soai_launcher_arg=""
+    local requested=""
     for soai_launcher_arg in "$@"; do
         case "$soai_launcher_arg" in
             -h|--help|help)
-                soai_launcher__print_help
+                printf '%s' help
                 return 0
                 ;;
-            *) ;;
-        esac
-    done
-    for soai_launcher_arg in "$@"; do
-        case "$soai_launcher_arg" in
             -version|--version|version)
-                soai_launcher__print_version
-                return 0
+                requested=version
                 ;;
             *) ;;
         esac
     done
-    return 1
+    printf '%s' "$requested"
+}
+
+soai_launcher__emit_information_if_requested() {
+    case "$(soai_launcher__requested_information "$@")" in
+        help) soai_launcher__print_help ;;
+        version) soai_launcher__print_version ;;
+        *) return 1 ;;
+    esac
+    return 0
 }

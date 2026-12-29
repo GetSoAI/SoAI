@@ -1,0 +1,200 @@
+/* SoAI - Studio results header, view switch and history filters [frontend/assets/css/pages/studio/results-header.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer pages {
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-mode-switch {
+        inline-size: min(100%, 19.5rem);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-view-switch {
+        min-inline-size: min(100%, 19.5rem);
+        max-inline-size: 100%;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-results-header {
+        --duration-studio-history-slot: var(--presence-exit-duration);
+        --ease-studio-history-slot: var(--presence-exit-ease);
+        --studio-history-slot-fraction: 0fr;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto var(--icon-button-size);
+        grid-auto-rows: max-content;
+        align-content: center;
+        gap: 0 var(--header-button-gap);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-results-header[data-view='history'] {
+        --duration-studio-history-slot: var(--presence-enter-duration);
+        --ease-studio-history-slot: var(--presence-enter-ease);
+        --studio-history-slot-fraction: 1fr;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-results-header-controls {
+        display: contents;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-results-header .studio-view-switch {
+        grid-column: 1;
+        grid-row: 1;
+        justify-self: start;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-view-switch .ui-segmented-control__option {
+        gap: var(--space-15);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-view-switch .studio-count-badge {
+        border-color: color-mix(in srgb, currentColor 35%, transparent);
+        background-color: color-mix(in srgb, currentColor 10%, transparent);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-view-switch .studio-count-badge.status-blue {
+        color: inherit;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-view-switch .studio-count-badge.status-grey {
+        --status-badge-color: var(--accent-primary);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-chrome[hidden] {
+        display: none;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-tools {
+        grid-column: -3;
+        grid-row: 1;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-layout-toggle.ui-icon-button {
+        --icon-size: 1.25rem;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-layout-toggle > [data-button-text] {
+        display: none;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-slot {
+        display: grid;
+        min-inline-size: 0;
+        grid-template-rows: var(--studio-history-slot-track);
+        align-items: start;
+
+        --studio-history-slot-track: auto;
+        transition: grid-template-rows var(--duration-studio-history-slot) var(--ease-studio-history-slot);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-filters {
+        flex-wrap: wrap;
+        min-inline-size: 0;
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-history-filter-slot {
+        --studio-history-slot-track: minmax(0, var(--studio-history-slot-fraction));
+        overflow: clip;
+        overflow-clip-margin: var(--space-1);
+    }
+
+    :where([data-section='studio'], [data-page-scope='studio']) .studio-results-header .studio-configuration-toggle {
+        grid-column: -2;
+        grid-row: 1;
+    }
+
+    @container studio-results-pane (width > 46rem) {
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-results-header-controls {
+            grid-column: 1;
+            grid-row: 1;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: flex-start;
+            gap: var(--space-2) var(--header-button-gap);
+            min-inline-size: 0;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-results-header-controls > .studio-view-switch {
+            margin-inline-end: auto;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-history-search-slot {
+            max-inline-size: 45%;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-history-filter-slot {
+            max-inline-size: 100%;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-history-slot:has(> [hidden]) {
+            display: none;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-history-tools, .studio-configuration-toggle) {
+            align-self: start;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-history-search-host {
+            position: relative;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-history-search-host::before {
+            content: attr(data-placeholder) / '';
+            display: block;
+            block-size: var(--control-height);
+            padding-inline: var(--control-padding-inline) max(var(--space-10), calc(var(--control-padding-inline) + var(--control-icon-size) + var(--space-2)));
+            border-inline: var(--border-width-1) solid transparent;
+            font-size: var(--font-size-sm);
+            white-space: nowrap;
+            visibility: hidden;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-history-search-host > .searchbar-container {
+            position: absolute;
+            inset: 0;
+        }
+    }
+
+    @container studio-results-pane (width <= 46rem) {
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-history-filter-slot {
+            grid-column: 1 / -1;
+            grid-row: 3;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-history-filters {
+            padding-block-start: var(--space-2);
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-history-search-slot {
+            grid-column: 1 / -1;
+            grid-row: 2;
+
+            --studio-history-slot-track: minmax(0, var(--studio-history-slot-fraction));
+            overflow: clip;
+            overflow-clip-margin: var(--space-1);
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-history-search-host {
+            padding-block-start: var(--space-2);
+        }
+    }
+
+    @container studio-results-pane (width <= 34rem) {
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-view-switch .studio-count-badge {
+            display: none;
+        }
+    }
+
+    @container studio-results-pane (width <= 30rem) {
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-history-filters > .page-header-filter-select-shell {
+            flex: 1 1 auto;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-history-filters > .page-header-filter-select-shell:not(:last-child) {
+            max-inline-size: calc((100% - var(--space-2)) / 2);
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-history-filters select.page-header-filter-select {
+            inline-size: 100%;
+            min-inline-size: 0;
+        }
+    }
+}

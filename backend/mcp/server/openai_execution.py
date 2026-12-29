@@ -3,8 +3,9 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from core.logging.trace import get_logger
-from core.mcp.owner_keys import build_openai_conversation_owner_key
 from core.runtime.request_context import RequestContext
 from core.types.json import JSONDict, JSONValue
 from mcp.bridge.openai import OpenAIToolCallBridgeRequest, execute_openai_tool_call_bridge
@@ -14,16 +15,29 @@ from mcp.tools.shell_session_cleanup import (
     close_shell_session_resources,
 )
 
+if TYPE_CHECKING:
+    from core.studio.tool_intent import StudioConversationLineage
+
 __all__ = (
-    "cancel_captured_openai_shell_sessions_method",
     "cancel_user_shell_sessions_method",
     "execute_openai_tool_call_method",
-    "snapshot_openai_shell_sessions_method",
+    "prepare_image_tool_intent_method",
 )
 
 LOGGER_NAME = "SoAI.mcp.server.openai_execution"
-OPERATION_CANCEL_CAPTURED = "mcp.server.cancel_captured_openai_shell_sessions"
 OPERATION_CANCEL_USER = "mcp.server.cancel_user_shell_sessions"
+
+
+async def prepare_image_tool_intent_method(
+    server: OpenAIExecutionServerProtocol,
+    arguments: JSONDict,
+    *,
+    tool_name: str = "generate_image",
+    lineage: StudioConversationLineage | None = None,
+) -> JSONDict | None:
+    return await server.utility_tools.prepare_image_tool_intent(
+        arguments, tool_name=tool_name, lineage=lineage
+    )
 
 
 async def execute_openai_tool_call_method(
@@ -68,49 +82,6 @@ async def execute_openai_tool_call_method(
         utility_tools=server.utility_tools,
         core_tool_handlers=server.core_tool_handlers,
     )
-
-
-def snapshot_openai_shell_sessions_method(
-    server: OpenAIExecutionServerProtocol,
-    *,
-    user_id: int,
-    conv_id: str,
-) -> tuple[tuple[int, str], ...]:
-    owner_key = build_openai_conversation_owner_key(user_id=user_id, conv_id=conv_id)
-    sessions = server.utility_tools.runtime_sessions.list_shell_sessions_for_owner(
-        owner_key=owner_key,
-    )
-    return tuple((session.session_id, session.terminal_session_id) for session in sessions)
-
-
-async def cancel_captured_openai_shell_sessions_method(
-    server: OpenAIExecutionServerProtocol,
-    *,
-    user_id: int,
-    conv_id: str,
-    sessions: tuple[tuple[int, str], ...],
-) -> int:
-    owner_key = build_openai_conversation_owner_key(user_id=user_id, conv_id=conv_id)
-    cleanup_deps = ShellSessionCleanupDeps(
-        runtime_sessions=server.utility_tools.runtime_sessions,
-        terminal=server.utility_tools.terminal,
-        logger=get_logger(LOGGER_NAME),
-    )
-    closed_count = 0
-    for session_id, terminal_session_id in sessions:
-        current = server.utility_tools.runtime_sessions.get_shell_session(session_id)
-        if current is None:
-            continue
-        if current.owner_key != owner_key or current.terminal_session_id != terminal_session_id:
-            continue
-        await close_shell_session_resources(
-            cleanup_deps,
-            operation=OPERATION_CANCEL_CAPTURED,
-            shell_session_id=session_id,
-            terminal_session_id=terminal_session_id,
-        )
-        closed_count += 1
-    return closed_count
 
 
 async def cancel_user_shell_sessions_method(

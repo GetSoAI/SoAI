@@ -24,12 +24,12 @@ def _escape_json_for_script_context(json_text: str) -> str:
     return escaped
 
 
-def build_popup_html(payload: JSONDict) -> str:
+def build_popup_html(payload: JSONDict, *, script_nonce: str) -> str:
     json_payload = _escape_json_for_script_context(serialize_json_compact_stable(payload))
     return f"""<!doctype html>
 <html>
   <body>
-    <script>
+    <script nonce="{script_nonce}">
       (function() {{
         try {{
           if (window.opener) {{

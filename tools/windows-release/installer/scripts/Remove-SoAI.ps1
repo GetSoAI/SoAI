@@ -246,7 +246,12 @@ function Assert-SafeInstallRoot {
     foreach ($filename in @('.soai_install_manifest.json', 'release-info-v1.json')) {
         $identityPath = ConvertTo-RemovalFilesystemPath ($full.TrimEnd('\') + '\' + $filename)
         if ([IO.File]::Exists($identityPath)) {
-            $identity = [IO.File]::ReadAllText($identityPath) | ConvertFrom-Json
+            try {
+                $identity = [IO.File]::ReadAllText($identityPath) | ConvertFrom-Json -ErrorAction Stop
+            }
+            catch {
+                throw 'SoAI could not read its installation identity. Keep the existing files and repair the installation metadata before retrying.'
+            }
             if ($identity.schema_version -ne 1 -or $identity.product -cne 'SoAI' -or $identity.edition -cne 'soai-core') {
                 throw 'The removal target identity is invalid or belongs to another edition. No application files were removed.'
             }
@@ -296,12 +301,36 @@ function Resolve-InstalledControlPython {
     if (!$All) { throw 'The installed control runtime is missing; no application files were changed.' }
 }
 
+function Initialize-RemovalDiagnostics {
+    param([Parameter(Mandatory=$true)][string]$Root)
+    $rootPrefix = [IO.Path]::GetFullPath($Root).TrimEnd('\') + '\'
+    $diagnosticParent = [Environment]::GetFolderPath('LocalApplicationData')
+    if ([string]::IsNullOrWhiteSpace($diagnosticParent) -or
+        ($diagnosticParent.TrimEnd('\') + '\').StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        $diagnosticParent = Join-Path $env:WINDIR 'Temp'
+    }
+    if (($diagnosticParent.TrimEnd('\') + '\').StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Removal diagnostics require storage outside the installation. No application files were removed.'
+    }
+    $script:removalDiagnosticRoot = Join-Path $diagnosticParent ('SoAI-Removal-' + [Guid]::NewGuid().ToString('N'))
+    $security = New-Object Security.AccessControl.DirectorySecurity
+    $security.SetAccessRuleProtection($true, $false)
+    $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $security.SetOwner($owner)
+    $security.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($owner, [Security.AccessControl.FileSystemRights]::FullControl, [Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit', [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow)))
+    [IO.Directory]::CreateDirectory((ConvertTo-RemovalFilesystemPath $script:removalDiagnosticRoot), $security) | Out-Null
+}
+
+function Complete-RemovalDiagnostics {
+    Remove-Item -LiteralPath (ConvertTo-RemovalFilesystemPath $script:removalDiagnosticRoot) -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 function Invoke-RemovalControlCommand {
     param(
         [Parameter(Mandatory=$true)][string]$Root,
         [Parameter(Mandatory=$true)][string]$Executable,
         [Parameter(Mandatory=$true)][string]$Arguments,
-        [Parameter(Mandatory=$true)][ValidateSet('stop','shutdown-verification')][string]$Phase
+        [Parameter(Mandatory=$true)][ValidateSet('stop','shutdown-verification','guest-staging')][string]$Phase
     )
     $logBase = $script:removalDiagnosticRoot + '\' + $Phase + '-' + [Guid]::NewGuid().ToString('N')
     $recordPath = ConvertTo-RemovalFilesystemPath ($logBase + '.command.json')
@@ -317,7 +346,8 @@ function Invoke-RemovalControlCommand {
     $job = $null
     try {
         $job = [SoAILauncher.NativeBackendJob]::StartLoggedProcess($startInfo, $stdoutPath, $stderrPath)
-        if (!$job.ProcessHandle.WaitForExit(60000)) {
+        $timeoutMilliseconds = if ($Phase -eq 'guest-staging') { 1800000 } else { 60000 }
+        if (!$job.ProcessHandle.WaitForExit($timeoutMilliseconds)) {
             $record.outcome = 'timed_out'
             throw "SoAI $Phase timed out. Diagnostics: $script:removalDiagnosticRoot"
         }
@@ -342,6 +372,30 @@ function Invoke-RemovalControlCommand {
             [IO.File]::WriteAllText($recordPath, ($record | ConvertTo-Json), [Text.Encoding]::UTF8)
         }
     }
+}
+
+function Remove-GuestStaging {
+    param([Parameter(Mandatory=$true)][string]$Root)
+    $data = Resolve-ChildPath -Root $Root -Child 'data'
+    if (!(Test-Path -LiteralPath (ConvertTo-RemovalFilesystemPath $data) -PathType Container -ErrorAction Stop)) { return }
+    if (!(Get-ChildItem -LiteralPath (ConvertTo-RemovalFilesystemPath $data) -Directory -Filter 'wsl-*' -Force -ErrorAction Stop)) { return }
+    $runtimePython = Resolve-InstalledControlPython -Root $Root
+    $source = @'
+import asyncio, sys
+sys.path.insert(0, sys.argv[2])
+from core.plugins.windows_guest_layout import windows_guest_plugin_names
+from plugins.manager.windows_guest_staging import recover_guest_publications
+for name in windows_guest_plugin_names(sys.argv[1]):
+    asyncio.run(recover_guest_publications(name, root=sys.argv[1]))
+'@
+    $backendPath = ConvertTo-RemovalFilesystemPath ($Root.TrimEnd('\') + '\backend')
+    $arguments = '-B -P -c "' + $source + '" "' + $Root + '" "' + $backendPath + '"'
+    Initialize-RemovalDiagnostics -Root $Root
+    $exitCode = Invoke-RemovalControlCommand -Root $Root -Executable $runtimePython -Arguments $arguments -Phase guest-staging
+    if ($exitCode -ne 0) {
+        throw "Private WSL staging cleanup failed. Retry uninstall. Diagnostics: $script:removalDiagnosticRoot"
+    }
+    Complete-RemovalDiagnostics
 }
 
 function Assert-SoAIStopped {
@@ -384,22 +438,7 @@ function Stop-SoAI {
     if (!$InstallerRollback) {
         $runtimePython = Resolve-InstalledControlPython -Root $Root
     }
-    $rootPrefix = [IO.Path]::GetFullPath($Root).TrimEnd('\') + '\'
-    $diagnosticParent = [Environment]::GetFolderPath('LocalApplicationData')
-    if ([string]::IsNullOrWhiteSpace($diagnosticParent) -or
-        ($diagnosticParent.TrimEnd('\') + '\').StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-        $diagnosticParent = Join-Path $env:WINDIR 'Temp'
-    }
-    if (($diagnosticParent.TrimEnd('\') + '\').StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-        throw 'Removal diagnostics require storage outside the installation. No application files were removed.'
-    }
-    $script:removalDiagnosticRoot = Join-Path $diagnosticParent ('SoAI-Removal-' + [Guid]::NewGuid().ToString('N'))
-    $security = New-Object Security.AccessControl.DirectorySecurity
-    $security.SetAccessRuleProtection($true, $false)
-    $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
-    $security.SetOwner($owner)
-    $security.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($owner, [Security.AccessControl.FileSystemRights]::FullControl, [Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit', [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow)))
-    [IO.Directory]::CreateDirectory((ConvertTo-RemovalFilesystemPath $script:removalDiagnosticRoot), $security) | Out-Null
+    Initialize-RemovalDiagnostics -Root $Root
     $stopSource = @'
 import logging, os, sys
 sys.path.insert(0, sys.argv[2])
@@ -460,7 +499,7 @@ sys.exit(handle_stop(sys.argv[1], logging.getLogger('installer.stop'), expected_
     if ([IO.Directory]::Exists((ConvertTo-RemovalFilesystemPath $runtimeLockDirectory))) {
         throw ('Runtime ownership remains unresolved after shutdown. Diagnostics: ' + $script:removalDiagnosticRoot)
     }
-    Remove-Item -LiteralPath (ConvertTo-RemovalFilesystemPath $script:removalDiagnosticRoot) -Recurse -Force -ErrorAction SilentlyContinue
+    Complete-RemovalDiagnostics
 }
 
 function Stop-InstalledRuntimeProcesses {
@@ -704,30 +743,38 @@ function Remove-DirectoryIfPresent {
 }
 
 function Remove-SourceBytecode {
-    param([Parameter(Mandatory=$true)][string]$SourcePath)
-    if ([IO.Path]::GetExtension($SourcePath) -notin @('.py', '.pyw')) {
-        return
-    }
-    $cachePath = Join-Path ([IO.Path]::GetDirectoryName($SourcePath)) '__pycache__'
-    if (!(Test-Path -LiteralPath (ConvertTo-RemovalFilesystemPath $cachePath))) {
-        return
-    }
-    $cacheDirectory = Get-Item -LiteralPath (ConvertTo-RemovalFilesystemPath $cachePath) -Force -ErrorAction Stop
-    if (!$cacheDirectory.PSIsContainer -or
-        ($cacheDirectory.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-        throw 'The Python bytecode cache is not a regular directory; source replacement was refused.'
-    }
-    $moduleName = [Regex]::Escape([IO.Path]::GetFileNameWithoutExtension($SourcePath))
-    $cachePattern = '^' + $moduleName + '\.[^.]+(?:\.opt-[^.]+)?\.pyc$'
-    foreach ($entry in Get-ChildItem -LiteralPath (ConvertTo-RemovalFilesystemPath $cachePath) -Force -ErrorAction Stop) {
-        if ($entry.Name -notmatch $cachePattern) {
+    param([Parameter(Mandatory=$true)][string[]]$SourcePaths)
+    $caches = [Collections.Generic.Dictionary[string,Collections.Generic.HashSet[string]]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($sourcePath in $SourcePaths) {
+        if ([IO.Path]::GetExtension($sourcePath) -notin @('.py', '.pyw')) {
             continue
         }
-        if ($entry.PSIsContainer -or
-            ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-            throw 'A Python bytecode cache entry is not a regular file; source replacement was refused.'
+        $cachePath = Join-Path ([IO.Path]::GetDirectoryName($sourcePath)) '__pycache__'
+        if (!$caches.ContainsKey($cachePath)) {
+            $caches.Add($cachePath, [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal))
         }
-        Remove-FileIfPresent -Path $entry.FullName
+        $null = $caches[$cachePath].Add([Regex]::Escape([IO.Path]::GetFileNameWithoutExtension($sourcePath)))
+    }
+    foreach ($cachePath in $caches.Keys) {
+        if (!(Test-Path -LiteralPath (ConvertTo-RemovalFilesystemPath $cachePath))) {
+            continue
+        }
+        $cacheDirectory = Get-Item -LiteralPath (ConvertTo-RemovalFilesystemPath $cachePath) -Force -ErrorAction Stop
+        if (!$cacheDirectory.PSIsContainer -or
+            ($cacheDirectory.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw 'The Python bytecode cache is not a regular directory; source replacement was refused.'
+        }
+        $cachePattern = '^(?:' + [string]::Join('|', $caches[$cachePath]) + ')\.[^.]+(?:\.opt-[^.]+)?\.pyc$'
+        foreach ($entry in Get-ChildItem -LiteralPath (ConvertTo-RemovalFilesystemPath $cachePath) -Force -ErrorAction Stop) {
+            if ($entry.Name -notmatch $cachePattern) {
+                continue
+            }
+            if ($entry.PSIsContainer -or
+                ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                throw 'A Python bytecode cache entry is not a regular file; source replacement was refused.'
+            }
+            Remove-FileIfPresent -Path $entry.FullName
+        }
     }
 }
 
@@ -787,6 +834,7 @@ function Remove-ManifestFiles {
     $installRootMarker = Resolve-ChildPath -Root $Root -Child '.soai-install-root'
     $removalScript = Resolve-ChildPath -Root $Root -Child 'installer-support\Remove-SoAI.ps1'
     $ownershipScript = Resolve-ChildPath -Root $Root -Child 'installer-support\Shared-SoAIResourceOwnership.ps1'
+    $targets = [Collections.Generic.List[string]]::new()
     foreach ($line in Get-Content -LiteralPath (ConvertTo-RemovalFilesystemPath $manifest)) {
         $relative = ''
         if ($line -ne $null) {
@@ -813,7 +861,12 @@ function Remove-ManifestFiles {
             [string]::Equals($target, (Join-Path $Root 'soai.exe'), [StringComparison]::OrdinalIgnoreCase)) {
             continue
         }
-        Remove-SourceBytecode -SourcePath $target
+        $targets.Add($target)
+    }
+    if ($targets.Count -gt 0) {
+        Remove-SourceBytecode -SourcePaths $targets.ToArray()
+    }
+    foreach ($target in $targets) {
         Remove-FileIfPresent $target
     }
 }
@@ -836,7 +889,7 @@ function Remove-Shortcuts {
 function Remove-EmptyDirectories {
     param(
         [Parameter(Mandatory=$true)][string]$Root,
-        [string]$PreservedRoot = ''
+        [switch]$PreserveApplicationData
     )
     if (!$Root.StartsWith('\\?\', [StringComparison]::Ordinal)) {
         if ($Root.StartsWith('\\', [StringComparison]::Ordinal)) {
@@ -846,26 +899,16 @@ function Remove-EmptyDirectories {
             $Root = '\\?\' + $Root
         }
     }
-    if (![string]::IsNullOrWhiteSpace($PreservedRoot) -and
-        !$PreservedRoot.StartsWith('\\?\', [StringComparison]::Ordinal)) {
-        if ($PreservedRoot.StartsWith('\\', [StringComparison]::Ordinal)) {
-            $PreservedRoot = '\\?\UNC\' + $PreservedRoot.Substring(2)
-        }
-        else {
-            $PreservedRoot = '\\?\' + $PreservedRoot
-        }
-    }
     if (!(Test-Path -LiteralPath (ConvertTo-RemovalFilesystemPath $Root) -PathType Container)) {
         return
     }
     foreach ($directory in Get-ChildItem -LiteralPath (ConvertTo-RemovalFilesystemPath $Root) -Directory -Force -ErrorAction Stop) {
-        if ((![string]::IsNullOrWhiteSpace($PreservedRoot) -and
-            [string]::Equals($directory.FullName, $PreservedRoot, [StringComparison]::OrdinalIgnoreCase)) -or
+        if (($PreserveApplicationData -and $directory.Name -in @('data', 'plugins')) -or
             (Test-RetainedUpdateStorageName -EntryName $directory.Name) -or
             ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
             continue
         }
-        Remove-EmptyDirectories -Root $directory.FullName -PreservedRoot $PreservedRoot
+        Remove-EmptyDirectories -Root $directory.FullName
         if (!(Get-ChildItem -LiteralPath (ConvertTo-RemovalFilesystemPath $directory.FullName) -Force -ErrorAction Stop)) {
             Remove-Item -LiteralPath (ConvertTo-RemovalFilesystemPath $directory.FullName) -Force -ErrorAction Stop
         }
@@ -976,6 +1019,10 @@ dispose_update_transaction_for_all_data_uninstall(sys.argv[1], get_logger('SoAI.
         }
         $releaseJournal = Join-Path $releaseStage 'shared-release.txt'
     }
+    if (!$InstallerRollback) {
+        [SoAILauncher.SynchronousUninstall]::RetireGuest($root)
+        if ($preserveApplicationData) { Remove-GuestStaging -Root $root }
+    }
     Release-SoAISharedResourceClaim -InstallRoot $root -RetainData (!$RemoveApplicationData) -ReleaseJournalPath $releaseJournal
 
     if ([SoAILauncher.ServiceRegistration]::Unregister($root)) {
@@ -1006,7 +1053,6 @@ dispose_update_transaction_for_all_data_uninstall(sys.argv[1], get_logger('SoAI.
     $ownedDirectories = @(
         'backend',
         'frontend',
-        'plugins',
         'licenses',
         'python',
         'python-3.13',
@@ -1016,7 +1062,7 @@ dispose_update_transaction_for_all_data_uninstall(sys.argv[1], get_logger('SoAI.
         'webview2'
     )
     if (!$preserveApplicationData) {
-        $ownedDirectories += @('installer-support')
+        $ownedDirectories += @('plugins', 'installer-support')
         if (!$env:SOAI_INSTALL_LOCK_HELD_PATH) { $ownedDirectories += @('data') }
     }
     foreach ($relative in $ownedDirectories) {
@@ -1084,7 +1130,7 @@ dispose_update_transaction_for_all_data_uninstall(sys.argv[1], get_logger('SoAI.
             [IO.Directory]::CreateDirectory((ConvertTo-RemovalFilesystemPath ([IO.Path]::GetDirectoryName($retainedManifest)))) | Out-Null
             [IO.File]::Copy((ConvertTo-RemovalFilesystemPath $installedManifest), (ConvertTo-RemovalFilesystemPath $retainedManifest), $true)
         }
-        Remove-EmptyDirectories -Root $root -PreservedRoot (Join-Path $root 'data')
+        Remove-EmptyDirectories -Root $root -PreserveApplicationData
         Write-Step "SoAI application data was retained at $(Join-Path $root 'data')."
     }
     else {

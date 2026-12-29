@@ -1,6 +1,7 @@
 /* SoAI - Workspace focus intent, presentation handoff and LRU ownership [frontend/assets/ts/core/pagepanes/focus.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { paneSizing } from '@core/pagepanes/resizeLayout.ts';
 import { SequenceToken } from '@core/concurrency/sequenceToken.ts';
 import { capturePagePaneLayout, playPagePaneLayout, syncPagePaneSplit } from '@core/pagepanes/motion.ts';
 import { createAbortError } from '@core/errors/abort.ts';
@@ -21,6 +22,7 @@ class PagePaneFocus {
     readonly #onChange: (focusChanged: boolean, userIntent: boolean) => void;
     readonly #onIntent: (intent: number) => void;
     #selected: RoutePane | null = null;
+    #retainedPresentation: PagePaneSlot | null = null;
     #ordinal = 0;
     #capacity: PaneCapacity | null = null;
 
@@ -81,21 +83,28 @@ class PagePaneFocus {
         const handoff = this.#handoff.next();
         const selected = this.#selected;
         const container = this.#getContainer();
-        const visibility = [...this.#slots.values()].map((slot) => ({ slot, visible: slot.admitted && slot.state !== 'parked' && slot.state !== 'closing' && (!constrained || slot.pane === selected) }));
+        const visibility = [...this.#slots.values()].map((slot) => {
+            const visible = slot.root.parentElement === container && slot.admitted && slot.state !== 'parked' && slot.state !== 'closing' && (!constrained || slot.pane === selected);
+            const retained = slot === this.#retainedPresentation && slot.state === 'mounted';
+            return { slot, visible, retained };
+        });
         const roots = visibility.map(({ slot }) => slot.root);
-        const motion = container && visibility.some(({ slot, visible }) => slot.root.hidden === visible) ? capturePagePaneLayout(container, roots) : null;
+        const motion = container && visibility.some(({ slot, visible, retained }) => slot.root.hidden === (visible || retained)) ? capturePagePaneLayout(container, roots) : null;
         const changes: { pane: RoutePane; visible: boolean; focused: boolean }[] = [];
         const failures: Error[] = [];
-        for (const { slot: candidate, visible } of visibility) {
+        for (const { slot: candidate, visible, retained } of visibility) {
             if (!this.#handoff.isActive(handoff)) break;
             const focused = visible && candidate.pane === selected;
-            candidate.root.hidden = !visible;
-            setPageContentAvailable(candidate.root, visible);
+            candidate.root.hidden = !visible && !retained;
+            setPageContentAvailable(candidate.root, visible, retained);
             setPageContentReady(candidate.root, candidate.state === 'mounted');
             candidate.root.dataset['paneFocused'] = String(focused);
             changes.push({ pane: candidate.pane, visible, focused });
         }
-        if (container) container.dataset['paneConstrained'] = String(constrained);
+        if (container && this.#handoff.isActive(handoff)) {
+            container.dataset['paneConstrained'] = String(constrained);
+            paneSizing.get(container)?.commitRoots(visibility.filter((entry) => entry.visible).map((entry) => entry.slot.root));
+        }
         try {
             if (this.#handoff.isActive(handoff)) RoutePane.setPresentations(changes, beforeNotify);
             else beforeNotify?.();
@@ -115,15 +124,16 @@ class PagePaneFocus {
         this.#handoff.invalidate();
     }
 
-    suspend(beforePresentation: readonly (() => void)[]): void {
+    suspend(beforePresentation: readonly (() => void)[], retainedPresentation: PagePaneSlot | null): void {
+        this.#retainedPresentation = retainedPresentation;
         this.invalidate();
         const handoff = this.#handoff.value;
         const failures: Error[] = [];
         const container = this.#getContainer();
-        if (container) runCleanupStepCollectingFailure(() => setPageContentAvailable(container, false), failures);
+        if (container) runCleanupStepCollectingFailure(() => setPageContentAvailable(container, false, retainedPresentation !== null), failures);
         for (const slot of this.#slots.values()) {
             slot.admitted = false;
-            runCleanupStepCollectingFailure(() => setPageContentAvailable(slot.root, false), failures);
+            runCleanupStepCollectingFailure(() => setPageContentAvailable(slot.root, false, slot === retainedPresentation), failures);
         }
         const revoke = (): void => runCleanupCallbacks(beforePresentation, (error) => failures.push(error));
         if (this.#handoff.isActive(handoff)) runCleanupStepCollectingFailure(() => this.project(null, false, false, revoke), failures);
@@ -131,8 +141,13 @@ class PagePaneFocus {
         throwCollectedCleanupFailures(failures);
     }
 
+    releaseRetainedPresentation(): void {
+        this.#retainedPresentation = null;
+    }
+
     reset(): void {
         this.invalidate();
+        this.releaseRetainedPresentation();
         this.#selected = null;
         this.#ordinal = 0;
         this.#capacity = null;

@@ -10,11 +10,19 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
 from core.errors.exceptions import StateError, ValidationError
+from core.studio.task_metadata import resolve_image_task_metadata
 from core.tasks.cancellation_ids import require_cancellation_id
 from core.tasks.enums import TaskStatus
+from core.tasks.image_orchestration_context import merge_image_orchestration_context
+from core.tasks.image_terminal_state import (
+    merge_image_terminal_timeout_context,
+    select_image_terminal_owner,
+)
 from core.tasks.orchestration_context import OrchestrationContext
 from core.tasks.task_serialization import build_task_dict, validate_and_normalize_task
+from core.tasks.translation_orchestration import select_translation_orchestration_context
 from core.tasks.type_catalog import (
+    TASK_TYPE_TEXT_TRANSLATION,
     TaskTypeId,
     is_orchestrated_inference_task_type,
 )
@@ -156,7 +164,7 @@ class Task:
             return dataclasses.replace(self, orchestration_context=context)
         return dataclasses.replace(
             self,
-            updated_at_ms=epoch_ms(),
+            updated_at_ms=max(self.updated_at_ms, epoch_ms()),
             orchestration_context=context,
             update_counter=self.update_counter + 1,
         )
@@ -175,6 +183,43 @@ class Task:
     def with_persisted_state(self, persisted: Task) -> Task:
         if self.task_id != persisted.task_id:
             raise ValidationError("Cannot apply persisted state from a different task_id.")
+        terminal_owner = select_image_terminal_owner(self, persisted)
+        if terminal_owner is not None:
+            return dataclasses.replace(
+                terminal_owner,
+                orchestration_context=merge_image_terminal_timeout_context(
+                    self.orchestration_context, persisted.orchestration_context, terminal_owner
+                ),
+                reply_queue=self.reply_queue,
+                metadata=resolve_image_task_metadata(
+                    self.metadata, terminal_owner.metadata, None, None
+                ),
+            )
+        context = self.orchestration_context
+        persisted_context = persisted.orchestration_context
+        if persisted.task_type == TASK_TYPE_TEXT_TRANSLATION:
+            if self.status.is_terminal() and not persisted.status.is_terminal():
+                return self
+            if context is not None and persisted_context is not None:
+                context = select_translation_orchestration_context(context, persisted_context)
+        current_image = context.image_execution if context is not None else None
+        persisted_image = (
+            persisted_context.image_execution if persisted_context is not None else None
+        )
+        metadata = persisted.metadata
+        if current_image is not None or persisted_image is not None:
+            if context is not None and persisted_context is not None:
+                context = merge_image_orchestration_context(
+                    current=persisted_context, incoming=context
+                )
+            elif context is None:
+                context = persisted_context
+            metadata = resolve_image_task_metadata(
+                self.metadata,
+                persisted.metadata,
+                current_image,
+                context.image_execution if context is not None else None,
+            )
         return dataclasses.replace(
             self,
             task_type=persisted.task_type,
@@ -192,7 +237,7 @@ class Task:
             progress_total=persisted.progress_total,
             status_message=persisted.status_message,
             progress_details=persisted.progress_details,
-            metadata=persisted.metadata,
+            metadata=metadata,
             result=persisted.result,
             error_code=persisted.error_code,
             error_type=persisted.error_type,
@@ -202,11 +247,7 @@ class Task:
             orchestration_context=(
                 None
                 if persisted.status.is_terminal()
-                else (
-                    persisted.orchestration_context
-                    if self.orchestration_context is None
-                    else self.orchestration_context
-                )
+                else (persisted_context if context is None else context)
             ),
             update_counter=max(self.update_counter, persisted.update_counter),
         )
@@ -254,7 +295,7 @@ class Task:
             _last_terminal_status_message=self._last_terminal_status_message,
             _last_terminal_logged_at=self._last_terminal_logged_at,
             orchestration_context=None,
-            _snapshot_tracking_id=context.tracking_id if context else None,
+            _snapshot_tracking_id=context.tracking_id if context else self.snapshot_tracking_id,
             _snapshot_excluded_universal_ids=(
                 frozenset(context.excluded_universal_ids)
                 if context and context.excluded_universal_ids

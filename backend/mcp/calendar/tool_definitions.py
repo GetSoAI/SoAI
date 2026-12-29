@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from mcp.shared.tool_annotations import build_tool_annotation_profiles
-from mcp.shared.tool_definitions import build_tool_definition
+from mcp.shared.tool_definitions import build_contact_address_schema, build_tool_definition
 from mcp.tools.icons import ICON_CALENDAR
 
 if TYPE_CHECKING:
@@ -42,29 +42,51 @@ def build_calendar_tool_definitions() -> dict[str, JSONDict]:
         ),
         "calendar_account_sync": _build_definition(
             title="Calendar Account Sync",
-            description="Run an explicit remote discovery and cache sync for one calendar account.",
+            description="Discover calendars on the server and refresh the account cache.",
             properties={"account_id": {"type": "string"}},
             required=("account_id",),
             annotations=sync_annotations,
         ),
         "calendar_window_sync": _build_definition(
             title="Calendar Window Sync",
-            description="Run an explicit remote sync for one calendar window.",
+            description=(
+                "Fetch and cache events from the server for one calendar and a specified time "
+                "range. Supply both bounds in Unix milliseconds."
+            ),
             properties={
                 "calendar_id": {"type": "string"},
-                "window_start_ms": {"type": "integer", "minimum": 0},
-                "window_end_ms": {"type": "integer", "minimum": 0},
+                "window_start_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Window start in Unix milliseconds.",
+                },
+                "window_end_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Window end in Unix milliseconds.",
+                },
             },
             required=("calendar_id", "window_start_ms", "window_end_ms"),
             annotations=sync_annotations,
         ),
         "calendar_events_list": _build_definition(
             title="Calendar Events List",
-            description="List cached calendar events for one window.",
+            description=(
+                "List cached event occurrences in a calendar, with optional time-range and text "
+                "filters. Sync the range with calendar_window_sync when fresh results are needed."
+            ),
             properties={
                 "calendar_id": {"type": "string"},
-                "window_start_ms": {"type": "integer", "minimum": 0},
-                "window_end_ms": {"type": "integer", "minimum": 0},
+                "window_start_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Window start in Unix milliseconds.",
+                },
+                "window_end_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Window end in Unix milliseconds.",
+                },
                 "limit": {"type": "integer", "minimum": 1},
                 "cursor": {"type": "string"},
                 "order_by": {"type": "string", "enum": ["start_at_ms", "updated_at_ms", "summary"]},
@@ -78,7 +100,10 @@ def build_calendar_tool_definitions() -> dict[str, JSONDict]:
         ),
         "calendar_event_read": _build_definition(
             title="Calendar Event Read",
-            description="Read one cached calendar event.",
+            description=(
+                "Read a calendar event by ID. Missing iCalendar (ICS) content requires server "
+                "access. To continue reading raw_ics, pass next_offset_chars as offset_chars."
+            ),
             properties={
                 "event_id": {"type": "string"},
                 "max_chars": {"type": "integer", "minimum": 1, "default": 50000},
@@ -89,19 +114,25 @@ def build_calendar_tool_definitions() -> dict[str, JSONDict]:
         ),
         "calendar_event_update": _build_definition(
             title="Calendar Event Update",
-            description="Create, update, or delete one calendar event.",
+            description=(
+                "Create, update, or delete an event on a calendar. Create and update take an event "
+                "payload. Update and delete need event_id."
+            ),
             properties={
                 "action": {"type": "string", "enum": ["create", "update", "delete"]},
                 "calendar_id": {"type": "string"},
-                "event_id": {"type": "string"},
-                "event": {"type": "object"},
+                "event_id": {"type": "string", "description": "Required for update and delete."},
+                "event": _event_input_schema(),
             },
             required=("action", "calendar_id"),
             annotations=destructive_annotations,
         ),
         "calendar_invite_respond": _build_definition(
             title="Calendar Invite Respond",
-            description="Respond to one calendar invitation.",
+            description=(
+                "Accept, tentatively accept, or decline a calendar invitation, optionally with a "
+                "comment."
+            ),
             properties={
                 "event_id": {"type": "string"},
                 "action": {"type": "string", "enum": ["accept", "tentative", "decline"]},
@@ -110,6 +141,63 @@ def build_calendar_tool_definitions() -> dict[str, JSONDict]:
             required=("event_id", "action"),
             annotations=destructive_annotations,
         ),
+    }
+
+
+def _event_input_schema() -> JSONDict:
+    return {
+        "type": "object",
+        "description": "Create requires summary, start_at_ms and end_at_ms. For update, supply the fields to change.",
+        "properties": {
+            "summary": {"type": "string", "minLength": 1},
+            **{
+                field: {"type": ["string", "null"]}
+                for field in ("uid", "description", "location", "timezone")
+            },
+            **{
+                field: {"type": "integer", "minimum": 1, "description": "Unix milliseconds."}
+                for field in ("start_at_ms", "end_at_ms")
+            },
+            "all_day": {"type": ["boolean", "null"]},
+            "organizer": build_contact_address_schema(nullable=True),
+            "attendees": {
+                "type": ["array", "null"],
+                "description": "Supply an empty array to clear the attendees.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "address": build_contact_address_schema(),
+                        "role": {"type": ["string", "null"]},
+                        "status": {"type": ["string", "null"]},
+                        "rsvp": {"type": ["boolean", "null"]},
+                    },
+                    "required": ["address"],
+                },
+            },
+            "recurrence": {
+                "type": ["object", "null"],
+                "properties": {
+                    "rrule": {"type": ["string", "null"]},
+                    "exdates_ms": {
+                        "type": ["array", "null"],
+                        "items": {"type": "integer", "minimum": 1},
+                    },
+                },
+            },
+            "alarms": {
+                "type": ["array", "null"],
+                "description": "Supply an empty array to clear the alarms.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "trigger_minutes_before": {"type": "integer"},
+                        "action": {"type": ["string", "null"]},
+                        "description": {"type": ["string", "null"]},
+                    },
+                    "required": ["trigger_minutes_before"],
+                },
+            },
+        },
     }
 
 

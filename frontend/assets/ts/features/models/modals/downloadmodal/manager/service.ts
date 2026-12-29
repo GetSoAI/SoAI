@@ -1,7 +1,11 @@
 /* SoAI - Models feature manager service [frontend/assets/ts/features/models/modals/downloadmodal/manager/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { CSS_CLASSES } from '@core/cssConstants.ts';
+import { raceWithAbortSignal, isAbortError } from '@core/errors/abort.ts';
+import { settleTrackedTaskStream } from '@core/tasks/trackedTaskStream.ts';
+import type { StreamActionHandle } from '@core/routing/pages/pagetypes/public.ts';
+import { showOperationFailureNotification } from '@core/ui/notifications/operationFailure.ts';
+import { beginLoadingButtonWithClear } from '@core/ui/loadingbuttons/service.ts';
 import { buildManualResourceMessage } from '@core/discovery/manualResourceMessage.ts';
 import { requireInputElement } from '@core/dom/typedElements.ts';
 import { errorHandler } from '@core/errorHandler.ts';
@@ -156,28 +160,42 @@ const handleManualDiscovery = async (runtime: DownloadModalManagerRuntime, _even
     if (!(button instanceof HTMLButtonElement)) {
         throw new TypeError('Download modal manual discovery button must be a button');
     }
-    setControlDisabledState(button, true);
-    runtime.host.view.toggleClassName(button, CSS_CLASSES.LOADING, true);
-
+    const ownership = runtime.host.session.modals.getOwnership(modalId);
+    if (button.disabled || ownership === null || ownership.signal.aborted) return;
+    const clearLoading = beginLoadingButtonWithClear(button);
+    let accepted = false;
+    let stream: StreamActionHandle | null = null;
     try {
-        await runtime.host.session.api.models.discover();
+        const response = await runtime.host.session.api.models.discover();
+        accepted = true;
         runtime.state.acceptedCatalogMutation = true;
+        if (ownership.signal.aborted) return;
         runtime.host.session.showNotification(i18n.t('models.notifications.manualDiscoveryStarted'), 'info');
+        if (response.taskId) {
+            stream = runtime.host.execution.requireStreamManager().trackAcceptedTask(response.taskId, { operation: { type: 'model-discovery' } });
+            await raceWithAbortSignal(
+                settleTrackedTaskStream({
+                    tracker: runtime.host.execution.streams,
+                    stream,
+                    keyPrefix: 'model-discovery',
+                    failMessage: i18n.t('models.discovery.incomplete')
+                }),
+                ownership.signal
+            );
+        }
     } catch (error) {
         const runtimeError = ensureError(error);
-        errorHandler.error('DownloadModalController', 'Failed to trigger manual discovery', runtimeError);
-        runtime.host.session.showNotification(
-            i18n.t('models.notifications.manualDiscoveryFailed', {
-                error: i18n.t('common.errors.unknown')
-            }),
-            'error'
-        );
+        if (isAbortError(runtimeError) || ownership.signal.aborted) return;
+        errorHandler.warn('DownloadModalController', 'Manual discovery observation failed', runtimeError);
+        if (!accepted)
+            showOperationFailureNotification({
+                error: runtimeError,
+                fallbackMessage: i18n.t('models.notifications.manualDiscoveryFailed', { error: i18n.t('common.errors.unknown') }),
+                showNotification: (message, type) => runtime.host.session.showNotification(message, type)
+            });
     } finally {
-        runtime.host.view.toggleClassName(button, CSS_CLASSES.LOADING, false);
-        if (!runtime.host.session.isAdmin()) {
-            return;
-        }
-        setControlDisabledState(button, false);
+        stream?.close?.();
+        clearLoading();
     }
 };
 
@@ -215,7 +233,6 @@ const handleManualOpenFileExplorer = async (runtime: DownloadModalManagerRuntime
     if (!runtime.host.session.isAdmin()) {
         return;
     }
-    runtime.host.session.modals.close(runtime.modalId);
     await runtime.host.session.router.navigate('fileExplorer');
 };
 

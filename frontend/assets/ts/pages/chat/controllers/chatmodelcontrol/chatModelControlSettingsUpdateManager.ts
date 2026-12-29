@@ -6,7 +6,7 @@ import { errorHandler } from '@core/errorHandler.ts';
 import { normalizeComparisonModelIds } from '@core/chat/comparisonModels.ts';
 import type { ConversationModelSettingsUpdate } from '@core/chat/executionSettingsTypes.ts';
 import { isChatConversationSettingsWritable, type Conversation } from '@features/chat/public.ts';
-import { normalizeChatModelId } from '@pages/chat/controllers/chatmodelcontrol/chatModelControlStateManager.ts';
+import { toTrimmedStringOrNull } from '@core/normalize.ts';
 
 export type ChatModelControlConversationSettingsHost = {
     ensureConversationPersisted(conversation: Conversation): Promise<void>;
@@ -18,12 +18,12 @@ export async function updateConversationModelSettingsForChatModelControl(host: C
     if (!isChatConversationSettingsWritable(conversation)) {
         return;
     }
-    const conversationId = normalizeChatModelId(conversation.id);
+    const conversationId = toTrimmedStringOrNull(conversation.id);
     if (!conversationId) {
         throw new Error('Chat model control requires a conversation id');
     }
 
-    const primary = normalizeChatModelId(next.primary);
+    const primary = toTrimmedStringOrNull(next.primary);
     const normalizedComparison = normalizeComparisonModelIds({ primaryModelId: primary, raw: next.comparison });
 
     try {

@@ -9,9 +9,9 @@ import type { AiSetupModel } from '@core/storage/aisetup/aiSetupTypes.ts';
 import { toTrimmedString } from '@core/normalize.ts';
 import type { AiSetupOperationsManagerHost } from '@pages/wizard/services/aisetup/contracts.ts';
 import { withAcceptedLocalDownload } from '@pages/wizard/services/aisetup/state.ts';
-import { normalizeOperationError } from '@core/operationErrorNotifier.ts';
+import { normalizeOperationError } from '@core/errors/operationFailure.ts';
 import { settleTrackedTaskStream, type TrackedTaskStreamTracker } from '@core/tasks/trackedTaskStream.ts';
-import type { SettledTaskResult } from '@pages/wizard/services/aisetup/progress/mappers.ts';
+import { readTaskFailure, type SettledTaskResult } from '@pages/wizard/services/aisetup/progress/mappers.ts';
 import { createDeferred } from '@core/runtime/deferred.ts';
 import type { StreamActionHandle } from '@core/routing/pages/pagetypes/public.ts';
 import { getWebUiUserCancellationReason } from '@core/tasks/cancellationReasons.ts';
@@ -77,7 +77,7 @@ class AiSetupTaskLifecycleController {
         } catch (error) {
             const runtimeError = ensureError(error);
             errorHandler.warn('WizardAiSetup', `Tracked ${keyPrefix} task did not complete`, runtimeError);
-            return normalizeOperationError(runtimeError)?.isInsufficientDiskSpace === true ? 'failed_disk' : 'failed';
+            return readTaskFailure(runtimeError);
         }
     }
 

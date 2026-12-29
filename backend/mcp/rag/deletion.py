@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
 import uuid
 from typing import TYPE_CHECKING
@@ -13,7 +12,6 @@ from core.errors.exceptions import ServiceUnavailableError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
 from core.metrics.keyspace_paths_mcp_rag import MCP_RAG_COUNTER_DOCUMENTS_DELETIONS
-from mcp.rag.indexing.sqlite_fts import SQLiteFTS5BM25Index
 from mcp.rag.knowledge_prompt_events import record_knowledge_prompt_event_and_publish
 from mcp.rag.maintenance_locks import (
     acquire_rag_maintenance_lease,
@@ -22,8 +20,8 @@ from mcp.rag.maintenance_locks import (
 )
 from mcp.storage.chroma_naming import collection_prefix_from_conv_id
 from mcp.storage.sparse_index import (
-    ensure_sqlite_sparse_index_ready,
-    get_sparse_settings,
+    SPARSE_INDEX_DELETE_REPAIR_EXCEPTIONS,
+    remove_sparse_document_chunks,
     sqlite_sparse_index_path,
 )
 from mcp.worker.knowledge_attachment_events import (
@@ -44,9 +42,6 @@ OPERATION_MCP_RAG_DELETE_ALL_DOCUMENTS_DELETE_COLLECTION = (
 )
 OPERATION_MCP_RAG_DELETE_DOCUMENT_SPARSE_INDEX_REMOVE = (
     "mcp.rag.delete_document.sparse_index.remove"
-)
-OPERATION_MCP_RAG_DELETE_DOCUMENT_SPARSE_INDEX_UNLINK = (
-    "mcp.rag.delete_document.sparse_index.unlink"
 )
 OPERATION_MCP_RAG_DELETE_DOCUMENT_LINKED_KNOWLEDGE_EVENT = (
     "mcp.rag.delete_document.linked_knowledge_event"
@@ -99,46 +94,16 @@ async def delete_document(self: MCPRAGInternalProtocol, conv_id: str, document_i
     )
     if chunk_ids:
         try:
-            settings = await get_sparse_settings(self.storage, conv_id)
-            index = SQLiteFTS5BM25Index(
-                db_path=sqlite_sparse_index_path(self.storage, conv_id),
-                tokenizer=settings["tokenizer"],
-                stopwords_mode=settings["stopwords"],
-            )
-            if os.path.exists(index.db_path):
-                await ensure_sqlite_sparse_index_ready(self.storage, conv_id, index)
-                lock = await self.storage.get_sparse_index_lock(conv_id)
-                async with lock:
-                    await asyncio.to_thread(index.remove_documents, chunk_ids)
-        except RECOVERABLE_EXCEPTIONS as exception:
+            await remove_sparse_document_chunks(self.storage, conv_id, chunk_ids)
+        except SPARSE_INDEX_DELETE_REPAIR_EXCEPTIONS as exception:
             log_handled_exception(
                 logger,
                 exception,
-                message="Failed to remove sparse index documents; forcing rebuild on demand (non-critical).",
+                message="Sparse index repair was deferred after the document deletion committed.",
                 operation=OPERATION_MCP_RAG_DELETE_DOCUMENT_SPARSE_INDEX_REMOVE,
                 details={"conv_id": conv_id, "document_id": document_id},
                 level="warning",
             )
-            try:
-                lock = await self.storage.get_sparse_index_lock(conv_id)
-                async with lock:
-                    sparse_index_file_path = sqlite_sparse_index_path(self.storage, conv_id)
-                    os.unlink(sparse_index_file_path)
-            except FileNotFoundError:
-                logger.debug(
-                    "Sparse index file already removed after deletion: conv_id=%s document_id=%s",
-                    conv_id,
-                    document_id,
-                )
-            except OSError as unlink_error:
-                log_exception(
-                    logger,
-                    unlink_error,
-                    message="Failed to remove sparse index file after deletion; stale results possible until rebuild.",
-                    operation=OPERATION_MCP_RAG_DELETE_DOCUMENT_SPARSE_INDEX_UNLINK,
-                    details={"conv_id": conv_id, "document_id": document_id},
-                    level="warning",
-                )
     if self.metrics is not None:
         self.metrics.increment_counter(*MCP_RAG_COUNTER_DOCUMENTS_DELETIONS)
     if document_before_delete is not None:

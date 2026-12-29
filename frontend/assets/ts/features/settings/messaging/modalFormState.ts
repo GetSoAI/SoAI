@@ -7,6 +7,7 @@ import { i18n } from '@core/i18n/index.ts';
 import { dom } from '@core/dom/dom.ts';
 import { replaceSelectOptions, type SelectOptionDefinition } from '@core/dom/selectOptions.ts';
 import { setSelectValueAndSyncDefault } from '@core/dom/selectSelection.ts';
+import { setControlDisabledState } from '@core/ui/controls/disabledState.ts';
 import { buildStoredChatParameters } from '@core/chat/parameters/chatRequestParameters.ts';
 import { cloneChatParameters, type ChatParameters } from '@core/chat/parameters/chatParameterDefaults.ts';
 import { normalizeAgentMaxIterationsParameter } from '@core/chat/parameters/agentMaxIterations.ts';
@@ -49,6 +50,7 @@ const populateMessagingModels = (select: HTMLSelectElement, models: readonly Mes
     if (current && !models.some((model) => model.executionId === current)) modelOptions.unshift({ value: current, label: `${current} ${i18n.t('chat.models.unavailable')}`, disabled: true });
     replaceSelectOptions(select, modelOptions);
     setSelectValueAndSyncDefault(select, current ?? modelOptions[0]?.value ?? '');
+    setControlDisabledState(select, !available || models.length === 0);
 };
 
 const createParameterEditorState = (settings: ConversationModelSettings): MessagingEditorState => {

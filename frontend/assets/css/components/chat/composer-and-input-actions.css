@@ -120,9 +120,21 @@
 
     :where(.chat-container) .chat-token-counter-btn .chat-token-counter-label {
         white-space: nowrap;
-        overflow: hidden;
+        min-width: 0;
+        overflow: clip visible;
         text-overflow: ellipsis;
         max-width: 100%;
+    }
+
+    :where(.chat-container) .chat-token-counter-inline .chat-token-counter-label[data-token-reserve] {
+        text-align: center;
+    }
+
+    :where(.chat-container) .chat-token-counter-inline .chat-token-counter-label[data-token-reserve]::after {
+        content: attr(data-token-reserve);
+        display: block;
+        block-size: 0;
+        visibility: hidden;
     }
 
     :where(.chat-container) .chat-input-wrapper.chat-input-wrapper--conversation-scrolled {
@@ -178,26 +190,9 @@
         max-width: 100%;
     }
 
-    :where(.chat-container) .inline-tool-result-meta {
-        min-width: 0;
-        max-width: 100%;
-        padding: var(--space-2);
-        border: var(--border-width-1) solid var(--glass-border-medium);
-        border-radius: var(--border-radius);
-        background: color-mix(in srgb, var(--glass-surface-medium) 88%, transparent);
-    }
-
     :where(.chat-container) .inline-tool-subagent-result-meta {
         display: flex;
         flex-direction: column;
         gap: var(--space-2);
-    }
-
-    :where(.chat-container) .inline-activity-group {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-2);
-        min-width: 0;
-        max-width: 100%;
     }
 }

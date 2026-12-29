@@ -1,7 +1,7 @@
 /* SoAI - Hardware snapshot GPU V1 boundary decoding [frontend/assets/ts/core/api/contracts/hardwareSnapshotGpuContract.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { readNullableTrimmedStringValue, readRequiredBooleanValue, readRequiredEnumValue } from '@core/types/payloadValueReaders.ts';
+import { readNullableBooleanValue, readNullableTrimmedStringValue, readRequiredBooleanValue, readRequiredEnumValue } from '@core/types/payloadValueReaders.ts';
 import { requireRecord } from '@core/types/payloadRecordReaders.ts';
 import { readOptionalHardwareNumber, readOptionalHardwareString } from '@core/api/contracts/hardwareContractReaders.ts';
 import type { HardwareGpuInventorySource, HardwareGpuSnapshot } from '@core/api/contracts/hardwareContractTypes.ts';
@@ -70,7 +70,7 @@ const decodeHardwareSnapshotGpu = (record: JsonObject, label: string): HardwareG
     if (memoryUsedBytes !== undefined) decoded.memoryUsedBytes = memoryUsedBytes;
     if (memoryTotalMb !== undefined) decoded.memoryTotalMb = memoryTotalMb;
     if (memoryUsedMb !== undefined) decoded.memoryUsedMb = memoryUsedMb;
-    if (record['compute_capable'] !== undefined) decoded.computeCapable = readRequiredBooleanValue(record['compute_capable'], `${label}.compute_capable`);
+    if (record['compute_capable'] !== undefined) decoded.computeCapable = readNullableBooleanValue(record['compute_capable'], `${label}.compute_capable`);
     if (record['telemetry_available'] !== undefined) decoded.telemetryAvailable = readRequiredBooleanValue(record['telemetry_available'], `${label}.telemetry_available`);
     return decoded;
 };

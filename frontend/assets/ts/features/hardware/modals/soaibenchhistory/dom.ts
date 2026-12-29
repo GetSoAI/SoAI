@@ -1,6 +1,7 @@
 /* SoAI - SoAI Bench history modal DOM contracts [frontend/assets/ts/features/hardware/modals/soaibenchhistory/dom.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { compactRoundActions } from '@core/roundActionMenu.ts';
 import { captureReorderMotion } from '@core/animations/reorderMotion.ts';
 import { resolveCheckerboardClass } from '@core/dom/checkerboardAssignment.ts';
 import { dom } from '@core/dom/dom.ts';
@@ -176,9 +177,10 @@ const createActionsCell = (documentRef: Document, host: SoAIBenchHistoryModalHos
     const group = documentRef.createElement('div');
     group.className = 'hardware-soaibench-history-row-actions';
     group.appendChild(createActionButton(documentRef, host, HARDWARE_SOAIBENCH_HISTORY_ROW_COPY_ACTION, row.runId, disabled, 'copy', 'ui-round-button ui-round-button--inline ui-round-button--copy', i18n.t('hardware.modals.soaibenchHistory.ariaLabels.copyRun')));
-    group.appendChild(createActionButton(documentRef, host, HARDWARE_SOAIBENCH_HISTORY_ROW_DOWNLOAD_ACTION, row.runId, disabled, 'download', 'ui-round-button ui-round-button--inline hardware-soaibench-history-download-round-btn', i18n.t('hardware.modals.soaibenchHistory.ariaLabels.downloadRun')));
+    group.appendChild(createActionButton(documentRef, host, HARDWARE_SOAIBENCH_HISTORY_ROW_DOWNLOAD_ACTION, row.runId, disabled, 'download', 'ui-round-button ui-round-button--inline ui-round-button--success', i18n.t('hardware.modals.soaibenchHistory.ariaLabels.downloadRun')));
     if (row.publicationEligible) group.appendChild(createActionButton(documentRef, host, HARDWARE_SOAIBENCH_HISTORY_ROW_PUBLISH_ACTION, row.runId, disabled, 'share', 'ui-round-button ui-round-button--inline ui-round-button--violet', i18n.t('hardware.soaibenchPublication.ariaLabel')));
     if (row.localDeletionEligible) group.appendChild(createActionButton(documentRef, host, HARDWARE_SOAIBENCH_HISTORY_ROW_DELETE_LOCAL_ACTION, row.runId, disabled, 'close', 'ui-round-button ui-round-button--inline ui-round-button--delete', i18n.t('hardware.soaibenchPublication.deleteLocalHistory')));
+    compactRoundActions(group, 'end');
     cell.appendChild(group);
     return cell;
 };
@@ -229,7 +231,7 @@ const renderHistoryRows = (host: SoAIBenchHistoryModalHost, modalRoot: HTMLEleme
         return rowElement;
     });
     const motion = animateReorder ? captureReorderMotion(tableElements.rowsElement) : null;
-    patchHistoryTableRows(tableElements.rowsElement, rowElements.length ? rowElements : [createHistoryStateRow(documentRef, SOAIBENCH_HISTORY_COLUMNS.length + 1, 'u-text-center u-text-muted', i18n.t('hardware.modals.soaibenchHistory.empty'))]);
+    patchHistoryTableRows(tableElements.rowsElement, rowElements.length ? rowElements : [createHistoryStateRow(documentRef, SOAIBENCH_HISTORY_COLUMNS.length + 1, 'u-text-center u-text-tertiary', i18n.t('hardware.modals.soaibenchHistory.empty'))]);
     if (!content.contains(tableElements.wrapper)) {
         content.appendChild(tableElements.wrapper);
     }

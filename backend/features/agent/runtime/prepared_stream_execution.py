@@ -20,6 +20,7 @@ from features.agent.runtime.streaming_inference_runner_callbacks import (
     build_agent_streaming_inference_runner,
 )
 from features.agent.runtime.streaming_turn_engine import run_streaming_turn
+from features.agent.runtime.tool_schema_disclosure import prepare_provider_request
 from features.agent.runtime.turn_engine import (
     AgentTurnEngineDependencies,
     AgentTurnResult,
@@ -27,16 +28,17 @@ from features.agent.runtime.turn_engine import (
 from features.agent.runtime.turn_iteration_policy_types import AgentOutputPublicationMode
 
 if TYPE_CHECKING:
+    from core.errors.payload import ErrorPublicPayload
     from core.openai.token_accounting import PromptOccupancy
+    from core.preview_contract.preview_contract import (
+        PreviewContractOutputValidationResult,
+    )
     from core.streaming.protocols import StreamGeneratorStateProtocol
     from core.types.json import JSONDict
     from features.agent.runtime.context_compaction.activity_result import (
         PreparedAutoCompactionSnapshot,
     )
     from features.api.runtime.container.types import ApiDependencies
-    from features.api.runtime.preview_contract_output_validation import (
-        PreviewContractOutputValidationResult,
-    )
 
 __all__ = (
     "AgentStreamingTaskBundle",
@@ -81,13 +83,18 @@ async def execute_prepared_streaming_turn(
     ) = None,
     initial_output_publication_mode: AgentOutputPublicationMode | None = None,
     public_error_state: StreamGeneratorStateProtocol | None = None,
+    on_completion_progress: Callable[[int, int], None] | None = None,
+    on_malformed_stream: Callable[[ErrorPublicPayload], Awaitable[None]] | None = None,
 ) -> PreparedStreamingTurnExecution:
     initial_bundle: AgentStreamingTaskBundle | None = None
     if context.conversation_input_resume_phase is None:
+        provider_payload = await api_dependencies.prompt_token_counter.run_blocking(
+            prepare_provider_request, base_request_payload
+        )
         initial_bundle = await create_streaming_inference_task(
             api_dependencies,
             context=context,
-            request_json=base_request_payload,
+            request_json=provider_payload,
             task_type=TASK_TYPE_CHAT_COMPLETION,
             user_id=int(context.user_id),
             owner_type="conversation",
@@ -114,6 +121,7 @@ async def execute_prepared_streaming_turn(
         request_source=request_source,
         token_estimation_profile=settings.token_estimation_profile,
         public_error_state=public_error_state,
+        on_completion_progress=on_completion_progress,
     )
     result = await run_streaming_turn(
         deps=deps,
@@ -121,16 +129,13 @@ async def execute_prepared_streaming_turn(
         tool_context=tool_context,
         initial_messages=initial_messages,
         initial_boundary_source_messages=initial_boundary_source_messages,
-        base_request_payload=(
-            dict(initial_bundle.payload)
-            if initial_bundle is not None
-            else dict(base_request_payload)
-        ),
+        base_request_payload=dict(base_request_payload),
         settings=settings,
         streaming_inference_runner=runner,
         on_bytes=on_bytes,
         on_visible_deltas=on_visible_deltas,
         on_inference_payload_prepared=on_inference_payload_prepared,
+        on_malformed_stream=on_malformed_stream,
         on_compacted_prompt_occupancy=on_compacted_prompt_occupancy,
         include_usage=include_usage,
         summarize_messages=summarize_messages,

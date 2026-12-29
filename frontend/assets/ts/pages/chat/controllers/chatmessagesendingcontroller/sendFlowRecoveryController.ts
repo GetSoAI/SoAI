@@ -20,6 +20,7 @@ const blockSendForConversationMismatch = (inputArguments: { host: MessageSending
     refreshComposerState(inputArguments.host);
     if (!inputArguments.workspaceCurrent) {
         inputArguments.host.platform.feedback.show(i18n.t('chat.errors.soaiWorkspaceChanged'), 'error');
+        return blockQueuedSend('stale');
     }
     return blockQueuedSend('conversation-mismatch');
 };

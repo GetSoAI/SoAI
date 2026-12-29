@@ -13,7 +13,6 @@ from core.validation.integers import is_strict_int
 from core.validation.requirements import require_nonempty_str
 from mcp.rag.configuration import get_rag_config_metadata
 from mcp.rag.hybrid_search.hybrid_search import hybrid_search
-from mcp.rag.mmr_reranking import maybe_rerank_mmr_results
 from mcp.rag.reranking_policy import rerank_if_enabled
 from mcp.storage.embeddings import generate_embeddings
 from mcp.storage.search_operations import (
@@ -47,28 +46,29 @@ async def _search_similarity(
     query: str,
     top_k: int,
     similarity_threshold: float,
+    token: CancellationTokenProtocol | None,
 ) -> JSONDict:
     logger = get_logger(LOGGER_NAME)
     filtered = await query_chroma_similarity_results(
         worker.storage,
         conv_id=conv_id,
+        query=query,
         query_embedding=query_embedding,
         top_k=top_k,
         similarity_threshold=similarity_threshold,
         where_filter={"document_id": document_id},
         length_mismatch_error=ValidationError,
     )
-    filtered = await rerank_if_enabled(
+    return await rerank_if_enabled(
         context=worker,
         logger=logger,
-        conv_id=conv_id,
         query=query,
-        results=filtered,
-        failure_log_message="Reranking failed for web-fetch ingest context; returning un-reranked results (non-critical).",
+        search_result={"query": query, "results": filtered, "count": len(filtered)},
+        rerank_config=await get_rag_config_metadata(worker, conv_id),
         operation=OPERATION_MCP_WORKER_PROCESSORS_WEB_FETCH_INGEST_RETRIEVAL_SEARCH_SIMILARITY_RERANK,
         failure_details={"conv_id": conv_id, "document_id": document_id},
+        token=token,
     )
-    return {"query": query, "results": filtered, "count": len(filtered)}
 
 
 async def _fetch_document_overview_context(
@@ -174,6 +174,7 @@ async def search_document_context(
             document_id=document_id,
             _from_search=True,
             _query_embedding=embedding,
+            _cancellation_token=token,
         )
     if retrieval_strategy == "mmr":
         mmr_result = await mmr_search(
@@ -186,22 +187,16 @@ async def search_document_context(
             document_id=document_id,
         )
         rerank_config = await get_rag_config_metadata(worker, conv_id)
-        await maybe_rerank_mmr_results(
-            runtime_flags=worker.mcp_search.runtime_flags,
+        return await rerank_if_enabled(
+            context=worker,
             logger=logger,
             query=normalized_query,
-            mmr_result=mmr_result,
+            search_result=mmr_result,
             rerank_config=rerank_config,
             operation=OPERATION_MCP_WORKER_PROCESSORS_WEB_FETCH_INGEST_RETRIEVAL_SEARCH_DOCUMENT_CONTEXT_RERANK_MMR,
-            details={"conv_id": conv_id, "document_id": document_id},
-            failure_message=(
-                "Reranking failed for web-fetch ingest context; returning un-reranked MMR results (non-critical)."
-            ),
+            failure_details={"conv_id": conv_id, "document_id": document_id},
+            token=token,
         )
-        mmr_results_value = mmr_result.get("results")
-        if isinstance(mmr_results_value, list):
-            mmr_result["count"] = len(mmr_results_value)
-        return mmr_result
     return await _search_similarity(
         worker,
         conv_id=conv_id,
@@ -210,4 +205,5 @@ async def search_document_context(
         query=normalized_query,
         top_k=top_k,
         similarity_threshold=similarity_threshold,
+        token=token,
     )

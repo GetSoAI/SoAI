@@ -5,6 +5,7 @@
 @import url('../../assets/css/foundations/index.css');
 @import url('../../assets/css/utilities/index.css');
 @import url('../../assets/css/modes/glass-disabled.css');
+@import url('../../assets/css/modes/transparency-disabled.css');
 @import url('../../assets/css/components/index.css');
 @import url('../../assets/css/layout/index.css');
 @import url('../../assets/css/modes/detached-window.css');
@@ -13,6 +14,8 @@
 @import url('../../assets/css/pages/dashboard/index.css') layer(pages);
 @import url('../../assets/css/pages/chat/index.css') layer(pages);
 @import url('../../assets/css/pages/automation/index.css') layer(pages);
+@import url('../../assets/css/pages/studio/index.css') layer(pages);
+@import url('../../assets/css/pages/translate/index.css') layer(pages);
 @import url('../../assets/css/pages/search/index.css') layer(pages);
 @import url('../../assets/css/pages/models/index.css') layer(pages);
 @import url('../../assets/css/pages/model-detail/index.css') layer(pages);

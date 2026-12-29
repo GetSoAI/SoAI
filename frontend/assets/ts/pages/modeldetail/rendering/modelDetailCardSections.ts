@@ -10,7 +10,7 @@ import { MODEL_CONTEXT_WINDOW_PARAMETER_KEY, type ModelRecord } from '@core/type
 import type { PluginRecord } from '@core/types/pluginTypes.ts';
 import type { OpenAICapabilityOverrideCategory, OpenAICapabilityOverrideState } from '@features/models/public.ts';
 import type { ParameterMetadata } from '@pages/modeldetail/controllers/ParameterStateManager.ts';
-import type { Parameter } from '@pages/modeldetail/contracts/parameterTypes.ts';
+import type { Parameter } from '@core/models/modelParameterTypes.ts';
 import { populateModelDetailOpenAICapabilityOverrides } from '@pages/modeldetail/controllers/openaicapabilities/effects.ts';
 import { formatModelDetailDateTime, formatModelDetailDefaultValue, formatModelDetailPluginName, maskModelDetailApiUrl } from '@pages/modeldetail/formatting/modelDetailFormatting.ts';
 import { renderSpecRow } from '@pages/modeldetail/rendering/layout/rendering.ts';

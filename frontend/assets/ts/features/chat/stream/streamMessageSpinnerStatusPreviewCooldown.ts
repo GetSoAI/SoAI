@@ -3,38 +3,26 @@
 
 import { requireNonNegativeIntegerAttribute } from '@core/dom/attributes.ts';
 import { monotonicMs } from '@core/time/clock.ts';
-import { scheduleCheckpointTimer } from '@features/chat/stream/fadingTextScheduler.ts';
+import { clearCheckpointTimer, scheduleCheckpointTimer } from '@features/chat/stream/fadingTextScheduler.ts';
 import { STREAM_SPINNER_PREVIEW_COOLDOWN_MS_ATTRIBUTE, STREAM_SPINNER_VISIBLE_ATTRIBUTE } from '@features/chat/stream/streamMessageSpinnerStatusAttributes.ts';
-import { clearSpinnerStatusTextTimers, type SpinnerStatusState } from '@features/chat/stream/streamMessageSpinnerStatusState.ts';
-import { normalizeSpinnerStatusText, startFade } from '@features/chat/stream/streamMessageSpinnerStatusRuntimeTransition.ts';
-import { applyImmediateSpinnerStatusText } from '@features/chat/stream/streamMessageSpinnerStatusRuntimeState.ts';
+import type { SpinnerStatusState } from '@features/chat/stream/streamMessageSpinnerStatusState.ts';
+import { applyStatusText, normalizeSpinnerStatusText } from '@features/chat/stream/streamMessageSpinnerStatusRuntimeTransition.ts';
 
 const STATUS_PREVIEW_COOLDOWN_CONTEXT = 'Streaming spinner status preview';
 
 const readPreviewCooldownMs = (actionsElement: HTMLElement, hasPreview: boolean): number => {
-    if (!hasPreview) {
-        return 0;
+    if (!hasPreview || actionsElement.getAttribute('data-stream-spinner-writing') === 'true') {
+        return 5_000;
     }
     const cooldownMs = requireNonNegativeIntegerAttribute(actionsElement, STREAM_SPINNER_PREVIEW_COOLDOWN_MS_ATTRIBUTE, STATUS_PREVIEW_COOLDOWN_CONTEXT);
     if (cooldownMs <= 0) {
         throw new Error('Streaming spinner status preview cooldown must be positive.');
     }
-    return cooldownMs;
+    return Math.max(5_000, cooldownMs);
 };
 
 const isStatusCurrentlyVisible = (actionsElement: HTMLElement): boolean => {
     return actionsElement.getAttribute(STREAM_SPINNER_VISIBLE_ATTRIBUTE) === 'true';
-};
-
-const clearPreviewCooldownCheckpoint = (state: SpinnerStatusState): void => {
-    if (state.checkpointTimer !== null && state.view !== null) {
-        state.view.clearTimeout(state.checkpointTimer);
-    }
-    state.checkpointTimer = null;
-};
-
-const schedulePreviewCooldownCheckpoint = (state: SpinnerStatusState, onCheckpoint: () => void): void => {
-    scheduleCheckpointTimer(state, onCheckpoint);
 };
 
 const markVisibleRealPreviewDisplayed = (state: SpinnerStatusState, actionsElement: HTMLElement, previewText: string | null, hasPreview: boolean): void => {
@@ -44,50 +32,46 @@ const markVisibleRealPreviewDisplayed = (state: SpinnerStatusState, actionsEleme
     if (state.lastShownText !== normalizeSpinnerStatusText(previewText)) {
         return;
     }
-    if (state.lastRealPreviewTransitionStartedAtMs < 0) {
-        state.lastRealPreviewTransitionStartedAtMs = monotonicMs();
+    if (state.lastStatusTextTransitionStartedAtMs < 0) {
+        state.lastStatusTextTransitionStartedAtMs = monotonicMs();
     }
 };
 
 const reconcileRealPreviewText = (inputArguments: { state: SpinnerStatusState; actionsElement: HTMLElement; previewText: string; cooldownMs: number; onCheckpoint: () => void }): void => {
     const { state, actionsElement, previewText, cooldownMs, onCheckpoint } = inputArguments;
     const normalizedPreviewText = normalizeSpinnerStatusText(previewText);
-    state.realPreviewCooldownMs = cooldownMs;
-    state.hasShownRealPreview = true;
     if (state.lastShownText === normalizedPreviewText) {
-        clearPreviewCooldownCheckpoint(state);
+        clearCheckpointTimer(state);
         markVisibleRealPreviewDisplayed(state, actionsElement, previewText, true);
         return;
     }
     if (!isStatusCurrentlyVisible(actionsElement)) {
-        clearSpinnerStatusTextTimers(state);
-        applyImmediateSpinnerStatusText(state, previewText);
-        state.lastRealPreviewTransitionStartedAtMs = -1;
+        clearCheckpointTimer(state);
+        applyStatusText(state, previewText);
+        state.lastStatusTextTransitionStartedAtMs = -1;
         return;
     }
     const nowMs = monotonicMs();
-    const lastTransitionMs = state.lastRealPreviewTransitionStartedAtMs;
+    const lastTransitionMs = state.lastStatusTextTransitionStartedAtMs;
     if (lastTransitionMs >= 0) {
         const nextAllowedAtMs = lastTransitionMs + cooldownMs;
         if (nowMs < nextAllowedAtMs) {
             state.nextCheckpointAt = nextAllowedAtMs;
-            schedulePreviewCooldownCheckpoint(state, onCheckpoint);
+            scheduleCheckpointTimer(state, onCheckpoint);
             return;
         }
     }
-    clearPreviewCooldownCheckpoint(state);
-    state.lastRealPreviewTransitionStartedAtMs = nowMs;
+    clearCheckpointTimer(state);
+    state.lastStatusTextTransitionStartedAtMs = nowMs;
     state.nextCheckpointAt = nowMs + cooldownMs;
-    startFade(state, previewText, (currentState) => {
-        schedulePreviewCooldownCheckpoint(currentState, onCheckpoint);
-    });
+    applyStatusText(state, previewText);
+    scheduleCheckpointTimer(state, onCheckpoint);
 };
 
 const reconcileSpinnerStatusPreviewText = (inputArguments: { state: SpinnerStatusState; actionsElement: HTMLElement; previewText: string | null; hasPreview: boolean; onCheckpoint: () => void }): boolean => {
     const cooldownMs = readPreviewCooldownMs(inputArguments.actionsElement, inputArguments.hasPreview);
-    if (!inputArguments.hasPreview || !inputArguments.previewText) {
-        inputArguments.state.realPreviewCooldownMs = 0;
-        clearPreviewCooldownCheckpoint(inputArguments.state);
+    if (!inputArguments.previewText) {
+        clearCheckpointTimer(inputArguments.state);
         return false;
     }
     reconcileRealPreviewText({

@@ -6,7 +6,7 @@ import type { IconOptions } from '@core/ui/icons/iconservice/public.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 
-export type HeaderStatActionTone = 'neutral' | 'primary' | 'violet';
+export type HeaderStatActionTone = 'neutral' | 'primary' | 'violet' | 'danger';
 
 export interface HeaderStatInlineEditDefinition {
     startActionId: string;
@@ -26,17 +26,20 @@ export interface HeaderStatActionDefinition {
     iconName?: IconName;
     tone?: HeaderStatActionTone;
     disabled?: boolean;
+    hidden?: boolean;
 }
 
 export interface HeaderStatDefinition {
     id: string;
     label: string;
     suppressed?: boolean;
+    minViewportWidth?: number;
     actions?: readonly HeaderStatActionDefinition[];
     inlineEdit?: HeaderStatInlineEditDefinition;
+    externalLink?: { value: string; href: string; type: string };
 }
 
-export type HeaderActionVariant = 'ui-variant-neutral' | 'ui-variant-accent' | 'ui-variant-danger' | 'ui-variant-warning' | 'ui-variant-primary' | 'ui-variant-violet';
+export type HeaderActionVariant = 'ui-variant-neutral' | 'ui-variant-accent' | 'ui-variant-success' | 'ui-variant-danger' | 'ui-variant-warning' | 'ui-variant-primary' | 'ui-variant-violet';
 
 interface HeaderActionDefinitionBase {
     id?: string;
@@ -66,7 +69,7 @@ export interface FilterDefinition {
     icon?: TrustedHtml;
     selectionPrefix?: string;
     attributes?: Record<string, JsonValue | null | undefined>;
-    options?: Array<{ value: string; label: string; selected?: boolean; standaloneSelectionLabel?: boolean }>;
+    options?: Array<{ value: string; label: string; selected?: boolean; hidden?: boolean; disabled?: boolean; standaloneSelectionLabel?: boolean; iconVariant?: HeaderActionVariant; selectionLabel?: string }>;
     placeholder?: string;
     html?: TrustedHtml | string;
 }
@@ -85,6 +88,7 @@ export interface HeaderToolbarsDefinition {
 export interface GenerateStandardHeaderOptions {
     containerClass?: string;
     floating?: boolean;
+    headerPanel?: 'show' | 'hide';
     detachedHeaderMode?: 'hide' | 'show';
     title?: string;
     description?: string;
@@ -120,7 +124,3 @@ export interface StandardSearchResult {
 }
 
 export type IconDefinition = IconName | [IconName, IconOptions?] | { icon?: IconName; name?: IconName; options?: IconOptions };
-
-export interface HeaderStatsLayout {
-    container: HTMLElement;
-}

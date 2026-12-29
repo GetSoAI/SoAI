@@ -38,9 +38,9 @@ def build_browser_autofill_tool_definitions() -> dict[str, JSONDict]:
         "browser_autofill_secret": {
             "title": "Browser Autofill (Secret Handle)",
             "description": (
-                "Securely autofill login fields using a secret_handle from vault_secret_request or "
-                "vault_login_request. Requires approval and uses the current page URL for scope "
-                "validation. Secrets never appear in tool arguments or results."
+                "Requires approval. Authenticate a login form or HTTP Basic challenge on the "
+                "current page using a site-scoped secret_handle from a vault request. "
+                "Successful use consumes the handle. Secrets never appear in the result."
             ),
             "icons": [build_tool_icon_entry(ICON_BROWSER_SECRET)],
             "input_schema": {
@@ -72,9 +72,9 @@ def build_browser_autofill_tool_definitions() -> dict[str, JSONDict]:
         "browser_autofill_vault": {
             "title": "Browser Autofill (Saved Vault Credential)",
             "description": (
-                "Securely autofill login fields using a saved encrypted vault credential. "
-                "Requires approval and uses the current page URL for scope validation. "
-                "Secrets never appear in tool arguments or results. Use vault_login_request and choose to save to the vault to obtain a credential_id."
+                "Requires approval. Fill a login form or handle HTTP Basic authentication using a "
+                "saved credential scoped to the active page. Get credential_id from "
+                "vault_search, vault_list, or a saved credential request."
             ),
             "icons": [build_tool_icon_entry(ICON_BROWSER_VAULT)],
             "input_schema": {

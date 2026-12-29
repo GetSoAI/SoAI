@@ -11,6 +11,9 @@ from core.errors.exception_logging import log_exception, log_handled_exception
 from core.errors.exceptions import SoAITimeoutError
 from core.errors.public_projection import project_specific_public_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
+from core.runtime.plugin_process_termination import (
+    force_kill_plugin_backend_processes,
+)
 from core.state.state_names import ORCH_STATE_ERROR, ORCH_STATE_STOPPED
 from core.timing.constants import RESPONSIVE_TIMEOUT_SEC
 from orchestrator.execution.failure_classification import classify_execution_failure
@@ -26,9 +29,6 @@ from orchestrator.lifecycle.model_loading_failure_publication import (
 from orchestrator.lifecycle.model_loading_result import ModelLoadingResult
 from orchestrator.lifecycle.model_loading_transitions import (
     publish_model_load_stopped_terminal_state_if_valid,
-)
-from orchestrator.lifecycle.plugin_process_termination import (
-    force_kill_plugin_backend_processes,
 )
 from orchestrator.lifecycle.state_transition_validation import (
     is_invalid_transition_error,
@@ -162,7 +162,7 @@ async def handle_model_loading_exception(
             reason=f"Exception during model load: {classification.reason}",
             logger=logger,
         )
-        if not error_published:
+        if not error_published and (plugin_instance is not None or deps.shutdown_event.is_set()):
             await _terminate_model_load_backend(
                 deps,
                 plugin_name=plugin_name,
@@ -171,17 +171,18 @@ async def handle_model_loading_exception(
                 failure_context=failure_context,
             )
             return ModelLoadingResult.deferred()
-        try:
-            await deps.circuit_breakers.record_cb_failure(plugin_name)
-        except RECOVERABLE_EXCEPTIONS as cb_exception:
-            log_handled_exception(
-                logger,
-                cb_exception,
-                message="Failed recording circuit breaker failure after model load error (non-critical).",
-                operation=OPERATION,
-                details={"plugin": plugin_name},
-                level="debug",
-            )
+        if error_published:
+            try:
+                await deps.circuit_breakers.record_cb_failure(plugin_name)
+            except RECOVERABLE_EXCEPTIONS as cb_exception:
+                log_handled_exception(
+                    logger,
+                    cb_exception,
+                    message="Failed recording circuit breaker failure after model load error (non-critical).",
+                    operation=OPERATION,
+                    details={"plugin": plugin_name},
+                    level="debug",
+                )
     await _terminate_model_load_backend(
         deps,
         plugin_name=plugin_name,

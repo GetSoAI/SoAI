@@ -19,10 +19,9 @@ def build_memory_conversation_history_tool_definitions() -> dict[str, JSONDict]:
         "memory_conversation_history": {
             "title": "Conversation History",
             "description": (
-                "List, search, and read the user's past chat conversations. "
-                "Defaults to user+assistant messages only. When called from an automation "
-                "conversation, automation conversations are included by default; otherwise "
-                "they are excluded unless include_automation is set."
+                "List past conversations or search and read their user and assistant messages. "
+                "Automation chats are included by default only from an automation conversation. "
+                "Override with include_automation."
             ),
             "icons": [build_tool_icon_entry(ICON_MEMORY)],
             "input_schema": {
@@ -31,8 +30,15 @@ def build_memory_conversation_history_tool_definitions() -> dict[str, JSONDict]:
                 "properties": {
                     "action": {
                         "type": "string",
-                        "enum": ["list", "search", "read"],
-                        "description": "Action to perform: list, search, or read.",
+                        "enum": ["list", "search", "read", "tool_result"],
+                        "description": "Use tool_result for a retained completed result in this agent turn. Supply tool_call_id and iteration_index. Read one page at a time, following next_offset until null.",
+                    },
+                    "iteration_index": {"type": "integer", "minimum": 0},
+                    "tool_call_id": {"type": "string"},
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Zero-based character offset in the retained JSON result.",
                     },
                     "include_automation": {
                         "type": "boolean",
@@ -98,6 +104,9 @@ def build_memory_conversation_history_tool_definitions() -> dict[str, JSONDict]:
                 "additionalProperties": False,
                 "properties": {
                     "action": {"type": "string"},
+                    "content": {"type": "string"},
+                    "offset": {"type": "integer"},
+                    "next_offset": {"type": ["integer", "null"]},
                     "count": {"type": "integer"},
                     "conversations": {"type": "array", "items": {"type": "object"}},
                     "next_last_modified_before": {"type": ["integer", "null"]},

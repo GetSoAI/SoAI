@@ -11,7 +11,7 @@ interface DashboardSectionSurfaceHost {
 
 const createDashboardSectionSurface = (host: DashboardSectionSurfaceHost, id: string, options?: CreateSectionOptions): HTMLElement => {
     const section = host.createSection(id, options);
-    const surface = host.createElement('div', { className: 'dashboard-section-surface' });
+    const surface = host.createElement('div', { className: 'dashboard-section-surface ui-recessed-section' });
     host.append(surface, Array.from(section.childNodes));
     host.append(section, surface);
     return section;

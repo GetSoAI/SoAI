@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { toTrimmedString } from '@core/normalize.ts';
-import { createTaskFailureError } from '@core/operationErrorNotifier.ts';
+import { createTaskFailureError } from '@core/errors/operationFailure.ts';
 import { generateSecureId } from '@core/primitives/idGenerator.ts';
 import type { StreamActionHandle } from '@core/routing/pages/pagetypes/public.ts';
 import { isCancelledTaskStatus } from '@core/tasks/operationPayloads.ts';

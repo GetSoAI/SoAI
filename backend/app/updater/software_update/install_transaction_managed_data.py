@@ -19,16 +19,23 @@ from app.updater.software_update.install_transaction_state import (
     marker_path,
     write_marker,
 )
-from core.bootstrap.install_payload_transaction import copy_install_entry, replace_install_entry
+from core.bootstrap.install_payload_copy import copy_install_entry
+from core.bootstrap.install_payload_transaction import (
+    publish_staged_install_entry,
+    replace_install_entry,
+)
 from core.errors.exceptions import StateError
 from core.filesystem.atomic_write_primitives import fsync_directory
 from core.filesystem.file_sync import fsync_install_entry
+from core.filesystem.install_tree_sync import fsync_install_tree
 
 __all__ = (
     "install_staged_managed_data",
     "copy_managed_data_to_rollback",
-    "prepare_managed_data_commit",
+    "prepare_managed_data_rollback",
     "restore_managed_data",
+    "validate_managed_data_source",
+    "validate_staged_managed_data",
     "validate_managed_data_destinations",
 )
 
@@ -91,21 +98,31 @@ def validate_managed_data_destinations(paths: UpdateTransactionPaths) -> None:
         ensure_restore_destination_is_safe(destination)
 
 
-def prepare_managed_data_commit(paths: UpdateTransactionPaths) -> None:
-    validate_managed_data_destinations(paths)
+def validate_managed_data_source(source_root: str) -> None:
+    _require_regular_directory(
+        os.path.join(source_root, *MANAGED_VENDOR_RELATIVE_COMPONENTS), label="Staged vendor path"
+    )
+    staged_config_default_path = os.path.join(
+        source_root, *MANAGED_CONFIG_DEFAULT_RELATIVE_COMPONENTS
+    )
+    if not os.path.isfile(staged_config_default_path) or os.path.islink(staged_config_default_path):
+        raise StateError("The staged default configuration must be a regular file.")
+
+
+def validate_staged_managed_data(paths: UpdateTransactionPaths) -> None:
+    validate_managed_data_source(paths.staged_new_path)
     staged_data_path = _staged_data_path(paths)
-    staged_vendor_path = _staged_vendor_path(paths)
     staged_config_path = os.path.dirname(_staged_config_default_path(paths))
     _require_regular_directory(staged_data_path, label="Staged data path")
-    _require_regular_directory(staged_vendor_path, label="Staged vendor path")
     _require_regular_directory(staged_config_path, label="Staged config path")
     if sorted(os.listdir(staged_data_path)) != ["config", "vendor"]:
         raise StateError("The update data payload has unexpected entries.")
     if os.listdir(staged_config_path) != ["config.default.yaml"]:
         raise StateError("The update config payload has unexpected entries.")
-    staged_config_default_path = _staged_config_default_path(paths)
-    if not os.path.isfile(staged_config_default_path) or os.path.islink(staged_config_default_path):
-        raise StateError("The staged default configuration must be a regular file.")
+
+
+def prepare_managed_data_rollback(paths: UpdateTransactionPaths) -> None:
+    validate_managed_data_destinations(paths)
     base_data_path = _base_data_path(paths)
     if not os.path.lexists(base_data_path):
         write_marker(paths.transaction_path, DATA_PARENT_WAS_ABSENT_MARKER)
@@ -168,7 +185,7 @@ def install_staged_managed_data(paths: UpdateTransactionPaths) -> None:
         (_staged_config_default_path(paths), _base_config_default_path(paths)),
     )
     for source_path, destination_path in managed_paths:
-        replace_install_entry(
+        publish_staged_install_entry(
             source_path, os.path.dirname(destination_path), staging_root=paths.transaction_path
         )
         fsync_directory(os.path.dirname(destination_path), strict=True)
@@ -202,7 +219,7 @@ def restore_managed_data(
         replace_install_entry(
             rollback_path, os.path.dirname(base_path), staging_root=paths.transaction_path
         )
-        fsync_install_entry(base_path)
+        fsync_install_tree(base_path)
     base_config_path = os.path.dirname(_base_config_default_path(paths))
     config_parent_was_absent = os.path.exists(
         marker_path(paths.transaction_path, CONFIG_PARENT_WAS_ABSENT_MARKER)

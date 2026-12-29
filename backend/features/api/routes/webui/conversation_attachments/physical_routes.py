@@ -3,16 +3,26 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import Depends, Request, status
 from starlette.responses import JSONResponse, Response
 
-from core.errors.exception_logging import log_exception
-from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
+from core.attachments.attachment_constants import (
+    ATTACHMENT_UPLOAD_ACCEPTANCE_WINDOW_MS,
+    COMPOSER_UPLOAD_DRAFT_CLIENT_ID,
+    COMPOSER_UPLOAD_ORIGINS,
+)
 from core.files.operations import remove_if_exists
 from core.logging.trace import get_logger
-from core.timing.epoch import epoch_ms
+from core.timing.durations import ms_to_seconds_ceil
+from core.timing.monotonic import monotonic_ms
+from core.validation.integers import is_non_negative_strict_int
 from features.api.routes.webui.conversation_attachments.payloads import (
     serialize_physical_attachment,
+)
+from features.api.routes.webui.conversation_attachments.physical_events import (
+    publish_physical_attachment,
 )
 from features.api.routes.webui.conversation_attachments.physical_file_routes import (
     register_physical_attachment_file_routes,
@@ -25,10 +35,14 @@ from features.api.routes.webui.conversation_attachments.physical_route_support i
 from features.api.routes.webui.conversation_attachments.physical_upload_staging import (
     stage_physical_attachment_upload,
 )
+from features.api.routes.webui.conversation_attachments.physical_upload_task import (
+    physical_attachment_upload_task,
+)
 from features.api.routes.webui.conversation_attachments.request_validation import (
     require_attachment_request_id,
     require_attachment_source,
 )
+from features.api.routes.webui.conversation_draft_events import publish_conversation_draft_changed
 from features.api.runtime.container.api_routers import ApiRouters
 from features.api.runtime.context import ApiContext, resolve_api_context
 from features.api.runtime.conversation_access import require_conversation_access_context
@@ -37,15 +51,10 @@ from features.chat.direct_attachment_ingestion import (
     DirectAttachmentIngestionDependencies,
     ingest_staged_direct_attachment,
 )
-from features.chat.direct_attachment_parsing import (
-    DirectAttachmentParseDependencies,
-    parse_direct_attachment,
-)
 
 __all__ = ("register_physical_attachment_routes",)
 
 LOGGER_NAME = "SoAI.features.api.physical_routes"
-OPERATION_SCHEDULE_PARSE = "webui.conversation_attachments.schedule_parse"
 
 
 def register_physical_attachment_routes(routers: ApiRouters) -> None:
@@ -63,93 +72,87 @@ def register_physical_attachment_routes(routers: ApiRouters) -> None:
                 conv_id=conv_id,
                 user_id=current_user["id"],
             )
-            upload = await stage_physical_attachment_upload(
+            async with physical_attachment_upload_task(
                 request,
                 api_context=api_context,
-            )
-            try:
-                _ = require_attachment_request_id(upload.client_request_id)
-                _ = require_attachment_source(upload.source)
-                ingestion = await ingest_staged_direct_attachment(
-                    deps=DirectAttachmentIngestionDependencies(
-                        config=api_context.dependencies.config,
-                        files=api_context.dependencies.files,
-                        database_attachments=(
-                            api_context.dependencies.database_conversation_attachments
+                conversation_id=conversation_context.resolved_conv_id,
+                user_id=current_user["id"],
+            ) as (upload_task, bridge):
+                upload_deadline_monotonic_ms = (
+                    monotonic_ms() + ATTACHMENT_UPLOAD_ACCEPTANCE_WINDOW_MS
+                )
+                async with asyncio.timeout(
+                    ms_to_seconds_ceil(ATTACHMENT_UPLOAD_ACCEPTANCE_WINDOW_MS)
+                ):
+                    upload = await stage_physical_attachment_upload(
+                        request,
+                        api_context=api_context,
+                        report_bytes=bridge.report,
+                        report_field=upload_task.report_field,
+                    )
+                try:
+                    await bridge.close()
+                    await upload_task.admit(upload.client_attachment_id, upload.display_name)
+                    _ = require_attachment_request_id(upload.client_request_id)
+                    source = require_attachment_source(upload.source)
+                    origin = source if source in COMPOSER_UPLOAD_ORIGINS else "legacy_composer"
+                    vision_input_allowed = (
+                        origin != "composer_camera"
+                        or api_context.dependencies.config.get_bool(
+                            "SERVER.WEBUI.CHAT.CAMERA_VISION_UPLOAD_ENABLED",
+                        )
+                    )
+                    ingestion = await ingest_staged_direct_attachment(
+                        deps=DirectAttachmentIngestionDependencies(
+                            config=api_context.dependencies.config,
+                            files=api_context.dependencies.files,
+                            database_attachments=(
+                                api_context.dependencies.database_conversation_attachments
+                            ),
+                            storage_manager=api_context.dependencies.storage_manager,
+                            file_content_pool=api_context.dependencies.file_content_pool,
+                            database_operation_status=api_context.dependencies.database_operation_status,
+                            token_collection=api_context.dependencies.token_collection,
+                            cancellation_history=api_context.dependencies.cancellation_history,
+                            cancellation_event_bus=api_context.dependencies.cancellation_event_bus,
                         ),
-                        storage_manager=api_context.dependencies.storage_manager,
-                        database_operation_status=api_context.dependencies.database_operation_status,
-                        token_collection=api_context.dependencies.token_collection,
-                        cancellation_history=api_context.dependencies.cancellation_history,
-                        cancellation_event_bus=api_context.dependencies.cancellation_event_bus,
+                        staged_path=upload.part.temp_path,
+                        staged_size=upload.part.size_bytes,
+                        staged_sha256=upload.part.content_sha256,
+                        declared_content_type=upload.part.content_type,
+                        display_name=upload.display_name,
+                        source_filename=upload.part.original_filename,
+                        conv_id=conversation_context.resolved_conv_id,
+                        user_id=current_user["id"],
+                        client_attachment_id=upload.client_attachment_id,
+                        cancellation_id=upload.cancellation_id,
+                        upload_origin=origin,
+                        vision_input_allowed=vision_input_allowed,
+                        upload_deadline_monotonic_ms=upload_deadline_monotonic_ms,
+                    )
+                finally:
+                    remove_if_exists(upload.part.temp_path)
+                staged = ingestion.attachment
+                await publish_physical_attachment(api_context.dependencies.event_bus, staged)
+                if staged.get("state") == "staged" and staged.get("parse_state") == "pending":
+                    api_context.dependencies.attachment_parse_tasks.wake_recovery()
+                draft_revision = staged.get("draft_revision")
+                if ingestion.created and is_non_negative_strict_int(draft_revision):
+                    await publish_conversation_draft_changed(
+                        api_context=api_context,
+                        user_id=current_user["id"],
+                        conv_id=conversation_context.resolved_conv_id,
+                        client_id=COMPOSER_UPLOAD_DRAFT_CLIENT_ID,
+                        updated_at_ms=int(str(staged["created_at_ms"])),
+                        deleted=False,
+                        revision=draft_revision,
+                    )
+                return JSONResponse(
+                    content=serialize_physical_attachment(staged),
+                    status_code=(
+                        status.HTTP_201_CREATED if ingestion.created else status.HTTP_200_OK
                     ),
-                    staged_path=upload.part.temp_path,
-                    staged_size=upload.part.size_bytes,
-                    staged_sha256=upload.part.content_sha256,
-                    declared_content_type=upload.part.content_type,
-                    display_name=upload.display_name,
-                    source_filename=upload.part.original_filename,
-                    conv_id=conversation_context.resolved_conv_id,
-                    user_id=current_user["id"],
-                    client_attachment_id=upload.client_attachment_id,
-                    cancellation_id=upload.cancellation_id,
                 )
-            finally:
-                remove_if_exists(upload.part.temp_path)
-            staged = ingestion.attachment
-            if not ingestion.created:
-                return JSONResponse(content=serialize_physical_attachment(staged))
-            if staged.get("parse_state") != "pending":
-                return JSONResponse(content=serialize_physical_attachment(staged))
-            parse_dependencies = DirectAttachmentParseDependencies(
-                file_content_pool=api_context.dependencies.file_content_pool,
-                config=api_context.dependencies.config,
-                files=api_context.dependencies.files,
-                database_users=api_context.dependencies.database_users,
-                database_files=api_context.dependencies.database_files,
-                database_attachments=api_context.dependencies.database_conversation_attachments,
-                document_reader=api_context.dependencies.document_reader,
-                parser_registry_factory=api_context.dependencies.parser_registry_factory,
-                event_bus=api_context.dependencies.event_bus,
-            )
-
-            async def parse_staged_attachment() -> None:
-                _ = await parse_direct_attachment(
-                    deps=parse_dependencies,
-                    attachment=staged,
-                )
-
-            try:
-                _ = await api_context.dependencies.attachment_parse_tasks.schedule(
-                    str(staged["attachment_id"]),
-                    parse_staged_attachment,
-                )
-            except HANDLED_RUNTIME_EXCEPTIONS as exception:
-                log_exception(
-                    get_logger(LOGGER_NAME),
-                    exception,
-                    message="Failed to schedule attachment parse worker.",
-                    operation=OPERATION_SCHEDULE_PARSE,
-                    details={"attachment_id": staged.get("attachment_id")},
-                )
-                failed = await api_context.dependencies.database_conversation_attachments.update_attachment_parse_state(
-                    conv_id=str(staged["conv_id"]),
-                    user_id=current_user["id"],
-                    attachment_id=str(staged["attachment_id"]),
-                    provider_mode=None,
-                    provider_text=None,
-                    provider_text_truncated=None,
-                    parse_state="failed",
-                    parse_error="Attachment parsing could not be scheduled.",
-                    parsed_at_ms=None,
-                    updated_at_ms=epoch_ms(),
-                )
-                if failed is not None:
-                    staged = failed
-            return JSONResponse(
-                content=serialize_physical_attachment(staged),
-                status_code=status.HTTP_201_CREATED,
-            )
         except PHYSICAL_ATTACHMENT_ROUTE_EXCEPTIONS as exception:
             raise_physical_attachment_route_error(
                 request,

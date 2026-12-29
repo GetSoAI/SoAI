@@ -5,6 +5,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from core.agent.status_values import (
+    AGENT_TURN_STATUS_ABANDONED,
+    AGENT_TURN_STATUS_CANCELLED,
+    AGENT_TURN_STATUS_ERROR,
+)
 from core.tool_calls.error_payloads import build_tool_call_error_payload
 
 if TYPE_CHECKING:
@@ -24,6 +29,8 @@ __all__ = (
     "is_failure_tool_call_status",
     "is_terminal_tool_call_status",
     "normalize_tool_call_status",
+    "resolve_terminal_root_tool_call_error_message",
+    "resolve_terminal_root_tool_call_status",
     "resolve_terminal_tool_call_payload",
     "resolve_tool_call_status_from_result_payload",
     "resolve_tool_call_status_rank",
@@ -53,6 +60,36 @@ TOOL_CALL_PERSISTED_STATUSES: frozenset[str] = frozenset(
         TOOL_CALL_STATUS_ERROR,
     ),
 )
+
+
+def resolve_terminal_root_tool_call_error_message(
+    turn_status: str,
+    error_message: str | None,
+) -> str:
+    normalized_status = turn_status.strip()
+    normalized_error_message = str(error_message or "").strip()
+    if normalized_status == AGENT_TURN_STATUS_CANCELLED:
+        return (
+            normalized_error_message or "Tool call cancelled because the agent turn was cancelled."
+        )
+    if normalized_status == AGENT_TURN_STATUS_ABANDONED:
+        return (
+            normalized_error_message or "Tool call cancelled because the agent turn was abandoned."
+        )
+    if normalized_status == AGENT_TURN_STATUS_ERROR:
+        return (
+            normalized_error_message
+            or "Tool call failed because the agent turn ended with an error."
+        )
+    return normalized_error_message or (
+        "Tool call did not finish before the agent turn reached a terminal state."
+    )
+
+
+def resolve_terminal_root_tool_call_status(turn_status: str) -> str:
+    if turn_status.strip() in (AGENT_TURN_STATUS_ABANDONED, AGENT_TURN_STATUS_CANCELLED):
+        return TOOL_CALL_STATUS_CANCELLED
+    return TOOL_CALL_STATUS_ERROR
 
 
 def normalize_tool_call_status(status: str) -> str:

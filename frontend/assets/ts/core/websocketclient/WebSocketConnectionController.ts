@@ -7,6 +7,7 @@ import { getMaintenanceCoordinator, type MaintenanceState } from '@core/maintena
 import { createModuleLogger, type ModuleLogger } from '@core/runtime/runtimeContext.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
 import { configureConnectionHandlers, emitWebSocketTelemetryEvent, resolveBaseUrlChange } from '@core/websocketclient/actions.ts';
+import { bindConnectionReturn } from '@core/websocketclient/connectionReturn.ts';
 import { WebSocketConnectionWaitRegistry } from '@core/websocketclient/connectionWaitRegistry.ts';
 import { waitForWebSocketConnection } from '@core/websocketclient/connectionWait.ts';
 import { CONNECTION_STATES, CONNECTION_TIMEOUT_MS, CONNECTION_WAIT_TIMEOUT_MS, RECONNECT_STABILITY_MS, WEBSOCKET_PROTOCOL_VERSION, type ConnectionState } from '@core/websocketclient/constants.ts';
@@ -33,6 +34,7 @@ class WebSocketConnectionController {
     #maintenanceHold: boolean = false;
     #activeUrl: string | null = null;
     #maintenanceUnsubscribe: (() => void) | null = null;
+    readonly #releaseConnectionReturn: () => void;
     #waitRegistry: WebSocketConnectionWaitRegistry = new WebSocketConnectionWaitRegistry();
     #connectionRequested: boolean = false;
     #sessionRotationHold: boolean = false;
@@ -50,6 +52,10 @@ class WebSocketConnectionController {
             emit: emitWebSocketTelemetryEvent
         });
         this.#maintenanceUnsubscribe = getMaintenanceCoordinator().subscribe((state: MaintenanceState): void => this.#handleMaintenance(state));
+        this.#releaseConnectionReturn = bindConnectionReturn({
+            networkRestored: (): void => this.#reconnect.retryNow({ restartBackoff: true }),
+            windowReactivated: (): void => this.#reconnect.retryNow({ restartBackoff: false })
+        });
     }
 
     getWebSocket(): WebSocket | null {
@@ -98,6 +104,7 @@ class WebSocketConnectionController {
 
     destroy(): void {
         this.#isDestroyed = true;
+        this.#releaseConnectionReturn();
         if (this.#maintenanceUnsubscribe) {
             this.#maintenanceUnsubscribe();
             this.#maintenanceUnsubscribe = null;

@@ -55,7 +55,7 @@ const renderToolCall = (host: ChatMessageRenderHost, segment: ToolCallSegment): 
 };
 
 const renderMessageError = (host: ChatMessageRenderHost, error: string, explanation: string | null, retryAvailable: boolean = false): string => {
-    const icon = host.getIconHtml('warning', { size: 14, strokeWidth: 1.5 });
+    const icon = host.getIconHtml('error', { size: 16, strokeWidth: 1.5 });
     const escapedError = host.escapeHtml(error);
     const explanationHtml = explanation ? `<span class="message-error-explanation">${host.escapeHtml(explanation)}</span>` : '';
     const retryLabel = i18n.t('common.retry');
@@ -64,8 +64,8 @@ const renderMessageError = (host: ChatMessageRenderHost, error: string, explanat
 };
 
 const renderMessageOutputNotice = (host: ChatMessageRenderHost, notice: string): string => {
-    const icon = host.getIconHtml('info', { size: 14, strokeWidth: 1.5 });
-    return injectAssistantBodyRootAttributes(host, `<div class="message-output-notice"><span class="message-error-icon">${icon}</span><span class="message-output-notice-text">${host.escapeHtml(notice)}</span></div>`, 'message_output_notice:1', notice);
+    const icon = host.getIconHtml('info', { size: 16, strokeWidth: 1.5 });
+    return injectAssistantBodyRootAttributes(host, `<div class="message-output-notice" data-presence-atomic><span class="message-error-icon">${icon}</span><span class="message-output-notice-text">${host.escapeHtml(notice)}</span></div>`, 'message_output_notice:1', notice);
 };
 
 export { renderMessageError, renderMessageOutputNotice, renderToolCall };

@@ -5,9 +5,9 @@ import { requireJsonResponsePayload } from '@core/api/jsonResponsePayload.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
 import { toTrimmedLower, toTrimmedString } from '@core/normalize.ts';
 import { clampPercent } from '@core/primitives/clampNumber.ts';
-import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
+import type { JsonObject } from '@core/types/jsonValues.ts';
 import { requireRecord } from '@core/types/payloadRecordReaders.ts';
-import { isArray, isFiniteNumber, isString } from '@core/typeGuards.ts';
+import { isString } from '@core/typeGuards.ts';
 import type { TaskResponse } from '@core/api/contracts/taskContracts.ts';
 
 type TaskProgressState = 'pending' | 'downloading' | 'success' | 'error' | 'info';
@@ -16,11 +16,6 @@ type OperationDryRunPayload = {
     plannedCommands: readonly string[];
     predictedEffects: readonly string[];
     warnings: readonly string[];
-};
-
-type AcceptedTaskWithDeadlinePayload = {
-    taskId: string;
-    commitDeadlineTsMs: number;
 };
 
 type TaskProgressSnapshotPayload = {
@@ -69,59 +64,6 @@ const requireOperationRecord = (payload: ApiResponsePayload, label: string): Jso
     return requireRecord(requireJsonResponsePayload(payload, label), label);
 };
 
-const parseSuccessfulOperationPayload = (payload: ApiResponsePayload, label: string): JsonObject => {
-    const record = requireOperationRecord(payload, label);
-    if (record['success'] !== true) {
-        throw new Error(`${label} success payload is invalid.`);
-    }
-    return record;
-};
-
-const parseCommandSegments = (value: JsonValue | null | undefined, label: string, index: number): string => {
-    if (!isArray(value)) {
-        throw new Error(`${label}.planned_commands[${String(index)}] must be a string array.`);
-    }
-    const segments: string[] = [];
-    value.forEach((segment, segmentIndex) => {
-        if (!isString(segment)) {
-            throw new Error(`${label}.planned_commands[${String(index)}][${String(segmentIndex)}] must be a string.`);
-        }
-        segments.push(segment);
-    });
-    return segments.join(' ');
-};
-
-const parseCommandLines = (value: JsonValue | null | undefined, label: string): readonly string[] => {
-    if (!isArray(value)) {
-        throw new Error(`${label}.planned_commands must be an array.`);
-    }
-    return value.map((entry, index) => parseCommandSegments(entry, label, index));
-};
-
-const parseStringList = (value: JsonValue | null | undefined, label: string, field: string): readonly string[] => {
-    if (!isArray(value)) {
-        throw new Error(`${label}.${field} must be an array.`);
-    }
-    return value.map((entry, index) => {
-        if (!isString(entry)) {
-            throw new Error(`${label}.${field}[${String(index)}] must be a string.`);
-        }
-        return entry;
-    });
-};
-
-const parseOperationDryRunPayload = (payload: ApiResponsePayload, label: string): OperationDryRunPayload => {
-    const record = requireOperationRecord(payload, label);
-    if (record['dry_run'] !== true) {
-        throw new Error(`${label} dry-run payload is invalid.`);
-    }
-    return {
-        plannedCommands: parseCommandLines(record['planned_commands'], label),
-        predictedEffects: parseStringList(record['predicted_effects'], label, 'predicted_effects'),
-        warnings: parseStringList(record['warnings'], label, 'warnings')
-    };
-};
-
 const parseAcceptedTaskId = (payload: ApiResponsePayload, label: string): string => {
     const record = requireOperationRecord(payload, label);
     if (record['status'] !== 'accepted' || !isString(record['task_id'])) {
@@ -134,18 +76,6 @@ const parseAcceptedTaskId = (payload: ApiResponsePayload, label: string): string
     return taskId;
 };
 
-const parseAcceptedTaskWithDeadlinePayload = (payload: ApiResponsePayload, label: string): AcceptedTaskWithDeadlinePayload => {
-    const record = requireOperationRecord(payload, label);
-    const taskId = parseAcceptedTaskId(payload, label);
-    if (!isFiniteNumber(record['commit_deadline_ts_ms'])) {
-        throw new Error(`${label}.commit_deadline_ts_ms is required.`);
-    }
-    return {
-        taskId,
-        commitDeadlineTsMs: record['commit_deadline_ts_ms']
-    };
-};
-
 const parseTaskProgressSnapshotPayload = (payload: TaskResponse): TaskProgressSnapshotPayload => {
     const status = normalizeTaskStatusText(payload.status);
     const percent = payload.progressPercent === null ? 0 : clampPercent(payload.progressPercent);
@@ -153,5 +83,5 @@ const parseTaskProgressSnapshotPayload = (payload: TaskResponse): TaskProgressSn
     return { status, percent, message };
 };
 
-export { isCancelledTaskStatus, isTerminalOperationStatus, isTerminalTaskStatus, normalizeTaskStatusText, parseAcceptedTaskId, parseAcceptedTaskWithDeadlinePayload, parseOperationDryRunPayload, parseSuccessfulOperationPayload, parseTaskProgressSnapshotPayload, resolveTaskOperationConversationId, resolveTaskProgressState };
-export type { AcceptedTaskWithDeadlinePayload, OperationDryRunPayload, TaskProgressSnapshotPayload, TaskProgressState };
+export { isCancelledTaskStatus, isTerminalOperationStatus, isTerminalTaskStatus, normalizeTaskStatusText, parseAcceptedTaskId, parseTaskProgressSnapshotPayload, resolveTaskOperationConversationId, resolveTaskProgressState };
+export type { OperationDryRunPayload, TaskProgressSnapshotPayload, TaskProgressState };

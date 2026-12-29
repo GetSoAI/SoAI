@@ -18,15 +18,20 @@ from core.logging.trace import get_logger
 from core.serialization.json import serialize_json_compact_stable_strict
 from core.serialization.json_parsing import parse_json_value
 from core.timing.constants import MODERATE_DELAY_SEC, RESPONSIVE_TIMEOUT_SEC
+from mcp.protocol.connection_failures import (
+    build_connection_failure_error,
+    record_connection_failure,
+)
 from mcp.protocol.connection_request_state import (
     cancel_pending_request,
     create_outbound_request,
+    fail_all_pending_requests,
 )
 from mcp.protocol.connection_state import MCPServerConnection
 from mcp.protocol.inbound_dispatch import dispatch_inbound_message_for_reader
 from mcp.protocol.inbound_reader_dependencies import MCPInboundReaderDependencies
 from mcp.protocol.internal_protocols import StdinDrainProtocol
-from mcp.protocol.types import MCPJSONRPCError, MCPServerStatus
+from mcp.protocol.types import MCPConnectionFailure, MCPJSONRPCError, MCPServerStatus
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
@@ -161,6 +166,12 @@ async def send_stdio_request(
                     level="warning",
                 )
                 return None
+            except OSError as exception:
+                await cancel_pending_request(connection.request_state, outbound.message_id)
+                raise build_connection_failure_error(
+                    MCPConnectionFailure.PROCESS_ENDED,
+                    cause=exception,
+                ) from exception
         return await asyncio.wait_for(outbound.future, timeout=connection.config.timeout_sec)
     except asyncio.CancelledError:
         await uncancel_then_cleanup(
@@ -180,6 +191,8 @@ async def send_stdio_request(
             propagate_cancellation=True,
         )
         logger.warning("MCP request timed out: %s", method)
+        if method == "initialize":
+            record_connection_failure(connection, MCPConnectionFailure.TIMEOUT)
         return None
     except HANDLED_RUNTIME_EXCEPTIONS:
         await cancel_pending_request(connection.request_state, outbound.message_id)
@@ -246,6 +259,10 @@ async def stdio_reader(
             operation=OPERATION_MCP_PROTOCOL_STDIO_READER,
             details={"server_name": connection.config.name},
         )
+    await fail_all_pending_requests(
+        connection.request_state,
+        build_connection_failure_error(MCPConnectionFailure.PROCESS_ENDED),
+    )
     if (
         inbound.shutdown_event.is_set()
         or not connection.task_state.initialized

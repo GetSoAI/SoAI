@@ -1,6 +1,7 @@
 /* SoAI - Shared component support registry [frontend/assets/ts/core/componentsupport/registry.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { resolveKernelService } from '@core/runtime/runtimeContext.ts';
 import { isFunction, isObject } from '@core/typeGuards.ts';
 import type { ComponentInstance, ComponentMeta, RegistryOptions } from '@core/componentsupport/types.ts';
 
@@ -105,13 +106,6 @@ class ComponentRegistry {
         await tracked;
     }
 
-    async initializeAll({ force = false }: Registry = {}): Promise<void> {
-        const entries = Array.from(this.components.entries()).sort(([, firstValue], [, secondValue]) => firstValue.options.priority - secondValue.options.priority);
-        for (const [name] of entries) {
-            await this.initialize(name, { force });
-        }
-    }
-
     async destroy(name: string): Promise<void> {
         const meta = this.components.get(name);
         if (!meta) {
@@ -166,4 +160,11 @@ class ComponentRegistry {
     }
 }
 
-export { DEFAULT_REGISTRY_OPTIONS, ComponentRegistry };
+const COMPONENT_REGISTRY_SERVICE_ID = 'core.componentRegistry';
+const getComponentRegistry = (): ComponentRegistry => {
+    const candidate = resolveKernelService(COMPONENT_REGISTRY_SERVICE_ID);
+    if (!(candidate instanceof ComponentRegistry)) throw new Error(`${COMPONENT_REGISTRY_SERVICE_ID} is not registered`);
+    return candidate;
+};
+
+export { DEFAULT_REGISTRY_OPTIONS, ComponentRegistry, COMPONENT_REGISTRY_SERVICE_ID, getComponentRegistry };

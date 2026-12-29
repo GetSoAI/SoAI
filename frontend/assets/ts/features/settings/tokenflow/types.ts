@@ -1,8 +1,6 @@
 /* SoAI - Settings feature tokenflow contracts [frontend/assets/ts/features/settings/tokenflow/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { ModalDefinition } from '@core/modals/modalPresenter.ts';
-
 type SettingsTokenExpiryChoice = 'back' | 'never' | '90days';
 
 type SettingsTokenModalText = {
@@ -38,14 +36,8 @@ type SettingsTokenSecretModalConfig = {
     copyLabel: string;
 };
 
-type SettingsTokenModalDefinitionSet = {
-    label: ModalDefinition;
-    expiry: ModalDefinition;
-    secret: ModalDefinition;
-};
-
 type SettingsTokenStatus = 'active' | 'revoked' | 'expired';
 
 type SettingsTokenStatusLabels = Record<SettingsTokenStatus, string>;
 
-export type { SettingsTokenExpiryChoice, SettingsTokenExpiryModalConfig, SettingsTokenLabelModalConfig, SettingsTokenModalDefinitionSet, SettingsTokenModalText, SettingsTokenSecretModalConfig, SettingsTokenStatus, SettingsTokenStatusLabels };
+export type { SettingsTokenExpiryChoice, SettingsTokenExpiryModalConfig, SettingsTokenLabelModalConfig, SettingsTokenModalText, SettingsTokenSecretModalConfig, SettingsTokenStatus, SettingsTokenStatusLabels };

@@ -12,6 +12,7 @@ from cryptography.fernet import Fernet
 
 from core.database.mutation_requests import MutationAdmissionDraft
 from core.errors.exceptions import ValidationError
+from core.media.built_in_media_catalog import require_unreserved_plugin_name
 from core.mutations.identifiers import require_mutation_request_id
 from core.plugins.clone_configuration import validate_clone_configuration_inputs
 from core.plugins.mutation_conflicts import build_plugin_lifecycle_conflict_key
@@ -57,7 +58,10 @@ def build_clone_mutation_admission(
         field_name="plugin_name",
     )
     target_name = (
-        require_portable_plugin_identifier(target_plugin_name, field_name="target_name")
+        require_unreserved_plugin_name(
+            require_portable_plugin_identifier(target_plugin_name, field_name="target_name"),
+            field_name="target_name",
+        )
         if target_plugin_name is not None
         else None
     )

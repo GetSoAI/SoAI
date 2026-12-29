@@ -22,6 +22,7 @@ from features.api.runtime.conversation_access import (
     resolve_conversation_access_id,
 )
 from features.api.runtime.conversation_model_settings import (
+    require_conversation_workspace_revision,
     update_conversation_model_settings,
 )
 from features.api.runtime.current_user import CurrentUser, get_current_user
@@ -128,6 +129,11 @@ def register_routes(routers: ApiRouters) -> None:
                 conv_id=resolved_conv_id,
                 user_id=current_user["id"],
                 model_settings=next_settings,
+                expected_workspace_revision=(
+                    require_conversation_workspace_revision(current_user)
+                    if "workspace_path" in payload.model_fields_set
+                    else None
+                ),
             )
             return _inspect_config(
                 conv_id=resolve_conversation_access_id(updated_record, resolved_conv_id),

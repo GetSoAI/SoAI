@@ -7,6 +7,7 @@ import { APIError, isNetworkError, isRequestTimeoutError } from '@core/apiError.
 import { ensureError } from '@core/errors/coerce.ts';
 import { securityApi } from '@core/security/public.ts';
 import { i18n } from '@core/i18n/index.ts';
+import type { ModalHeroIconName } from '@core/ui/icons/heroIcons.ts';
 import type { NotificationType } from '@core/ui/notifications/notifications.ts';
 
 interface SoAIBenchPublicationRun {
@@ -24,7 +25,7 @@ interface SoAIBenchPublicationConfirmation {
     confirmText: string;
     cancelText: string;
     variant: string;
-    icon: string;
+    icon: ModalHeroIconName;
     confirmVariant: string;
     onConfirm: () => Promise<boolean>;
 }
@@ -82,7 +83,7 @@ class SoAIBenchPublicationFlow {
                 confirmText: i18n.t('hardware.soaibenchPublication.action'),
                 cancelText: i18n.t('common.cancel'),
                 variant: 'info',
-                icon: 'soaibench-gauge',
+                icon: 'modal-soaibench',
                 confirmVariant: 'ui-variant-violet',
                 onConfirm: async () => {
                     submission.attempt = (async (): Promise<PublicationAttemptResult> => {

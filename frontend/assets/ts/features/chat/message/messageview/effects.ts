@@ -6,6 +6,7 @@ import { safeJsonStringify } from '@core/serialization/json.ts';
 import { isArray } from '@core/typeGuards.ts';
 import { injectAssistantBodyRootAttributes } from '@features/chat/message/assistantBodyRootAttributes.ts';
 import { buildTimelineRenderItems } from '@features/chat/message/messageTimelineRenderItems.ts';
+import { renderAssistantGeneratedImageWidget } from '@features/chat/message/messageview/assistantGeneratedImageWidget.ts';
 import { isInlineDetailsSegment } from '@features/chat/message/messageSegmentTypes.ts';
 import { renderToolCall } from '@features/chat/message/messageview/renderCallDetails.ts';
 import { renderImageFigure } from '@features/chat/message/messageview/renderImageFigure.ts';
@@ -31,11 +32,14 @@ const renderImageContent = (host: ChatMessageRenderHost, segment: ImageSegment, 
     });
 };
 
-const renderTimelineMarkup = (host: ChatMessageRenderHost, segments: MessageSegment[], options: MessageRenderOptions = {}): string => {
+const renderTimelineMarkup = (host: ChatMessageRenderHost, segments: MessageSegment[], options: Pick<MessageRenderOptions, 'sortableTextTables'> & { groupSimilarActivities?: boolean; imageWidgets?: boolean; collapseActivities?: boolean } = {}): string => {
     const result = buildTimelineRenderItems({
         segments,
         nowMs: host.nowMs(),
         renderSegment: (renderSegments, renderOptions) => renderSegmentsWithOptions(host, renderSegments, renderOptions),
+        ...(options.imageWidgets ? { renderImage: (segment, image) => renderAssistantGeneratedImageWidget(host, segment, image) } : {}),
+        groupSimilarActivities: options.groupSimilarActivities === true,
+        collapseActivities: options.collapseActivities === true,
         sortableTextTables: options.sortableTextTables === true
     });
     const parts: string[] = [];
@@ -96,6 +100,13 @@ const renderSegmentsWithOptions = (host: ChatMessageRenderHost, segments: Messag
     }
 
     const parts: string[] = [];
+    if (options.activityGroup) {
+        const group = options.activityGroup;
+        const summary = renderInlineToolActivity(host, group.segment, group);
+        const members = renderTimelineMarkup(host, segments);
+        const expanded = group.expanded;
+        return `<div class="inline-activity-group" data-group-expanded="${String(expanded)}">${summary}<div class="inline-activity-group-reveal"${expanded ? '' : ' inert'}><div class="inline-activity-group-members">${members}</div></div></div>`;
+    }
     const attachmentSegments = options.compactAttachmentCards === true ? segments.filter(isAttachmentSummarySegment) : [];
     const resolveLoadingActivityToggleForSegment = createLoadingActivityToggleSegmentResolver(options.loadingActivityToggleEnabled === true);
 
@@ -119,11 +130,9 @@ const renderSegmentsWithOptions = (host: ChatMessageRenderHost, segments: Messag
         }
     }
 
-    if (attachmentSegments.length > 0) {
-        parts.push(renderAttachmentStrip(host, attachmentSegments, options));
-    }
-
-    return parts.join('');
+    const content = parts.join('');
+    const body = options.userMessagePreview && content ? `<div class="user-message-preview"><div class="user-message-body">${content}</div></div>` : content;
+    return attachmentSegments.length > 0 ? body + renderAttachmentStrip(host, attachmentSegments, options) : body;
 };
 
 const renderSegments = (host: ChatMessageRenderHost, segments: MessageSegment[], options: MessageRenderOptions = {}): string => {

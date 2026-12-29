@@ -1,6 +1,7 @@
 /* SoAI - Shared layout user menu manager [frontend/assets/ts/core/layout/header/UserMenuManager.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { dom } from '@core/dom/dom.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { drainCleanupStack } from '@core/lifecycle/cleanup.ts';
 import { HeaderDropdownController } from '@core/layout/header/dropdownController.ts';
@@ -125,7 +126,9 @@ export class UserMenuManager {
         const logoutElement = this.itemMap.get(MENU_LOGOUT_KEY);
         if (logoutElement) {
             const logoutLabel = i18n.t('header.menu.logout');
-            this.header.updateText(logoutElement, logoutLabel);
+            const label = dom.resolve('[data-button-text]', logoutElement);
+            if (!(label instanceof HTMLElement)) throw new Error('User menu command label is missing');
+            this.header.updateText(label, logoutLabel);
             setTooltipText(logoutElement, logoutLabel);
             this.header.updateAttribute(logoutElement, 'aria-label', logoutLabel);
         }
@@ -163,22 +166,5 @@ export class UserMenuManager {
             return null;
         }
         return this.header.optionalHTMLElement(`[data-header-menu="${key}"]`, this.dropdown);
-    }
-
-    getMenuItem(key: string): HTMLElement | null {
-        return this.itemMap.get(key) || null;
-    }
-
-    showWrapper(): void {
-        if (this.wrapper) {
-            this.header.removeClassName(this.wrapper, 'u-hidden');
-        }
-    }
-
-    hideWrapper(): void {
-        if (this.wrapper) {
-            this.header.addClassName(this.wrapper, 'u-hidden');
-        }
-        this.hide();
     }
 }

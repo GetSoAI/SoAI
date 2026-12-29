@@ -36,6 +36,7 @@ def build_rag_runtime_components(deps: MCPRAGDependencies) -> MCPRAGRuntimeCompo
         task_registry=deps.task_registry,
         metrics_manager=deps.metrics_manager,
         embedding_timeout=deps.embedding_timeout,
+        retrieval_pool=deps.retrieval_pool,
         model_resolution_service=deps.model_resolution_service,
         model_information_service=deps.model_information_service,
     )
@@ -53,6 +54,7 @@ def build_rag_runtime_components(deps: MCPRAGDependencies) -> MCPRAGRuntimeCompo
         shutdown_event=deps.shutdown_event,
         task_registry=deps.task_registry,
         storage=storage,
+        http_client=deps.http_client,
         mcp_search=deps.mcp_search,
         cancellation_history=deps.cancellation_history,
         cancellation_event_bus=deps.cancellation_event_bus,

@@ -9,6 +9,8 @@ const MOUNT_SIZE_TOLERANCE_PIXELS = 0.5;
 class ElementResizeRedrawWatcher {
     readonly #measureDimensions: (element: HTMLElement) => GeometryDimensions;
     readonly #tolerancePixels: number;
+    readonly #resolveViewport: ((element: HTMLElement) => Element | null) | null;
+    #viewport: Element | null = null;
     #mount: HTMLElement | null = null;
     #observer: ResizeObserver | null = null;
     #redraw: (() => void) | null = null;
@@ -16,10 +18,11 @@ class ElementResizeRedrawWatcher {
     #renderedWidth = 0;
     #renderedHeight = 0;
 
-    constructor({ measureDimensions = measureElementLayoutDimensions, tolerancePixels = MOUNT_SIZE_TOLERANCE_PIXELS }: { measureDimensions?: (element: HTMLElement) => GeometryDimensions; tolerancePixels?: number } = {}) {
+    constructor({ measureDimensions = measureElementLayoutDimensions, tolerancePixels = MOUNT_SIZE_TOLERANCE_PIXELS, resolveViewport = null }: { measureDimensions?: (element: HTMLElement) => GeometryDimensions; tolerancePixels?: number; resolveViewport?: ((element: HTMLElement) => Element | null) | null } = {}) {
         if (!Number.isFinite(tolerancePixels) || tolerancePixels < 0) throw new Error('Element resize tolerance must be finite and non-negative');
         this.#measureDimensions = measureDimensions;
         this.#tolerancePixels = tolerancePixels;
+        this.#resolveViewport = resolveViewport;
     }
 
     observe(mount: HTMLElement, redraw: () => void): void {
@@ -38,50 +41,78 @@ class ElementResizeRedrawWatcher {
         this.#renderedWidth = box.width;
         this.#renderedHeight = box.height;
         const observer = new ResizeObserverConstructor((_entries, deliveredObserver): void => {
-            if (this.#observer === deliveredObserver) this.#scheduleRedraw();
+            if (this.#observer === deliveredObserver) this.scheduleRedraw();
         });
         this.#observer = observer;
         observer.observe(mount);
+        this.#refreshViewport();
+    }
+
+    refresh(): void {
+        this.prepareRefresh()?.();
+    }
+
+    prepareRefresh(): (() => void) | null {
+        this.#cancelScheduledRedraw();
+        return this.#resolveRedraw(true);
+    }
+
+    #cancelScheduledRedraw(): void {
+        if (this.#frameId !== null) getCancelAnimationFrame()(this.#frameId);
+        this.#frameId = null;
     }
 
     disconnect(): void {
-        if (this.#frameId !== null) {
-            getCancelAnimationFrame()(this.#frameId);
-            this.#frameId = null;
-        }
+        this.#cancelScheduledRedraw();
         this.#observer?.disconnect();
         this.#observer = null;
         this.#mount = null;
+        this.#viewport = null;
         this.#redraw = null;
         this.#renderedWidth = 0;
         this.#renderedHeight = 0;
     }
 
-    #scheduleRedraw(): void {
+    scheduleRedraw(): void {
         if (this.#frameId !== null || this.#mount === null || this.#observer === null) {
             return;
         }
         const frame = getRequestAnimationFrame()((): void => {
             if (this.#frameId !== frame) return;
             this.#frameId = null;
-            this.#redrawWhenResized();
+            this.#resolveRedraw(false)?.();
         });
         this.#frameId = frame;
     }
 
-    #redrawWhenResized(): void {
+    #refreshViewport(): boolean {
+        const viewport = this.#mount ? (this.#resolveViewport?.(this.#mount) ?? null) : null;
+        if (viewport === this.#viewport) return false;
+        if (this.#viewport && this.#viewport !== this.#mount) this.#observer?.unobserve(this.#viewport);
+        this.#viewport = viewport;
+        if (viewport && viewport !== this.#mount) this.#observer?.observe(viewport);
+        return true;
+    }
+
+    #resolveRedraw(force: boolean): (() => void) | null {
         const mount = this.#mount;
         const redraw = this.#redraw;
         if (mount === null || redraw === null || !mount.isConnected) {
-            return;
+            return null;
         }
         const box = this.#measureDimensions(mount);
-        if ((box.width === this.#renderedWidth && box.height === this.#renderedHeight) || (Math.abs(box.width - this.#renderedWidth) < this.#tolerancePixels && Math.abs(box.height - this.#renderedHeight) < this.#tolerancePixels)) {
-            return;
+        if (this.#resolveViewport !== null && (box.width <= 0 || box.height <= 0)) {
+            this.#renderedWidth = 0;
+            this.#renderedHeight = 0;
+            return null;
+        }
+        const sourceChanged = this.#refreshViewport();
+        if (!force && !sourceChanged && ((box.width === this.#renderedWidth && box.height === this.#renderedHeight) || (Math.abs(box.width - this.#renderedWidth) < this.#tolerancePixels && Math.abs(box.height - this.#renderedHeight) < this.#tolerancePixels))) {
+            return null;
         }
         this.#renderedWidth = box.width;
         this.#renderedHeight = box.height;
-        redraw();
+        return redraw;
     }
 }
 

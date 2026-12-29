@@ -13,6 +13,7 @@ type InlineMediaCardPreservation = {
     cardsByIdentity: Map<string, HTMLElement[]>;
 };
 type RemoteAnchorCardResolver = (identityKey: string | null) => HTMLElement | null;
+type InlineMediaCardResolver = (identity: InlineMediaCardIdentity) => HTMLElement | null;
 
 const isRemoteUrl = (value: string | null): value is string => isAbsoluteHttpUrl(value);
 
@@ -125,35 +126,22 @@ const cloneInlineMediaCard = (card: HTMLElement): HTMLElement => {
     return cloned;
 };
 
-const cloneInlineMediaCardPreservation = (preservation: InlineMediaCardPreservation): InlineMediaCardPreservation => {
+const cloneInlineMediaCardPreservation = (preservation: InlineMediaCardPreservation, retainedRoot?: HTMLElement): InlineMediaCardPreservation => {
     const cloned: InlineMediaCardPreservation = {
         cardsByIdentity: new Map()
     };
     for (const [identityKey, cards] of preservation.cardsByIdentity.entries()) {
-        cloned.cardsByIdentity.set(identityKey, [...cards]);
+        const ordered = [...cards];
+        if (retainedRoot !== undefined) ordered.sort((left, right) => Number(retainedRoot.contains(right)) - Number(retainedRoot.contains(left)));
+        cloned.cardsByIdentity.set(identityKey, ordered);
     }
     return cloned;
 };
 
-const consumePreservedInlineMediaCardCloneByIdentity = (preservation: InlineMediaCardPreservation, identity: InlineMediaCardIdentity): HTMLElement | null => {
-    const card = consumePreservedInlineMediaCardByIdentity(preservation, identity);
-    return card ? cloneInlineMediaCard(card) : null;
-};
-
-const restoreRenderedInlineMediaCards = (container: HTMLElement, preservation: InlineMediaCardPreservation): void => {
+const replaceRenderedInlineMediaCards = (container: HTMLElement, resolveCard: InlineMediaCardResolver): void => {
     for (const card of collectInlineMediaCardElements(container)) {
-        const preservedCard = consumePreservedInlineMediaCardByIdentity(preservation, readInlineMediaCardIdentity(card));
+        const preservedCard = resolveCard(readInlineMediaCardIdentity(card));
         if (!preservedCard || preservedCard === card) {
-            continue;
-        }
-        replaceNodeWithPreservedInlineMediaCard(card, preservedCard);
-    }
-};
-
-const cloneRenderedInlineMediaCards = (container: HTMLElement, preservation: InlineMediaCardPreservation): void => {
-    for (const card of collectInlineMediaCardElements(container)) {
-        const preservedCard = consumePreservedInlineMediaCardCloneByIdentity(preservation, readInlineMediaCardIdentity(card));
-        if (!preservedCard) {
             continue;
         }
         replaceNodeWithPreservedInlineMediaCard(card, preservedCard);
@@ -177,15 +165,6 @@ const renderMissingPreservedInlineMediaToken = (doc: Document, token: InlineMedi
         target: token.target,
         label: token.label,
         raw: token.raw
-    });
-};
-
-const cloneInlineMediaTokens = (container: HTMLElement, preservation: InlineMediaCardPreservation): void => {
-    replaceInlineMediaTokensWithRenderer(container, {
-        includeStreamingTail: false,
-        maxTokens: null,
-        requireConnectedNodes: false,
-        renderToken: (_doc, token) => consumePreservedInlineMediaCardCloneByIdentity(preservation, resolveInlineMediaTokenIdentity(token))
     });
 };
 
@@ -218,22 +197,31 @@ const restoreInlineMediaCardsFromPreservation = (container: HTMLElement, preserv
     if (preservation.cardsByIdentity.size <= 0) {
         return;
     }
-    restoreRenderedInlineMediaCards(container, preservation);
+    replaceRenderedInlineMediaCards(container, (identity) => consumePreservedInlineMediaCardByIdentity(preservation, identity));
     restoreInlineMediaTokens(container, preservation);
     replacePreservedInlineMediaRemoteAnchors(container, (identityKey) => consumePreservedInlineMediaCard(preservation, identityKey));
 };
 
-const cloneInlineMediaCardsIntoPreservedPositions = (container: HTMLElement, preservation: InlineMediaCardPreservation): void => {
-    if (preservation.cardsByIdentity.size <= 0) {
-        return;
-    }
-    const clonedPreservation = cloneInlineMediaCardPreservation(preservation);
-    cloneRenderedInlineMediaCards(container, clonedPreservation);
-    cloneInlineMediaTokens(container, clonedPreservation);
-    replacePreservedInlineMediaRemoteAnchors(container, (identityKey) => {
-        const card = consumePreservedInlineMediaCard(clonedPreservation, identityKey);
-        return card ? cloneInlineMediaCard(card) : null;
+const cloneInlineMediaCardsIntoPreservedPositions = (container: HTMLElement, preservation: InlineMediaCardPreservation, retainedRoot?: HTMLElement): ReadonlyMap<HTMLElement, HTMLElement> => {
+    const retainedCards = new Map<HTMLElement, HTMLElement>();
+    if (preservation.cardsByIdentity.size === 0) return retainedCards;
+    const clonedPreservation = cloneInlineMediaCardPreservation(preservation, retainedRoot);
+    const cloneCard = (card: HTMLElement | null): HTMLElement | null => {
+        if (card === null) return null;
+        const clone = cloneInlineMediaCard(card);
+        if (retainedRoot?.contains(card)) retainedCards.set(card, clone);
+        return clone;
+    };
+    const resolveCard = (identity: InlineMediaCardIdentity): HTMLElement | null => cloneCard(consumePreservedInlineMediaCardByIdentity(clonedPreservation, identity));
+    replaceRenderedInlineMediaCards(container, resolveCard);
+    replaceInlineMediaTokensWithRenderer(container, {
+        includeStreamingTail: false,
+        maxTokens: null,
+        requireConnectedNodes: false,
+        renderToken: (_doc, token) => resolveCard(resolveInlineMediaTokenIdentity(token))
     });
+    replacePreservedInlineMediaRemoteAnchors(container, (identityKey) => cloneCard(consumePreservedInlineMediaCard(clonedPreservation, identityKey)));
+    return retainedCards;
 };
 
 export { cloneInlineMediaCardsIntoPreservedPositions, collectInlineMediaCardPreservation, discardInlineMediaCardsFromPreservation, restoreInlineMediaCardsFromPreservation };

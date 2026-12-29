@@ -21,6 +21,7 @@ interface BasePageCollectionsCollectionViewContract {
     revealItem?: (id: string) => Promise<boolean>;
     rebuildForViewMode?: () => void;
     flushPendingRefresh: () => void;
+    refreshProjection(): void;
     awaitInitialCommit: (signal: AbortSignal | null) => Promise<boolean>;
     markDirty?: (ids?: string[]) => void;
     refresh?: (options?: Record<string, ResourceIncomingValue>) => void;
@@ -38,11 +39,13 @@ interface PageCollectionsDependencies {
     pageId: string;
     pageDom: PageDom;
     streaming: PageStreaming;
-    pageLifecycle: { readonly isDestroyed: boolean };
+    pageLifecycle: { readonly isDestroyed: boolean; signal(): AbortSignal | null };
 }
 
 interface PageCollectionBehavior extends BasePageCollectionsFilterSortContract {
     onCollectionSnapshot?: ((snapshot: ResourceSnapshot) => ResourceIncomingValue) | undefined;
+    resolvePresentationKey?: ((item: ResourceItem) => string | null) | undefined;
+    projectCollectionItems?: ((items: readonly ResourceItem[]) => ResourceItem[]) | undefined;
     prepareCollectionPresentation?: ((context: CollectionPresentationContext) => readonly string[]) | undefined;
     onCollectionRefresh?: ((snapshot: RefreshContext) => void) | undefined;
     onCollectionCommit?: ((context: BoundedCollectionCommitContext) => void) | undefined;

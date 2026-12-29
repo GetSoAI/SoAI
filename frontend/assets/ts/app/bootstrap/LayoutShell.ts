@@ -1,6 +1,7 @@
 /* SoAI - Frontend application layout shell [frontend/assets/ts/app/bootstrap/LayoutShell.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { bindRoundActionMenus } from '@core/roundActionMenu.ts';
 import { markRegistryInitialized, markRegistryInitializing, markRegistryReset, resolveLayoutShellComponent } from '@app/bootstrap/layoutshell/actions.ts';
 import { initializeLayoutShellComponent } from '@app/bootstrap/layoutshell/effects.ts';
 import { assertDestroyableComponent, assertLayoutShellDependencies } from '@app/bootstrap/layoutshell/guards.ts';
@@ -11,6 +12,7 @@ import { isFunction } from '@core/typeGuards.ts';
 import { coerceErrorMessage, ensureError } from '@core/errors/coerce.ts';
 
 class LayoutShell {
+    #releaseMenus: (() => void) | null = null;
     #state: LayoutShellState;
     #componentSpec: ComponentDescriptor[];
     #dependencies: LayoutShellDependencies;
@@ -87,6 +89,7 @@ class LayoutShell {
                 }
             }
 
+            this.#releaseMenus ??= bindRoundActionMenus(document);
             this.#state.initialized = true;
             errorHandler.info('LayoutShell', 'Layout shell initialized', {
                 components: Array.from(this.#state.active.keys())
@@ -105,6 +108,8 @@ class LayoutShell {
     }
 
     async teardown(): Promise<void> {
+        this.#releaseMenus?.();
+        this.#releaseMenus = null;
         if (!this.#state.active.size) {
             this.#state.initialized = false;
             this.#state.bootPromise = null;

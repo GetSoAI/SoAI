@@ -4,6 +4,7 @@
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { createModalBusyState, runModalBusyAction } from '@core/modals/modalBusyState.ts';
+import { resolveHandledOperationCause } from '@core/operationErrorNotifier.ts';
 import { showUnsavedChangesConfirmation } from '@core/modals/unsavedChangesConfirmation.ts';
 import type { ModalCloseOptions } from '@core/modals/types.ts';
 import type { DialogsServiceApi } from '@core/ui/modals/dialogs/service.ts';
@@ -108,7 +109,7 @@ const performExternalAccountModalSave = async (inputArguments: Pick<ExternalAcco
         }
         const runtimeError = ensureError(error);
         inputArguments.options.host.feedback.handle(runtimeError, 'External account modal save');
-        setExternalAccountSurface(inputArguments.elements.error, i18n.t('settings.externalAccounts.errors.saveFailed'), 'error');
+        setExternalAccountSurface(inputArguments.elements.error, resolveHandledOperationCause(runtimeError) ?? i18n.t('settings.externalAccounts.errors.saveFailed'), 'error');
     }
 };
 
@@ -153,9 +154,10 @@ const runExternalAccountModalAction = async (inputArguments: ExternalAccountModa
                     {
                         title: descriptor.messages.deleteConfirmTitle(),
                         message: descriptor.messages.deleteConfirmMessage(),
+                        irreversible: true,
                         confirmText: i18n.t('common.delete'),
                         cancelText: i18n.t('common.cancel'),
-                        variant: 'danger'
+                        variant: 'delete'
                     },
                     async () => {
                         await descriptor.api(inputArguments.options.host).delete(account.accountId);
@@ -192,7 +194,7 @@ const runExternalAccountModalAction = async (inputArguments: ExternalAccountModa
         const runtimeError = ensureError(error);
         const defaultMessage = action === 'delete' ? i18n.t('settings.externalAccounts.errors.deleteFailed') : i18n.t('settings.externalAccounts.errors.actionFailed');
         inputArguments.options.host.feedback.handle(runtimeError, `External account modal ${action}`);
-        setExternalAccountSurface(inputArguments.elements.error, defaultMessage, 'error');
+        setExternalAccountSurface(inputArguments.elements.error, resolveHandledOperationCause(runtimeError) ?? defaultMessage, 'error');
     }
 };
 

@@ -11,12 +11,6 @@ interface ResourceDiff {
     removed: string[];
 }
 
-interface ResourceMeta {
-    source?: string | undefined;
-    reason?: string | undefined;
-    [key: string]: ResourceIncomingValue;
-}
-
 interface CollectionChannelDefinition {
     resource: string;
     trackBy: (item: ResourceItem) => string | null;
@@ -35,10 +29,9 @@ interface ClientDataHubSubscribeOptions {
 
 type ResourceListener = (snapshot: CollectionResourceSnapshot) => void;
 type ResourceSnapshot = CollectionResourceSnapshot;
-type ResourceChannelOptions = never;
 type ResourceFieldValue = ResourceIncomingValue;
 type OptimisticOperation = OptimisticCollectionOperation;
 type OptimisticStatus = OptimisticTerminalStatus;
 type ResourceOperation = LocalCollectionOperation;
 
-export type { ClientDataHubDependencies, ClientDataHubSubscribeOptions, CollectionChannelDefinition, OptimisticOperation, OptimisticStatus, ResourceChannelOptions, ResourceDiff, ResourceFieldValue, ResourceIncomingObject, ResourceIncomingValue, ResourceItem, ResourceListener, ResourceMeta, ResourceOperation, ResourceSnapshot };
+export type { ClientDataHubDependencies, ClientDataHubSubscribeOptions, CollectionChannelDefinition, OptimisticOperation, OptimisticStatus, ResourceDiff, ResourceFieldValue, ResourceIncomingObject, ResourceIncomingValue, ResourceItem, ResourceListener, ResourceOperation, ResourceSnapshot };

@@ -72,16 +72,17 @@ const buildExitKeyframes = (startState: ExitAnimationStartState, animationType: 
     ];
 };
 
-const captureExitAnimationStartState = (section: Element): ExitAnimationStartState => {
-    const style = getComputedStyle(section);
+const captureExitAnimationStartState = (style: CSSStyleDeclaration): ExitAnimationStartState => {
     return {
         opacity: style.opacity || '1',
         transform: style.transform && style.transform !== 'none' ? style.transform : 'none'
     };
 };
 
-const startPageExitAnimation = (section: Element, startState: ExitAnimationStartState): Animation => {
+const startPageExitAnimations = (section: Element, panel: Element | null): Animation[] => {
+    const panelOpacity = panel ? getComputedStyle(panel).opacity : null;
     const style = getComputedStyle(section);
+    const startState = captureExitAnimationStartState(style);
     const animationType = resolveExitAnimationType(section);
     const duration = readCssDurationMs(style, '--effect-page-exit-duration');
     const factor = animationType === 'scale' ? readCssNumber(style, '--effect-scale-duration-factor') : 1;
@@ -89,11 +90,16 @@ const startPageExitAnimation = (section: Element, startState: ExitAnimationStart
     if (!easing) {
         throw new Error('Page exit animation requires CSS token --ease-in');
     }
-    return section.animate(buildExitKeyframes(startState, animationType, section), {
-        duration: duration * factor,
-        easing,
-        fill: 'forwards'
-    });
+    const timing: KeyframeAnimationOptions = { duration: duration * factor, easing, fill: 'forwards' };
+    const animation = section.animate(buildExitKeyframes(startState, animationType, section), timing);
+    if (!panel || panelOpacity === null) return [animation];
+    try {
+        const fade = panel.animate([{ opacity: panelOpacity }, { opacity: '0' }], timing);
+        return [animation, fade];
+    } catch (error) {
+        animation.cancel();
+        throw error;
+    }
 };
 
-export { startPageExitAnimation, captureExitAnimationStartState };
+export { startPageExitAnimations };

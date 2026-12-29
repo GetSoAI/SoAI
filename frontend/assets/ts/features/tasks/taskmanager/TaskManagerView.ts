@@ -1,16 +1,15 @@
 /* SoAI - Tasks feature task manager view [frontend/assets/ts/features/tasks/taskmanager/TaskManagerView.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { reconcilePresenceList } from '@core/animations/presence/public.ts';
+import { PRESENCE_SIGNATURE_ATTRIBUTE, reconcilePresenceList } from '@core/animations/presence/public.ts';
 import { optionalTrimmedDataAttribute } from '@core/dom/attributes.ts';
 import { dom } from '@core/dom/dom.ts';
 import { serializeElementToHtml } from '@core/dom/html.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { requireHeaderDropdownButton, requireHeaderDropdownElement } from '@core/layout/header/dropdownElements.ts';
-import { securityApi, toTrustedUiHtml } from '@core/security/public.ts';
-import { EMPTY_UI_HTML, uiHtml } from '@core/security/uiHtml.ts';
+import { toTrustedUiHtml } from '@core/security/public.ts';
+import { EMPTY_UI_HTML, joinUiHtml, uiHtml } from '@core/security/uiHtml.ts';
 import { syncTrackedTaskCounter } from '@core/tasks/taskCounterText.ts';
-import { resolveTaskOperationDetailText, resolveTaskOperationLabelText } from '@core/tasks/operationText.ts';
 import { isHTMLElement, isObject, isString } from '@core/typeGuards.ts';
 import { readRequiredTrimmedStringMessageValue } from '@core/types/payloadValueReaders.ts';
 import { DROPDOWN_CHEVRON_OPTIONS } from '@core/ui/dropdown/chevron.ts';
@@ -19,7 +18,7 @@ import { setIconSlot } from '@core/ui/icons/view.ts';
 import { syncDeterminateProgress } from '@core/ui/progressWidths.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
 import type { PluginEntry } from '@features/tasks/taskmanager/taskManagerModels.ts';
-import { buildOperationSignature, renderOperationRow, resolveOperationContext, resolveStopAllTargets } from '@features/tasks/taskmanager/service.ts';
+import { buildOperationSignature, renderOperationRow, resolveOperationContext, resolveOperationRowState, resolveStopAllTargets } from '@features/tasks/taskmanager/service.ts';
 import type { TaskManagerElements, TaskManagerStoreApi } from '@features/tasks/taskmanager/taskManagerTypes.ts';
 
 interface StatusManagerContract {
@@ -33,6 +32,7 @@ class TaskManagerView {
     #statusManager: StatusManagerContract;
     #stopIconMarkup: ReturnType<typeof getIconSync> | null = null;
     #listStructureSignature: string | null = null;
+    #rowOrderByPluginKey = new Map<string, string>();
 
     constructor(options: { store: TaskManagerStoreApi; statusManager: StatusManagerContract }) {
         this.#store = options.store;
@@ -42,6 +42,7 @@ class TaskManagerView {
     reset(): void {
         this.#stopIconMarkup = null;
         this.#listStructureSignature = null;
+        this.#rowOrderByPluginKey.clear();
     }
 
     resolveElements(): TaskManagerElements {
@@ -63,9 +64,9 @@ class TaskManagerView {
         const markup = await getIcon('stop', { size: 18, strokeWidth: 1.5 });
         setIconSlot(iconElement, markup, { className: iconElement.className });
 
-        const chevronElement = dom.resolve('.tasks-chevron', elements.toggle);
+        const chevronElement = dom.resolve('.ui-raised-header__chevron', elements.toggle);
         if (!isHTMLElement(chevronElement)) {
-            throw new Error('TaskManager toggle must contain .tasks-chevron element');
+            throw new Error('TaskManager toggle must contain .ui-raised-header__chevron element');
         }
         const chevronMarkup = await getIcon('chevron-down', DROPDOWN_CHEVRON_OPTIONS);
         setIconSlot(chevronElement, chevronMarkup, { className: chevronElement.className });
@@ -137,11 +138,22 @@ class TaskManagerView {
             pluginEntries.push({ name: context.name, state: 'PROCESSING', __synthetic: true, __pluginKey: pluginKey });
             seenKeys.add(pluginKey);
         });
-        const filteredEntries = pluginEntries;
+        const orderedEntries = pluginEntries
+            .map((plugin) => {
+                const pluginKey = this.#store.getPluginKey(plugin);
+                if (!pluginKey) {
+                    throw new Error('TaskManager plugin ordering requires plugin key');
+                }
+                const order = this.#rowOrderByPluginKey.get(pluginKey) ?? `${plugin.__synthetic === true ? '1' : '0'}|${pluginKey}`;
+                return { plugin, pluginKey, order };
+            })
+            .sort((left, right) => left.order.localeCompare(right.order, 'en'));
+        this.#rowOrderByPluginKey = new Map(orderedEntries.map(({ pluginKey, order }) => [pluginKey, order]));
+        const filteredEntries = orderedEntries.map(({ plugin }) => plugin);
         const operationLabelDependencies = {
             store: this.#store
         };
-        const emptyStateHtml = uiHtml`<div class="task-list-empty"><p>${i18n.t('taskManager.messages.noActivePlugins')}</p></div>`;
+        const emptyStateHtml = uiHtml`<div class="task-list-empty" data-presence data-presence-atomic><p>${i18n.t('taskManager.messages.noActivePlugins')}</p></div>`;
         if (filteredEntries.length === 0) {
             reconcilePresenceList({ list: elements.list, rowsHtml: EMPTY_UI_HTML, emptyStateHtml, resolveRowKey: resolveTaskRowKey });
             this.#listStructureSignature = null;
@@ -182,7 +194,10 @@ class TaskManagerView {
                     requiresFullRender = true;
                     break;
                 }
-                const percent = this.#store.normalizeProgress(op.progress);
+                const rowState = resolveOperationRowState(op, operationLabelDependencies);
+                if (row.getAttribute(PRESENCE_SIGNATURE_ATTRIBUTE) === rowState.signature) {
+                    continue;
+                }
                 const progressContainer = dom.resolve('.task-progress[role="progressbar"]', row);
                 const progressBar = dom.resolve('.task-progress-bar', row);
                 const labelElement = dom.resolve('.task-operation-label', row);
@@ -195,24 +210,25 @@ class TaskManagerView {
                     requiresFullRender = true;
                     break;
                 }
-                if (op.meta?.['indeterminate'] !== true) {
+                if (!rowState.indeterminate) {
                     const normalizedProgress = syncDeterminateProgress({
                         fillElement: progressBar,
-                        progress: percent,
+                        progress: rowState.progress,
                         progressbarElement: progressContainer,
                         colorize: true
                     });
                     progressBar.dataset['progress'] = String(normalizedProgress);
                 }
-                dom.setText(labelElement, resolveTaskOperationLabelText(op));
-                dom.setText(detailElement, resolveTaskOperationDetailText(op));
+                dom.setText(labelElement, rowState.label);
+                dom.setText(detailElement, rowState.detail);
+                row.setAttribute(PRESENCE_SIGNATURE_ATTRIBUTE, rowState.signature);
             }
             if (!requiresFullRender) {
                 return;
             }
         }
-        const listHTML = filteredEntries
-            .map((plugin) => {
+        const rowsHtml = joinUiHtml(
+            filteredEntries.map((plugin) => {
                 const pluginName = this.#store.resolvePluginDisplayName(plugin);
                 const pluginKey = this.#store.getPluginKey(plugin);
                 if (!pluginKey) {
@@ -222,47 +238,45 @@ class TaskManagerView {
                 const isSynthetic = plugin.__synthetic === true;
                 const isPersistent = plugin.isPersistent === true || this.#store.isPersistentStatus(status);
                 const displayStatus = isSynthetic ? 'PROCESSING' : status;
-                const indicatorNode = this.#statusManager.createIndicator(displayStatus);
-                const indicatorMarkup = serializeElementToHtml(indicatorNode);
+                const indicatorMarkup = serializeElementToHtml(this.#statusManager.createIndicator(displayStatus));
                 if (!indicatorMarkup) {
                     throw new Error(`Status manager failed to render indicator for ${displayStatus}`);
                 }
                 const operations = this.#store.getOperationsForPlugin(plugin);
                 const hasActiveOperations = operations.length > 0;
-                const hasCancelableOperations = operations.some((operation) => operation.cancelable === true);
-                const shouldCancelOperations = hasCancelableOperations;
+                const shouldCancelOperations = operations.some((operation) => operation.cancelable === true);
                 const canStopPlugin = !isPersistent && !isSynthetic && !hasActiveOperations;
                 const pluginActionName = (isString(plugin.name) && plugin.name.trim()) || (isString(plugin.identifier) && plugin.identifier.trim()) || (isString(plugin.plugin) && plugin.plugin.trim()) || pluginName;
                 const stopBtnTitle = shouldCancelOperations ? i18n.t('taskManager.actions.cancelOperation') : i18n.t('taskManager.actions.stopPlugin', { pluginName: pluginName });
                 const stopBtn =
                     shouldCancelOperations || canStopPlugin
-                        ? `
-                <button type="button" class="task-stop-btn"
-                data-plugin="${securityApi.escapeHtml(pluginActionName)}"
-                data-plugin-key="${pluginKey ? securityApi.escapeHtml(pluginKey) : ''}"
+                        ? uiHtml`
+                <button type="button" class="task-stop-btn" data-presence-key="stop" data-presence-visual-only
+                data-plugin="${pluginActionName}"
+                data-plugin-key="${pluginKey}"
                 data-can-cancel="${shouldCancelOperations}"
-                data-tooltip="${securityApi.escapeHtml(stopBtnTitle)}"
-                aria-label="${securityApi.escapeHtml(stopBtnTitle)}">
-                ${this.#getStopIconMarkup().html}
+                data-tooltip="${stopBtnTitle}"
+                aria-label="${stopBtnTitle}">
+                ${this.#getStopIconMarkup()}
                 </button>
                 `
-                        : '';
-                return `
-            <div class="dropdown-item task-item" data-plugin="${securityApi.escapeHtml(pluginName)}" data-task-key="${securityApi.escapeHtml(pluginKey)}" data-presence-atomic>
-            <div class="active-task-info">
-            <div class="plugin-status">${indicatorMarkup}</div>
-            <div class="active-task-details">
-            <div class="active-task-name">
-            <span class="task-name-text">${securityApi.escapeHtml(pluginName)}</span>
+                        : EMPTY_UI_HTML;
+                return uiHtml`
+            <div class="dropdown-item task-item" data-plugin="${pluginName}" data-task-key="${pluginKey}" data-presence data-presence-atomic data-presence-keyed>
+            <div class="active-task-info" data-presence-key="info">
+            <div class="plugin-status">${toTrustedUiHtml(indicatorMarkup)}</div>
+            <div class="active-task-details" data-presence-keyed>
+            <div class="active-task-name" data-presence-key="name">
+            <span data-tooltip-overflow="text" class="task-name-text">${pluginName}</span>
             </div>
-            ${hasActiveOperations ? operations.map((operation) => renderOperationRow(operation, operationLabelDependencies)).join('') : ''}
+            ${joinUiHtml(operations.map((operation) => renderOperationRow(operation, operationLabelDependencies)))}
             </div>
             </div>
             ${stopBtn}
                  </div>`;
             })
-            .join('');
-        reconcilePresenceList({ list: elements.list, rowsHtml: toTrustedUiHtml(listHTML), emptyStateHtml, resolveRowKey: resolveTaskRowKey });
+        );
+        reconcilePresenceList({ list: elements.list, rowsHtml, emptyStateHtml, resolveRowKey: resolveTaskRowKey });
         this.#listStructureSignature = structureSignature;
         for (const bar of dom.resolveAll('.task-progress-bar--determinate[data-progress]', elements.list)) {
             if (!isHTMLElement(bar)) continue;

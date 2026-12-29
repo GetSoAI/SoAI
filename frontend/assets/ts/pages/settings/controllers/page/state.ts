@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { createExclusiveSaveAdmission, type SaveAdmission } from '@core/save/public.ts';
+import type { FormManager } from '@core/formService.ts';
 import type { ConfigurationManager } from '@core/configurationManager.ts';
 import type { McpConnection, McpInteractionEntry, McpPromptEntry, McpResourceEntry, McpRootEntry, McpSearchKeyEntry, McpServer, McpStatus, McpToolEntry } from '@core/mcp/contracts.ts';
 import type { ApiKey, ApiKeyQuotaSummary, BackupEntry, BackupListLoadStatus, BackupOperationState, TabDefinition, WallpaperMetadata } from '@core/settings/contracts.ts';
-import type { WebuiUser } from '@core/api/contracts/webuiUserContracts.ts';
+import { createUserSnapshot, type UserSnapshot } from '@pages/settings/controllers/usersmanager/state.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
 import { createSettingsCapabilityAvailability, NORMAL_TAB_DEFINITIONS, type AdvancedSettingsRenderer, type AnalyzeStructure, type ApiKeysManager, type ExternalAccountsManager, type McpManager, type MessagingManager, type SecurityManager, type SettingsCapabilityAvailability } from '@features/settings/public.ts';
 import type { AclPolicyResponse } from '@core/api/contracts/aclPolicyContracts.ts';
@@ -26,7 +27,7 @@ import type { ConnectManager } from '@pages/settings/controllers/ConnectManager.
 import type { WallpaperPresence } from '@pages/settings/controllers/thememanager/wallpaperPresenceState.ts';
 
 interface RestartOverlayService {
-    show(value: string): void;
+    show(value: string, options?: { observeTransition?: boolean }): void;
 }
 
 interface SettingsDirtyStateSurface {
@@ -50,7 +51,7 @@ interface SettingsPageState {
     productSettingsEnabled: boolean;
     grantedActions: ReadonlySet<string>;
     coreConfig: JsonObject;
-    users: WebuiUser[];
+    userSnapshot: UserSnapshot;
     usersAvailability: SettingsCapabilityAvailability;
     currentUserId: string | null;
     configManager: ConfigurationManager | null;
@@ -109,6 +110,7 @@ interface SettingsPageState {
     backupManager: BackupManager | null;
     systemManager: SystemManager | null;
     productManagers: ReadonlyMap<string, SettingsProductManager>;
+    formManager: FormManager | null;
     settingsSearchHost: SettingsSearchHost | null;
     initialRouteParameters: JsonObject | null;
 }
@@ -123,7 +125,7 @@ const createInitialSettingsPageState = (restartOverlay: RestartOverlayService): 
         productSettingsEnabled: false,
         grantedActions: new Set(),
         coreConfig: {},
-        users: [],
+        userSnapshot: createUserSnapshot([]),
         usersAvailability: createSettingsCapabilityAvailability(),
         currentUserId: null,
         configManager: null,
@@ -182,6 +184,7 @@ const createInitialSettingsPageState = (restartOverlay: RestartOverlayService): 
         backupManager: null,
         systemManager: null,
         productManagers: new Map(),
+        formManager: null,
         settingsSearchHost: null,
         initialRouteParameters: null
     };

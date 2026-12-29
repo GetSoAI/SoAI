@@ -34,10 +34,10 @@ const resumeChatPageVisibilityRuntime = async (host: ChatPageShowVisibilityHost)
         return;
     }
     host.clearViewportResizeCleanup();
-    host.setViewportResizeCleanup(host.attachViewportResize(() => host.syncResponsiveLayout(), { debounceMs: 150 }));
+    host.setViewportResizeCleanup(host.attachViewportResize(() => host.syncResponsiveLayout(), { debounceMs: 0 }));
     host.syncResponsiveLayout();
     const conversationId = host.conversationState.currentConversationId;
-    if (conversationId && !host.signal.aborted) {
+    if (conversationId && !host.conversationState.peopleThreadId && !host.signal.aborted) {
         await host.conversationView.replaceRoute(conversationId, { signal: host.signal });
     }
     await sleepMs(0);

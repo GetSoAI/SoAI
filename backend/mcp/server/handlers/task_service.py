@@ -13,10 +13,13 @@ from core.logging.trace import get_logger
 from core.metrics.keyspace_paths_mcp_server import (
     MCP_SERVER_COUNTER_TASKS_CREATED,
 )
+from core.studio.tool_intent import STUDIO_TOOL_INTENT_KEY
+from core.studio.tool_operations import LOCAL_IMAGE_TOOL_NAMES
 from core.tasks.creation import create
 from core.tasks.enums import TaskStatus
 from core.tasks.task import Task
 from core.tasks.type_catalog import TaskTypeId
+from core.types.json import JSONDict, is_json_dict
 from mcp.host.internal_protocols import MCPServerHostProtocol
 from mcp.protocol.types import MCPJSONRPCError
 from mcp.server.handlers.task_payloads import (
@@ -40,11 +43,12 @@ from mcp.server.handlers.task_service_status_updates import (
 from mcp.server.handlers.task_types import method_to_task_type
 
 if TYPE_CHECKING:
+    from core.errors.payload import ErrorPublicPayload
     from core.mcp.protocols_runtime import MCPRemoteHostProtocol
     from core.metrics.protocols import MetricsManagerProtocol
     from core.tasks.protocols import TaskRegistryProtocol
     from core.tasks.protocols_query import TaskRegistryQueryView
-    from core.types.json import JSONDict
+    from core.types.json import JSONValue
     from mcp.protocol.types import MCPClientSession
     from mcp.server.state import MCPServerState
 
@@ -115,6 +119,8 @@ class MCPTaskService:
         error_code: int | None = None,
         error_message: str | None = None,
         status_message: str | None = None,
+        *,
+        public_error: ErrorPublicPayload | None = None,
     ) -> None:
         await update_task_to_terminal_status_method(
             self,
@@ -124,6 +130,7 @@ class MCPTaskService:
             error_code=error_code,
             error_message=error_message,
             status_message=status_message,
+            public_error=public_error,
         )
 
     async def complete_task(
@@ -134,8 +141,16 @@ class MCPTaskService:
     ) -> None:
         await complete_task_method(self, task_id, result, message)
 
-    async def fail_task(self, task_id: str, code: int, message: str) -> None:
-        await fail_task_method(self, task_id, code, message)
+    async def fail_task(
+        self,
+        task_id: str,
+        code: int,
+        message: str,
+        *,
+        public_error: ErrorPublicPayload | None = None,
+        data: JSONValue | None = None,
+    ) -> None:
+        await fail_task_method(self, task_id, code, message, public_error=public_error, data=data)
 
     async def cancel_task(self, task_id: str, reason: str = "Cancelled") -> None:
         await cancel_task_method(self, task_id, reason)
@@ -241,12 +256,29 @@ class MCPTaskService:
             raise MCPJSONRPCError(-32602, f"Task expired: {task_id}")
         return task
 
-    async def create_task(self, client_id: str, method: str, parameters: JSONDict | None) -> Task:
+    async def create_task(
+        self,
+        client_id: str,
+        method: str,
+        parameters: JSONDict | None,
+        *,
+        ttl_ms: int | None = None,
+    ) -> Task:
         logger = get_logger(LOGGER_NAME)
         task_registry = self.require_task_registry()
         task_type = method_to_task_type(method)
         session = self._get_session(self._resolve_session_id(client_id))
         cancellation_id = f"mcp_task:{client_id}:{method}:{uuid.uuid4().hex[:12]}"
+        metadata: JSONDict = {"method": method, "params": parameters or {}}
+        if method.removeprefix("tools/call:") in LOCAL_IMAGE_TOOL_NAMES:
+            arguments = (parameters or {}).get("arguments", {})
+            if not is_json_dict(arguments):
+                raise MCPJSONRPCError(-32602, "Image tool arguments must be a JSON object.")
+            intent = await self._server_ref.utility_tools.prepare_image_tool_intent(
+                arguments, tool_name=method.removeprefix("tools/call:")
+            )
+            if intent is not None:
+                metadata[STUDIO_TOOL_INTENT_KEY] = intent
         try:
             task = await create(
                 task_registry,
@@ -259,11 +291,15 @@ class MCPTaskService:
                 ttl_ms=(
                     self._user_interaction_timeout_ms
                     if method in {"elicitation/create", "sampling/createMessage"}
-                    else self._tasks_default_ttl_ms
+                    else (
+                        self._tasks_default_ttl_ms
+                        if ttl_ms is None
+                        else min(ttl_ms, self._tasks_default_ttl_ms)
+                    )
                 ),
                 poll_interval_ms=1000,
                 progress_total=100,
-                metadata={"method": method, "params": parameters or {}},
+                metadata=metadata,
             )
         except ValueError as exception:
             raise MCPJSONRPCError(-32603, str(exception)) from exception

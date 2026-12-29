@@ -53,26 +53,8 @@
         margin-inline-start: 0;
     }
 
-    :where([data-section='models'], [data-page-scope='models']) .models-list-title {
-        display: block;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
     :where([data-section='models'], [data-page-scope='models']) .models-list-title-row > .models-list-title {
         flex: 1 1 auto;
-    }
-
-    :where([data-section='models'], [data-page-scope='models']) .models-list-subtitle {
-        display: block;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        color: var(--text-secondary);
-        font-size: var(--font-size-caption-plus);
     }
 
     :where([data-section='models'], [data-page-scope='models']) .models-list-metrics {
@@ -100,39 +82,6 @@
 
     :where([data-section='models'], [data-page-scope='models']) .models-list-status.ui-collection-list__state > :is(.ui-collection-card__toggle, .ui-collection-list__status) {
         margin: 0;
-    }
-
-    :where([data-section='models'], [data-page-scope='models']).page-scrollable[data-view-mode='list']:has(.ui-collection-list) {
-        min-height: calc(var(--layout-content-height) + var(--layout-top-offset));
-        height: calc(var(--layout-content-height) + var(--layout-top-offset));
-        overflow: hidden;
-    }
-
-    :where([data-section='models'], [data-page-scope='models']).page-scrollable[data-view-mode='list']:has(.ui-collection-list) .page-content-area--card-grid {
-        flex: 1 1 auto;
-        min-height: 0;
-        overflow: hidden;
-        padding-bottom: calc(var(--layout-container-padding) + var(--ui-safe-area-inset-bottom));
-        scroll-padding-bottom: calc(var(--layout-container-padding) + var(--ui-safe-area-inset-bottom));
-    }
-
-    :where([data-section='models'], [data-page-scope='models']).page-scrollable[data-view-mode='list']:has(.ui-collection-list) .page-content-area--card-grid > .ui-collection-grid {
-        display: none;
-    }
-
-    :where([data-section='models'], [data-page-scope='models']).page-scrollable[data-view-mode='list']:has(.ui-collection-list) .page-content-area--card-grid > .ui-collection-list {
-        display: flex;
-    }
-
-    :where([data-section='models'], [data-page-scope='models']).page-scrollable[data-view-mode='list'] .ui-collection-list .ui-collection-list__table tbody tr {
-        position: static;
-        min-height: 0;
-        background: var(--surface-collection-row-background);
-        box-shadow: none;
-    }
-
-    :where([data-section='models'], [data-page-scope='models']).page-scrollable[data-view-mode='list'] .ui-collection-list .ui-collection-list__table tbody tr[data-action] {
-        cursor: pointer;
     }
 
     :where([data-section='models'], [data-page-scope='models']).page-scrollable[data-view-mode='list']:has(.ui-collection-list) .ui-collection-list__state .toggle-switch {

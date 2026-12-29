@@ -1,6 +1,7 @@
 /* SoAI - Shared layout sidebar effects [frontend/assets/ts/core/layout/sidebar/effects.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setBackDismissal } from '@core/backDismissal.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { isAbortError } from '@core/errors/abort.ts';
@@ -19,10 +20,10 @@ import { subscribeChatCompletionWatcher } from '@core/layout/sidebar/chatComplet
 import { subscribeChatStreamingWatcher } from '@core/layout/sidebar/chatStreamingWatcher.ts';
 import { subscribeAutomationRunWatcher } from '@core/layout/sidebar/automationRunWatcher.ts';
 import type { SidebarPluginIndicatorController } from '@core/layout/sidebar/pluginIndicator.ts';
-import { captureSidebarAuthSnapshot, getVisibleSidebarConfig, loadSidebarGrantedActions, syncSidebarExpandedWidth, updateSidebarMainStateIndicator } from '@core/layout/sidebar/service.ts';
+import { getVisibleSidebarConfig, loadSidebarGrantedActions, syncSidebarExpandedWidth, updateSidebarMainStateIndicator } from '@core/layout/sidebar/service.ts';
 import { setupSidebarAuthListener, setupSidebarCustomizationListener, setupSidebarFirstRunListener, setupSidebarLanguageListener, type SidebarSessionListenerDependencies } from '@core/layout/sidebar/sessionListeners.ts';
 import type { SidebarState } from '@core/layout/sidebar/state.ts';
-import { canSidebarHoverPeek, compactSidebarState, handleSidebarResize, isSidebarExpanded, setSidebarHoverPeekState, updateSidebarStateUI } from '@core/layout/sidebar/stateUi.ts';
+import { canSidebarHoverPeek, compactSidebarState, handleSidebarResize, isSidebarExpanded, setSidebarHoverPeekState, toggleSidebarState, updateSidebarStateUI } from '@core/layout/sidebar/stateUi.ts';
 import { subscribeSidebarTaskBusyWatcher } from '@core/layout/sidebar/taskBusyWatcher.ts';
 import type { SidebarVersionController } from '@core/layout/sidebar/version.ts';
 import type { SidebarConfigEntry } from '@core/layout/sidebar/view.ts';
@@ -52,9 +53,7 @@ interface SidebarIndicatorOwners {
 }
 
 interface SidebarRenderingOwner {
-    getSidebarConfig: () => SidebarConfigEntry[];
-    setSidebarConfig: (entries: SidebarConfigEntry[]) => void;
-    cloneDefaultConfig: () => SidebarConfigEntry[];
+    readonly config: readonly SidebarConfigEntry[];
     renderSidebarEntries: (entries: SidebarConfigEntry[]) => Promise<void>;
 }
 
@@ -69,7 +68,6 @@ interface SidebarServiceAccess {
     clearTimer: (timerId: number) => void;
     refreshSidebar: (options?: { syncRoute?: boolean }) => Promise<void>;
     filterModelDependentNavigation: (entries: SidebarConfigEntry[]) => SidebarConfigEntry[];
-    closeMobile: () => Promise<void>;
 }
 
 interface SidebarLifecycleOwner {
@@ -109,9 +107,31 @@ const createSidebarDependencyBundle = (context: SidebarDependencyContext): Sideb
         syncSidebarExpandedWidth(getSidebarDomRef(context.stateOwner.domRefs, 'sidebar'));
     };
 
-    const updateStateUi = (): void => {
-        updateSidebarStateUI(context.stateOwner.state, context.stateOwner.domRefs, context.indicators.versionController, () => updateSidebarMainStateIndicator(context.services.getComponentRegistry(), context.stateOwner.state));
+    const { state, domRefs } = context.stateOwner;
+    const updateMainState = (): void => updateSidebarMainStateIndicator(context.services.getComponentRegistry(), state);
+    const compactSidebar = (): void => {
+        if (compactSidebarState(state)) updateInteractionState();
+    };
+    const projectState = (): void => {
+        updateSidebarStateUI(state, domRefs, context.indicators.versionController, updateMainState);
+        const sidebar = domRefs.get('sidebar');
+        if (sidebar) setBackDismissal(sidebar, state.mobile && state.mobileOpen ? compactSidebar : null);
+    };
+    const syncCurrentRoute = (): void => syncSidebarWithCurrentRoute(context.services.getRouter(), getSidebarMenuElement(domRefs), context.stateOwner.routeComponentMap);
+
+    const updateInteractionState = (): void => {
+        projectState();
+        if (isSidebarExpanded(state)) updateExpandedWidth();
+    };
+
+    const projectStateAndWidth = (): void => {
+        projectState();
         updateExpandedWidth();
+    };
+
+    const handleResize = (): void => {
+        handleSidebarResize(state);
+        projectStateAndWidth();
     };
 
     const sessionListenerDependencies: SidebarSessionListenerDependencies = {
@@ -128,21 +148,20 @@ const createSidebarDependencyBundle = (context: SidebarDependencyContext): Sideb
 
     const refreshDependencies: SidebarRefreshDependencies = {
         getVisibleConfig: () => {
-            const entries = context.services.filterModelDependentNavigation(getVisibleSidebarConfig(context.rendering.getSidebarConfig(), context.stateOwner.adminOnlyItems, context.stateOwner.getCurrentUser(), context.stateOwner.state.grantedActions));
+            const entries = context.services.filterModelDependentNavigation(getVisibleSidebarConfig(context.rendering.config, context.stateOwner.adminOnlyItems, context.stateOwner.getCurrentUser(), state.grantedActions));
             if (context.stateOwner.state.permissionsUnavailable) entries.push({ type: 'unavailable', id: 'permissions-unavailable' });
             return entries;
         },
-        resetSidebarConfig: () => {
-            context.rendering.setSidebarConfig(context.rendering.cloneDefaultConfig());
-        },
         renderSidebarEntries: (entries: SidebarConfigEntry[]) => context.rendering.renderSidebarEntries(entries),
-        syncExpandedWidth: () => updateExpandedWidth(),
-        syncWithCurrentRoute: () => syncSidebarWithCurrentRoute(context.services.getRouter(), getSidebarMenuElement(context.stateOwner.domRefs), context.stateOwner.routeComponentMap),
-        updateMainStateIndicator: () => updateSidebarMainStateIndicator(context.services.getComponentRegistry(), context.stateOwner.state),
-        updatePluginIndicator: () => context.indicators.pluginIndicator.updateIndicator(),
-        updateChatIndicator: () => context.indicators.chatIndicator.updateIndicator(),
-        updateBusyIndicators: () => context.indicators.busyIndicatorRegistry.updateIndicators(),
-        updateAutomationRunningIndicator: () => context.indicators.automationRunningIndicator.updateIndicator()
+        syncExpandedWidth: updateExpandedWidth,
+        syncWithCurrentRoute: syncCurrentRoute,
+        refreshIndicators: () => {
+            updateMainState();
+            context.indicators.pluginIndicator.updateIndicator();
+            context.indicators.chatIndicator.updateIndicator();
+            context.indicators.busyIndicatorRegistry.updateIndicators();
+            context.indicators.automationRunningIndicator.updateIndicator();
+        }
     };
 
     const lifecycleDependencies: SidebarLifecycleDependencies = {
@@ -154,11 +173,13 @@ const createSidebarDependencyBundle = (context: SidebarDependencyContext): Sideb
         },
         session: {
             flushSessionDisposers: () => {
+                const sidebar = domRefs.get('sidebar');
+                if (sidebar) setBackDismissal(sidebar, null);
                 grantedActionsRequests.invalidate();
                 context.services.flushSessionDisposers();
             },
             captureAuthSnapshot: async () => {
-                const currentUser = captureSidebarAuthSnapshot(context.services.getAuthManager()?.user);
+                const currentUser = context.services.getAuthManager()?.user ?? null;
                 context.stateOwner.setCurrentUser(currentUser);
                 await refreshGrantedActionsForUser(currentUser);
             },
@@ -169,37 +190,31 @@ const createSidebarDependencyBundle = (context: SidebarDependencyContext): Sideb
         },
         presentation: {
             setupResponsive: () => {
-                const updateResponsiveState = (): void => {
-                    handleSidebarResize(context.stateOwner.state);
-                    updateStateUi();
-                };
-                context.services.addSessionDisposer(context.services.on(window, 'resize', updateResponsiveState));
-                context.services.addSessionDisposer(context.services.on(window, INTERFACE_SCALE_CHANGED_EVENT, updateResponsiveState));
-                context.services.addSessionDisposer(context.services.on(document.fonts, 'loadingdone', updateResponsiveState));
+                context.services.addSessionDisposer(context.services.on(window, 'resize', handleResize));
+                context.services.addSessionDisposer(context.services.on(window, INTERFACE_SCALE_CHANGED_EVENT, handleResize));
+                context.services.addSessionDisposer(context.services.on(document.fonts, 'loadingdone', handleResize));
             },
             refreshPluginIndicatorFromStorage: () => context.indicators.pluginIndicator.refreshFromStorage(),
-            updateStateUI: () => updateStateUi(),
-            compactSidebar: () => {
-                if (compactSidebarState(context.stateOwner.state)) updateStateUi();
+            updateStateUI: projectStateAndWidth,
+            compactSidebar,
+            toggleSidebar: () => {
+                const sidebar = getSidebarDomRef(domRefs, 'sidebar');
+                const hoverPeekOpening = state.peeking && sidebar !== null && sidebar.getAnimations().some((animation) => animation instanceof CSSTransition && animation.transitionProperty === 'width' && animation.playState === 'running');
+                toggleSidebarState(state, hoverPeekOpening);
+                updateInteractionState();
             },
             isExpanded: () => isSidebarExpanded(context.stateOwner.state),
             canHoverPeek: () => canSidebarHoverPeek(context.stateOwner.state),
             isHoverPeeking: () => context.stateOwner.state.peeking,
             setHoverPeek: (peeking: boolean) => {
-                if (setSidebarHoverPeekState(context.stateOwner.state, peeking)) updateStateUi();
+                if (setSidebarHoverPeekState(state, peeking)) updateInteractionState();
             },
-            navigateTo: (pageId: string, intent?: SidebarNavigationIntent) => navigateSidebarTo(context.services.getRouter(), pageId, getSidebarMenuElement(context.stateOwner.domRefs), context.stateOwner.state.mobile, () => context.services.closeMobile(), intent),
+            navigateTo: (pageId: string, intent?: SidebarNavigationIntent) => navigateSidebarTo(context.services.getRouter(), pageId, getSidebarMenuElement(context.stateOwner.domRefs), intent),
             refreshSidebar: (options?: { syncRoute?: boolean }) => context.services.refreshSidebar(options),
-            updatePluginIndicator: () => context.indicators.pluginIndicator.updateIndicator(),
-            updateAutomationRunningIndicator: () => context.indicators.automationRunningIndicator.updateIndicator(),
-            handleResize: () => {
-                handleSidebarResize(context.stateOwner.state);
-                updateStateUi();
-            },
-            syncWithCurrentRoute: () => syncSidebarWithCurrentRoute(context.services.getRouter(), getSidebarMenuElement(context.stateOwner.domRefs), context.stateOwner.routeComponentMap)
+            handleResize,
+            syncWithCurrentRoute: syncCurrentRoute
         },
         subscriptions: {
-            updateBusyIndicators: () => context.indicators.busyIndicatorRegistry.updateIndicators(),
             setupChatCompletionWatcher: () => context.services.addSessionDisposer(subscribeChatCompletionWatcher(context.indicators.chatIndicator)),
             setupChatStreamingWatcher: () => context.services.addSessionDisposer(subscribeChatStreamingWatcher(context.indicators.busyIndicatorRegistry)),
             setupTaskBusyWatcher: () => context.services.addSessionDisposer(subscribeSidebarTaskBusyWatcher(context.indicators.busyIndicatorRegistry)),
@@ -225,4 +240,4 @@ const createSidebarDependencyBundle = (context: SidebarDependencyContext): Sideb
 };
 
 export { createSidebarDependencyBundle };
-export type { SidebarDependencyBundle, SidebarDependencyContext };
+export type { SidebarDependencyContext };

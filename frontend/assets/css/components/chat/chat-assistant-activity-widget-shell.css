@@ -3,82 +3,164 @@
 
 @layer components {
     :where(.chat-container) :is(.assistant-news-widget, .assistant-plan-widget, .assistant-weather-widget, .assistant-image-widget) {
+        --assistant-activity-widget-inset-surface: color-mix(in srgb, var(--text-primary) 6%, transparent);
+        --assistant-activity-widget-hairline: color-mix(in srgb, var(--glass-border-subtle) 58%, transparent);
         position: relative;
-        gap: var(--space-3);
-        width: min(100%, 40rem);
-        padding: var(--space-3) var(--space-4) var(--space-3);
+        display: flex;
+        flex-direction: column;
+        gap: var(--chat-widget-gap-lg);
+        inline-size: min(100%, var(--chat-widget-size));
+        block-size: auto;
+        min-block-size: var(--chat-widget-min-block-size);
+        max-block-size: var(--chat-widget-block-size);
+        aspect-ratio: 1;
+        font-size: var(--chat-widget-text);
+        line-height: var(--chat-widget-line-height);
+        container: assistant-activity-widgets / inline-size;
+        padding: var(--chat-widget-gap-lg) var(--chat-widget-padding);
+        border: var(--border-width-1) solid var(--glass-border-strong);
         border-radius: var(--border-radius);
+        background: var(--glass-surface-strong);
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
-        box-shadow:
-            0 0.0625rem 0 color-mix(in srgb, var(--text-primary) 6%, transparent) inset,
-            0 0.0625rem 0.125rem color-mix(in srgb, var(--color-black) 22%, transparent);
         color: var(--text-primary);
         isolation: isolate;
         overflow: hidden;
     }
 
-    :where(.chat-container) :is(.assistant-news-widget, .assistant-plan-widget, .assistant-weather-widget) {
-        --assistant-activity-widget-block-size: 30rem;
-        block-size: var(--assistant-activity-widget-block-size);
+    :where(.chat-container) :is(.assistant-news-widget, .assistant-plan-widget, .assistant-weather-widget, .assistant-image-widget) > * {
+        font-size: var(--chat-widget-text);
     }
 
-    :where(.chat-container) :is(.assistant-news-widget, .assistant-plan-widget) {
-        display: flex;
-        flex-direction: column;
+    :where(.chat-container) :is(.assistant-news-widget__item-selector, .assistant-weather-widget__day-selector) {
+        inset-block-start: var(--border-width-1);
+        inset-inline-start: var(--border-width-1);
     }
 
-    :where(.chat-container) :is(.assistant-news-widget__header, .assistant-plan-widget__header, .assistant-weather-widget__header) {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: var(--space-2);
+    :where(.chat-container) :is(.assistant-news-widget, .assistant-weather-widget)[data-entry-layout='single'] :is(.assistant-news-widget__item-selector, .assistant-weather-widget__day-selector) {
+        visibility: hidden;
+    }
+
+    :where(.chat-container) :is(.assistant-news-widget__header, .assistant-plan-widget__header, .assistant-weather-widget__header, .assistant-image-widget__header) {
+        display: grid;
+        flex: none;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        column-gap: var(--chat-widget-gap-lg);
         min-width: 0;
     }
 
-    :where(.chat-container) :is(.assistant-news-widget__title, .assistant-plan-widget__title, .assistant-weather-widget__title) {
-        display: flex;
-        align-items: baseline;
-        gap: var(--space-2);
-        min-width: 0;
+    :where(.chat-container) :is(.assistant-news-widget__title, .assistant-plan-widget__title, .assistant-weather-widget__title, .assistant-image-widget__title) {
+        display: contents;
     }
 
-    :where(.chat-container) :is(.assistant-news-widget__title-icon, .assistant-plan-widget__title-icon, .assistant-weather-widget__title-icon) {
-        display: inline-grid;
+    :where(.chat-container) :is(.assistant-news-widget__title-icon, .assistant-plan-widget__title-icon, .assistant-weather-widget__title-icon, .assistant-image-widget__title-icon) {
+        --chat-widget-title-icon-size: var(--chat-widget-icon);
+
+        display: grid;
+        grid-row: 1 / span 2;
         place-items: center;
-        align-self: center;
-        color: var(--text-primary);
+        inline-size: var(--chat-widget-title-icon-box);
+        block-size: var(--chat-widget-title-icon-box);
+        border: var(--border-width-1) solid var(--assistant-activity-widget-hairline);
+        border-radius: var(--border-radius-inset);
+        background: var(--assistant-activity-widget-inset-surface);
+        color: var(--text-secondary);
     }
 
-    :where(.chat-container) :is(.assistant-news-widget__title-icon, .assistant-plan-widget__title-icon, .assistant-weather-widget__title-icon) > .ui-icon {
-        color: var(--text-primary);
+    :where(.chat-container) :is(.assistant-news-widget__title-icon, .assistant-plan-widget__title-icon, .assistant-weather-widget__title-icon, .assistant-image-widget__title-icon) > .ui-icon {
+        color: inherit;
+        inline-size: var(--chat-widget-title-icon-size);
+        block-size: var(--chat-widget-title-icon-size);
     }
 
-    :where(.chat-container) :is(.assistant-news-widget__label, .assistant-plan-widget__label, .assistant-weather-widget__label) {
+    :where(.chat-container) .assistant-weather-widget__title-icon {
+        --chat-widget-title-icon-size: var(--chat-widget-icon-title-weather);
+    }
+
+    :where(.chat-container) :is(.assistant-news-widget__label, .assistant-plan-widget__label, .assistant-weather-widget__label, .assistant-image-widget__label) {
+        grid-column: 2;
         color: var(--text-primary);
         font-weight: 600;
-        white-space: nowrap;
+        letter-spacing: var(--tracking-snug);
+        overflow-wrap: anywhere;
+    }
+
+    :where(.chat-container) :is(.assistant-news-widget__label, .assistant-plan-widget__label, .assistant-weather-widget__label, .assistant-image-widget__label):last-child {
+        grid-row: 1 / span 2;
     }
 
     :where(.chat-container) .assistant-activity-widget__subtitle {
-        font-size: var(--font-size-sm);
+        grid-column: 2 / -1;
+        font-size: var(--chat-widget-text-caption);
         font-weight: 500;
-        letter-spacing: var(--tracking-snug);
-        color: var(--text-tertiary);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        color: var(--text-secondary);
+        white-space: normal;
+        overflow-wrap: anywhere;
     }
 
-    :where(.chat-container) :is(.assistant-news-widget__scope, .assistant-plan-widget__scope, .assistant-weather-widget__scope) {
-        font-size: var(--font-size-068);
+    :where(.chat-container) :is(.assistant-news-widget__scope, .assistant-plan-widget__scope, .assistant-weather-widget__scope, .assistant-image-widget__timing) {
+        font-size: var(--chat-widget-text-meta);
         font-weight: 500;
         color: var(--text-secondary);
         font-feature-settings: 'tnum' 1;
         min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
         text-align: end;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    :where(.chat-container) :is(.assistant-news-widget__scope, .assistant-plan-widget__scope, .assistant-weather-widget__scope, .assistant-image-widget__timing):not(:empty) {
+        grid-column: 3;
+        grid-row: 1;
+        max-inline-size: 60cqi;
+        padding: var(--chat-widget-gap-sm) var(--chat-widget-gap-lg);
+        border-radius: var(--border-radius-pill);
+        background: var(--assistant-activity-widget-inset-surface);
+    }
+
+    :where(.chat-container) .assistant-activity-widgets > .assistant-image-widget {
+        margin-block: 0;
+    }
+
+    :where(.chat-container) :is(.assistant-news-widget, .assistant-plan-widget, .assistant-image-widget) .ui-button--sm {
+        padding: var(--chat-widget-gap-md) var(--chat-widget-gap-lg);
+        block-size: auto;
+        min-block-size: var(--control-height-titlebar);
+        white-space: normal;
+        overflow-wrap: anywhere;
+        gap: var(--chat-widget-gap-md);
+        font-size: var(--chat-widget-text-caption);
+    }
+
+    :where(.chat-container) :is(.assistant-news-widget__link-icon, .assistant-plan-widget__action, .assistant-image-widget__actions) .ui-icon {
+        inline-size: var(--chat-widget-icon-action);
+        block-size: var(--chat-widget-icon-action);
+    }
+
+    :where(.chat-container) :is(.assistant-plan-widget__actions, .assistant-image-widget__actions) {
+        flex: none;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--chat-widget-gap);
+        min-width: 0;
+    }
+
+    @container assistant-activity-widgets (width >= 640px) {
+        :where(.chat-container) .assistant-activity-widget__subtitle {
+            grid-column: 2;
+        }
+
+        :where(.chat-container) :is(.assistant-news-widget__scope, .assistant-plan-widget__scope, .assistant-weather-widget__scope, .assistant-image-widget__timing):not(:empty) {
+            grid-row: 1 / span 2;
+        }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        :where(.chat-container) :is(.assistant-news-widget, .assistant-plan-widget, .assistant-weather-widget, .assistant-image-widget).stream-word-reveal {
+            animation:
+                stream-word-reveal var(--duration-500) var(--ease-out) both,
+                fade-slide-in var(--duration-600) var(--ease-emphasized) backwards;
+        }
     }
 }

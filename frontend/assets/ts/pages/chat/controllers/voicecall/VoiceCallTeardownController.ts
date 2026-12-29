@@ -54,7 +54,7 @@ class VoiceCallTeardownController {
             errorHandler.warn('VoiceCallTeardownController', 'Voice call audio capture teardown failed', ensureError(error));
         }
         try {
-            await this.#dependencies.wakeLock.release();
+            this.#dependencies.wakeLock.release();
         } catch (error) {
             errorHandler.warn('VoiceCallTeardownController', 'Voice call wake lock teardown failed', ensureError(error));
         }

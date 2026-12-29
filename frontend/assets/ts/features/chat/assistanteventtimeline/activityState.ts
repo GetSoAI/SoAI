@@ -22,8 +22,6 @@ const resolveLatestAssistantActivity = (timeline: readonly AssistantEventTimelin
 
 const resolveLatestLoadingActivityFromTimeline = (timeline: readonly AssistantEventTimelineItem[] | null | undefined): AssistantActivityState | null => resolveLatestAssistantActivity(timeline, 'loading_activity', 'loadingActivity');
 
-const resolveLatestProcessingActivityFromTimeline = (timeline: readonly AssistantEventTimelineItem[] | null | undefined): AssistantActivityState | null => resolveLatestAssistantActivity(timeline, 'processing_activity', 'processingActivity');
-
 const resolveLatestLoadingActivityFromMessage = (message: ConversationMessage): AssistantActivityState | null => {
     return resolveLatestLoadingActivityFromTimeline(message.assistantEventTimeline);
 };
@@ -31,14 +29,6 @@ const resolveLatestLoadingActivityFromMessage = (message: ConversationMessage): 
 const hasRunningLoadingActivityFromMessage = (message: ConversationMessage): boolean => {
     const loadingActivity = resolveLatestLoadingActivityFromMessage(message);
     return loadingActivity !== null && loadingActivity.status === 'running';
-};
-
-const resolveLoadingDurationMsFromMessage = (message: ConversationMessage): number | null => {
-    const loadingActivity = resolveLatestLoadingActivityFromMessage(message);
-    if (loadingActivity === null) {
-        return null;
-    }
-    return loadingActivity.durationMs;
 };
 
 const isTerminalAssistantActivityStatus = (status: AssistantActivityStatus): boolean => {
@@ -70,5 +60,5 @@ const hasTerminalThinkingActivityStatusRegression = (existing: ConversationMessa
     return false;
 };
 
-export { hasRunningLoadingActivityFromMessage, hasTerminalThinkingActivityStatusRegression, isTerminalAssistantActivityStatus, resolveLatestLoadingActivityFromMessage, resolveLatestLoadingActivityFromTimeline, resolveLatestProcessingActivityFromTimeline, resolveLatestThinkingPhaseById, resolveLoadingDurationMsFromMessage };
-export type { AssistantActivityState, AssistantActivityStatus };
+export { hasRunningLoadingActivityFromMessage, hasTerminalThinkingActivityStatusRegression, isTerminalAssistantActivityStatus, resolveLatestLoadingActivityFromMessage, resolveLatestLoadingActivityFromTimeline, resolveLatestThinkingPhaseById };
+export type { AssistantActivityState };

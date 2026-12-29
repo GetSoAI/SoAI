@@ -4,24 +4,23 @@
 import { toTrustedUiHtml, type TrustedHtml } from '@core/security/public.ts';
 import { getDocument } from '@core/environment/public.ts';
 import { dom } from '@core/dom/dom.ts';
-import { MIDDLE_ELLIPSIS, splitMiddleEllipsisText, type MiddleEllipsisSegments } from '@core/primitives/text.ts';
+import { MIDDLE_ELLIPSIS, splitMiddleEllipsisText, type MiddleEllipsisSegments, collapseWhitespace } from '@core/primitives/text.ts';
 import { uiAttr, uiText } from '@core/security/uiHtml.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
 
 const PAGE_HEADER_TITLE_MAX_CHARACTERS = 45;
 const PAGE_HEADER_TITLE_FULL_ATTRIBUTE = 'data-page-header-title-full';
 const PAGE_HEADER_TITLE_MIDDLE_ATTRIBUTE = 'data-page-header-title-middle-ellipsis';
+const HEADER_PAGE_TITLE_ATTRIBUTE = 'data-header-page-title';
 
-const normalizePageHeaderTitle = (value: string): string => value.replace(/\s+/g, ' ').trim();
-
-const splitPageHeaderTitle = (value: string): MiddleEllipsisSegments => splitMiddleEllipsisText(normalizePageHeaderTitle(value), PAGE_HEADER_TITLE_MAX_CHARACTERS);
+const splitPageHeaderTitle = (value: string): MiddleEllipsisSegments => splitMiddleEllipsisText(collapseWhitespace(value), PAGE_HEADER_TITLE_MAX_CHARACTERS);
 
 const readPageHeaderTitleText = (element: HTMLElement): string => {
     if (element.getAttribute(PAGE_HEADER_TITLE_MIDDLE_ATTRIBUTE) === 'true') {
         const attributeValue = element.getAttribute(PAGE_HEADER_TITLE_FULL_ATTRIBUTE);
-        return normalizePageHeaderTitle(attributeValue ?? element.textContent ?? '');
+        return collapseWhitespace(attributeValue ?? element.textContent ?? '');
     }
-    return normalizePageHeaderTitle(element.textContent ?? '');
+    return collapseWhitespace(element.textContent ?? '');
 };
 
 const buildSharedPageHeaderTitleAttributes = (segments: MiddleEllipsisSegments): string => {
@@ -96,4 +95,4 @@ const applyPageHeaderTitleDisplay = (element: HTMLElement, value: string): strin
     return segments.full;
 };
 
-export { applyPageHeaderTitleDisplay, buildPageHeaderTitleMarkup, readPageHeaderTitleText };
+export { HEADER_PAGE_TITLE_ATTRIBUTE, applyPageHeaderTitleDisplay, buildPageHeaderTitleMarkup, readPageHeaderTitleText };

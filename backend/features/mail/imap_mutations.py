@@ -43,6 +43,7 @@ def set_imap_message_flags_sync(
         remote_mailbox=remote_mailbox,
         connect_host=connect_host,
         connect_timeout_sec=connect_timeout_sec,
+        read_only=False,
     ) as selected_connection:
         _store_flags(connection=selected_connection, uid=uid, mode=mode, flags=flags)
 
@@ -63,6 +64,7 @@ def copy_imap_message_sync(
         connect_host=connect_host,
         auth_payload=auth_payload,
         connect_timeout_sec=connect_timeout_sec,
+        read_only=True,
     ) as connection:
         status, _data = connection.uid(
             "COPY",
@@ -88,6 +90,7 @@ def move_imap_message_sync(
         runtime_state=runtime_state,
         connect_timeout_sec=connect_timeout_sec,
         auth_payload=auth_payload,
+        read_only=False,
     ) as connection:
         capabilities = _capabilities(connection)
         if "MOVE" in capabilities:
@@ -159,6 +162,7 @@ def delete_imap_message_sync(
         runtime_state=runtime_state,
         auth_payload=auth_payload,
         connect_host=connect_host,
+        read_only=False,
     ) as selected_connection:
         capabilities = _capabilities(selected_connection)
         _store_flags(

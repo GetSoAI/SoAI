@@ -4,36 +4,73 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from urllib.parse import urlparse
 
 from core.config.numeric_lenient import coerce_lenient_bounded_float
-from core.network.policy import enforce_url_network_policy
+from core.errors.exceptions import ValidationError
+from core.network.http_transport import build_pinned_host_extensions
+from core.network.policy import resolve_url_network_policy_addresses
 from core.timing.constants import INTERACTIVE_TIMEOUT_SEC, LOCAL_IO_TIMEOUT_SEC, MODERATE_DELAY_SEC
+from mcp.tools.offline_policy import is_offline_mode_enabled, require_url_allowed_when_offline
 
 if TYPE_CHECKING:
     from core.config.numeric_lenient import NumericCoercible
+    from core.runtime.protocols import RuntimeFlagsViewProtocol
 
-__all__ = ("resolve_private_egress_pinned_host",)
+__all__ = ("resolve_outbound_tool_request_extensions", "resolve_private_egress_addresses")
 
 
-async def resolve_private_egress_pinned_host(
+async def resolve_private_egress_addresses(
     *,
     url: str,
     egress_blocking_enabled: bool,
     offline_mode_enabled: bool,
     dns_timeout_value: NumericCoercible | None,
     source: str,
-) -> str | None:
+) -> tuple[str, ...]:
     if not egress_blocking_enabled or offline_mode_enabled:
-        return None
+        return ()
     dns_timeout_sec = coerce_lenient_bounded_float(
         dns_timeout_value,
         default=float(LOCAL_IO_TIMEOUT_SEC),
         minimum=MODERATE_DELAY_SEC,
         maximum=float(INTERACTIVE_TIMEOUT_SEC),
     )
-    return await enforce_url_network_policy(
+    return await resolve_url_network_policy_addresses(
         url,
         block_private_networks=True,
         dns_timeout_sec=dns_timeout_sec,
         source=source,
     )
+
+
+async def resolve_outbound_tool_request_extensions(
+    runtime_flags: RuntimeFlagsViewProtocol,
+    *,
+    url: str,
+    tool_name: str,
+    capability: str,
+    egress_blocking_enabled: bool,
+    dns_timeout_value: NumericCoercible | None,
+    source: str,
+) -> dict[str, str] | None:
+    offline_addresses = await require_url_allowed_when_offline(
+        runtime_flags,
+        tool_name=tool_name,
+        url=url,
+        capability=capability,
+    )
+    egress_addresses = await resolve_private_egress_addresses(
+        url=url,
+        egress_blocking_enabled=egress_blocking_enabled,
+        offline_mode_enabled=is_offline_mode_enabled(runtime_flags),
+        dns_timeout_value=dns_timeout_value,
+        source=source,
+    )
+    addresses = egress_addresses or offline_addresses
+    if not addresses:
+        return None
+    original_host = urlparse(url).hostname
+    if not original_host:
+        raise ValidationError("URL must include a hostname.")
+    return build_pinned_host_extensions(addresses, original_host)

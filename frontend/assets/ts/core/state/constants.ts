@@ -75,7 +75,7 @@ const MAIN_STATE_DEFINITIONS: StatusDefinitions = Object.freeze({
     ACTIVE: { color: 'orange', description: '' },
     ERROR: { color: 'red', description: '' },
     MAINTENANCE: { color: 'orange', description: '' },
-    RECONNECTING: { color: 'red', description: '' },
+    RECONNECTING: { color: 'orange', description: '' },
     STOPPING: { color: 'blue', description: '' },
     UNKNOWN: { color: 'grey', description: '' }
 });

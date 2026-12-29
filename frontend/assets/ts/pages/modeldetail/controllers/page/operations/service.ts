@@ -4,7 +4,7 @@
 import type { ModelRecord } from '@core/types/modelTypes.ts';
 import type { StreamHandle } from '@pages/modeldetail/contracts/modelDetailPageSupport.ts';
 import type { ModelDetailOperationsDependencies, ModelDetailOperationsHost } from '@pages/modeldetail/controllers/page/operations/types.ts';
-import { getModelDetailDisplayName, getModelDetailPluginStatus } from '@pages/modeldetail/controllers/page/state.ts';
+import { getModelDetailDisplayName, isModelDetailPluginPersistent } from '@pages/modeldetail/controllers/page/state.ts';
 
 const composeModelDetailOperations = (host: ModelDetailOperationsDependencies): ModelDetailOperationsHost => {
     return {
@@ -32,7 +32,7 @@ const composeModelDetailOperations = (host: ModelDetailOperationsDependencies): 
         startTaskAction: (endpoint, options) => host.streaming.taskAction(endpoint, options),
         getStreamTracker: (key) => host.streaming.tracker(key),
         getModelDisplayName: (): string => getModelDetailDisplayName(host.session.model),
-        getPluginStatus: (): string | null => getModelDetailPluginStatus(host.session.model),
+        isPluginPersistent: (): boolean => isModelDetailPluginPersistent(host.session.model, host.session.pluginSnapshot),
         requireModelId: () => host.requireModelId(),
         isVirtualModel: () => host.isVirtualModel(),
         api: host.api,

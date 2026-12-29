@@ -4,13 +4,13 @@
 import { resolveModelContextWindowLimit } from '@core/chat/modelContextWindowLimit.ts';
 import type { ChatParameters } from '@features/chat/public.ts';
 import type { ModelData } from '@core/types/modelTypes.ts';
-import { resolveOpenAiEndpointModelId } from '@core/models/modelIdentity.ts';
+import { resolveModelSelectionId, resolveOpenAiEndpointModelId } from '@core/models/modelIdentity.ts';
 import { supportsOpenAIEndpointForModel } from '@core/openai/capabilityChecks.ts';
 
 type VoiceModelAvailability = Readonly<{ tts: ReadonlySet<string>; stt: ReadonlySet<string> }>;
 
 const resolveVoiceModelAvailability = (models: readonly ModelData[]): VoiceModelAvailability => ({
-    tts: new Set(models.filter((model) => supportsOpenAIEndpointForModel(model, 'audio_speech')).map(resolveOpenAiEndpointModelId)),
+    tts: new Set(models.filter((model) => supportsOpenAIEndpointForModel(model, 'audio_speech')).flatMap((model) => [resolveModelSelectionId(model), resolveOpenAiEndpointModelId(model)].filter(Boolean))),
     stt: new Set(models.filter((model) => supportsOpenAIEndpointForModel(model, 'audio_transcriptions')).map(resolveOpenAiEndpointModelId))
 });
 

@@ -118,16 +118,6 @@ class ConfigurationManager {
         return cloneJsonValue(getValueByPath(this.#requireOriginalData(), path));
     }
 
-    getValueByPath(target: JsonValue, path: string): JsonValue {
-        if (!path) {
-            throw new Error('Path is required');
-        }
-        if (!isJsonObject(target)) {
-            throw new Error('Target must be an object');
-        }
-        return getValueByPath(target, path);
-    }
-
     areValuesEqual(firstValue: JsonValue | undefined, secondValue: JsonValue | undefined): boolean {
         return areValuesEqual(firstValue, secondValue);
     }

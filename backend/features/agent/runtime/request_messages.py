@@ -6,12 +6,21 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from core.openai.content_text_coercion import coerce_openai_content_text
-from core.openai.internal_message_metadata import SOAI_MESSAGE_TYPE_FIELD
+from core.openai.internal_message_metadata import (
+    SOAI_MESSAGE_TYPE_FIELD,
+    SOAI_RUNTIME_CONTEXT_MESSAGE_TYPE,
+    has_internal_message_type,
+)
+from core.openai.message_sequence_normalization import (
+    prefix_user_message_with_text,
+    require_pinned_text,
+)
 from core.tool_calls.context_compaction_markers import (
     CONTEXT_COMPACTION_POST_ASSISTANT_TEXT_FIELD,
 )
 from core.types.json import is_json_value
 from core.types.json_value import coerce_json_dict, copy_json_value
+from features.agent.runtime.context_compaction.history import resolve_preserved_user_index
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -19,7 +28,7 @@ if TYPE_CHECKING:
 __all__ = (
     "extract_openai_messages",
     "should_include_message_in_agent_prompt",
-    "strip_internal_message_metadata",
+    "project_provider_messages",
 )
 
 _INTERNAL_MESSAGE_FIELDS: frozenset[str] = frozenset(
@@ -79,9 +88,29 @@ def extract_openai_messages(request_json: JSONDict) -> list[JSONDict]:
     return messages
 
 
-def strip_internal_message_metadata(messages: list[JSONDict]) -> list[JSONDict]:
-    sanitized_messages: list[JSONDict] = []
+def _attach_runtime_context_to_current_user_message(messages: list[JSONDict]) -> list[JSONDict]:
+    user_index = resolve_preserved_user_index(messages)
+    if user_index is None:
+        return messages
+    runtime_context_types = frozenset((SOAI_RUNTIME_CONTEXT_MESSAGE_TYPE,))
+    current_user_message = messages[user_index]
+    projected: list[JSONDict] = []
     for message in messages:
+        if has_internal_message_type(message, runtime_context_types):
+            current_user_message = prefix_user_message_with_text(
+                current_user_message, require_pinned_text(message.get("content"))
+            )
+    for index, message in enumerate(messages):
+        if index == user_index:
+            projected.append(current_user_message)
+        elif not has_internal_message_type(message, runtime_context_types):
+            projected.append(message)
+    return projected
+
+
+def project_provider_messages(messages: list[JSONDict]) -> list[JSONDict]:
+    sanitized_messages: list[JSONDict] = []
+    for message in _attach_runtime_context_to_current_user_message(messages):
         sanitized_message: JSONDict = {}
         for field_name, value in message.items():
             if field_name in _INTERNAL_MESSAGE_FIELDS:

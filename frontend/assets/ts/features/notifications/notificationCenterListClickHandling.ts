@@ -1,89 +1,75 @@
 /* SoAI - Notifications feature notification center list click handling [frontend/assets/ts/features/notifications/notificationCenterListClickHandling.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { GlobalPresentationOwner } from '@core/routing/router/types.ts';
+import type { GlobalPresentationOwner, PageMountScope } from '@core/routing/router/types.ts';
 import { dom } from '@core/dom/dom.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
-import { encodeSegment } from '@core/identifiers.ts';
-import { clearNotificationAttentionIntent, setNotificationAttentionIntent } from '@core/notifications/attentionIntent.ts';
+import { buildChatConversationRoute } from '@core/chat/chatRoutes.ts';
+import { isAbortError } from '@core/errors/abort.ts';
+import { getRouteFromHash } from '@core/routing/router/actions.ts';
+import { AUTOMATION_RUN_QUERY_KEY } from '@core/routeregistry/reconstruction.ts';
+import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
+import { setNotificationAttentionIntent } from '@core/notifications/attentionIntent.ts';
 import { notificationRecordRequiresUserAttention } from '@core/notifications/classification.ts';
 import type { NotificationRecord, NotificationsListResponse } from '@core/notifications/types.ts';
 import { requireRouter } from '@core/routing/router/routerRuntime.ts';
 import { securityApi } from '@core/security/public.ts';
-import { requireDialogsService } from '@core/ui/modals/dialogs/service.ts';
+import { confirmExternalLink } from '@core/ui/modals/dialogs/externalLinkNavigation.ts';
 import { isNode } from '@core/typeGuards.ts';
 
-const isInternalNotificationRoute = (value: string): boolean => {
-    const sanitized = securityApi.sanitizeUrl(value, { allowRelative: true, allowBlob: false, allowDataImage: false });
-    if (!sanitized) {
-        return false;
-    }
-    return !securityApi.isAbsoluteHttpUrl(sanitized);
-};
-
 const handleNotificationLink = (link: { linkType: string; value: string }, onHide: () => void, owner: GlobalPresentationOwner): void => {
-    onHide();
-    if (link.linkType === 'conversation') {
-        const targetRoute = `chat/conversation/${encodeSegment(link.value)}`;
-        try {
-            const router = requireRouter();
-            void router.navigate(targetRoute, { pushState: true }).catch((error) => {
-                errorHandler.warn('NotificationCenter', 'Failed to navigate to notification conversation', ensureError(error));
-            });
-        } catch (error) {
-            errorHandler.warn('NotificationCenter', 'Failed to resolve router for notification navigation', ensureError(error));
-        }
-        return;
-    }
-    if (link.linkType === 'automation_run') {
-        try {
-            const router = requireRouter();
-            void router.navigate('automation', { pushState: true, query: { 'run_id': link.value } }).catch((error) => {
-                errorHandler.warn('NotificationCenter', 'Failed to navigate to automation from notification', ensureError(error));
-            });
-        } catch (error) {
-            errorHandler.warn('NotificationCenter', 'Failed to resolve router for notification navigation', ensureError(error));
-        }
-        return;
-    }
-    if (link.linkType === 'url') {
-        if (isInternalNotificationRoute(link.value)) {
+    terminateHandledPromise(
+        (async (): Promise<void> => {
             try {
-                const router = requireRouter();
-                void router.navigate(link.value, { pushState: true }).catch((error) => {
-                    errorHandler.warn('NotificationCenter', 'Failed to navigate to internal notification route', ensureError(error));
-                });
+                if (link.linkType === 'conversation') {
+                    const router = requireRouter();
+                    onHide();
+                    await router.navigate(buildChatConversationRoute(link.value));
+                } else if (link.linkType === 'automation_run') {
+                    const router = requireRouter();
+                    onHide();
+                    await router.navigate('automation', { pushState: true, query: { [AUTOMATION_RUN_QUERY_KEY]: link.value } });
+                } else if (link.linkType === 'url') {
+                    const sanitized = securityApi.sanitizeUrl(link.value, { allowRelative: true, allowBlob: false, allowDataImage: false });
+                    if (!sanitized) throw new Error('Notification link URL is invalid');
+                    const externalUrl = securityApi.sanitizeAbsoluteHttpUrl(sanitized);
+                    if (externalUrl) {
+                        onHide();
+                        await confirmExternalLink(owner, externalUrl);
+                        return;
+                    }
+                    const router = requireRouter();
+                    const route = sanitized.startsWith('#') ? getRouteFromHash(sanitized) : sanitized;
+                    if (!route || !router.parseRoute(route)) throw new Error('Notification link route is invalid');
+                    onHide();
+                    await router.navigate(route);
+                }
             } catch (error) {
-                errorHandler.warn('NotificationCenter', 'Failed to resolve router for internal notification route', ensureError(error));
+                if (!isAbortError(error)) errorHandler.warn('NotificationCenter', 'Failed to open notification link', ensureError(error));
             }
-            return;
-        }
-        void requireDialogsService()
-            .showExternalLinkModal({ owner, url: link.value })
-            .catch((error) => {
-                errorHandler.warn('NotificationCenter', 'Failed to open external link for notification', ensureError(error));
-            });
-    }
+        })()
+    );
 };
 
-const openConversationAttentionNotificationLink = async (inputArguments: { conversationId: string; notificationId: string; onHide: () => void }): Promise<boolean> => {
-    const conversationId = inputArguments.conversationId.trim();
-    const notificationId = inputArguments.notificationId.trim();
-    if (!conversationId || !notificationId) {
-        throw new Error('Attention notification navigation requires conversation and notification ids');
-    }
-    const targetRoute = `chat/conversation/${encodeSegment(conversationId)}`;
+const openConversationAttentionNotificationLink = async ({ conversationId, notificationId, onHide }: { conversationId: string; notificationId: string; onHide?: () => void }): Promise<boolean> => {
+    const targetRoute = buildChatConversationRoute(conversationId);
     const router = requireRouter();
-    setNotificationAttentionIntent({ conversationId, notificationId });
-    inputArguments.onHide();
+    const focusedMount = (): PageMountScope | null => router.pagePanes.getFocusedPane()?.outlet.peekPageHost()?.getCurrentMountScope() ?? null;
+    let destination: PageMountScope | null = null;
+    const release = setNotificationAttentionIntent({ conversationId, notificationId }, () => router.getCurrentRoute() === targetRoute && (destination === null || destination === focusedMount()));
+    let reached = false;
     try {
-        await router.navigate(targetRoute, { pushState: true });
-        return true;
+        onHide?.();
+        await router.navigate(targetRoute);
+        destination = focusedMount();
+        reached = router.getCurrentRoute() === targetRoute && destination?.admission.isActive() === true && router.pagePanes.getFocusedPane()?.outlet.getState?.() === 'ready';
+        return reached;
     } catch (error) {
-        clearNotificationAttentionIntent({ conversationId, notificationId });
-        errorHandler.warn('NotificationCenter', 'Failed to navigate to attention notification conversation', ensureError(error));
+        if (!isAbortError(error)) errorHandler.warn('NotificationCenter', 'Failed to navigate to attention notification conversation', ensureError(error));
         return false;
+    } finally {
+        if (!reached) release();
     }
 };
 

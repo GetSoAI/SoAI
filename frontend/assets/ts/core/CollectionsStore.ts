@@ -171,10 +171,6 @@ class CollectionsStore<T extends StoreItemRecord = StoreItemRecord> {
         return this.order.length;
     }
 
-    isEmpty(): boolean {
-        return this.order.length === 0;
-    }
-
     #resolveId(candidate: T | null | undefined): string | null {
         if (!candidate || !isObject(candidate)) return null;
         const object = candidate;

@@ -22,6 +22,10 @@ export const renderConversationEntryMarkup = (host: ChatCurrentConversationRende
     if (entry.type === 'message') {
         return host.conversationRuntime.requireMessages().renderMessage({ message: entry.message, conversationId, index: entry.index, comparisonTurn: entry.comparisonTurn, presentation: entry.presentation });
     }
+    if (entry.type === 'inputFailure') {
+        const feedback = host.conversationRuntime.requireMessages().renderInputFailure(entry.failure);
+        return uiHtml`<div class="chat-input-failure" data-id="${uiAttr(entry.domId)}">${feedback}</div>`;
+    }
 
     const slides = entry.variants.map((variant) => renderVariantSlide(host, variant, conversationId));
     return uiHtml`<div class="chat-comparison-turn" data-id="${uiAttr(entry.domId)}" data-assistant-turn-ts="${uiAttr(entry.assistantTurnTimestamp)}" data-comparison-variant-total="${uiAttr(entry.variantCount)}"><div class="chat-comparison-turn-viewport"><div class="chat-comparison-turn-track">${slides.reduce((markup, slide) => uiHtml`${markup}${slide}`, uiHtml``)}</div></div></div>`;

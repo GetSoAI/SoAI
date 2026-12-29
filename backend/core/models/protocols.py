@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
@@ -15,7 +16,9 @@ if TYPE_CHECKING:
         ProviderMutationReplayRequest,
         ProviderUpdateMutationRequest,
     )
+    from core.errors.exceptions import ValidationError
     from core.models.external_provider_record import ExternalProviderInternalRecord
+    from core.models.image_parameter_profile import ImageParameterProfile
     from core.orchestrator.routing_config import (
         ConstituentModelConfig,
         VirtualModelConfig,
@@ -24,6 +27,7 @@ if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
 
 __all__ = (
+    "ArtifactInvalidationContextProtocol",
     "ModelDiscoveryServiceProtocol",
     "ModelInformationServiceProtocol",
     "ModelManagerProtocol",
@@ -34,6 +38,10 @@ __all__ = (
     "ParameterManagerProtocol",
     "VirtualModelServiceProtocol",
 )
+
+
+class ArtifactInvalidationContextProtocol(Protocol):
+    def artifact_is_invalidated(self, path: str) -> bool: ...
 
 
 class ModelRegistryProtocol(Protocol):
@@ -65,6 +73,7 @@ class ModelRegistryProtocol(Protocol):
         provider_id: str,
         status: str,
         error: str | None = None,
+        expected_configuration_fingerprint: str | None = None,
     ) -> None: ...
 
     async def upsert_plugin_managed_provider(
@@ -77,6 +86,8 @@ class ModelRegistryProtocol(Protocol):
 
 
 class ParameterManagerProtocol(Protocol):
+    @property
+    def image_parameter_revision(self) -> int: ...
 
     async def initialize(self) -> None: ...
 
@@ -91,6 +102,18 @@ class ParameterManagerProtocol(Protocol):
     ) -> tuple[JSONDict, JSONDict]: ...
 
     async def get_all_parameters_for_plugin(self, plugin_name: str) -> JSONDict: ...
+
+    async def get_image_parameter_profile(
+        self, plugin_name: str, profile_id: str
+    ) -> ImageParameterProfile: ...
+
+    async def get_image_parameter_profiles(
+        self, identities: tuple[tuple[str, str], ...]
+    ) -> tuple[int, dict[tuple[str, str], ImageParameterProfile | ValidationError]]: ...
+
+    def is_current_image_parameter_profile(
+        self, plugin_name: str, profile_id: str, fingerprint: str
+    ) -> bool: ...
 
     async def get_parameter_schema_snapshot(
         self,
@@ -125,6 +148,7 @@ class ModelProviderCoordinatorProtocol(Protocol):
         provider_id: str,
         status: str,
         error: str | None = None,
+        expected_configuration_fingerprint: str | None = None,
     ) -> None: ...
 
     async def provider_delete_external_v1(
@@ -141,6 +165,9 @@ class ModelProviderCoordinatorProtocol(Protocol):
 class ModelDiscoveryServiceProtocol(Protocol):
 
     @property
+    def discovery_snapshot(self) -> JSONDict: ...
+
+    @property
     def startup_discovery_complete_event(self) -> asyncio.Event: ...
 
     @property
@@ -155,7 +182,8 @@ class ModelDiscoveryServiceProtocol(Protocol):
         plugins_to_scan: list[str] | None = None,
         *,
         wait_for_completion: bool = False,
-    ) -> None: ...
+        task_id: str | None = None,
+    ) -> dict[str, str]: ...
 
 
 class ModelResolutionServiceProtocol(Protocol):
@@ -173,8 +201,19 @@ class ModelInformationServiceProtocol(Protocol):
 
     async def model_get_info(self, universal_id: str) -> JSONDict | None: ...
 
+    def model_record_read_scope(
+        self, universal_id: str
+    ) -> AbstractAsyncContextManager[JSONDict | None]: ...
+
     async def model_get_info_batch(self, universal_ids: list[str]) -> dict[str, JSONDict]: ...
 
+    async def model_read_studio_image_catalog(
+        self, pool_members: list[str]
+    ) -> tuple[dict[str, str], dict[str, JSONDict]]: ...
+
+    async def model_get_saved_parameters_batch(
+        self, universal_ids: list[str]
+    ) -> dict[str, JSONDict]: ...
     async def model_get_openai_formatted_list(self) -> JSONDict: ...
 
     async def model_get_available(self) -> list[JSONDict]: ...
@@ -191,6 +230,9 @@ class ModelInformationServiceProtocol(Protocol):
 
     async def model_invalidate_list_caches(self) -> None: ...
 
+    @property
+    def model_catalog_revision(self) -> int: ...
+
     async def model_get_formatted_list(self) -> dict[str, list[JSONDict]]: ...
 
     async def model_resolve_context_window(
@@ -200,12 +242,19 @@ class ModelInformationServiceProtocol(Protocol):
         model_info: JSONDict | None = None,
         provider_record: ExternalProviderInternalRecord | JSONDict | None = None,
         provider_record_resolved: bool = False,
+        effective_parameters: JSONDict | None = None,
     ) -> int | None: ...
 
 
 class ModelParameterServiceProtocol(Protocol):
 
-    async def model_get_parameters_and_version(self, universal_id: str) -> tuple[JSONDict, int]: ...
+    async def model_get_parameters_and_version(
+        self,
+        universal_id: str,
+        *,
+        image_profile: ImageParameterProfile | None = None,
+        request_endpoint: str | None = None,
+    ) -> tuple[JSONDict, int]: ...
 
     async def model_get_parameter_definitions(self, universal_id: str) -> JSONDict: ...
 
@@ -244,6 +293,9 @@ class VirtualModelServiceProtocol(Protocol):
 
 
 class ModelManagerProtocol(Protocol):
+
+    @property
+    def discovery_snapshot(self) -> JSONDict: ...
 
     shutdown_event: asyncio.Event
     model_services_ready_event: asyncio.Event

@@ -30,4 +30,4 @@ class ComposerDraftDebounce {
     }
 }
 
-export { ComposerDraftDebounce };
+export { ComposerDraftDebounce, DRAFT_SAVE_DEBOUNCE_MS };

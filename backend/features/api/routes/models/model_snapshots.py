@@ -7,6 +7,7 @@ from collections.abc import Mapping
 
 from fastapi import Request
 
+from core.models.capability_inspection import project_model_capability_inspection
 from core.types.json import JSONDict, JSONValue
 from features.api.runtime.context import ApiContext
 from features.api.runtime.errors import raise_not_found
@@ -21,6 +22,16 @@ __all__ = (
 def _redact_model_path(model_info: Mapping[str, JSONValue]) -> JSONDict:
     payload = dict(model_info)
     payload.pop("path", None)
+    payload.pop("artifact_observation", None)
+    payload.pop("discovery_storage_fingerprint", None)
+    payload.pop("discovery_storage_root_id", None)
+    payload.pop("discovery_storage_legacy_anchor", None)
+    payload.pop("artifact_verification", None)
+    payload.pop("provider_configuration_fingerprint", None)
+    if "capability_inspection" in payload:
+        payload["capability_inspection"] = project_model_capability_inspection(
+            payload["capability_inspection"]
+        )
     return payload
 
 

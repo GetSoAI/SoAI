@@ -10,6 +10,13 @@ from core.agent.status_values import (
     AGENT_TURN_STATUS_COMPLETED,
     AGENT_TURN_STATUS_MAX_ITERATIONS,
 )
+from core.errors.http_status_classification import resolve_openai_error_type_for_http_status
+from core.openai.model_output_contract_errors import is_malformed_provider_stream_error
+from core.openai.openai_error_objects import (
+    build_openai_error_payload,
+    normalize_openai_error_code,
+)
+from core.openai.sse_events import format_openai_sse_bytes
 from core.openai.sse_frames import sse_done_chunk
 from core.openai.streaming_usage import build_openai_usage_chunk_bytes
 from core.openai.usage.serialization import (
@@ -19,6 +26,7 @@ from core.openai.usage.serialization import (
 from features.agent.runtime.openai_payload import resolve_payload_model
 
 if TYPE_CHECKING:
+    from core.errors.payload import ErrorPublicPayload
     from core.openai.streaming_usage import OpenAIPublicUsageProjection
     from core.openai.usage.models import CanonicalUsage
     from core.streaming.protocols import StreamGeneratorStateProtocol
@@ -101,6 +109,7 @@ async def emit_streaming_turn_completion(
     on_bytes: Callable[[bytes], Awaitable[None] | None],
     public_usage_projection: OpenAIPublicUsageProjection | None = None,
     stream_result_state: StreamGeneratorStateProtocol | None = None,
+    public_error: ErrorPublicPayload | None = None,
 ) -> None:
     internal_usage = (
         build_internal_usage_payload(usage_aggregate) if usage_aggregate is not None else None
@@ -126,4 +135,22 @@ async def emit_streaming_turn_completion(
     )
     if usage_bytes is not None:
         await _deliver(on_bytes, usage_bytes)
+    if public_error is not None and is_malformed_provider_stream_error(
+        code=public_error.code, details=public_error.details
+    ):
+        if stream_result_state is not None:
+            stream_result_state.stream_successful = False
+            stream_result_state.public_error = public_error
+        error_type = resolve_openai_error_type_for_http_status(public_error.http_status or 502)
+        await _deliver(
+            on_bytes,
+            format_openai_sse_bytes(
+                build_openai_error_payload(
+                    message=public_error.message,
+                    error_type=error_type,
+                    param=public_error.param,
+                    code=normalize_openai_error_code(code=str(public_error.code)),
+                )
+            ),
+        )
     await _deliver(on_bytes, sse_done_chunk())

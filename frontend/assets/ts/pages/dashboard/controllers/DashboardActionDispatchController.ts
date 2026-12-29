@@ -1,6 +1,7 @@
 /* SoAI - Dashboard page action dispatch controller [frontend/assets/ts/pages/dashboard/controllers/DashboardActionDispatchController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { DASHBOARD_ACTION_IMAGE_UPLOAD, type DashboardActionId } from '@pages/dashboard/actions.ts';
 import type { DashboardRuntime } from '@pages/dashboard/adapters/DashboardRuntimeManager.ts';
 
@@ -20,7 +21,7 @@ const dispatchChangeAction = (runtime: DashboardRuntime, event: Event, actionCan
     if (actionCandidate !== DASHBOARD_ACTION_IMAGE_UPLOAD || !(event.target instanceof HTMLInputElement)) {
         return;
     }
-    runtime.imageCard.handleUpload(event.target);
+    terminateHandledPromise(runtime.imageCard.handleUpload(event.target));
 };
 
 const DashboardActionDispatchController = Object.freeze({

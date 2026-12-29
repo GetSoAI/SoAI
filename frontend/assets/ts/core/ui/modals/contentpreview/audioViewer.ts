@@ -40,7 +40,7 @@ const stopAudioElement = (audio: HTMLAudioElement): void => {
     audio.load();
 };
 
-const createContentPreviewAudioViewer = (request: ContentPreviewMediaRequest, sourceUrl: string): Readonly<{ viewer: HTMLDivElement; audio: HTMLAudioElement; cleanup: () => void }> => {
+const createContentPreviewAudioViewer = (request: ContentPreviewMediaRequest, sourceUrl: string): Readonly<{ viewer: HTMLDivElement; visualizer: HTMLDivElement; audio: HTMLAudioElement; cleanup: () => void }> => {
     const documentRef = dom.getDocument();
     const viewer = documentRef.createElement('div');
     viewer.className = 'content-preview-media-viewer content-preview-audio-viewer';
@@ -70,7 +70,7 @@ const createContentPreviewAudioViewer = (request: ContentPreviewMediaRequest, so
         sourceReference: request.sourceReference,
         metadata: request.imageMetadata,
         sourceUrl,
-        expectedPrefix: 'audio/',
+        title: request.title,
         includeResolution: false
     });
 
@@ -125,6 +125,7 @@ const createContentPreviewAudioViewer = (request: ContentPreviewMediaRequest, so
 
     return Object.freeze({
         viewer,
+        visualizer,
         audio,
         cleanup: (): void => {
             oscilloscope.dispose();

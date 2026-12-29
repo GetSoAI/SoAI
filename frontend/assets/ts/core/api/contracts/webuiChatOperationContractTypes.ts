@@ -1,6 +1,7 @@
 /* SoAI - Frontend WebUI chat operation contract types [frontend/assets/ts/core/api/contracts/webuiChatOperationContractTypes.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { ChatTokenRateSnapshot } from '@core/api/contracts/chatTokenRateContracts.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 
 interface ConversationInteractionEntry {
@@ -9,10 +10,6 @@ interface ConversationInteractionEntry {
     notificationId: string | null;
     createdAtMs: number;
     payload: JsonValue;
-}
-interface ConversationPendingInteractionsResponse {
-    convId: string;
-    interactions: ConversationInteractionEntry[];
 }
 interface ConversationPendingInteractionResponse {
     convId: string;
@@ -41,6 +38,7 @@ interface ConversationAttentionRenderedRequest {
     notificationId: string;
 }
 interface ConversationStreamStatusResponse {
+    tokenRate?: ChatTokenRateSnapshot | undefined;
     active: boolean;
     conversationId: string;
     startAdmission: 'inactive' | 'busy' | 'unknown';
@@ -115,6 +113,7 @@ interface SoaiPathContentPart extends JsonObject {
     resolvedAtMs: number;
 }
 interface SoaiPathUnavailableResponse {
+    ambiguous?: boolean;
     state: 'unavailable';
 }
 interface SoaiPathPreviewEntry {
@@ -129,11 +128,14 @@ interface SoaiPathPreviewAvailableResponse {
     entries?: SoaiPathPreviewEntry[] | undefined;
 }
 interface SoaiPathReadAvailableResponse {
+    encoding?: string;
+    truncated?: boolean;
     state: 'available';
     contentPart: SoaiPathContentPart;
     text: string;
 }
 interface SoaiPathOpenAvailableResponse {
+    mimeType?: string | null;
     state: 'available';
     virtualPath: string;
 }
@@ -165,6 +167,7 @@ interface SoaiPathOperationRequest {
 }
 
 interface SoaiPathBrowseRequest {
+    path?: string;
     query: string | null;
     limit: number;
 }
@@ -247,6 +250,7 @@ interface ConversationPdfExportAcceptedResponse {
     taskId: string;
     commitDeadlineTsMs: number | null;
     downloadUrl: string;
+    renderTimeoutMs?: number;
 }
 interface ConversationPdfExportStartRequest {
     sizeBytes: string;
@@ -254,6 +258,7 @@ interface ConversationPdfExportStartRequest {
     exportDate: string;
     smallLogoDataUri: string;
     conversationId: string;
+    peopleSnapshot?: string;
     expectedLastModifiedAtMs: string;
     coverHtml: string;
     coverSha256: string;
@@ -283,7 +288,6 @@ export type {
     ConversationMcpToolCatalogResponse,
     ConversationMcpToolEntry,
     ConversationPendingInteractionResponse,
-    ConversationPendingInteractionsResponse,
     ConversationPdfExportAcceptedResponse,
     ConversationPdfExportStartRequest,
     ConversationSearchConfigResponse,

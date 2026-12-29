@@ -4,7 +4,7 @@
 import { toTrustedUiHtml, type TrustedHtml } from '@core/security/public.ts';
 import { serializeElementToHtml } from '@core/dom/html.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { normalizeSearchCategory, SEARCH_VISIBLE_TAB_IDS, type SearchFilter, type SearchTabCounts } from '@core/search/searchCategory.ts';
+import { normalizeSearchCategory, getVisibleSearchTabIds, type SearchFilter, type SearchTabCounts } from '@core/search/searchCategory.ts';
 import type { SearchItem } from '@core/search/searchTypes.ts';
 import { EMPTY_UI_HTML } from '@core/security/uiHtml.ts';
 import { isFunction } from '@core/typeGuards.ts';
@@ -93,7 +93,7 @@ export const createSearchViewDependencies = (dependencies: SearchPageAdapterDepe
         dependencies.updateText(ui.noResultsTitle, title);
         dependencies.updateText(ui.noResultsMessage, message);
         if (clearBadges) {
-            clearFilteredTabNotifyBadges(dependencies.getTabsComponent(), SEARCH_VISIBLE_TAB_IDS);
+            clearFilteredTabNotifyBadges(dependencies.getTabsComponent(), getVisibleSearchTabIds());
         }
     };
 
@@ -110,7 +110,7 @@ export const createSearchViewDependencies = (dependencies: SearchPageAdapterDepe
     };
 
     const clearTabNotifyBadges = (): void => {
-        clearFilteredTabNotifyBadges(dependencies.getTabsComponent(), SEARCH_VISIBLE_TAB_IDS);
+        clearFilteredTabNotifyBadges(dependencies.getTabsComponent(), getVisibleSearchTabIds());
     };
 
     const setActiveTab = (tab: SearchFilter): void => {

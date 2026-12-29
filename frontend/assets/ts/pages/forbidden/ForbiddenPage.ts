@@ -16,7 +16,6 @@ import { requireForbiddenUi } from '@pages/forbidden/dom.ts';
 import { renderForbiddenPageView } from '@pages/forbidden/view.ts';
 
 export const PAGE_ID = 'forbidden';
-export const PAGE_MODULE_ID = 'pages.ForbiddenPage';
 
 const resolveRequestedComponent = (parameters: JsonObject): string | null => {
     const candidate = parameters['page'];

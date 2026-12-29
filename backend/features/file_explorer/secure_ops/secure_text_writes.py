@@ -8,9 +8,12 @@ import stat
 import uuid
 
 from core.errors.exceptions import SecurityError, StateError, ValidationError
+from core.files.file_identity import FileIdentity
 from core.files.path_policy import ensure_path_within_base_lexical
-from core.filesystem.descriptor_io import open_descriptor
+from core.filesystem.descriptor_io import open_descriptor, write_all_descriptor_bytes
+from core.filesystem.exclusive_rename import rename_file_without_replacement
 from core.filesystem.path_coercion import coerce_path
+from features.file_explorer.secure_ops.secure_read_ops import require_source_identity
 
 __all__ = ("write_text_no_symlink_atomic",)
 
@@ -97,12 +100,7 @@ def _write_temp_file(parent_fd: int, content: bytes, existing_mode: int | None) 
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     file_fd = open_descriptor(temp_name, flags, mode, dir_fd=parent_fd)
     try:
-        offset = 0
-        while offset < len(content):
-            written = os.write(file_fd, content[offset:])
-            if written <= 0:
-                raise OSError("Failed to write file content.")
-            offset += written
+        write_all_descriptor_bytes(file_fd, content, error_message="Failed to write file content.")
         os.fsync(file_fd)
     except OSError:
         os.unlink(temp_name, dir_fd=parent_fd)
@@ -112,14 +110,31 @@ def _write_temp_file(parent_fd: int, content: bytes, existing_mode: int | None) 
     return temp_name
 
 
-def write_text_no_symlink_atomic(root_path: str, real_path: str, content: str) -> None:
+def write_text_no_symlink_atomic(
+    root_path: str,
+    real_path: str,
+    content: str,
+    *,
+    expected_identity: FileIdentity | None = None,
+    overwrite: bool = True,
+) -> None:
     encoded = content.encode("utf-8")
     root_fd, parent_fd, target_name = _open_parent_directory(root_path, real_path)
     temp_name = ""
     try:
         existing_mode = _read_existing_mode(parent_fd, target_name)
         temp_name = _write_temp_file(parent_fd, encoded, existing_mode)
-        os.replace(temp_name, target_name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+        if expected_identity is not None:
+            require_source_identity(target_name, expected_identity, directory=parent_fd)
+        if overwrite:
+            os.replace(temp_name, target_name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+        else:
+            rename_file_without_replacement(
+                temp_name,
+                target_name,
+                source_dir_fd=parent_fd,
+                destination_dir_fd=parent_fd,
+            )
         temp_name = ""
         os.fsync(parent_fd)
     finally:

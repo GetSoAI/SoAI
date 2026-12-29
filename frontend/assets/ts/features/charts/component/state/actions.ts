@@ -4,11 +4,10 @@
 import { clampNumber } from '@core/primitives/clampNumber.ts';
 import { isObject } from '@core/typeGuards.ts';
 import { readCoercedFiniteNumberOrNullValue } from '@core/types/numberCoercionReaders.ts';
-import type { ChartOptions, VisiblePointsCache } from '@features/charts/chartTypes.ts';
+import type { ChartOptions } from '@features/charts/chartTypes.ts';
 import { normalizeChartTypeToken } from '@features/charts/chartTypeNormalization.ts';
 import { isFin, SUPPORTED_CHART_TYPES } from '@features/charts/component/chartComponentStatics.ts';
-import type { RenderBuffers } from '@features/charts/component/chartComponentTypes.ts';
-import type { ScaleBoundsHost, RenderBuffersHost } from '@features/charts/component/state/types.ts';
+import type { ScaleBoundsHost } from '@features/charts/component/state/types.ts';
 
 const normalizeChartType = (type: string | null | undefined): string => {
     const count = normalizeChartTypeToken(type) ?? '';
@@ -60,38 +59,4 @@ const normalizeScaleBounds = (chart: ScaleBoundsHost, bounds: ChartOptions['scal
     return { ...(min !== undefined && { min }), ...(max !== undefined && { max }) };
 };
 
-const initializeRenderBuffers = (chart: RenderBuffersHost, cap: number): void => {
-    const size = Math.max(8, Math.floor(cap) || 8);
-    chart.renderBuffers = {
-        capacity: size,
-        x: new Float64Array(size),
-        y: new Float64Array(size),
-        value: new Float64Array(size),
-        valid: new Uint8Array(size),
-        index: new Uint32Array(size)
-    };
-    chart.visiblePointsCache = null;
-};
-
-const ensureRenderBufferCapacity = (chart: RenderBuffersHost, min: number): RenderBuffers => {
-    const request = Math.max(8, Math.ceil(min) || 8);
-    if (!chart.renderBuffers || chart.renderBuffers.capacity < request) {
-        const next = Math.max(request, chart.renderBuffers ? Math.floor(chart.renderBuffers.capacity * 1.5) : 0, Math.floor(chart.chartOptions.maxDataPoints || 0), 8);
-        chart.renderBuffers = {
-            capacity: next,
-            x: new Float64Array(next),
-            y: new Float64Array(next),
-            value: new Float64Array(next),
-            valid: new Uint8Array(next),
-            index: new Uint32Array(next)
-        };
-        chart.visiblePointsCache = null;
-    }
-    return chart.renderBuffers;
-};
-
-const invalidateVisiblePointsCache = (chart: { visiblePointsCache: VisiblePointsCache | null | undefined }): void => {
-    chart.visiblePointsCache = null;
-};
-
-export { ensureRenderBufferCapacity, initializeRenderBuffers, invalidateVisiblePointsCache, normalizeChartType, normalizeClampedFloat, normalizeClampedInt, normalizeScaleBounds, normalizeScaleType, normalizeValuePrecision };
+export { normalizeChartType, normalizeClampedFloat, normalizeClampedInt, normalizeScaleBounds, normalizeScaleType, normalizeValuePrecision };

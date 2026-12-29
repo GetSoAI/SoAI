@@ -16,15 +16,30 @@ from features.api.routes.system.events.snapshots.payloads import (
 from features.api.runtime.event_enqueue import enqueue_correlated_event
 
 if TYPE_CHECKING:
+    from core.types.json import JSONDict
     from features.api.runtime.container.enqueue_warning_tracker import (
         EnqueueWarningTracker,
     )
     from features.api.streaming.websocket import WebsocketConnection
 
 __all__ = (
+    "build_snapshot_permission_error",
+    "build_snapshot_failure",
     "send_permission_error",
     "send_snapshot_error_event",
 )
+
+
+def build_snapshot_permission_error(
+    resource: str, snapshot_id: str, trace_id: str | None
+) -> JSONDict:
+    error = ErrorPublicPayload(
+        code="forbidden_error",
+        message="Insufficient permissions",
+        details={"resource": resource},
+        trace_id=trace_id,
+    )
+    return build_snapshot_error_event(resource, snapshot_id, error.message, error.to_dict())
 
 
 async def send_permission_error(
@@ -35,18 +50,10 @@ async def send_permission_error(
     connection: WebsocketConnection,
     shutdown_event: asyncio.Event,
 ) -> None:
-    error_payload = ErrorPublicPayload(
-        code="forbidden_error",
-        message="Insufficient permissions",
-        details={"resource": resource},
-        trace_id=trace_id,
-    ).to_dict()
-    message_value = error_payload.get("message")
-    message = str(message_value) if message_value is not None else None
     await enqueue_correlated_event(
         enqueue_warning_tracker,
         connection.queue,
-        build_snapshot_error_event(resource, snapshot_id, message, error_payload),
+        build_snapshot_permission_error(resource, snapshot_id, trace_id),
         shutdown_event,
         "WebSocket snapshot error",
     )
@@ -61,6 +68,18 @@ async def send_snapshot_error_event(
     connection: WebsocketConnection,
     shutdown_event: asyncio.Event,
 ) -> None:
+    await enqueue_correlated_event(
+        enqueue_warning_tracker,
+        connection.queue,
+        build_snapshot_failure(exception, resource, snapshot_id, trace_id),
+        shutdown_event,
+        "WebSocket snapshot error",
+    )
+
+
+def build_snapshot_failure(
+    exception: BaseException, resource: str, snapshot_id: str, trace_id: str | None
+) -> JSONDict:
     if isinstance(exception, SoAIError):
         error = exception
     else:
@@ -72,10 +91,4 @@ async def send_snapshot_error_event(
     error_payload = project_public_error(error, trace_id=trace_id).to_dict()
     error_message_value = error_payload.get("message")
     error_message = str(error_message_value) if error_message_value is not None else None
-    await enqueue_correlated_event(
-        enqueue_warning_tracker,
-        connection.queue,
-        build_snapshot_error_event(resource, snapshot_id, error_message, error_payload),
-        shutdown_event,
-        "WebSocket snapshot error",
-    )
+    return build_snapshot_error_event(resource, snapshot_id, error_message, error_payload)

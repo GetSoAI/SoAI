@@ -5,13 +5,15 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING
 
 import httpx2
 
 from core.timing.epoch import epoch_seconds_float
-from core.timing.retry_backoff import compute_exponential_backoff_seconds
+from core.timing.retry_backoff import (
+    compute_exponential_backoff_seconds,
+    parse_retry_after_http_date,
+)
 from core.validation.booleans import parse_bool_flag_with_default
 from core.validation.integers import is_strict_int
 from mcp.tools.argument_scalars import parse_int
@@ -222,11 +224,8 @@ def _parse_retry_after_ms(value: str | None, *, now_epoch_seconds: float) -> int
     try:
         seconds = int(text)
     except ValueError:
-        try:
-            parsed = parsedate_to_datetime(text)
-        except (TypeError, ValueError, OverflowError):
-            return None
-        if parsed.utcoffset() is None:
+        parsed = parse_retry_after_http_date(text)
+        if parsed is None:
             return None
         seconds = int(parsed.timestamp() - now_epoch_seconds)
     if seconds < 0:

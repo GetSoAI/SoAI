@@ -127,5 +127,5 @@ const readCompleteConversationSnapshot = async (manager: ConversationSnapshotRun
     return snapshot;
 };
 
-export { ConversationSnapshotChangedError, readCompleteConversationSnapshot, visitConversationSnapshot };
+export { ConversationSnapshotChangedError, readCompleteConversationSnapshot, readSnapshotWindow, requireStableSnapshotWindow, visitConversationSnapshot };
 export type { ConversationSnapshotMetadata, ConversationSnapshotReader, ConversationSnapshotVisitOptions, ConversationSnapshotVisitResult };

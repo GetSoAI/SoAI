@@ -11,6 +11,7 @@ import { ChatRenderWorkerRequestQueue } from '@features/chat/messagerenderworker
 import { computeWorkerCount, isWorkerReadyMessage, isWorkerResponse, requireModernWorkerSupport } from '@features/chat/messagerenderworker/workerPoolEnvironment.ts';
 import { minutesToMs, secondsToMs } from '@core/time/durations.ts';
 import { WorkerSession } from '@core/runtime/WorkerSession.ts';
+import { assertNonEmptyString } from '@core/assertions.ts';
 
 const CHAT_RENDER_WORKER_REQUEST_TIMEOUT_MS = secondsToMs(30);
 const CHAT_RENDER_WORKER_BOOTSTRAP_TIMEOUT_MS = minutesToMs(2);
@@ -34,6 +35,7 @@ class ChatMessageRenderWorkerPool {
     readonly #workers: Array<WorkerSession<WorkerRequest, WorkerMessage> | undefined>;
     readonly #workerInstanceIds: string[];
     readonly #requestQueue: ChatRenderWorkerRequestQueue;
+    readonly #waitingRenderRequests = new Map<string, { conversationId: string; cancelled: boolean }>();
     #resources: WorkerResources;
     #resourcesReady: Promise<void>;
 
@@ -93,6 +95,26 @@ class ChatMessageRenderWorkerPool {
         this.#observeReadinessFailure('Worker resource update failed');
     }
 
+    async forgetConversation(conversationId: string): Promise<void> {
+        const normalizedConversationId = assertNonEmptyString(conversationId, 'Conversation id');
+        for (const waiting of this.#waitingRenderRequests.values()) {
+            if (waiting.conversationId === normalizedConversationId) waiting.cancelled = true;
+        }
+        this.#requestQueue.cancelConversationRequests(normalizedConversationId);
+        await Promise.all(
+            this.#workers.map(async (worker, workerIndex) => {
+                if (!worker) return;
+                try {
+                    await worker.ready;
+                    if (this.#workers[workerIndex] !== worker) return;
+                    await this.#requestQueue.dispatchToWorker({ workerIndex, payload: { type: 'forgetConversation', requestId: generateSecureId(), conversationId: normalizedConversationId }, signal: null });
+                } catch (error) {
+                    if (this.#workers[workerIndex] === worker && worker.isReady) throw ensureError(error);
+                }
+            })
+        );
+    }
+
     #observeReadinessFailure(context: string): void {
         void this.#resourcesReady.catch((error) => {
             errorHandler.debug('ChatRenderWorkerPool', context, ensureError(error));
@@ -105,6 +127,7 @@ class ChatMessageRenderWorkerPool {
             type: 'renderAssistantBodyFromMessage',
             requestId: generateSecureId(),
             ...createRenderMessageCommonFields(inputArguments),
+            groupSimilarActivities: inputArguments.groupSimilarActivities,
             suppressAssistantActivityWidgets: inputArguments.suppressAssistantActivityWidgets
         };
         return this.#submitRenderRequest(payload, inputArguments.context, signal);
@@ -129,7 +152,22 @@ class ChatMessageRenderWorkerPool {
     }
 
     #submitRenderRequest(payload: WorkerRequest, context: RenderContext, signal: AbortSignal | null): Promise<{ html: string; context: RenderContext }> {
-        return this.#submitHtmlRequest(payload, signal).then((html) => ({ html, context }));
+        if (signal?.aborted) return Promise.reject(createAbortError('Chat render worker request aborted'));
+        const waiting = { conversationId: context.conversationId.trim(), cancelled: false };
+        this.#waitingRenderRequests.set(payload.requestId, waiting);
+        return this.#resourcesReady
+            .then(
+                () => {
+                    this.#waitingRenderRequests.delete(payload.requestId);
+                    if (waiting.cancelled) throw createAbortError('Chat render conversation was deleted');
+                    return this.#requestQueue.enqueue({ payload, signal });
+                },
+                (error) => {
+                    this.#waitingRenderRequests.delete(payload.requestId);
+                    throw ensureError(error);
+                }
+            )
+            .then((html) => ({ html, context }));
     }
 
     #submitHtmlRequest(payload: WorkerRequest, signal: AbortSignal | null): Promise<string> {

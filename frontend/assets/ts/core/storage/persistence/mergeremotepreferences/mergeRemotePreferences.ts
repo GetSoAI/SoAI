@@ -27,6 +27,7 @@ const mergeRemotePreferences = (context: MergeRemoteContext, remote: JsonValue |
     const oldHiddenSidebarPages = context.cache.ui.hiddenSidebarPages.slice();
     const oldShowMainStatusIndicator = context.cache.ui.showMainStatusIndicator;
     const oldCodeRecognitionEnabled = context.cache.ui.codeRecognitionEnabled;
+    const oldFirstDay = context.cache.ui.firstDayOfWeek;
     const oldClockPreferences = readClockPreferenceState(context.cache.ui);
     const merged = parseStorageCache(remote, {
         clone: context.clone,
@@ -35,7 +36,8 @@ const mergeRemotePreferences = (context: MergeRemoteContext, remote: JsonValue |
         normalizeLimit: context.normalizeLimit,
         normalizeZoom: context.normalizeZoom,
         preserveDefaultMisc: true,
-        rejectUnknownKeys: true
+        rejectUnknownKeys: true,
+        retainedSidebarHiddenPages: context.cache.ui.hiddenSidebarPages
     });
 
     context.cache.ui = merged.ui;
@@ -66,12 +68,13 @@ const mergeRemotePreferences = (context: MergeRemoteContext, remote: JsonValue |
         applyTheme: context.applyTheme,
         effects: {
             bodyClass: context.bodyClass,
-            setGlassDisabled: context.setGlassDisabled,
+            setDocumentModeClass: context.setDocumentModeClass,
             setAttr: context.setAttr
         }
     });
     context.ensureMainState();
 
+    if (oldFirstDay !== ui.firstDayOfWeek) dispatch(CHANGED_EVENTS.firstDayOfWeek);
     const newClockPreferences = readClockPreferenceState(ui);
     if (!clockPreferenceStatesEqual(oldClockPreferences, newClockPreferences)) {
         dispatchClockPreferenceChanged(newClockPreferences);

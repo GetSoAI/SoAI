@@ -144,7 +144,6 @@ const loadHeaderIcons = async (context: HeaderIconLoadContext): Promise<void> =>
     }
 
     const targets = createHeaderIconTargets({
-        searchContainer: context.getDom('searchContainer'),
         searchButton: context.getDom('searchButton'),
         notificationButton: context.getDom('notificationButton'),
         settingsButton: context.getDom('settingsButton'),

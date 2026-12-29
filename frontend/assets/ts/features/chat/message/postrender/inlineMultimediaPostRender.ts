@@ -23,7 +23,7 @@ const prepareInlineMultimediaForPostRender = (inputArguments: { container: HTMLE
         if (!mayContainEnabledInlineMultimediaWork(inputArguments.container, allowImplicitRemoteUrlCards)) {
             return;
         }
-        const feedbackRecorder = createInlineMultimediaPreviewFeedbackRecorder(inputArguments.assistantMessage);
+        const feedbackRecorder = createInlineMultimediaPreviewFeedbackRecorder(() => inputArguments.assistantMessage);
         inputArguments.enhancer.prime(inputArguments.container, feedbackRecorder, {
             allowImplicitRemoteUrlCards
         });

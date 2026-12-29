@@ -5,14 +5,19 @@ from __future__ import annotations
 
 import os
 import re
+from errno import EBUSY, EINVAL
+from functools import partial
 
+from core.errors.exception_logging import log_handled_exception
 from core.errors.exceptions import StateError, ValidationError
 from core.filesystem.open_files import open_text
 from core.hardware.gpu_identity_normalization import normalize_observed_full_pci_bdf
 from core.hardware.gpu_settings_contract import GPU_DIRECT_SETTING_FIELDS
+from core.logging.trace import get_logger
 from core.system.protocols import CommandExecutorProtocol
 from core.types.json import JSONDict
 from hardware.gpu_inventory.drm_physical_observations import parse_drm_uevent
+from hardware.gpu_inventory.memory_metrics import bytes_to_mebibytes, memory_percent_used
 from hardware.gpu_inventory.sysfs_metrics import (
     read_hwmon_scaled,
     read_sysfs_metric,
@@ -23,6 +28,9 @@ from hardware.vendors.amd.radeontop_telemetry import read_radeontop_telemetry
 
 __all__ = ("read_amd_sysfs_telemetry", "read_radeon_control_facilities")
 DRM_SYSFS_ROOT = "/sys/class/drm"
+LOGGER_NAME = "SoAI.hardware.vendors.sysfs_telemetry"
+OPERATION_HARDWARE_AMD_SYSFS_MEMORY_USAGE = "hardware.amd.sysfs.memory_usage"
+AMD_SYSFS_UNAVAILABLE_ERRNOS = (EBUSY,)
 
 
 def read_amd_sysfs_telemetry(pci_bdf: str, executor: CommandExecutorProtocol) -> JSONDict | None:
@@ -32,8 +40,11 @@ def read_amd_sysfs_telemetry(pci_bdf: str, executor: CommandExecutorProtocol) ->
     device_path = _find_drm_device_path(canonical)
     if device_path is None:
         return None
-    telemetry = _read_device_telemetry(device_path)
-    if os.path.basename(os.path.realpath(os.path.join(device_path, "driver"))) == "radeon":
+    legacy_radeon = (
+        os.path.basename(os.path.realpath(os.path.join(device_path, "driver"))) == "radeon"
+    )
+    telemetry = _read_device_telemetry(device_path, legacy_radeon=legacy_radeon)
+    if legacy_radeon:
         try:
             tool_metrics = read_radeontop_telemetry(DRM_SYSFS_ROOT, canonical, executor)
         except (OSError, StateError, ValidationError) as exception:
@@ -46,10 +57,7 @@ def read_amd_sysfs_telemetry(pci_bdf: str, executor: CommandExecutorProtocol) ->
             for field, value in tool_metrics.items():
                 if field not in telemetry:
                     telemetry[field] = value
-    if (
-        "memory_total_bytes" not in telemetry
-        and os.path.basename(os.path.realpath(os.path.join(device_path, "driver"))) == "radeon"
-    ):
+    if legacy_radeon and "memory_total_bytes" not in telemetry:
         try:
             capacity = read_radeon_memory_capacity(device_path, canonical)
         except (OSError, StateError, ValidationError) as exception:
@@ -102,13 +110,24 @@ def _is_drm_card_node(entry_name: str) -> bool:
     return bool(suffix) and suffix.isdigit()
 
 
-def _read_device_telemetry(device_path: str) -> JSONDict:
+def _read_device_telemetry(device_path: str, *, legacy_radeon: bool) -> JSONDict:
     telemetry: JSONDict = {}
-    utilization = read_sysfs_metric(os.path.join(device_path, "gpu_busy_percent"))
-    temperature = read_hwmon_scaled(device_path, "temp1_input", divisor=1000.0)
-    power = read_hwmon_scaled(device_path, "power1_average", divisor=1_000_000.0)
+    read_hwmon = partial(read_hwmon_scaled, device_path)
+    power_gated_errnos = (
+        (*AMD_SYSFS_UNAVAILABLE_ERRNOS, EINVAL) if legacy_radeon else AMD_SYSFS_UNAVAILABLE_ERRNOS
+    )
+    utilization = read_sysfs_metric(
+        os.path.join(device_path, "gpu_busy_percent"),
+        unavailable_errnos=AMD_SYSFS_UNAVAILABLE_ERRNOS,
+    )
+    temperature = read_hwmon("temp1_input", divisor=1000.0, unavailable_errnos=power_gated_errnos)
+    power = read_hwmon(
+        "power1_average", divisor=1_000_000.0, unavailable_errnos=AMD_SYSFS_UNAVAILABLE_ERRNOS
+    )
     if power is None:
-        power = read_hwmon_scaled(device_path, "power1_input", divisor=1_000_000.0)
+        power = read_hwmon(
+            "power1_input", divisor=1_000_000.0, unavailable_errnos=AMD_SYSFS_UNAVAILABLE_ERRNOS
+        )
     if utilization is not None and 0 <= utilization <= 100:
         telemetry["core_utilization_percent"] = utilization
     if temperature is not None:
@@ -117,16 +136,22 @@ def _read_device_telemetry(device_path: str) -> JSONDict:
         telemetry["avg_power_watts"] = power
         telemetry["max_power_watts"] = power
         telemetry["power_draw_watts"] = power
-    capacity = read_sysfs_metric(os.path.join(device_path, "mem_info_vram_total"))
-    if capacity is not None and capacity > 0 and capacity.is_integer():
-        telemetry["memory_total_bytes"] = int(capacity)
-    for sensor, state_file, field in (
-        ("freq1_input", "pp_dpm_sclk", "core_clock_mhz"),
-        ("freq2_input", "pp_dpm_mclk", "mem_clock_mhz"),
+    power_limit = read_hwmon(
+        "power1_cap", divisor=1_000_000.0, unavailable_errnos=AMD_SYSFS_UNAVAILABLE_ERRNOS
+    )
+    if power_limit is not None and power_limit > 0:
+        telemetry["power_limit_watts"] = power_limit
+    telemetry.update(_read_device_memory(device_path))
+    for sensor, state_file, field, unavailable_errnos in (
+        ("freq1_input", "pp_dpm_sclk", "core_clock_mhz", power_gated_errnos),
+        ("freq2_input", "pp_dpm_mclk", "mem_clock_mhz", AMD_SYSFS_UNAVAILABLE_ERRNOS),
     ):
-        frequency = read_hwmon_scaled(device_path, sensor, divisor=1_000_000.0)
+        frequency = read_hwmon(sensor, divisor=1_000_000.0, unavailable_errnos=unavailable_errnos)
         if frequency is None:
-            states = read_sysfs_text(os.path.join(device_path, state_file))
+            states = read_sysfs_text(
+                os.path.join(device_path, state_file),
+                unavailable_errnos=AMD_SYSFS_UNAVAILABLE_ERRNOS,
+            )
             active = (
                 re.findall(r"^\s*[0-9]+:\s*([0-9]+)Mhz\s*\*\s*$", states, re.MULTILINE)
                 if states is not None
@@ -136,10 +161,42 @@ def _read_device_telemetry(device_path: str) -> JSONDict:
                 frequency = float(active[0])
         if frequency is not None and frequency >= 0:
             telemetry[field] = frequency
-    fan_rpm = read_hwmon_scaled(device_path, "fan1_input", divisor=1.0)
+    fan_unavailable_errnos = (*AMD_SYSFS_UNAVAILABLE_ERRNOS, EINVAL)
+    fan_rpm = read_hwmon("fan1_input", divisor=1.0, unavailable_errnos=fan_unavailable_errnos)
     if fan_rpm is not None and fan_rpm >= 0:
         telemetry["fan_rpm"] = fan_rpm
+    fan_pwm = read_hwmon("pwm1", divisor=1.0, unavailable_errnos=fan_unavailable_errnos)
+    if fan_pwm is not None and fan_pwm.is_integer() and 0 <= fan_pwm <= 255:
+        telemetry["fan_speed"] = fan_pwm * 100 / 255
     return telemetry
+
+
+def _read_device_memory(device_path: str) -> JSONDict:
+    capacity = read_sysfs_metric(
+        os.path.join(device_path, "mem_info_vram_total"),
+        unavailable_errnos=AMD_SYSFS_UNAVAILABLE_ERRNOS,
+    )
+    if capacity is None or capacity <= 0 or not capacity.is_integer():
+        return {}
+    memory: JSONDict = {"memory_total_bytes": int(capacity)}
+    try:
+        used = read_sysfs_metric(
+            os.path.join(device_path, "mem_info_vram_used"),
+            unavailable_errnos=AMD_SYSFS_UNAVAILABLE_ERRNOS,
+        )
+    except OSError as exception:
+        log_handled_exception(
+            get_logger(LOGGER_NAME),
+            exception,
+            message="Optional AMD sysfs VRAM usage is unavailable.",
+            operation=OPERATION_HARDWARE_AMD_SYSFS_MEMORY_USAGE,
+            level="trace",
+        )
+    else:
+        if used is not None and 0 <= used <= capacity and used.is_integer():
+            memory["memory_used_mb"] = bytes_to_mebibytes(int(used))
+            memory["percent_used"] = memory_percent_used(used, capacity)
+    return memory
 
 
 def read_radeon_control_facilities(pci_bdf: str) -> dict[str, bool]:

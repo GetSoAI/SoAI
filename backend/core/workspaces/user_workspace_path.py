@@ -3,13 +3,22 @@
 
 from __future__ import annotations
 
+import os
 import posixpath
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from core.errors.exceptions import StateError, ValidationError
+from core.errors.exceptions import SoAITimeoutError, StateError, ValidationError
+from core.files.anchored_directory import (
+    ensure_anchored_directory,
+    read_anchored_workspace_identity,
+)
+from core.files.protected_subtrees import require_unprotected_file_path
 from core.files.workspace_path import (
     create_workspace_directory,
+    resolve_existing_workspace_directory,
     resolve_workspace_real_path,
     validate_workspace_directory_exists,
 )
@@ -18,6 +27,8 @@ from core.users.user_id import require_strict_user_id
 from core.users.username import require_canonical_username
 
 if TYPE_CHECKING:
+    from core.concurrency.deadlines import MonotonicDeadline
+    from core.concurrency.protocols import AsyncLockRegistryProtocol
     from core.files.protocols import FilesPathResolverProtocol
     from core.types.json import JSONDict, JSONValue
 
@@ -33,6 +44,7 @@ __all__ = (
     "resolve_user_workspace_access",
     "resolve_user_record_workspace_access",
     "resolve_user_workspace_update",
+    "user_workspace_gate",
 )
 
 
@@ -125,7 +137,9 @@ def resolve_user_workspace_access(
         owner_user_id=normalized_user_id,
     )
     workspace_real_path = resolve_workspace_real_path(files, workspace_path)
-    if workspace_path == normalized_default:
+    if workspace_path == normalized_default or workspace_real_path == os.path.abspath(
+        files.resolve_path(normalized_default)
+    ):
         create_workspace_directory(workspace_real_path)
     else:
         validate_workspace_directory_exists(workspace_real_path)
@@ -153,6 +167,9 @@ def resolve_user_workspace_update(
     default_workspace_path: str,
     requested_value: str | None,
     require_existing_directory: bool,
+    create_managed_directory: bool = True,
+    protected_paths: tuple[str, ...] = (),
+    deadline: MonotonicDeadline | None = None,
 ) -> UserWorkspaceUpdate:
     requested_root = normalize_workspace_path_update(requested_value)
     workspace_path = (
@@ -161,11 +178,39 @@ def resolve_user_workspace_update(
         else requested_root
     )
     workspace_real_path = resolve_workspace_real_path(files, workspace_path)
-    if requested_root is None:
-        create_workspace_directory(workspace_real_path)
+    require_unprotected_file_path(
+        workspace_real_path, protected_paths, operation="file_explorer.workspace_scope"
+    )
+    if requested_root is None and create_managed_directory:
+        ancestor = workspace_real_path
+        while not os.path.lexists(ancestor):
+            parent = os.path.dirname(ancestor)
+            if ancestor == parent:
+                raise ValidationError("The managed workspace has no accessible parent.")
+            ancestor = parent
+        ancestor = resolve_existing_workspace_directory(ancestor)
+        identity = read_anchored_workspace_identity(ancestor, deadline=deadline)
+        ensure_anchored_directory(
+            ancestor,
+            workspace_real_path,
+            deadline=deadline,
+            expected_root_identity=(identity.device, identity.inode),
+        )
     elif require_existing_directory:
         validate_workspace_directory_exists(workspace_real_path)
     return UserWorkspaceUpdate(
         workspace_path=workspace_path,
         workspace_real_path=workspace_real_path,
     )
+
+
+@asynccontextmanager
+async def user_workspace_gate(
+    locks: AsyncLockRegistryProtocol[int], user_id: int, deadline: MonotonicDeadline
+) -> AsyncGenerator[None]:
+    if deadline.expired():
+        raise SoAITimeoutError("The account workspace is busy. Try again.")
+    async with locks.bounded_lock(user_id, deadline.remaining_seconds()) as result:
+        if not result.acquired or deadline.expired():
+            raise SoAITimeoutError("The account workspace is busy. Try again.")
+        yield

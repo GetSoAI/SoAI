@@ -32,12 +32,11 @@ from features.api.routes.file_explorer.upload_transfer.streaming.single import (
     handle_streaming_file_upload,
 )
 from features.api.runtime.access_dependencies import require_action_dependencies
+from features.api.runtime.archive_download_response import prepare_archive_download_response
 from features.api.runtime.audit import log_audit_event
 from features.api.runtime.container.api_routers import ApiRouters
 from features.api.runtime.context import ApiContext, resolve_api_context
 from features.api.runtime.current_user import CurrentUser, get_current_user
-from features.api.runtime.request_disconnect import run_with_request_disconnect_watch
-from features.api.runtime.temporary_file_response import TemporaryFileResponse
 from features.file_explorer.path_resolution import resolve_download_real_path
 
 if TYPE_CHECKING:
@@ -45,6 +44,7 @@ if TYPE_CHECKING:
     from features.api.routes.file_explorer.route_scope_context import (
         FileExplorerDownloadScopeContext,
     )
+    from features.api.runtime.temporary_file_response import TemporaryFileResponse
 
 __all__ = ("register_routes",)
 
@@ -66,13 +66,7 @@ async def _create_archive_response(
             cancellation_event,
         )
 
-    result = await run_with_request_disconnect_watch(request, create_archive)
-    return TemporaryFileResponse(
-        result.archive_path,
-        expected_identity=result.identity,
-        filename=result.download_filename,
-        media_type="application/zip",
-    )
+    return await prepare_archive_download_response(request, create_archive)
 
 
 def register_routes(routers: ApiRouters) -> None:

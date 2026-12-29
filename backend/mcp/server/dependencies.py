@@ -16,6 +16,7 @@ from core.attachments.protocols_database import (
 from core.browser.playwright_session_resources import PlaywrightSessionResources
 from core.calendar.protocols import CalendarServiceProtocol
 from core.concurrency.bounded_blocking import BoundedBlockingPool
+from core.concurrency.path_tree_lock import AsyncPathTreeLock
 from core.config.protocols import ConfigProtocol
 from core.conversations.protocols_database_agents import (
     DatabaseAgentEventSequencesProtocol,
@@ -51,6 +52,7 @@ from core.licensing.protocols import LicensingStatusProtocol
 from core.mail.protocols import MailServiceProtocol
 from core.mcp.protocols_main import MCPRemoteProtocol
 from core.mcp.protocols_storage import DatabaseMemoryProtocol
+from core.media.vision_preparation_async import VisionPreparationResources
 from core.metrics.protocols import MetricsManagerProtocol
 from core.notifications.protocols import ConversationAttentionCoordinatorProtocol
 from core.notifications.protocols_database import DatabaseNotificationsProtocol
@@ -92,7 +94,14 @@ __all__ = ("MCPServerDependencies",)
 
 @dataclass(frozen=True, slots=True)
 class MCPServerDependencies(MCPSharedPersistence):
+    protected_paths: tuple[str, ...]
+    file_content_pool: BoundedBlockingPool
+    vision_preparation: VisionPreparationResources
+    database_path: str
+    mutation_locks: AsyncPathTreeLock
     numeric_math_pool: BoundedBlockingPool
+    random_generation_pool: BoundedBlockingPool
+    ripgrep_setup_pool_factory: Callable[[], BoundedBlockingPool]
     playwright_sessions: PlaywrightSessionResources
     config: ConfigProtocol
     licensing_status: LicensingStatusProtocol
@@ -156,11 +165,19 @@ class MCPServerDependencies(MCPSharedPersistence):
         [ComponentFactoryInputs, Callable[[], Coroutine[None, None, None]]],
         MCPServerComponents,
     ]
+    symbolic_preparation_pool_factory: Callable[[], BoundedBlockingPool] | None = None
 
     def __post_init__(self) -> None:
         require_dependencies(
             owner="MCPServerDependencies",
+            protected_paths=self.protected_paths,
+            file_content_pool=self.file_content_pool,
+            vision_preparation=self.vision_preparation,
+            database_path=self.database_path,
+            mutation_locks=self.mutation_locks,
             numeric_math_pool=self.numeric_math_pool,
+            random_generation_pool=self.random_generation_pool,
+            ripgrep_setup_pool_factory=self.ripgrep_setup_pool_factory,
             playwright_sessions=self.playwright_sessions,
             active_client_context=self.active_client_context,
             active_task_context=self.active_task_context,

@@ -24,6 +24,7 @@ from core.openai.internal_message_metadata import (
     SOAI_MESSAGE_TYPE_FIELD,
     has_internal_message_type,
 )
+from core.openai.pinned_prefix import split_leading_pinned_prefix
 from core.types.json import JSONDict
 
 __all__ = (
@@ -104,21 +105,16 @@ def rebuild_injected_prompt_messages(
     prune_injected_prompt_messages(messages)
     ordered_messages = [
         mode_message,
-        todo_state_message,
         workspace_context_message,
         path_hints_message,
-        subagent_state_message,
         tool_context_message,
         capability_policies_message,
         tool_hints_message,
         agents_message,
+        subagent_state_message,
+        todo_state_message,
     ]
-    insert_at = 0
-    for index, existing in enumerate(messages):
-        if not isinstance(existing, dict):
-            continue
-        if existing.get("role") in OPENAI_PINNED_ROLES:
-            insert_at = index + 1
+    insert_at = len(split_leading_pinned_prefix(messages)[0])
     for injected in ordered_messages:
         if injected is None:
             continue

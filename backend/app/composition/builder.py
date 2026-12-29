@@ -19,6 +19,9 @@ from core.concurrency.bounded_blocking import create_bounded_thread_pool
 from core.errors.exceptions import StateError
 from core.logging.trace import get_logger
 from core.timing.monotonic import monotonic_ms
+from features.api.runtime.conversation_background_activity import (
+    subscribe_conversation_background_activity,
+)
 
 __all__ = ("ApplicationAssemblyBuilder",)
 
@@ -66,6 +69,11 @@ class ApplicationAssemblyBuilder:
                 config=bootstrap_state.configuration_services.config,
                 event_bus=bootstrap_state.event_bus,
             )
+            subscribe_conversation_background_activity(
+                event_bus=bootstrap_state.event_bus,
+                task_queries=bootstrap_state.task_registry_queries,
+                chat_stream_registry=api_runtime_singletons.chat_stream_registry,
+            )
             restart_requester = (
                 bootstrap_state.runtime_foundation.runtime_state.system_restart_requester
             )
@@ -93,6 +101,8 @@ class ApplicationAssemblyBuilder:
             service_composition = await build_application_services(
                 bootstrap_state=bootstrap_state,
                 logs_export_pool=logs_export_pool,
+                file_content_pool=api_runtime_singletons.file_content_pool,
+                user_workspace_locks=api_runtime_singletons.user_workspace_locks,
                 updater_module_dependencies=self.module_dependencies.updater,
                 lifecycle_logger=self.lifecycle_logger,
                 startup_timings=self.startup_timings,
@@ -116,6 +126,9 @@ class ApplicationAssemblyBuilder:
                 runtime=bootstrap_state.runtime_foundation.runtime_state,
                 api_runtime_singletons=api_runtime_singletons,
                 services=ApplicationServices(
+                    studio_submission=service_composition.studio_submission,
+                    studio_artifacts=service_composition.studio_artifacts,
+                    studio_deletion=service_composition.studio_deletion,
                     configuration=bootstrap_state.configuration_services,
                     infrastructure=service_composition.infrastructure_services,
                     licensing=licensing_services,

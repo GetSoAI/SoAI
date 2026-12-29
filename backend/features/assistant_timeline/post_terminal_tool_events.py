@@ -20,6 +20,9 @@ from features.assistant_timeline.tool_events_state import (
 from features.assistant_timeline.tool_live_update_publishing import (
     publish_tool_call_live_update_for_runtime,
 )
+from features.assistant_timeline.tool_output_delta_publishing import (
+    publish_pending_tool_output_locked,
+)
 from features.assistant_timeline.tool_payload_state import (
     record_latest_tool_payload_locked,
 )
@@ -105,6 +108,12 @@ async def handle_post_terminal_tool_event_locked(
             started_at_ms=started_at_ms,
         )
         return True
+    await publish_pending_tool_output_locked(
+        event_bus=event_bus,
+        runtime=runtime,
+        database_tool_calls=database_tool_calls,
+        call_id=call_id,
+    )
     await publish_completed_tool_live_update_locked(
         event_bus=event_bus,
         runtime=runtime,

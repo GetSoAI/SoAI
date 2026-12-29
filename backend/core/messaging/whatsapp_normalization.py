@@ -8,13 +8,13 @@ from typing import TYPE_CHECKING
 from core.messaging.inbound_content import (
     bounded_trimmed_text,
     provider_epoch_seconds_ms,
-    trimmed_text,
 )
 from core.messaging.ingress_models import (
     MessagingMediaDescriptor,
     NormalizedMessagingEvent,
     normalize_messaging_receipt_status,
 )
+from core.validation.strings import coerce_optional_trimmed_str
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -42,7 +42,7 @@ def _principal_id(value_payload: JSONDict) -> str | None:
 
 
 def _message_text(message: JSONDict) -> str:
-    message_type = trimmed_text(message.get("type"))
+    message_type = coerce_optional_trimmed_str(message.get("type"))
     typed_payload = message.get(message_type or "")
     if message_type == "text" and isinstance(typed_payload, dict):
         return bounded_trimmed_text(typed_payload.get("body"), WHATSAPP_MAX_TEXT_LENGTH) or ""
@@ -58,7 +58,7 @@ def _message_text(message: JSONDict) -> str:
 
 
 def _message_media(message: JSONDict) -> tuple[MessagingMediaDescriptor, ...]:
-    message_type = trimmed_text(message.get("type"))
+    message_type = coerce_optional_trimmed_str(message.get("type"))
     if message_type not in {"image", "document", "audio", "video", "sticker"}:
         return ()
     typed_payload = message.get(message_type)

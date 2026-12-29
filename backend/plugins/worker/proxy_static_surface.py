@@ -23,6 +23,7 @@ class ProxyPluginStaticSurface:
     REQUIRED_SOAI_VERSION: str = ""
     MODEL_REPOSITORY: str | None = None
     MODEL_TYPES: tuple[str, ...] = ()
+    MODEL_DISCOVERY: Mapping[str, JSONValue] | None = None
     WEBSITE_BACKEND: str | None = None
     LICENSE_MANAGED_BACKEND: str | None = None
     MAX_CONCURRENT_REQUESTS: int | None = None
@@ -34,6 +35,8 @@ class ProxyPluginStaticSurface:
     LOCAL_RESOURCES: bool = False
     LOCAL_MODELS: bool = False
     PERSISTENT: bool = False
+    STARTS_BACKEND_ON_DEMAND: bool = False
+    SUPPORTS_BACKEND_INSTALL_REBOOT: bool = False
     SUPPORTS_BACKEND_INSTALLATION: bool = False
     SUPPORTS_BACKEND_PROCESS_TRACKING: bool = False
     SUPPORTS_CONFIGURATION: bool = False

@@ -40,7 +40,10 @@ from hardware.gpu_tuning.control_saved_state_authority import (
 from hardware.gpu_tuning.dirty_shutdown_flag import establish_gpu_dirty_marker_receipt
 from hardware.gpu_tuning.native_control_results import reduce_gpu_control_result
 from hardware.gpu_tuning.native_startup_reconciliation import validate_startup_record_promotion
-from hardware.gpu_tuning.startup_scope_accounting import require_complete_startup_accounting
+from hardware.gpu_tuning.startup_scope_accounting import (
+    require_complete_startup_accounting,
+    same_startup_physical_device,
+)
 from hardware.gpu_tuning.startup_scope_types import GPUStartupRecordedGoal, GPUStartupScopePolicy
 from hardware.presets.slot_format import decode_gpu_slot_payload
 from hardware.presets.slot_storage import serialize_gpu_slot_write_bytes
@@ -95,13 +98,12 @@ def commit_startup_legacy_state(
         require_complete_recovery_checkpoint(selected, owned_result)
         if not reduction.persistence_eligible:
             raise ValidationError("GPU startup user commit requires complete native target proof.")
-        if owned_record.legacy_commit is not None:
-            if control_state_digest(read.payload, owned_record.device_id) != (
-                owned_record.legacy_commit.completed_control_state_digest
-            ):
-                raise ValidationError("GPU committed startup saved authority changed.")
+        if (
+            owned_record.legacy_commit is not None
+            and control_state_digest(read.payload, owned_record.device_id)
+            == owned_record.legacy_commit.completed_control_state_digest
+        ):
             return None
-        require_saved_control_authority(read.payload, selected)
         completed_at = utc_now_iso()
         payload = copy.deepcopy(read.payload)
         apply_verified_user_state(payload, selected, completed_at)
@@ -161,7 +163,7 @@ def reconcile_startup_legacy_state(
             candidate.record, GPUStartupRecoveryRecord | GPUStartupLegacyRecoveryRecord
         ):
             raise ValidationError("GPU legacy durability requires its retained startup slot.")
-        if candidate.record.legacy_commit is not None or candidate.committed_at is None:
+        if candidate.committed_at is None:
             raise ValidationError("GPU legacy durability requires its exact intermediate commit.")
         legacy = candidate.record.legacy_record
         original = replace(
@@ -237,7 +239,8 @@ def promote_startup_recovery(
         for row in scope.recorded
         if row.goal == GPUStartupRecordedGoal.ORIGINAL
         and row.record.operation_id == record.original_record.operation_id
-        and row.target == target
+        and row.target is not None
+        and same_startup_physical_device(row.target, target)
     )
     legacy = (
         tuple(

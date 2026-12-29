@@ -19,6 +19,7 @@ from core.events.types_plugins import (
     RequestPluginEnableCommand,
     RequestPluginStopAndWaitCommand,
     StopAllPluginsCommand,
+    UnloadIdleModelsCommand,
 )
 from core.events.types_system import ConfigReloadedEvent
 from core.logging.trace import get_logger
@@ -41,6 +42,7 @@ from orchestrator.control.plugin_queue_purge_dependencies import (
 )
 from orchestrator.control.plugin_scheduler_work import schedule_work_items
 from orchestrator.control.shutdown_stop_all import execute_shutdown_stop_all
+from orchestrator.lifecycle.runtime_mutation_commands import RuntimeMutationStopRequest
 
 __all__ = (
     "handle_clear_quarantine",
@@ -54,9 +56,37 @@ __all__ = (
     "handle_plugin_stop_and_wait",
     "handle_plugin_stopped",
     "handle_stop_all_plugins",
+    "handle_unload_idle_models",
 )
 
 LOGGER_NAME = "SoAI.orchestrator.control.plugin_commands"
+
+
+async def handle_unload_idle_models(
+    event: Event,
+    *,
+    deps: OrchestratorPluginCommandDependencies,
+) -> None:
+    if (
+        not isinstance(event, UnloadIdleModelsCommand)
+        or await deps.queue.tracking.has_pending_tasks()
+    ):
+        return
+    candidates = await deps.lifecycle.watchers.get_idle_plugins_with_timestamps()
+    for plugin_name, idle_since in candidates:
+        if (
+            idle_since <= event.idle_before
+            and not deps.orchestrator.plugin_manager.lifecycle.download_keeps_engine_running(
+                plugin_name
+            )
+        ):
+            await deps.lifecycle.runtime_mutations.submit_stop_plugin(
+                RuntimeMutationStopRequest(
+                    plugin_name=plugin_name,
+                    reason="Model inactivity timeout",
+                    expected_idle_since=idle_since,
+                )
+            )
 
 
 async def handle_stop_all_plugins(
@@ -93,6 +123,11 @@ async def handle_stop_all_plugins(
         terminal_status="cancelled" if initiator == "shutdown" else "failed",
     )
     all_states = await deps.orchestrator.state_aggregator.get_all_plugin_states()
+    if initiator != "shutdown":
+        for plugin_name in all_states:
+            await deps.orchestrator.plugin_manager.lifecycle.cancel_running_model_downloads(
+                plugin_name, fail_reason
+            )
     plugins_to_stop = [
         name for name, data in all_states.items() if data.get("status") not in NON_STOPPABLE_STATES
     ]

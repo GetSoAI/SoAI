@@ -8,21 +8,32 @@ import time
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
+from core.concurrency.cancellation_cleanup import cancellation_cleanup
+from core.concurrency.deadlines import deadline_after
+from core.concurrency.ephemeral_tasks import create_ephemeral_task
+from core.concurrency.task_finalization import cancel_and_await_task
 from core.errors.exceptions import ValidationError
 from core.mcp.argument_presence import (
     argument_is_blank_placeholder,
     argument_is_zero_number_placeholder,
     get_effective_optional_argument,
 )
+from core.timing.constants import RESPONSIVE_TIMEOUT_SEC
+from core.timing.datetime_conversion import datetime_to_epoch_ms
 from core.timing.formatting import (
     datetime_to_utc_iso,
     parse_iso_datetime_preserve_timezone,
     utc_now,
 )
 from core.timing.timezones import resolve_zoneinfo_required
+from core.validation.epoch import is_unix_epoch_ms
 from mcp.tools.argument_fields import reject_unexpected_parameters
 from mcp.tools.error import MCPToolError
 from mcp.tools.internal_protocols import MCPUtilityToolsProtocol
+from mcp.tools.tool_call_row_scope import (
+    active_tool_call_lacks_persisted_row,
+    publish_running_tool_result,
+)
 from mcp.tools.wait_policy import MAX_WAIT_SECONDS
 
 if TYPE_CHECKING:
@@ -31,6 +42,56 @@ if TYPE_CHECKING:
 __all__ = ("tool_wait",)
 
 _ALLOWED_KEYS: frozenset[str] = frozenset({"seconds", "until", "timezone", "reason"})
+
+
+async def _sleep_wait(seconds: float) -> float:
+    monotonic_start = time.monotonic()
+    if seconds > 0.0:
+        await asyncio.sleep(seconds)
+    return time.monotonic() - monotonic_start
+
+
+async def _wait_with_schedule(
+    utility_tools: MCPUtilityToolsProtocol,
+    seconds: float,
+    started: datetime,
+    target: datetime,
+    *,
+    scheduled: bool,
+) -> float:
+    if (
+        seconds <= 0.0
+        or utility_tools.active_tool_call_context.get(None) is None
+        or active_tool_call_lacks_persisted_row(utility_tools)
+    ):
+        return await _sleep_wait(seconds)
+    started_at_ms = datetime_to_epoch_ms(started)
+    ends_at_ms = datetime_to_epoch_ms(target)
+    if (
+        not is_unix_epoch_ms(started_at_ms)
+        or not is_unix_epoch_ms(ends_at_ms)
+        or ends_at_ms <= started_at_ms
+    ):
+        return await _sleep_wait(seconds)
+    publication_deadline = deadline_after(min(seconds, RESPONSIVE_TIMEOUT_SEC))
+    sleep = create_ephemeral_task(_sleep_wait(seconds), name="mcp.wait.sleep", log_exceptions=False)
+    try:
+        await publish_running_tool_result(
+            utility_tools,
+            "wait",
+            {
+                "wait_schedule": {
+                    "type": "until" if scheduled else "duration",
+                    "started_at_ms": started_at_ms,
+                    "ends_at_ms": ends_at_ms,
+                }
+            },
+            timeout=publication_deadline.remaining_seconds(),
+        )
+        return await sleep
+    finally:
+        if not sleep.done():
+            await cancellation_cleanup(cancel_and_await_task(sleep), propagate_cancellation=True)
 
 
 def _parse_until_datetime(until_value: str, timezone_name: str) -> datetime:
@@ -54,7 +115,7 @@ def _seconds_is_until_placeholder(value: JSONValue) -> bool:
     return argument_is_blank_placeholder(value) or argument_is_zero_number_placeholder(value)
 
 
-async def tool_wait(_utility_tools: MCPUtilityToolsProtocol, arguments: JSONDict) -> JSONDict:
+async def tool_wait(utility_tools: MCPUtilityToolsProtocol, arguments: JSONDict) -> JSONDict:
     reject_unexpected_parameters(arguments, _ALLOWED_KEYS)
 
     seconds_raw = get_effective_optional_argument(arguments, "seconds")
@@ -103,10 +164,9 @@ async def tool_wait(_utility_tools: MCPUtilityToolsProtocol, arguments: JSONDict
                 f"until is too far in the future; max wait is {MAX_WAIT_SECONDS} seconds (1 week)",
             )
 
-    monotonic_start = time.monotonic()
-    if requested_seconds > 0.0:
-        await asyncio.sleep(requested_seconds)
-    slept_seconds = time.monotonic() - monotonic_start
+    slept_seconds = await _wait_with_schedule(
+        utility_tools, requested_seconds, started, target, scheduled=has_until
+    )
     completed = utc_now()
     return {
         "requested_seconds": float(requested_seconds),

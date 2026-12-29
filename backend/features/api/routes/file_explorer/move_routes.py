@@ -44,6 +44,7 @@ def register_routes(routers: ApiRouters) -> None:
                 source,
                 destination,
                 overwrite=body.overwrite,
+                expected_sha256=body.expected_sha256,
             ),
             coerce_operation="file_explorer.move",
             log_message="Failed to move entry",

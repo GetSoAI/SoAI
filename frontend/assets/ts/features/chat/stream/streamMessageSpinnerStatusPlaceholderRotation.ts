@@ -2,13 +2,12 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { getRuntimeStateByMessageId, type SpinnerStatusState } from '@features/chat/stream/streamMessageSpinnerStatusState.ts';
-import { applyImmediateSpinnerStatusText } from '@features/chat/stream/streamMessageSpinnerStatusRuntimeState.ts';
-import { normalizeSpinnerStatusText, startFade } from '@features/chat/stream/streamMessageSpinnerStatusRuntimeTransition.ts';
+import { reconcileSpinnerStatusPreviewText } from '@features/chat/stream/streamMessageSpinnerStatusPreviewCooldown.ts';
 import { chooseNextKey, getStatusMessageText } from '@features/chat/stream/streamMessageSpinnerStatusText.ts';
 import { STREAM_SPINNER_HAS_PREVIEW_ATTRIBUTE, STREAM_SPINNER_PREVIEW_TEXT_ATTRIBUTE } from '@features/chat/stream/streamMessageSpinnerStatusAttributes.ts';
 import { hasRunningContextCompactionActivity, hasRunningWaitActivity } from '@features/chat/stream/streamMessageSpinnerStatusDomPolicy.ts';
 
-const PLACEHOLDER_ROTATION_INTERVAL_MS = 8_000;
+const PLACEHOLDER_ROTATION_INTERVAL_MS = 20_000;
 
 const clearPlaceholderRotationTimer = (state: SpinnerStatusState): void => {
     if (state.placeholderRotationTimer !== null && state.view !== null) {
@@ -27,7 +26,7 @@ const canRotatePlaceholder = (state: SpinnerStatusState): boolean => {
     if (actionsElement.getAttribute('data-message-streaming') !== 'true') {
         return false;
     }
-    if (actionsElement.getAttribute('data-user-input-required') === 'true') {
+    if (actionsElement.getAttribute('data-user-input-required') === 'true' || actionsElement.getAttribute('data-stream-spinner-writing') === 'true') {
         return false;
     }
     if (hasRunningContextCompactionActivity(messageRoot) || hasRunningWaitActivity(messageRoot)) {
@@ -38,7 +37,7 @@ const canRotatePlaceholder = (state: SpinnerStatusState): boolean => {
     return !hasPreview || previewText.length === 0;
 };
 
-const schedulePlaceholderRotation = (documentRef: Document, state: SpinnerStatusState): void => {
+const schedulePlaceholderRotation = (documentRef: Document, state: SpinnerStatusState, onCheckpoint: () => void): void => {
     if (state.placeholderRotationTimer !== null || state.view === null) {
         return;
     }
@@ -53,29 +52,19 @@ const schedulePlaceholderRotation = (documentRef: Document, state: SpinnerStatus
         }
         const nextKey = chooseNextKey(refreshed.placeholderKey);
         refreshed.placeholderKey = nextKey;
-        startFade(
-            refreshed,
-            getStatusMessageText(nextKey),
-            () => {
-                if (canRotatePlaceholder(refreshed)) {
-                    schedulePlaceholderRotation(documentRef, refreshed);
-                }
-            },
-            canRotatePlaceholder
-        );
+        onCheckpoint();
     }, PLACEHOLDER_ROTATION_INTERVAL_MS);
 };
 
-const reconcilePlaceholderRotation = (documentRef: Document, state: SpinnerStatusState): void => {
+const reconcilePlaceholderRotation = (documentRef: Document, state: SpinnerStatusState, onCheckpoint: () => void): void => {
     if (!canRotatePlaceholder(state)) {
         clearPlaceholderRotationTimer(state);
         return;
     }
     const placeholderText = getStatusMessageText(state.placeholderKey);
-    if (state.lastShownText !== normalizeSpinnerStatusText(placeholderText)) {
-        applyImmediateSpinnerStatusText(state, placeholderText);
-    }
-    schedulePlaceholderRotation(documentRef, state);
+    if (state.actionsElement === null) return;
+    reconcileSpinnerStatusPreviewText({ state, actionsElement: state.actionsElement, previewText: placeholderText, hasPreview: false, onCheckpoint });
+    schedulePlaceholderRotation(documentRef, state, onCheckpoint);
 };
 
 export { clearPlaceholderRotationTimer, reconcilePlaceholderRotation };

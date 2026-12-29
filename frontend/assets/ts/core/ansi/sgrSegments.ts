@@ -173,5 +173,26 @@ const parseAnsiSegments = (text: string): AnsiSegment[] => {
     return segments;
 };
 
-export { containsAnsi, formatTerminalControlCharacters, parseAnsiSegments };
+const terminalDisplayPrefixLength = (text: string, codeUnitEnd: number): number => {
+    for (const match of text.matchAll(ESCAPED_ESCAPE_PATTERN)) {
+        if (match.index >= codeUnitEnd) break;
+        if (match.index + match[0].length > codeUnitEnd) {
+            codeUnitEnd = match.index;
+            break;
+        }
+    }
+    const normalized = normalizeAnsiControlSequences(text);
+    let end = normalizeAnsiControlSequences(text.slice(0, codeUnitEnd)).length;
+    if (normalized[end - 1] === '\r' && normalized[end] === '\n') end -= 1;
+    for (const match of normalized.matchAll(CSI_PATTERN)) {
+        if (match.index >= end) break;
+        if (match.index + match[0].length > end) {
+            end = match.index;
+            break;
+        }
+    }
+    return parseAnsiSegments(normalized.slice(0, end)).reduce((length, segment) => length + formatTerminalControlCharacters(segment.text).length, 0);
+};
+
+export { containsAnsi, formatTerminalControlCharacters, parseAnsiSegments, terminalDisplayPrefixLength };
 export type { AnsiColor, AnsiSegment };

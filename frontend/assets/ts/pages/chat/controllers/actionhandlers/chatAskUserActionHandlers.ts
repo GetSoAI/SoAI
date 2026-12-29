@@ -63,18 +63,13 @@ const activateOtherAnswerMode = (questionRoot: HTMLElement): void => {
     optionalAskUserTextInput(questionRoot)?.focus();
 };
 
-const isMultiSelectModifierEvent = (event: Event): boolean => {
-    return event instanceof MouseEvent && (event.ctrlKey || event.metaKey);
-};
-
-const activatePredefinedAnswerMode = (questionRoot: HTMLElement, selectedOption: HTMLElement, event: Event): void => {
+const activatePredefinedAnswerMode = (questionRoot: HTMLElement, selectedOption: HTMLElement): void => {
     const multiSelect = questionRoot.getAttribute('data-multi-select') === 'true';
-    const useMultiSelectModifier = multiSelect && isMultiSelectModifierEvent(event);
     setOtherSelection(questionRoot, false);
     setCustomInputVisibility(questionRoot, false);
     clearCustomInput(questionRoot);
     updatePredefinedSelections(questionRoot, (predefinedOption) => {
-        if (!useMultiSelectModifier) {
+        if (!multiSelect) {
             return predefinedOption === selectedOption;
         }
         const isSelectedOption = predefinedOption === selectedOption;
@@ -101,7 +96,7 @@ const createChatAskUserActionHandlers = (host: ChatAskUserActionHandlersHost): R
                 activateOtherAnswerMode(questionRoot);
                 return;
             }
-            activatePredefinedAnswerMode(questionRoot, actionElement, event);
+            activatePredefinedAnswerMode(questionRoot, actionElement);
         },
         [CHAT_ACTIONS.ASK_USER_SUBMIT]: submitAction,
         [CHAT_ACTIONS.ASK_USER_CANCEL]: cancelAction

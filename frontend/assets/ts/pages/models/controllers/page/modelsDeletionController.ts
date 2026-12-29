@@ -1,6 +1,8 @@
 /* SoAI - Models page deletion controller [frontend/assets/ts/pages/models/controllers/page/modelsDeletionController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { resolveModelsItemCardId } from '@pages/models/controllers/modelsModelProperties.ts';
+import { getCatalogModel } from '@pages/models/state/modelDiscoveryState.ts';
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import { modelsPageConfig } from '@core/routing/pages/collections/collectionPageConfig.ts';
 import type { ResourceIncomingValue } from '@core/data/ClientDataHub.ts';
@@ -32,16 +34,17 @@ const createModelsDeleteDependencies = (dependencies: ModelsDeleteDependencies, 
         owner: dependencies.owner,
         getModelPlugin: (model) => modelProperties.getModelPlugin(model),
         isExternalProviderModel: (model) => modelProperties.isExternalProviderModel(model),
-        getCollectionItem: (identifier) => (dependencies.collections.runtime ? dependencies.collections.runtime.find(identifier) : null),
+        getCollectionItem: (identifier) => getCatalogModel(dependencies.collections.runtime?.find(identifier)),
         deleteVirtualModel: (vmName) => virtualModelsManager.deleteVirtualModel(vmName),
         executeItemDeletion: (config) => dependencies.executeItemDeletion(config),
         modelActionsDelete: (identifier) => dependencies.modelActions.delete(identifier),
         gridId: modelsPageConfig.grid.gridId,
         findCard: (grid, id) => {
             for (const candidate of dependencies.pageDom.query(modelsPageConfig.grid.cardSelector, grid ?? undefined)) {
-                if (candidate instanceof HTMLElement && dependencies.getCardModelId(candidate) === id) {
-                    return candidate;
-                }
+                if (!(candidate instanceof HTMLElement)) continue;
+                const presentationId = dependencies.getCardModelId(candidate);
+                const model = presentationId ? dependencies.collections.runtime?.find(presentationId) : null;
+                if (presentationId === id || (model && resolveModelsItemCardId(model) === id)) return candidate;
             }
             return null;
         }

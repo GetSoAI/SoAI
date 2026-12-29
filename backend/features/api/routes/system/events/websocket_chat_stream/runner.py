@@ -13,6 +13,7 @@ from core.errors.exceptions import SoAIError
 from core.errors.public_projection import apply_public_error_payload
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
+from core.openai.openai_sse_error_escalation import OpenAIStreamError
 from core.tool_calls.status_values import TOOL_CALL_STATUS_COMPLETED
 from features.api.routes.system.events.websocket_chat_stream.agent_streaming import (
     create_ws_chat_agent_stream,
@@ -43,6 +44,9 @@ from features.api.routes.system.events.websocket_chat_stream.stream_run_phases i
 )
 from features.api.routes.system.events.websocket_chat_stream.terminal_state import (
     resolve_ws_chat_stream_terminal_turn_state,
+)
+from features.api.runtime.chat_execution.preview_contract import (
+    build_non_agent_preview_output_validator,
 )
 from features.api.runtime.chat_execution.runtime_quota import (
     release_ws_chat_stream_runtime_quota_noncritical,
@@ -115,6 +119,12 @@ async def run_ws_chat_stream(
             "MODELS.ROUTING.CANCEL_ON_CLIENT_DISCONNECT",
         )
         if tool_context is None:
+            runtime.validate_non_agent_visible_output = build_non_agent_preview_output_validator(
+                api_dependencies=api_context.dependencies,
+                runtime=runtime,
+                request_json=request_json,
+                access_actions=context.access_actions,
+            )
             bundle = await start_ws_chat_stream_admission(
                 session=session,
                 api_context=api_context,
@@ -254,18 +264,24 @@ async def run_ws_chat_stream(
         if stream_result_state.public_error is not None:
             public_error = stream_result_state.public_error
             apply_public_error_payload(coerced, public_error)
-        log_exception(
-            logger,
-            coerced,
-            message="WebSocket chat stream failed",
-            operation=OPERATION,
-            trace_id=context.trace_id,
-            details={
-                "conv_id": runtime.conv_id,
-                "user_id": runtime.user_id,
-                "request_id": runtime.request_id,
-            },
-        )
+        match coerced:
+            case OpenAIStreamError(origin="local_terminal"):
+                local_terminal_error = True
+            case _:
+                local_terminal_error = False
+        if not local_terminal_error:
+            log_exception(
+                logger,
+                coerced,
+                message="WebSocket chat stream failed",
+                operation=OPERATION,
+                trace_id=context.trace_id,
+                details={
+                    "conv_id": runtime.conv_id,
+                    "user_id": runtime.user_id,
+                    "request_id": runtime.request_id,
+                },
+            )
         public_error = await cleanup_ws_chat_stream_failure_noncritical(
             coerced,
             api_context=api_context,

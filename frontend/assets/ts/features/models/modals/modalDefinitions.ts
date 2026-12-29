@@ -230,7 +230,7 @@ const MODELS_MODAL_DEFINITIONS: readonly ModalDefinition[] = Object.freeze([
     },
     {
         id: MODELS_EDIT_MODEL_MODAL_ID,
-        layout: 'xl',
+        layout: 'md',
         initialFocusSelector: modalUiSelector(MODELS_EDIT_MODEL_MODAL_ID, 'view-model-info'),
         createElement: (_options: ModalCreationOptions): HTMLElement => createEditModelModalElement()
     },

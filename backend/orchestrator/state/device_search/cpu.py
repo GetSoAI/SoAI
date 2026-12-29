@@ -18,7 +18,7 @@ __all__ = ("collect_cpu_candidates",)
 
 
 def collect_cpu_candidates(hardware_snapshot: JSONDict, collector: CandidateCollector) -> None:
-    cpu_list = hardware_snapshot.get("cpu") or []
+    cpu_list = hardware_snapshot.get("cpus")
     for cpu in cpu_list if isinstance(cpu_list, list) else []:
         if not isinstance(cpu, dict):
             continue

@@ -13,5 +13,7 @@ const FILE_EXPLORER_SEARCH_CONTAINER_SELECTOR = `#${FILE_EXPLORER_SEARCH_CONTAIN
 
 const isFileExplorerNewEntryValue = (value: string): value is FileExplorerNewEntryValue => value === 'folder' || value === 'file' || value === 'uploadFiles' || value === 'uploadFolder';
 
-export { FILE_EXPLORER_NEW_ENTRY_OPTION_VALUES, FILE_EXPLORER_SEARCH_CONTAINER_ID, FILE_EXPLORER_SEARCH_CONTAINER_SELECTOR, isFileExplorerNewEntryValue };
+const FILE_EXPLORER_VIEW_MODE_STORAGE_KEY = 'soai.fileExplorer.viewMode';
+
+export { FILE_EXPLORER_NEW_ENTRY_OPTION_VALUES, FILE_EXPLORER_SEARCH_CONTAINER_ID, FILE_EXPLORER_SEARCH_CONTAINER_SELECTOR, FILE_EXPLORER_VIEW_MODE_STORAGE_KEY, isFileExplorerNewEntryValue };
 export type { FileExplorerNewEntryOptionValue, FileExplorerNewEntryValue };

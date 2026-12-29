@@ -8,13 +8,14 @@ from typing import TYPE_CHECKING
 from core.assistant_timeline.tool_event_payload_contract import (
     build_tool_event_payload_preview,
 )
-from core.errors.exceptions import StateError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
-from core.tool_calls.status_values import TOOL_CALL_STATUS_RUNNING
 from core.validation.integers import is_strict_int
 from features.assistant_timeline.models import (
     AssistantTimelineRuntime,
     PendingToolEvent,
+)
+from features.assistant_timeline.post_terminal_tool_events import (
+    runtime_requires_post_terminal_tool_projection,
 )
 from features.assistant_timeline.publish import (
     ensure_chat_stream_publish_lock,
@@ -32,14 +33,10 @@ from features.assistant_timeline.tool_events_state import (
     record_tool_call_completed_locked,
     record_tool_call_started_locked,
 )
-from features.assistant_timeline.tool_live_update_publishing import (
-    publish_tool_call_live_update_for_runtime,
-)
-from features.assistant_timeline.tool_output_delta_drain import (
-    drain_pending_tool_output_deltas_locked,
+from features.assistant_timeline.tool_output_delta_publishing import (
+    publish_pending_tool_output_locked,
 )
 from features.assistant_timeline.tool_payload_state import (
-    build_latest_tool_update_payload,
     record_latest_tool_payload_locked,
 )
 from features.assistant_timeline.visible_activity_event_emission import (
@@ -73,43 +70,18 @@ async def flush_pending_tool_output_deltas_for_call_id_locked(
     normalized_call_id = call_id.strip()
     if not normalized_call_id:
         return
-    drain_result = drain_pending_tool_output_deltas_locked(
+    if not runtime_requires_post_terminal_tool_projection(runtime):
+        await flush_assistant_text_for_visible_events_locked(
+            event_bus=event_bus,
+            runtime=runtime,
+            database_messages=database_messages,
+        )
+    await publish_pending_tool_output_locked(
+        event_bus=event_bus,
         runtime=runtime,
+        database_tool_calls=database_tool_calls,
         call_id=normalized_call_id,
     )
-    if drain_result is None:
-        return
-    if drain_result.has_output:
-        tool_payload = build_latest_tool_update_payload(
-            runtime=runtime,
-            call_id=normalized_call_id,
-            result=drain_result.tool_result,
-        )
-        if tool_payload is None:
-            raise StateError("Tool output update missing canonical tool payload state.")
-        await flush_assistant_text_for_visible_events_locked(
-            event_bus=event_bus,
-            runtime=runtime,
-            database_messages=database_messages,
-        )
-        await publish_tool_call_live_update_for_runtime(
-            event_bus=event_bus,
-            database_tool_calls=database_tool_calls,
-            runtime=runtime,
-            call_id=normalized_call_id,
-            event_type="tool_call_updated",
-            tool_payload=tool_payload,
-            status=TOOL_CALL_STATUS_RUNNING,
-            duration_ms=None,
-            started_at_ms=runtime.tool_call_started_at_ms_by_call_id.get(normalized_call_id),
-            tool_result=drain_result.tool_result,
-        )
-    if not drain_result.has_output:
-        await flush_assistant_text_for_visible_events_locked(
-            event_bus=event_bus,
-            runtime=runtime,
-            database_messages=database_messages,
-        )
 
 
 async def flush_pending_tool_events(

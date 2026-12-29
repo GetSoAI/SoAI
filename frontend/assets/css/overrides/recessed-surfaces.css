@@ -2,23 +2,18 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer overrides {
-    :where(.table-compact, .ui-collection-list__table, .file-explorer-table, .chat-attach-results-table) th.sortable {
-        color: var(--text-secondary);
+    :where(.ui-recessed-surface, .ui-recessed-section > .section-content, .data-table-wrapper.ui-recessed-table, .ui-collection-list, .file-explorer-rows-body) {
+        background-color: var(--recessed-surface-fill-background);
+        background-image: var(--recessed-surface-fill);
+        background-blend-mode: var(--recessed-surface-texture-blend);
+        background-size: var(--recessed-surface-texture-size);
+        -webkit-backdrop-filter: var(--recessed-surface-backdrop-filter);
+        backdrop-filter: var(--recessed-surface-backdrop-filter);
+        box-shadow: var(--recessed-surface-shadow);
     }
 
-    :where(.table-compact, .ui-collection-list__table, .file-explorer-table, .chat-attach-results-table) th.sortable.is-active {
-        color: var(--text-primary);
-        font-weight: 700;
-    }
-
-    :where(.table-compact, .ui-collection-list__table, .file-explorer-table, .chat-attach-results-table) th.sortable:is(:hover, :focus-visible) {
-        background: var(--table-row-hover-background);
-        color: var(--text-primary);
-        outline: none;
-    }
-
-    :where(.table-compact, .ui-collection-list__table, .file-explorer-table, .chat-attach-results-table) th.sortable:is(:hover, :focus-visible) .sort-indicator {
-        color: inherit;
+    :where(.inline-activity-details.ui-recessed-surface) {
+        box-shadow: var(--recessed-surface-compact-shadow);
     }
 
     :where(.history-chart-shell) {
@@ -30,8 +25,8 @@
         backdrop-filter: var(--recessed-surface-backdrop-filter);
     }
 
-    :where(.header-search__dropdown .search-category-content),
-    :where(.header-notification-center) :is(.header-dropdown-scroll-list, .header-dropdown-loading-footer) {
+    :where(.header-notification-center) :is(.header-dropdown-scroll-list, .header-dropdown-loading-footer),
+    :where(.chat-container) .agent-todo-panel-body {
         background-color: var(--recessed-surface-fill-background);
         background-image: var(--recessed-surface-fill);
         background-blend-mode: var(--recessed-surface-texture-blend);
@@ -41,6 +36,7 @@
         box-shadow: var(--recessed-surface-compact-shadow);
     }
 
+    :where(.search-container) .search-results .search-category-content,
     :where(.mcp-tools-scope) .mcp-tool-group-body-inner,
     :where(.prompt-enhancer-modal) .prompt-enhancer-pane > .prompt-enhancer-pane-body {
         background-color: var(--recessed-surface-fill-background);
@@ -68,12 +64,12 @@
         box-shadow: var(--recessed-surface-shadow);
     }
 
-    :where(.header-search__dropdown .search-category) {
+    :where(.search-suggestions .search-category) {
         --glass-surface-bg: transparent;
         background: transparent;
     }
 
-    :where(.header-search__dropdown .search-category)::before {
+    :where(.search-suggestions .search-category)::before {
         background-color: transparent;
         -webkit-backdrop-filter: none;
         backdrop-filter: none;

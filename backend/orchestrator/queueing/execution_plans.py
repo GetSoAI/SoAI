@@ -5,9 +5,9 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from core.errors.error_types import ErrorType
+from core.concurrency.cancellation_cleanup import uncancel_then_cleanup
 from core.errors.exceptions import StateError
-from core.errors.public_projection import project_public_error
+from core.errors.http_status_classification import resolve_execution_error_type_for_http_status
 from core.events.bus_dispatch_logging import resolve_event_trace_id
 from core.logging.trace import get_logger
 from core.orchestrator.execution_plan import (
@@ -16,7 +16,7 @@ from core.orchestrator.execution_plan import (
     EXECUTION_PLAN_STATUS_UNAVAILABLE,
     ExecutionPlan,
     resolve_execution_plan_failure_reason,
-    resolve_execution_plan_validation_error,
+    resolve_execution_plan_public_error,
 )
 from core.orchestrator.queue_decisions import (
     QueueDecision,
@@ -29,8 +29,9 @@ from core.orchestrator.scheduler_work import (
     SCHEDULER_WORK_TYPE_EVALUATE_ROUTING_KEY,
     SchedulerWorkItem,
 )
-from core.tasks.orchestration_persistence import cache_and_persist_orchestration_state
+from core.studio.execution_policy import resolve_task_image_execution
 from core.tasks.task import Task
+from core.tasks.type_catalog import TASK_TYPE_TEXT_TRANSLATION
 from orchestrator.execution.event_context import is_streaming_request
 from orchestrator.queueing.deferred_task_context_repair import (
     try_repair_deferred_task_context,
@@ -41,8 +42,15 @@ from orchestrator.queueing.execution_plan_context import (
 from orchestrator.queueing.execution_plan_deduplication import (
     apply_execution_plan_deduplication,
 )
+from orchestrator.queueing.execution_reservations import change_execution_reservation
 from orchestrator.queueing.internal_protocols import QueueServiceView
 from orchestrator.queueing.pending_registration import register_scheduler_pending_task
+from orchestrator.queueing.routing_transition import (
+    CandidateRevalidationDecision,
+    RoutingTransitionResult,
+    commit_routing_transition,
+)
+from orchestrator.scheduling.model_eligibility_result import ModelEligibilityResult
 
 __all__ = ("apply_execution_plan",)
 
@@ -58,35 +66,40 @@ async def apply_execution_plan(
     decisions: list[QueueDecision] = []
     if plan is None:
         raise StateError("Execution plan missing for enqueue event.")
+    expected_task = task
     context = task.require_orchestration_context()
     event = context.event
+    previous_dedup_hash = context.dedup_hash
     if event is None:
         raise StateError("Task missing inference event for execution plan.")
-    registry = queue.task_registry
     if plan["status"] == EXECUTION_PLAN_STATUS_UNAVAILABLE:
-        await queue.execution_reservations.release(context.tracking_id)
+        await change_execution_reservation(queue, expected_task, None)
         await queue.tracking.index_task(task)
         reason = resolve_execution_plan_failure_reason(
             plan,
             default_reason=DEFAULT_NO_VALID_MODELS_REASON,
         )
-        validation_error = resolve_execution_plan_validation_error(plan)
+        public_error = resolve_execution_plan_public_error(
+            plan,
+            established_pool_plan=context.has_established_pool_plan,
+            trace_id=resolve_event_trace_id(event),
+        )
         decisions.append(
             build_fail_task_decision(
                 task=task,
                 reason=reason,
                 allow_failover=False,
-                error_type=ErrorType.INVALID_REQUEST if validation_error is not None else None,
-                public_error=(
-                    project_public_error(validation_error, trace_id=resolve_event_trace_id(event))
-                    if validation_error is not None
+                error_type=(
+                    resolve_execution_error_type_for_http_status(public_error.http_status or 400)
+                    if public_error is not None
                     else None
                 ),
+                public_error=public_error,
             ),
         )
         return decisions
     if plan["status"] != EXECUTION_PLAN_STATUS_AVAILABLE:
-        await queue.execution_reservations.release(context.tracking_id)
+        await change_execution_reservation(queue, expected_task, None)
         deferral_key = plan.get("deferral_key")
         if not isinstance(deferral_key, str) or not deferral_key:
             raise StateError("Execution plan missing deferral key for deferred task.")
@@ -112,6 +125,19 @@ async def apply_execution_plan(
             task = repair_result.task
             context = repair_result.context
         task = task.with_orchestration_context(context)
+        if context.virtual_model_name is not None:
+            transition = await commit_routing_transition(
+                queue,
+                CandidateRevalidationDecision(
+                    expected_task, context, ModelEligibilityResult("on_cooldown")
+                ),
+            )
+            if transition.status == "stale":
+                return decisions
+            task = transition.task
+            if transition.status == "persistence_failed":
+                decisions.append(build_persistence_failed_task_decision(task))
+                return decisions
         task = await register_scheduler_pending_task(
             queue,
             task,
@@ -135,7 +161,7 @@ async def apply_execution_plan(
     task = plan_context.task
     context = plan_context.context
     if not context.execution_universal_ids:
-        await queue.execution_reservations.release(context.tracking_id)
+        await change_execution_reservation(queue, expected_task, None)
         decisions.append(
             build_fail_task_decision(
                 task=task,
@@ -145,7 +171,28 @@ async def apply_execution_plan(
         )
         return decisions
     if plan_context.error_reason is not None or plan_context.resolved_model is None:
-        await queue.execution_reservations.release(context.tracking_id)
+        await change_execution_reservation(queue, expected_task, None)
+        if context.virtual_model_name is not None:
+            pending = await register_scheduler_pending_task(
+                queue,
+                expected_task,
+                context.virtual_model_name,
+                plugin_name=None,
+                insert_left=False,
+                refresh_before_transition=True,
+                index_task=True,
+                register_active=True,
+            )
+            if not pending.status.is_terminal():
+                decisions.append(
+                    build_schedule_work_decision(
+                        SchedulerWorkItem(
+                            SCHEDULER_WORK_TYPE_EVALUATE_ROUTING_KEY,
+                            context.virtual_model_name,
+                        )
+                    )
+                )
+            return decisions
         decisions.append(
             build_fail_task_decision(
                 task=task,
@@ -157,29 +204,42 @@ async def apply_execution_plan(
     resolved_model = plan_context.resolved_model
     universal_id_to_try = resolved_model.universal_id
     is_streaming = is_streaming_request(context)
-    dedup_hash: str | None = None
-    if queue.deduplication.enabled and (not is_streaming):
+    if (
+        queue.deduplication.enabled
+        and not is_streaming
+        and task.task_type != TASK_TYPE_TEXT_TRANSLATION
+        and resolve_task_image_execution(task) is None
+    ):
         dedup_hash = queue.deduplication.calculate_dedup_hash(
             context,
             routing_config=queue.routing_config,
         )
         context = replace(context, dedup_hash=dedup_hash)
-        task = task.with_orchestration_context(context)
-    persisted, _ = await cache_and_persist_orchestration_state(
-        registry,
-        task,
-        logger=logger,
-        operation="orchestrator.queue.apply_execution_plan.persist_context",
-        trace_id=resolve_event_trace_id(event),
+    decision = CandidateRevalidationDecision(
+        expected_task=expected_task,
+        prepared_context=context,
+        eligibility=ModelEligibilityResult("eligible", resolved_model.model_info),
     )
-    if not persisted:
-        await queue.execution_reservations.release(context.tracking_id)
+    if previous_dedup_hash and previous_dedup_hash != context.dedup_hash:
+        transition = await uncancel_then_cleanup(
+            _commit_lead_change(queue, decision),
+            retain_resources_until_complete=True,
+            propagate_cancellation=True,
+        )
+    else:
+        transition = await commit_routing_transition(queue, decision)
+    if transition.status == "stale":
+        return decisions
+    task = transition.task
+    context = task.require_orchestration_context()
+    if transition.status == "persistence_failed":
+        await change_execution_reservation(queue, expected_task, None)
         decisions.append(build_persistence_failed_task_decision(task))
         return decisions
     dedup_task, dedup_decisions = await apply_execution_plan_deduplication(
         queue=queue,
         task=task,
-        dedup_hash=dedup_hash,
+        dedup_hash=context.dedup_hash,
         is_streaming=is_streaming,
         logger=logger,
     )
@@ -197,3 +257,14 @@ async def apply_execution_plan(
         ),
     )
     return decisions
+
+
+async def _commit_lead_change(
+    queue: QueueServiceView, decision: CandidateRevalidationDecision
+) -> RoutingTransitionResult:
+    transition = await commit_routing_transition(queue, decision)
+    if transition.status == "applied" and transition.superseded_dedup_hash:
+        await queue.dedup_requeue.release_superseded_lead(
+            transition.superseded_dedup_hash, lead_task_id=transition.task.task_id
+        )
+    return transition

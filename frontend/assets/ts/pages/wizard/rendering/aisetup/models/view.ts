@@ -3,6 +3,7 @@
 
 import { renderWizardDisclosure } from '@pages/wizard/widgets/WizardDisclosureWidget.ts';
 import { i18n } from '@core/i18n/index.ts';
+import { MODEL_SEARCH_MAXIMUM_QUERY_LENGTH } from '@core/search/searchQuery.ts';
 import { formatBytes } from '@core/primitives/byteSize.ts';
 import { renderEmptyState } from '@core/ui/emptyState.ts';
 import { toTrustedUiHtml } from '@core/security/public.ts';
@@ -93,7 +94,7 @@ const renderCardDetails = (context: WizardViewContext, view: AiSetupLocalCardVie
     const tokens = i18n.formatNumber(card.contextTokens);
     const contextText = card.contextTokens === REDUCED_CONTEXT_TOKENS ? i18n.t('wizard.aiSetup.models.details.contextReduced', { tokens }) : i18n.t('wizard.aiSetup.models.details.contextTokens', { tokens });
     const repository = context.sanitizer.html(card.entry.repository);
-    const source = view.repositoryUrl === null ? `<span dir="ltr">${repository}</span>` : `<a class="external-link-confirmation" dir="ltr" href="${context.sanitizer.attribute(view.repositoryUrl)}" data-href="${context.sanitizer.attribute(view.repositoryUrl)}" target="_blank" rel="noopener noreferrer">${repository}${renderIcon(context, 'external-link', 12)}</a>`;
+    const source = view.repositoryUrl === null ? `<span dir="ltr">${repository}</span>` : `<a class="ui-icon-link external-link-confirmation" dir="ltr" href="${context.sanitizer.attribute(view.repositoryUrl)}" data-href="${context.sanitizer.attribute(view.repositoryUrl)}" target="_blank" rel="noopener noreferrer">${renderIcon(context, 'external-link', 16)}${repository}</a>`;
     const rows = [renderDetailRow(context, i18n.t('wizard.aiSetup.models.details.quantization'), `<span dir="ltr">${context.sanitizer.html(card.entry.quantization)}</span>`), renderDetailRow(context, i18n.t('wizard.aiSetup.models.details.parameters'), context.sanitizer.html(formatParameters(card))), renderDetailRow(context, i18n.t('wizard.aiSetup.models.details.context'), context.sanitizer.html(contextText)), renderDetailRow(context, i18n.t('wizard.aiSetup.models.details.file'), `<span dir="ltr">${context.sanitizer.html(card.entry.file)}</span>`), renderDetailRow(context, i18n.t('wizard.aiSetup.models.details.source'), source)];
     return renderWizardDisclosure(`wizard-ai-details-${card.entry.id}`, i18n.t('wizard.aiSetup.models.details.label'), `<dl class="wizard-disclosure-body wizard-ai-details-list">${rows.join('')}</dl>`, false, 'wizard-ai-model-details');
 };
@@ -116,7 +117,7 @@ const renderPickedModel = (context: WizardViewContext, view: AiSetupModelsView, 
 const renderSearchDisclosure = (context: WizardViewContext, view: AiSetupModelsView): string => {
     const searchLabel = context.sanitizer.html(i18n.t('models.modal.addModel.searchLabel'));
     const searchButton = context.sanitizer.html(i18n.t('models.modal.addModel.searchButton'));
-    const form = `<form id="${AI_SEARCH_FORM_ID}" class="wizard-ai-search-form" role="search"><label for="wizard-ai-search-input">${searchLabel}</label><div class="wizard-ai-search-row"><div class="searchbar-container searchbar-container--collection"><input id="wizard-ai-search-input" name="query" type="text" placeholder="${context.sanitizer.attribute(i18n.t('models.searchPlaceholder'))}" class="form-input searchbar-input" value="${context.sanitizer.attribute(view.search.query)}" autocomplete="off" spellcheck="false">${renderSearchFieldActions().html}</div><button type="submit" class="ui-button" aria-label="${searchButton}" data-tooltip="${searchButton}">${searchButton}</button></div></form>`;
+    const form = `<form id="${AI_SEARCH_FORM_ID}" class="wizard-ai-search-form" role="search"><label for="wizard-ai-search-input">${searchLabel}</label><div class="wizard-ai-search-row"><div class="searchbar-container searchbar-container--collection"><input id="wizard-ai-search-input" name="query" type="text" pattern="\\s*\\S.{0,${MODEL_SEARCH_MAXIMUM_QUERY_LENGTH - 2}}\\S\\s*" placeholder="${context.sanitizer.attribute(i18n.t('models.searchPlaceholder'))}" class="form-input searchbar-input" value="${context.sanitizer.attribute(view.search.query)}" autocomplete="off" spellcheck="false">${renderSearchFieldActions().html}</div><button type="submit" class="ui-button" aria-label="${searchButton}" data-tooltip="${searchButton}">${searchButton}</button></div></form>`;
     return renderWizardDisclosure('wizard-ai-search', i18n.t('wizard.aiSetup.models.searchAnother'), `<div class="wizard-disclosure-body wizard-ai-search" data-page-scope="models">${form}<div class="wizard-ai-scroll" data-ai-region="search-results" aria-live="polite">${renderAiSearchResults(context, view.search)}</div><div class="wizard-ai-scroll" data-ai-region="search-variants" aria-live="polite">${renderAiSearchVariants(context, view.search)}</div></div>`, view.searchOpen);
 };
 

@@ -3,6 +3,7 @@
 
 import { toTrustedUiHtml, type TrustedHtml } from '@core/security/public.ts';
 import { uiHtml, uiText } from '@core/security/uiHtml.ts';
+import { setSelectValueAndSyncDefault } from '@core/dom/selectSelection.ts';
 import { reconcileRepeatedElementChildrenFromTrustedHtml } from '@core/dom/childNodeReconciliation.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { isSameDay } from '@core/time/localCalendar.ts';
@@ -11,15 +12,15 @@ import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import type { IconOptions } from '@core/ui/icons/iconservice/public.ts';
 import { renderIconSlot } from '@core/ui/icons/view.ts';
 import { setStatusSurface } from '@core/ui/statusSurface.ts';
-import { formatAutomationRunWhen, formatRangeTitle } from '@pages/automation/formatting/service.ts';
+import { formatAutomationRunWhen, formatAutomationViewLabel, formatRangeTitle } from '@pages/automation/formatting/service.ts';
 import { renderAutomationCalendar, type AutomationCalendarRenderCache } from '@pages/automation/controllers/automationCalendarPresentation.ts';
 import type { AutomationPageDataStatus } from '@pages/automation/controllers/AutomationPageDataController.ts';
 import { resolveAutomationWindow, type AutomationWindow } from '@pages/automation/controllers/automationWindow.ts';
-import { queryAutomationViewToggleButtons, requireAutomationViewCycleButton } from '@pages/automation/dom.ts';
+import { syncSegmentedControl } from '@core/ui/controls/segmentedcontrol/view.ts';
 import { renderAutomationsListView } from '@pages/automation/rendering/automationsListView.ts';
 import { renderWindowRunsListView } from '@pages/automation/rendering/windowRunsListView.ts';
 import type { AutomationDefinitionResponse, AutomationOccurrenceResponse } from '@features/automation/public.ts';
-import type { AutomationPageState, AutomationUiRefs } from '@pages/automation/types.ts';
+import type { AutomationPageState, AutomationUiRefs, AutomationViewMode } from '@pages/automation/types.ts';
 
 interface RenderHost {
     ui: AutomationUiRefs;
@@ -50,34 +51,13 @@ const isCurrentRange = (window: AutomationWindow, now: Date): boolean => {
     }
 };
 
-const resolveViewModeLabel = (viewMode: string): string => {
-    switch (viewMode) {
-        case 'month':
-            return i18n.t('automation.views.month');
-        case 'week':
-            return i18n.t('automation.views.week');
-        case 'day':
-            return i18n.t('automation.views.day');
-        default:
-            return i18n.t('automation.views.month');
-    }
-};
-
-const renderViewToggle = (viewToggle: HTMLElement, active: string): void => {
-    const buttons = queryAutomationViewToggleButtons(viewToggle);
-    for (const btn of buttons) {
-        const view = btn.dataset['view'] ?? '';
-        const isActive = view === active;
-        btn.classList.toggle('is-active', isActive);
-        applyAccentVariant(btn, isActive);
-        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
-    }
-
-    const cycleButton = requireAutomationViewCycleButton(viewToggle);
-    const label = resolveViewModeLabel(active);
-    cycleButton.textContent = label;
-    cycleButton.setAttribute('aria-label', label);
-    setTooltipText(cycleButton, label);
+const renderViewToggle = (ui: AutomationUiRefs, active: AutomationViewMode): void => {
+    syncSegmentedControl(ui.viewToggle, active);
+    if (ui.viewChoice.value !== active) setSelectValueAndSyncDefault(ui.viewChoice, active);
+    const label = formatAutomationViewLabel(active);
+    ui.viewCycleLabel.textContent = label;
+    ui.viewCycleButton.setAttribute('aria-label', label);
+    setTooltipText(ui.viewCycleButton, label);
 };
 
 const renderRegistryOverlayToggle = (state: AutomationPageState, host: RenderHost): void => {
@@ -133,7 +113,7 @@ const renderAutomationPage = (
         return '';
     }
 
-    renderViewToggle(host.ui.viewToggle, state.viewMode);
+    renderViewToggle(host.ui, state.viewMode);
     renderRegistryOverlayToggle(state, host);
     renderDataRecovery(state, host.ui, options.dataStatus);
     const window = resolveAutomationWindow(state);

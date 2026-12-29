@@ -6,6 +6,7 @@ import type { ConversationContract } from '@features/chat/ChatTypes.ts';
 import { normalizeConversationId } from '@features/chat/validation/ids.ts';
 
 interface ChatMessageDeleteUndoConversationResolverDependencies {
+    getPeopleThreadId?(): string | null;
     getCurrentConversation: () => ConversationContract | null;
     resolveConversationById: (conversationId: string) => ConversationContract | null;
 }
@@ -27,7 +28,8 @@ class ChatMessageDeleteUndoConversationResolver {
         this.#localConversationByKey.clear();
     }
 
-    resolveKey(conversation: ConversationContract): string {
+    resolveKey(conversation: ConversationContract | string): string {
+        if (typeof conversation === 'string') return 'people:' + conversation;
         const idValue = conversation.id;
         const persistedId = toTrimmedString(idValue);
         if (persistedId) {
@@ -58,6 +60,7 @@ class ChatMessageDeleteUndoConversationResolver {
     }
 
     isCurrentConversationKey(conversationKey: string): boolean {
+        if (conversationKey.startsWith('people:')) return this.#dependencies.getPeopleThreadId?.() === conversationKey.slice('people:'.length);
         const current = this.#dependencies.getCurrentConversation();
         if (!current) {
             return false;

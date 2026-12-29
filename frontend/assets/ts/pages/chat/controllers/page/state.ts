@@ -3,7 +3,7 @@
 
 import { errorHandler } from '@core/errorHandler.ts';
 import { isString } from '@core/typeGuards.ts';
-import { canInteractivelyAdjustConversationTools, CHAT_ACTIONS, isChatConversationSettingsWritable, normalizeConversationId, normalizeMessageDomId, requireConversationId, resolveChatRequestErrorNotificationMessage, resolveConversationDisplayTitleFromConversation, setRunningActivityRevealPending, type ChatActionId, type ChatMessageManager, type ChatParameters, type Conversation, type ConversationWorkspacePathConfig, type McpConfig } from '@features/chat/public.ts';
+import { canInteractivelyAdjustConversationTools, CHAT_ACTIONS, isChatConversationSettingsWritable, normalizeConversationId, normalizeMessageDomId, requireConversationId, resolveChatRequestErrorNotificationMessage, resolveConversationDisplayTitleFromConversation, setRunningActivityRevealPending, type ChatActionId, type ChatMessageManager, type ChatMessageActionData, type ChatParameters, type Conversation, type ConversationWorkspacePathConfig, type McpConfig } from '@features/chat/public.ts';
 import type { ChatConversationStateHost } from '@pages/chat/state/ChatConversationStateManager.ts';
 import type { PageFeedbackOwnerHost } from '@core/routing/pages/basepagecore/PageFeedback.ts';
 
@@ -15,6 +15,7 @@ interface ChatConversationModelSettingsHost {
 }
 
 interface ChatMessageActionHost {
+    people?: { messageAction(id: string): ChatMessageActionData['participant'] } | null;
     dom: {
         getData(element: Element | null, key: string): string | null;
     };
@@ -120,7 +121,10 @@ const dispatchMessageAction = (host: ChatMessageActionHost, actionElement: HTMLE
     const callId = host.dom.getData(actionElement, 'callId');
     const assistantTurnTs = host.dom.getData(actionElement, 'assistantTurnTs');
     const modelVariantIndex = host.dom.getData(actionElement, 'modelVariantIndex');
+    const participant = host.people?.messageAction(normalizedMessageId);
+    if (host.people && !participant) return;
     const actionData = {
+        ...(participant ? { participant } : {}),
         timestamp,
         knowledgeAttachmentId,
         callId,

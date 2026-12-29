@@ -86,13 +86,13 @@ def require_fresh_read(
 ) -> FileReadStamp | None:
     if not _guard_enabled(utility_tools):
         return None
+    current = signature_for_existing_file(path, file_label=file_label)
     stamp = files_state.file_read_stamps.get(path)
     if stamp is None:
         raise MCPToolError(
             -32602,
             f"you must read the file before editing it. file={file_label}. Use read_file for text files (render=raw recommended) or read_image for image files.",
         )
-    current = signature_for_existing_file(path, file_label=file_label)
     expected = stamp.signature
     if current != expected:
         raise MCPToolError(

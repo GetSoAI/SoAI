@@ -13,7 +13,7 @@ from core.hardware.protocols import HardwareManagerProtocol
 from core.logging.trace import get_logger
 from core.models.remote_model_search_payloads import normalize_model_search_payload
 from core.models.remote_model_search_types import RemoteModelSearchResult
-from core.plugins.builtin_names import BUILTIN_PLUGIN_NAMES
+from core.plugins.builtin_names import builtin_plugin_names
 from core.timing.constants import INTERACTIVE_TIMEOUT_SEC
 from core.types.json import is_json_dict
 from plugins.manager.backend_installation_drift import (
@@ -56,7 +56,7 @@ OPERATION_PLUGINS_MANAGER_LISTING_LIST_PLUGINS = "plugins.manager.listing.list_p
 
 async def list_plugins(self: PluginManagerRuntimeProtocol) -> list[JSONDict]:
     database_plugins, backend_update_records = await read_backend_update_catalog(self)
-    builtin_plugins = set(BUILTIN_PLUGIN_NAMES)
+    builtin_plugins = set(builtin_plugin_names())
     plugin_names: list[str] = [
         plugin_name
         for plugin in database_plugins

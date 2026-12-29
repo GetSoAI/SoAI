@@ -7,11 +7,12 @@ import errno
 import os
 import stat
 import sys
-from typing import override
+from typing import TYPE_CHECKING, override
 
 from starlette.responses import FileResponse
 from starlette.types import Receive, Scope, Send
 
+from core.archives.zip_writing import remove_completed_zip_archive
 from core.concurrency.cancellation_cleanup import uncancel_and_wait
 from core.concurrency.joined_thread_call import run_joined_thread_call
 from core.errors.exception_logging import log_exception
@@ -25,6 +26,9 @@ from core.filesystem.descriptor_io import open_descriptor
 from core.logging.trace import get_logger
 from features.api.runtime.file_descriptor_response import FileDescriptorResponse
 
+if TYPE_CHECKING:
+    from core.archives.zip_creation_models import ZipArchiveResult
+
 __all__ = ("TemporaryFileResponse",)
 
 LOGGER_NAME = "SoAI.features.api.temporary_file_response"
@@ -37,26 +41,26 @@ OPERATION_TEMPORARY_FILE_RESPONSE_UNLINK = "features.api.temporary_file_response
 class TemporaryFileResponse(FileResponse):
     def __init__(
         self,
-        path: str,
+        archive: ZipArchiveResult,
         *,
-        expected_identity: FileIdentity,
-        filename: str | None = None,
         media_type: str | None = None,
     ) -> None:
-        super().__init__(path, filename=filename, media_type=media_type)
-        self._expected_identity = expected_identity
+        super().__init__(
+            archive.archive_path, filename=archive.download_filename, media_type=media_type
+        )
+        self._archive = archive
 
     @override
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        original_path = _require_temporary_response_path(self.path)
+        original_path = self._archive.archive_path
         anchor_descriptor = -1
         temporary_path_removed = False
         opened_results: list[tuple[int, os.stat_result, bool]] = []
         try:
             anchor_descriptor, opened_status, temporary_path_removed = await run_joined_thread_call(
                 _open_stable_temporary_file,
-                os.fspath(original_path),
-                self._expected_identity,
+                original_path,
+                self._archive.identity,
                 task_name="temporary-file-response-open",
                 retain_resources_until_complete=True,
                 cancelled_result_cleanup=opened_results.append,
@@ -65,8 +69,7 @@ class TemporaryFileResponse(FileResponse):
                 await uncancel_and_wait(
                     run_joined_thread_call(
                         _unlink_open_posix_temporary_file,
-                        os.fspath(original_path),
-                        self._expected_identity,
+                        self._archive,
                         task_name="temporary-file-response-unlink",
                         retain_resources_until_complete=True,
                     ),
@@ -90,10 +93,7 @@ class TemporaryFileResponse(FileResponse):
                 primary_exception=primary_exception,
             )
             if not temporary_path_removed:
-                await self._remove_temporary_file(
-                    original_path,
-                    primary_exception or close_exception,
-                )
+                await self._remove_temporary_file(primary_exception or close_exception)
             if primary_exception is None and close_exception is not None:
                 raise StateError(
                     "Failed to close temporary response file.",
@@ -103,20 +103,18 @@ class TemporaryFileResponse(FileResponse):
 
     async def _remove_temporary_file(
         self,
-        path: str,
         primary_exception: BaseException | None,
     ) -> None:
         try:
             await run_joined_thread_call(
-                _remove_matching_temporary_file,
-                path,
-                self._expected_identity,
+                remove_completed_zip_archive,
+                self._archive,
                 task_name="temporary-file-response-remove",
                 retain_resources_until_complete=True,
             )
         except FileNotFoundError:
             return
-        except OSError as cleanup_exception:
+        except (OSError, StateError, FileStorageSecurityError) as cleanup_exception:
             if primary_exception is not None:
                 primary_exception.add_note(
                     f"Temporary response file cleanup failed: {cleanup_exception}",
@@ -126,7 +124,7 @@ class TemporaryFileResponse(FileResponse):
                     cleanup_exception,
                     message="Failed to clean up temporary response file",
                     operation=OPERATION_TEMPORARY_FILE_RESPONSE_CLEANUP,
-                    details={"path": path},
+                    details={"path": self._archive.archive_path},
                 )
                 return
             raise StateError(
@@ -134,10 +132,6 @@ class TemporaryFileResponse(FileResponse):
                 operation=OPERATION_TEMPORARY_FILE_RESPONSE_CLEANUP,
                 cause=cleanup_exception,
             ) from cleanup_exception
-
-
-def _require_temporary_response_path(value: str | os.PathLike[str]) -> str:
-    return os.fspath(value)
 
 
 def _open_stable_temporary_file(
@@ -214,20 +208,10 @@ def _open_stable_temporary_file(
                 ) from close_exception
 
 
-def _remove_matching_temporary_file(path: str, expected_identity: FileIdentity) -> None:
+def _unlink_open_posix_temporary_file(archive: ZipArchiveResult) -> None:
     try:
-        current = FileIdentity.from_stat(os.lstat(path))
-        if current != expected_identity:
-            return
-        os.remove(path)
-    except FileNotFoundError:
-        return
-
-
-def _unlink_open_posix_temporary_file(path: str, expected_identity: FileIdentity) -> None:
-    try:
-        _remove_matching_temporary_file(path, expected_identity)
-    except OSError as exception:
+        remove_completed_zip_archive(archive)
+    except (OSError, StateError, FileStorageSecurityError) as exception:
         raise StateError(
             "Temporary response file could not be unlinked before delivery.",
             operation=OPERATION_TEMPORARY_FILE_RESPONSE_UNLINK,

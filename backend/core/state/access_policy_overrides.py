@@ -22,6 +22,7 @@ from core.state.access_policy_catalog import (
     build_access_policy_catalog,
     build_access_policy_defaults,
 )
+from core.types.json import is_json_dict, is_str_list
 
 if TYPE_CHECKING:
     from core.state.access import AccessPolicyMatrix
@@ -34,9 +35,32 @@ __all__ = (
     "merge_access_policy",
     "persist_access_policy_overrides",
     "validate_override_entry",
+    "decode_access_policy_overrides",
 )
 
 LOGGER_NAME = "SoAI.core.state.access_policy_overrides"
+
+
+def decode_access_policy_overrides(
+    value: JSONValue,
+) -> dict[AccessState, frozenset[AccessAction]]:
+    if value is None:
+        return {}
+    if not is_json_dict(value):
+        raise ValidationError("Stored access policy overrides must be a mapping.")
+    overrides: dict[AccessState, frozenset[AccessAction]] = {}
+    for state_name, entries in value.items():
+        try:
+            state = AccessState(state_name)
+        except ValueError as exception:
+            raise ValidationError("Stored access policy contains an unknown state.") from exception
+        if not is_str_list(entries):
+            raise ValidationError("Stored access policy actions must be a string list.")
+        actions = parse_actions(state.value, entries)
+        if actions is None:
+            raise ValidationError("Stored access policy actions are invalid.")
+        overrides[state] = validate_override_entry(state, actions)
+    return overrides
 
 
 def _coerce_access_action_entries(raw: JSONValue) -> tuple[JSONValue, ...]:

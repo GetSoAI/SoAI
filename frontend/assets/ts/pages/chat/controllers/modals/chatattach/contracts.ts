@@ -19,9 +19,7 @@ type ChatAttachSoaiLinkHost = Pick<ChatAttachModalHost, 'attachments' | 'convers
 type ChatAttachBrowseHost = ChatAttachModalHost;
 type ChatAttachBrowseKnowledgeHost = Pick<ChatAttachModalHost, 'conversation' | 'presentation' | 'rag' | 'shared'>;
 type ChatAttachBrowseWorkspaceHost = Pick<ChatAttachModalHost, 'attachments' | 'conversation' | 'execution' | 'presentation' | 'shared'>;
-type ChatAttachAvailabilityHost = Pick<ChatAttachModalHost, 'attachments'>;
 type ChatAttachKnowledgeHost = Pick<ChatAttachModalHost, 'conversation' | 'execution' | 'rag' | 'shared'>;
-type ChatAttachUploadHost = Pick<ChatAttachModalHost, 'attachments' | 'conversation' | 'execution' | 'shared'>;
 type ChatAttachKnowledgeOperationsHost = Pick<ChatAttachModalHost, 'conversation' | 'rag' | 'shared'>;
 
-export type { ChatAttachAvailabilityHost, ChatAttachBrowseHost, ChatAttachBrowseKnowledgeHost, ChatAttachBrowseWorkspaceHost, ChatAttachDraftListHost, ChatAttachKnowledgeHost, ChatAttachKnowledgeOperationsHost, ChatAttachKnowledgeRefreshHost, ChatAttachModalHost, ChatAttachSoaiLinkHost, ChatAttachUploadHost, ChatAttachWorkspacePathHost };
+export type { ChatAttachBrowseHost, ChatAttachBrowseKnowledgeHost, ChatAttachBrowseWorkspaceHost, ChatAttachDraftListHost, ChatAttachKnowledgeHost, ChatAttachKnowledgeOperationsHost, ChatAttachKnowledgeRefreshHost, ChatAttachModalHost, ChatAttachSoaiLinkHost, ChatAttachWorkspacePathHost };

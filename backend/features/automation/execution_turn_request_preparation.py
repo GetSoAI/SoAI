@@ -15,7 +15,7 @@ from core.errors.exceptions import StateError
 from core.logging.trace import get_logger
 from core.mcp.agent_config_availability import filter_normalized_mcp_to_available_tools
 from core.mcp.tool_catalog import collect_mcp_tool_map
-from core.mcp.tool_catalog_scope import PUBLIC_MCP_TOOL_CATALOG_SCOPE
+from core.mcp.tool_catalog_scope import AUTOMATION_MCP_TOOL_CATALOG_SCOPE
 from core.mcp.tool_context_preparation import prepare_mcp_tool_context
 from core.model_settings.request_projection import build_chat_execution_openai_request
 from core.openai.stream_request_preparation import (
@@ -32,7 +32,6 @@ from features.agent.runtime.model_tool_calling import (
     build_supports_tool_calling_callable,
 )
 from features.agent.runtime.request_message_source import AgenticRequestMessageSource
-from features.agent.runtime.request_messages import strip_internal_message_metadata
 from features.api.runtime.webui_attachments.provider_projection import (
     build_webui_attachment_provider_projector,
 )
@@ -85,8 +84,6 @@ async def prepare_automation_turn_request(
         user_id=session.user_id,
         model_id=requested_model,
     )
-    projected_history = await project_agentic_prompt_messages(canonical_history)
-    prompt_history = strip_internal_message_metadata(projected_history)
     request_json = build_openai_stream_request_json(
         openai_request=build_chat_execution_openai_request(
             conversation_model_settings,
@@ -95,7 +92,6 @@ async def prepare_automation_turn_request(
         trace_id=request_context.trace_id,
         forbidden_fields=OPENAI_STREAM_FORBIDDEN_FIELDS_WITHOUT_MESSAGES,
         conv_id=session.conv_id,
-        messages=prompt_history,
     )
     mcp_value = conversation_model_settings.get("mcp")
     mcp_payload = mcp_value if isinstance(mcp_value, dict) else None
@@ -110,7 +106,7 @@ async def prepare_automation_turn_request(
         api_dependencies.mcp_server,
         api_dependencies.mcp_remote,
         api_dependencies.mcp_tool_catalog_cache,
-        local_scope=PUBLIC_MCP_TOOL_CATALOG_SCOPE,
+        local_scope=AUTOMATION_MCP_TOOL_CATALOG_SCOPE,
     )
     normalized_mcp = filter_normalized_mcp_to_available_tools(
         normalized_mcp,
@@ -133,7 +129,7 @@ async def prepare_automation_turn_request(
         force_tool_approval_required=None,
         supports_tool_calling=supports_tool_calling,
         sources=api_dependencies,
-        local_tool_catalog_scope=PUBLIC_MCP_TOOL_CATALOG_SCOPE,
+        local_tool_catalog_scope=AUTOMATION_MCP_TOOL_CATALOG_SCOPE,
     )
     tool_context = normalize_tool_context_for_agent_settings(
         agent_settings=agent_settings,

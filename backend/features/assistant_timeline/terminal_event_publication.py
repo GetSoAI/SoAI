@@ -12,7 +12,7 @@ from core.conversations.assistant_terminal_finalization import (
 from core.conversations.streaming_assistant_terminal_commit import (
     StreamingAssistantTerminalCommitRequest,
 )
-from core.timing.epoch import epoch_ms
+from core.timing.durations import seconds_to_ms
 from features.assistant_timeline.message_write_versions import (
     record_assistant_timeline_message_write,
 )
@@ -112,14 +112,14 @@ async def persist_and_publish_terminal_chat_stream_event(
         sequence: int,
         assistant_revision: int,
         stamped_payload: JSONDict,
-        _chat_stream_event: ChatStreamEvent,
+        terminal_stream_event: ChatStreamEvent,
     ) -> None:
         terminal_event = PendingAssistantMessageEvent(
             sequence=sequence,
             assistant_revision=assistant_revision,
             event_type=event_type,
             payload=dict(stamped_payload),
-            created_at=epoch_ms(),
+            created_at=seconds_to_ms(terminal_stream_event.timestamp),
         )
         if runtime.assistant_placeholder_persisted:
             runtime.terminal_persistence_attempted = True

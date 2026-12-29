@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from core.errors.exception_logging import log_exception
+from core.errors.exception_logging import log_exception, log_handled_exception
 from core.errors.exceptions import StateError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
@@ -107,7 +107,7 @@ async def ping_idle_plugins(
             if self.shutdown_event.is_set():
                 return (plugin_name, None)
             level = "debug" if isinstance(exception, asyncio.TimeoutError) else "warning"
-            log_exception(
+            log_handled_exception(
                 logger,
                 exception,
                 message="Health ping failed",

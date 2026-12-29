@@ -10,7 +10,18 @@ from core.mcp.schema import build_tool_icon_entry
 if TYPE_CHECKING:
     from core.types.json import JSONDict, JSONValue
 
-__all__ = ("build_tool_definition",)
+__all__ = ("build_contact_address_schema", "build_tool_definition")
+
+
+def build_contact_address_schema(*, nullable: bool = False) -> JSONDict:
+    return {
+        "type": ["object", "null"] if nullable else "object",
+        "properties": {
+            "email": {"type": "string", "minLength": 1},
+            "name": {"type": ["string", "null"]},
+        },
+        "required": ["email"],
+    }
 
 
 def build_tool_definition(

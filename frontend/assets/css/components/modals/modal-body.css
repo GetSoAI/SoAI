@@ -7,7 +7,6 @@
         overflow-y: auto;
         flex: 1;
         min-height: 0;
-        background-color: transparent;
     }
 
     .modal-body--padded {
@@ -26,12 +25,13 @@
         position: relative;
     }
 
-    :is(.system-info-modal, .system-license-modal) .modal-content {
+    :is(.system-info-modal, .system-license-modal, .backend-license-modal) .modal-content {
         max-width: 900px;
         width: calc(90 * var(--ui-viewport-width-unit));
     }
 
-    :is(.system-info-modal, .system-license-modal) .modal-body {
+    :is(.system-info-modal, .system-license-modal) .modal-body,
+    .backend-license-modal .modal-content > .modal-body {
         position: relative;
         padding: 0;
         margin: 0;
@@ -55,6 +55,7 @@
         padding: var(--space-8);
         color: var(--text-secondary);
         min-height: 160px;
+        animation: effect-fade-enter var(--duration-200) var(--ease-out) var(--duration-300) backwards;
     }
 
     .modal-body .modal-loading-state--overlay {
@@ -81,14 +82,11 @@
         padding: 0;
     }
 
-    :is(.system-info-modal, .system-license-modal) :is(.content-display, .system-info-content) {
+    :is(.system-info-modal, .system-license-modal, .backend-license-modal) .system-info-content {
         font-family: var(--font-family-code);
         font-size: var(--font-size-xs);
         line-height: 1.5;
         color: var(--text-primary);
-        background: var(--glass-surface-strong);
-        -webkit-backdrop-filter: var(--glass-blur-base);
-        backdrop-filter: var(--glass-blur-base);
         padding: 0;
         margin: 0;
         white-space: pre-wrap;
@@ -99,11 +97,11 @@
         display: block;
     }
 
-    :is(.system-info-modal, .system-license-modal) :is(.content-display, .system-info-content):empty {
+    :is(.system-info-modal, .system-license-modal, .backend-license-modal) .system-info-content:empty {
         display: none;
     }
 
-    :is(.system-info-modal, .system-license-modal) :is(.content-display, .system-info-content).is-loading {
+    :is(.system-info-modal, .system-license-modal, .backend-license-modal) .system-info-content.is-loading {
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -112,10 +110,11 @@
         padding: var(--space-12) var(--space-8);
     }
 
-    :is(.system-info-modal, .system-license-modal) :is(.content-display, .system-info-content) .loading-text {
+    :is(.system-info-modal, .system-license-modal, .backend-license-modal) .system-info-content .loading-text {
         color: var(--text-secondary);
     }
 
+    .backend-license-modal .system-info-content.u-stretch,
     :is(.system-info-modal, .system-license-modal) .modal-body > .system-info-content.u-stretch {
         flex: 1 1 auto;
         width: 100%;
@@ -123,16 +122,11 @@
         padding: 0 var(--space-4);
     }
 
-    :is(.system-info-modal, .system-license-modal) .modal-footer {
+    :is(.system-info-modal, .system-license-modal, .backend-license-modal) .modal-footer {
         padding: var(--space-4);
-        border-top: var(--border-width-1) solid var(--surface-card-border);
         display: flex;
         justify-content: space-between;
         align-items: center;
-    }
-
-    .system-info-modal .modal-footer-section--left {
-        --modal-footer-gap: var(--space-3);
     }
 
     .license-modal-content {

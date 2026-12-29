@@ -24,6 +24,10 @@ class WorkerTimelineIndexStateCache {
         this.#timelineIndexStateByConversation.clear();
     }
 
+    forgetConversation(conversationId: string): void {
+        this.#timelineIndexStateByConversation.delete(normalizeConversationId(conversationId));
+    }
+
     requireState(inputArguments: { epoch: number; conversationId: string; messageDomId: string; messageRevision: number; stateSignature: string }): AssistantTimelineIndexState {
         if (this.#renderEpoch === null || this.#renderEpoch !== inputArguments.epoch) {
             this.reset();

@@ -2,6 +2,18 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer components {
+    :is(.ui-mini-stat-strip, .ui-page-header-stats) {
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+        background-color: transparent;
+        -webkit-backdrop-filter: var(--glass-blur-base);
+        backdrop-filter: var(--glass-blur-base);
+        box-shadow: var(--glass-shadow-base);
+        border: var(--border-width-1) solid var(--surface-card-border);
+        border-radius: var(--border-radius);
+    }
+
     .ui-mini-stat-strip {
         --ui-mini-stat-strip-columns: 2;
         --ui-mini-stat-strip-padding: var(--space-25);
@@ -11,16 +23,6 @@
         grid-template-columns: repeat(var(--ui-mini-stat-strip-columns), minmax(0, 1fr));
         gap: 0;
         align-items: stretch;
-        overflow: hidden;
-        background-color: var(--glass-surface-strong);
-        background-image: linear-gradient(to bottom, color-mix(in srgb, var(--text-primary) 5%, transparent), transparent 62%);
-        -webkit-backdrop-filter: var(--glass-blur-base);
-        backdrop-filter: var(--glass-blur-base);
-        box-shadow:
-            var(--glass-shadow-base),
-            0 0 0 1px var(--surface-outline-highlight-soft);
-        border: var(--border-width-1) solid var(--surface-card-border);
-        border-radius: var(--border-radius);
     }
 
     .ui-mini-stat-strip__card {
@@ -37,18 +39,9 @@
         box-shadow: none;
     }
 
-    .ui-mini-stat-strip__card + .ui-mini-stat-strip__card::before {
-        position: absolute;
-        inset-block: 0;
-        inset-inline-start: 0;
-        width: var(--border-width-1);
-        background: var(--surface-card-border);
-        content: '';
-    }
-
     .ui-mini-stat-strip__value {
         min-width: 0;
-        overflow: hidden;
+        overflow: clip visible;
         text-overflow: ellipsis;
         white-space: nowrap;
         color: var(--text-primary);

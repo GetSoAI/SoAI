@@ -1,0 +1,142 @@
+/* SoAI - Shared configuration modal layout, fields and loading [frontend/assets/css/components/modals/configuration-modal.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    .configuration-modal .tab-content {
+        max-width: 100%;
+        min-width: 0;
+    }
+
+    .configuration-modal .modal-body {
+        --configuration-modal-loading-display: none;
+        --configuration-modal-content-visibility: visible;
+
+        position: relative;
+        container-type: inline-size;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        padding: 0;
+        max-width: 100%;
+        min-width: 0;
+    }
+
+    .configuration-modal-scroll {
+        visibility: var(--configuration-modal-content-visibility);
+        overflow-x: clip;
+        overflow-y: auto;
+        min-height: 0;
+        flex: 1;
+        padding: var(--modal-body-padding);
+    }
+
+    .configuration-modal .configuration-modal-loading {
+        display: var(--configuration-modal-loading-display);
+    }
+
+    .configuration-modal:has(.tab-content.is-active [data-library-loading='true'], .tab-content.is-active[data-library-loading='true']) .modal-body {
+        --configuration-modal-loading-display: flex;
+        --configuration-modal-content-visibility: hidden;
+    }
+
+    .configuration-modal .form-group,
+    .configuration-modal .setting-change-surface,
+    .configuration-modal :is(.form-input, textarea, select, .ui-range) {
+        max-width: 100%;
+        min-width: 0;
+    }
+
+    .configuration-field-grid:not([hidden]) {
+        container-type: inline-size;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-4);
+    }
+
+    .configuration-field-grid > .form-group {
+        margin-bottom: 0;
+        min-width: 0;
+    }
+
+    .configuration-modal .configuration-grid {
+        gap: var(--space-4);
+        max-width: 100%;
+        min-width: 0;
+    }
+
+    .configuration-modal .configuration-grid > :where(.form-group) {
+        margin-bottom: 0;
+    }
+
+    .configuration-modal .configuration-grid > * {
+        min-width: 0;
+    }
+
+    .configuration-modal .configuration-span-full,
+    .configuration-field-grid.ui-modal-grid > .configuration-span-full,
+    .configuration-modal .configuration-grid > :where(.configuration-section-header) {
+        grid-column: 1 / -1;
+    }
+
+    @container ui-viewport (width <= 640px) {
+        .configuration-modal .configuration-grid {
+            gap: var(--space-3);
+        }
+    }
+
+    @container ui-viewport (width <= 480px) {
+        .configuration-modal .configuration-grid {
+            gap: var(--space-25);
+        }
+    }
+
+    .configuration-modal .form-group > .dropdown-select {
+        vertical-align: top;
+    }
+
+    .configuration-modal .configuration-range-control {
+        display: grid;
+        align-items: center;
+        block-size: var(--control-height);
+    }
+
+    .configuration-modal .configuration-range-control > .ui-range {
+        margin-block: 0;
+    }
+
+    .configuration-modal .configuration-field-header > :is(label, .form-label) {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .modal-body .configuration-hint:where(:not(.inline-loading-status)) {
+        display: block;
+    }
+
+    .modal-body .configuration-hint {
+        margin-top: var(--space-15);
+        font-size: var(--font-size-xs);
+        color: var(--text-tertiary);
+    }
+
+    .configuration-modal .configuration-field-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-3);
+        max-width: 100%;
+        min-width: 0;
+    }
+
+    .configuration-modal .configuration-field-header > * {
+        min-width: 0;
+    }
+
+    .configuration-modal .configuration-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--control-action-gap);
+        align-items: center;
+        margin: var(--space-4) 0;
+    }
+}

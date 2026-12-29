@@ -10,7 +10,7 @@ from core.events.completion_waiting import (
     EventPublicationReceipt,
     await_publication_receipt,
 )
-from core.timing.epoch import epoch_ms
+from core.timing.durations import seconds_to_ms
 from core.timing.monotonic import monotonic_ms
 from features.assistant_timeline.message_write_versions import (
     record_assistant_timeline_message_write,
@@ -152,7 +152,7 @@ async def publish_chat_stream_event_locked_internal(
             assistant_revision=assistant_revision,
             event_type=event_type,
             payload=dict(payload),
-            created_at=epoch_ms(),
+            created_at=seconds_to_ms(chat_stream_event.timestamp),
         ),
     )
     runtime.next_sequence = sequence + 1

@@ -15,6 +15,7 @@ import type { StreamManager } from '@core/realtime/streammanager/StreamManager.t
 import type { Router } from '@core/routing/router/Router.ts';
 import type { SoaiOsCapabilitiesService } from '@core/soaiOsAccess.ts';
 import type { ConnectionService } from '@core/types/streamTypes.ts';
+import { hasWebuiAction } from '@core/access/webuiPermissions.ts';
 
 interface InitializeLifecycleComponentsOptions {
     layoutShell: LayoutShellApi;
@@ -90,14 +91,16 @@ export const initializeLifecycleComponents = async ({ layoutShell, componentRegi
 export const initializeLifecycleDataHub = async ({ streamManager, connectionStatus, mainStatusMonitor, state }: InitializeLifecycleDataHubOptions): Promise<void> => {
     if (!state.initialization) {
         state.initialization = (async (): Promise<void> => {
-            if (!state.ready) {
-                if (state.connectionSubscription) {
-                    state.connectionSubscription();
-                    state.connectionSubscription = null;
-                }
-                state.connectionSubscription = streamManager.attachConnectionStatus(connectionStatus);
-            }
+            let canReadStatus: boolean;
             try {
+                canReadStatus = await hasWebuiAction('SYSTEM_STATUS_READ');
+                if (!state.ready) {
+                    if (state.connectionSubscription) {
+                        state.connectionSubscription();
+                        state.connectionSubscription = null;
+                    }
+                    if (canReadStatus) state.connectionSubscription = streamManager.attachConnectionStatus(connectionStatus);
+                }
                 await ensureStreamManagerReady(streamManager.resources, { allowDiscovery: true });
             } catch (error) {
                 state.ready = false;
@@ -110,10 +113,12 @@ export const initializeLifecycleDataHub = async ({ streamManager, connectionStat
                 throw runtimeError;
             }
 
-            const statusBound = await mainStatusMonitor.bindDataHub();
-            if (!statusBound) {
-                state.ready = false;
-                throw new Error('Main status monitor did not bind to the data hub');
+            if (canReadStatus) {
+                const statusBound = await mainStatusMonitor.bindDataHub();
+                if (!statusBound) {
+                    state.ready = false;
+                    throw new Error('Main status monitor did not bind to the data hub');
+                }
             }
             state.ready = true;
         })().finally(() => {
@@ -148,7 +153,7 @@ export const refreshLifecycleSoaiOsAccess = async (soaiOsCapabilities: SoaiOsCap
         const runtimeError = ensureError(error);
         errorHandler.warn('AppLifecycle', 'Failed to refresh SoAI OS capability access', runtimeError);
     } finally {
-        getBranding().forceRefresh();
+        getBranding().updateAllLogos();
     }
 };
 
@@ -159,7 +164,7 @@ export const primeLifecycleBackendDiscovery = async (api: ApiClient): Promise<vo
         if (!apiBaseUrl) {
             throw new Error('Backend base URL was not established');
         }
-        getBranding().forceRefresh();
+        getBranding().updateAllLogos();
     } catch (error) {
         const runtimeError = ensureError(error);
         errorHandler.error('AppLifecycle', `Backend discovery failed: ${requireErrorMessage(runtimeError, '')}`, runtimeError);

@@ -130,6 +130,8 @@ async def parse_and_stage_single_file_multipart(
     token: CancellationTokenProtocol,
     reservation_controller: StreamingMultipartReservationController,
     max_field_bytes: int = DEFAULT_MULTIPART_METADATA_LIMIT_BYTES,
+    report_bytes: MultipartBytesReporter | None = None,
+    report_field: MultipartFieldReporter | None = None,
     logger: TraceLogger | None = None,
     logger_name: str | None = None,
 ) -> StreamingMultipartResult:
@@ -152,8 +154,13 @@ async def parse_and_stage_single_file_multipart(
             parser_semaphore=parser_semaphore,
             spec=spec,
             token=token,
-            report_bytes=build_ignore_multipart_bytes_reporter(),
-            report_field=None,
+            report_bytes=(
+                report_bytes
+                if report_bytes is not None
+                else build_ignore_multipart_bytes_reporter()
+            ),
+            report_field=report_field,
+            interrupt_body_on_cancellation=True,
             write_controller=reservation_controller,
             logger=logger,
             logger_name=logger_name,
@@ -173,6 +180,7 @@ async def parse_and_stage_streaming_multipart(
     write_controller: StreamingMultipartWriteController,
     report_file_start: MultipartFileStartReporter | None = None,
     report_stream_bytes: MultipartBytesReporter | None = None,
+    interrupt_body_on_cancellation: bool = False,
     logger: TraceLogger | None = None,
     logger_name: str | None = None,
 ) -> StreamingMultipartResult:
@@ -189,6 +197,12 @@ async def parse_and_stage_streaming_multipart(
     try:
         content_type, boundary = require_multipart_boundary(request)
         state = build_worker_state()
+        loop = asyncio.get_running_loop()
+
+        def notify_progress() -> None:
+            loop.call_soon_threadsafe(state.progress_ready.set)
+
+        state.notify_progress = notify_progress
         parser_thread = start_parser_thread(
             state=state,
             spec=spec,
@@ -211,6 +225,7 @@ async def parse_and_stage_streaming_multipart(
                 report_file_start=report_file_start,
                 report_stream_bytes=report_stream_bytes,
                 logger=logger_instance,
+                interrupt_body_on_cancellation=interrupt_body_on_cancellation,
             )
             if callback_error is None:
                 callback_error = drain_progress(

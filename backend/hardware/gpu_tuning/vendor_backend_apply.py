@@ -13,6 +13,7 @@ from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.hardware.gpu_control_operation_types import (
     GPUClockConversionUnavailableError,
     GPUControlPreflightRejection,
+    GPUControlUnsupportedError,
 )
 from core.hardware.gpu_control_types import GPUControlResult, GPUPreparedControl
 from core.hardware.gpu_physical_identity import GPUPhysicalDevice
@@ -23,6 +24,7 @@ from core.logging.protocols import TraceLogger
 from core.system.protocols import CommandExecutorProtocol
 from core.types.json import JSONDict
 from core.validation.strings import require_canonical_trimmed_json_text
+from hardware.gpu_tuning.control_recovery_records import native_control_vendor
 from hardware.gpu_tuning.native_backend_execution import NativeBackendExecution
 from hardware.gpu_tuning.native_backend_resources import native_backend_resources
 from hardware.gpu_tuning.native_operation_execution import (
@@ -37,6 +39,8 @@ from hardware.vendors.intel.control_preparation import (
     prepare_i915_control_record,
     prepare_intel_control_record,
 )
+from hardware.vendors.intel.igcl_frequency_control import prepare_igcl_frequency
+from hardware.vendors.intel.igcl_power import prepare_igcl_power
 from hardware.vendors.nvidia.control_preparation import prepare_nvml_control_record
 from hardware.vendors.nvidia.nvapi_control_preparation import prepare_nvapi_control_record
 from hardware.vendors.nvidia.settings_control_preparation import prepare_settings_control_record
@@ -128,8 +132,12 @@ def prepare_vendor_backend_settings(
                     return plan
                 plans.append(plan)
             return merge_prepared_native_records(target, operation_id, plans)
-    except GPUClockConversionUnavailableError as exception:
-        return GPUControlPreflightRejection(str(exception.code), str(exception))
+    except (GPUClockConversionUnavailableError, GPUControlUnsupportedError) as exception:
+        return GPUControlPreflightRejection(
+            str(exception.code),
+            str(exception),
+            control_unsupported=isinstance(exception, GPUControlUnsupportedError),
+        )
     except HANDLED_RUNTIME_EXCEPTIONS as exception:
         log_exception(
             logger,
@@ -151,16 +159,7 @@ def _prepare_backend(
     modes: JSONDict,
     clock_control_types: Mapping[str, str] | None,
 ) -> GPURecoveryRecord | GPUControlPreflightRejection:
-    expected_vendor = {
-        "nvml": "nvidia",
-        "nvapi": "nvidia",
-        "nvidia_settings": "nvidia",
-        "amd_smi": "amd",
-        "amd_adl": "amd",
-        "amd_overdrive": "amd",
-        "intel_xpum": "intel",
-        "intel_i915": "intel",
-    }.get(backend)
+    expected_vendor = native_control_vendor(backend)
     if expected_vendor is not None and target.vendor != expected_vendor:
         raise ValidationError("GPU native backend conflicts with the actual selected vendor.")
     if backend == "nvml" and boundary.nvml_module is not None:
@@ -203,7 +202,6 @@ def _prepare_backend(
     if backend == "amd_adl" and boundary.adl_session is not None:
         return prepare_adl_control_record(
             boundary.adl_session,
-            boundary.executor,
             target=target,
             operation_id=operation_id,
             requested_settings=settings,
@@ -218,6 +216,14 @@ def _prepare_backend(
             requested_settings=settings,
             requested_modes=modes,
         )
+    if backend in ("intel_igcl", "intel_igcl_frequency"):
+        prepare_igcl = prepare_igcl_power if backend == "intel_igcl" else prepare_igcl_frequency
+        return prepare_igcl(
+            target=target,
+            operation_id=operation_id,
+            requested_settings=settings,
+            requested_modes=modes,
+        )
     if backend == "intel_i915":
         if not boundary.gpu_services.nvidia_nvml_gate.runtime_platform.is_linux:
             return GPUControlPreflightRejection(
@@ -228,6 +234,7 @@ def _prepare_backend(
             operation_id=operation_id,
             requested_settings=settings,
             requested_modes=modes,
+            remember_until_restart=boundary.gpu_services.remember_until_restart,
         )
     if backend == "intel_xpum":
         return prepare_intel_control_record(

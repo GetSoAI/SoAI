@@ -8,8 +8,12 @@ const buildFileExplorerPreviewUrl = (virtualPath: string, download: boolean): st
     return `${FILE_EXPLORER_BASE_PATH}/preview?path=${encodeURIComponent(virtualPath)}&download=${flag}`;
 };
 
-const buildFileExplorerReadUrl = (virtualPath: string): string => {
-    return `${FILE_EXPLORER_BASE_PATH}/read?path=${encodeURIComponent(virtualPath)}`;
+const buildFileExplorerDownloadUrl = (virtualPath: string): string => {
+    return `${FILE_EXPLORER_BASE_PATH}/download?path=${encodeURIComponent(virtualPath)}`;
+};
+
+const buildFileExplorerReadUrl = (virtualPath: string, preview = false): string => {
+    return `${FILE_EXPLORER_BASE_PATH}/read?path=${encodeURIComponent(virtualPath)}${preview ? '&preview=true' : ''}`;
 };
 
 const buildFileExplorerMetadataUrl = (virtualPath: string): string => {
@@ -20,4 +24,4 @@ const buildFileExplorerListUrl = (virtualPath: string, limit: number): string =>
     return `${FILE_EXPLORER_BASE_PATH}/list?path=${encodeURIComponent(virtualPath)}&offset=0&limit=${encodeURIComponent(String(limit))}`;
 };
 
-export { FILE_EXPLORER_BASE_PATH, buildFileExplorerListUrl, buildFileExplorerMetadataUrl, buildFileExplorerPreviewUrl, buildFileExplorerReadUrl };
+export { FILE_EXPLORER_BASE_PATH, buildFileExplorerDownloadUrl, buildFileExplorerListUrl, buildFileExplorerMetadataUrl, buildFileExplorerPreviewUrl, buildFileExplorerReadUrl };

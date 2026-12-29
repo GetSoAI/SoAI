@@ -2,41 +2,30 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer layout {
-    .sidebar .sidebar-plugin-indicator {
-        width: var(--status-led-size);
-        height: var(--status-led-size);
+    .sidebar :is(.sidebar-plugin-indicator, .sidebar-chat-indicator, .sidebar-busy-indicator) {
         min-width: var(--status-led-size);
         padding: 0;
-        border-radius: var(--border-radius);
         pointer-events: none;
+    }
+
+    .sidebar .sidebar-plugin-indicator {
+        --status-led-color: var(--status-red);
     }
 
     .sidebar .sidebar-plugin-indicator.sidebar-plugin-indicator--update {
-        background-color: var(--status-blue);
+        --status-led-color: var(--status-blue);
     }
 
     .sidebar .sidebar-chat-indicator {
-        width: var(--status-led-size);
-        height: var(--status-led-size);
-        min-width: var(--status-led-size);
-        padding: 0;
-        border-radius: var(--border-radius);
-        background-color: var(--accent-primary);
-        pointer-events: none;
+        --status-led-color: var(--accent-primary);
     }
 
     .sidebar .sidebar-chat-indicator.sidebar-chat-indicator--error {
-        background-color: var(--status-red);
+        --status-led-color: var(--status-red);
     }
 
     .sidebar .sidebar-busy-indicator {
-        width: var(--status-led-size);
-        height: var(--status-led-size);
-        min-width: var(--status-led-size);
-        padding: 0;
-        border-radius: var(--border-radius);
-        background-color: var(--status-orange);
-        pointer-events: none;
+        --status-led-color: var(--status-orange);
     }
 
     .hamburger-menu {
@@ -96,6 +85,35 @@
     .hamburger-menu.ui-icon-button.is-active {
         opacity: var(--ui-control-opacity);
         pointer-events: auto;
-        transition: opacity var(--transition-header);
+        transition:
+            var(--transition-control-surface),
+            opacity var(--transition-header);
+    }
+
+    .navigation-back-icon {
+        --presence-enter-duration: var(--duration-400);
+        --presence-exit-duration: var(--duration-400);
+
+        display: grid;
+        place-items: center;
+        width: var(--icon-size);
+        height: var(--icon-size);
+    }
+
+    .navigation-back-glyph {
+        grid-area: 1 / 1;
+        display: inline-flex;
+        width: 100%;
+        height: 100%;
+    }
+
+    .navigation-back-glyph > .ui-icon {
+        width: 100%;
+        height: 100%;
+    }
+
+    .navigation-back-glyph--menu {
+        opacity: 0;
+        transform: rotate(-45deg);
     }
 }

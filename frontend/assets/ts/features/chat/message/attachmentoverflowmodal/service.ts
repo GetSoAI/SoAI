@@ -17,7 +17,7 @@ import { AttachmentOverflowKnowledgeFirstPreview } from '@features/chat/message/
 import { AttachmentOverflowKnowledgePreview } from '@features/chat/message/attachmentoverflowmodal/knowledgePreview.ts';
 import { AttachmentOverflowKnowledgeSession } from '@features/chat/message/attachmentoverflowmodal/knowledgeSession.ts';
 import { AttachmentOverflowListRenderer } from '@features/chat/message/attachmentoverflowmodal/listRenderer.ts';
-import { buildAttachmentOverflowRecords, type AttachmentOverflowRecord } from '@features/chat/message/attachmentoverflowmodal/records.ts';
+import { peopleAttachmentRecords, buildAttachmentOverflowRecords, type AttachmentOverflowRecord } from '@features/chat/message/attachmentoverflowmodal/records.ts';
 import type { AttachmentOverflowShowArguments } from '@features/chat/message/attachmentoverflowmodal/showArgs.ts';
 import { AttachmentOverflowModalShell } from '@features/chat/message/attachmentoverflowmodal/view.ts';
 import type { CopyActionDependencies } from '@features/chat/message/messageCopyNotifications.ts';
@@ -113,7 +113,7 @@ class ChatAttachmentOverflowModal {
     }
 
     show(inputArguments: AttachmentOverflowShowArguments): void {
-        const records = buildAttachmentOverflowRecords(inputArguments.conversationId, inputArguments.segments);
+        const records = inputArguments.source === 'people' ? peopleAttachmentRecords(inputArguments) : buildAttachmentOverflowRecords(inputArguments.conversationId, inputArguments.segments);
         const presenter = requireModalPresenter();
         const modal = presenter.requireElement(CHAT_ATTACHMENT_OVERFLOW_MODAL_ID);
         modal.removeEventListener('core.modal.close', this.#handleModalClose);
@@ -130,7 +130,7 @@ class ChatAttachmentOverflowModal {
         this.#autoPager.dispose();
         this.#render();
         presenter.open(CHAT_ATTACHMENT_OVERFLOW_MODAL_ID, { owner: this.#owner });
-        const knowledgeAttachmentId = inputArguments.knowledgeAttachmentId;
+        const knowledgeAttachmentId = inputArguments.source === 'message' ? inputArguments.knowledgeAttachmentId : null;
         if (isString(knowledgeAttachmentId) && knowledgeAttachmentId.trim()) {
             this.#showKnowledgeAttachment(knowledgeAttachmentId.trim());
         }

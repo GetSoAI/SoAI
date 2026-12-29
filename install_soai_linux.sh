@@ -30,7 +30,6 @@ soai_install_ui__init() {
     SOAI_INSTALL_UI_NESTED="${SOAI_INSTALL_UI_PARENT:-0}"
     SOAI_INSTALL_UI_SPINNER_PID=""
     SOAI_INSTALL_UI_LABEL="Checking system requirements"
-    SOAI_INSTALL_UI_PHASE=""
     SOAI_INSTALL_UI_DOWNLOAD_PATH=""
     SOAI_INSTALL_UI_DOWNLOAD_TOTAL=0
     SOAI_INSTALL_UI_COMMAND_PID=""
@@ -65,10 +64,10 @@ soai_install_ui__init() {
     fi
     local log_identity=""
     if [ -e "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" ] || [ -L "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" ]; then
-        [ -f "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" ] && [ ! -L "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" ] || {
+        if [ ! -f "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" ] || [ -L "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" ]; then
             printf 'ERROR: Refusing an unsafe installer diagnostic log.\n' >&2
             return 1
-        }
+        fi
         if [ "$(uname -s)" = Darwin ]; then
             log_identity="$(stat -f '%u:%Lp' "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log")" || return 1
         else
@@ -114,7 +113,7 @@ soai_install_ui__stop() {
 
 soai_install_ui__frame_loop() {
     trap 'exit 0' TERM INT HUP
-    local -a frames=('-' '\' '|' '/')
+    local -a frames=('-' "\\" '|' '/')
     if [ "$SOAI_INSTALL_UI_CHECK" = '✓' ]; then
         frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
     fi
@@ -147,7 +146,8 @@ soai_install_ui__frame_loop() {
                 printf -v progress_summary '%d.%02d MB' "$((downloaded / 1000000))" "$((downloaded % 1000000 / 10000))"
             fi
         fi
-        local suffix="${SOAI_INSTALL_UI_SEPARATOR} $(printf '%02d:%02d' "$((elapsed / 60))" "$((elapsed % 60))")"
+        local suffix=""
+        printf -v suffix '%s %02d:%02d' "$SOAI_INSTALL_UI_SEPARATOR" "$((elapsed / 60))" "$((elapsed % 60))"
         if [ -n "$progress_summary" ]; then suffix="${SOAI_INSTALL_UI_SEPARATOR} ${progress_summary}${suffix}"; fi
         line="${SOAI_INSTALL_UI_LABEL}${progress}"
         line="${line:0:$((width > 12 ? width - 6 - ${#suffix} : 0))}${suffix}"
@@ -187,23 +187,34 @@ soai_install_ui__start() {
     printf '  %s...\n' "$SOAI_INSTALL_UI_LABEL" >&2
 }
 
+soai_install_ui__record() {
+    local level="$1"
+    local message="$2"
+    local timestamp=""
+    timestamp="$(date -u '+%Y-%m-%d %H:%M:%S UTC')" || return 1
+    printf '%s - [SoAI/Installer] - %s - %s\n' "$timestamp" "$level" "$message" \
+        | soai_install_ui__sanitize >> "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log"
+}
+
 soai_install_ui__message() {
     local state="$1"
     local message="$2"
     soai_install_ui__stop
     local color="$SOAI_INSTALL_UI_GREEN"
     local indicator="$SOAI_INSTALL_UI_CHECK"
+    local level=INFO
+    local prefix=""
     case "$state" in
         information) color="$SOAI_INSTALL_UI_ORANGE"; indicator='>' ;;
-        warning) color="$SOAI_INSTALL_UI_YELLOW"; indicator='!' ;;
-        failed) color="$SOAI_INSTALL_UI_RED"; indicator="$SOAI_INSTALL_UI_CROSS" ;;
+        warning) color="$SOAI_INSTALL_UI_YELLOW"; indicator='!'; level=WARNING; prefix='WARNING - ' ;;
+        failed) color="$SOAI_INSTALL_UI_RED"; indicator="$SOAI_INSTALL_UI_CROSS"; level=ERROR; prefix='ERROR - ' ;;
     esac
-    printf '%s: %s\n' "$state" "$message" | soai_install_ui__sanitize >> "$SOAI_INSTALL_DIAGNOSTICS_DIR/install.log" || return 1
+    soai_install_ui__record "$level" "$message" || return 1
     if [ "$state" = warning ] || [ "$state" = failed ] \
         || { [ "${SOAI_INSTALL_JSON_EVENTS:-0}" != 1 ] && [ "${SOAI_INSTALL_SILENT:-0}" != 1 ]; }; then
         local safe_message=""
         safe_message="$(printf '%s' "$message" | soai_install_ui__sanitize)" || return 1
-        printf '%s%s%s %s\n' "$color" "$indicator" "$SOAI_INSTALL_UI_RESET" "$safe_message" >&2
+        printf '%s%s%s %s%s\n' "$color" "$indicator" "$SOAI_INSTALL_UI_RESET" "$prefix" "$safe_message" >&2
     fi
 }
 
@@ -790,19 +801,82 @@ soai_bootstrap__download() {
 soai_bootstrap__resolve_release() {
     local release_json="$SOAI_BOOTSTRAP_TEMP_DIR/release.json"
     local metadata_path="$SOAI_BOOTSTRAP_TEMP_DIR/release-metadata.tsv"
-    soai_bootstrap__status "Resolving the latest published SoAI release from GitHub..."
+    local target="$1"
+    local release_url="https://api.github.com/repos/GetSoAI/SoAI/releases/latest"
+    local installed_version=""
+    local selected_tag=""
+    if ! installed_version="$("${SOAI_BOOTSTRAP_ELEVATE[@]}" python3 -I -S - "$target" <<'PYTHON'
+import os
+import re
+import stat
+import sys
+
+try:
+    directory = os.open(sys.argv[1], os.O_DIRECTORY | os.O_NOFOLLOW)
+except FileNotFoundError:
+    sys.exit(0)
+try:
+    descriptor = os.open("VERSION", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+except FileNotFoundError:
+    for name in ("backend", ".soai_install_manifest.json", "data"):
+        try:
+            os.stat(name, dir_fd=directory, follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        raise SystemExit("Missing VERSION in an existing SoAI installation.")
+    sys.exit(0)
+with os.fdopen(descriptor, "rb") as stream:
+    if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+        sys.exit("VERSION must be a regular file.")
+    contents = stream.read(129)
+if len(contents) > 128 or not re.fullmatch(rb"[1-9][0-9]*(?:\.(?:0|[1-9][0-9]*)){2}(?:\r?\n)?", contents):
+    sys.exit("Invalid SoAI VERSION file.")
+print(contents.decode("ascii").strip())
+PYTHON
+    )"; then
+        soai_bootstrap__die "Cannot verify the installed SoAI version. Check the directory and VERSION before retrying."
+    fi
+    if [ -n "$installed_version" ]; then
+        if [ "${#installed_version}" -gt 64 ]; then
+            soai_bootstrap__die "Invalid installed SoAI version. Check VERSION before retrying."
+        fi
+        local response_headers="$SOAI_BOOTSTRAP_TEMP_DIR/discovery.headers"
+        soai_install_ui__capture "Resolve compatible SoAI release" curl --disable --silent --show-error --fail \
+            --head --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 30 \
+            --user-agent 'SoAI-Installer/1' --header "X-SoAI-Version: $installed_version" \
+            --output "$response_headers" --write-out '%{http_code}' 'https://soai.to/update/latest'
+        local location
+        if [ "$(cat "$SOAI_INSTALL_UI_LAST_ATTEMPT/stdout.log")" != 302 ] || ! location="$(awk '
+            tolower($0) ~ /^location:/ {
+                sub(/^[^:]*:[ \t]*/, "")
+                sub(/\r$/, "")
+                print
+                count++
+            }
+            END { if (count != 1) exit 1 }
+        ' "$response_headers")"; then
+            soai_bootstrap__die "Expected a single release redirect from soai.to."
+        fi
+        if [[ "$location" =~ ^https://api\.github\.com/repos/GetSoAI/SoAI/releases/tags/(v[1-9][0-9]*\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$ ]]; then
+            selected_tag="${BASH_REMATCH[1]}"
+            release_url="$location"
+        else
+            soai_bootstrap__die "Invalid release redirect from soai.to."
+        fi
+    fi
+    soai_bootstrap__status "Resolving the compatible SoAI release from GitHub..."
     soai_bootstrap__download \
-        'https://api.github.com/repos/GetSoAI/SoAI/releases/latest' \
+        "$release_url" \
         "$release_json" 8388608 120 0 \
         --header 'Accept: application/vnd.github+json' \
         --header 'X-GitHub-Api-Version: 2022-11-28' \
         --user-agent 'SoAI-Installer/1'
-    soai_install_ui__capture "Release metadata parsing" python3 - "$release_json" "$metadata_path" "$SOAI_BOOTSTRAP_PLATFORM" <<'PYTHON'
+    soai_install_ui__capture "Release metadata parsing" python3 - "$release_json" "$metadata_path" "$SOAI_BOOTSTRAP_PLATFORM" "$selected_tag" "$installed_version" <<'PYTHON'
 import json
 import re
 import sys
 
-release_path, metadata_path, platform = sys.argv[1:]
+release_path, metadata_path, platform, selected_tag, installed_version = sys.argv[1:]
 with open(release_path, "r", encoding="utf-8") as release_file:
     release = json.load(release_file)
 if not isinstance(release, dict) or release.get("draft") is not False:
@@ -812,10 +886,22 @@ if release.get("prerelease") is not False:
 tag = release.get("tag_name")
 if not isinstance(tag, str) or re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag) is None:
     raise SystemExit("Latest GitHub release tag is invalid.")
+if selected_tag and tag != selected_tag:
+    raise SystemExit("GitHub release does not match the selected version.")
 version = tag[1:]
+if installed_version:
+    installed = tuple(map(int, installed_version.split(".")))
+    published = tuple(map(int, version.split(".")))
+    if installed < (1, 1, 0):
+        raise SystemExit("Install SoAI 1.1.0 first, then retry.")
+    if published < installed:
+        raise SystemExit("The published SoAI release is older than the installed version.")
+    if published[0] != installed[0] and published != (installed[0] + 1, 0, 0):
+        raise SystemExit(f"Install SoAI {installed[0] + 1}.0.0 first, then retry.")
+schema = 2 if tuple(map(int, version.split("."))) > (2, 0, 0) else 1
 expected_names = (
-    f"SoAI-{version}-release-manifest-v1.json",
-    f"SoAI-{version}-release-manifest-v1.json.sig",
+    f"SoAI-{version}-release-manifest-v{schema}.json",
+    f"SoAI-{version}-release-manifest-v{schema}.json.sig",
     f"SoAI-{version}-linux-complete.zip",
     f"SoAI-{version}-linux-complete.zip.sha256",
 )
@@ -872,7 +958,7 @@ soai_bootstrap__download_release() {
     SOAI_BOOTSTRAP_CHECKSUM_PATH="$SOAI_BOOTSTRAP_TEMP_DIR/SoAI.zip.sha256"
     soai_bootstrap__status "Downloading SoAI ${SOAI_BOOTSTRAP_VERSION}..."
     soai_bootstrap__download "$SOAI_BOOTSTRAP_MANIFEST_URL" "$SOAI_BOOTSTRAP_MANIFEST_PATH" 67108864 120
-    soai_bootstrap__download "$SOAI_BOOTSTRAP_SIGNATURE_URL" "$SOAI_BOOTSTRAP_SIGNATURE_PATH" 1024 120
+    soai_bootstrap__download "$SOAI_BOOTSTRAP_SIGNATURE_URL" "$SOAI_BOOTSTRAP_SIGNATURE_PATH" 8192 120
     soai_bootstrap__download "$SOAI_BOOTSTRAP_CHECKSUM_URL" "$SOAI_BOOTSTRAP_CHECKSUM_PATH" 1024 120
     SOAI_INSTALL_UI_DOWNLOAD_TOTAL="${SOAI_BOOTSTRAP_ARCHIVE_SIZE}"
     soai_bootstrap__download "$SOAI_BOOTSTRAP_ARCHIVE_URL" "$SOAI_BOOTSTRAP_ARCHIVE_PATH" 2147483648 7200 1
@@ -881,17 +967,25 @@ soai_bootstrap__download_release() {
 soai_bootstrap__verify_signature() {
     local public_key_path="$SOAI_BOOTSTRAP_TEMP_DIR/release-public-key.pem"
     local signature_binary_path="$SOAI_BOOTSTRAP_TEMP_DIR/manifest-signature.bin"
-    soai_install_ui__capture "Release signature decoding" python3 - "$public_key_path" "$SOAI_BOOTSTRAP_SIGNATURE_PATH" "$signature_binary_path" <<'PYTHON'
+    soai_install_ui__capture "Release signature decoding" python3 - "$public_key_path" "$SOAI_BOOTSTRAP_SIGNATURE_PATH" "$signature_binary_path" "$SOAI_BOOTSTRAP_VERSION" <<'PYTHON'
 import base64
 import hashlib
 import sys
 
-public_key_path, signature_path, signature_binary_path = sys.argv[1:]
-public_key = base64.b64decode("CGaMOT/YiAPhi/5WKUJuLlwOeQ50JI/ibWmduxiHzNI=", validate=True)
-expected_fingerprint = "e0333589b1ca792397182cc3f843989c021a056c61e281f8456c1da4f479f2a7"
-if len(public_key) != 32 or hashlib.sha256(public_key).hexdigest() != expected_fingerprint:
+public_key_path, signature_path, signature_binary_path, version = sys.argv[1:]
+if tuple(map(int, version.split("."))) > (2, 0, 0):
+    public_key = base64.b64decode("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", validate=True)
+    expected_fingerprint = "f76dc27adf656e4d6a0865664f56928dd7a999a14927199277b9d9b121d6652b"
+    header = "30820a32300b060960864801650304031303820a2100"
+    signature_size = 4627
+else:
+    public_key = base64.b64decode("CGaMOT/YiAPhi/5WKUJuLlwOeQ50JI/ibWmduxiHzNI=", validate=True)
+    expected_fingerprint = "e0333589b1ca792397182cc3f843989c021a056c61e281f8456c1da4f479f2a7"
+    header = "302a300506032b6570032100"
+    signature_size = 64
+if hashlib.sha256(public_key).hexdigest() != expected_fingerprint:
     raise SystemExit("Embedded SoAI release public key is invalid.")
-public_key_der = bytes.fromhex("302a300506032b6570032100") + public_key
+public_key_der = bytes.fromhex(header) + public_key
 public_key_base64 = base64.b64encode(public_key_der).decode("ascii")
 with open(public_key_path, "w", encoding="ascii", newline="\n") as public_key_file:
     public_key_file.write("-----BEGIN PUBLIC KEY-----\n")
@@ -900,12 +994,32 @@ with open(public_key_path, "w", encoding="ascii", newline="\n") as public_key_fi
     public_key_file.write("-----END PUBLIC KEY-----\n")
 with open(signature_path, "rb") as signature_file:
     signature = base64.b64decode(signature_file.read().strip(), validate=True)
-if len(signature) != 64:
+if len(signature) != signature_size:
     raise SystemExit("SoAI release manifest signature has an invalid length.")
 with open(signature_binary_path, "wb") as signature_binary_file:
     signature_binary_file.write(signature)
 PYTHON
-    if ! soai_install_ui__capture "Release manifest signature verification" openssl pkeyutl \
+    if [ "$(wc -c < "$signature_binary_path")" -eq 4627 ] &&
+       ! openssl list -signature-algorithms 2>/dev/null | grep -i 'ML-DSA-87' >/dev/null; then
+        local work="$SOAI_BOOTSTRAP_TEMP_DIR"
+        local runtime="node-v24.22.1-$SOAI_BOOTSTRAP_PLATFORM"
+        local fingerprint="eb6728e77c576a35162c122c45ccadf224d89ff00abc8dae46cc2897c6002d7c"
+        if [ "$SOAI_BOOTSTRAP_PLATFORM" = linux-arm64 ]; then
+            fingerprint="33c37be234ba8bee041961047b19160f4d7d0f164e8e246f78bdd10feff148b3"
+        fi
+        soai_bootstrap__download "https://nodejs.org/dist/v24.22.1/$runtime.tar.gz" "$work/node.tar.gz" 104857600 300
+        if [ "$(sha256sum "$work/node.tar.gz" | awk '{print $1}')" != "$fingerprint" ]; then
+            soai_bootstrap__die "The downloaded Node.js release verifier did not match its pinned hash."
+        fi
+        soai_install_ui__capture "Extract release verifier" tar -xzf "$work/node.tar.gz" -C "$work" "$runtime/bin/node"
+        soai_install_ui__capture "Verify ML-DSA-87 signature" env -u NODE_OPTIONS "$work/$runtime/bin/node" - \
+            "$public_key_path" "$SOAI_BOOTSTRAP_MANIFEST_PATH" "$signature_binary_path" <<'JAVASCRIPT'
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+const [key, manifest, signature] = process.argv.slice(2).map(path => fs.readFileSync(path));
+if (!crypto.verify(null, manifest, key, signature)) throw Error('Invalid SoAI release signature.');
+JAVASCRIPT
+    elif ! soai_install_ui__capture "Release manifest signature verification" openssl pkeyutl \
         -verify \
         -pubin \
         -inkey "$public_key_path" \
@@ -961,19 +1075,21 @@ with open(manifest_path, "r", encoding="utf-8") as manifest_file:
     manifest = json.load(manifest_file)
 if not isinstance(manifest, dict):
     raise SystemExit("Signed SoAI release manifest is invalid.")
+post_bridge = tuple(map(int, version.split("."))) > (2, 0, 0)
 expected_scalars = {
-    "schema_version": 1,
+    "schema_version": 2 if post_bridge else 1,
     "product": "SoAI",
     "edition": "soai-core",
     "version": version,
     "core_version": version,
-    "signature_algorithm": "ed25519",
+    "signature_algorithm": "ml-dsa-87" if post_bridge else "ed25519",
 }
 for field, expected_value in expected_scalars.items():
     if manifest.get(field) != expected_value:
         raise SystemExit(f"Signed SoAI release manifest field is invalid: {field}")
 public_trust = manifest.get("public_trust")
-if not isinstance(public_trust, dict) or public_trust.get("release_signing_key_sha256") != "e0333589b1ca792397182cc3f843989c021a056c61e281f8456c1da4f479f2a7":
+expected_fingerprint = "f76dc27adf656e4d6a0865664f56928dd7a999a14927199277b9d9b121d6652b" if post_bridge else "e0333589b1ca792397182cc3f843989c021a056c61e281f8456c1da4f479f2a7"
+if not isinstance(public_trust, dict) or public_trust.get("release_signing_key_sha256") != expected_fingerprint:
     raise SystemExit("Signed SoAI release manifest public trust is invalid.")
 archive_name = f"SoAI-{version}-linux-complete.zip"
 archives = manifest.get("update_archives")
@@ -1126,8 +1242,9 @@ soai_bootstrap__main() {
     soai_bootstrap__prepare_elevation "$@"
     soai_bootstrap__install_prerequisites
     if [ -z "$SOAI_BOOTSTRAP_LOCAL_ROOT" ]; then
-        SOAI_BOOTSTRAP_TEMP_DIR="$(mktemp -d)"
-        soai_bootstrap__resolve_release
+        SOAI_BOOTSTRAP_TEMP_DIR="$(mktemp -d "${TMPDIR:-/var/tmp}/soai-bootstrap.XXXXXXXX")"
+        local target="/opt/soai"
+        soai_bootstrap__resolve_release "$target"
         soai_bootstrap__download_release
         SOAI_INSTALL_UI_DOWNLOAD_PATH=""
         SOAI_INSTALL_UI_DOWNLOAD_TOTAL=0

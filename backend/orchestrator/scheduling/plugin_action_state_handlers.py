@@ -6,6 +6,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from core.orchestrator.scheduler_work import SchedulerWait
+from core.state.state_names import (
+    ORCH_STATE_LOADING,
+    ORCH_STATE_PROCESSING,
+    ORCH_STATE_READY,
+    ORCH_STATE_READY_DIRTY,
+    ORCH_STATE_READY_PENDING_DISPATCH,
+    ORCH_STATE_STARTING,
+    ORCH_STATE_STOPPING,
+)
 from orchestrator.scheduling.action_construction import (
     SchedulerActionInputs,
     build_dispatch_action,
@@ -26,7 +36,19 @@ if TYPE_CHECKING:
     from orchestrator.scheduling.actions import SchedulerAction
     from orchestrator.scheduling.scheduler_data_prefetch import SchedulerPrefetchData
 
+RESIDENT_STATES = frozenset({ORCH_STATE_PROCESSING, ORCH_STATE_READY, ORCH_STATE_READY_DIRTY})
+MODEL_TRANSITION_STATES = frozenset(
+    {
+        ORCH_STATE_LOADING,
+        ORCH_STATE_STARTING,
+        ORCH_STATE_STOPPING,
+        ORCH_STATE_READY_PENDING_DISPATCH,
+    }
+)
+
 __all__ = (
+    "MODEL_TRANSITION_STATES",
+    "RESIDENT_STATES",
     "PluginActionResult",
     "handle_ready_plugin",
     "handle_stopped_plugin",
@@ -38,6 +60,7 @@ class PluginActionResult:
     outcome: Literal["action", "deferred", "failed"]
     action: SchedulerAction | None = None
     failure: PluginActionFailure | None = None
+    wait: SchedulerWait | None = None
 
 
 async def handle_stopped_plugin(
@@ -62,6 +85,8 @@ async def handle_stopped_plugin(
         model_info=model_info,
         pending_key=pending_key,
     )
+    if plugin_name in prefetched_data.starting_plugins:
+        return PluginActionResult(outcome="deferred", wait=SchedulerWait.TRANSITION)
     if (
         plugin_persistence.get(plugin_name)
         or max_concurrent_plugins <= 0
@@ -78,6 +103,7 @@ async def handle_stopped_plugin(
         idle_plugins_snapshot=prefetched_data.idle_plugins_snapshot,
         plugin_states_snapshot=prefetched_data.plugin_states_snapshot,
         queue_empty_snapshot=prefetched_data.queue_empty_snapshot,
+        pending_universal_ids_snapshot=prefetched_data.pending_universal_ids_snapshot,
     )
     if victim:
         return PluginActionResult(
@@ -88,7 +114,22 @@ async def handle_stopped_plugin(
         pending_key,
         f"At capacity ({max_concurrent_plugins}), but no eviction candidate found.",
     )
-    return PluginActionResult(outcome="deferred")
+    occupied = any(
+        not plugin_persistence.get(name)
+        and count > 0
+        and all_states.get(name, {}).get("status") in RESIDENT_STATES
+        for name, count in prefetched_data.all_plugin_outstanding.items()
+    )
+    if occupied:
+        return PluginActionResult(outcome="deferred", wait=SchedulerWait.CAPACITY)
+    transitioning = prefetched_data.starting_plugins or any(
+        not plugin_persistence.get(name) and state.get("status") in MODEL_TRANSITION_STATES
+        for name, state in all_states.items()
+    )
+    return PluginActionResult(
+        outcome="deferred",
+        wait=SchedulerWait.TRANSITION if transitioning else SchedulerWait.UNRESOLVED,
+    )
 
 
 async def handle_ready_plugin(

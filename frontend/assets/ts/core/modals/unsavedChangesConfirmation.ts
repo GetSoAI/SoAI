@@ -26,4 +26,12 @@ const showUnsavedChangesConfirmation = async (options: UnsavedChangesConfirmatio
     return await dialogs.showConfirmation(confirmationOptions);
 };
 
-export { showUnsavedChangesConfirmation };
+const confirmDiscardWithSave = async (save: { isSaving(): boolean }, owner: PresentationOwner, showNotification: (message: string, type: 'info') => void): Promise<boolean> => {
+    if (save.isSaving()) {
+        showNotification(i18n.t('common.processing'), 'info');
+        return false;
+    }
+    return await showUnsavedChangesConfirmation({ owner });
+};
+
+export { confirmDiscardWithSave, showUnsavedChangesConfirmation };

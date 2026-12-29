@@ -35,6 +35,7 @@ class DatabaseConversationStreamCancellationsProtocol(Protocol):
         request_id: str,
         force_pending_steers: bool,
         allow_unpersisted_target: bool,
+        agent_turn_id: str | None = None,
     ) -> JSONDict: ...
 
     async def has_pending(self, *, conv_id: str, user_id: int) -> bool: ...

@@ -194,7 +194,7 @@ class ChatElicitationSession {
         const container = this.#dependencies.optionalUI(channel.previewSelector);
         this.#dependencies.postRender(container);
         const canAcknowledge = this.#dependencies.canAcknowledgePrompt(conversationId);
-        const attentionMatches = prompt.notificationId ? consumeNotificationAttentionIntent({ conversationId, notificationId: prompt.notificationId }) : false;
+        const attentionMatches = canAcknowledge && prompt.notificationId ? consumeNotificationAttentionIntent({ conversationId, notificationId: prompt.notificationId }) : false;
         const requestedFocus = this.#requestedFocus;
         const focusMatches = requestedFocus?.conversationId === conversationId && requestedFocus.interactionType === channel.interactionType && requestedFocus.taskId === prompt.taskId;
         if (focusMatches) {

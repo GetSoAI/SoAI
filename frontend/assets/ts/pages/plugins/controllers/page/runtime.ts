@@ -197,4 +197,4 @@ const createPluginsPagePrimaryRuntime = (dependencies: CreatePluginsPageRuntimeD
 };
 
 export { createPluginsPagePrimaryRuntime };
-export type { CreatePluginsPageRuntimeDependencies, PluginsPagePrimaryRuntime };
+export type { CreatePluginsPageRuntimeDependencies };

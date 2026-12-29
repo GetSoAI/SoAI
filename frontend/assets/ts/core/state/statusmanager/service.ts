@@ -1,25 +1,25 @@
 /* SoAI - Shared state status manager service [frontend/assets/ts/core/state/statusmanager/service.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { toTrustedUiHtml, type TrustedHtml } from '@core/security/public.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
 import type { StatusDefinition } from '@core/state/constants.ts';
-import { buildStatusSnapshot, initializeState, isActive, isError, isTransitioning, listColors, listStatuses, normalizeStatus, resolveCollectionBadgeClass, resolveCollectionStatusClass, resolveStatusColor, resolveStatusDefinition, resolveStatusDescription, resetStatusState } from '@core/state/statusmanager/actions.ts';
+import { buildStatusSnapshot, initializeState, isActive, isError, isTransitioning, listColors, normalizeStatus, resolveCollectionBadgeClass, resolveCollectionStatusClass, resolveStatusColor, resolveStatusDefinition, resolveStatusDescription, resetStatusState } from '@core/state/statusmanager/actions.ts';
 import type { AuthService, StatusManagerOptions } from '@core/state/statusmanager/contracts.ts';
 import { createStatusStreamMonitor, initializeAuthIntegration, refreshDefinitionsFromBackend } from '@core/state/statusmanager/effects.ts';
 import type { StreamMonitorResult, StatusManagerState } from '@core/state/statusmanager/internalContracts.ts';
 import type { StatusInput } from '@core/state/statusTypes.ts';
 import { isElementNode, isObject, isString } from '@core/typeGuards.ts';
-import { serializeElementToHtml } from '@core/dom/html.ts';
+import { SequenceToken } from '@core/concurrency/sequenceToken.ts';
+import { hasWebuiAction } from '@core/access/webuiPermissions.ts';
+import { ensureError } from '@core/errors/coerce.ts';
 
 type IndicatorSize = 'small' | 'medium' | 'large';
 
 const STATUS_INDICATOR_CLASS = 'status-indicator';
 const STATUS_INDICATOR_ACTIVE_CLASS = 'is-active';
 const STATUS_INDICATOR_TRANSITIONING_CLASS = 'is-transitioning';
-const STATUS_BADGE_CLASS = 'ui-status-badge';
 const STATUS_PREFIX = 'status-';
 
 const INDICATOR_MUTABLE_CLASSES = new Set([STATUS_INDICATOR_CLASS, STATUS_INDICATOR_ACTIVE_CLASS, STATUS_INDICATOR_TRANSITIONING_CLASS]);
@@ -56,6 +56,7 @@ class StatusManager {
     #initializePromise: Promise<void> | null = null;
     #destroyed: boolean = false;
     #initialized: boolean = false;
+    readonly #sessionSequence = new SequenceToken();
 
     constructor(options: StatusManagerOptions) {
         this.#options = ensureOptions(options);
@@ -86,10 +87,11 @@ class StatusManager {
             stateErrorHandler: this.#options.errorHandler,
             resources: this.#authSubscriptions,
             onLogin: () => {
+                this.#resetSessionStatus();
                 terminateHandledPromise(this.#refreshDefinitions());
             },
             onLogout: () => {
-                resetStatusState(this.#state);
+                this.#resetSessionStatus();
             }
         });
 
@@ -99,23 +101,11 @@ class StatusManager {
         }
 
         this.#auth = integration.auth;
-        this.#streamMonitor = createStatusStreamMonitor({
-            streamManagerProvider: this.#options.streamManagerProvider,
-            statusStreamId: this.#options.statusStreamId,
-            onStatus: (status: StatusInput) => {
-                buildStatusSnapshot(this.#state, status);
-            },
-            onError: (module: string, message: string, runtimeError: Error) => {
-                const logger = this.#options.errorHandler.error || errorHandler.error;
-                if (logger) {
-                    logger(module, message, runtimeError);
-                }
-            }
-        });
 
         if (this.#isAuthenticated()) {
             await this.#refreshDefinitions();
         }
+        if (this.#destroyed) return;
         this.#initialized = true;
     }
 
@@ -124,12 +114,37 @@ class StatusManager {
     }
 
     async #refreshDefinitions(): Promise<void> {
-        if (this.#destroyed) {
+        if (this.#destroyed || !this.#isAuthenticated()) return;
+        const session = this.#sessionSequence.value;
+        let allowed: boolean;
+        try {
+            allowed = await hasWebuiAction('SYSTEM_STATUS_READ');
+        } catch (error) {
+            if (!this.#sessionSequence.isActive(session) || this.#destroyed) return;
+            this.#resetSessionStatus();
+            if (this.#options.errorHandler.warn) this.#options.errorHandler.warn('StatusManager', 'System status permission lookup is unavailable', ensureError(error));
+            else errorHandler.warn('StatusManager', 'System status permission lookup is unavailable', ensureError(error));
             return;
         }
+        if (!this.#sessionSequence.isActive(session) || this.#destroyed || !this.#isAuthenticated()) return;
+        if (!allowed) {
+            this.#resetSessionStatus();
+            return;
+        }
+        this.#streamMonitor ??= createStatusStreamMonitor({
+            streamManagerProvider: this.#options.streamManagerProvider,
+            statusStreamId: this.#options.statusStreamId,
+            onStatus: (status: StatusInput) => {
+                if (this.#sessionSequence.isActive(session)) buildStatusSnapshot(this.#state, status);
+            },
+            onError: (module: string, message: string, runtimeError: Error) => {
+                const logger = this.#options.errorHandler.error || errorHandler.error;
+                if (logger) logger(module, message, runtimeError);
+            }
+        });
         await refreshDefinitionsFromBackend({
             state: this.#state,
-            isAuthenticated: () => this.#isAuthenticated(),
+            isAuthenticated: () => this.#isAuthenticated() && this.#sessionSequence.isActive(session),
             apiClientProvider: this.#options.apiClientProvider,
             getDefinitionsPromise: () => this.#definitionsPromise,
             setDefinitionsPromise: (next: Promise<StatusManagerState['definitions']> | null) => {
@@ -142,6 +157,14 @@ class StatusManager {
                 }
             }
         });
+    }
+
+    #resetSessionStatus(): void {
+        this.#sessionSequence.invalidate();
+        this.#streamMonitor?.stop();
+        this.#streamMonitor = null;
+        this.#definitionsPromise = null;
+        resetStatusState(this.#state);
     }
 
     #statusColorClasses(): Set<string> {
@@ -207,14 +230,6 @@ class StatusManager {
         return isTransitioning(this.#state, status);
     }
 
-    listStatuses(): string[] {
-        return listStatuses(this.#state);
-    }
-
-    listColors(): string[] {
-        return listColors(this.#state);
-    }
-
     updateIndicator(element: Element | null, status: StatusInput): void {
         if (!element || !isElementNode(element)) {
             return;
@@ -228,19 +243,6 @@ class StatusManager {
         return indicator;
     }
 
-    renderIndicator(status: StatusInput, size: IndicatorSize = 'small'): TrustedHtml {
-        return toTrustedUiHtml(serializeElementToHtml(this.createIndicator(status, size)));
-    }
-
-    createStatusBadge(status: StatusInput, description: string): HTMLElement {
-        const badge = this.#options.dom.getDocument().createElement('span');
-        const color = this.getColor(status);
-        badge.className = `${STATUS_BADGE_CLASS} ${STATUS_PREFIX}${color} ${color}`;
-        const label = description.trim() || this.getDescription(status);
-        badge.textContent = label;
-        return badge;
-    }
-
     destroy(): void {
         if (this.#destroyed) {
             return;
@@ -248,11 +250,7 @@ class StatusManager {
         this.#destroyed = true;
         this.#authSubscriptions.cleanup();
         this.#auth = null;
-        if (this.#streamMonitor) {
-            this.#streamMonitor.stop();
-            this.#streamMonitor = null;
-        }
-        this.#definitionsPromise = null;
+        this.#resetSessionStatus();
         this.#initializePromise = null;
     }
 }

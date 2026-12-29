@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
+    from core.conversations.chat_input_intent import ChatInputIntent
     from core.conversations.conversation_input_active_state import (
         ActiveConversationInputSummary,
     )
@@ -33,7 +34,18 @@ class DatabaseConversationInputsProtocol(Protocol):
         source_metadata: JSONDict | None = None,
         media_descriptors: list[JSONDict] | None = None,
         fallback_model_settings: JSONDict | None = None,
+        chat_intent: ChatInputIntent | None = None,
     ) -> JSONDict: ...
+
+    async def read_chat_input_replay(
+        self,
+        *,
+        conv_id: str,
+        user_id: int,
+        client_id: str,
+        client_request_id: str,
+        intent: ChatInputIntent | None = None,
+    ) -> JSONDict | None: ...
 
     async def list_active_inputs(
         self,
@@ -41,6 +53,17 @@ class DatabaseConversationInputsProtocol(Protocol):
         conv_id: str,
         user_id: int,
     ) -> list[JSONDict]: ...
+
+    async def count_active_inputs(self, *, conv_id: str, user_id: int) -> int: ...
+
+    async def read_chat_input_failure_view(
+        self,
+        *,
+        conv_id: str,
+        user_id: int,
+        before_terminal_at_ms: int | None,
+        before_input_id: str | None,
+    ) -> JSONDict: ...
 
     async def summarize_active_inputs(
         self,

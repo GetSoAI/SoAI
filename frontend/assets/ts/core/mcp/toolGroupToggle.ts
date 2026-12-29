@@ -4,6 +4,7 @@
 import { dom } from '@core/dom/dom.ts';
 
 interface McpToolGroupToggleResult {
+    body: HTMLElement;
     serverId: string;
     expanded: boolean;
 }
@@ -38,7 +39,7 @@ const applyMcpToolGroupToggle = (element: Element): McpToolGroupToggleResult => 
         button.setAttribute('aria-expanded', expanded ? 'true' : 'false');
         button.classList.toggle('mcp-tool-group-collapse-toggle--collapsed', !expanded && button.classList.contains('mcp-tool-group-collapse-toggle'));
     });
-    return { serverId, expanded };
+    return { body, serverId, expanded };
 };
 
 export { applyMcpToolGroupToggle };

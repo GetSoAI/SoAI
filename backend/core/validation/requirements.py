@@ -13,7 +13,7 @@ from core.validation.numberish import require_int_from_numberish
 from core.validation.numbers import coerce_float_from_json
 
 if TYPE_CHECKING:
-    from core.config.protocols import ConfigValue
+    from core.config.value_types import ConfigValue
 
 __all__ = (
     "coerce_optional_int",

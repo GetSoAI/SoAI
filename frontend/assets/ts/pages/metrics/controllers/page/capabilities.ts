@@ -6,7 +6,6 @@ import { requestWebSocketSnapshotRecord } from '@core/websocketclient/snapshotPa
 import { resolveHistoryChartStorageCapacity } from '@features/charts/public.ts';
 import { METRICS_HISTORY_API_POINT_LIMIT } from '@features/metrics/public.ts';
 import type { MetricsPageServiceHost } from '@pages/metrics/controllers/page/contracts.ts';
-import { recalculateMetricsHistoryPointBudget } from '@pages/metrics/controllers/page/state.ts';
 import type { CapabilitiesData } from '@pages/metrics/types.ts';
 
 const normalizeMetricsCatalog = (candidate: Record<string, MetricsCatalogEntry> | undefined): Record<string, MetricsCatalogEntry> | null => (candidate && Object.keys(candidate).length ? candidate : null);
@@ -56,7 +55,6 @@ const applyMetricsCapabilities = (host: MetricsPageServiceHost, data: Capabiliti
         host.state.maxHistoryPoints = resolveHistoryChartStorageCapacity(host.state.historyApiPointCap, host.state.maxRetentionMinutes, host.state.monitoringIntervalMs, host.state.chartHardLimit);
     }
 
-    recalculateMetricsHistoryPointBudget(host);
     host.state.mainChart?.settings.update({ maxDataPoints: host.state.maxHistoryPoints });
 };
 

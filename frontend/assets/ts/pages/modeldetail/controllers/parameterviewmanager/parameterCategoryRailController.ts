@@ -129,8 +129,9 @@ class ParameterCategoryRailController {
         this.#lockNavigation();
         this.#setActiveCategory(category);
         const scrollMargin = Number.parseFloat(getComputedStyleStrict(section).scrollMarginTop) || 0;
-        const scrollPadding = Number.parseFloat(getComputedStyleStrict(scroller).scrollPaddingTop) || 0;
-        const targetTop = scroller.scrollTop + measureLayoutBox(section).top - measureLayoutBox(scroller).top - scrollMargin - scrollPadding;
+        const scrollerInset = Number.parseFloat(getComputedStyleStrict(scroller).paddingTop) || 0;
+        const railOffset = this.#rail && getComputedStyleStrict(this.#rail).flexDirection === 'row' ? measureLayoutBox(this.#rail).height : 0;
+        const targetTop = scroller.scrollTop + measureLayoutBox(section).top - measureLayoutBox(scroller).top - scrollMargin - scrollerInset - railOffset;
         const maxScrollTop = scroller.scrollHeight - scroller.clientHeight;
         scroller.scrollTo({ top: Math.max(0, Math.min(targetTop, maxScrollTop)), behavior: prefersReducedMotion(scroller) ? 'auto' : 'smooth' });
     }
@@ -220,8 +221,9 @@ class ParameterCategoryRailController {
         }
         const railBox = measureLayoutBox(rail);
         const itemBox = measureLayoutBox(item);
-        const overflowStart = itemBox.left - railBox.left;
-        const overflowEnd = itemBox.right - railBox.right;
+        const railStyle = getComputedStyleStrict(rail);
+        const overflowStart = itemBox.left - railBox.left - (Number.parseFloat(railStyle.paddingLeft) || 0);
+        const overflowEnd = itemBox.right - railBox.right + (Number.parseFloat(railStyle.paddingRight) || 0);
         const delta = overflowStart < 0 ? overflowStart : overflowEnd > 0 ? overflowEnd : 0;
         if (delta !== 0) {
             scrollByInline(rail, inlineDelta(delta, rail), prefersReducedMotion(rail) ? 'auto' : 'smooth');

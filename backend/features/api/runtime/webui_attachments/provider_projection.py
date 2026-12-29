@@ -3,11 +3,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
 from core.files.storage_root_resolution import resolve_managed_files_storage_root
+from core.media.vision_animation_budget import VisionAnimationBudget
 from core.types.json_value import copy_json_dict_list
 from core.workspaces.soai_path_link_codec import SOAI_PATH_TOKEN_PREFIX
 from features.api.runtime.webui_attachments.file_projection import (
@@ -18,6 +18,9 @@ from features.api.runtime.webui_attachments.knowledge_projection import (
 )
 from features.api.runtime.webui_attachments.projection_context import (
     WebuiAttachmentProjectionContext,
+)
+from features.api.runtime.webui_attachments.provider_image_projection import (
+    provider_image_encoded_char_limit,
 )
 from features.api.runtime.webui_attachments.provider_projection_session import (
     ProviderAttachmentProjectionSession,
@@ -39,7 +42,10 @@ from features.api.runtime.webui_attachments.unavailable_projection import (
 )
 
 if TYPE_CHECKING:
+    from core.orchestrator.types import MCPToolContext
+    from core.runtime.request_context import RequestContext
     from core.types.json import JSONDict, JSONValue
+    from features.agent.runtime.internal_protocols import ProviderMessageProjector
     from features.api.runtime.container.types import ApiDependencies
 
 __all__ = (
@@ -54,13 +60,20 @@ def build_webui_attachment_provider_projector(
     conv_id: str,
     user_id: int,
     model_id: str | None,
-) -> Callable[[list[JSONDict]], Awaitable[list[JSONDict]]]:
+) -> ProviderMessageProjector:
     session = ProviderAttachmentProjectionSession(
         dependencies=dependencies,
         model_id=model_id,
     )
 
-    async def project_provider_messages(messages: list[JSONDict]) -> list[JSONDict]:
+    async def project_provider_messages(
+        messages: list[JSONDict],
+        *,
+        tool_context: MCPToolContext | None = None,
+        workspace_path: str | None = None,
+        tool_choice: JSONValue = None,
+        request_context: RequestContext | None = None,
+    ) -> list[JSONDict]:
         return await _project_webui_attachments_with_session(
             dependencies=dependencies,
             conv_id=conv_id,
@@ -68,6 +81,10 @@ def build_webui_attachment_provider_projector(
             model_id=model_id,
             messages=messages,
             session=session,
+            request_context=request_context,
+            tool_context=tool_context,
+            workspace_path=workspace_path,
+            tool_choice=tool_choice,
         )
 
     return project_provider_messages
@@ -102,16 +119,19 @@ def _append_projected_parts(projected_parts: list[JSONDict], parts: list[JSONDic
 async def _project_content_parts(
     context: WebuiAttachmentProjectionContext,
     parts: list[JSONValue],
+    *,
+    user_input: bool,
+    message_index: int,
 ) -> list[JSONDict]:
     projected_parts: list[JSONDict] = []
-    for part_value in parts:
+    for part_index, part_value in enumerate(parts):
         if not isinstance(part_value, dict):
             raise ValidationError("Message content part must be an object before projection.")
         part = dict(part_value)
         part_type = part.get("type")
         if part_type == "text":
             text = _string(part.get("text"), field="text")
-            if SOAI_PATH_TOKEN_PREFIX in text:
+            if user_input and SOAI_PATH_TOKEN_PREFIX in text:
                 raise ValidationError(
                     "Provider-bound WebUI message contains an unresolved SoAI path token.",
                 )
@@ -121,7 +141,11 @@ async def _project_content_parts(
         if part_type == "soai_path":
             _append_projected_parts(
                 projected_parts,
-                await project_soai_path_for_provider(context, part=part),
+                await project_soai_path_for_provider(
+                    context,
+                    part=part,
+                    video_allocation=context.video_allocations.get((message_index, part_index)),
+                ),
             )
             continue
         if part_type == "soai_file":
@@ -130,6 +154,7 @@ async def _project_content_parts(
                 await project_soai_file_for_provider(
                     context,
                     part=part,
+                    video_allocation=context.video_allocations.get((message_index, part_index)),
                 ),
             )
             continue
@@ -152,11 +177,13 @@ async def _project_content_parts(
 async def _project_message(
     context: WebuiAttachmentProjectionContext,
     message: JSONDict,
+    message_index: int,
 ) -> JSONDict:
     projected = dict(message)
     content = projected.get("content")
+    user_input = message.get("role") == "user"
     if isinstance(content, str):
-        if SOAI_PATH_TOKEN_PREFIX in content:
+        if user_input and SOAI_PATH_TOKEN_PREFIX in content:
             raise ValidationError(
                 "Provider-bound WebUI message contains an unresolved SoAI path token.",
             )
@@ -165,34 +192,24 @@ async def _project_message(
         projected["content"] = await _project_content_parts(
             context,
             list(content),
+            user_input=user_input,
+            message_index=message_index,
         )
     return projected
 
 
 def _assert_no_residual_webui_attachments(messages: list[JSONDict]) -> None:
-    blocked_types = frozenset(("soai_path", "soai_file", "soai_knowledge"))
     for message in messages:
         content = message.get("content")
-        if isinstance(content, str) and SOAI_PATH_TOKEN_PREFIX in content:
-            raise ValidationError(
-                "Provider-bound WebUI message contains an unresolved SoAI path token.",
-            )
         if not isinstance(content, list):
             continue
         for part in content:
-            if not isinstance(part, dict):
-                continue
+            if not isinstance(part, dict) or not isinstance(part.get("type"), str):
+                raise ValidationError("Provider-bound message contains an invalid content part.")
             residual_type = part.get("type")
-            if residual_type in blocked_types or (
-                isinstance(residual_type, str) and residual_type.startswith("soai_")
-            ):
+            if isinstance(residual_type, str) and residual_type.startswith("soai_"):
                 raise ValidationError(
                     "Provider-bound WebUI message contains WebUI attachment content.",
-                )
-            text_value = part.get("text")
-            if isinstance(text_value, str) and SOAI_PATH_TOKEN_PREFIX in text_value:
-                raise ValidationError(
-                    "Provider-bound WebUI message contains an unresolved SoAI path token.",
                 )
 
 
@@ -203,13 +220,21 @@ async def project_webui_attachments_for_provider(
     user_id: int,
     model_id: str | None,
     messages: list[JSONDict],
+    tool_context: MCPToolContext | None = None,
+    workspace_path: str | None = None,
+    tool_choice: JSONValue = None,
+    request_context: RequestContext | None = None,
 ) -> list[JSONDict]:
     return await _project_webui_attachments_with_session(
+        request_context=request_context,
         dependencies=dependencies,
         conv_id=conv_id,
         user_id=user_id,
         model_id=model_id,
         messages=messages,
+        tool_context=tool_context,
+        workspace_path=workspace_path,
+        tool_choice=tool_choice,
         session=ProviderAttachmentProjectionSession(
             dependencies=dependencies,
             model_id=model_id,
@@ -220,20 +245,26 @@ async def project_webui_attachments_for_provider(
 async def _project_webui_attachments_with_session(
     *,
     dependencies: ApiDependencies,
+    request_context: RequestContext | None,
     conv_id: str,
     user_id: int,
     model_id: str | None,
     messages: list[JSONDict],
     session: ProviderAttachmentProjectionSession,
+    tool_context: MCPToolContext | None,
+    workspace_path: str | None,
+    tool_choice: JSONValue,
 ) -> list[JSONDict]:
     vision_supported = await session.vision_supported()
-    soai_path_tool_access = await resolve_soai_path_tool_access(
-        dependencies=dependencies,
-        conv_id=conv_id,
-        user_id=user_id,
-        model_id=model_id,
-        messages=messages,
-    )
+    soai_path_tool_access = None
+    if tool_context is not None and workspace_path:
+        soai_path_tool_access = resolve_soai_path_tool_access(
+            messages=messages,
+            tool_context=tool_context,
+            workspace_path=workspace_path,
+            tool_choice=tool_choice,
+            parser_registry_factory=dependencies.parser_registry_factory,
+        )
     provider_text_char_budget = await resolve_provider_text_char_budget_for_projection(
         dependencies=dependencies,
         model_id=model_id,
@@ -242,10 +273,14 @@ async def _project_webui_attachments_with_session(
         soai_path_tool_access=soai_path_tool_access,
     )
     context = WebuiAttachmentProjectionContext(
+        request_context=request_context,
         dependencies=dependencies,
         conv_id=conv_id,
         user_id=user_id,
         vision_supported=vision_supported,
+        animation_budget=VisionAnimationBudget(
+            remaining_encoded_chars=provider_image_encoded_char_limit(dependencies.config)
+        ),
         soai_path_tool_access=soai_path_tool_access,
         storage_root=resolve_managed_files_storage_root(dependencies.config, dependencies.files),
         provider_text_char_budget=provider_text_char_budget,
@@ -256,6 +291,9 @@ async def _project_webui_attachments_with_session(
             else {}
         ),
     )
-    projected = [await _project_message(context, message) for message in messages]
+    projected = [
+        await _project_message(context, message, message_index)
+        for message_index, message in enumerate(messages)
+    ]
     _assert_no_residual_webui_attachments(projected)
     return copy_json_dict_list(projected)

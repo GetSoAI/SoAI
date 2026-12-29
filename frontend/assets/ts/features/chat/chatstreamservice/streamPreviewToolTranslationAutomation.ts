@@ -38,6 +38,10 @@ const translateChatStreamAutomationToolPreviewKey = (previewKey: string, preview
             return i18n.t('chat.stream.preview.tools.calculator.detail.1', previewArguments).trim();
         case 'chat.stream.preview.tools.datetime_current.1':
             return i18n.t('chat.stream.preview.tools.datetime_current.1', previewArguments).trim();
+        case 'chat.stream.preview.tools.edit_image.1':
+            return i18n.t('chat.stream.preview.tools.edit_image.1', previewArguments).trim();
+        case 'chat.stream.preview.tools.upscale_image.1':
+            return i18n.t('chat.stream.preview.tools.upscale_image.1', previewArguments).trim();
         case 'chat.stream.preview.tools.generate_image.1':
             return i18n.t('chat.stream.preview.tools.generate_image.1', previewArguments).trim();
         case 'chat.stream.preview.tools.hardware_benchmark.1':
@@ -72,8 +76,6 @@ const translateChatStreamAutomationToolPreviewKey = (previewKey: string, preview
             return i18n.t('chat.stream.preview.tools.plan_write.detail.1', previewArguments).trim();
         case 'chat.stream.preview.tools.random_generate.1':
             return i18n.t('chat.stream.preview.tools.random_generate.1', previewArguments).trim();
-        case 'chat.stream.preview.tools.vault_secret_request.1':
-            return i18n.t('chat.stream.preview.tools.vault_secret_request.1', previewArguments).trim();
         case 'chat.stream.preview.tools.shell.1':
             return i18n.t('chat.stream.preview.tools.shell.1', previewArguments).trim();
         case 'chat.stream.preview.tools.shell.2':
@@ -121,7 +123,11 @@ const translateChatStreamAutomationToolPreviewKey = (previewKey: string, preview
         case 'chat.stream.preview.tools.vault.detail.2':
             return i18n.t('chat.stream.preview.tools.vault.detail.2', previewArguments).trim();
         case 'chat.stream.preview.tools.wait.1':
-            return i18n.t('chat.stream.preview.tools.wait.1', previewArguments).trim();
+            return i18n.t('chat.stream.preview.phases.working.1').trim();
+        case 'chat.stream.preview.tools.shell_wait.1':
+            return i18n.t('chat.stream.preview.tools.shell_wait.1', previewArguments).trim();
+        case 'chat.stream.preview.tools.shell_wait.detail.1':
+            return i18n.t('chat.stream.preview.tools.shell_wait.detail.1', previewArguments).trim();
         case 'chat.stream.preview.tools.shell_write_stdin.1':
             return i18n.t('chat.stream.preview.tools.shell_write_stdin.1', previewArguments).trim();
         case 'chat.stream.preview.tools.shell_write_stdin.detail.1':

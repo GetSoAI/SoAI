@@ -48,6 +48,7 @@ class ConversationStreamCancellationRequestedEvent(Event):
     conv_id: str
     request_id: str
     force_pending_steers: bool
+    agent_turn_id: str | None = None
 
 
 @dataclass(slots=True)

@@ -61,14 +61,10 @@ class ConversationToolbarController {
         }
     }
 
-    enterSelectMode(): void {
-        if (this.#selection.isActive()) {
-            return;
-        }
-        if (!this.#expanded) {
-            this.#expand();
-        }
-        this.#selection.activate();
+    enterSelectMode(conversationId?: string): void {
+        if (!this.#expanded) this.#expand();
+        if (!this.#selection.isActive()) this.#selection.activate(conversationId);
+        else if (conversationId !== undefined && !this.#selection.has(conversationId)) this.#selection.toggleConversation(conversationId);
     }
 
     exitSelectMode(): void {

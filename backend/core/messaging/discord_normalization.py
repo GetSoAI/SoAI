@@ -6,8 +6,9 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from core.messaging.inbound_content import bounded_trimmed_text, trimmed_text
+from core.messaging.inbound_content import bounded_trimmed_text
 from core.messaging.ingress_models import MessagingMediaDescriptor, NormalizedMessagingEvent
+from core.validation.strings import coerce_optional_trimmed_str
 
 if TYPE_CHECKING:
     from core.messaging.ingress_models import MessagingIngressClassification
@@ -119,7 +120,7 @@ def normalize_discord_gateway_dispatch(
     payload: JSONDict,
 ) -> tuple[NormalizedMessagingEvent, ...]:
     sequence = _dispatch_sequence(payload)
-    event_type = trimmed_text(payload.get("t"))
+    event_type = coerce_optional_trimmed_str(payload.get("t"))
     if sequence is None or event_type is None:
         return ()
     data = payload.get("d")

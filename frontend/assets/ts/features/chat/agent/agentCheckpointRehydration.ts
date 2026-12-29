@@ -7,7 +7,7 @@ import { parseCheckpointActivities } from '@features/chat/agent/agentCheckpointA
 import { parseAgentCodeDiffs } from '@core/realtime/eventcontracts/agentparsing/codeDiffs.ts';
 import { mergeSubagentsFromCheckpoint } from '@features/chat/agent/agentSubagentStateManager.ts';
 import { buildAcceptedParentToolCallResult } from '@features/chat/agent/agentSubagentToolResult.ts';
-import { applyWriteStdinResultToShellSession, mergeShellSessionToolResults } from '@features/chat/agent/agentShellSessionProjection.ts';
+import { applyWriteStdinResultToShellSession, isShellSessionFollowUpToolName, mergeShellSessionToolResults } from '@features/chat/agent/agentShellSessionProjection.ts';
 import { tryParseShellSessionToolResult } from '@features/chat/agent/agentShellSessionResultParsing.ts';
 import { getOrCreateIteration } from '@features/chat/agent/agentIterationStateManager.ts';
 import { countAgentTextCodePoints } from '@features/chat/agent/agentTextMetrics.ts';
@@ -181,7 +181,7 @@ const rehydrateTurnStateFromCheckpoint = (turnStateMap: AgentTurnStateMap, check
 
     for (const hydratedIteration of turnState.iterations.values()) {
         for (const toolCall of hydratedIteration.toolCalls) {
-            if (!toolCall || toolCall.toolName !== 'shell_write_stdin' || toolCall.result === null) {
+            if (!toolCall || !isShellSessionFollowUpToolName(toolCall.toolName) || toolCall.result === null) {
                 continue;
             }
             applyWriteStdinResultToShellSession(turnState, {

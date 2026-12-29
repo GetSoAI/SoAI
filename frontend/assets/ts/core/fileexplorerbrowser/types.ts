@@ -1,12 +1,10 @@
 /* SoAI - Shared file explorer browser contracts [frontend/assets/ts/core/fileexplorerbrowser/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { TrustedHtml } from '@core/security/public.ts';
-import type { FileExplorerListResponse, FileExplorerSearchResponse } from '@core/api/contracts/fileExplorerContractTypes.ts';
+import type { FileExplorerPreviewResponse, FileExplorerListResponse, FileExplorerSearchResponse } from '@core/api/contracts/fileExplorerContractTypes.ts';
+import type { DirectoryListingTransport, FileExplorerListingEntryType } from '@core/api/contracts/fileExplorerListingContractTypes.ts';
 import type { HostFilesystemLocateResponse, HostFilesystemRootsResponse } from '@core/api/contracts/hostFilesystemBrowserContracts.ts';
 import type { FileEntryTypeId } from '@core/fileexplorerbrowser/entryTypeMappings.ts';
-import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
-import type { IconOptions } from '@core/ui/icons/iconservice/public.ts';
 
 interface FileBrowserListOptions {
     path?: string;
@@ -22,6 +20,7 @@ interface FileBrowserSearchOptions {
     limit?: number;
     caseSensitive?: boolean;
     includeTotal?: boolean;
+    entryType?: FileExplorerListingEntryType;
     signal?: AbortSignal;
 }
 
@@ -33,7 +32,7 @@ interface HostFileBrowserSearchOptions extends FileBrowserSearchOptions {
     rootPath?: string;
 }
 
-interface ReadOnlyFileBrowserApi {
+interface ReadOnlyFileBrowserApi extends DirectoryListingTransport {
     list(options?: FileBrowserListOptions): Promise<FileExplorerListResponse>;
     search(options: FileBrowserSearchOptions): Promise<FileExplorerSearchResponse>;
 }
@@ -43,9 +42,12 @@ interface HostFilesystemBrowserApi {
     locate(path: string, options?: { signal?: AbortSignal }): Promise<HostFilesystemLocateResponse>;
     list(options: HostFileBrowserListOptions): Promise<FileExplorerListResponse>;
     search(options: HostFileBrowserSearchOptions): Promise<FileExplorerSearchResponse>;
+    listings(rootPath: string): DirectoryListingTransport;
 }
 
-type FileBrowserSource = { type: 'workspace'; api: ReadOnlyFileBrowserApi } | { type: 'host'; api: HostFilesystemBrowserApi };
+type FileBrowserTaskObserver = (taskId: string, signal: AbortSignal) => Promise<void>;
+
+type FileBrowserSource = { type: 'workspace'; api: ReadOnlyFileBrowserApi; awaitTask: FileBrowserTaskObserver } | { type: 'host'; api: HostFilesystemBrowserApi; awaitTask: FileBrowserTaskObserver };
 
 interface FileBrowserEntry {
     path: string;
@@ -81,10 +83,7 @@ interface FileEntryIconDescriptor {
     isDirectory: boolean;
 }
 
-interface FileBrowserReadPayload {
-    path: string;
-    content: string;
-}
+type FileBrowserReadPayload = FileExplorerPreviewResponse;
 
 interface FileBrowserListPayload {
     path: string;
@@ -106,12 +105,6 @@ interface FileBrowserState {
     errorMessage: string | null;
 }
 
-interface DirectoryBrowserState extends FileBrowserState {
-    rootPaths: readonly string[];
-    pendingRootPath: string | null;
-    canConfirm: boolean;
-}
-
 interface DirectoryListingBrowserState extends FileBrowserState {
     updatedAtMs: number | null;
     freshness: 'current' | 'refreshing' | 'stale' | 'unavailable';
@@ -120,6 +113,24 @@ interface DirectoryListingBrowserState extends FileBrowserState {
     hasMore: boolean;
     nextOffset: number | null;
     isLoadingMore: boolean;
+}
+
+type DirectoryBrowserActivity = 'idle' | 'initializing' | 'navigating' | 'searching' | 'refreshing' | 'validating';
+
+interface DirectoryBrowserPendingTarget {
+    rootPath: string | null;
+    path: string;
+}
+
+interface DirectoryBrowserState extends DirectoryListingBrowserState {
+    activity: DirectoryBrowserActivity;
+    pendingTarget: DirectoryBrowserPendingTarget | null;
+    intentRevision: number;
+    locationRevision: number;
+    initialized: boolean;
+    rootPaths: readonly string[];
+    pendingRootPath: string | null;
+    canConfirm: boolean;
 }
 
 interface FileBrowserLoadResponse {
@@ -134,8 +145,4 @@ interface FileBrowserErrorResolver {
     resolve(error: Error): string;
 }
 
-interface FileBrowserIconResolver {
-    getIconSync(name: IconName, options?: IconOptions): TrustedHtml;
-}
-
-export type { DirectoryBrowserState, DirectoryListingBrowserState, FileBrowserEntry, FileBrowserErrorResolver, FileBrowserIconResolver, FileBrowserListOptions, FileBrowserListPayload, FileBrowserLoadResponse, FileBrowserMediaType, FileBrowserMetadata, FileBrowserReadPayload, FileBrowserRecord, FileBrowserSearchOptions, FileBrowserSource, FileBrowserState, FileEntryIconDescriptor, HostFileBrowserListOptions, HostFileBrowserSearchOptions, HostFilesystemBrowserApi, ReadOnlyFileBrowserApi };
+export type { DirectoryBrowserActivity, DirectoryBrowserPendingTarget, DirectoryBrowserState, DirectoryListingBrowserState, FileBrowserEntry, FileBrowserErrorResolver, FileBrowserListOptions, FileBrowserListPayload, FileBrowserLoadResponse, FileBrowserMediaType, FileBrowserMetadata, FileBrowserReadPayload, FileBrowserRecord, FileBrowserSearchOptions, FileBrowserSource, FileBrowserState, FileBrowserTaskObserver, FileEntryIconDescriptor, HostFileBrowserListOptions, HostFileBrowserSearchOptions, HostFilesystemBrowserApi, ReadOnlyFileBrowserApi };

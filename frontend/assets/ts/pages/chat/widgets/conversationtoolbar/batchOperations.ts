@@ -1,92 +1,59 @@
 /* SoAI - Chat page batch operations [frontend/assets/ts/pages/chat/widgets/conversationtoolbar/batchOperations.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { PresentationOwner } from '@core/routing/router/types.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { APIError } from '@core/apiError.ts';
-import { requireDialogsService } from '@core/ui/modals/dialogs/service.ts';
+import { isArchiveLimitError } from '@pages/chat/controllers/chatconversationactionscontroller/operations.ts';
+import type { ParticipantTitle } from '@pages/chat/state/chatConversationRenameState.ts';
 import type { NotificationType } from '@core/ui/notifications/notifications.ts';
 import type { Conversation } from '@features/chat/public.ts';
+import { confirmConversationRemovals, type ConversationRemovalHost } from '@pages/chat/controllers/conversationDeletionDomain.ts';
 
-interface BatchDeleteDependencies {
-    readonly owner: PresentationOwner;
-    conversations: ReadonlyMap<string, Conversation>;
-    deleteConversations(conversationIds: readonly string[]): Promise<readonly string[]>;
+interface BatchOperationDependencies {
     showNotification(message: string, type: NotificationType): void;
     refreshConversationsUI(): Promise<void>;
     invalidateChatMarkup(scope: 'current' | 'list' | 'both'): void;
     saveChatState(force?: boolean): void;
+    exitSelectMode?: (() => void) | undefined;
+}
+
+interface BatchDeleteDependencies extends BatchOperationDependencies, Required<ConversationRemovalHost> {
     exitSelectMode(): void;
 }
 
-interface BatchCloneDependencies {
+interface BatchCloneDependencies extends BatchOperationDependencies {
     conversations: Map<string, Conversation>;
     createConversationId(): string;
     cloneConversation(sourceConversationId: string, targetConversationId: string): Promise<Conversation>;
-    showNotification(message: string, type: NotificationType): void;
-    refreshConversationsUI(): Promise<void>;
     revealConversationInList(conversationId: string): Promise<boolean>;
-    invalidateChatMarkup(scope: 'current' | 'list' | 'both'): void;
-    saveChatState(force?: boolean): void;
-    exitSelectMode(): void;
 }
 
-interface BatchArchiveDependencies {
-    conversations: ReadonlyMap<string, Conversation>;
+interface BatchArchiveDependencies extends BatchOperationDependencies {
+    participant(id: string): ParticipantTitle | null;
     setArchived(conversationId: string, isArchived: boolean): Promise<void>;
-    showNotification(message: string, type: NotificationType): void;
-    refreshConversationsUI(): Promise<void>;
-    invalidateChatMarkup(scope: 'current' | 'list' | 'both'): void;
-    saveChatState(force?: boolean): void;
     exitSelectMode(): void;
 }
 
-interface BatchOperationFinalizeDependencies {
-    refreshConversationsUI(): Promise<void>;
-    invalidateChatMarkup(scope: 'current' | 'list' | 'both'): void;
-    saveChatState(force?: boolean): void;
-    exitSelectMode(): void;
-}
-
-const finalizeBatchOperation = async (dependencies: BatchOperationFinalizeDependencies): Promise<void> => {
-    dependencies.exitSelectMode();
+const finalizeBatchOperation = async (dependencies: BatchOperationDependencies): Promise<void> => {
+    dependencies.exitSelectMode?.();
     dependencies.saveChatState(true);
     dependencies.invalidateChatMarkup('current');
     await dependencies.refreshConversationsUI();
 };
 
 const executeBatchDelete = async (dependencies: BatchDeleteDependencies, selectedIds: readonly string[]): Promise<void> => {
-    if (selectedIds.length === 0) {
-        return;
-    }
-    const confirmMessage = i18n.t('chat.toolbar.batchDeleteConfirm', { count: selectedIds.length });
-    const confirmTitle = i18n.t('chat.toolbar.batchDeleteTitle');
-    const confirmed = await requireDialogsService().showConfirmation({
-        owner: dependencies.owner,
-        title: confirmTitle,
-        message: confirmMessage,
-        confirmText: i18n.t('common.delete'),
-        variant: 'danger'
-    });
-    if (!confirmed) {
-        return;
-    }
-    const deletableIds = selectedIds.filter((conversationId) => dependencies.conversations.has(conversationId));
-    let deletedConversationIds: readonly string[] = [];
-    let lastError: Error | null = null;
+    let deletedCount: number | null;
     try {
-        deletedConversationIds = await dependencies.deleteConversations(deletableIds);
+        deletedCount = await confirmConversationRemovals(dependencies, selectedIds);
     } catch (error) {
-        lastError = ensureError(error);
-    }
-    await finalizeBatchOperation(dependencies);
-    if (lastError) {
+        await finalizeBatchOperation(dependencies);
         dependencies.showNotification(i18n.t('chat.toolbar.batchDeleteFailed'), 'error');
-        throw lastError;
+        throw error;
     }
-    if (deletedConversationIds.length > 0) {
-        dependencies.showNotification(i18n.t('chat.toolbar.batchDeleteSuccess', { count: deletedConversationIds.length }), 'success');
+    if (deletedCount === null) return;
+    await finalizeBatchOperation(dependencies);
+    if (deletedCount > 0) {
+        dependencies.showNotification(i18n.t('chat.toolbar.batchDeleteSuccess', { count: deletedCount }), 'success');
     }
 };
 
@@ -127,15 +94,14 @@ const executeBatchArchive = async (dependencies: BatchArchiveDependencies, selec
     let archivedCount = 0;
     let lastError: Error | null = null;
     for (const conversationId of selectedIds) {
-        if (!dependencies.conversations.has(conversationId)) {
-            continue;
-        }
         try {
-            await dependencies.setArchived(conversationId, true);
+            const participant = dependencies.participant(conversationId);
+            if (participant) await participant.archive();
+            else await dependencies.setArchived(conversationId, true);
             archivedCount += 1;
         } catch (error) {
             const runtimeError = ensureError(error);
-            if (runtimeError instanceof APIError && runtimeError.code === 'archive_limit_reached') {
+            if (isArchiveLimitError(runtimeError)) {
                 dependencies.showNotification(i18n.t('chat.archive.errors.limitReached'), 'error');
                 break;
             }

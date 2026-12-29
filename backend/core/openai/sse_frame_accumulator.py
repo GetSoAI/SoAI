@@ -10,6 +10,8 @@ from core.errors.exceptions import ModelOutputContractError, StateError, Validat
 from core.openai.stream_chunk_bytes import coerce_stream_chunk_to_bytes
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from core.streaming.stream_chunk import StreamChunk
 
 __all__ = ("OpenAISSEFrameAccumulator",)
@@ -36,6 +38,9 @@ class OpenAISSEFrameAccumulator:
         self._pending_carriage_return = False
 
     def feed(self, chunk: StreamChunk) -> tuple[str, ...]:
+        return tuple(self.iter_frames(chunk))
+
+    def iter_frames(self, chunk: StreamChunk) -> Iterator[str]:
         if self._finalized:
             raise StateError("OpenAI SSE frame accumulator is already finalized.")
         chunk_bytes = coerce_stream_chunk_to_bytes(chunk)
@@ -43,26 +48,27 @@ class OpenAISSEFrameAccumulator:
             chunk_bytes,
             pending_carriage_return=self._pending_carriage_return,
         )
+        if b"\n\n" not in normalized_bytes and not (
+            self._pending_bytes.endswith(b"\n") and normalized_bytes.startswith(b"\n")
+        ):
+            trailing_newline = (normalized_bytes or self._pending_bytes).endswith(b"\n")
+            self._require_size(len(self._pending_bytes) + len(normalized_bytes) - trailing_newline)
+            self._pending_bytes.extend(normalized_bytes)
+            self._pending_carriage_return = pending_carriage_return
+            return
         candidate = bytearray(self._pending_bytes)
         candidate.extend(normalized_bytes)
-        frames: list[str] = []
         consumed_offset = 0
+        search_offset = max(0, len(self._pending_bytes) - 1)
         while True:
-            delimiter_index = candidate.find(b"\n\n", consumed_offset)
+            delimiter_index = candidate.find(b"\n\n", search_offset)
             if delimiter_index < 0:
                 break
             frame_size = delimiter_index - consumed_offset
-            if frame_size > self._buffer_limit_bytes:
-                raise ModelOutputContractError(
-                    "OpenAI SSE frame exceeded the pending buffer limit.",
-                    details={
-                        "buffer_limit_bytes": self._buffer_limit_bytes,
-                        "failure_type": "frame_too_large",
-                    },
-                )
+            self._require_size(frame_size)
             frame_bytes = bytes(candidate[consumed_offset:delimiter_index]) + b"\n\n"
             try:
-                frames.append(frame_bytes.decode("utf-8"))
+                frame = frame_bytes.decode("utf-8")
             except UnicodeDecodeError as exception:
                 raise ModelOutputContractError(
                     "OpenAI SSE frame contains invalid UTF-8.",
@@ -70,9 +76,15 @@ class OpenAISSEFrameAccumulator:
                     cause=exception,
                 ) from exception
             consumed_offset = delimiter_index + 2
+            search_offset = consumed_offset
+            yield frame
         remainder = candidate[consumed_offset:]
-        pending_size = len(remainder)
-        if pending_size > self._buffer_limit_bytes:
+        self._require_size(len(remainder) - remainder.endswith(b"\n"))
+        self._pending_bytes = remainder
+        self._pending_carriage_return = pending_carriage_return
+
+    def _require_size(self, size: int) -> None:
+        if size > self._buffer_limit_bytes:
             raise ModelOutputContractError(
                 "OpenAI SSE frame exceeded the pending buffer limit.",
                 details={
@@ -80,17 +92,16 @@ class OpenAISSEFrameAccumulator:
                     "failure_type": "frame_too_large",
                 },
             )
-        self._pending_bytes = remainder
-        self._pending_carriage_return = pending_carriage_return
-        return tuple(frames)
+
+    def require_complete_frame_size(self, frame_bytes: bytes) -> None:
+        self._require_size(len(frame_bytes) - 2)
 
     def finalize(self) -> None:
         if self._finalized:
             return
-        candidate = bytearray(self._pending_bytes)
-        if candidate:
+        if self._pending_bytes:
             try:
-                candidate.decode("utf-8")
+                self._pending_bytes.decode("utf-8")
             except UnicodeDecodeError as exception:
                 raise ModelOutputContractError(
                     "OpenAI SSE stream ended with invalid UTF-8.",
@@ -114,24 +125,11 @@ def _normalize_line_endings(
     *,
     pending_carriage_return: bool,
 ) -> tuple[bytes, bool]:
-    normalized = bytearray()
-    offset = 0
-    if pending_carriage_return:
-        if not chunk_bytes:
-            return (b"", True)
-        if chunk_bytes.startswith(b"\n"):
-            offset = 1
-    pending_carriage_return = False
-    while offset < len(chunk_bytes):
-        byte_value = chunk_bytes[offset]
-        if byte_value != 13:
-            normalized.append(byte_value)
-            offset += 1
-            continue
-        normalized.append(10)
-        if offset + 1 >= len(chunk_bytes):
-            pending_carriage_return = True
-            offset += 1
-            continue
-        offset += 2 if chunk_bytes[offset + 1] == 10 else 1
-    return (bytes(normalized), pending_carriage_return)
+    if not chunk_bytes:
+        return (b"", pending_carriage_return)
+    if pending_carriage_return and chunk_bytes.startswith(b"\n"):
+        chunk_bytes = chunk_bytes[1:]
+    return (
+        chunk_bytes.replace(b"\r\n", b"\n").replace(b"\r", b"\n"),
+        chunk_bytes.endswith(b"\r"),
+    )

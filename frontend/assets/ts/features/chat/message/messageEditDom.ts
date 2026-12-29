@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { toTrustedUiHtml, type TrustedHtml } from '@core/security/public.ts';
+import { preparePresenceEnter } from '@core/animations/presence/public.ts';
 import { dom } from '@core/dom/dom.ts';
 import { createBusyDisabledToken, getBusyDisabledToken, setBusyDisabledState, type BusyDisabledTarget } from '@core/ui/controls/busyDisabledState.ts';
 import type { ChatMessage } from '@features/chat/ChatTypes.ts';
 import { createEditAttachmentStrip, renderEditTextareaMarkup } from '@features/chat/message/messageEditAttachmentDom.ts';
 import { preserveStableAttachmentThumbnailVisuals } from '@features/chat/attachments/attachmentThumbnailDom.ts';
+import { animateMessageEditLayout, captureMessageEditLayout } from '@features/chat/message/messageEditLayout.ts';
 
 const MESSAGE_EDITING_CLASS = 'is-editing';
 
@@ -22,6 +24,8 @@ const beginMessageTextEditing = (container: HTMLElement, editableText: string, r
     if (!(messageTextNode instanceof HTMLElement)) {
         return null;
     }
+    const layout = captureMessageEditLayout(container);
+    if (layout !== null) dom.setStyle(layout.content, '--chat-message-edit-inline-size', `${layout.size.width}px`);
     const attachmentStrip = createEditAttachmentStrip(messageTextNode, removeIcon);
     dom.setHTML(messageTextNode, renderEditTextareaMarkup(), { escape: false });
     if (attachmentStrip !== null) {
@@ -36,6 +40,8 @@ const beginMessageTextEditing = (container: HTMLElement, editableText: string, r
     textarea.focus();
     textarea.setSelectionRange(textarea.value.length, textarea.value.length);
     container.classList.add(MESSAGE_EDITING_CLASS);
+    animateMessageEditLayout(layout);
+    preparePresenceEnter(messageTextNode, true)();
     return textarea;
 };
 
@@ -59,6 +65,8 @@ const setMessageTextEditingBusy = (container: HTMLElement, busy: boolean): void 
 };
 
 const restoreRenderedMessageText = (inputArguments: RestoreRenderedMessageTextArguments): void => {
+    const layout = captureMessageEditLayout(inputArguments.container);
+    if (layout !== null) dom.setStyle(layout.content, '--chat-message-edit-inline-size', null);
     inputArguments.container.classList.remove(MESSAGE_EDITING_CLASS);
     const messageTextNode = dom.resolve('.message-text', inputArguments.container);
     if (!(messageTextNode instanceof HTMLElement)) {
@@ -73,6 +81,8 @@ const restoreRenderedMessageText = (inputArguments: RestoreRenderedMessageTextAr
         preserveStableAttachmentThumbnailVisuals(currentAttachmentStrip, nextAttachmentStrip);
     }
     inputArguments.postRender(messageTextNode);
+    animateMessageEditLayout(layout);
+    preparePresenceEnter(messageTextNode, true)();
 };
 
 export { beginMessageTextEditing, isMessageTextEditing, restoreRenderedMessageText, setMessageTextEditingBusy };

@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from core.database.mutation_requests import (
     MutationAdmissionOutcome,
     MutationAdmissionRequest,
@@ -12,9 +14,20 @@ from core.database.mutation_requests import (
 )
 from core.database.task_requests import CreateUnifiedTaskRequest
 from core.errors.exceptions import StateError
+from core.plugins.backend_install_reboot import BackendInstallReboot
 from core.plugins.backend_update_child import BackendUpdateChild
+from core.system.host_boot import read_host_boot
+from database.repositories.tasks.backend_install_reboot import (
+    find_plugin_install_suspension,
+    query_suspended_install_candidates,
+    read_suspended_backend_install,
+    sync_mark_backend_install_recovery_required,
+    sync_suspend_backend_install,
+    sync_wake_backend_install,
+)
 from database.repositories.tasks.backend_update_children import sync_reserve_backend_update_child
 from database.repositories.tasks.internal_protocols import (
+    DatabaseTasksCoreAndSecretsOwnerProtocol,
     DatabaseTasksQueueCoreOwnerProtocol,
 )
 from database.repositories.tasks.mutation_admission import sync_accept_mutation_task
@@ -33,8 +46,20 @@ from database.repositories.tasks.mutation_recovery import (
     sync_query_recovery_required_admissions,
     sync_release_backend_update_recovery,
 )
+from database.repositories.users.domain_event_outbox_dispatch_signal import (
+    notify_domain_event_outbox_dispatch_requested,
+)
+from database.repositories.users.notifications_value_validation import (
+    read_max_notifications_per_user,
+)
 
 __all__ = (
+    "query_suspended_backend_installs",
+    "get_plugin_install_suspension",
+    "get_suspended_backend_install",
+    "suspend_backend_install",
+    "mark_backend_install_recovery_required",
+    "wake_backend_install",
     "reserve_backend_update_child",
     "has_unsettled_backend_update",
     "release_backend_update_recovery",
@@ -160,14 +185,18 @@ async def query_expired_mutation_recovery_candidates(
 
 
 async def quarantine_exhausted_mutations(
-    self: DatabaseTasksQueueCoreOwnerProtocol,
+    self: DatabaseTasksCoreAndSecretsOwnerProtocol,
     *,
     now_ms: int,
 ) -> tuple[str, ...]:
-    return await self.core.writer.queue_write_operation(
+    quarantined = await self.core.writer.queue_write_operation(
         sync_quarantine_exhausted_mutations,
         now_ms,
+        read_max_notifications_per_user(self.config),
     )
+    if quarantined:
+        notify_domain_event_outbox_dispatch_requested(self.event_bus)
+    return quarantined
 
 
 async def query_recovery_required_admissions(
@@ -251,3 +280,64 @@ async def release_backend_update_recovery(
     return await self.core.writer.queue_write_operation(
         sync_release_backend_update_recovery, request_id, plugin_name, now_ms
     )
+
+
+async def suspend_backend_install(
+    self: DatabaseTasksQueueCoreOwnerProtocol,
+    claim: MutationClaim,
+    checkpoint: BackendInstallReboot,
+) -> bool:
+    if checkpoint.host_boot != await asyncio.to_thread(read_host_boot):
+        raise StateError("Backend installation boot identity changed.")
+    return await self.core.writer.queue_write_operation(
+        sync_suspend_backend_install, claim, checkpoint
+    )
+
+
+async def mark_backend_install_recovery_required(
+    self: DatabaseTasksQueueCoreOwnerProtocol,
+    task_id: str,
+    checkpoint: BackendInstallReboot,
+) -> bool:
+    host_boot = await asyncio.to_thread(read_host_boot)
+    return await self.core.writer.queue_write_operation(
+        sync_mark_backend_install_recovery_required, task_id, checkpoint, host_boot
+    )
+
+
+async def wake_backend_install(
+    self: DatabaseTasksQueueCoreOwnerProtocol,
+    task_id: str,
+    checkpoint: BackendInstallReboot,
+) -> bool:
+    host_boot = await asyncio.to_thread(read_host_boot)
+    return await self.core.writer.queue_write_operation(
+        sync_wake_backend_install, task_id, checkpoint, host_boot
+    )
+
+
+async def get_suspended_backend_install(
+    self: DatabaseTasksQueueCoreOwnerProtocol,
+    task_id: str,
+    *,
+    claim_fence: int,
+    plugin_name: str | None,
+) -> BackendInstallReboot | None:
+    checkpoint = await self.core.reader.execute_read(read_suspended_backend_install, task_id)
+    if checkpoint is None or checkpoint.claim_fence != claim_fence:
+        return None
+    if plugin_name is not None and plugin_name != checkpoint.identity.plugin_name:
+        return None
+    return checkpoint
+
+
+async def get_plugin_install_suspension(
+    self: DatabaseTasksQueueCoreOwnerProtocol, plugin_name: str
+) -> BackendInstallReboot | None:
+    return await self.core.reader.execute_read(find_plugin_install_suspension, plugin_name)
+
+
+async def query_suspended_backend_installs(
+    self: DatabaseTasksQueueCoreOwnerProtocol, after_task_id: str
+) -> tuple[tuple[str, str, int], ...]:
+    return await self.core.reader.execute_read(query_suspended_install_candidates, after_task_id)

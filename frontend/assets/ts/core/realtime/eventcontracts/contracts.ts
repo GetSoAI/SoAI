@@ -14,5 +14,13 @@ interface WebSocketEventContract<Payload> extends WebSocketEventContractIdentity
 
 const defineWebSocketEventContract = <Payload>(eventType: string, decode: (payload: JsonValue) => Payload): Readonly<WebSocketEventContract<Payload>> => Object.freeze({ eventType, decode });
 
-export { defineWebSocketEventContract };
+const requireDecoded =
+    <Payload>(decode: (payload: JsonValue) => Payload | null, label: string) =>
+    (payload: JsonValue): Payload => {
+        const decoded = decode(payload);
+        if (decoded === null) throw new TypeError(`${label} payload is invalid`);
+        return decoded;
+    };
+
+export { defineWebSocketEventContract, requireDecoded };
 export type { WebSocketEventContract, WebSocketEventContractIdentity };

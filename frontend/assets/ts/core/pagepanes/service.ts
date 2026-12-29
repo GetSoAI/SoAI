@@ -4,10 +4,11 @@
 import { EventBus } from '@core/EventBus.ts';
 import { syncAttributeValue } from '@core/dom/patching.ts';
 import { createDeferred } from '@core/runtime/deferred.ts';
-import { createAbortError } from '@core/errors/abort.ts';
+import { createAbortError, throwIfAborted } from '@core/errors/abort.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
 import { PagePaneGeometry } from '@core/pagepanes/geometry.ts';
+import { settlePagePaneLayout } from '@core/pagepanes/motion.ts';
 import { PagePaneFocus } from '@core/pagepanes/focus.ts';
 import { createPagePaneSlot, allocatePagePaneSlot, findPagePaneSlot, requirePagePaneSlot, insertPagePaneRoot } from '@core/pagepanes/dom.ts';
 import type { PagePaneSlot } from '@core/pagepanes/contracts.ts';
@@ -23,6 +24,7 @@ import { PagePaneAdmission } from '@core/pagepanes/admission.ts';
 import type { PagePaneAdmissionDependencies, PagePaneWorkspace } from '@core/pagepanes/workspaceContracts.ts';
 import { isBoolean, isNumber } from '@core/typeGuards.ts';
 import { PagePanePersistence } from '@core/pagepanes/session.ts';
+import { paneSizing } from '@core/pagepanes/resizeLayout.ts';
 
 class PagePaneService implements PagePaneWorkspace {
     readonly #slots = new Map<string, PagePaneSlot>();
@@ -31,7 +33,8 @@ class PagePaneService implements PagePaneWorkspace {
     readonly #resources = new ResourceTracker();
     readonly persistence = new PagePanePersistence(
         () => this.#slots.values(),
-        () => this.#focus.selected?.id ?? null
+        () => this.#focus.selected?.id ?? null,
+        () => (this.#container ? (paneSizing.get(this.#container)?.readWeights() ?? new Map()) : new Map())
     );
     readonly #geometry = new PagePaneGeometry(
         this.#resources,
@@ -78,6 +81,7 @@ class PagePaneService implements PagePaneWorkspace {
             for (const release of listeners) runCleanupStepCollectingFailure(release, failures);
             container.append(...originalNodes);
             slot.root.remove();
+            runCleanupStepCollectingFailure(slot.releaseStyles, failures);
             throw new AggregateError(failures, 'Workspace attachment failed');
         }
         container.classList.add('page-workspace');
@@ -86,6 +90,7 @@ class PagePaneService implements PagePaneWorkspace {
         this.#placementRevision += 1;
         this.focus(primary);
         this.#geometry.observe(container);
+        paneSizing.get(container)?.subscribe(() => this.persistence.changed());
         return slot.outlet;
     }
 
@@ -140,7 +145,8 @@ class PagePaneService implements PagePaneWorkspace {
         this.#projectLayout(undefined, successor);
     }
 
-    async insertPaneAfter(pane: RoutePane, after: RoutePane | null): Promise<void> {
+    async insertPaneAfter(pane: RoutePane, after: RoutePane | null, signal?: AbortSignal): Promise<void> {
+        throwIfAborted(signal);
         const container = this.#container;
         if (!container) throw new Error('A new pane requires its allocated workspace root');
         const origin = after ? requirePagePaneSlot(after, this.#slots) : null;
@@ -148,10 +154,18 @@ class PagePaneService implements PagePaneWorkspace {
         this.#placementRevision += 1;
         const wasAvailable = isPageContentAvailable(container);
         const requireAllocation = (): void => {
+            throwIfAborted(signal);
             if (this.#container !== container || this.#slots.get(pane.id) !== slot || (after && this.#slots.get(after.id) !== origin) || slot.state !== 'opening' || !slot.admitted || (wasAvailable && !isPageContentAvailable(container))) throw createAbortError('Workspace pane allocation was superseded');
         };
         try {
             pane.outlet.setContainer(slot.outlet);
+            requireAllocation();
+            let pending = settlePagePaneLayout(container, signal);
+            while (pending) {
+                await pending;
+                requireAllocation();
+                pending = settlePagePaneLayout(container, signal);
+            }
             requireAllocation();
             pane.setPresentation({ visible: true, focused: false });
             requireAllocation();
@@ -190,6 +204,7 @@ class PagePaneService implements PagePaneWorkspace {
             await runAsyncCleanupStepCollectingFailure(() => pane.outlet.whenReleased(), failures);
             throwCollectedCleanupFailures(failures);
             if (this.#slots.get(pane.id) !== slot) throw new Error('Workspace removal lost its slot ownership');
+            slot.releaseStyles();
             this.#slots.delete(pane.id);
             this.#placementRevision += 1;
             slot.root.remove();
@@ -271,14 +286,15 @@ class PagePaneService implements PagePaneWorkspace {
         this.#focus.select(pane, true);
     }
 
-    invalidateSession(): void {
+    invalidateSession(retainPresentationFor: RoutePane | null = null): void {
+        const retainedPresentation = retainPresentationFor ? requirePagePaneSlot(retainPresentationFor, this.#slots) : null;
         const cancellations = [...this.#slots.values()].map((slot) => slot.pane.captureSessionCancellation('authentication-invalidated'));
         const invalidatePersistence = this.persistence.captureInvalidation();
         this.#placementRevision += 1;
         const failures: Error[] = [];
         runCleanupStepCollectingFailure(() => this.#geometry.reset(), failures);
         for (const cancellation of cancellations) runCleanupStepCollectingFailure(cancellation.seal, failures);
-        runCleanupStepCollectingFailure(() => this.#focus.suspend([invalidatePersistence, ...cancellations.map((cancellation) => cancellation.cancel)]), failures);
+        runCleanupStepCollectingFailure(() => this.#focus.suspend([invalidatePersistence, ...cancellations.map((cancellation) => cancellation.cancel)], retainedPresentation), failures);
         runCleanupStepCollectingFailure(() => this.refreshFocusedProjection(), failures);
         if (failures.length) throw new AggregateError(failures, 'Workspace authentication invalidation failed');
     }
@@ -288,6 +304,7 @@ class PagePaneService implements PagePaneWorkspace {
         if (!slot || slot.pane !== pane || !this.#container) throw new Error('Cannot reveal a pane outside its workspace');
         const owner = pane.outlet.getPageHost().getCurrentMountScope();
         if (owner && !owner.admission.isCurrent()) throw createAbortError('Pane reveal no longer owns its authenticated mount');
+        this.#focus.releaseRetainedPresentation();
         setPageContentAvailable(this.#container, true);
         slot.admitted = true;
         if (slot.state !== 'mounted') {
@@ -314,6 +331,7 @@ class PagePaneService implements PagePaneWorkspace {
         const failures: Error[] = [];
         runCleanupStepCollectingFailure(() => this.#geometry.dispose(), failures);
         await runAsyncCleanupStepCollectingFailure(() => this.#resources.cleanup({ requireComplete: true }), failures);
+        for (const slot of this.#slots.values()) runCleanupStepCollectingFailure(slot.releaseStyles, failures);
         throwCollectedCleanupFailures(failures);
         for (const slot of this.#slots.values()) slot.root.remove();
         this.#slots.clear();

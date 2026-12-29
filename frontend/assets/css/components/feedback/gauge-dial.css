@@ -1,0 +1,218 @@
+/* SoAI - Shared extruded gauge dial styles [frontend/assets/css/components/feedback/gauge-dial.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    @property --ui-gauge-dial-overflow {
+        syntax: '<percentage>';
+        inherits: true;
+        initial-value: 0%;
+    }
+
+    .ui-gauge-dial {
+        --soai-progress-color: var(--control-gauge-neutral);
+        --ui-gauge-dial-readout-size: 39cqi;
+        --ui-gauge-dial-value-size: 14.2cqi;
+        --ui-gauge-dial-overflow: 0%;
+        --ui-gauge-dial-face-cursor: default;
+        position: relative;
+        justify-self: center;
+        inline-size: min(var(--ui-gauge-dial-size), 100%);
+        aspect-ratio: 1;
+        container: ui-gauge-dial / inline-size;
+        user-select: none;
+        transition:
+            --soai-progress-color var(--duration-600) var(--ease-out),
+            --ui-gauge-dial-overflow var(--duration-600) var(--ease-out);
+    }
+
+    :is(.ui-gauge-dial, .ui-gauge-dial-body) > * {
+        position: absolute;
+    }
+
+    .ui-gauge-dial-case {
+        inset: 0;
+        border-radius: var(--border-round);
+        border: var(--border-width-1) solid color-mix(in srgb, var(--surface-aluminium-shade) 8%, var(--color-black));
+        background: linear-gradient(135deg, color-mix(in srgb, var(--surface-aluminium-shade) 18%, var(--color-black)), color-mix(in srgb, var(--surface-aluminium-body) 38%, var(--color-black)) 18%, color-mix(in srgb, var(--surface-aluminium-shade) 20%, var(--color-black)) 46%, color-mix(in srgb, var(--surface-aluminium-shade) 10%, var(--color-black)) 72%, color-mix(in srgb, var(--surface-aluminium-body) 30%, var(--color-black)));
+        box-shadow:
+            inset 0 var(--border-width-1) 0 color-mix(in srgb, var(--color-white) 35%, transparent),
+            inset 0 calc(-1 * var(--border-width-1)) var(--border-width-1) color-mix(in srgb, var(--color-black) 40%, transparent);
+    }
+
+    .ui-gauge-dial-case::before {
+        content: '';
+        position: absolute;
+        inset: 1.875%;
+        border-radius: inherit;
+        background: linear-gradient(color-mix(in srgb, var(--color-black) 74%, transparent), color-mix(in srgb, var(--color-black) 74%, transparent)), var(--surface-brushed-aluminium);
+        box-shadow:
+            0 0 0 var(--border-width-1) color-mix(in srgb, var(--color-black) 40%, transparent),
+            inset 0 var(--border-width-1) 0 color-mix(in srgb, var(--color-white) 22%, transparent);
+    }
+
+    .ui-gauge-dial-body {
+        inset: 5.5%;
+        border-radius: var(--border-round);
+        container-type: inline-size;
+    }
+
+    .ui-gauge-dial-well {
+        inset: 0;
+        border-radius: var(--border-round);
+        background: radial-gradient(circle at 50% 38%, var(--control-gauge-well-top), var(--control-gauge-well-bottom));
+        box-shadow:
+            inset 0 0.9cqi 3.2cqi color-mix(in srgb, var(--color-black) 60%, transparent),
+            inset 0 -0.4cqi 0.8cqi var(--control-gauge-well-edge),
+            0 0.4cqi 0 var(--control-gauge-well-edge);
+    }
+
+    .ui-gauge-dial-ring {
+        inset: 0;
+        inline-size: 100%;
+        block-size: 100%;
+        overflow: visible;
+        fill: none;
+        will-change: transform;
+    }
+
+    .ui-gauge-dial-groove {
+        stroke: var(--control-gauge-channel);
+        stroke-width: 10.5;
+        stroke-linecap: round;
+    }
+
+    .ui-gauge-dial-rim-inner {
+        stroke: color-mix(in srgb, var(--color-black) 45%, transparent);
+        stroke-width: 1;
+    }
+
+    .ui-gauge-dial-rim-outer {
+        stroke: var(--control-gauge-lip);
+        stroke-width: 0.9;
+    }
+
+    .ui-gauge-dial-tube-light {
+        stroke: color-mix(in srgb, var(--color-white) 16%, transparent);
+        stroke-width: 0.8;
+    }
+
+    .ui-gauge-dial-tube-shade {
+        stroke: color-mix(in srgb, var(--color-black) 28%, transparent);
+        stroke-width: 1.1;
+    }
+
+    .ui-gauge-dial-tick {
+        stroke: var(--control-gauge-scale-ink);
+        stroke-width: 0.8;
+        stroke-linecap: round;
+    }
+
+    .ui-gauge-dial-tick-major {
+        stroke-width: 1.3;
+    }
+
+    .ui-gauge-dial-segment {
+        stroke: none;
+        stroke-width: 6.8;
+    }
+
+    :is(.ui-gauge-dial-segment, .ui-gauge-dial-tick).is-lit {
+        --ui-gauge-dial-light: 0;
+        stroke: color-mix(in srgb, var(--color-white) calc(var(--ui-gauge-dial-light) * 1%), var(--soai-progress-color));
+    }
+
+    .ui-gauge-dial-segment.is-lit {
+        --ui-gauge-dial-dash: none;
+        stroke-dasharray: var(--ui-gauge-dial-dash);
+    }
+
+    .ui-gauge-dial-seam {
+        --ui-gauge-dial-seam-fade: 1;
+        stroke: var(--control-gauge-seam);
+        stroke-width: 0.38;
+        stroke-opacity: var(--ui-gauge-dial-seam-fade);
+        visibility: hidden;
+    }
+
+    .ui-gauge-dial-seam.is-lit {
+        visibility: visible;
+    }
+
+    :is(.ui-gauge-dial-head, .ui-gauge-dial-head-lens) {
+        visibility: hidden;
+    }
+
+    .ui-gauge-dial.has-fill :is(.ui-gauge-dial-head, .ui-gauge-dial-head-lens) {
+        visibility: visible;
+    }
+
+    .ui-gauge-dial-head {
+        fill: color-mix(in srgb, var(--color-white) 16%, var(--soai-progress-color));
+    }
+
+    .ui-gauge-dial-lens-light {
+        stop-color: var(--color-white);
+    }
+
+    .ui-gauge-dial-lens-shade {
+        stop-color: var(--color-black);
+    }
+
+    .ui-gauge-dial-stop {
+        fill: var(--control-gauge-pin-dark);
+        stroke: var(--control-gauge-lip);
+        stroke-width: 0.6;
+        transform-box: fill-box;
+        transform-origin: center;
+        transition:
+            fill var(--duration-400) var(--ease-out),
+            scale var(--duration-400) var(--ease-out);
+    }
+
+    .ui-gauge-dial.is-end .ui-gauge-dial-stop {
+        fill: var(--soai-progress-color);
+    }
+
+    .ui-gauge-dial-over-dot {
+        --ui-gauge-dial-over-dot-fade: 0;
+        display: none;
+        transform-box: fill-box;
+        transform-origin: center;
+    }
+
+    .ui-gauge-dial.has-overflow .ui-gauge-dial-over-dot {
+        display: inline;
+    }
+
+    .ui-gauge-dial.has-overflow :is(.ui-gauge-dial-stop, .ui-gauge-dial-over-dot) {
+        --ui-gauge-dial-over-dot-on: 0;
+        stroke: none;
+        fill: color-mix(in srgb, var(--status-red) calc(var(--ui-gauge-dial-over-dot-on) * 100%), color-mix(in srgb, var(--control-gauge-neutral) 15%, transparent));
+        scale: calc(1 + 0.3 * var(--ui-gauge-dial-over-dot-on));
+        transition:
+            fill var(--duration-400) var(--ease-out),
+            scale var(--duration-400) var(--ease-out);
+    }
+
+    .ui-gauge-dial.has-overflow.is-end.is-over .ui-gauge-dial-stop {
+        --ui-gauge-dial-over-dot-on: 1;
+    }
+
+    .ui-gauge-dial.has-overflow.is-end.is-over .ui-gauge-dial-over-dot {
+        --ui-gauge-dial-over-dot-on: var(--ui-gauge-dial-over-dot-fade);
+    }
+
+    @container ui-gauge-dial (inline-size < 10rem) {
+        .ui-gauge-dial-case::before {
+            inset: 1.5%;
+        }
+        .ui-gauge-dial-body {
+            --ui-gauge-dial-readout-size: 56cqi;
+            --ui-gauge-dial-value-size: 17.5cqi;
+            inset: 4%;
+        }
+        :is(.ui-gauge-dial-tick, .ui-gauge-dial-seam) {
+            display: none;
+        }
+    }
+}

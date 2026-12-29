@@ -9,7 +9,7 @@ import { isObject } from '@core/typeGuards.ts';
 import { monotonicMs } from '@core/time/clock.ts';
 import { CHAT_SELECTORS } from '@features/chat/chatConstants.ts';
 import type { ChatMessage } from '@features/chat/ChatTypes.ts';
-import { isObsoleteStreamingUpdate } from '@features/chat/chatstreamservice/controller/canonicalAssistantIdentity.ts';
+import { isObsoleteStreamingUpdate, resolveCanonicalInitialTimelineUpdate } from '@features/chat/chatstreamservice/controller/canonicalAssistantIdentity.ts';
 import { upsertAssistantMessage } from '@features/chat/chatstreamservice/mappers.ts';
 import { refreshActivityClock, shouldRefreshStreamActivityClock } from '@features/chat/chatstreamservice/controller/activityClock.ts';
 import { clearStreamingContext, getConversationStreamState, isConversationStreamingUiActive, requireConversationStreamState, requireScheduleStreamRender, syncStreamingControls } from '@features/chat/chatstreamservice/controller/state.ts';
@@ -120,15 +120,17 @@ const resolveSupersededTerminalUpdate = (context: ChatStreamingControllerContext
     return status === null ? null : { conversationId, requestId: state.requestId, assistantTimestamp, status, conversationListRenderAlreadyScheduled: false };
 };
 
-export const handleServiceUpdate = async (context: ChatStreamingControllerContext, update: StreamUpdate): Promise<void> => {
+export const handleServiceUpdate = async (context: ChatStreamingControllerContext, serviceUpdate: StreamUpdate): Promise<void> => {
+    if (serviceUpdate.mutation.type === 'token-rate') return;
     if (!context.presentationActive) {
         return;
     }
     const presentationGeneration = context.presentationGeneration;
-    const conversationId = normalizeConversationId(update.conversationId);
+    const conversationId = normalizeConversationId(serviceUpdate.conversationId);
     if (!conversationId) {
         return;
     }
+    let update = resolveCanonicalInitialTimelineUpdate(context.dependencies.conversations.get(conversationId), serviceUpdate);
     const updateRequestId = update.requestId;
     const updateAssistantTimestamp = update.assistantTimestamp;
     const existingState = getConversationStreamState(context, conversationId);
@@ -218,6 +220,7 @@ export const handleServiceUpdate = async (context: ChatStreamingControllerContex
         }
         return;
     }
+    if (update.status === 'streaming' && update.assistantRevision === 0) return;
     const requiresCanonicalTimeline = mutationType === 'initial-timeline' || adoptsSupersedingStream;
     if (requiresCanonicalTimeline) {
         try {
@@ -234,6 +237,7 @@ export const handleServiceUpdate = async (context: ChatStreamingControllerContex
         }
     }
     const assistantTimestamp = updateAssistantTimestamp;
+    update = resolveCanonicalInitialTimelineUpdate(conversation, update);
     if (isObsoleteStreamingUpdate(conversation, update)) {
         return;
     }

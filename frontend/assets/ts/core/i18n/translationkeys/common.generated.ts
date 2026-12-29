@@ -7,8 +7,10 @@ import type { CommonBackgroundTranslationKey } from '@core/i18n/translationkeys/
 import type { CommonBooleanTranslationKey } from '@core/i18n/translationkeys/common/boolean.generated.ts';
 import type { CommonCancelTranslationKey } from '@core/i18n/translationkeys/common/cancel.generated.ts';
 import type { CommonCancellationTranslationKey } from '@core/i18n/translationkeys/common/cancellation.generated.ts';
+import type { CommonCannotBeUndoneTranslationKey } from '@core/i18n/translationkeys/common/cannotBeUndone.generated.ts';
 import type { CommonClipboardTranslationKey } from '@core/i18n/translationkeys/common/clipboard.generated.ts';
 import type { CommonCloseTranslationKey } from '@core/i18n/translationkeys/common/close.generated.ts';
+import type { CommonCollapseTranslationKey } from '@core/i18n/translationkeys/common/collapse.generated.ts';
 import type { CommonConfirmTranslationKey } from '@core/i18n/translationkeys/common/confirm.generated.ts';
 import type { CommonConnectionTranslationKey } from '@core/i18n/translationkeys/common/connection.generated.ts';
 import type { CommonCopyTranslationKey } from '@core/i18n/translationkeys/common/copy.generated.ts';
@@ -20,11 +22,13 @@ import type { CommonEditTranslationKey } from '@core/i18n/translationkeys/common
 import type { CommonEnabledTranslationKey } from '@core/i18n/translationkeys/common/enabled.generated.ts';
 import type { CommonErrorTranslationKey } from '@core/i18n/translationkeys/common/error.generated.ts';
 import type { CommonErrorsTranslationKey } from '@core/i18n/translationkeys/common/errors.generated.ts';
+import type { CommonExpandTranslationKey } from '@core/i18n/translationkeys/common/expand.generated.ts';
 import type { CommonExportTranslationKey } from '@core/i18n/translationkeys/common/export.generated.ts';
 import type { CommonExportPreviewTranslationKey } from '@core/i18n/translationkeys/common/exportPreview.generated.ts';
 import type { CommonFiltersTranslationKey } from '@core/i18n/translationkeys/common/filters.generated.ts';
 import type { CommonFolderPickerTranslationKey } from '@core/i18n/translationkeys/common/folderPicker.generated.ts';
 import type { CommonFullscreenTranslationKey } from '@core/i18n/translationkeys/common/fullscreen.generated.ts';
+import type { CommonHoldShortcutsTranslationKey } from '@core/i18n/translationkeys/common/holdShortcuts.generated.ts';
 import type { CommonLoadingTranslationKey } from '@core/i18n/translationkeys/common/loading.generated.ts';
 import type { CommonModalDescriptionsTranslationKey } from '@core/i18n/translationkeys/common/modalDescriptions.generated.ts';
 import type { CommonNewTranslationKey } from '@core/i18n/translationkeys/common/itemNew.generated.ts';
@@ -64,8 +68,10 @@ export type CommonTranslationKey =
     | CommonBooleanTranslationKey
     | CommonCancelTranslationKey
     | CommonCancellationTranslationKey
+    | CommonCannotBeUndoneTranslationKey
     | CommonClipboardTranslationKey
     | CommonCloseTranslationKey
+    | CommonCollapseTranslationKey
     | CommonConfirmTranslationKey
     | CommonConnectionTranslationKey
     | CommonCopyTranslationKey
@@ -77,11 +83,13 @@ export type CommonTranslationKey =
     | CommonEnabledTranslationKey
     | CommonErrorTranslationKey
     | CommonErrorsTranslationKey
+    | CommonExpandTranslationKey
     | CommonExportTranslationKey
     | CommonExportPreviewTranslationKey
     | CommonFiltersTranslationKey
     | CommonFolderPickerTranslationKey
     | CommonFullscreenTranslationKey
+    | CommonHoldShortcutsTranslationKey
     | CommonLoadingTranslationKey
     | CommonModalDescriptionsTranslationKey
     | CommonNewTranslationKey

@@ -2,14 +2,111 @@
 /* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
 
 @layer overrides {
+    @property --page-pane-ghost-viewport-inline-start {
+        syntax: '*';
+        inherits: false;
+    }
+
+    @property --page-pane-ghost-viewport-top {
+        syntax: '*';
+        inherits: false;
+    }
+
+    @property --page-pane-ghost-viewport-width {
+        syntax: '*';
+        inherits: false;
+    }
+
+    @property --page-pane-ghost-viewport-height {
+        syntax: '*';
+        inherits: false;
+    }
+
+    @property --page-pane-ghost-shift-x {
+        syntax: '*';
+        inherits: false;
+    }
+
+    @property --page-pane-ghost-shift-y {
+        syntax: '*';
+        inherits: false;
+    }
+
+    @property --page-pane-ghost-left {
+        syntax: '*';
+        inherits: false;
+    }
+
+    @property --page-pane-ghost-top {
+        syntax: '*';
+        inherits: false;
+    }
+
+    @property --page-pane-ghost-width {
+        syntax: '*';
+        inherits: false;
+    }
+
+    @property --page-pane-ghost-height {
+        syntax: '*';
+        inherits: false;
+    }
+
+    :is(.page-pane-outlet, .page-pane-ghost-viewport) :is(.ui-collection-grid, .ui-page-header-stats, .ui-mini-stat-strip),
+    :is(.page-pane-outlet, .page-pane-ghost-viewport) :is(.ui-collection-grid, .ui-page-header-stats, .ui-mini-stat-strip) > * {
+        will-change: transform;
+    }
+
     .page-workspace > .page-pane[data-pane-held='roomy'] > .page-pane-outlet {
         padding-inline-end: var(--page-pane-held-room);
     }
 
     .page-workspace > .page-pane[data-pane-held='roomy'] > .page-pane-outlet > [data-section] {
+        --layout-section-room: var(--page-pane-held-room);
+
         inline-size: calc(100% + var(--page-pane-held-room));
         max-inline-size: none;
         padding-inline-end: var(--page-pane-held-section-padding);
+    }
+
+    .page-workspace > .page-pane[data-pane-held='reflowing'] > .page-pane-outlet > [data-section] {
+        --page-pane-outlet-block-start: inherit;
+        --page-pane-viewport-room: inherit;
+
+        flex: none;
+        margin-block-start: var(--page-pane-outlet-block-start);
+        inline-size: calc(100% + var(--page-pane-viewport-room) - var(--page-pane-held-room));
+        max-inline-size: none;
+        block-size: calc(100% - var(--page-pane-outlet-block-start));
+        min-block-size: 0;
+    }
+
+    .app-container:has(> .header) > .main-content > .page-pane[data-pane-held] > .page-pane-outlet > [data-section] > .page-header-panel.is-floating:not(.page-header-panel--folded) {
+        clip-path: none;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+
+    .app-container:has(> .header) > .main-content > .page-pane[data-pane-held] .page-header-panel.is-floating:not(.page-header-panel--folded)::before {
+        -webkit-backdrop-filter: var(--glass-blur-base);
+        backdrop-filter: var(--glass-blur-base);
+    }
+
+    .page-pane-ghost-viewport {
+        --page-pane-ghost-viewport-inline-start: 0;
+        --page-pane-ghost-viewport-top: 0;
+        --page-pane-ghost-viewport-width: 0;
+        --page-pane-ghost-viewport-height: 0;
+
+        position: absolute;
+        inset-inline-start: var(--page-pane-ghost-viewport-inline-start);
+        inset-block-start: var(--page-pane-ghost-viewport-top);
+        inline-size: var(--page-pane-ghost-viewport-width);
+        block-size: var(--page-pane-ghost-viewport-height);
+        overflow: hidden;
+        contain: layout style;
+        pointer-events: none;
+        z-index: var(--z-above-sibling);
     }
 
     .page-pane-ghost-layer {
@@ -27,12 +124,25 @@
         inset-block-start: var(--page-pane-ghost-shift-y);
         inline-size: var(--page-pane-ghost-width);
         block-size: var(--page-pane-ghost-height);
-        container: ui-viewport / inline-size;
+        container: ui-viewport / size;
         pointer-events: none;
         z-index: var(--z-above-sibling);
     }
 
+    .page-pane-ghost-layer > .page-pane-ghost-node {
+        --ui-viewport-width-unit: 1cqw;
+        --ui-viewport-height-unit: 1cqh;
+        --ui-viewport-small-height-unit: 1cqh;
+        --ui-viewport-dynamic-height-unit: 1cqh;
+
+        background: none;
+        box-shadow: none;
+    }
+
     .page-pane-ghost-layer .page-pane-ghost-node {
+        --page-pane-ghost-overflow-x: visible;
+        --page-pane-ghost-overflow-y: visible;
+
         position: absolute;
 
         /* direction: physical — replicas are placed at measured physical viewport boxes */
@@ -45,15 +155,19 @@
         min-block-size: 0;
         max-block-size: none;
         margin: 0;
-        overflow: visible;
+        overflow-x: var(--page-pane-ghost-overflow-x);
+        overflow-y: var(--page-pane-ghost-overflow-y);
         transform: none;
         translate: none;
         scale: none;
     }
 
-    .page-pane-ghost-layer > .page-pane-ghost-node {
+    .page-pane-ghost-layer .page-header-panel {
         background: none;
+        border-color: transparent;
         box-shadow: none;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
     }
 
     .page-pane-ghost-layer .page-pane-ghost-frame {

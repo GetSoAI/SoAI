@@ -13,12 +13,13 @@ import httpx2
 from core.errors.exception_logging import log_handled_exception
 from core.errors.http_recoverable import HTTP_RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
-from core.network.http_transport import PinnedHost, PolicyPinnedAsyncHTTPTransport
+from core.network.http_transport import PolicyPinnedAsyncHTTPTransport
 from core.network.outbound_http_profiles import build_outbound_request_headers
-from core.network.urls import replace_url_host
+from core.network.pinned_connections import PinnedHost
 from core.runtime.network_policy import (
-    guard_outbound_http_request,
-    validate_local_only_url,
+    require_online_mode,
+    require_runtime_http_pin,
+    resolve_outbound_http_request_addresses,
 )
 
 if TYPE_CHECKING:
@@ -32,7 +33,6 @@ __all__ = (
 
 LOGGER_NAME = "SoAI.mcp.rag.proxy"
 OPERATION = "mcp.rag.scraper.proxy.should_bypass_proxy"
-_SOCKS_PROXY_SCHEMES = frozenset(("socks4", "socks4a", "socks5", "socks5h"))
 
 
 def should_bypass_proxy(self: WebContentFetcherProtocol, url: str) -> bool:
@@ -78,68 +78,47 @@ def get_proxy_url(self: WebContentFetcherProtocol) -> str | None:
     return None
 
 
-def _build_proxy_policy_url(proxy_url: str) -> str:
-    parsed = urlparse(proxy_url)
-    scheme = (parsed.scheme or "").lower()
-    if scheme in _SOCKS_PROXY_SCHEMES:
-        return parsed._replace(scheme="http").geturl()
-    return proxy_url
-
-
 @contextlib.asynccontextmanager
 async def get_http_client(
     self: WebContentFetcherProtocol,
     url: str = "",
-    pinned_ip: str | None = None,
-    original_host: str | None = None,
+    pinned: PinnedHost | None = None,
 ) -> AsyncGenerator[httpx2.AsyncClient]:
     use_proxy = not (url and should_bypass_proxy(self, url))
     proxy_url = get_proxy_url(self) if use_proxy else None
-    if proxy_url:
-        proxy_pinned_host = await validate_local_only_url(
-            self.runtime_flags,
-            _build_proxy_policy_url(proxy_url),
-            source="mcp_rag_scraper_proxy",
-        )
-        if proxy_pinned_host:
-            proxy_url = replace_url_host(proxy_url, proxy_pinned_host)
-
-    if pinned_ip and original_host and (not proxy_url):
-
-        async def request_pinner(request: httpx2.Request) -> PinnedHost | None:
-            request_host = str(request.url.host or "")
-            if request_host.lower() == original_host.lower():
-                return PinnedHost(pinned_ip=pinned_ip, original_host=original_host)
-            next_pinned_ip = await guard_outbound_http_request(
-                self.runtime_flags,
-                request,
-                source="mcp_rag_scraper",
-            )
-            if not next_pinned_ip or not request_host:
-                return None
-            return PinnedHost(pinned_ip=next_pinned_ip, original_host=request_host)
-
-        transport = PolicyPinnedAsyncHTTPTransport(request_pinner=request_pinner)
-        async with httpx2.AsyncClient(
-            headers=build_outbound_request_headers(profile_type="service_api"),
-            timeout=self.timeout,
-            transport=transport,
-            trust_env=False,
-        ) as client:
-            yield client
-            return
-    if not proxy_url:
+    if not proxy_url and pinned is None:
         yield self.http_client
         return
 
-    async def request_guard(request: httpx2.Request) -> None:
-        await guard_outbound_http_request(self.runtime_flags, request, source="mcp_rag_scraper")
+    def admit_proxy() -> None:
+        require_online_mode(self.runtime_flags, source="mcp_rag_scraper.proxy")
 
+    async def request_pinner(request: httpx2.Request) -> PinnedHost | None:
+        request_host = request.url.host or ""
+        live_addresses = await resolve_outbound_http_request_addresses(
+            self.runtime_flags, request, source="mcp_rag_scraper"
+        )
+        if live_addresses and request_host:
+            return PinnedHost(addresses=live_addresses, original_host=request_host)
+        if pinned is not None and request_host.lower() == pinned.original_host.lower():
+            return pinned
+        return None
+
+    def admit_pin(request: httpx2.Request, admitted: PinnedHost) -> None:
+        require_runtime_http_pin(
+            self.runtime_flags, admitted.addresses, url=str(request.url), source="mcp_rag_scraper"
+        )
+
+    transport = PolicyPinnedAsyncHTTPTransport(
+        request_pinner=request_pinner,
+        proxy=httpx2.Proxy(proxy_url) if proxy_url else None,
+        proxy_admission=admit_proxy if proxy_url else None,
+        pinned_admission=admit_pin,
+    )
     async with httpx2.AsyncClient(
         headers=build_outbound_request_headers(profile_type="service_api"),
         timeout=self.timeout,
-        proxy=proxy_url,
-        event_hooks={"request": [request_guard]},
+        transport=transport,
         trust_env=False,
     ) as client:
         yield client

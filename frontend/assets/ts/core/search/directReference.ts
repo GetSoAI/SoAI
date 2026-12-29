@@ -19,7 +19,7 @@ const parseWholeSoaiPathToken = (query: string): string | null => {
         if (token === undefined || token.startIndex !== 0 || token.endIndex !== query.length) {
             return null;
         }
-        return toTrimmedString(token.virtualPath) || null;
+        return token.virtualPath.trim() ? token.virtualPath : null;
     } catch (error) {
         errorHandler.debug('SearchDirectReference', 'Pasted SoAI path token could not be decoded', ensureError(error));
         return null;

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from core.attachments.direct_upload_metadata import (
     ensure_existing_direct_upload_matches,
+    matches_released_upload_filename,
     normalize_direct_upload_declared_size,
     normalize_direct_upload_mime_type,
     require_direct_upload_client_id,
@@ -28,6 +29,7 @@ from core.database.operation_status import DatabaseOperationStatusValue
 from core.database.protocols import DatabaseOperationStatusProtocol
 from core.database.write_acceptance import completed_write_outcome
 from core.di.validation import require_dependencies
+from core.errors.exceptions import ConflictError
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.files.storage_root_resolution import resolve_managed_files_storage_root
 from core.files.upload_cleanup import cleanup_upload_artifacts
@@ -36,6 +38,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from core.attachments.protocols_database import DatabaseConversationAttachmentsProtocol
+    from core.concurrency.bounded_blocking import BoundedBlockingPool
     from core.config.protocols import ConfigProtocol
     from core.files.protocols import FilesPathResolverProtocol
     from core.hardware.protocols_storage import StorageManagerProtocol
@@ -61,6 +64,7 @@ class DirectAttachmentIngestionDependencies:
     database_attachments: DatabaseConversationAttachmentsProtocol
     database_operation_status: DatabaseOperationStatusProtocol
     storage_manager: StorageManagerProtocol
+    file_content_pool: BoundedBlockingPool
     token_collection: TokenCollectionProtocol
     cancellation_history: CancellationHistoryProtocol
     cancellation_event_bus: CancellationEventBusProtocol
@@ -73,6 +77,7 @@ class DirectAttachmentIngestionDependencies:
             database_attachments=self.database_attachments,
             database_operation_status=self.database_operation_status,
             storage_manager=self.storage_manager,
+            file_content_pool=self.file_content_pool,
             token_collection=self.token_collection,
             cancellation_history=self.cancellation_history,
             cancellation_event_bus=self.cancellation_event_bus,
@@ -92,6 +97,9 @@ async def _persist_direct_attachment(
     conv_id: str,
     user_id: int,
     normalized_client_id: str,
+    upload_origin: str = "direct",
+    vision_input_allowed: bool = True,
+    upload_deadline_monotonic_ms: int | None = None,
 ) -> DirectAttachmentIngestionResult:
     write_task = asyncio.create_task(
         deps.database_attachments.stage_physical_attachment(
@@ -107,6 +115,9 @@ async def _persist_direct_attachment(
             client_attachment_id=normalized_client_id,
             created_at_ms=stored.created_at_ms,
             expires_at_ms=stored.expires_at_ms,
+            upload_origin=upload_origin,
+            vision_input_allowed=vision_input_allowed,
+            upload_deadline_monotonic_ms=upload_deadline_monotonic_ms,
         ),
         name="features.chat.direct_attachment_ingestion.accept",
     )
@@ -172,13 +183,27 @@ async def ingest_direct_attachment(
         client_attachment_id=normalized_client_id,
     )
     if existing is not None:
-        ensure_existing_direct_upload_matches(
-            existing,
-            filename=filename,
-            mime_type=mime_type,
-            size_bytes=normalized_size,
-        )
-        return DirectAttachmentIngestionResult(attachment=existing, created=False)
+        try:
+            ensure_existing_direct_upload_matches(
+                existing,
+                filename=filename,
+                mime_type=mime_type,
+                size_bytes=normalized_size,
+            )
+        except ConflictError:
+            existing_name = existing.get("filename")
+            matching_legacy_name = (
+                existing.get("upload_origin") is None
+                and isinstance(existing_name, str)
+                and matches_released_upload_filename(existing_name, filename)
+            )
+            if existing.get("size_bytes") != normalized_size or (
+                existing_name != filename and not matching_legacy_name
+            ):
+                raise
+            existing = None
+        if existing is not None:
+            return DirectAttachmentIngestionResult(attachment=existing, created=False)
     stored = await store_direct_attachment_upload(
         read_chunk=read_chunk,
         declared_size=normalized_size,
@@ -191,6 +216,7 @@ async def ingest_direct_attachment(
         cancellation_history=deps.cancellation_history,
         cancellation_event_bus=deps.cancellation_event_bus,
         cancellation_id=cancellation_id,
+        file_content_pool=deps.file_content_pool,
     )
     return await _persist_direct_attachment(
         deps=deps,
@@ -214,6 +240,9 @@ async def ingest_staged_direct_attachment(
     user_id: int,
     client_attachment_id: str,
     cancellation_id: str,
+    upload_origin: str = "direct",
+    vision_input_allowed: bool = True,
+    upload_deadline_monotonic_ms: int | None = None,
 ) -> DirectAttachmentIngestionResult:
     normalized_client_id = require_direct_upload_client_id(client_attachment_id)
     filename = resolve_direct_upload_display_name(display_name, source_filename)
@@ -230,6 +259,7 @@ async def ingest_staged_direct_attachment(
         cancellation_history=deps.cancellation_history,
         cancellation_event_bus=deps.cancellation_event_bus,
         cancellation_id=cancellation_id,
+        file_content_pool=deps.file_content_pool,
     )
     return await _persist_direct_attachment(
         deps=deps,
@@ -237,4 +267,7 @@ async def ingest_staged_direct_attachment(
         conv_id=conv_id,
         user_id=user_id,
         normalized_client_id=normalized_client_id,
+        upload_origin=upload_origin,
+        vision_input_allowed=vision_input_allowed,
+        upload_deadline_monotonic_ms=upload_deadline_monotonic_ms,
     )

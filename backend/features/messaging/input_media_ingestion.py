@@ -9,7 +9,12 @@ from typing import TYPE_CHECKING
 
 from core.attachments.attachment_content_parts import content_part_from_file_attachment
 from core.errors.exception_logging import log_exception
-from core.errors.exceptions import SecurityError, StateError, ValidationError
+from core.errors.exceptions import (
+    InsufficientDiskSpaceError,
+    SecurityError,
+    StateError,
+    ValidationError,
+)
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.logging.trace import get_logger
 from core.timing.retry_backoff import compute_exponential_backoff_seconds
@@ -30,6 +35,10 @@ if TYPE_CHECKING:
 __all__ = ("MessagingMediaPreparation", "prepare_messaging_input_media")
 
 LOGGER_NAME = "SoAI.features.messaging.input_media_ingestion"
+MEDIA_RETRY_EXCEPTIONS: tuple[type[Exception], ...] = (
+    InsufficientDiskSpaceError,
+    *RECOVERABLE_EXCEPTIONS,
+)
 MAX_MEDIA_RETRIEVAL_ATTEMPTS = 3
 OPERATION_INGEST = "messaging.input_media.ingest"
 
@@ -130,7 +139,7 @@ async def prepare_messaging_input_media(
                     input_record=input_record,
                     terminal_code="messaging_media_invalid",
                 )
-            except RECOVERABLE_EXCEPTIONS as exception:
+            except MEDIA_RETRY_EXCEPTIONS as exception:
                 if attempt + 1 >= MAX_MEDIA_RETRIEVAL_ATTEMPTS:
                     log_exception(
                         get_logger(LOGGER_NAME),

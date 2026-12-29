@@ -5,9 +5,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
 
+from core.errors.error_types import ErrorType
 from core.orchestrator.execution_plan import ExecutionPlan
 from core.orchestrator.routing_config import RoutingConfig
 from core.orchestrator.runtime_config import OrchestratorRuntimeConfig
+from core.studio.protocols import StudioImagePlanningProtocol
 from core.tasks.orchestration_context import OrchestrationContext
 from core.tasks.task import Task
 
@@ -23,7 +25,7 @@ __all__ = (
 )
 
 
-class SchedulerPlanningProtocol(Protocol):
+class SchedulerPlanningProtocol(StudioImagePlanningProtocol, Protocol):
     async def resolve_execution_plan(
         self,
         task: Task,
@@ -37,12 +39,25 @@ class SchedulerCapacityServiceProtocol(Protocol):
 
 
 class OrchestratorSchedulerDispatchingProtocol(Protocol):
+    async def schedule_image_materialization(self, task: Task) -> None: ...
     async def begin_global_purge(self, *, reason: str) -> None: ...
     async def finish_global_purge(self) -> None: ...
-    async def begin_plugin_purge(self, plugin_name: str, *, reason: str) -> None: ...
+    async def begin_plugin_purge(
+        self,
+        plugin_name: str,
+        *,
+        reason: str,
+        error_type: ErrorType = ErrorType.SERVER_ERROR,
+    ) -> None: ...
     async def finish_plugin_purge(self, plugin_name: str) -> None: ...
     async def cancel_all_plugin_queue_dispatchers(self) -> None: ...
-    async def cancel_and_drain_plugin_queue(self, plugin_name: str, *, reason: str) -> None: ...
+    async def cancel_and_drain_plugin_queue(
+        self,
+        plugin_name: str,
+        *,
+        reason: str,
+        error_type: ErrorType = ErrorType.SERVER_ERROR,
+    ) -> None: ...
     async def get_status_snapshot(self) -> JSONDict: ...
 
 

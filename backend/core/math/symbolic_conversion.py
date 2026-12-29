@@ -25,7 +25,7 @@ from sympy import (
 )
 from sympy.logic.boolalg import Boolean
 
-from core.math.ast_evaluator import describe_function_failure, read_math_call
+from core.math.ast_evaluator import describe_function_failure
 from core.math.errors import (
     MathDomainError,
     MathExpressionError,
@@ -34,25 +34,26 @@ from core.math.errors import (
     ensure_supported_comparisons,
 )
 from core.math.expression_parsing import read_binary_chain
+from core.math.expression_structure import read_math_call
 from core.math.function_catalog import (
     MATH_MODE_SYMBOLIC,
     resolve_math_name,
     validate_math_call_arity,
 )
+from core.math.symbolic_conversion_precision import record_symbolic_precision
 from core.math.symbolic_domain import extend_restrictions, record_restriction, region_restriction
+from core.math.symbolic_native_admission import ensure_symbolic_value_within_budget
 from core.math.symbolic_operation_domains import (
     BOUNDED_BODY_FUNCTIONS,
     bound_body_reachability,
     record_comparison_restrictions,
     record_function_restriction,
-    record_operator_restriction,
 )
 from core.math.symbolic_operators import (
     apply_symbolic_binary_operator,
     apply_symbolic_comparison,
 )
 from core.math.symbolic_restricted_calls import call_with_restrictions
-from core.math.symbolic_simplification_domains import record_cancelled_operands
 from core.math.symbolic_syntax import read_symbolic_literal, validate_symbolic_structure
 from core.math.symbolic_undefined import absorb_undefined
 from core.math.symbolic_values import (
@@ -81,6 +82,14 @@ def build_symbolic_constants() -> dict[str, Basic]:
 
 
 def convert_node(node: ast.AST, context: SymbolicEvaluationContext, *, depth: int) -> SymbolicValue:
+    value = _convert_node(node, context, depth=depth)
+    ensure_symbolic_value_within_budget(value)
+    return record_symbolic_precision(node, value, context)
+
+
+def _convert_node(
+    node: ast.AST, context: SymbolicEvaluationContext, *, depth: int
+) -> SymbolicValue:
     if depth > context.max_depth:
         raise MathExpressionError("Expression is too deeply nested")
     if isinstance(node, ast.Constant):
@@ -94,10 +103,11 @@ def convert_node(node: ast.AST, context: SymbolicEvaluationContext, *, depth: in
         value = convert_node(leftmost, context, depth=depth + 1)
         for link in links:
             right = convert_node(link.right, context, depth=depth + 1)
-            record_operator_restriction(context.restrictions, link.op, value, right)
-            result = apply_symbolic_binary_operator(link.op, value, right)
-            record_cancelled_operands(context.restrictions, link.op, value, right, result)
+            result = apply_symbolic_binary_operator(
+                link.op, value, right, restrictions=context.restrictions
+            )
             value = absorb_undefined([value, right], result)
+            record_symbolic_precision(link, value, context)
         return value
     if isinstance(node, ast.Compare):
         return _convert_comparison(node, context, depth=depth)
@@ -222,13 +232,21 @@ def _convert_comparison(
     left = require_arithmetic(convert_node(node.left, context, depth=depth + 1))
     relations: list[Boolean] = []
     for operator, comparator in zip(node.ops, node.comparators, strict=True):
-        right = require_arithmetic(
-            _convert_guarded(comparator, context, depth=depth, guard=And(*relations))
-        )
-        comparison_domains: list[DomainRestriction] = []
-        record_comparison_restrictions(comparison_domains, operator, left, right)
-        extend_restrictions(context.restrictions, comparison_domains, condition=And(*relations))
-        relation = apply_symbolic_comparison(operator, left, right)
+        guard = And(*relations)
+        if guard == false:
+            return false
+        branch = replace(context, restrictions=[])
+        try:
+            right = require_arithmetic(convert_node(comparator, branch, depth=depth + 1))
+            record_comparison_restrictions(branch.restrictions, operator, left, right)
+            relation = apply_symbolic_comparison(operator, left, right)
+        except MathDomainError:
+            if guard == true:
+                raise
+            validate_symbolic_structure(comparator, branch, depth=depth + 1)
+            record_restriction(context.restrictions, region_restriction(guard))
+            return false
+        extend_restrictions(context.restrictions, branch.restrictions, condition=guard)
         if relation == false:
             return false
         relations.append(relation)
@@ -291,5 +309,6 @@ def _convert_argument(
     if depth > context.max_depth:
         raise MathExpressionError("Expression is too deeply nested")
     if isinstance(node, ast.List):
-        return [_convert_argument(element, context, depth=depth + 1) for element in node.elts]
+        value = [_convert_argument(element, context, depth=depth + 1) for element in node.elts]
+        return record_symbolic_precision(node, value, context)
     return convert_node(node, context, depth=depth)

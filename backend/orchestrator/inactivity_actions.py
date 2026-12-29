@@ -47,7 +47,7 @@ def build_system_inactivity_profile(
                 log_level="info",
                 message=(
                     f"System inactive for {settings.system_timeout_seconds / 60:.1f} minutes. "
-                    "Unloading all models..."
+                    "Checking for idle models to unload..."
                 ),
                 audit_action="INACTIVITY_UNLOAD_MODELS",
                 audit_target="all_models",
@@ -67,7 +67,7 @@ def build_model_inactivity_profile(
             log_level="info",
             message=(
                 f"Models inactive for {settings.models_timeout_seconds / 60:.1f} "
-                "minutes. Unloading all models..."
+                "minutes. Checking for idle models to unload..."
             ),
             audit_action="INACTIVITY_UNLOAD_MODELS",
             audit_target="all_models",

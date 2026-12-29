@@ -4,14 +4,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 from app.internal_protocols import DiscoveryServerProtocol, LifecycleCoordinatorProtocol
 from core.di.validation import require_dependencies
 
 if TYPE_CHECKING:
+    from app.background.maintenance_notifications import MaintenanceNotificationService
     from app.backup.backup_service import ApplicationBackupService
     from app.media_parsing_services import MediaParsingServices
+    from core.concurrency.bounded_blocking import BoundedBlockingPool
+    from core.files.private_storage import PrivateStorage
     from core.files.protocols import (
         DocumentReaderProtocol,
         FileExplorerBatchProtocol,
@@ -57,6 +60,23 @@ if TYPE_CHECKING:
         OSUserSyncServiceProtocol,
     )
     from core.plugins.protocols import PluginManagerProtocol
+    from core.studio.admission_allowance import ImageAdmissionAllowance
+    from core.studio.image_storage_paths import ImageStoragePaths
+    from core.studio.orchestration_dependencies import StudioImageOrchestrationDependencies
+    from core.studio.protocols import (
+        ImageAssetsLeaseProtocol,
+        ImageInputCleanupProtocol,
+        ImageInputFilesProtocol,
+        ImageOutputPublicationProtocol,
+        ImageOutputStagingProtocol,
+        ImagePrivateCleanupProtocol,
+        ImageReceiptCheckProtocol,
+        ImageReceiptReadProtocol,
+        ImageWorkspacePreparationProtocol,
+    )
+    from core.studio.protocols_storage import (
+        StudioWorkspaceRemovalProtocol,
+    )
     from core.tool_calls.protocols import ToolCallProcessingProtocol
     from core.webui_manager.protocols import WebUIManagerProtocol
     from files.manager import FileManager
@@ -73,13 +93,15 @@ __all__ = (
     "ModelServices",
     "HostManagementServices",
     "OrchestratorServices",
+    "OrchestratorServiceComponents",
     "PluginServices",
     "StorageServices",
 )
 
 
 @dataclass(slots=True, frozen=True)
-class OrchestratorServices:
+class OrchestratorServiceComponents:
+    image_submission: StudioImageOrchestrationDependencies
     queue: OrchestratorQueueProtocol
     scheduler: OrchestratorSchedulerProtocol
     inference_executor: OrchestratorInferenceExecutor
@@ -88,12 +110,11 @@ class OrchestratorServices:
     handlers: OrchestratorHandlers
     lifecycle: OrchestratorLifecycleProtocol
     control: OrchestratorControlProtocol
-    tool_call_processor: ToolCallProcessingProtocol
-    inactivity_monitor: InactivityMonitor
 
     def __post_init__(self) -> None:
         require_dependencies(
-            owner="OrchestratorServices",
+            owner="OrchestratorServiceComponents",
+            image_submission=self.image_submission,
             queue=self.queue,
             scheduler=self.scheduler,
             inference_executor=self.inference_executor,
@@ -102,6 +123,19 @@ class OrchestratorServices:
             handlers=self.handlers,
             lifecycle=self.lifecycle,
             control=self.control,
+        )
+
+
+@dataclass(slots=True, frozen=True)
+class OrchestratorServices(OrchestratorServiceComponents):
+    tool_call_processor: ToolCallProcessingProtocol
+    inactivity_monitor: InactivityMonitor
+
+    @override
+    def __post_init__(self) -> None:
+        OrchestratorServiceComponents.__post_init__(self)
+        require_dependencies(
+            owner="OrchestratorServices",
             tool_call_processor=self.tool_call_processor,
             inactivity_monitor=self.inactivity_monitor,
         )
@@ -110,6 +144,7 @@ class OrchestratorServices:
 @dataclass(slots=True, frozen=True)
 class PluginServices:
     backend_update_reconciliation: BackendUpdateReconciliation
+    maintenance_notifications: MaintenanceNotificationService
     plugin_manager: PluginManagerProtocol
     webui_manager: WebUIManagerProtocol
 
@@ -117,6 +152,7 @@ class PluginServices:
         require_dependencies(
             owner="PluginServices",
             backend_update_reconciliation=self.backend_update_reconciliation,
+            maintenance_notifications=self.maintenance_notifications,
             plugin_manager=self.plugin_manager,
             webui_manager=self.webui_manager,
         )
@@ -124,6 +160,19 @@ class PluginServices:
 
 @dataclass(slots=True, frozen=True)
 class StorageServices:
+    image_storage_paths: ImageStoragePaths
+    private_storage: PrivateStorage
+    image_input_files: ImageInputFilesProtocol
+    image_input_cleanup: ImageInputCleanupProtocol
+    image_private_cleanup: ImagePrivateCleanupProtocol
+    image_output_staging: ImageOutputStagingProtocol
+    image_output_publication: ImageOutputPublicationProtocol
+    image_receipt_read: ImageReceiptReadProtocol
+    image_receipt_check: ImageReceiptCheckProtocol
+    image_assets_lease: ImageAssetsLeaseProtocol
+    image_admission: ImageAdmissionAllowance
+    image_workspace: ImageWorkspacePreparationProtocol
+    image_output_removal: StudioWorkspaceRemovalProtocol
     file_manager: FileManager
     backup_service: ApplicationBackupService
     document_reader: DocumentReaderProtocol
@@ -135,10 +184,24 @@ class StorageServices:
     file_explorer_search: FileExplorerSearchProtocol | None
     file_explorer_download: FileExplorerDownloadProtocol | None
     file_explorer_listings: FileExplorerListingProtocol | None
+    directory_search_pool: BoundedBlockingPool | None
 
     def __post_init__(self) -> None:
         require_dependencies(
             owner="StorageServices",
+            image_storage_paths=self.image_storage_paths,
+            private_storage=self.private_storage,
+            image_input_files=self.image_input_files,
+            image_input_cleanup=self.image_input_cleanup,
+            image_private_cleanup=self.image_private_cleanup,
+            image_output_staging=self.image_output_staging,
+            image_output_publication=self.image_output_publication,
+            image_receipt_read=self.image_receipt_read,
+            image_receipt_check=self.image_receipt_check,
+            image_assets_lease=self.image_assets_lease,
+            image_admission=self.image_admission,
+            image_workspace=self.image_workspace,
+            image_output_removal=self.image_output_removal,
             file_manager=self.file_manager,
             backup_service=self.backup_service,
             document_reader=self.document_reader,

@@ -18,6 +18,7 @@ from core.hardware.protocols_speed_test import (
     NetworkSpeedTestServiceProtocol,
 )
 from core.logging.protocols import TraceLogger
+from core.notifications.protocols_database import DatabaseNotificationsProtocol
 from core.system.command_executor import CommandExecutor
 from core.tasks.protocols import (
     TaskCancellationBinderProtocol,
@@ -35,6 +36,7 @@ from hardware.monitor import (
     HardwareMonitoringCoordinator,
     HardwareMonitoringCoordinatorDependencies,
 )
+from hardware.monitoring.storage_headroom_observer import StorageHeadroomObserver
 from hardware.vendor_detection_service import GPUVendorDetectionService
 from hardware.vendors.amd.adl_session import AdlRuntime
 from hardware.vendors.nvidia.smi import NvidiaSettingsController
@@ -47,6 +49,8 @@ def build_hardware_manager(
     base_dir: str,
     event_bus: EventBusProtocol | None,
     database_hardware: DatabaseHardwareProtocol | None,
+    database_notifications: DatabaseNotificationsProtocol | None = None,
+    storage_headroom_observer: StorageHeadroomObserver | None = None,
     cancellation_binder: TaskCancellationBinderProtocol,
     finalizer_tracker: TaskFinalizerTrackerProtocol,
     hardware_config: JSONDict,
@@ -77,6 +81,8 @@ def build_hardware_manager(
         HardwareMonitoringCoordinatorDependencies(
             event_bus=event_bus,
             database_hardware=database_hardware,
+            notifications=database_notifications,
+            storage_headroom_observer=storage_headroom_observer,
             history_enabled=history_enabled,
             retention_hours=read_config_nonnegative_int(
                 history_config_obj,

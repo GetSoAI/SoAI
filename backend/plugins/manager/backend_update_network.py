@@ -111,7 +111,11 @@ async def backend_update_network_scope(
         if mutation_task_id is not None:
             cooldown = await manager.dependencies.databases.plugins.get_backend_update_cooldown()
             if cooldown is not None and cooldown > epoch_ms():
-                raise RateLimitError(
+                error = RateLimitError(
                     "Backend updates are temporarily deferred by the shared network cooldown."
                 )
+                error.public_message = (
+                    "Backend updates are temporarily deferred. Wait a few minutes and retry."
+                )
+                raise error
         yield

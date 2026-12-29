@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from core.errors.exceptions import StateError
 from core.models.model_info_fields import coerce_plugin_name
 from core.models.provider_backing import is_provider_backed_model
+from core.orchestrator.execution_plan import EXECUTION_PLAN_STATUS_AVAILABLE, ExecutionPlan
 
 if TYPE_CHECKING:
     from core.orchestrator.protocols_lifecycle import PluginStateProtocol
@@ -20,6 +21,7 @@ if TYPE_CHECKING:
 __all__ = (
     "EligibleVirtualModelCandidate",
     "order_load_balanced_virtual_model_candidates",
+    "apply_ordered_virtual_model_candidates",
 )
 
 
@@ -171,3 +173,20 @@ def _resolve_churn_rank(
     if loaded_model_universal_id:
         return 2
     return 1
+
+
+def apply_ordered_virtual_model_candidates(
+    plan: ExecutionPlan,
+    models: list[ConstituentModelConfig],
+) -> None:
+    plan.update(
+        {
+            "universal_ids_to_try": [model_entry.universal_id for model_entry in models],
+            "parameter_overrides": {
+                model_entry.universal_id: model_entry.parameters
+                for model_entry in models
+                if model_entry.parameters
+            },
+            "status": EXECUTION_PLAN_STATUS_AVAILABLE,
+        },
+    )

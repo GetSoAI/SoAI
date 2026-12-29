@@ -8,14 +8,17 @@ from collections.abc import Generator
 from contextlib import ExitStack, contextmanager
 
 from app.installation_transaction_admission import INSTALLATION_TRANSACTION_LOCK_FILENAME
+from app.updater.software_update.update_lock_storage import (
+    publish_update_lock_owner,
+    remove_update_lock_storage,
+    update_lock_pid_path,
+)
 from core.bootstrap.install_locks import inherited_install_lock_is_valid, read_lock_pid
 from core.bootstrap.lock import acquire_interprocess_lock, require_no_foreign_install_lock
 from core.concurrency.deadlines import deadline_after
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import StateError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
-from core.filesystem.atomic_write_names import atomic_text_write_temporary_paths
-from core.filesystem.atomic_writes import atomic_write_text_content
 from core.logging.protocols import LoggerProtocol
 from core.meta.paths import join_data_abs
 from core.runtime.instance_record import (
@@ -23,7 +26,6 @@ from core.runtime.instance_record import (
     create_runtime_instance_record,
     read_runtime_instance_record,
     read_verified_runtime_instance_record,
-    write_runtime_instance_record,
 )
 from core.system.pid_liveness import pid_is_running
 from core.timing.constants import CONTROL_TIMEOUT_SEC, EXTENDED_TIMEOUT_SEC, MODERATE_DELAY_SEC
@@ -36,10 +38,10 @@ __all__ = (
     "resolve_software_update_lock_dir",
     "require_software_update_lock_owner",
     "transfer_software_update_lock",
+    "remove_abandoned_software_update_lock",
 )
 
 OPERATION_LOCK_PREPARE = "application_updater.run_software_update.prepare_lock"
-OPERATION_LOCK_STALE_CLEANUP = "application_updater.run_software_update.stale_lock_cleanup"
 LOCK_PUBLICATION_EXCEPTIONS = (OSError,) + RECOVERABLE_EXCEPTIONS
 
 
@@ -47,16 +49,12 @@ def resolve_software_update_lock_dir(base_path: str) -> str:
     return join_data_abs(base_path, "locks", "soai.update.lock.d")
 
 
-def _pid_path(lock_dir: str) -> str:
-    return os.path.join(lock_dir, "pid")
-
-
 def _read_lock_identity(
     lock_dir: str, *, require_matching_pid: bool = True
 ) -> RuntimeInstanceRecord | None:
     record_path = os.path.join(lock_dir, "process.json")
     owner_pid = read_lock_pid(lock_dir)
-    if os.path.lexists(_pid_path(lock_dir)) and owner_pid is None:
+    if os.path.lexists(update_lock_pid_path(lock_dir)) and owner_pid is None:
         raise StateError("Update PID ownership evidence is invalid; preserve it for repair.")
     if not os.path.lexists(record_path):
         return None
@@ -78,7 +76,7 @@ def require_software_update_lock_owner(
     if (
         os.path.islink(lock_dir)
         or not os.path.isdir(lock_dir)
-        or os.path.islink(_pid_path(lock_dir))
+        or os.path.islink(update_lock_pid_path(lock_dir))
     ):
         raise StateError("Update ownership storage is invalid; preserve it for repair.")
     record = _read_lock_identity(lock_dir)
@@ -118,47 +116,6 @@ def _lock_without_pid_is_stale(lock_dir: str) -> bool:
     return lock_age_seconds > EXTENDED_TIMEOUT_SEC
 
 
-def _remove_stale_lock(lock_dir: str, logger: LoggerProtocol) -> None:
-    try:
-        pid_file = _pid_path(lock_dir)
-        identity_path = os.path.join(lock_dir, "process.json")
-        owned = (
-            identity_path,
-            pid_file,
-            *atomic_text_write_temporary_paths(identity_path),
-            *atomic_text_write_temporary_paths(pid_file),
-        )
-        if set(os.listdir(lock_dir)).difference(os.path.basename(path) for path in owned):
-            raise StateError("Update lock has unexpected contents; preserve it for repair.")
-        existing = tuple(path for path in owned if os.path.lexists(path))
-        if any(os.path.islink(path) or not os.path.isfile(path) for path in existing):
-            raise StateError("Update lock cleanup found unsafe contents; preserve it for repair.")
-        for path in existing:
-            os.remove(path)
-        os.rmdir(lock_dir)
-    except RECOVERABLE_EXCEPTIONS as exception:
-        log_exception(
-            logger,
-            exception,
-            message="Failed to remove stale software update lock.",
-            operation=OPERATION_LOCK_STALE_CLEANUP,
-            details={"lock_dir": lock_dir},
-            level="warning",
-        )
-        raise
-
-
-def _publish_lock_owner(lock_dir: str, identity: RuntimeInstanceRecord) -> None:
-    write_runtime_instance_record(os.path.join(lock_dir, "process.json"), identity)
-    atomic_write_text_content(
-        _pid_path(lock_dir),
-        f"{identity.pid}\n",
-        ensure_parent=False,
-        fsync=True,
-        fsync_parent_directory=True,
-    )
-
-
 def _try_acquire_lock(
     lock_dir: str, *, logger: LoggerProtocol, base_path: str, edition: str
 ) -> bool:
@@ -171,7 +128,7 @@ def _try_acquire_lock(
             identity = create_runtime_instance_record(
                 pid=os.getpid(), base_dir=base_path, edition=edition
             )
-            _publish_lock_owner(lock_dir, identity)
+            publish_update_lock_owner(lock_dir, identity)
             return True
         except LOCK_PUBLICATION_EXCEPTIONS:
             _release_lock(lock_dir, logger)
@@ -180,7 +137,7 @@ def _try_acquire_lock(
         if (
             os.path.islink(lock_dir)
             or not os.path.isdir(lock_dir)
-            or os.path.islink(_pid_path(lock_dir))
+            or os.path.islink(update_lock_pid_path(lock_dir))
         ):
             raise StateError(
                 "Update ownership storage is invalid; preserve it for repair."
@@ -197,13 +154,13 @@ def _try_acquire_lock(
                 return False
             if pid_value is None and not _lock_without_pid_is_stale(lock_dir):
                 return False
-        _remove_stale_lock(lock_dir, logger)
+        remove_update_lock_storage(lock_dir, logger)
         return False
 
 
 def _release_lock(lock_dir: str, logger: LoggerProtocol) -> None:
     try:
-        pid_file = _pid_path(lock_dir)
+        pid_file = update_lock_pid_path(lock_dir)
         record = _read_lock_identity(lock_dir, require_matching_pid=False)
         if record is not None or os.path.isfile(pid_file):
             owner_pid = record.pid if record is not None else read_lock_pid(lock_dir)
@@ -246,7 +203,7 @@ def transfer_software_update_lock(lock_dir: str, new_owner_pid: int) -> None:
             base_dir=record.base_dir,
             edition=record.edition,
         )
-        _publish_lock_owner(lock_dir, child)
+        publish_update_lock_owner(lock_dir, child)
 
 
 @contextmanager
@@ -309,7 +266,7 @@ def guarded_software_update_recovery(
             if (
                 os.path.islink(lock_dir)
                 or not os.path.isdir(lock_dir)
-                or os.path.islink(_pid_path(lock_dir))
+                or os.path.islink(update_lock_pid_path(lock_dir))
             ):
                 raise StateError("Update ownership storage is invalid; preserve it for repair.")
             owner_pid = read_lock_pid(lock_dir)
@@ -329,3 +286,22 @@ def guarded_software_update_recovery(
                     "A live updater owns this installation; recovery was not attempted."
                 )
         yield
+
+
+def remove_abandoned_software_update_lock(
+    base_path: str, *, logger: LoggerProtocol, installation_lock_held: bool = False
+) -> bool:
+    with guarded_software_update_recovery(base_path, installation_lock_held=installation_lock_held):
+        lock_dir = resolve_software_update_lock_dir(base_path)
+        if not os.path.lexists(lock_dir):
+            return False
+        record = _read_lock_identity(lock_dir, require_matching_pid=False)
+        owner_pid = record.pid if record is not None else read_lock_pid(lock_dir)
+        if (
+            owner_pid is not None
+            and owner_pid == os.getpid()
+            and _owner_is_running(lock_dir, owner_pid)
+        ):
+            raise StateError("A live updater owns this installation; its lock was retained.")
+        remove_update_lock_storage(lock_dir, logger)
+        return True

@@ -16,6 +16,7 @@ from core.automation.protocols_database import (
 from core.browser.playwright_session_resources import PlaywrightSessionResources
 from core.browser_adblock.protocols import EasyListAdblockServiceProtocol
 from core.concurrency.bounded_blocking import BoundedBlockingPool
+from core.concurrency.path_tree_lock import AsyncPathTreeLock
 from core.config.protocols import ConfigProtocol
 from core.conversations.protocols_database_agents import (
     DatabaseAgentEventSequencesProtocol,
@@ -52,6 +53,7 @@ from core.hardware.protocols_storage import StorageManagerProtocol
 from core.logging.protocols import LoggerProtocol
 from core.mcp.protocols_main import MCPRemoteProtocol
 from core.mcp.protocols_storage import DatabaseMemoryProtocol
+from core.media.vision_preparation_async import VisionPreparationResources
 from core.models.protocols import (
     ModelInformationServiceProtocol,
     ModelResolutionServiceProtocol,
@@ -118,7 +120,14 @@ def create_web_fetcher(
 
 
 def create_utility_tools(
+    file_content_pool: BoundedBlockingPool,
+    vision_preparation: VisionPreparationResources,
+    database_path: str,
+    mutation_locks: AsyncPathTreeLock,
     numeric_math_pool: BoundedBlockingPool,
+    random_generation_pool: BoundedBlockingPool,
+    ripgrep_setup_pool_factory: Callable[[], BoundedBlockingPool],
+    protected_paths: tuple[str, ...],
     http_client: httpx2.AsyncClient | None,
     web_fetcher: WebContentFetcherProtocol | None,
     config: ConfigProtocol,
@@ -168,11 +177,14 @@ def create_utility_tools(
     logger: LoggerProtocol,
     read_audio_gateway: ReadAudioGatewayProtocol,
     adblock_service: EasyListAdblockServiceProtocol | None = None,
+    symbolic_preparation_pool_factory: Callable[[], BoundedBlockingPool] | None = None,
 ) -> MCPUtilityTools:
+    files = ConfigFilesPathResolver(config)
     runtime_sessions = MCPToolRuntimeSessionStore(
         config=config,
         active_client_context=active_client_context,
         active_user_id_context=active_user_id_context,
+        protected_paths=protected_paths,
     )
     browser_sessions = BrowserSessionStore(
         config=config,
@@ -187,7 +199,15 @@ def create_utility_tools(
     logger.debug("MCP utility runtime session state is process-local.")
     utility_tools = MCPUtilityTools(
         MCPUtilityToolsDependencies(
+            protected_paths=protected_paths,
+            file_content_pool=file_content_pool,
+            vision_preparation=vision_preparation,
+            database_path=database_path,
+            mutation_locks=mutation_locks,
             numeric_math_pool=numeric_math_pool,
+            random_generation_pool=random_generation_pool,
+            ripgrep_setup_pool_factory=ripgrep_setup_pool_factory,
+            symbolic_preparation_pool_factory=symbolic_preparation_pool_factory,
             config=config,
             runtime_flags=runtime_flags,
             storage_manager=storage_manager,
@@ -200,7 +220,7 @@ def create_utility_tools(
             event_bus=event_bus,
             active_tool_call_context=active_tool_call_context,
             active_request_context=active_request_context,
-            files=ConfigFilesPathResolver(config),
+            files=files,
             database_files=database_files,
             database_memory=database_memory,
             database_plugins=database_plugins,

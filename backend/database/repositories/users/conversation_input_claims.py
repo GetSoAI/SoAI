@@ -39,7 +39,8 @@ def attach_conversation_input_dispatch_state(
     if not isinstance(input_id, str) or not input_id.strip():
         raise StateError("Conversation input is missing its identity.")
     input_record["is_dispatchable_head"] = (
-        read_dispatchable_conversation_input_head(sqlite_conn, input_id) is not None
+        input_record.get("state") == "pending"
+        and read_dispatchable_conversation_input_head(sqlite_conn, input_id) is not None
     )
     return input_record
 
@@ -69,11 +70,24 @@ def _dispatchable_head_query(
         placeholders = ", ".join("?" for _ in excluded_conversation_ids)
         exclusion_sql = f" AND input.conv_id NOT IN ({placeholders})"
         exclusion_params = excluded_conversation_ids
+    scope_sql = ""
+    scope_parameters: tuple[str, ...] = ()
+    index_name = "idx_conversation_inputs_dispatch"
+    if input_id is not None:
+        index_name = "idx_conversation_inputs_head"
+        scope_sql = (
+            "AND conv_id = (SELECT conv_id FROM webui_conversation_inputs WHERE input_id = ?)"
+        )
+        scope_parameters = (input_id,)
     return (
         f"""
-        WITH ranked_inputs AS (
-            SELECT *, {build_conversation_input_dispatch_rank_sql()} AS dispatch_rank
-            FROM webui_conversation_inputs
+        WITH ranked_inputs AS MATERIALIZED (
+            SELECT input_id, state, conv_id, user_id, conversation_generation, agent_turn_id,
+                   input_type, accepted_at_ms, id,
+                   {build_conversation_input_dispatch_rank_sql()} AS dispatch_rank
+            FROM webui_conversation_inputs INDEXED BY {index_name}
+            WHERE state IN ('pending', 'materializing', 'running', 'input_required')
+            {scope_sql}
         )
         SELECT input.input_id, input.state
         FROM ranked_inputs AS input
@@ -102,15 +116,17 @@ def _dispatchable_head_query(
         ORDER BY input.dispatch_rank ASC, input.accepted_at_ms ASC, input.id ASC
         LIMIT 1
         """,
-        (input_id, input_id, *exclusion_params),
+        (*scope_parameters, input_id, input_id, *exclusion_params),
     )
 
 
 async def query_dispatchable_conversation_input_head(
     database: aiosqlite.Connection,
     excluded_conversation_ids: tuple[str, ...] = (),
+    *,
+    input_id: str | None = None,
 ) -> bool:
-    sql, parameters = _dispatchable_head_query(None, excluded_conversation_ids)
+    sql, parameters = _dispatchable_head_query(input_id, excluded_conversation_ids)
     return await query_one_to_dict(database, sql, parameters) is not None
 
 

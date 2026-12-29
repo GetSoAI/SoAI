@@ -7,9 +7,10 @@
         grid-template-areas: 'navigation actions';
         grid-template-columns: minmax(0, 1fr) auto;
         align-items: center;
-        column-gap: var(--space-4);
-        row-gap: var(--space-3);
-        padding: var(--space-3) var(--space-4);
+        column-gap: var(--control-action-gap);
+        row-gap: var(--control-action-gap);
+        padding-block: var(--space-3);
+        padding-inline: calc(var(--layout-header-action-inset) - var(--border-width-1));
         min-height: var(--automation-toolbar-height);
         flex: 0 0 auto;
         overflow: visible;
@@ -17,15 +18,15 @@
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .surface-card.automation-toolbar::after {
-        background-color: var(--surface-card);
-        background-image: var(--title-bar-background);
+        background-color: var(--glass-surface-darker);
+        background-image: var(--surface-raised-background);
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-toolbar-group {
         display: flex;
         flex-direction: row;
         align-items: center;
-        gap: var(--space-3);
+        gap: var(--control-action-gap);
         min-width: 0;
     }
 
@@ -72,28 +73,15 @@
         color: var(--accent-primary);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-toolbar-group--navigation > .ui-button.ui-variant-accent,
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-view-toggle > .ui-button.ui-variant-accent.is-active {
+    :where([data-section='automation'], [data-page-scope='automation']) .automation-toolbar-group--navigation > .ui-button.ui-variant-accent {
         --variant-color: var(--accent-primary);
         --variant-color-hover: color-mix(in srgb, var(--accent-primary) var(--hover-layer-strong-base), var(--hover-layer-mix-base) var(--hover-layer-strong));
-        --ui-button-border: var(--accent-primary);
-        --ui-button-border-hover: var(--variant-color-hover);
-        --ui-button-color: var(--accent-primary);
-        --ui-button-color-hover: var(--variant-color-hover);
         --ui-button-focus-ring: color-mix(in srgb, var(--accent-primary) 35%, transparent);
-        border-color: color-mix(in srgb, var(--ui-button-border) var(--control-button-border-strength), transparent);
-        color: var(--ui-button-color);
-        background-color: var(--ui-button-bg);
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-toolbar-overflow {
         display: flex;
         align-items: center;
-    }
-
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-toolbar-overflow .page-actions__menu {
-        align-items: center;
-        gap: var(--header-button-gap);
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-toolbar-overflow:not(.page-actions--dropdown) .automation-toolbar-overflow-trigger {
@@ -102,16 +90,16 @@
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-toolbar-action-button,
     :where([data-section='automation'], [data-page-scope='automation']) .automation-create-button {
-        gap: var(--space-2);
+        gap: var(--control-button-gap);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-toolbar-button-label,
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-create-button-label {
+    :where([data-section='automation'], [data-page-scope='automation']) .automation-toolbar-overflow:not(.page-actions--dropdown) .automation-create-button-label {
         white-space: nowrap;
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-toolbar-overflow:not(.page-actions--dropdown) .automation-toolbar-button-label {
         display: none;
+        white-space: nowrap;
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-toolbar-overflow:not(.page-actions--dropdown) .automation-toolbar-action-button--settings {
@@ -124,22 +112,10 @@
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-view-toggle {
-        display: inline-flex;
-        flex-direction: row;
-        gap: var(--space-2);
-        padding: 0;
-        border: none;
-        background: transparent;
-        -webkit-backdrop-filter: none;
-        backdrop-filter: none;
         flex: 0 0 auto;
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-toolbar-overflow:not(.page-actions--dropdown) .automation-view-toggle button[data-view] > :is(.ui-icon, svg) {
-        display: none;
-    }
-
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-view-cycle-button {
+    :where([data-section='automation'], [data-page-scope='automation']) .automation-view-cycle {
         display: none;
     }
 }

@@ -144,7 +144,26 @@ def settings_requiring_effective_apply(
         device_entry=device_entry,
         requested_field_modes=requested_field_modes,
     )
-    return settings_requiring_value_apply(settings, effective_capabilities)
+    pending = settings_requiring_value_apply(settings, effective_capabilities)
+    current_modes = read_device_field_modes(device_entry, settings)
+    for field in GPU_CLOCK_SETTING_FIELDS:
+        descriptor = setting_descriptor_for_key(field)
+        capability = (
+            effective_capabilities.get(descriptor.caps_key)
+            if descriptor is not None and effective_capabilities is not None
+            else None
+        )
+        if (
+            settings.get(field) == "auto"
+            and current_modes.get(field) != "auto"
+            and isinstance(capability, dict)
+            and (
+                capability.get("clock_control_type") == "application_clocks"
+                or capability.get("control_backend") == "amd_adl"
+            )
+        ):
+            pending[field] = "auto"
+    return pending
 
 
 def _comparable_capabilities_for_request(

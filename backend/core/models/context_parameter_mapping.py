@@ -10,6 +10,8 @@ from core.models.context_window import (
     MODEL_PARAM_STANDARDIZED_NAME,
     PARAMETER_SEMANTIC_ROLE_CONTEXT_WINDOW,
     coerce_positive_context_tokens,
+)
+from core.models.parameter_schema_contract import (
     resolve_semantic_parameter_name,
 )
 from core.types.json import is_json_dict
@@ -31,7 +33,10 @@ def resolve_context_parameter_name(schema: JSONDict) -> str | None:
     normalized_schema: dict[str, JSONDict] = {
         key: definition
         for key, definition in schema.items()
-        if isinstance(key, str) and is_json_dict(definition)
+        if isinstance(key, str)
+        and isinstance(definition, dict)
+        and "semantic_role" in definition
+        and is_json_dict(definition)
     }
     return resolve_semantic_parameter_name(
         normalized_schema,
@@ -43,11 +48,19 @@ def map_standardized_context_updates(
     parameters: JSONDict,
     context_parameter_name: str | None,
     schema: JSONDict,
+    *,
+    accept_reset: bool = False,
 ) -> JSONDict:
     mapped: JSONDict = {}
     has_standardized_key = MODEL_PARAM_STANDARDIZED_NAME in parameters
+    context_reset_requested = (
+        accept_reset
+        and context_parameter_name is not None
+        and parameters.get(MODEL_PARAM_STANDARDIZED_NAME) is None
+        and parameters.get(context_parameter_name) is None
+    )
     canonical_context_value: JSONValue | None = None
-    if context_parameter_name and has_standardized_key:
+    if context_parameter_name and has_standardized_key and not context_reset_requested:
         standardized_value = parameters.get(MODEL_PARAM_STANDARDIZED_NAME)
         context_tokens = coerce_positive_context_tokens(standardized_value)
         if context_tokens is None:
@@ -80,8 +93,7 @@ def map_standardized_context_updates(
                 )
     for key, value in parameters.items():
         if context_parameter_name and key == MODEL_PARAM_STANDARDIZED_NAME:
-            if canonical_context_value is not None:
-                mapped[context_parameter_name] = copy_json_value(canonical_context_value)
+            mapped[context_parameter_name] = copy_json_value(canonical_context_value)
             continue
         if context_parameter_name and key == context_parameter_name and has_standardized_key:
             continue

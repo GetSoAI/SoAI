@@ -23,17 +23,4 @@ const normalizeItemId = (item: ItemIdentityCandidate | null | undefined): string
     return null;
 };
 
-const describeUiTarget = (target: string | Element | null | undefined): string => {
-    if (isString(target)) {
-        return target;
-    }
-    if (target instanceof Element) {
-        const idValue = hasOwn(target, 'id') && 'id' in target ? target.id : null;
-        if (isString(idValue) && idValue.trim()) {
-            return idValue;
-        }
-    }
-    return '<unknown>';
-};
-
-export { describeUiTarget, normalizeItemId };
+export { normalizeItemId };

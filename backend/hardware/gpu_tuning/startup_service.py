@@ -227,7 +227,10 @@ async def apply_clean_startup_boot(
         on_cancel=cancel_preparation,
     )
     if isinstance(preparation, GPUControlOperationOutcome):
-        deps.logger.warning("GPU boot preferences could not be prepared safely.")
+        deps.logger.warning(
+            "GPU boot preferences could not be prepared safely: %s",
+            "; ".join(rejection.diagnostic for rejection in preparation.preflight_rejections),
+        )
     else:
         if preparation.changed_devices:
             metadata = await run_finalized_gpu_control_operation(

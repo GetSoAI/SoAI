@@ -1,6 +1,7 @@
 /* SoAI - Settings feature render state [frontend/assets/ts/features/settings/externalaccounts/renderState.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setCalloutMessage } from '@core/ui/callout.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { renderEmptyState } from '@core/ui/emptyState.ts';
 import { resolveSettingsCapabilityMessage, type SettingsCapabilityAvailability } from '@features/settings/capabilityAvailability.ts';
@@ -34,8 +35,7 @@ const updateAccountCount = (countElement: HTMLElement, count: number): void => {
 
 const updateAvailability = (element: HTMLElement, availability: SettingsCapabilityAvailability): void => {
     const message = resolveSettingsCapabilityMessage(availability);
-    element.textContent = message ?? '';
-    element.hidden = message === null;
+    setCalloutMessage({ surface: element, message, visibility: 'hiddenAttribute' });
 };
 
 const syncExternalAccountsRenderedState = (inputArguments: ExternalAccountsRenderedStateArguments): void => {

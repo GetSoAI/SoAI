@@ -21,6 +21,7 @@ from core.logging.trace import get_logger
 from features.api.routes.system.events.chat_stream.cancel import (
     schedule_ws_chat_stream_cancel,
 )
+from features.api.routes.system.events.people_chat import clear_people_focus
 from features.api.routes.system.events.websocket_model_test_stream.runner import (
     schedule_ws_model_test_stream_cancel,
 )
@@ -69,7 +70,7 @@ async def cleanup_websocket_connection(
     connection: WebsocketConnection,
     api_context: ApiContext,
     websocket: WebSocket,
-    event_handler: Callable[[Event], Awaitable[None]],
+    event_handler: Callable[[Event], Awaitable[None]] | None,
     trace_id: str | None,
 ) -> None:
     logger = get_logger(LOGGER_NAME)
@@ -81,19 +82,20 @@ async def cleanup_websocket_connection(
         event_handler=event_handler,
         trace_id=trace_id,
     )
-    snapshot_tasks = list(connection.snapshot_tasks.values())
-    if snapshot_tasks:
+    clear_people_focus(connection)
+    request_tasks = list(connection.request_tasks.values())
+    if request_tasks:
         await uncancel_then_cleanup(
             cancel_and_await(
-                snapshot_tasks,
+                request_tasks,
                 logger=logger,
-                task_label="websocket snapshot task",
+                task_label="websocket request task",
                 log_level=logging.DEBUG,
                 timeout_sec=DEFAULT_CANCELLATION_TIMEOUT_SEC,
                 timeout_log_level=logging.DEBUG,
             ),
         )
-        connection.snapshot_tasks.clear()
+        connection.request_tasks.clear()
     try:
         await cancel_running_chat_input_for_disconnected_client(
             api_context=api_context,
@@ -224,6 +226,8 @@ async def cleanup_websocket_connection(
                     timeout_log_level=logging.DEBUG,
                 ),
             )
+    connection.log_streams.clear()
+    connection.log_stream_subscription_ids.clear()
     connection.log_stream_replacements.clear()
     if connection.pty_session_id:
         try:
@@ -245,26 +249,27 @@ async def disconnect_websocket_connection(
     event_bus: EventBusProtocol,
     connection: WebsocketConnection,
     websocket: WebSocket,
-    event_handler: Callable[[Event], Awaitable[None]],
+    event_handler: Callable[[Event], Awaitable[None]] | None,
     trace_id: str | None,
 ) -> None:
     logger = get_logger(LOGGER_NAME)
     connection.authorization.close()
     unsubscribed_count = 0
-    for event_type in tuple(connection.subscribed_types):
-        try:
-            event_bus.unsubscribe(event_type, event_handler)
-            connection.subscribed_types.discard(event_type)
-            unsubscribed_count += 1
-        except RECOVERABLE_EXCEPTIONS as unsubscribe_exception:
-            log_handled_exception(
-                get_logger(LOGGER_NAME),
-                unsubscribe_exception,
-                message="Event unsubscribe failed during WebSocket cleanup.",
-                operation=OPERATION_API_SYSTEM_WEBSOCKET_SYSTEM_EVENTS_CLEANUP_UNSUBSCRIBE,
-                details={"event_type": _describe_event_type(event_type)},
-                level="debug",
-            )
+    if event_handler is not None:
+        for event_type in tuple(connection.subscribed_types):
+            try:
+                event_bus.unsubscribe(event_type, event_handler)
+                connection.subscribed_types.discard(event_type)
+                unsubscribed_count += 1
+            except RECOVERABLE_EXCEPTIONS as unsubscribe_exception:
+                log_handled_exception(
+                    get_logger(LOGGER_NAME),
+                    unsubscribe_exception,
+                    message="Event unsubscribe failed during WebSocket cleanup.",
+                    operation=OPERATION_API_SYSTEM_WEBSOCKET_SYSTEM_EVENTS_CLEANUP_UNSUBSCRIBE,
+                    details={"event_type": _describe_event_type(event_type)},
+                    level="debug",
+                )
     logger.debug(
         "Unregistered %s WebSocket event subscriptions for %s.",
         unsubscribed_count,

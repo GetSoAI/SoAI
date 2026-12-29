@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from playwright.async_api import Error
@@ -47,9 +48,10 @@ from mcp.tools.offline_policy import (
 
 if TYPE_CHECKING:
     from core.config.protocols import ConfigProtocol
-    from core.hardware.protocols_storage import StorageManagerProtocol
     from core.runtime.protocols import RuntimeFlagsViewProtocol
+    from core.runtime.request_context import RequestContext
     from core.types.json import JSONDict
+    from mcp.rag.internal_protocols import MCPRAGInternalProtocol
 
 __all__ = (
     "capture_web_fetch_screenshot",
@@ -71,13 +73,16 @@ async def shutdown_cached_web_fetch_screenshot_runtime() -> None:
 
 async def capture_web_fetch_screenshot(
     *,
-    config: ConfigProtocol,
-    runtime_flags: RuntimeFlagsViewProtocol,
-    storage_manager: StorageManagerProtocol,
+    rag: MCPRAGInternalProtocol,
+    request_context_provider: Callable[[], RequestContext | None] | None = None,
     url: str,
     source_html: str | None = None,
     adblock_service: EasyListAdblockServiceProtocol | None = None,
 ) -> tuple[JSONDict | None, str | None]:
+    config = rag.config
+    runtime_flags = rag.mcp_search.runtime_flags
+    storage_manager = rag.storage_manager
+    request_context = request_context_provider() if request_context_provider is not None else None
     logger = get_logger(LOGGER_NAME)
     if not bool(config.get_bool("TOOLS.MCP.BROWSER.ENABLED")):
         return (None, "Browser tools are disabled; cannot capture screenshot.")
@@ -157,6 +162,8 @@ async def capture_web_fetch_screenshot(
                 if stabilize_ms:
                     await page.wait_for_timeout(stabilize_ms)
                 return await capture_navigation_screenshot(
+                    resources=rag.vision_preparation,
+                    request_context=request_context,
                     page=page,
                     timeout_ms=timeout_ms,
                     operation=OPERATION_MCP_RAG_WEB_FETCH_SCREENSHOT_CAPTURE,

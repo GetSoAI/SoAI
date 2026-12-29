@@ -1,16 +1,16 @@
 /* SoAI - Automation page window [frontend/assets/ts/pages/automation/controllers/automationWindow.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { addDays, buildMonthGrid, buildWeekDays, resolveWeekStartsOnSunday, startOfDay } from '@core/time/localCalendar.ts';
-import type { AutomationCalendarFirstDay, AutomationViewMode } from '@pages/automation/types.ts';
-import { resolveAutomationLocalizationLocale } from '@pages/automation/widgets/calendar/locale.ts';
+import { addDays, buildMonthGrid, buildWeekDays, type WeekStart, startOfDay } from '@core/time/localCalendar.ts';
+import type { AutomationViewMode } from '@pages/automation/types.ts';
+import { resolveAutomationWeekStart } from '@pages/automation/widgets/calendar/locale.ts';
 
 interface WindowBase {
     fromUtcMs: number;
     toUtcMs: number;
     focusDate: Date;
     selectedDate: Date;
-    weekStartsOnSunday: boolean;
+    firstDay: WeekStart;
 }
 
 interface BufferedAutomationWindow {
@@ -30,20 +30,10 @@ type MonthWindow = WindowBase & { viewMode: 'month'; monthGrid: Date[] };
 type WeekWindow = WindowBase & { viewMode: 'week'; weekDays: Date[] };
 type DayWindow = WindowBase & { viewMode: 'day'; day: Date };
 type AutomationWindow = MonthWindow | WeekWindow | DayWindow;
-type AutomationWindowState = { viewMode: AutomationViewMode; focusDateUtcMs: number; selectedDateUtcMs: number; calendarSettings: { firstDayOfWeek: AutomationCalendarFirstDay } };
+type AutomationWindowState = { viewMode: AutomationViewMode; focusDateUtcMs: number; selectedDateUtcMs: number };
 type AutomationBufferedPeriodOffset = -1 | 0 | 1;
 
 const AUTOMATION_BUFFERED_PERIOD_OFFSETS: readonly AutomationBufferedPeriodOffset[] = [-1, 0, 1];
-
-const resolveWeekStartsOnSundayForCalendar = (locale: string, firstDay: AutomationCalendarFirstDay): boolean => {
-    if (firstDay === 'sunday') {
-        return true;
-    }
-    if (firstDay === 'monday') {
-        return false;
-    }
-    return resolveWeekStartsOnSunday(locale);
-};
 
 const shiftFocusDateForView = (viewMode: AutomationViewMode, focusDateUtcMs: number, offset: number): number => {
     const focusDate = startOfDay(new Date(focusDateUtcMs));
@@ -58,13 +48,12 @@ const shiftFocusDateForView = (viewMode: AutomationViewMode, focusDateUtcMs: num
 
 const buildWindowSignature = (window: AutomationWindow): string => `${window.viewMode}:${String(window.fromUtcMs)}:${String(window.toUtcMs)}`;
 
-const resolveAutomationWindow = (state: AutomationWindowState, localizationLocale: string = resolveAutomationLocalizationLocale()): AutomationWindow => {
+const resolveAutomationWindow = (state: AutomationWindowState, firstDay: WeekStart = resolveAutomationWeekStart()): AutomationWindow => {
     const focusDate = startOfDay(new Date(state.focusDateUtcMs));
     const selectedDate = startOfDay(new Date(state.selectedDateUtcMs));
-    const weekStartsOnSunday = resolveWeekStartsOnSundayForCalendar(localizationLocale, state.calendarSettings.firstDayOfWeek);
 
     if (state.viewMode === 'month') {
-        const monthGrid = buildMonthGrid(focusDate, weekStartsOnSunday);
+        const monthGrid = buildMonthGrid(focusDate, firstDay);
         const monthStart = monthGrid[0];
         const monthEnd = monthGrid[monthGrid.length - 1];
         if (!monthStart || !monthEnd) {
@@ -74,14 +63,14 @@ const resolveAutomationWindow = (state: AutomationWindowState, localizationLocal
             viewMode: 'month',
             focusDate,
             selectedDate,
-            weekStartsOnSunday,
+            firstDay,
             monthGrid,
             fromUtcMs: startOfDay(monthStart).getTime(),
             toUtcMs: startOfDay(addDays(monthEnd, 1)).getTime()
         };
     }
     if (state.viewMode === 'week') {
-        const weekDays = buildWeekDays(focusDate, weekStartsOnSunday);
+        const weekDays = buildWeekDays(focusDate, firstDay);
         const weekStart = weekDays[0];
         const weekEnd = weekDays[weekDays.length - 1];
         if (!weekStart || !weekEnd) {
@@ -91,7 +80,7 @@ const resolveAutomationWindow = (state: AutomationWindowState, localizationLocal
             viewMode: 'week',
             focusDate,
             selectedDate,
-            weekStartsOnSunday,
+            firstDay,
             weekDays,
             fromUtcMs: startOfDay(weekStart).getTime(),
             toUtcMs: startOfDay(addDays(weekEnd, 1)).getTime()
@@ -101,17 +90,17 @@ const resolveAutomationWindow = (state: AutomationWindowState, localizationLocal
         viewMode: 'day',
         focusDate,
         selectedDate,
-        weekStartsOnSunday,
+        firstDay,
         day: selectedDate,
         fromUtcMs: selectedDate.getTime(),
         toUtcMs: startOfDay(addDays(selectedDate, 1)).getTime()
     };
 };
 
-const resolveBufferedAutomationWindow = (state: AutomationWindowState, localizationLocale: string = resolveAutomationLocalizationLocale()): BufferedAutomationWindow => {
+const resolveBufferedAutomationWindow = (state: AutomationWindowState, firstDay: WeekStart = resolveAutomationWeekStart()): BufferedAutomationWindow => {
     const periods = AUTOMATION_BUFFERED_PERIOD_OFFSETS.map((offset) => {
         const focusDateUtcMs = shiftFocusDateForView(state.viewMode, state.focusDateUtcMs, offset);
-        const window = resolveAutomationWindow({ ...state, focusDateUtcMs, selectedDateUtcMs: offset === 0 ? state.selectedDateUtcMs : focusDateUtcMs }, localizationLocale);
+        const window = resolveAutomationWindow({ ...state, focusDateUtcMs, selectedDateUtcMs: offset === 0 ? state.selectedDateUtcMs : focusDateUtcMs }, firstDay);
         return { offset, window, signature: buildWindowSignature(window) };
     });
     const first = periods[0];
@@ -127,9 +116,9 @@ const resolveBufferedAutomationWindow = (state: AutomationWindowState, localizat
     };
 };
 
-const buildAutomationWindowSignature = (state: AutomationWindowState, localizationLocale?: string): string => buildWindowSignature(resolveAutomationWindow(state, localizationLocale));
+const buildAutomationWindowSignature = (state: AutomationWindowState, firstDay?: WeekStart): string => buildWindowSignature(resolveAutomationWindow(state, firstDay));
 
-const buildAutomationBufferedWindowSignature = (state: AutomationWindowState, localizationLocale?: string): string => resolveBufferedAutomationWindow(state, localizationLocale).signature;
+const buildAutomationBufferedWindowSignature = (state: AutomationWindowState, firstDay?: WeekStart): string => resolveBufferedAutomationWindow(state, firstDay).signature;
 
 export { AUTOMATION_BUFFERED_PERIOD_OFFSETS, buildAutomationBufferedWindowSignature, buildAutomationWindowSignature, resolveAutomationWindow, resolveBufferedAutomationWindow, shiftFocusDateForView };
 export type { AutomationWindow, AutomationWindowState, BufferedAutomationWindow, BufferedAutomationWindowEntry, MonthWindow, WeekWindow, DayWindow };

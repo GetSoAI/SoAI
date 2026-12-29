@@ -21,8 +21,11 @@ from core.plugins.backend_mutation_admission import (
     resolve_backend_mutation_operation,
 )
 from core.runtime.ownership import resolve_http_owner_id
+from core.runtime.request_context_cloning import clone_request_context
 from core.runtime.request_source_resolution import resolve_request_source_for_request
+from core.runtime.soai_identifiers import create_prefixed_hex_id
 from core.system_api.websocket_payloads import build_websocket_event_payload
+from core.tasks.cancellation_ids import build_child_cancellation_id
 from core.tasks.creation import create_streaming_task
 from core.tasks.enums import TaskStatus
 from core.tasks.errors import TaskIDCollisionError
@@ -89,6 +92,7 @@ async def dispatch_replyable_command_accepted(
     run_id: str | None,
     command_fields: dict[str, JSONValue],
     admission: MutationAdmissionDraft | None = None,
+    correlation_run_id: str | None = None,
 ) -> str | None:
     context = request.state.context
     validated_task_id: str | None
@@ -110,8 +114,6 @@ async def dispatch_replyable_command_accepted(
             run_id=run_id,
         )
         return None
-    if validated_task_id is not None:
-        context.task_id = validated_task_id
     log_audit_event(request, audit_action, audit_target, audit_details)
     task_metadata = build_command_task_metadata(
         request,
@@ -120,6 +122,7 @@ async def dispatch_replyable_command_accepted(
         audit_target,
         audit_details,
         command_fields,
+        correlation_run_id=correlation_run_id,
     )
     task_type = api_context.dependencies.task_type_routing_service.get_task_type_for_command(
         command_type,
@@ -137,6 +140,13 @@ async def dispatch_replyable_command_accepted(
         if requires_mutation_id
         else None
     )
+    if mutation_admission is None:
+        validated_task_id = validated_task_id or create_prefixed_hex_id("task")
+        context = clone_request_context(
+            context,
+            task_id=validated_task_id,
+            cancellation_id=build_child_cancellation_id(context.cancellation_id, validated_task_id),
+        )
     try:
         task, reply_queue = await create_streaming_task(
             api_context.dependencies.task_registry,
@@ -192,7 +202,6 @@ async def dispatch_replyable_command_accepted(
             run_id=run_id,
         )
         return None
-    context.task_id = task.task_id
     if mutation_admission is not None and task.mutation_admission_outcome == "accepted":
         await notify_mutation_dispatch_requested(api_context.dependencies.event_bus)
     if mutation_admission is None:

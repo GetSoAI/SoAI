@@ -15,10 +15,15 @@
         --presence-blur-from: 0;
     }
 
+    :where([data-section='chat'], [data-page-scope='chat']) :is(.conversation-title, .conversation-title-input) {
+        font-size: var(--font-size-body-lg);
+    }
+
     :where([data-section='chat'], [data-page-scope='chat']) .conversation-title {
         min-height: var(--control-height);
         min-width: 0;
         max-width: 100%;
+        font-weight: 500;
     }
 
     :where([data-section='chat'], [data-page-scope='chat']) .conversation-title-text {
@@ -128,11 +133,14 @@
         overflow: hidden;
         contain: layout paint;
         direction: ltr;
-        mix-blend-mode: multiply;
         z-index: var(--z-sticky);
     }
 
-    .theme-dark :where([data-section='chat'], [data-page-scope='chat']) .conversation-find-pop-layer {
+    :where([data-section='chat'], [data-page-scope='chat']) .conversation-find-pop-layer:not(:empty) {
+        mix-blend-mode: multiply;
+    }
+
+    .theme-dark :where([data-section='chat'], [data-page-scope='chat']) .conversation-find-pop-layer:not(:empty) {
         mix-blend-mode: screen;
     }
 
@@ -188,24 +196,26 @@
 
     :where([data-section='chat'], [data-page-scope='chat']) .conversation-find-spatial {
         position: absolute;
-        inset-inline-end: calc(var(--chat-composer-inset-inline) + var(--chat-input-wrapper-padding) + var(--chat-advanced-scroll-width) + var(--space-2));
+        inset-inline-end: calc((var(--chat-floating-surface-inset) * 2) + var(--chat-advanced-scroll-width));
         gap: var(--space-1);
         border-radius: var(--border-radius);
         min-height: var(--control-height-compact);
         color: var(--ui-tone-green-text-selected);
-        background: var(--glass-surface-strong);
-        box-shadow: var(--shadow-lift-soft);
+        background-color: var(--glass-surface-strong);
+        box-shadow: var(--glass-shadow-base);
         z-index: var(--z-sticky);
         font-size: var(--font-size-caption);
         font-variant-numeric: tabular-nums;
     }
 
     :where([data-section='chat'], [data-page-scope='chat']) .conversation-find-spatial--before {
-        top: calc(var(--chat-conversation-header-offset) + var(--chat-plan-overlay-height) + var(--space-2));
+        top: calc(var(--chat-conversation-header-rendered-offset) + var(--chat-plan-overlay-height) + var(--chat-floating-surface-inset));
+        transition: --chat-conversation-header-rendered-inset var(--chat-sidebar-dock-motion);
     }
 
     :where([data-section='chat'], [data-page-scope='chat']) .conversation-find-spatial--after {
         bottom: var(--chat-advanced-scroll-bottom-offset);
+        transition: bottom var(--header-fold-duration) var(--header-fold-easing);
     }
 
     @container ui-viewport (width <= 1200px) {
@@ -215,10 +225,6 @@
     }
 
     @container ui-viewport (width <= 640px) {
-        :where([data-section='chat'], [data-page-scope='chat']) .chat-conversation-header:has(.conversation-find:not(.u-hidden)) .chat-header-actions {
-            display: none;
-        }
-
         :where([data-section='chat'], [data-page-scope='chat']) .conversation-find {
             gap: 0;
         }
@@ -246,12 +252,12 @@
     }
 }
 
-:where([data-section='chat'], [data-page-scope='chat']) ::highlight(soai-conversation-find) {
+:where([data-section='chat'], [data-page-scope='chat']) :where(.chat-messages-area[data-conversation-find-highlighted='true']) ::highlight(soai-conversation-find) {
     background-color: color-mix(in srgb, var(--ui-tone-green) 28%, transparent);
     color: inherit;
 }
 
-:where([data-section='chat'], [data-page-scope='chat']) ::highlight(soai-conversation-find-active) {
+:where([data-section='chat'], [data-page-scope='chat']) :where(.chat-messages-area[data-conversation-find-highlighted='true']) ::highlight(soai-conversation-find-active) {
     background-color: color-mix(in srgb, var(--ui-tone-green) 62%, var(--glass-surface-strong));
     color: var(--text-primary);
 }

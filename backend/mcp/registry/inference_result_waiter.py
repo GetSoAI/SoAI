@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from core.concurrency.deadlines import deadline_after
 from core.config.numeric import coerce_positive_float
 from core.errors.exception_logging import log_handled_exception
+from core.errors.payload import ErrorPublicPayload
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.errors.status_mapping import error_type_to_status_code
 from core.events.non_streaming_hard_deadline import (
@@ -132,10 +133,12 @@ async def await_inference_result_from_queue(
                 details={"task_id": task_id},
                 level="debug",
             )
-        raise MCPJSONRPCError(
-            -32603,
-            f"Inference request timed out after {timeout} seconds",
-        ) from exception
+        message = f"Inference request timed out after {timeout} seconds"
+        failure = MCPJSONRPCError(-32603, message)
+        failure.public_error = ErrorPublicPayload(
+            code="timeout", message=message, http_status=504, trace_id=trace_id
+        )
+        raise failure from exception
 
 
 async def _handle_error_reply(

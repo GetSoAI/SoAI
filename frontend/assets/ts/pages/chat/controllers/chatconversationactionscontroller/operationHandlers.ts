@@ -1,6 +1,7 @@
 /* SoAI - Chat page operation handlers [frontend/assets/ts/pages/chat/controllers/chatconversationactionscontroller/operationHandlers.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { confirmConversationRemovals } from '@pages/chat/controllers/conversationDeletionDomain.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { beginLoadingButtonWithClear } from '@core/ui/loadingbuttons/service.ts';
@@ -19,9 +20,15 @@ const deleteManyConversations = async (runtime: ChatConversationActionsControlle
 };
 
 const deleteConversationById = (runtime: ChatConversationActionsControllerRuntime, conversationId: string): void => {
+    if (runtime.state.participantTitle?.(conversationId)?.removing) return;
     enqueueOperation(runtime, NAVIGATION_OPERATION_ID, {
         scope: 'chat:deleteConversation',
         task: async () => {
+            const participant = runtime.state.participantTitle?.(conversationId);
+            if (participant) {
+                await confirmConversationRemovals({ owner: runtime.host.owner, participant: () => participant }, [participant.key], participant.title);
+                return;
+            }
             await deleteConversation(runtime, conversationId);
         },
         logMessage: 'Conversation delete failed',
@@ -54,6 +61,8 @@ const updateConversationColorById = (runtime: ChatConversationActionsControllerR
     enqueueOperation(runtime, `chat:conversation:${conversationId}`, {
         scope: 'chat:updateConversationColor',
         task: async () => {
+            const participant = runtime.state.participantTitle?.(conversationId);
+            if (participant) return participant.color(color);
             if (!runtime.state.hasConversation(conversationId)) {
                 return;
             }
@@ -74,6 +83,8 @@ const toggleConversationFavoriteById = (runtime: ChatConversationActionsControll
         scope: 'chat:toggleConversationFavorite',
         task: async () => {
             try {
+                const participant = runtime.state.participantTitle?.(conversationId);
+                if (participant) return await participant.favorite();
                 if (!runtime.state.hasConversation(conversationId)) {
                     return;
                 }
@@ -94,6 +105,8 @@ const archiveConversationById = (runtime: ChatConversationActionsControllerRunti
     enqueueOperation(runtime, `chat:conversation:${conversationId}`, {
         scope: 'chat:archiveConversation',
         task: async () => {
+            const participant = runtime.state.participantTitle?.(conversationId);
+            if (participant) return participant.archive();
             if (!runtime.state.hasConversation(conversationId)) {
                 return;
             }

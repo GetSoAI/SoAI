@@ -21,9 +21,25 @@ if TYPE_CHECKING:
     from core.tasks.protocols_registry import TaskRegistryProtocol
     from core.types.json import JSONValue
 
-__all__ = ("resolve_tool_approval_decision",)
+__all__ = ("resolve_tool_approval_decision", "tool_approval_requirement")
 
 OPERATION_DESTRUCTIVE_HINT = "agent.tool_approval_gate.destructive_hint"
+
+
+def tool_approval_requirement(tool_entry: Mapping[str, JSONValue]) -> bool | None:
+    raw_value = tool_entry.get("raw")
+    raw = raw_value if isinstance(raw_value, Mapping) else None
+    annotations_value = raw.get("annotations") if raw is not None else None
+    annotations = annotations_value if isinstance(annotations_value, Mapping) else None
+    destructive_hint = annotations.get("destructiveHint") if annotations is not None else None
+    requires_approval_hint = (
+        annotations.get("requiresApprovalHint") if annotations is not None else None
+    )
+    if destructive_hint is True or requires_approval_hint is True:
+        return True
+    if destructive_hint is False:
+        return False
+    return None
 
 
 def _resolve_requires_tool_approval(
@@ -41,24 +57,13 @@ def _resolve_requires_tool_approval(
             details={**details, "tool_name": tool_name},
         )
         return True
-    raw_value = tool_entry.get("raw")
-    raw = raw_value if isinstance(raw_value, Mapping) else None
-    annotations_value = raw.get("annotations") if raw is not None else None
-    annotations = annotations_value if isinstance(annotations_value, Mapping) else None
-    destructive_hint = annotations.get("destructiveHint") if annotations is not None else None
-    if destructive_hint is True:
-        return True
-    requires_approval_hint = (
-        annotations.get("requiresApprovalHint") if annotations is not None else None
-    )
-    if requires_approval_hint is True:
-        return True
-    if destructive_hint is False:
-        return False
+    requirement = tool_approval_requirement(tool_entry)
+    if requirement is not None:
+        return requirement
     _log_destructive_hint_warning(
         logger,
         message="Tool metadata destructiveHint is missing or invalid; requiring approval.",
-        details={**details, "tool_name": tool_name, "destructiveHint": destructive_hint},
+        details={**details, "tool_name": tool_name},
     )
     return True
 

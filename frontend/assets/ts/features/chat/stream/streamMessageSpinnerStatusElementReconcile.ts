@@ -1,14 +1,18 @@
 /* SoAI - Reconciles streaming spinner/status UI for a message without re-rendering [frontend/assets/ts/features/chat/stream/streamMessageSpinnerStatusElementReconcile.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { getStatusMessageText } from '@features/chat/stream/streamMessageSpinnerStatusText.ts';
 import { i18n } from '@core/i18n/index.ts';
-import { serverEpochMs } from '@core/time/clock.ts';
-import { clearSpinnerStatusTextTimers, getRuntimeStateByMessageId, type SpinnerStatusState } from '@features/chat/stream/streamMessageSpinnerStatusState.ts';
-import { finalizeState, finishStatusTextTransitionElement, normalizeSpinnerStatusText, syncStatusTooltipAttributes } from '@features/chat/stream/streamMessageSpinnerStatusRuntimeTransition.ts';
+import { bindWindowReactivation } from '@core/dom/windowReactivation.ts';
+import { monotonicMs, serverEpochMs } from '@core/time/clock.ts';
+import { clearCheckpointTimer, scheduleCheckpointTimer } from '@features/chat/stream/fadingTextScheduler.ts';
+import { readWaitActivity, resolveWaitFooter } from '@features/chat/toolactivity/waitPresentation.ts';
+import { getRuntimeStateByMessageId, type SpinnerStatusState } from '@features/chat/stream/streamMessageSpinnerStatusState.ts';
+import { applyStatusText, finalizeState, normalizeSpinnerStatusText, syncStatusTooltipAttributes } from '@features/chat/stream/streamMessageSpinnerStatusRuntimeTransition.ts';
 import { hasRunningContextCompactionActivity, hasRunningLoadingActivity, hasRunningWaitActivity, hasVisibleSpinnerActivity, requireStatusTextBodyElement, requireStatusTextElement, resolveActionsElement, resolveMessageId, resolveOwningMessageRoot, resolveSpinnerElement } from '@features/chat/stream/streamMessageSpinnerStatusDomPolicy.ts';
 import { STREAM_SPINNER_HAS_PREVIEW_ATTRIBUTE, STREAM_SPINNER_PREVIEW_TEXT_ATTRIBUTE } from '@features/chat/stream/streamMessageSpinnerStatusAttributes.ts';
 import { applyVisibilityWithFade } from '@features/chat/stream/streamMessageSpinnerStatusVisibilityTransitions.ts';
-import { applyImmediateSpinnerStatusText, bindSpinnerStatusState, createSpinnerStatusRuntimeState } from '@features/chat/stream/streamMessageSpinnerStatusRuntimeState.ts';
+import { bindSpinnerStatusState, createSpinnerStatusRuntimeState } from '@features/chat/stream/streamMessageSpinnerStatusRuntimeState.ts';
 import { markVisibleRealPreviewDisplayed, reconcileSpinnerStatusPreviewText } from '@features/chat/stream/streamMessageSpinnerStatusPreviewCooldown.ts';
 import { resolveContextCompactionStreamPreviewText } from '@features/chat/stream/contextCompactionStreamPreview.ts';
 import { clearPlaceholderRotationTimer, reconcilePlaceholderRotation } from '@features/chat/stream/streamMessageSpinnerStatusPlaceholderRotation.ts';
@@ -102,6 +106,7 @@ const resolveSpinnerOverrideText = (messageRoot: HTMLElement, actionsElement: HT
 };
 
 const resolveStreamingPreviewState = (actionsElement: HTMLElement): { text: string | null; hasPreview: boolean } => {
+    if (actionsElement.getAttribute('data-stream-spinner-writing') === 'true') return { text: i18n.t('chat.stream.preview.phases.responding.1'), hasPreview: true };
     const hasPreview = actionsElement.getAttribute(STREAM_SPINNER_HAS_PREVIEW_ATTRIBUTE) === 'true';
     const previewText = (actionsElement.getAttribute(STREAM_SPINNER_PREVIEW_TEXT_ATTRIBUTE) ?? '').trim();
     if (!hasPreview || !previewText) {
@@ -138,7 +143,7 @@ const reconcileStableText = (documentRef: Document, state: SpinnerStatusState, a
         clearPlaceholderRotationTimer(state);
         return;
     }
-    reconcilePlaceholderRotation(documentRef, state);
+    reconcilePlaceholderRotation(documentRef, state, scheduleStatusPreviewCheckpoint(documentRef, state));
 };
 
 const reconcileStreamingSpinnerStatusElement = (inputArguments: { documentRef: Document; statusElement: HTMLElement }): void => {
@@ -149,7 +154,6 @@ const reconcileStreamingSpinnerStatusElement = (inputArguments: { documentRef: D
     const bodyElement = requireStatusTextBodyElement(labelElement);
     const actionsElement = resolveActionsElement(statusElement);
     const spinnerElement = resolveSpinnerElement(actionsElement);
-    const overrideText = resolveSpinnerOverrideText(messageRoot, actionsElement);
     const isStreamingMessage = actionsElement.getAttribute('data-message-streaming') === 'true';
     let existing = getRuntimeStateByMessageId(documentRef, messageId) ?? null;
 
@@ -166,9 +170,18 @@ const reconcileStreamingSpinnerStatusElement = (inputArguments: { documentRef: D
     const reboundElements = existing !== null && (existing.messageRoot !== messageRoot || existing.statusElement !== statusElement || existing.labelElement !== labelElement || existing.textElement !== bodyElement || existing.actionsElement !== actionsElement || existing.spinnerElement !== spinnerElement);
     const state = existing ?? createSpinnerStatusRuntimeState({ documentRef, messageId, messageRoot, statusElement, labelElement, bodyElement, actionsElement, spinnerElement, previewText, hasPreview });
     bindSpinnerStatusState(state, messageRoot, statusElement, labelElement, bodyElement, actionsElement, spinnerElement);
+    const wait = actionsElement.getAttribute('data-user-input-required') === 'true' || hasRunningContextCompactionActivity(messageRoot) ? null : readWaitActivity(actionsElement);
+    const waitFooter = wait === null ? null : resolveWaitFooter(wait, serverEpochMs());
+    const overrideText = waitFooter?.text ?? resolveSpinnerOverrideText(messageRoot, actionsElement);
+    if (waitFooter?.delay === null || waitFooter === null) {
+        state.disposeWaitReactivation?.();
+        state.disposeWaitReactivation = null;
+    } else {
+        state.disposeWaitReactivation ??= bindWindowReactivation(scheduleStatusPreviewCheckpoint(documentRef, state));
+    }
     const reconcileSignature = resolveSpinnerReconcileSignature({ messageId, actionsElement, messageRoot, hasPreview, previewText, overrideText });
-    const expectedStableText = overrideText !== null ? normalizeSpinnerStatusText(overrideText) : hasPreview && previewText !== null ? normalizeSpinnerStatusText(previewText) : null;
-    if (!reboundElements && canSkipStableSpinnerReconcile(state, reconcileSignature, hasPreview, expectedStableText)) {
+    const expectedStableText = overrideText !== null ? normalizeSpinnerStatusText(overrideText) : hasPreview && previewText !== null ? normalizeSpinnerStatusText(previewText) : normalizeSpinnerStatusText(getStatusMessageText(state.placeholderKey));
+    if (!reboundElements && waitFooter === null && canSkipStableSpinnerReconcile(state, reconcileSignature, hasPreview, expectedStableText)) {
         return;
     }
     state.lastReconcileSignature = reconcileSignature;
@@ -176,22 +189,27 @@ const reconcileStreamingSpinnerStatusElement = (inputArguments: { documentRef: D
 
     if (overrideText) {
         clearPlaceholderRotationTimer(state);
-        clearSpinnerStatusTextTimers(state);
-        if (state.textElement) {
-            finishStatusTextTransitionElement(state.textElement);
-        }
-        state.realPreviewCooldownMs = 0;
-        state.lastRealPreviewTransitionStartedAtMs = -1;
-        if (state.lastShownText !== normalizeSpinnerStatusText(overrideText)) {
-            applyImmediateSpinnerStatusText(state, overrideText);
+        clearCheckpointTimer(state);
+        state.displayedOverrideActive = true;
+        state.lastStatusTextTransitionStartedAtMs = -1;
+        if (state.lastShownText !== normalizeSpinnerStatusText(overrideText) || (waitFooter !== null && bodyElement.getAttribute('data-stream-spinner-text-value') !== normalizeSpinnerStatusText(overrideText))) {
+            applyStatusText(state, overrideText, waitFooter === null);
         }
         reconcileVisibility(documentRef, state, actionsElement, messageRoot, true);
+        if (waitFooter !== null && waitFooter.delay !== null && documentRef.visibilityState !== 'hidden') {
+            state.nextCheckpointAt = monotonicMs() + waitFooter.delay;
+            scheduleCheckpointTimer(state, scheduleStatusPreviewCheckpoint(documentRef, state));
+        }
         return;
     }
 
+    if (state.displayedOverrideActive) {
+        state.displayedOverrideActive = false;
+        state.lastStatusTextTransitionStartedAtMs = -1;
+    }
     reconcileStableText(documentRef, state, actionsElement, previewText, hasPreview);
     reconcileVisibility(documentRef, state, actionsElement, messageRoot, hasPreview);
-    markVisibleRealPreviewDisplayed(state, actionsElement, previewText, hasPreview);
+    markVisibleRealPreviewDisplayed(state, actionsElement, previewText ?? state.lastShownText, true);
 };
 
 export { reconcileStreamingSpinnerStatusElement };

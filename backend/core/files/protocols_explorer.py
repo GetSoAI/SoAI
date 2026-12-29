@@ -11,6 +11,7 @@ from core.concurrency.bounded_blocking import BoundedBlockingPool
 from core.files.commit_receipt import FileCommitReceipt
 from core.files.directory_listing_models import (
     DirectoryListingAdmission,
+    DirectoryListingAuthorityDomain,
     DirectoryListingEntryType,
     DirectoryListingLocateResult,
     DirectoryListingPage,
@@ -21,12 +22,14 @@ from core.files.explorer_models import (
     BatchMetadataResult,
     BatchOperationResult,
     FileMetadata,
+    FileTextPreview,
     ListDirectoryResult,
     SearchResult,
 )
 
 if TYPE_CHECKING:
     from core.concurrency.protocols import CancellationTokenProtocol
+    from core.files.commit_preconditions import FileCommitPreconditions
 
 __all__ = (
     "FileExplorerBatchProtocol",
@@ -49,9 +52,16 @@ class FileSystemRootScopeProtocol(Protocol):
     @property
     def root_path(self) -> str: ...
 
+    @property
+    def allow_symlinks(self) -> bool: ...
+
+    @property
+    def protected_paths(self) -> tuple[str, ...]: ...
+
 
 class FileExplorerCoreProtocol(Protocol):
-    def initialize(self) -> None: ...
+    @property
+    def protected_paths(self) -> tuple[str, ...]: ...
 
     def create_workspace_scope(self, workspace_path: str) -> FileSystemRootScopeProtocol: ...
 
@@ -78,6 +88,15 @@ class FileExplorerCoreProtocol(Protocol):
         include_hash: bool = False,
     ) -> FileMetadata: ...
 
+    async def read_text_preview(
+        self,
+        root_scope: FileSystemRootScopeProtocol,
+        virtual_path: str,
+        *,
+        writable: bool,
+        windows_1252: bool,
+    ) -> FileTextPreview: ...
+
     async def read_text_file(
         self,
         root_scope: FileSystemRootScopeProtocol,
@@ -89,6 +108,9 @@ class FileExplorerCoreProtocol(Protocol):
         root_scope: FileSystemRootScopeProtocol,
         virtual_path: str,
         content: str,
+        *,
+        expected_sha256: str | None = None,
+        overwrite: bool = True,
     ) -> None: ...
 
     async def create_directory(
@@ -110,6 +132,7 @@ class FileExplorerCoreProtocol(Protocol):
         destination_virtual_path: str,
         *,
         overwrite: bool = False,
+        expected_sha256: str | None = None,
     ) -> None: ...
 
     async def copy_entry(
@@ -146,6 +169,7 @@ class FileExplorerCoreProtocol(Protocol):
         virtual_destination: str,
         token: CancellationTokenProtocol,
         create_missing_parents: bool,
+        preconditions: FileCommitPreconditions | None = None,
     ) -> FileCommitReceipt: ...
 
     async def cleanup_upload_commit(
@@ -169,6 +193,7 @@ class FileExplorerListingProtocol(Protocol):
         user_id: int,
         root_scope: FileSystemRootScopeProtocol,
         virtual_path: str,
+        authority_domain: DirectoryListingAuthorityDomain,
     ) -> DirectoryListingAdmission: ...
 
     async def get_page(
@@ -182,6 +207,7 @@ class FileExplorerListingProtocol(Protocol):
         sort_column: DirectoryListingSortColumn,
         sort_direction: DirectoryListingSortDirection,
         entry_type: DirectoryListingEntryType,
+        authority_domain: DirectoryListingAuthorityDomain,
     ) -> DirectoryListingPage: ...
 
     async def locate(
@@ -194,9 +220,16 @@ class FileExplorerListingProtocol(Protocol):
         sort_column: DirectoryListingSortColumn,
         sort_direction: DirectoryListingSortDirection,
         entry_type: DirectoryListingEntryType,
+        authority_domain: DirectoryListingAuthorityDomain,
     ) -> DirectoryListingLocateResult: ...
 
-    async def release(self, *, listing_id: str, user_id: int) -> None: ...
+    async def release(
+        self,
+        *,
+        listing_id: str,
+        user_id: int,
+        authority_domain: DirectoryListingAuthorityDomain,
+    ) -> None: ...
 
 
 class FileExplorerBatchProtocol(Protocol):
@@ -289,4 +322,5 @@ class FileExplorerSearchProtocol(Protocol):
         case_sensitive: bool = False,
         include_total: bool = False,
         cancellation_event: threading.Event | None = None,
+        entry_type: DirectoryListingEntryType = "all",
     ) -> SearchResult: ...

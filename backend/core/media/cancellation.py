@@ -7,6 +7,10 @@ import asyncio
 from collections.abc import Coroutine
 from typing import TYPE_CHECKING
 
+from core.concurrency.cancellation import TaskCancelledError
+from core.concurrency.cancellation_cleanup import cancellation_cleanup, deliver_pending_cancellation
+from core.concurrency.deadlines import MonotonicDeadline
+from core.concurrency.ephemeral_tasks import create_ephemeral_task
 from core.concurrency.task_groups import cancel_and_await
 from core.errors.exceptions import SoAITimeoutError, StateError
 from core.tasks.awaitable_cleanup import try_close_unawaited
@@ -23,40 +27,50 @@ async def await_media_operation[T](
     *,
     extraction_deadline: float,
 ) -> T:
-    remaining_seconds = extraction_deadline - asyncio.get_running_loop().time()
-    if remaining_seconds <= 0:
-        try_close_unawaited(operation)
-        raise SoAITimeoutError("Media extraction deadline exceeded.")
-    if cancellation_token is None:
-        try:
-            return await asyncio.wait_for(operation, timeout=remaining_seconds)
-        except TimeoutError as exception:
-            raise SoAITimeoutError(
-                "Media extraction deadline exceeded.",
-                cause=exception,
-            ) from exception
-    cancellation_token.raise_if_cancelled()
-    operation_task = asyncio.create_task(operation, name="media-operation")
-    cancellation_task = asyncio.create_task(
-        cancellation_token.wait(),
-        name=f"media-cancellation:{cancellation_token.cancellation_id}",
-    )
+    deadline = MonotonicDeadline(extraction_deadline)
     try:
-        done, _pending = await asyncio.wait(
-            (operation_task, cancellation_task),
-            return_when=asyncio.FIRST_COMPLETED,
-            timeout=remaining_seconds,
-        )
-        if operation_task in done:
-            return await operation_task
-        if cancellation_task not in done:
+        if cancellation_token is not None:
+            cancellation_token.raise_if_cancelled()
+        if deadline.expired():
             raise SoAITimeoutError("Media extraction deadline exceeded.")
-        operation_task.cancel()
-        await cancel_and_await((operation_task,), task_label="media operation")
-        cancellation_token.raise_if_cancelled()
-        raise StateError("Media cancellation watcher completed without cancellation.")
-    finally:
-        await cancel_and_await(
-            (operation_task, cancellation_task),
-            task_label="media operation race",
+    except (asyncio.CancelledError, TaskCancelledError, SoAITimeoutError):
+        try_close_unawaited(operation)
+        raise
+    operation_task = create_ephemeral_task(operation, name="media-operation", log_exceptions=False)
+    cancellation_task: asyncio.Task[None] | None = None
+    try:
+        if cancellation_token is not None:
+            cancellation_task = create_ephemeral_task(
+                cancellation_token.wait(),
+                name=f"media-cancellation:{cancellation_token.cancellation_id}",
+                log_exceptions=False,
+            )
+        watched = (
+            (operation_task,) if cancellation_task is None else (operation_task, cancellation_task)
         )
+        done, _pending = await asyncio.wait(
+            watched,
+            return_when=asyncio.FIRST_COMPLETED,
+            timeout=deadline.remaining_seconds(),
+        )
+        if operation_task not in done:
+            if cancellation_token is not None:
+                cancellation_token.raise_if_cancelled()
+            if cancellation_task is not None and cancellation_task in done:
+                cancellation_task.result()
+                raise StateError("Media cancellation watcher completed without cancellation.")
+            raise SoAITimeoutError("Media extraction deadline exceeded.")
+        result = operation_task.result()
+    finally:
+        await cancellation_cleanup(
+            cancel_and_await(
+                (operation_task, cancellation_task), task_label="media operation race"
+            ),
+            retain_resources_until_complete=True,
+        )
+    await deliver_pending_cancellation()
+    if cancellation_token is not None:
+        cancellation_token.raise_if_cancelled()
+    if deadline.expired():
+        raise SoAITimeoutError("Media extraction deadline exceeded.")
+    return result

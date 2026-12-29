@@ -73,7 +73,7 @@ const createChartSession = (container: HTMLElement | string | null, options: Par
     });
     const painter = new ChartFramePainter({ scene: renderingScene, redraw, surface, model, theme });
     const renderer = new ChartRenderer({ redraw, viewport, painter, preview, morph });
-    const viewportResize = new ChartViewportResize({ surface, viewport });
+    const viewportResize = new ChartViewportResize({ surface, viewport, renderer });
     const lifecycle = new ChartSessionLifecycle({ events, redraw, surface, theme, viewportResize, renderer, interaction });
     return Object.freeze({ settings, data, view: viewport, lifecycle });
 };

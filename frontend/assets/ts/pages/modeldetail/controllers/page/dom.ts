@@ -52,6 +52,8 @@ const setupModelDetailHeaderButtons = (host: ModelDetailHeaderButtonsHost): void
     const testModelMarkup = uiHtml`${host.requireIconMarkup('TEST')}<span>${i18n.t('modelDetail.buttons.test')}</span>`;
     host.pageDom.updateHtml(ui.testModelHeaderButton, testModelMarkup);
     host.pageDom.updateAttribute(ui.searchContainer, PRESENCE_ATTRIBUTE, '');
+    host.pageDom.updateAttribute(ui.searchContainer, 'data-presence-atomic', '');
+    host.pageDom.updateAttribute(ui.searchContainer, 'data-presence-visual-only', '');
 };
 
 const applyModelDetailTabChange = (session: ModelDetailSession, host: ModelDetailTabDependencies, newTab: string): void => {

@@ -30,7 +30,7 @@ const resolveWebSocketMaintenanceTransition = (state: MaintenanceState, context:
         maintenanceHold: false,
         closeConnection: false,
         destroyConnection: false,
-        reconnect: Boolean(context.baseUrl && context.connectionRequested && context.connectionState === 'disconnected')
+        reconnect: Boolean(context.baseUrl && context.connectionRequested && (context.connectionState === 'disconnected' || (!state.active && context.connectionState === 'reconnecting')))
     };
 };
 

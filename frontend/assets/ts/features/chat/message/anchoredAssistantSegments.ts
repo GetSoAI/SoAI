@@ -13,6 +13,12 @@ interface AnchoredAssistantTextState {
     terminal: boolean;
 }
 
+interface AssistantTurnProgress {
+    open: boolean;
+    endedAtMs: number | null;
+    textAppearedAtMsByContentIndex: ReadonlyMap<number, number>;
+}
+
 const sliceTextCodePoints = (codePoints: string[], start: number, end: number): string => {
     if (end <= start) {
         return '';
@@ -43,12 +49,19 @@ const resolveActivityDiagnosticId = (activity: AnchoredAssistantActivity): strin
     return 'none';
 };
 
-const appendVisibleTextRange = (segments: MessageSegment[], codePoints: string[], start: number, end: number, signatureSequence: number | null, active: boolean): void => {
-    const text = sliceTextCodePoints(codePoints, start, end);
-    if (!text) {
+const recordToolFollowedAt = (tool: AnchoredAssistantActivity | null, nextAppearedAtMs: number | null | undefined): void => {
+    const segment = tool?.segment;
+    if (segment?.type !== 'inline_tool_activity' || nextAppearedAtMs === undefined) {
         return;
     }
-    segments.push(buildTextSegment(text, signatureSequence, active));
+    if (nextAppearedAtMs === null) {
+        segment.followedAtMs = null;
+        return;
+    }
+    if (tool?.completedAtMs === undefined || segment.startedAtMs === undefined || segment.durationMs === undefined) {
+        return;
+    }
+    segment.followedAtMs = segment.startedAtMs + segment.durationMs + Math.max(0, nextAppearedAtMs - tool.completedAtMs);
 };
 
 const validateResolvedActivityAnchors = (textState: AnchoredAssistantTextState, activities: AnchoredAssistantActivity[]): AnchoredAssistantActivity[] => {
@@ -66,20 +79,33 @@ const validateResolvedActivityAnchors = (textState: AnchoredAssistantTextState, 
     return resolved;
 };
 
-const resolveAnchoredAssistantSegments = (textState: AnchoredAssistantTextState, activities: AnchoredAssistantActivity[], trailingSegments: MessageSegment[]): MessageSegment[] => {
+const resolveAnchoredAssistantSegments = (textState: AnchoredAssistantTextState, activities: AnchoredAssistantActivity[], trailingSegments: MessageSegment[], turnProgress: AssistantTurnProgress | null): MessageSegment[] => {
     const codePoints = Array.from(textState.text);
     const textLength = codePoints.length;
     const orderedActivities = validateResolvedActivityAnchors(textState, activities).sort(compareAssistantChronologyRenderEntry);
     const segments: MessageSegment[] = [];
     let cursor = 0;
     let activityIndex = 0;
+    let latestTool: AnchoredAssistantActivity | null = null;
+
+    const appendVisibleTextRange = (start: number, end: number, active: boolean): void => {
+        const text = sliceTextCodePoints(codePoints, start, end);
+        if (!text) {
+            return;
+        }
+        if (turnProgress !== null && text.trim()) {
+            recordToolFollowedAt(latestTool, turnProgress.textAppearedAtMsByContentIndex.get(start));
+            latestTool = null;
+        }
+        segments.push(buildTextSegment(text, textState.signatureSequence, active));
+    };
 
     while (activityIndex < orderedActivities.length) {
         const activity = orderedActivities[activityIndex];
         if (!activity) {
             break;
         }
-        appendVisibleTextRange(segments, codePoints, cursor, activity.contentIndexBefore, textState.signatureSequence, false);
+        appendVisibleTextRange(cursor, activity.contentIndexBefore, false);
         cursor = activity.contentIndexBefore;
         while (activityIndex < orderedActivities.length) {
             const nextActivity = orderedActivities[activityIndex];
@@ -89,15 +115,22 @@ const resolveAnchoredAssistantSegments = (textState: AnchoredAssistantTextState,
             if (nextActivity.contentIndexBefore !== activity.contentIndexBefore) {
                 break;
             }
+            if (turnProgress !== null && nextActivity.segment.type !== 'inline_processing_activity') {
+                recordToolFollowedAt(latestTool, nextActivity.appearedAtMs);
+                latestTool = nextActivity;
+            }
             segments.push(nextActivity.segment);
             activityIndex += 1;
         }
     }
 
-    appendVisibleTextRange(segments, codePoints, cursor, textLength, textState.signatureSequence, textState.active);
+    appendVisibleTextRange(cursor, textLength, textState.active);
+    if (turnProgress !== null && trailingSegments.length === 0) {
+        recordToolFollowedAt(latestTool, turnProgress.open ? null : (turnProgress.endedAtMs ?? undefined));
+    }
     segments.push(...trailingSegments);
     return segments;
 };
 
 export { resolveAnchoredAssistantSegments };
-export type { AnchoredAssistantActivity, AnchoredAssistantTextState };
+export type { AnchoredAssistantActivity, AnchoredAssistantTextState, AssistantTurnProgress };

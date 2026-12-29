@@ -6,9 +6,7 @@ import { getModelDisplayName, getModelOriginId, getModelPlugin, getModelProvider
 
 const PAGE_NAME = 'ModelsPage';
 const PAGE_ID = 'models';
-const PAGE_MODULE_ID = 'pages.ModelsPage';
 const STR_ALL = 'all';
-const STR_VIRTUAL = 'virtual';
 const STR_NONE = 'none';
 
 const MODEL_SEARCH_FIELD_RESOLVERS = Object.freeze({
@@ -18,4 +16,4 @@ const MODEL_SEARCH_FIELD_RESOLVERS = Object.freeze({
     getModelProvider: (item: ResourceItem | null | undefined): string => getModelProvider(item)
 });
 
-export { MODEL_SEARCH_FIELD_RESOLVERS, PAGE_ID, PAGE_MODULE_ID, PAGE_NAME, STR_ALL, STR_NONE, STR_VIRTUAL };
+export { MODEL_SEARCH_FIELD_RESOLVERS, PAGE_ID, PAGE_NAME, STR_ALL, STR_NONE };

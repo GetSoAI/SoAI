@@ -32,7 +32,7 @@ async def publish_tool_call_live_update_for_runtime(
     tool_result: JSONValue | None,
     error_message: str | None = None,
     completed_at_ms: int | None = None,
-) -> ToolCallLiveUpdatedEvent:
+) -> ToolCallLiveUpdatedEvent | None:
     return await publish_tool_call_live_update(
         event_bus=event_bus,
         database_tool_calls=database_tool_calls,

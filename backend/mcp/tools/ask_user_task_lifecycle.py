@@ -11,6 +11,7 @@ from core.elicitation_ask_user import (
 )
 from core.notifications.notification_contracts import NotificationTemplateId
 from core.tasks.enums import TaskStatus
+from core.tool_calls.error_payloads import TOOL_CALL_INPUT_DECLINED_ERROR_MESSAGE
 from core.users.user_id import is_strict_user_id
 from mcp.tools.ask_user_answers import require_answers_payload
 from mcp.tools.elicitation_task_notifications import (
@@ -69,9 +70,7 @@ def decode_ask_user_task_completion(completed_task: Task | None) -> JSONDict:
     if completed_task.status == TaskStatus.COMPLETED:
         return require_answers_payload(completed_task.result)
     if completed_task.status == TaskStatus.CANCELLED:
-        message = (
-            completed_task.error_message or f"{ASK_USER_INTERACTION_TYPE} was cancelled by the user"
-        )
+        message = completed_task.error_message or TOOL_CALL_INPUT_DECLINED_ERROR_MESSAGE
         raise MCPToolError(-32603, message)
     if completed_task.status == TaskStatus.FAILED:
         message = completed_task.error_message or f"{ASK_USER_INTERACTION_TYPE} task failed"

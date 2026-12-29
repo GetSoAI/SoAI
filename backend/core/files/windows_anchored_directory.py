@@ -15,9 +15,9 @@ from core.files.windows_directory_operations import (
     flush_windows_directory,
     list_windows_directory,
     open_relative_windows_entry,
-    remove_windows_entry,
     windows_directory_identity,
 )
+from core.files.windows_entry_deletion import remove_windows_owned_entry
 from core.files.windows_entry_publication import publish_windows_entry_handle
 from core.files.windows_handle_operations import (
     close_windows_path_resources,
@@ -54,6 +54,10 @@ class WindowsAnchoredDirectory:
         self._cancellation = cancellation
 
     @property
+    def native_handle(self) -> int:
+        return self._handle
+
+    @property
     def identity(self) -> tuple[int, int]:
         return windows_directory_identity(self._handle)
 
@@ -67,16 +71,16 @@ class WindowsAnchoredDirectory:
             handles, leaf_file_descriptor=-1, primary_exception=sys.exception()
         )
 
-    def open_directory(self, name: str) -> WindowsAnchoredDirectory:
+    def open_directory(self, name: str, *, writable: bool = True) -> WindowsAnchoredDirectory:
         return WindowsAnchoredDirectory(
-            self._open_entry(name, directory=True, writable=True),
+            self._open_entry(name, directory=True, writable=writable),
             deadline=self._deadline,
             cancellation=self._cancellation,
         )
 
-    def create_directory(self, name: str) -> WindowsAnchoredDirectory:
+    def create_directory(self, name: str, *, delete: bool = False) -> WindowsAnchoredDirectory:
         return WindowsAnchoredDirectory(
-            self._open_entry(name, directory=True, create=True),
+            self._open_entry(name, directory=True, create=True, delete=delete),
             deadline=self._deadline,
             cancellation=self._cancellation,
         )
@@ -101,9 +105,14 @@ class WindowsAnchoredDirectory:
         )
         return convert_windows_handle_to_file_descriptor(handle, writable=create or writable)
 
-    def publish_file_descriptor(self, descriptor: int, destination: str) -> None:
+    def publish_file_descriptor(
+        self, descriptor: int, destination: str, *, overwrite: bool = False
+    ) -> None:
         publish_windows_entry_handle(
-            windows_handle_from_descriptor(descriptor), self._handle, destination
+            windows_handle_from_descriptor(descriptor),
+            self._handle,
+            destination,
+            overwrite=overwrite,
         )
 
     def read_file(
@@ -131,64 +140,40 @@ class WindowsAnchoredDirectory:
     def _remove_entry(
         self, name: str, *, directory: bool, expected_identity: tuple[int, int] | None = None
     ) -> None:
-        expected_parent = self.identity
-        expected_entry = expected_identity
-        opened = False
-
-        def open_owned() -> int:
-            nonlocal expected_entry, opened
-            handle = self._open_entry(name, directory=directory, delete=True)
-            accepted = False
-            try:
-                identity = windows_directory_identity(handle)
-                if expected_entry is not None and identity != expected_entry:
-                    raise StateError("Anchored cleanup entry identity changed.")
-                expected_entry = identity
-                opened = True
-                accepted = True
-                return handle
-            finally:
-                if not accepted:
-                    close_windows_path_resources(
-                        [handle], leaf_file_descriptor=-1, primary_exception=sys.exception()
-                    )
-
-        def remove_or_reconcile() -> None:
-            try:
-                remove_windows_entry(self._handle, name, directory=directory, opener=open_owned)
-            except FileNotFoundError:
-                if not opened:
-                    raise
-
-        def require_parent_identity() -> None:
-            if self.identity != expected_parent:
-                raise StateError("Anchored cleanup parent changed during contention.")
-
-        retry_windows_sharing_conflicts(
-            remove_or_reconcile,
-            path=None,
-            deadline=lambda: self._deadline,
+        remove_windows_owned_entry(
+            self._handle,
+            name,
+            directory=directory,
+            expected_identity=expected_identity,
+            deadline=self._deadline,
             cancellation=self._cancellation,
-            validate_identity=require_parent_identity,
         )
 
-    def publish_directory(self, source: str, destination: str) -> None:
+    def publish_directory(
+        self,
+        source: str,
+        destination: str,
+        *,
+        destination_directory: WindowsAnchoredDirectory | None = None,
+    ) -> None:
+        target = self if destination_directory is None else destination_directory
         original = self.open_directory(source)
         try:
             expected_source = original.identity
         finally:
             original.close()
         parent_identity = self.identity
+        destination_parent_identity = target.identity
 
         def require_parent_identity() -> None:
-            if self.identity != parent_identity:
+            if self.identity != parent_identity or target.identity != destination_parent_identity:
                 raise StateError("Anchored publication parent identity changed during contention.")
 
         def publish_or_reconcile() -> None:
             try:
                 staging = self.open_directory(source)
             except FileNotFoundError as exception:
-                published = self.open_directory(destination)
+                published = target.open_directory(destination)
                 try:
                     if published.identity != expected_source:
                         raise StateError(
@@ -202,7 +187,18 @@ class WindowsAnchoredDirectory:
                     raise StateError("Anchored publication source identity changed.")
             finally:
                 staging.close()
-            rename_file_without_replacement(source, destination, directory_handle=self._handle)
+            if target is self:
+                rename_file_without_replacement(source, destination, directory_handle=self._handle)
+            else:
+                handle = self._open_entry(source, directory=True, delete=True)
+                try:
+                    if windows_directory_identity(handle) != expected_source:
+                        raise StateError("Anchored publication source identity changed.")
+                    publish_windows_entry_handle(handle, target.native_handle, destination)
+                finally:
+                    close_windows_path_resources(
+                        [handle], leaf_file_descriptor=-1, primary_exception=sys.exception()
+                    )
 
         retry_windows_sharing_conflicts(
             publish_or_reconcile,

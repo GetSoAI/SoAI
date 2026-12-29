@@ -11,12 +11,16 @@ from dataclasses import dataclass
 
 import psutil
 
+from core.errors.exceptions import StateError
+from core.system.process_birth import read_darwin_process_birth
 from core.timing.constants import SHORT_POLL_INTERVAL_SEC
 
 __all__ = (
     "ProcessIdentitySignalResult",
     "process_identity_matches",
+    "read_process_create_time",
     "read_process_create_time_ms",
+    "read_process_create_time_ns",
     "send_signal_to_process_matching_identity",
     "send_signal_to_process_matching_identity_blocking",
     "wait_for_process_identity_mismatch_or_gone",
@@ -30,8 +34,28 @@ class ProcessIdentitySignalResult:
     identity_mismatched: bool
 
 
+def read_process_create_time(process: psutil.Process) -> float:
+    if sys.platform != "darwin":
+        return process.create_time()
+    try:
+        _, seconds = read_darwin_process_birth(process.pid)
+    except ProcessLookupError as exception:
+        raise psutil.NoSuchProcess(process.pid) from exception
+    except PermissionError as exception:
+        raise psutil.AccessDenied(process.pid) from exception
+    except (OSError, StateError) as exception:
+        raise psutil.Error("Native process creation time is unavailable.") from exception
+    if not process.is_running():
+        raise psutil.NoSuchProcess(process.pid)
+    return seconds
+
+
 def read_process_create_time_ms(process: psutil.Process) -> int:
-    return int(process.create_time() * 1000.0)
+    return int(read_process_create_time(process) * 1000.0)
+
+
+def read_process_create_time_ns(process: psutil.Process) -> int:
+    return int(round(read_process_create_time(process) * 1_000_000_000))
 
 
 def process_identity_matches(process: psutil.Process, expected_create_time_ms: int) -> bool:

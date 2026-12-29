@@ -7,7 +7,7 @@ import { isAbortError } from '@core/errors/abort.ts';
 import { isLifecycleCancellationError } from '@core/errors/lifecycleCancellation.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { modelActions } from '@core/modelactions/public.ts';
-import { normalizeOperationError } from '@core/operationErrorNotifier.ts';
+import { normalizeOperationError } from '@core/errors/operationFailure.ts';
 import { taskProgressPayloadToOperationProgress } from '@core/operationprogress/taskProgressAdapter.ts';
 import { MODELS } from '@core/realtime/streammanager/resources/ids.ts';
 import type { AiSetupOperationsManagerHost } from '@pages/wizard/services/aisetup/contracts.ts';
@@ -21,7 +21,7 @@ import { createBackendStreamPorts, executeBackendOperation, type BackendOperatio
 import { findItemModel, readAiSetupDownloadRequest } from '@pages/wizard/services/aisetup/catalog/mappers.ts';
 import { AiSetupDiscoveryWatchController } from '@pages/wizard/services/aisetup/AiSetupDiscoveryWatchController.ts';
 import { readEngineName, resolveItemEngine, isEngineInstalled } from '@pages/wizard/services/aisetup/facts/service.ts';
-import { backendRowKey, readBackendRowPlugin, resolveEngineState, readDownloadResult, type SettledTaskResult, type TaskObservation } from '@pages/wizard/services/aisetup/progress/mappers.ts';
+import { backendRowKey, readBackendRowPlugin, resolveEngineState, readDownloadResult, readTaskFailure, type SettledTaskResult, type TaskObservation } from '@pages/wizard/services/aisetup/progress/mappers.ts';
 import { isDownloadCommitted, withBackendRepaired, withBackendTask, withCompletedLocalDownload, withItemExcluded, withModelTask } from '@pages/wizard/services/aisetup/state.ts';
 
 const BACKEND_INSTALL_OPERATION_TYPE = 'backend-install';
@@ -123,7 +123,7 @@ class AiSetupOperationsManager {
             .then((outcome) => {
                 if (outcome.status === 'succeeded' && commandType === WEBSOCKET_MESSAGE_TYPES.PLUGIN_BACKEND_UPDATE) this.#host.updateSetup((setup) => withBackendRepaired(setup, pluginName));
                 this.#inFlight.delete(key);
-                this.#settleInstall(pluginName, outcome.status === 'succeeded' ? 'succeeded' : outcome.status === 'detached' ? 'detached' : outcome.status === 'cancelled' ? 'cancelled' : 'failed');
+                this.#settleInstall(pluginName, outcome.status === 'failed' ? readTaskFailure(outcome.error) : outcome.status);
             })
             .catch((error) => this.#reportSettlementFailure(key, error));
     }
@@ -191,12 +191,12 @@ class AiSetupOperationsManager {
             .settle(stream, BACKEND_INSTALL_OPERATION_TYPE, i18n.t('plugins.notifications.backendInstallFailed'), this.#host.streaming.pageTracker)
             .then((result) => {
                 this.#inFlight.delete(key);
-                this.#settleInstall(pluginName, result === 'failed_disk' ? 'failed' : result);
+                this.#settleInstall(pluginName, result);
             })
             .catch((error) => this.#reportSettlementFailure(key, error));
     }
 
-    #settleInstall(pluginName: string, result: 'succeeded' | 'failed' | 'cancelled' | 'detached'): void {
+    #settleInstall(pluginName: string, result: SettledTaskResult): void {
         if (this.#disposed || result === 'detached') return;
         const key = backendRowKey(pluginName);
         this.#attempts.finish(key);
@@ -204,8 +204,8 @@ class AiSetupOperationsManager {
             this.#observe(key, { status: 'cancelled' });
             return;
         }
-        if (result === 'failed') {
-            this.#observe(key, { status: 'failed', insufficientDiskSpace: false });
+        if (result !== 'succeeded') {
+            this.#observe(key, result);
             return;
         }
         this.#observe(key, { status: 'succeeded' });
@@ -301,7 +301,7 @@ class AiSetupOperationsManager {
             return;
         }
         if (result !== 'succeeded') {
-            this.#observe(itemId, { status: 'failed', insufficientDiskSpace: result === 'failed_disk' });
+            this.#observe(itemId, result);
             this.startPendingDownloads();
             return;
         }

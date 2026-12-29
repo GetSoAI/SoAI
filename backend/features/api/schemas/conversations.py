@@ -18,7 +18,7 @@ from core.collections.ordered_uniqueness import unique_sequence
 from core.conversations.conversation_identifier import CONVERSATION_ID_PATTERN_TEXT
 from core.errors.exceptions import ValidationError
 from core.meta.soai_v1 import SoAIV1StrictModel
-from core.validation.strings import require_labeled_text
+from core.validation.strings import optional_trimmed_text, require_labeled_text
 from features.api.schemas.json_fields import PydanticJSONValue
 from features.api.schemas.webui_chat_messages import WebUIChatMessage
 
@@ -38,6 +38,7 @@ __all__ = (
     "ConversationStreamCancelRequest",
     "ConversationStreamCancelResponse",
     "ConversationStreamStatusResponse",
+    "ChatTokenRateSnapshot",
     "ConversationUpdate",
     "MessageCursorMutationRequest",
     "MessageResubmitRequest",
@@ -96,6 +97,7 @@ class ConversationUpdate(SoAIV1StrictModel):
 
 class ConversationSettingsUpdate(SoAIV1StrictModel):
     model_settings: dict[str, PydanticJSONValue]
+    use_for_new_conversations: StrictBool = True
 
 
 class ConversationColorUpdate(SoAIV1StrictModel):
@@ -110,7 +112,15 @@ class ConversationArchivedUpdate(SoAIV1StrictModel):
     is_archived: StrictBool
 
 
+class ChatTokenRateSnapshot(SoAIV1StrictModel):
+    measurement_id: StrictStr = Field(min_length=1)
+    rate_revision: StrictInt = Field(ge=1)
+    delivered_rate_5s: float = Field(ge=0, allow_inf_nan=False)
+    usage_preview: dict[str, PydanticJSONValue] | None = None
+
+
 class ConversationStreamStatusResponse(SoAIV1StrictModel):
+    token_rate: ChatTokenRateSnapshot | None = None
     active: bool
     conversation_id: str
     start_admission: Literal["inactive", "busy", "unknown"] = "unknown"
@@ -198,11 +208,17 @@ class AgentShellToolStopRequest(SoAIV1StrictModel):
     assistant_turn_at_ms: StrictInt = Field(..., gt=0)
     model_variant_index: StrictInt = Field(..., ge=0)
     tool_call_id: StrictStr = Field(..., min_length=1)
+    subagent_child_call_id: StrictStr | None = None
 
     @field_validator("tool_call_id")
     @classmethod
     def validate_tool_call_id(cls, value: str) -> str:
         return require_labeled_text(value, field_label="Tool call id", suffix="is required.")
+
+    @field_validator("subagent_child_call_id")
+    @classmethod
+    def validate_subagent_child_call_id(cls, value: str | None) -> str | None:
+        return optional_trimmed_text(value, "Subagent child call id is required.")
 
 
 class MessagesUpdateRequest(SoAIV1StrictModel):

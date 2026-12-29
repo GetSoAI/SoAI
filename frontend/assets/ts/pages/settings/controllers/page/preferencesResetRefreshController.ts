@@ -1,6 +1,8 @@
 /* SoAI - Prepared Settings preference reset acknowledgement and projection [frontend/assets/ts/pages/settings/controllers/page/preferencesResetRefreshController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { BrowserPreferenceResetFailure } from '@pages/settings/controllers/systemmanager/contracts.ts';
+import { ensureError } from '@core/errors/coerce.ts';
 import { createAbortError } from '@core/errors/abort.ts';
 import { isPresentationOwnerMutationAllowed } from '@core/presentationOwner.ts';
 import { createUiPrefsSnapshot } from '@pages/settings/controllers/page/loadDataMappers.ts';
@@ -24,10 +26,23 @@ const preparePreferencesResetRefresh = (page: SettingsRuntimeContext, state: Set
     };
     requireCurrent();
     const submitted = manager.currentData;
-    const refreshOcr = type === 'preferences' ? state.preferencesManager?.prepareOcrReset() : null;
+    const refreshOcr = type === 'preferences' ? state.preferencesManager?.prepareGeneralReset() : null;
     return async (): Promise<void> => {
         requireCurrent();
+        const failedFields: string[] = [];
+        const failures: Error[] = [];
         if (type === 'preferences') {
+            for (const field of ['desktopNotificationsEnabled', 'keepScreenAwakeEnabled'] satisfies Array<'desktopNotificationsEnabled' | 'keepScreenAwakeEnabled'>) {
+                requireCurrent();
+                try {
+                    page.owners.storage.browserPreferences.set(field, false);
+                } catch (error) {
+                    requireCurrent();
+                    failedFields.push(field);
+                    failures.push(ensureError(error));
+                }
+            }
+            requireCurrent();
             const language = page.owners.storage.getLanguage().trim();
             if (!language) throw new TypeError('Storage language must be a non-empty string');
             await page.owners.languageService.setLanguage(language, isCurrent);
@@ -45,6 +60,7 @@ const preparePreferencesResetRefresh = (page: SettingsRuntimeContext, state: Set
         state.preferencesManager?.syncOcrDirtyState();
         dependencies.notifySaveChanged();
         requireCurrent();
+        if (failures.length) throw new BrowserPreferenceResetFailure(failedFields, failures);
     };
 };
 

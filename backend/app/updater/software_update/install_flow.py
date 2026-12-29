@@ -7,7 +7,11 @@ from app.updater.dependencies import SoftwareUpdateServiceDependencies
 from app.updater.release_bundle import prepare_release_bundle
 from app.updater.release_manifest_types import ReleaseInstaller
 from app.updater.service_config_loading import require_unchanged_update_configuration
-from app.updater.soai_process import start_soai, stop_running_instance
+from app.updater.soai_process import (
+    require_standalone_update_restart_policy,
+    start_soai,
+    stop_running_instance,
+)
 from app.updater.software_install import perform_update
 from app.updater.software_update.activation_supervision import supervise_update_activation
 from app.updater.software_update.handoff import announce_prepared_updater, clear_updater_handoff
@@ -21,7 +25,7 @@ from app.updater.software_update.status_query import (
 from app.updater.software_update_task_logging import log_software_update_task_for_dependencies
 from app.updater.windows_installer_update import perform_windows_installer_update
 from core.errors.exception_logging import log_exception, log_handled_exception
-from core.errors.exceptions import StateError, ValidationError
+from core.errors.exceptions import ConfigurationError, StateError, ValidationError
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.errors.unexpected_exceptions import UNEXPECTED_RUNTIME_EXCEPTIONS
 from core.tasks.software_update_result import (
@@ -31,7 +35,7 @@ from core.tasks.software_update_result import (
 from core.timing.constants import RESPONSIVE_TIMEOUT_SEC
 from core.timing.sleep import sleep_seconds
 from core.validation.boolean_coercion import coerce_bool_with_default
-from database.migrations.runtime import validate_database_path_for_upgrade
+from database.migrations.runtime import validate_initialized_database_path
 
 __all__ = ("run_software_update_install_flow",)
 
@@ -110,15 +114,12 @@ def _restart_after_successful_update(
 
 def run_software_update_install_flow(deps: SoftwareUpdateServiceDependencies) -> int:
     platform_id = deps.platform_id
-    should_restart = deps.args.wait_for_pid is not None and deps.args.task_id is None
-    if platform_id is None:
-        deps.logger.error("Automatic software updates do not support this platform.")
-        _restart_after_failed_update(deps, should_restart=should_restart)
-        return 1
+    should_restart = False
     task_id = deps.args.task_id or create_software_update_task_id()
-    update_success = False
+    preparation_completed = False
     installer_handoff_started = False
     result_record_started = False
+    handoff_process = None
     latest_version = deps.local_version or "unknown"
     cancelled = False
 
@@ -135,7 +136,9 @@ def run_software_update_install_flow(deps: SoftwareUpdateServiceDependencies) ->
             announce_prepared_updater(
                 base_path=deps.base_path, task_id=task_id, edition=deps.updater.edition
             )
-        stop_result = stop_running_instance(deps, task_id=task_id, latest_version=latest_version)
+        stop_result = stop_running_instance(
+            deps, task_id=task_id, latest_version=latest_version, handoff_process=handoff_process
+        )
         should_restart = stop_result.should_restart
         cancelled = stop_result.cancelled
         if stop_result.can_continue:
@@ -148,6 +151,17 @@ def run_software_update_install_flow(deps: SoftwareUpdateServiceDependencies) ->
         return stop_result.can_continue
 
     try:
+        if (
+            deps.args.wait_for_pid is not None
+            and deps.args.task_id is None
+            and not deps.args.no_restart
+        ):
+            handoff_process = require_standalone_update_restart_policy(deps, deps.args.wait_for_pid)
+            should_restart = True
+        if platform_id is None:
+            deps.logger.error("Automatic software updates do not support this platform.")
+            _restart_after_failed_update(deps, should_restart=should_restart)
+            return 1
         if deps.args.task_id is not None:
             write_preparation_progress(deps.base_path, task_id, "fetching")
         deps.logger.info("Fetching latest release information from GitHub...")
@@ -184,9 +198,10 @@ def run_software_update_install_flow(deps: SoftwareUpdateServiceDependencies) ->
                 version=latest_version,
                 platform_id=platform_id,
                 timeout=deps.timeout,
+                config_path=deps.config_path,
                 updater=deps.updater,
             )
-            validate_database_path_for_upgrade(deps.config.get_str("DATA.DATABASE.PATHS.SYSTEM_DB"))
+            validate_initialized_database_path(deps.config.get_str("DATA.DATABASE.PATHS.SYSTEM_DB"))
             result_record_started = _record_update_result(
                 deps,
                 task_id=task_id,
@@ -196,9 +211,9 @@ def run_software_update_install_flow(deps: SoftwareUpdateServiceDependencies) ->
                 message=f"Updating to v{latest_version}",
             )
             if not result_record_started:
-                update_result = False
+                preparation_result = False
             elif isinstance(release_bundle.artifact_record, ReleaseInstaller):
-                update_result = perform_windows_installer_update(
+                preparation_result = perform_windows_installer_update(
                     logger=deps.logger,
                     base_path=deps.base_path,
                     temp_path=deps.temp_path,
@@ -213,9 +228,9 @@ def run_software_update_install_flow(deps: SoftwareUpdateServiceDependencies) ->
                     from_version=deps.local_version or "0.0.0",
                     report_preparation=deps.args.task_id is not None,
                 )
-                installer_handoff_started = update_result is True
+                installer_handoff_started = preparation_result is True
             else:
-                update_result = perform_update(
+                preparation_result = perform_update(
                     logger=deps.logger,
                     base_path=deps.base_path,
                     temp_path=deps.temp_path,
@@ -230,7 +245,15 @@ def run_software_update_install_flow(deps: SoftwareUpdateServiceDependencies) ->
                     release_bundle=release_bundle,
                     reservation_provider=deps.storage_manager,
                 )
-            update_success = update_result is True
+            preparation_completed = preparation_result is True
+    except ConfigurationError as exception:
+        log_handled_exception(
+            deps.logger,
+            exception,
+            message=str(exception),
+            operation=OPERATION,
+            level="error",
+        )
     except (StateError, ValidationError) as exception:
         log_handled_exception(
             deps.logger,
@@ -267,7 +290,7 @@ def run_software_update_install_flow(deps: SoftwareUpdateServiceDependencies) ->
             message="Software update cancelled before installation.",
         )
         return 0
-    if not update_success:
+    if not preparation_completed:
         if result_record_started:
             _record_update_result(
                 deps,

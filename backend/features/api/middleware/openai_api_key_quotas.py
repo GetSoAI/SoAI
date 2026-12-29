@@ -70,7 +70,6 @@ class OpenAIAPIKeyQuotaMiddleware:
         try:
             await uncancel_then_cleanup(
                 database_api_keys.finalize_quota_reservation(
-                    key_id,
                     reservation,
                     actual_units=int(actual_units),
                     now_ts=epoch_ms(),

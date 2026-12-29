@@ -11,6 +11,8 @@ from fastapi.responses import JSONResponse
 from core.errors.exception_coercion import coerce_to_soai_error
 from core.errors.exception_logging import log_exception
 from core.errors.exceptions import StateError
+from core.errors.http_status_classification import resolve_execution_error_type_for_http_status
+from core.errors.payload import ErrorPublicPayload
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.events.types_base import Event
 from core.events.types_models_streaming import (
@@ -27,6 +29,7 @@ from core.openai.response_terminal_policy import (
 from core.openai.responses_events import build_response_event_from_json
 from core.openai.responses_provider_events import ResponsesProviderStreamError
 from core.openai.sse_frame_accumulator import OpenAISSEFrameAccumulator
+from core.tasks.enums import TaskStatus
 from core.types.json_value import coerce_json_dict
 from features.api.openai.openai_error_responses import build_openai_error_json_response
 from features.api.routes.openai.chat.chat_ops import (
@@ -58,6 +61,7 @@ from features.api.routes.openai.responses.response_event_storage import (
     persist_normalized_response_event,
 )
 from features.api.runtime.context import ApiContext
+from features.api.runtime.errors import raise_public_error
 from features.api.runtime.openai_error_conversion import build_openai_soai_error_response
 from features.api.runtime.response_body import create_json_body_response
 from features.api.runtime.responses import (
@@ -160,7 +164,29 @@ async def wait_for_non_streaming_responses_result(
         if buffered_failed_error is not None:
             return {}
         if not task_complete_event.success:
-            raise StateError(task_complete_event.message or "Task failed.")
+            status = task_complete_event.error_code
+            if (
+                task_complete_event.task_id == task.task_id
+                and task_complete_event.status == TaskStatus.FAILED.value
+                and isinstance(status, int)
+                and 400 <= status < 600
+            ):
+                error_type = resolve_execution_error_type_for_http_status(status)
+                raise_public_error(
+                    ErrorPublicPayload(
+                        code=task_complete_event.error_type or error_type.value,
+                        message=task_complete_event.error_message or "Task failed.",
+                        http_status=status,
+                        trace_id=context.trace_id,
+                    ),
+                    error_type=error_type,
+                )
+            if (
+                task_complete_event.task_id == task.task_id
+                and task_complete_event.status == TaskStatus.CANCELLED.value
+            ):
+                raise StateError(task_complete_event.message or "Task cancelled.")
+            raise StateError("Task failed.")
         synthesized_response = provider_state.build_response_json(status="completed")
         return synthesized_response or {}
 
@@ -174,6 +200,7 @@ async def wait_for_non_streaming_responses_result(
             reply_queue=reply_queue,
             task_id=task.task_id,
             timeout=timeout,
+            responses_task=task,
             on_inference_result=on_inference_result,
             on_stream_chunk=on_stream_chunk,
             on_stream_end=on_stream_end,
@@ -218,6 +245,7 @@ async def wait_for_non_streaming_responses_result(
             created_at=response_setup.created_at,
             is_background=False,
             stream_enabled=False,
+            previous_response_id=response_setup.previous_response_id,
         )
         stored_event = normalize_stored_response_event(
             target=storage_target,

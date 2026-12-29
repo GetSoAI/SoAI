@@ -9,6 +9,9 @@
     }
 
     :where(.chat-container) .agent-mode-popup {
+        --motion-content-replacement-duration: var(--duration-100);
+        --presence-morph-duration: var(--duration-050);
+        --presence-morph-fade-from: 1;
         --chat-agent-mode-popup-focus-opacity: 0;
         --chat-agent-mode-popup-opacity: calc(var(--chat-composer-fold-progress) * var(--chat-agent-mode-popup-focus-opacity));
         position: absolute;
@@ -46,10 +49,16 @@
             border-color var(--transition-fast);
     }
 
-    :where(.chat-container .chat-input-wrapper:has(.chat-input:focus)) .agent-mode-popup--visible {
+    :where(.chat-container) .agent-mode-popup-label {
+        display: block;
+    }
+
+    :where(.chat-container) .chat-input-wrapper:has(:is(.chat-input, .people-text):focus) .agent-mode-popup {
         --chat-agent-mode-popup-focus-opacity: 1;
         visibility: visible;
         transform: translateY(-100%);
+        border-color: var(--chat-input-mode-border-color-focus);
+        color: var(--chat-input-mode-label-color-focus);
     }
 
     :where(.chat-container) .agent-mode-popup--chat {
@@ -73,8 +82,8 @@
         --chat-input-mode-label-color-focus: var(--status-orange);
     }
 
-    :where(.chat-container) .chat-input-wrapper:has(.chat-input:focus) .agent-mode-popup {
-        border-color: var(--chat-input-mode-border-color-focus);
-        color: var(--chat-input-mode-label-color-focus);
+    :where(.chat-container) .chat-input-wrapper:has(.people-text:focus) {
+        --chat-input-mode-label-color-focus: color-mix(in srgb, var(--status-grey) 72%, var(--text-secondary));
+        --chat-input-mode-border-color-focus: color-mix(in srgb, var(--ui-button-neutral-color) 75%, var(--glass-border-strong));
     }
 }

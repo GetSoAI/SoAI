@@ -12,7 +12,7 @@ const isLogStreamManager = <T>(candidate: T): candidate is T & StreamManagerWith
     const resources = candidate.resources;
     const subscriptions = candidate.subscriptions;
     const connection = candidate.connection;
-    return isObject(resources) && hasFunctionProperties(resources, ['ensureReady']) && isObject(subscriptions) && hasFunctionProperties(subscriptions, ['subscribeBundle', 'unsubscribe']) && isObject(connection) && hasFunctionProperties(connection, ['streamLogs']);
+    return isObject(resources) && hasFunctionProperties(resources, ['ensureReady']) && isObject(subscriptions) && hasFunctionProperties(subscriptions, ['subscribeBundle', 'unsubscribe']) && isObject(connection) && hasFunctionProperties(connection, ['streamLogs', 'createSnapshotFetcher']);
 };
 
 export { isLogStreamManager };

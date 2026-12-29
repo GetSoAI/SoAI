@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { AuthManager } from '@core/auth/service.ts';
+import { throwIfAborted } from '@core/errors/abort.ts';
 import { navigationResult } from '@core/navigationMiddleware.ts';
 import { onFocusedNavigation } from '@core/navigationEvents.ts';
 import { getStreamRuntime } from '@core/realtime/streammanager/public.ts';
@@ -37,7 +38,8 @@ const wirePowerMode = (dependencies: Omit<PowerModeDependencies, 'subscribe' | '
                     await mode.open(context.parameters['action'], context.signal);
                     return navigationResult.block('power-mode-opened');
                 }
-                const preferred = router.getDefaultRoute();
+                const preferred = await router.getDefaultRoute(context.signal);
+                throwIfAborted(context.signal);
                 const landing = router.parseRoute(preferred)?.route.component === 'power' ? 'dashboard' : preferred;
                 directRequest = { action: context.parameters['action'], landing };
                 return navigationResult.redirect(landing, { replace: true, pushState: true });

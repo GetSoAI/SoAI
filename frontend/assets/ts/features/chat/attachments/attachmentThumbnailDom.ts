@@ -1,6 +1,7 @@
 /* SoAI - Chat attachment thumbnail DOM preservation [frontend/assets/ts/features/chat/attachments/attachmentThumbnailDom.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { insertWithPresence, isPresenceExiting, removeWithPresence } from '@core/animations/presence/public.ts';
 import { dom } from '@core/dom/dom.ts';
 import { syncAttribute } from '@core/dom/patching.ts';
 
@@ -25,11 +26,16 @@ const syncAttachmentLoadingOverlay = (currentVisual: HTMLElement, nextVisual: HT
     const currentOverlay = dom.resolve(ATTACHMENT_LOADING_OVERLAY_SELECTOR, currentVisual);
     const nextOverlay = dom.resolve(ATTACHMENT_LOADING_OVERLAY_SELECTOR, nextVisual);
     if (nextOverlay === null) {
-        currentOverlay?.remove();
+        if (currentOverlay instanceof HTMLElement && currentOverlay.hasAttribute('data-presence')) {
+            if (!isPresenceExiting(currentOverlay)) removeWithPresence(currentOverlay);
+        } else currentOverlay?.remove();
         return;
     }
-    if (currentOverlay === null) {
-        currentVisual.append(nextOverlay);
+    if (currentOverlay instanceof HTMLElement && isPresenceExiting(currentOverlay)) {
+        insertWithPresence(currentVisual, currentOverlay);
+    } else if (currentOverlay === null) {
+        if (nextOverlay instanceof HTMLElement && nextOverlay.hasAttribute('data-presence')) insertWithPresence(currentVisual, nextOverlay);
+        else currentVisual.append(nextOverlay);
     }
 };
 

@@ -1,7 +1,7 @@
 /* SoAI - Automation page platform ownership to domain operation mapping [frontend/assets/ts/pages/automation/controllers/AutomationPageRuntime.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { buildChatConversationRoute } from '@features/chat/public.ts';
+import { buildChatConversationRoute } from '@core/chat/chatRoutes.ts';
 import type { ControllerDependencies, ControllerRuntimeDependencies } from '@pages/automation/controllers/contracts.ts';
 
 const createAutomationPageEnvironment = (dependencies: ControllerDependencies): ControllerRuntimeDependencies => ({

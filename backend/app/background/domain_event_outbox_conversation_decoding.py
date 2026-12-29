@@ -68,6 +68,11 @@ def decode_conversation_outbox_event(
                 decoded.get("force_pending_steers"),
                 label="force_pending_steers",
             ),
+            agent_turn_id=(
+                coerce_outbox_str(decoded["agent_turn_id"], label="agent_turn_id")
+                if decoded.get("agent_turn_id") is not None
+                else None
+            ),
         )
     if event_type == "ConversationUpdatedEvent":
         last_modified_at_ms = coerce_outbox_int(

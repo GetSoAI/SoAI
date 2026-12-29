@@ -12,6 +12,8 @@ from core.concurrency.task_groups import (
     cancel_and_await,
 )
 from core.concurrency.wait_race import wait_for_first_completed_tasks
+from core.errors.exception_logging import log_exception
+from core.errors.unexpected_exceptions import TERMINAL_RUNTIME_EXCEPTIONS
 from core.logging.trace import get_logger
 from core.runtime.soai_identifiers import create_system_id
 from core.tasks.asyncio_task_spawner import spawn_tracked_task
@@ -41,6 +43,7 @@ from features.api.routes.system.events.websocket_task_spawning import (
 __all__ = ("run_websocket_events",)
 
 LOGGER_NAME = "SoAI.features.api.websocket_runtime"
+OPERATION = "api_system.websocket.system_events.runtime"
 
 
 async def run_websocket_events(
@@ -74,24 +77,38 @@ async def run_websocket_events(
         await connection_shutdown_event.wait()
         runtime_context.connection.authorization.close()
 
-    bridge_task = create_managed_task(
-        bridge_shutdown(),
-        name="ws-events-shutdown-bridge",
-        logger=logger,
-        cancellation_binder=api_context.dependencies.task_cancellation_binder,
-        finalizer_tracker=api_context.dependencies.task_finalizer_tracker,
-        cancellation_id=cancellation_id,
-        owner="ws_events_shutdown_bridge",
-        owner_observes_result=True,
-    )
-    event_handler = register_websocket_event_subscriptions(
-        event_bus=event_bus,
-        api_context=api_context,
-        connection=runtime_context.connection,
-        enqueue_warning_tracker=runtime_context.enqueue_warning_tracker,
-        shutdown_event=connection_shutdown_event,
-    )
-    runtime_context.connection.event_handler = event_handler
+    reported_failures: set[asyncio.Task[None] | asyncio.Task[bool]] = set()
+
+    def report_failure(exception: BaseException, task_name: str) -> None:
+        log_exception(
+            logger,
+            exception,
+            message="WebSocket event connection failed.",
+            operation=OPERATION,
+            trace_id=runtime_context.trace_id,
+            details={"task_name": task_name},
+        )
+        if not connection_shutdown_event.is_set():
+            runtime_context.connection.close_code = 1011
+            runtime_context.connection.close_reason = "Internal error"
+            connection_shutdown_event.set()
+
+    def report_completed_child_failures() -> None:
+        for child in (
+            bridge_task,
+            shutdown_task,
+            initial_validation_task,
+            sender_task,
+            receiver_task,
+        ):
+            if child is None or not child.done() or child.cancelled() or child in reported_failures:
+                continue
+            failure = child.exception()
+            if failure is not None:
+                if not isinstance(failure, Exception):
+                    raise failure
+                reported_failures.add(child)
+                report_failure(failure, child.get_name())
 
     async def observe_completed_children() -> None:
         children = (bridge_task, shutdown_task, initial_validation_task, sender_task, receiver_task)
@@ -103,15 +120,14 @@ async def run_websocket_events(
             )
         if current_task_has_pending_cancellation():
             raise asyncio.CancelledError
-        for child in children:
-            if child is not None and child.done() and not child.cancelled():
-                child.result()
+        report_completed_child_failures()
         if cancelled_child_seen:
             if expected_cancellation or connection_shutdown_event.is_set():
                 connection_shutdown_event.set()
             else:
                 raise asyncio.CancelledError
 
+    bridge_task: asyncio.Task[None] | None = None
     shutdown_task: asyncio.Task[None] | None = None
     initial_validation_task: asyncio.Task[bool] | None = None
     sender_task: asyncio.Task[None] | None = None
@@ -119,6 +135,23 @@ async def run_websocket_events(
     try:
         if connection_shutdown_event.is_set():
             return
+        runtime_context.connection.event_handler = register_websocket_event_subscriptions(
+            event_bus=event_bus,
+            api_context=api_context,
+            connection=runtime_context.connection,
+            enqueue_warning_tracker=runtime_context.enqueue_warning_tracker,
+            shutdown_event=connection_shutdown_event,
+        )
+        bridge_task = create_managed_task(
+            bridge_shutdown(),
+            name="ws-events-shutdown-bridge",
+            logger=logger,
+            cancellation_binder=api_context.dependencies.task_cancellation_binder,
+            finalizer_tracker=api_context.dependencies.task_finalizer_tracker,
+            cancellation_id=cancellation_id,
+            owner="ws_events_shutdown_bridge",
+            owner_observes_result=True,
+        )
         shutdown_task = create_managed_task(
             observe_connection_shutdown(),
             name="ws-events-connection-shutdown",
@@ -144,6 +177,8 @@ async def run_websocket_events(
             cancel_pending=False,
         )
         await observe_completed_children()
+        if connection_shutdown_event.is_set():
+            return
         if initial_validation_task in completed_tasks:
             if initial_validation_task.cancelled():
                 return
@@ -185,8 +220,11 @@ async def run_websocket_events(
             cancel_pending=False,
         )
         await observe_completed_children()
+    except TERMINAL_RUNTIME_EXCEPTIONS as exception:
+        report_failure(exception, "ws-events-runtime")
     finally:
         runtime_context.connection.authorization.close()
+        event_handler = runtime_context.connection.event_handler
         remove_conversation_presence(runtime_context)
         await disconnect_websocket_connection(
             event_bus=event_bus,
@@ -219,6 +257,7 @@ async def run_websocket_events(
             timeout_sec=DEFAULT_CANCELLATION_TIMEOUT_SEC,
             timeout_log_level=logging.DEBUG,
         )
+        report_completed_child_failures()
         await cleanup_websocket_connection(
             event_bus=event_bus,
             connection=runtime_context.connection,

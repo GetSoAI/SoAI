@@ -51,83 +51,107 @@ class OrchestratorLifecycleTaskTracking:
         provider_backed: bool,
         persistent_runtime: bool,
     ) -> bool:
-        requires_local_model = not provider_backed and not persistent_runtime
         if not await self._deps.state.wait_for_finalize_complete(
             plugin_name,
             LOCAL_IO_TIMEOUT_SEC,
         ):
             return False
         lifecycle = self._deps.orchestrator.plugin_manager.lifecycle
-        async with lifecycle.plugin_lock_scope(plugin_name):
-            ready_states = set(DISPATCH_READY_STATES)
-            if provider_backed:
-                ready_states.update(PROVIDER_BACKED_IGNORED_PLUGIN_STATES)
-            plugin_status = await self._deps.orchestrator.state_aggregator.get_plugin_status(
+        async with lifecycle.invocation_lock_scope(
+            plugin_name, timeout_seconds=LOCAL_IO_TIMEOUT_SEC
+        ) as plugin_lock:
+            if not plugin_lock.acquired:
+                return False
+            return await self.register_compatible_task_start_under_lifecycle_lock(
                 plugin_name,
+                tracking_id,
+                request_universal_id,
+                request_startup_params,
+                provider_backed=provider_backed,
+                persistent_runtime=persistent_runtime,
             )
-            if plugin_status not in ready_states:
-                return False
-            async with self._deps.state.plugins_context() as plugin_context:
-                plugin_state = plugin_context.plugin_states.get(plugin_name)
-                if plugin_state is None:
-                    if requires_local_model:
-                        return False
-                    loaded_universal_id = None
-                    loaded_parameters = None
-                    finalize_pending = False
-                else:
-                    loaded_universal_id = plugin_state.loaded_model_universal_id
-                    loaded_parameters = (
-                        copy_json_dict(plugin_state.loaded_parameters)
-                        if plugin_state.loaded_parameters is not None
-                        else None
-                    )
-                    finalize_pending = plugin_state.finalize_pending
-            if finalize_pending:
-                return False
-            if requires_local_model and loaded_universal_id != request_universal_id:
-                return False
-            if requires_local_model:
-                if not await self.reload_params_match(
-                    plugin_name,
-                    loaded_parameters,
-                    request_startup_params,
-                ):
+
+    async def register_compatible_task_start_under_lifecycle_lock(
+        self,
+        plugin_name: str,
+        tracking_id: str,
+        request_universal_id: str,
+        request_startup_params: JSONDict,
+        *,
+        provider_backed: bool,
+        persistent_runtime: bool,
+    ) -> bool:
+        requires_local_model = not provider_backed and not persistent_runtime
+        ready_states = set(DISPATCH_READY_STATES)
+        if provider_backed:
+            ready_states.update(PROVIDER_BACKED_IGNORED_PLUGIN_STATES)
+        plugin_status = await self._deps.orchestrator.state_aggregator.get_plugin_status(
+            plugin_name,
+        )
+        if plugin_status not in ready_states:
+            return False
+        async with self._deps.state.plugins_context() as plugin_context:
+            plugin_state = plugin_context.plugin_states.get(plugin_name)
+            if plugin_state is None:
+                if requires_local_model:
                     return False
-            plugin_status = await self._deps.orchestrator.state_aggregator.get_plugin_status(
-                plugin_name,
-            )
-            if plugin_status not in ready_states:
-                return False
-            async with self._deps.state.plugins_context() as plugin_context:
-                plugin_state = plugin_context.plugin_states.get(plugin_name)
-                if plugin_state is None:
-                    if requires_local_model:
-                        return False
-                    plugin_state = PluginState(plugin_name=plugin_name)
-                    plugin_context.plugin_states[plugin_name] = plugin_state
-                current_loaded_parameters = plugin_state.loaded_parameters
-                loaded_parameters_unchanged = not requires_local_model or (
-                    (current_loaded_parameters is None and loaded_parameters is None)
-                    or (
-                        current_loaded_parameters is not None
-                        and loaded_parameters is not None
-                        and current_loaded_parameters == loaded_parameters
-                    )
+                loaded_universal_id = None
+                loaded_parameters = None
+                finalize_pending = False
+            else:
+                loaded_universal_id = plugin_state.loaded_model_universal_id
+                loaded_parameters = (
+                    copy_json_dict(plugin_state.loaded_parameters)
+                    if plugin_state.loaded_parameters is not None
+                    else None
                 )
-                if plugin_state.finalize_pending or not loaded_parameters_unchanged:
+                finalize_pending = plugin_state.finalize_pending
+        if finalize_pending:
+            return False
+        if requires_local_model and loaded_universal_id != request_universal_id:
+            return False
+        if requires_local_model:
+            if not await self.reload_params_match(
+                plugin_name,
+                loaded_parameters,
+                request_startup_params,
+            ):
+                return False
+        plugin_status = await self._deps.orchestrator.state_aggregator.get_plugin_status(
+            plugin_name,
+        )
+        if plugin_status not in ready_states:
+            return False
+        async with self._deps.state.plugins_context() as plugin_context:
+            plugin_state = plugin_context.plugin_states.get(plugin_name)
+            if plugin_state is None:
+                if requires_local_model:
                     return False
-                if (
-                    requires_local_model
-                    and plugin_state.loaded_model_universal_id != request_universal_id
-                ):
-                    return False
-                plugin_state.active_tasks.add(tracking_id)
-                plugin_state.last_request_universal_id = request_universal_id
-                plugin_state.is_busy = True
-                plugin_state.last_activity = time.monotonic()
-                plugin_context.idle_plugins.pop(plugin_name, None)
-                return True
+                plugin_state = PluginState(plugin_name=plugin_name)
+                plugin_context.plugin_states[plugin_name] = plugin_state
+            current_loaded_parameters = plugin_state.loaded_parameters
+            loaded_parameters_unchanged = not requires_local_model or (
+                (current_loaded_parameters is None and loaded_parameters is None)
+                or (
+                    current_loaded_parameters is not None
+                    and loaded_parameters is not None
+                    and current_loaded_parameters == loaded_parameters
+                )
+            )
+            if plugin_state.finalize_pending or not loaded_parameters_unchanged:
+                return False
+            if (
+                requires_local_model
+                and plugin_state.loaded_model_universal_id != request_universal_id
+            ):
+                return False
+            plugin_state.active_tasks.add(tracking_id)
+            plugin_state.last_request_universal_id = request_universal_id
+            plugin_state.is_busy = True
+            plugin_state.served_since_model_load = True
+            plugin_state.last_activity = time.monotonic()
+            plugin_context.idle_plugins.pop(plugin_name, None)
+            return True
 
     async def register_task_finish(
         self,
@@ -234,6 +258,7 @@ class OrchestratorLifecycleTaskTracking:
         idle_plugins_snapshot: list[str] | None = None,
         plugin_states_snapshot: Mapping[str, PluginStateProtocol] | None = None,
         queue_empty_snapshot: Mapping[str, bool] | None = None,
+        pending_universal_ids_snapshot: Mapping[str, set[str]] | None = None,
     ) -> str | None:
         if all_states is None:
             all_states = await self._deps.orchestrator.state_aggregator.get_all_plugin_states()
@@ -255,4 +280,5 @@ class OrchestratorLifecycleTaskTracking:
             idle_plugins_snapshot=idle_plugins_snapshot or [],
             plugin_states_snapshot=plugin_states_snapshot or {},
             queue_empty_snapshot=queue_empty_snapshot or {},
+            pending_universal_ids_snapshot=pending_universal_ids_snapshot,
         )

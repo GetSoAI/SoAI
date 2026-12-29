@@ -10,7 +10,7 @@ import pydantic
 
 from core.errors.exceptions import StateError, ValidationError
 from core.notifications.notification_contracts import NOTIFICATION_TYPE_SQL_VALUES
-from core.notifications.notification_record_models import NotificationLink
+from core.notifications.notification_record_models import NotificationLink, NotificationRecord
 from core.notifications.notification_text_models import parse_notification_text_db
 from core.serialization.json_parsing import parse_json_value
 from core.users.user_id import is_strict_user_id
@@ -22,6 +22,9 @@ from database.core.sqlite_numbers import (
     coerce_required_int_from_sqlite_row,
     coerce_required_nonempty_str_from_sqlite_row,
 )
+from database.repositories.users.notifications_creation_payloads import (
+    build_notification_create_payload,
+)
 from database.repositories.users.notifications_event_outbox import (
     sync_enqueue_notification_created_domain_event,
 )
@@ -29,7 +32,7 @@ from database.repositories.users.notifications_event_outbox import (
 if TYPE_CHECKING:
     from database.core.sqlite_values import SQLiteRowDict
 
-__all__ = ("sync_create_notification",)
+__all__ = ("sync_create_notification", "sync_create_notification_record")
 
 
 def _sync_require_valid_notification_text(value: str, *, label: str) -> None:
@@ -209,3 +212,27 @@ def sync_create_notification(
             link_json=link_json,
         )
     return (result, inserted)
+
+
+def sync_create_notification_record(
+    connection: sqlite3.Connection, notification: NotificationRecord, max_per_user: int
+) -> tuple[SQLiteRowDict, bool]:
+    payload = build_notification_create_payload(
+        title=notification.title,
+        message=notification.message,
+        source=notification.source,
+        link=notification.link,
+        notification_id=notification.id,
+    )
+    return sync_create_notification(
+        connection,
+        payload.notification_id,
+        notification.user_id,
+        notification.type.value,
+        payload.title,
+        payload.message,
+        payload.source,
+        payload.link_json,
+        notification.created_at_ms,
+        max_per_user,
+    )

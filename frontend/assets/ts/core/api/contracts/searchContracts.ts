@@ -1,10 +1,11 @@
 /* SoAI - Frontend global search response contracts [frontend/assets/ts/core/api/contracts/searchContracts.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { ApiQueryParameters } from '@core/api/types/request.ts';
 import type { ApiResponsePayload } from '@core/api/types/payload.ts';
 import { requireRecord } from '@core/types/payloadRecordReaders.ts';
 import { readRequiredNonNegativeIntegerValue } from '@core/types/payloadNumberReaders.ts';
-import { readRequiredBooleanValue, readRequiredStringValue, readRequiredTrimmedString } from '@core/types/payloadValueReaders.ts';
+import { readNullableTrimmedStringValue, readRequiredBooleanValue, readRequiredStringValue, readRequiredTrimmedString } from '@core/types/payloadValueReaders.ts';
 import type { JsonObject, JsonValue } from '@core/types/jsonValues.ts';
 import { decodeConversationSettingsAuthority, type ConversationSettingsAuthority } from '@core/chat/conversationSettingsAuthority.ts';
 import { decodeConversationSource, type MessagingPlatform } from '@core/chat/conversationSource.ts';
@@ -53,7 +54,29 @@ interface SearchResultPromptResponse {
     color: string | null;
 }
 
+interface SearchResultStudioTaskResponse {
+    taskId: string;
+    title: string | null;
+    operation: string | null;
+    createdAtMs: number;
+}
+
+interface SearchRequestOptions {
+    signal?: AbortSignal | null | undefined;
+    includeStudio?: boolean | undefined;
+    studioOnly?: boolean | undefined;
+}
+
+const serializeSearchQuery = (query: string, limit: number, options: SearchRequestOptions): ApiQueryParameters => ({
+    q: query,
+    limit,
+    'include_studio': options.includeStudio,
+    'studio_only': options.studioOnly
+});
+
 interface SearchResultsResponse {
+    studioTasks?: SearchResultStudioTaskResponse[];
+    studioSearchError?: string | null;
     plugins: SearchResultPluginResponse[];
     models: SearchResultModelResponse[];
     devices: SearchResultDeviceResponse[];
@@ -137,6 +160,20 @@ const decodePrompt = (value: JsonValue, label: string): SearchResultPromptRespon
 const decodeSearchResults = (value: ApiResponsePayload): SearchResultsResponse => {
     const record = requireRecord(value, 'Search results response');
     return {
+        ...(record['studio_tasks'] === undefined
+            ? {}
+            : {
+                  studioTasks: readRecordArray(record['studio_tasks'], 'Studio search results').map((value) => {
+                      const item = requireRecord(value, 'Studio search result');
+                      return {
+                          taskId: readRequiredTrimmedString(item, 'task_id', 'Studio task ID'),
+                          title: readNullableTrimmedStringValue(item['title'], 'Studio title'),
+                          operation: item['operation'] === null ? null : readRequiredTrimmedString(item, 'operation', 'Studio operation'),
+                          createdAtMs: readRequiredNonNegativeIntegerValue(item['created_at_ms'], 'Studio creation time')
+                      };
+                  })
+              }),
+        ...(record['studio_search_error'] == null ? {} : { studioSearchError: readRequiredTrimmedString(record, 'studio_search_error', 'Studio search error') }),
         plugins: readRecordArray(record['plugins'], 'Search results response.plugins').map((entry, index) => decodePlugin(entry, `Search results response.plugins[${String(index)}]`)),
         models: readRecordArray(record['models'], 'Search results response.models').map((entry, index) => decodeModel(entry, `Search results response.models[${String(index)}]`)),
         devices: readRecordArray(record['devices'], 'Search results response.devices').map((entry, index) => decodeDevice(entry, `Search results response.devices[${String(index)}]`)),
@@ -145,5 +182,5 @@ const decodeSearchResults = (value: ApiResponsePayload): SearchResultsResponse =
     };
 };
 
-export { decodeSearchResults };
-export type { SearchResultConversationResponse, SearchResultDeviceResponse, SearchResultModelResponse, SearchResultPluginResponse, SearchResultPromptResponse, SearchResultsResponse };
+export { decodeSearchResults, serializeSearchQuery };
+export type { SearchRequestOptions, SearchResultConversationResponse, SearchResultDeviceResponse, SearchResultModelResponse, SearchResultPluginResponse, SearchResultPromptResponse, SearchResultsResponse };

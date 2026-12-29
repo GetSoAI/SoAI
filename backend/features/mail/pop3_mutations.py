@@ -3,11 +3,10 @@
 
 from __future__ import annotations
 
-from contextlib import closing
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
-from features.mail.pop3_session import open_pop3_connection
+from features.mail.pop3_session import iter_pop3_uidls, open_pop3_connection_context
 
 if TYPE_CHECKING:
     from core.types.json import JSONDict
@@ -25,13 +24,11 @@ def delete_pop3_message_sync(
     connect_host: str,
     uidl: str,
 ) -> None:
-    with closing(
-        open_pop3_connection(
-            runtime_state=runtime_state,
-            auth_payload=auth_payload,
-            connect_timeout_sec=connect_timeout_sec,
-            connect_host=connect_host,
-        ),
+    with open_pop3_connection_context(
+        runtime_state=runtime_state,
+        auth_payload=auth_payload,
+        connect_timeout_sec=connect_timeout_sec,
+        connect_host=connect_host,
     ) as connection:
         message_number = _resolve_message_number(connection, uidl=uidl)
         response = connection.dele(message_number)
@@ -43,15 +40,7 @@ def delete_pop3_message_sync(
 
 
 def _resolve_message_number(connection: POP3ConnectionProtocol, *, uidl: str) -> int:
-    response, lines, _octets = connection.uidl()
-    if not isinstance(response, bytes) or not response.startswith(b"+OK"):
-        raise ValidationError("POP3 UIDL failed.")
-    for line in lines:
-        if not isinstance(line, bytes):
-            continue
-        parts = line.decode("utf-8", errors="replace").split(" ", 1)
-        if len(parts) != 2 or not parts[0].isdigit():
-            continue
-        if parts[1].strip() == uidl:
-            return int(parts[0])
+    for number, listed_uidl in iter_pop3_uidls(connection):
+        if listed_uidl == uidl:
+            return int(number)
     raise ValidationError("POP3 message could not be resolved from UIDL.")

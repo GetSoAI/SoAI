@@ -8,6 +8,7 @@ import time
 from collections import defaultdict, deque
 from typing import ClassVar, override
 
+from core.concurrency.lock_registry import TTLAsyncLockRegistry, TTLAsyncLockRegistryDependencies
 from core.errors.exception_logging import log_exception
 from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.events.recent_event_tracker import RecentEventTracker
@@ -26,7 +27,7 @@ from core.plugins.protocols_guardian import (
 )
 from core.runtime.soai_identifiers import create_system_id
 from core.state.authoritative_state_ordering import is_stale_authoritative_state_event
-from core.state.plugin_state_generation import PluginStateGeneration
+from core.state.plugin_state_generation import PluginStateGeneration, read_plugin_state_generation
 from core.state.state_names import (
     ORCH_STATE_ERROR,
     ORCH_STATE_QUARANTINED,
@@ -82,6 +83,7 @@ class PluginGuardian(PluginGuardianProtocol):
         self.recovery_initiation_lock = asyncio.Lock()
         self.state_history: dict[str, deque[tuple[str, float]]] = defaultdict(_new_state_history)
         self._processed_state_change_events = RecentEventTracker()
+        self._history_locks = TTLAsyncLockRegistry[str](TTLAsyncLockRegistryDependencies())
         self._subscriptions_registered = False
 
     @override
@@ -186,17 +188,18 @@ class PluginGuardian(PluginGuardianProtocol):
         self._subscriptions_registered = False
 
     async def _handle_state_change_event(self, event: AuthoritativeStateChangeEvent) -> None:
-        if await self._processed_state_change_events.has_recent(event.event_id):
-            return
-        current_states = await self.state_aggregator.get_all_plugin_states()
-        if is_stale_authoritative_state_event(event, current_states.get(event.plugin_name)):
-            return
-        record_state_transition(
-            self.state_history[event.plugin_name],
-            event.new_state,
-            observed_at=time.monotonic() - max(0.0, epoch_seconds_float() - event.timestamp),
-        )
-        await self._processed_state_change_events.mark_processed(event.event_id)
+        async with self._history_locks.lock(event.plugin_name):
+            if await self._processed_state_change_events.has_recent(event.event_id):
+                return
+            current_states = await self.state_aggregator.get_all_plugin_states()
+            if is_stale_authoritative_state_event(event, current_states.get(event.plugin_name)):
+                return
+            record_state_transition(
+                self.state_history[event.plugin_name],
+                event.new_state,
+                observed_at=time.monotonic() - max(0.0, epoch_seconds_float() - event.timestamp),
+            )
+            await self._processed_state_change_events.mark_processed(event.event_id)
 
     async def _handle_runtime_state_change_event(self, event: Event) -> None:
         if not isinstance(event, PluginRuntimeStateChangedEvent):
@@ -237,13 +240,17 @@ class PluginGuardian(PluginGuardianProtocol):
         expected_generation: PluginStateGeneration,
     ) -> None:
         logger = get_logger(GUARDIAN_LOGGER_NAME)
-        self.state_history.pop(plugin_name, None)
         recovery_timeout = coerce_float_from_json(
             self.routing_config.health_checks.get("RECOVERY_TIMEOUT_SEC", 1440.0),
             default=1440.0,
             allow_bool=True,
         )
         try:
+            async with self._history_locks.lock(plugin_name):
+                current_states = await self.state_aggregator.get_all_plugin_states()
+                if read_plugin_state_generation(current_states, plugin_name) != expected_generation:
+                    return
+                self.state_history.pop(plugin_name, None)
             await asyncio.wait_for(
                 self.orchestrator.recovery.handle_plugin_recovery(
                     plugin_name,
@@ -273,5 +280,6 @@ class PluginGuardian(PluginGuardianProtocol):
             )
         finally:
             async with self.recovery_tasks_lock:
-                if self.recovery_tasks.pop(plugin_name, None):
+                if self.recovery_tasks.get(plugin_name) is asyncio.current_task():
+                    del self.recovery_tasks[plugin_name]
                     logger.debug("Removed recovery task for '%s' from tracking.", plugin_name)

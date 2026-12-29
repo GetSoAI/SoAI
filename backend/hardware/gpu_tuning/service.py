@@ -20,12 +20,10 @@ from core.logging.protocols import TraceLogger
 from core.runtime.soai_identifiers import create_system_id
 from core.system.protocols import CommandExecutorProtocol
 from core.tasks.asyncio_task_spawner import spawn_tracked_task
+from core.validation.runtime import is_success_payload
 from hardware.control_service import hardware_mutation_disabled_control_response
 from hardware.gpu_tuning.capabilities import (
     enrich_gpu_capabilities_with_slots,
-)
-from hardware.gpu_tuning.capabilities_refresh import (
-    refresh_capabilities_after_settings_change,
 )
 from hardware.gpu_tuning.control_operation_delivery import GPUControlDeliveryDependencies
 from hardware.gpu_tuning.control_operation_finalization import GPUControlFinalizationDependencies
@@ -57,6 +55,7 @@ from hardware.gpu_tuning.service_mutations import (
 from hardware.gpu_tuning.slot_queries import sync_list_gpu_slots, sync_preview_gpu_slot
 from hardware.gpu_tuning.snapshot_control import apply_snapshot_gpu_controls
 from hardware.gpu_tuning.startup_service import apply_startup_gpu_settings
+from hardware.manager.events import schedule_gpu_capabilities_changed_event
 from hardware.operations import can_emit_events
 
 if TYPE_CHECKING:
@@ -96,6 +95,7 @@ class HardwareGpuTuningService:
             nvidia_smi_executable=deps.nvidia_smi_executable,
             intel_executable=deps.intel_executable,
             adl_runtime=deps.adl_runtime,
+            remember_until_restart=deps.remember_until_restart,
         )
         self.gpu_settings_apply_deps: GpuSettingsApplyDependencies = (
             build_gpu_settings_apply_dependencies(
@@ -123,7 +123,6 @@ class HardwareGpuTuningService:
             deps.gpu_capabilities_service
         )
         self._gpu_operation_lock = deps.gpu_operation_lock
-        self.gpu_capabilities_probe_timeout_seconds: float = 15.0
         self._gpu_capabilities_refresh_task: asyncio.Task[bool] | None = None
 
     @property
@@ -155,9 +154,6 @@ class HardwareGpuTuningService:
     async def get_gpu_capabilities(self) -> JSONDict:
         return await self._gpu_capabilities_service.get_capabilities(self.enrich_gpu_capabilities)
 
-    async def get_cached_gpu_capabilities(self) -> JSONDict | None:
-        return await self._gpu_capabilities_service.get_cached_capabilities()
-
     def reschedule_gpu_capabilities_refresh(self) -> None:
         existing_task = self._gpu_capabilities_refresh_task
         if existing_task is not None and not existing_task.done():
@@ -183,30 +179,44 @@ class HardwareGpuTuningService:
 
     async def _run_deferred_gpu_capabilities_refresh(self) -> bool:
         await asyncio.sleep(GPU_CAPABILITIES_REFRESH_DEBOUNCE_SECONDS)
+        return await self.refresh_gpu_capabilities()
+
+    async def refresh_gpu_capabilities(self) -> bool:
         event_bus = self.event_bus
         if event_bus is None or not can_emit_events(event_bus, self.main_loop):
             return False
-        return await refresh_capabilities_after_settings_change(
-            executor=self.executor,
-            gpu_services=self.gpu_services,
-            enrich_gpu_capabilities=self.enrich_gpu_capabilities,
-            event_bus=event_bus,
-            main_loop=self.main_loop,
+        capabilities = await self.get_gpu_capabilities()
+        if (
+            self.event_bus is not event_bus
+            or not can_emit_events(event_bus, self.main_loop)
+            or isinstance(capabilities.get("error"), dict)
+            or not is_success_payload(
+                capabilities,
+                self.logger,
+                operation="hardware.gpu_tuning.refresh_gpu_capabilities",
+            )
+        ):
+            return False
+        schedule_gpu_capabilities_changed_event(
+            event_bus,
+            self.main_loop,
+            capabilities,
             cancellation_binder=self.cancellation_binder,
             finalizer_tracker=self.finalizer_tracker,
             logger=self.logger,
-            probe_timeout_seconds=self.gpu_capabilities_probe_timeout_seconds,
         )
+        return True
 
     async def list_gpu_slots(self, device_id: str | None = None) -> JSONDict:
+        capabilities = await self.get_gpu_capabilities()
         return await asyncio.to_thread(
             sync_list_gpu_slots,
             executor=self.executor,
             storage=self.storage,
             detailed_gpu_info=self.detailed_gpu_info,
-            logger=self.logger,
             device_id=device_id,
             gpu_services=self.gpu_services,
+            capabilities=capabilities,
         )
 
     async def preview_gpu_slot(self, device_id: str, slot: str | int) -> JSONDict:

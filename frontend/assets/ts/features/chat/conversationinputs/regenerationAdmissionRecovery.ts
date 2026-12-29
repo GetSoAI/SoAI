@@ -37,4 +37,4 @@ const recoverAmbiguousRegenerationAdmission = async <TReceipt>(request: Ambiguou
     throw admissionError;
 };
 
-export { recoverAmbiguousRegenerationAdmission };
+export { isAmbiguousAdmissionError, recoverAmbiguousRegenerationAdmission };

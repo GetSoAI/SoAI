@@ -16,6 +16,7 @@ __all__ = (
     "TaskOwnership",
     "resolve_context_ownership",
     "resolve_http_owner_id",
+    "http_owner_id_for_user",
 )
 
 
@@ -39,9 +40,13 @@ def resolve_http_owner_id(context: RequestOwnershipContextProtocol) -> str:
             resolved_user_id = int(user_id or 0)
         except (TypeError, ValueError) as exception:
             raise ValidationError("Request context user_id must be an integer.") from exception
-    if resolved_user_id < 0:
+    return http_owner_id_for_user(resolved_user_id)
+
+
+def http_owner_id_for_user(user_id: int) -> str:
+    if isinstance(user_id, bool) or user_id < 0:
         raise ValidationError("Request context user_id must be >= 0.")
-    return f"http_user:{resolved_user_id}"
+    return f"http_user:{user_id}"
 
 
 def _system_task_ownership() -> TaskOwnership:

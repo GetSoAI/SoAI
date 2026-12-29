@@ -31,12 +31,28 @@
     }
 
     a {
-        color: var(--accent-green);
+        color: var(--accent-primary);
         text-decoration: none;
         transition: color var(--transition-fast);
     }
 
-    a:hover {
-        color: color-mix(in srgb, var(--accent-green) var(--hover-layer-strong-base), var(--hover-layer-mix-base) var(--hover-layer-strong));
+    .ui-icon-link {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-15);
+        inline-size: fit-content;
+        max-inline-size: 100%;
+        overflow-wrap: anywhere;
+        font-size: var(--font-size-body);
+    }
+
+    .ui-icon-link svg {
+        flex-shrink: 0;
+        inline-size: var(--control-icon-size);
+        block-size: var(--control-icon-size);
+    }
+
+    a:is(:hover, :focus-visible) {
+        color: color-mix(in srgb, var(--accent-primary) var(--hover-layer-strong-base), var(--hover-layer-mix-base) var(--hover-layer-strong));
     }
 }

@@ -11,7 +11,13 @@ from core.tasks.status_policy import (
     active_task_status_placeholders,
 )
 from core.timing.epoch import epoch_ms
+from core.types.json import JSONDict
 from database.core.query_execution import sync_fetch_one_as_dict
+from database.repositories.tasks.image_queue_replay import (
+    sync_advance_image_queue_authority,
+    sync_image_queue_owner_matches,
+    sync_image_queue_replay_permitted,
+)
 from database.repositories.tasks.orchestrator_queue_insertion import (
     insert_orchestrator_queue_item,
 )
@@ -28,6 +34,9 @@ from database.repositories.tasks.orchestrator_queue_requeue_state import (
 )
 from database.repositories.tasks.orchestrator_queue_sequence import (
     reserve_next_enqueue_sequence,
+)
+from database.repositories.tasks.translation_task_state import (
+    sync_translation_queue_replay_permitted,
 )
 
 __all__ = ("sync_requeue_orchestrated_inference_task",)
@@ -57,8 +66,16 @@ def sync_requeue_orchestrated_inference_task(
     task_id: str,
     available_at_ms: int,
     status_message: str | None,
+    *,
+    expected_image_execution: JSONDict | None = None,
 ) -> bool:
     now = epoch_ms()
+    if not sync_translation_queue_replay_permitted(conn, task_id, now_ms=now):
+        return False
+    if not sync_image_queue_replay_permitted(conn, task_id, now_ms=now):
+        return False
+    if not sync_image_queue_owner_matches(conn, task_id, expected_image_execution):
+        return False
     has_queue_item = _has_requeueable_queue_item(conn, task_id)
     insert_state: OrchestratorQueueRequeueState | None = (
         None if has_queue_item else resolve_orchestrator_queue_requeue_state(conn, task_id)
@@ -90,6 +107,7 @@ def sync_requeue_orchestrated_inference_task(
             available_at_ms=available_at_ms,
             now_ms=now,
             allowed_source_phases=NON_TERMINAL_QUEUE_PHASES,
+            expected_image_execution=expected_image_execution,
         )
     if insert_state is None:
         raise StateError(
@@ -117,6 +135,7 @@ def sync_requeue_orchestrated_inference_task(
             priority_order_at_ms=insert_state.priority_order_at_ms,
             now=now,
         )
+        sync_advance_image_queue_authority(conn, task_id)
         return True
     except sqlite3.IntegrityError:
         return sync_move_orchestrator_queue_item_to_ready(
@@ -125,4 +144,5 @@ def sync_requeue_orchestrated_inference_task(
             enqueue_seq=enqueue_seq,
             available_at_ms=available_at_ms,
             now_ms=now,
+            expected_image_execution=expected_image_execution,
         )

@@ -10,6 +10,7 @@ from core.collections.sets import compute_set_deltas
 from core.errors.exceptions import NotFoundError, SecurityError, StateError, ValidationError
 from core.events.types_plugins import DeletePluginCommand
 from core.logging.trace import get_logger
+from core.media.built_in_media_catalog import is_reserved_plugin_name
 from core.plugins.errors import PluginIncompatibleError
 from core.runtime.request_context import create_system_context
 from core.state.compatibility import IncompatibilityReason
@@ -22,8 +23,8 @@ from plugins.hash_blocklist import (
     build_blocked_plugin_hash_error,
     get_blocked_plugin_hash_compatibility,
 )
-from plugins.loader.incompatibility import handle_incompatible_plugin
-from plugins.loader.record_data import build_plugin_record_data
+from plugins.loader.incompatibility import handle_incompatible_plugin, handle_unreadable_plugin
+from plugins.loader.manifest_repair import recover_plugin_manifest_override
 from plugins.manager.alias_map import update_alias_map
 from plugins.manager.artifacts import purge_plugin_from_memory
 from plugins.manifest.reader import read_plugin_manifests_from_disk
@@ -54,11 +55,51 @@ OPERATION_PLUGIN_MANIFEST_EXTRACTION = "plugins.registry.reconciliation.extract_
 async def remove_reserved_clone_targets(
     manager: PluginManagerRuntimeProtocol,
     active_plugin_names: set[str],
-) -> None:
+) -> tuple[str, ...]:
     reserved_targets = (
         await manager.dependencies.databases.plugins.clone_transactions.list_reserved_targets()
     )
     active_plugin_names.difference_update(reserved_targets)
+    return reserved_targets
+
+
+async def _hold_plugin(
+    manager: PluginManagerRuntimeProtocol,
+    error: PluginIncompatibleError,
+    package_audit: PluginPackageAudit | None = None,
+) -> None:
+    manifest, _ = await recover_plugin_manifest_override(
+        manager,
+        error.plugin_name,
+        operation=OPERATION_PLUGIN_MANIFEST_EXTRACTION,
+        error_message="Reconciliation: Failed to extract plugin manifest (non-critical).",
+        package_audit=package_audit,
+    )
+    if manifest is None:
+        await handle_unreadable_plugin(manager, error)
+        return
+    await handle_incompatible_plugin(
+        manager,
+        error,
+        plugin_data_override=manifest,
+        package_audit=package_audit,
+    )
+
+
+async def _hold_broken_plugin(
+    manager: PluginManagerRuntimeProtocol,
+    plugin_name: str,
+    message: str,
+) -> None:
+    compatibility = build_compatibility_info(
+        IncompatibilityReason.BROKEN_PLUGIN,
+        message,
+        {"plugin_name": plugin_name},
+        False,
+    )
+    await _hold_plugin(
+        manager, PluginIncompatibleError(plugin_name, compatibility, plugin_class_name=None)
+    )
 
 
 async def _inspect_active_plugin_sources(
@@ -98,12 +139,26 @@ async def reconcile_db_with_filesystem(
         plugin_name_value = plugin_info.get("plugin_name")
         if isinstance(plugin_name_value, str) and plugin_name_value:
             active_on_disk_names.add(plugin_name_value)
-    await remove_reserved_clone_targets(manager, active_on_disk_names)
+    reserved_clone_targets = await remove_reserved_clone_targets(manager, active_on_disk_names)
     logger.debug(
         "Plugin reconciliation filesystem scan completed in %sms.",
         monotonic_ms() - step_started_ms,
     )
     present_on_disk_names = set(active_on_disk_names)
+    reserved_on_disk_names = {
+        name for name in active_on_disk_names if is_reserved_plugin_name(name)
+    }
+    active_on_disk_names -= reserved_on_disk_names
+    for plugin_name in sorted(reserved_on_disk_names):
+        logger.warning(
+            "Reconciliation: holding plugin '%s' because its name is reserved for a built-in runtime.",
+            plugin_name,
+        )
+        await _hold_broken_plugin(
+            manager,
+            plugin_name,
+            f"Plugin name '{plugin_name}' is reserved for a built-in SoAI runtime. Rename the plugin file to load it.",
+        )
     step_started_ms = monotonic_ms()
     all_db_records: dict[str, JSONDict] = {}
     for plugin in await manager.dependencies.databases.plugins.get_all_plugins():
@@ -184,21 +239,10 @@ async def reconcile_db_with_filesystem(
                 )
                 package_audits[plugin_name] = package_audit
         except (NotFoundError, SecurityError, StateError, ValidationError):
-            compatibility = build_compatibility_info(
-                IncompatibilityReason.BROKEN_PLUGIN,
-                f"Could not calculate plugin hash for '{plugin_name}'. The plugin will not be loaded.",
-                {"plugin_name": plugin_name},
-                False,
-            )
-            await handle_incompatible_plugin(
+            await _hold_broken_plugin(
                 manager,
-                PluginIncompatibleError(plugin_name, compatibility, plugin_class_name=None),
-                plugin_data_override=await build_plugin_record_data(
-                    manager,
-                    plugin_name,
-                    operation=OPERATION_PLUGIN_MANIFEST_EXTRACTION,
-                    error_message="Reconciliation: Failed to extract plugin manifest (non-critical).",
-                ),
+                plugin_name,
+                f"Could not calculate plugin hash for '{plugin_name}'. The plugin will not be loaded.",
             )
             blocked_plugins.add(plugin_name)
             continue
@@ -211,16 +255,10 @@ async def reconcile_db_with_filesystem(
             plugin_name,
             plugin_file_hash,
         )
-        await handle_incompatible_plugin(
+        await _hold_plugin(
             manager,
             build_blocked_plugin_hash_error(plugin_name, plugin_file_hash),
-            plugin_data_override=await build_plugin_record_data(
-                manager,
-                plugin_name,
-                package_audit=package_audit,
-                operation=OPERATION_PLUGIN_MANIFEST_EXTRACTION,
-                error_message="Reconciliation: Failed to extract plugin manifest (non-critical).",
-            ),
+            package_audit,
         )
     if blocked_plugins:
         active_on_disk_names -= blocked_plugins
@@ -238,21 +276,10 @@ async def reconcile_db_with_filesystem(
     active_on_disk = set(loaded_manifests.keys())
     uninspected_plugins = sorted(active_on_disk_names - active_on_disk)
     for plugin_name in uninspected_plugins:
-        compatibility = build_compatibility_info(
-            IncompatibilityReason.BROKEN_PLUGIN,
-            f"Could not inspect plugin '{plugin_name}' manifest. The plugin will not be loaded.",
-            {"plugin_name": plugin_name},
-            False,
-        )
-        await handle_incompatible_plugin(
+        await _hold_broken_plugin(
             manager,
-            PluginIncompatibleError(plugin_name, compatibility, plugin_class_name=None),
-            plugin_data_override=await build_plugin_record_data(
-                manager,
-                plugin_name,
-                operation=OPERATION_PLUGIN_MANIFEST_EXTRACTION,
-                error_message="Reconciliation: Failed to extract plugin manifest (non-critical).",
-            ),
+            plugin_name,
+            f"Could not inspect plugin '{plugin_name}' manifest. The plugin will not be loaded.",
         )
     step_started_ms = monotonic_ms()
     await process_manifest_dependency_and_loading(
@@ -272,6 +299,7 @@ async def reconcile_db_with_filesystem(
             record_state = record.get("state")
             if record_state != PLUGIN_STATE_ABSENT:
                 expected_present.add(name)
+    expected_present.difference_update(reserved_clone_targets)
     plugins_to_mark_absent, _ = compute_set_deltas(expected_present, present_on_disk_names)
     if plugins_to_mark_absent:
         logger.debug(

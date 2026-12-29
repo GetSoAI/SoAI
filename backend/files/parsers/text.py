@@ -4,16 +4,20 @@
 from __future__ import annotations
 
 import os
+from functools import partial
 from typing import TYPE_CHECKING, override
 
 from charset_normalizer import from_path
 
 from core.errors.exceptions import StateError, ValidationError
-from core.files.types import ParsedDocument
+from core.files.parse_execution import raise_if_parse_cancelled
+from core.files.types import ParsedDocument, ParseExecutionContext
 from core.filesystem.open_files import open_text
 from core.imports.availability import require_module
 from core.serialization.json_parsing import parse_json_value
+from core.text.utf8_budget import Utf8OutputBudget
 from core.types.json_value import coerce_json_dict
+from core.web.markdown_inline import code_fence
 from files.parsers.blocking_parser import BlockingParser
 
 if TYPE_CHECKING:
@@ -66,6 +70,15 @@ class IPYNBParser(BlockingParser):
 
     @override
     def parse_blocking(self, file_path: str) -> ParsedDocument:
+        return self._render_notebook(file_path, None)
+
+    @override
+    def _parse_context_blocking(self, context: ParseExecutionContext) -> ParsedDocument:
+        return self._render_notebook(context.source_path, context)
+
+    def _render_notebook(
+        self, file_path: str, context: ParseExecutionContext | None
+    ) -> ParsedDocument:
         def _as_text(value: JSONValue) -> str:
             if value is None:
                 return ""
@@ -80,24 +93,45 @@ class IPYNBParser(BlockingParser):
         if notebook is None:
             raise ValidationError("Invalid notebook format (expected JSON object)")
         content_parts: list[str] = []
-        cells = notebook.get("cells", [])
+        output_budget = Utf8OutputBudget(
+            context.maximum_output_bytes if context is not None else None,
+            "Notebook Markdown exceeds the conversion output limit.",
+        )
+
+        append_part = partial(output_budget.append, content_parts, separator=self.content_separator)
+
+        cells = notebook.get("cells")
         if not isinstance(cells, list):
             raise ValidationError("Invalid notebook format (cells must be a list)")
         for cell in cells:
+            if context is not None:
+                raise_if_parse_cancelled(context)
             cell_dict = coerce_json_dict(cell)
             if cell_dict is None:
                 raise ValidationError("Invalid notebook format (cell must be an object)")
             cell_type = cell_dict.get("cell_type", "")
             source = _as_text(cell_dict.get("source", []))
             if cell_type == "markdown":
-                content_parts.append(source)
+                append_part(source)
             elif cell_type == "code":
-                content_parts.append(f"```python\n{source}\n```")
+                fence = code_fence(source)
+                append_part(f"{fence}python\n{source}\n{fence}")
                 outputs = cell_dict.get("outputs", []) or []
                 if not isinstance(outputs, list):
                     raise ValidationError("Invalid notebook format (outputs must be a list)")
                 output_texts: list[str] = []
+                remaining = (
+                    None
+                    if output_budget.maximum_bytes is None
+                    else output_budget.maximum_bytes - output_budget.used_bytes
+                )
+                cell_budget = Utf8OutputBudget(remaining, output_budget.limit_message)
+
+                append_output = partial(cell_budget.append, output_texts, separator="\n")
+
                 for output in outputs:
+                    if context is not None:
+                        raise_if_parse_cancelled(context)
                     output_dict = coerce_json_dict(output)
                     if output_dict is None:
                         raise ValidationError("Invalid notebook format (output must be an object)")
@@ -105,25 +139,27 @@ class IPYNBParser(BlockingParser):
                     if output_type == "stream":
                         text = _as_text(output_dict.get("text", ""))
                         if text.strip():
-                            output_texts.append(text.strip())
+                            append_output(text.strip())
                     elif output_type in {"execute_result", "display_data"}:
                         data = coerce_json_dict(output_dict.get("data")) or {}
                         if "text/plain" in data:
                             text = _as_text(data.get("text/plain"))
                             if text.strip():
-                                output_texts.append(text.strip())
+                                append_output(text.strip())
                     elif output_type == "error":
                         ename = output_dict.get("ename", "Error")
                         evalue = output_dict.get("evalue", "")
                         traceback_lines = output_dict.get("traceback", [])
                         rendered_traceback = _as_text(traceback_lines).strip()
                         if rendered_traceback:
-                            output_texts.append(f"{ename}: {evalue}\n{rendered_traceback}")
+                            append_output(f"{ename}: {evalue}\n{rendered_traceback}")
                         else:
-                            output_texts.append(f"{ename}: {evalue}")
+                            append_output(f"{ename}: {evalue}")
                 if output_texts:
                     joined_output_texts = "\n".join(output_texts)
-                    content_parts.append(f"Output:\n```\n{joined_output_texts}\n```")
+                    fence = code_fence(joined_output_texts)
+                    append_part(f"Output:\n{fence}\n{joined_output_texts}\n{fence}")
             elif cell_type == "raw" and source.strip():
-                content_parts.append(f"```\n{source}\n```")
+                fence = code_fence(source)
+                append_part(f"{fence}\n{source}\n{fence}")
         return ParsedDocument(content=self._join_content(content_parts), metadata=metadata or None)

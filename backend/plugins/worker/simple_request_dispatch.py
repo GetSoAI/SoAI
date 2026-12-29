@@ -3,13 +3,13 @@
 
 from __future__ import annotations
 
-import inspect
-from collections.abc import Awaitable
 from typing import TYPE_CHECKING
 
 from core.errors.exceptions import ValidationError
+from core.models.discovery_snapshot import encode_model_discovery_result
 from core.models.remote_model_search_types import RemoteModelSearchResult
 from core.plugins.base_plugin import BasePlugin
+from core.plugins.persistent_runtime_truth import invoke_plugin_start
 from core.serialization.json import normalize_for_json
 from core.types.json import JSONDict, JSONValue
 from plugins.worker.payload_fields import (
@@ -42,7 +42,8 @@ async def dispatch_simple_plugin_call(
 ) -> JSONDict:
     result: SimplePluginCallResult
     if method == "call.discover_models":
-        result = await plugin.discover_models(read_model_map(payload, "existing_models"))
+        discovery = await plugin.discover_models(read_model_map(payload, "existing_models"))
+        result = encode_model_discovery_result(discovery)
     elif method == "call.get_status":
         result = await plugin.get_status()
     elif method == "call.get_available_variants":
@@ -54,7 +55,9 @@ async def dispatch_simple_plugin_call(
     elif method == "call.health_ping":
         result = await plugin.health_ping()
     elif method == "call.start":
-        result = await _await_bool(plugin.start())
+        result = await invoke_plugin_start(plugin.start)
+        if not isinstance(result, bool):
+            raise ValidationError("Plugin start result must be a boolean.")
     elif method == "call.start_with_model":
         result = await plugin.start_with_model(
             decode_model_context(
@@ -68,6 +71,10 @@ async def dispatch_simple_plugin_call(
         result = await plugin.cancel_task(
             read_worker_request_str_field(payload, "task_id"),
             decode_request_context(read_dict_field(payload, "context", label=WORKER_FIELD_LABEL)),
+        )
+    elif method == "call.get_windows_guest_plan":
+        result = await plugin.get_windows_guest_plan(
+            read_worker_request_str_field(payload, "backend_variant_id")
         )
     elif method == "call.cleanup_partial_installation":
         await plugin.cleanup_partial_installation()
@@ -109,13 +116,3 @@ async def dispatch_simple_plugin_call(
     else:
         raise ValidationError(f"Unsupported plugin worker method '{method}'.")
     return {"value": normalize_for_json(result)}
-
-
-async def _await_bool(value: bool | Awaitable[bool]) -> bool:
-    if inspect.isawaitable(value):
-        resolved = await value
-    else:
-        resolved = value
-    if not isinstance(resolved, bool):
-        raise ValidationError("Plugin start result must be a boolean.")
-    return resolved

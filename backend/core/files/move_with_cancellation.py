@@ -108,20 +108,16 @@ async def move_file_with_cancellation(
     chunk_size = max(1, int(chunk_size))
     cancellation_probe_interval = 0.005
 
-    def _raise_if_cancelled() -> None:
-        if token.thread_event.is_set():
-            raise TaskCancelledError(token.cancellation_id, token.cancellation_reason)
-
     target_committed = False
 
     def _blocking_copy() -> None:
         nonlocal target_committed
         temp_target: str | None = None
         try:
-            _raise_if_cancelled()
+            token.raise_if_cancelled()
             os.makedirs(normalize_filesystem_path(os.path.dirname(dst)), exist_ok=True)
             with open_binary(src, mode="rb") as src_file:
-                _raise_if_cancelled()
+                token.raise_if_cancelled()
                 descriptor, temp_target = allocate_atomic_temporary_file(
                     dst, file_mode=None, partial=True
                 )
@@ -133,7 +129,7 @@ async def move_file_with_cancellation(
                 with dst_file:
                     chunks_written = 0
                     while True:
-                        _raise_if_cancelled()
+                        token.raise_if_cancelled()
                         chunk = src_file.read(chunk_size)
                         if not chunk:
                             break
@@ -191,7 +187,7 @@ async def move_file_with_cancellation(
             retain_resources_until_complete=True,
             on_cancel=_cancel_copy,
         )
-        _raise_if_cancelled()
+        token.raise_if_cancelled()
     except TaskCancelledError as exception:
         if target_committed:
             raise MoveFileCommittedAfterCancellationError(

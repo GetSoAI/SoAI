@@ -67,21 +67,8 @@ async def orchestrator_invariant_monitor_loop(
                         cycle_type,
                         value=int(count),
                     )
-            capacity_snapshot = await capacity.get_status_snapshot()
-            plugin_names = [
-                name
-                for name, value in capacity_snapshot.items()
-                if name and isinstance(value, dict)
-            ]
-            for plugin_name in plugin_names:
-                plugin_state = capacity_snapshot.get(plugin_name)
-                if not isinstance(plugin_state, dict):
-                    continue
-                capacity_active = plugin_state.get("active")
-                if not isinstance(capacity_active, int):
-                    continue
-                active_count = await active_inferences.get_active_task_count(plugin_name)
-                plugin_delta = int(capacity_active) - int(active_count)
+            for plugin_name, (occupied, owned) in capacity.get_plugin_lease_counts().items():
+                plugin_delta = occupied - owned
                 if metrics is not None:
                     metrics.set_gauge(
                         *ORCHESTRATOR_GAUGE_INVARIANT_PLUGIN_ACTIVE_DELTA,
@@ -92,11 +79,12 @@ async def orchestrator_invariant_monitor_loop(
                     if metrics is not None:
                         metrics.increment_counter(*ORCHESTRATOR_COUNTER_INVARIANT_VIOLATION)
                     logger.warning(
-                        "Invariant violation: plugin '%s' active delta=%s (capacity_active=%s active_inferences=%s).",
+                        "Invariant violation: plugin '%s' active delta=%s (capacity_active=%s owned_slots=%s active_inferences=%s).",
                         plugin_name,
                         plugin_delta,
-                        capacity_active,
-                        active_count,
+                        occupied,
+                        owned,
+                        await active_inferences.get_active_task_count(plugin_name),
                     )
         except RECOVERABLE_EXCEPTIONS as exception:
             log_handled_exception(

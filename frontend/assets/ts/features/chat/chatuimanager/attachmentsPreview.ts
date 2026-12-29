@@ -1,6 +1,7 @@
 /* SoAI - Chat feature attachments preview [frontend/assets/ts/features/chat/chatuimanager/attachmentsPreview.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { dom } from '@core/dom/dom.ts';
 import { buildWebuiConversationAttachmentContentPath } from '@core/api/endpoints/webuiConversationPaths.ts';
 import { serializeSoaiPathContentPart } from '@core/api/contracts/webuiSoaiPathSerialization.ts';
 import { isArray, isNonNegativeInteger, isString } from '@core/typeGuards.ts';
@@ -8,25 +9,25 @@ import { i18n } from '@core/i18n/index.ts';
 import { syncSpeechAttachmentGuidance } from '@features/chat/chatuimanager/speechAttachmentGuidance.ts';
 import { toTrimmedStringOrNull } from '@core/normalize.ts';
 import { classifyFileBrowserMimeType } from '@core/fileexplorerbrowser/mediaClassification.ts';
+import { serverEpochMs } from '@core/time/clock.ts';
 import { stableJsonStringify } from '@core/serialization/json.ts';
 import { EMPTY_UI_HTML, uiAttr, uiHtml, uiText } from '@core/security/uiHtml.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
 import { CHAT_ACTIONS } from '@features/chat/chatActionIds.ts';
 import { CHAT_ICON_SIZE_SM } from '@features/chat/chatConstants.ts';
 import { resolvePhysicalAttachmentPreviewUrl } from '@features/chat/attachments/physicalAttachmentPreviewUrl.ts';
-import { prepareAttachmentThumbnailLifecycles } from '@features/chat/attachments/chatImageLoadLifecycle.ts';
 import { resolveDraftAttachmentIconName, resolveDraftAttachmentStatusLabel } from '@features/chat/attachments/draftAttachmentPresentation.ts';
 import { appendPhysicalAttachmentProviderStatus } from '@features/chat/attachments/physicalAttachmentProviderStatus.ts';
-import { reconcileAttachmentPreview, type AttachmentPreviewEntry } from '@features/chat/chatuimanager/attachmentPreviewReconciler.ts';
+import { updateDraftPreview } from '@features/chat/chatuimanager/draftPreview.ts';
 import { renderKnowledgeRows } from '@features/chat/chatuimanager/attachmentPreviewKnowledgeRows.ts';
-import { getElement, setElementVisibility } from '@features/chat/chatuimanager/dom.ts';
-import { buildChatFilePreviewItemDocumentMarkup } from '@features/chat/chatuimanager/filePreviewItemDocumentMarkup.ts';
+import { getElement } from '@features/chat/chatuimanager/dom.ts';
+import { buildChatFilePreviewItemDocumentMarkup, renderDraftFileRemoval } from '@features/chat/chatuimanager/filePreviewItemDocumentMarkup.ts';
 import { isSoaiPathDraftRecord, requireSoaiPathDraftRecordVirtualPath, resolveSoaiPathDraftRecordMediaMetadata, resolveSoaiPathDraftRecordRootFingerprint } from '@features/chat/attachments/soaiPathDraftRecords.ts';
 import { knowledgeSummaryMatchesIngestion } from '@features/chat/knowledgeAttachmentPresentation.ts';
 import type { InlineMediaOpenAction } from '@features/chat/message/enhancers/inlineMultimediaCardTypes.ts';
 import { renderChatMultimediaPreviewActionAttributes, resolveChatMultimediaPreviewSourceReferenceForUrl } from '@features/chat/message/multimediaPreviewDataset.ts';
 import type { ChatAttachment } from '@features/chat/ChatTypes.ts';
-import type { ChatUIManagerContext } from '@features/chat/chatuimanager/types.ts';
+import type { ChatUIManagerContext, DraftPreviewEntry } from '@features/chat/chatuimanager/types.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 
 const resolvePhysicalAttachmentMediaMetadata = (attachment: ChatAttachment): { contentType: string | null; contentLength: number | null } => {
@@ -87,14 +88,14 @@ const resolveDraftAttachmentOpenAttributes = (context: ChatUIManagerContext, att
         const previewUrl = buildWebuiConversationAttachmentContentPath(conversationId, attachmentId, false);
         const downloadUrl = buildWebuiConversationAttachmentContentPath(conversationId, attachmentId, true);
         const contentLength = isNonNegativeInteger(attachment.sizeBytes) ? attachment.sizeBytes : isNonNegativeInteger(attachment.size) ? attachment.size : 0;
-        return uiHtml` data-action="${uiAttr(CHAT_ACTIONS.OPEN_SOAI_FILE_PREVIEW)}" data-soai-file-conversation-id="${uiAttr(conversationId)}" data-soai-file-preview-type="${uiAttr(previewType)}" data-soai-file-preview-url="${uiAttr(previewUrl)}" data-soai-file-download-url="${uiAttr(downloadUrl)}" data-soai-file-title="${uiAttr(attachment.name)}" data-soai-file-content-type="${uiAttr(contentType)}" data-soai-file-content-length="${uiAttr(contentLength)}"`;
+        return uiHtml` data-action="${uiAttr(CHAT_ACTIONS.OPEN_SOAI_FILE_PREVIEW)}" data-soai-attachment-id="${uiAttr(attachmentId)}" data-soai-file-conversation-id="${uiAttr(conversationId)}" data-soai-file-preview-type="${uiAttr(previewType)}" data-soai-file-preview-url="${uiAttr(previewUrl)}" data-soai-file-download-url="${uiAttr(downloadUrl)}" data-soai-file-title="${uiAttr(attachment.name)}" data-soai-file-content-type="${uiAttr(contentType)}" data-soai-file-content-length="${uiAttr(contentLength)}"`;
     }
     return imageActionAttributes.html.length > 0 ? imageActionAttributes : undefined;
 };
 
 const renderImageAttachmentMedia = (context: ChatUIManagerContext, attachment: ChatAttachment, statusKey: ChatAttachment['parseStatus'], previewUrl: string | null, iconName: IconName): { markup: TrustedHtml; actionAttributes: TrustedHtml } => {
     const icon = context.dependencies.getCachedIcon(iconName, { size: 20, strokeWidth: 1.5 });
-    const loadingOverlay = statusKey === 'processing' ? uiHtml`<span class="file-preview-image-loading" aria-hidden="true"><span class="loading-spinner file-preview-image-spinner" aria-hidden="true"></span></span>` : EMPTY_UI_HTML;
+    const loadingOverlay = statusKey === 'processing' ? uiHtml`<span class="file-preview-image-loading" data-presence data-presence-atomic data-presence-visual-only aria-hidden="true"><span class="loading-spinner file-preview-image-spinner" aria-hidden="true"></span></span>` : EMPTY_UI_HTML;
     if (previewUrl !== null) {
         const srcValue = context.dependencies.sanitizer.image(previewUrl);
         if (srcValue) {
@@ -111,73 +112,25 @@ const renderImageAttachmentMedia = (context: ChatUIManagerContext, attachment: C
     };
 };
 
-const renderOverflowRow = (context: ChatUIManagerContext, hiddenCount: number): AttachmentPreviewEntry => {
-    const labelText = i18n.plural('chat.attachments.overflowHidden', hiddenCount, { count: hiddenCount });
-    const showMoreLabel = i18n.t('chat.attachments.showMore');
-    const icon = context.dependencies.getCachedIcon('ellipsis', CHAT_ICON_SIZE_SM);
-    return {
-        id: 'attachment-overflow',
-        html: uiHtml`<button type="button" class="file-preview-item document chat-attachment-summary-card--overflow glass-surface-light glass-surface--bordered glass-surface--rounded" data-action="${uiAttr(CHAT_ACTIONS.OPEN_ATTACH_MODAL)}" data-hidden-attachment-count="${uiAttr(hiddenCount)}" aria-label="${uiAttr(labelText)}" data-tooltip="${uiAttr(labelText)}"><span class="file-preview-leading-icon" aria-hidden="true">${icon}</span><span class="file-info"><span dir="auto" class="file-name">${uiText(labelText)}</span><span class="file-status"><span class="u-truncate">${uiText(showMoreLabel)}</span></span></span></button>`
-    };
-};
-
-const previewEntriesFitOneRow = (preview: HTMLElement): boolean => {
-    const elements = Array.from(preview.children).filter((child): child is HTMLElement => child instanceof HTMLElement);
-    const first = elements[0];
-    if (first === undefined) {
-        return true;
-    }
-    const firstTop = first.offsetTop;
-    return elements.every((element) => Math.abs(element.offsetTop - firstTop) <= 1);
-};
-
-const reconcileResponsiveAttachmentPreview = (context: ChatUIManagerContext, preview: HTMLElement, allEntries: readonly AttachmentPreviewEntry[]): void => {
-    let visibleCount = allEntries.length;
-    let thumbnailsChanged = false;
-    const detached = new Map<string, HTMLElement>();
-    while (visibleCount >= 0) {
-        const hiddenCount = allEntries.length - visibleCount;
-        const visibleEntries = allEntries.slice(0, visibleCount);
-        const entries = hiddenCount > 0 ? [...visibleEntries, renderOverflowRow(context, hiddenCount)] : visibleEntries;
-        thumbnailsChanged = reconcileAttachmentPreview(context, preview, entries, detached).thumbnailsChanged || thumbnailsChanged;
-        if (previewEntriesFitOneRow(preview) || visibleCount === 0) {
-            break;
-        }
-        visibleCount -= 1;
-    }
-
-    if (thumbnailsChanged) {
-        prepareAttachmentThumbnailLifecycles(preview);
-    }
-};
-
 function updateAttachmentsPreview(context: ChatUIManagerContext): void {
     const preview = getElement(context, 'preview');
     if (!preview) {
         return;
     }
+    if (context.dependencies.session.privateDraft?.()) return updateDraftPreview(context);
     context.dependencies.drafts.refreshDraftKnowledgeAttachments();
 
     const ingestion = context.dependencies.drafts.getRagIngestionStatus();
     const knowledgeRows = renderKnowledgeRows(context);
     const ingestionHasAuthoritativeRow = ingestion ? (context.dependencies.drafts.getDraftKnowledgeAttachments()?.some((summary) => knowledgeSummaryMatchesIngestion(summary, ingestion)) ?? false) : false;
     const showIngestion = Boolean(ingestion && (ingestion.state === 'running' || ingestion.state === 'paused' || ingestion.state === 'submitted') && !ingestionHasAuthoritativeRow);
-    const hasKnowledgeRow = knowledgeRows.length > 0;
 
     const attachments = context.dependencies.drafts.getAttachments();
-    syncSpeechAttachmentGuidance(context, preview, attachments ?? []);
-    const hasAttachments = isArray(attachments) && attachments.length > 0;
-    if (!hasAttachments && !showIngestion && !hasKnowledgeRow) {
-        reconcileAttachmentPreview(context, preview, []);
-        setElementVisibility(context, 'preview', false);
-        return;
-    }
-
-    const removeLabel = i18n.t('chat.attachments.removeTooltip');
-    const removeAction = CHAT_ACTIONS.REMOVE_ATTACHED_FILE;
+    const items = dom.resolve('.chat-draft-items', preview);
+    if (items instanceof HTMLElement) syncSpeechAttachmentGuidance(context, items, attachments ?? []);
     const removeIcon = context.dependencies.getCachedIcon('close', { size: 12, strokeWidth: 2.2 });
 
-    const attachmentRows: AttachmentPreviewEntry[] = [];
+    const attachmentRows: DraftPreviewEntry[] = [];
     const previewAttachments = isArray(attachments) ? [...attachments].reverse() : [];
     for (const attachment of previewAttachments) {
         if (!attachment) {
@@ -192,48 +145,31 @@ function updateAttachmentsPreview(context: ChatUIManagerContext): void {
             continue;
         }
 
-        const isSoaiPathLink = isSoaiPathDraftRecord(attachment.soaiPathRecord);
+        const record = attachment.soaiPathRecord;
+        const soaiPath = isSoaiPathDraftRecord(record) ? record : null;
+        const isSoaiPathLink = soaiPath !== null;
         const iconName = resolveDraftAttachmentIconName(attachment);
+        const baseStatusLabel = attachment.statusCheckUnavailable === true ? i18n.t('chat.attachments.status.checkUnavailable') : attachment.state === 'unused' ? i18n.t('chat.attachments.unavailableReupload') : isSoaiPathLink && !attachment.isImage ? i18n.t('chat.attachments.status.soaiPathLink') : resolveDraftAttachmentStatusLabel(statusKey);
 
-        if (attachment.isImage) {
-            const media = renderImageAttachmentMedia(context, attachment, statusKey, resolvePhysicalAttachmentPreviewUrl(context.dependencies.session.getCurrentConversationId(), attachment), iconName);
-            const baseStatusLabel = resolveDraftAttachmentStatusLabel(statusKey);
-            const statusLabel = isSoaiPathLink ? baseStatusLabel : appendPhysicalAttachmentProviderStatus(attachment, baseStatusLabel);
-            const removeButtonMarkup = uiHtml`<button type="button" class="remove-file-btn" data-action="${uiAttr(removeAction)}" data-file-id="${uiAttr(attachment.id)}" aria-label="${uiAttr(removeLabel)}" data-tooltip="${uiAttr(removeLabel)}">${removeIcon}</button>`;
-            attachmentRows.push({
-                id: `attachment:${attachment.id}`,
-                html: buildChatFilePreviewItemDocumentMarkup({
-                    leadingVisualMarkup: media.markup,
-                    interactiveBodyAttributesMarkup: resolveDraftAttachmentOpenAttributes(context, attachment, media.actionAttributes),
-                    interactiveBodyLabel: attachment.name,
-                    nameHtml: uiText(attachment.name),
-                    statusHtml: uiText(statusLabel),
-                    showSpinner: false,
-                    actionButtonMarkup: removeButtonMarkup,
-                    soaiPathLink: isSoaiPathLink
-                })
-            });
-            continue;
-        }
-
-        const baseStatusLabel = isSoaiPathLink ? i18n.t('chat.attachments.status.soaiPathLink') : statusKey === 'ready' ? i18n.t('chat.attachments.status.ready') : statusKey === 'processing' ? i18n.t('chat.attachments.status.processing') : i18n.t('chat.attachments.status.error');
+        const media = attachment.isImage ? renderImageAttachmentMedia(context, attachment, statusKey, resolvePhysicalAttachmentPreviewUrl(context.dependencies.session.getCurrentConversationId(), attachment), iconName) : null;
         const statusLabel = isSoaiPathLink ? baseStatusLabel : appendPhysicalAttachmentProviderStatus(attachment, baseStatusLabel);
-        const removeButtonMarkup = uiHtml`<button type="button" class="remove-file-btn" data-action="${uiAttr(removeAction)}" data-file-id="${uiAttr(attachment.id)}" aria-label="${uiAttr(removeLabel)}" data-tooltip="${uiAttr(removeLabel)}">${removeIcon}</button>`;
         attachmentRows.push({
             id: `attachment:${attachment.id}`,
+            addedAtMs: attachment.draftAddedAtMs ?? attachment.createdAtMs ?? soaiPath?.contentPart.resolvedAtMs ?? 0,
             html: buildChatFilePreviewItemDocumentMarkup({
-                leadingVisualMarkup: renderLeadingIcon(context, iconName),
-                interactiveBodyAttributesMarkup: resolveDraftAttachmentOpenAttributes(context, attachment, EMPTY_UI_HTML),
+                leadingVisualMarkup: media?.markup ?? renderLeadingIcon(context, iconName),
+                interactiveBodyAttributesMarkup: resolveDraftAttachmentOpenAttributes(context, attachment, media?.actionAttributes ?? EMPTY_UI_HTML),
                 interactiveBodyLabel: attachment.name,
                 nameHtml: uiText(attachment.name),
                 statusHtml: uiText(statusLabel),
-                showSpinner: statusKey === 'processing',
-                actionButtonMarkup: removeButtonMarkup,
+                showSpinner: media === null && statusKey === 'processing' && attachment.statusCheckUnavailable !== true,
+                actionButtonMarkup: renderDraftFileRemoval(attachment.id, removeIcon),
                 soaiPathLink: isSoaiPathLink
             })
         });
     }
 
+    const ingestionId = ingestion?.clientBatchId ? `knowledge-client:${ingestion.clientBatchId}` : `knowledge-ingestion:${context.dependencies.session.getCurrentConversationId() ?? 'active'}`;
     const ingestionRow =
         showIngestion && ingestion
             ? (() => {
@@ -261,9 +197,10 @@ function updateAttachmentsPreview(context: ChatUIManagerContext): void {
                   const cancelLabel = i18n.t('chat.ingestion.cancel');
                   const cancelAction = CHAT_ACTIONS.CANCEL_RAG_INGESTION;
                   const cancelIcon = context.dependencies.getCachedIcon('stop', CHAT_ICON_SIZE_SM);
-                  const cancelButtonMarkup = uiHtml`<button type="button" class="remove-file-btn" data-action="${uiAttr(cancelAction)}" aria-label="${uiAttr(cancelLabel)}" data-tooltip="${uiAttr(cancelLabel)}">${cancelIcon}</button>`;
+                  const cancelButtonMarkup = uiHtml`<button type="button" class="ui-round-button ui-round-button--delete remove-file-btn" data-action="${uiAttr(cancelAction)}" aria-label="${uiAttr(cancelLabel)}" data-tooltip="${uiAttr(cancelLabel)}">${cancelIcon}</button>`;
                   return {
-                      id: ingestion.clientBatchId ? `knowledge-client:${ingestion.clientBatchId}` : `knowledge-ingestion:${context.dependencies.session.getCurrentConversationId() ?? 'active'}`,
+                      addedAtMs: context.state.draftAttachmentEntries.find((entry) => entry.id === ingestionId)?.addedAtMs ?? serverEpochMs(),
+                      id: ingestionId,
                       html: buildChatFilePreviewItemDocumentMarkup({
                           leadingVisualMarkup: renderLeadingIcon(context, 'file-database'),
                           nameHtml: uiText(title),
@@ -276,14 +213,8 @@ function updateAttachmentsPreview(context: ChatUIManagerContext): void {
             : null;
 
     const allEntries = ingestionRow === null ? [...attachmentRows, ...knowledgeRows] : [...attachmentRows, ingestionRow, ...knowledgeRows];
-    if (allEntries.length === 0) {
-        reconcileAttachmentPreview(context, preview, []);
-        setElementVisibility(context, 'preview', false);
-        return;
-    }
-
-    setElementVisibility(context, 'preview', true);
-    reconcileResponsiveAttachmentPreview(context, preview, allEntries);
+    context.state.draftAttachmentEntries = allEntries;
+    updateDraftPreview(context);
 }
 
 export { updateAttachmentsPreview };

@@ -25,7 +25,6 @@ async def backend_update_application_ready(
         runtime.shutdown_event.is_set()
         or runtime.system_stop_event.is_set()
         or runtime.repair_plane
-        or runtime.restart_pending.is_set()
         or manager.lifecycle.disabled
     ):
         return False

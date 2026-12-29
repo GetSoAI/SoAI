@@ -1,0 +1,146 @@
+/* SoAI - Shared configuration library collections, rows and toolbars [frontend/assets/css/components/modals/configuration-library.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer components {
+    .ui-collection-grid.configuration-library-list {
+        gap: var(--space-2);
+        place-content: start stretch;
+        place-items: stretch;
+    }
+
+    :where(.configuration-library-row) {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        padding: var(--space-4);
+        border-radius: var(--border-radius);
+    }
+
+    .configuration-library-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-3);
+        border: var(--border-width-1) solid var(--glass-border-subtle);
+    }
+
+    .configuration-library-row:is(.checkerboard-light, .checkerboard-dark)::before {
+        background-color: transparent;
+    }
+
+    .configuration-library-row:hover {
+        --checkerboard-surface: var(--glass-surface-interactive-hover);
+        --glass-surface-bg: var(--glass-surface-interactive-hover);
+    }
+
+    .configuration-library-row .collection-list-item-main {
+        flex: 1 1 auto;
+        align-self: flex-start;
+        min-width: 0;
+    }
+
+    .configuration-library-row .collection-list-item-title {
+        margin: 0;
+        overflow-wrap: anywhere;
+        font-size: var(--font-size-base);
+    }
+
+    .configuration-library-row .collection-list-item-meta {
+        margin-block: var(--space-1) var(--space-2);
+        color: var(--text-secondary);
+        font-size: var(--font-size-xs);
+    }
+
+    .configuration-library-row-actions {
+        display: flex;
+        align-items: center;
+        align-self: flex-start;
+        flex: 0 0 auto;
+        flex-direction: column;
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        gap: var(--space-1);
+        width: var(--control-round-button-size);
+        min-width: var(--control-round-button-size);
+    }
+
+    .configuration-library-row-actions > .ui-round-button--settings {
+        --ui-round-button-surface: var(--control-round-button-close-bg);
+    }
+
+    .configuration-library {
+        container-type: inline-size;
+        display: grid;
+        gap: var(--space-4);
+        min-width: 0;
+    }
+
+    .configuration-library-toolbar {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: var(--control-action-gap);
+    }
+
+    .configuration-library-toolbar > .searchbar-container {
+        flex: 1 1 12rem;
+        min-width: 0;
+    }
+
+    .configuration-library-toolbar > .configuration-actions {
+        display: flex;
+        flex: 0 0 auto;
+        align-items: center;
+        flex-direction: row;
+        flex-wrap: nowrap;
+        gap: var(--control-action-gap);
+        width: auto;
+        min-height: 0;
+        margin: 0;
+    }
+
+    .configuration-library-utility {
+        display: flex;
+        gap: var(--space-3);
+        align-items: center;
+        justify-content: space-between;
+        margin-block-start: var(--space-2);
+        padding: var(--space-4);
+        border-radius: var(--border-radius);
+    }
+
+    .configuration-library-utility p {
+        margin-block: var(--space-1) 0;
+        margin-inline: 0;
+        color: var(--text-secondary);
+        font-size: var(--font-size-sm);
+    }
+
+    @container ui-viewport (width <= 640px) {
+        .configuration-library-utility {
+            align-items: stretch;
+            flex-direction: column;
+        }
+
+        .configuration-library-utility .ui-button {
+            width: 100%;
+        }
+
+        .configuration-library-toolbar {
+            align-items: stretch;
+            flex-direction: column;
+        }
+
+        .configuration-library-toolbar > .searchbar-container {
+            flex-basis: auto;
+        }
+
+        .configuration-library-toolbar > .configuration-actions {
+            width: 100%;
+        }
+
+        .configuration-library-toolbar > .configuration-actions > .ui-button {
+            flex: 1 1 auto;
+        }
+    }
+}

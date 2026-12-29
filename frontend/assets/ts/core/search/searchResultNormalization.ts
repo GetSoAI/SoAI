@@ -1,9 +1,11 @@
 /* SoAI - Shared search result normalization [frontend/assets/ts/core/search/searchResultNormalization.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { resolveStudioTitle } from '@core/studio/presentation.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { toTrimmedStringOrNull } from '@core/normalize.ts';
 import { formatPositiveEpochMsMinuteWithFallback } from '@core/primitives/dateTime.ts';
+import { isModelInManagementInventory } from '@core/models/modelIdentity.ts';
 import { buildCpuDeviceResult, buildGpuDeviceResult, buildNetworkDeviceResult, buildVolumeDeviceResult } from '@core/search/searchDeviceItems.ts';
 import type { SearchResultConversationResponse, SearchResultDeviceResponse, SearchResultModelResponse, SearchResultPluginResponse, SearchResultPromptResponse, SearchResultsResponse } from '@core/api/contracts/searchContracts.ts';
 import type { SearchItem } from '@core/search/searchTypes.ts';
@@ -53,9 +55,9 @@ const buildPromptSearchDescription = (modifiedValue: JsonValue | null | undefine
 };
 
 const normalizeModelForIndex = (model: JsonValue | null | undefined): SearchItem | null => {
-    if (!isJsonObject(model)) return null;
+    if (!isJsonObject(model) || !isModelInManagementInventory(model)) return null;
     const modelType = toTrimmedStringOrNull(model['type']);
-    const id = toSearchIdString(model['universalId']) || (modelType === 'virtual' ? toSearchIdString(model['id']) || toSearchIdString(model['name']) : null);
+    const id = toSearchIdString(model[modelType === 'virtual' ? 'name' : 'universalId']);
     if (!id) return null;
     const displayName = toTrimmedStringOrNull(model['displayName']) || toTrimmedStringOrNull(model['name']);
     if (!displayName) return null;
@@ -64,7 +66,7 @@ const normalizeModelForIndex = (model: JsonValue | null | undefined): SearchItem
         id,
         name: displayName,
         description: buildModelSearchDescription(model['description'], model['plugin'] ?? model['provider'] ?? model['source']),
-        type: 'models',
+        type: modelType === 'virtual' ? 'virtual' : 'models',
         category: 'models',
         plugin: toTrimmedStringOrNull(model['plugin']) || '',
         status: stateValue ? String(stateValue).toUpperCase() : model['isLoaded'] === true ? 'LOADED' : model['available'] === true ? 'AVAILABLE' : 'UNKNOWN'
@@ -164,7 +166,15 @@ const normalizeRemoteResults = (payload: SearchResultsResponse | null): SearchIt
             icon: 'prompt'
         }))
         .filter((entry) => Boolean(entry.id && entry.name));
-    return [...plugins, ...models, ...devices, ...conversations, ...prompts];
+    const studioTasks = (payload.studioTasks ?? []).map((job): SearchItem => ({
+        id: job.taskId,
+        name: resolveStudioTitle(job.title, job.operation),
+        description: null,
+        icon: 'studio',
+        type: 'studio',
+        category: 'studio'
+    }));
+    return [...plugins, ...models, ...devices, ...conversations, ...prompts, ...studioTasks];
 };
 
 const extractCollection = (value: JsonValue | null | undefined): (JsonValue | null)[] => {

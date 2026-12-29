@@ -4,7 +4,6 @@
 import type { AppLifecycleInstance, BackendReadyOptions, DetachedParameters } from '@app/entrypoints/types.ts';
 import { ensureBackendReady, type BackendReadyResult } from '@core/backendReady.ts';
 import { clearActiveWallpaperReadiness } from '@core/backgroundtasks/wallpaperReadiness.ts';
-import { resolveDesktopLauncherBootHandoff } from '@core/desktophost/desktopLauncher.ts';
 import { bootstrap, finalizePreloader } from '@app/bootstrap/bootstrap.ts';
 import { ensureBootstrapCore } from '@app/bootstrap/stages/bootstrapCore.ts';
 import { initializeCoreServices } from '@app/bootstrap/stages/initializeCoreServices.ts';
@@ -20,19 +19,11 @@ import { isFunction, isObject, isString } from '@core/typeGuards.ts';
 import { windowIdentity } from '@core/runtime/windowIdentity.ts';
 import { preloadCommonIcons } from '@core/ui/icons/iconservice/public.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
-import { getElementByIdStrict, getEventHub, getGlobalScope, getLocation, requireDocument } from '@core/environment/public.ts';
+import { getElementByIdStrict, getEventHub, getLocation, requireDocument } from '@core/environment/public.ts';
 import { dom } from '@core/dom/dom.ts';
 import { getScrollModule } from '@core/scroll.ts';
 import { initializeServerTimeClock } from '@core/time/serverTimeClock.ts';
 import { getFocusedPageContent } from '@core/pagepanes/dom.ts';
-
-const resolveGlobalScope = (): typeof globalThis => {
-    const scope = getGlobalScope();
-    if (!isObject(scope)) {
-        throw new Error('Global scope is not available for app entry points');
-    }
-    return scope;
-};
 
 const isAppLifecycleInstance = <T>(value: T): value is T & AppLifecycleInstance => {
     if (!isObject(value)) return false;
@@ -102,13 +93,6 @@ const localizeStaticHtmlElements = (): void => {
         if (target) target.setAttribute(attribute, value);
     };
 
-    const preloaderText = dom.resolve('.page-preloader-text', doc);
-    if (preloaderText) preloaderText.textContent = i18n.t('app.preloader.loading');
-    const preloaderStatus = dom.resolve('.page-preloader-status', doc);
-    if (preloaderStatus) preloaderStatus.textContent = resolveDesktopLauncherBootHandoff()?.status || i18n.t('app.preloader.starting');
-    const preloaderLogo = dom.resolve('.page-preloader-logo', doc);
-    if (preloaderLogo) preloaderLogo.setAttribute('alt', i18n.t('app.preloader.logoAlt'));
-
     setText('#restart-message', i18n.t('restartOverlay.messages.pleaseWait'));
     setText('#restart-description', i18n.t('restartOverlay.descriptions.generic'));
     setAttribute('#hamburger-menu', 'aria-label', i18n.t('header.actions.toggleMenu'));
@@ -129,18 +113,11 @@ const localizeStaticHtmlElements = (): void => {
         const target = dom.resolve('#settings-button', doc);
         if (target instanceof HTMLElement) setTooltipText(target, i18n.t('header.actions.openSettings'));
     }
-    setText('#goto-settings', i18n.t('header.menu.settings'));
-    setText('#goto-power', i18n.t('header.menu.power'));
-    setText('#goto-logs', i18n.t('header.menu.logs'));
-    setText('#goto-updates', i18n.t('header.menu.updates'));
-    setText('#goto-about', i18n.t('header.menu.about'));
-    setText('#settings-logout', i18n.t('header.menu.logout'));
     setAttribute('#user-button', 'aria-label', i18n.t('header.actions.openUserMenu'));
     {
         const target = dom.resolve('#user-button', doc);
         if (target instanceof HTMLElement) setTooltipText(target, i18n.t('header.actions.openUserMenu'));
     }
-    setText('#logout', i18n.t('header.menu.logout'));
     setAttribute('#clock-button', 'aria-label', i18n.t('header.actions.toggleClockFormat'));
     {
         const target = dom.resolve('#clock-button', doc);
@@ -199,4 +176,4 @@ const ensureEntrypointBootstrapBase = async (): Promise<void> => {
     bootstrap.start();
 };
 
-export { detachedParameters, ensureCommonIconsPreloaded, ensureEntrypointBootstrapBase, ensureLanguageInitialized, isAppLifecycleInstance, initializeScrollModule, localizeStaticHtmlElements, renderDetachedError, requireAppLifecycle, resolveGlobalScope, waitForDomReady, waitForWindowLoad, whenBackendReady };
+export { detachedParameters, ensureCommonIconsPreloaded, ensureEntrypointBootstrapBase, ensureLanguageInitialized, isAppLifecycleInstance, initializeScrollModule, localizeStaticHtmlElements, renderDetachedError, requireAppLifecycle, waitForDomReady, waitForWindowLoad, whenBackendReady };

@@ -3,33 +3,38 @@
 
 @layer layout {
     .sidebar {
-        --sidebar-width-expanded: var(--sidebar-width);
         --sidebar-width-collapsed: var(--sidebar-collapsed-width);
         --sidebar-icon-rail: calc(var(--sidebar-width-collapsed) - var(--sidebar-border-inline-total-width));
         --sidebar-logo-height: 85px;
-        --sidebar-menu-gap: var(--space-15);
-        --sidebar-item-padding-y: var(--space-05);
-        --sidebar-item-min-height: 42px;
+        --sidebar-menu-gap: var(--control-action-gap);
         --sidebar-label-inline-end-space: var(--space-6);
-        --sidebar-active-rail-height: 0;
-        --sidebar-active-rail-opacity: 0;
-        --sidebar-active-rail-y: 0;
         position: fixed;
-        top: var(--layout-top-offset);
+        top: 0;
+        padding-block-start: var(--layout-top-offset);
         inset-inline-start: 0;
         bottom: 0;
         width: var(--sidebar-width-collapsed);
         display: flex;
         flex-direction: column;
         background: var(--glass-surface-darker);
+        background-image: var(--surface-raised-top-background), var(--surface-raised-bottom-background);
+        background-size: 100% var(--header-height);
+        background-position:
+            center top,
+            center bottom;
+        background-repeat: no-repeat;
         border-inline-end: var(--sidebar-border-inline-end-width) solid var(--glass-border-strong);
         border-inline-start: var(--sidebar-border-inline-start-width) solid transparent;
-        box-shadow: var(--glass-shadow-base);
+        box-shadow: var(--sidebar-edge-shadow);
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
         z-index: calc(var(--z-modal) - 1);
         overflow: hidden;
-        transition: width var(--transition-normal);
+        transition:
+            width var(--transition-sidebar),
+            box-shadow var(--transition-normal),
+            border-color var(--transition-normal),
+            visibility var(--transition-sidebar);
         user-select: none;
     }
 
@@ -57,7 +62,7 @@
     }
 
     .sidebar-header {
-        height: var(--sidebar-logo-height);
+        height: calc(var(--sidebar-logo-height) - var(--space-2));
         display: flex;
         align-items: center;
         justify-content: center;
@@ -81,7 +86,6 @@
         width: auto;
         object-fit: contain;
         opacity: 0;
-        transition: opacity var(--duration-050) var(--ease-in-out);
     }
 
     .sidebar-logo[data-visible='true'] {
@@ -103,35 +107,53 @@
     .sidebar-version-container {
         padding: 0 var(--space-3);
         margin: 0 0 var(--space-15);
-        display: flex;
-        flex-direction: column;
-        gap: 0;
-        align-items: center;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        justify-items: center;
         flex-shrink: 0;
         width: 100%;
+        block-size: var(--space-3);
     }
 
     .sidebar-version-container span {
         display: block;
-        color: var(--text-muted);
+        grid-area: 1 / 1;
+        color: var(--text-tertiary);
         white-space: nowrap;
         font-size: calc(var(--font-size-micro) * 0.9);
         letter-spacing: var(--tracking-01em);
+        transition: opacity var(--transition-sidebar);
     }
 
     .sidebar .sidebar-icon-button {
         transform: translateX(calc(var(--sidebar-button-alignment-offset-x) * var(--dir-sign)));
     }
 
-    .sidebar:not(.is-collapsed) .sidebar-version-small {
-        display: none;
+    .sidebar:not(.is-collapsed) .sidebar-version-small,
+    .sidebar.is-collapsed .sidebar-version-large {
+        opacity: 0;
     }
 
-    .sidebar.is-collapsed .sidebar-version-large {
-        display: none;
+    @container ui-viewport (width > 1024px) and (height > 768px) {
+        .header {
+            --header-surface-inset-inline-start: var(--sidebar-collapsed-width);
+            --header-sidebar-shadow: var(--sidebar-edge-inset-shadow);
+        }
+
+        :is(body.sidebar-expanded .header, .app-container > .header:has(~ .sidebar.is-open)) {
+            --header-surface-inset-inline-start: var(--sidebar-width-expanded);
+        }
+
+        .header .page-title {
+            margin-inline-start: calc(var(--sidebar-collapsed-width) - var(--icon-button-size) - var(--header-button-gap));
+        }
     }
 
     @container ui-viewport (width <= 1024px) or (height <= 768px) {
+        :is(.app-container, .sidebar) {
+            --sidebar-width: var(--sidebar-compact-width);
+        }
+
         .sidebar,
         .sidebar.is-collapsed,
         body.sidebar-collapsed .sidebar {
@@ -141,6 +163,24 @@
         .sidebar.is-open,
         body.sidebar-expanded .sidebar {
             width: var(--sidebar-width-expanded);
+        }
+
+        .sidebar[aria-hidden='true'] {
+            visibility: hidden;
+        }
+
+        .sidebar-backdrop {
+            background: var(--modal-overlay-surface);
+            transition: opacity var(--transition-sidebar);
+        }
+
+        .sidebar-backdrop.is-visible {
+            opacity: 1;
+        }
+
+        .app-container > .header:has(~ .sidebar.is-open) {
+            --header-surface-inset-inline-start: var(--sidebar-width-expanded);
+            --header-sidebar-shadow: var(--sidebar-edge-inset-shadow);
         }
 
         .sidebar:not(.is-open) .sidebar-logo-small {

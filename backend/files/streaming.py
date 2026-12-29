@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import os
 
+from core.concurrency.bounded_blocking import BoundedBlockingPool
 from core.concurrency.cancellation_cleanup import shielded_cleanup
 from core.concurrency.queue_backpressure import (
     BackpressureDeliveryStatus,
@@ -30,6 +31,7 @@ from core.events.types_models_streaming import StreamChunkEvent, StreamEndEvent
 from core.events.types_plugins import ErrorEvent
 from core.files.managed_storage_errors import FileStorageSecurityError
 from core.files.managed_storage_traversal import normalize_storage_relative_path
+from core.files.protected_subtrees import check_file_access
 from core.files.protocols import DatabaseFilesProtocol
 from core.filesystem.async_queries import async_isfile
 from core.filesystem.async_read import async_read_managed_file_chunks
@@ -67,6 +69,8 @@ async def stream_file_content(
     cancellation_binder: TaskCancellationBinderProtocol,
     task_registry: TaskRegistryProtocol,
     shutdown_event: asyncio.Event,
+    protected_paths: tuple[str, ...] = (),
+    pool: BoundedBlockingPool | None = None,
 ) -> None:
     reply_channel = command.reply_channel
     file_id_raw = command.payload.get("file_id")
@@ -93,6 +97,7 @@ async def stream_file_content(
     file_path = file_info.get("file_path") if file_info else None
     if not file_path:
         raise NotFoundError(f"File ID '{file_id}' not found.")
+    await check_file_access(file_path, protected_paths, pool=pool, operation="files.content")
     parts = normalize_storage_relative_path(storage_root, file_path)
     safe_path = os.path.join(storage_root, *parts)
     if not await async_isfile(safe_path):

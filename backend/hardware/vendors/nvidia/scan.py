@@ -130,6 +130,9 @@ def query_nvidia_gpus(
                 )
                 core_clock = read_core_clock_mhz(device_index, handle, logger=logger)
                 mem_clock = read_mem_clock_mhz(device_index, handle, logger=logger)
+                sensors_are_placeholders = core_clock == mem_clock == 0
+                if sensors_are_placeholders:
+                    temperature = utilization = core_clock = mem_clock = None
                 gpu_name = read_gpu_name(handle)
                 device_id = read_primary_device_id(handle, logger=logger, device_index=device_index)
                 pci_bdf, pci_bdf_full, pci_bdf_observations = read_pci_identity(

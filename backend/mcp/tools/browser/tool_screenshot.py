@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from playwright.async_api import Error
+
 from core.errors.exceptions import ValidationError
 from core.files.rooted_paths import resolve_rooted_path
 from core.filesystem.atomic_binary_writes import atomic_write_binary_content
@@ -12,6 +14,7 @@ from core.hardware.reservation_claims import claim_reserved_write
 from core.serialization.base64_values import encode_base64_ascii
 from mcp.tools.argument_fields import optional_non_empty_string, require_allowed_keys
 from mcp.tools.argument_scalars import parse_bool_strict_default
+from mcp.tools.browser.interaction_failures import raise_rewritten_interaction_exception
 from mcp.tools.browser.ref_lookup import locator_by_ref, optional_ref
 from mcp.tools.browser.security_policy import require_browser_page_output_allowed
 from mcp.tools.browser.session_access import (
@@ -51,6 +54,7 @@ def _resolve_output_target(
             base_path=base_dir,
             description="browser screenshot output file",
             error_cls=ValidationError,
+            protected_paths=utility_tools.protected_paths,
         )
     except ValidationError as exception:
         raise MCPToolError(
@@ -122,12 +126,15 @@ async def tool_browser_screenshot(
                 state,
                 tool_name="browser_screenshot",
             )
-            async with action_timeout_scope(utility_tools, stabilize_ms=0, buffer_sec=30.0):
-                if ref is not None:
-                    locator = locator_by_ref(state, page, ref)
-                    image_bytes = await locator.screenshot()
-                else:
-                    image_bytes = await page.screenshot(full_page=full_page, type="png")
+            try:
+                async with action_timeout_scope(utility_tools, stabilize_ms=0, buffer_sec=30.0):
+                    if ref is not None:
+                        locator = locator_by_ref(state, page, ref)
+                        image_bytes = await locator.screenshot()
+                    else:
+                        image_bytes = await page.screenshot(full_page=full_page, type="png")
+            except (TimeoutError, Error) as exception:
+                raise_rewritten_interaction_exception(exception, tool_name="browser_screenshot")
             await require_browser_page_output_allowed(
                 utility_tools,
                 page,

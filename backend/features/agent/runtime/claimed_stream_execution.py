@@ -19,7 +19,7 @@ from core.runtime.shutdown_errors import (
     is_shutdown_service_unavailable,
 )
 from features.agent.runtime.turn_finalization import cancel_active_subagent_turns
-from features.agent.runtime.turn_lifecycle.claim import claim_agent_turn_for_execution
+from features.agent.runtime.turn_lifecycle.claim import claim_agent_turn_for_streaming_execution
 from features.agent.runtime.turn_lifecycle.finalize import (
     finalize_running_turn_noncritical,
 )
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from core.conversations.protocols_database_agents import DatabaseAgentTurnsProtocol
     from core.orchestrator.types import MCPToolContext
     from core.types.json import JSONDict
-    from features.agent.runtime.turn_engine import AgentTurnEngineDependencies
+    from features.agent.runtime.turn_engine import AgentTurnEngineDependencies, TurnPrimitives
 
 __all__ = ("execute_claimed_stream",)
 
@@ -108,30 +108,29 @@ async def execute_claimed_stream(
     todo_state: JSONDict | None,
     conv_id: str,
     user_id: int,
-    initial_active_inference_cancellation_id: str | None,
-    execute_stream: Callable[[], Awaitable[None]],
-    on_claimed: Callable[[], Awaitable[None] | None] | None,
+    execute_stream: Callable[[str], Awaitable[None]],
+    on_claimed: Callable[[TurnPrimitives], Awaitable[None] | None] | None,
     shutdown_event: asyncio.Event | None,
     operation: str,
     cancelled_log_message: str,
 ) -> None:
     claimed_turn = False
+    cancellation_id = context.cancellation_id
     try:
-        await claim_agent_turn_for_execution(
+        primitives, _, cancellation_id = await claim_agent_turn_for_streaming_execution(
             deps=deps,
             context=context,
             tool_context=tool_context,
             settings=settings,
             requested_model=requested_model,
             todo_state=parse_agent_todo_state_payload(todo_state),
-            initial_active_inference_cancellation_id=initial_active_inference_cancellation_id,
         )
         claimed_turn = True
         if on_claimed is not None:
-            claimed_awaitable = on_claimed()
+            claimed_awaitable = on_claimed(primitives)
             if claimed_awaitable is not None:
                 await claimed_awaitable
-        await execute_stream()
+        await execute_stream(cancellation_id)
     except (asyncio.CancelledError, TaskCancelledError):
         if claimed_turn:
             await _finalize_claimed_turn_cancelled(
@@ -160,6 +159,4 @@ async def execute_claimed_stream(
                 cancelled_log_message=cancelled_log_message,
                 shutdown_event=shutdown_event,
             )
-        raise build_shutdown_task_cancelled_error(
-            initial_active_inference_cancellation_id or context.cancellation_id,
-        ) from exception
+        raise build_shutdown_task_cancelled_error(cancellation_id) from exception

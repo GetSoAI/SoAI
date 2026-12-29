@@ -3,7 +3,6 @@
 
 import { getCurrentLocale } from '@core/languageservice/service.ts';
 import { getCollator } from '@core/localization/intlCache.ts';
-import { applyAdaptiveNumbers, resolveAdaptiveNumberText } from '@core/ui/adaptiveNumber.ts';
 import { updateFrontendTelemetrySortIndicators, updateModelTableSortIndicators, updatePluginHealthSortIndicators, updateSystemStatsSortIndicators } from '@pages/metrics/widgets/effects.ts';
 import { updateModelTable, updatePluginHealth } from '@pages/metrics/widgets/service.ts';
 import { FRONTEND_TELEMETRY_SORT_COLUMNS, FRONTEND_TELEMETRY_SORT_DEFAULT_DIRECTIONS, MODEL_TABLE_SORT_COLUMNS, MODEL_TABLE_SORT_DEFAULT_DIRECTIONS, PLUGIN_HEALTH_SORT_COLUMNS, PLUGIN_HEALTH_SORT_DEFAULT_DIRECTIONS, SYSTEM_STATS_SORT_COLUMNS, SYSTEM_STATS_SORT_DEFAULT_DIRECTIONS, resolveMetricsNextSortState } from '@pages/metrics/widgets/MetricsSortDefinitionsWidget.ts';
@@ -58,7 +57,6 @@ const applyFrontendTelemetrySort = (host: MetricsPageWidgetHost): void => {
     }
     updateFrontendTelemetrySortIndicators(host);
     host.owners.pageElements.enableCheckerboard(bodyElement, 'tr');
-    applyAdaptiveNumbers(bodyElement);
 };
 
 const handleFrontendTelemetrySort = (host: MetricsPageWidgetHost, column: string): void => {
@@ -78,7 +76,6 @@ const applySystemStatsSort = (host: MetricsPageWidgetHost): void => {
     if (column !== 'metric' && column !== 'value') {
         updateSystemStatsSortIndicators(host);
         host.owners.pageElements.enableCheckerboard(bodyElement, 'tr');
-        applyAdaptiveNumbers(bodyElement);
         return;
     }
     const direction = host.state.systemStatsSortDirection === 'desc' ? -1 : 1;
@@ -92,7 +89,7 @@ const applySystemStatsSort = (host: MetricsPageWidgetHost): void => {
             return { label: '', numeric: 0 };
         }
         const label = (cell0.textContent || '').trim();
-        const valueText = resolveAdaptiveNumberText(cell1);
+        const valueText = cell1.textContent ?? '';
         const numeric = Number.parseFloat(valueText.replace(/[^0-9.+-]/g, ''));
         return { label, numeric: Number.isFinite(numeric) ? numeric : 0 };
     };
@@ -115,7 +112,6 @@ const applySystemStatsSort = (host: MetricsPageWidgetHost): void => {
     }
     updateSystemStatsSortIndicators(host);
     host.owners.pageElements.enableCheckerboard(bodyElement, 'tr');
-    applyAdaptiveNumbers(bodyElement);
 };
 
 const handleSystemStatsSort = (host: MetricsPageWidgetHost, column: string): void => {

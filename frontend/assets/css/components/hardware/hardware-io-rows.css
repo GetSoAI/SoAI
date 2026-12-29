@@ -8,7 +8,8 @@
         border: var(--border-width-1) solid color-mix(in srgb, var(--surface-card-border) 82%, transparent);
         border-radius: var(--border-radius);
         background-color: var(--surface-card);
-        background-image: var(--title-bar-background);
+        background-image: var(--surface-raised-background);
+        box-shadow: var(--surface-card-shadow);
         -webkit-backdrop-filter: var(--glass-blur-base);
         backdrop-filter: var(--glass-blur-base);
         display: grid;
@@ -24,16 +25,6 @@
         transition:
             box-shadow var(--transition-fast),
             border-color var(--transition-fast);
-    }
-
-    .hardware-resource-row.checkerboard-light {
-        background-color: var(--alternating-grey-light);
-        background-image: linear-gradient(180deg, color-mix(in srgb, var(--alternating-grey-light) 96%, var(--color-white) 4%) 0%, color-mix(in srgb, var(--alternating-grey-light) 98%, var(--color-white) 2%) 52%, var(--alternating-grey-light) 100%);
-    }
-
-    .hardware-resource-row.checkerboard-dark {
-        background-color: var(--alternating-grey-dark);
-        background-image: linear-gradient(180deg, color-mix(in srgb, var(--alternating-grey-dark) 96%, var(--color-white) 4%) 0%, color-mix(in srgb, var(--alternating-grey-dark) 98%, var(--color-white) 2%) 52%, var(--alternating-grey-dark) 100%);
     }
 
     .hardware-resource-row-header {

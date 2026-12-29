@@ -4,6 +4,7 @@
 import { i18n } from '@core/i18n/index.ts';
 import { pluginsPageConfig } from '@core/routing/pages/collections/collectionPageConfig.ts';
 import { buildCardGridHeader, buildCollectionSections, buildEmptyState } from '@core/routing/pages/collections/collectionViewBuilders.ts';
+import { SOAI_WEBSITE_URL } from '@core/ui/branding/pageBranding.ts';
 import { uiHtml } from '@core/security/uiHtml.ts';
 import { getCollectionDisplayModeOption, type CollectionDisplayMode } from '@core/uiprimitives/viewmode/collection.ts';
 import { renderListTable, type ListTableColumn } from '@core/uiprimitives/listTable.ts';
@@ -23,13 +24,14 @@ const buildPluginsHeader = (getIconSync: GetIconSyncFunctionValue, viewMode: Col
         title: i18n.t('plugins.title'),
         description: i18n.t('plugins.description'),
         actions: [
-            { type: 'search' },
-            { type: 'custom', html: renderSortControl(createPluginsSortControlDefinition(normalizePluginsSortState({ sortBy, sortOrder }))) },
+            { type: 'search', attributes: { 'data-page-actions-menu-order': 20 } },
+            { type: 'custom', html: renderSortControl({ ...createPluginsSortControlDefinition(normalizePluginsSortState({ sortBy, sortOrder })), attributes: { 'data-page-actions-menu-order': 50, 'data-command-menu-group': 'view' } }) },
             {
                 type: 'filter',
                 filter: {
                     type: 'select',
                     id: 'plugins-provider-filter',
+                    attributes: { 'data-page-actions-menu-order': 30, 'data-command-menu-group': 'view' },
                     options: [
                         { value: 'all', label: i18n.t('plugins.filters.allPlugins') },
                         { value: 'active', label: i18n.t('plugins.filters.active') },
@@ -42,6 +44,7 @@ const buildPluginsHeader = (getIconSync: GetIconSyncFunctionValue, viewMode: Col
                 filter: {
                     type: 'select',
                     id: 'plugins-status-filter',
+                    attributes: { 'data-page-actions-menu-order': 40, 'data-command-menu-group': 'view' },
                     options: [
                         { value: 'all', label: i18n.t('plugins.filters.allTypes') },
                         { value: 'builtin', label: i18n.t('plugins.filters.builtin') },
@@ -51,18 +54,10 @@ const buildPluginsHeader = (getIconSync: GetIconSyncFunctionValue, viewMode: Col
             },
             {
                 type: 'button',
-                content: uiHtml`${getIconSync('stop', { size: 24, strokeWidth: 1.5 })}<span>${i18n.t('plugins.actions.stopAllPlugins')}</span>`,
-                variant: 'ui-variant-danger',
-                id: PLUGINS_ACTION_STOP_ALL,
-                attributes: { 'data-action': PLUGINS_ACTION_STOP_ALL },
-                ariaLabel: i18n.t('plugins.actions.stopAllPlugins')
-            },
-            {
-                type: 'button',
                 content: uiHtml`${getIconSync(viewModeOption.icon, { size: 24, strokeWidth: 1.5 })}<span>${viewModeOption.label}</span>`,
                 variant: 'ui-variant-neutral',
                 id: 'plugins-view-mode-toggle',
-                attributes: { 'data-action': PLUGINS_ACTION_TOGGLE_VIEW_MODE, 'aria-pressed': String(viewModeOption.pressed) },
+                attributes: { 'data-page-actions-menu-order': 60, 'data-command-menu-group': 'view', 'data-action': PLUGINS_ACTION_TOGGLE_VIEW_MODE, 'aria-pressed': String(viewModeOption.pressed) },
                 ariaLabel: viewModeOption.label
             },
             {
@@ -70,27 +65,41 @@ const buildPluginsHeader = (getIconSync: GetIconSyncFunctionValue, viewMode: Col
                 content: uiHtml`${getIconSync('add', { size: 24, strokeWidth: 1.5 })}<span>${i18n.t('plugins.actions.installPlugin')}</span>`,
                 variant: 'ui-variant-accent',
                 id: PLUGINS_ACTION_DOWNLOAD_PLUGIN,
-                attributes: { 'data-action': PLUGINS_ACTION_DOWNLOAD_PLUGIN },
+                attributes: { 'data-page-actions-menu-order': 10, 'data-action': PLUGINS_ACTION_DOWNLOAD_PLUGIN },
                 ariaLabel: i18n.t('plugins.actions.installPlugin')
             }
         ],
         stats: [
             { id: 'total-plugins', label: i18n.t('plugins.stats.totalPlugins.plural') },
-            { id: 'active-plugins', label: i18n.t('plugins.stats.activePlugins.plural') },
+            {
+                id: 'active-plugins',
+                label: i18n.t('plugins.stats.activePlugins.plural'),
+                actions: [{ actionId: PLUGINS_ACTION_STOP_ALL, buttonId: PLUGINS_ACTION_STOP_ALL, label: i18n.t('plugins.actions.stopAllPlugins'), iconName: 'stop', tone: 'danger', hidden: true }]
+            },
             { id: 'persistent-plugins', label: i18n.t('plugins.stats.persistentPlugins.plural') },
             {
                 id: 'max-concurrent-plugins',
                 label: i18n.t('plugins.stats.concurrentPlugins.plural'),
                 actions: [{ actionId: PLUGINS_ACTION_OPEN_CONCURRENT, label: i18n.t('plugins.actions.configureConcurrentPlugins') }]
             },
-            { id: 'last-used-plugin', label: i18n.t('plugins.stats.lastUsedPlugin') }
+            { id: 'last-used-plugin', label: i18n.t('plugins.stats.lastUsedPlugin') },
+            {
+                id: 'plugin-authoring',
+                minViewportWidth: 1200,
+                label: i18n.t('help.documentationUrl'),
+                externalLink: {
+                    value: i18n.t('plugins.stats.buildAPlugin'),
+                    href: `${SOAI_WEBSITE_URL}/documentation/creating-a-new-plugin`,
+                    type: 'plugins-docs-cta'
+                }
+            }
         ]
     });
 };
 
 const buildPluginsListColumns = (sortBy: string, sortOrder: SortDirection): readonly ListTableColumn[] => [
-    { label: i18n.t('plugins.table.plugin'), sortKey: 'name', sortAction: PLUGINS_ACTION_SORT_LIST, active: sortBy === 'name', direction: sortBy === 'name' ? sortOrder : undefined },
-    { label: i18n.t('plugins.badges.models'), sortKey: 'models', sortAction: PLUGINS_ACTION_SORT_LIST, active: sortBy === 'models', direction: sortBy === 'models' ? sortOrder : undefined },
+    { label: i18n.t('plugins.table.name'), sortKey: 'name', sortAction: PLUGINS_ACTION_SORT_LIST, active: sortBy === 'name', direction: sortBy === 'name' ? sortOrder : undefined },
+    { label: i18n.t('plugins.table.details'), sortKey: 'models', sortAction: PLUGINS_ACTION_SORT_LIST, active: sortBy === 'models', direction: sortBy === 'models' ? sortOrder : undefined },
     { label: i18n.t('plugins.table.status'), sortKey: 'status', sortAction: PLUGINS_ACTION_SORT_LIST, active: sortBy === 'status', direction: sortBy === 'status' ? sortOrder : undefined },
     { label: i18n.t('common.actions.actions'), className: 'ui-collection-list__header-cell--actions' }
 ];
@@ -102,10 +111,10 @@ const buildPluginsSections = (sortBy: string, sortOrder: SortDirection) => {
         emptyStates: [
             buildEmptyState({
                 id: PLUGIN_EMPTY_STATES.empty,
-                className: 'plugins-empty ui-collection-list__empty-state',
+                className: 'plugins-empty',
                 icon: { name: 'search', options: { size: 48, strokeWidth: 1.5 } },
                 title: i18n.t('plugins.empty.noPlugins'),
-                description: i18n.t('plugins.empty.noMatch')
+                description: i18n.t('common.search.tryDifferentKeywordsOrFilters')
             })
         ]
     });

@@ -14,14 +14,6 @@ interface BackendChatPreferencesHost extends ChatConversationStateHost, ChatSett
     api: ChatPageApi;
 }
 
-const cloneJsonObject = (value: JsonObject): JsonObject => {
-    const result: JsonObject = {};
-    for (const [key, entry] of Object.entries(value)) {
-        result[key] = entry;
-    }
-    return result;
-};
-
 const loadBackendChatPreferences = async (host: BackendChatPreferencesHost): Promise<void> => {
     if (host.settings.backendPreferencesLoad) {
         await host.settings.backendPreferencesLoad;
@@ -54,7 +46,7 @@ const loadBackendChatPreferencesOnce = async (host: BackendChatPreferencesHost):
         }
         throw error;
     }
-    const nextPreferences = cloneJsonObject(preferences);
+    const nextPreferences = { ...preferences };
     const applied = applyBackendChatPreferencesToPageState(nextPreferences, capturedModel, capturedParameters, storage.getPendingConversationDefaults());
     host.conversationState.applyAuthoritativeCurrentModel(applied.currentModel, capturedModelGeneration);
     host.settings.applyAuthoritativeParameters(applied.parameters, capturedParametersGeneration);
@@ -75,7 +67,7 @@ const persistBackendChatPreferences = async (host: BackendChatPreferencesHost): 
 
 const persistBackendChatPreferencePatch = async (host: BackendChatPreferencesHost, patch: JsonObject): Promise<void> => {
     if (host.settings.backendPreferencesLoad) await host.settings.backendPreferencesLoad;
-    await requireStorageService().persistAuthoritativeChatPatch(cloneJsonObject(patch));
+    await requireStorageService().persistAuthoritativeChatPatch({ ...patch });
 };
 
 export { loadBackendChatPreferences, persistBackendChatPreferencePatch, persistBackendChatPreferences };

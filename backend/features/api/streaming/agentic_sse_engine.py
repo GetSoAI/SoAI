@@ -25,6 +25,9 @@ if TYPE_CHECKING:
     from core.openai.streaming_usage import OpenAIPublicUsageProjection
     from core.openai.token_accounting import PromptOccupancy
     from core.openai.usage.models import CanonicalUsage
+    from core.preview_contract.preview_contract import (
+        PreviewContractOutputValidationResult,
+    )
     from core.streaming.protocols import StreamGeneratorStateProtocol
     from core.types.json import JSONDict
     from features.agent.internal_protocols import AgentStreamingInferenceRunnerProtocol
@@ -34,9 +37,6 @@ if TYPE_CHECKING:
     from features.agent.runtime.execution_preparation import AgentRuntimePreparation
     from features.agent.runtime.turn_iteration_policy_types import (
         AgentOutputPublicationMode,
-    )
-    from features.api.runtime.preview_contract_output_validation import (
-        PreviewContractOutputValidationResult,
     )
 
 __all__ = ("run_agentic_sse_engine",)

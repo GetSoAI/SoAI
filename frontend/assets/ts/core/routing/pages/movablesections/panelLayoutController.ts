@@ -1,6 +1,12 @@
 /* SoAI - Shared routing panel layout controller [frontend/assets/ts/core/routing/pages/movablesections/panelLayoutController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { PageDom } from '@core/routing/pages/basepagecore/PageDom.ts';
+import type { PageResources } from '@core/routing/pages/basepagecore/PageResources.ts';
+import type { PageLayout } from '@core/routing/pages/basepagelayout/PageLayout.ts';
+import type { PageUi } from '@core/routing/pages/basepagecore/PageUi.ts';
+import { normalizeStringArray } from '@core/storage/normalization.ts';
+import { isJsonObject, type JsonValue } from '@core/types/jsonValues.ts';
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import { MovableLayoutEditController } from '@core/routing/pages/movablesections/layoutEditController.ts';
 import { MovableSectionLayout } from '@core/routing/pages/movablesections/service.ts';
@@ -24,8 +30,6 @@ interface MovablePanelLayoutControllerDependencies<TPanelId extends MovableSecti
     storage: MovableSectionLayoutStorage;
     config: MovableSectionLayoutConfig<TPanelId>;
     contextId: string;
-    saveUnitId: string;
-    requestContextLabel: string;
     isCustomizationDisabled: () => boolean;
 }
 
@@ -38,6 +42,7 @@ class MovablePanelLayoutController<TPanelId extends MovableSectionId, TBlueprint
     constructor(dependencies: MovablePanelLayoutControllerDependencies<TPanelId>) {
         this.#host = dependencies.host;
         this.#layout = new MovableSectionLayout({
+            owner: dependencies.owner,
             host: dependencies.host,
             storage: dependencies.storage,
             config: dependencies.config
@@ -46,8 +51,6 @@ class MovablePanelLayoutController<TPanelId extends MovableSectionId, TBlueprint
             owner: dependencies.owner,
             layout: this.#layout,
             contextId: dependencies.contextId,
-            saveUnitId: dependencies.saveUnitId,
-            requestContextLabel: dependencies.requestContextLabel,
             isCustomizationDisabled: dependencies.isCustomizationDisabled
         });
     }
@@ -62,10 +65,6 @@ class MovablePanelLayoutController<TPanelId extends MovableSectionId, TBlueprint
 
     hasPanel(panelId: TPanelId): boolean {
         return this.#blueprints.has(panelId);
-    }
-
-    hasChanges(): boolean {
-        return this.#editController.hasChanges();
     }
 
     onResponsiveLayout(): void {
@@ -110,5 +109,45 @@ class MovablePanelLayoutController<TPanelId extends MovableSectionId, TBlueprint
     }
 }
 
-export { MovablePanelLayoutController };
+interface RoutedMovablePanelOwners {
+    pageDom: Pick<PageDom, 'optional' | 'optionalHTMLElement' | 'requireHTMLElement' | 'replaceContent' | 'flush' | 'updateStyle' | 'updateStyles'>;
+    pageResources: Pick<PageResources, 'on' | 'setTimer' | 'clearTimer'>;
+    layout: Pick<PageLayout, 'applyGridPosition'>;
+    pageElements: Pick<PageUi, 'createSection'>;
+}
+
+const createRoutedMovablePanelHost = (owners: RoutedMovablePanelOwners, logger: MovablePanelLayoutHost['logger']): MovablePanelLayoutHost => ({
+    logger,
+    optionalUI: (selector, context) => owners.pageDom.optional(selector, context ?? undefined),
+    optionalHTMLElement: (selector, context) => owners.pageDom.optionalHTMLElement(selector, context ?? undefined),
+    requireHTMLElement: (selector, context) => owners.pageDom.requireHTMLElement(selector, context ?? undefined),
+    replaceElementContent: (target, content, options) => owners.pageDom.replaceContent(target, content, options),
+    flushDOMUpdates: () => owners.pageDom.flush(),
+    on: (target, event, handler, options) => owners.pageResources.on(target, event, handler, options),
+    setTimer: (callback, delayMs) => owners.pageResources.setTimer(callback, delayMs),
+    clearTimer: (timerId) => owners.pageResources.clearTimer(timerId),
+    updateStyle: (element, property, value) => owners.pageDom.updateStyle(element, property, value),
+    updateStyles: (element, styles) => owners.pageDom.updateStyles(element, styles),
+    applyGridPosition: (element, position) => owners.layout.applyGridPosition(element, position),
+    createSection: (id, options) => owners.pageElements.createSection(id, options)
+});
+
+const MOVABLE_PANEL_HIDDEN_KEY = 'hidden';
+
+const createStoredMovablePanelLayout = (storage: { get(key: string, defaultValue: JsonValue): JsonValue | undefined; set(key: string, value: JsonValue): void }, key: string): MovableSectionLayoutStorage => {
+    const read = (): { layout: JsonValue | null; hiddenSectionIds: string[] } => {
+        const layout = storage.get(key, null) ?? null;
+        return { layout, hiddenSectionIds: isJsonObject(layout) ? normalizeStringArray(layout[MOVABLE_PANEL_HIDDEN_KEY], Number.POSITIVE_INFINITY) : [] };
+    };
+    return {
+        read,
+        save: (change): void => {
+            const current = read();
+            const layout = change.layout ?? (isJsonObject(current.layout) ? current.layout : {});
+            storage.set(key, { ...layout, [MOVABLE_PANEL_HIDDEN_KEY]: [...(change.hiddenSectionIds ?? current.hiddenSectionIds)] });
+        }
+    };
+};
+
+export { createRoutedMovablePanelHost, createStoredMovablePanelLayout, MovablePanelLayoutController };
 export type { MovablePanelBlueprint, MovablePanelLayoutControllerDependencies, MovablePanelLayoutHost };

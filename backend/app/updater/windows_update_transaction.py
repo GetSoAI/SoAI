@@ -10,11 +10,12 @@ from typing import TYPE_CHECKING
 from app.core_edition import build_core_edition_composition
 from app.dependencies import build_updater_module_dependencies
 from app.updater.disk_space import require_disk_space_for_update
+from app.updater.installation_upgrade_state import plan_installation_update_state
 from app.updater.plugin_backend_limit_upgrade_ownership import guard_plugin_upgrade_ownership
 from app.updater.service_config_loading import read_updater_config
 from app.updater.software_update.activation_state import (
     activation_commit_lock_path,
-    persist_failed_activation_result,
+    persist_interrupted_activation_result,
     prepare_update_activation,
     read_pending_update_activation,
     read_update_activation_identity,
@@ -29,17 +30,16 @@ from app.updater.software_update.install_transaction_inventory import (
     plan_replacement_roots,
     require_rollback_inventory,
 )
+from app.updater.software_update.install_transaction_managed_data import (
+    validate_staged_managed_data,
+)
 from app.updater.software_update.install_transaction_persisted_state import (
     plan_persisted_update_state,
     resolve_update_plugins_path,
-    resolve_update_state_files,
 )
 from app.updater.software_update.install_transaction_preparation import prepare_update_rollback
 from app.updater.software_update.install_transaction_state import (
     ACTIVATION_FAILED_MARKER,
-    MANAGED_CONFIG_DEFAULT_RELATIVE_COMPONENTS,
-    MANAGED_INSTALL_METADATA_RELATIVE_COMPONENTS,
-    MANAGED_VENDOR_RELATIVE_COMPONENTS,
     NEW_COMPLETE_MARKER,
     OLD_COMPLETE_MARKER,
     ROLLBACK_REQUIRED_MARKER,
@@ -59,19 +59,19 @@ from app.updater.software_update.plugin_reconciliation import (
     reconcile_staged_plugins,
     stage_configured_plugins,
 )
-from app.updater.target_runtime_preparation import prepare_target_update_runtime
+from app.updater.target_runtime_preparation import run_target_update_migrations
 from app.updater.windows_installer_preparation import PreparedWindowsInstaller
 from core.bootstrap.disk_reservation_provider import create_bootstrap_disk_reservation_provider
 from core.bootstrap.install_payload import managed_root_entries
-from core.bootstrap.install_payload_transaction import (
-    copy_install_entry,
+from core.bootstrap.install_payload_copy import (
     install_entry_copy_size,
-    replace_install_entry,
+    retain_staged_install_entry,
 )
+from core.bootstrap.install_payload_transaction import replace_install_entry
 from core.bootstrap.lock import acquire_interprocess_lock
-from core.bootstrap.venv_paths import get_venv_path
 from core.errors.exceptions import StateError
-from core.files.path_policy import is_path_within_base, safe_join_relative_under_base
+from core.files.path_policy import safe_join_relative_under_base
+from core.filesystem.install_tree_sync import fsync_install_tree
 from core.logging.trace import get_logger
 from core.timing.constants import CONTROL_TIMEOUT_SEC
 
@@ -104,7 +104,7 @@ def publish_windows_update_failure(base_path: str, transaction_path: str, task_i
         require_update_candidate_stopped(paths)
         if read_pending_update_activation(paths) is not None:
             write_marker(paths.transaction_path, ACTIVATION_FAILED_MARKER)
-        persist_failed_activation_result(paths)
+        persist_interrupted_activation_result(paths)
 
 
 def activate_windows_update_transaction(
@@ -150,16 +150,12 @@ def prepare_windows_update_transaction(
             "Windows snapshot preparation does not match its accepted update identity."
         )
     payload_bytes = install_entry_copy_size(prepared.staged_root)
-    with reservation_provider.reserve_disk_space(
-        path=paths.staged_new_path,
-        required_bytes=payload_bytes,
-        operation="application_updater.windows_payload_retention",
-        details={},
-    ) as reservation:
-        with reservation.claim_write_bytes(payload_bytes) as claim:
-            for name in os.listdir(prepared.staged_root):
-                copy_install_entry(os.path.join(prepared.staged_root, name), paths.staged_new_path)
-            claim.commit()
+    for name in os.listdir(prepared.staged_root):
+        retain_staged_install_entry(
+            os.path.join(prepared.staged_root, name),
+            paths.staged_new_path,
+            reservation_provider=reservation_provider,
+        )
     additional_roots = tuple(
         sorted(
             {
@@ -169,67 +165,59 @@ def prepare_windows_update_transaction(
         )
     )
     roots = plan_replacement_roots(paths, edition, additional_roots)
-    covered = (
-        *(os.path.join(paths.base_path, name) for name in roots),
-        *(
-            os.path.join(paths.base_path, *components)
-            for components in (
-                MANAGED_VENDOR_RELATIVE_COMPONENTS,
-                MANAGED_CONFIG_DEFAULT_RELATIVE_COMPONENTS,
-                MANAGED_INSTALL_METADATA_RELATIVE_COMPONENTS,
-            )
-        ),
+    validate_staged_managed_data(paths)
+    update_state = plan_installation_update_state(
+        base_path=paths.base_path,
+        source_root=paths.staged_new_path,
+        edition=edition,
+        replacement_roots=roots,
+        config=config,
+        config_path=config_path,
+        native_inventory=prepared,
     )
-    native_files = tuple(
-        path
-        for path in prepared.state_files
-        if not any(is_path_within_base(root, path) for root in covered)
-    )
-    native_directories = tuple(
-        path
-        for path in prepared.state_directories
-        if not any(is_path_within_base(root, path) for root in covered)
-    )
-    plugins_path = resolve_update_plugins_path(config)
     default_plugins = os.path.join(paths.base_path, "plugins")
-    external_plugins = os.path.normcase(plugins_path) != os.path.normcase(default_plugins)
-    state_files = (*resolve_update_state_files(config, config_path), *native_files)
-    state_directories = (
-        *native_directories,
-        get_venv_path(paths.base_path),
-        *((plugins_path,) if external_plugins else ()),
-    )
+    external_plugins_path = update_state.external_plugins_path
+    state_files = update_state.state_files
+    state_directories = update_state.state_directories
     state = plan_persisted_update_state(paths, roots, state_files, state_directories)
-    if external_plugins and plugins_path not in state.directory_destinations:
+    if (
+        external_plugins_path is not None
+        and external_plugins_path not in state.directory_destinations
+    ):
         raise StateError("Configured plugin storage overlaps native runtime recovery storage.")
     bundled_plugins = os.path.join(paths.staged_new_path, "plugins")
     for installed_plugins in (
-        (default_plugins, plugins_path) if external_plugins else (default_plugins,)
+        (default_plugins, external_plugins_path)
+        if external_plugins_path is not None
+        else (default_plugins,)
     ):
         plan_plugin_reconciliation(
             installed_plugins=installed_plugins,
             staged_plugins=bundled_plugins,
+            source_version=from_version,
             target_version=release_bundle.manifest.core_version,
         )
     snapshot_bytes = sum(
         install_entry_copy_size(path)
-        for path in (*covered, *state.destinations.values())
+        for path in (*update_state.payload_paths, *state.destinations.values())
         if os.path.lexists(path)
     )
     require_disk_space_for_update(paths.base_path, snapshot_bytes + payload_bytes, 0)
     if not before_handoff():
         return False
-    if external_plugins:
+    if external_plugins_path is not None:
         stage_configured_plugins(
-            installed_plugins=plugins_path,
+            installed_plugins=external_plugins_path,
             bundled_plugins=bundled_plugins,
             staging_parent=os.path.join(paths.transaction_path, CONFIGURED_PLUGIN_STAGE),
+            source_version=from_version,
             target_version=release_bundle.manifest.core_version,
             reservation_provider=reservation_provider,
         )
     reconcile_staged_plugins(
         installed_plugins=default_plugins,
         staged_plugins=bundled_plugins,
+        source_version=from_version,
         target_version=release_bundle.manifest.core_version,
         reservation_provider=reservation_provider,
     )
@@ -238,8 +226,9 @@ def prepare_windows_update_transaction(
         identity=identity,
         state_files=state_files,
         state_directories=state_directories,
-        additional_roots=additional_roots,
+        replacement_roots=roots,
     )
+    fsync_install_tree(paths.staged_new_path)
     return True
 
 
@@ -290,6 +279,7 @@ def finish_windows_update_transaction(base_path: str, transaction_path: str, tas
         reconcile_staged_plugins(
             installed_plugins=default_plugins,
             staged_plugins=os.path.join(paths.staged_new_path, "plugins"),
+            source_version=identity.from_version,
             target_version=identity.to_version,
             reservation_provider=provider,
             associated_configurations_only=True,
@@ -300,11 +290,11 @@ def finish_windows_update_transaction(base_path: str, transaction_path: str, tas
                 staged_plugins=os.path.join(
                     paths.transaction_path, CONFIGURED_PLUGIN_STAGE, os.path.basename(plugins_path)
                 ),
+                source_version=identity.from_version,
                 target_version=identity.to_version,
                 reservation_provider=provider,
                 associated_configurations_only=True,
             )
-        if os.path.normcase(plugins_path) != os.path.normcase(default_plugins):
             staged_plugins = os.path.join(
                 paths.transaction_path, CONFIGURED_PLUGIN_STAGE, os.path.basename(plugins_path)
             )
@@ -318,13 +308,13 @@ def finish_windows_update_transaction(base_path: str, transaction_path: str, tas
             base_path,
             staging_root=paths.transaction_path,
         )
-    if not prepare_target_update_runtime(
+    if not run_target_update_migrations(
         base_path=base_path,
         config_path=identity.config_path,
         config=config,
         updater=updater,
         logger=logger,
     ):
-        raise StateError("Windows target dependency or migration preparation failed.")
+        raise StateError("Windows target migration preparation failed.")
     write_marker(paths.transaction_path, NEW_COMPLETE_MARKER)
     prepare_update_activation(AppliedUpdateTransaction(base_path, paths.transaction_path))

@@ -10,6 +10,7 @@ from core.types.json import JSONDict, JSONValue, is_json_dict
 from core.types.json_value import copy_json_dict
 
 __all__ = (
+    "SOAI_EXECUTION_ORIGIN_REQUEST_KEY",
     "SOAI_INTERNAL_OPENAI_REQUEST_KEYS",
     "SOAI_OPENAI_CUSTOM_REQUEST_FIELDS_PARAMETER",
     "SOAI_OPENAI_EXCLUDED_REQUEST_FIELDS_PARAMETER",
@@ -22,10 +23,14 @@ __all__ = (
 
 SOAI_OPENAI_CUSTOM_REQUEST_FIELDS_PARAMETER = "soai_openai_custom_request_fields"
 SOAI_OPENAI_EXCLUDED_REQUEST_FIELDS_PARAMETER = "soai_openai_excluded_request_fields"
+SOAI_EXECUTION_ORIGIN_REQUEST_KEY = "_soai_execution_origin"
 
 SOAI_INTERNAL_OPENAI_REQUEST_KEYS = frozenset(
     {
         "_request_type",
+        "_image_supplied_null_fields",
+        "image_seed",
+        SOAI_EXECUTION_ORIGIN_REQUEST_KEY,
         "_responses_operation",
         "conv_id",
         "context_length",

@@ -16,7 +16,7 @@ from core.errors.exceptions import StateError, ValidationError
 from core.models.external_provider_public_projection import sanitize_provider_audit
 from core.serialization.json import serialize_json_compact_stable_strict
 from core.serialization.json_parsing import parse_json_dict
-from database.core.sqlite_values import SQLiteValue
+from database.repositories.models.initial_setup import sync_complete_initial_model_setup
 from database.repositories.plugins.provider_mutation_conflicts import (
     read_provider_conflict_revision,
 )
@@ -39,16 +39,19 @@ from database.repositories.plugins.provider_read_queries import sync_get_externa
 __all__ = ("sync_create_provider_v1", "sync_update_provider_v1")
 
 
-def _serialize_provider_projection(
+def _read_provider_commit(
     connection: sqlite3.Connection,
     fernet: tuple[Fernet, ...],
     provider_id: str,
-) -> str:
+) -> tuple[str, str]:
     provider = sync_get_external_provider(connection, fernet, provider_id, decrypt_key=False)
-    if provider is None:
+    if provider is None or "configuration_fingerprint" not in provider:
         raise StateError("Committed provider projection is unavailable.")
     safe_provider = sanitize_provider_audit(provider)
-    return serialize_json_compact_stable_strict(safe_provider)
+    return (
+        serialize_json_compact_stable_strict(safe_provider),
+        provider["configuration_fingerprint"],
+    )
 
 
 def sync_create_provider_v1(
@@ -116,6 +119,7 @@ def sync_create_provider_v1(
             validated_at_ms,
         ),
     )
+    provider_json, fingerprint = _read_provider_commit(connection, fernet, request.provider_id)
     outcome = persist_provider_mutation_outcome(
         connection,
         operation_id=request.operation_id,
@@ -128,11 +132,7 @@ def sync_create_provider_v1(
         outcome="created",
         revision=0,
         accepted_at_ms=request.accepted_at_ms,
-        provider_json=_serialize_provider_projection(
-            connection,
-            fernet,
-            request.provider_id,
-        ),
+        provider_json=provider_json,
     )
     enqueue_provider_invalidations(
         connection,
@@ -142,7 +142,9 @@ def sync_create_provider_v1(
         validation_status,
         0,
         request.accepted_at_ms,
+        provider_configuration_fingerprint=fingerprint,
     )
+    sync_complete_initial_model_setup(connection)
     return outcome
 
 
@@ -159,9 +161,6 @@ def sync_update_provider_v1(
         request.validation_error,
         request.validated_at_ms,
     )
-    normalized_updates["last_status"] = validation_status
-    normalized_updates["last_error"] = validation_error
-    normalized_updates["last_checked_at_ms"] = validated_at_ms
     request_json = serialize_json_compact_stable_strict(updates)
     request_digest = digest_provider_mutation_request(request_json)
     replay, current_revision = admit_provider_revision_mutation(
@@ -201,24 +200,23 @@ def sync_update_provider_v1(
             revision=current_revision,
             accepted_at_ms=request.accepted_at_ms,
         )
-    uniqueness_fields: dict[str, SQLiteValue] = {}
-    if "api_url" in normalized_updates:
-        uniqueness_fields["api_url"] = normalized_updates["api_url"]
-    else:
-        current_url = connection.execute(
-            "SELECT api_url FROM models_external_providers WHERE id = ?",
+    if request.preserve_status:
+        current = connection.execute(
+            "SELECT last_status FROM models_external_providers WHERE id = ?",
             (request.provider_id,),
         ).fetchone()
-        if current_url is None:
+        if current is None:
             raise StateError("Provider disappeared during the owning database transaction.")
-        uniqueness_fields["api_url"] = current_url["api_url"]
-    if "canonical_name" in normalized_updates:
-        uniqueness_fields["canonical_name"] = normalized_updates["canonical_name"]
+        validation_status = current["last_status"] or "UNCHECKED"
+    else:
+        normalized_updates["last_status"] = validation_status
+        normalized_updates["last_error"] = validation_error
+        normalized_updates["last_checked_at_ms"] = validated_at_ms
     conflict_revision = read_provider_conflict_revision(
         connection,
         plugin_name=request.plugin_name,
         provider_id=request.provider_id,
-        normalized_fields=uniqueness_fields,
+        normalized_fields=normalized_updates,
         include_same_id=False,
     )
     if conflict_revision is not None:
@@ -244,6 +242,9 @@ def sync_update_provider_v1(
     ).rowcount
     if updated != 1:
         raise StateError("Provider revision changed during the owning database transaction.")
+    provider_json, fingerprint = _read_provider_commit(
+        connection, fernet or (), request.provider_id
+    )
     outcome = persist_provider_mutation_outcome(
         connection,
         operation_id=request.operation_id,
@@ -256,11 +257,7 @@ def sync_update_provider_v1(
         outcome="updated",
         revision=new_revision,
         accepted_at_ms=request.accepted_at_ms,
-        provider_json=_serialize_provider_projection(
-            connection,
-            fernet or (),
-            request.provider_id,
-        ),
+        provider_json=provider_json,
     )
     enqueue_provider_invalidations(
         connection,
@@ -270,5 +267,6 @@ def sync_update_provider_v1(
         validation_status,
         new_revision,
         request.accepted_at_ms,
+        provider_configuration_fingerprint=fingerprint,
     )
     return outcome

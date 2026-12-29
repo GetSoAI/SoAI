@@ -3,18 +3,19 @@
 
 import { beginLoadingButtonWithClear } from '@core/ui/loadingbuttons/service.ts';
 import { CHAT_ACTIONS } from '@features/chat/public.ts';
-import { createMappedActionHandlers } from '@pages/chat/controllers/actionhandlers/core/effects.ts';
-import type { ChatActionHandler, ChatAgentActionPort, ChatComposerActionPort, ChatExecutionActionPort, ChatPresentationActionPort, ChatToolbarActionPort } from '@pages/chat/controllers/actionhandlers/core/contracts.ts';
+import { createMappedActionHandlers, submitWithFailureReport } from '@pages/chat/controllers/actionhandlers/core/effects.ts';
+import type { ChatActionHandler, ChatAgentActionPort, ChatComposerActionPort, ChatConversationActionPort, ChatExecutionActionPort, ChatPresentationActionPort, ChatToolbarActionPort } from '@pages/chat/controllers/actionhandlers/core/contracts.ts';
 
 interface ChatAgentActionsHost {
     agent: ChatAgentActionPort;
     composer: ChatComposerActionPort;
+    conversation: ChatConversationActionPort;
     execution: ChatExecutionActionPort;
     presentation: ChatPresentationActionPort;
     toolbar: ChatToolbarActionPort;
 }
 
-type ChatAgentActionId = typeof CHAT_ACTIONS.CYCLE_AGENT_MODE | typeof CHAT_ACTIONS.COMPACT_AGENT | typeof CHAT_ACTIONS.TOGGLE_TOOLS | typeof CHAT_ACTIONS.TOGGLE_TODO_PANEL | typeof CHAT_ACTIONS.TOGGLE_PLAN_BAR | typeof CHAT_ACTIONS.VIEW_AGENT_PLAN | typeof CHAT_ACTIONS.EXECUTE_AGENT_PLAN | typeof CHAT_ACTIONS.TOGGLE_TOOLBAR | typeof CHAT_ACTIONS.ENTER_SELECT_MODE | typeof CHAT_ACTIONS.EXIT_SELECT_MODE | typeof CHAT_ACTIONS.BATCH_DELETE | typeof CHAT_ACTIONS.BATCH_ARCHIVE | typeof CHAT_ACTIONS.BATCH_CLONE | typeof CHAT_ACTIONS.OPEN_ARCHIVED_CONVERSATIONS | typeof CHAT_ACTIONS.UPLOAD_USER_AVATAR | typeof CHAT_ACTIONS.REMOVE_USER_AVATAR | typeof CHAT_ACTIONS.UPLOAD_ASSISTANT_AVATAR | typeof CHAT_ACTIONS.REMOVE_ASSISTANT_AVATAR;
+type ChatAgentActionId = typeof CHAT_ACTIONS.CYCLE_AGENT_MODE | typeof CHAT_ACTIONS.COMPACT_AGENT | typeof CHAT_ACTIONS.TOGGLE_TOOLS | typeof CHAT_ACTIONS.TOGGLE_PLAN_BAR | typeof CHAT_ACTIONS.VIEW_AGENT_PLAN | typeof CHAT_ACTIONS.EXECUTE_AGENT_PLAN | typeof CHAT_ACTIONS.TOGGLE_TOOLBAR | typeof CHAT_ACTIONS.ENTER_SELECT_MODE | typeof CHAT_ACTIONS.EXIT_SELECT_MODE | typeof CHAT_ACTIONS.BATCH_DELETE | typeof CHAT_ACTIONS.BATCH_ARCHIVE | typeof CHAT_ACTIONS.BATCH_CLONE | typeof CHAT_ACTIONS.OPEN_ARCHIVED_CONVERSATIONS | typeof CHAT_ACTIONS.UPLOAD_USER_AVATAR | typeof CHAT_ACTIONS.REMOVE_USER_AVATAR | typeof CHAT_ACTIONS.UPLOAD_ASSISTANT_AVATAR | typeof CHAT_ACTIONS.REMOVE_ASSISTANT_AVATAR;
 type ChatLoadingAgentActionId = typeof CHAT_ACTIONS.TOGGLE_TOOLS | typeof CHAT_ACTIONS.EXECUTE_AGENT_PLAN | typeof CHAT_ACTIONS.BATCH_DELETE | typeof CHAT_ACTIONS.BATCH_ARCHIVE | typeof CHAT_ACTIONS.BATCH_CLONE;
 type ChatMappedAgentActionId = Exclude<ChatAgentActionId, ChatLoadingAgentActionId>;
 
@@ -34,7 +35,6 @@ const createChatAgentActionHandlers = (host: ChatAgentActionsHost): Record<ChatA
     const mappedHandlers = createMappedActionHandlers<ChatMappedAgentActionId>({
         [CHAT_ACTIONS.CYCLE_AGENT_MODE]: () => host.agent.cycleMode(),
         [CHAT_ACTIONS.COMPACT_AGENT]: () => host.agent.compact(),
-        [CHAT_ACTIONS.TOGGLE_TODO_PANEL]: () => host.agent.toggleTodoPanel(),
         [CHAT_ACTIONS.TOGGLE_PLAN_BAR]: () => host.agent.togglePlanBar(),
         [CHAT_ACTIONS.VIEW_AGENT_PLAN]: () => host.agent.viewPlan(),
         [CHAT_ACTIONS.TOGGLE_TOOLBAR]: () => host.toolbar.toggle(),
@@ -56,7 +56,7 @@ const createChatAgentActionHandlers = (host: ChatAgentActionsHost): Record<ChatA
                 () => host.composer.toggleTools(),
                 () => host.composer.applyInputActionVisibility()
             ),
-        [CHAT_ACTIONS.EXECUTE_AGENT_PLAN]: (actionElement) => runLoadingButtonAction(host, actionElement, 'chat:executeAgentPlan', () => host.agent.executePlan()),
+        [CHAT_ACTIONS.EXECUTE_AGENT_PLAN]: (actionElement) => runLoadingButtonAction(host, actionElement, 'chat:executeAgentPlan', () => submitWithFailureReport(host, () => host.agent.executePlan())),
         [CHAT_ACTIONS.BATCH_DELETE]: (actionElement) => runLoadingButtonAction(host, actionElement, 'chat:batchOperation', () => host.toolbar.deleteSelected()),
         [CHAT_ACTIONS.BATCH_ARCHIVE]: (actionElement) => runLoadingButtonAction(host, actionElement, 'chat:batchOperation', () => host.toolbar.archiveSelected()),
         [CHAT_ACTIONS.BATCH_CLONE]: (actionElement) => runLoadingButtonAction(host, actionElement, 'chat:batchOperation', () => host.toolbar.cloneSelected())

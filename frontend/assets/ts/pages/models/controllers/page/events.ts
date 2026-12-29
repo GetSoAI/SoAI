@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { resolveModelRequestCount } from '@core/models/usageMetrics.ts';
+import { raceWithAbortSignal } from '@core/errors/abort.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { ModelRecord } from '@core/types/modelTypes.ts';
 import type { ModelsActionHost } from '@pages/models/contracts/ModelPageSupport.ts';
 import { createModelsGroupingController } from '@pages/models/controllers/modelsGroupingController.ts';
-import { isModelRecord, resolveModelsItemCardId, type ModelPropertyInput } from '@pages/models/controllers/modelsModelProperties.ts';
+import { resolveModelsItemCardId, type ModelPropertyInput } from '@pages/models/controllers/modelsModelProperties.ts';
+import { getCatalogModel, isModelRecord } from '@pages/models/state/modelDiscoveryState.ts';
 import { createModelsOperationsController } from '@pages/models/controllers/modelsOperationsController.ts';
 import type { ModelsInitialActionHost } from '@pages/models/controllers/modelsPageInitialActions.ts';
 import { createModelsStatsController } from '@pages/models/controllers/modelsStatsController.ts';
@@ -72,21 +74,18 @@ const createModelsControllerBundle = (runtime: ModelsControllerRuntimeDependenci
         toggleClassName: (target, className, enabled) => infrastructure.pageDom.toggleClass(target, className, enabled),
         updateHeaderStat: (id, key, count) => infrastructure.layout.updateHeaderStat(id, key, count),
         queueResponsiveLayoutUpdate: () => infrastructure.layout.queueResponsive(),
-        getCatalogPlugins: () => session.allPlugins,
+        getCatalogPlugins: () => (session.catalogStore.isFresh() ? session.allPlugins : null),
         getModelStatus: (model) => dependencies.modelProperties.getModelStatus(infrastructure.stateManager.status, model),
         isExternalProviderModel: (model) => dependencies.modelProperties.isExternalProviderModel(model),
         getModelPlugin: (model) => dependencies.modelProperties.getModelPlugin(model),
         models: {
             getAll: () => getAllModels(requireCollection()),
-            find: (universalId) => {
-                const model = collection.collections.runtime?.find(universalId) ?? null;
-                return isModelRecord(model) ? model : null;
-            }
+            find: (universalId) => getCatalogModel(collection.collections.runtime?.find(universalId))
         },
         getModelDisplayName: (model) => dependencies.modelProperties.getModelDisplayName(model),
         getCollectionAllRaw: () => (collection.collections.runtime ? collection.collections.runtime.getAll() : []),
-        resolveModelRequestCount: (model) => resolveModelRequestCount(session.currentMetrics, model),
-        getAvailablePluginsCount: () => session.availablePlugins.length,
+        resolveModelRequestCount: (model) => (session.currentMetrics === null ? null : resolveModelRequestCount(session.currentMetrics, model)),
+        getAvailablePluginsCount: () => (session.catalogStore.isFresh() ? session.availablePlugins.length : null),
         getFilterProvider: () => filters.getFilterProvider(),
         setFilterProvider: (value: string) => filters.setFilterProvider(value),
         persistFilterProvider: (value: string) => persistModelsProviderFilter(infrastructure.storage, value),
@@ -189,12 +188,17 @@ const createModelsControllerBundle = (runtime: ModelsControllerRuntimeDependenci
     });
 
     const initialActionHost: ModelsInitialActionHost = {
-        getInitialActionContext: () => session.initialActionContext,
         setInitialActionContext: (context) => {
             session.initialActionContext = context;
         },
         router: infrastructure.router,
         log: runtime.log,
+        ensurePluginCatalog: async (signal) => {
+            if (session.catalogStore.isFresh()) return;
+            const refresh = session.catalogStore.refresh();
+            await (signal ? raceWithAbortSignal(refresh, signal) : refresh);
+            if (!session.catalogStore.isFresh()) throw new Error('Models plugin catalog is unavailable');
+        },
         openDownloadModelModal: () => dependencies.downloadModalManager.open(),
         openProvidersModal: () => dependencies.providersManager.openProvidersModal(),
         openVirtualModelsModal: () => dependencies.virtualModelsManager.openVirtualModelsModal(),

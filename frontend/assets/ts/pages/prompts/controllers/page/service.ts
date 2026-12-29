@@ -12,6 +12,7 @@ import type { PromptsApiClient } from '@pages/prompts/contracts/promptsTypes.ts'
 import { isDraftPromptId, type PromptsPageActionsHost } from '@pages/prompts/controllers/page/effects.ts';
 import { requirePromptsUi } from '@pages/prompts/dom.ts';
 import type { PromptsRuntimeContext } from '@pages/prompts/controllers/page/contracts.ts';
+import { requirePromptsApi } from '@pages/prompts/controllers/page/promptRecordManager.ts';
 
 type PromptsPageServiceHost = PromptsRuntimeContext;
 
@@ -19,13 +20,6 @@ interface PromptsCollectionShellLayout {
     grid: HTMLElement;
     emptyState: HTMLElement | null;
 }
-
-const requirePromptsApi = (host: PromptsPageServiceHost): PromptsApiClient => {
-    if (!host.state.promptsApi) {
-        throw new Error('Prompts API is not available');
-    }
-    return host.state.promptsApi;
-};
 
 const requirePromptsCardController = (host: PromptsPageServiceHost): NonNullable<PromptsPageServiceHost['state']['cardController']> => {
     if (!host.state.cardController) {

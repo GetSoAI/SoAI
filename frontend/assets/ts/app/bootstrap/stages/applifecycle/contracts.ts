@@ -26,9 +26,9 @@ interface LifecycleLoginHost {
     resetBranding: () => void;
     cleanupUiTracker: () => void;
     clearNavigationBootstrapSubscription: () => void;
+    setNavigationBootstrapUnsubscribe: (value: (() => void) | null) => void;
     getCurrentRoute: () => string | null;
-    shouldStayOnAuthRoute: (routeKey: string) => boolean;
-    resolveAuthenticatedRoute: () => string;
+    resolveAuthenticatedRoute: () => string | Promise<string>;
     navigateToAuthenticatedRoute: (route: string) => Promise<void>;
     monitorConnectionStatus: () => void;
     toggleMainUI: (show: boolean, animateEntrance?: boolean) => void;
@@ -36,6 +36,7 @@ interface LifecycleLoginHost {
     clearConnectionSubscription: () => void;
     destroyRealtimeTransport: () => void;
     setupAuthenticatedSession: (options: { force?: boolean; initialRoute?: string | null }) => Promise<void>;
+    resolveRouteComponent: (path: string) => string;
     resolveRouteKey: (route: LifecycleRoute | undefined) => string | null;
     ensureRouteRendered: (route: LifecycleRoute) => Promise<void>;
     applyBackground: (route: LifecycleRoute, options?: LifecycleBackgroundOptions) => Promise<void>;

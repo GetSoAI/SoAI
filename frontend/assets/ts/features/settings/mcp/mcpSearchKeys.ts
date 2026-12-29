@@ -1,11 +1,11 @@
 /* SoAI - Settings feature MCP search keys [frontend/assets/ts/features/settings/mcp/mcpSearchKeys.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { renderSettingsRecordActions } from '@core/settings/recordActions.ts';
 import { readTrimmedInputValue, readTrimmedSelectValue } from '@core/dom/formValues.ts';
 import { getSelectDefaultValue, setSelectValueAndSyncDefault } from '@core/dom/selectSelection.ts';
 import { i18n } from '@core/i18n/index.ts';
 import type { McpSearchKeyEntry } from '@core/mcp/contracts.ts';
-import { renderLabelAttributes } from '@core/security/public.ts';
 import { renderSettingsRecordList } from '@core/settings/settingsMarkup.ts';
 import { setControlDisabledState } from '@core/ui/controls/disabledState.ts';
 import { renderEmptyState } from '@core/ui/emptyState.ts';
@@ -120,7 +120,7 @@ class McpSearchKeysManager {
         });
     }
 
-    async saveSearchKey(options: { reloadAfterSave?: boolean } = {}): Promise<boolean> {
+    async saveSearchKey(): Promise<boolean> {
         let shouldReload = false;
         await this.#host.execution.runWithBoundary('settings:saveMcpSearchKey', async () => {
             const { select, input } = this.#requireSearchProviderFields();
@@ -138,13 +138,10 @@ class McpSearchKeysManager {
             }
 
             await this.#host.services.api.mcp.searchApiKeys.set(provider, { apiKey: apiKey });
-            this.#host.execution.feedback.show(i18n.t('settings.mcp.notifications.searchKeySaved'), 'success');
 
+            apiKeyInput.value = '';
             this.#resetSearchProviderFields();
             shouldReload = true;
-            if (options.reloadAfterSave !== false) {
-                await this.#reload();
-            }
         });
         return shouldReload;
     }
@@ -173,9 +170,10 @@ class McpSearchKeysManager {
             {
                 title: i18n.t('settings.mcp.confirmDeleteSearchKey.title'),
                 message: i18n.t('settings.mcp.confirmDeleteSearchKey.message', { provider }),
+                irreversible: true,
                 confirmText: i18n.t('settings.mcp.searchKeys.actions.delete'),
                 cancelText: i18n.t('common.cancel'),
-                variant: 'danger'
+                variant: 'delete'
             },
             () => this.#host.services.api.mcp.searchApiKeys.delete(provider),
             i18n.t('settings.mcp.notifications.searchKeyDeleted'),
@@ -251,19 +249,18 @@ class McpSearchKeysManager {
     #buildSearchKeyActions(key: McpSearchKeyEntry, sanitizer: PageSanitizer): string {
         if (key.source === 'env') {
             const badge = sanitizer.html(i18n.t('settings.mcp.searchKeys.source.env'));
-            return `<div class="settings-record-actions mcp-search-actions"><span class="settings-record-badge settings-record-badge--neutral mcp-search-source">${badge}</span></div>`;
+            return `<div class="settings-record-actions"><span class="settings-record-badge settings-record-badge--neutral mcp-search-source">${badge}</span></div>`;
         }
 
         if (!key.apiKeyMasked) {
-            return '<div class="settings-record-actions mcp-search-actions"></div>';
+            return '';
         }
 
-        const provider = sanitizer.attribute(key.provider);
-        const editLabel = i18n.t('settings.mcp.searchKeys.actions.edit');
-        const deleteLabel = i18n.t('settings.mcp.searchKeys.actions.delete');
-        const editButton = `<button type="button" data-action="${MCP_ACTION_SEARCH_EDIT}" class="ui-button ui-button--sm mcp-search-key-edit-btn" data-provider="${provider}" ${renderLabelAttributes(editLabel)}>${editLabel}</button>`;
-        const deleteButton = `<button type="button" data-action="${MCP_ACTION_SEARCH_DELETE}" class="ui-button ui-button--sm ui-variant-danger mcp-search-key-delete-btn" data-provider="${provider}" ${renderLabelAttributes(deleteLabel)}>${deleteLabel}</button>`;
-        return `<div class="settings-record-actions mcp-search-actions">${editButton}${deleteButton}</div>`;
+        const attributes = { 'data-provider': key.provider };
+        return renderSettingsRecordActions([
+            { action: MCP_ACTION_SEARCH_EDIT, label: i18n.t('settings.mcp.searchKeys.actions.edit'), icon: 'rename', attributes },
+            { action: MCP_ACTION_SEARCH_DELETE, label: i18n.t('settings.mcp.searchKeys.actions.delete'), icon: 'delete', variant: 'ui-variant-danger', attributes }
+        ]).html;
     }
 }
 

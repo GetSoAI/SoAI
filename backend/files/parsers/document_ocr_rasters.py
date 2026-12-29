@@ -12,10 +12,12 @@ import time
 import zipfile
 from collections import deque
 from functools import partial
+from typing import TYPE_CHECKING
 from xml.etree.ElementTree import Element
 
 import pypdfium2
 from defusedxml import ElementTree
+from PIL import Image
 
 from core.archives.resource_limits import default_archive_resource_limits
 from core.archives.zip_plan import (
@@ -31,8 +33,14 @@ from core.files.extensions.documents import (
     XLSX_EXTENSIONS,
 )
 from core.files.image_candidates import is_supported_image_candidate
+from core.files.pdf_raster_geometry import validate_pdf_raster_scale
+from core.files.pdfium_access import exclusive_pdfium_access
+from files.parsers.document_ocr_raster_storage import DocumentRasterStorage
 from files.parsers.document_ocr_types import RasterCandidate
 from files.parsers.document_text_slicing import is_extraction_readable
+
+if TYPE_CHECKING:
+    from core.hardware.protocols_storage import DiskSpaceReservationProviderProtocol
 
 __all__ = ("extract_ordered_document_rasters", "supports_document_raster_extraction")
 
@@ -46,7 +54,6 @@ _SUPPORTED_ARCHIVE_EXTENSIONS = frozenset(
         "epub",
     )
 )
-_PDF_RENDER_SCALE = 2.0
 _UNIT_NUMBER_PATTERN = r"(?:slide|sheet)(\d+)\.xml$"
 
 
@@ -60,13 +67,19 @@ def extract_ordered_document_rasters(
     destination: str,
     deadline: float,
     cancellation_event: threading.Event | None,
+    *,
+    storage: DiskSpaceReservationProviderProtocol | None = None,
+    pdf_ocr_dpi: int = 300,
 ) -> tuple[tuple[RasterCandidate, ...], int | None]:
+    raster_storage = DocumentRasterStorage(storage)
     if extension == "pdf":
         return _render_raster_only_pdf_pages(
             source_path,
             destination,
             deadline,
             cancellation_event,
+            raster_storage,
+            pdf_ocr_dpi,
         )
     root_member = _resolve_archive_root_member(extension)
     if root_member is None:
@@ -78,6 +91,7 @@ def extract_ordered_document_rasters(
             destination,
             deadline,
             cancellation_event,
+            raster_storage,
         ),
         None,
     )
@@ -102,38 +116,53 @@ def _render_raster_only_pdf_pages(
     destination: str,
     deadline: float,
     cancellation_event: threading.Event | None,
+    raster_storage: DocumentRasterStorage,
+    dpi: int,
 ) -> tuple[tuple[RasterCandidate, ...], int]:
-    pdf = pypdfium2.PdfDocument(source_path)
     candidates: list[RasterCandidate] = []
-    try:
-        page_count = len(pdf)
-        for page_index in range(page_count):
-            _raise_if_stopped(deadline, cancellation_event)
-            page = pdf.get_page(page_index)
-            try:
-                text_page = page.get_textpage()
+    _raise_if_stopped(deadline, cancellation_event)
+    with exclusive_pdfium_access(
+        timeout_seconds=max(0.0, deadline - time.monotonic()),
+        check_cancelled=partial(_raise_if_stopped, deadline, cancellation_event),
+    ):
+        _raise_if_stopped(deadline, cancellation_event)
+        with pypdfium2.PdfDocument(source_path) as pdf:
+            page_count = len(pdf)
+            for page_index in range(page_count):
+                _raise_if_stopped(deadline, cancellation_event)
+                page = pdf.get_page(page_index)
                 try:
-                    native_text = text_page.get_text_range()
+                    text_page = page.get_textpage()
+                    try:
+                        native_text = text_page.get_text_range()
+                    finally:
+                        text_page.close()
+                    if is_extraction_readable(native_text):
+                        continue
+                    image_path = os.path.join(destination, f"pdf-page-{page_index + 1}.png")
+                    width, height = page.get_size()
+                    pixel_limit = Image.MAX_IMAGE_PIXELS
+                    if pixel_limit is None:
+                        raise StateError("The PDF raster decoded pixel limit is unavailable.")
+                    scale = validate_pdf_raster_scale(
+                        width, height, dpi=dpi, maximum_pixels=pixel_limit
+                    )
+                    bitmap = page.render(scale=scale)
+                    try:
+                        with bitmap.to_pil() as image:
+                            raster_storage.save_page(
+                                image,
+                                image_path,
+                                partial(_raise_if_stopped, deadline, cancellation_event),
+                            )
+                    finally:
+                        bitmap.close()
+                    candidates.append(
+                        RasterCandidate(label=f"Page {page_index + 1}", path=image_path)
+                    )
                 finally:
-                    text_page.close()
-                if is_extraction_readable(native_text):
-                    continue
-                bitmap = page.render(scale=_PDF_RENDER_SCALE)
-                try:
-                    image = bitmap.to_pil()
-                finally:
-                    bitmap.close()
-                image_path = os.path.join(destination, f"pdf-page-{page_index + 1}.png")
-                try:
-                    image.save(image_path, format="PNG")
-                finally:
-                    image.close()
-                candidates.append(RasterCandidate(label=f"Page {page_index + 1}", path=image_path))
-            finally:
-                page.close()
-        return tuple(candidates), page_count
-    finally:
-        pdf.close()
+                    page.close()
+            return tuple(candidates), page_count
 
 
 def _extract_ordered_archive_images(
@@ -142,6 +171,7 @@ def _extract_ordered_archive_images(
     destination: str,
     deadline: float,
     cancellation_event: threading.Event | None,
+    raster_storage: DocumentRasterStorage,
 ) -> tuple[RasterCandidate, ...]:
     try:
         with zipfile.ZipFile(source_path) as archive:
@@ -160,12 +190,16 @@ def _extract_ordered_archive_images(
                 cancellation_event,
             )
             selected_members = tuple(member_map[path] for _source, path in ordered_images)
-            extract_validated_zip_members(
-                archive,
-                selected_members,
-                destination,
-                progress_check=partial(_raise_if_stopped, deadline, cancellation_event),
-            )
+            with raster_storage.reserve(
+                destination, sum(member.zip_info.file_size for member in selected_members)
+            ) as reservation:
+                extract_validated_zip_members(
+                    archive,
+                    selected_members,
+                    destination,
+                    progress_check=partial(_raise_if_stopped, deadline, cancellation_event),
+                    reservation=reservation,
+                )
     except zipfile.BadZipFile as exception:
         raise StateError("Document container is not a valid ZIP archive.") from exception
     candidates: list[RasterCandidate] = []

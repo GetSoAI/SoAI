@@ -38,30 +38,34 @@ const createOverlayElements = (): LiveStatusOverlayNodes => {
         className: 'live-status-overlay'
     });
 
+    container.setAttribute('data-presence', '');
+    container.setAttribute('data-presence-atomic', '');
+    container.setAttribute('data-presence-morph', '');
+
     const streamSection = dom.create('div', { className: 'live-status-overlay-section' });
     const statusValue = createValueElement('live-status-overlay-value live-status-overlay-status', 'status', i18n.t('liveStatusOverlay.values.pending'));
-    dom.appendChild(streamSection, [createLabelElement(i18n.t('liveStatusOverlay.labels.stream')), statusValue]);
+    streamSection.append(createLabelElement(i18n.t('liveStatusOverlay.labels.stream')), statusValue);
 
     const latencySection = dom.create('div', { className: 'live-status-overlay-section' });
     const latencyValue = createValueElement('live-status-overlay-value', 'latency', '–');
-    dom.appendChild(latencySection, [createLabelElement(i18n.t('liveStatusOverlay.labels.latency')), latencyValue]);
+    latencySection.append(createLabelElement(i18n.t('liveStatusOverlay.labels.latency')), latencyValue);
 
     const queueSection = dom.create('div', { className: 'live-status-overlay-section' });
     const queueValue = createValueElement('live-status-overlay-value', 'queue', '–');
-    dom.appendChild(queueSection, [createLabelElement(i18n.t('liveStatusOverlay.labels.queue')), queueValue]);
+    queueSection.append(createLabelElement(i18n.t('liveStatusOverlay.labels.queue')), queueValue);
 
     const eventSection = dom.create('div', { className: 'live-status-overlay-section live-status-overlay-section--event' });
     const eventValue = createValueElement('live-status-overlay-value live-status-overlay-event', 'event', '–');
-    dom.appendChild(eventSection, [createLabelElement(i18n.t('liveStatusOverlay.labels.lastEvent')), eventValue]);
+    eventSection.append(createLabelElement(i18n.t('liveStatusOverlay.labels.lastEvent')), eventValue);
 
     const bundleSection = dom.create('div', { className: 'live-status-overlay-section live-status-overlay-section--bundles' });
     const bundleLabel = createLabelElement(i18n.t('liveStatusOverlay.labels.bundles'));
     const bundleList = dom.create('div', { className: 'live-status-overlay-bundle-list' });
     dom.setData(bundleList, 'role', 'bundles');
-    dom.appendChild(bundleSection, [bundleLabel, bundleList]);
+    bundleSection.append(bundleLabel, bundleList);
 
     [streamSection, latencySection, queueSection, eventSection, bundleSection].forEach((section) => {
-        dom.appendChild(container, section);
+        container.append(section);
     });
 
     return {

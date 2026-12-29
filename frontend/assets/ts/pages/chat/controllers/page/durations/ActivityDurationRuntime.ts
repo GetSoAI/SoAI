@@ -1,9 +1,9 @@
 /* SoAI - Page-owned adaptive visible activity duration runtime [frontend/assets/ts/pages/chat/controllers/page/durations/ActivityDurationRuntime.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { syncImageWidgetDuration, syncRunningAssistantHeaderDuration, syncRunningInlineActivityDuration, type ChatActivityDurationDisplayMode } from '@features/chat/public.ts';
+import { syncRunningAssistantHeaderDuration, syncRunningInlineActivityDuration, type ChatActivityDurationDisplayMode } from '@features/chat/public.ts';
 import { ActivityDurationTickerState } from '@pages/chat/controllers/page/durations/ActivityDurationTickerState.ts';
-import { RUNNING_ASSISTANT_HEADER_SELECTOR, RUNNING_IMAGE_WIDGET_SELECTOR, collectRunningActivities, intersectsViewport, isRunningActivity, resolveStartedAtMs, type RegisteredActivity } from '@pages/chat/controllers/page/durations/activityDurationRegistrationDomain.ts';
+import { RUNNING_ASSISTANT_HEADER_SELECTOR, collectRunningActivities, intersectsViewport, isRunningActivity, resolveStartedAtMs, type RegisteredActivity } from '@pages/chat/controllers/page/durations/activityDurationRegistrationDomain.ts';
 import { reconcileActivityDurationPresentation } from '@pages/chat/controllers/page/durations/activityDurationPresentationDomain.ts';
 import { ACTIVITY_DURATION_DISCOVERY_ATTRIBUTES, resolveActivityDurationMutationImpact } from '@pages/chat/controllers/page/durations/activityDurationMutationDomain.ts';
 
@@ -65,7 +65,7 @@ class ActivityDurationRuntime {
         this.#schedule();
     }
 
-    #reconcile(root: Element, conversationId: string, displayMode: ChatActivityDurationDisplayMode): void {
+    #reconcile(root: Element, conversationId: string, displayMode: ChatActivityDurationDisplayMode, refreshChangedRoot = false): void {
         if (this.#disposed || conversationId !== this.#options.conversationId) {
             return;
         }
@@ -81,7 +81,7 @@ class ActivityDurationRuntime {
             }
             const existing = this.#registered.get(activity);
             if (existing) {
-                if (existing.startedAtMs !== startedAtMs) {
+                if (existing.startedAtMs !== startedAtMs || (refreshChangedRoot && activity === root)) {
                     existing.startedAtMs = startedAtMs;
                     existing.nextDueEpochMs = nowEpochMs;
                     if (this.#intersecting.has(activity)) {
@@ -91,7 +91,7 @@ class ActivityDurationRuntime {
                 continue;
             }
             this.#registered.set(activity, {
-                type: activity.matches(RUNNING_ASSISTANT_HEADER_SELECTOR) ? 'assistantHeader' : activity.matches(RUNNING_IMAGE_WIDGET_SELECTOR) ? 'imageWidget' : 'inline',
+                type: activity.matches(RUNNING_ASSISTANT_HEADER_SELECTOR) ? 'assistantHeader' : 'inline',
                 startedAtMs,
                 nextDueEpochMs: nowEpochMs
             });
@@ -155,7 +155,7 @@ class ActivityDurationRuntime {
         const displayMode = this.#options.getDisplayMode();
         this.#prune(displayMode);
         for (const root of impact.roots) {
-            this.#reconcile(root, this.#options.conversationId, displayMode);
+            this.#reconcile(root, this.#options.conversationId, displayMode, true);
         }
         this.#schedule();
     }
@@ -199,7 +199,7 @@ class ActivityDurationRuntime {
         const nowEpochMs = this.#options.nowEpochMs();
         for (const activity of this.#intersecting) {
             const registration = this.#registered.get(activity);
-            if (registration && nowEpochMs >= registration.nextDueEpochMs) {
+            if (registration && registration.nextDueEpochMs !== null && nowEpochMs >= registration.nextDueEpochMs) {
                 this.#syncActivity(activity, nowEpochMs, displayMode);
             }
         }
@@ -214,10 +214,12 @@ class ActivityDurationRuntime {
         }
         if (registration.type === 'assistantHeader') {
             syncRunningAssistantHeaderDuration(activity, nowEpochMs);
-        } else if (registration.type === 'imageWidget') {
-            syncImageWidgetDuration(activity, nowEpochMs, displayMode);
         } else {
-            syncRunningInlineActivityDuration(activity, nowEpochMs);
+            const { nextWaitDelayMs } = syncRunningInlineActivityDuration(activity, nowEpochMs);
+            if (nextWaitDelayMs !== undefined) {
+                registration.nextDueEpochMs = nextWaitDelayMs === null ? null : nowEpochMs + nextWaitDelayMs;
+                return;
+            }
         }
         const elapsedMs = Math.max(0, nowEpochMs - registration.startedAtMs);
         const intervalMs = elapsedMs >= 60_000 ? WHOLE_SECOND_INTERVAL_MS : this.#tickerHealth.subMinuteIntervalMs;
@@ -285,7 +287,7 @@ class ActivityDurationRuntime {
     }
 
     #registrationIsCurrent(activity: HTMLElement, registration: RegisteredActivity, displayMode: ChatActivityDurationDisplayMode): boolean {
-        const currentType = activity.matches(RUNNING_ASSISTANT_HEADER_SELECTOR) ? 'assistantHeader' : activity.matches(RUNNING_IMAGE_WIDGET_SELECTOR) ? 'imageWidget' : 'inline';
+        const currentType = activity.matches(RUNNING_ASSISTANT_HEADER_SELECTOR) ? 'assistantHeader' : 'inline';
         return this.#owns(activity, displayMode) && registration.type === currentType && resolveStartedAtMs(activity) === registration.startedAtMs;
     }
 

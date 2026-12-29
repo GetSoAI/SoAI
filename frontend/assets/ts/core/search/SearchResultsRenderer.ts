@@ -7,8 +7,11 @@ import { securityApi, toTrustedUiHtml, type TrustedHtml } from '@core/security/p
 import { isFunction, isNullOrUndefined } from '@core/typeGuards.ts';
 import { SEARCH_RESULT_DATASET_ATTRIBUTES, buildSearchResultDataset } from '@core/search/searchResultActivation.ts';
 import type { SearchItem } from '@core/search/searchTypes.ts';
+import { renderSearchCategoryHeading, type SearchCategoryLink } from '@core/search/searchCategoryHeading.ts';
+import { TOOLTIP_OVERFLOW_ATTRIBUTE } from '@core/ui/tooltips/tooltipOverflow.ts';
 
-interface RenderContext {
+export interface RenderContext {
+    categoryLink?: SearchCategoryLink | undefined;
     getCategoryDisplayName(category: string): string;
     getItemStatus(item: SearchItem): TrustedHtml;
     getItemIcon(item: SearchItem): TrustedHtml;
@@ -95,8 +98,11 @@ const buildItemMarkup = (item: SearchItem, context: ItemContext): TrustedHtml =>
     const titleMarkup = includeTitle && titleText ? uiHtml`${badge}${rawBadge ? ' ' : ''}${titleText}` : badge;
     const description = isNullOrUndefined(item?.description) ? '' : item.description;
     const attributes = buildDataAttributes(item);
-    const titleAttr = rawTitle ? `data-tooltip="${securityApi.escapeAttribute(rawTitle)}"` : '';
-    const descAttr = item?.description ? `data-tooltip="${securityApi.escapeAttribute(item.description)}"` : '';
+    const overflowTooltip = `${TOOLTIP_OVERFLOW_ATTRIBUTE}=""`;
+    const descriptionLimit = context.descriptionCharacterLimit;
+    const isDescriptionShortened = descriptionLimit !== null && description.length > descriptionLimit;
+    const titleAttr = rawTitle ? `data-tooltip="${securityApi.escapeAttribute(rawTitle)}" ${overflowTooltip}` : '';
+    const descAttr = item?.description ? `data-tooltip="${securityApi.escapeAttribute(item.description)}"${isDescriptionShortened ? '' : ` ${overflowTooltip}`}` : '';
     const accessibleContext = trimValue(item.accessibleContext);
     const buttonLabel = accessibleContext ? `${rawName}, ${accessibleContext}` : rawName;
     const iconToneClass = item.iconTone === 'messaging' ? ' search-item-icon--messaging' : '';
@@ -105,7 +111,7 @@ const buildItemMarkup = (item: SearchItem, context: ItemContext): TrustedHtml =>
         throw new Error('SearchResultsRenderer item action must be non-empty');
     }
 
-    return toTrustedUiHtml(`<button type="button" class="search-item${context.itemClassName}" data-action="${securityApi.escapeAttribute(action)}" aria-label="${securityApi.escapeAttribute(buttonLabel)}" data-tooltip="${securityApi.escapeAttribute(buttonLabel)}" ${attributes}>` + `<div class="search-item-icon${iconToneClass}">${icon.html}</div>` + `<div class="search-item-content">` + `<div class="search-item-title" ${titleAttr}>${titleMarkup.html}</div>` + `<div class="search-item-description" ${descAttr}>${renderDescription(description, context.descriptionCharacterLimit).html}</div>` + `</div>` + `<div class="search-item-status">${status.html}</div>` + `</button>`);
+    return toTrustedUiHtml(`<button type="button" class="search-item${context.itemClassName}" data-action="${securityApi.escapeAttribute(action)}" aria-label="${securityApi.escapeAttribute(buttonLabel)}" data-tooltip="${securityApi.escapeAttribute(buttonLabel)}" ${overflowTooltip} ${attributes}>` + `<div class="search-item-icon${iconToneClass}">${icon.html}</div>` + `<div class="search-item-content">` + `<div class="search-item-title" ${titleAttr}>${titleMarkup.html}</div>` + `<div class="search-item-description" ${descAttr}>${renderDescription(description, descriptionLimit).html}</div>` + `</div>` + `<div class="search-item-status">${status.html}</div>` + `</button>`);
 };
 
 const createMarkup = (results: ReadonlyArray<SearchItem>, context: RenderContext): TrustedHtml => {
@@ -149,7 +155,7 @@ const createMarkup = (results: ReadonlyArray<SearchItem>, context: RenderContext
     const sections: string[] = [];
     for (const [category, groupItems] of Object.entries(grouped)) {
         const header = getCategoryDisplayName(category);
-        sections.push(uiHtml`<div class="search-category glass-surface-strong" data-search-category="${uiAttr(category)}"><div class="section-header"><h2 class="section-title">${header}</h2></div><div class="search-category-content">`.html);
+        sections.push(uiHtml`<div class="search-category glass-surface-strong" data-search-category="${uiAttr(category)}"><div class="section-header">${renderSearchCategoryHeading(category, header, groupItems.length, context.categoryLink)}</div><div class="search-category-content">`.html);
         groupItems.forEach((item) => {
             sections.push(
                 buildItemMarkup(item, {

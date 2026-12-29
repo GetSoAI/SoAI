@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import type { PresentationOwner } from '@core/routing/router/types.ts';
+import type { ModalHeroIconName } from '@core/ui/icons/heroIcons.ts';
 import type { ConfirmationActionButton, NoticeSection } from '@core/ui/modals/dialogs/confirmationFlow.ts';
 
 interface ClipboardServiceInterface {
@@ -21,10 +22,11 @@ interface ConfirmationOptions {
     title?: string;
     message?: string;
     description?: string;
+    irreversible?: boolean;
     confirmText?: string;
     cancelText?: string;
     variant?: string;
-    icon?: string | false;
+    icon?: ModalHeroIconName | false;
     confirmVariant?: string;
     messageAllowHTML?: boolean;
     descriptionAllowHTML?: boolean;
@@ -68,7 +70,7 @@ interface CopyTextModalOptions {
     copyText?: string;
     copyVariant?: string;
     variant?: string;
-    icon?: string | false;
+    icon?: ModalHeroIconName | false;
     copySuccessMessage?: string;
     copyErrorMessage?: string;
     copyUnavailableMessage?: string;

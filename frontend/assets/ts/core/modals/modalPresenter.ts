@@ -8,7 +8,7 @@ import { normalizeModalId, validateModalRootContract } from '@core/modals/guards
 import { createModalHostState, type ModalHostState } from '@core/modals/modalhost/contracts.ts';
 import type { ModalStorageApi } from '@core/modals/modalhost/types.ts';
 import { disposeModalHost, initializeModalHost } from '@core/modals/modalhost/hostLifecycle.ts';
-import { closeModal, closeOpenModals, getModalElement, isOpen, openModal, registerModal, toggleModal } from '@core/modals/modalhost/modalActions.ts';
+import { closeModal, closeOpenModals, isOpen, openModal, registerModal, toggleModal } from '@core/modals/modalhost/modalActions.ts';
 import { applyBehaviorAttributes } from '@core/modals/render.ts';
 import { getServiceContainer } from '@core/serviceContainer.ts';
 import type { ModalCloseOptions, ModalCreationOptions, ModalOwnership, ModalHandle, ModalLayoutPreset, ModalOpenOptions, ModalRegisterOptions } from '@core/modals/types.ts';
@@ -22,6 +22,7 @@ import { prepareModalLocalization } from '@core/modals/localization.ts';
 import type { Cleanup } from '@core/lifecycle/cleanup.ts';
 import { removeWithPresence, finishPresenceAnimations } from '@core/animations/presence/public.ts';
 import { bindModalElement, releaseModalBinding, requireModalBindingSettled, type ModalBinder, type ModalBinding } from '@core/modals/modalhost/bindings.ts';
+import { getModalElement } from '@core/modals/modalhost/eventsFullscreen.ts';
 
 const MODAL_PRESENTER_SERVICE_ID = 'core.modalPresenter';
 
@@ -67,7 +68,7 @@ const requireModalPresenter = (): ModalPresenterApi => {
     return candidate;
 };
 
-const createModalPresenterService = ({ storage, definitions: definitionList }: { storage: ModalStorageApi; definitions: readonly ModalDefinition[] }): ModalPresenterApi => {
+const createModalPresenterService = ({ storage, definitions: definitionList, bindSession }: { bindSession?: ModalHostState['bindSession']; storage: ModalStorageApi; definitions: readonly ModalDefinition[] }): ModalPresenterApi => {
     const boundary = new ErrorBoundary('ModalPresenter');
     let hostState: ModalHostState;
     const definitions: Map<string, ModalDefinition> = new Map();
@@ -237,6 +238,7 @@ const createModalPresenterService = ({ storage, definitions: definitionList }: {
     };
 
     hostState = createModalHostState({
+        bindSession,
         storage,
         resolveModalElement,
         onOwnershipRevoked: (ownership) => {
@@ -254,11 +256,11 @@ const createModalPresenterService = ({ storage, definitions: definitionList }: {
     });
 
     const open = <TOptions extends ModalOpenOptions>(id: string, options: TOptions, ownership?: ModalOwnership): void => {
-        const resolvedOptions = options;
+        const { focusRestoreFallback, ...creationOptions } = options;
         const modalId = normalizeModalId(id);
         ensureRegistered(modalId);
-        ensureElement(modalId, resolvedOptions);
-        const opened = openModal(hostState, modalId, resolvedOptions, ownership);
+        ensureElement(modalId, creationOptions);
+        const opened = openModal(hostState, modalId, { ...creationOptions, focusRestoreFallback }, ownership);
         if (opened !== true) {
             throw new Error(`Failed to open modal "${modalId}"`);
         }

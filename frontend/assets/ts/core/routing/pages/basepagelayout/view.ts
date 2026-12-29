@@ -1,11 +1,13 @@
 /* SoAI - Shared routing base page layout rendering [frontend/assets/ts/core/routing/pages/basepagelayout/view.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { renderStatCardActions } from '@core/ui/statCardActions.ts';
+import { renderRoundActions } from '@core/roundActionMenu.ts';
 import { renderLabelAttributes, toTrustedUiHtml, type TrustedHtml } from '@core/security/public.ts';
 import { getRouteRegistry } from '@core/routeregistry/service.ts';
 import { i18n } from '@core/i18n/index.ts';
 import type { FilterDefinition, GenerateStandardHeaderOptions, HeaderActionDefinition, HeaderStatActionDefinition, HeaderStatDefinition } from '@core/routing/pages/pagetypes/public.ts';
-import { buildPageHeaderTitleMarkup } from '@core/routing/pages/basepagelayout/pageHeaderTitle.ts';
+import { HEADER_PAGE_TITLE_ATTRIBUTE, buildPageHeaderTitleMarkup } from '@core/routing/pages/basepagelayout/pageHeaderTitle.ts';
 import type { IconName } from '@core/ui/icons/iconRegistry.generated.ts';
 import type { IconOptions } from '@core/ui/icons/iconservice/public.ts';
 import { renderIconSlot } from '@core/ui/icons/view.ts';
@@ -16,6 +18,7 @@ import { HEADER_STAT_CARD_SUPPRESSED_CLASS } from '@core/routing/pages/basepagel
 
 interface HeaderTemplateHost {
     pageId: string;
+    headerStatsCollapsed?: boolean;
     isDetached(): boolean;
     getIconSync(icon: IconName, options?: IconOptions): TrustedHtml;
 }
@@ -90,8 +93,8 @@ const buildFilterMarkup = (filter: FilterDefinition | undefined, actionClass = '
     if (filter.type === 'select' && filter.options) {
         const optionsMarkup = filter.options
             .map((option) => {
-                const selectionLabel = filter.selectionPrefix ? formatSelectionLabel(filter.selectionPrefix, option.label, option.standaloneSelectionLabel === true) : option.label;
-                return uiHtml`<option value="${uiAttr(option.value)}" data-selection-label="${uiAttr(selectionLabel)}"${option.selected ? staticUiHtml` selected` : EMPTY_UI_HTML}>${uiText(option.label)}</option>`.html;
+                const selectionLabel = option.selectionLabel ?? (filter.selectionPrefix ? formatSelectionLabel(filter.selectionPrefix, option.label, option.standaloneSelectionLabel === true) : option.label);
+                return uiHtml`<option value="${uiAttr(option.value)}" data-selection-label="${uiAttr(selectionLabel)}"${uiAttributes({ selected: option.selected, hidden: option.hidden, disabled: option.disabled, 'data-icon-variant': option.iconVariant })}>${uiText(option.label)}</option>`.html;
             })
             .join('');
         const classValue = `page-header-filter-select${filter.id ? ` ${filter.id}` : ''}`;
@@ -99,7 +102,7 @@ const buildFilterMarkup = (filter: FilterDefinition | undefined, actionClass = '
         const selectionPrefixClass = filter.selectionPrefix ? ' dropdown-select--selection-prefix' : '';
         const prefixIcon = filter.icon ? uiHtml`<span class="dropdown-select__prefix-icon" aria-hidden="true">${filter.icon}</span>` : EMPTY_UI_HTML;
         const selectedOption = filter.options.find((option) => option.selected) ?? filter.options[0];
-        const selectionLabel = filter.selectionPrefix && selectedOption ? uiHtml`<span class="dropdown-select__selection-label" aria-hidden="true">${uiText(formatSelectionLabel(filter.selectionPrefix, selectedOption.label, selectedOption.standaloneSelectionLabel === true))}</span>` : EMPTY_UI_HTML;
+        const selectionLabel = filter.selectionPrefix && selectedOption ? uiHtml`<span class="dropdown-select__selection-label" aria-hidden="true">${uiText(selectedOption.selectionLabel ?? formatSelectionLabel(filter.selectionPrefix, selectedOption.label, selectedOption.standaloneSelectionLabel === true))}</span>` : EMPTY_UI_HTML;
         const idMarkup = uiAttributes({ id: filter.id });
         const attrsMarkup = buildAttributesMarkup({ ...filter.attributes, 'data-selection-prefix': filter.selectionPrefix });
         return toTrustedUiHtml(`<span class="dropdown-select page-header-filter-select-shell${prefixIconClass}${selectionPrefixClass}${uiAttr(shellActionClass).html}">${prefixIcon.html}${selectionLabel.html}<select class="${uiAttr(classValue).html}"${idMarkup.html}${attrsMarkup.html}>${optionsMarkup}</select></span>`);
@@ -113,22 +116,24 @@ const buildFilterMarkup = (filter: FilterDefinition | undefined, actionClass = '
     return requireTrustedMarkupSlot(filter.html, 'Header filter html');
 };
 
+const renderPageActionButton = (definition: Extract<HeaderActionDefinition, { type: 'button' }>): TrustedHtml => {
+    const classValue = `ui-button page-actions__item${definition.variant ? ` ${definition.variant}` : ''}${definition.class ? ` ${definition.class}` : ''}`;
+    const buttonAttributes = uiAttributes({ id: definition.id });
+    const attrsMarkup = buildAttributesMarkup(definition.attributes);
+    const contentMarkup = normalizeHtmlMarkup(definition.content);
+    return uiHtml`<button type="button" class="${uiAttr(classValue)}"${buttonAttributes}${renderLabelAttributes(definition.ariaLabel)}${attrsMarkup}>${contentMarkup}</button>`;
+};
+
 const generateHeaderActionMarkup = (context: HeaderTemplateHost, definition: HeaderActionDefinition): TrustedHtml => {
     if (definition.type === 'search') {
         const idValue = `${context.pageId}-search-container`;
         const classValue = `page-header-search u-stretch${definition.class ? ` ${definition.class}` : ''}`;
-        return uiHtml`<div id="${uiAttr(idValue)}" class="${uiAttr(classValue)}" role="search"></div>`;
+        return uiHtml`<div id="${uiAttr(idValue)}" class="${uiAttr(classValue)}"${buildAttributesMarkup(definition.attributes)} role="search"></div>`;
     }
     if (definition.type === 'filter') {
         return buildFilterMarkup(definition.filter, definition.class ?? '');
     }
-    if (definition.type === 'button') {
-        const classValue = `ui-button${definition.variant ? ` ${definition.variant}` : ''}${definition.class ? ` ${definition.class}` : ''}`;
-        const buttonAttributes = uiAttributes({ id: definition.id });
-        const attrsMarkup = buildAttributesMarkup(definition.attributes);
-        const contentMarkup = normalizeHtmlMarkup(definition.content);
-        return uiHtml`<button type="button" class="${uiAttr(classValue)}"${buttonAttributes}${renderLabelAttributes(definition.ariaLabel)}${attrsMarkup}>${contentMarkup}</button>`;
-    }
+    if (definition.type === 'button') return renderPageActionButton(definition);
     return requireTrustedMarkupSlot(definition.html, 'Header custom action html');
 };
 
@@ -142,16 +147,27 @@ const generateHeaderActionsMarkup = (context: HeaderTemplateHost, actions: Heade
     return uiHtml`<div class="page-actions"><button type="button" class="ui-icon-button page-actions__trigger" aria-label="${uiAttr(triggerLabel)}" data-tooltip="${uiAttr(triggerLabel)}" aria-haspopup="true" aria-expanded="false">${renderIconSlot(triggerIcon)}</button><div class="page-actions__menu" role="toolbar">${toTrustedUiHtml(rendered)}</div></div>`;
 };
 
+const headerStatActionToneClasses = {
+    neutral: 'ui-round-button--settings',
+    primary: 'ui-round-button--copy',
+    violet: 'ui-round-button--violet',
+    danger: 'ui-round-button--stop'
+};
+
 const generateHeaderStatActionMarkup = (context: HeaderTemplateHost, action: HeaderStatActionDefinition): TrustedHtml => {
     const iconMarkup = action.icon ? normalizeHtmlMarkup(action.icon) : action.iconName ? context.getIconSync(action.iconName, { size: 14, strokeWidth: 1.5, attributes: iconAttributes }) : context.getIconSync('settings', { size: 14, strokeWidth: 1.5, attributes: iconAttributes });
     const iconContainer = iconMarkup.html ? renderIconSlot(iconMarkup) : EMPTY_UI_HTML;
-    const toneClass = action.tone === 'primary' ? 'ui-round-button--copy' : action.tone === 'violet' ? 'ui-round-button--violet' : 'ui-round-button--settings';
-    const attributes = uiAttributes({ id: action.buttonId, disabled: action.disabled === true });
-    return uiHtml`<button type="button" class="ui-round-button ${uiAttr(toneClass)}"${attributes} data-action="${uiAttr(action.actionId)}" aria-label="${uiAttr(action.label)}" data-tooltip="${uiAttr(action.label)}">${iconContainer}</button>`;
+    const toneClass = headerStatActionToneClasses[action.tone ?? 'neutral'];
+    const attributes = uiAttributes({ id: action.buttonId, disabled: action.disabled === true, hidden: action.hidden === true });
+    return uiHtml`<button type="button" class="ui-round-button ${uiAttr(toneClass)}"${attributes} data-presence data-action="${uiAttr(action.actionId)}" aria-label="${uiAttr(action.label)}" data-tooltip="${uiAttr(action.label)}">${iconContainer}</button>`;
 };
 
 const generateHeaderStatValueMarkup = (entry: HeaderStatDefinition): TrustedHtml => {
     const valueClass = `stat-value ${entry.id}`;
+    if (entry.externalLink) {
+        const value = entry.externalLink.value;
+        return uiHtml`<div dir="auto" class="${uiAttr(valueClass)}" id="${uiAttr(entry.id)}" data-tooltip="${uiAttr(value)}">${uiText(value)}</div>`;
+    }
     if (!entry.inlineEdit) {
         return uiHtml`<div dir="auto" class="${uiAttr(valueClass)}" id="${uiAttr(entry.id)}">---</div>`;
     }
@@ -161,16 +177,22 @@ const generateHeaderStatValueMarkup = (entry: HeaderStatDefinition): TrustedHtml
 
 const generateHeaderStatsMarkup = (context: HeaderTemplateHost, stats: ReadonlyArray<HeaderStatDefinition>): TrustedHtml => {
     const entries = stats
-        .map((entry) => {
+        .map((entry, index) => {
             const actions = entry.actions ?? [];
-            const hasAction = actions.length > 0;
-            const actionButtons = hasAction ? uiHtml`<div class="ui-page-header-stats__card-action">${toTrustedUiHtml(actions.map((action) => generateHeaderStatActionMarkup(context, action).html).join(''))}</div>` : EMPTY_UI_HTML;
-            const cardClass = `ui-page-header-stats__card${hasAction ? ' ui-page-header-stats__card--interactive' : ''}${entry.suppressed ? ` ${HEADER_STAT_CARD_SUPPRESSED_CLASS}` : ''}`;
+            const toggle = index === 0 ? uiHtml`<button type="button" class="ui-round-button ui-round-button--neutral" data-header-stats-toggle aria-expanded="${uiAttr(String(!context.headerStatsCollapsed))}" aria-label="${uiAttr(i18n.t('common.collapse'))}" data-tooltip="${uiAttr(i18n.t('common.collapse'))}">${renderIconSlot(context.getIconSync('chevron-up', { size: 14, attributes: iconAttributes }))}</button>` : EMPTY_UI_HTML;
+            const actionButtons = renderStatCardActions({
+                getIconSync: context.getIconSync,
+                collapsed: context.headerStatsCollapsed === true,
+                buttons: uiHtml`${toggle}${toTrustedUiHtml(renderRoundActions(actions.map((action) => generateHeaderStatActionMarkup(context, action).html).join('')))}`,
+                link: entry.externalLink ? { ...entry.externalLink, label: entry.label, describedBy: entry.id } : undefined
+            });
+            const cardClass = `ui-page-header-stats__card${index === 0 ? ' page-header-stat-toggle-host' : ''}${actionButtons.html ? ' ui-page-header-stats__card--interactive' : ''}${entry.suppressed ? ` ${HEADER_STAT_CARD_SUPPRESSED_CLASS}` : ''}`;
             const valueMarkup = generateHeaderStatValueMarkup(entry);
-            return uiHtml`<div class="${uiAttr(cardClass)}">${actionButtons}${valueMarkup}<div class="stat-label">${uiText(entry.label)}</div></div>`.html;
+            return uiHtml`<div class="${uiAttr(cardClass)}"${uiAttributes({ 'data-stat-min-viewport-width': entry.minViewportWidth })}>${actionButtons}<span class="page-header-stat-separator" aria-hidden="true">·</span>${valueMarkup}<div class="stat-label">${uiText(entry.label)}</div></div>`.html;
         })
         .join('');
-    return entries ? toTrustedUiHtml(`<div class="ui-page-header-stats u-hide-mobile-portrait">${entries}</div>`) : EMPTY_UI_HTML;
+    const chevron = entries ? renderIconSlot(context.getIconSync('chevron-down', { attributes: iconAttributes }), { className: 'page-header-stats-chevron' }) : EMPTY_UI_HTML;
+    return entries ? uiHtml`<div class="ui-page-header-stats" data-stats-summary="${uiAttr(String(context.headerStatsCollapsed === true))}">${toTrustedUiHtml(entries)}${chevron}</div>` : EMPTY_UI_HTML;
 };
 
 const buildStandardHeaderMarkup = (context: HeaderTemplateHost, options: GenerateStandardHeaderOptions = {}): TrustedHtml => {
@@ -187,6 +209,10 @@ const buildStandardHeaderMarkup = (context: HeaderTemplateHost, options: Generat
     const contentClass = `${contentAreaClass}${floating ? ' page-content-area--floating' : ''} ${formatLayoutClass(contentLayout)}`.trim();
     const titleText = context.isDetached() ? `SoAI - ${title}` : title;
     const renderedStats = generateHeaderStatsMarkup(context, stats);
+    const collapsedStats = context.headerStatsCollapsed === true && stats.length > 0;
+    const summarySlot = stats.length ? uiHtml`<div class="page-header-stats-summary" role="button" tabindex="0" aria-expanded="false" aria-label="${uiAttr(i18n.t('common.expand'))}" data-header-stats-expand>${collapsedStats ? renderedStats : EMPTY_UI_HTML}</div>` : EMPTY_UI_HTML;
+    const descriptionAttributes = stats.length && description.trim() ? uiAttributes({ role: 'button', tabindex: '0', 'aria-expanded': String(!collapsedStats), 'data-header-stats-description': true, 'data-tooltip': i18n.t('common.collapse') }) : EMPTY_UI_HTML;
+    const statsHome = stats.length ? uiHtml`<div class="page-header-stats-home">${collapsedStats ? EMPTY_UI_HTML : renderedStats}</div>` : EMPTY_UI_HTML;
     const renderedActions = generateHeaderActionsMarkup(context, actions);
     const toolbarsMarkup = toolbars ? uiHtml`<div class="page-header-toolbars"${uiAttributes({ id: toolbars.id, 'aria-label': toolbars.ariaLabel })}${toolbars.ariaLabel ? staticUiHtml` role="group"` : EMPTY_UI_HTML}>${requireTrustedMarkupSlot(toolbars.html, 'Header toolbars html')}</div>` : EMPTY_UI_HTML;
     const tabsBody = tabs ? requireTrustedMarkupSlot(tabs.html, 'Header tabs html') : EMPTY_UI_HTML;
@@ -195,14 +221,15 @@ const buildStandardHeaderMarkup = (context: HeaderTemplateHost, options: Generat
     const panelClass = `page-header-panel ${floating ? 'is-floating' : 'is-static'}`;
     const iconContainer = resolvedIconMarkup ? uiHtml`<div class="page-header-icon">${resolvedIconMarkup}</div>` : EMPTY_UI_HTML;
     const titleMarkup = buildPageHeaderTitleMarkup(titleText);
-    const ariaMarkup = uiAttributes({ 'aria-label': ariaLabel ?? (role === 'region' ? title || contentLabel : null) });
-    const shouldRenderHeader = !(context.isDetached() && detachedHeaderMode === 'hide');
-    const headerMarkup = shouldRenderHeader ? uiHtml`<div class="${uiAttr(panelClass)}"><div class="page-header"><div class="page-header-title-section">${iconContainer}<div class="page-header-copy">${titleMarkup}<p class="page-header-description">${uiText(description)}</p></div></div>${renderedActions}</div>${toolbarsMarkup}${renderedStats}${tabsMarkup}</div>` : EMPTY_UI_HTML;
-    const contentMarkup = uiHtml`<div class="${uiAttr(contentClass)}" role="region" aria-label="${uiAttr(contentLabel)}"><!-- Page content goes here --></div>`;
-    return uiHtml`<div class="${uiAttr(containerClass)}" data-section="${uiAttr(context.pageId)}" data-page-transition-surface="true" role="${uiAttr(role)}"${ariaMarkup}>${headerMarkup}${contentMarkup}</div>`;
+    const sectionAttributes = uiAttributes({ 'aria-label': ariaLabel ?? (role === 'region' ? title || contentLabel : null), [HEADER_PAGE_TITLE_ATTRIBUTE]: options.headerPanel === 'hide' && title ? title : null });
+    const shouldRenderHeader = options.headerPanel !== 'hide' && !(context.isDetached() && detachedHeaderMode === 'hide');
+    const headerMarkup = shouldRenderHeader ? uiHtml`<div class="${uiAttr(panelClass)}" data-stats-collapsed="${uiAttr(String(collapsedStats))}"><div class="header-hit-area" aria-hidden="true"></div><div class="page-header"><div class="page-header-title-section">${iconContainer}<div class="page-header-copy">${titleMarkup}<p class="page-header-description"${descriptionAttributes}>${uiText(description)}</p>${summarySlot}</div></div>${renderedActions}</div>${toolbarsMarkup}${statsHome}${tabsMarkup}</div>` : EMPTY_UI_HTML;
+    const transitionSurface = staticUiHtml` data-page-transition-surface="true"`;
+    const contentMarkup = uiHtml`<div class="${uiAttr(contentClass)}"${shouldRenderHeader ? transitionSurface : EMPTY_UI_HTML} role="region" aria-label="${uiAttr(contentLabel)}"><!-- Page content goes here --></div>`;
+    return uiHtml`<div class="${uiAttr(containerClass)}" data-section="${uiAttr(context.pageId)}"${shouldRenderHeader ? EMPTY_UI_HTML : transitionSurface} role="${uiAttr(role)}"${sectionAttributes}>${headerMarkup}${contentMarkup}</div>`;
 };
 
 const buildHeaderStatsMarkup = (context: HeaderTemplateHost, stats: ReadonlyArray<HeaderStatDefinition>): TrustedHtml => generateHeaderStatsMarkup(context, stats);
 
-export { buildHeaderStatsMarkup, buildStandardHeaderMarkup, buildFilterMarkup };
+export { buildHeaderStatsMarkup, buildStandardHeaderMarkup, buildFilterMarkup, renderPageActionButton };
 export type { HeaderTemplateHost };

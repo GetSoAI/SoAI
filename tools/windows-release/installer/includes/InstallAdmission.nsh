@@ -544,8 +544,9 @@ Function ${PREFIX}AdmitInstallerTarget
   StrCpy $InstallerRemoveDataArgument ""
   StrCpy $InstallerSourceArgument ""
   !if "${PREFIX}" == "un."
+    StrCpy $InstallerRemoveDataArgument " -Uninstall"
     ${If} $UninstallRemoveData == 1
-      StrCpy $InstallerRemoveDataArgument " -RemoveApplicationData"
+      StrCpy $InstallerRemoveDataArgument " -Uninstall -RemoveApplicationData"
     ${EndIf}
   !endif
   InitPluginsDir
@@ -625,6 +626,10 @@ Function ${PREFIX}AdmitInstallerTarget
         Return
       ${EndIf}
       StrCpy $InstallerSourceArgument ' -CandidateSourceRoot "$InstallerCandidateStage"'
+    ${ElseIf} $InstallerTargetClassification == "retained-data"
+      SetOutPath "$PLUGINSDIR"
+      File /oname=retained-candidate-files.txt "${PAYLOAD_DIR}\installer-support\installed-files.txt"
+      StrCpy $InstallerSourceArgument " -CheckRetainedPlugins"
     ${EndIf}
   !endif
   nsExec::ExecToLog '"${SOAI_NATIVE_POWERSHELL}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\Admit-SoAIInstall.ps1" -InstallRoot "$INSTDIR" -CandidateConfigPath "$PLUGINSDIR\soai.exe.config" -CandidateVersion "${PRODUCT_VERSION}" -ClassificationPath "$PLUGINSDIR\target-classification.txt" -CandidateLauncherPath "$PLUGINSDIR\soai-control.exe" -Mode Transactions$InstallerRemoveDataArgument$InstallerSourceArgument'

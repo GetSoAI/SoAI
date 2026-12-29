@@ -1,11 +1,9 @@
 /* SoAI - Chat feature settings models [frontend/assets/ts/features/chat/conversationsettings/settingsModels.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import type { McpCanonicalToolDefaults, McpConfigBase, McpFormValues, McpServerGroup, McpTool, McpToolMode } from '@core/mcp/configTypes.ts';
+import type { McpCanonicalToolDefaults, McpConfigBase, McpFormValues, McpTool, McpToolMode } from '@core/mcp/configTypes.ts';
 
 type McpKnowledgeBlockingReason = 'disabled' | 'empty' | 'model_without_tool_calling' | 'missing_required_tools';
-
-type McpKnowledgeRole = 'required_access' | 'management';
 
 type McpKnowledgeState = {
     ragEnabled: boolean;
@@ -62,8 +60,6 @@ type RagDocumentsPage = {
 
 type McpConfig = McpConfigBase<McpKnowledgeState | null>;
 
-type ServerGroup = McpServerGroup;
-
 type SearchConfig = {
     enabled: boolean;
     defaultProvider: string | null;
@@ -101,4 +97,4 @@ const createDefaultState = (conversationId: string | null = null): SettingsState
 });
 
 export { createDefaultState };
-export type { ConversationWorkspacePathConfig, McpCanonicalToolDefaults, McpConfig, McpFormValues, McpKnowledgeBlockingReason, McpKnowledgeRole, McpKnowledgeState, McpTool, McpToolMode, RagConfig, RagDocument, RagDocumentStatusCounts, RagDocumentsPage, SearchConfig, ServerGroup, SettingsState };
+export type { ConversationWorkspacePathConfig, McpCanonicalToolDefaults, McpConfig, McpFormValues, McpKnowledgeBlockingReason, McpKnowledgeState, McpTool, McpToolMode, RagConfig, RagDocument, RagDocumentStatusCounts, RagDocumentsPage, SearchConfig, SettingsState };

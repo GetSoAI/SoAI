@@ -78,6 +78,7 @@ def build_mcp_server_runtime_bundle(
     step_started_ms = monotonic_ms()
     components = dependencies.server_components_builder(
         ComponentFactoryInputs(
+            vision_preparation=dependencies.vision_preparation,
             state=intermediate_services.state,
             active_client_context=dependencies.active_client_context,
             active_task_context=dependencies.active_task_context,

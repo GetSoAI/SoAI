@@ -31,9 +31,13 @@ from core.events.types_plugins import (
     RequestPluginEnableCommand,
     RequestPluginStopAndWaitCommand,
     StopAllPluginsCommand,
+    UnloadIdleModelsCommand,
 )
 from core.events.types_system import ConfigReloadedEvent, SystemQuiesceEvent
-from core.events.types_tasks import CancelAllTasksCommand, CancelTaskCommand
+from core.events.types_tasks import CancelAllTasksCommand, CancelTaskCommand, TaskStatusChangedEvent
+from core.tasks.enums import TaskStatus
+from core.tasks.status_policy import TERMINAL_TASK_STATUS_VALUES
+from core.tasks.type_catalog import is_orchestrated_inference_task_type
 from orchestrator.control import (
     config_management,
     plugin_commands,
@@ -50,8 +54,21 @@ __all__ = ("build_orchestrator_control_event_handlers",)
 def build_orchestrator_control_event_handlers(
     control: OrchestratorControlSubscriptionsProtocol,
 ) -> dict[type[Event], Callable[[Event], Awaitable[None]]]:
+    async def handle_task_status_changed(event: Event) -> None:
+        if (
+            isinstance(event, TaskStatusChangedEvent)
+            and is_orchestrated_inference_task_type(event.task_type)
+            and (
+                event.new_status in TERMINAL_TASK_STATUS_VALUES
+                or event.new_status in {TaskStatus.PROCESSING.value, TaskStatus.DEDUPED.value}
+            )
+        ):
+            control.config_deps.queue.notify_durable_queue_wakeup()
+        await control.config_deps.virtual_model_health.handle_task_status_changed(event)
+
     return {
         SystemQuiesceEvent: control.handle_system_quiesce,
+        TaskStatusChangedEvent: handle_task_status_changed,
         InferenceRequestReceived: functools.partial(
             request_routing.handle_inference_request,
             deps=control.request_deps,
@@ -79,6 +96,10 @@ def build_orchestrator_control_event_handlers(
         CancelAllTasksCommand: functools.partial(
             task_management.handle_cancel_all_tasks,
             deps=control.task_deps,
+        ),
+        UnloadIdleModelsCommand: functools.partial(
+            plugin_commands.handle_unload_idle_models,
+            deps=control.plugin_deps,
         ),
         StopAllPluginsCommand: functools.partial(
             plugin_commands.handle_stop_all_plugins,
@@ -130,7 +151,10 @@ def build_orchestrator_control_event_handlers(
             deps=control.plugin_deps,
         ),
         GetRoutingConfigCommand: control.lifecycle.routing.handle_get_routing_config,
-        UpdateRoutingConfigCommand: control.lifecycle.routing.handle_update_routing_config,
+        UpdateRoutingConfigCommand: functools.partial(
+            config_management.schedule_routing_update,
+            deps=control.plugin_deps,
+        ),
         ConfigReloadedEvent: functools.partial(
             plugin_commands.handle_plugin_config_reloaded,
             deps=control.plugin_deps,

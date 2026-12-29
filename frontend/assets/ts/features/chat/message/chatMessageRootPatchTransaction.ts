@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { replaceChildrenIfChanged, syncElementShell } from '@core/dom/patching.ts';
-import { preserveChatMessageInlineState, restoreChatMessageInlineState } from '@features/chat/message/chatMessageInlineStatePreservation.ts';
+import { CHAT_MESSAGE_ENTER_PRESERVED_CLASS_NAMES } from '@features/chat/message/messageMotion.ts';
+import { captureChatDeleteControlFocus, preserveChatMessageInlineState, restoreChatMessageInlineState } from '@features/chat/message/chatMessageInlineStatePreservation.ts';
 import { parseRenderedMarkupRoot } from '@features/chat/message/renderedMarkupRoot.ts';
 import { preserveStableAttachmentThumbnailVisuals } from '@features/chat/attachments/attachmentThumbnailDom.ts';
 import type { TrustedHtml } from '@core/security/public.ts';
@@ -145,6 +146,7 @@ const patchMessageContent = (target: HTMLElement, source: HTMLElement): boolean 
 };
 
 const applyChatMessageRootPatchTransaction = (inputArguments: { existingRoot: HTMLElement; nextMarkup: TrustedHtml; messageDomId: string; replacement?: HTMLElement | undefined }): ChatMessageRootPatchResult => {
+    const restoreDeleteControlFocus = captureChatDeleteControlFocus(inputArguments.existingRoot);
     const preserved = preserveChatMessageInlineState(inputArguments.existingRoot);
     const replacement =
         inputArguments.replacement ??
@@ -154,13 +156,19 @@ const applyChatMessageRootPatchTransaction = (inputArguments: { existingRoot: HT
             context: inputArguments.existingRoot.ownerDocument,
             failureMessage: 'Chat message root patch failed to parse rendered markup.'
         });
+    if (inputArguments.existingRoot.matches('.people-message') && replacement.matches('.people-message')) {
+        return { root: inputArguments.existingRoot, changed: patchLeafElement(inputArguments.existingRoot, replacement), requiresPostRender: false };
+    }
+    if (inputArguments.existingRoot.matches('.chat-input-failure') && replacement.matches('.chat-input-failure')) {
+        return { root: inputArguments.existingRoot, changed: patchLeafElement(inputArguments.existingRoot, replacement), requiresPostRender: false };
+    }
     if (!replacement.classList.contains('chat-message')) {
         throw new Error('Chat message root patch requires a canonical chat message root.');
     }
     if (replacement.getAttribute('data-id') !== inputArguments.messageDomId) {
         replacement.setAttribute('data-id', inputArguments.messageDomId);
     }
-    let changed = syncElementShell({ target: inputArguments.existingRoot, source: replacement });
+    let changed = syncElementShell({ target: inputArguments.existingRoot, source: replacement, preservedClassNames: CHAT_MESSAGE_ENTER_PRESERVED_CLASS_NAMES });
     if (
         patchTypedChildren({
             target: inputArguments.existingRoot,
@@ -173,6 +181,7 @@ const applyChatMessageRootPatchTransaction = (inputArguments: { existingRoot: HT
         changed = true;
     }
     restoreChatMessageInlineState(inputArguments.existingRoot, preserved);
+    restoreDeleteControlFocus();
     return {
         root: inputArguments.existingRoot,
         changed,

@@ -17,7 +17,6 @@ interface ChatPageAgentState {
     inputController: AgentInputController | null;
     pendingModeUpdate: Promise<void> | null;
     manualCompactionStartingConversationId: string | null;
-    todoPanelCollapsed: boolean;
     canonicalTodo: AgentPlanStep[];
     canonicalTodoExplanation: string | null;
     canonicalTodoRevision: number;
@@ -41,7 +40,6 @@ const createChatPageAgentState = (): ChatPageAgentState => {
         inputController: null,
         pendingModeUpdate: null,
         manualCompactionStartingConversationId: null,
-        todoPanelCollapsed: true,
         canonicalTodo: [],
         canonicalTodoExplanation: null,
         canonicalTodoRevision: 0,

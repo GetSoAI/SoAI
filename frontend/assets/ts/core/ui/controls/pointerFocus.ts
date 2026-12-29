@@ -16,6 +16,10 @@ const createPointerFocusService = (documentRef: Document) => {
         if (!(target instanceof Element) || event.composedPath().includes(active)) return;
         const label = target.closest('label');
         if (label instanceof HTMLLabelElement && label.control === active) return;
+        if (active.matches('[role="option"]') && active.closest('.command-menu[role="listbox"]')?.contains(target) && !target.closest('[role="option"]:enabled')) {
+            event.preventDefault();
+            return;
+        }
         active.blur();
     };
 

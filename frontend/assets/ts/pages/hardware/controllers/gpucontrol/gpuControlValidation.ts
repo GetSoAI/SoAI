@@ -12,7 +12,7 @@ export const buildGpuResetPayload = (caps: GpuCapabilities | null, live: GpuSett
     for (const { capabilityKey, type } of GPU_SLIDER_CONFIG) {
         const settingKey = GPU_CONTROLS_CONFIG[type].settingKey;
         const requiresReset = live[settingKey].mode !== 'auto';
-        if (isGpuCapabilityActionable(caps[capabilityKey], 'auto') && requiresReset) payload[settingKey] = 'auto';
+        if (isGpuCapabilityActionable(caps[capabilityKey], type, 'auto') && requiresReset) payload[settingKey] = 'auto';
     }
     return Object.keys(payload).length ? payload : null;
 };

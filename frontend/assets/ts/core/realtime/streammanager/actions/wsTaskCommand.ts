@@ -1,7 +1,8 @@
 /* SoAI - Shared realtime WebSocket task command [frontend/assets/ts/core/realtime/streammanager/actions/wsTaskCommand.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { APIError } from '@core/apiError.ts';
+import { populateApiErrorDetail } from '@core/api/mappers.ts';
+import { APIError, type APIErrorMetadata } from '@core/apiError.ts';
 import { ensureError } from '@core/errors/coerce.ts';
 import { runCleanup } from '@core/lifecycle/cleanup.ts';
 import { toTrimmedString } from '@core/normalize.ts';
@@ -38,17 +39,11 @@ class CommandAcceptanceTimeoutError extends Error {
 const buildCommandError = (payload: JsonObject): Error => {
     const messageValue = payload['message'];
     const message = isString(messageValue) && messageValue.trim() ? messageValue.trim() : 'Command failed';
-    const codeValue = payload['code'];
-    const code = isString(codeValue) ? codeValue.trim() : '';
-    const details = payload['details'];
-    const taskIdValue = isJsonObject(details) ? details['task_id'] : null;
-    const taskId = isString(taskIdValue) && taskIdValue.trim() ? taskIdValue.trim() : undefined;
-    const status = code === 'mutation_conflict' ? 409 : code === 'identity_time_skew' ? 422 : 0;
-    return new APIError(status, message, {
-        ...(code ? { code } : {}),
-        ...(taskId ? { taskId } : {}),
-        payload
-    });
+    const errorDetail = payload['error'];
+    const metadata: APIErrorMetadata = { payload };
+    populateApiErrorDetail(metadata, isJsonObject(errorDetail) ? errorDetail : null);
+    const status = metadata.code === 'mutation_conflict' ? 409 : metadata.code === 'identity_time_skew' ? 422 : 0;
+    return new APIError(status, message, metadata);
 };
 
 const createCommandAcceptedWatcher = (options: { ws: StreamTaskRuntimeWebSocketClient; runId: string; timeoutMs: number; isSettled: () => boolean; module: string; logWarn: StreamTaskDebugLogger }): CommandAcceptedWatcher => {
@@ -120,9 +115,13 @@ const createCommandAcceptedWatcher = (options: { ws: StreamTaskRuntimeWebSocketC
     };
 };
 
-const runTaskCommand = (options: { command: JsonObject; action: { handlers?: StreamActionHandlers; operation?: Partial<OperationMetadata> | null; timeoutMs?: number }; ws: StreamTaskRuntimeWebSocketClient; safe: StreamTaskSafeInvoker; state: StreamTaskRuntimeState; getTaskSnapshot: SnapshotChecker; emitOperation: TaskOperationEmitter; emitTerminalTask: (taskId: string, payload: JsonObject, meta?: OperationMetadata | null) => void; finalizeTaskWatchers: (taskId: string, payload: JsonObject) => void; logWarn: StreamTaskDebugLogger; module: string; cancelTask?: (taskId: string, reason: string | null) => Promise<TaskCancellationResponse> }): StreamActionResult => {
+const runTaskCommand = (options: { command: JsonObject; action: { handlers?: StreamActionHandlers; operation?: Partial<OperationMetadata> | null; timeoutMs?: number; runId?: string }; ws: StreamTaskRuntimeWebSocketClient; safe: StreamTaskSafeInvoker; state: StreamTaskRuntimeState; getTaskSnapshot: SnapshotChecker; emitOperation: TaskOperationEmitter; emitTerminalTask: (taskId: string, payload: JsonObject, meta?: OperationMetadata | null) => void; finalizeTaskWatchers: (taskId: string, payload: JsonObject) => void; logWarn: StreamTaskDebugLogger; module: string; cancelTask?: (taskId: string, reason: string | null) => Promise<TaskCancellationResponse> }): StreamActionResult => {
     const { command, action, ws, safe, state, getTaskSnapshot, emitOperation, emitTerminalTask, finalizeTaskWatchers, logWarn, module, cancelTask } = options;
     const { handlers = {}, operation = null, timeoutMs } = action;
+    const suppliedRunId = action.runId === undefined ? null : toTrimmedString(action.runId);
+    if (suppliedRunId === '') {
+        throw new Error('Task command run ID must be non-empty when provided');
+    }
 
     const commandTypeValue = command['type'];
     const commandType = toTrimmedString(commandTypeValue);
@@ -135,7 +134,7 @@ const runTaskCommand = (options: { command: JsonObject; action: { handlers?: Str
     return runAcceptedTaskLifecycle({
         acceptTask: () =>
             resolveOptionalKeyedTaskAdmission(state.keyedTaskAdmissions, operation, async () => {
-                const runId = createWebSocketRunId(`ws_${commandType}`);
+                const runId = suppliedRunId ?? createWebSocketRunId(`ws_${commandType}`);
                 const payload: JsonObject = { ...command, 'protocol_version': WEBSOCKET_PROTOCOL_VERSION, 'run_id': runId };
                 ws.connect();
                 await ws.waitForConnection();

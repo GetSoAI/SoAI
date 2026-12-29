@@ -28,6 +28,7 @@ from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 from core.events.protocols import EventBusProtocol
 from core.logging.trace import get_logger
 from core.runtime.soai_identifiers import create_system_id
+from core.tasks.periodic import wait_for_periodic_tick
 from core.tasks.progress import await_background_task_shutdown
 from core.tasks.protocols import (
     TaskCancellationBinderProtocol,
@@ -118,15 +119,11 @@ class AuthoritativePluginStateDispatcher:
         async def _run_loop() -> None:
             while not self._shutdown_event.is_set():
                 await self._drain_once()
-                if self._shutdown_event.is_set():
-                    break
-                try:
-                    await asyncio.wait_for(
-                        self._shutdown_event.wait(),
-                        timeout=MODERATE_DELAY_SEC,
-                    )
-                except TimeoutError:
-                    continue
+                await wait_for_periodic_tick(
+                    stop_event=self._shutdown_event,
+                    interval_seconds=MODERATE_DELAY_SEC,
+                    wake_event=self._deps.waiters.delivery_requested,
+                )
 
         self._task = spawn_supervised_tracked_task(
             _run_loop,

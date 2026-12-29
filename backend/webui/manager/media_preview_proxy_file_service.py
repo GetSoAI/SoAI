@@ -149,9 +149,9 @@ class ProxyFileService:
             build_proxy_cache_key(normalized_url),
         )
 
-        async def url_validator(check_url: str) -> str | None:
+        async def url_validator(check_url: str) -> tuple[str, ...]:
             normalized_check = normalize_http_url(check_url)
-            return await self._deps.policy.enforce(
+            return await self._deps.policy.resolve_addresses(
                 runtime_flags,
                 normalized_check,
                 source="webui media proxy redirect",

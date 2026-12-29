@@ -7,12 +7,12 @@
         100% {
             color: var(--status-orange);
             border-color: color-mix(in srgb, var(--status-orange) var(--status-badge-border-opacity), var(--glass-underlay-surface));
-            background: color-mix(in srgb, var(--status-orange) var(--status-badge-background-opacity), var(--glass-underlay-surface));
+            background-color: color-mix(in srgb, var(--status-orange) var(--status-badge-background-opacity), var(--glass-underlay-surface));
         }
         50% {
             color: var(--status-red);
             border-color: color-mix(in srgb, var(--status-red) var(--status-badge-border-opacity), var(--glass-underlay-surface));
-            background: color-mix(in srgb, var(--status-red) var(--status-badge-background-opacity), var(--glass-underlay-surface));
+            background-color: color-mix(in srgb, var(--status-red) var(--status-badge-background-opacity), var(--glass-underlay-surface));
         }
     }
 
@@ -25,7 +25,7 @@
             animation: none;
             color: var(--status-orange);
             border-color: color-mix(in srgb, var(--status-orange) var(--status-badge-border-opacity), var(--glass-underlay-surface));
-            background: color-mix(in srgb, var(--status-orange) var(--status-badge-background-opacity), var(--glass-underlay-surface));
+            background-color: color-mix(in srgb, var(--status-orange) var(--status-badge-background-opacity), var(--glass-underlay-surface));
         }
     }
 }

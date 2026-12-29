@@ -1,0 +1,92 @@
+/* SoAI - Studio narrow and short viewport layout [frontend/assets/css/pages/studio/responsive.css] */
+/* SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0 */
+
+@layer pages {
+    @container ui-viewport (height <= 900px) {
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-empty-title-row {
+            flex-direction: row;
+            gap: var(--space-2);
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-empty-icon {
+            inline-size: 1.5em;
+            block-size: 1.5em;
+        }
+    }
+
+    @container ui-viewport (width <= 720px) {
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-content-wrapper {
+            overflow: hidden auto;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-split {
+            display: flex;
+            flex-direction: column;
+            flex: 0 0 auto;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-pane, .studio-surface, .studio-surface-body, .studio-composer-scroll, .studio-results-scroll) {
+            flex: 0 0 auto;
+            overflow: visible;
+            contain: none;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-surface {
+            overflow: clip;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-results-scroll {
+            --studio-stage-block-size: 100svb;
+            container-type: inline-size;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-generate-bar {
+            padding-bottom: calc(var(--space-3) + var(--ui-safe-area-inset-bottom));
+            background-color: var(--glass-surface-medium-base);
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-results-jump.ui-button:not([hidden]) {
+            display: flex;
+            margin-block-start: var(--space-1);
+        }
+    }
+
+    @container ui-viewport (width <= 600px) {
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-mask-viewport {
+            --studio-mask-height: clamp(13rem, calc(100 * var(--ui-viewport-dynamic-height-unit) - 22rem), 30rem);
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-mask-size .ui-range {
+            inline-size: 5rem;
+        }
+    }
+
+    @container ui-viewport (width <= 480px) {
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-outputs:is([data-count='2'], [data-count='3'], [data-count='4']) {
+            --studio-output-columns: 1;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-outputs:not([data-count='1'], [data-count='2'], [data-count='3'], [data-count='4']) {
+            --studio-output-columns: 2;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) :is(.studio-mode-switch, .studio-view-switch) {
+            inline-size: 100%;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-generate-bar-row {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            gap: var(--space-2);
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-generate-bar-row > .studio-generate-button {
+            inline-size: 100%;
+        }
+
+        :where([data-section='studio'], [data-page-scope='studio']) .studio-history-list[data-view-mode='cards'] .studio-history-group-items {
+            gap: var(--space-2);
+            grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr));
+        }
+    }
+}

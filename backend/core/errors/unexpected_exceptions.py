@@ -8,6 +8,7 @@ from core.errors.recoverable_exceptions import RECOVERABLE_EXCEPTIONS
 
 __all__ = (
     "HANDLED_RUNTIME_EXCEPTIONS",
+    "TERMINAL_RUNTIME_EXCEPTIONS",
     "UNEXPECTED_RUNTIME_EXCEPTIONS",
 )
 
@@ -25,4 +26,8 @@ HANDLED_RUNTIME_EXCEPTIONS: tuple[type[Exception], ...] = (
     *RECOVERABLE_EXCEPTIONS,
     SoAIError,
     *UNEXPECTED_RUNTIME_EXCEPTIONS,
+)
+TERMINAL_RUNTIME_EXCEPTIONS: tuple[type[Exception], ...] = (
+    *HANDLED_RUNTIME_EXCEPTIONS,
+    ExceptionGroup,
 )

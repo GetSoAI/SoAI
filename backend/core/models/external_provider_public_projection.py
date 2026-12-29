@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from core.errors.public_projection import project_public_error_code
 from core.models.external_provider_record import (
     ExternalProviderRecord,
     coerce_external_provider_internal_record,
@@ -21,8 +22,25 @@ if TYPE_CHECKING:
 
 __all__ = (
     "coerce_external_provider_record",
+    "project_external_provider_status_error",
     "sanitize_provider_audit",
 )
+
+
+def project_external_provider_status_error(status: str | None) -> JSONDict | None:
+    match status:
+        case "AUTH_REQUIRED":
+            code = "inference_authentication_failed"
+            message = "Provider authentication failed."
+        case "TIMEOUT":
+            code = "provider_unreachable"
+            message = "Provider validation timed out."
+        case "ERROR":
+            code = "provider_unavailable"
+            message = "Provider validation failed."
+        case _:
+            return None
+    return project_public_error_code(code=code, message=message).to_dict()
 
 
 def coerce_external_provider_record(
@@ -31,7 +49,10 @@ def coerce_external_provider_record(
     label: str,
 ) -> ExternalProviderRecord:
     internal = coerce_external_provider_internal_record(value, label=label)
-    record: ExternalProviderRecord = {**internal}
+    internal.pop("configuration_fingerprint", None)
+    record: ExternalProviderRecord = internal
+    if error_payload := project_external_provider_status_error(record.get("last_status")):
+        record["last_error_payload"] = error_payload
     if "api_key" in record:
         record["api_key"] = REDACTED_PLACEHOLDER
     if "extra_headers" in record:
@@ -55,4 +76,5 @@ def sanitize_provider_audit[T](details: T, _details_type: type[T] | None = None)
     if sanitized is None:
         return {}
     sanitized.pop("api_key", None)
+    sanitized.pop("configuration_fingerprint", None)
     return sanitized

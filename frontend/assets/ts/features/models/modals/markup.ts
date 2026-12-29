@@ -15,16 +15,16 @@ const buildEditModelModalBody = (): TrustedHtml => {
     const modalId = MODELS_EDIT_MODEL_MODAL_ID;
     return uiHtml`
         <div class="model-edit-panel">
-            <div class="model-edit-field">
-                <span class="model-edit-label" data-modal-localize="text">${i18n.t('models.modal.edit.actionsLabel')}</span>
-                <div class="model-edit-actions">
-                    <button type="button" class="ui-button ui-variant-neutral model-edit-action model-edit-action--info" id="${modalUiId(modalId, 'view-model-info')}" data-action="${uiAttr(EDIT_MODEL_MODAL_ACTION_VIEW_INFO)}" aria-label="${uiAttr(i18n.t('models.modal.edit.viewInfo'))}" data-tooltip="${uiAttr(i18n.t('models.modal.edit.viewInfo'))}" data-modal-localize="aria-label data-tooltip">
+            <div class="form-group u-mb-0 u-p-2">
+                <span class="form-label" data-modal-localize="text">${i18n.t('models.modal.edit.actionsLabel')}</span>
+                <div class="ui-action-row">
+                    <button type="button" class="ui-button ui-variant-neutral model-edit-action" id="${modalUiId(modalId, 'view-model-info')}" data-action="${uiAttr(EDIT_MODEL_MODAL_ACTION_VIEW_INFO)}" aria-label="${uiAttr(i18n.t('models.modal.edit.viewInfo'))}" data-tooltip="${uiAttr(i18n.t('models.modal.edit.viewInfo'))}" data-modal-localize="aria-label data-tooltip">
                         <span data-modal-localize="text">${i18n.t('models.modal.edit.viewInfo')}</span>
                     </button>
                     <button type="button" class="ui-button ui-variant-neutral model-edit-action model-edit-action--rename" id="${modalUiId(modalId, 'rename-model')}" data-action="${uiAttr(EDIT_MODEL_MODAL_ACTION_RENAME)}" aria-label="${uiAttr(i18n.t('models.modal.edit.renameModel'))}" data-tooltip="${uiAttr(i18n.t('models.modal.edit.renameModel'))}" data-modal-localize="aria-label data-tooltip">
                         <span data-modal-localize="text">${i18n.t('models.modal.edit.renameModel')}</span>
                     </button>
-                    <button type="button" class="ui-button ui-variant-primary model-edit-action model-edit-action--test" id="${modalUiId(modalId, 'test-model')}" data-action="${uiAttr(EDIT_MODEL_MODAL_ACTION_TEST_MODEL)}" aria-label="${uiAttr(i18n.t('models.modal.edit.testModel'))}" data-tooltip="${uiAttr(i18n.t('models.modal.edit.testModel'))}" data-modal-localize="aria-label data-tooltip">
+                    <button type="button" class="ui-button ui-variant-primary model-edit-action" id="${modalUiId(modalId, 'test-model')}" data-action="${uiAttr(EDIT_MODEL_MODAL_ACTION_TEST_MODEL)}" aria-label="${uiAttr(i18n.t('models.modal.edit.testModel'))}" data-tooltip="${uiAttr(i18n.t('models.modal.edit.testModel'))}" data-modal-localize="aria-label data-tooltip">
                         <span data-modal-localize="text">${i18n.t('models.modal.edit.testModel')}</span>
                     </button>
                     <button type="button" class="ui-button ui-variant-warning model-edit-action model-edit-action--parameters" id="${modalUiId(modalId, 'edit-parameters')}" data-action="${uiAttr(EDIT_MODEL_MODAL_ACTION_EDIT_PARAMETERS)}" aria-label="${uiAttr(i18n.t('models.modal.edit.editParameters'))}" data-tooltip="${uiAttr(i18n.t('models.modal.edit.editParameters'))}" data-modal-localize="aria-label data-tooltip">
@@ -38,29 +38,31 @@ const buildEditModelModalBody = (): TrustedHtml => {
                     </button>
                 </div>
             </div>
-            <div class="model-edit-field">
-                <span class="model-edit-label" data-modal-localize="text">${i18n.t('models.modal.edit.sourceModelIdLabel')}</span>
-                <div class="model-edit-source-row">
-                    <div id="${modalUiId(modalId, 'source-model-id')}" class="model-edit-source-value"></div>
-                    <button type="button" class="ui-button ui-variant-primary model-edit-action model-edit-action--copy model-edit-source-copy" id="${modalUiId(modalId, 'copy-source-id')}" data-action="${uiAttr(EDIT_MODEL_MODAL_ACTION_COPY_SOURCE)}" aria-label="${uiAttr(i18n.t('models.modal.edit.copyName'))}" data-tooltip="${uiAttr(i18n.t('models.modal.edit.copyName'))}" data-modal-localize="aria-label data-tooltip">
-                        <span data-modal-localize="text">${i18n.t('models.modal.edit.copyName')}</span>
-                    </button>
+            <div class="model-edit-field-row">
+                <div class="form-group u-mb-0 u-p-2">
+                    <span class="form-label" data-modal-localize="text">${i18n.t('models.modal.edit.sourceModelIdLabel')}</span>
+                    <div class="model-edit-source-row">
+                        <div id="${modalUiId(modalId, 'source-model-id')}" class="form-input form-input--static u-ltr-island model-edit-source-value"></div>
+                        <button type="button" class="ui-button ui-variant-primary model-edit-action model-edit-action--copy model-edit-source-copy" id="${modalUiId(modalId, 'copy-source-id')}" data-action="${uiAttr(EDIT_MODEL_MODAL_ACTION_COPY_SOURCE)}" aria-label="${uiAttr(i18n.t('models.modal.edit.copyName'))}" data-tooltip="${uiAttr(i18n.t('models.modal.edit.copyName'))}" data-modal-localize="aria-label data-tooltip">
+                            <span data-modal-localize="text">${i18n.t('models.modal.edit.copyName')}</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="form-group u-mb-0 setting-change-surface u-border-none" id="${modalUiId(modalId, 'enabled-field')}">
+                    <span class="form-label" data-modal-localize="text">${i18n.t('models.modal.edit.availabilityLabel')}</span>
+                    <div class="model-edit-enabled-row">
+                        <label class="model-edit-enabled-toggle toggle-switch" id="${modalUiId(modalId, 'enabled-toggle')}" data-action="${uiAttr(EDIT_MODEL_MODAL_ACTION_TOGGLE_ENABLED)}">
+                            <input type="checkbox" id="${modalUiId(modalId, 'enabled-checkbox')}" aria-label="${uiAttr(i18n.t('common.enabled'))}" data-modal-localize="aria-label">
+                            <span class="slider"></span>
+                            <span class="toggle-label" data-modal-localize="text">${i18n.t('common.enabled')}</span>
+                        </label>
+                        <span class="model-edit-enabled-state" id="${modalUiId(modalId, 'enabled-state')}"></span>
+                    </div>
+                    <div class="form-help" data-modal-localize="text">${i18n.t('models.modal.edit.enabledHelp')}</div>
                 </div>
             </div>
-            <div class="model-edit-field model-edit-enabled-field setting-change-surface" id="${modalUiId(modalId, 'enabled-field')}">
-                <span class="model-edit-label" data-modal-localize="text">${i18n.t('models.modal.edit.availabilityLabel')}</span>
-                <div class="model-edit-enabled-row ui-collection-card__horizontal plugin-logo-name">
-                    <label class="model-edit-enabled-toggle ui-collection-card__toggle toggle-switch plugin-enable-toggle" id="${modalUiId(modalId, 'enabled-toggle')}" data-action="${uiAttr(EDIT_MODEL_MODAL_ACTION_TOGGLE_ENABLED)}">
-                        <input type="checkbox" id="${modalUiId(modalId, 'enabled-checkbox')}" aria-label="${uiAttr(i18n.t('common.enabled'))}" data-modal-localize="aria-label">
-                        <span class="slider"></span>
-                        <span class="plugin-enable-label ui-collection-card__toggle-label toggle-label" data-modal-localize="text">${i18n.t('common.enabled')}</span>
-                    </label>
-                    <span class="model-edit-enabled-state" id="${modalUiId(modalId, 'enabled-state')}"></span>
-                </div>
-                <div class="form-help model-edit-enabled-help" data-modal-localize="text">${i18n.t('models.modal.edit.enabledHelp')}</div>
-            </div>
-            <div class="model-edit-field" id="${modalUiId(modalId, 'capabilities-field')}">
-                <span class="model-edit-label" data-modal-localize="text">${i18n.t('models.modal.edit.capabilitiesLabel')}</span>
+            <div class="form-group u-mb-0 u-p-2" id="${modalUiId(modalId, 'capabilities-field')}">
+                <span class="form-label" data-modal-localize="text">${i18n.t('models.modal.edit.capabilitiesLabel')}</span>
                 <div class="model-edit-capabilities" id="${modalUiId(modalId, 'capabilities')}"></div>
             </div>
         </div>
@@ -71,14 +73,14 @@ const buildRenameModelModalBody = (): TrustedHtml => {
     const modalId = MODELS_RENAME_MODEL_MODAL_ID;
     return uiHtml`
         <div class="model-rename-form">
-            <div class="model-rename-source">
-                <span class="model-rename-source-label" data-modal-localize="text">${i18n.t('models.modal.rename.sourceModelIdLabel')}</span>
-                <div id="${modalUiId(modalId, 'source-model-id')}" class="model-rename-source-value"></div>
+            <div class="form-group setting-change-surface">
+                <span class="form-label" data-modal-localize="text">${i18n.t('models.modal.rename.sourceModelIdLabel')}</span>
+                <div id="${modalUiId(modalId, 'source-model-id')}" class="form-input form-input--static u-ltr-island"></div>
             </div>
             <div class="form-group setting-change-surface" id="${modalUiId(modalId, 'alias-field')}">
                 <label for="${modalUiId(modalId, 'alias-input')}" data-modal-localize="text">${i18n.t('models.modal.rename.aliasLabel')}</label>
-                <input type="text" id="${modalUiId(modalId, 'alias-input')}" class="form-input model-rename-input" placeholder="${uiAttr(i18n.t('models.modal.rename.aliasPlaceholder'))}" data-modal-localize="placeholder">
-                <div class="form-help" data-modal-localize="text">${i18n.t('models.modal.rename.aliasHelp')}</div>
+                <input type="text" id="${modalUiId(modalId, 'alias-input')}" aria-describedby="${modalUiId(modalId, 'alias-help')}" class="form-input model-rename-input" placeholder="${uiAttr(i18n.t('models.modal.rename.aliasPlaceholder'))}" data-modal-localize="placeholder">
+                <div id="${modalUiId(modalId, 'alias-help')}" class="form-help" data-modal-localize="text">${i18n.t('models.modal.rename.aliasHelp')}</div>
             </div>
         </div>
     `;

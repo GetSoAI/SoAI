@@ -6,7 +6,7 @@ import { reconcileChildNodes } from '@core/dom/childNodeReconciliation.ts';
 import { CHECKERBOARD_CLASS_NAMES } from '@core/dom/checkerboardAssignment.ts';
 import { dom } from '@core/dom/dom.ts';
 import { patchOrderedChildren } from '@core/dom/orderedChildPatching.ts';
-import { syncAttributeValue, syncElementShell } from '@core/dom/patching.ts';
+import { syncElementShell } from '@core/dom/patching.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { uiAttr } from '@core/security/uiHtml.ts';
@@ -51,13 +51,16 @@ const syncCalendarScrollShell = (calendarRoot: HTMLElement, viewMode: Automation
     if (!scroll) {
         throw new Error('Automation calendar scroll shell missing');
     }
-    scroll.className = `automation-calendar-scroll automation-calendar-scroll--${viewMode}`;
+    for (const mode of ['month', 'week', 'day']) {
+        scroll.classList.toggle(`automation-calendar-scroll--${mode}`, mode === viewMode);
+    }
 };
 
 const renderBufferedPeriod = (entry: BufferedAutomationWindowEntry, content: string): string => {
     const offset = entry.offset;
     const center = offset === 0 ? 'true' : 'false';
-    return `<section class="automation-calendar-period automation-calendar-period--${uiAttr(entry.window.viewMode).html}" data-automation-period-offset="${uiAttr(String(offset)).html}" data-automation-period-signature="${uiAttr(entry.signature).html}" data-automation-center-period="${uiAttr(center).html}">${content}</section>`;
+    const inert = offset === 0 ? '' : ' inert';
+    return `<section class="automation-calendar-period automation-calendar-period--${uiAttr(entry.window.viewMode).html}" data-automation-period-offset="${uiAttr(String(offset)).html}" data-automation-period-signature="${uiAttr(entry.signature).html}" data-automation-center-period="${uiAttr(center).html}"${inert}>${content}</section>`;
 };
 
 const buildMonthMarkup = (state: AutomationPageState, zonesByDay: Map<string, AutomationOccurrenceResponse[]>, periods: readonly BufferedAutomationWindowEntry[], maxChipsPerDay: number): string => {
@@ -78,7 +81,7 @@ const buildMonthMarkup = (state: AutomationPageState, zonesByDay: Map<string, Au
                       if (!anchor) {
                           throw new Error(`Automation month grid is missing week anchor at index ${anchorIndex}`);
                       }
-                      numbers.push(getWeekNumberForWindow(anchor, window.weekStartsOnSunday, state.calendarSettings.weekNumbering));
+                      numbers.push(getWeekNumberForWindow(anchor, window.firstDay, state.calendarSettings.weekNumbering));
                   }
                   return numbers;
               })()
@@ -195,7 +198,6 @@ const reconcileCalendarTrack = (stage: HTMLElement, markup: string, timeFormat: 
         return;
     }
     const nextTrack = parseCalendarTrack(stage, markup);
-    syncAttributeValue(existingTrack, 'class', nextTrack.className);
     patchOrderedChildren({
         existingParent: existingTrack,
         createdParent: nextTrack,

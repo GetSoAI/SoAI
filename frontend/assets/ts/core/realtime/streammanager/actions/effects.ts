@@ -138,7 +138,7 @@ const recoverTaskFromSnapshot = async (options: TaskRecoveryOptions): Promise<vo
                 emitOperation: options.emitOperation,
                 emitTerminalTask: options.emitTerminalTask,
                 finalizeTaskWatchers: options.finalizeTaskWatchers,
-                meta: mergedMeta
+                meta: existing ? mergedMeta : { ...mergedMeta, unobservedRecovery: true }
             });
             return;
         }

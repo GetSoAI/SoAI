@@ -26,6 +26,7 @@ from core.metrics.keyspace_paths_mcp_server import (
 from core.timing.epoch import epoch_seconds_float
 from core.timing.monotonic import monotonic_ms
 from mcp.protocol.catalog import build_resource_metadata, build_resource_templates
+from mcp.protocol.connection_failures import build_unanswered_request_error
 from mcp.protocol.types import MCPJSONRPCError, MCPServerStatus
 from mcp.registry.internal_protocols import MCPRegistryManagerProtocol
 from mcp.registry.special_resource_reads import try_read_special_resource
@@ -159,7 +160,7 @@ async def _try_route_to_remote_server_resource(
     )
     if result is None:
         manager.metrics_manager.increment_counter(*MCP_SERVER_COUNTER_RESOURCES_READS_FAILED)
-        raise MCPJSONRPCError(-32603, f"No response from server {potential_server_id}")
+        raise build_unanswered_request_error(connection)
     if not isinstance(result, dict):
         manager.metrics_manager.increment_counter(*MCP_SERVER_COUNTER_RESOURCES_READS_FAILED)
         result_type = type(result).__name__

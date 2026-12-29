@@ -17,6 +17,8 @@ import type { ConversationWorkspacePathConfig, SearchConfig } from '@features/ch
 import type { ConversationSettingsActionState, ConversationSettingsSection, ConversationSettingsSectionActionHandlers, ConversationSettingsSectionState } from '@features/chat/conversationsettings/types.ts';
 import type { Conversation } from '@features/chat/storage/storageModels.ts';
 import type { ConversationSearchConfigResponse, ConversationWorkspacePathConfigResponse } from '@core/api/contracts/webuiChatOperationContracts.ts';
+import { requireConversationSettingsElement } from '@features/chat/conversationsettings/ragconversationsettings/dom.ts';
+import { requireDefaultToolsModalRoot } from '@features/chat/conversationsettings/mcpconversationsettingscontroller/dom.ts';
 
 interface ConversationSettingsActionStateParameters {
     activeTab: string;
@@ -126,24 +128,6 @@ const resolveSectionApplyStateTransition = <T>({ baseline, current, hasChanges, 
     return resolveConversationSectionStateTransition(sectionState, section, changed);
 };
 
-const requireConversationSettingsElement = (modal: Element | null, selector: string): Element => {
-    if (!modal) {
-        throw new Error('Chat conversation settings require a modal root element');
-    }
-    const element = dom.resolve(selector, modal);
-    if (!element) {
-        throw new Error(`Chat conversation settings missing required element ${selector}`);
-    }
-    return element;
-};
-
-const requireConversationSettingsDefaultToolsModal = (defaultToolsModal: Element | null): Element => {
-    if (!defaultToolsModal) {
-        throw new Error('Chat conversation settings require a default tools modal root element');
-    }
-    return defaultToolsModal;
-};
-
 const parseSearchConfigLoadResult = (host: ConversationSettingsHost, result: PromiseSettledResult<ConversationSearchConfigResponse>): SearchConfig | null => {
     if (result.status !== 'fulfilled') {
         const runtimeReason = ensureError(result.reason);
@@ -199,7 +183,7 @@ const loadConversationSettings = async (inputArguments: ConversationSettingsLoad
 
     const knowledgeContent = requireConversationSettingsElement(modal, modalUiSelector(CHAT_CONFIGURATION_MODAL_ID, 'knowledge-content'));
     const mcpContent = requireConversationSettingsElement(modal, modalUiSelector(CHAT_CONFIGURATION_MODAL_ID, 'mcp-content'));
-    const selectedDefaultToolsModal = requireConversationSettingsDefaultToolsModal(defaultToolsModal);
+    const selectedDefaultToolsModal = requireDefaultToolsModalRoot(defaultToolsModal);
     const defaultToolsBody = dom.resolve('.modal-body', selectedDefaultToolsModal);
     if (!defaultToolsBody) {
         throw new Error(`Chat conversation settings missing required element #${CHAT_MCP_DEFAULT_TOOLS_MODAL_ID} .modal-body`);
@@ -239,6 +223,7 @@ const loadConversationSettings = async (inputArguments: ConversationSettingsLoad
         const searchConfigPromise = settleConversationSettingsRequest(chatApi.search.getConfig(conversationId));
         const mcpConfigPromise = settleConversationSettingsRequest(chatApi.mcp.getConfig(conversationId));
         const mcpToolsPromise = settleConversationSettingsRequest(chatApi.mcp.getTools(conversationId));
+        const ownsWorkspaceUpdate = host.workflow.captureWorkspaceUpdate(conversationId);
         const workspaceConfigPromise = settleConversationSettingsRequest(host.data.api.webui.chat.workspacePath.getConfig(conversationId));
         const [ragConfigResult, searchConfigResult, mcpConfigResult, mcpToolsResult, workspaceConfigResult] = await Promise.all([ragConfigPromise, searchConfigPromise, mcpConfigPromise, mcpToolsPromise, workspaceConfigPromise]);
 
@@ -250,7 +235,7 @@ const loadConversationSettings = async (inputArguments: ConversationSettingsLoad
         ragController.applyLoadResult(ragConfigResult);
         setSearchConfig(parseSearchConfigLoadResult(host, searchConfigResult));
         mcpController.applyLoadResult(mcpConfigResult, mcpToolsResult);
-        inputArguments.setWorkspacePathConfig(parseWorkspacePathConfigLoadResult(host, workspaceConfigResult));
+        if (ownsWorkspaceUpdate()) inputArguments.setWorkspacePathConfig(parseWorkspacePathConfigLoadResult(host, workspaceConfigResult));
         activeHydrationSession.finish();
         hydrationSession = null;
     } finally {
@@ -262,4 +247,4 @@ const loadConversationSettings = async (inputArguments: ConversationSettingsLoad
 
 export type { ConversationSettingsActionStateParameters, ConversationSettingsLoadArguments, ConversationSettingsSectionApplyCheckResult, ConversationSettingsSectionStateTransition };
 
-export { loadConversationSettings, requireConversationSettingsDefaultToolsModal, requireConversationSettingsElement, resolveConversationSectionActionState, resolveConversationSectionStateTransition, resolveSectionApplyStateTransition };
+export { loadConversationSettings, resolveConversationSectionActionState, resolveConversationSectionStateTransition, resolveSectionApplyStateTransition };

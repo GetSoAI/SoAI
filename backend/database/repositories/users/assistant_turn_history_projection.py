@@ -221,4 +221,8 @@ def project_assistant_turn_history_messages(
         )
         if post_compaction_message is not None:
             projected_messages.append(post_compaction_message)
+    if message_payload.get("finish_reason") == "cancelled":
+        cancellation_message = build_visible_history_message(message_payload)
+        cancellation_message["content"] = "[Response cancelled before completion.]"
+        projected_messages.append(cancellation_message)
     return projected_messages

@@ -7,15 +7,17 @@
         grid-template-columns: var(--automation-time-grid-gutter-width) 1fr;
         gap: 0;
         flex: 0 0 auto;
-        border-bottom: var(--border-width-1) solid var(--glass-border-strong);
     }
 
-    :where([data-section='automation'], [data-page-scope='automation']) .automation-week-header-days {
+    :where([data-section='automation'], [data-page-scope='automation']) :is(.automation-week-header-days, .automation-week-columns) {
         display: grid;
         grid-template-columns: repeat(7, minmax(0, 1fr));
         gap: var(--space-2);
         padding: var(--space-3);
         min-width: 0;
+    }
+
+    :where([data-section='automation'], [data-page-scope='automation']) .automation-week-header-days {
         overflow: hidden;
     }
 
@@ -31,6 +33,6 @@
     }
 
     :where([data-section='automation'], [data-page-scope='automation']) .automation-week-header-day.is-today:not(.is-selected) {
-        border-color: color-mix(in srgb, var(--accent-green) 55%, var(--glass-border-strong));
+        border-color: color-mix(in srgb, var(--accent-green) 55%, var(--automation-calendar-border));
     }
 }

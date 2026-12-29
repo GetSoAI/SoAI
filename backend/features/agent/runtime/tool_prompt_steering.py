@@ -11,6 +11,7 @@ from core.agent.prompt_injection_support import (
     build_tool_context_system_message,
     build_tool_hints_system_message,
 )
+from core.prompts.system_prompts import get_soai_policy_template_v1
 from core.types.json import JSONDict
 from features.agent.runtime.capability_policy_messages import (
     build_agent_capability_policies_text,
@@ -52,10 +53,24 @@ def apply_agent_tool_prompt_messages(
         line for line in (tool_hints_text, inline_attachment_hint) if line.strip()
     )
     tool_payloads = build_tool_payload_entries(tool_names=tool_names, tool_entries=tool_entries)
+    action_authorization_instruction = get_soai_policy_template_v1(
+        "action_authorization",
+    ).splitlines()[1]
+    action_authorization_already_present = False
+    for message in messages:
+        content = message.get("content")
+        if (
+            message.get("role") == "system"
+            and isinstance(content, str)
+            and action_authorization_instruction in content
+        ):
+            action_authorization_already_present = True
+            break
     capability_policies_text = build_agent_capability_policies_text(
         agent_mode=agent_mode,
         profiles=collect_profiles_from_tool_payloads(tool_payloads),
         tool_names=tool_names,
+        include_action_authorization=not action_authorization_already_present,
     )
     upsert_agent_tool_prompt_messages(
         messages,

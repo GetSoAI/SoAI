@@ -2,26 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
 import { isEditableKeyboardTarget } from '@core/dom/editableTargets.ts';
-import { measureScrollEdges } from '@core/dom/scrollGeometry.ts';
+import { scrollReachesContainer } from '@core/dom/scrollInputTarget.ts';
 import { getComputedStyleStrict, getWindow } from '@core/environment/public.ts';
 import { measureViewportTouchPoint } from '@core/layout/elementGeometry.ts';
 import type { ResourceTracker } from '@core/resourcetracker/service.ts';
 
 type HeaderScrollInputDirection = 'up' | 'down' | 'scrollbar' | null;
 type VerticalInputDirection = 'up' | 'down' | null;
-
-const scrollReachesContainer = (container: HTMLElement, target: EventTarget | null, direction: VerticalInputDirection): boolean => {
-    if (!(target instanceof Node)) return false;
-    if (target === container.ownerDocument.body) return true;
-    for (let element = target instanceof Element ? target : target.parentElement; element !== null && element !== container; element = element.parentElement) {
-        if (element.scrollHeight <= element.clientHeight) continue;
-        const style = getComputedStyleStrict(element);
-        if (!['auto', 'scroll', 'overlay'].includes(style.overflowY)) continue;
-        const edges = measureScrollEdges({ position: element.scrollTop, extent: element.scrollHeight, viewport: element.clientHeight, tolerance: 1 });
-        if ((direction === 'up' && !edges.atStart) || (direction === 'down' && !edges.atEnd) || style.overscrollBehaviorY === 'contain' || style.overscrollBehaviorY === 'none') return false;
-    }
-    return container.contains(target);
-};
 
 const allowsVerticalTouch = (container: HTMLElement, target: EventTarget | null): boolean => {
     if (!(target instanceof Node)) return false;

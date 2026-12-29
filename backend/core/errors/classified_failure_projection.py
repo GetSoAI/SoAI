@@ -17,6 +17,10 @@ __all__ = ("project_classified_failure",)
 CLASSIFIED_FAILURE_CODES = frozenset((ConfigurationError.code, ValidationError.code))
 CLASSIFIED_FAILURE_MESSAGES = (
     (
+        "backend_runtime_incompatible",
+        "This runtime is incompatible with the selected GPU vendor. Select compatible GPUs or another runtime.",
+    ),
+    (
         "gpu_binding_identity_conflict",
         "The selected GPU has duplicate physical identities in the hardware inventory. Refresh hardware information and select the GPU again.",
     ),
@@ -50,7 +54,7 @@ CLASSIFIED_FAILURE_MESSAGES = (
     ),
     (
         "model_configuration_missing",
-        "The GGUF model needs its original model configuration. Place the original config.json next to the GGUF file or set the Hugging Face config path, then retry.",
+        "The model needs its original configuration. Restore the configuration required by its plugin, then reload the model and retry.",
     ),
     (
         "model_architecture_unsupported",
@@ -70,7 +74,7 @@ CLASSIFIED_FAILURE_MESSAGES = (
     ),
     (
         "openvino_tensor_shape_incompatible",
-        "The OpenVINO backend could not run this model because its graph tensor shapes are incompatible. Use another backend variant for this model, or set GPU layers to zero for CPU execution.",
+        "The OpenVINO backend could not run this model because its graph tensor shapes are incompatible. Select another compatible backend variant, such as CPU.",
     ),
 )
 MAX_DETAIL_TEXT_LENGTH = 128

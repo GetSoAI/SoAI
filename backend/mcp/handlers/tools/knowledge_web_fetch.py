@@ -126,9 +126,8 @@ class WebFetchKnowledgeTool(RAGToolBase):
             download_started = False
             if include_screenshot and not is_document_url:
                 screenshot_payload, screenshot_error = await capture_web_fetch_screenshot(
-                    config=self._deps.rag.config,
-                    runtime_flags=self._deps.rag.mcp_search.runtime_flags,
-                    storage_manager=self._deps.rag.storage_manager,
+                    rag=self._deps.rag,
+                    request_context_provider=self._deps.request_context_provider,
                     url=canonical_url,
                     adblock_service=adblock_service,
                 )

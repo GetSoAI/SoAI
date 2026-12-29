@@ -32,15 +32,18 @@ class InstallDiagnostics:
     directory: str
 
     def record_probe(self, label: str, result: CommandResult, *, terminal: bool = False) -> None:
-        attempt = tempfile.mkdtemp(prefix="probe.", dir=self.directory)
+        self._record_result("probe.", label, result, terminal=terminal)
+
+    def record_command_result(self, label: str, result: CommandResult) -> None:
+        self._record_result("command.", label, result, terminal=True)
+
+    def _record_result(
+        self, prefix: str, label: str, result: CommandResult, *, terminal: bool
+    ) -> None:
+        attempt = tempfile.mkdtemp(prefix=prefix, dir=self.directory)
         self._write(os.path.join(attempt, "stdout.log"), result.stdout)
         self._write(os.path.join(attempt, "stderr.log"), result.stderr)
         self._record_attempt(attempt, label, result.return_code, terminal=terminal)
-
-    def record_warning(self, message: str) -> None:
-        descriptor, path = tempfile.mkstemp(prefix="warning.", dir=self.directory)
-        os.close(descriptor)
-        self._write(path, message)
 
     def run(
         self,

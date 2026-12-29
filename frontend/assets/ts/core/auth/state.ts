@@ -8,9 +8,13 @@ import { isFunction, isObject } from '@core/typeGuards.ts';
 import { AUTH_TAG } from '@core/auth/constants.ts';
 import type { AuthCallback, AuthEpochIntentCallback, LoginCallback, WebuiUser, WizardStatus } from '@core/auth/types.ts';
 import type { AuthManagerServiceResolver, AuthManagerStateHandle } from '@core/auth/internalContracts.ts';
-import { buildSessionPayload, extractUserFields, serializeUser } from '@core/auth/stateMappers.ts';
+import { buildSessionPayload, serializeUser } from '@core/auth/stateMappers.ts';
 import { publishSharedState, resetAuthSharedState, safeSetStorageAuthenticated, type SharedStateHooks } from '@core/auth/sharedState.ts';
 import { ensureError } from '@core/errors/coerce.ts';
+import { LifecycleScope } from '@core/lifecycle/lifecycleScope.ts';
+import { isAuthenticationAttemptCurrent, type AuthenticationAttempt } from '@core/auth/authenticationAdmission.ts';
+import { resolveAuthenticatedWizardStatus } from '@core/auth/wizardStatus.ts';
+import { SequenceToken } from '@core/concurrency/sequenceToken.ts';
 
 const log = createModuleLogger(AUTH_TAG, { defaultLevel: 'warn' });
 type UserSerializer = (value: WebuiUser) => Promise<WebuiUser>;
@@ -21,6 +25,8 @@ const createAuthManagerState = (stateKey: string): AuthManagerStateHandle => ({
     loginCallbacks: [],
     logoutCallbacks: [],
     epochIntentCallbacks: [],
+    authenticationAttempts: new LifecycleScope(),
+    sessionReadGeneration: new SequenceToken(),
     stateKey,
     stateManager: null,
     stateSubscription: null,
@@ -61,8 +67,9 @@ const sharedStateHooks = (): SharedStateHooks => {
 const setStorageAuthenticated = async (resolveStorage: AuthManagerServiceResolver['resolveStorage'], value: boolean): Promise<void> => {
     await safeSetStorageAuthenticated(resolveStorage, value);
 };
-const applyUserSession = async (state: AuthManagerStateHandle, user: WebuiUser | null, resolveStorage: AuthManagerServiceResolver['resolveStorage'], serialize: UserSerializer = serializeUser, expectedEpoch: number | null = null, source: 'cookie-transition' | 'session-read' = 'cookie-transition'): Promise<boolean> => {
-    if (expectedEpoch !== null && !canApplyAuthenticatedEpoch(state, expectedEpoch)) {
+const applyUserSession = async (state: AuthManagerStateHandle, user: WebuiUser | null, resolveStorage: AuthManagerServiceResolver['resolveStorage'], serialize: UserSerializer = serializeUser, expectedEpoch: number | null = null, source: 'cookie-transition' | 'session-read' = 'cookie-transition', attempt: AuthenticationAttempt | null = null): Promise<boolean> => {
+    const isCurrent = (): boolean => (attempt === null ? expectedEpoch === null || canApplyAuthenticatedEpoch(state, expectedEpoch) : isAuthenticationAttemptCurrent(state, attempt));
+    if (!isCurrent()) {
         return false;
     }
     if (!user || !isObject(user) || !user.username) {
@@ -73,39 +80,46 @@ const applyUserSession = async (state: AuthManagerStateHandle, user: WebuiUser |
     if (session) {
         try {
             const storage = await resolveStorage();
+            if (!isCurrent()) return false;
             storage?.setSession?.(session);
         } catch (error) {
             const err = ensureError(error);
             errorHandler.warn(AUTH_TAG, 'Persisting session failed', err);
         }
     }
-    if (expectedEpoch !== null && !canApplyAuthenticatedEpoch(state, expectedEpoch)) {
+    if (!isCurrent()) {
         return false;
     }
     await setStorageAuthenticated(resolveStorage, true);
-    if (expectedEpoch !== null && !canApplyAuthenticatedEpoch(state, expectedEpoch)) {
+    if (!isCurrent()) {
         return false;
     }
+    const committedEpoch = attempt?.type === 'entry' ? beginAuthenticatedEpoch(state) : expectedEpoch;
+    if (committedEpoch !== null && !canApplyAuthenticatedEpoch(state, committedEpoch)) return false;
     state.user = user;
     state.isAuthenticated = true;
+    state.wizardStatusSnapshot = resolveAuthenticatedWizardStatus(state.wizardStatusSnapshot);
+    state.isLoggingOut = false;
+    state.sessionReadGeneration.invalidate();
     if (source === 'cookie-transition') {
         try {
-            await publishSharedState(state, sharedStateHooks(), serialize, expectedEpoch);
+            await publishSharedState(state, sharedStateHooks(), serialize, committedEpoch);
         } catch (error) {
             errorHandler.warn(AUTH_TAG, 'Publishing authenticated session state failed', ensureError(error));
         }
     }
-    if (expectedEpoch !== null && !canApplyAuthenticatedEpoch(state, expectedEpoch)) {
+    if (committedEpoch !== null && !canApplyAuthenticatedEpoch(state, committedEpoch)) {
         return false;
     }
     await notifyLogin(state);
-    return true;
+    return committedEpoch === null || canApplyAuthenticatedEpoch(state, committedEpoch);
 };
 const clearSession = async (state: AuthManagerStateHandle, resolveStorage: AuthManagerServiceResolver['resolveStorage'], serialize: UserSerializer = serializeUser): Promise<boolean> => {
     const wasAuthenticated = state.isAuthenticated;
     if (wasAuthenticated && state.terminalEpoch === null) beginTerminalAuthIntent(state);
     state.user = null;
     state.isAuthenticated = false;
+    state.sessionReadGeneration.invalidate();
     try {
         const storage = await resolveStorage();
         storage?.clearSession?.();
@@ -156,4 +170,4 @@ const notifyLogout = async (state: AuthManagerStateHandle): Promise<void> => {
 };
 const getWizardStatusSnapshot = (state: AuthManagerStateHandle): WizardStatus | null => (state.wizardStatusSnapshot ? { ...state.wizardStatusSnapshot } : null);
 
-export { applyUserSession, beginAuthenticatedEpoch, beginTerminalAuthIntent, canApplyAuthenticatedEpoch, clearSession, createAuthManagerState, extractUserFields, getWizardStatusSnapshot, addCallback, buildSessionPayload, notifyLogin, notifyLogout, resetAuthManagerState, serializeUser, setStorageAuthenticated };
+export { applyUserSession, beginAuthenticatedEpoch, beginTerminalAuthIntent, canApplyAuthenticatedEpoch, clearSession, createAuthManagerState, getWizardStatusSnapshot, addCallback, buildSessionPayload, notifyLogin, notifyLogout, resetAuthManagerState, serializeUser, setStorageAuthenticated };

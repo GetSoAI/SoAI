@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
@@ -18,6 +19,12 @@ from core.events.types_plugins import (
 from core.events.types_system import SoAIMainState, SystemMainStateOverrideEvent
 from core.logging.protocols import TraceLogger
 from core.logging.trace import get_logger
+from core.media.built_in_image_identity import is_built_in_image_runtime
+from core.media.built_in_image_runtime import BUILT_IN_IMAGE_RUNTIME_STATE
+from core.media.built_in_speech_catalog import (
+    BUILT_IN_SPEECH_RUNTIME,
+)
+from core.media.process_runtime import read_built_in_speech_runtime_status
 from core.plugins.name_validation import require_plugin_name
 from core.tasks.asyncio_task_spawner import spawn_tracked_task
 from core.tasks.task_cancellation_ops import generate_system_cancellation_id
@@ -54,6 +61,7 @@ class StateAggregator:
         self._pending_recalculation_reasons: set[str] = set()
         self._recalculation_signal = asyncio.Event()
         self._debounced_recalculation_task: asyncio.Task[None] | None = None
+        self._recalculation_completion: asyncio.Future[None] | None = None
         self._logger: TraceLogger = get_logger(LOGGER_NAME)
         self._processed_state_change_events = RecentEventTracker()
         self._subscriptions: tuple[tuple[type[Event], EventCallback], ...] = ()
@@ -86,46 +94,71 @@ class StateAggregator:
             while True:
                 await self._recalculation_signal.wait()
                 self._recalculation_signal.clear()
-                while True:
-                    try:
-                        await asyncio.wait_for(
-                            self._recalculation_signal.wait(),
-                            timeout=MAIN_STATE_RECALC_DEBOUNCE_SEC,
-                        )
-                        self._recalculation_signal.clear()
-                    except TimeoutError:
-                        break
-                async with self._recalculation_lock:
-                    reasons = set(self._pending_recalculation_reasons)
-                    self._pending_recalculation_reasons.clear()
-                if reasons:
-                    await self._trigger_main_state_recalculation(
-                        self._compose_recalculation_reason(reasons),
-                    )
-                async with self._recalculation_lock:
-                    if (
-                        not self._pending_recalculation_reasons
-                        and not self._recalculation_signal.is_set()
-                    ):
-                        self._debounced_recalculation_task = None
-                        return
+                try:
+                    async with asyncio.timeout(MAIN_STATE_RECALC_DEBOUNCE_SEC):
+                        while True:
+                            await self._recalculation_signal.wait()
+                            self._recalculation_signal.clear()
+                except TimeoutError:
+                    async with self._recalculation_lock:
+                        reasons = set(self._pending_recalculation_reasons)
+                        self._pending_recalculation_reasons.clear()
+                        completion = self._recalculation_completion
+                        self._recalculation_completion = None
+                    if reasons:
+                        recalculated = False
+                        try:
+                            await self._trigger_main_state_recalculation(
+                                self._compose_recalculation_reason(reasons),
+                            )
+                            recalculated = True
+                        finally:
+                            failure = sys.exception()
+                            if not recalculated and failure is not None:
+                                async with self._recalculation_lock:
+                                    if not self._shutdown_requested:
+                                        self._pending_recalculation_reasons.update(reasons)
+                                    pending = self._recalculation_completion
+                                    self._recalculation_completion = None
+                                for receipt in (completion, pending):
+                                    if receipt is not None and not receipt.done():
+                                        if isinstance(failure, asyncio.CancelledError):
+                                            receipt.cancel()
+                                        else:
+                                            receipt.set_exception(failure)
+                                            receipt.exception()
+                    if completion is not None and not completion.done():
+                        completion.set_result(None)
+                    async with self._recalculation_lock:
+                        if (
+                            not self._pending_recalculation_reasons
+                            and not self._recalculation_signal.is_set()
+                        ):
+                            self._debounced_recalculation_task = None
+                            return
         finally:
             async with self._recalculation_lock:
                 if self._debounced_recalculation_task is current_task:
                     self._debounced_recalculation_task = None
+                    if self._recalculation_completion is not None:
+                        self._recalculation_completion.cancel()
+                        self._recalculation_completion = None
 
-    async def _schedule_debounced_recalculation(self, reason: str) -> None:
+    async def _schedule_debounced_recalculation(self, reason: str) -> asyncio.Future[None] | None:
         normalized_reason = str(reason).strip() or "plugin_state_change"
         async with self._recalculation_lock:
             if self._shutdown_requested or not self._started:
-                return
+                return None
+            if self._recalculation_completion is None:
+                self._recalculation_completion = asyncio.get_running_loop().create_future()
+            completion = self._recalculation_completion
             self._pending_recalculation_reasons.add(normalized_reason)
             self._recalculation_signal.set()
             if (
                 self._debounced_recalculation_task is not None
                 and not self._debounced_recalculation_task.done()
             ):
-                return
+                return completion
             self._debounced_recalculation_task = spawn_tracked_task(
                 self._run_debounced_recalculation(),
                 name="state-aggregator-main-state-recalculation",
@@ -136,7 +169,24 @@ class StateAggregator:
                 ),
                 owner="state_aggregator_main_state_recalculation",
                 finalizer_tracker=self._finalizer_tracker,
+                owner_observes_result=True,
             )
+            self._debounced_recalculation_task.add_done_callback(self._settle_recalculation_worker)
+            return completion
+
+    def _settle_recalculation_worker(self, worker: asyncio.Task[None]) -> None:
+        failure = None if worker.cancelled() else worker.exception()
+        if self._debounced_recalculation_task is not worker:
+            return
+        completion = self._recalculation_completion
+        self._debounced_recalculation_task = None
+        self._recalculation_completion = None
+        if completion is not None and not completion.done():
+            if failure is None:
+                completion.cancel()
+            else:
+                completion.set_exception(failure)
+                completion.exception()
 
     async def _handle_plugin_state_changed(self, event: Event) -> None:
         if self._shutdown_requested or not self._started:
@@ -149,9 +199,13 @@ class StateAggregator:
         if await self._processed_state_change_events.has_recent(event.event_id):
             return
         status_changed = await self._plugin_store.apply_state_change(event)
+        if status_changed or await self._plugin_store.is_applied_state_transition(event):
+            recalculation = await self._schedule_debounced_recalculation(
+                f"plugin_state_change:{event.plugin_name}"
+            )
+            if recalculation is not None:
+                await asyncio.shield(recalculation)
         await self._processed_state_change_events.mark_processed(event.event_id)
-        if status_changed:
-            await self._schedule_debounced_recalculation(f"plugin_state_change:{event.plugin_name}")
 
     async def apply_authoritative_plugin_state_change(
         self,
@@ -165,7 +219,11 @@ class StateAggregator:
         if not isinstance(event, PluginPurgedEvent):
             return
         await self._plugin_store.apply_purge(event.plugin_name)
-        await self._schedule_debounced_recalculation(f"plugin_purged:{event.plugin_name}")
+        recalculation = await self._schedule_debounced_recalculation(
+            f"plugin_purged:{event.plugin_name}"
+        )
+        if recalculation is not None:
+            await asyncio.shield(recalculation)
 
     async def _handle_main_state_override(self, event: Event) -> None:
         if self._shutdown_requested or not self._started:
@@ -211,6 +269,9 @@ class StateAggregator:
         self._recalculation_signal.clear()
         async with self._recalculation_lock:
             self._pending_recalculation_reasons.clear()
+            if self._recalculation_completion is not None:
+                self._recalculation_completion.cancel()
+                self._recalculation_completion = None
         if task is not None and (not task.done()):
             task.cancel()
             try:
@@ -231,6 +292,10 @@ class StateAggregator:
 
     async def get_plugin_status(self, plugin_name: str) -> PluginRuntimeStateName:
         normalized_plugin_name = require_plugin_name(plugin_name)
+        if normalized_plugin_name == BUILT_IN_SPEECH_RUNTIME:
+            return await read_built_in_speech_runtime_status()
+        if is_built_in_image_runtime(normalized_plugin_name):
+            return BUILT_IN_IMAGE_RUNTIME_STATE
         return await self._plugin_store.get_status(normalized_plugin_name)
 
     async def update_plugin_health_status(
@@ -249,4 +314,9 @@ class StateAggregator:
 
     async def clear_purged_status(self, plugin_name: str) -> None:
         normalized_plugin_name = require_plugin_name(plugin_name)
-        await self._plugin_store.clear_purged_status(normalized_plugin_name)
+        if await self._plugin_store.clear_purged_status(normalized_plugin_name):
+            recalculation = await self._schedule_debounced_recalculation(
+                f"plugin_restored:{normalized_plugin_name}"
+            )
+            if recalculation is not None:
+                await asyncio.shield(recalculation)

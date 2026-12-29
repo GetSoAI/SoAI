@@ -4,7 +4,7 @@
 import type { TelemetryValue } from '@core/telemetry/contracts.ts';
 import { getLocation } from '@core/environment/public.ts';
 import { isString } from '@core/typeGuards.ts';
-import { MAX_HOST_ID_LENGTH, SYSTEM_LOGS_CORE_STREAM, VALID_HOST_ID_PATTERN } from '@core/runtimeenv/constants.ts';
+import { MAX_HOST_ID_LENGTH, VALID_HOST_ID_PATTERN } from '@core/runtimeenv/constants.ts';
 import { windowIdentity } from '@core/runtime/windowIdentity.ts';
 
 interface RuntimeEnvLogger {
@@ -35,5 +35,5 @@ const resolveHostWindowId = (): string => {
 };
 const getHostWindowId = (): string => (hostWindowIdCache ??= resolveHostWindowId());
 
-export { LOG_TAG_DETACHED, getHostWindowId, SYSTEM_LOGS_CORE_STREAM };
+export { LOG_TAG_DETACHED, getHostWindowId };
 export type { RuntimeEnvLogger };

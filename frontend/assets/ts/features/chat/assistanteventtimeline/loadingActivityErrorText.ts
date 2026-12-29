@@ -10,7 +10,7 @@ const resolveLoadingActivityErrorText = (message: ChatMessage): string | null =>
     for (let index = timeline.length - 1; index >= 0; index -= 1) {
         const event = timeline[index];
         if (event?.eventType === 'error' && event.payload.message) {
-            return resolveChatStreamServerErrorMessage(event.payload.message, event.payload.code ?? '', event.payload.details, event.payload['param'], true);
+            return resolveChatStreamServerErrorMessage(event.payload.message, event.payload.code ?? '', event.payload.details, event.payload['param'], true, event.payload.previewContract);
         }
     }
     const loadingActivity = resolveLatestLoadingActivityFromMessage(message);

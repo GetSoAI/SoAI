@@ -1,20 +1,19 @@
 /* SoAI - Chat message sending controller contracts [frontend/assets/ts/pages/chat/controllers/chatmessagesendingcontroller/types.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import type { StreamTaskRuntimeContract } from '@core/realtime/streammanager/actions/contracts.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import type { KnowledgeAttachmentSummary } from '@core/api/contracts/webuiAttachmentContracts.ts';
 import type { ConversationInputAdmission } from '@core/api/contracts/chatQueueDraftContracts.ts';
 import type { ConversationExecutionRunResult } from '@core/chat/protocols.ts';
 import type { ConversationModelSettingsUpdate } from '@core/chat/executionSettingsTypes.ts';
-import type { ChatAttachment, ChatContentSegment, ChatPageApi, ChatParameters, ChatStreamLifecycle, ChatStreamResponseOptions, ChatStreamStartAdmission, ChatStreamStopOptions, ChatTurnAdmissionSnapshot, Conversation, ConversationExportModelDescriptor, ConversationInputEnqueuePayload, ConversationMessage, LoadConversationMessagesOptions, RagIngestionAttachmentSource, RagIngestionStatus, SoaiPathDraftRecord } from '@features/chat/public.ts';
+import type { ChatAttachment, ChatContentSegment, ChatPageApi, ChatParameters, ChatStreamLifecycle, ChatStreamResponseOptions, ChatStreamStopOptions, ChatTurnAdmissionSnapshot, Conversation, ConversationExportModelDescriptor, ConversationInputEnqueuePayload, LoadConversationMessagesOptions, RagIngestionAttachmentSource, RagIngestionStatus, SoaiPathDraftRecord } from '@features/chat/public.ts';
 import type { ComposerSoaiLinkResolutionManager } from '@pages/chat/controllers/chatmessagesendingcontroller/composerSoaiLinkResolutionManager.ts';
 import type { PageDomOwnerHost } from '@core/routing/pages/basepagecore/PageDom.ts';
 import type { PageResourcesOwnerHost } from '@core/routing/pages/basepagecore/PageResources.ts';
 import type { PageFeedbackOwnerHost } from '@core/routing/pages/basepagecore/PageFeedback.ts';
 
 import type { ConversationActivationSnapshot } from '@pages/chat/controllers/page/concurrency/ChatConcurrencyController.ts';
-
-type Message = ConversationMessage;
 
 type QueuedSendBlockReason = 'aborted' | 'conversation-mismatch' | 'stale' | 'streaming';
 
@@ -24,7 +23,15 @@ type QueuedSendGuard = (context: QueuedSendGuardContext) => QueuedSendGuardResul
 
 type QueuedSendOutcome = { status: 'sent' } | { status: 'aborted' } | { status: 'blocked'; reason: QueuedSendBlockReason };
 type ConversationInputComposerOutcome = 'enqueued' | 'empty' | 'not-admitted' | 'stale' | 'conversation-changed';
+interface ComposerSendScope {
+    isCurrent(adoptedConversationId?: string): boolean;
+    isDraftCurrent(adoptedConversationId?: string): boolean;
+    captureDraftGuard(): () => boolean;
+}
+
 interface SendMessageOptions {
+    steeringTargetRequestId?: string | null;
+    composerScope?: ComposerSendScope | undefined;
     onEffectiveSendCommitted?: (() => void) | undefined;
 }
 
@@ -56,16 +63,16 @@ interface ChatRagAttachmentPort {
 interface ChatMessageSendingPort {
     readonly rag: ChatRagAttachmentPort;
     hasPendingAttachmentProcessing: () => boolean;
-    sendMessage: (options?: SendMessageOptions) => Promise<void>;
+    sendMessage: (options?: SendMessageOptions) => Promise<ConversationInputComposerOutcome>;
     sendTextMessage: (text: string, attachmentContent?: readonly ChatContentSegment[]) => Promise<void>;
     sendQueuedTextMessage: (text: string, attachmentContent: readonly ChatContentSegment[], signal: AbortSignal, beforeSend: (context: QueuedSendGuardContext) => QueuedSendGuardResult) => Promise<QueuedSendOutcome>;
     resolveSoaiLinksFromInput: (input: HTMLTextAreaElement, inputValue: string) => Promise<void>;
     runConversationExecutionIfIdle: (conversationId: string, task: () => Promise<void>) => Promise<ConversationExecutionRunResult>;
     queueConversationInputFromComposer: (intent: 'queued' | 'steer', options?: QueueConversationInputOptions) => Promise<ConversationInputComposerOutcome>;
-    steerActiveStream: () => Promise<ConversationInputComposerOutcome>;
+    steerActiveStream: (options?: SendMessageOptions) => Promise<ConversationInputComposerOutcome>;
     removeAttachedFile: (fileId: string) => Promise<void>;
     removeDraftKnowledgeAttachment: (knowledgeAttachmentId: string) => Promise<void>;
-    exportConversation: (conversationId: string | null) => void;
+    exportConversation: (conversationId: string | null, selected?: readonly string[]) => void;
     handleFileUpload: (event: Event) => Promise<void>;
     handleSelectedUploadFiles: (files: File[], intake?: import('@features/chat/public.ts').ChatAttachmentIntake) => Promise<void>;
     handleCameraCaptureFile: (file: File, intake?: import('@features/chat/public.ts').ChatAttachmentIntake) => Promise<void>;
@@ -79,7 +86,6 @@ interface AttachmentManager {
     hasPendingAttachmentProcessing: () => boolean;
     getAttachments: () => ChatAttachment[];
     getDraftRevision: () => number;
-    getDraftCommitEpoch: () => number;
     markDraftCommitStarted: () => void;
     subscribeDraftChanges: (listener: () => void) => () => void;
     markKnowledgeAttachmentChanged: () => void;
@@ -111,7 +117,6 @@ interface ChatStreamingController {
     interruptStreaming: (conversationId: string, reason?: string) => void;
     waitForConversationIdle: (conversationId: string, signal: AbortSignal) => Promise<void>;
     waitForTerminalReconciliation: (conversationId: string, signal?: AbortSignal | null) => Promise<void>;
-    resolveStartAdmission: (conversationId: string, signal?: AbortSignal | null) => Promise<ChatStreamStartAdmission>;
     resolveSyncedTurnAdmission: (conversationId: string, signal?: AbortSignal | null) => Promise<ChatTurnAdmissionSnapshot>;
 }
 
@@ -122,10 +127,10 @@ interface ConversationManager {
     updateConversationTitle: (conversationId: string, title: string) => Promise<void>;
 }
 
-type AcceptedConversationInput = Pick<ConversationInputAdmission, 'inputId' | 'inputType' | 'acceptedAtMs' | 'isDispatchableHead'>;
+type AcceptedConversationInput = Pick<ConversationInputAdmission, 'inputId' | 'inputType' | 'acceptedAtMs' | 'isDispatchableHead'> & { settleDraft?: () => void };
 
 interface ConversationInputsManager {
-    enqueue: (conversationId: string, payload: ConversationInputEnqueuePayload) => Promise<AcceptedConversationInput>;
+    enqueue: (conversationId: string, payload: ConversationInputEnqueuePayload, conversation: Conversation) => Promise<AcceptedConversationInput>;
 }
 
 interface QueuedSendGuardContext {
@@ -152,6 +157,8 @@ interface MessageSendingComposerPort {
     setUIValue: (element: Element, value: string, options?: { attribute?: string }) => void;
     resizeChatInput: (element: Element) => void;
     noteChatInputDraftChanged: (value: string) => void;
+    prepareDraftSubmission: () => Promise<NonNullable<ConversationInputEnqueuePayload['draftSubmission']>>;
+    settleEmptyDraft: () => Promise<boolean>;
     updateInputState: () => void;
 }
 
@@ -173,7 +180,7 @@ interface MessageSendingConversationPort {
     getCurrentConversation: () => Conversation | null;
     getConversationById: (conversationId: string) => Conversation | null;
     isConversationExecuting: (conversationId: string) => boolean;
-    commitPendingDeletesForConversation: (conversation: Conversation) => Promise<void>;
+    commitPendingDeletesForConversation: (conversation: Conversation | string) => Promise<void>;
     conversations: Map<string, Conversation>;
     resolveAgentModeForConversation: (conversationId: string) => 'chat' | 'plan' | 'execute';
     waitForPendingAgentModeUpdate: () => Promise<void>;
@@ -196,6 +203,7 @@ interface MessageSendingServicePort {
     getConversationManager: () => ConversationManager;
     getConversationInputsManager: () => ConversationInputsManager;
     getChatApi: () => ChatPageApi;
+    trackAcceptedTask: StreamTaskRuntimeContract['trackAcceptedTask'];
     getChatPreferences: () => JsonValue;
     renderConversationExportMessages: (conversation: Conversation) => string;
     enhanceConversationExportInlineMedia: (container: HTMLElement, conversationId: string) => Promise<void>;
@@ -210,4 +218,4 @@ interface MessageSendingHost {
     services: MessageSendingServicePort;
 }
 
-export type { AcceptedConversationInput, AttachmentManager, ConversationInputsManager, StorageManager, ChatMessageSendingPort, ChatRagAttachmentPort, ChatStreamingController, ConversationManager, MessageSendingHost, ConversationInputComposerOutcome, QueueConversationInputOptions, QueuedSendBlockReason, QueuedSendGuard, QueuedSendGuardContext, QueuedSendGuardResult, QueuedSendOutcome, SendMessageOptions, StartRagIngestionArguments, ChatParameters, ChatPageApi, Conversation, Message };
+export type { AcceptedConversationInput, AttachmentManager, ConversationInputsManager, StorageManager, ChatMessageSendingPort, ChatRagAttachmentPort, ChatStreamingController, ConversationManager, MessageSendingHost, ConversationInputComposerOutcome, QueueConversationInputOptions, QueuedSendBlockReason, QueuedSendGuard, QueuedSendGuardContext, QueuedSendGuardResult, QueuedSendOutcome, SendMessageOptions, ComposerSendScope, StartRagIngestionArguments, ChatParameters, ChatPageApi, Conversation };

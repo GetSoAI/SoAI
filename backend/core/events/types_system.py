@@ -67,6 +67,7 @@ __all__ = (
     "PowerOperationChangedEvent",
     "SoAIBenchRunUpdatedEvent",
     "SoAIMainState",
+    "StorageSpaceStateChangedEvent",
     "SystemQuiesceEvent",
     "SystemRestartRequestedEvent",
     "SystemRestartRequiredEvent",
@@ -178,10 +179,17 @@ class HardwareHistoryResetEvent(Event):
 
 
 @dataclass(slots=True)
+class StorageSpaceStateChangedEvent(Event):
+    low: bool
+
+
+@dataclass(slots=True)
 class SystemRestartRequiredEvent(Event):
     reason: str
     changed_path: str
     connection_transition: JSONDict | None = None
+    required: bool = True
+    effective_target: str | None = None
 
 
 @dataclass(slots=True)
@@ -233,6 +241,7 @@ class ConfigAppliedEvent(Event):
     path: str
     content_hash: str | None
     source: str
+    changed_keys: frozenset[str] = field(default_factory=frozenset[str])
 
 
 @dataclass(slots=True)

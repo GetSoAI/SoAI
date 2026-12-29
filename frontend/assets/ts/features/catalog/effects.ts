@@ -69,6 +69,7 @@ const createCatalogCapabilityManifestController = (createResourceApi: () => Stre
     };
 
     let bound = false;
+    let subscribed = false;
     let ensureTask: Promise<void> | null = null;
 
     const notifyListeners = (): void => {
@@ -109,14 +110,18 @@ const createCatalogCapabilityManifestController = (createResourceApi: () => Stre
         const task = (async (): Promise<void> => {
             state.error = null;
             await ensureReady({ allowDiscovery: true });
+            if (!subscribed) {
+                const unsubscribe = subscribeResourceState(
+                    CAPS,
+                    (snapshot): void => {
+                        if (snapshot.status === 'ready') applySnapshot(snapshot);
+                    },
+                    { immediate: true }
+                );
+                if (!unsubscribe) throw new Error('Capability manifest subscription is unavailable');
+                subscribed = true;
+            }
             await ensureResourceStarted(CAPS);
-            subscribeResourceState(
-                CAPS,
-                (snapshot): void => {
-                    if (snapshot.status === 'ready') applySnapshot(snapshot);
-                },
-                { immediate: true }
-            );
             bound = true;
             ensureTask = null;
         })().catch((error): void => {

@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 from typing import TYPE_CHECKING
 
+from core.concurrency.bounded_blocking import shutdown_bounded_pool_executor
 from core.errors.exceptions import StateError
 from core.mcp.schema import get_rag_uri_patterns
 from mcp.rag.dependencies import MCPRAGDependencies
@@ -27,38 +29,44 @@ def setup_mcp_rag_state(deps: MCPLifecycleManagerDependencies) -> None:
         return
     if deps.mcp_search is None:
         raise StateError("MCPSearch is required for MCP RAG operations.")
-    rag_dependencies = MCPRAGDependencies(
-        database_files=deps.database_files,
-        database_conversation_knowledge_attachments=(
-            deps.database_conversation_knowledge_attachments
-        ),
-        database_knowledge_prompt_state=deps.database_knowledge_prompt_state,
-        database_users=deps.database_users,
-        database_conversations=deps.database_conversations,
-        event_bus=deps.event_bus,
-        config=deps.config,
-        storage_manager=deps.storage_manager,
-        shutdown_event=deps.state.shutdown_event,
-        http_client=deps.http_client,
-        chroma_path=deps.rag_chroma_path,
-        task_registry=deps.task_registry,
-        cancellation_history=deps.cancellation_history,
-        cancellation_event_bus=deps.cancellation_event_bus,
-        token_collection=deps.token_collection,
-        cancellation_binder=deps.cancellation_binder,
-        finalizer_tracker=deps.finalizer_tracker,
-        metrics_manager=deps.metrics_manager,
-        processing_workers=deps.rag_processing_workers,
-        embedding_timeout=deps.rag_embedding_timeout,
-        mcp_search=deps.mcp_search,
-        model_resolution_service=deps.model_resolution_service,
-        model_information_service=deps.model_information_service,
-        parser_registry_factory=deps.parser_registry_factory,
-        chunker=deps.rag_chunker,
-        managed_ipc_worker_builder=deps.managed_ipc_worker_builder,
-        worker_builder=deps.worker_builder,
-    )
-    deps.state.mcp_rag = MCPRAG(rag_dependencies)
+    with ExitStack() as pool_rollback:
+        retrieval_pool = deps.rag_retrieval_pool_factory()
+        pool_rollback.callback(shutdown_bounded_pool_executor, retrieval_pool)
+        rag_dependencies = MCPRAGDependencies(
+            database_files=deps.database_files,
+            database_conversation_knowledge_attachments=(
+                deps.database_conversation_knowledge_attachments
+            ),
+            database_knowledge_prompt_state=deps.database_knowledge_prompt_state,
+            database_users=deps.database_users,
+            database_conversations=deps.database_conversations,
+            event_bus=deps.event_bus,
+            config=deps.config,
+            storage_manager=deps.storage_manager,
+            vision_preparation=deps.vision_preparation,
+            shutdown_event=deps.state.shutdown_event,
+            http_client=deps.http_client,
+            chroma_path=deps.rag_chroma_path,
+            task_registry=deps.task_registry,
+            cancellation_history=deps.cancellation_history,
+            cancellation_event_bus=deps.cancellation_event_bus,
+            token_collection=deps.token_collection,
+            cancellation_binder=deps.cancellation_binder,
+            finalizer_tracker=deps.finalizer_tracker,
+            metrics_manager=deps.metrics_manager,
+            processing_workers=deps.rag_processing_workers,
+            embedding_timeout=deps.rag_embedding_timeout,
+            mcp_search=deps.mcp_search,
+            model_resolution_service=deps.model_resolution_service,
+            model_information_service=deps.model_information_service,
+            parser_registry_factory=deps.parser_registry_factory,
+            chunker=deps.rag_chunker,
+            managed_ipc_worker_builder=deps.managed_ipc_worker_builder,
+            worker_builder=deps.worker_builder,
+            retrieval_pool=retrieval_pool,
+        )
+        deps.state.mcp_rag = MCPRAG(rag_dependencies)
+        pool_rollback.pop_all()
     deps.state.rag_resource_patterns = get_rag_uri_patterns()
 
 

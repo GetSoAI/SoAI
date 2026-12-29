@@ -1,14 +1,16 @@
 /* SoAI - Chat page visibility, binding, initialization, and disposal ownership [frontend/assets/ts/pages/chat/controllers/chatpage/lifecycle/ChatPageLifecycleController.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { i18n } from '@core/i18n/index.ts';
 import type { ModuleLogger } from '@core/moduleContext.ts';
 import { registerDirtyStateGuard } from '@core/navigationGuards.ts';
 import { navigationResult } from '@core/navigationMiddleware.ts';
 import type { PageResources } from '@core/routing/pages/basepagecore/PageResources.ts';
+import type { PageFeedback } from '@core/routing/pages/basepagecore/PageFeedback.ts';
 import type { PageDom } from '@core/routing/pages/basepagecore/PageDom.ts';
 import type { PageServices } from '@core/routing/pages/basepagecore/PageServices.ts';
 import type { JsonObject } from '@core/types/jsonValues.ts';
-import { parseChatStreamActivityResource } from '@core/chat/chatStreamActivitySnapshot.ts';
+import { hasSameConversationIds, parseChatStreamActivityResource } from '@core/chat/chatStreamActivitySnapshot.ts';
 import { getStreamSubscriptions } from '@core/realtime/streammanager/streamManagerAccess.ts';
 import { WEBUI_CHAT_ACTIVITY } from '@core/realtime/streammanager/resources/ids.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
@@ -20,7 +22,7 @@ import type { ChatRootEventsHost } from '@pages/chat/controllers/page/events/con
 import { requireChatRoot } from '@pages/chat/dom.ts';
 import type { AttachViewportResizeOptions } from '@core/routing/pages/pagetypes/public.ts';
 import { requireModalPresenter } from '@core/modals/modalPresenter.ts';
-import { CHAT_CONVERSATION_INPUT_MODAL_ID } from '@features/chat/public.ts';
+import { CHAT_CONVERSATION_INPUT_MODAL_ID, CHAT_DRAFT_PREVIEW_MODAL_ID } from '@features/chat/public.ts';
 import { bindChatActionClicks } from '@pages/chat/controllers/page/events/setup.ts';
 import type { ChatVoiceSessionHost } from '@pages/chat/controllers/chatpage/voice/ChatVoiceSession.ts';
 import type { ChatComposerController } from '@pages/chat/controllers/chatpage/composer/ChatComposerController.ts';
@@ -59,12 +61,12 @@ interface ChatLifecycleControllerInitialization {
 }
 
 interface ChatLifecycleDependencies {
-    find: ConversationFindSession;
+    feedback: PageFeedback;
     composer: ChatComposerController;
     composerSurface: ChatComposerSurfaceRuntime;
     configurationSession: ChatConfigurationController;
     controllerInitialization: ChatLifecycleControllerInitialization;
-    conversationRuntime: ChatConversationRuntime;
+    conversation: { runtime: ChatConversationRuntime; find: ConversationFindSession };
     conversationState: ChatConversationState;
     conversationToolbarSession: ChatConversationToolbarManager;
     conversationView: ChatConversationViewController;
@@ -152,7 +154,7 @@ class ChatPageLifecycleController {
     }
 
     async hide(): Promise<void> {
-        this.#page.find.hide();
+        this.#page.conversation.find.hide();
         this.#page.operations.suspendStreamPresentation();
         this.#page.lifecycleResources.suspendStreamPresentation();
         this.#page.lifecycleResources.chatActivityExit?.();
@@ -160,7 +162,7 @@ class ChatPageLifecycleController {
         this.#page.runtimeServices.presence.setPageVisible(false);
         await suspendChatPageVisibilityRuntime({
             saveStorageState: () => {
-                if (this.#page.conversationRuntime.hasStorage()) this.#page.conversationRuntime.requireStorage().saveState(true);
+                if (this.#page.conversation.runtime.hasStorage()) this.#page.conversation.runtime.requireStorage().saveState(true);
             },
             stopVoiceCallIfHidden: async () => this.#page.voiceSession.stopCall('hide'),
             disposeAudioManager: () => this.#page.voiceSession.disposeAudio(),
@@ -170,7 +172,8 @@ class ChatPageLifecycleController {
     }
 
     cancel(): void {
-        this.#page.find.hide();
+        this.#page.composerSurface.optionalUi()?.disposeTimeline();
+        this.#page.conversation.find.hide();
         this.#page.operations.suspendStreamPresentation();
         this.#page.lifecycleResources.cancelPageUi(this.#page.taskScope);
     }
@@ -191,21 +194,32 @@ class ChatPageLifecycleController {
         if (this.#workProtectionBound) return;
         const attachments = this.#page.composerSurface.optionalAttachments();
         const voice = this.#page.voiceSession;
-        const hasWork = (): boolean => attachments?.hasPendingAttachmentProcessing() === true || voice.hasActiveWork();
-        const release = registerDirtyStateGuard(() => (hasWork() ? navigationResult.block('chat-work-active') : true), {
-            owner: this.#page.services.mountScope,
-            hasUnsavedChanges: hasWork,
-            isDestructionBlocked: hasWork,
-            getProtectionRevision: () => Number(hasWork()),
-            subscribeProtection: (listener) => {
-                const releaseAttachments = attachments?.subscribeDraftChanges(listener);
-                const releaseVoice = voice.subscribeStateChanges(listener);
-                return () => {
-                    releaseAttachments?.();
-                    releaseVoice();
-                };
+        const hasWork = (): boolean => attachments?.hasPageOwnedAttachmentWork() === true || voice.hasActiveWork();
+        const messages = this.#page.conversation.runtime.optionalMessages();
+        const release = registerDirtyStateGuard(
+            async (context) => {
+                if (hasWork()) return navigationResult.block('chat-work-active');
+                if (messages === null || !messages.hasPendingDeletes()) return true;
+                const windowRef = requireChatRoot({ getDomContext: () => this.#page.pageDom.getContext() }).ownerDocument.defaultView;
+                if (windowRef !== null && (await messages.waitForPendingDeletes(windowRef, context.signal))) return true;
+                this.#page.feedback.info(i18n.t('chat.message.deletionPending'));
+                return navigationResult.block('chat-deletion-pending');
+            },
+            {
+                owner: this.#page.services.mountScope,
+                hasUnsavedChanges: () => hasWork() || messages?.hasPendingDeletes() === true,
+                isDestructionBlocked: hasWork,
+                getProtectionRevision: () => `${String(hasWork())}:${String(messages?.getDeletionRevision() ?? 0)}`,
+                subscribeProtection: (listener) => {
+                    const releaseAttachments = attachments?.subscribeDraftChanges(listener);
+                    const releaseVoice = voice.subscribeStateChanges(listener);
+                    return () => {
+                        releaseAttachments?.();
+                        releaseVoice();
+                    };
+                }
             }
-        });
+        );
         this.#workProtectionBound = true;
         this.#pageResources.track(() => {
             this.#workProtectionBound = false;
@@ -220,7 +234,7 @@ class ChatPageLifecycleController {
         this.#page.services.mountScope.admission.requireActive();
         this.#bindWorkProtection();
         context.setStage?.('chatFirstRun');
-        await this.#page.runtimeServices.firstRunModals.handlePageShow('chat', { owner: this.#page.services.mountScope });
+        if (!this.#page.conversationState.peopleThreadId) await this.#page.runtimeServices.firstRunModals.handlePageShow('chat', { owner: this.#page.services.mountScope });
         if (signal.aborted || this.#page.lifecycleResources.isDestroyed) return;
         this.#page.services.mountScope.admission.requireActive();
         this.#bindPresenceHandlers();
@@ -246,21 +260,14 @@ class ChatPageLifecycleController {
             const activity = parseChatStreamActivityResource(value);
             const previousActiveIds = this.#page.conversationState.activeChatConversationIds;
             const nextActiveIds = new Set(activity.activeConversationIds);
-            let changed = previousActiveIds.size !== nextActiveIds.size;
-            if (!changed) {
-                for (const conversationId of previousActiveIds) {
-                    if (!nextActiveIds.has(conversationId)) {
-                        changed = true;
-                        break;
-                    }
-                }
-            }
-            if (!changed) {
+            const nextBackgroundIds = new Set(activity.backgroundConversationIds);
+            if (hasSameConversationIds(previousActiveIds, nextActiveIds) && hasSameConversationIds(this.#page.conversationState.backgroundConversationIds, nextBackgroundIds)) {
                 return;
             }
             const currentConversationId = this.#page.conversationState.currentConversationId;
             const currentConversationActivityChanged = currentConversationId !== null && previousActiveIds.has(currentConversationId) !== nextActiveIds.has(currentConversationId);
             this.#page.conversationState.activeChatConversationIds = nextActiveIds;
+            this.#page.conversationState.backgroundConversationIds = nextBackgroundIds;
             terminateHandledPromise(currentConversationActivityChanged ? this.#page.conversationView.refresh() : this.#page.conversationView.renderList());
         });
         await resumeChatPageVisibilityRuntime({
@@ -275,7 +282,7 @@ class ChatPageLifecycleController {
     }
 
     async destroy(): Promise<void> {
-        this.#page.find.dispose();
+        this.#page.conversation.find.dispose();
         this.#page.operations.suspendStreamPresentation();
         this.#controls.abortListeners('chat-page-destroy');
         this.#page.lifecycleResources.beginDestroy(this.#page.taskScope);
@@ -296,11 +303,12 @@ class ChatPageLifecycleController {
     bindPageEvents(): void {
         const rootElement = requireChatRoot({ getDomContext: () => this.#page.pageDom.getContext() });
         const signal = this.#controls.resetListenersAbortSignal();
-        this.#page.find.initialize(this.#page.pageDom.requireHTMLElement('.chat-main-container'), signal);
+        this.#page.conversation.find.initialize(this.#page.pageDom.requireHTMLElement('.chat-main-container'), signal);
         this.#rootEventsHost = this.#page.operations.createRootEventsHost(signal);
         const rootEventsHost = this.#rootEventsHost;
         bindChatActionClicks(rootEventsHost, rootElement, signal);
-        bindChatActionClicks(rootEventsHost, requireModalPresenter().requireElement(CHAT_CONVERSATION_INPUT_MODAL_ID), signal);
+        const presenter = requireModalPresenter();
+        for (const modalId of [CHAT_CONVERSATION_INPUT_MODAL_ID, CHAT_DRAFT_PREVIEW_MODAL_ID]) bindChatActionClicks(rootEventsHost, presenter.requireElement(modalId), signal, () => presenter.getOwnership(modalId)?.owner === this.#page.services.mountScope);
         bindChatAttachModalDragOpen(
             {
                 conversationState: this.#page.conversationState,

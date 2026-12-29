@@ -275,4 +275,4 @@ const subscriptionManager: SubscriptionManagerFactory = Object.freeze({
 });
 
 export { SubscriptionManager, subscriptionManager };
-export type { SubscriptionManagerFactory, SubscriptionManagerDependencies, SubscriptionHandler, UnsubscribeEntry, UnsubscribeFunction, HealthStatus, StreamManagerInterface };
+export type { SubscriptionManagerFactory, SubscriptionManagerDependencies, SubscriptionHandler, UnsubscribeEntry, UnsubscribeFunction, StreamManagerInterface };

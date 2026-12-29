@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import asyncio
 
-from core.errors.exceptions import StateError
+from core.config.gpu_binding import GPU_BINDING_CONFIG_KEY
+from core.errors.exceptions import DurableDeliveryDeferredError, StateError
 from core.events.recent_event_tracker import RecentEventTracker
 from core.events.types_base import Event
-from core.events.types_models_model_events import ModelDatabaseChangeEvent
+from core.events.types_models_model_events import ModelDatabaseChangeEvent, ModelLoadedEvent
 from core.events.types_plugins import (
     InstalledPluginsChangedEvent,
     PluginInstallationStateChangedEvent,
@@ -20,6 +21,7 @@ from core.logging.trace import get_logger
 from core.models.discovery_trigger import publish_model_discovery_request
 from core.state.state_names import (
     ORCH_STATE_DISABLED,
+    PLUGIN_STATE_ABSENT,
     PLUGIN_STATE_INSTALL_ERROR,
     PLUGIN_STATE_LOAD_ERROR,
     PLUGIN_STATE_PERSISTENT_READY,
@@ -68,6 +70,17 @@ class ModelManagerPluginEventHandlers:
             installed_plugin_names.add(plugin_name)
         await self.apply_installed_plugin_names(installed_plugin_names)
 
+    async def handle_model_loaded(self, event: Event) -> None:
+        if (
+            not isinstance(event, ModelLoadedEvent)
+            or self._shutdown_event.is_set()
+            or not event.needs_capability_refinement
+        ):
+            return
+        await publish_model_discovery_request(
+            self._deps.event_bus, plugins_to_scan=[event.plugin_name], context=event.context
+        )
+
     async def handle_provider_discovery_requested(self, event: Event) -> None:
         if not isinstance(event, ProviderDiscoveryRequestedEvent):
             return
@@ -75,12 +88,41 @@ class ModelManagerPluginEventHandlers:
             raise StateError("Provider discovery cannot be acknowledged during shutdown.")
         if await self._processed_authoritative_state_events.has_recent(event.event_id):
             return
-        await self._deps.model_discovery_service.model_discover_all(
-            plugins_to_scan=[event.plugin_name],
-            wait_for_completion=True,
-        )
+        fingerprint = await self._pending_provider_fingerprint(event)
+        if fingerprint is not None:
+            reconciled = await self._deps.model_discovery_service.model_discover_all(
+                plugins_to_scan=[event.plugin_name], wait_for_completion=True
+            )
+            if (
+                reconciled.get(event.provider_id) != fingerprint
+                and await self._pending_provider_fingerprint(event) == fingerprint
+            ):
+                raise DurableDeliveryDeferredError(
+                    "Provider discovery has not reconciled its catalog."
+                )
         await self._deps.event_bus.publish(ModelDatabaseChangeEvent())
         await self._processed_authoritative_state_events.mark_processed(event.event_id)
+
+    async def _pending_provider_fingerprint(
+        self, event: ProviderDiscoveryRequestedEvent
+    ) -> str | None:
+        provider = (
+            await self._deps.plugin_manager.dependencies.databases.plugins.get_external_provider(
+                event.provider_id
+            )
+        )
+        if (
+            provider is None
+            or provider["plugin_name"] != event.plugin_name
+            or provider["revision"] < event.provider_revision
+            or provider.get("created_at_ms", 0) > round(event.timestamp * 1000)
+        ):
+            return None
+        fingerprint = provider.get("configuration_fingerprint")
+        if fingerprint is None:
+            raise StateError("Provider discovery configuration identity is unavailable.")
+        expected = event.provider_configuration_fingerprint
+        return fingerprint if expected is None or fingerprint == expected else None
 
     async def apply_installed_plugin_names(self, installed_plugin_names: set[str]) -> None:
         self._deps.set_installed_plugin_names(set(installed_plugin_names))
@@ -108,6 +150,13 @@ class ModelManagerPluginEventHandlers:
             for plugin_name in database_models
             if not self._deps.plugin_manager.is_known_plugin(plugin_name)
         }
+        if not removed_plugin_names:
+            return
+        plugins_database = self._deps.plugin_manager.dependencies.databases.plugins
+        for plugin in await plugins_database.get_all_plugins():
+            plugin_name = plugin.get("plugin_name")
+            if isinstance(plugin_name, str) and plugin.get("state") == PLUGIN_STATE_ABSENT:
+                removed_plugin_names.discard(plugin_name)
         if not removed_plugin_names:
             return
         display_names = await self._deps.plugin_manager.get_plugin_display_names(
@@ -197,3 +246,5 @@ class ModelManagerPluginEventHandlers:
             self._deps.event_bus,
             plugins_to_scan=[event.config_name],
         )
+        if GPU_BINDING_CONFIG_KEY in event.changed_keys:
+            await self._deps.event_bus.publish(ModelDatabaseChangeEvent())

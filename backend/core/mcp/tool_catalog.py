@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from core.errors.exceptions import ValidationError
 from core.mcp.protocols import (
     MCPRemoteToolCatalogProtocol,
     MCPServerToolCatalogProtocol,
@@ -22,7 +23,7 @@ from core.mcp.tool_catalog_scope import (
 )
 from core.mcp.tool_config_normalization import normalize_server_filter
 from core.mcp.tool_entries import SOAI_MCP_SERVER_ID, SOAI_MCP_SERVER_NAME
-from core.types.json_value import copy_json_dict, filter_json_mapping
+from core.types.json_value import copy_json_dict, require_json_dict
 from core.validation.json_schema import validate_json_schema
 
 if TYPE_CHECKING:
@@ -37,51 +38,6 @@ __all__ = (
     "collect_mcp_tool_map",
     "normalize_server_filter",
 )
-
-_OPENAI_TOOL_PARAMETERS_FORBIDDEN_TOP_LEVEL_KEYS = frozenset(
-    ("oneOf", "anyOf", "allOf", "enum", "const", "not"),
-)
-_OPENAI_TOOL_PARAMETERS_FORBIDDEN_NESTED_KEYS = frozenset(
-    (
-        "oneOf",
-        "anyOf",
-        "allOf",
-        "not",
-        "if",
-        "then",
-        "else",
-        "dependentRequired",
-        "dependentSchemas",
-    ),
-)
-
-
-def _default_openai_tool_parameters() -> JSONDict:
-    return {"type": "object", "properties": {}, "additionalProperties": True}
-
-
-def _sanitize_openai_schema_value(value: JSONValue) -> JSONValue:
-    if isinstance(value, Mapping):
-        sanitized: JSONDict = {}
-        for key, item in value.items():
-            if not isinstance(key, str):
-                continue
-            if key in _OPENAI_TOOL_PARAMETERS_FORBIDDEN_NESTED_KEYS:
-                continue
-            sanitized[key] = _sanitize_openai_schema_value(item)
-        return sanitized
-    if isinstance(value, list):
-        return [_sanitize_openai_schema_value(item) for item in value]
-    return value
-
-
-def _sanitize_openai_tool_parameters(parameters: Mapping[str, JSONValue]) -> JSONDict:
-    normalized = copy_json_dict(filter_json_mapping(parameters))
-    sanitized_value = _sanitize_openai_schema_value(normalized)
-    sanitized = sanitized_value if isinstance(sanitized_value, dict) else {}
-    for key in _OPENAI_TOOL_PARAMETERS_FORBIDDEN_TOP_LEVEL_KEYS:
-        sanitized.pop(key, None)
-    return sanitized
 
 
 def build_local_catalog_version(
@@ -112,29 +68,46 @@ def build_local_catalog_version(
 
 
 def _normalize_openai_tool_parameters(parameters: JSONValue | None) -> JSONDict:
-    if not isinstance(parameters, Mapping):
-        return _default_openai_tool_parameters()
-    normalized = _sanitize_openai_tool_parameters(parameters)
-    normalized["type"] = "object"
-    if not isinstance(normalized.get("properties"), Mapping):
+    if parameters is None:
+        return {"type": "object", "properties": {}, "additionalProperties": True}
+    normalized = copy_json_dict(require_json_dict(parameters, label="tool argument schema"))
+    if "type" not in normalized:
+        normalized["type"] = "object"
+    if normalized["type"] not in ("object", ["object"]):
+        message = (
+            "Tool argument schemas must describe an object. Correct the tool schema and retry."
+        )
+        error = ValidationError(message)
+        error.public_message = message
+        raise error
+    if "properties" not in normalized:
         normalized["properties"] = {}
     validate_json_schema(normalized)
     return normalized
 
 
-def build_openai_tool_definition(tool_name: str, definition: Mapping[str, JSONValue]) -> JSONDict:
+def build_openai_tool_definition(
+    tool_name: str,
+    definition: Mapping[str, JSONValue],
+    *,
+    plain_object: bool = False,
+) -> JSONDict:
     parameters = definition.get("parameters")
     if parameters is None:
         parameters = definition.get("input_schema")
     if parameters is None:
         parameters = definition.get("inputSchema")
     description = definition.get("description")
+    schema = _normalize_openai_tool_parameters(parameters)
+    if plain_object:
+        schema.pop("anyOf", None)
+        schema.pop("not", None)
     return {
         "type": "function",
         "function": {
             "name": tool_name,
             "description": description if isinstance(description, str) else "",
-            "parameters": _normalize_openai_tool_parameters(parameters),
+            "parameters": schema,
         },
     }
 

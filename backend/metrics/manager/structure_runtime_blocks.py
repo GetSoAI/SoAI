@@ -75,6 +75,10 @@ def create_api_block() -> dict[str, MetricValue]:
             "requests_total_image": 0,
             "requests_total_tts": 0,
             "requests_total_responses": 0,
+            "responses_stream": {
+                "persist_flushes_total": 0,
+                "persist_events_total": 0,
+            },
             "requests_failed": 0,
             "list_models_requests": 0,
             "get_model_details_requests": 0,

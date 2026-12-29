@@ -35,6 +35,7 @@ interface SettingsUsersRenderContext {
 }
 
 interface SettingsUsersController {
+    syncUsers(users: readonly WebuiUser[]): void;
     destroy(): void;
     refresh(): Promise<boolean>;
     execute(action: string): Promise<void>;

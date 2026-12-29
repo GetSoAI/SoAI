@@ -6,6 +6,7 @@ from __future__ import annotations
 import copy
 
 from core.errors.exceptions import StateError, ValidationError
+from core.hardware.gpu_control_operation_types import GPUClockControlUnsupportedError
 from core.hardware.gpu_physical_identity import GPUPhysicalDevice
 from core.hardware.gpu_recovery_records import GPURecoveryMember, GPURecoveryRecord
 from core.hardware.gpu_settings_contract import GPU_DIRECT_SETTING_FIELDS
@@ -26,6 +27,7 @@ from hardware.vendors.nvidia.settings_control_queries import (
     query_settings_fans,
     query_settings_output,
     query_settings_performance_modes,
+    read_settings_graphics_baseline,
 )
 from hardware.vendors.nvidia.settings_physical_binding import acquire_settings_physical_binding
 
@@ -129,8 +131,6 @@ def _prepare_fans(
         )
         if not automatic:
             settings[policy_field], modes[policy_field] = 1, "manual"
-    if automatic and policy == 0:
-        return members
     for fan in query_settings_fans(session, native_gpu_id=native_id):
         minimum, maximum = fan.attribute.minimum, fan.attribute.maximum
         if minimum is None or maximum is None:
@@ -186,7 +186,7 @@ def _prepare_clocks(
         if (mode.graphics_editable if domain == 0 else mode.memory_transfer_editable) is not False
     )
     if not available:
-        raise StateError(
+        raise GPUClockControlUnsupportedError(
             "NVIDIA settings clock domain is not editable.",
             details={"reason": "unsupported", "field": field},
         )
@@ -216,11 +216,9 @@ def _prepare_clocks(
         )
         requested = 0
         if not automatic:
-            if performance.graphics_maximum is None or performance.graphics_maximum <= 0:
-                raise StateError("NVIDIA settings actual graphics conversion is unavailable.")
             requested = require_positive_int_strict(
                 settings[field], error_message="NVIDIA graphics request is invalid."
-            ) - (performance.graphics_maximum - original)
+            ) - read_settings_graphics_baseline(performance, observed)
         requested = require_int_in_range_strict(
             requested,
             minimum=minimum,

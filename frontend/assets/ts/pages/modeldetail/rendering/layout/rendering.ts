@@ -22,16 +22,16 @@ const renderSpecRow = (options: { id?: string | undefined; label: string; value?
     const valueClassName = ['modeldetail-spec-value', options.valueClassName ?? ''].filter(Boolean).join(' ');
     const rowId = options.id ? ` id="${options.id}-row"` : '';
     const valueId = options.id ? ` id="${options.id}" data-fact-tooltip="true"` : '';
-    const tooltip = options.tooltip ? ` data-tooltip="${securityApi.escapeAttribute(options.tooltip)}"` : '';
+    const tooltip = options.tooltip ? ` data-tooltip="${securityApi.escapeAttribute(options.tooltip)}"` : ' data-tooltip-overflow="text"';
     const copy = options.copyable && options.id ? renderCopyButton(options.id, options.label) : '';
-    return `<div class="${rowClassName}"${rowId}><dt class="${labelClassName}"${tooltip}>${options.label}</dt><dd class="modeldetail-spec-data"><span dir="auto" class="${valueClassName}"${valueId}>${options.value ?? ''}</span>${copy}${options.trailing ?? ''}</dd></div>`;
+    return `<div class="${rowClassName}"${rowId}><dt class="${labelClassName}"${tooltip}>${options.label}</dt><dd class="modeldetail-spec-data"><span dir="auto" class="${valueClassName}"${valueId || ' data-tooltip-overflow="text"'}>${options.value ?? ''}</span>${copy}${options.trailing ?? ''}</dd></div>`;
 };
 
 const renderSpecRows = (items: readonly RowDefinition[]): string => items.map((item) => renderSpecRow({ id: item.id, label: item.getLabel(), copyable: item.copyable, hidden: true })).join('');
 
 const renderCard = (options: { id: string; title: string; content: string; hidden?: boolean; className?: string; bodyClassName?: string; headerActions?: string }): string => {
     const className = ['modeldetail-card', 'glass-surface-full', options.className ?? '', options.hidden === true ? 'u-hidden' : ''].filter(Boolean).join(' ');
-    const bodyClassName = ['modeldetail-card-body', options.bodyClassName ?? ''].filter(Boolean).join(' ');
+    const bodyClassName = ['modeldetail-card-body ui-recessed-surface', options.bodyClassName ?? ''].filter(Boolean).join(' ');
     return `
     <section class="${className}" id="${options.id}" aria-label="${options.title}">
     <div class="card-title-bar modeldetail-card-header"><h3 class="card-title modeldetail-card-title">${options.title}</h3>${options.headerActions ? `<div class="card-title-controls">${options.headerActions}</div>` : ''}</div>

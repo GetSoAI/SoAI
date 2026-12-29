@@ -61,6 +61,12 @@ class AudioProbeResult:
     sample_rate_hz: int | None
     channels: int | None
     bit_rate: int | None
+    tags: tuple[tuple[str, str], ...] = ()
+    single_stream_container_bit_rate: int | None = None
+    stream_index: int = 0
+    stream_count: int = 1
+    sample_depth_bits: int | None = None
+    authored_metadata: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +80,10 @@ class VideoProbeResult:
     audio_present: bool
     frame_rate: float | None
     mime_type: str
+    display_width: int | None = None
+    display_height: int | None = None
+    video_index: int = 0
+    audio_index: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

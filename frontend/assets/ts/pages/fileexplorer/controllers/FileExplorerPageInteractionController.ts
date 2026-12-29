@@ -3,6 +3,7 @@
 
 import type { PresentationOwner } from '@core/routing/router/types.ts';
 import { i18n } from '@core/i18n/index.ts';
+import { shouldToggleSelectionForClick } from '@core/selection/clickGesture.ts';
 import type { ModalPresenterApi } from '@core/modals/modalPresenter.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { ResourceTracker } from '@core/resourcetracker/service.ts';
@@ -12,17 +13,21 @@ import type { FileExplorerCommandsController } from '@pages/fileexplorer/control
 import type { FileExplorerBatchController } from '@pages/fileexplorer/controllers/FileExplorerBatchController.ts';
 import type { FileExplorerDataController } from '@pages/fileexplorer/controllers/FileExplorerDataController.ts';
 import type { FileExplorerOperationsController } from '@pages/fileexplorer/controllers/FileExplorerOperationsController.ts';
-import type { FileExplorerNavigationHistoryController } from '@pages/fileexplorer/controllers/FileExplorerNavigationHistoryController.ts';
+import type { FileBrowserNavigationHistory } from '@core/fileexplorerbrowser/navigationHistory.ts';
+import { toVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
+import { bindFileBrowserRowSelection } from '@core/fileexplorerbrowser/rowSelectionGesture.ts';
 import { FileExplorerNewEntryController } from '@pages/fileexplorer/controllers/FileExplorerNewEntryController.ts';
 import type { FileExplorerContentPreviewModalController } from '@pages/fileexplorer/controllers/FileExplorerContentPreviewModalController.ts';
 import { FileExplorerSelectionInteractionController } from '@pages/fileexplorer/controllers/FileExplorerSelectionInteractionController.ts';
 import type { FileExplorerTaskProgressController } from '@pages/fileexplorer/controllers/FileExplorerTaskProgressController.ts';
-import type { FileExplorerViewModeController } from '@pages/fileexplorer/controllers/FileExplorerViewModeController.ts';
+import type { FileBrowserViewMode } from '@core/fileexplorerbrowser/viewMode.ts';
 import type { FileExplorerSelectionModel } from '@pages/fileexplorer/state/FileExplorerSelectionState.ts';
+import type { FileExplorerControllerHost } from '@pages/fileexplorer/types.ts';
 
 interface FileExplorerPageInteractionHost {
     readonly owner: PresentationOwner;
     showNotification: (message: string, type: NotificationType) => void;
+    handleError: FileExplorerControllerHost['handleError'];
     requireHTMLElement: (selector: string, context?: HTMLElement) => HTMLElement;
     modalPresenter: ModalPresenterApi;
     runUiTask: (operation: string, task: () => Promise<void> | void) => Promise<void>;
@@ -39,8 +44,8 @@ class FileExplorerPageInteractionController {
     readonly #commands: FileExplorerCommandsController;
     readonly #taskProgress: FileExplorerTaskProgressController;
     readonly #contentPreviewModal: FileExplorerContentPreviewModalController;
-    readonly #viewMode: FileExplorerViewModeController;
-    readonly #navigationHistory: FileExplorerNavigationHistoryController;
+    readonly #viewMode: FileBrowserViewMode;
+    readonly #navigationHistory: FileBrowserNavigationHistory<string>;
     readonly #selectionInteraction: FileExplorerSelectionInteractionController;
     readonly #newEntry: FileExplorerNewEntryController;
     readonly #resources = new ResourceTracker();
@@ -48,7 +53,7 @@ class FileExplorerPageInteractionController {
     #loadingFileRow: HTMLElement | null = null;
     #disposed = false;
 
-    constructor(dependencies: { host: FileExplorerPageInteractionHost; data: FileExplorerDataController; selection: FileExplorerSelectionModel; operations: FileExplorerOperationsController; batch: FileExplorerBatchController; commands: FileExplorerCommandsController; taskProgress: FileExplorerTaskProgressController; contentPreviewModal: FileExplorerContentPreviewModalController; viewMode: FileExplorerViewModeController; navigationHistory: FileExplorerNavigationHistoryController }) {
+    constructor(dependencies: { host: FileExplorerPageInteractionHost; data: FileExplorerDataController; selection: FileExplorerSelectionModel; operations: FileExplorerOperationsController; batch: FileExplorerBatchController; commands: FileExplorerCommandsController; taskProgress: FileExplorerTaskProgressController; contentPreviewModal: FileExplorerContentPreviewModalController; viewMode: FileBrowserViewMode; navigationHistory: FileBrowserNavigationHistory<string> }) {
         this.#host = dependencies.host;
         this.#data = dependencies.data;
         this.#selection = dependencies.selection;
@@ -85,10 +90,23 @@ class FileExplorerPageInteractionController {
         this.#selectionInteraction.dispose();
     }
 
-    dispatchRootClick(action: string, actionElement: HTMLElement): void {
+    bindRowSelection(root: HTMLElement, signal: AbortSignal, clearHighlight: () => void): void {
+        bindFileBrowserRowSelection({
+            root,
+            signal,
+            rowAction: FILE_EXPLORER_ACTION_ROW_OPEN,
+            canSelect: (row) => !this.#disposed && this.#commands.transferMode === null && this.#data.hasListedEntry(row.dataset['path']),
+            select: (row) => {
+                clearHighlight();
+                this.#selection.setPathSelected(this.#requirePathData(row), true);
+            }
+        });
+    }
+
+    dispatchRootClick(action: string, actionElement: HTMLElement, event: Event | null = null): void {
         if (this.#disposed) return;
         if (!isFileExplorerClickActionId(action)) return;
-        terminateHandledPromise(this.#runAction(`click:${action}`, async () => this.#handleClick(action, actionElement)));
+        terminateHandledPromise(this.#runAction(`click:${action}`, async () => this.#handleClick(action, actionElement, event)));
     }
 
     dispatchRootChange(action: string, actionElement: HTMLElement): void {
@@ -97,7 +115,7 @@ class FileExplorerPageInteractionController {
         terminateHandledPromise(this.#runAction(`change:${action}`, async () => this.#handleChange(action, actionElement)));
     }
 
-    async #handleClick(action: string, actionElement: HTMLElement): Promise<void> {
+    async #handleClick(action: string, actionElement: HTMLElement, event: Event | null): Promise<void> {
         if (this.#disposed) return;
         if (action === FILE_EXPLORER_ACTION_TOGGLE_VIEW_MODE) {
             this.#viewMode.toggle();
@@ -119,13 +137,13 @@ class FileExplorerPageInteractionController {
         }
         if (action === FILE_EXPLORER_ACTION_ROW_OPEN) {
             const path = this.#requirePathData(actionElement);
-            const isDirectory = actionElement.dataset['directory'] === '1';
-            if (isDirectory) {
-                if (actionElement.dataset['parentRow'] !== '1' && this.#commands.transferMode === null && this.#selection.getSelectedPaths().length > 0) {
-                    this.#selection.setPathSelected(path, true);
-                    return;
-                }
-                await this.#navigationHistory.navigate(path);
+            if (this.#commands.transferMode === null && actionElement.dataset['parentRow'] !== '1' && this.#selection.view().isModeActive && this.#data.hasListedEntry(path)) {
+                const selected = this.#selection.isPathSelected(path);
+                if (shouldToggleSelectionForClick(event, selected)) this.#selection.setPathSelected(path, !selected);
+                return;
+            }
+            if (actionElement.dataset['directory'] === '1') {
+                await this.#navigationHistory.navigate(toVirtualPath(path));
                 return;
             }
             await this.#openFilePreview(path, actionElement);
@@ -152,7 +170,7 @@ class FileExplorerPageInteractionController {
         const mode = this.#commands.transferMode;
         const sources = this.#commands.transferSources;
         const destination = this.#data.getCurrentPath();
-        const taskId = isMove ? await this.#batch.batchMoveTask(sources, destination) : await this.#batch.batchCopyTask(sources, destination);
+        const taskId = await this.#batch.batchTransferTask(isMove ? 'move' : 'copy', sources, destination);
         if (this.#disposed) return;
         if (taskId) {
             this.#taskProgress.trackTask(taskId, isMove ? i18n.t('fileExplorer.taskPanel.move') : i18n.t('fileExplorer.taskPanel.copy'));

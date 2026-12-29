@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 
 from core.errors.exceptions import ValidationError
+from core.media.built_in_speech_catalog import BUILT_IN_SPEECH_RUNTIME, find_built_in_speech_model
 from core.models.parameter_errors import build_model_parameter_schema_unavailable_error
 from core.models.persisted_parameter_values import resolve_effective_parameter_values
 from core.models.protocols import ParameterManagerProtocol
@@ -24,11 +25,15 @@ async def get_effective_parameters(
     param_manager: ParameterManagerProtocol,
     plugin_name: str,
     custom_parameters: JSONDict,
+    *,
+    request_endpoint: str | None = None,
 ) -> JSONDict:
     schema = await param_manager.get_all_parameters_for_plugin(plugin_name)
     if not isinstance(schema, dict):
         raise ValidationError(f"Parameter schema for plugin '{plugin_name}' must be a mapping.")
-    return resolve_effective_parameter_values(schema, custom_parameters)
+    return resolve_effective_parameter_values(
+        schema, custom_parameters, request_endpoint=request_endpoint
+    )
 
 
 async def require_parameter_schema_snapshot(
@@ -66,6 +71,10 @@ async def get_validated_parameter_schema(
     param_manager: ParameterManagerProtocol,
     plugin_lifecycle: PluginLifecycleProtocol,
 ) -> tuple[str, JSONDict]:
+    if find_built_in_speech_model(universal_id) is not None:
+        return BUILT_IN_SPEECH_RUNTIME, await require_locked_parameter_definitions(
+            param_manager=param_manager, plugin_name=BUILT_IN_SPEECH_RUNTIME
+        )
     _, plugin_name = await model_validate_and_get_context(universal_id)
     raw_schema, _categories = await require_parameter_schema_snapshot(
         param_manager=param_manager,

@@ -77,8 +77,8 @@ def _resolve_runtime_prompt_occupancy(
     ):
         raise ValidationError("Runtime usage preview prompt tokens must be a non-negative integer.")
     if runtime.quota_prompt_tokens is not None:
-        prompt_tokens = int(runtime.quota_prompt_tokens)
-    elif runtime.usage_preview_prompt_tokens > 0:
+        return PromptOccupancy(runtime.quota_prompt_tokens, False, None, "estimated")
+    if runtime.usage_preview_prompt_tokens > 0:
         prompt_tokens = int(runtime.usage_preview_prompt_tokens)
     else:
         return None

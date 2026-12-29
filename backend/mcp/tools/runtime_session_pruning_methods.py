@@ -129,6 +129,7 @@ def drain_shell_output(
         max_chars=max_chars,
     )
     session.output_drain_sequence += consumed_count
+    session.output_drain_offset_chars += len(output)
     return output
 
 

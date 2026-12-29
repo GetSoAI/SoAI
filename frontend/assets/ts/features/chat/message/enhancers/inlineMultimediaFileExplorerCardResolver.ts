@@ -5,7 +5,6 @@ import { buildFileExplorerPreviewUrl } from '@core/api/endpoints/fileExplorerPat
 import type { JsonApiClient } from '@core/api/jsonRequestGate.ts';
 import { mapWithConcurrencyLimit } from '@core/concurrency/mapWithConcurrencyLimit.ts';
 import { classifyFileBrowserMimeType } from '@core/fileexplorerbrowser/mediaClassification.ts';
-import { parentVirtualPath } from '@core/fileexplorerbrowser/paths.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { clampNumber } from '@core/primitives/clampNumber.ts';
 import { readInlineMediaCardTokenSnapshot } from '@features/chat/message/enhancers/inlineMultimediaCardDataset.ts';
@@ -15,7 +14,7 @@ import { createErrorCard } from '@features/chat/message/enhancers/inlineMultimed
 import type { InlineMultimediaPreviewFeedbackRecorder } from '@features/chat/message/enhancers/inlineMultimediaPreviewFeedback.ts';
 import { resolveFileExplorerFolderPreviewsForTargets, resolveFileExplorerMetadataForTargets, resolveFileExplorerTextPreviewsForTargets } from '@features/chat/message/enhancers/inlineMultimediaFileExplorerResolution.ts';
 import { mapFileExplorerListToFolderPreview } from '@features/chat/message/enhancers/inlineMultimediaFolderPreviewMapping.ts';
-import { buildFileExplorerDeepLink, buildFileExplorerSearchLink } from '@features/chat/message/enhancers/inlineMultimediaUrls.ts';
+import { buildFileExplorerDeepLink, buildFileExplorerSearchLink, fileExplorerRevealTarget } from '@core/fileexplorerbrowser/deepLinks.ts';
 import { resolvePendingInlineMediaCards } from '@features/chat/message/enhancers/inlineMultimediaCardQueries.ts';
 import { createResolvedInlineMediaReplacementCard, type ResolvedInlineMediaPreviewDescriptor } from '@features/chat/message/enhancers/inlineMultimediaResolvedCardFactory.ts';
 import { resolveInlineMediaPathLeaf } from '@features/chat/message/enhancers/inlineMultimediaTargetPaths.ts';
@@ -90,8 +89,7 @@ class InlineMultimediaFileExplorerCardResolver {
                 return;
             }
 
-            const directory = parentVirtualPath(metadata.path);
-            const openExplorerHref = metadata.isDirectory ? buildFileExplorerDeepLink({ directoryPath: metadata.path, highlightPath: null, search: null }) : buildFileExplorerDeepLink({ directoryPath: directory, highlightPath: metadata.path, search: metadata.name });
+            const openExplorerHref = metadata.isDirectory ? buildFileExplorerDeepLink({ directoryPath: metadata.path, highlightPath: null, search: null }) : buildFileExplorerDeepLink(fileExplorerRevealTarget(metadata.path));
             if (metadata.isDirectory) {
                 const folderResult = folderResolution.folderPreviewByTarget.get(target) ?? null;
                 if (!folderResult || 'errorMessage' in folderResult) {
@@ -154,7 +152,7 @@ class InlineMultimediaFileExplorerCardResolver {
                     previewUrl: null,
                     mimeType: metadata.mimeType,
                     size: metadata.size,
-                    textPreviewContent: textResult.content,
+                    textPreviewContent: textResult,
                     folderPreview: null
                 };
                 const replacement = createResolvedInlineMediaReplacementCard({ doc, ...descriptor });

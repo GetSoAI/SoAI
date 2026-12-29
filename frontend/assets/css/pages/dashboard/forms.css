@@ -23,38 +23,8 @@
 
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-imagecard-upload {
         flex: 1;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
         min-height: 0;
         min-width: 0;
-        width: 100%;
-        cursor: pointer;
-        border: var(--border-width-2) dashed var(--surface-card-border);
-        border-radius: var(--border-radius);
-        transition: border-color var(--transition-fast);
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-imagecard-upload:hover {
-        border-color: var(--accent-green);
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-imagecard-upload-icon {
-        font-size: var(--font-size-200);
-        color: var(--text-tertiary);
-        margin-bottom: var(--space-2);
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-imagecard-upload-text {
-        font-size: var(--font-size-sm);
-        color: var(--text-secondary);
-    }
-
-    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-imagecard-upload-hint {
-        font-size: var(--font-size-caption);
-        color: var(--text-tertiary);
-        margin-top: var(--space-1);
     }
 
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-imagecard-input {
@@ -112,6 +82,10 @@
         outline: none;
     }
 
+    :where([data-section='dashboard'], [data-page-scope='dashboard']) .dashboard-section .section-content:has(> .request-distribution-container:not(.request-distribution-container--empty)) {
+        padding-block-end: 0;
+    }
+
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .request-distribution-container {
         display: flex;
         flex-direction: column;
@@ -119,13 +93,15 @@
         gap: var(--space-2);
         min-height: 0;
         width: 100%;
+        padding-inline: var(--dashboard-dial-footer-inset);
     }
 
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .request-distribution-chart {
-        --request-distribution-chart-size: 240px;
-        flex: 3 1 55%;
-        min-height: 0;
-        min-width: 0;
+        flex: none;
+        align-self: center;
+        inline-size: var(--dashboard-dial-size);
+        aspect-ratio: 1;
+        margin-block-start: var(--dashboard-dial-padding-block-start);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -141,6 +117,12 @@
     }
 
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .request-distribution-container--empty .request-distribution-chart {
+        flex: 1 1 auto;
+        align-self: stretch;
+        inline-size: auto;
+        aspect-ratio: auto;
+        margin-block-start: 0;
+        min-height: 0;
         align-items: stretch;
         justify-content: stretch;
     }
@@ -159,18 +141,11 @@
     }
 
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .request-distribution-legend {
-        flex: 2 1 45%;
-        width: calc(100% + (var(--space-3) * 2));
+        flex: 1 1 0;
         max-height: none;
         min-height: 0;
         min-width: 0;
-        margin-block: 0 calc(var(--space-3) * -1);
-        margin-inline: calc(var(--space-3) * -1);
         padding-block-start: var(--space-2);
-        background-image: var(--ui-separator-gradient-horizontal);
-        background-position: center top;
-        background-repeat: no-repeat;
-        background-size: 100% var(--border-width-1);
         overflow-x: hidden;
         overflow-y: auto;
     }
@@ -182,7 +157,7 @@
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .request-distribution-legend .distribution-legend {
         width: 100%;
         min-height: 100%;
-        padding-inline: var(--space-1);
+        padding-inline: 0;
     }
 
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .request-distribution-legend .distribution-legend__item {
@@ -210,7 +185,7 @@
     :where([data-section='dashboard'], [data-page-scope='dashboard']) .request-distribution-legend .distribution-legend__label {
         flex: 1 1 auto;
         min-width: 0;
-        overflow: hidden;
+        overflow: clip visible;
         overflow-wrap: normal;
         text-overflow: ellipsis;
         white-space: nowrap;

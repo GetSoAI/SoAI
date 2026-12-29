@@ -1,13 +1,15 @@
 /* SoAI - Logs output view, validation, placeholder, scrolling, and line-limit ownership [frontend/assets/ts/pages/logs/controllers/page/LogsViewSession.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { i18n } from '@core/i18n/index.ts';
 import type { LogEntry } from '@core/logvalidation/types.ts';
 import { getLogValidation } from '@core/logvalidation/public.ts';
+import { LOG_LEVEL_FILTERS, meetsMinimumLogLevel, type LogLevelFilter, type LogLevel } from '@core/logvalidation/severity.ts';
 import type { PageDom } from '@core/routing/pages/basepagecore/PageDom.ts';
 import type { StorageService } from '@core/storage/StorageService.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
 import { LogStreamView } from '@features/logging/public.ts';
-import { DEFAULT_LOG_LINE_LIMIT } from '@pages/logs/contracts/constants.ts';
+import { DEFAULT_LOG_LINE_LIMIT, getLogLevelLabel } from '@pages/logs/contracts/constants.ts';
 import { clearLogsPage } from '@pages/logs/controllers/page/logsPageClearController.ts';
 import { hideLogsPlaceholder, resolveLogsPlaceholderText, showLogsPlaceholder } from '@pages/logs/controllers/page/logsPagePlaceholderController.ts';
 import { isLogsAtBottom, scrollLogsToBottom } from '@pages/logs/controllers/page/logsPageScrollController.ts';
@@ -21,6 +23,10 @@ const LOGS_BOTTOM_LOCK_THRESHOLD_PX = 2;
 class LogsViewSession {
     autoScroll = true;
     lineLimit = DEFAULT_LOG_LINE_LIMIT;
+    minimumLevel: LogLevelFilter = 'DEFAULT';
+    #renderLineLimit = DEFAULT_LOG_LINE_LIMIT;
+    #backendLevel: LogLevel = 'TRACE';
+    #coreSourceSelected = true;
     readonly #pageDom: PageDom;
     readonly #storage: StorageService;
     readonly #document: Document;
@@ -35,9 +41,11 @@ class LogsViewSession {
             replaceElementContent: (target, html, options) => this.#pageDom.replaceContent(target, html, options),
             autoScroll: () => this.autoScroll,
             scrollToBottom: () => this.#scrollToBottom(),
-            getLogLineLimit: () => this.lineLimit,
+            getLogLineLimit: () => this.#renderLineLimit,
+            isEntryVisible: () => true,
             validateEntry: (entry): entry is LogEntry => this.#validateEntry(entry),
             getOutputNode: () => this.output,
+            getScrollViewport: () => this.#ui?.root ?? null,
             createEntryNode: buildLogEntryNode,
             updatePlaceholder: (text) => this.#updatePlaceholder(text),
             hidePlaceholder: () => this.#hidePlaceholder(),
@@ -70,6 +78,10 @@ class LogsViewSession {
         this.#view.renderBuffer();
     }
 
+    showFailure(message: string): void {
+        if (this.#view.getEntryCount() === 0) this.#view.showPlaceholder(message);
+    }
+
     readonly handleScroll = (): void => {
         this.autoScroll = isLogsAtBottom(this.ui.root, LOGS_BOTTOM_LOCK_THRESHOLD_PX);
     };
@@ -89,14 +101,53 @@ class LogsViewSession {
         if (!validation.valid || validation.limit === null) return false;
         this.lineLimit = validation.limit;
         this.#storage.setLogLineLimit?.(validation.limit);
-        this.#view.applyLineLimit();
+
         return true;
     }
 
-    resetForSourceChange(connectingText: string): void {
-        this.#view.reset();
-        if (this.output) this.#pageDom.replaceContent(this.output, this.#document.createDocumentFragment(), { escape: false });
-        this.#updatePlaceholder(connectingText);
+    updateMinimumLevel(level: string): void {
+        const selectedLevel = LOG_LEVEL_FILTERS.find((candidate) => candidate === level);
+        if (!selectedLevel) throw new Error('Log level filter requires a supported level');
+        if (!this.#coreSourceSelected || selectedLevel === this.minimumLevel) return;
+        this.minimumLevel = selectedLevel;
+        this.ui.levelLabel.textContent = getLogLevelLabel(selectedLevel);
+    }
+
+    updateSource(source: string): void {
+        const coreSelected = source === 'core';
+        this.ui.sourceLabel.textContent = coreSelected ? i18n.t('logs.logSource.options.core') : source;
+        this.ui.levelControl.classList.toggle('u-hidden', !coreSelected);
+        this.ui.levelSelect.disabled = !coreSelected;
+        if (coreSelected === this.#coreSourceSelected) return;
+        this.#coreSourceSelected = coreSelected;
+    }
+
+    commitLineLimit(limit: number): void {
+        this.#renderLineLimit = limit;
+        this.#view.prepareTransition();
+    }
+
+    withdraw(): void {
+        this.#view.withdraw();
+    }
+
+    updateBackendLevel(level: LogLevel): boolean {
+        this.#backendLevel = level;
+        const explanation = i18n.t('logs.logLevel.unavailable', { level: getLogLevelLabel(level) });
+        this.ui.levelSelect.title = explanation;
+        this.ui.levelSelect.setAttribute('aria-description', explanation);
+        for (const option of this.ui.levelSelect.options) {
+            const canonical = LOG_LEVEL_FILTERS.find((candidate) => candidate === option.value);
+            option.disabled = canonical !== undefined && canonical !== 'DEFAULT' && !meetsMinimumLogLevel(canonical, level);
+            option.title = option.disabled ? explanation : '';
+        }
+        if (this.minimumLevel !== 'DEFAULT' && !meetsMinimumLogLevel(this.minimumLevel, this.#backendLevel)) {
+            this.minimumLevel = 'DEFAULT';
+            this.ui.levelSelect.value = 'DEFAULT';
+            this.ui.levelLabel.textContent = i18n.t('logs.logLevel.options.DEFAULT');
+            return false;
+        }
+        return true;
     }
 
     destroy(): void {

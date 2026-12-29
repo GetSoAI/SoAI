@@ -13,6 +13,7 @@ from core.validation.requirements import require_non_negative_exact_int
 __all__ = (
     "PortableZipPathIndex",
     "calculate_zip_archive_upper_bound",
+    "deflate_upper_bound",
 )
 
 _LOCAL_FILE_HEADER_BYTES = 30
@@ -142,7 +143,7 @@ def calculate_zip_archive_upper_bound(
             range_message=f"ZIP member size must not be negative: {member_path}",
         )
         name_bytes = len(member_path.encode("utf-8"))
-        payload_bound = _deflate_upper_bound(0 if is_directory else normalized_size)
+        payload_bound = deflate_upper_bound(0 if is_directory else normalized_size)
         member_bound = (
             _LOCAL_FILE_HEADER_BYTES
             + _CENTRAL_DIRECTORY_HEADER_BYTES
@@ -162,7 +163,7 @@ def calculate_zip_archive_upper_bound(
     return total
 
 
-def _deflate_upper_bound(size_bytes: int) -> int:
+def deflate_upper_bound(size_bytes: int) -> int:
     return size_bytes + (size_bytes >> 12) + (size_bytes >> 14) + (size_bytes >> 25) + 13
 
 

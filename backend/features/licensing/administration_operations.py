@@ -6,7 +6,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from core.di.validation import require_dependencies
-from core.errors.exceptions import ValidationError
 from core.licensing.entitlement_payloads import ParsedEntitlementPayload
 from core.licensing.policy import EditionLicensingPolicy
 from core.licensing.protocols import (
@@ -33,6 +32,7 @@ class LicensingAdministrationDependencies:
     wizard_repository: LicensingWizardRepositoryProtocol
     database_plugins: DatabasePluginsProtocol
     trust_material: ReleaseTrustMaterial
+    controlling_license_fingerprint: str
 
     def __post_init__(self) -> None:
         require_dependencies(
@@ -42,6 +42,7 @@ class LicensingAdministrationDependencies:
             repository=self.repository,
             trust_material=self.trust_material,
             wizard_repository=self.wizard_repository,
+            controlling_license_fingerprint=self.controlling_license_fingerprint,
         )
 
 
@@ -65,10 +66,7 @@ class LicensingAdministrationOperations:
         if retire_active_entitlement:
             if active_document is not None:
                 active_digest = active_document.document_digest
-        elif active_document is None:
-            if self._deps.policy.edition != "soai-core":
-                raise ValidationError("A valid licensing entitlement is required.")
-        else:
+        elif active_document is not None:
             active_digest, payload, verified_time = await self._validated_active(
                 active_document,
                 now_ms,
@@ -90,6 +88,7 @@ class LicensingAdministrationOperations:
             retire_active_entitlement=retire_active_entitlement,
             changed_at_ms=now_ms,
             actor_user_id=actor_user_id,
+            controlling_license_fingerprint=self._deps.controlling_license_fingerprint,
         )
 
     async def _validated_active(

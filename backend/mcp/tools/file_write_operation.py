@@ -59,7 +59,7 @@ def execute_write_file_io(
         existing_content=existing_content,
         content=content,
     )
-    changed = (not existed_before) or bool(code_diffs)
+    changed = (not existed_before) or content != existing_content
     committed = False
     if not dry_run and changed:
         if existed_before:

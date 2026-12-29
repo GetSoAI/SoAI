@@ -5,10 +5,10 @@ import { dispatchCustomEvent } from '@core/environment/public.ts';
 import { SequenceToken } from '@core/concurrency/sequenceToken.ts';
 import type { SearchIndex, SearchItem, SearchOptions } from '@core/search/searchTypes.ts';
 import { parseSearchDirectReference } from '@core/search/directReference.ts';
-import { combineSearchResults, getSearchLocalResults, searchCatalog } from '@features/search/panel/actions.ts';
+import { searchCatalog } from '@features/search/panel/actions.ts';
 import { ensureApiReady, hydrateIndexFromResources, markSystemReady, monitorSystemReadiness, primeDataResources, subscribeToDataStreams, waitForSystemReady } from '@features/search/panel/effects.ts';
 import { createSearchExecutionContext } from '@features/search/panel/executionContext.ts';
-import { resolveSoaiPathFileResult, searchFileExplorerResults, type FileSearchContext } from '@features/search/panel/fileResults.ts';
+import { resolveSoaiPathFileResult, searchFileExplorerResults } from '@features/search/panel/fileResults.ts';
 import { getSearchIndexBucket } from '@features/search/panel/mappers.ts';
 import { SearchPermissions } from '@features/search/panel/permissions.ts';
 import { buildPageIndexEntries } from '@features/search/searchPageIndex.ts';
@@ -152,24 +152,6 @@ class SearchBackend {
         this.#state.clearCacheForType(type);
     }
 
-    searchLocalIndex(term: string): SearchItem[] {
-        return getSearchLocalResults(
-            {
-                dependencies: { apiClient: this.#dependencies.apiClient },
-                onSearchResults: () => {},
-                ensureApiReady: () => this.ensureApiReady(),
-                primeDataResources: () => this.primeDataResources(),
-                waitForSystemReady: (timeout: number) => this.waitForSystemReady(timeout),
-                state: this.#state
-            },
-            term
-        );
-    }
-
-    combineResults(remoteResults: SearchItem[], localResults: SearchItem[], limit: number): SearchItem[] {
-        return combineSearchResults(remoteResults, localResults, limit);
-    }
-
     async search(query: string, limitOrOptions: number | SearchOptions = 10, options: SearchOptions = {}): Promise<SearchItem[]> {
         if (this.#state.permissionError) throw this.#state.permissionError;
         if (parseSearchDirectReference(query)?.kind === 'soaiPath') {
@@ -183,17 +165,16 @@ class SearchBackend {
         if (!this.#state.grantedActions.has('FILE_EXPLORER_READ')) {
             return [];
         }
-        const context = { apiClient: this.#dependencies.apiClient };
         const directReference = parseSearchDirectReference(query);
         if (directReference !== null && directReference.kind === 'soaiPath') {
-            return await this.#resolveSoaiPathReference(context, directReference.virtualPath, options);
+            return await this.#resolveSoaiPathReference(directReference.virtualPath, options);
         }
-        return await searchFileExplorerResults(context, query, limit, options);
+        return await searchFileExplorerResults(this.#dependencies.apiClient, query, limit, options);
     }
 
-    async #resolveSoaiPathReference(context: FileSearchContext, virtualPath: string, options: SearchOptions): Promise<SearchItem[]> {
+    async #resolveSoaiPathReference(virtualPath: string, options: SearchOptions): Promise<SearchItem[]> {
         const generation = this.#state.getSearchGeneration();
-        const results = await resolveSoaiPathFileResult(context, virtualPath, options);
+        const results = await resolveSoaiPathFileResult(this.#dependencies.apiClient, virtualPath, options);
         if (!this.#state.isSearchGenerationActive(generation)) {
             return [];
         }

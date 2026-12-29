@@ -1,7 +1,6 @@
 /* SoAI - Shared realtime WebSocket lifecycle [frontend/assets/ts/core/realtime/streammanager/transport/webSocketLifecycle.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { SequenceToken } from '@core/concurrency/sequenceToken.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { emitStreamEvent } from '@core/realtime/streammanager/internals.ts';
 import { handleResourceWebSocketEvent, recoverMalformedResourceWebSocketEvent } from '@core/realtime/streammanager/transport/handleResourceWebSocketEvent.ts';
@@ -99,14 +98,15 @@ interface InitializeStreamWebSocketOptions {
     currentConnectedSub: (() => void) | null;
     hasAssignedWebSocket: (ws: StreamWebSocketClient) => boolean;
     safeCall: (callback: StreamSafeCallback | null | undefined, ...inputArguments: StreamSafeCallbackArgument[]) => void;
-    handleAllEvents: (eventType: string, data: JsonValue, context: WebSocketDispatchContext) => void | Promise<void>;
-    onConnected: () => Promise<void>;
+    handleAllEvents: (eventType: string, data: JsonValue, context: WebSocketDispatchContext, signal: AbortSignal) => void | Promise<void>;
+    onConnected: (signal: AbortSignal) => Promise<void>;
 }
 
 interface InitializeStreamWebSocketResult {
     ws: StreamWebSocketClient | null;
     wsSub: (() => void) | null;
     wsConnectedSub: (() => void) | null;
+    synchronizeConnected: (() => Promise<void>) | null;
 }
 
 const initializeStreamWebSocket = (options: InitializeStreamWebSocketOptions): InitializeStreamWebSocketResult => {
@@ -129,21 +129,28 @@ const initializeStreamWebSocket = (options: InitializeStreamWebSocketOptions): I
         }
 
         if (!options.isAuthenticated) {
-            return { ws: null, wsSub: null, wsConnectedSub: null };
+            return { ws: null, wsSub: null, wsConnectedSub: null, synchronizeConnected: null };
         }
 
         const ws = getWebSocketClient();
-        const wsSub = ws.subscribeAll(options.handleAllEvents);
-        const connectedSequence = new SequenceToken();
-        let completedConnectedSequence = 0;
+        const subscriptionAbort = new AbortController();
+        const unsubscribeEvents = ws.subscribeAll((eventType, data, context) => {
+            if (subscriptionAbort.signal.aborted) return;
+            return options.handleAllEvents(eventType, data, context, subscriptionAbort.signal);
+        });
+        const wsSub = (): void => {
+            subscriptionAbort.abort();
+            unsubscribeEvents();
+        };
+        let completedConnectionEpoch = -1;
         let connectedTask: Promise<void> | null = null;
-        const wsConnectedSub = ws.subscribe(WEBSOCKET_LIFECYCLE_EVENT_TYPES.CONNECTED, async () => {
-            if (!options.hasAssignedWebSocket(ws)) {
+        const synchronizeConnected = async (): Promise<void> => {
+            if (subscriptionAbort.signal.aborted || !options.hasAssignedWebSocket(ws) || !ws.isConnected()) {
                 return;
             }
-            const requestedSequence = connectedSequence.next();
-            while (completedConnectedSequence < requestedSequence) {
-                if (!options.hasAssignedWebSocket(ws)) {
+            const requestedConnectionEpoch = ws.connectionEpoch;
+            while (completedConnectionEpoch < requestedConnectionEpoch) {
+                if (subscriptionAbort.signal.aborted || !options.hasAssignedWebSocket(ws) || !ws.isConnected()) {
                     return;
                 }
                 const activeTask = connectedTask;
@@ -151,25 +158,30 @@ const initializeStreamWebSocket = (options: InitializeStreamWebSocketOptions): I
                     await activeTask;
                     continue;
                 }
-                const targetSequence = connectedSequence.value;
+                const targetConnectionEpoch = ws.connectionEpoch;
                 const taskCompletion = createDeferred<void>();
                 const nextTask = taskCompletion.promise;
                 connectedTask = nextTask;
                 try {
-                    await options.onConnected();
+                    await options.onConnected(subscriptionAbort.signal);
                 } catch (error) {
                     errorHandler.debug(options.module, 'WebSocket connected handler failed', ensureError(error));
                 } finally {
-                    completedConnectedSequence = targetSequence;
+                    completedConnectionEpoch = targetConnectionEpoch;
                     taskCompletion.resolve();
                     if (connectedTask === nextTask) {
                         connectedTask = null;
                     }
                 }
             }
-        });
+        };
+        const unsubscribeConnected = ws.subscribe(WEBSOCKET_LIFECYCLE_EVENT_TYPES.CONNECTED, synchronizeConnected);
+        const wsConnectedSub = (): void => {
+            subscriptionAbort.abort();
+            unsubscribeConnected();
+        };
 
-        return { ws, wsSub, wsConnectedSub };
+        return { ws, wsSub, wsConnectedSub, synchronizeConnected };
     } catch (error) {
         const err = ensureError(error);
         errorHandler.debug(options.module, 'WebSocket initialization failed', err);

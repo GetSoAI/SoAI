@@ -33,7 +33,11 @@ WINDOWS_VISIBLE_ADAPTER_QUERY = (
 )
 
 
-def query_windows_visible_adapter_names(executor: CommandExecutorProtocol) -> list[str] | None:
+def query_windows_visible_adapter_names(
+    executor: CommandExecutorProtocol,
+    *,
+    timeout_seconds: int = WINDOWS_VISIBLE_ADAPTER_QUERY_TIMEOUT_SECONDS,
+) -> list[str] | None:
     logger = get_logger(LOGGER_NAME)
     result = execute_hardware_probe_command(
         executor,
@@ -41,7 +45,7 @@ def query_windows_visible_adapter_names(executor: CommandExecutorProtocol) -> li
         logger=logger,
         message="Failed to query Windows-visible network adapters.",
         operation=OPERATION,
-        timeout=WINDOWS_VISIBLE_ADAPTER_QUERY_TIMEOUT_SECONDS,
+        timeout=timeout_seconds,
     )
     if result is None:
         return None

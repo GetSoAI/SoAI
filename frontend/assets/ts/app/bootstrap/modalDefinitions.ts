@@ -26,6 +26,7 @@ import { createPluginsModalDefinitions } from '@features/plugins/modals/modalDef
 import { MODELS_MODAL_DEFINITIONS } from '@features/models/modals/modalDefinitions.ts';
 import { HARDWARE_MODAL_DEFINITIONS } from '@features/hardware/modals/modalDefinitions.ts';
 import { requireFrontendEditionComposition } from '@app/edition/frontendEditionComposition.ts';
+import { STUDIO_MODAL_DEFINITIONS } from '@pages/studio/StudioPage.ts';
 import type { DashboardIntroProductContribution } from '@features/firstrunmodals/dashboardIntroProduct.ts';
 
 const getAppModalDefinitions = (dependencies: { storage: FirstRunStateStorage; apiClient: ApiClientContext & { webui?: Pick<WebuiUserEndpoints, 'memory'> | undefined }; dashboardIntroDriverPresence: DashboardIntroDriverPresenceState; dashboardIntroProduct: DashboardIntroProductContribution | null; streamManager: DashboardIntroStreamManager }): readonly ModalDefinition[] => {
@@ -43,6 +44,7 @@ const getAppModalDefinitions = (dependencies: { storage: FirstRunStateStorage; a
             streamManager: dependencies.streamManager
         }),
         createAttachModalDefinition(),
+        ...STUDIO_MODAL_DEFINITIONS,
         ...createChatModalDefinitions({ storage: dependencies.storage, apiClient: dependencies.apiClient }),
         ...METRICS_MODAL_DEFINITIONS,
         ...AUTOMATION_MODAL_DEFINITIONS,

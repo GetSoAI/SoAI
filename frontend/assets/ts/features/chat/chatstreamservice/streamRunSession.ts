@@ -82,16 +82,13 @@ const runStreamSession = async (session: ChatStreamSession, requestBody: JsonObj
         releaseChatStreamOwnerLocally(session, markDone);
     };
     const failProtocol = createOwnerStreamProtocolFailure({ session, runtime, hasSharedStreamState, isDone: (): boolean => done, markDone });
-    const onMatchedStreamEvent = async (): Promise<void> => {
-        sharedStreamStateObserved = true;
-        session.countsAsStreaming = true;
-        clearStartupTimeout();
-    };
     const markHydratedStreamState = (): void => {
         sharedStreamStateObserved = true;
+        if (!session.countsAsStreaming) runtime.activityChanged?.();
         session.countsAsStreaming = true;
         clearStartupTimeout();
     };
+    const onMatchedStreamEvent = async (): Promise<void> => markHydratedStreamState();
     let hydrationSession: ChatStreamHydrationSession | null = null;
     const sequenceMismatchPolicy: SequenceMismatchPolicy | null =
         apiClient === null
@@ -267,6 +264,7 @@ const runStreamSession = async (session: ChatStreamSession, requestBody: JsonObj
         hydrationSession?.dispose();
         hydrationSession = null;
         session.active = false;
+        runtime.activityChanged?.();
         timers.cleanup();
     }
     if (throwAfterFinally) {

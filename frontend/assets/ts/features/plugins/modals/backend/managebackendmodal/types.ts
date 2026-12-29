@@ -17,9 +17,20 @@ interface ManageClassNames {
     disabled: string;
 }
 
+interface BackendInstallPreparation {
+    controller: AbortController;
+    pluginName: string;
+    packageRevision: string | null;
+    variantId: string;
+    sessionToken: number;
+    phase: 'lookup' | 'confirmation';
+}
+
 interface ManageState {
+    installPreparation: BackendInstallPreparation | null;
     currentPlugin: PluginRecord | null;
     updateInfo: PluginBackendUpdateStatus | null;
+    backendVariants: BackendVariantsResponse | null;
     backendVariantsReady: boolean;
     backendVariantsLoading: boolean;
     backendVariantSaving: boolean;
@@ -54,7 +65,6 @@ interface ManageBackendStatusPort {
     getBackendStatus(plugin: PluginRecord): string;
     getBackendVersion(plugin: PluginRecord): string;
     getPluginStatus(plugin: PluginRecord): string;
-    handleBackendWebsiteLinkClick(event: Event): Promise<void>;
     getStatusManager(): BackendStatusIndicatorApi | null;
     subscribeModalLedUpdates(): void;
     unsubscribeModalLedUpdates(): void;
@@ -65,6 +75,7 @@ interface ManageBackendStatusPort {
 
 interface ManageBackendOperationsPort extends BackendOperationHost {
     checkBackendUpdate(pluginName: string, options?: { signal?: AbortSignal }): Promise<PluginBackendUpdateStatus>;
+    getBackendLicense(pluginName: string, revision: string, options?: { signal?: AbortSignal }): Promise<string | null>;
     getBackendVariants(pluginName: string, options?: { signal?: AbortSignal }): Promise<BackendVariantsResponse>;
     saveBackendVariantSelection(pluginName: string, variantId: string): Promise<BackendVariantsResponse>;
 }
@@ -73,6 +84,7 @@ interface ManageBackendManagerHost {
     readonly owner: PresentationOwner;
     catalog: {
         isFresh(): boolean;
+        refresh(): Promise<ReadonlyArray<PluginRecord>>;
         getPlugin(name: string): PluginRecord | null;
         subscribe(callback: () => void, options: { emitInitial: boolean }): () => void;
     };
@@ -88,4 +100,4 @@ interface BackendManagerDependencies {
     security: BackendManagerSecurity;
 }
 
-export type { BackendManagerDependencies, ManageBackendManagerHost, ManageClassNames, ManageState };
+export type { BackendInstallPreparation, BackendManagerDependencies, ManageBackendManagerHost, ManageClassNames, ManageState };

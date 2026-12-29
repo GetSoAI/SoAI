@@ -9,21 +9,20 @@ from typing import TYPE_CHECKING
 from core.errors.exceptions import ValidationError
 from core.hardware.gpu_control_operation_types import (
     GPUClockCombinationUnsupportedError,
-    GPUClockConversionUnavailableError,
+    GPUClockControlUnsupportedError,
 )
 from core.hardware.gpu_recovery_records import GPURecoveryMember
 from core.types.json import JSONDict, JSONValue
-from core.validation.strict_integer import is_strict_int
 from core.validation.strict_numbers import require_int_in_range_strict, require_positive_int_strict
 from hardware.gpu_capabilities.payloads import read_control_capability_section
 from hardware.gpu_tuning.control_recovery_records import create_observed_recovery_member
 from hardware.vendors.nvidia.internal_protocols import (
     NvmlApplicationClockModuleProtocol,
     NvmlControlModuleProtocol,
-    NvmlErrorValueProtocol,
     NvmlNativeFunctionResolverProtocol,
 )
 from hardware.vendors.nvidia.nvml_application_clock_preparation import (
+    nvml_application_clocks_are_absent,
     prepare_nvml_application_members,
 )
 from hardware.vendors.nvidia.nvml_clock_observations import (
@@ -32,7 +31,11 @@ from hardware.vendors.nvidia.nvml_clock_observations import (
     read_nvml_clock_baseline,
     read_nvml_clock_relation,
 )
-from hardware.vendors.nvidia.nvml_clock_offset_abi import NvmlClockOffsetError
+from hardware.vendors.nvidia.nvml_clock_offset_abi import (
+    NvmlClockOffsetError,
+    nvml_facility_is_absent,
+)
+from hardware.vendors.nvidia.nvml_clock_offset_sanitize import nvml_clock_offset_scale
 
 if TYPE_CHECKING:
     from hardware.vendors.nvidia.internal_protocols import NvmlDeviceHandle
@@ -87,7 +90,9 @@ def prepare_nvml_clock_members(
             return prepare_nvml_application_members(module, handle, settings, modes)
     if "mem_clock" in settings and clock_control_types is None:
         if modes["mem_clock"] == "manual" or (
-            "core_clock" not in settings and isinstance(module, NvmlApplicationClockModuleProtocol)
+            "core_clock" not in settings
+            and isinstance(module, NvmlApplicationClockModuleProtocol)
+            and not nvml_application_clocks_are_absent(module, handle)
         ):
             if "core_clock" in settings:
                 require_core_vf_unavailable(module, handle, resolver)
@@ -109,6 +114,12 @@ def prepare_nvml_clock_members(
                 ) from exception
             if field == "core_clock" and "mem_clock" in settings:
                 require_core_vf_unavailable(module, handle, resolver)
+            if nvml_application_clocks_are_absent(module, handle) and _clock_offset_is_absent(
+                module, handle, domain, resolver
+            ):
+                raise GPUClockControlUnsupportedError(
+                    "NVIDIA driver provides no clock control for this GPU."
+                ) from exception
             return prepare_nvml_application_members(module, handle, settings, modes)
         members.append(member)
         if modes[field] == "auto":
@@ -117,15 +128,24 @@ def prepare_nvml_clock_members(
 
 
 def _clock_route_unavailable(exception: Exception) -> bool:
-    return (
-        isinstance(exception, NvmlClockFacilityUnavailable)
-        or (
-            isinstance(exception, NvmlErrorValueProtocol)
-            and is_strict_int(exception.value)
-            and exception.value == 3
-        )
-        or (isinstance(exception, NvmlClockOffsetError) and exception.native_status == 3)
-    )
+    return isinstance(exception, NvmlClockFacilityUnavailable) or nvml_facility_is_absent(exception)
+
+
+def _clock_offset_is_absent(
+    module: NvmlControlModuleProtocol,
+    handle: NvmlDeviceHandle,
+    domain: int,
+    resolver: NvmlNativeFunctionResolverProtocol | None,
+) -> bool:
+    try:
+        read_nvml_clock_relation(module, handle, domain, resolver)
+    except (module.NVMLError, NvmlClockOffsetError) as exception:
+        if nvml_facility_is_absent(exception):
+            return True
+        raise
+    except NvmlClockFacilityUnavailable:
+        return True
+    return False
 
 
 def require_core_vf_unavailable(
@@ -161,21 +181,19 @@ def prepare_nvml_clock_member(
 ) -> tuple[GPURecoveryMember, int]:
     if (field, domain) not in (("core_clock", 0), ("mem_clock", 2)):
         raise ValidationError("NVML requested clock field conflicts with native domain.")
-    if domain == 2 and mode != "auto":
-        raise GPUClockConversionUnavailableError(
-            "NVML absolute memory clock conversion is unavailable.",
-            details={"field": field, "reason": "conversion_unavailable"},
-        )
     relation = read_nvml_clock_relation(module, handle, domain, resolver)
-    baseline = read_coherent_nvml_clock_baseline(module, handle, domain, relation, resolver)
+    baseline = read_coherent_nvml_clock_baseline(
+        module, handle, domain, relation, resolver, automatic=mode == "auto"
+    )
     original, minimum, maximum, route = relation
     requested = (
         0
         if mode == "auto"
-        else require_positive_int_strict(
-            value, error_message="NVML user absolute clock is invalid."
+        else (
+            require_positive_int_strict(value, error_message="NVML user absolute clock is invalid.")
+            - baseline
         )
-        - baseline
+        * nvml_clock_offset_scale(domain)
     )
     requested = require_int_in_range_strict(
         requested,

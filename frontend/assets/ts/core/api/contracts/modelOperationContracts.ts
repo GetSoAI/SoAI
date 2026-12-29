@@ -18,6 +18,7 @@ interface ModelTaskAcceptedResponse {
 
 interface ModelDiscoveryResponse {
     message: string;
+    taskId?: string;
 }
 
 const decodeModelTaskAcceptedResponse = (value: ApiResponsePayload): ModelTaskAcceptedResponse => {
@@ -36,7 +37,8 @@ const decodeModelTaskAcceptedResponse = (value: ApiResponsePayload): ModelTaskAc
 const decodeModelDiscoveryResponse = (value: ApiResponsePayload): ModelDiscoveryResponse => {
     const record = requireRecord(value, 'Model discovery response');
     return {
-        message: readRequiredTrimmedString(record, 'message', 'Model discovery response.message')
+        message: readRequiredTrimmedString(record, 'message', 'Model discovery response.message'),
+        ...(record['task_id'] === undefined ? {} : { taskId: decodeModelTaskAcceptedResponse(value).taskId })
     };
 };
 

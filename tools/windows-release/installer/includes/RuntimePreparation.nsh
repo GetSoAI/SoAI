@@ -18,12 +18,14 @@ Function SetInstallerProgress
   Pop $1
   Pop $0
 FunctionEnd
-Function CreateRuntimePrepWrapper
+Function PrepareRuntimeDiagnosticRoot
   StrCpy $RuntimeDiagnosticPath "$InstallerPreflightRoot\runtime"
   System::Call 'kernel32::CreateDirectoryW(w "$RuntimeDiagnosticPath",p 0) i .r0'
   ${If} $0 == 0
     !insertmacro FailInstallerStep "" "Setup could not create its runtime diagnostics folder $RuntimeDiagnosticPath."
   ${EndIf}
+FunctionEnd
+Function CreateRuntimePrepWrapper
   StrCpy $RuntimeStatusPath "$RuntimeDiagnosticPath\install-status.ini"
   StrCpy $RuntimeExitPath "$RuntimeDiagnosticPath\install-exit-code.txt"
   StrCpy $RuntimeErrorPath "$RuntimeDiagnosticPath\install-error.txt"
@@ -31,15 +33,17 @@ Function CreateRuntimePrepWrapper
   StrCpy $RuntimeExistingInstallationArgument ""
   ${If} $InstallerTargetClassification == "existing"
     StrCpy $RuntimeExistingInstallationArgument " -ExistingInstallation"
+  ${ElseIf} $InstallerTargetClassification == "fresh"
+    StrCpy $RuntimeExistingInstallationArgument " -FreshInstallation"
   ${EndIf}
   ClearErrors
   FileOpen $0 "$RuntimeWrapperPath" w
-  FileWrite $0 "param([string]$$InstallRoot, [string]$$DiagnosticRoot, [switch]$$ExistingInstallation)$\r$\n"
+  FileWrite $0 "param([string]$$InstallRoot, [string]$$DiagnosticRoot, [switch]$$ExistingInstallation, [switch]$$FreshInstallation)$\r$\n"
   FileWrite $0 "$$ErrorActionPreference = 'Stop'$\r$\n"
   FileWrite $0 "$$exitCode = 0$\r$\n"
   FileWrite $0 "[IO.File]::WriteAllText((Join-Path $$DiagnosticRoot 'install-root.txt'), $$InstallRoot, [Text.Encoding]::Unicode)$\r$\n"
   FileWrite $0 "try {$\r$\n"
-  FileWrite $0 "  & (Join-Path $$InstallRoot 'installer-support\Install-SoAIRuntime.ps1') -InstallRoot $$InstallRoot -PythonVersion '${PYTHON_VERSION}' -PythonUrl '${PYTHON_URL}' -PythonSha256 '${PYTHON_SHA256}' -WebView2BootstrapperUrl '${WEBVIEW2_BOOTSTRAPPER_URL}' -DiagnosticRoot (Join-Path $$DiagnosticRoot 'logs') -StatusPath (Join-Path $$DiagnosticRoot 'install-status.ini') -ExistingInstallation:$$ExistingInstallation$\r$\n"
+  FileWrite $0 "  & (Join-Path $$InstallRoot 'installer-support\Install-SoAIRuntime.ps1') -InstallRoot $$InstallRoot -PythonVersion '${PYTHON_VERSION}' -PythonUrl '${PYTHON_URL}' -PythonSha256 '${PYTHON_SHA256}' -WebView2BootstrapperUrl '${WEBVIEW2_BOOTSTRAPPER_URL}' -DiagnosticRoot (Join-Path $$DiagnosticRoot 'logs') -StatusPath (Join-Path $$DiagnosticRoot 'install-status.ini') -ExistingInstallation:$$ExistingInstallation -FreshInstallation:$$FreshInstallation$\r$\n"
   FileWrite $0 "  Add-Type -AssemblyName System.IO.Compression.FileSystem$\r$\n"
   FileWrite $0 "  $$nativeRoot = if ($$InstallRoot.StartsWith('\\')) { '\\?\UNC\' + $$InstallRoot.Substring(2) } else { '\\?\' + $$InstallRoot }$\r$\n"
   FileWrite $0 "  $$identity = [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($$DiagnosticRoot))$\r$\n"
@@ -91,8 +95,6 @@ Function RuntimePrepRunSilent
     Call RecordInstallFailure
     Return
   ${EndIf}
-  RMDir /r "$RuntimeDiagnosticPath"
-
   Call CreateWindowsIntegration
 FunctionEnd
 Function GetInstallElapsedSeconds
@@ -342,7 +344,11 @@ Function BeginRuntimeRecovery
     Push "Restoring the previous SoAI installation..."
     Call SetRuntimePageText
     Push "restore"
-    Push '${SOAI_RESTORE_UPGRADE_COMMAND}'
+    ${If} $InstallCanceled == 1
+      Push '${SOAI_RESTORE_UPGRADE_COMMAND} -UserCancelled'
+    ${Else}
+      Push '${SOAI_RESTORE_UPGRADE_COMMAND}'
+    ${EndIf}
     Call StartRuntimePhaseTask
   ${ElseIf} $InstallMutationStarted == 1
     Push ""
@@ -370,22 +376,10 @@ Function FinishRuntimePreparation
     Call BeginRuntimeRecovery
     Return
   ${EndIf}
-  ${If} $UpgradePrepared == 1
-    Call StartUpgradeBackupCleanupTask
-    Return
-  ${EndIf}
   Call FinishRuntimeSuccess
 FunctionEnd
-Function StartUpgradeBackupCleanupTask
-  Push ""
-  Push "Removing the temporary copy of the previous SoAI installation..."
-  Call SetRuntimePageText
-  Push "backup-cleanup"
-  Push '${SOAI_CLEANUP_UPGRADE_BACKUP_COMMAND}'
-  Call StartRuntimePhaseTask
-FunctionEnd
 Function FinishRuntimeSuccess
-  RMDir /r "$RuntimeDiagnosticPath"
+  StrCpy $UpgradePrepared 0
   Call ReleaseInstallerPayloadDirectories
   Call ReleaseInstallerTarget
   Push 100
@@ -420,21 +414,10 @@ Function CompleteRuntimeTask
     ${EndIf}
   ${ElseIf} $RuntimePrepPhase == "restore"
     Call CompleteUpgradeRestore
-    ${If} $0 == 0
-      Call StartUpgradeBackupCleanupTask
-    ${Else}
-      Call FinishRuntimeRecovery
-    ${EndIf}
+    Call FinishRuntimeRecovery
   ${ElseIf} $RuntimePrepPhase == "remove"
     Call CompleteFailedFreshInstallCleanup
     Call FinishRuntimeRecovery
-  ${ElseIf} $RuntimePrepPhase == "backup-cleanup"
-    Call CompleteUpgradeBackupCleanup
-    ${If} $InstallFailed == 1
-      Call FinishRuntimeRecovery
-    ${Else}
-      Call FinishRuntimeSuccess
-    ${EndIf}
   ${EndIf}
 FunctionEnd
 Function RuntimePrepTimer

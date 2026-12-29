@@ -117,10 +117,14 @@ def _collect_final_payload_state(
                     finish_reason = finish_reason_value
     return _FinalPayloadState(
         finish_reason=finish_reason,
-        usage=_resolve_aggregate_usage(
-            context.runtime.aggregate_usage,
-            context.runtime.canonical_usage,
-            final_payload=final_payload,
+        usage=(
+            None
+            if context.runtime.aggregate_usage_incomplete
+            else _resolve_aggregate_usage(
+                context.runtime.aggregate_usage,
+                context.runtime.canonical_usage,
+                final_payload=final_payload,
+            )
         ),
         context_usage=_resolve_context_usage(
             context.runtime.canonical_usage,
@@ -247,9 +251,14 @@ def collect_chat_stream_success_snapshot(
     *,
     context: ChatStreamFinalizeContext,
     thinking_tail_duration_ms: int,
+    validated_visible_text: str | None = None,
 ) -> ChatStreamSuccessSnapshot:
     final_payload_state = _collect_final_payload_state(context)
-    pending_visible_text = _resolve_pending_visible_text(context=context)
+    pending_visible_text = (
+        validated_visible_text
+        if validated_visible_text is not None
+        else _resolve_pending_visible_text(context=context)
+    )
     duration_ms = max(0, monotonic_ms() - context.runtime.started_at_monotonic_ms)
     has_visible_text = bool(
         context.runtime.assistant_visible_text.strip() or pending_visible_text.strip(),

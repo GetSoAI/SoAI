@@ -1,6 +1,7 @@
 /* SoAI - Frontend settings menu ownership [frontend/assets/ts/core/layout/header/settingsmenumanager/SettingsMenuManager.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { openHeaderLogsWindow } from '@core/layout/header/logsWindow.ts';
 import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
 import { getAuthManager } from '@core/auth/public.ts';
 import { dom } from '@core/dom/dom.ts';
@@ -11,7 +12,10 @@ import { drainCleanupStack } from '@core/lifecycle/cleanup.ts';
 import { getWindowService } from '@core/runtimeenv/public.ts';
 import { isFunction } from '@core/typeGuards.ts';
 import { ensureError } from '@core/errors/coerce.ts';
-import { MENU_ITEM_KEYS, isRouter, type ErrorHandlerInterface, type MenuItemEntry, type Router, type SettingsMenuManagerHost } from '@core/layout/header/settingsmenumanager/contracts.ts';
+import { isRouterInterface } from '@core/layout/header/searchmanager/guards.ts';
+import type { RouterInterface } from '@core/layout/header/searchmanager/types.ts';
+import { MENU_ITEM_KEYS, type ErrorHandlerInterface, type MenuItemEntry, type SettingsMenuManagerHost } from '@core/layout/header/settingsmenumanager/contracts.ts';
+import { syncCommandMenuHeadings } from '@core/ui/commandMenuGroups.ts';
 import { setTooltipText } from '@core/ui/tooltips/tooltipAttributes.ts';
 
 interface SettingsMenuManagerOptions {
@@ -140,7 +144,9 @@ export class SettingsMenuManager {
             if (!element) {
                 return;
             }
-            this.header.updateText(element, label);
+            const text = dom.resolve('[data-button-text]', element);
+            if (!(text instanceof HTMLElement)) throw new Error('Settings menu command label is missing');
+            this.header.updateText(text, label);
             setTooltipText(element, label);
             this.header.updateAttribute(element, 'aria-label', label);
         };
@@ -150,6 +156,7 @@ export class SettingsMenuManager {
         localizeItem('updates', i18n.t('header.menu.updates'));
         localizeItem('about', i18n.t('header.menu.about'));
         localizeItem('logout', i18n.t('header.menu.logout'));
+        if (this.dropdown && this.#dropdownController.isOpen()) syncCommandMenuHeadings(this.dropdown);
         if (this.button) {
             const label = i18n.t('header.actions.openSettings');
             this.header.updateAttribute(this.button, 'aria-label', label);
@@ -162,7 +169,7 @@ export class SettingsMenuManager {
     buildMenuItems(): void {
         this.items = [];
         this.itemMap.clear();
-        const router = this.header.resolveService('core.router', isRouter, 'Router');
+        const router = this.header.resolveService('core.router', isRouterInterface, 'Router');
         MENU_ITEM_KEYS.forEach((key) => {
             const element = this.findMenuItem(key);
             if (!element) {
@@ -194,24 +201,12 @@ export class SettingsMenuManager {
         );
     }
 
-    resolveAction(key: string, router: Router): () => void {
+    resolveAction(key: string, router: RouterInterface): () => void {
         switch (key) {
             case 'logs':
                 return (): void => {
                     try {
-                        const windowService = getWindowService();
-                        if (!isFunction(windowService.getOpenWindows) || !isFunction(windowService.closeWindow) || !isFunction(windowService.openDetached)) {
-                            throw new Error('Logs detached service is unavailable');
-                        }
-                        const openWindows = windowService.getOpenWindows();
-                        for (const openWindow of openWindows) {
-                            if (openWindow.pageId === 'logs') {
-                                windowService.closeWindow(openWindow.windowId);
-                            }
-                        }
-                        windowService.openDetached('logs', {
-                            title: i18n.t('logs.windowTitle')
-                        });
+                        openHeaderLogsWindow();
                     } catch (error) {
                         const runtimeError = ensureError(error);
                         this.errorHandler.warn('Header', 'Failed to open logs detached window', runtimeError);
@@ -249,10 +244,6 @@ export class SettingsMenuManager {
         }
         const element = dom.resolve(`[data-header-menu="${key}"]`, this.dropdown);
         return element instanceof HTMLElement ? element : null;
-    }
-
-    getMenuItem(key: string): HTMLElement | null {
-        return this.itemMap.get(key) || null;
     }
 }
 

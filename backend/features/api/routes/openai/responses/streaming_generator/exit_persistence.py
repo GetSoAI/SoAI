@@ -17,6 +17,7 @@ from features.api.routes.openai.responses.streaming_generator.terminal_events im
 )
 
 if TYPE_CHECKING:
+    from core.errors.payload import ErrorPublicPayload
     from core.logging.protocols import LoggerProtocol
     from core.runtime.request_context import RequestContext
     from core.types.json import JSONDict
@@ -75,11 +76,15 @@ async def persist_failure_after_stream_error(
     context: RequestContext,
     task_id: str,
     done_chunk: bytes,
+    message: str,
+    public_error: ErrorPublicPayload | None,
 ) -> tuple[bytes, bytes]:
+    code = str(public_error.code) if public_error is not None else "server_error"
     try:
         failed_chunk = await persistence.emit_failure(
-            code="server_error",
-            message="Failed to persist response events.",
+            code=code,
+            message=message,
+            public_error=public_error,
         )
         await persistence.flush_if_needed(force=True)
         return failed_chunk, done_chunk
@@ -102,10 +107,12 @@ async def persist_failure_after_stream_error(
         )
         return build_failed_event_done_chunks(
             response_id=persistence.recorded_response_id,
-            message="Failed to persist response events.",
-            code="server_error",
+            message=message,
+            code=code,
             model=persistence.storage_target.model,
             created_at=int(persistence.storage_target.created_at),
+            public_error=public_error,
+            previous_response_id=persistence.storage_target.previous_response_id,
         )
 
 

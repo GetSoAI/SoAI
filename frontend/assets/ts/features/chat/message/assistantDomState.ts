@@ -1,6 +1,7 @@
 /* SoAI - Chat feature assistant DOM state [frontend/assets/ts/features/chat/message/assistantDomState.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { collectSvgPreviewModes, restoreSvgPreviewModes, type SvgPreviewSnapshot } from '@core/richtextrenderer/svgCodePreview.ts';
 import { dom } from '@core/dom/dom.ts';
 import { collectMarkdownTableSortState, hasMarkdownTableSortState, restoreMarkdownTableSortState, type MarkdownTableSortState } from '@features/chat/message/assistantMarkdownTableSortState.ts';
 import { collectInlineMediaCardPreservation, discardInlineMediaCardsFromPreservation, type InlineMediaCardPreservation } from '@features/chat/message/assistantInlineMediaCardPreservation.ts';
@@ -13,6 +14,7 @@ import { collectMatchingElements } from '@features/chat/stream/streamDomQueries.
 import { applyKeyedScrollableState, readKeyedScrollableState } from '@features/chat/stream/streamScrollableState.ts';
 
 type AssistantDomStatePreservation = {
+    svgPreviewModes: SvgPreviewSnapshot[];
     collapsedActivityState: Map<string, boolean>;
     expandedActivityDetails: Map<string, HTMLElement>;
     inlineMediaCards: InlineMediaCardPreservation;
@@ -57,6 +59,7 @@ const restoreExpandedActivityDetails = (root: Element, preserved: ReadonlyMap<st
 
 const collectAssistantDomState = (root: HTMLElement): AssistantDomStatePreservation => {
     return {
+        svgPreviewModes: collectSvgPreviewModes(root),
         collapsedActivityState: readCollapsedActivityState(root),
         expandedActivityDetails: collectExpandedActivityDetails(root),
         inlineMediaCards: collectInlineMediaCardPreservation([root]),
@@ -67,7 +70,7 @@ const collectAssistantDomState = (root: HTMLElement): AssistantDomStatePreservat
 };
 
 const hasPreservableAssistantDomState = (root: HTMLElement): boolean => {
-    return hasInlineMediaCards(root) || hasMarkdownTableSortState(root) || root.matches('.inline-activity[data-call-id][data-collapsed], .mermaid-container, [data-scroll-key]') || dom.resolve('.inline-activity[data-call-id][data-collapsed], .mermaid-container, [data-scroll-key]', root) !== null;
+    return dom.resolve('pre[data-svg-code="true"], pre[data-html-code="true"]', root) !== null || hasInlineMediaCards(root) || hasMarkdownTableSortState(root) || root.matches('.inline-activity[data-call-id][data-collapsed], .mermaid-container, [data-scroll-key]') || dom.resolve('.inline-activity[data-call-id][data-collapsed], .mermaid-container, [data-scroll-key]', root) !== null;
 };
 
 const resolveAssistantDomStateForPatch = (root: HTMLElement, state: AssistantDomStatePreservation | null): AssistantDomStatePreservation | null => {
@@ -78,6 +81,7 @@ const resolveAssistantDomStateForPatch = (root: HTMLElement, state: AssistantDom
 };
 
 const restoreAssistantDomState = (root: HTMLElement, state: AssistantDomStatePreservation): void => {
+    restoreSvgPreviewModes(root, state.svgPreviewModes);
     applyCollapsedActivityState(root, state.collapsedActivityState);
     restoreExpandedActivityDetails(root, state.expandedActivityDetails);
     restoreMermaidContainersByKey(root, state.mermaidContainers);

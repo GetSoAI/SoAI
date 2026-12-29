@@ -3,10 +3,8 @@
 
 import { getParameterMeta } from '@core/chat/parameters/chatParameterMeta.ts';
 import type { JsonValue } from '@core/types/jsonValues.ts';
-import { compareParameterValues, isChatConfigurationParameterTabId, type ChatParameters, type ConversationSettingsActionInput } from '@features/chat/public.ts';
+import { compareParameterValues, type ChatParameters, type ConversationSettingsActionInput } from '@features/chat/public.ts';
 import type { ConversationSettingsAction } from '@pages/chat/controllers/chatconfigurationcontroller/types.ts';
-
-export const isConfigurationParameterTab = (tabId: string): boolean => isChatConfigurationParameterTabId(tabId);
 
 export const areParameterValuesEqual = (parameter: string, firstValue: JsonValue | undefined, secondValue: JsonValue | undefined): boolean => {
     const meta = getParameterMeta(parameter);

@@ -1,6 +1,8 @@
 /* SoAI - Plugins feature download manager DOM contracts [frontend/assets/ts/features/plugins/modals/downloadmanager/dom.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
+import { setPresenceHidden } from '@core/animations/presence/public.ts';
+import { isPluginPackageFile } from '@features/plugins/modals/downloadmanager/pluginPackageDrop.ts';
 import { requireButtonElement, requireInputElement } from '@core/dom/typedElements.ts';
 import { i18n } from '@core/i18n/index.ts';
 import { createModalElementResolver } from '@core/modals/modalElementResolver.ts';
@@ -164,9 +166,6 @@ const applyDownloadModalMode = (host: DownloadManagerHost, modalId: string, clas
     const openExplorerBtn = requireButtonElement(resolver, modalUiSelector(modalId, 'manual-open-file-explorer-btn'), 'Plugin download modal manual open file explorer button', modalRoot);
     const powerBtn = requireButtonElement(resolver, modalUiSelector(modalId, 'manual-power-btn'), 'Plugin download modal manual restart button', modalRoot);
 
-    host.view.toggleClassName(urlTab, classNames.active, isUrl);
-    host.view.toggleClassName(fileTab, classNames.active, isFile);
-    host.view.toggleClassName(manualTab, classNames.active, isManual);
     host.view.toggleClassName(copyBtn, classNames.hidden, !isManual);
     host.view.toggleClassName(openExplorerBtn, classNames.hidden, !isManual);
     host.view.toggleClassName(powerBtn, classNames.hidden, !isManual);
@@ -199,7 +198,6 @@ const syncDownloadManualInstallVisibility = (host: DownloadManagerHost, modalId:
     const openExplorerBtn = requireButtonElement(resolver, modalUiSelector(modalId, 'manual-open-file-explorer-btn'), 'Plugin download modal manual open file explorer button', modalRoot);
     const powerBtn = requireButtonElement(resolver, modalUiSelector(modalId, 'manual-power-btn'), 'Plugin download modal manual restart button', modalRoot);
 
-    host.view.toggleClassName(manualTab, classNames.hidden, !canUseManual);
     updateTabAvailabilityState(manualTab, canUseManual);
     if (canUseManual) {
         return;
@@ -227,12 +225,8 @@ const syncDownloadModalDisclaimerVisibility = (host: DownloadManagerHost, modalI
     const urlValue = toTrimmedString(requireInputElement(resolver, modalUiSelector(modalId, 'plugin-url'), 'Plugin download modal URL input', modalRoot).value);
     const hasSelectedFile = requireInputElement(resolver, modalUiSelector(modalId, 'plugin-file'), 'Plugin download modal file input', modalRoot).files?.length ? true : false;
 
-    if (urlDisclaimer) {
-        host.view.toggleClassName(urlDisclaimer, 'u-hidden', !urlValue);
-    }
-    if (fileDisclaimer) {
-        host.view.toggleClassName(fileDisclaimer, 'u-hidden', !hasSelectedFile);
-    }
+    if (urlDisclaimer) setPresenceHidden(urlDisclaimer, !urlValue);
+    if (fileDisclaimer) setPresenceHidden(fileDisclaimer, !hasSelectedFile);
 };
 
 const updateManualPluginCopyControl = (host: DownloadManagerHost, modalId: string, pathValue: string, modalRoot: HTMLElement): void => {
@@ -264,3 +258,20 @@ const updateManualPluginPathField = (host: DownloadManagerHost, modalId: string,
 };
 
 export { applyDownloadModalMode, resetDownloadModalUi, setDownloadModalBusyIfPresent, syncDownloadConfirmButtonState, syncDownloadManualInstallVisibility, syncDownloadModalDisclaimerVisibility, syncSelectedPluginFileName, updateManualPluginCopyControl, updateManualPluginPathField };
+
+const synchronizePluginFileSelection = (host: DownloadManagerHost, modalId: string, classNames: RequiredClassNames, modalRoot: HTMLElement): File | null | undefined => {
+    const resolver = createModalElementResolver(modalRoot, 'Plugin download modal');
+    const fileInput = requireInputElement(resolver, modalUiSelector(modalId, 'plugin-file'), 'Plugin download modal file input', modalRoot);
+    const file = fileInput.files?.item(0) ?? null;
+    const acceptedFile = file === null || isPluginPackageFile(file) ? file : undefined;
+    if (acceptedFile === undefined) {
+        fileInput.value = '';
+        host.session.showNotification(i18n.t('plugins.modal.addPlugin.fileHelp'), 'warning');
+    }
+    syncSelectedPluginFileName(host, modalId, modalRoot, acceptedFile?.name ?? '');
+    syncDownloadModalDisclaimerVisibility(host, modalId, modalRoot);
+    syncDownloadConfirmButtonState(host, modalId, classNames, modalRoot);
+    return acceptedFile;
+};
+
+export { synchronizePluginFileSelection };

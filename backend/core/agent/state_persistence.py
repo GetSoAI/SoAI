@@ -13,6 +13,12 @@ from core.agent.state_payloads import (
     next_agent_state_updated_at_ms,
     reserve_agent_state_revision,
 )
+from core.agent.todo_state_validation import (
+    MAX_AGENT_TODO_EXPLANATION_LENGTH,
+    MAX_AGENT_TODO_ITEM_LENGTH,
+    MAX_AGENT_TODO_ITEMS,
+    normalize_agent_todo_state_payload,
+)
 
 if TYPE_CHECKING:
     from core.conversations.protocols_database_agents import (
@@ -112,6 +118,13 @@ async def persist_agent_todo_write(
     explanation_value: JSONValue,
     require_no_running_root_turn: bool,
 ) -> PersistedAgentTodoWrite:
+    todo, explanation = normalize_agent_todo_state_payload(
+        todo_value=todo_value,
+        explanation_value=explanation_value,
+        max_items=MAX_AGENT_TODO_ITEMS,
+        max_item_length=MAX_AGENT_TODO_ITEM_LENGTH,
+        max_explanation_length=MAX_AGENT_TODO_EXPLANATION_LENGTH,
+    )
     revision = await reserve_agent_state_revision(
         database_agent_event_sequences=database_agent_event_sequences,
         conv_id=conv_id,
@@ -123,8 +136,8 @@ async def persist_agent_todo_write(
         user_id=user_id,
         revision=revision,
         updated_at_ms=updated_at_ms,
-        todo_value=todo_value,
-        explanation_value=explanation_value,
+        todo_value=[*todo],
+        explanation_value=explanation,
     )
     persisted = (
         await database_agent_todo_state.upsert_todo_state_if_no_running_turn(

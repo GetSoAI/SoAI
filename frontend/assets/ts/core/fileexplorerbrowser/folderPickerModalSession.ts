@@ -1,37 +1,40 @@
 /* SoAI - Shared file explorer browser folder picker modal session [frontend/assets/ts/core/fileexplorerbrowser/folderPickerModalSession.ts] */
 // SPDX-License-Identifier: LicenseRef-SoAI-Source-1.0
 
-import { captureReorderMotion, resolveLeadingCellTextKey } from '@core/animations/reorderMotion.ts';
-import { toTrustedTableBodyHtml } from '@core/security/public.ts';
-import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
-import { resolveDelegatedActionElement } from '@core/dom/dataAction.ts';
+import { bindPageActionDispatcher } from '@core/dom/dataActionBinding.ts';
 import { dom } from '@core/dom/dom.ts';
-import { readTrimmedInputValue } from '@core/dom/formValues.ts';
+import { measureScrollEdges } from '@core/dom/scrollGeometry.ts';
 import { ensureError } from '@core/errors/coerce.ts';
-import { i18n } from '@core/i18n/index.ts';
-import type { ModalPresenterApi } from '@core/modals/modalPresenter.ts';
-import { EMPTY_UI_HTML } from '@core/security/uiHtml.ts';
-import { getIconSync } from '@core/ui/icons/iconservice/public.ts';
-import { renderInlineLoadingStatus } from '@core/ui/loadingStatus.ts';
-import { requireSortableHeaders, resolveNextSortState, updateSortableTableIndicators, type SortState } from '@core/ui/tables/sortableTable.ts';
-import { FOLDER_PICKER_MODAL_ID, resolveFolderPickerModalElements, resolveFolderPickerModalScaffoldElements, type FolderPickerModalElements } from '@core/fileexplorerbrowser/folderPickerModalDom.ts';
-import { initializeFolderPickerBrowser, resolveFolderPickerSelection } from '@core/fileexplorerbrowser/folderPickerModalPaths.ts';
+import { errorHandler } from '@core/errorHandler.ts';
+import { FILE_EXPLORER_SORT_COLUMN_DEFAULT_DIRECTIONS, FILE_EXPLORER_SORT_COLUMNS, type FileExplorerSortColumn } from '@core/fileexplorerbrowser/entrySorting.ts';
+import { createFolderPickerAddressEditor } from '@core/fileexplorerbrowser/folderPickerAddressEditor.ts';
+import { FolderPickerListingView } from '@core/fileexplorerbrowser/folderPickerListing.ts';
+import { FOLDER_PICKER_ACTION_NAVIGATE_HOME, FOLDER_PICKER_ACTION_NAVIGATE_NEXT, FOLDER_PICKER_ACTION_NAVIGATE_PATH, FOLDER_PICKER_ACTION_NAVIGATE_PREVIOUS, FOLDER_PICKER_ACTION_NAVIGATE_UP, FOLDER_PICKER_ACTION_PATH_EDIT_SAVE, FOLDER_PICKER_ACTION_PATH_EDIT_START, FOLDER_PICKER_ACTION_REFRESH, FOLDER_PICKER_ACTION_ROW_OPEN, FOLDER_PICKER_ACTION_SORT, FOLDER_PICKER_ACTION_TOGGLE_VIEW_MODE, isFolderPickerAction, type FolderPickerModalOptions, type FolderPickerResult } from '@core/fileexplorerbrowser/folderPickerModalContracts.ts';
+import { FOLDER_PICKER_MODAL_ID, resolveFolderPickerModalElements, resolveFolderPickerModalScaffoldElements } from '@core/fileexplorerbrowser/folderPickerModalDom.ts';
+import { resolveFolderPickerParentLocation, resolveFolderPickerSelection } from '@core/fileexplorerbrowser/folderPickerModalPaths.ts';
+import { renderFolderPickerModalMarkup, resolveBrowserErrorMessage } from '@core/fileexplorerbrowser/folderPickerView.ts';
+import { FileBrowserNavigationHistory } from '@core/fileexplorerbrowser/navigationHistory.ts';
+import { isSameFilesystemLocation, resolveAbsolutePath } from '@core/fileexplorerbrowser/paths.ts';
+import { bindFileBrowserRowSelection } from '@core/fileexplorerbrowser/rowSelectionGesture.ts';
 import { DirectoryBrowserController } from '@core/fileexplorerbrowser/service.ts';
-import { formatDisplayPath, renderFolderPickerModalMarkup, renderFolderRows, resolveBrowserErrorMessage, resolveFolderPickerStatusText, sortEntriesByName } from '@core/fileexplorerbrowser/folderPickerView.ts';
-import { createFolderPickerModalManualPathController } from '@core/fileexplorerbrowser/folderPickerModalManualPathController.ts';
-import type { FolderPickerModalOptions, FolderPickerResult } from '@core/fileexplorerbrowser/folderPickerModalContracts.ts';
+import { FileBrowserViewMode, resolveFileBrowserInitialViewMode } from '@core/fileexplorerbrowser/viewMode.ts';
+import { isAbsoluteFilesystemPath } from '@core/filePathResolution.ts';
+import { i18n } from '@core/i18n/index.ts';
+import { measureLayoutViewport } from '@core/layout/elementGeometry.ts';
+import { runAsyncCleanupStepCollectingFailure, runCleanupStepCollectingFailure, throwCollectedCleanupFailures } from '@core/lifecycle/cleanup.ts';
+import type { ModalPresenterApi } from '@core/modals/modalPresenter.ts';
 import { runModalSession } from '@core/modals/modalSession.ts';
-import { resolveVirtualPathFromAbsolute } from '@core/fileexplorerbrowser/paths.ts';
+import { terminateHandledPromise } from '@core/primitives/terminateHandledPromise.ts';
+import { EMPTY_UI_HTML } from '@core/security/uiHtml.ts';
+import { consumeRepeatableDropdownSelection } from '@core/ui/dropdown/selectControl.ts';
+import { getIconSync } from '@core/ui/icons/iconservice/public.ts';
+import { requireSortableColumn, resolveNextSortState, type SortState } from '@core/ui/tables/sortableTable.ts';
 
-type FolderPickerSessionDependencies = {
-    presenter: ModalPresenterApi;
-    options: FolderPickerModalOptions;
-};
+const FOLDER_PICKER_VIEW_MODE_STORAGE_KEY = 'soai.folderPicker.viewMode';
 
-const runFolderPickerModalSession = async (dependencies: FolderPickerSessionDependencies): Promise<FolderPickerResult | null> => {
+const runFolderPickerModalSession = async (dependencies: { presenter: ModalPresenterApi; options: FolderPickerModalOptions }): Promise<FolderPickerResult | null> => {
     const { presenter, options } = dependencies;
     const modalId = FOLDER_PICKER_MODAL_ID;
-
     return await runModalSession<FolderPickerResult | null>({
         owner: options.owner,
         presenter,
@@ -39,268 +42,272 @@ const runFolderPickerModalSession = async (dependencies: FolderPickerSessionDepe
         signal: options.signal,
         onAlreadyOpen: 'replace',
         initialResult: null,
-        initialize: ({ modal, signal, setResult, close }): { dispose: () => void } => {
+        initialize: ({ modal, signal, setResult, close }) => {
             const { titleElement, bodySlot, footerSlot } = resolveFolderPickerModalScaffoldElements(modal);
+            const clearSlots = (): void => {
+                dom.setHTML(bodySlot, EMPTY_UI_HTML, { escape: false });
+                dom.setHTML(footerSlot, EMPTY_UI_HTML, { escape: false });
+            };
             titleElement.textContent = options.title;
             modal.setAttribute('aria-label', options.title);
-
-            const emptySlotHtml = EMPTY_UI_HTML;
-            const clearScaffoldSlots = (): void => {
-                dom.setHTML(bodySlot, emptySlotHtml, { escape: false });
-                dom.setHTML(footerSlot, emptySlotHtml, { escape: false });
-            };
-
-            const markup = renderFolderPickerModalMarkup({
-                modalId,
-                labels: options.labels,
-                nameColumnLabel: i18n.t('fileExplorer.table.name'),
-                hostMode: options.source.type === 'host',
-                ...(options.allowManualPathEntry === true ? { allowManualPathEntry: true } : {})
-            });
-
+            const browseOnly = options.browseOnly === true;
+            const viewMode = resolveFileBrowserInitialViewMode(FOLDER_PICKER_VIEW_MODE_STORAGE_KEY, measureLayoutViewport().width);
+            const initialSort: SortState<FileExplorerSortColumn> = { column: 'name', direction: 'asc' };
+            const markup = renderFolderPickerModalMarkup({ modalId, message: options.message, hostMode: options.source.type === 'host', browseOnly, resetLabel: options.resetLabel ?? null, viewMode, sortState: initialSort });
             dom.setHTML(bodySlot, markup.body, { escape: false });
             dom.setHTML(footerSlot, markup.footer, { escape: false });
-
-            let elements: FolderPickerModalElements;
+            const cleanups: Array<() => void> = [clearSlots];
             try {
-                elements = resolveFolderPickerModalElements(modal, Boolean(options.labels.reset), options.source.type === 'host');
-            } catch (error) {
-                clearScaffoldSlots();
-                throw error;
-            }
-            const { currentPathElement, rootSelect, statusElement, tableElement, rowsElement, sortHeaderElement, searchInput, manualInput, confirmButton, cancelButton, resetButton } = elements;
-            confirmButton.classList.toggle('u-hidden', options.browseOnly === true);
-            if (resetButton) {
-                resetButton.disabled = options.browseOnly === true;
-                resetButton.classList.toggle('u-hidden', options.browseOnly === true);
-            }
-
-            let sortState: SortState<'name'> = { column: 'name', direction: 'asc' };
-            let lastRenderedDisplayPath = '';
-            let manualPathController: ReturnType<typeof createFolderPickerModalManualPathController> | null = null;
-            let renderedRoots: readonly string[] = [];
-            let confirmationPending = false;
-            const sortHeaders = requireSortableHeaders(tableElement, 'Folder picker');
-
-            const updateSortIndicator = (): void => {
-                updateSortableTableIndicators({ headers: sortHeaders, activeColumn: sortState.column, activeDirection: sortState.direction, host: { getIconSync } });
-            };
-
-            const toggleSort = (): void => {
-                sortState = resolveNextSortState(sortState, 'name', 'asc');
-                const motion = captureReorderMotion(rowsElement, resolveLeadingCellTextKey);
-                updateSortIndicator();
-                renderRows();
-                motion.play();
-            };
-
-            const renderRows = (): void => {
-                const state = browser.getState();
-                const sortedEntries = sortEntriesByName(state.entries, sortState.direction);
-                const rowsMarkup = toTrustedTableBodyHtml(renderFolderRows(sortedEntries, state.currentPath, options.labels, getIconSync));
-                dom.setHTML(rowsElement, rowsMarkup, { escape: false });
-            };
-
-            const updateConfirmButton = (): void => {
-                const state = browser.getState();
-                const override = manualPathController ? manualPathController.getStatusOverrideMessage() : null;
-                confirmButton.disabled = options.browseOnly === true || confirmationPending || state.isLoading || !state.canConfirm || Boolean(override);
-            };
-
-            const syncRootSelector = (): void => {
-                if (!rootSelect) return;
-                const state = browser.getState();
-                if (renderedRoots !== state.rootPaths) {
-                    rootSelect.replaceChildren(
-                        ...state.rootPaths.map((rootPath) => {
-                            const option = document.createElement('option');
-                            option.value = rootPath;
-                            option.textContent = rootPath;
-                            return option;
-                        })
-                    );
-                    renderedRoots = state.rootPaths;
-                }
-                const activeRoot = state.pendingRootPath ?? state.workspacePathResolved;
-                rootSelect.value = state.rootPaths.find((rootPath) => activeRoot !== null && resolveVirtualPathFromAbsolute(rootPath, activeRoot) === '/') ?? activeRoot ?? '';
-                rootSelect.disabled = state.rootPaths.length === 0;
-            };
-
-            const syncStatus = (): void => {
-                const override = manualPathController ? manualPathController.getStatusOverrideMessage() : null;
-                const state = browser.getState();
-                renderInlineLoadingStatus(statusElement, {
-                    text: resolveFolderPickerStatusText(state, options.labels, override),
-                    loading: state.isLoading && override === null && state.errorMessage === null
+                const elements = resolveFolderPickerModalElements(modal);
+                let active = true;
+                let confirming = false;
+                let addressFeedback: string | null = null;
+                let navigationSucceeded = false;
+                let historyRootPath: string | null = null;
+                let ready = false;
+                const listing = new FolderPickerListingView({
+                    modalId,
+                    elements,
+                    onError: (error) => errorHandler.warn('FolderPicker', 'Folder row rendering failed', error),
+                    onRowsCommitted: () => undefined
                 });
-            };
-
-            const browser = new DirectoryBrowserController({
-                source: options.source,
-                entryFilter: (entry) => entry.isDirectory,
-                errorResolver: { resolve: resolveBrowserErrorMessage },
-                onStateChange: (state) => {
-                    const displayPath = options.source.type === 'host' && state.workspacePathResolved === null ? '' : formatDisplayPath(state.currentPath, state.workspacePathResolved);
-                    currentPathElement.value = displayPath;
-                    if (manualPathController) {
-                        manualPathController.handleBrowserStateChange(displayPath);
-                    } else {
-                        lastRenderedDisplayPath = displayPath;
-                        if (options.allowManualPathEntry === true) {
-                            manualInput.value = displayPath;
+                cleanups.push(() => listing.dispose());
+                const committedLocation = (): string => {
+                    const state = browser.getState();
+                    return resolveAbsolutePath(state.workspacePathResolved, state.currentPath) ?? '';
+                };
+                const syncControls = (): void => {
+                    if (!active || !ready) return;
+                    const state = browser.getState();
+                    const locked = !state.initialized || confirming;
+                    history.setBusy(state.activity !== 'idle' || confirming || editor.isPending);
+                    elements.searchInput.readOnly = locked;
+                    elements.searchInput.setAttribute('aria-disabled', locked ? 'true' : 'false');
+                    elements.refreshButton.disabled = confirming || editor.isPending || state.activity === 'initializing';
+                    elements.sortSelect.disabled = locked;
+                    elements.viewModeButton.disabled = confirming;
+                    if (elements.rootSelect) elements.rootSelect.disabled = locked || editor.isPending;
+                    if (elements.resetButton) elements.resetButton.disabled = confirming;
+                    if (elements.confirmButton) elements.confirmButton.disabled = confirming || editor.isPending || state.activity !== 'idle' || !state.initialized || (!state.canConfirm && !editor.isDirty);
+                    const feedback = addressFeedback ?? state.errorMessage;
+                    elements.feedback.textContent = feedback ?? '';
+                    elements.feedback.hidden = feedback === null;
+                };
+                const browser = new DirectoryBrowserController({
+                    source: options.source,
+                    errorResolver: { resolve: resolveBrowserErrorMessage },
+                    initialSort,
+                    onError: (error) => errorHandler.warn('FolderPicker', 'Folder browser operation failed', error),
+                    onStateChange: (state, sort) => {
+                        if (!active) return;
+                        listing.render(state, sort);
+                        if (state.initialized && state.activity === 'idle' && (historyRootPath === null || (options.source.type === 'workspace' && historyRootPath !== state.workspacePathResolved))) {
+                            historyRootPath = state.workspacePathResolved;
+                            history.resetLocation(committedLocation());
+                        }
+                        syncControls();
+                    }
+                });
+                const history = new FileBrowserNavigationHistory<string>({
+                    host: {
+                        navigate: async (location) => {
+                            navigationSucceeded = false;
+                            const committed = await browser.navigateToLocation(location);
+                            navigationSucceeded = committed !== null;
+                            if (active && committed === null && browser.getState().activity === 'idle') elements.searchInput.value = browser.getState().query;
+                            return committed;
+                        },
+                        navigateSameLocation: async () => {
+                            navigationSucceeded = true;
+                            const state = browser.getState();
+                            if (state.errorMessage !== null) await browser.refresh();
+                            else if (state.query) {
+                                elements.searchInput.value = '';
+                                browser.updateSearchInput('');
+                            }
+                        },
+                        resetSearchOnNavigation: () => {
+                            elements.searchInput.value = '';
+                        }
+                    },
+                    buttons: { home: elements.homeButton, previous: elements.previousButton, next: elements.nextButton, up: elements.upButton },
+                    initialLocation: null,
+                    home: null,
+                    equals: isSameFilesystemLocation,
+                    parentOf: (location) => resolveFolderPickerParentLocation(browser.getState().workspacePathResolved, location)
+                });
+                const setAddressFeedback = (message: string | null): void => {
+                    addressFeedback = message;
+                    syncControls();
+                };
+                const navigateTo = async (location: string): Promise<boolean> => {
+                    setAddressFeedback(null);
+                    await history.navigate(location);
+                    return navigationSucceeded;
+                };
+                const editor = createFolderPickerAddressEditor({
+                    elements,
+                    signal,
+                    readLocation: committedLocation,
+                    canResolveLocation: (location) => options.source.type === 'host' || browser.resolveLocation(location) !== null,
+                    navigate: navigateTo,
+                    setFeedback: setAddressFeedback,
+                    onStateChange: () => syncControls()
+                });
+                const viewModeController = new FileBrowserViewMode({
+                    root: elements.root,
+                    button: elements.viewModeButton,
+                    sortSelect: elements.sortSelect,
+                    sortShell: elements.sortShell,
+                    storageKey: FOLDER_PICKER_VIEW_MODE_STORAGE_KEY,
+                    getIconSync,
+                    labels: { list: i18n.t('fileExplorer.actions.listView'), icons: i18n.t('fileExplorer.actions.iconView') },
+                    prepareCollectionViewModeChange: () => listing.prepareForViewModeChange(),
+                    reapplyCollection: () => listing.render(browser.getState(), browser.getSort()),
+                    onActionsChanged: () => undefined
+                });
+                const canNavigate = (): boolean => active && !confirming && !editor.isPending && browser.getState().initialized;
+                const closeWith = (result: FolderPickerResult | null, reason: string): void => {
+                    setResult(result);
+                    close(reason);
+                };
+                const applySort = (column: FileExplorerSortColumn): void => {
+                    if (!canNavigate()) return;
+                    const next = resolveNextSortState(browser.getSort(), column, FILE_EXPLORER_SORT_COLUMN_DEFAULT_DIRECTIONS[column]);
+                    terminateHandledPromise(browser.setSort(next.column, next.direction));
+                };
+                const openVirtualPath = (path: string | undefined): void => {
+                    if (!canNavigate() || !path) return;
+                    const location = resolveAbsolutePath(browser.getState().workspacePathResolved, path);
+                    if (location !== null) terminateHandledPromise(navigateTo(location));
+                };
+                const confirm = async (): Promise<void> => {
+                    if (browseOnly || confirming || !active || editor.isPending || !browser.getState().initialized) return;
+                    confirming = true;
+                    syncControls();
+                    try {
+                        const selectedPath = editor.isEditing ? undefined : (listing.selectedPath ?? undefined);
+                        if (editor.isEditing && !(await editor.save())) return;
+                        if (!active) return;
+                        const selection = await browser.validateSelection(selectedPath);
+                        if (selection !== null && active) closeWith(resolveFolderPickerSelection(selection), 'confirm');
+                    } finally {
+                        confirming = false;
+                        syncControls();
+                    }
+                };
+                if (!browseOnly)
+                    bindFileBrowserRowSelection({
+                        root: elements.rowsBody,
+                        signal,
+                        rowAction: FOLDER_PICKER_ACTION_ROW_OPEN,
+                        canSelect: (row) => canNavigate() && !editor.isEditing && browser.canSelectEntry(row.dataset['path']),
+                        select: (row) => listing.selectPath(row.dataset['path'] ?? null)
+                    });
+                bindPageActionDispatcher({
+                    root: bodySlot,
+                    signal,
+                    label: 'FolderPicker.body',
+                    isAction: isFolderPickerAction,
+                    events: {
+                        click: {
+                            mouseButton: 'primary',
+                            preventDefault: 'never',
+                            ignoreFormControls: true,
+                            onAction: ({ action, actionElement }): void => {
+                                if (!active || confirming) return;
+                                if (action === FOLDER_PICKER_ACTION_NAVIGATE_PREVIOUS) terminateHandledPromise(history.navigatePrevious());
+                                else if (action === FOLDER_PICKER_ACTION_NAVIGATE_NEXT) terminateHandledPromise(history.navigateNext());
+                                else if (action === FOLDER_PICKER_ACTION_NAVIGATE_UP) terminateHandledPromise(history.navigateUp());
+                                else if (action === FOLDER_PICKER_ACTION_NAVIGATE_HOME) terminateHandledPromise(history.navigateHome());
+                                else if (action === FOLDER_PICKER_ACTION_REFRESH && !editor.isPending) terminateHandledPromise(browser.refresh());
+                                else if (action === FOLDER_PICKER_ACTION_PATH_EDIT_START && canNavigate()) editor.start();
+                                else if (action === FOLDER_PICKER_ACTION_PATH_EDIT_SAVE) terminateHandledPromise(editor.save());
+                                else if (action === FOLDER_PICKER_ACTION_TOGGLE_VIEW_MODE) viewModeController.toggle();
+                                else if (action === FOLDER_PICKER_ACTION_ROW_OPEN || action === FOLDER_PICKER_ACTION_NAVIGATE_PATH) openVirtualPath(actionElement.dataset['path']);
+                                else if (action === FOLDER_PICKER_ACTION_SORT) applySort(requireSortableColumn(FILE_EXPLORER_SORT_COLUMNS, actionElement.dataset['sort'] ?? '', 'Folder picker'));
+                            }
+                        },
+                        keydown: {
+                            preventDefault: 'never',
+                            onAction: ({ event, action, actionElement }): void => {
+                                if (action !== FOLDER_PICKER_ACTION_SORT || !(event instanceof KeyboardEvent) || (event.key !== 'Enter' && event.key !== ' ')) return;
+                                event.preventDefault();
+                                applySort(requireSortableColumn(FILE_EXPLORER_SORT_COLUMNS, actionElement.dataset['sort'] ?? '', 'Folder picker'));
+                            }
                         }
                     }
-                    syncStatus();
-                    syncRootSelector();
-                    renderRows();
-                    updateConfirmButton();
-                }
-            });
-
-            const manualPath = createFolderPickerModalManualPathController({
-                browser,
-                manualInput,
-                allowManualPathEntry: options.allowManualPathEntry === true,
-                labels: options.labels,
-                syncStatus,
-                updateConfirmButton,
-                getLastRenderedDisplayPath: () => lastRenderedDisplayPath,
-                setLastRenderedDisplayPath: (value: string) => {
-                    lastRenderedDisplayPath = value;
-                }
-            });
-            manualPathController = manualPath;
-
-            const dispose = (): void => {
-                browser.destroy();
-                clearScaffoldSlots();
-            };
-
-            const closeWith = (nextResult: FolderPickerResult | null, reason: string): void => {
-                setResult(nextResult);
-                close(reason);
-            };
-
-            const handleTableClick = (event: Event): void => {
-                const actionElement = resolveDelegatedActionElement({ event, root: tableElement, preventDefault: 'never' });
-                if (!actionElement) {
-                    return;
-                }
-                const action = actionElement.dataset['action'];
-                if (!action) {
-                    return;
-                }
-                if (action === 'folder-picker-sort') {
-                    toggleSort();
-                    return;
-                }
-                if (action === 'folder-picker-open' || action === 'folder-picker-up') {
-                    const path = actionElement.dataset['path'];
-                    if (!path) {
-                        throw new Error('Folder picker action is missing required data-path');
-                    }
-                    manualPath.resetTracking();
-                    terminateHandledPromise(browser.navigate(path));
-                }
-            };
-
-            tableElement.addEventListener('click', handleTableClick, { signal });
-            sortHeaderElement.addEventListener(
-                'keydown',
-                (event: KeyboardEvent) => {
-                    if (event.key !== 'Enter' && event.key !== ' ') {
-                        return;
-                    }
-                    event.preventDefault();
-                    toggleSort();
-                },
-                { signal }
-            );
-
-            searchInput.addEventListener(
-                'input',
-                () => {
-                    const value = readTrimmedInputValue(searchInput);
-                    manualPath.resetTracking();
-                    void (value ? browser.search(value) : browser.clearSearch());
-                },
-                { signal }
-            );
-
-            manualInput.addEventListener('input', manualPath.handleManualInputEvent, { signal });
-            manualInput.addEventListener('keydown', manualPath.handleManualKeydown, { signal });
-
-            rootSelect?.addEventListener(
-                'change',
-                () => {
-                    manualPath.resetTracking();
-                    terminateHandledPromise(browser.changeRoot(rootSelect.value));
-                },
-                { signal }
-            );
-
-            const handleCancelClick = (event: Event): void => {
-                event.preventDefault();
-                closeWith(null, 'cancel');
-            };
-            cancelButton.addEventListener('click', handleCancelClick, { signal });
-
-            const confirmFolderSelection = async (): Promise<void> => {
-                if (options.browseOnly === true || confirmationPending || signal.aborted) return;
-                confirmationPending = true;
-                updateConfirmButton();
-                try {
-                    if (!(await manualPath.navigateToManualPath())) {
-                        return;
-                    }
-                    if (!(await browser.validateSelection())) {
-                        return;
-                    }
-                    if (signal.aborted) return;
-                    const selection = resolveFolderPickerSelection(browser);
-                    closeWith(selection, 'confirm');
-                } catch (error) {
-                    ensureError(error);
-                    manualPath.setStatusOverrideMessage(options.labels.validationFailed);
-                } finally {
-                    confirmationPending = false;
-                    if (!signal.aborted) {
-                        updateConfirmButton();
-                    }
-                }
-            };
-
-            const handleConfirmClick = (event: Event): void => {
-                event.preventDefault();
-                terminateHandledPromise(confirmFolderSelection());
-            };
-            confirmButton.addEventListener('click', handleConfirmClick, { signal });
-
-            if (resetButton) {
-                const handleResetClick = (event: Event): void => {
-                    event.preventDefault();
-                    if (options.browseOnly === true) return;
-                    closeWith({ resultType: 'reset' }, 'reset');
+                });
+                elements.searchInput.addEventListener(
+                    'input',
+                    () => {
+                        if (browser.getState().initialized && !confirming) browser.updateSearchInput(elements.searchInput.value);
+                    },
+                    { signal }
+                );
+                const handleSortSelectChange = (): void => {
+                    applySort(requireSortableColumn(FILE_EXPLORER_SORT_COLUMNS, consumeRepeatableDropdownSelection(elements.sortSelect), 'Folder picker'));
                 };
-                resetButton.addEventListener('click', handleResetClick, { signal });
-            }
-
-            updateSortIndicator();
-            terminateHandledPromise(
-                (async (): Promise<void> => {
-                    await initializeFolderPickerBrowser({
-                        browser,
-                        initialVirtualPath: options.initialVirtualPath,
-                        initialAbsolutePathToBrowse: options.initialAbsolutePathToBrowse,
-                        resetManualInputTracking: () => manualPath.resetTracking()
-                    });
-                    if (signal.aborted) {
-                        return;
+                elements.sortSelect.addEventListener('change', handleSortSelectChange, { signal });
+                elements.rootSelect?.addEventListener(
+                    'change',
+                    () => {
+                        const rootSelect = elements.rootSelect;
+                        if (rootSelect && canNavigate() && isAbsoluteFilesystemPath(rootSelect.value)) terminateHandledPromise(navigateTo(rootSelect.value));
+                    },
+                    { signal }
+                );
+                elements.rowsBody.addEventListener(
+                    'scroll',
+                    () => {
+                        const edges = measureScrollEdges({ position: elements.rowsBody.scrollTop, extent: elements.rowsBody.scrollHeight, viewport: elements.rowsBody.clientHeight, tolerance: 1 });
+                        if (edges.atEnd && listing.isLoadedEndRendered()) terminateHandledPromise(browser.loadNextPage());
+                    },
+                    { signal, passive: true }
+                );
+                elements.cancelButton.addEventListener(
+                    'click',
+                    (event) => {
+                        event.preventDefault();
+                        closeWith(null, 'cancel');
+                    },
+                    { signal }
+                );
+                elements.confirmButton?.addEventListener(
+                    'click',
+                    (event) => {
+                        event.preventDefault();
+                        terminateHandledPromise(confirm());
+                    },
+                    { signal }
+                );
+                elements.resetButton?.addEventListener(
+                    'click',
+                    (event) => {
+                        event.preventDefault();
+                        if (!browseOnly && !confirming) closeWith({ resultType: 'reset' }, 'reset');
+                    },
+                    { signal }
+                );
+                ready = true;
+                syncControls();
+                terminateHandledPromise(browser.initialize({ initialVirtualPath: options.initialVirtualPath, initialAbsolutePath: options.initialAbsolutePathToBrowse }));
+                return {
+                    dispose: async (): Promise<void> => {
+                        active = false;
+                        const failures: Error[] = [];
+                        runCleanupStepCollectingFailure(() => editor.dispose(), failures);
+                        runCleanupStepCollectingFailure(() => history.destroy(), failures);
+                        await runAsyncCleanupStepCollectingFailure(() => browser.destroy(), failures);
+                        while (cleanups.length) runCleanupStepCollectingFailure(() => cleanups.pop()?.(), failures);
+                        throwCollectedCleanupFailures(failures);
                     }
-                })()
-            );
-
-            return { dispose };
+                };
+            } catch (error) {
+                const failures: Error[] = [ensureError(error)];
+                while (cleanups.length) runCleanupStepCollectingFailure(() => cleanups.pop()?.(), failures);
+                throw failures.length === 1 ? failures[0] : new AggregateError(failures, 'Folder picker setup failed');
+            }
         }
     });
 };

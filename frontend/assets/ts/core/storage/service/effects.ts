@@ -6,10 +6,11 @@ import { getBody, getDocumentElement } from '@core/environment/public.ts';
 import { applyHeaderStatsLayout } from '@core/headerStatsLayout.ts';
 import { errorHandler } from '@core/errorHandler.ts';
 import { ensureError } from '@core/errors/coerce.ts';
+import type { DocumentModeClass } from '@core/storage/types.ts';
 
 interface StorageUiEffects {
     bodyClass: (className: string, enabled: boolean) => void;
-    setGlassDisabled: (disabled: boolean) => void;
+    setDocumentModeClass: (className: DocumentModeClass, enabled: boolean) => void;
     setAttr: (name: string, value: string) => void;
     reapplyHeaderStats: () => void;
 }
@@ -19,9 +20,9 @@ const createStorageEffects = (): StorageUiEffects => {
         getBody().classList.toggle(className, !!enabled);
     };
 
-    const setGlassDisabled = (disabled: boolean): void => {
-        bodyClass('glass-disabled', disabled);
-        getDocumentElement().classList.toggle('glass-disabled', disabled);
+    const setDocumentModeClass = (className: DocumentModeClass, enabled: boolean): void => {
+        bodyClass(className, enabled);
+        getDocumentElement().classList.toggle(className, enabled);
     };
 
     const setAttr = (name: string, value: string): void => {
@@ -45,7 +46,7 @@ const createStorageEffects = (): StorageUiEffects => {
 
     return {
         bodyClass,
-        setGlassDisabled,
+        setDocumentModeClass,
         setAttr,
         reapplyHeaderStats
     };

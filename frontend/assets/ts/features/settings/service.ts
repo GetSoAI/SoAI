@@ -3,11 +3,11 @@
 
 import { i18n } from '@core/i18n/index.ts';
 import { dom } from '@core/dom/dom.ts';
-import { isArray, isSet, isString } from '@core/typeGuards.ts';
+import { isArray, isSet } from '@core/typeGuards.ts';
 import { isJsonObject, type JsonObject } from '@core/types/jsonValues.ts';
 import type { AdvancedSettingsRendererOptions, AnalyzeStructure, RenderOptions, TabDefinition } from '@features/settings/types.ts';
-import { createAdvancedTabs, formatSettingLabel, sectionKeyToId } from '@features/settings/actions.ts';
-import { analyzeAdvancedPresentation, resolveSectionByKey } from '@features/settings/advancedPresentation.ts';
+import { createAdvancedTabs, sectionKeyToId } from '@features/settings/actions.ts';
+import { analyzeAdvancedPresentation } from '@features/settings/advancedPresentation.ts';
 import { createAdvancedSection, createAdvancedTabContent, renderAdvancedGroups } from '@features/settings/dom.ts';
 
 class AdvancedSettingsRenderer {
@@ -55,25 +55,9 @@ class AdvancedSettingsRenderer {
 
         return fragment;
     }
-
-    renderSectionContent(sectionKey: string, config: JsonObject = {}): DocumentFragment | null {
-        if (!isString(sectionKey) || !sectionKey || !isJsonObject(config)) {
-            return null;
-        }
-        const structure = this.analyze(config);
-        const section = resolveSectionByKey(structure, sectionKey);
-        if (!section) {
-            return null;
-        }
-        return renderAdvancedGroups(section.groups);
-    }
-
-    formatSectionLabel(key: string): string {
-        return formatSettingLabel(key);
-    }
 }
 
 const createAdvancedSettingsRenderer = (options: AdvancedSettingsRendererOptions = {}): AdvancedSettingsRenderer => new AdvancedSettingsRenderer(options);
 
 export { AdvancedSettingsRenderer, createAdvancedSettingsRenderer };
-export type { AdvancedSettingsRendererOptions, AnalyzeStructure, TabDefinition };
+export type { AdvancedSettingsRendererOptions, AnalyzeStructure };

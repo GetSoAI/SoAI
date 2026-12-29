@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass
 
 from core.di.validation import require_dependencies
-from core.errors.exception_logging import log_exception
+from core.errors.exception_logging import log_exception, log_handled_exception
 from core.errors.unexpected_exceptions import HANDLED_RUNTIME_EXCEPTIONS
 from core.events.types_base import Event
 from core.events.types_plugins import (
@@ -16,7 +16,7 @@ from core.events.types_plugins import (
     PluginInstallationStateChangedEvent,
     PluginRuntimeStateChangedEvent,
 )
-from core.events.types_system import ConfigReloadedEvent, SoAIMainStateChangedEvent
+from core.events.types_system import ConfigReloadedEvent, SoAIMainState, SoAIMainStateChangedEvent
 from core.events.types_tasks import TaskStatusChangedEvent
 from core.notifications.protocols_database import DatabaseNotificationsProtocol
 from core.notifications.system_admin_alerts import create_plugin_backend_update_admin_alert
@@ -28,7 +28,10 @@ from core.plugins.errors import PluginIncompatibleError
 from core.runtime.network_policy import is_offline_mode_enabled
 from core.runtime.protocols import RuntimeStateStoreProtocol
 from core.runtime.soai_identifiers import create_system_id
+from core.state.state_names import ORCH_STATE_PROCESSING, ORCH_STATE_READY
 from core.tasks.progress import await_background_task_shutdown
+from core.tasks.status_policy import TERMINAL_TASK_STATUS_VALUES
+from core.tasks.type_catalog import is_orchestrated_inference_task_type
 from core.timing.epoch import epoch_ms
 from core.timing.retry_backoff import compute_exponential_backoff_seconds
 from core.validation.booleans import parse_bool
@@ -42,6 +45,7 @@ from plugins.protocols_internal.runtime.internal_protocols import PluginManagerR
 __all__ = ("BackendUpdateReconciliation", "BackendUpdateReconciliationDependencies")
 
 OPERATION = "plugins.manager.backend_update_reconciliation"
+ACTIVITY_WINDOW_SECONDS = 5.0
 RETRY_BASE_SECONDS = 300.0
 RETRY_MAX_SECONDS = 3600.0
 WAKE_EVENTS: tuple[type[Event], ...] = (
@@ -75,6 +79,7 @@ class BackendUpdateReconciliation:
         self._wake = deps.manager.state.catalog.backend_update_wake
         self._task: asyncio.Task[None] | None = None
         self._retry: dict[str, tuple[int, float, bool]] = {}
+        self._activity_timer: asyncio.TimerHandle | None = None
         self._cursor: str | None = None
         self._set_degraded(False)
 
@@ -85,13 +90,28 @@ class BackendUpdateReconciliation:
             catalog.backend_update_publication_pending = True
 
     async def _on_wake(self, event: Event) -> None:
-        if isinstance(event, TaskStatusChangedEvent) and event.new_status not in {
-            "completed",
-            "failed",
-            "cancelled",
-        }:
-            return
-        self._wake.set()
+        if isinstance(event, TaskStatusChangedEvent):
+            if event.new_status not in TERMINAL_TASK_STATUS_VALUES:
+                return
+            activity = is_orchestrated_inference_task_type(event.task_type)
+        elif isinstance(event, PluginRuntimeStateChangedEvent):
+            activity = event.new_state in (ORCH_STATE_PROCESSING, ORCH_STATE_READY)
+        else:
+            activity = isinstance(event, SoAIMainStateChangedEvent) and {
+                event.previous_state,
+                event.new_state,
+            } == {SoAIMainState.READY, SoAIMainState.ACTIVE}
+        if not activity:
+            self._wake.set()
+        elif self._activity_timer is None and self._task is not None:
+            self._activity_timer = asyncio.get_running_loop().call_later(
+                ACTIVITY_WINDOW_SECONDS, self._wake.set
+            )
+
+    def _cancel_activity_timer(self) -> None:
+        if self._activity_timer is not None:
+            self._activity_timer.cancel()
+            self._activity_timer = None
 
     async def start(self) -> None:
         if self._task is not None and not self._task.done():
@@ -132,6 +152,7 @@ class BackendUpdateReconciliation:
             )
         task = self._task
         self._task = None
+        self._cancel_activity_timer()
         await await_background_task_shutdown(
             task,
             logger=self._deps.manager.logger,
@@ -142,18 +163,14 @@ class BackendUpdateReconciliation:
     async def _run(self) -> None:
         await self._deps.runtime.startup_ready_event.wait()
         await self._deps.runtime.startup_transition_complete_event.wait()
-        self._wake.set()
         failures = 0
         while not self._deps.runtime.shutdown_event.is_set():
+            self._cancel_activity_timer()
             self._wake.clear()
             delay: float | None = None
             try:
                 runtime = self._deps.runtime
-                if (
-                    not runtime.repair_plane
-                    and not runtime.restart_pending.is_set()
-                    and not self._deps.manager.lifecycle.disabled
-                ):
+                if not runtime.repair_plane and not self._deps.manager.lifecycle.disabled:
                     await self._deps.manager.require_ready()
                     if await backend_update_application_ready(self._deps.manager, runtime):
                         delay = await self._pass()
@@ -172,6 +189,7 @@ class BackendUpdateReconciliation:
                     exception,
                     message="Backend update reconciliation is degraded and will retry.",
                     operation=OPERATION,
+                    level="warning",
                 )
                 try:
                     await self._publish_pending()
@@ -181,6 +199,7 @@ class BackendUpdateReconciliation:
                         publication_error,
                         message="Backend update degraded status publication will retry.",
                         operation=OPERATION,
+                        level="warning",
                     )
                 try:
                     async with asyncio.timeout(delay):
@@ -188,8 +207,6 @@ class BackendUpdateReconciliation:
                 except TimeoutError:
                     continue
                 return
-            if self._wake.is_set():
-                continue
             try:
                 async with asyncio.timeout(delay):
                     await self._wake.wait()
@@ -237,16 +254,23 @@ class BackendUpdateReconciliation:
                 and record.failure_code
                 not in {"not_implemented", "backend_absent", "invalid_response"}
             ):
+                previous_check_id = record.check_id
                 result = await check_backend_update(manager, plugin_name, refresh=False)
                 error = result.get("error")
+                record = await database.get_backend_update(plugin_name)
                 code = error.get("code") if isinstance(error, dict) else None
+                if (
+                    record is not None
+                    and record.check_id != previous_check_id
+                    and record.failure_code is not None
+                ):
+                    code = record.failure_code
                 if code in {"server_error", "verification_failed"}:
                     delay = self._schedule_retry(plugin_name)
                 elif code in {"locked", "deferred", "superseded"}:
                     delay = self._schedule_retry(plugin_name, degraded=False)
                 else:
                     self._retry.pop(plugin_name, None)
-                record = await database.get_backend_update(plugin_name)
             if not cooling_down and record is not None and record.status == "update_available":
                 await admit_automatic_backend_update(manager, record)
         current = await database.get_backend_update(plugin_name)
@@ -296,12 +320,12 @@ class BackendUpdateReconciliation:
             except HANDLED_RUNTIME_EXCEPTIONS as exception:
                 degraded = True
                 remaining = self._schedule_retry(plugin_name)
-                log_exception(
+                log_handled_exception(
                     manager.logger,
                     exception,
-                    message="Plugin backend update reconciliation is deferred.",
+                    message="Plugin backend update reconciliation is deferred; it will retry.",
                     operation=OPERATION,
-                    details={"plugin_name": plugin_name},
+                    details={"plugin_name": plugin_name, "retry_seconds": remaining},
                 )
             if remaining is not None:
                 delay = remaining if delay is None else min(delay, remaining)

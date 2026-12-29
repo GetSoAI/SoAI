@@ -50,4 +50,41 @@ const parseNotificationLink = (value: JsonValue | undefined, options: { strict: 
     return { linkType: linkType, value: linkValue.trim() };
 };
 
-export { assertAllowedNotificationKeys, parseNotificationLink, parseNotificationLinkType, parseNotificationRecordType };
+const hasNoParameters = (parameters: JsonValue | null | undefined): boolean => parameters == null || (isPlainObject(parameters) && Object.keys(parameters).length === 0);
+
+const parseSingleStringParameter = (parameters: JsonValue | null | undefined, key: string): Record<string, string> | null => {
+    if (!isPlainObject(parameters)) {
+        return null;
+    }
+    const keys = Object.keys(parameters);
+    if (keys.length !== 1 || keys[0] !== key) {
+        return null;
+    }
+    const value = parameters[key];
+    if (!isString(value) || !value.trim()) {
+        return null;
+    }
+    return { [key]: value.trim() };
+};
+
+const parseOrderedStringParameters = (parameters: JsonValue | null | undefined, keys: readonly string[]): Record<string, string> | null => {
+    if (!isPlainObject(parameters)) {
+        return null;
+    }
+    const sortedKeys = Object.keys(parameters).sort((left, right) => left.localeCompare(right, 'en'));
+    const expectedKeys = [...keys].sort((left, right) => left.localeCompare(right, 'en'));
+    if (sortedKeys.length !== expectedKeys.length || sortedKeys.some((key, index) => key !== expectedKeys[index])) {
+        return null;
+    }
+    const parsed: Record<string, string> = {};
+    for (const key of expectedKeys) {
+        const value = parameters[key];
+        if (!isString(value) || !value.trim()) {
+            return null;
+        }
+        parsed[key] = value.trim();
+    }
+    return parsed;
+};
+
+export { assertAllowedNotificationKeys, hasNoParameters, parseNotificationLink, parseNotificationLinkType, parseNotificationRecordType, parseOrderedStringParameters, parseSingleStringParameter };
